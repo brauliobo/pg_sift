@@ -8,6 +8,7 @@
 #include "port/pg_bitutils.h"
 #include "utils/memutils.h"
 
+#include "agg/kern/kern.h"
 #include "col/f2/key_sig.h"
 #include "col/f2/marks.h"
 #include "col/f2/part/pin_scan.h"
@@ -122,21 +123,45 @@ store_gf_runnable(void *ctx, uint32 g, int slot)
 }
 
 static bool
-store_gf_eval(void *ctx, uint32 g, int slot, uint32 nrows, uint64 *active)
+store_gf_eval(void *ctx, uint32 g, int slot, uint32 nrows, uint64 *active, uint32 *nactive)
 {
 	StoreGranFilter *gf = ctx;
 	SiftPartRead *r = gf->p->r;
 	uint64		mask[SIFT_CFILT_WORDS + 2];
-	SiftCfiltResult res = sift_granule_filter_compressed_live(&gf->gb->view, &r->cf[slot], active, mask);
+	uint64		recheck[SIFT_CFILT_WORDS + 2];
+	bool		has_recheck = false;
+	SiftCfiltResult res = sift_granule_filter_compressed_live_ex(&gf->gb->view, &r->cf[slot], active, mask, recheck, &has_recheck);
 
 	if (res == SIFT_CFILT_UNSUPPORTED)
 		return false;
 	if (res == SIFT_CFILT_ALL_FALSE)
+	{
 		memset(active, 0, sizeof(uint64) * SIFT_CFILT_WORDS);
+		*nactive = 0;
+		r->decided[slot] = true;
+	}
 	else if (res == SIFT_CFILT_BITS)
-		for (uint32 w = 0; w < (nrows + 63) / 64; w++)
-			active[w] &= mask[w];
-	r->decided[slot] = true;
+	{
+		if (has_recheck)
+		{
+			uint64		any_rc = 0;
+			uint32		nw = (nrows + 63) / 64;
+
+			for (uint32 w = 0; w < nw; w++)
+				mask[w] |= recheck[w];
+			*nactive = sift_aggk->mask_and_gran(active, active, mask, (uint16) nrows);
+			for (uint32 w = 0; w < nw; w++)
+				any_rc |= active[w] & recheck[w];
+			r->decided[slot] = (*nactive == 0 || any_rc == 0);
+		}
+		else
+		{
+			*nactive = sift_aggk->mask_and_gran(active, active, mask, (uint16) nrows);
+			r->decided[slot] = true;
+		}
+	}
+	else
+		r->decided[slot] = true;
 	return true;
 }
 
@@ -525,9 +550,15 @@ sift_store_extract_sparse_rows(const uint64 *mask, uint32 live, int n, uint16 *r
 
 	if (live == 0 || live * 4 >= (uint32) n || live > SIFT_POINT_ROWS_MAX)
 		return 0;
-	for (int w = 0; w * 64 < n; w++)
-		for (uint64 bits = mask[w]; bits != 0; bits &= bits - 1)
-			rows[m++] = (uint16) (w * 64 + pg_rightmost_one_pos64(bits));
+	for (int from = 0; from < n; from += SIFT_VEC_LEN)
+	{
+		uint16		k = sift_aggk->mask_to_sel16(rows + m, mask + from / 64, (uint16) Min(SIFT_VEC_LEN, n - from));
+
+		if (from > 0)
+			for (uint16 i = 0; i < k; i++)
+				rows[m + i] += (uint16) from;
+		m += k;
+	}
 	return m;
 }
 
@@ -656,7 +687,7 @@ sift_store_eval_undecided(SiftStorePart *p, int n, uint32 live, uint64 *candidat
 	const SiftStoreScan *s = p->s;
 	SiftPartRead *r = p->r;
 	uint64		cand[SIFT_DV_MASK_WORDS];
-	uint16		sparse_rows[SIFT_POINT_ROWS_MAX];
+	uint16		sparse_rows[SIFT_POINT_ROWS_MAX + SIFT_SEL_SLACK];
 	bool	   *undec_want;
 	int			nsparse;
 	bool		exact;

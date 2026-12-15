@@ -32,6 +32,7 @@
 #include "col/f2/store/schema.h"
 #include "col/f2/view.h"
 #include "col/f2/store/scan.h"
+#include "agg/vec.h"
 #include "col/f2/store/scan_int.h"
 #include "col/f2/key/plan.h"
 #include "col/f2/l0/stage.h"
@@ -89,7 +90,7 @@ granule_batch(SiftStorePart *p, SiftF2Batch *b)
 	const int	n = r->gb->nrows;
 	uint64		candidates[SIFT_DV_MASK_WORDS],
 				keep[SIFT_DV_MASK_WORDS];
-	uint16		sparse_rows[SIFT_POINT_ROWS_MAX];
+	uint16		sparse_rows[SIFT_POINT_ROWS_MAX + SIFT_SEL_SLACK];
 	bool		need_tids_early,
 				pdel_checked = false,
 				any_undecided = false;

@@ -5,6 +5,7 @@
 
 #include "miscadmin.h"
 
+#include "agg/kern/kern.h"
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/part/pin_scan.h"
 #include "col/f2/view.h"
@@ -105,6 +106,9 @@ sift_pin_win_new(Relation rel, Snapshot snap, const int *leaves, int nleaves, ui
 	SiftPinWin *w = MemoryContextAllocZero(cx, sizeof(SiftPinWin));
 
 	Assert(nslots >= 1 && nslots <= SIFT_PIN_WIN_SLOTS_MAX);
+#ifdef SIFT_TESTING
+	sift_cfilt_shm_ensure();
+#endif
 	w->cx = cx;
 	w->cb = (MemoryContextCallback) {pin_win_release, w, NULL};
 	MemoryContextRegisterResetCallback(cx, &w->cb);
@@ -595,11 +599,25 @@ sift_pin_slot_filter_a(const SiftPinSlot *sl, SiftArena *a, SiftErr *err, SiftSt
 		active[n / 64] = (UINT64CONST(1) << (n & 63)) - 1;
 	for (int w = 0; sl->any_dead && w < words; w++)
 		active[w] &= ~sl->dead[w];
+	if (sl->any_dead)
+	{
+		for (int w = 0; w < words; w++)
+			count += sift_pc64(active[w]);
+	}
+	else
+		count = (uint32) n;
+	if (count == 0)
+	{
+		*nactive = 0;
+		return true;
+	}
 	for (int k = 0; k < pt->npreds; k++)
 	{
 		uint64		mask[SIFT_PIN_ACTIVE_WORDS];
 		SiftCfiltResult res;
 
+		if (count == 0)
+			break;
 		if (sl->decided != NULL && sl->decided[k])
 			continue;
 		if (!sift_granule_filter_compressed_live_a(a, err, memo, &sl->view, &pt->pp.cf[k], active, mask, &res))
@@ -607,13 +625,18 @@ sift_pin_slot_filter_a(const SiftPinSlot *sl, SiftArena *a, SiftErr *err, SiftSt
 		if (res == SIFT_CFILT_UNSUPPORTED)
 			return sift_err_fill(err, SIFT_ERR_SERIAL, k, 0, "a predicate the stored chunk cannot test"), false;
 		if (res == SIFT_CFILT_ALL_FALSE)
+		{
 			memset(active, 0, words * sizeof(uint64));
-		else if (res == SIFT_CFILT_BITS)
-			for (int w = 0; w < words; w++)
-				active[w] &= mask[w];
+			count = 0;
+			break;
+		}
+		if (res == SIFT_CFILT_BITS)
+		{
+			count = sift_aggk->mask_and_gran(active, active, mask, (uint16) n);
+			if (count == 0)
+				break;
+		}
 	}
-	for (int w = 0; w < words; w++)
-		count += sift_pc64(active[w]);
 	*nactive = count;
 	return true;
 }

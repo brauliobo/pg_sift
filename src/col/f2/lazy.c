@@ -58,10 +58,9 @@ sift_lf_granule(SiftLazyFilter *lf, uint32 g, uint32 nrows, uint64 *active)
 		}
 		if (timed)
 			t0 = lf->ops->now_ns(lf->ctx);
-		if (!lf->ops->eval(lf->ctx, g, slot, nrows, active))
+		if (!lf->ops->eval(lf->ctx, g, slot, nrows, active, &live))
 			continue;
 		t1 = timed ? lf->ops->now_ns(lf->ctx) - t0 : 0.0;
-		live = sift_lf_count(active, nrows);
 		sift_afilt_record(&lf->af, slot, before, live, t1, io, nrows);
 		lf->stats.conjunct_runs++;
 	}

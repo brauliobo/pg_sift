@@ -61,6 +61,7 @@
 ^test/t/lib/oltp_hook_cpu\.py$	^tap-shell-core/oltp_hook_zero_tax$|{ci}
 ^test/t/lib/load\.bash$	^tap-shell-core/load_(gate|workloads|repl|stress)$|{ci}
 ^test/t/col/f2/scope_cic_fixture\.bash$	^tap-shell-col/f2/scope_cic_(memory|fanout|base_compact)$|{ci}
+^test/t/col/f2/exec_simd_fixture\.bash$	^tap-shell-col/f2/exec_(simd_predicates|live_mask)$|{ci}
 ^(test/t/col/f2/aux_reads_scale\.py)$	^tap-shell-(col/f2/aux_reads_scale)$|{ci}
 ^(test/t/table/f2/object_store_mock\.py)$	^tap-shell-(col/f2/tier_s3_faults|col/f2/tier_s3_multipart)$|{ci}
 ^test/col/	^difftest-col|{plan_gate}|^coverage$|{ci}

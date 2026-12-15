@@ -6,6 +6,7 @@
 
 #include "portability/instr_time.h"
 
+#include "agg/kern/kern.h"
 #include "col/f2/scan/int.h"
 #include "col/f2/view.h"
 #include "core/page.h"
@@ -85,20 +86,44 @@ gf_runnable(void *ctx, uint32 g, int slot)
 }
 
 static bool
-gf_eval(void *ctx, uint32 g, int slot, uint32 nrows, uint64 *active)
+gf_eval(void *ctx, uint32 g, int slot, uint32 nrows, uint64 *active, uint32 *nactive)
 {
 	GranuleFilter *gf = ctx;
 	uint64		mask[SIFT_CFILT_WORDS + 2];
-	SiftCfiltResult res = sift_granule_filter_compressed_live(gf->v, &gf->pp->cf[slot], active, mask);
+	uint64		recheck[SIFT_CFILT_WORDS + 2];
+	bool		has_recheck = false;
+	SiftCfiltResult res = sift_granule_filter_compressed_live_ex(gf->v, &gf->pp->cf[slot], active, mask, recheck, &has_recheck);
 
 	if (res == SIFT_CFILT_UNSUPPORTED)
 		return false;
 	if (res == SIFT_CFILT_ALL_FALSE)
+	{
 		memset(active, 0, sizeof(uint64) * SIFT_CFILT_WORDS);
+		*nactive = 0;
+		gf->decided[slot] = true;
+	}
 	else if (res == SIFT_CFILT_BITS)
-		for (uint32 w = 0; w < (nrows + 63) / 64; w++)
-			active[w] &= mask[w];
-	gf->decided[slot] = true;
+	{
+		if (has_recheck)
+		{
+			uint64		any_rc = 0;
+			uint32		nw = (nrows + 63) / 64;
+
+			for (uint32 w = 0; w < nw; w++)
+				mask[w] |= recheck[w];
+			*nactive = sift_aggk->mask_and_gran(active, active, mask, (uint16) nrows);
+			for (uint32 w = 0; w < nw; w++)
+				any_rc |= active[w] & recheck[w];
+			gf->decided[slot] = (*nactive == 0 || any_rc == 0);
+		}
+		else
+		{
+			*nactive = sift_aggk->mask_and_gran(active, active, mask, (uint16) nrows);
+			gf->decided[slot] = true;
+		}
+	}
+	else
+		gf->decided[slot] = true;
 	F2_STAT(compressed);
 	return true;
 }

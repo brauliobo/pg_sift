@@ -30,6 +30,7 @@ extern _Thread_local SiftCfCcStats sift_cf_cc_stats;
  * on the vertical packing and the arrays, and are 2.5 to 4 times faster than these kernels, which read the same nodes (also printed).
  */
 extern bool sift_cf_cc_filter(const SiftCc *cc, const SiftCfTest *t, uint64 *dense);
+extern bool sift_cf_cc_filter_live(const SiftCc *cc, const SiftCfTest *t, const uint64 *live, uint64 *dense);
 
 /* On a worker (core/par/arena.h): *handled is what sift_cf_cc_filter returns; false, with err filled, when the arena is full */
 extern bool sift_cf_cc_filter_a(SiftArena *a, SiftErr *err, const SiftCc *cc, const SiftCfTest *t, uint64 *dense, bool *handled);

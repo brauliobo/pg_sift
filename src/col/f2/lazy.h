@@ -25,8 +25,8 @@ typedef struct SiftLfOps
 	uint64		(*load) (void *ctx, uint32 g, const int *cols, int ncols);
 	/* Batch the filter chunks when dense or cheap to read together, and return their bytes read. */
 	bool		(*load_whole) (void *ctx, uint32 g, bool dense, uint64 *bytes);
-	/* Test conjunct slot on the rows of active and clear the bits of those that fail; false: the stored form of the chunk cannot be tested (active is not touched) and a decoded test must run it */
-	bool		(*eval) (void *ctx, uint32 g, int slot, uint32 nrows, uint64 *active);
+	/* Test conjunct slot on the rows of active, clear the bits of those that fail, and update *nactive; false: the stored form of the chunk cannot be tested (active is not touched) and a decoded test must run it */
+	bool		(*eval) (void *ctx, uint32 g, int slot, uint32 nrows, uint64 *active, uint32 *nactive);
 	/* A clock in nanoseconds for the granules whose time is read; NULL: no time is read and the priors keep their place */
 	double		(*now_ns) (void *ctx);
 	/* The bytes of column col's chunk in granule g, for the counters of what was not read; NULL: not counted */

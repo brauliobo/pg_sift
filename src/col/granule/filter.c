@@ -21,7 +21,6 @@
 #include "port/pg_bitutils.h"
 
 #define DENSE_WORDS		(SIFT_COL_NWORDS(SIFT_GRANULE_ROWS) + 8)
-#define SET_SCAN_MAX	8		/* a set of at most this many keys is read as that many ranges of the codec; a larger one by testing each key */
 
 /* ---- the dictionary predicate ---- */
 
@@ -43,19 +42,12 @@ dict_lower(const char *bytes, const uint32 *off, uint32 n, const char *s, uint32
 	return lo;
 }
 
-static void
-set_codes(SiftDictPredCache *r, uint32 from, uint32 to)
-{
-	for (uint32 c = from; c < to; c++)
-		r->bits[c >> 6] |= UINT64CONST(1) << (c & 63);
-}
+static void set_codes(SiftDictPredCache *r, uint32 from, uint32 to)
+{ for (uint32 c = from; c < to; c++) r->bits[c >> 6] |= UINT64CONST(1) << (c & 63); }
 
-static int
-value_cmp(const void *a, const void *b)
+static int value_cmp(const void *a, const void *b)
 {
-	const SiftColValue *x = *(const SiftColValue *const *) a,
-			   *y = *(const SiftColValue *const *) b;
-
+	const SiftColValue *x = *(const SiftColValue *const *) a, *y = *(const SiftColValue *const *) b;
 	return sift_f2_str_cmp(x->v.s, x->len, y->v.s, y->len);
 }
 
@@ -94,11 +86,8 @@ set_equal_codes(SiftDictPredCache *r, const SiftColPred *p, int m, uint32 n, con
 	sift_free(sorted);
 }
 
-static bool
-has_prefix(const char *bytes, const uint32 *off, uint32 c, const char *s, uint32 len)
-{
-	return off[c + 1] - off[c] >= len && memcmp(bytes + off[c], s, len) == 0;
-}
+static bool has_prefix(const char *bytes, const uint32 *off, uint32 c, const char *s, uint32 len)
+{ return off[c + 1] - off[c] >= len && memcmp(bytes + off[c], s, len) == 0; }
 
 SiftDictPredCache *
 sift_dict_pred_prepare(const SiftColPred *p, uint32 n, const uint32 *off, const char *bytes)
@@ -281,8 +270,7 @@ sift_cfilt_compile(SiftCfiltPred *cp, const SiftColDef *def, const SiftColPred *
 
 /* ---- the dense bits: one for each value of the chunk ---- */
 
-static void
-dense_clear_tail(uint64 *dense, uint32 nn)
+static void dense_clear_tail(uint64 *dense, uint32 nn)
 {
 	if (nn & 63)
 		dense[nn >> 6] &= (UINT64CONST(1) << (nn & 63)) - 1;
@@ -290,8 +278,7 @@ dense_clear_tail(uint64 *dense, uint32 nn)
 		dense[w] = 0;
 }
 
-static void
-dense_invert(uint64 *dense, uint32 nn)
+static void dense_invert(uint64 *dense, uint32 nn)
 {
 	for (uint32 w = 0; w < (nn + 63) / 64; w++)
 		dense[w] = ~dense[w];
@@ -299,49 +286,47 @@ dense_invert(uint64 *dense, uint32 nn)
 }
 
 static SiftCfiltResult
-dense_result(uint64 *dense, uint32 nn)
+dense_result_live(uint64 *dense, const uint64 *live, uint32 nn, uint32 live_nn)
 {
 	uint32		n = 0;
 
 	dense_clear_tail(dense, nn);
 	for (uint32 w = 0; w < (nn + 63) / 64; w++)
+	{
+		if (live != NULL)
+			dense[w] &= live[w];
 		n += sift_pc64(dense[w]);
-	return n == 0 ? SIFT_CFILT_ALL_FALSE : n == nn ? SIFT_CFILT_ALL_TRUE : SIFT_CFILT_BITS;
+	}
+	return n == 0 ? SIFT_CFILT_ALL_FALSE : n == (live != NULL ? live_nn : nn) ? SIFT_CFILT_ALL_TRUE : SIFT_CFILT_BITS;
 }
 
-/* The keys of a test that is a set, run on a cascade: a few of them as that many ranges, a larger set by the kernels of col/granule/cfilt/cc.h (the codec decodes the keys and searches each), or by binary search of the decoded keys where they do not read the nodes */
-static void
-cascade_set(const SiftCc *cc, const SiftCTest *t, uint32 nn, uint64 *dense)
-{
-	if (t->nset <= SET_SCAN_MAX)
-	{
-		uint64		one[DENSE_WORDS];
+static SiftCfiltResult dense_result(uint64 *dense, uint32 nn) { return dense_result_live(dense, NULL, nn, nn); }
 
-		memset(dense, 0, sizeof(uint64) * DENSE_WORDS);
-		for (uint32 i = 0; i < t->nset; i++)
-		{
-			sift_cc_filter(cc, t->set[i], t->set[i], one);
-			for (uint32 w = 0; w < (nn + 63) / 64; w++)
-				dense[w] |= one[w];
-		}
-	}
-	else if (sift_cf_cc_filter(cc, &(SiftCfTest) {.kind = SIFT_CFT_SET,.set = t->set,.nset = t->nset}, dense))
+/* Single-pass set test on a cascade: 1-key set as one range, multi-key set via fused SIMD/bitmap kernels (col/granule/cfilt/cc.h), fallback decode only when declined */
+static void
+cascade_set(const SiftCc *cc, const SiftCTest *t, uint32 nn, const uint64 *live, uint64 *dense)
+{
+	if (t->nset == 1)
+		sift_cc_filter_live(cc, t->set[0], t->set[0], live, dense);
+	else if (sift_cf_cc_filter_live(cc, &(SiftCfTest) {.kind = SIFT_CFT_SET,.set = t->set,.nset = t->nset}, live, dense))
 		memset(dense + (nn + 63) / 64, 0, sizeof(uint64) * (DENSE_WORDS - (nn + 63) / 64));
 	else
 	{
 		int64	   *keys = sift_alloc(sizeof(int64) * ((size_t) nn + SIFT_COL_PAD / 8));
 
+		SIFT_CFSTAT_ADD(SIFT_CFSTAT_FULL_DECODED_ARRAYS, 1);
 		sift_cc_decode(cc, keys);
 		memset(dense, 0, sizeof(uint64) * DENSE_WORDS);
 		for (uint32 i = 0; i < nn; i++)
-			dense[i >> 6] |= (uint64) (bsearch(&keys[i], t->set, t->nset, sizeof(int64), sift_cmp_i64) != NULL) << (i & 63);
+			if (live == NULL || ((live[i >> 6] >> (i & 63)) & 1))
+				dense[i >> 6] |= (uint64) (bsearch(&keys[i], t->set, t->nset, sizeof(int64), sift_cmp_i64) != NULL) << (i & 63);
 		sift_free(keys);
 	}
 }
 
 /* The test of a numeric leaf on a cascade of its keys */
 static SiftCfiltResult
-cascade_test(const SiftCc *cc, const SiftCTest *t, uint32 nn, uint64 *dense)
+cascade_test(const SiftCc *cc, const SiftCTest *t, uint32 nn, const uint64 *live, uint32 live_nn, uint64 *dense)
 {
 	switch (t->kind)
 	{
@@ -350,34 +335,40 @@ cascade_test(const SiftCc *cc, const SiftCTest *t, uint32 nn, uint64 *dense)
 		case SIFT_CT_NONNULL:
 			return SIFT_CFILT_ALL_TRUE;
 		case SIFT_CT_RANGE:
-			sift_cc_filter(cc, t->lo, t->hi, dense);
-			return dense_result(dense, nn);
+			sift_cc_filter_live(cc, t->lo, t->hi, live, dense);
+			return dense_result_live(dense, live, nn, live_nn);
 		case SIFT_CT_NRANGE:
-			sift_cc_filter(cc, t->lo, t->hi, dense);
+			sift_cc_filter_live(cc, t->lo, t->hi, live, dense);
 			dense_invert(dense, nn);
-			return dense_result(dense, nn);
+			return dense_result_live(dense, live, nn, live_nn);
 		case SIFT_CT_SET:
-			cascade_set(cc, t, nn, dense);
-			return dense_result(dense, nn);
+			cascade_set(cc, t, nn, live, dense);
+			return dense_result_live(dense, live, nn, live_nn);
 		case SIFT_CT_NSET:
-			cascade_set(cc, t, nn, dense);
+			cascade_set(cc, t, nn, live, dense);
 			dense_invert(dense, nn);
-			return dense_result(dense, nn);
+			return dense_result_live(dense, live, nn, live_nn);
 		default:
 			return SIFT_CFILT_UNSUPPORTED;
 	}
 }
 
-/* The keys of a float cascade lie between those of the infinities unless a NaN is among them: a NaN has no place in the order of the keys the way it has in the order of the floats */
-static bool
-cascade_has_nan(const SiftCc *cc)
+static bool cascade_has_nan(const SiftCc *cc) { return sift_cc_min(cc) < sift_col_f8_key(-INFINITY) || sift_cc_max(cc) > sift_col_f8_key(INFINITY); }
+
+static inline bool frame_is_live(const uint64 *live, uint32 base, uint32 nn)
 {
-	return sift_cc_min(cc) < sift_col_f8_key(-INFINITY) || sift_cc_max(cc) > sift_col_f8_key(INFINITY);
+	uint64		acc = 0;
+
+	if (live == NULL)
+		return true;
+	for (uint32 w = base >> 6, w1 = Min(w + (SIFT_FRAME_ROWS >> 6), (nn + 63) >> 6); w < w1; w++)
+		acc |= live[w];
+	return acc != 0;
 }
 
-/* The doubles are decoded a frame of SIFT_FRAME_ROWS at a time: a framed chunk inflates each of its frames once */
+/* The doubles are decoded a frame of SIFT_FRAME_ROWS at a time: a framed chunk inflates each live frame once */
 static SiftCfiltResult
-float_dense(const SiftChunk *c, const SiftCTest *test, uint64 *dense)
+float_dense(const SiftChunk *c, const SiftCTest *test, const uint64 *live, uint32 live_nn, uint64 *dense)
 {
 	uint32		nn = c->nnonnull;
 	bool		alp_rd = c->enc == SIFT_CENC_ALP_RD;
@@ -392,6 +383,13 @@ float_dense(const SiftChunk *c, const SiftCTest *test, uint64 *dense)
 		double		f[SIFT_FRAME_ROWS];
 		uint32		n = Min(SIFT_FRAME_ROWS, nn - base);
 
+		if (!frame_is_live(live, base, nn))
+		{
+			SIFT_CFSTAT_ADD(SIFT_CFSTAT_BLOCKS_SKIPPED, 1);
+			continue;
+		}
+		SIFT_CFSTAT_ADD(SIFT_CFSTAT_BLOCKS_TOUCHED, 1);
+		SIFT_CFSTAT_ADD(SIFT_CFSTAT_BLOCKS_DECODED, 1);
 		if (alp_rd)
 			sift_alp_rd_f8(&rd, base, base + n, f);
 		else
@@ -399,11 +397,11 @@ float_dense(const SiftChunk *c, const SiftCTest *test, uint64 *dense)
 		for (uint32 i = 0; i < n; i++)
 			dense[(base + i) / 64] |= (uint64) sift_ctest_key(test, sift_col_f8_key(f[i])) << ((base + i) % 64);
 	}
-	return dense_result(dense, nn);
+	return dense_result_live(dense, live, nn, live_nn);
 }
 
 static SiftCfiltResult
-numeric_dense(const SiftCfiltPred *cp, const SiftChunk *c, uint64 *dense)
+numeric_dense(const SiftCfiltPred *cp, const SiftChunk *c, const uint64 *live, uint32 live_nn, uint64 *dense)
 {
 	uint32		nn = c->nnonnull;
 	SiftCfiltResult res;
@@ -430,7 +428,7 @@ numeric_dense(const SiftCfiltPred *cp, const SiftChunk *c, uint64 *dense)
 				case SIFT_CF_TRUE:
 					return SIFT_CFILT_ALL_TRUE;
 				default:
-					return dense_result(dense, nn);
+					return dense_result_live(dense, live, nn, live_nn);
 			}
 		case SIFT_CENC_INT_FOR:
 		case SIFT_CENC_INT_DELTA:
@@ -447,7 +445,7 @@ numeric_dense(const SiftCfiltPred *cp, const SiftChunk *c, uint64 *dense)
 		case SIFT_CENC_ALP_RD:
 		case SIFT_CENC_FLOAT_RAW:
 		case SIFT_CENC_FLOAT_BSS:
-			return float_dense(c, &cp->ct, dense);
+			return float_dense(c, &cp->ct, live, live_nn, dense);
 		case SIFT_CENC_ALP:
 			if (cp->def->store == SIFT_COLS_INT)
 				return SIFT_CFILT_UNSUPPORTED;
@@ -461,13 +459,30 @@ numeric_dense(const SiftCfiltPred *cp, const SiftChunk *c, uint64 *dense)
 		default:
 			return SIFT_CFILT_UNSUPPORTED;
 	}
-	res = cascade_test(cc, &cp->ct, nn, dense);
+	res = cascade_test(cc, &cp->ct, nn, live, live_nn, dense);
 	sift_cc_close(cc);
 	return res;
 }
 
+static void dict_probe_bits(const SiftCc *cc, const uint64 *bits, uint32 dict_n, const uint64 *live, uint64 *out)
+{ if (!sift_cf_cc_filter_live(cc, &(SiftCfTest) {.kind = SIFT_CFT_MEMBER,.member = bits,.nmember = dict_n}, live, out)) sift_cc_filter_member_live(cc, bits, dict_n, live, out); }
+
 static SiftCfiltResult
-dict_dense(const SiftCfiltPred *cp, const SiftChunk *c, uint64 *dense)
+dict_eval_matches(const SiftCc *cc, const SiftDictPredCache *dc, const uint64 *live, uint32 nn, uint32 live_nn, uint64 *dense)
+{
+	if (dc->n_matches == 0)
+		return SIFT_CFILT_ALL_FALSE;
+	if (dc->is_all)
+		return SIFT_CFILT_ALL_TRUE;
+	if (dc->is_contiguous)
+		sift_cc_filter_live(cc, dc->min_match, dc->max_match, live, dense);
+	else
+		dict_probe_bits(cc, dc->bits, dc->dict_n, live, dense);
+	return dense_result_live(dense, live, nn, live_nn);
+}
+
+static SiftCfiltResult
+dict_dense(const SiftCfiltPred *cp, const SiftChunk *c, const uint64 *live, uint32 live_nn, uint64 *dense, uint64 *recheck_dense, bool *has_recheck)
 {
 	SiftGranuleDict d;
 	const char *codes;
@@ -481,21 +496,34 @@ dict_dense(const SiftCfiltPred *cp, const SiftChunk *c, uint64 *dense)
 	sift_chunk_dict(c, &d, &codes, &codes_len);
 	if (!(c->ref->enc & SIFT_ENC_PART_DICT) || dc == NULL || dc->dict_n != d.n)
 		dc = own = sift_dict_pred_prepare(cp->pred, d.n, d.off, d.bytes);
-	if (dc->n_maybe > 0)
-		res = SIFT_CFILT_UNSUPPORTED;
-	else if (dc->n_matches == 0)
-		res = SIFT_CFILT_ALL_FALSE;
-	else if (dc->is_all)
-		res = SIFT_CFILT_ALL_TRUE;
+	if (dc->n_maybe == 0 && (dc->n_matches == 0 || dc->is_all))
+		res = dc->n_matches == 0 ? SIFT_CFILT_ALL_FALSE : SIFT_CFILT_ALL_TRUE;
 	else
 	{
 		cc = sift_cc_blob_open(codes, codes_len, nn, NULL);
-		if (dc->is_contiguous)
-			sift_cc_filter(cc, dc->min_match, dc->max_match, dense);
-		else if (!sift_cf_cc_filter(cc, &(SiftCfTest) {.kind = SIFT_CFT_MEMBER,.member = dc->bits,.nmember = dc->dict_n}, dense))
-			sift_cc_filter_member(cc, dc->bits, dc->dict_n, dense);
+		if (dc->n_maybe > 0)
+		{
+			uint64		local_mb[DENSE_WORDS];
+			uint64	   *mb = recheck_dense != NULL ? recheck_dense : local_mb;
+
+			dict_probe_bits(cc, dc->maybe_bits, dc->dict_n, live, mb);
+			if (dense_result_live(mb, live, nn, live_nn) == SIFT_CFILT_ALL_FALSE)
+				res = dict_eval_matches(cc, dc, live, nn, live_nn, dense);
+			else if (recheck_dense == NULL)
+				res = SIFT_CFILT_UNSUPPORTED;
+			else
+			{
+				if (has_recheck != NULL)
+					*has_recheck = true;
+				SIFT_CFSTAT_ADD(SIFT_CFSTAT_DICT_RECHECK_EMITTED, 1);
+				if (dict_eval_matches(cc, dc, live, nn, live_nn, dense) == SIFT_CFILT_ALL_FALSE)
+					memset(dense, 0, sizeof(uint64) * DENSE_WORDS);
+				res = SIFT_CFILT_BITS;
+			}
+		}
+		else
+			res = dict_eval_matches(cc, dc, live, nn, live_nn, dense);
 		sift_cc_close(cc);
-		res = dense_result(dense, nn);
 	}
 	if (own != NULL)
 	{
@@ -516,12 +544,7 @@ dict_dense(const SiftCfiltPred *cp, const SiftChunk *c, uint64 *dense)
 
 #define FSST_SET_MIN	4		/* an IN list of more needles than this is a set: the chunk is read once for all of them */
 
-static void
-free_if(void *p)
-{
-	if (p != NULL)
-		sift_free(p);
-}
+static void free_if(void *p) { if (p != NULL) sift_free(p); }
 
 /* The chunk's table: the part's (the chunk keeps none) or the one it holds ahead of its strings */
 static void
@@ -535,15 +558,8 @@ fsst_needle(const SiftFsst *t, const SiftColPred *p, int j, SiftFsstNeedle *nd)
 	nd->elen = p->op == SIFT_COLOP_PREFIX ? sift_fsst_encode_safe_prefix(t, needle, nlen, nd->enc, &nd->raw) : sift_fsst_encode(t, needle, nlen, nd->enc);
 }
 
-static uint32
-fsst_hash(const uint8 *s, uint32 len)
-{
-	uint32		h = 2166136261U;
-
-	for (uint32 i = 0; i < len; i++)
-		h = (h ^ s[i]) * 16777619U;
-	return h;
-}
+static uint32 fsst_hash(const uint8 *s, uint32 len)
+{ uint32 h = 2166136261U; for (uint32 i = 0; i < len; i++) h = (h ^ s[i]) * 16777619U; return h; }
 
 SiftFsstPredCache *
 sift_fsst_pred_prepare(const SiftFsst *fsst, const SiftColPred *p)
@@ -588,15 +604,8 @@ sift_fsst_pred_prepare(const SiftFsst *fsst, const SiftColPred *p)
 	return fc;
 }
 
-static void
-sift_fsst_pred_free(SiftFsstPredCache *fc)
-{
-	for (int j = 0; j < fc->n; j++)
-		sift_free(fc->needles[j].enc);
-	sift_free(fc->needles);
-	free_if(fc->ht);
-	sift_free(fc);
-}
+static void sift_fsst_pred_free(SiftFsstPredCache *fc)
+{ for (int j = 0; j < fc->n; j++) sift_free(fc->needles[j].enc); sift_free(fc->needles); free_if(fc->ht); sift_free(fc); }
 
 static bool
 fsst_set_contains(const SiftFsstPredCache *fc, const uint8 *s, uint32 len)
@@ -614,13 +623,8 @@ fsst_set_contains(const SiftFsstPredCache *fc, const uint8 *s, uint32 len)
 }
 
 /* probe &= live over the words of nn bits */
-static void
-dense_and(uint64 *probe, const uint64 *live, uint32 nn)
-{
-	if (live != NULL)
-		for (uint32 w = 0; w < (nn + 63) / 64; w++)
-			probe[w] &= live[w];
-}
+static void dense_and(uint64 *probe, const uint64 *live, uint32 nn)
+{ if (live != NULL) for (uint32 w = 0; w < (nn + 63) / 64; w++) probe[w] &= live[w]; }
 
 /* The strings among those of probe of coded length [elen, hi] whose coded bytes begin with enc and, for a prefix, whose rest begins with the tail */
 static bool
@@ -758,11 +762,8 @@ validity_words(const SiftChunk *c, uint64 *valid)
 		valid[nwords - 1] &= (UINT64CONST(1) << (c->nrows & 63)) - 1;
 }
 
-SiftCfiltResult
-sift_granule_filter_compressed(const SiftGranuleView *v, const SiftCfiltPred *cp, uint64 *out_mask)
-{
-	return sift_granule_filter_compressed_live(v, cp, NULL, out_mask);
-}
+SiftCfiltResult sift_granule_filter_compressed(const SiftGranuleView *v, const SiftCfiltPred *cp, uint64 *out_mask)
+{ return sift_granule_filter_compressed_live(v, cp, NULL, out_mask); }
 
 /* The rows of live that hold a value, as the bits of the values of the chunk (one for each row that has one): the count of them */
 static uint32
@@ -819,22 +820,25 @@ nulltest_rows(const SiftCfiltPred *cp, const SiftChunk *c, uint64 *out_mask)
 
 /* The predicate on the values of an opened chunk, as one bit for each of them; UNSUPPORTED: the chunk or the predicate is one the decoder takes */
 static SiftCfiltResult
-dense_rows(SiftStrMemo *memo, const SiftCfiltPred *cp, const SiftChunk *c, const uint64 *live, uint64 *dense)
+dense_rows(SiftStrMemo *memo, const SiftCfiltPred *cp, const SiftChunk *c, const uint64 *live, uint64 *dense, uint64 *recheck_dense, bool *has_recheck)
 {
 	uint64		dense_live[DENSE_WORDS];
-	uint32		live_nn = 0;
+	uint32		live_nn = c->nnonnull;
+	const uint64 *dl = NULL;
 	SiftCfiltResult res;
 
-	if (cp->numeric)
-		return numeric_dense(cp, c, dense);
-	if (c->enc == SIFT_CENC_DICT_CODE)
-		return dict_dense(cp, c, dense);
 	if (live != NULL)
 	{
 		live_nn = dense_live_make(c, live, dense_live);
 		if (live_nn == 0)
 			return SIFT_CFILT_ALL_FALSE;
+		if (live_nn < c->nnonnull)
+			dl = dense_live;
 	}
+	if (cp->numeric)
+		return numeric_dense(cp, c, dl, live_nn, dense);
+	if (c->enc == SIFT_CENC_DICT_CODE)
+		return dict_dense(cp, c, dl, live_nn, dense, recheck_dense, has_recheck);
 	res = c->enc == SIFT_CENC_STR_FSST ? fsst_dense(cp, c, live != NULL ? dense_live : NULL, dense) : SIFT_CFILT_UNSUPPORTED;
 	if (res == SIFT_CFILT_UNSUPPORTED && sift_cfstr_bits_live_in(memo, cp, c, live != NULL ? dense_live : NULL, live_nn, dense))
 		res = dense_result(dense, c->nnonnull);
@@ -897,21 +901,38 @@ key_exists_rows(const SiftChunk *c, uint64 *out_mask)
 	return hits == 0 ? SIFT_CFILT_ALL_FALSE : hits == nrows ? SIFT_CFILT_ALL_TRUE : SIFT_CFILT_BITS;
 }
 
-static SiftCfiltResult
-filter_opened(SiftStrMemo *memo, const SiftCfiltPred *cp, const SiftChunk *c, const uint64 *live, uint64 *out_mask)
+static bool live_is_empty(const uint64 *live, uint32 nrows)
 {
-	uint64		dense[DENSE_WORDS];
-	uint64		valid[SIFT_CFILT_WORDS];
+	uint32		nw = (nrows + 63) / 64;
+	uint64		acc = 0;
+
+	for (uint32 w = 0; w < nw; w++)
+		acc |= (w + 1 == nw && (nrows & 63)) ? (live[w] & ((UINT64CONST(1) << (nrows & 63)) - 1)) : live[w];
+	return acc == 0;
+}
+
+static SiftCfiltResult
+filter_opened(SiftStrMemo *memo, const SiftCfiltPred *cp, const SiftChunk *c, const uint64 *live, uint64 *out_mask, uint64 *recheck_mask, bool *has_recheck)
+{
+	uint64		dense[DENSE_WORDS], recheck_dense[DENSE_WORDS], valid[SIFT_CFILT_WORDS];
 	uint32		nrows = c->nrows;
+	bool		recheck = false;
 	SiftCfiltResult res;
 
+	if (has_recheck != NULL)
+		*has_recheck = false;
+	if (live != NULL && live_is_empty(live, nrows))
+	{
+		SIFT_CFSTAT_ADD(SIFT_CFSTAT_EMPTY_MASK_EVALS, 1);
+		return SIFT_CFILT_ALL_FALSE;
+	}
 	if (cp->key_exists)
 		return key_exists_rows(c, out_mask);
 	if (c->ref->flags & SIFT_CHUNK_ALL_NULL)
 		return cp->pred->op == SIFT_COLOP_ISNULL ? SIFT_CFILT_ALL_TRUE : SIFT_CFILT_ALL_FALSE;
 	if (cp->nulltest)
 		return nulltest_rows(cp, c, out_mask);
-	res = dense_rows(memo, cp, c, live, dense);
+	res = dense_rows(memo, cp, c, live, dense, recheck_mask != NULL ? recheck_dense : NULL, &recheck);
 	if (res == SIFT_CFILT_UNSUPPORTED || res == SIFT_CFILT_ALL_FALSE)
 		return res;
 	if (res == SIFT_CFILT_ALL_TRUE)
@@ -922,33 +943,49 @@ filter_opened(SiftStrMemo *memo, const SiftCfiltPred *cp, const SiftChunk *c, co
 		return SIFT_CFILT_BITS;
 	}
 	if (c->validity == NULL)
+	{
 		memcpy(out_mask, dense, sizeof(uint64) * ((nrows + 63) / 64));
+		if (recheck && recheck_mask != NULL)
+			memcpy(recheck_mask, recheck_dense, sizeof(uint64) * ((nrows + 63) / 64));
+	}
 	else
 	{
 		validity_words(c, valid);
 		sift_bits_scatter_valid(out_mask, dense, valid, nrows);
+		if (recheck && recheck_mask != NULL)
+			sift_bits_scatter_valid(recheck_mask, recheck_dense, valid, nrows);
 	}
+	if (has_recheck != NULL)
+		*has_recheck = recheck;
 	return SIFT_CFILT_BITS;
 }
 
-SiftCfiltResult
-sift_granule_filter_compressed_live(const SiftGranuleView *v, const SiftCfiltPred *cp, const uint64 *live, uint64 *out_mask)
-{
-	return sift_granule_filter_in(sift_cfstr_memo_active(), v, cp, live, out_mask);
-}
+SiftCfiltResult sift_granule_filter_compressed_live(const SiftGranuleView *v, const SiftCfiltPred *cp, const uint64 *live, uint64 *out_mask)
+{ return sift_granule_filter_in(sift_cfstr_memo_active(), v, cp, live, out_mask); }
+
+SiftCfiltResult sift_granule_filter_compressed_live_ex(const SiftGranuleView *v, const SiftCfiltPred *cp, const uint64 *live, uint64 *out_mask, uint64 *recheck_mask, bool *has_recheck)
+{ return sift_granule_filter_ex(sift_cfstr_memo_active(), v, cp, live, out_mask, recheck_mask, has_recheck); }
+
+SiftCfiltResult sift_granule_filter_in(SiftStrMemo *memo, const SiftGranuleView *v, const SiftCfiltPred *cp, const uint64 *live, uint64 *out_mask)
+{ return sift_granule_filter_ex(memo, v, cp, live, out_mask, NULL, NULL); }
 
 SiftCfiltResult
-sift_granule_filter_in(SiftStrMemo *memo, const SiftGranuleView *v, const SiftCfiltPred *cp, const uint64 *live, uint64 *out_mask)
+sift_granule_filter_ex(SiftStrMemo *memo, const SiftGranuleView *v, const SiftCfiltPred *cp, const uint64 *live, uint64 *out_mask, uint64 *recheck_mask, bool *has_recheck)
 {
 	int			col = cp->pred->col;
 	SiftChunk	c;
 	SiftCfiltResult res;
 
+	if (has_recheck != NULL)
+		*has_recheck = false;
+#ifdef SIFT_TESTING
+	sift_cfilt_shm_ensure();
+#endif
 	if (col < 0 || col + 1 >= v->hdr->nchunks ||
 		(!cp->key_exists && (v->hdr->chunks[col + 1].flags & (SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_HAS_KINDS | SIFT_CHUNK_ELEMS))))
 		return SIFT_CFILT_UNSUPPORTED;
 	sift_chunk_open(v, col + 1, &c);
-	res = filter_opened(memo, cp, &c, live, out_mask);
+	res = filter_opened(memo, cp, &c, live, out_mask, recheck_mask, has_recheck);
 	sift_chunk_close(&c);
 	return res;
 }

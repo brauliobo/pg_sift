@@ -293,4 +293,114 @@ sift_cf_set_hpack_neon(const uint8 *packed, uint32 bits, uint32 n, const uint32 
 	return w * 64;
 }
 
+/* ---- fused vertical 32-lane bitpacked set and bitmap kernels ---- */
+
+static inline uint32x4_t
+vblock_load4_neon(const uint8 *a, const uint8 *b, uint32 g, bool cross, int32x4_t vsh, int32x4_t vrsh, uint32x4_t vmask)
+{
+	uint32x4_t	x = vld1q_u32((const uint32 *) (a + g * 16));
+
+	x = vshlq_u32(x, vsh);
+	if (cross)
+	{
+		uint32x4_t	y = vld1q_u32((const uint32 *) (b + g * 16));
+
+		x = vorrq_u32(x, vshlq_u32(y, vrsh));
+	}
+	return vandq_u32(x, vmask);
+}
+
+void
+sift_cf_vblock_set_neon(const uint8 *src, uint32 W, uint32 rows, const uint32 *vals, uint32 nset, uint64 *out)
+{
+	uint32x4_t	vkeys[16];
+	const uint32x4_t vmask = vdupq_n_u32(W >= 32 ? ~0u : (1u << W) - 1);
+	const uint8x16_t z = vdupq_n_u8(0);
+
+	for (uint32 k = 0; k < nset; k++)
+		vkeys[k] = vdupq_n_u32(vals[k]);
+	for (uint32 r = 0; r < rows; r++)
+	{
+		uint32		bp = r * W;
+		uint32		sh = bp & 31;
+		bool		cross = sh + W > 32;
+		const uint8 *a = src + (size_t) (bp >> 5) * 128;
+		const uint8 *b = a + 128;
+		int32x4_t	vsh = vdupq_n_s32(-(int32) sh);
+		int32x4_t	vrsh = vdupq_n_s32((int32) (32 - sh));
+		uint32x4_t	c[8];
+		uint32		rmask;
+
+		for (uint32 g = 0; g < 8; g++)
+		{
+			uint32x4_t	u = vblock_load4_neon(a, b, g, cross, vsh, vrsh, vmask);
+			uint32x4_t	acc = vceqq_u32(u, vkeys[0]);
+
+			for (uint32 k = 1; k < nset; k++)
+				acc = vorrq_u32(acc, vceqq_u32(u, vkeys[k]));
+			c[g] = acc;
+		}
+		rmask = (uint32) sift_neon_movemask64(neon_pack_cmp16(c[0], c[1], c[2], c[3]),
+											  neon_pack_cmp16(c[4], c[5], c[6], c[7]), z, z);
+		if ((r & 1) == 0)
+			out[r >> 1] = (uint64) rmask;
+		else
+			out[r >> 1] |= (uint64) rmask << 32;
+	}
+}
+
+void
+sift_cf_vblock_bitmap_neon(const uint8 *src, uint32 W, uint32 rows, const uint64 *bm, uint64 lim, uint64 *out)
+{
+	const uint32x4_t vmask = vdupq_n_u32(W >= 32 ? ~0u : (1u << W) - 1);
+	const uint8x16_t z = vdupq_n_u8(0);
+	const bool	small = lim < 32;
+	const uint32x4_t vlim = vdupq_n_u32(small ? (uint32) lim : 0);
+	const uint32x4_t vbm0 = vdupq_n_u32(small ? (uint32) bm[0] : 0);
+	const uint32x4_t v1 = vdupq_n_u32(1);
+
+	for (uint32 r = 0; r < rows; r++)
+	{
+		uint32		bp = r * W;
+		uint32		sh = bp & 31;
+		bool		cross = sh + W > 32;
+		const uint8 *a = src + (size_t) (bp >> 5) * 128;
+		const uint8 *b = a + 128;
+		int32x4_t	vsh = vdupq_n_s32(-(int32) sh);
+		int32x4_t	vrsh = vdupq_n_s32((int32) (32 - sh));
+		uint32		rmask = 0;
+
+		if (small)
+		{
+			uint32x4_t	c[8];
+
+			for (uint32 g = 0; g < 8; g++)
+			{
+				uint32x4_t	u = vblock_load4_neon(a, b, g, cross, vsh, vrsh, vmask);
+				uint32x4_t	in_rng = vcleq_u32(u, vlim);
+				uint32x4_t	bit = vandq_u32(vshlq_u32(vbm0, vnegq_s32(vreinterpretq_s32_u32(u))), v1);
+
+				c[g] = vandq_u32(in_rng, vceqq_u32(bit, v1));
+			}
+			rmask = (uint32) sift_neon_movemask64(neon_pack_cmp16(c[0], c[1], c[2], c[3]),
+												  neon_pack_cmp16(c[4], c[5], c[6], c[7]), z, z);
+		}
+		else
+			for (uint32 g = 0; g < 8; g++)
+			{
+				uint32x4_t	u = vblock_load4_neon(a, b, g, cross, vsh, vrsh, vmask);
+				uint32		lanes[4];
+
+				vst1q_u32(lanes, u);
+				for (uint32 j = 0; j < 4; j++)
+					if (lanes[j] <= lim && ((bm[lanes[j] >> 6] >> (lanes[j] & 63)) & 1))
+						rmask |= 1u << (g * 4 + j);
+			}
+		if ((r & 1) == 0)
+			out[r >> 1] = (uint64) rmask;
+		else
+			out[r >> 1] |= (uint64) rmask << 32;
+	}
+}
+
 #endif

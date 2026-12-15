@@ -9,7 +9,7 @@
 
 _Thread_local SiftCfCcStats sift_cf_cc_stats;
 
-static SiftCfResult cf_node(const CcNode *nd, const SiftCfTest *t, const SiftCfBounds *bnd, uint64 *out);
+static SiftCfResult cf_node(const CcNode *nd, const SiftCfTest *t, const SiftCfBounds *bnd, const uint64 *live, uint64 *out);
 
 static bool
 is_range(const SiftCfTest *t)
@@ -35,7 +35,7 @@ cf_rle(const CcNode *nd, const SiftCfTest *t, uint64 *out)
 
 /* The codes of a node tested by the bits of match (a bit for each code of 0 .. dict_n - 1): the codes are an array, the vertical frame of reference of the codec, runs or one code */
 static SiftCfResult
-cf_codes(const CcNode *nd, uint32 dict_n, const uint64 *match, uint64 *out)
+cf_codes(const CcNode *nd, uint32 dict_n, const uint64 *match, const uint64 *live, uint64 *out)
 {
 	const CcNode *codes = unwrap(nd);
 	uint32		bits = codes->tag == SIFT_CCN_FORBYTE ? 8 * codes->B : codes->tag == SIFT_CCN_FORBIT ? codes->W : 64;
@@ -48,12 +48,12 @@ cf_codes(const CcNode *nd, uint32 dict_n, const uint64 *match, uint64 *out)
 	{
 		case SIFT_CCN_FORBYTE:
 			if (codes->base != 0)
-				return sift_cf_for(&(SiftCfFor) {.base = codes->base,.bits = 8 * codes->B,.n = codes->n,.packed = codes->words}, &member, out);
-			return sift_cf_dict(&(SiftCfDict) {.dict_n = reach,.bits = 8 * codes->B,.n = codes->n,.packed = codes->words,.match = match}, out);
+				return sift_cf_for(&(SiftCfFor) {.base = codes->base,.bits = 8 * codes->B,.n = codes->n,.packed = codes->words,.live = live}, &member, out);
+			return sift_cf_dict(&(SiftCfDict) {.dict_n = reach,.bits = 8 * codes->B,.n = codes->n,.packed = codes->words,.match = match,.live = live}, out);
 		case SIFT_CCN_FORBIT:
 			if (codes->base != 0)
-				return sift_cf_for_vert(&(SiftCfForVert) {.base = codes->base,.bits = codes->W,.n = codes->n,.words = codes->words}, &member, out);
-			return sift_cf_dict_vert(&(SiftCfDictVert) {.dict_n = reach,.bits = codes->W,.n = codes->n,.words = codes->words,.match = match}, out);
+				return sift_cf_for_vert(&(SiftCfForVert) {.base = codes->base,.bits = codes->W,.n = codes->n,.words = codes->words,.live = live}, &member, out);
+			return sift_cf_dict_vert(&(SiftCfDictVert) {.dict_n = reach,.bits = codes->W,.n = codes->n,.words = codes->words,.match = match,.live = live}, out);
 		case SIFT_CCN_CONST:
 			return sift_cf_test_value(&member, codes->base) ? SIFT_CF_TRUE : SIFT_CF_FALSE;
 		case SIFT_CCN_RLE:
@@ -65,20 +65,20 @@ cf_codes(const CcNode *nd, uint32 dict_n, const uint64 *match, uint64 *out)
 
 /* The entries of a dictionary node that pass are found by binary search, then the codes are tested for them */
 static SiftCfResult
-cf_dict(const CcNode *nd, const SiftCfTest *t, uint64 *out)
+cf_dict(const CcNode *nd, const SiftCfTest *t, const uint64 *live, uint64 *out)
 {
 	uint64	   *match = sift_alloc0(sizeof(uint64) * ((nd->d + 63) / 64 + 1));
 	SiftCfResult res;
 
 	sift_cf_dict_match_sorted(nd->dict, nd->d, t, match);
-	res = cf_codes(nd->b, nd->d, match, out);
+	res = cf_codes(nd->b, nd->d, match, live, out);
 	sift_free(match);
 	return res;
 }
 
 /* base + g * w is in a range exactly when w is in a range of its own: the node below is asked that */
 static SiftCfResult
-cf_scale_range(const CcNode *nd, const SiftCfTest *t, uint64 *out)
+cf_scale_range(const CcNode *nd, const SiftCfTest *t, const uint64 *live, uint64 *out)
 {
 	uint64		g = (uint64) nd->mind,
 				d = t->lo <= nd->base ? 0 : (uint64) t->lo - (uint64) nd->base,
@@ -88,12 +88,12 @@ cf_scale_range(const CcNode *nd, const SiftCfTest *t, uint64 *out)
 
 	if (empty)
 		return t->kind == SIFT_CFT_RANGE ? SIFT_CF_FALSE : SIFT_CF_TRUE;
-	return cf_node(nd->a, &(SiftCfTest) {.kind = t->kind,.lo = (int64) wlo,.hi = (int64) Min(whi, (uint64) INT64_MAX)}, &(SiftCfBounds) {0}, out);
+	return cf_node(nd->a, &(SiftCfTest) {.kind = t->kind,.lo = (int64) wlo,.hi = (int64) Min(whi, (uint64) INT64_MAX)}, &(SiftCfBounds) {0}, live, out);
 }
 
 /* ... and is in a set exactly when w is in the set of the keys that are base + g * w, which stay in ascending order */
 static SiftCfResult
-cf_scale_set(const CcNode *nd, const SiftCfTest *t, uint64 *out)
+cf_scale_set(const CcNode *nd, const SiftCfTest *t, const uint64 *live, uint64 *out)
 {
 	uint64		g = (uint64) nd->mind;
 	int64	   *codes = sift_alloc(sizeof(int64) * Max(t->nset, 1));
@@ -106,53 +106,53 @@ cf_scale_set(const CcNode *nd, const SiftCfTest *t, uint64 *out)
 	if (n == 0)
 		res = t->kind == SIFT_CFT_SET ? SIFT_CF_FALSE : SIFT_CF_TRUE;
 	else
-		res = cf_node(nd->a, &(SiftCfTest) {.kind = t->kind,.set = codes,.nset = n}, &(SiftCfBounds) {0}, out);
+		res = cf_node(nd->a, &(SiftCfTest) {.kind = t->kind,.set = codes,.nset = n}, &(SiftCfBounds) {0}, live, out);
 	sift_free(codes);
 	return res;
 }
 
 static SiftCfResult
-cf_scale(const CcNode *nd, const SiftCfTest *t, uint64 *out)
+cf_scale(const CcNode *nd, const SiftCfTest *t, const uint64 *live, uint64 *out)
 {
 	if (is_range(t))
-		return cf_scale_range(nd, t, out);
+		return cf_scale_range(nd, t, live, out);
 	if (t->kind == SIFT_CFT_SET || t->kind == SIFT_CFT_NSET)
-		return cf_scale_set(nd, t, out);
+		return cf_scale_set(nd, t, live, out);
 	return SIFT_CF_UNSUPPORTED;
 }
 
 static SiftCfResult
-cf_node(const CcNode *nd, const SiftCfTest *t, const SiftCfBounds *bnd, uint64 *out)
+cf_node(const CcNode *nd, const SiftCfTest *t, const SiftCfBounds *bnd, const uint64 *live, uint64 *out)
 {
 	switch (nd->tag)
 	{
 		case SIFT_CCN_WRAP:
-			return cf_node(nd->a, t, bnd, out);
+			return cf_node(nd->a, t, bnd, live, out);
 		case SIFT_CCN_CONST:
-			return sift_cf_for(&(SiftCfFor) {.base = nd->base,.bits = 0,.n = nd->n,.range = *bnd}, t, out);
+			return sift_cf_for(&(SiftCfFor) {.base = nd->base,.bits = 0,.n = nd->n,.range = *bnd,.live = live}, t, out);
 		case SIFT_CCN_FORBYTE:
-			return sift_cf_for(&(SiftCfFor) {.base = nd->base,.bits = 8 * nd->B,.n = nd->n,.packed = nd->words,.range = *bnd}, t, out);
+			return sift_cf_for(&(SiftCfFor) {.base = nd->base,.bits = 8 * nd->B,.n = nd->n,.packed = nd->words,.range = *bnd,.live = live}, t, out);
 		case SIFT_CCN_FORBIT:
-			return sift_cf_for_vert(&(SiftCfForVert) {.base = nd->base,.bits = nd->W,.n = nd->n,.words = nd->words,.range = *bnd}, t, out);
+			return sift_cf_for_vert(&(SiftCfForVert) {.base = nd->base,.bits = nd->W,.n = nd->n,.words = nd->words,.range = *bnd,.live = live}, t, out);
 		case SIFT_CCN_DELTA:
-			return sift_cf_delta_vert(&(SiftCfDeltaVert) {.first = nd->base,.step = nd->mind,.bits = nd->W,.n = nd->n,.check = nd->chk,.words = nd->words,.range = *bnd}, t, out);
+			return sift_cf_delta_vert(&(SiftCfDeltaVert) {.first = nd->base,.step = nd->mind,.bits = nd->W,.n = nd->n,.check = nd->chk,.words = nd->words,.range = *bnd,.live = live}, t, out);
 		case SIFT_CCN_RLE:
 			return cf_rle(nd, t, out);
 		case SIFT_CCN_DICT:
-			return cf_dict(nd, t, out);
+			return cf_dict(nd, t, live, out);
 		case SIFT_CCN_SCALE:
-			return cf_scale(nd, t, out);
+			return cf_scale(nd, t, live, out);
 		default:
 			return SIFT_CF_UNSUPPORTED;
 	}
 }
 
 bool
-sift_cf_cc_filter(const SiftCc *cc, const SiftCfTest *t, uint64 *dense)
+sift_cf_cc_filter_live(const SiftCc *cc, const SiftCfTest *t, const uint64 *live, uint64 *dense)
 {
 	SiftCfBounds bnd = {.known = true,.vmin = cc->min,.vmax = cc->max};
 	uint32		nw = (cc->n + 63) / 64;
-	SiftCfResult res = cc->n > 0 ? cf_node(cc->root, t, &bnd, dense) : SIFT_CF_UNSUPPORTED;
+	SiftCfResult res = cc->n > 0 ? cf_node(cc->root, t, &bnd, live, dense) : SIFT_CF_UNSUPPORTED;
 
 	if (res == SIFT_CF_UNSUPPORTED)
 	{
@@ -168,4 +168,10 @@ sift_cf_cc_filter(const SiftCc *cc, const SiftCfTest *t, uint64 *dense)
 	memset(dense + nw, 0, sizeof(uint64) * (SIFT_COL_NWORDS(cc->n) - nw));
 	sift_cf_cc_stats.node[Min(unwrap(cc->root)->tag, 9)]++;
 	return true;
+}
+
+bool
+sift_cf_cc_filter(const SiftCc *cc, const SiftCfTest *t, uint64 *dense)
+{
+	return sift_cf_cc_filter_live(cc, t, NULL, dense);
 }

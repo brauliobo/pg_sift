@@ -22,6 +22,7 @@
 #include "col/f2/part/pin_scan.h"
 #include "col/f2/point_dir.h"
 #include "col/f2/scan/bridge_core.h"
+#include "agg/kern/kern.h"
 #include "col/f2/scan/int.h"
 #include "core/cachebudget.h"
 #include "col/f2/scope/route.h"
@@ -212,7 +213,7 @@ sift_f2_scan_run_granule(Relation rel, F2Scan *s, const SiftColSchema *schema, c
 				sink_live[SIFT_CFILT_WORDS + 2] = {0},
 				sink_maybe[SIFT_CFILT_WORDS + 2] = {0};
 	uint32		live;
-	uint16		arows[SIFT_POINT_ROWS_MAX];
+	uint16		arows[SIFT_POINT_ROWS_MAX + SIFT_SEL_SLACK];
 	int			nrows;
 	const uint16 *rows;
 	ColView    *views;

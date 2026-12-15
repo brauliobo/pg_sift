@@ -66,6 +66,7 @@ typedef struct SiftCfFor
 	uint32		n;
 	const uint8 *packed;		/* the offsets, little endian, bits each, ceil(n * bits / 8) bytes */
 	SiftCfBounds range;
+	const uint64 *live;			/* optional dense live bitmap (NULL: all values) */
 } SiftCfFor;
 
 typedef struct SiftCfRle
@@ -83,6 +84,7 @@ typedef struct SiftCfDict
 	uint32		n;
 	const uint8 *packed;		/* the codes */
 	const uint64 *match;		/* a bit for each code of 0 .. dict_n - 1 that passes: ceil(dict_n / 64) words */
+	const uint64 *live;			/* optional dense live bitmap (NULL: all values) */
 } SiftCfDict;
 
 /* The frame of reference of the codec: base + offsets of `bits` bits (1 .. 32) in the vertical layout, rows of 32 values, 32 rows (1024 values) a block of 32 * bits words */
@@ -93,6 +95,7 @@ typedef struct SiftCfForVert
 	uint32		n;
 	const uint8 *words;			/* ceil(n / 32) rows as the codec lays them: a full block of 32 rows takes 32 * bits words, the last block 32 * ceil(rows * bits / 32) */
 	SiftCfBounds range;
+	const uint64 *live;			/* optional dense live bitmap (NULL: all values) */
 } SiftCfForVert;
 
 /* The delta of the codec: the value each block of 1024 starts from (first, then check[b - 1] for block b, 8 bytes each), the differences minus `step` in the vertical layout */
@@ -105,6 +108,7 @@ typedef struct SiftCfDeltaVert
 	const uint8 *check;			/* (n - 1) / 1024 values */
 	const uint8 *words;
 	SiftCfBounds range;
+	const uint64 *live;			/* optional dense live bitmap (NULL: all values) */
 } SiftCfDeltaVert;
 
 /* The codes of a dictionary in the vertical layout of the codec (bits 1 .. 32) */
@@ -115,6 +119,7 @@ typedef struct SiftCfDictVert
 	uint32		n;
 	const uint8 *words;
 	const uint64 *match;
+	const uint64 *live;			/* optional dense live bitmap (NULL: all values) */
 } SiftCfDictVert;
 
 extern SiftCfResult sift_cf_for(const SiftCfFor *c, const SiftCfTest *t, uint64 *out);
@@ -129,5 +134,30 @@ extern uint32 sift_cf_dict_match_sorted(const int64 *dict, uint32 n, const SiftC
 
 /* The n bits of a boolean chunk tested by what each value does (pass0, pass1) */
 extern SiftCfResult sift_cf_bool(const uint8 *bits, uint32 n, bool pass0, bool pass1, uint64 *out);
+
+#ifdef SIFT_TESTING
+typedef enum SiftCfiltStatId
+{
+	SIFT_CFSTAT_PACKED_PASSES = 0,
+	SIFT_CFSTAT_FULL_DECODED_ARRAYS,
+	SIFT_CFSTAT_BLOCKS_TOUCHED,
+	SIFT_CFSTAT_BLOCKS_DECODED,
+	SIFT_CFSTAT_BLOCKS_SKIPPED,
+	SIFT_CFSTAT_EMPTY_MASK_EVALS,
+	SIFT_CFSTAT_DICT_RECHECK_EMITTED,
+	SIFT_CFSTAT_SIMD_VERT_SET,
+	SIFT_CFSTAT_SIMD_VERT_BM,
+	SIFT_CFSTAT_COUNT
+} SiftCfiltStatId;
+
+typedef void (*SiftCfiltStatHook) (SiftCfiltStatId id, uint64 delta);
+
+extern void sift_cfilt_stat_add(SiftCfiltStatId id, uint64 delta);
+extern void sift_cfilt_stat_set_hook(SiftCfiltStatHook hook);
+extern void sift_cfilt_stat_read_local(uint64 out[SIFT_CFSTAT_COUNT], bool reset);
+#define SIFT_CFSTAT_ADD(id, n)	sift_cfilt_stat_add((id), (n))
+#else
+#define SIFT_CFSTAT_ADD(id, n)	((void) (n))
+#endif
 
 #endif							/* SIFT_CFILT_KERN_H */

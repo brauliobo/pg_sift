@@ -203,9 +203,11 @@ extern uint32 sift_cc_off32_bound(const SiftCc *c);
  * registers, dictionaries translate the range to codes, decimal floats to digits.
  */
 extern void sift_cc_filter(const SiftCc *c, int64 lo, int64 hi, uint64 *bits);
+extern void sift_cc_filter_live(const SiftCc *c, int64 lo, int64 hi, const uint64 *live, uint64 *bits);
 /* Number of rows with bit set (all rows when bits is NULL) and the sum of their keys as wrapping int64; run-length and constant chunks never expand. */
 /* bits = the rows whose key is a member of the set of the integers [0, nmember) that member holds a bit for (a key outside it is none); the nodes of runs, one value and a dictionary are tested once for their runs and values, not once for each row */
 extern void sift_cc_filter_member(const SiftCc *c, const uint64 *member, uint32 nmember, uint64 *bits);
+extern void sift_cc_filter_member_live(const SiftCc *c, const uint64 *member, uint32 nmember, const uint64 *live, uint64 *bits);
 extern uint64 sift_cc_sum(const SiftCc *c, const uint64 *bits, int64 *sum);
 
 /* Slots of a u32 array that takes the writes of every kernel for n values: whole rows of 32 values plus the pad (SIFT_COL_PAD bytes) */

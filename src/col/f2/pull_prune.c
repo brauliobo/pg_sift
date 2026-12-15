@@ -5,6 +5,7 @@
  */
 #include "postgres.h"
 
+#include "agg/kern/kern.h"
 #include "core/cmp.h"
 
 #include "col/f2/col_delta/idx.h"
@@ -241,7 +242,14 @@ void
 sift_f2_pull_prune_rows(const SiftF2PullPrune *pr, const SiftLazyGranule *lg, const SiftGranuleView *v, uint32 g, uint64 *rows)
 {
 	uint64		mask[SIFT_CFILT_WORDS + 2];
+	uint32		nrows = v->hdr->nrows,
+				nw = (nrows + 63) / 64;
+	uint64		any = 0;
 
+	for (uint32 w = 0; w < nw; w++)
+		any |= rows[w];
+	if (any == 0)
+		return;
 	for (int k = 0; k < pr->npred; k++)
 	{
 		SiftCfiltResult res;
@@ -251,10 +259,12 @@ sift_f2_pull_prune_rows(const SiftF2PullPrune *pr, const SiftLazyGranule *lg, co
 			continue;
 		res = sift_granule_filter_compressed_live(v, &pr->cf[k], rows, mask);
 		if (res == SIFT_CFILT_ALL_FALSE)
+		{
 			memset(rows, 0, SIFT_CFILT_WORDS * sizeof(uint64));
-		else if (res == SIFT_CFILT_BITS)
-			for (int w = 0; w < SIFT_CFILT_WORDS; w++)
-				rows[w] &= mask[w];
+			return;
+		}
+		if (res == SIFT_CFILT_BITS && sift_aggk->mask_and_gran(rows, rows, mask, (uint16) nrows) == 0)
+			return;
 	}
 }
 

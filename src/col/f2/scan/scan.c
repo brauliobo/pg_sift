@@ -13,6 +13,7 @@
 #include "utils/memutils.h"
 #include "utils/snapmgr.h"
 
+#include "agg/kern/kern.h"
 #include "col/f2/scan/bridge_core.h"
 #include "col/f2/scan/ord_stream.h"
 #include "col/f2/scan/par_int.h"
@@ -352,15 +353,17 @@ sift_f2_scan_active_rows(const uint64 *active, uint32 live, int n, uint16 *rows)
 {
 	int			m = 0;
 
-	if (live * 4 >= (uint32) n)
+	if (live == 0 || live * 4 >= (uint32) n || live > SIFT_POINT_ROWS_MAX)
 		return 0;
-	for (int w = 0; w < (n + 63) / 64; w++)
-		for (uint64 bits = active[w]; bits != 0; bits &= bits - 1)
-		{
-			if (m == SIFT_POINT_ROWS_MAX)
-				return 0;
-			rows[m++] = w * 64 + __builtin_ctzll(bits);
-		}
+	for (int from = 0; from < n; from += SIFT_VEC_LEN)
+	{
+		uint16		k = sift_aggk->mask_to_sel16(rows + m, active + from / 64, (uint16) Min(SIFT_VEC_LEN, n - from));
+
+		if (from > 0)
+			for (uint16 i = 0; i < k; i++)
+				rows[m + i] += (uint16) from;
+		m += k;
+	}
 	return m;
 }
 

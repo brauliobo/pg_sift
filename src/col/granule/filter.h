@@ -124,9 +124,20 @@ extern SiftCfiltResult sift_granule_filter_compressed_live(const SiftGranuleView
 extern SiftCfiltResult sift_granule_filter_in(SiftStrMemo *memo, const SiftGranuleView *v, const SiftCfiltPred *cp, const uint64 *live, uint64 *out_mask);
 
 /*
+ * Extended compressed filter: when recheck_mask != NULL and a dictionary predicate has uncertain entries (n_maybe > 0) hit by live rows, emits exact matches in out_mask and uncertain rows in
+ * recheck_mask (setting *has_recheck = true) instead of returning SIFT_CFILT_UNSUPPORTED.
+ */
+extern SiftCfiltResult sift_granule_filter_ex(SiftStrMemo *memo, const SiftGranuleView *v, const SiftCfiltPred *cp, const uint64 *live, uint64 *out_mask, uint64 *recheck_mask, bool *has_recheck);
+extern SiftCfiltResult sift_granule_filter_compressed_live_ex(const SiftGranuleView *v, const SiftCfiltPred *cp, const uint64 *live, uint64 *out_mask, uint64 *recheck_mask, bool *has_recheck);
+
+/*
  * On a worker (core/par/arena.h): the sift_granule_filter_in of a granule whose live rows (NULL: all) are filtered into *res. false, with err filled: a damaged chunk or an arena that is full (the leader
  * filters the granule); the arena holds what the memo keeps and is rewound by the caller.
  */
 extern bool sift_granule_filter_compressed_live_a(SiftArena *a, SiftErr *err, SiftStrMemo *memo, const SiftGranuleView *v, const SiftCfiltPred *cp, const uint64 *live, uint64 *out_mask, SiftCfiltResult *res);
+
+#ifdef SIFT_TESTING
+extern void sift_cfilt_shm_ensure(void);
+#endif
 
 #endif							/* SIFT_GRANULE_FILTER_H */

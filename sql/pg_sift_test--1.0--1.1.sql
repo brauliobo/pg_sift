@@ -481,3 +481,8 @@ CREATE FUNCTION sift._test_morsel_weighted(workers int4, granules int4[], weight
 	OUT stolen_claims int8, OUT min_lane_work int8, OUT max_lane_work int8, OUT first_lane_granules int4)
 	RETURNS record
 	AS 'MODULE_PATHNAME', 'sift_test_morsel_weighted' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_cfilt_stats(reset bool DEFAULT false, OUT packed_passes int8,
+	OUT full_decoded_arrays int8, OUT blocks_touched int8, OUT blocks_decoded int8,
+	OUT blocks_skipped int8, OUT empty_mask_evals int8, OUT dict_recheck_emitted int8,
+	OUT simd_vert_set int8, OUT simd_vert_bm int8) RETURNS record
+	AS 'MODULE_PATHNAME', 'sift_test_cfilt_stats' LANGUAGE C STRICT;
