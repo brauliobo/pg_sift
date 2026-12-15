@@ -4631,7 +4631,6 @@ col/f2/preagg/merge.c	allocate*9 loop*10	sift_preagg_dv_subtract_section
 col/f2/preagg/merge.c	loop	combine_bins combine_meas_and_bins sift_preagg_merge_parts
 col/f2/preagg/merge.c	loop*2	combine_enum
 col/f2/preagg/merge.c	loop*3	emit_groups merge_group
-col/f2/preagg/merge_index.c	allocate loop	read_run
 col/f2/preagg/merge_index.c	allocate loop*4	global_merge
 col/f2/preagg/merge_index.c	allocate*2 loop*2	union_dictionary
 col/f2/preagg/merge_index.c	allocate*4 loop*4	merge_opened_parts_ex

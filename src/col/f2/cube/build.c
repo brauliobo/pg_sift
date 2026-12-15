@@ -678,7 +678,7 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 	b->stats.row_decodes++;
 	if (sift_sbld_mpost_want(b, gidx) && !(b->spec.flags & SIFT_SMETA_CLUSTERED_PP) && !(h->member.has_min_max && h->member.nnull == 0 && h->member.min == h->member.max))
 		sift_mpost_note_rows(&b->mpost, b->cur_part_id, gidx, rows.member, rows.member_null, rows.n, h);
-	for (uint32 r = !want_em && rows.has_first_owners ? rows.first_owned_row : 0; r < rows.n;)
+	for (uint32 r = !want_em && rows.has_first_owners && rows.first_owners_pm == b->pm ? rows.first_owned_row : 0; r < rows.n;)
 	{
 		int64		m;
 		bool		excl = rows.excluded != NULL && rows.excluded[r];
@@ -707,7 +707,7 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 		if (want_em && sift_sbld_em_in_shard(b, m))
 			for (uint32 j = start; j < start + len; j++)
 				sift_em_add_row_map(b->em, m, &rows, j, map, excl ? 1 : 0);
-		owners = rows.has_first_owners && start == rows.first_owned_row
+		owners = rows.has_first_owners && rows.first_owners_pm == b->pm && start == rows.first_owned_row
 			? (SiftScopeOwners) {b->pm, rows.first_owners_pos, rows.first_owners_end} : sift_spm_owners(b->pm, m);
 		while (sift_spm_next(&owners, &ord))
 			if (ord != skip_ord && key_takes(b, ord, gidx))

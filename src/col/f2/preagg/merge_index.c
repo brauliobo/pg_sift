@@ -743,6 +743,7 @@ read_run(Relation index, SiftSpool *runs, int ncols, uint64 *rows)
 	SiftPartIn in = {.part_id = SIFT_DERIVED_PART_ID,.level = 1,.ncols = ncols,
 		.ngranules = 1,.sections = sec,.inline_extent_cap = -1};
 
+	sift_phase_visit(sift_resource_id(col_derived_stream, read_run_visits, count));
 	sift_spool_read(runs, header, sizeof(header));
 	*rows = in.nrows = header[0];
 	in.nsections = header[2] ? 2 : 1;

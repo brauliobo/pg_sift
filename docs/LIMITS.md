@@ -230,7 +230,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `caf52697d09b5e186cb8151e08bfa960d9d71eb4fcf1e18184df972de77632e8`.
+Schema 1, `428c25e57fb86e734beacae95a4f4c92aa3447407847f9f5c4efecebc31f7d37`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -708,7 +708,7 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.derived.stream` | `source_record.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/refresh.c@source_record` | `col_derived/stream` |
 | `col.derived.stream` | `global_merge.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/contrib_tree.c@sift_preagg_contrib_tree_build` | `col_derived/stream` |
 | `col.derived.stream` | `merge_opened_parts.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/contrib_tree.c@build_contrib_node` | `col_derived/stream` |
-| `col.derived.stream` | `read_run.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/contrib_tree.c@build_contrib_node` | `col_derived/stream` |
+| `col.derived.stream` | `read_run.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/merge_index.c@read_run` | `col_derived/stream` |
 | `col.derived.stream` | `preagg_index_finish.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/merge_index.c@sift_preagg_index_finish` | `col_derived/stream` |
 | `col.derived.stream` | `read_ledger.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger.c@read_ledger` | `col_derived/stream` |
 | `col.derived.v3` | `cursor_leaf_bsearch.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger_dir_int.h@sift_derived_cursor_leaf_bsearch` | `col_derived/v3` |

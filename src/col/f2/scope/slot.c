@@ -359,10 +359,11 @@ sift_f2s_members_any_owned(const SiftF2ScopeParts *p, const int64 *member, const
 		if (it.pos < it.end &&
 			((p->pm->probe == NULL || p->pm->scope_keys == NULL) || sift_spm_next(&it, &ord)))
 		{
-			if (r != NULL)
+			if (r != NULL && orig.pm == p->pm && p->pm->probe == NULL && p->pm->base == NULL)
 			{
 				r->first_owned_row = i;
 				r->has_first_owners = true;
+				r->first_owners_pm = orig.pm;
 				r->first_owners_pos = orig.pos;
 				r->first_owners_end = orig.end;
 			}

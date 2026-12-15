@@ -28,6 +28,7 @@
     "col/f2/derived/refresh.c@source_record",
     "col/f2/preagg/contrib_tree.c@sift_preagg_contrib_tree_build",
     "col/f2/preagg/contrib_tree.c@build_contrib_node",
+    "col/f2/preagg/merge_index.c@read_run",
     "col/f2/preagg/merge_index.c@sift_preagg_index_finish",
     "col/f2/derived/ledger.c@read_ledger"
   ],
@@ -58,7 +59,7 @@
     "source_record.visits": "col/f2/derived/refresh.c@source_record",
     "global_merge.visits": "col/f2/preagg/contrib_tree.c@sift_preagg_contrib_tree_build",
     "merge_opened_parts.visits": "col/f2/preagg/contrib_tree.c@build_contrib_node",
-    "read_run.visits": "col/f2/preagg/contrib_tree.c@build_contrib_node",
+    "read_run.visits": "col/f2/preagg/merge_index.c@read_run",
     "preagg_index_finish.visits": "col/f2/preagg/merge_index.c@sift_preagg_index_finish",
     "read_ledger.visits": "col/f2/derived/ledger.c@read_ledger"
   },

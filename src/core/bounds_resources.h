@@ -471,7 +471,7 @@
 	X(col_derived_stream_source_record_visits, col_derived_stream, count, observed, sum, visit, "source_record.visits", NULL, "report", "col/f2/derived/refresh.c@source_record", "") \
 	X(col_derived_stream_global_merge_visits, col_derived_stream, count, observed, sum, visit, "global_merge.visits", NULL, "report", "col/f2/preagg/contrib_tree.c@sift_preagg_contrib_tree_build", "") \
 	X(col_derived_stream_merge_opened_parts_visits, col_derived_stream, count, observed, sum, visit, "merge_opened_parts.visits", NULL, "report", "col/f2/preagg/contrib_tree.c@build_contrib_node", "") \
-	X(col_derived_stream_read_run_visits, col_derived_stream, count, observed, sum, visit, "read_run.visits", NULL, "report", "col/f2/preagg/contrib_tree.c@build_contrib_node", "") \
+	X(col_derived_stream_read_run_visits, col_derived_stream, count, observed, sum, visit, "read_run.visits", NULL, "report", "col/f2/preagg/merge_index.c@read_run", "") \
 	X(col_derived_stream_preagg_index_finish_visits, col_derived_stream, count, observed, sum, visit, "preagg_index_finish.visits", NULL, "report", "col/f2/preagg/merge_index.c@sift_preagg_index_finish", "") \
 	X(col_derived_stream_read_ledger_visits, col_derived_stream, count, observed, sum, visit, "read_ledger.visits", NULL, "report", "col/f2/derived/ledger.c@read_ledger", "") \
 	X(col_derived_v3_cursor_leaf_bsearch_visits, col_derived_v3, count, observed, sum, visit, "cursor_leaf_bsearch.visits", NULL, "report", "col/f2/derived/ledger_dir_int.h@sift_derived_cursor_leaf_bsearch", "") \

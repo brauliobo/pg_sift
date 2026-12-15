@@ -211,11 +211,6 @@ build_contrib_node(Relation index, const SiftPreaggIndexSpec *spec, const SiftDe
 	MemoryContext cx = sift_mem_allocset_create(outer, "sift contrib node build");
 
 	sift_phase_visit(sift_resource_id(col_derived_stream, merge_opened_parts_visits, count));
-	if (level > 1)
-		sift_phase_visit(sift_resource_id(col_derived_stream, read_run_visits, count));
-#ifdef SIFT_TESTING
-	sift_merge_width = Max(sift_merge_width, (uint64) nchildren);
-#endif
 	MemoryContextSwitchTo(cx);
 	for (int i = 0; i < nchildren; i++)
 		total_rows += children[i].rec.part.nrows;

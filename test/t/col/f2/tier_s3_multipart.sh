@@ -4,10 +4,14 @@
 
 python3 -c 'import ctypes; ctypes.CDLL("libcurl.so.4")' 2>/dev/null || { echo "1..0 # SKIP python3 or libcurl.so.4 is not on this host"; exit 0; }
 plan 4
-MOCK_PORT=$((SIFT_PORT + 8))
-python3 "${SIFT_REPO:?}/test/t/table/f2/object_store_mock.py" "$MOCK_PORT" &
+mkdir -p "$TAPDIR"
+MOCK_PORT_FILE="$TAPDIR/mock.$$.port"
+rm -f "$MOCK_PORT_FILE"
+python3 "${SIFT_REPO:?}/test/t/table/f2/object_store_mock.py" 0 "$MOCK_PORT_FILE" &
 MOCK=$!
-trap 'kill $MOCK 2>/dev/null; cleanup' EXIT
+trap 'kill $MOCK 2>/dev/null; rm -f "$MOCK_PORT_FILE" "$MOCK_PORT_FILE.tmp"; cleanup' EXIT
+wait_for "test -s '$MOCK_PORT_FILE'" 30 || bail "the mock store did not start"
+MOCK_PORT=$(<"$MOCK_PORT_FILE")
 ctl() { curl -fsS "http://127.0.0.1:$MOCK_PORT/__ctl/$1"; }
 wait_for "ctl count/GET >/dev/null 2>&1" 30 || bail "the mock store did not start"
 export AWS_ACCESS_KEY_ID=AKIDTEST AWS_SECRET_ACCESS_KEY=secret AWS_REGION=us-east-1

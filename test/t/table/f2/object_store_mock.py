@@ -19,6 +19,7 @@
 #   release             release all held Range GETs
 #   bad_cr/<mode>       inject Content-Range fault: off, missing, malformed, wrong_start, wrong_end
 import hashlib
+import os
 import re
 import select
 import socket
@@ -350,4 +351,11 @@ class Handler(BaseHTTPRequestHandler):
     do_GET = do_POST = do_PUT = do_HEAD = do_DELETE = handle_any
 
 
-ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
+_srv = ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler)
+if len(sys.argv) > 2:
+    _pf = sys.argv[2]
+    _tmp = _pf + ".tmp"
+    with open(_tmp, "w") as _f:
+        _f.write(f"{_srv.server_address[1]}\n")
+    os.replace(_tmp, _pf)
+_srv.serve_forever()
