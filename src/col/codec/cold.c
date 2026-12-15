@@ -82,6 +82,16 @@ cc_delta_byte_decode(const CcNode *nd, int64 *dst)
 	sift_free(tmp);
 }
 
+void
+cc_delta_byte_decode_u32(const CcNode *nd, uint32 off, uint32 *dst)
+{
+	uint32	   *tmp = sift_alloc(sizeof(uint32) * CC_CAP32(nd->n));
+
+	dbyte_residues(nd, 0, nd->n, tmp);
+	sift_cck->prefix32(tmp, nd->n, dst, off, (uint32) nd->mind);
+	sift_free(tmp);
+}
+
 /* The values of rows [b * 1024, b * 1024 + upto) from the checkpoint of their block */
 void
 cc_delta_byte_block(const CcNode *nd, uint32 b, uint32 upto, int64 *run)
@@ -122,6 +132,26 @@ void
 cc_bss_decode(const CcNode *nd, int64 *dst)
 {
 	cc_bss_range(nd, 0, nd->n, dst);
+}
+
+void
+cc_bss_decode_u32(const CcNode *nd, uint32 off, uint32 *dst)
+{
+	const uint32 n = nd->n;
+	const uint32 nb = Min(nd->B, 4);
+
+	for (uint32 i = 0; i < n; i++)
+		dst[i] = 0;
+	for (uint32 b = 0; b < nb; b++)
+	{
+		const uint8 *plane = nd->words + (size_t) b * n;
+
+		for (uint32 i = 0; i < n; i++)
+			dst[i] |= (uint32) plane[i] << (8 * b);
+	}
+	if (off != 0)
+		for (uint32 i = 0; i < n; i++)
+			dst[i] += off;
 }
 
 int64

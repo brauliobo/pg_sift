@@ -358,8 +358,10 @@ static bool
 dict_batch(SiftAggGroup *g, AggSet *set, int j, const SiftVec *v, uint16 n_raw, const uint64 *take)
 {
 	AggDictSlot *ds = dict_slot(g, set, (uint32) g->dslot[j]);
+	const SiftKeyDict *kd = v->dict;
+	const SiftDictSrc src = {.gen = kd->gen,.n = kd->d.n,.off = kd->d.off,.bytes = kd->d.bytes};
 
-	return sift_dictseen_batch(ds->seen, v->dict, v->data, take, v->all_valid ? NULL : v->valid, n_raw, dict_emit, ds);
+	return sift_dictseen_batch(ds->seen, &src, v->data, take, v->all_valid ? NULL : v->valid, n_raw, dict_emit, ds);
 }
 
 typedef struct DrainArg

@@ -822,7 +822,6 @@ sift_chunk_strs_own(const SiftChunk *c, int k0, int k1, const char **p, uint32 *
 				SiftGranuleDict d;
 				const char *codes;
 				uint32		codes_len;
-				int64	   *code = sift_alloc(Max(k1 - k0, 1) * sizeof(int64));
 
 				sift_chunk_dict(c, &d, &codes, &codes_len);
 				if (own != NULL && !d.part)
@@ -830,15 +829,32 @@ sift_chunk_strs_own(const SiftChunk *c, int k0, int k1, const char **p, uint32 *
 					own->a[0] = (void *) d.off;
 					own->a[1] = (void *) d.bytes;
 				}
-				sift_cc_blob_ints(codes, codes_len, nn, k0, k1, code);
-				for (int k = k0; k < k1; k++)
+				if (k0 == 0 && k1 == (int) nn)
 				{
-					if ((uint64) code[k - k0] >= d.n)
-						SIFT_FAIL_CORRUPT("sift: a dictionary code is past its dictionary");
-					p[k - k0] = d.bytes + d.off[code[k - k0]];
-					len[k - k0] = d.off[code[k - k0] + 1] - d.off[code[k - k0]];
+					uint32	   *code = sift_alloc(SIFT_CC_CAP32(nn) * sizeof(uint32));
+
+					sift_cc_blob_u32(codes, codes_len, nn, d.n, code);
+					for (int k = 0; k < (int) nn; k++)
+					{
+						p[k] = d.bytes + d.off[code[k]];
+						len[k] = d.off[code[k] + 1] - d.off[code[k]];
+					}
+					sift_free(code);
 				}
-				sift_free(code);
+				else
+				{
+					int64	   *code = sift_alloc(Max(k1 - k0, 1) * sizeof(int64));
+
+					sift_cc_blob_ints(codes, codes_len, nn, k0, k1, code);
+					for (int k = k0; k < k1; k++)
+					{
+						if ((uint64) code[k - k0] >= d.n)
+							SIFT_FAIL_CORRUPT("sift: a dictionary code is past its dictionary");
+						p[k - k0] = d.bytes + d.off[code[k - k0]];
+						len[k - k0] = d.off[code[k - k0] + 1] - d.off[code[k - k0]];
+					}
+					sift_free(code);
+				}
 			}
 			break;
 		case SIFT_CENC_STR_VIEW:

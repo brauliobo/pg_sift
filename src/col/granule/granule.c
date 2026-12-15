@@ -221,26 +221,24 @@ void
 sift_granule_dict_codes(const SiftGranuleView *v, int col, const uint32 *map, uint32 nmap, int64 *out, bool *isnull)
 {
 	SiftChunk	c;
-	int64	   *codes;
+	uint32	   *codes = NULL;
 	int			k = 0;
 
 	sift_chunk_open_col(v, col, &c);
 	if (c.enc != SIFT_CENC_ALL_NULL && !(c.enc == SIFT_CENC_DICT_CODE && (c.ref->enc & SIFT_ENC_PART_DICT)))
 		SIFT_FAIL_CORRUPT("sift: column %d is not coded by the dictionary of its part", col);
-	codes = sift_alloc(Max(c.nnonnull, 1) * sizeof(int64));
-	if (c.enc == SIFT_CENC_DICT_CODE)
-		sift_cc_blob_ints(c.body, c.body_len, c.nnonnull, 0, c.nnonnull, codes);
+	if (c.enc == SIFT_CENC_DICT_CODE && c.nnonnull > 0)
+	{
+		codes = sift_alloc(SIFT_CC_CAP32(c.nnonnull) * sizeof(uint32));
+		sift_cc_blob_u32(c.body, c.body_len, c.nnonnull, nmap, codes);
+	}
 	for (int i = 0; i < c.nrows; i++)
 	{
 		isnull[i] = !sift_chunk_row_valid(&c, i);
-		if (isnull[i])
-			out[i] = 0;
-		else if ((uint64) codes[k] >= nmap)
-			SIFT_FAIL_CORRUPT("sift: a dictionary code is past its dictionary");
-		else
-			out[i] = map[codes[k++]];
+		out[i] = isnull[i] ? 0 : map[codes[k++]];
 	}
-	sift_free(codes);
+	if (codes != NULL)
+		sift_free(codes);
 	sift_chunk_close(&c);
 }
 

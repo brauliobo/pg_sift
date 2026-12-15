@@ -86,7 +86,9 @@ group_dist_dict_rows(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argvec
 	const SiftAggCall *a = &g->spec->agg[j];
 	const SiftVec *v = argvec[j];
 	const uint32 *codes = v->data;
-	AggDictPairs *p = pairs_of(g, set, (uint32) g->dslot[j], v->dict);
+	const SiftKeyDict *kd = v->dict;
+	const SiftDictSrc src = {.gen = kd->gen,.n = kd->d.n,.off = kd->d.off,.bytes = kd->d.bytes};
+	AggDictPairs *p = pairs_of(g, set, (uint32) g->dslot[j], &src);
 
 	for (uint16 k = 0; k < n; k++)
 	{

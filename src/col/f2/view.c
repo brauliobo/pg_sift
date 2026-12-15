@@ -6,6 +6,7 @@
 #include "col/f2/rowbuf/rowbuf.h"
 #include "col/f2/view.h"
 #include "col/granule/cfilt/str_simd.h"
+#include "col/granule/dict_stats.h"
 
 /* The rows of a leaf of a key of a document that hold a value of a JSON type it could not store: its value is the payload of their exception */
 void
@@ -35,22 +36,28 @@ static void
 strs_view(const SiftStrMemo *memo, const SiftGranuleView *v, int c, int n, bool *nl, bool codes, ColView *cv)
 {
 	SiftStrCell *sc;
-	const char **sp = sift_alloc(n * sizeof(char *));
-	uint32	   *sl = sift_alloc(n * sizeof(uint32));
+	const char **sp;
+	uint32	   *sl;
 
 	if (codes)
 	{
-		uint32	   *dc = sift_alloc(n * sizeof(uint32) + SIFT_VEC_PAD);
-		memset(dc + n, 0, SIFT_VEC_PAD);
+		const uint32 cap = (uint32) SIFT_CC_CAP32(n);
+		uint32	   *dc = sift_alloc(Max((size_t) cap * sizeof(uint32), (size_t) n * sizeof(uint32) + SIFT_VEC_PAD));
 		SiftGranuleDict *d = sift_alloc(sizeof(SiftGranuleDict));
 
-		if (sift_granule_str_codes(v, c, dc, nl, d))
+		if (sift_granule_str_codes_cap(v, c, dc, cap, nl, d))
 		{
+			memset(dc + n, 0, SIFT_VEC_PAD);
 			cv->dcode = dc;
 			cv->dict = d;
 			return;
 		}
+		sift_free(dc);
+		sift_free(d);
 	}
+	SIFT_EXEC_DICT_STAT_INC(str_view_allocs);
+	sp = sift_alloc(n * sizeof(char *));
+	sl = sift_alloc(n * sizeof(uint32));
 	sc = sift_alloc(n * sizeof(SiftStrCell));
 	if (memo == NULL || !sift_cfstr_memo_strs_in(memo, v, c, NULL, n, sc))
 		sift_granule_strs(v, c, sc);
@@ -109,9 +116,14 @@ sparse_view(const SiftStrMemo *memo, const SiftGranuleView *v, int c, int n, boo
 	}
 	else if (!codes || !sparse_codes(v, c, n, rows, nrows, sn, cv))
 	{
-		SiftStrCell *sv = sift_alloc(nrows * sizeof(SiftStrCell));
-		const char **sp = sift_alloc0(n * sizeof(char *));
-		uint32	   *sl = sift_alloc0(n * sizeof(uint32));
+		SiftStrCell *sv;
+		const char **sp;
+		uint32	   *sl;
+
+		SIFT_EXEC_DICT_STAT_INC(str_view_allocs);
+		sv = sift_alloc(nrows * sizeof(SiftStrCell));
+		sp = sift_alloc0(n * sizeof(char *));
+		sl = sift_alloc0(n * sizeof(uint32));
 
 		if (memo == NULL || !sift_cfstr_memo_strs_in(memo, v, c, rows, nrows, sv))
 			sift_granule_point_strs(v, c, rows, nrows, sv);

@@ -313,9 +313,11 @@ extern int	cc_cold_leaf(const CcW *w, StringInfo out, int start, const int64 *v,
 extern size_t cc_parse_delta_byte(const uint8 *p, size_t avail, uint32 n, CcNode *nd);
 extern size_t cc_parse_bss(const uint8 *p, size_t avail, uint32 n, CcNode *nd);
 extern void cc_delta_byte_decode(const CcNode *nd, int64 *dst);
+extern void cc_delta_byte_decode_u32(const CcNode *nd, uint32 off, uint32 *dst);
 extern void cc_delta_byte_block(const CcNode *nd, uint32 b, uint32 upto, int64 *run);
 extern int64 cc_delta_byte_get(const CcNode *nd, uint32 i);
 extern void cc_bss_decode(const CcNode *nd, int64 *dst);
+extern void cc_bss_decode_u32(const CcNode *nd, uint32 off, uint32 *dst);
 extern void cc_bss_range(const CcNode *nd, uint32 s, uint32 len, int64 *dst);
 extern int64 cc_bss_get(const CcNode *nd, uint32 i);
 

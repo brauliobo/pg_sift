@@ -65,12 +65,12 @@ type_of_leaf_value(const AggScan *s, int leaf)
 
 /* the vector of a column of a leaf: 16 bytes an element for a text, a JSON key or a datum (a uuid key is read as SVEC_UUID), 8 for the others */
 static void
-col_init(AggScan *s, int leaf, const SiftAggCol *c, bool key, bool takes_nan)
+col_init(AggScan *s, int leaf, const SiftAggCol *c, bool key, uint8 dcap, bool takes_nan)
 {
 	AggCol	   *n = &s->cols[s->ncols];
 
 	*n = (AggCol) {.leaf = leaf,.attno = c->attno,.scale = c->scale,.json = c->jleaf > 0,.jtype = c->jtype,.jsonb_cast = c->jsonb_cast,.jint = c->jint,.jbase = c->jtype ? type_of_leaf_value(s, leaf) : 0,
-		.typid = c->typid,.cls = sift_agg_col_class(c),.nan_ok = takes_nan,.key_only = key,.is_table = s->is_table && c->jleaf == 0};
+		.typid = c->typid,.cls = sift_agg_col_class(c),.nan_ok = takes_nan,.key_only = key,.dict_caps = dcap,.is_table = s->is_table && c->jleaf == 0};
 	n->bare = n->is_table && sift_f2_store_open(s->host)->headerless && sift_f2_type_bare_bytes(c->typid);
 	/* MEM[MEM-AGG-05]: SiftAggScan batch column buffer (SIFT_VEC_LEN * elem + SIFT_VEC_PAD: 8B an element, 16KB a column; 16B, 32KB, only for a text or JSON column; was 32KB for every column) */
 	n->buf = n->vec.data = MemoryContextAllocAligned(CurrentMemoryContext, SIFT_VEC_LEN * (n->cls == SAGG_C_TEXT || n->cls == SAGG_C_DATUM || c->jleaf > 0 ? sizeof(SiftStrView) : sizeof(int64)) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
@@ -85,7 +85,7 @@ lane_cols(AggScan *s, int head)
 
 	for (int k = 1; k < lanes; k++)
 	{
-		col_init(s, head + k, &(SiftAggCol) {.attno = s->cols[s->ncols - 1].attno,.typid = INT8OID}, false, false);
+		col_init(s, head + k, &(SiftAggCol) {.attno = s->cols[s->ncols - 1].attno,.typid = INT8OID}, false, AGG_DCAP_BLOCK, false);
 		s->cols[s->ncols - 1].lane = true;
 	}
 }
@@ -100,9 +100,9 @@ member_cols(AggScan *s, AggCol *n, const SiftAggCol *c)
 	s->members |= m->group >= 0 || (c->typid != FLOAT8OID && s->defs[c->jleaf - 1].store == SIFT_COLS_F8);
 	if (m->group < 0 || m->length)
 		return;
-	col_init(s, m->group, &(SiftAggCol) {.attno = c->attno,.typid = INT8OID}, false, false);
+	col_init(s, m->group, &(SiftAggCol) {.attno = c->attno,.typid = INT8OID}, false, AGG_DCAP_BLOCK, false);
 	s->cols[s->ncols - 1].lane = true;
-	col_init(s, m->key, &(SiftAggCol) {.attno = c->attno,.typid = TEXTOID}, false, false);
+	col_init(s, m->key, &(SiftAggCol) {.attno = c->attno,.typid = TEXTOID}, false, AGG_DCAP_BLOCK, false);
 	s->cols[s->ncols - 1].lane = true;
 }
 
@@ -113,7 +113,7 @@ sourceless(const AggScan *s, const SiftAggCol *c)
 	return c->derive > 0 && sift_agg_pgexpr_sourceless(s->spec, &s->spec->derive[c->derive - 1]);
 }
 static AggCol *
-col_for(AggScan *s, const int *first, SiftAggCol c, bool key, bool takes_nan, int gate)
+col_for(AggScan *s, const int *first, SiftAggCol c, bool key, uint8 dcap, bool takes_nan, int gate)
 {
 	AggCol	   *n;
 	int			leaf;
@@ -129,10 +129,11 @@ col_for(AggScan *s, const int *first, SiftAggCol c, bool key, bool takes_nan, in
 			s->cols[i].cls == sift_agg_col_class(&c))
 		{
 			s->cols[i].key_only &= key;
+			s->cols[i].dict_caps |= dcap;
 			s->cols[i].nan_ok &= takes_nan || s->cols[i].cls == SAGG_C_DATUM;
 			return col_gate(&s->cols[i], gate);
 		}
-	col_init(s, leaf, &c, key, takes_nan);
+	col_init(s, leaf, &c, key, dcap, takes_nan);
 	n = col_gate(&s->cols[s->ncols - 1], gate);
 	n->jmember = c.jmember;
 	if (c.jmember > 0)
@@ -160,57 +161,28 @@ sift_f2_agg_slot_of(AggScan *s, const int *first, const SiftAggCol *c, bool take
 {
 	if (c->derive > 0)
 		return s->ncols + c->derive - 1;
-	return c->src == SAGG_SRC_DIM ? sift_agg_pipe_dim_slot(s->pipe, c->dim, c->slot) : (int) (col_for(s, first, *c, false, takes_nan, 0) - s->cols);
+	return c->src == SAGG_SRC_DIM ? sift_agg_pipe_dim_slot(s->pipe, c->dim, c->slot) : (int) (col_for(s, first, *c, false, AGG_DCAP_BLOCK, takes_nan, 0) - s->cols);
 }
 
-/* whether a star join reads the column of the fact side: a key of a dimension or a column of a condition of the join */
-static bool
-join_reads(const SiftAggExt *x, int attno)
+/* Dictionary-domain capability of argvec slot v: exact distinct, FILTER columns, and COUNT(col) accept SVEC_DICT32 */
+static uint8
+vec_dict_cap(const SiftAggSpec *spec, int v)
 {
-	for (int d = 0; x != NULL && d < x->ndims; d++)
-		for (int k = 0; k < x->dim[d].nkeys; k++)
-			if (sift_agg_xdim_key_is_col(&x->dim[d], k) && x->dim[d].fsrc[k] == SAGG_SRC_ATTR && sift_agg_xdim_key_col(&x->dim[d], k).attno == attno)
-				return true;
-	for (int i = 0; x != NULL && i < x->nrcol; i++)
-		if (x->rcol[i].src == SAGG_SRC_ATTR && x->rcol[i].attno == attno)
-			return true;
-	return false;
-}
-
-/*
- * Whether the column is read by nothing but a COUNT(DISTINCT) of it (and so can be counted by the codes of the dictionaries of the parts): not a key, a key of a join, another aggregate's argument,
- * a FILTER or a row of several columns
- */
-static bool
-read_by_code_only(const SiftAggSpec *spec, int attno)
-{
-	bool		distinct = false;
-
-	if (sift_agg_spec_pg_reads(spec) || join_reads(spec->ext, attno))
-		return false;
-	for (int i = 0; i < spec->nkeys; i++)
-		if (spec->key[i].attno == attno)
-			return false;
-	for (int j = 0; j < spec->naggs; j++)
+	if (spec->ext != NULL)
+		return AGG_DCAP_BLOCK;
+	if (v >= sift_agg_spec_fvec(spec))
+		return AGG_DCAP_FILTER;
+	if (v < spec->naggs)
 	{
-		const SiftAggCall *a = &spec->agg[j];
-
-		for (int c = 0; c < a->nxcols; c++)
-			if (a->xcol[c].attno == attno)
-				return false;
-		if ((a->kind == SAGG_ARG_MAX || a->kind == SAGG_ARG_MIN || group_is_gen(a)) && a->arg2.attno == attno)
-			return false;
-		if (sift_agg_kind_reads_column(a->kind) && a->arg.attno == attno)
-		{
-			if (a->kind != SAGG_COUNT_DISTINCT || a->nxcols > 0)
-				return false;
-			distinct = true;
-		}
+		if (spec->agg[v].kind == SAGG_COUNT_DISTINCT)
+			return AGG_DCAP_DIST;
+		if (spec->agg[v].kind == SAGG_COUNT)
+			return AGG_DCAP_COUNT;
+		return AGG_DCAP_BLOCK;
 	}
-	for (int i = 0; i < spec->nfcols; i++)
-		if (spec->fcol[i].attno == attno)
-			return false;
-	return distinct;
+	if (v < 2 * spec->naggs)
+		return AGG_DCAP_BLOCK;
+	return AGG_DCAP_DIST;
 }
 
 static SiftVec no_vec;
@@ -291,9 +263,11 @@ setup_derived(AggScan *s, const int *first)
 			if (sift_vn_prefix_of(&spec->derive[j], dv->d))
 				dv->prefix = &s->derived[j];
 		if (!sift_agg_pgexpr_sourceless(spec, dv->d))
-			dv->src = &col_for(s, first, dv->d->src, false, dv->d->kind == SVD_PG_EXPR || sift_vn_carries_nan(dv->d), 0)->vec;
+			dv->src = &col_for(s, first, dv->d->src, false,
+							   dv->d->kind == SVD_PG_EXPR && spec->ext == NULL ? AGG_DCAP_FILTER : AGG_DCAP_BLOCK,
+							   dv->d->kind == SVD_PG_EXPR || sift_vn_carries_nan(dv->d), 0)->vec;
 		for (int i = 0; i < dv->d->ncond; i++)
-			dv->cond[i] = &col_for(s, first, dv->d->cond[i], false, sift_vn_carries_nan(dv->d), 0)->vec;
+			dv->cond[i] = &col_for(s, first, dv->d->cond[i], false, AGG_DCAP_BLOCK, sift_vn_carries_nan(dv->d), 0)->vec;
 		sift_vx_out_init(&dv->out, CurrentMemoryContext);
 	}
 	for (int i = 0; i < spec->nkeys; i++)
@@ -311,23 +285,27 @@ typedef struct BqCols
 } BqCols;
 
 static const SiftVec *
-input_col(void *arg, const SiftAggInCol *c, bool takes_nan)
+input_col(void *arg, const SiftAggInCol *c, uint8 dcap, bool takes_nan)
 {
 	const BqCols *b = arg;
 
-	return &col_for(b->s, b->first, (SiftAggCol) {.attno = c->attno,.typid = c->typid,.scale = c->scale}, false, takes_nan, 0)->vec;
+	return &col_for(b->s, b->first, (SiftAggCol) {.attno = c->attno,.typid = c->typid,.scale = c->scale}, false, dcap, takes_nan, 0)->vec;
 }
 static const SiftVec *
 bq_col(void *arg, const SiftAggInCol *c)
 {
-	return input_col(arg, c, false);
+	const BqCols *b = arg;
+
+	return input_col(arg, c, b->s->spec->ext == NULL ? AGG_DCAP_FILTER : AGG_DCAP_BLOCK, false);
 }
 
 /* the inputs of an expression PostgreSQL evaluates: a NaN is the value it is for PostgreSQL (sift_agg_vec_datum) */
 static const SiftVec *
 pg_col(void *arg, const SiftAggInCol *c)
 {
-	return input_col(arg, c, true);
+	const BqCols *b = arg;
+
+	return input_col(arg, c, b->s->spec->ext == NULL ? AGG_DCAP_FILTER : AGG_DCAP_BLOCK, true);
 }
 
 /* the quals no scan key says: their input is the relation's, their columns are decoded with the others */
@@ -356,22 +334,26 @@ setup_spec(AggScan *s, const int *first)
 
 	for (int i = 0; i < spec->nkeys; i++)
 		if (reads_fact(&spec->key[i]) && !sourceless(s, &spec->key[i]))
-			s->keyvec[i] = &col_for(s, first, spec->key[i], x == NULL && (!spec->rows || sift_agg_rows_code_key(spec, i)),
-								   sift_agg_key_takes_nan(spec, i), 0)->vec;
+		{
+			const bool	k_ok = x == NULL && (!spec->rows || sift_agg_rows_code_key(spec, i));
+
+			s->keyvec[i] = &col_for(s, first, spec->key[i], k_ok, k_ok ? AGG_DCAP_GROUP : AGG_DCAP_BLOCK,
+									sift_agg_key_takes_nan(spec, i), 0)->vec;
+		}
 	for (int v = 0; v < nvec; v++)
 		if (sift_agg_vec_col(spec, v) != NULL && reads_fact(sift_agg_vec_col(spec, v)) && !sourceless(s, sift_agg_vec_col(spec, v)))
-			s->argvec[v] = &col_for(s, first, *sift_agg_vec_col(spec, v), false, sift_agg_vec_takes_nan(spec, v), sift_agg_vec_fclause(spec, v))->vec;
+			s->argvec[v] = &col_for(s, first, *sift_agg_vec_col(spec, v), false, vec_dict_cap(spec, v), sift_agg_vec_takes_nan(spec, v), sift_agg_vec_fclause(spec, v))->vec;
 	for (int d = 0; x != NULL && d < x->ndims; d++)
 		for (int k = 0; k < x->dim[d].nkeys; k++)
 			if (sift_agg_xdim_key_is_col(&x->dim[d], k) && x->dim[d].fsrc[k] == SAGG_SRC_ATTR)
 			{
 				const SiftAggCol key = sift_agg_xdim_key_col(&x->dim[d], k);
 
-				col_for(s, first, key, false, key.scale == SIFT_AGG_SCALE_DATUM, 0);
+				col_for(s, first, key, false, AGG_DCAP_BLOCK, key.scale == SIFT_AGG_SCALE_DATUM, 0);
 			}
 	for (int i = 0; x != NULL && i < x->nrcol; i++)
 		if (x->rcol[i].src == SAGG_SRC_ATTR && x->rcol[i].derive == 0)
-			col_for(s, first, x->rcol[i], false, true, 0);
+			col_for(s, first, x->rcol[i], false, AGG_DCAP_BLOCK, true, 0);
 	setup_derived(s, first);
 	for (int i = 0; i < spec->nfcols; i++)
 		if (spec->fcol[i].derive > 0)
@@ -380,8 +362,6 @@ setup_spec(AggScan *s, const int *first)
 	for (int k = 0; k < s->nderived; k++)
 		if (s->derived[k].d->kind == SVD_PG_EXPR)
 			s->derived[k].pg = sift_agg_pgexpr_bind(CurrentMemoryContext, spec, s->derived[k].d, pg_col, &(BqCols) {s, first}, s->derived[k].pgin);
-	for (int i = 0; i < s->ncols; i++)
-		s->cols[i].by_code = s->cols[i].cls == SAGG_C_TEXT && !s->cols[i].json && read_by_code_only(spec, s->cols[i].attno);
 	s->bins = palloc0(Max(spec->nbins, 1) * sizeof(AggBin));
 	for (int b = 0; b < spec->nbins; b++)
 	{
@@ -413,7 +393,7 @@ sift_f2_agg_scan_setup(AggScan *s, const SiftColDef *defs, const int *first, Sif
 	s->argvec = palloc0(Max(nvec, 1) * sizeof(SiftVec *));
 	setup_spec(s, first);
 	if (spec->scope_weights != NULL)
-		s->scope_member = &col_for(s, first, spec->scope_weights->col, false, false, 0)->vec;
+		s->scope_member = &col_for(s, first, spec->scope_weights->col, false, AGG_DCAP_BLOCK, false, 0)->vec;
 	for (int i = 0; i < s->ncols; i++)
 		if ((s->cols[i].json || s->cols[i].cls == SAGG_C_DATUM) && s->batch_cx == NULL)
 			/* MEM[MEM-AGG-05]: SiftAggScan batch_cx (the json exceptions of a batch, made only when a column reads a JSON key; was made for every scan) */
@@ -680,7 +660,7 @@ part_dict_offer(void *arg, const SiftPartDesc *d, const SiftGranuleDict *dicts)
 		return false;
 	for (int i = 0; i < s->ncols; i++)
 	{
-		if (!s->cols[i].by_code || dicts[i].off == NULL)
+		if (!(col_dict_ok(&s->cols[i]) && (s->cols[i].dict_caps & AGG_DCAP_DIST)) || dicts[i].off == NULL)
 			return false;
 		src[i] = (SiftDictSrc) {.gen = sift_agg_dict_gen(s->host, d->part_gen),.n = dicts[i].n,.off = dicts[i].off,.bytes = dicts[i].bytes};
 		if (!group_dist_dict_fits(&src[i]))

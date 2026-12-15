@@ -748,6 +748,17 @@ sift_agg_par_node_shutdown(SiftAggParNode *pn)
 		return;
 	for (uint32 pid = 0; pid < pg_atomic_read_u32(&h->next_pid); pid++)
 		add_stats(&pn->total, sift_agg_par_stats(h, (int) pid));
+#ifdef SIFT_TESTING
+	if (!IsParallelWorker())
+	{
+		SIFT_EXEC_DICT_STAT_ADD(code_u32_decodes, pn->total.dict_code_u32_decodes);
+		SIFT_EXEC_DICT_STAT_ADD(code_i64_temps, pn->total.dict_code_i64_temps);
+		SIFT_EXEC_DICT_STAT_ADD(str_view_allocs, pn->total.dict_str_view_allocs);
+		SIFT_EXEC_DICT_STAT_ADD(group_batches, pn->total.dict_group_batches);
+		SIFT_EXEC_DICT_STAT_ADD(dist_batches, pn->total.dict_dist_batches);
+		SIFT_EXEC_DICT_STAT_ADD(shared_batches, pn->total.dict_shared_batches);
+	}
+#endif
 	pn->ring_recs = pg_atomic_read_u64(&h->ring.total_recs);
 	pn->ring_bytes = pg_atomic_read_u64(&h->ring.total_bytes);
 	pn->radix_parts = h->radix_nparts;

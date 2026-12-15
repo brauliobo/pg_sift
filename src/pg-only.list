@@ -462,6 +462,7 @@ col/f2/agg/card_mstats.h
 col/f2/agg/colstat.c
 col/f2/agg/colstat.h
 col/f2/agg/datum.c
+col/f2/agg/dict_stats_test.c
 col/f2/agg/format.c
 col/f2/agg/format.h
 col/f2/agg/lead.c

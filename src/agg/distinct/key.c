@@ -4,9 +4,9 @@
 #include "utils/fmgrprotos.h"
 #include "utils/uuid.h"
 
-#include "agg/dictseen.h"
 #include "agg/distinct/distinct.h"
 #include "agg/distinct/pg.h"
+#include "core/scan_types.h"
 
 void
 sift_dkey_init(SiftDistinctKey *k, MemoryContext cx)
@@ -131,10 +131,10 @@ sift_dkey_vec(SiftDistinctKey *k, const SiftVec *v, uint32 row, const char *slab
 			}
 		case SVEC_DICT32:
 			{
-				const SiftDictSrc *ds = v->dict;
+				const SiftGranuleDict *d = v->dict;
 				const uint32 c = ((const uint32 *) v->data)[row];
 
-				sift_dkey_bytes(k, ds->bytes + ds->off[c], ds->off[c + 1] - ds->off[c]);
+				sift_dkey_bytes(k, d->bytes + d->off[c], d->off[c + 1] - d->off[c]);
 			}
 			break;
 		case SVEC_STRVIEW:

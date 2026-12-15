@@ -10,6 +10,7 @@
  * on-disk format of pg_sift.
  */
 #include "col/codec/decode_int.h"
+#include "col/granule/dict_stats.h"
 
 void
 sift_cc_set_ones(uint64 *bits, uint32 n)
@@ -169,6 +170,12 @@ nd_u32(const CcNode *nd, int64 sub, uint32 *dst)
 			nd_u32(nd->a, 0, dst);
 			sift_cck->scale32(dst, n, (uint32) ((uint64) nd->base - (uint64) sub), (uint32) nd->mind);
 			break;
+		case SIFT_CCN_DELTA_BYTE:
+			cc_delta_byte_decode_u32(nd, off, dst);
+			break;
+		case SIFT_CCN_BSS:
+			cc_bss_decode_u32(nd, off, dst);
+			break;
 		case SIFT_CCN_WRAP:
 			nd_u32(nd->a, sub, dst);
 			break;
@@ -176,6 +183,7 @@ nd_u32(const CcNode *nd, int64 sub, uint32 *dst)
 			{
 				int64	   *tmp = sift_alloc(sizeof(int64) * ((size_t) n + SIFT_COL_PAD / 8));
 
+				SIFT_EXEC_DICT_STAT_INC(code_i64_temps);
 				nd_i64(nd, tmp);
 				for (uint32 i = 0; i < n; i++)
 					dst[i] = (uint32) ((uint64) tmp[i] - (uint64) sub);

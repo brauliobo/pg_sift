@@ -16,6 +16,7 @@
 #include "agg/vexpr/str.h"
 #include "agg/qual/step.h"
 #include "core/popcount.h"
+#include "core/scan_types.h"
 
 typedef struct BqText
 {
@@ -409,7 +410,8 @@ filter_machine(SiftAggBq *bq, SiftBatchSel *bs)
 		const SiftAggInCol *c = &bq->in.col[i];
 
 		bq->col[i] = *bq->src[i];
-		bq->col[i].type = c->type;
+		if (bq->src[i]->type != SVEC_DICT32)
+			bq->col[i].type = c->type;
 		bq->col[i].scale = c->scale;
 		if (c->type == SVEC_I32 && bq->src[i]->type != SVEC_I32)
 		{
@@ -431,22 +433,53 @@ filter_machine(SiftAggBq *bq, SiftBatchSel *bs)
 static void
 filter_text(const BqText *t, const SiftVec *v, SiftBatchSel *bs)
 {
-	const SiftStrView *views = v->data;
 	uint16		left = 0;
 
-	for (uint16 w = 0; w < (bs->n_raw + 63) / 64; w++)
+	if (v->type == SVEC_DICT32)
 	{
-		uint64		keep = 0;
+		const SiftGranuleDict *d = v->dict;
+		const uint32 *codes = v->data;
 
-		for (uint64 bits = bs->mask[w]; bits != 0; bits &= bits - 1)
+		for (uint16 w = 0; w < (bs->n_raw + 63) / 64; w++)
 		{
-			const uint16 r = (uint16) (w * 64 + __builtin_ctzll(bits));
-			const bool	valid = v->all_valid || ((v->valid[w] >> (r & 63)) & 1);
+			uint64		keep = 0;
 
-			keep |= (uint64) (valid && sift_text_qual_holds(&t->q, (const uint8 *) sift_vstr_bytes(&views[r]), views[r].len)) << (r & 63);
+			for (uint64 bits = bs->mask[w]; bits != 0; bits &= bits - 1)
+			{
+				const uint16 r = (uint16) (w * 64 + __builtin_ctzll(bits));
+				const bool	valid = v->all_valid || ((v->valid[w] >> (r & 63)) & 1);
+
+				if (valid)
+				{
+					const uint32 c = codes[r];
+					const uint8 *p = (const uint8 *) (d->bytes + d->off[c]);
+					const uint32 len = d->off[c + 1] - d->off[c];
+
+					keep |= (uint64) sift_text_qual_holds(&t->q, p, len) << (r & 63);
+				}
+			}
+			bs->mask[w] = keep;
+			left += (uint16) sift_pc64(keep);
 		}
-		bs->mask[w] = keep;
-		left += (uint16) sift_pc64(keep);
+	}
+	else
+	{
+		const SiftStrView *views = v->data;
+
+		for (uint16 w = 0; w < (bs->n_raw + 63) / 64; w++)
+		{
+			uint64		keep = 0;
+
+			for (uint64 bits = bs->mask[w]; bits != 0; bits &= bits - 1)
+			{
+				const uint16 r = (uint16) (w * 64 + __builtin_ctzll(bits));
+				const bool	valid = v->all_valid || ((v->valid[w] >> (r & 63)) & 1);
+
+				keep |= (uint64) (valid && sift_text_qual_holds(&t->q, (const uint8 *) sift_vstr_bytes(&views[r]), views[r].len)) << (r & 63);
+			}
+			bs->mask[w] = keep;
+			left += (uint16) sift_pc64(keep);
+		}
 	}
 	bs->n_active = left;
 	bs->all_active = left == bs->n_raw;

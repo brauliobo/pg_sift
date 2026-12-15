@@ -3,6 +3,7 @@
  */
 #include "core/host.h"
 
+#include "col/granule/dict_stats.h"
 #include "col/granule/int.h"
 #include "core/damage.h"
 
@@ -44,25 +45,98 @@ sift_granule_dict_code(int64 v, const SiftGranuleDict *d)
 	return (uint32) v;
 }
 
+void
+sift_cc_blob_u32(const char *p, uint32 avail, uint32 nvals, uint32 max_val, uint32 *out)
+{
+	SiftCc	   *cc = sift_cc_blob_open(p, avail, nvals, NULL);
+
+	if (nvals > 0)
+	{
+		uint32		hi = 0;
+
+		if (sift_cc_min(cc) < 0 || sift_cc_max(cc) >= (int64) max_val)
+		{
+			sift_cc_close(cc);
+			SIFT_FAIL_CORRUPT("sift: a dictionary code is past its dictionary");
+		}
+		SIFT_EXEC_DICT_STAT_INC(code_u32_decodes);
+		sift_cc_decode_u32(cc, out);
+		for (uint32 i = 0; i < nvals; i++)
+			if (out[i] > hi)
+				hi = out[i];
+		if (hi >= max_val)
+		{
+			sift_cc_close(cc);
+			SIFT_FAIL_CORRUPT("sift: a dictionary code is past its dictionary");
+		}
+	}
+	sift_cc_close(cc);
+}
+
 bool
-sift_granule_str_codes(const SiftGranuleView *v, int col, uint32 *codes, bool *isnull, SiftGranuleDict *dict)
+sift_granule_str_codes_cap(const SiftGranuleView *v, int col, uint32 *codes, uint32 cap, bool *isnull, SiftGranuleDict *dict)
 {
 	SiftChunk	c;
 	const char *blob;
 	uint32		blob_len;
-	int64	   *vals;
-	int			k = 0;
+	const uint32 need = (uint32) SIFT_CC_CAP32(0);
 
 	if (!sift_chunk_open_dict_codes(v, col, &c, dict, &blob, &blob_len))
 		return false;
-	vals = sift_alloc(Max(c.nnonnull, 1) * sizeof(int64));
-	sift_cc_blob_ints(blob, blob_len, c.nnonnull, 0, c.nnonnull, vals);
-	for (int r = 0; r < c.nrows; r++)
+	if (c.nnonnull == 0)
 	{
-		isnull[r] = !sift_chunk_row_valid(&c, r);
-		codes[r] = isnull[r] ? 0 : sift_granule_dict_code(vals[k++], dict);
+		if (c.nrows > 0)
+		{
+			memset(isnull, 1, (size_t) c.nrows);
+			memset(codes, 0, (size_t) c.nrows * sizeof(uint32));
+		}
+		sift_chunk_close(&c);
+		return true;
 	}
-	sift_free(vals);
+	if (cap >= (uint32) SIFT_CC_CAP32(c.nnonnull) && cap >= need)
+	{
+		sift_cc_blob_u32(blob, blob_len, c.nnonnull, dict->n, codes);
+		if (c.nnonnull == c.nrows)
+			memset(isnull, 0, (size_t) c.nrows);
+		else
+		{
+			int			k = c.nnonnull;
+
+			for (int r = c.nrows - 1; r >= 0; r--)
+			{
+				isnull[r] = !sift_chunk_row_valid(&c, r);
+				codes[r] = isnull[r] ? 0 : codes[--k];
+			}
+		}
+	}
+	else
+	{
+		uint32	   *vals = sift_alloc(SIFT_CC_CAP32(c.nnonnull) * sizeof(uint32));
+
+		sift_cc_blob_u32(blob, blob_len, c.nnonnull, dict->n, vals);
+		if (c.nnonnull == c.nrows)
+		{
+			memset(isnull, 0, (size_t) c.nrows);
+			memcpy(codes, vals, (size_t) c.nrows * sizeof(uint32));
+		}
+		else
+		{
+			int			k = 0;
+
+			for (int r = 0; r < c.nrows; r++)
+			{
+				isnull[r] = !sift_chunk_row_valid(&c, r);
+				codes[r] = isnull[r] ? 0 : vals[k++];
+			}
+		}
+		sift_free(vals);
+	}
 	sift_chunk_close(&c);
 	return true;
+}
+
+bool
+sift_granule_str_codes(const SiftGranuleView *v, int col, uint32 *codes, bool *isnull, SiftGranuleDict *dict)
+{
+	return sift_granule_str_codes_cap(v, col, codes, 0, isnull, dict);
 }

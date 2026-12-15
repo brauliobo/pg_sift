@@ -505,6 +505,7 @@ typedef struct SiftGranVecCursor
 	struct SiftCc *cc;
 	SiftGranuleDict dict;
 	bool		dict_ready;
+	uint32	   *dict_codes;
 	double	   *alp_all;
 	const char **str_p;			/* all the strings of a block, a symbol-table or a dictionary chunk */
 	uint32	   *str_len;
@@ -550,6 +551,8 @@ extern uint32 sift_granule_dict_code(int64 v, const SiftGranuleDict *d);
 
 /* The code of each row of a column held as a dictionary of strings, with isnull per row and the dictionary the codes name (valid with the granule); false, with nothing written, when the chunk is not coded */
 extern bool sift_granule_str_codes(const SiftGranuleView *v, int col, uint32 *codes, bool *isnull, SiftGranuleDict *dict);
+/* Same as sift_granule_str_codes, decoding in-place with zero temporary buffer when cap >= SIFT_CC_CAP32(nnonnull) */
+extern bool sift_granule_str_codes_cap(const SiftGranuleView *v, int col, uint32 *codes, uint32 cap, bool *isnull, SiftGranuleDict *dict);
 
 /*
  * The codes of a string column of a part that has a dictionary for it, each sent through map (nmap entries: the code of the dictionary of the part to a code of another one) into out

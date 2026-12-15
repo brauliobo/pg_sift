@@ -37,6 +37,13 @@ typedef struct AggMember
 	bool		length;			/* the column is jsonb_array_length of the list whose group is the column's own leaf (no key leaf) */
 } AggMember;
 
+/* Per-consumer dictionary-domain capabilities of a text AggCol */
+#define AGG_DCAP_GROUP	(1u << 0)	/* GROUP BY key (or eligible row Top-N sort key) */
+#define AGG_DCAP_DIST	(1u << 1)	/* COUNT(DISTINCT ...) or multi-column DISTINCT */
+#define AGG_DCAP_FILTER	(1u << 2)	/* FILTER (WHERE ...) or batch WHERE qual (bq) */
+#define AGG_DCAP_COUNT	(1u << 3)	/* COUNT(col): validity-only consumer */
+#define AGG_DCAP_BLOCK	(1u << 7)	/* consumer requires materialized SVEC_STRVIEW */
+
 typedef struct AggCol
 {
 	int			leaf;
@@ -54,10 +61,9 @@ typedef struct AggCol
 	void	   *buf;			/* owned SIFT_VEC_ALIGN buffer (vec.data borrows ColView when zero-copy) */
 	uint64		valid[SIFT_VEC_WORDS];
 	uint64		nan[SIFT_VEC_WORDS];
-	bool		key_only;		/* a key and no argument: a text of it can stay the codes of its dictionary */
-	bool		by_code;		/* the argument of COUNT(DISTINCT) and of nothing else: a part that codes the column by a dictionary gives the codes of its rows (vec.dict is then this dict) */
-	SiftDictSrc dict;			/* the dictionary of the part, for the batch in hand when vec.type is SVEC_DICT32 */
-	SiftKeyDict kdict;			/* the same for a key column: the dictionary of the batch, and the part it is the dictionary of */
+	bool		key_only;		/* a key and no argument: a numeric/uuid key can stay native (datum.c) */
+	uint8		dict_caps;		/* AGG_DCAP_* bits from every consumer of this column */
+	SiftKeyDict kdict;			/* the dictionary of the batch (prefix is SiftGranuleDict) and its part gen */
 	const SiftColDef *def;		/* a DATUM column: its head leaf (the leaves after it that its value is made of are lane columns) */
 	int16		typlen;			/* a DATUM column: the length and the passing of its type */
 	bool		typbyval;
@@ -69,6 +75,14 @@ typedef struct AggCol
 	uint64		gates;			/* bit f - 1: an aggregate with FILTER clause f takes the column (SiftAggCall.fclause) */
 	bool		ungated;		/* something else reads the column on every row the batch quals keep: a key, an aggregate with no FILTER, a clause, a derivation */
 } AggCol;
+
+static inline bool
+col_dict_ok(const AggCol *c)
+{
+	return c->cls == SAGG_C_TEXT && !c->json &&
+		(c->dict_caps & (AGG_DCAP_GROUP | AGG_DCAP_DIST | AGG_DCAP_FILTER | AGG_DCAP_COUNT)) != 0 &&
+		!(c->dict_caps & AGG_DCAP_BLOCK);
+}
 
 static inline AggCol *
 col_gate(AggCol *c, int gate)

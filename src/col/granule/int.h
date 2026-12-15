@@ -174,6 +174,8 @@ extern SiftCc *sift_cc_blob_open(const char *p, uint32 avail, uint32 nvals, uint
 
 /* The values of a cascade held in the body at p (nvals of them), indexes [k0, k1) */
 extern void sift_cc_blob_ints(const char *p, uint32 avail, uint32 nvals, int k0, int k1, int64 *out);
+/* Direct uint32 decode of nvals non-negative codes (< max_val) from a cascade blob into out (SIFT_CC_CAP32(nvals) slots) */
+extern void sift_cc_blob_u32(const char *p, uint32 avail, uint32 nvals, uint32 max_val, uint32 *out);
 
 typedef enum SiftTidMode
 {

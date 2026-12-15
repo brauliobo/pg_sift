@@ -132,6 +132,7 @@ sift_vec_cursor_close(SiftGranVecCursor *cur)
 		free_if((void *) cur->dict.off);
 		free_if((void *) cur->dict.bytes);
 	}
+	free_if(cur->dict_codes);
 	free_if(cur->alp_all);
 	free_if(cur->str_p);
 	free_if(cur->str_len);
@@ -195,8 +196,8 @@ cursor_ints(SiftGranVecCursor *cur, int k0, int k1, int64 *out)
 		sift_cc_decode_range(cur->cc, k0, k1 - k0, out);
 }
 
-static void
-cursor_dict_codes(SiftGranVecCursor *cur, int k0, int k1, int64 *out)
+static const uint32 *
+cursor_dict_codes(SiftGranVecCursor *cur, int k0)
 {
 	const SiftChunk *c = &cur->chunk;
 
@@ -208,10 +209,15 @@ cursor_dict_codes(SiftGranVecCursor *cur, int k0, int k1, int64 *out)
 		want(c, c->enc == SIFT_CENC_DICT_CODE);
 		sift_chunk_dict(c, &cur->dict, &codes, &codes_len);
 		cur->dict_ready = true;
-		cur->cc = sift_cc_blob_open(codes, codes_len, c->nnonnull, NULL);
+		if (c->nnonnull > 0)
+		{
+			/* check-memory: allow the dictionary codes of one chunk of a granule, at most SIFT_GRANULE_ROWS */
+			cur->dict_codes = palloc(SIFT_CC_CAP32(c->nnonnull) * sizeof(uint32));
+			sift_cc_blob_u32(codes, codes_len, c->nnonnull, cur->dict.n, cur->dict_codes);
+		}
 		cur->prepared = true;
 	}
-	sift_cc_decode_range(cur->cc, k0, k1 - k0, out);
+	return cur->dict_codes != NULL ? cur->dict_codes + k0 : NULL;
 }
 
 /* Doubles [k0, k1): an ALP chunk is decoded whole once, the others by the range */
@@ -384,13 +390,21 @@ cursor_decode(SiftGranVecCursor *cur, uint32 row_off, uint16 nrows, SiftVec *dst
 			break;
 		case SVEC_DICT32:
 			{
-				int64	   *code = cursor_num(cur);
+				const uint32 *code = cursor_dict_codes(cur, k0);
 				uint32	   *o = (uint32 *) dst->data;
-				int			k = 0;
 
-				cursor_dict_codes(cur, k0, k1, code);
-				for (int r = 0; r < nrows; r++)
-					o[r] = (dst->all_valid || word_bit(valid, r)) ? sift_granule_dict_code(code[k++], &cur->dict) : 0;
+				if (dst->all_valid)
+				{
+					if (nrows > 0)
+						memcpy(o, code, (size_t) nrows * sizeof(uint32));
+				}
+				else
+				{
+					int			k = 0;
+
+					for (int r = 0; r < nrows; r++)
+						o[r] = word_bit(valid, r) ? code[k++] : 0;
+				}
 				dst->dict = &cur->dict;
 			}
 			break;

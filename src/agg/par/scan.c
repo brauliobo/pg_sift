@@ -77,6 +77,9 @@ sift_agg_par_run_new(SiftAggParDsmHdr *hdr, const SiftAggParEngine *eng, SiftAgg
 	r->topk = topk;
 	r->stage = SAGG_S_NEW;
 	r->export_cap = sift_agg_par_share(hdr);
+#ifdef SIFT_TESTING
+	r->dict_stats0 = sift_exec_dict_stats;
+#endif
 	return r;
 }
 
@@ -398,6 +401,17 @@ sift_agg_par_run_publish(const SiftAggParRun *r)
 		*st = r->stats;
 		st->topk_dropped = r->topk != NULL ? sift_agg_topk_run_dropped(r->topk) : 0;
 		st->workers = IsParallelWorker();
+#ifdef SIFT_TESTING
+		if (IsParallelWorker())
+		{
+			st->dict_code_u32_decodes = sift_exec_dict_stats.code_u32_decodes - r->dict_stats0.code_u32_decodes;
+			st->dict_code_i64_temps = sift_exec_dict_stats.code_i64_temps - r->dict_stats0.code_i64_temps;
+			st->dict_str_view_allocs = sift_exec_dict_stats.str_view_allocs - r->dict_stats0.str_view_allocs;
+			st->dict_group_batches = sift_exec_dict_stats.group_batches - r->dict_stats0.group_batches;
+			st->dict_dist_batches = sift_exec_dict_stats.dist_batches - r->dict_stats0.dist_batches;
+			st->dict_shared_batches = sift_exec_dict_stats.shared_batches - r->dict_stats0.shared_batches;
+		}
+#endif
 	}
 }
 

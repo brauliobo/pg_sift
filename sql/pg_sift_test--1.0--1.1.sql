@@ -486,3 +486,7 @@ CREATE FUNCTION sift._test_cfilt_stats(reset bool DEFAULT false, OUT packed_pass
 	OUT blocks_skipped int8, OUT empty_mask_evals int8, OUT dict_recheck_emitted int8,
 	OUT simd_vert_set int8, OUT simd_vert_bm int8) RETURNS record
 	AS 'MODULE_PATHNAME', 'sift_test_cfilt_stats' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_exec_dict_stats(reset bool DEFAULT false, OUT code_u32_decodes int8,
+	OUT code_i64_temps int8, OUT str_view_allocs int8, OUT group_batches int8,
+	OUT dist_batches int8, OUT shared_batches int8) RETURNS record
+	AS 'MODULE_PATHNAME', 'sift_test_exec_dict_stats' LANGUAGE C STRICT;

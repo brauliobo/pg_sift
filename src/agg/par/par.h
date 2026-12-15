@@ -26,6 +26,7 @@
 #include "storage/ipc.h"
 #include "utils/wait_event.h"
 
+#include "col/granule/dict_stats.h"
 #include "core/par/budget.h"
 #include "core/par/morsel.h"
 #include "agg/par/radix.h"
@@ -167,7 +168,17 @@ typedef struct SiftAggParWorkerStats
 	uint64		topk_dropped;	/* the groups the heap of an ORDER BY .. LIMIT of the participant left out */
 	uint64		workers;		/* 1 for a parallel worker, 0 for the leader: summed, the workers that ran */
 	uint64		dirty_rows;
+#ifdef SIFT_TESTING
+	uint64		dict_code_u32_decodes;
+	uint64		dict_code_i64_temps;
+	uint64		dict_str_view_allocs;
+	uint64		dict_group_batches;
+	uint64		dict_dist_batches;
+	uint64		dict_shared_batches;
+	uint64		pad[6];
+#else
 	uint64		pad[12];
+#endif
 } SiftAggParWorkerStats;
 
 /* the counters of the participants are an array in the shared block, each a whole number of cache lines; a run is palloc'd, so the type has no alignment of its own */
@@ -394,6 +405,9 @@ typedef struct SiftAggParRun
 	uint64		ring_bytes;
 	uint64		export_cap;			/* the bytes a table holds before it is handed to the partitions: sift_agg_par_share */
 	uint32		tick;				/* tuples since the last interrupt check */
+#ifdef SIFT_TESTING
+	SiftExecDictStats dict_stats0;
+#endif
 } SiftAggParRun;
 
 /* The hash memory share of one participant after accounting for the DSM chunk pool, and its export threshold (at most SIFT_PAR_LOCAL_BYTES) */

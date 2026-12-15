@@ -18,6 +18,7 @@
 #include "agg/qual/bqual.h"
 #include "agg/vexpr/str.h"
 #include "col/f2/agg/scan_int.h"
+#include "col/granule/dict_stats.h"
 #include "col/shred/pg.h"
 #include "table/f2/blob.h"
 
@@ -130,18 +131,17 @@ sift_f2_agg_fill_col(AggCol *c, const ColView *cv, int off, int n, uint64 part_g
 			if (cv->dcode != NULL)
 			{
 				const uint64 gen = cv->dict->part ? part_gen : 0;
+				const uint8 share = c->dict_caps & (AGG_DCAP_GROUP | AGG_DCAP_DIST | AGG_DCAP_FILTER);
 
 				v->type = SVEC_DICT32;
-				if (c->by_code)
-				{
-					c->dict = (SiftDictSrc) {.gen = gen,.n = cv->dict->n,.off = cv->dict->off,.bytes = cv->dict->bytes};
-					v->dict = &c->dict;
-				}
-				else
-				{
-					c->kdict = (SiftKeyDict) {.d = *cv->dict,.gen = gen};
-					v->dict = &c->kdict;
-				}
+				c->kdict = (SiftKeyDict) {.d = *cv->dict,.gen = gen};
+				v->dict = &c->kdict;
+				if (c->dict_caps & AGG_DCAP_GROUP)
+					SIFT_EXEC_DICT_STAT_INC(group_batches);
+				if (c->dict_caps & AGG_DCAP_DIST)
+					SIFT_EXEC_DICT_STAT_INC(dist_batches);
+				if ((share & (share - 1)) != 0)
+					SIFT_EXEC_DICT_STAT_INC(shared_batches);
 				vec_borrow_or_copy(v, c->buf, cv->dcode + off, n * sizeof(uint32), can_borrow);
 				break;
 			}
@@ -336,7 +336,7 @@ sift_f2_agg_dict_leaves(const AggScan *s)
 	bool	   *dict_leaf = palloc(Max(s->ncols, 1) * sizeof(bool));
 
 	for (int i = 0; i < s->ncols; i++)
-		dict_leaf[i] = (s->cols[i].key_only || s->cols[i].by_code) && s->cols[i].cls == SAGG_C_TEXT && !s->cols[i].json;
+		dict_leaf[i] = col_dict_ok(&s->cols[i]);
 	return dict_leaf;
 }
 
