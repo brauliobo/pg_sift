@@ -59,6 +59,7 @@ elem_where_passes(TwoPreaggCtx *ctx, const SiftPreaggGroupHdr *grp)
 bool
 two_preagg_cell_passes(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp)
 {
+	SIFT_PREAGG_RSTAT(cell_pass_evals);
 	if (!sift_agg_preagg_elem_cell_passes(o, ctx->u->ps.pred, ctx->u->ps.npred, cd, ctx->pb.dict, grp,
 										  &ctx->pb.pbind, &ctx->pb.eb, ctx->psets, ctx->pb.key_dim,
 										  ctx->pb.is_list, ctx->use_vq_cells))
@@ -102,7 +103,7 @@ cell_dims(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr 
 		  const TwoFoldGran *f, uint32 cell, TupleTableSlot *sp_slot, uint32 n)
 {
 	const TwoPartBind *pb = &ctx->pb;
-	const uint32 staged = f->keys != NULL ? f->key_mask : 0;
+	uint32		staged = f->keys != NULL ? f->key_mask : 0;
 
 	if (staged != 0)
 	{
@@ -119,6 +120,27 @@ cell_dims(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr 
 			if ((f->key_valid[cell] >> i) & 1)
 			{
 				memcpy((char *) dst->data + n * width, src, width);
+				dst->valid[n >> 6] |= UINT64CONST(1) << (n & 63);
+			}
+		}
+	}
+	else
+	{
+		for (int i = 0; i < ctx->outer_spec->nkeys; i++)
+		{
+			const TwoSharedDim *sd = f->shared_dim[i];
+
+			if (sd == NULL)
+				continue;
+			if (!sd->ok)
+				SIFT_FAIL_CORRUPT("sift: a dictionary code is past its dictionary");
+			staged |= UINT32_C(1) << i;
+			if (sd->valid[cell])
+			{
+				SiftVec	   *dst = ctx->keyvec[i];
+				const Size	width = sift_vec_cell_size(dst->type);
+
+				memcpy((char *) dst->data + n * width, &sd->vals[cell], width);
 				dst->valid[n >> 6] |= UINT64CONST(1) << (n & 63);
 			}
 		}
@@ -189,6 +211,42 @@ emit_cells(TwoPreaggCtx *ctx, uint32 n)
 		if (ctx->ext != NULL && ctx->ext->id_group != NULL)
 			sift_agg_group_update_cells(ctx->ext->id_group, &bs, ctx->keyvec, NULL, ctx->acc);
 	}
+}
+
+void
+two_preagg_emit_reduced(TwoPreaggCtx *ctx, const TwoKeyValue *keys, const uint32 *valid,
+						const AggAcc *acc, uint32 ngroups)
+{
+	const int	nkeys = ctx->outer_spec->nkeys;
+	const int	naggs = ctx->outer_spec->naggs;
+	uint32		n = 0;
+
+	batch_reset(ctx);
+	for (uint32 g = 0; g < ngroups; g++)
+	{
+		const uint32 kv = valid[g];
+
+		for (int i = 0; i < nkeys; i++)
+		{
+			if ((kv >> i) & 1)
+			{
+				SiftVec	   *dst = ctx->keyvec[i];
+				const Size	width = sift_vec_cell_size(dst->type);
+
+				memcpy((char *) dst->data + n * width, &keys[(Size) g * nkeys + i], width);
+				dst->valid[n >> 6] |= UINT64CONST(1) << (n & 63);
+			}
+		}
+		memcpy(&ctx->acc[n * naggs], &acc[(Size) g * naggs], sizeof(AggAcc) * naggs);
+		if (++n == SIFT_VEC_LEN)
+		{
+			emit_cells(ctx, n);
+			batch_reset(ctx);
+			n = 0;
+		}
+	}
+	if (n > 0)
+		emit_cells(ctx, n);
 }
 
 static void
@@ -291,6 +349,17 @@ static uint32
 push_matches(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp, const TwoFoldGran *f, uint32 c,
 			 const uint32 *rows, uint32 cmatch, const uint32 *first, TwoPush push, const void *arg, uint32 n)
 {
+	const int64 *pre_rows = NULL;
+	uint32		pre_n = 0;
+	bool		pre_cached = false;
+
+	if (ctx->sp.hash != NULL && !ctx->sp.spine_depends_expand &&
+		two_preagg_probe_spine_cached(ctx, o, grp, &pre_rows, &pre_n))
+	{
+		if (pre_n == 0)
+			return n;
+		pre_cached = true;
+	}
 	for (uint32 p = 0; p < cmatch; p++)
 	{
 		if (rows != NULL)
@@ -300,13 +369,29 @@ push_matches(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupH
 		}
 		do
 		{
-			if (ctx->sp.hash != NULL)
+			if (pre_cached)
 			{
-				TupleTableSlot *sp;
+				for (uint32 m = 0; m < pre_n; m++)
+					n = push(ctx, o, grp, f, c, sift_two_hash_slot_at(ctx->sp.hash, pre_rows[m]), arg, n);
+			}
+			else if (ctx->sp.hash != NULL)
+			{
+				const int64 *mrows = NULL;
+				uint32		mn = 0;
 
-				two_preagg_probe_spine(ctx, o, grp);
-				while ((sp = sift_two_hash_next(ctx->sp.hash)) != NULL)
-					n = push(ctx, o, grp, f, c, sp, arg, n);
+				if (two_preagg_probe_spine_cached(ctx, o, grp, &mrows, &mn))
+				{
+					for (uint32 m = 0; m < mn; m++)
+						n = push(ctx, o, grp, f, c, sift_two_hash_slot_at(ctx->sp.hash, mrows[m]), arg, n);
+				}
+				else
+				{
+					TupleTableSlot *sp;
+
+					two_preagg_probe_spine(ctx, o, grp);
+					while ((sp = sift_two_hash_next(ctx->sp.hash)) != NULL)
+						n = push(ctx, o, grp, f, c, sp, arg, n);
+				}
 			}
 			else
 				n = push(ctx, o, grp, f, c, NULL, arg, n);
@@ -344,12 +429,12 @@ two_match_cell(TwoPreaggCtx *ctx, const TwoFoldGran *f, const SiftF2GranOffer *o
 void
 two_preagg_fold_cells(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const TwoFoldGran *f)
 {
-	const SiftPreaggGran *gran = &f->gran;
 	uint32		n = 0;
 
 	batch_reset(ctx);
-	for (uint32 c = 0; c < gran->ncells; c++)
+	for (uint32 si = 0; si < f->nsel; si++)
 	{
+		const uint32 c = f->sel[si];
 		uint32		cmatch;
 		const uint32 *rows;
 		uint32		first[SIFT_STAR_MAX_DIMS];
@@ -420,11 +505,22 @@ static uint32
 fold_dist_values(TwoPreaggCtx *ctx, const TwoFoldGran *f, const SiftPreaggDistRef *ref,
 						   uint32 cell, int d, int bin, uint32 cap, const int64 **values)
 {
-	uint32 n;
+	const int	slot = f->set_slot[d][bin];
+	uint32		n;
 
-	if (f->sets != NULL)
+	if (slot >= 0 && f->shared_dist[slot] != NULL)
 	{
-		const TwoDistSet *set = &f->sets[(Size) cell * f->nsets + f->set_slot[d][bin]];
+		const TwoSharedDist *sd = f->shared_dist[slot];
+		const TwoDistSet *set = &sd->sets[cell];
+
+		*values = sd->values + set->offset;
+		n = set->count;
+		if (n == UINT32_MAX)
+			SIFT_FAIL_CORRUPT("sift: a list of distinct values is longer than its bytes");
+	}
+	else if (f->sets != NULL)
+	{
+		const TwoDistSet *set = &f->sets[(Size) cell * f->nsets + slot];
 
 		*values = f->values + set->offset;
 		n = set->count;
@@ -456,7 +552,6 @@ fold_dist_values(TwoPreaggCtx *ctx, const TwoFoldGran *f, const SiftPreaggDistRe
 void
 two_preagg_fold_dist(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const TwoFoldGran *f)
 {
-	const SiftPreaggGran *gran = &f->gran;
 	const TwoPartBind *pb = &ctx->pb;
 	const int	nb = cd->bin_meas != 0 ? SIFT_PAG_NBINS + 1 : 1;
 
@@ -489,8 +584,9 @@ two_preagg_fold_dist(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPrea
 				sift_agg_preagg_dist_dvals_grow(GetMemoryChunkContext(ctx->acc), &ctx->dvals, &ctx->dvals_cap, cap);
 		}
 		batch_reset(ctx);
-		for (uint32 c = 0; c < gran->ncells; c++)
+		for (uint32 si = 0; si < f->nsel; si++)
 		{
+			const uint32 c = f->sel[si];
 			uint32		cmatch;
 			const uint32 *rows;
 			uint32		first[SIFT_STAR_MAX_DIMS];
@@ -605,13 +701,46 @@ two_preagg_try_cube(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 			if ((!pb->has_dist || dist_gran_ok(ctx, o, cd, &gran)) &&
 				sift_agg_preagg_elem_verify_cells(o, ctx->u->ps.pred, ctx->u->ps.npred, cd, pb->dict, &gran,
 												  &pb->pbind, &pb->eb, ctx->psets, pb->key_dim, pb->is_list,
-												  ctx->use_vq_cells, has_month && !ctx->has_const_month) &&
-				two_preagg_verify_ext_gran(ctx, o, cd, &gran, nmatch) &&
-				two_preagg_verify_jexpr_gran(ctx, o) &&
-				two_preagg_verify_month_unit(ctx, cd, &gran, nmatch))
+												  ctx->use_vq_cells, has_month && !ctx->has_const_month))
 			{
-				queued = two_preagg_batch_add(ctx, o, &gran, nmatch);
-				done = true;
+				TwoSharedSel *ssel = ctx->shared != NULL
+					? two_preagg_shared_sel_get(ctx, o, cd, &gran, read_rel, read_gen, read_slot) : NULL;
+				bool	   *pass;
+				uint32	   *sel;
+				uint32		nsel = 0;
+
+				if (ssel != NULL)
+				{
+					pass = ssel->pass;
+					sel = ssel->sel;
+					nsel = ssel->nsel;
+				}
+				else
+				{
+					if (sync)
+						two_preagg_batch_sel_scratch(ctx, gran.ncells, &pass, &sel);
+					else
+					{
+						pass = palloc_array(bool, gran.ncells);
+						sel = palloc_array(uint32, gran.ncells);
+					}
+					for (uint32 c = 0; c < gran.ncells; c++)
+					{
+						const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran.cells, c);
+						const bool	ok = grp->row_count != 0 && two_preagg_cell_passes(ctx, o, cd, grp);
+
+						pass[c] = ok;
+						if (ok)
+							sel[nsel++] = c;
+					}
+				}
+				if (two_preagg_verify_ext_gran(ctx, o, cd, &gran, nmatch, sel, nsel) &&
+					two_preagg_verify_jexpr_gran(ctx, o) &&
+					two_preagg_verify_month_unit(ctx, cd, &gran, nmatch, sel, nsel))
+				{
+					queued = two_preagg_batch_add(ctx, o, &gran, nmatch, pass, sel, nsel, ssel);
+					done = true;
+				}
 			}
 		}
 		MemoryContextSwitchTo(old);

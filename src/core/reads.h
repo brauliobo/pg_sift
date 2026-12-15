@@ -45,6 +45,16 @@ typedef struct SiftPreaggReadStats
 	uint64		lookup_qual_hits;
 	uint64		stored_opens;
 	uint64		stored_reuses;
+	uint64		shared_pass_hits;
+	uint64		shared_dim_hits;
+	uint64		shared_dist_hits;
+	uint64		shared_comp_hits;
+	uint64		cell_pass_evals;
+	uint64		worker_reduced_cells;
+	uint64		worker_reduced_groups;
+	uint64		spine_probe_hits;
+	uint64		spine_probe_misses;
+	uint64		rank_sort_skips;
 } SiftPreaggReadStats;
 
 extern SiftPreaggReadStats sift_preagg_read_stats;

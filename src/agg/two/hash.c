@@ -681,6 +681,57 @@ sift_two_hash_next(TwoHash *h)
 	return NULL;
 }
 
+bool
+sift_two_hash_has_match(const TwoHash *h)
+{
+	return h->match != NULL;
+}
+
+uint32
+sift_two_hash_collect(TwoHash *h, int64 **rows, uint32 *n_io, uint32 *cap_io, MemoryContext cx)
+{
+	uint32		found = 0;
+
+	while (h->at >= 0)
+	{
+		const int64 idx = h->at;
+		HashRow    *r = &h->row[idx];
+
+		h->at = r->next;
+		if (!row_equals(h, r))
+			continue;
+		if (h->match != NULL)
+		{
+			h->econtext->ecxt_outertuple = ExecStoreMinimalTuple(r->tuple, h->slot, false);
+			const bool	match = ExecQual(h->match, h->econtext);
+
+			ResetExprContext(h->econtext);
+			if (!match)
+				continue;
+		}
+		r->matched = true;
+		if (*n_io == *cap_io)
+		{
+			const uint32 ncap = Max(*cap_io * 2, 64u);
+
+			*rows = *rows != NULL
+				? repalloc_array(*rows, int64, ncap)
+				: MemoryContextAlloc(cx, (Size) ncap * sizeof(int64));
+			*cap_io = ncap;
+		}
+		(*rows)[(*n_io)++] = idx;
+		found++;
+	}
+	return found;
+}
+
+TupleTableSlot *
+sift_two_hash_slot_at(TwoHash *h, int64 row)
+{
+	h->row[row].matched = true;
+	return ExecStoreMinimalTuple(h->row[row].tuple, h->slot, false);
+}
+
 TupleTableSlot *
 sift_two_hash_unmatched(TwoHash *h)
 {

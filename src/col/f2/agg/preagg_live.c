@@ -613,5 +613,6 @@ sift_preagg_elem_live_subtract(SiftPreaggStored *stored, const SiftDerivedRecord
 		gran->cx = CurrentMemoryContext;
 	}
 	gran->borrowed = false;
+	gran->span = NULL;
 	return sift_preagg_v2_subtract(cd, gran, &view, rows, n, &reads);
 }

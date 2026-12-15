@@ -842,7 +842,10 @@ bind_payload(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, SiftPreaggStored *stor
 		*schema_incompat = false;
 	if (ctx->bound && (pb->record ? pb->record->link.derived_gen : 0) == gen && pb->stored == stored)
 		return pb->usable && lookup_granule_current(ctx, pb->derived, o, record);
-	two_preagg_batch_flush(ctx);
+	if (ctx->shared != NULL)
+		two_preagg_shared_flush(ctx->shared);
+	else
+		two_preagg_batch_flush(ctx);
 	if (ctx->derived_cubes != NULL)
 	{
 		sift_derived_list_unlock(ctx->derived_cubes->derived);
@@ -929,7 +932,10 @@ two_preagg_bind_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 	uint64 len;
 	MemoryContext old;
 
-	two_preagg_batch_flush(ctx);
+	if (ctx->shared != NULL)
+		two_preagg_shared_flush(ctx->shared);
+	else
+		two_preagg_batch_flush(ctx);
 	MemoryContextReset(ctx->part_cx);
 	old = MemoryContextSwitchTo(ctx->part_cx);
 	ctx->exceptions = sift_part_read_section(o->rel, o->part, SEC_VARIANT_EXC, &len);

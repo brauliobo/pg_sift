@@ -812,8 +812,12 @@ build_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having, double groups)
 				pg_cells = 0,
 				startup = 0;
 	List	   *arms = NIL;
-	const bool	sorted = t->sorted && t->sort != NIL;
-	bool		parallel_safe = sift_two_outer_parallel_safe(t, output_rel, having);
+	bool		sorted;
+	bool		parallel_safe;
+
+	sift_two_plan_sort(t);
+	sorted = t->sorted && t->sort != NIL;
+	parallel_safe = sift_two_outer_parallel_safe(t, output_rel, having);
 
 	for (int i = 0; i < t->narms; i++)
 	{
@@ -862,7 +866,7 @@ build_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having, double groups)
 		rest = lappend(list_make5(sift_two_labels(t), sorted ? t->sort : NIL, spine_private(t), makeInteger(single_id), disjoint_arms), arm_id_attnos);
 
 		cp = (CustomPath *) sift_agg_make_path(output_rel, &sift_agg_two_path_methods, startup, startup + groups * cpu_tuple_cost,
-			groups, sorted ? make_pathkeys_for_sortclauses(t->root, t->root->processed_groupClause, t->root->processed_tlist) : NIL,
+			groups, sorted ? make_pathkeys_for_sortclauses(t->root, t->sort_clauses, t->root->processed_tlist) : NIL,
 			list_make5(sift_agg_spec_pack(t->spec), t->scan_tlist, having, t->inputs, rest),
 			arms);
 	}

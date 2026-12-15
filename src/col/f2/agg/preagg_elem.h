@@ -66,7 +66,7 @@ sift_agg_preagg_cell_day(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr 
 
 extern int32 sift_agg_preagg_cell_month(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp, int dim);
 extern bool sift_agg_preagg_cal_value(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp, int dim,
-									  int64 stride, Oid typid, bool date_source, int64 *out);
+									  int64 stride, Oid typid, bool date_source, bool check_tz, int64 *out);
 
 struct SiftPredSet;
 struct SiftStarDim;

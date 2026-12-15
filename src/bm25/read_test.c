@@ -113,6 +113,16 @@ sift_test_read_stats(PG_FUNCTION_ARGS)
 		{"preagg_lookup_qual_hits", sift_preagg_read_stats.lookup_qual_hits},
 		{"preagg_stored_opens", sift_preagg_read_stats.stored_opens},
 		{"preagg_stored_reuses", sift_preagg_read_stats.stored_reuses},
+		{"preagg_shared_pass_hits", sift_preagg_read_stats.shared_pass_hits},
+		{"preagg_shared_dim_hits", sift_preagg_read_stats.shared_dim_hits},
+		{"preagg_shared_dist_hits", sift_preagg_read_stats.shared_dist_hits},
+		{"preagg_shared_comp_hits", sift_preagg_read_stats.shared_comp_hits},
+		{"preagg_cell_pass_evals", sift_preagg_read_stats.cell_pass_evals},
+		{"preagg_worker_reduced_cells", sift_preagg_read_stats.worker_reduced_cells},
+		{"preagg_worker_reduced_groups", sift_preagg_read_stats.worker_reduced_groups},
+		{"preagg_spine_probe_hits", sift_preagg_read_stats.spine_probe_hits},
+		{"preagg_spine_probe_misses", sift_preagg_read_stats.spine_probe_misses},
+		{"preagg_rank_sort_skips", sift_preagg_read_stats.rank_sort_skips},
 	};
 
 	InitMaterializedSRF(fcinfo, 0);

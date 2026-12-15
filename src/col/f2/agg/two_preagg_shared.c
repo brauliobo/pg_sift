@@ -4,11 +4,26 @@
  */
 #include "postgres.h"
 
+#include "port/pg_bitutils.h"
 #include "utils/memutils.h"
 
+#include "agg/vexpr/str.h"
 #include "col/f2/agg/two_preagg.h"
 #include "col/f2/agg/two_preagg_int.h"
+#include "core/hash.h"
 #include "core/memtrack.h"
+
+const SiftPreaggDistRef *
+two_preagg_dist_ref(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp, int d, int b)
+{
+	return cd->bin_meas != 0 ? sift_pag_bin_dist(cd, grp, d, b) : sift_pag_dist(cd, grp, d);
+}
+
+uint32
+two_preagg_dist_cap(const TwoPartBind *pb, int j)
+{
+	return pb->dist_str[j] ? Max(pb->ddict[pb->dist[j]].d.n, SIFT_PAG_DIST_LIST_MAX) : SIFT_PAG_DIST_PACKED_MAX;
+}
 
 typedef struct TwoSharedPayload
 {
@@ -19,6 +34,58 @@ typedef struct TwoSharedPayload
 	SiftPreaggGran gran;
 } TwoSharedPayload;
 
+typedef struct TwoSharedSelEntry
+{
+	Oid			relid;
+	uint64		part_gen;
+	int			cube;
+	uint32		slot;
+	int			nn_meas;
+	bool		is_list;
+	bool		use_vq_cells;
+	uint64		mapped_notnull;
+	TwoSharedSel *sel;
+} TwoSharedSelEntry;
+
+typedef struct TwoSharedCompEntry
+{
+	Oid			relid;
+	uint64		part_gen;
+	int			comp_cube;
+	uint32		slot;
+	int			filter_dim;
+	int			ndims;
+	int			dim_map[SIFT_PREAGG_MAX_DIMS];
+	TwoSharedComp *comp;
+} TwoSharedCompEntry;
+
+typedef struct TwoSharedDimEntry
+{
+	Oid			relid;
+	uint64		part_gen;
+	int			cube;
+	uint32		slot;
+	int			dim;
+	uint8		vec_type;
+	bool		is_month;
+	uint8		month_unit;
+	int32		month_shift;
+	TwoSharedDim *d;
+} TwoSharedDimEntry;
+
+typedef struct TwoSharedDistEntry
+{
+	Oid			relid;
+	uint64		part_gen;
+	int			cube;
+	uint32		slot;
+	uint8		dim;
+	uint8		bin;
+	uint32		cap;
+	const TwoSharedSel *ssel;
+	TwoSharedDist *d;
+} TwoSharedDistEntry;
+
 struct TwoSharedScan
 {
 	TwoPreaggCtx *ctxs;
@@ -28,23 +95,49 @@ struct TwoSharedScan
 	uint64	  **whole_gens;
 	int		   *whole_n;
 	int		   *whole_cap;
+	uint32	  **whole_ht;
+	uint32	   *whole_hmask;
 	TwoSharedPayload cache[16];
 	int			ncache;
+	TwoSharedSelEntry sel_cache[16];
+	int			nsel_cache;
+	TwoSharedCompEntry comp_cache[16];
+	int			ncomp_cache;
+	TwoSharedDimEntry dim_cache[32];
+	int			ndim_cache;
+	TwoSharedDistEntry dist_cache[32];
+	int			ndist_cache;
 	MemoryContext cache_cx;
+	MemoryContext span_cx;
 };
 
 static bool
 arm_whole_done(const TwoSharedScan *sh, int i, uint64 gen)
 {
-	for (int k = 0; k < sh->whole_n[i]; k++)
-		if (sh->whole_gens[i][k] == gen)
+	const uint32 *ht = sh->whole_ht[i];
+	uint32		mask,
+				at;
+
+	if (sh->whole_n[i] == 0 || ht == NULL)
+		return false;
+	mask = sh->whole_hmask[i];
+	at = (uint32) sift_fmix64(gen) & mask;
+	while (ht[at] != 0)
+	{
+		if (sh->whole_gens[i][ht[at] - 1] == gen)
 			return true;
+		at = (at + 1) & mask;
+	}
 	return false;
 }
 
 static void
 arm_whole_add(TwoSharedScan *sh, int i, uint64 gen)
 {
+	uint32		at;
+
+	if (arm_whole_done(sh, i, gen))
+		return;
 	if (sh->whole_n[i] == sh->whole_cap[i])
 	{
 		const int	ncap = Max(sh->whole_cap[i] * 2, 8);
@@ -54,7 +147,30 @@ arm_whole_add(TwoSharedScan *sh, int i, uint64 gen)
 			: palloc_array(uint64, ncap);
 		sh->whole_cap[i] = ncap;
 	}
-	sh->whole_gens[i][sh->whole_n[i]++] = gen;
+	if (sh->whole_ht[i] == NULL || (uint32) (sh->whole_n[i] + 1) * 2 > sh->whole_hmask[i] + 1)
+	{
+		const uint32 hcap = pg_nextpower2_32(Max((uint32) (sh->whole_n[i] + 1) * 4, 16u));
+		uint32	   *ht = palloc0_array(uint32, hcap);
+		const uint32 mask = hcap - 1;
+
+		for (int k = 0; k < sh->whole_n[i]; k++)
+		{
+			uint32		pos = (uint32) sift_fmix64(sh->whole_gens[i][k]) & mask;
+
+			while (ht[pos] != 0)
+				pos = (pos + 1) & mask;
+			ht[pos] = (uint32) (k + 1);
+		}
+		if (sh->whole_ht[i] != NULL)
+			pfree(sh->whole_ht[i]);
+		sh->whole_ht[i] = ht;
+		sh->whole_hmask[i] = mask;
+	}
+	sh->whole_gens[i][sh->whole_n[i]] = gen;
+	at = (uint32) sift_fmix64(gen) & sh->whole_hmask[i];
+	while (sh->whole_ht[i][at] != 0)
+		at = (at + 1) & sh->whole_hmask[i];
+	sh->whole_ht[i][at] = (uint32) (++sh->whole_n[i]);
 }
 
 void
@@ -78,15 +194,32 @@ two_preagg_shared_read_gran(TwoSharedScan *shared, Relation rel, uint64 part_gen
 		MemoryContextSwitchTo(old);
 	}
 	if (shared->ncache < lengthof(shared->cache))
+	{
+		sift_preagg_span_ref(out->span);
 		shared->cache[shared->ncache++] = (TwoSharedPayload) {
 			.relid = relid,.part_gen = part_gen,.cube = cube,.slot = slot,.gran = *out
 		};
+	}
 }
 
 static void
 shared_reset_cache(TwoSharedScan *sh)
 {
+	for (int i = 0; i < sh->ncache; i++)
+		sift_preagg_span_unref(sh->cache[i].gran.span);
 	sh->ncache = 0;
+	for (int i = 0; i < sh->nsel_cache; i++)
+		two_shared_sel_unref(sh->sel_cache[i].sel);
+	sh->nsel_cache = 0;
+	for (int i = 0; i < sh->ncomp_cache; i++)
+		two_shared_comp_unref(sh->comp_cache[i].comp);
+	sh->ncomp_cache = 0;
+	for (int i = 0; i < sh->ndim_cache; i++)
+		two_shared_dim_unref(sh->dim_cache[i].d);
+	sh->ndim_cache = 0;
+	for (int i = 0; i < sh->ndist_cache; i++)
+		two_shared_dist_unref(sh->dist_cache[i].d);
+	sh->ndist_cache = 0;
 	MemoryContextReset(sh->cache_cx);
 }
 
@@ -97,6 +230,329 @@ shared_flush_all(void *arg)
 
 	for (int i = 0; i < sh->narms; i++)
 		two_preagg_batch_flush(&sh->ctxs[i]);
+}
+
+void
+two_preagg_shared_flush(TwoSharedScan *shared)
+{
+	shared_flush_all(shared);
+}
+
+TwoSharedSel *
+two_preagg_shared_sel_get(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
+						  const SiftPreaggGran *gran, Relation read_rel, uint64 read_gen, uint32 read_slot)
+{
+	TwoSharedScan *sh = ctx->shared;
+	const TwoPartBind *pb = &ctx->pb;
+	const Oid	relid = RelationGetRelid(read_rel);
+	const uint64 mapped_nn = ctx->ext != NULL ? ctx->ext->mapped_notnull_elem_mask : 0;
+	MemoryContext old;
+	TwoSharedSel *s;
+	uint32		nsel = 0;
+
+	if (sh == NULL || ctx->eev != NULL || ctx->sp.entity_star != NULL || gran->ncells == 0)
+		return NULL;
+	for (int i = 0; i < sh->nsel_cache; i++)
+	{
+		const TwoSharedSelEntry *e = &sh->sel_cache[i];
+
+		if (e->relid == relid && e->part_gen == read_gen && e->cube == pb->cube && e->slot == read_slot &&
+			e->nn_meas == pb->nn_meas && e->is_list == pb->is_list &&
+			e->use_vq_cells == ctx->use_vq_cells && e->mapped_notnull == mapped_nn)
+		{
+			SIFT_PREAGG_RSTAT(shared_pass_hits);
+			return e->sel;
+		}
+	}
+	old = MemoryContextSwitchTo(sh->span_cx);
+	s = palloc_object(TwoSharedSel);
+	s->refs = 1;
+	s->ncells = gran->ncells;
+	s->pass = palloc_array(bool, gran->ncells);
+	s->sel = palloc_array(uint32, gran->ncells);
+	MemoryContextSwitchTo(old);
+	for (uint32 c = 0; c < gran->ncells; c++)
+	{
+		const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, c);
+		const bool	ok = grp->row_count != 0 && two_preagg_cell_passes(ctx, o, cd, grp);
+
+		s->pass[c] = ok;
+		if (ok)
+			s->sel[nsel++] = c;
+	}
+	s->nsel = nsel;
+	if (sh->nsel_cache < lengthof(sh->sel_cache))
+		sh->sel_cache[sh->nsel_cache++] = (TwoSharedSelEntry) {
+			.relid = relid,.part_gen = read_gen,.cube = pb->cube,.slot = read_slot,
+			.nn_meas = pb->nn_meas,.is_list = pb->is_list,
+			.use_vq_cells = ctx->use_vq_cells,.mapped_notnull = mapped_nn,.sel = s
+		};
+	return s;
+}
+
+TwoSharedComp *
+two_preagg_shared_comp_get(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
+						   Relation read_rel, uint64 read_gen, uint32 read_slot)
+{
+	TwoSharedScan *sh = ctx->shared;
+	const TwoPartBind *pb = &ctx->pb;
+	const Oid	relid = RelationGetRelid(read_rel);
+	SiftPreaggGran comp_gran;
+	MemoryContext old;
+	TwoSharedComp *sc;
+
+	if (sh == NULL)
+		return NULL;
+	for (int i = 0; i < sh->ncomp_cache; i++)
+	{
+		const TwoSharedCompEntry *e = &sh->comp_cache[i];
+
+		if (e->relid == relid && e->part_gen == read_gen && e->comp_cube == pb->comp_cube &&
+			e->slot == read_slot && e->filter_dim == pb->comp_filter_dim && e->ndims == cd->ndims &&
+			memcmp(e->dim_map, pb->comp_dim_map, (Size) cd->ndims * sizeof(int)) == 0)
+		{
+			SIFT_PREAGG_RSTAT(shared_comp_hits);
+			return e->comp;
+		}
+	}
+	two_preagg_shared_read_gran(sh, read_rel, read_gen, pb->pp, pb->comp_cube, read_slot, &comp_gran);
+	if (comp_gran.ncells == 0)
+		return NULL;
+	old = MemoryContextSwitchTo(sh->span_cx);
+	sc = palloc_object(TwoSharedComp);
+	sc->refs = 1;
+	sc->gran = comp_gran;
+	sift_preagg_span_ref(sc->gran.span);
+	two_preagg_build_comp_index(pb, cd, &sc->gran, &sc->ix);
+	MemoryContextSwitchTo(old);
+	if (sh->ncomp_cache < lengthof(sh->comp_cache))
+	{
+		TwoSharedCompEntry *e = &sh->comp_cache[sh->ncomp_cache++];
+
+		e->relid = relid;
+		e->part_gen = read_gen;
+		e->comp_cube = pb->comp_cube;
+		e->slot = read_slot;
+		e->filter_dim = pb->comp_filter_dim;
+		e->ndims = cd->ndims;
+		memcpy(e->dim_map, pb->comp_dim_map, (Size) cd->ndims * sizeof(int));
+		e->comp = sc;
+	}
+	return sc;
+}
+
+TwoSharedDim *
+two_preagg_shared_dim_get(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran,
+						  const TwoPartBind *pb, Relation read_rel, uint64 read_gen, uint32 read_slot,
+						  int dim, uint8 vec_type, bool is_month, uint8 month_unit, int32 month_shift,
+						  const uint32 *sel, uint32 nsel)
+{
+	TwoSharedScan *sh = ctx->shared;
+	const Oid	relid = RelationGetRelid(read_rel);
+	MemoryContext old;
+	TwoSharedDim *sd;
+
+	if (sh == NULL || gran->ncells == 0 || dim < 0)
+		return NULL;
+	for (int i = 0; i < sh->ndim_cache; i++)
+	{
+		const TwoSharedDimEntry *e = &sh->dim_cache[i];
+
+		if (e->relid == relid && e->part_gen == read_gen && e->cube == pb->cube && e->slot == read_slot &&
+			e->dim == dim && e->vec_type == vec_type && e->is_month == is_month &&
+			(!is_month || (e->month_unit == month_unit && e->month_shift == month_shift)))
+		{
+			SIFT_PREAGG_RSTAT(shared_dim_hits);
+			return e->d;
+		}
+	}
+	old = MemoryContextSwitchTo(sh->span_cx);
+	sd = palloc_object(TwoSharedDim);
+	sd->refs = 1;
+	sd->ncells = gran->ncells;
+	sd->ok = true;
+	sd->vals = MemoryContextAllocAligned(sh->span_cx, (Size) gran->ncells * sizeof(TwoKeyValue), _Alignof(TwoKeyValue), 0);
+	sd->valid = palloc0_array(uint8, gran->ncells);
+	MemoryContextSwitchTo(old);
+	for (uint32 si = 0; si < nsel; si++)
+	{
+		const uint32 c = sel[si];
+		const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, c);
+
+		if ((grp->dim_null_mask >> dim) & 1)
+			continue;
+		if (is_month)
+		{
+			int32		month = sift_agg_preagg_cell_month(cd, grp, dim);
+
+			month = two_preagg_month_unit_id(month, (SiftMonthUnit) month_unit) + month_shift;
+			((int32 *) sd->vals[c].words)[0] = sift_pag_month_first_day(month);
+			sd->valid[c] = 1;
+		}
+		else
+		{
+			const int64 value = grp->keys[dim];
+
+			if (vec_type == SVEC_STRVIEW)
+			{
+				const SiftKeyDict *dict = &pb->dict[dim];
+
+				if (value < 0 || value >= dict->d.n)
+				{
+					sd->ok = false;
+					break;
+				}
+				sd->vals[c].str = sift_vstr_make(dict->d.bytes + dict->d.off[value],
+												 dict->d.off[value + 1] - dict->d.off[value]);
+			}
+			else if (vec_type == SVEC_I32)
+				((int32 *) sd->vals[c].words)[0] = (int32) value;
+			else if (vec_type == SVEC_BOOL)
+				((uint8 *) sd->vals[c].words)[0] = value != 0;
+			else
+				sd->vals[c].words[0] = (uint64) value;
+			sd->valid[c] = 1;
+		}
+	}
+	if (sh->ndim_cache < lengthof(sh->dim_cache))
+		sh->dim_cache[sh->ndim_cache++] = (TwoSharedDimEntry) {
+			.relid = relid,.part_gen = read_gen,.cube = pb->cube,.slot = read_slot,.dim = dim,
+			.vec_type = vec_type,.is_month = is_month,.month_unit = month_unit,.month_shift = month_shift,.d = sd
+		};
+	return sd;
+}
+
+static uint32
+shared_dist_cap(const SiftPreaggDistRef *ref)
+{
+	switch (ref->mode & SIFT_PDIST_MODE_MASK)
+	{
+		case SIFT_PDIST_U32_LIST:
+			return ref->len / sizeof(uint32);
+		case SIFT_PDIST_I64_LIST:
+			return ref->count;
+		case SIFT_PDIST_I64_DELTA:
+			return Min(ref->len, SIFT_PAG_DIST_PACKED_MAX);
+		case SIFT_PDIST_I64_FIXED:
+			return Min(ref->len / sizeof(int64), SIFT_PAG_DIST_PACKED_MAX);
+		case SIFT_PDIST_DICT_BM:
+			return (uint32) ref->len * 8;
+		default:
+			return 0;
+	}
+}
+
+TwoSharedDist *
+two_preagg_shared_dist_get(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran,
+						   Relation read_rel, uint64 read_gen, uint32 read_slot,
+						   uint8 dim, uint8 bin, uint32 cap, const TwoSharedSel *ssel, uint64 budget)
+{
+	TwoSharedScan *sh = ctx->shared;
+	const Oid	relid = RelationGetRelid(read_rel);
+	uint64		lo = UINT64_MAX,
+				hi = 0,
+				used = 0,
+				nvalues = 0;
+	uint8	   *bytes = NULL;
+	MemoryContext old;
+	TwoSharedDist *sd;
+	uint32		off = 0;
+
+	if (sh == NULL || ssel == NULL || ssel->nsel == 0)
+		return NULL;
+	for (int i = 0; i < sh->ndist_cache; i++)
+	{
+		const TwoSharedDistEntry *e = &sh->dist_cache[i];
+
+		if (e->relid == relid && e->part_gen == read_gen && e->cube == ctx->pb.cube && e->slot == read_slot &&
+			e->dim == dim && e->bin == bin && e->cap == cap && e->ssel == ssel)
+		{
+			SIFT_PREAGG_RSTAT(shared_dist_hits);
+			return e->d;
+		}
+	}
+	for (uint32 si = 0; si < ssel->nsel; si++)
+	{
+		const uint32 c = ssel->sel[si];
+		const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, c);
+		const SiftPreaggDistRef *ref = two_preagg_dist_ref(cd, grp, dim, bin);
+
+		if ((ref->mode & SIFT_PDIST_MODE_MASK) == SIFT_PDIST_EMPTY)
+			continue;
+		nvalues += Min(cap, shared_dist_cap(ref));
+		if (ref->len > 0)
+		{
+			lo = Min(lo, ref->off);
+			hi = Max(hi, (uint64) ref->off + ref->len);
+			used += ref->len;
+		}
+	}
+	if (used == 0 || hi - lo > Min(budget, Max(used * 4, (uint64) BLCKSZ)) || !AllocSizeIsValid(hi - lo) ||
+		!AllocSizeIsValid(Max(nvalues, 1) * sizeof(int64)))
+		return NULL;
+	bytes = sift_preagg_dist_span_read(gran->rel, gran->pp, lo, hi - lo);
+	old = MemoryContextSwitchTo(sh->span_cx);
+	sd = palloc_object(TwoSharedDist);
+	sd->refs = 1;
+	sd->ncells = gran->ncells;
+	sd->sets = palloc0_array(TwoDistSet, gran->ncells);
+	sd->values = palloc_array(int64, Max(nvalues, 1));
+	MemoryContextSwitchTo(old);
+	for (uint32 si = 0; si < ssel->nsel; si++)
+	{
+		const uint32 c = ssel->sel[si];
+		const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, c);
+		const SiftPreaggDistRef *ref = two_preagg_dist_ref(cd, grp, dim, bin);
+		const uint32 rcap = Min(cap, shared_dist_cap(ref));
+		const uint8 *rbytes;
+
+		if ((ref->mode & SIFT_PDIST_MODE_MASK) == SIFT_PDIST_EMPTY)
+			continue;
+		rbytes = ref->len != 0 ? bytes + (ref->off - lo) : NULL;
+		sd->sets[c].offset = off;
+		sd->sets[c].count = sift_preagg_dist_decode(ref, rbytes, sd->values + off, rcap);
+		off += rcap;
+	}
+	pfree(bytes);
+	if (sh->ndist_cache < lengthof(sh->dist_cache))
+		sh->dist_cache[sh->ndist_cache++] = (TwoSharedDistEntry) {
+			.relid = relid,.part_gen = read_gen,.cube = ctx->pb.cube,.slot = read_slot,
+			.dim = dim,.bin = bin,.cap = cap,.ssel = ssel,.d = sd
+		};
+	return sd;
+}
+
+void
+two_preagg_shared_attach_dims(TwoPreaggCtx *ctx, TwoFoldGran *f, const SiftPreaggCubeDesc *cd,
+							  Relation read_rel, uint64 read_gen, uint32 read_slot)
+{
+	const TwoPartBind *pb = &f->bind;
+
+	if (ctx->shared == NULL || f->nsel == 0)
+		return;
+	for (uint32 m = f->key_mask; m != 0; m &= m - 1)
+	{
+		const int	i = __builtin_ctz(m);
+		const SiftTwoKeyPlan *key = ctx->ext != NULL ? &ctx->ext->keys[i] : NULL;
+		const uint8 kind = key != NULL ? key->kind : (i == ctx->plan->month_key_idx ? STWO_KEY_MONTH : STWO_KEY_ELEM);
+
+		if ((kind == STWO_KEY_MONTH || kind == STWO_KEY_SHIFTED_MONTH) && !f->has_const_month)
+		{
+			const uint8 unit = ctx->ext != NULL ? (uint8) ctx->ext->month_unit : (uint8) SIFT_MUNIT_MONTH;
+			const int32 shift = (ctx->ext != NULL && ctx->ext->month_shifted) ? ctx->ext->month_const_iv.month : 0;
+
+			f->shared_dim[i] = two_preagg_shared_dim_get(ctx, cd, &f->gran, pb, read_rel, read_gen, read_slot,
+														 pb->eb.month_key_dim, SVEC_I32, true, unit, shift, f->sel, f->nsel);
+		}
+		else if (kind == STWO_KEY_ATTR || kind == STWO_KEY_ELEM)
+		{
+			const int	dim = kind == STWO_KEY_ATTR ? pb->attr_dim[i] : pb->cdim[key != NULL ? key->idx : ctx->plan->key_ecol[i]];
+
+			if (dim >= 0)
+				f->shared_dim[i] = two_preagg_shared_dim_get(ctx, cd, &f->gran, pb, read_rel, read_gen, read_slot,
+															 dim, ctx->keyvec[i]->type, false, 0, 0, f->sel, f->nsel);
+		}
+	}
 }
 
 static bool
@@ -165,7 +621,10 @@ sift_agg_unnest_two_level_multi(SiftTwoSharedArm *arms, int narms,
 	sh.whole_gens = palloc0_array(uint64 *, narms);
 	sh.whole_n = palloc0_array(int, narms);
 	sh.whole_cap = palloc0_array(int, narms);
+	sh.whole_ht = palloc0_array(uint32 *, narms);
+	sh.whole_hmask = palloc0_array(uint32, narms);
 	sh.cache_cx = sift_mem_allocset_create(sh_cx, "sift agg two shared payload");
+	sh.span_cx = sift_mem_allocset_create(sh_cx, "sift agg two shared spans");
 	for (int i = 1; i < narms; i++)
 		sh.served[i] = two_preagg_gran_set_new(sh_cx);
 

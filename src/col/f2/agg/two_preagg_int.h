@@ -129,11 +129,125 @@ typedef union TwoKeyValue
 	uint64		words[2];
 } TwoKeyValue;
 
+typedef struct TwoSharedSel
+{
+	uint32		refs;
+	uint32		ncells;
+	uint32		nsel;
+	bool	   *pass;
+	uint32	   *sel;
+} TwoSharedSel;
+
+typedef struct TwoSharedComp
+{
+	uint32		refs;
+	SiftPreaggGran gran;
+	TwoCompIndex ix;
+} TwoSharedComp;
+
+typedef struct TwoSharedDim
+{
+	uint32		refs;
+	uint32		ncells;
+	bool		ok;
+	TwoKeyValue *vals;
+	uint8	   *valid;
+} TwoSharedDim;
+
+typedef struct TwoSharedDist
+{
+	uint32		refs;
+	uint32		ncells;
+	TwoDistSet *sets;
+	int64	   *values;
+} TwoSharedDist;
+
+static inline void
+two_shared_sel_ref(TwoSharedSel *s)
+{
+	if (s != NULL)
+		s->refs++;
+}
+
+static inline void
+two_shared_sel_unref(TwoSharedSel *s)
+{
+	if (s != NULL && --s->refs == 0)
+	{
+		if (s->pass != NULL)
+			pfree(s->pass);
+		if (s->sel != NULL)
+			pfree(s->sel);
+		pfree(s);
+	}
+}
+
+static inline void
+two_shared_comp_ref(TwoSharedComp *c)
+{
+	if (c != NULL)
+		c->refs++;
+}
+
+static inline void
+two_shared_comp_unref(TwoSharedComp *c)
+{
+	if (c != NULL && --c->refs == 0)
+	{
+		sift_preagg_span_unref(c->gran.span);
+		if (c->ix.slots != NULL)
+			pfree(c->ix.slots);
+		pfree(c);
+	}
+}
+
+static inline void
+two_shared_dim_ref(TwoSharedDim *d)
+{
+	if (d != NULL)
+		d->refs++;
+}
+
+static inline void
+two_shared_dim_unref(TwoSharedDim *d)
+{
+	if (d != NULL && --d->refs == 0)
+	{
+		if (d->vals != NULL)
+			pfree(d->vals);
+		if (d->valid != NULL)
+			pfree(d->valid);
+		pfree(d);
+	}
+}
+
+static inline void
+two_shared_dist_ref(TwoSharedDist *d)
+{
+	if (d != NULL)
+		d->refs++;
+}
+
+static inline void
+two_shared_dist_unref(TwoSharedDist *d)
+{
+	if (d != NULL && --d->refs == 0)
+	{
+		if (d->sets != NULL)
+			pfree(d->sets);
+		if (d->values != NULL)
+			pfree(d->values);
+		pfree(d);
+	}
+}
+
 typedef struct TwoFoldGran
 {
 	MemoryContext cx;
 	TwoPartBind bind;
 	TwoCompIndex comp;
+	TwoSharedComp *shared_comp;
+	TwoSharedSel *shared_sel;
 	SiftPreaggGran gran;
 	SiftGranuleDesc gd;
 	uint32		g;
@@ -143,6 +257,9 @@ typedef struct TwoFoldGran
 	bool		has_const_month;
 	int64		const_month;
 	bool	   *pass;
+	uint32	   *sel;
+	uint32		nsel;
+	bool		reduced;
 	uint64		dist_off;
 	const uint8 *dist_bytes;
 	AggAcc	   *acc;
@@ -156,11 +273,13 @@ typedef struct TwoFoldGran
 	uint32	   *key_valid;
 	bool	   *key_ok;
 	TwoKeyValue *keys;
+	TwoSharedDim *shared_dim[SIFT_AGG_MAX_KEYS];
 	TwoDistSet *sets;
 	int64	   *values;
 	int			nsets;
 	int8		set_slot[SIFT_PREAGG_MAX_DIST][TWO_DIST_BINS];
 	TwoDistInput input[SIFT_PREAGG_MAX_DIST * TWO_DIST_BINS];
+	TwoSharedDist *shared_dist[SIFT_PREAGG_MAX_DIST * TWO_DIST_BINS];
 } TwoFoldGran;
 
 typedef struct TwoPreaggBatch TwoPreaggBatch;
@@ -173,6 +292,16 @@ typedef struct TwoQualCacheEntry
 	char	   *where_str;
 	bool		matched;
 } TwoQualCacheEntry;
+
+typedef struct TwoSpineProbeEntry
+{
+	uint64		hash;
+	uint32		valid;
+	uint32		off;
+	uint32		count;
+	bool		used;
+	TwoKeyValue vals[SIFT_STAR_MAX_KEYS];
+} TwoSpineProbeEntry;
 
 typedef struct TwoSpineState
 {
@@ -199,6 +328,14 @@ typedef struct TwoSpineState
 	int			spine_jexpr[SIFT_STAR_MAX_KEYS];
 	int			njattr;
 	TwoReqAttr	jattr[SIFT_AGG_MAX_KEYS * 2];
+	bool		spine_depends_expand;
+	bool		spine_cache_ok;
+	uint8		spine_key_type[SIFT_STAR_MAX_KEYS];
+	MemoryContext probe_cache_cx;
+	TwoSpineProbeEntry *probe_cache;
+	int64	   *probe_rows;
+	uint32		probe_rows_n;
+	uint32		probe_rows_cap;
 } TwoSpineState;
 
 typedef struct TwoPreaggCtx
@@ -268,6 +405,7 @@ typedef struct TwoPreaggCtx
 	bool		static_quals_ready;
 	List	   *qual_cache;
 	TwoCompIndex comp_ix;
+	TwoSharedComp *shared_comp;
 	TwoSpineState sp;
 } TwoPreaggCtx;
 
@@ -287,13 +425,15 @@ extern void two_preagg_spine_close(TwoPreaggCtx *ctx);
 extern int	two_preagg_find_month_leaf(const UnRun *u, const SiftTwoExtPlan *ext);
 extern bool two_preagg_bind_ext_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, TwoPartBind *pb, int *score_io);
 extern bool two_preagg_verify_ext_gran(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
-									   const SiftPreaggGran *gran, uint32 nmatch);
+									   const SiftPreaggGran *gran, uint32 nmatch, const uint32 *sel, uint32 nsel);
 extern bool two_preagg_entity_present(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp);
 extern bool two_preagg_lookup_rows(const TwoPreaggCtx *ctx, const TwoPartBind *pb, const SiftF2GranOffer *o,
 								   const SiftPreaggGroupHdr *grp, uint32 *first);
 extern bool two_preagg_lookup_next(TwoPreaggCtx *ctx, const uint32 *first);
 extern uint64 two_preagg_comp_count(const TwoPartBind *pb, const TwoCompIndex *ix,
 									 const SiftPreaggGroupHdr *grp, int agg);
+extern void two_preagg_build_comp_index(const TwoPartBind *pb, const SiftPreaggCubeDesc *cd,
+										const SiftPreaggGran *comp_gran, TwoCompIndex *out);
 extern bool two_preagg_cell_accs(const TwoPreaggCtx *ctx, const TwoPartBind *pb, const TwoCompIndex *comp,
 								 const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp, AggAcc *out);
 extern bool two_preagg_month_matches(const TwoPreaggCtx *ctx, const TwoPartBind *pb, const SiftPreaggGroupHdr *grp,
@@ -307,7 +447,11 @@ extern uint32 two_preagg_dist_cap(const TwoPartBind *pb, int j);
 extern void two_preagg_batch_init(TwoPreaggCtx *ctx);
 extern bool two_preagg_batch_is_sync(const TwoPreaggCtx *ctx);
 extern void two_preagg_batch_flush(void *arg);
-extern bool two_preagg_batch_add(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGran *gran, uint32 nmatch);
+extern bool two_preagg_batch_add(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGran *gran, uint32 nmatch,
+								 bool *pass, uint32 *sel, uint32 nsel, TwoSharedSel *shared_sel);
+extern void two_preagg_batch_sel_scratch(TwoPreaggCtx *ctx, uint32 ncells, bool **pass_out, uint32 **sel_out);
+extern void two_preagg_emit_reduced(TwoPreaggCtx *ctx, const TwoKeyValue *keys, const uint32 *valid,
+									const AggAcc *acc, uint32 ngroups);
 extern bool two_preagg_try_granule(void *arg, const SiftF2GranOffer *o);
 extern bool two_preagg_has_viable_stored(const TwoPreaggCtx *ctx);
 extern bool two_preagg_ctx_init(TwoPreaggCtx *ctx, UnRun *u, const SiftAggSpec *outer_spec, SiftAggGroup *outer_group,
@@ -318,11 +462,26 @@ extern bool two_preagg_ctx_init(TwoPreaggCtx *ctx, UnRun *u, const SiftAggSpec *
 extern void two_preagg_ctx_finish(TwoPreaggCtx *ctx);
 extern void two_preagg_shared_read_gran(TwoSharedScan *shared, Relation rel, uint64 part_gen,
 										const SiftPreaggPart *pp, int cube, uint32 slot, SiftPreaggGran *out);
+extern void two_preagg_shared_flush(TwoSharedScan *shared);
+extern TwoSharedSel *two_preagg_shared_sel_get(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
+											   const SiftPreaggGran *gran, Relation read_rel, uint64 read_gen, uint32 read_slot);
+extern TwoSharedComp *two_preagg_shared_comp_get(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
+												 Relation read_rel, uint64 read_gen, uint32 read_slot);
+extern TwoSharedDim *two_preagg_shared_dim_get(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran,
+											   const TwoPartBind *pb, Relation read_rel, uint64 read_gen, uint32 read_slot,
+											   int dim, uint8 vec_type, bool is_month, uint8 month_unit, int32 month_shift,
+											   const uint32 *sel, uint32 nsel);
+extern TwoSharedDist *two_preagg_shared_dist_get(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran,
+												 Relation read_rel, uint64 read_gen, uint32 read_slot,
+												 uint8 dim, uint8 bin, uint32 cap, const TwoSharedSel *ssel, uint64 budget);
+extern void two_preagg_shared_attach_dims(TwoPreaggCtx *ctx, TwoFoldGran *f, const SiftPreaggCubeDesc *cd,
+										  Relation read_rel, uint64 read_gen, uint32 read_slot);
 extern void two_preagg_const_keys(TwoPreaggCtx *ctx);
 extern void two_preagg_put_ext_keys(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp,
 									TupleTableSlot *sp_slot, uint32 n, uint32 staged);
 extern void two_preagg_probe_spine(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp);
-extern bool two_preagg_shifted_month_safe(int32 d0, const Interval *iv);
+extern bool two_preagg_probe_spine_cached(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp,
+										  const int64 **rows_out, uint32 *nmatch_out);
 extern const Interval *two_preagg_rdim_interval_at(const SiftStarDim *rdim, int pay, uint32 row, bool *isnull);
 extern void two_preagg_put_attr_val(const SiftF2GranOffer *o, const TwoPartBind *pb, const SiftPreaggGroupHdr *grp,
 									int dim, int zleaf, const SiftZone *zones, SiftVec *v, uint32 n);
@@ -331,7 +490,7 @@ extern bool two_preagg_bind_jexpr_part(TwoPreaggCtx *ctx, const SiftF2GranOffer 
 									   TwoPartBind *pb, int *score_io);
 extern bool two_preagg_verify_jexpr_gran(TwoPreaggCtx *ctx, const SiftF2GranOffer *o);
 extern bool two_preagg_verify_month_unit(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd,
-										 const SiftPreaggGran *gran, uint32 nmatch);
+										 const SiftPreaggGran *gran, uint32 nmatch, const uint32 *sel, uint32 nsel);
 extern int32 two_preagg_month_unit_id(int32 month_id, SiftMonthUnit unit);
 extern bool two_preagg_compile_bin_mask(const SiftPreaggCubeDesc *cd, const SiftTwoBinPred *bp, uint8 *mask_out);
 extern bool two_preagg_cell_passes(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp);

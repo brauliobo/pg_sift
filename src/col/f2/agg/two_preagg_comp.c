@@ -20,6 +20,7 @@
 #include "agg/star/dense.h"
 #include "agg/star/run.h"
 #include "agg/unnest/cells_int.h"
+#include "agg/win/datebin.h"
 #include "col/f2/agg/two_preagg.h"
 #include "col/f2/agg/preagg_source.h"
 #include "col/f2/agg/two_preagg_int.h"
@@ -273,10 +274,10 @@ comp_hash(const SiftPreaggCubeDesc *cd, uint16 nullmask, const int64 *keys, int6
 	return h;
 }
 
-static void
-build_comp_index(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd, const SiftPreaggGran *comp_gran)
+void
+two_preagg_build_comp_index(const TwoPartBind *pb, const SiftPreaggCubeDesc *cd,
+							const SiftPreaggGran *comp_gran, TwoCompIndex *out)
 {
-	const TwoPartBind *pb = &ctx->pb;
 	const SiftPreaggCubeDesc *ccd = &pb->pp->cube[pb->comp_cube];
 	const uint32 size = pg_nextpower2_32(Max(comp_gran->ncells, 4) * 2);
 	int32	   *slots = palloc(size * sizeof(int32));
@@ -305,7 +306,46 @@ build_comp_index(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd, const SiftPrea
 			at = (at + 1) & (size - 1);
 		slots[at] = (int32) c;
 	}
-	ctx->comp_ix = (TwoCompIndex) {.cd = ccd,.gran = comp_gran,.mask = size - 1,.slots = slots};
+	*out = (TwoCompIndex) {.cd = ccd,.gran = comp_gran,.mask = size - 1,.slots = slots};
+}
+
+bool
+two_preagg_month_matches(const TwoPreaggCtx *ctx, const TwoPartBind *pb, const SiftPreaggGroupHdr *grp,
+			  uint32 *rows, uint32 *nmatch)
+{
+	const int d = pb->eb.range_month_dim;
+
+	return !((grp->dim_null_mask >> d) & 1) &&
+		sift_agg_preagg_cell_range_matches(ctx->u->pipe->dim[ctx->range_dim], &pb->pp->cube[pb->cube], grp, d, true,
+										   ctx->rpay, ctx->outer_spec->nkeys, rows, nmatch) && *nmatch > 0;
+}
+
+static bool
+two_preagg_shifted_month_safe(int32 d0, const Interval *iv)
+{
+	int64		m_lo,
+				m_hi;
+
+	if (d0 < SIFT_DATEBIN_MONTH_DAY_MIN || d0 > SIFT_DATEBIN_MONTH_DAY_MAX ||
+		INTERVAL_NOT_FINITE(iv) || iv->day != 0 || iv->time != 0 ||
+		iv->month < -1000000 || iv->month > 1000000)
+		return false;
+	m_lo = iv->month >= 0 ? (int64) iv->month * 28 : (int64) iv->month * 31;
+	m_hi = iv->month >= 0 ? (int64) iv->month * 31 : (int64) iv->month * 28;
+	return (int64) d0 + m_lo >= SIFT_DATEBIN_MONTH_DAY_MIN &&
+		(int64) d0 + m_hi <= SIFT_DATEBIN_MONTH_DAY_MAX;
+}
+
+const Interval *
+two_preagg_rdim_interval_at(const SiftStarDim *rdim, int pay, uint32 row, bool *isnull)
+{
+	const uint32 dr = row + 1;
+	uint64		val = 0,
+				nn[SIFT_VEC_WORDS];
+
+	sift_star_gather_datum(rdim, pay, &dr, 1, &val, nn);
+	*isnull = !(nn[0] & 1);
+	return *isnull ? NULL : (const Interval *) (uintptr_t) val;
 }
 
 /*
@@ -351,11 +391,15 @@ has_nn_enum(const TwoPartBind *pb, const SiftPreaggCubeDesc *cd)
 
 bool
 two_preagg_verify_ext_gran(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
-						   const SiftPreaggGran *gran, uint32 nmatch)
+						   const SiftPreaggGran *gran, uint32 nmatch, const uint32 *sel, uint32 nsel)
 {
 	TwoPartBind *pb = &ctx->pb;
 	const SiftTwoExtPlan *ext = ctx->ext;
+	int			sub_dim = -1;
+	bool		need_nn_elems = false;
+	const bool	check_shift = ext != NULL && ext->has_month && ext->month_shifted;
 
+	ctx->shared_comp = NULL;
 	if (ext == NULL)
 		return true;
 	for (int i = 0; i < ctx->outer_spec->nkeys; i++)
@@ -398,22 +442,12 @@ two_preagg_verify_ext_gran(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Si
 	}
 	if (ext->pair_disjoint_ecol >= 0)
 	{
-		const int	sub_dim = pb->cdim[ext->pair_disjoint_ecol];
-
+		sub_dim = pb->cdim[ext->pair_disjoint_ecol];
 		if (sub_dim < 0)
 			return false;
-		for (uint32 c = 0; c < gran->ncells; c++)
-		{
-			const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, c);
-
-			if (grp->row_count > 0 && two_preagg_cell_passes(ctx, o, cd, grp) && ((grp->dim_null_mask >> sub_dim) & 1))
-				return false;
-		}
 	}
 	if (pb->nn_meas >= 0)
 	{
-		bool		need_nn_elems = false;
-
 		for (int j = 0; j < ctx->plan->naggs; j++)
 		{
 			const uint8 src = ctx->plan->agg[j].src;
@@ -426,44 +460,57 @@ two_preagg_verify_ext_gran(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Si
 			need_nn_elems |= src == STWO_AGG_DIST_ATTR && pb->dist_mode[j] == DIST_SRC_LIST && cd->bin_meas != pb->nn_meas + 1;
 			need_nn_elems |= src == STWO_AGG_ELEM_CNT_STAR && ext->agg_fclause[j] > 0 && pb->enum_used && !has_nn_enum(pb, cd);
 		}
-		for (uint32 c = 0; need_nn_elems && c < gran->ncells; c++)
-		{
-			const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, c);
-
-			if (grp->row_count > 0 && two_preagg_cell_passes(ctx, o, cd, grp) &&
-				sift_pag_measure(cd, grp, pb->nn_meas)->count_nonnull != grp->row_count)
-				return false;
-		}
 	}
-	if (ext->has_month && ext->month_shifted)
+	if (sub_dim >= 0 || need_nn_elems || check_shift)
 	{
-		for (uint32 c = 0; c < gran->ncells; c++)
+		for (uint32 si = 0; si < nsel; si++)
 		{
-			const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, c);
-			int32		d0;
-			bool		ok = false;
+			const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, sel[si]);
 
-			if (grp->row_count == 0)
-				continue;
-			if (ctx->has_const_month)
-				d0 = ctx->const_month;
-			else if ((grp->dim_null_mask >> pb->eb.month_key_dim) & 1)
-				continue;
-			else if ((d0 = sift_agg_preagg_month_start_date(sift_agg_preagg_cell_month(cd, grp, pb->eb.month_key_dim), &ok)), !ok)
+			if (sub_dim >= 0 && ((grp->dim_null_mask >> sub_dim) & 1))
 				return false;
-			if (!cell_shift_safe(ctx, cd, grp, nmatch, d0))
+			if (need_nn_elems && sift_pag_measure(cd, grp, pb->nn_meas)->count_nonnull != grp->row_count)
 				return false;
+			if (check_shift)
+			{
+				int32		d0;
+				bool		ok = false;
+
+				if (ctx->has_const_month)
+					d0 = ctx->const_month;
+				else if ((grp->dim_null_mask >> pb->eb.month_key_dim) & 1)
+					continue;
+				else if ((d0 = sift_agg_preagg_month_start_date(sift_agg_preagg_cell_month(cd, grp, pb->eb.month_key_dim), &ok)), !ok)
+					return false;
+				if (!cell_shift_safe(ctx, cd, grp, nmatch, d0))
+					return false;
+			}
 		}
 	}
 	if (pb->comp_cube >= 0)
 	{
-		SiftPreaggGran *comp_gran = palloc(sizeof(SiftPreaggGran));
+		Relation	read_rel = pb->derived != NULL ? pb->derived->source : pb->stored != NULL ? pb->stored->index : o->rel;
+		const uint64 read_gen = pb->record != NULL ? pb->record->link.derived_gen : o->desc->part_gen;
+		const uint32 read_slot = sift_preagg_stored_slot(pb->record, o->g);
 
-		sift_preagg_gran_read_view(pb->derived != NULL ? pb->derived->source : pb->stored != NULL ? pb->stored->index : o->rel, pb->pp, pb->comp_cube,
-								   sift_preagg_stored_slot(pb->record, o->g), comp_gran);
-		if (comp_gran->ncells == 0)
-			return false;
-		build_comp_index(ctx, cd, comp_gran);
+		if (ctx->shared != NULL)
+		{
+			TwoSharedComp *sc = two_preagg_shared_comp_get(ctx, o, cd, read_rel, read_gen, read_slot);
+
+			if (sc == NULL)
+				return false;
+			ctx->shared_comp = sc;
+			ctx->comp_ix = sc->ix;
+		}
+		else
+		{
+			SiftPreaggGran *comp_gran = palloc(sizeof(SiftPreaggGran));
+
+			sift_preagg_gran_read_view(read_rel, pb->pp, pb->comp_cube, read_slot, comp_gran);
+			if (comp_gran->ncells == 0)
+				return false;
+			two_preagg_build_comp_index(pb, cd, comp_gran, &ctx->comp_ix);
+		}
 	}
 	else
 		ctx->comp_ix = (TwoCompIndex) {0};
@@ -881,21 +928,19 @@ month_unit_start_date(int32 month_id, SiftMonthUnit unit, bool *ok)
 
 bool
 two_preagg_verify_month_unit(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd,
-							 const SiftPreaggGran *gran, uint32 nmatch)
+							 const SiftPreaggGran *gran, uint32 nmatch, const uint32 *sel, uint32 nsel)
 {
 	const SiftTwoExtPlan *ext = ctx->ext;
 	const TwoPartBind *pb = &ctx->pb;
 
 	if (ext == NULL || !ext->has_month || ext->month_unit == SIFT_MUNIT_MONTH)
 		return true;
-	for (uint32 c = 0; c < gran->ncells; c++)
+	for (uint32 si = 0; si < nsel; si++)
 	{
-		const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, c);
+		const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, sel[si]);
 		int32		d0;
 		bool		ok = false;
 
-		if (grp->row_count == 0)
-			continue;
 		if (ctx->has_const_month)
 			d0 = month_unit_start_date(sift_pag_date_month(ctx->const_month), ext->month_unit, &ok);
 		else if ((grp->dim_null_mask >> pb->eb.month_key_dim) & 1)

@@ -22,7 +22,6 @@
 #include "agg/star/run.h"
 #include "agg/two/hash.h"
 #include "agg/unnest/cells_int.h"
-#include "agg/win/datebin.h"
 #include "col/f2/agg/two_preagg.h"
 #include "col/f2/agg/two_preagg_int.h"
 #include "col/f2/part/pin_scan.h"
@@ -51,34 +50,6 @@ two_preagg_alloc_key_vec(TwoPreaggCtx *ctx, int i, Oid typid)
 		.typbyval = datum && typbyval
 	};
 	ctx->keyvec[i] = &ctx->kv_buf[i];
-}
-
-bool
-two_preagg_shifted_month_safe(int32 d0, const Interval *iv)
-{
-	int64		m_lo,
-				m_hi;
-
-	if (d0 < SIFT_DATEBIN_MONTH_DAY_MIN || d0 > SIFT_DATEBIN_MONTH_DAY_MAX ||
-		INTERVAL_NOT_FINITE(iv) || iv->day != 0 || iv->time != 0 ||
-		iv->month < -1000000 || iv->month > 1000000)
-		return false;
-	m_lo = iv->month >= 0 ? (int64) iv->month * 28 : (int64) iv->month * 31;
-	m_hi = iv->month >= 0 ? (int64) iv->month * 31 : (int64) iv->month * 28;
-	return (int64) d0 + m_lo >= SIFT_DATEBIN_MONTH_DAY_MIN &&
-		(int64) d0 + m_hi <= SIFT_DATEBIN_MONTH_DAY_MAX;
-}
-
-const Interval *
-two_preagg_rdim_interval_at(const SiftStarDim *rdim, int pay, uint32 row, bool *isnull)
-{
-	const uint32 dr = row + 1;
-	uint64		val = 0,
-				nn[SIFT_VEC_WORDS];
-
-	sift_star_gather_datum(rdim, pay, &dr, 1, &val, nn);
-	*isnull = !(nn[0] & 1);
-	return *isnull ? NULL : (const Interval *) (uintptr_t) val;
 }
 
 bool
@@ -347,6 +318,42 @@ two_preagg_spine_init(TwoPreaggCtx *ctx)
 		if (u->pipe->dim[d]->shape.nkeys > 0 && !u->pipe->dim[d]->unique_keys)
 			ctx->sp.lookup_expand |= UINT32_C(1) << d;
 	}
+	if (ctx->sp.hash != NULL && !sift_two_hash_spilled(ctx->sp.hash) && !sift_two_hash_has_match(ctx->sp.hash) &&
+		ext->n_spine_keys > 0 && ext->n_spine_keys <= SIFT_STAR_MAX_KEYS)
+	{
+		bool		cache_ok = true;
+
+		for (int s = 0; s < ext->n_spine_keys; s++)
+		{
+			const SiftTwoKeyPlan *kp = &ext->spine_keys[s];
+			const int	att = kp->attno;
+
+			if (kp->kind == STWO_KEY_RDIM_PAY ||
+				(kp->kind == STWO_KEY_SHIFTED_MONTH && ext->month_iv_pay >= 0) ||
+				(kp->kind == STWO_KEY_DIM && ((ctx->sp.lookup_expand >> kp->dim) & 1)))
+				ctx->sp.spine_depends_expand = true;
+			if (att < 1 || kp->kind == STWO_KEY_JEXPR || kp->kind == STWO_KEY_DERIVE || kp->kind == STWO_KEY_CONST)
+				cache_ok = false;
+			else
+			{
+				const Oid	typid = TupleDescAttr(ext->arm_desc, att - 1)->atttypid;
+				const uint8 vt = kp->kind == STWO_KEY_MONTH || kp->kind == STWO_KEY_SHIFTED_MONTH ? SVEC_I32
+					: kp->kind == STWO_KEY_ELEM ? ctx->ev[kp->idx].type
+					: kp->kind == STWO_KEY_RDIM_PAY ? sift_agg_preagg_star_vec_type(u->pipe->dim[ctx->range_dim], kp->idx)
+					: sift_agg_vec_type_of(typid);
+
+				ctx->sp.spine_key_type[s] = vt;
+				if (vt != SVEC_I32 && vt != SVEC_I64 && vt != SVEC_BOOL && vt != SVEC_STRVIEW)
+					cache_ok = false;
+			}
+		}
+		if (cache_ok)
+		{
+			ctx->sp.spine_cache_ok = true;
+			ctx->sp.probe_cache_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift two preagg spine cache");
+			ctx->sp.probe_cache = MemoryContextAllocZero(ctx->sp.probe_cache_cx, 256 * sizeof(TwoSpineProbeEntry));
+		}
+	}
 	if (ext->mapping_entity_dim >= 0)
 	{
 		const int ed = ext->mapping_entity_dim;
@@ -419,6 +426,8 @@ two_preagg_spine_close(TwoPreaggCtx *ctx)
 		FreeExprContext(ctx->sp.spine_cx, true);
 	if (ctx->sp.batch_cx != NULL)
 		MemoryContextDelete(ctx->sp.batch_cx);
+	if (ctx->sp.probe_cache_cx != NULL)
+		MemoryContextDelete(ctx->sp.probe_cache_cx);
 }
 
 void
@@ -766,6 +775,63 @@ put_slot_datum_from_vec(TupleTableSlot *slot, int attno, Oid typid, const SiftVe
 		slot->tts_values[idx] = Int64GetDatum(((const int64 *) v->data)[pos]);
 }
 
+static bool
+extract_spine_key(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp,
+				  int s, uint8 vtype, TwoKeyValue *val, uint64 *ok)
+{
+	const SiftTwoKeyPlan *kp = &ctx->ext->spine_keys[s];
+	SiftVec		tmp = {.data = val,.valid = ok,.dense = true,.type = vtype};
+
+	*ok = 0;
+	switch (kp->kind)
+	{
+		case STWO_KEY_RDIM_PAY:
+			{
+				const SiftStarDim *rdim = ctx->u->pipe->dim[ctx->range_dim];
+				const uint32 dr = ctx->period_row + 1;
+				uint64		nn[SIFT_VEC_WORDS];
+
+				if (vtype == SVEC_STRVIEW)
+					sift_star_gather_str(rdim, kp->idx, &dr, 1, &val->str, nn);
+				else
+					sift_star_gather_bits(rdim, kp->idx, &dr, 1, val->words, nn);
+				*ok = nn[0] & 1;
+				return true;
+			}
+		case STWO_KEY_MONTH:
+		case STWO_KEY_SHIFTED_MONTH:
+			two_preagg_put_month_key(ctx, grp, &tmp, 0);
+			return true;
+		case STWO_KEY_ATTR:
+			two_preagg_put_attr_val(o, &ctx->pb, grp, ctx->pb.spine_attr_dim[s], ctx->pb.spine_attr_zleaf[s],
+									ctx->pb.spine_attr_zones[s], &tmp, 0);
+			return true;
+		case STWO_KEY_DIM:
+			sift_two_put_payload(ctx->u->pipe->dim[kp->dim], ctx->lookup_row[kp->dim], kp->pay, &tmp, 0);
+			return true;
+		case STWO_KEY_ELEM:
+			{
+				const int	d = ctx->pb.cdim[kp->idx];
+
+				if (d >= 0 && !((grp->dim_null_mask >> d) & 1))
+				{
+					if (vtype == SVEC_STRVIEW)
+						sift_agg_preagg_dict_str_vec(&tmp, &ctx->pb.dict[d], grp->keys[d], 0);
+					else if (vtype == SVEC_I32)
+						((int32 *) val->words)[0] = (int32) grp->keys[d];
+					else if (vtype == SVEC_BOOL)
+						((uint8 *) val->words)[0] = grp->keys[d] != 0;
+					else
+						val->words[0] = (uint64) grp->keys[d];
+					*ok = 1;
+				}
+				return true;
+			}
+		default:
+			return false;
+	}
+}
+
 void
 two_preagg_probe_spine(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp)
 {
@@ -782,76 +848,132 @@ two_preagg_probe_spine(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const 
 		const int	att = kp->attno;
 		Oid			typid;
 		uint64		valid[1] = {0};
-		uint64		buf[2] = {0};
-		SiftVec		tmp = {.data = buf,.valid = valid,.dense = true};
+		TwoKeyValue val = {0};
+		SiftVec		tmp = {.data = &val,.valid = valid,.dense = true};
 
 		if (att < 1)
 			continue;
 		typid = TupleDescAttr(slot->tts_tupleDescriptor, att - 1)->atttypid;
-		switch (kp->kind)
+		if (kp->kind == STWO_KEY_CONST)
 		{
-			case STWO_KEY_CONST:
-				slot->tts_isnull[att - 1] = ext->consts[kp->idx]->constisnull;
-				slot->tts_values[att - 1] = ext->consts[kp->idx]->constisnull ? (Datum) 0
-					: datumCopy(ext->consts[kp->idx]->constvalue, ext->consts[kp->idx]->constbyval, ext->consts[kp->idx]->constlen);
-				continue;
-			case STWO_KEY_RDIM_PAY:
-				{
-					const SiftStarDim *rdim = ctx->u->pipe->dim[ctx->range_dim];
-					const uint32 dr = ctx->period_row + 1;
-					uint64		nn[SIFT_VEC_WORDS];
-
-					tmp.type = sift_agg_preagg_star_vec_type(rdim, kp->idx);
-					if (tmp.type == SVEC_STRVIEW)
-						sift_star_gather_str(rdim, kp->idx, &dr, 1, (SiftStrView *) buf, nn);
-					else
-						sift_star_gather_bits(rdim, kp->idx, &dr, 1, buf, nn);
-					if (nn[0] & 1)
-						valid[0] = 1;
-				}
-				break;
-			case STWO_KEY_MONTH:
-			case STWO_KEY_SHIFTED_MONTH:
-				tmp.type = SVEC_I32;
-				two_preagg_put_month_key(ctx, grp, &tmp, 0);
-				break;
-			case STWO_KEY_ATTR:
-				tmp.type = sift_agg_vec_type_of(typid);
-				two_preagg_put_attr_val(o, &ctx->pb, grp, ctx->pb.spine_attr_dim[s], ctx->pb.spine_attr_zleaf[s],
-										ctx->pb.spine_attr_zones[s], &tmp, 0);
-				break;
-			case STWO_KEY_DIM:
-				tmp.type = sift_agg_vec_type_of(typid);
-				sift_two_put_payload(ctx->u->pipe->dim[kp->dim], ctx->lookup_row[kp->dim], kp->pay, &tmp, 0);
-				break;
-			case STWO_KEY_JEXPR:
-			case STWO_KEY_DERIVE:
-				slot->tts_values[att - 1] = eval_two_jexpr(unconstify(TwoPreaggCtx *, ctx), o, grp, ctx->sp.spine_jexpr[s],
-														   &slot->tts_isnull[att - 1]);
-				continue;
-			case STWO_KEY_ELEM:
-				{
-					const int	c = kp->idx;
-					const int	d = ctx->pb.cdim[c];
-
-					tmp.type = ctx->ev[c].type;
-					if (d >= 0 && !((grp->dim_null_mask >> d) & 1))
-					{
-						if (tmp.type == SVEC_STRVIEW)
-							sift_agg_preagg_dict_str_vec(&tmp, &ctx->pb.dict[d], grp->keys[d], 0);
-						else
-							((int64 *) buf)[0] = grp->keys[d];
-						valid[0] = 1;
-					}
-				}
-				break;
-			default:
-				break;
+			slot->tts_isnull[att - 1] = ext->consts[kp->idx]->constisnull;
+			slot->tts_values[att - 1] = ext->consts[kp->idx]->constisnull ? (Datum) 0
+				: datumCopy(ext->consts[kp->idx]->constvalue, ext->consts[kp->idx]->constbyval, ext->consts[kp->idx]->constlen);
+			continue;
 		}
-		put_slot_datum_from_vec(slot, att, typid, &tmp, 0);
+		if (kp->kind == STWO_KEY_JEXPR || kp->kind == STWO_KEY_DERIVE)
+		{
+			slot->tts_values[att - 1] = eval_two_jexpr(unconstify(TwoPreaggCtx *, ctx), o, grp, ctx->sp.spine_jexpr[s],
+													   &slot->tts_isnull[att - 1]);
+			continue;
+		}
+		tmp.type = kp->kind == STWO_KEY_MONTH || kp->kind == STWO_KEY_SHIFTED_MONTH ? SVEC_I32
+			: kp->kind == STWO_KEY_ELEM ? ctx->ev[kp->idx].type
+			: kp->kind == STWO_KEY_RDIM_PAY ? sift_agg_preagg_star_vec_type(ctx->u->pipe->dim[ctx->range_dim], kp->idx)
+			: sift_agg_vec_type_of(typid);
+		if (extract_spine_key(ctx, o, grp, s, tmp.type, &val, valid))
+			put_slot_datum_from_vec(slot, att, typid, &tmp, 0);
 	}
 	ExecStoreVirtualTuple(slot);
 	sift_two_hash_probe(ctx->sp.hash, slot);
 	ResetExprContext(ctx->sp.spine_cx);
 	MemoryContextSwitchTo(old);
+}
+
+#define TWO_SPINE_CACHE_SLOTS 256
+#define TWO_SPINE_CACHE_MAX_ROWS 8192
+
+bool
+two_preagg_probe_spine_cached(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp,
+							  const int64 **rows_out, uint32 *nmatch_out)
+{
+	TwoSpineState *sp = &ctx->sp;
+	const SiftTwoExtPlan *ext = ctx->ext;
+	TwoKeyValue vals[SIFT_STAR_MAX_KEYS] = {0};
+	uint32		valid = 0,
+				off,
+				cnt;
+	uint64		h = 0;
+	TwoSpineProbeEntry *e;
+
+	if (!sp->spine_cache_ok)
+		return false;
+	for (int s = 0; s < ext->n_spine_keys; s++)
+	{
+		uint64		ok = 0;
+		const uint8 vt = sp->spine_key_type[s];
+
+		if (!extract_spine_key(ctx, o, grp, s, vt, &vals[s], &ok))
+			return false;
+		if (ok)
+		{
+			const uint64 v = vt == SVEC_I32 ? (uint64) (uint32) ((int32 *) vals[s].words)[0]
+				: vt == SVEC_BOOL ? ((uint8 *) vals[s].words)[0] != 0
+				: vt == SVEC_STRVIEW ? sift_hash_bytes(sift_vstr_bytes(&vals[s].str), vals[s].str.len)
+				: vals[s].words[0];
+
+			valid |= UINT32_C(1) << s;
+			h = sift_fmix64(h ^ v) + (uint64) s;
+		}
+	}
+	h = sift_fmix64(h ^ valid);
+	e = &sp->probe_cache[h & (TWO_SPINE_CACHE_SLOTS - 1)];
+	if (e->used && e->hash == h && e->valid == valid)
+	{
+		bool		eq = true;
+
+		for (int s = 0; s < ext->n_spine_keys && eq; s++)
+		{
+			if (!((valid >> s) & 1))
+				continue;
+			if (sp->spine_key_type[s] == SVEC_I32)
+				eq = ((int32 *) e->vals[s].words)[0] == ((int32 *) vals[s].words)[0];
+			else if (sp->spine_key_type[s] == SVEC_BOOL)
+				eq = (((uint8 *) e->vals[s].words)[0] != 0) == (((uint8 *) vals[s].words)[0] != 0);
+			else if (sp->spine_key_type[s] == SVEC_STRVIEW)
+				eq = e->vals[s].str.len == vals[s].str.len &&
+					(vals[s].str.len == 0 || memcmp(sift_vstr_bytes(&e->vals[s].str), sift_vstr_bytes(&vals[s].str), vals[s].str.len) == 0);
+			else
+				eq = e->vals[s].words[0] == vals[s].words[0];
+		}
+		if (eq)
+		{
+			SIFT_PREAGG_RSTAT(spine_probe_hits);
+			*rows_out = sp->probe_rows + e->off;
+			*nmatch_out = e->count;
+			return true;
+		}
+	}
+	SIFT_PREAGG_RSTAT(spine_probe_misses);
+	if (sp->probe_rows_n >= TWO_SPINE_CACHE_MAX_ROWS)
+	{
+		MemoryContextReset(sp->probe_cache_cx);
+		sp->probe_cache = MemoryContextAllocZero(sp->probe_cache_cx, TWO_SPINE_CACHE_SLOTS * sizeof(TwoSpineProbeEntry));
+		sp->probe_rows = NULL;
+		sp->probe_rows_n = 0;
+		sp->probe_rows_cap = 0;
+		e = &sp->probe_cache[h & (TWO_SPINE_CACHE_SLOTS - 1)];
+	}
+	two_preagg_probe_spine(ctx, o, grp);
+	off = sp->probe_rows_n;
+	cnt = sift_two_hash_collect(sp->hash, &sp->probe_rows, &sp->probe_rows_n, &sp->probe_rows_cap, sp->probe_cache_cx);
+	e->used = true;
+	e->hash = h;
+	e->valid = valid;
+	e->off = off;
+	e->count = cnt;
+	for (int s = 0; s < ext->n_spine_keys; s++)
+	{
+		e->vals[s] = vals[s];
+		if (((valid >> s) & 1) && sp->spine_key_type[s] == SVEC_STRVIEW && vals[s].str.len > 0)
+		{
+			char	   *copy = MemoryContextAlloc(sp->probe_cache_cx, vals[s].str.len);
+
+			memcpy(copy, sift_vstr_bytes(&vals[s].str), vals[s].str.len);
+			e->vals[s].str = sift_vstr_make(copy, vals[s].str.len);
+		}
+	}
+	*rows_out = sp->probe_rows + off;
+	*nmatch_out = cnt;
+	return true;
 }

@@ -53,8 +53,9 @@ typedef struct TwoPlan
 	List	   *inputs;			/* the expression of each input over the columns of the FROM item */
 	List	   *scan_tlist;		/* the keys, then the aggregates */
 	List	   *group_exprs;
-	bool		sorted;			/* the groups can leave in the order of the GROUP BY: no grouping sets, and a sort operator for every key */
-	List	   *sort;			/* of each key of the GROUP BY: its column of the group tuple, sort operator, collation and nulls_first */
+	bool		sorted;			/* the groups can leave in the order of the GROUP BY / ORDER BY */
+	List	   *sort;			/* of each sort key: its column of the group tuple, sort operator, collation and nulls_first */
+	List	   *sort_clauses;	/* SortGroupClause list matching sort (for pathkeys) */
 	char	   *why;			/* the first reason the statement is no two-level aggregate */
 	bool		candidate;		/* an arm is a Sift Aggregate scan: a refusal of the arms is worth reporting (a statement whose arms the scan does not answer names none) */
 } TwoPlan;
@@ -86,5 +87,7 @@ extern bool sift_two_has_phv(Node *n, void *context);
 
 /* The labels of EXPLAIN (agg/two/int.h TwoLabel) of the planned aggregate, as String nodes */
 extern List *sift_two_labels(const TwoPlan *t);
+/* Align TwoPlan sort spec with ORDER BY when satisfiable from scan_tlist, else drop redundant GROUP BY sort */
+extern void sift_two_plan_sort(TwoPlan *t);
 
 #endif							/* SIFT_AGG_TWO_PLAN_INT_H */

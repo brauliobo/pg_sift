@@ -243,7 +243,7 @@ sift_agg_preagg_cell_month(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHd
 
 bool
 sift_agg_preagg_cal_value(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp, int dim,
-						  int64 stride, Oid typid, bool date_source, int64 *out)
+						  int64 stride, Oid typid, bool date_source, bool check_tz, int64 *out)
 {
 	const SiftPreaggDimKind kind = cd->dim_kind[dim];
 	int64		ts,
@@ -269,14 +269,19 @@ sift_agg_preagg_cal_value(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr
 		return false;
 	if (typid == DATEOID)
 	{
-		bool		ok = false;
 		int32		d0;
 
 		if (!sift_ts_finite(trunc_ts))
 			return false;
-		d0 = sift_agg_preagg_cal_start_date((int32) sift_pag_floor_div(trunc_ts, SIFT_PAG_DAY_US), stride, &ok);
-		if (!ok)
-			return false;
+		d0 = (int32) sift_pag_floor_div(trunc_ts, SIFT_PAG_DAY_US);
+		if (check_tz)
+		{
+			bool		ok = false;
+
+			d0 = sift_agg_preagg_cal_start_date(d0, stride, &ok);
+			if (!ok)
+				return false;
+		}
 		*out = d0;
 		return true;
 	}
@@ -626,7 +631,7 @@ sift_agg_preagg_elem_verify_cells(const SiftF2GranOffer *o, const SiftColPred *p
 			int64		dummy;
 
 			if (!sift_agg_preagg_cal_value(cd, grp, eb->month_key_dim, eb->cal_stride, eb->cal_typid,
-										   eb->cal_stride != 0 ? eb->cal_date_source : true, &dummy))
+										   eb->cal_stride != 0 ? eb->cal_date_source : true, true, &dummy))
 				return false;
 		}
 	}
@@ -660,7 +665,7 @@ sift_agg_preagg_month_vec_put(void *data, uint64 *valid, bool i32, const SiftPre
 	else
 	{
 		const bool	ok = sift_agg_preagg_cal_value(cd, grp, eb->month_key_dim, eb->cal_stride, eb->cal_typid,
-												   eb->cal_stride != 0 ? eb->cal_date_source : true, &val);
+												   eb->cal_stride != 0 ? eb->cal_date_source : true, false, &val);
 
 		SIFT_INVARIANT(ok, "sift: preagg calendar value is outside the verified date range");
 	}

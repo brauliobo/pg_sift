@@ -237,3 +237,53 @@ sift_two_labels(const TwoPlan *t)
 {
 	return list_make3(keys_label(t), makeString((char *) cells_label(t)), aggs_label(t));
 }
+
+void
+sift_two_plan_sort(TwoPlan *t)
+{
+	const Query *parse = t->root->parse;
+	List	   *keys = NIL;
+	bool		all_matched = true;
+
+	t->sort_clauses = t->sorted ? t->root->processed_groupClause : NIL;
+	if (parse->groupingSets != NIL || parse->sortClause == NIL)
+		return;
+	foreach_node(SortGroupClause, sgc, parse->sortClause)
+	{
+		const TargetEntry *tle = get_sortgroupclause_tle(sgc, t->root->processed_tlist);
+		const TargetEntry *match = NULL;
+
+		if (tle == NULL || !OidIsValid(sgc->sortop))
+		{
+			all_matched = false;
+			break;
+		}
+		if (IsA(tle->expr, Const) && !((Const *) tle->expr)->constisnull)
+			continue;
+		foreach_node(TargetEntry, stle, t->scan_tlist)
+			if (equal(stle->expr, tle->expr))
+			{
+				match = stle;
+				break;
+			}
+		if (match == NULL)
+		{
+			all_matched = false;
+			break;
+		}
+		keys = lappend(keys, list_make4_int(match->resno, (int) sgc->sortop,
+											(int) exprCollation((Node *) match->expr), sgc->nulls_first));
+	}
+	if (all_matched && keys != NIL)
+	{
+		t->sort = keys;
+		t->sort_clauses = parse->sortClause;
+		t->sorted = true;
+	}
+	else if (parse->distinctClause == NIL && parse->windowClause == NIL)
+	{
+		t->sort = NIL;
+		t->sort_clauses = NIL;
+		t->sorted = false;
+	}
+}

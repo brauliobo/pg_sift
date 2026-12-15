@@ -28,6 +28,7 @@
 #include "core/cmp.h"
 #include "core/host.h"
 #include "core/memtrack.h"
+#include "core/reads.h"
 
 typedef struct IdVal
 {
@@ -511,6 +512,44 @@ rank_put(RankExec *ex, TupleTableSlot *in, uint64 max_rows)
 	MemoryContextReset(ex->rowcxt);
 }
 
+static bool
+rank_is_sorted(const RankExec *ex)
+{
+	for (int k = 0; k < ex->nkeys; k++)
+		if (ex->key[k].kind == RK_RAW)
+			return false;
+	for (uint32 r = 1; r < ex->nrows; r++)
+	{
+		for (int i = 0; i < ex->nkeys; i++)
+		{
+			const RankKey *k = &ex->key[i];
+			int			c;
+
+			if (k->kind == RK_RANKED)
+			{
+				const uint32 ia = k->ids[r - 1],
+							ib = k->ids[r];
+
+				if (ia == ib)
+					continue;
+				if (ia == 0)
+					c = k->nulls_first ? -1 : 1;
+				else if (ib == 0)
+					c = k->nulls_first ? 1 : -1;
+				else
+					c = ApplySortComparator(k->val[ia - 1], false, k->val[ib - 1], false, (SortSupport) &k->ssup);
+			}
+			else
+				c = rank_cmp_direct(k, r - 1, r);
+			if (c < 0)
+				break;
+			if (c > 0)
+				return false;
+		}
+	}
+	return true;
+}
+
 /* read the child, sort what it gave */
 static void
 rank_fill(RankExec *ex)
@@ -561,6 +600,18 @@ rank_fill(RankExec *ex)
 		ex->mem = ex->bytes + ex->key_bytes + (ex->nrows ? sizeof(uint32) : 0);
 		ex->current = 0;
 		ex->eof = false;
+	}
+	else if (rank_is_sorted(ex))
+	{
+		ex->perm = MemoryContextAlloc(ex->cxt, ex->nrows * sizeof(uint32));
+		for (uint32 i = 0; i < ex->nrows; i++)
+			ex->perm[i] = i;
+		ex->prefix_keys = ex->nkeys;
+		ex->ntie_groups = 0;
+		ex->mem = ex->bytes + ex->key_bytes + (Size) ex->nrows * sizeof(uint32);
+		ex->current = 0;
+		ex->eof = false;
+		SIFT_PREAGG_RSTAT(rank_sort_skips);
 	}
 	else
 	{

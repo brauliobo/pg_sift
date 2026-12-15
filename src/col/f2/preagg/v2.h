@@ -754,11 +754,32 @@ extern bool sift_preagg_cube_declared(const SiftPreaggDecl *decl, const SiftPrea
 
 /* ---- reading ---- */
 
+typedef struct SiftPreaggSpan
+{
+	uint32		refs;
+	uint64		cap;
+	char		data[FLEXIBLE_ARRAY_MEMBER];
+} SiftPreaggSpan;
+
+static inline void
+sift_preagg_span_ref(SiftPreaggSpan *span)
+{
+	if (span != NULL)
+		span->refs++;
+}
+
+static inline void
+sift_preagg_span_unref(SiftPreaggSpan *span)
+{
+	if (span != NULL && --span->refs == 0)
+		pfree(span);
+}
+
 typedef struct SiftPreaggRead
 {
 	uint32	   *dir;
 	uint64		from, to;
-	char	   *cells;
+	SiftPreaggSpan *span;
 } SiftPreaggRead;
 
 typedef struct SiftPreaggPart
@@ -790,6 +811,7 @@ typedef struct SiftPreaggGran
 	const SiftPreaggPart *pp;
 	MemoryContext cx;
 	SiftPartBuf dist;			/* modified distinct sets after subtraction (SIFT_PDIST_PATCHED) */
+	SiftPreaggSpan *span;		/* immutable refcounted span backing cells when non-NULL */
 	bool		borrowed;		/* true when cells points into SiftPreaggRead span buffer (read-only) */
 } SiftPreaggGran;
 

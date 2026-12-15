@@ -176,17 +176,41 @@ preagg_gran_read_impl(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g
 	}
 	if (len > PREAGG_SPAN_BYTES)
 	{
-		out->cells = palloc(len);
-		SIFT_PREAGG_RSTAT(cell_allocs);
-		preagg_read(rel, pp, from, len, out->cells);
+		if (!borrow)
+		{
+			out->cells = palloc(len);
+			SIFT_PREAGG_RSTAT(cell_allocs);
+			preagg_read(rel, pp, from, len, out->cells);
+			return;
+		}
+		if (r->span == NULL || r->span->refs > 1 || r->span->cap < len)
+		{
+			sift_preagg_span_unref(r->span);
+			r->span = MemoryContextAlloc(GetMemoryChunkContext(pp->read), offsetof(SiftPreaggSpan, data) + len);
+			r->span->refs = 1;
+			r->span->cap = len;
+			SIFT_PREAGG_RSTAT(cell_allocs);
+		}
+		preagg_read(rel, pp, from, len, r->span->data);
+		r->from = from;
+		r->to = to;
+		out->cells = r->span->data;
+		out->span = r->span;
+		out->borrowed = true;
+		SIFT_PREAGG_RSTAT(cell_borrows);
 		return;
 	}
-	if (r->cells == NULL)
-		r->cells = MemoryContextAlloc(GetMemoryChunkContext(pp->read), PREAGG_SPAN_BYTES);
-	if (from < r->from || to > r->to)
+	if (from < r->from || to > r->to || r->span == NULL)
 	{
 		uint64		end = to;
 
+		if (r->span == NULL || r->span->refs > 1 || r->span->cap < PREAGG_SPAN_BYTES)
+		{
+			sift_preagg_span_unref(r->span);
+			r->span = MemoryContextAlloc(GetMemoryChunkContext(pp->read), offsetof(SiftPreaggSpan, data) + PREAGG_SPAN_BYTES);
+			r->span->refs = 1;
+			r->span->cap = PREAGG_SPAN_BYTES;
+		}
 		for (uint32 j = g + 2; j <= pp->hdr.ngranules; j++)
 		{
 			uint64		next = cd->cells_off + (uint64) r->dir[j] * size;
@@ -195,20 +219,21 @@ preagg_gran_read_impl(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g
 				break;
 			end = next;
 		}
-		preagg_read(rel, pp, from, end - from, r->cells);
+		preagg_read(rel, pp, from, end - from, r->span->data);
 		r->from = from;
 		r->to = end;
 	}
 	if (borrow)
 	{
-		out->cells = r->cells + from - r->from;
+		out->cells = r->span->data + from - r->from;
+		out->span = r->span;
 		out->borrowed = true;
 		SIFT_PREAGG_RSTAT(cell_borrows);
 		return;
 	}
 	out->cells = palloc(len);
 	SIFT_PREAGG_RSTAT(cell_allocs);
-	memcpy(out->cells, r->cells + from - r->from, len);
+	memcpy(out->cells, r->span->data + from - r->from, len);
 }
 
 void

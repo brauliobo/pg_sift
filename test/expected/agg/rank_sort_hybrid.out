@@ -66,7 +66,7 @@ DECLARE
 				   jsonb_build_object('bucket', b, 'tag', t, 'ver', CASE WHEN c % 2 = 0 THEN 1.0 ELSE 1.00 END) AS meta,
 				   item_id, val
 			FROM (
-				SELECT d1, d2, d3, (meta->>'bucket')::int AS b, meta->>'tag' AS t, item_id, count(*) AS c, sum(val) AS val
+				SELECT DISTINCT d1, d2, d3, (meta->>'bucket')::int AS b, meta->>'tag' AS t, item_id, count(*) AS c, sum(val) AS val
 				FROM facts_a
 				GROUP BY d1, d2, d3, (meta->>'bucket')::int, meta->>'tag', item_id
 				OFFSET 0
@@ -76,7 +76,7 @@ DECLARE
 				   jsonb_build_object('bucket', b, 'tag', t, 'ver', 1.0) AS meta,
 				   item_id, val
 			FROM (
-				SELECT d1, d2, d3, (meta->>'bucket')::int AS b, meta->>'tag' AS t, item_id, count(*) AS c, sum(val) AS val
+				SELECT DISTINCT d1, d2, d3, (meta->>'bucket')::int AS b, meta->>'tag' AS t, item_id, count(*) AS c, sum(val) AS val
 				FROM facts_b
 				GROUP BY d1, d2, d3, (meta->>'bucket')::int, meta->>'tag', item_id
 				OFFSET 0
