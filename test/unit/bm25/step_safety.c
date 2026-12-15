@@ -36,6 +36,7 @@ test_sift_index_options(Relation index)
 static int	dir_read_calls;
 static int	claim_calls;
 static Size reader_budget = (Size) 64 * 1024 * 1024;
+static int	test_range_workers = 0;
 
 Size
 sift_mem_budget_bytes(SiftBudgetClass cls, int nparticipants, int noperators)
@@ -43,10 +44,16 @@ sift_mem_budget_bytes(SiftBudgetClass cls, int nparticipants, int noperators)
 	return reader_budget;
 }
 
+Size
+sift_mem_par_budget(SiftBudgetClass cls, int nparticipants, int noperators)
+{
+	return reader_budget / Max(nparticipants, 1) / Max(noperators, 1);
+}
+
 int
 sift_merge_range_workers(void)
 {
-	return 0;
+	return test_range_workers;
 }
 
 bool
@@ -288,12 +295,126 @@ check_pack_doc_huge(void *arg)
 	pfree(lens);
 }
 
+static void
+check_asymmetric_and_pressure(void *arg)
+{
+	SiftMergePolicy pol = {.tier_base = 10,.fanin = 4,.max_merge_bytes = 100};
+	SiftSegEntry out[40];
+	int			n;
+
+	/* 60% + 20% = 80% <= 100%: feasible asymmetric merge under force */
+	{
+		SiftDirSnapshot *snap = palloc0(sizeof(SiftDirSnapshot) + 2 * sizeof(SiftSegEntry));
+
+		snap->nsegs = 2;
+		snap->segs[0] = (SiftSegEntry) {.kind = SIFT_SEG_IMMUTABLE,.gen = 1,.bytes = 60};
+		snap->segs[1] = (SiftSegEntry) {.kind = SIFT_SEG_IMMUTABLE,.gen = 2,.bytes = 20};
+		SIFT_CHECKF(sift_merge_irreducible(snap, 100) == 0, "60+20 should have 0 irreducible");
+		n = sift_merge_pick(NULL, &pol, snap, true, out);
+		SIFT_CHECKF(n == 2, "expected 60+20 asymmetric force merge to pick 2, got %d", n);
+		pfree(snap);
+	}
+
+	/* 32 x 60% + 1 x 20% = 33 entries (> SIFT_MERGE_ENTRIES(4) = 32): all entries count toward pressure, picks 20% + 60% */
+	{
+		SiftDirSnapshot *snap = palloc0(sizeof(SiftDirSnapshot) + 33 * sizeof(SiftSegEntry));
+
+		snap->nsegs = 33;
+		for (int i = 0; i < 32; i++)
+			snap->segs[i] = (SiftSegEntry) {.kind = SIFT_SEG_IMMUTABLE,.gen = i + 1,.bytes = 60};
+		snap->segs[32] = (SiftSegEntry) {.kind = SIFT_SEG_IMMUTABLE,.gen = 33,.bytes = 20};
+		SIFT_CHECKF(sift_merge_irreducible(snap, 100) == 0, "all 60%% pair with 20%%");
+		n = sift_merge_pick(NULL, &pol, snap, false, out);
+		SIFT_CHECKF(n == 2 && out[0].bytes == 20 && out[1].bytes == 60, "expected pressure asymmetric pick 20+60, got n=%d", n);
+		pfree(snap);
+	}
+
+	/* 33 x 60%: all irreducible, pick returns 0 */
+	{
+		SiftDirSnapshot *snap = palloc0(sizeof(SiftDirSnapshot) + 33 * sizeof(SiftSegEntry));
+
+		snap->nsegs = 33;
+		for (int i = 0; i < 33; i++)
+			snap->segs[i] = (SiftSegEntry) {.kind = SIFT_SEG_IMMUTABLE,.gen = i + 1,.bytes = 60};
+		SIFT_CHECKF(sift_merge_irreducible(snap, 100) == 33, "expected 33 irreducible, got %d", sift_merge_irreducible(snap, 100));
+		n = sift_merge_pick(NULL, &pol, snap, false, out);
+		SIFT_CHECKF(n == 0, "expected 0 picked when all irreducible, got %d", n);
+		pfree(snap);
+	}
+}
+
+static void
+check_admission_workers_and_stream(void)
+{
+	SiftSegEntry segs[8] = {0};
+	SiftSegReadPlan full = {0},
+				pair = {0};
+	Size		lo = 0,
+				hi = (Size) 64 * 1024 * 1024,
+				full_min,
+				pair_min,
+				saved = reader_budget;
+	int			workers = -1,
+				admitted;
+	bool		stream = false;
+
+	for (int i = 0; i < 8; i++)
+	{
+		segs[i] = (SiftSegEntry) {.kind = SIFT_SEG_IMMUTABLE,.gen = i + 1,.bytes = 4096,.sb_lo = 0,.sb_hi = 1};
+		sift_seg_read_plan_add(&full, &segs[i]);
+		if (i < 2)
+			sift_seg_read_plan_add(&pair, &segs[i]);
+	}
+	while (lo + 1 < hi)
+	{
+		Size		mid = lo + (hi - lo) / 2;
+
+		if (sift_seg_read_plan_fits(&full, mid))
+			hi = mid;
+		else
+			lo = mid;
+	}
+	full_min = hi;
+	lo = 0;
+	hi = full_min;
+	while (lo + 1 < hi)
+	{
+		Size		mid = lo + (hi - lo) / 2;
+
+		if (sift_seg_read_plan_fits(&pair, mid))
+			hi = mid;
+		else
+			lo = mid;
+	}
+	pair_min = hi;
+
+	/* Budget fits 8 with 1 process (0 workers) but not with 3 processes (2 workers): reduces workers before fan-in */
+	reader_budget = full_min;
+	admitted = sift_seg_read_plan_admit(segs, 8, 2, merge_budget_for, &workers, &stream);
+	SIFT_CHECKF(admitted == 8 && workers == 0 && !stream, "expected workers reduced to 0 keeping fanin 8, got n=%d w=%d stream=%d", admitted, workers, stream);
+
+	/* Budget fits 8 with 2 processes (1 worker) but not 3 processes (2 workers): reduces workers to 1 keeping fan-in 8 */
+	reader_budget = full_min * 2;
+	admitted = sift_seg_read_plan_admit(segs, 8, 2, merge_budget_for, &workers, &stream);
+	SIFT_CHECKF(admitted == 8 && workers == 1 && !stream, "expected workers reduced to 1 keeping fanin 8, got n=%d w=%d stream=%d", admitted, workers, stream);
+
+	/* Budget below pair_min: enforces admission on pairs by requesting streaming */
+	reader_budget = pair_min - 1;
+	admitted = sift_seg_read_plan_admit(segs, 2, 2, merge_budget_for, &workers, &stream);
+	SIFT_CHECKF(admitted == 2 && workers == 0 && stream, "expected oversized pair to stream, got n=%d w=%d stream=%d", admitted, workers, stream);
+
+	reader_budget = saved;
+}
+
 int
 main(void)
 {
 	check_merge_overlap();
 	SIFT_CHECKF(pgshim_try(check_merge_sequence, NULL), "merge sequence test failed: %s", pgshim_errmsg);
 	pgshim_reset();
+	SIFT_CHECKF(pgshim_try(check_asymmetric_and_pressure, NULL), "asymmetric/pressure test failed: %s", pgshim_errmsg);
+	pgshim_reset();
+	check_admission_workers_and_stream();
 	SIFT_CHECKF(pgshim_try(check_pack_doc_huge, NULL), "pack_doc huge test failed: %s", pgshim_errmsg);
 	pgshim_reset();
 	SIFT_CHECKF(pgshim_try(check_merge_busy, NULL), "merge claims test failed: %s", pgshim_errmsg);

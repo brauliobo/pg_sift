@@ -133,7 +133,10 @@ sift_maint_after_seal(Relation index)
 bool
 sift_maint_make_room(Relation index)
 {
-	return sift_mops_make_room(&bm25_ops, index);
+	if (sift_mops_make_room(&bm25_ops, index))
+		return true;
+	sift_bm25_report_exhaustion(index);
+	return false;
 }
 
 IndexBulkDeleteResult *

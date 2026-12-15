@@ -446,6 +446,8 @@ typedef struct MergeSel
 {
 	MemoryContext selection;
 	int			n;
+	int			nworkers;		/* admitted parallel range workers (reduced before fan-in) */
+	bool		stream;			/* true when even the minimum group exceeds direct-read budget */
 	bool		cut;			/* the pick holds more segments than the merge reads at once: the rest wait for another */
 	SiftSegEntry *seg;
 	SiftDirSnapshot *snap;
@@ -495,10 +497,10 @@ pick_smallest(const SiftDirSnapshot *snap, int want, int fanin, uint64 hard, Mer
 				k = 0;
 
 	for (int i = 0; i < snap->nsegs; i++)
-		if (snap->segs[i].kind == SIFT_SEG_IMMUTABLE && snap->segs[i].bytes <= hard / 2)
+		if (snap->segs[i].kind == SIFT_SEG_IMMUTABLE)
 			imm[n++] = snap->segs[i];
 	qsort(imm, n, sizeof(SiftSegEntry), sift_seg_bytes_cmp);
-	for (; k < Min(n, want) && (k < 1 || imm[k].bytes <= fanin * sum); k++)
+	for (; k < Min(n, want) && imm[k].bytes <= hard - sum && (k < 1 || imm[k].bytes <= fanin * sum); k++)
 	{
 		sel->seg[k] = imm[k];
 		sum += imm[k].bytes;
@@ -538,11 +540,29 @@ merge_soft_cap(SiftMergeGoal goal)
 	return goal == SIFT_GOAL_VACUUM ? sift_vacuum_rewrite_budget(false) : PG_UINT64_MAX;
 }
 
-/* The maintenance memory of one process of a merge */
+/* The maintenance memory of one process of a merge with nparticipants processes */
 static Size
-merge_budget(void)
+merge_budget_for(int nparticipants)
 {
-	return sift_mem_par_budget(SIFT_BUDGET_MAINT_MEM, sift_merge_range_workers() + 1, 1);
+	return sift_mem_par_budget(SIFT_BUDGET_MAINT_MEM, nparticipants, 1);
+}
+
+void
+sift_bm25_report_exhaustion(Relation index)
+{
+	SiftDirSnapshot *snap = sift_dir_read(index);
+	uint64		hard = merge_hard_cap(index);
+	int			irred = sift_merge_irreducible(snap, hard);
+	int			nsegs = snap->nsegs;
+
+	sift_dir_free(snap);
+	if (irred > 0)
+		ereport(ERROR,
+				(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+				 errmsg("sift index \"%s\" directory exhausted: %d of %d segments are irreducible under the merge size cap (%llu bytes)",
+						RelationGetRelationName(index), irred, nsegs, (unsigned long long) hard),
+				 errdetail("No pair of remaining segments fits within the merge size cap, so directory entries cannot be freed."),
+				 errhint("Run VACUUM to reclaim dead documents, raise temp_file_limit if set, or REINDEX the index.")));
 }
 
 /*
@@ -566,15 +586,13 @@ pick_merge(Relation index, const SiftDirSnapshot *snap, bool force, SiftMergeGoa
 	uint64		total = 0,
 				hard = merge_hard_cap(index),
 				soft = merge_soft_cap(goal);
-	Size		budget = merge_budget();
-	SiftSegReadPlan plan = {0};
 	SiftPhaseInputs inputs = sift_phase_inputs();
-	int			k = 0;
+	int			m = 0,
+				k = 0;
 	bool		vacuum = counted && goal == SIFT_GOAL_VACUUM;
 
-	for (int i = 0; counted && i < snap->nsegs; i++)
-		if (snap->segs[i].kind == SIFT_SEG_IMMUTABLE && snap->segs[i].bytes > hard / 2)
-			excess--;
+	if (counted)
+		excess -= sift_merge_irreducible(snap, hard);
 	if (vacuum && excess > 0)
 		n = pick_smallest(snap, Min(excess + 1, MAX_MERGE_FANIN), sift_index_options(index)->merge_fanin, hard, sel);
 	if (n == 0)
@@ -582,17 +600,18 @@ pick_merge(Relation index, const SiftDirSnapshot *snap, bool force, SiftMergeGoa
 	if (vacuum && n > 1)
 		n = Min(n, excess + 1);
 
-	/*
-	 * A pair always goes through, so a merge makes progress at any budget and past the rewrite limit: its two readers hold a fixed amount
-	 * whatever the segments. The readers' share and the limit only cap the inputs past the second.
-	 */
-	for (; k < Min(n, MAX_MERGE_FANIN) && sel->seg[k].bytes <= hard - total; k++)
+	/* Cap by byte limits (hard cap and VACUUM soft rewrite budget; a pair always passes soft for progress). */
+	for (; m < Min(n, MAX_MERGE_FANIN) && sel->seg[m].bytes <= hard - total; m++)
 	{
-		total += sel->seg[k].bytes;
-		sift_seg_read_plan_add(&plan, &sel->seg[k]);
-		if (k >= 2 && (!sift_seg_read_plan_fits(&plan, budget) || total > soft))
+		total += sel->seg[m].bytes;
+		if (m >= 2 && total > soft)
 			break;
 	}
+	/* Enforce overlap-aware memory admission on every merge including pairs: reduce workers before fan-in, stream oversized groups. */
+	sel->nworkers = 0;
+	sel->stream = false;
+	if (m > 0)
+		k = sift_seg_read_plan_admit(sel->seg, m, sift_merge_range_workers(), merge_budget_for, &sel->nworkers, &sel->stream);
 	if (!force && !vacuum && n > 1)
 	{
 		inputs.fanin = sift_bound_value(sift_index_options(index)->merge_fanin);
@@ -803,7 +822,21 @@ merge_once(Relation index, bool force, SiftMergeGoal goal, bool propagate, Merge
 #endif
 		MemoryContextSwitchTo(parent);
 		if (!sel->n)
+		{
+			if (!sel->busy && sel->snap->nsegs > SIFT_MERGE_ENTRIES(sift_index_options(index)->merge_fanin))
+			{
+				uint64		hard = merge_hard_cap(index);
+				int			irred = sel->queue ? sel->queue->irreducible : sift_merge_irreducible(sel->snap, hard);
+
+				if (irred > 0)
+					ereport(WARNING,
+							(errmsg("sift index \"%s\" merge exhausted: %d of %d segments are irreducible under the merge size cap (%llu bytes)",
+									RelationGetRelationName(index), irred, sel->snap->nsegs, (unsigned long long) hard),
+							 errdetail("Remaining directory entries exceed the merge pressure threshold, but no pair fits within the merge size cap."),
+							 errhint("Run VACUUM to reclaim dead documents, raise temp_file_limit if set, or REINDEX the index.")));
+			}
 			return SIFT_STEP_IDLE;
+		}
 		if (!claim_all(index, sel))
 			continue;
 		MERGE_WORK(rechecks++);

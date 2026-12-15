@@ -75,6 +75,47 @@ close_live(SiftSegment **segs, int nlive)
 		sift_seg_close(segs[i]);
 }
 
+/* Oversized group fallback: dump each live segment one at a time to a run (depth 1) and merge the runs within budget. */
+static int
+merge_stream_runs(Relation index, SiftWriteTarget *wt, const SiftSegEntry *in, int n, const SiftScoreRef *ref, SiftSegEntry *neu)
+{
+	MemoryContext cxt = sift_mem_allocset_create(CurrentMemoryContext, "sift segment stream merge");
+	MemoryContext old = MemoryContextSwitchTo(cxt);
+	Size		budget = sift_mem_par_budget(SIFT_BUDGET_MAINT_MEM, 1, 1);
+	SiftMemTracker mt_bm25_merge;
+	SiftRun   **runs = palloc((Size) n * sizeof(SiftRun *));
+	int			nruns = 0;
+
+	sift_mem_init_sub(&mt_bm25_merge, "bm25_merge", cxt, false, budget);
+#ifdef SIFT_TESTING
+	mem_watch_tracker(&mt_bm25_merge);
+#endif
+	for (int i = 0; i < n; i++)
+	{
+		MemoryContext scx = sift_mem_allocset_create(cxt, "sift segment dump");
+		SiftSegment *seg = sift_seg_open_once(index, &in[i], scx);
+		SiftRun    *run;
+
+		if ((run = sift_run_from_segment(seg, ref, cxt)) != NULL)
+			runs[nruns++] = run;
+		sift_seg_close(seg);
+		MemoryContextDelete(scx);
+	}
+	if (nruns > 0)
+		sift_runs_write(runs, nruns, wt, sift_store_new_gen(index), ref, neu);
+	sift_mem_assert_within(&mt_bm25_merge);
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(cxt);
+	sift_mem_trim_if_free(budget);
+	return nruns > 0;
+}
+
+static Size
+ranges_budget_for(int nparticipants)
+{
+	return sift_mem_par_budget(SIFT_BUDGET_MAINT_MEM, nparticipants, 1);
+}
+
 /* One process merges the segments, each read where it is as in the merge by ranges: the docs, then the terms, with no run of any segment written first */
 static int
 merge_alone(Relation index, SiftWriteTarget *wt, const SiftSegEntry *in, int n, const SiftScoreRef *ref, SiftSegEntry *neu)
@@ -145,6 +186,17 @@ sift_merge_ranges(Relation index, SiftWriteTarget *wt, const SiftSegEntry *in, i
 	bool		needs_field_stats;
 
 	SIFT_INVARIANT(n <= MAX_MERGE_FANIN, "sift: a merge of %d segments, at most %d are merged at once", n, MAX_MERGE_FANIN);
+	/* Enforce overlap-aware memory admission on every merge including pairs: reduce workers before streaming oversized groups. */
+	{
+		SiftSegReadPlan plan = {0};
+
+		for (int i = 0; i < n; i++)
+			sift_seg_read_plan_add(&plan, &in[i]);
+		while (nworkers > 0 && !sift_seg_read_plan_fits(&plan, ranges_budget_for(nworkers + 1)))
+			nworkers--;
+		if (nworkers == 0 && !sift_seg_read_plan_fits(&plan, ranges_budget_for(1)))
+			return merge_stream_runs(index, wt, in, n, ref, neu);
+	}
 	/* the context of the workers needs a transaction id from before its parallel mode, which a VACUUM must not take: one process merges, streaming the segments with no file of ranges */
 	if (nworkers < 1)
 		return merge_alone(index, wt, in, n, ref, neu);

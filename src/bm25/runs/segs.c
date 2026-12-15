@@ -76,6 +76,50 @@ sift_seg_read_plan_fits(const SiftSegReadPlan *plan, Size budget)
 	return plan->inputs <= reader / 4 && read_plan_bytes(plan) <= read_plan_room(reader);
 }
 
+int
+sift_seg_read_plan_admit(const SiftSegEntry *segs, int n, int max_workers,
+						 Size (*budget_for) (int nparticipants),
+						 int *out_workers, bool *out_stream)
+{
+	SiftSegReadPlan full = {0};
+	Size		single;
+	SiftSegReadPlan plan = {0};
+	int			k = 0;
+
+	if (n <= 0)
+	{
+		*out_workers = 0;
+		*out_stream = false;
+		return 0;
+	}
+	for (int i = 0; i < n; i++)
+		sift_seg_read_plan_add(&full, &segs[i]);
+	for (int w = Max(max_workers, 0); w >= 0; w--)
+	{
+		if (sift_seg_read_plan_fits(&full, budget_for(w + 1)))
+		{
+			*out_workers = w;
+			*out_stream = false;
+			return n;
+		}
+	}
+	*out_workers = 0;
+	single = budget_for(1);
+	for (; k < n; k++)
+	{
+		sift_seg_read_plan_add(&plan, &segs[k]);
+		if (!sift_seg_read_plan_fits(&plan, single))
+			break;
+	}
+	if (k >= Min(n, 2))
+	{
+		*out_stream = false;
+		return k;
+	}
+	*out_stream = true;
+	return Min(n, 2);
+}
+
 /*
  * The input segments of a merge read directly: a reader of each is a RunReader with a cursor in place of a run file, so that the merge of
  * docs and terms is the one of runs. The segments have a live doc each (sift_seg_live_stats).
@@ -300,20 +344,22 @@ sift_run_from_segment(SiftSegment *seg, const SiftScoreRef *ref, MemoryContext m
 	DumpState	ds = {.ndocs = ndocs,.nf = sift_seg_index_nfields(seg)};
 	MemoryContext old;
 
+	Size		budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
+
 	if (ndocs == 0)
 		return NULL;
 	old = MemoryContextSwitchTo(mcxt);
 	run = run_new(mcxt, NULL, NULL, 0, 0, ds.nf);
 	ds.io.spool = run_open_write(run);
 	ds.run = run;
-	ds.io.cap = IO_BUF;
+	ds.io.cap = Min(IO_BUF, Max((Size) BLCKSZ, budget / 16));
 	ds.io.buf = palloc(ds.io.cap);
 	run->ndocs = ndocs;
 	io_varint(&ds.io, ndocs);
 	io_varint(&ds.io, (seg->entry.flags & SIFT_SEG_POSITIONS) != 0);
 	io_varint(&ds.io, ds.nf);
 	io_varint(&ds.io, 0);
-	sift_seg_stream(seg, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) / 2, &(SiftSegSink) {dump_docs, dump_term, dump_postings, true}, &ds);
+	sift_seg_stream(seg, budget / 2, &(SiftSegSink) {dump_docs, dump_term, dump_postings, true}, &ds);
 	SIFT_INVARIANT(ds.ndocs == 0, "sift: segment %llu lists %llu live docs but streamed another number", ULL(seg->entry.gen), ULL(ndocs));
 	io_varint(&ds.io, 0);
 	io_flush(&ds.io);

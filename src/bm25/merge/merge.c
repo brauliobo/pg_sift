@@ -59,26 +59,106 @@ candidate_cmp(const void *a, const void *b)
 }
 
 static void
+update_reducible(SiftMergeQueue *q)
+{
+	if (q->n < 2)
+	{
+		q->eligible = 0;
+		q->irreducible = 0;
+		return;
+	}
+	if (q->order[0]->bytes > q->cap || q->order[1]->bytes > q->cap - q->order[0]->bytes)
+	{
+		q->eligible = 0;
+		q->irreducible = q->n;
+		return;
+	}
+	if (q->cap == PG_UINT64_MAX)
+	{
+		q->eligible = q->n;
+		q->irreducible = 0;
+		return;
+	}
+	{
+		uint64		limit = q->cap - q->order[0]->bytes;
+		int			lo = 2,
+					hi = q->n;
+
+		SIFT_BISECT(int, m, lo, hi, q->order[m]->bytes <= limit);
+		q->eligible = lo;
+		q->irreducible = q->n - lo;
+	}
+}
+
+static int
+window_fit(const SiftMergeQueue *q, int start, int max_n)
+{
+	uint64		sum = 0;
+	int			k = 0;
+
+	for (; k < max_n && start + k < q->n && q->order[start + k]->bytes <= q->cap - sum; k++)
+		sum += q->order[start + k]->bytes;
+	return k;
+}
+
+int
+sift_merge_irreducible(const SiftDirSnapshot *snap, uint64 max_merge_bytes)
+{
+	uint64		min0 = PG_UINT64_MAX,
+				min1 = PG_UINT64_MAX;
+	int			nimm = 0,
+				irred = 0;
+
+	if (max_merge_bytes == 0)
+		return 0;
+	for (int i = 0; i < snap->nsegs; i++)
+	{
+		const SiftSegEntry *e = &snap->segs[i];
+
+		if (e->kind != SIFT_SEG_IMMUTABLE)
+			continue;
+		nimm++;
+		if (e->bytes <= min0)
+		{
+			min1 = min0;
+			min0 = e->bytes;
+		}
+		else if (e->bytes < min1)
+			min1 = e->bytes;
+	}
+	if (nimm < 2)
+		return 0;
+	if (min0 > max_merge_bytes || min1 > max_merge_bytes - min0)
+		return nimm;
+	for (int i = 0; i < snap->nsegs; i++)
+	{
+		const SiftSegEntry *e = &snap->segs[i];
+
+		if (e->kind == SIFT_SEG_IMMUTABLE && e->bytes > max_merge_bytes - min0)
+			irred++;
+	}
+	return irred;
+}
+
+static void
 immutables(const SiftDirSnapshot *snap, const SiftMergePolicy *pol, SiftMergeQueue *q)
 {
 	sift_phase_visit(sift_resource_id(bm25_merge_choose, immutables_visits, count));
-	q->half = pol->max_merge_bytes ? pol->max_merge_bytes / 2 : PG_UINT64_MAX;
+	q->cap = pol->max_merge_bytes ? pol->max_merge_bytes : PG_UINT64_MAX;
+	q->count = snap->nsegs;
 	q->order = palloc(Max(snap->nsegs, 1) * sizeof(*q->order));
 	for (int i = 0; i < snap->nsegs; i++)
 	{
 		const SiftSegEntry *e = &snap->segs[i];
 
-		q->count += e->bytes <= q->half;
 		if (e->kind == SIFT_SEG_IMMUTABLE)
-		{
 			q->order[q->n++] = e;
-			q->eligible += e->bytes <= q->half;
-		}
 	}
 	MERGE_WORK(visits += snap->nsegs);
 	MERGE_WORK(additions += q->n);
 	MERGE_WORK(orderings++);
 	qsort(q->order, q->n, sizeof(*q->order), candidate_cmp);
+	update_reducible(q);
 }
 
 void
@@ -86,9 +166,9 @@ sift_merge_exclude(SiftMergeQueue *q, int i)
 {
 	int			pos = q->first + i;
 
-	q->eligible -= pos < q->eligible;
 	q->n--;
 	memmove(q->order + pos, q->order + pos + 1, (q->n - pos) * sizeof(*q->order));
+	update_reducible(q);
 }
 
 void
@@ -99,11 +179,8 @@ sift_merge_replace(SiftMergeQueue *q, SiftDirSnapshot *snap, int n, const SiftSe
 	const SiftSegEntry *slot = *first;
 
 	for (int i = 0; i < n; i++)
-	{
 		slot = Min(slot, first[i]);
-		q->count -= first[i]->bytes <= q->half;
-		q->eligible -= first[i]->bytes <= q->half;
-	}
+	q->count -= n;
 	q->n -= n;
 	memmove(first, first + n, (q->n - q->first) * sizeof(*first));
 	MERGE_WORK(removals += n);
@@ -117,10 +194,10 @@ sift_merge_replace(SiftMergeQueue *q, SiftDirSnapshot *snap, int n, const SiftSe
 		memmove(q->order + lo + 1, q->order + lo, (q->n - lo) * sizeof(*first));
 		q->order[lo] = slot;
 		q->n++;
-		q->count += out->bytes <= q->half;
-		q->eligible += out->bytes <= q->half;
+		q->count++;
 		MERGE_WORK(additions++);
 	}
+	update_reducible(q);
 }
 
 static int
@@ -164,18 +241,34 @@ sift_merge_pick(Relation index, const SiftMergePolicy *pol, const SiftDirSnapsho
 	if (!q->order)
 		immutables(snap, pol, q);
 	q->first = 0;
-	if (force && q->eligible > 0)
-		picked = q->eligible > 1 || (q->order[0]->flags & SIFT_SEG_DIRTY) ? q->eligible : pol->max_merge_bytes ? -1 : 0;
+	if (force && q->n > 0)
+	{
+		if (q->eligible >= 2)
+			picked = q->eligible;
+		else if (q->n == 1 && (q->order[0]->flags & SIFT_SEG_DIRTY))
+			picked = 1;
+		else
+			picked = pol->max_merge_bytes ? -1 : 0;
+	}
 	for (int i = 0; picked < 0 && i + fanin <= q->eligible; i++)
-		if (tier_of(q->order[i], pol) == tier_of(q->order[i + fanin - 1], pol))
+		if (tier_of(q->order[i], pol) == tier_of(q->order[i + fanin - 1], pol) &&
+			q->order[i]->bytes <= q->cap && q->order[i + 1]->bytes <= q->cap - q->order[i]->bytes)
 		{
+			int			same = fanin;
+
+			while (same < 2 * fanin && i + same < q->eligible &&
+				   tier_of(q->order[i + same], pol) == tier_of(q->order[i], pol))
+				same++;
 			q->first = i;
-			picked = fanin;
-			while (picked < 2 * fanin && i + picked < q->eligible && tier_of(q->order[i + picked], pol) == tier_of(q->order[i], pol))
-				picked++;
+			picked = pol->max_merge_bytes ? window_fit(q, i, same) : same;
 		}
 	if (picked < 0 && q->count > SIFT_MERGE_ENTRIES(fanin) && q->eligible >= 2)
-		picked = Min(q->eligible, fanin);
+	{
+		int			max_n = Min(q->eligible, fanin);
+
+		q->first = 0;
+		picked = pol->max_merge_bytes ? window_fit(q, 0, max_n) : max_n;
+	}
 	if (picked < 0)
 		picked = pick_dead(index, pol, q, sel);
 	else

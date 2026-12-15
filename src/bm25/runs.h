@@ -166,6 +166,10 @@ typedef struct SiftSegReadPlan
 
 extern void sift_seg_read_plan_add(SiftSegReadPlan *plan, const SiftSegEntry *seg);
 extern bool sift_seg_read_plan_fits(const SiftSegReadPlan *plan, Size budget);
+/* Admits segs[0..n-1] under overlap-aware memory budget: reduces workers before fan-in, sets *stream when even the minimum group exceeds direct-read budget. */
+extern int	sift_seg_read_plan_admit(const SiftSegEntry *segs, int n, int max_workers,
+									 Size (*budget_for) (int nparticipants),
+									 int *out_workers, bool *out_stream);
 
 /*
  * The segment of a group of runs written by several processes, each a range of the terms (the build of a parallel CREATE INDEX): the
