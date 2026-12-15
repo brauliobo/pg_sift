@@ -202,7 +202,7 @@ prepare_live(SiftAggPreagg *pa, SiftPreaggGran *gran, const SiftF2GranOffer *o, 
 		if (record->link.flags & SIFT_DERIVED_BATCH_CD)
 		{
 			const SiftPreaggCdDigest applied = sift_preagg_cd_slot(sift_preagg_stored_cd(&pa->stored, record),
-																   o->g - record->granule);
+																   sift_derived_payload_slot(record, o->g));
 
 			if (!sift_preagg_cd_is_zero(applied))
 			{

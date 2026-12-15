@@ -50,14 +50,59 @@ typedef struct SiftDerivedRecord
 	SiftDerivedLinkEntry link;
 	SiftPartDesc part;
 	uint32      granule;
-	uint32      reserved;
+	uint32      payload_slice;	/* SIFT_DERIVED_PAYLOAD_SLICE: low 16 = slot_off, high 16 = span */
 	SiftConnStamp lookup_stamp[2];
 } SiftDerivedRecord;
+
+static inline bool
+sift_derived_is_slice(const SiftDerivedRecord *record)
+{
+	return (record->link.flags & SIFT_DERIVED_PAYLOAD_SLICE) != 0;
+}
+
+static inline uint32
+sift_derived_slice_offset(const SiftDerivedRecord *record)
+{
+	return sift_derived_is_slice(record) ? (record->payload_slice & UINT32_C(0xFFFF)) : 0;
+}
 
 static inline uint32
 sift_derived_granule_span(const SiftDerivedRecord *record)
 {
-	return record->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD ? 1 : record->part.ngranules;
+	if (record->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD)
+		return 1;
+	if (sift_derived_is_slice(record))
+		return record->payload_slice >> 16;
+	return record->part.ngranules;
+}
+
+static inline uint32
+sift_derived_payload_slot(const SiftDerivedRecord *record, uint32 g)
+{
+	return sift_derived_slice_offset(record) + (g - record->granule);
+}
+
+static inline uint32
+sift_derived_payload_base_granule(const SiftDerivedRecord *record)
+{
+	return record->granule - sift_derived_slice_offset(record);
+}
+
+static inline void
+sift_derived_set_slice(SiftDerivedRecord *record, uint32 slot_off, uint32 span)
+{
+	Assert(slot_off <= UINT16_MAX && span >= 1 && span <= UINT16_MAX);
+	Assert(slot_off + span <= record->part.ngranules);
+	record->link.flags |= SIFT_DERIVED_PAYLOAD_SLICE;
+	record->payload_slice = (span << 16) | (slot_off & UINT32_C(0xFFFF));
+}
+
+static inline bool
+sift_derived_same_payload(const SiftDerivedRecord *a, const SiftDerivedRecord *b)
+{
+	return a != NULL && b != NULL && a->link.derived_gen != 0 &&
+		a->link.derived_gen == b->link.derived_gen &&
+		a->part.header_blk == b->part.header_blk;
 }
 
 typedef struct SiftDerivedEpoch
@@ -128,6 +173,8 @@ typedef struct SiftDerivedBuild
 	uint64      reused_batches;
 	uint64      rebuilt_batches;
 	uint64      written_bytes;
+	uint64      source_written_bytes;
+	struct SiftU64Set *seen_payloads;
 	SiftDerivedTrigger trigger;
 	uint64      granules_read;
 	uint64      scan_cap;
@@ -222,6 +269,7 @@ extern SiftDerivedPredicate sift_derived_predicate_begin(Relation heap, List *qu
 extern bool sift_derived_predicate_pass(const SiftDerivedPredicate *p, const SiftDerivedBase *base, const SiftRowBuf *rows, int r, bool *unknown);
 extern void sift_derived_predicate_end(SiftDerivedPredicate *p);
 extern void sift_derived_append(SiftDerivedBuild *build, const SiftDerivedRecord *record);
+extern void sift_derived_append_carried(SiftDerivedBuild *build, const SiftDerivedRecord *record);
 extern void sift_derived_retain_superseded(Relation base_rel, const SiftDerivedLedger *previous, SiftDerivedBuild *build,
 										   struct SiftSpool *pending);
 extern SiftAmKind sift_derived_kind(Oid am);

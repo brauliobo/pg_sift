@@ -13,6 +13,8 @@ typedef struct SiftPreaggRefreshStats
 	int64		dict_reverse_lookups;
 	int64		pred_measure_decodes_skipped;
 	int64		pred_measure_decodes_unnecessary;
+	int64		prior_payload_opens;
+	int64		base_rows_rescanned;
 } SiftPreaggRefreshStats;
 
 extern SiftPreaggRefreshStats sift_preagg_refresh_stats;

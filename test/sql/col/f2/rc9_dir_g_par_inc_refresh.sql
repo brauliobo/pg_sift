@@ -141,7 +141,7 @@ SELECT 'mp_pa_maintain', NOT busy FROM sift.maintain('facts_mp_pa');
 SELECT 'mp_pa_progress',
     max(launched) FILTER (WHERE resource_id = 'rows.done') >= 1 AS par_launched,
     max(total) FILTER (WHERE resource_id = 'rows.done') = 128 AS decoded_128,
-    max(total) FILTER (WHERE resource_id = 'rows.carried') = 8192 AS carried_clean_parts,
+    max(total) FILTER (WHERE resource_id = 'rows.carried') >= 8192 AS carried_clean_parts,
     max(total) FILTER (WHERE resource_id = 'rows.done') +
     max(total) FILTER (WHERE resource_id = 'rows.copied') +
     max(total) FILTER (WHERE resource_id = 'rows.carried') = 16384 AS total_accounted

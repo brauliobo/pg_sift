@@ -6,6 +6,7 @@
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/del/pend.h"
 #include "col/f2/derived/derived.h"
+#include "core/u64set.h"
 #include "col/f2/drop/parts.h"
 #include "col/f2/f2.h"
 #include "col/f2/journal.h"
@@ -619,17 +620,20 @@ walk_derived(SiftF2BlockWalk *w)
 {
 	SiftDerivedLedger ledger;
 	uint32		part_id = sift_derived_part_id(w->rel);
+	SiftU64Set	seen;
 
 	sift_derived_ledger_read(w->rel, &w->meta, &ledger, false);
 	for (int i = 0; i < ledger.nblocks; i++)
 		emit_one(w, SIFT_BLK_PROJ_DIR, w->meta.derived_link_gen, ledger.blocks[i], 1);
+	sift_u64set_init(&seen, (uint64) Max(ledger.n, 1));
 	for (int i = 0; i < ledger.n; i++)
 	{
 		const SiftPartDesc *part = &ledger.records[i].part;
 
-		if (part->part_gen != 0)
+		if (part->part_gen != 0 && sift_u64set_add(&seen, part->part_gen))
 			walk_open_part(w, (part->flags & SIFT_PART_FLAG_SCOPE) != 0 ? SIFT_BLK_SCOPE : SIFT_BLK_PROJ, NULL, part->header_blk, part->part_gen, part_id);
 	}
+	sift_u64set_free(&seen);
 	if (ledger.blocks != NULL)
 		pfree(ledger.blocks);
 	if (ledger.records != NULL)

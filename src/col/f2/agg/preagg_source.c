@@ -523,9 +523,9 @@ stored_dv(SiftPreaggStored *stored, const SiftDerivedRecord *record, const SiftF
 	old = MemoryContextSwitchTo(stored->dv_cx);
 	part = sift_part_open_desc(stored->index, &record->part, sift_derived_part_id(stored->index));
 	stored->dv = sift_preagg_packed_dv(stored->index, record, part,
-									   batch_dv ? record->part.ngranules : o->part->hdr.ngranules,
-									   batch_dv ? record->part.nrows : o->part->hdr.nrows,
-									   batch_dv ? dir + record->granule : dir);
+									   batch_dv ? part->hdr.ngranules : o->part->hdr.ngranules,
+									   batch_dv ? part->hdr.nrows : o->part->hdr.nrows,
+									   batch_dv ? dir + sift_derived_payload_base_granule(record) : dir);
 	stored->dv_part_gen = record->link.derived_gen;
 	MemoryContextSwitchTo(old);
 	return stored->dv;
@@ -564,7 +564,7 @@ sift_preagg_gran_baseline(SiftPreaggStored *stored, const SiftDerivedRecord *rec
 	if (record->link.flags & SIFT_DERIVED_BATCH_DV)
 	{
 		dv_rec = record;
-		g = o->g - record->granule;
+		g = sift_derived_payload_slot(record, o->g);
 	}
 	else
 	{
@@ -612,7 +612,8 @@ sift_preagg_stored_granule(SiftPreaggStored *stored, const SiftF2GranOffer *o)
 		(o->patch != NULL && (o->patch->attnum_bloom & stored->att_bloom) != 0))
 	{
 		const SiftPreaggCdDigest cur = sift_preagg_cd_granule_digest(o->patch, stored->att_bloom, stored->inputs, stored->binding.store);
-		const SiftPreaggCdDigest applied = sift_preagg_cd_slot(sift_preagg_stored_cd(stored, record), o->g - record->granule);
+		const SiftPreaggCdDigest applied = sift_preagg_cd_slot(sift_preagg_stored_cd(stored, record),
+															   sift_derived_payload_slot(record, o->g));
 
 		if (!sift_preagg_cd_equal(cur, applied))
 			return NULL;

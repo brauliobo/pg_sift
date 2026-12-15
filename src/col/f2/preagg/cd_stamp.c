@@ -266,7 +266,8 @@ sift_preagg_cd_folded_matches(Relation index, const SiftDerivedRecord *r, const 
 	for (uint32 k = 0; k < span; k++)
 	{
 		const SiftGranuleState *f = sift_granule_state_find(folded_gs, src_gran_base + start_g + k);
-		const SiftGranuleState *a = applied_gs != NULL ? sift_granule_state_find(applied_gs, slot_off + k) : NULL;
+		const SiftGranuleState *a = applied_gs != NULL ?
+			sift_granule_state_find(applied_gs, sift_derived_slice_offset(r) + slot_off + k) : NULL;
 		const bool	f_has = f != NULL && (f->flags & SIFT_GSTATE_HAS_DELTA) != 0;
 		const bool	a_has = a != NULL && (a->flags & SIFT_GSTATE_HAS_DELTA) != 0;
 
@@ -406,7 +407,7 @@ sift_preagg_cd_record_current(Relation index, const SiftDerivedBase *base, const
 	{
 		const SiftColDeltaGranMap *gm = cd_map != NULL ? sift_col_delta_gran_map(cd_map, g) : NULL;
 		const SiftPreaggCdDigest cur = sift_preagg_cd_granule_digest(gm, spec->att_bloom, spec->input_leaves, base->store);
-		const SiftPreaggCdDigest applied = sift_preagg_cd_slot(sec, g - start);
+		const SiftPreaggCdDigest applied = sift_preagg_cd_slot(sec, sift_derived_payload_slot(record, g));
 
 		if (!sift_preagg_cd_equal(cur, applied))
 		{
@@ -488,7 +489,7 @@ sift_preagg_cd_dirty_granules(Relation index, const SiftDerivedBase *base, const
 		{
 			const SiftColDeltaGranMap *gm = cd_map != NULL ? sift_col_delta_gran_map(cd_map, g) : NULL;
 			const SiftPreaggCdDigest cur = sift_preagg_cd_granule_digest(gm, spec->att_bloom, spec->input_leaves, base->store);
-			const SiftPreaggCdDigest applied = sift_preagg_cd_slot(sec, g - start);
+			const SiftPreaggCdDigest applied = sift_preagg_cd_slot(sec, sift_derived_payload_slot(&item, g));
 
 			if (!sift_preagg_cd_equal(cur, applied))
 			{

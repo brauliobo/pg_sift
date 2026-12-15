@@ -468,3 +468,6 @@ CREATE FUNCTION sift._test_f2_scope_proj_em_stats(reset bool DEFAULT false, OUT 
 	OUT member_first_skips int8, OUT em_post_sparse_cube_reads int8, OUT em_sparse_drops int8,
 	OUT em_slot_cache_hits int8) RETURNS record
 	AS 'MODULE_PATHNAME', 'sift_test_f2_scope_proj_em_stats' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_f2_preagg_dir_stats(reset bool DEFAULT false, OUT prior_payload_opens int8,
+	OUT base_rows_rescanned int8, OUT payload_bytes_written int8, OUT summary_granules_reused int8) RETURNS record
+	AS 'MODULE_PATHNAME', 'sift_test_f2_preagg_dir_stats' LANGUAGE C STRICT;

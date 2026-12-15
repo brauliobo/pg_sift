@@ -212,7 +212,7 @@ sift_preagg_bind_record(SiftDerivedRecord *bound, const SiftDerivedRecord *recor
 static inline uint32
 sift_preagg_stored_slot(const SiftDerivedRecord *record, uint32 g)
 {
-	return record != NULL ? g - record->granule : g;
+	return record != NULL ? sift_derived_payload_slot(record, g) : g;
 }
 
 extern const SiftDv *sift_preagg_part_baseline(const SiftPreaggStored *stored, const SiftDerivedRecord *record,

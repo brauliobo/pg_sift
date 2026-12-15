@@ -11,6 +11,7 @@ typedef struct SiftDerivedOutput
 	int			written;
 	uint64 last_gen;
 	bool lookup_refs;
+	bool has_slices;
 } SiftDerivedOutput;
 
 typedef struct SiftDerivedCursor SiftDerivedCursor;

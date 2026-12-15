@@ -6,6 +6,7 @@
 
 #ifdef SIFT_TESTING
 #include "access/genam.h"
+#include "core/catalog.h"
 #include "core/catname.h"
 #include "core/horizon.h"
 #include "core/sql/sql.h"
@@ -236,5 +237,56 @@ sift_test_derived_v3_state(PG_FUNCTION_ARGS)
 	bool		nulls[lengthof(values)] = {0};
 
 	return sift_result_row(fcinfo, values, nulls);
+}
+
+PG_FUNCTION_INFO_V1(sift_test_derived_baseline);
+
+Datum
+sift_test_derived_baseline(PG_FUNCTION_ARGS)
+{
+	Relation index = index_open(sift_rel_must_exist(PG_GETARG_OID(0)), AccessShareLock);
+	bool guarded = sift_horizon_read_guard(index);
+	SiftColMetaPageData meta = sift_col_meta_read(index);
+	SiftDerivedLedger ledger;
+
+	sift_derived_ledger_read(index, &meta, &ledger, false);
+	sift_horizon_read_unguard(index, guarded);
+	index_close(index, AccessShareLock);
+	if (ledger.validated.count != 1 || !ledger.n)
+		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("expected one validated source")));
+	const SiftDerivedLinkEntry *link = &ledger.records[ledger.n - 1].link;
+	const SiftDerivedEpoch *epoch = ledger.epochs;
+
+	PG_RETURN_BOOL(link->src_gen == epoch->src_gen && link->src_ndead < epoch->ndead &&
+				   link->src_dv_gen <= epoch->dv_gen && ledger.validated.version > 0);
+}
+
+PG_FUNCTION_INFO_V1(sift_test_derived_format);
+
+Datum
+sift_test_derived_format(PG_FUNCTION_ARGS)
+{
+	const int legacy = PG_GETARG_INT32(1);
+	Relation index = index_open(sift_rel_must_exist(PG_GETARG_OID(0)), ShareUpdateExclusiveLock);
+	SiftColMetaPageData meta = sift_col_meta_read(index);
+	SiftDerivedLedger ledger;
+
+	if (index->rd_rel->relam != sift_catalog()->proj_am && index->rd_rel->relam != sift_catalog()->preagg_am)
+		ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE), errmsg("expected a projection or preaggregate")));
+	sift_derived_ledger_read(index, &meta, &ledger, false);
+	if (legacy)
+	{
+		SiftDerivedLedger next = ledger;
+		SiftUncommittedGuard guard;
+
+		next.legacy = legacy;
+		next.validated = (SiftDerivedWatermark) {0};
+		sift_uncommitted_guard_init(&guard, index);
+		sift_derived_ledger_write(index, &next, &ledger, &guard);
+		meta = sift_col_meta_read(index);
+		sift_derived_ledger_read(index, &meta, &ledger, false);
+	}
+	index_close(index, ShareUpdateExclusiveLock);
+	PG_RETURN_INT32(ledger.v3 ? 60 : ledger.keyed ? 22 : ledger.directory ? 21 : 20);
 }
 #endif

@@ -77,7 +77,7 @@ SELECT sift._test_f2_upgrade_format('f20_facts_col', 1, 0) AS col_upgraded,
 -- Monotonic: upgrading to 0 does not downgrade
 SELECT sift._test_f2_upgrade_format('f20_facts_col', 0, 0) AS col_no_downgrade;
 -- Reject unknown capability bit and future minor
-SELECT sift._test_f2_upgrade_format('f20_facts_col', 4, 0);
+SELECT sift._test_f2_upgrade_format('f20_facts_col', 5, 0);
 SELECT sift._test_f2_upgrade_format('f20_facts_col', 1, (1::int8 << 60));
 
 -- Append new batches under 2.1 so new flushed parts have hdr_version = 2 alongside existing hdr_version = 1 parts

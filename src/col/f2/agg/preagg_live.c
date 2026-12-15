@@ -547,7 +547,7 @@ sift_preagg_elem_live_subtract(SiftPreaggStored *stored, const SiftDerivedRecord
 			const SiftPreaggCdDigest cur = sift_preagg_cd_granule_digest(o->patch, stored->att_bloom,
 																		 stored->inputs, stored->binding.store);
 			const SiftPreaggCdDigest applied = sift_preagg_cd_slot(sift_preagg_stored_cd(stored, record),
-																   o->g - record->granule);
+																   sift_derived_payload_slot(record, o->g));
 
 			if (!sift_preagg_cd_equal(cur, applied))
 				return false;

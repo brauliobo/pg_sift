@@ -1,5 +1,6 @@
 #include "postgres.h"
 #include "core/bounds.h"
+#include "core/u64set.h"
 
 #include "access/genam.h"
 #include "access/table.h"
@@ -45,15 +46,17 @@ sift_derived_inspect_parts(Relation index, const SiftColMetaPageData *meta, Sift
 	SiftDerivedLedger ledger;
 	uint32		part_id = sift_derived_part_id(index);
 	int			n = 0;
+	SiftU64Set	seen;
 	MemoryContext scratch = visit != NULL ? sift_mem_allocset_create(CurrentMemoryContext, "sift derived part") : NULL;
 
 	sift_derived_ledger_read(index, meta, &ledger, false);
+	sift_u64set_init(&seen, (uint64) Max(ledger.n, 1));
 	for (int i = 0; i < ledger.n; i++)
 	{
 		const SiftDerivedRecord *r = &ledger.records[i];
 
 		CHECK_FOR_INTERRUPTS();
-		if (r->link.derived_gen == 0)
+		if (r->link.derived_gen == 0 || !sift_u64set_add(&seen, r->link.derived_gen))
 			continue;
 		n++;
 		if (visit != NULL)
@@ -65,6 +68,7 @@ sift_derived_inspect_parts(Relation index, const SiftColMetaPageData *meta, Sift
 			MemoryContextReset(scratch);
 		}
 	}
+	sift_u64set_free(&seen);
 	if (scratch != NULL)
 		MemoryContextDelete(scratch);
 	if (ledger.records != NULL)
@@ -587,6 +591,9 @@ check_storage(void *arg)
 		if (dv_base_matches)
 			base_guarded = sift_horizon_read_guard(dv_base.rel);
 	}
+	SiftU64Set	seen_gens;
+
+	sift_u64set_init(&seen_gens, (uint64) Max(ledger.n, 1));
 	for (int i = 0; i < ledger.n; i++)
 	{
 		const SiftDerivedRecord *r = &ledger.records[i];
@@ -597,6 +604,12 @@ check_storage(void *arg)
 		CHECK_FOR_INTERRUPTS();
 		if (r->link.derived_gen == 0)
 			continue;
+		if (!sift_u64set_add(&seen_gens, r->link.derived_gen))
+		{
+			if (r->link.src_gen != SIFT_DERIVED_GLOBAL_GEN)
+				rows += r->part.nrows;
+			continue;
+		}
 		saved = MemoryContextSwitchTo(part_cx);
 		part = sift_part_open_desc(index, &r->part, sift_derived_part_id(index));
 		if ((r->part.flags & SIFT_PART_FLAG_SCOPE) != 0)
@@ -664,7 +677,7 @@ check_storage(void *arg)
 							base_parts = read_base_parts(dv_base.rel, &ledger, saved);
 						dir = check_base_dir(index, dv_base.rel, &ledger, base_parts, r->link.src_gen, base_ng);
 						if (batch_dv && dir != NULL)
-							dir += r->granule;
+							dir += sift_derived_payload_base_granule(r);
 					}
 				}
 				(void) sift_preagg_packed_dv(index, r, part, ngranules, nrows, dir);
@@ -688,6 +701,7 @@ check_storage(void *arg)
 		MemoryContextSwitchTo(saved);
 		MemoryContextReset(part_cx);
 	}
+	sift_u64set_free(&seen_gens);
 	MemoryContextDelete(part_cx);
 	if (base_parts != NULL)
 		hash_destroy(base_parts);

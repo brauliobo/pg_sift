@@ -401,8 +401,10 @@ rewrite_granule_run(Relation index, const SiftDerivedBase *base, const SiftPreag
 	out.link.src_gen = desc->part_gen;
 	out.link.src_dv_gen = 0;
 	out.link.src_ndead = 0;
-	out.link.flags &= ~(SIFT_DERIVED_RETAINED | SIFT_DERIVED_LOOKUP_REFS | SIFT_DERIVED_LOOKUP_STAMPS | SIFT_DERIVED_BATCH_CD);
+	out.link.flags &= ~(SIFT_DERIVED_RETAINED | SIFT_DERIVED_LOOKUP_REFS | SIFT_DERIVED_LOOKUP_STAMPS |
+						SIFT_DERIVED_BATCH_CD | SIFT_DERIVED_PAYLOAD_SLICE);
 	out.link.flags |= SIFT_DERIVED_BATCH_DV;
+	out.payload_slice = 0;
 	out.granule = run->out_gran;
 	in.part_gen = out.link.derived_gen = sift_manifest_new_gen(index, 1);
 	in.compress_sections = true;
@@ -516,12 +518,14 @@ relink_granules(Relation index, const SiftDerivedBase *base, const SiftPreaggInd
 					needs_remap = true;
 			}
 		}
-		is_subrange = slot_off != 0 || span != rec_span;
+		is_subrange = slot_off != 0 || span != rec_span ||
+			(sift_derived_is_slice(r) && g < sift_derived_slice_offset(r));
 		needs_dv_strip = r->link.src_dv_gen != 0 || r->link.src_ndead != 0 || (r->link.flags & SIFT_DERIVED_BATCH_CD) != 0;
 		if ((needs_remap || needs_dv_strip || is_subrange) && (r->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD))
 			return false;
 		any_rewrite |= needs_remap || needs_dv_strip || is_subrange;
-		runs[nruns++] = (GranRun) {.rec = *r, .src_idx = si, .out_gran = g, .slot_off = slot_off, .span = span,
+		runs[nruns++] = (GranRun) {.rec = *r, .src_idx = si, .out_gran = g,
+			.slot_off = sift_derived_payload_slot(r, sg), .span = span,
 			.needs_remap = needs_remap, .needs_dv_strip = needs_dv_strip, .is_subrange = is_subrange};
 		g += span;
 	}
@@ -543,7 +547,7 @@ relink_granules(Relation index, const SiftDerivedBase *base, const SiftPreaggInd
 			r.link.src_ndead = 0;
 			r.link.flags &= ~SIFT_DERIVED_RETAINED;
 			r.granule = runs[i].out_gran;
-			sift_derived_append(build, &r);
+			sift_derived_append_carried(build, &r);
 		}
 	}
 	return true;

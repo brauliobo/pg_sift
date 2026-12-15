@@ -388,7 +388,11 @@ retirement_diff(const SiftDerivedLedger *ledger, const SiftDerivedLedger *previo
 			i++;
 		}
 		if (i < ledger->n && next.link.src_gen == old.link.src_gen && next.link.derived_gen == old.link.derived_gen)
+		{
+			if (next.link.derived_gen && (sift_derived_is_slice(&old) || sift_derived_is_slice(&next)))
+				sift_bsort_put_raw(sort, next.link.derived_gen, &next.link.derived_gen, sizeof(uint64));
 			i++;
+		}
 		else if (old.link.derived_gen)
 			sift_bsort_put_raw(sort, old.link.derived_gen, &old.part, sizeof(old.part));
 		j++;
@@ -489,12 +493,12 @@ sift_derived_ledger_write_cost(Relation index, const SiftDerivedLedger *previous
 }
 
 static bool
-ledger_has_lookup_refs(const SiftDerivedLedger *ledger)
+ledger_has_flag(const SiftDerivedLedger *ledger, uint32 flag)
 {
 	if (ledger->output != NULL)
-		return ledger->output->lookup_refs;
+		return flag == SIFT_DERIVED_LOOKUP_REFS ? ledger->output->lookup_refs : ledger->output->has_slices;
 	for (int i = 0; i < ledger->n; i++)
-		if (ledger->records[i].link.flags & SIFT_DERIVED_LOOKUP_REFS)
+		if (ledger->records[i].link.flags & flag)
 			return true;
 	return false;
 }
@@ -545,7 +549,8 @@ sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const
 		SiftColMetaPageData *meta = SIFT_COL_META(page);
 
 		meta->common.compat_flags &= ~(SIFT_F21_PREAGG_GRANULE_DIR | SIFT_F23_DERIVED_DIR_V3 |
-									   SIFT_F21_PREAGG_GRANULE_RANGES | SIFT_F21_LOOKUP_REFS);
+									   SIFT_F21_PREAGG_GRANULE_RANGES | SIFT_F21_LOOKUP_REFS |
+									   SIFT_F24_DERIVED_PAYLOAD_SLICES);
 		if (v3)
 		{
 			meta->common.compat_flags |= SIFT_F23_DERIVED_DIR_V3;
@@ -556,8 +561,14 @@ sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const
 			meta->common.compat_flags |= SIFT_F21_PREAGG_GRANULE_DIR;
 		if (ledger->header.link_mode == SIFT_DERIVED_GRANULE_LINKS)
 			meta->common.compat_flags |= SIFT_F21_PREAGG_GRANULE_RANGES;
-		if (ledger_has_lookup_refs(ledger))
+		if (ledger_has_flag(ledger, SIFT_DERIVED_LOOKUP_REFS))
 			meta->common.compat_flags |= SIFT_F21_LOOKUP_REFS;
+		if (ledger_has_flag(ledger, SIFT_DERIVED_PAYLOAD_SLICE))
+		{
+			meta->common.compat_flags |= SIFT_F24_DERIVED_PAYLOAD_SLICES;
+			if (meta->common.format_minor < SIFT_F2_FMT_2_4)
+				meta->common.format_minor = SIFT_F2_FMT_2_4;
+		}
 		meta->common.ro_compat_flags |= SIFT_ROCOMPAT_PREAGG_EXTREMA;
 		meta->derived_link_blk = blk;
 		meta->nderived_links = ledger->n;
@@ -601,8 +612,24 @@ sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const
 	pfree(guard);
 }
 
-void
-sift_derived_append(SiftDerivedBuild *build, const SiftDerivedRecord *record)
+static bool
+track_payload_gen(SiftDerivedBuild *build, uint64 gen)
+{
+	if (gen == 0 || build->ledger.header.link_mode != SIFT_DERIVED_GRANULE_LINKS)
+		return true;
+	if (build->seen_payloads == NULL)
+	{
+		MemoryContext old = MemoryContextSwitchTo(build->guard.cx != NULL ? build->guard.cx : CurrentMemoryContext);
+
+		build->seen_payloads = palloc_object(SiftU64Set);
+		sift_u64set_init(build->seen_payloads, 16);
+		MemoryContextSwitchTo(old);
+	}
+	return sift_u64set_add(build->seen_payloads, gen);
+}
+
+static void
+append_record(SiftDerivedBuild *build, const SiftDerivedRecord *record, bool carried)
 {
 	SiftDerivedLedger *l = &build->ledger;
 	const int max_records = MaxAllocSize / sizeof(*record);
@@ -618,6 +645,7 @@ sift_derived_append(SiftDerivedBuild *build, const SiftDerivedRecord *record)
 			l->header.link_mode = SIFT_DERIVED_MULTI_GEN;
 		l->output->last_gen = record->link.src_gen;
 		l->output->lookup_refs |= (record->link.flags & SIFT_DERIVED_LOOKUP_REFS) != 0;
+		l->output->has_slices |= sift_derived_is_slice(record);
 		sift_derived_output_put(l->output, record);
 	}
 	else
@@ -643,7 +671,22 @@ sift_derived_append(SiftDerivedBuild *build, const SiftDerivedRecord *record)
 	else
 		for (int i = 0; i < lengthof(l->header.global_derived_bytes); i++)
 			l->header.global_derived_bytes[i] = record->part.nbytes >> (8 * i);
-	l->header.total_derived_bytes += record->part.nbytes;
+	if (track_payload_gen(build, record->link.derived_gen))
+		l->header.total_derived_bytes += record->part.nbytes;
+	if (!carried)
+		build->source_written_bytes += record->part.nbytes;
+}
+
+void
+sift_derived_append(SiftDerivedBuild *build, const SiftDerivedRecord *record)
+{
+	append_record(build, record, false);
+}
+
+void
+sift_derived_append_carried(SiftDerivedBuild *build, const SiftDerivedRecord *record)
+{
+	append_record(build, record, true);
 }
 
 bool
@@ -756,7 +799,7 @@ sift_derived_copy_granule_prefix(Relation index, const SiftDerivedOps *ops, cons
 		if (!ops->reuse_part(index, s, &item) ||
 			(ops->check_source != NULL && !ops->check_source(index, NULL, &item, previous->verdict)))
 			*stale = true;
-		sift_derived_append(build, &item);
+		sift_derived_append_carried(build, &item);
 		covered += sift_derived_granule_span(&item);
 	}
 	return true;
@@ -776,7 +819,7 @@ sift_derived_copy_granule_suffix(const SiftDerivedLedger *previous, uint64 src_g
 			continue;
 		if (item.granule != next_g)
 			break;
-		sift_derived_append(build, &item);
+		sift_derived_append_carried(build, &item);
 		next_g += sift_derived_granule_span(&item);
 	}
 }
@@ -789,7 +832,7 @@ sift_derived_carry_records(const SiftDerivedLedger *previous, const SiftDerivedS
 	SiftDerivedRecord item;
 
 	while (sift_derived_next_record(previous, s->part.part_gen, pos, &item))
-		sift_derived_append(build, &item);
+		sift_derived_append_carried(build, &item);
 	if (s->reuse)
 		sift_derived_progress_carried(build, s->part.nrows);
 }
@@ -801,7 +844,9 @@ sift_derived_finish_source(const SiftDerivedOps *ops, const SiftDerivedSourcePar
 						   bool merged, SiftDerivedResumeCursor *next_cursor, bool *yielded, bool *more)
 {
 	const uint64 delta_bytes = build->ledger.header.total_derived_bytes - before_bytes;
+	const uint64 delta_written = build->source_written_bytes;
 
+	build->source_written_bytes = 0;
 	if (merged)
 	{
 		SIFT_PREAGG_STAT_ADD(summary_only_compaction_merges, ops->kind == SIFT_AM_PREAGG);
@@ -810,13 +855,13 @@ sift_derived_finish_source(const SiftDerivedOps *ops, const SiftDerivedSourcePar
 	}
 	else
 		build->scanned_bytes += ops->kind != SIFT_AM_PREAGG ? s->part.nbytes :
-			(build->scanned_bytes == before_scanned && delta_bytes > 0 ? delta_bytes : 0);
+			(build->scanned_bytes == before_scanned && delta_written > 0 ? delta_written : 0);
 	if (merged && build->ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS)
 		build->reused_batches++;
 	else
 	{
 		build->rebuilt_batches++;
-		build->written_bytes += delta_bytes;
+		build->written_bytes += delta_written;
 	}
 	if (build->yielded)
 	{
@@ -930,8 +975,10 @@ sift_derived_retain_superseded(Relation base_rel, const SiftDerivedLedger *previ
 		else if (have_b)
 		{
 			sift_spool_write(merged, &b, sizeof(b));
-			cur->header.total_derived_bytes += b.part.nbytes;
+			if (track_payload_gen(build, b.link.derived_gen))
+				cur->header.total_derived_bytes += b.part.nbytes;
 			cur->output->lookup_refs |= (b.link.flags & SIFT_DERIVED_LOOKUP_REFS) != 0;
+			cur->output->has_slices |= sift_derived_is_slice(&b);
 			have_b = false;
 			out_n++;
 		}
@@ -941,57 +988,3 @@ sift_derived_retain_superseded(Relation base_rel, const SiftDerivedLedger *previ
 	cur->n = out_n;
 	sift_u64set_free(&retain);
 }
-
-
-#ifdef SIFT_TESTING
-PG_FUNCTION_INFO_V1(sift_test_derived_baseline);
-
-Datum
-sift_test_derived_baseline(PG_FUNCTION_ARGS)
-{
-	Relation index = index_open(sift_rel_must_exist(PG_GETARG_OID(0)), AccessShareLock);
-	bool guarded = sift_horizon_read_guard(index);
-	SiftColMetaPageData meta = sift_col_meta_read(index);
-	SiftDerivedLedger ledger;
-
-	sift_derived_ledger_read(index, &meta, &ledger, false);
-	sift_horizon_read_unguard(index, guarded);
-	index_close(index, AccessShareLock);
-	if (ledger.validated.count != 1 || !ledger.n)
-		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("expected one validated source")));
-	const SiftDerivedLinkEntry *link = &ledger.records[ledger.n - 1].link;
-	const SiftDerivedEpoch *epoch = ledger.epochs;
-
-	PG_RETURN_BOOL(link->src_gen == epoch->src_gen && link->src_ndead < epoch->ndead &&
-				   link->src_dv_gen <= epoch->dv_gen && ledger.validated.version > 0);
-}
-
-PG_FUNCTION_INFO_V1(sift_test_derived_format);
-
-Datum
-sift_test_derived_format(PG_FUNCTION_ARGS)
-{
-	const int legacy = PG_GETARG_INT32(1);
-	Relation index = index_open(sift_rel_must_exist(PG_GETARG_OID(0)), ShareUpdateExclusiveLock);
-	SiftColMetaPageData meta = sift_col_meta_read(index);
-	SiftDerivedLedger ledger;
-
-	if (index->rd_rel->relam != sift_catalog()->proj_am && index->rd_rel->relam != sift_catalog()->preagg_am)
-		ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE), errmsg("expected a projection or preaggregate")));
-	sift_derived_ledger_read(index, &meta, &ledger, false);
-	if (legacy)
-	{
-		SiftDerivedLedger next = ledger;
-		SiftUncommittedGuard guard;
-
-		next.legacy = legacy;
-		next.validated = (SiftDerivedWatermark) {0};
-		sift_uncommitted_guard_init(&guard, index);
-		sift_derived_ledger_write(index, &next, &ledger, &guard);
-		meta = sift_col_meta_read(index);
-		sift_derived_ledger_read(index, &meta, &ledger, false);
-	}
-	index_close(index, ShareUpdateExclusiveLock);
-	PG_RETURN_INT32(ledger.v3 ? 60 : ledger.keyed ? 22 : ledger.directory ? 21 : 20);
-}
-#endif

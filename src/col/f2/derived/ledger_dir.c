@@ -193,10 +193,13 @@ check_record(Relation index, const SiftDerivedLedger *ledger, const SiftDerivedR
 		(uint64) prev->granule + sift_derived_granule_span(prev) : 0;
 	const uint32 span = sift_derived_granule_span(r);
 	const bool single = (r->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD) != 0;
+	const bool slice = sift_derived_is_slice(r);
+	const uint32 slot_off = sift_derived_slice_offset(r);
 
 	if (ledger->header.link_mode != SIFT_DERIVED_GRANULE_LINKS)
 	{
-		if (r->link.src_gen == 0 || r->link.derived_gen != r->part.part_gen ||
+		if (slice || r->payload_slice != 0 ||
+			r->link.src_gen == 0 || r->link.derived_gen != r->part.part_gen ||
 			(prev != NULL && (sift_derived_record_cmp(ledger, prev, r) >= 0 ||
 			 (prev->link.src_gen == r->link.src_gen &&
 			  (!prev->link.derived_gen || ledger->header.link_mode == SIFT_DERIVED_PART_1TO1)))))
@@ -205,6 +208,9 @@ check_record(Relation index, const SiftDerivedLedger *ledger, const SiftDerivedR
 	}
 	if (r->link.src_gen == 0 || r->link.derived_gen != r->part.part_gen ||
 		(!single && !packed) || (single && r->link.derived_gen != 0 && r->part.ngranules != 1) ||
+		(!slice && r->payload_slice != 0) ||
+		(slice && (single || r->link.derived_gen == 0 || r->granule < slot_off ||
+				   (uint64) slot_off + span > r->part.ngranules)) ||
 		span == 0 || (!continuation && r->granule != granule) || (uint64) r->granule + span > PG_UINT32_MAX ||
 		(prev != NULL && sift_derived_record_cmp(ledger, prev, r) >= 0))
 		SIFT_CORRUPT(index, "An invalid record is in the preaggregate granule directory.");

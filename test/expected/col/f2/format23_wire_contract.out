@@ -29,7 +29,7 @@ AS 'pg_sift', 'sift_test_f23_part_meta' LANGUAGE C STRICT;
 SHOW sift.format_version;
  sift.format_version 
 ---------------------
- 2.3
+ 2.4
 (1 row)
 
 CREATE TABLE facts (
@@ -74,10 +74,10 @@ FROM unnest(ARRAY['facts_col', 'facts_preagg', 'facts_scope', 'facts_tbl']::regc
 ORDER BY 1;
       r       | fmt 
 --------------+-----
- facts_col    | 2.3
- facts_preagg | 2.3
- facts_scope  | 2.3
- facts_tbl    | 2.3
+ facts_col    | 2.4
+ facts_preagg | 2.4
+ facts_scope  | 2.4
+ facts_tbl    | 2.4
 (4 rows)
 
 SELECT relname, format_major, format_minor, format_note
@@ -89,8 +89,8 @@ FROM (
 ORDER BY 1;
    relname    | format_major | format_minor | format_note 
 --------------+--------------+--------------+-------------
- facts_preagg |            2 |            3 | Format 2.3
- facts_scope  |            2 |            3 | Format 2.3
+ facts_preagg |            2 |            4 | Format 2.4
+ facts_scope  |            2 |            4 | Format 2.4
 (2 rows)
 
 -- Part header version = 3, section_flags bit 8 (FORMAT21) + bit 12 (FORMAT23) set
@@ -110,17 +110,17 @@ FROM pg_temp.part_meta('facts_tbl');
  t         | t
 (1 row)
 
--- 2. Capability bits 25..36 accepted; bit 37 and minor 4 rejected
-SELECT sift._test_f2_upgrade_format('facts_col', 3, ((1::int8 << 37) - (1::int8 << 25))) AS caps_25_36_ok;
- caps_25_36_ok 
+-- 2. Capability bits 25..37 accepted; bit 38 and minor 5 rejected
+SELECT sift._test_f2_upgrade_format('facts_col', 4, ((1::int8 << 38) - (1::int8 << 25))) AS caps_25_37_ok;
+ caps_25_37_ok 
 ---------------
- 2.3
+ 2.4
 (1 row)
 
-SELECT sift._test_f2_upgrade_format('facts_col', 4, 0);
-ERROR:  sift: target format minor 4 exceeds supported 2.3
-SELECT sift._test_f2_upgrade_format('facts_col', 3, (1::int8 << 37));
-ERROR:  sift: unknown format capability bits 0x2000000000
+SELECT sift._test_f2_upgrade_format('facts_col', 5, 0);
+ERROR:  sift: target format minor 5 exceeds supported 2.4
+SELECT sift._test_f2_upgrade_format('facts_col', 4, (1::int8 << 38));
+ERROR:  sift: unknown format capability bits 0x4000000000
 -- 3. Explicit section tag registry
 SELECT
 	pg_temp.section_known(x'0105'::int4) AS tid_offsets_known,
@@ -170,9 +170,9 @@ FROM unnest(ARRAY['facts_col_20', 'facts_col_21', 'facts_col_22']::regclass[]) r
 ORDER BY 1;
       r       | fmt | rebuilt_f23 | check_errs 
 --------------+-----+-------------+------------
- facts_col_20 | 2.3 | t           |          0
- facts_col_21 | 2.3 | t           |          0
- facts_col_22 | 2.3 | t           |          0
+ facts_col_20 | 2.4 | t           |          0
+ facts_col_21 | 2.4 | t           |          0
+ facts_col_22 | 2.4 | t           |          0
 (3 rows)
 
 -- 5. variant_exact_mask + SiftVariantExcSummary.class_flags

@@ -177,6 +177,7 @@ TESTING_REGRESS += col/f2/r10_3_boundary
 TESTING_REGRESS += col/f2/r10_build_par_partial_workers
 TESTING_REGRESS += col/f2/r10_vacuum_analyze_leak
 TESTING_REGRESS += col/f2/rc9_bs_d_preagg_build
+TESTING_REGRESS += col/f2/rc9_dir_ab_payload_ledger
 TESTING_REGRESS += col/f2/rc9_dir_c_compact_subrange
 TESTING_REGRESS += col/f2/rc9_dir_def_health_scope_lookup
 TESTING_REGRESS += col/f2/rc9_dir_g_par_inc_refresh

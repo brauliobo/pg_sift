@@ -6,12 +6,16 @@
 
 #include "col/f2/compact/hybrid.h"
 #include "col/f2/del/delvec.h"
+#include "col/f2/derived/derived.h"
 #include "col/f2/part/format.h"
+#include "col/f2/preagg/am.h"
 #include "col/f2/preagg/build_read.h"
 #include "col/f2/preagg/cd_stamp.h"
+#include "col/f2/preagg/index_range.h"
 #include "col/f2/preagg/stats_test.h"
 #include "col/f2/store/schema.h"
 #include "col/granule/int.h"
+#include "core/memtrack.h"
 
 static bool *
 selected_rows(const SiftDerivedBase *base, const SiftDerivedPredicate *p, const SiftRowBuf *rb, bool *unknown)
@@ -375,4 +379,117 @@ sift_preagg_read_granule(const SiftPreaggPartInput *input, const SiftPreaggIndex
 	if (nrows_out != NULL)
 		*nrows_out = kept == 0 ? 0 : gd->nrows;
 	return true;
+}
+
+static bool
+batch_dv_cd_clean(Relation index, const SiftPreaggIndexSpec *spec, const SiftPreaggPartInput *input,
+				  const SiftGranuleDesc *dir, const SiftDictEnc *const *dicts,
+				  const SiftDerivedRecord *reuse, const SiftDv *prior_dv)
+{
+	const uint32 start = reuse->granule;
+	const uint32 span = sift_derived_granule_span(reuse);
+	const uint32 stop = start + span;
+	const bool	batch_dv = (reuse->link.flags & SIFT_DERIVED_BATCH_DV) != 0;
+	const uint32 pbase = start >= sift_derived_slice_offset(reuse) ? start - sift_derived_slice_offset(reuse) : 0;
+	SiftPart   *part = sift_part_open_desc(index, &reuse->part, SIFT_DERIVED_PART_ID);
+	const SiftDv *reuse_dv;
+
+	if (!sift_preagg_dicts_match(index, reuse, part, spec, dicts))
+		return false;
+	reuse_dv = batch_dv ?
+		sift_preagg_packed_dv(index, reuse, part, reuse->part.ngranules, reuse->part.nrows, dir + pbase) :
+		prior_dv;
+	if (!batch_dv && reuse_dv != NULL)
+		for (uint32 g = start; g < stop; g++)
+			if (sift_dv_granule(reuse_dv, g) != NULL && sift_dv_granule(reuse_dv, g)->ndead > 0)
+				return false;
+	for (uint32 g = start; g < stop; g++)
+		if (!sift_dv_granule_equal(reuse_dv, batch_dv ? sift_derived_payload_slot(reuse, g) : g, input->dv, g))
+			return false;
+	return sift_preagg_cd_record_current(index, input->base, spec, reuse, input->cd_map, start, span);
+}
+
+#define PUSH_ITEM(arr, n, cap, type, val) \
+	do { if ((n) == (cap)) { (cap) = Max((cap) * 2, 16); (arr) = (arr) ? repalloc_array((arr), type, (cap)) : palloc_array(type, (cap)); } (arr)[(n)++] = (val); } while (0)
+
+void
+sift_preagg_split_dirty_part(Relation index, const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec,
+							 const SiftDerivedSourcePart *source, int part_idx,
+							 const SiftDerivedLedger *previous, SiftPreaggSplitOut *out)
+{
+	const SiftPartDesc *desc = &source->part;
+	int			pos = previous != NULL ? sift_derived_lower(previous, desc->part_gen) : 0;
+	SiftDerivedRecord r;
+
+	if (previous == NULL || pos >= previous->n || sift_derived_get(previous, pos, &r)->link.src_gen != desc->part_gen)
+	{
+		PUSH_ITEM(out->dirty, out->ndirty, out->dirty_cap, SiftPreaggDirtyRange, ((SiftPreaggDirtyRange) {part_idx, 0, desc->ngranules, -1}));
+		return;
+	}
+	MemoryContext outer = CurrentMemoryContext;
+	MemoryContext tmp = sift_mem_allocset_create(outer, "sift preagg split dirty");
+
+	MemoryContextSwitchTo(tmp);
+	SiftPart   *part = sift_part_open_desc(base->rel, desc, source->part_id);
+	const SiftGranuleDesc *dir = sift_part_granule_dir(base->rel, part);
+	const SiftColRemap *remap = base->store->host->build_col_remap ? base->store->host->build_col_remap(base->store, base->rel, part, tmp) : NULL;
+	const SiftDictEnc **dicts = palloc0_array(const SiftDictEnc *, spec->plan.ncols);
+	SiftPreaggPartInput input = {.base = base, .part = part, .remap = remap};
+	const SiftDv *prior_dv = NULL;
+
+	if ((desc->flags & SIFT_PART_FLAG_DV_SETTLED) && desc->dv_blk != InvalidBlockNumber)
+	{
+		uint16	   *grows = palloc_array(uint16, Max(part->hdr.ngranules, 1));
+
+		for (uint32 g = 0; g < part->hdr.ngranules; g++) grows[g] = dir[g].nrows;
+		input.dv = sift_dv_read(base->rel, desc, source->part_id, grows);
+	}
+	if (r.link.derived_gen != 0 && !(r.link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_BATCH_DV)))
+		prior_dv = sift_preagg_packed_dv(index, &r, sift_part_open_desc(index, &r.part, SIFT_DERIVED_PART_ID), part->hdr.ngranules, part->hdr.nrows, dir);
+	for (int leaf = -1; (leaf = bms_next_member(spec->dict_leaves, leaf)) >= 0;)
+	{
+		const int	phys = remap ? remap->phys[leaf] : leaf;
+		if (phys >= 0 && !bms_is_member(leaf, spec->image_leaves))
+			dicts[leaf] = sift_preagg_index_dictionary(base->rel, part, phys);
+	}
+	uint32		covered = 0;
+
+	while (sift_derived_next_record(previous, desc->part_gen, &pos, &r))
+	{
+		const uint32 span = sift_derived_granule_span(&r);
+
+		if (r.granule > covered)
+		{
+			MemoryContextSwitchTo(outer);
+			PUSH_ITEM(out->dirty, out->ndirty, out->dirty_cap, SiftPreaggDirtyRange, ((SiftPreaggDirtyRange) {part_idx, covered, r.granule, -1}));
+			MemoryContextSwitchTo(tmp);
+		}
+		if (r.link.derived_gen != 0 && !(r.link.flags & SIFT_DERIVED_GRANULE_PAYLOAD) &&
+			r.granule + span <= desc->ngranules &&
+			batch_dv_cd_clean(index, spec, &input, dir, dicts, &r, prior_dv))
+		{
+			SiftDerivedRecord kept = r;
+			kept.link.flags = (r.link.flags & ~SIFT_DERIVED_UNSETTLED_DV) | SIFT_DERIVED_BATCH_DV;
+			MemoryContextSwitchTo(outer);
+			PUSH_ITEM(out->carried, out->ncarried, out->carried_cap, SiftDerivedRecord, kept);
+			MemoryContextSwitchTo(tmp);
+		}
+		else
+		{
+			int			prior_idx = -1;
+			MemoryContextSwitchTo(outer);
+			if (r.link.derived_gen != 0 && !(r.link.flags & SIFT_DERIVED_GRANULE_PAYLOAD))
+			{
+				prior_idx = out->npriors;
+				PUSH_ITEM(out->priors, out->npriors, out->priors_cap, SiftDerivedRecord, r);
+			}
+			PUSH_ITEM(out->dirty, out->ndirty, out->dirty_cap, SiftPreaggDirtyRange, ((SiftPreaggDirtyRange) {part_idx, r.granule, r.granule + span, prior_idx}));
+			MemoryContextSwitchTo(tmp);
+		}
+		covered = r.granule + span;
+	}
+	MemoryContextSwitchTo(outer);
+	if (covered < desc->ngranules)
+		PUSH_ITEM(out->dirty, out->ndirty, out->dirty_cap, SiftPreaggDirtyRange, ((SiftPreaggDirtyRange) {part_idx, covered, desc->ngranules, -1}));
+	MemoryContextDelete(tmp);
 }

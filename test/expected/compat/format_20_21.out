@@ -11,7 +11,7 @@ SET client_min_messages = warning;
 SHOW sift.format_version;
  sift.format_version 
 ---------------------
- 2.3
+ 2.4
 (1 row)
 
 CREATE FUNCTION f21_same(q text) RETURNS text LANGUAGE plpgsql AS $$
@@ -136,8 +136,8 @@ SELECT sift._test_f2_upgrade_format('f20_facts_col', 0, 0) AS col_no_downgrade;
 (1 row)
 
 -- Reject unknown capability bit and future minor
-SELECT sift._test_f2_upgrade_format('f20_facts_col', 4, 0);
-ERROR:  sift: target format minor 4 exceeds supported 2.3
+SELECT sift._test_f2_upgrade_format('f20_facts_col', 5, 0);
+ERROR:  sift: target format minor 5 exceeds supported 2.4
 SELECT sift._test_f2_upgrade_format('f20_facts_col', 1, (1::int8 << 60));
 ERROR:  sift: unknown format capability bits 0x1000000000000000
 -- Append new batches under 2.1 so new flushed parts have hdr_version = 2 alongside existing hdr_version = 1 parts
@@ -270,7 +270,7 @@ SELECT sift.promote('f21_tbl') >= 0 AS f21_promoted;
 SELECT major, minor FROM sift.index_format('f21_tbl');
  major | minor 
 -------+-------
-     2 |     3
+     2 |     4
 (1 row)
 
 SELECT count(*) > 0 AS f21_has_parts, bool_and(hdr_version = 3 AND desc_f21) AS f21_all_21
@@ -319,7 +319,7 @@ ORDER BY 1;
 ---------------+-----+----------------
  f20_facts_col | 2.2 | f
  f20_tbl       | 2.2 | f
- f21_tbl       | 2.3 | t
+ f21_tbl       | 2.4 | t
 (3 rows)
 
 DROP TABLE f21_tbl, f20_docs, f20_tbl, f20_facts, f20_groups CASCADE;
