@@ -377,7 +377,6 @@ sift_derived_status(StatusRow *row, Relation heap, Relation base, Relation index
 	}
 	else
 	{
-		put_text(row, ST_FORMAT_NOTE, psprintf("Format %u.%u derived index", meta.common.format_major, meta.common.format_minor));
 		put_text(row, ST_STATE, meta.failures_consec > 0 &&
 			(ctx.state == SIFT_DERIVED_READY || ctx.state == SIFT_DERIVED_BUILDING) ? "failing" : names[ctx.state]);
 	}

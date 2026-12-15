@@ -258,6 +258,10 @@ SELECT $$doc.bands: device_id -> rc_devices(device_id, dtype) | rc_band_map(dtyp
 CREATE INDEX rc_list_single ON rc_ticks USING sift_preagg (device_id, tick)
     WITH (base = 'rc_ticks_col', unnest = 'doc.bands[]', list_lookup = :'lk',
           dims = 'band', measures = 'avg(level), per_fact', granularity = 'granule');
+-- Build pair and redund in one REPEATABLE READ transaction so both stamp the
+-- same snapshot xmin in SiftDerivedListHdr (otherwise a 1-XID header diff can
+-- shift compressed SEC_DERIVED_LIST size across an 8-byte alignment boundary).
+BEGIN ISOLATION LEVEL REPEATABLE READ;
 CREATE INDEX rc_list_pair ON rc_ticks USING sift_preagg (device_id, tick)
     WITH (base = 'rc_ticks_col', unnest = 'doc.bands[]', list_lookup = :'lk',
           dims = 'band, subband', measures = 'avg(level), per_fact', granularity = 'granule');
@@ -266,6 +270,7 @@ CREATE INDEX rc_list_redund ON rc_ticks USING sift_preagg (device_id, tick)
           dims = 'band, subband',
           measures = 'avg(level), sum(level), count(level), min(level), max(level), per_fact',
           granularity = 'granule');
+COMMIT;
 CREATE INDEX rc_list_bkt ON rc_ticks USING sift_preagg (device_id, tick)
     WITH (base = 'rc_ticks_col', unnest = 'doc.bands[]', list_lookup = :'lk',
           dims = 'band, subband', measures = 'avg(level), buckets(level, 10, 30), per_fact',
