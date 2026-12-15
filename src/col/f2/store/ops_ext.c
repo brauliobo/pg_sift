@@ -203,10 +203,14 @@ cube_matches_unnest(Relation rel, const SiftF2Store *st, const int16 *phys, cons
 	for (int i = 0; i < spec->nkeys; i++)
 		if (sift_agg_key_bin(spec, i) != NULL)
 		{
+			const SiftAggBin *bin = sift_agg_key_bin(spec, i);
 			const int	raw_leaf = spec_col_leaf(st, &spec->key[i]);
 			const int	leaf = phys_leaf(st, phys, raw_leaf);
+			const SiftF2GranOffer offer = {.schema = st->schema};
 
-			if (leaf < 0 || (sift_agg_preagg_find_dim_kind(cd, leaf, SIFT_PDIM_MONTH) < 0 && !is_sort_key_leaf(st, raw_leaf)))
+			if (leaf < 0 ||
+				(sift_agg_preagg_find_cal_dim(&offer, cd, raw_leaf, leaf, bin->stride_us, bin->origin, bin->date_source) < 0 &&
+				 !is_sort_key_leaf(st, raw_leaf)))
 				return false;
 		}
 	for (int j = 0; j < spec->naggs; j++)

@@ -28,6 +28,7 @@ typedef struct PreaggDeclaration
 {
 	SiftPreaggPathSpec paths;
 	SiftPreaggPathMeasure measures[SIFT_PREAGG_MAX_MEAS];
+	Node       *filter_expr[SIFT_PREAGG_MAX_MEAS];
 	const char *dims[SIFT_PREAGG_MAX_DIMS];
 	List       *filters;
 } PreaggDeclaration;
@@ -137,9 +138,15 @@ read_measure(PreaggDeclaration *d, Node *node)
 		return false;
 	f = castNode(FuncCall, node);
 	name = call_name(f);
-	if (f->over != NULL || f->agg_order != NIL || f->func_variadic || f->agg_within_group ||
-		filter_columns(f->agg_filter, &d->filters))
+	if (f->over != NULL || f->agg_order != NIL || f->func_variadic || f->agg_within_group)
 		return false;
+	if (f->agg_filter != NULL)
+	{
+		List	   *tmp = NIL;
+
+		if (filter_columns(f->agg_filter, &tmp))
+			return false;
+	}
 	if (strcmp(name, "buckets") == 0)
 		return read_buckets(d, f);
 	if (f->agg_star)
@@ -171,6 +178,7 @@ read_measure(PreaggDeclaration *d, Node *node)
 	}
 	if (strcmp(names[fn], name) != 0)
 		return false;
+	d->filter_expr[d->paths.nmeasures] = f->agg_filter;
 	d->measures[d->paths.nmeasures++] = (SiftPreaggPathMeasure) {.name = leaf,.fn = fn,.fact = fact};
 	return true;
 }
@@ -796,6 +804,36 @@ preagg_spec(Relation heap, Relation index, const SiftDerivedBase *base, SiftPrea
 			return "Too many dimensions.";
 	}
 	nbase_dims = c->ndims;
+	for (int m = 0; m < d.paths.nmeasures; m++)
+	{
+		SiftPreaggCondPred cp;
+		const SiftPreaggMeasureFn fn = d.measures[m].fn;
+		const int	mleaf = fn == SPM_COUNT_STAR ? SIFT_PREAGG_COND_COUNT_STAR : paths.measure[m];
+		const SiftPreaggMeasKind mkind = fn == SPM_COUNT_STAR ? 0 : measure_kind(&schema->cols[mleaf]);
+
+		if (d.filter_expr[m] == NULL)
+			continue;
+		if (paths.group < 0 && fn != SPM_COUNT_DISTINCT &&
+			(fn == SPM_COUNT_STAR || mkind != 0) &&
+			sift_preagg_cond_parse_raw(d.filter_expr[m], heap, base->leaf, schema, &cp))
+		{
+			if (sift_preagg_cond_find_stream(s->cond_streams, s->ncond_streams, &cp, mleaf, fn == SPM_COUNT_STAR) < 0 &&
+				s->ncond_streams < SIFT_PREAGG_COND_MAX_STREAMS)
+			{
+				s->cond_streams[s->ncond_streams++] = (SiftPreaggCondStreamDesc) {
+					.pred = cp, .meas_leaf = (uint16) mleaf, .meas_kind = (uint8) mkind
+				};
+				for (uint8 t = 0; t < cp.nterms; t++)
+					s->input_leaves = bms_add_member(s->input_leaves, cp.terms[t].leaf);
+				if (fn != SPM_COUNT_STAR)
+					s->input_leaves = bms_add_member(s->input_leaves, mleaf);
+				continue;
+			}
+			if (sift_preagg_cond_find_stream(s->cond_streams, s->ncond_streams, &cp, mleaf, fn == SPM_COUNT_STAR) >= 0)
+				continue;
+		}
+		(void) filter_columns(d.filter_expr[m], &d.filters);
+	}
 	foreach_ptr(const char, name, d.filters)
 	{
 		AttrNumber  att = get_attnum(RelationGetRelid(heap), name);

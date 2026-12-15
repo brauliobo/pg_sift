@@ -336,9 +336,10 @@ cal_dim_rank(SiftPreaggDimKind kind)
 	}
 }
 
-static int
-find_cal_dim(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, int raw_leaf, int phys_leaf,
-			 int64 target_stride, bool date_source)
+int
+sift_agg_preagg_find_cal_dim(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
+							 int raw_leaf, int phys_leaf,
+							 int64 target_stride, int64 origin, bool date_source)
 {
 	int			best = -1,
 				best_rank = 99;
@@ -363,13 +364,14 @@ find_cal_dim(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, int raw_lea
 				ok = true;
 		}
 		else if (kind == SIFT_PDIM_MONTH)
-			ok = date_source && sift_preagg_trunc_refines(SIFT_DATEBIN_MONTH, target_stride);
+			ok = date_source && origin == 0 && sift_preagg_trunc_refines(SIFT_DATEBIN_MONTH, target_stride);
 		else
 		{
 			const int64 stride = sift_preagg_trunc_stride(kind);
 
 			ok = stride != 0 && sift_preagg_trunc_is_date(kind) == date_source &&
-				sift_preagg_trunc_refines(stride, target_stride);
+				sift_preagg_trunc_refines(stride, target_stride) &&
+				(origin == 0 || (stride > 0 && target_stride > 0 && origin % stride == 0));
 		}
 		if (ok)
 		{
@@ -438,15 +440,15 @@ sift_agg_preagg_elem_bind_cube(const SiftF2GranOffer *o, const SiftPreaggCubeDes
 			*score_io += (preds[k].op == SIFT_COLOP_ISNULL || preds[k].op == SIFT_COLOP_NOTNULL) ? 200 : 1000;
 	}
 	eb->range_month_dim = range_leaf >= 0 ?
-		find_cal_dim(o, cd, range_leaf, sift_f2_offer_leaf(o, range_leaf), SIFT_DATEBIN_MONTH, true) : -1;
+		sift_agg_preagg_find_cal_dim(o, cd, range_leaf, sift_f2_offer_leaf(o, range_leaf), SIFT_DATEBIN_MONTH, 0, true) : -1;
 	if (range_leaf >= 0 && eb->range_month_dim < 0)
 		*score_io += 50;
 	eb->month_key_dim = month_leaf >= 0 ?
-		find_cal_dim(o, cd, month_leaf, sift_f2_offer_leaf(o, month_leaf), target_stride, date_source) : -1;
+		sift_agg_preagg_find_cal_dim(o, cd, month_leaf, sift_f2_offer_leaf(o, month_leaf), target_stride, 0, date_source) : -1;
 	if (month_leaf >= 0 && eb->month_key_dim < 0)
 		*score_io += 50;
 	eb->vq_month_dim = (eb->vq != NULL && !eb->vq->always_true && !eb->vq_implied && eb->vq->vartype == DATEOID) ?
-		find_cal_dim(o, cd, -1, eb->vq->leaf, SIFT_DATEBIN_MONTH, true) : -1;
+		sift_agg_preagg_find_cal_dim(o, cd, -1, eb->vq->leaf, SIFT_DATEBIN_MONTH, 0, true) : -1;
 	if (eb->vq != NULL && !eb->vq->always_true && !eb->vq_implied && eb->vq_month_dim < 0)
 		*score_io += 50;
 }

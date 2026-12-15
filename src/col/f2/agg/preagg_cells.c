@@ -95,7 +95,7 @@ line_acc(const AggBind *b, const SiftPreaggMeasure *pm, AggAcc *out)
 /* The states of the aggregates of a cell; false when one of them is not the cell's (a line that may leave its type, a float sum that left its range: the rows of a FILTER may not reach it) */
 static bool
 cell_acc(const PartBind *pb, const SiftAggSpec *spec, const SiftPreaggCubeDesc *cd,
-		 const SiftPreaggGran *gran, const SiftPreaggGroupHdr *grp, AggAcc *out)
+		 const SiftPreaggGran *gran, uint32 cell_idx, const SiftPreaggGroupHdr *grp, AggAcc *out)
 {
 	for (int j = 0; j < spec->naggs; j++)
 	{
@@ -149,6 +149,24 @@ cell_acc(const PartBind *pb, const SiftAggSpec *spec, const SiftPreaggCubeDesc *
 						if (!sift_preagg_sketch_merge(&state, sk, blob, ref->len, CurrentMemoryContext))
 							return false;
 						out[j] = (AggAcc) {.n = AGGGEN_INIT,.v0 = PointerGetDatum(state.hll)};
+					}
+					break;
+				}
+			case ASRC_COND_STREAM:
+				{
+					const SiftPreaggCondEntry *ce = sift_preagg_cond_lookup(pb->cond, (uint16) pb->cube,
+																			gran->granule, cell_idx, (uint16) b->idx);
+
+					if (ce != NULL)
+					{
+						if (spec->agg[j].kind == SAGG_COUNT_STAR)
+							out[j].n = ce->row_count;
+						else
+						{
+							if (float_sum_lost(&spec->agg[j], &ce->meas))
+								return false;
+							sift_agg_preagg_meas_acc(&spec->agg[j], &ce->meas, &out[j]);
+						}
 					}
 					break;
 				}
@@ -216,6 +234,8 @@ kb_put(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggGroupHdr *grp)
 				((uint32 *) kb->data[i])[r] = sift_granule_dict_code(grp->keys[d], &pb->dict[d].d);
 			else if (pa->key_type[i] == SVEC_UUID || pa->key_type[i] == SVEC_STRVIEW)
 				put_image(&kb->vec[i], &pb->dict[d], grp->keys[d], r);
+			else if (pa->bin_out[i] != NULL && pb->pp->cube[pb->cube].dim_kind[d] == SIFT_PDIM_MONTH)
+				((int64 *) kb->data[i])[r] = sift_pag_month_first_day((int32) grp->keys[d]);
 			else
 				((int64 *) kb->data[i])[r] = grp->keys[d];
 		}
@@ -225,7 +245,7 @@ kb_put(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggGroupHdr *grp)
 			kb->valid[i][r >> 6] |= UINT64CONST(1) << (r & 63);
 		kb->any_null[i] |= null;
 	}
-	if (pa->fc != NULL)
+	if (pa->fc != NULL && !pb->all_filters_cond)
 		sift_agg_preagg_fcols_put(pa->fc, pb, grp, r);
 }
 
@@ -347,7 +367,7 @@ merge_dist(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggCubeDesc *cd, 
 static void
 cells_flush(SiftAggPreagg *pa, const PartBind *pb, const AggAcc *acc)
 {
-	sift_agg_preagg_cells_to(pa->group, pa->fc, kb_finish(pa, pb), acc, (uint16) pa->kb->n);
+	sift_agg_preagg_cells_to(pa->group, pb->all_filters_cond ? NULL : pa->fc, kb_finish(pa, pb), acc, (uint16) pa->kb->n);
 	kb_reset(pa, pb);
 }
 
@@ -578,18 +598,16 @@ sift_agg_preagg_fold_cells(SiftAggPreagg *pa, const PartBind *pb, const SiftF2Gr
 		CHECK_FOR_INTERRUPTS();
 		if (grp->row_count == 0 || !sift_agg_preagg_cell_passes(pb, cd, o, grp))
 			continue;
-		if (pa->spec->scope_weights != NULL)
+		if (pb->scope.mode != SIFT_PSCOPE_NONE)
 		{
-			mult = sift_agg_preagg_scope_cell_weight(pa->spec->scope_weights, cd, pb->dict, pb->scope_dim, grp);
+			mult = sift_agg_preagg_scope_cell_mult(&pb->scope, cd, pb->dict, grp);
 			if (mult == 0)
 				continue;
 		}
-		if (!cell_acc(pb, pa->spec, cd, gran, grp, &acc[ncells * naggs]))
+		if (!cell_acc(pb, pa->spec, cd, gran, c, grp, &acc[ncells * naggs]))
 			return false;
-		if (mult > 1)
-			for (int j = 0; j < naggs; j++)
-				if (!sift_agg_scope_scale_acc(&pa->spec->agg[j], &acc[ncells * naggs + j], mult))
-					return false;
+		if (!sift_agg_preagg_scope_scale_cell(&pb->scope, pa->spec, &acc[ncells * naggs], mult))
+			return false;
 		cells[ncells++] = (int) c;
 	}
 	if (pa->spec->ext != NULL)

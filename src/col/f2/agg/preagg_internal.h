@@ -9,8 +9,11 @@
 #include "agg/scope/scope.h"
 #include "agg/star/run.h"
 #include "col/f2/agg/preagg.h"
+#include "col/f2/agg/preagg_scope.h"
 #include "col/f2/agg/preagg_source.h"
+#include "col/f2/preagg/cond_stream.h"
 #include "col/f2/preagg/delta.h"
+#include "col/f2/preagg/family_meta.h"
 #include "col/f2/preagg/am.h"
 
 typedef enum AggSrc
@@ -21,6 +24,7 @@ typedef enum AggSrc
 	ASRC_DIST,					/* count(DISTINCT col): the set of the cube */
 	ASRC_HLL,
 	ASRC_DIM_DIST,				/* count(DISTINCT dimension): the key of each cell */
+	ASRC_COND_STREAM,			/* FILTER (WHERE ...): sparse conditional state stream */
 	ASRC_NONE					/* GROUPING(..): the set a group is of tells it, not the cells */
 } AggSrc;
 
@@ -83,7 +87,12 @@ typedef struct PartBind
 	SiftPreaggReads reads;		/* what the aggregates read of the measures */
 	bool		has_dist;
 	int			map_dim;
-	int			scope_dim;
+	SiftPreaggScopeBind scope;
+	SiftPreaggFamilyMeta family_meta;
+	const SiftPreaggCondStreamDesc *cond_streams;
+	int			ncond_streams;
+	SiftPreaggCondPart *cond;
+	bool		all_filters_cond;
 	const SiftVariantExcSummary *exc;
 	int			nexc;
 } PartBind;

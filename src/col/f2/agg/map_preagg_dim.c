@@ -544,10 +544,8 @@ sift_agg_map_dim_bind_cube(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, 
 			d = sift_agg_preagg_find_dim_kind(cd, phys, SIFT_PDIM_DATE_DAY);
 		if (d < 0 && dc->req[i].month_inv)
 		{
-			d = sift_agg_preagg_find_dim_kind(cd, phys, SIFT_PDIM_MONTH);
-			if (d < 0)
-				d = sift_agg_preagg_find_dim_kind(cd, phys, SIFT_PDIM_DATE_MONTH);
-			is_month = d >= 0;
+			d = sift_agg_preagg_find_cal_dim(o, cd, raw, phys, SIFT_DATEBIN_MONTH, 0, true);
+			is_month = d >= 0 && (cd->dim_kind[d] == SIFT_PDIM_MONTH || cd->dim_kind[d] == SIFT_PDIM_DATE_MONTH);
 		}
 		db->req[i] = (MapReqBind) {.dim = d,.phys_leaf = phys,.is_month = is_month};
 		if (d >= 0)

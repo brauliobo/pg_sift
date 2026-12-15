@@ -10,6 +10,7 @@
 #include "agg/unnest/cells.h"
 #include "col/f2/agg/map_preagg.h"
 #include "col/f2/agg/preagg_internal.h"
+#include "col/f2/agg/preagg_scope.h"
 #include "col/f2/agg/preagg_source.h"
 #include "col/f2/agg/preagg_dist.h"
 #include "col/f2/agg/preagg_elem.h"
@@ -119,7 +120,7 @@ typedef struct MapBind
 	int			cube;
 	int			nn_dim;
 	int			nn_meas;
-	int			scope_dim;		/* dimension of scope_weights->col, -1: none */
+	SiftPreaggScopeBind scope;	/* common scope composition binding */
 	int			key_dim;		/* dimension of #key (elem col 0), -1: none */
 	int			cdim[SIFT_AGG_XELEM_COLS];	/* of each element column the statement reads as a dimension, the dimension of the cube */
 	int		   *meas;			/* of each aggregate the measure of the cube it reads, MAP_ROWS_ONLY, MAP_ROWS_COUNT, MAP_DIST_ONLY, MAP_DIM_COUNT or MAP_BIN_COUNT */

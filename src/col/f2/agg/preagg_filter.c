@@ -35,7 +35,7 @@ fcol_dim(const SiftAggSpec *spec, const SiftAggCol *c)
 {
 	const SiftAggClass cls = sift_agg_class(c->typid);
 	const bool	scalar_ok = (cls == SAGG_C_I32 || (cls == SAGG_C_I64 && c->typid != NUMERICOID) ||
-							 cls == SAGG_C_BOOL || cls == SAGG_C_TEXT);
+							 cls == SAGG_C_F64 || cls == SAGG_C_BOOL || cls == SAGG_C_TEXT);
 
 	if (c->derive != 0)
 		return false;

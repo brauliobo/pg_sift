@@ -2,6 +2,7 @@
 #define SIFT_PREAGG_AM_H
 
 #include "col/f2/derived/derived.h"
+#include "col/f2/preagg/cond_stream.h"
 #include "col/f2/preagg/merge.h"
 #include "col/f2/lookup/decl.h"
 
@@ -38,6 +39,8 @@ typedef struct SiftPreaggIndexSpec
 	uint64      att_bloom;
 	bool        has_non_invertible;
 	SiftListLookupSource lookup;
+	int         ncond_streams;
+	SiftPreaggCondStreamDesc cond_streams[SIFT_PREAGG_COND_MAX_STREAMS];
 } SiftPreaggIndexSpec;
 
 typedef struct SiftPreaggDvGran

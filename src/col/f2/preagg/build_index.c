@@ -19,6 +19,7 @@
 #include "col/f2/preagg/build_stream.h"
 #include "col/f2/preagg/cd_stamp.h"
 #include "col/f2/preagg/delta.h"
+#include "col/f2/preagg/family_meta.h"
 #include "col/f2/preagg/image.h"
 #include "col/f2/preagg/index_range.h"
 #include "col/f2/preagg/stats_test.h"
@@ -251,7 +252,7 @@ write_cube(Relation index, const SiftPreaggIndexSpec *spec, const SiftPreaggPart
 		   const SiftPartDesc *desc, SiftDerivedRecord record, uint32 ng, uint64 rows, SiftDerivedBuild *build)
 {
 	const bool by_granule = spec->granularity == SIFT_PREAGG_GRANULE;
-	SiftSecInput sections[7] = {sec};
+	SiftSecInput sections[9] = {sec};
 	SiftPartIn in = {.part_id = SIFT_DERIVED_PART_ID, .level = desc->level, .ncols = spec->plan.ncols, .nrows = rows,
 		.ngranules = !by_granule && sec.tag == SEC_PREAGG ? 1 : ng, .sections = sections, .nsections = 1,
 		.granule_rows = input->part->hdr.granule_rows, .inline_extent_cap = -1};
@@ -315,6 +316,7 @@ write_cube(Relation index, const SiftPreaggIndexSpec *spec, const SiftPreaggPart
 			if (dv.data != NULL)
 				sections[in.nsections++] = dv;
 		}
+		sift_preagg_f24_append_sections(index, spec, input, dicts, dir, &sec, record.link.flags, record.granule, ng, sections, &in.nsections, lengthof(sections));
 		write_payload(index, &in, &record, build);
 		if (partials.tag == SEC_LOOKUP_DEPS && partials.data != NULL)
 			sift_lookup_deps_note_written(index, (((const SiftLookupDepsHdr *) partials.data)->flags & SIFT_LDEP_HDR_HAS_RDEP) != 0);
@@ -687,7 +689,7 @@ try_fold_dv_delta(Relation heap, Relation index, const SiftDerivedBase *base, co
 	uint64		fold_rows = 0;
 	bool		ok = false;
 
-	if (!dv_settled || part->ndead == 0 || old == NULL || old->link.derived_gen == 0 ||
+	if (spec->ncond_streams > 0 || !dv_settled || part->ndead == 0 || old == NULL || old->link.derived_gen == 0 ||
 		(old->link.flags & (SIFT_DERIVED_HAS_WHERE_EXC | SIFT_DERIVED_BASE_DICT_REF | SIFT_DERIVED_UNSETTLED_DV)))
 		return false;
 	if (old->link.src_dv_gen == 0 && old->link.src_ndead != 0)

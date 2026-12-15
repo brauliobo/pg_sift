@@ -26,6 +26,7 @@
 #include "agg/stats.h"
 #include "agg/vexpr/str.h"
 #include "col/f2/agg/colstat.h"
+#include "col/f2/agg/preagg_dist.h"
 #include "col/f2/agg/preagg_internal.h"
 #include "col/f2/agg/preagg_lattice.h"
 #include "col/f2/agg/totals.h"
@@ -245,10 +246,39 @@ path_measure(const SiftAggCol *arg, const SiftColDef *d)
 		  (arg->typid == INT2OID || arg->typid == INT4OID || arg->typid == INT8OID || (arg->typid == NUMERICOID && arg->scale == 0))));
 }
 
+static bool
+bind_cond_agg(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const PartBind *pb, int j, AggBind *out)
+{
+	const SiftAggCall *a = &pa->spec->agg[j];
+	const int	today = pa->agg_leaf[j];
+	const int	leaf = today < 0 ? today : sift_f2_offer_leaf(o, today);
+	const bool	is_count_star = a->kind == SAGG_COUNT_STAR;
+	SiftPreaggCondPred pred;
+	int			stream_idx;
+
+	if (a->fclause <= 0 || pb->cond_streams == NULL || pb->ncond_streams == 0)
+		return false;
+	if (!is_count_star &&
+		(a->kind != SAGG_COUNT && a->kind != SAGG_SUM && a->kind != SAGG_AVG &&
+		 a->kind != SAGG_MIN && a->kind != SAGG_MAX))
+		return false;
+	if (!is_count_star && (leaf < 0 || a->arg.jleaf > 0 || a->arg.derive != 0))
+		return false;
+	if (!sift_preagg_cond_parse_expr((const List *) list_nth(pa->spec->filter, a->fclause - 1),
+									 o->schema, pa->first, o->phys, &pred))
+		return false;
+	stream_idx = sift_preagg_cond_find_stream(pb->cond_streams, pb->ncond_streams,
+											  &pred, leaf, is_count_star);
+	if (stream_idx < 0)
+		return false;
+	*out = (AggBind) {.src = ASRC_COND_STREAM, .idx = stream_idx, .leaf = leaf};
+	return true;
+}
+
 /* Where the aggregate is in the cube: false when it is not */
 static bool
 bind_agg(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
-		 const SiftPreaggSketchSpec *sketches, int j, AggBind *out)
+		 const SiftPreaggSketchSpec *sketches, const PartBind *pb, int j, AggBind *out)
 {
 	const SiftColSchema *schema = o->schema;
 	const SiftAggCall *a = &pa->spec->agg[j];
@@ -262,6 +292,8 @@ bind_agg(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftPreaggCube
 	const SiftColDef *d = today >= 0 ? &schema->cols[today] : NULL;
 	int			m;
 
+	if (!elements && bind_cond_agg(pa, o, pb, j, out))
+		return true;
 	if (a->kind == SAGG_GROUPING)
 		*out = (AggBind) {ASRC_NONE, 0, -1};
 	else if (a->kind == SAGG_COUNT_STAR)
@@ -322,20 +354,11 @@ bind_agg(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftPreaggCube
 }
 
 static int
-find_bin_dim(const SiftPreaggCubeDesc *cd, int leaf, const SiftAggBin *bin)
+find_bin_dim(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, int raw_leaf, int phys_leaf, const SiftAggBin *bin)
 {
-	if (bin != NULL && bin->status == SDB_OK)
-		for (int d = 0; d < cd->ndims; d++)
-		{
-			const SiftPreaggDimKind kind = cd->dim_kind[d];
-			const int64 stride = sift_preagg_trunc_stride(kind);
-
-			if (cd->dim_leaf[d] == leaf && stride != 0 && sift_preagg_trunc_is_date(kind) == bin->date_source &&
-				sift_preagg_trunc_refines(stride, bin->stride_us) &&
-				(bin->origin == 0 || (stride > 0 && bin->stride_us > 0 && bin->origin % stride == 0)))
-				return d;
-		}
-	return -1;
+	if (bin == NULL || bin->status != SDB_OK)
+		return -1;
+	return sift_agg_preagg_find_cal_dim(o, cd, raw_leaf, phys_leaf, bin->stride_us, bin->origin, bin->date_source);
 }
 
 /* How well the cube holds the statement: lower is better, -1 when it does not */
@@ -345,20 +368,16 @@ bind_cube(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftPreaggCub
 {
 	const SiftColSchema *schema = o->schema;
 	int			preds;
+	int			nfiltered = 0;
+	int			ncond_bound = 0;
 
 	pb->map_dim = -1;
-	pb->scope_dim = -1;
-	if (pa->spec->scope_weights != NULL)
+	pb->all_filters_cond = false;
 	{
-		const int	att = pa->spec->scope_weights->col.attno;
-		const int	fleaf = att > 0 ? pa->first[att] : -1;
-		const SiftColDef *sd = fleaf >= 0 && fleaf < schema->ncols ? &schema->cols[fleaf] : NULL;
-		const int	sleaf = sd != NULL ? sift_f2_offer_leaf(o, fleaf) : -1;
-		const SiftPreaggDimKind skind = sd != NULL ? sift_preagg_dimension_kind(sd) : 0;
+		const int	satt = pa->spec->scope_weights != NULL ? pa->spec->scope_weights->col.attno : 0;
+		const int	sleaf = satt > 0 ? pa->first[satt] : -1;
 
-		if (sd == NULL || !sift_agg_preagg_row_dim(sd) ||
-			(skind != SIFT_PDIM_INT64 && skind != SIFT_PDIM_DICT32) ||
-			(pb->scope_dim = find_dim(cd, sleaf, skind)) < 0)
+		if (!sift_agg_preagg_scope_bind(pa->spec->scope_weights, o, cd, sleaf, &pb->scope))
 			return -1;
 	}
 	for (int i = 0; i < pa->spec->nkeys; i++)
@@ -382,7 +401,7 @@ bind_cube(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftPreaggCub
 
 		pb->key_dim[i] = find_dim(cd, leaf, kind);
 		if (pb->key_dim[i] < 0)
-			pb->key_dim[i] = find_bin_dim(cd, leaf, bin);
+			pb->key_dim[i] = find_bin_dim(o, cd, pa->key_leaf[i], leaf, bin);
 		if (pb->key_dim[i] < 0 || !sift_agg_preagg_row_dim(d) ||
 			(key->typid == NUMERICOID && (d->type != SIFT_COLT_NUMERIC || kind != SIFT_PDIM_INT64 ||
 										(key->scale != SIFT_AGG_SCALE_DATUM && key->scale != d->scale))) ||
@@ -416,8 +435,14 @@ bind_cube(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftPreaggCub
 	{
 		const SiftAggCall *a = &pa->spec->agg[j];
 
-		if (!bind_agg(pa, o, cd, sketches, j, &pb->agg[j]))
+		if (!bind_agg(pa, o, cd, sketches, pb, j, &pb->agg[j]))
 			return -1;
+		if (a->fclause > 0)
+		{
+			nfiltered++;
+			if (pb->agg[j].src == ASRC_COND_STREAM)
+				ncond_bound++;
+		}
 		pb->has_dist |= pb->agg[j].src == ASRC_DIST || pb->agg[j].src == ASRC_DIM_DIST;
 		if (pb->agg[j].src == ASRC_DIST)
 			pb->reads.dist |= UINT32_C(1) << pb->agg[j].idx;
@@ -433,7 +458,8 @@ bind_cube(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftPreaggCub
 	}
 	if ((cd->flags & SIFT_PCUBE_ELEMENTS) && !sift_agg_preagg_bind_map(pa->spec, pa->agg_leaf, o, cd, pb))
 		return -1;
-	if (!sift_agg_preagg_fcols_bind(pa->spec, pa->first, o, cd, pb->fcol_dim))
+	pb->all_filters_cond = nfiltered > 0 && ncond_bound == nfiltered;
+	if (!pb->all_filters_cond && !sift_agg_preagg_fcols_bind(pa->spec, pa->first, o, cd, pb->fcol_dim))
 		return -1;
 	preds = sift_agg_preagg_bind_preds(o, cd, pb);
 
@@ -458,10 +484,12 @@ hybrid_range_pred_ok(const SiftColSchema *schema, const SiftColPred *p)
 }
 
 bool
-sift_agg_preagg_matches(const SiftAggSpec *spec, Relation base, const SiftF2Store *store, const SiftPreaggPlan *plan,
-					   const SiftPreaggCubeStats *cube_stats, const SiftColPred *preds, int npreds,
-					   bool hybrid_range, bool *hybrid_used, int *matched_cube)
+sift_agg_preagg_matches(const SiftAggSpec *spec, Relation base, const SiftF2Store *store,
+						const SiftPreaggIndexSpec *def, const SiftPreaggCubeStats *cube_stats,
+						const SiftPreaggFamilyMeta *family_meta, const SiftColPred *preds, int npreds,
+						bool hybrid_range, bool *hybrid_used, int *matched_cube)
 {
+	const SiftPreaggPlan *plan = &def->plan;
 	SiftAggPreagg *pa = sift_agg_preagg_begin(spec, NULL, store->att_first, NULL, NULL, NULL);
 	SiftF2GranOffer offer = {.rel = base, .schema = store->schema, .preds = preds, .npreds = npreds};
 	PartBind	pb;
@@ -481,7 +509,8 @@ sift_agg_preagg_matches(const SiftAggSpec *spec, Relation base, const SiftF2Stor
 	}
 	pb = (PartBind) {.agg = palloc_array(AggBind, spec->naggs), .first = store->att_first,
 		.pred_dim = palloc_array(int, Max(npreds, 1)), .fcol_dim = palloc_array(int, Max(spec->nfcols, 1)),
-		.quals = pa->quals, .nquals = pa->nquals, .nqual_leaves = pa->nqual_leaves, .qual_dim = palloc_array(int, Max(pa->nqual_leaves, 1))};
+		.quals = pa->quals, .nquals = pa->nquals, .nqual_leaves = pa->nqual_leaves, .qual_dim = palloc_array(int, Max(pa->nqual_leaves, 1)),
+		.cond_streams = def->ncond_streams > 0 ? def->cond_streams : NULL, .ncond_streams = def->ncond_streams};
 	for (int k = 0; k < plan->ncubes; k++)
 	{
 		const SiftPreaggCubeDesc *cd = &plan->cube[k];
@@ -504,15 +533,29 @@ sift_agg_preagg_matches(const SiftAggSpec *spec, Relation base, const SiftF2Stor
 		}
 		if (ok)
 		{
-			const SiftPreaggCostInput ci = {
-				.cube_bytes = cube_stats != NULL ? (double) cube_stats[k].bytes : 0.0,
-				.est_cells = cube_stats != NULL ? cube_stats[k].est_cells : 0.0,
-				.boundary_rows = cube_hybrid ? (double) sift_f2_granule_rows() : 0.0,
-				.cell_size = cube_stats != NULL ? cube_stats[k].cell_size : (uint32) sift_pag_cell_size(cd),
-				.ndims = cd->ndims
-			};
-			const double cost = sift_preagg_physical_cost(&ci);
+			double		cost;
 
+			if (family_meta != NULL && k < family_meta->hdr.ncubes)
+			{
+				const SiftPreaggRouteInput rin = {
+					.selectivity = 1.0, .groups = 0.0, .uncovered_rows = cube_hybrid ? (double) sift_f2_granule_rows() : 0.0,
+					.granule_grain = def->granularity == SIFT_PREAGG_GRANULE,
+					.has_scope = spec->scope_weights != NULL, .has_lookup = spec->ext != NULL,
+					.uncovered_preds = score - cd->ndims
+				};
+				cost = sift_preagg_cube_route_cost(&family_meta->cube[k], &rin);
+			}
+			else
+			{
+				const SiftPreaggCostInput ci = {
+					.cube_bytes = cube_stats != NULL ? (double) cube_stats[k].bytes : 0.0,
+					.est_cells = cube_stats != NULL ? cube_stats[k].est_cells : 0.0,
+					.boundary_rows = cube_hybrid ? (double) sift_f2_granule_rows() : 0.0,
+					.cell_size = cube_stats != NULL ? cube_stats[k].cell_size : (uint32) sift_pag_cell_size(cd),
+					.ndims = cd->ndims
+				};
+				cost = sift_preagg_physical_cost(&ci);
+			}
 			if (cost < best_cost)
 			{
 				best = k;
@@ -564,13 +607,19 @@ sift_agg_preagg_bind_part(SiftAggPreagg *pa, const SiftF2GranOffer *o, const Sif
 	pb->rel = record != NULL ? pa->stored.index : o->rel;
 	pb->part = record != NULL ? sift_part_open_desc(pa->stored.index, &record->part, sift_derived_part_id(pa->stored.index)) : o->part;
 	pb->pp = sift_preagg_part_open(pb->rel, pb->part);
-	/* Honor planner-chosen physical cube identity so execution never re-picks a different cube. */
+	pb->cond = pb->pp != NULL ? sift_preagg_cond_open(pb->rel, pb->part) : NULL;
+	if (pb->cond != NULL)
+	{
+		pb->cond_streams = pb->cond->streams;
+		pb->ncond_streams = (int) pb->cond->hdr.nstreams;
+	}
+	if (pb->pp != NULL && !sift_preagg_family_meta_read(pb->rel, pb->part, &pb->family_meta))
+		sift_preagg_family_meta_synth(pb->pp, 0, 0, 0, &pb->family_meta);
 	if (record != NULL && pa->spec->derived_preagg_cube1 > 0 && pb->pp != NULL)
 	{
 		const int	pinned = pa->spec->derived_preagg_cube1 - 1;
 
-		if (pinned < pb->pp->hdr.ncubes &&
-			bind_cube(pa, o, &pb->pp->cube[pinned], pb->pp->sketches[pinned], pb) >= 0)
+		if (pinned < pb->pp->hdr.ncubes && bind_cube(pa, o, &pb->pp->cube[pinned], pb->pp->sketches[pinned], pb) >= 0)
 			best = pinned;
 	}
 	for (int k = 0; best < 0 && pb->pp != NULL && k < pb->pp->hdr.ncubes; k++)
@@ -579,16 +628,14 @@ sift_agg_preagg_bind_part(SiftAggPreagg *pa, const SiftF2GranOffer *o, const Sif
 
 		if (score >= 0)
 		{
-			const SiftPreaggCubeStats st = sift_preagg_part_cube_stats(pb->pp, k);
-			const int	extra_preds = Max(score - pb->pp->cube[k].ndims, 0);
-			const SiftPreaggCostInput ci = {
-				.cube_bytes = (double) st.bytes,
-				.est_cells = st.est_cells,
-				.fallback_work = (double) extra_preds * (double) sift_f2_granule_rows(),
-				.cell_size = st.cell_size,
-				.ndims = st.ndims
+			const SiftPreaggRouteInput rin = {
+				.selectivity = 1.0, .groups = 0.0, .uncovered_rows = 0.0,
+				.granule_grain = pb->family_meta.hdr.grain == SIFT_PREAGG_GRANULE,
+				.has_scope = pa->spec->scope_weights != NULL, .has_lookup = pa->spec->ext != NULL,
+				.uncovered_preds = score - pb->pp->cube[k].ndims
 			};
-			const double cost = sift_preagg_physical_cost(&ci);
+			const double cost = k < pb->family_meta.hdr.ncubes ?
+				sift_preagg_cube_route_cost(&pb->family_meta.cube[k], &rin) : (double) score;
 
 			if (cost < best_cost)
 			{

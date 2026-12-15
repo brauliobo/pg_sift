@@ -332,8 +332,8 @@ static bool
 cell_passes(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp)
 {
 	return sift_agg_map_cell_notnull(&m->pb, cd, grp) &&
-		(m->spec->scope_weights == NULL ||
-		 sift_agg_preagg_scope_cell_weight(m->spec->scope_weights, cd, m->pb.dict, m->pb.scope_dim, grp) > 0) &&
+		(m->pb.scope.mode == SIFT_PSCOPE_NONE ||
+		 sift_agg_preagg_scope_cell_mult(&m->pb.scope, cd, m->pb.dict, grp) > 0) &&
 		sift_agg_preagg_elem_cell_passes(o, m->u->ps.pred, m->u->ps.npred, cd, m->pb.dict, grp,
 											&m->pb.pbind, &m->pb.eb, m->psets, m->pb.key_dim,
 											m->pb.is_per_fact, m->use_vq_cells);
@@ -486,7 +486,7 @@ build_cell_plan(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 			continue;
 		if (has_weights)
 		{
-			w = sift_agg_preagg_scope_cell_weight(m->spec->scope_weights, cd, m->pb.dict, m->pb.scope_dim, grp);
+			w = sift_agg_preagg_scope_cell_mult(&m->pb.scope, cd, m->pb.dict, grp);
 			if (w == 0)
 				continue;
 			if (w > 1 && !scalable)

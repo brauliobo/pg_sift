@@ -154,6 +154,8 @@ section_cat(uint16 tag)
 		case SEC_PREAGG_SUPER:
 		case SEC_PREAGG_ROLLUP:
 		case SEC_PREAGG_EXCEPT:
+		case SEC_PREAGG_FAMILY_META:
+		case SEC_PREAGG_COND_STREAMS:
 		case SEC_SETS:
 		case SEC_HLL:
 		case SEC_KTAB:

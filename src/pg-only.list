@@ -494,6 +494,8 @@ col/f2/agg/preagg_map.c
 col/f2/agg/preagg_overlay.bounds.def
 col/f2/agg/preagg_plan.c
 col/f2/agg/preagg_pred.c
+col/f2/agg/preagg_scope.c
+col/f2/agg/preagg_scope.h
 col/f2/agg/preagg_source.c
 col/f2/agg/preagg_source.h
 col/f2/agg/preagg_stored.c
@@ -979,8 +981,13 @@ col/f2/preagg/build_stream.h
 col/f2/preagg/cd_stamp.c
 col/f2/preagg/cd_stamp.h
 col/f2/preagg/compact_merge.bounds.def
+col/f2/preagg/cond_stream.c
+col/f2/preagg/cond_stream.h
+col/f2/preagg/cond_stream_io.c
 col/f2/preagg/corr_apply.c
 col/f2/preagg/decl.c
+col/f2/preagg/family_meta.c
+col/f2/preagg/family_meta.h
 col/f2/preagg/delta.c
 col/f2/preagg/delta.h
 col/f2/preagg/distinct.c

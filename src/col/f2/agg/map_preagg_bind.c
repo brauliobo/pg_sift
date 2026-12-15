@@ -320,7 +320,7 @@ bind_cubes(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggPart *
 	{
 		const SiftPreaggCubeDesc *cd = &cubes->cube[k];
 		const SiftPreaggCubeStats st = sift_preagg_part_cube_stats(cubes, k);
-		MapBind		try = {.key_dim = -1,.scope_dim = -1,.pp = cubes,.cube = k,.stored = stored,
+		MapBind		try = {.key_dim = -1,.pp = cubes,.cube = k,.stored = stored,
 			.dist_zones = pb->dist_zones,.dist_zones_done = pb->dist_zones_done,
 			.pbind = {.implied = implied,.nf_dim = -1,.nf_want = 2,.pred_zones = pb->pbind.pred_zones,.pred_zones_done = pb->pbind.pred_zones_done,
 				.exc = pb->pbind.exc,.nexc = pb->pbind.nexc},
@@ -341,11 +341,8 @@ bind_cubes(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggPart *
 		{
 			const int	scol = m->u->scope_col;
 			const int	raw = scol >= 0 ? m->u->cols[scol].leaf : -1;
-			const int	phys = raw >= 0 ? sift_f2_offer_leaf(o, raw) : -1;
-			const bool	is_str = sift_agg_class(m->spec->scope_weights->col.typid) == SAGG_C_TEXT;
-			const SiftPreaggDimKind want = is_str ? SIFT_PDIM_DICT32 : SIFT_PDIM_INT64;
 
-			if (phys < 0 || (try.scope_dim = sift_agg_preagg_find_dim_kind(cd, phys, want)) < 0)
+			if (!sift_agg_preagg_scope_bind(m->spec->scope_weights, o, cd, raw, &try.scope))
 				continue;
 		}
 		try.eb.cal_stride = m->cal_stride;

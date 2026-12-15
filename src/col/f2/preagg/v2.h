@@ -959,6 +959,7 @@ extern SiftPreaggPart *sift_preagg_part_open_embedded(Relation rel, const struct
 typedef struct SiftPreaggGran
 {
 	uint32		ncells;
+	uint32		granule;		/* pp-local granule index read into cells */
 	void	   *cells;			/* ncells * sift_pag_cell_size cells; ncells 0: the cube left the granule out */
 	Relation	rel;
 	const SiftPreaggPart *pp;
