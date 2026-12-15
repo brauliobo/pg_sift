@@ -173,7 +173,8 @@ sift_derived_list_open(Relation rel, const SiftPart *part)
 		{
 			uint64		dlen = 0;
 			char	   *ddata = sift_part_read_section(rel, part, SEC_LOOKUP_DEPS, &dlen);
-			const char *derr = sift_deps_sec_validate(ddata, dlen, part->hdr.ngranules);
+			uint64		spec64 = sift_kj_make_spec(dlp->hdr.lk_attr_attnum, dlp->hdr.lk_key_attnum[0], dlp->hdr.lk_key_attnum[1]);
+			const char *derr = sift_deps_sec_validate_spec(ddata, dlen, part->hdr.ngranules, spec64);
 
 			if (derr != NULL)
 				SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The lookup dependencies section is damaged: %s.", derr);

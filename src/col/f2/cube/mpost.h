@@ -58,17 +58,25 @@ extern void sift_mpost_finish_source(SiftMpostAcc *a, const SiftScopePartSource 
 									 const SiftScopePartMapEntry *parts, const uint64 *part_ids,
 									 uint32 nparts, SiftScopePool *out_pool, SiftScopeSection *out_sec);
 
+typedef enum SiftMpostLookupStatus
+{
+	SIFT_MPOST_ABSENT = 0,
+	SIFT_MPOST_FOUND = 1,
+	SIFT_MPOST_CORRUPT = 2
+} SiftMpostLookupStatus;
+
 extern bool sift_mpost_check(const SiftScopeSection *s);
 
-extern void sift_mpost_merge_sources(const SiftScopeMergeJob *job, SiftScopePool *out_pool, SiftScopeSection *out_sec);
-extern void sift_mpost_refresh_merge(const SiftScopeMeta *old, const SiftScopeMeta *fresh,
+extern bool sift_mpost_merge_sources(const SiftScopeMergeJob *job, SiftScopePool *out_pool, SiftScopeSection *out_sec);
+extern bool sift_mpost_refresh_merge(const SiftScopeMeta *old, const SiftScopeMeta *fresh,
 									 const SiftRefreshJob *job, SiftScopePool *out_pool, SiftScopeSection *out_sec);
 
 /*
  * Looks up sorted unique dirty members in old->member_postings.
- * Sets covered[e] = true for each live part e whose partition was answered exactly by postings.
+ * Returns false on malformed postings without setting covered[] or invoking cb.
+ * Sets covered[e] = true only after validating all matched partitions cleanly.
  */
-extern void sift_mpost_lookup_parts(const SiftScopeMeta *old, const SiftScopePartMapEntry *parts,
+extern bool sift_mpost_lookup_parts(const SiftScopeMeta *old, const SiftScopePartMapEntry *parts,
 									const uint64 *part_ids, uint32 nparts,
 									const int64 *sorted_members, uint32 nmembers,
 									bool *covered, SiftMpostHitCb cb, void *cb_arg);

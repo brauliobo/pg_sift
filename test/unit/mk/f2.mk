@@ -224,3 +224,8 @@ LIB_col/f2/preagg/path = col/f2/preagg/path.c col/f2/preagg/decl.c
 TESTS += col/f2/scope/cow
 AUTOSTUB += col/f2/scope/cow
 XFLAGS_col/f2/scope/cow = $(XFLAGS_BASE)
+
+TESTS += col/f2/f24_exact_validation
+AUTOSTUB += col/f2/f24_exact_validation
+XFLAGS_col/f2/f24_exact_validation = $(XFLAGS_BASE)
+LIB_col/f2/f24_exact_validation = col/f2/cube/mpost.c col/f2/cube/mpost_read.c col/f2/cube/part_contrib.c col/f2/cube/pool.c col/compress.c col/f2/cube/native_v3.c col/f2/cube/native_v3_read.c col/f2/lookup/deps.c col/f2/scope/lineage.c

@@ -628,7 +628,8 @@ merge_with_pools(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMergeKey
 		sift_pcontrib_merge_sources(job, &pcw, pool_limit, &em.part_contrib);
 	sift_scpool_init(&mp_pool, CurrentMemoryContext, pool_limit);
 	sift_scpool_attach_budget(&mp_pool, pb);
-	sift_mpost_merge_sources(job, &mp_pool, &em.member_postings);
+	if (!sift_mpost_merge_sources(job, &mp_pool, &em.member_postings))
+		SIFT_DAMAGE_INDEX(NULL, errmsg("corrupt scope object: malformed member postings section"));
 	merge_sample_peak(job, root_cx);
 	sift_emit_stream_finish(st, &em);
 	sift_scpool_close(&mp_pool);

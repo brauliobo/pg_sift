@@ -20,7 +20,8 @@ mpost_read_hdr(const SiftScopeSection *s, SiftMemberPostHdr *h, uint64 *total_bl
 	if (s->len < sizeof(*h))
 		return false;
 	sift_scope_bytes_read(s, 0, sizeof(*h), h);
-	if (h->magic != SIFT_MPOST_MAGIC || h->version != SIFT_MPOST_VER || h->flags != 0 ||
+	if (h->magic != SIFT_MPOST_MAGIC || h->version != SIFT_MPOST_VER ||
+		h->flags != 0 || h->reserved != 0 ||
 		h->parts_off != sizeof(*h) || h->parts_off > s->len)
 		return false;
 	if ((uint64) h->nparts > (s->len - h->parts_off) / sizeof(SiftMemberPostPart))
@@ -36,39 +37,8 @@ mpost_read_hdr(const SiftScopeSection *s, SiftMemberPostHdr *h, uint64 *total_bl
 	return true;
 }
 
-bool
-sift_mpost_check(const SiftScopeSection *s)
-{
-	sift_phase_visit(sift_resource_id(scope_pair_ckpt_v2, mpost_check_visits, count));
-	SiftMemberPostHdr h;
-	uint64		nb = 0;
-	uint64		data_cap;
-
-	if (!mpost_read_hdr(s, &h, &nb))
-		return false;
-	data_cap = s->len - h.data_off;
-	for (uint32 i = 0; i < h.nparts; i++)
-	{
-		SiftMemberPostPart p;
-
-		sift_scope_bytes_read(s, h.parts_off + (uint64) i * sizeof(p), sizeof(p), &p);
-		if ((uint64) p.block_first + p.block_count > nb)
-			return false;
-	}
-	for (uint64 i = 0; i < nb; i++)
-	{
-		SiftMemberPostBlock b;
-
-		sift_scope_bytes_read(s, h.blocks_off + i * sizeof(b), sizeof(b), &b);
-		if (b.nmembers == 0 || b.nmembers > SIFT_MPOST_BLOCK ||
-			b.data_off > data_cap || b.data_len > data_cap - b.data_off)
-			return false;
-	}
-	return true;
-}
-
 static bool
-decode_member_grans(WireCur *cur, uint32 **grans, uint32 *gcap, uint32 *ng_out, bool emit)
+decode_member_grans(WireCur *cur, uint32 ngranules, uint32 **grans, uint32 *gcap, uint32 *ng_out, bool emit)
 {
 	sift_phase_visit(sift_resource_id(scope_pair_ckpt_v2, decode_member_grans_visits, count));
 	uint64		tag = wire_get_var(cur);
@@ -79,60 +49,97 @@ decode_member_grans(WireCur *cur, uint32 **grans, uint32 *gcap, uint32 *ng_out, 
 	if (tag & 1)
 	{
 		uint64		nbits = tag >> 1;
-		uint64		nbytes = (nbits + 7) / 8;
+		uint64		nbytes;
+		const uint8 *bm;
+		bool		any_bit = false;
 
-		if (cur->p + nbytes > cur->end)
+		if (nbits == 0 || nbits > ngranules)
 		{
 			cur->bad = true;
 			return false;
 		}
-		if (emit)
+		nbytes = (nbits + 7) / 8;
+		if ((uint64) (cur->end - cur->p) < nbytes)
 		{
-			const uint8 *bm = (const uint8 *) cur->p;
+			cur->bad = true;
+			return false;
+		}
+		bm = (const uint8 *) cur->p;
+		if ((nbits & 7) != 0 && (bm[nbytes - 1] & ~((1U << (nbits & 7)) - 1)) != 0)
+		{
+			cur->bad = true;
+			return false;
+		}
+		for (uint64 bi = 0; bi < nbytes; bi++)
+		{
+			uint8		v = bm[bi];
 
-			for (uint64 bi = 0; bi < nbytes; bi++)
+			if (v == 0)
+				continue;
+			any_bit = true;
+			if (!emit)
+				continue;
+			while (v != 0)
 			{
-				uint8		v = bm[bi];
+				uint32		bit = (uint32) __builtin_ctz(v);
+				uint32		g = (uint32) (bi * 8 + bit);
 
-				while (v != 0)
+				if (ng == *gcap)
 				{
-					uint32		bit = (uint32) __builtin_ctz(v);
-					uint32		g = (uint32) (bi * 8 + bit);
-
-					if (ng == *gcap)
-					{
-						*gcap = *gcap == 0 ? 64 : *gcap * 2;
-						*grans = *grans == NULL ? palloc(sizeof(uint32) * (*gcap)) : repalloc(*grans, sizeof(uint32) * (*gcap));
-					}
-					(*grans)[ng++] = g;
-					v &= (uint8) (v - 1);
+					*gcap = *gcap == 0 ? 64 : *gcap * 2;
+					*grans = *grans == NULL ? palloc(sizeof(uint32) * (*gcap)) : repalloc(*grans, sizeof(uint32) * (*gcap));
 				}
+				(*grans)[ng++] = g;
+				v &= (uint8) (v - 1);
 			}
+		}
+		if (!any_bit)
+		{
+			cur->bad = true;
+			return false;
 		}
 		cur->p += nbytes;
 	}
 	else
 	{
 		uint64		nruns = tag >> 1;
-		uint32		prev_end = 0;
+		uint64		prev_end = 0;
 
-		for (uint64 r = 0; r < nruns && !cur->bad; r++)
+		if (nruns == 0 || nruns > ngranules)
 		{
-			uint32		delta = (uint32) wire_get_var(cur);
-			uint32		rlen = (uint32) wire_get_var(cur) + 1;
-			uint32		start = prev_end + delta;
+			cur->bad = true;
+			return false;
+		}
+		for (uint64 r = 0; r < nruns; r++)
+		{
+			uint64		delta = wire_get_var(cur);
+			uint64		rlen_m1 = wire_get_var(cur);
+			uint64		rlen;
+			uint64		start;
 
+			if (cur->bad || delta >= ngranules || rlen_m1 >= ngranules)
+			{
+				cur->bad = true;
+				return false;
+			}
+			rlen = rlen_m1 + 1;
+			start = prev_end + delta;
+			if (start >= ngranules || rlen > ngranules - start)
+			{
+				cur->bad = true;
+				return false;
+			}
 			if (emit)
 			{
-				if (ng + rlen > *gcap)
+				if (ng + (uint32) rlen > *gcap)
 				{
-					uint32		need = ng + rlen;
+					uint32		need = ng + (uint32) rlen;
 
 					*gcap = Max(Max(*gcap * 2, need), 64U);
 					*grans = *grans == NULL ? palloc(sizeof(uint32) * (*gcap)) : repalloc(*grans, sizeof(uint32) * (*gcap));
 				}
-				for (uint32 q = 0; q < rlen; q++)
-					(*grans)[ng++] = start + q;
+				for (uint32 q = 0; q < (uint32) rlen; q++)
+					(*grans)[ng++] = (uint32) start + q;
 			}
 			prev_end = start + rlen;
 		}
@@ -143,8 +150,140 @@ decode_member_grans(WireCur *cur, uint32 **grans, uint32 *gcap, uint32 *ng_out, 
 }
 
 static bool
-mpost_lookup_in_part(const SiftScopeSection *s, const SiftMemberPostHdr *h, const SiftMemberPostPart *p,
-					 int64 member, uint32 **grans, uint32 *gcap, uint32 *ng_out)
+mpost_step_member(WireCur *cur, int64 *cur_mem, int64 member_hi)
+{
+	uint64		delta = wire_get_var(cur);
+
+	if (cur->bad || delta == 0 || delta > (uint64) PG_INT64_MAX - (uint64) *cur_mem)
+	{
+		cur->bad = true;
+		return false;
+	}
+	*cur_mem = (int64) ((uint64) *cur_mem + delta);
+	if (*cur_mem > member_hi)
+	{
+		cur->bad = true;
+		return false;
+	}
+	return true;
+}
+
+static bool
+mpost_validate_block(const SiftScopeSection *s, const SiftMemberPostHdr *h, uint64 data_cap,
+					 const SiftMemberPostPart *p, const SiftMemberPostBlock *blk, int64 *last_member_out)
+{
+	char	   *owned = NULL;
+	const char *raw;
+	WireCur		cur;
+	int64		cur_mem;
+	bool		ok = true;
+
+	if (blk->flags != 0 || blk->nmembers == 0 || blk->nmembers > SIFT_MPOST_BLOCK ||
+		blk->data_off > data_cap || blk->data_len > data_cap - blk->data_off ||
+		blk->first_member < p->member_lo || blk->first_member > p->member_hi)
+		return false;
+	raw = sift_scope_bytes_view(s, h->data_off + blk->data_off, blk->data_len, &owned);
+	wire_cur(&cur, raw, blk->data_len);
+	cur_mem = blk->first_member;
+	for (uint16 i = 0; i < blk->nmembers; i++)
+	{
+		if (i > 0 && !mpost_step_member(&cur, &cur_mem, p->member_hi))
+		{
+			ok = false;
+			break;
+		}
+		if (!decode_member_grans(&cur, p->ngranules, NULL, NULL, NULL, false))
+		{
+			ok = false;
+			break;
+		}
+	}
+	if (ok && (cur.bad || cur.p != cur.end))
+		ok = false;
+	if (owned != NULL)
+		pfree(owned);
+	if (ok && last_member_out != NULL)
+		*last_member_out = cur_mem;
+	return ok;
+}
+
+static bool
+mpost_validate_part(const SiftScopeSection *s, const SiftMemberPostHdr *h, uint64 nb, uint64 data_cap,
+					const SiftMemberPostPart *p)
+{
+	uint64		sum_members = 0;
+	int64		prev_member = 0;
+
+	if ((p->flags & ~(SIFT_MPOST_PART_COARSE | SIFT_MPOST_PART_BITMAP)) != 0 || p->pad != 0)
+		return false;
+	if ((uint64) p->block_first + p->block_count > nb)
+		return false;
+	if ((p->flags & SIFT_MPOST_PART_COARSE) != 0)
+	{
+		if (p->block_first != 0 || p->block_count != 0 ||
+			(p->flags & SIFT_MPOST_PART_BITMAP) != 0 || p->member_lo > p->member_hi)
+			return false;
+		return true;
+	}
+	if (p->nmembers == 0)
+		return p->block_count == 0;
+	if (p->block_count == 0 || p->ngranules == 0 || p->member_lo > p->member_hi)
+		return false;
+	for (uint32 bi = 0; bi < p->block_count; bi++)
+	{
+		SiftMemberPostBlock blk;
+		int64		last_member = 0;
+
+		sift_scope_bytes_read(s, h->blocks_off + (uint64) (p->block_first + bi) * sizeof(blk), sizeof(blk), &blk);
+		if (bi == 0 ? blk.first_member != p->member_lo : blk.first_member <= prev_member)
+			return false;
+		if (!mpost_validate_block(s, h, data_cap, p, &blk, &last_member))
+			return false;
+		sum_members += blk.nmembers;
+		prev_member = last_member;
+	}
+	return sum_members == p->nmembers && prev_member == p->member_hi;
+}
+
+bool
+sift_mpost_check(const SiftScopeSection *s)
+{
+	sift_phase_visit(sift_resource_id(scope_pair_ckpt_v2, mpost_check_visits, count));
+	SiftMemberPostHdr h;
+	uint64		nb = 0;
+	uint64		data_cap;
+	uint64		prev_pid = 0;
+
+	if (!mpost_read_hdr(s, &h, &nb))
+		return false;
+	data_cap = s->len - h.data_off;
+	for (uint32 i = 0; i < h.nparts; i++)
+	{
+		SiftMemberPostPart p;
+
+		sift_scope_bytes_read(s, h.parts_off + (uint64) i * sizeof(p), sizeof(p), &p);
+		if (i > 0 && p.part_id <= prev_pid)
+			return false;
+		if (!mpost_validate_part(s, &h, nb, data_cap, &p))
+			return false;
+		prev_pid = p.part_id;
+	}
+	for (uint64 i = 0; i < nb; i++)
+	{
+		SiftMemberPostBlock b;
+
+		sift_scope_bytes_read(s, h.blocks_off + i * sizeof(b), sizeof(b), &b);
+		if (b.flags != 0 || b.nmembers == 0 || b.nmembers > SIFT_MPOST_BLOCK ||
+			b.data_off > data_cap || b.data_len > data_cap - b.data_off)
+			return false;
+	}
+	return true;
+}
+
+static SiftMpostLookupStatus
+mpost_lookup_in_part(const SiftScopeSection *s, const SiftMemberPostHdr *h, uint64 data_cap,
+					 const SiftMemberPostPart *p, int64 member,
+					 uint32 **grans, uint32 *gcap, uint32 *ng_out)
 {
 	sift_phase_visit(sift_resource_id(scope_pair_ckpt_v2, mpost_lookup_in_part_visits, count));
 	uint32		lo = 0,
@@ -154,10 +293,11 @@ mpost_lookup_in_part(const SiftScopeSection *s, const SiftMemberPostHdr *h, cons
 	const char *raw;
 	WireCur		cur;
 	int64		cur_mem;
+	SiftMpostLookupStatus status = SIFT_MPOST_ABSENT;
 
 	*ng_out = 0;
 	if (p->block_count == 0 || member < p->member_lo || member > p->member_hi)
-		return false;
+		return SIFT_MPOST_ABSENT;
 	while (lo < hi)
 	{
 		uint32		mid = lo + (hi - lo) / 2;
@@ -169,34 +309,50 @@ mpost_lookup_in_part(const SiftScopeSection *s, const SiftMemberPostHdr *h, cons
 			hi = mid;
 	}
 	if (lo == 0)
-		return false;
+		return SIFT_MPOST_ABSENT;
 	sift_scope_bytes_read(s, h->blocks_off + (uint64) (p->block_first + lo - 1) * sizeof(blk), sizeof(blk), &blk);
+	if (blk.flags != 0 || blk.nmembers == 0 || blk.nmembers > SIFT_MPOST_BLOCK ||
+		blk.data_off > data_cap || blk.data_len > data_cap - blk.data_off)
+		return SIFT_MPOST_CORRUPT;
 	raw = sift_scope_bytes_view(s, h->data_off + blk.data_off, blk.data_len, &owned);
 	wire_cur(&cur, raw, blk.data_len);
 	cur_mem = blk.first_member;
-	for (uint16 i = 0; i < blk.nmembers && !cur.bad; i++)
+	for (uint16 i = 0; i < blk.nmembers; i++)
 	{
-		if (i > 0)
-			cur_mem = (int64) ((uint64) cur_mem + wire_get_var(&cur));
+		if (i > 0 && !mpost_step_member(&cur, &cur_mem, p->member_hi))
+		{
+			status = SIFT_MPOST_CORRUPT;
+			break;
+		}
 		if (cur_mem == member)
 		{
-			bool		ok = decode_member_grans(&cur, grans, gcap, ng_out, true);
+			bool		ok = decode_member_grans(&cur, p->ngranules, grans, gcap, ng_out, true);
 
-			if (owned != NULL)
-				pfree(owned);
-			return ok && *ng_out > 0;
+			status = (ok && *ng_out > 0) ? SIFT_MPOST_FOUND : SIFT_MPOST_CORRUPT;
+			break;
 		}
 		if (cur_mem > member)
 			break;
-		if (!decode_member_grans(&cur, grans, gcap, NULL, false))
+		if (!decode_member_grans(&cur, p->ngranules, grans, gcap, NULL, false))
+		{
+			status = SIFT_MPOST_CORRUPT;
 			break;
+		}
 	}
+	if (status == SIFT_MPOST_ABSENT && cur.bad)
+		status = SIFT_MPOST_CORRUPT;
 	if (owned != NULL)
 		pfree(owned);
-	return false;
+	return status;
 }
 
-void
+typedef struct SiftMpostStagedHit
+{
+	int64		member;
+	uint32		gidx;
+} SiftMpostStagedHit;
+
+bool
 sift_mpost_lookup_parts(const SiftScopeMeta *old, const SiftScopePartMapEntry *parts,
 						const uint64 *part_ids, uint32 nparts,
 						const int64 *sorted_members, uint32 nmembers,
@@ -204,12 +360,25 @@ sift_mpost_lookup_parts(const SiftScopeMeta *old, const SiftScopePartMapEntry *p
 {
 	sift_phase_visit(sift_resource_id(scope_pair_ckpt_v2, mpost_lookup_parts_visits, count));
 	SiftMemberPostHdr h;
+	uint64		nb = 0;
+	uint64		data_cap;
+	uint64		prev_pid = 0;
 	uint32	   *grans = NULL;
 	uint32		gcap = 0;
+	bool	   *stage_cov = NULL;
+	SiftMpostStagedHit *hits = NULL;
+	uint32		nhits = 0,
+				hcap = 0;
+	bool		ok = true;
 
-	if (old->member_postings.len == 0 || !mpost_read_hdr(&old->member_postings, &h, NULL))
-		return;
-	for (uint32 pi = 0; pi < h.nparts; pi++)
+	if (old->member_postings.len == 0)
+		return true;
+	if (!mpost_read_hdr(&old->member_postings, &h, &nb))
+		return false;
+	data_cap = old->member_postings.len - h.data_off;
+	if (nparts > 0)
+		stage_cov = palloc0(nparts * sizeof(*stage_cov));
+	for (uint32 pi = 0; pi < h.nparts && ok; pi++)
 	{
 		SiftMemberPostPart p;
 		SiftMpostLayout pl;
@@ -217,6 +386,12 @@ sift_mpost_lookup_parts(const SiftScopeMeta *old, const SiftScopePartMapEntry *p
 					hi = nmembers;
 
 		sift_scope_bytes_read(&old->member_postings, h.parts_off + (uint64) pi * sizeof(p), sizeof(p), &p);
+		if ((pi > 0 && p.part_id <= prev_pid) || !mpost_validate_part(&old->member_postings, &h, nb, data_cap, &p))
+		{
+			ok = false;
+			break;
+		}
+		prev_pid = p.part_id;
 		if (p.flags & SIFT_MPOST_PART_COARSE)
 			continue;
 		sift_mpost_build_layout(p.part_id, parts, part_ids, nparts, &pl);
@@ -226,9 +401,6 @@ sift_mpost_lookup_parts(const SiftScopeMeta *old, const SiftScopePartMapEntry *p
 				pfree(pl.spans);
 			continue;
 		}
-		for (uint32 e = 0; e < nparts; e++)
-			if (parts[e].part_gen != 0 && (part_ids != NULL ? part_ids[e] : 0) == p.part_id)
-				covered[e] = true;
 		while (lo < hi)
 		{
 			uint32		mid = lo + (hi - lo) / 2;
@@ -241,21 +413,58 @@ sift_mpost_lookup_parts(const SiftScopeMeta *old, const SiftScopePartMapEntry *p
 		for (uint32 mi = lo; mi < nmembers && sorted_members[mi] <= p.member_hi; mi++)
 		{
 			uint32		ng = 0;
+			SiftMpostLookupStatus st = mpost_lookup_in_part(&old->member_postings, &h, data_cap, &p,
+															sorted_members[mi], &grans, &gcap, &ng);
 
-			if (mpost_lookup_in_part(&old->member_postings, &h, &p, sorted_members[mi], &grans, &gcap, &ng))
+			if (st == SIFT_MPOST_CORRUPT)
+			{
+				ok = false;
+				break;
+			}
+			if (st == SIFT_MPOST_FOUND)
+			{
 				for (uint32 q = 0; q < ng; q++)
 				{
 					uint32		gidx;
 
-					if (sift_mpost_local_to_global(&pl, grans[q], &gidx))
-						cb(cb_arg, sorted_members[mi], gidx);
+					if (!sift_mpost_local_to_global(&pl, grans[q], &gidx))
+					{
+						ok = false;
+						break;
+					}
+					if (nhits == hcap)
+						hits = sift_scope_grow_array(hits, &hcap, sizeof(*hits), "member posting staged hits");
+					hits[nhits++] = (SiftMpostStagedHit) {sorted_members[mi], gidx};
 				}
+				if (!ok)
+					break;
+			}
+		}
+		if (ok && stage_cov != NULL)
+		{
+			for (uint32 e = 0; e < nparts; e++)
+				if (parts[e].part_gen != 0 && (part_ids != NULL ? part_ids[e] : 0) == p.part_id)
+					stage_cov[e] = true;
 		}
 		if (pl.spans != NULL)
 			pfree(pl.spans);
 	}
+	if (ok)
+	{
+		if (stage_cov != NULL && covered != NULL)
+			for (uint32 e = 0; e < nparts; e++)
+				if (stage_cov[e])
+					covered[e] = true;
+		for (uint32 k = 0; k < nhits; k++)
+			cb(cb_arg, hits[k].member, hits[k].gidx);
+	}
+	if (hits != NULL)
+		pfree(hits);
+	if (stage_cov != NULL)
+		pfree(stage_cov);
 	if (grans != NULL)
 		pfree(grans);
+	return ok;
 }
 
 static void
@@ -289,20 +498,21 @@ mw_copy_part_verbatim(SiftMpostWriter *w, const SiftScopeSection *src, const Sif
 	w->parts[w->nparts++] = dst;
 }
 
-static void
+static bool
 decode_part_to_acc(const SiftScopeSection *src, const SiftMemberPostHdr *sh, const SiftMemberPostPart *sp,
 				   const SiftMpostLayout *src_pl, const SiftScopeMergeSrc *msrc, SiftMpostAcc *acc)
 {
 	sift_phase_visit(sift_resource_id(scope_pair_ckpt_v2, decode_part_to_acc_visits, count));
 	uint32	   *grans = NULL;
 	uint32		gcap = 0;
+	bool		ok = true;
 
 	if (sp->flags & SIFT_MPOST_PART_COARSE)
 	{
 		sift_mpost_note_coarse(acc, sp->part_id, sp->member_lo, sp->member_hi);
-		return;
+		return true;
 	}
-	for (uint32 b = 0; b < sp->block_count; b++)
+	for (uint32 b = 0; b < sp->block_count && ok; b++)
 	{
 		SiftMemberPostBlock sb;
 		char	   *owned = NULL;
@@ -314,80 +524,103 @@ decode_part_to_acc(const SiftScopeSection *src, const SiftMemberPostHdr *sh, con
 		raw = sift_scope_bytes_view(src, sh->data_off + sb.data_off, sb.data_len, &owned);
 		wire_cur(&cur, raw, sb.data_len);
 		cur_mem = sb.first_member;
-		for (uint16 i = 0; i < sb.nmembers && !cur.bad; i++)
+		for (uint16 i = 0; i < sb.nmembers; i++)
 		{
 			uint32		ng = 0;
 
-			if (i > 0)
-				cur_mem = (int64) ((uint64) cur_mem + wire_get_var(&cur));
-			if (decode_member_grans(&cur, &grans, &gcap, &ng, true))
-				for (uint32 q = 0; q < ng; q++)
-				{
-					uint32		gidx;
+			if (i > 0 && !mpost_step_member(&cur, &cur_mem, sp->member_hi))
+			{
+				ok = false;
+				break;
+			}
+			if (!decode_member_grans(&cur, sp->ngranules, &grans, &gcap, &ng, true) || ng == 0)
+			{
+				ok = false;
+				break;
+			}
+			for (uint32 q = 0; q < ng; q++)
+			{
+				uint32		gidx;
 
-					if (sift_mpost_local_to_global(src_pl, grans[q], &gidx))
-					{
-						if (msrc != NULL)
-							gidx = sift_src_map_gidx(msrc->part_gidx_map, msrc->npart_gidx_map, msrc->gidx_shift, gidx);
-						sift_mpost_note(acc, sp->part_id, cur_mem, gidx);
-					}
+				if (!sift_mpost_local_to_global(src_pl, grans[q], &gidx))
+				{
+					ok = false;
+					break;
 				}
+				if (msrc != NULL)
+					gidx = sift_src_map_gidx(msrc->part_gidx_map, msrc->npart_gidx_map, msrc->gidx_shift, gidx);
+				sift_mpost_note(acc, sp->part_id, cur_mem, gidx);
+			}
+			if (!ok)
+				break;
 		}
+		if (ok && (cur.bad || cur.p != cur.end))
+			ok = false;
 		if (owned != NULL)
 			pfree(owned);
 	}
 	if (grans != NULL)
 		pfree(grans);
+	return ok;
 }
 
-void
+bool
 sift_mpost_merge_sources(const SiftScopeMergeJob *job, SiftScopePool *out_pool, SiftScopeSection *out_sec)
 {
 	sift_phase_visit(sift_resource_id(scope_pair_ckpt_v2, mpost_merge_sources_visits, count));
 	SiftMpostAcc acc;
 	SiftScopePoolBudget budget = {.limit = SIFT_SCOPE_POOL_INLINE};
 	bool		any = false;
+	bool		ok = true;
 
 	*out_sec = (SiftScopeSection) {0};
 	if (job->nparts == 0 && (job->spec->source == NULL || job->spec->source->nparts == 0))
-		return;
+		return true;
 	for (uint32 s = 0; s < job->nsrc; s++)
 		if (job->src[s].meta->member_postings.len > 0)
 			any = true;
 	if (!any)
-		return;
+		return true;
 	sift_mpost_init(&acc, CurrentMemoryContext, &budget);
-	for (uint32 s = 0; s < job->nsrc; s++)
+	for (uint32 s = 0; s < job->nsrc && ok; s++)
 	{
 		const SiftScopeMeta *m = job->src[s].meta;
 		SiftMemberPostHdr sh;
 		uint64	   *src_pids;
 		SiftScopePartMapEntry *mp;
 
-		if (m->member_postings.len == 0 || !mpost_read_hdr(&m->member_postings, &sh, NULL))
+		if (m->member_postings.len == 0)
 			continue;
+		if (!sift_mpost_check(&m->member_postings) || !mpost_read_hdr(&m->member_postings, &sh, NULL))
+		{
+			ok = false;
+			break;
+		}
 		mp = palloc_array(SiftScopePartMapEntry, m->hdr.nparts);
 		src_pids = palloc0_array(uint64, m->hdr.nparts);
 		sift_v3_copy_parts(m, mp, src_pids, NULL);
-		for (uint32 pi = 0; pi < sh.nparts; pi++)
+		for (uint32 pi = 0; pi < sh.nparts && ok; pi++)
 		{
 			SiftMemberPostPart sp;
 			SiftMpostLayout spl;
 
 			sift_scope_bytes_read(&m->member_postings, sh.parts_off + (uint64) pi * sizeof(sp), sizeof(sp), &sp);
 			sift_mpost_build_layout(sp.part_id, mp, src_pids, m->hdr.nparts, &spl);
-			decode_part_to_acc(&m->member_postings, &sh, &sp, &spl, &job->src[s], &acc);
+			if (!decode_part_to_acc(&m->member_postings, &sh, &sp, &spl, &job->src[s], &acc))
+				ok = false;
 			if (spl.spans != NULL)
 				pfree(spl.spans);
 		}
 		pfree(src_pids);
 		pfree(mp);
 	}
-	sift_mpost_finish_source(&acc, job->spec->source, job->parts, job->part_ids, job->nparts, out_pool, out_sec);
+	if (ok)
+		sift_mpost_finish_source(&acc, job->spec->source, job->parts, job->part_ids, job->nparts, out_pool, out_sec);
 	sift_mpost_close(&acc);
+	return ok;
 }
 
-static void
+static bool
 decode_meta_part(const SiftScopeMeta *m, uint64 pid,
 				 const SiftMemberPostHdr *h, const SiftMemberPostPart *p, SiftMpostAcc *acc)
 {
@@ -395,40 +628,47 @@ decode_meta_part(const SiftScopeMeta *m, uint64 pid,
 	SiftScopePartMapEntry *parts = palloc_array(SiftScopePartMapEntry, m->hdr.nparts);
 	uint64	   *pids = palloc0_array(uint64, m->hdr.nparts);
 	SiftMpostLayout pl;
+	bool		ok;
 
 	sift_v3_copy_parts(m, parts, pids, NULL);
 	sift_mpost_build_layout(pid, parts, pids, m->hdr.nparts, &pl);
-	decode_part_to_acc(&m->member_postings, h, p, &pl, NULL, acc);
+	ok = decode_part_to_acc(&m->member_postings, h, p, &pl, NULL, acc);
 	if (pl.spans != NULL)
 		pfree(pl.spans);
 	pfree(parts);
 	pfree(pids);
+	return ok;
 }
 
-void
+bool
 sift_mpost_refresh_merge(const SiftScopeMeta *old, const SiftScopeMeta *fresh,
 						 const SiftRefreshJob *job, SiftScopePool *out_pool, SiftScopeSection *out_sec)
 {
 	sift_phase_visit(sift_resource_id(scope_pair_ckpt_v2, mpost_refresh_merge_visits, count));
 	SiftMemberPostHdr oh = {0},
 				fh = {0};
-	bool		has_old = old->member_postings.len > 0 && mpost_read_hdr(&old->member_postings, &oh, NULL);
-	bool		has_fresh = fresh->member_postings.len > 0 && mpost_read_hdr(&fresh->member_postings, &fh, NULL);
+	bool		has_old = old->member_postings.len > 0;
+	bool		has_fresh = fresh->member_postings.len > 0;
 	uint64	   *live_pids = NULL;
 	uint32		nlive;
 	SiftMpostWriter w;
+	bool		ok = true;
 
 	*out_sec = (SiftScopeSection) {0};
+	if (has_old && (!sift_mpost_check(&old->member_postings) || !mpost_read_hdr(&old->member_postings, &oh, NULL)))
+		return false;
+	if (has_fresh && (!sift_mpost_check(&fresh->member_postings) || !mpost_read_hdr(&fresh->member_postings, &fh, NULL)))
+		return false;
 	if ((!has_old && !has_fresh) || job->nparts == 0)
-		return;
+		return true;
 	nlive = sift_mpost_collect_pids(job->parts, job->part_ids, job->nparts, &live_pids);
 	if (nlive == 0)
 	{
 		pfree(live_pids);
-		return;
+		return true;
 	}
 	sift_mpost_mw_init(&w, CurrentMemoryContext, out_pool->limit, out_pool->shared);
-	for (uint32 pi = 0; pi < nlive; pi++)
+	for (uint32 pi = 0; pi < nlive && ok; pi++)
 	{
 		uint64		pid = live_pids[pi];
 		SiftMpostLayout new_pl;
@@ -469,37 +709,41 @@ sift_mpost_refresh_merge(const SiftScopeMeta *old, const SiftScopeMeta *fresh,
 			SiftScopeSection tmp_sec = {0};
 
 			sift_mpost_init(&acc, CurrentMemoryContext, &budget);
-			if (in_old)
-				decode_meta_part(old, pid, &oh, &op, &acc);
-			if (in_fresh)
-				decode_meta_part(fresh, pid, &fh, &fp, &acc);
-			sift_scpool_init(&tmp_pool, CurrentMemoryContext, SIFT_SCOPE_POOL_INLINE);
-			sift_mpost_finish(&acc, job->parts, job->part_ids, job->nparts, &tmp_pool, &tmp_sec);
-			if (tmp_sec.len > 0)
+			if (in_old && !decode_meta_part(old, pid, &oh, &op, &acc))
+				ok = false;
+			if (ok && in_fresh && !decode_meta_part(fresh, pid, &fh, &fp, &acc))
+				ok = false;
+			if (ok)
 			{
-				SiftMemberPostHdr th;
-				SiftMemberPostPart tp;
+				sift_scpool_init(&tmp_pool, CurrentMemoryContext, SIFT_SCOPE_POOL_INLINE);
+				sift_mpost_finish(&acc, job->parts, job->part_ids, job->nparts, &tmp_pool, &tmp_sec);
+				if (tmp_sec.len > 0)
+				{
+					SiftMemberPostHdr th;
+					SiftMemberPostPart tp;
 
-				if (mpost_read_hdr(&tmp_sec, &th, NULL))
-					for (uint32 ti = 0; ti < th.nparts; ti++)
-					{
-						sift_scope_bytes_read(&tmp_sec, th.parts_off + (uint64) ti * sizeof(tp), sizeof(tp), &tp);
-						if (tp.part_id == pid)
+					if (mpost_read_hdr(&tmp_sec, &th, NULL))
+						for (uint32 ti = 0; ti < th.nparts; ti++)
 						{
-							mw_copy_part_verbatim(&w, &tmp_sec, &th, &tp, new_pl.gen_hash,
-												  new_pl.nspans > 0 ? new_pl.spans[0].global_base : 0);
-							break;
+							sift_scope_bytes_read(&tmp_sec, th.parts_off + (uint64) ti * sizeof(tp), sizeof(tp), &tp);
+							if (tp.part_id == pid)
+							{
+								mw_copy_part_verbatim(&w, &tmp_sec, &th, &tp, new_pl.gen_hash,
+													  new_pl.nspans > 0 ? new_pl.spans[0].global_base : 0);
+								break;
+							}
 						}
-					}
+				}
+				sift_scpool_close(&tmp_pool);
 			}
-			sift_scpool_close(&tmp_pool);
 			sift_mpost_close(&acc);
 		}
 		if (new_pl.spans != NULL)
 			pfree(new_pl.spans);
 	}
-	if (w.nparts > 0)
+	if (ok && w.nparts > 0)
 		sift_mpost_mw_serialize(&w, out_pool, out_sec);
 	sift_mpost_mw_close(&w);
 	pfree(live_pids);
+	return ok;
 }

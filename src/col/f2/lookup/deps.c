@@ -156,6 +156,76 @@ bloom_may_match(uint64 bloom, const SiftConnKeys *keys)
 	return false;
 }
 
+static inline bool
+deps_codec_valid(uint16 codec)
+{
+	return codec == SIFT_LDEP_CODEC_NONE ||
+		codec == SIFT_LDEP_CODEC_FIXED64 ||
+		codec == SIFT_LDEP_CODEC_BLOOM_ONLY;
+}
+
+static inline bool
+deps_spec_valid(uint64 spec)
+{
+	return (spec >> 48) == SIFT_KJ_SPEC_ENC_TAG &&
+		((spec >> 32) & 0xFFFFU) != 0 &&
+		((spec >> 16) & 0xFFFFU) != 0;
+}
+
+static inline bool
+deps_range_ok(uint32 off, uint64 bytes, uint64 dir_end, uint64 len)
+{
+	return bytes == 0 || (off >= dir_end && sift_range_within(off, bytes, len));
+}
+
+static const char *
+deps_slot_validate(const SiftLookupDepsSlot *s, uint16 hdr_flags, uint64 dir_end, uint64 len)
+{
+	const uint32 valid_slot_flags = SIFT_LDEP_SLOT_BYPASS | SIFT_LDEP_SLOT_FK_COMPLETE |
+		SIFT_LDEP_SLOT_MAP_COMPLETE | SIFT_LDEP_SLOT_HAS_REFS | SIFT_LDEP_SLOT_CANDIDATE_ONLY;
+
+	if ((s->flags & ~valid_slot_flags) != 0 ||
+		!deps_codec_valid(s->fk_codec) || !deps_codec_valid(s->map_codec))
+		return "a lookup dependencies slot has invalid flags or codec";
+	if ((hdr_flags & SIFT_LDEP_HDR_BYPASS_ONLY) != 0 && !(s->flags & SIFT_LDEP_SLOT_BYPASS))
+		return "a bypass-only lookup dependencies section has a non-bypass slot";
+	if (s->flags & SIFT_LDEP_SLOT_BYPASS)
+	{
+		if (s->flags != SIFT_LDEP_SLOT_BYPASS ||
+			s->fk_codec != SIFT_LDEP_CODEC_NONE || s->map_codec != SIFT_LDEP_CODEC_NONE ||
+			s->nfks != 0 || s->nmaps != 0 || s->fk_off != 0 || s->map_off != 0 ||
+			s->refs_off != 0 || s->refs_len != 0 || s->fk_bloom != 0 || s->map_bloom != 0)
+			return "a bypass lookup dependencies slot carries non-bypass fields";
+		return NULL;
+	}
+	if (!(hdr_flags & SIFT_LDEP_HDR_HAS_REFS) &&
+		((s->flags & SIFT_LDEP_SLOT_HAS_REFS) != 0 || s->refs_len != 0 || s->refs_off != 0))
+		return "a lookup dependencies slot has unexpected ref data";
+	if (((s->flags & SIFT_LDEP_SLOT_HAS_REFS) != 0) != (s->refs_len != 0))
+		return "a lookup dependencies slot ref flag disagrees with ref length";
+	if (s->refs_len == 0 && s->refs_off != 0)
+		return "a lookup dependencies slot has a non-zero offset for empty refs";
+	if (s->fk_codec == SIFT_LDEP_CODEC_NONE && (s->nfks != 0 || s->fk_off != 0))
+		return "a lookup dependencies slot has entity metadata without a codec";
+	if (s->map_codec == SIFT_LDEP_CODEC_NONE && (s->nmaps != 0 || s->map_off != 0))
+		return "a lookup dependencies slot has map metadata without a codec";
+	if (s->fk_codec == SIFT_LDEP_CODEC_BLOOM_ONLY && s->fk_off != 0)
+		return "a bloom-only entity slot has a non-zero list offset";
+	if (s->map_codec == SIFT_LDEP_CODEC_BLOOM_ONLY && s->map_off != 0)
+		return "a bloom-only map slot has a non-zero list offset";
+	if (s->fk_codec == SIFT_LDEP_CODEC_FIXED64 &&
+		(s->nfks == 0 || !deps_range_ok(s->fk_off, (uint64) s->nfks * sizeof(int64), dir_end, len)))
+		return "a lookup dependencies entity list lies outside the section";
+	if (s->map_codec == SIFT_LDEP_CODEC_FIXED64 &&
+		(s->nmaps == 0 || !deps_range_ok(s->map_off, (uint64) s->nmaps * sizeof(int64), dir_end, len)))
+		return "a lookup dependencies map list lies outside the section";
+	if (s->nfks > 0 && s->fk_min > s->fk_max)
+		return "a lookup dependencies slot has inverted entity bounds";
+	if (!deps_range_ok(s->refs_off, s->refs_len, dir_end, len))
+		return "a lookup dependencies ref span lies outside the section";
+	return NULL;
+}
+
 bool
 sift_lookup_deps_pruned(const SiftDerivedListPart *dlp, uint32 g,
 						const SiftLookupDirtyView *dirty,
@@ -175,10 +245,42 @@ sift_lookup_deps_pruned(const SiftDerivedListPart *dlp, uint32 g,
 	*corrupt = false;
 	if (dlp->deps_v2_slots != NULL)
 	{
-		const SiftLookupDepsSlot *s = &dlp->deps_v2_slots[g];
+		const SiftLookupDepsHdr *dh = dlp->deps_v2_hdr;
+		const uint64 expected_spec = sift_kj_make_spec(dlp->hdr.lk_attr_attnum,
+													   dlp->hdr.lk_key_attnum[0],
+													   dlp->hdr.lk_key_attnum[1]);
+		const SiftLookupDepsSlot *s;
+		uint64		dir_end;
 
-		if (s->flags & SIFT_LDEP_SLOT_BYPASS)
+		if (dh == NULL || dh->magic != SIFT_LOOKUP_DEPS_MAGIC || dh->version != SIFT_LOOKUP_DEPS_VERSION ||
+			(dh->flags & ~(SIFT_LDEP_HDR_BYPASS_ONLY | SIFT_LDEP_HDR_HAS_REFS)) != 0 ||
+			dh->directory_off != sizeof(*dh) || g >= dh->ngranules ||
+			!deps_spec_valid(dh->spec) || dh->spec != expected_spec)
+		{
+			*corrupt = true;
+			return false;
+		}
+		dir_end = (uint64) dh->directory_off + (uint64) dh->ngranules * sizeof(SiftLookupDepsSlot);
+		if (dir_end > dlp->deps_v2_len || dh->data_bytes != dlp->deps_v2_len - dir_end)
+		{
+			*corrupt = true;
+			return false;
+		}
+		s = &dlp->deps_v2_slots[g];
+		if (deps_slot_validate(s, dh->flags, dir_end, dlp->deps_v2_len) != NULL)
+		{
+			*corrupt = true;
+			return false;
+		}
+		if ((s->flags & SIFT_LDEP_SLOT_BYPASS) != 0)
+		{
+			if (dlp->dependent != NULL && ((dlp->dependent[g / 8] >> (g % 8)) & 1) != 0)
+			{
+				*corrupt = true;
+				return false;
+			}
 			return true;
+		}
 		if (dirty == NULL)
 			return false;
 		if (!dirty->entity_unchanged)
@@ -413,12 +515,6 @@ sift_lookup_deps_has_map(const SiftDerivedListPart *dlp, uint32 g, int64 map_has
 	return false;
 }
 
-static inline bool
-deps_range_ok(uint32 off, uint64 bytes, uint64 dir_end, uint64 len)
-{
-	return bytes == 0 || (off >= dir_end && sift_range_within(off, bytes, len));
-}
-
 const char *
 sift_deps_sec_validate(const void *sec, uint64 len, uint32 ngranules)
 {
@@ -427,15 +523,14 @@ sift_deps_sec_validate(const void *sec, uint64 len, uint32 ngranules)
 	uint64		dir_bytes;
 	uint64		dir_end;
 	const SiftLookupDepsSlot *slots;
-	const uint32 valid_slot_flags = SIFT_LDEP_SLOT_BYPASS | SIFT_LDEP_SLOT_FK_COMPLETE |
-		SIFT_LDEP_SLOT_MAP_COMPLETE | SIFT_LDEP_SLOT_HAS_REFS | SIFT_LDEP_SLOT_CANDIDATE_ONLY;
 
 	if (len < sizeof(h))
 		return "the lookup dependencies header is truncated";
 	memcpy(&h, sec, sizeof(h));
 	if (h.magic != SIFT_LOOKUP_DEPS_MAGIC || h.version != SIFT_LOOKUP_DEPS_VERSION ||
 		(h.flags & ~(SIFT_LDEP_HDR_BYPASS_ONLY | SIFT_LDEP_HDR_HAS_REFS)) != 0 ||
-		h.ngranules != ngranules || h.directory_off != sizeof(h))
+		h.ngranules != ngranules || h.directory_off != sizeof(h) ||
+		!deps_spec_valid(h.spec))
 		return "the lookup dependencies header has invalid fields";
 	dir_bytes = (uint64) ngranules * sizeof(SiftLookupDepsSlot);
 	dir_end = (uint64) h.directory_off + dir_bytes;
@@ -444,19 +539,27 @@ sift_deps_sec_validate(const void *sec, uint64 len, uint32 ngranules)
 	slots = (const SiftLookupDepsSlot *) ((const char *) sec + h.directory_off);
 	for (uint32 g = 0; g < ngranules; g++)
 	{
-		const SiftLookupDepsSlot *s = &slots[g];
+		const char *err = deps_slot_validate(&slots[g], h.flags, dir_end, len);
 
-		if ((s->flags & ~valid_slot_flags) != 0 ||
-			s->fk_codec > SIFT_LDEP_CODEC_BLOOM_ONLY || s->map_codec > SIFT_LDEP_CODEC_BLOOM_ONLY)
-			return "a lookup dependencies slot has invalid flags or codec";
-		if (s->fk_codec == SIFT_LDEP_CODEC_FIXED64 &&
-			!deps_range_ok(s->fk_off, (uint64) s->nfks * sizeof(int64), dir_end, len))
-			return "a lookup dependencies entity list lies outside the section";
-		if (s->map_codec == SIFT_LDEP_CODEC_FIXED64 &&
-			!deps_range_ok(s->map_off, (uint64) s->nmaps * sizeof(int64), dir_end, len))
-			return "a lookup dependencies map list lies outside the section";
-		if (!deps_range_ok(s->refs_off, s->refs_len, dir_end, len))
-			return "a lookup dependencies ref span lies outside the section";
+		if (err != NULL)
+			return err;
+	}
+	return NULL;
+}
+
+const char *
+sift_deps_sec_validate_spec(const void *sec, uint64 len, uint32 ngranules, uint64 expected_spec)
+{
+	const char *err = sift_deps_sec_validate(sec, len, ngranules);
+	SiftLookupDepsHdr h;
+
+	if (err != NULL)
+		return err;
+	if (expected_spec != 0)
+	{
+		memcpy(&h, sec, sizeof(h));
+		if (h.spec != expected_spec)
+			return "the lookup dependencies spec does not match the derived list";
 	}
 	return NULL;
 }

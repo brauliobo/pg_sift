@@ -70,10 +70,13 @@ find_lineage_ref(Relation rel, const SiftColMetaPageData *meta, SiftManifestScop
 	return sift_transform_find_lineage_ref(rel, meta, out);
 }
 
-static bool
-parse_lineage_bytes(char *raw, uint64 len, SiftLineageLog *log)
+bool
+sift_f2s_lineage_parse_bytes(char *raw, uint64 len, SiftLineageLog *log)
 {
+	const uint32 valid_ev_flags = SIFT_LINEAGE_F_PURE | SIFT_LINEAGE_F_GRANULE_MAP |
+		SIFT_LINEAGE_F_FOLDED_DEL | SIFT_LINEAGE_F_FOLDED_DELTA | SIFT_LINEAGE_F_OVERFLOW;
 	uint64		off = sizeof(SiftLineageLogHdr);
+	uint64		prev_seq = 0;
 
 	memset(log, 0, sizeof(*log));
 	if (len < sizeof(SiftLineageLogHdr))
@@ -82,36 +85,91 @@ parse_lineage_bytes(char *raw, uint64 len, SiftLineageLog *log)
 	if (log->hdr.magic != SIFT_LINEAGE_MAGIC || log->hdr.version != SIFT_LINEAGE_VERSION ||
 		log->hdr.nevents > SIFT_LINEAGE_MAX_EVENTS)
 		return false;
+	if (log->hdr.nevents == 0)
+	{
+		if (off != len)
+			return false;
+		log->raw = raw;
+		return true;
+	}
 	log->nevents = log->hdr.nevents;
 	log->raw = raw;
-	if (log->hdr.nevents == 0)
-		return true;
 	log->events = palloc0(log->hdr.nevents * sizeof(SiftLineageEvent));
 	for (uint16 i = 0; i < log->hdr.nevents; i++)
 	{
 		SiftLineageEvent *ev = &log->events[i];
+		uint32		nfolded;
+		uint32		seen_del = 0;
+		uint32		seen_upd = 0;
 		uint64		need;
 
-		if (off + sizeof(ev->hdr) > len)
-			return false;
+		if (len - off < sizeof(ev->hdr))
+			goto fail;
 		memcpy(&ev->hdr, raw + off, sizeof(ev->hdr));
 		off += sizeof(ev->hdr);
+		if ((ev->hdr.flags & ~valid_ev_flags) != 0 || ev->hdr.pad != 0)
+			goto fail;
+		if (ev->hdr.seq >= log->hdr.next_seq || (i > 0 && ev->hdr.seq <= prev_seq))
+			goto fail;
+		prev_seq = ev->hdr.seq;
+		nfolded = (uint32) ev->hdr.nfolded_del + (uint32) ev->hdr.nfolded_upd;
+		if (ev->hdr.nold == 0 || nfolded > SIFT_LINEAGE_MAX_FOLDED)
+			goto fail;
+		if ((ev->hdr.flags & SIFT_LINEAGE_F_PURE) != 0 &&
+			((ev->hdr.flags & (SIFT_LINEAGE_F_FOLDED_DEL | SIFT_LINEAGE_F_FOLDED_DELTA | SIFT_LINEAGE_F_OVERFLOW)) != 0 ||
+			 nfolded != 0))
+			goto fail;
+		if (((ev->hdr.flags & SIFT_LINEAGE_F_GRANULE_MAP) != 0) != (ev->hdr.nmap != 0))
+			goto fail;
+		if (ev->hdr.nfolded_del > 0 && !(ev->hdr.flags & SIFT_LINEAGE_F_FOLDED_DEL))
+			goto fail;
+		if (ev->hdr.nfolded_upd > 0 && !(ev->hdr.flags & SIFT_LINEAGE_F_FOLDED_DELTA))
+			goto fail;
 		need = (uint64) ev->hdr.nold * sizeof(SiftLineagePartRef) +
 			(uint64) ev->hdr.nnew * sizeof(SiftLineagePartRef) +
 			(uint64) ev->hdr.nmap * sizeof(SiftLineageGranMap) +
-			(uint64) (ev->hdr.nfolded_del + ev->hdr.nfolded_upd) * sizeof(SiftLineageFoldedRow);
-		if (off + need > len)
-			return false;
-		ev->old_parts = ev->hdr.nold > 0 ? (SiftLineagePartRef *) (raw + off) : NULL;
+			(uint64) nfolded * sizeof(SiftLineageFoldedRow);
+		if (need > len - off)
+			goto fail;
+		ev->old_parts = (SiftLineagePartRef *) (raw + off);
 		off += (uint64) ev->hdr.nold * sizeof(SiftLineagePartRef);
 		ev->new_parts = ev->hdr.nnew > 0 ? (SiftLineagePartRef *) (raw + off) : NULL;
 		off += (uint64) ev->hdr.nnew * sizeof(SiftLineagePartRef);
 		ev->gran_map = ev->hdr.nmap > 0 ? (SiftLineageGranMap *) (raw + off) : NULL;
 		off += (uint64) ev->hdr.nmap * sizeof(SiftLineageGranMap);
-		ev->folded = (ev->hdr.nfolded_del + ev->hdr.nfolded_upd) > 0 ? (SiftLineageFoldedRow *) (raw + off) : NULL;
-		off += (uint64) (ev->hdr.nfolded_del + ev->hdr.nfolded_upd) * sizeof(SiftLineageFoldedRow);
+		ev->folded = nfolded > 0 ? (SiftLineageFoldedRow *) (raw + off) : NULL;
+		off += (uint64) nfolded * sizeof(SiftLineageFoldedRow);
+		for (uint16 j = 0; j < ev->hdr.nold; j++)
+			if (ev->old_parts[j].pad != 0)
+				goto fail;
+		for (uint16 j = 0; j < ev->hdr.nnew; j++)
+			if (ev->new_parts[j].pad != 0)
+				goto fail;
+		for (uint16 j = 0; j < ev->hdr.nmap; j++)
+			if (ev->gran_map[j].pad != 0 || ev->gran_map[j].ngranules == 0)
+				goto fail;
+		for (uint32 j = 0; j < nfolded; j++)
+		{
+			const uint16 rf = ev->folded[j].flags;
+
+			if (rf == SIFT_LINEAGE_ROW_DEL)
+				seen_del++;
+			else if (rf == SIFT_LINEAGE_ROW_DELTA)
+				seen_upd++;
+			else
+				goto fail;
+		}
+		if (seen_del != ev->hdr.nfolded_del || seen_upd != ev->hdr.nfolded_upd)
+			goto fail;
 	}
+	if (off != len)
+		goto fail;
 	return true;
+fail:
+	if (log->events != NULL)
+		pfree(log->events);
+	memset(log, 0, sizeof(*log));
+	return false;
 }
 
 bool
@@ -133,12 +191,9 @@ sift_f2s_lineage_read(Relation rel, SiftLineageLog *log)
 	raw = sift_part_read_section(rel, part, SEC_SCOPE_LINEAGE, &len);
 	if (raw == NULL)
 		return false;
-	if (!parse_lineage_bytes(raw, len, log))
+	if (!sift_f2s_lineage_parse_bytes(raw, len, log))
 	{
-		if (log->events != NULL)
-			pfree(log->events);
 		pfree(raw);
-		memset(log, 0, sizeof(*log));
 		return false;
 	}
 	return true;

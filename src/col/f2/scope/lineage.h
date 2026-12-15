@@ -139,6 +139,7 @@ extern void sift_f2s_lineage_attach(Relation rel, uint64 part_id, const char *in
 									const SiftLineageFoldBuf *fold_buf, SiftLineagePrepared *prep,
 									SiftManifestEdit *edit, SiftExtent **rel_ext, int *nrel);
 extern void sift_f2s_lineage_abort(Relation rel, SiftLineagePrepared *prep);
+extern bool sift_f2s_lineage_parse_bytes(char *raw, uint64 len, SiftLineageLog *log);
 extern bool sift_f2s_lineage_read(Relation rel, SiftLineageLog *log);
 extern void sift_f2s_lineage_free(SiftLineageLog *log);
 extern void sift_f2s_lineage_prune(Relation rel);

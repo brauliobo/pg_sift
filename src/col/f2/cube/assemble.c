@@ -981,7 +981,8 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 		SiftScopePool mp_pool = {0};
 
 		sift_scpool_init(&mp_pool, CurrentMemoryContext, pool_inline);
-		sift_mpost_refresh_merge(old, &fresh, job, &mp_pool, &em.member_postings);
+		if (!sift_mpost_refresh_merge(old, &fresh, job, &mp_pool, &em.member_postings))
+			SIFT_DAMAGE_INDEX(NULL, errmsg("corrupt scope object: malformed member postings section"));
 		sift_emit_stream_finish(st, &em);
 		sift_scpool_close(&mp_pool);
 		if (track_pcontrib)

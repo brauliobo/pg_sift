@@ -165,7 +165,8 @@ granules_hit(const SiftScopeMeta *old, const SiftScopePartMapEntry *parts, const
 	{
 		ctx.all = all; ctx.nall = nall;
 		covered = palloc0(nparts * sizeof(*covered));
-		sift_mpost_lookup_parts(old, parts, part_ids, nparts, members, nmembers, covered, mpost_hit_cb, &ctx);
+		if (!sift_mpost_lookup_parts(old, parts, part_ids, nparts, members, nmembers, covered, mpost_hit_cb, &ctx))
+			SIFT_DAMAGE_INDEX(NULL, errmsg("corrupt scope object: malformed member postings section"));
 		if (ctx.n > 1) qsort(ctx.pairs, ctx.n, sizeof(uint64), sift_cmp_u64);
 	}
 	for (uint32 e = 0; nall > 0 && e < nparts; e++)
