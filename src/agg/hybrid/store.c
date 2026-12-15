@@ -436,9 +436,13 @@ eval_quals(HybridState *st)
 static double
 surviving_granules(HybridState *st)
 {
-	const SiftHybridScan s = scan_of(st, NULL);
+	if (st->is_table)
+		return st->est[2];
+	{
+		const SiftHybridScan s = scan_of(st, NULL);
 
-	return (double) st->ops->hybrid->survey(&s);
+		return (double) st->ops->hybrid->survey(&s);
+	}
 }
 
 /* The estimate the planner made, with what the bound values say: the documents the query matches and the granules the structured quals leave */
@@ -522,15 +526,54 @@ bound_selectivity(HybridState *st)
 SiftHybridDir
 sift_hybrid_pick_direction(HybridState *st, bool agg)
 {
-	const double sel_col = st->priced_quals != NIL ? bound_selectivity(st) : st->est[4];
+	const double granules = Max(st->est[1], 1.0);
+	const double col_granules = Min(granules, surviving_granules(st));
+	const double raw_sel = st->priced_quals != NIL ? bound_selectivity(st) : st->est[4];
+	const double gran_sel = sift_hybrid_has_store_quals(st) ? col_granules / granules : 1.0;
+	const double sel_col = Min(1.0, Min(raw_sel * st->key_scale, gran_sel));
+	const double docs = sift_plan_docs(st->plan);
 	SiftHybridEst e = {
-		.host = st->host,.rows = st->est[0],.granules = st->est[1],.col_granules = Min(st->est[1], surviving_granules(st)),.heap_fetch = st->est[3],.row_fetch = st->est[3],.sel_col = Min(1.0, sel_col * st->key_scale),
-		.sel_bm25 = Min(1.0, sift_plan_docs(st->plan) / Max(st->est[0], 1.0)),.postings = Max(sift_plan_est_postings(st->plan), sift_plan_docs(st->plan)),.limit = st->est[5],.hit_budget = work_mem * 1024.0,
+		.host = st->host,.rows = st->est[0],.granules = granules,.col_granules = col_granules,.heap_fetch = st->est[3],
+		.row_fetch = st->host == SIFT_HYB_HOST_TABLE ? SIFT_HYB_TABLE_ROW : st->est[3],.sel_col = sel_col,
+		.sel_bm25 = Min(1.0, docs / Max(st->est[0], 1.0)),.postings = Max(sift_plan_est_postings(st->plan), docs),.limit = st->est[5],.hit_budget = work_mem * 1024.0,
 		.ranked = list_nth_int(linitial(((CustomScan *) st->css.ss.ps.plan)->custom_private), SIFT_HYBP_RANKED) != 0,.has_col_quals = sift_hybrid_has_store_quals(st),
 		.covered = st->covered,.sel_acl = 1.0,.has_residual = st->residual,.agg_mode = agg,.reads_score = st->scored,.allvisfrac = st->est[6],.heap_blocks = st->est[7]
 	};
 
 	return sift_hybrid_pick(&e);
+}
+
+bool
+sift_hybrid_runtime_route(HybridState *st, bool agg)
+{
+	if (st->plan != NULL && sift_plan_docs(st->plan) == 0)
+	{
+		st->empty = true;
+		if (st->adaptive)
+		{
+			st->dir = SIFT_HYB_BM25_TO_COL;
+			st->resolved = true;
+		}
+		return false;
+	}
+	if (!st->is_table && sift_hybrid_has_store_quals(st) && surviving_granules(st) == 0.0)
+	{
+		st->empty = true;
+		if (st->adaptive)
+		{
+			st->dir = SIFT_HYB_COL_TO_BM25;
+			st->resolved = true;
+		}
+		return false;
+	}
+	if (st->adaptive)
+	{
+		st->dir = sift_hybrid_pick_direction(st, agg);
+		st->resolved = true;
+	}
+	else if (st->dir == SIFT_HYB_COL_TO_BM25 && !sift_hybrid_has_store_quals(st))
+		st->dir = SIFT_HYB_BM25_TO_COL;
+	return true;
 }
 
 bool

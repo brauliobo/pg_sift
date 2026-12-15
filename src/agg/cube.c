@@ -240,9 +240,10 @@ sift_agg_key_cubeable(const SiftAggSpec *spec, int i)
 }
 
 static bool
-spec_cube_aggs(const SiftAggSpec *spec, bool sketches, bool paths, bool sets)
+spec_cube_aggs(const SiftAggSpec *spec, bool sketches, bool paths, bool sets, bool allow_text_covered)
 {
-	if (((spec->nsets != 0 || spec->nfuncs != 0) && !sets) || (spec->ext != NULL && (!sets || !sift_agg_preagg_star_ok(spec))) || spec->text_queries != NIL || spec->jsonqual != NIL ||
+	if (((spec->nsets != 0 || spec->nfuncs != 0) && !sets) || (spec->ext != NULL && (!sets || !sift_agg_preagg_star_ok(spec))) ||
+		(spec->text_queries != NIL && (!allow_text_covered || sift_agg_spec_reads_score(spec))) || spec->jsonqual != NIL ||
 		spec->lock_k != 0 || spec->rows || spec->affine || spec->scope_weights != NULL)
 		return false;
 	for (int j = 0; j < spec->naggs; j++)
@@ -254,7 +255,7 @@ spec_cube_aggs(const SiftAggSpec *spec, bool sketches, bool paths, bool sets)
 bool
 sift_agg_spec_cube_aggs(const SiftAggSpec *spec, bool sketches)
 {
-	return spec->naggs != 0 && spec_cube_aggs(spec, sketches, false, false);
+	return spec->naggs != 0 && spec_cube_aggs(spec, sketches, false, false, false);
 }
 
 bool
@@ -265,5 +266,22 @@ sift_agg_spec_cubeable(const SiftAggSpec *spec, bool sketches, bool paths, bool 
 	for (int i = 0; i < spec->nkeys; i++)
 		if (!key_cubeable(spec, i, paths, sets))
 			return false;
-	return spec_cube_aggs(spec, sketches, paths, sets);
+	return spec_cube_aggs(spec, sketches, paths, sets, false);
+}
+
+bool
+sift_agg_cube_granule_eligible(const SiftAggSpec *spec, const SiftGranuleSel *sel, bool sketches, bool paths, bool sets)
+{
+	if (sel == NULL)
+		return false;
+	if (sel->kind == SIFT_GSEL_EMPTY)
+		return true;
+	if (sel->kind != SIFT_GSEL_ALL || !sel->snapshot_exact || !sel->scope_covered || !sel->pred_covered || !sel->text_covered)
+		return false;
+	if (spec->naggs == 0 && (!sets || spec->nkeys == 0))
+		return false;
+	for (int i = 0; i < spec->nkeys; i++)
+		if (!key_cubeable(spec, i, paths, sets))
+			return false;
+	return spec_cube_aggs(spec, sketches, paths, sets, true);
 }

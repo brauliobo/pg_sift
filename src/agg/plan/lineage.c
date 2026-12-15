@@ -239,7 +239,7 @@ key_filtered(List *ctes, Query *q, int level, AttrNumber col, Node *want, int de
 }
 
 bool
-sift_agg_cte_drop_restated(SubLink *sl, List *ctes)
+sift_agg_cte_drop_restated_at(SubLink *sl, List *ctes, int level)
 {
 	Query	   *sub;
 	RangeTblRef *ref;
@@ -247,7 +247,7 @@ sift_agg_cte_drop_restated(SubLink *sl, List *ctes)
 	List	   *keep = NIL;
 	bool		dropped = false;
 
-	if (sl->subLinkType != ANY_SUBLINK || !IsA(sl->subselect, Query))
+	if ((sl->subLinkType != ANY_SUBLINK && sl->subLinkType != EXISTS_SUBLINK) || !IsA(sl->subselect, Query))
 		return false;
 	sub = castNode(Query, sl->subselect);
 	if (!plain_filter(sub) || list_length(sub->jointree->fromlist) != 1 || !IsA(linitial(sub->jointree->fromlist), RangeTblRef))
@@ -259,7 +259,7 @@ sift_agg_cte_drop_restated(SubLink *sl, List *ctes)
 		Var		   *key = NULL;
 		Node	   *want = key_condition(cond, &key);
 
-		if (want != NULL && key->varno == (int) ref->rtindex && rte_filtered(ctes, rte, 2, key->varattno, want, 4))
+		if (want != NULL && key->varno == (int) ref->rtindex && rte_filtered(ctes, rte, level, key->varattno, want, 4))
 			dropped = true;
 		else
 			keep = lappend(keep, cond);
@@ -267,4 +267,73 @@ sift_agg_cte_drop_restated(SubLink *sl, List *ctes)
 	if (dropped)
 		sub->jointree->quals = keep == NIL ? NULL : (Node *) make_ands_explicit(keep);
 	return dropped;
+}
+
+bool
+sift_agg_cte_drop_restated(SubLink *sl, List *ctes)
+{
+	return sift_agg_cte_drop_restated_at(sl, ctes, 2);
+}
+
+typedef struct LineageWalk
+{
+	List	   *ctes;
+	int			level;
+	bool		changed;
+} LineageWalk;
+
+static bool
+lineage_walk(Node *node, LineageWalk *w)
+{
+	if (node == NULL)
+		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(node, false);
+	if (IsA(node, RangeTblEntry))
+		return false;
+	if (IsA(node, SubLink))
+	{
+		if (w->ctes != NIL)
+			w->changed |= sift_agg_cte_drop_restated_at((SubLink *) node, w->ctes, w->level + 1);
+	}
+	if (IsA(node, Query))
+	{
+		Query	   *q = castNode(Query, node);
+		LineageWalk inner = *w;
+
+		inner.level++;
+		if (q->cteList != NIL)
+		{
+			List	   *prefix = NIL;
+
+			foreach_node(CommonTableExpr, cte, q->cteList)
+			{
+				LineageWalk body_w = {.ctes = prefix,.level = 1,.changed = false};
+
+				if (prefix != NIL && IsA(cte->ctequery, Query))
+				{
+					query_tree_walker(castNode(Query, cte->ctequery), lineage_walk, &body_w, QTW_EXAMINE_RTES_BEFORE);
+					w->changed |= body_w.changed;
+				}
+				prefix = lappend(prefix, cte);
+			}
+			inner.ctes = q->cteList;
+			inner.level = 0;
+		}
+		query_tree_walker(q, lineage_walk, &inner, QTW_EXAMINE_RTES_BEFORE);
+		w->changed |= inner.changed;
+		return false;
+	}
+	return expression_tree_walker(node, lineage_walk, w);
+}
+
+bool
+sift_agg_cte_lineage_rewrite(Query *q)
+{
+	LineageWalk w = {.ctes = NIL,.level = 0,.changed = false};
+
+	if (q == NULL)
+		return false;
+	lineage_walk((Node *) q, &w);
+	return w.changed;
 }

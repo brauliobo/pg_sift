@@ -16,6 +16,7 @@
 #include "core/compat.h"
 #include "core/host.h"
 #include "core/tidbridge.h"
+#include "agg/hybrid/sel.h"
 
 #define SIFT_HYB_WIN	0.9			/* a direction must cost this fraction of the standard plan */
 #define SIFT_HYB_HEAP_ROW	0.135	/* the heap row of a hit fetched from a warm cache, on the scale of agg/hybrid/hybrid.c: 450 ns */
@@ -107,6 +108,11 @@ typedef struct SiftHybridStats
 	uint64		pages_lossy;
 	uint64		granules_seen;
 	uint64		granules_skipped;		/* by the bridge, before any column was read */
+	uint64		granules_empty;			/* per-granule selection: Empty after visibility/predicate composition */
+	uint64		granules_all;			/* per-granule selection: All */
+	uint64		granules_sparse_sel;	/* per-granule selection: Sparse selected */
+	uint64		granules_sparse_excl;	/* per-granule selection: Sparse excluded */
+	uint64		granules_dense;			/* per-granule selection: Dense mixed */
 	uint64		rows_probed;			/* rows of the surviving granules looked up in the bridge */
 	uint64		rows_emitted;
 	uint64		bridge_rejects;			/* A: hits of the ranked search that are in no page of the bridge */
@@ -132,6 +138,7 @@ typedef struct SiftHybridBatch
 	bool		(*vm_trusted) (void *arg);	/* not exact_vis: asked once after the visibility map was read for the rows of the batch, whether what it said holds (NULL: always) */
 	void	   *vm_arg;
 	const void *cols;					/* the store's own decoded columns of the batch, handed to the sink as they are */
+	const SiftGranuleSel *sel;			/* common per-granule snapshot-qualified selection (NULL if unclassified) */
 } SiftHybridBatch;
 
 typedef void (*SiftHybridSink) (void *arg, const SiftHybridBatch *batch);

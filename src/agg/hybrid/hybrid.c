@@ -420,14 +420,38 @@ typedef struct EmitArg
 } EmitArg;
 
 static void
+account_granule_sel(SiftHybridStats *stats, const SiftGranuleSel *sel)
+{
+	switch (sel->kind)
+	{
+		case SIFT_GSEL_EMPTY:
+			stats->granules_empty++;
+			break;
+		case SIFT_GSEL_ALL:
+			stats->granules_all++;
+			break;
+		case SIFT_GSEL_SPARSE_SELECTED:
+			stats->granules_sparse_sel++;
+			break;
+		case SIFT_GSEL_SPARSE_EXCLUDED:
+			stats->granules_sparse_excl++;
+			break;
+		case SIFT_GSEL_DENSE_MIXED:
+			stats->granules_dense++;
+			break;
+	}
+}
+
+static void
 emit_sink(void *arg, const SiftHybridBatch *b)
 {
 	EmitArg    *ea = arg;
 	SiftHybridRun *r = ea->run;
 	size_t		nw = (size_t) (b->n + 63) / 64;
-	uint64	   *live = palloc(nw * sizeof(uint64));
+	uint64	   *live = palloc(Max(nw, (size_t) 1) * sizeof(uint64));
 	float4	   *score = palloc(Max(b->n, 1) * sizeof(float4));
 	SiftHybridBatch out = *b;
+	SiftGranuleSel gsel;
 	int			kept;
 
 	r->stats.rows_probed += b->n;
@@ -447,12 +471,20 @@ emit_sink(void *arg, const SiftHybridBatch *b)
 			for (int i = 0; i < b->n; i++)
 				if ((live[i / 64] >> (i % 64) & 1) && !r->heap_check(r->check_arg, b->tid[i], false))
 					live[i / 64] &= ~(UINT64CONST(1) << (i % 64));
-		out.live = live;
-		out.score = r->scores ? score : NULL;
-		for (size_t w = 0; w < nw; w++)
-			r->stats.rows_emitted += pg_popcount64(live[w]);
-		ea->sink(ea->sink_arg, &out);
+		sift_granule_sel_compose(&gsel, (uint32) b->n, live, b->maybe, NULL, NULL,
+								 b->exact_vis, false, NULL);
+		account_granule_sel(&r->stats, &gsel);
+		if (gsel.kind != SIFT_GSEL_EMPTY)
+		{
+			out.live = live;
+			out.score = r->scores ? score : NULL;
+			out.sel = &gsel;
+			r->stats.rows_emitted += gsel.nselected;
+			ea->sink(ea->sink_arg, &out);
+		}
 	}
+	else
+		r->stats.granules_empty++;
 	pfree(live);
 	pfree(score);
 }

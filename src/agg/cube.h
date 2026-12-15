@@ -6,6 +6,7 @@
 
 #include "agg/acc_type.h"
 #include "agg/engine.h"
+#include "agg/hybrid/sel.h"
 
 /* An argument of a sum or an average that is mul * x + add of an integer column x, computed as PostgreSQL does in type (x + k, x - k, k - x, x * k, k * x of int2, int4 or int8 operators) */
 typedef struct SiftAggLinear
@@ -27,6 +28,8 @@ extern bool sift_agg_linear_sum(const SiftAggLinear *lin, SiftI128 sum, int64 n,
  * (not numeric), aggregates of a column that count, sum, average, take the least or the greatest of an integer, a float or a text, or count the distinct values of one, under a FILTER or not,
  * and with sketches the estimates of sift.approx_count_distinct a format answers from the sketches it keeps (sift_agg_agg_sketch); the format decides which FILTER and which quals no scan key says (vqual) its cubes test */
 extern bool sift_agg_spec_cubeable(const SiftAggSpec *spec, bool sketches, bool paths, bool sets);
+/* Per-granule cube eligibility when a snapshot-qualified granule selection covers scope, predicates, and text postings (SIFT_GSEL_EMPTY or SIFT_GSEL_ALL). */
+extern bool sift_agg_cube_granule_eligible(const SiftAggSpec *spec, const SiftGranuleSel *sel, bool sketches, bool paths, bool sets);
 extern bool sift_agg_preagg_star_ok(const SiftAggSpec *spec);
 /* The same but for its keys, which a format may compute from what its cubes hold (the calendar cells of Format 1) */
 extern bool sift_agg_spec_cube_aggs(const SiftAggSpec *spec, bool sketches);

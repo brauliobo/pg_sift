@@ -12,6 +12,7 @@
 #include "agg/plan/flat_rewrite.h"
 #include "agg/plan/key_push.h"
 #include "agg/plan/lateral_union.h"
+#include "agg/plan/lineage.h"
 #include "agg/plan/mark_join.h"
 #include "agg/plan/pk_strip.h"
 #include "agg/plan/union_partial.h"
@@ -19,6 +20,8 @@
 #include "agg/scope/scope.h"
 #include "agg/settings.h"
 #include "agg/unnest/exists_lookup.h"
+
+#define SIFT_CTE_REWRITE_MAX_ROUNDS	3
 
 enum
 {
@@ -28,7 +31,8 @@ enum
 	SETOPS = 1 << 3,
 	WINDOW = 1 << 4,
 	DISTINCT = 1 << 5,
-	LEFT_JOIN = 1 << 6
+	LEFT_JOIN = 1 << 6,
+	CTE = 1 << 7
 };
 
 static bool
@@ -50,6 +54,8 @@ query_features(Node *node, uint8 *features)
 			*features |= WINDOW;
 		if (q->distinctClause != NIL)
 			*features |= DISTINCT;
+		if (q->cteList != NIL)
+			*features |= CTE;
 		return query_tree_walker(q, query_features, features, QTW_EXAMINE_RTES_BEFORE);
 	}
 	if (IsA(node, RangeTblEntry))
@@ -87,6 +93,7 @@ sift_cte_rewrite(Query *q, int inlined, int scope_keys, bool union_collapsed)
 	}			passes[] = {
 		{sift_agg_all_sublink_rewrite, PRICED, SUBLINK},
 		{sift_agg_having_to_where, ROWS, SUBLINK},
+		{sift_agg_cte_lineage_rewrite, PRICED, CTE | SUBLINK},
 		{sift_agg_inline_laterals, ROWS, SUBQUERY},
 		{sift_agg_inline_mappings, PRICED, LATERAL | SUBQUERY | LEFT_JOIN},
 		{sift_agg_place_dimension_unnests, PRICED, LATERAL | LEFT_JOIN},
@@ -109,29 +116,38 @@ sift_cte_rewrite(Query *q, int inlined, int scope_keys, bool union_collapsed)
 	uint8		features = 0;
 	bool		dirty = true;
 
-	for (int i = 0; i < lengthof(passes); i++)
+	for (int round = 0; round < SIFT_CTE_REWRITE_MAX_ROUNDS; round++)
 	{
-		const uint8 required = passes[i].required;
+		bool		round_changed = false;
 
-		CHECK_FOR_INTERRUPTS();
-		if (passes[i].role == SCOPE && !sift_agg_scope)
-			continue;
-		if ((features & required) != required && dirty)
+		for (int i = 0; i < lengthof(passes); i++)
 		{
-			query_features((Node *) q, &features);
-			dirty = false;
+			const uint8 required = passes[i].required;
+
+			CHECK_FOR_INTERRUPTS();
+			if (passes[i].role == SCOPE && !sift_agg_scope)
+				continue;
+			if (dirty && required != 0)
+			{
+				features = 0;
+				query_features((Node *) q, &features);
+				dirty = false;
+			}
+			if ((features & required) != required || !passes[i].fn(q))
+				continue;
+			dirty = true;
+			round_changed = true;
+			r.left_partials |= passes[i].fn == sift_agg_left_join_partials;
+			switch (passes[i].role)
+			{
+				case ROWS:   r.rows = true; break;
+				case PRICED: r.priced = true; break;
+				case KEYS:   r.keyed = true; break;
+				case SCOPE:  r.scoped = !r.priced && scope_keys == 0; break;
+			}
 		}
-		if ((features & required) != required || !passes[i].fn(q))
-			continue;
-		dirty = true;
-		r.left_partials |= passes[i].fn == sift_agg_left_join_partials;
-		switch (passes[i].role)
-		{
-			case ROWS:   r.rows = true; break;
-			case PRICED: r.priced = true; break;
-			case KEYS:   r.keyed = true; break;
-			case SCOPE:  r.scoped = !r.priced && scope_keys == 0; break;
-		}
+		if (!round_changed)
+			break;
 	}
 	r.priced |= r.scoped | r.keyed;
 	return r;

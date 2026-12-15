@@ -72,8 +72,13 @@ fold_sink(void *arg, const SiftHybridBatch *b)
 {
 	HybridAggState *st = arg;
 	const int	words = (b->n + 63) / 64;
-	uint64	   *live = palloc(Max(words, 1) * sizeof(uint64)),
-			   *maybe = palloc(Max(words, 1) * sizeof(uint64));
+	uint64	   *live,
+			   *maybe;
+
+	if (b->sel != NULL && b->sel->kind == SIFT_GSEL_EMPTY)
+		return;
+	live = palloc(Max(words, 1) * sizeof(uint64));
+	maybe = palloc(Max(words, 1) * sizeof(uint64));
 
 	for (int w = 0; w < words; w++)
 	{
@@ -463,13 +468,8 @@ fold_rows(HybridAggState *st, const SiftAggFoldCol *cols, int ncols)
 		fold_or(st, cols, ncols);
 		return;
 	}
-	if (h->adaptive)
-	{
-		h->dir = sift_hybrid_pick_direction(h, true);
-		h->resolved = true;
-	}
-	else if (h->dir == SIFT_HYB_COL_TO_BM25 && !sift_hybrid_has_store_quals(h))
-		h->dir = SIFT_HYB_BM25_TO_COL;
+	if (!sift_hybrid_runtime_route(h, true))
+		return;
 	st->recheck_all = !sift_hybrid_rows_exact(h);
 	h->store.exact_quals = h->exact_quals;
 	h->run = sift_hybrid_begin(h->cxt, SIFT_HYB_BM25_TO_COL, &h->store, budget, vetted_later, h);
@@ -811,6 +811,12 @@ agg_rescan(CustomScanState *node)
 	MemoryContextReset(h->cxt);
 	h->granules_seen = h->granules_skipped = h->parts_skipped = 0;
 	h->empty = false;
+	h->point = false;
+	if (h->adaptive)
+	{
+		h->dir = SIFT_HYB_ADAPTIVE;
+		h->resolved = false;
+	}
 	h->run = NULL;
 	h->par_b_only = false;
 	st->ran = false;

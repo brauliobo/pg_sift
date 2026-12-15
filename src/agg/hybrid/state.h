@@ -181,6 +181,8 @@ extern bool sift_hybrid_next_candidate(void *arg, SiftKey *key, float4 *score);
 
 /* The direction the bound query makes cheaper; agg: the rows are folded, no score is read */
 extern SiftHybridDir sift_hybrid_pick_direction(HybridState *st, bool agg);
+/* Parameter-sensitive runtime adaptive routing before result emission: returns false when bound predicates or text postings prove 0 rows (sets st->empty). */
+extern bool sift_hybrid_runtime_route(HybridState *st, bool agg);
 
 /* Ends the text scan, the visibility checks and the runs of a started scan */
 extern void sift_hybrid_finish(HybridState *st);

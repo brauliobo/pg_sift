@@ -216,6 +216,23 @@ row_sink(void *arg, const SiftHybridBatch *b)
 	HybridState *st = arg;
 	const Size	budget = (Size) Max(work_mem, 1) * 1024 / 2;
 
+	if (b->sel != NULL)
+	{
+		if (b->sel->kind == SIFT_GSEL_EMPTY)
+			return;
+		if (b->sel->kind == SIFT_GSEL_SPARSE_SELECTED)
+		{
+			if (!st->chunk_full)
+			{
+				/* check-complexity: allow mem-alloc-hot: once per sparse granule batch */
+				st->chunk_bytes = MemoryContextMemAllocated(st->chunk_cxt, false);
+				st->chunk_full = st->chunk_bytes > budget;
+			}
+			for (uint32 i = 0; i < b->sel->nselected; i++)
+				keep_row(st, b, (int) b->sel->offsets[i]);
+			return;
+		}
+	}
 	for (int r = 0; r < b->n; r++)
 	{
 		if ((r & 63) == 0 && !st->chunk_full)
@@ -557,13 +574,11 @@ start_directed(HybridState *st)
 		MemoryContextSwitchTo(old);
 		return;
 	}
-	if (st->adaptive)
+	if (!sift_hybrid_runtime_route(st, false))
 	{
-		st->dir = sift_hybrid_pick_direction(st, false);
-		st->resolved = true;
+		MemoryContextSwitchTo(old);
+		return;
 	}
-	else if (st->dir == SIFT_HYB_COL_TO_BM25 && !sift_hybrid_has_store_quals(st))
-		st->dir = SIFT_HYB_BM25_TO_COL;
 	a = st->dir == SIFT_HYB_COL_TO_BM25;
 	st->point = !a && sift_plan_docs(st->plan) <= SIFT_TIDB_POINT_MAX;
 	st->fetch_heap = !st->covered || !st->exact_quals;
@@ -773,6 +788,12 @@ hybrid_rescan(CustomScanState *node)
 	st->chunks_done = st->or_matches = st->or_overflow = st->chunk_full = false;
 	st->granules_seen = st->granules_skipped = st->parts_skipped = st->point_verifies = 0;
 	st->empty = false;
+	st->point = false;
+	if (st->adaptive)
+	{
+		st->dir = SIFT_HYB_ADAPTIVE;
+		st->resolved = false;
+	}
 	sift_cscan_rescan(node);
 }
 
