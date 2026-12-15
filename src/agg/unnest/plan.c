@@ -643,6 +643,47 @@ try_fact(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, RelOp
 }
 
 void
+sift_agg_unnest_apply_rel(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *rte)
+{
+	int			fact_rti;
+	RelOptInfo *fact;
+	SiftAggElemRte erte;
+	SiftAggRelSource *src;
+	int			nsrc;
+
+	if (rte->rtekind != RTE_FUNCTION || !rte->lateral || rel->reloptkind != RELOPT_BASEREL ||
+		rel->baserestrictinfo != NIL || bms_num_members(rel->lateral_relids) != 1)
+		return;
+	fact_rti = bms_singleton_member(rel->lateral_relids);
+	if (fact_rti <= 0 || fact_rti >= root->simple_rel_array_size)
+		return;
+	fact = root->simple_rel_array[fact_rti];
+	if (fact == NULL || fact->reloptkind != RELOPT_BASEREL || !sift_agg_plan_fact_ok(root, fact) ||
+		!sift_agg_unnest_rte_joined(root, fact, rel, &erte) ||
+		(erte.fn != SAGG_E_EACH && erte.fn != SAGG_E_EACH_TEXT))
+		return;
+	src = sift_agg_rel_sources_alloc(root, fact, &nsrc);
+	for (int i = 0; i < nsrc; i++)
+	{
+		AggPlan		p = {.root = root,.rel = fact};
+		Relation	srel = sift_agg_source_open(src[i].reloid, src[i].is_table, AccessShareLock, NULL);
+		double		per_row = -1;
+
+		if (sift_agg_plan_bind(&p, &src[i], srel) && sift_agg_unnest_seed(&p, rel, &erte, false))
+			per_row = elems_per_row(&p);
+		sift_agg_source_close(srel, src[i].is_table, NoLock);
+		if (per_row > 0 && per_row < rel->rows)
+		{
+			rel->rows = clamp_row_est(per_row);
+			rel->tuples = rel->rows;
+			foreach_ptr(Path, path, rel->pathlist)
+				path->rows = rel->rows;
+			return;
+		}
+	}
+}
+
+void
 sift_agg_unnest_upper_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra)
 {
 	List	   *group_exprs;

@@ -24,7 +24,7 @@ agg/call_raises.c	loop	agg_volatile_call_quiet name_raises series_ts_safe user_c
 agg/call_raises.c	loop*3	cal_unit_raises family_of_user
 agg/cost/card.c	allocate	sift_agg_card_query
 agg/cost/card.c	allocate loop*3	sift_agg_card_undecided
-agg/cost/card.c	loop	calendar_groups in_pred leaf_values mcv_has mixed_groups pg_counted range_add
+agg/cost/card.c	loop	calendar_groups in_pred leaf_values mcv_has mixed_groups mstats_pg_fresh pg_counted range_add
 agg/cost/card.c	loop*2	sift_agg_stat_int_span
 agg/cost/card_est.c	allocate loop	pred_vals
 agg/cost/card_est.c	loop	hist_cdf_le joint_ndv_find mcv_find mcv_sum scope_probe_key sift_card_estimate sift_card_mean single_in single_range skip_factor vals_has vals_lower_bound vals_ordered
@@ -1228,7 +1228,7 @@ agg/unnest/pairs.c	loop*2	join_reads sift_un_emit_pairs sift_un_late_pair_gate s
 agg/unnest/pairs.c	loop*3	emit_cells_common groups_raising sift_un_emit_arith_pairs
 agg/unnest/pairs.c	loop*4	join_on
 agg/unnest/path.c	loop	contains_parts exists_keys object_clauses pattern_scalars sift_agg_unnest_path_members
-agg/unnest/plan.c	loop	rows_from_heap sift_agg_quals_in_order sift_agg_unnest_floor_groups try_fact unheld_rows
+agg/unnest/plan.c	loop	rows_from_heap sift_agg_quals_in_order sift_agg_unnest_apply_rel sift_agg_unnest_floor_groups try_fact unheld_rows
 agg/unnest/plan.c	loop*10	any_col
 agg/unnest/plan.c	loop*2	sift_agg_unnest_pairs_cost table_rows_ok
 agg/unnest/plan.c	loop*3	computes_only_months sift_agg_unnest_matches_native

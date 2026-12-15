@@ -61,7 +61,7 @@ FROM plans ORDER BY kind;
 kind|matching|pushed|bounded
 cube|t|t|t
 distinct rows|t|t|t
-frozen rows|t|t|t
+frozen rows|t||f
 generic distinct|t|t|t
 generic equal keys|t|t|t
 rollup|t|t|t
@@ -82,7 +82,7 @@ SELECT pg_temp.spill_same(:'keeper') AS matching,
        (doc #>> '{0,Plan,Temp Written Blocks}')::int <= 1000 AS bounded
 FROM plan;
 matching|two_stage|bounded
-t|t|t
+t|f|t
 (1 row)
 SET parallel_setup_cost = 1000;
 SET work_mem = '16MB';

@@ -155,6 +155,12 @@ add_arm(TwoPlan *t, RelOptInfo *rel, List *vars)
 	if ((q->groupClause == NIL && !q->hasAggs) || q->groupingSets != NIL || q->distinctClause != NIL ||
 		q->hasWindowFuncs || q->hasTargetSRFs || q->setOperations != NULL)
 		return refused(t, psprintf("arm %d is not an aggregate (it has DISTINCT, windows, grouping sets or no GROUP BY)", t->narms + 1));
+	/* Respect PostgreSQL's bare OFFSET 0 optimization fence (no LIMIT) and unordered LIMIT arms */
+	if (q->limitCount == NULL && q->limitOffset != NULL && IsA(q->limitOffset, Const) &&
+		!((const Const *) q->limitOffset)->constisnull && DatumGetInt64(((const Const *) q->limitOffset)->constvalue) == 0)
+		return refused(t, psprintf("arm %d has an OFFSET 0 optimization fence", t->narms + 1));
+	if (q->limitCount != NULL && q->sortClause == NIL)
+		return refused(t, psprintf("arm %d has LIMIT without ORDER BY", t->narms + 1));
 	if ((path = arm_agg_path(a.sub, &is_sift)) == NULL)
 		return refused(t, psprintf("arm %d has no usable aggregate path", t->narms + 1));
 	if (is_sift)

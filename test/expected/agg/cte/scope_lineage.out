@@ -99,7 +99,7 @@ SELECT name, (plan_scans(q)).agg_nodes, (plan_scans(q)).scope_scans, rows_equal(
  restated beside a condition of its own |         3 |           1 | t
  restated, order swapped                |         3 |           1 | t
  scope reads a CTE named as the table   |         3 |           8 | t
- stable function                        |         0 |           2 | t
+ stable function                        |         0 |           1 | t
  table read twice                       |         3 |           1 | t
  volatile function                      |         0 |           2 | t
  volatile function in the scope         |         0 |           2 | t

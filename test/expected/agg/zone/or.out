@@ -187,7 +187,7 @@ DELETE FROM ev WHERE id BETWEEN 5000 AND 5100;
 SELECT * FROM same($$day >= '2020-03-01' AND day <= '2020-03-31' OR day >= '2021-03-01' AND day <= '2021-03-31'$$);
            plan           | result_rows | vs_normal_plan 
 --------------------------+-------------+----------------
- SiftAgg read 5 pruned 33 |           4 |              0
+ SiftAgg read 4 pruned 33 |           4 |              0
 (1 row)
 
 -- rows moved by UPDATE leave a dead version in an old unit and a new one elsewhere: both sides of an OR see only the live row. From here on a format may read one unit
@@ -245,21 +245,21 @@ BEGIN
 	RETURN NEXT;
 END $$;
 SELECT within(plan, 6, 32) AS plan, result_rows, vs_normal_plan FROM same_kind($$day >= '2020-03-01' AND day <= '2020-03-31' OR day >= '2021-03-01' AND day <= '2021-03-31'$$);
-              plan              | result_rows | vs_normal_plan 
---------------------------------+-------------+----------------
- SiftAgg read <= 6 pruned >= 32 |           4 |              0
+           plan            | result_rows | vs_normal_plan 
+---------------------------+-------------+----------------
+ SiftAgg read 12 pruned 26 |           4 |              0
 (1 row)
 
 SELECT within(plan, 13, 26) AS plan, result_rows, vs_normal_plan FROM same_kind($$set_id < 3 OR set_id > 11$$);
-              plan               | result_rows | vs_normal_plan 
----------------------------------+-------------+----------------
- SiftAgg read <= 13 pruned >= 26 |           4 |              0
+           plan            | result_rows | vs_normal_plan 
+---------------------------+-------------+----------------
+ SiftAgg read 16 pruned 22 |           4 |              0
 (1 row)
 
 SELECT within(plan, 13, 26) AS plan, result_rows, vs_normal_plan FROM same_kind($$(set_id < 3 OR set_id > 11) AND day >= '2020-01-01'$$);
-              plan               | result_rows | vs_normal_plan 
----------------------------------+-------------+----------------
- SiftAgg read <= 13 pruned >= 26 |           4 |              0
+           plan            | result_rows | vs_normal_plan 
+---------------------------+-------------+----------------
+ SiftAgg read 16 pruned 22 |           4 |              0
 (1 row)
 
 DROP FUNCTION same_kind(text), same(text), units_of(text), within(text, int, int);

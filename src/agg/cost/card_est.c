@@ -416,7 +416,17 @@ zone_ndv(const SiftColCardStats *cs, const SiftCardZone *z, uint32 nrows)
 				cap = Min(width, rows);
 
 	if ((cs->flags & (SIFT_CSTAT_HAS_NDV | SIFT_CSTAT_HAS_RANGE)) == (SIFT_CSTAT_HAS_NDV | SIFT_CSTAT_HAS_RANGE))
-		d = width * Max(cs->ndv_est, 1.0) / Max((double) cs->max_i64 - (double) cs->min_i64 + 1.0, 1.0);
+	{
+		if ((cs->flags & SIFT_CSTAT_HAS_HIST) && cs->n_hist > 0)
+		{
+			const double hi = hist_cdf_le(cs, z->max);
+			const double lo = z->min > INT64_MIN ? hist_cdf_le(cs, z->min - 1) : 0.0;
+
+			d = Max(hi - lo, 0.0) * Max(cs->ndv_est, 1.0);
+		}
+		else
+			d = width * Max(cs->ndv_est, 1.0) / Max((double) cs->max_i64 - (double) cs->min_i64 + 1.0, 1.0);
+	}
 	if (cs->flags & SIFT_CSTAT_HAS_NDV)
 		cap = Min(cap, Max(cs->ndv_est, 1.0));
 	return Min(Max(d, 1.0), cap);

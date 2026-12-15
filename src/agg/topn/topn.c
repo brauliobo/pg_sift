@@ -484,6 +484,21 @@ index_total(TopNPlan *p, double k, double page)
 	Cost		open,
 				scan;
 
+	double		prune = p->quals != NIL ? sift_agg_clause_prune(p->root, p->rel->baserestrictinfo,
+			p->spec.is_table ? sift_agg_table_lead(p->spec.indexoid) : sift_agg_lead_heap_att(p->src->ix)) : 1.0;
+
+	if (!p->spec.is_table && p->quals != NIL)
+	{
+		List	   *rest = NIL;
+		const double cp = sift_agg_card_prune(p->root, p->rel, p->src->ix,
+											  sift_agg_rel_card_view(p->spec.indexoid, false),
+											  p->rel->baserestrictinfo, &rest);
+
+		list_free(rest);
+		if (cp >= 0)
+			prune = Min(prune, cp);
+	}
+
 	scan_rel.reltarget = &target;
 	sift_agg_source_scan_price(p->root, &scan_rel, p->src, 0, &open, &scan);
 	if (walked >= 0)
@@ -491,7 +506,7 @@ index_total(TopNPlan *p, double k, double page)
 	if (!p->spec.is_table && !p->spec.with_ties && !ordered && sift_agg_gpu_topn_forced(&p->spec))
 		return open + cpu_tuple_cost * k;
 	return open + (scan - open) * read / Max(p->rel->tuples, 1.0) + (cpu_tuple_cost + sift_agg_fetch_cost(p->spec.is_table)) * k +
-		cpu_operator_cost * read * (1 + list_length(p->quals)) +
+		cpu_operator_cost * read * prune * (1 + list_length(p->quals)) +
 		sift_agg_topk_offset_cost(ordered ? Min(k, p->rel->rows) : p->rel->rows, k, page);
 }
 

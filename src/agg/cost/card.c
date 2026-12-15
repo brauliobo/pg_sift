@@ -277,14 +277,16 @@ op_pred(SiftAggCardQuery *o, const OpExpr *op, Index relid, const IndexOptInfo *
 			return leaf_units(((Const *) r)->consttype) == leaf_units(((const Var *) l)->vartype) && compare_pred(o, name, leaf, c, flipped);
 		return real_pred(o, name, leaf, (const Const *) r, flipped);
 	}
-	/* String equality hashed identically to SEC_MERGEABLE_STATS MCVs */
+	/* String equality hashed identically to SEC_MERGEABLE_STATS MCVs (Format 2.4 only) */
 	if (strcmp(name, "=") == 0 && IsA(l, Var) && ((const Var *) l)->varno == relid && ((const Var *) l)->varlevelsup == 0 &&
 		(((const Var *) l)->vartype == TEXTOID || ((const Var *) l)->vartype == VARCHAROID) &&
 		(((Const *) r)->consttype == TEXTOID || ((Const *) r)->consttype == VARCHAROID))
 	{
 		int			icol = agg_index_col(ix, ((const Var *) l)->varattno);
+		const SiftCardStatsView *v = ix->hypothetical ? NULL : sift_agg_rel_card_view(ix->indexoid, false);
+		const SiftColCardStats *cs = (icol >= 0 && (leaf = sift_agg_card_leaf(ix, icol)) >= 0 && v != NULL) ? sift_card_col(v, (uint32) leaf) : NULL;
 
-		if (icol >= 0 && (leaf = sift_agg_card_leaf(ix, icol)) >= 0 && o->nvals < o->cap)
+		if (cs != NULL && (cs->flags & SIFT_CSTAT_HAS_MSTATS) && o->nvals < o->cap)
 		{
 			text	   *t = DatumGetTextPP(((Const *) r)->constvalue);
 			SiftCardPred *p = pred_add(o, SCP_EQ, leaf);
@@ -534,9 +536,12 @@ card_rel_apply(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const
 	sift_card_estimate(view, &cq->q, &est);
 	if (est.confidence < SIFT_AGG_CARD_TRUST || pg_counted(root, rel, cq, &est))
 		return false;
-	if (cq->rest != NIL)
-		rest_sel = clauselist_selectivity(root, cq->rest, 0, JOIN_INNER, NULL);
-	rel->rows = clamp_row_est(est.est_rows * rest_sel);
+	if (cq->rest != NIL) rest_sel = clauselist_selectivity(root, cq->rest, 0, JOIN_INNER, NULL);
+	{
+		const double est_rows = clamp_row_est(est.est_rows * rest_sel);
+		if (rel->tuples > 0 && cq->q.npreds == 1 && rel->rows > 0 && est_rows >= rel->rows * 0.65 && est_rows <= rel->rows * 1.55) return false;
+		rel->rows = est_rows;
+	}
 	return true;
 }
 
@@ -891,108 +896,101 @@ mixed_groups(PlannerInfo *root, const List *group_exprs, double *d, double rows)
 	return Min(multi, all);
 }
 
-/* the table has extended statistics of its distinct values (CREATE STATISTICS ... (ndistinct)): PostgreSQL's count of the groups of several keys knows how they depend on each other */
-static bool
-ndistinct_stats(const RelOptInfo *rel)
+static bool mstats_pg_fresh(PlannerInfo *root, const RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view, const List *group_exprs, const double *d, int n, double rows)
+{
+	if (n == 0 || view == NULL || rel->tuples <= 0 || view->total_live_rows == 0 || rel->tuples < view->total_live_rows * 0.5 || rel->tuples > view->total_live_rows * 2.0) return false;
+	for (int i = 0; i < n; i++)
+	{
+		const int	leaf = leaf_of(ix, rel->relid, strip_relabel(list_nth(group_exprs, i)));
+		const SiftColCardStats *cs = leaf >= 0 ? sift_card_col(view, (uint32) leaf) : NULL;
+		List	   *one;
+		double		pg;
+
+		if (cs == NULL || !(cs->flags & SIFT_CSTAT_HAS_MSTATS)) return false;
+		one = list_make1(list_nth(group_exprs, i));
+		pg = estimate_num_groups(root, one, rows, NULL, NULL);
+		list_free(one);
+		if (pg < d[i] * 0.5 || pg > d[i] * 2.0) return false;
+	}
+	return true;
+}
+
+static bool ndistinct_stats(const RelOptInfo *rel)
 {
 	foreach_node(StatisticExtInfo, st, rel->statlist)
-		if (st->kind == STATS_EXT_NDISTINCT)
-			return true;
+		if (st->kind == STATS_EXT_NDISTINCT) return true;
 	return false;
 }
 
-double
-sift_agg_card_groups(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view, const List *group_exprs, double rows)
+double sift_agg_card_groups(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view, const List *group_exprs, double rows)
 {
 	double		d[SIFT_CARD_MAX_PREDS];
-	int			n = 0,
-				known = 0;
+	int			n = 0, known = 0;
 	SiftAggCardQuery cq = {0};
-
 	Relids		dim_key_rels = NULL;
 
-	if (may_leak(root, rel) || list_length(group_exprs) > SIFT_CARD_MAX_PREDS)
-		return -1;
+	if (may_leak(root, rel) || list_length(group_exprs) > SIFT_CARD_MAX_PREDS) return -1;
 	foreach_ptr(Node, e, (List *) group_exprs)
 	{
 		List	   *vars = pull_var_clause(e, PVC_RECURSE_PLACEHOLDERS);
 		bool		dim_only = vars != NIL;
 
 		foreach_node(Var, v, vars)
-			if (v->varlevelsup != 0 || v->varno == rel->relid)
-			{
-				dim_only = false;
-				break;
-			}
+			if (v->varlevelsup != 0 || v->varno == rel->relid) { dim_only = false; break; }
 		if (dim_only)
-			foreach_node(Var, v, vars)
-				dim_key_rels = bms_add_member(dim_key_rels, v->varno);
+			foreach_node(Var, v, vars) dim_key_rels = bms_add_member(dim_key_rels, v->varno);
 		list_free(vars);
 	}
-	if (view != NULL)
-		sift_agg_card_query(rel->baserestrictinfo, rel->relid, ix, &cq);
+	if (view != NULL) sift_agg_card_query(rel->baserestrictinfo, rel->relid, ix, &cq);
 	foreach_ptr(Node, e, (List *) group_exprs)
 	{
 		d[n] = key_groups(root, rel, ix, view, &cq.q, strip_relabel(e), rows, dim_key_rels);
 		known += d[n++] >= 0;
 	}
 	bms_free(dim_key_rels);
-	if (cq.vals != NULL)
-		pfree(cq.vals);
+	if (cq.vals != NULL) pfree(cq.vals);
 	list_free(cq.rest);
-	if (n > 0 && known == 0)
-		return -1;
-	if (known < n)
-		return mixed_groups(root, group_exprs, d, rows);
+	if (n > 0 && known == 0) return -1;
+	if (known < n) return mixed_groups(root, group_exprs, d, rows);
+	if (mstats_pg_fresh(root, rel, ix, view, group_exprs, d, n, rows)) return -1;
 	if (n > 1 && ndistinct_stats(rel))
 		return Min(sift_card_ndv_multi(d, n, rows, 0), estimate_num_groups(root, (List *) group_exprs, rows, NULL, NULL));
 	return n == 0 ? 1.0 : sift_card_ndv_multi(d, n, rows, 0);
 }
 
-static const SiftCardStatsView *
-card_index_view(const IndexOptInfo *ix)
-{
-	return ix == NULL || ix->hypothetical ? NULL : sift_agg_rel_card_view(ix->indexoid, false);
-}
+static const SiftCardStatsView *card_index_view(const IndexOptInfo *ix)
+{ return ix == NULL || ix->hypothetical ? NULL : sift_agg_rel_card_view(ix->indexoid, false); }
 
-static void
-sift_agg_card_apply_rel(PlannerInfo *root, RelOptInfo *rel)
+static void sift_agg_card_apply_rel(PlannerInfo *root, RelOptInfo *rel)
 {
 	const SiftCatalog *cat = sift_catalog();
 
-	if (rel->reloptkind != RELOPT_BASEREL || sift_rel_unique_bound(root, rel) || may_leak(root, rel))
-		return;
+	if (rel->reloptkind != RELOPT_BASEREL || sift_rel_unique_bound(root, rel) || may_leak(root, rel)) return;
 	foreach_ptr(IndexOptInfo, ix, rel->indexlist)
 	{
 		SiftAggCardQuery cq;
 		bool		applied = false;
 
-		if (ix->relam != cat->col_am || ix->hypothetical || (ix->indpred != NIL && !ix->predOK))
-			continue;
+		if (ix->relam != cat->col_am || ix->hypothetical || (ix->indpred != NIL && !ix->predOK)) continue;
 		sift_agg_card_query(ix->indpred != NIL ? ix->indrestrictinfo : rel->baserestrictinfo, rel->relid, ix, &cq);
 		if (cq.q.npreds > 0 || ix->indpred != NIL || rel->tuples == 0)
 			applied = card_rel_apply(root, rel, ix, card_index_view(ix), &cq);
 		pfree(cq.vals);
 		list_free(cq.rest);
-		if (applied)
-			return;
+		if (applied) return;
 	}
 }
 
-void
-sift_agg_rel_paths(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte)
+void sift_agg_rel_paths(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte)
 {
-	if (rte->inh)
-		return;
+	if (rte->inh) return;
 	sift_agg_card_apply_rel(root, rel);
 	sift_agg_range_join_rows(root, rel);
 	sift_agg_sip_rel_paths(root, rel, rti, rte);
 }
 
-double
-sift_agg_card_group_estimate(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, List *group_exprs, double rows)
+double sift_agg_card_group_estimate(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, List *group_exprs, double rows)
 {
 	const double groups = sift_agg_card_groups(root, rel, ix, card_index_view(ix), group_exprs, Max(rows, 1.0));
-
 	return groups >= 1.0 ? groups : estimate_num_groups(root, group_exprs, rows, NULL, NULL);
 }

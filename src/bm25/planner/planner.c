@@ -22,6 +22,7 @@
 #include "agg/join/batch_agg.h"
 #include "agg/join/push.h"
 #include "agg/join/join.h"
+#include "agg/plan/unnest.h"
 #include "agg/live.h"
 #include "agg/plan/rewrite.h"
 #include "agg/refuse.h"
@@ -452,6 +453,8 @@ sift_set_rel_pathlist(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEnt
 		sift_agg_rel_paths(root, rel, rti, rte);
 	else if (rte->rtekind == RTE_SUBQUERY)
 		sift_agg_subquery_ordered(root, rel, rti);
+	else if (rte->rtekind == RTE_FUNCTION && rte->lateral)
+		sift_agg_unnest_apply_rel(root, rel, rte);
 	if (!scannable(root, rel, rte) || IS_DUMMY_REL(rel))
 		return;
 	scores = score_exprs(root, rel);

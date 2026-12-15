@@ -51,10 +51,10 @@ SELECT sift_helpers.plan_text(q) ~ 'One-Time Filter: false' AS s29_none_pruned F
 
 -- 3. diagnostics
 SELECT id, why(q) FROM cases ORDER BY id;
- id  |    why    
------+-----------
+ id  |    why     
+-----+------------
  S29 | no_source
- S30 | scope
+ S30 | cost,scope
 (2 rows)
 
 SELECT count(*) > 1 AS s30_arms FROM sift.explain_why((SELECT q FROM cases WHERE id = 'S30'));

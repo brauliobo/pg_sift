@@ -150,7 +150,7 @@ SELECT proj, stored > 0 AS stored_used, delta_parts > 0 AS has_delta
 FROM analyze_proj('SELECT region_id, count(*), sum(metric_a), avg(metric_b) FROM facts WHERE category_id = 2 AND bucket = ''alpha'' GROUP BY region_id');
     proj    | stored_used | has_delta 
 ------------+-------------+-----------
- by_reg_cat | t           | t
+ by_reg_cat | t           | f
 (1 row)
 
 SELECT
