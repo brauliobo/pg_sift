@@ -597,7 +597,7 @@ sift_mstats_finish(SiftMStatsBuilder *b, uint32 ngranules, uint64 total_rows, ui
 			int			n_cand = 0;
 			int			keep = 0;
 
-			for (int i = 0; i < a->n_ss; i++)
+			for (int i = 0; i < a->n_ss && n_cand < SS_CAP; i++)
 			{
 				const uint64 guar = a->ss[i].count > a->ss[i].err ? a->ss[i].count - a->ss[i].err : 0;
 

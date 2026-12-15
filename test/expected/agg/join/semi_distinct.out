@@ -37,9 +37,9 @@ BEGIN
 END $$;
 -- the keys of the paid events of June on: 1547 of the 2000 dimensions
 SELECT * FROM check_semi($q$SELECT count(*) FROM dims e WHERE EXISTS (SELECT 1 FROM events v WHERE v.dim_id = e.id AND v.status = 'paid' AND v.d >= '2026-06-01')$q$);
-        plan        |  answer   | differences 
---------------------+-----------+-------------
- joined in the scan | 1: (1429) |           0
+           plan            |  answer   | differences 
+---------------------------+-----------+-------------
+ distinct keys of the scan | 1: (1429) |           0
 (1 row)
 
 SELECT * FROM check_semi($q$SELECT e.region, count(*), sum(e.quota) FROM dims e WHERE e.id IN (SELECT dim_id FROM events WHERE status = 'paid' AND d >= '2026-06-01') GROUP BY 1$q$);

@@ -56,8 +56,8 @@ FROM (VALUES (0, 40), (100, 40), (240, 40), (400, 40), (900, 40), (900, 3)) v(sk
 ------+----+--------------+------
     0 | 40 | events_col   | t
   100 | 40 | entities_col | t
-  240 | 40 | normal plan  | t
-  400 | 40 | normal plan  | t
+  240 | 40 | entities_col | t
+  400 | 40 | entities_col | t
   900 | 40 | normal plan  | t
   900 |  3 | normal plan  | t
 (6 rows)

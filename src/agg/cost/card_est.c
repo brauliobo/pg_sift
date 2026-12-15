@@ -817,7 +817,10 @@ estimate(const SiftCardStatsView *s, const SiftCardQuery *q, SiftCardEst *out, V
 			return;
 		}
 		s_joint = Min(s_joint, Min(min_sel, s_part));
-		if (!sample_full || (np == 1 && q->preds[0].kind != SCP_RANGE))
+		if (!sample_full || (np == 1 && (q->preds[0].kind != SCP_RANGE ||
+										 (frac_gran >= 1.0 - 1e-9 &&
+										  q->preds[0].col < s->ncols &&
+										  (s->cols[q->preds[0].col].flags & SIFT_CSTAT_HAS_HIST)))))
 			s_joint = Max(s_joint, s_part * prod);
 	}
 	else
