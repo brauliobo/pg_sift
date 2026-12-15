@@ -242,6 +242,7 @@ TESTING_REGRESS += col/scope/precheck
 TESTING_REGRESS += col/scope/preconditions
 TESTING_REGRESS += col/scope/price_terms
 TESTING_REGRESS += col/scope/privileges
+TESTING_REGRESS += col/scope/rc9_bs_f_map_infer
 TESTING_REGRESS += col/scope/read
 TESTING_REGRESS += col/scope/refresh_price
 TESTING_REGRESS += col/scope/reindex_btree

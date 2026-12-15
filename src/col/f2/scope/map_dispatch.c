@@ -1,8 +1,10 @@
 #include "postgres.h"
 
+#include "miscadmin.h"
 #include "port/pg_bitutils.h"
 
 #include "col/f2/f2.h"
+#include "col/f2/preagg/v2.h"
 #include "col/f2/scope/build_int.h"
 #include "col/f2/scope/map_dispatch.h"
 
@@ -54,4 +56,31 @@ sift_f2s_map_local_codes(MapDispatch *local, const SiftGranuleDict *d, SiftMapPr
 		if (proj[j].code >= 0)
 			local->bucket[map_bucket(proj[j].code)] |= 1U << j;
 	}
+}
+
+bool
+sift_f2s_map_accum_cells(Relation rel, const SiftPreaggPart *pp, int cube, uint32 dict_n, uint64 *counts, bool *inexact)
+{
+	const SiftPreaggCubeDesc *cd = &pp->cube[cube];
+	bool		covered = false;
+
+	for (uint32 g = 0; g < pp->hdr.ngranules; g++)
+	{
+		SiftPreaggGran gran;
+
+		CHECK_FOR_INTERRUPTS();
+		sift_preagg_gran_read(rel, pp, cube, g, &gran);
+		covered |= gran.ncells != 0;
+		for (uint32 i = 0; i < gran.ncells; i++)
+		{
+			const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran.cells, i);
+
+			if (grp->row_count > 0 && grp->dim_null_mask == 0 && grp->keys[0] >= 0 && (uint32) grp->keys[0] < dict_n)
+				counts[grp->keys[0]] += grp->row_count;
+			else if (grp->row_count > 0)
+				*inexact = true;
+		}
+		pfree(gran.cells);
+	}
+	return covered;
 }

@@ -451,3 +451,7 @@ CREATE FUNCTION sift._test_f2_scope_stream_stats(reset bool DEFAULT false, OUT d
 	OUT dset_stream_bytes int8, OUT lazy_group_reads int8, OUT lazy_group_bytes int8,
 	OUT dset_packed_bytes int8, OUT lazy_group_packed_bytes int8) RETURNS record
 	AS 'MODULE_PATHNAME', 'sift_test_f2_scope_stream_stats' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_f2_scope_map_infer_puts(reset bool DEFAULT false) RETURNS int8
+	AS 'MODULE_PATHNAME', 'sift_test_f2_scope_map_infer_puts' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_f2_scope_map_keys(index regclass, scope_ord int4) RETURNS text[]
+	AS 'MODULE_PATHNAME', 'sift_test_f2_scope_map_keys' LANGUAGE C STRICT;

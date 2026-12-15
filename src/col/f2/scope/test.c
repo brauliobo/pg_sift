@@ -37,6 +37,7 @@ PG_FUNCTION_INFO_V1(sift_test_f2_scope_refresh_cas);
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_rebuild);
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_digest);
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_pack_stats);
+PG_FUNCTION_INFO_V1(sift_test_f2_scope_map_keys);
 
 PG_FUNCTION_INFO_V1(sift_test_scope_totals);
 
@@ -364,6 +365,27 @@ sift_test_f2_scope_info(PG_FUNCTION_ARGS)
 	sift_f2_scope_close(sc);
 	index_close(rel, NoLock);
 	PG_RETURN_TEXT_P(t);
+}
+
+Datum
+sift_test_f2_scope_map_keys(PG_FUNCTION_ARGS)
+{
+	Relation	rel = open_scoped_rel(fcinfo);
+	SiftF2Scope *sc = sift_f2_scope_open(rel, PG_GETARG_INT32(1), GetActiveSnapshot(), 0);
+	Datum		keys[SIFT_SCOPE_MEAS_CAP];
+	int			n;
+
+	if (sc == NULL)
+	{
+		index_close(rel, NoLock);
+		ereport(ERROR, (errcode(ERRCODE_NO_DATA_FOUND), errmsg("index \"%s\" has no summary for scope %d", RelationGetRelationName(rel), PG_GETARG_INT32(1))));
+	}
+	n = sc->meta.map_meas.n;
+	for (int i = 0; i < n; i++)
+		keys[i] = CStringGetTextDatum(sc->meta.map_meas.entry[i].key);
+	sift_f2_scope_close(sc);
+	index_close(rel, NoLock);
+	PG_RETURN_ARRAYTYPE_P(construct_array_builtin(keys, n, TEXTOID));
 }
 
 Datum

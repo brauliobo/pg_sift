@@ -60,6 +60,7 @@ typedef struct ScopeTestStats
 	int64		overlay_skipped;
 	int64		validated_calls;
 	int64		qual_calls;
+	int64		map_sort_puts;
 	const char *last_mode;
 } ScopeTestStats;
 
@@ -205,6 +206,12 @@ sift_f2_scope_note_par_workers(int nworkers)
 {
 	if (nworkers > 0)
 		refresh_totals.parallel_workers_launched += (int64) nworkers;
+}
+
+void
+sift_f2_scope_note_map_sort_put(void)
+{
+	totals.map_sort_puts++;
 }
 
 static int
@@ -469,6 +476,19 @@ sift_test_f2_scope_stream_stats(PG_FUNCTION_ARGS)
 	if (PG_GETARG_BOOL(0))
 		sift_f2_scope_opt_stats = (SiftScopeOptStreamStats) {0};
 	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(desc, v, nulls)));
+}
+
+PG_FUNCTION_INFO_V1(sift_test_f2_scope_map_infer_puts);
+
+/* (reset): map-inference tuplesort entries emitted in this backend since last reset */
+Datum
+sift_test_f2_scope_map_infer_puts(PG_FUNCTION_ARGS)
+{
+	const int64 puts = totals.map_sort_puts;
+
+	if (PG_GETARG_BOOL(0))
+		totals.map_sort_puts = 0;
+	PG_RETURN_INT64(puts);
 }
 
 #endif							/* SIFT_TESTING */

@@ -168,6 +168,7 @@ sift_f2s_maps_sort_put(void *arg, const SiftScopeMapMeasure *m, uint64 count)
 		char		bytes[VARHDRSZ + sizeof(*m) + sizeof(count)];
 	} row;
 
+	SIFT_SCOPE_NOTE_MAP_SORT_PUT();
 	SET_VARSIZE(row.bytes, sizeof(row.bytes));
 	memcpy(VARDATA(row.bytes), m, sizeof(*m));
 	memcpy(VARDATA(row.bytes) + sizeof(*m), &count, sizeof(count));
@@ -210,36 +211,6 @@ element_cube(const SiftPreaggPart *pp, int leaf)
 	return -1;
 }
 
-static bool
-put_cells(Relation rel, const SiftPreaggPart *pp, int cube, SiftF2sMapSink sink, void *arg, const SiftScopeMapMeasure *m, const SiftPartDict *dict, bool *inexact)
-{
-	const SiftPreaggCubeDesc *cd = &pp->cube[cube];
-	bool		covered = false;
-
-	for (uint32 g = 0; g < pp->hdr.ngranules; g++)
-	{
-		SiftPreaggGran gran;
-
-		CHECK_FOR_INTERRUPTS();
-		sift_preagg_gran_read(rel, pp, cube, g, &gran);
-		covered |= gran.ncells != 0;
-		for (uint32 i = 0; i < gran.ncells; i++)
-		{
-			const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran.cells, i);
-
-			if (grp->row_count > 0 && grp->dim_null_mask == 0 && grp->keys[0] >= 0 && grp->keys[0] < dict->n)
-			{
-				if (!put_candidate(sink, arg, m, dict, grp->keys[0], grp->row_count))
-					*inexact = true;
-			}
-			else if (grp->row_count > 0)
-				*inexact = true;
-		}
-		pfree(gran.cells);
-	}
-	return covered;
-}
-
 void
 sift_f2s_maps_count(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, SiftF2sMapSink sink, void *arg)
 {
@@ -256,7 +227,8 @@ sift_f2s_maps_count(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, SiftF2sMapSink sink
 		const int	pp_phys = key >= 0 ? phys_direct(p, s, parent) : -1;
 		const SiftPartDict *dict;
 		int			cube;
-		uint64		count;
+		bool		covered = false;
+		uint64	   *counts = NULL;
 		bool		inexact = false;
 
 		if (k < 0 || !sift_f2s_map_selected(p->store, p->sc, v) || vp < 0)
@@ -275,10 +247,17 @@ sift_f2s_maps_count(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, SiftF2sMapSink sink
 			continue;
 		}
 		cube = element_cube(pp, k);
-		count = cube >= 0 && put_cells(p->rel, pp, cube, sink, arg, &m, dict, &inexact) ? 0 : 1;
+		if (cube >= 0)
+		{
+			/* check-memory: allow bounded by one part string dictionary (dict->n) */
+			counts = dict->n > 0 ? palloc0((Size) dict->n * sizeof(*counts)) : NULL;
+			covered = sift_f2s_map_accum_cells(p->rel, pp, cube, dict->n, counts, &inexact);
+		}
 		for (uint32 code = 0; code < dict->n; code++)
-			if (!put_candidate(sink, arg, &m, dict, code, count))
+			if (!put_candidate(sink, arg, &m, dict, code, covered ? counts[code] : 1))
 				inexact = true;
+		if (counts != NULL)
+			pfree(counts);
 		if (inexact)
 			put_sentinel(sink, arg, v, key);
 	}
