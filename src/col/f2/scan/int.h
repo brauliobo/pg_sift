@@ -84,6 +84,7 @@ typedef struct F2Scan
 	const int  *sink_leaves;	/* the leaves the sink reads of a granule: loaded with those of the predicates */
 	int			nsink_leaves;
 	bool		sink_maybe;		/* the sink takes the rows no predicate could decide on the stored values */
+	bool		sink_deferred;	/* defer sink_leaves chunk load & decode to SiftF2Batch.load_leaves */
 	const bool *sink_dict;		/* per sink leaf: taken as dictionary codes when the chunk has them */
 	MemoryContext cx;
 	MemoryContext part_cx;		/* per-part allocations during scan_part, reset between parts */

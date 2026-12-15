@@ -465,6 +465,8 @@ col/f2/agg/datum.c
 col/f2/agg/dict_stats_test.c
 col/f2/agg/format.c
 col/f2/agg/format.h
+col/f2/agg/late_stats.c
+col/f2/agg/late_stats.h
 col/f2/agg/lead.c
 col/f2/agg/map_preagg.c
 col/f2/agg/map_preagg.h

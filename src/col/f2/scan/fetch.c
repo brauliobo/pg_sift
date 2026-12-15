@@ -109,6 +109,12 @@ sift_f2_scan_set_dict_leaves(IndexScanDesc scan, const bool *dict_leaf)
 	((F2Scan *) scan->opaque)->sink_dict = dict_leaf;
 }
 
+void
+sift_f2_scan_set_deferred(IndexScanDesc scan, bool deferred)
+{
+	((F2Scan *) scan->opaque)->sink_deferred = deferred;
+}
+
 int64
 sift_f2_amgetbitmap(IndexScanDesc scan, TIDBitmap *tbm)
 {

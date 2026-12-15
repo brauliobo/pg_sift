@@ -177,25 +177,145 @@ sift_f2_slab_wanted(Relation rel, const F2Scan *s, const SiftPartitionEntry *e, 
 	return true;
 }
 
+typedef struct F2DeferredLoadCtx
+{
+	Relation	rel;
+	F2Scan	   *s;
+	const SiftColSchema *schema;
+	SiftLazyGranule *lg;
+	const SiftGranuleView *v;
+	uint32		g;
+	ColView	   *views;
+	int			n;
+	bool		has_cdi;
+	MemoryContext gcx;
+	MemoryContext outer_cx;
+} F2DeferredLoadCtx;
+
+static void
+f2_deferred_load_leaves(void *ctx, const int *leaves, int nleaves, const uint64 *mask, int n)
+{
+	F2DeferredLoadCtx *d = ctx;
+	MemoryContext old = MemoryContextSwitchTo(d->gcx);
+	int		   *chunks;
+	int			nc = 0;
+	uint16		arows[SIFT_POINT_ROWS_MAX];
+	int			nrows = 0;
+	const uint16 *rows = NULL;
+	bool		any_decoded = false;
+
+	if (nleaves <= 0)
+	{
+		MemoryContextSwitchTo(old);
+		return;
+	}
+	chunks = palloc(nleaves * sizeof(int));
+	for (int i = 0; i < nleaves; i++)
+	{
+		const int	leaf = leaves[i];
+
+		if (leaf >= 0 && d->views[leaf].isnull == NULL && !d->lg->loaded[leaf + 1])
+			chunks[nc++] = leaf + 1;
+	}
+	if (nc > 0)
+		sift_lazy_granule_load(d->rel, d->lg, chunks, nc);
+	pfree(chunks);
+	if (mask != NULL && n == d->n)
+	{
+		uint32		nlive = 0;
+
+		for (int w = 0; w < (n + 63) / 64; w++)
+			nlive += sift_pc64(mask[w]);
+		nrows = sift_f2_scan_active_rows(mask, nlive, n, arows);
+		rows = nrows > 0 ? arows : NULL;
+	}
+	for (int i = 0; i < nleaves; i++)
+	{
+		const int	leaf = leaves[i];
+		bool		want_dict = false;
+
+		if (leaf < 0)
+			continue;
+		if (d->views[leaf].isnull == NULL)
+		{
+			if (d->s->sink_dict != NULL)
+				for (int j = 0; j < d->s->nsink_leaves; j++)
+					if (d->s->sink_leaves[j] == leaf && d->s->sink_dict[j])
+					{
+						want_dict = true;
+						break;
+					}
+			d->views[leaf] = sift_f2_decode_view(&d->schema->cols[leaf], d->v, leaf, d->n, want_dict, rows, nrows);
+			any_decoded = true;
+		}
+		if (d->schema->cols[leaf].path[0] != '\0' && d->views[leaf].xpay == NULL)
+			sift_f2_decode_payloads(d->v, leaf, &d->views[leaf]);
+	}
+	if (any_decoded && d->has_cdi)
+		(void) sift_cdi_scan_patch(d->s, d->schema, d->g, d->views, NULL, d->n, d->gcx);
+	MemoryContextSwitchTo(old);
+}
+
+static void
+f2_deferred_load_elems(void *ctx, int leaf, const uint16 *elems, int nelems)
+{
+	F2DeferredLoadCtx *d = ctx;
+	MemoryContext old;
+
+	if (leaf < 0 || nelems <= 0)
+		return;
+	old = MemoryContextSwitchTo(d->gcx);
+	if (!d->lg->loaded[leaf + 1])
+	{
+		const int	chunk = leaf + 1;
+
+		sift_lazy_granule_load(d->rel, d->lg, &chunk, 1);
+	}
+	sift_f2_decode_elem_view(&d->schema->cols[leaf], d->v, leaf, elems, nelems, &d->views[leaf]);
+	MemoryContextSwitchTo(old);
+}
+
 static bool
 load_decode_payload(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftLazyGranule *lg,
 					const SiftGranuleView *v, uint32 g, const uint64 *mask, uint32 nlive, int n,
 					uint16 *arows, ColView *views, bool payload_tids, uint64 **tids_out,
 					bool has_cdi, const SiftPendDelIndex *px, MemoryContext gcx, MemoryContext outer_cx)
 {
-	const int	nrows = sift_f2_scan_active_rows(mask, nlive, n, arows);
+	const bool	defer = s->sink != NULL && s->sink_deferred;
+	const int	nrows = defer ? 0 : sift_f2_scan_active_rows(mask, nlive, n, arows);
 	const uint16 *rows = nrows > 0 ? arows : NULL;
 	bool		hit = false;
 
-	load_payload_chunks(rel, s, lg, payload_tids);
-	sift_f2_scan_decode_payload_views(s, schema, v, n, rows, nrows, views);
+	if (defer)
+	{
+		if (payload_tids && !lg->loaded[SIFT_COL_TID_IDX])
+		{
+			const int	chunk = SIFT_COL_TID_IDX;
+
+			sift_lazy_granule_load(rel, lg, &chunk, 1);
+		}
+	}
+	else
+	{
+		load_payload_chunks(rel, s, lg, payload_tids);
+		sift_f2_scan_decode_payload_views(s, schema, v, n, rows, nrows, views);
+	}
 	if (payload_tids)
 	{
 		*tids_out = palloc(n * sizeof(uint64));
 		sift_granule_tids_head(v, s->rowwin.fwd && s->cd == NULL ? sift_f2_scan_rows_to(mask, n) : n, *tids_out);
 	}
 	if (has_cdi)
-		hit = sift_cdi_scan_patch(s, schema, g, views, payload_tids ? *tids_out : NULL, n, gcx) && px != NULL;
+	{
+		if (defer)
+		{
+			if (payload_tids)
+				sift_cdi_scan_remap_tids(s, g, *tids_out, n);
+			hit = sift_cdi_scan_remaps(s, g) && px != NULL;
+		}
+		else
+			hit = sift_cdi_scan_patch(s, schema, g, views, payload_tids ? *tids_out : NULL, n, gcx) && px != NULL;
+	}
 	MemoryContextSwitchTo(outer_cx);
 	return hit;
 }
@@ -326,7 +446,13 @@ sift_f2_scan_run_granule(Relation rel, F2Scan *s, const SiftColSchema *schema, c
 				if (hv == V_MAYBE && !s->sink_maybe)
 					sift_f2_sink_verdict(s, V_MAYBE, sink_live, sink_maybe, 0);
 				memcpy(hv == V_YES ? sink_live : sink_maybe, active, nwords * sizeof(uint64));
-				sift_f2_call_sink(s, &(SiftF2Batch) {.views = views,.tid = tids,.live = sink_live,.maybe = sink_maybe,.scores = s->bscores,.part = s->part,.n = n});
+				F2DeferredLoadCtx dctx = {rel, s, schema, lg, &v, g, views, n, has_cdi, gcx, outer_cx};
+				SiftF2Batch batch = {.views = views,.tid = tids,.live = sink_live,.maybe = sink_maybe,.scores = s->bscores,.part = s->part,.n = n,
+					.load_leaves = s->sink_deferred ? f2_deferred_load_leaves : NULL,
+					.load_elems = s->sink_deferred ? f2_deferred_load_elems : NULL,
+					.load_ctx = s->sink_deferred ? &dctx : NULL};
+
+				sift_f2_call_sink(s, &batch);
 			}
 			else if (hv != V_NO)
 				for (int w = 0; w < nwords; w++)
@@ -352,7 +478,13 @@ sift_f2_scan_run_granule(Relation rel, F2Scan *s, const SiftColSchema *schema, c
 							if (sift_pdel_idx_has(px, tids[r]))
 								sink_live[w] &= ~(UINT64CONST(1) << (r & 63));
 						}
-				sift_f2_call_sink(s, &(SiftF2Batch) {.views = views,.tid = tids,.live = sink_live,.maybe = sink_maybe,.scores = s->bscores,.part = s->part,.n = n});
+				F2DeferredLoadCtx dctx = {rel, s, schema, lg, &v, g, views, n, has_cdi, gcx, outer_cx};
+				SiftF2Batch batch = {.views = views,.tid = tids,.live = sink_live,.maybe = sink_maybe,.scores = s->bscores,.part = s->part,.n = n,
+					.load_leaves = s->sink_deferred ? f2_deferred_load_leaves : NULL,
+					.load_elems = s->sink_deferred ? f2_deferred_load_elems : NULL,
+					.load_ctx = s->sink_deferred ? &dctx : NULL};
+
+				sift_f2_call_sink(s, &batch);
 			}
 			else
 				for (int w = 0; w < nwords; w++)
@@ -420,7 +552,13 @@ sift_f2_scan_run_granule(Relation rel, F2Scan *s, const SiftColSchema *schema, c
 					for (int w = 0; w < nwords; w++)
 						if (sink_maybe[w] != 0)
 							sift_f2_sink_verdict(s, V_MAYBE, sink_live, sink_maybe, w * 64 + pg_rightmost_one_pos64(sink_maybe[w]));
-				sift_f2_call_sink(s, &(SiftF2Batch) {.views = views,.tid = tids,.live = sink_live,.maybe = sink_maybe,.scores = s->bscores,.part = s->part,.n = n});
+				F2DeferredLoadCtx dctx = {rel, s, schema, lg, &v, g, views, n, has_cdi, gcx, outer_cx};
+				SiftF2Batch batch = {.views = views,.tid = tids,.live = sink_live,.maybe = sink_maybe,.scores = s->bscores,.part = s->part,.n = n,
+					.load_leaves = s->sink_deferred ? f2_deferred_load_leaves : NULL,
+					.load_elems = s->sink_deferred ? f2_deferred_load_elems : NULL,
+					.load_ctx = s->sink_deferred ? &dctx : NULL};
+
+				sift_f2_call_sink(s, &batch);
 			}
 			else
 				for (int w = 0; w < nwords; w++)

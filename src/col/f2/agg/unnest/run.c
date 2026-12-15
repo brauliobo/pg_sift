@@ -53,7 +53,7 @@ pull_spec(const UnRun *u)
 		}
 	}
 	for (int m = 0; m < u->nmaps; m++)
-		ps.group[ps.ngroups++] = (SiftF2PullGroup) {.leaf = u->map[m].group,.nchild = 2,.child = {{.leaf = u->map[m].key,.type = SVEC_STRVIEW}, {.leaf = u->map[m].value,.type = SVEC_F64}}};
+		ps.group[ps.ngroups++] = (SiftF2PullGroup) {.leaf = u->map[m].group,.nchild = 2,.child = {{.leaf = u->map[m].key,.type = SVEC_DICT32}, {.leaf = u->map[m].value,.type = SVEC_F64}}};
 	SIFT_INVARIANT(u->nmaps == 0 || nst > 0, "the maps of the rows of an unnest follow the arrays of its streams");
 	return ps;
 }
@@ -114,6 +114,9 @@ static void
 compute_columns(UnRun *u, const SiftF2ExtBatch *b, const SiftBatchSel *bs)
 {
 	memset(u->raised, 0, sizeof(u->raised));
+	u->doc_cache = NULL;
+	u->doc_cache_n = u->doc_cache_cap = 0;
+	u->doc_cache_has_tid = false;
 	for (int i = 0; i < u->ncols; i++)
 	{
 		u->fv[i] = b->col[i];

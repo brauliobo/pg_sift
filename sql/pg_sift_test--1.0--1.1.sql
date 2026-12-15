@@ -497,3 +497,8 @@ CREATE FUNCTION sift._test_f2_zstd_dict_count(rel regclass) RETURNS int4
 CREATE FUNCTION sift._test_f2_col_codec_stats(rel regclass, OUT col int4, OUT enc text, OUT chunks int4,
 	OUT bytes int8, OUT nrows int8) RETURNS SETOF record
 	AS 'MODULE_PATHNAME', 'sift_test_f2_col_codec_stats' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_f2_exec_late_stats(reset bool DEFAULT false, OUT payload_granule_decodes int8,
+	OUT payload_col_fills int8, OUT rejected_granules_skipped int8, OUT filter_gated_skips int8,
+	OUT map_dict_resolutions int8, OUT map_elem_value_decodes int8, OUT parent_detoasts int8,
+	OUT doc_rereads int8, OUT doc_reread_cache_hits int8) RETURNS record
+	AS 'MODULE_PATHNAME', 'sift_test_f2_exec_late_stats' LANGUAGE C STRICT;

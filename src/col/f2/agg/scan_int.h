@@ -44,6 +44,32 @@ typedef struct AggMember
 #define AGG_DCAP_COUNT	(1u << 3)	/* COUNT(col): validity-only consumer */
 #define AGG_DCAP_BLOCK	(1u << 7)	/* consumer requires materialized SVEC_STRVIEW */
 
+typedef enum AggStage
+{
+	SAGG_STAGE_UNCAST_WHERE = 0,
+	SAGG_STAGE_WHERE = 1,
+	SAGG_STAGE_JOIN = 2,
+	SAGG_STAGE_GROUP_FILTER = 3,
+	SAGG_STAGE_ARG = 4
+} AggStage;
+
+typedef struct AggDocCacheEntry
+{
+	uint64		tid;
+	AttrNumber	att;
+	bool		isnull;
+	Jsonb	   *jb;
+} AggDocCacheEntry;
+
+typedef struct AggMapLayout
+{
+	int			group_leaf;
+	const int64 *len_ptr;
+	SiftArrayLayout lay;
+} AggMapLayout;
+
+#define SIFT_AGG_MAX_MAP_LAYOUTS	8
+
 typedef struct AggCol
 {
 	int			leaf;
@@ -70,8 +96,12 @@ typedef struct AggCol
 	bool		bare;			/* is_table, and the cell holds the bare bytes of the value (sift_f2_type_bare_bytes), not its datum image */
 	bool		is_table;		/* the leaf is a cell of a sift_table: the datum of the attribute, not the bytes a sift_col index or the path of a document holds */
 	bool		lane;			/* a leaf the datum of the column before it is made of: it is decoded with that one, and has no vector of its own */
+	bool		member_key;		/* lane: the #key leaf of a map member, decoded as dictionary codes when available */
+	uint8		stage;			/* AggStage: earliest execution stage that needs this column */
 	int			jmember;		/* SiftAggCol.jmember: the column reads a member of a document by a path (col/f2/agg/member.c) */
 	const AggMember *member;		/* jmember: the member it reads (of a path the index declares, the column's own leaf holds it) */
+	const SiftGranuleDict *member_dict;	/* last dict resolved for member->name */
+	uint32		member_code;	/* resolved dict code in member_dict, UINT32_MAX if absent */
 	uint64		gates;			/* bit f - 1: an aggregate with FILTER clause f takes the column (SiftAggCall.fclause) */
 	bool		ungated;		/* something else reads the column on every row the batch quals keep: a key, an aggregate with no FILTER, a clause, a derivation */
 } AggCol;
@@ -161,6 +191,17 @@ struct SiftAggScan
 	int			nstore;			/* a fold: the columns that are a column of the index; the others (the score) are the caller's */
 	SiftAggFoldCol *pub;
 	SiftClause *gate_clause;	/* the FILTER clauses of the statement when a column that can raise is read under them only: a row raises when one of its gates keeps it (NULL: none) */
+	bool		has_gated_args;	/* true when gate_clause can skip filling FILTER-only ARG columns */
+	const SiftF2Batch *cur_batch;	/* active batch during sift_f2_agg_sink (provides deferred leaf/elem loaders) */
+	AggDocCacheEntry *doc_cache;	/* per-slice (tid, att) doc reread cache in batch_cx */
+	int			doc_cache_n;
+	int			doc_cache_cap;
+	uint64		doc_cache_last_tid;
+	bool		doc_cache_has_tid;
+	const ColView *map_lay_views;	/* granule views pointer for cached SiftArrayLayouts */
+	int			map_lay_n;
+	AggMapLayout map_lay[SIFT_AGG_MAX_MAP_LAYOUTS];
+	MemoryContext map_lay_cx;
 	struct SiftAggParScan *par;	/* the granules of the scan that the compute threads of the backend fold (agg/par/run.h) */
 	struct SiftAggPinRun *pin;	/* the same for the statements of par/pinrun.h */
 	SiftF2GranCounts grans;		/* the granules of the index scan, added to stats after each pass and morsel */
@@ -225,6 +266,7 @@ extern void sift_f2_agg_scan_table_run(AggScan *s, Relation rel, const SiftStore
 /* The view of the text of row of the column: the bytes stay where the view of the store holds them */
 extern SiftStrView sift_f2_agg_text_view(const ColView *cv, int row, bool table);
 extern uint64 **sift_f2_agg_fill_cols(AggScan *s, const ColView *views, const uint64 *tid, const float4 *score, uint64 part_gen, int off, int n);
+extern bool sift_f2_agg_fold_prepare(AggScan *s, const ColView *views, const float4 *score, const uint64 *tid, uint64 part_gen, int off, int n);
 extern void sift_f2_agg_raise_kept(AggScan *s, const ColView *views, const uint64 *tid, uint64 *const *raises, int off, int n);
 /* The vectors of the columns of the scan, and the FILTER clauses that gate a column that can raise when nothing else reads it (AggScan.gate_clause) */
 extern void sift_f2_agg_cols_setup(AggScan *s);
@@ -243,7 +285,7 @@ extern bool sift_f2_table_datum(const SiftColDef *def, Oid typid, int16 typlen, 
 /* jsonb_typeof of the key of a leaf: the name of the type each row's chunk keeps (a value of the leaf's own type, an exception's tag, a JSON null), NULL for a row with no value for the key */
 /* col/f2/agg/member.c: the member a column reads by a path, of a map found by its key in the elements of each row; the rows the batch keeps whose cast raises, NULL: none */
 extern AggMember *sift_f2_agg_member_new(const AggScan *s, const SiftAggCol *c);
-extern uint64 *sift_f2_agg_fill_member(AggScan *s, AggCol *c, const ColView *views, const uint64 *tid, int off, int n);
+extern uint64 *sift_f2_agg_fill_member(AggScan *s, AggCol *c, const ColView *views, const uint64 *tid, int off, int n, const uint64 *mask);
 /* PostgreSQL's error for the cast of the member of row r of the batch */
 extern void sift_f2_agg_member_raise(AggScan *s, const AggCol *c, const ColView *views, const uint64 *tid, int r);
 /* the end of the rows the scan read again for their members */

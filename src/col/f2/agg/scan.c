@@ -70,7 +70,7 @@ col_init(AggScan *s, int leaf, const SiftAggCol *c, bool key, uint8 dcap, bool t
 	AggCol	   *n = &s->cols[s->ncols];
 
 	*n = (AggCol) {.leaf = leaf,.attno = c->attno,.scale = c->scale,.json = c->jleaf > 0,.jtype = c->jtype,.jsonb_cast = c->jsonb_cast,.jint = c->jint,.jbase = c->jtype ? type_of_leaf_value(s, leaf) : 0,
-		.typid = c->typid,.cls = sift_agg_col_class(c),.nan_ok = takes_nan,.key_only = key,.dict_caps = dcap,.is_table = s->is_table && c->jleaf == 0};
+		.typid = c->typid,.cls = sift_agg_col_class(c),.nan_ok = takes_nan,.key_only = key,.dict_caps = dcap,.is_table = s->is_table && c->jleaf == 0,.stage = SAGG_STAGE_ARG};
 	n->bare = n->is_table && sift_f2_store_open(s->host)->headerless && sift_f2_type_bare_bytes(c->typid);
 	/* MEM[MEM-AGG-05]: SiftAggScan batch column buffer (SIFT_VEC_LEN * elem + SIFT_VEC_PAD: 8B an element, 16KB a column; 16B, 32KB, only for a text or JSON column; was 32KB for every column) */
 	n->buf = n->vec.data = MemoryContextAllocAligned(CurrentMemoryContext, SIFT_VEC_LEN * (n->cls == SAGG_C_TEXT || n->cls == SAGG_C_DATUM || c->jleaf > 0 ? sizeof(SiftStrView) : sizeof(int64)) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
@@ -104,6 +104,7 @@ member_cols(AggScan *s, AggCol *n, const SiftAggCol *c)
 	s->cols[s->ncols - 1].lane = true;
 	col_init(s, m->key, &(SiftAggCol) {.attno = c->attno,.typid = TEXTOID}, false, AGG_DCAP_BLOCK, false);
 	s->cols[s->ncols - 1].lane = true;
+	s->cols[s->ncols - 1].member_key = true;
 }
 
 /* a derived column of an expression with no column in it: the scan has nothing to decode for it */
@@ -282,14 +283,18 @@ typedef struct BqCols
 {
 	AggScan	   *s;
 	const int  *first;
+	uint8		stage;
 } BqCols;
 
 static const SiftVec *
 input_col(void *arg, const SiftAggInCol *c, uint8 dcap, bool takes_nan)
 {
 	const BqCols *b = arg;
+	AggCol	   *col = col_for(b->s, b->first, (SiftAggCol) {.attno = c->attno,.typid = c->typid,.scale = c->scale}, false, dcap, takes_nan, 0);
 
-	return &col_for(b->s, b->first, (SiftAggCol) {.attno = c->attno,.typid = c->typid,.scale = c->scale}, false, dcap, takes_nan, 0)->vec;
+	if (b->stage < col->stage)
+		col->stage = b->stage;
+	return &col->vec;
 }
 static const SiftVec *
 bq_col(void *arg, const SiftAggInCol *c)
@@ -312,7 +317,7 @@ pg_col(void *arg, const SiftAggInCol *c)
 static void
 setup_bq(AggScan *s, const int *first)
 {
-	BqCols		cols = {s, first};
+	BqCols		cols = {s, first, SAGG_STAGE_WHERE};
 	SiftAggInput in;
 
 	if (s->spec->vqual == NIL)
@@ -322,6 +327,7 @@ setup_bq(AggScan *s, const int *first)
 	else
 		sift_agg_input_init_rel(&in, s->host);
 	s->bq = sift_agg_bq_open(CurrentMemoryContext, s->spec->vqual, &in, bq_col, &cols, s->spec->exec, s->spec->vqual_ordered);
+	cols.stage = SAGG_STAGE_UNCAST_WHERE;
 	s->bq_uncast = sift_agg_bq_open_uncast(CurrentMemoryContext, s->spec->vqual, &in, bq_col, &cols, s->spec->exec, s->spec->vqual_ordered);
 }
 
@@ -348,12 +354,17 @@ setup_spec(AggScan *s, const int *first)
 			if (sift_agg_xdim_key_is_col(&x->dim[d], k) && x->dim[d].fsrc[k] == SAGG_SRC_ATTR)
 			{
 				const SiftAggCol key = sift_agg_xdim_key_col(&x->dim[d], k);
+				AggCol	   *c = col_for(s, first, key, false, AGG_DCAP_BLOCK, key.scale == SIFT_AGG_SCALE_DATUM, 0);
 
-				col_for(s, first, key, false, AGG_DCAP_BLOCK, key.scale == SIFT_AGG_SCALE_DATUM, 0);
+				c->stage = Min(c->stage, SAGG_STAGE_JOIN);
 			}
 	for (int i = 0; x != NULL && i < x->nrcol; i++)
 		if (x->rcol[i].src == SAGG_SRC_ATTR && x->rcol[i].derive == 0)
-			col_for(s, first, x->rcol[i], false, AGG_DCAP_BLOCK, true, 0);
+		{
+			AggCol	   *c = col_for(s, first, x->rcol[i], false, AGG_DCAP_BLOCK, true, 0);
+
+			c->stage = Min(c->stage, SAGG_STAGE_JOIN);
+		}
 	setup_derived(s, first);
 	for (int i = 0; i < spec->nfcols; i++)
 		if (spec->fcol[i].derive > 0)
@@ -361,7 +372,7 @@ setup_spec(AggScan *s, const int *first)
 	setup_bq(s, first);
 	for (int k = 0; k < s->nderived; k++)
 		if (s->derived[k].d->kind == SVD_PG_EXPR)
-			s->derived[k].pg = sift_agg_pgexpr_bind(CurrentMemoryContext, spec, s->derived[k].d, pg_col, &(BqCols) {s, first}, s->derived[k].pgin);
+			s->derived[k].pg = sift_agg_pgexpr_bind(CurrentMemoryContext, spec, s->derived[k].d, pg_col, &(BqCols) {s, first, SAGG_STAGE_ARG}, s->derived[k].pgin);
 	s->bins = palloc0(Max(spec->nbins, 1) * sizeof(AggBin));
 	for (int b = 0; b < spec->nbins; b++)
 	{
@@ -556,24 +567,8 @@ zone_offer(void *arg, const SiftPartDesc *d, const SiftF2PartZone *zone)
 void
 sift_f2_agg_fold_slice(AggScan *s, const ColView *views, const float4 *score, const uint64 *tid, uint64 part_gen, int off, int n)
 {
-	uint64	  **raises = sift_f2_agg_fill_cols(s, views, tid, score, part_gen, off, n);
-	AggRaises	r;
-
-	if (s->pipe != NULL && s->emit == NULL)
-	{
-		sift_f2_agg_raises(s, raises, n, &r);
-		if (s->rows != NULL)
-			fill_tids(s, tid + off, n);
-		sift_f2_agg_pipe_raises(s, views, tid, &r, off, n);
-	}
-	else
-		sift_f2_agg_raise_kept(s, views, tid, raises, off, n);
-	if (s->bq != NULL)
-	{
-		sift_agg_bq_filter(s->bq, &s->bs);
-		if (s->bs.n_active == 0)
-			return;
-	}
+	if (!sift_f2_agg_fold_prepare(s, views, score, tid, part_gen, off, n))
+		return;
 	sift_f2_agg_refuse_nans(s);
 	sift_f2_agg_derive_columns(s);
 	sift_f2_agg_bin_keys(s, &s->bs);
@@ -614,6 +609,7 @@ sift_f2_agg_sink(void *arg, const SiftF2Batch *b)
 		s->stats->rows += noted;
 		return;
 	}
+	s->cur_batch = b;
 	for (int off = 0; off < b->n; off += SIFT_VEC_LEN)
 	{
 		const int	n = Min(SIFT_VEC_LEN, b->n - off);
@@ -623,6 +619,7 @@ sift_f2_agg_sink(void *arg, const SiftF2Batch *b)
 			continue;
 		sift_f2_agg_fold_slice(s, b->views, b->scores, b->tid, b->part != NULL ? b->part->part_gen : 0, off, n);
 	}
+	s->cur_batch = NULL;
 }
 
 void
@@ -746,6 +743,7 @@ scan_pass(AggScan *s, Relation heap, Relation index, ScanKey keys, int nkeys, Sn
 	if (s->preagg != NULL)
 		sift_f2_scan_set_gran_sink(scan, sift_agg_preagg_try_granule, s->preagg);
 	sift_f2_scan_set_dict_leaves(scan, sift_f2_agg_dict_leaves(s));
+	sift_f2_scan_set_deferred(scan, s->stat == NULL);
 	sift_f2_scan_set_pin_win(scan, s->par != NULL ? sift_agg_par_window(s->par) : s->pin != NULL ? sift_agg_pinrun_window(s->pin) : window);
 	sift_f2_scan_count_granules(scan, &s->grans);
 	sift_f2_scan_set_zones(scan, zones, nzones); sift_f2_agg_scan_set_ext(scan, s->spec, index);
@@ -906,6 +904,7 @@ sift_agg_scan_begin(const SiftAggSpec *spec, Relation heap, Relation index, Scan
 	s->scan = sift_index_beginscan(heap, index, snap, nkeys);
 	index_rescan(s->scan, keys, nkeys, NULL, 0);
 	sift_f2_scan_set_dict_leaves(s->scan, sift_f2_agg_dict_leaves(s));
+	sift_f2_scan_set_deferred(s->scan, true);
 	sift_f2_scan_count_granules(s->scan, &s->grans);
 	scan_set_rows_bound(s, s->scan);
 	zones = sift_f2_agg_zone_tests(spec, index, star, &nzones, stats);

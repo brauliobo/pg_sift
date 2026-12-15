@@ -17,6 +17,9 @@
  * The rows of a granule or of the slab of a partition that every predicate of a scan accepted exactly (the dead and the pending deletes left out): tid[r] is the heap address of
  * row r, live has a bit for each of the n rows, and views[leaf] holds the rows of each leaf the consumer named. They live until the sink returns.
  */
+typedef void (*SiftF2BatchLoadLeaves) (void *ctx, const int *leaves, int nleaves, const uint64 *mask, int n);
+typedef void (*SiftF2BatchLoadElems) (void *ctx, int leaf, const uint16 *elems, int nelems);
+
 typedef struct SiftF2Batch
 {
 	const ColView *views;
@@ -26,12 +29,16 @@ typedef struct SiftF2Batch
 	const uint64 *maybe;		/* the rows a predicate could not decide on the stored values (a value the leaf could not hold: a NaN): neither live nor dead; always empty for sift_f2_scan_sink */
 	const SiftPartDesc *part;	/* the part the rows are of; NULL for the slab of a partition */
 	int			n;
+	SiftF2BatchLoadLeaves load_leaves;	/* optional: demand-load deferred sink leaves for surviving rows */
+	SiftF2BatchLoadElems load_elems;	/* optional: demand-load element leaf for matching elements only */
+	void	   *load_ctx;
 } SiftF2Batch;
 
 typedef void (*SiftF2Sink) (void *arg, const SiftF2Batch *b);
 
 /* Runs the scan of the index (its keys given to the rescan) with every accepted row sent to the sink, whose leaves are decoded for it */
 extern void sift_f2_scan_sink(IndexScanDesc scan, SiftF2Sink sink, void *arg, const int *leaves, int nleaves);
+extern void sift_f2_scan_set_deferred(IndexScanDesc scan, bool deferred);
 
 /* The same for a consumer that takes the rows the stored values cannot decide (SiftF2Batch.maybe) and decides them on the relation's own row; sift_f2_scan_sink raises an error for one */
 extern void sift_f2_scan_sink_maybe(IndexScanDesc scan, SiftF2Sink sink, void *arg, const int *leaves, int nleaves);

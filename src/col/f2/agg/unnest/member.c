@@ -12,6 +12,7 @@
 #include "utils/jsonb.h"
 
 #include "agg/vexpr/str.h"
+#include "col/f2/agg/late_stats.h"
 #include "col/f2/agg/unnest/int.h"
 #include "col/shred/pg.h"
 
@@ -142,20 +143,17 @@ raised(UnRun *u, uint32 r)
 	u->raised[r >> 6] |= UINT64CONST(1) << (r & 63);
 }
 
-/* the member of row r from the document of the heap row in the slot of the vet; false when its cast raises, which raise makes it do (a row the quals of the statement keep) */
+/* the member of row r from the document jb (NULL if SQL NULL); false when its cast raises, which raise makes it do */
 static bool
-slot_member(UnRun *u, int i, uint32 r, bool raise)
+doc_member(UnRun *u, int i, uint32 r, const Jsonb *jb, bool raise)
 {
 	const UnCol *c = &u->cols[i];
 	MemoryContext old = MemoryContextSwitchTo(u->bcx);
-	bool		isnull;
-	const Datum doc = slot_getattr(u->vet.slot, c->heap_att, &isnull);
-	const Jsonb *jb = isnull ? NULL : DatumGetJsonbP(doc);
 	const char *pay;
 	uint32		len;
 	bool		ok = true;
 
-	if (!isnull && sift_agg_json_payload_member((const char *) jb, VARSIZE(jb), c->path, u->bcx, &pay, &len))
+	if (jb != NULL && sift_agg_json_payload_member((const char *) jb, VARSIZE(jb), c->path, u->bcx, &pay, &len))
 		ok = c->length ? put_length(u, i, r, pay, len) : put(u, i, r, false, 0, pay, len);
 	if (!ok && raise && c->length)
 		sift_agg_json_array_length_raise(pay, len, u->bcx);
@@ -165,15 +163,73 @@ slot_member(UnRun *u, int i, uint32 r, bool raise)
 	return ok;
 }
 
+/* the member of row r from the document of the heap row in the slot of the vet; false when its cast raises, which raise makes it do (a row the quals of the statement keep) */
+static bool
+slot_member(UnRun *u, int i, uint32 r, bool raise)
+{
+	const UnCol *c = &u->cols[i];
+	MemoryContext old = MemoryContextSwitchTo(u->bcx);
+	bool		isnull;
+	const Datum doc = slot_getattr(u->vet.slot, c->heap_att, &isnull);
+	const Jsonb *jb = isnull ? NULL : DatumGetJsonbP(doc);
+
+	MemoryContextSwitchTo(old);
+	return doc_member(u, i, r, jb, raise);
+}
+
+/* shared 1 doc reread per surviving (tid, heap_att) in the current batch */
+static const Jsonb *
+unnest_row_doc(UnRun *u, AttrNumber att, uint64 tid)
+{
+	MemoryContext old;
+	bool		isnull;
+	Datum		doc;
+	Jsonb	   *jb = NULL;
+
+	for (int k = 0; k < u->doc_cache_n; k++)
+		if (u->doc_cache[k].tid == tid && u->doc_cache[k].att == att)
+		{
+			SIFT_EL_ADD(SIFT_EL_DOC_REREAD_CACHE_HITS, 1);
+			return u->doc_cache[k].isnull ? NULL : u->doc_cache[k].jb;
+		}
+	if (!u->doc_cache_has_tid || u->doc_cache_last_tid != tid)
+	{
+		const bool	found = sift_agg_vet_fetch(&u->vet, tid);
+
+		SIFT_INVARIANT(found, "a row the aggregate scan keeps is there when its map is read");
+		u->doc_cache_last_tid = tid;
+		u->doc_cache_has_tid = true;
+		u->stats->heap_reread_rows++;
+	}
+	SIFT_EL_ADD(SIFT_EL_DOC_REREADS, 1);
+	doc = slot_getattr(u->vet.slot, att, &isnull);
+	if (!isnull)
+	{
+		old = MemoryContextSwitchTo(u->bcx);
+		jb = DatumGetJsonbP(doc);
+		SIFT_EL_ADD(SIFT_EL_PARENT_DETOASTS, 1);
+		MemoryContextSwitchTo(old);
+	}
+	if (u->doc_cache_n == u->doc_cache_cap)
+	{
+		const int	ncap = u->doc_cache_cap == 0 ? 16 : u->doc_cache_cap * 2;
+
+		old = MemoryContextSwitchTo(u->bcx);
+		u->doc_cache = u->doc_cache == NULL ? palloc(ncap * sizeof(UnDocCacheEntry)) : repalloc(u->doc_cache, ncap * sizeof(UnDocCacheEntry));
+		u->doc_cache_cap = ncap;
+		MemoryContextSwitchTo(old);
+	}
+	u->doc_cache[u->doc_cache_n++] = (UnDocCacheEntry) {.tid = tid,.att = att,.isnull = isnull,.jb = jb};
+	return jb;
+}
+
 /* the member of a row the pull cannot hold, from the document of its row of the heap */
 static void
 heap_member(UnRun *u, int i, uint64 tid, uint32 r)
 {
-	const bool	found = sift_agg_vet_fetch(&u->vet, tid);
+	const Jsonb *jb = unnest_row_doc(u, u->cols[i].heap_att, tid);
 
-	SIFT_INVARIANT(found, "a row the aggregate scan keeps is there when its map is read");
-	u->stats->heap_reread_rows++;
-	if (!slot_member(u, i, r, false))
+	if (!doc_member(u, i, r, jb, false))
 		raised(u, r);
 }
 
@@ -200,19 +256,57 @@ number_member(UnRun *u, int i, uint64 tid, uint32 r, double f)
 		raised(u, r);
 }
 
+static uint32
+resolve_un_dict_code(UnCol *c, const SiftGranuleDict *dict)
+{
+	if (c->key_dict == dict && c->key_dict_gen == dict->gcx_gen)
+		return c->key_code;
+	c->key_dict = dict;
+	c->key_dict_gen = dict->gcx_gen;
+	c->key_code = UINT32_MAX;
+	SIFT_EL_ADD(SIFT_EL_MAP_DICT_RESOLUTIONS, 1);
+	for (uint32 code = 0; code < dict->n; code++)
+	{
+		const uint32 clen = dict->off[code + 1] - dict->off[code];
+
+		if (clen == (uint32) c->keylen && memcmp(dict->bytes + dict->off[code], c->key, clen) == 0)
+		{
+			c->key_code = code;
+			break;
+		}
+	}
+	return c->key_code;
+}
+
 /* the element of the member in the elements [lo, hi) of a row, SIFT_GATHER_NONE for none; false when a key is one the index could not keep */
 static bool
-find(const UnCol *c, const SiftF2ElemStream *es, uint32 lo, uint32 hi, uint32 *at)
+find(UnCol *c, const SiftF2ElemStream *es, uint32 lo, uint32 hi, uint32 *at)
 {
-	const SiftStrView *keys = es->child_data[0];
-
 	*at = SIFT_GATHER_NONE;
-	for (uint32 e = lo; e < hi; e++)
+	if (es->child_type[0] == SVEC_DICT32 && es->child_dict[0] != NULL)
 	{
-		if (!((es->child_valid[0][e >> 6] >> (e & 63)) & 1))
-			return false;
-		if (keys[e].len == (uint32) c->keylen && memcmp(sift_vstr_bytes(&keys[e]), c->key, c->keylen) == 0)
-			*at = e;
+		const uint32 *codes = (const uint32 *) es->child_data[0];
+		const uint32 target = resolve_un_dict_code(c, es->child_dict[0]);
+
+		for (uint32 e = lo; e < hi; e++)
+		{
+			if (!((es->child_valid[0][e >> 6] >> (e & 63)) & 1))
+				return false;
+			if (codes[e] == target)
+				*at = e;
+		}
+		return true;
+	}
+	{
+		const SiftStrView *keys = es->child_data[0];
+
+		for (uint32 e = lo; e < hi; e++)
+		{
+			if (!((es->child_valid[0][e >> 6] >> (e & 63)) & 1))
+				return false;
+			if (keys[e].len == (uint32) c->keylen && memcmp(sift_vstr_bytes(&keys[e]), c->key, c->keylen) == 0)
+				*at = e;
+		}
 	}
 	return true;
 }
@@ -221,7 +315,7 @@ find(const UnCol *c, const SiftF2ElemStream *es, uint32 lo, uint32 hi, uint32 *a
 static void
 map_member(UnRun *u, int i, const SiftF2ExtBatch *b, uint32 r)
 {
-	const UnCol *c = &u->cols[i];
+	UnCol	   *c = &u->cols[i];
 	const SiftF2ElemStream *es = &b->elem[u->nst + c->map - 1];
 	uint32		at;
 

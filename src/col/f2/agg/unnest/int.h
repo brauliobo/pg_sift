@@ -68,7 +68,18 @@ typedef struct UnCol
 	const Const *numeric_match; /* member: jsonb_eq with an exact integer constant on a float8 leaf */
 	int			mask;			/* 1 + the key-presence mask of the pull (SiftF2PullMask) the column is: whether the document has the key of the leaf, 1 or 0; 0: a column of values */
 	bool		nan_refused;	/* a numeric column one of whose uses folds no NaN (sift_agg_vec_takes_nan): a NaN of a row the batch keeps is refused */
+	uint64		key_dict_gen;	/* gcx_gen of cached dict resolution for map member key */
+	const SiftGranuleDict *key_dict;
+	uint32		key_code;		/* resolved dict code for UnCol.key, UINT32_MAX if absent */
 } UnCol;
+
+typedef struct UnDocCacheEntry
+{
+	uint64		tid;
+	AttrNumber	att;
+	bool		isnull;
+	Jsonb	   *jb;
+} UnDocCacheEntry;
 
 /* a map of a document whose members are columns of the rows: one more group of the pull, after the arrays of the streams */
 typedef struct UnMap
@@ -198,6 +209,11 @@ typedef struct UnRun
 	uint32	   *parent_match_out[SIFT_STAR_MAX_DIMS];
 	int			scope_col;		/* the column of the batch holding the scope member (spec->scope_weights), -1: none */
 	struct UnXTest *xtest;		/* dict-bitmask SIMD evaluator for simple == / != element row tests */
+	UnDocCacheEntry *doc_cache;	/* per-batch (tid, att) doc reread cache in bcx */
+	int			doc_cache_n;
+	int			doc_cache_cap;
+	uint64		doc_cache_last_tid;
+	bool		doc_cache_has_tid;
 } UnRun;
 
 /* the attribute of the heap a column of the host is: of the index, or the table's own */

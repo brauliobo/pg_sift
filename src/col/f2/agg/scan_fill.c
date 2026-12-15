@@ -17,6 +17,7 @@
 #include "agg/expr/str.h"
 #include "agg/qual/bqual.h"
 #include "agg/vexpr/str.h"
+#include "col/f2/agg/late_stats.h"
 #include "col/f2/agg/scan_int.h"
 #include "col/granule/dict_stats.h"
 #include "col/shred/pg.h"
@@ -180,13 +181,13 @@ is_exception(const ColView *cv, int r)
 
 /* the integer an integer leaf holds, of the numbers it kept aside for their text (3.0): a containment test compares the value */
 static void
-fill_held(AggScan *s, AggCol *c, const ColView *cv, int off, int n)
+fill_held(AggScan *s, AggCol *c, const ColView *cv, int off, int n, const uint64 *mask)
 {
 	MemoryContext old = MemoryContextSwitchTo(s->batch_cx);
 
 	for (int i = 0; i < n; i++)
 	{
-		if (!is_exception(cv, off + i) || !((s->bs.mask[i >> 6] >> (i & 63)) & 1))
+		if (!is_exception(cv, off + i) || !((mask[i >> 6] >> (i & 63)) & 1))
 			continue;
 		s->read_again[i >> 6] |= UINT64CONST(1) << (i & 63);
 		if (sift_shred_held_int(cv->xpay[off + i], cv->xplen[off + i], &((int64 *) c->vec.data)[i]))
@@ -200,7 +201,7 @@ fill_held(AggScan *s, AggCol *c, const ColView *cv, int off, int n)
  * cast raises stays NULL too: the rows of those are returned (NULL: none), for the scan to raise once it knows which rows its batch quals keep
  */
 static uint64 *
-sift_f2_agg_fill_exceptions(AggScan *s, AggCol *c, const ColView *cv, int off, int n)
+sift_f2_agg_fill_exceptions(AggScan *s, AggCol *c, const ColView *cv, int off, int n, const uint64 *mask)
 {
 	SiftVec    *v = &c->vec;
 	uint64	   *raises = NULL;
@@ -209,7 +210,7 @@ sift_f2_agg_fill_exceptions(AggScan *s, AggCol *c, const ColView *cv, int off, i
 		return NULL;
 	if (c->cls == SAGG_C_I64 && !c->jint)
 	{
-		fill_held(s, c, cv, off, n);
+		fill_held(s, c, cv, off, n, mask);
 		return NULL;
 	}
 	for (int i = 0; i < n; i++)
@@ -218,7 +219,7 @@ sift_f2_agg_fill_exceptions(AggScan *s, AggCol *c, const ColView *cv, int off, i
 		SiftAggJsonValue val;
 		SiftAggJsonExc res;
 
-		if (!is_exception(cv, r) || !((s->bs.mask[i >> 6] >> (i & 63)) & 1))
+		if (!is_exception(cv, r) || !((mask[i >> 6] >> (i & 63)) & 1))
 			continue;
 		SIFT_INVARIANT(c->typid != NUMERICOID, "a numeric path is exact before the vector scan starts");
 		SIFT_INVARIANT(cv->xpay[r] != NULL, "a value a leaf of a JSON key could not hold has its payload");
@@ -336,32 +337,76 @@ sift_f2_agg_dict_leaves(const AggScan *s)
 	bool	   *dict_leaf = palloc(Max(s->ncols, 1) * sizeof(bool));
 
 	for (int i = 0; i < s->ncols; i++)
-		dict_leaf[i] = col_dict_ok(&s->cols[i]);
+		dict_leaf[i] = col_dict_ok(&s->cols[i]) || s->cols[i].member_key;
 	return dict_leaf;
+}
+
+static void
+promote_vec_stage(AggScan *s, const SiftVec *v, uint8 stage)
+{
+	if (v == NULL)
+		return;
+	for (int k = 0; k < s->ncols; k++)
+		if (&s->cols[k].vec == v)
+		{
+			if (stage < s->cols[k].stage)
+				s->cols[k].stage = stage;
+			return;
+		}
+	for (int k = 0; k < s->nderived; k++)
+		if (&s->derived[k].out.vec == v)
+		{
+			const SiftAggDerived *dv = &s->derived[k];
+
+			promote_vec_stage(s, dv->src, stage);
+			if (dv->prefix != NULL)
+				promote_vec_stage(s, &dv->prefix->out.vec, stage);
+			for (int c = 0; c < dv->d->ncond; c++)
+				promote_vec_stage(s, dv->cond[c], stage);
+			for (int c = 0; dv->pg != NULL && c < dv->pg->nin; c++)
+				promote_vec_stage(s, dv->pgin[c], stage);
+			return;
+		}
 }
 
 void
 sift_f2_agg_cols_setup(AggScan *s)
 {
 	const SiftAggSpec *spec = s->spec;
-	bool		any = false;
+	const int	fvec = sift_agg_spec_fvec(spec);
+	bool		any_only = false;
+	bool		any_gated = false;
 
+	for (int i = 0; i < spec->nkeys; i++)
+		promote_vec_stage(s, s->keyvec[i], SAGG_STAGE_GROUP_FILTER);
+	for (int i = 0; i < spec->nfcols; i++)
+		promote_vec_stage(s, s->argvec[fvec + i], SAGG_STAGE_GROUP_FILTER);
+	promote_vec_stage(s, s->scope_member, SAGG_STAGE_GROUP_FILTER);
 	for (int k = 0; k < s->ncols; k++)
 	{
 		AggCol	   *c = &s->cols[k];
 
+		if (c->lane && k > 0)
+			c->stage = s->cols[k - 1].stage;
 		c->vec.type = c->cls == SAGG_C_F64 ? SVEC_F64 : c->cls == SAGG_C_TEXT ? SVEC_STRVIEW : c->cls == SAGG_C_DATUM ? SVEC_DATUM : SVEC_I64;
 		c->vec.typid = c->cls == SAGG_C_DATUM ? c->typid : InvalidOid;
 		c->vec.typlen = c->typlen;
 		c->vec.typbyval = c->typbyval;
-		any |= only_gated(c);
+		any_only |= only_gated(c);
+		any_gated |= !c->lane && c->stage == SAGG_STAGE_ARG && c->gates != 0 && !c->ungated;
 	}
-	if (!any)
+	if (!any_only && (!any_gated || spec->nfilters == 0))
 		return;
 	s->gate_clause = palloc(sizeof(SiftClause) * spec->nfilters);
 	for (int f = 0; f < spec->nfilters; f++)
 		if (!sift_agg_clause_bind(CurrentMemoryContext, list_nth(spec->filter, f), spec, &s->gate_clause[f]))
-			SIFT_INVARIANT(false, "the FILTER clause %d of the aggregate scan of relation %u is not compiled", f, spec->relid);
+		{
+			if (any_only)
+				SIFT_INVARIANT(false, "the FILTER clause %d of the aggregate scan of relation %u is not compiled", f, spec->relid);
+			s->gate_clause = NULL;
+			return;
+		}
+	s->has_gated_args = any_gated;
 }
 
 /* the rows of the batch the quals keep that one of the gates keeps, in out */
@@ -695,10 +740,228 @@ sift_f2_agg_fill_score(AggCol *c, const float4 *score, int off, int n)
 
 /* the values of a leaf, with those of the exceptions of a leaf of a key of a document: the rows whose cast raises (NULL: none) */
 static uint64 *
-fill_value(AggScan *s, AggCol *c, const ColView *cv, uint64 part_gen, int off, int n)
+fill_value(AggScan *s, AggCol *c, const ColView *cv, uint64 part_gen, int off, int n, const uint64 *mask, int active)
 {
-	sift_f2_agg_fill_col(c, cv, off, n, sift_agg_dict_gen(s->host, part_gen), s->bs.n_active * 2 < n ? s->bs.mask : NULL, part_gen != 0 && cv->xpay == NULL);
-	return c->json ? sift_f2_agg_fill_exceptions(s, c, cv, off, n) : NULL;
+	sift_f2_agg_fill_col(c, cv, off, n, sift_agg_dict_gen(s->host, part_gen), active * 2 < n ? mask : NULL, part_gen != 0 && cv->xpay == NULL);
+	return c->json ? sift_f2_agg_fill_exceptions(s, c, cv, off, n, mask) : NULL;
+}
+
+static uint32
+mask_count(const uint64 *mask, int n)
+{
+	uint32		cnt = 0;
+
+	for (int w = 0; w < (n + 63) / 64; w++)
+		cnt += (uint32) pg_popcount64(mask[w]);
+	return cnt;
+}
+
+static void
+ensure_col_leaves(AggScan *s, int i, const uint64 *mask, bool count_payload)
+{
+	const SiftF2Batch *b = s->cur_batch;
+	const AggCol *c = &s->cols[i];
+	int			leaves[SIFT_COL_MAX_LANES + 2];
+	int			nl = 0;
+
+	if (b == NULL || b->load_leaves == NULL || c->leaf < 0)
+		return;
+	if (c->jmember > 0 && c->member->group >= 0 && !c->member->length)
+	{
+		if (b->views[c->member->group].isnull == NULL)
+			leaves[nl++] = c->member->group;
+	}
+	else
+	{
+		if ((b->views[c->leaf].isnull == NULL && b->views[c->leaf].keyp == NULL) ||
+			(c->json && !c->jtype && b->views[c->leaf].xpay == NULL))
+			leaves[nl++] = c->leaf;
+		for (int j = i + 1; j < s->ncols && s->cols[j].lane; j++)
+			if (s->cols[j].leaf >= 0 && b->views[s->cols[j].leaf].isnull == NULL)
+				leaves[nl++] = s->cols[j].leaf;
+	}
+	if (nl == 0)
+		return;
+	b->load_leaves(b->load_ctx, leaves, nl, b->n <= SIFT_VEC_LEN ? mask : NULL, b->n);
+	if (count_payload)
+		SIFT_EL_ADD(SIFT_EL_PAYLOAD_GRANULE_DECODES, nl);
+}
+
+static void
+ensure_stage_leaves(AggScan *s, uint8 stage, const uint64 *mask)
+{
+	const SiftF2Batch *b = s->cur_batch;
+
+	if (b == NULL || b->load_leaves == NULL)
+		return;
+	for (int i = 0; i < s->ncols; i++)
+		if (!s->cols[i].lane && s->cols[i].stage == stage)
+			ensure_col_leaves(s, i, mask, stage == SAGG_STAGE_ARG);
+}
+
+static void
+fill_one_col(AggScan *s, int i, const ColView *views, const uint64 *tid, const float4 *score, uint64 part_gen, int off, int n, const uint64 *mask, int active, uint64 ***raises)
+{
+	AggCol	   *c = &s->cols[i];
+	const ColView *cv = c->leaf >= 0 ? &views[c->leaf] : NULL;
+
+	if (c->stage == SAGG_STAGE_ARG)
+		SIFT_EL_ADD(SIFT_EL_PAYLOAD_COL_FILLS, 1);
+	c->vec.data = c->buf;
+	if (c->attno == SIFT_AGG_SCORE_ATTNO)
+		sift_f2_agg_fill_score(c, score, off, n);
+	else if (c->jtype)
+		sift_f2_agg_fill_type(c, cv, off, n);
+	else if (c->cls == SAGG_C_DATUM && c->jmember == 0)
+		sift_f2_agg_fill_datum(c, views, off, n, s->batch_cx, mask);
+	else
+	{
+		uint64	   *rows = c->jmember > 0 ? sift_f2_agg_fill_member(s, c, views, tid, off, n, mask) : fill_value(s, c, cv, part_gen, off, n, mask, active);
+
+		if (rows != NULL)
+		{
+			*raises = *raises != NULL ? *raises : MemoryContextAllocZero(s->batch_cx, s->ncols * sizeof(uint64 *));
+			(*raises)[i] = rows;
+		}
+	}
+}
+
+static void
+fill_stage_cols(AggScan *s, uint8 stage, const ColView *views, const uint64 *tid, const float4 *score, uint64 part_gen, int off, int n, const uint64 *mask, int active, uint64 ***raises)
+{
+	ensure_stage_leaves(s, stage, mask);
+	for (int i = 0; i < s->ncols; i++)
+		if (!s->cols[i].lane && s->cols[i].stage == stage)
+			fill_one_col(s, i, views, tid, score, part_gen, off, n, mask, active, raises);
+}
+
+static void
+reset_slice_state(AggScan *s)
+{
+	if (s->batch_cx != NULL)
+		MemoryContextReset(s->batch_cx);
+	memset(s->read_again, 0, sizeof(s->read_again));
+	s->doc_cache = NULL;
+	s->doc_cache_n = s->doc_cache_cap = 0;
+	s->doc_cache_has_tid = false;
+}
+
+static void
+count_rereads(AggScan *s, int n)
+{
+	for (int w = 0; w < (n + 63) / 64; w++)
+		s->stats->heap_reread_rows += pg_popcount64(s->read_again[w]);
+}
+
+/* Qual-first staged materialization: uncast WHERE -> WHERE -> join -> group/FILTER -> surviving args (skipping empty FILTER gates), preserving PG error order. */
+bool
+sift_f2_agg_fold_prepare(AggScan *s, const ColView *views, const float4 *score, const uint64 *tid, uint64 part_gen, int off, int n)
+{
+	uint64	  **raises = NULL;
+	SiftBatchSel uncast_bs = s->bs;
+
+	reset_slice_state(s);
+	if (s->bq_uncast != NULL)
+	{
+		fill_stage_cols(s, SAGG_STAGE_UNCAST_WHERE, views, tid, score, part_gen, off, n, s->bs.mask, s->bs.n_active, &raises);
+		sift_agg_bq_filter(s->bq_uncast, &s->bs);
+		uncast_bs = s->bs;
+		if (s->bs.n_active == 0)
+		{
+			SIFT_EL_ADD(SIFT_EL_REJECTED_GRANULES_SKIPPED, 1);
+			count_rereads(s, n);
+			return false;
+		}
+	}
+	if (s->bq != NULL)
+	{
+		fill_stage_cols(s, SAGG_STAGE_WHERE, views, tid, score, part_gen, off, n, s->bs.mask, s->bs.n_active, &raises);
+		sift_agg_bq_filter(s->bq, &s->bs);
+		if (s->bs.n_active == 0)
+		{
+			if (raises != NULL)
+			{
+				AggRaises	r = {.cols = raises,.kept = s->bs,.uncast = uncast_bs};
+
+				for (int k = 0; k < s->ncols; k++)
+					for (int w = 0; raises[k] != NULL && w < (n + 63) / 64; w++)
+						if (where_col(s, &s->cols[k]))
+							r.rows[w] |= raises[k][w] & uncast_bs.mask[w];
+				for (int w = 0; w < (n + 63) / 64; w++)
+					if (r.rows[w] != 0)
+						sift_f2_agg_raise_at(s, views, tid, &r, off, w * 64 + __builtin_ctzll(r.rows[w]));
+			}
+			SIFT_EL_ADD(SIFT_EL_REJECTED_GRANULES_SKIPPED, 1);
+			count_rereads(s, n);
+			return false;
+		}
+	}
+	fill_stage_cols(s, SAGG_STAGE_JOIN, views, tid, score, part_gen, off, n, s->bs.mask, s->bs.n_active, &raises);
+	fill_stage_cols(s, SAGG_STAGE_GROUP_FILTER, views, tid, score, part_gen, off, n, s->bs.mask, s->bs.n_active, &raises);
+	if (s->has_gated_args && s->gate_clause != NULL)
+	{
+		for (int f = 0; f < s->spec->nfcols; f++)
+			if (s->spec->fcol[f].derive > 0)
+				sift_agg_derived_eval(&s->derived[s->spec->fcol[f].derive - 1], &s->bs);
+		for (int i = 0; i < s->ncols; i++)
+		{
+			AggCol	   *c = &s->cols[i];
+			uint64		gated[SIFT_VEC_WORDS];
+			uint32		gcnt;
+
+			if (c->lane || c->stage != SAGG_STAGE_ARG)
+				continue;
+			if (c->gates != 0 && !c->ungated)
+			{
+				gate_rows(s, c->gates, gated);
+				if ((gcnt = mask_count(gated, n)) == 0)
+				{
+					SIFT_EL_ADD(SIFT_EL_FILTER_GATED_SKIPS, 1);
+					memset(c->valid, 0, sizeof(c->valid));
+					c->vec.data = c->buf; c->vec.valid = c->valid; c->vec.nan = NULL;
+					c->vec.all_valid = false; c->vec.len = n; c->vec.dense = true; c->vec.sel = NULL;
+					continue;
+				}
+				ensure_col_leaves(s, i, gated, true);
+				fill_one_col(s, i, views, tid, score, part_gen, off, n, gated, (int) gcnt, &raises);
+			}
+			else
+			{
+				ensure_col_leaves(s, i, s->bs.mask, true);
+				fill_one_col(s, i, views, tid, score, part_gen, off, n, s->bs.mask, s->bs.n_active, &raises);
+			}
+		}
+	}
+	else
+		fill_stage_cols(s, SAGG_STAGE_ARG, views, tid, score, part_gen, off, n, s->bs.mask, s->bs.n_active, &raises);
+	if (raises != NULL)
+	{
+		AggRaises	r = {.cols = raises,.kept = s->bs,.uncast = uncast_bs};
+
+		for (int k = 0; k < s->ncols; k++)
+			for (int w = 0; raises[k] != NULL && w < (n + 63) / 64; w++)
+			{
+				const uint64 hit = raises[k][w] & cast_rows(s, &s->cols[k], &r)[w];
+
+				r.rows[w] |= hit;
+				r.where[w] |= where_col(s, &s->cols[k]) ? hit : 0;
+			}
+		if (s->pipe != NULL && s->emit == NULL)
+		{
+			if (s->rows != NULL)
+			{
+				memcpy(s->tidvec.data, tid + off, n * sizeof(uint64));
+				s->tidvec.len = (uint16) n; s->tidvec.all_valid = s->tidvec.dense = true; s->tidvec.type = SVEC_I64;
+			}
+			sift_f2_agg_pipe_raises(s, views, tid, &r, off, n);
+		}
+		else
+			for (int w = 0; w < (n + 63) / 64; w++)
+				if (r.rows[w] != 0)
+					sift_f2_agg_raise_at(s, views, tid, &r, off, w * 64 + __builtin_ctzll(r.rows[w]));
+	}
+	count_rereads(s, n);
+	return s->bs.n_active > 0;
 }
 
 /* The vectors of the columns of the n rows from off of a batch: the rows of the selection s->bs are the ones that matter. The rows whose cast raises, for sift_f2_agg_raise_kept once the rows
@@ -708,35 +971,11 @@ sift_f2_agg_fill_cols(AggScan *s, const ColView *views, const uint64 *tid, const
 {
 	uint64	  **raises = NULL;
 
-	if (s->batch_cx != NULL)
-		MemoryContextReset(s->batch_cx);
-	memset(s->read_again, 0, sizeof(s->read_again));
+	reset_slice_state(s);
 	for (int i = 0; i < s->ncols; i++)
-	{
-		AggCol	   *c = &s->cols[i];
-		const ColView *cv = c->leaf >= 0 ? &views[c->leaf] : NULL;
-
-		if (c->lane)
-			continue;
-		c->vec.data = c->buf;
-		if (c->attno == SIFT_AGG_SCORE_ATTNO)
-			sift_f2_agg_fill_score(c, score, off, n);
-		else if (c->jtype)
-			sift_f2_agg_fill_type(c, cv, off, n);
-		else if (c->cls == SAGG_C_DATUM && c->jmember == 0)
-			sift_f2_agg_fill_datum(c, views, off, n, s->batch_cx, s->bs.mask);
-		else
-		{
-			uint64	   *rows = c->jmember > 0 ? sift_f2_agg_fill_member(s, c, views, tid, off, n) : fill_value(s, c, cv, part_gen, off, n);
-
-			if (rows == NULL)
-				continue;
-			raises = raises != NULL ? raises : MemoryContextAllocZero(s->batch_cx, s->ncols * sizeof(uint64 *));
-			raises[i] = rows;
-		}
-	}
-	for (int w = 0; w < (n + 63) / 64; w++)
-		s->stats->heap_reread_rows += pg_popcount64(s->read_again[w]);
+		if (!s->cols[i].lane)
+			fill_one_col(s, i, views, tid, score, part_gen, off, n, s->bs.mask, s->bs.n_active, &raises);
+	count_rereads(s, n);
 	return raises;
 }
 

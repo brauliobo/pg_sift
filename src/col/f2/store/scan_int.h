@@ -144,6 +144,8 @@ struct SiftStorePart
 /* scan_views.c */
 extern void sift_store_ensure_want_chunks(SiftStorePart *p, const bool *want, bool need_tids);
 extern void sift_store_scan_load_views(SiftStorePart *p, const bool *want, const uint64 *mask, const uint16 *rows, int nrows);
+extern void sift_store_deferred_load_leaves(void *ctx, const int *leaves, int nleaves, const uint64 *mask, int n);
+extern void sift_store_deferred_load_elems(void *ctx, int leaf, const uint16 *elems, int nelems);
 extern void sift_store_scan_init_phys(SiftStorePart *p);
 extern void sift_store_scan_refuse_unsure(SiftStorePart *p);
 

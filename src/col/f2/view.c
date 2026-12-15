@@ -198,6 +198,98 @@ sift_f2_decode_view(const SiftColDef *d, const SiftGranuleView *v, int c, int n,
 	return decode_view(sift_cfstr_memo_active(), d, v, c, n, codes, rows, nrows);
 }
 
+void
+sift_f2_decode_elem_view(const SiftColDef *d, const SiftGranuleView *v, int c, const uint16 *elems, int nelems, ColView *cv)
+{
+	const int	n = sift_granule_chunk_len(v, c);
+	bool	   *nl;
+	bool	   *sn;
+
+	if (n <= 0 || nelems <= 0)
+		return;
+	if (cv->isnull == NULL)
+	{
+		uint8	   *tg = sift_alloc(n);
+
+		nl = sift_alloc(n);
+		memset(nl, 1, n);
+		cv->kind = d->store == SIFT_COLS_INT ? SIFT_CELL_INT : (d->store == SIFT_COLS_STR || d->store == SIFT_COLS_VAR) ? SIFT_CELL_STR : SIFT_CELL_F8;
+		if (cv->kind == SIFT_CELL_INT)
+			cv->i = sift_alloc0(n * sizeof(int64) + SIFT_VEC_PAD);
+		else if (cv->kind == SIFT_CELL_F8)
+			cv->f = sift_alloc0(n * sizeof(double) + SIFT_VEC_PAD);
+		else
+		{
+			cv->s = sift_alloc0(n * sizeof(char *));
+			cv->slen = sift_alloc0(n * sizeof(uint32));
+		}
+		sift_granule_tags(v, c, tg);
+		cv->isnull = nl;
+		cv->tag = tg;
+	}
+	else
+		nl = unconstify(bool *, cv->isnull);
+	sn = sift_alloc(nelems * sizeof(bool));
+	if (cv->kind == SIFT_CELL_INT)
+	{
+		int64	   *sv = sift_alloc(nelems * sizeof(int64));
+		int64	   *iv = unconstify(int64 *, cv->i);
+
+		sift_granule_point_ints(v, c, elems, nelems, sv, sn);
+		for (int j = 0; j < nelems; j++)
+			iv[elems[j]] = sv[j];
+	}
+	else if (cv->kind == SIFT_CELL_F8)
+	{
+		double	   *sv = sift_alloc(nelems * sizeof(double));
+		double	   *fv = unconstify(double *, cv->f);
+
+		sift_granule_point_f8(v, c, elems, nelems, sv, sn);
+		for (int j = 0; j < nelems; j++)
+			fv[elems[j]] = sv[j];
+	}
+	else
+	{
+		SiftStrCell *sv = sift_alloc(nelems * sizeof(SiftStrCell));
+		const char **sp = (const char **) (uintptr_t) cv->s;
+		uint32	   *sl = unconstify(uint32 *, cv->slen);
+
+		sift_granule_point_strs(v, c, elems, nelems, sv);
+		for (int j = 0; j < nelems; j++)
+		{
+			sp[elems[j]] = sv[j].p;
+			sl[elems[j]] = sv[j].len;
+			sn[j] = sv[j].isnull;
+		}
+	}
+	for (int j = 0; j < nelems; j++)
+		nl[elems[j]] = sn[j];
+	if (d->path[0] != '\0')
+	{
+		SiftExcReader er = {0};
+		const char **xp = (const char **) (uintptr_t) cv->xpay;
+		uint32	   *xl = unconstify(uint32 *, cv->xplen);
+
+		for (int j = 0; j < nelems; j++)
+		{
+			const int	r = elems[j];
+
+			if (!nl[r] || cv->tag[r] < SIFT_COLTAG_STRING || cv->tag[r] > SIFT_COLTAG_ARRAY)
+				continue;
+			if (xp == NULL)
+			{
+				xp = sift_alloc0(n * sizeof(char *));
+				xl = sift_alloc0(n * sizeof(uint32));
+				cv->xpay = xp;
+				cv->xplen = xl;
+			}
+			if (xp[r] == NULL)
+				xp[r] = sift_granule_exc_payload_in(v, c, r, &er, &xl[r]);
+		}
+		sift_exc_reader_close(&er);
+	}
+}
+
 bool
 sift_f2_decode_view_a(SiftArena *a, SiftErr *err, const SiftStrMemo *memo, const SiftColDef *d, const SiftGranuleView *v, int c, int n, bool codes, const uint16 *rows, int nrows, ColView *out)
 {

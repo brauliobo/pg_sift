@@ -574,6 +574,42 @@ sift_array_layout_from_lengths(const int64 *len, const bool *isnull, uint32 n, S
 	*out = (SiftArrayLayout) {.n_parents = n,.n_elems = offsets[n],.block_elem_off = blocks,.lengths = lengths,.offsets = offsets};
 }
 
+int
+sift_array_layout_runs(const SiftArrayLayout *lay, const uint64 *mask, int off, int n, uint32 (*runs)[2], int max_runs)
+{
+	int			nruns = 0;
+
+	if (max_runs <= 0 || n <= 0 || lay->n_elems == 0)
+		return 0;
+	for (int w = 0; w < (n + 63) / 64; w++)
+	{
+		uint64		bits = mask != NULL ? mask[w] : ~UINT64CONST(0);
+
+		if (w * 64 + 64 > n)
+			bits &= (UINT64CONST(1) << (n - w * 64)) - 1;
+		for (; bits != 0; bits &= bits - 1)
+		{
+			const uint32 r = (uint32) (off + w * 64 + __builtin_ctzll(bits));
+			const uint32 lo = lay->offsets[r];
+			const uint32 hi = lay->offsets[r + 1];
+
+			if (lo == hi)
+				continue;
+			if (nruns > 0 && runs[nruns - 1][1] == lo)
+				runs[nruns - 1][1] = hi;
+			else if (nruns < max_runs)
+			{
+				runs[nruns][0] = lo;
+				runs[nruns][1] = hi;
+				nruns++;
+			}
+			else
+				runs[nruns - 1][1] = hi;
+		}
+	}
+	return nruns;
+}
+
 /* The bits set among the first nrows of a bitmap stored in whole 8-byte words */
 static uint32
 bitmap_rows(const uint8 *bm, int nrows)

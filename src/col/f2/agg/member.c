@@ -15,9 +15,11 @@
 #include "utils/numeric.h"
 
 #include "agg/vexpr/str.h"
+#include "col/f2/agg/late_stats.h"
 #include "col/f2/agg/scan_int.h"
 #include "col/f2/store/store.h"
 #include "col/shred/pg.h"
+#include "core/memtrack.h"
 
 typedef enum CellKind
 {
@@ -104,25 +106,50 @@ numeric_text_int(Jsonb *jb, const AggCol *c, int64 *out)
 static Jsonb *
 row_doc(AggScan *s, const AggCol *c, uint64 tid)
 {
+	const AttrNumber att = c->member->doc_att;
 	MemoryContext old;
 	bool		isnull;
 	Datum		doc;
-	Jsonb	   *jb;
+	Jsonb	   *jb = NULL;
 
+	for (int i = 0; i < s->doc_cache_n; i++)
+		if (s->doc_cache[i].tid == tid && s->doc_cache[i].att == att)
+		{
+			SIFT_EL_ADD(SIFT_EL_DOC_REREAD_CACHE_HITS, 1);
+			return s->doc_cache[i].isnull ? NULL : s->doc_cache[i].jb;
+		}
 	if (s->reread.heap == NULL)
 	{
 		old = MemoryContextSwitchTo(s->cx);
 		sift_agg_vet_begin(&s->reread, s->rows_rel, s->rows_snap, s->stats);
 		MemoryContextSwitchTo(old);
 	}
-	SIFT_INVARIANT(sift_agg_vet_fetch(&s->reread, tid), "a row the aggregate scan keeps is there when its member is read");
-	s->stats->heap_reread_rows++;
-	doc = slot_getattr(s->reread.slot, c->member->doc_att, &isnull);
-	if (isnull)
-		return NULL;
-	old = MemoryContextSwitchTo(s->batch_cx);
-	jb = DatumGetJsonbP(doc);
-	MemoryContextSwitchTo(old);
+	if (!s->doc_cache_has_tid || s->doc_cache_last_tid != tid)
+	{
+		SIFT_INVARIANT(sift_agg_vet_fetch(&s->reread, tid), "a row the aggregate scan keeps is there when its member is read");
+		s->doc_cache_last_tid = tid;
+		s->doc_cache_has_tid = true;
+		s->stats->heap_reread_rows++;
+	}
+	SIFT_EL_ADD(SIFT_EL_DOC_REREADS, 1);
+	doc = slot_getattr(s->reread.slot, att, &isnull);
+	if (!isnull)
+	{
+		old = MemoryContextSwitchTo(s->batch_cx);
+		jb = DatumGetJsonbP(doc);
+		SIFT_EL_ADD(SIFT_EL_PARENT_DETOASTS, 1);
+		MemoryContextSwitchTo(old);
+	}
+	if (s->doc_cache_n == s->doc_cache_cap)
+	{
+		const int	ncap = s->doc_cache_cap == 0 ? 16 : s->doc_cache_cap * 2;
+
+		old = MemoryContextSwitchTo(s->batch_cx);
+		s->doc_cache = s->doc_cache == NULL ? palloc(ncap * sizeof(AggDocCacheEntry)) : repalloc(s->doc_cache, ncap * sizeof(AggDocCacheEntry));
+		s->doc_cache_cap = ncap;
+		MemoryContextSwitchTo(old);
+	}
+	s->doc_cache[s->doc_cache_n++] = (AggDocCacheEntry) {.tid = tid,.att = att,.isnull = isnull,.jb = jb};
 	return jb;
 }
 
@@ -328,6 +355,220 @@ put_cell(AggScan *s, AggCol *c, int i, const Cell *m)
 	return true;
 }
 
+/* Resolves a map key once per dictionary, caching the code on AggCol. */
+static uint32
+resolve_member_dict_code(AggCol *c, const SiftGranuleDict *dict)
+{
+	if (c->member_dict == dict)
+		return c->member_code;
+	c->member_dict = dict;
+	c->member_code = UINT32_MAX;
+	SIFT_EL_ADD(SIFT_EL_MAP_DICT_RESOLUTIONS, 1);
+	for (uint32 code = 0; code < dict->n; code++)
+	{
+		const uint32 clen = dict->off[code + 1] - dict->off[code];
+
+		if (clen == c->member->len && memcmp(dict->bytes + dict->off[code], c->member->name, clen) == 0)
+		{
+			c->member_code = code;
+			break;
+		}
+	}
+	return c->member_code;
+}
+
+/* Cached SiftArrayLayout per map group leaf for the current granule (via granule/vec.c). */
+static const SiftArrayLayout *
+map_layout_for(AggScan *s, const ColView *views, int group_leaf, int gran_n)
+{
+	const ColView *g = &views[group_leaf];
+	MemoryContext old;
+	SiftArrayLayout *lay;
+
+	if (s->map_lay_views != views)
+	{
+		if (s->map_lay_cx != NULL)
+			MemoryContextReset(s->map_lay_cx);
+		s->map_lay_views = views;
+		s->map_lay_n = 0;
+	}
+	for (int i = 0; i < s->map_lay_n; i++)
+		if (s->map_lay[i].group_leaf == group_leaf && s->map_lay[i].len_ptr == g->i)
+			return &s->map_lay[i].lay;
+	if (s->map_lay_cx == NULL)
+		s->map_lay_cx = sift_mem_allocset_create(s->cx, "sift agg map layouts");
+	old = MemoryContextSwitchTo(s->map_lay_cx);
+	if (s->map_lay_n < SIFT_AGG_MAX_MAP_LAYOUTS)
+	{
+		AggMapLayout *slot = &s->map_lay[s->map_lay_n++];
+
+		slot->group_leaf = group_leaf;
+		slot->len_ptr = g->i;
+		sift_array_layout_from_lengths(g->i, g->isnull, (uint32) gran_n, &slot->lay);
+		lay = &slot->lay;
+	}
+	else
+	{
+		lay = palloc(sizeof(SiftArrayLayout));
+		sift_array_layout_from_lengths(g->i, g->isnull, (uint32) gran_n, lay);
+	}
+	MemoryContextSwitchTo(old);
+	return lay;
+}
+
+/* Convert a resolved leaf cell (value or exception) into the statement's member cell. */
+static Cell
+finish_member_cell(AggScan *s, const AggCol *c, Cell m, uint64 tid)
+{
+	Datum		ignored;
+
+	if (c->member->numeric_match != NULL)
+	{
+		const int64 wanted = DatumGetInt64(c->member->numeric_match->constvalue);
+		const Cell value = m.kind == MC_FLOAT && m.f == (double) wanted && !sift_f8_exact_int(m.f) ? row_cell(s, c, tid) : m;
+		int64		number;
+		bool		equal = value.kind == MC_FLOAT && value.f == (double) wanted;
+
+		if (value.kind == MC_NULL)
+			return value;
+		if (value.kind == MC_JSONB)
+		{
+			MemoryContext old = MemoryContextSwitchTo(s->batch_cx);
+
+			equal = sift_shred_held_int(value.pay, value.plen, &number) && number == wanted;
+			MemoryContextSwitchTo(old);
+		}
+		return (Cell) {.kind = MC_INT,.i = equal};
+	}
+	if (m.kind == MC_INT && c->typid == TEXTOID)
+		return row_cell(s, c, tid);
+	if (m.kind == MC_FLOAT && c->cls != SAGG_C_F64 &&
+		(!c->jsonb_cast || sift_agg_json_float_int(c->typid, m.f, &ignored) == SAGG_JX_INEXACT))
+		return row_cell(s, c, tid);
+	return m;
+}
+
+static uint64 *
+fill_map_member(AggScan *s, AggCol *c, const ColView *views, const uint64 *tid, int off, int n, const uint64 *mask)
+{
+	const SiftF2Batch *b = s->cur_batch;
+	const int	gran_n = b != NULL ? b->n : off + n;
+	const ColView *g = &views[c->member->group];
+	const ColView *k;
+	const SiftArrayLayout *lay = map_layout_for(s, views, c->member->group, gran_n);
+	uint32		runs[64][2];
+	const int	nruns = sift_array_layout_runs(lay, mask, off, n, runs, lengthof(runs));
+	uint32		match_elem[SIFT_VEC_LEN];
+	bool		lost_row[SIFT_VEC_LEN];
+	uint16		match_u16[SIFT_VEC_LEN];
+	int			nmatched = 0;
+	bool		any_found = false;
+	bool		use_dict = false;
+	uint32		target_code = UINT32_MAX;
+	uint64	   *raises = NULL;
+
+	if (nruns > 0)
+	{
+		if (views[c->member->key].isnull == NULL && b != NULL && b->load_leaves != NULL)
+			b->load_leaves(b->load_ctx, &c->member->key, 1, NULL, b->n);
+		k = &views[c->member->key];
+		if (k->dcode != NULL && k->dict != NULL)
+		{
+			use_dict = true;
+			target_code = resolve_member_dict_code(c, k->dict);
+		}
+		for (int w = 0; w < (n + 63) / 64; w++)
+			for (uint64 bits = mask[w]; bits != 0; bits &= bits - 1)
+			{
+				const int	i = w * 64 + __builtin_ctzll(bits);
+				const int	r = off + i;
+				uint32		found = UINT32_MAX;
+				bool		lost = false;
+
+				if (i >= n || g->isnull[r])
+					continue;
+				for (uint32 e = lay->offsets[r]; e < lay->offsets[r + 1]; e++)
+				{
+					if (k->isnull[e])
+					{
+						lost = true;
+						continue;
+					}
+					if (use_dict)
+					{
+						if (k->dcode[e] == target_code)
+						{
+							found = e;
+							break;
+						}
+					}
+					else
+					{
+						SiftStrView key = sift_f2_agg_text_view(k, (int) e, false);
+
+						if (key.len == c->member->len && memcmp(sift_vstr_bytes(&key), c->member->name, key.len) == 0)
+						{
+							found = e;
+							break;
+						}
+					}
+				}
+				match_elem[i] = found;
+				lost_row[i] = lost;
+				if (found != UINT32_MAX && !tests_key(c))
+				{
+					any_found = true;
+					if (found <= UINT16_MAX)
+						match_u16[nmatched++] = (uint16) found;
+				}
+			}
+		if (any_found && !tests_key(c))
+		{
+			if (b != NULL && b->load_elems != NULL && lay->n_elems <= UINT16_MAX && nmatched > 0)
+			{
+				b->load_elems(b->load_ctx, c->leaf, match_u16, nmatched);
+				SIFT_EL_ADD(SIFT_EL_MAP_ELEM_VALUE_DECODES, nmatched);
+			}
+			else if (views[c->leaf].isnull == NULL && b != NULL && b->load_leaves != NULL)
+				b->load_leaves(b->load_ctx, &c->leaf, 1, NULL, b->n);
+		}
+	}
+	for (int w = 0; w < (n + 63) / 64; w++)
+		for (uint64 bits = mask[w]; bits != 0; bits &= bits - 1)
+		{
+			const int	i = w * 64 + __builtin_ctzll(bits);
+			const int	r = off + i;
+			const uint64 row_tid = tid != NULL ? tid[r] : 0;
+			Cell		m;
+
+			if (i >= n)
+				break;
+			if (g->isnull[r])
+				m = cut_cell(s, c, g, r, row_tid);
+			else if (nruns == 0 || lay->lengths[r] == 0)
+				m = tests_key(c) ? (Cell) {.kind = MC_INT} : (Cell) {.kind = MC_NULL};
+			else if (match_elem[i] != UINT32_MAX)
+			{
+				if (tests_key(c))
+					m = (Cell) {.kind = MC_INT,.i = 1};
+				else
+				{
+					m = leaf_cell(s, &views[c->leaf], match_elem[i]);
+					if (c->typid == JSONBOID && m.kind != MC_JSONB)
+						m = row_cell(s, c, row_tid);
+				}
+			}
+			else
+				m = lost_row[i] ? row_cell(s, c, row_tid) : tests_key(c) ? (Cell) {.kind = MC_INT} : (Cell) {.kind = MC_NULL};
+			m = finish_member_cell(s, c, m, row_tid);
+			if (put_cell(s, c, i, &m))
+				continue;
+			raises = raises != NULL ? raises : MemoryContextAllocZero(s->batch_cx, SIFT_VEC_WORDS * sizeof(uint64));
+			raises[i >> 6] |= UINT64CONST(1) << (i & 63);
+		}
+	return raises;
+}
+
 static uint32
 members_before(const AggCol *c, const ColView *views, int r)
 {
@@ -339,25 +580,29 @@ members_before(const AggCol *c, const ColView *views, int r)
 }
 
 uint64 *
-sift_f2_agg_fill_member(AggScan *s, AggCol *c, const ColView *views, const uint64 *tid, int off, int n)
+sift_f2_agg_fill_member(AggScan *s, AggCol *c, const ColView *views, const uint64 *tid, int off, int n, const uint64 *mask)
 {
 	SiftVec    *v = &c->vec;
 	uint64	   *raises = NULL;
-	uint32		e = members_before(c, views, off);
 
 	memset(c->valid, 0, sizeof(c->valid));
-	for (int i = 0; i < n; e += row_members(c, views, off + i), i++)
-	{
-		Cell		m;
+	if (c->member->group >= 0 && !c->member->length)
+		raises = fill_map_member(s, c, views, tid, off, n, mask);
+	else
+		for (int w = 0; w < (n + 63) / 64; w++)
+			for (uint64 bits = mask[w]; bits != 0; bits &= bits - 1)
+			{
+				const int	i = w * 64 + __builtin_ctzll(bits);
+				Cell		m;
 
-		if (!((s->bs.mask[i >> 6] >> (i & 63)) & 1))
-			continue;
-		m = member_cell(s, c, views, off + i, e, row_members(c, views, off + i), tid != NULL ? tid[off + i] : 0);
-		if (put_cell(s, c, i, &m))
-			continue;
-		raises = raises != NULL ? raises : MemoryContextAllocZero(s->batch_cx, SIFT_VEC_WORDS * sizeof(uint64));
-		raises[i >> 6] |= UINT64CONST(1) << (i & 63);
-	}
+				if (i >= n)
+					break;
+				m = member_cell(s, c, views, off + i, 0, 0, tid != NULL ? tid[off + i] : 0);
+				if (put_cell(s, c, i, &m))
+					continue;
+				raises = raises != NULL ? raises : MemoryContextAllocZero(s->batch_cx, SIFT_VEC_WORDS * sizeof(uint64));
+				raises[i >> 6] |= UINT64CONST(1) << (i & 63);
+			}
 	*v = (SiftVec) {.data = v->data,.valid = c->valid,.len = n,.all_valid = false,.dense = true,
 		.type = c->typid == TEXTOID ? SVEC_STRVIEW : c->cls == SAGG_C_F64 ? SVEC_F64 : c->typid == JSONBOID ? SVEC_DATUM : SVEC_I64,
 		.typid = c->typid == JSONBOID ? JSONBOID : InvalidOid,.typlen = c->typid == JSONBOID ? -1 : 0,.typbyval = false};

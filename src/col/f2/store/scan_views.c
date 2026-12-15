@@ -267,11 +267,76 @@ element_view(SiftStorePart *p, int leaf, int phys)
 {
 	SiftF2GranuleBuf *gb = p->r->gb;
 	MemoryContext old = MemoryContextSwitchTo(p->r->gcx);
-	ColView		v = sift_f2_decode_view(&p->s->store->schema->cols[leaf], &gb->view, phys, gb->nrows, false, NULL, 0);
+	ColView		v = sift_f2_decode_view(&p->s->store->schema->cols[leaf], &gb->view, phys, gb->nrows,
+										p->s->o->dict_leaves != NULL && p->s->o->dict_leaves[leaf], NULL, 0);
 
 	sift_f2_decode_payloads(&gb->view, phys, &v);
 	MemoryContextSwitchTo(old);
 	return v;
+}
+
+void
+sift_store_deferred_load_leaves(void *ctx, const int *leaves, int nleaves, const uint64 *mask, int n)
+{
+	SiftStorePart *p = ctx;
+	const SiftStoreScan *s = p->s;
+	const int	ncols = s->store->ncols;
+	bool	   *want;
+	bool		any = false;
+	uint16		sparse_rows[SIFT_POINT_ROWS_MAX];
+	int			nsparse = 0;
+
+	if (nleaves <= 0)
+		return;
+	want = palloc0(ncols);
+	for (int i = 0; i < nleaves; i++)
+	{
+		const int	leaf = leaves[i];
+
+		if (leaf >= 0 && leaf < ncols && p->r->views[leaf].isnull == NULL)
+		{
+			want[leaf] = true;
+			any = true;
+		}
+	}
+	if (!any)
+	{
+		pfree(want);
+		return;
+	}
+	sift_store_ensure_want_chunks(p, want, false);
+	if (mask != NULL && n == p->r->gb->nrows)
+	{
+		uint32		nlive = 0;
+
+		for (int w = 0; w < (n + 63) / 64; w++)
+			nlive += pg_popcount64(mask[w]);
+		nsparse = sift_store_extract_sparse_rows(mask, nlive, n, sparse_rows);
+	}
+	sift_store_scan_load_views(p, want, mask, nsparse > 0 ? sparse_rows : NULL, nsparse);
+	sift_store_scan_refuse_unsure(p);
+	pfree(want);
+}
+
+void
+sift_store_deferred_load_elems(void *ctx, int leaf, const uint16 *elems, int nelems)
+{
+	SiftStorePart *p = ctx;
+	const SiftStoreScan *s = p->s;
+	const SiftF2ColMap *map = p->r->gb->pin->col_map;
+	const int	phys = map != NULL ? map->phys_col[leaf] : leaf;
+	MemoryContext old;
+
+	if (leaf < 0 || leaf >= s->store->ncols || nelems <= 0 || phys < 0)
+		return;
+	{
+		const int	chunk = phys + 1;
+
+		(void) sift_f2_gbuf_ensure_chunks(s->o->rel, p->r->gb, &chunk, 1);
+	}
+	old = MemoryContextSwitchTo(p->r->gcx);
+	sift_f2_decode_elem_view(&s->store->schema->cols[leaf], &p->r->gb->view, phys, elems, nelems, &p->r->views[leaf]);
+	MemoryContextSwitchTo(old);
 }
 
 void

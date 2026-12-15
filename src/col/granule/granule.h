@@ -529,6 +529,7 @@ extern uint32 sift_granule_dict_materialize_range(SiftVec *v, uint32 lo, uint32 
 extern bool sift_granule_array_layout(const SiftGranuleView *v, int col, SiftArrayLayout *out);
 /* The layout of n arrays of the lengths given (isnull: no array); damaged data when a length is negative or the elements overflow 32 bits */
 extern void sift_array_layout_from_lengths(const int64 *len, const bool *isnull, uint32 n, SiftArrayLayout *out);
+extern int	sift_array_layout_runs(const SiftArrayLayout *lay, const uint64 *mask, int off, int n, uint32 (*runs)[2], int max_runs);
 
 typedef struct SiftStrCell
 {
