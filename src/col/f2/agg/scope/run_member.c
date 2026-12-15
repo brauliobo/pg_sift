@@ -82,6 +82,173 @@ em_shape_of(const SiftScopeShape s)
 	return out;
 }
 
+typedef struct DistWindowParts
+{
+	bool		has_whole;
+	int32		whole_lo;
+	int32		whole_hi;
+	int			nedges;
+	SiftScopeSpan edges[2];
+} DistWindowParts;
+
+static void
+dist_edge_add(DistWindowParts *out, int64 lo, int64 hi)
+{
+	if (out->nedges < (int) lengthof(out->edges))
+		out->edges[out->nedges++] = (SiftScopeSpan) {.lo = lo,.hi = hi};
+}
+
+static bool
+dist_window_split(const ScopeSpec *sp, const SiftScopeMonthWindow *w, ScopeTimeGrain grain, int32 month,
+				  DistWindowParts *out)
+{
+	*out = (DistWindowParts) {0};
+	if (sp->by_month)
+	{
+		int32		b_lo_mo,
+					b_hi_mo;
+		int64		b_lo,
+					b_hi,
+					eff_lo,
+					eff_hi;
+		bool		eff_hi_max;
+		int32		m0,
+					m1;
+		int64		m0_end;
+
+		if (grain == SCOPE_GRAIN_MONTH)
+			b_lo_mo = b_hi_mo = month;
+		else if (grain == SCOPE_GRAIN_QUARTER)
+			b_lo_mo = month * 3, b_hi_mo = b_lo_mo + 2;
+		else if (grain == SCOPE_GRAIN_YEAR)
+			b_lo_mo = (month - 2000) * 12, b_hi_mo = b_lo_mo + 11;
+		else
+			return false;
+		if (w == NULL || !w->ranged)
+		{
+			out->has_whole = true;
+			out->whole_lo = b_lo_mo;
+			out->whole_hi = b_hi_mo;
+			return true;
+		}
+		if (w->empty)
+			return true;
+		b_lo = sift_scope_month_first(b_lo_mo);
+		b_hi = sift_scope_month_end(b_hi_mo);
+		eff_lo = w->has_lo ? Max(w->lo, b_lo) : b_lo;
+		eff_hi_max = w->hi_max && b_hi == PG_INT64_MAX;
+		eff_hi = w->hi_max ? b_hi : Min(w->hi, b_hi);
+		if (!eff_hi_max && eff_lo >= eff_hi)
+			return true;
+		m0 = sift_scope_month_of(eff_lo);
+		m0_end = sift_scope_month_end(m0);
+		if (eff_lo > sift_scope_month_first(m0))
+		{
+			if (eff_hi_max && m0_end == PG_INT64_MAX)
+				return false;
+			dist_edge_add(out, eff_lo, eff_hi_max ? m0_end : Min(eff_hi, m0_end));
+			out->whole_lo = m0 + 1;
+		}
+		else
+			out->whole_lo = m0;
+		if (eff_hi_max)
+			out->whole_hi = b_hi_mo;
+		else
+		{
+			m1 = sift_scope_month_of(eff_hi - 1);
+			if (!sift_scope_ends_by(sift_scope_month_end(m1), eff_hi))
+			{
+				if (m1 >= out->whole_lo)
+					dist_edge_add(out, sift_scope_month_first(m1), eff_hi);
+				out->whole_hi = m1 - 1;
+			}
+			else
+				out->whole_hi = m1;
+		}
+	}
+	else if (w == NULL || !w->ranged)
+	{
+		out->has_whole = true;
+		out->whole_lo = out->whole_hi = SIFT_SCOPE_NO_MONTH;
+		return true;
+	}
+	else if (w->empty)
+		return true;
+	else
+	{
+		if (w->has_lo && w->lo > sift_scope_month_first(w->first))
+		{
+			const int64 m0_end = sift_scope_month_end(w->first);
+
+			if (w->hi_max && m0_end == PG_INT64_MAX)
+				return false;
+			dist_edge_add(out, w->lo, w->hi_max ? m0_end : Min(w->hi, m0_end));
+			out->whole_lo = w->first + 1;
+		}
+		else
+			out->whole_lo = w->has_lo ? w->first : (SIFT_SCOPE_NO_MONTH + 1);
+		if (!w->hi_max && !sift_scope_ends_by(sift_scope_month_end(w->last), w->hi))
+		{
+			if (!w->has_lo || w->last >= out->whole_lo)
+				dist_edge_add(out, sift_scope_month_first(w->last), w->hi);
+			out->whole_hi = w->last - 1;
+		}
+		else
+			out->whole_hi = w->hi_max ? INT32_MAX : w->last;
+	}
+	out->has_whole = out->whole_lo <= out->whole_hi;
+	if (out->nedges == 2 && out->edges[0].hi == out->edges[1].lo)
+	{
+		out->edges[0].hi = out->edges[1].hi;
+		out->nedges = 1;
+	}
+	return true;
+}
+
+static bool
+dist_check_edges(SiftF2Scope *sc, int meas, const DistWindowParts *dp, int64 *rem, uint32 nrem, uint64 *cnt)
+{
+	SiftScopeCubeAcc *cubes = palloc(SIFT_SCOPE_MEMBERS_BATCH * sizeof(SiftScopeCubeAcc));
+	bool	   *has = palloc(SIFT_SCOPE_MEMBERS_BATCH * sizeof(bool));
+	bool		ok = true;
+
+	for (int e = 0; e < dp->nedges && nrem > 0 && ok; e++)
+	{
+		uint32		next_nrem = 0;
+
+		for (uint32 from = 0; from < nrem && ok; from += SIFT_SCOPE_MEMBERS_BATCH)
+		{
+			const uint32 nb = Min((uint32) SIFT_SCOPE_MEMBERS_BATCH, nrem - from);
+
+			CHECK_FOR_INTERRUPTS();
+			memset(has, 0, nb * sizeof(bool));
+			sc->entity.members_cubes(sc->entity.arg, rem + from, nb, dp->edges[e], cubes, has);
+			for (uint32 k = 0; k < nb; k++)
+			{
+				bool		hit = false;
+
+				if (has[k])
+				{
+					if ((uint32) meas >= cubes[k].shape.nmeas || (cubes[k].leaf[meas].zflags & SIFT_SLA_SKIP))
+						ok = false;
+					else if (cubes[k].row_count > cubes[k].leaf[meas].nnull)
+					{
+						(*cnt)++;
+						hit = true;
+					}
+					sift_scube_free(&cubes[k]);
+				}
+				if (ok && !hit)
+					rem[next_nrem++] = rem[from + k];
+			}
+		}
+		nrem = next_nrem;
+	}
+	pfree(has);
+	pfree(cubes);
+	return ok;
+}
+
 bool
 sift_f2_scope_dist_check(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeMonthWindow *w,
 						 ScopeTimeGrain grain, int32 month, const SiftAggCall *a,
@@ -145,61 +312,67 @@ sift_f2_scope_dist_check(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeMo
 		*val_out = sift_scube_distinct(c, 0);
 		return true;
 	}
-	/* Tier 2 zero-rebuild exact fallback via SEC_SCOPE_ENTITY_MONTH */
-	if (sc == NULL || sc->nchanged > 0 || !(sc->meta.hdr.flags & SIFT_SMETA_ENTITY_MONTH) || sc->meta.entity_month.len == 0)
+	/* Tier 2 zero-rebuild exact fallback via SEC_SCOPE_ENTITY_MONTH + exact partial-edge Sift scan */
+	if (sc == NULL || sc->nchanged > 0)
 		return false;
 	{
 		const SiftF2ScopeParts *p = (const SiftF2ScopeParts *) sc->entity.arg;
-		int32		mo_lo,
-					mo_hi;
+		DistWindowParts dp;
 		uint32		n = 0;
 		const int64 *ids;
 		uint64		cnt = 0;
+		int64	   *rem = NULL;
+		uint32		nrem = 0;
 
 		if (p->any_dirty || p->added != NULL)
 			return false;
 		if (c->shape.ndsets == 0 || c->dset[0] == NULL || c->dset[0]->overflow || c->dset[0]->n > DIST_FALLBACK_MAX_MEMBERS)
 			return false;
-		if (sp->by_month)
-		{
-			if (grain == SCOPE_GRAIN_MONTH)
-				mo_lo = mo_hi = month;
-			else if (grain == SCOPE_GRAIN_QUARTER)
-				mo_lo = month * 3, mo_hi = mo_lo + 2;
-			else if (grain == SCOPE_GRAIN_YEAR)
-				mo_lo = (month - 2000) * 12, mo_hi = mo_lo + 11;
-			else
-				return false;
-			if (w->ranged && ((w->has_lo && w->lo > sift_scope_month_first(mo_lo)) ||
-							  (!w->hi_max && !sift_scope_ends_by(sift_scope_month_end(mo_hi), w->hi))))
-				return false;
-		}
-		else if (!w->ranged)
-			mo_lo = mo_hi = SIFT_SCOPE_NO_MONTH;
-		else
-		{
-			if (!whole_month_range(w))
-				return false;
-			mo_lo = w->has_lo ? w->first : (SIFT_SCOPE_NO_MONTH + 1);
-			mo_hi = w->hi_max ? INT32_MAX : w->last;
-		}
+		if (!dist_window_split(sp, w, grain, month, &dp))
+			return false;
+		if (dp.has_whole && (!(sc->meta.hdr.flags & SIFT_SMETA_ENTITY_MONTH) || sc->meta.entity_month.len == 0))
+			return false;
+		if (dp.nedges > 0 && sc->entity.members_cubes == NULL)
+			return false;
 		ids = sift_scube_dset_ids(c, 0, &n);
+		if (dp.nedges > 0 && n > 0)
+			rem = palloc(n * sizeof(int64));
 		for (uint32 i = 0; i < n; i++)
 		{
-			SiftScopeCubeAcc ec;
+			bool		hit = false;
 
 			CHECK_FOR_INTERRUPTS();
-			if (sift_scope_entity_month_cube(&sc->meta, (int64) ids[i], mo_lo, mo_hi, true, sp->excl_col == 0, c->shape, &ec))
+			if (dp.has_whole)
 			{
-				if (ec.leaf[m].zflags & SIFT_SLA_SKIP)
+				SiftScopeCubeAcc ec;
+
+				if (sift_scope_entity_month_cube(&sc->meta, (int64) ids[i], dp.whole_lo, dp.whole_hi, true, sp->excl_col == 0, c->shape, &ec))
 				{
+					if (ec.leaf[m].zflags & SIFT_SLA_SKIP)
+					{
+						sift_scube_free(&ec);
+						if (rem != NULL)
+							pfree(rem);
+						return false;
+					}
+					if (ec.row_count > ec.leaf[m].nnull)
+					{
+						cnt++;
+						hit = true;
+					}
 					sift_scube_free(&ec);
-					return false;
 				}
-				if (ec.row_count > ec.leaf[m].nnull)
-					cnt++;
-				sift_scube_free(&ec);
 			}
+			if (!hit && rem != NULL)
+				rem[nrem++] = (int64) ids[i];
+		}
+		if (rem != NULL)
+		{
+			const bool	ok = dist_check_edges(sc, m, &dp, rem, nrem, &cnt);
+
+			pfree(rem);
+			if (!ok)
+				return false;
 		}
 		*val_out = cnt;
 		return true;

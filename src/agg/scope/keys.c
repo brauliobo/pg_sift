@@ -72,6 +72,7 @@ sift_agg_scope_distinct_count(ScopePlan *p, const Aggref *a, SiftAggCall *g)
 	Aggref		plain = *a;
 	SiftAggKind kind;
 	const Node *arg;
+	const Node *flt = NULL;
 	const Var  *v;
 	int			col;
 	int			slot = 0;
@@ -81,6 +82,20 @@ sift_agg_scope_distinct_count(ScopePlan *p, const Aggref *a, SiftAggCall *g)
 	if (list_length(a->args) != 1 || !sift_agg_agg_kind(&plain, &kind) || kind != SAGG_COUNT_DISTINCT)
 		return false;
 	arg = sift_agg_strip_relabel((Node *) linitial_node(TargetEntry, a->args)->expr);
+	if (a->aggfilter == NULL && arg != NULL && IsA(arg, CaseExpr))
+	{
+		const CaseExpr *ce = (const CaseExpr *) arg;
+		const CaseWhen *cw;
+
+		if (ce->arg != NULL || list_length(ce->args) != 1 ||
+			(ce->defresult != NULL && (!IsA(ce->defresult, Const) || !((Const *) ce->defresult)->constisnull)))
+			return false;
+		cw = linitial_node(CaseWhen, ce->args);
+		flt = sift_agg_strip_relabel((Node *) cw->expr);
+		arg = sift_agg_strip_relabel((Node *) cw->result);
+	}
+	else if (a->aggfilter != NULL)
+		flt = sift_agg_strip_relabel((Node *) a->aggfilter);
 	v = arg != NULL && IsA(arg, Var) ? (const Var *) arg : NULL;
 	col = v != NULL ? sift_agg_scope_index_col(p, v) : -1;
 	if (col <= 0 ||
@@ -90,7 +105,7 @@ sift_agg_scope_distinct_count(ScopePlan *p, const Aggref *a, SiftAggCall *g)
 	{
 		SiftScopeLayoutDimKind dim_kind;
 
-		if (a->aggfilter != NULL || p->spec.map_each || p->leaf != NULL)
+		if (flt != NULL || p->spec.map_each || p->leaf != NULL)
 			return false;
 		slot = sift_agg_scope_scalar_dim(p, arg, &dim_kind);
 		if (slot < 0)
@@ -99,12 +114,11 @@ sift_agg_scope_distinct_count(ScopePlan *p, const Aggref *a, SiftAggCall *g)
 	}
 	else if (!p->layout.has_dsets)
 		return false;
-	else if (a->aggfilter != NULL)
+	else if (flt != NULL)
 	{
-		const Node *flt = sift_agg_strip_relabel((Node *) a->aggfilter);
 		const NullTest *nt;
 
-		if (flt == NULL || !IsA(flt, NullTest))
+		if (!IsA(flt, NullTest))
 			return false;
 		nt = (const NullTest *) flt;
 		if (nt->nulltesttype != IS_NOT_NULL || nt->argisrow)

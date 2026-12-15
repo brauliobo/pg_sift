@@ -173,9 +173,15 @@ map_dim_dist_months(const ScopeSpec *sp, const SiftScopeMonthWindow *w, ScopeTim
 			*mo_lo = (bucket - 2000) * 12, *mo_hi = *mo_lo + 11;
 		else
 			return false;
-		return w == NULL || !w->ranged ||
-			((!w->has_lo || w->lo <= sift_scope_month_first(*mo_lo)) &&
-			 (w->hi_max || sift_scope_ends_by(sift_scope_month_end(*mo_hi), w->hi)));
+		if (w == NULL || !w->ranged)
+			return true;
+		if (!whole_month_win(w))
+			return false;
+		if (w->has_lo && w->first > *mo_lo)
+			*mo_lo = w->first;
+		if (!w->hi_max && w->last < *mo_hi)
+			*mo_hi = w->last;
+		return *mo_lo <= *mo_hi;
 	}
 	if (w == NULL || !w->ranged)
 		return (*mo_lo = *mo_hi = SIFT_SCOPE_NO_MONTH), true;
