@@ -374,6 +374,25 @@ sift_tier_status(PG_FUNCTION_ARGS)
 
 #ifdef SIFT_TESTING
 PG_FUNCTION_INFO_V1(sift_test_tier_batch);
+PG_FUNCTION_INFO_V1(sift_test_tier_evict_cache);
+
+Datum
+sift_test_tier_evict_cache(PG_FUNCTION_ARGS)
+{
+	Relation	rel = sift_open_target(PG_GETARG_OID(0), AccessShareLock, ACL_SELECT);
+	int			n;
+	const SiftTierPartRef *refs = sift_tier_refs(rel, &n);
+	SiftTierPolicy policy;
+	SiftTierCache *cache;
+
+	SIFT_INVARIANT(n > 0, "sift: expected at least one remote part");
+	sift_tier_policy_by_id(rel, refs[0].policy_id, &policy);
+	cache = sift_tier_cache(&policy);
+	for (int i = 0; i < n; i++)
+		sift_tier_cache_forget(cache, &refs[i], 0, refs[i].byte_len);
+	relation_close(rel, AccessShareLock);
+	PG_RETURN_INT64((int64) n);
+}
 
 Datum
 sift_test_tier_batch(PG_FUNCTION_ARGS)

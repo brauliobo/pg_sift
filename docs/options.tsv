@@ -138,6 +138,7 @@ sift.derived_refresh_threshold	all	rows	Dirty rows required for early refresh be
 sift.derived_refresh_scale_factor	all	`0..1`	Fraction of live rows added to the refresh threshold	OPERATIONS.md#2-disk-compression-and-wal-sizing	6.0
 sift.max_derived_workers	all	`0..256`	Maximum simultaneous derived refresh workers across databases	OPERATIONS.md#2-disk-compression-and-wal-sizing	6.0
 sift.maintenance_work_mem	all	`-1` or at least 1 MB	Background worker memory budget in kB. -1 inherits maintenance_work_mem	OPERATIONS.md#2-disk-compression-and-wal-sizing	6.0
+sift.tier_cache_dir	all	absolute path or empty	Optional persistent local NVMe cache root outside the data directory for cold-tier segments	OPERATIONS.md#2-disk-compression-and-wal-sizing	6.1
 sift(maintenance_enabled)	BM25	`on`, `off`	Enable background work on this index. Manual maintenance remains available	OPERATIONS.md#2-disk-compression-and-wal-sizing	6.0
 sift(maintenance_cost_delay)	BM25	`-1`, `0..100` ms	Override the background pacing delay	OPERATIONS.md#2-disk-compression-and-wal-sizing	6.0
 sift(maintenance_wal_rate)	BM25	`-1`, `0..1048576` kB/s	Override the WAL rate for background work	OPERATIONS.md#2-disk-compression-and-wal-sizing	6.0

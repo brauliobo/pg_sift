@@ -1221,6 +1221,8 @@ col/f2/tier/host.h
 col/f2/tier/int.h
 col/f2/tier/io.c
 col/f2/tier/maint.c
+col/f2/tier/nvmeseg.c
+col/f2/tier/nvmeseg.h
 col/f2/tier/obj.c
 col/f2/tier/policy.c
 col/f2/tier/read.bounds.def

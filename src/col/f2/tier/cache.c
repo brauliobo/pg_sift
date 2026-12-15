@@ -21,6 +21,7 @@
 #endif
 #ifndef SIFT_S49_STANDALONE
 #include "col/f2/tier/filecache.h"
+#include "col/f2/tier/nvmeseg.h"
 #endif
 
 #define MIN_BUCKETS		64
@@ -269,7 +270,7 @@ sift_tier_cache_unlink_evicted_victim(const SiftFcEvicted *v)
 	char		path[600];
 	uint8		sh = (uint8) (hash_of(v->hash_hi, v->hash_lo, v->idx) >> 24);
 
-	if (v->dir[0] == '\0')
+	if (v->dir[0] == '\0' || v->seg_id > 0)
 		return;
 	snprintf(path, sizeof(path), "%s/%02x/%016llx%016llx-%08x.chk", v->dir, sh,
 			 (unsigned long long) v->hash_hi, (unsigned long long) v->hash_lo, v->idx);
@@ -280,7 +281,8 @@ void
 sift_tier_cache_publish(SiftTierCache *c, const Chunk *e)
 {
 	SiftFcEvicted victims[16];
-	int			nv = sift_fc_shm_insert(c->dir_hash, e->hash_hi, e->hash_lo, e->idx, e->bytes, c->budget, victims, lengthof(victims));
+	SiftFcLoc	loc = {.bytes = e->bytes,.seg_id = e->seg_id,.seg_off = e->seg_off,.payload_crc = e->payload_crc};
+	int			nv = sift_fc_shm_insert_loc(c->dir_hash, e->hash_hi, e->hash_lo, e->idx, &loc, c->budget, victims, lengthof(victims));
 
 	sift_phase_visit(sift_resource_id(col_tier_cache, cache_publish_visits, count));
 	for (int v = 0; v < nv; v++)
@@ -322,12 +324,13 @@ sift_tier_cache_drop(SiftTierCache *c, Chunk *e)
 	if (c->use_shm)
 		can_unlink = sift_fc_shm_remove(c->dir_hash, e->hash_hi, e->hash_lo, e->idx);
 #endif
-	if (can_unlink)
+	if (can_unlink && e->seg_id == 0)
 	{
 		sift_tier_cache_chunk_path(c, e, path, sizeof(path));
 		if (unlink(path) == 0)
 			sift_tier_cache_quota_add(c, -(int64) (e->bytes + sizeof(ChunkTrailer)));
 	}
+	c->local_gen++;
 	c->st.resident_bytes -= e->bytes + sizeof(ChunkTrailer);
 	c->st.resident_chunks--;
 	pfree(e);
@@ -371,6 +374,7 @@ sift_tier_cache_add(SiftTierCache *c, uint64 hi, uint64 lo, uint32 idx, uint32 b
 	e->hnext = c->buckets[b];
 	c->buckets[b] = e;
 	lru_push_front(c, e);
+	c->local_gen++;
 	c->st.resident_bytes += bytes + sizeof(ChunkTrailer);
 	c->st.resident_chunks++;
 	return e;
@@ -575,9 +579,12 @@ sync_directory(SiftTierCache *c, bool initial)
 static bool
 recover_directory(SiftTierCache *c, SiftTierErr *err)
 {
-	DIR		   *root = AllocateDir(c->dir);
+	DIR		   *root;
 
 	sift_phase_visit(sift_resource_id(col_tier_cache, recover_directory_visits, count));
+	if (c->persistent)
+		return sift_nvme_recover_incremental(c, err);
+	root = AllocateDir(c->dir);
 	if (root == NULL || flock(dirfd(root), LOCK_EX) != 0)
 	{
 		sift_tier_fail(err, SIFT_TIER_E_IO, "locking the cache directory %s: %m", c->dir);
@@ -621,7 +628,7 @@ tier_cache_reset_cb(void *arg)
 }
 
 SiftTierCache *
-sift_tier_cache_open(const char *dir, uint64 budget_bytes, uint32 chunk_bytes, SiftTierErr *err)
+sift_tier_cache_open_ext(const char *dir, uint64 budget_bytes, uint32 chunk_bytes, bool persistent, SiftTierErr *err)
 {
 	SiftTierCache *c;
 	char		probe[sizeof(c->dir) + 2];
@@ -637,6 +644,8 @@ sift_tier_cache_open(const char *dir, uint64 budget_bytes, uint32 chunk_bytes, S
 	c->dir_hash = hash_dir_path(c->dir);
 	c->budget = budget_bytes;
 	c->chunk_bytes = chunk_bytes;
+	c->persistent = persistent;
+	c->local_gen = 1;
 	c->nbuckets = pg_nextpower2_32(Max(MIN_BUCKETS, (uint32) Min(budget_bytes / chunk_bytes * 2, MAX_FIRST_BUCKETS)));
 	c->buckets = MemoryContextAllocZero(c->cx, c->nbuckets * sizeof(Chunk *));
 	snprintf(probe, sizeof(probe), "%s/", dir);
@@ -661,10 +670,16 @@ sift_tier_cache_open(const char *dir, uint64 budget_bytes, uint32 chunk_bytes, S
 	c->use_shm = sift_fc_shm_register_dir(dir, c->dir_hash);
 #endif
 	if (!c->use_shm)
-		sync_directory(c, true);
+	{
+		if (!c->persistent)
+			sync_directory(c, true);
+	}
 #ifndef SIFT_S49_STANDALONE
 	else if (sift_fc_directory_ready(c->dir_hash, false))
-		sift_fc_sweep_dead_tmp_files(c->dir);
+	{
+		if (!c->persistent)
+			sift_fc_sweep_dead_tmp_files(c->dir);
+	}
 	else if (!recover_directory(c, err))
 	{
 		sift_tier_cache_close(c);
@@ -672,6 +687,12 @@ sift_tier_cache_open(const char *dir, uint64 budget_bytes, uint32 chunk_bytes, S
 	}
 #endif
 	return c;
+}
+
+SiftTierCache *
+sift_tier_cache_open(const char *dir, uint64 budget_bytes, uint32 chunk_bytes, SiftTierErr *err)
+{
+	return sift_tier_cache_open_ext(dir, budget_bytes, chunk_bytes, false, err);
 }
 
 void
@@ -682,6 +703,18 @@ sift_tier_cache_close(SiftTierCache *c)
 	forget_index(c);
 	pfree(c->buckets);
 	pfree(c);
+}
+
+uint64
+sift_tier_cache_generation(const SiftTierCache *c)
+{
+	uint64		gen = c->local_gen;
+
+#ifndef SIFT_S49_STANDALONE
+	if (c->use_shm)
+		gen += sift_fc_shm_generation();
+#endif
+	return gen;
 }
 
 const SiftTierCacheStats *sift_tier_cache_stats(const SiftTierCache *c) { return &c->st; }

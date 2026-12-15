@@ -35,6 +35,7 @@
 #include "core/maint/options.h"
 #include "core/catalog.h"
 #include "core/progress.h"
+#include "col/f2/tier/host.h"
 #include "core/cachebudget.h"
 #include "core/dispatch.h"
 #include "core/f2/manifest/manifest.h"
@@ -196,6 +197,7 @@ define_gucs(void)
 	sift_cache_budget_define_gucs();
 	sift_stage_define_gucs();
 	sift_shm_budget_define_gucs();
+	sift_tier_define_gucs();
 	DefineCustomIntVariable("sift.max_expansions",
 							"Maximum terms a wildcard, regex or fuzzy leaf may expand to, and a prefix may be scored over.",
 							"A prefix with more terms matches all of them and scores as the one term prefix_index would index.",

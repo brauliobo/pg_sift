@@ -17,6 +17,7 @@
 #include "storage/fd.h"
 #include "utils/builtins.h"
 #include "utils/datetime.h"
+#include "utils/guc.h"
 #include "utils/inval.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
@@ -409,8 +410,58 @@ sift_tier_backend(const SiftTierPolicy *p)
 	return be;
 }
 
-/* The cache is ephemeral: in the directory of the temporary files of the server, whose contents a base backup leaves out and a restart removes by this name */
+/* The cache is ephemeral by default: in the directory of the temporary files of the server, whose contents a base backup leaves out and a restart removes by this name. When sift.tier_cache_dir is set, cold-tier segments persist there outside PGDATA/backup trees. */
 #define TIER_CACHE_PREFIX	"pgsql_tmp_sift_tier."
+
+static char *sift_tier_cache_dir = NULL;
+
+static bool
+path_inside_dir(const char *path, const char *base)
+{
+	size_t		blen;
+
+	if (base == NULL || base[0] == '\0')
+		return false;
+	blen = strlen(base);
+	while (blen > 1 && base[blen - 1] == '/')
+		blen--;
+	return strncmp(path, base, blen) == 0 && (path[blen] == '\0' || path[blen] == '/');
+}
+
+static bool
+check_tier_cache_dir(char **newval, void **extra pg_attribute_unused(), GucSource source pg_attribute_unused())
+{
+	const char *v = *newval;
+
+	if (v == NULL || v[0] == '\0')
+		return true;
+	if (v[0] != '/' || strlen(v) >= 400)
+	{
+		GUC_check_errdetail("sift.tier_cache_dir must be empty or an absolute path shorter than 400 bytes.");
+		return false;
+	}
+	if (strstr(v, "/..") != NULL)
+	{
+		GUC_check_errdetail("sift.tier_cache_dir must not contain \"..\" path components.");
+		return false;
+	}
+	if (DataDir != NULL && path_inside_dir(v, DataDir))
+	{
+		GUC_check_errdetail("sift.tier_cache_dir must be outside the PostgreSQL data directory so base backups do not include it.");
+		return false;
+	}
+	return true;
+}
+
+void
+sift_tier_define_gucs(void)
+{
+	DefineCustomStringVariable("sift.tier_cache_dir",
+							   "Optional persistent local NVMe cache root outside the data directory for cold-tier segments (empty: ephemeral pgsql_tmp).",
+							   NULL,
+							   &sift_tier_cache_dir, "",
+							   PGC_SIGHUP, 0, check_tier_cache_dir, NULL, NULL);
+}
 
 static void
 make_dir(const char *path)
@@ -426,17 +477,25 @@ sift_tier_cache_try(const SiftTierPolicy *p, SiftTierErr *err)
 	char		root[MAXPGPATH],
 				dir[MAXPGPATH];
 	MemoryContext old;
+	bool		persistent = sift_tier_cache_dir != NULL && sift_tier_cache_dir[0] != '\0';
 
 	if (!o->loaded)
 		keep_policy(o, p);
 	if (o->cache == NULL)
 	{
-		snprintf(root, sizeof(root), "%s/base/pgsql_tmp", DataDir);
-		snprintf(dir, sizeof(dir), "%s/%s%u-%u", root, TIER_CACHE_PREFIX, MyDatabaseId, p->policy_id);
-		make_dir(root);
-		make_dir(dir);
+		if (persistent)
+		{
+			snprintf(dir, sizeof(dir), "%s/db%u-p%u", sift_tier_cache_dir, MyDatabaseId, p->policy_id);
+		}
+		else
+		{
+			snprintf(root, sizeof(root), "%s/base/pgsql_tmp", DataDir);
+			snprintf(dir, sizeof(dir), "%s/%s%u-%u", root, TIER_CACHE_PREFIX, MyDatabaseId, p->policy_id);
+			make_dir(root);
+			make_dir(dir);
+		}
 		old = MemoryContextSwitchTo(o->cx);
-		o->cache = sift_tier_cache_open(dir, (uint64) p->cache_mb << 20, SIFT_TIER_CACHE_CHUNK, err);
+		o->cache = sift_tier_cache_open_ext(dir, (uint64) p->cache_mb << 20, SIFT_TIER_CACHE_CHUNK, persistent, err);
 		MemoryContextSwitchTo(old);
 	}
 	return o->cache;

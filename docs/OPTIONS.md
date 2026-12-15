@@ -37,7 +37,7 @@
 | `sift.enable_scan` | `on` | `on`, `off` | session | Allow planner to use sift BM25 ranked scans, count(*) index scans and standalone projection scans ([SEARCH.md](SEARCH.md#1-creating-a-sift-index-and-include-filters)) |
 | `sift.explain_refusals` | `off` | `on`, `off` | session | Emit NOTICE explaining why a candidate query kept PostgreSQL's native plan ([ARCHITECTURE.md](ARCHITECTURE.md#refusal-slugs)) |
 | `sift.filter_pushdown` | `on` | `off`, `on`, `force` | session | Push bitmap filters from other indexes into BM25 ranked scans ([SEARCH.md](SEARCH.md#1-creating-a-sift-index-and-include-filters)) |
-| `sift.format_version` | `2.3` | `2.1`, `2.0` | session | On-disk Format Major 2 version for new relations (existing 2.0 relations preserve 2.0 unless upgraded) ([ARCHITECTURE.md](ARCHITECTURE.md#1-on-disk-storage-format-major-2)) |
+| `sift.format_version` | `2.4` | `2.1`, `2.0` | session | On-disk Format Major 2 version for new relations (existing 2.0 relations preserve 2.0 unless upgraded) ([ARCHITECTURE.md](ARCHITECTURE.md#1-on-disk-storage-format-major-2)) |
 | `sift.gpu` | `off` | `off`, `auto`, `on` | superuser | Run the integer aggregates of a SiftAgg scan on a Vulkan device (opt-in; `make VULKAN=1`) ([GPU.md](GPU.md#settings)) |
 | `sift.gpu_cache_mb` | `256 MB` | `16..max` MB | superuser | Device memory per backend for column chunks kept on the Vulkan device between queries ([GPU.md](GPU.md#settings)) |
 | `sift.gpu_device` | `''` | index or name part | superuser | Vulkan device used by sift.gpu: its index or part of its name (empty: the best one) ([GPU.md](GPU.md#settings)) |
@@ -58,6 +58,7 @@
 | `sift.shared_cache_kb` | `0` | `0..max` kB | reload | Deprecated no-op (kept for configuration compatibility; pg_sift uses shared_buffers and backend-local caches) ([OPERATIONS.md](OPERATIONS.md#1-the-3-budget-o1-memory-model)) |
 | `sift.simd` | `auto` | `auto`, `scalar`, `avx2`, `avx512`, `neon` | session | Override runtime SIMD kernel selection for testing or diagnostics ([ARCHITECTURE.md](ARCHITECTURE.md#3-2048-row-simd-vectorized-execution-sift-aggregate)) |
 | `sift.standby_conflicts` | `on` | `on`, `off` | superuser | Delay extent reuse on primary to reduce retryable 40001 conflicts on standbys ([OPERATIONS.md](OPERATIONS.md#7-crash-safety-locks-and-replication)) |
+| `sift.tier_cache_dir` | `''` | absolute path or empty | reload | Optional persistent local NVMe cache root outside the data directory for cold-tier segments ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
 | `sift.vacuum_rewrite_limit` | `0` | `0..max` MB | superuser | Max MB an autovacuum pass rewrites (0 = unlimited); VACUUM FREEZE and a manual VACUUM are never capped ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
 <!-- sift-settings:end -->
 

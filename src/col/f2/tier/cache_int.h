@@ -15,6 +15,9 @@ typedef struct Chunk
 	uint64		hash_lo;
 	uint32		idx;
 	uint32		bytes;			/* payload bytes: the file is bytes + 8 */
+	uint32		seg_id;			/* 0: ephemeral .chk file; > 0: persistent NVMe segment */
+	uint32		seg_off;
+	uint32		payload_crc;
 	struct Chunk *prev;			/* towards the most recently used */
 	struct Chunk *next;			/* towards the least recently used */
 	struct Chunk *hnext;
@@ -57,9 +60,13 @@ struct SiftTierCache
 	uint64		store_errors;
 	uint64		unsynced_bytes;
 	uint64		fd_clock;
+	uint64		local_gen;
+	uint32		nvme_active_seg;
+	uint32		nvme_next_seg;
 	ChunkFd		fds[CACHE_FDS];
 	uint8		shard;
 	bool		use_shm;
+	bool		persistent;
 };
 
 extern uint8 sift_tier_cache_chunk_shard(const Chunk *e);

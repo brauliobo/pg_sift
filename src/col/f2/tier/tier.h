@@ -292,15 +292,30 @@ typedef struct SiftTierReadReq
 
 /* dir exists and belongs to this instance; budget_bytes bounds the chunk files of it; chunk_bytes is the unit of a fetch (a multiple of 4096) */
 extern SiftTierCache *sift_tier_cache_open(const char *dir, uint64 budget_bytes, uint32 chunk_bytes, SiftTierErr *err);
+extern SiftTierCache *sift_tier_cache_open_ext(const char *dir, uint64 budget_bytes, uint32 chunk_bytes, bool persistent, SiftTierErr *err);
 extern void sift_tier_cache_close(SiftTierCache *c);
 extern const SiftTierCacheStats *sift_tier_cache_stats(const SiftTierCache *c);
+extern uint64 sift_tier_cache_generation(const SiftTierCache *c);
+
+typedef SiftTierStatus (*SiftTierVerifyFn) (const void *buf, uint64 off, uint64 len, void *arg, SiftTierErr *err);
+typedef SiftTierStatus (*SiftTierBatchVerifyFn) (const SiftTierReadReq *reqs, int nreqs, void *arg, SiftTierErr *err);
 
 /* [off, off + len) of the object, from the chunks the directory holds and from Range requests for the others; the chunks are kept and the least used evicted past the budget */
 extern SiftTierStatus sift_tier_cache_read(SiftTierCache *c, SiftTierBackend *be, const char *key, const SiftTierPartRef *ref, uint64 off, uint64 len, void *dst, SiftTierErr *err);
 
+/* Serve [off, off + len) strictly from already-resident verified cache chunks; returns false on any miss or corrupt chunk without issuing a backend GET */
+extern bool sift_tier_cache_read_resident(SiftTierCache *c, const SiftTierPartRef *ref, uint64 off, uint64 len, void *dst);
+
+/* Read [off, off + len) and run verify_fn BEFORE publishing any newly fetched chunks into the local/shared cache */
+extern SiftTierStatus sift_tier_cache_read_verified(SiftTierCache *c, SiftTierBackend *be, const char *key, const SiftTierPartRef *ref,
+													uint64 off, uint64 len, void *dst, SiftTierVerifyFn verify_fn, void *verify_arg, SiftTierErr *err);
+
 /* Coalesced async batch read of multiple ranges of one object: coalesces nearby missing chunks and dispatches via be->ops->get_batch */
 extern SiftTierStatus sift_tier_cache_read_batch(SiftTierCache *c, SiftTierBackend *be, const char *key, const SiftTierPartRef *ref,
 												 const SiftTierReadReq *reqs, int nreqs, SiftTierErr *err);
+extern SiftTierStatus sift_tier_cache_read_batch_verified(SiftTierCache *c, SiftTierBackend *be, const char *key, const SiftTierPartRef *ref,
+														  const SiftTierReadReq *reqs, int nreqs,
+														  SiftTierBatchVerifyFn verify_fn, void *verify_arg, SiftTierErr *err);
 
 extern SiftTierStatus sift_tier_cache_prime(SiftTierCache *c, SiftTierBackend *be, const char *const *keys, const SiftTierPartRef *refs, int n, SiftTierErr *err);
 
@@ -343,6 +358,7 @@ typedef struct SiftTierRemote
 	uint8	   *image;
 	SiftRemoteRange *ranges;
 	uint8	   *verified;		/* a bit for each range whose checksum the bytes of the store matched */
+	uint64		verified_gen;	/* cache generation when verified bits were recorded */
 } SiftTierRemote;
 
 extern SiftTierStatus sift_tier_remote_open(const SiftTierVia *via, const char *key, const SiftTierPartRef *ref, SiftTierRemote **out, SiftTierErr *err);

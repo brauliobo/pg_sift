@@ -71,6 +71,7 @@ typedef struct SiftTierPolicyRow
 extern SiftTierPolicyRow *sift_tier_policy_all(int *n);
 
 /* The backend and the cache of a policy, opened once per session. An ERROR names what failed, never a secret; the _try forms return NULL and the reason in err (a store that cannot be reached) */
+extern void sift_tier_define_gucs(void);
 extern SiftTierBackend *sift_tier_backend(const SiftTierPolicy *p);
 extern SiftTierCache *sift_tier_cache(const SiftTierPolicy *p);
 extern SiftTierBackend *sift_tier_backend_try(const SiftTierPolicy *p, SiftTierErr *err);

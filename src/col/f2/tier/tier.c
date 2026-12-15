@@ -196,29 +196,62 @@ sift_tier_check_object(SiftTierBackend *be, const char *key, const SiftTierPartR
 	return sift_tier_verify_object(be, key, ref, err);
 }
 
+typedef struct HeaderVerifyCtx
+{
+	SiftTierRemote *r;
+} HeaderVerifyCtx;
+
+static SiftTierStatus
+verify_header_cb(const void *buf, uint64 off pg_attribute_unused(), uint64 len pg_attribute_unused(), void *arg, SiftTierErr *err)
+{
+	SiftTierRemote *r = ((HeaderVerifyCtx *) arg)->r;
+	SiftTierStatus st = sift_tier_obj_parse_header(buf, &r->hdr, err);
+
+	if (st == SIFT_TIER_OK)
+		st = header_names_ref(&r->hdr, &r->ref, r->key, err);
+	return st;
+}
+
+static SiftTierStatus
+verify_image_cb(const void *buf, uint64 off pg_attribute_unused(), uint64 len, void *arg, SiftTierErr *err)
+{
+	SiftTierRemote *r = ((HeaderVerifyCtx *) arg)->r;
+
+	if (sift_tier_crc32c_extend(0, buf, len) != r->hdr.image_crc32c)
+		return sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "the header image of object %s has the wrong checksum", r->key);
+	return SIFT_TIER_OK;
+}
+
+static SiftTierStatus
+verify_tail_cb(const void *buf, uint64 off pg_attribute_unused(), uint64 len pg_attribute_unused(), void *arg, SiftTierErr *err)
+{
+	SiftTierRemote *r = ((HeaderVerifyCtx *) arg)->r;
+
+	return sift_tier_obj_parse_tail(&r->hdr, buf, &r->ranges, err);
+}
+
 static SiftTierStatus
 remote_load(const SiftTierVia *via, SiftTierRemote *r, SiftTierErr *err)
 {
 	uint8		first[sizeof(SiftRemotePartHeader)];
+	HeaderVerifyCtx hctx = {.r = r};
 	SiftTierStatus st;
 	char	   *tail;
 
 	if (r->ref.byte_len < sizeof(first))
 		return sift_tier_fail(err, SIFT_TIER_E_MISMATCH, "the directory names an object shorter than its header");
-	if ((st = sift_tier_cache_read(via->cache, via->be, r->key, &r->ref, 0, sizeof(first), first, err)) != SIFT_TIER_OK ||
-		(st = sift_tier_obj_parse_header(first, &r->hdr, err)) != SIFT_TIER_OK || (st = header_names_ref(&r->hdr, &r->ref, r->key, err)) != SIFT_TIER_OK)
+	if ((st = sift_tier_cache_read_verified(via->cache, via->be, r->key, &r->ref, 0, sizeof(first), first, verify_header_cb, &hctx, err)) != SIFT_TIER_OK)
 		return st;
 	r->image = palloc(r->hdr.header_len);
-	if ((st = sift_tier_cache_read(via->cache, via->be, r->key, &r->ref, sizeof(first), r->hdr.header_len, r->image, err)) != SIFT_TIER_OK)
+	if ((st = sift_tier_cache_read_verified(via->cache, via->be, r->key, &r->ref, sizeof(first), r->hdr.header_len, r->image, verify_image_cb, &hctx, err)) != SIFT_TIER_OK)
 		return st;
-	if (sift_tier_crc32c_extend(0, r->image, r->hdr.header_len) != r->hdr.image_crc32c)
-		return sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "the header image of object %s has the wrong checksum", r->key);
 	tail = palloc(r->hdr.total_len - r->hdr.footer_off);
-	st = sift_tier_cache_read(via->cache, via->be, r->key, &r->ref, r->hdr.footer_off, r->hdr.total_len - r->hdr.footer_off, tail, err);
+	st = sift_tier_cache_read_verified(via->cache, via->be, r->key, &r->ref, r->hdr.footer_off, r->hdr.total_len - r->hdr.footer_off, tail, verify_tail_cb, &hctx, err);
 	if (st == SIFT_TIER_OK)
-		st = sift_tier_obj_parse_tail(&r->hdr, tail, &r->ranges, err);
-	if (st == SIFT_TIER_OK)
+	{
 		r->verified = palloc0(Max((r->hdr.nranges + 7) / 8, 1));
+		r->verified_gen = sift_tier_cache_generation(via->cache);
+	}
 	pfree(tail);
 	return st;
 }
@@ -265,10 +298,46 @@ stream_base(const SiftTierRemote *r)
 	return sizeof(SiftRemotePartHeader) + r->hdr.header_len;
 }
 
+static void
+sync_verified_gen(SiftTierRemote *r, const SiftTierCache *cache)
+{
+	uint64		cur = sift_tier_cache_generation(cache);
+
+	if (r->verified_gen != cur)
+	{
+		memset(r->verified, 0, Max((r->hdr.nranges + 7) / 8, 1));
+		r->verified_gen = cur;
+	}
+}
+
 static bool
 range_verified(const SiftTierRemote *r, uint32 i)
 {
 	return (r->verified[i / 8] & (1 << (i % 8))) != 0;
+}
+
+typedef struct RunVerifyCtx
+{
+	const SiftTierRemote *r;
+	uint32		first;
+	uint32		last;
+	uint64		start;
+} RunVerifyCtx;
+
+static SiftTierStatus
+verify_run_cb(const void *buf, uint64 off pg_attribute_unused(), uint64 len pg_attribute_unused(), void *arg, SiftTierErr *err)
+{
+	const RunVerifyCtx *ctx = (const RunVerifyCtx *) arg;
+	const char *whole = (const char *) buf;
+
+	for (uint32 i = ctx->first; i <= ctx->last; i++)
+	{
+		const SiftRemoteRange *g = &ctx->r->ranges[i];
+
+		if (sift_tier_crc32c_extend(0, whole + (g->off - ctx->start), g->len) != g->crc32c)
+			return sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "range %u of object %s has the wrong checksum", i, ctx->r->key);
+	}
+	return SIFT_TIER_OK;
 }
 
 static SiftTierStatus
@@ -278,24 +347,23 @@ verify_run(const SiftTierVia *via, SiftTierRemote *r, uint32 first, uint32 last,
 	uint64		start = r->ranges[first].off;
 	uint64		bytes = r->ranges[last].off + r->ranges[last].len - start;
 	char	   *whole = from == start && to - from == bytes ? dst : palloc(bytes);
-	SiftTierStatus st = sift_tier_cache_read(via->cache, via->be, r->key, &r->ref, stream_base(r) + start, bytes, whole, err);
+	RunVerifyCtx vctx = {.r = r,.first = first,.last = last,.start = start};
+	SiftTierStatus st = sift_tier_cache_read_verified(via->cache, via->be, r->key, &r->ref,
+													  stream_base(r) + start, bytes, whole,
+													  verify_run_cb, &vctx, err);
 
-	for (uint32 i = first; st == SIFT_TIER_OK && i <= last; i++)
-	{
-		const SiftRemoteRange *g = &r->ranges[i];
-
-		if (sift_tier_crc32c_extend(0, whole + (g->off - start), g->len) != g->crc32c)
-		{
-			sift_tier_cache_forget(via->cache, &r->ref, stream_base(r) + start, bytes);
-			st = sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "range %u of object %s has the wrong checksum", i, r->key);
-		}
-	}
 	if (st == SIFT_TIER_OK)
 	{
+		sync_verified_gen(r, via->cache);
 		for (uint32 i = first; i <= last; i++)
 			r->verified[i / 8] |= 1 << (i % 8);
 		if (whole != dst)
 			memcpy(dst, whole + (from - start), to - from);
+	}
+	else
+	{
+		for (uint32 i = first; i <= last; i++)
+			r->verified[i / 8] &= ~(1 << (i % 8));
 	}
 	if (whole != dst)
 		pfree(whole);
@@ -312,6 +380,7 @@ sift_tier_remote_read(const SiftTierVia *via, SiftTierRemote *r, uint64 off, uin
 	if (!sift_range_within(off, len, r->hdr.stream_len))
 		return sift_tier_fail(err, SIFT_TIER_E_ARG, "the range [%llu, +%llu) is outside the stream of %llu bytes", (unsigned long long) off, (unsigned long long) len,
 							  (unsigned long long) r->hdr.stream_len);
+	sync_verified_gen(r, via->cache);
 	n = sift_tier_ranges_cover(r->ranges, r->hdr.nranges, off, len, &first);
 	for (uint32 i = first; i < first + n && at < off + len && r->ranges[i].off <= at;)
 	{
@@ -326,10 +395,17 @@ sift_tier_remote_read(const SiftTierVia *via, SiftTierRemote *r, uint64 off, uin
 			   end + r->ranges[last + 1].len - r->ranges[i].off <= SIFT_TIER_MAX_RUN_BYTES)
 			end += r->ranges[++last].len;
 		to = Min(off + len, end);
-		if (verified)
-			st = sift_tier_cache_read(via->cache, via->be, r->key, &r->ref, stream_base(r) + at, to - at, (char *) dst + (at - off), err);
+		if (verified && sift_tier_cache_read_resident(via->cache, &r->ref, stream_base(r) + at, to - at, (char *) dst + (at - off)))
+			st = SIFT_TIER_OK;
 		else
+		{
+			if (verified)
+			{
+				for (uint32 k = i; k <= last; k++)
+					r->verified[k / 8] &= ~(1 << (k % 8));
+			}
 			st = verify_run(via, r, i, last, at, to, (char *) dst + (at - off), err);
+		}
 		if (st != SIFT_TIER_OK)
 			return st;
 		at = to;
@@ -346,6 +422,34 @@ typedef struct VerifySpan
 	uint32		first, last;
 } VerifySpan;
 
+typedef struct BatchVerifyCtx
+{
+	const SiftTierRemote *r;
+	const VerifySpan *spans;
+	uint64		base;
+} BatchVerifyCtx;
+
+static SiftTierStatus
+verify_batch_cb(const SiftTierReadReq *reads, int n, void *arg, SiftTierErr *err)
+{
+	const BatchVerifyCtx *ctx = (const BatchVerifyCtx *) arg;
+
+	for (int i = 0; i < n; i++)
+	{
+		uint64		off = reads[i].off - ctx->base;
+		const char *buf = (const char *) reads[i].dst;
+
+		for (uint32 j = ctx->spans[i].first; j <= ctx->spans[i].last; j++)
+		{
+			const SiftRemoteRange *g = &ctx->r->ranges[j];
+
+			if (sift_tier_crc32c_extend(0, buf + (g->off - off), g->len) != g->crc32c)
+				return sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "range %u of object %s has the wrong checksum", j, ctx->r->key);
+		}
+	}
+	return SIFT_TIER_OK;
+}
+
 static SiftTierStatus
 verify_batch(const SiftTierVia *via, SiftTierRemote *r, const SiftByteRange *reqs, int nreqs, char *dst,
 			 const VerifySpan *spans, int n, SiftTierErr *err)
@@ -353,8 +457,10 @@ verify_batch(const SiftTierVia *via, SiftTierRemote *r, const SiftByteRange *req
 	SiftTierReadReq reads[SIFT_TIER_FETCH_BATCH] = {0};
 	SiftTierStatus st;
 	uint64		base = stream_base(r);
+	BatchVerifyCtx vctx = {.r = r,.spans = spans,.base = base};
 
 	sift_phase_visit(sift_resource_id(col_tier_read, verify_batch_visits, count));
+	sync_verified_gen(r, via->cache);
 	for (int i = 0; i < n; i++)
 	{
 		const SiftRemoteRange *last = &r->ranges[spans[i].last];
@@ -363,22 +469,14 @@ verify_batch(const SiftTierVia *via, SiftTierRemote *r, const SiftByteRange *req
 
 		reads[i] = (SiftTierReadReq) {base + off, len, palloc(len)};
 	}
-	st = sift_tier_cache_read_batch(via->cache, via->be, r->key, &r->ref, reads, n, err);
+	st = sift_tier_cache_read_batch_verified(via->cache, via->be, r->key, &r->ref, reads, n, verify_batch_cb, &vctx, err);
+	if (st == SIFT_TIER_OK)
+		sync_verified_gen(r, via->cache);
 	for (int i = 0; i < n; i++)
 	{
 		uint64		off = reads[i].off - base;
 		char	   *buf = reads[i].dst;
 
-		for (uint32 j = spans[i].first; st == SIFT_TIER_OK && j <= spans[i].last; j++)
-		{
-			const SiftRemoteRange *g = &r->ranges[j];
-
-			if (!range_verified(r, j) && sift_tier_crc32c_extend(0, buf + (g->off - off), g->len) != g->crc32c)
-			{
-				sift_tier_cache_forget(via->cache, &r->ref, reads[i].off, reads[i].len);
-				st = sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "range %u of object %s has the wrong checksum", j, r->key);
-			}
-		}
 		if (st == SIFT_TIER_OK)
 		{
 			for (uint32 j = spans[i].first; j <= spans[i].last; j++)
