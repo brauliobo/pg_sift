@@ -181,21 +181,21 @@ EXECUTE w('2020-03-01', '2020-03-31', '2021-03-01', '2021-03-31');
 
 RESET sift.enable_agg;
 RESET plan_cache_mode;
--- rows written after the index was built are in the write buffer, and a row deleted from a unit stays out of the result
-INSERT INTO ev SELECT 300000 + i, 13, date '2020-03-15', 'a', 1, 'x' FROM generate_series(1, 50) i;
-DELETE FROM ev WHERE id BETWEEN 5000 AND 5100;
-SELECT * FROM same($$day >= '2020-03-01' AND day <= '2020-03-31' OR day >= '2021-03-01' AND day <= '2021-03-31'$$);
-           plan           | result_rows | vs_normal_plan 
---------------------------+-------------+----------------
- SiftAgg read 4 pruned 33 |           4 |              0
-(1 row)
-
--- rows moved by UPDATE leave a dead version in an old unit and a new one elsewhere: both sides of an OR see only the live row. From here on a format may read one unit
--- more or prune one less than another (Format 2 patches the moved cells in their granule, which its zones no longer decide; Format 1 writes the new version to a unit
--- of its own): within() checks the reads and the pruned units against those bounds
+-- rows written after the index was built are in the write buffer, and a row deleted from a unit stays out of the result.
+-- From here on a format may read one unit more or prune one less than another (Format 2 patches moved cells in their granule and
+-- folds the write buffer separately; Format 1 writes new versions to a unit of its own): within() checks the bounds.
 CREATE FUNCTION within(plan text, max_read int, min_pruned int) RETURNS text LANGUAGE sql AS $$
 	SELECT CASE WHEN m[1]::int <= max_read AND m[2]::int >= min_pruned THEN format('SiftAgg read <= %s pruned >= %s', max_read, min_pruned) ELSE plan END
 	FROM (SELECT regexp_match(plan, '^SiftAgg read (\d+) pruned (\d+)$') m) x $$;
+INSERT INTO ev SELECT 300000 + i, 13, date '2020-03-15', 'a', 1, 'x' FROM generate_series(1, 50) i;
+DELETE FROM ev WHERE id BETWEEN 5000 AND 5100;
+SELECT within(plan, 5, 33) AS plan, result_rows, vs_normal_plan FROM same($$day >= '2020-03-01' AND day <= '2020-03-31' OR day >= '2021-03-01' AND day <= '2021-03-31'$$);
+              plan              | result_rows | vs_normal_plan 
+--------------------------------+-------------+----------------
+ SiftAgg read <= 5 pruned >= 33 |           4 |              0
+(1 row)
+
+-- rows moved by UPDATE leave a dead version in an old unit and a new one elsewhere: both sides of an OR see only the live row
 UPDATE ev SET day = date '2021-03-10' WHERE id BETWEEN 100000 AND 100200;
 UPDATE ev SET day = date '2020-01-02' WHERE day >= '2020-03-10' AND day <= '2020-03-12';
 SELECT within(plan, 6, 32) AS plan, result_rows, vs_normal_plan FROM same($$day >= '2020-03-01' AND day <= '2020-03-31' OR day >= '2021-03-01' AND day <= '2021-03-31'$$);

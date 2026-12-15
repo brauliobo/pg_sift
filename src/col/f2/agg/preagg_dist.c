@@ -467,8 +467,10 @@ sift_agg_preagg_elem_bind_cube(const SiftF2GranOffer *o, const SiftPreaggCubeDes
 	}
 	eb->range_month_dim = range_leaf >= 0 ?
 		sift_agg_preagg_find_cal_dim(o, cd, range_leaf, sift_f2_offer_leaf(o, range_leaf),
-									 eb->range_day_only ? SIFT_DATEBIN_DAY : SIFT_DATEBIN_MONTH, 0, true) : -1;
-	if (range_leaf >= 0 && eb->range_month_dim < 0)
+									 SIFT_DATEBIN_MONTH, 0, true) : -1;
+	if (range_leaf >= 0 &&
+		(eb->range_month_dim < 0 ||
+		 (eb->range_day_only && !sift_agg_preagg_date_day_dim(cd->dim_kind[eb->range_month_dim]))))
 		*score_io += 50;
 	eb->month_key_dim = month_leaf >= 0 ?
 		sift_agg_preagg_find_cal_dim(o, cd, month_leaf, sift_f2_offer_leaf(o, month_leaf), target_stride, 0, date_source) : -1;
