@@ -376,13 +376,6 @@ sift_sbld_flush_l1(SiftScopeBuild *b, KeyAcc *k, bool release)
  * 2. A granule
  * ------------------------------------------------------------------------- */
 
-static void
-months_note_days(KeyAcc *k, const SiftScopeDayTable *days, uint32 ordinal)
-{
-	for (uint32 i = 0; i < days->n; i++)
-		sift_mmap_add(&k->mmap, sift_scope_month_of(sift_scope_day_start(days->e[i].day_id)), ordinal);
-}
-
 static void ref_append(KeyAcc *k, uint32 gidx, uint32 slice_id)
 {
 	if (k->nrefs == 0)
@@ -391,13 +384,6 @@ static void ref_append(KeyAcc *k, uint32 gidx, uint32 slice_id)
 	if (slice_id != SIFT_SCOPE_PURE_GRANULE)
 		k->impure = true;
 	k->narrivals++;
-}
-
-static void
-months_note(KeyAcc *k, const SiftScopeMonthTable *months, uint32 ordinal)
-{
-	for (uint32 i = 0; i < months->n; i++)
-		sift_mmap_add(&k->mmap, months->e[i].month_id, ordinal);
 }
 
 static void close_ref(SiftScopeBuild *b, KeyAcc *k)
@@ -547,56 +533,7 @@ granule_whole(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, co
 		sift_sbld_cut_if_full(b);
 		k = sift_sbld_key_acc(b, ord);
 		sift_sbld_part_switch(b, k);
-		if (sift_sbld_l1_meas_only(b))
-		{
-			if (all_excl)
-				key_ensure_l1_excl(b, k);
-			sift_sbld_fold_gran_l1_meas(b, k, &gc, all_excl);
-			if (has_time(b) && gc.months != NULL)
-				months_note(k, gc.months, k->narrivals);
-			else if (all_excl && has_time(b) && gc.days != NULL)
-				months_note_days(k, gc.days, k->narrivals);
-		}
-		else if (all_excl)
-		{
-			key_ensure_l1_excl(b, k);
-			sift_scube_merge(&k->l1_excl->all, gc.all, gc.map);
-			if (has_time(b) && gc.months != NULL)
-			{
-				sift_smonth_merge(&k->l1_excl->months, b->spec.shape, gc.months, gc.map);
-				months_note(k, gc.months, k->narrivals);
-			}
-			if (has_time(b) && gc.days != NULL)
-			{
-				sift_sday_merge(&k->l1_excl->days, b->spec.shape, gc.days, gc.map);
-				if (gc.months == NULL)
-					months_note_days(k, gc.days, k->narrivals);
-			}
-		}
-		else
-		{
-			sift_scube_merge(&k->l1_all, gc.all, gc.map);
-			if (has_time(b) && gc.days != NULL)
-				sift_sday_merge(&k->l1_days, b->spec.shape, gc.days, gc.map);
-			if (has_time(b) && gc.months != NULL)
-			{
-				if (!roll_day_to_month(b))
-					sift_smonth_merge(&k->l1_months, b->spec.shape, gc.months, gc.map);
-				else if (gc.all != NULL && gc.all->has_time &&
-						 (!sift_day_time_ok(gc.all->time_min) || !sift_day_time_ok(gc.all->time_max)))
-				{
-					for (uint32 mi = 0; mi < gc.months->n; mi++)
-					{
-						int32		mo = gc.months->e[mi].month_id;
-						int64		ms = mo <= sift_scope_month_of(PG_INT64_MIN) ? PG_INT64_MIN : sift_scope_month_start(mo);
-
-						if (!sift_day_time_ok(ms))
-							sift_smonth_merge_cube(&k->l1_months, b->spec.shape, mo, &gc.months->e[mi].cube, gc.map);
-					}
-				}
-				months_note(k, gc.months, k->narrivals);
-			}
-		}
+		sift_sbld_fold_gran_cube(b, k, &gc, all_excl);
 		if (single)
 			member_note(k, h->member.min, !k->members_unknown);
 		else
@@ -647,21 +584,70 @@ member_rows(SiftMemberships *m, uint32 *sel)
 	return n;
 }
 
-/* A granule of several members: the rows of each key become one thin cube */
+static void
+offer_run_topk(const SiftScopeBuild *b, KeyAcc *k, const SiftScopeRows *rows, uint32 gidx, const SiftMemberRun *rn, bool excl)
+{
+	if (!has_time(b) || (b->spec.flags & SIFT_SMETA_MULTISET))
+		return;
+	for (uint32 r = rn->start; r < (uint32) rn->start + rn->len; r++)
+	{
+		if ((rows->time_null == NULL || !rows->time_null[r]) && sift_topk_wants(&k->ring[0], rows->time[r]))
+			sift_topk_offer_excl(&k->ring[0], rows->time[r], gidx, r, excl);
+		for (uint32 q = 1; q < b->nrings; q++)
+			if ((rows->want_extra >> (q - 1) & 1) && (rows->extra_null[q - 1] == NULL || !rows->extra_null[q - 1][r]) &&
+				sift_topk_wants(&k->ring[q], rows->extra[q - 1][r]))
+				sift_topk_offer_excl(&k->ring[q], rows->extra[q - 1][r], gidx, r, excl);
+	}
+}
+
+static void
+cut_apply_excl_run(SiftScopeBuild *b, KeyAcc *k, const SiftScopeRows *rows, const SiftScopeDictMap *map,
+				   uint32 gidx, const SiftMemberRun *rn, SiftMemberFold *folds, uint32 *seen, uint32 gen, bool dual)
+{
+	if (folds != NULL)
+	{
+		if (seen[rn->uid] != gen)
+		{
+			SiftMemberFold *mf = &folds[rn->uid];
+			SiftScopeGranCube gc = {
+				.all = &mf->excl_all,
+				.months = mf->excl_months.n > 0 ? &mf->excl_months : NULL,
+				.days = mf->excl_days.n > 0 ? &mf->excl_days : NULL,
+			};
+
+			seen[rn->uid] = gen;
+			sift_sbld_fold_gran_cube(b, k, &gc, true);
+			if (dual && !(b->spec.flags & SIFT_SMETA_NULL_FILTERED))
+				member_note(k, mf->member, !k->members_unknown);
+		}
+		if (dual && !(b->spec.flags & SIFT_SMETA_NULL_FILTERED))
+			offer_run_topk(b, k, rows, gidx, rn, true);
+		return;
+	}
+	sift_sbld_cut_excl_rows(b, k, rows, map, rn->start, rn->len);
+	if (dual && !(b->spec.flags & SIFT_SMETA_NULL_FILTERED))
+	{
+		member_note(k, rows->member[rn->start], !k->members_unknown);
+		offer_run_topk(b, k, rows, gidx, rn, true);
+	}
+}
+
+/* A granule of several members: runs folded per member once, then merged into each owner key */
 static bool
 granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, const SiftScopeGranHead *h, uint32 skip_ord)
 {
 	SiftScopeRows rows;
 	const SiftScopeDictMap *map = NULL;
 	SiftMemberships mset = {.cx = b->gran_cx, .head = UINT64_MAX};
-	uint32	   *sel;
+	SiftMemberFold *folds = NULL;
+	uint32	   *sel = NULL;
+	uint32	   *seen = NULL;
+	uint32		seen_gen = 0;
 	uint32		first_ord = UINT32_MAX;
 	bool		one_key = true;
-	int64		prev = 0;
-	SiftScopeOwners owners = {0};
-	bool		have = false,
-				dual = (b->spec.flags & SIFT_SMETA_DUAL_EXCL) != 0,
+	bool		dual = (b->spec.flags & SIFT_SMETA_DUAL_EXCL) != 0,
 				want_em = em_want(b, gidx);
+	bool		fold_members;
 
 	sift_phase_visit(sift_resource_id(scope_cube_cut, granule_cut_visits, count));
 	if (b->spec.key_shard_n > 1 && h->member.has_min_max && h->member.nnull == 0 && h->member.min == h->member.max &&
@@ -687,49 +673,70 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 	b->stats.row_decodes++;
 	if (sift_sbld_mpost_want(b, gidx) && !(b->spec.flags & SIFT_SMETA_CLUSTERED_PP) && !(h->member.has_min_max && h->member.nnull == 0 && h->member.min == h->member.max))
 		sift_mpost_note_rows(&b->mpost, b->cur_part_id, gidx, rows.member, rows.member_null, rows.n, h);
-	for (uint32 r = 0; r < rows.n; r++)
+	for (uint32 r = 0; r < rows.n;)
 	{
 		int64		m;
 		bool		excl = rows.excluded != NULL && rows.excluded[r];
+		uint32		start = r,
+					len = 1;
+		SiftScopeOwners owners;
+		uint32		ord;
+		uint32		run_idx = UINT32_MAX;
 
 		if (rows.member_null != NULL && rows.member_null[r])
-			continue;
-		if (excl && !dual)
-			continue;
-		m = rows.member[r];
-		if (want_em && sift_sbld_em_in_shard(b, m))
-			sift_em_add_row_map(b->em, m, &rows, r, map, excl ? 1 : 0);
-		if (!have || m != prev)
 		{
-			have = true;
-			prev = m;
-			owners = sift_spm_owners(b->pm, m);
+			r++;
+			continue;
 		}
-		SiftScopeOwners it = owners;
-		uint32		ord;
-
-		while (sift_spm_next(&it, &ord))
+		if (excl && !dual)
+		{
+			r++;
+			continue;
+		}
+		m = rows.member[r];
+		while (r + len < rows.n &&
+			   (rows.member_null == NULL || !rows.member_null[r + len]) &&
+			   ((rows.excluded != NULL && rows.excluded[r + len]) == excl) &&
+			   rows.member[r + len] == m)
+			len++;
+		if (want_em && sift_sbld_em_in_shard(b, m))
+			for (uint32 j = start; j < start + len; j++)
+				sift_em_add_row_map(b->em, m, &rows, j, map, excl ? 1 : 0);
+		owners = sift_spm_owners(b->pm, m);
+		while (sift_spm_next(&owners, &ord))
 		{
 			if (ord != skip_ord && key_takes(b, ord, gidx))
 			{
-				sift_sbld_member_put(&mset, ord, r, excl);
+				if (run_idx == UINT32_MAX)
+					run_idx = sift_sbld_run_put(&mset, start, len, sift_sbld_run_uid(&mset, m), excl);
+				sift_sbld_member_put(&mset, ord, run_idx, excl);
 				if (first_ord == UINT32_MAX)
 					first_ord = ord;
 				else if (ord != first_ord)
 					one_key = false;
 			}
 		}
+		r += len;
 	}
 	if (mset.total == 0)
 		return true;
 	sift_sbld_member_sort(&mset);
 #ifdef SIFT_TESTING
-	b->memberships += mset.total;
+	b->memberships += mset.row_total;
 	b->membership_spills += mset.file != NULL;
+	if (mset.file != NULL)
+		sift_f2_scope_opt_stats.membership_spills++;
 #endif
-	/* Each selected row overwrites four bytes of an already consumed six-byte membership. */
 	sel = mset.items != NULL ? (uint32 *) mset.items : MemoryContextAlloc(b->gran_cx, sizeof(uint32) * SIFT_GRANULE_ROWS);
 	b->gran_peak = Max(b->gran_peak, Max(mset.peak, MemoryContextMemAllocated(b->gran_cx, true)) + sizeof(mset));
+	fold_members = mset.nuniq > 0 && (uint64) mset.nuniq <= 64 &&
+		rows.n >= mset.nuniq * 2 &&
+		(Size) mset.nuniq * 65536 <= b->budget / 4;
+	if (fold_members)
+	{
+		folds = sift_sbld_fold_members(b, &rows, map, mset.runs, mset.nruns, mset.nuniq);
+		seen = MemoryContextAllocZero(b->gran_cx, sizeof(uint32) * mset.nuniq);
+	}
 	while (mset.head != UINT64_MAX)
 	{
 		uint32		ord = mset.head >> 32;
@@ -737,52 +744,23 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 		SiftScopeCubeAcc thin;
 		uint32		slice = SIFT_SCOPE_PURE_GRANULE;
 		bool		stored,
-				independent;
+					independent;
+		uint32		nkey_inc = 0;
 
 		sift_sbld_cut_if_full(b);
 		k = sift_sbld_key_acc(b, ord);
 		sift_sbld_part_switch(b, k);
-		while (mset.head >> 31 == (uint64) ord * 2)
+		if (mset.head >> 31 == (uint64) ord * 2)
 		{
-			uint32		nexcl = member_rows(&mset, sel);
+			uint32		gen = fold_members ? ++seen_gen : 0;
 
-			key_ensure_l1_excl(b, k);
-			if (sift_sbld_l1_meas_only(b))
-				sift_sbld_cut_excl_l1_meas(b, k, &rows, sel, nexcl, map);
-			else
+			while (mset.head >> 31 == (uint64) ord * 2)
 			{
-				sift_scube_add_rows(&k->l1_excl->all, &rows, sel, nexcl, map, b->spec.bin_cut);
-				if (has_time(b))
-				{
-					sift_smonth_add_rows(&k->l1_excl->months, b->spec.shape, &rows, sel, nexcl, map, b->spec.bin_cut);
-					sift_sday_add_rows(&k->l1_excl->days, b->spec.shape, &rows, sel, nexcl, map, b->spec.bin_cut);
-				}
-			}
-			if (has_time(b) && rows.time != NULL)
-				for (uint32 i = 0; i < nexcl; i++)
-				{
-					uint32		er = sel[i];
+				uint32		nruns = member_rows(&mset, sel);
 
-					if (rows.time_null == NULL || !rows.time_null[er])
-						sift_mmap_add(&k->mmap, sift_scope_month_of(rows.time[er]), k->narrivals);
-				}
-			if (dual && !(b->spec.flags & SIFT_SMETA_NULL_FILTERED))
-			{
-				for (uint32 i = 0; i < nexcl; i++)
-				{
-					uint32		r = sel[i];
-
-					if (rows.member_null != NULL && rows.member_null[r])
-						continue;
-					member_note(k, rows.member[r], !k->members_unknown);
-					if (has_time(b) && !(b->spec.flags & SIFT_SMETA_MULTISET) && (rows.time_null == NULL || !rows.time_null[r]) &&
-						sift_topk_wants(&k->ring[0], rows.time[r]))
-						sift_topk_offer_excl(&k->ring[0], rows.time[r], gidx, r, true);
-					for (uint32 q = 1; q < b->nrings; q++)
-						if ((rows.want_extra >> (q - 1) & 1) && (rows.extra_null[q - 1] == NULL || !rows.extra_null[q - 1][r]) &&
-							sift_topk_wants(&k->ring[q], rows.extra[q - 1][r]))
-							sift_topk_offer_excl(&k->ring[q], rows.extra[q - 1][r], gidx, r, true);
-				}
+				key_ensure_l1_excl(b, k);
+				for (uint32 i = 0; i < nruns; i++)
+					cut_apply_excl_run(b, k, &rows, map, gidx, &mset.runs[sel[i]], folds, seen, gen, dual);
 			}
 		}
 		if (mset.head >> 32 != ord)
@@ -791,42 +769,65 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 			close_ref(b, k);
 			continue;
 		}
-		uint32		n = member_rows(&mset, sel);
+		uint32		nruns = member_rows(&mset, sel);
+		uint32		gen = fold_members ? ++seen_gen : 0;
 
-		stored = (b->spec.store_l0 && (one_key || n == h->nrows)) ||
+		for (uint32 i = 0; i < nruns; i++)
+			nkey_inc += mset.runs[sel[i]].len;
+		stored = (b->spec.store_l0 && (one_key || nkey_inc == h->nrows)) ||
 			mset.head >> 32 == ord ||
-			(n != h->nrows && n >= sift_scope_min_slice_rows(h->nrows));
+			(nkey_inc != h->nrows && nkey_inc >= sift_scope_min_slice_rows(h->nrows));
 		independent = stored && sift_scope_independent_slices(b->spec.flags, b->spec.time_leaf);
 		if (independent)
 			sift_sbld_flush_l1(b, k, false);
 		sift_scube_init(&thin, b->spec.shape);
 		for (;;)
 		{
-			if (stored)
-				sift_scube_add_rows(&thin, &rows, sel, n, map, b->spec.bin_cut);
-			sift_sbld_l1_push_rows(b, k, &rows, sel, n, map);
-			for (uint32 i = 0; i < n; i++)
+			for (uint32 i = 0; i < nruns; i++)
 			{
-				uint32		r = sel[i];
+				const SiftMemberRun *rn = &mset.runs[sel[i]];
 
-				if (rows.member_null != NULL && rows.member_null[r])
-					continue;
-				member_note(k, rows.member[r], !k->members_unknown);
-				if (has_time(b) && !(b->spec.flags & SIFT_SMETA_MULTISET) && (rows.time_null == NULL || !rows.time_null[r]) &&
-					sift_topk_wants(&k->ring[0], rows.time[r]))
-					sift_topk_offer(&k->ring[0], rows.time[r], gidx, r);
-				for (uint32 q = 1; q < b->nrings; q++)
-					if ((rows.want_extra >> (q - 1) & 1) && (rows.extra_null[q - 1] == NULL || !rows.extra_null[q - 1][r]) &&
-						sift_topk_wants(&k->ring[q], rows.extra[q - 1][r]))
-						sift_topk_offer(&k->ring[q], rows.extra[q - 1][r], gidx, r);
+				if (fold_members)
+				{
+					if (seen[rn->uid] != gen)
+					{
+						SiftMemberFold *mf = &folds[rn->uid];
+						SiftScopeGranCube gc = {
+							.all = &mf->all,
+							.months = mf->months.n > 0 ? &mf->months : NULL,
+							.days = mf->days.n > 0 ? &mf->days : NULL,
+						};
+
+						seen[rn->uid] = gen;
+						if (stored)
+							sift_scube_merge(&thin, &mf->all, NULL);
+						sift_sbld_fold_gran_cube(b, k, &gc, false);
+						member_note(k, mf->member, !k->members_unknown);
+					}
+					offer_run_topk(b, k, &rows, gidx, rn, false);
+				}
+				else
+				{
+					uint32		rids[SIFT_GRANULE_ROWS];
+
+					for (uint32 j = 0; j < rn->len; j++)
+						rids[j] = rn->start + j;
+					if (stored)
+						sift_scube_add_rows(&thin, &rows, rids, rn->len, map, b->spec.bin_cut);
+					sift_sbld_l1_push_rows(b, k, &rows, rids, rn->len, map);
+					member_note(k, rows.member[rn->start], !k->members_unknown);
+					offer_run_topk(b, k, &rows, gidx, rn, false);
+				}
 			}
 			if (mset.head >> 32 != ord)
 				break;
-			n = member_rows(&mset, sel);
+			nruns = member_rows(&mset, sel);
+			for (uint32 i = 0; i < nruns; i++)
+				nkey_inc += mset.runs[sel[i]].len;
 		}
 		if (stored)
 			slice = store_slice(b, gidx, &thin);
-		else if (n != h->nrows)
+		else if (nkey_inc != h->nrows)
 			slice = SIFT_SCOPE_INLINE_SCAN;
 		ref_append(k, gidx, slice);
 		if (independent)
@@ -834,7 +835,11 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 		close_ref(b, k);
 		sift_scube_free(&thin);
 	}
+	if (folds != NULL)
+		sift_sbld_free_member_folds(folds, mset.nuniq);
 	pfree(sel);
+	if (mset.runs != NULL)
+		pfree(mset.runs);
 	if (mset.file != NULL)
 		BufFileClose(mset.file);
 	return true;

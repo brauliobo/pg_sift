@@ -230,3 +230,5 @@ installcheck-agg/w10_b1_*
 installcheck-agg/w10_a2_*
 # Wave 10 Format 2 streamed multi-arm tests.
 installcheck-agg/w10_b3_*
+# RC9 Build-Speed Lane C Format 2 scope fan-out and run-based membership test.
+installcheck-col/scope/rc9_bs_c_fanout_runs

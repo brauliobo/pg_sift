@@ -22,6 +22,8 @@ typedef struct SiftScopeOptStreamStats
 	int64		lazy_group_bytes;
 	int64		dset_packed_bytes;
 	int64		lazy_group_packed_bytes;
+	int64		fanout_folds;
+	int64		membership_spills;
 } SiftScopeOptStreamStats;
 
 extern SiftScopeOptStreamStats sift_f2_scope_opt_stats;

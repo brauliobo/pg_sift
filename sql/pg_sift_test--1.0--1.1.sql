@@ -456,3 +456,6 @@ CREATE FUNCTION sift._test_f2_scope_map_infer_puts(reset bool DEFAULT false) RET
 	AS 'MODULE_PATHNAME', 'sift_test_f2_scope_map_infer_puts' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_scope_map_keys(index regclass, scope_ord int4) RETURNS text[]
 	AS 'MODULE_PATHNAME', 'sift_test_f2_scope_map_keys' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_f2_scope_fanout_stats(reset bool DEFAULT false, OUT fanout_folds int8,
+	OUT membership_spills int8) RETURNS record
+	AS 'MODULE_PATHNAME', 'sift_test_f2_scope_fanout_stats' LANGUAGE C STRICT;

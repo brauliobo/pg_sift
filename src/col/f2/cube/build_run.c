@@ -16,18 +16,17 @@
 #include "core/memtrack.h"
 #include "col/f2/cube/build_int.h"
 
-/* Sort by key, excluded rows first, then row ordinal. */
+/* Sort by key, excluded runs first, then run ordinal. */
 #define MEMBER_PAGE (BLCKSZ / sizeof(uint64))
 #define MEMBER_RUN SIFT_GRANULE_ROWS
-#define MEMBER_INCLUDED (1U << 15)
+#define MEMBER_INCLUDED (UINT32_C(1) << 31)
 
-StaticAssertDecl(MEMBER_RUN <= MEMBER_INCLUDED, "row and exclusion must fit in 16 bits");
+StaticAssertDecl(SIFT_GRANULE_ROWS <= (1U << 15), "granule rows fit in 16-bit run bounds");
 
 static inline uint64
 membership_key(const SiftMembership *item)
 {
-	return ((uint64) item->hi << 48) | ((uint64) item->lo << 32) |
-		((uint32) (item->row & MEMBER_INCLUDED) << 16) | (item->row & (MEMBER_INCLUDED - 1));
+	return ((uint64) item->ord << 32) | (uint64) item->run_idx;
 }
 
 static int
@@ -60,7 +59,8 @@ static void
 member_write(SiftMemberships *m)
 {
 	sift_phase_visit(sift_resource_id(scope_cube_cut, member_write_visits, count));
-	qsort(m->items, m->n, sizeof(*m->items), member_cmp);
+	if (!m->sorted)
+		qsort(m->items, m->n, sizeof(*m->items), member_cmp);
 	if (m->file == NULL)
 		m->file = member_file(m->cx);
 	for (uint32 i = 0; i < m->n; i++)
@@ -70,18 +70,92 @@ member_write(SiftMemberships *m)
 		BufFileWrite(m->file, &value, sizeof(value));
 	}
 	m->n = 0;
+	m->sorted = true;
+	m->last_key = 0;
+}
+
+typedef struct MemberIdEntry
+{
+	int64		member;
+	uint32		uid;
+	char		status;
+} MemberIdEntry;
+
+#define SH_PREFIX	member_id_tab
+#define SH_ELEMENT_TYPE MemberIdEntry
+#define SH_KEY_TYPE int64
+#define SH_KEY		member
+#define SH_HASH_KEY(tb, key) murmurhash64((uint64) (key))
+#define SH_EQUAL(tb, a, b) ((a) == (b))
+#define SH_SCOPE	static inline
+#define SH_DECLARE
+#define SH_DEFINE
+#include "lib/simplehash.h"
+
+uint32
+sift_sbld_run_uid(SiftMemberships *m, int64 member)
+{
+	bool		found = false;
+	MemberIdEntry *me;
+
+	if (m->mtab == NULL)
+		m->mtab = member_id_tab_create(m->cx, 32, NULL);
+	me = member_id_tab_insert((struct member_id_tab_hash *) m->mtab, member, &found);
+	if (!found)
+		me->uid = m->nuniq++;
+	return me->uid;
+}
+
+uint32
+sift_sbld_run_put(SiftMemberships *m, uint32 start, uint32 len, uint32 uid, bool excluded)
+{
+	if (m->nruns == m->capruns)
+	{
+		uint32		ncap = m->capruns == 0 ? 64 : m->capruns * 2;
+
+		m->runs = m->runs == NULL
+			? MemoryContextAlloc(m->cx, ncap * sizeof(*m->runs))
+			: repalloc(m->runs, ncap * sizeof(*m->runs));
+		m->capruns = ncap;
+	}
+	m->runs[m->nruns] = (SiftMemberRun) {(uint16) start, (uint16) len, (uint16) (excluded ? 1 : 0), 0, uid};
+	return m->nruns++;
 }
 
 void
-sift_sbld_member_put(SiftMemberships *m, uint32 ord, uint32 row, bool excluded)
+sift_sbld_member_put(SiftMemberships *m, uint32 ord, uint32 run_idx, bool excluded)
 {
+	uint32		tagged = run_idx | (excluded ? 0 : MEMBER_INCLUDED);
+	uint64		key = ((uint64) ord << 32) | (uint64) tagged;
+
 	sift_phase_visit(sift_resource_id(scope_cube_cut, sbld_member_put_visits, count));
 	if (m->total == 0)
-		m->items = MemoryContextAlloc(m->cx, MEMBER_RUN * sizeof(*m->items));
-	else if (m->n == MEMBER_RUN)
-		member_write(m);
-	m->items[m->n++] = (SiftMembership) {ord >> 16, (uint16) ord, row | (excluded ? 0 : MEMBER_INCLUDED)};
+	{
+		uint32		ncap = Min(MEMBER_RUN, 4096U);
+
+		m->items = MemoryContextAlloc(m->cx, ncap * sizeof(*m->items));
+		m->cap = ncap;
+		m->sorted = true;
+		m->last_key = 0;
+	}
+	else if (m->n == m->cap)
+	{
+		if (m->cap < MEMBER_RUN)
+		{
+			uint32		ncap = Min(m->cap * 2, MEMBER_RUN);
+
+			m->items = repalloc(m->items, ncap * sizeof(*m->items));
+			m->cap = ncap;
+		}
+		else
+			member_write(m);
+	}
+	if (m->n > 0 && key < m->last_key)
+		m->sorted = false;
+	m->last_key = key;
+	m->items[m->n++] = (SiftMembership) {ord, tagged};
 	m->total++;
+	m->row_total += m->runs[run_idx].len;
 }
 
 static uint64
@@ -124,7 +198,10 @@ sift_sbld_member_sort(SiftMemberships *m)
 {
 	sift_phase_visit(sift_resource_id(scope_cube_cut, sbld_member_sort_visits, count));
 	if (m->file == NULL)
-		qsort(m->items, m->total, sizeof(*m->items), member_cmp);
+	{
+		if (!m->sorted && m->total > 1)
+			qsort(m->items, m->total, sizeof(*m->items), member_cmp);
+	}
 	else
 	{
 		uint64	   *pages;

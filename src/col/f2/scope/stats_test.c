@@ -499,4 +499,25 @@ sift_test_f2_scope_map_infer_puts(PG_FUNCTION_ARGS)
 	PG_RETURN_INT64(puts);
 }
 
+PG_FUNCTION_INFO_V1(sift_test_f2_scope_fanout_stats);
+
+/* (reset): fan-out run & per-member fold telemetry since last reset */
+Datum
+sift_test_f2_scope_fanout_stats(PG_FUNCTION_ARGS)
+{
+	TupleDesc	desc;
+	Datum		v[2];
+	bool		nulls[2] = {false};
+
+	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &desc) == TYPEFUNC_COMPOSITE, "return type must be a row type");
+	v[0] = Int64GetDatum(sift_f2_scope_opt_stats.fanout_folds);
+	v[1] = Int64GetDatum(sift_f2_scope_opt_stats.membership_spills);
+	if (PG_GETARG_BOOL(0))
+	{
+		sift_f2_scope_opt_stats.fanout_folds = 0;
+		sift_f2_scope_opt_stats.membership_spills = 0;
+	}
+	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(desc, v, nulls)));
+}
+
 #endif							/* SIFT_TESTING */

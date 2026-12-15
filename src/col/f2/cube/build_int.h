@@ -14,15 +14,39 @@
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/mpost.h"
 #include "col/f2/cube/l1_meas.h"
+#include "col/f2/cube/opt_stream.h"
 #include "col/f2/cube/part_contrib.h"
 #include "col/f2/cube/wire.h"
 #include "core/memtrack.h"
 
+typedef struct SiftMemberRun
+{
+	uint16		start;			/* first row ordinal in granule */
+	uint16		len;			/* contiguous row count */
+	uint16		excl;			/* 0 = included, 1 = excluded */
+	uint16		pad;
+	uint32		uid;			/* compact distinct-member id (0..nuniq-1) */
+} SiftMemberRun;
+
+typedef struct SiftMemberFold
+{
+	int64		member;
+	SiftScopeCubeAcc all;
+	SiftScopeMonthTable months;
+	SiftScopeDayTable days;
+	SiftScopeCubeAcc excl_all;
+	SiftScopeMonthTable excl_months;
+	SiftScopeDayTable excl_days;
+	uint32		ninc;
+	uint32		nexcl;
+	bool		has_inc;
+	bool		has_excl;
+} SiftMemberFold;
+
 typedef struct SiftMembership
 {
-	uint16		hi;
-	uint16		lo;
-	uint16		row;
+	uint32		ord;			/* owner key ordinal */
+	uint32		run_idx;		/* index into SiftMemberships.runs (bit 31: 1 = included, 0 = excluded) */
 } SiftMembership;
 
 typedef struct SiftMemberships
@@ -30,14 +54,25 @@ typedef struct SiftMemberships
 	MemoryContext cx;
 	BufFile    *file;
 	SiftMembership *items;
+	SiftMemberRun *runs;
+	void	   *mtab;
+	uint32		nuniq;
+	uint32		nruns;
+	uint32		capruns;
 	uint32		n;
-	uint64		total;
+	uint32		cap;
+	uint64		total;			/* number of (ord, run) pairs */
+	uint64		row_total;		/* logical expanded (ord, row) count */
 	uint64		pos;
-	uint64		head;
+	uint64		head;			/* (ord << 32) | (inc << 31) | run_idx, or UINT64_MAX */
 	Size		peak;
+	bool		sorted;			/* items[] naturally non-decreasing so qsort is skipped */
+	uint64		last_key;
 } SiftMemberships;
 
-extern void sift_sbld_member_put(SiftMemberships *m, uint32 ord, uint32 row, bool excluded);
+extern uint32 sift_sbld_run_put(SiftMemberships *m, uint32 start, uint32 len, uint32 uid, bool excluded);
+extern uint32 sift_sbld_run_uid(SiftMemberships *m, int64 member);
+extern void sift_sbld_member_put(SiftMemberships *m, uint32 ord, uint32 run_idx, bool excluded);
 extern void sift_sbld_member_sort(SiftMemberships *m);
 extern void sift_sbld_member_next(SiftMemberships *m);
 
@@ -313,7 +348,12 @@ extern void sift_sbld_pcontrib_prepare(SiftScopeBuild *b, SiftPartContribWriter 
 extern bool sift_sbld_pcontrib_fold_key(SiftScopeBuild *b, KeyAcc *k, SiftPartContribWriter *out_pcw, uint32 key_ord);
 extern void sift_sbld_ensure_excl(const SiftScopeBuild *b, KeyAcc *k);
 extern void sift_sbld_fold_gran_l1_meas(const SiftScopeBuild *b, KeyAcc *k, const SiftScopeGranCube *gc, bool all_excl);
+extern void sift_sbld_fold_gran_cube(const SiftScopeBuild *b, KeyAcc *k, const SiftScopeGranCube *gc, bool all_excl);
 extern void sift_sbld_cut_excl_l1_meas(const SiftScopeBuild *b, KeyAcc *k, const SiftScopeRows *rows, const uint32 *sel, uint32 nsel, const SiftScopeDictMap *map);
+extern void sift_sbld_cut_excl_rows(const SiftScopeBuild *b, KeyAcc *k, const SiftScopeRows *rows, const SiftScopeDictMap *map, uint32 start, uint32 len);
+extern SiftMemberFold *sift_sbld_fold_members(const SiftScopeBuild *b, const SiftScopeRows *rows, const SiftScopeDictMap *map,
+											  const SiftMemberRun *runs, uint32 nruns, uint32 nuniq);
+extern void sift_sbld_free_member_folds(SiftMemberFold *folds, uint32 nuniq);
 /* Buffers impure rows in compact form until L1 flush (or fold cap) */
 extern void sift_sbld_l1_push_rows(SiftScopeBuild *b, KeyAcc *k, const SiftScopeRows *rows, const uint32 *sel, uint32 nsel, const SiftScopeDictMap *map);
 extern void sift_sbld_l1_materialize(SiftScopeBuild *b, KeyAcc *k);
