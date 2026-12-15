@@ -22,11 +22,7 @@
 #include "core/memtrack.h"
 #include "col/f2/cube/build_int.h"
 
-/*
- * Cap distinct members tracked per open L1 node so few-key/high-cardinality scopes
- * stay O(1) in build memory and avoid oversized L1 Bloom filters; once exceeded,
- * the node falls back to its [member_lo, member_hi] range check.
- */
+/* Cap per-L1 distinct members so high-cardinality scopes stay O(1) and fall back to [member_lo, member_hi]. */
 #define L1_MEMBERS_CAP		4096
 
 SiftScopeBuild *
