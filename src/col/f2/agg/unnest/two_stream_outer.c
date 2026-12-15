@@ -1,5 +1,9 @@
-/* check-memory: allow-allocs bounded group and distinct tables for a ring slot, and text materialized into the merge batch */
+/* check-memory: allow-allocs bounded partial segments freed on close */
 #include "postgres.h"
+
+#include <stdlib.h>
+
+#include "utils/memutils.h"
 
 #include "agg/acc.h"
 #include "agg/datum.h"
@@ -13,79 +17,147 @@
 
 typedef struct StreamOuterGroup
 {
-	const StreamParResult *sample;
-	uint64 hash;
-	uint16 last[STREAM_MAX_AGGS];
+	int64		key[SIFT_AGG_MAX_KEYS];
+	uint32		key_valid;
+	uint64		hash;
+	uint16		last[STREAM_MAX_AGGS];
 } StreamOuterGroup;
 
 typedef struct StreamOuterDistinct
 {
-	Datum value;
-	uint16 group;
-	uint8 agg;
+	Datum		value;
+	uint16		group;
+	uint8		agg;
 } StreamOuterDistinct;
+
+typedef struct StreamOuterSeg
+{
+	StreamOuterGroup *groups;
+	AggAcc	   *acc;
+	StreamOuterDistinct *values;
+	uint16		ngroups;
+	uint16		nvalues;
+	uint32		cells;
+} StreamOuterSeg;
 
 struct StreamOuterBatch
 {
 	const StreamOuterPlan *p;
 	StreamOuterGroup groups[STREAM_GROUPS];
-	uint16 group_at[2 * STREAM_GROUPS];
+	uint16		group_at[2 * STREAM_GROUPS];
 	StreamOuterDistinct *values;
-	uint16 *value_at;
-	uint16 ngroups;
-	uint16 nvalues;
-	uint32 cells;
-	bool full;
-	AggAcc acc[FLEXIBLE_ARRAY_MEMBER];
+	uint16	   *value_at;
+	uint64	   *spine_matched;
+	uint32		spine_words;
+	StreamOuterSeg *segs;
+	uint32		nsegs;
+	uint32		segs_alloc;
+	uint32		segs_cap;
+	uint64		seg_bytes;
+	uint64		seg_budget;
+	uint16		ngroups;
+	uint16		nvalues;
+	uint32		cells;
+	bool		full;
+	AggAcc		acc[FLEXIBLE_ARRAY_MEMBER];
 };
 
-static bool
-int_type(Oid t)
-{
-	return t == INT2OID || t == INT4OID || t == INT8OID;
-}
-
 bool
-sift_two_stream_outer_plan(StreamOuterPlan *out, const StreamPlan *plan, const TwoDirectInput *inputs, bool disjoint)
+sift_two_stream_outer_plan(StreamOuterPlan *out, const StreamPlan *plan, const TwoDirectInput *inputs,
+						   TwoFold *fold, TwoHash *spine, const List *spine_keys,
+						   SiftAggGenKeys *codes, uint32 coded, bool disjoint)
 {
 	const SiftAggSpec *spec = plan->outer;
 	const SiftAggSpec *base = plan->base->state->spec;
+	bool		mixed_nonfixed_const = false;
 
+	(void) codes;
+	(void) coded;
 	if (spec->nkeys == 0 || spec->nsets != 0 || spec->naggs > STREAM_MAX_AGGS || spec->nfilters != 0)
 		return false;
 	for (int k = 0; k < spec->nkeys; k++)
 	{
-		const Oid t = spec->key[k].typid;
-		const int input = sift_two_fold_direct_attno(inputs, spec->key[k].attno - 1, true) - 1;
-		int source = -1;
+		const Oid	t = spec->key[k].typid;
+		const int	att = spec->key[k].attno - 1;
+		int			source = -1;
+		bool		has_var = false;
+		bool		has_const = false;
 
-		if (input < 0 || !agg_coll_det(spec->key[k].collid) ||
-			(!int_type(t) && t != DATEOID && t != BOOLOID && t != TIMESTAMPOID && t != TIMESTAMPTZOID &&
-			 t != TEXTOID && t != VARCHAROID && t != JSONBOID))
+		if (!agg_coll_det(spec->key[k].collid) ||
+			(!sift_two_stream_outer_fixed_type(t) && t != TEXTOID && t != VARCHAROID && t != JSONBOID))
+			return false;
+		if (t == TEXTOID || t == VARCHAROID)
+			out->strings |= UINT32_C(1) << k;
+		else if (t == JSONBOID)
+			out->jsonb |= UINT32_C(1) << k;
+		out->key_source[k] = -1;
+
+		if (sift_two_fold_direct_spine(inputs, att))
+		{
+			if (spine == NULL)
+				return false;
+			out->spine_keys |= UINT32_C(1) << k;
+			for (int a = 0; a < plan->narms; a++)
+				out->key[a][k] = STREAM_OUTER_KEY_SPINE;
+			continue;
+		}
+		{
+			const Const *oc = sift_two_fold_direct_const(inputs, att);
+
+			if (oc != NULL)
+			{
+				const int64 w = oc->constisnull ? 0 :
+					(sift_two_stream_outer_fixed_type(t) ?
+					 sift_two_stream_outer_datum_word(t, oc->constvalue) :
+					 sift_two_stream_outer_add_lit(out, t, oc->constvalue));
+
+				for (int a = 0; a < plan->narms; a++)
+				{
+					out->key[a][k] = oc->constisnull ? STREAM_OUTER_KEY_NULL : STREAM_OUTER_KEY_CONST;
+					out->const_word[a][k] = w;
+				}
+				continue;
+			}
+		}
+		const int	input = sift_two_fold_direct_attno(inputs, att, true) - 1;
+
+		if (input < 0)
 			return false;
 		for (int a = 0; a < plan->narms; a++)
 		{
 			const StreamArm *arm = &plan->arm[a];
 			const StreamOutput *v = &arm->out[input];
 
-			out->key[a][k] = -1;
+			out->key[a][k] = STREAM_OUTER_KEY_NULL;
 			if (v->constant != NULL)
 			{
-				if (!v->constant->constisnull)
+				if (v->constant->constisnull)
+					continue;
+				if (v->constant->consttype != t &&
+					!(sift_two_stream_outer_int_type(v->constant->consttype) && sift_two_stream_outer_int_type(t)))
 					return false;
+				out->key[a][k] = STREAM_OUTER_KEY_CONST;
+				out->const_word[a][k] = sift_two_stream_outer_fixed_type(t) ?
+					sift_two_stream_outer_datum_word(v->constant->consttype, v->constant->constvalue) :
+					sift_two_stream_outer_add_lit(out, t, v->constant->constvalue);
+				has_const = true;
 				continue;
 			}
 			if (v->slot >= arm->state->spec->nkeys)
 				return false;
-			const int j = arm->key[v->slot];
+			const int	j = arm->key[v->slot];
 
 			if ((source >= 0 && source != j) || base->key[j].typid != t)
 				return false;
-			out->key[a][k] = source = j;
+			out->key[a][k] = (int8) (source = j);
+			out->key_source[k] = (int8) j;
+			has_var = true;
 		}
-		if (t == TEXTOID || t == VARCHAROID)
-			out->strings |= UINT32_C(1) << k;
+		if (has_var && has_const && !sift_two_stream_outer_fixed_type(t))
+			mixed_nonfixed_const = true;
 	}
+	if (spine != NULL && !sift_two_stream_spine_build(out, plan, inputs, fold, spine, spine_keys))
+		return false;
 	for (int j = 0; j < spec->naggs; j++)
 	{
 		const SiftAggCall *a = &spec->agg[j];
@@ -96,15 +168,15 @@ sift_two_stream_outer_plan(StreamOuterPlan *out, const StreamPlan *plan, const T
 			out->counts |= bit;
 			continue;
 		}
-		const int attno = sift_two_fold_direct_attno(inputs, a->arg.attno - 1, false);
+		const int	attno = sift_two_fold_direct_attno(inputs, a->arg.attno - 1, false);
 
 		if (attno < 0)
 			return false;
 		if (a->kind == SAGG_COUNT_DISTINCT)
 		{
-			if (a->nxcols != 0 || !int_type(a->arg.typid))
+			if (a->nxcols != 0 || !sift_two_stream_outer_int_type(a->arg.typid))
 				return false;
-			bool fact_id = disjoint && attno > 0;
+			bool		fact_id = disjoint && !mixed_nonfixed_const && attno > 0;
 
 			for (int u = 0; fact_id && u < plan->narms; u++)
 				fact_id = plan->arm[u].out[attno - 1].slot == plan->arm[u].id;
@@ -117,7 +189,7 @@ sift_two_stream_outer_plan(StreamOuterPlan *out, const StreamPlan *plan, const T
 		{
 			if (a->arg.typid == FLOAT8OID)
 				out->f64 |= bit;
-			else if (!int_type(a->arg.typid))
+			else if (!sift_two_stream_outer_int_type(a->arg.typid))
 				return false;
 			out->sums |= bit;
 		}
@@ -135,107 +207,210 @@ sift_two_stream_outer_plan(StreamOuterPlan *out, const StreamPlan *plan, const T
 Size
 sift_two_stream_outer_size(const StreamOuterPlan *p)
 {
+	const Size	spine_bytes = p->spine != NULL && p->spine->nrows > 0 ?
+		(((Size) p->spine->nrows + 63) / 64) * sizeof(uint64) : 0;
+
 	return offsetof(StreamOuterBatch, acc) + STREAM_GROUPS * p->plan->outer->naggs * sizeof(AggAcc) +
-		(p->distinct == 0 ? 0 : STREAM_VALUES * (sizeof(StreamOuterDistinct) + 2 * sizeof(uint16)));
+		(p->distinct == 0 ? 0 : STREAM_VALUES * (sizeof(StreamOuterDistinct) + 2 * sizeof(uint16))) + spine_bytes;
 }
 
 StreamOuterBatch *
-sift_two_stream_outer_new(const StreamOuterPlan *p)
+sift_two_stream_outer_new(const StreamOuterPlan *p, uint64 seg_budget)
 {
-	StreamOuterBatch *b = palloc(offsetof(StreamOuterBatch, acc) + STREAM_GROUPS * p->plan->outer->naggs * sizeof(AggAcc));
+	StreamOuterBatch *b = palloc0(offsetof(StreamOuterBatch, acc) + STREAM_GROUPS * p->plan->outer->naggs * sizeof(AggAcc));
 
 	b->p = p;
+	b->seg_budget = seg_budget;
 	if (p->distinct != 0)
 	{
 		b->values = palloc(STREAM_VALUES * sizeof(*b->values));
 		b->value_at = palloc(2 * STREAM_VALUES * sizeof(*b->value_at));
 	}
+	if (p->spine != NULL && p->spine->nrows > 0)
+	{
+		b->spine_words = (p->spine->nrows + 63) / 64;
+		b->spine_matched = palloc0((Size) b->spine_words * sizeof(uint64));
+	}
 	return b;
 }
 
 void
-sift_two_stream_outer_reset(StreamOuterBatch *b)
+sift_two_stream_outer_free(StreamOuterBatch *b)
+{
+	if (b == NULL)
+		return;
+	for (uint32 i = 0; i < b->segs_alloc; i++)
+	{
+		free(b->segs[i].groups);
+		free(b->segs[i].acc);
+		free(b->segs[i].values);
+	}
+	free(b->segs);
+	b->segs = NULL;
+	b->nsegs = b->segs_alloc = b->segs_cap = 0;
+}
+
+static void
+reset_active_table(StreamOuterBatch *b)
 {
 	memset(b->group_at, 0, sizeof(b->group_at));
 	if (b->p->distinct != 0)
 		memset(b->value_at, 0, 2 * STREAM_VALUES * sizeof(*b->value_at));
 	b->ngroups = b->nvalues = b->cells = 0;
+}
+
+void
+sift_two_stream_outer_reset(StreamOuterBatch *b)
+{
+	reset_active_table(b);
+	b->nsegs = 0;
 	b->full = false;
+	if (b->spine_words > 0)
+		memset(b->spine_matched, 0, (Size) b->spine_words * sizeof(uint64));
 }
 
 static bool
-outer_key(const StreamOuterPlan *p, const StreamParResult *row, int k, int *col)
+seal_segment(StreamOuterBatch *b)
 {
-	*col = p->key[row->arm][k];
-	return *col >= 0 && ((row->key_valid >> *col) & 1);
+	const int	naggs = b->p->plan->outer->naggs;
+	const bool	has_dist = b->p->distinct != 0;
+
+	if (b->ngroups == 0)
+		return true;
+	if (b->nsegs == b->segs_cap)
+	{
+		const uint32 ncap = b->segs_cap == 0 ? 4 : b->segs_cap * 2;
+		StreamOuterSeg *grown = realloc(b->segs, (size_t) ncap * sizeof(*grown));
+
+		if (grown == NULL)
+			return false;
+		b->segs = grown;
+		b->segs_cap = ncap;
+	}
+	StreamOuterSeg *seg = &b->segs[b->nsegs];
+
+	if (b->nsegs == b->segs_alloc)
+	{
+		const size_t gbytes = (size_t) STREAM_GROUPS * sizeof(StreamOuterGroup);
+		const size_t abytes = (size_t) STREAM_GROUPS * naggs * sizeof(AggAcc);
+		const size_t vbytes = has_dist ? (size_t) STREAM_VALUES * sizeof(StreamOuterDistinct) : 0;
+		const size_t need = gbytes + abytes + vbytes;
+
+		if (b->seg_bytes + need > b->seg_budget)
+			return false;
+		seg->groups = malloc(gbytes);
+		seg->acc = malloc(abytes);
+		seg->values = has_dist ? malloc(vbytes) : NULL;
+		if (seg->groups == NULL || seg->acc == NULL || (has_dist && seg->values == NULL))
+		{
+			free(seg->groups);
+			free(seg->acc);
+			free(seg->values);
+			seg->groups = NULL;
+			seg->acc = NULL;
+			seg->values = NULL;
+			return false;
+		}
+		b->seg_bytes += need;
+		b->segs_alloc++;
+	}
+	memcpy(seg->groups, b->groups, (size_t) b->ngroups * sizeof(StreamOuterGroup));
+	memcpy(seg->acc, b->acc, (size_t) b->ngroups * naggs * sizeof(AggAcc));
+	if (has_dist && b->nvalues > 0)
+		memcpy(seg->values, b->values, (size_t) b->nvalues * sizeof(StreamOuterDistinct));
+	seg->ngroups = b->ngroups;
+	seg->nvalues = b->nvalues;
+	seg->cells = b->cells;
+	b->nsegs++;
+	reset_active_table(b);
+	return true;
+}
+
+void
+sift_two_stream_outer_begin_fact(StreamOuterBatch *b, uint32 est_cells)
+{
+	if (b->full || b->p->disjoint == 0 || b->ngroups == 0)
+		return;
+	if ((uint32) b->ngroups + est_cells > STREAM_GROUPS)
+	{
+		if (!seal_segment(b))
+			b->full = true;
+	}
 }
 
 static uint64
-key_hash(const StreamOuterPlan *p, SiftVec *const *words, const StreamParResult *row)
+key_hash_words(int nkeys, const int64 *vals, uint32 valid)
 {
-	const SiftAggSpec *spec = p->plan->outer;
-	uint64 hash = 0;
+	uint64		hash = 0;
 
-	for (int k = 0; k < spec->nkeys; k++)
-	{
-		const Oid type = ((p->strings >> k) & 1) ? INT8OID : spec->key[k].typid;
-		int j;
-
-		hash = sift_fold64(hash, outer_key(p, row, k, &j) ? (uint64) sift_two_stream_word(words[j], type, row->row) : SIFT_FIB64);
-	}
+	for (int k = 0; k < nkeys; k++)
+		hash = sift_fold64(hash, ((valid >> k) & 1) ? (uint64) vals[k] : SIFT_FIB64);
 	return sift_fmix64(hash);
 }
 
 static bool
-key_equal(const StreamOuterPlan *p, SiftVec *const *words, const StreamParResult *l, const StreamParResult *r)
+key_equal_words(const StreamOuterGroup *g, const int64 *vals, uint32 valid)
 {
-	const SiftAggSpec *spec = p->plan->outer;
-
-	for (int k = 0; k < spec->nkeys; k++)
+	if (g->key_valid != valid)
+		return false;
+	for (uint32 m = valid; m != 0; m &= m - 1)
 	{
-		const Oid type = ((p->strings >> k) & 1) ? INT8OID : spec->key[k].typid;
-		int a, b;
-		const bool have = outer_key(p, l, k, &a);
+		const int	k = __builtin_ctz(m);
 
-		if (have != outer_key(p, r, k, &b) || (have &&
-			sift_two_stream_word(words[a], type, l->row) != sift_two_stream_word(words[b], type, r->row)))
+		if (g->key[k] != vals[k])
 			return false;
 	}
 	return true;
 }
 
 static int
-group_index(StreamOuterBatch *b, SiftVec *const *words, const StreamParResult *row)
+group_index(StreamOuterBatch *b, const int64 *vals, uint32 valid)
 {
-	const uint64 hash = key_hash(b->p, words, row);
+	const int	nkeys = b->p->plan->outer->nkeys;
+	const uint64 hash = key_hash_words(nkeys, vals, valid);
 	const uint32 mask = lengthof(b->group_at) - 1;
-	uint32 at = (uint32) hash & mask;
+	uint32		at = (uint32) hash & mask;
 
 	while (b->group_at[at] != 0)
 	{
-		const int i = b->group_at[at] - 1;
+		const int	i = b->group_at[at] - 1;
 		const StreamOuterGroup *g = &b->groups[i];
 
-		if (g->hash == hash && key_equal(b->p, words, g->sample, row))
+		if (g->hash == hash && key_equal_words(g, vals, valid))
 			return i;
 		at = (at + 1) & mask;
 	}
 	if (b->ngroups == STREAM_GROUPS)
-		return -1;
-	const int naggs = b->p->plan->outer->naggs;
-	const uint16 i = b->ngroups++;
+	{
+		if (b->p->disjoint != 0 || !seal_segment(b))
+			return -1;
+		at = (uint32) hash & mask;
+	}
+	{
+		const int	naggs = b->p->plan->outer->naggs;
+		const uint16 i = b->ngroups++;
+		StreamOuterGroup *g = &b->groups[i];
 
-	b->group_at[at] = i + 1;
-	b->groups[i] = (StreamOuterGroup) {.sample = row,.hash = hash};
-	memset(&b->acc[i * naggs], 0, naggs * sizeof(AggAcc));
-	return i;
+		b->group_at[at] = i + 1;
+		g->key_valid = valid;
+		g->hash = hash;
+		memset(g->last, 0, sizeof(g->last));
+		for (uint32 m = valid; m != 0; m &= m - 1)
+		{
+			const int	k = __builtin_ctz(m);
+
+			g->key[k] = vals[k];
+		}
+		memset(&b->acc[i * naggs], 0, naggs * sizeof(AggAcc));
+		return i;
+	}
 }
 
 static bool
 save_distinct(StreamOuterBatch *b, int group, int agg, Datum value)
 {
 	const uint32 mask = 2 * STREAM_VALUES - 1;
-	uint32 at = (uint32) sift_fmix64(sift_fold64(group * STREAM_MAX_AGGS + agg, value)) & mask;
+	uint32		at = (uint32) sift_fmix64(sift_fold64(group * STREAM_MAX_AGGS + agg, value)) & mask;
 
 	while (b->value_at[at] != 0)
 	{
@@ -247,17 +422,70 @@ save_distinct(StreamOuterBatch *b, int group, int agg, Datum value)
 	}
 	if (b->nvalues == STREAM_VALUES)
 		return false;
-	b->values[b->nvalues++] = (StreamOuterDistinct) {.value = value,.group = group,.agg = agg};
+	b->values[b->nvalues++] = (StreamOuterDistinct) {.value = value,.group = (uint16) group,.agg = (uint8) agg};
 	b->value_at[at] = b->nvalues;
 	return true;
 }
 
 static void
-output_values(const StreamOuterPlan *p, SiftVec *const *words, const StreamParResult *row, Datum *values, bool *nulls)
+add_common(StreamOuterBatch *b, uint8 arm_idx, SiftVec *const *words, uint16 row,
+		   const int64 *direct_words, uint32 key_valid, const StreamParValue *agg_vals, uint32 agg_valid, uint16 fact)
 {
-	const StreamArm *arm = &p->plan->arm[row->arm];
-	const int nkeys = arm->state->spec->nkeys;
+	const StreamOuterPlan *p = b->p;
+	const SiftAggSpec *spec = p->plan->outer;
+	const StreamArm *arm = &p->plan->arm[arm_idx];
+	const int	nkeys_arm = arm->state->spec->nkeys;
+	int64		okey[SIFT_AGG_MAX_KEYS];
+	uint32		ovalid = 0;
+	int64		srow = -1;
+	Datum		values[SIFT_AGG_MAX_KEYS + STREAM_MAX_AGGS] = {0};
+	bool		nulls[SIFT_AGG_MAX_KEYS + STREAM_MAX_AGGS];
 
+	if (b->full)
+		return;
+	if (p->spine != NULL)
+	{
+		srow = sift_two_stream_spine_probe(p, arm_idx, words, row, direct_words, key_valid);
+		if (srow < 0)
+			return;
+		b->spine_matched[srow >> 6] |= UINT64CONST(1) << (srow & 63);
+	}
+	for (int k = 0; k < spec->nkeys; k++)
+	{
+		const int8	src = p->key[arm_idx][k];
+
+		if (src == STREAM_OUTER_KEY_NULL)
+			continue;
+		if (src == STREAM_OUTER_KEY_CONST)
+		{
+			okey[k] = p->const_word[arm_idx][k];
+			ovalid |= UINT32_C(1) << k;
+		}
+		else if (src == STREAM_OUTER_KEY_SPINE)
+		{
+			const int	ps = p->spine->proj_slot[k];
+
+			if ((p->spine->proj_valid[srow] >> ps) & 1)
+			{
+				okey[k] = p->spine->proj_keys[(Size) srow * p->spine->nproj + ps];
+				ovalid |= UINT32_C(1) << k;
+			}
+		}
+		else if ((key_valid >> src) & 1)
+		{
+			const Oid	type = (((p->strings | p->jsonb) >> k) & 1) ? INT8OID : spec->key[k].typid;
+
+			okey[k] = direct_words != NULL ? direct_words[src] : sift_two_stream_word(words[src], type, row);
+			ovalid |= UINT32_C(1) << k;
+		}
+	}
+	int			group = group_index(b, okey, ovalid);
+
+	if (group < 0)
+	{
+		b->full = true;
+		return;
+	}
 	for (int i = 0; i < p->plan->nout; i++)
 	{
 		const StreamOutput *v = &arm->out[i];
@@ -267,50 +495,44 @@ output_values(const StreamOuterPlan *p, SiftVec *const *words, const StreamParRe
 			nulls[i] = v->constant->constisnull;
 			values[i] = v->constant->constvalue;
 		}
-		else if (v->slot < nkeys)
+		else if (v->slot < nkeys_arm)
 		{
-			const int k = arm->key[v->slot];
-			const Oid t = p->plan->base->state->spec->key[k].typid;
+			const int	k = arm->key[v->slot];
+			const Oid	t = p->plan->base->state->spec->key[k].typid;
 
-			nulls[i] = ((row->key_valid >> k) & 1) == 0;
-			if (!nulls[i] && int_type(t))
-				values[i] = Int64GetDatum(sift_two_stream_word(words[k], t, row->row));
+			nulls[i] = ((key_valid >> k) & 1) == 0;
+			if (!nulls[i] && sift_two_stream_outer_int_type(t))
+				values[i] = Int64GetDatum(direct_words != NULL ? direct_words[k] : sift_two_stream_word(words[k], t, row));
 		}
 		else
 		{
-			const int j = v->slot - nkeys;
+			const int	j = v->slot - nkeys_arm;
 
-			nulls[i] = ((row->agg_valid >> j) & 1) == 0;
-			values[i] = ((p->averages >> j) & 1) ? Float8GetDatum(row->agg[j].avg) : Int64GetDatum(row->agg[j].count);
+			nulls[i] = ((agg_valid >> j) & 1) == 0;
+			values[i] = ((p->averages >> j) & 1) ? Float8GetDatum(agg_vals[j].avg) : Int64GetDatum(agg_vals[j].count);
 		}
 	}
-}
-
-void
-sift_two_stream_outer_add(StreamOuterBatch *b, SiftVec *const *words, const StreamParResult *row, uint16 fact)
-{
-	const StreamOuterPlan *p = b->p;
-	const SiftAggSpec *spec = p->plan->outer;
-	Datum values[SIFT_AGG_MAX_KEYS + STREAM_MAX_AGGS] = {0};
-	bool nulls[SIFT_AGG_MAX_KEYS + STREAM_MAX_AGGS];
-
-	if (b->full)
-		return;
-	const int group = group_index(b, words, row);
-
-	if (group < 0)
+	if (p->distinct != 0 && b->nvalues + spec->naggs > STREAM_VALUES && b->ngroups > 0 && p->disjoint == 0)
 	{
-		b->full = true;
-		return;
+		if (!seal_segment(b))
+		{
+			b->full = true;
+			return;
+		}
+		group = group_index(b, okey, ovalid);
+		if (group < 0)
+		{
+			b->full = true;
+			return;
+		}
 	}
 	b->cells++;
-	AggAcc *acc = &b->acc[group * spec->naggs];
+	AggAcc	   *acc = &b->acc[group * spec->naggs];
 
-	output_values(p, words, row, values, nulls);
 	for (int j = 0; j < spec->naggs; j++)
 	{
 		const uint32 bit = UINT32_C(1) << j;
-		Datum v;
+		Datum		v;
 
 		if ((p->counts & bit) != 0)
 			acc[j].n++;
@@ -318,21 +540,24 @@ sift_two_stream_outer_add(StreamOuterBatch *b, SiftVec *const *words, const Stre
 		{
 			if ((p->disjoint & bit) != 0)
 			{
-				uint16 *last = &b->groups[group].last[j];
+				uint16	   *last = &b->groups[group].last[j];
 
 				acc[j].v0 += *last != fact;
 				*last = fact;
 			}
 			else if ((p->distinct & bit) != 0)
-				b->full |= !save_distinct(b, group, j, v);
+			{
+				if (!save_distinct(b, group, j, v))
+					b->full = true;
+			}
 			else
 			{
 				if ((p->f64 & bit) != 0)
 					fsum_add(&acc[j], DatumGetFloat8(v), sift_agg_nan_op(&spec->agg[j]));
 				else if ((p->sums & bit) != 0)
 				{
-					SiftI128 sum = acc_i128(&acc[j]);
-					const Oid t = spec->agg[j].arg.typid;
+					SiftI128	sum = acc_i128(&acc[j]);
+					const Oid	t = spec->agg[j].arg.typid;
 					const int64 x = t == INT2OID ? DatumGetInt16(v) : t == INT4OID ? DatumGetInt32(v) : DatumGetInt64(v);
 
 					sift_i128_add(&sum, sift_i128_of_i64(x));
@@ -344,76 +569,187 @@ sift_two_stream_outer_add(StreamOuterBatch *b, SiftVec *const *words, const Stre
 	}
 }
 
-typedef struct OuterRead
+void
+sift_two_stream_outer_add(StreamOuterBatch *b, SiftVec *const *words, const StreamParResult *row, uint16 fact)
 {
-	const StreamOuterBatch *b;
-	SiftVec *const *keys;
-	const SiftAggGenKeys *codes;
-	uint32 coded;
-	const uint16 *indices;
-} OuterRead;
+	add_common(b, row->arm, words, row->row, NULL, row->key_valid, row->agg, row->agg_valid, fact);
+}
+
+void
+sift_two_stream_outer_add_words(StreamOuterBatch *b, const StreamParContResult *row, uint16 fact)
+{
+	add_common(b, row->arm, NULL, 0, row->key, row->key_valid, row->agg, row->agg_valid, fact);
+}
 
 static void
-read_outer(void *arg, uint16 row, TwoPartialKey *keys, Datum *distinct)
+build_key_vecs(const StreamOuterPlan *p, const StreamOuterGroup *groups, const uint16 *gidx, uint16 n,
+			   const SiftAggGenKeys *codes, SiftVec *kvecs, SiftVec **kptrs,
+			   void *kbufs[SIFT_AGG_MAX_KEYS], uint64 kvalid[SIFT_AGG_MAX_KEYS][SIFT_VEC_WORDS])
 {
-	const OuterRead *r = arg;
-	const StreamOuterBatch *b = r->b;
-	const StreamOuterPlan *p = b->p;
 	const SiftAggSpec *s = p->plan->outer;
-	const StreamOuterDistinct *d = r->indices == NULL ? NULL : &b->values[r->indices[row]];
-	const StreamParResult *sample = b->groups[d == NULL ? row : d->group].sample;
 
 	for (int k = 0; k < s->nkeys; k++)
 	{
-		int j;
+		const Oid	t = s->key[k].typid;
+		const SiftVecType vt = sift_agg_vec_type_of(t);
+		const int8	src = p->key_source[k];
+		bool		all_valid = true;
 
-		keys[k].isnull = !outer_key(p, sample, k, &j);
-		if (keys[k].isnull)
-			continue;
-		const Datum value = sift_two_stream_key(r->keys[j], s->key[k].typid, sample->row, r->codes, r->coded, j);
-
-		if ((p->strings >> k) & 1)
+		memset(kvalid[k], 0, sizeof(kvalid[k]));
+		for (uint16 r = 0; r < n; r++)
 		{
-			const text *str = DatumGetTextPP(value);
+			const StreamOuterGroup *g = &groups[gidx != NULL ? gidx[r] : r];
 
-			keys[k].text = sift_vstr_make(VARDATA_ANY(str), VARSIZE_ANY_EXHDR(str));
+			if (((g->key_valid >> k) & 1) == 0)
+			{
+				all_valid = false;
+				continue;
+			}
+			kvalid[k][r >> 6] |= UINT64CONST(1) << (r & 63);
+			{
+				const int64 w = g->key[k];
+
+				switch (vt)
+				{
+					case SVEC_I32:
+						((int32 *) kbufs[k])[r] = (int32) w;
+						break;
+					case SVEC_BOOL:
+						((uint8 *) kbufs[k])[r] = w != 0;
+						break;
+					case SVEC_STRVIEW:
+						if (w < 0)
+							((SiftStrView *) kbufs[k])[r] = p->lit_sv[(uint32) (-w - 1)];
+						else
+						{
+							const Datum d = sift_agg_genkeys_datum(codes, src, w);
+							const text *str = DatumGetTextPP(d);
+
+							((SiftStrView *) kbufs[k])[r] = sift_vstr_make(VARDATA_ANY(str), VARSIZE_ANY_EXHDR(str));
+						}
+						break;
+					case SVEC_DATUM:
+						((Datum *) kbufs[k])[r] = w < 0 ? p->lit_datum[(uint32) (-w - 1)] :
+							sift_agg_genkeys_datum(codes, src, w);
+						break;
+					default:
+						((int64 *) kbufs[k])[r] = w;
+						break;
+				}
+			}
 		}
-		else
-			keys[k].datum = value;
+		kvecs[k] = (SiftVec) {
+			.data = kbufs[k],
+			.valid = all_valid ? NULL : kvalid[k],
+			.len = n,
+			.all_valid = all_valid,
+			.dense = true,
+			.type = vt,
+			.typid = vt == SVEC_DATUM ? t : InvalidOid,
+			.typlen = vt == SVEC_DATUM ? -1 : 0,
+			.typbyval = false
+		};
+		kptrs[k] = &kvecs[k];
 	}
-	if (d != NULL)
-		*distinct = d->value;
 }
 
-bool
-sift_two_stream_outer_emit(TwoFold *fold, const StreamOuterBatch *b, SiftVec *const *keys, const SiftAggGenKeys *codes, uint32 coded)
+static void
+emit_table(TwoFold *fold, const StreamOuterPlan *p, const StreamOuterGroup *groups, const AggAcc *acc,
+		   uint16 ngroups, uint32 cells, const StreamOuterDistinct *values, uint16 nvalues,
+		   const SiftAggGenKeys *codes)
 {
-	if (b->full)
-		return false;
-	const StreamOuterPlan *p = b->p;
 	const SiftAggSpec *s = p->plan->outer;
-	OuterRead reader = {.b = b,.keys = keys,.codes = codes,.coded = coded};
-	uint16 indices[SIFT_VEC_LEN];
+	SiftVec		kvecs[SIFT_AGG_MAX_KEYS];
+	SiftVec	   *kptrs[SIFT_AGG_MAX_KEYS];
+	uint64		kvalid[SIFT_AGG_MAX_KEYS][SIFT_VEC_WORDS];
+	void	   *kbufs[SIFT_AGG_MAX_KEYS];
+	int64		dbuf[SIFT_VEC_LEN] pg_attribute_aligned(SIFT_VEC_ALIGN);
+	uint16		gidx[SIFT_VEC_LEN];
+	Datum		dvals[SIFT_VEC_LEN];
 
-	sift_two_fold_merge(fold, s, b->acc, b->ngroups, -1, b->cells, read_outer, &reader);
-	reader.indices = indices;
+	if (ngroups == 0)
+		return;
+	for (int k = 0; k < s->nkeys; k++)
+	{
+		const SiftVecType vt = sift_agg_vec_type_of(s->key[k].typid);
+
+		kbufs[k] = palloc_aligned((Size) SIFT_VEC_LEN * sift_vec_cell_size(vt) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
+	}
+	build_key_vecs(p, groups, NULL, ngroups, codes, kvecs, kptrs, kbufs, kvalid);
+	sift_two_fold_merge_vecs(fold, kptrs, acc, ngroups, -1, NULL, cells);
 	for (uint32 m = p->distinct; m != 0; m &= m - 1)
 	{
-		const int j = __builtin_ctz(m);
-		uint16 n = 0;
+		const int	j = __builtin_ctz(m);
+		const Oid	dt = s->agg[j].arg.typid;
+		const SiftVecType dvt = sift_agg_vec_type_of(dt);
+		uint16		n = 0;
 
-		for (uint16 i = 0; i < b->nvalues; i++)
-			if (b->values[i].agg == j)
+		for (uint16 i = 0; i < nvalues; i++)
+			if (values[i].agg == j)
 			{
-				Assert(n < lengthof(indices));
-				indices[n++] = i;
+				gidx[n] = values[i].group;
+				dvals[n] = values[i].value;
+				n++;
 				if (n == SIFT_VEC_LEN)
 				{
-					sift_two_fold_merge(fold, s, NULL, n, j, 0, read_outer, &reader);
+					SiftVec		dv = {.data = dbuf,.len = n,.all_valid = true,.dense = true,.type = dvt};
+
+					for (uint16 r = 0; r < n; r++)
+						if (dvt == SVEC_I32)
+							((int32 *) dbuf)[r] = (int32) sift_two_stream_outer_datum_word(dt, dvals[r]);
+						else
+							dbuf[r] = sift_two_stream_outer_datum_word(dt, dvals[r]);
+					build_key_vecs(p, groups, gidx, n, codes, kvecs, kptrs, kbufs, kvalid);
+					sift_two_fold_merge_vecs(fold, kptrs, NULL, n, j, &dv, 0);
 					n = 0;
 				}
 			}
-		sift_two_fold_merge(fold, s, NULL, n, j, 0, read_outer, &reader);
+		if (n > 0)
+		{
+			SiftVec		dv = {.data = dbuf,.len = n,.all_valid = true,.dense = true,.type = dvt};
+
+			for (uint16 r = 0; r < n; r++)
+				if (dvt == SVEC_I32)
+					((int32 *) dbuf)[r] = (int32) sift_two_stream_outer_datum_word(dt, dvals[r]);
+				else
+					dbuf[r] = sift_two_stream_outer_datum_word(dt, dvals[r]);
+			build_key_vecs(p, groups, gidx, n, codes, kvecs, kptrs, kbufs, kvalid);
+			sift_two_fold_merge_vecs(fold, kptrs, NULL, n, j, &dv, 0);
+		}
 	}
+	for (int k = 0; k < s->nkeys; k++)
+		pfree(kbufs[k]);
+}
+
+bool
+sift_two_stream_outer_emit(TwoFold *fold, const StreamOuterBatch *b, const SiftAggGenKeys *codes, uint32 coded)
+{
+	const StreamOuterPlan *p = b->p;
+
+	(void) coded;
+	if (b->full)
+		return false;
+	if (p->spine != NULL && sift_two_hash_left(p->spine_hash))
+	{
+		for (uint32 w = 0; w < b->spine_words; w++)
+		{
+			uint64		bits = b->spine_matched[w];
+
+			while (bits != 0)
+			{
+				const int	bit = __builtin_ctzll(bits);
+
+				sift_two_hash_mark_matched(p->spine_hash, (int64) w * 64 + bit);
+				bits &= bits - 1;
+			}
+		}
+	}
+	for (uint32 s = 0; s < b->nsegs; s++)
+	{
+		const StreamOuterSeg *seg = &b->segs[s];
+
+		emit_table(fold, p, seg->groups, seg->acc, seg->ngroups, seg->cells, seg->values, seg->nvalues, codes);
+	}
+	emit_table(fold, p, b->groups, b->acc, b->ngroups, b->cells, b->values, b->nvalues, codes);
 	return true;
 }

@@ -419,6 +419,63 @@ sift_two_fold_partials(TwoFold *f, uint32 disjoint)
 	f->group->dist_count_pieces = disjoint;
 }
 
+bool
+sift_two_fold_direct_spine(const TwoDirectInput *inputs, int input)
+{
+	const TwoDirectInput *in = &inputs[input];
+
+	return in->var != NULL && in->var->varno == OUTER_VAR && in->ntests == 0;
+}
+
+const Const *
+sift_two_fold_direct_const(const TwoDirectInput *inputs, int input)
+{
+	const TwoDirectInput *in = &inputs[input];
+
+	return in->var == NULL && in->ntests == 0 ? in->otherwise : NULL;
+}
+
+bool
+sift_two_fold_eval_spine(TwoFold *f, const TwoDirectInput *inputs, int input, TupleTableSlot *spine, Datum *out)
+{
+	const TwoDirectInput *in = &inputs[input];
+	bool		isnull = true;
+	Datum		d = 0;
+
+	if (spine != NULL)
+	{
+		if (in->spine_expr)
+		{
+			f->econtext->ecxt_outertuple = spine;
+			d = ExecEvalExpr(f->in[input].expr, f->econtext, &isnull);
+			ResetExprContext(f->econtext);
+		}
+		else if (in->var != NULL && in->var->varno == OUTER_VAR)
+			d = slot_getattr(spine, in->var->varattno, &isnull);
+	}
+	if (isnull && in->otherwise != NULL)
+	{
+		d = in->otherwise->constvalue;
+		isnull = in->otherwise->constisnull;
+	}
+	*out = d;
+	return !isnull;
+}
+
+void
+sift_two_fold_merge_vecs(TwoFold *f, SiftVec *const *keyvec, const AggAcc *acc, uint16 n, int distinct,
+						 SiftVec *dist_arg, uint64 cells)
+{
+	if (n == 0)
+		return;
+	flush(f);
+	if (distinct >= 0)
+		sift_agg_group_merge_dist(f->group, distinct, keyvec, dist_arg, n);
+	else
+		sift_agg_group_merge_cells(f->group, keyvec, acc, n);
+	f->cells += cells;
+}
+
 void
 sift_two_fold_merge(TwoFold *f, const SiftAggSpec *spec, const AggAcc *acc, uint16 n, int distinct,
 					uint64 cells, TwoPartialRow read, void *arg)

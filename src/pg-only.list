@@ -592,7 +592,10 @@ col/f2/agg/unnest/two_stream_outer.c
 col/f2/agg/unnest/two_stream_outer.h
 col/f2/agg/unnest/two_stream_par.c
 col/f2/agg/unnest/two_stream_par.h
+col/f2/agg/unnest/two_stream_par_fold.c
+col/f2/agg/unnest/two_stream_par_int.h
 col/f2/agg/unnest/two_stream_plan.c
+col/f2/agg/unnest/two_stream_spine.c
 col/f2/agg/unnest/where.c
 col/f2/agg/unnest/xtest.c
 col/f2/agg/validation.bounds.def

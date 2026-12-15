@@ -101,23 +101,35 @@ sift_f2_unnest_dict_elem_keep(UnRun *u, const SiftF2ExtBatch *b, const SiftVec *
 }
 
 static uint32
-resolve_todo(UnRun *u, UnDictMap *dm, uint32 m)
+resolve_todo(UnRun *u, UnDictMap *dm, uint32 m, bool *elem0_all_valid)
 {
 	const uint32 n = dm->dict->n;
+	uint64	   *e0_valid = u->eused[0] ? u->em.out_valid[u->ncols] : NULL;
+	bool		all_valid = true;
 	uint32		ntodo = 0;
 
+	if (e0_valid != NULL)
+		memset(e0_valid, 0, SIFT_VEC_WORDS * sizeof(uint64));
 	for (uint32 i = 0; i < m; i++)
 	{
 		const uint32 e = u->eidx[i];
 		const uint32 code = (e != SIFT_GATHER_NONE && udm_bit_at(dm->valid0, e)) ? dm->codes[e] : n;
 
 		dm->codes_out[i] = code;
+		if (code < n)
+		{
+			if (e0_valid != NULL)
+				e0_valid[i >> 6] |= UINT64CONST(1) << (i & 63);
+		}
+		else
+			all_valid = false;
 		if (!dm->seen[code])
 		{
 			dm->seen[code] = 1;
 			dm->todo[ntodo++] = code;
 		}
 	}
+	*elem0_all_valid = all_valid;
 	if (ntodo == 0)
 		return 0;
 	for (int k = 0; k < u->spec->nderive; k++)
@@ -204,12 +216,28 @@ attr_int_at(const SiftVec *v, uint32 r)
 	return ((const int64 *) v->data)[r];
 }
 
+static void
+bind_elem0_dict(UnRun *u, UnDictMap *dm, const SiftVec *elem0, uint32 m, bool all_valid)
+{
+	const int	slot0 = u->ncols;
+
+	*u->em.out[slot0] = (SiftVec) {
+		.data = dm->codes_out,
+		.valid = all_valid ? NULL : u->em.out_valid[slot0],
+		.len = (uint16) m,
+		.all_valid = all_valid,
+		.dense = true,
+		.type = SVEC_DICT32,
+		.dict = elem0->dict
+	};
+}
+
 static bool
-resolve_2key_matches(UnRun *u, UnDictMap *dm, int d, uint32 m, uint32 *match_out)
+resolve_2key_matches(UnRun *u, UnDictMap *dm, const SiftVec *fact, int d, uint32 m, uint32 *match_out)
 {
 	UnDictDim  *dd = &dm->dims[d];
 	const SiftStarDim *dim = u->pipe->dim[d];
-	const SiftVec *av = u->em.out[dd->attr_slot];
+	const SiftVec *av = &fact[dd->attr_slot];
 	const uint32 n = dm->dict->n;
 	uint16		miss_row[SIFT_VEC_LEN];
 	uint16		miss_uid[SIFT_VEC_LEN];
@@ -225,8 +253,9 @@ resolve_2key_matches(UnRun *u, UnDictMap *dm, int d, uint32 m, uint32 *match_out
 	Assert(m <= SIFT_VEC_LEN);
 	for (uint32 i = 0; i < m; i++)
 	{
+		const uint32 pr = u->pidx[i];
 		const uint32 code = dm->codes_out[i];
-		const bool	a_ok = av->all_valid || ((av->valid[i >> 6] >> (i & 63)) & 1);
+		const bool	a_ok = av->all_valid || ((av->valid[pr >> 6] >> (pr & 63)) & 1);
 		const bool	e_ok = dd->dim_kexpr != NULL ? (((dd->kexpr_valid[code >> 6] >> (code & 63)) & 1) != 0) : (code < n);
 		int64		aval;
 		uint32		hash;
@@ -237,7 +266,7 @@ resolve_2key_matches(UnRun *u, UnDictMap *dm, int d, uint32 m, uint32 *match_out
 			match_out[i] = 0;
 			continue;
 		}
-		aval = attr_int_at(av, i);
+		aval = attr_int_at(av, pr);
 		hash = (uint32) (mix64((uint64) aval) ^ mix64(code));
 		slot = hash & UDM_PAIR_HT_MASK;
 		for (;;)
@@ -360,6 +389,30 @@ resolve_2key_matches(UnRun *u, UnDictMap *dm, int d, uint32 m, uint32 *match_out
 	return has_multi;
 }
 
+static void
+gather_needed_fact(UnRun *u, const UnDictMap *dm, const SiftVec *fact, uint32 m)
+{
+	SiftBatchSel *bs = u->em.obs;
+
+	bs->n_raw = bs->n_active = (uint16) m;
+	bs->all_active = true;
+	bs->has_sel = false;
+	memset(bs->mask, 0, sizeof(bs->mask));
+	for (uint32 w = 0; w < m / 64; w++)
+		bs->mask[w] = ~UINT64CONST(0);
+	if (m % 64 != 0)
+		bs->mask[m / 64] = (UINT64CONST(1) << (m % 64)) - 1;
+	for (int i = 0; i < u->em.ncols; i++)
+	{
+		if (!dm->fact_need[i])
+			continue;
+		sift_vec_gather(u->em.out[i], u->em.out_valid[i], u->em.out_data[i], &fact[i], u->em.pidx, m);
+		sift_vec_gather_nan(u->em.out[i], u->em.out_nan[i], &fact[i], u->em.pidx, m);
+		if (u->em.nan_refused[i])
+			sift_agg_refuse_nan(u->em.out[i], bs);
+	}
+}
+
 bool
 sift_f2_unnest_dict_emit_pairs(UnRun *u, const SiftVec *fact, const SiftVec *elems, uint32 m)
 {
@@ -368,13 +421,19 @@ sift_f2_unnest_dict_emit_pairs(UnRun *u, const SiftVec *fact, const SiftVec *ele
 	uint32		pre_mask = u->parent_match_mask;
 	const uint32 *pre_match[SIFT_STAR_MAX_DIMS];
 	bool		any_multi = false;
+	bool		elem0_all_valid = true;
 
 	if (dm == NULL || !dm->batch_active || elems == NULL || elems[0].type != SVEC_DICT32)
 		return false;
-	resolve_todo(u, dm, m);
-	sift_un_emit_gather_fact(&u->em, fact, m);
+	resolve_todo(u, dm, m, &elem0_all_valid);
+	gather_needed_fact(u, dm, fact, m);
 	if (u->eused[0] && dm->need_elem0_sv)
-		gather_elem0_sv(u, dm, m);
+	{
+		if (elems[0].dict != NULL)
+			bind_elem0_dict(u, dm, &elems[0], m, elem0_all_valid);
+		else
+			gather_elem0_sv(u, dm, m);
+	}
 	for (int c = 1; c < u->nel; c++)
 		if (u->eused[c])
 			sift_vec_gather(u->em.out[u->ncols + c], u->em.out_valid[u->ncols + c], u->em.out_data[u->ncols + c], &elems[c], u->eidx, m);
@@ -407,6 +466,19 @@ sift_f2_unnest_dict_emit_pairs(UnRun *u, const SiftVec *fact, const SiftVec *ele
 		sift_un_emit_row_numbers(&u->em, m);
 	if (bs->n_active == 0)
 		return true;
+	if (dm->direct_sink && u->pipe->sink != NULL && pre_mask == 0 && dm->dim_mask == 0)
+	{
+		SiftAggPipe *p = u->pipe;
+		const int	nvec = sift_agg_spec_nvec(u->spec);
+
+		for (int k = 0; k < u->spec->nkeys; k++)
+			p->keyvec[k] = u->em.out[p->key_slot[k]];
+		for (int v = 0; v < nvec; v++)
+			p->argvec[v] = p->arg_slot[v] >= 0 ? u->em.out[p->arg_slot[v]] : NULL;
+		p->rows_out += bs->n_active;
+		p->sink(p->sink_arg, bs, p->keyvec, p->argvec);
+		return true;
+	}
 	for (uint32 pm = pre_mask; pm != 0; pm &= pm - 1)
 	{
 		const int	d = __builtin_ctz(pm);
@@ -434,9 +506,18 @@ sift_f2_unnest_dict_emit_pairs(UnRun *u, const SiftVec *fact, const SiftVec *ele
 			}
 		}
 		else
-			has_multi = resolve_2key_matches(u, dm, d, m, dd->match_buf);
+			has_multi = resolve_2key_matches(u, dm, fact, d, m, dd->match_buf);
 		if (has_multi)
+		{
+			if (!dd->dim_1key && !dm->fact_need[dd->attr_slot])
+			{
+				const int	as = dd->attr_slot;
+
+				sift_vec_gather(u->em.out[as], u->em.out_valid[as], u->em.out_data[as], &fact[as], u->em.pidx, m);
+				sift_vec_gather_nan(u->em.out[as], u->em.out_nan[as], &fact[as], u->em.pidx, m);
+			}
 			any_multi = true;
+		}
 		else
 		{
 			pre_mask |= UINT32_C(1) << d;
@@ -444,7 +525,12 @@ sift_f2_unnest_dict_emit_pairs(UnRun *u, const SiftVec *fact, const SiftVec *ele
 		}
 	}
 	if (any_multi && u->eused[0] && !dm->need_elem0_sv)
-		gather_elem0_sv(u, dm, m);
+	{
+		if (elems[0].dict != NULL)
+			bind_elem0_dict(u, dm, &elems[0], m, elem0_all_valid);
+		else
+			gather_elem0_sv(u, dm, m);
+	}
 	if (pre_mask != 0)
 		sift_agg_pipe_run_matched(u->pipe, u->em.out, bs, pre_mask, pre_match);
 	else

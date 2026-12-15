@@ -34,6 +34,11 @@ typedef struct StreamPlan
 	StreamArm *base;
 	int narms;
 	int nout;
+	int nroots;
+	int nchildren;
+	int8 rollup_parent[32];
+	uint8 roots[32];
+	uint8 children[32];
 	List *resid;
 	SiftClause filter[STREAM_MAX_AGGS];
 } StreamPlan;

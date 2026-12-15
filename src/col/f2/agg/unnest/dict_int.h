@@ -73,6 +73,8 @@ typedef struct UnDictMap
 	uint32		todo[SIFT_VEC_LEN];
 	bool		need_elem0_sv;
 	bool		any_drv;
+	bool		direct_sink;
+	bool	   *fact_need;
 	UnDictDrv	drv[SIFT_AGG_MAX_DERIVE];
 	uint32		dim_mask;		/* bit d set: dims[d].active (dictionary answers dimension d) */
 	UnDictDim	dims[SIFT_STAR_MAX_DIMS];

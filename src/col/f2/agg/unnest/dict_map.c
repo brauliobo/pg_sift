@@ -220,6 +220,61 @@ elem0_needed_outside_dict(const UnRun *u, const UnDictMap *dm)
 	return false;
 }
 
+static void
+init_fact_need(const UnRun *u, UnDictMap *dm)
+{
+	const SiftAggPipe *p = u->pipe;
+	const int	ncols = u->ncols;
+	bool	   *need = MemoryContextAllocZero(dm->cx, Max(ncols, 1) * sizeof(bool));
+
+	for (int i = 0; i < ncols; i++)
+		if (u->em.nan_refused[i])
+			need[i] = true;
+	for (int i = 0; i < u->spec->nkeys; i++)
+		if (p->key_slot[i] >= 0 && p->key_slot[i] < ncols)
+			need[p->key_slot[i]] = true;
+	for (int v = 0; v < sift_agg_spec_nvec(u->spec); v++)
+		if (p->arg_slot[v] >= 0 && p->arg_slot[v] < ncols)
+			need[p->arg_slot[v]] = true;
+	for (int k = 0; k < u->spec->nderive; k++)
+	{
+		if (dm->drv[k].active)
+			continue;
+		if (u->spec->derive[k].kind == SVD_PG_EXPR)
+		{
+			SiftAggPgItem it;
+
+			sift_agg_pgexpr_item(u->spec, &u->spec->derive[k], &it);
+			for (int c = 0; c < it.nin; c++)
+				if (u->em.pgslot[k][c] >= 0 && u->em.pgslot[k][c] < ncols)
+					need[u->em.pgslot[k][c]] = true;
+		}
+		else
+		{
+			for (int c = 0; c < u->em.arith[k].nin; c++)
+				if (u->em.arith[k].in[c] >= 0 && u->em.arith[k].in[c] < ncols)
+					need[u->em.arith[k].in[c]] = true;
+		}
+	}
+	for (int d = 0; d < u->x->ndims; d++)
+	{
+		if (!((dm->dim_mask >> d) & 1))
+			for (int k = 0; k < u->x->dim[d].nkeys; k++)
+				if (p->fslot[d][k] >= 0 && p->fslot[d][k] < ncols)
+					need[p->fslot[d][k]] = true;
+		if (u->x->on[d] != NIL)
+			for (int i = 0; i < u->x->nrcol; i++)
+				if (p->rslot[i] >= 0 && p->rslot[i] < ncols)
+					need[p->rslot[i]] = true;
+	}
+	if (u->x->resid != NIL || u->x->jexpr != NIL || u->x->series.lo != 0 || p->rows != NULL)
+		for (int i = 0; i < ncols; i++)
+			need[i] = true;
+	dm->fact_need = need;
+	dm->direct_sink = p->ndims == 0 && p->resid == NULL && p->njoined == 0 &&
+		p->series_lo == NULL && p->rows == NULL && p->semi_slot < 0;
+}
+
 void
 sift_f2_unnest_dict_open(UnRun *u)
 {
@@ -256,6 +311,7 @@ sift_f2_unnest_dict_open(UnRun *u)
 	}
 	(void) init_dim_mapping(u, dm);
 	dm->need_elem0_sv = elem0_needed_outside_dict(u, dm);
+	init_fact_need(u, dm);
 	u->dict_map = dm;
 }
 

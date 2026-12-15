@@ -872,6 +872,58 @@ bind_columns(StreamArm *arm, StreamPlan *plan)
 	return same_resid(arm, base, (Node *) common, (Node *) plan->resid);
 }
 
+static void
+build_rollup_dag(StreamPlan *plan)
+{
+	bool		placed[32] = {0};
+
+	plan->nroots = 0;
+	plan->nchildren = 0;
+	for (int a = 0; a < plan->narms; a++)
+	{
+		const uint32 ma = plan->arm[a].key_mask;
+		const uint32 na = plan->arm[a].notnull;
+		const int	ba = __builtin_popcount(ma);
+		int			best = -1;
+		int			best_bits = 64;
+
+		for (int p = 0; p < plan->narms; p++)
+		{
+			const uint32 mp = plan->arm[p].key_mask;
+			const uint32 np = plan->arm[p].notnull;
+			const uint32 extra_nn = na & ~np;
+			const int	bp = __builtin_popcount(mp);
+
+			if (p == a || (ma & mp) != ma || (np & na) != np || (extra_nn & mp) != extra_nn)
+				continue;
+			if (bp < ba || (bp == ba && p > a))
+				continue;
+			if (bp < best_bits)
+			{
+				best = p;
+				best_bits = bp;
+			}
+		}
+		plan->rollup_parent[a] = (int8) best;
+		if (best < 0)
+		{
+			plan->roots[plan->nroots++] = (uint8) a;
+			placed[a] = true;
+		}
+	}
+	while (plan->nroots + plan->nchildren < plan->narms)
+	{
+		for (int a = 0; a < plan->narms; a++)
+		{
+			if (!placed[a] && placed[plan->rollup_parent[a]])
+			{
+				plan->children[plan->nchildren++] = (uint8) a;
+				placed[a] = true;
+			}
+		}
+	}
+}
+
 bool
 sift_two_stream_bind(StreamPlan *plan)
 {
@@ -897,5 +949,6 @@ sift_two_stream_bind(StreamPlan *plan)
 		if (f > 0 && !sift_agg_clause_bind(CurrentMemoryContext, list_nth(base->filter, f - 1), base, &plan->filter[a]))
 			return false;
 	}
+	build_rollup_dag(plan);
 	return true;
 }

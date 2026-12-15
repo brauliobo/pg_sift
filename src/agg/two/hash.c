@@ -46,6 +46,7 @@ struct TwoHash
 	bool	   *null_safe;
 	int16	   *key_len;		/* of the spine's side of each key */
 	bool	   *key_byval;
+	Oid		   *spine_typid;
 	int16	   *cell_len;		/* of the cell's side of each key */
 	bool	   *cell_byval;
 	bool		left;
@@ -123,6 +124,7 @@ init_keys(TwoHash *h, List *cell_keys, List *spine_keys, List *ops, List *colls,
 	h->null_safe = palloc(h->nkeys * sizeof(bool));
 	h->key_len = palloc(h->nkeys * sizeof(int16));
 	h->key_byval = palloc(h->nkeys * sizeof(bool));
+	h->spine_typid = palloc(h->nkeys * sizeof(Oid));
 	h->cell_len = palloc(h->nkeys * sizeof(int16));
 	h->cell_byval = palloc(h->nkeys * sizeof(bool));
 	h->probe = palloc(h->nkeys * sizeof(Datum));
@@ -136,7 +138,8 @@ init_keys(TwoHash *h, List *cell_keys, List *spine_keys, List *ops, List *colls,
 
 		h->cell_key[k] = ExecInitExpr(list_nth(cell_keys, k), NULL);
 		h->spine_key[k] = ExecInitExpr(list_nth(spine_keys, k), NULL);
-		get_typlenbyval(exprType(list_nth(spine_keys, k)), &h->key_len[k], &h->key_byval[k]);
+		h->spine_typid[k] = exprType(list_nth(spine_keys, k));
+		get_typlenbyval(h->spine_typid[k], &h->key_len[k], &h->key_byval[k]);
 		get_typlenbyval(exprType(list_nth(cell_keys, k)), &h->cell_len[k], &h->cell_byval[k]);
 		fmgr_info(get_opcode(op), &h->eq[k]);
 		if (get_compatible_hash_operators(op, NULL, &rhs_eq))
@@ -739,6 +742,48 @@ sift_two_hash_unmatched(TwoHash *h)
 		if (!h->row[h->at].matched)
 			return ExecStoreMinimalTuple(h->row[h->at].tuple, h->slot, false);
 	return NULL;
+}
+
+int64
+sift_two_hash_nrows(const TwoHash *h)
+{
+	return h->nrows;
+}
+
+int
+sift_two_hash_nkeys(const TwoHash *h)
+{
+	return h->nkeys;
+}
+
+bool
+sift_two_hash_null_safe(const TwoHash *h, int k)
+{
+	return h->null_safe[k];
+}
+
+Oid
+sift_two_hash_spine_typid(const TwoHash *h, int k)
+{
+	return h->spine_typid[k];
+}
+
+TupleTableSlot *
+sift_two_hash_row_at(TwoHash *h, int64 idx, const Datum **keys_out, const bool **nulls_out)
+{
+	const HashRow *r = &h->row[idx];
+
+	if (keys_out != NULL)
+		*keys_out = r->key;
+	if (nulls_out != NULL)
+		*nulls_out = r->isnull;
+	return ExecStoreMinimalTuple(r->tuple, h->slot, false);
+}
+
+void
+sift_two_hash_mark_matched(TwoHash *h, int64 idx)
+{
+	h->row[idx].matched = true;
 }
 
 void
