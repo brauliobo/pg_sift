@@ -149,7 +149,7 @@ struct SiftPostingCursor
 	uint32		nwin;
 	const SiftTfCkpt *tf_ckpts;	/* Format 11: dense group TF checkpoints */
 	uint32		ntf_ckpts;
-	const SiftListRestart *list_restarts;	/* Format 11: LIST restart records */
+	const uint8 *list_restarts;	/* Format 11: LIST restart records (4-byte aligned, read via memcpy) */
 	uint32		nlist_restart;
 	const sift_grp *(*ls_seek) (sift_cur *, uint32_t);
 	const SiftBmw128 *bmw;		/* Format 2.1: 128-doc BMW headers (in-memory blob or loaded lazily for stream) */

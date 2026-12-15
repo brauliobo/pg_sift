@@ -218,7 +218,7 @@ post_attach(const SiftTermInfo *info, MemoryContext mcxt, const uint8 *blob, Sif
 			{
 				if (nlr * sizeof(SiftListRestart) > (uint64) (bend - p))
 					corrupt_blob(info);
-				c->list_restarts = (const SiftListRestart *) p;
+				c->list_restarts = p;
 				c->nlist_restart = (uint32) nlr;
 				p += nlr * sizeof(SiftListRestart);
 			}

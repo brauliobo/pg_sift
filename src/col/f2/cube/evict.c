@@ -234,7 +234,7 @@ sift_sbld_unspill(SiftScopeBuild *b, KeyAcc *k, const SiftScopeSection *sec,
 		NodeRec		node = sift_sbld_node_at(nodes, j);
 
 		if (node.first_arrival >= k->spill_arrival)
-			break;
+			continue;
 		CHECK_FOR_INTERRUPTS();
 		read_spill_node_days(sec, &node, &k->l2_days, k->excl != NULL ? &k->excl->days : NULL);
 		sift_sbld_time_cut(b, k, false);

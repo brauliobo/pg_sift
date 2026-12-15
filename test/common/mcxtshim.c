@@ -475,6 +475,14 @@ GetMemoryChunkSpace(void *p)
 	return c->space;
 }
 
+__attribute__((weak)) MemoryContext
+GetMemoryChunkContext(void *p)
+{
+	const Chunk *c = (Chunk *) p - 1;
+
+	return c->cx != NULL ? (MemoryContext) c->cx : CurrentMemoryContext;
+}
+
 __attribute__((weak)) Size
 MemoryContextMemAllocated(MemoryContext c, bool recurse)
 {

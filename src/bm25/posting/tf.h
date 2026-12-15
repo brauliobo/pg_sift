@@ -125,6 +125,15 @@ tf_ckpt_find_stream(SiftPostingCursor *c, uint32 gidx, SiftTfCkpt *out)
 	return false;
 }
 
+static inline SiftListRestart
+list_restart_at(const SiftPostingCursor *c, uint32 idx)
+{
+	SiftListRestart rec;
+
+	memcpy(&rec, c->list_restarts + (Size) idx * sizeof(rec), sizeof(rec));
+	return rec;
+}
+
 static void
 list_restart_read(SiftPostingCursor *c, uint32 idx, SiftListRestart *out)
 {
@@ -146,7 +155,11 @@ list_tf_seek(const SiftPostingCursor *c, uint32 r)
 		uint32		rr = (ri + 1) * SIFT_LIST_RESTART_STEP;
 
 		if (rr > pos.rank)
-			pos = (SiftTfPos) {rr, c->list_restarts[ri].nib_base, c->list_restarts[ri].esc_base};
+		{
+			SiftListRestart rec = list_restart_at(c, ri);
+
+			pos = (SiftTfPos) {rr, rec.nib_base, rec.esc_base};
+		}
 	}
 	if (r > pos.rank)
 	{
@@ -466,7 +479,7 @@ list_restart_seek(sift_cur *cur, uint32_t target)
 		{
 			uint32		mid = lo + (hi - lo) / 2;
 
-			if (c->list_restarts[mid].prev_key < tkey)
+			if (list_restart_at(c, mid).prev_key < tkey)
 				lo = mid + 1;
 			else
 				hi = mid;
@@ -478,12 +491,12 @@ list_restart_seek(sift_cur *cur, uint32_t target)
 
 			if (rr > cur->ls.i)
 			{
-				const SiftListRestart *rec = &c->list_restarts[r];
+				SiftListRestart rec = list_restart_at(c, r);
 
-				if (rec->codec_off > c->info.codec_len)
+				if (rec.codec_off > c->info.codec_len)
 					corrupt_blob(&c->info);
-				cur->ls.p = c->blob + rec->codec_off;
-				cur->ls.prev = rec->prev_key;
+				cur->ls.p = c->blob + rec.codec_off;
+				cur->ls.prev = rec.prev_key;
 				cur->ls.i = cur->ls.bi = cur->ls.cstart = rr;
 				cur->ls.bn = cur->ls.ck = cur->ls.cb.cnt = 0;
 			}
@@ -739,17 +752,21 @@ sift_post_check(SiftPostingCursor *c)
 	}
 	if (!c->gs && c->nlist_restart > 0)
 	{
+		SiftListRestart prev = {0};
+
 		for (uint32 ri = 0; ri < c->nlist_restart; ri++)
 		{
+			SiftListRestart rec = list_restart_at(c, ri);
 			uint32		rr = (ri + 1) * SIFT_LIST_RESTART_STEP;
 			uint32		cn = (info->flags & SIFT_TERM_ALL_TF1) ? 0 : l1_count(c->l1, 0, rr);
 			uint32		ce = (info->flags & SIFT_TERM_ALL_TF1) ? 0 : escapes_from(c->nib, 0, cn);
 
-			if (c->list_restarts[ri].codec_off >= info->codec_len ||
-				(ri > 0 && c->list_restarts[ri].codec_off <= c->list_restarts[ri - 1].codec_off) ||
-				(ri > 0 && c->list_restarts[ri].prev_key <= c->list_restarts[ri - 1].prev_key) ||
-				c->list_restarts[ri].nib_base != cn || c->list_restarts[ri].esc_base != ce)
+			if (rec.codec_off >= info->codec_len ||
+				(ri > 0 && rec.codec_off <= prev.codec_off) ||
+				(ri > 0 && rec.prev_key <= prev.prev_key) ||
+				rec.nib_base != cn || rec.esc_base != ce)
 				corrupt_blob(info);
+			prev = rec;
 		}
 	}
 	if (!(info->flags & SIFT_TERM_ALL_TF1) &&

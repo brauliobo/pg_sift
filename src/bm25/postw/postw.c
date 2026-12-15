@@ -452,7 +452,7 @@ count_groups(const SiftPostingWriter *w, uint32 n, uint32 *ng, uint32 *nrows, ui
 
 /* Encode a LIST codec blob and emit Format 11 SiftListRestart records every 8 Elias-Fano blocks */
 static uint64
-encode_list_restarts(const SiftPostingWriter *w, uint32 n, uint8 *out, SiftListRestart *restarts)
+encode_list_restarts(const SiftPostingWriter *w, uint32 n, uint8 *out, uint8 *restarts)
 {
 	sift_list_enc e;
 	uint32		maxoff = 1,
@@ -470,7 +470,11 @@ encode_list_restarts(const SiftPostingWriter *w, uint32 n, uint8 *out, SiftListR
 		uint32		k = Min(n - i, SIFT_LIST_BLOCK);
 
 		if (b > 0 && b % SIFT_LIST_RESTART_BLOCKS == 0)
-			restarts[ri++] = (SiftListRestart) {.codec_off = off,.prev_key = e.prev,.nib_base = nib,.esc_base = esc};
+		{
+			SiftListRestart r = {.codec_off = off,.prev_key = e.prev,.nib_base = nib,.esc_base = esc};
+
+			memcpy(restarts + (Size) ri++ * sizeof(r), &r, sizeof(r));
+		}
 		off += sift_list_block(&e, w->keys + i, k, out + off);
 		for (uint32 j = 0; j < k; j++)
 			if (w->tf[i + j] > 1)
@@ -587,7 +591,7 @@ postw_encode(SiftPostingWriter *w, SiftTermInfo *info)
 		check_blob_size(w, total);
 		out = postw_out_buf(w, total);
 		if (nlr > 0)
-			SIFT_INVARIANT(encode_list_restarts(w, n, out, (SiftListRestart *) (out + ALIGN4(clen))) == clen, "sift: codec size mismatch");
+			SIFT_INVARIANT(encode_list_restarts(w, n, out, out + ALIGN4(clen)) == clen, "sift: codec size mismatch");
 		else
 			SIFT_INVARIANT(sift_encode(w->keys, NULL, NULL, n, &opts, out) == clen, "sift: codec size mismatch");
 		if (side)
