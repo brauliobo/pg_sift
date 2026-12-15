@@ -141,7 +141,7 @@ setup_pipe(UnRun *u, SiftAggGroup *g, const SiftAggStarRun *star)
 {
 	SiftUnColumn *cols = palloc(u->ncols * sizeof(SiftUnColumn));
 	const SiftUnLayout layout = {.cols = cols,.etype = u->st[0].etype,
-		.ndims = u->x->ndims,.index = sift_f1_unnest_col_index,.arg = u};
+		.ndims = u->x->elem.semi ? u->x->ndims : u->x->nmain,.index = sift_f1_unnest_col_index,.arg = u};
 
 	for (int i = 0; i < u->ncols; i++)
 		cols[i] = (SiftUnColumn) {.type = col_vec_type(&u->cols[i]),
