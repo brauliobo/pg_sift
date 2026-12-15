@@ -188,7 +188,6 @@ sift_stream_flush_granule(SiftPartStreamWriter *w)
 	}
 	gi = (SiftGranuleIn) {
 		.nrows = cnt,.ncols = nc,.tid = rb->tid,.cols = w->gcols,
-		.f8_codec = w->shared != NULL ? w->shared->f8_codec : NULL,
 		.row_base = w->total_rows,.compress_alg = w->f->spec.compress_alg,.tier = w->tier,
 		.dicts = w->shared != NULL ? (const SiftDictEnc *const *) w->shared->dicts : NULL,
 		.part_fsst = w->shared != NULL ? (const SiftFsst *const *) w->shared->codecs->fsst : NULL,
@@ -201,58 +200,8 @@ sift_stream_flush_granule(SiftPartStreamWriter *w)
 		MemoryContext g_old = MemoryContextSwitchTo(w->granule_cx);
 		int			nchunks = nc + 1;
 
-		PG_TRY();
-		{
-			for (int c = 0; c < nchunks; c++)
-			{
-				SiftColCodecPlan *cp = &w->codec_plans[c == 0 ? nc : c - 1];
-				bool		probe = cp->probe_count < 2 || cp->granules_since_probe >= 128;
-				int			nv = c == 0 ? cnt : (w->gcols[c - 1].group1 > 0 ? (int) w->gcols[w->gcols[c - 1].group1 - 1].eoff[cnt] : cnt);
-				bool		use_cc = c > 0 && (w->gcols[c - 1].kind == SIFT_CELL_INT || (gi.dicts != NULL && gi.dicts[c - 1] != NULL));
-				bool		use_str = c > 0 && w->gcols[c - 1].kind == SIFT_CELL_STR && (gi.dicts == NULL || gi.dicts[c - 1] == NULL);
-
-				if (c == 0)
-					sift_tid_plan_begin(probe ? 0 : cp->tid_mode, cp->tid_off_guessed);
-				else if (use_cc)
-					sift_cc_plan_begin(probe ? 0 : cp->int_outer_mode, probe ? 0 : cp->int_leaf_mode);
-				else if (use_str)
-					sift_str_plan_begin(probe ? 0 : cp->str_mode);
-
-				sift_granule_chunk_put_buf(&w->chunk_bodies[c], &w->chunk_refs[c], &gi, c);
-
-				if (c == 0)
-					sift_tid_plan_end(&cp->tid_mode, &cp->tid_off_guessed);
-				else if (use_cc)
-					sift_cc_plan_end(&cp->int_outer_mode, &cp->int_leaf_mode);
-				else if (use_str)
-					sift_str_plan_end(&cp->str_mode);
-
-				{
-					float		bpr = nv > 0 ? (float) w->chunk_bodies[c].len / (float) nv : 0.0f;
-
-					if (probe)
-					{
-						cp->baseline_bpr = bpr;
-						cp->granules_since_probe = 0;
-						cp->probe_count++;
-					}
-					else
-					{
-						cp->granules_since_probe++;
-						if (cp->baseline_bpr > 0.5f && bpr > cp->baseline_bpr * 1.15f)
-							cp->granules_since_probe = 128;
-					}
-				}
-			}
-		}
-		PG_CATCH();
-		{
-			sift_tid_plan_end(NULL, NULL);
-			sift_cc_plan_end(NULL, NULL);
-			sift_str_plan_end(NULL);
-			PG_RE_THROW();
-		}
-		PG_END_TRY();
+		for (int c = 0; c < nchunks; c++)
+			sift_granule_chunk_put_buf(&w->chunk_bodies[c], &w->chunk_refs[c], &gi, c);
 		sift_part_buf_reset(&w->granule_enc);
 		w->dir[g] = sift_granule_assemble_buf(&w->granule_enc, &gi, w->chunk_bodies, w->chunk_refs);
 		MemoryContextSwitchTo(g_old);
@@ -487,7 +436,6 @@ sift_part_stream_begin(SiftF2Build *bs, int part_idx, const SiftBuildSharedCodec
 	w->chunk_bodies = palloc0((Size) (nc + 1) * sizeof(SiftPartBuf));
 	w->chunk_refs = palloc0((Size) (nc + 1) * sizeof(SiftChunkRef));
 	w->gcols = palloc0((Size) nc * sizeof(SiftColIn));
-	w->codec_plans = palloc0((Size) (nc + 1) * sizeof(SiftColCodecPlan));
 	w->dcodes = palloc0((Size) nc * sizeof(SiftPartBuf));
 	w->dict_seen = palloc0((Size) nc * sizeof(uint64 *));
 	for (int c = 0; c <= nc; c++)

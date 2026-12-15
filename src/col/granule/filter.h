@@ -81,14 +81,20 @@ typedef struct SiftFsstChunk
 	const uint8 *coded;			/* the coded strings, one after the other */
 	uint32		coded_bytes;
 	uint32		raw_bytes;		/* what they decode to */
-	int64	   *clen;			/* NULL until sift_fsst_chunk_offsets */
+	int64	   *clen;			/* NULL until sift_fsst_chunk_offsets / _for */
 	uint32	   *off;			/* nn + 1 */
 	const uint32 *checkpoint;
+	uint64		frame_ready;	/* bit fr set: checkpoint frame fr's clen/off are decoded */
+	bool		all_offsets;	/* true when all nn offsets were decoded */
 } SiftFsstChunk;
 
 extern bool sift_fsst_chunk_open(const SiftChunk *c, SiftFsstChunk *f);
 extern void sift_fsst_chunk_offsets(SiftFsstChunk *f, uint32 nn);
+extern void sift_fsst_chunk_offsets_for(SiftFsstChunk *f, uint32 nn, const uint64 *probe);
 extern void sift_fsst_chunk_close(SiftFsstChunk *f);
+#ifdef SIFT_TESTING
+extern uint64 sift_test_fsst_len_decoded;
+#endif
 
 typedef struct SiftCfiltPred
 {

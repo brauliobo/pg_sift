@@ -490,3 +490,10 @@ CREATE FUNCTION sift._test_exec_dict_stats(reset bool DEFAULT false, OUT code_u3
 	OUT code_i64_temps int8, OUT str_view_allocs int8, OUT group_batches int8,
 	OUT dist_batches int8, OUT shared_batches int8) RETURNS record
 	AS 'MODULE_PATHNAME', 'sift_test_exec_dict_stats' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_f2_fsst_len_decoded(reset bool DEFAULT false) RETURNS int8
+	AS 'MODULE_PATHNAME', 'sift_test_f2_fsst_len_decoded' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_f2_zstd_dict_count(rel regclass) RETURNS int4
+	AS 'MODULE_PATHNAME', 'sift_test_f2_zstd_dict_count' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_f2_col_codec_stats(rel regclass, OUT col int4, OUT enc text, OUT chunks int4,
+	OUT bytes int8, OUT nrows int8) RETURNS SETOF record
+	AS 'MODULE_PATHNAME', 'sift_test_f2_col_codec_stats' LANGUAGE C STRICT;

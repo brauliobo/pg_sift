@@ -549,34 +549,6 @@ indexed_table(Relation rel, const SiftRows *rows)
 	return rows->ncol_ids > 0 && rel->rd_rel->relkind != RELKIND_INDEX && rel->rd_rel->relhasindex;
 }
 
-static uint8 *
-sample_f8_codecs(const SiftRows *rows, const int *gstart, int ng, SiftCompressTier tier)
-{
-	uint8	   *codec;
-
-	if (ng < 3)
-		return NULL;
-	codec = palloc0(Max(rows->ncols, 1));
-	for (int c = 0; c < rows->ncols; c++)
-	{
-		const SiftColIn *col = &rows->cols[c];
-		const uint32 *eoff = col->group1 > 0 ? rows->cols[col->group1 - 1].eoff : NULL;
-		int			n0 = eoff != NULL ? (int) (eoff[gstart[1]] - eoff[0]) : gstart[1];
-		int			last_from = eoff != NULL ? (int) eoff[gstart[ng - 1]] : gstart[ng - 1];
-		int			last_n = eoff != NULL ? (int) (eoff[gstart[ng]] - eoff[gstart[ng - 1]]) : (gstart[ng] - gstart[ng - 1]);
-		SiftColIn	last;
-		uint8		first;
-
-		if (col->kind != SIFT_CELL_F8)
-			continue;
-		first = sift_granule_sample_f8(col, n0, tier, rows->compress_alg);
-		last = sift_colin_slice(col, last_from);
-		if (first != 0 && first == sift_granule_sample_f8(&last, last_n, tier, rows->compress_alg))
-			codec[c] = first;
-	}
-	return codec;
-}
-
 static bool
 source_granules_match(const SiftRows *rows, const int *start, int ng)
 {
@@ -652,7 +624,6 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 	int			npromo = 0;
 	SiftPartCodecs *codecs = NULL;
 	MemoryContext granule_cx;
-	const uint8 *f8_codec;
 
 	if (n < 1)
 		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("sift: a part holds at least one row")));
@@ -665,7 +636,6 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 	}
 	gstart[ng] = n;
 	summarize = level > 0 && !(rows->defer_preagg && ng < 16);
-	f8_codec = sample_f8_codecs(rows, gstart, ng, tier);
 	/* check-memory: allow one entry per granule of the part */
 	dir = MemoryContextAllocHuge(CurrentMemoryContext, (Size) Max(ng, 1) * sizeof(SiftGranuleDesc));
 	/* check-memory: allow one entry per granule of the part */
@@ -705,7 +675,7 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 		int			from = gstart[g],
 					cnt = gstart[g + 1] - from;
 		uint64		gran_len;
-		SiftGranuleIn gi = {.nrows = cnt,.ncols = nc,.tid = rows->tid + from,.cols = gcols,.f8_codec = f8_codec,.row_base = from,.compress_alg = rows->compress_alg,.tier = tier,
+		SiftGranuleIn gi = {.nrows = cnt,.ncols = nc,.tid = rows->tid + from,.cols = gcols,.row_base = from,.compress_alg = rows->compress_alg,.tier = tier,
 			.dicts = (const SiftDictEnc *const *) dicts,.part_fsst = codecs != NULL ? (const SiftFsst *const *) codecs->fsst : NULL,.part_cdict = codecs != NULL ? codecs->cdict : NULL,
 			.framed = rows->ncol_ids > 0 && SIFT_TIER_IS_COLD(tier)};
 

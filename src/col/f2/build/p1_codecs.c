@@ -380,7 +380,7 @@ cdict_in(MemoryContext cx, const void *raw, size_t len, MemoryContextCallback **
 }
 
 static void
-build_str_codec(SiftBuildSharedCodecs *sc, const MergeColState *m, int c, SiftCompressTier tier, int compress_alg)
+build_str_codec(SiftBuildSharedCodecs *sc, const MergeColState *m, int c, SiftCompressTier tier, int compress_alg, bool framed)
 {
 	SiftPartCodecs *pc = sc->codecs;
 	uint64		avg_len;
@@ -421,7 +421,8 @@ build_str_codec(SiftBuildSharedCodecs *sc, const MergeColState *m, int c, SiftCo
 			pfree(table.data);
 		}
 	}
-	if (tier == SIFT_TIER_COLD_L2 && compress_alg >= 0 && compress_alg != SIFT_CC_ALG_LZ4 &&
+	/* Framed string chunks cannot consume part-level Zstd dicts. */
+	if (tier == SIFT_TIER_COLD_L2 && !framed && compress_alg >= 0 && compress_alg != SIFT_CC_ALG_LZ4 &&
 		sift_colz_available(SIFT_CC_ALG_ZSTD) && m->total_str_bytes >= 32768)
 	{
 		uint32		dict_cap = (uint32) Min((uint64) sift_limit(zstd_dict_bytes, SIFT_ZSTD_DICT_MAX_BYTES), Max((uint64) SIFT_ZSTD_DICT_MIN_BYTES, m->total_str_bytes / 16));
@@ -619,7 +620,6 @@ sift_p1_build_shared_codecs(const SiftF2Rel *f, SiftCompressTier tier,
 	sc->codecs->cdict = palloc0((Size) nc * sizeof(void *));
 	sc->codecs->raw = palloc0((Size) nc * sizeof(uint8 *));
 	sc->codecs->rawlen = palloc0((Size) nc * sizeof(uint32));
-	sc->f8_codec = palloc0((Size) nc);
 	sc->int_card = palloc0((Size) nc);
 	sc->total_rows = total_rows;
 	sc->non_null = palloc0((Size) nc * sizeof(uint64));
@@ -665,13 +665,7 @@ sift_p1_build_shared_codecs(const SiftF2Rel *f, SiftCompressTier tier,
 			build_dict_lookup(sc->dicts[c], &sc->dict_hash[c]);
 		if (m->kind == SIFT_CELL_STR && sc->dicts[c] == NULL && sc->promos[c].kind == SIFT_PROMO_NONE &&
 			(m->hint == SIFT_CHINT_AUTO || m->astext))
-			build_str_codec(sc, m, c, tier, f->spec.compress_alg);
-		if (m->kind == SIFT_CELL_F8 && m->n_f8 >= 8)
-		{
-			SiftColIn	fcol = {.kind = SIFT_CELL_F8,.f = m->f8};
-
-			sc->f8_codec[c] = sift_granule_sample_f8(&fcol, (int) m->n_f8, tier, f->spec.compress_alg);
-		}
+			build_str_codec(sc, m, c, tier, f->spec.compress_alg, f->spec.ncol_ids > 0 && SIFT_TIER_IS_COLD(tier));
 		if (c < 64 && m->group1 == 0 && !m->astext &&
 			(m->kind == SIFT_CELL_INT || (m->kind == SIFT_CELL_STR && (m->hint == SIFT_CHINT_AUTO || m->hint == SIFT_CHINT_UUID))))
 		{
@@ -733,7 +727,6 @@ sift_shared_codecs_serialize(const SiftBuildSharedCodecs *sc, Size *out_len)
 	appendStringInfoChar(&buf, (char) sc->has_dictsec);
 	sift_p1_sb_put_u64(&buf, sc->point_dir_colmask);
 	sift_p1_sb_put_u64(&buf, sc->skip_colmask);
-	appendBinaryStringInfo(&buf, (const char *) sc->f8_codec, Max(sc->ncols, 1));
 	appendBinaryStringInfo(&buf, (const char *) sc->int_card, Max(sc->ncols, 1));
 	appendBinaryStringInfo(&buf, (const char *) sc->promos, (int) (Max(sc->ncols, 1) * sizeof(SiftColPromo)));
 	if (sc->has_preagg_plan)
@@ -795,10 +788,8 @@ sift_shared_codecs_deserialize(const SiftF2Rel *f, const void *blob, Size len)
 	sift_p1_rd_bytes(&p, end, &sc->has_dictsec, 1);
 	sc->point_dir_colmask = sift_p1_rd_u64(&p, end);
 	sc->skip_colmask = sift_p1_rd_u64(&p, end);
-	sc->f8_codec = palloc(nalloc);
 	sc->int_card = palloc(nalloc);
 	sc->promos = palloc((Size) nalloc * sizeof(SiftColPromo));
-	sift_p1_rd_bytes(&p, end, sc->f8_codec, nalloc);
 	sift_p1_rd_bytes(&p, end, sc->int_card, nalloc);
 	sift_p1_rd_bytes(&p, end, sc->promos, (Size) nalloc * sizeof(SiftColPromo));
 	if (sc->has_preagg_plan)

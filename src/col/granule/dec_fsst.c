@@ -5,6 +5,10 @@
 #include "col/granule/int.h"
 #include "core/span.h"
 
+#ifdef SIFT_TESTING
+uint64		sift_test_fsst_len_decoded = 0;
+#endif
+
 static bool
 chunk_open(const SiftChunk *c, SiftFsstChunk *f)
 {
@@ -81,11 +85,16 @@ sift_fsst_chunk_open(const SiftChunk *c, SiftFsstChunk *f)
 void
 sift_fsst_chunk_offsets(SiftFsstChunk *f, uint32 nn)
 {
-	if (f->off != NULL)
+	if (f->all_offsets)
 		return;
-	f->clen = sift_alloc(sizeof(int64) * ((size_t) nn + SIFT_COL_PAD / 8));
-	f->off = sift_alloc(sizeof(uint32) * ((size_t) nn + 1));
+	if (f->clen == NULL)
+		f->clen = sift_alloc(sizeof(int64) * ((size_t) nn + SIFT_COL_PAD / 8));
+	if (f->off == NULL)
+		f->off = sift_alloc(sizeof(uint32) * ((size_t) nn + 1));
 	sift_cc_decode(f->lens, f->clen);
+#ifdef SIFT_TESTING
+	sift_test_fsst_len_decoded += nn;
+#endif
 	f->off[0] = 0;
 	for (uint32 k = 0; k < nn; k++)
 	{
@@ -95,6 +104,81 @@ sift_fsst_chunk_offsets(SiftFsstChunk *f, uint32 nn)
 	}
 	if (f->off[nn] != f->coded_bytes)
 		SIFT_FAIL_CORRUPT("sift: the coded string lengths do not match their chunk");
+	f->all_offsets = true;
+}
+
+/* Decode only the 256-row checkpoint frames touched by probe; fall back to full decode when dense or without checkpoints */
+void
+sift_fsst_chunk_offsets_for(SiftFsstChunk *f, uint32 nn, const uint64 *probe)
+{
+	uint32		nframes,
+				words,
+				touched = 0;
+	uint64		need = 0;
+
+	if (f->all_offsets || nn == 0)
+		return;
+	if (f->checkpoint == NULL || probe == NULL)
+	{
+		sift_fsst_chunk_offsets(f, nn);
+		return;
+	}
+	nframes = (nn + SIFT_FSST_CHECKPOINT_ROWS - 1) / SIFT_FSST_CHECKPOINT_ROWS;
+	words = (nn + 63) / 64;
+	if (nframes > 64)
+	{
+		sift_fsst_chunk_offsets(f, nn);
+		return;
+	}
+	for (uint32 fr = 0; fr < nframes; fr++)
+	{
+		uint32		w0 = fr * (SIFT_FSST_CHECKPOINT_ROWS / 64),
+					w1 = Min(w0 + (SIFT_FSST_CHECKPOINT_ROWS / 64), words);
+		uint64		any = 0;
+
+		for (uint32 w = w0; w < w1; w++)
+			any |= probe[w];
+		if (any != 0 && !((f->frame_ready >> fr) & 1))
+		{
+			need |= UINT64CONST(1) << fr;
+			touched++;
+		}
+	}
+	if (need == 0)
+		return;
+	if (touched * 2 >= nframes)
+	{
+		sift_fsst_chunk_offsets(f, nn);
+		return;
+	}
+	if (f->clen == NULL)
+		f->clen = sift_alloc(sizeof(int64) * ((size_t) nn + SIFT_COL_PAD / 8));
+	if (f->off == NULL)
+		f->off = sift_alloc(sizeof(uint32) * ((size_t) nn + 1));
+	for (uint64 bits = need; bits != 0; bits &= bits - 1)
+	{
+		uint32		fr = (uint32) __builtin_ctzll(bits);
+		uint32		base = fr * SIFT_FSST_CHECKPOINT_ROWS;
+		uint32		cnt = Min((uint32) SIFT_FSST_CHECKPOINT_ROWS, nn - base);
+		uint32		end_off = fr + 1 < nframes ? f->checkpoint[fr + 1] : f->coded_bytes;
+
+		sift_cc_decode_range(f->lens, base, cnt, f->clen + base);
+#ifdef SIFT_TESTING
+		sift_test_fsst_len_decoded += cnt;
+#endif
+		f->off[base] = fr == 0 ? 0 : f->checkpoint[fr];
+		for (uint32 j = 0; j < cnt; j++)
+		{
+			uint32		k = base + j;
+
+			if (f->clen[k] < 0 || (uint64) f->clen[k] > f->coded_bytes - f->off[k])
+				SIFT_FAIL_CORRUPT("sift: a coded string is past the end of its chunk");
+			f->off[k + 1] = f->off[k] + (uint32) f->clen[k];
+		}
+		if (f->off[base + cnt] != end_off)
+			SIFT_FAIL_CORRUPT("sift: the coded string lengths do not match their checkpoint");
+		f->frame_ready |= UINT64CONST(1) << fr;
+	}
 }
 
 void
@@ -117,6 +201,9 @@ checkpoint_offsets(const SiftFsstChunk *f, uint32 base, uint32 n, uint32 *off)
 
 	off[0] = frame == 0 ? 0 : f->checkpoint[frame];
 	sift_cc_decode_range(f->lens, base, n, len);
+#ifdef SIFT_TESTING
+	sift_test_fsst_len_decoded += n;
+#endif
 	for (uint32 j = 0; j < n; j++)
 	{
 		if (len[j] < 0 || (uint64) len[j] > f->coded_bytes - off[j])

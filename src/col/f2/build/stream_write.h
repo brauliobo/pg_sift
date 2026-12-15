@@ -17,19 +17,6 @@ sift_epoch_stream_target(Size budget)
 	return Min((Size) SIFT_STREAM_STAGE_BYTES, budget / 4);
 }
 
-/* Learned codec plan per column (and _tid) within one partition */
-typedef struct SiftColCodecPlan
-{
-	uint8		probe_count;
-	uint8		int_leaf_mode;
-	uint8		int_outer_mode;
-	uint8		str_mode;
-	uint8		tid_mode;
-	uint8		tid_off_guessed;
-	uint16		granules_since_probe;
-	float		baseline_bpr;
-} SiftColCodecPlan;
-
 typedef struct SiftPartStreamWriter SiftPartStreamWriter;
 
 extern SiftPartStreamWriter *sift_part_stream_begin(SiftF2Build *bs, int part_idx,
@@ -50,13 +37,5 @@ extern uint64 sift_f2_build_part_id(const SiftF2Build *bs, int range);
 extern Size sift_f2_build_worker_budget(const SiftF2Build *bs);
 extern void sift_f2_build_note_tiny(SiftF2Build *bs, bool tiny);
 extern void sift_build_rowbuf_reset(SiftRowBuf *rb);
-
-/* Adaptive codec plan hooks implemented in codec/write.c, granule/tid.c, granule/enc_str.c */
-extern void sift_cc_plan_begin(uint8 outer_mode, uint8 leaf_mode);
-extern void sift_cc_plan_end(uint8 *outer_out, uint8 *leaf_out);
-extern void sift_tid_plan_begin(uint8 mode, uint8 guessed);
-extern void sift_tid_plan_end(uint8 *mode_out, uint8 *guessed_out);
-extern void sift_str_plan_begin(uint8 mode);
-extern void sift_str_plan_end(uint8 *mode_out);
 
 #endif							/* SIFT_F2_BUILD_STREAM_WRITE_H */

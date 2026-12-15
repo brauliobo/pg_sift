@@ -332,7 +332,8 @@ sift_part_codecs_train(const SiftRows *rows, SiftCompressTier tier, SiftDictEnc 
 			pc->raw[c] = (uint8 *) table.data;
 			pc->rawlen[c] = table.len;
 		}
-		if (tier == SIFT_TIER_COLD_L2 && rows->compress_alg >= 0 && rows->compress_alg != SIFT_CC_ALG_LZ4 && sift_colz_available(SIFT_CC_ALG_ZSTD) && ng >= 2 &&
+		/* Framed string chunks (sift_table cold parts) cannot consume part-level Zstd dicts. */
+		if (tier == SIFT_TIER_COLD_L2 && rows->ncol_ids == 0 && rows->compress_alg >= 0 && rows->compress_alg != SIFT_CC_ALG_LZ4 && sift_colz_available(SIFT_CC_ALG_ZSTD) && ng >= 2 &&
 			sm.total_bytes >= SIFT_CODEC_ZSTD_MIN_BYTES)
 		{
 			uint8	   *raw = NULL;

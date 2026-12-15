@@ -292,28 +292,14 @@ sift_chunk_put_int(StringInfo s, const SiftColIn *col, int n, int nn, SiftChunkR
 	sift_free(vals);
 }
 
-static const double f8_p10[16] = {1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15};
-static const int64 f8_p10i[16] = {1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000, 1000000000, INT64CONST(10000000000), INT64CONST(100000000000),
-								  INT64CONST(1000000000000), INT64CONST(10000000000000), INT64CONST(100000000000000), INT64CONST(1000000000000000)};
-
-#define SIFT_ALP_SWEET			6755399441055744.0
-#define SIFT_ALP_FAST_MAX		2.0e15
-#define SIFT_F8_SAMPLE			64
-#define SIFT_F8_BSS_SAMPLE		256
+#define SIFT_F8_SAMPLE_WINS		4
+#define SIFT_F8_SAMPLE_WIN		32
+#define SIFT_F8_SAMPLE			(SIFT_F8_SAMPLE_WINS * SIFT_F8_SAMPLE_WIN)
+#define SIFT_F8_BSS_WIN			64
+#define SIFT_F8_BSS_SAMPLE		(SIFT_F8_SAMPLE_WINS * SIFT_F8_BSS_WIN)
 #define SIFT_F8_BSS_FRAME		18
 
 static int	wrap_alg(const SiftChunkOpts *opt);
-
-/* The nearest integer of x (ties to even) for |x| < SIFT_ALP_FAST_MAX: the sum with 2^51 + 2^52 leaves the integer in the low bits of the double */
-static inline int64
-alp_fast_round(double x)
-{
-	volatile double d = x + SIFT_ALP_SWEET;
-	uint64		u;
-
-	memcpy(&u, (const void *) &d, 8);
-	return (int64) (u - UINT64CONST(0x4338000000000000));
-}
 
 typedef enum F8Pick
 {
@@ -330,75 +316,6 @@ typedef struct F8Plan
 	uint8		tz;
 	uint64		raw_cap;
 } F8Plan;
-
-static uint64
-f8_est_alp(const double *samp, uint32 sn, uint32 nn)
-{
-	uint32		best = 0;
-	int			best_e = 0;
-	int64		lo = INT64_MAX,
-				hi = INT64_MIN;
-	int			f = 0,
-				bw;
-	uint64		span;
-
-	for (int e = 0; e < 16; e++)
-	{
-		uint32		cnt = 0;
-
-		for (uint32 i = 0; i < sn; i++)
-		{
-			double		t = samp[i] * f8_p10[e],
-						rt;
-			uint64		a,
-						b;
-
-			if (!isfinite(t) || fabs(t) >= SIFT_ALP_FAST_MAX)
-				continue;
-			rt = (double) alp_fast_round(t) / f8_p10[e];
-			memcpy(&a, &rt, 8);
-			memcpy(&b, &samp[i], 8);
-			cnt += a == b;
-		}
-		if (cnt > best)
-		{
-			best = cnt;
-			best_e = e;
-		}
-	}
-	/* STOR[STOR-CODEC-03]: the ALP estimate takes the 90% exact floor of alp_build, not 85% (no false ALP pick that falls back to raw) */
-	if ((uint64) best * 100 < (uint64) sn * 90)
-		return UINT64_MAX;
-	for (uint32 i = 0; i < sn; i++)
-	{
-		double		t = samp[i] * f8_p10[best_e];
-
-		if (isfinite(t) && fabs(t) < SIFT_ALP_FAST_MAX)
-		{
-			int64		r = alp_fast_round(t);
-
-			lo = Min(lo, r);
-			hi = Max(hi, r);
-		}
-	}
-	while (f < best_e)
-	{
-		bool		all = true;
-
-		for (uint32 i = 0; i < sn && all; i++)
-		{
-			double		t = samp[i] * f8_p10[best_e];
-
-			all = !isfinite(t) || fabs(t) >= SIFT_ALP_FAST_MAX || alp_fast_round(t) % f8_p10i[f + 1] == 0;
-		}
-		if (!all)
-			break;
-		f++;
-	}
-	span = (uint64) (hi - lo) / (uint64) f8_p10i[f];
-	bw = span == 0 ? 0 : 64 - __builtin_clzll(span);
-	return 24 + ((uint64) nn * bw + 7) / 8 + ((uint64) nn * (sn - best) / sn) * 12;
-}
 
 /* The bytes of the split-bits encoding for a sample: for each left width the 8 most frequent left parts must hold all but a sixteenth of the sample; the narrowest total is the estimate */
 static uint64
@@ -451,36 +368,58 @@ f8_est_alprd(const uint64 *ubits, uint32 sn, uint32 nn, uint8 tz)
 	return best;
 }
 
+/* Four contiguous windows across [0, nn): preserves local runs and byte-plane locality */
+static uint32
+f8_take_sample(const double *vals, uint32 nn, double *samp, uint32 win)
+{
+	uint32		cap = SIFT_F8_SAMPLE_WINS * win;
+
+	if (nn <= cap)
+	{
+		memcpy(samp, vals, (size_t) nn * sizeof(double));
+		return nn;
+	}
+	for (uint32 w = 0; w < SIFT_F8_SAMPLE_WINS; w++)
+	{
+		uint32		off = (uint32) (((uint64) (nn - win) * w) / (SIFT_F8_SAMPLE_WINS - 1));
+
+		memcpy(samp + w * win, vals + off, (size_t) win * sizeof(double));
+	}
+	return cap;
+}
+
 static uint64
 f8_est_bss(const double *vals, uint32 nn, int alg)
 {
+	double		samp[SIFT_F8_BSS_SAMPLE];
 	uint8		bss[SIFT_F8_BSS_SAMPLE * 8],
 				zout[SIFT_F8_BSS_SAMPLE * 8 + 256];
-	uint32		sn = Min(nn, (uint32) SIFT_F8_BSS_SAMPLE);
+	uint32		sn;
 	Size		zlen;
 
 	if (alg <= 0 || !sift_colz_available(alg))
 		return UINT64_MAX;
+	sn = f8_take_sample(vals, nn, samp, SIFT_F8_BSS_WIN);
 	for (uint32 i = 0; i < sn; i++)
 	{
 		uint64		u;
 
-		memcpy(&u, &vals[(uint64) i * nn / sn], 8);
+		memcpy(&u, &samp[i], 8);
 		for (int b = 0; b < 8; b++)
 			bss[b * sn + i] = (uint8) (u >> (8 * b));
 	}
 	zlen = sift_colz_compress(alg, 0, bss, (Size) sn * 8, zout, sizeof(zout));
-	/* STOR[STOR-CODEC-03]: the BSS estimate wraps a 256-value sample (2 KB) and leaves the fixed zstd frame header out of the extrapolation (bytes) */
+	/* STOR[STOR-CODEC-03]: the BSS estimate wraps a 256-value contiguous sample (2 KB) and leaves the fixed zstd frame header out of the extrapolation (bytes) */
 	return zlen > 0 ? (uint64) (zlen - Min(zlen, (Size) SIFT_F8_BSS_FRAME)) * nn / sn + SIFT_F8_BSS_FRAME : UINT64_MAX;
 }
 
 static void
-f8_select_plan(F8Plan *plan, const double *vals, uint32 nn, const SiftChunkOpts *opt)
+f8_select_plan(F8Plan *plan, const double *vals, uint32 nn, const SiftChunkOpts *opt, bool is_f4)
 {
-	uint32		sn = Min(nn, (uint32) SIFT_F8_SAMPLE);
 	double		samp[SIFT_F8_SAMPLE];
 	uint64		ubits[SIFT_F8_SAMPLE],
 				all_or = 0;
+	uint32		sn;
 	uint64		est_alp,
 				est_rd,
 				est_bss,
@@ -498,18 +437,10 @@ f8_select_plan(F8Plan *plan, const double *vals, uint32 nn, const SiftChunkOpts 
 	tz = all_or == 0 ? 0 : (uint8) Min(SIFT_ALPRD_MAX_TZ, __builtin_ctzll(all_or));
 	plan->tz = tz;
 	plan->raw_cap = (uint64) nn * 8 * 95 / 100;
-	if (opt->f8_codec != 0)
-	{
-		plan->primary = opt->f8_codec;
-		plan->fallback = walg != 0 && plan->primary != F8_PICK_BSS ? F8_PICK_BSS : F8_PICK_RAW;
-		return;
-	}
+	sn = f8_take_sample(vals, nn, samp, SIFT_F8_SAMPLE_WIN);
 	for (uint32 i = 0; i < sn; i++)
-	{
-		samp[i] = vals[(uint64) i * nn / sn];
 		memcpy(&ubits[i], &samp[i], 8);
-	}
-	est_alp = f8_est_alp(samp, sn, nn);
+	est_alp = sift_f8_est_alp(samp, sn, nn, is_f4);
 	est_rd = f8_est_alprd(ubits, sn, nn, tz);
 	est_bss = f8_est_bss(vals, nn, walg);
 	fam = Min(est_alp, est_rd);
@@ -522,26 +453,6 @@ f8_select_plan(F8Plan *plan, const double *vals, uint32 nn, const SiftChunkOpts 
 	if (Min(fam, est_bss) >= plan->raw_cap)
 		plan->primary = F8_PICK_RAW;
 	plan->fallback = walg != 0 && plan->primary != F8_PICK_BSS && plan->primary != F8_PICK_RAW ? F8_PICK_BSS : F8_PICK_RAW;
-}
-
-uint8
-sift_granule_sample_f8(const SiftColIn *col, int n, SiftCompressTier tier, int alg)
-{
-	double		sample[SIFT_F8_BSS_SAMPLE];
-	int			count = 0, probes = Min(n, SIFT_F8_BSS_SAMPLE);
-	SiftChunkOpts opt = {.tier = tier,.alg = alg};
-	F8Plan		plan = {0};
-
-	for (int i = 0; i < probes; i++)
-	{
-		int r = (uint64) i * n / probes;
-
-		if (col->isnull == NULL || !col->isnull[r])
-			sample[count++] = col->f[r];
-	}
-	if (count >= 8)
-		f8_select_plan(&plan, sample, count, &opt);
-	return plan.primary;
 }
 
 static void
@@ -722,7 +633,7 @@ put_alp_rd(StringInfo s, const double *vals, int nn, int tz, uint64 raw_cap)
 }
 
 static bool
-put_alp(StringInfo s, const double *vals, int nn, const SiftChunkOpts *opt, uint64 raw_cap)
+put_alp(StringInfo s, const double *vals, int nn, const SiftChunkOpts *opt, uint64 raw_cap, bool is_f4)
 {
 	int64	   *keys = sift_alloc(nn * sizeof(int64));
 	SiftCcPolicy pol;
@@ -735,7 +646,7 @@ put_alp(StringInfo s, const double *vals, int nn, const SiftChunkOpts *opt, uint
 	npatch = sift_alp_npatch(vals, keys, nn);
 	sift_cc_policy_tier(&pol, opt->tier, opt->alg);
 	sift_sb_init(&blob);
-	sift_cc_encode(&blob, SIFT_CC_F8, keys, nn, NULL, &pol, NULL);
+	sift_cc_encode(&blob, is_f4 ? SIFT_CC_F4 : SIFT_CC_F8, keys, nn, NULL, &pol, NULL);
 	ok = 8 + (uint64) blob.len + sift_alp_patch_len(npatch) < raw_cap;
 	if (ok)
 		sift_alp_put(s, &blob, vals, keys, nn, npatch);
@@ -771,12 +682,12 @@ put_bss_frame(StringInfo frame, int first, int cnt, void *arg)
 }
 
 static bool
-put_f8_pick(StringInfo s, F8Pick pick, const double *vals, int nn, const F8Plan *plan, SiftChunkRef *ref, const SiftChunkOpts *opt)
+put_f8_pick(StringInfo s, F8Pick pick, const double *vals, int nn, const F8Plan *plan, SiftChunkRef *ref, const SiftChunkOpts *opt, bool is_f4)
 {
 	switch (pick)
 	{
 		case F8_PICK_ALP:
-			if (!put_alp(s, vals, nn, opt, plan->raw_cap))
+			if (!put_alp(s, vals, nn, opt, plan->raw_cap, is_f4))
 				return false;
 			ref->enc |= SIFT_CENC_ALP;
 			return true;
@@ -808,6 +719,7 @@ put_f8(StringInfo s, const SiftColIn *col, int n, int nn, SiftChunkRef *ref, con
 {
 	double	   *vals = sift_alloc(nn * sizeof(double));
 	int			k = 0;
+	bool		is_f4 = col->hint == SIFT_CHINT_F4;
 	F8Plan		plan = {.primary = F8_PICK_RAW,.fallback = F8_PICK_RAW};
 
 	for (int i = 0; i < n; i++)
@@ -817,9 +729,9 @@ put_f8(StringInfo s, const SiftColIn *col, int n, int nn, SiftChunkRef *ref, con
 			vals[k++] = col->f[i];
 		}
 	if (nn >= 8)
-		f8_select_plan(&plan, vals, nn, opt);
-	if (!put_f8_pick(s, plan.primary, vals, nn, &plan, ref, opt))
-		put_f8_pick(s, plan.fallback, vals, nn, &plan, ref, opt);
+		f8_select_plan(&plan, vals, nn, opt, is_f4);
+	if (!put_f8_pick(s, plan.primary, vals, nn, &plan, ref, opt, is_f4))
+		put_f8_pick(s, plan.fallback, vals, nn, &plan, ref, opt, is_f4);
 	sift_free(vals);
 }
 

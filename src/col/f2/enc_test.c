@@ -8,14 +8,20 @@
 
 #include <math.h>
 
+#include "access/relation.h"
 #include "fmgr.h"
+#include "funcapi.h"
 #include "lib/stringinfo.h"
 #include "utils/builtins.h"
 
 #include "col/codec/codec.h"
 #include "col/compress.h"
+#include "col/f2/cache.h"
+#include "col/f2/part/format.h"
 #include "col/fsst.h"
+#include "col/granule/filter.h"
 #include "col/granule/int.h"
+#include "core/catname.h"
 
 PG_FUNCTION_INFO_V1(sift_test_f2_enc);
 
@@ -626,6 +632,9 @@ sift_test_f2_key(PG_FUNCTION_ARGS)
 }
 
 PG_FUNCTION_INFO_V1(sift_test_f2_fsst);
+PG_FUNCTION_INFO_V1(sift_test_f2_fsst_len_decoded);
+PG_FUNCTION_INFO_V1(sift_test_f2_col_codec_stats);
+PG_FUNCTION_INFO_V1(sift_test_f2_zstd_dict_count);
 
 /* (pattern, nstrings): the strings of a pattern through the symbol table: coded, decoded alone and in a run, the table stored and read back, a string cut inside its escape refused */
 Datum
@@ -715,6 +724,89 @@ sift_test_f2_fsst(PG_FUNCTION_ARGS)
 	PG_RETURN_TEXT_P(cstring_to_text(psprintf("alone=%s run=%s stored=%s symbols=%u smaller_than_raw=%s smaller_than_lz4=%s%s", alone ? "ok" : "BAD", run ? "ok" : "BAD",
 											  stored ? "ok" : "BAD", t->nsym, coded < raw ? "t" : "f", vs_lz4,
 											  detail ? psprintf(" raw=%llu coded=%u lz4=%zu zstd=%zu sample_permille=%u", (unsigned long long) raw, coded, zbytes[SIFT_CC_ALG_LZ4], zbytes[SIFT_CC_ALG_ZSTD], permille) : "")));
+}
+
+Datum
+sift_test_f2_fsst_len_decoded(PG_FUNCTION_ARGS)
+{
+	bool		reset = PG_GETARG_BOOL(0);
+	int64		val = (int64) sift_test_fsst_len_decoded;
+
+	if (reset)
+		sift_test_fsst_len_decoded = 0;
+	PG_RETURN_INT64(val);
+}
+
+Datum
+sift_test_f2_zstd_dict_count(PG_FUNCTION_ARGS)
+{
+	Relation	rel = relation_open(sift_rel_must_exist(PG_GETARG_OID(0)), AccessShareLock);
+	const SiftPlanSnapshot *plan = sift_plan_cache_get(rel, CurrentMemoryContext);
+	int32		cnt = 0;
+
+	for (int i = 0; i < plan->npartitions; i++)
+		for (int j = 0; j < plan->partlists[i].nparts; j++)
+		{
+			const SiftPartDesc *d = &plan->partlists[i].parts[j];
+			SiftPart   *part = sift_part_open(rel, d->header_blk, d->part_gen, (uint32) plan->partitions[i].part_id);
+			const SiftPartDicts *dicts = sift_part_dicts(rel, part);
+
+			for (int k = 0; dicts != NULL && k < dicts->n; k++)
+				if (dicts->d[k].kind == SIFT_DICT_KIND_ZSTD)
+					cnt++;
+		}
+	relation_close(rel, AccessShareLock);
+	PG_RETURN_INT32(cnt);
+}
+
+Datum
+sift_test_f2_col_codec_stats(PG_FUNCTION_ARGS)
+{
+	ReturnSetInfo *rsinfo = (ReturnSetInfo *) fcinfo->resultinfo;
+	Relation	rel = relation_open(sift_rel_must_exist(PG_GETARG_OID(0)), AccessShareLock);
+	const SiftPlanSnapshot *plan = sift_plan_cache_get(rel, CurrentMemoryContext);
+	int32		chunks[64][32] = {{0}};
+	int64		bytes[64][32] = {{0}};
+	int64		nrows[64][32] = {{0}};
+	int			nchunks = 0;
+
+	InitMaterializedSRF(fcinfo, 0);
+	for (int i = 0; i < plan->npartitions; i++)
+		for (int j = 0; j < plan->partlists[i].nparts; j++)
+		{
+			const SiftPartDesc *d = &plan->partlists[i].parts[j];
+			SiftPart   *part = sift_part_open(rel, d->header_blk, d->part_gen, (uint32) plan->partitions[i].part_id);
+
+			for (uint32 g = 0; g < part->hdr.ngranules; g++)
+			{
+				SiftGranuleDesc gd;
+				char	   *rec = sift_part_read_granule(rel, part, g, &gd);
+				SiftGranuleView v = sift_granule_open_part(rel, part, rec, gd.data_len, &gd);
+
+				nchunks = Min(Max(nchunks, v.hdr->nchunks), 64);
+				for (int c = 0; c < Min(v.hdr->nchunks, 64); c++)
+				{
+					int			e = v.hdr->chunks[c].enc & SIFT_ENC_MASK & 31;
+
+					chunks[c][e]++;
+					bytes[c][e] += (int64) v.hdr->chunks[c].len;
+					nrows[c][e] += (int64) gd.nrows;
+				}
+				pfree(rec);
+			}
+		}
+	for (int c = 0; c < nchunks; c++)
+		for (int e = 0; e < 32; e++)
+			if (chunks[c][e] > 0)
+			{
+				Datum		vals[5] = {Int32GetDatum(c - 1), CStringGetTextDatum(enc_label((uint16) e)),
+									   Int32GetDatum(chunks[c][e]), Int64GetDatum(bytes[c][e]), Int64GetDatum(nrows[c][e])};
+				bool		nulls[5] = {false, false, false, false, false};
+
+				tuplestore_putvalues(rsinfo->setResult, rsinfo->setDesc, vals, nulls);
+			}
+	relation_close(rel, AccessShareLock);
+	return (Datum) 0;
 }
 
 #endif							/* SIFT_TESTING */

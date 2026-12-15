@@ -207,7 +207,6 @@ typedef struct SiftChunkOpts
 {
 	SiftCompressTier tier;
 	int			alg;
-	uint8		f8_codec;
 	const SiftDictEnc *dict;	/* the part's dictionary of the column, or NULL */
 	const struct SiftFsst *fsst;	/* the table of symbols of the column over the whole part, or NULL */
 	const void *cdict;			/* the zstd dictionary of the column over the whole part, or NULL */
@@ -237,7 +236,7 @@ extern int	sift_put_cc_ints(StringInfo s, const int64 *vals, int n, const SiftCh
 /* The NaNs of vals whose bits their keys do not give back, and the blob of the keys of an ALP chunk followed by them (col/granule/enc_alp.c) */
 extern uint32 sift_alp_npatch(const double *vals, const int64 *keys, int nn);
 extern void sift_alp_put(StringInfo s, const StringInfoData *blob, const double *vals, const int64 *keys, int nn, uint32 npatch);
-extern uint8 sift_granule_sample_f8(const SiftColIn *col, int n, SiftCompressTier tier, int alg);
+extern uint64 sift_f8_est_alp(const double *samp, uint32 sn, uint32 nn, bool is_f4);
 extern void sift_chunk_put_str(StringInfo s, const SiftColIn *col, int n, int nn, SiftChunkRef *ref, const SiftChunkOpts *opt);
 extern void sift_chunk_put(StringInfo body, const SiftColIn *col, int n, SiftChunkRef *ref, const SiftChunkOpts *opt);
 

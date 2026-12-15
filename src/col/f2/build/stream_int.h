@@ -156,9 +156,6 @@ struct SiftPartStreamWriter
 	bool		has_kll;
 	SiftUniqFilterBuild *uniq_filter;
 
-	/* Adaptive codec plan per column + _tid at index ncols */
-	SiftColCodecPlan *codec_plans;
-
 	/* Key & time bounds */
 	uint8		kmin[SIFT_BOUND_BYTES];
 	uint8		kmax[SIFT_BOUND_BYTES];

@@ -682,7 +682,7 @@ fsst_each_dense(const SiftCfiltPred *cp, SiftFsstChunk *f, uint32 nn, const uint
 		dense_and(probe, dense_live, nn);
 		if (dense_result(probe, nn) != SIFT_CFILT_ALL_FALSE)
 		{
-			sift_fsst_chunk_offsets(f, nn);
+			sift_fsst_chunk_offsets_for(f, nn, probe);
 			any |= fsst_rows(f, nd->enc, nd->elen, hi, nn, probe, dense, (const uint8 *) p->vals[j].v.s + nd->raw, p->vals[j].len - nd->raw);
 		}
 		if (fc == NULL)
@@ -704,7 +704,7 @@ fsst_set_dense(const SiftCfiltPred *cp, SiftFsstChunk *f, uint32 nn, const uint6
 	dense_and(probe, dense_live, nn);
 	if (dense_result(probe, nn) != SIFT_CFILT_ALL_FALSE)
 	{
-		sift_fsst_chunk_offsets(f, nn);
+		sift_fsst_chunk_offsets_for(f, nn, probe);
 		for (uint32 w = 0; w < (nn + 63) / 64; w++)
 			for (uint64 bits = probe[w]; bits != 0; bits &= bits - 1)
 			{

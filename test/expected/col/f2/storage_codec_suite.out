@@ -318,7 +318,7 @@ FROM (VALUES ('str', 'unique', 'lz4'), ('str', 'unique', 'zstd'), ('str', 'lowca
 SELECT sift._test_f2_enc('str', 'unique', 3000, true, true, 'zstd');
                         _test_f2_enc                         
 -------------------------------------------------------------
- enc=STR_FSST bytes=22928 wrapped=f legacy=ok vec=ok tags=ok
+ enc=STR_FSST bytes=23208 wrapped=f legacy=ok vec=ok tags=ok
 (1 row)
 
 -- A row count out of range is refused

@@ -60,7 +60,6 @@ chunk_opts(const SiftGranuleIn *in, int c)
 
 	if (c == SIFT_COL_TID_IDX)
 		return opt;
-	opt.f8_codec = in->f8_codec != NULL ? in->f8_codec[c - 1] : 0;
 	opt.dict = in->dicts != NULL ? in->dicts[c - 1] : NULL;
 	opt.fsst = in->part_fsst != NULL ? in->part_fsst[c - 1] : NULL;
 	opt.cdict = in->part_cdict != NULL ? in->part_cdict[c - 1] : NULL;

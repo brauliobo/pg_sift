@@ -285,11 +285,14 @@ fsst_bits(SiftStrMemo *m, StrOp *o, const SiftChunk *c, const uint64 *dense_live
 
 	if (!sift_fsst_chunk_open(c, &f))
 		SIFT_FAIL_CORRUPT("sift: the symbol table of a string chunk is damaged");
-	sift_fsst_chunk_offsets(&f, nn);
 	if (dense_live != NULL)
+	{
+		sift_fsst_chunk_offsets_for(&f, nn, dense_live);
 		fsst_live(m, o, c, &f, dense_live, dense);
+	}
 	else
 	{
+		sift_fsst_chunk_offsets(&f, nn);
 		uint64		cap = Min((uint64) f.raw_bytes, (uint64) 8 * f.coded_bytes) + SIFT_FSST_SLACK;
 		uint8	   *out;
 		uint32	   *outoff = sift_alloc(((size_t) nn + 1) * sizeof(uint32));

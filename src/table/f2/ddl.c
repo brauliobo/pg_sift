@@ -236,6 +236,8 @@ define_leaves_from(Relation rel, SiftF2Store *store, Oid paths_relid)
 		store->kinds[n] = sift_f2_kind_of_attribute(att);
 		if (sift_f2_attr_num64(att, &store->scales[n]))
 			store->hints[n] = SIFT_CHINT_NUM64;
+		else if (att->atttypid == FLOAT4OID)
+			store->hints[n] = SIFT_CHINT_F4;
 		else if (store->headerless && att->atttypid == UUIDOID)
 			store->hints[n] = SIFT_CHINT_UUID;
 		x->has_wide = x->has_wide || (store->kinds[n] == SIFT_CELL_STR && !att->attbyval && att->attlen == -1);
@@ -390,7 +392,12 @@ set_found(SiftF2ColMap *m, const SiftF2Store *store, const SiftPartColIdentity *
 	m->leaf_of_phys[phys] = c;
 	m->phys_kind[c] = id->phys_kind;
 	m->old_scale[c] = id->phys_scale;
-	m->mode[c] = id->phys_scale != store->scales[c] ? SIFT_CMAP_WIDEN_N64 : id->phys_hint != store->hints[c] ? SIFT_CMAP_RECAST : SIFT_CMAP_DIRECT;
+	bool		f4_compat = id->phys_kind == SIFT_CELL_F8 &&
+		(id->phys_hint == SIFT_CHINT_AUTO || id->phys_hint == SIFT_CHINT_F4) &&
+		(store->hints[c] == SIFT_CHINT_AUTO || store->hints[c] == SIFT_CHINT_F4);
+
+	m->mode[c] = id->phys_scale != store->scales[c] ? SIFT_CMAP_WIDEN_N64 :
+		(id->phys_hint != store->hints[c] && !f4_compat) ? SIFT_CMAP_RECAST : SIFT_CMAP_DIRECT;
 }
 
 /* The chunk of the part that holds each leaf of the store, -1 where it has none: a column by its attribute, a path by its attribute and the hash of it (a part is read through the identities it was written with) */
