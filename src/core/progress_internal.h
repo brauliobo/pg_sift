@@ -95,13 +95,21 @@ typedef struct ProgressRow
 	char		label[24];
 	SiftBoundValue goal;
 	int			ncells;
+	bool		refresh_recorded;
 	SiftResourceId ids[PROGRESS_CELLS];
 	SiftBoundValue bounds[PROGRESS_CELLS];
 	uint64		prior_temp;
 	uint64		prior_spills;
 	uint64		copied;
 	uint64		carried;
+	uint32		candidate_granules;
+	uint32		decoded_granules;
+	uint64		candidate_bytes;
+	uint64		decoded_bytes;
+	uint64		unique_written_bytes;
 	Oid			am;
+	uint16		rebuild_reasons;
+	uint16		defer_reasons;
 	ProgressSample participants[PROGRESS_PARTICIPANTS];
 } ProgressRow;
 

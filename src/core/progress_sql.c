@@ -126,6 +126,7 @@ typedef struct Reading
 	const char *unit;
 	const char *state;
 	const char *bound_state;
+	const char *reason;
 	SiftBoundValue bound;
 	SiftBoundValue value;
 	SiftBoundValue peak;
@@ -344,7 +345,7 @@ emit(Report *out, const ProgressRow *r, const ProgressSample *s, int ordinal, Re
 	resource_fields(&f, &m);
 	label(&f, 39, m.exceeded ? "exceeded" : states[s->state]);
 	label(&f, 40, loss ? "incomplete" : m.state);
-	label(&f, 46, losses[loss]);
+	label(&f, 46, loss ? losses[loss] : m.reason);
 	tuplestore_putvalues(out->rsi->setResult, out->rsi->setDesc, f.v, f.nulls);
 	MemoryContextSwitchTo(old);
 	MemoryContextReset(out->scratch);
@@ -354,6 +355,34 @@ static Reading
 observation(const char *id, const char *unit, uint64 value)
 {
 	return (Reading) {.id = id,.unit = unit,.value = sift_bound_value(value),.state = "measured",.bound_state = "observed_only"};
+}
+
+static const char *
+format_reason_mask(uint16 mask, const char *const *names, int n, StringInfo buf)
+{
+	if (mask == 0)
+		return "none";
+	resetStringInfo(buf);
+	for (int i = 0; i < n; i++)
+	{
+		if ((mask & (1U << i)) == 0)
+			continue;
+		if (buf->len > 0)
+			appendStringInfoChar(buf, '+');
+		appendStringInfoString(buf, names[i]);
+	}
+	return buf->len > 0 ? buf->data : "none";
+}
+
+static Reading
+reason_observation(const char *id, uint16 mask, const char *reason)
+{
+	uint64		cnt = 0;
+
+	for (uint16 m = mask; m != 0; m &= (uint16) (m - 1))
+		cnt++;
+	return (Reading) {.id = id, .unit = "count", .value = sift_bound_value(cnt),
+		.state = "measured", .bound_state = "observed_only", .reason = reason};
 }
 
 static void
@@ -387,6 +416,30 @@ sample_rows(Report *out, const ProgressRow *r, const ProgressSample *s, int ordi
 		{
 			emit(out, r, s, ordinal, observation("rows.copied", "rows", r->copied));
 			emit(out, r, s, ordinal, observation("rows.carried", "rows", r->carried));
+			if (r->refresh_recorded)
+			{
+				static const char *const rebuild_names[] = {
+					"new_part", "dv", "unsettled_dv", "col_delta",
+					"lookup", "lineage", "dict_or_meta", "full_part"
+				};
+				static const char *const defer_names[] = {
+					"budget", "lock_waiter", "cursor", "unsettled_carry"
+				};
+				StringInfoData rbuf;
+
+				initStringInfo(&rbuf);
+				emit(out, r, s, ordinal, observation("granules.candidate", "granules", r->candidate_granules));
+				emit(out, r, s, ordinal, observation("granules.decoded", "granules", r->decoded_granules));
+				emit(out, r, s, ordinal, observation("rows.candidate", "rows", r->goal.known ? r->goal.value : 0));
+				emit(out, r, s, ordinal, observation("bytes.candidate", "bytes", r->candidate_bytes));
+				emit(out, r, s, ordinal, observation("bytes.decoded", "bytes", r->decoded_bytes));
+				emit(out, r, s, ordinal, observation("payload.bytes.written", "bytes", r->unique_written_bytes));
+				emit(out, r, s, ordinal, reason_observation("refresh.rebuild", r->rebuild_reasons,
+					format_reason_mask(r->rebuild_reasons, rebuild_names, lengthof(rebuild_names), &rbuf)));
+				emit(out, r, s, ordinal, reason_observation("refresh.defer", r->defer_reasons,
+					format_reason_mask(r->defer_reasons, defer_names, lengthof(defer_names), &rbuf)));
+				pfree(rbuf.data);
+			}
 		}
 		emit(out, r, s, ordinal, observation("bytes.written", "bytes", s->bytes));
 	}

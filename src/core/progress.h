@@ -30,7 +30,36 @@ extern void sift_progress_build_pages(uint32 pages);
 extern void sift_progress_build_unit(void);
 extern bool sift_progress_in_build(void);
 extern void sift_progress_build_rows(uint32 rows);
+#define SIFT_DREBUILD_NONE         0U
+#define SIFT_DREBUILD_NEW_PART     (1U << 0)
+#define SIFT_DREBUILD_DV           (1U << 1)
+#define SIFT_DREBUILD_UNSETTLED_DV (1U << 2)
+#define SIFT_DREBUILD_COL_DELTA    (1U << 3)
+#define SIFT_DREBUILD_LOOKUP       (1U << 4)
+#define SIFT_DREBUILD_LINEAGE      (1U << 5)
+#define SIFT_DREBUILD_DICT_OR_META (1U << 6)
+#define SIFT_DREBUILD_FULL_PART    (1U << 7)
+
+#define SIFT_DDEFER_NONE            0U
+#define SIFT_DDEFER_BUDGET          (1U << 0)
+#define SIFT_DDEFER_LOCK_WAITER     (1U << 1)
+#define SIFT_DDEFER_CURSOR          (1U << 2)
+#define SIFT_DDEFER_UNSETTLED_CARRY (1U << 3)
+
+typedef struct SiftRefreshTelemetry
+{
+	uint32		candidate_granules;
+	uint32		decoded_granules;
+	uint64		candidate_rows;
+	uint64		candidate_bytes;
+	uint64		decoded_bytes;
+	uint64		unique_written_bytes;
+	uint16		rebuild_reasons;
+	uint16		defer_reasons;
+} SiftRefreshTelemetry;
+
 extern void sift_progress_build_reused(uint64 copied, uint64 carried);
+extern void sift_progress_build_refresh(const SiftRefreshTelemetry *telemetry);
 extern void sift_progress_build_mem(uint64 mem_bytes, uint64 mem_budget, uint64 spills);
 extern void sift_progress_build_end(void);
 extern SiftProgressHandle sift_progress_plan(int workers);

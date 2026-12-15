@@ -16,6 +16,7 @@
 #include "col/f2/cache.h"
 #include "col/f2/check_int.h"
 #include "col/f2/del/delvec_delta.h"
+#include "col/f2/derived/dirty_plan.h"
 #include "col/f2/derived/proj.h"
 #include "col/f2/f2.h"
 #include "port/pg_bitutils.h"
@@ -145,28 +146,6 @@ typedef struct SiftDerivedDirty
 	int64		lookup_dirty_granules;
 } SiftDerivedDirty;
 
-static uint64
-ledger_part_bytes(const SiftDerivedLedger *ledger, uint64 src_gen)
-{
-	uint64		bytes = 0;
-	int			pos = sift_derived_lower(ledger, src_gen);
-	SiftDerivedRecord item;
-
-	while (sift_derived_next_record(ledger, src_gen, &pos, &item))
-		bytes += item.part.nbytes;
-	return bytes;
-}
-
-static uint32
-bitmap_popcount(const uint64 *bits, uint32 nwords)
-{
-	uint32		cnt = 0;
-
-	for (uint32 w = 0; w < nwords; w++)
-		cnt += pg_popcount64(bits[w]);
-	return cnt;
-}
-
 static SiftDerivedDirty
 derived_dirty_summary(Relation heap, Relation index, const SiftDerivedBase *binding,
 					  const SiftDerivedLedger *ledger, SiftDerivedState state)
@@ -223,115 +202,31 @@ derived_dirty_summary(Relation heap, Relation index, const SiftDerivedBase *bind
 	}
 	plan = sift_plan_cache_get(binding->rel, CurrentMemoryContext);
 	{
-		uint64		att_bloom = 0;
 		const SiftPreaggIndexSpec *spec = NULL;
-		SiftTblVis	vis;
 		SiftLookupPlanner lplanner = {0};
-		SiftDerivedOps base_ops = *ops;
-		int			prev_gens = 0;
-		int			matched_gens = 0;
-		const bool	granule_preagg = ops->kind == SIFT_AM_PREAGG &&
-			sift_preagg_index_granularity(index) == SIFT_PREAGG_GRANULE;
+		SiftDerivedDirtyPlan dplan;
+		const SiftDerivedLedger *prev = (state == SIFT_DERIVED_READY || state == SIFT_DERIVED_BUILDING) ? ledger : NULL;
 
 		if (sift_derived_track_col_delta(index, ops, &ledger->header))
 		{
-			Snapshot	snap;
-
 			spec = ops->prepare(heap, index, binding, false);
-			snap = spec != NULL ? sift_vacuum_maint_snap(true) : NULL;
-			if (snap != NULL)
-			{
-				att_bloom = spec->att_bloom;
-				sift_tbl_f2_vis_begin(&vis, binding->rel, snap);
-			}
 			if (spec != NULL && spec->lookup.decl != NULL && state == SIFT_DERIVED_READY)
 				sift_lookup_planner_open(index, &spec->lookup, true, &lplanner);
-			if (lplanner.ready)
-				base_ops.check_source = NULL;
 		}
-		sift_plan_ensure_inputs(binding->rel, &plan, CurrentMemoryContext, att_bloom);
-		prev_gens = sift_derived_ledger_gens(ledger);
-		for (int i = 0; i < plan->npartitions; i++)
-			for (int j = 0; j < plan->partlists[i].nparts; j++)
-			{
-				const SiftPartDesc *part = &plan->partlists[i].parts[j];
-				SiftDerivedSourcePart source;
-				const SiftDerivedRecord *old;
-				bool		base_current;
-				bool		lookup_current = true;
-				uint32		ng;
-				uint32		nwords;
-				uint64	   *dirty_bits = NULL;
-				SiftLookupPartImpact limpact = {0};
-
-				if (part->level == 0)
-					continue;
-				source = sift_derived_source_part(binding->rel, plan, i, part, att_bloom, &vis);
-				(void) sift_dv_refresh_desc(binding->rel, &source.part);
-				old = (state == SIFT_DERIVED_READY || state == SIFT_DERIVED_BUILDING) ?
-					sift_derived_record(ledger, part->part_gen) : NULL;
-				if (old != NULL)
-					matched_gens++;
-				ng = Max(source.part.ngranules, 1U);
-				nwords = (ng + 63) / 64;
-				base_current = state == SIFT_DERIVED_READY && old != NULL &&
-					sift_derived_source_current(index, binding, &base_ops, ledger, &source, old, binding, plan, spec);
-				if (lplanner.ready && old != NULL && state == SIFT_DERIVED_READY)
-				{
-					dirty_bits = palloc0_array(uint64, nwords);
-					lookup_current = sift_lookup_plan_part(index, binding, spec, &source, ledger,
-														   &lplanner.view, lplanner.verdict,
-														   false, false, dirty_bits, &limpact);
-					dirty.lookup_kinds |= limpact.kinds;
-					if (!lookup_current)
-					{
-						dirty.lookup_dirty_parts++;
-						dirty.lookup_dirty_granules += limpact.dirty_granules;
-					}
-				}
-				if (!(base_current && lookup_current))
-				{
-					dirty.dirty_parts++;
-					if (old != NULL && state == SIFT_DERIVED_READY &&
-						(granule_preagg || (old->link.flags & SIFT_DERIVED_PART_PARTIALS)))
-					{
-						uint32		dg;
-						uint64		payload_bytes;
-
-						if (dirty_bits == NULL)
-							dirty_bits = palloc0_array(uint64, nwords);
-						if (!base_current)
-						{
-							if (source.part.dv_blk != InvalidBlockNumber)
-								(void) sift_dv_dirty_granules(binding->rel, &source.part, NULL, ng, dirty_bits);
-							if (source.patched && spec != NULL)
-								(void) sift_preagg_cd_dirty_granules(index, binding, spec, plan, ledger, &source, dirty_bits);
-						}
-						dg = bitmap_popcount(dirty_bits, nwords);
-						if (dg == 0)
-							dg = ng;
-						payload_bytes = ledger_part_bytes(ledger, source.part.part_gen);
-						if (payload_bytes == 0)
-							payload_bytes = source.part.nbytes;
-						dirty.dirty_granules += dg;
-						dirty.est_rewrite_bytes += (int64) ((payload_bytes * dg + ng - 1) / ng);
-					}
-					else
-					{
-						dirty.dirty_granules += ng;
-						dirty.est_rewrite_bytes += (int64) source.part.nbytes;
-					}
-				}
-				if (dirty_bits != NULL)
-					pfree(dirty_bits);
-			}
+		sift_derived_dirty_plan_build(heap, index, binding, ops, spec, prev, plan,
+									  lplanner.ready ? &lplanner.view : NULL,
+									  lplanner.ready ? lplanner.verdict : ledger->verdict,
+									  NULL, 0, state == SIFT_DERIVED_READY, true, false,
+									  (SiftDerivedResumeCursor) {0}, &dplan);
+		dirty.dirty_parts = (int64) dplan.dirty_parts;
+		dirty.dirty_granules = (int64) dplan.candidate_granules;
+		dirty.est_rewrite_bytes = (int64) dplan.est_rewrite_bytes;
+		dirty.lookup_kinds = dplan.lookup_kinds;
+		dirty.lookup_dirty_parts = (int64) dplan.lookup_dirty_parts;
+		dirty.lookup_dirty_granules = (int64) dplan.lookup_dirty_granules;
+		sift_derived_dirty_plan_free(&dplan);
 		if (lplanner.ready)
 			sift_lookup_planner_close(&lplanner);
-		if (state == SIFT_DERIVED_READY && dirty.dirty_parts == 0 && prev_gens > matched_gens)
-		{
-			dirty.dirty_parts = prev_gens - matched_gens;
-			dirty.dirty_granules = prev_gens - matched_gens;
-		}
 	}
 	sift_horizon_read_unguard(binding->rel, base_guarded);
 	return dirty;

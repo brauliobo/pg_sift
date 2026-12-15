@@ -25,6 +25,7 @@
 #include "col/f2/cache.h"
 #include "col/f2/part/format.h"
 #include "col/f2/derived/derived.h"
+#include "col/f2/derived/dirty_plan.h"
 #include "col/f2/tail_int.h"
 #include "col/f2/derived/ledger_dir.h"
 #include "col/f2/proj/proj.h"
@@ -113,13 +114,11 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	const SiftDerivedOps *ops = sift_derived_ops(index);
 	void       *spec = ops->prepare(heap, index, base, false);
 	SiftBlockSort *sorted;
-	SiftSpool  *sources, *pending = NULL;
-	SiftDerivedSourcePart *parts = NULL;
+	SiftSpool  *pending = NULL;
+	SiftDerivedDirtyPlan dplan = {0};
 	int         n = 0, pos = 0;
-	const uint8 *data;
-	uint32      len;
-	uint64      rows = 0;
-	bool        more = false, has_work_after = false, remaining_after = false, did_work = false, yielded = false;
+	bool        more = false, remaining_after = false, did_work = false, yielded = false;
+	uint16      defer_reasons = 0;
 	SiftDerivedResumeCursor cursor = previous != NULL ? previous->resume : (SiftDerivedResumeCursor) {0}, next_cursor = {0};
 	MemoryContext part_cx;
 
@@ -143,54 +142,30 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	sorted = sift_derived_sources(base->rel, plan,
 		sift_derived_track_col_delta(index, ops, &build->ledger.header)
 		? ((const SiftPreaggIndexSpec *) spec)->att_bloom : 0, build->budget);
-	sources = sift_spool_budget(build->budget / 8);
-	uint64      dirty_total = 0, dirty_done = 0, dirty_rows = 0;
+	uint64      dirty_done = 0;
 
-	while (sift_bsort_next_raw(sorted, &data, &len))
-	{
-		SiftDerivedSourcePart source;
-		SiftDerivedRecord item;
-
-		memcpy(&source, data, sizeof(source));
-		const SiftDerivedRecord *old = source_record(previous, source.part.part_gen, &pos, &item);
-		const bool  covered = build->ledger.header.link_mode != SIFT_DERIVED_GRANULE_LINKS ||
-			(old != NULL && sift_derived_granule_span(old) > 0);
-
-		(void) sift_dv_refresh_desc(base->rel, &source.part);
-		rows += source.part.nrows;
-		source.reuse = covered && previous != NULL && sift_derived_source_current(index, NULL, ops, previous, &source, old, base, plan, spec);
-		source.reuse = source.reuse || (build->lookup_view && covered && old != NULL &&
-			ops->reuse_part(index, &source, old) && sift_preagg_validate_lookup(index, base, spec, &source, build));
-		if (!source.reuse)
-		{
-			dirty_total++;
-			dirty_rows += source.part.nrows;
-			has_work_after |= !sift_derived_cursor_before(&cursor, source.part.part_gen);
-			if (build->trigger == SIFT_DTRIG_NONE)
-				build->trigger = old == NULL ? SIFT_DTRIG_BASE_L0 :
-					(ops->reuse_part(index, &source, old) && ops->check_source != NULL) ? SIFT_DTRIG_LOOKUP_JOURNAL : SIFT_DTRIG_BASE_DV;
-		}
-		sift_spool_write(sources, &source, sizeof(source));
-		n++;
-	}
-	sift_bsort_end(sorted);
-	sift_spool_rewind(sources);
-	pos = 0;
-	if (!has_work_after)
-		cursor = (SiftDerivedResumeCursor) {0};
+	sift_derived_plan_from_sorted(heap, index, base, ops, spec, previous, plan,
+								  build->lookup_view, previous != NULL ? previous->verdict : NULL,
+								  sorted, cursor, &dplan);
+	n = dplan.nparts;
+	cursor = dplan.cursor;
+	if (build->trigger == SIFT_DTRIG_NONE && dplan.rebuild_reasons != 0)
+		build->trigger = (dplan.rebuild_reasons & SIFT_DREBUILD_NEW_PART) ? SIFT_DTRIG_BASE_L0 :
+			(dplan.rebuild_reasons & SIFT_DREBUILD_LOOKUP) ? SIFT_DTRIG_LOOKUP_JOURNAL : SIFT_DTRIG_BASE_DV;
 	build->scan_cap = cap;
 	build->scanned_bytes = 0;
 	build->report_progress = info == NULL;
-	if (info != NULL) sift_f2_progress_parts(index, rows, n);
-	else sift_progress_build_phase("scan", dirty_rows);
+	if (info != NULL) sift_f2_progress_parts(index, dplan.total_rows, n);
+	else sift_progress_build_phase("scan", dplan.candidate_rows);
+	SiftDerivedSourcePart *parts = NULL;
 	int parallel_n = 0;
 
 	if ((info != NULL || (building && (previous == NULL || previous->n == 0))) &&
 		n > 0 && ops->parallel && n <= build->budget / 8 / sizeof(*parts))
 	{
 		parts = palloc_array(SiftDerivedSourcePart, n);
-		sift_spool_read(sources, parts, n * sizeof(*parts));
-		sift_spool_rewind(sources);
+		for (int i = 0; i < n; i++)
+			parts[i] = dplan.parts[i].source;
 		for (uint64 bytes = 0; parallel_n < n && (info != NULL || bytes < cap); parallel_n++)
 			bytes += parts[parallel_n].part.nbytes;
 	}
@@ -198,49 +173,64 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	bool		busy = sift_maint_step_lock_waiter();
 	const bool	par_ok = !busy && ops->parallel && (ops->allow_parallel == NULL || ops->allow_parallel(spec));
 
+	if (busy)
+		defer_reasons |= SIFT_DDEFER_LOCK_WAITER;
 	if (par_ok && parallel_n > 0 &&
 		(info != NULL || (sift_maint_stage(phase, 0, (uint64) n), true)) &&
 		sift_derived_parallel_build(heap, index, base, info, parts, parallel_n, spec, build))
 	{
 		busy = sift_maint_step_lock_waiter();
+		if (busy) defer_reasons |= SIFT_DDEFER_LOCK_WAITER;
 		build->rebuilt_batches += (uint64) parallel_n;
-		build->written_bytes += build->ledger.header.total_derived_bytes;
+		build->written_bytes += build->source_written_bytes;
+		build->source_written_bytes = 0;
 		if (info == NULL) sift_maint_stage(phase, (uint64) parallel_n, (uint64) n);
 		more = parallel_n < n;
+		if (more) defer_reasons |= SIFT_DDEFER_BUDGET;
 	}
-	else if (par_ok && info == NULL && previous != NULL && previous->n > 0 && dirty_total > 0 &&
-			 n <= build->budget / 8 / sizeof(*parts) &&
-			 sift_derived_parallel_refresh(heap, index, base, previous, spec, sources, n, cap, phase,
-										   &cursor, build, &more, &remaining_after, &next_cursor, &did_work))
+	else if (par_ok && info == NULL && previous != NULL && previous->n > 0 && dplan.dirty_parts > 0 &&
+			 cursor.granule == 0 && n <= build->budget / 8 / sizeof(*parts) &&
+			 sift_derived_parallel_refresh(heap, index, base, previous, spec, &dplan, cap, phase,
+										   build, &more, &next_cursor, &did_work, &defer_reasons))
+	{
 		busy = sift_maint_step_lock_waiter();
+		if (busy) defer_reasons |= SIFT_DDEFER_LOCK_WAITER;
+		remaining_after |= more;
+	}
 	else if (!busy)
 	{
-		if (info == NULL && dirty_total > 0)
-			sift_maint_stage(phase, 0, dirty_total);
+		const bool	by_granule = ops->kind == SIFT_AM_PREAGG && ((const SiftPreaggIndexSpec *) spec)->granularity == SIFT_PREAGG_GRANULE;
+
+		if (info == NULL && dplan.dirty_parts > 0)
+			sift_maint_stage(phase, 0, dplan.dirty_parts);
 		build->ledger.output = palloc0_object(SiftDerivedOutput);
 		build->ledger.output->records = sift_spool_budget(build->budget / 8);
 		part_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift derived base part");
 		for (int i = 0; i < n; i++)
 		{
-			SiftDerivedSourcePart source;
+			const SiftDerivedPartPlan *pp = &dplan.parts[i];
+			const SiftDerivedSourcePart *s = &pp->source;
 			SiftDerivedRecord item;
-			const SiftDerivedSourcePart *s = &source;
-
-			sift_spool_read(sources, &source, sizeof(source));
 			const SiftDerivedRecord *old = source_record(previous, s->part.part_gen, &pos, &item);
-			const bool  covered = build->ledger.header.link_mode != SIFT_DERIVED_GRANULE_LINKS ||
-				(old != NULL && sift_derived_granule_span(old) > 0);
+			const bool  covered = pp->covered;
 
 			CHECK_FOR_INTERRUPTS();
-			if ((busy = sift_maint_step_lock_waiter()))
-				break;
-			const bool before_cursor = !s->reuse && sift_derived_cursor_before(&cursor, s->part.part_gen);
-			const bool deferred = !s->reuse && !before_cursor && (yielded || (did_work && sift_derived_budget_hit(build)));
+			if ((busy = sift_maint_step_lock_waiter())) { defer_reasons |= SIFT_DDEFER_LOCK_WAITER; break; }
+			const bool before_cursor = !s->reuse && pp->before_cursor;
+			const bool deferred = !s->reuse && !pp->unsettled_carry && !before_cursor &&
+				(yielded || (did_work && sift_derived_budget_hit(build)));
 
-			if (s->reuse || ((before_cursor || deferred) && old != NULL && covered))
+			if (pp->unsettled_carry)
+			{
+				sift_derived_carry_unsettled_part(previous, s, by_granule, build);
+				build->reused_batches++;
+				did_work = true;
+			}
+			else if (s->reuse || ((before_cursor || deferred) && old != NULL && covered))
 			{
 				more |= !s->reuse;
 				remaining_after |= deferred;
+				defer_reasons |= (deferred ? SIFT_DDEFER_BUDGET : 0) | (before_cursor ? SIFT_DDEFER_CURSOR : 0);
 				build->reused_batches += s->reuse;
 				SIFT_PREAGG_STAT_ADD(summary_granules_reused, (ops->kind == SIFT_AM_PREAGG && s->reuse) ? s->part.ngranules : 0);
 				sift_derived_carry_records(previous, s, &pos, build);
@@ -249,6 +239,7 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 			{
 				more = true;
 				remaining_after |= deferred;
+				defer_reasons |= (deferred ? SIFT_DDEFER_BUDGET : 0) | (before_cursor ? SIFT_DDEFER_CURSOR : 0);
 				if (ops->merge_part && previous && previous->n)
 				{
 					if (!pending)
@@ -281,15 +272,20 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 				MemoryContextReset(part_cx);
 				sift_derived_finish_source(ops, s, previous, old, build, before_bytes, before_scanned,
 										   merged, &next_cursor, &yielded, &more);
+				if (yielded) defer_reasons |= SIFT_DDEFER_BUDGET;
 				did_work = true;
-				if (info == NULL && dirty_total > 0) sift_maint_stage(phase, ++dirty_done, dirty_total);
+				if (info == NULL && dplan.dirty_parts > 0) sift_maint_stage(phase, ++dirty_done, dplan.dirty_parts);
 				if (info == NULL)
 				{
 					const uint64 dec = build->base_rows_rescanned - before_rescanned, rep = build->progress_rows - before_rows;
 					if (dec > rep) sift_derived_progress_rows(build, dec - rep);
 				}
 				if (!building) sift_f2_pace_pay();
-				if ((busy = sift_maint_step_lock_waiter())) break;
+				if ((busy = sift_maint_step_lock_waiter()))
+				{
+					defer_reasons |= SIFT_DDEFER_LOCK_WAITER;
+					break;
+				}
 			}
 			if (info != NULL)
 				sift_f2_progress_part_done(index, s->part.nrows);
@@ -303,7 +299,9 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	build->ledger.resume = !more ? (SiftDerivedResumeCursor) {0} :
 		!did_work ? cursor :
 		(next_cursor.granule > 0 || remaining_after) ? next_cursor : (SiftDerivedResumeCursor) {0};
-	sift_spool_close(sources);
+	if (info == NULL && !busy)
+		sift_derived_report_telemetry(&dplan, build, defer_reasons);
+	sift_derived_dirty_plan_free(&dplan);
 	if (parts != NULL) pfree(parts);
 	if (build->ledger.output != NULL) sift_spool_rewind(build->ledger.output->records);
 	if (busy)
@@ -622,6 +620,8 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 		if (plan != NULL && same && same_mode && populate && previous.header.derived_state == SIFT_DERIVED_READY && ops->build == NULL &&
 			(current || l1_parts_current(heap, index, base, ops, &previous, plan, true)))
 		{
+			if (info == NULL)
+				sift_derived_report_telemetry(NULL, NULL, 0);
 			if (!current && (!previous.v3 || previous.resume.src_gen != 0 ||
 				previous.validated.count != build->ledger.validated.count ||
 				(previous.validated.count &&

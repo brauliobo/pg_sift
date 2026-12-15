@@ -277,12 +277,13 @@ extern bool sift_derived_schedule(Relation heap, Relation index, const SiftDeriv
 								  const IndexInfo *info, SiftDerivedBuild *build);
 extern bool sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase *base, const IndexInfo *info,
 										const SiftDerivedSourcePart *parts, int n, const void *spec, SiftDerivedBuild *build);
+struct SiftDerivedDirtyPlan;
 extern bool sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 										  const SiftDerivedLedger *previous, const void *spec,
-										  struct SiftSpool *sources, int n, uint64 cap, SiftMaintPhase phase,
-										  const SiftDerivedResumeCursor *cursor, SiftDerivedBuild *build,
-										  bool *more, bool *remaining_after,
-										  SiftDerivedResumeCursor *next_cursor, bool *did_work);
+										  const struct SiftDerivedDirtyPlan *dplan, uint64 cap, SiftMaintPhase phase,
+										  SiftDerivedBuild *build, bool *more,
+										  SiftDerivedResumeCursor *next_cursor, bool *did_work,
+										  uint16 *defer_reasons);
 #define SIFT_DERIVED_PART_ID 1
 #define SIFT_DERIVED_CONTRIB_GEN_BASE (UINT64_C(1) << 62)
 #define SIFT_DERIVED_GLOBAL_GEN UINT64_MAX

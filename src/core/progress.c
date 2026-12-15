@@ -698,28 +698,42 @@ sift_progress_build_rows(uint32 rows)
 void
 sift_progress_build_reused(uint64 copied, uint64 carried)
 {
-	if (!sift_progress_in_build() || active->ordinal || strcmp(active->row.label, "scan") != 0 || (!copied && !carried)) return;
+	if (!sift_progress_in_build() || active->ordinal || strcmp(active->row.label, "scan") != 0 || (!copied && !carried))
+		return;
 	add_usage(&active->row.copied, copied);
 	add_usage(&active->row.carried, carried);
 	sift_progress_checkpoint();
 }
 
 void
+sift_progress_build_refresh(const SiftRefreshTelemetry *t)
+{
+	if (!sift_progress_in_build() || active->ordinal || strcmp(active->row.label, "scan") != 0 || t == NULL)
+		return;
+	active->row.goal = sift_bound_value(t->candidate_rows);
+	active->row.candidate_granules = t->candidate_granules;
+	active->row.decoded_granules = t->decoded_granules;
+	active->row.candidate_bytes = t->candidate_bytes;
+	active->row.decoded_bytes = t->decoded_bytes;
+	active->row.unique_written_bytes = t->unique_written_bytes;
+	active->row.rebuild_reasons = t->rebuild_reasons;
+	active->row.defer_reasons = t->defer_reasons;
+	active->row.refresh_recorded = true;
+	sift_progress_checkpoint();
+}
+
+void
 sift_progress_build_pages(uint32 pages)
 {
-	if (!sift_progress_in_build())
-		return;
+	if (!sift_progress_in_build()) return;
 	add_usage(&active->sample->bytes, (uint64) pages * BLCKSZ);
-	active->pending += pages;
-	if (active->pending >= PROGRESS_PAGES)
-		sift_progress_checkpoint();
+	if ((active->pending += pages) >= PROGRESS_PAGES) sift_progress_checkpoint();
 }
 
 void
 sift_progress_build_count(uint64 done, uint64 total)
 {
-	if (!sift_progress_in_build())
-		return;
+	if (!sift_progress_in_build()) return;
 	active->row.goal = sift_bound_value(total);
 	active->sample->done = done;
 	sift_progress_checkpoint();
@@ -729,11 +743,9 @@ void
 sift_progress_build_unit(void)
 {
 	sift_phase_visit(sift_resource_id(core_progress_publish, progress_build_unit_visits, count));
-	if (!sift_progress_in_build())
-		return;
+	if (!sift_progress_in_build()) return;
 	add_usage(&active->sample->done, 1);
-	if (++active->units >= PROGRESS_PAGES || active->sample->done == active->row.goal.value)
-		sift_progress_checkpoint();
+	if (++active->units >= PROGRESS_PAGES || active->sample->done == active->row.goal.value) sift_progress_checkpoint();
 }
 
 void
@@ -741,14 +753,12 @@ sift_progress_build_mem(uint64 mem_bytes, uint64 mem_budget, uint64 spills)
 {
 	bool		bump;
 
-	if (!active)
-		return;
+	if (!active) return;
 	bump = spills != active->sample->spills || (active->sample->mem_budget == 0 && mem_budget > 0);
 	active->sample->mem_bytes = mem_bytes;
 	active->sample->mem_budget = mem_budget;
 	active->sample->spills = spills;
-	if (bump || ++active->pending >= PROGRESS_PAGES)
-		sift_progress_checkpoint();
+	if (bump || ++active->pending >= PROGRESS_PAGES) sift_progress_checkpoint();
 }
 
 void
@@ -757,31 +767,21 @@ sift_progress_build_phase(const char *phase, uint64 total)
 	Frame	   *f = active;
 	ProgressRow *r;
 
-	if (!sift_progress_in_build() || f->ordinal)
-		return;
+	if (!sift_progress_in_build() || f->ordinal) return;
 	r = &f->row;
 	if (strcmp(phase, r->label) == 0)
 	{
-		if (total)
-		{
-			r->goal = sift_bound_value(total);
-			sift_progress_checkpoint();
-		}
+		if (total) { r->goal = sift_bound_value(total); sift_progress_checkpoint(); }
 		return;
 	}
 #ifdef SIFT_TESTING
-	if (strcmp(r->label, "scan") == 0)
-		build_gate(32);
-	else if (strcmp(r->label, "spill_merge") == 0)
-		build_gate(33);
-	else if (strcmp(r->label, "summaries") == 0)
-		build_gate(34);
-	else if (strcmp(r->label, "write") == 0)
-		build_gate(35);
+	if (strcmp(r->label, "scan") == 0) build_gate(32);
+	else if (strcmp(r->label, "spill_merge") == 0) build_gate(33);
+	else if (strcmp(r->label, "summaries") == 0) build_gate(34);
+	else if (strcmp(r->label, "write") == 0) build_gate(35);
 #endif
 	transition(f, phase, total ? sift_bound_value(total) : sift_bound_unknown());
-	if (strcmp(phase, "scan") == 0)
-		build_gate(30);
+	if (strcmp(phase, "scan") == 0) build_gate(30);
 }
 
 void
@@ -790,8 +790,7 @@ sift_progress_build_end(void) { release(true); }
 SiftProgressHandle
 sift_progress_plan(int workers)
 {
-	if (!sift_progress_in_build())
-		return (SiftProgressHandle) {.slot = -1};
+	if (!sift_progress_in_build()) return (SiftProgressHandle) {.slot = -1};
 	active->row.planned = workers;
 	active->row.launched = -1;
 	sift_progress_checkpoint();

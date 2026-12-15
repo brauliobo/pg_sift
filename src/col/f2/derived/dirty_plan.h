@@ -1,0 +1,84 @@
+/*
+ * col/f2/derived/dirty_plan.h - single snapshot-bound dirty-range execution plan
+ * shared by health/status, serial refresh, parallel refresh, and continuation.
+ */
+#ifndef SIFT_F2_DERIVED_DIRTY_PLAN_H
+#define SIFT_F2_DERIVED_DIRTY_PLAN_H
+
+#include "postgres.h"
+
+#include "col/f2/derived/derived.h"
+#include "col/f2/preagg/index_range.h"
+#include "core/progress.h"
+
+typedef struct SiftDerivedPartPlan
+{
+	SiftDerivedSourcePart source;
+	bool		reuse;
+	bool		unsettled_carry;
+	bool		has_old;
+	bool		covered;
+	bool		has_lineage;
+	bool		before_cursor;
+	uint32		ngranules;
+	uint32		dirty_granules;
+	uint32		lookup_dirty_granules;
+	uint32		lookup_kinds;
+	uint32		nwords;
+	uint64	   *dirty_bits;
+	uint64		candidate_rows;
+	uint64		candidate_bytes;
+	uint64		est_rewrite_bytes;
+	uint16		rebuild_reasons;
+	uint16		defer_reasons;
+} SiftDerivedPartPlan;
+
+typedef struct SiftDerivedDirtyPlan
+{
+	MemoryContext cx;
+	SiftDerivedPartPlan *parts;
+	int			nparts;
+	uint64		total_rows;
+	uint64		dirty_parts;
+	uint64		candidate_granules;
+	uint64		candidate_rows;
+	uint64		candidate_bytes;
+	uint64		est_rewrite_bytes;
+	uint64		lookup_dirty_parts;
+	uint64		lookup_dirty_granules;
+	uint32		lookup_kinds;
+	uint16		rebuild_reasons;
+	uint16		defer_reasons;
+	bool		has_work_after;
+	SiftDerivedResumeCursor cursor;
+} SiftDerivedDirtyPlan;
+
+extern void sift_derived_dirty_plan_build(Relation heap, Relation index, const SiftDerivedBase *base,
+										  const SiftDerivedOps *ops, const void *spec,
+										  const SiftDerivedLedger *previous, const SiftPlanSnapshot *plan,
+										  struct SiftDerivedListBuildView *lookup_view,
+										  struct SiftJournalVerdict *verdict,
+										  const SiftDerivedSourcePart *sources, int nsources,
+										  bool allow_reuse, bool for_health, bool note_stats,
+										  SiftDerivedResumeCursor cursor, SiftDerivedDirtyPlan *out);
+struct SiftBlockSort;
+extern void sift_derived_plan_from_sorted(Relation heap, Relation index, const SiftDerivedBase *base,
+										  const SiftDerivedOps *ops, const void *spec,
+										  const SiftDerivedLedger *previous, const SiftPlanSnapshot *plan,
+										  struct SiftDerivedListBuildView *lookup_view,
+										  struct SiftJournalVerdict *verdict,
+										  struct SiftBlockSort *sorted, SiftDerivedResumeCursor cursor,
+										  SiftDerivedDirtyPlan *out);
+extern void sift_derived_report_telemetry(const SiftDerivedDirtyPlan *dplan, const SiftDerivedBuild *build,
+										  uint16 defer_reasons);
+extern void sift_derived_dirty_plan_free(SiftDerivedDirtyPlan *plan);
+extern void sift_derived_split_dirty_part(const SiftDerivedPartPlan *pp, int part_idx,
+										  const SiftDerivedLedger *previous, SiftPreaggSplitOut *out);
+extern void sift_derived_split_add_part(const SiftDerivedPartPlan *pp, int part_idx,
+										const SiftDerivedLedger *previous, SiftPreaggSplitOut *out);
+extern void sift_derived_split_bisect(SiftPreaggSplitOut *split, int target_ranges);
+extern void sift_derived_carry_unsettled_part(const SiftDerivedLedger *previous,
+											  const SiftDerivedSourcePart *s,
+											  bool by_granule, SiftDerivedBuild *build);
+
+#endif							/* SIFT_F2_DERIVED_DIRTY_PLAN_H */

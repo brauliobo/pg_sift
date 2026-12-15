@@ -321,34 +321,23 @@ sift_preagg_index_source_current(Relation index, const SiftDerivedBase *base, co
 
 static bool
 validate_part_records(Relation index, const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec,
-					  const SiftDerivedSourcePart *source, SiftDerivedBuild *build)
+					  const SiftDerivedSourcePart *source, const SiftDerivedLedger *ledger,
+					  SiftDerivedListBuildView *lookup_view, SiftJournalVerdict *verdict,
+					  bool note_stats, uint64 *dirty_bits, SiftLookupPartImpact *impact)
 {
 	sift_phase_visit(sift_resource_id(col_lookup_deps, validate_part_records_visits, count));
-	const SiftDerivedLedger *ledger = build->previous;
-	uint32		covered = 0;
-	SiftDerivedRangeIter it;
-	SiftLookupPartImpact impact;
-
-	sift_derived_range_iter_init(&it, ledger, source->part.part_gen);
-	while (sift_derived_range_iter_next(&it))
-	{
-		if (it.range.logical_start != covered || source->patched || (it.record.link.flags & SIFT_DERIVED_BATCH_CD) ||
-			!preagg_reuse(index, source, &it.record) || !it.range.payload_id)
-			return false;
-		covered += it.range.len;
-	}
-	if (covered != source->part.ngranules)
-		return false;
-	return sift_lookup_plan_part(index, base, spec, source, ledger, build->lookup_view,
-								 ledger->verdict, true, true, NULL, &impact);
+	return sift_lookup_plan_part(index, base, spec, source, ledger, lookup_view,
+								 verdict, false, note_stats, dirty_bits, impact);
 }
 
 bool
 sift_preagg_validate_lookup(Relation index, const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec,
-							const SiftDerivedSourcePart *source, SiftDerivedBuild *build)
+							const SiftDerivedSourcePart *source, const SiftDerivedLedger *ledger,
+							SiftDerivedListBuildView *lookup_view, SiftJournalVerdict *verdict,
+							bool note_stats, uint64 *dirty_bits, SiftLookupPartImpact *impact)
 {
 	sift_phase_visit(sift_resource_id(col_derived_lineage, preagg_validate_lookup_visits, count));
-	return validate_part_records(index, base, spec, source, build);
+	return validate_part_records(index, base, spec, source, ledger, lookup_view, verdict, note_stats, dirty_bits, impact);
 }
 
 void

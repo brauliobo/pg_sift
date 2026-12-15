@@ -680,10 +680,14 @@ append_record(SiftDerivedBuild *build, const SiftDerivedRecord *record, bool car
 	else if (record->link.src_gen == SIFT_DERIVED_GLOBAL_GEN)
 		for (int i = 0; i < lengthof(l->header.global_derived_bytes); i++)
 			l->header.global_derived_bytes[i] = record->part.nbytes >> (8 * i);
-	if (track_payload_gen(build, record->link.derived_gen))
-		l->header.total_derived_bytes += record->part.nbytes;
-	if (!carried)
-		build->source_written_bytes += record->part.nbytes;
+	{
+		const bool	unique_payload = track_payload_gen(build, record->link.derived_gen);
+
+		if (unique_payload)
+			l->header.total_derived_bytes += record->part.nbytes;
+		if (!carried && unique_payload && record->link.derived_gen != 0)
+			build->source_written_bytes += record->part.nbytes;
+	}
 }
 
 void
