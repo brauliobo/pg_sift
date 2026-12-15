@@ -11,7 +11,7 @@
 #include "col/f2/tier/tier.h"
 #include "col/f2/ttl.h"
 
-#define SIFT_TIER_CACHE_CHUNK	(1U << 20)
+#define SIFT_TIER_CACHE_CHUNK	(1U << 16)
 #define SIFT_TIER_BATCH_MIN		8		/* floor: parts one maintenance step moves for small backlogs */
 #define SIFT_TIER_BATCH_MAX		256		/* ceiling: cap per maintenance pass so large backlogs drain cleanly */
 #define SIFT_TIER_BATCH			SIFT_TIER_BATCH_MIN
@@ -83,6 +83,9 @@ extern void sift_tier_raise(SiftTierStatus st, const SiftTierErr *err, const cha
 /* The refs of the tier directory as of the metapage now, kept for the next call of the session while tier_dir_gen is the same */
 extern void sift_tier_host_prime(Relation rel, const SiftPartDesc *const *parts, int n);
 extern const SiftTierPartRef *sift_tier_refs(Relation rel, int *n);
+/* O(log N) point and batch lookup without copying the entire tier directory on generation change */
+extern bool sift_tier_ref_find(Relation rel, uint64 part_gen, SiftTierPartRef *out);
+extern int	sift_tier_ref_find_batch(Relation rel, const uint64 *part_gens, int n, SiftTierPartRef *out, bool *found);
 /* The tiered parts read of the file go: a file truncated in place numbers its tier directory again from the start */
 extern void sift_tier_refs_forget(const RelFileLocator *locator);
 

@@ -560,6 +560,78 @@ sift_tier_refs(Relation rel, int *n)
 	return victim->refs;
 }
 
+static const CachedRefs *
+cached_refs_match(const RelFileLocator *locator, uint64 gen, int n)
+{
+	for (int i = 0; i < lengthof(cached); i++)
+	{
+		CachedRefs *slot = &cached[i];
+
+		if (slot->refs != NULL && RelFileLocatorEquals(slot->locator, *locator) &&
+			slot->gen == gen && slot->n == n)
+		{
+			slot->used = ++refs_clock;
+			return slot;
+		}
+	}
+	return NULL;
+}
+
+bool
+sift_tier_ref_find(Relation rel, uint64 part_gen, SiftTierPartRef *out)
+{
+	SiftColMetaPageData meta = sift_col_meta_read(rel);
+	const CachedRefs *hit;
+
+	if (meta.ntier_parts == 0)
+		return false;
+	hit = cached_refs_match(&rel->rd_locator, meta.tier_dir_gen, (int) meta.ntier_parts);
+	if (hit != NULL)
+	{
+		const SiftTierPartRef *r = sift_tier_refs_find(hit->refs, hit->n, part_gen);
+
+		if (r != NULL && out != NULL)
+			*out = *r;
+		return r != NULL;
+	}
+	return sift_manifest_find_tier(rel, &meta, part_gen, out, NULL);
+}
+
+int
+sift_tier_ref_find_batch(Relation rel, const uint64 *part_gens, int n, SiftTierPartRef *out, bool *found)
+{
+	SiftColMetaPageData meta = sift_col_meta_read(rel);
+	const CachedRefs *hit;
+
+	if (n <= 0)
+		return 0;
+	if (meta.ntier_parts == 0)
+	{
+		for (int i = 0; i < n; i++)
+			found[i] = false;
+		return 0;
+	}
+	hit = cached_refs_match(&rel->rd_locator, meta.tier_dir_gen, (int) meta.ntier_parts);
+	if (hit != NULL)
+	{
+		int			nfound = 0;
+
+		for (int i = 0; i < n; i++)
+		{
+			const SiftTierPartRef *r = sift_tier_refs_find(hit->refs, hit->n, part_gens[i]);
+
+			found[i] = (r != NULL);
+			if (r != NULL)
+			{
+				out[i] = *r;
+				nfound++;
+			}
+		}
+		return nfound;
+	}
+	return sift_manifest_find_tier_batch(rel, &meta, part_gens, n, out, found, NULL);
+}
+
 int
 sift_tier_time_slot(Relation rel, const SiftF2Store *store, const char *col)
 {

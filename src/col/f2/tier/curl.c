@@ -210,6 +210,18 @@ header_cb(char *ptr, size_t size, size_t nmemb, void *ud)
 		x->hdr_status = strtol(sp, NULL, 10);
 	else if (pg_strncasecmp(line, "content-length:", 15) == 0)
 		r->content_length = strtoull(line + 15, NULL, 10);
+	else if (pg_strncasecmp(line, "content-range:", 14) == 0)
+	{
+		unsigned long long lo,
+					hi;
+
+		if (sscanf(line + 14, " bytes %llu-%llu/", &lo, &hi) == 2)
+		{
+			r->has_content_range = true;
+			r->content_range_start = (uint64) lo;
+			r->content_range_end = (uint64) hi;
+		}
+	}
 	else if (pg_strncasecmp(line, "retry-after:", 12) == 0)
 		x->retry_after_s = Max(Min(strtol(line + 12, NULL, 10), BACKOFF_MAX_MS / 1000), 0);
 	else if (pg_strncasecmp(line, "etag:", 5) == 0)
@@ -267,7 +279,7 @@ progress_cb(void *ud, curl_off_t dltotal, curl_off_t dlnow, curl_off_t ultotal, 
 	(void) dlnow;
 	(void) ultotal;
 	(void) ulnow;
-	return InterruptPending && !x->r->cleanup ? 1 : 0;
+	return (QueryCancelPending || ProcDiePending) && !x->r->cleanup ? 1 : 0;
 }
 
 static long
@@ -408,6 +420,7 @@ sift_curl_perform_batch(SiftCurl *c, SiftCurlReq *requests, int n, SiftTierErr *
 		}
 		item->x.r = r;
 		r->content_length = UINT64_MAX;
+		r->has_content_range = false;
 		if (!push_headers(c, &item->headers, r))
 		{
 			rc = 1;
@@ -423,13 +436,13 @@ sift_curl_perform_batch(SiftCurl *c, SiftCurlReq *requests, int n, SiftTierErr *
 	}
 	if (rc == 0)
 		rc = c->multi_perform(multi, &running);
-	while (rc == 0 && running != 0 && !InterruptPending)
+	while (rc == 0 && running != 0 && !(QueryCancelPending || ProcDiePending))
 	{
 		rc = c->multi_poll(multi, NULL, 0, 100, NULL);
 		if (rc == 0)
 			rc = c->multi_perform(multi, &running);
 	}
-	if (rc == 0 && !InterruptPending)
+	if (rc == 0 && !(QueryCancelPending || ProcDiePending))
 	{
 		int			left;
 		CurlMessage *msg;
@@ -484,6 +497,7 @@ perform_once(SiftCurl *c, SiftCurlReq *r, SiftTierErr *err, bool *again, long *r
 	if (r->grow != NULL && *r->grow != NULL)
 		(*r->grow)[0] = '\0';
 	r->content_length = UINT64_MAX;
+	r->has_content_range = false;
 	r->etag[0] = '\0';
 	c->easy_reset(c->easy);
 	*again = false;

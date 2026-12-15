@@ -28,13 +28,14 @@
 #include "col/f2/part/pin_scan.h"
 #include "core/derived.h"
 #include "core/crash_point.h"
+#include "core/horizon.h"
 #include "core/memtrack.h"
 #include "core/f2/gate.h"
 #include "core/part_lock.h"
 #include "core/wal_conflict.h"
 #include "table/wal.h"
 
-#define RANGE_BYTES		(UINT32_C(1) << 20)
+#define RANGE_BYTES		(UINT32_C(1) << 16)
 
 typedef struct Step
 {
@@ -386,12 +387,14 @@ move_part(const Step *s, const TierRun *t, const SiftPartitionEntry *e, const Si
 		if (s->rel->rd_rel->relkind != RELKIND_INDEX && sift_f2_exc_has_wide_blob(s->rel, part))
 			return TIER_SKIPPED;
 	}
+	bool		use_v2 = sift_format_version >= SIFT_F2_FMT_2_4;
+
 	image = object_image(part, &image_len);
 	ranges = object_ranges(part, &nranges);
 	src = (SiftTierPartSrc) {.part_gen = d->part_gen,.part_id = (uint32) e->part_id,.image = image,.image_len = image_len,.stream_len = part->hdr.stream_bytes,
 	.read_stream = read_local,.arg = &lp,.ranges = ranges,.nranges = nranges};
-	sift_tier_object_key(key, sizeof(key), t->pol.scope_id, s->rel->rd_locator.relNumber, (uint32) e->part_id, d->part_gen);
-	st = sift_tier_upload(t->be, key, &src, t->pol.policy_id, GetCurrentTimestamp(), ref, &err);
+	sift_tier_object_key_ver(key, sizeof(key), t->pol.scope_id, s->rel->rd_locator.relNumber, (uint32) e->part_id, d->part_gen, use_v2);
+	st = sift_tier_upload_opts(t->be, key, &src, t->pol.policy_id, GetCurrentTimestamp(), use_v2, ref, &err);
 	if (st != SIFT_TIER_OK)
 	{
 		warn_store("cannot move a part to object storage", &err);
@@ -466,6 +469,17 @@ tier_partition(const Step *s, const TierRun *t, const SiftPartitionEntry *listed
 /* ---- the objects of the parts that left, and the ones no commit names ---- */
 
 /* The refs whose grace is over leave the directory in one commit; their objects are the sweep's, which deletes them once its grace is over and every replication slot is past the position it marked them at */
+static bool
+tier_readers_active(Relation rel)
+{
+	if (ConditionalLockRelation(rel, AccessExclusiveLock))
+	{
+		UnlockRelation(rel, AccessExclusiveLock);
+		return false;
+	}
+	return true;
+}
+
 static void
 delete_due(const Step *s)
 {
@@ -474,7 +488,7 @@ delete_due(const Step *s)
 	uint64	   *due = palloc(Max(n, 1) * sizeof(uint64));
 	int			nd = n > 0 ? sift_ttl_due_deletes(refs, n, s->now, due) : 0;
 
-	if (nd > 0)
+	if (nd > 0 && !tier_readers_active(s->rel))
 	{
 		SiftManifestRead all = partitions(s->rel);
 
@@ -494,7 +508,14 @@ delete_due(const Step *s)
 static SiftTierSweepGate
 sweep_gate(const Step *s)
 {
-	return (SiftTierSweepGate) {.now_s = s->now / USECS_PER_SEC,.grace_s = sift_tier_grace_us() / USECS_PER_SEC,.lsn = GetXLogInsertRecPtr(),.slots_lsn = XLogGetReplicationSlotMinimumLSN()};
+	return (SiftTierSweepGate) {
+		.now_s = s->now / USECS_PER_SEC,
+		.grace_s = sift_tier_grace_us() / USECS_PER_SEC,
+		.lsn = GetXLogInsertRecPtr(),
+		.slots_lsn = XLogGetReplicationSlotMinimumLSN(),
+		.replay_lsn = sift_standby_replay_floor(),
+		.readers_active = tier_readers_active(s->rel)
+	};
 }
 
 static SiftTierStatus
@@ -597,7 +618,6 @@ tier_backlog_estimate(Relation rel, const SiftManifestRead *all, int slot, int64
 {
 	uint32		has_time = slot == 0 ? SIFT_PARTENTRY_HAS_TIME0 : SIFT_PARTENTRY_HAS_TIME1;
 	uint64		cand = 0;
-	int			ntiered = 0;
 
 	for (int i = 0; i < all->n; i++)
 	{
@@ -610,8 +630,9 @@ tier_backlog_estimate(Relation rel, const SiftManifestRead *all, int slot, int64
 		if (e->nparts > e->l0_count)
 			cand += (uint64) (e->nparts - e->l0_count);
 	}
-	(void) sift_tier_refs(rel, &ntiered);
-	return cand > (uint64) ntiered ? cand - (uint64) ntiered : 0;
+	uint64		ntiered = sift_col_meta_read(rel).ntier_parts;
+
+	return cand > ntiered ? cand - ntiered : 0;
 }
 
 typedef struct TierPass

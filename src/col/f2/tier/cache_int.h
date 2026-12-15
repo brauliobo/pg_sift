@@ -22,6 +22,7 @@ typedef struct Chunk
 	struct Chunk *next;			/* towards the least recently used */
 	struct Chunk *hnext;
 	struct timespec mtime;
+	uint64		gen;			/* monotonic slot generation assigned on store/adopt; changes across eviction/refill */
 	bool		fresh;			/* written by this backend and not opened since: its bytes are the ones it checksummed */
 } Chunk;
 
@@ -63,6 +64,7 @@ struct SiftTierCache
 	uint64		local_gen;
 	uint32		nvme_active_seg;
 	uint32		nvme_next_seg;
+	uint64		chunk_gen_seq;	/* monotonic sequence for Chunk.gen */
 	ChunkFd		fds[CACHE_FDS];
 	uint8		shard;
 	bool		use_shm;

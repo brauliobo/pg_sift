@@ -21,6 +21,17 @@
 #define SIFT_TIER_REMOTE_ONLY		(UINT32_C(1) << 0)	/* the local blocks of the part are released: the object is the only copy */
 #define SIFT_TIER_LOCAL_CACHE		(UINT32_C(1) << 1)	/* the object is a verified copy of a part that still has its local blocks */
 #define SIFT_TIER_DELETE_PENDING	(UINT32_C(1) << 2)	/* the part left the part list (TTL): expires_at is when the object may be deleted, after every standby has replayed the drop */
+#define SIFT_TIER_OBJ_V2			(UINT32_C(1) << 3)	/* Format 2.4 Remote Object v2 (SIFT_F24_REMOTE_OBJECT_V2): tail union holds bounded metadata root locator */
+
+typedef struct SiftTierRefV2
+{
+	uint64		root_off;		/* byte offset of the bounded metadata root in the object */
+	uint32		root_len;		/* byte length of the metadata root (target <= 64 KiB) */
+	uint32		root_crc32c;	/* CRC32C of the metadata root bytes */
+	uint64		root_digest;	/* 64-bit digest prefix (first 8 bytes of SHA-256 of the metadata root) */
+} SiftTierRefV2;
+
+StaticAssertDecl(sizeof(SiftTierRefV2) == 24, "SiftTierRefV2 must be 24 bytes");
 
 typedef struct SiftTierPartRef
 {
@@ -35,7 +46,11 @@ typedef struct SiftTierPartRef
 	uint32		rel_number;		/* the relfilenumber the relation had when the object was put: the key of the object names it, so a rewrite that restarts the generations never overwrites it */
 	TimestampTz tiered_at;
 	TimestampTz expires_at;		/* 0: the part has no TTL deadline; with SIFT_TIER_DELETE_PENDING: when the object may be deleted */
-	uint8		etag[24];		/* the ETag the store returned, cut to 24 bytes, NUL padded */
+	union
+	{
+		uint8		etag[24];	/* v1: the ETag the store returned, cut to 24 bytes, NUL padded */
+		SiftTierRefV2 v2;		/* v2 (SIFT_TIER_OBJ_V2): bounded metadata root offset/length/digest for 1-GET cold open */
+	};
 } SiftTierPartRef;
 
 StaticAssertDecl(sizeof(SiftTierPartRef) == 96, "SiftTierPartRef must be 96 bytes");

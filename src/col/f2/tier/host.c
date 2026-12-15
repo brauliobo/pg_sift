@@ -26,21 +26,19 @@ via_of(Relation rel, uint32 policy_id, SiftTierPolicy *policy)
 void
 sift_tier_host_open(Relation rel, const SiftPartDesc *d, char **image, uint32 *image_len, SiftTierRemote **remote)
 {
-	int			n;
-	const SiftTierPartRef *refs = sift_tier_refs(rel, &n);
-	const SiftTierPartRef *ref = refs != NULL ? sift_tier_refs_find(refs, n, d->part_gen) : NULL;
+	SiftTierPartRef ref;
 	SiftTierPolicy policy;
 	SiftTierVia via;
 	SiftTierErr err = {0};
 	SiftTierStatus st;
 	char		key[160];
 
-	if (ref == NULL)
+	if (!sift_tier_ref_find(rel, d->part_gen, &ref))
 		SIFT_DAMAGE_DATA(rel, errmsg("sift index \"%s\": part %llu is in object storage and the tier directory has no ref for it", RelationGetRelationName(rel),
 									 (unsigned long long) d->part_gen));
-	via = via_of(rel, ref->policy_id, &policy);
-	sift_tier_ref_key(key, sizeof(key), policy.scope_id, ref);
-	st = sift_tier_remote_open(&via, key, ref, remote, &err);
+	via = via_of(rel, ref.policy_id, &policy);
+	sift_tier_ref_key(key, sizeof(key), policy.scope_id, &ref);
+	st = sift_tier_remote_open(&via, key, &ref, remote, &err);
 	if (st != SIFT_TIER_OK)
 		sift_tier_raise(st, &err, "cannot open a part in object storage");
 	*image = (char *) (*remote)->image;
@@ -50,40 +48,41 @@ sift_tier_host_open(Relation rel, const SiftPartDesc *d, char **image, uint32 *i
 void
 sift_tier_host_prime(Relation rel, const SiftPartDesc *const *parts, int n)
 {
-	int			nrefs;
-	const SiftTierPartRef *refs = sift_tier_refs(rel, &nrefs);
+	uint64		gens[SIFT_TIER_FETCH_BATCH] = {0};
+	SiftTierPartRef refs[SIFT_TIER_FETCH_BATCH];
+	bool		found[SIFT_TIER_FETCH_BATCH];
 	SiftTierPartRef batch[SIFT_TIER_FETCH_BATCH];
 	char		names[SIFT_TIER_FETCH_BATCH][160];
 	const char *keys[SIFT_TIER_FETCH_BATCH];
-	const SiftTierPartRef *selected[SIFT_TIER_FETCH_BATCH];
+	bool		done[SIFT_TIER_FETCH_BATCH] = {false};
 
 	SIFT_INVARIANT(n <= SIFT_TIER_FETCH_BATCH, "sift: %d parts to prime, at most %d", n, SIFT_TIER_FETCH_BATCH);
 	for (int i = 0; i < n; i++)
-	{
-		selected[i] = sift_tier_refs_find(refs, nrefs, parts[i]->part_gen);
-		if (selected[i] == NULL)
+		gens[i] = parts[i]->part_gen;
+	sift_tier_ref_find_batch(rel, gens, n, refs, found);
+	for (int i = 0; i < n; i++)
+		if (!found[i])
 			SIFT_DAMAGE_DATA(rel, errmsg("sift index \"%s\": part %llu is in object storage and the tier directory has no ref for it",
 										 RelationGetRelationName(rel), (unsigned long long) parts[i]->part_gen));
-	}
 	for (int i = 0; i < n; i++)
-		if (selected[i] != NULL)
+		if (!done[i])
 		{
 			SiftTierPolicy policy;
-			SiftTierVia via = via_of(rel, selected[i]->policy_id, &policy);
+			SiftTierVia via = via_of(rel, refs[i].policy_id, &policy);
 			SiftTierErr err = {0};
 			SiftTierStatus st;
 			int			count = 0;
-			uint32		policy_id = selected[i]->policy_id;
+			uint32		policy_id = refs[i].policy_id;
 
 			if (via.be->ops->get_batch == NULL)
 				continue;
 			for (int j = i; j < n; j++)
-				if (selected[j] != NULL && selected[j]->policy_id == policy_id)
+				if (!done[j] && refs[j].policy_id == policy_id)
 				{
-					batch[count] = *selected[j];
+					batch[count] = refs[j];
 					sift_tier_ref_key(names[count], sizeof(names[count]), policy.scope_id, &batch[count]);
 					keys[count] = names[count];
-					selected[j] = NULL;
+					done[j] = true;
 					count++;
 				}
 			if (count > 1)

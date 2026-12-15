@@ -1,6 +1,7 @@
 /*
- * col/f2/tier/tier.c - what the host does with a part and an object store (col/f2/tier/tier.h): the upload of a part with its checks, the check of a stored object against its ref, the open and the
- * reads of a part that lives in the store, and the removal of the objects that no directory names.
+ * col/f2/tier/tier.c - what the host does with a part and an object store (col/f2/tier/tier.h):
+ * v1 and Format 2.4 v2 upload (with single-pass multipart streaming), object checks, 1-GET cold open,
+ * cache-slot-generation bound range verification (verify-before-publish), and safe GC fencing.
  */
 #include "core/host.h"
 
@@ -78,21 +79,30 @@ check_stored(SiftTierBackend *be, const char *key, const SiftTierObj *obj, const
 {
 	SiftTierObjInfo info;
 	SiftTierStatus st = be->ops->head(be, key, &info, err);
-	SiftRemoteRange *ranges = NULL;
 
 	if (st != SIFT_TIER_OK)
 		return st;
 	if (info.len != obj->src.len || (put_info->etag[0] != '\0' && info.etag[0] != '\0' && strcmp(info.etag, put_info->etag) != 0))
 		return sift_tier_fail(err, SIFT_TIER_E_MISMATCH, "the store holds %llu bytes (ETag differs: %s), %llu were put", (unsigned long long) info.len,
 							  strcmp(info.etag, put_info->etag) != 0 ? "yes" : "no", (unsigned long long) obj->src.len);
-	if ((st = same_bytes(be, key, &obj->src, 0, sizeof(SiftRemotePartHeader), err)) != SIFT_TIER_OK)
-		return st;
-	if ((st = same_bytes(be, key, &obj->src, obj->hdr.footer_off, obj->tail_len, err)) != SIFT_TIER_OK)
-		return st;
-	if ((st = sift_tier_obj_parse_tail(&obj->hdr, obj->tail, &ranges, err)) != SIFT_TIER_OK)
-		return st;
-	if (ranges != NULL)
-		pfree(ranges);
+	if (obj->is_v2)
+	{
+		if ((st = same_bytes(be, key, &obj->src, obj->root_off, obj->root_len, err)) != SIFT_TIER_OK)
+			return st;
+	}
+	else
+	{
+		SiftRemoteRange *ranges = NULL;
+
+		if ((st = same_bytes(be, key, &obj->src, 0, sizeof(SiftRemotePartHeader), err)) != SIFT_TIER_OK)
+			return st;
+		if ((st = same_bytes(be, key, &obj->src, obj->hdr.footer_off, obj->tail_len, err)) != SIFT_TIER_OK)
+			return st;
+		if ((st = sift_tier_obj_parse_tail(&obj->hdr, obj->tail, &ranges, err)) != SIFT_TIER_OK)
+			return st;
+		if (ranges != NULL)
+			pfree(ranges);
+	}
 	if (be->is_local)
 	{
 		uint32		got_crc;
@@ -107,24 +117,28 @@ check_stored(SiftTierBackend *be, const char *key, const SiftTierObj *obj, const
 }
 
 SiftTierStatus
-sift_tier_upload(SiftTierBackend *be, const char *key, const SiftTierPartSrc *part, uint32 policy_id, TimestampTz now, SiftTierPartRef *ref, SiftTierErr *err)
+sift_tier_upload_opts(SiftTierBackend *be, const char *key, const SiftTierPartSrc *part, uint32 policy_id, TimestampTz now, bool v2, SiftTierPartRef *ref, SiftTierErr *err)
 {
 	SiftTierObj obj;
 	SiftTierObjInfo info;
-	uint32		crc;
+	uint32		crc = 0;
 	uint8		sha[SIFT_SHA256_LEN];
 	char		hex[SIFT_SHA256_HEX];
 	SiftTierStatus st;
 
 	if (!sift_tier_key_ok(key))
 		return sift_tier_fail(err, SIFT_TIER_E_ARG, "%s is not an object name", key);
-	if ((st = sift_tier_obj_build(&obj, part, err)) != SIFT_TIER_OK)
+	st = v2 ? sift_tier_obj_build_v2(&obj, part, err) : sift_tier_obj_build(&obj, part, err);
+	if (st != SIFT_TIER_OK)
 		return st;
-	sift_tier_obj_digest(&obj, &crc, sha);
 	if (obj.src.len > (uint64) sift_limit(tier_single_put_max, SIFT_TIER_SINGLE_PUT_MAX) && be->ops->multipart != NULL)
+	{
+		/* Single-pass multipart: obj_read / obj_read_v2 computes range CRCs and builds the footer on the fly */
 		st = be->ops->multipart(be, key, &obj.src, &crc, sha, &info, err);
+	}
 	else
 	{
+		sift_tier_obj_digest(&obj, &crc, sha);
 		sift_hex(sha, sizeof(sha), hex);
 		st = be->ops->put(be, key, &obj.src, hex, &info, err);
 	}
@@ -135,17 +149,31 @@ sift_tier_upload(SiftTierBackend *be, const char *key, const SiftTierPartSrc *pa
 		memset(ref, 0, sizeof(*ref));
 		ref->part_gen = part->part_gen;
 		ref->part_id = part->part_id;
-		ref->flags = SIFT_TIER_REMOTE_ONLY;
+		ref->flags = SIFT_TIER_REMOTE_ONLY | (v2 ? SIFT_TIER_OBJ_V2 : 0);
 		ref->byte_len = obj.src.len;
 		ref->header_len = part->image_len;
 		ref->stream_crc32c = crc;
 		ref_hash(sha, ref->obj_hash);
 		ref->policy_id = policy_id;
 		ref->tiered_at = now;
-		memcpy(ref->etag, info.etag, Min(strlen(info.etag), sizeof(ref->etag)));
+		if (v2)
+		{
+			ref->v2.root_off = obj.root_off;
+			ref->v2.root_len = obj.root_len;
+			ref->v2.root_crc32c = obj.root_crc32c;
+			ref->v2.root_digest = obj.root_digest;
+		}
+		else
+			memcpy(ref->etag, info.etag, Min(strlen(info.etag), sizeof(ref->etag)));
 	}
 	sift_tier_obj_free(&obj);
 	return st;
+}
+
+SiftTierStatus
+sift_tier_upload(SiftTierBackend *be, const char *key, const SiftTierPartSrc *part, uint32 policy_id, TimestampTz now, SiftTierPartRef *ref, SiftTierErr *err)
+{
+	return sift_tier_upload_opts(be, key, part, policy_id, now, false, ref, err);
 }
 
 static SiftTierStatus
@@ -181,77 +209,130 @@ header_names_ref(const SiftRemotePartHeader *hdr, const SiftTierPartRef *ref, co
 SiftTierStatus
 sift_tier_check_object(SiftTierBackend *be, const char *key, const SiftTierPartRef *ref, SiftTierErr *err)
 {
-	uint8		first[sizeof(SiftRemotePartHeader)];
 	SiftRemotePartHeader hdr;
 	SiftTierObjInfo info;
 	SiftTierStatus st = be->ops->head(be, key, &info, err);
 
 	if (st != SIFT_TIER_OK)
 		return st;
-	if (info.len < sizeof(first))
-		return sift_tier_fail(err, SIFT_TIER_E_MISMATCH, "object %s holds %llu bytes, fewer than its header", key, (unsigned long long) info.len);
-	if ((st = be->ops->get(be, key, 0, sizeof(first), first, err)) != SIFT_TIER_OK || (st = sift_tier_obj_parse_header(first, &hdr, err)) != SIFT_TIER_OK ||
-		(st = header_names_ref(&hdr, ref, key, err)) != SIFT_TIER_OK)
-		return st;
-	return sift_tier_verify_object(be, key, ref, err);
+	if ((ref->flags & SIFT_TIER_OBJ_V2) != 0)
+	{
+		uint8	   *root,
+				   *image = NULL;
+		SiftRemoteRootMeta rmeta;
+		SiftRemoteRange *iranges = NULL;
+		SiftRemoteIdxEntry *rentries = NULL;
+
+		if (info.len != ref->byte_len || ref->v2.root_len > SIFT_REMOTE_V2_ROOT_MAX ||
+			ref->v2.root_off + ref->v2.root_len != ref->byte_len)
+			return sift_tier_fail(err, SIFT_TIER_E_MISMATCH, "v2 object %s has invalid size or root locator", key);
+		root = palloc(ref->v2.root_len);
+		st = be->ops->get(be, key, ref->v2.root_off, ref->v2.root_len, root, err);
+		if (st == SIFT_TIER_OK)
+			st = sift_tier_obj_parse_v2_root(root, ref->v2.root_len, ref, &hdr, &image, &rmeta, &iranges, &rentries, err);
+		if (st == SIFT_TIER_OK)
+			st = header_names_ref(&hdr, ref, key, err);
+		if (image)
+			pfree(image);
+		if (iranges)
+			pfree(iranges);
+		if (rentries)
+			pfree(rentries);
+		pfree(root);
+		if (st != SIFT_TIER_OK)
+			return st;
+		return sift_tier_verify_object(be, key, ref, err);
+	}
+	else
+	{
+		uint8		first[sizeof(SiftRemotePartHeader)];
+
+		if (info.len < sizeof(first))
+			return sift_tier_fail(err, SIFT_TIER_E_MISMATCH, "object %s holds %llu bytes, fewer than its header", key, (unsigned long long) info.len);
+		if ((st = be->ops->get(be, key, 0, sizeof(first), first, err)) != SIFT_TIER_OK ||
+			(st = sift_tier_obj_parse_header(first, &hdr, err)) != SIFT_TIER_OK ||
+			(st = header_names_ref(&hdr, ref, key, err)) != SIFT_TIER_OK)
+			return st;
+		return sift_tier_verify_object(be, key, ref, err);
+	}
 }
 
-typedef struct HeaderVerifyCtx
-{
-	SiftTierRemote *r;
-} HeaderVerifyCtx;
-
 static SiftTierStatus
-verify_header_cb(const void *buf, uint64 off pg_attribute_unused(), uint64 len pg_attribute_unused(), void *arg, SiftTierErr *err)
+remote_load_v2(const SiftTierVia *via, SiftTierRemote *r, SiftTierErr *err)
 {
-	SiftTierRemote *r = ((HeaderVerifyCtx *) arg)->r;
-	SiftTierStatus st = sift_tier_obj_parse_header(buf, &r->hdr, err);
+	SiftTierReadStage stage = {0};
+	SiftRemoteRootMeta rmeta;
+	uint8	   *root;
+	SiftTierStatus st;
 
+	if (r->ref.v2.root_len == 0 || r->ref.v2.root_len > SIFT_REMOTE_V2_ROOT_MAX ||
+		r->ref.v2.root_off + r->ref.v2.root_len != r->ref.byte_len)
+		return sift_tier_fail(err, SIFT_TIER_E_MISMATCH, "the directory names a v2 object with an invalid metadata root");
+	root = palloc(r->ref.v2.root_len);
+	st = sift_tier_cache_read_staged(via->cache, via->be, r->key, &r->ref, r->ref.v2.root_off, r->ref.v2.root_len, root, &stage, err);
+	if (st == SIFT_TIER_OK)
+		st = sift_tier_obj_parse_v2_root(root, r->ref.v2.root_len, &r->ref, &r->hdr, &r->image, &rmeta, &r->ranges, &r->root_entries, err);
 	if (st == SIFT_TIER_OK)
 		st = header_names_ref(&r->hdr, &r->ref, r->key, err);
+	if (st == SIFT_TIER_OK)
+	{
+		sift_tier_cache_stage_commit(via->cache, &r->ref, &stage);
+		r->index_levels = rmeta.index_levels;
+		r->root_nentries = rmeta.nentries;
+		if (r->index_levels == 0 && r->hdr.nranges > 0)
+			r->verified_gen = palloc0((Size) r->hdr.nranges * sizeof(uint64));
+	}
+	else
+		sift_tier_cache_stage_abort(via->cache, &r->ref, &stage, r->ref.v2.root_off, r->ref.v2.root_len);
+	pfree(root);
 	return st;
-}
-
-static SiftTierStatus
-verify_image_cb(const void *buf, uint64 off pg_attribute_unused(), uint64 len, void *arg, SiftTierErr *err)
-{
-	SiftTierRemote *r = ((HeaderVerifyCtx *) arg)->r;
-
-	if (sift_tier_crc32c_extend(0, buf, len) != r->hdr.image_crc32c)
-		return sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "the header image of object %s has the wrong checksum", r->key);
-	return SIFT_TIER_OK;
-}
-
-static SiftTierStatus
-verify_tail_cb(const void *buf, uint64 off pg_attribute_unused(), uint64 len pg_attribute_unused(), void *arg, SiftTierErr *err)
-{
-	SiftTierRemote *r = ((HeaderVerifyCtx *) arg)->r;
-
-	return sift_tier_obj_parse_tail(&r->hdr, buf, &r->ranges, err);
 }
 
 static SiftTierStatus
 remote_load(const SiftTierVia *via, SiftTierRemote *r, SiftTierErr *err)
 {
 	uint8		first[sizeof(SiftRemotePartHeader)];
-	HeaderVerifyCtx hctx = {.r = r};
+	SiftTierReadStage stage = {0};
 	SiftTierStatus st;
 	char	   *tail;
 
+	if ((r->ref.flags & SIFT_TIER_OBJ_V2) != 0)
+		return remote_load_v2(via, r, err);
 	if (r->ref.byte_len < sizeof(first))
 		return sift_tier_fail(err, SIFT_TIER_E_MISMATCH, "the directory names an object shorter than its header");
-	if ((st = sift_tier_cache_read_verified(via->cache, via->be, r->key, &r->ref, 0, sizeof(first), first, verify_header_cb, &hctx, err)) != SIFT_TIER_OK)
+	st = sift_tier_cache_read_staged(via->cache, via->be, r->key, &r->ref, 0, sizeof(first), first, &stage, err);
+	if (st == SIFT_TIER_OK)
+		st = sift_tier_obj_parse_header(first, &r->hdr, err);
+	if (st == SIFT_TIER_OK)
+		st = header_names_ref(&r->hdr, &r->ref, r->key, err);
+	if (st != SIFT_TIER_OK)
+	{
+		sift_tier_cache_stage_abort(via->cache, &r->ref, &stage, 0, sizeof(first));
 		return st;
+	}
+	sift_tier_cache_stage_commit(via->cache, &r->ref, &stage);
 	r->image = palloc(r->hdr.header_len);
-	if ((st = sift_tier_cache_read_verified(via->cache, via->be, r->key, &r->ref, sizeof(first), r->hdr.header_len, r->image, verify_image_cb, &hctx, err)) != SIFT_TIER_OK)
+	st = sift_tier_cache_read_staged(via->cache, via->be, r->key, &r->ref, sizeof(first), r->hdr.header_len, r->image, &stage, err);
+	if (st == SIFT_TIER_OK && sift_tier_crc32c_extend(0, r->image, r->hdr.header_len) != r->hdr.image_crc32c)
+		st = sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "the header image of object %s has the wrong checksum", r->key);
+	if (st != SIFT_TIER_OK)
+	{
+		sift_tier_cache_stage_abort(via->cache, &r->ref, &stage, sizeof(first), r->hdr.header_len);
 		return st;
+	}
+	sift_tier_cache_stage_commit(via->cache, &r->ref, &stage);
 	tail = palloc(r->hdr.total_len - r->hdr.footer_off);
-	st = sift_tier_cache_read_verified(via->cache, via->be, r->key, &r->ref, r->hdr.footer_off, r->hdr.total_len - r->hdr.footer_off, tail, verify_tail_cb, &hctx, err);
+	st = sift_tier_cache_read_staged(via->cache, via->be, r->key, &r->ref, r->hdr.footer_off, r->hdr.total_len - r->hdr.footer_off, tail, &stage, err);
+	if (st == SIFT_TIER_OK)
+		st = sift_tier_obj_parse_tail(&r->hdr, tail, &r->ranges, err);
 	if (st == SIFT_TIER_OK)
 	{
-		r->verified = palloc0(Max((r->hdr.nranges + 7) / 8, 1));
-		r->verified_gen = sift_tier_cache_generation(via->cache);
+		sift_tier_cache_stage_commit(via->cache, &r->ref, &stage);
+		if (r->hdr.nranges > 0)
+			r->verified_gen = palloc0((Size) r->hdr.nranges * sizeof(uint64));
 	}
+	else
+		sift_tier_cache_stage_abort(via->cache, &r->ref, &stage, r->hdr.footer_off, r->hdr.total_len - r->hdr.footer_off);
 	pfree(tail);
 	return st;
 }
@@ -287,87 +368,207 @@ sift_tier_remote_close(SiftTierRemote *r)
 		pfree(r->image);
 	if (r->ranges)
 		pfree(r->ranges);
-	if (r->verified)
-		pfree(r->verified);
+	if (r->verified_gen)
+		pfree(r->verified_gen);
+	if (r->root_entries)
+		pfree(r->root_entries);
+	for (int i = 0; i < lengthof(r->leaf_cache); i++)
+		if (r->leaf_cache[i].ranges)
+			pfree(r->leaf_cache[i].ranges);
 	pfree(r);
 }
 
 static uint64
 stream_base(const SiftTierRemote *r)
 {
-	return sizeof(SiftRemotePartHeader) + r->hdr.header_len;
+	return (r->ref.flags & SIFT_TIER_OBJ_V2) != 0 ? 0 : sizeof(SiftRemotePartHeader) + r->hdr.header_len;
 }
 
-static void
-sync_verified_gen(SiftTierRemote *r, const SiftTierCache *cache)
+/* Binary search SiftRemoteIdxEntry array for the first entry with last_end > off. */
+static uint32
+idx_entry_find(const SiftRemoteIdxEntry *ents, uint32 n, uint64 off)
 {
-	uint64		cur = sift_tier_cache_generation(cache);
+	uint32		lo = 0,
+				hi = n;
 
-	if (r->verified_gen != cur)
+	while (lo < hi)
 	{
-		memset(r->verified, 0, Max((r->hdr.nranges + 7) / 8, 1));
-		r->verified_gen = cur;
+		uint32		mid = lo + (hi - lo) / 2;
+
+		if (ents[mid].last_end <= off)
+			lo = mid + 1;
+		else
+			hi = mid;
 	}
+	return lo;
 }
 
+/* Load and CRC-verify the v2 hierarchical index leaf covering stream offset off. */
+static SiftTierStatus
+v2_find_leaf(const SiftTierVia *via, SiftTierRemote *r, uint64 off,
+			 const SiftRemoteRange **ranges_out, uint32 *nranges_out, SiftTierErr *err)
+{
+	const SiftRemoteIdxEntry *ents = r->root_entries;
+	uint32		nents = r->root_nentries;
+	SiftRemoteIdxEntry *owned = NULL;
+	SiftTierStatus st = SIFT_TIER_OK;
+
+	for (uint16 lvl = r->index_levels; lvl >= 1; lvl--)
+	{
+		uint32		idx = idx_entry_find(ents, nents, off);
+		SiftRemoteIdxEntry target;
+		SiftTierReadStage stage = {0};
+		char	   *buf;
+		void	   *items = NULL;
+		uint32		nitems = 0;
+
+		if (idx >= nents || ents[idx].first_off > off)
+		{
+			if (owned)
+				pfree(owned);
+			return sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "bytes at %llu of v2 object %s are in no index leaf", (unsigned long long) off, r->key);
+		}
+		target = ents[idx];
+		if (lvl == 1)
+		{
+			/* Check 4-slot leaf cache first */
+			for (int i = 0; i < lengthof(r->leaf_cache); i++)
+			{
+				if (r->leaf_cache[i].ranges != NULL && r->leaf_cache[i].blk_off == target.blk_off)
+				{
+					r->leaf_cache[i].used = ++r->leaf_clock;
+					if (owned)
+						pfree(owned);
+					*ranges_out = r->leaf_cache[i].ranges;
+					*nranges_out = r->leaf_cache[i].nranges;
+					return SIFT_TIER_OK;
+				}
+			}
+		}
+		buf = palloc(target.blk_len);
+		st = sift_tier_cache_read_staged(via->cache, via->be, r->key, &r->ref, target.blk_off, target.blk_len, buf, &stage, err);
+		if (st == SIFT_TIER_OK)
+			st = sift_tier_obj_parse_v2_idx_block(buf, target.blk_len, lvl - 1, target.blk_crc32c, r->hdr.stream_len, &nitems, &items, err);
+		if (st == SIFT_TIER_OK)
+			sift_tier_cache_stage_commit(via->cache, &r->ref, &stage);
+		else
+			sift_tier_cache_stage_abort(via->cache, &r->ref, &stage, target.blk_off, target.blk_len);
+		pfree(buf);
+		if (owned)
+		{
+			pfree(owned);
+			owned = NULL;
+		}
+		if (st != SIFT_TIER_OK)
+			return st;
+		if (lvl == 1)
+		{
+			int			slot = 0;
+
+			for (int i = 1; i < lengthof(r->leaf_cache); i++)
+				if (r->leaf_cache[i].used < r->leaf_cache[slot].used)
+					slot = i;
+			if (r->leaf_cache[slot].ranges != NULL)
+				pfree(r->leaf_cache[slot].ranges);
+			r->leaf_cache[slot] = (SiftTierIdxLeafCache) {
+				.blk_off = target.blk_off, .nranges = nitems, .ranges = (SiftRemoteRange *) items, .used = ++r->leaf_clock
+			};
+			*ranges_out = r->leaf_cache[slot].ranges;
+			*nranges_out = nitems;
+			return SIFT_TIER_OK;
+		}
+		owned = (SiftRemoteIdxEntry *) items;
+		ents = owned;
+		nents = nitems;
+	}
+	return sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "v2 index traversal failed");
+}
+
+/* True only if range i was verified AND every cache chunk covering it still holds the exact same slot generation */
 static bool
-range_verified(const SiftTierRemote *r, uint32 i)
+range_verified_resident(const SiftTierVia *via, const SiftTierRemote *r, uint32 i)
 {
-	return (r->verified[i / 8] & (1 << (i % 8))) != 0;
+	uint64		cur;
+
+	if (r->verified_gen == NULL || r->verified_gen[i] == 0)
+		return false;
+	cur = sift_tier_cache_slot_gen(via->cache, &r->ref, stream_base(r) + r->ranges[i].off, r->ranges[i].len);
+	return cur != 0 && cur == r->verified_gen[i];
 }
 
-typedef struct RunVerifyCtx
-{
-	const SiftTierRemote *r;
-	uint32		first;
-	uint32		last;
-	uint64		start;
-} RunVerifyCtx;
-
+/* Read and verify [first..last] from ranges[]; commit staged chunks to cache ONLY after every range CRC passes */
 static SiftTierStatus
-verify_run_cb(const void *buf, uint64 off pg_attribute_unused(), uint64 len pg_attribute_unused(), void *arg, SiftTierErr *err)
+verify_run_ranges(const SiftTierVia *via, SiftTierRemote *r, const SiftRemoteRange *ranges,
+				  uint32 first, uint32 last, bool track_gen, uint64 from, uint64 to, char *dst, SiftTierErr *err)
 {
-	const RunVerifyCtx *ctx = (const RunVerifyCtx *) arg;
-	const char *whole = (const char *) buf;
-
-	for (uint32 i = ctx->first; i <= ctx->last; i++)
-	{
-		const SiftRemoteRange *g = &ctx->r->ranges[i];
-
-		if (sift_tier_crc32c_extend(0, whole + (g->off - ctx->start), g->len) != g->crc32c)
-			return sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "range %u of object %s has the wrong checksum", i, ctx->r->key);
-	}
-	return SIFT_TIER_OK;
-}
-
-static SiftTierStatus
-verify_run(const SiftTierVia *via, SiftTierRemote *r, uint32 first, uint32 last,
-		   uint64 from, uint64 to, char *dst, SiftTierErr *err)
-{
-	uint64		start = r->ranges[first].off;
-	uint64		bytes = r->ranges[last].off + r->ranges[last].len - start;
+	uint64		start = ranges[first].off;
+	uint64		bytes = ranges[last].off + ranges[last].len - start;
 	char	   *whole = from == start && to - from == bytes ? dst : palloc(bytes);
-	RunVerifyCtx vctx = {.r = r,.first = first,.last = last,.start = start};
-	SiftTierStatus st = sift_tier_cache_read_verified(via->cache, via->be, r->key, &r->ref,
-													  stream_base(r) + start, bytes, whole,
-													  verify_run_cb, &vctx, err);
+	SiftTierReadStage stage = {0};
+	SiftTierStatus st = sift_tier_cache_read_staged(via->cache, via->be, r->key, &r->ref, stream_base(r) + start, bytes, whole, &stage, err);
 
+	for (uint32 i = first; st == SIFT_TIER_OK && i <= last; i++)
+	{
+		const SiftRemoteRange *g = &ranges[i];
+
+		if (sift_tier_crc32c_extend(0, whole + (g->off - start), g->len) != g->crc32c)
+			st = sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "range %u of object %s has the wrong checksum", i, r->key);
+	}
 	if (st == SIFT_TIER_OK)
 	{
-		sync_verified_gen(r, via->cache);
-		for (uint32 i = first; i <= last; i++)
-			r->verified[i / 8] |= 1 << (i % 8);
+		sift_tier_cache_stage_commit(via->cache, &r->ref, &stage);
+		if (track_gen && r->verified_gen != NULL)
+		{
+			for (uint32 i = first; i <= last; i++)
+				r->verified_gen[i] = sift_tier_cache_slot_gen(via->cache, &r->ref, stream_base(r) + ranges[i].off, ranges[i].len);
+		}
 		if (whole != dst)
 			memcpy(dst, whole + (from - start), to - from);
 	}
 	else
-	{
-		for (uint32 i = first; i <= last; i++)
-			r->verified[i / 8] &= ~(1 << (i % 8));
-	}
+		sift_tier_cache_stage_abort(via->cache, &r->ref, &stage, stream_base(r) + start, bytes);
 	if (whole != dst)
 		pfree(whole);
 	return st;
+}
+
+static SiftTierStatus
+remote_read_v2_hier(const SiftTierVia *via, SiftTierRemote *r, uint64 off, uint64 len, void *dst, SiftTierErr *err)
+{
+	uint64		at = off;
+
+	while (at < off + len)
+	{
+		const SiftRemoteRange *leaf = NULL;
+		uint32		nleaf = 0,
+					first = 0,
+					n;
+		SiftTierStatus st = v2_find_leaf(via, r, at, &leaf, &nleaf, err);
+
+		if (st != SIFT_TIER_OK)
+			return st;
+		n = sift_tier_ranges_cover(leaf, nleaf, at, (off + len) - at, &first);
+		if (n == 0 || leaf[first].off > at)
+			return sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "bytes %llu to %llu of the stream of object %s are in no range with a checksum",
+								  (unsigned long long) at, (unsigned long long) (off + len), r->key);
+		for (uint32 i = first; i < first + n && at < off + len && leaf[i].off <= at;)
+		{
+			uint32		last = i;
+			uint64		end = leaf[i].off + leaf[i].len;
+			uint64		to;
+
+			while (last + 1 < first + n && leaf[last + 1].off == end &&
+				   end + leaf[last + 1].len - leaf[i].off <= SIFT_TIER_MAX_RUN_BYTES)
+				end += leaf[++last].len;
+			to = Min(off + len, end);
+			st = verify_run_ranges(via, r, leaf, i, last, false, at, to, (char *) dst + (at - off), err);
+			if (st != SIFT_TIER_OK)
+				return st;
+			at = to;
+			i = last + 1;
+		}
+	}
+	return SIFT_TIER_OK;
 }
 
 SiftTierStatus
@@ -380,32 +581,40 @@ sift_tier_remote_read(const SiftTierVia *via, SiftTierRemote *r, uint64 off, uin
 	if (!sift_range_within(off, len, r->hdr.stream_len))
 		return sift_tier_fail(err, SIFT_TIER_E_ARG, "the range [%llu, +%llu) is outside the stream of %llu bytes", (unsigned long long) off, (unsigned long long) len,
 							  (unsigned long long) r->hdr.stream_len);
-	sync_verified_gen(r, via->cache);
+	if (r->index_levels > 0)
+		return remote_read_v2_hier(via, r, off, len, dst, err);
 	n = sift_tier_ranges_cover(r->ranges, r->hdr.nranges, off, len, &first);
 	for (uint32 i = first; i < first + n && at < off + len && r->ranges[i].off <= at;)
 	{
 		uint32		last = i;
 		uint64		end = r->ranges[i].off + r->ranges[i].len;
-		bool		verified = range_verified(r, i);
+		bool		verified = range_verified_resident(via, r, i);
 		SiftTierStatus st;
 		uint64		to;
 
-		while (last + 1 < first + n && range_verified(r, last + 1) == verified &&
+		while (last + 1 < first + n && range_verified_resident(via, r, last + 1) == verified &&
 			   r->ranges[last + 1].off == end &&
 			   end + r->ranges[last + 1].len - r->ranges[i].off <= SIFT_TIER_MAX_RUN_BYTES)
 			end += r->ranges[++last].len;
 		to = Min(off + len, end);
-		if (verified && sift_tier_cache_read_resident(via->cache, &r->ref, stream_base(r) + at, to - at, (char *) dst + (at - off)))
-			st = SIFT_TIER_OK;
-		else
+		if (verified)
 		{
-			if (verified)
+			SiftTierReadStage stage = {0};
+
+			st = sift_tier_cache_read_staged(via->cache, via->be, r->key, &r->ref, stream_base(r) + at, to - at, (char *) dst + (at - off), &stage, err);
+			if (st == SIFT_TIER_OK && stage.had_miss)
 			{
+				/* Chunk was evicted/invalidated mid-read: abort unverified stage and fall back to full CRC verification */
+				sift_tier_cache_stage_abort(via->cache, &r->ref, &stage, stream_base(r) + at, to - at);
 				for (uint32 k = i; k <= last; k++)
-					r->verified[k / 8] &= ~(1 << (k % 8));
+					r->verified_gen[k] = 0;
+				st = verify_run_ranges(via, r, r->ranges, i, last, true, at, to, (char *) dst + (at - off), err);
 			}
-			st = verify_run(via, r, i, last, at, to, (char *) dst + (at - off), err);
+			else if (st != SIFT_TIER_OK)
+				sift_tier_cache_stage_abort(via->cache, &r->ref, &stage, stream_base(r) + at, to - at);
 		}
+		else
+			st = verify_run_ranges(via, r, r->ranges, i, last, true, at, to, (char *) dst + (at - off), err);
 		if (st != SIFT_TIER_OK)
 			return st;
 		at = to;
@@ -422,45 +631,16 @@ typedef struct VerifySpan
 	uint32		first, last;
 } VerifySpan;
 
-typedef struct BatchVerifyCtx
-{
-	const SiftTierRemote *r;
-	const VerifySpan *spans;
-	uint64		base;
-} BatchVerifyCtx;
-
-static SiftTierStatus
-verify_batch_cb(const SiftTierReadReq *reads, int n, void *arg, SiftTierErr *err)
-{
-	const BatchVerifyCtx *ctx = (const BatchVerifyCtx *) arg;
-
-	for (int i = 0; i < n; i++)
-	{
-		uint64		off = reads[i].off - ctx->base;
-		const char *buf = (const char *) reads[i].dst;
-
-		for (uint32 j = ctx->spans[i].first; j <= ctx->spans[i].last; j++)
-		{
-			const SiftRemoteRange *g = &ctx->r->ranges[j];
-
-			if (sift_tier_crc32c_extend(0, buf + (g->off - off), g->len) != g->crc32c)
-				return sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "range %u of object %s has the wrong checksum", j, ctx->r->key);
-		}
-	}
-	return SIFT_TIER_OK;
-}
-
 static SiftTierStatus
 verify_batch(const SiftTierVia *via, SiftTierRemote *r, const SiftByteRange *reqs, int nreqs, char *dst,
 			 const VerifySpan *spans, int n, SiftTierErr *err)
 {
 	SiftTierReadReq reads[SIFT_TIER_FETCH_BATCH] = {0};
+	SiftTierReadStage stage = {0};
 	SiftTierStatus st;
 	uint64		base = stream_base(r);
-	BatchVerifyCtx vctx = {.r = r,.spans = spans,.base = base};
 
 	sift_phase_visit(sift_resource_id(col_tier_read, verify_batch_visits, count));
-	sync_verified_gen(r, via->cache);
 	for (int i = 0; i < n; i++)
 	{
 		const SiftRemoteRange *last = &r->ranges[spans[i].last];
@@ -469,18 +649,34 @@ verify_batch(const SiftTierVia *via, SiftTierRemote *r, const SiftByteRange *req
 
 		reads[i] = (SiftTierReadReq) {base + off, len, palloc(len)};
 	}
-	st = sift_tier_cache_read_batch_verified(via->cache, via->be, r->key, &r->ref, reads, n, verify_batch_cb, &vctx, err);
-	if (st == SIFT_TIER_OK)
-		sync_verified_gen(r, via->cache);
+	st = sift_tier_cache_read_batch_staged(via->cache, via->be, r->key, &r->ref, reads, n, &stage, err);
 	for (int i = 0; i < n; i++)
 	{
 		uint64		off = reads[i].off - base;
 		char	   *buf = reads[i].dst;
 
-		if (st == SIFT_TIER_OK)
+		for (uint32 j = spans[i].first; st == SIFT_TIER_OK && j <= spans[i].last; j++)
 		{
-			for (uint32 j = spans[i].first; j <= spans[i].last; j++)
-				r->verified[j / 8] |= 1 << (j % 8);
+			const SiftRemoteRange *g = &r->ranges[j];
+
+			if ((stage.had_miss || !range_verified_resident(via, r, j)) &&
+				sift_tier_crc32c_extend(0, buf + (g->off - off), g->len) != g->crc32c)
+				st = sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "range %u of object %s has the wrong checksum", j, r->key);
+		}
+	}
+	if (st == SIFT_TIER_OK)
+	{
+		sift_tier_cache_stage_commit(via->cache, &r->ref, &stage);
+		for (int i = 0; i < n; i++)
+		{
+			uint64		off = reads[i].off - base;
+			char	   *buf = reads[i].dst;
+
+			if (r->verified_gen != NULL)
+			{
+				for (uint32 j = spans[i].first; j <= spans[i].last; j++)
+					r->verified_gen[j] = sift_tier_cache_slot_gen(via->cache, &r->ref, base + r->ranges[j].off, r->ranges[j].len);
+			}
 			for (int j = 0; j < nreqs; j++)
 			{
 				uint64		a = Max(off, reqs[j].off);
@@ -490,8 +686,15 @@ verify_batch(const SiftTierVia *via, SiftTierRemote *r, const SiftByteRange *req
 					memcpy(dst + reqs[j].dst_off + (a - reqs[j].off), buf + (a - off), z - a);
 			}
 		}
-		pfree(buf);
 	}
+	else
+	{
+		sift_tier_cache_stage_abort(via->cache, &r->ref, &stage, 0, 0);
+		for (int i = 0; i < n; i++)
+			sift_tier_cache_forget(via->cache, &r->ref, reads[i].off, reads[i].len);
+	}
+	for (int i = 0; i < n; i++)
+		pfree(reads[i].dst);
 	return st;
 }
 
@@ -537,6 +740,17 @@ sift_tier_remote_read_ranges(const SiftTierVia *via, SiftTierRemote *r, const Si
 	sift_phase_visit(sift_resource_id(col_tier_read, remote_read_ranges_visits, count));
 	if (nreqs == 1)
 		return sift_tier_remote_read(via, r, reqs[0].off, reqs[0].len, dst + reqs[0].dst_off, err);
+	if (r->index_levels > 0)
+	{
+		for (int i = 0; i < nreqs; i++)
+		{
+			SiftTierStatus st = sift_tier_remote_read(via, r, reqs[i].off, reqs[i].len, dst + reqs[i].dst_off, err);
+
+			if (st != SIFT_TIER_OK)
+				return st;
+		}
+		return SIFT_TIER_OK;
+	}
 	while (nreqs > 0)
 	{
 		int			count = Min(nreqs, lengthof(covers));
@@ -577,7 +791,7 @@ sift_tier_remote_read_ranges(const SiftTierVia *via, SiftTierRemote *r, const Si
 	return SIFT_TIER_OK;
 }
 
-/* The object a key names of a scope: the key sift_tier_ref_key makes of that relfilenumber, partition and generation, and no other spelling of them (only those three fields of *k are set) */
+/* Parse canonical v1 or v2 immutable versioned object key for a scope. */
 static bool
 key_part(uint64 scope_id, const char *key, SiftTierPartRef *k)
 {
@@ -586,7 +800,8 @@ key_part(uint64 scope_id, const char *key, SiftTierPartRef *k)
 	unsigned long long rel,
 				id,
 				gen;
-	const char *at;	/* past "r" and the 16 hex digits of the scope and "/" */
+	const char *at;
+	bool		v2 = false;
 
 	if (strlen(key) < 18)
 		return false;
@@ -600,15 +815,20 @@ key_part(uint64 scope_id, const char *key, SiftTierPartRef *k)
 	if (id > PG_UINT32_MAX || end[0] != '-' || end[1] != 'g' || !isdigit((unsigned char) end[2]))
 		return false;
 	gen = strtoull(end + 2, &end, 10);
-	if (sift_tier_object_key(canon, sizeof(canon), scope_id, (uint32) rel, (uint32) id, gen) <= 0 || strcmp(canon, key) != 0)
+	if (strcmp(end, "-v2.siftpart") == 0)
+		v2 = true;
+	else if (strcmp(end, ".siftpart") != 0)
 		return false;
-	*k = (SiftTierPartRef) {.rel_number = (uint32) rel,.part_id = (uint32) id,.part_gen = gen};
+	if (sift_tier_object_key_ver(canon, sizeof(canon), scope_id, (uint32) rel, (uint32) id, gen, v2) <= 0 || strcmp(canon, key) != 0)
+		return false;
+	*k = (SiftTierPartRef) {.rel_number = (uint32) rel, .part_id = (uint32) id, .part_gen = gen, .flags = v2 ? SIFT_TIER_OBJ_V2 : 0};
 	return true;
 }
 
 /*
- * The mark of an object that no commit names, "<object key>.orphan-<seconds>-<lsn>" (hex): when a sweep first found it and where the WAL was. The object is deleted by the sweep that finds the
- * mark old enough and every replication slot past that position, so that a standby that replays the rewrite of the relation, or a recovery that was started before it, still finds the object.
+ * Durable retirement ledger marker: "<object key>.orphan-<seconds>-<lsn>" (hex).
+ * Physical deletion proceeds only once grace elapsed, every replication slot and physical standby
+ * has replayed past lsn, and no active local reader holds a pin on the relation.
  */
 #define MARK_INFIX		".orphan-"
 
@@ -632,6 +852,20 @@ mark_parse(const char *key, size_t *objlen, int64 *seconds, uint64 *lsn)
 	return true;
 }
 
+/* Known ephemeral staging/partial upload files or malformed retirement markers (never arbitrary unrecognized keys). */
+static bool
+key_is_disposable_artifact(const char *key)
+{
+	const char *slash = strrchr(key, '/');
+	const char *base = slash ? slash + 1 : key;
+
+	if (strstr(key, ".siftpart" MARK_INFIX) != NULL)
+		return true;
+	if (strncmp(base, "partial-", 8) == 0 || strstr(base, ".tmp.") != NULL)
+		return true;
+	return false;
+}
+
 bool
 sift_tier_named(uint64 scope, const char *key, const SiftTierPartRef *refs, int n)
 {
@@ -641,7 +875,8 @@ sift_tier_named(uint64 scope, const char *key, const SiftTierPartRef *refs, int 
 	if (!key_part(scope, key, &part))
 		return false;
 	ref = sift_tier_refs_find(refs, n, part.part_gen);
-	return ref && ref->rel_number == part.rel_number && ref->part_id == part.part_id;
+	return ref && ref->rel_number == part.rel_number && ref->part_id == part.part_id &&
+		((ref->flags & SIFT_TIER_OBJ_V2) == (part.flags & SIFT_TIER_OBJ_V2));
 }
 
 SiftTierStatus
@@ -672,7 +907,15 @@ sift_tier_mark_exists(SiftTierBackend *be, uint64 scope, const char *key, SiftTi
 static bool
 mark_due(const SiftTierSweepGate *g, int64 seconds, uint64 lsn)
 {
-	return g->now_s - seconds >= g->grace_s && (g->slots_lsn == 0 || g->slots_lsn >= lsn);
+	if (g->readers_active)
+		return false;
+	if (g->now_s - seconds < g->grace_s)
+		return false;
+	if (g->slots_lsn != 0 && g->slots_lsn < lsn)
+		return false;
+	if (g->replay_lsn != 0 && g->replay_lsn != PG_UINT64_MAX && g->replay_lsn < lsn)
+		return false;
+	return true;
 }
 
 static SiftTierStatus
@@ -714,6 +957,9 @@ sift_tier_sweep_key(SiftTierBackend *be, uint64 scope, const char *key, const Si
 	}
 	if (!mark_parse(key, &objlen, &seconds, &lsn) || objlen >= sizeof(objkey))
 	{
+		/* Never delete unrecognized foreign/future-version object keys; only clean up known staging/malformed markers */
+		if (!key_is_disposable_artifact(key))
+			return SIFT_TIER_OK;
 		st = be->ops->del(be, key, err);
 		tally->deleted += st == SIFT_TIER_OK;
 		return st;

@@ -73,6 +73,7 @@ typedef struct Change
 	uint32		nscopes;
 	uint64		scope_dir_gen;
 	bool		set_tier;		/* the tier directory is replaced: the head page, the refs in all and the generation of the new chain */
+	bool		tier_has_v2;	/* at least one v2 ref was added in this commit: set SIFT_F24_REMOTE_OBJECT_V2 */
 	BlockNumber tier_dir_blk;
 	uint32		ntier_parts;
 	uint64		tier_dir_gen;

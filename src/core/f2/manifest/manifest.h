@@ -530,6 +530,9 @@ extern SiftManifestScopeRef *sift_manifest_read_scopes(Relation rel, const struc
 /* The refs of the tier directory the metapage names, ascending by part_gen; NULL and *ntier = 0 without reading a page when no part is in object storage */
 extern BlockNumber *sift_manifest_tier_blocks(Relation rel, const struct SiftColMetaPageData *meta, int *nblocks);
 extern SiftTierPartRef *sift_manifest_read_tier(Relation rel, const struct SiftColMetaPageData *meta, int *ntier);
+/* O(log N) point and batch lookup in the CoW tier directory B+tree (no full-directory copy) */
+extern bool sift_manifest_find_tier(Relation rel, const struct SiftColMetaPageData *meta, uint64 part_gen, SiftTierPartRef *out, int *pages_read);
+extern int	sift_manifest_find_tier_batch(Relation rel, const struct SiftColMetaPageData *meta, const uint64 *part_gens, int n, SiftTierPartRef *out, bool *found, int *pages_read);
 
 /* Applies the edit to its partition atomically; returns the version of the manifest it made */
 extern uint64 sift_manifest_commit(Relation rel, const SiftManifestEdit *edit);

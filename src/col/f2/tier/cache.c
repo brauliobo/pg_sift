@@ -371,6 +371,7 @@ sift_tier_cache_add(SiftTierCache *c, uint64 hi, uint64 lo, uint32 idx, uint32 b
 	e->hash_lo = lo;
 	e->idx = idx;
 	e->bytes = bytes;
+	e->gen = ++c->chunk_gen_seq;
 	e->hnext = c->buckets[b];
 	c->buckets[b] = e;
 	lru_push_front(c, e);
@@ -703,18 +704,6 @@ sift_tier_cache_close(SiftTierCache *c)
 	forget_index(c);
 	pfree(c->buckets);
 	pfree(c);
-}
-
-uint64
-sift_tier_cache_generation(const SiftTierCache *c)
-{
-	uint64		gen = c->local_gen;
-
-#ifndef SIFT_S49_STANDALONE
-	if (c->use_shm)
-		gen += sift_fc_shm_generation();
-#endif
-	return gen;
 }
 
 const SiftTierCacheStats *sift_tier_cache_stats(const SiftTierCache *c) { return &c->st; }

@@ -407,7 +407,9 @@ sift_test_tier_batch(PG_FUNCTION_ARGS)
 	SiftByteRange reqs[3];
 	char		key[160];
 	char		bytes[3];
-	uint64		hits;
+	uint64		hits,
+				misses,
+				shared_hits;
 	const SiftTierCacheStats *stats;
 
 	SIFT_INVARIANT(n == 1, "sift: expected one remote part");
@@ -418,6 +420,8 @@ sift_test_tier_batch(PG_FUNCTION_ARGS)
 		sift_tier_raise(err.code, &err, "cannot open the remote part");
 	stats = sift_tier_cache_stats(via.cache);
 	hits = stats->hits;
+	misses = stats->misses;
+	shared_hits = stats->shared_hits;
 	SIFT_INVARIANT(remote->hdr.nranges > 0, "sift: expected a checksum range");
 	for (int i = 0; i < lengthof(reqs); i++)
 		reqs[i] = (SiftByteRange) {remote->ranges[0].off, 1, i};
@@ -426,6 +430,50 @@ sift_test_tier_batch(PG_FUNCTION_ARGS)
 	sift_tier_remote_close(remote);
 	relation_close(rel, AccessShareLock);
 	SIFT_INVARIANT(bytes[0] == bytes[1] && bytes[1] == bytes[2], "sift: overlapping reads disagree");
-	PG_RETURN_INT64(PG_GETARG_BOOL(1) ? stats->shared_hits : stats->hits - hits);
+	if (PG_GETARG_BOOL(1))
+		PG_RETURN_INT64(stats->shared_hits > shared_hits ? stats->shared_hits - shared_hits : stats->shared_hits);
+	PG_RETURN_INT64((stats->hits - hits) + (stats->misses - misses));
+}
+
+PG_FUNCTION_INFO_V1(sift_test_tier_point_pages);
+
+Datum
+sift_test_tier_point_pages(PG_FUNCTION_ARGS)
+{
+	Relation	rel = sift_open_target(PG_GETARG_OID(0), AccessShareLock, ACL_SELECT);
+	uint64		part_gen = (uint64) PG_GETARG_INT64(1);
+	SiftColMetaPageData meta = sift_col_meta_read(rel);
+	SiftTierPartRef ref = {0};
+	int			pages = 0;
+	bool		found = sift_manifest_find_tier(rel, &meta, part_gen, &ref, &pages);
+
+	relation_close(rel, AccessShareLock);
+	PG_RETURN_INT32(found ? pages : -pages);
+}
+
+PG_FUNCTION_INFO_V1(sift_test_tier_ref_info);
+
+Datum
+sift_test_tier_ref_info(PG_FUNCTION_ARGS)
+{
+	Relation	rel = sift_open_target(PG_GETARG_OID(0), AccessShareLock, ACL_SELECT);
+	uint64		part_gen = (uint64) PG_GETARG_INT64(1);
+	SiftColMetaPageData meta = sift_col_meta_read(rel);
+	SiftTierPartRef ref = {0};
+	bool		found = sift_manifest_find_tier(rel, &meta, part_gen, &ref, NULL);
+	char	   *out;
+
+	if (!found)
+		out = psprintf("missing");
+	else if ((ref.flags & SIFT_TIER_OBJ_V2) != 0)
+		out = psprintf("v2:root_off=%llu:root_len=%u:compat_v2=%d",
+					   (unsigned long long) ref.v2.root_off, ref.v2.root_len,
+					   (meta.common.compat_flags & SIFT_F24_REMOTE_OBJECT_V2) != 0 ? 1 : 0);
+	else
+		out = psprintf("v1:byte_len=%llu:compat_v2=%d",
+					   (unsigned long long) ref.byte_len,
+					   (meta.common.compat_flags & SIFT_F24_REMOTE_OBJECT_V2) != 0 ? 1 : 0);
+	relation_close(rel, AccessShareLock);
+	PG_RETURN_TEXT_P(cstring_to_text(out));
 }
 #endif

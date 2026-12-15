@@ -283,6 +283,11 @@ s3_get(SiftTierBackend *be, const char *key, uint64 off, uint64 len, void *dst, 
 		return sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "object %s ends before byte %llu", key, (unsigned long long) off);
 	if (r.status != 206 && !(r.status == 200 && off == 0))
 		return http_fail(&r, err, "the GET", key);
+	if (r.status == 206 && r.has_content_range &&
+		(r.content_range_start != off || r.content_range_end != off + len - 1))
+		return sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "object %s returned Content-Range %llu-%llu, expected %llu-%llu",
+							  key, (unsigned long long) r.content_range_start, (unsigned long long) r.content_range_end,
+							  (unsigned long long) off, (unsigned long long) (off + len - 1));
 	if (r.received != len)
 		return sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "object %s ends before byte %llu", key, (unsigned long long) (off + r.received));
 	return SIFT_TIER_OK;
@@ -322,7 +327,10 @@ s3_get_batch(SiftTierBackend *be, const SiftTierRangeGet *gets, int n, SiftTierE
 	if (st != SIFT_TIER_OK)
 		return st;
 	for (int i = 0; i < n; i++)
-		if ((requests[i].status != 206 && !(requests[i].status == 200 && gets[i].off == 0)) || requests[i].received != gets[i].len)
+		if ((requests[i].status != 206 && !(requests[i].status == 200 && gets[i].off == 0)) ||
+			(requests[i].status == 206 && requests[i].has_content_range &&
+			 (requests[i].content_range_start != gets[i].off || requests[i].content_range_end != gets[i].off + gets[i].len - 1)) ||
+			requests[i].received != gets[i].len)
 		{
 			const SiftTierRangeGet *g = &gets[i];
 

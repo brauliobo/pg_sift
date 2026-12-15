@@ -104,6 +104,9 @@ typedef struct SiftCurlReq
 	long		status;
 	uint64		received;
 	uint64		content_length;	/* UINT64_MAX when the response has none */
+	bool		has_content_range;
+	uint64		content_range_start;
+	uint64		content_range_end;
 	char		etag[SIFT_TIER_ETAG_LEN];
 } SiftCurlReq;
 

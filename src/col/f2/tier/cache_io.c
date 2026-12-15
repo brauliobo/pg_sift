@@ -302,92 +302,95 @@ sift_tier_cache_forget(SiftTierCache *c, const SiftTierPartRef *ref, uint64 off,
 	}
 }
 
-typedef struct StagedChunk
-{
-	uint32		idx;
-	uint32		bytes;
-	char	   *data;
-} StagedChunk;
-
 static void
-stage_push(StagedChunk **staged, int *nstaged, int *cap, uint32 idx, const char *piece, uint32 bytes)
+stage_push(SiftTierReadStage *stage, uint32 idx, const char *piece, uint32 bytes)
 {
 	char	   *copy;
 
-	if (*nstaged == *cap)
+	for (int i = 0; i < stage->nchunks; i++)
+		if (stage->chunks[i].idx == idx)
+			return;
+	if (stage->nchunks == stage->cap)
 	{
-		*cap = *cap ? *cap * 2 : 16;
-		*staged = *staged ? repalloc(*staged, *cap * sizeof(StagedChunk)) : palloc(*cap * sizeof(StagedChunk));
+		int			next_cap = stage->cap == 0 ? 8 : stage->cap * 2;
+
+		stage->chunks = stage->chunks ? repalloc(stage->chunks, (Size) next_cap * sizeof(SiftTierStagedChunk)) :
+			palloc((Size) next_cap * sizeof(SiftTierStagedChunk));
+		stage->cap = next_cap;
 	}
 	copy = palloc(bytes);
 	memcpy(copy, piece, bytes);
-	(*staged)[(*nstaged)++] = (StagedChunk) {.idx = idx,.bytes = bytes,.data = copy};
+	stage->chunks[stage->nchunks++] = (SiftTierStagedChunk) {.idx = idx, .bytes = bytes, .data = copy};
+	stage->had_miss = true;
 }
 
 static void
-stage_free(StagedChunk *staged, int nstaged)
+stage_free(SiftTierReadStage *stage)
 {
-	for (int i = 0; i < nstaged; i++)
-		pfree(staged[i].data);
-	if (staged != NULL)
-		pfree(staged);
+	for (int i = 0; i < stage->nchunks; i++)
+		pfree(stage->chunks[i].data);
+	if (stage->chunks != NULL)
+		pfree(stage->chunks);
+	memset(stage, 0, sizeof(*stage));
 }
 
-bool
-sift_tier_cache_read_resident(SiftTierCache *c, const SiftTierPartRef *ref, uint64 off, uint64 len, void *dst)
+void
+sift_tier_cache_stage_commit(SiftTierCache *c, const SiftTierPartRef *ref, SiftTierReadStage *stage)
 {
-	uint32		first,
-				last;
-	char	   *scratch = NULL,
-			   *out = dst;
-	bool		ok = true;
+	uint64		hi = ref->obj_hash[0],
+				lo = ref->obj_hash[1];
+	uint64		committed = 0;
 
-	if (len == 0)
-		return true;
-	if (off + len > ref->byte_len || off + len < off)
-		return false;
-	first = off / c->chunk_bytes;
-	last = (off + len - 1) / c->chunk_bytes;
-	for (uint32 i = first; i <= last; i++)
+	for (int i = 0; i < stage->nchunks; i++)
 	{
-		Chunk	   *e;
-		uint64		start,
-					a,
-					z;
+		const SiftTierStagedChunk *sc = &stage->chunks[i];
 
-		CHECK_FOR_INTERRUPTS();
-		e = lookup(c, ref, i);
-		if (e == NULL)
+		if (sift_tier_cache_find(c, hi, lo, sc->idx) == NULL)
 		{
-			ok = false;
-			break;
-		}
-		start = (uint64) i * c->chunk_bytes;
-		a = Max(off, start);
-		z = Min(off + len, start + e->bytes);
-		if (!serve_hit(c, e, a - start, z - a, out + (a - off), &scratch))
-		{
-			sift_tier_cache_drop(c, e);
-			ok = false;
-			break;
+			store_chunk(c, hi, lo, sc->idx, sc->data, sc->bytes);
+			committed += sc->bytes;
 		}
 	}
-	if (scratch != NULL)
-		pfree(scratch);
-	return ok;
+	if (committed > 0)
+		sift_tier_cache_fetched(c, committed);
+	stage_free(stage);
 }
 
-SiftTierStatus
-sift_tier_cache_read_verified(SiftTierCache *c, SiftTierBackend *be, const char *key, const SiftTierPartRef *ref,
-							  uint64 off, uint64 len, void *dst, SiftTierVerifyFn verify_fn, void *verify_arg, SiftTierErr *err)
+void
+sift_tier_cache_stage_abort(SiftTierCache *c, const SiftTierPartRef *ref, SiftTierReadStage *stage, uint64 off, uint64 len)
+{
+	stage_free(stage);
+	if (len > 0)
+		sift_tier_cache_forget(c, ref, off, len);
+}
+
+uint64
+sift_tier_cache_slot_gen(SiftTierCache *c, const SiftTierPartRef *ref, uint64 off, uint64 len)
+{
+	uint64		hi = ref->obj_hash[0],
+				lo = ref->obj_hash[1];
+	uint64		fp = UINT64CONST(0x9E3779B97F4A7C15);
+
+	if (len == 0 || off + len > ref->byte_len || off + len < off)
+		return 0;
+	for (uint64 i = off / c->chunk_bytes; i <= (off + len - 1) / c->chunk_bytes; i++)
+	{
+		Chunk	   *e = sift_tier_cache_find(c, hi, lo, (uint32) i);
+
+		if (e == NULL)
+			return 0;
+		fp = sift_fmix64(fp ^ (e->gen + (i << 32)));
+	}
+	return fp != 0 ? fp : 1;
+}
+
+static SiftTierStatus
+cache_read_impl(SiftTierCache *c, SiftTierBackend *be, const char *key, const SiftTierPartRef *ref,
+				uint64 off, uint64 len, void *dst, SiftTierReadStage *stage, SiftTierErr *err)
 {
 	uint64		hi = ref->obj_hash[0], lo = ref->obj_hash[1];
 	uint32		first, last;
 	char	   *scratch = NULL, *out = dst, *run = NULL;
-	StagedChunk *staged = NULL;
-	int			nstaged = 0,
-				staged_cap = 0;
-	uint64		staged_bytes = 0;
 	SiftTierStatus st = SIFT_TIER_OK;
 
 	if (len == 0)
@@ -429,35 +432,19 @@ sift_tier_cache_read_verified(SiftTierCache *c, SiftTierBackend *be, const char 
 		for (uint32 j = i; j <= end; j++)
 		{
 			const char *piece = run + (uint64) (j - i) * c->chunk_bytes;
-			uint32		cbytes = chunk_bytes_of(c, ref, j);
+			uint32		cb = chunk_bytes_of(c, ref, j);
 
 			c->st.misses++;
 			copy_slice(c, off, len, j, out, piece);
-			if (verify_fn != NULL)
-				stage_push(&staged, &nstaged, &staged_cap, j, piece, cbytes);
+			if (stage != NULL)
+				stage_push(stage, j, piece, cb);
 			else
-				store_chunk(c, hi, lo, j, piece, cbytes);
+				store_chunk(c, hi, lo, j, piece, cb);
 		}
-		if (verify_fn != NULL)
-			staged_bytes += run_bytes;
-		else
+		if (stage == NULL)
 			sift_tier_cache_fetched(c, run_bytes);
 		i = end + 1;
 	}
-	if (st == SIFT_TIER_OK && verify_fn != NULL)
-	{
-		st = verify_fn(dst, off, len, verify_arg, err);
-		if (st == SIFT_TIER_OK)
-		{
-			for (int k = 0; k < nstaged; k++)
-				store_chunk(c, hi, lo, staged[k].idx, staged[k].data, staged[k].bytes);
-			if (staged_bytes > 0)
-				sift_tier_cache_fetched(c, staged_bytes);
-		}
-		else
-			sift_tier_cache_forget(c, ref, off, len);
-	}
-	stage_free(staged, nstaged);
 	if (scratch != NULL)
 		pfree(scratch);
 	if (run)
@@ -468,7 +455,14 @@ sift_tier_cache_read_verified(SiftTierCache *c, SiftTierBackend *be, const char 
 SiftTierStatus
 sift_tier_cache_read(SiftTierCache *c, SiftTierBackend *be, const char *key, const SiftTierPartRef *ref, uint64 off, uint64 len, void *dst, SiftTierErr *err)
 {
-	return sift_tier_cache_read_verified(c, be, key, ref, off, len, dst, NULL, NULL, err);
+	return cache_read_impl(c, be, key, ref, off, len, dst, NULL, err);
+}
+
+SiftTierStatus
+sift_tier_cache_read_staged(SiftTierCache *c, SiftTierBackend *be, const char *key, const SiftTierPartRef *ref,
+							uint64 off, uint64 len, void *dst, SiftTierReadStage *stage, SiftTierErr *err)
+{
+	return cache_read_impl(c, be, key, ref, off, len, dst, stage, err);
 }
 
 SiftTierStatus
@@ -483,27 +477,41 @@ sift_tier_cache_prime(SiftTierCache *c, SiftTierBackend *be, const char *const *
 	if (be->ops->get_batch == NULL)
 		return st;
 	for (int i = 0; i < n; i++)
-		if (lookup(c, &refs[i], 0) == NULL)
+	{
+		bool		is_v2 = (refs[i].flags & SIFT_TIER_OBJ_V2) != 0;
+		uint32		first = is_v2 ? (uint32) (refs[i].v2.root_off / c->chunk_bytes) : 0;
+		uint32		last = is_v2 ? (uint32) ((refs[i].v2.root_off + refs[i].v2.root_len - 1) / c->chunk_bytes) : 0;
+
+		if (first == last && lookup(c, &refs[i], first) == NULL)
 		{
-			uint32		len = chunk_bytes_of(c, &refs[i], 0);
+			uint32		len = chunk_bytes_of(c, &refs[i], first);
 
 			Assert(count < lengthof(gets));
 			where[count] = i;
-			gets[count++] = (SiftTierRangeGet) {keys[i], 0, len, NULL};
+			gets[count++] = (SiftTierRangeGet) {keys[i], (uint64) first * c->chunk_bytes, len, NULL};
 			bytes += len;
 		}
+	}
 	if (!count || bytes > SIFT_TIER_MAX_RUN_BYTES || bytes + count * sizeof(ChunkTrailer) > c->budget)
 		return SIFT_TIER_OK;
 	sift_tier_cache_evict_for_quota(c, bytes + (uint64) count * sizeof(ChunkTrailer), true);
 	for (int i = 0; i < count; i++)
 		gets[i].dst = palloc(gets[i].len);
-	st = count == 1 ? be->ops->get(be, gets[0].key, 0, gets[0].len, gets[0].dst, err) : be->ops->get_batch(be, gets, count, err);
+	st = count == 1 ? be->ops->get(be, gets[0].key, gets[0].off, gets[0].len, gets[0].dst, err) : be->ops->get_batch(be, gets, count, err);
 	for (int i = 0; i < count; i++)
 	{
 		const SiftTierPartRef *ref = &refs[where[i]];
+		bool		ok = (st == SIFT_TIER_OK);
 
-		if (st == SIFT_TIER_OK)
-			store_chunk(c, ref->obj_hash[0], ref->obj_hash[1], 0, gets[i].dst, gets[i].len);
+		if (ok && (ref->flags & SIFT_TIER_OBJ_V2) != 0)
+		{
+			uint64		rel_off = ref->v2.root_off - gets[i].off;
+
+			if (rel_off + ref->v2.root_len <= gets[i].len)
+				ok = (sift_tier_crc32c_extend(0, (const char *) gets[i].dst + rel_off, ref->v2.root_len) == ref->v2.root_crc32c);
+		}
+		if (ok)
+			store_chunk(c, ref->obj_hash[0], ref->obj_hash[1], (uint32) (gets[i].off / c->chunk_bytes), gets[i].dst, gets[i].len);
 		pfree(gets[i].dst);
 	}
 	if (st == SIFT_TIER_OK)
@@ -536,18 +544,13 @@ scatter_chunk(const SiftTierCache *c, const SiftTierReadReq *reqs, int n, uint32
 		copy_slice(c, reqs[i].off, reqs[i].len, idx, reqs[i].dst, piece);
 }
 
-SiftTierStatus
-sift_tier_cache_read_batch_verified(SiftTierCache *c, SiftTierBackend *be, const char *key, const SiftTierPartRef *ref,
-									const SiftTierReadReq *reqs, int nreqs,
-									SiftTierBatchVerifyFn verify_fn, void *verify_arg, SiftTierErr *err)
+static SiftTierStatus
+cache_read_batch_impl(SiftTierCache *c, SiftTierBackend *be, const char *key, const SiftTierPartRef *ref,
+					  const SiftTierReadReq *reqs, int nreqs, SiftTierReadStage *stage, SiftTierErr *err)
 {
 	uint64		hi = ref->obj_hash[0], lo = ref->obj_hash[1];
 	uint64		at;
 	char	   *scratch = NULL, *hit = NULL;
-	StagedChunk *staged = NULL;
-	int			nstaged = 0,
-				staged_cap = 0;
-	uint64		staged_bytes = 0;
 	SiftTierStatus st = SIFT_TIER_OK;
 
 	sift_phase_visit(sift_resource_id(col_tier_read, cache_read_batch_visits, count));
@@ -611,21 +614,18 @@ sift_tier_cache_read_batch_verified(SiftTierCache *c, SiftTierBackend *be, const
 			{
 				uint32		idx = (gets[i].off + pos) / c->chunk_bytes;
 				const char *piece = (const char *) gets[i].dst + pos;
-				uint32		cbytes = chunk_bytes_of(c, ref, idx);
+				uint32		cb = chunk_bytes_of(c, ref, idx);
 
 				scatter_chunk(c, reqs, nreqs, idx, piece);
 				c->st.misses++;
-				if (sift_tier_cache_find(c, hi, lo, idx) == NULL)
+				if (stage != NULL)
+					stage_push(stage, idx, piece, cb);
+				else if (sift_tier_cache_find(c, hi, lo, idx) == NULL)
 				{
-					if (verify_fn != NULL)
-						stage_push(&staged, &nstaged, &staged_cap, idx, piece, cbytes);
-					else
-					{
-						Chunk	   *e = store_chunk(c, hi, lo, idx, piece, cbytes);
+					Chunk	   *e = store_chunk(c, hi, lo, idx, piece, cb);
 
-						if (e && !c->persistent && next_chunk(reqs, nreqs, c->chunk_bytes, idx) == idx)
-							(void) chunk_fd(c, e, &scratch);
-					}
+					if (e && !c->persistent && next_chunk(reqs, nreqs, c->chunk_bytes, idx) == idx)
+						(void) chunk_fd(c, e, &scratch);
 				}
 			}
 			pfree(gets[i].dst);
@@ -634,32 +634,10 @@ sift_tier_cache_read_batch_verified(SiftTierCache *c, SiftTierBackend *be, const
 		{
 			c->st.fetches += n;
 			c->st.fetched_bytes += bytes;
-			if (verify_fn != NULL)
-				staged_bytes += bytes;
-			else
+			if (stage == NULL)
 				sift_tier_cache_fetched(c, bytes);
 		}
 	}
-	if (st == SIFT_TIER_OK && verify_fn != NULL)
-	{
-		st = verify_fn(reqs, nreqs, verify_arg, err);
-		if (st == SIFT_TIER_OK)
-		{
-			for (int k = 0; k < nstaged; k++)
-			{
-				if (sift_tier_cache_find(c, hi, lo, staged[k].idx) == NULL)
-					store_chunk(c, hi, lo, staged[k].idx, staged[k].data, staged[k].bytes);
-			}
-			if (staged_bytes > 0)
-				sift_tier_cache_fetched(c, staged_bytes);
-		}
-		else
-		{
-			for (int i = 0; i < nreqs; i++)
-				sift_tier_cache_forget(c, ref, reqs[i].off, reqs[i].len);
-		}
-	}
-	stage_free(staged, nstaged);
 	if (scratch)
 		pfree(scratch);
 	if (hit)
@@ -671,5 +649,12 @@ SiftTierStatus
 sift_tier_cache_read_batch(SiftTierCache *c, SiftTierBackend *be, const char *key, const SiftTierPartRef *ref,
 						   const SiftTierReadReq *reqs, int nreqs, SiftTierErr *err)
 {
-	return sift_tier_cache_read_batch_verified(c, be, key, ref, reqs, nreqs, NULL, NULL, err);
+	return cache_read_batch_impl(c, be, key, ref, reqs, nreqs, NULL, err);
+}
+
+SiftTierStatus
+sift_tier_cache_read_batch_staged(SiftTierCache *c, SiftTierBackend *be, const char *key, const SiftTierPartRef *ref,
+								  const SiftTierReadReq *reqs, int nreqs, SiftTierReadStage *stage, SiftTierErr *err)
+{
+	return cache_read_batch_impl(c, be, key, ref, reqs, nreqs, stage, err);
 }

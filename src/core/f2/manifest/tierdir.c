@@ -279,6 +279,51 @@ tier_tree_find(Relation rel, const SiftColMetaPageData *meta, uint64 part_gen, S
 	}
 }
 
+bool
+sift_manifest_find_tier(Relation rel, const SiftColMetaPageData *meta, uint64 part_gen, SiftTierPartRef *out, int *pages_read)
+{
+	if (pages_read != NULL)
+		*pages_read = 0;
+	if (meta->tier_dir_blk == InvalidBlockNumber)
+	{
+		if (meta->ntier_parts != 0)
+			SIFT_CORRUPT(rel, "The metapage counts %u parts in object storage and names no tier directory.", meta->ntier_parts);
+		return false;
+	}
+	if (meta->ntier_parts == 0 || meta->ntier_parts > SIFT_TIER_MAX_REFS)
+		SIFT_CORRUPT(rel, "The metapage counts %u parts in object storage.", meta->ntier_parts);
+	return tier_tree_find(rel, meta, part_gen, out, pages_read);
+}
+
+int
+sift_manifest_find_tier_batch(Relation rel, const SiftColMetaPageData *meta, const uint64 *part_gens, int n,
+							  SiftTierPartRef *out, bool *found, int *pages_read)
+{
+	int			nfound = 0;
+
+	if (pages_read != NULL)
+		*pages_read = 0;
+	if (n <= 0)
+		return 0;
+	if (meta->tier_dir_blk == InvalidBlockNumber)
+	{
+		if (meta->ntier_parts != 0)
+			SIFT_CORRUPT(rel, "The metapage counts %u parts in object storage and names no tier directory.", meta->ntier_parts);
+		for (int i = 0; i < n; i++)
+			found[i] = false;
+		return 0;
+	}
+	if (meta->ntier_parts == 0 || meta->ntier_parts > SIFT_TIER_MAX_REFS)
+		SIFT_CORRUPT(rel, "The metapage counts %u parts in object storage.", meta->ntier_parts);
+	for (int i = 0; i < n; i++)
+	{
+		found[i] = tier_tree_find(rel, meta, part_gens[i], &out[i], pages_read);
+		if (found[i])
+			nfound++;
+	}
+	return nfound;
+}
+
 typedef struct TierFill
 {
 	uint64		gen;
@@ -726,7 +771,18 @@ sift_mf_apply_tier(SiftColMetaPageData *m, const Change *ch)
 	m->tier_dir_blk = ch->tier_dir_blk;
 	m->ntier_parts = ch->ntier_parts;
 	m->tier_dir_gen = ch->tier_dir_gen;
-	m->common.compat_flags = ch->ntier_parts > 0 ? (m->common.compat_flags | SIFT_COMPAT_REMOTE_PARTS) : (m->common.compat_flags & ~SIFT_COMPAT_REMOTE_PARTS);
+	if (ch->ntier_parts > 0)
+	{
+		m->common.compat_flags |= SIFT_COMPAT_REMOTE_PARTS;
+		if (ch->tier_has_v2)
+		{
+			m->common.compat_flags |= SIFT_F24_REMOTE_OBJECT_V2;
+			if (m->common.format_minor < SIFT_F2_FMT_2_4)
+				m->common.format_minor = SIFT_F2_FMT_2_4;
+		}
+	}
+	else
+		m->common.compat_flags &= ~(SIFT_COMPAT_REMOTE_PARTS | SIFT_F24_REMOTE_OBJECT_V2);
 }
 
 /* How long an object that left the relation stays: a day at least, and as long as a standby may be held back in replaying the change that made it leave */
@@ -810,6 +866,9 @@ build_tier_edit(Relation rel, Tree *t, Change *ch, const SiftManifestEdit *e, co
 	if (ctx.changed)
 	{
 		ch->set_tier = true;
+		for (int i = 0; i < nops; i++)
+			if (!ops[i].is_drop && (ops[i].ref.flags & SIFT_TIER_OBJ_V2) != 0)
+				ch->tier_has_v2 = true;
 		ch->tier_dir_blk = InvalidBlockNumber;
 		if (ctx.ntop > 0)
 		{

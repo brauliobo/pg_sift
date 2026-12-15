@@ -66,7 +66,7 @@ sift_tier_refs_find(const SiftTierPartRef *refs, int n, uint64 part_gen)
 const char *
 sift_tier_refs_check(const SiftTierPartRef *refs, int n)
 {
-	const uint32 known = SIFT_TIER_REMOTE_ONLY | SIFT_TIER_LOCAL_CACHE | SIFT_TIER_DELETE_PENDING;
+	const uint32 known = SIFT_TIER_REMOTE_ONLY | SIFT_TIER_LOCAL_CACHE | SIFT_TIER_DELETE_PENDING | SIFT_TIER_OBJ_V2;
 
 	for (int i = 0; i < n; i++)
 	{
@@ -78,6 +78,10 @@ sift_tier_refs_check(const SiftTierPartRef *refs, int n)
 			return "a ref of the tier directory has a flag this build does not know";
 		if (((refs[i].flags & SIFT_TIER_REMOTE_ONLY) != 0) == ((refs[i].flags & SIFT_TIER_LOCAL_CACHE) != 0))
 			return "a ref of the tier directory is neither remote only nor a local cache copy";
+		if ((refs[i].flags & SIFT_TIER_OBJ_V2) != 0 &&
+			(refs[i].v2.root_len == 0 || refs[i].v2.root_off > refs[i].byte_len ||
+			 refs[i].v2.root_len > refs[i].byte_len - refs[i].v2.root_off))
+			return "a v2 ref of the tier directory has an invalid metadata root range";
 	}
 	return NULL;
 }
