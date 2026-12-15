@@ -318,6 +318,7 @@ sift_f2s_scan(SiftScopeCursor *scan, SiftScopeBuild *b, int excl_leaf, const Sif
 
 		s->end = limit - s->base;
 		p->batch_mem = mem;
+		p->build = b;
 #ifdef SIFT_TESTING
 		elog(DEBUG2, "scope span claim %d " UINT64_FORMAT " %u %u", MyProcPid, s->part_gen, g - s->base, s->end);
 #endif

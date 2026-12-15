@@ -232,3 +232,5 @@ installcheck-agg/w10_a2_*
 installcheck-agg/w10_b3_*
 # RC9 Build-Speed Lane C Format 2 scope fan-out and run-based membership test.
 installcheck-col/scope/rc9_bs_c_fanout_runs
+# RC9 Build-Speed Lanes B + E Format 2 scope projection and entity-month efficiency gates.
+installcheck-col/scope/rc9_bs_be_proj_em

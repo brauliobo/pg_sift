@@ -10,6 +10,28 @@
 #include "col/f2/cube/ent_month_int.h"
 #include "core/tempfile.h"
 
+bool
+sift_em_live(const SiftEntityMonthAcc *a)
+{
+	if (a == NULL || a->sparse)
+		return false;
+	if (a->abort_flag != NULL && __atomic_load_n(a->abort_flag, __ATOMIC_RELAXED) != 0)
+		return false;
+	return true;
+}
+
+bool
+sift_em_aborted(SiftEntityMonthAcc *a)
+{
+	CHECK_FOR_INTERRUPTS();
+	if (a->abort_flag != NULL && __atomic_load_n(a->abort_flag, __ATOMIC_RELAXED) != 0)
+	{
+		sift_em_drop(a);
+		return true;
+	}
+	return false;
+}
+
 void
 sift_em_close_parts(SiftEntityMonthAcc *a, void (*close_file) (BufFile *volatile *))
 {
@@ -119,6 +141,12 @@ sift_em_add_row_key(SiftEntityMonthAcc *a, const EmKey *k, const SiftScopeRows *
 
 	if (a->drop_part_id)
 		key.part_id = 0;
+	if (used <= a->budget && (slot = sift_em_cache_hit(a, &key)) != NULL)
+	{
+		sift_em_test_note_slot_cache_hit();
+		sift_em_slot_add_row(a, slot, r, row, map);
+		return;
+	}
 	if (a->n > 0 && used > a->budget && (used > a->budget + a->budget / 4 || !sift_em_part_open(a)))
 		sift_em_spill(a);
 	if (a->drop_part_id)
@@ -152,6 +180,7 @@ sift_em_collapse_parts(SiftEntityMonthAcc *a)
 	a->drop_part_id = true;
 	a->cur_part_id = 0;
 	memcpy(a->hll, a->global_hll, sizeof(a->hll));
+	sift_em_cache_clear(a);
 	if (a->n > 0)
 	{
 		for (uint32 i = 0; i < a->n; i++)
@@ -354,4 +383,31 @@ sift_em_part_local_sparse(const SiftEntityMonthAcc *a)
 		if (h->k.part_id != a->cur_part_id) { rows += h->row_count; ents++; }
 	}
 	return ents >= 16 && rows < ents * (SIFT_ENT_MONTH_MIN_ROWS / 2);
+}
+
+bool
+sift_em_fold_rows(SiftEntityMonthAcc *a, const SiftScopeGranSource *src, uint32 gidx, bool want_filter, bool dual)
+{
+	SiftScopeRows rows = {.want_filter = want_filter};
+	const SiftScopeDictMap *map = NULL;
+
+	if (!sift_em_live(a))
+		return false;
+	if (src->rows == NULL)
+	{
+		sift_em_drop(a);
+		return false;
+	}
+	src->rows(src->arg, gidx, &rows, &map);
+	for (uint32 r = 0; r < rows.n && sift_em_live(a); r++)
+	{
+		const bool	excl = rows.excluded != NULL && rows.excluded[r];
+
+		if (rows.member_null != NULL && rows.member_null[r])
+			continue;
+		if (excl && !dual)
+			continue;
+		sift_em_add_row_map(a, rows.member[r], &rows, r, map, excl ? 1 : 0);
+	}
+	return true;
 }

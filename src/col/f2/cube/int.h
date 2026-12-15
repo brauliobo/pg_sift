@@ -804,6 +804,20 @@ extern void sift_join_merge_l2_sources(const SiftScopeBuildSpec *spec, const Sif
 
 /* ent_month.c */
 typedef struct SiftEntityMonthAcc SiftEntityMonthAcc;
+extern bool sift_em_live(const SiftEntityMonthAcc *a);
+extern bool sift_scope_build_em_live(const SiftScopeBuild *b);
+#ifdef SIFT_TESTING
+typedef struct SiftScopeProjEmTestStats
+{
+	int64		non_member_payload_decodes;
+	int64		member_first_skips;
+	int64		em_post_sparse_cube_reads;
+	int64		em_sparse_drops;
+	int64		em_slot_cache_hits;
+} SiftScopeProjEmTestStats;
+
+extern SiftScopeProjEmTestStats sift_f2_scope_proj_em_stats;
+#endif
 /* nrows: the rows of a full build, whose summary keeps at most nrows / SIFT_ENT_MONTH_MIN_ROWS entries; 0: a delta, kept whole */
 extern SiftEntityMonthAcc *sift_em_begin(MemoryContext mcxt, SiftScopeShape shape, const double (*bin_cut)[2], Size budget, uint64 nrows);
 extern void sift_em_share(SiftEntityMonthAcc *a, volatile uint32 *flag, uint8 *hll);

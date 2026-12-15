@@ -347,6 +347,12 @@ sift_sbld_state_begin(SiftScopeBuild *b)
 	sift_sbld_run_begin(b);
 }
 
+bool
+sift_scope_build_em_live(const SiftScopeBuild *b)
+{
+	return b != NULL && sift_em_live(b->em);
+}
+
 /* The state of a run, in acc_cx: the keys its granules touch and the nodes they flush */
 void
 sift_sbld_run_begin(SiftScopeBuild *b)

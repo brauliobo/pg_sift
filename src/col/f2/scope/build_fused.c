@@ -514,6 +514,7 @@ fuse_feed(SiftF2ScopeFuse *fz, SiftF2Store *store, int s, int range, uint64 part
 	sift_f2s_parts_add(p, d, part_id, local_base, part->hdr.ngranules)->part = part;
 	p->excl_leaf = fs->excl_leaf;
 	p->dim_plan = &wb->dim_plan;
+	p->build = wb->b;
 	src = sift_f2s_source(p);
 	for (uint32 g = 0; g < part->hdr.ngranules; g++)
 		sift_scope_build_on_granule(wb->b, &src, local_base + g);

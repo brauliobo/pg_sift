@@ -243,6 +243,7 @@ TESTING_REGRESS += col/scope/preconditions
 TESTING_REGRESS += col/scope/price_terms
 TESTING_REGRESS += col/scope/privileges
 TESTING_REGRESS += col/scope/rc9_bs_a_disjoint_span
+TESTING_REGRESS += col/scope/rc9_bs_be_proj_em
 TESTING_REGRESS += col/scope/rc9_bs_c_fanout_runs
 TESTING_REGRESS += col/scope/rc9_bs_f_map_infer
 TESTING_REGRESS += col/scope/read

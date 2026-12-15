@@ -313,6 +313,119 @@ sift_f2s_project(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, SiftGranuleV
 	pfree(ranges);
 }
 
+bool
+sift_f2s_em_needed(const SiftF2ScopeParts *p)
+{
+	if (p->build != NULL)
+		return sift_scope_build_em_live(p->build);
+	return p->sc->time_leaf >= 0;
+}
+
+bool
+sift_f2s_member_owned(const SiftF2ScopeParts *p, int64 member)
+{
+	SiftScopeOwners it;
+	uint32		ord;
+
+	if (p->pm == NULL)
+		return true;
+	it = sift_spm_owners(p->pm, member);
+	return sift_spm_next(&it, &ord);
+}
+
+bool
+sift_f2s_members_any_owned(const SiftF2ScopeParts *p, const int64 *member, const uint8 *member_null, uint32 n)
+{
+	bool		have = false;
+	int64		prev = 0;
+
+	if (p->pm == NULL)
+		return true;
+	for (uint32 i = 0; i < n; i++)
+	{
+		int64		m;
+
+		if (member_null != NULL && member_null[i])
+			continue;
+		m = member[i];
+		if (have && m == prev)
+			continue;
+		have = true;
+		prev = m;
+		if (sift_f2s_member_owned(p, m))
+			return true;
+	}
+	return false;
+}
+
+void
+sift_f2s_view_open(SiftF2sGranView *gv, SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g,
+				   bool *want, bool batch, bool member_first, int member_phys, int excl_phys)
+{
+	SiftPart   *part = sift_f2s_slot_part(p, s);
+
+	*gv = (SiftF2sGranView) {.p = p, .s = s, .g = g, .want = want, .batch = batch};
+	if (batch)
+	{
+		bool	   *first = want;
+
+		gv->v = sift_f2s_build_view(p, s, g, &gv->gd);
+		if (p->predicate != NULL)
+		{
+			first = palloc0(part->hdr.ncols);
+			sift_f2s_predicate_want(p, s, first);
+			if (excl_phys >= 0)
+				first[excl_phys] = true;
+		}
+		else if (member_first)
+		{
+			first = palloc0(part->hdr.ncols);
+			if (member_phys >= 0)
+				first[member_phys] = true;
+			if (excl_phys >= 0)
+				first[excl_phys] = true;
+		}
+		else
+			gv->projected_all = true;
+		sift_f2s_project(p, s, g, &gv->v, first);
+	}
+	else
+	{
+		char	   *rec;
+
+		if (p->predicate != NULL)
+			sift_f2s_predicate_want(p, s, want);
+		rec = sift_f2s_slot_granule_cols(p, s, g, want, &gv->gd);
+		gv->v = sift_granule_open_part(p->rel, part, rec, gv->gd.data_len, &gv->gd);
+		gv->projected_all = true;
+	}
+}
+
+void
+sift_f2s_view_project_member(SiftF2sGranView *gv, int member_phys)
+{
+	if (gv->projected_all || !gv->batch || member_phys < 0)
+		return;
+	if (gv->v.chunks != NULL && gv->v.chunks[member_phys + 1] != NULL)
+		return;
+	{
+		SiftPart   *part = sift_f2s_slot_part(gv->p, gv->s);
+		bool	   *mw = palloc0(part->hdr.ncols);
+
+		mw[member_phys] = true;
+		sift_f2s_project(gv->p, gv->s, gv->g, &gv->v, mw);
+	}
+}
+
+void
+sift_f2s_view_project_all(SiftF2sGranView *gv)
+{
+	if (gv->projected_all || !gv->batch)
+		return;
+	sift_f2s_project(gv->p, gv->s, gv->g, &gv->v, gv->want);
+	gv->projected_all = true;
+}
+
 char *
 sift_f2s_slot_granule_cols(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const bool *want, SiftGranuleDesc *gd)
 {
@@ -754,4 +867,42 @@ sift_f2s_slot_dv(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g)
 		MemoryContextSwitchTo(old);
 	}
 	return sift_dv_granule(s->dv, g);
+}
+
+int
+sift_f2s_parts_in_manifest(const SiftManifestRead *mr)
+{
+	int			total = 0;
+
+	for (int i = 0; i < mr->n; i++)
+		total += mr->entries[i].nparts;
+	return total;
+}
+
+/* The entity parts of the manifest, in the order the summary numbers their granules */
+void
+sift_f2s_parts_of_manifest(SiftF2ScopeParts *p, const SiftManifestRead *mr, uint32 flags)
+{
+	uint32		base = 0;
+
+	for (int i = 0; i < mr->n; i++)
+	{
+		int			np;
+		SiftPartDesc *parts = sift_manifest_read_parts(p->rel, &mr->entries[i], &np);
+
+		for (int k = 0; k < np; k++)
+		{
+			SiftPart   *part;
+			SiftF2ScopeSlot *s;
+
+			if (!sift_f2s_part_at_watermark(&parts[k], flags))
+				continue;
+			part = sift_part_open_desc(p->rel, &parts[k], (uint32) mr->entries[i].part_id);
+			if (part->hdr.ngranules == 0)
+				continue;
+			s = sift_f2s_parts_add(p, &parts[k], mr->entries[i].part_id, base, part->hdr.ngranules);
+			s->part = part;
+			base += part->hdr.ngranules;
+		}
+	}
 }

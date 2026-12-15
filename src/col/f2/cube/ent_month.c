@@ -349,6 +349,7 @@ em_drop(SiftEntityMonthAcc *a, void (*close_file) (BufFile *volatile *))
 		return;
 	em_release_dims(a, true);
 	a->n = 0;
+	sift_em_cache_clear(a);
 	em_close_runs(a, close_file);
 	sift_em_close_parts(a, close_file);
 	if (a->slots != NULL)
@@ -366,23 +367,14 @@ em_drop(SiftEntityMonthAcc *a, void (*close_file) (BufFile *volatile *))
 	a->sparse = true;
 	if (a->abort_flag != NULL)
 		__atomic_store_n(a->abort_flag, 1, __ATOMIC_RELAXED);
+#ifdef SIFT_TESTING
+	sift_f2_scope_proj_em_stats.em_sparse_drops++;
+#endif
 }
 
 /* The entries hold too few rows each or a granule was skipped: drop the summary so reads scan the parts */
 void sift_em_drop(SiftEntityMonthAcc *a) { em_drop(a, sift_buffile_close); }
 void sift_em_drop_unwind(SiftEntityMonthAcc *a) { em_drop(a, sift_buffile_close_unwind); }
-
-bool
-sift_em_aborted(SiftEntityMonthAcc *a)
-{
-	CHECK_FOR_INTERRUPTS();
-	if (a->abort_flag != NULL && __atomic_load_n(a->abort_flag, __ATOMIC_RELAXED) != 0)
-	{
-		sift_em_drop(a);
-		return true;
-	}
-	return false;
-}
 
 void
 sift_em_flush_frame(BufFile *f, StringInfo fbuf)
@@ -540,6 +532,7 @@ em_fill_slots(SiftEntityMonthAcc *a, EmRunWriter *w)
 {
 	SiftScopeLeafAgg leaf[SIFT_SCOPE_MEAS_CAP];
 
+	sift_em_cache_clear(a);
 	qsort(a->slots, a->n, a->slot_size, em_slot_cmp);
 	for (uint32 i = 0; i < a->n; i++)
 	{
@@ -582,6 +575,7 @@ sift_em_spill(SiftEntityMonthAcc *a)
 	em_write_run(a, a->nruns - (count % EM_FAN_IN == 0 ? EM_FAN_IN - 1 : 0), old);
 	em_release_dims(a, false);
 	a->n = 0;
+	sift_em_cache_clear(a);
 	while (count % (EM_FAN_IN * EM_FAN_IN) == 0)
 	{
 		em_write_run(a, a->nruns - EM_FAN_IN, old);
@@ -606,6 +600,11 @@ sift_em_get(SiftEntityMonthAcc *a, EmKey k, bool part_ok)
 		return NULL;
 	if (a->drop_part_id)
 		k.part_id = 0;
+	if ((slot = sift_em_cache_hit(a, &k)) != NULL)
+	{
+		sift_em_test_note_slot_cache_hit();
+		return slot;
+	}
 	if (a->ht_cap == 0)
 		em_rehash(a, 256);
 	h64 = sift_em_hash64(&k);
@@ -616,7 +615,10 @@ sift_em_get(SiftEntityMonthAcc *a, EmKey k, bool part_ok)
 		EmSlotHdr  *h = (EmSlotHdr *) em_slot_at(a, idx);
 
 		if (h->k.entity_id == entity_id && h->k.month_id == month_id && h->k.is_excl == is_excl && h->k.part_id == k.part_id)
+		{
+			sift_em_cache_set(a, &k, idx);
 			return (char *) h;
+		}
 		at = (at + 1) & (a->ht_cap - 1);
 	}
 	if (a->n == a->max_entries)
@@ -693,6 +695,7 @@ sift_em_get(SiftEntityMonthAcc *a, EmKey k, bool part_ok)
 		sift_em_rehash(a, a->ht_cap * 2);
 	else
 		a->ht[at] = a->n;
+	sift_em_cache_set(a, &k, a->n - 1);
 	return slot;
 }
 
@@ -757,6 +760,9 @@ sift_em_fold_granule(SiftEntityMonthAcc *a, const SiftScopeGranSource *src, uint
 	const int64 entity_id = h->member.min;
 	SiftScopeGranCube own = {0};
 
+	if (!sift_em_live(a))
+		return false;
+
 	if (by_month && h->time.nnull > 0 && h->time.nnull < h->nrows && fold_rows(a, src, gidx, entity_id, is_excl))
 		return true;
 	if (gc == NULL)
@@ -772,33 +778,6 @@ sift_em_fold_granule(SiftEntityMonthAcc *a, const SiftScopeGranSource *src, uint
 	else if (gc->all != NULL && gc->all->row_count > 0)
 		sift_em_add_cube_map(a, entity_id, SIFT_SCOPE_NO_MONTH, is_excl, gc->all, gc->map);
 	return false;
-}
-
-bool
-sift_em_fold_rows(SiftEntityMonthAcc *a, const SiftScopeGranSource *src, uint32 gidx, bool want_filter, bool dual)
-{
-	SiftScopeRows rows = {.want_filter = want_filter};
-	const SiftScopeDictMap *map = NULL;
-
-	if (a == NULL || a->sparse)
-		return false;
-	if (src->rows == NULL)
-	{
-		sift_em_drop(a);
-		return false;
-	}
-	src->rows(src->arg, gidx, &rows, &map);
-	for (uint32 r = 0; r < rows.n && !a->sparse; r++)
-	{
-		const bool	excl = rows.excluded != NULL && rows.excluded[r];
-
-		if (rows.member_null != NULL && rows.member_null[r])
-			continue;
-		if (excl && !dual)
-			continue;
-		sift_em_add_row_map(a, rows.member[r], &rows, r, map, excl ? 1 : 0);
-	}
-	return true;
 }
 
 /* Per-run cursor for k-way heap merge of LZ4-framed BufFiles + optional in-memory sorted slots */
@@ -884,7 +863,8 @@ em_merge(SiftEntityMonthAcc *a, uint32 first, EmEmitFn emit, void *arg)
 	bool		ok = true;
 
 	if (a->n > 0)
-		qsort(a->slots, a->n, a->slot_size, em_slot_cmp);
+		sift_em_cache_clear(a);
+	qsort(a->slots, a->n, a->slot_size, em_slot_cmp);
 	for (uint32 r = 0; r < nruns; r++)
 	{
 		EmSpillRun *run = &a->runs[first + r];
@@ -992,6 +972,7 @@ sift_em_finish(SiftEntityMonthAcc *a, SiftScopeWrite *out)
 	ok = em_merge(a, 0, em_out_put, &f);
 	em_release_dims(a, true);
 	a->n = 0;
+	sift_em_cache_clear(a);
 	em_close_runs(a, sift_buffile_close);
 	if (ok) sift_em_out_finish(&f.eo);
 	sift_em_out_free(&f.eo);

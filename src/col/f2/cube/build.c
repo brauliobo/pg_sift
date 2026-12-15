@@ -412,7 +412,7 @@ ring_zone(const SiftScopeGranHead *h, uint32 ring)
 static inline bool
 em_want(const SiftScopeBuild *b, uint32 gidx)
 {
-	return b->em != NULL && (b->mask == NULL || (gidx >= b->mask->all_lo && gidx < b->mask->all_hi));
+	return sift_em_live(b->em) && (b->mask == NULL || (gidx >= b->mask->all_lo && gidx < b->mask->all_hi));
 }
 
 /* The entity months of a pure granule (gc NULL: not read yet) */

@@ -128,10 +128,47 @@ struct SiftEntityMonthAcc
 	uint64		cur_part_id;
 	uint32		nparts_seen;
 	bool		drop_part_id;
+	EmKey		last_key;
+	uint32		last_idx;
+	bool		last_valid;
 };
 
 static inline uint64 sift_em_hash64(const EmKey *k) { return sift_fmix64((uint64) k->entity_id) ^ sift_fmix64(((uint64) (uint32) k->month_id << 1) | k->is_excl) ^ sift_fmix64(k->part_id); }
 static inline Size sift_em_slot_width(const SiftEntityMonthAcc *a) { return a->slot_size + (Size) a->ndim_all * sizeof(SiftScopeDim); }
+
+static inline void
+sift_em_cache_clear(SiftEntityMonthAcc *a)
+{
+	a->last_valid = false;
+}
+
+static inline char *
+sift_em_cache_hit(const SiftEntityMonthAcc *a, const EmKey *k)
+{
+	if (a->last_valid && a->last_idx < a->n &&
+		a->last_key.entity_id == k->entity_id &&
+		a->last_key.month_id == k->month_id &&
+		a->last_key.is_excl == k->is_excl &&
+		a->last_key.part_id == k->part_id)
+		return a->slots + (Size) a->last_idx * a->slot_size;
+	return NULL;
+}
+
+static inline void
+sift_em_cache_set(SiftEntityMonthAcc *a, const EmKey *k, uint32 idx)
+{
+	a->last_key = *k;
+	a->last_idx = idx;
+	a->last_valid = true;
+}
+
+static inline void
+sift_em_test_note_slot_cache_hit(void)
+{
+#ifdef SIFT_TESTING
+	sift_f2_scope_proj_em_stats.em_slot_cache_hits++;
+#endif
+}
 
 static inline Size
 sift_em_mem_used(const SiftEntityMonthAcc *a)

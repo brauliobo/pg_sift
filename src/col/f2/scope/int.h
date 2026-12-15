@@ -224,6 +224,7 @@ typedef struct SiftF2ScopeParts
 	uint32		batch_g1;
 	char	   *batch_headers;
 	struct SiftMemTracker *batch_mem;
+	const SiftScopeBuild *build;
 	bool		meta_dual_excl;
 	bool		meta_excl_covered;
 	bool		need_summary_excl;
@@ -439,6 +440,24 @@ extern const struct SiftVariantExcSummary *sift_f2s_slot_exc(SiftF2ScopeParts *p
 extern bool sift_f2s_slot_leaf_exact(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, int phys);
 extern SiftGranuleView sift_f2s_build_view(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, SiftGranuleDesc *gd);
 extern void sift_f2s_project(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, SiftGranuleView *v, bool *want);
+typedef struct SiftF2sGranView
+{
+	SiftF2ScopeParts *p;
+	SiftF2ScopeSlot *s;
+	uint32		g;
+	SiftGranuleDesc gd;
+	SiftGranuleView v;
+	bool	   *want;
+	bool		batch;
+	bool		projected_all;
+} SiftF2sGranView;
+extern bool sift_f2s_em_needed(const SiftF2ScopeParts *p);
+extern bool sift_f2s_member_owned(const SiftF2ScopeParts *p, int64 member);
+extern bool sift_f2s_members_any_owned(const SiftF2ScopeParts *p, const int64 *member, const uint8 *member_null, uint32 n);
+extern void sift_f2s_view_open(SiftF2sGranView *gv, SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g,
+							   bool *want, bool batch, bool member_first, int member_phys, int excl_phys);
+extern void sift_f2s_view_project_member(SiftF2sGranView *gv, int member_phys);
+extern void sift_f2s_view_project_all(SiftF2sGranView *gv);
 extern char *sift_f2s_slot_granule_cols(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const bool *want, SiftGranuleDesc *gd);
 extern bool sift_f2s_preagg_single_day(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, SiftScopeCubeAcc *all, SiftScopeMonthTable *months, SiftScopeDayTable *days);
 /* What a decode of a granule reads: the leaves of the member, the time, the dimensions, the measures (the rings the row asks for in want_extra) */

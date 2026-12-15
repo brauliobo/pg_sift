@@ -520,4 +520,31 @@ sift_test_f2_scope_fanout_stats(PG_FUNCTION_ARGS)
 	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(desc, v, nulls)));
 }
 
+SiftScopeProjEmTestStats sift_f2_scope_proj_em_stats;
+
+PG_FUNCTION_INFO_V1(sift_test_f2_scope_proj_em_stats);
+
+/* (reset): member-first projection and entity-month liveness/cache telemetry since last reset */
+Datum
+sift_test_f2_scope_proj_em_stats(PG_FUNCTION_ARGS)
+{
+	TupleDesc	desc;
+	const int64 vals[5] = {
+		sift_f2_scope_proj_em_stats.non_member_payload_decodes,
+		sift_f2_scope_proj_em_stats.member_first_skips,
+		sift_f2_scope_proj_em_stats.em_post_sparse_cube_reads,
+		sift_f2_scope_proj_em_stats.em_sparse_drops,
+		sift_f2_scope_proj_em_stats.em_slot_cache_hits,
+	};
+	Datum		v[5];
+	bool		nulls[5] = {false};
+
+	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &desc) == TYPEFUNC_COMPOSITE, "return type must be a row type");
+	for (int i = 0; i < 5; i++)
+		v[i] = Int64GetDatum(vals[i]);
+	if (PG_GETARG_BOOL(0))
+		sift_f2_scope_proj_em_stats = (SiftScopeProjEmTestStats) {0};
+	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(desc, v, nulls)));
+}
+
 #endif							/* SIFT_TESTING */
