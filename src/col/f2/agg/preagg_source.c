@@ -20,6 +20,7 @@
 #include "col/f2/agg/preagg_source.h"
 #include "col/f2/scope/route.h"
 #include "col/f2/preagg/cd_stamp.h"
+#include "col/f2/derived/coverage.h"
 #include "col/f2/derived/ledger_dir.h"
 #include "col/f2/agg/proj/host.h"
 #include "core/memtrack.h"
@@ -138,7 +139,7 @@ sift_preagg_stored_open(SiftPreaggStored *stored, Relation heap, Relation base, 
 	}
 	stored->att_bloom = spec->att_bloom;
 	stored->inputs = spec->input_leaves;
-	stored->live = spec->lookup.decl == NULL && heap != base;
+	stored->live = heap != base;
 	stored->binding = binding;
 	identity = sift_derived_identity(&binding, derived);
 	guarded = sift_horizon_read_guard(derived);
@@ -738,9 +739,18 @@ sift_preagg_stored_granule(SiftPreaggStored *stored, const SiftF2GranOffer *o)
 const SiftDerivedRecord *
 sift_preagg_elem_granule(SiftPreaggStored *stored, const SiftF2GranOffer *o)
 {
-	if (stored->live && stored->granularity == SIFT_PREAGG_GRANULE &&
-		!IsolationIsSerializable() && o->snap != NULL && o->snap->snapshot_type == SNAPSHOT_MVCC &&
-		(o->patch == NULL || (o->patch->attnum_bloom & stored->att_bloom) == 0))
+	const bool	rel_patch = o->patch != NULL && (o->patch->attnum_bloom & stored->att_bloom) != 0;
+	const SiftDerivedCoverage cov = sift_derived_classify_leaf(&(SiftDerivedLeafInput) {
+		.has_derived = true,
+		.live_enabled = stored->live && stored->granularity == SIFT_PREAGG_GRANULE &&
+			!IsolationIsSerializable() && o->snap != NULL && o->snap->snapshot_type == SNAPSHOT_MVCC,
+		.has_col_delta = rel_patch,
+		.has_dv_delta = o->dead != NULL || o->pend_hit,
+		.baseline_valid = true,
+		.delta_bounded = !rel_patch
+	});
+
+	if (cov == SIFT_COV_CORRECT)
 	{
 		SiftDeltaStats dummy = {0};
 

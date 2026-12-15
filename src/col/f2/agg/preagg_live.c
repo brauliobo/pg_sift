@@ -10,6 +10,7 @@
 
 #include "col/f2/agg/preagg_internal.h"
 #include "col/f2/col_delta/idx.h"
+#include "col/f2/derived/coverage.h"
 #include "col/f2/preagg/cd_stamp.h"
 #include "col/f2/preagg/measure.h"
 #include "col/f2/store/schema.h"
@@ -45,7 +46,25 @@ live_value(const SiftF2GranOffer *o, const SiftGranuleView *v, int leaf, uint16 
 }
 
 static bool
-predicate_rows(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftGranuleView *v, const uint16 *rows,
+live_value_from(const SiftColDeltaGranMap *patch, const SiftGranuleView *v, int leaf, uint16 row, int64 *value, bool *null)
+{
+	const SiftColDeltaPatch *p = patch != NULL ? sift_col_delta_find_row(patch, leaf + 1, row) : NULL;
+
+	if (p == NULL)
+		sift_granule_point_ints(v, leaf, &row, 1, value, null);
+	else
+	{
+		*null = (p->flags & SIFT_CDCOL_IS_NULL) != 0;
+		if (!*null && SIFT_CDCOL_KIND(p->flags) != SIFT_CELL_INT)
+			return false;
+		*value = *null ? 0 : p->val.i;
+	}
+	return true;
+}
+
+static bool
+predicate_rows(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftColDeltaGranMap *prior_patch,
+			   const SiftGranuleView *v, const uint16 *rows,
 			   int n, const uint64 *dead, uint16 *remove, int *nr, uint16 *insert, int *ni)
 {
 	const SiftDerivedBase *base = &pa->stored.binding;
@@ -77,7 +96,13 @@ predicate_rows(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftGran
 					break;
 				}
 				if (!after)
-					sift_granule_point_ints(v, leaf, &row, 1, &cell.i, &cell.isnull);
+				{
+					if (!live_value_from(prior_patch, v, leaf, row, &cell.i, &cell.isnull))
+					{
+						unknown = true;
+						break;
+					}
+				}
 				else if (!live_value(o, v, leaf, row, &cell.i, &cell.isnull))
 				{
 					unknown = true;
@@ -364,9 +389,48 @@ live_release(void *summary)
 	sift_part_buf_free(&gran->dist);
 }
 
+static bool
+patch_same_val(const SiftColDeltaPatch *a, const SiftColDeltaPatch *b)
+{
+	if (a == NULL || b == NULL)
+		return a == b;
+	if (((a->flags ^ b->flags) & SIFT_CDCOL_IS_NULL) != 0)
+		return false;
+	if (a->flags & SIFT_CDCOL_IS_NULL)
+		return true;
+	if (SIFT_CDCOL_KIND(a->flags) != SIFT_CDCOL_KIND(b->flags))
+		return false;
+	switch (SIFT_CDCOL_KIND(a->flags))
+	{
+		case SIFT_CELL_INT:
+			return a->val.i == b->val.i;
+		case SIFT_CELL_F8:
+			return memcmp(&a->val.f, &b->val.f, sizeof(a->val.f)) == 0;
+		case SIFT_CELL_STR:
+			return a->vlen == b->vlen && (a->vlen == 0 || memcmp(a->val.s, b->val.s, a->vlen) == 0);
+		default:
+			return false;
+	}
+}
+
+static bool
+row_patch_changed(const SiftPreaggStored *stored, const SiftColDeltaGranMap *cur, const SiftColDeltaGranMap *prior, uint16 row)
+{
+	for (int leaf = -1; (leaf = bms_next_member(stored->inputs, leaf)) >= 0;)
+	{
+		const SiftColDeltaPatch *cp = cur != NULL ? sift_col_delta_find_row(cur, leaf + 1, row) : NULL;
+		const SiftColDeltaPatch *pp = prior != NULL ? sift_col_delta_find_row(prior, leaf + 1, row) : NULL;
+
+		if (!patch_same_val(cp, pp))
+			return true;
+	}
+	return false;
+}
+
 const char *
 sift_agg_preagg_live(SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftDvGran *baseline,
-					 SiftPreaggGran *gran, uint32 base_cells, uint32 *work_cap, SiftDeltaStats *cost)
+					 const SiftColDeltaGranMap *prior_patch, SiftPreaggGran *gran, uint32 base_cells,
+					 uint32 *work_cap, SiftDeltaStats *cost)
 {
 	const PartBind *pb = &pa->pb;
 	const SiftPreaggCubeDesc *cd = &pb->pp->cube[pb->cube];
@@ -399,6 +463,12 @@ sift_agg_preagg_live(SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftDvGr
 	if (!sift_preagg_pending_mask(o, dead))
 		return SIFT_DELTA_ROW_LIMIT_SLUG;
 	changed_rows(&pa->stored, o->patch, changed, ignored);
+	if (prior_patch != NULL)
+	{
+		uint64		prior_ignored[SIFT_DV_MASK_WORDS] = {0};
+
+		changed_rows(&pa->stored, prior_patch, changed, prior_ignored);
+	}
 	for (int w = 0; w < (o->gd->nrows + 63) / 64; w++)
 	{
 		uint64 mask = (dead[w] | changed[w]) & ~prior[w];
@@ -409,12 +479,16 @@ sift_agg_preagg_live(SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftDvGr
 		while (mask)
 		{
 			const int b = pg_rightmost_one_pos64(mask);
+			const uint16 r = (uint16) (w * 64 + b);
+			const bool is_dead = ((dead[w] >> b) & 1) != 0;
 
+			mask &= mask - 1;
+			if (prior_patch != NULL && !is_dead && !row_patch_changed(&pa->stored, o->patch, prior_patch, r))
+				continue;
 			if (n == SIFT_PREAGG_DEAD_MAX)
 				return SIFT_DELTA_ROW_LIMIT_SLUG;
-			rows[n++] = w * 64 + b;
-			add += !((dead[w] >> b) & 1);
-			mask &= mask - 1;
+			rows[n++] = r;
+			add += !is_dead;
 		}
 	}
 	if (n == 0)
@@ -460,7 +534,7 @@ sift_agg_preagg_live(SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftDvGr
 	if (partial)
 	{
 		remove = palloc_array(uint16, n);
-		if (!predicate_rows(pa, o, &view, rows, n, dead, remove, &nr, insert, &ni))
+		if (!predicate_rows(pa, o, prior_patch, &view, rows, n, dead, remove, &nr, insert, &ni))
 			return "unsupported_predicate";
 	}
 	else
@@ -470,6 +544,7 @@ sift_agg_preagg_live(SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftDvGr
 			if (!((dead[rows[i] >> 6] >> (rows[i] & 63)) & 1))
 				insert[ni++] = rows[i];
 	}
+	reads.prior_patch = prior_patch;
 	reads.peak_bytes = &peak;
 	if (work_cap != NULL)
 	{
@@ -586,10 +661,23 @@ sift_preagg_elem_live_subtract(SiftPreaggStored *stored, const SiftDerivedRecord
 	}
 	if (n == 0)
 		return true;
-	if (!sift_preagg_delta_ok(o->gd->nrows, n) || o->phys != NULL)
-		return false;
-	if (stored != NULL && (!stored->live || RelationGetIndexPredicate(stored->index) != NIL))
-		return false;
+	{
+		bool		derived_dim = false;
+		SiftDerivedCoverage cov;
+
+		for (int d = 0; d < cd->ndims; d++)
+			if (cd->dim_leaf[d] >= SIFT_DERIVED_LEAF_BASE)
+				derived_dim = true;
+		cov = sift_derived_classify_leaf(&(SiftDerivedLeafInput) {
+			.has_derived = true,
+			.live_enabled = stored == NULL || (stored->live && RelationGetIndexPredicate(stored->index) == NIL),
+			.has_dv_delta = true,
+			.baseline_valid = true,
+			.delta_bounded = !derived_dim && sift_preagg_delta_ok(o->gd->nrows, n) && o->phys == NULL
+		});
+		if (cov != SIFT_COV_CORRECT)
+			return false;
+	}
 	reads = *reads_in;
 	for (int d = 0; dicts != NULL && d < cd->ndims; d++)
 		if (cd->dim_kind[d] == SIFT_PDIM_DICT32 && dicts[d].d.off != NULL)

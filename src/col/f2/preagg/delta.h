@@ -9,6 +9,7 @@
 #define SIFT_PREAGG_DELTA_H
 
 #include "core/host.h"
+#include "core/f2/col_delta/col_delta.h"
 #include "core/f2/col_delta/ordinals.h"
 
 #include "col/f2/del/delvec.h"
@@ -63,6 +64,7 @@ extern int	sift_preagg_dead_rows(const SiftF2GranOffer *o, uint16 *dead);
 extern int	sift_preagg_excl_rows(const SiftF2GranOffer *o, uint16 *excl);
 
 struct SiftPartDict;
+struct SiftColDeltaGranMap;
 
 /* What a query reads of the measures and distinct sets of a cube, a bit for each */
 typedef struct SiftPreaggReads
@@ -74,6 +76,7 @@ typedef struct SiftPreaggReads
 	bool		per_fact;
 	bool		sketches;
 	const struct SiftPartDict *const *cell_dict;	/* optional per-dim dictionary of gran->cells */
+	const struct SiftColDeltaGranMap *prior_patch;	/* optional col-delta state baked into gran */
 	Size       *peak_bytes;
 } SiftPreaggReads;
 
@@ -89,6 +92,36 @@ typedef struct SiftPreaggReads
 extern void sift_preagg_v2_subtract_cols(const SiftPreaggCubeDesc *cd, const SiftPreaggReads *reads, bool *want);
 
 extern bool sift_preagg_v2_subtract(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, const SiftGranuleView *v, const uint16 *rows, uint16 nrows, const SiftPreaggReads *reads);
+
+static inline bool
+sift_preagg_patch_points(const SiftColDeltaGranMap *gm, int leaf, const uint16 *rows, uint16 n,
+						 SiftCellKind want, void *vals, bool *nulls, SiftStrCell *strs)
+{
+	if (gm == NULL || n == 0)
+		return true;
+	for (uint16 i = 0; i < n; i++)
+	{
+		const SiftColDeltaPatch *p = sift_col_delta_find_row(gm, leaf + 1, rows[i]);
+		bool		isnull;
+
+		if (p == NULL)
+			continue;
+		isnull = (p->flags & SIFT_CDCOL_IS_NULL) != 0;
+		if (!isnull && SIFT_CDCOL_KIND(p->flags) != want)
+			return false;
+		if (strs != NULL)
+			strs[i] = isnull ? (SiftStrCell) {.isnull = true} : (SiftStrCell) {.p = p->val.s, .len = p->vlen};
+		else
+		{
+			nulls[i] = isnull;
+			if (want == SIFT_CELL_INT)
+				((int64 *) vals)[i] = isnull ? 0 : p->val.i;
+			else
+				((double *) vals)[i] = isnull ? 0.0 : p->val.f;
+		}
+	}
+	return true;
+}
 
 /*
  * The groups of a cube of a granule after a column delta gave the rows of an ascending list new values of the integer measure m: each row leaves the sum and the count of the values that are

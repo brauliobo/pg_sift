@@ -451,6 +451,8 @@ typedef struct SiftColDeltaMapObserver
 /* The patches of part_gen the snapshot sees; frees the chain. NULL when it sees none; why is set when a record names a granule past the part */
 extern SiftColDeltaPartMap *sift_col_delta_build_part_map(SiftColDeltaChain *chain, uint64 part_gen, uint32 ngranules, const SiftColDeltaOps *ops,
 														  const char **why, const SiftColDeltaMapObserver *observer);
+extern SiftColDeltaPartMap *sift_col_delta_build_gran_map_at_cut(SiftColDeltaChain *chain, uint64 part_gen, uint32 ngranules, uint32 granule,
+																 uint64 max_cut, const SiftColDeltaOps *ops, const char **why);
 extern void sift_col_delta_part_map_free(SiftColDeltaPartMap *map);
 
 /* The patches of a part's records, collected a page at a time (the records from byte from_used of the page's data, 0: the first, to byte to_used), and merged into the map of the records before them: the newest wins */

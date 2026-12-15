@@ -242,6 +242,8 @@ bridge_resolve(ScopeBridgeRead *b, uint64 gen, uint64 sig, uint32 hop, SiftPartD
 
 		*out = b->plan->partlists[k].parts[b->where[2 * at + 1]];
 		*part_id = b->plan->partitions[k].part_id;
+		if (hop != 0 && b->plan->tails != NULL && b->plan->tails[k].has_col_delta)
+			return false;
 		return sift_f2s_bridge_deletes(p->rel, p->snap, out, *part_id, sig, &b->dead);
 	}
 	if (hop == SIFT_BRIDGE_MAX_HOPS ||
@@ -730,9 +732,7 @@ sift_f2_scope_open_storage(const SiftScopeStorage *storage, int ord, Snapshot sn
 		sift_horizon_vacuum_read_begin(rel);
 		sift_horizon_vacuum_read_begin(summary);
 		PG_TRY();
-		{
-			sc = scope_open(storage, ord, snap, excl_col, true, keys, nkeys, km, measures, dim_mask, maps, span, distinct, complete_maps, dim_bins);
-		}
+		{ sc = scope_open(storage, ord, snap, excl_col, true, keys, nkeys, km, measures, dim_mask, maps, span, distinct, complete_maps, dim_bins); }
 		PG_CATCH();
 		{
 			sift_horizon_vacuum_read_end(summary);

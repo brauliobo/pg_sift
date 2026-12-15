@@ -12,6 +12,7 @@
 #include "col/f2/cube/overlay.h"
 #include "col/f2/cube/l1_meas.h"
 #include "col/f2/cube/span.h"
+#include "col/f2/derived/coverage.h"
 
 typedef enum OldMember
 {
@@ -119,9 +120,9 @@ row_wanted(const SiftScopeRows *rows, uint32 i, const uint8 *dead, int32 month)
 	return month == SIFT_SCOPE_NO_MONTH || (rows->time != NULL && !(rows->time_null != NULL && rows->time_null[i]) && sift_scope_month_of(rows->time[i]) == month);
 }
 
-/* The live rows of the granules of a node that the key owns under the pairs as they are; those of the members in own (ascending) are also counted apart, for each member */
+/* The live rows of the granules of a node that the key owns under the pairs as they are, skipping edited owned members (merged directly via members_cubes without subtraction) */
 static void
-scan_node(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeL1Node *nd, const SiftScopeQueryNeeds *q, const SiftScopeEntity *e, const SiftScopeEdit *ed, SiftScopeCubeAcc *own_rows, SiftScopeCubeAcc *sum)
+scan_node(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeL1Node *nd, const SiftScopeQueryNeeds *q, const SiftScopeEntity *e, const SiftScopeEdit *ed, SiftScopeCubeAcc *sum)
 {
 	SiftScopeGranRef refs[SIFT_SCOPE_L1_CAP];
 	const uint32 n = sift_scope_node_refs(m, nd, refs);
@@ -140,32 +141,13 @@ scan_node(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeL1Nod
 		e->granule_rows(e->arg, refs[g].global_granule_idx, &rows, &dead, &map);
 		for (uint32 i = 0; i < rows.n; i++)
 		{
-			const int64 *at;
-
 			if (!row_wanted(&rows, i, dead, month) || !e->owns(e->arg, rows.member[i], r->scope_key))
 				continue;
+			if (find_member(ed->own, ed->nown, rows.member[i]) != NULL)
+				continue;
 			sift_scube_add_row(sum, &rows, i, map, m->map_meas.slot_cut);
-			at = find_member(ed->own, ed->nown, rows.member[i]);
-			if (at != NULL)
-				sift_scube_add_row(&own_rows[at - ed->own], &rows, i, map, m->map_meas.slot_cut);
 		}
 	}
-}
-
-/* The rows of a member the key holds now that no scanned node counted: all its rows less the ones the scan counted (equal counts: none, whatever the bounds say) */
-static bool
-outside_rows(SiftScopeCubeAcc *all, const SiftScopeCubeAcc *counted, bool minmax, SiftScopeCubeAcc *sum)
-{
-	bool		ok = true;
-
-	if (all->row_count > counted->row_count)
-	{
-		const uint32 lost = sift_scube_sub(all, counted);
-
-		ok = !((minmax && (lost & SIFT_SUB_BOUNDS)) || (lost & SIFT_SUB_FLOAT));
-		sift_scube_merge(sum, all, NULL);
-	}
-	return ok;
 }
 
 static bool
@@ -173,19 +155,21 @@ nodes_cube(const SiftScopeMeta *m, const SiftScopeL2Root *r, SiftScopeShape shap
 {
 	const bool	l1_meas = (m->hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
 	const bool	l1_ok = sift_scope_l1_can_serve(m, q);
-	SiftScopeCubeAcc *own_rows = palloc(sizeof(SiftScopeCubeAcc) * Max(ed->nown, 1));
-	bool		ok = true;
 
 	sift_scube_init(out, shape);
-	for (uint32 j = 0; j < ed->nown; j++)
-		sift_scube_init(&own_rows[j], shape);
 	for (uint32 i = 0; r != NULL && i < r->l1_count; i++)
 	{
 		const SiftScopeL1Node *nd = sift_scope_node_at(m, r->l1_first + i, &(SiftScopeL1Node) {0});
+		const SiftDerivedCoverage cov = sift_derived_classify_leaf(&(SiftDerivedLeafInput) {
+			.has_derived = l1_ok,
+			.live_enabled = false,
+			.has_dv_delta = l1_ok && node_has_dead(m, nd, e),
+			.has_rel_edit = l1_ok && node_touched(m, nd, ed)
+		});
 		SiftScopeCubeAcc c;
 
-		if (!l1_ok || node_touched(m, nd, ed) || node_has_dead(m, nd, e))
-			scan_node(m, r, nd, q, e, ed, own_rows, out);
+		if (cov != SIFT_COV_DIRECT)
+			scan_node(m, r, nd, q, e, ed, out);
 		else if (sift_scope_node_gross_cube(m, nd, q, &c))
 		{
 			if (l1_meas)
@@ -210,16 +194,14 @@ nodes_cube(const SiftScopeMeta *m, const SiftScopeL2Root *r, SiftScopeShape shap
 		{
 			if (has[j])
 			{
-				ok = outside_rows(&all[j], &own_rows[j], q->minmax, out) && ok;
+				sift_scube_merge(out, &all[j], NULL);
 				sift_scube_free(&all[j]);
 			}
-			sift_scube_free(&own_rows[j]);
 		}
 		pfree(has);
 		pfree(all);
 	}
-	pfree(own_rows);
-	return ok;
+	return true;
 }
 
 static bool

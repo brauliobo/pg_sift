@@ -343,6 +343,45 @@ sift_preagg_cd_load_part(Relation base, const SiftPlanSnapshot *plan, uint32 par
 	return NULL;
 }
 
+static bool
+prior_cd_visible(void *ctx, TransactionId xmin, CommandId cid)
+{
+	return sift_vis_inserted_cached((SiftXidCache *) ctx, xmin, cid);
+}
+
+SiftColDeltaPartMap *
+sift_preagg_cd_prior_granule(Relation base, const SiftPartitionEntry *entry, const SiftPartTailView *tail,
+							 uint64 version, uint64 part_gen, uint32 ngranules, uint32 g, Snapshot snap,
+							 uint64 att_bloom, const Bitmapset *inputs, const SiftF2Store *store,
+							 SiftPreaggCdDigest applied)
+{
+	SiftColDeltaPrune prune = {.part_gen = part_gen, .attnum_bloom = att_bloom};
+	SiftColDeltaChain chain;
+	SiftXidCache xc;
+	SiftColDeltaOps ops;
+	SiftColDeltaPartMap *map;
+	const char *why = NULL;
+
+	if (applied.delta_cut == 0 || entry == NULL || tail == NULL || !tail->has_col_delta || snap == NULL || att_bloom == 0)
+		return NULL;
+	if (!sift_col_delta_read_captured_chain(base, entry, tail, version, &prune, &chain))
+		return NULL;
+	sift_xid_cache_init(&xc, snap);
+	sift_col_delta_ops_make(&ops, &xc, prior_cd_visible);
+	map = sift_col_delta_build_gran_map_at_cut(&chain, part_gen, ngranules, g, applied.delta_cut, &ops, &why);
+	if (why != NULL || map == NULL)
+	{
+		sift_col_delta_part_map_free(map);
+		return NULL;
+	}
+	if (!sift_preagg_cd_equal(sift_preagg_cd_granule_digest(sift_col_delta_gran_map(map, g), att_bloom, inputs, store), applied))
+	{
+		sift_col_delta_part_map_free(map);
+		return NULL;
+	}
+	return map;
+}
+
 bool
 sift_preagg_cd_apply_rowbuf(SiftRowBuf *rb, const SiftF2Store *store, const SiftColDeltaGranMap *gm,
 							const bool *want, uint32 nrows)

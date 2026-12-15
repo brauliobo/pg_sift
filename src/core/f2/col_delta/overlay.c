@@ -637,6 +637,53 @@ sift_col_delta_build_part_map(SiftColDeltaChain *chain, uint64 part_gen, uint32 
 	return m;
 }
 
+SiftColDeltaPartMap *
+sift_col_delta_build_gran_map_at_cut(SiftColDeltaChain *chain, uint64 part_gen, uint32 ngranules, uint32 granule,
+									 uint64 max_cut, const SiftColDeltaOps *ops, const char **why)
+{
+	SiftColDeltaCollector *c = sift_col_delta_collector_new();
+	SiftColDeltaPartMap *m = NULL;
+	bool		ok = true;
+
+	*why = NULL;
+	for (int i = 0; i < chain->npages && ok; i++)
+	{
+		const char *page = sift_col_delta_chain_page(chain, i);
+		const uint8 *p = sift_col_delta_page_first(page);
+		const uint8 *end = sift_col_delta_page_end(page);
+
+		CHECK_FOR_INTERRUPTS();
+		if ((sift_col_delta_page_hdr(page)->part_gen_bloom & sift_cd_part_bit(part_gen)) == 0)
+			continue;
+		for (SiftColDeltaEntryHdr h; p < end; p += h.rec_bytes)
+		{
+			uint64		rec_cut;
+
+			memcpy(&h, p, sizeof(h));
+			if (h.part_gen != part_gen || !ops->visible(ops->ctx, h.xmin, h.cid))
+				continue;
+			if (h.granule_id >= ngranules)
+			{
+				*why = "a column delta record names a granule the part does not have";
+				ok = false;
+				break;
+			}
+			if (h.granule_id != granule)
+				continue;
+			rec_cut = sift_col_delta_record_cut(page, p + h.rec_bytes);
+			if (rec_cut > max_cut)
+				continue;
+			sift_col_delta_collector_set_cut(c, rec_cut);
+			collect_entry(c, p, &h);
+		}
+	}
+	if (ok && c->n > 0)
+		m = sift_col_delta_part_map_take(c, part_gen, ngranules);
+	sift_col_delta_chain_free(chain);
+	sift_col_delta_collector_free(c);
+	return m;
+}
+
 void
 sift_col_delta_part_map_free(SiftColDeltaPartMap *m)
 {

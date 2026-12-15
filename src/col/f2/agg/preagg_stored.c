@@ -7,6 +7,7 @@
 
 #include "col/f2/agg/preagg_internal.h"
 #include "col/f2/agg/preagg_source.h"
+#include "col/f2/derived/coverage.h"
 #include "col/f2/preagg/cd_stamp.h"
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/part/pin_scan.h"
@@ -111,6 +112,31 @@ dv_gran_matches(const SiftDvGran *baseline, const SiftDvGran *dead, Snapshot sna
 	return bn == dn && (bn == 0 || memcmp(bm, dm, sizeof(bm)) == 0);
 }
 
+static SiftColDeltaPartMap *
+prior_cd_for_offer(const SiftAggPreagg *pa, const SiftF2GranOffer *o, SiftPreaggCdDigest applied)
+{
+	const SiftPlanSnapshot *plan;
+
+	if (applied.delta_cut == 0 || o->rel == NULL || o->desc == NULL || o->snap == NULL)
+		return NULL;
+	plan = sift_plan_cache_get(o->rel, CurrentMemoryContext);
+	if (plan == NULL || plan->tails == NULL)
+		return NULL;
+	for (int k = 0; k < plan->npartitions; k++)
+	{
+		if (!plan->tails[k].has_col_delta)
+			continue;
+		for (int j = 0; j < plan->partlists[k].nparts; j++)
+			if (plan->partlists[k].parts[j].part_gen == o->desc->part_gen)
+				return sift_preagg_cd_prior_granule(o->rel, &plan->partitions[k], &plan->tails[k],
+													plan->manifest_version, o->desc->part_gen,
+													o->desc->ngranules, o->g, o->snap,
+													pa->stored.att_bloom, pa->stored.inputs,
+													pa->stored.binding.store, applied);
+	}
+	return NULL;
+}
+
 static const char *
 adjust_part(SiftAggPreagg *pa, SiftPreaggGran *gran, uint32 base_cells, uint32 *work_cap, const LivePart *p,
 			const SiftF2GranOffer *filter, SiftDeltaStats *cost)
@@ -158,6 +184,13 @@ adjust_part(SiftAggPreagg *pa, SiftPreaggGran *gran, uint32 base_cells, uint32 *
 		o.patch = sift_f2_delta_ops.changes(reader.source, o.g);
 		o.pend_hit = o.px != NULL && (o.patch != NULL ||
 			sift_pdel_idx_may_hit_granule(o.px, &sift_f2_pin_tidx(o.rel, pin)[o.g]));
+		SiftColDeltaPartMap *prior_cd = NULL;
+		const SiftColDeltaGranMap *prior_gm = NULL;
+		bool		has_applied = false,
+					cd_matches = true,
+					dv_diff = false;
+		SiftDerivedCoverage cov;
+
 		if (has_cd)
 		{
 			const SiftPreaggCdDigest applied = sift_preagg_cd_slot(cd_sec, o.g);
@@ -167,15 +200,37 @@ adjust_part(SiftAggPreagg *pa, SiftPreaggGran *gran, uint32 base_cells, uint32 *
 				const SiftPreaggCdDigest cur = sift_preagg_cd_granule_digest(o.patch, pa->stored.att_bloom,
 																			 pa->stored.inputs, pa->stored.binding.store);
 
-				if (!sift_preagg_cd_equal(cur, applied))
-					reason = "col_delta_mismatch";
-				else if (o.pend_hit || !dv_gran_matches(baseline, o.dead, o.snap))
-					reason = "col_delta_dv_mismatch";
-				continue;
+				has_applied = true;
+				cd_matches = sift_preagg_cd_equal(cur, applied);
+				dv_diff = o.pend_hit || !dv_gran_matches(baseline, o.dead, o.snap);
+				if (!cd_matches || dv_diff)
+				{
+					prior_cd = sift_preagg_cd_prior_granule(o.rel, p->entry, p->tail, p->version,
+															desc->part_gen, desc->ngranules, o.g, o.snap,
+															pa->stored.att_bloom, pa->stored.inputs,
+															pa->stored.binding.store, applied);
+					prior_gm = prior_cd != NULL ? sift_col_delta_gran_map(prior_cd, o.g) : NULL;
+				}
 			}
 		}
-		if (o.patch || (o.dead != NULL && o.dead->ndead > 0) || baseline || o.pend_hit)
-			reason = sift_agg_preagg_live(pa, &o, baseline, gran, base_cells, work_cap, cost);
+		cov = sift_derived_classify_leaf(&(SiftDerivedLeafInput) {
+			.has_derived = true,
+			.live_enabled = pa->stored.live,
+			.has_prior_cd = has_applied,
+			.cd_matches = cd_matches,
+			.prior_cd_ready = prior_gm != NULL,
+			.has_col_delta = o.patch != NULL && (!has_applied || !cd_matches),
+			.has_dv_delta = has_applied ? dv_diff : ((o.dead != NULL && o.dead->ndead > 0) || baseline != NULL || o.pend_hit),
+			.baseline_valid = true,
+			.delta_bounded = true
+		});
+		if (cov == SIFT_COV_DIRECT)
+			continue;
+		if (cov == SIFT_COV_REFOLD)
+			reason = !cd_matches ? "col_delta_mismatch" : "col_delta_dv_mismatch";
+		else
+			reason = sift_agg_preagg_live(pa, &o, baseline, prior_gm, gran, base_cells, work_cap, cost);
+		sift_col_delta_part_map_free(prior_cd);
 	}
 	sift_f2_delta_ops.close(&reader);
 	sift_f2_pin_unhold(pin);
@@ -219,6 +274,13 @@ prepare_live(SiftAggPreagg *pa, SiftPreaggGran *gran, const SiftF2GranOffer *o, 
 			}
 			baseline = sift_preagg_gran_baseline(&pa->stored, record, o);
 		}
+		SiftColDeltaPartMap *prior_cd = NULL;
+		const SiftColDeltaGranMap *prior_gm = NULL;
+		bool		has_applied = false,
+					cd_matches = true,
+					dv_diff = false;
+		SiftDerivedCoverage cov;
+
 		if (record->link.flags & SIFT_DERIVED_BATCH_CD)
 		{
 			const SiftPreaggCdDigest applied = sift_preagg_cd_slot(sift_preagg_stored_cd(&pa->stored, record),
@@ -229,19 +291,37 @@ prepare_live(SiftAggPreagg *pa, SiftPreaggGran *gran, const SiftF2GranOffer *o, 
 				const SiftPreaggCdDigest cur = sift_preagg_cd_granule_digest(o->patch, pa->stored.att_bloom,
 																			 pa->stored.inputs, pa->stored.binding.store);
 
-				if (!sift_preagg_cd_equal(cur, applied))
-					reason = "col_delta_mismatch";
-				else if (o->pend_hit || !dv_gran_matches(baseline, o->dead, o->snap))
-					reason = "col_delta_dv_mismatch";
-				else
-					return true;
+				has_applied = true;
+				cd_matches = sift_preagg_cd_equal(cur, applied);
+				dv_diff = o->pend_hit || !dv_gran_matches(baseline, o->dead, o->snap);
+				if (!cd_matches || dv_diff)
+				{
+					prior_cd = prior_cd_for_offer(pa, o, applied);
+					prior_gm = prior_cd != NULL ? sift_col_delta_gran_map(prior_cd, o->g) : NULL;
+				}
 			}
 		}
-		if (reason == NULL)
+		cov = sift_derived_classify_leaf(&(SiftDerivedLeafInput) {
+			.has_derived = true,
+			.live_enabled = pa->stored.live,
+			.has_prior_cd = has_applied,
+			.cd_matches = cd_matches,
+			.prior_cd_ready = prior_gm != NULL,
+			.has_col_delta = o->patch != NULL && (!has_applied || !cd_matches),
+			.has_dv_delta = has_applied ? dv_diff : (o->dead != NULL || o->pend_hit || baseline != NULL),
+			.baseline_valid = true,
+			.delta_bounded = true
+		});
+		if (cov == SIFT_COV_DIRECT)
+			return true;
+		if (cov == SIFT_COV_REFOLD)
+			reason = !cd_matches ? "col_delta_mismatch" : "col_delta_dv_mismatch";
+		else
 		{
-			reason = sift_agg_preagg_live(pa, o, baseline, gran, gran->ncells, NULL, cost);
+			reason = sift_agg_preagg_live(pa, o, baseline, prior_gm, gran, gran->ncells, NULL, cost);
 			cost->parts = cost->granules && pa->last_corrected_gen != o->desc->part_gen;
 		}
+		sift_col_delta_part_map_free(prior_cd);
 	}
 	if (reason != NULL)
 	{

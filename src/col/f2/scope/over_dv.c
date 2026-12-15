@@ -317,7 +317,7 @@ sift_f2_scope_prepare_exclusions(SiftF2Scope *sc, SiftScopeSpan span)
 	if (cache_covers_exclusions(p, span))
 		return true;
 	gone_cover(p, span);
-	return !p->gone_many;
+	return true;
 }
 
 SiftScopeGone
@@ -369,5 +369,5 @@ sift_f2s_gone_cube(void *arg, int64 scope_key, int32 month, SiftScopeCubeAcc *ou
 {
 	SiftF2ScopeParts *p = arg;
 
-	return gone_one(p, scope_key, sift_scope_span_month(month), p->need_summary_excl ? SIFT_GONE_ABORT : SIFT_GONE_MANY, out);
+	return gone_one(p, scope_key, sift_scope_span_month(month), SIFT_GONE_MANY, out);
 }

@@ -57,6 +57,11 @@ extern bool sift_preagg_cd_folded_matches(Relation index, const SiftDerivedRecor
 										  const SiftGranuleStateSec *folded_gs, bool relevant_fold, bool dv_aligned);
 extern SiftColDeltaPartMap *sift_preagg_cd_load_part(Relation base, const SiftPlanSnapshot *plan, uint32 part_id,
 													 uint64 part_gen, uint32 ngranules, uint64 att_bloom);
+extern SiftColDeltaPartMap *sift_preagg_cd_prior_granule(Relation base, const SiftPartitionEntry *entry,
+														 const SiftPartTailView *tail, uint64 version,
+														 uint64 part_gen, uint32 ngranules, uint32 g, Snapshot snap,
+														 uint64 att_bloom, const Bitmapset *inputs,
+														 const SiftF2Store *store, SiftPreaggCdDigest applied);
 extern bool sift_preagg_cd_apply_rowbuf(SiftRowBuf *rb, const SiftF2Store *store, const SiftColDeltaGranMap *gm,
 										const bool *want, uint32 nrows);
 extern bool sift_preagg_cd_record_current(Relation index, const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec,

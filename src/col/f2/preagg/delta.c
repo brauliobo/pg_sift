@@ -268,7 +268,11 @@ read_rows(const SiftPreaggCubeDesc *cd, const SiftGranuleView *v, const uint16 *
 			if (n > 0)
 			{
 				if (!edim[d])
+				{
 					sift_granule_point_ints(v, cd->dim_leaf[d], rows, nrows, rv->dim[d], rv->dnull[d]);
+					if (!sift_preagg_patch_points(reads->prior_patch, cd->dim_leaf[d], rows, nrows, SIFT_CELL_INT, rv->dim[d], rv->dnull[d], NULL))
+						return false;
+				}
 				else if (!read_elem_ints(v, cd->dim_leaf[d], erows, nerows, rv->dim[d], rv->dnull[d]))
 					return false;
 			}
@@ -299,13 +303,10 @@ read_rows(const SiftPreaggCubeDesc *cd, const SiftGranuleView *v, const uint16 *
 			if (rv->dict[d] == NULL)
 				return false;
 			rv->dstr[d] = palloc(cap * sizeof(SiftStrCell));
-			if (n > 0)
-			{
-				if (!edim[d])
-					sift_granule_point_strs(v, cd->dim_leaf[d], rows, nrows, rv->dstr[d]);
-				else if (!read_elem_strs(v, cd->dim_leaf[d], erows, nerows, rv->dstr[d]))
-					return false;
-			}
+			if (n > 0 && (edim[d] ? !read_elem_strs(v, cd->dim_leaf[d], erows, nerows, rv->dstr[d]) :
+						  (sift_granule_point_strs(v, cd->dim_leaf[d], rows, nrows, rv->dstr[d]),
+						   !sift_preagg_patch_points(reads->prior_patch, cd->dim_leaf[d], rows, nrows, SIFT_CELL_STR, NULL, NULL, rv->dstr[d]))))
+				return false;
 		}
 	}
 	for (int m = 0; m < cd->nmeasures; m++)
@@ -319,24 +320,18 @@ read_rows(const SiftPreaggCubeDesc *cd, const SiftGranuleView *v, const uint16 *
 		if (cd->meas_kind[m] >= SIFT_PMEAS_F4)
 		{
 			rv->fval[m] = palloc(cap * sizeof(double));
-			if (n > 0)
-			{
-				if (!emeas[m])
-					sift_granule_point_f8(v, cd->meas_leaf[m], rows, nrows, rv->fval[m], rv->mnull[m]);
-				else if (!read_elem_f8(v, cd->meas_leaf[m], erows, nerows, rv->fval[m], rv->mnull[m]))
-					return false;
-			}
+			if (n > 0 && (emeas[m] ? !read_elem_f8(v, cd->meas_leaf[m], erows, nerows, rv->fval[m], rv->mnull[m]) :
+						  (sift_granule_point_f8(v, cd->meas_leaf[m], rows, nrows, rv->fval[m], rv->mnull[m]),
+						   !sift_preagg_patch_points(reads->prior_patch, cd->meas_leaf[m], rows, nrows, SIFT_CELL_F8, rv->fval[m], rv->mnull[m], NULL))))
+				return false;
 		}
 		else
 		{
 			rv->ival[m] = palloc(cap * sizeof(int64));
-			if (n > 0)
-			{
-				if (!emeas[m])
-					sift_granule_point_ints(v, cd->meas_leaf[m], rows, nrows, rv->ival[m], rv->mnull[m]);
-				else if (!read_elem_ints(v, cd->meas_leaf[m], erows, nerows, rv->ival[m], rv->mnull[m]))
-					return false;
-			}
+			if (n > 0 && (emeas[m] ? !read_elem_ints(v, cd->meas_leaf[m], erows, nerows, rv->ival[m], rv->mnull[m]) :
+						  (sift_granule_point_ints(v, cd->meas_leaf[m], rows, nrows, rv->ival[m], rv->mnull[m]),
+						   !sift_preagg_patch_points(reads->prior_patch, cd->meas_leaf[m], rows, nrows, SIFT_CELL_INT, rv->ival[m], rv->mnull[m], NULL))))
+				return false;
 		}
 	}
 	for (int d = 0; d < cd->ndistinct; d++)
@@ -350,13 +345,10 @@ read_rows(const SiftPreaggCubeDesc *cd, const SiftGranuleView *v, const uint16 *
 			return false;
 		rv->dist[d] = palloc(cap * sizeof(int64));
 		rv->distnull[d] = palloc(cap);
-		if (n > 0)
-		{
-			if (!edist[d])
-				sift_granule_point_ints(v, cd->dist_leaf[d], rows, nrows, rv->dist[d], rv->distnull[d]);
-			else if (!read_elem_ints(v, cd->dist_leaf[d], erows, nerows, rv->dist[d], rv->distnull[d]))
-				return false;
-		}
+		if (n > 0 && (edist[d] ? !read_elem_ints(v, cd->dist_leaf[d], erows, nerows, rv->dist[d], rv->distnull[d]) :
+					  (sift_granule_point_ints(v, cd->dist_leaf[d], rows, nrows, rv->dist[d], rv->distnull[d]),
+					   !sift_preagg_patch_points(reads->prior_patch, cd->dist_leaf[d], rows, nrows, SIFT_CELL_INT, rv->dist[d], rv->distnull[d], NULL))))
+			return false;
 	}
 	return true;
 }

@@ -19,6 +19,7 @@
 
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/l1_meas.h"
+#include "col/f2/derived/coverage.h"
 
 typedef enum RowMode
 {
@@ -164,10 +165,19 @@ heavy_granule(uint32 ndead, uint32 nrows)
 static bool
 apply_dead(SiftScopeCubeAcc *acc, const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeGranRef *ref, uint32 ndead, uint32 nrows, const SiftScopeQueryNeeds *q, const SiftScopeEntity *e, SiftScopeDeltaStats *st)
 {
+	const SiftDerivedCoverage cov = sift_derived_classify_leaf(&(SiftDerivedLeafInput) {
+		.has_derived = true,
+		.live_enabled = true,
+		.has_dv_delta = ndead > 0,
+		.baseline_valid = true,
+		.delta_bounded = !heavy_granule(ndead, nrows)
+	});
 	SiftScopeCubeAcc dead;
 	bool		ok;
 
-	if (heavy_granule(ndead, nrows))
+	if (cov == SIFT_COV_DIRECT)
+		return true;
+	if (cov == SIFT_COV_REFOLD)
 		return replace_granule(acc, m, r, ref, q, e, st);
 	rows_cube(m, r, ref, q, e, ROWS_DEAD, acc->shape, &dead);
 	ok = dead.row_count == 0 || sift_scope_cube_take_out(acc, &dead, q);
@@ -356,13 +366,24 @@ sum_nodes(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeGranR
 		}
 		for (uint32 i = 0; i < nd->nrefs; i++)
 			nd_dead += dc[at + i];
-		if (nd_dead == 0 ? sift_scope_node_gross_cube(m, nd, q, &nc) : node_live(m, r, nd, refs + at, want != NULL ? want + at : NULL, dc + at, nr + at, nd_dead, q, e, &nc, st))
 		{
-			if (l1_meas)
-				sift_scube_merge_leaves(sum, &nc);
-			else
-				sift_scube_merge(sum, &nc, NULL);
-			sift_scube_free(&nc);
+			const SiftDerivedCoverage ncov = sift_derived_classify_leaf(&(SiftDerivedLeafInput) {
+				.has_derived = true,
+				.live_enabled = true,
+				.has_dv_delta = nd_dead > 0,
+				.baseline_valid = true,
+				.delta_bounded = nd_dead <= SIFT_SCOPE_DELTA_NODE_MAX
+			});
+
+			if (ncov == SIFT_COV_DIRECT ? sift_scope_node_gross_cube(m, nd, q, &nc) :
+				node_live(m, r, nd, refs + at, want != NULL ? want + at : NULL, dc + at, nr + at, nd_dead, q, e, &nc, st))
+			{
+				if (l1_meas)
+					sift_scube_merge_leaves(sum, &nc);
+				else
+					sift_scube_merge(sum, &nc, NULL);
+				sift_scube_free(&nc);
+			}
 		}
 		if (nd_dead > 0)
 			st->node_descents++;
