@@ -74,7 +74,7 @@ static const SiftTestBoolGuc handler_bool_gucs[] = {
 int			sift_test_tail_wait_gate = 0;
 
 static const SiftTestIntGuc handler_int_gucs[] = {
-	{"sift.test_segfmt", "Testing: segment format a build, promotion or merge writes (0 = the newest, 1 to 3).", &sift_test_segfmt, 0, 0, SIFT_SEGFMT_POSBLK},
+	{"sift.test_segfmt", "Testing: segment format a build, promotion or merge writes (0 = the newest).", &sift_test_segfmt, 0, 0, SIFT_SEGFMT_FMT11},
 	{"sift.test_prefix_gather", "Testing: kB of postings one pass of a wide prefix gathers (the rest is built in windows).", &sift_prefix_gather_kb, 131072, 1, INT_MAX, GUC_UNIT_KB},
 	{"sift.test_rank_mode", "Testing: how a ranked search walks its units (-1 = by the query, 0 = best bounds first in ordered batches, 1 = seeded sweep, 2 = seeded sweep of a conjunction).", &sift_test_rank_mode, -1, -1, 2},
 	{"sift.test_docdir_min_sb", "Testing: superblocks from which a segment's docmap directory is kept for the next query.", &sift_docdir_min_sb, 128, 1},

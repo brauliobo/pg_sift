@@ -83,22 +83,35 @@ sift_keyspool_group(SiftKeyRead *r, SiftKey *keys)
 }
 
 uint64
-sift_keyspool_list(SiftKeySpool *ks, SiftStreamWriter *sw)
+sift_keyspool_list_restarts(SiftKeySpool *ks, SiftStreamWriter *sw, SiftSpool *tf_restarts, SiftSpool *out_restarts)
 {
 	SiftKeyRead r;
 	sift_list_enc e;
 	SiftKey		blk[SIFT_LIST_BLOCK];
 	uint8		out[24 + 9 * SIFT_LIST_BLOCK];
 	uint64		len = sift_list_head(&e, ks->n, ks->maxoff, sw ? out : NULL);
+	uint32		b = 0;
 
 	if (sw)
 		sift_sw_write(sw, out, len);
+	if (tf_restarts)
+		sift_spool_rewind(tf_restarts);
 	sift_keyspool_read(ks, &r);
-	for (uint64 i = 0; i < ks->n; i += SIFT_LIST_BLOCK)
+	for (uint64 i = 0; i < ks->n; i += SIFT_LIST_BLOCK, b++)
 	{
 		uint32		k = Min(ks->n - i, SIFT_LIST_BLOCK);
 		size_t		size;
 
+		if (out_restarts && b > 0 && b % SIFT_LIST_RESTART_BLOCKS == 0)
+		{
+			uint32		tf_base[2] = {0, 0};
+			SiftListRestart rec;
+
+			if (tf_restarts)
+				sift_spool_read(tf_restarts, tf_base, sizeof(tf_base));
+			rec = (SiftListRestart) {.codec_off = len,.prev_key = e.prev,.nib_base = tf_base[0],.esc_base = tf_base[1]};
+			sift_spool_write(out_restarts, &rec, sizeof(rec));
+		}
 		for (uint32 j = 0; j < k; j++)
 			blk[j] = key_next(&r);
 		size = sift_list_block(&e, blk, k, sw ? out : NULL);
@@ -107,4 +120,10 @@ sift_keyspool_list(SiftKeySpool *ks, SiftStreamWriter *sw)
 		len += size;
 	}
 	return len;
+}
+
+uint64
+sift_keyspool_list(SiftKeySpool *ks, SiftStreamWriter *sw)
+{
+	return sift_keyspool_list_restarts(ks, sw, NULL, NULL);
 }

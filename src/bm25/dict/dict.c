@@ -89,6 +89,12 @@ sift_dict_open_fmt(SiftStreamReader *sr, const SiftSegHeaderData *hdr, bool fmt6
 	return d;
 }
 
+void
+sift_dict_set_fmt11(SiftDict *d)
+{
+	d->fmt11 = true;
+}
+
 static SiftDictIdx64
 read_idx(SiftDict *d, uint64 b)
 {
@@ -147,6 +153,7 @@ block_begin(SiftDict *d, uint64 off, uint32 slot_base, DictBlock *block, MemoryC
 	it->packed = (buf[2] & SIFT_DICT_PACKED) != 0;
 	it->pos2 = (buf[2] & SIFT_DICT_POS2) != 0;
 	it->fmt64 = d->fmt64;
+	it->fmt11 = d->fmt11;
 	it->p = get_varint(buf + 3, it->end, &post);
 	it->post = post;
 	it->slot = slot_base;
@@ -271,6 +278,8 @@ block_next_impl(BlockIter *it, SiftTermInfo *info, bool slots)
 	}
 	if (it->fmt64 && info->df >= 128)
 		info->flags |= SIFT_TERM_BMW128;
+	if (it->fmt11)
+		info->flags |= SIFT_TERM_FMT11;
 	info->post_off = ALIGN4(it->post);
 	it->post = info->post_off + info->post_len;
 	it->slot += slots;

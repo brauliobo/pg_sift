@@ -384,28 +384,99 @@ postw_out_buf(SiftPostingWriter *w, Size len)
 	return w->out;
 }
 
-/* Group scores and block bound rows of a GROUPED term, in codec group order */
+/* Group scores, block bound rows, and Format 11 window dir + dense TF ckpts, in codec group order */
 static void
-fill_groups(SiftPostingWriter *w, SiftGroupScore *gs, uint8 *rows)
+fill_groups(SiftPostingWriter *w, SiftGroupScore *gs, uint8 *rows, SiftWinDirEnt *windir, SiftTfCkpt *ckpts)
 {
 	uint32		nib = 0,
-				esc = 0;
+				esc = 0,
+				nrows = 0,
+				win_in = 0,
+				win_row_prefix = 0,
+				win_last_gid = 0;
+	uint8		win_max_bound = 0;
 
 	for (uint32 i = 0, j, g = 0; i < w->n; i = j, g++)
-		rows += group_score(w, i, w->n, &j, &nib, &esc, &gs[g], rows) ? SIFT_BLKS_PER_SB : 0;
+	{
+		SiftTfCkpt	ckpt;
+		bool		has_ckpt = false;
+
+		if (windir && win_in == 0)
+		{
+			win_row_prefix = nrows;
+			win_max_bound = 0;
+		}
+		if (group_score(w, i, w->n, &j, &nib, &esc, &gs[g], rows, g, &ckpt, &has_ckpt))
+			rows += SIFT_BLKS_PER_SB, nrows++;
+		if (has_ckpt && ckpts)
+			*ckpts++ = ckpt;
+		if (windir)
+		{
+			win_last_gid = SIFT_GID(w->keys[i]);
+			win_max_bound = Max(win_max_bound, gs[g].bound);
+			if (++win_in == SIFT_POST_WINDOW)
+			{
+				sift_put_u24(windir->last_gid, win_last_gid);
+				windir->max_bound = win_max_bound;
+				windir->row_prefix = win_row_prefix;
+				windir++;
+				win_in = 0;
+			}
+		}
+	}
+	if (windir && win_in > 0)
+	{
+		sift_put_u24(windir->last_gid, win_last_gid);
+		windir->max_bound = win_max_bound;
+		windir->row_prefix = win_row_prefix;
+	}
 }
 
-/* Superblock groups of the term and those that carry a blk_bound row */
+/* Superblock groups of the term, those that carry a blk_bound row, and Format 11 dense TF checkpoints */
 static void
-count_groups(const SiftPostingWriter *w, uint32 n, uint32 *ng, uint32 *nrows)
+count_groups(const SiftPostingWriter *w, uint32 n, uint32 *ng, uint32 *nrows, uint32 *ntf_ckpts)
 {
-	*ng = *nrows = 0;
+	*ng = *nrows = *ntf_ckpts = 0;
 	for (uint32 i = 0, j; i < n; i = j, ++*ng)
 	{
+		bool		tf1 = true;
+
 		for (j = i; j < n && SIFT_GID(w->keys[j]) == SIFT_GID(w->keys[i]); j++)
-			;
+			if (w->tf[j] > 1)
+				tf1 = false;
 		*nrows += j - i >= SIFT_BLKBOUND_MIN;
+		if (w->fmt11 && !tf1 && j - i >= SIFT_TF_CKPT_MIN)
+			(*ntf_ckpts)++;
 	}
+}
+
+/* Encode a LIST codec blob and emit Format 11 SiftListRestart records every 8 Elias-Fano blocks */
+static uint64
+encode_list_restarts(const SiftPostingWriter *w, uint32 n, uint8 *out, SiftListRestart *restarts)
+{
+	sift_list_enc e;
+	uint32		maxoff = 1,
+				nib = 0,
+				esc = 0,
+				b = 0,
+				ri = 0;
+	uint64		off;
+
+	for (uint32 i = 0; i < n; i++)
+		maxoff = Max(maxoff, SIFT_OFF(w->keys[i]));
+	off = sift_list_head(&e, n, maxoff, out);
+	for (uint32 i = 0; i < n; i += SIFT_LIST_BLOCK, b++)
+	{
+		uint32		k = Min(n - i, SIFT_LIST_BLOCK);
+
+		if (b > 0 && b % SIFT_LIST_RESTART_BLOCKS == 0)
+			restarts[ri++] = (SiftListRestart) {.codec_off = off,.prev_key = e.prev,.nib_base = nib,.esc_base = esc};
+		off += sift_list_block(&e, w->keys + i, k, out + off);
+		for (uint32 j = 0; j < k; j++)
+			if (w->tf[i + j] > 1)
+				nib++, esc += w->tf[i + j] >= 17;
+	}
+	return off;
 }
 
 /*
@@ -413,19 +484,26 @@ count_groups(const SiftPostingWriter *w, uint32 n, uint32 *ng, uint32 *nrows)
  * A df below SIFT_GROUPED_MIN_DF only reaches here when a test build lowered grouped_min_df to force GROUPED.
  */
 static bool
-grouped_pays(const SiftPostingWriter *w, uint32 n, sift_enc_opts *opts, uint32 *ng, uint32 *nrows)
+grouped_pays(const SiftPostingWriter *w, uint32 n, sift_enc_opts *opts, uint32 *ng, uint32 *nrows, uint32 *ntf_ckpts)
 {
 	sift_enc_opts lopts = {.kind = SIFT_LIST,.ctype = opts->ctype};
 	size_t		gbytes,
 				lbytes;
 
-	count_groups(w, n, ng, nrows);
+	count_groups(w, n, ng, nrows, ntf_ckpts);
 	if (n < SIFT_GROUPED_MIN_DF)
 		return true;
 	opts->kind = SIFT_GROUPED;
 	gbytes = sift_encode(w->keys, NULL, NULL, n, opts, NULL) + (size_t) *ng * sizeof(SiftGroupScore) +
 		(size_t) *nrows * SIFT_BLKS_PER_SB;
 	lbytes = sift_encode(w->keys, NULL, NULL, n, &lopts, NULL);
+	if (w->fmt11)
+	{
+		size_t		nwin = ((size_t) *ng + SIFT_POST_WINDOW - 1) / SIFT_POST_WINDOW;
+
+		gbytes += sizeof(SiftGroupedSideHdr) + nwin * sizeof(SiftWinDirEnt) + (size_t) *ntf_ckpts * sizeof(SiftTfCkpt);
+		lbytes += (size_t) SIFT_LIST_RESTART_COUNT(n) * sizeof(SiftListRestart);
+	}
 	return GROUPED_PAYS(gbytes, lbytes);
 }
 
@@ -439,7 +517,8 @@ postw_encode(SiftPostingWriter *w, SiftTermInfo *info)
 	uint32		n = w->n,
 				nesc = 0,
 				ng = 0,
-				nrows = 0;
+				nrows = 0,
+				ntf_ckpts = 0;
 	sift_enc_opts opts = {0};
 	uint64		clen,
 				side,
@@ -478,9 +557,9 @@ postw_encode(SiftPostingWriter *w, SiftTermInfo *info)
 	opts.ctype = w->ctype;
 	opts.poff64 = 0;
 	/* STOR[STOR-BM25-01]: cost-based LIST vs GROUPED selection (avoids 24-40B/SB metadata on sparse df>=8192) */
-	opts.kind = n >= w->grouped_min && grouped_pays(w, n, &opts, &ng, &nrows) ? SIFT_GROUPED : SIFT_LIST;
+	opts.kind = n >= w->grouped_min && grouped_pays(w, n, &opts, &ng, &nrows, &ntf_ckpts) ? SIFT_GROUPED : SIFT_LIST;
 	if (opts.kind == SIFT_LIST)
-		info->flags |= SIFT_TERM_SPARSE, ng = nrows = 0;
+		info->flags |= SIFT_TERM_SPARSE, ng = nrows = ntf_ckpts = 0;
 	clen = sift_encode(w->keys, NULL, NULL, n, &opts, NULL);
 	if (opts.kind == SIFT_GROUPED && w->fmt64 && clen > PG_UINT32_MAX)
 	{
@@ -489,24 +568,53 @@ postw_encode(SiftPostingWriter *w, SiftTermInfo *info)
 	}
 	if (w->fmt64 && n >= SIFT_BMW128_SIZE)
 		info->flags |= SIFT_TERM_BMW128;
+	if (w->fmt11)
+		info->flags |= SIFT_TERM_FMT11;
 	{
 		uint64		nbmw = (info->flags & SIFT_TERM_BMW128) ? SIFT_BMW128_COUNT(n) : 0;
 		uint64		ckpt_sz = w->fmt64 ? sizeof(uint64) : sizeof(uint32);
+		uint64		nwin = (w->fmt11 && ng) ? ((uint64) ng + SIFT_POST_WINDOW - 1) / SIFT_POST_WINDOW : 0;
+		uint64		nlr = (w->fmt11 && opts.kind == SIFT_LIST) ? SIFT_LIST_RESTART_COUNT(n) : 0;
+		uint64		fmt11_side = ng && w->fmt11 ?
+			sizeof(SiftGroupedSideHdr) + nwin * sizeof(SiftWinDirEnt) + (uint64) ntf_ckpts * sizeof(SiftTfCkpt) :
+			nlr * sizeof(SiftListRestart);
 
-		side = (uint64) ng * sizeof(SiftGroupScore) + (uint64) nrows * SIFT_BLKS_PER_SB + nbmw * sizeof(SiftBmw128) +
+		side = fmt11_side + (uint64) ng * sizeof(SiftGroupScore) + (uint64) nrows * SIFT_BLKS_PER_SB + nbmw * sizeof(SiftBmw128) +
 			(info->nnib ? ((uint64) n + 7) / 8 + ((uint64) info->nnib + 1) / 2 + nesc : 0);
 		total = side ? ALIGN4(clen) + side : clen;
 		if (w->haspos)
 			posoff = total, nck = ((uint64) n + SIFT_POS_EVERY - 1) / SIFT_POS_EVERY * ckpt_sz, total += nck + w->poslen;
 		check_blob_size(w, total);
 		out = postw_out_buf(w, total);
-		SIFT_INVARIANT(sift_encode(w->keys, NULL, NULL, n, &opts, out) == clen, "sift: codec size mismatch");
+		if (nlr > 0)
+			SIFT_INVARIANT(encode_list_restarts(w, n, out, (SiftListRestart *) (out + ALIGN4(clen))) == clen, "sift: codec size mismatch");
+		else
+			SIFT_INVARIANT(sift_encode(w->keys, NULL, NULL, n, &opts, out) == clen, "sift: codec size mismatch");
 		if (side)
 		{
 			uint8	   *p = out + ALIGN4(clen);
 
 			if (ng)
-				fill_groups(w, (SiftGroupScore *) p, p + ng * sizeof(SiftGroupScore)), p += ng * sizeof(SiftGroupScore) + nrows * SIFT_BLKS_PER_SB;
+			{
+				SiftWinDirEnt *wd = NULL;
+				SiftTfCkpt *ck = NULL;
+
+				if (w->fmt11)
+				{
+					SiftGroupedSideHdr hdr = {.total_rows = nrows,.total_tf_ckpts = ntf_ckpts};
+
+					memcpy(p, &hdr, sizeof(hdr));
+					p += sizeof(hdr);
+					wd = (SiftWinDirEnt *) p;
+					p += nwin * sizeof(SiftWinDirEnt);
+				}
+				if (w->fmt11 && ntf_ckpts)
+					ck = (SiftTfCkpt *) (p + (uint64) ng * sizeof(SiftGroupScore) + (uint64) nrows * SIFT_BLKS_PER_SB);
+				fill_groups(w, (SiftGroupScore *) p, p + (uint64) ng * sizeof(SiftGroupScore), wd, ck);
+				p += (uint64) ng * sizeof(SiftGroupScore) + (uint64) nrows * SIFT_BLKS_PER_SB + (uint64) ntf_ckpts * sizeof(SiftTfCkpt);
+			}
+			else if (nlr > 0)
+				p += nlr * sizeof(SiftListRestart);
 			if (nbmw > 0)
 			{
 				if (w->nbmw > 0)
@@ -554,6 +662,13 @@ void
 sift_postw_f21(SiftPostingWriter *w)
 {
 	w->fmt64 = true;
+}
+
+/* Format 11: window directory, blk_mask, dense TF checkpoints, LIST restarts */
+void
+sift_postw_fmt11(SiftPostingWriter *w)
+{
+	w->fmt11 = true;
 }
 
 /* The containers of the GROUPED terms may be PACKED (segment format 3) */

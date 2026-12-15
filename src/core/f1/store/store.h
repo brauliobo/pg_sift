@@ -171,7 +171,7 @@ sift_dir_bytes(const SiftDirSnapshot *dir)
 extern uint32 sift_store_meta_flags(Relation index);
 /* Whether the metapage holds the flag, read as it is: a page that is not a metapage holds none, and no error is raised for it (the report of the flags of an index that may be damaged) */
 extern bool sift_store_meta_has_flag(Relation index, uint32 flag);
-/* Atomically sets SIFT_META_BM25_64BIT and raises format_minor monotonically to SIFT_BM25_SEGFMT_MAX without rewriting existing 1.x segments; returns true if upgraded */
+/* Atomically sets SIFT_META_BM25_64BIT and raises format_minor monotonically to SIFT_FORMAT_MINOR_BM25_F21 without rewriting existing 1.x segments; returns true if upgraded */
 extern bool sift_store_meta_upgrade_bm25_f21(Relation index);
 /* Returns the F1 metapage format_minor (0 if empty or not F1). */
 extern uint16 sift_store_meta_minor(Relation index);

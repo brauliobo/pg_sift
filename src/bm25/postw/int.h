@@ -38,7 +38,17 @@ typedef struct TermSpool
 	uint32		ng;
 	SiftSpool  *gs;
 	SiftSpool  *rows;			/* the block bound rows of the groups that have one */
+	SiftSpool  *windir;			/* Format 11: 8-group window directory */
+	SiftSpool  *tf_ckpts;		/* Format 11: dense group TF checkpoints */
+	SiftSpool  *list_tf_restarts;	/* Format 11: u32[2] (nib, esc) at each LIST restart rank */
 	uint32		nrows;
+	uint32		ntf_ckpts;
+	uint32		win_in;
+	uint32		win_row_prefix;
+	uint32		win_last_gid;
+	uint8		win_max_bound;
+	uint32		list_tf_nib;
+	uint32		list_tf_esc;
 	uint32		nbmw;			/* SiftBmw128 blocks written to sp->bmw */
 	uint8		max_bound;
 } TermSpool;
@@ -73,6 +83,7 @@ struct SiftPostingWriter
 	bool		haspos;
 	bool		posblk;			/* the position stream of a term is written in blocks (segment format 4) */
 	bool		fmt64;			/* Format 2.1: 64-bit poff/ckpt + 128-doc BMW headers */
+	bool		fmt11;			/* Format 11: window directory, blk_mask, dense TF ckpts, LIST restarts */
 	SiftBmw128 *bmw;			/* completed 128-doc BMW blocks in memory (not with sp) */
 	uint32		nbmw;
 	uint32		bmwcap;
@@ -117,21 +128,24 @@ ckpt_write_one(SiftSpool *sp, uint64 v, bool fmt64)
 
 /*
  * The score entry of the group of postings [i, j), nib and esc being the L1 members and the escape bytes before it (advanced),
- * and its block bound row when it has one (returns whether it does)
+ * and its block bound row when it has one (returns whether it does). Format 11 also populates blk_mask and optional dense TF ckpt.
  */
 static pg_attribute_always_inline bool
 group_score(const SiftPostingWriter *w, uint32 i, uint32 n, uint32 *end, uint32 *nib, uint32 *esc, SiftGroupScore *gs,
-			uint8 *row)
+			uint8 *row, uint32 gidx, SiftTfCkpt *ckpt, bool *has_ckpt)
 {
 	uint8		blk[SIFT_BLKS_PER_SB] = {0};
+	uint16		blk_mask = 0;
 	bool		tf1 = true;
-	uint32		k;
+	uint32		k,
+				cnt;
 
 	*gs = (SiftGroupScore) {.nib_base = *nib,.esc_base = *esc};
 	for (k = i; k < n && SIFT_GID(w->keys[k]) == SIFT_GID(w->keys[i]); k++)
 	{
 		int			b = (SIFT_BLK(w->keys[k]) & (SIFT_SB_PAGES - 1)) >> SIFT_BLK_SHIFT;
 
+		blk_mask |= (uint16) (1u << b);
 		blk[b] = Max(blk[b], w->bound[k]);
 		if (w->tf[k] > 1)
 		{
@@ -140,11 +154,39 @@ group_score(const SiftPostingWriter *w, uint32 i, uint32 n, uint32 *end, uint32 
 			*esc += w->tf[k] >= 17;
 		}
 	}
+	cnt = k - i;
 	for (int b = 0; b < SIFT_BLKS_PER_SB; b++)
 		gs->bound = Max(gs->bound, blk[b]);
 	gs->flags = tf1 ? SIFT_GS_ALL_TF1 : 0;
+	gs->blk_mask = w->fmt11 ? blk_mask : 0;
+	*has_ckpt = false;
+	if (w->fmt11 && !tf1 && cnt >= SIFT_TF_CKPT_MIN)
+	{
+		uint32		r[3] = {cnt / 4, cnt / 2, (3 * cnt) / 4};
+		uint32		nr = 0,
+					er = 0,
+					ci = 0;
+
+		gs->flags |= SIFT_GS_TF_CKPT;
+		*ckpt = (SiftTfCkpt) {.group_idx = gidx};
+		for (uint32 m = 0; m < r[2]; m++)
+		{
+			if (w->tf[i + m] > 1)
+			{
+				nr++;
+				er += w->tf[i + m] >= 17;
+			}
+			while (ci < 3 && m + 1 == r[ci])
+			{
+				sift_put_u24(ckpt->nib_rel[ci], nr);
+				sift_put_u24(ckpt->esc_rel[ci], er);
+				ci++;
+			}
+		}
+		*has_ckpt = true;
+	}
 	*end = k;
-	if (k - i < SIFT_BLKBOUND_MIN)
+	if (cnt < SIFT_BLKBOUND_MIN)
 		return false;
 	gs->flags |= SIFT_GS_BLKBOUND;
 	memcpy(row, blk, SIFT_BLKS_PER_SB);

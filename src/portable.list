@@ -128,6 +128,7 @@ core/popcount.h
 core/ring.h
 bm25/posting/posting.h
 bm25/posting/int.h
+bm25/posting/tf.h
 bm25/posting/window.h
 bm25/postw/int.h
 bm25/prefix.h

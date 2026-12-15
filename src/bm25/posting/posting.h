@@ -83,6 +83,12 @@ StaticAssertDecl(sizeof(SiftBmw128) == 4, "SiftBmw128 must be 4 bytes");
 
 #define SIFT_GS_ALL_TF1			0x01	/* no L1 member in the group */
 #define SIFT_GS_BLKBOUND		0x02
+#define SIFT_GS_TF_CKPT			0x04	/* Format 11: dense group has a 24B SiftTfCkpt entry */
+
+#define SIFT_TF_CKPT_MIN		256		/* min postings in a non-TF1 group to emit SiftTfCkpt */
+#define SIFT_LIST_RESTART_BLOCKS 8		/* Elias-Fano blocks per Format 11 LIST restart record */
+#define SIFT_LIST_RESTART_STEP	(SIFT_LIST_BLOCK * SIFT_LIST_RESTART_BLOCKS)
+#define SIFT_LIST_RESTART_COUNT(df) ((df) > SIFT_LIST_RESTART_STEP ? (((uint64) (df) - 1) / SIFT_LIST_RESTART_STEP) : 0)
 
 typedef struct SiftGroupScore
 {
@@ -90,8 +96,65 @@ typedef struct SiftGroupScore
 	uint32		esc_base;		/* escape bytes before this group */
 	uint8		bound;			/* max bound in the group */
 	uint8		flags;			/* SIFT_GS_* */
-	uint16		reserved;
+	uint16		blk_mask;		/* Format 11: 16-bit occupied-block mask (0 in <= F1.10) */
 } SiftGroupScore;
+
+StaticAssertDecl(sizeof(SiftGroupScore) == 12, "SiftGroupScore must be 12 bytes");
+
+/* Format 11: GROUPED sidecar header (8 bytes) at ALIGN4(codec_len) */
+typedef struct SiftGroupedSideHdr
+{
+	uint32		total_rows;		/* total SIFT_GS_BLKBOUND rows in this term */
+	uint32		total_tf_ckpts;	/* total SIFT_GS_TF_CKPT entries in this term */
+} SiftGroupedSideHdr;
+
+StaticAssertDecl(sizeof(SiftGroupedSideHdr) == 8, "SiftGroupedSideHdr must be 8 bytes");
+
+/* Format 11: GROUPED 8-group window directory entry (8 bytes, ~1 B/group) */
+typedef struct SiftWinDirEnt
+{
+	uint8		last_gid[3];	/* 24-bit LE last group id in this 8-group window */
+	uint8		max_bound;		/* max score bound across groups in this window */
+	uint32		row_prefix;		/* SIFT_GS_BLKBOUND rows strictly before this window */
+} SiftWinDirEnt;
+
+StaticAssertDecl(sizeof(SiftWinDirEnt) == 8, "SiftWinDirEnt must be 8 bytes");
+
+/* Format 11: dense group TF quarter checkpoints (24 bytes per qualifying group) */
+typedef struct SiftTfCkpt
+{
+	uint32		group_idx;		/* codec group index (sorted ascending) */
+	uint8		nib_rel[3][3];	/* 24-bit LE nibble offsets at ranks n/4, n/2, 3*n/4 */
+	uint8		esc_rel[3][3];	/* 24-bit LE escape offsets at ranks n/4, n/2, 3*n/4 */
+	uint16		reserved;		/* 0 */
+} SiftTfCkpt;
+
+StaticAssertDecl(sizeof(SiftTfCkpt) == 24, "SiftTfCkpt must be 24 bytes");
+
+/* Format 11: sparse LIST restart record every 8 Elias-Fano blocks (24 bytes, ~0.012 B/posting) */
+typedef struct SiftListRestart
+{
+	uint64		codec_off;		/* byte offset of EF block (r + 1) * 8 in codec blob */
+	uint64		prev_key;		/* last encoded key before this block */
+	uint32		nib_base;		/* L1 members (nibbles) before rank (r + 1) * 2048 */
+	uint32		esc_base;		/* escape bytes before rank (r + 1) * 2048 */
+} SiftListRestart;
+
+StaticAssertDecl(sizeof(SiftListRestart) == 24, "SiftListRestart must be 24 bytes");
+
+static inline void
+sift_put_u24(uint8 dst[3], uint32 v)
+{
+	dst[0] = (uint8) (v & 0xff);
+	dst[1] = (uint8) ((v >> 8) & 0xff);
+	dst[2] = (uint8) ((v >> 16) & 0xff);
+}
+
+static inline uint32
+sift_get_u24(const uint8 src[3])
+{
+	return (uint32) src[0] | ((uint32) src[1] << 8) | ((uint32) src[2] << 16);
+}
 
 typedef struct SiftScoreRef
 {
@@ -154,6 +217,7 @@ extern void sift_postw_field(SiftPostingWriter *w, int field);
 extern void sift_postw_pack(SiftPostingWriter *w);
 extern void sift_postw_posblk(SiftPostingWriter *w);
 extern void sift_postw_f21(SiftPostingWriter *w);
+extern void sift_postw_fmt11(SiftPostingWriter *w);
 
 /*
  * Finishes the term: encodes, writes the blob (unless inline) and fills every
@@ -208,6 +272,7 @@ typedef struct SiftPostStats
 	uint64		pos_ckpt_bytes;
 	uint64		stream_groups;
 	uint64		block_tf;		/* blocks whose tf stream was decoded on their own */
+	uint64		tf_decoded_postings;	/* postings whose tf was decoded (group + block) */
 	uint64		rank_streams;
 	uint64		metadata_groups;
 	uint64		metadata_windows;
@@ -229,6 +294,8 @@ extern void sift_post_rewind(SiftPostingCursor *c);
 
 /* Groups of a GROUPED term and how many of them carry a block bound row (0, 0 for the others): the byte accounting of sift_seg_walk */
 extern void sift_post_group_stats(const SiftPostingCursor *c, uint32 *ng, uint32 *nrows);
+/* Format 11 sidecar metadata bytes of the term (0 for <= F1.10), for sift_seg_walk byte accounting */
+extern uint64 sift_post_fmt11_bytes(const SiftPostingCursor *c);
 /* Format 2.1: 128-doc BMW exact (max_tf, min_dl) upper bound over posting ranks [rank_lo, rank_hi), or -1 if absent */
 extern bool sift_post_has_bmw128(const SiftPostingCursor *c);
 extern float4 sift_post_bmw128_ub(SiftPostingCursor *c, uint32 rank_lo, uint32 rank_hi,

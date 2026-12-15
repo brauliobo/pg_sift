@@ -80,7 +80,7 @@ put_entry(StringInfo b, const char *term, int len, int shared, const SiftTermInf
 			*p++ = suffix - 1;
 		memcpy(p, term + shared, suffix);
 		p += suffix;
-		*p++ = (info->flags & ~(SIFT_TERM_POS2 | SIFT_TERM_BMW128 | SIFT_TERM_POS64)) | Min(info->df, 15) << 4;
+		*p++ = (info->flags & ~(SIFT_TERM_POS2 | SIFT_TERM_BMW128 | SIFT_TERM_POS64 | SIFT_TERM_FMT11)) | Min(info->df, 15) << 4;
 		if (info->df >= 15)
 			p = sift_put_varint(p, info->df - 15);
 		*p++ = info->max_bound;

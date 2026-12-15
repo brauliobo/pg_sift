@@ -246,6 +246,8 @@ f2_deferred_load_leaves(void *ctx, const int *leaves, int nleaves, const uint64 
 						break;
 					}
 			d->views[leaf] = sift_f2_decode_view(&d->schema->cols[leaf], d->v, leaf, d->n, want_dict, rows, nrows);
+			if (d->s->grans != NULL)
+				d->s->grans->bytes_decoded += sift_f2_colview_decoded_bytes(&d->views[leaf], d->n, rows, nrows);
 			any_decoded = true;
 		}
 		if (d->schema->cols[leaf].path[0] != '\0' && d->views[leaf].xpay == NULL)
@@ -967,24 +969,18 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 				answered = s->gran_sink(s->gran_arg, &(SiftF2GranOffer) {.rel = rel,.part = part,.desc = d,.schema = schema,.g = g,.gd = &gds[i],
 									   .dead = dg,.snap = snap,.preds = s->preds,.psets = s->psets,.npreds = s->npreds,.decided = &decided[i * np],
 									   .zones = oz,.exceptions = oe,.pend_hit = pend_hit,.patch = sift_cdi_scan_granule_map(s, g),.px = px,.vis = SIFT_GVIS_HEAP});
-				if (s->caller_cx != NULL)
-					MemoryContextSwitchTo(call_old);
-				if (oz != offer_zones)
-					pfree(oz);
-				if (oe != offer_exc)
-					pfree(oe);
-				if (answered)
-					continue;
+				if (s->caller_cx != NULL) MemoryContextSwitchTo(call_old);
+				if (oz != offer_zones) pfree(oz);
+				if (oe != offer_exc) pfree(oe);
+				if (answered) continue;
 			}
-			if (stride_pred >= 0 && has_pred_z[i * np + stride_pred])
-				szp = &pred_z[i * np + stride_pred];
+			if (stride_pred >= 0 && has_pred_z[i * np + stride_pred]) szp = &pred_z[i * np + stride_pred];
 			gold = MemoryContextSwitchTo(gcx);
 			sift_cfstr_memo_open(gcx);
 			gdec = memcpy(palloc((Size) np), &decided[i * np], (Size) np);
 			F2_STAT(read);
 			ncand = sift_f2_scan_sparse_rows(rel, s, schema, part, &gds[i], &exceptions[i * np], gdec, cand);
-			if (ncand >= 0)
-				F2_STAT(sparse);
+			if (ncand >= 0) F2_STAT(sparse);
 			sift_lazy_granule_open_desc(rel, part, g, &gds[i], &lg);
 			sift_f2_scan_run_granule(rel, s, schema, part, &pp, dg, px, snap, gcx, g, &lg, gdec, &exceptions[i * np], mask, ncand, cand, pend_hit, szp, gold);
 			MemoryContextSwitchTo(gold);

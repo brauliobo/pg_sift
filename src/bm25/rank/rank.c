@@ -198,9 +198,11 @@ term_block_tf(MemoryContext cx, RkTerm *t, int b, RankWork *wk)
 #ifdef SIFT_TESTING
 	if (sift_test_block_tf_check)
 	{
+		SiftPostStats saved = sift_post_stats;
 		uint8	   *all = palloc(t->base[SIFT_BLKS_PER_SB] + SIFT_KERN_PAD);
 
 		sift_post_group_tf(t->gc, all);
+		sift_post_stats = saved;
 		SIFT_INVARIANT(memcmp(all + rank, wk->blk_tf, cnt) == 0, "block tf differs from the group tf at rank %u of %u", rank, cnt);
 		pfree(all);
 	}

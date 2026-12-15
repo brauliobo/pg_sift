@@ -70,11 +70,26 @@ stream_scores(SiftPostingCursor *c)
 }
 
 static void
+windir_read(SiftPostingCursor *c, uint32 win_idx, SiftWinDirEnt *ent)
+{
+	metadata_read(c, c->stream->windir + (uint64) win_idx * sizeof(SiftWinDirEnt), sizeof(SiftWinDirEnt), ent);
+}
+
+static void
 window_seek(SiftPostingCursor *c, SiftPostWindow *w, uint32 first)
 {
 	sift_phase_visit(sift_resource_id(bm25_rank_stream, window_seek_visits, count));
 	SiftPostStream *s = c->stream;
 
+	if (s->has_windir)
+	{
+		SiftWinDirEnt ent;
+
+		windir_read(c, first / SIFT_POST_WINDOW, &ent);
+		window_scores(c, w, first);
+		w->row = ent.row_prefix;
+		return;
+	}
 	window_scores(c, w, first);
 	w->row = s->wins[first / SIFT_POST_WINDOW].row;
 }
@@ -93,6 +108,13 @@ expand_bounds(SiftGroupBounds *bounds, const uint32 *keys, const SiftGroupScore 
 		{
 			memcpy(b->blk_bound, row, SIFT_BLKS_PER_SB);
 			row += SIFT_BLKS_PER_SB;
+		}
+		else if (score[j].blk_mask != 0)
+		{
+			uint16		mask = score[j].blk_mask;
+
+			for (int k = 0; k < SIFT_BLKS_PER_SB; k++)
+				b->blk_bound[k] = (mask & (1u << k)) ? b->bound : 0;
 		}
 		else
 			memset(b->blk_bound, b->bound, SIFT_BLKS_PER_SB);

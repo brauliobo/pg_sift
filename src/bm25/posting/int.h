@@ -114,13 +114,25 @@ typedef struct SiftPostStream
 	uint64		nib;
 	uint64		esc;
 	uint64		end;
+	bool		has_windir;		/* Format 11: GROUPED window directory present */
+	uint64		windir;
+	uint64		tf_ckpts;
+	uint32		ntf_ckpts;
+	bool		is_list;		/* Format 11: streamed LIST cursor */
+	uint8		list_ob;
+	uint32		list_w;
+	uint64		list_head_len;
+	uint64		list_restarts;
+	uint32		nlist_restart;
+	uint32		list_span_idx;	/* loaded span index + 1 (0 = none) */
+	uint32		list_span_lo;
+	uint32		list_span_hi;
+	uint64		list_span_prev;
+	const sift_grp *(*ls_seek) (sift_cur *, uint32_t);
 	uint8	   *payload;
 	Size		payload_cap;
 	uint8	   *tf;
 	Size		tf_cap;
-	uint8	   *decoded;
-	Size		decoded_cap;
-	uint32		decoded_group;
 } SiftPostStream;
 
 struct SiftPostingCursor
@@ -133,6 +145,13 @@ struct SiftPostingCursor
 	const SiftGroupScore *gs;	/* GROUPED */
 	uint32		ng;
 	const uint8 *blkrows;
+	const SiftWinDirEnt *windir;	/* Format 11: GROUPED window directory */
+	uint32		nwin;
+	const SiftTfCkpt *tf_ckpts;	/* Format 11: dense group TF checkpoints */
+	uint32		ntf_ckpts;
+	const SiftListRestart *list_restarts;	/* Format 11: LIST restart records */
+	uint32		nlist_restart;
+	const sift_grp *(*ls_seek) (sift_cur *, uint32_t);
 	const SiftBmw128 *bmw;		/* Format 2.1: 128-doc BMW headers (in-memory blob or loaded lazily for stream) */
 	uint32		nbmw;
 	const uint8 *l1;
@@ -197,5 +216,7 @@ extern void sift_keyspool_read(SiftKeySpool *ks, SiftKeyRead *r);
 extern uint32 sift_keyspool_group(SiftKeyRead *r, SiftKey *keys);
 /* The LIST codec of the n keys: its size, also written to sw when there is one */
 extern uint64 sift_keyspool_list(SiftKeySpool *ks, SiftStreamWriter *sw);
+/* As sift_keyspool_list, also writing Format 11 SiftListRestart records using tf_restarts (u32[2] nib/esc per restart) */
+extern uint64 sift_keyspool_list_restarts(SiftKeySpool *ks, SiftStreamWriter *sw, SiftSpool *tf_restarts, SiftSpool *out_restarts);
 
 #endif							/* SIFT_POSTING_INT_H */

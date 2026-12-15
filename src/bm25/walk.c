@@ -291,12 +291,13 @@ account_term(SiftPartStats *ps, bool packed, bool fmt64, int shared, int len, co
 		if (side > 0)
 		{
 			uint64		bmw_bytes = (info->flags & SIFT_TERM_BMW128) ? SIFT_BMW128_COUNT(df) * sizeof(SiftBmw128) : 0;
+			uint64		fmt11_bytes = sift_post_fmt11_bytes(c);
 
 			ps->align_pad += ALIGN4(info->codec_len) - info->codec_len;
 			side -= ALIGN4(info->codec_len) - info->codec_len;
 			ps->gscore += (uint64) ng * sizeof(SiftGroupScore);
-			ps->blkbound += (uint64) nrows * SIFT_BLKS_PER_SB + bmw_bytes;
-			side -= (uint64) ng * sizeof(SiftGroupScore) + (uint64) nrows * SIFT_BLKS_PER_SB + bmw_bytes;
+			ps->blkbound += (uint64) nrows * SIFT_BLKS_PER_SB + bmw_bytes + fmt11_bytes;
+			side -= (uint64) ng * sizeof(SiftGroupScore) + (uint64) nrows * SIFT_BLKS_PER_SB + bmw_bytes + fmt11_bytes;
 			if (!tf1)
 			{
 				ps->tf_l1 += (df + 7) / 8;

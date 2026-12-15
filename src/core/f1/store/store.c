@@ -412,14 +412,14 @@ stamp_bm25_f21(SiftMetaPageData *meta, void *arg)
 {
 	bool	   *changed = arg;
 
-	if ((meta->flags & SIFT_META_BM25_64BIT) && meta->format_minor >= SIFT_BM25_SEGFMT_MAX)
+	if ((meta->flags & SIFT_META_BM25_64BIT) && meta->format_minor >= SIFT_FORMAT_MINOR_BM25_F21)
 	{
 		*changed = false;
 		return false;
 	}
 	meta->flags |= SIFT_META_BM25_64BIT;
-	if (meta->format_minor < SIFT_BM25_SEGFMT_MAX)
-		meta->format_minor = SIFT_BM25_SEGFMT_MAX;
+	if (meta->format_minor < SIFT_FORMAT_MINOR_BM25_F21)
+		meta->format_minor = SIFT_FORMAT_MINOR_BM25_F21;
 	*changed = true;
 	return true;
 }

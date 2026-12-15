@@ -564,7 +564,7 @@ sift_ranges_publish(SiftBuildShared *shared, int ncuts, int writers, bool stream
 	if (sift_test_create_format1)
 		fst = false;
 	else if (sift_test_segfmt > 0)
-		fst = Min(sift_test_segfmt, SIFT_WRITE_SEGFMT) >= SIFT_SEGFMT_F21;
+		fst = Min(sift_test_segfmt, shared->f21 ? SIFT_SEGFMT_FMT11 : SIFT_WRITE_SEGFMT) >= SIFT_SEGFMT_F21;
 #endif
 	SpinLockAcquire(&shared->mutex);
 	rg->gen++;

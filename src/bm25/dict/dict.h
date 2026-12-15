@@ -43,6 +43,7 @@
 #define SIFT_TERM_POS2			0x10	/* not stored: SIFT_TERM_POS of a block with SIFT_DICT_POS2, blob not inline */
 #define SIFT_TERM_BMW128		0x20	/* not stored: Format 2.1 term with 128-doc BMW sidecar (df >= 128, non-inline) */
 #define SIFT_TERM_POS64			0x40	/* not stored: Format 2.1 term with 64-bit position checkpoints */
+#define SIFT_TERM_FMT11			0x80	/* not stored: Format 11 term with random-access sidecar metadata */
 
 /* A segment's DICT section starts its last block within this many bytes (32-bit in formats 1..9, 64-bit in Format 2.1) */
 #ifdef SIFT_TESTING
@@ -125,6 +126,7 @@ extern void sift_dict_writer_finish(SiftDictWriter *w, SiftSegHeaderData *hdr);
 typedef struct SiftDict SiftDict;
 
 extern SiftDict *sift_dict_open_fmt(SiftStreamReader *sr, const SiftSegHeaderData *hdr, bool fmt64, MemoryContext mcxt);
+extern void sift_dict_set_fmt11(SiftDict *d);
 extern bool sift_dict_lookup(SiftDict *d, const char *term, int len, SiftTermInfo *info);
 
 /*

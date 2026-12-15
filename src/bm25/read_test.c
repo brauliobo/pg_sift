@@ -96,6 +96,7 @@ sift_test_read_stats(PG_FUNCTION_ARGS)
 		{"resident_groups", sift_post_stats.resident_groups},
 		{"stream_cursor_bytes", sift_post_stats.stream_cursor_bytes},
 		{"block_tf", sift_post_stats.block_tf},
+		{"tf_decoded_postings", sift_post_stats.tf_decoded_postings},
 		{"segcache_bytes", sift_segcache_bytes()},
 		{"cache_bytes", sift_cache_total_bytes()},
 		{"segcache_evicted", sift_segcache_stats.evicted},

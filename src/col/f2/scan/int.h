@@ -236,6 +236,7 @@ extern bool sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f
 
 /* Two-stage view decoding for late materialization: undecided predicate leaves first, then payload leaves for surviving rows */
 extern void sift_f2_scan_decode_pred_views(const F2Scan *s, const SiftColSchema *schema, const SiftGranuleView *v, const bool *decided, int n, const uint16 *rows, int nrows, ColView *views);
+extern uint64 sift_f2_colview_decoded_bytes(const ColView *cv, int n, const uint16 *rows, int nrows);
 extern void sift_f2_scan_decode_payload_views(const F2Scan *s, const SiftColSchema *schema, const SiftGranuleView *v, int n, const uint16 *rows, int nrows, ColView *views);
 extern int	sift_f2_scan_used_cols(const F2Scan *s, const SiftColSchema *schema, bool *used, bool *all_used);
 

@@ -115,11 +115,11 @@ sw_pad4(SiftStreamWriter *sw)
 static int
 write_segfmt(bool f21)
 {
-	int			fmt = f21 ? SIFT_SEGFMT_F21 : SIFT_WRITE_SEGFMT;
+	int			fmt = f21 ? SIFT_SEGFMT_FMT11 : SIFT_WRITE_SEGFMT;
 
 #ifdef SIFT_TESTING
 	if (sift_test_segfmt > 0)
-		fmt = Min(sift_test_segfmt, SIFT_WRITE_SEGFMT);
+		fmt = Min(sift_test_segfmt, f21 ? SIFT_SEGFMT_FMT11 : SIFT_WRITE_SEGFMT);
 #endif
 	return fmt;
 }
@@ -609,6 +609,8 @@ postw_open(SiftSegmentWriter *w)
 		sift_postw_posblk(w->pw);
 	if (w->fmt >= SIFT_SEGFMT_F21)
 		sift_postw_f21(w->pw);
+	if (w->fmt >= SIFT_SEGFMT_FMT11)
+		sift_postw_fmt11(w->pw);
 }
 
 /* The end of DOCMAP of format 5 and later: the records, their directories, and the trailers. */

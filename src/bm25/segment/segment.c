@@ -54,6 +54,8 @@ seg_open(Relation index, const SiftSegEntry *entry, MemoryContext mcxt, bool onc
 			corrupt(seg, "Sections do not tile the %llu-byte stream.", ULL(size));
 	}
 	seg->dict = sift_dict_open_fmt(&seg->sr, h, seg->fmt >= SIFT_SEGFMT_F21, mcxt);
+	if (seg->fmt >= SIFT_SEGFMT_FMT11)
+		sift_dict_set_fmt11(seg->dict);
 	if (seg->fmt >= SIFT_SEGFMT_LIVEROWS && (entry->flags & SIFT_SEG_DIRTY))
 		sift_dict_track_slots(seg->dict);
 	sift_sr_release(&seg->sr);

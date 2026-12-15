@@ -11,6 +11,7 @@
 #include "core/cmp.h"
 #include "core/damage.h"
 #include "core/limits.h"
+#include "core/varint.h"
 
 /* the L1 bit and nibble bytes of a term, from counts the dictionary stores as uint32: the sums wrap in 32 bits when a count is near 2^32 */
 #define L1_BYTES(info)	(((uint64) (info)->df + 7) / 8)
@@ -56,7 +57,11 @@ blob_len(const SiftTermInfo *info)
 static bool
 post_stream_preferred(const SiftTermInfo *info, Size len)
 {
-	return !(info->flags & (SIFT_TERM_INLINE | SIFT_TERM_SPARSE)) && len >= sift_limit(blob_keep_min, BLOB_KEEP_MIN) &&
+	bool		can_stream = !(info->flags & SIFT_TERM_INLINE) &&
+		(!(info->flags & SIFT_TERM_SPARSE) ||
+		 ((info->flags & SIFT_TERM_FMT11) && SIFT_LIST_RESTART_COUNT(info->df) > 0));
+
+	return can_stream && len >= sift_limit(blob_keep_min, BLOB_KEEP_MIN) &&
 		!sift_segcache_can_keep(len + SIFT_KERN_PAD);
 }
 
@@ -155,26 +160,74 @@ post_attach(const SiftTermInfo *info, MemoryContext mcxt, const uint8 *blob, Sif
 	if (c->bloblen > info->codec_len)
 	{
 		const uint8 *p = blob + ALIGN4(info->codec_len);
+		const uint8 *bend = blob + c->bloblen;
 		uint64		blk_bytes = 0;
 
+		if (p > bend)
+			corrupt_blob(info);
 		if (!(info->flags & SIFT_TERM_SPARSE))
 		{
+			uint32		nrows_hdr = 0,
+						ntf_ckpts = 0,
+						nrows_cnt = 0;
+
 			c->ng = BLOB_NG(blob);
-			if (ALIGN4(info->codec_len) > c->bloblen || (uint64) c->ng * sizeof(SiftGroupScore) > c->bloblen - ALIGN4(info->codec_len))
+			if (info->flags & SIFT_TERM_FMT11)
+			{
+				SiftGroupedSideHdr hdr;
+				uint64		nwin = ((uint64) c->ng + SIFT_POST_WINDOW - 1) / SIFT_POST_WINDOW;
+
+				if ((uint64) (bend - p) < sizeof(hdr) + nwin * sizeof(SiftWinDirEnt))
+					corrupt_blob(info);
+				memcpy(&hdr, p, sizeof(hdr));
+				p += sizeof(hdr);
+				if (hdr.total_rows > c->ng || hdr.total_tf_ckpts > c->ng)
+					corrupt_blob(info);
+				nrows_hdr = hdr.total_rows;
+				ntf_ckpts = hdr.total_tf_ckpts;
+				c->windir = (const SiftWinDirEnt *) p;
+				c->nwin = (uint32) nwin;
+				p += nwin * sizeof(SiftWinDirEnt);
+			}
+			if ((uint64) c->ng * sizeof(SiftGroupScore) > (uint64) (bend - p))
 				corrupt_blob(info);
 			c->gs = (const SiftGroupScore *) p;
-			c->blkrows = p + c->ng * sizeof(SiftGroupScore);
+			c->blkrows = p + (uint64) c->ng * sizeof(SiftGroupScore);
 			for (uint32 i = 0; i < c->ng; i++)
-				blk_bytes += (c->gs[i].flags & SIFT_GS_BLKBOUND) ? SIFT_BLKS_PER_SB : 0;
-			if (blk_bytes > (uint64) (blob + c->bloblen - c->blkrows))
+				if (c->gs[i].flags & SIFT_GS_BLKBOUND)
+					nrows_cnt++, blk_bytes += SIFT_BLKS_PER_SB;
+			if ((info->flags & SIFT_TERM_FMT11) && nrows_cnt != nrows_hdr)
+				corrupt_blob(info);
+			if (blk_bytes > (uint64) (bend - c->blkrows))
 				corrupt_blob(info);
 			p = c->blkrows + blk_bytes;
+			if (ntf_ckpts > 0)
+			{
+				if ((uint64) ntf_ckpts * sizeof(SiftTfCkpt) > (uint64) (bend - p))
+					corrupt_blob(info);
+				c->tf_ckpts = (const SiftTfCkpt *) p;
+				c->ntf_ckpts = ntf_ckpts;
+				p += (uint64) ntf_ckpts * sizeof(SiftTfCkpt);
+			}
+		}
+		else if (info->flags & SIFT_TERM_FMT11)
+		{
+			uint64		nlr = SIFT_LIST_RESTART_COUNT(info->df);
+
+			if (nlr > 0)
+			{
+				if (nlr * sizeof(SiftListRestart) > (uint64) (bend - p))
+					corrupt_blob(info);
+				c->list_restarts = (const SiftListRestart *) p;
+				c->nlist_restart = (uint32) nlr;
+				p += nlr * sizeof(SiftListRestart);
+			}
 		}
 		if (info->flags & SIFT_TERM_BMW128)
 		{
 			uint64		nbmw = SIFT_BMW128_COUNT(info->df);
 
-			if (p > blob + c->bloblen || nbmw * sizeof(SiftBmw128) > (uint64) (blob + c->bloblen - p))
+			if (p > bend || nbmw * sizeof(SiftBmw128) > (uint64) (bend - p))
 				corrupt_blob(info);
 			c->bmw = (const SiftBmw128 *) p;
 			c->nbmw = (uint32) nbmw;
@@ -184,12 +237,13 @@ post_attach(const SiftTermInfo *info, MemoryContext mcxt, const uint8 *blob, Sif
 		c->nib = p + L1_BYTES(info);
 		c->esc = c->nib + NIB_BYTES(info);
 		/* a term with a tf stream has its L1 bits and nibbles inside the blob (the escape bytes are the rest); one without has none */
-		if (p > blob + c->bloblen ||
+		if (p > bend ||
 			(!(info->flags & SIFT_TERM_ALL_TF1) &&
-			 (info->nnib == 0 || (uint64) (blob + c->bloblen - p) < L1_BYTES(info) + NIB_BYTES(info))))
+			 (info->nnib == 0 || (uint64) (bend - p) < L1_BYTES(info) + NIB_BYTES(info))))
 			corrupt_blob(info);
 	}
-	else if (!(info->flags & SIFT_TERM_SPARSE) || !(info->flags & SIFT_TERM_ALL_TF1) || (info->flags & SIFT_TERM_BMW128))
+	else if (!(info->flags & SIFT_TERM_SPARSE) || !(info->flags & SIFT_TERM_ALL_TF1) || (info->flags & SIFT_TERM_BMW128) ||
+			 ((info->flags & SIFT_TERM_FMT11) && SIFT_LIST_RESTART_COUNT(info->df) > 0))
 		corrupt_blob(info);
 	sift_post_rewind(c);
 	return c;
@@ -296,6 +350,15 @@ sift_post_window_max_bound(const SiftPostingCursor *c, uint32 win)
 {
 	if (!c->stream || win >= c->stream->nwin)
 		return -1;
+	if (c->stream->has_windir)
+	{
+		SiftWinDirEnt ent;
+
+		windir_read((SiftPostingCursor *) c, win, &ent);
+		return (int) ent.max_bound;
+	}
+	if (c->stream->wins == NULL)
+		return -1;
 	return (int) c->stream->wins[win].max_score_bound;
 }
 
@@ -330,6 +393,33 @@ sift_post_window_seek(SiftPostingCursor *c, uint32 start, uint32 gid)
 			uint32		j = Max(start, w->first) - w->first;
 
 			while (w->bounds[j].gid < gid)
+				j++;
+			return w->first + j;
+		}
+	}
+	if (lo < hi && s->has_windir)
+	{
+		uint32		wlo = lo / SIFT_POST_WINDOW,
+					whi = (hi + SIFT_POST_WINDOW - 1) / SIFT_POST_WINDOW;
+
+		while (wlo < whi)
+		{
+			uint32		wmid = wlo + (whi - wlo) / 2;
+			SiftWinDirEnt ent;
+
+			windir_read(c, wmid, &ent);
+			if (sift_get_u24(ent.last_gid) < gid)
+				wlo = wmid + 1;
+			else
+				whi = wmid;
+		}
+		if (wlo >= s->nwin)
+			return c->ng;
+		{
+			SiftPostWindow *w = post_window(c, wlo * SIFT_POST_WINDOW);
+			uint32		j = Max(lo, w->first) - w->first;
+
+			while (j < w->n && w->bounds[j].gid < gid)
 				j++;
 			return w->first + j;
 		}
@@ -377,7 +467,7 @@ stream_buffer(SiftPostingCursor *c, uint8 **buf, Size *cap, Size n)
 	Size		bytes = GetMemoryChunkSpace(c) + GetMemoryChunkSpace(s) + GetMemoryChunkSpace(c->curbuf) + old +
 		(s->wins ? GetMemoryChunkSpace(s->wins) : 0) +
 		(s->payload ? GetMemoryChunkSpace(s->payload) : 0) + (s->tf ? GetMemoryChunkSpace(s->tf) : 0) +
-		(s->decoded ? GetMemoryChunkSpace(s->decoded) : 0) + SIFT_POST_WINDOW * SIFT_BLKS_PER_SB;
+		SIFT_POST_WINDOW * SIFT_BLKS_PER_SB;
 
 	sift_post_stats.stream_cursor_bytes = Max(bytes, sift_post_stats.stream_cursor_bytes);
 #endif
@@ -427,6 +517,65 @@ stream_directory(SiftPostingCursor *c, uint64 tables)
 		corrupt_blob(info);
 }
 
+static SiftPostingCursor *
+post_open_stream_list(SiftStreamReader *sr, const SiftTermInfo *info, Size len, MemoryContext mcxt)
+{
+	uint8		hdr[16];
+	Size		hlen = Min((Size) sizeof(hdr), (Size) info->codec_len);
+	uint64		nn = 0,
+				nlr = SIFT_LIST_RESTART_COUNT(info->df);
+	const uint8 *p;
+	SiftPostingCursor *c;
+	SiftPostStream *s;
+
+	if (hlen < 3 || info->codec_len > len || nlr == 0)
+		corrupt_blob(info);
+	POST_STAT(metadata_bytes, hlen);
+	post_read(sr, info->post_off, hlen, hdr);
+	if (sift_blob_kind(hdr) != SIFT_LIST || (hdr[0] >> 4) != 0 || hdr[1] > SIFT_LIST_OB_MAX)
+		corrupt_blob(info);
+	if (!(p = sift_get_varint64_n(hdr + 2, hdr + hlen, &nn)) || nn != info->df)
+		corrupt_blob(info);
+
+	c = MemoryContextAllocZero(mcxt, sizeof(SiftPostingCursor));
+	s = MemoryContextAllocZero(mcxt, sizeof(SiftPostStream));
+	c->info = *info;
+	c->mcxt = mcxt;
+	c->sr = sr;
+	c->stream = s;
+	c->bloblen = len;
+	c->curbuf = cursor_buf(mcxt, info);
+	s->is_list = true;
+	s->list_ob = hdr[1];
+	s->list_w = sift_w_for(1u << hdr[1]);
+	s->list_head_len = (uint64) (p - hdr);
+	s->list_restarts = info->post_off + ALIGN4(info->codec_len);
+	s->nlist_restart = (uint32) nlr;
+	s->l1 = s->list_restarts + nlr * sizeof(SiftListRestart);
+	if (info->flags & SIFT_TERM_BMW128)
+	{
+		s->bmw = s->l1;
+		c->nbmw = (uint32) SIFT_BMW128_COUNT(info->df);
+		s->l1 += (uint64) c->nbmw * sizeof(SiftBmw128);
+	}
+	s->nib = s->l1 + L1_BYTES(info);
+	s->esc = s->nib + NIB_BYTES(info);
+	s->end = c->posoff = info->post_off + len;
+	if (s->l1 > s->end || (!(info->flags & SIFT_TERM_ALL_TF1) && s->esc > s->end))
+		corrupt_blob(info);
+	if (info->flags & SIFT_TERM_POS)
+	{
+		uint64		ckpt_sz = (info->flags & SIFT_TERM_POS64) ? sizeof(uint64) : sizeof(uint32);
+
+		c->poslen = info->pos_len;
+		c->nck = ((uint64) info->df + SIFT_POS_EVERY - 1) / SIFT_POS_EVERY;
+		if ((uint64) c->nck * ckpt_sz > c->poslen)
+			corrupt_blob(info);
+	}
+	sift_post_rewind(c);
+	return c;
+}
+
 SiftPostingCursor *
 sift_post_open_stream(SiftStreamReader *sr, const SiftTermInfo *info, MemoryContext mcxt)
 {
@@ -437,19 +586,24 @@ sift_post_open_stream(SiftStreamReader *sr, const SiftTermInfo *info, MemoryCont
 	SiftPostingCursor *c;
 	SiftPostStream *s;
 
-	if (info->flags & (SIFT_TERM_INLINE | SIFT_TERM_SPARSE))
+	if (info->flags & SIFT_TERM_INLINE)
 		return sift_post_open_uncached(sr, info, mcxt);
 	len = blob_len(info);
 	if (len < sift_limit(blob_keep_min, BLOB_KEEP_MIN))
 		return sift_post_open_uncached(sr, info, mcxt);
+	if (info->flags & SIFT_TERM_SPARSE)
+	{
+		if ((info->flags & SIFT_TERM_FMT11) && SIFT_LIST_RESTART_COUNT(info->df) > 0)
+			return post_open_stream_list(sr, info, len, mcxt);
+		return sift_post_open_uncached(sr, info, mcxt);
+	}
 	if (info->codec_len < sizeof(head) || info->codec_len > len)
 		corrupt_blob(info);
 	POST_STAT(metadata_bytes, sizeof(head));
 	post_read(sr, info->post_off, sizeof(head), head);
 	tables = SIFT_GROUPED_BLOB_TABLE_BYTES(head, head[2]);
 	if (sift_blob_kind((const uint8 *) head) != SIFT_GROUPED || (((const uint8 *) head)[0] >> 4 & ~SIFT_F_POFF64) ||
-		head[1] != info->df || head[2] > Min(info->df, (UINT32_MAX >> SIFT_GROUP_SHIFT) + 1) || tables > info->codec_len ||
-		ALIGN4(info->codec_len) + (uint64) head[2] * sizeof(SiftGroupScore) > len)
+		head[1] != info->df || head[2] > Min(info->df, (UINT32_MAX >> SIFT_GROUP_SHIFT) + 1) || tables > info->codec_len)
 		corrupt_blob(info);
 
 	c = MemoryContextAllocZero(mcxt, sizeof(SiftPostingCursor));
@@ -463,11 +617,39 @@ sift_post_open_stream(SiftStreamReader *sr, const SiftTermInfo *info, MemoryCont
 	c->ng = head[2];
 	s->wide = (((const uint8 *) head)[0] >> 4 & SIFT_F_POFF64) != 0;
 	s->groups = info->post_off + tables;
-	s->scores = info->post_off + ALIGN4(info->codec_len);
-	s->blkrows = s->scores + (uint64) c->ng * sizeof(SiftGroupScore);
-	stream_directory(c, tables);
-	stream_scores(c);
-	s->l1 = s->blkrows + (uint64) s->nrows * SIFT_BLKS_PER_SB;
+	s->end = c->posoff = info->post_off + len;
+	if (info->flags & SIFT_TERM_FMT11)
+	{
+		SiftGroupedSideHdr shdr;
+		uint64		side_off = info->post_off + ALIGN4(info->codec_len);
+		uint64		nwin = ((uint64) c->ng + SIFT_POST_WINDOW - 1) / SIFT_POST_WINDOW;
+
+		if (side_off + sizeof(shdr) + nwin * sizeof(SiftWinDirEnt) + (uint64) c->ng * sizeof(SiftGroupScore) > s->end)
+			corrupt_blob(info);
+		metadata_read(c, side_off, sizeof(shdr), &shdr);
+		if (shdr.total_rows > c->ng || shdr.total_tf_ckpts > c->ng)
+			corrupt_blob(info);
+		s->has_windir = true;
+		s->nwin = (uint32) nwin;
+		s->windir = side_off + sizeof(shdr);
+		s->scores = s->windir + nwin * sizeof(SiftWinDirEnt);
+		s->blkrows = s->scores + (uint64) c->ng * sizeof(SiftGroupScore);
+		s->nrows = shdr.total_rows;
+		s->tf_ckpts = s->blkrows + (uint64) s->nrows * SIFT_BLKS_PER_SB;
+		s->ntf_ckpts = shdr.total_tf_ckpts;
+		s->l1 = s->tf_ckpts + (uint64) s->ntf_ckpts * sizeof(SiftTfCkpt);
+		stream_directory(c, tables);
+	}
+	else
+	{
+		if (ALIGN4(info->codec_len) + (uint64) c->ng * sizeof(SiftGroupScore) > len)
+			corrupt_blob(info);
+		s->scores = info->post_off + ALIGN4(info->codec_len);
+		s->blkrows = s->scores + (uint64) c->ng * sizeof(SiftGroupScore);
+		stream_directory(c, tables);
+		stream_scores(c);
+		s->l1 = s->blkrows + (uint64) s->nrows * SIFT_BLKS_PER_SB;
+	}
 	if (info->flags & SIFT_TERM_BMW128)
 	{
 		s->bmw = s->l1;
@@ -476,7 +658,6 @@ sift_post_open_stream(SiftStreamReader *sr, const SiftTermInfo *info, MemoryCont
 	}
 	s->nib = s->l1 + L1_BYTES(info);
 	s->esc = s->nib + NIB_BYTES(info);
-	s->end = c->posoff = info->post_off + len;
 	if (s->l1 > s->end || (!(info->flags & SIFT_TERM_ALL_TF1) && s->esc > s->end))
 		corrupt_blob(info);
 	if (info->flags & SIFT_TERM_POS)
@@ -507,9 +688,9 @@ sift_post_clone(const SiftPostingCursor *src, MemoryContext mcxt)
 	{
 		c->stream = MemoryContextAlloc(mcxt, sizeof(SiftPostStream));
 		*c->stream = *src->stream;
-		c->stream->payload = c->stream->tf = c->stream->decoded = NULL;
-		c->stream->payload_cap = c->stream->tf_cap = c->stream->decoded_cap = 0;
-		c->stream->decoded_group = 0;
+		c->stream->payload = c->stream->tf = NULL;
+		c->stream->payload_cap = c->stream->tf_cap = 0;
+		c->stream->list_span_idx = 0;
 	}
 	sift_post_rewind(c);
 	return c;
@@ -528,6 +709,26 @@ sift_post_group_stats(const SiftPostingCursor *c, uint32 *ng, uint32 *nrows)
 	*nrows = c->stream ? c->stream->nrows : 0;
 	for (uint32 i = 0; c->gs && i < c->ng; i++)
 		*nrows += (c->gs[i].flags & SIFT_GS_BLKBOUND) != 0;
+}
+
+uint64
+sift_post_fmt11_bytes(const SiftPostingCursor *c)
+{
+	if (!(c->info.flags & SIFT_TERM_FMT11))
+		return 0;
+	if (c->info.flags & SIFT_TERM_SPARSE)
+	{
+		uint32		nlr = c->stream ? c->stream->nlist_restart : c->nlist_restart;
+
+		return (uint64) nlr * sizeof(SiftListRestart);
+	}
+	else
+	{
+		uint32		nwin = c->stream ? c->stream->nwin : c->nwin;
+		uint32		ntf = c->stream ? c->stream->ntf_ckpts : c->ntf_ckpts;
+
+		return sizeof(SiftGroupedSideHdr) + (uint64) nwin * sizeof(SiftWinDirEnt) + (uint64) ntf * sizeof(SiftTfCkpt);
+	}
 }
 
 bool
@@ -592,16 +793,38 @@ sift_post_bmw128_ub(SiftPostingCursor *c, uint32 rank_lo, uint32 rank_hi,
 	return best > 0.0f ? best * (1.0f + 1e-5f) : 0.0f;
 }
 
+static const sift_grp *list_restart_seek(sift_cur *cur, uint32_t target);
+static const sift_grp *list_stream_seek(sift_cur *cur, uint32_t target);
+
 void
 sift_post_rewind(SiftPostingCursor *c)
 {
-	if (c->stream)
+	if (c->stream && c->stream->is_list)
+	{
+		static const uint8 empty_list[3] = {SIFT_LIST, 0, 0};
+
+		c->stream->list_span_idx = 0;
+		sift_cur_blob(&c->cur, empty_list, sizeof(empty_list), c->curbuf);
+		c->stream->ls_seek = c->cur.seek;
+		c->cur.seek = list_stream_seek;
+		c->cur.ls.ob = c->stream->list_ob;
+		c->cur.ls.w = c->stream->list_w;
+		c->cur.ls.lim = UINT64CONST(1) << (32 + c->stream->list_ob);
+	}
+	else if (c->stream)
 	{
 		sift_cur_window(&c->cur, c->ng, c->info.df, c->stream->plen, c->curbuf, post_locate, post_group_read);
 		c->cur.group_peek = post_group_peek;
 	}
 	else if (c->blob)
+	{
 		sift_cur_blob(&c->cur, c->blob, c->info.codec_len, c->curbuf);
+		if (c->nlist_restart > 0)
+		{
+			c->ls_seek = c->cur.seek;
+			c->cur.seek = list_restart_seek;
+		}
+	}
 	else
 		sift_cur_tids(&c->cur, c->info.inline_keys, c->info.df, c->curbuf);
 	memset(&c->next, 0, sizeof(SiftTfPos));
@@ -620,10 +843,47 @@ const SiftGroupBounds *
 sift_post_bounds(SiftPostingCursor *c, int *n)
 {
 	sift_phase_visit(sift_resource_id(bm25_rank_stream, post_bounds_visits, count));
-	if (c->stream)
+	if (c->stream && !c->stream->is_list)
 	{
 		*n = c->ng;
 		return NULL;
+	}
+	if (c->bounds == NULL && c->stream && c->stream->is_list)
+	{
+		uint32		lo = 0,
+					hi = 0;
+		uint32		cap = 0,
+					ng = 0;
+		uint32	   *gids = NULL;
+		const sift_grp *g;
+
+		sift_post_rewind(c);
+		while ((g = sift_next(&c->cur)) != NULL)
+		{
+			if (ng == cap)
+			{
+				cap = Max(64, cap * 2);
+				gids = gids ? repalloc_huge(gids, (Size) cap * sizeof(uint32)) :
+					MemoryContextAllocHuge(CurrentMemoryContext, (Size) cap * sizeof(uint32));
+			}
+			gids[ng++] = g->gid;
+		}
+		(void) lo;
+		(void) hi;
+		c->nbounds = (int) ng;
+		/* check-memory: allow bounded by distinct superblocks of the LIST term */
+		c->bounds = MemoryContextAllocHuge(c->mcxt, (Size) Max(c->nbounds, 1) * sizeof(SiftGroupBounds));
+		for (uint32 i = 0; i < ng; i++)
+		{
+			c->bounds[i].gid = gids[i];
+			c->bounds[i].bound = c->info.max_bound;
+			memset(c->bounds[i].blk_bound, c->info.max_bound, SIFT_BLKS_PER_SB);
+		}
+		if (gids)
+			pfree(gids);
+		sift_post_rewind(c);
+		*n = c->nbounds;
+		return c->bounds;
 	}
 	if (c->bounds == NULL && c->gs)
 	{
@@ -696,96 +956,6 @@ sift_post_bounds(SiftPostingCursor *c, int *n)
 	return c->bounds;
 }
 
-/* Escape nibbles (15) among the first n nibbles, 16 per step */
-static uint32
-escapes(const uint8 *nib, uint32 n)
-{
-	uint32		esc = 0,
-				i = 0;
-
-	for (; i + 16 <= n; i += 16)
-	{
-		uint64		w;
-
-		memcpy(&w, nib + i / 2, 8);
-		w &= w >> 1;
-		w &= w >> 2;
-		esc += sift_pc64(w & 0x1111111111111111ULL);
-	}
-	for (; i < n; i++)
-		esc += ((nib[i >> 1] >> ((i & 1) * 4)) & 15) == 15;
-	return esc;
-}
-
-/* Escape nibbles among the n nibbles from nibble index a */
-static uint32
-escapes_from(const uint8 *nib, uint32 a, uint32 n)
-{
-	uint32		esc = 0;
-
-	if ((a & 1) && n)
-		esc = ((nib[a >> 1] >> 4) & 15) == 15, a++, n--;
-	return esc + escapes(nib + a / 2, n);
-}
-
-/* Set bits among the n of l1 from bit r on: the nibbles the tf stream holds for those ranks */
-static uint32
-l1_count(const uint8 *l1, uint32 r, uint32 n)
-{
-	uint32		cnt = 0,
-				head = (r % 8) ? Min(8 - r % 8, n) : 0;
-
-	if (head)
-		cnt = sift_pc64((l1[r / 8] >> (r % 8)) & ((1u << head) - 1)), r += head, n -= head;
-	cnt += sift_popcount(l1 + r / 8, n / 8);
-	if (n % 8)
-		cnt += sift_pc64(l1[(r + n) / 8] & ((1u << (n % 8)) - 1));
-	return cnt;
-}
-
-/*
- * Stream position of rank r (LIST random access): counted on from the position the last decode left (c->next) when that lies
- * at or before r, from the start otherwise, so the blocks of a term in rank order cost one pass over its L1 bits in all
- */
-static SiftTfPos
-list_tf_seek(const SiftPostingCursor *c, uint32 r)
-{
-	SiftTfPos	pos = c->next.rank <= r ? c->next : (SiftTfPos) {0, 0, 0};
-
-	if (r > pos.rank)
-	{
-		uint32		skip = l1_count(c->l1, pos.rank, r - pos.rank);
-
-		if (pos.nib > c->info.nnib || skip > c->info.nnib - pos.nib)
-			sift_codec_corrupt("tf stream: the L1 bits count more nibbles than the stream holds");
-		pos.esc += escapes_from(c->nib, pos.nib, skip);
-		pos.rank = r;
-		pos.nib += skip;
-	}
-	return pos;
-}
-
-/*
- * The kernels read 64 bytes at the nibble and escape positions they reach, so the group's n ranks from pos must find the nibbles
- * their L1 bits count and the escape bytes of their escape nibbles inside the stream (the escapes are counted only when the
- * stream could end before them: the stream holds one escape byte per escape nibble of the term)
- */
-static void
-tf_check(const SiftPostingCursor *c, const SiftTfPos *pos, uint32 n)
-{
-	const SiftTermInfo *info = &c->info;
-	uint64		elen = c->blob + c->bloblen - c->esc;
-	uint32		nn;
-
-	if (pos->nib > info->nnib)
-		sift_codec_corrupt("tf stream: a group starts past the nibbles");
-	nn = l1_count(c->l1, pos->rank, n);
-	if (nn > info->nnib - pos->nib)
-		sift_codec_corrupt("tf stream: the nibbles of a group are not inside the stream");
-	if (pos->esc > elen || (nn > elen - pos->esc && escapes_from(c->nib, pos->nib, nn) > elen - pos->esc))
-		sift_codec_corrupt("tf stream: the escape bytes of a group are not inside the stream");
-}
-
 bool
 sift_post_group_all_tf1(SiftPostingCursor *c)
 {
@@ -793,7 +963,7 @@ sift_post_group_all_tf1(SiftPostingCursor *c)
 		return false;
 	if (c->info.flags & SIFT_TERM_ALL_TF1)
 		return true;
-	if (c->stream)
+	if (c->stream && !c->stream->is_list)
 	{
 		SiftPostWindow *w = post_window(c, c->cur.gr.i);
 
@@ -802,190 +972,4 @@ sift_post_group_all_tf1(SiftPostingCursor *c)
 	return c->gs && (c->gs[c->cur.gr.i].flags & SIFT_GS_ALL_TF1);
 }
 
-static void
-post_stream_tf(SiftPostingCursor *c, uint8 *tf, uint32 n)
-{
-	const SiftPostStream *s = c->stream;
-	SiftPostWindow *w = post_window(c, c->cur.gr.i);
-	uint32		i = c->cur.gr.i - w->first,
-				base = c->cur.g.base,
-				nb = w->score[i].nib_base,
-				eb = w->score[i].esc_base,
-				ne = i + 1 < w->n ? w->score[i + 1].nib_base : w->next_nib;
-	uint64		ee = i + 1 < w->n ? w->score[i + 1].esc_base : w->next_esc;
-
-	Size		lbytes = ((uint64) (base & 7) + n + 7) / 8,
-				nbytes,
-				ebytes;
-	uint8	   *l1, *nib, *esc;
-	SiftTfPos	pos = {base & 7, nb & 1, 0};
-
-	if (c->cur.gr.i + 1 == c->ng)
-	{
-		ne = c->info.nnib;
-		ee = s->end - s->esc;
-	}
-	if (nb > ne || ne > c->info.nnib || ne - nb > n || eb > ee || ee > s->end - s->esc || ee - eb > n)
-		corrupt_blob(&c->info);
-	nbytes = ((uint64) ne + 1) / 2 - nb / 2;
-	ebytes = ee - eb;
-	l1 = stream_buffer(c, &c->stream->tf, &c->stream->tf_cap, lbytes + nbytes + ebytes + 2 * SIFT_KERN_PAD);
-	nib = l1 + lbytes + SIFT_KERN_PAD;
-	esc = nib + nbytes + SIFT_KERN_PAD;
-	memset(l1, 0, lbytes + nbytes + ebytes + 2 * SIFT_KERN_PAD);
-	post_read(c->sr, s->l1 + base / 8, lbytes, l1);
-	if (nbytes)
-		post_read(c->sr, s->nib + nb / 2, nbytes, nib);
-	if (ebytes)
-		post_read(c->sr, s->esc + eb, ebytes, esc);
-	if (l1_count(l1, pos.rank, n) != ne - nb || escapes_from(nib, pos.nib, ne - nb) != ebytes)
-		corrupt_blob(&c->info);
-	sift_kern->tf_decode(tf, l1, nib, esc, &pos, n);
-}
-
-void
-sift_post_group_tf(SiftPostingCursor *c, uint8 *tf)
-{
-	const sift_grp *g = &c->cur.g;
-	uint32		n = g->n ? g->n : (uint32) sift_grp_count(g);
-	SiftTfPos	pos;
-
-	if (c->info.flags & SIFT_TERM_INLINE)
-	{
-		memcpy(tf, c->info.inline_tf + g->base, n);
-		return;
-	}
-	if (sift_post_group_all_tf1(c))
-	{
-		memset(tf, 1, n);
-		return;
-	}
-	if ((uint64) g->base + n > c->info.df)
-		sift_codec_corrupt("tf stream: a group lies past the last posting");
-	if (c->stream)
-	{
-		post_stream_tf(c, tf, n);
-		return;
-	}
-	if (c->gs)
-		pos = (SiftTfPos) {g->base, c->gs[c->cur.gr.i].nib_base, c->gs[c->cur.gr.i].esc_base};
-	else
-		pos = list_tf_seek(c, g->base);
-	tf_check(c, &pos, n);
-	POST_STAT(group_tf, 1);
-	sift_kern->tf_decode(tf, c->l1, c->nib, c->esc, &pos, n);
-	c->next = pos;
-}
-
-void
-sift_post_block_tf(SiftPostingCursor *c, uint32 blk_rank, uint32 blk_cnt, uint8 *tf)
-{
-	const sift_grp *g = &c->cur.g;
-	uint32		n = g->n ? g->n : (uint32) sift_grp_count(g);
-	SiftTfPos	pos;
-
-	if (blk_cnt == 0)
-		return;
-	if ((uint64) blk_rank + blk_cnt > n)
-		sift_codec_corrupt("tf stream: a block lies past its group");
-	if (c->info.flags & SIFT_TERM_INLINE)
-	{
-		memcpy(tf, c->info.inline_tf + g->base + blk_rank, blk_cnt);
-		return;
-	}
-	if (sift_post_group_all_tf1(c))
-	{
-		memset(tf, 1, blk_cnt);
-		return;
-	}
-	if ((uint64) g->base + n > c->info.df)
-		sift_codec_corrupt("tf stream: a group lies past the last posting");
-	if (c->stream)
-	{
-		SiftPostStream *s = c->stream;
-		uint32		group = c->cur.gr.i + 1;
-
-		if (s->decoded_group != group)
-		{
-			stream_buffer(c, &s->decoded, &s->decoded_cap, n);
-			post_stream_tf(c, s->decoded, n);
-			s->decoded_group = group;
-		}
-		memcpy(tf, s->decoded + blk_rank, blk_cnt);
-		return;
-	}
-	if (c->gs)
-	{
-		pos = (SiftTfPos) {g->base, c->gs[c->cur.gr.i].nib_base, c->gs[c->cur.gr.i].esc_base};
-		if (blk_rank > 0)
-		{
-			uint32		skip = l1_count(c->l1, pos.rank, blk_rank);
-
-			if (pos.nib > c->info.nnib || skip > c->info.nnib - pos.nib)
-				sift_codec_corrupt("tf stream: the nibbles before a block are not inside the stream");
-			pos.esc += escapes_from(c->nib, pos.nib, skip);
-			pos.rank += blk_rank;
-			pos.nib += skip;
-		}
-	}
-	else
-		pos = list_tf_seek(c, g->base + blk_rank);
-	tf_check(c, &pos, blk_cnt);
-	POST_STAT(block_tf, 1);
-	sift_kern->tf_decode(tf, c->l1, c->nib, c->esc, &pos, blk_cnt);
-	if (!c->gs)
-		c->next = pos;
-}
-
-static inline uint32
-nibble(const uint8 *nib, uint32 i)
-{
-	return (nib[i >> 1] >> ((i & 1) * 4)) & 15;
-}
-
-void
-sift_post_check(SiftPostingCursor *c)
-{
-	const SiftTermInfo *info = &c->info;
-	const uint8 *end = c->blob + c->bloblen;
-	const uint32 *base = c->gs ? (BLOB_KEYS(c->blob) + ((c->blob[0] >> 4 & SIFT_F_POFF64) ? c->ng : 2 * c->ng + 1)) : NULL;
-	uint32		nib = 0,
-				esc = 0;
-
-	if (c->blob == NULL)
-	{
-		for (uint32 i = 0; i < info->df; i++)
-			if (info->inline_tf[i] == 0 || (i > 0 && info->inline_keys[i] <= info->inline_keys[i - 1]) ||
-				((info->flags & SIFT_TERM_ALL_TF1) && info->inline_tf[i] != 1))
-				corrupt_blob(info);
-		return;
-	}
-	if ((info->flags & SIFT_TERM_ALL_TF1) ? info->nnib != 0 || (c->l1 && c->l1 != end) : c->l1 == NULL || info->nnib == 0)
-		corrupt_blob(info);
-	if (c->gs && BLOB_NG(c->blob) != c->ng)
-		corrupt_blob(info);
-	for (uint32 g = 0, r = 0; g < Max(c->ng, 1); g++)
-	{
-		uint32		hi = c->gs ? base[g + 1] : info->df;
-		bool		tf1 = true;
-
-		if (c->gs && (base[g] != r || hi > info->df || c->gs[g].nib_base != nib || c->gs[g].esc_base != esc))
-			corrupt_blob(info);
-		for (; r < hi && !(info->flags & SIFT_TERM_ALL_TF1); r++)
-			if ((c->l1[r >> 3] >> (r & 7)) & 1)
-			{
-				if (nib >= info->nnib)
-					corrupt_blob(info);
-				tf1 = false;
-				esc += nibble(c->nib, nib++) == 15;
-			}
-		r = hi;
-		if (c->gs && tf1 != ((c->gs[g].flags & SIFT_GS_ALL_TF1) != 0))
-			corrupt_blob(info);
-	}
-	if (!(info->flags & SIFT_TERM_ALL_TF1) &&
-		(nib != info->nnib || c->esc + esc != end ||
-		 (info->df % 8 && c->l1[info->df / 8] >> (info->df % 8)) ||
-		 (info->nnib % 2 && nibble(c->nib, info->nnib) != 0)))
-		corrupt_blob(info);
-}
+#include "bm25/posting/tf.h"

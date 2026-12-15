@@ -60,6 +60,7 @@ struct SiftDict
 	DictBlock	blk;
 	bool		slots;			/* lookups count the terms without inline postings */
 	bool		fmt64;			/* Format 2.1: 24-byte SiftDictIdx64, BMW128, POS64, FST */
+	bool		fmt11;			/* Format 11: random-access sidecar metadata */
 	uint64		fst_off;		/* stream offset of FST payload (0 = none) */
 	uint64		fst_len;		/* bytes of FST payload */
 	void	   *fst;			/* lazily loaded SiftFst * */
@@ -75,6 +76,7 @@ typedef struct BlockIter
 	bool		packed;			/* the block is of segment format 3 */
 	bool		pos2;			/* and of format 4 */
 	bool		fmt64;			/* and of Format 2.1 */
+	bool		fmt11;			/* and of Format 11 */
 	uint64		post;
 	uint32		slot;			/* of the next term without inline postings */
 	char		term[SIFT_MAX_TERM_BYTES];
