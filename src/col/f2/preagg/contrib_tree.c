@@ -12,6 +12,7 @@
 #include "col/f2/preagg/engine.h"
 #include "col/f2/preagg/merge.h"
 #include "col/f2/preagg/stats_test.h"
+#include "agg/stats.h"
 #include "col/granule/int.h"
 #include "core/memtrack.h"
 
@@ -225,7 +226,7 @@ build_contrib_node(Relation index, const SiftPreaggIndexSpec *spec, const SiftDe
 	for (int i = 0; i < nchildren; i++)
 		total_rows += children[i].rec.part.nrows;
 
-	if (prev_match != NULL && previous != NULL && (stream_caps & SIFT_PSTREAM_MERGE_ONLY) == 0)
+	if (prev_match != NULL && previous != NULL)
 	{
 		const SiftPart *prior_part = sift_part_open_desc(index, &prev_match->part, SIFT_DERIVED_PART_ID);
 		SiftPreaggContribChild *pchildren = NULL;
@@ -254,7 +255,8 @@ build_contrib_node(Relation index, const SiftPreaggIndexSpec *spec, const SiftDe
 				{
 					const SiftDerivedRecord *old_rec = sift_derived_record(previous, pchildren[i].logical_id);
 
-					if (old_rec == NULL || old_rec->link.derived_gen != pchildren[i].derived_gen)
+					if (old_rec == NULL || old_rec->link.derived_gen != pchildren[i].derived_gen ||
+						nret >= SIFT_CONTRIB_FANOUT)
 					{
 						diff_ok = false;
 						break;
@@ -274,15 +276,53 @@ build_contrib_node(Relation index, const SiftPreaggIndexSpec *spec, const SiftDe
 						break;
 					}
 				if (!existed)
+				{
+					if (nadd >= SIFT_CONTRIB_FANOUT) { diff_ok = false; break; }
 					added_parts[nadd++] = sift_part_open_desc(index, &children[j].rec.part, SIFT_DERIVED_PART_ID);
+				}
 			}
-			if (diff_ok && (nret > 0 || nadd > 0) && nret + nadd < nchildren)
+			if (diff_ok && nret == 0 && nadd > 0 && 1 + nadd < nchildren)
+			{
+				const int	nm = 1 + nadd;
+				ContribDictInput inputs[SIFT_CONTRIB_FANOUT + 1];
+				SiftPreaggMergePart parts[SIFT_CONTRIB_FANOUT + 1];
+				SiftDictEnc **dicts = palloc0_array(SiftDictEnc *, ncols);
+				const SiftPreaggMergeDicts merge_dicts = {.base = (const SiftDictEnc *const *) dicts, .ncols = ncols};
+				bool		mok = true;
+
+				for (int i = 0; i < nm; i++)
+				{
+					const SiftPart *sp = i == 0 ? prior_part : added_parts[i - 1];
+
+					inputs[i] = (ContribDictInput) {.part = sp, .codes = palloc0_array(const uint32 *, ncols)};
+					parts[i] = (SiftPreaggMergePart) {
+						.rel = index, .part = sift_preagg_part_open(index, sp),
+						.remap = contrib_remap_code, .remap_arg = &inputs[i]
+					};
+					if (parts[i].part == NULL) { mok = false; break; }
+				}
+				for (int leaf = -1; mok && (leaf = bms_next_member(spec->dict_leaves, leaf)) >= 0;)
+					mok = union_contrib_dict(index, leaf, inputs, nm, bms_is_member(leaf, spec->image_leaves), &dicts[leaf]);
+				if (mok && (sec[0].data = sift_preagg_merge_parts(parts, nm, SIFT_PREAGG_PART, &merge_dicts, &sec[0].len)) != NULL)
+				{
+					SiftPartBuf dictsec = sift_dicts_section(merge_dicts.base, ncols, 0, NULL);
+
+					patched = true;
+					sift_stat_add(SIFT_STAT_GLOBAL_ROLLUP_INPUTS, nm);
+					SIFT_PREAGG_STAT_ADD(contrib_children_merged, nm);
+					if (dictsec.len > 0)
+						sec[nsections++] = (SiftSecInput) {.tag = SEC_DICTS, .data = dictsec.data, .len = dictsec.len};
+				}
+			}
+			else if (diff_ok && (stream_caps & SIFT_PSTREAM_MERGE_ONLY) == 0 &&
+					 (nret > 0 || nadd > 0) && nret + nadd < nchildren)
 			{
 				sec[0].data = sift_preagg_contrib_patch_parts(index, prior_part, retired_parts, nret,
 															  added_parts, nadd, &sec[0].len);
 				if (sec[0].data != NULL)
 				{
 					patched = true;
+					sift_stat_add(SIFT_STAT_GLOBAL_ROLLUP_INPUTS, nret + nadd);
 					SIFT_PREAGG_STAT_ADD(contrib_children_merged, nret + nadd);
 					if (sift_part_section(prior_part, SEC_DICTS) != NULL)
 					{
@@ -337,6 +377,7 @@ build_contrib_node(Relation index, const SiftPreaggIndexSpec *spec, const SiftDe
 			MemoryContextDelete(cx);
 			return false;
 		}
+		sift_stat_add(SIFT_STAT_GLOBAL_ROLLUP_INPUTS, nchildren);
 		SIFT_PREAGG_STAT_ADD(contrib_children_merged, nchildren);
 		dictsec = sift_dicts_section(merge_dicts.base, ncols, 0, NULL);
 		if (dictsec.len > 0)
@@ -498,7 +539,14 @@ sift_preagg_contrib_tree_build(Relation index, const SiftPreaggIndexSpec *spec,
 					pi = 0;
 		ContribNodeRef *next;
 
-		while (ci < ncur)
+		if (ncur <= SIFT_CONTRIB_FANOUT)
+		{
+			b_start[0] = 0;
+			b_len[0] = ncur;
+			b_prev[0] = (has_prev_root && sift_contrib_node_level(&prev_root) == lvl) ? &prev_root : NULL;
+			nbuckets = 1;
+		}
+		else while (ci < ncur)
 		{
 			const SiftDerivedRecord *pm = NULL;
 			int			len = 0;

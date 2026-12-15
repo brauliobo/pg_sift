@@ -265,7 +265,7 @@ sift_preagg_apply_corrections(Relation index, const SiftPreaggIndexSpec *spec,
 	int			ncubes;
 	bool		ok = false;
 
-	if (spec == NULL || spec->predicate != NIL || spec->has_non_invertible ||
+	if (spec == NULL || spec->predicate != NIL || (spec->stream_caps.summary_flags & SIFT_PSTREAM_MERGE_ONLY) != 0 ||
 		pa_data == NULL || pa_len == 0 || corrs == NULL || !corrs->complete)
 		return false;
 	work_cx = sift_mem_allocset_create(outer, "sift preagg corr apply");

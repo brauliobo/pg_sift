@@ -941,13 +941,9 @@ sift_derived_retain_superseded(Relation base_rel, const SiftDerivedLedger *previ
 	SiftDerivedLedger *cur = &build->ledger;
 	SiftU64Set	retain;
 	SiftSpool  *merged;
-	int			i = 0,
-				j = 0,
-				out_n = 0;
-	SiftDerivedRecord a,
-				b;
-	bool		have_a = false,
-				have_b = false;
+	int			i = 0, j = 0, out_n = 0;
+	SiftDerivedRecord a, b;
+	bool		have_a = false, have_b = false;
 
 	sift_u64set_init(&retain, 0);
 	sift_spool_rewind(pending);
@@ -964,17 +960,12 @@ sift_derived_retain_superseded(Relation base_rel, const SiftDerivedLedger *previ
 		MemoryContextSwitchTo(old);
 		MemoryContextDelete(tmp);
 	}
-	if (retain.n == 0)
-		return;
+	if (retain.n == 0) return;
 	merged = sift_spool_budget(build->budget / 16);
 	sift_spool_rewind(cur->output->records);
 	while (i < cur->n || have_b || j < previous->n)
 	{
-		if (!have_a && i < cur->n)
-		{
-			sift_spool_read(cur->output->records, &a, sizeof(a));
-			have_a = true;
-		}
+		if (!have_a && i < cur->n) { sift_spool_read(cur->output->records, &a, sizeof(a)); have_a = true; }
 		while (!have_b && j < previous->n)
 		{
 			sift_derived_get(previous, j++, &b);
@@ -990,12 +981,10 @@ sift_derived_retain_superseded(Relation base_rel, const SiftDerivedLedger *previ
 		else if (have_b)
 		{
 			sift_spool_write(merged, &b, sizeof(b));
-			if (track_payload_gen(build, b.link.derived_gen))
-				cur->header.total_derived_bytes += b.part.nbytes;
+			if (track_payload_gen(build, b.link.derived_gen)) cur->header.total_derived_bytes += b.part.nbytes;
 			cur->output->lookup_refs |= (b.link.flags & SIFT_DERIVED_LOOKUP_REFS) != 0;
 			cur->output->has_slices |= sift_derived_is_slice(&b);
-			have_b = false;
-			out_n++;
+			have_b = false; out_n++;
 		}
 	}
 	sift_spool_close(cur->output->records);

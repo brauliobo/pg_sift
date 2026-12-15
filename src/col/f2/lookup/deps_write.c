@@ -6,7 +6,7 @@
 #include "col/f2/journal.h"
 #include "col/f2/lookup/cache.h"
 #include "col/f2/lookup/deps.h"
-#include "col/f2/lookup/rdep.h"
+#include "col/f2/rdep.h"
 #include "col/f2/part/tags.h"
 #include "core/span.h"
 #include "core/spool.h"
@@ -164,10 +164,11 @@ sift_deps_writer_copy_slot(SiftLookupDepsWriter *w, uint32 dst_g,
 			sift_spool_write(w->spool, src->deps_v2_data + s->fk_off, (Size) fks_sz);
 			if (rdep != NULL)
 			{
+				const uint64 spec64 = sift_kj_make_spec(src->hdr.lk_attr_attnum, src->hdr.lk_key_attnum[0], src->hdr.lk_key_attnum[1]);
 				const int64 *fp = (const int64 *) (src->deps_v2_data + s->fk_off);
 
 				for (uint32 i = 0; i < s->nfks; i++)
-					sift_rdep_builder_add_fk(rdep, fp[i], dst_g);
+					sift_rdep_add_i64(rdep, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, spec64, fp[i], dst_g);
 			}
 			off += fks_sz;
 		}
@@ -176,12 +177,7 @@ sift_deps_writer_copy_slot(SiftLookupDepsWriter *w, uint32 dst_g,
 			dst.map_off = (uint32) off;
 			sift_spool_write(w->spool, src->deps_v2_data + s->map_off, (Size) maps_sz);
 			if (rdep != NULL)
-			{
-				const int64 *mp = (const int64 *) (src->deps_v2_data + s->map_off);
-
-				for (uint32 i = 0; i < s->nmaps; i++)
-					sift_rdep_builder_add_map(rdep, (uint64) mp[i], dst_g);
-			}
+				rdep->overflow = true;
 			off += maps_sz;
 		}
 		if (s->refs_len > 0)
@@ -269,7 +265,10 @@ sift_deps_writer_copy_slot(SiftLookupDepsWriter *w, uint32 dst_g,
 			goto fail;
 		sift_gran_deps_add_fk(&gbuf, ref.fk);
 		if (rdep != NULL)
-			sift_rdep_builder_add_fk(rdep, ref.fk, dst_g);
+		{
+			const uint64 spec64 = sift_kj_make_spec(src->hdr.lk_attr_attnum, src->hdr.lk_key_attnum[0], src->hdr.lk_key_attnum[1]);
+			sift_rdep_add_i64(rdep, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, spec64, ref.fk, dst_g);
+		}
 		if (cache != NULL && sift_derived_cache_entity(cache, ref.fk, &attr) && attr != NULL)
 		{
 			const uint64 mhash = sift_map_key_hash(spec_sig, attr->data, attr->len,
@@ -277,7 +276,11 @@ sift_deps_writer_copy_slot(SiftLookupDepsWriter *w, uint32 dst_g,
 
 			sift_gran_deps_add_map(&gbuf, (int64) mhash);
 			if (rdep != NULL)
-				sift_rdep_builder_add_map(rdep, mhash, dst_g);
+			{
+				const uint64 spec64 = sift_kj_make_spec(src->hdr.lk_attr_attnum, src->hdr.lk_key_attnum[0], src->hdr.lk_key_attnum[1]);
+				sift_rdep_add_composite(rdep, SIFT_RDEP_DOMAIN_LOOKUP_MAP, spec64, mhash,
+										attr->data, attr->len, k[0], kl[0], k[1], kl[1], dst_g);
+			}
 		}
 	}
 	(void) sift_gran_deps_finish(&gbuf, &deps_hdr);

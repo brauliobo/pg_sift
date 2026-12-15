@@ -83,7 +83,7 @@ check_part_lineage(Relation base_rel, const SiftDerivedSourcePart *s, const Sift
 											   previous, &lin);
 	if (has)
 	{
-		if (lin.hdr.out_nrows != s->part.nrows || (lin.hdr.flags & SIFT_CLNG_DELTA_FOLDED) != 0)
+		if (lin.hdr.out_nrows != s->part.nrows)
 			has = false;
 		else
 			for (uint32 k = 0; k < lin.hdr.nsources && has; k++)

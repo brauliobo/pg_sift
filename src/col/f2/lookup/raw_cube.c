@@ -356,16 +356,23 @@ static bool
 raw_copy_key(void *arg, int leaf, int64 *key)
 {
 	const RawCopyCtx *c = (const RawCopyCtx *) arg;
-	const SiftPartDict *dict = &c->src->dict[leaf];
+	int			slot;
+	const SiftPartDict *dict;
 	uint32		code;
 	uint32		off;
 	uint32		len;
 
+	if (leaf < SIFT_DERIVED_LEAF_BASE)
+		return true;
+	slot = leaf - SIFT_DERIVED_LEAF_BASE;
+	if (slot < 0 || slot >= c->dst->n_raw)
+		return false;
+	dict = &c->src->dict[slot];
 	if ((uint64) *key >= dict->n)
 		return false;
 	off = dict->off[*key];
 	len = dict->off[*key + 1] - off;
-	if (!raw_dict_intern(c->dst, leaf, dict->bytes + off, len, &code))
+	if (!raw_dict_intern(c->dst, slot, dict->bytes + off, len, &code))
 		return false;
 	*key = code;
 	return true;

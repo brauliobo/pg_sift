@@ -955,8 +955,7 @@ sift_preagg_build_range(Relation heap, Relation index, const SiftDerivedBase *ba
 	const bool	has_dv = part->dv_blk != InvalidBlockNumber;
 	const bool	unsettled = has_dv && !(part->flags & SIFT_PART_FLAG_DV_SETTLED);
 	SiftDerivedRecord record = {.link = {.src_gen = part->part_gen,
-		.src_ndead = unsettled || !has_dv ? 0 : part->ndead,
-		.src_dv_gen = has_dv ? part->dv_gen : 0,
+		.src_ndead = unsettled || !has_dv ? 0 : part->ndead, .src_dv_gen = has_dv ? part->dv_gen : 0,
 		.flags = unsettled ? SIFT_DERIVED_UNSETTLED_DV : 0}};
 
 	build_cube(heap, index, base, part, source->part_id, spec, record, first, end, build, sink);
@@ -993,15 +992,9 @@ sift_preagg_write_ranges(Relation index, const SiftDerivedSourcePart *source, co
 	bool complete = true;
 	const void *data = NULL;
 
-	for (int i = 0; i < n; i++)
-	{
-		whole.flags |= ranges[i].flags;
-		complete &= ranges[i].len != 0;
-	}
+	for (int i = 0; i < n; i++) { whole.flags |= ranges[i].flags; complete &= ranges[i].len != 0; }
 	if (complete && (by_granule || !(whole.flags & SIFT_DERIVED_HAS_WHERE_EXC)))
 		data = sift_preagg_merge_ranges(index, spec, ranges, n, read, arg, &whole.len);
 	if (data != NULL || !by_granule) write_range(index, part, spec, whole, data, build);
-	else
-		for (int i = 0; i < n; i++)
-			if (ranges[i].len != 0) write_range(index, part, spec, ranges[i], read(arg, i), build);
+	else for (int i = 0; i < n; i++) if (ranges[i].len != 0) write_range(index, part, spec, ranges[i], read(arg, i), build);
 }

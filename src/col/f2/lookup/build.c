@@ -304,7 +304,7 @@ sift_derived_list_begin_on_view(const SiftListLookupSource *source, const SiftPr
 	{
 		b->h.flags |= SIFT_DERIVED_LIST_BYPASS_ONLY;
 		b->dependent = palloc0(sift_derived_list_dependency_bytes(ng));
-		sift_rdep_builder_init(&b->rdep, b->cx, Min(DERIVED_REF_BYTES, cap / 4) * 2);
+		sift_rdep_builder_init(&b->rdep, b->cx, Min(UINT64_C(8) << 20, cap / 4) * 2);
 		b->raw_plan = plan; b->raw_ng = ng; b->raw_cap = cap / 2;
 		b->raw_cube = sift_lookup_raw_begin(b->cx, plan, &b->h, ng, cap / 2, false);
 	}
@@ -730,7 +730,7 @@ sift_derived_list_remap_granule(SiftDerivedListBuild *b, const SiftDerivedListPa
 	if (slot == 0 && b->raw_cube == NULL && b->raw_plan != NULL)
 		b->raw_cube = sift_lookup_raw_begin(b->cx, b->raw_plan, &b->h, b->raw_ng, b->raw_cap, true);
 	old = MemoryContextSwitchTo(b->granule);
-	if (b->ref_spans != NULL)
+	if (b->deps_writer != NULL)
 		refs = (LookupRefs) {.seen = dict_hash_create(b->granule), .complete = true};
 	rctx = (RemapRefCtx) {.b = b, .refs = &refs};
 	ok = sift_lookup_raw_remap_granule(b->pa, b->raw_cube, src, g, slot, gd, b->cache,
@@ -979,26 +979,21 @@ sift_derived_list_finish(SiftDerivedListBuild *b, uint32 ng, const SiftDictEnc *
 			{
 				uint64		rlen = 0;
 				void	   *rdata = sift_lookup_raw_finish(b->raw_cube, ng, images, &rlen);
-
-				if (rdata != NULL)
-					*raw_sec = (SiftSecInput) {.tag = SEC_LOOKUP_RAW_CUBE, .data = rdata, .len = rlen};
+				if (rdata != NULL) *raw_sec = (SiftSecInput) {.tag = SEC_LOOKUP_RAW_CUBE, .data = rdata, .len = rlen};
 			}
 			if (b->dependent != NULL && b->ndependent > 0 && b->ndependent < ng)
 			{
 				sift_part_buf_append(&out, b->dependent, sift_derived_list_dependency_bytes(ng));
 				sift_part_buf_pad8(&out);
 			}
-			h->preagg_off = out.len;
-			h->preagg_len = pa_len;
+			h->preagg_off = out.len; h->preagg_len = pa_len;
 			sift_part_buf_append(&out, pa, pa_len);
 			memcpy(out.data, h, sizeof(*h));
-			for (int i = 0; i < h->n_out; i++)
-				pfree(rank[i]);
+			for (int i = 0; i < h->n_out; i++) pfree(rank[i]);
 			pfree(pa);
 		}
 	}
-	if (out.data)
-		b->cache->published = true;
+	if (out.data) b->cache->published = true;
 	close_build(b, out.data ? NoLock : AccessShareLock);
 	*len = out.len;
 	return out.data;

@@ -755,6 +755,13 @@ layout(const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous, const
 	else
 		prior[leaves] = match;
 	end[leaves++] = ledger->n;
+	if (leaves == 1 && end[0] > root_leaf_cap)
+	{
+		prior[1] = -1;
+		end[0] = root_leaf_cap;
+		end[1] = ledger->n;
+		leaves = 2;
+	}
 	DirShape shape = shape_of(ledger->n, leaves, end, true, ledger->lookup_certified, v3);
 
 	shape.prior = prior;

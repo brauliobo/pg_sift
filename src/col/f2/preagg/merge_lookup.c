@@ -285,7 +285,7 @@ sift_merge_lookup_part_build(Relation heap, Relation index, const SiftDerivedBas
 		sift_derived_list_abort(lookup);
 		return false;
 	}
-	sift_derived_list_set_deps_out(lookup, &sec[1], &deps_refs);
+	sift_derived_list_set_deps_out(lookup, &sec[1], NULL, &deps_refs);
 	sec[0].data = sift_derived_list_finish(lookup, ng, NULL, &sec[0].len);
 	if (sec[0].data == NULL)
 	{
@@ -302,10 +302,11 @@ sift_merge_lookup_part_build(Relation heap, Relation index, const SiftDerivedBas
 	in.part_gen = record.link.derived_gen = sift_manifest_new_gen(index, 1);
 	in.compress_sections = true;
 	record.part = sift_part_write(index, &in);
+	const bool	has_rdep = sec[1].tag == SEC_LOOKUP_DEPS && sec[1].fill != NULL && sift_deps_writer_has_rdep(sec[1].fill_arg);
 	if (sec[1].tag == SEC_LOOKUP_DEPS && sec[1].fill != NULL)
 		sift_deps_writer_close(sec[1].fill_arg);
 	if (sec[1].tag == SEC_LOOKUP_DEPS && (sec[1].data != NULL || sec[1].fill != NULL))
-		sift_lookup_deps_note_written(index);
+		sift_lookup_deps_note_written(index, has_rdep);
 	SIFT_PREAGG_STAT_ADD(payload_bytes_written, record.part.nbytes);
 	sift_uncommitted_guard_track_part(&build->guard, &record.part, SIFT_DERIVED_PART_ID);
 	sift_derived_append(build, &record);
