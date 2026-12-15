@@ -27,6 +27,7 @@
 #include "agg/plan/unnest.h"
 #include "agg/cost/card.h"
 #include "agg/cost/card_est.h"
+#include "agg/cost/model.h"
 #include "agg/vexpr.h"
 #include "agg/expr/pg.h"
 #include "agg/ext.h"
@@ -642,6 +643,12 @@ try_fact(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, RelOp
 	}
 }
 
+/*
+ * Narrow the default 100-row FunctionScan estimate of a lateral jsonb_each / jsonb_each_text
+ * when it is the sole companion of a selective fact scan whose native access path is already
+ * cheaper than opening a Sift scan, so an accurate fact row count does not inflate the native
+ * NestedLoop+Sort cost by 100x over the real element count.
+ */
 void
 sift_agg_unnest_apply_rel(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *rte)
 {
@@ -652,13 +659,17 @@ sift_agg_unnest_apply_rel(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *rte
 	int			nsrc;
 
 	if (rte->rtekind != RTE_FUNCTION || !rte->lateral || rel->reloptkind != RELOPT_BASEREL ||
-		rel->baserestrictinfo != NIL || bms_num_members(rel->lateral_relids) != 1)
+		rel->baserestrictinfo != NIL || bms_num_members(rel->lateral_relids) != 1 ||
+		bms_num_members(root->all_baserels) != 2)
 		return;
 	fact_rti = bms_singleton_member(rel->lateral_relids);
 	if (fact_rti <= 0 || fact_rti >= root->simple_rel_array_size)
 		return;
 	fact = root->simple_rel_array[fact_rti];
-	if (fact == NULL || fact->reloptkind != RELOPT_BASEREL || !sift_agg_plan_fact_ok(root, fact) ||
+	if (fact == NULL || fact->reloptkind != RELOPT_BASEREL || fact->baserestrictinfo == NIL ||
+		fact->cheapest_total_path == NULL ||
+		fact->cheapest_total_path->total_cost >= SIFT_OPEN_OPS * cpu_operator_cost ||
+		!sift_agg_plan_fact_ok(root, fact) ||
 		!sift_agg_unnest_rte_joined(root, fact, rel, &erte) ||
 		(erte.fn != SAGG_E_EACH && erte.fn != SAGG_E_EACH_TEXT))
 		return;

@@ -539,7 +539,7 @@ card_rel_apply(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const
 	if (cq->rest != NIL) rest_sel = clauselist_selectivity(root, cq->rest, 0, JOIN_INNER, NULL);
 	{
 		const double est_rows = clamp_row_est(est.est_rows * rest_sel);
-		if (rel->tuples > 0 && cq->q.npreds == 1 && rel->rows > 0 && est_rows >= rel->rows * 0.65 && est_rows <= rel->rows * 1.55) return false;
+		if (!est.exact_zero && rel->tuples > 0 && cq->q.npreds == 1 && rel->rows > 0 && est_rows >= rel->rows * 0.65 && est_rows <= rel->rows * 1.55) return false;
 		rel->rows = est_rows;
 	}
 	return true;
