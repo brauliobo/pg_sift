@@ -258,29 +258,22 @@ SELECT 'volatile' AS q, * FROM ta_check($$WITH c1 AS (SELECT k, random() AS r FR
 COMMIT;
 EXPLAIN (COSTS OFF) WITH c1 AS (SELECT k, d1_id, v FROM ta_f WHERE v > 1), c2 AS (SELECT k, sum(v) AS s FROM c1 GROUP BY k)
 	SELECT a.k, a.s, b.s FROM c2 a JOIN c2 b ON a.k = b.k JOIN (SELECT k, count(*) FROM c1 GROUP BY k) x ON x.k = a.k;
-                      QUERY PLAN                      
-------------------------------------------------------
+                   QUERY PLAN                   
+------------------------------------------------
  Hash Join
-   Hash Cond: (k = x.k)
-   ->  Merge Join
-         Merge Cond: (k = b.k)
-         ->  Sort
-               Sort Key: k
-               ->  Custom Scan (Sift Aggregate)
-                     Index: ta_f_col
-                     Pushed Filter: (v > 1)
-                     Strategy: Hashed
-                     Group Key: k
-                     Aggregates: sum(v)
-         ->  Sort
-               Sort Key: b.k
-               ->  Subquery Scan on b
-                     ->  Custom Scan (Sift Aggregate)
-                           Index: ta_f_col
-                           Pushed Filter: (v > 1)
-                           Strategy: Hashed
-                           Group Key: k
-                           Aggregates: sum(v)
+   Hash Cond: (a.k = x.k)
+   CTE c2
+     ->  Custom Scan (Sift Aggregate)
+           Index: ta_f_col
+           Pushed Filter: (v > 1)
+           Strategy: Hashed
+           Group Key: k
+           Aggregates: sum(v)
+   ->  Hash Join
+         Hash Cond: (a.k = b.k)
+         ->  CTE Scan on c2 a
+         ->  Hash
+               ->  CTE Scan on c2 b
    ->  Hash
          ->  Subquery Scan on x
                ->  Custom Scan (Sift Aggregate)
@@ -288,7 +281,7 @@ EXPLAIN (COSTS OFF) WITH c1 AS (SELECT k, d1_id, v FROM ta_f WHERE v > 1), c2 AS
                      Pushed Filter: (v > 1)
                      Strategy: Hashed
                      Group Key: k
-(28 rows)
+(21 rows)
 
 -- the copy of c1 divides by zero on one row: both plans raise it
 SET sift.enable_agg = on;
@@ -345,38 +338,31 @@ WITH c1 AS (SELECT k, 10 / (id - 777) AS q FROM ta_f), c2 AS NOT MATERIALIZED (S
 	SELECT a.s, b.s, v.n FROM c2 a, c2 b, (VALUES ((SELECT count(*) FROM c1))) v(n) WHERE v.n < 0;
 ERROR:  division by zero
 RESET sift.enable_agg;
--- the same chain without the division: both inline into the aggregate scans
+-- the same chain without the division: c1 inlines into the aggregate scans while multiply-referenced agg CTE c2 is shared once
 EXPLAIN (COSTS OFF) WITH c1 AS (SELECT k, v AS q FROM ta_f), c2 AS (SELECT k, sum(q) AS s, count(*) AS c FROM c1 GROUP BY k)
 	SELECT a.k, a.c, b.c FROM c2 a JOIN c2 b ON a.k = b.k JOIN (SELECT k, sum(q) AS t FROM c1 GROUP BY k) x ON x.k = a.k;
-                      QUERY PLAN                      
-------------------------------------------------------
+                   QUERY PLAN                   
+------------------------------------------------
  Hash Join
    Hash Cond: (a.k = x.k)
-   ->  Merge Join
-         Merge Cond: (a.k = b.k)
-         ->  Sort
-               Sort Key: a.k
-               ->  Subquery Scan on a
-                     ->  Custom Scan (Sift Aggregate)
-                           Index: ta_f_col
-                           Strategy: Hashed
-                           Group Key: k
-                           Aggregates: count(*)
-         ->  Sort
-               Sort Key: b.k
-               ->  Subquery Scan on b
-                     ->  Custom Scan (Sift Aggregate)
-                           Index: ta_f_col
-                           Strategy: Hashed
-                           Group Key: k
-                           Aggregates: count(*)
+   CTE c2
+     ->  Custom Scan (Sift Aggregate)
+           Index: ta_f_col
+           Strategy: Hashed
+           Group Key: k
+           Aggregates: sum(v), count(*)
+   ->  Hash Join
+         Hash Cond: (a.k = b.k)
+         ->  CTE Scan on c2 a
+         ->  Hash
+               ->  CTE Scan on c2 b
    ->  Hash
          ->  Subquery Scan on x
                ->  Custom Scan (Sift Aggregate)
                      Index: ta_f_col
                      Strategy: Hashed
                      Group Key: k
-(26 rows)
+(19 rows)
 
 -- 4. a range join with an equality key under a LEFT, RIGHT or anti join; bounds of a date at the largest finite date and 'infinity'; a LEFT JOIN of a join read with COALESCE
 BEGIN;

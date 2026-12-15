@@ -23,6 +23,7 @@
 #include "utils/lsyscache.h"
 #include "utils/ruleutils.h"
 #include "utils/rel.h"
+#include "utils/selfuncs.h"
 #include "agg/plan_id.h"
 #include "agg/test_gucs.h"
 
@@ -487,6 +488,20 @@ index_total(TopNPlan *p, double k, double page)
 	const bool	has_param = p->quals != NIL && agg_node_has_param((const Node *) p->quals);
 	const SiftStoreOps *ops = sift_store_ops_for_oid(p->spec.indexoid, p->spec.is_table);
 	const bool	defers_secondary = !p->spec.is_table && ops != NULL && strcmp(ops->name, "f2") == 0;
+	double		keys_cost = has_param ? 1.0 : (double) p->spec.nkeys;
+
+	if (!has_param && defers_secondary && p->spec.nkeys > 1 && p->lead != NULL)
+	{
+		VariableStatData vd;
+		bool		isdefault = false;
+		double		nd;
+
+		examine_variable(p->root, (Node *) p->lead, 0, &vd);
+		nd = get_variable_numdistinct(&vd, &isdefault);
+		ReleaseVariableStats(vd);
+		if (!isdefault && nd > 1.0)
+			keys_cost = 1.0 + (p->spec.nkeys - 1) * Min(1.0, (p->rel->tuples / nd) / Max(k, 1.0));
+	}
 	const double prune = has_param ?
 		sift_agg_clause_prune(p->root, p->rel->baserestrictinfo,
 			p->spec.is_table ? sift_agg_table_lead(p->spec.indexoid) : sift_agg_lead_heap_att(p->src->ix)) : 1.0;
@@ -498,7 +513,7 @@ index_total(TopNPlan *p, double k, double page)
 	if (!p->spec.is_table && !p->spec.with_ties && !ordered && sift_agg_gpu_topn_forced(&p->spec))
 		return open + cpu_tuple_cost * k;
 	return open + (scan - open) * read / Max(p->rel->tuples, 1.0) + (cpu_tuple_cost + sift_agg_fetch_cost(p->spec.is_table)) * k +
-		cpu_operator_cost * read * prune * ((has_param || defers_secondary ? 1 : p->spec.nkeys) + list_length(p->quals)) +
+		cpu_operator_cost * read * prune * (keys_cost + list_length(p->quals)) +
 		sift_agg_topk_offset_cost(ordered ? Min(k, p->rel->rows) : p->rel->rows, k, page);
 }
 

@@ -152,12 +152,14 @@ cte_read(ScanWalk *parent, Query *owner, CommonTableExpr *cte)
 		else
 			read->raises = agg_cte_query_may_raise(cte->ctequery);
 		parent->mark_cte(owner, cte, read, parent->rewrite);
-		if (!read->inlined && (read->scannable || read->mat_agg_producer) && IsA(cte->ctequery, Query))
+		if (!read->inlined)
 		{
-			const Query *bq = (const Query *) cte->ctequery;
+			const bool	is_agg = IsA(cte->ctequery, Query) &&
+				(((const Query *) cte->ctequery)->hasAggs ||
+				 ((const Query *) cte->ctequery)->groupClause != NIL ||
+				 ((const Query *) cte->ctequery)->groupingSets != NIL);
 
-			if (bq->hasAggs || bq->groupClause != NIL || bq->groupingSets != NIL)
-				read->mat_agg_producer = true;
+			read->mat_agg_producer = (read->scannable || read->mat_agg_producer) && is_agg;
 		}
 	}
 	return read;
@@ -216,9 +218,10 @@ cte_reference(ScanWalk *w, const RangeTblEntry *rte)
 	}
 	if (read->mat_agg_producer)
 		w->mat_agg_producer = true;
-	if (read->scannable && read->inlined)
+	if ((read->scannable || read->mat_agg_producer) && read->inlined)
 	{
-		w->scannable = true;
+		if (read->scannable)
+			w->scannable = true;
 		if (!w->skip_copies)
 			w->copies = Min(w->copies + read->copies, CTE_MAX_COPIES + 1);
 	}

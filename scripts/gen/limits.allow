@@ -390,6 +390,7 @@ NVME_SEG_MAX_BYTES	maximum byte size of one local NVMe cache segment (16 MiB in 
 SIFT_AGG_MAX_MAP_LAYOUTS	maximum cached map-column layouts per scan (8 in col/f2/agg/scan_int.h): excess layouts fall back to uncached decode without changing results
 SIFT_CONTRIB_MAX_LEVELS	maximum fan-in hierarchy depth for preagg contribution trees (5 in col/f2/preagg/contrib_tree.h): layout bound of the internal merge tree
 SIFT_CTE_REWRITE_MAX_ROUNDS	maximum fixed-point rewrite passes in sift_cte_rewrite (3 in agg/plan/cte_rewrite.c): stops rewriting after convergence bound without changing results
+GSET_PRUNE_MAX_SETS	maximum grouping sets inspected by sift_agg_prune_grouping_sets (256 in agg/plan/gsets.c): skips pruning above cap without changing results
 SIFT_PREAGG_COND_MAX_TERMS	maximum predicate terms per conditional preagg stream (4 in col/f2/preagg/cond_stream.h): more complex predicates fall back to base scan without changing results
 SIFT_PREAGG_COND_MAX_STREAMS	maximum conditional preagg streams per part (16 in col/f2/preagg/cond_stream.h): additional predicates fall back to base scan without changing results
 SIFT_REMOTE_V2_MAX_LEVELS	maximum B-tree depth of a v2 tiered object index (3 in col/f2/tier/tier.h): on-disk layout bound and corruption check

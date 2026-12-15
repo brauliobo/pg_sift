@@ -126,7 +126,7 @@ SET sift.enable_agg = off;
 WITH c1 AS (SELECT k, 10 / (id - 777) AS q FROM ta_f), c2 AS NOT MATERIALIZED (SELECT sum(q) AS s FROM c1)
 	SELECT a.s, b.s, v.n FROM c2 a, c2 b, (VALUES ((SELECT count(*) FROM c1))) v(n) WHERE v.n < 0;
 RESET sift.enable_agg;
--- the same chain without the division: both inline into the aggregate scans
+-- the same chain without the division: c1 inlines into the aggregate scans while multiply-referenced agg CTE c2 is shared once
 EXPLAIN (COSTS OFF) WITH c1 AS (SELECT k, v AS q FROM ta_f), c2 AS (SELECT k, sum(q) AS s, count(*) AS c FROM c1 GROUP BY k)
 	SELECT a.k, a.c, b.c FROM c2 a JOIN c2 b ON a.k = b.k JOIN (SELECT k, sum(q) AS t FROM c1 GROUP BY k) x ON x.k = a.k;
 

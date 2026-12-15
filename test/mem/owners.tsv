@@ -283,8 +283,8 @@ agg/group/dist_dict.c	loop	group_dist_dict_pairs_free group_dist_dict_rows pairs
 agg/group/dist_tiered.c	allocate*2	ensure_fused_arrays
 agg/group/dist_tiered.c	allocate*3	ensure_tiered_arrays
 agg/group/dist_tiered.c	allocate*4 loop*4	group_dist_fused_init
-agg/group/dist_tiered.c	loop	fallback_rows_to_dist fused_emit_mask_to_dist fused_finish_cb fused_flush_cb fused_flush_tile group_dist_fused_single group_dist_gflat_free group_dist_tiered_rows group_dist_unfuse row_arm_mask
-agg/group/dist_tiered.c	loop*2	group_dist_flush_set group_dist_fused_group_arms group_dist_tiered_finish group_dist_tiered_free_set group_dist_tiered_live_bytes
+agg/group/dist_tiered.c	loop	fallback_rows_to_dist fused_emit_mask_to_dist fused_finish_cb fused_flush_cb fused_flush_tile fused_multi_plain group_dist_fused_single group_dist_gflat_free group_dist_tiered_rows group_dist_unfuse row_arm_mask
+agg/group/dist_tiered.c	loop*2	fused_multi_group group_dist_flush_set group_dist_fused_group_arms group_dist_tiered_finish group_dist_tiered_free_set group_dist_tiered_live_bytes
 agg/group/ext.c	allocate*2	sift_tarena_resize
 agg/group/ext.c	loop	group_ext_plain moment_final
 agg/group/ext.c	loop*2	sift_agg_ext_kind
@@ -342,7 +342,7 @@ agg/group/spill.c	loop*3	group_slot_keys
 agg/group/spill.c	loop*4	dist_live_bytes
 agg/group/str.c	loop	sstr_batch
 agg/group/str.c	loop*2	batch_hash
-agg/group/summary.c	loop	group_tlht_next sift_agg_group_bytes sift_agg_group_spill_stats
+agg/group/summary.c	loop	group_tlht_next sift_agg_group_bytes sift_agg_group_spill_parts sift_agg_group_spill_stats
 agg/group/topk.c	allocate	sift_gtopk_put
 agg/group/topk.c	allocate loop*3	spill
 agg/group/topk.c	allocate*2	tie_add
@@ -838,14 +838,16 @@ agg/plan/cte_scan.c	allocate	sift_cte_scan_memo_table
 agg/plan/cte_scan.c	loop	cte_read
 agg/plan/cte_scope.c	allocate	sift_cte_dimension_candidate
 agg/plan/cte_values.c	loop	sift_cte_resolve_values_rtes
-agg/plan/date_shift.c	allocate loop*3	values_shift_fd_ok
 agg/plan/date_shift.c	loop	strip_same_relabel
 agg/plan/date_shift.c	loop*2	sift_agg_union_day_shifts
+agg/plan/date_shift.c	loop*3	values_shift_fd_ok
 agg/plan/date_trunc.c	loop	sift_agg_date_trunc_source
 agg/plan/filter.c	allocate	sift_agg_compile_filter
 agg/plan/filter.c	loop	derived_qual
 agg/plan/flat_rewrite.c	allocate	unique_lookup
 agg/plan/flat_rewrite.c	loop	decor_mutator lookup_col null_on_empty
+agg/plan/gsets.c	allocate	record_demand
+agg/plan/gsets.c	loop	cte_demanded_notnull prune_query_gsets prune_walk_query rti_demanded_notnull
 agg/plan/hybrid.c	loop	sift_agg_source_group_path
 agg/plan/index_advice.c	loop*2	sift_agg_index_advice
 agg/plan/lateral_inline.c	loop	drop_in
@@ -1167,7 +1169,8 @@ agg/two/exec.c	loop	arm_star_open preagg_arm_plan run_preagg_arm two_next two_re
 agg/two/exec.c	loop*2	drain_inner_group
 agg/two/exec_join.c	allocate loop*3	sift_two_partition_cohorts
 agg/two/exec_join.c	allocate loop*4	sift_two_fold_arms
-agg/two/exec_join.c	loop	fold_dim_arms probe_dims scan_keys_equal sift_two_explain_arms sift_two_fold_unmatched store_dim
+agg/two/exec_join.c	loop	fold_dim_arms probe_dims scan_keys_equal sift_two_fold_unmatched store_dim
+agg/two/exec_join.c	loop*2	sift_two_explain_arms
 agg/two/exec_join.c	loop*3	sift_two_fold_hashed
 agg/two/fold.c	allocate	input_init sift_two_fold_direct_inputs
 agg/two/fold.c	allocate*2 loop	sift_two_fold_outer_spec
@@ -3276,10 +3279,11 @@ col/f2/agg/scope/run_map_each.c	loop	map_dim_accumulate map_dim_vals_hash merge_
 col/f2/agg/scope/run_map_each.c	loop*2	build_slot_groups
 col/f2/agg/scope/run_map_each.c	loop*4	compute_map_each_dist
 col/f2/agg/scope/run_map_each.c	loop*9	map_dim_setup
-col/f2/agg/scope/run_member.c	allocate*2 loop*3	merge_member_months
+col/f2/agg/scope/run_member.c	allocate loop	sift_f2_scope_dist_check
+col/f2/agg/scope/run_member.c	allocate*2 loop*3	dist_check_edges merge_member_months
 col/f2/agg/scope/run_member.c	allocate*3 loop*4	collect_added collect_gone
 col/f2/agg/scope/run_member.c	allocate*4 loop*4	collect_members
-col/f2/agg/scope/run_member.c	loop	member_find_i64 member_qn sift_f2_scope_dist_check sift_f2_scope_has_agg_kind
+col/f2/agg/scope/run_member.c	loop	member_find_i64 member_qn sift_f2_scope_has_agg_kind
 col/f2/agg/scope/run_member.c	loop*2	sift_f2_scope_read_member
 col/f2/agg/scope/run_member.c	loop*4	member_overlay_free
 col/f2/agg/scope/run_time.c	allocate loop	month_add_run

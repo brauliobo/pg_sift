@@ -351,13 +351,13 @@ dist_groups_spread(const SiftDistinct *d)
 	return fullest * nparts < 2 * d->nent;
 }
 
-/* Partition count for an exact distinct spill: cap fan-out at 32 and buffer overhead at 1/8 of budget to avoid tiny partition files */
+/* The partitions the keys of a set that outgrew its budget go to: their buffers (8 KB each) take at most half the budget, and the more of them, the likelier a partition fits the budget when it is read back */
 static uint32
 dist_nparts(const SiftDistinct *d)
 {
-	uint32		n = 4;
+	uint32		n = SIFT_SPILL_MIN_PARTS;
 
-	while (n < 32 && (uint64) n * 2 * 8 * 8192 <= d->budget)
+	while (n < SIFT_SPILL_MAX_PARTS && (uint64) n * 2 * 2 * 8192 <= d->budget)
 		n <<= 1;
 	return n;
 }

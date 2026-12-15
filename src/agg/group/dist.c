@@ -231,6 +231,8 @@ group_dist_key_equal(void *arg, const uint8 *a, uint32 alen, const uint8 *b, uin
 static uint64
 dist_set_budget(const SiftAggGroup *g, const AggSet *set)
 {
+	if (g->nsets <= 1)
+		return g->dist_budget;
 	const uint64 self = set->dstate.dist != NULL ? sift_distinct_bytes(set->dstate.dist) : 0;
 	const uint64 live = group_dist_live_bytes(g);
 	const uint64 other = live > self ? live - self : 0;

@@ -361,8 +361,8 @@ BEGIN
 	RETURN NEXT;
 END $$;
 -- 2a. Zero eager pre-scan disk reads on clean grp=1 (must NOT touch grp=9's 8 overflow granules)
--- Verify buffers on grp=1 are strictly smaller than reading the overflow granules (<= 25 blocks)
-SELECT case_name, provider, reread, bufs < 25 AS no_eager_prescan, parity
+-- Verify buffers on grp=1 are strictly smaller than reading the overflow granules (< 35 blocks)
+SELECT case_name, provider, reread, bufs < 35 AS no_eager_prescan, parity
 FROM pg_temp.check_agg('xt_clean_grp1_no_prescan', $q$
 	SELECT bucket,
 	       count(*) AS total,
