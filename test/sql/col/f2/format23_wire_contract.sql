@@ -87,10 +87,10 @@ SELECT count(*) > 0 AS tbl_parts,
 	bool_and(hdr_version = 4 AND (section_flags & (1 << 8)) <> 0 AND (section_flags & (1 << 12)) <> 0) AS tbl_all_f23
 FROM pg_temp.part_meta('facts_tbl');
 
--- 2. Capability bits 25..41 accepted; unknown bit 46 and minor 5 rejected
+-- 2. Capability bits 25..41 accepted; unknown bit 55 and minor 5 rejected
 SELECT sift._test_f2_upgrade_format('facts_col', 4, ((1::int8 << 42) - (1::int8 << 25))) AS caps_25_41_ok;
 SELECT sift._test_f2_upgrade_format('facts_col', 5, 0);
-SELECT sift._test_f2_upgrade_format('facts_col', 4, (1::int8 << 46));
+SELECT sift._test_f2_upgrade_format('facts_col', 4, (1::int8 << 55));
 
 -- 3. Explicit section tag registry
 SELECT

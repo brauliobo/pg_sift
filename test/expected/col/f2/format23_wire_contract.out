@@ -110,7 +110,7 @@ FROM pg_temp.part_meta('facts_tbl');
  t         | t
 (1 row)
 
--- 2. Capability bits 25..41 accepted; unknown bit 46 and minor 5 rejected
+-- 2. Capability bits 25..41 accepted; unknown bit 55 and minor 5 rejected
 SELECT sift._test_f2_upgrade_format('facts_col', 4, ((1::int8 << 42) - (1::int8 << 25))) AS caps_25_41_ok;
  caps_25_41_ok 
 ---------------
@@ -119,8 +119,8 @@ SELECT sift._test_f2_upgrade_format('facts_col', 4, ((1::int8 << 42) - (1::int8 
 
 SELECT sift._test_f2_upgrade_format('facts_col', 5, 0);
 ERROR:  sift: target format minor 5 exceeds supported 2.4
-SELECT sift._test_f2_upgrade_format('facts_col', 4, (1::int8 << 46));
-ERROR:  sift: unknown format capability bits 0x400000000000
+SELECT sift._test_f2_upgrade_format('facts_col', 4, (1::int8 << 55));
+ERROR:  sift: unknown format capability bits 0x80000000000000
 -- 3. Explicit section tag registry
 SELECT
 	pg_temp.section_known(x'0105'::int4) AS tid_offsets_known,

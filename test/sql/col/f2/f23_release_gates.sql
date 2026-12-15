@@ -770,14 +770,14 @@ FROM sift._test_f2_meta_caps('f23_compat_idx');
 RESET sift.format_version;
 REINDEX INDEX f23_compat_idx;
 SELECT 'g8b_f23_reindex',
-       format_major = 2 AND format_minor = 3 AS upgraded_minor,
+       format_major = 2 AND format_minor = 4 AS upgraded_minor,
        pg_temp.except_all_parity('SELECT grp, count(*), sum(val) FROM f23_compat_t GROUP BY grp ORDER BY grp') AS reindex_parity,
        NOT EXISTS (SELECT FROM sift.check('f23_compat_idx', true)) AS clean
 FROM sift._test_f2_meta_caps('f23_compat_idx');
 
 -- 8c: Derived index (Format 2.2 on base, Format 2.3 after rc8) REINDEX parity.
 SELECT 'g8c_derived_f23_reindex',
-       format_major = 2 AND format_minor = 3 AS derived_minor_f23
+       format_major = 2 AND format_minor = 4 AS derived_minor_f23
 FROM sift._test_f2_meta_caps('facts_pa');
 REINDEX INDEX facts_pa;
 SELECT 'g8c_derived_post_reindex',

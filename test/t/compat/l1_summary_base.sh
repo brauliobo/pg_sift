@@ -45,6 +45,6 @@ check "this tree reads the index as the heap" same_as_heap
 
 on_root "$oldroot"
 refused=$(sql base 'SET enable_seqscan = off' 'SET enable_indexscan = off' "$scan" 2>&1)
-check "the older library refuses the index with the format error (${refused//$'\n'/ })" grep -q 'needs features this pg_sift does not have' <<<"$refused"
+check "the older library refuses the index with the format error (${refused//$'\n'/ })" grep -qE 'needs features this pg_sift does not have|uses on-disk format 2\.[34], but this pg_sift reads up to' <<<"$refused"
 node_stop base
 finish

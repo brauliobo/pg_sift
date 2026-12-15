@@ -37,7 +37,7 @@ AS 'pg_sift', 'sift_test_f2_row_pack_policy' LANGUAGE C STRICT;
 -- =====================================================================
 -- 1. Ordinary build: 64 KiB blocked SEC_PREAGG + bounded selective read
 -- =====================================================================
-SET sift.test_limits = 'f2_granule_rows=128';
+SET sift.test_limits = 'f2_granule_rows=64';
 
 CREATE TABLE f24_ord (
     id int NOT NULL,

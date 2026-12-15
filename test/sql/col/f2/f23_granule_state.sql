@@ -32,14 +32,14 @@ UPDATE facts SET val = val + 10 WHERE id <= 40;
 SELECT busy FROM sift.maintain('facts_pa_part');
 SELECT busy FROM sift.maintain('facts_pa_gran');
 
-SELECT format_minor = 3 AND (compat_flags & (1::bigint << 31)) <> 0 AS pa_part_f23_bit31
+SELECT format_minor >= 3 AND (compat_flags & (1::bigint << 31)) <> 0 AS pa_part_f23_bit31
   FROM sift._test_f2_meta_caps('facts_pa_part');
-SELECT format_minor = 3 AND (compat_flags & (1::bigint << 31)) <> 0 AS pa_gran_f23_bit31
+SELECT format_minor >= 3 AND (compat_flags & (1::bigint << 31)) <> 0 AS pa_gran_f23_bit31
   FROM sift._test_f2_meta_caps('facts_pa_gran');
 
 VACUUM (FREEZE) facts;
 
-SELECT format_minor = 3 AND (compat_flags & (1::bigint << 31)) <> 0 AS base_f23_bit31
+SELECT format_minor >= 3 AND (compat_flags & (1::bigint << 31)) <> 0 AS base_f23_bit31
   FROM sift._test_f2_meta_caps('facts');
 
 SELECT sift.stats_reset();

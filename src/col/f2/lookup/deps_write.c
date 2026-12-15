@@ -8,6 +8,7 @@
 #include "col/f2/lookup/deps.h"
 #include "col/f2/rdep.h"
 #include "col/f2/part/tags.h"
+#include "core/phase.h"
 #include "core/span.h"
 #include "core/spool.h"
 
@@ -127,6 +128,7 @@ sift_deps_writer_copy_slot(SiftLookupDepsWriter *w, uint32 dst_g,
 
 	if (w == NULL || dst_g >= w->ngranules)
 		return true;
+	sift_phase_visit(sift_resource_id(col_lookup_deps_v2, deps_copy_slot_visits, count));
 	if (!sift_derived_list_granule_dependent(src, src_g))
 	{
 		w->slots[dst_g] = (SiftLookupDepsSlot) {.flags = SIFT_LDEP_SLOT_BYPASS};
@@ -298,6 +300,7 @@ sift_deps_writer_finish(SiftLookupDepsWriter *w, uint32 ng, SiftRdepBuilder *rde
 		*has_refs_out = false;
 	if (w == NULL || ng == 0)
 		return;
+	sift_phase_visit(sift_resource_id(col_lookup_deps_v2, deps_sec_serialize_visits, count));
 	data_bytes = sift_spool_len(w->spool);
 	if (rdep != NULL)
 		rdep_buf = sift_rdep_builder_finish(rdep, ng, &rdep_len);

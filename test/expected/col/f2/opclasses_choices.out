@@ -166,7 +166,7 @@ FROM sift.maintain('ocf_col');
 SELECT * FROM oc_report('ocf_col') \g (format=unaligned)
 what|answer
 choices|auto 0 slug
-choice rows|address_index,compression_tier,dictionaries,encoding,key_order,l0_slab,layout,zone_maps
+choice rows|address_index,column_stats,compression_tier,dictionaries,encoding,key_order,l0_slab,layout,zone_maps
 sections sum|true
 breakdown sum|true
 (4 rows)
@@ -240,12 +240,13 @@ SELECT choice FROM sift.index_choices('oct') ORDER BY choice;
       choice      
 ------------------
  address_index
+ column_stats
  compression_tier
  l0_slab
  layout
  preaggregates
  zone_maps
-(6 rows)
+(7 rows)
 
 SELECT * FROM oc_report('oct') WHERE what LIKE '% sum';
      what      | answer 

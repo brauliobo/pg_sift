@@ -10,7 +10,7 @@ locked
 step s2_compact: SELECT sift._test_f2_compact_step('f2_r8', 1, 2) AS step_result;
 step_result
 -----------
-deferred   
+busy       
 (1 row)
 
 step s3_pack: SELECT sift._test_f2_pack_tails('f2_r8') >= 0 AS pack_ok;

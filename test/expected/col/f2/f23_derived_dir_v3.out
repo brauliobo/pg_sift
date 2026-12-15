@@ -1,5 +1,5 @@
 \set ECHO none
-v3_caps|2|3|t|t
+v3_caps|2|4|t|t
 compat_refusal|t
 level1_lookup|t|t|t|t|t|t
 level2_lookup|t|t|t|t|t|t|t

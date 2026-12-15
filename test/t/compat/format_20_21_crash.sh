@@ -52,22 +52,23 @@ digest_sql="SELECT
 	) sc)"
 d0=$(sql f21c "$digest_sql")
 
-# Restart under default sift.format_version = '2.3'
+# Restart under default sift.format_version = '2.4'
 sed -i.bak "/sift\.format_version/d" "$(dir f21c)/data/postgresql.conf"
 rm -f "$(dir f21c)/data/postgresql.conf.bak"
 node_stop f21c || bail "stop failed"
-node_start f21c || bail "restart under 2.3 failed"
+node_start f21c || bail "restart under 2.4 failed"
 
 plan 22
-check "server defaults to sift.format_version = 2.3" test "$(sql f21c "SHOW sift.format_version")" == "2.3"
+check "server defaults to sift.format_version = 2.4" test "$(sql f21c "SHOW sift.format_version")" == "2.4"
 check "2.0 sift_col reopens at 2.0" test "$(sql f21c "SELECT major || '.' || minor FROM sift.index_format('facts_col')")" == "2.0"
 check "2.0 scoped sift_col reopens at 2.0" test "$(sql f21c "SELECT major || '.' || minor FROM sift.index_format('scoped_facts_col')")" == "2.0"
 check "2.0 sift_table reopens at 2.0" test "$(sql f21c "SELECT major || '.' || minor FROM sift.index_format('items')")" == "2.0"
-check "2.0 BM25 stays <= 9 after restart under 2.3" test "$(sql f21c "SELECT max(format) <= 9 FROM sift._test_segment_formats('docs_bm25') WHERE kind = 'immutable'")" == "t"
-check "digests match after restart under 2.3" test "$(sql f21c "$digest_sql")" == "$d0"
+check "2.0 BM25 stays <= 9 after restart under 2.4" test "$(sql f21c "SELECT max(format) <= 9 FROM sift._test_segment_formats('docs_bm25') WHERE kind = 'immutable'")" == "t"
+check "digests match after restart under 2.4" test "$(sql f21c "$digest_sql")" == "$d0"
 
-# Upgrade in place to 2.1 (and BM25 1.9 -> 1.10) and add mixed 2.0/2.1 parts + 1.9/1.10 BM25 segments
+# Upgrade in place to 2.1 (and BM25 1.9 -> 1.11) and add mixed 2.0/2.1 parts + 1.9/1.11 BM25 segments
 sql f21c \
+	"SET sift.format_version = '2.1'" \
 	"SELECT sift._test_f2_upgrade_format('facts_col', 1, 0)" \
 	"SELECT sift._test_f2_upgrade_format('scoped_facts_col', 1, 0)" \
 	"SELECT sift._test_f2_upgrade_format('items', 1, 0)" \
@@ -80,6 +81,7 @@ sql f21c \
 	"INSERT INTO docs SELECT i, 'columnar search f21 doc' || (i % 20) FROM generate_series(201, 350) i" \
 	"SELECT sift.promote('docs_bm25')" \
 	"INSERT INTO docs SELECT i, 'columnar search wbuf doc' || (i % 10) FROM generate_series(351, 380) i" \
+	"RESET sift.format_version" \
 	"CREATE FUNCTION _part_dyn_inspect(rel regclass, probe_key text, probe_lo int8, probe_hi int8, probe_val int8, probe_str text) RETURNS TABLE(n_dyn_parts int4, total_rows int4, max_subcols int4, max_distinct_keys int4, mixed_subcols int4, blob_values int4, subcol_bytes int8, residual_bytes int8, zone_pruned int4, skip_i64_pruned int4, skip_str_pruned int4, recon_ok bool) AS 'pg_sift', 'sift_test_part_dyn_inspect' LANGUAGE C STRICT" \
 	"SET sift.test_limits = 'f2_granule_rows=256'; CREATE TABLE facts_dyn (id int PRIMARY KEY, metrics jsonb NOT NULL) USING sift_table WITH (autovacuum_enabled = false); INSERT INTO facts_dyn SELECT i, jsonb_build_object('score', CASE WHEN i <= 512 AND i % 17 = 0 THEN to_jsonb('mixed_' || i) WHEN i <= 512 AND i % 29 = 0 THEN to_jsonb(true) ELSE to_jsonb(i * 10) END, 'tag', CASE WHEN i % 11 = 0 THEN to_jsonb(i) ELSE to_jsonb('cat_' || (i % 8)) END, 'blob', CASE WHEN i <= 600 AND i % 60 = 0 THEN to_jsonb(repeat('Z', 6144)) ELSE to_jsonb('s' || i) END, 'k_' || ((i * 7) % 1000), i) FROM generate_series(1, 2048) i; SELECT sift.promote('facts_dyn'); RESET sift.test_limits;" \
 	"INSERT INTO facts_dyn SELECT i, jsonb_build_object('score', i * 10, 'tag', 'cat_' || (i % 8), 'blob', CASE WHEN i % 40 = 0 THEN repeat('W', 6144) ELSE 'l0_' || i END, 'l0_only', true) FROM generate_series(2049, 2148) i" \
@@ -111,8 +113,8 @@ dyn_d1=$(sql f21c "$dyn_digest_sql")
 d1=$(sql f21c "$digest_sql")
 check "facts_col holds mixed 2.0 + 2.1 parts before crash" test "$(sql f21c "SELECT (count(*) FILTER (WHERE hdr_version = 1) > 0 AND count(*) FILTER (WHERE hdr_version = 2) > 0) FROM sift._test_f2_part_versions('facts_col')")" == "t"
 check "items holds mixed 2.0 + 2.1 parts before crash" test "$(sql f21c "SELECT (count(*) FILTER (WHERE hdr_version = 1) > 0 AND count(*) FILTER (WHERE hdr_version = 2) > 0) FROM sift._test_f2_part_versions('items')")" == "t"
-check "docs_bm25 holds mixed 1.9 + 1.10 immutable segments before crash" test "$(sql f21c "SELECT (count(*) FILTER (WHERE format <= 9) > 0 AND count(*) FILTER (WHERE format = 10) > 0) FROM sift._test_segment_formats('docs_bm25') WHERE kind = 'immutable'")" == "t"
-check "facts_dyn holds Format 2.3 SEC_DYN_JSONB parts before crash" test "$(sql f21c "SELECT count(*) FILTER (WHERE hdr_version = 3 AND (fmt21_flags & 2) = 2) > 0 FROM sift._test_f2_part_versions('facts_dyn')")" == "t"
+check "docs_bm25 holds mixed 1.9 + 1.11 immutable segments before crash" test "$(sql f21c "SELECT (count(*) FILTER (WHERE format <= 9) > 0 AND count(*) FILTER (WHERE format >= 10) > 0) FROM sift._test_segment_formats('docs_bm25') WHERE kind = 'immutable'")" == "t"
+check "facts_dyn holds Format 2.4 SEC_DYN_JSONB parts before crash" test "$(sql f21c "SELECT count(*) FILTER (WHERE hdr_version >= 3 AND (fmt21_flags & 2) = 2) > 0 FROM sift._test_f2_part_versions('facts_dyn')")" == "t"
 
 # Crash immediately and verify WAL recovery preserves format 2.1 + mixed parts/segments + SEC_DYN_JSONB + L0/pend_del
 pg_ctl -D "$(dir f21c)/data" -m immediate stop >/dev/null 2>&1 || bail "immediate stop failed"
@@ -121,7 +123,7 @@ node_start f21c || bail "recovery start failed"
 check "facts_col stays 2.1 after crash recovery" test "$(sql f21c "SELECT major || '.' || minor FROM sift.index_format('facts_col')")" == "2.1"
 check "scoped_facts_col stays 2.1 after crash recovery" test "$(sql f21c "SELECT major || '.' || minor FROM sift.index_format('scoped_facts_col')")" == "2.1"
 check "facts_col keeps mixed 2.0 + 2.1 parts after crash recovery" test "$(sql f21c "SELECT (count(*) FILTER (WHERE hdr_version = 1) > 0 AND count(*) FILTER (WHERE hdr_version = 2) > 0) FROM sift._test_f2_part_versions('facts_col')")" == "t"
-check "docs_bm25 keeps mixed 1.9 + 1.10 immutable segments after crash recovery" test "$(sql f21c "SELECT (count(*) FILTER (WHERE format <= 9) > 0 AND count(*) FILTER (WHERE format = 10) > 0) FROM sift._test_segment_formats('docs_bm25') WHERE kind = 'immutable'")" == "t"
+check "docs_bm25 keeps mixed 1.9 + 1.11 immutable segments after crash recovery" test "$(sql f21c "SELECT (count(*) FILTER (WHERE format <= 9) > 0 AND count(*) FILTER (WHERE format >= 10) > 0) FROM sift._test_segment_formats('docs_bm25') WHERE kind = 'immutable'")" == "t"
 check "digests match after crash recovery" test "$(sql f21c "$digest_sql")" == "$d1"
 check "scoped_facts matches heap oracle after crash recovery" test "$(sql f21c "SET sift.enable_agg = off" "$digest_sql")" == "$d1"
 check "facts_dyn exact JSONB reconstruction matches pre-crash digest" test "$(sql f21c "$dyn_digest_sql")" == "$dyn_d1"
