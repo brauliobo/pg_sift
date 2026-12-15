@@ -523,7 +523,7 @@ $q$);
 SELECT count(*) = 0 AS mp_col_check_clean FROM sift.check('facts_10c2_mp_col', true);
 SELECT count(*) = 0 AS mp_not_quarantined FROM sift.quarantine WHERE index = 'facts_10c2_mp_col'::regclass;
 
--- Shifted-month guard parity: whole-month NULL interval + non-whole-month (INTERVAL '1 day') fallback
+-- Shifted-month guard parity: day shift (INTERVAL '1 day', iv.time = 0) + NULL interval bind with exact PG parity
 SELECT * FROM c10c2_check('T2i_shift_day_fallback_and_null_iv', $q$
 WITH periods(period, rng, iv) AS (
     VALUES ('day_shift', daterange('2025-07-01', '2026-06-30', '[]'), INTERVAL '1 day'),

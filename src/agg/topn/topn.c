@@ -485,6 +485,8 @@ index_total(TopNPlan *p, double k, double page)
 				scan;
 
 	const bool	has_param = p->quals != NIL && agg_node_has_param((const Node *) p->quals);
+	const SiftStoreOps *ops = sift_store_ops_for_oid(p->spec.indexoid, p->spec.is_table);
+	const bool	defers_secondary = !p->spec.is_table && ops != NULL && strcmp(ops->name, "f2") == 0;
 	const double prune = has_param ?
 		sift_agg_clause_prune(p->root, p->rel->baserestrictinfo,
 			p->spec.is_table ? sift_agg_table_lead(p->spec.indexoid) : sift_agg_lead_heap_att(p->src->ix)) : 1.0;
@@ -496,7 +498,7 @@ index_total(TopNPlan *p, double k, double page)
 	if (!p->spec.is_table && !p->spec.with_ties && !ordered && sift_agg_gpu_topn_forced(&p->spec))
 		return open + cpu_tuple_cost * k;
 	return open + (scan - open) * read / Max(p->rel->tuples, 1.0) + (cpu_tuple_cost + sift_agg_fetch_cost(p->spec.is_table)) * k +
-		cpu_operator_cost * read * prune * ((has_param ? 1 : p->spec.nkeys) + list_length(p->quals)) +
+		cpu_operator_cost * read * prune * ((has_param || defers_secondary ? 1 : p->spec.nkeys) + list_length(p->quals)) +
 		sift_agg_topk_offset_cost(ordered ? Min(k, p->rel->rows) : p->rel->rows, k, page);
 }
 

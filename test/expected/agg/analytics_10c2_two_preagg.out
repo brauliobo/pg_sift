@@ -566,7 +566,7 @@ SELECT count(*) = 0 AS mp_not_quarantined FROM sift.quarantine WHERE index = 'fa
  t
 (1 row)
 
--- Shifted-month guard parity: whole-month NULL interval + non-whole-month (INTERVAL '1 day') fallback
+-- Shifted-month guard parity: day shift (INTERVAL '1 day', iv.time = 0) + NULL interval bind with exact PG parity
 SELECT * FROM c10c2_check('T2i_shift_day_fallback_and_null_iv', $q$
 WITH periods(period, rng, iv) AS (
     VALUES ('day_shift', daterange('2025-07-01', '2026-06-30', '[]'), INTERVAL '1 day'),
@@ -605,7 +605,7 @@ GROUP BY d.bdate, d.period
 $q$);
              test_name              | parity_ok | two_preagg 
 ------------------------------------+-----------+------------
- T2i_shift_day_fallback_and_null_iv | t         |          0
+ T2i_shift_day_fallback_and_null_iv | t         |          2
 (1 row)
 
 -- Nondeterministic collation on rdim/lookup_dim/COUNT(DISTINCT text) must fall back cleanly to scan with exact PG parity

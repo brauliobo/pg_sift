@@ -436,11 +436,11 @@ $q$, 4);
 SELECT count(*) = 0 AS mp_check_clean FROM sift.check('facts_mp_col', true);
 SELECT NOT quarantined AS mp_not_quarantined FROM sift.status('facts_mp_col');
 
--- 7. Sub-day / mixed-day interval shift falls back cleanly to scan with exact PG parity
+-- 7. Sub-day interval shift (iv.time != 0) falls back cleanly to scan with exact PG parity
 SELECT * FROM pg_temp.r10c1_check('Trap7_subday_interval_shift', $q$
 WITH periods(period, rng, iv) AS (
     VALUES ('current', daterange('2025-07-01', '2026-06-30', '[]'), INTERVAL '0 day'),
-           ('shift',   daterange('2024-07-01', '2025-06-30', '[]'), INTERVAL '1 month 1 day')
+           ('shift',   daterange('2024-07-01', '2025-06-30', '[]'), INTERVAL '1 month 12 hours')
 )
 SELECT kv.key, p.period, ((date_trunc('month', f.event_date)::date + p.iv)::date) AS bdate,
        count(DISTINCT f.id)
