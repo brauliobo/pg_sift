@@ -319,7 +319,7 @@ test_legacy_version(uint16 version)
 	SIFT_CHECK(pp != NULL);
 	verify_decoded_part(pp, version, with_sketch, with_packed);
 
-	/* 3. sift_preagg_v2_join upgrades legacy v2/v3/v4 cleanly to widened v5/v6/v7 */
+	/* 3. sift_preagg_v2_join upgrades legacy wire 2/3/4 cleanly to widened wire 5/6/7 */
 	joined = sift_preagg_v2_join(&fake_rel, src, 1, dir, NULL, &jlen);
 	SIFT_CHECK(joined != NULL && jlen > sizeof(SiftPreaggSecHdr));
 	SIFT_CHECK(((const SiftPreaggSecHdr *) joined)->version == expected_upgraded);
@@ -381,6 +381,6 @@ main(void)
 	test_legacy_version(SIFT_PREAGG_V2_SKETCH_VERSION);
 	test_legacy_version(SIFT_PREAGG_V2_PACKED_VERSION);
 	test_negative_guards();
-	printf("preagg wire_compat: v2/v3/v4 legacy decode, check_aux, join upgrade to v5/v6/v7, negative guards\n");
+	printf("preagg wire_compat: wire 2/3/4 legacy decode, check_aux, join upgrade to wire 5/6/7, negative guards\n");
 	return sift_check_summary();
 }

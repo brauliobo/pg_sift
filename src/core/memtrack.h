@@ -77,12 +77,6 @@ extern Size sift_mem_par_budget(SiftBudgetClass cls, int nparticipants, int nope
 extern Size sift_mem_budget_bytes(SiftBudgetClass cls, int nparticipants, int noperators);
 
 static inline Size
-sift_mem_single_alloc_cap(Size budget)
-{
-	return Min(budget, (Size) MaxAllocSize);
-}
-
-static inline Size
 sift_mem_pool_cap(Size budget, uint32 nshares)
 {
 	const Size	share = budget / Max(nshares, 1U);
@@ -104,11 +98,6 @@ extern void sift_mem_end(SiftMemTracker *t);
 extern Size sift_mem_used(SiftMemTracker *t);
 extern SiftMemPressure sift_mem_shared_pressure(const SiftMemTracker *t);
 extern SiftMemPressure sift_mem_pressure(SiftMemTracker *t, bool exact);
-static inline bool
-sift_mem_should_spill(SiftMemTracker *t, bool exact)
-{
-	return sift_mem_pressure(t, exact) != SIFT_MEM_OK;
-}
 extern bool sift_mem_would_exceed(SiftMemTracker *t, Size extra);
 /* the kB of a tuplesort that wants want_kb: all of it while sift.max_server_memory_usage has room, else the least a tuplesort takes, spilling to disk */
 extern int	sift_mem_sort_kb(int want_kb);

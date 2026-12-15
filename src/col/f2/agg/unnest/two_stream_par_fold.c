@@ -68,21 +68,84 @@ words_equal(const int64 *a, const int64 *b, uint32 compare)
 	return true;
 }
 
+static uint32
+par_arm_cap(uint64 budget, int narms, size_t cell_sz, uint32 max_cap)
+{
+	const uint64 per_arm = budget / (uint64) Max(narms, 1);
+	const uint64 unit = (uint64) cell_sz + 2 * sizeof(uint32);
+	uint32		cap = STREAM_INIT_CELLS;
+
+	while (cap * 2 <= max_cap && (uint64) (cap * 2) * unit <= per_arm)
+		cap *= 2;
+	return cap;
+}
+
+static void
+par_arm_alloc(void **cells, uint32 **ht, uint32 *cap_out, uint32 *ht_mask_out,
+			  uint64 *bytes_io, uint32 cap, size_t cell_sz)
+{
+	const uint32 ht_cap = cap * 2;
+
+	*cells = palloc((Size) cap * cell_sz);
+	*ht = palloc0((Size) ht_cap * sizeof(uint32));
+	*cap_out = cap;
+	*ht_mask_out = ht_cap - 1;
+	*bytes_io += (Size) cap * cell_sz + (Size) ht_cap * sizeof(uint32);
+}
+
+static uint32
+extract_row_take(const StreamPar *p, const StreamParBatch *b, uint16 row, double *score)
+{
+	uint32		take = 0;
+
+	for (int j = 0; j < p->spec->naggs; j++)
+		if (((b->keep[j][row >> 6] >> (row & 63)) & 1) &&
+			(b->args[j] == NULL || sift_vec_valid_at(b->args[j], row)))
+		{
+			take |= UINT32_C(1) << j;
+			if ((p->averages >> j) & 1)
+				score[j] = ((const double *) b->args[j]->data)[row];
+		}
+	return take;
+}
+
+static bool
+accumulate_take(const StreamPar *p, AggAcc *acc, uint32 take, const double *score)
+{
+	for (uint32 m = take; m != 0; m &= m - 1)
+	{
+		const int	j = __builtin_ctz(m);
+		const bool	avg = (p->averages >> j) & 1;
+
+		if (!sift_two_stream_accumulate(&acc[j], avg, avg ? score[j] : 0, p->max_rows))
+			return false;
+	}
+	return true;
+}
+
+static bool
+combine_all_accs(const StreamPar *p, AggAcc *dst, const AggAcc *src)
+{
+	for (int j = 0; j < p->spec->naggs; j++)
+		if (!sift_two_stream_combine(&dst[j], &src[j], (p->averages >> j) & 1, p->max_rows))
+			return false;
+	return true;
+}
+
 void
 sift_two_stream_par_worker_init(StreamParWorker *w, int narms, uint64 budget)
 {
+	const uint32 cap = par_arm_cap(budget, narms, sizeof(StreamParCell), 512);
+
 	memset(w, 0, sizeof(*w));
 	w->budget = budget;
 	for (int a = 0; a < narms; a++)
 	{
-		const size_t bytes = (size_t) STREAM_INIT_CELLS * sizeof(StreamParCell);
+		void	   *cells;
 
-		w->arm[a].cells = malloc(bytes);
-		if (w->arm[a].cells != NULL)
-		{
-			w->arm[a].cap = STREAM_INIT_CELLS;
-			w->bytes += bytes;
-		}
+		par_arm_alloc(&cells, &w->arm[a].ht, &w->arm[a].cap, &w->arm[a].ht_mask,
+					  &w->bytes, cap, sizeof(StreamParCell));
+		w->arm[a].cells = cells;
 	}
 }
 
@@ -91,144 +154,177 @@ sift_two_stream_par_worker_free(StreamParWorker *w, int narms)
 {
 	for (int a = 0; a < narms; a++)
 	{
-		free(w->arm[a].cells);
-		free(w->arm[a].ht);
 		w->arm[a].cells = NULL;
 		w->arm[a].ht = NULL;
 	}
 }
 
-static bool
-worker_rehash(const StreamPar *p, const StreamParBatch *b, StreamParWorker *w, StreamParArmCells *ac, uint32 new_cap)
+static inline AggAcc *
+par_cell_match(const StreamPar *p, const StreamParBatch *b, StreamParWorker *w, StreamParCont *cont,
+			   int a, uint32 idx, uint16 row, const int64 *key, uint32 valid, uint32 compare)
 {
-	const size_t old_bytes = ac->ht != NULL ? (size_t) (ac->ht_mask + 1) * sizeof(uint32) : 0;
-	const size_t new_bytes = (size_t) new_cap * sizeof(uint32);
-	const int	id_slot = p->plan->base->id;
-	uint32	   *ht;
-
-	if (w->bytes - old_bytes + new_bytes > w->budget)
-		return false;
-	ht = calloc(new_cap, sizeof(uint32));
-	if (ht == NULL)
-		return false;
-	free(ac->ht);
-	ac->ht = ht;
-	ac->ht_mask = new_cap - 1;
-	ac->ht_dirty = true;
-	w->bytes = w->bytes - old_bytes + new_bytes;
-	for (uint32 j = 0; j < ac->count; j++)
+	if (cont != NULL)
 	{
-		const StreamParCell *c = &ac->cells[j];
-		const uint32 cmp = c->valid & ~(UINT32_C(1) << id_slot);
-		uint32		s = (uint32) hash_row_key(p, b, c->valid, cmp, c->row) & ac->ht_mask;
+		StreamParContCell *c = &cont->arm[a].cells[idx];
 
-		while (ht[s] != 0)
-			s = (s + 1) & ac->ht_mask;
-		ht[s] = j + 1;
-	}
-	return true;
-}
-
-static StreamParCell *
-worker_find_cell(const StreamPar *p, const StreamParBatch *b, StreamParWorker *w, StreamParArmCells *ac, uint16 row, uint32 valid)
-{
-	const int	id_slot = p->plan->base->id;
-	const uint32 compare = valid & ~(UINT32_C(1) << id_slot);
-	uint32		slot = 0;
-
-	if (ac->cells == NULL)
-		return NULL;
-	if (ac->count < STREAM_HASH_MIN && !ac->ht_dirty)
-	{
-		for (uint32 j = 0; j < ac->count; j++)
-			if (ac->cells[j].valid == valid && keys_equal(p, b, compare, row, ac->cells[j].row))
-				return &ac->cells[j];
+		return c->valid == valid && words_equal(c->key, key, compare) ? c->acc : NULL;
 	}
 	else
 	{
-		if (!ac->ht_dirty)
-		{
-			if (ac->ht == NULL)
-			{
-				if (!worker_rehash(p, b, w, ac, Max(ac->cap * 2, STREAM_PAR_HT_INIT)))
-					return NULL;
-			}
-			else
-			{
-				ac->ht_dirty = true;
-				for (uint32 j = 0; j < ac->count; j++)
-				{
-					const StreamParCell *c = &ac->cells[j];
-					const uint32 cmp = c->valid & ~(UINT32_C(1) << id_slot);
-					uint32		s = (uint32) hash_row_key(p, b, c->valid, cmp, c->row) & ac->ht_mask;
+		StreamParCell *c = &w->arm[a].cells[idx];
 
-					while (ac->ht[s] != 0)
-						s = (s + 1) & ac->ht_mask;
-					ac->ht[s] = j + 1;
-				}
+		return c->valid == valid && keys_equal(p, b, compare, row, c->row) ? c->acc : NULL;
+	}
+}
+
+static AggAcc *
+par_find_cell(const StreamPar *p, const StreamParBatch *b, StreamParWorker *w, StreamParCont *cont,
+			  int a, uint16 row, const int64 *key, uint32 valid)
+{
+	const bool	is_cont = cont != NULL;
+	const int	id_slot = p->plan->base->id;
+	const uint32 compare = valid & ~(UINT32_C(1) << id_slot);
+	uint32	   *ht = is_cont ? cont->arm[a].ht : w->arm[a].ht;
+	uint32		ht_mask = is_cont ? cont->arm[a].ht_mask : w->arm[a].ht_mask;
+	uint32	   *count = is_cont ? &cont->arm[a].count : &w->arm[a].count;
+	const uint32 cap = is_cont ? cont->arm[a].cap : w->arm[a].cap;
+	bool	   *ht_dirty = is_cont ? &cont->arm[a].ht_dirty : &w->arm[a].ht_dirty;
+	uint32		slot = 0;
+
+	if ((is_cont ? (void *) cont->arm[a].cells : (void *) w->arm[a].cells) == NULL)
+		return NULL;
+	if (*count < STREAM_HASH_MIN && !*ht_dirty)
+	{
+		for (uint32 j = 0; j < *count; j++)
+		{
+			AggAcc	   *acc = par_cell_match(p, b, w, cont, a, j, row, key, valid, compare);
+
+			if (acc != NULL)
+				return acc;
+		}
+	}
+	else
+	{
+		if (!*ht_dirty)
+		{
+			*ht_dirty = true;
+			for (uint32 j = 0; j < *count; j++)
+			{
+				const uint32 cv = is_cont ? cont->arm[a].cells[j].valid : w->arm[a].cells[j].valid;
+				const uint32 cmp = cv & ~(UINT32_C(1) << id_slot);
+				const uint64 h = is_cont
+					? hash_words_key(cont->arm[a].cells[j].key, cv, cmp)
+					: hash_row_key(p, b, cv, cmp, w->arm[a].cells[j].row);
+
+				sift_two_stream_ht_put(ht, ht_mask, h, j);
 			}
 		}
-		slot = (uint32) hash_row_key(p, b, valid, compare, row) & ac->ht_mask;
-		while (ac->ht[slot] != 0)
+		slot = (uint32) (is_cont ? hash_words_key(key, valid, compare) : hash_row_key(p, b, valid, compare, row)) & ht_mask;
+		while (ht[slot] != 0)
 		{
-			StreamParCell *c = &ac->cells[ac->ht[slot] - 1];
+			AggAcc	   *acc = par_cell_match(p, b, w, cont, a, ht[slot] - 1, row, key, valid, compare);
 
-			if (c->valid == valid && keys_equal(p, b, compare, row, c->row))
-				return c;
-			slot = (slot + 1) & ac->ht_mask;
+			if (acc != NULL)
+				return acc;
+			slot = (slot + 1) & ht_mask;
 		}
 	}
-	if (ac->count == ac->cap)
+	if (*count == cap)
+		return NULL;
 	{
-		const uint32 new_cap = ac->cap * 2;
-		const size_t old_bytes = (size_t) ac->cap * sizeof(StreamParCell);
-		const size_t new_bytes = (size_t) new_cap * sizeof(StreamParCell);
-		StreamParCell *grown;
+		const uint32 idx = (*count)++;
+		AggAcc	   *acc;
 
-		if (w->bytes - old_bytes + new_bytes > w->budget)
-			return NULL;
-		grown = realloc(ac->cells, new_bytes);
-		if (grown == NULL)
-			return NULL;
-		ac->cells = grown;
-		ac->cap = new_cap;
-		w->bytes = w->bytes - old_bytes + new_bytes;
-	}
-	if (ac->ht_dirty && (ac->count + 1) * 2 > ac->ht_mask + 1)
-	{
-		if (!worker_rehash(p, b, w, ac, (ac->ht_mask + 1) * 2))
-			return NULL;
-		slot = (uint32) hash_row_key(p, b, valid, compare, row) & ac->ht_mask;
-		while (ac->ht[slot] != 0)
-			slot = (slot + 1) & ac->ht_mask;
-	}
-	{
-		const uint32 idx = ac->count++;
-		StreamParCell *cell = &ac->cells[idx];
+		if (is_cont)
+		{
+			StreamParContCell *cell = &cont->arm[a].cells[idx];
 
-		cell->valid = valid;
-		cell->row = row;
-		memset(cell->acc, 0, p->spec->naggs * sizeof(*cell->acc));
-		if (ac->ht_dirty)
-			ac->ht[slot] = idx + 1;
-		return cell;
+			cell->valid = valid;
+			for (uint32 m = valid; m != 0; m &= m - 1)
+			{
+				const int	k = __builtin_ctz(m);
+
+				cell->key[k] = key[k];
+			}
+			acc = cell->acc;
+		}
+		else
+		{
+			StreamParCell *cell = &w->arm[a].cells[idx];
+
+			cell->valid = valid;
+			cell->row = row;
+			acc = cell->acc;
+		}
+		memset(acc, 0, p->spec->naggs * sizeof(*acc));
+		if (*ht_dirty)
+			ht[slot] = idx + 1;
+		return acc;
 	}
+}
+
+static int
+par_fold_roots(const StreamPar *p, const StreamParBatch *b, StreamParWorker *w, StreamParCont *cont,
+			   uint16 row, const int64 *key, uint32 valid, uint32 take, const double *score)
+{
+	const StreamPlan *plan = p->plan;
+
+	for (int ri = 0; ri < plan->nroots; ri++)
+	{
+		const int	a = plan->roots[ri];
+		const StreamArm *arm = &plan->arm[a];
+		AggAcc	   *acc;
+
+		if ((valid & arm->notnull) != arm->notnull)
+			continue;
+		acc = par_find_cell(p, b, w, cont, a, row, key, valid & arm->key_mask);
+		if (acc == NULL)
+			return 0;
+		if (!accumulate_take(p, acc, take, score))
+			return -1;
+	}
+	return 1;
+}
+
+static int
+par_rollup_children(const StreamPar *p, const StreamParBatch *b, StreamParWorker *w, StreamParCont *cont)
+{
+	const StreamPlan *plan = p->plan;
+	const bool	is_cont = cont != NULL;
+
+	for (int ci = 0; ci < plan->nchildren; ci++)
+	{
+		const int	a = plan->children[ci];
+		const StreamArm *arm = &plan->arm[a];
+		const int	par = plan->rollup_parent[a];
+		const uint32 pcnt = is_cont ? cont->arm[par].count : w->arm[par].count;
+
+		for (uint32 c = 0; c < pcnt; c++)
+		{
+			const uint32 sv = is_cont ? cont->arm[par].cells[c].valid : w->arm[par].cells[c].valid;
+			const AggAcc *sacc = is_cont ? cont->arm[par].cells[c].acc : w->arm[par].cells[c].acc;
+			AggAcc	   *dst;
+
+			if ((sv & arm->notnull) != arm->notnull)
+				continue;
+			dst = par_find_cell(p, b, w, cont, a,
+								is_cont ? 0 : w->arm[par].cells[c].row,
+								is_cont ? cont->arm[par].cells[c].key : NULL,
+								sv & arm->key_mask);
+			if (dst == NULL)
+				return 0;
+			if (!combine_all_accs(p, dst, sacc))
+				return -1;
+		}
+	}
+	return 1;
 }
 
 static void
 worker_reset_arms(StreamParWorker *w, int narms)
 {
 	for (int a = 0; a < narms; a++)
-	{
-		StreamParArmCells *ac = &w->arm[a];
-
-		ac->count = 0;
-		if (ac->ht_dirty)
-		{
-			memset(ac->ht, 0, (size_t) (ac->ht_mask + 1) * sizeof(uint32));
-			ac->ht_dirty = false;
-		}
-	}
+		sift_two_stream_ht_reset(w->arm[a].ht, w->arm[a].ht_mask, &w->arm[a].count, &w->arm[a].ht_dirty);
 }
 
 static void
@@ -270,72 +366,14 @@ fold_fact(const StreamPar *p, StreamParBatch *b, StreamParWorker *w, uint16 f)
 
 		for (int k = 0; k < p->spec->nkeys; k++)
 			valid |= (uint32) sift_vec_valid_at(b->keys[k], row) << k;
-		for (int j = 0; j < p->spec->naggs; j++)
-			if (((b->keep[j][row >> 6] >> (row & 63)) & 1) &&
-				(b->args[j] == NULL || sift_vec_valid_at(b->args[j], row)))
-			{
-				take |= UINT32_C(1) << j;
-				if ((p->averages >> j) & 1)
-					score[j] = ((const double *) b->args[j]->data)[row];
-			}
-		for (int ri = 0; ri < plan->nroots; ri++)
-		{
-			const int	a = plan->roots[ri];
-			const StreamArm *arm = &plan->arm[a];
-
-			if ((valid & arm->notnull) != arm->notnull)
-				continue;
-			StreamParCell *cell = worker_find_cell(p, b, w, &w->arm[a], row, valid & arm->key_mask);
-
-			if (cell == NULL)
-			{
-				rc = 0;
-				goto done;
-			}
-			for (uint32 m = take; m != 0; m &= m - 1)
-			{
-				const int	j = __builtin_ctz(m);
-				const bool	avg = (p->averages >> j) & 1;
-
-				if (!sift_two_stream_accumulate(&cell->acc[j], avg, avg ? score[j] : 0, p->max_rows))
-				{
-					rc = -1;
-					goto done;
-				}
-			}
-		}
+		take = extract_row_take(p, b, row, score);
+		rc = par_fold_roots(p, b, w, NULL, row, NULL, valid, take, score);
+		if (rc <= 0)
+			goto done;
 	}
-	for (int ci = 0; ci < plan->nchildren; ci++)
-	{
-		const int	a = plan->children[ci];
-		const StreamArm *arm = &plan->arm[a];
-		const StreamParArmCells *pa = &w->arm[plan->rollup_parent[a]];
-
-		for (uint32 c = 0; c < pa->count; c++)
-		{
-			const StreamParCell *src = &pa->cells[c];
-
-			if ((src->valid & arm->notnull) != arm->notnull)
-				continue;
-			StreamParCell *dst = worker_find_cell(p, b, w, &w->arm[a], src->row, src->valid & arm->key_mask);
-
-			if (dst == NULL)
-			{
-				rc = 0;
-				goto done;
-			}
-			for (int j = 0; j < p->spec->naggs; j++)
-			{
-				const bool	avg = (p->averages >> j) & 1;
-
-				if (!sift_two_stream_combine(&dst->acc[j], &src->acc[j], avg, p->max_rows))
-				{
-					rc = -1;
-					goto done;
-				}
-			}
-		}
-	}
+	rc = par_rollup_children(p, b, w, NULL);
+	if (rc <= 0)
+		goto done;
 	{
 		uint32		total_cells = 0;
 
@@ -370,20 +408,19 @@ done:
 void
 sift_two_stream_par_cont_init(StreamParCont *c, int narms, uint64 budget)
 {
+	const uint32 cap = par_arm_cap(budget, narms, sizeof(StreamParContCell), 1024);
+
 	memset(c, 0, sizeof(*c));
 	pthread_mutex_init(&c->mu, NULL);
 	pthread_cond_init(&c->cv, NULL);
 	c->budget = budget;
 	for (int a = 0; a < narms; a++)
 	{
-		const size_t bytes = (size_t) STREAM_INIT_CELLS * sizeof(StreamParContCell);
+		void	   *cells;
 
-		c->arm[a].cells = malloc(bytes);
-		if (c->arm[a].cells != NULL)
-		{
-			c->arm[a].cap = STREAM_INIT_CELLS;
-			c->bytes += bytes;
-		}
+		par_arm_alloc(&cells, &c->arm[a].ht, &c->arm[a].cap, &c->arm[a].ht_mask,
+					  &c->bytes, cap, sizeof(StreamParContCell));
+		c->arm[a].cells = cells;
 	}
 }
 
@@ -392,8 +429,6 @@ sift_two_stream_par_cont_free(StreamParCont *c, int narms)
 {
 	for (int a = 0; a < narms; a++)
 	{
-		free(c->arm[a].cells);
-		free(c->arm[a].ht);
 		c->arm[a].cells = NULL;
 		c->arm[a].ht = NULL;
 	}
@@ -401,142 +436,11 @@ sift_two_stream_par_cont_free(StreamParCont *c, int narms)
 	pthread_mutex_destroy(&c->mu);
 }
 
-static bool
-cont_rehash(const StreamPar *p, StreamParCont *cont, StreamParContArm *ac, uint32 new_cap)
-{
-	const size_t old_bytes = ac->ht != NULL ? (size_t) (ac->ht_mask + 1) * sizeof(uint32) : 0;
-	const size_t new_bytes = (size_t) new_cap * sizeof(uint32);
-	const int	id_slot = p->plan->base->id;
-	uint32	   *ht;
-
-	if (cont->bytes - old_bytes + new_bytes > cont->budget)
-		return false;
-	ht = calloc(new_cap, sizeof(uint32));
-	if (ht == NULL)
-		return false;
-	free(ac->ht);
-	ac->ht = ht;
-	ac->ht_mask = new_cap - 1;
-	ac->ht_dirty = true;
-	cont->bytes = cont->bytes - old_bytes + new_bytes;
-	for (uint32 j = 0; j < ac->count; j++)
-	{
-		const StreamParContCell *c = &ac->cells[j];
-		const uint32 cmp = c->valid & ~(UINT32_C(1) << id_slot);
-		uint32		s = (uint32) hash_words_key(c->key, c->valid, cmp) & ac->ht_mask;
-
-		while (ht[s] != 0)
-			s = (s + 1) & ac->ht_mask;
-		ht[s] = j + 1;
-	}
-	return true;
-}
-
-static StreamParContCell *
-cont_find_cell(const StreamPar *p, StreamParCont *cont, StreamParContArm *ac, const int64 *key, uint32 valid)
-{
-	const int	id_slot = p->plan->base->id;
-	const uint32 compare = valid & ~(UINT32_C(1) << id_slot);
-	uint32		slot = 0;
-
-	if (ac->cells == NULL)
-		return NULL;
-	if (ac->count < STREAM_HASH_MIN && !ac->ht_dirty)
-	{
-		for (uint32 j = 0; j < ac->count; j++)
-			if (ac->cells[j].valid == valid && words_equal(ac->cells[j].key, key, compare))
-				return &ac->cells[j];
-	}
-	else
-	{
-		if (!ac->ht_dirty)
-		{
-			if (ac->ht == NULL)
-			{
-				if (!cont_rehash(p, cont, ac, Max(ac->cap * 2, STREAM_PAR_HT_INIT)))
-					return NULL;
-			}
-			else
-			{
-				ac->ht_dirty = true;
-				for (uint32 j = 0; j < ac->count; j++)
-				{
-					const StreamParContCell *c = &ac->cells[j];
-					const uint32 cmp = c->valid & ~(UINT32_C(1) << id_slot);
-					uint32		s = (uint32) hash_words_key(c->key, c->valid, cmp) & ac->ht_mask;
-
-					while (ac->ht[s] != 0)
-						s = (s + 1) & ac->ht_mask;
-					ac->ht[s] = j + 1;
-				}
-			}
-		}
-		slot = (uint32) hash_words_key(key, valid, compare) & ac->ht_mask;
-		while (ac->ht[slot] != 0)
-		{
-			StreamParContCell *c = &ac->cells[ac->ht[slot] - 1];
-
-			if (c->valid == valid && words_equal(c->key, key, compare))
-				return c;
-			slot = (slot + 1) & ac->ht_mask;
-		}
-	}
-	if (ac->count == ac->cap)
-	{
-		const uint32 new_cap = ac->cap * 2;
-		const size_t old_bytes = (size_t) ac->cap * sizeof(StreamParContCell);
-		const size_t new_bytes = (size_t) new_cap * sizeof(StreamParContCell);
-		StreamParContCell *grown;
-
-		if (cont->bytes - old_bytes + new_bytes > cont->budget)
-			return NULL;
-		grown = realloc(ac->cells, new_bytes);
-		if (grown == NULL)
-			return NULL;
-		ac->cells = grown;
-		ac->cap = new_cap;
-		cont->bytes = cont->bytes - old_bytes + new_bytes;
-	}
-	if (ac->ht_dirty && (ac->count + 1) * 2 > ac->ht_mask + 1)
-	{
-		if (!cont_rehash(p, cont, ac, (ac->ht_mask + 1) * 2))
-			return NULL;
-		slot = (uint32) hash_words_key(key, valid, compare) & ac->ht_mask;
-		while (ac->ht[slot] != 0)
-			slot = (slot + 1) & ac->ht_mask;
-	}
-	{
-		const uint32 idx = ac->count++;
-		StreamParContCell *cell = &ac->cells[idx];
-
-		cell->valid = valid;
-		for (uint32 m = valid; m != 0; m &= m - 1)
-		{
-			const int	k = __builtin_ctz(m);
-
-			cell->key[k] = key[k];
-		}
-		memset(cell->acc, 0, p->spec->naggs * sizeof(*cell->acc));
-		if (ac->ht_dirty)
-			ac->ht[slot] = idx + 1;
-		return cell;
-	}
-}
-
 static void
 cont_reset_arms(StreamParCont *cont, int narms)
 {
 	for (int a = 0; a < narms; a++)
-	{
-		StreamParContArm *ac = &cont->arm[a];
-
-		ac->count = 0;
-		if (ac->ht_dirty)
-		{
-			memset(ac->ht, 0, (size_t) (ac->ht_mask + 1) * sizeof(uint32));
-			ac->ht_dirty = false;
-		}
-	}
+		sift_two_stream_ht_reset(cont->arm[a].ht, cont->arm[a].ht_mask, &cont->arm[a].count, &cont->arm[a].ht_dirty);
 	cont->failed = false;
 }
 
@@ -574,87 +478,19 @@ fold_cont_batch(StreamPar *p, StreamParBatch *b)
 					valid |= UINT32_C(1) << k;
 					key[k] = batch_key_word(p, b, k, row);
 				}
-			for (int j = 0; j < p->spec->naggs; j++)
-				if (((b->keep[j][row >> 6] >> (row & 63)) & 1) &&
-					(b->args[j] == NULL || sift_vec_valid_at(b->args[j], row)))
-				{
-					take |= UINT32_C(1) << j;
-					if ((p->averages >> j) & 1)
-						score[j] = ((const double *) b->args[j]->data)[row];
-				}
-			for (int ri = 0; ri < plan->nroots; ri++)
+			take = extract_row_take(p, b, row, score);
+			if (par_fold_roots(p, b, NULL, cont, row, key, valid, take, score) <= 0)
 			{
-				const int	a = plan->roots[ri];
-				const StreamArm *arm = &plan->arm[a];
-
-				if ((valid & arm->notnull) != arm->notnull)
-					continue;
-				StreamParContCell *cell = cont_find_cell(p, cont, &cont->arm[a], key, valid & arm->key_mask);
-
-				if (cell == NULL)
-				{
-					cont->failed = true;
-					break;
-				}
-				for (uint32 m = take; m != 0; m &= m - 1)
-				{
-					const int	j = __builtin_ctz(m);
-					const bool	avg = (p->averages >> j) & 1;
-
-					if (!sift_two_stream_accumulate(&cell->acc[j], avg, avg ? score[j] : 0, p->max_rows))
-					{
-						cont->failed = true;
-						break;
-					}
-				}
-				if (cont->failed)
-					break;
-			}
-			if (cont->failed)
+				cont->failed = true;
 				break;
+			}
 		}
 	}
 	if (b->cont_kind == STREAM_CONT_LAST)
 	{
 		b->cont_nresult = 0;
-		if (!cont->failed)
-		{
-			for (int ci = 0; ci < plan->nchildren; ci++)
-			{
-				const int	a = plan->children[ci];
-				const StreamArm *arm = &plan->arm[a];
-				const StreamParContArm *pa = &cont->arm[plan->rollup_parent[a]];
-
-				for (uint32 c = 0; c < pa->count; c++)
-				{
-					const StreamParContCell *src = &pa->cells[c];
-
-					if ((src->valid & arm->notnull) != arm->notnull)
-						continue;
-					StreamParContCell *dst = cont_find_cell(p, cont, &cont->arm[a], src->key, src->valid & arm->key_mask);
-
-					if (dst == NULL)
-					{
-						cont->failed = true;
-						break;
-					}
-					for (int j = 0; j < p->spec->naggs; j++)
-					{
-						const bool	avg = (p->averages >> j) & 1;
-
-						if (!sift_two_stream_combine(&dst->acc[j], &src->acc[j], avg, p->max_rows))
-						{
-							cont->failed = true;
-							break;
-						}
-					}
-					if (cont->failed)
-						break;
-				}
-				if (cont->failed)
-					break;
-			}
-		}
+		if (!cont->failed && par_rollup_children(p, b, NULL, cont) <= 0)
+			cont->failed = true;
 		if (!cont->failed)
 		{
 			uint32		total = 0;
@@ -662,17 +498,7 @@ fold_cont_batch(StreamPar *p, StreamParBatch *b)
 			for (int a = 0; a < narms; a++)
 				total += cont->arm[a].count;
 			if (total > b->cont_cap)
-			{
-				StreamParContResult *buf = realloc(b->cont_result, (size_t) total * sizeof(*buf));
-
-				if (buf == NULL)
-					cont->failed = true;
-				else
-				{
-					b->cont_result = buf;
-					b->cont_cap = total;
-				}
-			}
+				cont->failed = true;
 			if (!cont->failed)
 			{
 				if (b->outer != NULL)

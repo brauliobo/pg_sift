@@ -283,19 +283,8 @@ static bool
 two_bin_hits(const SiftPreaggCubeDesc *cd, const TwoPartBind *pb, const SiftPreaggGroupHdr *grp, uint8 mask)
 {
 	const SiftPreaggBins *bins = pb->is_list ? sift_pag_fact_bins(cd, grp) : sift_pag_bins(cd, grp);
-	const uint64 fcnt = two_preagg_cell_fcnt(cd, pb, grp);
-	uint64		sum = 0,
-				tot = 0;
 
-	for (int b = 0; b < SIFT_PAG_NBINS; b++)
-	{
-		tot += bins->n[b];
-		if ((mask >> b) & 1)
-			sum += bins->n[b];
-	}
-	if (mask & 32)
-		sum += fcnt - tot;
-	return sum > 0;
+	return two_bin_count_sum(bins, mask, two_preagg_cell_fcnt(cd, pb, grp)) > 0;
 }
 
 static bool
@@ -574,14 +563,8 @@ two_preagg_fold_dist(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPrea
 
 		if (mode == DIST_SRC_NONE || seen[j])
 			continue;
-		if (mode == DIST_SRC_ZONE_CONST)
-		{
-			const SiftZone *z = &pb->dist_zones[j][o->g];
-
-			if (z->nnull == o->gd->nrows)
-				continue;
-			zval = z->min;
-		}
+		if (mode == DIST_SRC_ZONE_CONST && !sift_agg_preagg_zone_const(&pb->dist_zones[j][o->g], o->gd->nrows, &zval))
+			continue;
 		ctx->dv.type = vtype;
 		for (int k = j; k < naggs; k++)
 		{
@@ -595,7 +578,8 @@ two_preagg_fold_dist(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPrea
 			if (mode != DIST_SRC_LIST && (kam->has_bin != am->has_bin || (am->has_bin && pb->bin_mask[k] != pb->bin_mask[j])))
 				continue;
 			seen[k] = true;
-			grp_aggs[ngrp++] = k;
+			if (ngrp < SIFT_TWO_CELLS_MAX_AGGS)
+				grp_aggs[ngrp++] = k;
 		}
 		if (mode != DIST_SRC_LIST)
 		{
@@ -625,12 +609,14 @@ two_preagg_fold_dist(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPrea
 		cap = two_preagg_dist_cap(pb, j);
 		if (f->sets == NULL)
 			sift_agg_preagg_dist_dvals_grow(GetMemoryChunkContext(ctx->acc), &ctx->dvals, &ctx->dvals_cap, cap);
+		/* check-complexity: allow nested-rescan: nb <= SIFT_PAG_NBINS + 1 (at most 5 fixed bins) */
 		for (int b = 0; b < nb; b++)
 		{
 			int			nbin = 0;
 
+			/* check-complexity: allow nested-rescan: ngrp <= SIFT_TWO_CELLS_MAX_AGGS (bounded by statement aggregates) */
 			for (int i = 0; i < ngrp; i++)
-				if (cd->bin_meas == 0 || ((pb->bin_mask[grp_aggs[i]] >> b) & 1))
+				if ((cd->bin_meas == 0 || ((pb->bin_mask[grp_aggs[i]] >> b) & 1)) && nbin < SIFT_TWO_CELLS_MAX_AGGS)
 					bin_aggs[nbin++] = grp_aggs[i];
 			if (nbin == 0)
 				continue;

@@ -9,7 +9,6 @@
 
 #define STREAM_INIT_CELLS 64
 #define STREAM_HASH_MIN 8
-#define STREAM_PAR_HT_INIT 256
 #define STREAM_PAR_OVERFLOW UINT32_MAX
 
 typedef struct StreamPar StreamPar;

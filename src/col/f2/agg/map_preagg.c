@@ -390,6 +390,24 @@ push_dist_bin(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreag
 }
 
 static uint32
+push_dist_ref(SiftAggMapPreagg *m, const SiftPreaggGran *gran, const SiftPreaggCubeDesc *cd,
+			  const SiftPreaggGroupHdr *grp, int d, int b, bool is_str, uint32 cap, int bcol,
+			  int ndist, uint32 cmatch, uint32 n)
+{
+	const SiftPreaggDistRef *ref = cd->bin_meas != 0 ? sift_pag_bin_dist(cd, grp, d, b) : sift_pag_dist(cd, grp, d);
+	uint8	   *bytes;
+	uint32		nv;
+
+	if ((ref->mode & SIFT_PDIST_MODE_MASK) == SIFT_PDIST_EMPTY)
+		return n;
+	bytes = sift_preagg_gran_dist_read(gran->rel, gran, ref);
+	nv = sift_preagg_dist_values(ref, bytes, m->dvals, cap);
+	if (nv > cap)
+		SIFT_FAIL_CORRUPT("sift: a set of distinct values names more codes than its dictionary holds");
+	return push_dist_bin(m, cd, grp, is_str ? &m->pb.ddict[d] : NULL, m->dvals, nv, bcol, ndist, cmatch, n);
+}
+
+static uint32
 fold_dist_one(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran,
 			  const SiftPreaggGroupHdr *grp, int ndist, uint8 mode, int d, bool is_str,
 			  int64 zval, int nb, uint32 cap, uint32 cmatch, uint32 n)
@@ -419,20 +437,7 @@ fold_dist_one(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreag
 		return n;
 	}
 	for (int b = 0; b < nb; b++)
-	{
-		const SiftPreaggDistRef *ref = cd->bin_meas != 0 ? sift_pag_bin_dist(cd, grp, d, b) : sift_pag_dist(cd, grp, d);
-		uint8	   *bytes;
-		uint32		nv;
-
-		if ((ref->mode & SIFT_PDIST_MODE_MASK) == SIFT_PDIST_EMPTY)
-			continue;
-		bytes = sift_preagg_gran_dist_read(gran->rel, gran, ref);
-		nv = sift_preagg_dist_values(ref, bytes, m->dvals, cap);
-		if (nv > cap)
-			SIFT_FAIL_CORRUPT("sift: a set of distinct values names more codes than its dictionary holds");
-		n = push_dist_bin(m, cd, grp, is_str ? &pb->ddict[d] : NULL, m->dvals, nv,
-						  pb->bcol >= 0 ? b : -1, ndist, cmatch, n);
-	}
+		n = push_dist_ref(m, gran, cd, grp, d, b, is_str, cap, pb->bcol >= 0 ? b : -1, ndist, cmatch, n);
 	return n;
 }
 
@@ -552,14 +557,8 @@ fold_dist_cells(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 
 		if (mode == DIST_SRC_NONE || m->dist_seen[j])
 			continue;
-		if (mode == DIST_SRC_ZONE_CONST)
-		{
-			const SiftZone *z = &pb->dist_zones[j][o->g];
-
-			if (z->nnull == o->gd->nrows)
-				continue;
-			zval = z->min;
-		}
+		if (mode == DIST_SRC_ZONE_CONST && !sift_agg_preagg_zone_const(&pb->dist_zones[j][o->g], o->gd->nrows, &zval))
+			continue;
 		m->dv.type = type;
 		for (int k = j; k < m->spec->naggs; k++)
 			if (pb->dist_mode[k] == mode && pb->dist[k] == d && pb->dist_str[k] == is_str &&
@@ -620,20 +619,7 @@ fold_dist_cells(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 							n = push_dist_bin(m, cd, grp, dict, &val, 1, -1, sub_ndist, cmatch, n);
 					}
 					else
-					{
-						const SiftPreaggDistRef *ref = cd->bin_meas != 0 ? sift_pag_bin_dist(cd, grp, d, b) : sift_pag_dist(cd, grp, d);
-						uint8	   *bytes;
-						uint32		nv;
-
-						if ((ref->mode & SIFT_PDIST_MODE_MASK) == SIFT_PDIST_EMPTY)
-							continue;
-						bytes = sift_preagg_gran_dist_read(gran->rel, gran, ref);
-						nv = sift_preagg_dist_values(ref, bytes, m->dvals, cap);
-						if (nv > cap)
-							SIFT_FAIL_CORRUPT("sift: a set of distinct values names more codes than its dictionary holds");
-						n = push_dist_bin(m, cd, grp, is_str ? &pb->ddict[d] : NULL, m->dvals, nv,
-										  -1, sub_ndist, cmatch, n);
-					}
+						n = push_dist_ref(m, gran, cd, grp, d, b, is_str, cap, -1, sub_ndist, cmatch, n);
 				}
 				if (n > 0)
 					emit_cells(m, sub_ndist, n);

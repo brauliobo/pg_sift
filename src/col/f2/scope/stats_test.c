@@ -460,13 +460,26 @@ sift_test_f2_scope_v3_info(PG_FUNCTION_ARGS)
 	PG_RETURN_DATUM(HeapTupleGetDatum(tup));
 }
 
+static Datum
+return_int64_row(PG_FUNCTION_ARGS, const int64 *vals, int n)
+{
+	TupleDesc	desc;
+	Datum		v[8];
+	bool		nulls[8] = {false};
+
+	SIFT_INVARIANT(n <= 8 && get_call_result_type(fcinfo, NULL, &desc) == TYPEFUNC_COMPOSITE,
+				   "return type must be a row type");
+	for (int i = 0; i < n; i++)
+		v[i] = Int64GetDatum(vals[i]);
+	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(desc, v, nulls)));
+}
+
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_stream_stats);
 
 /* (reset): Format 2.3 optional stream (0x041E / 0x0421) read/packed telemetry since last reset */
 Datum
 sift_test_f2_scope_stream_stats(PG_FUNCTION_ARGS)
 {
-	TupleDesc	desc;
 	const int64 vals[6] = {
 		sift_f2_scope_opt_stats.dset_stream_reads,
 		sift_f2_scope_opt_stats.dset_stream_bytes,
@@ -475,15 +488,10 @@ sift_test_f2_scope_stream_stats(PG_FUNCTION_ARGS)
 		sift_f2_scope_opt_stats.dset_packed_bytes,
 		sift_f2_scope_opt_stats.lazy_group_packed_bytes,
 	};
-	Datum		v[6];
-	bool		nulls[6] = {false};
 
-	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &desc) == TYPEFUNC_COMPOSITE, "return type must be a row type");
-	for (int i = 0; i < 6; i++)
-		v[i] = Int64GetDatum(vals[i]);
 	if (PG_GETARG_BOOL(0))
 		sift_f2_scope_opt_stats = (SiftScopeOptStreamStats) {0};
-	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(desc, v, nulls)));
+	return return_int64_row(fcinfo, vals, 6);
 }
 
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_map_infer_puts);
@@ -528,7 +536,6 @@ PG_FUNCTION_INFO_V1(sift_test_f2_scope_proj_em_stats);
 Datum
 sift_test_f2_scope_proj_em_stats(PG_FUNCTION_ARGS)
 {
-	TupleDesc	desc;
 	const int64 vals[5] = {
 		sift_f2_scope_proj_em_stats.non_member_payload_decodes,
 		sift_f2_scope_proj_em_stats.member_first_skips,
@@ -536,15 +543,10 @@ sift_test_f2_scope_proj_em_stats(PG_FUNCTION_ARGS)
 		sift_f2_scope_proj_em_stats.em_sparse_drops,
 		sift_f2_scope_proj_em_stats.em_slot_cache_hits,
 	};
-	Datum		v[5];
-	bool		nulls[5] = {false};
 
-	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &desc) == TYPEFUNC_COMPOSITE, "return type must be a row type");
-	for (int i = 0; i < 5; i++)
-		v[i] = Int64GetDatum(vals[i]);
 	if (PG_GETARG_BOOL(0))
 		sift_f2_scope_proj_em_stats = (SiftScopeProjEmTestStats) {0};
-	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(desc, v, nulls)));
+	return return_int64_row(fcinfo, vals, 5);
 }
 
 #endif							/* SIFT_TESTING */

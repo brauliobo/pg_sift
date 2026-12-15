@@ -6,7 +6,6 @@ src/agg/distinct/distinct.c	8
 src/agg/distinct/fused.c	32
 src/agg/distinct/tiered.c	16
 src/agg/distinct/u64.c	32
-src/agg/exists_plan.c	10
 src/agg/explain_stats.c	8
 src/agg/filter/eval.c	16
 src/agg/first/node.c	17
@@ -96,8 +95,8 @@ src/agg/two/disjoint.c	9
 src/agg/two/exec.c	9
 src/agg/two/hash.c	22
 src/agg/unnest/cells.c	16
-src/agg/unnest/jsonb.c	10
-src/agg/unnest/month_shift.c	34
+src/agg/unnest/jsonb.c	9
+src/agg/unnest/month_shift.c	29
 src/agg/unnest/test_dim.c	11
 src/agg/vexpr.c	12
 src/agg/vexpr/kern.c	22
@@ -177,7 +176,6 @@ src/col/f1_engine/store_ops_unnest_test.c	36
 src/col/f2/agg/bridge.c	19
 src/col/f2/agg/card.c	39
 src/col/f2/agg/datum.c	11
-src/col/f2/agg/map_preagg.c	9
 src/col/f2/agg/map_preagg_kmap.c	26
 src/col/f2/agg/preagg_elem.c	8
 src/col/f2/agg/preagg_injective.c	17
@@ -192,8 +190,7 @@ src/col/f2/agg/scope/run_map_each.c	24
 src/col/f2/agg/scope/run_member.c	25
 src/col/f2/agg/scope/topn_fetch.c	10
 src/col/f2/agg/source.c	9
-src/col/f2/agg/two_preagg.c	26
-src/col/f2/agg/two_preagg_par.c	9
+src/col/f2/agg/two_preagg.c	24
 src/col/f2/agg/two_preagg_spine.c	8
 src/col/f2/agg/two_scope/collect.c	22
 src/col/f2/agg/unnest/cols.c	8
@@ -214,7 +211,7 @@ src/col/f2/compact/hybrid_splice.c	35
 src/col/f2/compact/hybrid_write.c	19
 src/col/f2/compact/par.c	10
 src/col/f2/core_test.c	11
-src/col/f2/cube/build.c	27
+src/col/f2/cube/build.c	11
 src/col/f2/cube/build_end.c	40
 src/col/f2/cube/cube.c	38
 src/col/f2/cube/dayblock.c	11
@@ -281,7 +278,7 @@ src/col/f2/pull_prune.c	11
 src/col/f2/rowbuf/rowbuf.h	8
 src/col/f2/scan/sparse_part.c	8
 src/col/f2/scan/stride.c	8
-src/col/f2/scope/build_fused_par.c	40
+src/col/f2/scope/build_fused_par.c	22
 src/col/f2/scope/chunk_pack.c	32
 src/col/f2/scope/chunk_part.c	124
 src/col/f2/scope/chunk_plane_spans.c	10

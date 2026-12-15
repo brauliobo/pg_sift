@@ -231,6 +231,29 @@ sift_two_stream_outer_new(const StreamOuterPlan *p, uint64 seg_budget)
 		b->spine_words = (p->spine->nrows + 63) / 64;
 		b->spine_matched = palloc0((Size) b->spine_words * sizeof(uint64));
 	}
+	{
+		const int	naggs = p->plan->outer->naggs;
+		const bool	has_dist = p->distinct != 0;
+		const Size	gbytes = (Size) STREAM_GROUPS * sizeof(StreamOuterGroup);
+		const Size	abytes = (Size) STREAM_GROUPS * naggs * sizeof(AggAcc);
+		const Size	vbytes = has_dist ? (Size) STREAM_VALUES * sizeof(StreamOuterDistinct) : 0;
+		const Size	need = gbytes + abytes + vbytes;
+		const uint32 max_segs = need > 0 && seg_budget >= need ? (uint32) Min(seg_budget / need, (uint64) 4) : 0;
+
+		if (max_segs > 0)
+		{
+			b->segs = palloc0((Size) max_segs * sizeof(*b->segs));
+			b->segs_cap = max_segs;
+			for (uint32 i = 0; i < max_segs; i++)
+			{
+				b->segs[i].groups = palloc(gbytes);
+				b->segs[i].acc = palloc(abytes);
+				b->segs[i].values = has_dist ? palloc(vbytes) : NULL;
+			}
+			b->segs_alloc = max_segs;
+			b->seg_bytes = (uint64) max_segs * need;
+		}
+	}
 	return b;
 }
 
@@ -239,13 +262,6 @@ sift_two_stream_outer_free(StreamOuterBatch *b)
 {
 	if (b == NULL)
 		return;
-	for (uint32 i = 0; i < b->segs_alloc; i++)
-	{
-		free(b->segs[i].groups);
-		free(b->segs[i].acc);
-		free(b->segs[i].values);
-	}
-	free(b->segs);
 	b->segs = NULL;
 	b->nsegs = b->segs_alloc = b->segs_cap = 0;
 }
@@ -277,43 +293,10 @@ seal_segment(StreamOuterBatch *b)
 
 	if (b->ngroups == 0)
 		return true;
-	if (b->nsegs == b->segs_cap)
-	{
-		const uint32 ncap = b->segs_cap == 0 ? 4 : b->segs_cap * 2;
-		StreamOuterSeg *grown = realloc(b->segs, (size_t) ncap * sizeof(*grown));
-
-		if (grown == NULL)
-			return false;
-		b->segs = grown;
-		b->segs_cap = ncap;
-	}
+	if (b->nsegs == b->segs_alloc)
+		return false;
 	StreamOuterSeg *seg = &b->segs[b->nsegs];
 
-	if (b->nsegs == b->segs_alloc)
-	{
-		const size_t gbytes = (size_t) STREAM_GROUPS * sizeof(StreamOuterGroup);
-		const size_t abytes = (size_t) STREAM_GROUPS * naggs * sizeof(AggAcc);
-		const size_t vbytes = has_dist ? (size_t) STREAM_VALUES * sizeof(StreamOuterDistinct) : 0;
-		const size_t need = gbytes + abytes + vbytes;
-
-		if (b->seg_bytes + need > b->seg_budget)
-			return false;
-		seg->groups = malloc(gbytes);
-		seg->acc = malloc(abytes);
-		seg->values = has_dist ? malloc(vbytes) : NULL;
-		if (seg->groups == NULL || seg->acc == NULL || (has_dist && seg->values == NULL))
-		{
-			free(seg->groups);
-			free(seg->acc);
-			free(seg->values);
-			seg->groups = NULL;
-			seg->acc = NULL;
-			seg->values = NULL;
-			return false;
-		}
-		b->seg_bytes += need;
-		b->segs_alloc++;
-	}
 	memcpy(seg->groups, b->groups, (size_t) b->ngroups * sizeof(StreamOuterGroup));
 	memcpy(seg->acc, b->acc, (size_t) b->ngroups * naggs * sizeof(AggAcc));
 	if (has_dist && b->nvalues > 0)
@@ -351,16 +334,7 @@ key_hash_words(int nkeys, const int64 *vals, uint32 valid)
 static bool
 key_equal_words(const StreamOuterGroup *g, const int64 *vals, uint32 valid)
 {
-	if (g->key_valid != valid)
-		return false;
-	for (uint32 m = valid; m != 0; m &= m - 1)
-	{
-		const int	k = __builtin_ctz(m);
-
-		if (g->key[k] != vals[k])
-			return false;
-	}
-	return true;
+	return g->key_valid == valid && sift_two_stream_words_eq(g->key, vals, valid);
 }
 
 static int
@@ -685,36 +659,26 @@ emit_table(TwoFold *fold, const StreamOuterPlan *p, const StreamOuterGroup *grou
 		uint16		n = 0;
 
 		for (uint16 i = 0; i < nvalues; i++)
+		{
 			if (values[i].agg == j)
 			{
 				gidx[n] = values[i].group;
 				dvals[n] = values[i].value;
 				n++;
-				if (n == SIFT_VEC_LEN)
-				{
-					SiftVec		dv = {.data = dbuf,.len = n,.all_valid = true,.dense = true,.type = dvt};
-
-					for (uint16 r = 0; r < n; r++)
-						if (dvt == SVEC_I32)
-							((int32 *) dbuf)[r] = (int32) sift_two_stream_outer_datum_word(dt, dvals[r]);
-						else
-							dbuf[r] = sift_two_stream_outer_datum_word(dt, dvals[r]);
-					build_key_vecs(p, groups, gidx, n, codes, kvecs, kptrs, kbufs, kvalid);
-					sift_two_fold_merge_vecs(fold, kptrs, NULL, n, j, &dv, 0);
-					n = 0;
-				}
 			}
-		if (n > 0)
-		{
-			SiftVec		dv = {.data = dbuf,.len = n,.all_valid = true,.dense = true,.type = dvt};
+			if (n > 0 && (n == SIFT_VEC_LEN || i + 1 == nvalues))
+			{
+				SiftVec		dv = {.data = dbuf,.len = n,.all_valid = true,.dense = true,.type = dvt};
 
-			for (uint16 r = 0; r < n; r++)
-				if (dvt == SVEC_I32)
-					((int32 *) dbuf)[r] = (int32) sift_two_stream_outer_datum_word(dt, dvals[r]);
-				else
-					dbuf[r] = sift_two_stream_outer_datum_word(dt, dvals[r]);
-			build_key_vecs(p, groups, gidx, n, codes, kvecs, kptrs, kbufs, kvalid);
-			sift_two_fold_merge_vecs(fold, kptrs, NULL, n, j, &dv, 0);
+				for (uint16 r = 0; r < n; r++)
+					if (dvt == SVEC_I32)
+						((int32 *) dbuf)[r] = (int32) sift_two_stream_outer_datum_word(dt, dvals[r]);
+					else
+						dbuf[r] = sift_two_stream_outer_datum_word(dt, dvals[r]);
+				build_key_vecs(p, groups, gidx, n, codes, kvecs, kptrs, kbufs, kvalid);
+				sift_two_fold_merge_vecs(fold, kptrs, NULL, n, j, &dv, 0);
+				n = 0;
+			}
 		}
 	}
 	for (int k = 0; k < s->nkeys; k++)

@@ -371,7 +371,7 @@ two_preagg_spine_init(TwoPreaggCtx *ctx)
 		{
 			ctx->sp.spine_cache_ok = true;
 			ctx->sp.probe_cache_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift two preagg spine cache");
-			ctx->sp.probe_cache = MemoryContextAllocZero(ctx->sp.probe_cache_cx, 256 * sizeof(TwoSpineProbeEntry));
+			ctx->sp.probe_cache = MemoryContextAllocAligned(ctx->sp.probe_cache_cx, 256 * sizeof(TwoSpineProbeEntry), _Alignof(TwoSpineProbeEntry), MCXT_ALLOC_ZERO);
 		}
 	}
 	if (ext->mapping_entity_dim >= 0)
@@ -968,7 +968,7 @@ two_preagg_probe_spine_cached(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const
 	if (sp->probe_rows_n >= TWO_SPINE_CACHE_MAX_ROWS)
 	{
 		MemoryContextReset(sp->probe_cache_cx);
-		sp->probe_cache = MemoryContextAllocZero(sp->probe_cache_cx, TWO_SPINE_CACHE_SLOTS * sizeof(TwoSpineProbeEntry));
+		sp->probe_cache = MemoryContextAllocAligned(sp->probe_cache_cx, TWO_SPINE_CACHE_SLOTS * sizeof(TwoSpineProbeEntry), _Alignof(TwoSpineProbeEntry), MCXT_ALLOC_ZERO);
 		sp->probe_rows = NULL;
 		sp->probe_rows_n = 0;
 		sp->probe_rows_cap = 0;

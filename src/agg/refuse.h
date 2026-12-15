@@ -88,8 +88,7 @@ typedef enum SiftAggRefusalCat
 	SAGG_RCAT_SHAPE = 0,
 	SAGG_RCAT_EVAL_ORDER,
 	SAGG_RCAT_BUDGET,
-	SAGG_RCAT_CHILD_UNAVAIL,
-	SAGG_RCAT_COST
+	SAGG_RCAT_CHILD_UNAVAIL
 } SiftAggRefusalCat;
 
 extern const char *sift_agg_refusal_cat_name(SiftAggRefusalCat cat);

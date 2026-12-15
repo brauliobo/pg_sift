@@ -171,16 +171,37 @@ two_shared_sel_ref(TwoSharedSel *s)
 }
 
 static inline void
+two_pfree_pair(void *a, void *b, void *obj)
+{
+	if (a != NULL)
+		pfree(a);
+	if (b != NULL)
+		pfree(b);
+	pfree(obj);
+}
+
+static inline uint64
+two_bin_count_sum(const SiftPreaggBins *bins, uint8 mask, uint64 fcnt)
+{
+	uint64		sum = 0,
+				tot = 0;
+
+	for (int b = 0; b < SIFT_PAG_NBINS; b++)
+	{
+		tot += bins->n[b];
+		if ((mask >> b) & 1)
+			sum += bins->n[b];
+	}
+	if (mask & 32)
+		sum += fcnt - tot;
+	return sum;
+}
+
+static inline void
 two_shared_sel_unref(TwoSharedSel *s)
 {
 	if (s != NULL && --s->refs == 0)
-	{
-		if (s->pass != NULL)
-			pfree(s->pass);
-		if (s->sel != NULL)
-			pfree(s->sel);
-		pfree(s);
-	}
+		two_pfree_pair(s->pass, s->sel, s);
 }
 
 static inline void
@@ -213,13 +234,7 @@ static inline void
 two_shared_dim_unref(TwoSharedDim *d)
 {
 	if (d != NULL && --d->refs == 0)
-	{
-		if (d->vals != NULL)
-			pfree(d->vals);
-		if (d->valid != NULL)
-			pfree(d->valid);
-		pfree(d);
-	}
+		two_pfree_pair(d->vals, d->valid, d);
 }
 
 static inline void
@@ -233,13 +248,7 @@ static inline void
 two_shared_dist_unref(TwoSharedDist *d)
 {
 	if (d != NULL && --d->refs == 0)
-	{
-		if (d->sets != NULL)
-			pfree(d->sets);
-		if (d->values != NULL)
-			pfree(d->values);
-		pfree(d);
-	}
+		two_pfree_pair(d->sets, d->values, d);
 }
 
 typedef struct TwoFoldGran
@@ -511,5 +520,20 @@ extern uint32 two_preagg_dist_capacity(const SiftPreaggDistRef *ref);
 extern void two_preagg_init_dist(TwoFoldGran *f, const SiftPreaggCubeDesc *cd, const TwoPreaggCtx *ctx);
 extern uint64 two_preagg_read_dist(TwoFoldGran *f, const SiftPreaggCubeDesc *cd, uint64 budget, uint64 *nvalues);
 extern void two_preagg_bind_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o);
+extern void two_preagg_bind_granule(TwoPreaggCtx *ctx, const SiftF2GranOffer *o);
+
+static inline void
+two_preagg_probe_one(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, bool no_emb)
+{
+	if (ctx->stored == NIL && !(o->desc->ext_flags & SIFT_PART_EXT_PREAGG) &&
+		sift_part_section(o->part, SEC_DERIVED_LIST) == NULL)
+	{
+		if (no_emb)
+			ctx->permanent_no_cube = true;
+	}
+	else
+		two_preagg_bind_granule(ctx, o);
+	ctx->bound = false;
+}
 
 #endif							/* SIFT_COL_F2_AGG_TWO_PREAGG_INT_H */

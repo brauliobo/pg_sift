@@ -448,6 +448,13 @@ cut_frees(const SiftScopeBuild *b)
  * When the keys pass acc_limit and their base state alone holds its room and a run may be cut, the cut frees them and writes the open nodes and month cubes too,
  * so they stay. Otherwise the open nodes and month cubes go, largest first, down to 3/4 of the room. True when the keys still hold more than acc_room.
  */
+static Size
+acc_cx_allocated(const SiftScopeBuild *b)
+{
+	return (Size) MemoryContextMemAllocated(b->acc_cx, false) +
+		(b->excl_cx != NULL ? (Size) MemoryContextMemAllocated(b->excl_cx, false) : 0);
+}
+
 bool
 sift_sbld_evict_if_over(SiftScopeBuild *b)
 {
@@ -467,7 +474,7 @@ sift_sbld_evict_if_over(SiftScopeBuild *b)
 		{
 			evicted = true;
 			/* Materializing compact l1_rows into L2 cubes can inflate acc_cx past acc_limit; drop L2 or bail to run_cut (O(1 key) peak). */
-			if (can_cut && MemoryContextMemAllocated(b->acc_cx, true) > cut_cap)
+			if (can_cut && acc_cx_allocated(b) > cut_cap)
 			{
 				b->stats.peak_live = Max(b->stats.peak_live, b->live);
 				return true;
@@ -479,10 +486,10 @@ sift_sbld_evict_if_over(SiftScopeBuild *b)
 	}
 	if (b->live > b->acc_room && !cut_frees(b))
 		while (b->live > (b->acc_room * 3) / 4 && (flush_largest_open(b) || (can_drop_l2 && drop_largest_l2(b))))
-			if (can_cut && MemoryContextMemAllocated(b->acc_cx, true) > cut_cap)
+			if (can_cut && acc_cx_allocated(b) > cut_cap)
 				break;
 	b->stats.peak_live = Max(b->stats.peak_live, b->live);
-	return b->live > b->acc_room || (can_cut && MemoryContextMemAllocated(b->acc_cx, true) > cut_cap);
+	return b->live > b->acc_room || (can_cut && acc_cx_allocated(b) > cut_cap);
 }
 
 /* ---------------------------------------------------------------------------

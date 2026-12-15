@@ -35,6 +35,7 @@ SELECT i,
 	   date '2024-01-01' + (i * 17) % 365,
 	   't' || (i % 4),
 	   i % 97
+-- 131072 rows produce >= 16 granules so parallel disjoint-span scheduling assigns multiple disjoint spans across workers
 FROM generate_series(1, 131072) i;
 VACUUM (FREEZE, ANALYZE) facts, dim_pairs;
 SET maintenance_work_mem = '64MB';

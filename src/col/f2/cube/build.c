@@ -601,6 +601,20 @@ offer_run_topk(const SiftScopeBuild *b, KeyAcc *k, const SiftScopeRows *rows, ui
 }
 
 static void
+fold_member_cube(SiftScopeBuild *b, KeyAcc *k, SiftMemberFold *mf, bool excl, SiftScopeCubeAcc *thin)
+{
+	SiftScopeGranCube gc = {
+		.all = excl ? &mf->excl_all : &mf->all,
+		.months = (excl ? mf->excl_months.n : mf->months.n) > 0 ? (excl ? &mf->excl_months : &mf->months) : NULL,
+		.days = (excl ? mf->excl_days.n : mf->days.n) > 0 ? (excl ? &mf->excl_days : &mf->days) : NULL,
+	};
+
+	if (thin != NULL)
+		sift_scube_merge(thin, &mf->all, NULL);
+	sift_sbld_fold_gran_cube(b, k, &gc, excl);
+}
+
+static void
 cut_apply_excl_run(SiftScopeBuild *b, KeyAcc *k, const SiftScopeRows *rows, const SiftScopeDictMap *map,
 				   uint32 gidx, const SiftMemberRun *rn, SiftMemberFold *folds, uint32 *seen, uint32 gen, bool dual)
 {
@@ -609,14 +623,9 @@ cut_apply_excl_run(SiftScopeBuild *b, KeyAcc *k, const SiftScopeRows *rows, cons
 		if (seen[rn->uid] != gen)
 		{
 			SiftMemberFold *mf = &folds[rn->uid];
-			SiftScopeGranCube gc = {
-				.all = &mf->excl_all,
-				.months = mf->excl_months.n > 0 ? &mf->excl_months : NULL,
-				.days = mf->excl_days.n > 0 ? &mf->excl_days : NULL,
-			};
 
 			seen[rn->uid] = gen;
-			sift_sbld_fold_gran_cube(b, k, &gc, true);
+			fold_member_cube(b, k, mf, true, NULL);
 			if (dual && !(b->spec.flags & SIFT_SMETA_NULL_FILTERED))
 				member_note(k, mf->member, !k->members_unknown);
 		}
@@ -792,16 +801,9 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 					if (seen[rn->uid] != gen)
 					{
 						SiftMemberFold *mf = &folds[rn->uid];
-						SiftScopeGranCube gc = {
-							.all = &mf->all,
-							.months = mf->months.n > 0 ? &mf->months : NULL,
-							.days = mf->days.n > 0 ? &mf->days : NULL,
-						};
 
 						seen[rn->uid] = gen;
-						if (stored)
-							sift_scube_merge(&thin, &mf->all, NULL);
-						sift_sbld_fold_gran_cube(b, k, &gc, false);
+						fold_member_cube(b, k, mf, false, stored ? &thin : NULL);
 						member_note(k, mf->member, !k->members_unknown);
 					}
 					offer_run_topk(b, k, &rows, gidx, rn, false);

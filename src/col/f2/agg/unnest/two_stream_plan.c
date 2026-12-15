@@ -19,6 +19,7 @@
 #include "agg/unnest/cells_int.h"
 #include "col/f2/agg/unnest/run.h"
 #include "col/f2/agg/unnest/two_stream.h"
+#include "core/popcount.h"
 
 static const Node *
 target(const List *tlist, int attno)
@@ -883,7 +884,7 @@ build_rollup_dag(StreamPlan *plan)
 	{
 		const uint32 ma = plan->arm[a].key_mask;
 		const uint32 na = plan->arm[a].notnull;
-		const int	ba = __builtin_popcount(ma);
+		const int	ba = (int) sift_pc64((uint64) ma);
 		int			best = -1;
 		int			best_bits = 64;
 
@@ -892,7 +893,7 @@ build_rollup_dag(StreamPlan *plan)
 			const uint32 mp = plan->arm[p].key_mask;
 			const uint32 np = plan->arm[p].notnull;
 			const uint32 extra_nn = na & ~np;
-			const int	bp = __builtin_popcount(mp);
+			const int	bp = (int) sift_pc64((uint64) mp);
 
 			if (p == a || (ma & mp) != ma || (np & na) != np || (extra_nn & mp) != extra_nn)
 				continue;

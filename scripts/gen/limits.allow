@@ -356,7 +356,6 @@ ORPHAN_RETRY_MAX_US	bounded retry window (30 s in col/f1/track/drop.c) for the o
 SIFT_PAG_ENUM_SLOTS	fixed inline element-enum counter slots (4 in col/f2/preagg/v2.h) on SIFT_PCUBE_ELEM_ENUM cells; higher-cardinality columns stay unattached with identical query results
 FOLD_WIN_MAX_PATCHES	bounded granule-window patch batch size (2048 in table/f2/col_delta/fold_idx.c) loaded into resettable wcx per fold window to cap RSS; larger chains process in consecutive windows with identical output
 STREAM_MAX_AGGS	Inline accumulator slots per streamed arm. Wider arms use the ordinary two-level executor.
-STREAM_MAX_CELLS	Linear scratch slots per arm for one fact. Wider facts use the ordinary two-level executor.
 TWO_SCOPE_MAX_DIM_FILTERS	maximum compiled scope dimension filters (16 in col/f2/agg/two_scope/int.h) for two-level scope summary execution; queries with more fall back to two_preagg with identical results
 DERIVED_LOOKUP_MAX_KEYS	maximum leading B-tree key columns (8 in col/f2/lookup/cache.h) matched into ScanKeys during derived-list lookup probes; trailing keys and WHERE quals still filter every returned tuple
 SIFT_HYBRID_PART_MAX_BYTES	target upper size per split output part in multi-way hybrid compaction (512 MB in col/f2/compact/compact.h): compaction policy only, rows are identical
@@ -377,3 +376,11 @@ SIFT_WIDE_MEM_SPOOL_BYTES	in-memory spool threshold for Format 2.1 wide part wri
 LOOKUP_CACHE_MAX_ENTRIES	bounded lookup memo entries in one derived-list build view, evicted by recency on indexed probes
 SIFT_UNIQ_BLOOM_MAX_BYTES	maximum serialized SEC_UNIQUE_FILTER blocked Bloom size per part (1 MiB in col/f2/uniq/bloom.h): larger parts fall back to exact key scans without refusing writes
 SIFT_UNIQ_FILTER_MAX_ROWS	maximum part row count eligible for persisted SEC_UNIQUE_FILTER blocked Bloom (1M rows in col/f2/uniq/bloom.h): larger parts fall back to exact key scans without refusing writes
+SIFT_MEM_POOL_MAX_INLINE	inline buffer pool cap (16 MiB in core/memtrack.h) for per-share pool sizing; larger budgets stay capped without refusing operations
+SIFT_PREAGG_V2_MAX_DIMS	legacy wire v2..v4 fixed dimension array slot count (4 in col/f2/preagg/v2.h): wire format layout constant for backward-compatible reading
+SIFT_PREAGG_V2_MAX_MEAS	legacy wire v2..v4 fixed measure array slot count (8 in col/f2/preagg/v2.h): wire format layout constant for backward-compatible reading
+SIFT_PREAGG_V2_MAX_DIST	legacy wire v2..v4 fixed distinct-column array slot count (4 in col/f2/preagg/v2.h): wire format layout constant for backward-compatible reading
+SIFT_PREAGG_V2_MAX_SKETCHES	legacy wire v2..v4 fixed sketch array slot count (4 in col/f2/preagg/v2.h): wire format layout constant for backward-compatible reading
+TWO_PAR_REDUCE_MAX_GROUPS	per-worker hash-table group threshold (4096 in col/f2/agg/two_preagg_par.c) for parallel two-level preagg reduction: larger group counts fall back to serial merge without changing results
+TWO_SPINE_CACHE_SLOTS	direct-mapped spine probe cache slots (256 in col/f2/agg/two_preagg_spine.c): cache misses re-probe the spine hash table with identical results
+TWO_SPINE_CACHE_MAX_ROWS	cached spine match row cap (4096 in col/f2/agg/two_preagg_spine.c) before resetting the per-statement probe cache: misses re-probe the spine hash table with identical results

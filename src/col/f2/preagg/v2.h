@@ -331,7 +331,7 @@ typedef struct SiftPreaggSketchSpec
 	uint16		pad;
 } SiftPreaggSketchSpec;
 
-/* Wire v3..v4, v6..v7: 8 B sketch spec; bump wire version before changing layout. */
+/* Wire 3..4, 6..7: 8 B sketch spec; bump wire version before changing layout. */
 StaticAssertDecl(sizeof(SiftPreaggSketchSpec) == 8, "SiftPreaggSketchSpec must be 8 bytes (PAG2 wire v3+)");
 
 typedef struct SiftPreaggSketchRef
@@ -340,7 +340,7 @@ typedef struct SiftPreaggSketchRef
 	uint32		len;
 } SiftPreaggSketchRef;
 
-/* Wire v3..v4, v6..v7: 8 B sketch ref; bump wire version before changing layout. */
+/* Wire 3..4, 6..7: 8 B sketch ref; bump wire version before changing layout. */
 StaticAssertDecl(sizeof(SiftPreaggSketchRef) == 8, "SiftPreaggSketchRef must be 8 bytes (PAG2 wire v3+)");
 
 #define SIFT_PM_HAS_NAN			(UINT32_C(1) << 0)
@@ -415,18 +415,19 @@ StaticAssertDecl(sizeof(SiftPreaggGroupHdr) == 144, "SiftPreaggGroupHdr must be 
 static inline void
 sift_preagg_group_hdr_unpack(uint16 version, const void *raw, SiftPreaggGroupHdr *out)
 {
-	SiftPreaggGroupHdrV2 v2;
-
 	if (!sift_preagg_version_is_legacy(version))
 	{
 		memcpy(out, raw, sizeof(*out));
 		return;
 	}
+	SiftPreaggGroupHdrV2 v2;
+
 	memcpy(&v2, raw, sizeof(v2));
-	memset(out, 0, sizeof(*out));
-	out->row_count = v2.row_count;
-	out->dim_null_mask = v2.dim_null_mask;
-	out->flags = v2.flags;
+	*out = (SiftPreaggGroupHdr) {
+		.row_count = v2.row_count,
+		.dim_null_mask = v2.dim_null_mask,
+		.flags = v2.flags,
+	};
 	memcpy(out->keys, v2.keys, sizeof(v2.keys));
 }
 

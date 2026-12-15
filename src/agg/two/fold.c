@@ -390,19 +390,6 @@ put_input(TwoIn *in, uint16 row, Datum d, bool isnull)
 }
 
 static void
-put_partial_key(TwoIn *in, uint16 row, const TwoPartialKey *key)
-{
-	if (!input_valid(in, row, key->isnull))
-		return;
-	if (in->type == SVEC_STRVIEW)
-		((SiftStrView *) in->data)[row] = key->text;
-	else if (in->type == SVEC_DATUM)
-		((Datum *) in->data)[row] = key->datum;
-	else
-		put(in, row, key->datum);
-}
-
-static void
 advance(TwoFold *f, MemoryContext old)
 {
 	MemoryContextSwitchTo(old);
@@ -474,41 +461,6 @@ sift_two_fold_merge_vecs(TwoFold *f, SiftVec *const *keyvec, const AggAcc *acc, 
 	else
 		sift_agg_group_merge_cells(f->group, keyvec, acc, n);
 	f->cells += cells;
-}
-
-void
-sift_two_fold_merge(TwoFold *f, const SiftAggSpec *spec, const AggAcc *acc, uint16 n, int distinct,
-					uint64 cells, TwoPartialRow read, void *arg)
-{
-	if (n == 0)
-		return;
-	flush(f);
-	const int di = distinct < 0 ? -1 : spec->agg[distinct].arg.attno - 1;
-	MemoryContext old = MemoryContextSwitchTo(f->bcx);
-
-	for (uint16 r = 0; r < n; r++)
-	{
-		TwoPartialKey keys[SIFT_AGG_MAX_KEYS];
-		Datum value;
-
-		read(arg, r, keys, &value);
-		for (int k = 0; k < spec->nkeys; k++)
-			put_partial_key(&f->in[spec->key[k].attno - 1], r, &keys[k]);
-		if (di >= 0)
-			put_input(&f->in[di], r, value, false);
-	}
-	for (int k = 0; k < spec->nkeys; k++)
-		input_vec(f, spec->key[k].attno - 1, n);
-	if (di >= 0)
-	{
-		input_vec(f, di, n);
-		sift_agg_group_merge_dist(f->group, distinct, f->keyvec, &f->vec[di], n);
-	}
-	else
-		sift_agg_group_merge_cells(f->group, f->keyvec, acc, n);
-	f->cells += cells;
-	MemoryContextSwitchTo(old);
-	MemoryContextReset(f->bcx);
 }
 
 void

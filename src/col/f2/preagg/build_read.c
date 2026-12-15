@@ -148,16 +148,16 @@ encode_dictionaries(const SiftPreaggPartInput *input, const SiftPreaggIndexSpec 
 			uint32	   *sl = palloc_array(uint32, n);
 			bool	   *nv = palloc_array(bool, n);
 
-			sift_granule_strs_range(view, phys, 0, n, sv);
-			for (int r = 0; r < n; r++)
-			{
-				nv[r] = sv[r].isnull;
-				sp[r] = sv[r].p;
-				sl[r] = sv[r].len;
-			}
 			col->s = sp;
 			col->slen = sl;
 			col->isnull = nv;
+			sift_granule_strs_range(view, phys, 0, n, sv);
+			for (int r = 0; r < n; r++)
+			{
+				sp[r] = sv[r].p;
+				sl[r] = sv[r].len;
+				nv[r] = sv[r].isnull;
+			}
 			(void) gm;
 		}
 		SIFT_PREAGG_STAT_ADD(dict_reverse_lookups, 1);

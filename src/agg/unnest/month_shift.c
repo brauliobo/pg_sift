@@ -30,6 +30,17 @@ shifted_month_interval_ok(const Interval *iv)
 		iv->month >= -12000 && iv->month <= 12000;
 }
 
+static const FuncExpr *
+strip_func(const Node *n, Oid fnid, int nargs)
+{
+	n = sift_agg_cells_strip_relabel(n);
+	if (n == NULL || !IsA(n, FuncExpr))
+		return NULL;
+	const FuncExpr *f = (const FuncExpr *) n;
+
+	return f->funcid == fnid && list_length(f->args) == nargs ? f : NULL;
+}
+
 static bool
 match_month_trunc(const Node *n, const SiftAggCol *cols, int ncols,
 				  SiftMonthUnit *unit_out, SiftAggCol *date_col_out, int *col_idx_out)
@@ -42,7 +53,7 @@ match_month_trunc(const Node *n, const SiftAggCol *cols, int ncols,
 	const SiftAggCol *dc;
 	char	   *unit_str;
 	SiftMonthUnit munit;
-	bool tz;
+	bool		tz;
 
 	n = sift_agg_cells_strip_relabel(n);
 	if (n == NULL || !IsA(n, FuncExpr))
@@ -52,11 +63,9 @@ match_month_trunc(const Node *n, const SiftAggCol *cols, int ncols,
 	if ((!tz && date_cast->funcid != F_DATE_TIMESTAMP) || list_length(date_cast->args) != 1)
 		return false;
 
-	n = sift_agg_cells_strip_relabel((const Node *) linitial(date_cast->args));
-	if (n == NULL || !IsA(n, FuncExpr))
-		return false;
-	trunc = (const FuncExpr *) n;
-	if (trunc->funcid != (tz ? F_DATE_TRUNC_TEXT_TIMESTAMPTZ : F_DATE_TRUNC_TEXT_TIMESTAMP) || list_length(trunc->args) != 2)
+	trunc = strip_func((const Node *) linitial(date_cast->args),
+					   tz ? F_DATE_TRUNC_TEXT_TIMESTAMPTZ : F_DATE_TRUNC_TEXT_TIMESTAMP, 2);
+	if (trunc == NULL)
 		return false;
 
 	n = sift_agg_cells_strip_relabel((const Node *) linitial(trunc->args));
@@ -79,11 +88,9 @@ match_month_trunc(const Node *n, const SiftAggCol *cols, int ncols,
 	}
 	pfree(unit_str);
 
-	n = sift_agg_cells_strip_relabel((const Node *) lsecond(trunc->args));
-	if (n == NULL || !IsA(n, FuncExpr))
-		return false;
-	source_cast = (const FuncExpr *) n;
-	if (source_cast->funcid != (tz ? F_TIMESTAMPTZ_DATE : F_TIMESTAMP_DATE) || list_length(source_cast->args) != 1)
+	source_cast = strip_func((const Node *) lsecond(trunc->args),
+							 tz ? F_TIMESTAMPTZ_DATE : F_TIMESTAMP_DATE, 1);
+	if (source_cast == NULL)
 		return false;
 
 	n = sift_agg_cells_strip_relabel((const Node *) linitial(source_cast->args));
@@ -306,6 +313,17 @@ node_is_date_var(const Node *n, int date_attno, bool allow_ts_cast)
 	}
 }
 
+static bool month_inv_node(const Node *n, const SiftAggCol *cols, int ncols, int date_attno);
+
+static bool
+month_inv_list(const List *args, const SiftAggCol *cols, int ncols, int date_attno)
+{
+	foreach_ptr(Node, arg, args)
+		if (!month_inv_node(arg, cols, ncols, date_attno))
+			return false;
+	return true;
+}
+
 static bool
 month_inv_node(const Node *n, const SiftAggCol *cols, int ncols, int date_attno)
 {
@@ -342,10 +360,7 @@ month_inv_node(const Node *n, const SiftAggCol *cols, int ncols, int date_attno)
 			return true;
 		if (func_volatile(f->funcid) == PROVOLATILE_VOLATILE)
 			return false;
-		foreach_ptr(Node, arg, f->args)
-			if (!month_inv_node(arg, cols, ncols, date_attno))
-				return false;
-		return true;
+		return month_inv_list(f->args, cols, ncols, date_attno);
 	}
 	if (IsA(n, OpExpr))
 	{
@@ -381,10 +396,7 @@ month_inv_node(const Node *n, const SiftAggCol *cols, int ncols, int date_attno)
 		}
 		if (!OidIsValid(opfn) || func_volatile(opfn) == PROVOLATILE_VOLATILE)
 			return false;
-		foreach_ptr(Node, arg, op->args)
-			if (!month_inv_node(arg, cols, ncols, date_attno))
-				return false;
-		return true;
+		return month_inv_list(op->args, cols, ncols, date_attno);
 	}
 	if (IsA(n, CaseExpr))
 	{
@@ -400,21 +412,9 @@ month_inv_node(const Node *n, const SiftAggCol *cols, int ncols, int date_attno)
 		return true;
 	}
 	if (IsA(n, BoolExpr))
-	{
-		foreach_ptr(Node, arg, ((const BoolExpr *) n)->args)
-			if (!month_inv_node(arg, cols, ncols, date_attno))
-				return false;
-		return true;
-	}
+		return month_inv_list(((const BoolExpr *) n)->args, cols, ncols, date_attno);
 	if (IsA(n, ScalarArrayOpExpr))
-	{
-		const ScalarArrayOpExpr *sa = (const ScalarArrayOpExpr *) n;
-
-		foreach_ptr(Node, arg, sa->args)
-			if (!month_inv_node(arg, cols, ncols, date_attno))
-				return false;
-		return true;
-	}
+		return month_inv_list(((const ScalarArrayOpExpr *) n)->args, cols, ncols, date_attno);
 	if (IsA(n, NullTest))
 	{
 		const NullTest *nt = (const NullTest *) n;
@@ -424,19 +424,9 @@ month_inv_node(const Node *n, const SiftAggCol *cols, int ncols, int date_attno)
 		return month_inv_node((const Node *) nt->arg, cols, ncols, date_attno);
 	}
 	if (IsA(n, CoalesceExpr))
-	{
-		foreach_ptr(Node, arg, ((const CoalesceExpr *) n)->args)
-			if (!month_inv_node(arg, cols, ncols, date_attno))
-				return false;
-		return true;
-	}
+		return month_inv_list(((const CoalesceExpr *) n)->args, cols, ncols, date_attno);
 	if (IsA(n, ArrayExpr))
-	{
-		foreach_ptr(Node, arg, ((const ArrayExpr *) n)->elements)
-			if (!month_inv_node(arg, cols, ncols, date_attno))
-				return false;
-		return true;
-	}
+		return month_inv_list(((const ArrayExpr *) n)->elements, cols, ncols, date_attno);
 	return false;
 }
 

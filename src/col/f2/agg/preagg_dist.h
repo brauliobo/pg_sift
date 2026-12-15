@@ -31,4 +31,13 @@ extern bool sift_agg_preagg_dist3_gran_ok(const SiftF2GranOffer *o, MemoryContex
 										  const SiftPreaggPredBind *pbind,
 										  const SiftZone **dist_zones, bool *dist_zones_done);
 
+static inline bool
+sift_agg_preagg_zone_const(const SiftZone *z, uint32 nrows, int64 *zval)
+{
+	if (z->nnull == nrows)
+		return false;
+	*zval = z->min;
+	return true;
+}
+
 #endif							/* SIFT_COL_F2_AGG_PREAGG_DIST_H */

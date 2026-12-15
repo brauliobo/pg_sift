@@ -61,6 +61,7 @@ SELECT
 		'k30', 1.5, 'k31', 2.5, 'k32', 3.5, 'k33', 4.5, 'k34', 5.5,
 		'k35', 6.5, 'k36', 7.5, 'k37', 8.5, 'k38', 9.5, 'k39', 10.5
 	) ELSE '{}'::jsonb END
+-- 131072 rows span multiple parts/granules so per-part map-key inference merges across parts rather than single-part fastpath
 FROM generate_series(1, 131072) i;
 
 VACUUM ANALYZE facts, dim_pairs;

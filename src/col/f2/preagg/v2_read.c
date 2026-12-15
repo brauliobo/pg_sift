@@ -561,14 +561,14 @@ copy_cells(Relation rel, const SiftPart *part, const char *sec, uint64 slen, con
 		CORRUPT(rel, part, "the cells of a granule");
 	for (uint32 i = pf[g]; i < pf[g + 1]; i++)
 	{
+		const uint64 off_cell = cells->len;
 		SiftPreaggGroupHdr *group;
 		SiftPreaggDistRef *ref;
 
-		sift_part_buf_reserve(cells, cells->len + size);
-		sift_preagg_cell_unpack(cd, hdr->version, sec + cd->cells_off + (uint64) i * wsize,
-								cells->data + cells->len);
-		cells->len += size;
-		group = (SiftPreaggGroupHdr *) (cells->data + cells->len - size);
+		sift_part_buf_reserve(cells, off_cell + size);
+		group = (SiftPreaggGroupHdr *) (cells->data + off_cell);
+		sift_preagg_cell_unpack(cd, hdr->version, sec + cd->cells_off + (uint64) i * wsize, group);
+		cells->len = off_cell + size;
 		if (!sift_preagg_copy_sketches(cd, group, sec, slen, dist))
 			CORRUPT(rel, part, "a sketch of a preagg cell");
 		ref = (SiftPreaggDistRef *) sift_pag_dist(cd, group, 0);

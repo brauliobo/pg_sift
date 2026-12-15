@@ -545,15 +545,18 @@ lookup_common_distinct(const SiftStarDim *dim, uint32 group_pay, uint32 common_p
 		return true;
 	for (uint32 slot = 0; slot < dim->ht_cap; slot++)
 	{
-		const uint32 head = dim->head[slot];
+		uint32		r1 = dim->head[slot];
 
-		if (head == 0 || dim->next[head - 1] == 0)
+		if (r1 == 0 || dim->next[r1 - 1] == 0)
 			continue;
-		for (uint32 r1 = head; r1 != 0; r1 = dim->next[r1 - 1])
+		while (r1 != 0)
+		{
 			for (uint32 r2 = dim->next[r1 - 1]; r2 != 0; r2 = dim->next[r2 - 1])
 				if ((common_pay == 0 || sift_two_payload_equal(dim, r1 - 1, r2 - 1, common_pay)) &&
 					!sift_two_payload_equal(dim, r1 - 1, r2 - 1, group_pay))
 					return false;
+			r1 = dim->next[r1 - 1];
+		}
 	}
 	return true;
 }
@@ -870,19 +873,10 @@ two_preagg_gran_set_skip(void *arg, const SiftF2GranOffer *o)
 static void
 solo_probe_cb(void *arg, const SiftF2GranOffer *o)
 {
-	TwoPreaggCtx *ctx = arg;
 	const bool	no_emb = o->desc->level > 0 ||
 		(o->rel->rd_rel->relkind == RELKIND_INDEX && !sift_f2_rel(o->rel)->spec.preagg);
 
-	if (ctx->stored == NIL && !(o->desc->ext_flags & SIFT_PART_EXT_PREAGG) &&
-		sift_part_section(o->part, SEC_DERIVED_LIST) == NULL)
-	{
-		if (no_emb)
-			ctx->permanent_no_cube = true;
-	}
-	else
-		two_preagg_bind_granule(ctx, o);
-	ctx->bound = false;
+	two_preagg_probe_one((TwoPreaggCtx *) arg, o, no_emb);
 }
 
 bool

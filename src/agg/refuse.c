@@ -936,7 +936,7 @@ sift_agg_refuse_init(void)
 const char *
 sift_agg_refusal_cat_name(SiftAggRefusalCat cat)
 {
-	static const char *const names[] = {"shape", "eval-order", "budget", "child-unavailable", "cost"};
+	static const char *const names[] = {"shape", "eval-order", "budget", "child-unavailable"};
 	return (unsigned) cat < lengthof(names) ? names[cat] : "shape";
 }
 

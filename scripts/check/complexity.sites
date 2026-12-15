@@ -44,7 +44,6 @@ unclassified-walk	src/table/f2/gcache.c	fcache_invalidate	69e73e5707c2e772	One p
 unclassified-walk	src/table/f2/gcache.c	sift_f2_gcache_forget	271b62583543b7d7	Relation teardown visits each eligible entry once in its own cache.
 unclassified-walk	src/table/f2/gcache.c	sift_f2_gcache_forget	973854f8eb19a17f	Relation teardown visits each eligible entry once in its own cache.
 lookup-walk	src/agg/unnest/test.c	probe_main_dims	df793d57da174235	bounded by SIFT_STAR_MAX_DIMS
-lookup-walk	src/col/f2/agg/two_preagg_comp.c	two_preagg_lookup_distinct_ok	6baa61ab56dc42b2	bounded by SIFT_STAR_MAX_DIMS
 lookup-walk	src/col/f2/agg/two_preagg_comp.c	two_preagg_lookup_rows	270bd25b2462a74e	bounded by SIFT_STAR_MAX_DIMS
 nested-rescan	src/agg/exists_plan.c	disjoint_values_ranges	dc6254cfe8486057	The VALUES list is rejected above 64 ranges, limiting overlap checks to 2016 pairs.
 unclassified-walk	src/agg/exists_raise.c	left_dim_referenced_by_emptying	cc52e9d870ef121d	Planner-only traversal of jd->on for the current EXISTS proof.
@@ -81,3 +80,20 @@ nested-rescan	src/agg/group/gid_fold.c	group_compact_gid_fold	eb5937abeda12422	O
 nested-rescan	src/agg/group/gid_fold.c	group_gid_fold_slice	4f555237d4ea4edd	One pass over at most ng <= SIFT_VEC_LEN distinct groups in the current vector.
 unclassified-walk	src/agg/plan/cte_read_body.c	eval_col_walk	27d25cfdaae45873	One recursive pass over the planner expression AST to check unconditional column evaluation.
 nested-rescan	src/agg/star/lazy_probe.c	ht_grow_slots	f810c195b322693b	Open-addressed rehash probes until the first empty slot in a doubled table below 70 percent load.
+unclassified-walk	src/agg/unnest/month_shift.c	month_inv_list	c3efbf6b33f63061	Planner-time recursive pass over expression argument list.
+nested-rescan	src/col/f2/agg/map_preagg.c	fold_dist_cells	6092c907213d1043	Outer loop over at most SIFT_PAG_NBINS + 1 (5) fixed bins.
+nested-rescan	src/col/f2/agg/two_preagg.c	two_preagg_fold_dist	d8c9310c4f0d0a22	Outer loop over at most SIFT_PAG_NBINS + 1 (5) fixed bins.
+nested-rescan	src/col/f2/agg/two_preagg.c	two_preagg_fold_dist	3a59d4f7092ca37e	Inner loop over at most SIFT_TWO_CELLS_MAX_AGGS statement aggregates.
+lookup-walk	src/col/f2/agg/two_preagg_comp.c	lookup_common_distinct	ad59cb6c799e07c7	One pass over dimension hash buckets at bind time.
+lookup-walk	src/col/f2/agg/two_preagg_comp.c	lookup_common_distinct	bc3aa66750b290d6	Checks duplicate keys within one hash collision chain at bind time.
+lookup-walk	src/col/f2/agg/two_preagg_shared.c	shared_probe_granule_cb	448e56bfea73be76	One pass over statement arms at initial granule probe.
+lookup-walk	src/col/f2/agg/unnest/two_stream.c	find_cell	1138847b1dee2c59	One-time hash table populate when cell count reaches STREAM_HASH_MIN (16).
+nested-rescan	src/col/f2/agg/unnest/two_stream_outer.c	emit_table	e81198c07e57527c	One pass over nvalues <= STREAM_VALUES, flushing in SIFT_VEC_LEN batches.
+nested-rescan	src/col/f2/agg/unnest/two_stream_outer.c	emit_table	c746f604f99b3647	Converts one flushed batch of at most SIFT_VEC_LEN distinct values.
+lookup-walk	src/col/f2/agg/unnest/two_stream_par_fold.c	par_find_cell	81974632af17ef60	Linear scan only while count < STREAM_HASH_MIN (16).
+lookup-walk	src/col/f2/agg/unnest/two_stream_par_fold.c	par_find_cell	a8aef9a287fbedf4	One-time hash table populate when count crosses STREAM_HASH_MIN (16).
+lookup-walk	src/col/f2/agg/unnest/two_stream_par_fold.c	par_find_cell	ca72fec586657c16	Open-addressed hash probe at <= 50 percent load factor.
+nested-rescan	src/col/f2/agg/unnest/two_stream_par_fold.c	par_rollup_children	286d1431e3bc69f5	One pass over statement child arms and their parent arm cells.
+unbounded-loop	src/col/f2/cube/build.c	granule_cut	3a0369802c178ebf	One pass over active keys matched in the current granule.
+nested-rescan	src/col/f2/cube/build.c	granule_cut	59d14bc72b2d42c3	One pass over member runs belonging to one active key in the granule.
+nested-rescan	src/col/f2/preagg/build_read.c	encode_dictionaries	cb9c7d97b95103fa	One pass over at most SIFT_GRANULE_ROWS rows per dictionary leaf.

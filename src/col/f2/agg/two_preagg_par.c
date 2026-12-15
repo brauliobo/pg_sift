@@ -70,18 +70,8 @@ cell_acc(const TwoPreaggCtx *ctx, const TwoPartBind *pb, const TwoCompIndex *com
 		case STWO_AGG_BIN_COUNT:
 			{
 				const SiftPreaggBins *bins = pb->is_list ? sift_pag_fact_bins(cd, grp) : sift_pag_bins(cd, grp);
-				const uint8 mask = pb->bin_mask[j];
-				uint64		sum = 0,
-							tot = 0;
+				const uint64 sum = two_bin_count_sum(bins, pb->bin_mask[j], fcnt);
 
-				for (int b = 0; b < SIFT_PAG_NBINS; b++)
-				{
-					tot += bins->n[b];
-					if ((mask >> b) & 1)
-						sum += bins->n[b];
-				}
-				if (mask & 32)
-					sum += fcnt - tot;
 				out->n = oa->kind == SAGG_SUM ? fcnt : sum;
 				out->v0 = oa->kind == SAGG_SUM ? (int64) sum : 0;
 			}
@@ -629,9 +619,10 @@ two_preagg_batch_sel_scratch(TwoPreaggCtx *ctx, uint32 ncells, bool **pass_out, 
 		uint32	   *ns = MemoryContextAlloc(ctx->gcx, ncap * sizeof(uint32));
 
 		if (batch->pass_buf != NULL)
+		{
 			pfree(batch->pass_buf);
-		if (batch->sel_buf != NULL)
 			pfree(batch->sel_buf);
+		}
 		batch->pass_buf = nb;
 		batch->sel_buf = ns;
 		batch->pass_cap = ncap;

@@ -227,6 +227,17 @@ static void
 init_batch_bufs(const StreamPar *p, StreamParBatch *b, Size results, bool use_partial, uint64 outer_budget)
 {
 	b->result = palloc(results);
+	{
+		uint32		cont_cap = 0;
+
+		for (int a = 0; a < p->plan->narms; a++)
+			cont_cap += p->cont.arm[a].cap;
+		if (cont_cap > 0)
+		{
+			b->cont_result = palloc((Size) cont_cap * sizeof(*b->cont_result));
+			b->cont_cap = cont_cap;
+		}
+	}
 	if (use_partial)
 		b->outer = sift_two_stream_outer_new(&p->outer, outer_budget);
 	for (uint16 i = 0; i < SIFT_VEC_LEN; i++)
@@ -366,6 +377,19 @@ enqueue_batch(StreamPar *p, StreamParBatch *b, StreamParBatch *next)
 	retire_ready(p);
 }
 
+static StreamParBatch *
+acquire_next_slot(StreamPar *p, StreamParBatch *b)
+{
+	retire_ready(p);
+	if (*p->rejected)
+		return NULL;
+	if (p->inflight >= p->nslots)
+		reclaim(p, p->nslots - 1);
+	if (*p->rejected)
+		return NULL;
+	return find_free_slot(p, b);
+}
+
 static void
 publish_stage(StreamPar *p, bool keep_tail)
 {
@@ -376,14 +400,9 @@ publish_stage(StreamPar *p, bool keep_tail)
 
 	if (ncomplete == 0 || tail_start == 0)
 		return;
-	retire_ready(p);
-	if (*p->rejected)
+	next = acquire_next_slot(p, b);
+	if (next == NULL)
 		return;
-	if (p->inflight >= p->nslots)
-		reclaim(p, p->nslots - 1);
-	if (*p->rejected)
-		return;
-	next = find_free_slot(p, b);
 	copy_stage_tail(p, b, tail_start, next);
 	b->nfacts = ncomplete;
 	b->nrows = tail_start;
@@ -404,16 +423,10 @@ static void
 publish_cont_stage(StreamPar *p, StreamContKind kind)
 {
 	StreamParBatch *b = p->stage;
-	StreamParBatch *next;
+	StreamParBatch *next = acquire_next_slot(p, b);
 
-	retire_ready(p);
-	if (*p->rejected)
+	if (next == NULL)
 		return;
-	if (p->inflight >= p->nslots)
-		reclaim(p, p->nslots - 1);
-	if (*p->rejected)
-		return;
-	next = find_free_slot(p, b);
 	reset_stage(p, next);
 	b->cont_kind = kind;
 	b->cont_seq = p->next_cont_seq++;
@@ -785,7 +798,6 @@ sift_two_stream_par_close(StreamPar *p)
 	}
 	for (int i = 0; i <= p->nslots; i++)
 	{
-		free(p->pool[i].cont_result);
 		p->pool[i].cont_result = NULL;
 		if (p->pool[i].outer != NULL)
 			sift_two_stream_outer_free(p->pool[i].outer);

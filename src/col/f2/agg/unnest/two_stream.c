@@ -212,48 +212,40 @@ finish_fact(void *arg)
 			}
 			fold_output(f, &p->arm[a], keys, cell->valid, agg, valid);
 		}
-		ac->count = 0;
-		if (ac->ht_dirty)
-		{
-			memset(ac->ht, 0, (Size) (ac->ht_mask + 1) * sizeof(uint32));
-			ac->ht_dirty = false;
-		}
+		sift_two_stream_ht_reset(ac->ht, ac->ht_mask, &ac->count, &ac->ht_dirty);
 	}
 	f->have_fact = false;
 }
 
 static void
-stream_par_emit(void *arg, int a, uint16 row, SiftVec *const *keys, uint32 valid, const Datum *agg, uint32 agg_valid)
+emit_par_row(StreamFold *f, int a, uint16 row, SiftVec *const *keys, const int64 *words,
+			 uint32 valid, const Datum *agg, uint32 agg_valid)
 {
-	StreamFold *f = arg;
 	const StreamArm *arm = &f->plan->arm[a];
 	const SiftAggSpec *spec = f->plan->base->state->spec;
-	Datum key[SIFT_AGG_MAX_KEYS];
+	Datum		key[SIFT_AGG_MAX_KEYS];
 
 	for (uint32 m = valid; m != 0; m &= m - 1)
 	{
-		const int k = __builtin_ctz(m);
+		const int	k = __builtin_ctz(m);
 
-		key[k] = sift_two_stream_key(keys[k], spec->key[k].typid, row, f->codes, f->coded, k);
+		key[k] = keys != NULL
+			? sift_two_stream_key(keys[k], spec->key[k].typid, row, f->codes, f->coded, k)
+			: sift_two_stream_word_datum(words[k], spec->key[k].typid, f->codes, f->coded, k);
 	}
 	fold_output(f, arm, key, valid, agg, agg_valid);
 }
 
 static void
+stream_par_emit(void *arg, int a, uint16 row, SiftVec *const *keys, uint32 valid, const Datum *agg, uint32 agg_valid)
+{
+	emit_par_row(arg, a, row, keys, NULL, valid, agg, agg_valid);
+}
+
+static void
 stream_par_emit_words(void *arg, int a, const int64 *words, uint32 valid, const Datum *agg, uint32 agg_valid)
 {
-	StreamFold *f = arg;
-	const StreamArm *arm = &f->plan->arm[a];
-	const SiftAggSpec *spec = f->plan->base->state->spec;
-	Datum key[SIFT_AGG_MAX_KEYS];
-
-	for (uint32 m = valid; m != 0; m &= m - 1)
-	{
-		const int k = __builtin_ctz(m);
-
-		key[k] = sift_two_stream_word_datum(words[k], spec->key[k].typid, f->codes, f->coded, k);
-	}
-	fold_output(f, arm, key, valid, agg, agg_valid);
+	emit_par_row(arg, a, 0, NULL, words, valid, agg, agg_valid);
 }
 
 static inline uint64
@@ -344,11 +336,8 @@ find_cell(StreamFold *f, int arm, const Datum *key, uint32 valid)
 				{
 					const StreamCell *c = &ac->cells[j];
 					const uint32 cmp = c->valid & ~(UINT32_C(1) << id_slot);
-					uint32		s = (uint32) hash_cell_key(c->key, c->valid, cmp) & ac->ht_mask;
 
-					while (ac->ht[s] != 0)
-						s = (s + 1) & ac->ht_mask;
-					ac->ht[s] = j + 1;
+					sift_two_stream_ht_put(ac->ht, ac->ht_mask, hash_cell_key(c->key, c->valid, cmp), j);
 				}
 			}
 		}

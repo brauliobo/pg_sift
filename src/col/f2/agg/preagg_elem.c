@@ -654,9 +654,15 @@ sift_agg_preagg_range_match_month(const SiftF2GranOffer *o, MemoryContext pcx, c
 		{
 			if (z->max - z->min > 4096)
 				return false;
-			for (int64 d = z->min; d <= z->max; d++)
+			const int64 ndays = z->max - z->min + 1;
+
+			for (int64 di = 0; di < ndays; di++)
+			{
+				const int64 d = z->min + di;
+
 				if (!span_cell_matches(dim, d, d, true, rpay, nkeys, *match_rows, nmatch))
 					return false;
+			}
 		}
 	}
 	else

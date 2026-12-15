@@ -363,21 +363,16 @@ two_preagg_shared_read_gran(TwoSharedScan *shared, Relation rel, uint64 part_gen
 static void
 shared_reset_cache(TwoSharedScan *sh)
 {
-	for (int i = 0; i < sh->ncache; i++)
-		sift_preagg_span_unref(sh->cache[i].gran.span);
-	sh->ncache = 0;
-	for (int i = 0; i < sh->nsel_cache; i++)
-		two_shared_sel_unref(sh->sel_cache[i].sel);
-	sh->nsel_cache = 0;
-	for (int i = 0; i < sh->ncomp_cache; i++)
-		two_shared_comp_unref(sh->comp_cache[i].comp);
-	sh->ncomp_cache = 0;
-	for (int i = 0; i < sh->ndim_cache; i++)
-		two_shared_dim_unref(sh->dim_cache[i].d);
-	sh->ndim_cache = 0;
-	for (int i = 0; i < sh->ndist_cache; i++)
-		two_shared_dist_unref(sh->dist_cache[i].d);
-	sh->ndist_cache = 0;
+	while (sh->ncache > 0)
+		sift_preagg_span_unref(sh->cache[--sh->ncache].gran.span);
+	while (sh->nsel_cache > 0)
+		two_shared_sel_unref(sh->sel_cache[--sh->nsel_cache].sel);
+	while (sh->ncomp_cache > 0)
+		two_shared_comp_unref(sh->comp_cache[--sh->ncomp_cache].comp);
+	while (sh->ndim_cache > 0)
+		two_shared_dim_unref(sh->dim_cache[--sh->ndim_cache].d);
+	while (sh->ndist_cache > 0)
+		two_shared_dist_unref(sh->dist_cache[--sh->ndist_cache].d);
 	MemoryContextReset(sh->cache_cx);
 }
 
@@ -581,26 +576,6 @@ two_preagg_shared_dim_get(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd, const
 	return sd;
 }
 
-static uint32
-shared_dist_cap(const SiftPreaggDistRef *ref)
-{
-	switch (ref->mode & SIFT_PDIST_MODE_MASK)
-	{
-		case SIFT_PDIST_U32_LIST:
-			return ref->len / sizeof(uint32);
-		case SIFT_PDIST_I64_LIST:
-			return ref->count;
-		case SIFT_PDIST_I64_DELTA:
-			return Min(ref->len, SIFT_PAG_DIST_PACKED_MAX);
-		case SIFT_PDIST_I64_FIXED:
-			return Min(ref->len / sizeof(int64), SIFT_PAG_DIST_PACKED_MAX);
-		case SIFT_PDIST_DICT_BM:
-			return (uint32) ref->len * 8;
-		default:
-			return 0;
-	}
-}
-
 TwoSharedDist *
 two_preagg_shared_dist_get(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran,
 						   Relation read_rel, uint64 read_gen, uint32 read_slot,
@@ -638,7 +613,7 @@ two_preagg_shared_dist_get(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd, cons
 
 		if ((ref->mode & SIFT_PDIST_MODE_MASK) == SIFT_PDIST_EMPTY)
 			continue;
-		nvalues += Min(cap, shared_dist_cap(ref));
+		nvalues += Min(cap, two_preagg_dist_capacity(ref));
 		if (ref->len > 0)
 		{
 			lo = Min(lo, ref->off);
@@ -662,7 +637,7 @@ two_preagg_shared_dist_get(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd, cons
 		const uint32 c = ssel->sel[si];
 		const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, c);
 		const SiftPreaggDistRef *ref = two_preagg_dist_ref(cd, grp, dim, bin);
-		const uint32 rcap = Min(cap, shared_dist_cap(ref));
+		const uint32 rcap = Min(cap, two_preagg_dist_capacity(ref));
 		const uint8 *rbytes;
 
 		if ((ref->mode & SIFT_PDIST_MODE_MASK) == SIFT_PDIST_EMPTY)
@@ -780,15 +755,7 @@ shared_probe_granule_cb(void *arg, const SiftF2GranOffer *o)
 	{
 		TwoPreaggCtx *ctx = &sh->ctxs[i];
 
-		if (ctx->stored == NIL && !(o->desc->ext_flags & SIFT_PART_EXT_PREAGG) &&
-			sift_part_section(o->part, SEC_DERIVED_LIST) == NULL)
-		{
-			if (no_emb)
-				ctx->permanent_no_cube = true;
-		}
-		else
-			two_preagg_bind_granule(ctx, o);
-		ctx->bound = false;
+		two_preagg_probe_one(ctx, o, no_emb);
 		if (arms[i].allow_bail && ctx->permanent_no_cube)
 		{
 			arms[i].bailed = true;
