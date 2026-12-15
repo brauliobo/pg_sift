@@ -598,10 +598,10 @@ sift_agg_derived_preagg_lookup_cost(Relation heap, Relation index, Relation base
 }
 
 static void
-scale_cube_stats(const PreaggCostMemo *facts, const SiftPreaggIndexSpec *definition, double selectivity,
+scale_cube_stats(const PreaggCostMemo *facts, const SiftPreaggIndexSpec *definition, double selectivity, bool can_prune,
 				 SiftPreaggCubeStats *out)
 {
-	const double sel = definition->granularity == SIFT_PREAGG_GRANULE ? selectivity : 1.0;
+	const double sel = can_prune ? selectivity : 1.0;
 	const int	ncubes = definition->plan.ncubes;
 	const bool	have = facts->cube_stats.valid && facts->cube_stats.ncubes == ncubes &&
 		facts->cube_stats.total_cube_bytes > 0;
@@ -648,9 +648,13 @@ sift_agg_derived_preagg_cost(Relation heap, Relation index, Relation base, const
 	bool		hybrid_used = false;
 	int			matched_cube = 0;
 
+	const bool	can_prune = definition != NULL &&
+		(definition->granularity == SIFT_PREAGG_GRANULE ||
+		 (sift_col_meta_read(index).common.compat_flags & SIFT_F24_SOA_PAG2) != 0);
+
 	if (!facts->ready || definition == NULL)
 		return cost;
-	scale_cube_stats(facts, definition, selectivity, scaled);
+	scale_cube_stats(facts, definition, selectivity, can_prune, scaled);
 	if (bindable_quals(index, base, sift_f2_store_open(base), spec, definition, scaled,
 					   facts->has_family_meta ? &facts->family_meta : NULL,
 					   &hybrid_used, &matched_cube))
@@ -689,8 +693,8 @@ sift_agg_derived_preagg_cost(Relation heap, Relation index, Relation base, const
 				.has_lookup = spec->ext != NULL,
 				.uncovered_preds = 0
 			};
-			const double fm_bytes = (double) cm->stream_bytes * (rin.granule_grain ? selectivity : 1.0);
-			const double fm_cells = (double) cm->cell_count * (rin.granule_grain ? selectivity : 1.0);
+			const double fm_bytes = (double) cm->stream_bytes * (can_prune ? selectivity : 1.0);
+			const double fm_cells = (double) cm->cell_count * (can_prune ? selectivity : 1.0);
 
 			if (definition->granularity == SIFT_PREAGG_GLOBAL)
 				cost.rows = uncovered + Min(covered, Max(1.0, fm_bytes / BLCKSZ) + stale_boundary);

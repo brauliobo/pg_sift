@@ -313,8 +313,8 @@ sift_agg_preagg_build_read_spec(const SiftAggPreagg *pa, const PartBind *pb, con
 		for (int k = 0; k < pa->spec->nfcols; k++)
 			if (pb->fcol_dim[k] >= 0)
 				spec->dim_mask |= (uint16) (1u << pb->fcol_dim[k]);
-	if (pb->scope_dim >= 0)
-		spec->dim_mask |= (uint16) (1u << pb->scope_dim);
+	if (pb->scope.scope_dim >= 0)
+		spec->dim_mask |= (uint16) (1u << pb->scope.scope_dim);
 	if (pb->map_dim >= 0)
 	{
 		spec->dim_mask |= (uint16) (1u << pb->map_dim);
