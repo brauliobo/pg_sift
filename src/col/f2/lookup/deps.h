@@ -8,12 +8,14 @@
 
 #define SIFT_LOOKUP_DEPS_MAGIC		UINT32_C(0x5045444C)	/* "LDEP" */
 #define SIFT_LOOKUP_DEPS_VERSION	1
+#define SIFT_LOOKUP_DEPS_VERSION_V2	2
 
 #define SIFT_LDEP_HDR_BYPASS_ONLY	UINT16_C(1)
 #define SIFT_LDEP_HDR_HAS_REFS		UINT16_C(2)
 
 #define SIFT_LDEP_CODEC_NONE		UINT16_C(0)
 #define SIFT_LDEP_CODEC_FIXED64		UINT16_C(1)
+#define SIFT_LDEP_CODEC_PACKED_OFF	UINT16_C(2)
 #define SIFT_LDEP_CODEC_BLOOM_ONLY	UINT16_C(3)
 
 #define SIFT_LDEP_SLOT_BYPASS		UINT32_C(1)
@@ -116,6 +118,8 @@ extern bool sift_lookup_deps_pruned(const SiftDerivedListPart *dlp, uint32 g,
 
 /* Check whether a sorted int64 array intersects a sorted SiftConnKeys set. */
 extern bool sift_i64_sets_intersect(const uint8 *a, uint32 na, const SiftConnKeys *b);
+/* Check whether a base + bit-packed offset entity set intersects a sorted SiftConnKeys set. */
+extern bool sift_i64_packed_sets_intersect(const uint8 *p, int64 fk_min, uint32 na, const SiftConnKeys *b);
 
 /* Builder for compact per-granule dependency sets (entity IDs + composite mapping key hashes). */
 typedef struct SiftGranDepsBuf
@@ -145,6 +149,9 @@ extern const SiftLookupDirtyView *sift_derived_list_dirty_view(struct SiftDerive
 /* SEC_LOOKUP_DEPS (0x021B) validation, serialization, lookup and route-safe slot copy. */
 extern const char *sift_deps_sec_validate(const void *sec, uint64 len, uint32 ngranules);
 extern const char *sift_deps_sec_validate_spec(const void *sec, uint64 len, uint32 ngranules, uint64 expected_spec);
+extern void *sift_deps_sec_serialize_ver(const SiftDerivedListHdr *h, const uint8 *dependent,
+										 const SiftDerivedListRefSpan *ref_spans, const char *ref_data,
+										 uint32 ng, uint16 version, uint64 *len_out, bool *has_refs_out);
 extern void *sift_deps_sec_serialize(const SiftDerivedListHdr *h, const uint8 *dependent,
 									 const SiftDerivedListRefSpan *ref_spans, const char *ref_data,
 									 uint32 ng, uint64 *len_out, bool *has_refs_out);

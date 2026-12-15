@@ -171,9 +171,11 @@ enable_measure_only(Relation rel, uint32 smeta_flags)
 		add |= SIFT_F23_SCOPE_NATIVE;
 	if (minor >= SIFT_F2_FMT_2_3 || (add & SIFT_F23_SCOPE_NATIVE))
 	{
-		add |= SIFT_F23_PAIR_JOURNAL;
-		if (minor < SIFT_F2_FMT_2_3 || (sift_col_meta_read(rel).common.compat_flags & add) != add)
-			sift_col_meta_upgrade_minor(rel, SIFT_F2_FMT_2_3, add);
+		uint16		need_minor = minor >= SIFT_F2_FMT_2_4 ? SIFT_F2_FMT_2_4 : SIFT_F2_FMT_2_3;
+
+		add |= SIFT_F23_PAIR_JOURNAL | (minor >= SIFT_F2_FMT_2_4 ? SIFT_F24_SMP2 : 0);
+		if (minor < need_minor || (sift_col_meta_read(rel).common.compat_flags & add) != add)
+			sift_col_meta_upgrade_minor(rel, need_minor, add);
 	}
 	else if (add != 0 && (sift_col_meta_read(rel).common.compat_flags & add) != add)
 		sift_col_meta_upgrade_minor(rel, SIFT_F2_FMT_2_1, add);
@@ -210,11 +212,13 @@ write_derived_root(const SiftScopeStorage *storage, int ord, SiftScopeWrite *pac
 	cost += sift_part_write_cost(rel, pages, ninline) + storage->publication_cost;
 	if (!sift_maint_step_can_write_since(sift_f2_step_budget(), cost, true, started))
 		return (SiftManifestScopeRef) {0};
+	const bool	f24 = sift_meta_resolve_minor(rel) >= SIFT_F2_FMT_2_4;
 	const uint64 compat = SIFT_F21_SCOPE_COW_V2 | SIFT_F23_PAIR_JOURNAL |
+		(f24 ? SIFT_F24_SMP2 : 0) |
 		((flags & SIFT_SMETA_L1_MEAS_ONLY) != 0 ? SIFT_F21_L1_MEAS_ONLY : 0) |
 		((flags & SIFT_SMETA_NATIVE_V3) != 0 ? SIFT_F23_SCOPE_NATIVE : 0);
 
-	sift_col_meta_upgrade_minor(rel, SIFT_F2_FMT_2_3, compat);
+	sift_col_meta_upgrade_minor(rel, f24 ? SIFT_F2_FMT_2_4 : SIFT_F2_FMT_2_3, compat);
 	if (gen == 0)
 		gen = sift_manifest_new_gen(rel, 1);
 	sift_scope_cow_write(rel, storage->build, packed, dir);

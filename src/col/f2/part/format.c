@@ -571,8 +571,8 @@ sift_part_write(Relation rel, const SiftPartIn *input)
 			((fmt21_flags & SIFT_PART_F21_DYN_JSONB) ? SIFT_F21_DYN_JSONB : 0) |
 			((fmt21_flags & SIFT_PART_F21_SEC_COMP) ? SIFT_F21_SEC_COMP : 0) |
 			((fmt21_flags & SIFT_PART_F24_BLOCKED_SEC) ? SIFT_F24_BLOCKED_SECTIONS : 0) |
-			(lineage ? SIFT_F21_GRANULE_SOURCES : 0);
-		uint16		target_minor = (fmt21_flags & SIFT_PART_F24_BLOCKED_SEC) ? SIFT_F2_FMT_2_3 : (add_bits != 0 ? SIFT_F2_FMT_2_1 : 0);
+			((fmt21_flags & SIFT_PART_F24_COMPACT_VERS) ? SIFT_F24_COMPACT_VERS : 0) | (lineage ? SIFT_F21_GRANULE_SOURCES : 0);
+		uint16		target_minor = (fmt21_flags & SIFT_PART_F24_COMPACT_VERS) ? SIFT_F2_FMT_2_4 : ((fmt21_flags & SIFT_PART_F24_BLOCKED_SEC) ? SIFT_F2_FMT_2_3 : (add_bits != 0 ? SIFT_F2_FMT_2_1 : 0));
 
 		for (int i = 0; i < nsec; i++)
 			if (secs[i].tag == SEC_PREAGG || secs[i].tag == SEC_PREAGG_ROLLUP || secs[i].tag == SEC_DERIVED_LIST)

@@ -8,7 +8,7 @@
 #include "core/f1/tomb/tomb.h"
 
 extern PairJournalPageSummaryV1 tomb_journal_make_summary(BlockNumber block, BlockNumber next, const SiftTomb *entries, uint32 n);
-extern void tomb_journal_dir_init_page(Page page);
+extern void tomb_journal_dir_init_page(Page page, bool v2);
 extern void tomb_journal_dir_append(Relation rel, SiftTombLog *log, uint64 gen, BlockNumber header_blk, const PairJournalPageSummaryV1 *sum);
 extern void tomb_reset(SiftTombLog *t, const SiftSegEntry *e);
 extern void tomb_flatten(SiftTombLog *t);

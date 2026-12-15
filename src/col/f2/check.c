@@ -147,7 +147,8 @@ check_sections(Relation rel, const SiftPartSpec *spec, const SiftPartDesc *d, co
 {
 	SiftKeySpec km;
 	const SiftAuxPart ap = {.ngranules = part->hdr.ngranules,.ncols = part->hdr.ncols,.km_spec = sift_f2_part_key_spec(spec, &km) ? &km : NULL,
-		.dir = part->hdr.ngranules > 0 ? sift_part_granule_dir(rel, part) : NULL,.dict_n = sift_part_dict_strings(rel, part)};
+		.dir = part->hdr.ngranules > 0 ? sift_part_granule_dir(rel, part) : NULL,.dict_n = sift_part_dict_strings(rel, part),
+		.compact_vers = (part->hdr.fmt21_flags & SIFT_PART_F24_COMPACT_VERS) != 0};
 	const char *err;
 
 	sift_part_dicts_verify(rel, part);

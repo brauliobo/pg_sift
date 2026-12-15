@@ -266,7 +266,7 @@ varint_bytes(uint64 v)
 }
 
 static void
-encode_member_grans(StringInfo dst, StringInfo run_tmp, const uint32 *grans, uint32 ng, bool *used_bitmap)
+encode_member_grans(StringInfo dst, StringInfo run_tmp, const uint32 *grans, uint32 ng, bool use_v2, bool *used_bitmap)
 {
 	sift_phase_visit(sift_resource_id(scope_pair_ckpt_v2, encode_member_grans_visits, count));
 	uint32		nruns = 0;
@@ -276,6 +276,11 @@ encode_member_grans(StringInfo dst, StringInfo run_tmp, const uint32 *grans, uin
 	uint64		run_tag;
 
 	SIFT_INVARIANT(ng > 0, "mpost: empty granule list");
+	if (use_v2 && ng == 1)
+	{
+		wire_put_var(dst, (uint64) grans[0] << 1);
+		return;
+	}
 	resetStringInfo(run_tmp);
 	for (uint32 i = 0; i < ng;)
 	{
@@ -292,8 +297,16 @@ encode_member_grans(StringInfo dst, StringInfo run_tmp, const uint32 *grans, uin
 	}
 	max_g = grans[ng - 1];
 	bm_bytes = (max_g + 8) / 8;
-	bm_tag = (((uint64) max_g + 1) << 1) | 1;
-	run_tag = (uint64) nruns << 1;
+	if (use_v2)
+	{
+		bm_tag = (((uint64) max_g + 1) << 2) | 3;
+		run_tag = ((uint64) nruns << 2) | 1;
+	}
+	else
+	{
+		bm_tag = (((uint64) max_g + 1) << 1) | 1;
+		run_tag = (uint64) nruns << 1;
+	}
 	if (varint_bytes(bm_tag) + bm_bytes < varint_bytes(run_tag) + (uint32) run_tmp->len)
 	{
 		uint8	   *bm = palloc0(bm_bytes);
@@ -341,6 +354,7 @@ void
 sift_mpost_mw_init(SiftMpostWriter *w, MemoryContext mcxt, uint64 pool_limit, SiftScopePoolBudget *budget)
 {
 	memset(w, 0, sizeof(*w));
+	w->use_v2 = sift_mpost_write_v2();
 	sift_scpool_init(&w->data, mcxt, pool_limit > 0 ? pool_limit : SIFT_SCOPE_POOL_INLINE);
 	if (budget != NULL)
 		sift_scpool_attach_budget(&w->data, budget);
@@ -351,8 +365,8 @@ sift_mpost_mw_serialize(SiftMpostWriter *w, SiftScopePool *out_pool, SiftScopeSe
 {
 	SiftMemberPostHdr hdr = {0};
 
-	hdr.magic = SIFT_MPOST_MAGIC;
-	hdr.version = SIFT_MPOST_VER;
+	hdr.magic = w->use_v2 ? SIFT_MPOST_V2_MAGIC : SIFT_MPOST_MAGIC;
+	hdr.version = w->use_v2 ? SIFT_MPOST_V2_VER : SIFT_MPOST_VER;
 	hdr.nparts = w->nparts;
 	hdr.parts_off = sizeof(hdr);
 	hdr.blocks_off = hdr.parts_off + (uint64) w->nparts * sizeof(SiftMemberPostPart);
@@ -485,16 +499,16 @@ pbs_add_member(PartBuildState *ps, int64 member, const uint32 *grans, uint32 ng)
 	else
 		wire_put_var(&ps->blk_buf, (uint64) member - (uint64) ps->blk_prev);
 	ps->blk_prev = member;
-	encode_member_grans(&ps->blk_buf, &ps->run_tmp, grans, ng, &ps->used_bitmap);
+	encode_member_grans(&ps->blk_buf, &ps->run_tmp, grans, ng, ps->w->use_v2, &ps->used_bitmap);
 	ps->blk_nmem++;
 	if (ps->blk_nmem == SIFT_MPOST_BLOCK || ps->blk_buf.len >= 32768)
 		pbs_flush_block(ps);
 }
 
 void
-sift_mpost_finish(SiftMpostAcc *a, const SiftScopePartMapEntry *parts,
-				  const uint64 *part_ids, uint32 nparts,
-				  SiftScopePool *out_pool, SiftScopeSection *out_sec)
+sift_mpost_finish_ver(SiftMpostAcc *a, const SiftScopePartMapEntry *parts,
+					  const uint64 *part_ids, uint32 nparts, bool use_v2,
+					  SiftScopePool *out_pool, SiftScopeSection *out_sec)
 {
 	sift_phase_visit(sift_resource_id(scope_pair_ckpt_v2, mpost_finish_visits, count));
 	SiftMpostWriter w;
@@ -518,6 +532,7 @@ sift_mpost_finish(SiftMpostAcc *a, const SiftScopePartMapEntry *parts,
 	sorted = sift_scsort_finish(&a->recs);
 	nrecs = sorted.len / sizeof(SiftMpostRec);
 	sift_mpost_mw_init(&w, CurrentMemoryContext, out_pool->limit, a->budget != NULL ? a->budget : out_pool->shared);
+	w.use_v2 = use_v2;
 
 	for (uint32 pi = 0; pi < nlive; pi++)
 	{
@@ -611,6 +626,14 @@ sift_mpost_finish(SiftMpostAcc *a, const SiftScopePartMapEntry *parts,
 		pfree(grans);
 	pfree(live_pids);
 	sift_mpost_mw_close(&w);
+}
+
+void
+sift_mpost_finish(SiftMpostAcc *a, const SiftScopePartMapEntry *parts,
+				  const uint64 *part_ids, uint32 nparts,
+				  SiftScopePool *out_pool, SiftScopeSection *out_sec)
+{
+	sift_mpost_finish_ver(a, parts, part_ids, nparts, sift_mpost_write_v2(), out_pool, out_sec);
 }
 
 void

@@ -9,6 +9,7 @@
 
 #include "col/fsst.h"
 #include "col/granule/part/int.h"
+#include "col/granule/part/vers_codec.h"
 #include "col/granule/int.h"
 #include "col/granule/part/range_zone.h"
 #include "col/f2/part/agg_totals.h"
@@ -23,6 +24,7 @@
 #include "col/skip/skip.h"
 #include "core/limits.h"
 #if !defined(SIFT_STANDALONE) && !defined(SIFT_S49_STANDALONE)
+#include "col/f2/meta.h"
 #include "core/maint/sched.h"
 #endif
 #include "core/memtrack.h"
@@ -775,7 +777,14 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 	if (dictsec.len > 0)
 		sift_part_add_section(secs, &nsec, SEC_DICTS, SIFT_SEC_FLAG_REQUIRED, dictsec.data, dictsec.len, false);
 	if (vers.len > 0)
+	{
+#if !defined(SIFT_STANDALONE) && !defined(SIFT_S49_STANDALONE)
+		const bool	allow_compact = rel != NULL ? sift_meta_resolve_minor(rel) >= SIFT_F2_FMT_2_4 : sift_format_version >= SIFT_F2_FMT_2_4;
+
+		sift_vers_v2_maybe_compact(allow_compact, &vers, &in.fmt21_flags);
+#endif
 		sift_part_add_section(secs, &nsec, SEC_VERS, SIFT_SEC_FLAG_REQUIRED, vers.data, vers.len, false);
+	}
 	sift_part_add_section(secs, &nsec, SEC_TID_INDEX, 0, tix, (uint64) ng * sizeof(SiftTidIndexEntry), false);
 	sift_part_add_section(secs, &nsec, SEC_TID_OFFSETS, 0, tid_end, (uint64) ng * sizeof(uint32), false);
 	if (rows->nsource_gens > 0)

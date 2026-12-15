@@ -28,11 +28,11 @@ seg_open(Relation index, const SiftSegEntry *entry, MemoryContext mcxt, bool onc
 	seg->fmt = Max(entry->format, SIFT_SEGFMT_RANKBITS);
 	if (entry->kind != SIFT_SEG_IMMUTABLE)
 		SIFT_SEG_CORRUPT(index, entry->gen, "The segment is not immutable.");
-	if (entry->format > SIFT_FORMAT_MINOR)
+	if (entry->format > SIFT_BM25_SEGFMT_MAX)
 		ereport(ERROR,
 				(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
 				 errmsg("sift index \"%s\" has a segment of format %u, this build reads up to %u",
-						RelationGetRelationName(index), entry->format, SIFT_FORMAT_MINOR),
+						RelationGetRelationName(index), entry->format, SIFT_BM25_SEGFMT_MAX),
 				 errhint("Install on every node that reads the index the pg_sift release that wrote it, or a later one; REINDEX rewrites it with this build.")));
 	seg->hdr = sift_seg_read_header(index, entry);
 	seg->uncached = once;

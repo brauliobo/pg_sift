@@ -20,6 +20,7 @@ typedef struct SiftAuxPart
 	const uint32 *dict_n;		/* the strings of the dictionary of the part of each column (0: none), NULL: the part has no dictionary */
 	uint16		nderived;
 	uint32		derived_n[2];
+	bool		compact_vers;
 } SiftAuxPart;
 
 /* SEC_SCHEMA of the part: its columns, its sort order and, for a sift_table, the identity of each column (NULL for a column index) */

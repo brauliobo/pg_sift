@@ -15,6 +15,7 @@
 #include "col/f2/part/agg_totals.h"
 #include "col/f2/build/stream_int.h"
 #include "col/granule/part/int.h"
+#include "col/granule/part/vers_codec.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/meta_peek.h"
 #include "core/page_io.h"
@@ -184,6 +185,7 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 	SiftAuxBudget aux;
 	SiftPartDesc d = {0};
 	uint32		part_flags;
+	uint32		fmt21_flags = 0;
 
 	sift_stream_flush_granule(w);
 	if (ended_out != NULL)
@@ -205,7 +207,12 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 	if (dict_len > 0)
 		sift_part_add_section(secs, &nsec, SEC_DICTS, SIFT_SEC_FLAG_REQUIRED, w->shared->dictsec.data, dict_len, false);
 	if (w->vers.len > 0)
+	{
+		const bool	allow_compact = w->rel != NULL ? sift_meta_resolve_minor(w->rel) >= SIFT_F2_FMT_2_4 : sift_format_version >= SIFT_F2_FMT_2_4;
+
+		sift_vers_v2_maybe_compact(allow_compact, &w->vers, &fmt21_flags);
 		sift_part_add_section(secs, &nsec, SEC_VERS, SIFT_SEC_FLAG_REQUIRED, w->vers.data, w->vers.len, false);
+	}
 	sift_part_add_section(secs, &nsec, SEC_TID_INDEX, 0, w->tix, (uint64) w->ngranules * sizeof(SiftTidIndexEntry), false);
 	sift_part_add_section(secs, &nsec, SEC_TID_OFFSETS, 0, w->tid_end, (uint64) w->ngranules * sizeof(uint32), false);
 	if (w->pa != NULL)
@@ -301,7 +308,7 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 			.flags = part_flags,.nrows = w->total_rows,.ngranules = w->ngranules,
 			.granule_rows = (uint32) sift_f2_granule_rows(),
 			.min_xid = w->pmin,.max_xid = w->pmax,.sections = secs,.nsections = nsec,
-			.inline_extent_cap = -1,.bulk_tail = true
+			.inline_extent_cap = -1,.bulk_tail = true,.fmt21_flags = fmt21_flags
 		};
 
 		d = sift_part_write(w->rel, &in);
@@ -322,6 +329,7 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 			.flags = part_flags,.nrows = w->total_rows,.ngranules = w->ngranules,
 			.granule_rows = (uint32) sift_f2_granule_rows(),
 			.min_xid = w->pmin,.max_xid = w->pmax,.sections = secs,.nsections = nsec,
+			.fmt21_flags = fmt21_flags,
 		};
 
 		qsort(secs, nsec, sizeof(SiftSecInput), sift_part_secin_cmp);
@@ -404,12 +412,15 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 									w->extents, ninline, (uint32) w->nextents, extlist, inline_bytes, false);
 		if (compressed != NULL)
 			MemoryContextDelete(compressed);
-		if (w->rel != NULL && (in.fmt21_flags & (SIFT_PART_F21_SEC_COMP | SIFT_PART_F24_BLOCKED_SEC)) &&
+		if (w->rel != NULL &&
+			(in.fmt21_flags & (SIFT_PART_F21_SEC_COMP | SIFT_PART_F24_BLOCKED_SEC | SIFT_PART_F24_COMPACT_VERS)) &&
 			RelationGetNumberOfBlocks(w->rel) > 0 && sift_meta_is_f2(w->rel))
 		{
 			uint64		add_bits = ((in.fmt21_flags & SIFT_PART_F21_SEC_COMP) ? SIFT_F21_SEC_COMP : 0) |
-				((in.fmt21_flags & SIFT_PART_F24_BLOCKED_SEC) ? SIFT_F24_BLOCKED_SECTIONS : 0);
-			uint16		target_minor = (in.fmt21_flags & SIFT_PART_F24_BLOCKED_SEC) ? SIFT_F2_FMT_2_3 : SIFT_F2_FMT_2_1;
+				((in.fmt21_flags & SIFT_PART_F24_BLOCKED_SEC) ? SIFT_F24_BLOCKED_SECTIONS : 0) |
+				((in.fmt21_flags & SIFT_PART_F24_COMPACT_VERS) ? SIFT_F24_COMPACT_VERS : 0);
+			uint16		target_minor = (in.fmt21_flags & SIFT_PART_F24_COMPACT_VERS) ? SIFT_F2_FMT_2_4 :
+				((in.fmt21_flags & SIFT_PART_F24_BLOCKED_SEC) ? SIFT_F2_FMT_2_3 : SIFT_F2_FMT_2_1);
 
 			if ((sift_col_meta_read(w->rel).common.compat_flags & add_bits) != add_bits)
 				sift_col_meta_upgrade_minor(w->rel, target_minor, add_bits);
@@ -425,7 +436,7 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 			.tid_min = w->tid_min,.tid_max = w->tid_max,.min_xid = w->pmin,.max_xid = w->pmax,
 			.dv_max_xid = InvalidFullTransactionId,.nrows = w->total_rows,.nbytes = w->stream_off,
 			.ngranules = w->ngranules,
-			.section_flags = SIFT_PART_DESC_KNOWN_SECTIONS | sift_part_desc_f21_flags(hdr_ver, in.fmt21_flags) |
+			.section_flags = SIFT_PART_DESC_KNOWN_SECTIONS | sift_part_desc_f21_flags(sift_part_write_version(w->rel, in.fmt21_flags), in.fmt21_flags) |
 				(aggtot_sec != NULL ? SIFT_PART_DESC_AGG_TOTALS : 0) |
 				(uf_sec != NULL && uf_len > 0 ? SIFT_PART_DESC_UNIQUE_FILTER : 0)
 		};

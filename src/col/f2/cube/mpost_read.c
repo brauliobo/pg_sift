@@ -20,7 +20,8 @@ mpost_read_hdr(const SiftScopeSection *s, SiftMemberPostHdr *h, uint64 *total_bl
 	if (s->len < sizeof(*h))
 		return false;
 	sift_scope_bytes_read(s, 0, sizeof(*h), h);
-	if (h->magic != SIFT_MPOST_MAGIC || h->version != SIFT_MPOST_VER ||
+	if (!((h->magic == SIFT_MPOST_MAGIC && h->version == SIFT_MPOST_VER) ||
+		  (h->magic == SIFT_MPOST_V2_MAGIC && h->version == SIFT_MPOST_V2_VER)) ||
 		h->flags != 0 || h->reserved != 0 ||
 		h->parts_off != sizeof(*h) || h->parts_off > s->len)
 		return false;
@@ -38,17 +39,43 @@ mpost_read_hdr(const SiftScopeSection *s, SiftMemberPostHdr *h, uint64 *total_bl
 }
 
 static bool
-decode_member_grans(WireCur *cur, uint32 ngranules, uint32 **grans, uint32 *gcap, uint32 *ng_out, bool emit)
+decode_member_grans(WireCur *cur, bool is_v2, uint32 ngranules, uint32 **grans, uint32 *gcap, uint32 *ng_out, bool emit)
 {
 	sift_phase_visit(sift_resource_id(scope_pair_ckpt_v2, decode_member_grans_visits, count));
 	uint64		tag = wire_get_var(cur);
 	uint32		ng = 0;
+	bool		is_bitmap;
+	uint64		payload_n;
 
 	if (cur->bad)
 		return false;
-	if (tag & 1)
+	if (is_v2 && (tag & 1) == 0)
 	{
-		uint64		nbits = tag >> 1;
+		uint64		g = tag >> 1;
+
+		if (g >= ngranules)
+		{
+			cur->bad = true;
+			return false;
+		}
+		if (emit)
+		{
+			if (*gcap == 0)
+			{
+				*gcap = 64;
+				*grans = palloc(sizeof(uint32) * (*gcap));
+			}
+			(*grans)[0] = (uint32) g;
+		}
+		if (ng_out != NULL)
+			*ng_out = 1;
+		return true;
+	}
+	is_bitmap = is_v2 ? ((tag & 3) == 3) : ((tag & 1) != 0);
+	payload_n = is_v2 ? (tag >> 2) : (tag >> 1);
+	if (is_bitmap)
+	{
+		uint64		nbits = payload_n;
 		uint64		nbytes;
 		const uint8 *bm;
 		bool		any_bit = false;
@@ -102,7 +129,7 @@ decode_member_grans(WireCur *cur, uint32 ngranules, uint32 **grans, uint32 *gcap
 	}
 	else
 	{
-		uint64		nruns = tag >> 1;
+		uint64		nruns = payload_n;
 		uint64		prev_end = 0;
 
 		if (nruns == 0 || nruns > ngranules)
@@ -192,7 +219,7 @@ mpost_validate_block(const SiftScopeSection *s, const SiftMemberPostHdr *h, uint
 			ok = false;
 			break;
 		}
-		if (!decode_member_grans(&cur, p->ngranules, NULL, NULL, NULL, false))
+		if (!decode_member_grans(&cur, h->version == SIFT_MPOST_V2_VER, p->ngranules, NULL, NULL, NULL, false))
 		{
 			ok = false;
 			break;
@@ -326,14 +353,14 @@ mpost_lookup_in_part(const SiftScopeSection *s, const SiftMemberPostHdr *h, uint
 		}
 		if (cur_mem == member)
 		{
-			bool		ok = decode_member_grans(&cur, p->ngranules, grans, gcap, ng_out, true);
+			bool		ok = decode_member_grans(&cur, h->version == SIFT_MPOST_V2_VER, p->ngranules, grans, gcap, ng_out, true);
 
 			status = (ok && *ng_out > 0) ? SIFT_MPOST_FOUND : SIFT_MPOST_CORRUPT;
 			break;
 		}
 		if (cur_mem > member)
 			break;
-		if (!decode_member_grans(&cur, p->ngranules, grans, gcap, NULL, false))
+		if (!decode_member_grans(&cur, h->version == SIFT_MPOST_V2_VER, p->ngranules, grans, gcap, NULL, false))
 		{
 			status = SIFT_MPOST_CORRUPT;
 			break;
@@ -533,7 +560,7 @@ decode_part_to_acc(const SiftScopeSection *src, const SiftMemberPostHdr *sh, con
 				ok = false;
 				break;
 			}
-			if (!decode_member_grans(&cur, sp->ngranules, &grans, &gcap, &ng, true) || ng == 0)
+			if (!decode_member_grans(&cur, sh->version == SIFT_MPOST_V2_VER, sp->ngranules, &grans, &gcap, &ng, true) || ng == 0)
 			{
 				ok = false;
 				break;
@@ -695,10 +722,12 @@ sift_mpost_refresh_merge(const SiftScopeMeta *old, const SiftScopeMeta *fresh,
 			}
 
 		sift_mpost_build_layout(pid, job->parts, job->part_ids, job->nparts, &new_pl);
-		if (in_old && op.ngranules == new_pl.ngranules && op.part_gen_hash == new_pl.gen_hash)
+		if (in_old && op.ngranules == new_pl.ngranules && op.part_gen_hash == new_pl.gen_hash &&
+			(oh.version == SIFT_MPOST_V2_VER) == w.use_v2)
 			mw_copy_part_verbatim(&w, &old->member_postings, &oh, &op, new_pl.gen_hash,
 								  new_pl.nspans > 0 ? new_pl.spans[0].global_base : 0);
-		else if (!in_old && in_fresh && fp.ngranules == new_pl.ngranules && fp.part_gen_hash == new_pl.gen_hash)
+		else if (!in_old && in_fresh && fp.ngranules == new_pl.ngranules && fp.part_gen_hash == new_pl.gen_hash &&
+				 (fh.version == SIFT_MPOST_V2_VER) == w.use_v2)
 			mw_copy_part_verbatim(&w, &fresh->member_postings, &fh, &fp, new_pl.gen_hash,
 								  new_pl.nspans > 0 ? new_pl.spans[0].global_base : 0);
 		else if (in_old || in_fresh)

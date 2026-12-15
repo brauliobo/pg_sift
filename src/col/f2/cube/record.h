@@ -140,8 +140,10 @@ typedef struct SiftPairBlockV2
 	uint16		flags;
 } SiftPairBlockV2;
 
-#define SIFT_MPOST_MAGIC			0x534D5031U
+#define SIFT_MPOST_MAGIC			0x534D5031U	/* "SMP1" */
 #define SIFT_MPOST_VER				1
+#define SIFT_MPOST_V2_MAGIC			0x534D5032U	/* "SMP2" */
+#define SIFT_MPOST_V2_VER			2
 #define SIFT_MPOST_BLOCK			256
 #define SIFT_MPOST_PART_COARSE		(UINT16_C(1) << 0)
 #define SIFT_MPOST_PART_BITMAP		(UINT16_C(1) << 1)

@@ -5,6 +5,7 @@
 #include "core/host.h"
 
 #include "col/compress.h"
+#include "col/granule/part/vers_codec.h"
 #include "col/f2/check_aux.h"
 #include "col/f2/part/agg_totals.h"
 #include "col/f2/defaults.h"
@@ -75,6 +76,8 @@ vers_rows(const SiftAuxPart *p)
 static const char *
 check_vers(const SiftAuxPart *p, const uint8 *sec, uint64 len)
 {
+	if (p->compact_vers)
+		return sift_vers_v2_validate(sec, len, vers_rows(p));
 	return len == vers_rows(p) * sizeof(SiftRowVer) ? NULL : "the row versions are not one for each row of the granules that keep them";
 }
 

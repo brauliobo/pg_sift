@@ -179,7 +179,8 @@ sift_derived_list_open(Relation rel, const SiftPart *part)
 			if (derr != NULL)
 				SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The lookup dependencies section is damaged: %s.", derr);
 			dlp->deps_v2_hdr = (const SiftLookupDepsHdr *) ddata;
-			dlp->deps_v2_slots = (const SiftLookupDepsSlot *) (ddata + dlp->deps_v2_hdr->directory_off);
+			dlp->deps_v2_slots = dlp->deps_v2_hdr->directory_off != 0 ?
+				(const SiftLookupDepsSlot *) (ddata + dlp->deps_v2_hdr->directory_off) : NULL;
 			dlp->deps_v2_data = ddata;
 			dlp->deps_v2_len = dlen;
 		}
@@ -273,6 +274,8 @@ mvcc_lock(const SiftDerivedListHdr *h, Snapshot snap, bool dependent)
 bool
 sift_derived_list_granule_dependent(const SiftDerivedListPart *dlp, uint32 g)
 {
+	if (dlp->deps_v2_hdr != NULL && (dlp->deps_v2_hdr->flags & SIFT_LDEP_HDR_BYPASS_ONLY))
+		return false;
 	if (dlp->deps_v2_slots != NULL)
 		return !(dlp->deps_v2_slots[g].flags & SIFT_LDEP_SLOT_BYPASS);
 	return !(dlp->hdr.flags & SIFT_DERIVED_LIST_BYPASS_ONLY) &&
@@ -348,6 +351,8 @@ sift_derived_list_refs_match(const SiftDerivedListPart *dlp, uint32 g, SiftDeriv
 
 	if (route_changed != NULL)
 		*route_changed = false;
+	if (dlp->deps_v2_hdr != NULL && (dlp->deps_v2_hdr->flags & SIFT_LDEP_HDR_BYPASS_ONLY))
+		return true;
 	if (dlp->deps_v2_slots != NULL)
 	{
 		if (dlp->deps_v2_slots[g].refs_len == 0)

@@ -13,8 +13,10 @@
 #include "col/f2/compact/lineage.h"
 #include "col/f2/compact/transform_log.h"
 #include "col/f2/kll/kll.h"
+#include "col/f2/meta.h"
 #include "col/granule/int.h"
 #include "col/granule/part/int.h"
+#include "col/granule/part/vers_codec.h"
 #include "core/maint/sched.h"
 #include "core/page_io.h"
 
@@ -537,7 +539,12 @@ emit_subpart(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
 	if (dictsec.len > 0)
 		sift_part_add_section(secs, &nsec, SEC_DICTS, SIFT_SEC_FLAG_REQUIRED, dictsec.data, dictsec.len, false);
 	if (vers.len > 0)
+	{
+		const bool	allow_compact = hx->rel != NULL ? sift_meta_resolve_minor(hx->rel) >= SIFT_F2_FMT_2_4 : sift_format_version >= SIFT_F2_FMT_2_4;
+
+		sift_vers_v2_maybe_compact(allow_compact, &vers, &in.fmt21_flags);
 		sift_part_add_section(secs, &nsec, SEC_VERS, SIFT_SEC_FLAG_REQUIRED, vers.data, vers.len, false);
+	}
 	sift_part_add_section(secs, &nsec, SEC_TID_INDEX, 0, tix, (uint64) ng * sizeof(SiftTidIndexEntry), false);
 	sift_part_add_section(secs, &nsec, SEC_TID_OFFSETS, 0, tid_end, (uint64) ng * sizeof(uint32), false);
 	sift_part_add_section(secs, &nsec, SEC_ZONES, 0, zones, (uint64) nc * ng * sizeof(SiftZone), false);

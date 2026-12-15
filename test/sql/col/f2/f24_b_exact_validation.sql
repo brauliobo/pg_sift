@@ -70,11 +70,13 @@ WITH (key_order = 'entity_id, event_date', time_slice = '1 day',
 
 SELECT $$entity_id -> dim_entities(entity_id, etype) | dim_mappings(etype, raw_k1=raw_k1, raw_k2=raw_k2) -> (mapped_k1, mapped_k2)$$ AS lookup \gset
 
+SET sift.format_version = '2.3';
 CREATE INDEX facts_ldep_pa ON facts_ldep USING sift_preagg (entity_id)
 WITH (unnest = 'doc.items', dims = 'mapped_k1, mapped_k2',
 	measures = 'avg(score), count(score), per_fact',
 	element_enum = 'pol', granularity = 'granule', refresh = 'manual',
 	list_lookup = :'lookup');
+RESET sift.format_version;
 
 SELECT count(*) AS ldep_clean_errors FROM sift.check('facts_ldep_pa', false);
 

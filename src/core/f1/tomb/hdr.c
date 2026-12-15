@@ -6,12 +6,14 @@
 #include "core/bounds.h"
 
 #include "access/generic_xlog.h"
+#include "access/relation.h"
 #include "access/transam.h"
 #include "access/xlog.h"
 #include "storage/bufmgr.h"
 #include "storage/lmgr.h"
 #include "utils/rel.h"
 
+#include "core/catname.h"
 #include "core/f1/tomb/int.h"
 #include "core/damage.h"
 
@@ -70,6 +72,52 @@ tomb_read_page(Relation rel, uint64 gen, BlockNumber blk, uint32 from,
 	ReleaseBuffer(buf);
 }
 
+uint16
+sift_store_meta_minor(Relation index)
+{
+	Buffer		buf;
+	const SiftMetaPageData *meta;
+	uint16		minor = 0;
+
+	if (RelationGetNumberOfBlocks(index) == 0)
+		return 0;
+	buf = sift_lane_read_locked(index, SIFT_METAPAGE_BLKNO, BUFFER_LOCK_SHARE);
+	meta = (const SiftMetaPageData *) SiftPageGetData(BufferGetPage(buf));
+	if (meta->magic == SIFT_MAGIC && meta->format_major == SIFT_FORMAT_MAJOR)
+		minor = meta->format_minor;
+	UnlockReleaseBuffer(buf);
+	return minor;
+}
+
+typedef struct MinorUpgradeArg
+{
+	uint16		target;
+	bool		changed;
+} MinorUpgradeArg;
+
+static bool
+stamp_minor(SiftMetaPageData *meta, void *arg)
+{
+	MinorUpgradeArg *a = arg;
+
+	if (meta->format_minor >= a->target)
+		return false;
+	meta->format_minor = a->target;
+	a->changed = true;
+	return true;
+}
+
+bool
+sift_store_meta_upgrade_minor(Relation index, uint16 target_minor)
+{
+	MinorUpgradeArg a = {.target = target_minor,.changed = false};
+
+	if (RelationGetNumberOfBlocks(index) == 0)
+		return false;
+	sift_meta_update(index, stamp_minor, &a);
+	return a.changed;
+}
+
 #ifdef SIFT_TESTING
 #include "core/sql/sql.h"
 
@@ -86,6 +134,91 @@ sift_test_journal_work(PG_FUNCTION_ARGS)
 
 	pages_read = records_read = pages_skipped = 0;
 	return sift_result_row(fcinfo, values, nulls);
+}
+
+PG_FUNCTION_INFO_V1(sift_test_pjdir_info);
+Datum
+sift_test_pjdir_info(PG_FUNCTION_ARGS)
+{
+	Oid			relid = sift_rel_must_exist(PG_GETARG_OID(0));
+	Relation	rel = relation_open(relid, AccessShareLock);
+	SiftDirSnapshot *dir = sift_dir_read(rel);
+	const SiftSegEntry *e = sift_tomb_find_seg(dir);
+	uint16		minor = sift_store_meta_minor(rel);
+	uint32		magic = 0;
+	uint16		ver = 0;
+	uint16		nrecs = 0;
+	bool		crc_ok = false;
+
+	if (e != NULL)
+	{
+		Buffer		hb = sift_lane_read_locked(rel, e->header_blk, BUFFER_LOCK_SHARE);
+		BlockNumber dir_head = SiftLaneHdr(BufferGetPage(hb))->lanes[SIFT_TOMB_DIR_LANE].head;
+
+		UnlockReleaseBuffer(hb);
+		if (BlockNumberIsValid(dir_head))
+		{
+			Buffer		db = sift_lane_read_locked(rel, dir_head, BUFFER_LOCK_SHARE);
+			Page		p = BufferGetPage(db);
+			const SiftPairJrnlDirPage *dp = SIFT_PJDIR_PAGE(p);
+
+			magic = dp->magic;
+			ver = dp->version;
+			nrecs = dp->head.nrecs;
+			crc_ok = sift_pjdir_is_v2(p) ? sift_pjdir_crc_ok(p) : true;
+			UnlockReleaseBuffer(db);
+		}
+	}
+	relation_close(rel, AccessShareLock);
+	{
+		Datum		values[] = {
+			Int32GetDatum(minor),
+			Int32GetDatum((int32) magic),
+			Int32GetDatum(ver),
+			Int32GetDatum(nrecs),
+			BoolGetDatum(crc_ok)
+		};
+		bool		nulls[lengthof(values)] = {0};
+
+		return sift_result_row(fcinfo, values, nulls);
+	}
+}
+
+PG_FUNCTION_INFO_V1(sift_test_pjdir_corrupt_crc);
+Datum
+sift_test_pjdir_corrupt_crc(PG_FUNCTION_ARGS)
+{
+	Oid			relid = sift_rel_must_exist(PG_GETARG_OID(0));
+	Relation	rel = relation_open(relid, AccessExclusiveLock);
+	SiftDirSnapshot *dir = sift_dir_read(rel);
+	const SiftSegEntry *e = sift_tomb_find_seg(dir);
+	bool		flipped = false;
+
+	if (e != NULL)
+	{
+		Buffer		hb = sift_lane_read_locked(rel, e->header_blk, BUFFER_LOCK_SHARE);
+		BlockNumber dir_head = SiftLaneHdr(BufferGetPage(hb))->lanes[SIFT_TOMB_DIR_LANE].head;
+
+		UnlockReleaseBuffer(hb);
+		if (BlockNumberIsValid(dir_head))
+		{
+			Buffer		db = sift_lane_read_locked(rel, dir_head, BUFFER_LOCK_EXCLUSIVE);
+			Page		p = BufferGetPage(db);
+
+			if (sift_pjdir_is_v2(p))
+			{
+				SiftXlog	state = sift_xlog_start(rel);
+				Page		dp = sift_xlog_register(&state, db, 0);
+
+				SIFT_PJDIR_V2_PAGE(dp)->crc32c ^= UINT32_C(1);
+				sift_xlog_finish(&state);
+				flipped = true;
+			}
+			UnlockReleaseBuffer(db);
+		}
+	}
+	relation_close(rel, AccessExclusiveLock);
+	PG_RETURN_BOOL(flipped);
 }
 #endif
 
@@ -138,13 +271,26 @@ journal_dir_validate(Relation rel, Buffer buf, uint64 gen, BlockNumber blk)
 {
 	Page		p = BufferGetPage(buf);
 	const SiftPairJrnlDirPage *dp = SIFT_PJDIR_PAGE(p);
+	bool		v2;
+	uint32		init_sz;
+	uint32		cap;
 
 	sift_store_check_page(rel, buf, SIFT_PT_WBUFDATA, gen);
-	if (SiftPageGetUsed(p) < SIFT_PJDIR_INIT || !(dp->head.flags & SIFT_WBUFPAGE_PJDIR) ||
-		dp->magic != SIFT_PJDIR_MAGIC || dp->version != SIFT_PJDIR_VERSION ||
-		dp->head.nrecs > SIFT_PJDIR_CAP ||
-		SiftPageGetUsed(p) < SIFT_PJDIR_INIT + dp->head.nrecs * sizeof(PairJournalPageSummaryV1))
+	if (SiftPageGetUsed(p) < SIFT_PJDIR_INIT || !(dp->head.flags & SIFT_WBUFPAGE_PJDIR))
 		corrupt(rel, "Pair journal directory page %u is damaged.", blk);
+	if (dp->magic == SIFT_PJDIR_V2_MAGIC && dp->version == SIFT_PJDIR_V2_VERSION)
+		v2 = true;
+	else if (dp->magic == SIFT_PJDIR_MAGIC && dp->version == SIFT_PJDIR_VERSION)
+		v2 = false;
+	else
+		corrupt(rel, "Pair journal directory page %u is damaged.", blk);
+	init_sz = sift_pjdir_init_bytes(v2);
+	cap = sift_pjdir_cap(v2);
+	if (SiftPageGetUsed(p) < init_sz || dp->head.nrecs > cap ||
+		SiftPageGetUsed(p) < init_sz + dp->head.nrecs * sizeof(PairJournalPageSummaryV1))
+		corrupt(rel, "Pair journal directory page %u is damaged.", blk);
+	if (v2 && !sift_pjdir_crc_ok(p))
+		corrupt(rel, "Pair journal directory page %u has a bad checksum.", blk);
 }
 
 static void
@@ -196,7 +342,7 @@ journal_dir_sync(Relation rel, const SiftTombLog *log, SiftJournalPages *pages)
 		}
 		journal_dir_validate(rel, buf, log->gen, blk);
 		dp = SIFT_PJDIR_PAGE(BufferGetPage(buf));
-		ents = SIFT_PJDIR_ENTS(BufferGetPage(buf));
+		ents = sift_pjdir_ents(BufferGetPage(buf));
 		nrecs = dp->head.nrecs;
 		next = dp->head.next;
 		for (uint16 i = pages->dir_pos; i < nrecs; i++)
@@ -288,16 +434,18 @@ tomb_journal_make_summary(BlockNumber block, BlockNumber next, const SiftTomb *e
 }
 
 void
-tomb_journal_dir_init_page(Page page)
+tomb_journal_dir_init_page(Page page, bool v2)
 {
 	SiftPairJrnlDirPage *dp;
 
-	sift_lane_init_page(page, SIFT_PJDIR_INIT);
+	sift_lane_init_page(page, sift_pjdir_init_bytes(v2));
 	dp = SIFT_PJDIR_PAGE(page);
 	dp->head.flags = SIFT_WBUFPAGE_PJDIR;
-	dp->magic = SIFT_PJDIR_MAGIC;
-	dp->version = SIFT_PJDIR_VERSION;
+	dp->magic = v2 ? SIFT_PJDIR_V2_MAGIC : SIFT_PJDIR_MAGIC;
+	dp->version = v2 ? SIFT_PJDIR_V2_VERSION : SIFT_PJDIR_VERSION;
 	dp->reserved = 0;
+	if (v2)
+		sift_pjdir_seal(page);
 }
 
 void
@@ -322,9 +470,11 @@ tomb_journal_dir_append(Relation rel, SiftTombLog *log, uint64 gen, BlockNumber 
 	if (BlockNumberIsValid(dir_tail))
 	{
 		Buffer		dbuf = sift_lane_read_locked(rel, dir_tail, BUFFER_LOCK_EXCLUSIVE);
+		bool		v2;
 
 		journal_dir_validate(rel, dbuf, gen, dir_tail);
-		if (SiftLaneHead(BufferGetPage(dbuf))->nrecs < SIFT_PJDIR_CAP)
+		v2 = sift_pjdir_is_v2(BufferGetPage(dbuf));
+		if (SiftLaneHead(BufferGetPage(dbuf))->nrecs < sift_pjdir_cap(v2))
 		{
 			SiftXlog	state;
 			Page		dp;
@@ -334,9 +484,10 @@ tomb_journal_dir_append(Relation rel, SiftTombLog *log, uint64 gen, BlockNumber 
 			state = sift_xlog_start(rel);
 			dp = sift_xlog_register(&state, dbuf, 0);
 			n = SiftLaneHead(dp)->nrecs;
-			SIFT_PJDIR_ENTS(dp)[n] = *sum;
+			sift_pjdir_ents(dp)[n] = *sum;
 			SiftLaneHead(dp)->nrecs = n + 1;
-			SiftPageSetUsed(dp, SIFT_PJDIR_INIT + (n + 1) * sizeof(PairJournalPageSummaryV1));
+			SiftPageSetUsed(dp, sift_pjdir_init_bytes(v2) + (n + 1) * sizeof(PairJournalPageSummaryV1));
+			sift_pjdir_seal(dp);
 			sift_xlog_finish(&state);
 			UnlockReleaseBuffer(dbuf);
 			if (log != NULL)
@@ -347,13 +498,18 @@ tomb_journal_dir_append(Relation rel, SiftTombLog *log, uint64 gen, BlockNumber 
 	}
 	UnlockReleaseBuffer(hb);
 	{
-		Buffer		ndb = sift_alloc_page(rel, SIFT_PT_WBUFDATA, gen);
+		bool		use_v2;
+		Buffer		ndb;
 		Buffer		obuf = InvalidBuffer;
 		SiftXlog	state;
 		Page		np,
 					op = NULL;
 		SiftWbufHeaderData *hd;
 
+		if (sift_format_version >= SIFT_F2_FMT_2_4)
+			(void) sift_store_meta_upgrade_minor(rel, SIFT_FORMAT_MINOR_PJDIR_CRC);
+		use_v2 = sift_store_meta_minor(rel) >= SIFT_FORMAT_MINOR_PJDIR_CRC;
+		ndb = sift_alloc_page(rel, SIFT_PT_WBUFDATA, gen);
 		hb = sift_lane_read_locked(rel, header_blk, BUFFER_LOCK_EXCLUSIVE);
 		sift_store_check_page(rel, hb, SIFT_PT_WBUFHEADER, gen);
 		dir_tail = SiftLaneHdr(BufferGetPage(hb))->lanes[SIFT_TOMB_DIR_LANE].tail;
@@ -367,10 +523,11 @@ tomb_journal_dir_append(Relation rel, SiftTombLog *log, uint64 gen, BlockNumber 
 		hp = sift_xlog_register(&state, hb, 0);
 		if (BufferIsValid(obuf))
 			op = sift_xlog_register(&state, obuf, 0);
-		tomb_journal_dir_init_page(np);
-		SIFT_PJDIR_ENTS(np)[0] = *sum;
+		tomb_journal_dir_init_page(np, use_v2);
+		sift_pjdir_ents(np)[0] = *sum;
 		SiftLaneHead(np)->nrecs = 1;
-		SiftPageSetUsed(np, SIFT_PJDIR_INIT + sizeof(PairJournalPageSummaryV1));
+		SiftPageSetUsed(np, sift_pjdir_init_bytes(use_v2) + sizeof(PairJournalPageSummaryV1));
+		sift_pjdir_seal(np);
 		if (op != NULL)
 			SiftLaneHead(op)->next = BufferGetBlockNumber(ndb);
 		hd = SiftLaneHdr(hp);

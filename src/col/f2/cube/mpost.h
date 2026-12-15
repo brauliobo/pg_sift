@@ -51,6 +51,9 @@ extern void sift_mpost_note_rows(SiftMpostAcc *a, uint64 part_id, uint32 gidx,
 								 const int64 *members, const uint8 *member_null, uint32 n,
 								 const SiftScopeGranHead *h);
 
+extern void sift_mpost_finish_ver(SiftMpostAcc *a, const SiftScopePartMapEntry *parts,
+								  const uint64 *part_ids, uint32 nparts, bool use_v2,
+								  SiftScopePool *out_pool, SiftScopeSection *out_sec);
 extern void sift_mpost_finish(SiftMpostAcc *a, const SiftScopePartMapEntry *parts,
 							  const uint64 *part_ids, uint32 nparts,
 							  SiftScopePool *out_pool, SiftScopeSection *out_sec);
@@ -106,7 +109,18 @@ typedef struct SiftMpostWriter
 	uint32		nblocks;
 	uint32		bcap;
 	SiftScopePool data;
+	bool		use_v2;
 } SiftMpostWriter;
+
+static inline bool
+sift_mpost_write_v2(void)
+{
+#if !defined(SIFT_STANDALONE) && !defined(SIFT_S49_STANDALONE)
+	return sift_format_version >= SIFT_F2_FMT_2_4;
+#else
+	return true;
+#endif
+}
 
 extern void sift_mpost_build_layout(uint64 part_id, const SiftScopePartMapEntry *parts, const uint64 *part_ids,
 									uint32 nparts, SiftMpostLayout *pl);

@@ -289,7 +289,7 @@ static uint16
 seg_minor(Relation index, const SiftSegEntry *s)
 {
 	if (index->rd_rel->relam == sift_catalog()->am)
-		return Min(s->format, SIFT_FORMAT_MINOR);
+		return Min(s->format, SIFT_BM25_SEGFMT_MAX);
 	if (sift_seg_is_wbuf(s) && s->format >= SIFT_COL_FORMAT_WBUFKEY)
 		return SIFT_FORMAT_MINOR_WBUFKEY;
 	return (s->flags & SIFT_SEG_VERS) ? SIFT_FORMAT_MINOR_VERS : SIFT_FORMAT_MINOR_BASE;
@@ -412,14 +412,14 @@ stamp_bm25_f21(SiftMetaPageData *meta, void *arg)
 {
 	bool	   *changed = arg;
 
-	if ((meta->flags & SIFT_META_BM25_64BIT) && meta->format_minor >= SIFT_FORMAT_MINOR)
+	if ((meta->flags & SIFT_META_BM25_64BIT) && meta->format_minor >= SIFT_BM25_SEGFMT_MAX)
 	{
 		*changed = false;
 		return false;
 	}
 	meta->flags |= SIFT_META_BM25_64BIT;
-	if (meta->format_minor < SIFT_FORMAT_MINOR)
-		meta->format_minor = SIFT_FORMAT_MINOR;
+	if (meta->format_minor < SIFT_BM25_SEGFMT_MAX)
+		meta->format_minor = SIFT_BM25_SEGFMT_MAX;
 	*changed = true;
 	return true;
 }

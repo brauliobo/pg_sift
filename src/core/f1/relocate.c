@@ -193,7 +193,7 @@ relocation_page_type(const SiftSegEntry *entry, BlockNumber blk, bool data)
 static void
 relocate_pjdir_page(Page page, const SiftRelocMap *map)
 {
-	PairJournalPageSummaryV1 *ents = SIFT_PJDIR_ENTS(page);
+	PairJournalPageSummaryV1 *ents = sift_pjdir_ents(page);
 
 	sift_phase_visit(sift_resource_id(col_journal_dir, relocate_pjdir_page_visits, count));
 	for (uint16 k = 0; k < SiftLaneHead(page)->nrecs; k++)
@@ -201,6 +201,7 @@ relocate_pjdir_page(Page page, const SiftRelocMap *map)
 		ents[k].block = sift_store_relocated_block(ents[k].block, map);
 		ents[k].next = sift_store_relocated_block(ents[k].next, map);
 	}
+	sift_pjdir_seal(page);
 }
 
 static void

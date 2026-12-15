@@ -1294,6 +1294,8 @@ col/granule/part/range_zone.h
 col/granule/part/read.bounds.def
 col/granule/part/read.c
 col/granule/part/read_tids.c
+col/granule/part/vers_codec.c
+col/granule/part/vers_codec.h
 col/granule/part/write.c
 col/granule/point_decode.c
 col/granule/point_test.c

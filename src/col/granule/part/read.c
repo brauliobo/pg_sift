@@ -13,6 +13,7 @@
 #include "col/f2/gbuf/int.h"
 #include "col/fsst.h"
 #include "col/granule/part/int.h"
+#include "col/granule/part/vers_codec.h"
 #include "col/f2/preagg/delta.h"
 #include "agg/stats.h"
 #include "core/cachebudget.h"
@@ -644,6 +645,11 @@ typedef struct PartAux
 {
 	MemoryContext cx;
 	uint64	   *vers_base;
+	SiftRowVer *vers_palette;
+	uint32		vers_palette_n;
+	uint8		vers_bit_width;
+	bool		vers_v2_loaded;
+	uint64		vers_indices_off;
 	uint32	   *tstride_off;
 	uint32		tstride_ng;
 	uint64		tstride_data;
@@ -689,6 +695,39 @@ vers_before(const SiftPart *part, const SiftGranuleDesc *dir, uint32 g)
 	return a->vers_base[g];
 }
 
+static PartAux *
+vers_v2_aux(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, const SiftSecDirEntry *vs)
+{
+	PartAux    *a = part_aux(part);
+
+	if (!a->vers_v2_loaded)
+	{
+		char		hdr_buf[sizeof(SiftVersV2Hdr)];
+		SiftVersV2Hdr h;
+		uint64		total_rows;
+		const char *err;
+		uint64		pal_bytes;
+
+		(void) vers_before(part, dir, 0);
+		total_rows = a->vers_base[part->hdr.ngranules];
+		if (vs->len < sizeof(h))
+			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The compact version section header is truncated.");
+		sift_part_read_section_bytes(rel, part, vs, 0, sizeof(h), hdr_buf);
+		err = sift_vers_v2_validate_hdr(hdr_buf, vs->len, total_rows, &h);
+		if (err != NULL)
+			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "%s.", err);
+		pal_bytes = (uint64) h.palette_n * sizeof(SiftRowVer);
+		/* check-memory: allow one version palette per opened part, bounded by SIFT_VERS_V2_PALETTE_MAX */
+		a->vers_palette = MemoryContextAlloc(a->cx, pal_bytes);
+		sift_part_read_section_bytes(rel, part, vs, sizeof(h), pal_bytes, a->vers_palette);
+		a->vers_palette_n = h.palette_n;
+		a->vers_bit_width = h.bit_width;
+		a->vers_indices_off = sift_vers_v2_indices_off(h.palette_n);
+		a->vers_v2_loaded = true;
+	}
+	return a;
+}
+
 SiftRowVer *
 sift_part_read_vers(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, uint32 g)
 {
@@ -708,12 +747,47 @@ sift_part_read_vers(Relation rel, const SiftPart *part, const SiftGranuleDesc *d
 	}
 	if (vs == NULL)
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Granule %u is not frozen and the part has no version section.", g);
+	if (dir[g].nrows > SIFT_GRANULE_ROWS)
+		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The versions of granule %u lie outside the version section of the part.", g);
 	before = vers_before(part, dir, g);
-	if (dir[g].nrows > SIFT_GRANULE_ROWS || !sift_range_within(before * sizeof(SiftRowVer), (uint64) dir[g].nrows * sizeof(SiftRowVer), vs->len))
+	if ((part->hdr.fmt21_flags & SIFT_PART_F24_COMPACT_VERS) != 0)
+	{
+		PartAux    *a = vers_v2_aux(rel, part, dir, vs);
+		uint8		bw = a->vers_bit_width;
+		uint8	   *packed = NULL;
+		uint32		bit_off = 0;
+
+		/* check-memory: allow the rows of one granule, at most SIFT_GRANULE_ROWS */
+		out = palloc(dir[g].nrows * sizeof(SiftRowVer));
+		if (bw > 0)
+		{
+			uint64		start_bit = before * bw;
+			uint64		byte_off = start_bit >> 3;
+			uint64		nbytes;
+
+			bit_off = (uint32) (start_bit & 7);
+			nbytes = ((uint64) bit_off + (uint64) dir[g].nrows * bw + 7) / 8;
+			if (!sift_range_within(a->vers_indices_off + byte_off, nbytes, vs->len))
+				SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The compact versions of granule %u lie outside the version section of the part.", g);
+			/* check-memory: allow packed version indices for one granule, at most 2 * SIFT_GRANULE_ROWS bytes */
+			packed = palloc(Max(nbytes, 1));
+			sift_part_read_section_bytes(rel, part, vs, a->vers_indices_off + byte_off, nbytes, packed);
+		}
+		if (!sift_vers_v2_decode_slice(a->vers_palette, a->vers_palette_n, bw, packed, bit_off, dir[g].nrows, out))
+		{
+			if (packed != NULL)
+				pfree(packed);
+			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Granule %u has a compact version index past the palette.", g);
+		}
+		if (packed != NULL)
+			pfree(packed);
+		return out;
+	}
+	if (!sift_range_within(before * sizeof(SiftRowVer), (uint64) dir[g].nrows * sizeof(SiftRowVer), vs->len))
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The versions of granule %u lie outside the version section of the part.", g);
 	/* check-memory: allow the rows of one granule, at most SIFT_GRANULE_ROWS */
 	out = palloc(dir[g].nrows * sizeof(SiftRowVer));
-	sift_part_read_bytes(rel, part, vs->off + before * sizeof(SiftRowVer), dir[g].nrows * sizeof(SiftRowVer), out);
+	sift_part_read_section_bytes(rel, part, vs, before * sizeof(SiftRowVer), dir[g].nrows * sizeof(SiftRowVer), out);
 	return out;
 }
 

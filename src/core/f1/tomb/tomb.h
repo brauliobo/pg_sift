@@ -9,6 +9,7 @@
 #define SIFT_CORE_TOMB_H
 
 #include "core/host.h"
+#include "port/pg_crc32c.h"
 
 #include "utils/snapshot.h"
 
@@ -190,6 +191,8 @@ typedef struct SiftTombLog
 #define SIFT_TOMB_DIR_LANE		1
 #define SIFT_PJDIR_MAGIC		0x504A4431U	/* "PJD1" */
 #define SIFT_PJDIR_VERSION		1
+#define SIFT_PJDIR_V2_MAGIC		0x504A4432U	/* "PJD2" */
+#define SIFT_PJDIR_V2_VERSION	2
 #define SIFT_PJ_TAG_WORDS		4
 #define SIFT_PJ_SUM_UNTAGGED	0x0001U
 #define SIFT_PJ_SUM_WIDE_XID	0x0002U
@@ -214,13 +217,85 @@ typedef struct SiftPairJrnlDirPage
 	uint16		reserved;
 } SiftPairJrnlDirPage;
 
+typedef struct SiftPairJrnlDirPageV2
+{
+	SiftPairJrnlDirPage v1;
+	uint32		crc32c;			/* CRC32C over the nrecs PairJournalPageSummaryV1 entries */
+	uint32		reserved2;
+} SiftPairJrnlDirPageV2;
+
 #define SIFT_PJDIR_INIT			MAXALIGN(sizeof(SiftPairJrnlDirPage))
 #define SIFT_PJDIR_PAGE(page)	((SiftPairJrnlDirPage *) SiftPageGetData(page))
 #define SIFT_PJDIR_ENTS(page)	((PairJournalPageSummaryV1 *) (SiftPageGetData(page) + SIFT_PJDIR_INIT))
 #define SIFT_PJDIR_CAP			((SIFT_PAGE_PAYLOAD - SIFT_PJDIR_INIT) / sizeof(PairJournalPageSummaryV1))
 
+#define SIFT_PJDIR_V2_INIT		MAXALIGN(sizeof(SiftPairJrnlDirPageV2))
+#define SIFT_PJDIR_V2_PAGE(page) ((SiftPairJrnlDirPageV2 *) SiftPageGetData(page))
+#define SIFT_PJDIR_V2_ENTS(page) ((PairJournalPageSummaryV1 *) (SiftPageGetData(page) + SIFT_PJDIR_V2_INIT))
+#define SIFT_PJDIR_V2_CAP		((SIFT_PAGE_PAYLOAD - SIFT_PJDIR_V2_INIT) / sizeof(PairJournalPageSummaryV1))
+
 StaticAssertDecl(sizeof(PairJournalPageSummaryV1) == 56, "PairJournalPageSummaryV1 is 56 bytes");
 StaticAssertDecl(sizeof(SiftPairJrnlDirPage) == 16, "SiftPairJrnlDirPage is 16 bytes");
+StaticAssertDecl(sizeof(SiftPairJrnlDirPageV2) == 24, "SiftPairJrnlDirPageV2 is 24 bytes");
+
+static inline bool
+sift_pjdir_is_v2(const Page page)
+{
+	const SiftPairJrnlDirPage *dp = SIFT_PJDIR_PAGE(page);
+
+	return dp->magic == SIFT_PJDIR_V2_MAGIC && dp->version == SIFT_PJDIR_V2_VERSION;
+}
+
+static inline uint32
+sift_pjdir_init_bytes(bool v2)
+{
+	return v2 ? SIFT_PJDIR_V2_INIT : SIFT_PJDIR_INIT;
+}
+
+static inline uint32
+sift_pjdir_cap(bool v2)
+{
+	return v2 ? SIFT_PJDIR_V2_CAP : SIFT_PJDIR_CAP;
+}
+
+static inline PairJournalPageSummaryV1 *
+sift_pjdir_ents(Page page)
+{
+	return sift_pjdir_is_v2(page) ? SIFT_PJDIR_V2_ENTS(page) : SIFT_PJDIR_ENTS(page);
+}
+
+static inline uint32
+sift_pjdir_crc_compute(const PairJournalPageSummaryV1 *ents, uint16 nrecs)
+{
+	pg_crc32c	crc;
+
+	INIT_CRC32C(crc);
+	if (nrecs > 0)
+		COMP_CRC32C(crc, ents, (Size) nrecs * sizeof(PairJournalPageSummaryV1));
+	FIN_CRC32C(crc);
+	return crc;
+}
+
+static inline void
+sift_pjdir_seal(Page page)
+{
+	if (sift_pjdir_is_v2(page))
+	{
+		SiftPairJrnlDirPageV2 *dp2 = SIFT_PJDIR_V2_PAGE(page);
+
+		dp2->crc32c = sift_pjdir_crc_compute(SIFT_PJDIR_V2_ENTS(page), dp2->v1.head.nrecs);
+		dp2->reserved2 = 0;
+	}
+}
+
+static inline bool
+sift_pjdir_crc_ok(const Page page)
+{
+	const SiftPairJrnlDirPageV2 *dp2 = SIFT_PJDIR_V2_PAGE(page);
+
+	return dp2->reserved2 == 0 &&
+		dp2->crc32c == sift_pjdir_crc_compute(SIFT_PJDIR_V2_ENTS(page), dp2->v1.head.nrecs);
+}
 
 typedef struct SiftJournalWalk SiftJournalWalk;
 
