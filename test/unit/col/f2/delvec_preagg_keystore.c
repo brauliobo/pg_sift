@@ -18,6 +18,7 @@
 #include "col/f2/meta.h"
 #include "col/f2/preagg/delta.h"
 #include "col/f2/preagg/v2.h"
+#include "col/f2/preagg/v2_soa.h"
 #include "col/keystore/int.h"
 #include "col/keystore/keystore.h"
 #include "core/cachebudget.h"
@@ -859,7 +860,11 @@ bench_fact_build_and_sub(int nrows, int ngroups, bool verify_exact)
 		uint16	   *del_rows = palloc((size_t) nrows * sizeof(uint16));
 		SiftPreaggReads reads = {.meas = 1, .minmax = 0, .float_sum = 1, .dist = 0, .per_fact = true};
 
-		SIFT_CHECK(sift_preagg_gran_unpack(scd, sec + scd->cells_off + pf[0], pf[1] - pf[0], &gran.cells, &gran.ncells));
+		if (sift_preagg_version_is_soa(hdr->version))
+			SIFT_CHECK(sift_preagg_soa_gran_unpack_projected(scd, sec + scd->cells_off + pf[0], pf[1] - pf[0],
+															 NULL, &gran.cells, NULL, &gran.ncells, NULL));
+		else
+			SIFT_CHECK(sift_preagg_gran_unpack(scd, sec + scd->cells_off + pf[0], pf[1] - pf[0], &gran.cells, &gran.ncells));
 		SIFT_CHECK(gran.ncells == (uint32) ngroups);
 		gh->nchunks = 4;
 		gh->chunks[2].flags = SIFT_CHUNK_ELEMS | (0 << SIFT_CHUNK_GROUP_SHIFT);

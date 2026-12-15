@@ -576,7 +576,7 @@ sift_f2s_bridge_lookup(Relation rel, uint64 old_gen, SiftPartDesc *out_desc,
 	const RelFileLocator loc = rel->rd_locator;
 	BridgeStripe *st;
 
-	if (s == NULL || sift_f2s_lineage_has_folded(rel, &old_gen, 1, NULL))
+	if (s == NULL || sift_f2s_lineage_has_folded(rel, &old_gen, 1, true, NULL))
 		return false;
 	st = stripe_of(s, &loc);
 	ConditionVariablePrepareToSleep(&st->cv);

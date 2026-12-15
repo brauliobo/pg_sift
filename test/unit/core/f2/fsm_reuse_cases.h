@@ -185,6 +185,7 @@ test_struct_replay_batches(void)
 	SpinLockInit(&WalSndCtl->walsnds[0].mutex);
 	WalSndCtl->walsnds[0].pid = 1;
 	WalSndCtl->walsnds[0].kind = REPLICATION_KIND_PHYSICAL;
+	WalSndCtl->walsnds[0].state = WALSNDSTATE_STREAMING;
 	WalSndCtl->walsnds[0].apply = 99;
 	mock_idx_rel.relpersistence = RELPERSISTENCE_PERMANENT;
 	sift_struct_epoch_stats = (SiftStructEpochStats) {0};
@@ -317,7 +318,6 @@ test_alloc_shrink_blocked(void)
 }
 
 void sift_test_phase_wait(int phase pg_attribute_unused()) {}
-bool sift_maint_standby_blocks_tail(void) { return false; }
 
 static BlockNumber
 lowest_free_start(void)
@@ -376,6 +376,7 @@ test_shrink_flag_clears_after_idle_pass(void)
 	SpinLockInit(&sender->mutex);
 	sender->pid = 1;
 	sender->kind = REPLICATION_KIND_PHYSICAL;
+	sender->state = WALSNDSTATE_STREAMING;
 	sender->apply = 99;
 	mock_idx_rel.relpersistence = RELPERSISTENCE_PERMANENT;
 	mock_rel.rd_refcnt = 2;

@@ -803,11 +803,13 @@ sift_transform_to_scope_log(Relation rel, SiftLineageLog *log)
 }
 
 bool
-sift_transform_has_folded(Relation rel, const uint64 *retired, uint32 nretired, uint64 *rows)
+sift_transform_has_folded(Relation rel, const uint64 *retired, uint32 nretired, bool deltas_only, uint64 *rows)
 {
 	sift_phase_visit(sift_resource_id(col_compact_transform_log, has_folded_visits, count));
 	SiftTransformRootView rv = {0};
 	SiftU64Set	tracked;
+	const uint32 flag_mask = deltas_only ? SIFT_XFORM_F_DELTA_FOLDED :
+		(SIFT_XFORM_F_DV_EXCISED | SIFT_XFORM_F_DELTA_FOLDED | SIFT_XFORM_F_ABORTED_REMOVED);
 	bool		folded = false;
 
 	if (nretired == 0 || !sift_transform_read_root(rel, &rv))
@@ -828,7 +830,7 @@ sift_transform_has_folded(Relation rel, const uint64 *retired, uint32 nretired, 
 		{
 			for (uint32 j = 0; j < ev.hdr.nout; j++)
 				(void) sift_u64set_add(&tracked, ev.outs[j].gen);
-			if (ev.hdr.flags & (SIFT_XFORM_F_DV_EXCISED | SIFT_XFORM_F_DELTA_FOLDED | SIFT_XFORM_F_ABORTED_REMOVED))
+			if (ev.hdr.flags & flag_mask)
 			{
 				folded = true;
 				if (rows != NULL)

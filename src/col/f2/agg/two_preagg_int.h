@@ -440,6 +440,7 @@ extern int	two_preagg_find_month_leaf(const UnRun *u, const SiftTwoExtPlan *ext)
 extern bool two_preagg_bind_ext_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, TwoPartBind *pb, int *score_io);
 extern bool two_preagg_verify_ext_gran(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
 									   const SiftPreaggGran *gran, uint32 nmatch, const uint32 *sel, uint32 nsel);
+extern bool two_preagg_entity_gran_ok(TwoPreaggCtx *ctx, const SiftF2GranOffer *o);
 extern bool two_preagg_entity_present(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp);
 extern bool two_preagg_lookup_rows(const TwoPreaggCtx *ctx, const TwoPartBind *pb, const SiftF2GranOffer *o,
 								   const SiftPreaggGroupHdr *grp, uint32 *first);

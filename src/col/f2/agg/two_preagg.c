@@ -721,6 +721,7 @@ two_preagg_try_cube(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 			const bool	has_month = ctx->ext != NULL ? ctx->ext->has_month : (ctx->plan->month_key_idx >= 0);
 
 			if ((!pb->has_dist || dist_gran_ok(ctx, o, cd, &gran)) &&
+				two_preagg_entity_gran_ok(ctx, o) &&
 				sift_agg_preagg_elem_verify_cells(o, ctx->u->ps.pred, ctx->u->ps.npred, cd, pb->dict, &gran,
 												  &pb->pbind, &pb->eb, ctx->psets, pb->key_dim, pb->is_list,
 												  ctx->use_vq_cells, has_month && !ctx->has_const_month))

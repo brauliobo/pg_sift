@@ -42,6 +42,45 @@ sift_tier_cache_read(SiftTierCache *c, SiftTierBackend *be, const char *key, con
 	return be->ops->get(be, key, off, len, dst, err);
 }
 
+SiftTierStatus
+sift_tier_cache_read_staged(SiftTierCache *c, SiftTierBackend *be, const char *key, const SiftTierPartRef *ref, uint64 off, uint64 len, void *dst, SiftTierReadStage *stage, SiftTierErr *err)
+{
+	if (stage != NULL)
+		memset(stage, 0, sizeof(*stage));
+	return be->ops->get(be, key, off, len, dst, err);
+}
+
+SiftTierStatus
+sift_tier_cache_read_batch_staged(SiftTierCache *c, SiftTierBackend *be, const char *key, const SiftTierPartRef *ref, const SiftTierReadReq *reqs, int nreqs, SiftTierReadStage *stage, SiftTierErr *err)
+{
+	if (stage != NULL)
+		memset(stage, 0, sizeof(*stage));
+	for (int i = 0; i < nreqs; i++)
+	{
+		SiftTierStatus st = be->ops->get(be, key, reqs[i].off, reqs[i].len, reqs[i].dst, err);
+
+		if (st != SIFT_TIER_OK)
+			return st;
+	}
+	return SIFT_TIER_OK;
+}
+
+void
+sift_tier_cache_stage_commit(SiftTierCache *c, const SiftTierPartRef *ref, SiftTierReadStage *stage)
+{
+}
+
+void
+sift_tier_cache_stage_abort(SiftTierCache *c, const SiftTierPartRef *ref, SiftTierReadStage *stage, uint64 off, uint64 len)
+{
+}
+
+uint64
+sift_tier_cache_slot_gen(SiftTierCache *c, const SiftTierPartRef *ref, uint64 off, uint64 len)
+{
+	return 0;
+}
+
 void
 sift_tier_cache_forget(SiftTierCache *c, const SiftTierPartRef *ref, uint64 off, uint64 len)
 {
@@ -206,6 +245,8 @@ test_check_stored_rejects_zero_crc_tail(void)
 	store.len = obj.src.len;
 	store.data = palloc(store.len);
 	obj.src.read(obj.src.arg, 0, store.len, store.data);
+	memset(obj.tail, 0, obj.tail_len);
+	memset(store.data + obj.hdr.footer_off, 0, obj.tail_len);
 	store.multipart_calls = 1;
 	snprintf(info.etag, sizeof(info.etag), "mp1");
 	SIFT_CHECKF(check_stored(&store.base, "k", &obj, &info, 0, sha, &err) == SIFT_TIER_E_CORRUPT,

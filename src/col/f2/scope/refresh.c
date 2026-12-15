@@ -628,7 +628,7 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 		composed = true;
 	}
 	if (!from_ckpt && !composed && mode != SCOPE_REFRESH_FORCED && !(mode == SCOPE_REFRESH_MERGED && diff.nretired > 0) &&
-		!sift_f2s_lineage_has_folded(rel, diff.retired, diff.nretired, NULL) &&
+		!sift_f2s_lineage_has_folded(rel, diff.retired, diff.nretired, false, NULL) &&
 		sift_f2s_due(&diff, changed.n) == SIFT_SCOPE_FRESH)
 	{
 		SIFT_SCOPE_NOTE("overlay_skipped", false);
@@ -677,7 +677,7 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 #ifdef SIFT_TESTING
 	uint64 folded_rows = 0;
 
-	if (sift_f2s_lineage_has_folded(rel, diff.retired, diff.nretired, &folded_rows))
+	if (sift_f2s_lineage_has_folded(rel, diff.retired, diff.nretired, false, &folded_rows))
 		SIFT_SCOPE_NOTE_FOLDED_ROWS(folded_rows);
 #endif
 	return true;

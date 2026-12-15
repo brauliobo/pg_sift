@@ -352,10 +352,12 @@ sift_f2s_lineage_abort(Relation rel, SiftLineagePrepared *prep)
 }
 
 bool
-sift_f2s_lineage_has_folded(Relation rel, const uint64 *retired, uint32 nretired, uint64 *rows)
+sift_f2s_lineage_has_folded(Relation rel, const uint64 *retired, uint32 nretired, bool deltas_only, uint64 *rows)
 {
 	SiftTransformRootView rv = {0};
 	SiftLineageLog log;
+	const uint32 flag_mask = deltas_only ? SIFT_LINEAGE_F_FOLDED_DELTA :
+		(SIFT_LINEAGE_F_FOLDED_DEL | SIFT_LINEAGE_F_FOLDED_DELTA | SIFT_LINEAGE_F_OVERFLOW);
 	bool		folded = false;
 
 	if (nretired == 0)
@@ -363,7 +365,7 @@ sift_f2s_lineage_has_folded(Relation rel, const uint64 *retired, uint32 nretired
 	if (sift_transform_read_root(rel, &rv))
 	{
 		sift_transform_root_free(&rv);
-		return sift_transform_has_folded(rel, retired, nretired, rows);
+		return sift_transform_has_folded(rel, retired, nretired, deltas_only, rows);
 	}
 	if (!sift_f2s_lineage_read(rel, &log))
 		return false;
@@ -372,7 +374,7 @@ sift_f2s_lineage_has_folded(Relation rel, const uint64 *retired, uint32 nretired
 		const SiftLineageEvent *ev = &log.events[i];
 		bool		matched = false;
 
-		if (!(ev->hdr.flags & (SIFT_LINEAGE_F_FOLDED_DEL | SIFT_LINEAGE_F_FOLDED_DELTA | SIFT_LINEAGE_F_OVERFLOW)))
+		if (!(ev->hdr.flags & flag_mask))
 			continue;
 		for (uint16 j = 0; j < ev->hdr.nold && !matched; j++)
 			for (uint32 k = 0; k < nretired && !matched; k++)

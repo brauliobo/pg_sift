@@ -598,6 +598,13 @@ lookup_head(const SiftStarDim *dim, const TwoLookupKey *bind, const SiftF2GranOf
 }
 
 bool
+two_preagg_entity_gran_ok(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
+{
+	return ctx->sp.entity_star == NULL || ctx->sp.entity_raw_leaf < 0 ||
+		lookup_key_gran_ok(ctx, o, &ctx->pb.entity_key, ctx->sp.entity_star);
+}
+
+bool
 two_preagg_entity_present(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp)
 {
 	return ctx->sp.entity_star == NULL || ctx->sp.entity_raw_leaf < 0 ||

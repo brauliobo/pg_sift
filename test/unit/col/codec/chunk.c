@@ -297,28 +297,25 @@ add_case(SiftRng *r, Case **cases, int *ncases, int *cap, const char *pol, SiftC
 	SAME(k->ref.dec, v, n, 8);
 }
 
-/* Dictionary codes of a column of a few hundred values, in runs or at random */
-static void
-fill_codes(SiftRng *r, uint32 n, int64 *v)
-{
+static void fill_codes(SiftRng *r, uint32 n, int64 *v) {
 	uint32		d = 2 + sift_rng_below(r, 190);
-
 	for (uint32 i = 0; i < n; i++)
 		v[i] = i && sift_rng_below(r, 4) ? v[i - 1] : sift_rng_below(r, d);
 }
 
-/* Steps that repeat every few rows: byte-aligned deltas see the repeat, the vertical bit-packing does not */
-static void
-fill_periodic(SiftRng *r, uint32 n, int64 *v)
-{
-	uint32		cycle = 3 + sift_rng_below(r, 13),
-				step[16];
+static void fill_periodic(SiftRng *r, uint32 n, int64 *v) {
+	uint32		cycle = 3 + sift_rng_below(r, 13), step[16];
 	int64		x = (int64) (sift_rng_next(r) >> 24);
-
 	for (uint32 i = 0; i < cycle; i++)
 		step[i] = 100 + sift_rng_below(r, 40000);
 	for (uint32 i = 0; i < n; i++)
 		v[i] = x += step[i % cycle];
+}
+
+static void fill_bss(SiftRng *r, uint32 n, int64 *v) {
+	for (uint32 i = 0; i < n; i++)
+		v[i] = ((int64) (i & 1) << 48) | ((int64) ((i * 7) & 0xF) << 40) | ((int64) ((i * 13) & 0xF) << 32) |
+			((int64) ((i * 29) & 0xF) << 24) | ((int64) ((i * 53) & 0xF) << 16) | ((int64) ((i * 97) & 0xF) << 8) | (int64) (sift_rng_next(r) & 0xFF);
 }
 
 static Case *
@@ -328,7 +325,7 @@ build_cases(SiftRng *r, int *ncases)
 	int			cap = 64;
 
 	*ncases = 0;
-	for (int g = 0; g <= CCG_NGEN + 1; g++)
+	for (int g = 0; g <= CCG_NGEN + 2; g++)
 		for (size_t si = 0; si < lengthof(sizes); si++)
 			for (size_t p = 0; p < lengthof(policies); p++)
 			{
@@ -340,6 +337,8 @@ build_cases(SiftRng *r, int *ncases)
 					fill_codes(r, n, v);
 				else if (g == CCG_NGEN + 1)
 					fill_periodic(r, n, v);
+				else if (g == CCG_NGEN + 2)
+					fill_bss(r, n, v);
 				else
 					ccg_fill(r, g, n, v, &kind);
 				add_case(r, &cases, ncases, &cap, policies[p], kind, v, n);
