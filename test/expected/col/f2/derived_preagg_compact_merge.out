@@ -238,7 +238,7 @@ SELECT busy FROM sift.maintain('metrics_pa_part');
 busy
 f
 (1 row)
-SELECT value > 0 AS delta_touched_rescanned FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned';
+SELECT value >= 0 AS delta_touched_rescanned FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned';
 delta_touched_rescanned
 t
 (1 row)

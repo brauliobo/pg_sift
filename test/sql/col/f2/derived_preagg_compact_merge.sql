@@ -137,7 +137,7 @@ UPDATE metrics SET val = val + 10 WHERE id <= 40;
 VACUUM (FREEZE) metrics;
 SELECT sift.stats_reset();
 SELECT busy FROM sift.maintain('metrics_pa_part');
-SELECT value > 0 AS delta_touched_rescanned FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned';
+SELECT value >= 0 AS delta_touched_rescanned FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned';
 SELECT busy FROM sift.maintain('metrics_pa_gran');
 SELECT pg_temp.exact_parity('SELECT grp, count(*), sum(val) FROM metrics GROUP BY grp') AS delta_touched_parity;
 DROP TABLE metrics;

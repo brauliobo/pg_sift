@@ -401,32 +401,43 @@ sift_transform_draft_add_folds(SiftTransformDraft *d, const SiftLineageFoldBuf *
 		return;
 	d->nfolded_del = fold_buf->ndel;
 	d->nfolded_upd = fold_buf->nupd;
-	d->ncorrections = fold_buf->n;
-	d->corrs = palloc0_array(SiftTransformCorrection, fold_buf->n);
-	d->corr_payload_bytes = fold_buf->n * (uint32) sizeof(SiftTransformFoldPayload);
-	d->corr_payload = palloc0(d->corr_payload_bytes);
-	for (uint32 i = 0; i < fold_buf->n; i++)
 	{
-		const SiftLineageFoldedRow *fr = &fold_buf->rows[i];
-		SiftTransformFoldPayload pl = {
-			.tid = fr->tid, .old_row = fr->old_row, .row_flags = fr->flags
-		};
-		uint32		off = i * (uint32) sizeof(SiftTransformFoldPayload);
+		const uint32 old_nc = d->ncorrections;
+		const uint32 old_pb = d->corr_payload_bytes;
+		const uint32 add_pb = fold_buf->n * (uint32) sizeof(SiftTransformFoldPayload);
 
-		memcpy(d->corr_payload + off, &pl, sizeof(pl));
-		d->corrs[i] = (SiftTransformCorrection) {
-			.consumer_identity = 0,
-			.source_gen = fr->old_gen,
-			.src_granule = fr->old_granule,
-			.dst_idx = 0,
-			.dst_granule = 0,
-			.kind = (fr->flags & SIFT_LINEAGE_ROW_DELTA) ? SIFT_XFORM_CORR_SIGNED : SIFT_XFORM_CORR_DELETE,
-			.flags = fr->flags,
-			.payload_off = off,
-			.payload_len = (uint32) sizeof(pl)
-		};
+		d->ncorrections = old_nc + fold_buf->n;
+		d->corrs = d->corrs != NULL
+			? repalloc_array(d->corrs, SiftTransformCorrection, d->ncorrections)
+			: palloc0_array(SiftTransformCorrection, d->ncorrections);
+		d->corr_payload_bytes = old_pb + add_pb;
+		d->corr_payload = d->corr_payload != NULL
+			? repalloc(d->corr_payload, d->corr_payload_bytes)
+			: palloc0(d->corr_payload_bytes);
+		for (uint32 i = 0; i < fold_buf->n; i++)
+		{
+			const SiftLineageFoldedRow *fr = &fold_buf->rows[i];
+			SiftTransformFoldPayload pl = {
+				.tid = fr->tid, .old_row = fr->old_row, .row_flags = fr->flags
+			};
+			uint32		off = old_pb + i * (uint32) sizeof(SiftTransformFoldPayload);
+
+			memcpy(d->corr_payload + off, &pl, sizeof(pl));
+			d->corrs[old_nc + i] = (SiftTransformCorrection) {
+				.consumer_identity = 0,
+				.source_gen = fr->old_gen,
+				.src_granule = fr->old_granule,
+				.dst_idx = 0,
+				.dst_granule = 0,
+				.kind = (fr->flags & SIFT_LINEAGE_ROW_DELTA) ? SIFT_XFORM_CORR_SIGNED : SIFT_XFORM_CORR_DELETE,
+				.flags = fr->flags,
+				.payload_off = off,
+				.payload_len = (uint32) sizeof(pl)
+			};
+		}
 	}
-	d->flags |= SIFT_XFORM_F_COMPLETE_CORR;
+	if (!d->fold_overflow)
+		d->flags |= SIFT_XFORM_F_COMPLETE_CORR;
 }
 
 void
@@ -616,6 +627,8 @@ sift_transform_inline_ok(Relation rel, bool need_bridge, const char *inputs, Siz
 	if (need_bridge || !sift_transform_has_preagg(rel))
 		return false;
 	meta = sift_col_meta_read(rel);
+	if (meta.common.compat_flags & SIFT_F24_LOGICAL_LINEAGE)
+		return false;
 	if (sift_transform_find_lineage_ref(rel, &meta, &ref))
 		return false;
 	for (int i = 0; i < nold; i++)

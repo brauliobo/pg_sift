@@ -503,10 +503,11 @@ collect_named_gens(Relation rel, SiftU64Set *named)
 }
 
 static uint64
-min_preagg_synced_version(Relation rel)
+min_preagg_synced_version(Relation rel, uint64 *min_ack_out)
 {
 	List	   *oids = collect_derived_oids(rel, sift_catalog()->preagg_am);
 	uint64		min_ver = UINT64_MAX;
+	uint64		min_ack = UINT64_MAX;
 
 	SIFT_LINEAR_WALK(walk, list_length(oids));
 	foreach_oid(oid, oids)
@@ -524,15 +525,26 @@ min_preagg_synced_version(Relation rel)
 				sift_derived_ledger_read(idx, &imeta, &ledger, true);
 				if (ledger.header.synced_base_manifest_version < min_ver)
 					min_ver = ledger.header.synced_base_manifest_version;
+				if ((imeta.common.compat_flags & SIFT_F24_LOGICAL_LINEAGE) != 0 &&
+					ledger.corr_ack_seq < min_ack)
+					min_ack = ledger.corr_ack_seq;
 			}
 			else
+			{
 				min_ver = 0;
+				min_ack = 0;
+			}
 			index_close(idx, AccessShareLock);
 		}
 		else
+		{
 			min_ver = 0;
+			min_ack = 0;
+		}
 	}
 	list_free(oids);
+	if (min_ack_out != NULL)
+		*min_ack_out = min_ack;
 	return min_ver;
 }
 
@@ -578,7 +590,8 @@ sift_f2s_lineage_prune(Relation rel)
 
 		if (!sift_f2s_lineage_has_consumers(rel) && sift_transform_read_root(rel, &rv))
 		{
-			uint64		min_preagg_ver = min_preagg_synced_version(rel);
+			uint64		min_ack = UINT64_MAX;
+			uint64		min_preagg_ver = min_preagg_synced_version(rel, &min_ack);
 
 			sift_transform_root_free(&rv);
 			sift_u64set_init(&named, 64);
@@ -592,7 +605,7 @@ sift_f2s_lineage_prune(Relation rel)
 				sift_horizon_vacuum_read_end(rel);
 			}
 			PG_END_TRY(_tread);
-			sift_transform_prune(rel, &named, min_preagg_ver);
+			sift_transform_prune(rel, &named, min_preagg_ver, min_ack);
 			sift_u64set_free(&named);
 		}
 		else if (!sift_f2s_lineage_has_consumers(rel) && sift_f2s_lineage_read(rel, &log) && log.hdr.nevents > 0)

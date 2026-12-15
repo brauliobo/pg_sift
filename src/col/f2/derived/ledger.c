@@ -31,17 +31,10 @@
 
 typedef struct SiftDerivedLinkPage
 {
-	uint32      magic;
-	uint16      n;
-	uint16      reserved;
-	uint32      crc32c;
-	BlockNumber next;
-	SiftDerivedLinkHeader header;
-	char        records[FLEXIBLE_ARRAY_MEMBER];
+	uint32 magic; uint16 n, reserved; uint32 crc32c; BlockNumber next;
+	SiftDerivedLinkHeader header; char records[FLEXIBLE_ARRAY_MEMBER];
 } SiftDerivedLinkPage;
-
 StaticAssertDecl(offsetof(SiftDerivedLinkPage, crc32c) == SIFT_PAGE_CRC_OFF, "derived ledger CRC offset");
-
 #define LINK_HEADER_SIZE offsetof(SiftDerivedLinkPage, records)
 #define LEGACY_RECORD_BYTES offsetof(SiftDerivedRecord, granule)
 #define LINK_CAP ((SIFT_PAGE_PAYLOAD - LINK_HEADER_SIZE) / LEGACY_RECORD_BYTES)
@@ -556,6 +549,8 @@ sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const
 			meta->common.compat_flags |= SIFT_F23_DERIVED_DIR_V3;
 			if (meta->common.format_minor < SIFT_F2_FMT_2_3)
 				meta->common.format_minor = SIFT_F2_FMT_2_3;
+			if (ledger->corr_ack_seq != 0 || ledger->next_slice_id != 0)
+				meta->common.compat_flags |= SIFT_F24_LOGICAL_LINEAGE, meta->common.format_minor = Max(meta->common.format_minor, SIFT_F2_FMT_2_4);
 		}
 		else if (directory)
 			meta->common.compat_flags |= SIFT_F21_PREAGG_GRANULE_DIR;

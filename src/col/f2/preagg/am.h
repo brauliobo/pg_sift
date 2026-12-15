@@ -80,6 +80,23 @@ extern SiftDictEnc *sift_preagg_index_dictionary(Relation rel, const SiftPart *p
 extern bool sift_preagg_dv_subtract_section(Relation index, Relation base_rel, const SiftPreaggIndexSpec *spec,
 											const SiftDerivedRecord *target, const SiftPreaggDvPart *deltas, int ndeltas,
 											SiftSecInput sec[2], int *nsections);
+typedef struct SiftPreaggCorrFilter
+{
+	uint64		src_gen;
+	uint32		gran_lo;
+	uint32		gran_hi;
+	uint32		out_base;
+	bool		apply_dv;
+	bool		apply_cd;
+} SiftPreaggCorrFilter;
+struct SiftTransformPreaggCorrs;
+extern bool sift_preagg_apply_corrections(Relation index, const SiftPreaggIndexSpec *spec,
+										  const void *pa_data, uint64 pa_len,
+										  const SiftDictEnc *const *dicts, int ncols,
+										  uint32 ngranules, bool by_granule,
+										  const struct SiftTransformPreaggCorrs *corrs,
+										  const SiftPreaggCorrFilter *filters, int nfilters,
+										  void **out_data, uint64 *out_len);
 extern bool sift_preagg_index_merge(Relation index, const SiftDerivedBase *base, const void *spec,
 								   const SiftDerivedSourcePart *source, const SiftDerivedLedger *previous, SiftDerivedBuild *build);
 struct SiftDv;

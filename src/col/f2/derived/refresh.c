@@ -652,6 +652,7 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 			(plan != NULL && ops->refresh_needed != NULL && ops->refresh_needed(index, &previous)))
 		{
 			const SiftDerivedLedger *old = same ? &previous : NULL;
+			if (old != NULL) { build->ledger.corr_ack_seq = old->corr_ack_seq; build->ledger.next_slice_id = old->next_slice_id; }
 			const bool building = previous.header.derived_state == SIFT_DERIVED_BUILDING;
 			const uint64 cap = sift_derived_step_cap(build->budget, building, ops->build != NULL, step != NULL);
 
@@ -698,6 +699,7 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 				records_same = same && header->derived_state == previous.header.derived_state &&
 					header->link_mode == previous.header.link_mode && sift_derived_same_records(&build->ledger, &previous);
 				changed = !records_same || cert_changed ||
+					build->ledger.corr_ack_seq != previous.corr_ack_seq ||
 					memcmp(&build->ledger.resume, &previous.resume, sizeof(previous.resume)) != 0 ||
 					(header->synced_base_manifest_version != previous.header.synced_base_manifest_version &&
 					 (ops->build != NULL || !populate || previous.header.derived_state != SIFT_DERIVED_READY));

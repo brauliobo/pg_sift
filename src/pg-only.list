@@ -667,6 +667,8 @@ col/f2/compact/batch.c
 col/f2/compact/batch.h
 col/f2/compact/compact.c
 col/f2/compact/compact.h
+col/f2/compact/corr_row.c
+col/f2/compact/corr_row.h
 col/f2/compact/dead.c
 col/f2/compact/dead.h
 col/f2/compact/dict.c
@@ -971,6 +973,7 @@ col/f2/preagg/build_stream.h
 col/f2/preagg/cd_stamp.c
 col/f2/preagg/cd_stamp.h
 col/f2/preagg/compact_merge.bounds.def
+col/f2/preagg/corr_apply.c
 col/f2/preagg/decl.c
 col/f2/preagg/delta.c
 col/f2/preagg/delta.h

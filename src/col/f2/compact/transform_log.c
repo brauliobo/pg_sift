@@ -810,7 +810,7 @@ sift_transform_verify(Relation rel, const SiftPart *root_part)
 }
 
 void
-sift_transform_prune(Relation rel, SiftU64Set *named, uint64 min_preagg_version)
+sift_transform_prune(Relation rel, SiftU64Set *named, uint64 min_preagg_version, uint64 min_corr_ack_seq)
 {
 	sift_phase_visit(sift_resource_id(col_compact_transform_log, prune_visits, count));
 	SiftColMetaPageData meta = sift_col_meta_read(rel);
@@ -835,7 +835,8 @@ sift_transform_prune(Relation rel, SiftU64Set *named, uint64 min_preagg_version)
 	{
 		SiftTransformEventView ev;
 
-		if (min_preagg_version != UINT64_MAX && rv.dir[i].manifest_after > min_preagg_version)
+		if ((min_preagg_version != UINT64_MAX && rv.dir[i].manifest_after > min_preagg_version) ||
+			(min_corr_ack_seq != UINT64_MAX && rv.dir[i].seq > min_corr_ack_seq))
 		{
 			keep[i] = true;
 			nkeep++;

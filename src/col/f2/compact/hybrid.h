@@ -133,6 +133,7 @@ typedef struct SiftHybridCtx
 	MemoryContext out_cx;
 	int			out_cap;
 	struct SiftTransformDraft *draft;
+	struct SiftCorrRowBuf *corr_buf;
 } SiftHybridCtx;
 
 /* A granule of an input of a hybrid compaction: rewritten (decoded and encoded again) or passed through as it is (hybrid_class.c) */

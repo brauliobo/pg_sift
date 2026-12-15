@@ -220,6 +220,8 @@ typedef struct SiftDerivedLedger
 	SiftConnStamp certified_lookup[2];
 	SiftDerivedWatermark validated;
 	SiftDerivedResumeCursor resume;
+	uint64      corr_ack_seq;
+	uint32      next_slice_id;
 	SiftDerivedEpoch *epochs;
 	struct SiftJournalVerdict *verdict;
 	int			nleaves;
@@ -258,6 +260,7 @@ typedef struct SiftDerivedBuild
 	uint32      yield_granule;
 	bool        yielded;
 	bool        report_progress;
+	int         repacked_global_delta;
 	SiftUncommittedGuard guard;
 } SiftDerivedBuild;
 

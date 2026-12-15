@@ -9,6 +9,7 @@
 #include "storage/procarray.h"
 #include "col/f2/compact/adopt.h"
 #include "col/f2/compact/batch.h"
+#include "col/f2/compact/corr_row.h"
 #include "col/f2/compact/dead.h"
 #include "col/f2/compact/hybrid.h"
 #include "col/f2/compact/lineage.h"
@@ -96,6 +97,7 @@ typedef struct Sink
 	uint64      source_rows;
 	SiftCompactReorder *reorder;
 	SiftLineageFoldBuf *fold_buf;
+	SiftCorrRowBuf *corr_buf;
 	bool		granules_preserved;
 	MemoryContext cx;
 	SiftTransformDraft *draft;
@@ -382,8 +384,11 @@ add_slice(Sink *sink, const SiftGranuleView *v, const SiftRowVer *vers, int r0, 
 	sift_rowbuf_add_granule_mapped(one, v, vers, sink->spec, code_map, remap, r0, r1);
 	if (remap != NULL)
 		sift_compact_drop_cols_wide(gr->rel, v, remap, r0, r1, rel_ext, nrel);
+	if (!gr->keep_dead) sift_corr_row_capture_dead(sink->corr_buf, one, part_gen, gr->granule, (uint32) r0, gr->dead);
+	SiftCorrSnap *csnap = sift_corr_row_snapshot_before_fold(sink->corr_buf, one, part_gen, gr->granule, fold);
 	if (fold != NULL)
 		sift_compact_fold->apply(fold, part_gen, gr->granule, (uint32) r0, one, rel_ext, nrel);
+	sift_corr_row_diff_after_fold(sink->corr_buf, csnap, one, part_gen, gr->granule, (uint32) r0, gr->keep_dead ? NULL : gr->dead);
 	sink->row_bytes = buffer_row_bytes(one);
 	gr->row0 = (uint32) r0;
 	(void) sift_rowbuf_drop_if(one, row_goes, gr);
@@ -493,7 +498,7 @@ write_side(Sink *s, SiftEpochSinkSlot *slot, uint32 flags)
 	}
 	d = sift_part_write_rows(s->rel, s->part_id, gen, s->out_level, out_tier, &r);
 	if ((s->single_out || (s->source_rows > 0 && (uint64) rb->n == s->source_rows)) && !s->mapped && s->nout == 0 && s->src_ngens > 0 && s->src_descs != NULL && s->draft != NULL && !s->draft->populated)
-	{ MemoryContext prev = MemoryContextSwitchTo(s->cx); sift_transform_draft_capture_full(s->draft, s->rel, s->spec, s->src_descs, s->src_ngranules, s->src_ngens, s->dm, s->fold, s->res->aborted_dropped == 0, s->granules_preserved, &d, (uint64) rb->n); MemoryContextSwitchTo(prev); }
+	{ MemoryContext prev = MemoryContextSwitchTo(s->cx); sift_transform_draft_capture_full(s->draft, s->rel, s->spec, s->src_descs, s->src_ngranules, s->src_ngens, s->dm, s->fold, s->res->aborted_dropped == 0, s->granules_preserved, &d, (uint64) rb->n); sift_corr_row_attach_draft(s->draft, s->corr_buf); MemoryContextSwitchTo(prev); }
 	s->res->new_gen = s->res->new_gen == 0 ? gen : s->res->new_gen;
 	s->res->granules_written += d.ngranules; s->res->bytes_out += d.nbytes;
 	sift_maint_objects(d.nbytes); return d;
@@ -591,6 +596,8 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 				mapped = false, drop_dead = false, carry_lookup = derived != NULL && derived->snapshot != NULL;
 	SiftCompactParResult par;
 	SiftCompactMerge *merge;
+	SiftCorrRowBuf corr_buf;
+	sift_corr_row_init(&corr_buf, rel, CurrentMemoryContext);
 
 	if (did_join != NULL) *did_join = false;
 	if (granules_preserved != NULL) *granules_preserved = false;
@@ -654,7 +661,7 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 			mspec.col_ids = sift_f2_unnamed_path_ids(sift_f2_store_open(rel));
 	sink = (Sink) {.rel = rel,.part_id = (uint32) part_id,.level = level,.out_level = out_level,.spec = &mspec,.dm = dm,.adopt = adopt,.mem = mem,.flush_bytes = mem->budget / SIFT_COMPACT_FLUSH_SHARE,.split = split,.cut = cut,.bounds_hold = bounds_hold,.horizon = hc->horizon,.folding = folding,.keep_dead = keep_dead,.mapped = mapped,.fold = fold,.src_descs = at,.src_ngranules = palloc_array(uint32, Max(ngens, 1)),.src_ngens = ngens,
 		.out_track = out,.nout_track = nout,.res = res,.cx = CurrentMemoryContext,.draft = draft,.derived = derived,.defer_preagg = level == 0 && input_bytes < 128 * 1024,
-		.sources = palloc_array(SiftGranuleSource, ngens),.reordered = reorder,.fold_buf = fold_buf,
+		.sources = palloc_array(SiftGranuleSource, ngens),.reordered = reorder,.fold_buf = fold_buf,.corr_buf = &corr_buf,
 		.source_rows = !slice && !mapped && !folding ? total_rows : 0};
 	for (int i = 0; i < ngens; i++)
 		sink.src_ngranules[i] = in[i].ngranules;
@@ -863,7 +870,7 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 #endif
 	SIFT_TEST_GATE(sift_test_release_gate, 6);
 	if (any_packed_slot(in, ngens) && !(run->split_locked = ConditionalLockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock))) goto abandon;
-	if (need_lineage && !run->draft.embedded && (need_bridge || run->draft.populated)) LockPage(rel, SIFT_F2_LINEAGE_LOCK_BLKNO, ExclusiveLock), run->lineage_locked = true;
+	if (need_lineage && !run->draft.embedded && (need_bridge || run->draft.populated || did_join)) LockPage(rel, SIFT_F2_LINEAGE_LOCK_BLKNO, ExclusiveLock), run->lineage_locked = true;
 	sift_part_lock_acquire(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock, false);
 	run->part_locked = true;
 	parts = sift_manifest_find_entry(rel, part_id, key_lo, &entry) ? sift_manifest_read_parts(rel, &entry, &nparts) : NULL;
@@ -907,7 +914,7 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 	e.nadd = nout; e.add_parts = out; e.release = rel_ext; e.nrelease = nrel; e.committed = &run->committed;
 	res->nparts_out = nout;
 	(void) sift_wal_snapshot_conflict(rel, InvalidBlockNumber, res->stripped);
-	if (need_lineage && !run->draft.embedded && (need_bridge || run->draft.populated))
+	if (need_lineage && !run->draft.embedded && (need_bridge || run->draft.populated || did_join))
 	{
 		sift_f2s_lineage_attach_run(rel, part_id, &run->draft, (const char *) &in[0].d, sizeof(in[0]), ngens, out, nout,
 									granules_preserved, res->dead_dropped, res->aborted_dropped, did_fold, need_bridge ? &run->fold_buf : NULL,

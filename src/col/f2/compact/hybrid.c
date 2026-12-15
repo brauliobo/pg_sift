@@ -16,6 +16,7 @@
 #include "col/compress.h"
 #include "col/fsst.h"
 #include "col/f2/compact/hybrid.h"
+#include "col/f2/compact/corr_row.h"
 #include "col/f2/compact/wide.h"
 #include "col/f2/key_sig.h"
 #include "col/f2/marks.h"
@@ -433,8 +434,14 @@ decode_rewrites(SiftHybridCtx *hx, SiftHybClassItem *items, uint32 total, SiftCo
 		one = sift_rowbuf_new(hx->spec);
 		sift_rowbuf_add_granule(one, &v, vers, hx->spec, NULL);
 		MemoryContextSwitchTo(old);
-		if (hx->fold != NULL)
-			sift_compact_fold->apply(hx->fold, in->d.part_gen, it->g, 0, one, &hx->fold_release, &hx->nfold_release);
+		sift_corr_row_capture_dead(hx->corr_buf, one, in->d.part_gen, it->g, 0, in->dead.settled);
+		{
+			SiftCorrSnap *csnap = sift_corr_row_snapshot_before_fold(hx->corr_buf, one, in->d.part_gen, it->g, hx->fold);
+
+			if (hx->fold != NULL)
+				sift_compact_fold->apply(hx->fold, in->d.part_gen, it->g, 0, one, &hx->fold_release, &hx->nfold_release);
+			sift_corr_row_diff_after_fold(hx->corr_buf, csnap, one, in->d.part_gen, it->g, 0, in->dead.settled);
+		}
 		rf = (HybRowFilter) {.dead = in->dead.settled,.granule = it->g,.hc = hx->hc,.res = res,.rel = hx->rel,.wide = &hx->wide};
 		(void) sift_rowbuf_drop_if(one, hyb_row_drops, &rf);
 		it->live_rows = (uint32) one->n;
@@ -682,6 +689,10 @@ sift_compact_hybrid_write(Relation rel, uint64 part_id, const SiftPartDesc *cons
 		sift_rowbuf_free(tmp_rb);
 		pfree(tmp_c);
 	}
+	SiftCorrRowBuf corr_buf;
+
+	sift_corr_row_init(&corr_buf, rel, hcx);
+	hx.corr_buf = &corr_buf;
 	if (!decode_rewrites(&hx, items, total_g, &hres, &he) || !sift_hybrid_build_dict_plan(&hx, &he, dom_has_pass, part_has_pass))
 	{
 		for (int e = 0; e < he.nbuckets; e++)

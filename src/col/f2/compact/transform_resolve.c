@@ -742,6 +742,9 @@ sift_transform_to_scope_log(Relation rel, SiftLineageLog *log)
 			SiftTransformFoldPayload pl = {0};
 			SiftLineageFoldedRow fr;
 
+			if (c->kind != SIFT_XFORM_CORR_SIGNED && c->kind != SIFT_XFORM_CORR_DELETE)
+				continue;
+
 			if (c->payload_len == sizeof(pl) && ev.corr_payload != NULL)
 				memcpy(&pl, ev.corr_payload + c->payload_off, sizeof(pl));
 			fr = (SiftLineageFoldedRow) {
@@ -821,4 +824,138 @@ sift_transform_has_folded(Relation rel, const uint64 *retired, uint32 nretired, 
 	sift_u64set_free(&tracked);
 	sift_transform_root_free(&rv);
 	return folded;
+}
+
+uint64
+sift_transform_last_seq(Relation base_rel)
+{
+	SiftTransformRootView rv = {0};
+	uint64		seq = 0;
+
+	if (base_rel != NULL && sift_transform_read_root(base_rel, &rv))
+	{
+		seq = rv.root.last_seq;
+		sift_transform_root_free(&rv);
+	}
+	return seq;
+}
+
+void
+sift_transform_preagg_corrs_free(SiftTransformPreaggCorrs *c)
+{
+	if (c == NULL)
+		return;
+	if (c->corrs != NULL)
+		pfree(c->corrs);
+	if (c->payload != NULL)
+		pfree(c->payload);
+	memset(c, 0, sizeof(*c));
+}
+
+bool
+sift_transform_read_preagg_corrs(Relation base_rel, const SiftPart *part,
+								 const SiftDerivedLedger *previous,
+								 SiftTransformPreaggCorrs *out)
+{
+	SiftTransformRootView rv = {0};
+	uint32		dst_idx = 0;
+	int			dir_idx;
+	uint64	   *queue;
+	uint32		qhead = 0, qtail = 0, qcap = 16;
+	SiftU64Set	visited;
+	uint32		corr_cap = 0, pay_cap = 0;
+	uint64		ack_seq = previous != NULL ? previous->corr_ack_seq : 0;
+
+	memset(out, 0, sizeof(*out));
+	if (base_rel == NULL || part == NULL || !sift_transform_read_root(base_rel, &rv))
+		return false;
+	dir_idx = sift_transform_find_output(&rv, part->hdr.part_gen, &dst_idx);
+	if (dir_idx < 0)
+	{
+		sift_transform_root_free(&rv);
+		return false;
+	}
+	out->complete = true;
+	sift_u64set_init(&visited, 16);
+	queue = palloc_array(uint64, qcap);
+	queue[qtail++] = part->hdr.part_gen;
+	(void) sift_u64set_add(&visited, part->hdr.part_gen);
+	while (qhead < qtail)
+	{
+		uint64		cur = queue[qhead++];
+		uint32		cdst = 0;
+		int			cdir = sift_transform_find_output(&rv, cur, &cdst);
+		SiftTransformEventView ev = {0};
+		bool		has_fold;
+
+		if (cdir < 0 || !sift_transform_read_event(base_rel, &rv.dir[cdir], true, &ev))
+			continue;
+		if (ev.hdr.seq > out->max_seq)
+			out->max_seq = ev.hdr.seq;
+		has_fold = (ev.hdr.flags & (SIFT_XFORM_F_DV_EXCISED | SIFT_XFORM_F_DELTA_FOLDED | SIFT_XFORM_F_ABORTED_REMOVED)) != 0;
+		if (ev.hdr.seq > ack_seq)
+		{
+			if (has_fold && !(ev.hdr.flags & SIFT_XFORM_F_COMPLETE_CORR))
+				out->complete = false;
+			if (ev.corrs != NULL && ev.hdr.ncorrections > 0)
+			{
+				for (uint32 i = 0; i < ev.hdr.ncorrections; i++)
+				{
+					const SiftTransformCorrection *c = &ev.corrs[i];
+					SiftTransformCorrection nc;
+
+					if (c->kind != SIFT_XFORM_CORR_PREAGG_SUB && c->kind != SIFT_XFORM_CORR_PREAGG_ADD)
+						continue;
+					if (c->payload_len == 0 || ev.corr_payload == NULL ||
+						(uint64) c->payload_off + c->payload_len > ev.corr_payload_bytes)
+					{
+						out->complete = false;
+						continue;
+					}
+					if (out->ncorrs == corr_cap)
+					{
+						corr_cap = corr_cap > 0 ? corr_cap * 2 : 32;
+						out->corrs = out->corrs != NULL
+							? repalloc_array(out->corrs, SiftTransformCorrection, corr_cap)
+							: palloc_array(SiftTransformCorrection, corr_cap);
+					}
+					if (out->payload_bytes + c->payload_len > pay_cap)
+					{
+						pay_cap = pay_cap > 0 ? pay_cap * 2 : 1024;
+						while (pay_cap < out->payload_bytes + c->payload_len)
+							pay_cap *= 2;
+						out->payload = out->payload != NULL
+							? repalloc(out->payload, pay_cap)
+							: palloc(pay_cap);
+					}
+					nc = *c;
+					nc.payload_off = out->payload_bytes;
+					memcpy(out->payload + out->payload_bytes, ev.corr_payload + c->payload_off, c->payload_len);
+					out->payload_bytes += c->payload_len;
+					out->corrs[out->ncorrs++] = nc;
+				}
+			}
+		}
+		for (uint32 i = 0; i < ev.hdr.nsrc; i++)
+		{
+			uint64		sg = ev.srcs[i].gen;
+
+			if (previous != NULL && ledger_has_src_gen(previous, sg))
+				continue;
+			if (sift_u64set_add(&visited, sg))
+			{
+				if (qtail == qcap)
+				{
+					qcap *= 2;
+					queue = repalloc_array(queue, uint64, qcap);
+				}
+				queue[qtail++] = sg;
+			}
+		}
+		sift_transform_event_free(&ev);
+	}
+	pfree(queue);
+	sift_u64set_free(&visited);
+	sift_transform_root_free(&rv);
+	return true;
 }

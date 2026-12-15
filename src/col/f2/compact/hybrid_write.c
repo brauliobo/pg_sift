@@ -10,6 +10,7 @@
 
 #include "col/f2/aux_budget.h"
 #include "col/f2/compact/hybrid.h"
+#include "col/f2/compact/corr_row.h"
 #include "col/f2/compact/lineage.h"
 #include "col/f2/compact/transform_log.h"
 #include "col/f2/kll/kll.h"
@@ -658,6 +659,7 @@ emit_subpart(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
 		MemoryContext prev = MemoryContextSwitchTo(hx->out_cx);
 
 		sift_transform_draft_capture_hybrid(hx->draft, hx, grans, ng, nrows, source == hx->ngens, res, &d);
+		sift_corr_row_attach_draft(hx->draft, hx->corr_buf);
 		MemoryContextSwitchTo(prev);
 	}
 	if (fill.own_rec && fill.rec != NULL)

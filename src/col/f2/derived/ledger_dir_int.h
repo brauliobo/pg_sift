@@ -19,8 +19,10 @@ StaticAssertDecl((HAS_LOOKUP_CERT_MODE & (KEYED_LINK_MODE | HAS_DV_LINK_MODE | R
 #define DERIVED_ROOT_V3_HAS_RESUME		(UINT32_C(1) << 1)
 #define DERIVED_ROOT_V3_HAS_LOOKUP_CERT	(UINT32_C(1) << 2)
 #define DERIVED_ROOT_V3_HAS_DV			(UINT32_C(1) << 3)
+#define DERIVED_ROOT_V3_HAS_CORR_ACK	(UINT32_C(1) << 4)
 #define DERIVED_ROOT_V3_KNOWN_FLAGS		(DERIVED_ROOT_V3_HAS_VALIDATED | DERIVED_ROOT_V3_HAS_RESUME | \
-										 DERIVED_ROOT_V3_HAS_LOOKUP_CERT | DERIVED_ROOT_V3_HAS_DV)
+										 DERIVED_ROOT_V3_HAS_LOOKUP_CERT | DERIVED_ROOT_V3_HAS_DV | \
+										 DERIVED_ROOT_V3_HAS_CORR_ACK)
 
 #define GRANULE_DIR_LEVELS		4
 #define LOOKUP_CERT_BYTES		(2 * sizeof(SiftConnStamp))
@@ -50,8 +52,9 @@ typedef struct DerivedRootV3
 	SiftDerivedResumeCursor resume;
 	SiftConnStamp			certified_lookup[2];
 	uint32					flags;
-	uint32					reserved0;
-	uint64					reserved[3];
+	uint32					next_slice_id;
+	uint64					corr_ack_seq;
+	uint64					reserved[2];
 } DerivedRootV3;
 
 typedef struct DerivedPayloadSlice

@@ -54,6 +54,13 @@
 /* Correction kinds */
 #define SIFT_XFORM_CORR_SIGNED			1
 #define SIFT_XFORM_CORR_DELETE			3
+#define SIFT_XFORM_CORR_PREAGG_SUB		4
+#define SIFT_XFORM_CORR_PREAGG_ADD		5
+
+/* Correction flags for Format 2.4 row-delta contributions */
+#define SIFT_XFORM_CORR_F_DV			(UINT16_C(1) << 0)
+#define SIFT_XFORM_CORR_F_CD			(UINT16_C(1) << 1)
+#define SIFT_TRANSFORM_CORR_CAP			(UINT64_C(2) << 20)
 
 typedef struct SiftTransformRoot
 {
@@ -331,12 +338,27 @@ extern int	sift_transform_find_output(const SiftTransformRootView *rv, uint64 ou
 extern bool sift_transform_part_blocks(Relation rel, const SiftPart *part, const SiftPart *keep,
 									   SiftExtent **out_ext, int *out_n);
 extern void sift_transform_verify(Relation rel, const SiftPart *root_part);
-extern void sift_transform_prune(Relation rel, struct SiftU64Set *named_gens, uint64 min_preagg_version);
+typedef struct SiftTransformPreaggCorrs
+{
+	bool		complete;
+	uint64		max_seq;
+	uint32		ncorrs;
+	SiftTransformCorrection *corrs;
+	uint8	   *payload;
+	uint32		payload_bytes;
+} SiftTransformPreaggCorrs;
+
+extern void sift_transform_prune(Relation rel, struct SiftU64Set *named_gens, uint64 min_preagg_version, uint64 min_corr_ack_seq);
 
 /* Consumer adapters (transform_resolve.c) */
 extern bool sift_transform_resolve_preagg(Relation base_rel, const SiftPart *part,
 										  const struct SiftDerivedLedger *previous,
 										  struct SiftCompactLineageView *out);
+extern bool sift_transform_read_preagg_corrs(Relation base_rel, const SiftPart *part,
+											 const struct SiftDerivedLedger *previous,
+											 SiftTransformPreaggCorrs *out);
+extern void sift_transform_preagg_corrs_free(SiftTransformPreaggCorrs *c);
+extern uint64 sift_transform_last_seq(Relation base_rel);
 extern bool sift_transform_source_gens(Relation base_rel, const SiftPart *part, struct SiftU64Set *gens);
 extern bool sift_transform_to_scope_log(Relation rel, struct SiftLineageLog *log);
 extern bool sift_transform_has_folded(Relation rel, const uint64 *retired, uint32 nretired, uint64 *rows);

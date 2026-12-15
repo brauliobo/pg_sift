@@ -26,14 +26,16 @@ sift_derived_v3_decode_root(Relation index, BlockNumber blk, const GranuleDirPag
 		page->root.derived_state < SIFT_DERIVED_BUILDING || page->root.derived_state > SIFT_DERIVED_STALE)
 		SIFT_CORRUPT(index, "Block %u has an invalid Format 2.3 derived directory root.", blk);
 	memcpy(&root, page->entries, sizeof(root));
-	if ((root.flags & ~DERIVED_ROOT_V3_KNOWN_FLAGS) != 0 || root.reserved0 != 0 ||
-		root.reserved[0] != 0 || root.reserved[1] != 0 || root.reserved[2] != 0)
+	if ((root.flags & ~DERIVED_ROOT_V3_KNOWN_FLAGS) != 0 ||
+		root.reserved[0] != 0 || root.reserved[1] != 0)
 		SIFT_CORRUPT(index, "Block %u has an invalid Format 2.3 derived root extension.", blk);
 	ledger->header = page->root;
 	ledger->keyed = true;
 	ledger->v3 = true;
 	ledger->root_blk = blk;
 	ledger->has_dv = (root.flags & DERIVED_ROOT_V3_HAS_DV) != 0;
+	ledger->next_slice_id = root.next_slice_id;
+	ledger->corr_ack_seq = (root.flags & DERIVED_ROOT_V3_HAS_CORR_ACK) != 0 ? root.corr_ack_seq : 0;
 	ledger->lookup_certified = (root.flags & DERIVED_ROOT_V3_HAS_LOOKUP_CERT) != 0;
 	if (ledger->lookup_certified)
 		memcpy(ledger->certified_lookup, root.certified_lookup, LOOKUP_CERT_BYTES);
@@ -80,6 +82,12 @@ sift_derived_v3_encode_root(const SiftDerivedLedger *ledger, const SiftDerivedWa
 	}
 	if (ledger->has_dv)
 		out->flags |= DERIVED_ROOT_V3_HAS_DV;
+	out->next_slice_id = ledger->next_slice_id;
+	if (ledger->corr_ack_seq != 0)
+	{
+		out->corr_ack_seq = ledger->corr_ack_seq;
+		out->flags |= DERIVED_ROOT_V3_HAS_CORR_ACK;
+	}
 }
 
 void
