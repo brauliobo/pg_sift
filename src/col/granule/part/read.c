@@ -300,8 +300,7 @@ sift_part_codec_dicts(Relation rel, const SiftPart *part)
 	const SiftPartDicts *ds = sift_part_dicts(rel, part);
 
 	for (int i = 0; ds != NULL && i < ds->n; i++)
-		if (ds->d[i].kind != SIFT_DICT_KIND_STR)
-			(void) sift_part_dict_load(rel, part, ds->d[i].col, ds->d[i].kind);
+		(void) sift_part_dict_load(rel, part, ds->d[i].col, ds->d[i].kind);
 	return ds;
 }
 

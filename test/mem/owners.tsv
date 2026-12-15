@@ -5530,6 +5530,7 @@ col/granule/enc_frame.c	loop*2	sift_frame_f8_put sift_frames_strs_sel
 col/granule/enc_frame.c	loop*3	sift_frames_f8 sift_frames_strs
 col/granule/enc_str.c	loop	put_block_frame put_fsst_payload put_view sift_chunk_payload sift_chunk_put_spliced sift_dict_find str_total
 col/granule/enc_str.c	loop*2	dict_codes put_block put_fsst put_halves put_inline put_part_fsst uuid_clustered
+col/granule/enc_str.c	loop*3	sift_dict_enc_adopt
 col/granule/enc_str.c	loop*4	put_dict sift_chunk_put_str
 col/granule/enc_str.c	loop*5	sift_dict_enc_build
 col/granule/filter.c	loop	cascade_set dense_clear_tail dense_invert dense_result_live dict_lower frame_is_live fsst_each_dense fsst_set_contains live_is_empty nulltest_rows sift_cfilt_compile
@@ -5579,7 +5580,7 @@ col/granule/part/vers_codec.c	loop*3	sift_vers_v2_validate
 col/granule/part/vers_codec.c	loop*4	sift_vers_v2_decode_slice
 col/granule/part/write.c	allocate loop	part_dict_encs part_promos
 col/granule/part/write.c	allocate loop*2	put_dicts sift_part_put_str_dict
-col/granule/part/write.c	loop	part_compressible_bytes sift_exc_classify_col sift_granule_xid_bounds sift_zone_of_values single_xact
+col/granule/part/write.c	loop	adopted_str_dict part_compressible_bytes sift_exc_classify_col sift_granule_xid_bounds sift_zone_of_values single_xact
 col/granule/part/write.c	loop*2	row_string_bytes sift_part_put_strides sift_rows_granule_len
 col/granule/part/write.c	loop*4	sift_part_encode_schema
 col/granule/part/write.c	loop*5	sift_granule_summarize
@@ -5996,6 +5997,7 @@ core/f2/fsm/fsm.c	loop*2	alloc_below_cb
 core/f2/fsm/fsm.c	loop*3	find_below
 core/f2/fsm/fsm.c	read	read_list_page read_root
 core/f2/fsm/fsm.c	write	sift_fsm_pop_class_in sift_fsm_set_chain_flag sift_fsm_set_high_water
+core/f2/fsm/int.h	loop*2	sift_fsm_next_slab_blocks
 core/f2/fsm/lists.c	loop write	sift_fsm_push_free_run_step
 core/f2/fsm/lists.c	loop*2	sift_fsm_walk_list
 core/f2/fsm/lists.c	loop*2 write*2	sift_fsm_push_class_in

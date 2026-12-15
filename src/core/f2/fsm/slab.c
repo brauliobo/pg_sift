@@ -228,7 +228,7 @@ claim_slab_record(FsmCtx *c, SiftXlog *x, bool split)
 	*x = sift_xlog_start(c->rel);
 	rootbuf = sift_fsm_lock_root(c->rel);
 	root = BufferGetPage(rootbuf);
-	nblocks = SIFT_FSM_SLAB_BLOCKS(SLABS(root)->nslabs);
+	nblocks = sift_fsm_next_slab_blocks(SLABS(root));
 	cls = slab_free_class(root, pg_ceil_log2_32(nblocks), split);
 	if (SLABS(root)->chain == 0 || cls < 0)
 		(void) sift_xlog_register(x, c->buf0, 0);
@@ -277,7 +277,7 @@ prepare_slab_split(FsmCtx *c)
 {
 	Buffer		rootbuf = sift_fsm_lock_root(c->rel);
 	Page		root = BufferGetPage(rootbuf);
-	const int	want = pg_ceil_log2_32(SIFT_FSM_SLAB_BLOCKS(SLABS(root)->nslabs));
+	const int	want = pg_ceil_log2_32(sift_fsm_next_slab_blocks(SLABS(root)));
 	bool		split = FSMM(root)->meta_free_count > 0 && slab_free_class(root, want, true) > want;
 
 	UnlockReleaseBuffer(rootbuf);

@@ -113,6 +113,7 @@ extern SiftDictMerge *sift_dict_merge_plan_from(Relation rel, uint32 part_id, co
 
 /* An input of a compaction opened in a context of its own that the caller deletes: of all the inputs only the one that is read is held */
 extern SiftPart *sift_compact_open_input(Relation rel, const SiftPartDesc *d, uint32 part_id, MemoryContext *cx);
+extern const SiftPartDicts *sift_compact_adopt_part_dicts(Relation rel, const SiftPartDesc *d, uint32 part_id, MemoryContext parent, MemoryContext *cx);
 extern SiftPartSpec sift_dict_merge_spec(const SiftDictMerge *m, const SiftPartSpec *spec);
 extern void sift_dict_merge_finish(const SiftDictMerge *m, const SiftRowBuf *rb, SiftColIn *cols, SiftCompactResult *res);
 

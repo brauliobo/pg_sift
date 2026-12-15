@@ -372,7 +372,7 @@ void
 sift_host_pin_heap(void)
 {
 #ifdef __GLIBC__
-	mallopt(M_MMAP_THRESHOLD, 1024 * 1024);
+	mallopt(M_MMAP_THRESHOLD, 256 * 1024);
 #endif
 }
 

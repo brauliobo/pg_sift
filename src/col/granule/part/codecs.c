@@ -236,6 +236,8 @@ zstd_for(MemoryContext cx, const SiftColIn *col, int n, const StrSample *sm, uin
 				est_dict,
 				est_plain;
 	uint32		dict_cap = (uint32) Min((uint64) sift_limit(zstd_dict_bytes, SIFT_ZSTD_DICT_MAX_BYTES), Max((uint64) SIFT_ZSTD_DICT_MIN_BYTES, sm->total_bytes / 16));
+	if (adopt != NULL && adopt->n <= (uint32) sift_limit(zstd_dict_bytes, SIFT_ZSTD_DICT_MAX_BYTES))
+		dict_cap = Max(dict_cap, adopt->n);
 	uint8	   *dict = palloc(dict_cap);
 	Size		zlen = 0;
 	void	   *cdict;

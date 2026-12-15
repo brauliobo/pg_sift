@@ -36,6 +36,16 @@ sift_compact_open_input(Relation rel, const SiftPartDesc *d, uint32 part_id, Mem
 	return part;
 }
 
+const SiftPartDicts *
+sift_compact_adopt_part_dicts(Relation rel, const SiftPartDesc *d, uint32 part_id, MemoryContext parent, MemoryContext *cx)
+{
+	MemoryContext old = MemoryContextSwitchTo(parent);
+	const SiftPartDicts *ds = sift_part_codec_dicts(rel, sift_compact_open_input(rel, d, part_id, cx));
+
+	MemoryContextSwitchTo(old);
+	return ds;
+}
+
 /* The blocks of a part, added to those a commit releases: its deletion vector is not among them, the commit releases the one the manifest holds when it is made */
 void
 sift_compact_release_part(const SiftPart *part, SiftExtent **rel_ext, int *nrel)

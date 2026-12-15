@@ -287,7 +287,7 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, RepackMode mode)
 				merge.added = NULL;
 				if (claim_from_data && SLABS(root)->nslabs < sift_limit(fsm_root_slabs, SIFT_FSM_ROOT_SLABS))
 				{
-					uint32		need = SIFT_FSM_SLAB_BLOCKS(SLABS(root)->nslabs);
+					uint32		need = sift_fsm_next_slab_blocks(SLABS(root));
 
 					if (need <= merge.largest)
 						home = (SiftFsmExtent) {.start = merge.first[need], .nblocks = need};

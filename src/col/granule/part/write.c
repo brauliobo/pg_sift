@@ -188,6 +188,15 @@ column_values(const SiftRows *rows, int c)
 }
 
 
+static const SiftPartDict *
+adopted_str_dict(const SiftPartDicts *adopt, int col)
+{
+	for (int i = 0; adopt != NULL && i < adopt->n; i++)
+		if (adopt->d[i].col == col && adopt->d[i].kind == SIFT_DICT_KIND_STR && adopt->d[i].n > 0)
+			return &adopt->d[i];
+	return NULL;
+}
+
 /* The dictionaries of the string columns of a part that has far fewer distinct strings than rows: NULL when no column has one */
 static SiftDictEnc **
 part_dict_encs(const SiftRows *rows)
@@ -197,7 +206,15 @@ part_dict_encs(const SiftRows *rows)
 	int			nd = 0;
 
 	for (int c = 0; c < rows->ncols; c++)
-		nd += (dicts[c] = rows->cols[c].pdict != NULL ? rows->cols[c].pdict : sift_dict_enc_build(&rows->cols[c], column_values(rows, c))) != NULL;
+	{
+		SiftDictEnc *d = rows->cols[c].pdict;
+
+		if (d == NULL)
+			d = sift_dict_enc_adopt(&rows->cols[c], column_values(rows, c), adopted_str_dict(rows->adopt_dicts, c));
+		if (d == NULL)
+			d = sift_dict_enc_build(&rows->cols[c], column_values(rows, c));
+		nd += (dicts[c] = d) != NULL;
+	}
 	if (nd == 0)
 	{
 		pfree(dicts);

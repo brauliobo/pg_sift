@@ -203,9 +203,6 @@ StaticAssertDecl(offsetof(SiftFsmPageData, ext) == 24, "SiftFsmPageData header i
 /* The root page (block 1) of an index being created: no free extent, nothing queued, and the first metadata slab [slab_start, slab_start + SIFT_FSM_SLAB_FIRST) free but for its first block (the root of the partition directory) */
 extern void sift_fsm_build_root(Page page, BlockNumber slab_start);
 
-/* The blocks of the slab after nslabs others: a power of two, so that a free extent of its class can serve as the slab */
-#define SIFT_FSM_SLAB_BLOCKS(nslabs) (SIFT_FSM_SLAB_FIRST << Min((nslabs) > 0 ? (nslabs) - 1 : 0, SIFT_FSM_SLAB_GROWTH))
-
 /*
  * One extent of exactly nblocks (at most 1024): cut off the front of a free extent that holds it, whose rest goes back to the lists, or cut from the end of the relation. Logged before the caller
  * writes a block of it (P3).

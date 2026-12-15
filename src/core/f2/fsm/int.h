@@ -320,6 +320,21 @@ sift_fsm_meta_reserve(uint32 nslabs)
 	return nslabs <= SIFT_FSM_SMALL_SLAB_LIMIT ? SIFT_FSM_SMALL_META_RESERVE : SIFT_FSM_META_RESERVE;
 }
 
+/* Size the next metadata slab from live slab blocks so trimmed small stubs do not jump straight to large slabs. */
+static inline uint32
+sift_fsm_next_slab_blocks(const SiftFsmSlabTable *t)
+{
+	uint32		total = 0, n = SIFT_FSM_SLAB_FIRST;
+
+	if (t->chain != 0)
+		return SIFT_FSM_META_SLAB;
+	for (uint32 i = 0; i < t->nslabs; i++)
+		total += t->slab[i].nblocks;
+	while (n * 2 <= total / 2 && n < SIFT_FSM_META_SLAB)
+		n *= 2;
+	return n;
+}
+
 /* Makes metadata blocks available: the matured pages of the queue go back to the bitmaps first, a new slab is claimed only when the free blocks are still under the reserve */
 extern void sift_fsm_grow_meta(FsmCtx *c);
 extern bool sift_fsm_below_reserve(FsmCtx *c);

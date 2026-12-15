@@ -99,7 +99,7 @@ typedef struct Sink
 	SiftLineageFoldBuf *fold_buf;
 	SiftCorrRowBuf *corr_buf;
 	bool		granules_preserved;
-	MemoryContext cx;
+	MemoryContext cx, adopt_cx;
 	SiftTransformDraft *draft;
 } Sink;
 
@@ -160,6 +160,8 @@ sink_output(Sink *s, int b, SiftPartDesc d)
 	{
 		sl->join_slots[sl->join_count++] = s->nout;
 		sl->join_bytes += d.nbytes;
+		if (s->adopt == NULL && s->adopt_cx == NULL && !s->single_out && d.nrows > 0 && s->out_level >= SIFT_MAX_PART_LEVEL)
+			s->adopt = sift_compact_adopt_part_dicts(s->rel, &d, s->part_id, s->cx, &s->adopt_cx);
 	}
 	s->out[s->nout++] = d;
 	*s->nout_track = s->nout;
@@ -187,11 +189,7 @@ sink_flush(Sink *s, int b, bool whole)
 	sink_output(s, b, d);
 }
 
-static bool
-side_at_cap(const SiftRowBuf *rb, int extra_rows)
-{
-	return rb != NULL && rb->n > 0 && sift_rowbuf_at_cap(rb, extra_rows);
-}
+static bool side_at_cap(const SiftRowBuf *rb, int extra_rows) { return rb != NULL && rb->n > 0 && sift_rowbuf_at_cap(rb, extra_rows); }
 
 static bool
 sink_any_at_cap(const Sink *s, int extra_rows)
@@ -320,17 +318,9 @@ sink_take(Sink *sink, SiftRowBuf *one)
 	sift_rowbuf_free(one);
 }
 
-static bool
-granule_sliced(const Sink *s, int nrows)
-{
-	return (Size) nrows * s->row_bytes > s->flush_bytes;
-}
+static bool granule_sliced(const Sink *s, int nrows) { return (Size) nrows * s->row_bytes > s->flush_bytes; }
 
-static Size
-buffer_row_bytes(const SiftRowBuf *rb)
-{
-	return rb->row_slot_bytes + (rb->mem_bytes - (Size) rb->max * rb->row_slot_bytes) / Max(rb->n, 1);
-}
+static Size buffer_row_bytes(const SiftRowBuf *rb) { return rb->row_slot_bytes + (rb->mem_bytes - (Size) rb->max * rb->row_slot_bytes) / Max(rb->n, 1); }
 
 static void
 measure_row(Sink *s, const SiftGranuleView *v, const SiftRowVer *vers, const SiftCodeMap *code_map, const SiftColRemap *remap)
@@ -344,12 +334,12 @@ measure_row(Sink *s, const SiftGranuleView *v, const SiftRowVer *vers, const Sif
 
 /* A deferred slice can occupy both its decoded buffer and the merge buffer. */
 static int
-slice_rows(Sink *s, int nrows, int left)
+slice_rows(Sink *s, int nrows, int left, bool force_slice)
 {
 	Size		held = sift_epoch_sink_held(&s->es);
 	int			row_cap = sift_compact_output_row_cap(s->mem);
 
-	if (!s->cut_deferred && !granule_sliced(s, nrows))
+	if (!s->cut_deferred && !force_slice && !granule_sliced(s, nrows))
 		return Min(left, row_cap);
 	Size		used = sift_mem_used(s->mem);
 	Size		limit = s->cut_deferred ? s->mem->budget : s->flush_bytes;
@@ -434,8 +424,9 @@ add_part_rows(Relation rel, CompactIn *in, Sink *sink, const SiftCodeMap *code_m
 
 		sift_vacuum_delay_point();
 		sift_f2_pace_pay();
-		if ((incoming > 0 && incoming <= sink->flush_bytes) || sink_any_at_cap(sink, gd->nrows))
-			sink_flush_due(sink, 1, merge, incoming, gd->nrows);
+		const bool	slice_g = granule_sliced(sink, gd->nrows) || (incoming > 0 && sift_mem_used(sink->mem) + 2 * incoming >= sink->mem->budget && sift_epoch_sink_held(&sink->es) < sink->flush_bytes);
+		if ((!slice_g && incoming > 0) || sink_any_at_cap(sink, gd->nrows))
+			sink_flush_due(sink, 1, merge, slice_g ? 0 : incoming, gd->nrows);
 		char	   *rec = palloc_extended(gd->data_len, MCXT_ALLOC_HUGE);
 
 		sift_part_read_granule_into(rel, part, g, NULL, gd, rec);
@@ -446,9 +437,10 @@ add_part_rows(Relation rel, CompactIn *in, Sink *sink, const SiftCodeMap *code_m
 		{
 			if (sink->row_bytes == 0)
 				measure_row(sink, &v, vers, code_map, in->remap);
-			r1 = r0 + slice_rows(sink, v.hdr->nrows, v.hdr->nrows - r0);
+			bool		sliced = slice_g || granule_sliced(sink, v.hdr->nrows);
+			r1 = r0 + slice_rows(sink, v.hdr->nrows, v.hdr->nrows - r0, sliced);
 			add_slice(sink, &v, vers, r0, r1, code_map, in->remap, in->d.part_gen, fold, &gr, merge, input, rel_ext, nrel);
-			least_held = granule_sliced(sink, v.hdr->nrows) ? sink->flush_bytes / 2 : 0;
+			least_held = sliced ? sink->flush_bytes / 2 : 0;
 			if (r1 < v.hdr->nrows)
 				sink_flush_due(sink, least_held, NULL, 0, 0);
 		}
@@ -650,7 +642,8 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 		total_rows += at[i]->nrows;
 	}
 	for (int i = 0; i < ngens; i++)
-		if (remap[i] == NULL && at[i]->nrows * 10 >= total_rows * 6)
+		if (remap[i] == NULL && (dominant < 0 || (at[i]->level >= SIFT_MAX_PART_LEVEL) > (at[dominant]->level >= SIFT_MAX_PART_LEVEL) ||
+			((at[i]->level >= SIFT_MAX_PART_LEVEL) == (at[dominant]->level >= SIFT_MAX_PART_LEVEL) && at[i]->nrows > at[dominant]->nrows)))
 			dominant = i;
 	if (dominant >= 0)
 		adopt = sift_part_codec_dicts(rel, opened[dominant] = in[dominant].part = sift_compact_open_input(rel, at[dominant], (uint32) part_id, &in[dominant].cx));
@@ -715,6 +708,7 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 		if (sink.es.items[b].rb != NULL) sift_rowbuf_free(sink.es.items[b].rb);
 	}
 	if (dominant >= 0) MemoryContextDelete(in[dominant].cx);
+	if (sink.adopt_cx != NULL) MemoryContextDelete(sink.adopt_cx);
 	for (int i = 0; i < sink.nout; i++)
 		if (sink.out[i].nrows > 0) sink.out[live++] = sink.out[i];
 	*out = sink.out;

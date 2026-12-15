@@ -588,6 +588,65 @@ sift_part_dict_max(uint64 nn)
 }
 
 SiftDictEnc *
+sift_dict_enc_adopt(const SiftColIn *col, int n, const SiftPartDict *ad)
+{
+	uint32	   *row_codes;
+	SiftDictEnc *d;
+
+	if (col->kind != SIFT_CELL_STR || col->hint != SIFT_CHINT_AUTO || col->s == NULL || ad == NULL || ad->n == 0)
+		return NULL;
+	/* check-memory: allow the rows of one part build, as the codes and the strings of the rows are */
+	row_codes = sift_alloc(Max(n, 1) * sizeof(uint32));
+	for (int i = 0; i < n; i++)
+	{
+		uint32		lo = 0, hi = ad->n;
+
+		if (col->isnull != NULL && col->isnull[i])
+		{
+			row_codes[i] = 0;
+			continue;
+		}
+		while (lo < hi)
+		{
+			uint32		mid = lo + (hi - lo) / 2;
+			uint32		mlen = ad->off[mid + 1] - ad->off[mid];
+			int			cmp = memcmp(ad->bytes + ad->off[mid], col->s[i], Min(mlen, col->slen[i]));
+
+			if (cmp == 0)
+				cmp = (mlen > col->slen[i]) - (mlen < col->slen[i]);
+			if (cmp < 0)
+				lo = mid + 1;
+			else if (cmp > 0)
+				hi = mid;
+			else
+			{
+				lo = mid;
+				break;
+			}
+		}
+		if (lo >= ad->n || (ad->off[lo + 1] - ad->off[lo]) != col->slen[i] ||
+			memcmp(ad->bytes + ad->off[lo], col->s[i], col->slen[i]) != 0)
+		{
+			sift_free(row_codes);
+			return NULL;
+		}
+		row_codes[i] = lo;
+	}
+	d = sift_alloc0(sizeof(SiftDictEnc));
+	d->n = ad->n;
+	d->p = sift_alloc(ad->n * sizeof(char *));
+	d->len = sift_alloc(ad->n * sizeof(uint32));
+	for (uint32 j = 0; j < ad->n; j++)
+	{
+		d->p[j] = ad->bytes + ad->off[j];
+		d->len[j] = ad->off[j + 1] - ad->off[j];
+	}
+	d->row_codes = row_codes;
+	d->nrows = n;
+	return d;
+}
+
+SiftDictEnc *
 sift_dict_enc_build(const SiftColIn *col, int n)
 {
 	int			nn = 0,

@@ -310,6 +310,7 @@ extern uint32 sift_part_dict_max(uint64 nn);
 #define SIFT_DICT_PART_MAX (1 << 20)
 
 extern SiftDictEnc *sift_dict_enc_build(const SiftColIn *col, int n);
+extern SiftDictEnc *sift_dict_enc_adopt(const SiftColIn *col, int n, const SiftPartDict *ad);
 /* the code of a string in the dictionary, PG_UINT32_MAX when it is not there; sift_dict_code raises instead */
 extern uint32 sift_dict_find(const SiftDictEnc *d, const char *s, uint32 len);
 extern uint32 sift_dict_code(const SiftDictEnc *d, const char *s, uint32 len);
