@@ -263,8 +263,14 @@ sift_pck2_write_iter(SiftScopeWrite *out, SiftPairIter *it, MemoryContext mcxt, 
 void
 sift_pck2_write_pairs(SiftScopeWrite *out, const SiftScopePairMap *pm)
 {
-	SiftPairIter *it = sift_spm_iter_open(pm);
+	SiftPairIter *it;
 
+	if (pm->probe != NULL && pm->probe->write_pck2 != NULL)
+	{
+		pm->probe->write_pck2(pm->probe->arg, out);
+		return;
+	}
+	it = sift_spm_iter_open(pm);
 	sift_pck2_write_iter(out, it, CurrentMemoryContext, SIFT_SCOPE_POOL_INLINE);
 	sift_pair_iter_close(it);
 }
@@ -679,6 +685,7 @@ sift_pair_iter_diff(SiftPairIter *old_it, SiftPairIter *new_it,
 typedef struct Pck2Probe
 {
 	SiftScopePairProbe probe;
+	MemoryContext mcxt;
 	const SiftScopeSection *s;
 	SiftPairCkptV2Hdr h;
 	int64	   *keys;
@@ -757,11 +764,14 @@ pck2_probe_load(Pck2Probe *p, uint64 blk_idx)
 {
 	SiftPairBlockV2 blk;
 	WireCur		cur;
+	MemoryContext oldcx;
 
 	if (p->cached_blk == blk_idx)
 		return;
+	oldcx = MemoryContextSwitchTo(p->mcxt);
 	pck2_fetch_block_bytes(p->s, &p->h, blk_idx, &blk, &p->raw_buf, &p->raw_cap, &cur);
 	pck2_decode_block(p, blk, cur);
+	MemoryContextSwitchTo(oldcx);
 	p->cached_blk = blk_idx;
 }
 
@@ -878,6 +888,7 @@ sift_pck2_pairmap(const SiftScopeSection *s)
 	if (!pck2_read_hdr(s, &h))
 		return NULL;
 	p = palloc0(sizeof(*p));
+	p->mcxt = CurrentMemoryContext;
 	p->s = s;
 	p->h = h;
 	p->cached_blk = UINT64_MAX;

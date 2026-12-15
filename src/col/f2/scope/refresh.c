@@ -370,7 +370,9 @@ sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 	if (old->ndims_meta > 0)
 		memcpy(spec.dim_desc, old->dim_desc, (Size) Min(old->ndims_meta, SIFT_SCOPE_DIMS_CAP) * sizeof(SiftScopeDimDesc));
 	if (pm == NULL && changed->n == 0 && sift_scope_member_keys_exact(old))
-		pm = sift_scope_member_pairmap(old);
+		pm = (old->pair_ckpt_v2.len > 0 && sift_pck2_exact(&old->pair_ckpt_v2)) ?
+			sift_pck2_overlay_pairmap(&old->pair_ckpt_v2, NULL, NULL, 0, old->hdr.nkeys) :
+			sift_scope_member_pairmap(old);
 	if (pm == NULL)
 	{
 		cfg.mem = sift_f2s_mem_open(heap, owner, store, &cfg, true);
@@ -625,25 +627,45 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 		return true;
 	}
 	if (pairs == NULL && edits != NULL && changed.n > 0)
-		pairs = sift_f2s_merge_pairs(sift_scope_member_pairmap(old), edits, &changed);
+	{
+		if (old->pair_ckpt_v2.len > 0 && sift_pck2_exact(&old->pair_ckpt_v2))
+		{
+			pairs = sift_pck2_overlay_pairmap(&old->pair_ckpt_v2, edits, changed.keys, changed.n, old->hdr.nkeys);
+			edits = NULL;
+		}
+		else
+			pairs = sift_f2s_merge_pairs(sift_scope_member_pairmap(old), edits, &changed);
+	}
 	if (!(summary != NULL || diff.kept_rows > 0 || diff.nadded == 0))
 	{
 		if (pairs != NULL)
 			sift_spm_free(pairs);
 		if (composed)
+		{
+			if (hplan.has_remapped_meta)
+				sift_scope_meta_close(&handed_off);
 			sift_f2s_lineage_plan_free(&hplan);
+		}
 		SIFT_SCOPE_NOTE_FALLBACK_REASON("no_kept_rows");
 		return false;
 	}
 	if (!sift_f2s_refresh_write(storage, heap, store, &cfg, mr, snap, old, &diff, &changed, pairs, ref, summary))
 	{
 		if (composed)
+		{
+			if (hplan.has_remapped_meta)
+				sift_scope_meta_close(&handed_off);
 			sift_f2s_lineage_plan_free(&hplan);
+		}
 		SIFT_SCOPE_NOTE_FALLBACK_REASON("write_fallback");
 		return false;
 	}
 	if (composed)
+	{
+		if (hplan.has_remapped_meta)
+			sift_scope_meta_close(&handed_off);
 		sift_f2s_lineage_plan_free(&hplan);
+	}
 #ifdef SIFT_TESTING
 	uint64 folded_rows = 0;
 

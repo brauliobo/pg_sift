@@ -74,10 +74,17 @@ sift_spm_probed_subset(const SiftScopePairMap *pm, const int64 *keys, uint32 nke
 	sub->nmembers = pm->nmembers;
 	sub->npairs = pm->npairs;
 	/* check-memory: allow a subset at most as wide as the dirty-key plan already held by the refresh */
-	sub->scope_keys = palloc(sizeof(int64) * Max(Min(pm->nkeys, nkeys), 1));
-	for (uint32 i = 0; i < nkeys; i++)
-		if (sift_spm_key_ordinal(pm, keys[i]) >= 0)
-			sub->scope_keys[sub->nkeys++] = keys[i];
+	sub->scope_keys = palloc(sizeof(int64) * Max(pm->probe->lazy_keys ? nkeys : Min(pm->nkeys, nkeys), 1));
+	if (pm->probe->lazy_keys)
+	{
+		if (nkeys > 0)
+			memcpy(sub->scope_keys, keys, (Size) nkeys * sizeof(int64));
+		sub->nkeys = nkeys;
+	}
+	else
+		for (uint32 i = 0; i < nkeys; i++)
+			if (sift_spm_key_ordinal(pm, keys[i]) >= 0)
+				sub->scope_keys[sub->nkeys++] = keys[i];
 	return sub;
 }
 
@@ -233,6 +240,15 @@ sift_spm_owners(const SiftScopePairMap *pm, int64 member)
 	if (pm->probe)
 		pm->probe->lookups++;
 #endif
+	if (pm->probe != NULL && pm->probe->lookup_member != NULL)
+	{
+		uint64		first,
+					end;
+
+		if (!pm->probe->lookup_member(pm->probe->arg, member, &first, &end))
+			return (SiftScopeOwners) {0};
+		return (SiftScopeOwners) {pm, first, end};
+	}
 	at = sift_spm_member_lower_bound(pm, member);
 	if (at == pm->nmembers)
 		return (SiftScopeOwners) {0};
@@ -300,6 +316,8 @@ sift_spm_owns_key(const SiftScopePairMap *pm, int64 member, int64 key)
 bool
 sift_spm_range_hits(const SiftScopePairMap *pm, int64 lo, int64 hi)
 {
+	if (pm->probe != NULL && pm->probe->range_hits != NULL)
+		return pm->probe->range_hits(pm->probe->arg, lo, hi);
 	uint32		at = sift_spm_member_lower_bound(pm, lo);
 
 	return at < pm->nmembers && sift_spm_member_at(pm, at).id <= hi;

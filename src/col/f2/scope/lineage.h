@@ -147,6 +147,12 @@ extern void sift_f2s_commit_lineage_cas(Relation rel, SiftManifestScopeRef *new_
 extern bool sift_f2s_lineage_has_folded(Relation rel, const uint64 *retired, uint32 nretired, uint64 *rows);
 extern List *sift_f2s_scope_dependents(Relation rel);
 
+typedef struct SiftScopeGenSwap
+{
+	uint64		old_gen;
+	uint64		new_gen;
+} SiftScopeGenSwap;
+
 typedef struct SiftScopeHandoffPlan
 {
 	bool		is_v3;
@@ -161,7 +167,24 @@ typedef struct SiftScopeHandoffPlan
 	SiftScopePartMapEntry *new_parts;
 	uint64	   *owners;
 	uint32	   *remap;
+	SiftScopeGenSwap *gen_swaps;
+	uint32		ngen_swaps;
+	SiftScopePool mpost_pool;
+	bool		has_mpost_pool;
+	SiftScopePool ent_route_pool;
+	bool		has_ent_route_pool;
+	SiftScopePool remap_pool;
+	bool		has_remap_pool;
+	bool		has_remapped_meta;
 } SiftScopeHandoffPlan;
+
+extern void sift_f2s_handoff_rewrite_ent_route(SiftScopeWrite *out, const SiftScopeSection *old_sec,
+											   const SiftScopeHandoffPlan *plan);
+extern void sift_f2s_handoff_rewrite_mpost(SiftScopeWrite *out, const SiftScopeMeta *old,
+										   const SiftScopeHandoffPlan *plan);
+extern void sift_f2s_handoff_build_object(const SiftScopeMeta *old, const SiftScopeHandoffPlan *plan,
+										  const SiftPartDesc *summary, SiftScopeWrite *sw,
+										  SiftScopeMetaHeader *new_hdr_out, bool *need_rewrite_out);
 
 /*
  * Plan a pure compaction lineage handoff for retired parts in diff.
@@ -173,7 +196,7 @@ extern bool sift_f2s_lineage_plan_handoff(Relation rel, const SiftScopeMeta *old
 										  const SiftF2PartDiff *diff, bool allow_extra_added,
 										  SiftScopeHandoffPlan *plan);
 extern void sift_f2s_lineage_plan_free(SiftScopeHandoffPlan *plan);
-extern bool sift_f2s_lineage_apply_meta(const SiftScopeMeta *old, const SiftScopeHandoffPlan *plan,
+extern bool sift_f2s_lineage_apply_meta(const SiftScopeMeta *old, SiftScopeHandoffPlan *plan,
 										SiftScopeMeta *out);
 extern bool sift_f2s_lineage_compose_handoff(Relation rel, const SiftScopeMeta *old, SiftF2PartDiff *diff,
 											 SiftScopeHandoffPlan *plan, SiftScopeMeta *handed_off);

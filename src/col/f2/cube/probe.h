@@ -21,9 +21,16 @@ struct SiftScopePairProbe
 	int64		(*key_at) (void *arg, uint32 pos);
 	uint32		(*ordinal_at) (void *arg, uint64 pos);
 	void		(*close) (void *arg);
+	bool		(*lookup_member) (void *arg, int64 member, uint64 *first, uint64 *end);
+	bool		(*range_hits) (void *arg, int64 lo, int64 hi);
+	void		(*write_pck2) (void *arg, SiftScopeWrite *out);
+	SiftScopePairMap *(*materialize) (void *arg);
+	void		(*scan_range) (void *arg, int64 lo, int64 hi,
+							   void (*cb) (void *ctx, int64 member, int64 key), void *ctx);
 	uint32		nsingle;
 	bool		repeat;
 	bool		has_multi;
+	bool		lazy_keys;
 	int64		first_multi;
 };
 

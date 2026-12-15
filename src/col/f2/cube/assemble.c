@@ -20,6 +20,7 @@
 #include "core/memtrack.h"
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/mpost.h"
+#include "col/f2/cube/pair_ckpt.h"
 #include "col/f2/cube/opt_stream.h"
 #include "col/f2/cube/emit_stream.h"
 #include "col/f2/cube/part_contrib.h"
@@ -358,17 +359,7 @@ em_collect_affected_ents(const SiftRefreshJob *job, const SiftScopeMeta *fresh, 
 					*nout = 0;
 					return false;
 				}
-				uint32		at = sift_spm_member_lower_bound(job->sub, nd->member_lo);
-
-				for (; at < job->sub->nmembers; at++)
-				{
-					int64		id = sift_spm_member_at(job->sub, at).id;
-
-					if (id > nd->member_hi)
-						break;
-					if (sift_scope_node_has_member(old, nd, id))
-						i64_push(&ents, &n, &cap, id);
-				}
+				sift_pck2_collect_node_ents(old, nd, job->sub, &ents, &n, &cap);
 			}
 		}
 	}

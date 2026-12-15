@@ -192,11 +192,10 @@ plan_pairs_impact(Relation index, const SiftDerivedLedger *ledger, const SiftSco
 		out->changed_members = changed.n;
 		if (edits != NULL && sift_scope_member_keys_exact(meta))
 		{
-			SiftScopePairMap *merged = sift_f2s_merge_pairs(sift_scope_member_pairmap(meta), edits, &changed);
 			int64	   *members = memcpy(palloc((Size) changed.n * sizeof(int64)), changed.keys, (Size) changed.n * sizeof(int64));
 			uint32		nm = sift_f2s_sorted_members(members, changed.n);
 			SiftScopeDirty *dirty = NULL;
-			uint32		nd = sift_scope_dirty_fast(meta, merged, members, nm, &dirty);
+			uint32		nd = sift_scope_dirty_fast(meta, edits, members, nm, &dirty);
 
 			if (ocr != NULL)
 			{
@@ -219,7 +218,6 @@ plan_pairs_impact(Relation index, const SiftDerivedLedger *ledger, const SiftSco
 			if (dirty != NULL)
 				pfree(dirty);
 			pfree(members);
-			sift_spm_free(merged);
 		}
 		else
 		{

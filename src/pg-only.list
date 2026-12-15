@@ -775,6 +775,7 @@ col/f2/cube/overlay.c
 col/f2/cube/overlay.h
 col/f2/cube/pair_ckpt.bounds.def
 col/f2/cube/pair_ckpt.c
+col/f2/cube/pair_ckpt_cow.c
 col/f2/cube/pair_ckpt.h
 col/f2/cube/pairmap.c
 col/f2/cube/part_contrib.bounds.def
@@ -1108,6 +1109,7 @@ col/f2/scope/join.bounds.def
 col/f2/scope/lineage.c
 col/f2/scope/lineage.h
 col/f2/scope/lineage_handoff.c
+col/f2/scope/lineage_handoff_rewrite.c
 col/f2/scope/list_meas.c
 col/f2/scope/list_meas.h
 col/f2/scope/lz4file.c

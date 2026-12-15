@@ -48,6 +48,12 @@ extern SiftPairIter *sift_spm_iter_open(const SiftScopePairMap *pm);
 extern SiftPairIter *sift_scope_member_iter_open(const SiftScopeMeta *m);
 
 extern SiftScopePairMap *sift_pck2_pairmap(const SiftScopeSection *s);
+extern SiftScopePairMap *sift_pck2_overlay_pairmap(const SiftScopeSection *s, SiftScopePairMap *edits,
+												   const int64 *changed, uint32 nchanged, uint32 hint_nkeys);
+extern int64 *sift_pck2_keys_touched(const SiftScopePairMap *pm, const SiftScopeGranSource *src,
+									 uint32 lo, uint32 hi, uint32 *n);
+extern void sift_pck2_collect_node_ents(const SiftScopeMeta *old, const SiftScopeL1Node *nd,
+										const SiftScopePairMap *pm, int64 **ents, uint32 *n, uint32 *cap);
 
 extern void sift_pair_iter_diff(SiftPairIter *old_it, SiftPairIter *new_it,
 								SiftPairDiffCb cb, void *cb_arg,

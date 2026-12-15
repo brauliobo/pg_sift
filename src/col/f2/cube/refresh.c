@@ -11,6 +11,7 @@
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/native_v3.h"
 #include "col/f2/cube/mpost.h"
+#include "col/f2/cube/pair_ckpt.h"
 #include "col/f2/cube/part_contrib.h"
 #include "col/f2/cube/probe.h"
 
@@ -421,6 +422,8 @@ mark_member_keys(const SiftScopePairMap *pm, int64 member, bool *hit)
 static int64 *
 keys_touched(const SiftScopePairMap *pm, const SiftScopeGranSource *src, uint32 lo, uint32 hi, uint32 *n)
 {
+	if (pm->probe != NULL && pm->probe->lazy_keys)
+		return sift_pck2_keys_touched(pm, src, lo, hi, n);
 	int64	   *keys = palloc(sizeof(int64) * Max(pm->nkeys, 1));
 	bool	   *hit = palloc0(sizeof(bool) * Max(pm->nkeys, 1));
 	SiftEntHome *runs = NULL;
@@ -625,8 +628,10 @@ compact_full_rebuild(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, S
 	};
 	uint32		cur = 0;
 
+	SiftScopePairMap *mat = (pm->probe != NULL && pm->probe->materialize != NULL) ? pm->probe->materialize(pm->probe->arg) : NULL;
+
 	bs.flags |= old->hdr.flags & (SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_L1_MEAS_ONLY);
-	b = sift_scope_build_begin(&bs, pm);
+	b = sift_scope_build_begin(&bs, mat != NULL ? mat : pm);
 	sift_scope_build_seed_dict(b, old);
 	for (uint32 i = 0; i < nparts; i++)
 	{
@@ -638,6 +643,7 @@ compact_full_rebuild(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, S
 	}
 	sift_scope_build_pass2(b, &rsrc);
 	sift_scope_build_end(b, out, stats);
+	if (mat != NULL) sift_spm_free(mat);
 	SIFT_SCOPE_INTERNAL_REBUILD(stats, reason);
 	pfree(runs);
 }
