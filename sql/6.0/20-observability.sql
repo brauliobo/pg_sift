@@ -26,6 +26,23 @@ COMMENT ON FUNCTION sift_internal.shared_memory_pools_visible() IS 'Internal: th
 CREATE OR REPLACE FUNCTION sift_internal.maint_blocker() RETURNS text
 	AS 'MODULE_PATHNAME', 'sift_maint_blocker' LANGUAGE C STABLE;
 
+CREATE OR REPLACE FUNCTION sift_internal.runtime_capabilities(
+	OUT shared_preloaded bool, OUT custom_wal_rmgr bool, OUT vm_wal_rmgr bool,
+	OUT table_wal_rmgr bool, OUT maint_launcher bool, OUT in_recovery bool)
+	RETURNS record AS 'MODULE_PATHNAME', 'sift_runtime_capabilities' LANGUAGE C STABLE;
+COMMENT ON FUNCTION sift_internal.runtime_capabilities() IS 'Internal: actual runtime preload, custom WAL resource manager, maintenance launcher, and recovery state';
+
+CREATE OR REPLACE FUNCTION sift_internal.status_health(rel regclass DEFAULT NULL)
+RETURNS TABLE (relation regclass, table_name regclass, am text, format_major int2, format_minor int2, format_note text, state text, quarantined bool, quarantine_reason text,
+			   live_rows int8, dead_rows int8, dirty_rows int8, dead_pct numeric(5,2),
+			   size_bytes int8, heap_bytes int8, b_per_row numeric(8,2), compression_ratio numeric(6,2), util_pct numeric(5,2),
+			   data_bytes int8, meta_bytes int8, scope_bytes int8, skip_bytes int8, free_bytes int8, reusable_bytes int8, slack_bytes int8,
+			   partitions int4, l0_slabs int4, l0_parts int4, l1_parts int4, l2_parts int4, hot_parts int4, cold_parts int4, granules int8, scopes int2, vblocks_left int8,
+			   maint_running bool, maint_due text, maint_failures int4, last_maint_at timestamptz, last_shrink_at timestamptz, shrink_blocked_by text,
+			   shm_manifest_cached bool, shm_manifest_bytes int8, shm_hit_pct numeric(5,2), dirty_granules int8, stale_scopes int2, struct_pending_blocks int8, derived_lag text)
+	AS 'MODULE_PATHNAME', 'sift_status_health' LANGUAGE C STABLE;
+COMMENT ON FUNCTION sift_internal.status_health(regclass) IS 'Internal: sift.status plus derived lag collected in one pass per relation, for sift.health and sift.indexes';
+
 -- sift.health: one row per thing to do, error first, then warn, then info; no row when everything is as it should be. action_sql is a statement to run (or a setting to change).
 -- Format 1 is never an error: a sift_col index or sift_table of Format 1 is listed once as info, with the optional upgrade.
 -- The checks of sift.health over the rows of sift.status given as jsonb (one object per relation, relation and table_name as oids), so that a caller that has the rows already (sift.indexes) reads
@@ -40,11 +57,13 @@ RETURNS TABLE (relation regclass, severity text, check_name text, detail text, a
 	), st AS MATERIALIZED (
 		SELECT s.relation::regclass AS relation, s.table_name::regclass AS table_name, s.am, s.state, s.format_major, s.size_bytes, s.quarantined, s.quarantine_reason, s.vblocks_left,
 			   s.maint_failures, s.free_bytes, s.shrink_blocked_by, s.dead_pct, s.dead_rows, s.live_rows, s.last_maint_at, s.l0_parts, s.l0_slabs, s.scopes, s.stale_scopes, s.maint_due,
+			   s.derived_lag, (j.elem ? 'derived_lag') AS has_derived_lag,
 			   i.indisvalid AND i.indisready AS is_valid, h.relpages, h.relallvisible, w.error_code, w.last_error, w.next_retry,
 			   s.live_rows + s.dead_rows AS total_rows
-		FROM jsonb_to_recordset(statuses) AS s(relation oid, table_name oid, am text, state text, format_major int2, size_bytes int8, quarantined bool, quarantine_reason text, vblocks_left int8,
+		FROM jsonb_array_elements(statuses) AS j(elem)
+		CROSS JOIN LATERAL jsonb_to_record(j.elem) AS s(relation oid, table_name oid, am text, state text, format_major int2, size_bytes int8, quarantined bool, quarantine_reason text, vblocks_left int8,
 										 maint_failures int4, free_bytes int8, shrink_blocked_by text, dead_pct numeric, dead_rows int8, live_rows int8, last_maint_at timestamptz,
-										 l0_parts int4, l0_slabs int4, scopes int2, stale_scopes int2, maint_due text)
+										 l0_parts int4, l0_slabs int4, scopes int2, stale_scopes int2, maint_due text, derived_lag text)
 		LEFT JOIN pg_index i ON i.indexrelid = s.relation
 		LEFT JOIN pg_class h ON h.oid = s.table_name
 		LEFT JOIN LATERAL sift.worker_state(CASE WHEN s.maint_failures > 0 AND s.am IN ('sift', 'sift_col', 'sift_table', 'sift_proj', 'sift_preagg', 'sift_scope') THEN s.relation END) w ON true
@@ -86,8 +105,10 @@ RETURNS TABLE (relation regclass, severity text, check_name text, detail text, a
 		UNION ALL
 		SELECT s.relation, 'warn', 'derived_lag', d.detail,
 			   format('SELECT * FROM sift.maintain(%L);', s.relation::text)
-		FROM st s CROSS JOIN LATERAL sift_internal.derived_lag(
-			CASE WHEN s.state IN ('ready', 'failing') AND s.am IN ('sift_proj', 'sift_preagg', 'sift_scope') THEN s.relation END) d(detail)
+		FROM st s CROSS JOIN LATERAL (
+			SELECT CASE WHEN s.has_derived_lag THEN s.derived_lag
+						WHEN s.state IN ('ready', 'failing') AND s.am IN ('sift_proj', 'sift_preagg', 'sift_scope') THEN sift_internal.derived_lag(s.relation) END AS detail
+		) d
 		WHERE d.detail IS NOT NULL
 		UNION ALL
 		SELECT s.relation, 'error', 'index_invalid', 'Interrupted concurrent index build left an invalid index',
@@ -164,7 +185,8 @@ RETURNS TABLE (relation regclass, severity text, check_name text, detail text, a
 		SELECT NULL::regclass, 'warn', 'shared_preload_missing',
 			   'pg_sift is not in shared_preload_libraries: the maintenance launcher that starts with the server and the heartbeat of the standby horizon are off (sessions start the workers they need); restart the server after the change',
 			   format('ALTER SYSTEM SET shared_preload_libraries = %L;', concat_ws(', ', nullif(current_setting('shared_preload_libraries'), ''), 'pg_sift'))
-		WHERE rel IS NULL AND NOT sift_internal.preloads('shared_preload_libraries')
+		WHERE rel IS NULL AND sift_internal.preloads('shared_preload_libraries') IS NOT NULL
+		  AND NOT (SELECT shared_preloaded FROM sift_internal.runtime_capabilities())
 		UNION ALL
 		SELECT NULL::regclass, 'info', 'extension_not_preloaded', 'pg_sift is not preloaded; the first statement of each session is planned twice', sift_internal.preload_hint()
 		WHERE rel IS NULL AND sift_internal.preload_hint() IS NOT NULL
@@ -178,26 +200,34 @@ CREATE OR REPLACE FUNCTION sift.health(rel regclass DEFAULT NULL)
 RETURNS TABLE (relation regclass, severity text, check_name text, detail text, action_sql text)
 	LANGUAGE sql STABLE SECURITY INVOKER SET search_path = pg_catalog, sift, pg_temp AS $fn$
 	SELECT f.relation, f.severity, f.check_name, f.detail, f.action_sql
-	FROM sift_internal.health_over((SELECT coalesce(jsonb_agg(to_jsonb(s) || jsonb_build_object('relation', s.relation::oid, 'table_name', s.table_name::oid)), '[]') FROM sift.status(rel) s), rel) f
+	FROM sift_internal.health_over((SELECT coalesce(jsonb_agg(to_jsonb(s) || jsonb_build_object('relation', s.relation::oid, 'table_name', s.table_name::oid)), '[]') FROM sift_internal.status_health(rel) s), rel) f
 	ORDER BY CASE f.severity WHEN 'error' THEN 0 WHEN 'warn' THEN 1 ELSE 2 END, f.relation::text NULLS LAST, f.check_name
 $fn$;
 COMMENT ON FUNCTION sift.health(regclass) IS 'What to do about the sift indexes and tables of the database (or about one), a row each, errors first: severity (error, warn, info), a stable check_name, the numbers behind it and action_sql, a statement to run. Reports lagging, stale and detached derived indexes. No row when all is well. A relation of Format 1 is listed as info (format_upgrade_available), never as an error.';
 
 -- What holds the free space of a relation of Format 2.0 in the quarantine of its allocator, in O(1): its blocks, the oldest transaction that released an extent of its head page, the horizons a
--- reclaim compares it with, whether a VACUUM reads the index, and the cause (vacuum_read, standby, snapshot, lock or none).
+-- reclaim compares it with, whether a VACUUM reads the index, the legacy cause, the active tail-shrink policy, and the structured reclaim blocker.
+DO $$ BEGIN
+	IF EXISTS (SELECT FROM pg_proc WHERE oid = to_regprocedure('sift_internal.shrink_detail(regclass)') AND NOT ARRAY['tail_policy', 'reclaim_blocker'] <@ proargnames) THEN
+		DROP FUNCTION sift_internal.shrink_detail(regclass);
+	END IF;
+END $$;
 CREATE OR REPLACE FUNCTION sift_internal.shrink_detail(rel regclass, OUT quarantine_blocks int8, OUT quarantine_min_safexid xid8, OUT horizon_xid xid8, OUT standby_horizon_xid xid8,
-													   OUT vacuum_reading bool, OUT block_cause text)
+													   OUT vacuum_reading bool, OUT block_cause text, OUT tail_policy text, OUT reclaim_blocker text)
 	RETURNS record AS 'MODULE_PATHNAME', 'sift_shrink_detail' LANGUAGE C STRICT VOLATILE;
-COMMENT ON FUNCTION sift_internal.shrink_detail(regclass) IS 'Internal: the quarantine of the allocator of a relation of Format 2.0 and what holds it (vacuum_read, standby, snapshot, lock or none), for sift.health';
+COMMENT ON FUNCTION sift_internal.shrink_detail(regclass) IS 'Internal: the quarantine of the allocator of a relation of Format 2.0, its tail_policy, and its reclaim_blocker (snapshot, feedback_xmin, safety_window, structural_reader, replay_floor or none), for sift.health';
 
--- Who holds a quarantine back, named: the oldest backend, replication slot or prepared transaction whose horizon is no newer than the quarantine (snapshot), the standby, a VACUUM or the lock of
--- the cut; action is the statement that releases a named holder, NULL for the others. No row when nothing holds it.
+-- Who holds a quarantine back, named: the oldest backend, replication slot or prepared transaction whose horizon is no newer than the quarantine (snapshot), standby feedback_xmin,
+-- standby safety_window, structural_reader, replay_floor, or the lock of the cut; action is the statement that releases a named holder, NULL for the others. No row when nothing holds it.
 CREATE OR REPLACE FUNCTION sift_internal.shrink_blocker(rel regclass) RETURNS TABLE (what text, action text)
 	LANGUAGE sql STABLE STRICT SECURITY INVOKER SET search_path = pg_catalog, sift, pg_temp AS $fn$
-	SELECT CASE d.block_cause
-				WHEN 'snapshot' THEN coalesce(h.what, format('a snapshot older than transaction %s', d.quarantine_min_safexid))
-				WHEN 'standby' THEN format('the queries of a standby (horizon %s, quarantine from %s; hot_standby_feedback keeps it)', d.standby_horizon_xid, d.quarantine_min_safexid)
-				WHEN 'vacuum_read' THEN 'a VACUUM that reads the relation (released when it ends)'
+	SELECT CASE
+				WHEN d.reclaim_blocker = 'snapshot' THEN coalesce(h.what, format('a snapshot older than transaction %s', d.quarantine_min_safexid))
+				WHEN d.reclaim_blocker = 'feedback_xmin' THEN format('a standby hot_standby_feedback xmin (horizon %s, quarantine from %s)', d.horizon_xid, d.quarantine_min_safexid)
+				WHEN d.reclaim_blocker = 'safety_window' THEN format('the standby safety window (effective horizon %s, raw horizon %s, quarantine from %s)', d.standby_horizon_xid, d.horizon_xid, d.quarantine_min_safexid)
+				WHEN d.reclaim_blocker = 'structural_reader' THEN 'a reader holding a structural or VACUUM pin (released when it ends)'
+				WHEN d.reclaim_blocker = 'replay_floor' THEN 'a standby replay floor behind structural retirements'
+				WHEN d.tail_policy = 'standby_deferred' THEN 'standby tail-shrink deferral (sift.standby_conflicts = on)'
 				ELSE 'the lock that cuts the file (sessions use the relation)' END,
 		   h.action
 	FROM sift_internal.shrink_detail(rel) d
@@ -215,10 +245,10 @@ CREATE OR REPLACE FUNCTION sift_internal.shrink_blocker(rel regclass) RETURNS TA
 			SELECT format('prepared transaction %s (age %s, since %s)', p.gid, age(p.transaction), p.prepared), format('ROLLBACK PREPARED %L;', p.gid), age(p.transaction)
 			FROM pg_prepared_xacts p
 		) x WHERE x.age >= age(xid(d.quarantine_min_safexid)) ORDER BY x.age DESC LIMIT 1
-	) h ON d.block_cause = 'snapshot'
-	WHERE d.block_cause <> 'none'
+	) h ON d.reclaim_blocker = 'snapshot'
+	WHERE d.block_cause <> 'none' OR d.reclaim_blocker <> 'none'
 $fn$;
-COMMENT ON FUNCTION sift_internal.shrink_blocker(regclass) IS 'Internal: who holds the quarantine of a relation of Format 2.0 back (a backend, a replication slot, a prepared transaction, a standby, a VACUUM or the lock of the cut) and the statement that releases a named holder, for sift.health';
+COMMENT ON FUNCTION sift_internal.shrink_blocker(regclass) IS 'Internal: who holds the quarantine of a relation of Format 2.0 back (snapshot, feedback_xmin, safety_window, structural_reader, replay_floor or lock) and the statement that releases a named holder, for sift.health';
 
 -- sift.activity: what the background maintenance and the foreground jobs do now. kind: worker (a job that runs), queued (a job that waits) or summary (one row: the workers, the pace the
 -- maintenance keeps so as not to slow the statements of the database, and the shared memory). The columns of the summary are repeated on the other rows.
@@ -296,7 +326,7 @@ COMMENT ON FUNCTION sift.activity() IS 'The maintenance jobs that run and wait n
 -- sift.indexes: the columns of 5.1 first (kind, table and bytes keep their names), then the 6.0 columns. size is for the eye, size_bytes for a program; a ratio is NULL when its denominator is 0.
 CREATE OR REPLACE VIEW sift.indexes AS
 	WITH st AS MATERIALIZED (
-		SELECT s.* FROM sift.status() s
+		SELECT s.* FROM sift_internal.status_health(NULL) s
 	), hl AS (
 		SELECT k.relation, CASE WHEN bool_or(k.severity = 'error') THEN 'error' WHEN bool_or(k.severity = 'warn') THEN 'warn' ELSE 'info' END AS health
 		FROM sift_internal.health_over((SELECT coalesce(jsonb_agg(to_jsonb(s) || jsonb_build_object('relation', s.relation::oid, 'table_name', s.table_name::oid)), '[]') FROM st s)) k

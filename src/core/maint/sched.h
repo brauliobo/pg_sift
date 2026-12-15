@@ -851,6 +851,7 @@ extern PGDLLEXPORT void sift_maint_sched_worker_main(Datum main_arg);
 extern PGDLLEXPORT void sift_maint_sched_launcher_main(Datum main_arg);
 /* Registers the launcher: _PG_init under shared_preload_libraries only */
 extern void sift_maint_launcher_register(void);
+extern bool sift_maint_launcher_preloaded(void);
 /* The one function that runs a step of a kind inside a transaction of the worker, set by the area that owns the steps */
 extern void sift_maint_set_stepper(SiftMaintStepFn step);
 

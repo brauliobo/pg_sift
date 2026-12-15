@@ -932,6 +932,7 @@ sift_maint_sched_worker_main(Datum main_arg)
 	proc_exit(0);
 }
 
+bool sift_maint_launcher_preloaded(void) { return launcher_registered; }
 void
 sift_maint_launcher_register(void)
 {
@@ -948,10 +949,9 @@ sift_maint_launcher_register(void)
 	RegisterBackgroundWorker(&bw);
 }
 
-/*
- * Sleeps on its latch with no timer while the queue is empty and no worker runs: it looks at nothing, so it counts nothing; a request or a reload wakes it, and it starts the worker of the
- * database that has the best request waiting. Whether a request is queued is the setting of the session that asks (sift.async_maintenance), not the launcher's
- */
+	/*
+	 * Sleeps on its latch when no standby can connect; otherwise polls at SIFT_HORIZON_SAMPLE_SECS so newly-connected standbys start the horizon heartbeat promptly.
+	 */
 void
 sift_maint_sched_launcher_main(Datum main_arg pg_attribute_unused())
 {
@@ -973,7 +973,7 @@ sift_maint_sched_launcher_main(Datum main_arg pg_attribute_unused())
 		sift_standby_horizon_heartbeat();
 		if (sift_maint_worker_starts_blocked(m) || sift_maint_idle(m))
 		{
-			if (sift_standby_horizon_streaming())
+			if (sift_standby_horizon_streaming() || sift_standby_horizon_watchable())
 				(void) nap(SIFT_HORIZON_SAMPLE_SECS * 1000);
 			else
 				sleep_until_woken();

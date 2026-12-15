@@ -15,6 +15,7 @@
 #include "utils/builtins.h"
 #include "utils/rel.h"
 
+#include "core/f2/vm_xlog.h"
 #include "core/inspect.h"
 #include "core/maint/maint.h"
 #include "core/maint/pacer.h"
@@ -22,12 +23,14 @@
 #include "core/maint/sched_pick.h"
 #include "core/sql/sql.h"
 #include "core/sql/api.h"
+#include "table/wal.h"
 
 PG_FUNCTION_INFO_V1(sift_maint_queue);
 PG_FUNCTION_INFO_V1(sift_maint_pacer);
 PG_FUNCTION_INFO_V1(sift_maint_worker_blocker_sql);
 PG_FUNCTION_INFO_V1(sift_maint_blocker);
 PG_FUNCTION_INFO_V1(sift_rel_observability);
+PG_FUNCTION_INFO_V1(sift_runtime_capabilities);
 
 /* columns of sift_internal.maint_queue, in the order of sql/6.0/15-unified-api.sql */
 enum QueueCol
@@ -195,10 +198,10 @@ capacity_blocker(const SiftMaintDiag *diag)
 const char *
 sift_maint_worker_blocker(const SiftMaintDiag *diag)
 {
+	if (RecoveryInProgress())
+		return NULL;
 	if (!diag->async_on)
 		return "sift.async_maintenance is off";
-	if (RecoveryInProgress())
-		return "standby";
 	return capacity_blocker(diag);
 }
 
@@ -417,5 +420,32 @@ sift_rel_observability(PG_FUNCTION_ARGS)
 	v[8] = Int64GetDatum((int64) obs.preagg_scans);
 	v[9] = Int64GetDatum((int64) obs.delta_rows_overlaid);
 	v[10] = Int64GetDatum((int64) obs.base_fallbacks);
+	return sift_result_row(fcinfo, v, nulls);
+}
+
+static const Oid runtime_cap_types[6] = {
+	BOOLOID, BOOLOID, BOOLOID, BOOLOID, BOOLOID, BOOLOID
+};
+
+Datum
+sift_runtime_capabilities(PG_FUNCTION_ARGS)
+{
+	TupleDesc	desc;
+	TypeFuncClass kind = get_call_result_type(fcinfo, NULL, &desc);
+	bool		preloaded = sift_maint_launcher_preloaded();
+	bool		vm_rmgr = sift_vm_rmgr_active();
+	bool		tbl_rmgr = sift_tbl_rmgr_active();
+	Datum		v[6] = {
+		BoolGetDatum(preloaded),
+		BoolGetDatum(vm_rmgr && tbl_rmgr),
+		BoolGetDatum(vm_rmgr),
+		BoolGetDatum(tbl_rmgr),
+		BoolGetDatum(preloaded),
+		BoolGetDatum(RecoveryInProgress())
+	};
+	bool		nulls[6] = {false};
+
+	SIFT_INVARIANT(kind == TYPEFUNC_COMPOSITE, "sift_internal.runtime_capabilities must return a row");
+	sift_api_check_desc(desc, runtime_cap_types, 6, 6);
 	return sift_result_row(fcinfo, v, nulls);
 }

@@ -145,6 +145,7 @@ wal_reserve(pg_atomic_uint64 *bucket, uint64 now, uint64 bytes, int kbps)
 #include "utils/timestamp.h"
 
 #include "core/horizon.h"
+#include "replication/walsender.h"
 #include "core/maint/maint.h"
 #include "core/maint/pacer.h"
 #include "core/maint/sched.h"
@@ -196,6 +197,12 @@ bool
 sift_standby_horizon_streaming(void)
 {
 	return XLogStandbyInfoActive() && sift_standby_conflicts && sift_maint_standby_streams();
+}
+
+bool
+sift_standby_horizon_watchable(void)
+{
+	return XLogStandbyInfoActive() && sift_standby_conflicts && max_wal_senders > 0;
 }
 
 void

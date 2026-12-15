@@ -6,8 +6,10 @@
 #include "access/transam.h"
 #include "access/xact.h"
 #include "miscadmin.h"
+#include "replication/slot.h"
 #include "replication/walsender.h"
 #include "replication/walsender_private.h"
+#include "storage/lwlock.h"
 #include "storage/lock.h"
 #include "storage/proc.h"
 #include "storage/procarray.h"
@@ -301,29 +303,73 @@ sift_horizon(Relation index)
 XLogRecPtr
 sift_standby_replay_floor(void)
 {
-	XLogRecPtr floor = PG_UINT64_MAX;
+	XLogRecPtr	floor = PG_UINT64_MAX;
+
+	(void) sift_maint_standby_info(NULL, &floor);
+	return floor;
+}
+
+FullTransactionId
+sift_standby_feedback_horizon(void)
+{
+	TransactionId oldest = InvalidTransactionId;
 
 #ifdef SIFT_TESTING
 	if (sift_test_cut_with_standby)
-		return PG_UINT64_MAX;
+		return InvalidFullTransactionId;
 #endif
-	for (int i = 0; i < max_wal_senders; i++)
+	if (ReplicationSlotCtl != NULL && max_replication_slots > 0)
 	{
-		WalSnd *w = &WalSndCtl->walsnds[i];
-		pid_t pid;
-		XLogRecPtr apply, received;
+		LWLockAcquire(ReplicationSlotControlLock, LW_SHARED);
+		for (int i = 0; i < max_replication_slots; i++)
+		{
+			ReplicationSlot *s = &ReplicationSlotCtl->replication_slots[i];
+			TransactionId xmin;
 
-		SpinLockAcquire(&w->mutex);
-		pid = w->kind == REPLICATION_KIND_PHYSICAL && w->state != WALSNDSTATE_BACKUP ? w->pid : 0;
-		apply = w->apply;
-		received = Max(w->write, w->flush);
-		SpinLockRelease(&w->mutex);
-		if (pid == 0)
-			continue;
-		/* Before its first replay location a standby cannot serve queries. Receive-only streams report writes without replay. */
-		if (XLogRecPtrIsInvalid(apply) && !XLogRecPtrIsInvalid(received))
-			continue;
-		floor = Min(floor, apply);
+			if (!s->in_use || !SlotIsPhysical(s))
+				continue;
+			SpinLockAcquire(&s->mutex);
+			xmin = TransactionIdIsValid(s->effective_xmin) ? s->effective_xmin : s->data.xmin;
+			SpinLockRelease(&s->mutex);
+			if (TransactionIdIsValid(xmin) &&
+				(!TransactionIdIsValid(oldest) || TransactionIdPrecedes(xmin, oldest)))
+				oldest = xmin;
+		}
+		LWLockRelease(ReplicationSlotControlLock);
 	}
-	return floor;
+	if (WalSndCtl != NULL && max_wal_senders > 0)
+	{
+		for (int i = 0; i < max_wal_senders; i++)
+		{
+			WalSnd	   *w = &WalSndCtl->walsnds[i];
+			pid_t		pid;
+			XLogRecPtr	apply,
+						received;
+
+			SpinLockAcquire(&w->mutex);
+			pid = sift_standby_sender_active(w) ? w->pid : 0;
+			apply = w->apply;
+			received = Max(w->write, w->flush);
+			SpinLockRelease(&w->mutex);
+			if (pid == 0 || (XLogRecPtrIsInvalid(apply) && !XLogRecPtrIsInvalid(received)))
+				continue;
+			LWLockAcquire(ProcArrayLock, LW_SHARED);
+			{
+				PGPROC	   *proc = BackendPidGetProcWithLock(pid);
+
+				if (proc != NULL)
+				{
+					TransactionId xmin = proc->xmin;
+
+					if (TransactionIdIsValid(xmin) &&
+						(!TransactionIdIsValid(oldest) || TransactionIdPrecedes(xmin, oldest)))
+						oldest = xmin;
+				}
+			}
+			LWLockRelease(ProcArrayLock);
+		}
+	}
+	if (!TransactionIdIsValid(oldest))
+		return InvalidFullTransactionId;
+	return FullTransactionIdFromAllowableAt(ReadNextFullTransactionId(), oldest);
 }

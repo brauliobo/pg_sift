@@ -26,9 +26,7 @@
 /* lag: the standby-safe horizon an extent's id must precede too; invalid while no physical standby streams, and when the quarantine holds over a tenth of the index, which is then released at the raw horizon */
 static FullTransactionId quarantine_lag(const FsmCtx *c, uint64 held)
 {
-	if (held > Max(RelationGetNumberOfBlocks(c->rel) / SIFT_FSM_LAG_PRESSURE_DIV, SIFT_FSM_LAG_MIN_BLOCKS))
-		return InvalidFullTransactionId;
-	return c->standby_lag;
+	return sift_fsm_quarantine_lag(c->rel, held, c->standby_lag);
 }
 
 /*

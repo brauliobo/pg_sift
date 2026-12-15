@@ -591,28 +591,59 @@ sift_f2_sections(PG_FUNCTION_ARGS)
 	return (Datum) 0;
 }
 
+/* Structured reclamation blocker: distinguishes feedback_xmin, safety_window, snapshot, structural_reader, and replay_floor. */
+static const char *
+reclaim_blocker(const SiftFsmQuarantinePeek *p)
+{
+	bool		held = p->blocks > 0 && FullTransactionIdIsValid(p->min_safexid);
+
+	if ((p->blocks > 0 && p->vacuum_reading) || p->struct_reader_blocked)
+		return "structural_reader";
+	if (held && !FullTransactionIdPrecedes(p->min_safexid, p->horizon))
+	{
+		if (FullTransactionIdIsValid(p->feedback_horizon) &&
+			!FullTransactionIdPrecedes(p->min_safexid, p->feedback_horizon))
+			return "feedback_xmin";
+		return "snapshot";
+	}
+	if (held && FullTransactionIdIsValid(p->standby_horizon) &&
+		!FullTransactionIdPrecedes(p->min_safexid, p->standby_horizon))
+		return "safety_window";
+	if (p->struct_replay_blocked)
+		return "replay_floor";
+	return "none";
+}
+
 /* What keeps the quarantine of the allocator from being reused or cut: a VACUUM that reads, a standby, a snapshot older than its oldest extent, else the lock a cut did not get */
 static const char *
-block_cause(const SiftColMetaPageData *meta, const SiftFsmQuarantinePeek *p)
+block_cause(const SiftColMetaPageData *meta, const SiftFsmQuarantinePeek *p, const char *blocker)
 {
-	bool		held = FullTransactionIdIsValid(p->min_safexid);
-
 	if (p->blocks > 0 && p->vacuum_reading)
 		return "vacuum_read";
-	if (held && FullTransactionIdIsValid(p->standby_horizon) && !FullTransactionIdPrecedes(p->min_safexid, p->standby_horizon))
+	if (strcmp(blocker, "feedback_xmin") == 0 || strcmp(blocker, "safety_window") == 0 || strcmp(blocker, "replay_floor") == 0)
 		return "standby";
-	if (held && !FullTransactionIdPrecedes(p->min_safexid, p->horizon))
+	if (strcmp(blocker, "snapshot") == 0)
 		return "snapshot";
+	if (strcmp(blocker, "structural_reader") == 0)
+		return "vacuum_read";
 	return meta->shrink_blocked > 0 ? "lock" : "none";
 }
+
+static const Oid shrink_detail_types[8] = {
+	INT8OID, XID8OID, XID8OID, XID8OID, BOOLOID, TEXTOID, TEXTOID, TEXTOID
+};
 
 /* sift_internal.shrink_detail(rel): the quarantine of a relation of format major 2 and what holds it, from Block 1 and the head page of the queue */
 Datum
 sift_shrink_detail(PG_FUNCTION_ARGS)
 {
 	SiftApiRel	r;
+	TupleDesc	desc;
+	TypeFuncClass kind = get_call_result_type(fcinfo, NULL, &desc);
 	Relation	rel = open_inspected(PG_GETARG_OID(0), &r);
 
+	SIFT_INVARIANT(kind == TYPEFUNC_COMPOSITE, "sift_internal.shrink_detail must return a row");
+	sift_api_check_desc(desc, shrink_detail_types, 6, 8);
 	if (r.peek.status == SIFT_FMT_EMPTY)
 	{
 		sift_api_close(&r, AccessShareLock);
@@ -620,9 +651,19 @@ sift_shrink_detail(PG_FUNCTION_ARGS)
 	}
 	SiftColMetaPageData meta = sift_col_meta_read(rel);
 	SiftFsmQuarantinePeek p = sift_fsm_quarantine_peek(rel);
-	Datum		v[6] = {Int64GetDatum((int64) p.blocks), FullTransactionIdGetDatum(p.min_safexid), FullTransactionIdGetDatum(p.horizon),
-	FullTransactionIdGetDatum(p.standby_horizon), BoolGetDatum(p.vacuum_reading), CStringGetTextDatum(block_cause(&meta, &p))};
-	bool		nulls[6] = {false, !FullTransactionIdIsValid(p.min_safexid), !FullTransactionIdIsValid(p.horizon), !FullTransactionIdIsValid(p.standby_horizon)};
+	const char *blocker = reclaim_blocker(&p);
+	const char *cause = block_cause(&meta, &p, blocker);
+	Datum		v[8] = {
+		Int64GetDatum((int64) p.blocks), FullTransactionIdGetDatum(p.min_safexid),
+		FullTransactionIdGetDatum(p.horizon), FullTransactionIdGetDatum(p.standby_horizon),
+		BoolGetDatum(p.vacuum_reading), CStringGetTextDatum(cause),
+		CStringGetTextDatum(sift_fsm_tail_policy()), CStringGetTextDatum(blocker)
+	};
+	bool		nulls[8] = {
+		false, !FullTransactionIdIsValid(p.min_safexid),
+		!FullTransactionIdIsValid(p.horizon), !FullTransactionIdIsValid(p.standby_horizon),
+		false, false, false, false
+	};
 
 	sift_api_close(&r, AccessShareLock);
 	return sift_result_row(fcinfo, v, nulls);

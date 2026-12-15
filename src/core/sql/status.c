@@ -43,18 +43,19 @@
 #include "table/dispatch.h"
 
 PG_FUNCTION_INFO_V1(sift_status);
+PG_FUNCTION_INFO_V1(sift_status_health);
 PG_FUNCTION_INFO_V1(sift_derived_lag);
 PG_FUNCTION_INFO_V1(sift_table_options_unapplied);
 
-/* columns of sift.status, in the order of sql/6.0/15-unified-api.sql */
-static const Oid status_types[ST_NCOLS] = {
+/* columns of sift.status, in the order of sql/6.0/15-unified-api.sql (+ derived_lag for sift_internal.status_health) */
+static const Oid status_types[ST_NCOLS + 1] = {
 	REGCLASSOID, REGCLASSOID, TEXTOID, INT2OID, INT2OID, TEXTOID, TEXTOID, BOOLOID, TEXTOID,
 	INT8OID, INT8OID, INT8OID, NUMERICOID,
 	INT8OID, INT8OID, NUMERICOID, NUMERICOID, NUMERICOID,
 	INT8OID, INT8OID, INT8OID, INT8OID, INT8OID, INT8OID, INT8OID,
 	INT4OID, INT4OID, INT4OID, INT4OID, INT4OID, INT4OID, INT4OID, INT8OID, INT2OID, INT8OID,
 	BOOLOID, TEXTOID, INT4OID, TIMESTAMPTZOID, TIMESTAMPTZOID, TEXTOID,
-	BOOLOID, INT8OID, NUMERICOID, INT8OID, INT2OID, INT8OID
+	BOOLOID, INT8OID, NUMERICOID, INT8OID, INT2OID, INT8OID, TEXTOID
 };
 
 /* A relation to report: found in pg_class, not yet opened */
@@ -440,22 +441,23 @@ all_candidates(void)
 	return found;
 }
 
-Datum
-sift_status(PG_FUNCTION_ARGS)
+static Datum
+status_run(PG_FUNCTION_ARGS, bool with_health)
 {
 	ReturnSetInfo *rsi = (ReturnSetInfo *) fcinfo->resultinfo;
 	MemoryContext scratch;
 	List	   *found;
 	List	   *builds = NIL;
 	bool		scanned = false;
+	int			expected = with_health ? ST_NCOLS + 1 : ST_NCOLS;
 
 	InitMaterializedSRF(fcinfo, 0);
-	sift_api_check_desc(rsi->setDesc, status_types, ST_DIRTY_GRANULES, ST_NCOLS);	/* the release candidate of 6.0 has neither dirty_granules nor stale_scopes */
+	sift_api_check_desc(rsi->setDesc, status_types, with_health ? expected : ST_DIRTY_GRANULES, expected);
 	found = PG_ARGISNULL(0) ? all_candidates() : one_candidate(PG_GETARG_OID(0));
 	scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift status");
 	foreach_ptr(Candidate, c, found)
 	{
-		StatusRow	row = {0};
+		StatusRow	row = {.check_derived_lag = with_health};
 
 		CHECK_FOR_INTERRUPTS();
 		if (!c->valid)
@@ -466,12 +468,38 @@ sift_status(PG_FUNCTION_ARGS)
 			c->building = list_member_oid(builds, c->relid);
 		}
 		if (status_guarded(c, &row, scratch))
-			tuplestore_putvalues(rsi->setResult, rsi->setDesc, row.v, row.nulls);
+		{
+			if (with_health)
+			{
+				Datum		v[ST_NCOLS + 1];
+				bool		nulls[ST_NCOLS + 1];
+
+				memcpy(v, row.v, sizeof(row.v));
+				memcpy(nulls, row.nulls, sizeof(row.nulls));
+				nulls[ST_NCOLS] = row.derived_lag == NULL;
+				v[ST_NCOLS] = row.derived_lag != NULL ? CStringGetTextDatum(row.derived_lag) : (Datum) 0;
+				tuplestore_putvalues(rsi->setResult, rsi->setDesc, v, nulls);
+			}
+			else
+				tuplestore_putvalues(rsi->setResult, rsi->setDesc, row.v, row.nulls);
+		}
 		MemoryContextReset(scratch);
 	}
 	MemoryContextDelete(scratch);
 	list_free(builds);
 	return (Datum) 0;
+}
+
+Datum
+sift_status(PG_FUNCTION_ARGS)
+{
+	return status_run(fcinfo, false);
+}
+
+Datum
+sift_status_health(PG_FUNCTION_ARGS)
+{
+	return status_run(fcinfo, true);
 }
 
 Datum

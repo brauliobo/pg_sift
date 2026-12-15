@@ -12,13 +12,23 @@ bool		sift_test_cut_with_standby;
 #endif
 
 bool
-sift_maint_standby_lag(uint64 *lag_bytes)
+sift_standby_sender_active(const WalSnd *w)
 {
-	XLogRecPtr insert = lag_bytes != NULL ? GetXLogInsertRecPtr() : InvalidXLogRecPtr;
+	return w->pid != 0 && w->kind == REPLICATION_KIND_PHYSICAL &&
+		(w->state == WALSNDSTATE_CATCHUP || w->state == WALSNDSTATE_STREAMING);
+}
+
+bool
+sift_maint_standby_info(uint64 *lag_bytes, XLogRecPtr *replay_floor)
+{
+	XLogRecPtr	insert = lag_bytes != NULL ? GetXLogInsertRecPtr() : InvalidXLogRecPtr;
+	XLogRecPtr	floor = PG_UINT64_MAX;
 	bool		any = false;
 
 	if (lag_bytes != NULL)
 		*lag_bytes = 0;
+	if (replay_floor != NULL)
+		*replay_floor = PG_UINT64_MAX;
 #ifdef SIFT_TESTING
 	if (sift_test_cut_with_standby)
 		return false;
@@ -27,21 +37,35 @@ sift_maint_standby_lag(uint64 *lag_bytes)
 	{
 		WalSnd	   *w = &WalSndCtl->walsnds[i];
 		bool		streams;
-		XLogRecPtr replay;
+		XLogRecPtr	apply,
+					received;
 
 		SpinLockAcquire(&w->mutex);
-		streams = w->pid != 0 && w->kind == REPLICATION_KIND_PHYSICAL && w->state != WALSNDSTATE_BACKUP;
-		replay = w->apply;
+		streams = sift_standby_sender_active(w);
+		apply = w->apply;
+		received = Max(w->write, w->flush);
 		SpinLockRelease(&w->mutex);
 		if (!streams)
 			continue;
-		if (lag_bytes == NULL)
-			return true;
+		/* Receive-only streams report write/flush without replay and cannot serve standby queries. */
+		if (XLogRecPtrIsInvalid(apply) && !XLogRecPtrIsInvalid(received))
+			continue;
 		any = true;
-		if (!XLogRecPtrIsInvalid(replay) && replay < insert)
-			*lag_bytes = Max(*lag_bytes, insert - replay);
+		floor = Min(floor, apply);
+		if (lag_bytes != NULL && !XLogRecPtrIsInvalid(apply) && apply < insert)
+			*lag_bytes = Max(*lag_bytes, insert - apply);
+		else if (lag_bytes == NULL && replay_floor == NULL)
+			return true;
 	}
+	if (replay_floor != NULL)
+		*replay_floor = floor;
 	return any;
+}
+
+bool
+sift_maint_standby_lag(uint64 *lag_bytes)
+{
+	return sift_maint_standby_info(lag_bytes, NULL);
 }
 
 bool

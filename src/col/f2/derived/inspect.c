@@ -412,12 +412,29 @@ sift_derived_status(StatusRow *row, Relation heap, Relation base, Relation index
 	dirty = derived_dirty_summary(heap, index, &binding, &ledger, state);
 	if (row->check_derived_lag && state == SIFT_DERIVED_READY)
 		row->derived_lag = derived_lag(index, heap, base, &ledger, &dirty, scope);
-	for (int i = 0; i < ledger.n; i++)
+	if (ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS && ledger.n > 1)
 	{
-		const SiftDerivedRecord *r = &ledger.records[i];
+		SiftU64Set	seen;
 
-		if (r->link.derived_gen != 0 && r->part.nbytes > 0)
-			slack_bytes += (int64) (SIFT_PAYLOAD_PAGES(r->part.nbytes) * BLCKSZ - r->part.nbytes);
+		sift_u64set_init(&seen, Min(ledger.n, 64));
+		for (int i = 0; i < ledger.n; i++)
+		{
+			const SiftDerivedRecord *r = &ledger.records[i];
+
+			if (r->link.derived_gen != 0 && r->part.nbytes > 0 && sift_u64set_add(&seen, r->link.derived_gen))
+				slack_bytes += (int64) (SIFT_PAYLOAD_PAGES(r->part.nbytes) * BLCKSZ - r->part.nbytes);
+		}
+		sift_u64set_free(&seen);
+	}
+	else
+	{
+		for (int i = 0; i < ledger.n; i++)
+		{
+			const SiftDerivedRecord *r = &ledger.records[i];
+
+			if (r->link.derived_gen != 0 && r->part.nbytes > 0)
+				slack_bytes += (int64) (SIFT_PAYLOAD_PAGES(r->part.nbytes) * BLCKSZ - r->part.nbytes);
+		}
 	}
 	data_bytes = (int64) ledger.header.total_derived_bytes;
 	sift_horizon_read_unguard(index, guarded);

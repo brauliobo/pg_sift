@@ -46,6 +46,14 @@ note_shrink(Relation rel, bool blocked, bool cut)
 
 bool sift_fsm_scanned_here(Relation rel) { return rel->rd_refcnt > 1; }
 
+const char *
+sift_fsm_tail_policy(void)
+{
+	if (!sift_maint_standby_streams())
+		return "allowed";
+	return sift_maint_standby_blocks_tail() ? "standby_deferred" : "standby_horizon";
+}
+
 /* Try the tail lock without queuing behind readers or keeping a higher-tier job waiting. */
 static SiftTailShrinkResult
 try_lock_truncate(Relation rel, bool foreground, int attempts)

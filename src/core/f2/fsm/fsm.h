@@ -308,10 +308,16 @@ typedef struct SiftFsmQuarantinePeek
 	uint64		blocks;
 	FullTransactionId min_safexid;	/* invalid: the queue has no valid safexid */
 	FullTransactionId horizon;
-	FullTransactionId standby_horizon;	/* invalid: no standby streams */
+	FullTransactionId standby_horizon;	/* effective standby lag horizon (matching reclaim.c) */
+	FullTransactionId feedback_horizon;	/* invalid: no physical standby feedback xmin */
+	uint64		struct_pending_blocks;
 	bool		vacuum_reading;
+	bool		struct_reader_blocked;
+	bool		struct_replay_blocked;
 } SiftFsmQuarantinePeek;
 
+extern FullTransactionId sift_fsm_quarantine_lag(Relation rel, uint64 held, FullTransactionId standby_lag);
+extern FullTransactionId sift_fsm_effective_horizon(Relation rel, uint64 held, FullTransactionId raw_horizon, FullTransactionId standby_lag);
 extern SiftFsmQuarantinePeek sift_fsm_quarantine_peek(Relation rel);
 
 #define SIFT_FSM_PIN_BACKPRESSURE_PCT	30
@@ -352,6 +358,7 @@ typedef struct SiftTailShrinkResult
 	bool		standby_skipped;
 } SiftTailShrinkResult;
 
+extern const char *sift_fsm_tail_policy(void);
 extern SiftTailShrinkResult sift_fsm_tail_lock(Relation rel, bool retry_worker);
 extern uint64 sift_fsm_suffix_blocks(Relation rel, BlockNumber nblocks, uint64 *matured);
 extern SiftTailShrinkResult sift_fsm_tail_shrink(Relation rel, bool relocated);

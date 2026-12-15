@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# Accurate standby horizon, tail_policy, and structured reclaim_blocker diagnostics:
+# distinguishes safety_window from feedback_xmin and snapshot, suppresses false maint_workers_starved
+# on standbys, and switches tail_policy between allowed, standby_deferred, and standby_horizon.
+((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
+. "${SIFT_REPO:?}/test/t/lib/common.bash"
+
+ROWS=$(knob SIFT_RC9_POLICY_ROWS 60000 30000)
+GRANULE_ROWS=$(knob SIFT_RC9_POLICY_GRANULE_ROWS 4096 2048)
+plan 10
+
+node_init primary 2 "wal_level = replica
+max_wal_senders = 4
+wal_keep_size = 256MB
+autovacuum = off
+shared_preload_libraries = 'pg_sift'
+sift.test_create_format1 = off
+sift.standby_conflicts = on
+sift.async_maintenance = on
+sift.test_limits = 'f2_granule_rows=$GRANULE_ROWS'"
+node_start primary || bail "primary start failed"
+
+sql primary "CREATE EXTENSION pg_sift" \
+	"CREATE TABLE facts (id int, grp int, val int)" \
+	"INSERT INTO facts SELECT g, g % 16, g % 100 FROM generate_series(1, $ROWS) g" \
+	"CREATE INDEX facts_ix ON facts USING sift_col (id, grp, val)" >/dev/null || bail "setup failed"
+
+out=$(sql primary "SELECT tail_policy, reclaim_blocker FROM sift_internal.shrink_detail('facts_ix')")
+check "without a standby: tail_policy is allowed and reclaim_blocker is none" test "$out" == "allowed|none"
+
+# Hold a local snapshot on primary while deleting rows so MVCC quarantine is blocked by snapshot.
+P=$(dir primary)
+sess_open primary snap_p
+sess_say snap_p "BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM facts; \\echo held"
+wait_for "grep -q '^held$' '$P/snap_p.out'" 30 || bail "primary snapshot was not taken"
+sql primary "DELETE FROM facts WHERE id BETWEEN 1 AND 5000" "VACUUM facts" >/dev/null || bail "primary delete+vacuum failed"
+out=$(sql primary "SELECT tail_policy, reclaim_blocker FROM sift_internal.shrink_detail('facts_ix')")
+check "local snapshot pins quarantine: reclaim_blocker is snapshot" test "$out" == "allowed|snapshot"
+sess_say snap_p "COMMIT;"
+sess_close snap_p
+sql primary "VACUUM facts" >/dev/null || bail "vacuum after local snapshot failed"
+
+# Connect a streaming standby AFTER the primary launcher has already been idle, with hot_standby_feedback off.
+node_clone primary standby 3 "shared_preload_libraries = 'pg_sift'
+hot_standby_feedback = off
+wal_receiver_status_interval = 1s"
+node_start standby || bail "standby start failed"
+catchup primary standby || bail "standby did not catch up"
+
+out=$(sql primary "SELECT tail_policy FROM sift_internal.shrink_detail('facts_ix')")
+check "with streaming standby and standby_conflicts=on: tail_policy is standby_deferred" test "$out" == "standby_deferred"
+
+out=$(sql standby "SELECT coalesce(sift_internal.maint_worker_blocker(), 'none'), EXISTS (SELECT 1 FROM sift.health() WHERE check_name = 'maint_workers_starved')")
+check "standby suppresses false maint_workers_starved warning" test "$out" == "none|f"
+
+out=$(sql standby "SELECT shared_preloaded, custom_wal_rmgr, in_recovery FROM sift_internal.runtime_capabilities()")
+check "standby runtime_capabilities reports preloaded custom WAL and recovery" test "$out" == "t|t|t"
+
+# Delete rows on primary with hot_standby_feedback=off: quarantine waits on safety_window, NOT hot_standby_feedback.
+sql primary "DELETE FROM facts WHERE id BETWEEN 5001 AND 12000" "VACUUM facts" >/dev/null || bail "safety_window delete+vacuum failed"
+out=$(sql primary "SELECT reclaim_blocker, coalesce((SELECT what FROM sift_internal.shrink_blocker('facts_ix') LIMIT 1), '') FROM sift_internal.shrink_detail('facts_ix')")
+check "safety-window lag reports reclaim_blocker=safety_window without misattributing hot_standby_feedback" \
+	bash -c '[[ "$1" == "safety_window|"* && "$1" == *"safety window"* && "$1" != *"hot_standby_feedback"* ]]' _ "$out"
+
+# Disable standby_conflicts on primary and drain the safety-window quarantine before testing feedback_xmin.
+sql primary "ALTER SYSTEM SET sift.standby_conflicts = off" "SELECT pg_reload_conf()" >/dev/null || bail "disable standby_conflicts failed"
+wait_for "[[ \$(sql primary \"SHOW sift.standby_conflicts\") == off ]]" 15 || bail "standby_conflicts reload failed"
+sql primary "SELECT pg_current_xact_id()" "VACUUM facts" >/dev/null || bail "drain safety_window failed"
+
+# Enable hot_standby_feedback on standby and hold a standby REPEATABLE READ snapshot.
+sql standby "ALTER SYSTEM SET hot_standby_feedback = on" "SELECT pg_reload_conf()" >/dev/null || bail "enable hot_standby_feedback failed"
+S=$(dir standby)
+sess_open standby snap_s
+sess_say snap_s "BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM facts; \\echo held"
+wait_for "grep -q '^held$' '$S/snap_s.out'" 30 || bail "standby snapshot was not taken"
+feedback_xmin() { sql primary "SELECT coalesce(xmin::text, 'none') FROM pg_replication_slots WHERE slot_name = 'standby'"; }
+pinned() { [[ $(feedback_xmin) != none ]]; }
+wait_for pinned 30 || bail "standby feedback xmin did not propagate"
+
+sql primary "DELETE FROM facts WHERE id BETWEEN 12001 AND 20000" "VACUUM facts" >/dev/null || bail "feedback delete+vacuum failed"
+out=$(sql primary "SELECT reclaim_blocker, coalesce((SELECT what FROM sift_internal.shrink_blocker('facts_ix') LIMIT 1), '') FROM sift_internal.shrink_detail('facts_ix')")
+check "standby hot_standby_feedback xmin reports reclaim_blocker=feedback_xmin" \
+	bash -c '[[ "$1" == "feedback_xmin|"* && "$1" == *"hot_standby_feedback"* ]]' _ "$out"
+
+out=$(sql primary "SELECT tail_policy, reclaim_blocker FROM sift_internal.shrink_detail('facts_ix')")
+check "with standby_conflicts=off and feedback pinned: tail_policy is standby_horizon and blocker is feedback_xmin" test "$out" == "standby_horizon|feedback_xmin"
+
+# Release standby snapshot and feedback; advance XID and vacuum until quarantine drains cleanly.
+sess_say snap_s "COMMIT;"
+sess_close snap_s
+sql standby "ALTER SYSTEM SET hot_standby_feedback = off" "SELECT pg_reload_conf()" >/dev/null
+wait_for "[[ \$(feedback_xmin) == none ]]" 30 || bail "feedback xmin did not clear"
+for _ in 1 2 3 4 5; do
+	catchup primary standby || bail "drain catchup failed"
+	out=$(sql primary "SELECT reclaim_blocker FROM sift_internal.shrink_detail('facts_ix')")
+	[[ $out == none ]] && break
+	sql primary "SELECT pg_current_xact_id()" "VACUUM facts" >/dev/null || bail "final vacuum failed"
+done
+catchup primary standby || bail "final drain catchup failed"
+out=$(sql primary "SELECT reclaim_blocker FROM sift_internal.shrink_detail('facts_ix')")
+check "releasing standby feedback clears reclaim_blocker" test "$out" == "none"
+
+catchup primary standby || bail "final catchup failed"
+check "standby query parity after policy transitions" \
+	test "$(sql standby "SET enable_seqscan = off" "SELECT count(*), sum(val) FROM facts WHERE id > 0")" == "$(sql primary "SET enable_seqscan = off" "SELECT count(*), sum(val) FROM facts WHERE id > 0")"
+
+finish

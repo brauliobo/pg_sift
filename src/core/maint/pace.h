@@ -65,6 +65,7 @@ extern void sift_standby_horizon_attach(SiftStandbyHorizon *shared);
  */
 extern FullTransactionId sift_standby_safe_horizon(Relation index, bool urgent_freeze);
 extern bool sift_standby_horizon_streaming(void);
+extern bool sift_standby_horizon_watchable(void);
 extern void sift_standby_horizon_heartbeat(void);
 
 /* Charge pages and cluster-wide WAL after releasing partition and buffer locks. */

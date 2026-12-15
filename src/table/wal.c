@@ -57,6 +57,12 @@ StaticAssertDecl(offsetof(SiftTblChange, oldlen) == 16, "SiftTblChange.oldlen at
 
 static bool rmgr_registered;
 
+bool
+sift_tbl_rmgr_active(void)
+{
+	return rmgr_registered;
+}
+
 PG_FUNCTION_INFO_V1(sift_tbl_rmgr_registered);
 
 Datum

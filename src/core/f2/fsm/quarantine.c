@@ -9,6 +9,7 @@
 #include "core/horizon.h"
 #include "core/maint/maint.h"
 #include "core/maint/pace.h"
+#include "core/shm/struct_epoch.h"
 
 void
 sift_fsm_root_v2_init(Page root, SiftFsmRootV2 summary)
@@ -355,12 +356,32 @@ sift_fsm_quarantine_refresh(Relation rel, Page root, const SiftFsmPageData *queu
 	FSMV2(root)->quarantine_min_count = summary.quarantine_min_count;
 }
 
+FullTransactionId
+sift_fsm_quarantine_lag(Relation rel, uint64 held, FullTransactionId standby_lag)
+{
+	if (held > Max(RelationGetNumberOfBlocks(rel) / SIFT_FSM_LAG_PRESSURE_DIV, SIFT_FSM_LAG_MIN_BLOCKS))
+		return InvalidFullTransactionId;
+	return standby_lag;
+}
+
+FullTransactionId
+sift_fsm_effective_horizon(Relation rel, uint64 held, FullTransactionId raw_horizon, FullTransactionId standby_lag)
+{
+	FullTransactionId lag = sift_fsm_quarantine_lag(rel, held, standby_lag);
+
+	return FullTransactionIdIsValid(lag) && (!FullTransactionIdIsValid(raw_horizon) || FullTransactionIdPrecedes(lag, raw_horizon)) ? lag : raw_horizon;
+}
+
 SiftFsmQuarantinePeek
 sift_fsm_quarantine_peek(Relation rel)
 {
 	SiftFsmQuarantinePeek p = {0};
 	uint32		holdoff = InterruptHoldoffCount;
 	Buffer		rootbuf = sift_fsm_share_root(rel);
+	BlockNumber struct_head = InvalidBlockNumber;
+	XLogRecPtr	root_lsn = InvalidXLogRecPtr;
+	bool		has_fence = false;
+	SiftFsmStructFence fence = {0};
 
 	PG_TRY();
 	{
@@ -371,6 +392,15 @@ sift_fsm_quarantine_peek(Relation rel)
 			p.min_safexid = FSMV2(root)->quarantine_min_safexid;
 		if (p.blocks > 0 && !FullTransactionIdIsValid(p.min_safexid))
 			p.min_safexid = queue_summary(rel, FSMM(root)->quarantine_head, true).quarantine_min_safexid;
+		if (sift_fsm_root_has_struct(root))
+		{
+			p.struct_pending_blocks = FSMSTRUCT(root)->blocks;
+			struct_head = FSMSTRUCT(root)->head;
+			root_lsn = PageGetLSN(root);
+			has_fence = sift_fsm_root_has_replay_fence(root);
+			if (has_fence)
+				fence = *FSMFENCE(root);
+		}
 	}
 	PG_CATCH();
 	{
@@ -379,10 +409,58 @@ sift_fsm_quarantine_peek(Relation rel)
 	}
 	PG_END_TRY();
 	UnlockReleaseBuffer(rootbuf);
+	if (p.struct_pending_blocks > 0 && struct_head != InvalidBlockNumber)
+	{
+		uint64		floor;
+		uint64		first_epoch = 0;
+		XLogRecPtr	page_lsn = InvalidXLogRecPtr;
+		uint16		pflags = 0;
+		Buffer		sbuf;
+
+		(void) sift_struct_epoch_attach();
+		floor = sift_struct_epoch_floor(rel);
+		sbuf = ReadBuffer(rel, struct_head);
+
+		LockBuffer(sbuf, BUFFER_LOCK_SHARE);
+		{
+			Page		spage = BufferGetPage(sbuf);
+			const SiftFsmPageData *sp = FSMP(spage);
+
+			if (sp->nentries > 0)
+			{
+				first_epoch = sp->ext[0].retire_epoch;
+				page_lsn = PageGetLSN(spage);
+				pflags = sp->flags;
+			}
+		}
+		UnlockReleaseBuffer(sbuf);
+		if (floor == 0 || (first_epoch > 0 && first_epoch >= floor))
+			p.struct_reader_blocked = true;
+		else if (first_epoch > 0 && RelationNeedsWAL(rel) &&
+				 rel->rd_createSubid == InvalidSubTransactionId &&
+				 rel->rd_newRelfilelocatorSubid == InvalidSubTransactionId)
+		{
+			XLogRecPtr	replayed = sift_standby_replay_floor();
+
+			if (replayed != PG_UINT64_MAX)
+			{
+				XLogRecPtr	need = has_fence && first_epoch <= fence.epoch ? fence.lsn :
+					((pflags & SIFT_FSM_PAGE_STRUCT_BATCH) == 0 && root_lsn > replayed ? page_lsn : root_lsn);
+
+				if (need > replayed)
+					p.struct_replay_blocked = true;
+			}
+		}
+	}
 	if (p.blocks == 0)
 		return p;
 	p.horizon = sift_horizon(rel);
 	p.vacuum_reading = sift_horizon_vacuum_reading(rel);
-	p.standby_horizon = sift_maint_standby_streams() ? sift_standby_safe_horizon(rel, false) : InvalidFullTransactionId;
+	p.feedback_horizon = sift_standby_feedback_horizon();
+	{
+		FullTransactionId raw_standby = sift_maint_standby_streams() ? sift_standby_safe_horizon(rel, false) : InvalidFullTransactionId;
+
+		p.standby_horizon = sift_fsm_quarantine_lag(rel, p.blocks, raw_standby);
+	}
 	return p;
 }
