@@ -610,22 +610,27 @@ sift_preagg_elem_live_subtract(SiftPreaggStored *stored, const SiftDerivedRecord
 	SiftPartDict cdict[SIFT_PREAGG_MAX_DIMS];
 	const SiftPartDict *cdict_ptrs[SIFT_PREAGG_MAX_DIMS] = {0};
 	bool		has_cdict = false;
+	bool		has_applied_cd = false;
 	bool	   *want;
 	SiftGranuleView view;
 
 	if (stored != NULL)
 	{
-		if (o->patch != NULL && (o->patch->attnum_bloom & stored->att_bloom) != 0)
-			return false;
-		if (record != NULL && (record->link.flags & SIFT_DERIVED_BATCH_CD))
+		const bool	rel_patch = o->patch != NULL && (o->patch->attnum_bloom & stored->att_bloom) != 0;
+		const bool	has_batch_cd = record != NULL && (record->link.flags & SIFT_DERIVED_BATCH_CD) != 0;
+
+		if (rel_patch || has_batch_cd)
 		{
 			const SiftPreaggCdDigest cur = sift_preagg_cd_granule_digest(o->patch, stored->att_bloom,
 																		 stored->inputs, stored->binding.store);
-			const SiftPreaggCdDigest applied = sift_preagg_cd_slot(sift_preagg_stored_cd(stored, record),
-																   sift_derived_payload_slot(record, o->g));
+			const SiftPreaggCdDigest applied = has_batch_cd ?
+				sift_preagg_cd_slot(sift_preagg_stored_cd(stored, record),
+									sift_derived_payload_slot(record, o->g)) :
+				(SiftPreaggCdDigest) {0, 0, 0};
 
 			if (!sift_preagg_cd_equal(cur, applied))
 				return false;
+			has_applied_cd = !sift_preagg_cd_is_zero(applied);
 		}
 		if (record != NULL && record->link.src_ndead > 0)
 		{
@@ -661,6 +666,8 @@ sift_preagg_elem_live_subtract(SiftPreaggStored *stored, const SiftDerivedRecord
 	}
 	if (n == 0)
 		return true;
+	if (has_applied_cd)
+		return false;
 	{
 		bool		derived_dim = false;
 		SiftDerivedCoverage cov;

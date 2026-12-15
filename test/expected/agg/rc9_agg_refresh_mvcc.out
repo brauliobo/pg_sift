@@ -1,0 +1,20 @@
+\set ECHO none
+initial|t|t
+patched_lag|ticks_day|2
+patched_lag|ticks_month|2
+patched_read|t|t
+refresh_bounded|t|t
+refreshed_lag|ticks_day|0
+refreshed_lag|ticks_month|0
+refreshed_read|t|t
+no_granule_skipped|t
+noop_refresh|t|t|t
+irrelevant_edit|t|t|t|t
+rr_before|t
+rr_after_concurrent_refresh|t
+fresh_after_rr|t
+uncommitted_writer_isolated|t
+own_uncommitted_update|t
+own_uncommitted_delete_patched_row|t
+after_rollback|t
+settled|t
