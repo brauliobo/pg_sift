@@ -49,9 +49,15 @@ sift_derived_v3_decode_root(Relation index, BlockNumber blk, const GranuleDirPag
 		ledger->resume = (SiftDerivedResumeCursor) {0};
 	if (root.flags & DERIVED_ROOT_V3_HAS_VALIDATED)
 	{
+		const bool legacy_mismatch = !ledger->resume.src_gen &&
+			root.validated.count > (uint32) nrecords &&
+			ledger->header.derived_state == SIFT_DERIVED_READY &&
+			root.validated.version != 0 &&
+			root.validated.version >= ledger->header.synced_base_manifest_version;
+
 		ledger->validated = root.validated;
 		if (ledger->validated.count > MaxAllocSize / sizeof(SiftDerivedEpoch) ||
-			(!ledger->resume.src_gen && ledger->validated.count > (uint32) nrecords) ||
+			(!ledger->resume.src_gen && ledger->validated.count > (uint32) nrecords && !legacy_mismatch) ||
 			(!ledger->validated.count && BlockNumberIsValid(ledger->validated.head)))
 			SIFT_CORRUPT(index, "Block %u has an invalid Format 2.3 derived validation watermark.", blk);
 	}

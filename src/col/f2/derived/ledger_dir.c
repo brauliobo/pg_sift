@@ -344,6 +344,9 @@ read_node(Relation index, BlockNumber blk, uint64 gen, DirShape *shape, SiftDeri
 		SIFT_CORRUPT(index, "Block %u has an invalid derived directory page.", blk);
 	if (level > 0 && v3)
 		sift_derived_v3_check_branch(index, blk, (const DerivedBranchEntry *) entries, n, root, shape->nrecords);
+	if (root && v3 && !ledger->resume.src_gen && ledger->validated.count > (uint32) shape->nrecords &&
+		BlockNumberIsValid(ledger->validated.head) && (header_only || cursor != NULL))
+		(void) read_epochs(index, &ledger->validated, NULL, NULL);
 	if (level == 0 && keyed && !root && page->ordinal != (uint32) ((const SiftDerivedRecord *) entries)->link.src_gen)
 		SIFT_CORRUPT(index, "Block %u has an invalid derived directory generation.", blk);
 	if (cursor != NULL)

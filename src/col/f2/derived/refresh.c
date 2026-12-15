@@ -334,9 +334,7 @@ capture_epochs(Relation base, const SiftPlanSnapshot *plan, SiftDerivedLedger *l
 
 	for (int i = 0; i < plan->npartitions; i++)
 		for (int j = 0; j < plan->partlists[i].nparts; j++)
-			n += plan->partlists[i].parts[j].level > 0 ||
-				(plan->partlists[i].parts[j].nrows >= SIFT_GRANULE_ROWS &&
-				 !(plan->partlists[i].parts[j].flags & SIFT_PART_FLAG_UNFROZEN));
+			n += plan->partlists[i].parts[j].level > 0;
 	ledger->validated.version = plan->manifest_version;
 	ledger->epochs = palloc_array(SiftDerivedEpoch, Max(1, n));
 	for (int i = 0; i < plan->npartitions; i++)
@@ -347,7 +345,7 @@ capture_epochs(Relation base, const SiftPlanSnapshot *plan, SiftDerivedLedger *l
 		{
 			SiftPartDesc part = list->parts[j];
 
-			if (!part.level && !(part.nrows >= SIFT_GRANULE_ROWS && !(part.flags & SIFT_PART_FLAG_UNFROZEN)))
+			if (!part.level)
 				continue;
 			sift_dv_refresh_desc(base, &part);
 			sift_derived_epoch_add(ledger, list->part_id, &part);
@@ -366,9 +364,11 @@ epochs_sufficient(Relation index, const SiftDerivedOps *ops, const SiftDerivedLi
 
 static bool
 checked_epochs(Relation index, Relation base, const SiftDerivedOps *ops, const SiftPlanSnapshot *plan,
-			   const SiftDerivedLedger *previous, SiftDerivedLedger *check)
+			   const SiftDerivedLedger *previous, uint32 nlinks, SiftDerivedLedger *check)
 {
-	if (!previous->v3 || previous->resume.src_gen != 0)
+	if (!previous->v3 || previous->resume.src_gen != 0 ||
+		!previous->header.synced_base_manifest_version ||
+		previous->validated.count > nlinks)
 		return false;
 	if (sift_derived_track_col_delta(index, ops, &previous->header))
 	{
@@ -562,7 +562,7 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 		{
 			plan = sift_plan_cache_get(base->rel, CurrentMemoryContext);
 			sift_plan_ensure_hydrated(base->rel, &plan, CurrentMemoryContext);
-			current = checked_epochs(index, base->rel, ops, plan, &previous, &build->ledger);
+			current = checked_epochs(index, base->rel, ops, plan, &previous, meta.nderived_links, &build->ledger);
 		}
 	}
 	if (!current || derived_reclaim_due(index))
@@ -623,6 +623,7 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 			if (info == NULL)
 				sift_derived_report_telemetry(NULL, NULL, 0);
 			if (!current && (!previous.v3 || previous.resume.src_gen != 0 ||
+				!previous.header.synced_base_manifest_version ||
 				previous.validated.count != build->ledger.validated.count ||
 				(previous.validated.count &&
 				 memcmp(previous.epochs, build->ledger.epochs, previous.validated.count * sizeof(*previous.epochs)))))
@@ -631,6 +632,7 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 				SiftDerivedOutput output = {.records = previous.input,
 					.lookup_refs = (meta.common.compat_flags & SIFT_F21_LOOKUP_REFS) != 0};
 
+				validated.header.synced_base_manifest_version = header->synced_base_manifest_version;
 				validated.validated = build->ledger.validated;
 				validated.resume = (SiftDerivedResumeCursor) {0};
 				validated.epochs = build->ledger.epochs;
@@ -840,7 +842,7 @@ derived_needs_refresh(Relation index, Relation heap, bool check_refresh_mode)
 				SiftDerivedLedger check = {0};
 				if (sift_derived_track_col_delta(index, ops, &ledger.header))
 					sift_plan_ensure_hydrated(binding.rel, &plan, CurrentMemoryContext);
-				same = checked_epochs(index, binding.rel, ops, plan, &ledger, &check);
+				same = checked_epochs(index, binding.rel, ops, plan, &ledger, meta.nderived_links, &check);
 				if (check.epochs) pfree(check.epochs);
 			}
 			if (!same)

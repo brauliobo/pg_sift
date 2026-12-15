@@ -923,14 +923,19 @@ sift_derived_preserve_validated(SiftDerivedLedger *next, const SiftDerivedLedger
 {
 	if (next->header.synced_base_manifest_version && next->header.derived_state == SIFT_DERIVED_READY)
 		return;
-	if (same && next->header.derived_state == SIFT_DERIVED_READY && previous->v3 && previous->validated.version != 0)
+	if (same && next->header.derived_state == SIFT_DERIVED_READY && previous->v3 &&
+		previous->validated.version != 0 && next->resume.src_gen != 0)
 	{
 		next->validated = previous->validated;
 		next->epochs = previous->epochs;
 		next->has_dv = previous->has_dv;
 	}
 	else
+	{
 		next->validated = (SiftDerivedWatermark) {0};
+		next->epochs = NULL;
+		next->has_dv = false;
+	}
 }
 
 void

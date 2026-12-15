@@ -1,0 +1,16 @@
+\set ECHO none
+serial_init|t|t|t|t|t|t
+serial_step1|t|t|t|t|t|t|t|t
+serial_wrap|t|t|t|t|t|t|t|t
+serial_drain|t|t|t|t|t|t|t
+serial_idempotent|t|t|t|t|t
+parallel_wrap|t|t|t|t|t|t|t|t|t
+parallel_drain|t|t|t|t|t|t|t
+frozen_l0_stable|t|t|t|t|t|t|t
+rc8_recover_read|t|t|t|t|t|t|t|t
+rc8_recover_heal|t|t|t|t|t|t|t
+neg_bogus_count|t
+neg_zero_version|t
+neg_non_ready_state|t
+neg_zero_count_valid_head|t
+neg_bad_crc|t

@@ -670,7 +670,8 @@ sift_derived_source_current(Relation index, const SiftDerivedBase *base, const S
 	bool validated = false;
 	bool has_cd = source->patched;
 
-	if (old && ledger->validated.count && ledger->header.link_mode == SIFT_DERIVED_GRANULE_LINKS)
+	if (old && ledger->validated.count && ledger->header.link_mode == SIFT_DERIVED_GRANULE_LINKS &&
+		(ledger->resume.src_gen != 0 || ledger->validated.count <= (uint32) ledger->n))
 	{
 		const SiftDerivedEpoch key = {.src_gen = source->part.part_gen,.part_id = source->part_id};
 		const SiftDerivedEpoch *e = bsearch(&key, ledger->epochs, ledger->validated.count,
