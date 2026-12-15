@@ -974,7 +974,10 @@ sift_f2_agg_fill_cols(AggScan *s, const ColView *views, const uint64 *tid, const
 	reset_slice_state(s);
 	for (int i = 0; i < s->ncols; i++)
 		if (!s->cols[i].lane)
+		{
+			ensure_col_leaves(s, i, s->bs.mask, false);
 			fill_one_col(s, i, views, tid, score, part_gen, off, n, s->bs.mask, s->bs.n_active, &raises);
+		}
 	count_rereads(s, n);
 	return raises;
 }

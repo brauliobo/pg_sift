@@ -114,6 +114,12 @@ arms_sink(void *arg, const SiftF2Batch *b)
 	AggArms	   *a = arg;
 	AggScan	   *lead = &a->s[0];
 
+	for (int i = 0; i < a->cohort->narms; i++)
+	{
+		a->s[i].cur_batch = b;
+		a->s[i].map_lay_views = NULL;
+		a->s[i].map_lay_n = 0;
+	}
 	for (int off = 0; off < b->n; off += SIFT_VEC_LEN)
 	{
 		const int	n = Min(SIFT_VEC_LEN, b->n - off);
@@ -126,6 +132,8 @@ arms_sink(void *arg, const SiftF2Batch *b)
 		memcpy(a->live, lead->bs.mask, sizeof(a->live));
 		sift_agg_fuse_dispatch(a->cohort, &ops, a, a->live, a->n_live);
 	}
+	for (int i = 0; i < a->cohort->narms; i++)
+		a->s[i].cur_batch = NULL;
 }
 
 void
@@ -151,7 +159,8 @@ sift_agg_scan_run_arms(SiftAggFuseCohort *cohort, const SiftAggScanArm *arms, Re
 	nleaves = 0;
 	for (int i = 0; i < cohort->narms; i++)
 		for (int c = 0; c < a.s[i].ncols; c++)
-			leaves[nleaves++] = a.s[i].cols[c].leaf;
+			if (a.s[i].cols[c].leaf >= 0)
+				leaves[nleaves++] = a.s[i].cols[c].leaf;
 	if (is_table)
 	{
 		SiftStoreQuals sq = {0};

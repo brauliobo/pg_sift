@@ -40,7 +40,7 @@ extern SiftDerivedListBuild *sift_derived_list_begin(Relation index, int ncols, 
 extern SiftDerivedListCache *sift_derived_list_view_cache(const SiftListLookupSource *source, int ncols,
 														   SiftDerivedListBuildView *view);
 extern SiftDerivedListBuild *sift_derived_list_begin_on_view(const SiftListLookupSource *source, const SiftPreaggPlan *plan, uint32 ng,
-															SiftDerivedListBuildView *view, bool track_granules, uint64 cap);
+															SiftDerivedListBuildView *view, bool track_granules, bool emit_raw_cube, uint64 cap);
 extern bool sift_derived_list_stamps_current(struct SiftJournalVerdict *verdict, const SiftDerivedListPart *lookup, Snapshot snap);
 extern bool sift_derived_list_build_granule_current(SiftDerivedListBuild *b, const SiftDerivedListPart *src, uint32 g);
 extern bool sift_derived_list_part_current(const SiftListLookupSource *source, int ncols,

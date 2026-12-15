@@ -318,12 +318,11 @@ write_cube(Relation index, const SiftPreaggIndexSpec *spec, const SiftPreaggPart
 			if (dv.data != NULL)
 				sections[in.nsections++] = dv;
 		}
+		const bool	has_deps = partials.tag == SEC_LOOKUP_DEPS && (partials.data != NULL || partials.fill != NULL);
+		const bool	has_rdep = has_deps && (partials.data != NULL ? (((const SiftLookupDepsHdr *) partials.data)->flags & SIFT_LDEP_HDR_HAS_RDEP) != 0 : sift_deps_writer_has_rdep(partials.fill_arg));
 		sift_preagg_f24_append_sections(index, spec, input, dicts, dir, &sec, record.link.flags, record.granule, ng, sections, &in.nsections, lengthof(sections));
 		write_payload(index, &in, &record, build);
-		if (partials.tag == SEC_LOOKUP_DEPS && (partials.data != NULL || partials.fill != NULL))
-			sift_lookup_deps_note_written(index, partials.data != NULL ?
-				(((const SiftLookupDepsHdr *) partials.data)->flags & SIFT_LDEP_HDR_HAS_RDEP) != 0 :
-				sift_deps_writer_has_rdep(partials.fill_arg));
+		if (has_deps) sift_lookup_deps_note_written(index, has_rdep);
 	}
 	sift_derived_append(build, &record);
 }
@@ -534,7 +533,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 				images = sift_preagg_images_begin(spec->image_leaves, spec->plan.ncols, dicts);
 		}
 		lookup = has_lookup ? sift_derived_list_begin_on_view(&spec->lookup, &spec->plan, stop - start,
-			build->lookup_view, by_granule || part_partials, budget.cap) : NULL;
+			build->lookup_view, by_granule || part_partials, by_granule, budget.cap) : NULL;
 		stream = !by_granule && !has_lookup && !part_partials ? sift_preagg_stream_begin(&spec->plan, &budget) : NULL;
 		pa = has_lookup || stream != NULL ? NULL : sift_preagg_v2_begin(&spec->plan, batch ? Min(stop - start, 16) : stop - start, &budget);
 		batch_cd = sift_preagg_cd_begin(input.cd_map, stop - start);

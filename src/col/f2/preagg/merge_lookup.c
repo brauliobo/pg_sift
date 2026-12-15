@@ -210,7 +210,8 @@ sift_merge_lookup_part_build(Relation heap, Relation index, const SiftDerivedBas
 			dlps[i]->preagg->sec_base;
 	for (uint32 g = 0; g < ng; g++)
 		any_dirty |= (gstate[g] == SIFT_MLU_DIRTY);
-	lookup = sift_derived_list_begin_on_view(&spec->lookup, &spec->plan, ng, build->lookup_view, true, build->budget);
+	lookup = sift_derived_list_begin_on_view(&spec->lookup, &spec->plan, ng, build->lookup_view, true,
+		spec->granularity == SIFT_PREAGG_GRANULE, build->budget);
 	if (lookup == NULL)
 		return false;
 	if (any_dirty)
@@ -301,11 +302,14 @@ sift_merge_lookup_part_build(Relation heap, Relation index, const SiftDerivedBas
 		(all_base_ref && spec->dict_leaves != NULL ? SIFT_DERIVED_BASE_DICT_REF : 0);
 	in.part_gen = record.link.derived_gen = sift_manifest_new_gen(index, 1);
 	in.compress_sections = true;
+	const bool	has_deps = sec[1].tag == SEC_LOOKUP_DEPS && (sec[1].data != NULL || sec[1].fill != NULL);
+	const bool	has_rdep = has_deps && (sec[1].data != NULL ?
+		(((const SiftLookupDepsHdr *) sec[1].data)->flags & SIFT_LDEP_HDR_HAS_RDEP) != 0 :
+		sift_deps_writer_has_rdep(sec[1].fill_arg));
 	record.part = sift_part_write(index, &in);
-	const bool	has_rdep = sec[1].tag == SEC_LOOKUP_DEPS && sec[1].fill != NULL && sift_deps_writer_has_rdep(sec[1].fill_arg);
 	if (sec[1].tag == SEC_LOOKUP_DEPS && sec[1].fill != NULL)
 		sift_deps_writer_close(sec[1].fill_arg);
-	if (sec[1].tag == SEC_LOOKUP_DEPS && (sec[1].data != NULL || sec[1].fill != NULL))
+	if (has_deps)
 		sift_lookup_deps_note_written(index, has_rdep);
 	SIFT_PREAGG_STAT_ADD(payload_bytes_written, record.part.nbytes);
 	sift_uncommitted_guard_track_part(&build->guard, &record.part, SIFT_DERIVED_PART_ID);

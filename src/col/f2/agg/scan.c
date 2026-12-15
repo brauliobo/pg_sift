@@ -610,6 +610,8 @@ sift_f2_agg_sink(void *arg, const SiftF2Batch *b)
 		return;
 	}
 	s->cur_batch = b;
+	s->map_lay_views = NULL;
+	s->map_lay_n = 0;
 	for (int off = 0; off < b->n; off += SIFT_VEC_LEN)
 	{
 		const int	n = Min(SIFT_VEC_LEN, b->n - off);

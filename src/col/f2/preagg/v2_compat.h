@@ -54,6 +54,26 @@ sift_preagg_wire_layout(const SiftPreaggSecHdr *hdr, uint32 first_gran_dir_off)
 	return SIFT_PAG_WIRE_INVALID;
 }
 
+/*
+ * Discriminate RC8 fixed-width PAG2 v5..v7 (152 B CubeDesc + 144 B GroupHdr + cell-index gran_dir)
+ * from Format 2.4 compact PAG2 v5..v7 (152 B CubeDesc + compact cells + byte-offset gran_dir).
+ * For any non-empty cube (last_dir > 0), wire_cell_size >= 144 > 1, so MAXALIGN(last_dir) and
+ * MAXALIGN(last_dir * wire_cell_size) can never collide.
+ */
+static inline SiftPreaggWireLayout
+sift_preagg_v5_layout_from_span(const SiftPreaggCubeDesc *cd, uint32 last_dir, uint64 span)
+{
+	const uint64 wsize = sift_pag_cell_size(cd);
+
+	if (last_dir == 0)
+		return SIFT_PAG_WIRE_INVALID;
+	if (MAXALIGN((uint64) last_dir) == span)
+		return SIFT_PAG_WIRE_COMPACT;
+	if (wsize > 0 && (uint64) last_dir <= span / wsize && MAXALIGN((uint64) last_dir * wsize) == span)
+		return SIFT_PAG_WIRE_LEGACY_RC8;
+	return SIFT_PAG_WIRE_COMPACT;
+}
+
 static inline SiftPreaggWireLayout
 sift_preagg_wire_layout_buf(const void *sec, uint64 slen)
 {
@@ -69,7 +89,38 @@ sift_preagg_wire_layout_buf(const void *sec, uint64 slen)
 	if (sift_preagg_version_is_soa(hdr.version))
 		return SIFT_PAG_WIRE_SOA;
 	if (!sift_preagg_version_is_legacy(hdr.version))
+	{
+		if (hdr.cubes_off <= slen && (uint64) hdr.ncubes * sizeof(SiftPreaggCubeDesc) <= slen - hdr.cubes_off)
+		{
+			for (int k = 0; k < hdr.ncubes; k++)
+			{
+				SiftPreaggCubeDesc cd;
+				uint32		last_dir = 0;
+				uint64		next_off;
+
+				memcpy(&cd, (const char *) sec + hdr.cubes_off + (uint64) k * sizeof(cd), sizeof(cd));
+				if ((uint64) cd.gran_dir_off > slen ||
+					((uint64) hdr.ngranules + 1) * sizeof(uint32) > slen - cd.gran_dir_off)
+					break;
+				memcpy(&last_dir, (const char *) sec + cd.gran_dir_off + (uint64) hdr.ngranules * sizeof(uint32), sizeof(last_dir));
+				if (last_dir == 0)
+					continue;
+				if (k + 1 < hdr.ncubes)
+				{
+					SiftPreaggCubeDesc next_cd;
+
+					memcpy(&next_cd, (const char *) sec + hdr.cubes_off + (uint64) (k + 1) * sizeof(next_cd), sizeof(next_cd));
+					next_off = next_cd.gran_dir_off;
+				}
+				else
+					next_off = hdr.dist_off != 0 ? hdr.dist_off : slen;
+				if (cd.cells_off <= next_off && next_off <= slen)
+					return sift_preagg_v5_layout_from_span(&cd, last_dir, next_off - cd.cells_off);
+				break;
+			}
+		}
 		return SIFT_PAG_WIRE_COMPACT;
+	}
 	if (hdr.cubes_off > slen || slen - hdr.cubes_off < 8)
 		return SIFT_PAG_WIRE_INVALID;
 	memcpy(&first_gdir, (const char *) sec + hdr.cubes_off + 4, sizeof(first_gdir));

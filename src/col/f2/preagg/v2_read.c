@@ -127,7 +127,29 @@ sift_preagg_part_open_embedded(Relation rel, const SiftPart *part, uint16 tag, u
 			sift_preagg_layout_cube_desc_unpack(pp->wire_layout, &raw[k], &pp->cube[k]);
 	}
 	else
+	{
 		preagg_read(rel, pp, pp->hdr.cubes_off, pp->hdr.ncubes * sizeof(SiftPreaggCubeDesc), pp->cube);
+		if (pp->wire_layout == SIFT_PAG_WIRE_COMPACT)
+		{
+			for (int k = 0; k < pp->hdr.ncubes; k++)
+			{
+				const SiftPreaggCubeDesc *cd = &pp->cube[k];
+				uint32		last_dir = 0;
+				uint64		next_off;
+
+				if (!sift_range_within(cd->gran_dir_off, ((uint64) pp->hdr.ngranules + 1) * sizeof(uint32), len))
+					break;
+				preagg_read(rel, pp, cd->gran_dir_off + (uint64) pp->hdr.ngranules * sizeof(uint32), sizeof(last_dir), &last_dir);
+				if (last_dir == 0)
+					continue;
+				next_off = (k + 1 < pp->hdr.ncubes) ? pp->cube[k + 1].gran_dir_off :
+					(pp->hdr.dist_off != 0 ? pp->hdr.dist_off : len);
+				if (cd->cells_off <= next_off && next_off <= len)
+					pp->wire_layout = sift_preagg_v5_layout_from_span(cd, last_dir, next_off - cd->cells_off);
+				break;
+			}
+		}
+	}
 	check_cubes(rel, part, tag, &pp->hdr, pp->wire_layout, pp->cube, len, nvirtual);
 	for (int k = 0; k < pp->hdr.ncubes; k++)
 	{

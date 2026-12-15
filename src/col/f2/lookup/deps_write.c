@@ -395,12 +395,25 @@ sift_deps_writer_finish(SiftLookupDepsWriter *w, uint32 ng, SiftRdepBuilder *rde
 	}
 	sift_spool_rewind(w->spool);
 	w->spool_pos = 0;
-	*sec_out = (SiftSecInput) {
-		.tag = SEC_LOOKUP_DEPS,
-		.len = total_len,
-		.fill = deps_writer_fill,
-		.fill_arg = w
-	};
+	if (total_len <= (UINT64CONST(4) << 20))
+	{
+		char	   *buf = palloc((Size) total_len);
+
+		deps_writer_fill(w, 0, total_len, buf);
+		sift_deps_writer_close(w);
+		*sec_out = (SiftSecInput) {
+			.tag = SEC_LOOKUP_DEPS,
+			.data = buf,
+			.len = total_len
+		};
+	}
+	else
+		*sec_out = (SiftSecInput) {
+			.tag = SEC_LOOKUP_DEPS,
+			.len = total_len,
+			.fill = deps_writer_fill,
+			.fill_arg = w
+		};
 	if (has_refs_out != NULL)
 		*has_refs_out = w->any_refs;
 }

@@ -286,17 +286,14 @@ sift_derived_list_begin(Relation index, int ncols, const SiftPreaggDecl *decl, S
 
 SiftDerivedListBuild *
 sift_derived_list_begin_on_view(const SiftListLookupSource *source, const SiftPreaggPlan *plan, uint32 ng,
-							   SiftDerivedListBuildView *view, bool track_granules, uint64 cap)
+							   SiftDerivedListBuildView *view, bool track_granules, bool emit_raw_cube, uint64 cap)
 {
 	SiftDerivedListBuild *b = begin(source, plan->ncols, view);
-
 	SiftPreaggPlan definition = *plan;
 	MemoryContext old;
 
-	if (b == NULL)
-		lookup_unavailable(source, SIFT_LOOKUP_CACHE);
-	if (track_granules)
-		b->deps_writer = sift_deps_writer_begin(ng, &b->h, cap);
+	if (b == NULL) lookup_unavailable(source, SIFT_LOOKUP_CACHE);
+	if (track_granules) b->deps_writer = sift_deps_writer_begin(ng, &b->h, cap);
 	old = MemoryContextSwitchTo(b->cx);
 	definition.ncols += b->h.n_out;
 	b->explicit_plan = true;
@@ -305,8 +302,7 @@ sift_derived_list_begin_on_view(const SiftListLookupSource *source, const SiftPr
 		b->h.flags |= SIFT_DERIVED_LIST_BYPASS_ONLY;
 		b->dependent = palloc0(sift_derived_list_dependency_bytes(ng));
 		sift_rdep_builder_init(&b->rdep, b->cx, Min(UINT64_C(8) << 20, cap / 4) * 2);
-		b->raw_plan = plan; b->raw_ng = ng; b->raw_cap = cap / 2;
-		b->raw_cube = sift_lookup_raw_begin(b->cx, plan, &b->h, ng, cap / 2, false);
+		if (emit_raw_cube) { b->raw_plan = plan; b->raw_ng = ng; b->raw_cap = cap / 2; b->raw_cube = sift_lookup_raw_begin(b->cx, plan, &b->h, ng, cap / 2, false); }
 	}
 	b->budget = (SiftPreaggBudget) {.slack = SIFT_PAG_BUDGET_SLACK,.cap = cap};
 	b->pa = sift_preagg_v2_begin(&definition, ng, &b->budget);

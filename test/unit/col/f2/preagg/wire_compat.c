@@ -105,8 +105,8 @@ open_it(void *arg)
 static uint8 *
 build_legacy_section(uint16 version, uint64 *out_len)
 {
-	const bool	with_sketch = (version == SIFT_PREAGG_V2_SKETCH_VERSION);
-	const bool	with_packed = (version == SIFT_PREAGG_V2_PACKED_VERSION);
+	const bool	with_sketch = (version == SIFT_PREAGG_V2_SKETCH_VERSION || version == SIFT_PREAGG_SKETCH_VERSION);
+	const bool	with_packed = (version == SIFT_PREAGG_V2_PACKED_VERSION || version == SIFT_PREAGG_PACKED_VERSION);
 	const uint32 ng = 2;
 	const uint32 pf[3] = {0, 2, 3};
 	SiftPreaggSecHdr hdr = {
@@ -309,8 +309,8 @@ verify_decoded_part(const SiftPreaggPart *pp, uint16 expected_ver, bool with_ske
 static void
 test_legacy_version(uint16 version)
 {
-	const bool	with_sketch = (version == SIFT_PREAGG_V2_SKETCH_VERSION);
-	const bool	with_packed = (version == SIFT_PREAGG_V2_PACKED_VERSION);
+	const bool	with_sketch = (version == SIFT_PREAGG_V2_SKETCH_VERSION || version == SIFT_PREAGG_SKETCH_VERSION);
+	const bool	with_packed = (version == SIFT_PREAGG_V2_PACKED_VERSION || version == SIFT_PREAGG_PACKED_VERSION);
 	uint64		slen = 0;
 	uint8	   *sec = build_legacy_section(version, &slen);
 	SiftPart	part = make_part(2, 4);
@@ -697,8 +697,8 @@ verify_archived_fixture(const FixtureSpec *fs)
 static uint8 *
 build_rc8_legacy_section(uint16 version, uint64 *out_len)
 {
-	const bool	with_sketch = (version == SIFT_PREAGG_V2_SKETCH_VERSION);
-	const bool	with_packed = (version == SIFT_PREAGG_V2_PACKED_VERSION);
+	const bool	with_sketch = (version == SIFT_PREAGG_V2_SKETCH_VERSION || version == SIFT_PREAGG_SKETCH_VERSION);
+	const bool	with_packed = (version == SIFT_PREAGG_V2_PACKED_VERSION || version == SIFT_PREAGG_PACKED_VERSION);
 	const uint32 ng = 2;
 	const uint32 pf[3] = {0, 2, 3};
 	SiftPreaggSecHdr hdr = {
@@ -834,8 +834,8 @@ test_rc8_legacy_version(uint16 version)
 	SiftPart   *src[1] = {&part};
 	SiftGranuleDesc dir[2] = {{.data_len = 100000}, {.data_len = 100000}};
 	uint8	   *joined;
-	const uint16 expected_upgraded = version == SIFT_PREAGG_V2_PACKED_VERSION ? SIFT_PREAGG_PACKED_VERSION :
-		(version == SIFT_PREAGG_V2_SKETCH_VERSION ? SIFT_PREAGG_SKETCH_VERSION : SIFT_PREAGG_VERSION);
+	const uint16 expected_upgraded = (version == SIFT_PREAGG_V2_PACKED_VERSION || version == SIFT_PREAGG_PACKED_VERSION) ? SIFT_PREAGG_PACKED_VERSION :
+		((version == SIFT_PREAGG_V2_SKETCH_VERSION || version == SIFT_PREAGG_SKETCH_VERSION) ? SIFT_PREAGG_SKETCH_VERSION : SIFT_PREAGG_VERSION);
 
 	SIFT_CHECK(sift_preagg_wire_layout_buf(sec, slen) == SIFT_PAG_WIRE_LEGACY_RC8);
 	SIFT_CHECKF(sift_aux_check(&aux, SEC_PREAGG, sec, slen) == NULL,
@@ -986,6 +986,9 @@ main(int argc, char **argv)
 	test_rc8_legacy_version(SIFT_PREAGG_V2_VERSION);
 	test_rc8_legacy_version(SIFT_PREAGG_V2_SKETCH_VERSION);
 	test_rc8_legacy_version(SIFT_PREAGG_V2_PACKED_VERSION);
+	test_rc8_legacy_version(SIFT_PREAGG_VERSION);
+	test_rc8_legacy_version(SIFT_PREAGG_SKETCH_VERSION);
+	test_rc8_legacy_version(SIFT_PREAGG_PACKED_VERSION);
 	for (size_t i = 0; i < lengthof(archived_fixtures); i++)
 		verify_archived_fixture(&archived_fixtures[i]);
 	test_negative_guards();

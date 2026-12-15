@@ -393,7 +393,8 @@ map_layout_for(AggScan *s, const ColView *views, int group_leaf, int gran_n)
 		s->map_lay_n = 0;
 	}
 	for (int i = 0; i < s->map_lay_n; i++)
-		if (s->map_lay[i].group_leaf == group_leaf && s->map_lay[i].len_ptr == g->i)
+		if (s->map_lay[i].group_leaf == group_leaf && s->map_lay[i].len_ptr == g->i &&
+			s->map_lay[i].lay.n_parents >= (uint32) gran_n)
 			return &s->map_lay[i].lay;
 	if (s->map_lay_cx == NULL)
 		s->map_lay_cx = sift_mem_allocset_create(s->cx, "sift agg map layouts");

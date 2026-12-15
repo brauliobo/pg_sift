@@ -16,6 +16,7 @@
 #include "col/f2/preagg/v2_compact.h"
 #include "col/f2/preagg/v2_compat.h"
 #include "col/f2/preagg/v2_int.h"
+#include "col/f2/preagg/v2_soa.h"
 #include "core/sift.h"
 #include "core/span.h"
 
@@ -739,7 +740,18 @@ sift_lookup_raw_remap_granule(SiftPreaggBuild *out_pa,
 		sift_pag_layout_gran_wire_range(raw_cd, rpa->wire_layout, dir, g, &wfrom, &wto);
 		if (wfrom == wto)
 			continue;
-		if (rpa->wire_layout == SIFT_PAG_WIRE_COMPACT)
+		if (rpa->wire_layout == SIFT_PAG_WIRE_SOA)
+		{
+			bool		pruned_all = false;
+
+			if (!sift_preagg_soa_gran_unpack_projected(raw_cd, rcp->pa_sec + wfrom, wto - wfrom, NULL,
+													   &raw_cells, NULL, &raw_ncells, &pruned_all))
+			{
+				ok = false;
+				break;
+			}
+		}
+		else if (rpa->wire_layout == SIFT_PAG_WIRE_COMPACT)
 		{
 			if (!sift_preagg_gran_unpack(raw_cd, rcp->pa_sec + wfrom, wto - wfrom, &raw_cells, &raw_ncells))
 			{
