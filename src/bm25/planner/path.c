@@ -261,7 +261,7 @@ generic_query_sel(Oid indexoid, int nqueries)
 		const double bpt_scale = Max(0.5, Min(4.0, bpt / 2.0));
 		const double est_vocab = Max(16.0, 12.0 * sqrt(sum_dl) * bpt_scale);
 
-		sel = Max(0.01, Min(0.60, sqrt(avgdl / est_vocab) * 0.5));
+		sel = Max(0.08, Min(0.25, sqrt(avgdl / est_vocab) * 1.1));
 		for (int q = 1; q < nqueries; q++)
 			sel = Max(0.005, sel * sqrt(sel));
 	}

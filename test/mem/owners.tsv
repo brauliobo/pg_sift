@@ -1206,7 +1206,8 @@ agg/unnest/elem_quals.c	allocate loop	elem_native_step
 agg/unnest/elem_quals.c	loop	input_of_joins sift_agg_unnest_elem_clause_exec
 agg/unnest/exists.c	allocate	build_tests cand_of
 agg/unnest/exists.c	loop	seed_streams sift_agg_unnest_exists_paths stream_of sub_rel test_first
-agg/unnest/exists.c	loop*2	reuse_fixed_stream sift_agg_unnest_tests_beside
+agg/unnest/exists.c	loop*2	sift_agg_unnest_tests_beside
+agg/unnest/exists.c	loop*4	reuse_fixed_stream
 agg/unnest/exists_flags.c	loop	truth_of truth_under
 agg/unnest/exists_lookup.c	loop	outer_exec_param
 agg/unnest/jsonb.c	loop	array_column leaf_type present_column sift_agg_each_kind_slot sift_agg_leaf_oid sift_agg_unnest_month_key sift_agg_unnest_rte_function
@@ -3799,16 +3800,16 @@ col/f2/cube/build.c	allocate	key_ensure_l1_excl
 col/f2/cube/build.c	allocate loop	sift_scope_dict_map
 col/f2/cube/build.c	allocate loop*2	sift_scope_build_begin
 col/f2/cube/build.c	allocate*2	member_note node_append
-col/f2/cube/build.c	allocate*2 loop*14	granule_cut
+col/f2/cube/build.c	allocate*2 loop*15	granule_cut
 col/f2/cube/build.c	loop	key_takes member_rows part_gen_of sift_scope_build_pass2 sift_scope_build_pass_list sift_scope_build_seed_dict sift_scope_build_seed_strs tail_offer
 col/f2/cube/build.c	loop*2	granule_whole offer_run_topk
 col/f2/cube/build_end.c	allocate	emit_key_nodes_coalesced_stream sift_sbld_emit
 col/f2/cube/build_end.c	allocate loop	decode_end_block
 col/f2/cube/build_end.c	callback	sift_scope_build_reset_cb sift_scope_build_run_reset_cb
 col/f2/cube/build_end.c	loop	coalesce_end_run decode_l1_refs end_next_key sift_sbld_l2_from_nodes
-col/f2/cube/build_run.c	allocate	sift_sbld_raw_open
+col/f2/cube/build_run.c	allocate	sift_sbld_member_put sift_sbld_raw_open
 col/f2/cube/build_run.c	allocate loop*2	sift_sbld_member_sort
-col/f2/cube/build_run.c	allocate*2	sift_sbld_member_put sift_sbld_run_put
+col/f2/cube/build_run.c	allocate*2	sift_sbld_run_put
 col/f2/cube/build_run.c	allocate*2 loop	sift_sbld_key_new
 col/f2/cube/build_run.c	allocate*2 loop*2	run_write
 col/f2/cube/build_run.c	allocate*3	keys_grow sift_sbld_run_begin
@@ -3911,7 +3912,7 @@ col/f2/cube/evict.c	allocate loop*3	sift_sbld_fold_members
 col/f2/cube/evict.c	allocate*2 loop*2 write*2	spill_l2_months
 col/f2/cube/evict.c	allocate*2 loop*3	sift_sbld_fold_gran_cube
 col/f2/cube/evict.c	allocate*3 loop*2 read*3	unspill_months
-col/f2/cube/evict.c	loop	fit_l2 fold_months_leaves sift_sbld_cut_excl_l1_meas sift_sbld_free_member_folds
+col/f2/cube/evict.c	loop	fit_l2 fold_months_leaves sift_sbld_cut_excl_l1_meas
 col/f2/cube/evict.c	loop*2	ring_bytes sift_sbld_cut_excl_rows
 col/f2/cube/evict.c	loop*3	sift_sbld_evict_if_over
 col/f2/cube/evict.c	loop*4	sift_sbld_l1_materialize
@@ -4768,7 +4769,7 @@ col/f2/rel_ops.c	allocate	schema_hash_defer
 col/f2/rel_ops.c	allocate loop	hash_named_before
 col/f2/rel_ops.c	callback	sift_f2_alter_check sift_f2_init_rel sift_f2_max_leaves sift_f2_rekey_layout sift_f2_stored_layout sift_f2_take_leaves
 col/f2/rowbuf/cluster.c	allocate loop*2	cluster_internal
-col/f2/rowbuf/cluster.c	allocate*2 loop*5	try_morton_cluster
+col/f2/rowbuf/cluster.c	allocate*2 loop*6	try_morton_cluster
 col/f2/rowbuf/cluster.c	allocate*3 loop*2	curve_positions
 col/f2/rowbuf/cluster.c	allocate*3 loop*4	morton_positions
 col/f2/rowbuf/cluster.c	allocate*4 loop*4	sift_granule_key_range

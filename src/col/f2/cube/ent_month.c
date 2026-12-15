@@ -213,6 +213,8 @@ em_slot_add_cube(SiftEntityMonthAcc *a, char *slot, const SiftScopeCubeAcc *src,
 		if (o->zflags & SIFT_SLA_SKIP)
 		{
 			h->skip_mask |= UINT32_C(1) << m;
+			if ((sh->float_meas >> m) & 1)
+				el[m].sum_f += o->sum_f;
 			continue;
 		}
 		dst_has = h->row_count > el[m].nnull;

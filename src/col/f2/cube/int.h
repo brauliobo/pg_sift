@@ -127,6 +127,8 @@ sift_scube_leaf_merge(const SiftScopeShape *s, uint32 m, SiftScopeLeafAgg *l, ui
 	if (o->zflags & SIFT_SLA_SKIP)
 	{
 		l->zflags |= SIFT_SLA_SKIP;
+		if ((s->float_meas >> m) & 1)
+			l->sum_f += o->sum_f;
 		return;
 	}
 	sift_ext_merge(s, m, dst_has, src_has, &l->min, &l->max, &l->min_cnt, &l->max_cnt,

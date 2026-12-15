@@ -47,15 +47,15 @@ sift_maint_standby_info(uint64 *lag_bytes, XLogRecPtr *replay_floor)
 		SpinLockRelease(&w->mutex);
 		if (!streams)
 			continue;
+		any = true;
+		if (lag_bytes == NULL && replay_floor == NULL)
+			return true;
 		/* Receive-only streams report write/flush without replay and cannot serve standby queries. */
 		if (XLogRecPtrIsInvalid(apply) && !XLogRecPtrIsInvalid(received))
 			continue;
-		any = true;
 		floor = Min(floor, apply);
 		if (lag_bytes != NULL && !XLogRecPtrIsInvalid(apply) && apply < insert)
 			*lag_bytes = Max(*lag_bytes, insert - apply);
-		else if (lag_bytes == NULL && replay_floor == NULL)
-			return true;
 	}
 	if (replay_floor != NULL)
 		*replay_floor = floor;

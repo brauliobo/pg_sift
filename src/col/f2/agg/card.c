@@ -230,11 +230,12 @@ choose_parts(Relation index, const SiftF2Store *store, const SiftPlanSnapshot *p
 	}
 	for (int k = 0; read_stats && k < n; k++)
 	{
-		uint64		len;
+		uint64		len,
+					mlen;
 		void	   *blob = sift_part_read_section(index, out[k].part, SEC_COL_STATS, &len);
-		void	   *mblob = sift_part_read_section(index, out[k].part, SEC_MERGEABLE_STATS, &len);
+		void	   *mblob = sift_part_read_section(index, out[k].part, SEC_MERGEABLE_STATS, &mlen);
 		out[k].has_cs = blob != NULL && sift_col_stats_open(blob, len, out[k].part->hdr.ncols, out[k].ng, &out[k].cs) == NULL;
-		out[k].has_ms = mblob != NULL && sift_mstats_open(mblob, len, out[k].part->hdr.ncols, out[k].ng, &out[k].ms) == NULL;
+		out[k].has_ms = mblob != NULL && sift_mstats_open(mblob, mlen, out[k].part->hdr.ncols, out[k].ng, &out[k].ms) == NULL;
 		out[k].exc = sift_part_read_section(index, out[k].part, SEC_VARIANT_EXC, &len);
 		out[k].nexc = out[k].exc != NULL ? len / sizeof(SiftVariantExcSummary) : 0;
 	}

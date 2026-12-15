@@ -334,7 +334,7 @@ sift_f2s_member_owned(const SiftF2ScopeParts *p, int64 member)
 }
 
 bool
-sift_f2s_members_any_owned(const SiftF2ScopeParts *p, const int64 *member, const uint8 *member_null, uint32 n)
+sift_f2s_members_any_owned(const SiftF2ScopeParts *p, const int64 *member, const uint8 *member_null, uint32 n, SiftScopeRows *r)
 {
 	bool		have = false;
 	int64		prev = 0;
@@ -344,6 +344,9 @@ sift_f2s_members_any_owned(const SiftF2ScopeParts *p, const int64 *member, const
 	for (uint32 i = 0; i < n; i++)
 	{
 		int64		m;
+		SiftScopeOwners it,
+					orig;
+		uint32		ord;
 
 		if (member_null != NULL && member_null[i])
 			continue;
@@ -352,8 +355,19 @@ sift_f2s_members_any_owned(const SiftF2ScopeParts *p, const int64 *member, const
 			continue;
 		have = true;
 		prev = m;
-		if (sift_f2s_member_owned(p, m))
+		orig = it = sift_spm_owners(p->pm, m);
+		if (it.pos < it.end &&
+			((p->pm->probe == NULL || p->pm->scope_keys == NULL) || sift_spm_next(&it, &ord)))
+		{
+			if (r != NULL)
+			{
+				r->first_owned_row = i;
+				r->has_first_owners = true;
+				r->first_owners_pos = orig.pos;
+				r->first_owners_end = orig.end;
+			}
 			return true;
+		}
 	}
 	return false;
 }

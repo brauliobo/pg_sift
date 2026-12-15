@@ -849,7 +849,7 @@ hybrid_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	if (st->dir == SIFT_HYB_COL_TO_BM25)
 	{
 		ExplainPropertyBool("Candidate Point Lookup", s->point, es);
-		ExplainPropertyBool("Empty Candidate Set", s->empty, es);
+		ExplainPropertyBool("Empty Candidate Set", s->empty || st->empty, es);
 		ExplainPropertyInteger("Heap Rechecks", NULL, s->heap_verifies, es);
 		ExplainPropertyInteger("Lossy Candidate Rechecks", NULL, s->lossy_rechecks, es);
 	}

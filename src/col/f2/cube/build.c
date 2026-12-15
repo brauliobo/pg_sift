@@ -647,7 +647,7 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 {
 	SiftScopeRows rows;
 	const SiftScopeDictMap *map = NULL;
-	SiftMemberships mset = {.cx = b->gran_cx, .head = UINT64_MAX};
+	SiftMemberships mset = {.cx = b->gran_cx, .head = UINT64_MAX, .no_uid = b->budget < 512 * 1024};
 	SiftMemberFold *folds = NULL;
 	uint32	   *sel = NULL;
 	uint32	   *seen = NULL;
@@ -682,7 +682,7 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 	b->stats.row_decodes++;
 	if (sift_sbld_mpost_want(b, gidx) && !(b->spec.flags & SIFT_SMETA_CLUSTERED_PP) && !(h->member.has_min_max && h->member.nnull == 0 && h->member.min == h->member.max))
 		sift_mpost_note_rows(&b->mpost, b->cur_part_id, gidx, rows.member, rows.member_null, rows.n, h);
-	for (uint32 r = 0; r < rows.n;)
+	for (uint32 r = !want_em && rows.has_first_owners ? rows.first_owned_row : 0; r < rows.n;)
 	{
 		int64		m;
 		bool		excl = rows.excluded != NULL && rows.excluded[r];
@@ -711,20 +711,23 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 		if (want_em && sift_sbld_em_in_shard(b, m))
 			for (uint32 j = start; j < start + len; j++)
 				sift_em_add_row_map(b->em, m, &rows, j, map, excl ? 1 : 0);
-		owners = sift_spm_owners(b->pm, m);
+		owners = rows.has_first_owners && start == rows.first_owned_row
+			? (SiftScopeOwners) {b->pm, rows.first_owners_pos, rows.first_owners_end} : sift_spm_owners(b->pm, m);
 		while (sift_spm_next(&owners, &ord))
-		{
 			if (ord != skip_ord && key_takes(b, ord, gidx))
 			{
-				if (run_idx == UINT32_MAX)
-					run_idx = sift_sbld_run_put(&mset, start, len, sift_sbld_run_uid(&mset, m), excl);
-				sift_sbld_member_put(&mset, ord, run_idx, excl);
-				if (first_ord == UINT32_MAX)
-					first_ord = ord;
-				else if (ord != first_ord)
-					one_key = false;
+				if (mset.no_uid)
+					for (uint32 j = start; j < start + len; j++)
+						sift_sbld_member_put(&mset, ord, j, excl);
+				else
+				{
+					if (run_idx == UINT32_MAX)
+						run_idx = sift_sbld_run_put(&mset, start, len, sift_sbld_run_uid(&mset, m), excl);
+					sift_sbld_member_put(&mset, ord, run_idx, excl);
+				}
+				if (first_ord == UINT32_MAX) first_ord = ord;
+				else if (ord != first_ord) one_key = false;
 			}
-		}
 		r += len;
 	}
 	if (mset.total == 0)
@@ -738,9 +741,8 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 #endif
 	sel = mset.items != NULL ? (uint32 *) mset.items : MemoryContextAlloc(b->gran_cx, sizeof(uint32) * SIFT_GRANULE_ROWS);
 	b->gran_peak = Max(b->gran_peak, Max(mset.peak, MemoryContextMemAllocated(b->gran_cx, true)) + sizeof(mset));
-	fold_members = mset.nuniq > 0 && (uint64) mset.nuniq <= 64 &&
-		rows.n >= mset.nuniq * 2 &&
-		(Size) mset.nuniq * 65536 <= b->budget / 4;
+	fold_members = mset.nuniq > 0 && (uint64) mset.nuniq <= 64 && rows.n >= mset.nuniq * 2 &&
+		b->budget >= 512 * 1024 && (Size) mset.nuniq * 65536 <= b->budget / 4;
 	if (fold_members)
 	{
 		folds = sift_sbld_fold_members(b, &rows, map, mset.runs, mset.nruns, mset.nuniq);
@@ -748,13 +750,10 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 	}
 	while (mset.head != UINT64_MAX)
 	{
-		uint32		ord = mset.head >> 32;
+		uint32		ord = mset.head >> 32, slice = SIFT_SCOPE_PURE_GRANULE, nkey_inc = 0;
 		KeyAcc	   *k;
 		SiftScopeCubeAcc thin;
-		uint32		slice = SIFT_SCOPE_PURE_GRANULE;
-		bool		stored,
-					independent;
-		uint32		nkey_inc = 0;
+		bool		stored, independent;
 
 		sift_sbld_cut_if_full(b);
 		k = sift_sbld_key_acc(b, ord);
@@ -769,7 +768,10 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 
 				key_ensure_l1_excl(b, k);
 				for (uint32 i = 0; i < nruns; i++)
-					cut_apply_excl_run(b, k, &rows, map, gidx, &mset.runs[sel[i]], folds, seen, gen, dual);
+				{
+					SiftMemberRun tmp = {(uint16) sel[i], 1, 1, UINT16_MAX};
+					cut_apply_excl_run(b, k, &rows, map, gidx, mset.runs != NULL ? &mset.runs[sel[i]] : &tmp, folds, seen, gen, dual);
+				}
 			}
 		}
 		if (mset.head >> 32 != ord)
@@ -782,7 +784,7 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 		uint32		gen = fold_members ? ++seen_gen : 0;
 
 		for (uint32 i = 0; i < nruns; i++)
-			nkey_inc += mset.runs[sel[i]].len;
+			nkey_inc += mset.runs != NULL ? mset.runs[sel[i]].len : 1;
 		stored = (b->spec.store_l0 && (one_key || nkey_inc == h->nrows)) ||
 			mset.head >> 32 == ord ||
 			(nkey_inc != h->nrows && nkey_inc >= sift_scope_min_slice_rows(h->nrows));
@@ -794,8 +796,8 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 		{
 			for (uint32 i = 0; i < nruns; i++)
 			{
-				const SiftMemberRun *rn = &mset.runs[sel[i]];
-
+				SiftMemberRun tmp = {(uint16) sel[i], 1, 0, UINT16_MAX};
+				const SiftMemberRun *rn = mset.runs != NULL ? &mset.runs[sel[i]] : &tmp;
 				if (fold_members)
 				{
 					if (seen[rn->uid] != gen)
@@ -825,7 +827,7 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 				break;
 			nruns = member_rows(&mset, sel);
 			for (uint32 i = 0; i < nruns; i++)
-				nkey_inc += mset.runs[sel[i]].len;
+				nkey_inc += mset.runs != NULL ? mset.runs[sel[i]].len : 1;
 		}
 		if (stored)
 			slice = store_slice(b, gidx, &thin);
@@ -840,10 +842,8 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 	if (folds != NULL)
 		sift_sbld_free_member_folds(folds, mset.nuniq);
 	pfree(sel);
-	if (mset.runs != NULL)
-		pfree(mset.runs);
-	if (mset.file != NULL)
-		BufFileClose(mset.file);
+	if (mset.runs != NULL) pfree(mset.runs);
+	if (mset.file != NULL) BufFileClose(mset.file);
 	return true;
 }
 

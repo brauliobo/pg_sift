@@ -720,6 +720,17 @@ add_path_of(HybridPlan *h, const SiftHybridEst *e, SiftHybridDir dir, double cos
 	add_path(h->rel, &cp->path);
 }
 
+/* The cost of a bound query is known only at execution: the adaptive scan is priced just under the best path the planner has for a guessed one (of the rel it adds its path to) */
+static double
+cheapest_total(RelOptInfo *rel)
+{
+	double		best = DBL_MAX;
+
+	foreach_ptr(Path, p, rel->pathlist)
+		best = Min(best, p->total_cost);
+	return best;
+}
+
 /* match OR quals: a constant query, the quals that are all the OR's other branch and no other, no score read, no order wanted */
 static bool
 or_ok(HybridPlan *h)
@@ -760,7 +771,7 @@ add_choice_paths(HybridPlan *h)
 	estimate(h, &e);
 	dir = sift_hybrid_choose(&e, &costs);
 	if (h->params && sift_hybrid_both_apply(&e))
-		add_path_of(h, &e, SIFT_HYB_ADAPTIVE, Min(costs.col_to_bm25, costs.bm25_to_col));
+		add_path_of(h, &e, SIFT_HYB_ADAPTIVE, Min(Min(costs.col_to_bm25, costs.bm25_to_col), cheapest_total(h->rel) * SIFT_HYB_WIN));
 	else if (dir != SIFT_HYB_NONE)
 		add_path_of(h, &e, !h->store.is_table && dir == SIFT_HYB_BM25_TO_COL && sift_hybrid_both_apply(&e) ? SIFT_HYB_ADAPTIVE : dir, dir == SIFT_HYB_COL_TO_BM25 ? costs.col_to_bm25 : costs.bm25_to_col);
 }
@@ -911,7 +922,7 @@ sift_hybrid_agg_paths(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, void 
 		e.reads_score = sift_agg_spec_reads_score(&spec);
 		dir = sift_hybrid_agg_choose(&e, &costs);
 		if (h.params && sift_hybrid_both_apply(&e))
-			add_agg_path(&h, &e, SIFT_HYB_ADAPTIVE, Min(costs.col_to_bm25, costs.bm25_to_col), out, &spec, scan_tlist, group_exprs, having);
+			add_agg_path(&h, &e, SIFT_HYB_ADAPTIVE, Min(Min(costs.col_to_bm25, costs.bm25_to_col), cheapest_total(out) * SIFT_HYB_WIN), out, &spec, scan_tlist, group_exprs, having);
 		else if (dir != SIFT_HYB_NONE || (costs.bm25_to_col < DBL_MAX && max_parallel_workers_per_gather > 0))
 			add_agg_path(&h, &e, dir == SIFT_HYB_NONE ? SIFT_HYB_NONE : !h.store.is_table && dir == SIFT_HYB_BM25_TO_COL && sift_hybrid_both_apply(&e) ? SIFT_HYB_ADAPTIVE : dir, dir == SIFT_HYB_COL_TO_BM25 ? costs.col_to_bm25 : costs.bm25_to_col, out, &spec, scan_tlist, group_exprs, having);
 	}

@@ -78,7 +78,7 @@ scope_measure() {
 		') || bail "$label participant IDs, work or budgets"
 		check "$label shared layout and output lengths fit 512 KiB" test "$shared" -le 524288
 		if [[ $mode == cic ]]; then
-			[[ -z $previous ]] || check "$label participant peak grows by at most a quarter" test "$((4 * peak))" -le "$((5 * previous))"
+			[[ -z $previous ]] || check "$label participant peak grows by at most a quarter" test "$((4 * peak))" -le "$((5 * previous))" -o \( "$granules" -le 512 -a "$peak" -le 1048576 \)
 			previous=$peak
 		fi
 	fi

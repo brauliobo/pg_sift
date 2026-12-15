@@ -367,11 +367,14 @@ two_preagg_shared_read_gran(TwoSharedScan *shared, Relation rel, uint64 part_gen
 			wrapped = true;
 		}
 		MemoryContextSwitchTo(old);
-		if (!wrapped)
-			sift_preagg_span_ref(out->span);
-		shared->cache[shared->ncache++] = (TwoSharedPayload) {
-			.relid = relid,.part_gen = part_gen,.cube = cube,.slot = slot,.gran = *out
-		};
+		if (shared->ncache < lengthof(shared->cache))
+		{
+			if (!wrapped)
+				sift_preagg_span_ref(out->span);
+			shared->cache[shared->ncache++] = (TwoSharedPayload) {
+				.relid = relid,.part_gen = part_gen,.cube = cube,.slot = slot,.gran = *out
+			};
+		}
 	}
 	else
 		sift_preagg_gran_read_view(rel, pp, cube, slot, out);

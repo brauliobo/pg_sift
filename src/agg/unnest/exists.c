@@ -567,6 +567,24 @@ reuse_fixed_stream(const SiftAggTestStreams *st, const SiftAggElemRte *one, Sift
 			return false;
 		b->map[c] = found;
 	}
+	for (int j = 0; j < list_length(own->names); j++)
+	{
+		const Oid	otyp = list_nth_oid(own->types, j);
+		const char *oname = strVal(list_nth(own->names, j));
+		bool		covered = false;
+
+		if (otyp == TEXTOID || otyp == JSONBOID)
+			continue;
+		for (int c = 0; c < list_length(one->names); c++)
+			if (strcmp(oname, strVal(list_nth(one->names, c))) == 0 &&
+				list_nth_oid(one->types, c) == otyp)
+			{
+				covered = true;
+				break;
+			}
+		if (!covered)
+			return false;
+	}
 	b->test.stream = 0;
 	return true;
 }

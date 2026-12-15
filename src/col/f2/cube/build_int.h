@@ -24,8 +24,7 @@ typedef struct SiftMemberRun
 	uint16		start;			/* first row ordinal in granule */
 	uint16		len;			/* contiguous row count */
 	uint16		excl;			/* 0 = included, 1 = excluded */
-	uint16		pad;
-	uint32		uid;			/* compact distinct-member id (0..nuniq-1) */
+	uint16		uid;			/* compact distinct-member id (0..63), or UINT16_MAX */
 } SiftMemberRun;
 
 typedef struct SiftMemberFold
@@ -45,8 +44,9 @@ typedef struct SiftMemberFold
 
 typedef struct SiftMembership
 {
-	uint32		ord;			/* owner key ordinal */
-	uint32		run_idx;		/* index into SiftMemberships.runs (bit 31: 1 = included, 0 = excluded) */
+	uint16		hi;				/* owner key ordinal >> 16 */
+	uint16		lo;				/* owner key ordinal & 0xffff */
+	uint16		run;			/* index into SiftMemberships.runs (bit 15: 1 = included, 0 = excluded) */
 } SiftMembership;
 
 typedef struct SiftMemberships
@@ -67,6 +67,7 @@ typedef struct SiftMemberships
 	uint64		head;			/* (ord << 32) | (inc << 31) | run_idx, or UINT64_MAX */
 	Size		peak;
 	bool		sorted;			/* items[] naturally non-decreasing so qsort is skipped */
+	bool		no_uid;			/* skip distinct-member tracking when folding is disabled */
 	uint64		last_key;
 } SiftMemberships;
 

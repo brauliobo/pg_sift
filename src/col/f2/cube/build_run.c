@@ -26,7 +26,11 @@ StaticAssertDecl(SIFT_GRANULE_ROWS <= (1U << 15), "granule rows fit in 16-bit ru
 static inline uint64
 membership_key(const SiftMembership *item)
 {
-	return ((uint64) item->ord << 32) | (uint64) item->run_idx;
+	const uint32 ord = ((uint32) item->hi << 16) | item->lo;
+	const uint32 inc = (item->run & (1U << 15)) ? MEMBER_INCLUDED : 0;
+	const uint32 run_idx = item->run & ((1U << 15) - 1);
+
+	return ((uint64) ord << 32) | (uint64) (inc | run_idx);
 }
 
 static int
@@ -98,11 +102,20 @@ sift_sbld_run_uid(SiftMemberships *m, int64 member)
 	bool		found = false;
 	MemberIdEntry *me;
 
+	if (m->no_uid || m->nuniq > 64)
+		return UINT16_MAX;
 	if (m->mtab == NULL)
 		m->mtab = member_id_tab_create(m->cx, 32, NULL);
 	me = member_id_tab_insert((struct member_id_tab_hash *) m->mtab, member, &found);
 	if (!found)
+	{
+		if (m->nuniq == 64)
+		{
+			m->nuniq = 65;
+			return UINT16_MAX;
+		}
 		me->uid = m->nuniq++;
+	}
 	return me->uid;
 }
 
@@ -118,7 +131,7 @@ sift_sbld_run_put(SiftMemberships *m, uint32 start, uint32 len, uint32 uid, bool
 			: repalloc(m->runs, ncap * sizeof(*m->runs));
 		m->capruns = ncap;
 	}
-	m->runs[m->nruns] = (SiftMemberRun) {(uint16) start, (uint16) len, (uint16) (excluded ? 1 : 0), 0, uid};
+	m->runs[m->nruns] = (SiftMemberRun) {(uint16) start, (uint16) len, (uint16) (excluded ? 1 : 0), (uint16) uid};
 	return m->nruns++;
 }
 
@@ -131,31 +144,19 @@ sift_sbld_member_put(SiftMemberships *m, uint32 ord, uint32 run_idx, bool exclud
 	sift_phase_visit(sift_resource_id(scope_cube_cut, sbld_member_put_visits, count));
 	if (m->total == 0)
 	{
-		uint32		ncap = Min(MEMBER_RUN, 4096U);
-
-		m->items = MemoryContextAlloc(m->cx, ncap * sizeof(*m->items));
-		m->cap = ncap;
+		m->items = MemoryContextAlloc(m->cx, MEMBER_RUN * sizeof(*m->items));
+		m->cap = MEMBER_RUN;
 		m->sorted = true;
 		m->last_key = 0;
 	}
 	else if (m->n == m->cap)
-	{
-		if (m->cap < MEMBER_RUN)
-		{
-			uint32		ncap = Min(m->cap * 2, MEMBER_RUN);
-
-			m->items = repalloc(m->items, ncap * sizeof(*m->items));
-			m->cap = ncap;
-		}
-		else
-			member_write(m);
-	}
+		member_write(m);
 	if (m->n > 0 && key < m->last_key)
 		m->sorted = false;
 	m->last_key = key;
-	m->items[m->n++] = (SiftMembership) {ord, tagged};
+	m->items[m->n++] = (SiftMembership) {(uint16) (ord >> 16), (uint16) ord, (uint16) (run_idx | (excluded ? 0 : (1U << 15)))};
 	m->total++;
-	m->row_total += m->runs[run_idx].len;
+	m->row_total += m->runs != NULL ? m->runs[run_idx].len : 1;
 }
 
 static uint64

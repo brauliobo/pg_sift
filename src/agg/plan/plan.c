@@ -756,7 +756,8 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	}
 	if (postgres && (p->spec.nparts != 0 || p->text != NULL))
 		return;
-	if (!sift_agg_gen_fits(&p->spec, groups))
+	held = Min(groups, estimate_num_groups(p->root, group_exprs, input_rows, NULL, NULL) * Max(p->spec.nsets, 1));
+	if (!sift_agg_gen_fits(&p->spec, held))
 	{
 		sift_agg_arm_refused_rows("single", AGG_REFUSE_AGGREGATE, "the states of a generic aggregate for the groups pass the hash memory limit", p->rel->tuples);
 		return;
@@ -781,7 +782,6 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	passes_extra = sift_agg_star_pass_cost(p->spec.ext, child_paths, cp->path.total_cost, &passes);
 	if (passes_extra < 0)
 		return;
-	held = Min(groups, estimate_num_groups(p->root, group_exprs, input_rows, NULL, NULL) * Max(p->spec.nsets, 1));
 	spill = sift_agg_group_spill_cost(&p->spec, held, agg_rows, &need);
 	cp->path.startup_cost += extra_startup + passes_extra + spill;
 	cp->path.total_cost += extra_total + passes_extra + spill;

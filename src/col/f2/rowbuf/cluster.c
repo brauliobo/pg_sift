@@ -800,6 +800,13 @@ try_morton_cluster(SiftRowBuf *rb, const SiftPartSpec *spec, const SiftCellKind 
 	}
 	max_rank = mp.ncols == 3 ? SIFT_CLUSTER_MORTON3_MAX : UINT32_MAX;
 	mp.morton = morton_positions(rb, mp.cols, mp.ncols, max_rank, &ranks);
+	for (int k = 0; k < mp.ncols; k++)
+		if (measure_pruning(rb, &mp.cols[k], 1, ranks + (Size) k * rb->n, max_rank, NULL, g0) <= 0.15)
+		{
+			pfree(ranks);
+			pfree((void *) mp.morton);
+			return 0;
+		}
 	mperm = palloc(rb->n * sizeof(int));	/* check-memory: allow a permutation of the rows of a buffer the caller already holds */
 	for (int r = 0; r < rb->n; r++)
 		mperm[r] = r;

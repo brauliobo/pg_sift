@@ -449,10 +449,6 @@ sift_fsm_quarantine_peek(Relation rel)
 	p.horizon = sift_horizon(rel);
 	p.vacuum_reading = sift_horizon_vacuum_reading(rel);
 	p.feedback_horizon = sift_standby_feedback_horizon();
-	{
-		FullTransactionId raw_standby = sift_maint_standby_streams() ? sift_standby_safe_horizon(rel, false) : InvalidFullTransactionId;
-
-		p.standby_horizon = sift_fsm_quarantine_lag(rel, p.blocks, raw_standby);
-	}
+	p.standby_horizon = sift_maint_standby_streams() ? sift_standby_safe_horizon(rel, false) : InvalidFullTransactionId;
 	return p;
 }

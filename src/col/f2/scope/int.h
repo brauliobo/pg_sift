@@ -453,7 +453,7 @@ typedef struct SiftF2sGranView
 } SiftF2sGranView;
 extern bool sift_f2s_em_needed(const SiftF2ScopeParts *p);
 extern bool sift_f2s_member_owned(const SiftF2ScopeParts *p, int64 member);
-extern bool sift_f2s_members_any_owned(const SiftF2ScopeParts *p, const int64 *member, const uint8 *member_null, uint32 n);
+extern bool sift_f2s_members_any_owned(const SiftF2ScopeParts *p, const int64 *member, const uint8 *member_null, uint32 n, SiftScopeRows *r);
 extern void sift_f2s_view_open(SiftF2sGranView *gv, SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g,
 							   bool *want, bool batch, bool member_first, int member_phys, int excl_phys);
 extern void sift_f2s_view_project_member(SiftF2sGranView *gv, int member_phys);

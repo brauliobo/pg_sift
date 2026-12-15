@@ -29,7 +29,6 @@
 #include "col/f2/meta.h"
 #include "col/f2/point_dir.h"
 #include "col/f2/cost_model.h"
-#include "col/f2/agg/bridge.h"
 #include "core/bounds.h"
 #include "core/limits.h"
 #include "col/f2/scan/ord_stream.h"
@@ -387,105 +386,28 @@ sift_f2_amcostestimate(PlannerInfo *root, IndexPath *path, double loop_count, Co
 	const SiftShmIndexMeta meta = sift_f2_manifest_meta_plan(rel);
 	const SiftColRel *r = sift_col_plan_rel(rel);
 	const SiftF2Rel *f = sift_f2_rel(rel);
-	const RangeTblEntry *rte = planner_rt_fetch(index->rel->relid, root);
-	const bool	secured = rte->securityQuals != NIL || rte->security_barrier;
-	const SiftCardStatsView *view = secured || sift_backend_cache_kb == 0 ? NULL : sift_f2_agg_card_view(index->indexoid, false);
-	double		rows = view != NULL && view->total_live_rows > 0 ? (double) view->total_live_rows : Max((double) meta.total_rows - (double) meta.total_dead, 1.0);
+	double		rows = Max((double) meta.total_rows - (double) meta.total_dead, 1.0);
 	const double f_time = time_selectivity(root, path, r, f);
 	double		f_mark = f->nkey > 0 ? prefix_selectivity(root, path, r->schema, f->key_cols, f->nkey) : 1.0;
 	const bool	index_only = path->path.pathtype == T_IndexOnlyScan;
 	const int	lookups = rows >= SIFT_POINT_MIN_ROWS ? point_lookups(root, path, f->nkey > 0 ? r->schema->cols[f->key_cols[0]].attno - 1 : -1) : 0;
 	double		lead;
-	Selectivity eff_sel = sel;
 	SiftScanCostIn in = {.seq_page_cost = seq_page_cost,.random_page_cost = random_page_cost,.shared_buffers = (double) NBuffers,
 		.cpu_operator_cost = cpu_operator_cost,.cpu_index_tuple_cost = cpu_index_tuple_cost,.block_size = BLCKSZ,.total_rows = rows,
-		.total_bytes = view != NULL && view->total_bytes > 0 ? (double) view->total_bytes : Max((double) meta.total_bytes, 1.0),
-		.total_granules = view != NULL && view->total_granules > 0 ? (double) view->total_granules : Max(ceil(rows / SIFT_COST_GRANULE_ROWS), 1.0),
-		.sel = sel,.io_reuse = 1.0,.index_only = index_only};
+		.total_bytes = Max((double) meta.total_bytes, 1.0),.total_granules = Max(ceil(rows / SIFT_COST_GRANULE_ROWS), 1.0),.sel = sel,.io_reuse = 1.0,.index_only = index_only};
 	SiftScanCost c;
-	const double nparts = view != NULL && view->nfiles > 0 ? (double) view->nfiles : (double) cost_part_count(rel, meta.manifest_version);
+	const double nparts = (double) cost_part_count(rel, meta.manifest_version);
 
 	sift_phase_visit(sift_resource_id(core_cache_point, amcostestimate_visits, count));
 	in.parts_surv = Max(1.0, ceil(nparts * f_time));
 	if (f->nkey > 0)
 		f_mark = scattered_in_mark(root, path, r->schema, f->key_cols[0], f_mark, in.parts_surv, in.total_granules);
-	if (view != NULL && view->total_live_rows > 0 && path->indexclauses != NIL)
-	{
-		List	   *iclauses = NIL;
-		SiftAggCardQuery cq;
-		SiftCardEst est;
-
-		foreach_node(IndexClause, ic, path->indexclauses)
-			iclauses = lappend(iclauses, ic->rinfo);
-		sift_agg_card_query(iclauses, index->rel->relid, index, &cq);
-		if (cq.q.npreds > 0)
-		{
-			double		f_zone;
-			double		part_rows_surv = 0.0;
-
-			sift_card_estimate(view, &cq.q, &est);
-			f_zone = est.g_total > 0.0 ? Min(Max(est.g_eff / est.g_total, 1.0 / in.total_granules), 1.0) : 1.0;
-			if (est.confidence >= SIFT_AGG_CARD_TRUST)
-			{
-				double		rest_sel = cq.rest != NIL ? clauselist_selectivity(root, cq.rest, index->rel->relid, JOIN_INNER, NULL) : 1.0;
-
-				eff_sel = Min(Max(est.selectivity * rest_sel, 1.0 / rows), 1.0);
-				in.sel = eff_sel;
-			}
-			if (view->nparts > 0)
-			{
-				double		surv_parts = 0.0;
-
-				for (uint32 p = 0; p < view->nparts; p++)
-					if (view->parts[p].rows > 0)
-					{
-						part_rows_surv += (double) view->parts[p].rows;
-						surv_parts += 1.0;
-					}
-				if (surv_parts > 0.0)
-					in.parts_surv = Max(1.0, ceil(Min(nparts, surv_parts) * Min(f_time, f_zone)));
-			}
-			else
-				part_rows_surv = rows * Min(f_time, f_zone);
-			in.f_prune = Min(sift_f_prune(Min(part_rows_surv, rows), rows, f_mark, in.total_granules), f_zone);
-		}
-		else
-			in.f_prune = sift_f_prune(rows * in.parts_surv / Max(nparts, 1), rows, f_mark, in.total_granules);
-		list_free(iclauses);
-	}
-	else
-		in.f_prune = sift_f_prune(rows * in.parts_surv / Max(nparts, 1), rows, f_mark, in.total_granules);
+	in.f_prune = sift_f_prune(rows * in.parts_surv / Max(nparts, 1), rows, f_mark, in.total_granules);
 	const int	n_filt = filter_columns(root, path, &lead, &in.filt_ops, &lists);
 	in.n_rest = returned_columns(path);
-	if (view != NULL && view->ncols > 0)
-	{
-		double		tot_b = 0.0,
-					filt_b = 0.0,
-					rest_b = 0.0;
-
-		for (uint32 i = 0; i < view->ncols; i++)
-			tot_b += Max(view->cols[i].avg_comp_bytes_row, 1.0);
-		for (int col = 0; col < index->ncolumns; col++)
-		{
-			int			leaf = sift_agg_card_leaf(index, col);
-			double		cb = (leaf >= 0 && (uint32) leaf < view->ncols) ? Max(view->cols[leaf].avg_comp_bytes_row, 1.0) : 1.0;
-
-			if (clauses_on(path, col) != NIL)
-				filt_b += cb;
-		}
-		if (in.n_rest > 0 && index->ncolumns > 0)
-			rest_b = (tot_b - filt_b) * Min(1.0, (double) in.n_rest / (double) Max(index->ncolumns - n_filt, 1));
-		in.filt_share = tot_b > 0.0 ? Min(1.0, Max(filt_b, in.n_rest > 0 ? 0.0 : tot_b / Max(index->ncolumns, 1)) / tot_b) :
-			Min(1.0, Max(n_filt, in.n_rest > 0 ? 0 : 1) / (double) Max(index->ncolumns, 1));
-		in.rest_share = tot_b > 0.0 ? Min(1.0, rest_b / tot_b) :
-			Min(1.0, in.n_rest / (double) Max(index->ncolumns, 1));
-	}
-	else
-	{
-		in.filt_share = Min(1.0, Max(n_filt, in.n_rest > 0 ? 0 : 1) / (double) Max(index->ncolumns, 1));
-		in.rest_share = Min(1.0, in.n_rest / (double) Max(index->ncolumns, 1));
-	}
-	in.sel_lead = Max(lead, eff_sel);
+	in.filt_share = Min(1.0, Max(n_filt, in.n_rest > 0 ? 0 : 1) / (double) Max(index->ncolumns, 1));
+	in.rest_share = Min(1.0, in.n_rest / (double) Max(index->ncolumns, 1));
+	in.sel_lead = Max(lead, sel);
 	in.rescan = loop_count > 1.0;
 	c = sift_scan_cost(&in);
 	if (loop_count > 1.0)
@@ -499,14 +421,14 @@ sift_f2_amcostestimate(PlannerInfo *root, IndexPath *path, double loop_count, Co
 	*indexStartupCost = c.startup;
 	*indexTotalCost = c.total + (lists == NIL ? 0.0 : sift_agg_in_lists_cost(index, lists) * rows * in.f_prune);
 	if (index_only)
-		*indexTotalCost += cpu_index_tuple_cost * F2_RETURN_ROW_FACTOR * Max(eff_sel * rows, 1.0);
-	*indexSelectivity = eff_sel;
+		*indexTotalCost += cpu_index_tuple_cost * F2_RETURN_ROW_FACTOR * Max(sel * rows, 1.0);
+	*indexSelectivity = sel;
 	*indexCorrelation = path->path.pathkeys != NIL && index->sortopfamily != NULL ? lead_correlation(root, index) : 0.0;
 	if (path->path.pathkeys != NIL)
-		*indexTotalCost += cpu_operator_cost * Max(eff_sel * rows, 1.0) * log2(Max(nparts, 2));
+		*indexTotalCost += cpu_operator_cost * Max(sel * rows, 1.0) * log2(Max(nparts, 2));
 	*indexPages = Max(index->pages, 1);
 	if (lookups > 0)
-		point_cost(root, index, loop_count, rows, eff_sel, lookups, Min(1.0, Max(list_length(path->indexclauses), 1) / (double) Max(index->ncolumns, 1)), indexStartupCost, indexTotalCost, indexPages);
+		point_cost(root, index, loop_count, rows, sel, lookups, Min(1.0, Max(list_length(path->indexclauses), 1) / (double) Max(index->ncolumns, 1)), indexStartupCost, indexTotalCost, indexPages);
 	index_close(rel, NoLock);
 }
 

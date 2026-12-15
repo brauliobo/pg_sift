@@ -596,9 +596,10 @@ sift_f2_sections(PG_FUNCTION_ARGS)
 
 /* Structured reclamation blocker: distinguishes feedback_xmin, safety_window, snapshot, structural_reader, and replay_floor. */
 static const char *
-reclaim_blocker(const SiftFsmQuarantinePeek *p)
+reclaim_blocker(Relation rel, const SiftFsmQuarantinePeek *p)
 {
 	bool		held = p->blocks > 0 && FullTransactionIdIsValid(p->min_safexid);
+	FullTransactionId lag;
 
 	if ((p->blocks > 0 && p->vacuum_reading) || p->struct_reader_blocked)
 		return "structural_reader";
@@ -609,8 +610,9 @@ reclaim_blocker(const SiftFsmQuarantinePeek *p)
 			return "feedback_xmin";
 		return "snapshot";
 	}
-	if (held && FullTransactionIdIsValid(p->standby_horizon) &&
-		!FullTransactionIdPrecedes(p->min_safexid, p->standby_horizon))
+	lag = sift_fsm_quarantine_lag(rel, p->blocks, p->standby_horizon);
+	if (held && FullTransactionIdIsValid(lag) &&
+		!FullTransactionIdPrecedes(p->min_safexid, lag))
 		return "safety_window";
 	if (p->struct_replay_blocked)
 		return "replay_floor";
@@ -654,7 +656,7 @@ sift_shrink_detail(PG_FUNCTION_ARGS)
 	}
 	SiftColMetaPageData meta = sift_col_meta_read(rel);
 	SiftFsmQuarantinePeek p = sift_fsm_quarantine_peek(rel);
-	const char *blocker = reclaim_blocker(&p);
+	const char *blocker = reclaim_blocker(rel, &p);
 	const char *cause = block_cause(&meta, &p, blocker);
 	Datum		v[8] = {
 		Int64GetDatum((int64) p.blocks), FullTransactionIdGetDatum(p.min_safexid),

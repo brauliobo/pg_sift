@@ -376,6 +376,7 @@ typedef struct SiftScopeRows
 	const struct SiftScopeSpan *span;	/* in, granule_rows: when set, only the rows whose time is in it are decoded */
 	uint8		dset_filter_meas_p1;	/* 0: none, else measure slot + 1 filtering dset[1] */
 	uint8		dset_ovf_mask;	/* bit d: dset[d] overflowed (L1 row buffer materialization) */
+	uint32		first_owned_row; bool has_first_owners; uint64 first_owners_pos, first_owners_end;
 } SiftScopeRows;
 
 /* A value of a time leaf in microseconds: unit is a day for a date, whose infinities (and days no timestamp reaches) become DT_NOBEGIN and DT_NOEND */

@@ -642,8 +642,9 @@ sift_sbld_fold_members(const SiftScopeBuild *b, const SiftScopeRows *rows, const
 	const bool	ht = b->spec.time_leaf >= 0;
 	const bool	l1_meas = sift_sbld_l1_meas_only(b);
 	const bool	rdm = ht && (l1_meas || (sh.ndims == 0 && sh.nrollups == 0 && sh.ndsets == 0));
-	MemoryContext old = MemoryContextSwitchTo(b->gran_cx);
-	SiftMemberFold *folds = MemoryContextAllocZero(b->gran_cx, sizeof(*folds) * nuniq);
+	MemoryContext fcx = sift_mem_allocset_exact_create(b->mcxt, "scope member folds");
+	MemoryContext old = MemoryContextSwitchTo(fcx);
+	SiftMemberFold *folds = MemoryContextAllocZero(fcx, sizeof(*folds) * nuniq);
 
 	for (uint32 ri = 0; ri < nruns; ri++)
 	{
@@ -698,24 +699,10 @@ sift_sbld_fold_members(const SiftScopeBuild *b, const SiftScopeRows *rows, const
 void
 sift_sbld_free_member_folds(SiftMemberFold *folds, uint32 nuniq)
 {
+	(void) nuniq;
 	if (folds == NULL)
 		return;
-	for (uint32 u = 0; u < nuniq; u++)
-	{
-		if (folds[u].has_inc)
-		{
-			sift_scube_free(&folds[u].all);
-			sift_smonth_free(&folds[u].months);
-			sift_sday_free(&folds[u].days);
-		}
-		if (folds[u].has_excl)
-		{
-			sift_scube_free(&folds[u].excl_all);
-			sift_smonth_free(&folds[u].excl_months);
-			sift_sday_free(&folds[u].excl_days);
-		}
-	}
-	pfree(folds);
+	MemoryContextDelete(GetMemoryChunkContext(folds));
 }
 
 void

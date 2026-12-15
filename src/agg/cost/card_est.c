@@ -134,6 +134,11 @@ eq_sel(const SiftColCardStats *cs, uint64 v, bool is_hash, double *conf)
 	double		freq;
 
 	*conf = 1.0;
+	if (is_hash && !(cs->flags & SIFT_CSTAT_HAS_MSTATS))
+	{
+		*conf = CONF_DEFAULT;
+		return DEFAULT_EQ_SEL;
+	}
 	if (out_of_range(cs, v, is_hash))
 		return 0;
 	if (mcv_find(cs, v, is_hash, &freq))
@@ -585,7 +590,7 @@ joint_backoff(const SiftCardStatsView *s, const SiftCardPred *preds, const doubl
 									indep = Min(d_a * d_b, Max((double) s->total_live_rows, 1.0));
 						double		dep = indep > d_max * 1.05 ?
 							clamp01(log(indep / Max(d_ab, d_max)) / log(indep / d_max)) : 0.0;
-						double		cand = 1.0 - dep;
+						double		cand = e * (1.0 - dep);
 
 						if (best_exp < 0.0 || cand < best_exp)
 							best_exp = cand;
@@ -802,7 +807,7 @@ estimate(const SiftCardStatsView *s, const SiftCardQuery *q, SiftCardEst *out, V
 			return;
 		}
 		s_joint = Min(s_joint, Min(min_sel, s_part));
-		if (!sample_full || np == 1)
+		if (!sample_full || (np == 1 && q->preds[0].kind != SCP_RANGE))
 			s_joint = Max(s_joint, s_part * prod);
 	}
 	else

@@ -89,7 +89,7 @@ pruned() {
 sql wdt "CREATE FUNCTION sift_explain_json(q text) RETURNS jsonb LANGUAGE plpgsql AS \$\$
 	DECLARE j jsonb; BEGIN EXECUTE 'EXPLAIN (ANALYZE, VERBOSE, TIMING OFF, SUMMARY OFF, FORMAT JSON) ' || q INTO j; RETURN j; END \$\$" >/dev/null
 zone=$(pruned 'Pruned By Zone Map' "SELECT count(*), sum(id) FROM docs_dyn_tier WHERE event_date > '2020-01-02 08:00'")
-skip=$(pruned 'Pruned By Skip Index' "SELECT count(*), sum(id) FROM docs_dyn_tier WHERE entity_id = 51")
+skip=$(pruned 'Pruned By Bloom Filter' "SELECT count(*), sum(id) FROM docs_dyn_tier WHERE entity_id = 51")
 check "remote docs_dyn_tier parts prune by zone map ($zone) and skip index ($skip)" test "${zone:-0}" -gt 0 -a "${skip:-0}" -gt 0
 Q_DYN_ZONE="SELECT count(*), sum(id) FROM docs_dyn_tier WHERE jsonb_typeof(dims->'score') = 'number' AND (dims->>'score')::bigint > 18000"
 Q_DYN_SKIP="SELECT count(*), sum(id) FROM docs_dyn_tier WHERE dims->>'tag' = 'missing_tag'"

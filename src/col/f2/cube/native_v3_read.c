@@ -180,7 +180,7 @@ sift_v3_key_year_cube(const SiftScopeMeta *m, uint32 key_ord, int32 year,
 					  bool distinct, SiftScopeCubeAcc *out)
 {
 	V3CubeCtx	ctx = {.want = year, .by_year = true, .distinct = distinct, .dim_bins = true, .out = out};
-	const int32 lo_m = year * 12;
+	const int32 lo_m = (year - 2000) * 12;
 	const int32 hi_m = lo_m + 11;
 
 	if (!v3_foreach_key_blob_bounds(m, key_ord, true, lo_m, hi_m, v3_key_cube_cb, &ctx))

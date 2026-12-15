@@ -58,6 +58,8 @@ fold_mstats_col(SiftColCardStats *cs, const F2CardMStatsSrc *srcs, int nparts,
 	SiftMStatsNdv merged_ndv;
 	bool		has_ndv = false;
 	bool		is_hash = false;
+	bool		single_exact = false;
+	uint32		single_est_ndv = 0;
 	int			n_ms = 0;
 	double		rep_total = 0.0;
 	MvAcc		mvs[SIFT_CARD_MCV_MAX * 4];
@@ -81,6 +83,11 @@ fold_mstats_col(SiftColCardStats *cs, const F2CardMStatsSrc *srcs, int nparts,
 			continue;
 		n_ms++;
 		mc = sift_mstats_col_get(&srcs[k].ms, col);
+		if (n_ms == 1 && (mc.flags & SIFT_MCOL_NDV_EXACT) && mc.est_ndv > 0)
+		{
+			single_exact = true;
+			single_est_ndv = mc.est_ndv;
+		}
 		rep_total += (double) srcs[k].part_rows * srcs[k].weight;
 		if (mc.flags & SIFT_MCOL_IS_HASH)
 			is_hash = true;
@@ -128,7 +135,7 @@ fold_mstats_col(SiftColCardStats *cs, const F2CardMStatsSrc *srcs, int nparts,
 	cs->flags |= SIFT_CSTAT_HAS_MSTATS;
 	if (has_ndv)
 	{
-		double		est = (double) sift_mstats_ndv_estimate(&merged_ndv);
+		double		est = (n_ms == 1 && single_exact) ? (double) single_est_ndv : (double) sift_mstats_ndv_estimate(&merged_ndv);
 
 		/* Scale up gently only when chosen parts are a proper subset of total_rows */
 		if (read_rows > 0 && total_rows > read_rows && est > 0.0)

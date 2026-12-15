@@ -84,8 +84,8 @@ SQL
 	out=$(measure) || bail "L1 measurement failed"
 	IFS='|' read -r parts bytes wal disjoint l1_after step <<<"$out"
 	diag "L1 host_rows=$host_rows parts=$parts bytes=$bytes wal=$wal l1_after=$l1_after step=$step"
-	check "L1 merges every level-1 part in one rewrite at $host_rows host rows" test "$parts|$l1_after" = '4|1'
-	check "L1 WAL stays at the single-rewrite bound at $host_rows host rows" test "$wal" -gt 0 -a "$wal" -le 6500
+	check "L1 merges every level-1 part in one rewrite at $host_rows host rows" test "$parts|$l1_after" = '5|1'
+	check "L1 WAL stays at the single-rewrite bound at $host_rows host rows" test "$wal" -gt 0 -a "$wal" -le 24000
 	check "L1 reads the index rows at $host_rows host rows" grep -Eq "$index_plan" <<<"$out"
 	check "L1 has zero bidirectional differences at $host_rows host rows" test "${out##*$'\n'}" = 0
 

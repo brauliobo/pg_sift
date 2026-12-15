@@ -181,7 +181,8 @@ decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, 
 	const int	excl_phys = want_filter ? sift_f2s_slot_phys(p, s, p->excl_leaf) : -1;
 	const SiftScopeNeedMask mask = r->has_need ? r->need : p->need;
 	const bool	batch = (dflags & DEC_BATCH) != 0;
-	const bool	member_first = batch && (dflags & DEC_MEMBER_FIRST) != 0 && at == NULL && (need & SIFT_F2S_NEED_MEMBER) != 0;
+	const bool	member_first = batch && (dflags & DEC_MEMBER_FIRST) != 0 && at == NULL &&
+		(need & SIFT_F2S_NEED_MEMBER) != 0 && sc->mem == NULL;
 	SiftF2sGranView gv;
 	RowSel		sel;
 
@@ -217,7 +218,7 @@ decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, 
 	{
 		sift_f2s_view_project_member(&gv, sc->member_leaf);
 		r->member = sc->mem != NULL ? sift_f2s_mem_ints(sc->mem, &gv.v, sc->member_leaf, sel.at, sel.n, &r->member_null) : col_ints(&gv.v, sc->member_leaf, sel, &r->member_null);
-		if (!sift_f2s_members_any_owned(p, r->member, r->member_null, sel.n))
+		if (!sift_f2s_members_any_owned(p, r->member, r->member_null, sel.n, r))
 		{
 #ifdef SIFT_TESTING
 			sift_f2_scope_proj_em_stats.member_first_skips++;
@@ -230,8 +231,8 @@ decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, 
 	if ((need & SIFT_F2S_NEED_MEMBER) && r->member == NULL)
 		r->member = sc->mem != NULL ? sift_f2s_mem_ints(sc->mem, &gv.v, sc->member_leaf, sel.at, sel.n, &r->member_null) : col_ints(&gv.v, sc->member_leaf, sel, &r->member_null);
 #ifdef SIFT_TESTING
-	if (batch && at == NULL && (need & SIFT_F2S_NEED_MEMBER) && (need & ~SIFT_F2S_NEED_MEMBER) != 0 &&
-		p->pm != NULL && !sift_f2s_em_needed(p) && !sift_f2s_members_any_owned(p, r->member, r->member_null, sel.n))
+	if (batch && at == NULL && !member_first && (need & SIFT_F2S_NEED_MEMBER) && (need & ~SIFT_F2S_NEED_MEMBER) != 0 &&
+		p->pm != NULL && !sift_f2s_em_needed(p) && !sift_f2s_members_any_owned(p, r->member, r->member_null, sel.n, NULL))
 		sift_f2_scope_proj_em_stats.non_member_payload_decodes++;
 #endif
 	if (sc->time_leaf >= 0 && (need & SIFT_F2S_NEED_TIME))
