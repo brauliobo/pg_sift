@@ -146,6 +146,37 @@ extern void sift_f2s_commit_lineage_cas(Relation rel, SiftManifestScopeRef *new_
 extern bool sift_f2s_lineage_has_folded(Relation rel, const uint64 *retired, uint32 nretired, uint64 *rows);
 extern List *sift_f2s_scope_dependents(Relation rel);
 
+typedef struct SiftScopeHandoffPlan
+{
+	bool		is_v3;
+	bool		any_remapped;
+	uint32		new_nparts;
+	uint64		new_total_g;
+	uint64		new_max_gen;
+	uint32		nproduced_added;
+	uint32		nextra_added;
+	SiftScopeNewPart *extra_added;
+	StringInfoData v3_part_dir;
+	SiftScopePartMapEntry *new_parts;
+	uint64	   *owners;
+	uint32	   *remap;
+} SiftScopeHandoffPlan;
+
+/*
+ * Plan a pure compaction lineage handoff for retired parts in diff.
+ * When allow_extra_added is true, newly flushed parts in diff->added that are not produced
+ * by the lineage chain are returned in plan->extra_added so callers can compose zero-decode
+ * compaction handoff with incremental flush and/or concurrent pair edits.
+ */
+extern bool sift_f2s_lineage_plan_handoff(Relation rel, const SiftScopeMeta *old,
+										  const SiftF2PartDiff *diff, bool allow_extra_added,
+										  SiftScopeHandoffPlan *plan);
+extern void sift_f2s_lineage_plan_free(SiftScopeHandoffPlan *plan);
+extern bool sift_f2s_lineage_apply_meta(const SiftScopeMeta *old, const SiftScopeHandoffPlan *plan,
+										SiftScopeMeta *out);
+extern bool sift_f2s_lineage_compose_handoff(Relation rel, const SiftScopeMeta *old, SiftF2PartDiff *diff,
+											 SiftScopeHandoffPlan *plan, SiftScopeMeta *handed_off);
+
 /*
  * Metadata-only compaction handoff ([P1, P2] -> Pnew swap or granule relocation) with zero fact decodes.
  * Returns true if all retired/added parts in diff were satisfied purely by durable lineage events.

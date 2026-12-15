@@ -67,7 +67,7 @@ extern bool sift_preagg_cd_source_current(Relation index, const SiftDerivedBase 
 										  const SiftDerivedSourcePart *source);
 extern uint32 sift_preagg_cd_dirty_granules(Relation index, const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec,
 											const SiftPlanSnapshot *plan, const SiftDerivedLedger *ledger,
-											const SiftDerivedSourcePart *source);
+											const SiftDerivedSourcePart *source, uint64 *dirty_bits);
 extern void *sift_preagg_rollup_partials(Relation index, const SiftPreaggIndexSpec *spec, const SiftDictEnc *const *dicts,
 										 uint32 ng, uint64 rows, uint32 granule_rows, uint8 level,
 										 SiftSecInput partials, uint64 *out_len);

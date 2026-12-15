@@ -20,7 +20,6 @@
 #include "utils/snapmgr.h"
 
 #include "col/f2/cube/native_v3.h"
-#include "col/f2/cube/native_v3.h"
 #include "col/f2/cube/part_contrib.h"
 #include "col/f2/cube/pair_ckpt.h"
 #include "col/f2/scope/scope.h"
@@ -40,6 +39,7 @@
 #include "core/page_io.h"
 
 #include "col/f2/scope/bridge.h"
+#include "col/f2/scope/impact.h"
 #include "col/f2/scope/lineage.h"
 #include "col/f2/scope/build_int.h"
 #include "col/f2/scope/dims.h"
@@ -253,39 +253,6 @@ refresh_parts(Relation heap, Relation rel, SiftF2Store *store, const SiftF2Scope
 	return p;
 }
 
-/* The members of the journal, ascending and without repeats */
-static uint32
-sorted_members(int64 *v, uint32 n)
-{
-	uint32		u = 0;
-
-	qsort(v, n, sizeof(int64), sift_cmp_i64);
-	for (uint32 i = 0; i < n; i++)
-		if (u == 0 || v[u - 1] != v[i])
-			v[u++] = v[i];
-	return u;
-}
-
-static bool
-chunk_has_dirty_key(const ScopeKeyRangeChunk *chunk, const int64 *part_keys, const SiftScopeDirty *edits, uint32 nkeys)
-{
-	uint32		lo = 0, hi = nkeys;
-
-	if (chunk->key_count == 0)
-		return false;
-	while (lo < hi)
-	{
-		uint32		mid = lo + (hi - lo) / 2;
-		int64		key = part_keys != NULL ? part_keys[mid] : edits[mid].key;
-
-		if (key < chunk->key_lo)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
-	return lo < nkeys && (part_keys != NULL ? part_keys[lo] : edits[lo].key) <= chunk->key_hi;
-}
-
 static bool
 rebuild_smaller(void *arg, const int64 *keys, uint32 nkeys, uint64 reread, uint64 live)
 {
@@ -295,7 +262,7 @@ rebuild_smaller(void *arg, const int64 *keys, uint32 nkeys, uint64 reread, uint6
 	if (4 * reread <= 3 * live)
 		return false;
 	for (uint16 c = 0; c < r->hdr.nchunks; c++)
-		dirty += chunk_has_dirty_key(&r->chunks[c], keys, NULL, nkeys);
+		dirty += sift_f2s_chunk_has_dirty_key(&r->chunks[c], keys, NULL, nkeys);
 	return sift_scope_rebuild_cost(reread, live, dirty, r->hdr.nchunks);
 }
 
@@ -316,7 +283,7 @@ refresh_object(const SiftScopeMeta *old, SiftScopeBuildSpec *spec, SiftScopePair
 	{
 		int64	   *members = memcpy(palloc(changed->n * sizeof(int64)), changed->keys, changed->n * sizeof(int64));
 
-		nd_members = sorted_members(members, changed->n);
+		nd_members = sift_f2s_sorted_members(members, changed->n);
 		nd = sift_scope_dirty_fast(old, pm, members, nd_members, &dirty);
 		pfree(members);
 	}
@@ -361,7 +328,7 @@ refresh_object(const SiftScopeMeta *old, SiftScopeBuildSpec *spec, SiftScopePair
 
 		chunk_dirty = palloc0(sizeof(bool) * Max(ocr->hdr.nchunks, 1));
 		for (uint16 c = 0; c < ocr->hdr.nchunks; c++)
-			chunk_dirty[c] = chunk_has_dirty_key(&ocr->chunks[c], part_keys, dirty, nkeys);
+			chunk_dirty[c] = sift_f2s_chunk_has_dirty_key(&ocr->chunks[c], part_keys, dirty, nkeys);
 	}
 	if (part_keys != NULL)
 		pfree(part_keys);
@@ -413,7 +380,7 @@ sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 	cfg.mem = sift_f2s_mem_open(heap, owner, store, &cfg, false);
 	if (pairs == NULL && cfg.mem != NULL && changed->n > 0)
 	{
-		changed->n = sorted_members(changed->keys, changed->n);
+		changed->n = sift_f2s_sorted_members(changed->keys, changed->n);
 		if (!sift_f2s_mem_translate(&cfg, &changed->keys, &changed->n, member_cap))
 		{
 			sift_spm_free(pm);
@@ -614,6 +581,9 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 	SiftF2ScopeCfg cfg = *base;
 	uint32		member_cap = Min(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 64), MaxAllocSize / 64);
 	bool		from_ckpt = false;
+	bool		composed = false;
+	SiftScopeHandoffPlan hplan = {0};
+	SiftScopeMeta handed_off;
 
 	if (old->hdr.schema_hash != store->schema->hash || !sift_f2s_base_bins_match(base, old) ||
 		!sift_f2s_maps_of(&cfg, store, old) ||
@@ -641,7 +611,13 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 	if (!from_ckpt && diff.nretired > 0 && changed.n == 0 &&
 		sift_f2s_lineage_try_handoff(storage, rel, old, &diff, ref, summary))
 		return true;
-	if (!from_ckpt && mode != SCOPE_REFRESH_FORCED && !(mode == SCOPE_REFRESH_MERGED && diff.nretired > 0) &&
+	if (!from_ckpt && diff.nretired > 0 &&
+		sift_f2s_lineage_compose_handoff(rel, old, &diff, &hplan, &handed_off))
+	{
+		old = &handed_off;
+		composed = true;
+	}
+	if (!from_ckpt && !composed && mode != SCOPE_REFRESH_FORCED && !(mode == SCOPE_REFRESH_MERGED && diff.nretired > 0) &&
 		!sift_f2s_lineage_has_folded(rel, diff.retired, diff.nretired, NULL) &&
 		sift_f2s_due(&diff, changed.n) == SIFT_SCOPE_FRESH)
 	{
@@ -654,14 +630,20 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 	{
 		if (pairs != NULL)
 			sift_spm_free(pairs);
+		if (composed)
+			sift_f2s_lineage_plan_free(&hplan);
 		SIFT_SCOPE_NOTE_FALLBACK_REASON("no_kept_rows");
 		return false;
 	}
 	if (!sift_f2s_refresh_write(storage, heap, store, &cfg, mr, snap, old, &diff, &changed, pairs, ref, summary))
 	{
+		if (composed)
+			sift_f2s_lineage_plan_free(&hplan);
 		SIFT_SCOPE_NOTE_FALLBACK_REASON("write_fallback");
 		return false;
 	}
+	if (composed)
+		sift_f2s_lineage_plan_free(&hplan);
 #ifdef SIFT_TESTING
 	uint64 folded_rows = 0;
 

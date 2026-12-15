@@ -908,6 +908,8 @@ col/f2/lookup/deps.bounds.def
 col/f2/lookup/deps.c
 col/f2/lookup/deps.h
 col/f2/lookup/deps_v2.bounds.def
+col/f2/lookup/impact.c
+col/f2/lookup/impact.h
 col/f2/lookup/probe.c
 col/f2/lookup/read.c
 col/f2/lookup/sec.h
@@ -1087,6 +1089,8 @@ col/f2/scope/handoff.h
 col/f2/scope/hot_cache.c
 col/f2/scope/hot_cache.h
 col/f2/scope/hot_cache_layout.h
+col/f2/scope/impact.c
+col/f2/scope/impact.h
 col/f2/scope/incremental.bounds.def
 col/f2/scope/int.h
 col/f2/scope/join.bounds.def

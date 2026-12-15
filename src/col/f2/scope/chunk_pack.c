@@ -286,6 +286,9 @@ put_chunk(const SiftScopeSection *raw_obj, SiftScopeWrite *out, uint64 start, ui
 			return old_len;
 		}
 	}
+#ifdef SIFT_TESTING
+	sift_f2_scope_chunk_stats.scope_chunks_rewritten++;
+#endif
 	if (rlen <= SIFT_SCOPE_CHUNK_BYTES)
 	{
 		StringInfoData blob;
@@ -863,6 +866,7 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 				packed_compact = true;
 #ifdef SIFT_TESTING
 				sift_f2_scope_chunk_stats.last_total_chunks = 1;
+				sift_f2_scope_chunk_stats.scope_chunks_rewritten++;
 #endif
 			}
 			pfree(compact.data);

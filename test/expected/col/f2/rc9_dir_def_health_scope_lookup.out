@@ -1,0 +1,14 @@
+\set ECHO none
+baseline|t|t|t|t|t|t|t|t|t
+unused_lookup|t|t|t
+entity_lookup_health|t|t|t
+entity_lookup_after|t|t|t|t
+mapping_lookup_health|t|t|t
+mapping_lookup_after|t|t|t|t
+route_only_health|t|t|t
+route_only_after|t|t|t|t
+union_health|t|t
+union_after|t|t|t|t|t
+scope_pure_compact|t|t
+scope_combined_health|t|t
+scope_combined_refresh|t|t|t|t|t|t|t|t|t|t|t|t|t

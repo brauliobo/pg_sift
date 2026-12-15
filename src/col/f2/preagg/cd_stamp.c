@@ -457,7 +457,7 @@ sift_preagg_cd_source_current(Relation index, const SiftDerivedBase *base, const
 uint32
 sift_preagg_cd_dirty_granules(Relation index, const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec,
 							  const SiftPlanSnapshot *plan, const SiftDerivedLedger *ledger,
-							  const SiftDerivedSourcePart *source)
+							  const SiftDerivedSourcePart *source, uint64 *dirty_bits)
 {
 	const uint64 gen = source->part.part_gen;
 	const bool	by_granule = ledger->header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
@@ -491,7 +491,11 @@ sift_preagg_cd_dirty_granules(Relation index, const SiftDerivedBase *base, const
 			const SiftPreaggCdDigest applied = sift_preagg_cd_slot(sec, g - start);
 
 			if (!sift_preagg_cd_equal(cur, applied))
+			{
 				dirty++;
+				if (dirty_bits != NULL)
+					dirty_bits[g / 64] |= UINT64_C(1) << (g % 64);
+			}
 		}
 		MemoryContextSwitchTo(old_cx);
 		MemoryContextDelete(cx);

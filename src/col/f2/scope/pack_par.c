@@ -613,6 +613,7 @@ sift_scope_pack_small_run(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 
 #ifdef SIFT_TESTING
 				sift_f2_scope_chunk_stats.last_total_chunks++;
+				sift_f2_scope_chunk_stats.scope_chunks_rewritten++;
 #endif
 				if (is_hot)
 					sift_scope_align_chunk_out(out, blen);

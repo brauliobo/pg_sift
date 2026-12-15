@@ -37,6 +37,7 @@ PG_FUNCTION_INFO_V1(sift_test_f2_scope_refresh_cas);
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_rebuild);
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_digest);
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_pack_stats);
+PG_FUNCTION_INFO_V1(sift_test_f2_scope_chunks_rewritten);
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_map_keys);
 
 PG_FUNCTION_INFO_V1(sift_test_scope_totals);
@@ -630,6 +631,16 @@ sift_test_f2_scope_pack_stats(PG_FUNCTION_ARGS)
 	if (PG_GETARG_BOOL(0))
 		sift_f2_scope_chunk_stats = (SiftScopeChunkStats) {0};
 	PG_RETURN_DATUM(HeapTupleGetDatum(tup));
+}
+
+Datum
+sift_test_f2_scope_chunks_rewritten(PG_FUNCTION_ARGS)
+{
+	int64		n = sift_f2_scope_chunk_stats.scope_chunks_rewritten;
+
+	if (PG_GETARG_BOOL(0))
+		sift_f2_scope_chunk_stats.scope_chunks_rewritten = 0;
+	PG_RETURN_INT64(n);
 }
 
 #endif							/* SIFT_TESTING */

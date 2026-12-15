@@ -450,6 +450,7 @@ typedef struct SiftScopeChunkStats
 	int64		entity_month_packed_bytes;
 	int64		dict_packed_bytes;
 	int64		monthmap_packed_bytes;
+	int64		scope_chunks_rewritten;
 } SiftScopeChunkStats;
 
 extern SiftScopeChunkStats sift_f2_scope_chunk_stats;

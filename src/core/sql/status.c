@@ -358,7 +358,7 @@ status_guarded(const Candidate *c, StatusRow *row, MemoryContext scratch)
 	MemoryContext oldcontext = CurrentMemoryContext;
 	StatusSubCtx ctx = {.c = c,.row = row};
 	ErrorData  *edata = sift_run_in_subxact(status_one_cb, &ctx, scratch, oldcontext,
-											  row->check_derived_lag ? SIFT_SUBXACT_ROLLBACK : 0);
+											  (row->check_derived_lag || sift_api_am_is_derived(c->am)) ? SIFT_SUBXACT_ROLLBACK : 0);
 
 	if (edata != NULL)
 	{
