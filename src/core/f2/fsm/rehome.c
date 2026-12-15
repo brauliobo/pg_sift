@@ -151,36 +151,49 @@ rehome_page_try(FsmCtx *c, SiftXlog *x, int cls, BlockNumber prev, BlockNumber b
 		else
 		{
 			old = sift_fsm_lock_list_page(c->rel, blk, cls);
-			page = sift_xlog_register(x, sift_blk_new(c->rel, to), GENERIC_XLOG_FULL_IMAGE);
-			memcpy(page, BufferGetPage(old), BLCKSZ);
-			UnlockReleaseBuffer(old);
-			old = InvalidBuffer;
-			sift_fsm_list_seal(page);
-			if (prev != InvalidBlockNumber)
+			/* Multi-page quarantine directories store dir.after/dir.right/repair_tree block numbers on sibling pages. */
+			if (cls == SIFT_FSM_CLASS_QUEUE &&
+				(FSMP(BufferGetPage(old))->flags & SIFT_FSM_PAGE_DIRECTORY) &&
+				(m->quarantine_head != blk || m->quarantine_tail != blk))
 			{
-				Page		before = sift_xlog_register(x, sift_fsm_lock_list_page(c->rel, prev, cls), 0);
-
-				FSMP(before)->next_blk = to;
-				sift_fsm_list_seal(before);
+				UnlockReleaseBuffer(old);
+				old = InvalidBuffer;
+				sift_fsm_dir_free(&d);
+				sift_fsm_xlog_abort_own(c, x);
 			}
-			else if (cls == SIFT_FSM_CLASS_STRUCT_Q)
-				FSMSTRUCT(root)->head = to;
-			else if (cls == SIFT_FSM_CLASS_QUEUE)
-				m->quarantine_head = to;
 			else
-				m->class_head[cls] = to;
-			sift_fsm_window_forget(root, cls);
-			if (cls == SIFT_FSM_CLASS_STRUCT_Q && FSMSTRUCT(root)->tail == blk)
-				FSMSTRUCT(root)->tail = to;
-			if (cls == SIFT_FSM_CLASS_QUEUE && m->quarantine_tail == blk)
-				m->quarantine_tail = to;
-			freed = sift_fsm_dir_fits(&d, blk);
-			if (freed)
-				sift_fsm_dir_put(&d, blk);
-			sift_fsm_dir_free(&d);
-			sift_fsm_root_seal(root);
-			sift_fsm_xlog_done(c, x);
-			res = to;
+			{
+				page = sift_xlog_register(x, sift_blk_new(c->rel, to), GENERIC_XLOG_FULL_IMAGE);
+				memcpy(page, BufferGetPage(old), BLCKSZ);
+				UnlockReleaseBuffer(old);
+				old = InvalidBuffer;
+				sift_fsm_list_seal(page);
+				if (prev != InvalidBlockNumber)
+				{
+					Page		before = sift_xlog_register(x, sift_fsm_lock_list_page(c->rel, prev, cls), 0);
+
+					FSMP(before)->next_blk = to;
+					sift_fsm_list_seal(before);
+				}
+				else if (cls == SIFT_FSM_CLASS_STRUCT_Q)
+					FSMSTRUCT(root)->head = to;
+				else if (cls == SIFT_FSM_CLASS_QUEUE)
+					m->quarantine_head = to;
+				else
+					m->class_head[cls] = to;
+				sift_fsm_window_forget(root, cls);
+				if (cls == SIFT_FSM_CLASS_STRUCT_Q && FSMSTRUCT(root)->tail == blk)
+					FSMSTRUCT(root)->tail = to;
+				if (cls == SIFT_FSM_CLASS_QUEUE && m->quarantine_tail == blk)
+					m->quarantine_tail = to;
+				freed = sift_fsm_dir_fits(&d, blk);
+				if (freed)
+					sift_fsm_dir_put(&d, blk);
+				sift_fsm_dir_free(&d);
+				sift_fsm_root_seal(root);
+				sift_fsm_xlog_done(c, x);
+				res = to;
+			}
 		}
 	}
 	PG_CATCH();

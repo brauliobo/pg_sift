@@ -589,8 +589,11 @@ list_head_of(Relation rel, int cls)
 
 	if (cls == SIFT_FSM_CLASS_STRUCT_Q)
 		head = sift_fsm_root_has_struct(root) ? FSMSTRUCT(root)->head : InvalidBlockNumber;
+	else if (cls == SIFT_FSM_CLASS_QUEUE)
+		head = FSMM(root)->quarantine_head == FSMM(root)->quarantine_tail ?
+			FSMM(root)->quarantine_head : InvalidBlockNumber;
 	else
-		head = cls == SIFT_FSM_CLASS_QUEUE ? FSMM(root)->quarantine_head : FSMM(root)->class_head[cls];
+		head = FSMM(root)->class_head[cls];
 	UnlockReleaseBuffer(rootbuf);
 	return head;
 }
@@ -732,6 +735,7 @@ sift_fsm_reclaim_online_slabs(FsmCtx *c, uint32 limit)
 
 	if (c->keep_empty || sift_fsm_meta_move_active(c->rel))
 		return 0;
+	sift_fsm_ctx_exclusive(c);
 	got = sift_fsm_recycle_empty_slabs(c, limit);
 	if (got == 0)
 		got = sift_fsm_trim_slab_suffixes(c, limit);

@@ -68,6 +68,10 @@ sql primary "ALTER SYSTEM SET sift.standby_conflicts = off" "SELECT pg_reload_co
 wait_for "[[ \$(sql primary \"SHOW sift.standby_conflicts\") == off ]]" 15 || bail "standby_conflicts reload failed"
 sql primary "SELECT pg_current_xact_id()" "VACUUM facts" >/dev/null || bail "drain safety_window failed"
 
+# Delete rows first so snap_s has xmin > delete_xid; VACUUM then removes them and quarantines blocks pinned by feedback_xmin.
+sql primary "DELETE FROM facts WHERE id BETWEEN 12001 AND 20000" >/dev/null || bail "feedback delete failed"
+catchup primary standby || bail "catchup before feedback snap failed"
+
 # Enable hot_standby_feedback on standby and hold a standby REPEATABLE READ snapshot.
 sql standby "ALTER SYSTEM SET hot_standby_feedback = on" "SELECT pg_reload_conf()" >/dev/null || bail "enable hot_standby_feedback failed"
 S=$(dir standby)
@@ -78,7 +82,7 @@ feedback_xmin() { sql primary "SELECT coalesce(xmin::text, 'none') FROM pg_repli
 pinned() { [[ $(feedback_xmin) != none ]]; }
 wait_for pinned 30 || bail "standby feedback xmin did not propagate"
 
-sql primary "DELETE FROM facts WHERE id BETWEEN 12001 AND 20000" "VACUUM facts" >/dev/null || bail "feedback delete+vacuum failed"
+sql primary "VACUUM facts" >/dev/null || bail "feedback vacuum failed"
 out=$(sql primary "SELECT reclaim_blocker, coalesce((SELECT what FROM sift_internal.shrink_blocker('facts_ix') LIMIT 1), '') FROM sift_internal.shrink_detail('facts_ix')")
 check "standby hot_standby_feedback xmin reports reclaim_blocker=feedback_xmin" \
 	bash -c '[[ "$1" == "feedback_xmin|"* && "$1" == *"hot_standby_feedback"* ]]' _ "$out"
@@ -111,6 +115,9 @@ for _ in 1 2 3 4 5; do
 	sql primary "SELECT pg_current_xact_id()" "VACUUM facts" >/dev/null || bail "drain before snap_s2 failed"
 	[[ $(sql primary "SELECT reusable_blocks = 0 AND pending_blocks = 0 AND relation_blocks = high_water FROM sift.space('facts_ix')") == t ]] && break
 done
+# Re-enable standby_conflicts before deleting and opening snap_s2 so background tail_shrink cannot race AccessExclusiveLock while snap_s2 is open.
+sql primary "ALTER SYSTEM SET sift.standby_conflicts = on" "SELECT pg_reload_conf()" >/dev/null || bail "re-enable standby_conflicts failed"
+wait_for "[[ \$(sql primary \"SHOW sift.standby_conflicts\") == on ]]" 15 || bail "standby_conflicts on reload failed"
 sql primary "DELETE FROM facts WHERE id BETWEEN 110001 AND 219999" >/dev/null || bail "bulk delete failed"
 catchup primary standby || bail "catchup after delete failed"
 sql standby "ALTER SYSTEM SET hot_standby_feedback = on" "SELECT pg_reload_conf()" >/dev/null || bail "re-enable hot_standby_feedback failed"
@@ -120,10 +127,9 @@ sess_say snap_s2 "BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM fa
 wait_for "grep -q '^held2$' '$S/snap_s2.out'" 30 || bail "standby snapshot 2 was not taken"
 wait_for pinned 30 || bail "standby feedback xmin 2 did not propagate"
 
-# Compact while snap_s2 holds feedback_xmin (quarantining >64 blocks), then turn standby_conflicts=on so streaming vetoes OS truncation.
+# Compact while snap_s2 holds feedback_xmin (quarantining >64 blocks); standby_conflicts=on is already active so streaming vetoes OS truncation.
 sql primary "VACUUM (TRUNCATE off) facts" >/dev/null || bail "compact into pinned quarantine failed"
-sql primary "ALTER SYSTEM SET sift.standby_conflicts = on" "SELECT pg_reload_conf()" >/dev/null || bail "re-enable standby_conflicts failed"
-wait_for "[[ \$(sql primary \"SHOW sift.standby_conflicts\") == on ]]" 15 || bail "standby_conflicts on reload failed"
+wait_for "(( \$(sql primary \"SELECT pending_blocks FROM sift.space('facts_ix')\") >= 4 ))" 30 || bail "pinned quarantine did not populate"
 sql standby "SELECT pg_wal_replay_pause()" >/dev/null || bail "replay pause failed"
 size_pinned=$(sql primary "SELECT relation_blocks FROM sift.space('facts_ix')")
 sql primary "VACUUM (TRUNCATE off) facts" >/dev/null || bail "vacuum while pinned failed"

@@ -382,11 +382,13 @@ lowest_with_free(const SiftFsmSlabDir *d)
 	return d->lowest_free;
 }
 
-/* Prefer warm/partially-occupied slabs before reopening a wholly-empty recyclable slab; during meta move, keep strictly lowest-address placement. */
+/* Prefer warm/partially-occupied interior slabs before reopening a wholly-empty recyclable slab; keep tail and meta-move placements low. */
 BlockNumber
 sift_fsm_dir_take(SiftFsmSlabDir *d)
 {
-	int			low = sift_fsm_meta_move_active(d->rel) || d->lowest_partial < 0 ? lowest_with_free(d) : d->lowest_partial;
+	int			low = sift_fsm_meta_move_active(d->rel) || d->lowest_partial < 0 ||
+		(d->n > 1 && d->lowest_partial == (int) d->n - 1 && lowest_with_free(d) < d->lowest_partial) ?
+		lowest_with_free(d) : d->lowest_partial;
 	const SiftFsmSlab *s;
 
 	if (low < 0)
@@ -714,11 +716,12 @@ first_free(const SiftFsmSlabTable *t, bool is_chain, bool partial_only)
 	if (!is_chain)
 	{
 		uint32		warm = Min(t->nslabs, (uint32) SIFT_FSM_KEEP_SLABS);
+		uint32		limit = t->chain == 0 && t->nslabs > warm ? t->nslabs - 1 : t->nslabs;
 
 		for (uint32 k = 0; k < warm; k++)
 			if (has_free(&t->slab[k]))
 				return (int) k;
-		for (uint32 k = warm; k < t->nslabs; k++)
+		for (uint32 k = warm; k < limit; k++)
 			if (slab_is_partial(&t->slab[k], false))
 				return (int) k;
 		return -1;

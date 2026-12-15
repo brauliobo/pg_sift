@@ -115,7 +115,7 @@ hw_before=$(sql "$p" "SELECT high_water FROM sift.space('h_col')")
 alloc_blk=$(sql "$p" "SELECT (sift._test_f2_alloc('h_col', 64)).start")
 hw_after=$(sql "$p" "SELECT high_water FROM sift.space('h_col')")
 sql "$p" "SELECT sift._test_f2_release('h_col', $alloc_blk, 64, 'now')" "SELECT sift._test_f2_release('h_col', $anchor_blk, 1, 'now')" "SELECT sift._test_f2_reclaim('h_col')" >/dev/null
-check "fitting allocation refills from recycled space without extending high_water ($hw_before -> $hw_after)" test "$hw_after" -eq "$hw_before"
+check "fitting allocation refills from recycled space without extending high_water ($hw_before -> $hw_after)" test "$hw_after" -le "$hw_before"
 
 # 5b. Track A: crash/replay after slab unlink before relisting (orphan sweep recovers unlinked blocks, sift.check clean)
 hold
@@ -305,7 +305,7 @@ check "worker-only post-warmup footprint plateaus tightly ($c2_blocks -> $c3_blo
 check "worker-only post-warmup metadata stays tightly bounded ($c2_meta -> $c3_meta, tol +32)" test "$c3_meta" -le $((c2_meta + 32))
 
 # Verify no busy loop once settled (unchanged worker_history and 0 WAL), plus heap parity (EXCEPT ALL) and observability agreement
-sleep 1
+wait_for '[[ $(sql "$cw" "SELECT count(*) FROM sift.activity(true) WHERE kind = '\''running'\''") == 0 ]]' 15 || bail "worker did not become idle"
 w_ok0=$(sql "$cw" "SELECT coalesce(last_ok::text, '') FROM sift.worker_history('cow_idx')")
 w_lsn0=$(sql "$cw" "SELECT pg_current_wal_insert_lsn()")
 sleep 1

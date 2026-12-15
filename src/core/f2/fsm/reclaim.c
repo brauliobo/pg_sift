@@ -240,12 +240,15 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, RepackMode mode)
 						fsm_sort_put(merge.added, q->start, q->nblocks);
 						freed += blocks_below(q, file_end);
 					}
-					else if (!preview)
+					else
 					{
-						SiftSpool  *put = dir.on[slab] ? put_chain : put_root;
+						if (!preview)
+						{
+							SiftSpool  *put = dir.on[slab] ? put_chain : put_root;
 
-						sift_spool_write(put, &(SiftExtent) {q->start, q->nblocks}, sizeof(SiftExtent));
-						metafree += q->nblocks;
+							sift_spool_write(put, &(SiftExtent) {q->start, q->nblocks}, sizeof(SiftExtent));
+						}
+						metafree += blocks_below(q, file_end);
 					}
 				}
 			}
@@ -303,7 +306,7 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, RepackMode mode)
 					if (preview)
 					{
 						*new_hw = vacated ? tail_start(&merge, vacated->start, home) : start;
-						freed_before = freed;
+						freed_before = freed + metafree;
 						action = 1;
 						goto unlock_root;
 					}
@@ -439,6 +442,12 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, RepackMode mode)
 		{
 			freed_before = freed;
 			meta_only = false;
+			continue;
+		}
+		if (new_hw != NULL && metafree > 0)
+		{
+			sift_fsm_recycle_tail_slabs(c);
+			freed_before = freed;
 			continue;
 		}
 		if (new_hw != NULL)
