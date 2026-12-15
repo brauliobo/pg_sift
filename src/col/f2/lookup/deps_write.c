@@ -303,7 +303,12 @@ sift_deps_writer_finish(SiftLookupDepsWriter *w, uint32 ng, SiftRdepBuilder *rde
 	sift_phase_visit(sift_resource_id(col_lookup_deps_v2, deps_sec_serialize_visits, count));
 	data_bytes = sift_spool_len(w->spool);
 	if (rdep != NULL)
+	{
+		for (uint32 g = 0; g < ng; g++)
+			if ((w->slots[g].flags & SIFT_LDEP_SLOT_CANDIDATE_ONLY) != 0)
+				sift_rdep_add_i64(rdep, SIFT_RDEP_DOMAIN_CANDIDATE_ONLY, 0, 0, g);
 		rdep_buf = sift_rdep_builder_finish(rdep, ng, &rdep_len);
+	}
 	w->ngranules = ng;
 	w->dir_end = dir_end;
 	w->hdr = (SiftLookupDepsHdr) {

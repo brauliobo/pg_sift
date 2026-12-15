@@ -555,9 +555,21 @@ static Verdict
 str_row(const SiftColPred *p, SiftPredSet *ps, const ColView *cv, int r)
 {
 	const bool	wide = cv->tag != NULL && cv->tag[r] == SIFT_COLTAG_WIDE_BLOB;
-	const char *s = wide ? VARDATA_ANY(cv->s[r]) : cv->s[r];
-	const uint32 len = wide ? VARSIZE_ANY_EXHDR(cv->s[r]) : cv->slen[r];
+	const char *s;
+	uint32		len;
 
+	if (cv->dcode != NULL)
+	{
+		const uint32 code = cv->dcode[r];
+
+		s = cv->dict->bytes + cv->dict->off[code];
+		len = cv->dict->off[code + 1] - cv->dict->off[code];
+	}
+	else
+	{
+		s = wide ? VARDATA_ANY(cv->s[r]) : cv->s[r];
+		len = wide ? VARSIZE_ANY_EXHDR(cv->s[r]) : cv->slen[r];
+	}
 	if (p->op == SIFT_COLOP_IN || p->op == SIFT_COLOP_NOTIN)
 		return sift_f2_str_pred_in(ps, p, s, len) ? V_YES : V_NO;
 	return (Verdict) sift_f2_str_verdict_in(ps, p, s, len);

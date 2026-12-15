@@ -200,7 +200,7 @@ kb_reset(SiftAggPreagg *pa, const PartBind *pb)
 	KeyBatch   *kb = pa->kb;
 
 	kb->n = 0;
-	if (pa->fc != NULL)
+	if (pa->fc != NULL && !pb->all_filters_cond)
 		sift_agg_preagg_fcols_reset(pa->fc, pb);
 	memset(kb->valid, 0, sizeof(kb->valid));
 	memset(kb->any_null, 0, sizeof(kb->any_null));
@@ -328,7 +328,7 @@ dist_flush(SiftAggPreagg *pa, const PartBind *pb, int j)
 	v->all_valid = true;
 	v->valid = NULL;
 	v->dense = true;
-	sift_agg_preagg_dist_to(pa->group, pa->fc, j, keys, v, (uint16) pa->kb->n);
+	sift_agg_preagg_dist_to(pa->group, pb->all_filters_cond ? NULL : pa->fc, j, keys, v, (uint16) pa->kb->n);
 	kb_reset(pa, pb);
 }
 
@@ -449,7 +449,8 @@ fold_star_stage(StarFoldCtx *ctx, int dim_idx, uint16 n, const int *cell_idx,
 									  (uint64 *) kb->data[i], kb->valid[i]);
 			kb->any_null[i] = true;
 		}
-		sift_agg_preagg_fcols_gather_star(pa->fc, pb, ctx->dims, dim_rows, n);
+		if (!pb->all_filters_cond)
+			sift_agg_preagg_fcols_gather_star(pa->fc, pb, ctx->dims, dim_rows, n);
 		cells_flush(pa, pb, ctx->out_acc);
 		return;
 	}

@@ -673,6 +673,8 @@ sift_derived_list_skip_granule(SiftDerivedListBuild *b, uint32 g)
 {
 	if (b->pa != NULL)
 		sift_preagg_v2_skip_granule(b->pa, g);
+	if (b->raw_cube != NULL)
+		sift_lookup_raw_skip_granule(b->raw_cube, g);
 }
 
 bool
@@ -692,6 +694,7 @@ sift_derived_list_add(SiftDerivedListBuild *b, uint32 g, const SiftColIn *cols, 
 		return false;
 	if (!derive_granule_ok(b, cols, nrows, selected))
 	{
+		sift_lookup_raw_abort(b->raw_cube);
 		sift_derived_list_skip_granule(b, g);
 		return false;
 	}
@@ -716,6 +719,7 @@ sift_derived_list_add(SiftDerivedListBuild *b, uint32 g, const SiftColIn *cols, 
 	if (!derived)
 	{
 		b->skip |= !b->explicit_plan;
+		sift_lookup_raw_abort(b->raw_cube);
 		sift_derived_list_skip_granule(b, g);
 		MemoryContextSwitchTo(old);
 		MemoryContextReset(b->granule);
@@ -748,8 +752,13 @@ sift_derived_list_add(SiftDerivedListBuild *b, uint32 g, const SiftColIn *cols, 
 
 		sift_preagg_v2_grow(b->pa, g + 1);
 		complete = sift_preagg_v2_add_selected(b->pa, g, all, nrows, adict, selected, gbytes);
-		if (complete && b->raw_cube != NULL)
-			(void) sift_lookup_raw_add(b->raw_cube, g, cols, adict, nrows, selected, gbytes);
+		if (b->raw_cube != NULL)
+		{
+			if (complete)
+				(void) sift_lookup_raw_add(b->raw_cube, g, cols, adict, nrows, selected, gbytes);
+			else
+				sift_lookup_raw_abort(b->raw_cube);
+		}
 	}
 	MemoryContextSwitchTo(old);
 	MemoryContextReset(b->granule);

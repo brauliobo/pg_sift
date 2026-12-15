@@ -459,7 +459,10 @@ bind_cube(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftPreaggCub
 	if ((cd->flags & SIFT_PCUBE_ELEMENTS) && !sift_agg_preagg_bind_map(pa->spec, pa->agg_leaf, o, cd, pb))
 		return -1;
 	pb->all_filters_cond = nfiltered > 0 && ncond_bound == nfiltered;
-	if (!pb->all_filters_cond && !sift_agg_preagg_fcols_bind(pa->spec, pa->first, o, cd, pb->fcol_dim))
+	if (pb->all_filters_cond)
+		for (int c = 0; c < pa->spec->nfcols; c++)
+			pb->fcol_dim[c] = -1;
+	else if (!sift_agg_preagg_fcols_bind(pa->spec, pa->first, o, cd, pb->fcol_dim))
 		return -1;
 	preds = sift_agg_preagg_bind_preds(o, cd, pb);
 
@@ -784,7 +787,7 @@ patch_answerable(const SiftAggPreagg *pa, const PartBind *pb, const SiftF2GranOf
 		if (leaf_patched(o, pa->agg_leaf[j]) && (pa->spec->agg[j].arg.jleaf > 0 || !repatchable(pb, j)))
 			return false;
 	for (int c = 0; c < pa->spec->nfcols; c++)
-		if (pb->fcol_dim[c] >= 0)
+		if ((pb->all_filters_cond && pa->spec->fcol[c].src == SAGG_SRC_ATTR) || pb->fcol_dim[c] >= 0)
 		{
 			const SiftAggCol *fc = &pa->spec->fcol[c];
 			const int	fleaf = fc->jleaf > 0 ? fc->jleaf - 1 : pa->first[fc->attno];

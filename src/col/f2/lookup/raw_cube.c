@@ -359,9 +359,25 @@ sift_lookup_raw_add(SiftLookupRawCubeBuild *rc, uint32 g,
 		sift_preagg_v2_grow(rc->pa, g + 1);
 		ok = sift_preagg_v2_add_selected(rc->pa, g, all, nrows, adict, selected, bytes);
 	}
+	if (!ok)
+		rc->skip = true;
 	MemoryContextSwitchTo(old);
 	MemoryContextReset(rc->gcx);
 	return ok;
+}
+
+void
+sift_lookup_raw_skip_granule(SiftLookupRawCubeBuild *rc, uint32 g)
+{
+	if (rc != NULL && !rc->skip && rc->pa != NULL)
+		sift_preagg_v2_skip_granule(rc->pa, g);
+}
+
+void
+sift_lookup_raw_abort(SiftLookupRawCubeBuild *rc)
+{
+	if (rc != NULL)
+		rc->skip = true;
 }
 
 typedef struct RawCopyCtx

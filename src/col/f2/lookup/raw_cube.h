@@ -82,6 +82,8 @@ extern SiftLookupRawCubeBuild *sift_lookup_raw_begin(MemoryContext cx, const Sif
 extern bool sift_lookup_raw_add(SiftLookupRawCubeBuild *rc, uint32 g,
 								const SiftColIn *cols, const SiftDictEnc *const *dicts,
 								int nrows, const bool *selected, uint64 bytes);
+extern void sift_lookup_raw_skip_granule(SiftLookupRawCubeBuild *rc, uint32 g);
+extern void sift_lookup_raw_abort(SiftLookupRawCubeBuild *rc);
 extern bool sift_lookup_raw_copy_granule(SiftLookupRawCubeBuild *rc, const SiftDerivedListPart *src,
 										 uint32 g, uint32 slot, const SiftGranuleDesc *gd);
 extern void *sift_lookup_raw_finish(SiftLookupRawCubeBuild *rc, uint32 ng,

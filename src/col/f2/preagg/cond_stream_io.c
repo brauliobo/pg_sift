@@ -11,6 +11,7 @@
 #include "col/f2/preagg/build_read.h"
 #include "col/f2/preagg/cond_stream.h"
 #include "col/f2/preagg/v2_compact.h"
+#include "col/f2/preagg/v2_soa.h"
 #include "col/f2/preagg/measure.h"
 #include "col/f2/store/schema.h"
 #include "core/hash.h"
@@ -365,7 +366,20 @@ sift_preagg_cond_build_from_sec(const SiftPreaggIndexSpec *spec,
 			memcpy(&c1, raw + cubes[k].gran_dir_off + (uint64) (tgt_g + 1) * sizeof(uint32), sizeof(uint32));
 			if (c1 > c0)
 			{
-				if (!sift_preagg_version_is_legacy(hdr.version))
+				if (sift_preagg_version_is_soa(hdr.version))
+				{
+					void	   *unpacked = NULL;
+					uint32		nc = 0;
+					bool		pruned_all = false;
+
+					if (sift_preagg_soa_gran_unpack_projected(&cubes[k], raw + cubes[k].cells_off + c0, c1 - c0,
+															  NULL, &unpacked, NULL, &nc, &pruned_all))
+					{
+						gran_cells[k] = unpacked;
+						gran_ncells[k] = nc;
+					}
+				}
+				else if (!sift_preagg_version_is_legacy(hdr.version))
 				{
 					void	   *unpacked = NULL;
 					uint32		nc = 0;
