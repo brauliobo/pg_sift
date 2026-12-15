@@ -180,7 +180,7 @@ values_shift_fd_ok(const PlannerInfo *root, const Var *shift_var, const List *gr
 	const RangeTblEntry *rte;
 	List	   *key_atts = NIL;
 	int			nrows;
-	const Const **shifts;
+	const Const *shifts[256];
 
 	if (shift_var->varlevelsup != 0 || shift_var->vartype != INT4OID ||
 		shift_var->varno < 1 || shift_var->varno > list_length(root->parse->rtable))
@@ -189,7 +189,8 @@ values_shift_fd_ok(const PlannerInfo *root, const Var *shift_var, const List *gr
 	if (rte->rtekind != RTE_VALUES || rte->values_lists == NIL)
 		return false;
 	nrows = list_length(rte->values_lists);
-	shifts = palloc_array(const Const *, nrows);
+	if (nrows > (int) lengthof(shifts))
+		return false;
 	*max_days = 0;
 	for (int r = 0; r < nrows; r++)
 	{
