@@ -164,7 +164,7 @@ SELECT * FROM matrix();
       3 | latest_20_rows            | same scope, Stored Top-N
       3 | sum_by_month              | same scope, Stored summary
       3 | top_members               | same scope, Member scan
-      4 | by_member                 | same scope, Join
+      4 | by_member                 | same scope, Member scan
       4 | count_by_kind             | same scope, Stored summary
       4 | count_by_score            | same scope, Stored summary
       4 | date_range_count          | same scope, Stored summary

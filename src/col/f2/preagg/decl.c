@@ -427,6 +427,12 @@ sift_preagg_decl_distinct(const SiftPreaggDecl *decl, int leaf)
 }
 
 bool
+sift_preagg_decl_dim(const SiftPreaggDecl *decl, int leaf)
+{
+	return decl != NULL && (listed(decl->dim, decl->ndims, leaf) || listed(decl->rdim, decl->nrdims, leaf));
+}
+
+bool
 sift_preagg_cube_declared(const SiftPreaggDecl *decl, const SiftPreaggCubeDesc *cd)
 {
 	const uint8 kind = cd->flags & SIFT_PCUBE_KIND;

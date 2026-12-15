@@ -91,6 +91,7 @@ typedef struct SiftDerivedListPart
 } SiftDerivedListPart;
 
 extern SiftDerivedListPart *sift_derived_list_open(Relation rel, const SiftPart *part);
+extern SiftDerivedListPart *sift_derived_list_open_query(Relation rel, const SiftPart *part);
 extern void sift_derived_list_close(SiftDerivedListPart *dlp);
 static inline uint64
 sift_derived_list_dependency_bytes(uint32 ng)

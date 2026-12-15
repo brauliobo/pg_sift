@@ -61,7 +61,7 @@ FROM plans ORDER BY kind;
 kind|matching|pushed|bounded
 cube|t|t|t
 distinct rows|t|t|t
-frozen rows|t||f
+frozen rows|t|t|t
 generic distinct|t|t|t
 generic equal keys|t|t|t
 rollup|t|t|t

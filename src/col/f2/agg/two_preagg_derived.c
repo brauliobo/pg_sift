@@ -442,7 +442,7 @@ two_preagg_derived_bind_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, Relati
 
 	if ((!mapped && record == NULL) || ctx->u->x->elem.group_leaf < 0)
 		return NULL;
-	dlp = sift_derived_list_open(source, part);
+	dlp = sift_derived_list_open_query(source, part);
 	if (dlp == NULL)
 		return NULL;
 	sift_derived_apply_lookup_cert(stored != NULL ? &stored->ledger : NULL, record,
@@ -765,7 +765,8 @@ bind_cubes(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftF2GranOffer *d
 			continue;
 		cand.score = sift_preagg_physical_cost(&(SiftPreaggCostInput) {
 			.cube_bytes = (double) st.bytes / ng, .est_cells = st.est_cells / ng,
-			.uncovered_rows = ((double) sift_preagg_cube_skipped_grans(stored != NULL ? stored->index : o->rel, pp, k) / ng) * gran_rows,
+			.uncovered_rows = (stored != NULL || derived != NULL) ? 0.0 :
+				((double) sift_preagg_cube_skipped_grans(o->rel, pp, k) / ng) * gran_rows,
 			.fallback_work = sift_preagg_fallback_work(n_nf_preds - nf_covered, cand.elem_only, fb, gran_rows),
 			.cell_size = st.cell_size, .ndims = st.ndims
 		});

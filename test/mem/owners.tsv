@@ -4420,7 +4420,7 @@ col/f2/lookup/raw_cube.c	loop	raw_cell_cmp sift_lookup_dict_decode sift_lookup_r
 col/f2/lookup/raw_cube.c	loop*2	build_cube_map sift_lookup_raw_finish
 col/f2/lookup/raw_cube.c	loop*4	raw_virtualize
 col/f2/lookup/read.c	allocate loop*2	sift_lookup_rdep_dirty_granules
-col/f2/lookup/read.c	allocate*2	sift_derived_list_open
+col/f2/lookup/read.c	allocate*2	derived_list_open_impl
 col/f2/lookup/read.c	loop	decode_prefix read_dependencies
 col/f2/lookup/read.c	loop*2	sift_lookup_refs_current_rdep
 col/f2/maint.c	allocate loop*5	f2_leaves

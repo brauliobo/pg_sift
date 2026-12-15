@@ -355,7 +355,8 @@ bind_cubes(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggPart *
 									   m->range_leaf, m->month_leaf, &try.eb, &fb);
 		base_cost = sift_preagg_physical_cost(&(SiftPreaggCostInput) {
 			.cube_bytes = (double) st.bytes, .est_cells = st.est_cells,
-			.uncovered_rows = (double) sift_preagg_cube_skipped_grans(stored != NULL ? stored->index : o->rel, cubes, k) * (double) sift_f2_granule_rows(),
+			.uncovered_rows = stored != NULL ? 0.0 :
+				(double) sift_preagg_cube_skipped_grans(o->rel, cubes, k) * (double) sift_f2_granule_rows(),
 			.fallback_work = sift_preagg_fallback_work(n_nf_preds - nf_covered, false, fb, part_rows),
 			.cell_size = st.cell_size, .ndims = st.ndims
 		});

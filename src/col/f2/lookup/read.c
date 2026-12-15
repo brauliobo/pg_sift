@@ -102,8 +102,8 @@ read_dependencies(SiftDerivedListPart *dlp, const char *data, uint64 off, uint32
 	return MAXALIGN(used) == h->preagg_off - off;
 }
 
-SiftDerivedListPart *
-sift_derived_list_open(Relation rel, const SiftPart *part)
+static SiftDerivedListPart *
+derived_list_open_impl(Relation rel, const SiftPart *part, bool load_raw_cube)
 {
 	const SiftSecDirEntry *sec = sift_part_section(part, SEC_DERIVED_LIST);
 	MemoryContext cx, old;
@@ -171,9 +171,22 @@ sift_derived_list_open(Relation rel, const SiftPart *part)
 		}
 	}
 	dlp->preagg = sift_preagg_part_open_embedded(rel, part, SEC_DERIVED_LIST, dlp->hdr.preagg_off, dlp->hdr.preagg_len, dlp->hdr.n_out);
-	dlp->raw_cube = sift_lookup_raw_open(rel, part, cx);
+	if (load_raw_cube)
+		dlp->raw_cube = sift_lookup_raw_open(rel, part, cx);
 	MemoryContextSwitchTo(old);
 	return dlp;
+}
+
+SiftDerivedListPart *
+sift_derived_list_open(Relation rel, const SiftPart *part)
+{
+	return derived_list_open_impl(rel, part, true);
+}
+
+SiftDerivedListPart *
+sift_derived_list_open_query(Relation rel, const SiftPart *part)
+{
+	return derived_list_open_impl(rel, part, false);
 }
 
 void

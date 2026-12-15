@@ -780,6 +780,7 @@ extern const char *sift_preagg_buckets_parse(const char *opt, const struct SiftC
 /* The option declares something of the parts: cubes, rollups or buckets */
 extern bool sift_preagg_decl_any(const SiftPreaggDecl *decl);
 extern bool sift_preagg_decl_distinct(const SiftPreaggDecl *decl, int leaf);
+extern bool sift_preagg_decl_dim(const SiftPreaggDecl *decl, int leaf);
 
 struct SiftColDef;
 extern const char *sift_preagg_bucket_check(const struct SiftColDef *d, const char *name, const double *cut);

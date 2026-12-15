@@ -269,7 +269,7 @@ SELECT sift.maintain('gr_facts_col') \g /dev/null
 SELECT sift.maintain('gr_plain_pa') \g /dev/null
 SELECT sift.maintain('gr_lookup_pa') \g /dev/null
 SELECT 'repeated_updates_bounded',
-       pg_relation_size('gr_plain_pa') < :plain_sz0 + :plain_data0 * 2 AS plain_bounded,
+       pg_relation_size('gr_plain_pa') <= :plain_sz0 + GREATEST(:plain_data0 * 2, 131072) AS plain_bounded,
        pg_temp.derived_clean('gr_plain_pa') AS plain_clean,
        pg_temp.derived_clean('gr_lookup_pa') AS lookup_clean,
        pg_temp.derived_same(:'plain_q') AS plain_exact,

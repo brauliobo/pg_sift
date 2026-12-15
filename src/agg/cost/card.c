@@ -896,7 +896,8 @@ mixed_groups(PlannerInfo *root, const List *group_exprs, double *d, double rows)
 	return Min(multi, all);
 }
 
-static bool mstats_pg_fresh(PlannerInfo *root, const RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view, const List *group_exprs, const double *d, int n, double rows)
+static bool
+mstats_pg_fresh(PlannerInfo *root, const RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view, const List *group_exprs, const double *d, int n, double rows)
 {
 	if (n == 0 || view == NULL || rel->tuples <= 0 || view->total_live_rows == 0 || rel->tuples < view->total_live_rows * 0.5 || rel->tuples > view->total_live_rows * 2.0) return false;
 	for (int i = 0; i < n; i++)
@@ -915,7 +916,8 @@ static bool mstats_pg_fresh(PlannerInfo *root, const RelOptInfo *rel, const Inde
 	return true;
 }
 
-static bool ndistinct_stats(const RelOptInfo *rel)
+static bool
+ndistinct_stats(const RelOptInfo *rel)
 {
 	foreach_node(StatisticExtInfo, st, rel->statlist)
 		if (st->kind == STATS_EXT_NDISTINCT) return true;

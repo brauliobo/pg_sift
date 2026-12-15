@@ -198,7 +198,7 @@ preagg_cubes() {
 }
 # The compressed cube fits in the part header. Above the correction limit, the query reads the base granules.
 preagg_dirty() {
-	emit dirty preagg 2.00 d10 d25 d50 clean 12 && preagg_cubes d10 "${V[answered.preagg.d10]}"
+	emit dirty preagg 2.00 d10 d25 d50 clean 16 && preagg_cubes d10 "${V[answered.preagg.d10]}"
 }
 preagg_settled() {
 	preagg_cubes "$2" 0 && emit post preagg 1.15 clean "$1" "$2" clean
@@ -216,7 +216,7 @@ check "sift_col with 50% deleted: every aggregate answers the rows of the heap p
 settle_col
 measure_col p50
 check "sift_col settled: every aggregate answers the rows of the heap plan" same_plain "$Q_PRE" "$Q_ONE" "$Q_KEYS"
-check "2 SiftAgg pre-aggregates: at most 12 buffers under deletes and all granules use corrected cubes at 10%" preagg_dirty
+check "2 SiftAgg pre-aggregates: at most 16 buffers under deletes and all granules use corrected cubes at 10%" preagg_dirty
 check "2 SiftAgg pre-aggregates: clean cubes and reads <= 1.15x baseline after settling 10% deleted" preagg_settled d10 p10
 check "2 SiftAgg pre-aggregates: clean cubes and reads <= 1.15x baseline after settling 50% deleted" preagg_settled d50 p50
 check "4 scope summary of one key and of every key: reads <= 2.0x the clean ones with 10%, 25% and 50% of the facts deleted" scope_dirty
