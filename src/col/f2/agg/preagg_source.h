@@ -5,10 +5,12 @@
 #include "col/f2/cache.h"
 #include "col/f2/preagg/am.h"
 #include "col/f2/sink/sink.h"
+#include "core/f2/col_delta/col_delta.h"
 
 typedef struct SiftPreaggVisibleParts
 {
 	const SiftPartDesc **clean;
+	uint64	   *cd_bloom;
 	int         nclean;
 	int         nparts;
 } SiftPreaggVisibleParts;
@@ -133,6 +135,8 @@ sift_preagg_stored_elem_record(SiftPreaggStored *stored, const SiftF2GranOffer *
 	if (o->gd != NULL)
 		return sift_preagg_elem_granule(stored, o);
 	if (stored->granularity != SIFT_PREAGG_PART)
+		return NULL;
+	if (o->patch != NULL && (o->patch->attnum_bloom & stored->att_bloom) != 0)
 		return NULL;
 	record = sift_preagg_stored_part(stored, o->desc);
 	return sift_preagg_record_covers_offer(stored, record, o) ? record : NULL;

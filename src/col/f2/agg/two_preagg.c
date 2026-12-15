@@ -246,16 +246,18 @@ two_preagg_emit_reduced(TwoPreaggCtx *ctx, const TwoKeyValue *keys, const uint32
 }
 
 static void
-emit_dist(TwoPreaggCtx *ctx, int agg, uint32 n)
+emit_dist_batch(TwoPreaggCtx *ctx, const int *aggs, int naggs, uint32 n)
 {
 	SiftBatchSel bs;
 
 	prep_batch_sel(ctx, n, &bs);
 	ctx->dv.len = (uint16) n;
-	ctx->argvec[agg] = &ctx->dv;
+	for (int i = 0; i < naggs; i++)
+		ctx->argvec[aggs[i]] = &ctx->dv;
 	if (bs.n_active > 0)
-		sift_agg_group_update_dist_cells(ctx->outer_group, agg, &bs, ctx->keyvec, ctx->argvec, false);
-	ctx->argvec[agg] = NULL;
+		sift_agg_group_update_dist_batch(ctx->outer_group, aggs, naggs, &bs, ctx->keyvec, ctx->argvec, false);
+	for (int i = 0; i < naggs; i++)
+		ctx->argvec[aggs[i]] = NULL;
 }
 
 static void
@@ -314,6 +316,11 @@ cell_matches(TwoPreaggCtx *ctx, const TwoFoldGran *f, const SiftF2GranOffer *o, 
 		if (!two_preagg_month_matches(ctx, &f->bind, grp, ctx->match_rows, nmatch))
 			return false;
 	}
+	else if (ctx->range_dim >= 0 && f->nmatch > 0)
+	{
+		*nmatch = f->nmatch;
+		*rows = f->matches;
+	}
 	if (f->lookup != NULL)
 		memcpy(first, f->lookup[c], sizeof(*f->lookup));
 	else if (!two_preagg_lookup_rows(ctx, &f->bind, o, grp, first))
@@ -329,7 +336,8 @@ typedef uint32 (*TwoPush) (TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Si
 /* The distinct values one push of a distinct aggregate writes */
 typedef struct TwoDistPush
 {
-	int			j;
+	const int  *aggs;
+	int			naggs;
 	const SiftKeyDict *dict;
 	const int64 *values;
 	uint32		nv;
@@ -439,7 +447,7 @@ two_preagg_fold_cells(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPre
 	}
 	if (n > 0)
 		emit_cells(ctx, n);
-	if (ctx->use_month_cells)
+	if (ctx->use_month_cells || ctx->range_dim >= 0)
 		ctx->has_period_row = false;
 }
 
@@ -449,7 +457,6 @@ push_dist(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr 
 		  TupleTableSlot *sp, const void *arg, uint32 n)
 {
 	const TwoDistPush *dp = arg;
-	const int	j = dp->j;
 	const SiftKeyDict *dict = dp->dict;
 	const int64 *values = dp->values;
 	uint32		nv = dp->nv;
@@ -486,7 +493,7 @@ push_dist(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr 
 		n += take;
 		if (n == SIFT_VEC_LEN)
 		{
-			emit_dist(ctx, j, n);
+			emit_dist_batch(ctx, dp->aggs, dp->naggs, n);
 			batch_reset(ctx);
 			n = 0;
 		}
@@ -547,19 +554,25 @@ two_preagg_fold_dist(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPrea
 {
 	const TwoPartBind *pb = &ctx->pb;
 	const int	nb = cd->bin_meas != 0 ? SIFT_PAG_NBINS + 1 : 1;
+	const int	naggs = ctx->plan->naggs;
+	bool		seen[SIFT_TWO_CELLS_MAX_AGGS] = {0};
+	int			grp_aggs[SIFT_TWO_CELLS_MAX_AGGS];
+	int			bin_aggs[SIFT_TWO_CELLS_MAX_AGGS];
 
-	for (int j = 0; j < ctx->plan->naggs; j++)
+	for (int j = 0; j < naggs; j++)
 	{
 		const uint8 mode = pb->dist_mode[j];
 		const int	d = pb->dist[j];
 		const bool	is_str = pb->dist_str[j];
 		const SiftAggCall *oa = &ctx->outer_spec->agg[j];
 		const SiftTwoAggMap *am = &ctx->plan->agg[j];
+		const SiftVecType vtype = is_str ? SVEC_STRVIEW : (sift_agg_class(oa->arg.typid) == SAGG_C_I32 ? SVEC_I32 : SVEC_I64);
+		int			ngrp = 0;
 		uint32		cap = 0,
 					n = 0;
 		int64		zval = 0;
 
-		if (mode == DIST_SRC_NONE)
+		if (mode == DIST_SRC_NONE || seen[j])
 			continue;
 		if (mode == DIST_SRC_ZONE_CONST)
 		{
@@ -569,42 +582,72 @@ two_preagg_fold_dist(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPrea
 				continue;
 			zval = z->min;
 		}
-		ctx->dv.type = is_str ? SVEC_STRVIEW : (sift_agg_class(oa->arg.typid) == SAGG_C_I32 ? SVEC_I32 : SVEC_I64);
-		if (mode == DIST_SRC_LIST)
+		ctx->dv.type = vtype;
+		for (int k = j; k < naggs; k++)
 		{
-			cap = two_preagg_dist_cap(pb, j);
-			if (f->sets == NULL)
-				sift_agg_preagg_dist_dvals_grow(GetMemoryChunkContext(ctx->acc), &ctx->dvals, &ctx->dvals_cap, cap);
-		}
-		batch_reset(ctx);
-		for (uint32 si = 0; si < f->nsel; si++)
-		{
-			const uint32 c = f->sel[si];
-			uint32		cmatch;
-			const uint32 *rows;
-			uint32		first[SIFT_STAR_MAX_DIMS];
-			const SiftPreaggGroupHdr *grp = two_match_cell(ctx, f, o, cd, c, &rows, &cmatch, first);
+			const SiftAggCall *ka = &ctx->outer_spec->agg[k];
+			const SiftTwoAggMap *kam = &ctx->plan->agg[k];
+			const SiftVecType kvtype = pb->dist_str[k] ? SVEC_STRVIEW :
+				(sift_agg_class(ka->arg.typid) == SAGG_C_I32 ? SVEC_I32 : SVEC_I64);
 
-			if (grp == NULL)
+			if (pb->dist_mode[k] != mode || pb->dist[k] != d || pb->dist_str[k] != is_str || kvtype != vtype)
 				continue;
-			if (mode != DIST_SRC_LIST)
+			if (mode != DIST_SRC_LIST && (kam->has_bin != am->has_bin || (am->has_bin && pb->bin_mask[k] != pb->bin_mask[j])))
+				continue;
+			seen[k] = true;
+			grp_aggs[ngrp++] = k;
+		}
+		if (mode != DIST_SRC_LIST)
+		{
+			batch_reset(ctx);
+			for (uint32 si = 0; si < f->nsel; si++)
 			{
-				const int64 value = mode == DIST_SRC_DIM ? grp->keys[d] : zval;
+				const uint32 c = f->sel[si];
+				uint32		cmatch;
+				const uint32 *rows;
+				uint32		first[SIFT_STAR_MAX_DIMS];
+				const SiftPreaggGroupHdr *grp = two_match_cell(ctx, f, o, cd, c, &rows, &cmatch, first);
+				const int64 value = grp != NULL && mode == DIST_SRC_DIM ? grp->keys[d] : zval;
 				const SiftKeyDict *dict = mode == DIST_SRC_DIM && is_str ? &pb->dict[d] : NULL;
 
+				if (grp == NULL)
+					continue;
 				if ((mode == DIST_SRC_DIM && ((grp->dim_null_mask >> d) & 1)) ||
 					(am->has_bin && !two_bin_hits(cd, pb, grp, pb->bin_mask[j])))
 					continue;
-				n = push_matches(ctx, o, grp, f, c, rows, cmatch, first, push_dist, &(TwoDistPush) {j, dict, &value, 1}, n);
-				continue;
+				n = push_matches(ctx, o, grp, f, c, rows, cmatch, first, push_dist,
+								 &(TwoDistPush) {grp_aggs, ngrp, dict, &value, 1}, n);
 			}
-			for (int b = 0; b < nb; b++)
+			if (n > 0)
+				emit_dist_batch(ctx, grp_aggs, ngrp, n);
+			continue;
+		}
+		cap = two_preagg_dist_cap(pb, j);
+		if (f->sets == NULL)
+			sift_agg_preagg_dist_dvals_grow(GetMemoryChunkContext(ctx->acc), &ctx->dvals, &ctx->dvals_cap, cap);
+		for (int b = 0; b < nb; b++)
+		{
+			int			nbin = 0;
+
+			for (int i = 0; i < ngrp; i++)
+				if (cd->bin_meas == 0 || ((pb->bin_mask[grp_aggs[i]] >> b) & 1))
+					bin_aggs[nbin++] = grp_aggs[i];
+			if (nbin == 0)
+				continue;
+			batch_reset(ctx);
+			n = 0;
+			for (uint32 si = 0; si < f->nsel; si++)
 			{
+				const uint32 c = f->sel[si];
+				uint32		cmatch;
+				const uint32 *rows;
+				uint32		first[SIFT_STAR_MAX_DIMS];
+				const SiftPreaggGroupHdr *grp = two_match_cell(ctx, f, o, cd, c, &rows, &cmatch, first);
 				const SiftPreaggDistRef *ref;
 				const int64 *values;
 				uint32		nv;
 
-				if (cd->bin_meas != 0 && !((pb->bin_mask[j] >> b) & 1))
+				if (grp == NULL)
 					continue;
 				ref = two_preagg_dist_ref(cd, grp, d, b);
 				if ((ref->mode & SIFT_PDIST_MODE_MASK) == SIFT_PDIST_EMPTY)
@@ -613,13 +656,13 @@ two_preagg_fold_dist(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPrea
 				if (nv == 0)
 					continue;
 				n = push_matches(ctx, o, grp, f, c, rows, cmatch, first, push_dist,
-								 &(TwoDistPush) {j, is_str ? &pb->ddict[d] : NULL, values, nv}, n);
+								 &(TwoDistPush) {bin_aggs, nbin, is_str ? &pb->ddict[d] : NULL, values, nv}, n);
 			}
+			if (n > 0)
+				emit_dist_batch(ctx, bin_aggs, nbin, n);
 		}
-		if (n > 0)
-			emit_dist(ctx, j, n);
 	}
-	if (ctx->use_month_cells)
+	if (ctx->use_month_cells || ctx->range_dim >= 0)
 		ctx->has_period_row = false;
 }
 
@@ -940,35 +983,4 @@ two_preagg_ctx_finish(TwoPreaggCtx *ctx)
 	two_preagg_spine_close(ctx);
 	ctx->u->star = NULL;
 	sift_f2_unnest_close(ctx->u);
-}
-
-bool
-sift_agg_unnest_two_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_group,
-						  const SiftTwoCellsPlan *plan, const SiftAggSpec *inner_spec,
-						  SiftAggGroup *inner_group, Relation heap, Relation index,
-						  ScanKey keys, int nkeys, Snapshot snap,
-						  const struct SiftScopeRouter *router, SiftAggScanStats *stats,
-						  struct SiftAggStarRun *star, bool *used_fallback)
-{
-	const SiftTwoExtPlan *ext = ((const SiftTwoExtPlan *) plan)->magic == SIFT_TWO_EXT_MAGIC
-		? (const SiftTwoExtPlan *) plan : NULL;
-	bool		ok;
-	UnRun		run;
-	TwoPreaggCtx ctx;
-
-	StaticAssertStmt(offsetof(SiftTwoExtPlan, base) == 0, "SiftTwoExtPlan.base must be first");
-	*used_fallback = false;
-	if (!two_preagg_ctx_init(&ctx, &run, outer_spec, outer_group, plan, ext, inner_spec, inner_group,
-							 heap, index, keys, nkeys, snap, router, stats, star, NIL, NULL))
-		return false;
-	PG_TRY();
-	{
-		ok = two_preagg_pull(&ctx, snap, used_fallback);
-	}
-	PG_FINALLY();
-	{
-		two_preagg_ctx_finish(&ctx);
-	}
-	PG_END_TRY();
-	return ok;
 }

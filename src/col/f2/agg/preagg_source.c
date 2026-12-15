@@ -50,11 +50,17 @@ sift_preagg_bind_save_layout(SiftPreaggBindLayout *layout, const SiftPreaggPart 
 		memcpy(layout->cube, pp->cube, pp->hdr.ncubes * sizeof(pp->cube[0]));
 }
 
+typedef struct VisiblePartEntry
+{
+	const SiftPartDesc *desc;
+	uint64		cd_bloom;
+} VisiblePartEntry;
+
 static int
 by_gen(const void *a, const void *b)
 {
-	uint64      x = (*(const SiftPartDesc *const *) a)->part_gen;
-	uint64      y = (*(const SiftPartDesc *const *) b)->part_gen;
+	uint64      x = ((const VisiblePartEntry *) a)->desc->part_gen;
+	uint64      y = ((const VisiblePartEntry *) b)->desc->part_gen;
 
 	return (x > y) - (x < y);
 }
@@ -64,16 +70,31 @@ sift_agg_preagg_visible_parts(Relation heap, Relation base, Snapshot snap, const
 {
 	const SiftAggProjHost host = {.heap = heap != base ? heap : NULL,.rel = base,.snap = snap,.preagg_inputs = att_bloom};
 	const SiftAggBaseParts parts = sift_agg_host_base(&host, plan_p, false);
-	SiftPreaggVisibleParts result = {.nparts = parts.n,.clean = palloc_array(const SiftPartDesc *, Max(parts.n, 1))};
+	VisiblePartEntry *entries = palloc_array(VisiblePartEntry, Max(parts.n, 1));
+	SiftPreaggVisibleParts result = {
+		.nparts = parts.n,
+		.clean = palloc_array(const SiftPartDesc *, Max(parts.n, 1)),
+		.cd_bloom = palloc0_array(uint64, Max(parts.n, 1))
+	};
 
 	for (int i = 0; i < parts.n; i++)
 		if (parts.part[i].level > 0 &&
 			(parts.vis[i] == SPV_CLEAN || parts.vis[i] == SPV_SETTLED_DV) &&
-			(parts.cd_bloom[i] & att_bloom) == 0 &&
+			(att_bloom == 0 || (parts.cd_bloom[i] & att_bloom) == 0) &&
 			!sift_proj_part_meets_pend(&parts.part[i], parts.seg_pdel[parts.part_seg[i]]) &&
 			!(heap != base && parts.seg_pdel[parts.part_seg[i]] && (*plan_p)->tails[parts.part_seg[i]].has_col_delta))
-			result.clean[result.nclean++] = &parts.part[i];
-	qsort(result.clean, result.nclean, sizeof(*result.clean), by_gen);
+		{
+			entries[result.nclean].desc = &parts.part[i];
+			entries[result.nclean].cd_bloom = parts.cd_bloom[i];
+			result.nclean++;
+		}
+	qsort(entries, result.nclean, sizeof(*entries), by_gen);
+	for (int i = 0; i < result.nclean; i++)
+	{
+		result.clean[i] = entries[i].desc;
+		result.cd_bloom[i] = entries[i].cd_bloom;
+	}
+	pfree(entries);
 	return result;
 }
 
@@ -566,7 +587,7 @@ sift_preagg_stored_granule(SiftPreaggStored *stored, const SiftF2GranOffer *o)
 	uint64 mask[SIFT_DV_MASK_WORDS];
 	const uint32 dead = o->dead != NULL ? sift_dv_mask64(o->dead, o->snap, mask) : 0;
 
-	if (o->pend_hit || (o->patch != NULL && o->px != NULL))
+	if (o->pend_hit || (o->patch != NULL && o->px != NULL && (o->patch->attnum_bloom & stored->att_bloom) != 0))
 		return NULL;
 	if (stored->granularity != SIFT_PREAGG_GRANULE)
 	{
@@ -697,6 +718,7 @@ sift_preagg_cover_parts(Relation heap, Relation base, Snapshot snap, const struc
 			has_part_stored = true;
 			att_bloom |= s->att_bloom;
 		}
+	(void) att_bloom;
 	if (!has_part_stored)
 		return NULL;
 	if (!RecoveryInProgress() && sift_stage_has_pending(base))
@@ -706,7 +728,7 @@ sift_preagg_cover_parts(Relation heap, Relation base, Snapshot snap, const struc
 	plan = sift_plan_cache_get(base, CurrentMemoryContext);
 	if (heap == base)
 		plan = sift_f2_slab_view(base, sift_f2_store_open(base), plan, CurrentMemoryContext);
-	vp = sift_agg_preagg_visible_parts(heap, base, snap, &plan, att_bloom);
+	vp = sift_agg_preagg_visible_parts(heap, base, snap, &plan, 0);
 	if (vp.nclean == 0 || plan == NULL)
 		return NULL;
 	schema = heap == base ? sift_f2_store_open(base)->schema : sift_col_rel(base)->schema;
@@ -715,6 +737,8 @@ sift_preagg_cover_parts(Relation heap, Relation base, Snapshot snap, const struc
 	for (int i = 0; i < vp.nclean; i++)
 	{
 		const SiftPartDesc *desc = vp.clean[i];
+		const uint64 part_cd = vp.cd_bloom[i];
+		SiftColDeltaGranMap cd_filter = {.attnum_bloom = part_cd};
 		bool		has_rec = false;
 		MemoryContext old;
 		const SiftPart *part;
@@ -727,7 +751,7 @@ sift_preagg_cover_parts(Relation heap, Relation base, Snapshot snap, const struc
 			const SiftDerivedRecord *rec;
 			SiftPreaggRecordUnit unit;
 
-			if (s->rejected || s->granularity != SIFT_PREAGG_PART)
+			if (s->rejected || s->granularity != SIFT_PREAGG_PART || (part_cd & s->att_bloom) != 0)
 				continue;
 			rec = sift_preagg_stored_part(s, desc);
 			unit = sift_preagg_record_unit(s, rec, desc);
@@ -744,7 +768,8 @@ sift_preagg_cover_parts(Relation heap, Relation base, Snapshot snap, const struc
 		part = sift_part_open_desc(base, desc, SIFT_PART_ID_ANY);
 		MemoryContextSwitchTo(old);
 		offer = (SiftF2GranOffer) {.rel = base,.part = part,.desc = desc,.schema = schema,
-			.g = 0,.gd = NULL,.dead = NULL,.snap = snap,.vis = SIFT_GVIS_SETTLED};
+			.g = 0,.gd = NULL,.dead = NULL,.patch = part_cd != 0 ? &cd_filter : NULL,
+			.snap = snap,.vis = SIFT_GVIS_SETTLED};
 		if (fold_fn(arg, &offer))
 			skipped[nskip++] = desc->part_gen;
 	}

@@ -908,10 +908,23 @@ bind_payload(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, SiftPreaggStored *stor
 			MemoryContextSwitchTo(ctx->pcx);
 			schema_ok = bind_cubes(ctx, o, &dict, pp, NULL, NULL, NULL);
 		}
-		if (schema_incompat != NULL && o->gd != NULL && pp != NULL && pp->hdr.ncubes > 0 &&
-			!pb->usable && ctx->derived_cubes == NULL && !schema_ok)
-			*schema_incompat = true;
-		sift_preagg_bind_save_layout(&ctx->layout, pp);
+		if (schema_incompat != NULL && pp != NULL && pp->hdr.ncubes > 0 && !pb->usable &&
+			ctx->derived_cubes == NULL && !schema_ok && o->gd != NULL && o->phys == NULL)
+		{
+			bool		all_leaves = true;
+
+			for (int c = 0; c < ctx->u->nel && all_leaves; c++)
+				if (((ctx->plan->outer_dims >> c) & 1) &&
+					ctx->u->x->elem.col_leaf[c] >= 0 &&
+					sift_f2_offer_leaf(o, ctx->u->x->elem.col_leaf[c]) < 0)
+					all_leaves = false;
+			if (all_leaves)
+				*schema_incompat = true;
+		}
+		if (pb->usable || ctx->derived_cubes != NULL || (schema_incompat != NULL && *schema_incompat))
+			sift_preagg_bind_save_layout(&ctx->layout, pp);
+		else
+			ctx->layout.ncubes = 0;
 		ctx->dict_gen = dict_gen;
 		ctx->layout_mapped = derived != NULL;
 		if (derived != NULL)
@@ -930,25 +943,6 @@ bind_payload(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, SiftPreaggStored *stor
 	pb->record = record;
 	ctx->bound = true;
 	return pb->usable && lookup_granule_current(ctx, pb->derived, o, record);
-}
-
-static void
-two_preagg_bind_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
-{
-	uint64 len;
-	MemoryContext old;
-
-	if (ctx->shared != NULL)
-		two_preagg_shared_flush(ctx->shared);
-	else
-		two_preagg_batch_flush(ctx);
-	MemoryContextReset(ctx->part_cx);
-	old = MemoryContextSwitchTo(ctx->part_cx);
-	ctx->exceptions = sift_part_read_section(o->rel, o->part, SEC_VARIANT_EXC, &len);
-	ctx->nexceptions = ctx->exceptions != NULL ? (int) (len / sizeof(*ctx->exceptions)) : 0;
-	MemoryContextSwitchTo(old);
-	ctx->part_gen = o->desc->part_gen;
-	ctx->bound = false;
 }
 
 static bool
@@ -987,7 +981,8 @@ two_preagg_bind_granule(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 			(o->rel->rd_rel->relkind == RELKIND_INDEX && !sift_f2_rel(o->rel)->spec.preagg);
 
 		bind_payload(ctx, o, NULL, NULL, &emb_incompat);
-		if (!ctx->pb.usable && ctx->derived_cubes == NULL && !two_preagg_has_viable_stored(ctx) &&
+		if (o->gd != NULL && o->phys == NULL &&
+			!ctx->pb.usable && ctx->derived_cubes == NULL && !two_preagg_has_viable_stored(ctx) &&
 			(emb_incompat || (ctx->pb.pp == NULL && no_emb)))
 			ctx->permanent_no_cube = true;
 	}

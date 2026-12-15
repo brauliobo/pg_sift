@@ -405,6 +405,47 @@ pred_dim_exc_ok(const SiftF2GranOffer *o, const SiftColDef *d, int phys, SiftPre
 	return !((*hdr)->chunks[phys + 1].flags & SIFT_CHUNK_HAS_OVERFLOW);
 }
 
+static SiftPreaggPredClass
+classify_pred(const SiftF2GranOffer *o, MemoryContext pcx, const SiftColPred *p, int k,
+			  SiftPredSet *ps, int pdim, const SiftPreaggCubeDesc *cd, SiftPreaggPredBind *pb,
+			  const SiftGranuleHeader **hdr, void **rec)
+{
+	const int	phys = sift_f2_offer_leaf(o, p->col);
+	bool		exc = false;
+
+	if (bms_is_member(k, pb->implied))
+		return SIFT_PPRED_IMPLIED;
+	if (phys >= 0)
+	{
+		if (o->gd != NULL)
+			exc = sift_f2_exc_has(pb->exc, pb->nexc, o->g, phys);
+		else
+			for (uint32 g = 0; !exc && g < o->desc->ngranules; g++)
+				exc = sift_f2_exc_has(pb->exc, pb->nexc, g, phys);
+	}
+	if (pb->pred_nf_dim[k] >= 0 && !exc)
+		return SIFT_PPRED_CELL;
+	if (pdim >= 0)
+	{
+		const SiftColDef *d = &o->schema->cols[p->col];
+
+		if ((!exc || (cd != NULL && pred_dim_exc_ok(o, d, phys, cd->dim_kind[pdim], hdr, rec))) &&
+			(cd == NULL || sift_agg_preagg_pred_on_dim(d, p, cd->dim_kind[pdim])))
+			return SIFT_PPRED_CELL;
+	}
+	if (o->gd == NULL)
+		return SIFT_PPRED_UNRESOLVED;
+	if (!pb->pred_zones_done[k])
+	{
+		pb->pred_zones[k] = sift_agg_preagg_read_zones(o, pcx, phys);
+		pb->pred_zones_done[k] = true;
+	}
+	if (pb->pred_zones[k] != NULL &&
+		sift_f2_zone_verdict(&o->schema->cols[p->col], p, &pb->pred_zones[k][o->g], o->gd->nrows, exc, ps) == Z_ALL)
+		return SIFT_PPRED_ZONE;
+	return SIFT_PPRED_UNRESOLVED;
+}
+
 bool
 sift_agg_preagg_preds_pass_dims(const SiftF2GranOffer *o, MemoryContext pcx, const SiftColPred *preds, int npred,
 								SiftPredSet *psets, const int *pred_dim, const SiftPreaggCubeDesc *cd, SiftPreaggPredBind *pb)
@@ -415,60 +456,15 @@ sift_agg_preagg_preds_pass_dims(const SiftF2GranOffer *o, MemoryContext pcx, con
 
 	if (npred == 0 || o->rows_pass)
 		return true;
+	if (pb->pred_class == NULL)
+		pb->pred_class = MemoryContextAllocZero(pcx, Max(npred, 1));
 	for (int k = 0; k < npred; k++)
 	{
-		const SiftColPred *p = &preds[k];
-		const int	phys = sift_f2_offer_leaf(o, p->col);
-		bool		exc = false;
+		const SiftPreaggPredClass cls = classify_pred(o, pcx, &preds[k], k, &psets[k],
+													  pred_dim != NULL ? pred_dim[k] : -1, cd, pb, &hdr, &rec);
 
-		if (phys >= 0)
-		{
-			if (o->gd != NULL)
-				exc = sift_f2_exc_has(pb->exc, pb->nexc, o->g, phys);
-			else
-				for (uint32 g = 0; !exc && g < o->desc->ngranules; g++)
-					exc = sift_f2_exc_has(pb->exc, pb->nexc, g, phys);
-		}
-
-		if (bms_is_member(k, pb->implied))
-			continue;
-		if (pb->pred_nf_dim[k] >= 0)
-		{
-			if (exc)
-			{
-				ok = false;
-				break;
-			}
-			continue;
-		}
-		if (pred_dim != NULL && pred_dim[k] >= 0)
-		{
-			const SiftColDef *d = &o->schema->cols[p->col];
-
-			if (exc && (cd == NULL || !pred_dim_exc_ok(o, d, phys, cd->dim_kind[pred_dim[k]], &hdr, &rec)))
-			{
-				ok = false;
-				break;
-			}
-			if (cd != NULL && !sift_agg_preagg_pred_on_dim(d, p, cd->dim_kind[pred_dim[k]]))
-			{
-				ok = false;
-				break;
-			}
-			continue;
-		}
-		if (o->gd == NULL)
-		{
-			ok = false;
-			break;
-		}
-		if (!pb->pred_zones_done[k])
-		{
-			pb->pred_zones[k] = sift_agg_preagg_read_zones(o, pcx, phys);
-			pb->pred_zones_done[k] = true;
-		}
-		if (pb->pred_zones[k] == NULL ||
-			sift_f2_zone_verdict(&o->schema->cols[p->col], p, &pb->pred_zones[k][o->g], o->gd->nrows, exc, &psets[k]) != Z_ALL)
+		pb->pred_class[k] = (uint8) cls;
+		if (cls == SIFT_PPRED_UNRESOLVED)
 		{
 			ok = false;
 			break;

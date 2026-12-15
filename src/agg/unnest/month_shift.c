@@ -3,13 +3,16 @@
  */
 #include "postgres.h"
 
+#include "catalog/pg_proc.h"
 #include "catalog/pg_type_d.h"
 #include "datatype/timestamp.h"
 #include "nodes/nodeFuncs.h"
 #include "nodes/pg_list.h"
 #include "nodes/primnodes.h"
+#include "optimizer/optimizer.h"
 #include "utils/builtins.h"
 #include "utils/date.h"
+#include "utils/datetime.h"
 #include "utils/fmgroids.h"
 #include "utils/fmgrprotos.h"
 #include "utils/lsyscache.h"
@@ -245,6 +248,227 @@ sift_agg_month_expr_jexpr(const SiftAggSpec *spec, int jexpr_idx, int rdim, bool
 	if (const_iv_out != NULL)
 		*const_iv_out = iv;
 	return true;
+}
+
+static bool
+date_is_month_start(DateADT d)
+{
+	int			y,
+				m,
+				day;
+
+	if (DATE_NOT_FINITE(d))
+		return false;
+	j2date(d + POSTGRES_EPOCH_JDATE, &y, &m, &day);
+	return day == 1;
+}
+
+static bool
+extract_unit_month_inv(const Node *unit_node)
+{
+	const Const *c;
+	char	   *s;
+	bool		ok;
+
+	unit_node = sift_agg_cells_strip_relabel(unit_node);
+	if (unit_node == NULL || !IsA(unit_node, Const))
+		return false;
+	c = (const Const *) unit_node;
+	if (c->constisnull || c->consttype != TEXTOID)
+		return false;
+	s = TextDatumGetCString(c->constvalue);
+	ok = pg_strcasecmp(s, "month") == 0 || pg_strcasecmp(s, "quarter") == 0 ||
+		pg_strcasecmp(s, "year") == 0 || pg_strcasecmp(s, "decade") == 0 ||
+		pg_strcasecmp(s, "century") == 0 || pg_strcasecmp(s, "millennium") == 0;
+	pfree(s);
+	return ok;
+}
+
+static bool
+node_is_date_var(const Node *n, int date_attno, bool allow_ts_cast)
+{
+	n = sift_agg_cells_strip_relabel(n);
+	if (n == NULL)
+		return false;
+	if (allow_ts_cast && IsA(n, FuncExpr))
+	{
+		const FuncExpr *f = (const FuncExpr *) n;
+
+		if ((f->funcid == F_TIMESTAMP_DATE || f->funcid == F_TIMESTAMPTZ_DATE) && list_length(f->args) == 1)
+			n = sift_agg_cells_strip_relabel((const Node *) linitial(f->args));
+	}
+	if (n == NULL || !IsA(n, Var))
+		return false;
+	{
+		const Var  *v = (const Var *) n;
+
+		return v->varno == SIFT_AGG_PGX_RELID && v->varlevelsup == 0 && v->varattno == date_attno;
+	}
+}
+
+static bool
+month_inv_node(const Node *n, const SiftAggCol *cols, int ncols, int date_attno)
+{
+	n = sift_agg_cells_strip_relabel(n);
+	if (n == NULL || IsA(n, Const) || IsA(n, Param) || IsA(n, CaseTestExpr))
+		return true;
+	if (IsA(n, Var))
+	{
+		const Var  *v = (const Var *) n;
+
+		if (v->varno == SIFT_AGG_PGX_RELID && v->varlevelsup == 0 && v->varattno == date_attno)
+			return false;
+		return true;
+	}
+	if (IsA(n, FuncExpr))
+	{
+		const FuncExpr *f = (const FuncExpr *) n;
+		int			cidx = -1;
+
+		if (match_month_trunc(n, cols, ncols, NULL, NULL, &cidx) && cidx + 1 == date_attno)
+			return true;
+		if ((f->funcid == F_EXTRACT_TEXT_DATE || f->funcid == F_DATE_PART_TEXT_DATE ||
+			 f->funcid == F_EXTRACT_TEXT_TIMESTAMP || f->funcid == F_DATE_PART_TEXT_TIMESTAMP ||
+			 f->funcid == F_EXTRACT_TEXT_TIMESTAMPTZ || f->funcid == F_DATE_PART_TEXT_TIMESTAMPTZ) &&
+			list_length(f->args) == 2 &&
+			extract_unit_month_inv((const Node *) linitial(f->args)) &&
+			node_is_date_var((const Node *) lsecond(f->args), date_attno,
+							 f->funcid != F_EXTRACT_TEXT_DATE && f->funcid != F_DATE_PART_TEXT_DATE))
+			return true;
+		if ((f->funcid == F_DATE_TRUNC_TEXT_TIMESTAMP || f->funcid == F_DATE_TRUNC_TEXT_TIMESTAMPTZ) &&
+			list_length(f->args) == 2 &&
+			extract_unit_month_inv((const Node *) linitial(f->args)) &&
+			node_is_date_var((const Node *) lsecond(f->args), date_attno, true))
+			return true;
+		if (func_volatile(f->funcid) == PROVOLATILE_VOLATILE)
+			return false;
+		foreach_ptr(Node, arg, f->args)
+			if (!month_inv_node(arg, cols, ncols, date_attno))
+				return false;
+		return true;
+	}
+	if (IsA(n, OpExpr))
+	{
+		const OpExpr *op = (const OpExpr *) n;
+		const Oid	opfn = OidIsValid(op->opfuncid) ? op->opfuncid : get_opcode(op->opno);
+
+		if (list_length(op->args) == 2 &&
+			(opfn == F_DATE_GE || opfn == F_DATE_LT || opfn == F_DATE_LE || opfn == F_DATE_GT))
+		{
+			const Node *a = sift_agg_cells_strip_relabel((const Node *) linitial(op->args));
+			const Node *b = sift_agg_cells_strip_relabel((const Node *) lsecond(op->args));
+			const Const *c = NULL;
+			bool		add_one = false;
+
+			if (node_is_date_var(a, date_attno, false) && b != NULL && IsA(b, Const))
+			{
+				c = (const Const *) b;
+				add_one = (opfn == F_DATE_LE || opfn == F_DATE_GT);
+			}
+			else if (node_is_date_var(b, date_attno, false) && a != NULL && IsA(a, Const))
+			{
+				c = (const Const *) a;
+				add_one = (opfn == F_DATE_GE || opfn == F_DATE_LT);
+			}
+			if (c != NULL && !c->constisnull && c->consttype == DATEOID)
+			{
+				DateADT		d = DatumGetDateADT(c->constvalue);
+
+				if (!DATE_NOT_FINITE(d) && (!add_one || d < PG_INT32_MAX - 1))
+					if (date_is_month_start(add_one ? d + 1 : d))
+						return true;
+			}
+		}
+		if (!OidIsValid(opfn) || func_volatile(opfn) == PROVOLATILE_VOLATILE)
+			return false;
+		foreach_ptr(Node, arg, op->args)
+			if (!month_inv_node(arg, cols, ncols, date_attno))
+				return false;
+		return true;
+	}
+	if (IsA(n, CaseExpr))
+	{
+		const CaseExpr *ce = (const CaseExpr *) n;
+
+		if (!month_inv_node((const Node *) ce->arg, cols, ncols, date_attno) ||
+			!month_inv_node((const Node *) ce->defresult, cols, ncols, date_attno))
+			return false;
+		foreach_node(CaseWhen, w, ce->args)
+			if (!month_inv_node((const Node *) w->expr, cols, ncols, date_attno) ||
+				!month_inv_node((const Node *) w->result, cols, ncols, date_attno))
+				return false;
+		return true;
+	}
+	if (IsA(n, BoolExpr))
+	{
+		foreach_ptr(Node, arg, ((const BoolExpr *) n)->args)
+			if (!month_inv_node(arg, cols, ncols, date_attno))
+				return false;
+		return true;
+	}
+	if (IsA(n, ScalarArrayOpExpr))
+	{
+		const ScalarArrayOpExpr *sa = (const ScalarArrayOpExpr *) n;
+
+		foreach_ptr(Node, arg, sa->args)
+			if (!month_inv_node(arg, cols, ncols, date_attno))
+				return false;
+		return true;
+	}
+	if (IsA(n, NullTest))
+	{
+		const NullTest *nt = (const NullTest *) n;
+
+		if (node_is_date_var((const Node *) nt->arg, date_attno, false))
+			return true;
+		return month_inv_node((const Node *) nt->arg, cols, ncols, date_attno);
+	}
+	if (IsA(n, CoalesceExpr))
+	{
+		foreach_ptr(Node, arg, ((const CoalesceExpr *) n)->args)
+			if (!month_inv_node(arg, cols, ncols, date_attno))
+				return false;
+		return true;
+	}
+	if (IsA(n, ArrayExpr))
+	{
+		foreach_ptr(Node, arg, ((const ArrayExpr *) n)->elements)
+			if (!month_inv_node(arg, cols, ncols, date_attno))
+				return false;
+		return true;
+	}
+	return false;
+}
+
+bool
+sift_agg_month_invariant_derive(const SiftAggSpec *spec, int derive_idx)
+{
+	const SiftAggDerive *d;
+	SiftAggPgItem it;
+	int			date_attno = 0;
+
+	if (spec == NULL || derive_idx < 0 || derive_idx >= spec->nderive)
+		return false;
+	d = &spec->derive[derive_idx];
+	if (d->kind != SVD_PG_EXPR || d->aux < 0 || d->aux >= list_length(spec->pgexpr))
+		return false;
+	sift_agg_pgexpr_item(spec, d, &it);
+	if (it.expr == NULL || it.nin < 1 || contain_volatile_functions((Node *) it.expr))
+		return false;
+	for (int c = 0; c < it.nin; c++)
+	{
+		const SiftAggCol *col = &it.col[c];
+
+		if (col->derive == 0 && col->src == SAGG_SRC_ATTR && col->attno > 0 && col->scale == 0 &&
+			col->jleaf == 0 && !col->jtype && !col->jsonb_cast && col->jmember == 0 && !col->jint &&
+			col->typid == DATEOID)
+		{
+			if (date_attno != 0)
+				return false;
+			date_attno = c + 1;
+		}
+	}
+	return date_attno != 0 && month_inv_node((const Node *) it.expr, it.col, it.nin, date_attno);
 }
 
 bool

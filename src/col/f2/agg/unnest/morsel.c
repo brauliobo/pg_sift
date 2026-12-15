@@ -54,8 +54,8 @@ par_begin(const SiftAggSpec *spec, Relation heap, Relation index, ScanKey keys, 
 	p->index = index;
 	sift_f2_unnest_open(&p->u, spec, NULL, heap, index, keys, nkeys, snap, stats, star);
 	p->u.star = NULL;
-	p->u.ps.gran_sink = spec->scope_weights == NULL ? morsel_try_granule : NULL;
-	p->u.ps.gran_arg = spec->scope_weights == NULL ? p : NULL;
+	p->u.ps.gran_sink = morsel_try_granule;
+	p->u.ps.gran_arg = p;
 	MemoryContextSwitchTo(old);
 	return (struct SiftAggScan *) p;
 }

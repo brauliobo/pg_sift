@@ -223,3 +223,5 @@ installcheck-agg/w9_t2b_window_prefix_pushdown installcheck-agg/w9_t3a_* install
 installcheck-agg/w10_b2_*
 # Wave 10 Format 2 cohort deferral, paired shared scan, arm eligibility, and multi-cohort tests.
 installcheck-agg/w10_b1_*
+# Wave 10 Format 2 derived sift_preagg tests.
+installcheck-agg/w10_a2_*

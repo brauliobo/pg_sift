@@ -136,42 +136,88 @@ bind_dims(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 	return pb->pbind.nf_dim < 0 || pb->pbind.nf_want != 2;
 }
 
-/* The bins of the cube tell apart the values a predicate of a FILTER clause tells apart: it compares the bin measure with a cut, or tests it for NULL */
+/* The bins of the cube tell apart the values a predicate of a FILTER clause tells apart: it compares the bin measure with a cut, or tests it for NULL; *mask_out receives the 6-bit bin mask */
 static bool
-bin_pred(const SiftPreaggCubeDesc *cd, const SiftPred *p)
+bin_pred_mask(const SiftPreaggCubeDesc *cd, const SiftPred *p, uint8 *mask_out)
 {
 	const bool	f8 = p->kind == SPK_F64;
+	int			ci;
 
-	if (p->op == SPO_IS_NULL || p->op == SPO_NOT_NULL)
+	if (p->op == SPO_IS_NULL)
+	{
+		*mask_out = 0x20;
 		return true;
+	}
+	if (p->op == SPO_NOT_NULL)
+	{
+		*mask_out = 0x1F;
+		return true;
+	}
 	if (p->op > SPO_GE || f8 != (cd->meas_kind[cd->bin_meas - 1] >= SIFT_PMEAS_F4) || (!f8 && p->kind != SPK_INT))
 		return false;
-	return f8 ? p->f == cd->bin_cut[0] || p->f == cd->bin_cut[1] : p->i == (int64) cd->bin_cut[0] || p->i == (int64) cd->bin_cut[1];
+	if (f8)
+		ci = p->f == cd->bin_cut[0] ? 0 : p->f == cd->bin_cut[1] ? 1 : -1;
+	else
+		ci = p->i == (int64) cd->bin_cut[0] ? 0 : p->i == (int64) cd->bin_cut[1] ? 1 : -1;
+	if (ci < 0)
+		return false;
+	switch (p->op)
+	{
+		case SPO_LT:
+			*mask_out = ci == 0 ? 0x01 : 0x07;
+			return true;
+		case SPO_LE:
+			*mask_out = ci == 0 ? 0x03 : 0x0F;
+			return true;
+		case SPO_EQ:
+			*mask_out = ci == 0 ? 0x02 : 0x08;
+			return true;
+		case SPO_NE:
+			*mask_out = ci == 0 ? 0x1D : 0x17;
+			return true;
+		case SPO_GT:
+			*mask_out = ci == 0 ? 0x1C : 0x10;
+			return true;
+		case SPO_GE:
+			*mask_out = ci == 0 ? 0x1E : 0x18;
+			return true;
+		default:
+			return false;
+	}
 }
 
-/* Every predicate of the FILTER clauses on element column c is one the bins answer; *read, bit f: clause f reads c */
+/* Every predicate of the FILTER clauses on element column c is one the bins answer; *read, bit f: clause f reads c; *pure_bin: every clause only reads c */
 static bool
-bin_filters(const SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, int c, uint64 *read)
+bin_filters(const SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, int c, uint64 *read, uint8 *clause_mask, bool *pure_bin)
 {
 	const SiftAggSpec *spec = m->spec;
 	SiftClause	cl;
 
 	*read = 0;
+	*pure_bin = spec->nfilters > 0 && spec->nfilters <= 64;
 	for (int f = 0; f < spec->nfilters; f++)
 	{
 		const bool	bound = sift_agg_clause_bind(CurrentMemoryContext, list_nth(spec->filter, f), spec, &cl);
+		uint8		cmask = 0x3F;
 
 		SIFT_INVARIANT(bound, "the FILTER clause %d of the aggregate scan of relation %u is not compiled", f, spec->relid);
 		for (int p = 0; p < cl.npred; p++)
 		{
 			const SiftAggCol *col = &spec->fcol[cl.pred[p].vec];
+			uint8		pmask = 0;
 
 			if (col->src != SAGG_SRC_ELEM || col->derive > 0 || col->slot != c)
+			{
+				*pure_bin = false;
 				continue;
-			if (!bin_pred(cd, &cl.pred[p]))
+			}
+			if (!bin_pred_mask(cd, &cl.pred[p], &pmask))
 				return false;
+			cmask &= pmask;
 			*read |= UINT64CONST(1) << f;
 		}
+		if (f < 64)
+			clause_mask[f] = cmask;
 	}
 	return true;
 }
@@ -206,8 +252,12 @@ static bool
 bind_bins(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, MapBind *pb)
 {
 	uint64		read;
+	uint8		clause_mask[64];
+	bool		pure_bin = false;
 
 	pb->bcol = -1;
+	pb->bin_direct = false;
+	pb->bin_mask = NULL;
 	for (int c = 0; c < m->u->nel; c++)
 		if (((m->dims >> c) & 1) && pb->cdim[c] < 0)
 		{
@@ -217,7 +267,26 @@ bind_bins(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 				return false;
 			pb->bcol = c;
 		}
-	return pb->bcol < 0 || (cuts_apart(cd) && bin_filters(m, cd, pb->bcol, &read) && bin_aggs(m, cd, read, pb->meas));
+	if (pb->bcol < 0)
+		return true;
+	if (!bin_filters(m, cd, pb->bcol, &read, clause_mask, &pure_bin) || !bin_aggs(m, cd, read, pb->meas))
+		return false;
+	if (pure_bin)
+	{
+		pb->bin_direct = true;
+		pb->bin_mask = palloc(Max(m->spec->naggs, 1));
+		for (int j = 0; j < m->spec->naggs; j++)
+		{
+			const SiftAggCall *a = &m->spec->agg[j];
+			uint8		mask = a->fclause > 0 ? clause_mask[a->fclause - 1] : 0x3F;
+
+			if (pb->meas[j] == MAP_BIN_COUNT || pb->nn_meas >= 0)
+				mask &= 0x1F;
+			pb->bin_mask[j] = mask;
+		}
+		return true;
+	}
+	return cuts_apart(cd);
 }
 
 static bool
@@ -238,7 +307,7 @@ bind_cubes(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggPart *
 	for (int k = 0; cubes != NULL && k < cubes->hdr.ncubes; k++)
 	{
 		const SiftPreaggCubeDesc *cd = &cubes->cube[k];
-		MapBind		try = {.key_dim = -1,.pp = cubes,.cube = k,.stored = stored,
+		MapBind		try = {.key_dim = -1,.scope_dim = -1,.pp = cubes,.cube = k,.stored = stored,
 			.dist_zones = pb->dist_zones,.dist_zones_done = pb->dist_zones_done,
 			.pbind = {.implied = implied,.nf_dim = -1,.nf_want = 2,.pred_zones = pb->pbind.pred_zones,.pred_zones_done = pb->pbind.pred_zones_done,
 				.exc = pb->pbind.exc,.nexc = pb->pbind.nexc},
@@ -255,6 +324,17 @@ bind_cubes(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggPart *
 		try.eb.pred_dim = palloc(Max(m->u->ps.npred, 1) * sizeof(int));
 		if (!bind_dims(m, o, cd, &try, &nf_covered, &dim_score))
 			continue;
+		if (m->spec->scope_weights != NULL)
+		{
+			const int	scol = m->u->scope_col;
+			const int	raw = scol >= 0 ? m->u->cols[scol].leaf : -1;
+			const int	phys = raw >= 0 ? sift_f2_offer_leaf(o, raw) : -1;
+			const bool	is_str = sift_agg_class(m->spec->scope_weights->col.typid) == SAGG_C_TEXT;
+			const SiftPreaggDimKind want = is_str ? SIFT_PDIM_DICT32 : SIFT_PDIM_INT64;
+
+			if (phys < 0 || (try.scope_dim = sift_agg_preagg_find_dim_kind(cd, phys, want)) < 0)
+				continue;
+		}
 		base_score = (n_nf_preds - nf_covered) * 100 + cd->ndims + dim_score;
 		try.eb.cal_stride = m->cal_stride;
 		try.eb.cal_typid = m->cal_typid;
@@ -355,9 +435,24 @@ bind_payload(SiftAggMapPreagg *m, const SiftF2GranOffer *o, SiftPreaggStored *st
 			if (m->u->ps.pred[k].op == SIFT_COLOP_ISNULL || m->u->ps.pred[k].op == SIFT_COLOP_NOTNULL)
 				n_nf_preds++;
 		schema_ok = bind_cubes(m, o, pp, stored, &dict, n_nf_preds);
-		if (schema_incompat != NULL && pp != NULL && pp->hdr.ncubes > 0 && !pb->usable && !schema_ok)
-			*schema_incompat = true;
-		sift_preagg_bind_save_layout(&m->layout, pp);
+		if (schema_incompat != NULL && pp != NULL && pp->hdr.ncubes > 0 && !pb->usable && !schema_ok &&
+			o->gd != NULL && o->phys == NULL)
+		{
+			bool		all_leaves = true;
+
+			for (int i = 0; i < m->dim_ctx.nreq && all_leaves; i++)
+				if (sift_f2_offer_leaf(o, m->dim_ctx.req[i].raw_leaf) < 0)
+					all_leaves = false;
+			for (int c = 0; c < m->u->nel && all_leaves; c++)
+				if (((m->dims >> c) & 1) && sift_f2_offer_leaf(o, m->spec->ext->elem.col_leaf[c]) < 0)
+					all_leaves = false;
+			if (all_leaves)
+				*schema_incompat = true;
+		}
+		if (pb->usable || (schema_incompat != NULL && *schema_incompat))
+			sift_preagg_bind_save_layout(&m->layout, pp);
+		else
+			m->layout.ncubes = 0;
 		m->dict_gen = dict_gen;
 		MemoryContextSwitchTo(old);
 	}

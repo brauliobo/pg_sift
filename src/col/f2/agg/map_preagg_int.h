@@ -6,9 +6,10 @@
 
 #include "agg/filter/pg.h"
 #include "agg/group/int.h"
+#include "agg/scope/scope.h"
 #include "agg/unnest/cells.h"
 #include "col/f2/agg/map_preagg.h"
-#include "col/f2/agg/preagg.h"
+#include "col/f2/agg/preagg_internal.h"
 #include "col/f2/agg/preagg_source.h"
 #include "col/f2/agg/preagg_dist.h"
 #include "col/f2/agg/preagg_elem.h"
@@ -25,12 +26,14 @@ typedef struct MapReqLeaf
 {
 	int			raw_leaf;
 	bool		is_str;
+	bool		month_inv;
 } MapReqLeaf;
 
 typedef struct MapReqBind
 {
 	int			dim;			/* cube dim index, -1: zone-const */
 	int			phys_leaf;		/* phys leaf in part for zone-const */
+	bool		is_month;		/* true: dim is SIFT_PDIM_MONTH for a month-invariant DATE expr */
 } MapReqBind;
 
 typedef struct MapAttrKey
@@ -116,6 +119,7 @@ typedef struct MapBind
 	int			cube;
 	int			nn_dim;
 	int			nn_meas;
+	int			scope_dim;		/* dimension of scope_weights->col, -1: none */
 	int			key_dim;		/* dimension of #key (elem col 0), -1: none */
 	int			cdim[SIFT_AGG_XELEM_COLS];	/* of each element column the statement reads as a dimension, the dimension of the cube */
 	int		   *meas;			/* of each aggregate the measure of the cube it reads, MAP_ROWS_ONLY, MAP_ROWS_COUNT, MAP_DIST_ONLY, MAP_DIM_COUNT or MAP_BIN_COUNT */
@@ -128,6 +132,8 @@ typedef struct MapBind
 	SiftPreaggElemBind eb;
 	MapDimBind	db;
 	int			bcol;			/* the element column only FILTER clauses read that is the bin measure of the cube: each cell goes on as one cell a bin, -1: none */
+	bool		bin_direct;		/* true: all FILTER clauses compiled into bin_mask[] (no synthetic bin rows) */
+	uint8	   *bin_mask;		/* [naggs]: 6-bit mask of bins (0..4 value bins, 5 NULL) when bin_direct */
 	SiftKeyDict dict[SIFT_PREAGG_MAX_DIMS];	/* of each dimension of strings */
 	SiftKeyDict ddict[SIFT_PREAGG_MAX_DIST];	/* of each distinct column of strings */
 } MapBind;
@@ -156,6 +162,7 @@ struct SiftAggMapPreagg
 	int64		const_month;
 	bool		has_period_row;
 	uint32		period_row;
+	uint32		scope_mult;		/* multiplicity of current cell from scope_weights (default 1) */
 	int			rpay[SIFT_AGG_MAX_KEYS];	/* -1: element/derived key, >= 0: range_dim payload col */
 	int			dist_rpay[SIFT_AGG_MAX_KEYS];	/* rpay masked by common_mask across grouping sets */
 	SiftVec		rvec[SIFT_AGG_MAX_KEYS];

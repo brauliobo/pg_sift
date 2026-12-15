@@ -6,6 +6,7 @@
 
 #include "agg/cube.h"
 #include "agg/group/int.h"
+#include "agg/scope/scope.h"
 #include "agg/star/run.h"
 #include "col/f2/agg/preagg.h"
 #include "col/f2/agg/preagg_source.h"
@@ -82,6 +83,7 @@ typedef struct PartBind
 	SiftPreaggReads reads;		/* what the aggregates read of the measures */
 	bool		has_dist;
 	int			map_dim;
+	int			scope_dim;
 	const SiftVariantExcSummary *exc;
 	int			nexc;
 } PartBind;
@@ -98,6 +100,24 @@ extern bool sift_agg_preagg_leaf_exact(const PartBind *pb, const SiftF2GranOffer
 extern bool sift_agg_preagg_bind_map(const SiftAggSpec *spec, const int *agg_leaf, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, PartBind *pb);
 extern bool sift_agg_preagg_fold_map(SiftAggPreagg *pa, const SiftAggSpec *spec, const PartBind *pb, const SiftF2GranOffer *o, const SiftPreaggGran *gran);
 extern bool sift_agg_preagg_cell_passes(const PartBind *pb, const SiftPreaggCubeDesc *cd, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp);
+
+static inline uint32
+sift_agg_preagg_scope_cell_weight(const SiftScopeWeights *w, const SiftPreaggCubeDesc *cd,
+								  const SiftKeyDict *dicts, int scope_dim, const SiftPreaggGroupHdr *grp)
+{
+	if (w == NULL)
+		return 1;
+	if (scope_dim < 0 || ((grp->dim_null_mask >> scope_dim) & 1))
+		return 0;
+	if (cd->dim_kind[scope_dim] == SIFT_PDIM_DICT32)
+	{
+		const SiftGranuleDict *d = &dicts[scope_dim].d;
+		const uint32 code = sift_granule_dict_code(grp->keys[scope_dim], d);
+
+		return sift_agg_scope_weight_str(w, d->bytes + d->off[code], (int) (d->off[code + 1] - d->off[code]));
+	}
+	return sift_agg_scope_weight_i64(w, grp->keys[scope_dim]);
+}
 /* preagg_filter.c: the vectors of the columns of the FILTER clauses for a batch of cells, NULL for a statement with no FILTER */
 typedef struct SiftPreaggFcols SiftPreaggFcols;
 

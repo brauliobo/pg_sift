@@ -105,5 +105,6 @@ typedef struct SiftTwoCellsPlan
 extern bool sift_agg_month_expr_derive(const SiftAggSpec *spec, int derive_idx, int rdim,
 									   SiftMonthUnit *unit_out, SiftAggCol *date_col_out,
 									   int *iv_pay_out, Interval *const_iv_out);
+extern bool sift_agg_month_invariant_derive(const SiftAggSpec *spec, int derive_idx);
 
 #endif							/* SIFT_AGG_UNNEST_CELLS_H */

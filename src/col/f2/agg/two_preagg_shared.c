@@ -131,6 +131,56 @@ two_preagg_read_dist(TwoFoldGran *f, const SiftPreaggCubeDesc *cd, uint64 budget
 	return hi - lo;
 }
 
+void
+two_preagg_bind_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
+{
+	uint64		len;
+	MemoryContext old;
+
+	if (ctx->shared != NULL)
+		two_preagg_shared_flush(ctx->shared);
+	else
+		two_preagg_batch_flush(ctx);
+	MemoryContextReset(ctx->part_cx);
+	old = MemoryContextSwitchTo(ctx->part_cx);
+	ctx->exceptions = sift_part_read_section(o->rel, o->part, SEC_VARIANT_EXC, &len);
+	ctx->nexceptions = ctx->exceptions != NULL ? (int) (len / sizeof(*ctx->exceptions)) : 0;
+	MemoryContextSwitchTo(old);
+	ctx->part_gen = o->desc->part_gen;
+	ctx->bound = false;
+}
+
+bool
+sift_agg_unnest_two_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_group,
+						  const SiftTwoCellsPlan *plan, const SiftAggSpec *inner_spec,
+						  SiftAggGroup *inner_group, Relation heap, Relation index,
+						  ScanKey keys, int nkeys, Snapshot snap,
+						  const struct SiftScopeRouter *router, SiftAggScanStats *stats,
+						  struct SiftAggStarRun *star, bool *used_fallback)
+{
+	const SiftTwoExtPlan *ext = ((const SiftTwoExtPlan *) plan)->magic == SIFT_TWO_EXT_MAGIC
+		? (const SiftTwoExtPlan *) plan : NULL;
+	bool		ok;
+	UnRun		run;
+	TwoPreaggCtx ctx;
+
+	StaticAssertStmt(offsetof(SiftTwoExtPlan, base) == 0, "SiftTwoExtPlan.base must be first");
+	*used_fallback = false;
+	if (!two_preagg_ctx_init(&ctx, &run, outer_spec, outer_group, plan, ext, inner_spec, inner_group,
+							 heap, index, keys, nkeys, snap, router, stats, star, NIL, NULL))
+		return false;
+	PG_TRY();
+	{
+		ok = two_preagg_pull(&ctx, snap, used_fallback);
+	}
+	PG_FINALLY();
+	{
+		two_preagg_ctx_finish(&ctx);
+	}
+	PG_END_TRY();
+	return ok;
+}
+
 typedef struct TwoSharedPayload
 {
 	Oid			relid;

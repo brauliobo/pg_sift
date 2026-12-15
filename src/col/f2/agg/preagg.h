@@ -95,6 +95,14 @@ struct SiftAggElemEval;
 struct SiftAggPipe;
 struct SiftPredSet;
 
+typedef enum SiftPreaggPredClass
+{
+	SIFT_PPRED_UNRESOLVED = 0,
+	SIFT_PPRED_IMPLIED,
+	SIFT_PPRED_CELL,
+	SIFT_PPRED_ZONE
+} SiftPreaggPredClass;
+
 typedef struct SiftPreaggPredBind
 {
 	const Bitmapset *implied;
@@ -102,6 +110,7 @@ typedef struct SiftPreaggPredBind
 	uint8		nf_want;		/* 0: IS NULL, 1: IS NOT NULL, 2: unset, 3: contradictory */
 	int		   *pred_nf_dim;	/* [npred] */
 	uint8	   *pred_nf_want;	/* [npred] */
+	uint8	   *pred_class;		/* [npred]: SiftPreaggPredClass */
 	const SiftZone **pred_zones;	/* [npred] */
 	bool	   *pred_zones_done;	/* [npred] */
 	const SiftZone *range_zones;

@@ -7,6 +7,7 @@
 
 #include "catalog/pg_am_d.h"
 #include "commands/defrem.h"
+#include "executor/executor.h"
 #include "nodes/nodeFuncs.h"
 #include "utils/lsyscache.h"
 
@@ -19,49 +20,133 @@
 #include "col/f2/agg/unnest/int.h"
 #include "core/limits.h"
 
-/* a qual of the table on a column of the index (a comparison, an IN list or a null test with constants) as the key an index scan has of it; false for a virtual column and an OR */
+static const Node *
+strip_relabel(const Node *n)
+{
+	while (n != NULL && IsA(n, RelabelType))
+		n = (const Node *) ((const RelabelType *) n)->arg;
+	return n;
+}
+
 static bool
-where_key(Relation index, const Node *q, ScanKeyData *k)
+eval_where_rhs(ExprContext *econtext, const Node *rhs, Oid *typid_out, Datum *val_out, bool *isnull_out)
+{
+	rhs = strip_relabel(rhs);
+	if (rhs == NULL)
+		return false;
+	if (IsA(rhs, Const))
+	{
+		const Const *c = (const Const *) rhs;
+
+		*typid_out = c->consttype;
+		*val_out = c->constvalue;
+		*isnull_out = c->constisnull;
+		return true;
+	}
+	if (IsA(rhs, Param) && econtext != NULL && econtext->ecxt_param_list_info != NULL)
+	{
+		const Param *p = (const Param *) rhs;
+		ExprState  *es;
+
+		if (p->paramkind != PARAM_EXTERN)
+			return false;
+		es = ExecInitExpr((Expr *) rhs, NULL);
+		*typid_out = p->paramtype;
+		*val_out = ExecEvalExpr(es, econtext, isnull_out);
+		return true;
+	}
+	return false;
+}
+
+/* a qual of the table on a column of the index (a comparison, an IN list or a null test with constants or extern params) as the key an index scan has of it; false for a virtual column and an OR */
+static bool
+where_key(Relation index, ExprContext *econtext, const Node *q, ScanKeyData *k)
 {
 	const Node *arg;
+	const Node *rhs;
 	AttrNumber	att;
-	const Oid	opno = IsA(q, OpExpr) ? ((const OpExpr *) q)->opno : IsA(q, ScalarArrayOpExpr) ? ((const ScalarArrayOpExpr *) q)->opno : InvalidOid;
-	const Const *c;
+	Oid			opno;
+	Oid			rhstype;
+	Datum		rhsval;
+	bool		rhsisnull;
 	int			strategy;
 	Oid			lefttype,
 				righttype;
 
 	if (!IsA(q, NullTest) && !IsA(q, OpExpr) && !IsA(q, ScalarArrayOpExpr))
 		return false;
-	arg = IsA(q, NullTest) ? (const Node *) ((const NullTest *) q)->arg : linitial(IsA(q, OpExpr) ? ((const OpExpr *) q)->args : ((const ScalarArrayOpExpr *) q)->args);
+	if (IsA(q, NullTest))
+	{
+		const NullTest *nt = (const NullTest *) q;
+
+		if (nt->argisrow)
+			return false;
+		arg = strip_relabel((const Node *) nt->arg);
+		if (arg == NULL || !IsA(arg, Var))
+			return false;
+		att = ((const Var *) arg)->varattno;
+		if (att < 1 || att > IndexRelationGetNumberOfKeyAttributes(index))
+			return false;
+		*k = (ScanKeyData) {.sk_attno = att,
+			.sk_flags = SK_ISNULL | (nt->nulltesttype == IS_NULL ? SK_SEARCHNULL : SK_SEARCHNOTNULL)};
+		return true;
+	}
+	if (IsA(q, ScalarArrayOpExpr))
+	{
+		const ScalarArrayOpExpr *sa = (const ScalarArrayOpExpr *) q;
+
+		if (!sa->useOr || list_length(sa->args) != 2)
+			return false;
+		opno = sa->opno;
+		arg = strip_relabel((const Node *) linitial(sa->args));
+		rhs = (const Node *) lsecond(sa->args);
+	}
+	else
+	{
+		const OpExpr *op = (const OpExpr *) q;
+
+		if (list_length(op->args) != 2)
+			return false;
+		opno = op->opno;
+		arg = strip_relabel((const Node *) linitial(op->args));
+		rhs = (const Node *) lsecond(op->args);
+		if ((arg == NULL || !IsA(arg, Var)) && strip_relabel(rhs) != NULL && IsA(strip_relabel(rhs), Var))
+		{
+			opno = get_commutator(opno);
+			if (!OidIsValid(opno))
+				return false;
+			rhs = (const Node *) linitial(op->args);
+			arg = strip_relabel((const Node *) lsecond(op->args));
+		}
+	}
+	if (arg == NULL || !IsA(arg, Var))
+		return false;
 	att = ((const Var *) arg)->varattno;
 	if (att < 1 || att > IndexRelationGetNumberOfKeyAttributes(index))
 		return false;
+	if (!eval_where_rhs(econtext, rhs, &rhstype, &rhsval, &rhsisnull))
+		return false;
 	*k = (ScanKeyData) {.sk_attno = att};
-	if (IsA(q, NullTest))
-	{
-		k->sk_flags = SK_ISNULL | (((const NullTest *) q)->nulltesttype == IS_NULL ? SK_SEARCHNULL : SK_SEARCHNOTNULL);
-		return true;
-	}
-	c = lsecond(IsA(q, OpExpr) ? ((const OpExpr *) q)->args : ((const ScalarArrayOpExpr *) q)->args);
 	if (get_op_opfamily_strategy(opno, index->rd_opfamily[att - 1]) == 0)
 		strategy = sift_agg_qual_private_strategy(opno, index->rd_opfamily[att - 1]);
 	else
 		get_op_opfamily_properties(opno, index->rd_opfamily[att - 1], false, &strategy, &lefttype, &righttype);
 	k->sk_strategy = (StrategyNumber) strategy;
-	k->sk_subtype = c->consttype;
+	k->sk_subtype = rhstype;
 	k->sk_collation = exprInputCollation((const Node *) q);
-	k->sk_argument = c->constvalue;
-	k->sk_flags = (IsA(q, ScalarArrayOpExpr) ? SK_SEARCHARRAY : 0) | (c->constisnull ? SK_ISNULL : 0);
+	k->sk_argument = rhsval;
+	k->sk_flags = (IsA(q, ScalarArrayOpExpr) ? SK_SEARCHARRAY : 0) | (rhsisnull ? SK_ISNULL : 0);
 	return strategy != 0;
 }
 
 static bool
-where_jtext_key(const UnLeaves *r, const Node *q, SiftColPred *p)
+where_jtext_key(const UnLeaves *r, ExprContext *econtext, const Node *q, SiftColPred *p)
 {
 	const OpExpr *op;
 	const Var  *v;
-	const Const *c;
+	Oid			rhstype;
+	Datum		rhsval;
+	bool		rhsisnull;
 	const SiftColDef *d;
 	int			leaf;
 	Oid			family;
@@ -70,12 +155,12 @@ where_jtext_key(const UnLeaves *r, const Node *q, SiftColPred *p)
 	if (!IsA(q, OpExpr))
 		return false;
 	op = (const OpExpr *) q;
-	if (list_length(op->args) != 2 || !IsA(linitial(op->args), Var) || !IsA(lsecond(op->args), Const))
+	if (list_length(op->args) != 2 || !IsA(linitial(op->args), Var) ||
+		!eval_where_rhs(econtext, (const Node *) lsecond(op->args), &rhstype, &rhsval, &rhsisnull))
 		return false;
 	v = (const Var *) linitial(op->args);
-	c = (const Const *) lsecond(op->args);
 	if (v->varattno < SIFT_AGG_JTEXT_VATT || v->varattno >= SIFT_AGG_JTEXT_VATT + r->schema->ncols ||
-		v->vartype != TEXTOID || c->constisnull || c->consttype != TEXTOID)
+		v->vartype != TEXTOID || rhsisnull || rhstype != TEXTOID)
 		return false;
 	leaf = v->varattno - SIFT_AGG_JTEXT_VATT;
 	d = &r->schema->cols[leaf];
@@ -86,18 +171,14 @@ where_jtext_key(const UnLeaves *r, const Node *q, SiftColPred *p)
 	if (get_op_opfamily_strategy(op->opno, family) != BTEqualStrategyNumber || !sift_text_bytes_equal(op->inputcollid))
 		return false;
 	val = palloc0(sizeof(SiftColValue));
-	key_value(TEXTOID, -1, c->constvalue, val);
+	key_value(TEXTOID, -1, rhsval, val);
 	*p = (SiftColPred) {.col = leaf,.op = SIFT_COLOP_EQ,.nvals = 1,.vals = val,.collid = op->inputcollid};
 	return true;
 }
 
-/*
- * The quals of the table on columns of the index, and the keys of the dimensions of a star join (star), as predicates of their leaves: the pull reads no granule whose zones they leave out (the
- * batches are filtered by the quals, and the pairs by the join, again); true when every qual is one of them
- */
-bool
-sift_f2_unnest_parse_quals(Relation host, const UnLeaves *r, const List *where, ScanKey star, int nstar,
-						   const SiftColPred **preds_out, int *npred_out)
+static bool
+parse_quals_ctx(Relation host, ExprContext *econtext, const UnLeaves *r, const List *where, ScanKey star, int nstar,
+				const SiftColPred **preds_out, int *npred_out)
 {
 	ColKeys		ck = {.defs = r->schema->cols,.ndefs = r->schema->ncols,.first = r->first,.idesc = RelationGetDescr(host)};
 	const int	cap = Max(list_length(where) + nstar, 1);
@@ -112,9 +193,9 @@ sift_f2_unnest_parse_quals(Relation host, const UnLeaves *r, const List *where, 
 		keys[n] = star[n];
 	foreach_ptr(Node, q, where)
 	{
-		if (where_key(host, q, &keys[n]))
+		if (where_key(host, econtext, q, &keys[n]))
 			n++;
-		else if (where_jtext_key(r, q, &jpreds[nj]))
+		else if (where_jtext_key(r, econtext, q, &jpreds[nj]))
 			nj++;
 	}
 	if (n > 0 && !sift_col_key_preds(keys, n, &ck, preds))
@@ -125,6 +206,13 @@ sift_f2_unnest_parse_quals(Relation host, const UnLeaves *r, const List *where, 
 	*npred_out = kept + nj;
 	*preds_out = preds;
 	return (n == 0 && nj == 0) ? (where == NIL) : (!ck.recheck && *npred_out == nstar + list_length(where));
+}
+
+bool
+sift_f2_unnest_parse_quals(Relation host, const UnLeaves *r, const List *where, ScanKey star, int nstar,
+						   const SiftColPred **preds_out, int *npred_out)
+{
+	return parse_quals_ctx(host, NULL, r, where, star, nstar, preds_out, npred_out);
 }
 
 bool
@@ -143,7 +231,7 @@ sift_f2_unnest_in_dim_keys(const SiftColPred *in, const SiftStarDim *dim)
 bool
 sift_f2_unnest_where_preds(UnRun *u, const UnLeaves *r, ScanKey star, int nstar, SiftF2PullSpec *ps)
 {
-	return sift_f2_unnest_parse_quals(u->host, r, u->x->where, star, nstar, &ps->pred, &ps->npred);
+	return parse_quals_ctx(u->host, u->econtext, r, u->x->where, star, nstar, &ps->pred, &ps->npred);
 }
 
 /* value i of what the keys of column k of the table prove, as a constant of the leaf of the element */

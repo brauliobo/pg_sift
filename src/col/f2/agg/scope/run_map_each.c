@@ -437,10 +437,10 @@ sift_f2_scope_map_each_emit(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScop
 }
 
 static uint32
-map_dim_bucket_hash(const ScopeSpec *sp, const SiftScopeDimExt *ext, int grp_idx,
-					const Datum *vals, const bool *nulls)
+map_dim_vals_hash(const ScopeSpec *sp, const SiftScopeDimExt *ext,
+				  const Datum *vals, const bool *nulls)
 {
-	uint32		hash = (uint32) sift_fmix64((uint64) grp_idx);
+	uint32		hash = 0;
 
 	for (int i = 0; i < sp->ngroup_key_dims; i++)
 	{
@@ -453,12 +453,19 @@ map_dim_bucket_hash(const ScopeSpec *sp, const SiftScopeDimExt *ext, int grp_idx
 	return hash;
 }
 
-static MapDimBucket *
-find_map_dim_bucket(const ScopeSpec *sp, const SiftScopeDimExt *ext, MapDimBucket *buckets,
-					uint32 *nb, uint32 *ht, uint32 ht_mask, int grp_idx,
-					const Datum *vals, const bool *nulls, bool create)
+static uint32
+map_dim_bucket_hash(const ScopeSpec *sp, const SiftScopeDimExt *ext, int grp_idx,
+					const Datum *vals, const bool *nulls)
 {
-	const uint32 hash = map_dim_bucket_hash(sp, ext, grp_idx, vals, nulls);
+	return (uint32) sift_fmix64((uint64) grp_idx) ^ map_dim_vals_hash(sp, ext, vals, nulls);
+}
+
+static MapDimBucket *
+find_map_dim_bucket_h(const ScopeSpec *sp, const SiftScopeDimExt *ext, MapDimBucket *buckets,
+					  uint32 *nb, uint32 *ht, uint32 ht_mask, int grp_idx, uint32 vals_hash,
+					  const Datum *vals, const bool *nulls, bool create)
+{
+	const uint32 hash = (uint32) sift_fmix64((uint64) grp_idx) ^ vals_hash;
 	uint32		h = hash & ht_mask;
 
 	while (ht[h] != 0)
@@ -493,6 +500,15 @@ find_map_dim_bucket(const ScopeSpec *sp, const SiftScopeDimExt *ext, MapDimBucke
 		ht[h] = ++(*nb);
 		return b;
 	}
+}
+
+static MapDimBucket *
+find_map_dim_bucket(const ScopeSpec *sp, const SiftScopeDimExt *ext, MapDimBucket *buckets,
+					uint32 *nb, uint32 *ht, uint32 ht_mask, int grp_idx,
+					const Datum *vals, const bool *nulls, bool create)
+{
+	return find_map_dim_bucket_h(sp, ext, buckets, nb, ht, ht_mask, grp_idx,
+								 map_dim_vals_hash(sp, ext, vals, nulls), vals, nulls, create);
 }
 
 static void
@@ -818,38 +834,42 @@ sift_f2_scope_map_dim_emit(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScope
 			if (*inexact) return;
 			continue;
 		}
-		for (int s = 0; s < sp->nmap_active; s++)
 		{
-			const int	attno = sp->map_slots[s];
-			MapDimBucket *b;
+			const uint32 vhash = map_dim_vals_hash(sp, ext, rvals, rnulls);
 
-			if (rv.gm[attno].nn == 0)
-				continue;
-			b = find_map_dim_bucket(sp, ext, buckets, &nb, ht, ht_cap - 1, slot_grp[s], rvals, rnulls, false);
-			if (!b)
+			for (int s = 0; s < sp->nmap_active; s++)
 			{
-				if (nb == ht_cap / 2)
-				{
-					if ((Size) ht_cap * (entry + 2 * sizeof(uint32) + sizeof(MapDimBucket) / 2) > budget)
-						return (void) (*inexact = true);
-					pfree(ht);
-					buckets = repalloc_array(buckets, MapDimBucket, ht_cap);
-					ht_cap *= 2;
-					ht = palloc0_array(uint32, ht_cap);
-					for (uint32 k = 0; k < nb; k++)
-					{
-						const MapDimBucket *item = &buckets[k];
-						uint32		h = map_dim_bucket_hash(sp, ext, item->grp_idx, item->out_vals, item->out_nulls) & (ht_cap - 1);
+				const int	attno = sp->map_slots[s];
+				MapDimBucket *b;
 
-						while (ht[h])
-							h = (h + 1) & (ht_cap - 1);
-						ht[h] = k + 1;
+				if (rv.gm[attno].nn == 0)
+					continue;
+				b = find_map_dim_bucket_h(sp, ext, buckets, &nb, ht, ht_cap - 1, slot_grp[s], vhash, rvals, rnulls, false);
+				if (!b)
+				{
+					if (nb == ht_cap / 2)
+					{
+						if ((Size) ht_cap * (entry + 2 * sizeof(uint32) + sizeof(MapDimBucket) / 2) > budget)
+							return (void) (*inexact = true);
+						pfree(ht);
+						buckets = repalloc_array(buckets, MapDimBucket, ht_cap);
+						ht_cap *= 2;
+						ht = palloc0_array(uint32, ht_cap);
+						for (uint32 k = 0; k < nb; k++)
+						{
+							const MapDimBucket *item = &buckets[k];
+							uint32		h = map_dim_bucket_hash(sp, ext, item->grp_idx, item->out_vals, item->out_nulls) & (ht_cap - 1);
+
+							while (ht[h])
+								h = (h + 1) & (ht_cap - 1);
+							ht[h] = k + 1;
+						}
 					}
+					b = find_map_dim_bucket_h(sp, ext, buckets, &nb, ht, ht_cap - 1, slot_grp[s], vhash, rvals, rnulls, true);
 				}
-				b = find_map_dim_bucket(sp, ext, buckets, &nb, ht, ht_cap - 1, slot_grp[s], rvals, rnulls, true);
+				map_dim_accumulate(sp, sc, dx, ext, cube->shape, rv.keys, dim_slot, rv.cnt, rv.gm, rv.ge, rv.gb, attno, b, inexact);
+				if (*inexact) return;
 			}
-			map_dim_accumulate(sp, sc, dx, ext, cube->shape, rv.keys, dim_slot, rv.cnt, rv.gm, rv.ge, rv.gb, attno, b, inexact);
-			if (*inexact) return;
 		}
 	}
 	if (has_dist && nb > 0 &&

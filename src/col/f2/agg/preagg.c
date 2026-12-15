@@ -346,6 +346,20 @@ bind_cube(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftPreaggCub
 	int			preds;
 
 	pb->map_dim = -1;
+	pb->scope_dim = -1;
+	if (pa->spec->scope_weights != NULL)
+	{
+		const int	att = pa->spec->scope_weights->col.attno;
+		const int	fleaf = att > 0 ? pa->first[att] : -1;
+		const SiftColDef *sd = fleaf >= 0 && fleaf < schema->ncols ? &schema->cols[fleaf] : NULL;
+		const int	sleaf = sd != NULL ? sift_f2_offer_leaf(o, fleaf) : -1;
+		const SiftPreaggDimKind skind = sd != NULL ? sift_preagg_dimension_kind(sd) : 0;
+
+		if (sd == NULL || !sift_agg_preagg_row_dim(sd) ||
+			(skind != SIFT_PDIM_INT64 && skind != SIFT_PDIM_DICT32) ||
+			(pb->scope_dim = find_dim(cd, sleaf, skind)) < 0)
+			return -1;
+	}
 	for (int i = 0; i < pa->spec->nkeys; i++)
 	{
 		const SiftAggCol *key = &pa->spec->key[i];

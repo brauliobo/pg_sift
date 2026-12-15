@@ -786,13 +786,14 @@ static uint32
 agg_scan_shortcuts(const AggScan *s, int nkeys, bool chunked)
 {
 	const bool	direct = s->emit == NULL && s->gate == NULL && s->scope_member == NULL;
+	const bool	cube_direct = s->emit == NULL && s->gate == NULL;
 	const bool	solo = direct && !chunked && !s->spec->tid_range && s->spec->cpu_rows == NULL;
 	const bool	plain = s->emit == NULL && s->pipe == NULL && s->rows == NULL;
 	const bool	star_preagg = s->emit == NULL && s->rows == NULL && s->spec->ext != NULL && sift_agg_preagg_star_ok(s->spec);
 	uint32		sc = 0;
 
 	sc |= plain && nkeys == 0 && part_whole(s) ? SC_STAT : 0;
-	sc |= direct && (plain || star_preagg) && !chunked && s->group != NULL ? SC_CUBES : 0;
+	sc |= cube_direct && (plain || star_preagg) && !chunked && s->group != NULL ? SC_CUBES : 0;
 	sc |= (sc & SC_CUBES) && !s->spec->tid_range ? SC_PREAGG : 0;
 	sc |= solo && s->pipe == NULL && (s->group != NULL) != (s->rows != NULL) ? SC_PAR : 0;
 	sc |= solo && s->rows == NULL && s->group != NULL && s->bq == NULL ? SC_PIN : 0;

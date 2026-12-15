@@ -314,24 +314,10 @@ fold_gran(TwoPreaggCtx *ctx, const TwoFoldGran *f)
 	ctx->has_const_month = f->has_const_month;
 	ctx->const_month = f->const_month;
 	ctx->has_period_row = false;
-	if (ctx->range_dim < 0 || ctx->use_month_cells)
-	{
-		two_preagg_fold_cells(ctx, &o, cd, f);
-		if (ctx->pb.has_dist)
-			two_preagg_fold_dist(ctx, &o, cd, f);
-	}
-	else
-	{
-		for (uint32 p = 0; p < f->nmatch; p++)
-		{
-			ctx->has_period_row = true;
-			ctx->period_row = f->matches[p];
-			two_preagg_fold_cells(ctx, &o, cd, f);
-			if (ctx->pb.has_dist)
-				two_preagg_fold_dist(ctx, &o, cd, f);
-		}
-		ctx->has_period_row = false;
-	}
+	two_preagg_fold_cells(ctx, &o, cd, f);
+	if (ctx->pb.has_dist)
+		two_preagg_fold_dist(ctx, &o, cd, f);
+	ctx->has_period_row = false;
 }
 
 #define TWO_FOLD_GRANULES 32

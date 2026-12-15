@@ -385,7 +385,7 @@ sift_agg_cells_derive_inputs_ok(const SiftAggSpec *spec, int k, uint32 lookup_di
 	if (d->kind != SVD_PG_EXPR)
 		return false;
 	sift_agg_pgexpr_item(spec, d, &it);
-	if (it.nin == 0 || !sift_agg_cells_pgexpr_ok((const Node *) it.expr))
+	if (it.nin == 0 || (!sift_agg_month_invariant_derive(spec, k) && !sift_agg_cells_pgexpr_ok((const Node *) it.expr)))
 		return false;
 	for (int c = 0; c < it.nin; c++)
 	{
@@ -452,7 +452,7 @@ derive_f2_ok(const SiftAggSpec *spec, int k, int ldim, int kdim, uint64 *dims)
 	if (d->kind != SVD_PG_EXPR)
 		return false;
 	sift_agg_pgexpr_item(spec, d, &it);
-	if (it.nin == 0 || !sift_agg_cells_pgexpr_ok((const Node *) it.expr))
+	if (it.nin == 0 || (!sift_agg_month_invariant_derive(spec, k) && !sift_agg_cells_pgexpr_ok((const Node *) it.expr)))
 		return false;
 	for (int c = 0; c < it.nin; c++)
 		if (!f2_input_ok(&it.col[c], ldim, kdim, dims))
@@ -636,7 +636,8 @@ sift_agg_cells_may_raise(const SiftAggSpec *spec)
 
 		if (spec->derive[k].kind != SVD_PG_EXPR)
 			continue;
-		if (sift_agg_month_expr_derive(spec, k, rdim, NULL, NULL, NULL, NULL))
+		if (sift_agg_month_expr_derive(spec, k, rdim, NULL, NULL, NULL, NULL) ||
+			sift_agg_month_invariant_derive(spec, k))
 			continue;
 		sift_agg_pgexpr_item(spec, &spec->derive[k], &it);
 		if (!sift_agg_cells_pgexpr_ok((const Node *) it.expr))

@@ -87,7 +87,7 @@ dim_ok(const UnRun *u, int d, int *ldim_out, int *kdim_out)
 		return false;
 	if (dim->shape.mode == SAGG_J_RANGE_SMALL)
 		return true;
-	if (xd->mode == SAGG_J_INNER_EQUI && xd->npay > 0)
+	if (xd->mode == SAGG_J_INNER_EQUI && (xd->npay > 0 || !dim->unique_keys))
 	{
 		if (*ldim_out >= 0)
 			return false;
@@ -119,19 +119,29 @@ rdim_intervals_finite(const SiftStarDim *dim, int iv_pay)
 }
 
 static int
-add_req_leaf(MapDimCtx *dc, int raw_leaf, bool is_str)
+add_req_leaf_ex(MapDimCtx *dc, int raw_leaf, bool is_str, bool month_inv)
 {
 	for (int i = 0; i < dc->nreq; i++)
 		if (dc->req[i].raw_leaf == raw_leaf && dc->req[i].is_str == is_str)
+		{
+			if (!month_inv)
+				dc->req[i].month_inv = false;
 			return i;
+		}
 	if (dc->nreq >= lengthof(dc->req))
 		return -1;
-	dc->req[dc->nreq] = (MapReqLeaf) {.raw_leaf = raw_leaf,.is_str = is_str};
+	dc->req[dc->nreq] = (MapReqLeaf) {.raw_leaf = raw_leaf,.is_str = is_str,.month_inv = month_inv};
 	return dc->nreq++;
 }
 
+static int
+add_req_leaf(MapDimCtx *dc, int raw_leaf, bool is_str)
+{
+	return add_req_leaf_ex(dc, raw_leaf, is_str, false);
+}
+
 static bool
-add_attr_slot(SiftAggMapPreagg *m, int slot, Oid typid)
+add_attr_slot_ex(SiftAggMapPreagg *m, int slot, Oid typid, bool month_inv)
 {
 	UnRun	   *u = m->u;
 	MapDimCtx  *dc = &m->dim_ctx;
@@ -143,13 +153,23 @@ add_attr_slot(SiftAggMapPreagg *m, int slot, Oid typid)
 		return false;
 	for (int i = 0; i < dc->nattr; i++)
 		if (dc->attr[i].slot == slot)
+		{
+			if (!month_inv)
+				dc->req[dc->attr[i].req_idx].month_inv = false;
 			return true;
-	if (dc->nattr >= lengthof(dc->attr) || (req = add_req_leaf(dc, u->cols[slot].leaf, is_str)) < 0)
+		}
+	if (dc->nattr >= lengthof(dc->attr) || (req = add_req_leaf_ex(dc, u->cols[slot].leaf, is_str, month_inv)) < 0)
 		return false;
 	dc->attr[dc->nattr++] = (MapAttrKey) {.req_idx = req,.slot = slot};
 	*u->em.out[slot] = (SiftVec) {.data = u->em.out_data[slot],.valid = u->em.out_valid[slot],
 		.dense = true,.type = u->pipe->type[slot]};
 	return true;
+}
+
+static bool
+add_attr_slot(SiftAggMapPreagg *m, int slot, Oid typid)
+{
+	return add_attr_slot_ex(m, slot, typid, false);
 }
 
 static bool
@@ -283,8 +303,11 @@ init_jexpr(SiftAggMapPreagg *m)
 				(dc->kdim >= 0 && it.col[c].src == SAGG_SRC_DIM && it.col[c].dim == dc->kdim);
 		if (!reads_ldim)
 		{
+			const bool	minv = sift_agg_month_invariant_derive(spec, k);
+
 			for (int c = 0; c < it.nin; c++)
-				if (sift_agg_cells_attr_input_ok(&it.col[c]) && !add_attr_slot(m, u->em.pgslot[k][c], it.col[c].typid))
+				if (sift_agg_cells_attr_input_ok(&it.col[c]) &&
+					!add_attr_slot_ex(m, u->em.pgslot[k][c], it.col[c].typid, minv && it.col[c].typid == DATEOID))
 					return false;
 			continue;
 		}
@@ -515,10 +538,18 @@ sift_agg_map_dim_bind_cube(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, 
 		const int	phys = sift_f2_offer_leaf(o, raw);
 		const SiftPreaggDimKind want = dc->req[i].is_str ? SIFT_PDIM_DICT32 : SIFT_PDIM_INT64;
 		int			d = sift_agg_preagg_find_dim_kind(cd, phys, want);
+		bool		is_month = false;
 
 		if (d < 0 && !dc->req[i].is_str && raw >= 0 && o->schema->cols[raw].type == SIFT_COLT_DATE)
 			d = sift_agg_preagg_find_dim_kind(cd, phys, SIFT_PDIM_DATE_DAY);
-		db->req[i] = (MapReqBind) {.dim = d,.phys_leaf = phys};
+		if (d < 0 && dc->req[i].month_inv)
+		{
+			d = sift_agg_preagg_find_dim_kind(cd, phys, SIFT_PDIM_MONTH);
+			if (d < 0)
+				d = sift_agg_preagg_find_dim_kind(cd, phys, SIFT_PDIM_DATE_MONTH);
+			is_month = d >= 0;
+		}
+		db->req[i] = (MapReqBind) {.dim = d,.phys_leaf = phys,.is_month = is_month};
 		if (d >= 0)
 			*bound_mask |= UINT32_C(1) << d;
 		else if (!dc->req[i].is_str && sift_agg_preagg_zone_const_col_ok(o, raw, phys))
@@ -817,8 +848,14 @@ sift_agg_map_dim_cell(SiftAggMapPreagg *m, const SiftPreaggGroupHdr *grp, uint32
 
 			if ((grp->dim_null_mask >> d) & 1)
 				continue;
-			val = cd->dim_kind[d] == SIFT_PDIM_DATE_DAY ? (int64) sift_agg_preagg_cell_day(cd, grp, d) : grp->keys[d];
-			sift_agg_preagg_dict_str_vec(em->out[slot], &pb->dict[d], val, n);
+			if (pb->db.req[ak->req_idx].is_month)
+				sift_agg_preagg_dict_str_vec(em->out[slot], NULL,
+											 sift_pag_month_first_day(sift_agg_preagg_cell_month(cd, grp, d)), n);
+			else
+			{
+				val = cd->dim_kind[d] == SIFT_PDIM_DATE_DAY ? (int64) sift_agg_preagg_cell_day(cd, grp, d) : grp->keys[d];
+				sift_agg_preagg_dict_str_vec(em->out[slot], &pb->dict[d], val, n);
+			}
 			em->out_valid[slot][n >> 6] |= UINT64CONST(1) << (n & 63);
 		}
 		else if (!m->req_const_null[ak->req_idx])

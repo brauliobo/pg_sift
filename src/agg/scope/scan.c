@@ -282,6 +282,91 @@ weight_mode(const SiftAggCall *a)
 	}
 }
 
+uint32
+sift_agg_scope_weight_i64(const SiftScopeWeights *w, int64 key)
+{
+	Datum		val;
+
+	if (w->sorted != NULL)
+		return sift_agg_sorted_member(w->sorted, w->nsorted, key) ? 1 : 0;
+	switch (w->col.typid)
+	{
+		case INT2OID:
+			val = Int16GetDatum((int16) key);
+			break;
+		case INT4OID:
+			val = Int32GetDatum((int32) key);
+			break;
+		case DATEOID:
+			val = DateADTGetDatum((DateADT) key);
+			break;
+		default:
+			val = Int64GetDatum(key);
+			break;
+	}
+	return weight_entry(w, val)->count;
+}
+
+uint32
+sift_agg_scope_weight_str(const SiftScopeWeights *w, const char *s, int len)
+{
+	text	   *t = cstring_to_text_with_len(s, len);
+	const uint32 count = weight_entry(w, PointerGetDatum(t))->count;
+
+	pfree(t);
+	return count;
+}
+
+bool
+sift_agg_scope_scale_acc(const SiftAggCall *a, AggAcc *acc, uint32 mult)
+{
+	WeightMode	mode;
+	AggAccOp	op;
+	SiftNanOp	nan;
+	AggAcc		res = {0};
+	AggAcc		step;
+
+	if (mult <= 1)
+		return true;
+	mode = weight_mode(a);
+	if (mode == WEIGHT_IDEMPOTENT)
+		return true;
+	if (mode != WEIGHT_SCALABLE)
+		return false;
+	if (a->kind == SAGG_COUNT_STAR || a->kind == SAGG_COUNT)
+	{
+		acc->n *= mult;
+		return true;
+	}
+	if (acc->n == 0 && acc->aux == 0)
+		return true;
+	op = group_acc_op(a);
+	nan = sift_agg_nan_op(a);
+	step = *acc;
+	for (uint32 m = mult; m != 0; m >>= 1)
+	{
+		if (m & 1)
+			sift_agg_acc_combine(op, nan, &res, &step);
+		if (m > 1)
+		{
+			AggAcc		dbl = step;
+
+			sift_agg_acc_combine(op, nan, &step, &dbl);
+		}
+	}
+	*acc = res;
+	return true;
+}
+
+bool
+sift_agg_scope_spec_scalable(const SiftAggSpec *spec)
+{
+	for (int j = 0; j < spec->naggs; j++)
+		if (weight_mode(&spec->agg[j]) == WEIGHT_LOOP)
+			return false;
+	return true;
+}
+
 static void
 scale_wide_add(AggAcc *dst, const SiftVec *v, uint16 r, uint32 mult)
 {

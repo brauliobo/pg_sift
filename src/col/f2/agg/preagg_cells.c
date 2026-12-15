@@ -573,12 +573,23 @@ sift_agg_preagg_fold_cells(SiftAggPreagg *pa, const PartBind *pb, const SiftF2Gr
 	for (uint32 c = 0; c < gran->ncells; c++)
 	{
 		const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, c);
+		uint32		mult = 1;
 
 		CHECK_FOR_INTERRUPTS();
 		if (grp->row_count == 0 || !sift_agg_preagg_cell_passes(pb, cd, o, grp))
 			continue;
+		if (pa->spec->scope_weights != NULL)
+		{
+			mult = sift_agg_preagg_scope_cell_weight(pa->spec->scope_weights, cd, pb->dict, pb->scope_dim, grp);
+			if (mult == 0)
+				continue;
+		}
 		if (!cell_acc(pb, pa->spec, cd, gran, grp, &acc[ncells * naggs]))
 			return false;
+		if (mult > 1)
+			for (int j = 0; j < naggs; j++)
+				if (!sift_agg_scope_scale_acc(&pa->spec->agg[j], &acc[ncells * naggs + j], mult))
+					return false;
 		cells[ncells++] = (int) c;
 	}
 	if (pa->spec->ext != NULL)

@@ -222,10 +222,15 @@ sift_agg_sorted_member(const int64 *v, uint32 n, int64 key)
 	return i < n && v[i] == key;
 }
 
+#include "agg/acc.h"
 extern void sift_agg_scope_fold(const SiftScopeWeights *w, const SiftVec *member, SiftAggGroup *group, const SiftBatchSel *bs,
 							   SiftVec *const *keys, SiftVec *const *args);
 extern void sift_agg_scope_emit(const SiftScopeWeights *w, const SiftVec *member, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *const *args, SiftAggBatchFn emit,
 								void *arg);
+extern uint32 sift_agg_scope_weight_i64(const SiftScopeWeights *w, int64 key);
+extern uint32 sift_agg_scope_weight_str(const SiftScopeWeights *w, const char *s, int len);
+extern bool sift_agg_scope_scale_acc(const SiftAggCall *a, AggAcc *acc, uint32 mult);
+extern bool sift_agg_scope_spec_scalable(const SiftAggSpec *spec);
 
 /* The statement of the scope planner: the relations it joins, the scope that answers them and the spec the plan carries */
 typedef struct ScopeDimRel

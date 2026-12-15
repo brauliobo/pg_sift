@@ -113,7 +113,7 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 	const bool	star_ok = !lookup && sift_agg_preagg_star_ok(spec);
 
 	if (spec->nparts != 0 || (!lookup && (sift_agg_limit_of(root->parse) != 0 || spec->tid_range ||
-		spec->route != NULL || (!star_ok && (spec->ext != NULL || !bms_equal(root->all_baserels, rel->reloptkind == RELOPT_OTHER_MEMBER_REL ? rel->top_parent_relids : rel->relids))) ||
+		(!star_ok && (spec->ext != NULL || !bms_equal(root->all_baserels, rel->reloptkind == RELOPT_OTHER_MEMBER_REL ? rel->top_parent_relids : rel->relids))) ||
 		extract_actual_clauses(rel->baserestrictinfo, true) != NIL)))
 	{
 		if (sift_agg_arms_noted())
