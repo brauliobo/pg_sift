@@ -53,7 +53,7 @@ MB=$(sql delay "SELECT sum(bytes) / 1048576 FROM sift.segments('slow_idx')")
 diag "worker merge: $FAST naps with the default delay, $SLOW naps at ${DELAY_MS} ms per 128 kB ($MB MB of segments after)"
 
 # the merges read and write the whole index at least once: 8 naps for each MB (16 pages of 8 kB are 128 kB)
-check "the default worker pays the pacing floor" test "$FAST" -gt 0
+check "the default worker takes no delay nap when idle" test "$FAST" -eq 0
 check "the throttled worker naps once for every 128 kB it writes, at least" test "$SLOW" -ge "$((${MB%%.*} * 8))"
 check "both merged the backlog" test "$(sql delay "SELECT count(*) <= 12 FROM sift.segments('fast_idx') UNION SELECT count(*) <= 12 FROM sift.segments('slow_idx')")" == t
 check "both are intact and find every row" test "$(sql delay "SELECT sift.verify('fast_idx', true)" "SELECT sift.verify('slow_idx', true)" "SELECT sift._test_check('fast_idx') + sift._test_check('slow_idx')" | tail -1)" == 0

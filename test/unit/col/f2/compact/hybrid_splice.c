@@ -255,6 +255,21 @@ test_key_marks(void)
 	pgshim_reset();
 }
 
+static bool
+unpack_preagg_gran(const void *sec, uint64 len, const SiftPreaggCubeDesc *cd, uint32 g, void **cells, uint32 *ncells)
+{
+	const uint32 *pf = (const uint32 *) ((const char *) sec + cd->gran_dir_off);
+	const char *wire = (const char *) sec + cd->cells_off + pf[g];
+	uint64		wlen = pf[g + 1] - pf[g];
+	SiftPartBuf buf = {0};
+	bool		ok = sift_preagg_wire_layout_buf(sec, len) == SIFT_PAG_WIRE_SOA ?
+		sift_preagg_soa_gran_unpack_into(cd, wire, wlen, &buf, ncells) :
+		sift_preagg_gran_unpack_into(cd, wire, wlen, &buf, ncells);
+
+	*cells = buf.data;
+	return ok;
+}
+
 /* The one-granule section of a cube of one integer dimension and one sum over n rows of n groups */
 static void *
 rew_section(const SiftPreaggPlan *plan, int n, uint64 *len)
@@ -310,9 +325,8 @@ test_preagg_budget(void)
 		void	   *c0 = NULL, *c1 = NULL;
 		uint32		n0 = 0, n1 = 0;
 
-		first = (const uint32 *) ((const char *) out + cd->gran_dir_off);
-		SIFT_CHECK(sift_preagg_gran_unpack(cd, (const char *) out + cd->cells_off + first[0], first[1] - first[0], &c0, &n0));
-		SIFT_CHECK(sift_preagg_gran_unpack(cd, (const char *) out + cd->cells_off + first[1], first[2] - first[1], &c1, &n1));
+		SIFT_CHECK(unpack_preagg_gran(out, len, cd, 0, &c0, &n0));
+		SIFT_CHECK(unpack_preagg_gran(out, len, cd, 1, &c1, &n1));
 		SIFT_CHECKF(n0 == 40 && n1 == 40 && !(dir[0].flags & SIFT_GDESC_PREAGG_SKIP), "a declared cube keeps its cells (%u, %u)", n0, n1);
 		pfree(c0);
 		pfree(c1);
@@ -461,11 +475,10 @@ test_hll_dict_plan(void)
 	hdr = sec;
 	cube = (const SiftPreaggCubeDesc *) ((const char *) sec + hdr->cubes_off);
 	{
-		const uint32 *pf = (const uint32 *) ((const char *) sec + cube->gran_dir_off);
 		void	   *cells = NULL;
 		uint32		nc = 0;
 
-		SIFT_CHECK(sift_preagg_gran_unpack(cube, (const char *) sec + cube->cells_off + pf[0], pf[1] - pf[0], &cells, &nc) && nc == 1);
+		SIFT_CHECK(unpack_preagg_gran(sec, len, cube, 0, &cells, &nc) && nc == 1);
 		ref = sift_pag_sketch(cube, sift_pag_group(cube, cells, 0), 0);
 		sift_hll_init(&direct, CurrentMemoryContext);
 		initStringInfo(&wire);

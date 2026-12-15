@@ -36,7 +36,8 @@ DECLARE
 	p jsonb;
 BEGIN
 	EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF, FORMAT JSON) ' || q INTO p;
-	RETURN coalesce((jsonb_path_query_first(p, '$.**."Pruned By Skip Index"') #>> '{}')::bigint, 0);
+	RETURN coalesce((jsonb_path_query_first(p, '$.**."Pruned By Skip Index"') #>> '{}')::bigint, 0) +
+		coalesce((jsonb_path_query_first(p, '$.**."Pruned By Bloom Filter"') #>> '{}')::bigint, 0);
 END $$;
 CREATE FUNCTION pg_temp.parity_diff(q text) RETURNS bigint LANGUAGE plpgsql AS $$
 DECLARE

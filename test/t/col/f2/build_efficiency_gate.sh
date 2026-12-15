@@ -243,7 +243,7 @@ check "arch1: total_parts <= 2 * partitions ($P_PARTS <= $((2 * P_PARTNS)))" tes
 check "arch1: within-partition overlap <= 1.5 ($P_OVERLAP)" float_le "$P_OVERLAP" 1.5
 check "arch1: all $WIDE_ROWS rows indexed (got $P_ROWS)" test "$P_ROWS" -eq "$WIDE_ROWS"
 
-granules_scanned=$(sql beg "SET enable_seqscan = off" "SET sift.enable_agg = on" \
+granules_scanned=$(sql beg "SET enable_seqscan = off" "SET sift.enable_agg = on" "SET sift.agg_force = on" \
 	"EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON, TIMING OFF) SELECT count(*), sum(score) FROM events WHERE entity_id = 42" | python3 -I -c '
 import json, sys
 plan = json.load(sys.stdin)[0]["Plan"]

@@ -243,7 +243,7 @@ t
 (1 row)
 ANALYZE metrics;
 SELECT count(*) FILTER (WHERE hdr_version = 1) > 0 AS mixed_has_20,
-       count(*) FILTER (WHERE hdr_version = 2) > 0 AS mixed_has_21
+       count(*) FILTER (WHERE hdr_version >= 2) > 0 AS mixed_has_21
 FROM sift._test_f2_part_versions('metrics_idx');
 mixed_has_20|mixed_has_21
 t|t

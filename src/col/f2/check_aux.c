@@ -499,7 +499,6 @@ check_preagg(const SiftAuxPart *p, const uint8 *sec, uint64 len)
 		{
 			const uint32 csize = sift_pag_cell_size(&cd);
 			SiftPartBuf unpacked = {0};
-			uint32		total_cells = 0;
 
 			if (!sift_range_within(cd.cells_off, (uint64) ncells, len))
 				return "the cells of a cube of the pre-aggregates lie past their end";
@@ -513,6 +512,7 @@ check_preagg(const SiftAuxPart *p, const uint8 *sec, uint64 len)
 				memcpy(&g1, sec + cd.gran_dir_off + (uint64) (g + 1) * sizeof(uint32), sizeof(g1));
 				if (g0 == g1)
 					continue;
+				sift_part_buf_reset(&unpacked);
 				if (layout == SIFT_PAG_WIRE_SOA ?
 					!sift_preagg_soa_gran_unpack_into(&cd, sec + cd.cells_off + g0, g1 - g0, &unpacked, &gc) :
 					!sift_preagg_gran_unpack_into(&cd, sec + cd.cells_off + g0, g1 - g0, &unpacked, &gc))
@@ -520,16 +520,18 @@ check_preagg(const SiftAuxPart *p, const uint8 *sec, uint64 len)
 					sift_part_buf_free(&unpacked);
 					return "the cells of a cube of the pre-aggregates are corrupt";
 				}
-				total_cells += gc;
+				err = check_cells_keys(p, &h, &cd, (const uint8 *) unpacked.data, csize, sizeof(SiftPreaggGroupHdr), false, gc);
+				if (err == NULL)
+					err = check_cells_dist(p, &h, &cd, sec, len, (const uint8 *) unpacked.data, csize, gc);
+				if (err == NULL)
+					err = check_cells_sketches(p, &h, &cd, sec, len, (const uint8 *) unpacked.data, csize, gc);
+				if (err != NULL)
+				{
+					sift_part_buf_free(&unpacked);
+					return err;
+				}
 			}
-			err = check_cells_keys(p, &h, &cd, (const uint8 *) unpacked.data, csize, sizeof(SiftPreaggGroupHdr), false, total_cells);
-			if (err == NULL)
-				err = check_cells_dist(p, &h, &cd, sec, len, (const uint8 *) unpacked.data, csize, total_cells);
-			if (err == NULL)
-				err = check_cells_sketches(p, &h, &cd, sec, len, (const uint8 *) unpacked.data, csize, total_cells);
 			sift_part_buf_free(&unpacked);
-			if (err != NULL)
-				return err;
 		}
 	}
 	return NULL;

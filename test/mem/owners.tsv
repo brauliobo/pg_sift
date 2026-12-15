@@ -1793,7 +1793,7 @@ bm25/runs/segs.c	allocate loop*2	open_seg_readers
 bm25/runs/segs.c	allocate*2	seg_sample
 bm25/runs/segs.c	loop	close_seg_readers dump_postings read_plan_edge sift_seg_read_plan_add
 bm25/runs/segs.c	loop*2	dump_docs
-bm25/runs/segs.c	loop*3	sift_seg_read_plan_admit
+bm25/runs/segs.c	loop*4	sift_seg_read_plan_admit
 bm25/runs_int.h	loop	io_put io_put_attrs
 bm25/score_fallback.c	allocate callback loop*2	fb_begin
 bm25/score_fallback.c	allocate loop*3	collect_leaves
@@ -5275,7 +5275,7 @@ col/f2/store/scan_filter.c	loop	dyn_granules_aligned dyn_legacy_att_safe dyn_pru
 col/f2/store/scan_filter.c	loop*2	select_candidates sift_store_filter_deferred_pdel sift_store_init_point_cands
 col/f2/store/scan_plan.c	allocate loop	add_part_units
 col/f2/store/scan_plan.c	allocate loop*2	sift_f2_store_par_plan
-col/f2/store/scan_views.c	allocate callback loop*2	sift_store_deferred_load_leaves
+col/f2/store/scan_views.c	allocate callback loop*3	sift_store_deferred_load_leaves
 col/f2/store/scan_views.c	allocate loop	build_phys_bitmap sift_store_ensure_want_chunks
 col/f2/store/scan_views.c	allocate*3 loop	decoded_view widened_view
 col/f2/store/scan_views.c	allocate*4 loop	codes_view

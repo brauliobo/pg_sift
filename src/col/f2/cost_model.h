@@ -14,7 +14,7 @@
 
 #define SIFT_COST_GRANULE_ROWS	8192.0
 #define SIFT_COST_TID_OPEN_OPS	32000.0	/* startup of an index scan returning row addresses */
-#define SIFT_COST_IOS_OPEN_OPS	40000.0	/* startup of an index-only scan collecting the returned columns */
+#define SIFT_COST_IOS_OPEN_OPS	32000.0	/* startup of an index-only scan collecting the returned columns */
 #define SIFT_COST_OPEN_OPS		7000.0	/* operators a scan spends to open a part: its header, its marks and zones (40 us measured warm) */
 #define SIFT_COST_REST_OPS		1.0		/* ... and a column decoded after the filters */
 #define SIFT_COST_ROW_OPS		10.0	/* ... and a row that passes, in index tuples (a tuple the access method returns: about 0.5 us warm, a cpu_tuple_cost of the plan above it) */

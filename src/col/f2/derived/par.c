@@ -638,7 +638,7 @@ sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase
 	if (record_cap > MaxAllocSize / sizeof(SiftDerivedRecord))
 		return false;
 	const Size record_bytes = record_cap * sizeof(SiftDerivedRecord);
-	const uint64 share = sift_mem_par_budget(SIFT_BUDGET_MAINT_MEM, nworkers + 1, 1);
+	const uint64 share = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, nworkers + 1, 1);
 	const Size range_bytes = nranges == 0 ? 0 : batched ? sift_preagg_batch_target(share) : Min(build->budget, SIFT_PAG_AGG_CAP);
 	const Size shared_bytes = n * sizeof(*parts) + record_bytes + nranges * sizeof(SiftPreaggRange) + range_bytes;
 	const Size probe_bytes = lookup_view != NULL ? lookup_view->probe_bytes : 0;
@@ -737,7 +737,7 @@ launch_dirty_ranges(Relation heap, Relation index, const SiftDerivedBase *base,
 		record_cap += Max(split->dirty[i].end - split->dirty[i].first, 1U);
 	if (record_cap > MaxAllocSize / sizeof(SiftDerivedRecord))
 		return false;
-	const uint64 share = sift_mem_par_budget(SIFT_BUDGET_MAINT_MEM, nworkers + 1, 1);
+	const uint64 share = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, nworkers + 1, 1);
 	const Size	shared_bytes = dirty_priors_off(n, (uint32) record_cap, split->ndirty) +
 		MAXALIGN((Size) split->npriors * sizeof(SiftDerivedRecord));
 	Snapshot	snapshot = lookup_view != NULL ? lookup_view->snapshot :

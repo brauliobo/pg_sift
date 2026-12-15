@@ -82,9 +82,6 @@ sift_seg_read_plan_admit(const SiftSegEntry *segs, int n, int max_workers,
 						 int *out_workers, bool *out_stream)
 {
 	SiftSegReadPlan full = {0};
-	Size		single;
-	SiftSegReadPlan plan = {0};
-	int			k = 0;
 
 	if (n <= 0)
 	{
@@ -103,19 +100,27 @@ sift_seg_read_plan_admit(const SiftSegEntry *segs, int n, int max_workers,
 			return n;
 		}
 	}
+	/* Full fan-in doesn't fit even serially: reduce fan-in, keeping parallel workers when a smaller group fits. */
+	for (int w = Max(max_workers, 0); w >= 0; w--)
+	{
+		Size		budget = budget_for(w + 1);
+		SiftSegReadPlan plan = {0};
+		int			k = 0;
+
+		for (; k < n; k++)
+		{
+			sift_seg_read_plan_add(&plan, &segs[k]);
+			if (!sift_seg_read_plan_fits(&plan, budget))
+				break;
+		}
+		if (k >= Min(n, 2))
+		{
+			*out_workers = w;
+			*out_stream = false;
+			return k;
+		}
+	}
 	*out_workers = 0;
-	single = budget_for(1);
-	for (; k < n; k++)
-	{
-		sift_seg_read_plan_add(&plan, &segs[k]);
-		if (!sift_seg_read_plan_fits(&plan, single))
-			break;
-	}
-	if (k >= Min(n, 2))
-	{
-		*out_stream = false;
-		return k;
-	}
 	*out_stream = true;
 	return Min(n, 2);
 }

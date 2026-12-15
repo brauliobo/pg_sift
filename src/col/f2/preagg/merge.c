@@ -658,7 +658,7 @@ sift_preagg_merge_inputs(SiftPreaggMergeRead read, const void *arg, int n, uint6
 			const SiftPreaggPart *src = in.part;
 			SiftPreaggCubeDesc shape;
 
-			if (src == NULL)
+			if (src == NULL || in.cube < 0 || in.cube >= src->hdr.ncubes)
 				goto done;
 			if (k == 0 && p == 0)
 			{

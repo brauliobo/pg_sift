@@ -76,7 +76,9 @@ sift_preagg_physical_cost(const SiftPreaggCostInput *in)
 	const double base_work = in->uncovered_rows + in->boundary_rows + in->fallback_work;
 	const double tie_break = (double) in->ndims * 0.01 + (double) in->cell_size * 0.0001;
 
-	return base_work + io_work + cell_work + tie_break;
+	const double empty_pen = in->cube_bytes <= 0.0 && in->est_cells <= 0.0 ? 1e12 : 0.0;
+
+	return empty_pen + base_work + io_work + cell_work + tie_break;
 }
 
 static inline double

@@ -154,7 +154,7 @@ FX_col/f2/sip_cost = $(SIMD_FX) $(B)/agg/sip_host.o
 TESTS += col/f2/card_zones_skip
 AUTOSTUB += col/f2/card_zones_skip
 XFLAGS_col/f2/card_zones_skip = $(XFLAGS_BASE)
-LIB_col/f2/card_zones_skip = col/f2/scan/zones.c col/f2/compact/hybrid_splice.c col/f2/aux_budget.c col/f2/stats.c
+LIB_col/f2/card_zones_skip = col/f2/scan/zones.c col/f2/compact/hybrid_splice.c col/f2/aux_budget.c col/f2/stats.c col/f2/agg/card_mstats.c
 
 TESTS += col/f2/compact/hybrid_dict
 AUTOSTUB += col/f2/compact/hybrid_dict

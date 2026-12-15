@@ -137,7 +137,7 @@ filter_ops(PlannerInfo *root, const IndexOptInfo *index, int col, const List *cl
 }
 
 static int
-filter_columns(PlannerInfo *root, const IndexPath *path, bool index_only, double *lead, double *ops, List **lists)
+filter_columns(PlannerInfo *root, const IndexPath *path, double *lead, double *ops, List **lists)
 {
 	const IndexOptInfo *index = path->indexinfo;
 	int			n = 0;
@@ -153,7 +153,7 @@ filter_columns(PlannerInfo *root, const IndexPath *path, bool index_only, double
 		n++;
 		const double filter = filter_ops(root, index, c, l, lists);
 
-		*ops += index_only ? 2.0 : filter;
+		*ops += filter;
 		*lead = Min(*lead, clauselist_selectivity(root, l, index->rel->relid, JOIN_INNER, NULL));
 	}
 	return n;
@@ -389,7 +389,7 @@ sift_f2_amcostestimate(PlannerInfo *root, IndexPath *path, double loop_count, Co
 	const SiftF2Rel *f = sift_f2_rel(rel);
 	const RangeTblEntry *rte = planner_rt_fetch(index->rel->relid, root);
 	const bool	secured = rte->securityQuals != NIL || rte->security_barrier;
-	const SiftCardStatsView *view = secured ? NULL : sift_f2_agg_card_view(index->indexoid, false);
+	const SiftCardStatsView *view = secured || sift_backend_cache_kb == 0 ? NULL : sift_f2_agg_card_view(index->indexoid, false);
 	double		rows = view != NULL && view->total_live_rows > 0 ? (double) view->total_live_rows : Max((double) meta.total_rows - (double) meta.total_dead, 1.0);
 	const double f_time = time_selectivity(root, path, r, f);
 	double		f_mark = f->nkey > 0 ? prefix_selectivity(root, path, r->schema, f->key_cols, f->nkey) : 1.0;
@@ -455,7 +455,7 @@ sift_f2_amcostestimate(PlannerInfo *root, IndexPath *path, double loop_count, Co
 	}
 	else
 		in.f_prune = sift_f_prune(rows * in.parts_surv / Max(nparts, 1), rows, f_mark, in.total_granules);
-	const int	n_filt = filter_columns(root, path, index_only, &lead, &in.filt_ops, &lists);
+	const int	n_filt = filter_columns(root, path, &lead, &in.filt_ops, &lists);
 	in.n_rest = returned_columns(path);
 	if (view != NULL && view->ncols > 0)
 	{

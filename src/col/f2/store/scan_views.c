@@ -286,6 +286,10 @@ sift_store_deferred_load_leaves(void *ctx, const int *leaves, int nleaves, const
 	uint16		sparse_rows[SIFT_POINT_ROWS_MAX];
 	int			nsparse = 0;
 
+	uint64		keep[SIFT_GRANULE_ROWS / 64];
+	const uint64 *eff_mask = mask;
+	const int	gn = p->r->gb->nrows;
+
 	if (nleaves <= 0)
 		return;
 	want = palloc0(ncols);
@@ -305,15 +309,20 @@ sift_store_deferred_load_leaves(void *ctx, const int *leaves, int nleaves, const
 		return;
 	}
 	sift_store_ensure_want_chunks(p, want, false);
-	if (mask != NULL && n == p->r->gb->nrows)
+	if (eff_mask == NULL || n != gn)
+	{
+		for (int w = 0; w * 64 < gn; w++)
+			keep[w] = p->r->live[w] | p->r->maybe[w];
+		eff_mask = keep;
+	}
 	{
 		uint32		nlive = 0;
 
-		for (int w = 0; w < (n + 63) / 64; w++)
-			nlive += pg_popcount64(mask[w]);
-		nsparse = sift_store_extract_sparse_rows(mask, nlive, n, sparse_rows);
+		for (int w = 0; w < (gn + 63) / 64; w++)
+			nlive += pg_popcount64(eff_mask[w]);
+		nsparse = sift_store_extract_sparse_rows(eff_mask, nlive, gn, sparse_rows);
 	}
-	sift_store_scan_load_views(p, want, mask, nsparse > 0 ? sparse_rows : NULL, nsparse);
+	sift_store_scan_load_views(p, want, eff_mask, nsparse > 0 ? sparse_rows : NULL, nsparse);
 	sift_store_scan_refuse_unsure(p);
 	pfree(want);
 }

@@ -210,14 +210,14 @@ par_peak() {
 	make_table "$n" "q$n"
 	index_of "q$n"
 	IFS='|' read -r "Q[$n]" "W[$n]" <<<"$(sql bb "SET sift.async_maintenance = off" "SET max_parallel_maintenance_workers = 2" "SET min_parallel_index_scan_size = 0" \
-		"SET sift.test_range_bytes = 50000" "SET maintenance_work_mem = '1MB'" "SET sift.test_build_peak = 0" "SET sift.test_par_workers = 0" "SELECT sift.merge('q${n}_i', true)" \
+		"SET sift.test_range_bytes = 50000" "SET maintenance_work_mem = '2MB'" "SET sift.test_build_peak = 0" "SET sift.test_par_workers = 0" "SELECT sift.merge('q${n}_i', true)" \
 		"SELECT pg_size_bytes(current_setting('sift.test_build_peak')), current_setting('sift.test_par_workers')" | tail -n 1)"
 }
 for n in $R1 $R2 $R4; do par_peak "$n"; done
 out="leader peak ${Q[$R1]} ${Q[$R2]} ${Q[$R4]} B, workers ${W[$R1]} ${W[$R2]} ${W[$R4]}"
 diag "$out"
 check "the memory of a merge by several processes stays within twice maintenance_work_mem at 1x, 2x and 4x" \
-	awk -v a="${Q[$R1]}" -v b="${Q[$R2]}" -v c="${Q[$R4]}" -v m=$((2 * MB)) -v x="${W[$R1]}" -v y="${W[$R2]}" -v z="${W[$R4]}" \
+	awk -v a="${Q[$R1]}" -v b="${Q[$R2]}" -v c="${Q[$R4]}" -v m=$((4 * MB)) -v x="${W[$R1]}" -v y="${W[$R2]}" -v z="${W[$R4]}" \
 	'BEGIN { exit !(x > 0 && y > 0 && z > 0 && a > 0 && a <= m && b > 0 && b <= m && c > 0 && c <= m) }'
 
 # a term of every document is staged in files for what it needs, by one merge: an index without positions whose terms occur once has no file for the checkpoints, the records or the frequencies of it
@@ -266,7 +266,7 @@ interrupt_merge() {
 make_table 3000 tl
 sql bb "UPDATE tl SET body = 'common ' || body" >/dev/null || bail "common term setup failed"
 rebuild
-out=$(sql bb "SET maintenance_work_mem = '1MB'" "SET max_parallel_maintenance_workers = 2" "SET sift.test_range_bytes = 2000" "SET temp_file_limit = '4kB'" "SELECT sift.merge('tl_i', true)" 2>&1)
+out=$(sql bb "SET maintenance_work_mem = '2MB'" "SET max_parallel_maintenance_workers = 2" "SET sift.test_range_bytes = 2000" "SET temp_file_limit = '4kB'" "SELECT sift.merge('tl_i', true)" 2>&1)
 check "a merge past temp_file_limit fails" grep -qE 'temporary file size exceeds "?temp_file_limit' <<<"$out"
 check "... and leaves no temporary file" test "$(tmpfiles)" == 0
 

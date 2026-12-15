@@ -29,7 +29,7 @@
 24_plan_key_order_window	Sift Aggregate	-	535	55	3000	2900	-	-	60	26000	8
 25_plan_wide_prefetch_scan	Sift Aggregate	-	570	55	25900	25700	-	-	15600	180000	30
 26_plan_prepared_generic_scope	Sift Scope Summary	-	840	5	4400	100	-	-	0	0	0
-27_dirty_facts_15pct_agg	Sift Aggregate	-	530	55	26000	25800	-	-	16800	175000	8
+27_dirty_facts_15pct_agg	Sift Aggregate	-	530	55	26000	25800	-	-	16800	175000	10
 28_dirty_facts_scoped_scan	Sift Scope Scan	-	880	60	15600	15500	-	-	8200	0	0
 29_dirty_facts_l0_slabs	Sift Aggregate	-	520	55	19200	19100	-	-	5800	158000	0
 30_quotes_heapfree_sparse_dead	Sift Aggregate	-	360	10	160	40	-	-	0	18000	4

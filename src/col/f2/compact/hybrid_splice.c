@@ -257,10 +257,11 @@ splice_rew_preagg_gran(const SiftHybridOutGran *og, int k, SiftPartBuf *cells, S
 	const uint32 csize = sift_pag_cell_size(cd);
 	const uint32 nd = sift_pag_cell_ndist(cd);
 	const uint64 cbase = cells->len;
+	const SiftPreaggWireLayout layout = sift_preagg_wire_layout_buf(sec, og->rew_pa_len);
 	uint32		ncells = 0;
-	bool		ok = sift_preagg_version_is_soa(hdr->version)
-		? sift_preagg_soa_gran_unpack_into(cd, sec + cd->cells_off + pf[0], pf[1] - pf[0], cells, &ncells)
-		: sift_preagg_gran_unpack_into(cd, sec + cd->cells_off + pf[0], pf[1] - pf[0], cells, &ncells);
+	bool		ok = layout == SIFT_PAG_WIRE_SOA ?
+		sift_preagg_soa_gran_unpack_into(cd, sec + cd->cells_off + pf[0], pf[1] - pf[0], cells, &ncells) :
+		sift_preagg_gran_unpack_into(cd, sec + cd->cells_off + pf[0], pf[1] - pf[0], cells, &ncells);
 
 	SIFT_INVARIANT(ok, "the rebuilt preagg section holds valid compact cells");
 	for (uint32 i = 0; i < ncells; i++)

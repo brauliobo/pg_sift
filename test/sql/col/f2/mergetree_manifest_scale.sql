@@ -215,7 +215,7 @@ SELECT sift.promote('metrics_idx') >= 0 AS mixed_promoted;
 ANALYZE metrics;
 
 SELECT count(*) FILTER (WHERE hdr_version = 1) > 0 AS mixed_has_20,
-       count(*) FILTER (WHERE hdr_version = 2) > 0 AS mixed_has_21
+       count(*) FILTER (WHERE hdr_version >= 2) > 0 AS mixed_has_21
 FROM sift._test_f2_part_versions('metrics_idx');
 
 SELECT 'pre_compact_par_agg' AS stage, * FROM pg_temp.check_par_mixed(

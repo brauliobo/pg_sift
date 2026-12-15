@@ -17,8 +17,10 @@ DECLARE
 	a text;
 	b text;
 BEGIN
+	SET LOCAL sift.agg_force = on;
 	PERFORM pg_temp.wide_io_stats(true);
 	EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, TIMING OFF, SUMMARY OFF, FORMAT JSON) ' || q INTO j;
+	RESET sift.agg_force;
 	SELECT x INTO n FROM jsonb_path_query(j, 'lax $.** ? (exists(@."Sift"))') x LIMIT 1;
 	IF n IS NULL THEN
 		RAISE EXCEPTION 'Expected Sift plan node in EXPLAIN JSON: %', j;
@@ -26,7 +28,8 @@ BEGIN
 	SELECT blocks_read INTO blocks FROM pg_temp.wide_io_stats(false);
 	scanned := coalesce((n->'Sift'->'Granules'->>'Scanned')::bigint, 0);
 	pruned_zone := coalesce((n->'Sift'->'Granules'->>'Pruned By Zone Map')::bigint, 0);
-	pruned_skip := coalesce((n->'Sift'->'Granules'->>'Pruned By Skip Index')::bigint, 0);
+	pruned_skip := coalesce((n->'Sift'->'Granules'->>'Pruned By Skip Index')::bigint, 0) +
+		coalesce((n->'Sift'->'Granules'->>'Pruned By Bloom Filter')::bigint, 0);
 	point_rows := coalesce((n->'Sift'->'Granules'->>'Rows From Point Lookups')::bigint, 0);
 	SET LOCAL sift.enable_agg = on;
 	EXECUTE 'SELECT md5(coalesce(string_agg(r::text, ''|'' ORDER BY r::text), '''')) FROM (' || q || ') r' INTO a;

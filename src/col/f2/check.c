@@ -477,7 +477,7 @@ sift_f2_check_keys(Relation rel)
 }
 
 /* A pass costs a scan of the whole index, so the set of its addresses never holds less than a megabyte; the heap pass finds the addresses above the set in the index this many at a time */
-#define HEAP_TIDS_MIN_BYTES	(1024 * 1024)
+#define HEAP_TIDS_MIN_BYTES	(64 * 1024)
 #define HEAP_RECHECK_BATCH	8192
 
 /* The live addresses of the index, sorted: those of the blocks below cut, which one pass of the index keeps within the budget; the heap pass finds the others in the index by address */
@@ -660,7 +660,7 @@ sift_f2_check_heap(Relation index)
 {
 	Relation	heap = table_open(index->rd_index->indrelid, AccessShareLock);
 	Snapshot	snap = heap_check_snapshot(index);
-	Size		bytes = Min(Max(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2), (Size) HEAP_TIDS_MIN_BYTES), (Size) 256 << 20);
+	Size		bytes = Min(Max(sift_mem_par_budget(SIFT_BUDGET_MAINT_MEM, 1, 2), (Size) HEAP_TIDS_MIN_BYTES), (Size) 256 << 20);
 	int64		cap = Max(sift_limit_or(check_heap_tids, bytes / sizeof(uint64)), 2 * SIFT_MAX_OFFSET);
 	HeapCheck	hc = {
 		.index = index,

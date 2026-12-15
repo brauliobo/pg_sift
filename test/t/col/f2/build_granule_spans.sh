@@ -302,8 +302,8 @@ distributed() {
 	local budget=$MWM_BYTES
 	if [[ $what == preagg* ]]; then
 		local participants=$((workers + 1)) share=$((MWM_BYTES / (workers + 1)))
-		budget=$((participants * (share > 1048576 ? share : 1048576)))
-		check "$what uses the maintenance budget share with a 1 MB floor" test "$BUDGETS" = "$budget"
+		budget=$((participants * (share > 65536 ? share : 65536)))
+		check "$what uses the shared per-participant maintenance budget" test "$BUDGETS" = "$budget"
 	fi
 	check "$what uses the derived index and equals PostgreSQL and a serial build" test "$PARITY" = 'true|true|true' -a "$SERIAL" = true
 	check "$what launches $workers workers and summarizes $total granules once" \

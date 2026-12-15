@@ -167,8 +167,9 @@ ORDER BY f.oid::regprocedure::text;
  sift_internal.maint_queue()
  sift_internal.maint_queue_progress()
  sift_internal.shared_memory_pools_visible()
+ sift_internal.status_health(regclass)
  sift_internal.tier_status()
-(11 rows)
+(12 rows)
 
 SELECT has_function_privilege(0, 'sift._col_value_store_drop_unused()', 'EXECUTE') AS sweep_open_to_public;
  sweep_open_to_public 

@@ -342,6 +342,22 @@ build_contrib_node(Relation index, const SiftPreaggIndexSpec *spec, const SiftDe
 		const SiftPreaggMergeDicts merge_dicts = {.base = (const SiftDictEnc *const *) dicts, .ncols = ncols};
 		SiftPartBuf dictsec;
 
+		if (build->budget > 0)
+		{
+			const uint64 limit = build->budget / 8;
+			const uint64 fixed = sizeof(ContribDictInput) + sizeof(SiftPreaggMergePart) + sizeof(SiftPreaggPart) +
+				sizeof(SiftPart) + (uint64) ncols * sizeof(uint32 *);
+			uint64		largest = 0;
+
+			for (int i = 0; i < nchildren; i++)
+				largest = Max(largest, children[i].rec.part.nbytes);
+			if ((uint64) nchildren * (fixed + Max(largest, 2 * BLCKSZ)) > limit)
+				goto fail;
+		}
+#ifdef SIFT_TESTING
+		sift_merge_width = Max(sift_merge_width, (uint64) nchildren);
+#endif
+
 		for (int i = 0; i < nchildren; i++)
 		{
 			const SiftPart *sp = sift_part_open_desc(index, &children[i].rec.part, SIFT_DERIVED_PART_ID);

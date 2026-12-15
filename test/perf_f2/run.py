@@ -121,7 +121,8 @@ def extract_explain(doc: dict) -> dict:
     for a, g in zip(aggregates, granules):
         if 'Execution Fallback' in a:
             errors.append(f"unexpected fallback: {a['Execution Fallback']}")
-        if not (g.get('Scanned') or g.get('Answered From Stored Aggregates')):
+        slabs = a.get('Storage Parts', {}).get('Write Buffer Slabs Read', 0)
+        if not (g.get('Scanned') or g.get('Answered From Stored Aggregates') or slabs):
             errors.append('empty scan: exercise the aggregate on nonempty granules')
     workers = []
     for n in nodes + [a.get('Execution', {}) for a in aggregates]:
@@ -156,7 +157,8 @@ def extract_explain(doc: dict) -> dict:
         'providers': providers,
         'scope_kept': metric([n for n in nodes if 'Scope Granules Kept' in n], 'Scope Granules Kept'),
         'scope_total': metric([n for n in nodes if 'Scope Granules Total' in n], 'Scope Granules Total'),
-        'grans_scanned': metric(granules, 'Scanned'),
+        'grans_scanned': metric([g for a, g in zip(aggregates, granules)
+                                 if g or not a.get('Storage Parts', {}).get('Write Buffer Slabs Read')], 'Scanned'),
         'grans_pruned': sum(v for g in granules for k, v in g.items() if k.startswith('Pruned By ')) if granules else None,
         'heap_vet_rows': metric(vet, 'Rows Checked Against Heap'),
         'peak_mem': metric(memory, 'Peak Memory', max),

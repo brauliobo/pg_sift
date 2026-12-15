@@ -161,7 +161,7 @@ s2_unnest_array_group	Sift Aggregate	single:t
 s2_join_self_entities	-	single:f:join
 s2_exists_two_levels	Sift Aggregate	single:t
 s2_in_subselect_agg	Sift Aggregate	single:t
-s2_cte_two_aggs_join	Sift Aggregate	single:t
+s2_cte_two_aggs_join	Sift Aggregate,Sift Two-Level Aggregate	single:t,two_level:t
 s2_cross_join_gs	Sift Aggregate	single:t
 s2_union_all_groups	Sift Aggregate	single:t
 s2_orders_items_nested	Sift Two-Level Aggregate	single:t,two_level:t
@@ -220,7 +220,7 @@ c2_anti_orders_no_items	Sift Aggregate	single:t
 c2_semi_exists_set	Sift Join Key Aggregate	index:t
 c2_semi_in_country	Sift Aggregate	single:t
 c2_union_arms_filters	Sift Aggregate	single:t
-c2_union_all_sources_daily	Sift Aggregate,Sift Batch Aggregate	single:t,two_level:f:two_arms
+c2_union_all_sources_daily	Sift Two-Level Aggregate	single:t,two_level:t
 c2_cte_twice_selfjoin	Sift Aggregate	single:t
 c2_cte_two_levels	Sift Two-Level Aggregate	single:t,two_level:t
 c2_scalar_total_in_select	Sift Aggregate	single:t

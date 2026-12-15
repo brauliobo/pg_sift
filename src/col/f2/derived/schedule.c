@@ -557,7 +557,7 @@ run_schedule(Schedule *s, const SiftManifestWalk *walk, const IndexInfo *info, i
 			sift_par_barrier_await(&p->phase, s->participants, PG_WAIT_EXTENSION);
 		p->window = ldr != NULL ? ldr->shared : MemoryContextAllocZero(s->scratch, bytes);
 		p->window->n = 0;
-		p->window->budget = sift_mem_par_budget(SIFT_BUDGET_MAINT_MEM, s->participants, 1);
+		p->window->budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, s->participants, 1);
 		if (ldr != NULL)
 		{
 			p->arena = ldr->parts;

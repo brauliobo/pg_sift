@@ -77,7 +77,7 @@ UPDATE pg_index SET indisready = false WHERE indexrelid = 'hs_tail'::regclass;
 INSERT INTO hs VALUES (9000, 9000);
 UPDATE pg_index SET indisready = true WHERE indexrelid = 'hs_tail'::regclass;
 SELECT (ctid::text::point)[0] = 0 AS head_block FROM hs WHERE n = -1;
-SELECT (ctid::text::point)[0] = pg_relation_size('hs') / current_setting('block_size')::int - 1 AS tail_block FROM hs WHERE id = 9000;
+SELECT (ctid::text::point)[0] = pg_relation_size('hs') / current_setting('block_size')::int - 1 AS tail_block FROM hs WHERE id + 0 = 9000;
 SELECT problem, regexp_replace(detail, '\(([0-9]+),[0-9]+\)', '(\1,o)') AS detail FROM sift.check('hs_head', heapallindexed => true);
 SELECT problem, regexp_replace(detail, '\(([0-9]+),[0-9]+\)', '(\1,o)') AS detail FROM sift.check('hs_tail', heapallindexed => true);
 SELECT passes('hs_tail');

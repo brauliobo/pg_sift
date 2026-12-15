@@ -76,7 +76,7 @@ SELECT bm25_heap_checks('"alpha beta" fresh010') = 0 AS wbuf_zero_heap_checks;
 -- Promote Format 10 write buffer alongside legacy Format 2.0 immutable segment
 SELECT sift.promote('docs_body_idx') IS NOT NULL AS promoted;
 SELECT count(*) FILTER (WHERE format <= 9) AS legacy_segs,
-	   count(*) FILTER (WHERE format = 10) AS f21_segs
+	   count(*) FILTER (WHERE format >= 10) AS f21_segs
 FROM sift._test_segment_formats('docs_body_idx') WHERE kind = 'immutable';
 
 -- Queries across mixed 2.0 + 2.1 segments match heap oracle
@@ -227,7 +227,7 @@ SELECT sift._test_bm25_upgrade_format('docs_mix_idx') AS mix_upgraded;
 INSERT INTO docs_mix SELECT * FROM docs_f20 WHERE (id >= 5 AND id <= 8) OR id >= 109;
 SELECT sift.promote('docs_mix_idx') IS NOT NULL AS mix_promoted;
 SELECT count(*) FILTER (WHERE format <= 9) AS mix_legacy_segs,
-	   count(*) FILTER (WHERE format = 10) AS mix_f21_segs
+	   count(*) FILTER (WHERE format >= 10) AS mix_f21_segs
 FROM sift._test_segment_formats('docs_mix_idx') WHERE kind = 'immutable';
 
 CREATE FUNCTION fst_parity(q text, rx text, expect_fst bool)

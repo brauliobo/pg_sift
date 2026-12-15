@@ -117,7 +117,7 @@ SELECT sift.promote('docs_body_idx') IS NOT NULL AS promoted;
 (1 row)
 
 SELECT count(*) FILTER (WHERE format <= 9) AS legacy_segs,
-	   count(*) FILTER (WHERE format = 10) AS f21_segs
+	   count(*) FILTER (WHERE format >= 10) AS f21_segs
 FROM sift._test_segment_formats('docs_body_idx') WHERE kind = 'immutable';
  legacy_segs | f21_segs 
 -------------+----------
@@ -148,7 +148,7 @@ SELECT count(*) AS segs_after_merge, min(format) AS min_fmt, max(format) AS max_
 FROM sift._test_segment_formats('docs_body_idx') WHERE kind = 'immutable';
  segs_after_merge | min_fmt | max_fmt 
 ------------------+---------+---------
-                1 |      10 |      10
+                1 |      11 |      11
 (1 row)
 
 SELECT sift.verify('docs_body_idx', true) IS NOT NULL AS verified_after_merge;
@@ -331,7 +331,7 @@ SELECT sift.promote('docs_mix_idx') IS NOT NULL AS mix_promoted;
 (1 row)
 
 SELECT count(*) FILTER (WHERE format <= 9) AS mix_legacy_segs,
-	   count(*) FILTER (WHERE format = 10) AS mix_f21_segs
+	   count(*) FILTER (WHERE format >= 10) AS mix_f21_segs
 FROM sift._test_segment_formats('docs_mix_idx') WHERE kind = 'immutable';
  mix_legacy_segs | mix_f21_segs 
 -----------------+--------------
