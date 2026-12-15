@@ -105,6 +105,68 @@ sift_derived_same_payload(const SiftDerivedRecord *a, const SiftDerivedRecord *b
 		a->part.header_blk == b->part.header_blk;
 }
 
+typedef struct SiftDerivedPayloadRange
+{
+	uint64		source_gen;
+	uint64		payload_id;
+	uint32		logical_start;
+	uint32		physical_start;
+	uint32		len;
+} SiftDerivedPayloadRange;
+
+static inline SiftDerivedPayloadRange
+sift_derived_payload_range(const SiftDerivedRecord *record)
+{
+	return (SiftDerivedPayloadRange) {
+		.source_gen = record->link.src_gen,
+		.payload_id = record->link.derived_gen,
+		.logical_start = record->granule,
+		.physical_start = sift_derived_slice_offset(record),
+		.len = sift_derived_granule_span(record)
+	};
+}
+
+static inline uint32
+sift_derived_range_end(SiftDerivedPayloadRange r)
+{
+	return r.logical_start + r.len;
+}
+
+static inline bool
+sift_derived_range_contains(SiftDerivedPayloadRange r, uint32 g)
+{
+	return g >= r.logical_start && g < r.logical_start + r.len;
+}
+
+static inline uint32
+sift_derived_range_slot(SiftDerivedPayloadRange r, uint32 g)
+{
+	Assert(sift_derived_range_contains(r, g));
+	return r.physical_start + (g - r.logical_start);
+}
+
+static inline bool
+sift_derived_range_slice(SiftDerivedRecord *record, uint32 sub_start, uint32 sub_len, bool prorate_rows)
+{
+	const SiftDerivedPayloadRange r = sift_derived_payload_range(record);
+	const uint32 new_phys = r.physical_start + (sub_start - r.logical_start);
+
+	if (sub_len == 0 || sub_start < r.logical_start ||
+		(uint64) sub_start + sub_len > (uint64) r.logical_start + r.len)
+		return false;
+	if (sub_start == r.logical_start && sub_len == r.len)
+		return true;
+	if ((record->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD) ||
+		r.payload_id == 0 || new_phys > UINT16_MAX || sub_len > UINT16_MAX ||
+		(uint64) new_phys + sub_len > record->part.ngranules)
+		return false;
+	if (prorate_rows)
+		record->part.nrows = (record->part.nrows * sub_len) / r.len;
+	record->granule = sub_start;
+	sift_derived_set_slice(record, new_phys, sub_len);
+	return true;
+}
+
 typedef struct SiftDerivedEpoch
 {
 	uint64		src_gen;
@@ -317,6 +379,32 @@ extern const SiftDerivedRecord *sift_derived_granule_record(const SiftDerivedLed
 extern SiftDerivedRecord *sift_derived_get(const SiftDerivedLedger *ledger, int i, SiftDerivedRecord *r);
 extern int sift_derived_lower(const SiftDerivedLedger *ledger, uint64 gen);
 extern int sift_derived_record_cmp(const SiftDerivedLedger *ledger, const SiftDerivedRecord *a, const SiftDerivedRecord *b);
+
+typedef struct SiftDerivedRangeIter
+{
+	const SiftDerivedLedger *ledger;
+	uint64		source_gen;
+	int			pos;
+	SiftDerivedRecord record;
+	SiftDerivedPayloadRange range;
+} SiftDerivedRangeIter;
+
+static inline void
+sift_derived_range_iter_init(SiftDerivedRangeIter *it, const SiftDerivedLedger *ledger, uint64 source_gen)
+{
+	it->ledger = ledger;
+	it->source_gen = source_gen;
+	it->pos = ledger != NULL ? sift_derived_lower(ledger, source_gen) : 0;
+}
+
+static inline bool
+sift_derived_range_iter_next(SiftDerivedRangeIter *it)
+{
+	if (it->ledger == NULL || !sift_derived_next_record(it->ledger, it->source_gen, &it->pos, &it->record))
+		return false;
+	it->range = sift_derived_payload_range(&it->record);
+	return true;
+}
 
 extern bool sift_derived_wants_restart(Relation index);
 extern bool sift_derived_needs_refresh(Relation heap, Relation index);

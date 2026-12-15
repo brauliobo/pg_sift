@@ -272,6 +272,8 @@ extern void *sift_deps_sec_serialize(const SiftDerivedListHdr *h, const uint8 *d
 									 const SiftDerivedListRefSpan *ref_spans, const char *ref_data,
 									 uint32 ng, SiftRdepBuilder *rdep,
 									 uint64 *len_out, bool *has_refs_out);
+extern void *sift_deps_sec_slice(const SiftDerivedListPart *dlp, uint32 first_slot, uint32 ng,
+								 uint64 *len_out, bool *has_refs_out);
 extern bool sift_lookup_deps_has_map(const SiftDerivedListPart *dlp, uint32 g, int64 map_hash);
 extern bool sift_deps_copy_slot(const SiftDerivedListPart *src, uint32 g,
 								struct SiftDerivedListCache *cache, uint32 spec_sig,
@@ -286,6 +288,7 @@ extern bool sift_lookup_rdep_dirty_granules(const SiftDerivedListPart *dlp, uint
 extern bool sift_lookup_granule_current_rdep(const SiftDerivedListPart *src, uint32 g,
 											 struct SiftDerivedListCache *cache);
 extern bool sift_lookup_refs_current_rdep(const SiftDerivedListPart *src,
+										  uint32 first_slot, uint32 nslots,
 										  struct SiftDerivedListCache *cache,
 										  bool require_same_route);
 

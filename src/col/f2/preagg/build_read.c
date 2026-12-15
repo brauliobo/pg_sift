@@ -386,27 +386,31 @@ batch_dv_cd_clean(Relation index, const SiftPreaggIndexSpec *spec, const SiftPre
 				  const SiftGranuleDesc *dir, const SiftDictEnc *const *dicts,
 				  const SiftDerivedRecord *reuse, const SiftDv *prior_dv)
 {
-	const uint32 start = reuse->granule;
-	const uint32 span = sift_derived_granule_span(reuse);
-	const uint32 stop = start + span;
+	const SiftDerivedPayloadRange range = sift_derived_payload_range(reuse);
+	const uint32 start = range.logical_start;
+	const uint32 stop = sift_derived_range_end(range);
 	const bool	batch_dv = (reuse->link.flags & SIFT_DERIVED_BATCH_DV) != 0;
-	const uint32 pbase = start >= sift_derived_slice_offset(reuse) ? start - sift_derived_slice_offset(reuse) : 0;
 	SiftPart   *part = sift_part_open_desc(index, &reuse->part, SIFT_DERIVED_PART_ID);
 	const SiftDv *reuse_dv;
 
+	if (range.len == 0 || (batch_dv && start < range.physical_start))
+		return false;
 	if (!sift_preagg_dicts_match(index, reuse, part, spec, dicts))
 		return false;
+	if (batch_dv && sift_part_section(part, SEC_DELVEC) != NULL &&
+		(uint64) (start - range.physical_start) + part->hdr.ngranules > input->part->hdr.ngranules)
+		return false;
 	reuse_dv = batch_dv ?
-		sift_preagg_packed_dv(index, reuse, part, reuse->part.ngranules, reuse->part.nrows, dir + pbase) :
+		sift_preagg_packed_dv(index, reuse, part, part->hdr.ngranules, part->hdr.nrows, dir + (start - range.physical_start)) :
 		prior_dv;
 	if (!batch_dv && reuse_dv != NULL)
 		for (uint32 g = start; g < stop; g++)
 			if (sift_dv_granule(reuse_dv, g) != NULL && sift_dv_granule(reuse_dv, g)->ndead > 0)
 				return false;
 	for (uint32 g = start; g < stop; g++)
-		if (!sift_dv_granule_equal(reuse_dv, batch_dv ? sift_derived_payload_slot(reuse, g) : g, input->dv, g))
+		if (!sift_dv_granule_equal(reuse_dv, batch_dv ? sift_derived_range_slot(range, g) : g, input->dv, g))
 			return false;
-	return sift_preagg_cd_record_current(index, input->base, spec, reuse, input->cd_map, start, span);
+	return sift_preagg_cd_record_current(index, input->base, spec, reuse, input->cd_map, start, range.len);
 }
 
 #define PUSH_ITEM(arr, n, cap, type, val) \
@@ -453,19 +457,23 @@ sift_preagg_split_dirty_part(Relation index, const SiftDerivedBase *base, const 
 			dicts[leaf] = sift_preagg_index_dictionary(base->rel, part, phys);
 	}
 	uint32		covered = 0;
+	SiftDerivedRangeIter it;
 
-	while (sift_derived_next_record(previous, desc->part_gen, &pos, &r))
+	sift_derived_range_iter_init(&it, previous, desc->part_gen);
+	while (sift_derived_range_iter_next(&it))
 	{
-		const uint32 span = sift_derived_granule_span(&r);
+		const SiftDerivedPayloadRange range = it.range;
+		const uint32 r_end = sift_derived_range_end(range);
 
-		if (r.granule > covered)
+		r = it.record;
+		if (range.logical_start > covered)
 		{
 			MemoryContextSwitchTo(outer);
-			PUSH_ITEM(out->dirty, out->ndirty, out->dirty_cap, SiftPreaggDirtyRange, ((SiftPreaggDirtyRange) {part_idx, covered, r.granule, -1}));
+			PUSH_ITEM(out->dirty, out->ndirty, out->dirty_cap, SiftPreaggDirtyRange, ((SiftPreaggDirtyRange) {part_idx, covered, range.logical_start, -1}));
 			MemoryContextSwitchTo(tmp);
 		}
-		if (r.link.derived_gen != 0 && !(r.link.flags & SIFT_DERIVED_GRANULE_PAYLOAD) &&
-			r.granule + span <= desc->ngranules &&
+		if (range.payload_id != 0 && !(r.link.flags & SIFT_DERIVED_GRANULE_PAYLOAD) &&
+			range.len > 0 && r_end <= desc->ngranules &&
 			batch_dv_cd_clean(index, spec, &input, dir, dicts, &r, prior_dv))
 		{
 			SiftDerivedRecord kept = r;
@@ -478,15 +486,15 @@ sift_preagg_split_dirty_part(Relation index, const SiftDerivedBase *base, const 
 		{
 			int			prior_idx = -1;
 			MemoryContextSwitchTo(outer);
-			if (r.link.derived_gen != 0 && !(r.link.flags & SIFT_DERIVED_GRANULE_PAYLOAD))
+			if (range.payload_id != 0 && !(r.link.flags & SIFT_DERIVED_GRANULE_PAYLOAD))
 			{
 				prior_idx = out->npriors;
 				PUSH_ITEM(out->priors, out->npriors, out->priors_cap, SiftDerivedRecord, r);
 			}
-			PUSH_ITEM(out->dirty, out->ndirty, out->dirty_cap, SiftPreaggDirtyRange, ((SiftPreaggDirtyRange) {part_idx, r.granule, r.granule + span, prior_idx}));
+			PUSH_ITEM(out->dirty, out->ndirty, out->dirty_cap, SiftPreaggDirtyRange, ((SiftPreaggDirtyRange) {part_idx, range.logical_start, r_end, prior_idx}));
 			MemoryContextSwitchTo(tmp);
 		}
-		covered = r.granule + span;
+		covered = r_end;
 	}
 	MemoryContextSwitchTo(outer);
 	if (covered < desc->ngranules)

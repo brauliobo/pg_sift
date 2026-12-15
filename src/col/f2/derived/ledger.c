@@ -779,28 +779,35 @@ sift_derived_copy_granule_prefix(Relation index, const SiftDerivedOps *ops, cons
 								 const SiftDerivedLedger *previous, uint32 limit, SiftDerivedBuild *build, bool *stale)
 {
 	sift_phase_visit(sift_resource_id(col_derived_fair_cursor, derived_copy_granule_prefix_visits, count));
-	int			pos = sift_derived_lower(previous, s->part.part_gen);
-	int			scan = pos;
+	SiftDerivedRangeIter scan, it;
 	uint32		covered = 0;
-	SiftDerivedRecord item;
 
 	*stale = false;
-	while (covered < limit && sift_derived_next_record(previous, s->part.part_gen, &scan, &item))
+	sift_derived_range_iter_init(&scan, previous, s->part.part_gen);
+	it = scan;
+	while (covered < limit && sift_derived_range_iter_next(&scan))
 	{
-		if (item.granule != covered)
+		const uint32 end = sift_derived_range_end(scan.range);
+
+		if (scan.range.logical_start != covered ||
+			(end > limit && !sift_derived_range_slice(&scan.record, covered, limit - covered, false)))
 			return false;
-		covered += sift_derived_granule_span(&item);
+		covered = Min(end, limit);
 	}
 	if (covered != limit)
 		return false;
 	covered = 0;
-	while (covered < limit && sift_derived_next_record(previous, s->part.part_gen, &pos, &item))
+	while (covered < limit && sift_derived_range_iter_next(&it))
 	{
-		if (!ops->reuse_part(index, s, &item) ||
-			(ops->check_source != NULL && !ops->check_source(index, NULL, &item, previous->verdict)))
+		const uint32 end = sift_derived_range_end(it.range);
+
+		if (end > limit)
+			(void) sift_derived_range_slice(&it.record, covered, limit - covered, true);
+		if (!ops->reuse_part(index, s, &it.record) ||
+			(ops->check_source != NULL && !ops->check_source(index, NULL, &it.record, previous->verdict)))
 			*stale = true;
-		sift_derived_append_carried(build, &item);
-		covered += sift_derived_granule_span(&item);
+		sift_derived_append_carried(build, &it.record);
+		covered = Min(end, limit);
 	}
 	return true;
 }
@@ -809,18 +816,20 @@ void
 sift_derived_copy_granule_suffix(const SiftDerivedLedger *previous, uint64 src_gen, uint32 from, SiftDerivedBuild *build)
 {
 	sift_phase_visit(sift_resource_id(col_derived_fair_cursor, derived_copy_granule_suffix_visits, count));
-	int			pos = sift_derived_lower(previous, src_gen);
+	SiftDerivedRangeIter it;
 	uint32		next_g = from;
-	SiftDerivedRecord item;
 
-	while (sift_derived_next_record(previous, src_gen, &pos, &item))
+	sift_derived_range_iter_init(&it, previous, src_gen);
+	while (sift_derived_range_iter_next(&it))
 	{
-		if (item.granule < next_g)
-			continue;
-		if (item.granule != next_g)
+		const uint32 end = sift_derived_range_end(it.range);
+
+		if (end <= next_g) continue;
+		if (it.range.logical_start > next_g ||
+			(it.range.logical_start < next_g && !sift_derived_range_slice(&it.record, next_g, end - next_g, true)))
 			break;
-		sift_derived_append_carried(build, &item);
-		next_g += sift_derived_granule_span(&item);
+		sift_derived_append_carried(build, &it.record);
+		next_g = end;
 	}
 }
 

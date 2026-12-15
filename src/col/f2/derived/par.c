@@ -895,10 +895,10 @@ sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBa
 		}
 		for (int k = 0; k < split.ncarried; k++)
 		{
-			sift_derived_append(build, &split.carried[k]);
+			sift_derived_append_carried(build, &split.carried[k]);
 			build->reused_batches++;
 			sift_derived_progress_carried(build, split.carried[k].part.nrows);
-			SIFT_PREAGG_STAT_ADD(summary_granules_reused, split.carried[k].part.ngranules);
+			SIFT_PREAGG_STAT_ADD(summary_granules_reused, sift_derived_payload_range(&split.carried[k]).len);
 		}
 		if (l->n > 0)
 			qsort_arg(l->records, l->n, sizeof(*l->records), record_cmp, l);

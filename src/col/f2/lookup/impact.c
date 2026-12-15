@@ -172,8 +172,7 @@ sift_lookup_plan_part(Relation index, const SiftDerivedBase *base,
 	const uint64 gen = source->part.part_gen;
 	const uint32 ng_total = Max(source->part.ngranules, 1U);
 	uint32		covered = 0;
-	int			pos;
-	SiftDerivedRecord record;
+	SiftDerivedRangeIter it;
 	bool		any_moved = false;
 	bool		all_stamps_current = true;
 	bool		pruned;
@@ -188,12 +187,14 @@ sift_lookup_plan_part(Relation index, const SiftDerivedBase *base,
 		return false;
 	}
 	pruned = base_part_pruned(base, spec, source, ledger, view, &any_moved);
-	pos = sift_derived_lower(ledger, gen);
-	while (sift_derived_next_record(ledger, gen, &pos, &record))
+	sift_derived_range_iter_init(&it, ledger, gen);
+	while (sift_derived_range_iter_next(&it))
 	{
-		const uint32 span = Max(sift_derived_granule_span(&record), 1U);
+		const SiftDerivedRecord *rec = &it.record;
+		const SiftDerivedPayloadRange range = it.range;
+		const uint32 span = Max(range.len, 1U);
 
-		if (record.granule != covered || !record.link.derived_gen)
+		if (range.logical_start != covered || !range.payload_id)
 		{
 			impact->dirty_granules += ng_total - covered;
 			impact->kinds |= SIFT_LOOKUP_IMPACT_FULL;
@@ -209,13 +210,13 @@ sift_lookup_plan_part(Relation index, const SiftDerivedBase *base,
 		}
 		MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift lookup impact part");
 		MemoryContext saved = MemoryContextSwitchTo(cx);
-		SiftPart   *part = sift_part_open_desc(index, &record.part, SIFT_DERIVED_PART_ID);
+		SiftPart   *part = sift_part_open_desc(index, &rec->part, SIFT_DERIVED_PART_ID);
 		SiftDerivedListPart *dlp = sift_derived_list_open(index, part);
 		bool		bail = false;
 
 		if (dlp == NULL)
 			SIFT_CORRUPT(index, "A lookup preaggregate part has no list header.");
-		sift_derived_apply_lookup_cert(ledger, &record, &dlp->hdr.entity_stamp, &dlp->hdr.lookup_stamp);
+		sift_derived_apply_lookup_cert(ledger, rec, &dlp->hdr.entity_stamp, &dlp->hdr.lookup_stamp);
 		if (!sift_derived_list_matches_view(dlp, view))
 		{
 			all_stamps_current = false;
@@ -243,44 +244,56 @@ sift_lookup_plan_part(Relation index, const SiftDerivedBase *base,
 			else
 			{
 				const SiftLookupDirtyView *dirty = sift_derived_list_dirty_view(cache, &dlp->hdr);
+				const uint32 phys_ng = dlp->preagg->hdr.ngranules;
+				const uint32 check_len = range.len > 0 ? range.len : phys_ng;
 
-				for (uint32 g = 0; g < dlp->preagg->hdr.ngranules; g++)
+				if ((uint64) range.physical_start + check_len > phys_ng)
 				{
-					bool		route_changed = false;
-					const bool	dep = sift_derived_list_granule_dependent(dlp, g);
-					const bool	unchanged = !dep || sift_derived_list_refs_match(dlp, g, cache, &route_changed);
-
-					MemoryContextReset(cache->scratch_cx);
-					if (unchanged && !route_changed)
-					{
-						if (note_stats)
-							SIFT_PREAGG_STAT_ADD(lookup_exact_matches, 1);
-						continue;
-					}
-					impact->dirty_granules++;
-					mark_bit(dirty_bits, covered + g);
-					if (unchanged && route_changed)
-					{
-						impact->route_only_granules++;
-						impact->kinds |= SIFT_LOOKUP_IMPACT_ROUTE_ONLY;
-					}
-					else if (dirty == NULL)
-						impact->kinds |= SIFT_LOOKUP_IMPACT_FULL;
-					else
-					{
-						if (!dirty->entity_unchanged)
-							impact->kinds |= SIFT_LOOKUP_IMPACT_ENTITY;
-						if (!dirty->lookup_unchanged)
-							impact->kinds |= SIFT_LOOKUP_IMPACT_MAPPING;
-						if (dirty->entity_unchanged && dirty->lookup_unchanged)
-							impact->kinds |= SIFT_LOOKUP_IMPACT_FULL;
-					}
-					if (stop_on_first_dirty)
-					{
-						bail = true;
-						break;
-					}
+					impact->dirty_granules += span;
+					impact->kinds |= SIFT_LOOKUP_IMPACT_FULL;
+					mark_range(dirty_bits, covered, span);
+					bail = stop_on_first_dirty;
 				}
+				else
+					for (uint32 k = 0; k < check_len; k++)
+					{
+						const uint32 pslot = range.physical_start + k;
+						const uint32 lgran = range.logical_start + k;
+						bool		route_changed = false;
+						const bool	dep = sift_derived_list_granule_dependent(dlp, pslot);
+						const bool	unchanged = !dep || sift_derived_list_refs_match(dlp, pslot, cache, &route_changed);
+
+						MemoryContextReset(cache->scratch_cx);
+						if (unchanged && !route_changed)
+						{
+							if (note_stats)
+								SIFT_PREAGG_STAT_ADD(lookup_exact_matches, 1);
+							continue;
+						}
+						impact->dirty_granules++;
+						mark_bit(dirty_bits, lgran);
+						if (unchanged && route_changed)
+						{
+							impact->route_only_granules++;
+							impact->kinds |= SIFT_LOOKUP_IMPACT_ROUTE_ONLY;
+						}
+						else if (dirty == NULL)
+							impact->kinds |= SIFT_LOOKUP_IMPACT_FULL;
+						else
+						{
+							if (!dirty->entity_unchanged)
+								impact->kinds |= SIFT_LOOKUP_IMPACT_ENTITY;
+							if (!dirty->lookup_unchanged)
+								impact->kinds |= SIFT_LOOKUP_IMPACT_MAPPING;
+							if (dirty->entity_unchanged && dirty->lookup_unchanged)
+								impact->kinds |= SIFT_LOOKUP_IMPACT_FULL;
+						}
+						if (stop_on_first_dirty)
+						{
+							bail = true;
+							break;
+						}
+					}
 			}
 		}
 		sift_derived_list_close(dlp);

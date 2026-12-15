@@ -325,18 +325,17 @@ validate_part_records(Relation index, const SiftDerivedBase *base, const SiftPre
 {
 	sift_phase_visit(sift_resource_id(col_lookup_deps, validate_part_records_visits, count));
 	const SiftDerivedLedger *ledger = build->previous;
-	const uint64 gen = source->part.part_gen;
 	uint32		covered = 0;
-	int			pos = sift_derived_lower(ledger, gen);
-	SiftDerivedRecord record;
+	SiftDerivedRangeIter it;
 	SiftLookupPartImpact impact;
 
-	while (sift_derived_next_record(ledger, gen, &pos, &record))
+	sift_derived_range_iter_init(&it, ledger, source->part.part_gen);
+	while (sift_derived_range_iter_next(&it))
 	{
-		if (record.granule != covered || source->patched || (record.link.flags & SIFT_DERIVED_BATCH_CD) ||
-			!preagg_reuse(index, source, &record) || !record.link.derived_gen)
+		if (it.range.logical_start != covered || source->patched || (it.record.link.flags & SIFT_DERIVED_BATCH_CD) ||
+			!preagg_reuse(index, source, &it.record) || !it.range.payload_id)
 			return false;
-		covered += sift_derived_granule_span(&record);
+		covered += it.range.len;
 	}
 	if (covered != source->part.ngranules)
 		return false;

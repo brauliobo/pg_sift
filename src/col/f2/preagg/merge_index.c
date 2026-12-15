@@ -7,6 +7,7 @@
 #include "col/f2/compact/hybrid.h"
 #include "col/f2/compact/lineage.h"
 #include "col/f2/lookup/build.h"
+#include "col/f2/lookup/deps.h"
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/am.h"
 #include "col/f2/preagg/cd_stamp.h"
@@ -292,13 +293,14 @@ typedef struct GranRun
 {
 	SiftDerivedRecord rec;
 	uint32		src_idx, out_gran, slot_off, span;
-	bool		needs_remap, needs_dv_strip, is_subrange;
+	bool		needs_rewrite;
 } GranRun;
 
 static bool
 rewrite_granule_run(Relation index, const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec,
 					const SiftPartDesc *desc, const SiftPart *base_part, const SiftGranuleDesc *dir,
-					const SiftCompactLineageView *lin, const GranRun *run, SiftDerivedBuild *build)
+					const SiftCompactLineageView *lin, const SiftDerivedLedger *previous,
+					const GranRun *run, SiftDerivedBuild *build)
 {
 	sift_phase_visit(sift_resource_id(col_preagg_compact_merge, rewrite_granule_run_visits, count));
 	const int	ncols = spec->plan.ncols;
@@ -313,13 +315,15 @@ rewrite_granule_run(Relation index, const SiftDerivedBase *base, const SiftPreag
 		.remap = remap_code, .remap_arg = &input};
 	SiftPreaggMergeDicts dicts = {.base = (const SiftDictEnc *const *) base_dicts,
 		.derived = (const SiftDictEnc *const *) derived_dicts, .ncols = ncols};
-	SiftSecInput sec[2] = {{.tag = dlp != NULL ? SEC_DERIVED_LIST : SEC_PREAGG}};
+	SiftSecInput sec[3] = {{.tag = dlp != NULL ? SEC_DERIVED_LIST : SEC_PREAGG}};
 	SiftPartIn	in = {.part_id = SIFT_DERIVED_PART_ID, .level = desc->level, .ncols = ncols,
 		.ngranules = run->span, .granule_rows = base_part->hdr.granule_rows, .sections = sec,
 		.nsections = 1, .inline_extent_cap = -1};
 	SiftDerivedRecord out = run->rec;
 	uint64		pa_len = 0, rows = 0;
 	void	   *pa;
+	bool		deps_refs = false;
+	bool		wrote_deps = false;
 	bool		ok = false;
 
 	if (pp == NULL || (uint64) run->slot_off + run->span > pp->hdr.ngranules)
@@ -377,13 +381,20 @@ rewrite_granule_run(Relation index, const SiftDerivedBase *base, const SiftPreag
 		SiftDerivedListHdr hdr = dlp->hdr;
 
 		hdr.flags &= ~(SIFT_DERIVED_LIST_REFS | SIFT_DERIVED_LIST_DEPS);
-		if (run->rec.link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_LOOKUP_STAMPS))
-		{
-			hdr.entity_stamp = run->rec.lookup_stamp[0];
-			hdr.lookup_stamp = run->rec.lookup_stamp[1];
-		}
+		sift_derived_apply_lookup_cert(previous, &run->rec, &hdr.entity_stamp, &hdr.lookup_stamp);
 		if (!sift_derived_list_assemble(hdr, dlp->where, derived_dicts, pa, pa_len, &sec[0]))
 			goto cleanup;
+		if (dlp->deps_v2_slots != NULL)
+		{
+			uint64		dlen = 0;
+			void	   *ddata = sift_deps_sec_slice(dlp, run->slot_off, run->span, &dlen, &deps_refs);
+
+			if (ddata != NULL && dlen > 0)
+			{
+				sec[in.nsections++] = (SiftSecInput) {.tag = SEC_LOOKUP_DEPS, .data = ddata, .len = dlen};
+				wrote_deps = true;
+			}
+		}
 	}
 	else
 		sec[0] = (SiftSecInput) {.tag = SEC_PREAGG, .data = pa, .len = pa_len};
@@ -393,22 +404,21 @@ rewrite_granule_run(Relation index, const SiftDerivedBase *base, const SiftPreag
 		void	   *ddata = sift_part_read_section(index, sp, SEC_DICTS, &dlen);
 
 		if (ddata != NULL && dlen > 0)
-		{
-			sec[1] = (SiftSecInput) {.tag = SEC_DICTS, .data = ddata, .len = dlen};
-			in.nsections = 2;
-		}
+			sec[in.nsections++] = (SiftSecInput) {.tag = SEC_DICTS, .data = ddata, .len = dlen};
 	}
 	out.link.src_gen = desc->part_gen;
 	out.link.src_dv_gen = 0;
 	out.link.src_ndead = 0;
 	out.link.flags &= ~(SIFT_DERIVED_RETAINED | SIFT_DERIVED_LOOKUP_REFS | SIFT_DERIVED_LOOKUP_STAMPS |
 						SIFT_DERIVED_BATCH_CD | SIFT_DERIVED_PAYLOAD_SLICE);
-	out.link.flags |= SIFT_DERIVED_BATCH_DV;
-	out.payload_slice = 0;
+	out.link.flags |= SIFT_DERIVED_BATCH_DV | (deps_refs ? SIFT_DERIVED_LOOKUP_REFS : 0);
 	out.granule = run->out_gran;
+	out.payload_slice = 0;
 	in.part_gen = out.link.derived_gen = sift_manifest_new_gen(index, 1);
 	in.compress_sections = true;
 	out.part = sift_part_write(index, &in);
+	if (wrote_deps)
+		sift_lookup_deps_note_written(index, false);
 	sift_uncommitted_guard_track_part(&build->guard, &out.part, SIFT_DERIVED_PART_ID);
 	sift_derived_append(build, &out);
 	ok = true;
@@ -456,11 +466,11 @@ relink_granules(Relation index, const SiftDerivedBase *base, const SiftPreaggInd
 
 			if (sg == 0)
 			{
-				int			pos = sift_derived_lower(previous, lin->sources[i].src_gen);
-				SiftDerivedRecord tmp;
+				SiftDerivedRangeIter it;
 
-				while (sift_derived_next_record(previous, lin->sources[i].src_gen, &pos, &tmp))
-					sg += sift_derived_granule_span(&tmp);
+				sift_derived_range_iter_init(&it, previous, lin->sources[i].src_gen);
+				while (sift_derived_range_iter_next(&it))
+					sg += it.range.len;
 			}
 			if (sg == 0 || at + sg > ng)
 				return false;
@@ -487,16 +497,18 @@ relink_granules(Relation index, const SiftDerivedBase *base, const SiftPreaggInd
 		const uint32 si = gmap[g].src_idx, sg = gmap[g].src_granule;
 		const SiftCompactLineageSrc *src = &lin->sources[si];
 		const SiftDerivedRecord *r = sift_derived_granule_record(previous, src->src_gen, sg);
-		uint32		rec_span, slot_off, max_sub, span = 1;
-		bool		needs_remap = false, needs_dv_strip, is_subrange;
+		SiftDerivedPayloadRange range;
+		uint32		rel_off, phys_off, max_sub, span = 1;
+		bool		needs_remap = false, needs_dv_strip, is_subrange, needs_rewrite;
 
 		if (r == NULL)
 			return false;
-		rec_span = sift_derived_granule_span(r);
-		if (rec_span == 0 || sg < r->granule || sg >= r->granule + rec_span)
+		range = sift_derived_payload_range(r);
+		if (range.len == 0 || !sift_derived_range_contains(range, sg))
 			return false;
-		slot_off = sg - r->granule;
-		max_sub = Min(rec_span - slot_off, ng - g);
+		rel_off = sg - range.logical_start;
+		phys_off = sift_derived_range_slot(range, sg);
+		max_sub = Min(range.len - rel_off, ng - g);
 		while (span < max_sub && gmap[g + span].src_idx == si && gmap[g + span].src_granule == sg + span)
 			span++;
 		if ((r->link.src_dv_gen != src->dv_gen || r->link.src_ndead != src->ndead) && dv_ok[si] == 0)
@@ -518,24 +530,25 @@ relink_granules(Relation index, const SiftDerivedBase *base, const SiftPreaggInd
 					needs_remap = true;
 			}
 		}
-		is_subrange = slot_off != 0 || span != rec_span ||
-			(sift_derived_is_slice(r) && g < sift_derived_slice_offset(r));
+		is_subrange = rel_off != 0 || span != range.len;
 		needs_dv_strip = r->link.src_dv_gen != 0 || r->link.src_ndead != 0 || (r->link.flags & SIFT_DERIVED_BATCH_CD) != 0;
 		if ((needs_remap || needs_dv_strip || is_subrange) && (r->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD))
 			return false;
-		any_rewrite |= needs_remap || needs_dv_strip || is_subrange;
-		runs[nruns++] = (GranRun) {.rec = *r, .src_idx = si, .out_gran = g,
-			.slot_off = sift_derived_payload_slot(r, sg), .span = span,
-			.needs_remap = needs_remap, .needs_dv_strip = needs_dv_strip, .is_subrange = is_subrange};
+		needs_rewrite = needs_remap || needs_dv_strip || is_subrange ||
+			(sift_derived_is_slice(r) &&
+			 (g < range.physical_start || (uint64) (g - range.physical_start) + r->part.ngranules > ng));
+		any_rewrite |= needs_rewrite;
+		runs[nruns++] = (GranRun) {.rec = *r, .src_idx = si, .out_gran = g, .slot_off = phys_off, .span = span,
+			.needs_rewrite = needs_rewrite};
 		g += span;
 	}
 	if (any_rewrite)
 		dir = sift_part_granule_dir(base->rel, base_part);
 	for (int i = 0; i < nruns; i++)
 	{
-		if (runs[i].needs_remap || runs[i].needs_dv_strip || runs[i].is_subrange)
+		if (runs[i].needs_rewrite)
 		{
-			if (!rewrite_granule_run(index, base, spec, desc, base_part, dir, lin, &runs[i], build))
+			if (!rewrite_granule_run(index, base, spec, desc, base_part, dir, lin, previous, &runs[i], build))
 				return false;
 		}
 		else

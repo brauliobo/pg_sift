@@ -197,7 +197,8 @@ static bool
 granule_clean_in_prior(const PackedPreaggSource *prior, const SiftDerivedRecord *rec,
 					   const SiftPreaggPartInput *input, const SiftPreaggIndexSpec *spec, uint32 g)
 {
-	const uint32 pslot = sift_derived_payload_slot(rec, g);
+	const SiftDerivedPayloadRange range = sift_derived_payload_range(rec);
+	const uint32 pslot = sift_derived_range_slot(range, g);
 	const SiftPreaggCdDigest cur_cd = input->cd_map != NULL ?
 		sift_preagg_cd_granule_digest(sift_col_delta_gran_map(input->cd_map, g),
 									  spec->att_bloom, spec->input_leaves, input->base->store) :
@@ -214,8 +215,9 @@ static void
 emit_carried_slice(const SiftDerivedRecord *reuse, SiftDerivedRecord record,
 				   const SiftGranuleDesc *dir, uint32 run_start, uint32 run_end, SiftDerivedBuild *build)
 {
+	const SiftDerivedPayloadRange range = sift_derived_payload_range(reuse);
 	const uint32 span = run_end - run_start;
-	const bool	full = run_start == reuse->granule && span == sift_derived_granule_span(reuse);
+	const bool	full = run_start == range.logical_start && span == range.len;
 	SiftDerivedRecord kept = *reuse;
 
 	kept.link.flags = (kept.link.flags & ~SIFT_DERIVED_UNSETTLED_DV) |
@@ -232,9 +234,9 @@ emit_carried_slice(const SiftDerivedRecord *reuse, SiftDerivedRecord record,
 
 		for (uint32 k = run_start; k < run_end; k++)
 			rows += dir[k].nrows;
-		kept.granule = run_start;
 		kept.part.nrows = rows;
-		sift_derived_set_slice(&kept, sift_derived_payload_slot(reuse, run_start), span);
+		SIFT_INVARIANT(sift_derived_range_slice(&kept, run_start, span, false),
+					   "carry slice within logical payload range");
 	}
 	sift_derived_append_carried(build, &kept);
 	SIFT_PREAGG_STAT_ADD(summary_granules_reused, span);
@@ -426,64 +428,67 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 		MemoryContextSwitchTo(batch_cx);
 		if (by_granule && sink == NULL && old != NULL)
 		{
-			reuse = (prior.valid && prior.rec.granule <= start &&
-					 start < prior.rec.granule + sift_derived_granule_span(&prior.rec)) ?
+			reuse = (prior.valid && sift_derived_range_contains(sift_derived_payload_range(&prior.rec), start)) ?
 				&prior.rec : sift_derived_granule_record(previous, desc->part_gen, start);
-			if (reuse != NULL && reuse->granule <= start && reuse->link.derived_gen != 0 &&
-				!(reuse->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD))
+			if (reuse != NULL && !(reuse->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD))
 			{
-				const uint32 r_end = reuse->granule + sift_derived_granule_span(reuse);
+				const SiftDerivedPayloadRange range = sift_derived_payload_range(reuse);
+				const uint32 r_end = sift_derived_range_end(range);
 				const uint32 r_stop = Min(end, r_end);
 
-				ensure_prior_source(&prior, index, reuse, spec, build, dicts, dir, prior_dv);
-				if (prior.src.preagg != NULL && prior.src.can_carry)
+				if (range.payload_id != 0 && sift_derived_range_contains(range, start))
 				{
-					const bool	can_slice = prior.src.batch_dv && prior.src.part_ngranules <= UINT16_MAX &&
-						!has_images && (spec->lookup.decl == NULL || prior.src.lookup_current);
-					uint32		clean_end = start;
-
-					while (clean_end < r_stop &&
-						   granule_clean_in_prior(&prior.src, &prior.rec, &input, spec, clean_end))
-						clean_end++;
-					if (clean_end == r_stop && start == prior.rec.granule && r_stop == r_end)
+					ensure_prior_source(&prior, index, reuse, spec, build, dicts, dir, prior_dv);
+					if (prior.src.preagg != NULL && prior.src.can_carry)
 					{
-						bool		lookup_ok = prior.src.lookup == NULL || prior.src.lookup_current;
-						bool		stamps_current = true;
+						const bool	can_slice = prior.src.batch_dv && prior.src.part_ngranules <= UINT16_MAX &&
+							!has_images && (spec->lookup.decl == NULL || prior.src.lookup_current);
+						uint32		clean_end = start;
 
-						if (!lookup_ok)
-							lookup_ok = sift_derived_list_part_current(&spec->lookup, spec->plan.ncols,
-																	   build->lookup_view, prior.src.lookup,
-																	   build->previous->verdict, &stamps_current);
-						(void) stamps_current;
-						if (lookup_ok)
+						while (clean_end < r_stop &&
+							   granule_clean_in_prior(&prior.src, &prior.rec, &input, spec, clean_end))
+							clean_end++;
+						if (clean_end == r_stop && start == range.logical_start && r_stop == r_end)
 						{
-							emit_carried_slice(&prior.rec, record, dir, start, r_stop, build);
-							g = r_stop;
-							MemoryContextSwitchTo(outer);
-							MemoryContextReset(batch_cx);
-							continue;
+							bool		lookup_ok = prior.src.lookup == NULL || prior.src.lookup_current;
+							bool		stamps_current = true;
+
+							if (!lookup_ok)
+								lookup_ok = sift_derived_list_part_current(&spec->lookup, spec->plan.ncols,
+																		   build->lookup_view, prior.src.lookup,
+																		   range.physical_start, range.len,
+																		   build->previous->verdict, &stamps_current);
+							(void) stamps_current;
+							if (lookup_ok)
+							{
+								emit_carried_slice(&prior.rec, record, dir, start, r_stop, build);
+								g = r_stop;
+								MemoryContextSwitchTo(outer);
+								MemoryContextReset(batch_cx);
+								continue;
+							}
 						}
-					}
-					if (can_slice)
-					{
-						if (clean_end > start)
+						if (can_slice)
 						{
-							emit_carried_slice(&prior.rec, record, dir, start, clean_end, build);
-							g = clean_end;
-							MemoryContextSwitchTo(outer);
-							MemoryContextReset(batch_cx);
-							continue;
+							if (clean_end > start)
+							{
+								emit_carried_slice(&prior.rec, record, dir, start, clean_end, build);
+								g = clean_end;
+								MemoryContextSwitchTo(outer);
+								MemoryContextReset(batch_cx);
+								continue;
+							}
+							stop = start + 1;
+							while (stop < r_stop &&
+								   !granule_clean_in_prior(&prior.src, &prior.rec, &input, spec, stop))
+								stop++;
 						}
-						stop = start + 1;
-						while (stop < r_stop &&
-							   !granule_clean_in_prior(&prior.src, &prior.rec, &input, spec, stop))
-							stop++;
+						else
+							stop = r_stop;
 					}
 					else
 						stop = r_stop;
 				}
-				else
-					stop = r_stop;
 			}
 		}
 		if (has_images)
@@ -900,18 +905,19 @@ sift_preagg_index_part(Relation heap, Relation index, const SiftDerivedBase *bas
 	}
 	if (!first && unsettled && !source->patched && old != NULL &&
 		!(old->link.flags & (SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_BATCH_CD)) &&
-		(!by_granule || old->part.ngranules > 0) &&
+		(!by_granule || sift_derived_payload_range(old).len > 0) &&
 		(old->link.src_dv_gen == 0 || (old->link.flags & SIFT_DERIVED_UNSETTLED_DV)) &&
 		sift_preagg_index_source_current(index, NULL, old, build->previous->verdict))
 	{
-		for (int i = sift_derived_lower(build->previous, part->part_gen); i < build->previous->n; i++)
+		SiftDerivedRangeIter it;
+
+		sift_derived_range_iter_init(&it, build->previous, part->part_gen);
+		while (sift_derived_range_iter_next(&it))
 		{
-			SiftDerivedRecord kept;
-			if (sift_derived_get(build->previous, i, &kept)->link.src_gen != part->part_gen) break;
-			kept.link.src_dv_gen = record.link.src_dv_gen;
-			kept.link.src_ndead = 0;
-			kept.link.flags = SIFT_DERIVED_UNSETTLED_DV | (kept.link.flags & ~SIFT_DERIVED_GLOBAL_MEMBER);
-			sift_derived_append_carried(build, &kept);
+			it.record.link.src_dv_gen = record.link.src_dv_gen;
+			it.record.link.src_ndead = 0;
+			it.record.link.flags = SIFT_DERIVED_UNSETTLED_DV | (it.record.link.flags & ~SIFT_DERIVED_GLOBAL_MEMBER);
+			sift_derived_append_carried(build, &it.record);
 			if (!by_granule) break;
 		}
 		sift_derived_progress_carried(build, part->nrows);
