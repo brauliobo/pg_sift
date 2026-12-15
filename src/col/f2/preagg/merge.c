@@ -304,10 +304,21 @@ merge_distinct(SiftPreaggDistinct *set, const SiftPreaggMergePart *part, const S
 		set->over = true;
 	if (set->over)
 		return true;
-	if ((!sift_pag_dist_integer(mode) && mode != SIFT_PDIST_DICT_BM && mode != SIFT_PDIST_U32_LIST) ||
-		(dict == NULL) != sift_pag_dist_integer(mode) || ref->len == 0 ||
+	if ((!sift_pag_dist_integer(mode) && mode != SIFT_PDIST_DICT_BM && mode != SIFT_PDIST_U32_LIST && mode != SIFT_PDIST_INLINE_U32) ||
+		(dict == NULL) != sift_pag_dist_integer(mode) ||
+		(ref->len == 0 && !sift_pag_dist_inline(mode)) ||
 		(mode == SIFT_PDIST_U32_LIST && ref->len % sizeof(uint32) != 0))
 		return false;
+	if (mode == SIFT_PDIST_INLINE_I64)
+	{
+		sift_preagg_distinct_add(set, (int32) ref->off, NULL, ref->count);
+		return true;
+	}
+	if (mode == SIFT_PDIST_INLINE_U32)
+	{
+		sift_preagg_distinct_add(set, map_code(part, leaf, ref->off), dict, 1);
+		return true;
+	}
 	bytes = sift_preagg_gran_dist_read(part->rel, gran, ref);
 	if (mode == SIFT_PDIST_I64_LIST)
 	{

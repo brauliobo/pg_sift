@@ -640,18 +640,25 @@ test_c9_preagg_dist_escalation(void)
 		const SiftPreaggGroupHdr *grp;
 		const SiftPreaggDistRef *ref;
 
+		const uint32 *pf;
+		void	   *cells = NULL;
+		uint32		nc = 0;
+
 		b = sift_preagg_v2_begin(&forced, 1, NULL);
 		SIFT_CHECK(sift_preagg_v2_add_granule(b, 0, cols, nrows, dicts, 1024 * 1024));
 		sec = sift_preagg_v2_finish(b, &seclen);
 		hdr = (const SiftPreaggSecHdr *) sec;
 		cd = (const SiftPreaggCubeDesc *) (sec + hdr->cubes_off);
-		grp = sift_pag_group(cd, sec + cd->cells_off, 0);
+		pf = (const uint32 *) (sec + cd->gran_dir_off);
+		SIFT_CHECK(sift_preagg_gran_unpack(cd, sec + cd->cells_off + pf[0], pf[1] - pf[0], &cells, &nc) && nc == 1);
+		grp = sift_pag_group(cd, cells, 0);
 		ref = sift_pag_dist(cd, grp, 0);
 		SIFT_CHECKF(ref->mode == SIFT_PDIST_OVERFLOW && ref->len == 0,
 					"C9: put_dist did not overflow on dict->n=%u (got mode=%u len=%u)",
 					dict.n, ref->mode, ref->len);
 		SIFT_CHECKF((grp->flags & SIFT_PGRP_DIST_OVERFLOW) != 0,
 					"C9: group header missing SIFT_PGRP_DIST_OVERFLOW flag");
+		pfree(cells);
 		pfree(sec);
 	}
 	pgshim_reset();
@@ -844,15 +851,16 @@ bench_fact_build_and_sub(int nrows, int ngroups, bool verify_exact)
 	{
 		const SiftPreaggSecHdr *hdr = (const SiftPreaggSecHdr *) sec;
 		const SiftPreaggCubeDesc *scd = (const SiftPreaggCubeDesc *) (sec + hdr->cubes_off);
-		const uint32 csize = sift_pag_cell_size(scd);
-		SiftPreaggGran gran = {.ncells = (uint32) ngroups, .cells = palloc((size_t) ngroups * csize)};
+		const uint32 *pf = (const uint32 *) (sec + scd->gran_dir_off);
+		SiftPreaggGran gran = {0};
 		char		hdr_buf[sizeof(SiftGranuleHeader) + 4 * sizeof(SiftChunkRef)] = {0};
 		SiftGranuleHeader *gh = (SiftGranuleHeader *) hdr_buf;
 		SiftGranuleView view = {.hdr = gh};
 		uint16	   *del_rows = palloc((size_t) nrows * sizeof(uint16));
 		SiftPreaggReads reads = {.meas = 1, .minmax = 0, .float_sum = 1, .dist = 0, .per_fact = true};
 
-		memcpy(gran.cells, sec + scd->cells_off, (size_t) ngroups * csize);
+		SIFT_CHECK(sift_preagg_gran_unpack(scd, sec + scd->cells_off + pf[0], pf[1] - pf[0], &gran.cells, &gran.ncells));
+		SIFT_CHECK(gran.ncells == (uint32) ngroups);
 		gh->nchunks = 4;
 		gh->chunks[2].flags = SIFT_CHUNK_ELEMS | (0 << SIFT_CHUNK_GROUP_SHIFT);
 		gh->chunks[3].flags = SIFT_CHUNK_ELEMS | (0 << SIFT_CHUNK_GROUP_SHIFT);

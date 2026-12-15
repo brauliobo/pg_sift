@@ -11,6 +11,7 @@
 #include "col/f2/del/pend.h"
 #include "col/f2/preagg/measure.h"
 #include "col/f2/preagg/delta.h"
+#include "col/f2/preagg/distinct.h"
 #include "core/hash.h"
 #include "core/int128.h"
 #include "core/memtrack.h"
@@ -574,20 +575,20 @@ take_dist(const SiftPreaggGran *gran, const SiftPreaggCubeDesc *cd, SiftPreaggGr
 	{
 		const SiftPreaggDistRef *ref = sift_pag_dist(cd, grp, dslot);
 		const uint8 mode = ref->mode & SIFT_PDIST_MODE_MASK;
-		const uint8 *bytes;
+		const uint8 *bytes = NULL;
+		uint32		unpacked;
 
-		if (mode != SIFT_PDIST_I64_LIST || (ref->mode & SIFT_PDIST_SAT_TOUCHED) != 0)
-			return false;
-		if (ref->count > SIFT_PAG_DIST_LIST_MAX || (uint64) ref->count * sizeof(int64) + (ref->count + 3) / 4 > ref->len)
-			return false;
-		bytes = sift_preagg_gran_dist_read(gran->rel, gran, ref);
-		if (bytes == NULL)
+		if ((ref->mode & SIFT_PDIST_SAT_TOUCHED) != 0 ||
+			(mode != SIFT_PDIST_I64_LIST && mode != SIFT_PDIST_I64_DELTA_C && mode != SIFT_PDIST_INLINE_I64) ||
+			(mode != SIFT_PDIST_INLINE_I64 &&
+			 (ref->count == 0 || ref->count > SIFT_PAG_DIST_LIST_MAX ||
+			  (bytes = sift_preagg_gran_dist_read(gran->rel, gran, ref)) == NULL)))
 			return false;
 		w = dw[slot] = palloc0(sizeof(DistWork));
-		w->n = ref->count;
-		memcpy(w->vals, bytes, (Size) w->n * sizeof(int64));
-		for (uint8 i = 0; i < w->n; i++)
-			w->mult[i] = (bytes[w->n * sizeof(int64) + (i >> 2)] >> ((i & 3) * 2)) & 3;
+		unpacked = sift_preagg_distinct_unpack(ref, bytes, w->vals, w->mult, SIFT_PAG_DIST_LIST_MAX);
+		if (unpacked > SIFT_PAG_DIST_LIST_MAX)
+			return false;
+		w->n = (uint8) unpacked;
 	}
 	lo = 0;
 	hi = w->n;

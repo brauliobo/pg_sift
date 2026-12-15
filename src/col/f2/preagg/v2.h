@@ -27,8 +27,8 @@
 #define SIFT_PREAGG_MAGIC		UINT32_C(0x32474150)	/* "PAG2" */
 /*
  * On-disk wire versions for PAG2:
- *   v2..v4 (legacy): SiftPreaggCubeDescV2 (88 B, 4 dims / 8 meas / 4 dist) + SiftPreaggGroupHdrV2 (48 B, uint8 dim_null_mask).
- *   v5..v7 (widened): SiftPreaggCubeDesc (152 B, 16 dims / 16 meas / 8 dist) + SiftPreaggGroupHdr (144 B, uint16 dim_null_mask).
+ *   v2..v4 (legacy): SiftPreaggCubeDescV2 (88 B, 4 dims / 8 meas / 4 dist) + SiftPreaggGroupHdrV2 (48 B, uint8 dim_null_mask), gran_dir holds cell indices.
+ *   v5..v7 (compact widened): SiftPreaggCubeDesc (152 B, 16 dims / 16 meas / 8 dist) + compact variable-width cells (v2_compact.h), gran_dir holds byte offsets.
  * Any future change to a persisted PAG2 struct size MUST bump the wire version and keep the legacy decoder intact.
  */
 #define SIFT_PREAGG_V2_VERSION		2
@@ -268,6 +268,16 @@ typedef struct SiftPreaggCubeDesc
 
 /* Wire v5..v7: 152 B widened cube descriptor; bump wire version before changing layout. */
 StaticAssertDecl(sizeof(SiftPreaggCubeDesc) == 152, "SiftPreaggCubeDesc must be 152 bytes (PAG2 wire v5..v7)");
+StaticAssertDecl(offsetof(SiftPreaggCubeDescV2, gran_dir_off) == 4 && offsetof(SiftPreaggCubeDesc, gran_dir_off) == 4,
+				 "gran_dir_off must sit at byte offset 4 in both legacy and widened cube descriptors");
+
+typedef enum SiftPreaggWireLayout
+{
+	SIFT_PAG_WIRE_INVALID = 0,
+	SIFT_PAG_WIRE_LEGACY_V2,	/* v2..v4 RC1..RC7: 88 B CubeDescV2 + 48 B GroupHdrV2 + cell-index gran_dir */
+	SIFT_PAG_WIRE_LEGACY_RC8,	/* v2..v4 RC8: 152 B CubeDesc + 144 B GroupHdr + cell-index gran_dir */
+	SIFT_PAG_WIRE_COMPACT		/* v5..v7 Format 2.4: 152 B CubeDesc + compact cells + byte-offset gran_dir */
+} SiftPreaggWireLayout;
 
 static inline uint32
 sift_preagg_cube_desc_size(uint16 version)
@@ -438,6 +448,9 @@ sift_preagg_group_hdr_unpack(uint16 version, const void *raw, SiftPreaggGroupHdr
 #define SIFT_PDIST_OVERFLOW		4	/* more than the granule's budget: the reader scans the granule */
 #define SIFT_PDIST_I64_DELTA		5
 #define SIFT_PDIST_I64_FIXED		6
+#define SIFT_PDIST_INLINE_I64		7	/* single int32 value inline in ref->off, len = 0, count = mult (1..3) */
+#define SIFT_PDIST_INLINE_U32		8	/* single dict code inline in ref->off, len = 0, count = 1 */
+#define SIFT_PDIST_I64_DELTA_C		9	/* compact small/packed integer set: 1-byte hdr + optional varint(n) + delta/fixed + optional mult */
 #define SIFT_PDIST_MODE_MASK	UINT8_C(0x0F)
 #define SIFT_PDIST_SAT_TOUCHED	UINT8_C(0x40)	/* in-memory flag on mode: a saturated (>= 3) entry was subtracted */
 #define SIFT_PDIST_PATCHED		UINT8_C(0x80)	/* in-memory flag on mode: bytes live in SiftPreaggGran.dist */
@@ -561,7 +574,14 @@ StaticAssertDecl(sizeof(SiftPreaggDistRef) == 8, "SiftPreaggDistRef must be 8 by
 static inline bool
 sift_pag_dist_integer(uint8 mode)
 {
-	return mode == SIFT_PDIST_I64_LIST || mode == SIFT_PDIST_I64_DELTA || mode == SIFT_PDIST_I64_FIXED;
+	return mode == SIFT_PDIST_I64_LIST || mode == SIFT_PDIST_I64_DELTA || mode == SIFT_PDIST_I64_FIXED ||
+		mode == SIFT_PDIST_INLINE_I64 || mode == SIFT_PDIST_I64_DELTA_C;
+}
+
+static inline bool
+sift_pag_dist_inline(uint8 mode)
+{
+	return mode == SIFT_PDIST_INLINE_I64 || mode == SIFT_PDIST_INLINE_U32;
 }
 
 /*
@@ -717,6 +737,8 @@ sift_pag_bin_dist(const SiftPreaggCubeDesc *c, const SiftPreaggGroupHdr *grp, in
 {
 	return sift_pag_dist(c, grp, d * (SIFT_PAG_NBINS + 1) + b);
 }
+
+#include "col/f2/preagg/v2_compact.h"
 
 /* ---- writing ---- */
 
@@ -925,6 +947,7 @@ typedef struct SiftPreaggPart
 	uint64		sec_len;
 	uint64		sec_base;
 	uint16		sec_tag;
+	SiftPreaggWireLayout wire_layout;
 	SiftPreaggRead *read;
 } SiftPreaggPart;
 

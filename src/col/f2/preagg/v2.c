@@ -62,7 +62,6 @@ typedef struct GranCtx
 	uint64		enum_hash[SIFT_PAG_ENUM_SLOTS];
 } GranCtx;
 
-
 SiftPreaggBuild *
 sift_preagg_v2_begin(const SiftPreaggPlan *plan, uint32 ngranules, SiftPreaggBudget *budget)
 {
@@ -656,13 +655,13 @@ remap_cell(const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *cell, const SiftDic
 		SiftPreaggDistRef *ref = (SiftPreaggDistRef *) sift_pag_dist(cd, cell, slot);
 		const uint8 *bytes = (const uint8 *) old->data + ref->off;
 
-		if (ref->len != 0 && dict != NULL && dict->row_codes != NULL)
+		if ((ref->mode == SIFT_PDIST_INLINE_U32 || ref->len != 0) && dict != NULL && dict->row_codes != NULL)
 		{
 			*ref = sift_preagg_distinct_remap(dist, ref, bytes, dict);
 			if (ref->mode == SIFT_PDIST_OVERFLOW)
 				cell->flags |= SIFT_PGRP_DIST_OVERFLOW;
 		}
-		else
+		else if (ref->len != 0)
 		{
 			ref->off = dist->len;
 			sift_part_buf_append(dist, bytes, ref->len);
@@ -886,7 +885,12 @@ sift_preagg_v2_add_selected(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols,
 						ref->off += (uint32) b->dist.len;
 				}
 				for (uint32 slot = 0; slot < nd; slot++)
-					((SiftPreaggDistRef *) sift_pag_dist(cd, grp, (int) slot))->off += (uint32) b->dist.len;
+				{
+					SiftPreaggDistRef *dref = (SiftPreaggDistRef *) sift_pag_dist(cd, grp, (int) slot);
+
+					if (dref->len != 0)
+						dref->off += (uint32) b->dist.len;
+				}
 			}
 			MemoryContextSwitchTo(b->cx);
 			sift_part_buf_append(&b->cells[k], cells.data, cells.len);
@@ -906,32 +910,26 @@ sift_preagg_v2_add_selected(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols,
 	return all;
 }
 
-static void
-pad8(SiftPartBuf *s)
-{
-	sift_part_buf_pad8(s);
-}
-
 bool
 sift_preagg_v2_add_granule(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols, int nrows, const SiftDictEnc *const *dicts, uint64 granule_bytes)
-{
-	return sift_preagg_v2_add_selected(b, g, cols, nrows, dicts, NULL, granule_bytes);
-}
+{ return sift_preagg_v2_add_selected(b, g, cols, nrows, dicts, NULL, granule_bytes); }
 
 void *
 sift_preagg_v2_assemble(int ncubes, const SiftPreaggCubeDesc *cube,
 						const SiftPreaggSketchSpec (*sketches)[SIFT_PREAGG_MAX_SKETCHES], uint32 ng, uint32 flags,
 						uint32 *const *first, const SiftPartBuf *cells, const SiftPartBuf *dist, uint64 *len)
 {
-	SiftPartBuf out = {0};
-	SiftPreaggSecHdr hdr = {.magic = SIFT_PREAGG_MAGIC,.version = SIFT_PREAGG_VERSION,.ncubes = (uint16) ncubes,.ngranules = ng,.flags = flags};
+	SiftPartBuf out = {0}, packed[SIFT_PREAGG_MAX_CUBES] = {{0}};
+	uint32	   *wdir[SIFT_PREAGG_MAX_CUBES] = {0};
+	SiftPreaggSecHdr hdr = {.magic = SIFT_PREAGG_MAGIC,.version = SIFT_PREAGG_VERSION,.ncubes = (uint16) ncubes,.ngranules = ng,.flags = flags,.cubes_off = sizeof(SiftPreaggSecHdr)};
 	SiftPreaggCubeDesc cd[SIFT_PREAGG_MAX_CUBES];
 	uint64		at = sizeof(hdr) + (uint64) ncubes * sizeof(SiftPreaggCubeDesc);
 
-	hdr.cubes_off = sizeof(hdr);
 	for (int k = 0; k < ncubes; k++)
 	{
 		cd[k] = cube[k];
+		wdir[k] = palloc_array(uint32, (Size) ng + 1);
+		sift_preagg_cube_pack(&cd[k], ng, first[k], &cells[k], wdir[k], &packed[k]);
 		SIFT_INVARIANT(at <= PG_UINT32_MAX, "preagg granule directory offset fits 32 bits");
 		cd[k].gran_dir_off = (uint32) at;
 		at += MAXALIGN(((uint64) ng + 1) * sizeof(uint32));
@@ -939,7 +937,7 @@ sift_preagg_v2_assemble(int ncubes, const SiftPreaggCubeDesc *cube,
 			hdr.version = SIFT_PREAGG_SKETCH_VERSION;
 		at += cd[k].nsketches * sizeof(SiftPreaggSketchSpec);
 		cd[k].cells_off = at;
-		at += cells[k].len;
+		at += MAXALIGN(packed[k].len);
 	}
 	SIFT_INVARIANT(dist->len <= PG_UINT32_MAX, "preagg distinct stream fits 32 bits");
 	if (flags & SIFT_PAG_HAS_PACKED_DIST)
@@ -950,12 +948,16 @@ sift_preagg_v2_assemble(int ncubes, const SiftPreaggCubeDesc *cube,
 	sift_part_buf_append(&out, cd, (uint64) ncubes * sizeof(SiftPreaggCubeDesc));
 	for (int k = 0; k < ncubes; k++)
 	{
-		sift_part_buf_append(&out, first[k], ((uint64) ng + 1) * sizeof(uint32));
-		pad8(&out);
+		sift_part_buf_append(&out, wdir[k], ((uint64) ng + 1) * sizeof(uint32));
+		sift_part_buf_pad8(&out);
 		if (cd[k].nsketches != 0)
 			sift_part_buf_append(&out, sketches[k], cd[k].nsketches * sizeof(SiftPreaggSketchSpec));
-		sift_part_buf_append(&out, cells[k].data, cells[k].len);
+		sift_part_buf_append(&out, packed[k].data, packed[k].len);
+		sift_part_buf_pad8(&out);
+		sift_part_buf_free(&packed[k]);
+		pfree(wdir[k]);
 	}
+	SIFT_INVARIANT(out.len == at, "preagg section offset matches written bytes");
 	sift_part_buf_append(&out, dist->data, dist->len);
 	*len = out.len;
 	return out.data;
@@ -963,9 +965,7 @@ sift_preagg_v2_assemble(int ncubes, const SiftPreaggCubeDesc *cube,
 
 void *
 sift_preagg_v2_finish(SiftPreaggBuild *b, uint64 *len)
-{
-	return sift_preagg_v2_finish_ng(b, b->ng, len);
-}
+{ return sift_preagg_v2_finish_ng(b, b->ng, len); }
 
 void *
 sift_preagg_v2_finish_ng(SiftPreaggBuild *b, uint32 ng, uint64 *len)

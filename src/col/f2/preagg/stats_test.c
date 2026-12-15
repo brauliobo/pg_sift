@@ -7,9 +7,15 @@
 #ifdef SIFT_TESTING
 
 #include "funcapi.h"
+#include "utils/builtins.h"
 
+#include "col/f2/derived/derived.h"
+#include "col/f2/part/format.h"
 #include "col/f2/preagg/engine.h"
 #include "col/f2/preagg/stats_test.h"
+#include "col/f2/preagg/v2.h"
+#include "col/f2/store/store.h"
+#include "col/f2/test_int.h"
 #include "core/sift.h"
 
 SiftPreaggRefreshStats sift_preagg_refresh_stats;
@@ -17,6 +23,7 @@ SiftPreaggRefreshStats sift_preagg_refresh_stats;
 PG_FUNCTION_INFO_V1(sift_test_f2_preagg_refresh_stats);
 PG_FUNCTION_INFO_V1(sift_test_f2_preagg_build_stats);
 PG_FUNCTION_INFO_V1(sift_test_f2_preagg_dir_stats);
+PG_FUNCTION_INFO_V1(sift_test_f2_preagg_storage_breakdown);
 
 Datum
 sift_test_f2_preagg_refresh_stats(PG_FUNCTION_ARGS)
@@ -88,6 +95,132 @@ sift_test_f2_preagg_dir_stats(PG_FUNCTION_ARGS)
 	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &tupdesc) == TYPEFUNC_COMPOSITE,
 				   "return type must be a row type");
 	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(tupdesc, vals, isnull)));
+}
+
+typedef struct PreaggBreakdownAgg
+{
+	int32		parts;
+	int64		rows;
+	int32		version;
+	bool		compressed;
+	int64		stored_bytes;
+	int64		raw_bytes;
+	int64		header_bytes;
+	int64		cell_bytes;
+	int64		dist_bytes;
+} PreaggBreakdownAgg;
+
+static void
+accum_preagg_section(Relation rel, const SiftPart *part, uint16 tag, PreaggBreakdownAgg *agg)
+{
+	const SiftSecDirEntry *sec = sift_part_section(part, tag);
+	uint64		raw_len = 0;
+	char	   *raw;
+	SiftPreaggSecHdr hdr;
+	uint64		dist_bytes;
+	uint64		cell_bytes = 0;
+	uint32		cd_size;
+
+	if (sec == NULL)
+		return;
+	agg->parts++;
+	agg->rows += part->hdr.nrows;
+	agg->stored_bytes += (int64) sec->len;
+	if (sec->flags & SIFT_SEC_FLAG_COMPRESSED)
+		agg->compressed = true;
+	raw = sift_part_read_section(rel, part, tag, &raw_len);
+	if (raw == NULL || raw_len < sizeof(hdr))
+		return;
+	SiftPreaggWireLayout layout = sift_preagg_wire_layout_buf(raw, raw_len);
+
+	memcpy(&hdr, raw, sizeof(hdr));
+	agg->version = (int32) hdr.version;
+	agg->raw_bytes += (int64) raw_len;
+	dist_bytes = hdr.dist_off != 0 && hdr.dist_off <= raw_len ? raw_len - hdr.dist_off : 0;
+	cd_size = sift_preagg_layout_cube_desc_size(layout);
+	for (int k = 0; k < hdr.ncubes; k++)
+	{
+		SiftPreaggCubeDesc cd;
+		uint32		last = 0;
+
+		sift_preagg_layout_cube_desc_unpack(layout, raw + hdr.cubes_off + (uint64) k * cd_size, &cd);
+		memcpy(&last, raw + cd.gran_dir_off + (uint64) hdr.ngranules * sizeof(uint32), sizeof(last));
+		cell_bytes += layout != SIFT_PAG_WIRE_COMPACT ?
+			(uint64) last * sift_pag_layout_wire_cell_size(&cd, layout) : (uint64) last;
+	}
+	agg->dist_bytes += (int64) dist_bytes;
+	agg->cell_bytes += (int64) cell_bytes;
+	agg->header_bytes += (int64) (raw_len - cell_bytes - dist_bytes);
+	pfree(raw);
+}
+
+Datum
+sift_test_f2_preagg_storage_breakdown(PG_FUNCTION_ARGS)
+{
+	Relation	rel = f2t_open_index(fcinfo, AccessShareLock);
+	SiftColMetaPageData meta = sift_col_meta_read(rel);
+	ReturnSetInfo *rsi = f2t_srf_begin(fcinfo);
+	static const uint16 tags[2] = {SEC_PREAGG, SEC_PREAGG_ROLLUP};
+	static const char *const names[2] = {"SEC_PREAGG", "SEC_PREAGG_ROLLUP"};
+	PreaggBreakdownAgg agg[2] = {{0}};
+
+	if (meta.common.am_kind == SIFT_AM_PREAGG)
+	{
+		SiftDerivedLedger ledger = {0};
+
+		sift_derived_ledger_read(rel, &meta, &ledger, false);
+		for (int i = 0; i < ledger.n; i++)
+		{
+			SiftDerivedRecord rec;
+			SiftPart   *part;
+
+			sift_derived_get(&ledger, i, &rec);
+			if (rec.link.derived_gen == 0)
+				continue;
+			part = sift_part_open_desc(rel, &rec.part, sift_derived_part_id(rel));
+			for (int t = 0; t < 2; t++)
+				accum_preagg_section(rel, part, tags[t], &agg[t]);
+		}
+	}
+	else
+	{
+		SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
+
+		for (int i = 0; i < mr.n; i++)
+		{
+			int			np = 0;
+			SiftPartDesc *pd = sift_manifest_read_parts(rel, &mr.entries[i], &np);
+
+			for (int j = 0; j < np; j++)
+			{
+				SiftPart   *part = sift_part_open_desc(rel, &pd[j], (uint32) mr.entries[i].part_id);
+
+				for (int t = 0; t < 2; t++)
+					accum_preagg_section(rel, part, tags[t], &agg[t]);
+			}
+		}
+	}
+	for (int t = 0; t < 2; t++)
+	{
+		Datum		vals[10];
+		bool		nulls[10] = {false};
+
+		if (agg[t].parts == 0)
+			continue;
+		vals[0] = CStringGetTextDatum(names[t]);
+		vals[1] = Int32GetDatum(agg[t].parts);
+		vals[2] = Int64GetDatum(agg[t].rows);
+		vals[3] = Int32GetDatum(agg[t].version);
+		vals[4] = BoolGetDatum(agg[t].compressed);
+		vals[5] = Int64GetDatum(agg[t].stored_bytes);
+		vals[6] = Int64GetDatum(agg[t].raw_bytes);
+		vals[7] = Int64GetDatum(agg[t].header_bytes);
+		vals[8] = Int64GetDatum(agg[t].cell_bytes);
+		vals[9] = Int64GetDatum(agg[t].dist_bytes);
+		f2t_srf_put(rsi, vals, nulls);
+	}
+	relation_close(rel, AccessShareLock);
+	return (Datum) 0;
 }
 
 #endif							/* SIFT_TESTING */

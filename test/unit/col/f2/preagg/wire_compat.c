@@ -159,13 +159,29 @@ build_legacy_section(uint16 version, uint64 *out_len)
 		}
 		if (with_packed && c == 0)
 		{
-			/* Packed I64_DELTA distinct list with 70 ascending values (> SIFT_PAG_DIST_LIST_MAX) */
-			SiftPreaggDistinct d = {.packed = true};
+			/* Legacy v4 packed SIFT_PDIST_I64_DELTA distinct list with 70 ascending values */
+			const uint16 n70 = 70;
+			const int64 first = 1000;
+			uint8		mult[(70 + 3) / 4] = {0};
+			const uint32 start = (uint32) dist.len;
 
-			for (int64 v = 1000; v < 1070; v++)
-				sift_preagg_distinct_add(&d, v, NULL, 1);
-			dref[c] = sift_preagg_distinct_write(&dist, &d, NULL);
-			SIFT_CHECK((dref[c].mode & SIFT_PDIST_MODE_MASK) == SIFT_PDIST_I64_DELTA);
+			sift_part_buf_append(&dist, &n70, sizeof(n70));
+			sift_part_buf_append(&dist, &first, sizeof(first));
+			for (uint16 i = 1; i < n70; i++)
+			{
+				uint8		one = 1;
+
+				sift_part_buf_append(&dist, &one, 1);
+			}
+			for (uint16 i = 0; i < n70; i++)
+				mult[i >> 2] |= (uint8) (1u << ((i & 3) * 2));
+			sift_part_buf_append(&dist, mult, sizeof(mult));
+			dref[c] = (SiftPreaggDistRef) {
+				.off = start,
+				.len = (uint16) (dist.len - start),
+				.mode = SIFT_PDIST_I64_DELTA,
+				.count = 0,
+			};
 		}
 		else
 		{
@@ -366,8 +382,276 @@ test_negative_guards(void)
 	((SiftPreaggSecHdr *) sec)->version = 8;
 	SIFT_CHECK(sift_aux_check(&aux, SEC_PREAGG, sec, slen) != NULL);
 	SIFT_CHECK(!pgshim_try(open_it, &oa));
+	((SiftPreaggSecHdr *) sec)->version = SIFT_PREAGG_V2_VERSION;
+
+	/* Bogus first gran_dir_off (neither 32 + ncubes*88 nor 32 + ncubes*152) must be rejected */
+	((SiftPreaggCubeDescV2 *) (sec + sizeof(SiftPreaggSecHdr)))->gran_dir_off = 128;
+	SIFT_CHECK(sift_aux_check(&aux, SEC_PREAGG, sec, slen) != NULL);
+	SIFT_CHECK(!pgshim_try(open_it, &oa));
 
 	pfree(sec);
+	pgshim_reset();
+}
+
+/* Build a genuine RC8 PAG2 v2..v4 section (152 B SiftPreaggCubeDesc + 144 B SiftPreaggGroupHdr + uint16 nullmask, widened 6 dims / 9 measures) */
+static uint8 *
+build_rc8_legacy_section(uint16 version, uint64 *out_len)
+{
+	const bool	with_sketch = (version == SIFT_PREAGG_V2_SKETCH_VERSION);
+	const bool	with_packed = (version == SIFT_PREAGG_V2_PACKED_VERSION);
+	const uint32 ng = 2;
+	const uint32 pf[3] = {0, 2, 3};
+	SiftPreaggSecHdr hdr = {
+		.magic = SIFT_PREAGG_MAGIC,
+		.version = version,
+		.ncubes = 1,
+		.ngranules = ng,
+		.flags = SIFT_PAG_HAS_MULTIKEY | SIFT_PAG_HAS_DISTINCT | (with_packed ? SIFT_PAG_HAS_PACKED_DIST : 0),
+		.cubes_off = sizeof(SiftPreaggSecHdr),
+	};
+	SiftPreaggCubeDesc cd = {
+		.ndims = 6,
+		.nmeasures = 9,
+		.ndistinct = 1,
+		.flags = SIFT_PCUBE_NULL_GROUPS,
+		.max_groups_per_gran = 64,
+		.nsketches = with_sketch ? 1 : 0,
+	};
+	SiftPreaggSketchSpec sk_spec = {.leaf = 15,.kind = SIFT_PSK_HLL64,.k = 0};
+	SiftPartBuf dist = {0}, out = {0};
+	SiftPreaggDistRef dref[3] = {{0}};
+	SiftPreaggSketchRef sref[3] = {{0}};
+	const uint32 csize = sift_pag_cell_size(&cd);
+	uint64		at;
+
+	for (int d = 0; d < 6; d++)
+	{
+		cd.dim_leaf[d] = (uint16) d;
+		cd.dim_kind[d] = SIFT_PDIM_INT64;
+	}
+	for (int m = 0; m < 9; m++)
+	{
+		cd.meas_leaf[m] = (uint16) (6 + m);
+		cd.meas_kind[m] = SIFT_PMEAS_INT64;
+	}
+	cd.dist_leaf[0] = 15;
+
+	for (int c = 0; c < 3; c++)
+	{
+		if (with_sketch)
+		{
+			SiftHll		hll;
+			StringInfoData sbuf;
+
+			initStringInfo(&sbuf);
+			sift_hll_init(&hll, CurrentMemoryContext);
+			sift_hll_add(&hll, sift_hll_hash_i64(500 + c));
+			SIFT_CHECK(sift_hll_encode(&hll, &sbuf));
+			sref[c] = (SiftPreaggSketchRef) {.off = (uint32) dist.len,.len = (uint32) sbuf.len};
+			sift_part_buf_append(&dist, sbuf.data, (uint64) sbuf.len);
+			pfree(sbuf.data);
+		}
+		if (with_packed && c == 0)
+		{
+			const uint16 n70 = 70;
+			const int64 first = 2000;
+			uint8		mult[(70 + 3) / 4] = {0};
+			const uint32 start = (uint32) dist.len;
+
+			sift_part_buf_append(&dist, &n70, sizeof(n70));
+			sift_part_buf_append(&dist, &first, sizeof(first));
+			for (uint16 i = 1; i < n70; i++)
+			{
+				uint8		one = 1;
+
+				sift_part_buf_append(&dist, &one, 1);
+			}
+			for (uint16 i = 0; i < n70; i++)
+				mult[i >> 2] |= (uint8) (1u << ((i & 3) * 2));
+			sift_part_buf_append(&dist, mult, sizeof(mult));
+			dref[c] = (SiftPreaggDistRef) {.off = start,.len = (uint16) (dist.len - start),.mode = SIFT_PDIST_I64_DELTA};
+		}
+		else
+		{
+			int64		vals[2] = {100 + c * 10, 200 + c * 10};
+			uint8		mult = (1u << 0) | (1u << 2);
+
+			dref[c] = (SiftPreaggDistRef) {.off = (uint32) dist.len,.len = (uint16) (sizeof(vals) + 1),.mode = SIFT_PDIST_I64_LIST,.count = 2};
+			sift_part_buf_append(&dist, vals, sizeof(vals));
+			sift_part_buf_append(&dist, &mult, 1);
+		}
+	}
+
+	at = sizeof(hdr) + sizeof(cd);
+	cd.gran_dir_off = (uint32) at;
+	at += MAXALIGN(((uint64) ng + 1) * sizeof(uint32));
+	if (with_sketch)
+		at += sizeof(sk_spec);
+	cd.cells_off = at;
+	at += (uint64) pf[ng] * csize;
+	hdr.dist_off = dist.len > 0 ? at : 0;
+
+	sift_part_buf_reserve(&out, at + dist.len);
+	sift_part_buf_append(&out, &hdr, sizeof(hdr));
+	sift_part_buf_append(&out, &cd, sizeof(cd));
+	sift_part_buf_append(&out, pf, sizeof(pf));
+	sift_part_buf_pad8(&out);
+	if (with_sketch)
+		sift_part_buf_append(&out, &sk_spec, sizeof(sk_spec));
+	for (int c = 0; c < 3; c++)
+	{
+		SiftPreaggGroupHdr gh = {.row_count = (uint64) (c + 1) * 7,.dim_null_mask = (c == 1) ? 0x0020 : 0x0000};
+
+		for (int d = 0; d < 6; d++)
+			gh.keys[d] = (gh.dim_null_mask & (1u << d)) ? 0 : (c + 1) * 10 + d;
+		sift_part_buf_append(&out, &gh, sizeof(gh));
+		for (int m = 0; m < 9; m++)
+		{
+			SiftPreaggMeasure pm = {.count_nonnull = gh.row_count,.u.i = {.sum_lo = (int64) gh.row_count * (m + 1),.min_i = m + 1,.max_i = m + 1}};
+
+			sift_part_buf_append(&out, &pm, sizeof(pm));
+		}
+		if (with_sketch)
+			sift_part_buf_append(&out, &sref[c], sizeof(sref[c]));
+		sift_part_buf_append(&out, &dref[c], sizeof(dref[c]));
+	}
+	sift_part_buf_append(&out, dist.data, dist.len);
+	sift_part_buf_free(&dist);
+	*out_len = out.len;
+	return (uint8 *) out.data;
+}
+
+static void
+test_rc8_legacy_version(uint16 version)
+{
+	uint64		slen = 0, jlen = 0;
+	uint8	   *sec = build_rc8_legacy_section(version, &slen);
+	SiftPart	part = make_part(2, 16);
+	SiftAuxPart aux = make_aux_part(2, 16);
+	SiftPreaggPart *pp;
+	SiftPreaggGran g0 = {0}, g1 = {0};
+	const SiftPreaggGroupHdr *grp;
+	SiftPart   *src[1] = {&part};
+	SiftGranuleDesc dir[2] = {{.data_len = 100000}, {.data_len = 100000}};
+	uint8	   *joined;
+	const uint16 expected_upgraded = version == SIFT_PREAGG_V2_PACKED_VERSION ? SIFT_PREAGG_PACKED_VERSION :
+		(version == SIFT_PREAGG_V2_SKETCH_VERSION ? SIFT_PREAGG_SKETCH_VERSION : SIFT_PREAGG_VERSION);
+
+	SIFT_CHECK(sift_preagg_wire_layout_buf(sec, slen) == SIFT_PAG_WIRE_LEGACY_RC8);
+	SIFT_CHECKF(sift_aux_check(&aux, SEC_PREAGG, sec, slen) == NULL,
+				"RC8 legacy v%u failed check_aux: %s", version, sift_aux_check(&aux, SEC_PREAGG, sec, slen));
+	active_sec = sec;
+	active_len = slen;
+	pp = sift_preagg_part_open(&fake_rel, &part);
+	SIFT_CHECK(pp != NULL && pp->wire_layout == SIFT_PAG_WIRE_LEGACY_RC8 && pp->cube[0].ndims == 6 && pp->cube[0].nmeasures == 9);
+	sift_preagg_gran_read(&fake_rel, pp, 0, 0, &g0);
+	sift_preagg_gran_read(&fake_rel, pp, 0, 1, &g1);
+	SIFT_CHECK(g0.ncells == 2 && g1.ncells == 1);
+	grp = sift_pag_group(&pp->cube[0], g0.cells, 1);
+	SIFT_CHECK(grp->row_count == 14 && grp->dim_null_mask == 0x0020 && grp->keys[5] == 0 && grp->keys[4] == 24);
+	SIFT_CHECK(sift_pag_measure(&pp->cube[0], grp, 8)->u.i.sum_lo == 14 * 9);
+
+	/* Join upgrades RC8 v2..v4 to compact v5..v7 cleanly */
+	joined = sift_preagg_v2_join(&fake_rel, src, 1, dir, NULL, &jlen);
+	SIFT_CHECK(joined != NULL && ((const SiftPreaggSecHdr *) joined)->version == expected_upgraded);
+	SIFT_CHECK(sift_preagg_wire_layout_buf(joined, jlen) == SIFT_PAG_WIRE_COMPACT);
+	SIFT_CHECKF(sift_aux_check(&aux, SEC_PREAGG, joined, jlen) == NULL,
+				"upgraded RC8 v%u failed check_aux: %s", version, sift_aux_check(&aux, SEC_PREAGG, joined, jlen));
+	pfree(joined);
+	pfree(sec);
+	pgshim_reset();
+}
+
+static void
+test_compact_encoding(void)
+{
+	/* 1. Sentinel + variable-width keys + bins + inline singletons + I64_DELTA_C boundaries (1, 64, 65, 8192) */
+	SiftPreaggCubeDesc cd = {
+		.ndims = 2,
+		.nmeasures = 1,
+		.ndistinct = 1,
+		.bin_meas = 1,
+		.bin_cut = {10.0, 50.0},
+		.dim_leaf = {0, 1},
+		.dim_kind = {SIFT_PDIM_INT64, SIFT_PDIM_DICT32},
+		.meas_leaf = {2},
+		.meas_kind = {SIFT_PMEAS_INT64},
+		.dist_leaf = {3},
+		.max_groups_per_gran = 64,
+	};
+	const uint32 csize = sift_pag_cell_size(&cd);
+	SiftPartBuf raw_cells = {0}, dist = {0}, packed = {0}, unpacked = {0};
+	const int	sizes[] = {1, 64, 65, SIFT_PAG_DIST_PACKED_MAX};
+	uint32		ncells_out = 0;
+
+	/* Cell 0: sentinel row-count-only group (dim 1 NULL, all measures/bins/distincts empty) */
+	{
+		char	   *cell = palloc0(csize);
+		SiftPreaggGroupHdr *gh = (SiftPreaggGroupHdr *) cell;
+
+		gh->row_count = 42;
+		gh->dim_null_mask = 0x02;
+		gh->keys[0] = 777;
+		sift_part_buf_append(&raw_cells, cell, csize);
+		pfree(cell);
+	}
+	/* Cells 1..4: distinct sets of size 1 (inline), 64, 65, 8192 */
+	for (int s = 0; s < (int) lengthof(sizes); s++)
+	{
+		char	   *cell = palloc0(csize);
+		SiftPreaggGroupHdr *gh = (SiftPreaggGroupHdr *) cell;
+		SiftPreaggMeasure *pm = (SiftPreaggMeasure *) sift_pag_measure(&cd, gh, 0);
+		SiftPreaggBins *bins = (SiftPreaggBins *) sift_pag_bins(&cd, gh);
+		SiftPreaggDistRef *dr = (SiftPreaggDistRef *) sift_pag_bin_dist(&cd, gh, 0, 2);
+		SiftPreaggDistinct d = {.packed = true};
+
+		gh->row_count = (uint64) sizes[s];
+		gh->keys[0] = -100 * (s + 1);
+		gh->keys[1] = (int64) s;
+		pm->count_nonnull = (uint64) sizes[s];
+		pm->u.i.min_i = 15;
+		pm->u.i.max_i = 45;
+		pm->u.i.sum_lo = (int64) sizes[s] * 30;
+		bins->n[2] = (uint32) sizes[s];
+		for (int v = 0; v < sizes[s]; v++)
+			sift_preagg_distinct_add(&d, 10000 + v, NULL, (s == 1 && v == 0) ? 2 : 1);
+		*dr = sift_preagg_distinct_write(&dist, &d, NULL);
+		if (sizes[s] == 1)
+			SIFT_CHECK(dr->mode == SIFT_PDIST_INLINE_I64 && dr->len == 0);
+		else
+			SIFT_CHECK(dr->mode == SIFT_PDIST_I64_DELTA_C && dr->len > 0);
+		sift_part_buf_append(&raw_cells, cell, csize);
+		pfree(cell);
+	}
+
+	sift_preagg_gran_pack(&cd, raw_cells.data, 5, &packed);
+	/* Compact wire bytes must be dramatically smaller than 5 * csize (5 * 264 = 1320 B) */
+	SIFT_CHECKF(packed.len < raw_cells.len / 5, "compact cells should be <20%% of raw (%llu vs %llu)",
+				(unsigned long long) packed.len, (unsigned long long) raw_cells.len);
+	SIFT_CHECK(sift_preagg_gran_unpack_into(&cd, packed.data, packed.len, &unpacked, &ncells_out));
+	SIFT_CHECK(ncells_out == 5 && unpacked.len == raw_cells.len);
+	SIFT_CHECK(memcmp(unpacked.data, raw_cells.data, raw_cells.len) == 0);
+
+	/* Verify every distinct set decodes back with exact cardinality and values */
+	for (int s = 0; s < (int) lengthof(sizes); s++)
+	{
+		const SiftPreaggGroupHdr *gh = sift_pag_group(&cd, unpacked.data, (uint32) (s + 1));
+		const SiftPreaggDistRef *dr = sift_pag_bin_dist(&cd, gh, 0, 2);
+		int64	   *vals = palloc_array(int64, sizes[s]);
+		uint8	   *mult = palloc_array(uint8, sizes[s]);
+		const uint8 *bytes = dr->len > 0 ? (const uint8 *) dist.data + dr->off : NULL;
+		uint32		n = sift_preagg_distinct_unpack(dr, bytes, vals, mult, (uint32) sizes[s]);
+
+		SIFT_CHECK(n == (uint32) sizes[s]);
+		SIFT_CHECK(vals[0] == 10000 && vals[sizes[s] - 1] == 10000 + sizes[s] - 1);
+		SIFT_CHECK(mult[0] == ((s == 1) ? 2 : 1));
+		pfree(vals);
+		pfree(mult);
+	}
+	sift_part_buf_free(&raw_cells);
+	sift_part_buf_free(&dist);
+	sift_part_buf_free(&packed);
+	sift_part_buf_free(&unpacked);
 	pgshim_reset();
 }
 
@@ -380,7 +664,11 @@ main(void)
 	test_legacy_version(SIFT_PREAGG_V2_VERSION);
 	test_legacy_version(SIFT_PREAGG_V2_SKETCH_VERSION);
 	test_legacy_version(SIFT_PREAGG_V2_PACKED_VERSION);
+	test_rc8_legacy_version(SIFT_PREAGG_V2_VERSION);
+	test_rc8_legacy_version(SIFT_PREAGG_V2_SKETCH_VERSION);
+	test_rc8_legacy_version(SIFT_PREAGG_V2_PACKED_VERSION);
 	test_negative_guards();
+	test_compact_encoding();
 	printf("preagg wire_compat: wire 2/3/4 legacy decode, check_aux, join upgrade to wire 5/6/7, negative guards\n");
 	return sift_check_summary();
 }

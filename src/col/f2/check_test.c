@@ -15,6 +15,7 @@
 #include "col/f2/del/delvec.h"
 #include "col/f2/derived/derived.h"
 #include "col/f2/part/format.h"
+#include "col/f2/preagg/distinct.h"
 #include "col/f2/preagg/v2.h"
 #include "col/f2/store/store.h"
 #include "col/f2/test_int.h"
@@ -325,17 +326,59 @@ static void
 preagg_cells(Rewrite *w, bool (*fn) (Rewrite *w, const SiftPreaggSecHdr *h, const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *grp))
 {
 	const SiftPreaggSecHdr *h = (const SiftPreaggSecHdr *) w->sec.data;
+	const SiftPreaggCubeDesc *cds = (const SiftPreaggCubeDesc *) (w->sec.data + h->cubes_off);
+	SiftPreaggSketchSpec sketches[SIFT_PREAGG_MAX_CUBES][SIFT_PREAGG_MAX_SKETCHES] = {{{0}}};
+	SiftPartBuf cells[SIFT_PREAGG_MAX_CUBES] = {{0}};
+	SiftPartBuf dist = {0};
+	uint32	   *first[SIFT_PREAGG_MAX_CUBES] = {0};
+	bool		done = false;
+	uint64		nlen = 0;
+	void	   *repacked;
 
+	if (h->dist_off != 0 && (uint64) w->sec.len > h->dist_off)
+		sift_part_buf_append(&dist, w->sec.data + h->dist_off, (uint64) w->sec.len - h->dist_off);
 	for (int k = 0; k < h->ncubes; k++)
 	{
-		const SiftPreaggCubeDesc *cd = (const SiftPreaggCubeDesc *) (w->sec.data + h->cubes_off) + k;
-		const uint32 *pf = (const uint32 *) (w->sec.data + cd->gran_dir_off);
+		const uint32 *pf = (const uint32 *) (w->sec.data + cds[k].gran_dir_off);
+		const uint32 csize = sift_pag_cell_size(&cds[k]);
 
-		for (uint32 i = pf[0]; i < pf[1]; i++)
-			if (fn(w, h, cd, (SiftPreaggGroupHdr *) (w->sec.data + cd->cells_off + (uint64) i * sift_pag_cell_size(cd))))
-				return;
+		first[k] = palloc0_array(uint32, (Size) h->ngranules + 1);
+		if (cds[k].nsketches != 0)
+			memcpy(sketches[k], w->sec.data + cds[k].cells_off - cds[k].nsketches * sizeof(SiftPreaggSketchSpec),
+				   cds[k].nsketches * sizeof(SiftPreaggSketchSpec));
+		for (uint32 g = 0; g < h->ngranules; g++)
+		{
+			uint32		nc = 0;
+
+			first[k][g] = (uint32) (cells[k].len / csize);
+			if (pf[g] < pf[g + 1] &&
+				!sift_preagg_gran_unpack_into(&cds[k], w->sec.data + cds[k].cells_off + pf[g], pf[g + 1] - pf[g], &cells[k], &nc))
+				elog(ERROR, "failed to unpack compact preagg granule");
+		}
+		first[k][h->ngranules] = (uint32) (cells[k].len / csize);
 	}
-	elog(ERROR, "no cell of the pre-aggregates is of the kind the test needs");
+	for (int k = 0; k < h->ncubes && !done; k++)
+	{
+		const uint32 csize = sift_pag_cell_size(&cds[k]);
+
+		for (uint32 i = first[k][0]; i < first[k][1]; i++)
+			if (fn(w, h, &cds[k], (SiftPreaggGroupHdr *) (cells[k].data + (uint64) i * csize)))
+			{
+				done = true;
+				break;
+			}
+	}
+	if (!done)
+		elog(ERROR, "no cell of the pre-aggregates is of the kind the test needs");
+	if (h->dist_off != 0 && (uint64) w->sec.len > h->dist_off)
+	{
+		dist.len = 0;
+		sift_part_buf_append(&dist, w->sec.data + h->dist_off, (uint64) w->sec.len - h->dist_off);
+	}
+	repacked = sift_preagg_v2_assemble(h->ncubes, cds, sketches, h->ngranules, h->flags, first, cells, &dist, &nlen);
+	w->sec.data = repacked;
+	w->sec.len = (int) nlen;
+	w->sec.maxlen = (int) nlen;
 }
 
 static bool
@@ -361,6 +404,18 @@ dist_set_broken(Rewrite *w, const SiftPreaggSecHdr *h, const SiftPreaggCubeDesc 
 
 		switch (ref->mode)
 		{
+			case SIFT_PDIST_INLINE_U32:
+				ref->off = 0xFFFFFFFFu;
+				w->what = "a code past the dictionary";
+				return true;
+			case SIFT_PDIST_INLINE_I64:
+				ref->count = 0;
+				w->what = "an inline integer with zero multiplicity";
+				return true;
+			case SIFT_PDIST_I64_DELTA_C:
+				ref->count++;
+				w->what = "a count past the values";
+				return true;
 			case SIFT_PDIST_U32_LIST:
 				memset(set, 0xFF, sizeof(uint32));
 				w->what = "a code past the dictionary";
@@ -402,21 +457,107 @@ preagg_dist_trimmed(Rewrite *w)
 	preagg_cells(w, dist_bitmap_trimmed);
 }
 
+static void
+repack_legacy_dist_ref(SiftPreaggDistRef *ref, const char *sec, uint64 dist_off, SiftPartBuf *ldist)
+{
+	const uint8 mode = ref->mode & SIFT_PDIST_MODE_MASK;
+
+	if (mode == SIFT_PDIST_EMPTY || mode == SIFT_PDIST_OVERFLOW)
+		return;
+	if (mode == SIFT_PDIST_INLINE_I64)
+	{
+		int64		v = (int32) ref->off;
+		uint8		m = ref->count;
+
+		ref->off = (uint32) ldist->len;
+		sift_part_buf_append(ldist, &v, sizeof(v));
+		sift_part_buf_append(ldist, &m, 1);
+		ref->len = sizeof(v) + 1;
+		ref->mode = SIFT_PDIST_I64_LIST;
+		ref->count = 1;
+		return;
+	}
+	if (mode == SIFT_PDIST_INLINE_U32)
+	{
+		uint32		code = ref->off;
+
+		ref->off = (uint32) ldist->len;
+		sift_part_buf_append(ldist, &code, sizeof(code));
+		ref->len = sizeof(code);
+		ref->mode = SIFT_PDIST_U32_LIST;
+		ref->count = 0;
+		return;
+	}
+	if (mode == SIFT_PDIST_I64_DELTA_C)
+	{
+		int64	   *vals = palloc_array(int64, SIFT_PAG_DIST_PACKED_MAX);
+		uint8	   *mult = palloc_array(uint8, SIFT_PAG_DIST_PACKED_MAX);
+		uint32		n = sift_preagg_distinct_unpack(ref, (const uint8 *) sec + dist_off + ref->off, vals, mult, SIFT_PAG_DIST_PACKED_MAX);
+		uint32		nmult = (n + 3) / 4;
+		uint8	   *mbuf = palloc0(nmult);
+
+		if (n == UINT32_MAX || n > SIFT_PAG_DIST_PACKED_MAX)
+			elog(ERROR, "failed to unpack compact distinct set");
+		for (uint32 i = 0; i < n; i++)
+			mbuf[i >> 2] |= mult[i] << ((i & 3) * 2);
+		ref->off = (uint32) ldist->len;
+		if (n <= SIFT_PAG_DIST_LIST_MAX)
+		{
+			sift_part_buf_append(ldist, vals, (uint64) n * sizeof(int64));
+			sift_part_buf_append(ldist, mbuf, nmult);
+			ref->len = (uint16) (ldist->len - ref->off);
+			ref->mode = SIFT_PDIST_I64_LIST;
+			ref->count = (uint8) n;
+		}
+		else
+		{
+			uint16		n16 = (uint16) n;
+
+			sift_part_buf_append(ldist, &n16, sizeof(n16));
+			sift_part_buf_append(ldist, &vals[0], sizeof(int64));
+			for (uint32 i = 1; i < n; i++)
+			{
+				uint8		buf[10];
+				uint8	   *end = sift_put_varint(buf, (uint64) vals[i] - (uint64) vals[i - 1]);
+
+				sift_part_buf_append(ldist, buf, (uint64) (end - buf));
+			}
+			sift_part_buf_append(ldist, mbuf, nmult);
+			ref->len = (uint16) (ldist->len - ref->off);
+			ref->mode = SIFT_PDIST_I64_DELTA;
+			ref->count = 0;
+		}
+		pfree(mbuf);
+		pfree(vals);
+		pfree(mult);
+		return;
+	}
+	if (ref->len > 0)
+	{
+		uint32		old_off = ref->off;
+
+		ref->off = (uint32) ldist->len;
+		sift_part_buf_append(ldist, sec + dist_off + old_off, ref->len);
+	}
+}
+
 static char *
 preagg_repack_legacy(const char *sec, uint64 len, uint64 *out_len, uint16 *old_ver, uint16 *new_ver)
 {
 	SiftPreaggSecHdr hdr;
 	SiftPreaggCubeDescV2 v2cd[SIFT_PREAGG_MAX_CUBES];
 	const SiftPreaggCubeDesc *cd;
+	SiftPartBuf cells[SIFT_PREAGG_MAX_CUBES] = {{0}};
+	uint32	   *cdir[SIFT_PREAGG_MAX_CUBES] = {0};
+	SiftPartBuf ldist = {0};
 	SiftPartBuf out = {0};
 	uint64		at;
-	uint64		dist_len;
 
 	if (len < sizeof(hdr))
 		elog(ERROR, "preagg section shorter than header");
 	memcpy(&hdr, sec, sizeof(hdr));
 	if (hdr.magic != SIFT_PREAGG_MAGIC || sift_preagg_version_is_legacy(hdr.version) || !sift_preagg_version_ok(hdr.version))
-		elog(ERROR, "expected widened PAG2 section (v5..v7), got version %u", hdr.version);
+		elog(ERROR, "expected compact PAG2 section (v5..v7), got version %u", hdr.version);
 	*old_ver = hdr.version;
 	*new_ver = hdr.version - 3;
 	cd = (const SiftPreaggCubeDesc *) (sec + hdr.cubes_off);
@@ -424,12 +565,35 @@ preagg_repack_legacy(const char *sec, uint64 len, uint64 *out_len, uint16 *old_v
 	for (int k = 0; k < hdr.ncubes; k++)
 	{
 		const uint32 *pf = (const uint32 *) (sec + cd[k].gran_dir_off);
-		const uint32 ncells = pf[hdr.ngranules];
+		const uint32 csize = sift_pag_cell_size(&cd[k]);
 		const uint32 wsize = sift_pag_wire_cell_size(&cd[k], *new_ver);
+		const uint32 nd = sift_pag_cell_ndist(&cd[k]);
+		uint32		ncells;
 
 		if (cd[k].ndims > SIFT_PREAGG_V2_MAX_DIMS || cd[k].nmeasures > SIFT_PREAGG_V2_MAX_MEAS ||
 			cd[k].ndistinct > SIFT_PREAGG_V2_MAX_DIST || cd[k].nsketches > SIFT_PREAGG_V2_MAX_SKETCHES)
 			elog(ERROR, "cube %d exceeds legacy PAG2 v2..v4 limits", k);
+		cdir[k] = palloc0_array(uint32, (Size) hdr.ngranules + 1);
+		for (uint32 g = 0; g < hdr.ngranules; g++)
+		{
+			uint32		gc = 0;
+
+			cdir[k][g] = (uint32) (cells[k].len / csize);
+			if (pf[g] < pf[g + 1] &&
+				!sift_preagg_gran_unpack_into(&cd[k], sec + cd[k].cells_off + pf[g], pf[g + 1] - pf[g], &cells[k], &gc))
+				elog(ERROR, "failed to unpack compact preagg cube %d granule %u", k, g);
+		}
+		ncells = (uint32) (cells[k].len / csize);
+		cdir[k][hdr.ngranules] = ncells;
+		for (uint32 i = 0; i < ncells; i++)
+		{
+			SiftPreaggGroupHdr *grp = (SiftPreaggGroupHdr *) (cells[k].data + (uint64) i * csize);
+
+			if (!sift_preagg_copy_sketches(&cd[k], grp, sec, len, &ldist))
+				elog(ERROR, "failed to copy sketch for legacy downgrade");
+			for (uint32 d = 0; d < nd; d++)
+				repack_legacy_dist_ref((SiftPreaggDistRef *) sift_pag_dist(&cd[k], grp, (int) d), sec, hdr.dist_off, &ldist);
+		}
 		memset(&v2cd[k], 0, sizeof(v2cd[k]));
 		v2cd[k].ndims = cd[k].ndims;
 		v2cd[k].nmeasures = cd[k].nmeasures;
@@ -452,28 +616,26 @@ preagg_repack_legacy(const char *sec, uint64 len, uint64 *out_len, uint16 *old_v
 		v2cd[k].bin_cut[0] = cd[k].bin_cut[0];
 		v2cd[k].bin_cut[1] = cd[k].bin_cut[1];
 	}
-	dist_len = hdr.dist_off != 0 ? len - hdr.dist_off : 0;
 	hdr.version = *new_ver;
 	hdr.cubes_off = sizeof(hdr);
-	hdr.dist_off = dist_len > 0 ? at : 0;
-	sift_part_buf_reserve(&out, at + dist_len);
+	hdr.dist_off = ldist.len > 0 ? at : 0;
+	sift_part_buf_reserve(&out, at + ldist.len);
 	sift_part_buf_append(&out, &hdr, sizeof(hdr));
 	sift_part_buf_append(&out, v2cd, (uint64) hdr.ncubes * sizeof(SiftPreaggCubeDescV2));
 	for (int k = 0; k < hdr.ncubes; k++)
 	{
-		const uint32 *pf = (const uint32 *) (sec + cd[k].gran_dir_off);
-		const uint32 ncells = pf[hdr.ngranules];
+		const uint32 ncells = cdir[k][hdr.ngranules];
 		const uint32 csize = sift_pag_cell_size(&cd[k]);
 		const uint32 tail = csize - (uint32) sizeof(SiftPreaggGroupHdr);
 
-		sift_part_buf_append(&out, pf, ((uint64) hdr.ngranules + 1) * sizeof(uint32));
+		sift_part_buf_append(&out, cdir[k], ((uint64) hdr.ngranules + 1) * sizeof(uint32));
 		sift_part_buf_pad8(&out);
 		if (cd[k].nsketches != 0)
 			sift_part_buf_append(&out, sec + cd[k].cells_off - cd[k].nsketches * sizeof(SiftPreaggSketchSpec),
 								 cd[k].nsketches * sizeof(SiftPreaggSketchSpec));
 		for (uint32 i = 0; i < ncells; i++)
 		{
-			const SiftPreaggGroupHdr *gh = (const SiftPreaggGroupHdr *) (sec + cd[k].cells_off + (uint64) i * csize);
+			const SiftPreaggGroupHdr *gh = (const SiftPreaggGroupHdr *) (cells[k].data + (uint64) i * csize);
 			SiftPreaggGroupHdrV2 gh2 = {0};
 
 			gh2.row_count = gh->row_count;
@@ -484,9 +646,12 @@ preagg_repack_legacy(const char *sec, uint64 len, uint64 *out_len, uint16 *old_v
 			if (tail > 0)
 				sift_part_buf_append(&out, (const char *) gh + sizeof(SiftPreaggGroupHdr), tail);
 		}
+		sift_part_buf_free(&cells[k]);
+		pfree(cdir[k]);
 	}
-	if (dist_len > 0)
-		sift_part_buf_append(&out, sec + ((const SiftPreaggSecHdr *) sec)->dist_off, dist_len);
+	if (ldist.len > 0)
+		sift_part_buf_append(&out, ldist.data, ldist.len);
+	sift_part_buf_free(&ldist);
 	*out_len = out.len;
 	return out.data;
 }

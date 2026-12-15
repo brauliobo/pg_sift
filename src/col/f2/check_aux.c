@@ -254,8 +254,15 @@ check_dist_set(const SiftAuxPart *p, const SiftPreaggDistRef *ref, const uint8 *
 				prev = code;
 			}
 			return NULL;
+		case SIFT_PDIST_INLINE_I64:
+			return n == 0 && ref->len == 0 && ref->count >= 1 && ref->count <= 3 ? NULL :
+				"an inline integer distinct set of the pre-aggregates is invalid";
+		case SIFT_PDIST_INLINE_U32:
+			return n > 0 && ref->len == 0 && ref->off < n ? NULL :
+				"an inline dictionary distinct code of the pre-aggregates lies past the dictionary";
 		case SIFT_PDIST_I64_DELTA:
 		case SIFT_PDIST_I64_FIXED:
+		case SIFT_PDIST_I64_DELTA_C:
 			return n == 0 && sift_preagg_distinct_unpack(ref, set, NULL, NULL, 0) != UINT32_MAX ? NULL :
 				"a packed set of distinct values is not a sorted integer set";
 		case SIFT_PDIST_I64_LIST:
@@ -279,9 +286,9 @@ check_dist_set(const SiftAuxPart *p, const SiftPreaggDistRef *ref, const uint8 *
 
 /* The sets of distinct values the cells of a cube name lie in the stream of the section and hold what their mode says */
 static const char *
-check_cells_dist(const SiftAuxPart *p, const SiftPreaggSecHdr *h, const SiftPreaggCubeDesc *cd, const uint8 *sec, uint64 len, uint32 ncells)
+check_cells_dist(const SiftAuxPart *p, const SiftPreaggSecHdr *h, const SiftPreaggCubeDesc *cd,
+				 const uint8 *sec, uint64 len, const uint8 *cells, uint32 csize, uint32 ncells)
 {
-	const uint32 csize = sift_pag_wire_cell_size(cd, h->version);
 	const uint32 nd = sift_pag_cell_ndist(cd);
 	const uint32 per = cd->bin_meas != 0 ? SIFT_PAG_NBINS + 1 : 1;
 
@@ -291,10 +298,10 @@ check_cells_dist(const SiftAuxPart *p, const SiftPreaggSecHdr *h, const SiftPrea
 			SiftPreaggDistRef ref;
 			const char *err;
 
-			memcpy(&ref, sec + cd->cells_off + (i + 1) * csize - (uint64) (nd - d) * sizeof(ref), sizeof(ref));
+			memcpy(&ref, cells + (i + 1) * csize - (uint64) (nd - d) * sizeof(ref), sizeof(ref));
 			if (ref.len > 0 && (h->dist_off == 0 || !sift_range_within(ref.off, ref.len, len - h->dist_off)))
 				return "a set of distinct values of the pre-aggregates lies past their end";
-			if ((err = check_dist_set(p, &ref, sec + h->dist_off + ref.off, cd->dist_leaf[d / per])) != NULL)
+			if ((err = check_dist_set(p, &ref, ref.len > 0 ? sec + h->dist_off + ref.off : NULL, cd->dist_leaf[d / per])) != NULL)
 				return err;
 		}
 	return NULL;
@@ -336,18 +343,18 @@ check_cube_leaves(const SiftAuxPart *p, const SiftPreaggCubeDesc *cd)
 
 /* The keys of the cells of a cube: a NULL of a dimension it has, a code inside the dictionary of a string, a flag of NULLs that is 0 or 1 */
 static const char *
-check_cells_keys(const SiftAuxPart *p, const SiftPreaggSecHdr *h, const SiftPreaggCubeDesc *cd, const uint8 *sec, uint32 ncells)
+check_cells_keys(const SiftAuxPart *p, const SiftPreaggSecHdr *h, const SiftPreaggCubeDesc *cd,
+				 const uint8 *cells, uint32 wsize, uint32 hdr_size, bool legacy_hdr, uint32 ncells)
 {
-	const uint32 wsize = sift_pag_wire_cell_size(cd, h->version);
-	const uint32 hdr_size = sift_preagg_version_is_legacy(h->version) ?
-		(uint32) sizeof(SiftPreaggGroupHdrV2) : (uint32) sizeof(SiftPreaggGroupHdr);
-
 	for (uint32 i = 0; i < ncells; i++)
 	{
-		const uint8 *raw = sec + cd->cells_off + (uint64) i * wsize;
+		const uint8 *raw = cells + (uint64) i * wsize;
 		SiftPreaggGroupHdr gh;
 
-		sift_preagg_group_hdr_unpack(h->version, raw, &gh);
+		if (legacy_hdr)
+			sift_preagg_group_hdr_unpack(h->version, raw, &gh);
+		else
+			memcpy(&gh, raw, sizeof(gh));
 		if (cd->flags & SIFT_PCUBE_ELEM_ENUM_NN)
 		{
 			const uint8 *body = raw + hdr_size;
@@ -387,10 +394,9 @@ check_cells_keys(const SiftAuxPart *p, const SiftPreaggSecHdr *h, const SiftPrea
 
 static const char *
 check_cells_sketches(const SiftAuxPart *p, const SiftPreaggSecHdr *h, const SiftPreaggCubeDesc *cd,
-					 const uint8 *sec, uint64 len, uint32 ncells)
+					 const uint8 *sec, uint64 len, const uint8 *cells, uint32 wsize, uint32 ncells)
 {
 	const uint64 off = sift_pag_sketches_offset(cd, h->ngranules);
-	const uint32 wsize = sift_pag_wire_cell_size(cd, h->version);
 	const uint32 nd = sift_pag_cell_ndist(cd);
 
 	if (cd->nsketches == 0)
@@ -409,7 +415,7 @@ check_cells_sketches(const SiftAuxPart *p, const SiftPreaggSecHdr *h, const Sift
 			SiftPreaggSketchRef ref;
 			const uint8 *blob;
 
-			memcpy(&ref, sec + cd->cells_off + (uint64) (i + 1) * wsize -
+			memcpy(&ref, cells + (uint64) (i + 1) * wsize -
 				   (uint64) nd * sizeof(SiftPreaggDistRef) -
 				   (uint64) (cd->nsketches - s) * sizeof(ref), sizeof(ref));
 			if (ref.len == 0)
@@ -428,29 +434,31 @@ static const char *
 check_preagg(const SiftAuxPart *p, const uint8 *sec, uint64 len)
 {
 	SiftPreaggSecHdr h;
-	bool		legacy;
+	SiftPreaggWireLayout layout;
+	bool		narrow;
 	uint8		max_dims, max_meas, max_dist, max_sketches;
 	uint32		cd_size;
 
 	if (len < sizeof(h))
 		return "the pre-aggregates are shorter than their header";
 	memcpy(&h, sec, sizeof(h));
-	if (h.magic != SIFT_PREAGG_MAGIC || !sift_preagg_version_ok(h.version) || h.ncubes < 1 || h.ncubes > SIFT_PREAGG_MAX_CUBES ||
-		h.ngranules != p->ngranules || !sift_range_within(h.cubes_off, (uint64) h.ncubes * sift_preagg_cube_desc_size(h.version), len) || h.dist_off > len)
+	layout = sift_preagg_wire_layout_buf(sec, len);
+	if (h.magic != SIFT_PREAGG_MAGIC || layout == SIFT_PAG_WIRE_INVALID || h.ncubes < 1 || h.ncubes > SIFT_PREAGG_MAX_CUBES ||
+		h.ngranules != p->ngranules || !sift_range_within(h.cubes_off, (uint64) h.ncubes * sift_preagg_layout_cube_desc_size(layout), len) || h.dist_off > len)
 		return "the pre-aggregates have a header that is not of the part";
-	legacy = sift_preagg_version_is_legacy(h.version);
-	max_dims = legacy ? SIFT_PREAGG_V2_MAX_DIMS : SIFT_PREAGG_MAX_DIMS;
-	max_meas = legacy ? SIFT_PREAGG_V2_MAX_MEAS : SIFT_PREAGG_MAX_MEAS;
-	max_dist = legacy ? SIFT_PREAGG_V2_MAX_DIST : SIFT_PREAGG_MAX_DIST;
-	max_sketches = legacy ? SIFT_PREAGG_V2_MAX_SKETCHES : SIFT_PREAGG_MAX_SKETCHES;
-	cd_size = sift_preagg_cube_desc_size(h.version);
+	narrow = layout == SIFT_PAG_WIRE_LEGACY_V2;
+	max_dims = narrow ? SIFT_PREAGG_V2_MAX_DIMS : SIFT_PREAGG_MAX_DIMS;
+	max_meas = narrow ? SIFT_PREAGG_V2_MAX_MEAS : SIFT_PREAGG_MAX_MEAS;
+	max_dist = narrow ? SIFT_PREAGG_V2_MAX_DIST : SIFT_PREAGG_MAX_DIST;
+	max_sketches = narrow ? SIFT_PREAGG_V2_MAX_SKETCHES : SIFT_PREAGG_MAX_SKETCHES;
+	cd_size = sift_preagg_layout_cube_desc_size(layout);
 	for (int k = 0; k < h.ncubes; k++)
 	{
 		SiftPreaggCubeDesc cd;
 		uint32		ncells;
 		const char *err;
 
-		sift_preagg_cube_desc_unpack(h.version, sec + h.cubes_off + (uint64) k * cd_size, &cd);
+		sift_preagg_layout_cube_desc_unpack(layout, sec + h.cubes_off + (uint64) k * cd_size, &cd);
 		if (cd.bin_meas > cd.nmeasures || (cd.bin_meas != 0 && (!isfinite(cd.bin_cut[0]) || !isfinite(cd.bin_cut[1]) || !(cd.bin_cut[0] < cd.bin_cut[1]))))
 			return "a cube of the pre-aggregates has bins of no measure or cuts that are not finite and ascending";
 		if (cd.ndims > max_dims || cd.nmeasures > max_meas || cd.ndistinct > max_dist ||
@@ -460,12 +468,53 @@ check_preagg(const SiftAuxPart *p, const uint8 *sec, uint64 len)
 		memcpy(&ncells, sec + cd.gran_dir_off + (uint64) h.ngranules * sizeof(uint32), sizeof(ncells));
 		if (!words_ascend(sec, cd.gran_dir_off, (uint64) h.ngranules + 1, ncells))
 			return "the first cells of the granules of a cube do not ascend from 0";
-		if (!sift_range_within(cd.cells_off, (uint64) ncells * sift_pag_wire_cell_size(&cd, h.version), len))
-			return "the cells of a cube of the pre-aggregates lie past their end";
-		if ((err = check_cube_leaves(p, &cd)) != NULL || (err = check_cells_keys(p, &h, &cd, sec, ncells)) != NULL ||
-			(err = check_cells_dist(p, &h, &cd, sec, len, ncells)) != NULL ||
-			(err = check_cells_sketches(p, &h, &cd, sec, len, ncells)) != NULL)
-			return err;
+		if (layout != SIFT_PAG_WIRE_COMPACT)
+		{
+			const uint32 wsize = sift_pag_layout_wire_cell_size(&cd, layout);
+			const uint32 hdr_size = narrow ? (uint32) sizeof(SiftPreaggGroupHdrV2) : (uint32) sizeof(SiftPreaggGroupHdr);
+
+			if (!sift_range_within(cd.cells_off, (uint64) ncells * wsize, len))
+				return "the cells of a cube of the pre-aggregates lie past their end";
+			if ((err = check_cube_leaves(p, &cd)) != NULL ||
+				(err = check_cells_keys(p, &h, &cd, sec + cd.cells_off, wsize, hdr_size, narrow, ncells)) != NULL ||
+				(err = check_cells_dist(p, &h, &cd, sec, len, sec + cd.cells_off, wsize, ncells)) != NULL ||
+				(err = check_cells_sketches(p, &h, &cd, sec, len, sec + cd.cells_off, wsize, ncells)) != NULL)
+				return err;
+		}
+		else
+		{
+			const uint32 csize = sift_pag_cell_size(&cd);
+			SiftPartBuf unpacked = {0};
+			uint32		total_cells = 0;
+
+			if (!sift_range_within(cd.cells_off, (uint64) ncells, len))
+				return "the cells of a cube of the pre-aggregates lie past their end";
+			if ((err = check_cube_leaves(p, &cd)) != NULL)
+				return err;
+			for (uint32 g = 0; g < h.ngranules; g++)
+			{
+				uint32		g0, g1, gc = 0;
+
+				memcpy(&g0, sec + cd.gran_dir_off + (uint64) g * sizeof(uint32), sizeof(g0));
+				memcpy(&g1, sec + cd.gran_dir_off + (uint64) (g + 1) * sizeof(uint32), sizeof(g1));
+				if (g0 == g1)
+					continue;
+				if (!sift_preagg_gran_unpack_into(&cd, sec + cd.cells_off + g0, g1 - g0, &unpacked, &gc))
+				{
+					sift_part_buf_free(&unpacked);
+					return "the cells of a cube of the pre-aggregates are corrupt";
+				}
+				total_cells += gc;
+			}
+			err = check_cells_keys(p, &h, &cd, (const uint8 *) unpacked.data, csize, sizeof(SiftPreaggGroupHdr), false, total_cells);
+			if (err == NULL)
+				err = check_cells_dist(p, &h, &cd, sec, len, (const uint8 *) unpacked.data, csize, total_cells);
+			if (err == NULL)
+				err = check_cells_sketches(p, &h, &cd, sec, len, (const uint8 *) unpacked.data, csize, total_cells);
+			sift_part_buf_free(&unpacked);
+			if (err != NULL)
+				return err;
+		}
 	}
 	return NULL;
 }

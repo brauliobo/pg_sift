@@ -18,25 +18,26 @@
 
 /* The cubes and the sets of distinct values the header names are inside the len bytes of the section */
 static void
-check_places(Relation rel, const SiftPart *part, const SiftPreaggSecHdr *hdr, uint64 len)
+check_places(Relation rel, const SiftPart *part, const SiftPreaggSecHdr *hdr, SiftPreaggWireLayout layout, uint64 len)
 {
-	if (hdr->magic != SIFT_PREAGG_MAGIC || !sift_preagg_version_ok(hdr->version))
+	if (hdr->magic != SIFT_PREAGG_MAGIC || layout == SIFT_PAG_WIRE_INVALID)
 		CORRUPT(rel, part, "its header");
 	if (hdr->ncubes < 1 || hdr->ncubes > SIFT_PREAGG_MAX_CUBES || hdr->cubes_off % sizeof(uint64) != 0 || hdr->cubes_off > len ||
-		(uint64) hdr->ncubes * sift_preagg_cube_desc_size(hdr->version) > len - hdr->cubes_off)
+		(uint64) hdr->ncubes * sift_preagg_layout_cube_desc_size(layout) > len - hdr->cubes_off)
 		CORRUPT(rel, part, "its cubes");
 	if (hdr->dist_off > len)
 		CORRUPT(rel, part, "its distinct values");
 }
 
 static void
-check_cubes(Relation rel, const SiftPart *part, uint16 tag, const SiftPreaggSecHdr *hdr, const SiftPreaggCubeDesc *cube, uint64 len, int nvirtual)
+check_cubes(Relation rel, const SiftPart *part, uint16 tag, const SiftPreaggSecHdr *hdr, SiftPreaggWireLayout layout,
+			const SiftPreaggCubeDesc *cube, uint64 len, int nvirtual)
 {
-	const bool	legacy = sift_preagg_version_is_legacy(hdr->version);
-	const uint8 max_dims = legacy ? SIFT_PREAGG_V2_MAX_DIMS : SIFT_PREAGG_MAX_DIMS;
-	const uint8 max_meas = legacy ? SIFT_PREAGG_V2_MAX_MEAS : SIFT_PREAGG_MAX_MEAS;
-	const uint8 max_dist = legacy ? SIFT_PREAGG_V2_MAX_DIST : SIFT_PREAGG_MAX_DIST;
-	const uint8 max_sketches = legacy ? SIFT_PREAGG_V2_MAX_SKETCHES : SIFT_PREAGG_MAX_SKETCHES;
+	const bool	narrow = layout == SIFT_PAG_WIRE_LEGACY_V2;
+	const uint8 max_dims = narrow ? SIFT_PREAGG_V2_MAX_DIMS : SIFT_PREAGG_MAX_DIMS;
+	const uint8 max_meas = narrow ? SIFT_PREAGG_V2_MAX_MEAS : SIFT_PREAGG_MAX_MEAS;
+	const uint8 max_dist = narrow ? SIFT_PREAGG_V2_MAX_DIST : SIFT_PREAGG_MAX_DIST;
+	const uint8 max_sketches = narrow ? SIFT_PREAGG_V2_MAX_SKETCHES : SIFT_PREAGG_MAX_SKETCHES;
 
 	if (hdr->magic != SIFT_PREAGG_MAGIC || !sift_preagg_version_ok(hdr->version) || hdr->ncubes < 1 || hdr->ncubes > SIFT_PREAGG_MAX_CUBES ||
 		(tag == SEC_PREAGG_ROLLUP ? hdr->ngranules < 1 : hdr->ngranules != part->hdr.ngranules))
@@ -99,18 +100,33 @@ sift_preagg_part_open_embedded(Relation rel, const SiftPart *part, uint16 tag, u
 	if (len < sizeof(pp->hdr) || !sift_range_within(off, len, sift_part_section_length(rel, part, sec)))
 		CORRUPT(rel, part, "its size");
 	preagg_read(rel, pp, 0, sizeof(pp->hdr), &pp->hdr);
-	check_places(rel, part, &pp->hdr, len);
+	if (pp->hdr.magic != SIFT_PREAGG_MAGIC || !sift_preagg_version_ok(pp->hdr.version) ||
+		pp->hdr.ncubes < 1 || pp->hdr.ncubes > SIFT_PREAGG_MAX_CUBES ||
+		pp->hdr.cubes_off % sizeof(uint64) != 0 || pp->hdr.cubes_off > len)
+		CORRUPT(rel, part, "its header");
 	if (sift_preagg_version_is_legacy(pp->hdr.version))
+	{
+		uint32		first_gdir = 0;
+
+		if (len - pp->hdr.cubes_off < 8)
+			CORRUPT(rel, part, "its cubes");
+		preagg_read(rel, pp, pp->hdr.cubes_off + 4, sizeof(first_gdir), &first_gdir);
+		pp->wire_layout = sift_preagg_wire_layout(&pp->hdr, first_gdir);
+	}
+	else
+		pp->wire_layout = SIFT_PAG_WIRE_COMPACT;
+	check_places(rel, part, &pp->hdr, pp->wire_layout, len);
+	if (pp->wire_layout == SIFT_PAG_WIRE_LEGACY_V2)
 	{
 		SiftPreaggCubeDescV2 raw[SIFT_PREAGG_MAX_CUBES];
 
 		preagg_read(rel, pp, pp->hdr.cubes_off, pp->hdr.ncubes * sizeof(SiftPreaggCubeDescV2), raw);
 		for (int k = 0; k < pp->hdr.ncubes; k++)
-			sift_preagg_cube_desc_unpack(pp->hdr.version, &raw[k], &pp->cube[k]);
+			sift_preagg_layout_cube_desc_unpack(pp->wire_layout, &raw[k], &pp->cube[k]);
 	}
 	else
 		preagg_read(rel, pp, pp->hdr.cubes_off, pp->hdr.ncubes * sizeof(SiftPreaggCubeDesc), pp->cube);
-	check_cubes(rel, part, tag, &pp->hdr, pp->cube, len, nvirtual);
+	check_cubes(rel, part, tag, &pp->hdr, pp->wire_layout, pp->cube, len, nvirtual);
 	for (int k = 0; k < pp->hdr.ncubes; k++)
 	{
 		const SiftPreaggCubeDesc *cd = &pp->cube[k];
@@ -141,12 +157,13 @@ sec_within(uint64 base, uint64 off, uint64 len, uint64 slen)
 }
 
 static void
-check_granule_dir(Relation rel, const SiftPart *part, const SiftPreaggCubeDesc *cd, uint16 version, const uint32 *dir, uint32 ng, uint64 len)
+check_granule_dir(Relation rel, const SiftPart *part, const SiftPreaggCubeDesc *cd, SiftPreaggWireLayout layout,
+				  const uint32 *dir, uint32 ng, uint64 len)
 {
 	if (dir[0] != 0)
 		CORRUPT(rel, part, "the start of a cube's cell directory");
 	for (uint32 g = 0; g < ng; g++)
-		if (!sift_pag_gran_wire_cells_ok(cd, version, dir, g, len))
+		if (!sift_pag_layout_gran_wire_ok(cd, layout, dir, g, len))
 			CORRUPT(rel, part, "the cells of a granule");
 }
 
@@ -159,15 +176,15 @@ preagg_gran_read_impl(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g
 {
 	const SiftPreaggCubeDesc *cd;
 	SiftPreaggRead *r;
-	const uint16 ver = pp->hdr.version;
-	const bool	legacy = sift_preagg_version_is_legacy(ver);
+	const SiftPreaggWireLayout layout = pp->wire_layout;
+	const bool	compact = layout == SIFT_PAG_WIRE_COMPACT;
 	uint32		wsize, csize;
 	uint64		from, to, wlen, mlen;
 
 	SIFT_INVARIANT(cube >= 0 && cube < pp->hdr.ncubes, "preagg cube %d of %d", cube, pp->hdr.ncubes);
 	cd = &pp->cube[cube];
 	r = &pp->read[cube];
-	wsize = sift_pag_wire_cell_size(cd, ver);
+	wsize = sift_pag_layout_wire_cell_size(cd, layout);
 	csize = sift_pag_cell_size(cd);
 	if (g >= pp->hdr.ngranules)
 		CORRUPT(rel, pp->part, "a granule number");
@@ -178,14 +195,13 @@ preagg_gran_read_impl(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g
 
 		r->dir = MemoryContextAlloc(GetMemoryChunkContext(pp->read), bytes);
 		preagg_read(rel, pp, cd->gran_dir_off, bytes, r->dir);
-		check_granule_dir(rel, pp->part, cd, ver, r->dir, pp->hdr.ngranules, pp->sec_len);
+		check_granule_dir(rel, pp->part, cd, layout, r->dir, pp->hdr.ngranules, pp->sec_len);
 	}
-	from = cd->cells_off + (uint64) r->dir[g] * wsize;
-	to = cd->cells_off + (uint64) r->dir[g + 1] * wsize;
+	sift_pag_layout_gran_wire_range(cd, layout, r->dir, g, &from, &to);
 	wlen = to - from;
-	out->ncells = r->dir[g + 1] - r->dir[g];
+	out->ncells = !compact ? r->dir[g + 1] - r->dir[g] : 0;
 	mlen = (uint64) out->ncells * csize;
-	if (!AllocSizeIsValid(wlen) || !AllocSizeIsValid(mlen))
+	if (!AllocSizeIsValid(wlen) || (!compact && !AllocSizeIsValid(mlen)))
 		CORRUPT(rel, pp->part, "the cells of a granule");
 	SIFT_PREAGG_RSTAT(gran_reads);
 	if (wlen == 0)
@@ -198,37 +214,18 @@ preagg_gran_read_impl(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g
 	}
 	if (wlen > PREAGG_SPAN_BYTES)
 	{
-		if (!borrow || legacy)
+		char	   *raw = palloc(wlen);
+
+		preagg_read(rel, pp, from, wlen, raw);
+		SIFT_PREAGG_RSTAT(cell_allocs);
+		if (!compact)
 		{
 			out->cells = palloc(mlen);
-			SIFT_PREAGG_RSTAT(cell_allocs);
-			if (legacy)
-			{
-				char	   *raw = palloc(wlen);
-
-				preagg_read(rel, pp, from, wlen, raw);
-				sift_preagg_cells_unpack(cd, ver, raw, out->cells, out->ncells);
-				pfree(raw);
-			}
-			else
-				preagg_read(rel, pp, from, wlen, out->cells);
-			return;
+			sift_preagg_layout_cells_unpack(cd, layout, raw, out->cells, out->ncells);
 		}
-		if (r->span == NULL || r->span->refs > 1 || r->span->cap < wlen)
-		{
-			sift_preagg_span_unref(r->span);
-			r->span = MemoryContextAlloc(GetMemoryChunkContext(pp->read), offsetof(SiftPreaggSpan, data) + wlen);
-			r->span->refs = 1;
-			r->span->cap = wlen;
-			SIFT_PREAGG_RSTAT(cell_allocs);
-		}
-		preagg_read(rel, pp, from, wlen, r->span->data);
-		r->from = from;
-		r->to = to;
-		out->cells = r->span->data;
-		out->span = r->span;
-		out->borrowed = true;
-		SIFT_PREAGG_RSTAT(cell_borrows);
+		else if (!sift_preagg_gran_unpack(cd, raw, wlen, &out->cells, &out->ncells))
+			CORRUPT(rel, pp->part, "the cells of a granule");
+		pfree(raw);
 		return;
 	}
 	if (from < r->from || to > r->to || r->span == NULL)
@@ -244,7 +241,7 @@ preagg_gran_read_impl(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g
 		}
 		for (uint32 j = g + 2; j <= pp->hdr.ngranules; j++)
 		{
-			uint64		next = cd->cells_off + (uint64) r->dir[j] * wsize;
+			uint64		next = cd->cells_off + (!compact ? (uint64) r->dir[j] * wsize : (uint64) r->dir[j]);
 
 			if (next < end || next - from > PREAGG_SPAN_BYTES || next > pp->sec_len)
 				break;
@@ -254,17 +251,14 @@ preagg_gran_read_impl(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g
 		r->from = from;
 		r->to = end;
 	}
-	if (borrow && !legacy)
-	{
-		out->cells = r->span->data + from - r->from;
-		out->span = r->span;
-		out->borrowed = true;
-		SIFT_PREAGG_RSTAT(cell_borrows);
-		return;
-	}
-	out->cells = palloc(mlen);
 	SIFT_PREAGG_RSTAT(cell_allocs);
-	sift_preagg_cells_unpack(cd, ver, r->span->data + from - r->from, out->cells, out->ncells);
+	if (!compact)
+	{
+		out->cells = palloc(mlen);
+		sift_preagg_layout_cells_unpack(cd, layout, r->span->data + from - r->from, out->cells, out->ncells);
+	}
+	else if (!sift_preagg_gran_unpack(cd, r->span->data + from - r->from, wlen, &out->cells, &out->ncells))
+		CORRUPT(rel, pp->part, "the cells of a granule");
 }
 
 void
@@ -404,28 +398,104 @@ sift_preagg_distinct_unpack(const SiftPreaggDistRef *ref, const uint8 *bytes, in
 						   uint8 *mult, uint32 cap)
 {
 	const uint8 mode = ref->mode & SIFT_PDIST_MODE_MASK;
-	const uint8 *counts;
+	const uint8 *counts = NULL;
 	SiftSpan span = sift_span_make(bytes, ref->len);
 	SiftSpan value;
-	uint16 n;
+	uint32 n = 0;
+	bool all_one = false;
+	bool use_fixed = (mode == SIFT_PDIST_I64_FIXED);
 	int64 last = 0;
 
-	if (!sift_span_try_take(&span, sizeof(n), &value))
-		return UINT32_MAX;
-	memcpy(&n, value.ptr, sizeof(n));
-	if (n <= SIFT_PAG_DIST_LIST_MAX || n > SIFT_PAG_DIST_PACKED_MAX ||
-		span.len < sizeof(int64) + (n + 3) / 4)
-		return UINT32_MAX;
-	span.len -= (n + 3) / 4;
-	counts = span.ptr + span.len;
+	if (mode == SIFT_PDIST_INLINE_I64)
+	{
+		if (ref->len != 0 || ref->count == 0 || ref->count > 3)
+			return UINT32_MAX;
+		if (cap > 0)
+		{
+			if (values != NULL)
+				values[0] = (int32) ref->off;
+			if (mult != NULL)
+				mult[0] = ref->count;
+		}
+		return 1;
+	}
+	if (mode == SIFT_PDIST_I64_LIST)
+	{
+		const uint32 mb = (ref->count + 3) / 4;
+
+		if (ref->count == 0 || ref->count > SIFT_PAG_DIST_LIST_MAX ||
+			(uint64) ref->count * sizeof(int64) + mb > ref->len)
+			return UINT32_MAX;
+		for (uint32 i = 0; i < ref->count; i++)
+		{
+			const uint8 c = (bytes[ref->count * sizeof(int64) + (i >> 2)] >> ((i & 3) * 2)) & 3;
+
+			if (i < cap)
+			{
+				if (values != NULL)
+					memcpy(&values[i], bytes + i * sizeof(int64), sizeof(int64));
+				if (mult != NULL)
+					mult[i] = c;
+			}
+		}
+		return Min((uint32) ref->count, cap + 1);
+	}
+	if (mode == SIFT_PDIST_I64_DELTA_C)
+	{
+		uint8		hdr;
+		uint32		nmult;
+
+		if (!sift_span_try_read_u8(&span, &hdr))
+			return UINT32_MAX;
+		all_one = (hdr & SIFT_PDIST_C_ALL_ONE) != 0;
+		use_fixed = (hdr & SIFT_PDIST_C_FIXED) != 0;
+		n = hdr >> 2;
+		if (n == 0 && !sift_span_try_read_varint32(&span, &n))
+			return UINT32_MAX;
+		if (n == 0 || n > SIFT_PAG_DIST_PACKED_MAX || (ref->count != 0 && n <= 255 && n != ref->count))
+			return UINT32_MAX;
+		nmult = all_one ? 0 : (n + 3) / 4;
+		if (span.len < nmult)
+			return UINT32_MAX;
+		span.len -= nmult;
+		counts = span.ptr + span.len;
+	}
+	else
+	{
+		uint16		n16;
+
+		if (!sift_span_try_take(&span, sizeof(n16), &value))
+			return UINT32_MAX;
+		memcpy(&n16, value.ptr, sizeof(n16));
+		n = n16;
+		if (n <= SIFT_PAG_DIST_LIST_MAX || n > SIFT_PAG_DIST_PACKED_MAX ||
+			span.len < sizeof(int64) + (n + 3) / 4)
+			return UINT32_MAX;
+		span.len -= (n + 3) / 4;
+		counts = span.ptr + span.len;
+	}
 	for (uint32 i = 0; i < n; i++)
 	{
-		const uint8 count = (counts[i >> 2] >> ((i & 3) * 2)) & 3;
+		const uint8 count = all_one ? 1 : ((counts[i >> 2] >> ((i & 3) * 2)) & 3);
 		int64 v;
 
-		if (i != 0 && mode == SIFT_PDIST_I64_DELTA)
+		if (use_fixed)
 		{
-			uint64 delta;
+			if (!sift_span_try_take(&span, sizeof(v), &value))
+				return UINT32_MAX;
+			memcpy(&v, value.ptr, sizeof(v));
+		}
+		else if (i == 0 && mode == SIFT_PDIST_I64_DELTA_C)
+		{
+			uint64		z;
+
+			if (!sift_span_try_read_varint(&span, &z))
+				return UINT32_MAX;
+			v = sift_unzigzag(z);
+		}
+		else if (i != 0)
+		{
+			uint64		delta;
 
 			if (!sift_span_try_read_varint(&span, &delta))
 				return UINT32_MAX;
@@ -448,7 +518,7 @@ sift_preagg_distinct_unpack(const SiftPreaggDistRef *ref, const uint8 *bytes, in
 				mult[i] = count;
 		}
 	}
-	return span.len != 0 ? UINT32_MAX : Min((uint32) n, cap + 1);
+	return span.len != 0 ? UINT32_MAX : Min(n, cap + 1);
 }
 
 uint32
@@ -488,8 +558,19 @@ sift_preagg_dist_decode(const SiftPreaggDistRef *ref, const uint8 *bytes, int64 
 				}
 				break;
 			}
+		case SIFT_PDIST_INLINE_I64:
+			if (cap == 0)
+				return 1;
+			out[0] = (int32) ref->off;
+			return 1;
+		case SIFT_PDIST_INLINE_U32:
+			if (cap == 0)
+				return 1;
+			out[0] = (int64) ref->off;
+			return 1;
 		case SIFT_PDIST_I64_DELTA:
 		case SIFT_PDIST_I64_FIXED:
+		case SIFT_PDIST_I64_DELTA_C:
 			return sift_preagg_distinct_unpack(ref, bytes, out, NULL, cap);
 		case SIFT_PDIST_DICT_BM:
 			for (uint32 i = 0; i < ref->len; i++)
@@ -549,26 +630,34 @@ sift_preagg_copy_sketches(const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *grou
 
 /* The cells of granule g of a cube with the sets of distinct values they name, appended to cells and dist: the bytes they take in the section */
 static uint64
-copy_cells(Relation rel, const SiftPart *part, const char *sec, uint64 slen, const SiftPreaggCubeDesc *cd, const uint32 *pf, uint32 g, SiftPartBuf *cells, SiftPartBuf *dist)
+copy_cells(Relation rel, const SiftPart *part, const char *sec, uint64 slen, SiftPreaggWireLayout layout,
+		   const SiftPreaggCubeDesc *cd, const uint32 *pf, uint32 g, SiftPartBuf *cells, SiftPartBuf *dist)
 {
 	const SiftPreaggSecHdr *hdr = (const SiftPreaggSecHdr *) sec;
-	const uint32 wsize = sift_pag_wire_cell_size(cd, hdr->version);
+	const uint32 wsize = sift_pag_layout_wire_cell_size(cd, layout);
 	const uint32 size = sift_pag_cell_size(cd);
 	const uint32 nd = sift_pag_cell_ndist(cd);
 	const uint64 before = cells->len + dist->len;
+	const uint64 cbase = cells->len;
+	uint32		ncells = 0;
 
-	if (!sift_pag_gran_wire_cells_ok(cd, hdr->version, pf, g, slen))
+	if (!sift_pag_layout_gran_wire_ok(cd, layout, pf, g, slen))
 		CORRUPT(rel, part, "the cells of a granule");
-	for (uint32 i = pf[g]; i < pf[g + 1]; i++)
+	if (layout != SIFT_PAG_WIRE_COMPACT)
 	{
-		const uint64 off_cell = cells->len;
-		SiftPreaggGroupHdr *group;
+		ncells = pf[g + 1] - pf[g];
+		sift_part_buf_reserve(cells, cbase + (uint64) ncells * size);
+		sift_preagg_layout_cells_unpack(cd, layout, sec + cd->cells_off + (uint64) pf[g] * wsize,
+										cells->data + cbase, ncells);
+		cells->len = cbase + (uint64) ncells * size;
+	}
+	else if (!sift_preagg_gran_unpack_into(cd, sec + cd->cells_off + pf[g], pf[g + 1] - pf[g], cells, &ncells))
+		CORRUPT(rel, part, "the cells of a granule");
+	for (uint32 i = 0; i < ncells; i++)
+	{
+		SiftPreaggGroupHdr *group = (SiftPreaggGroupHdr *) (cells->data + cbase + (uint64) i * size);
 		SiftPreaggDistRef *ref;
 
-		sift_part_buf_reserve(cells, off_cell + size);
-		group = (SiftPreaggGroupHdr *) (cells->data + off_cell);
-		sift_preagg_cell_unpack(cd, hdr->version, sec + cd->cells_off + (uint64) i * wsize, group);
-		cells->len = off_cell + size;
 		if (!sift_preagg_copy_sketches(cd, group, sec, slen, dist))
 			CORRUPT(rel, part, "a sketch of a preagg cell");
 		ref = (SiftPreaggDistRef *) sift_pag_dist(cd, group, 0);
@@ -576,11 +665,12 @@ copy_cells(Relation rel, const SiftPart *part, const char *sec, uint64 slen, con
 		{
 			const uint32 off = ref[d].off;
 
-			if (ref[d].len > 0 && (hdr->dist_off == 0 || !sec_within(hdr->dist_off, off, ref[d].len, slen)))
+			if (ref[d].len == 0)
+				continue;
+			if (hdr->dist_off == 0 || !sec_within(hdr->dist_off, off, ref[d].len, slen))
 				CORRUPT(rel, part, "a set of distinct values");
 			ref[d].off = (uint32) dist->len;
-			if (ref[d].len > 0)
-				sift_part_buf_append(dist, sec + hdr->dist_off + off, ref[d].len);
+			sift_part_buf_append(dist, sec + hdr->dist_off + off, ref[d].len);
 		}
 	}
 	return cells->len + dist->len - before;
@@ -609,7 +699,7 @@ sift_preagg_v2_copy_granule(SiftPreaggBuild *b, Relation rel, const SiftPreaggPa
 
 		SIFT_INVARIANT(csize == sift_pag_cell_size(&b->plan.cube[k]), "the rebuilt preaggregate keeps its cube cell size");
 		b->first[k][to] = b->ncells[k];
-		bytes = copy_cells(rel, src->part, sec, src->sec_len, cd, dir, from, &b->cells[k], &b->dist);
+		bytes = copy_cells(rel, src->part, sec, src->sec_len, src->wire_layout, cd, dir, from, &b->cells[k], &b->dist);
 		ncells = b->cells[k].len / csize;
 		fits = sift_preagg_v2_cells_fit(b->plan.ncubes, b->plan.cube, b->ng, b->cells, &b->dist, ncells) &&
 			(exempt ? sift_preagg_v2_exempt_fits(b->budget, bytes) : sift_preagg_v2_fits(b->budget, elements, bytes));
@@ -685,15 +775,17 @@ sift_preagg_v2_join(Relation rel, SiftPart *const *src, int n, SiftGranuleDesc *
 		char	   *sec = sift_part_read_section(rel, src[i], SEC_PREAGG, &slen);
 		const SiftPreaggSecHdr *hdr = (const SiftPreaggSecHdr *) sec;
 		SiftPreaggCubeDesc cd[SIFT_PREAGG_MAX_CUBES];
+		SiftPreaggWireLayout layout;
 		uint32		cd_size;
 
 		if (sec == NULL || slen < sizeof(*hdr))
 			CORRUPT(rel, src[i], "its size");
-		check_places(rel, src[i], hdr, slen);
-		cd_size = sift_preagg_cube_desc_size(hdr->version);
+		layout = sift_preagg_wire_layout_buf(sec, slen);
+		check_places(rel, src[i], hdr, layout, slen);
+		cd_size = sift_preagg_layout_cube_desc_size(layout);
 		for (int k = 0; k < hdr->ncubes; k++)
-			sift_preagg_cube_desc_unpack(hdr->version, sec + hdr->cubes_off + (uint64) k * cd_size, &cd[k]);
-		check_cubes(rel, src[i], SEC_PREAGG, hdr, cd, slen, 0);
+			sift_preagg_layout_cube_desc_unpack(layout, sec + hdr->cubes_off + (uint64) k * cd_size, &cd[k]);
+		check_cubes(rel, src[i], SEC_PREAGG, hdr, layout, cd, slen, 0);
 		if (i == 0)
 		{
 			h0 = *hdr;
@@ -722,7 +814,7 @@ sift_preagg_v2_join(Relation rel, SiftPart *const *src, int n, SiftGranuleDesc *
 				pfree(sec);
 				goto done;
 			}
-			check_granule_dir(rel, src[i], &cd[k], hdr->version, pf, hdr->ngranules, slen);
+			check_granule_dir(rel, src[i], &cd[k], layout, pf, hdr->ngranules, slen);
 			cube[k].flags |= cd[k].flags;
 		}
 		for (uint32 g = 0; g < hdr->ngranules; g++)
@@ -741,8 +833,8 @@ sift_preagg_v2_join(Relation rel, SiftPart *const *src, int n, SiftGranuleDesc *
 				first[k][goff + g] = (uint32) (at / csize);
 				if (pf[g] == pf[g + 1])
 					continue;
-				bytes = copy_cells(rel, src[i], sec, slen, &cd[k], pf, g, &cells[k], &dist);
-				if (!sift_preagg_v2_cells_fit(h0.ncubes, cube, ng, cells, &dist, at / csize + (pf[g + 1] - pf[g])) ||
+				bytes = copy_cells(rel, src[i], sec, slen, layout, &cd[k], pf, g, &cells[k], &dist);
+				if (!sift_preagg_v2_cells_fit(h0.ncubes, cube, ng, cells, &dist, cells[k].len / csize) ||
 					(i > 0 && !(exempt ? sift_preagg_v2_exempt_fits(&budget, bytes)
 								: sift_preagg_v2_fits(&budget, elements, bytes))))
 				{

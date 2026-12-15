@@ -181,6 +181,7 @@ TESTING_REGRESS += col/f2/rc9_dir_ab_payload_ledger
 TESTING_REGRESS += col/f2/rc9_dir_c_compact_subrange
 TESTING_REGRESS += col/f2/rc9_dir_def_health_scope_lookup
 TESTING_REGRESS += col/f2/rc9_dir_g_par_inc_refresh
+TESTING_REGRESS += col/f2/rc9_st_s3_compact_pag2
 TESTING_REGRESS += col/f2/rc9_st_s4_grouping_sets
 TESTING_REGRESS += col/f2/relcache_scan_delta
 TESTING_REGRESS += col/f2/relcache_uaf_closure

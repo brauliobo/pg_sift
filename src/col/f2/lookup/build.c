@@ -11,6 +11,7 @@
 #include "col/f2/lookup/deps.h"
 #include "col/f2/preagg/elem.h"
 #include "col/f2/preagg/image.h"
+#include "col/f2/preagg/v2_int.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
 
@@ -859,20 +860,19 @@ cell_cmp(const void *a, const void *b)
 }
 
 static void
-virtualize(SiftDerivedListBuild *b, SiftPreaggSecHdr *pa, uint64 len, uint32 **rank)
+virtualize(SiftDerivedListBuild *b, uint32 ng, uint32 **rank)
 {
-	SiftPreaggCubeDesc *cubes = (SiftPreaggCubeDesc *) ((char *) pa + pa->cubes_off);
+	SiftPreaggBuild *pa = b->pa;
 
-	for (int c = 0; c < pa->ncubes; c++)
+	sift_preagg_v2_grow(pa, ng);
+	for (int c = 0; c < pa->plan.ncubes; c++)
 	{
-		SiftPreaggCubeDesc *cd = &cubes[c];
-		const uint32 *dir = (const uint32 *) ((char *) pa + cd->gran_dir_off);
+		SiftPreaggCubeDesc *cd = &pa->plan.cube[c];
+		const uint32 *dir = pa->first[c];
 		uint32		cell = sift_pag_cell_size(cd);
-		char	   *cells = (char *) pa + cd->cells_off;
+		char	   *cells = pa->cells[c].data;
 
 		SIFT_INVARIANT(dir[0] == 0, "lookup granule directory begins at zero");
-		for (uint32 g = 0; g < pa->ngranules; g++)
-			SIFT_INVARIANT(sift_pag_gran_cells_ok(cd, dir, g, len), "lookup granule %u has an invalid cell range", g);
 		for (int d = 0; d < cd->ndims; d++)
 		{
 			int			i = cd->dim_leaf[d] - b->ncols;
@@ -880,7 +880,7 @@ virtualize(SiftDerivedListBuild *b, SiftPreaggSecHdr *pa, uint64 len, uint32 **r
 			if (i < 0)
 				continue;
 			cd->dim_leaf[d] = SIFT_DERIVED_LEAF(i);
-			for (uint32 k = 0; k < dir[pa->ngranules]; k++)
+			for (uint32 k = 0; k < dir[ng]; k++)
 			{
 				SiftPreaggGroupHdr *gh = (SiftPreaggGroupHdr *) (cells + (uint64) k * cell);
 
@@ -892,7 +892,7 @@ virtualize(SiftDerivedListBuild *b, SiftPreaggSecHdr *pa, uint64 len, uint32 **r
 				}
 			}
 		}
-		for (uint32 g = 0; g < pa->ngranules; g++)
+		for (uint32 g = 0; g < ng; g++)
 		{
 			/* check-complexity: allow qsort-in-loop: each granule is a separate run of at most 8192 cells */
 			qsort(cells + (uint64) dir[g] * cell, dir[g + 1] - dir[g], cell, cell_cmp);
@@ -936,28 +936,28 @@ sift_derived_list_finish(SiftDerivedListBuild *b, uint32 ng, const SiftDictEnc *
 	{
 		SiftDerivedListHdr *h = &b->h;
 		uint32	   *rank[2];
-		uint64		pa_len;
-		void	   *pa = sift_preagg_v2_finish_ng(b->pa, ng, &pa_len);
+		uint64		pa_len = 0;
+		void	   *pa;
+		const bool	emit_deps_v2 = deps_sec != NULL && (b->refs.len != 0 || b->dependent != NULL);
 
+		sift_part_buf_append(&out, h, sizeof(*h));
+		if (b->cache->r.where)
+		{
+			h->where_str_off = out.len;
+			h->where_str_len = strlen(b->cache->r.where);
+			sift_part_buf_append(&out, b->cache->r.where, h->where_str_len);
+		}
+		for (int i = 0; i < h->n_out; i++)
+		{
+			sift_part_buf_pad8(&out);
+			h->dict_off[i] = out.len;
+			rank[i] = put_dict(&b->dict_entries[i], &out);
+			h->dict_len[i] = out.len - h->dict_off[i];
+		}
+		virtualize(b, ng, rank);
+		pa = sift_preagg_v2_finish_ng(b->pa, ng, &pa_len);
 		if (pa)
 		{
-			const bool	emit_deps_v2 = deps_sec != NULL && (b->refs.len != 0 || b->dependent != NULL);
-
-			sift_part_buf_append(&out, h, sizeof(*h));
-			if (b->cache->r.where)
-			{
-				h->where_str_off = out.len;
-				h->where_str_len = strlen(b->cache->r.where);
-				sift_part_buf_append(&out, b->cache->r.where, h->where_str_len);
-			}
-			for (int i = 0; i < h->n_out; i++)
-			{
-				sift_part_buf_pad8(&out);
-				h->dict_off[i] = out.len;
-				rank[i] = put_dict(&b->dict_entries[i], &out);
-				h->dict_len[i] = out.len - h->dict_off[i];
-			}
-			virtualize(b, pa, pa_len, rank);
 			sift_part_buf_pad8(&out);
 			if (emit_deps_v2)
 			{

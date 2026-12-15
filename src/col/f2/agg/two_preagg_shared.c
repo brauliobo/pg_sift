@@ -61,8 +61,12 @@ two_preagg_dist_capacity(const SiftPreaggDistRef *ref)
 			return ref->len / sizeof(uint32);
 		case SIFT_PDIST_I64_LIST:
 			return ref->count;
+		case SIFT_PDIST_INLINE_I64:
+		case SIFT_PDIST_INLINE_U32:
+			return 1;
 		case SIFT_PDIST_I64_DELTA:
-			return Min(ref->len, SIFT_PAG_DIST_PACKED_MAX);
+		case SIFT_PDIST_I64_DELTA_C:
+			return ref->count != 0 ? ref->count : Min(ref->len, SIFT_PAG_DIST_PACKED_MAX);
 		case SIFT_PDIST_I64_FIXED:
 			return Min(ref->len / sizeof(int64), SIFT_PAG_DIST_PACKED_MAX);
 		case SIFT_PDIST_DICT_BM:
@@ -621,10 +625,12 @@ two_preagg_shared_dist_get(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd, cons
 			used += ref->len;
 		}
 	}
-	if (used == 0 || hi - lo > Min(budget, Max(used * 4, (uint64) BLCKSZ)) || !AllocSizeIsValid(hi - lo) ||
+	if ((used == 0 && nvalues == 0) ||
+		(used > 0 && (hi - lo > Min(budget, Max(used * 4, (uint64) BLCKSZ)) || !AllocSizeIsValid(hi - lo))) ||
 		!AllocSizeIsValid(Max(nvalues, 1) * sizeof(int64)))
 		return NULL;
-	bytes = sift_preagg_dist_span_read(gran->rel, gran->pp, lo, hi - lo);
+	if (used > 0)
+		bytes = sift_preagg_dist_span_read(gran->rel, gran->pp, lo, hi - lo);
 	old = MemoryContextSwitchTo(sh->span_cx);
 	sd = palloc_object(TwoSharedDist);
 	sd->refs = 1;

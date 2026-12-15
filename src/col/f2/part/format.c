@@ -561,14 +561,19 @@ sift_part_write(Relation rel, const SiftPartIn *input)
 		pfree(in);
 		return (SiftPartDesc) {.header_blk = InvalidBlockNumber};
 	}
-	if (rel != NULL && (lineage || (fmt21_flags & (SIFT_PART_F21_WIDE | SIFT_PART_F21_DYN_JSONB | SIFT_PART_F21_SEC_COMP))) &&
-		RelationGetNumberOfBlocks(rel) > 0 && sift_meta_is_f2(rel))
+	if (rel != NULL && RelationGetNumberOfBlocks(rel) > 0 && sift_meta_is_f2(rel))
 	{
+		bool		has_pag2 = false;
 		uint64		add_bits = ((fmt21_flags & SIFT_PART_F21_WIDE) ? SIFT_F21_WIDE_PARTS : 0) |
 			((fmt21_flags & SIFT_PART_F21_DYN_JSONB) ? SIFT_F21_DYN_JSONB : 0) |
 			((fmt21_flags & SIFT_PART_F21_SEC_COMP) ? SIFT_F21_SEC_COMP : 0) | (lineage ? SIFT_F21_GRANULE_SOURCES : 0);
 
-		if ((sift_col_meta_read(rel).common.compat_flags & add_bits) != add_bits)
+		for (int i = 0; i < nsec; i++)
+			if (secs[i].tag == SEC_PREAGG || secs[i].tag == SEC_PREAGG_ROLLUP || secs[i].tag == SEC_DERIVED_LIST)
+				has_pag2 = true;
+		if (has_pag2)
+			add_bits |= SIFT_F24_PAG2_COMPACT;
+		if (add_bits != 0 && (sift_col_meta_read(rel).common.compat_flags & add_bits) != add_bits)
 			sift_col_meta_upgrade_minor(rel, SIFT_F2_FMT_2_1, add_bits);
 	}
 

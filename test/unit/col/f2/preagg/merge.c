@@ -123,6 +123,7 @@ check_gran(const SiftPreaggPart *pp, uint32 g, uint32 copies)
 	const SiftPreaggDistRef *ref;
 	uint8 *bytes;
 	int64 decoded[2];
+	uint8 mult[2];
 
 	sift_preagg_gran_read(NULL, pp, 0, g, &gran);
 	SIFT_CHECK(gran.ncells == 2);
@@ -136,8 +137,8 @@ check_gran(const SiftPreaggPart *pp, uint32 g, uint32 copies)
 	SIFT_CHECK(bins->n[0] == copies && bins->n[2] == copies && bins->n[4] == copies);
 	ref = sift_pag_bin_dist(cd, group, 0, 2);
 	bytes = sift_preagg_gran_dist_read(NULL, &gran, ref);
-	SIFT_CHECK(sift_preagg_dist_decode(ref, bytes, decoded, lengthof(decoded)) == 1 && decoded[0] == 1);
-	SIFT_CHECK((bytes[sizeof(int64)] & 3) == copies);
+	SIFT_CHECK(sift_preagg_distinct_unpack(ref, bytes, decoded, mult, lengthof(decoded)) == 1 &&
+			   decoded[0] == 1 && mult[0] == copies);
 	SIFT_CHECK(find_group(cd, &gran, 1)->row_count == copies);
 }
 
@@ -361,7 +362,8 @@ check_distinct_overflow(void)
 		SIFT_CHECK(m->count_nonnull == 66 && m->u.i.sum_lo == 66 * i);
 		SIFT_CHECK(sift_pag_bins(cd, row)->n[i] == 66);
 		SIFT_CHECK(sift_pag_bin_dist(cd, row, 0, i)->mode == SIFT_PDIST_OVERFLOW);
-		SIFT_CHECK(sift_pag_bin_dist(cd, row, 1, i)->mode == SIFT_PDIST_I64_LIST);
+		SIFT_CHECK(sift_pag_bin_dist(cd, row, 1, i)->mode == SIFT_PDIST_INLINE_I64 ||
+				   sift_pag_bin_dist(cd, row, 1, i)->mode == SIFT_PDIST_I64_DELTA_C);
 	}
 }
 
@@ -658,6 +660,8 @@ main(void)
 		uint64 len;
 
 		section_reads = 0;
+		for (int p = 0; p < 2; p++)
+			input[p].part = sift_preagg_part_open(NULL, &src[p].part);
 		dst.bytes = sift_preagg_merge_parts(input, 2, modes[i], &(SiftPreaggMergeDicts) {.base = dicts,.ncols = lengthof(dicts)}, &len);
 		SIFT_CHECK(dst.bytes != NULL && len > 0);
 		SIFT_CHECK(section_reads > 0);

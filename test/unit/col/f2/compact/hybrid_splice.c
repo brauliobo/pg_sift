@@ -305,8 +305,18 @@ test_preagg_budget(void)
 	f.hx.pa_plan.exempt = 1;
 	out = sift_hybrid_splice_preagg(&f.hx, f.grans, 2, dir, &len);
 	h = out;
-	first = (const uint32 *) ((const char *) out + ((const SiftPreaggCubeDesc *) ((const char *) out + h->cubes_off))->gran_dir_off);
-	SIFT_CHECKF(first[1] == 40 && first[2] == 80 && !(dir[0].flags & SIFT_GDESC_PREAGG_SKIP), "a declared cube keeps its cells (%u, %u)", first[1], first[2]);
+	{
+		const SiftPreaggCubeDesc *cd = (const SiftPreaggCubeDesc *) ((const char *) out + h->cubes_off);
+		void	   *c0 = NULL, *c1 = NULL;
+		uint32		n0 = 0, n1 = 0;
+
+		first = (const uint32 *) ((const char *) out + cd->gran_dir_off);
+		SIFT_CHECK(sift_preagg_gran_unpack(cd, (const char *) out + cd->cells_off + first[0], first[1] - first[0], &c0, &n0));
+		SIFT_CHECK(sift_preagg_gran_unpack(cd, (const char *) out + cd->cells_off + first[1], first[2] - first[1], &c1, &n1));
+		SIFT_CHECKF(n0 == 40 && n1 == 40 && !(dir[0].flags & SIFT_GDESC_PREAGG_SKIP), "a declared cube keeps its cells (%u, %u)", n0, n1);
+		pfree(c0);
+		pfree(c1);
+	}
 
 	/* past preagg_off_max even a declared cube's cells are rolled back: the granule directory would start past the ceiling */
 	dir[0].flags = dir[1].flags = 0;
@@ -450,14 +460,21 @@ test_hll_dict_plan(void)
 	sec = sift_preagg_v2_finish(build, &len);
 	hdr = sec;
 	cube = (const SiftPreaggCubeDesc *) ((const char *) sec + hdr->cubes_off);
-	ref = sift_pag_sketch(cube, sift_pag_group(cube, (const char *) sec + cube->cells_off, 0), 0);
+	{
+		const uint32 *pf = (const uint32 *) ((const char *) sec + cube->gran_dir_off);
+		void	   *cells = NULL;
+		uint32		nc = 0;
 
-	sift_hll_init(&direct, CurrentMemoryContext);
-	initStringInfo(&wire);
-	sift_hll_add(&direct, sift_hll_hash_bytes("a", 1));
-	sift_hll_add(&direct, sift_hll_hash_bytes("b", 1));
-	SIFT_CHECK(sift_hll_encode(&direct, &wire));
-	SIFT_CHECK(ref->len == wire.len && memcmp((const char *) sec + hdr->dist_off + ref->off, wire.data, ref->len) == 0);
+		SIFT_CHECK(sift_preagg_gran_unpack(cube, (const char *) sec + cube->cells_off + pf[0], pf[1] - pf[0], &cells, &nc) && nc == 1);
+		ref = sift_pag_sketch(cube, sift_pag_group(cube, cells, 0), 0);
+		sift_hll_init(&direct, CurrentMemoryContext);
+		initStringInfo(&wire);
+		sift_hll_add(&direct, sift_hll_hash_bytes("a", 1));
+		sift_hll_add(&direct, sift_hll_hash_bytes("b", 1));
+		SIFT_CHECK(sift_hll_encode(&direct, &wire));
+		SIFT_CHECK(ref->len == wire.len && memcmp((const char *) sec + hdr->dist_off + ref->off, wire.data, ref->len) == 0);
+		pfree(cells);
+	}
 	pgshim_reset();
 }
 

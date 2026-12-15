@@ -297,10 +297,20 @@ test_p0_1_shrink_preagg_overflow(void)
 	SIFT_CHECK(hdr->magic == SIFT_PREAGG_MAGIC && hdr->ngranules == 20 && hdr->ncubes == 1);
 	cd = (const SiftPreaggCubeDesc *) ((const char *) sec + hdr->cubes_off);
 	first = (const uint32 *) ((const char *) sec + cd[0].gran_dir_off);
-	ncells = first[4];
+	ncells = 0;
+	for (uint32 g = 0; g < 4; g++)
+	{
+		void	   *cells = NULL;
+		uint32		gc = 0;
+
+		SIFT_CHECK(sift_preagg_gran_unpack(&cd[0], (const char *) sec + cd[0].cells_off + first[g], first[g + 1] - first[g], &cells, &gc));
+		ncells += gc;
+		if (cells != NULL)
+			pfree(cells);
+	}
 	SIFT_CHECKF(ncells == 12, "expected 12 cells across 4 granules, got %u", ncells);
 	for (uint32 g = 4; g <= 20; g++)
-		SIFT_CHECKF(first[g] == ncells, "padded first[%u] = %u != %u (heap over-read into cells)", g, first[g], ncells);
+		SIFT_CHECKF(first[g] == first[4], "padded first[%u] = %u != %u (heap over-read into cells)", g, first[g], first[4]);
 	pfree(sec);
 
 	/* Also verify sift_preagg_v2_grow() retains 100% granule coverage past initial pa_cap */
@@ -316,9 +326,19 @@ test_p0_1_shrink_preagg_overflow(void)
 	SIFT_CHECK(hdr->magic == SIFT_PREAGG_MAGIC && hdr->ngranules == 12 && hdr->ncubes == 1);
 	cd = (const SiftPreaggCubeDesc *) ((const char *) sec + hdr->cubes_off);
 	first = (const uint32 *) ((const char *) sec + cd[0].gran_dir_off);
-	SIFT_CHECKF(first[12] == 36, "expected 36 cells across 12 grown granules, got %u", first[12]);
+	ncells = 0;
 	for (uint32 g = 0; g < 12; g++)
-		SIFT_CHECKF(first[g + 1] - first[g] == 3, "granule %u missing preagg cells after grow", g);
+	{
+		void	   *cells = NULL;
+		uint32		gc = 0;
+
+		SIFT_CHECK(sift_preagg_gran_unpack(&cd[0], (const char *) sec + cd[0].cells_off + first[g], first[g + 1] - first[g], &cells, &gc));
+		SIFT_CHECKF(gc == 3, "granule %u missing preagg cells after grow (got %u)", g, gc);
+		ncells += gc;
+		if (cells != NULL)
+			pfree(cells);
+	}
+	SIFT_CHECKF(ncells == 36, "expected 36 cells across 12 grown granules, got %u", ncells);
 	pfree(sec);
 }
 
@@ -350,11 +370,18 @@ test_per_fact_float_sum_overflow(void)
 	SIFT_CHECK(sift_preagg_v2_add_granule(pa, 0, cols, 1, NULL, 4096));
 	sec = sift_preagg_v2_finish_ng(pa, 1, &sec_len);
 	SIFT_CHECK(sec != NULL);
+	const uint32 *pf;
+	void	   *cells = NULL;
+	uint32		nc = 0;
+
 	hdr = (const SiftPreaggSecHdr *) sec;
 	cd = (const SiftPreaggCubeDesc *) ((const char *) sec + hdr->cubes_off);
-	fm = sift_pag_fact_meas(cd, sift_pag_group(cd, (const char *) sec + cd->cells_off, 0), 0);
+	pf = (const uint32 *) ((const char *) sec + cd->gran_dir_off);
+	SIFT_CHECK(sift_preagg_gran_unpack(cd, (const char *) sec + cd->cells_off + pf[0], pf[1] - pf[0], &cells, &nc) && nc == 1);
+	fm = sift_pag_fact_meas(cd, sift_pag_group(cd, cells, 0), 0);
 	SIFT_CHECKF(!(fm->flags & SIFT_PM_HAS_NAN) && fm->u.f.sum_hi + fm->u.f.sum_lo == 1.5e308,
 				"the mean of [1.5e308 x3] is 1.5e308: flags %x sum %g + %g", fm->flags, fm->u.f.sum_hi, fm->u.f.sum_lo);
+	pfree(cells);
 	pfree(sec);
 }
 

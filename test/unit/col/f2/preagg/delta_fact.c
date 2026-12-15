@@ -87,9 +87,13 @@ test_subtract_overflowing_fact(void)
 	pa = sift_preagg_v2_begin(&plan, 1, NULL);
 	SIFT_CHECK(sift_preagg_v2_add_granule(pa, 0, cols, 1, NULL, 4096));
 	sec = sift_preagg_v2_finish_ng(pa, 1, &sec_len);
+	const uint32 *pf;
+
 	hdr = (const SiftPreaggSecHdr *) sec;
 	cd = (const SiftPreaggCubeDesc *) (sec + hdr->cubes_off);
-	gran = (SiftPreaggGran) {.ncells = 1,.cells = sec + cd->cells_off};
+	pf = (const uint32 *) (sec + cd->gran_dir_off);
+	gran = (SiftPreaggGran) {0};
+	SIFT_CHECK(sift_preagg_gran_unpack(cd, sec + cd->cells_off + pf[0], pf[1] - pf[0], &gran.cells, &gran.ncells) && gran.ncells == 1);
 	gh->nchunks = 4;
 	gh->chunks[2].flags = SIFT_CHUNK_ELEMS;
 	gh->chunks[3].flags = SIFT_CHUNK_ELEMS;

@@ -141,11 +141,11 @@ point_version(uint8 *b)
 	b[4] = 9;
 }
 
-/* The section of test_preagg: header, one cube, first[3], one cell, a set of 4 bytes */
+/* The section of test_preagg (legacy v2 fixed layout): header, one cube, first[3], one cell, a set of 4 bytes */
 #define PA_CUBE		sizeof(SiftPreaggSecHdr)
-#define PA_DIR		MAXALIGN(PA_CUBE + sizeof(SiftPreaggCubeDesc))
+#define PA_DIR		MAXALIGN(PA_CUBE + sizeof(SiftPreaggCubeDescV2))
 #define PA_CELLS	(PA_DIR + 16)
-#define PA_DIST		(PA_CELLS + sizeof(SiftPreaggGroupHdr) + sizeof(SiftPreaggDistRef))
+#define PA_DIST		(PA_CELLS + sizeof(SiftPreaggGroupHdrV2) + sizeof(SiftPreaggDistRef))
 #define PA_LEN		(PA_DIST + 4)
 
 static void
@@ -153,7 +153,7 @@ preagg_dist_past(uint8 *b)
 {
 	SiftPreaggDistRef ref = {.off = 2,.len = 40,.mode = SIFT_PDIST_U32_LIST};
 
-	memcpy(b + PA_CELLS + sizeof(SiftPreaggGroupHdr), &ref, sizeof(ref));
+	memcpy(b + PA_CELLS + sizeof(SiftPreaggGroupHdrV2), &ref, sizeof(ref));
 }
 
 static void
@@ -165,7 +165,7 @@ preagg_first_desc(uint8 *b)
 static void
 preagg_set_ref(uint8 *b, SiftPreaggDistRef ref)
 {
-	memcpy(b + PA_CELLS + sizeof(SiftPreaggGroupHdr), &ref, sizeof(ref));
+	memcpy(b + PA_CELLS + sizeof(SiftPreaggGroupHdrV2), &ref, sizeof(ref));
 }
 
 /* SIFT_PDIST_PATCHED is a flag of memory only: on disk it would send the reader to bytes of a granule it never patched */
@@ -215,7 +215,7 @@ preagg_ints_count(uint8 *b)
 static void
 preagg_dim_set(uint8 *b, uint16 leaf, uint8 kind)
 {
-	SiftPreaggCubeDesc cd;
+	SiftPreaggCubeDescV2 cd;
 
 	memcpy(&cd, b + PA_CUBE, sizeof(cd));
 	cd.dim_leaf[0] = leaf;
@@ -249,13 +249,13 @@ preagg_key_past(uint8 *b)
 	int64		k = 8;
 
 	preagg_dim_set(b, 0, SIFT_PDIM_DICT32);
-	memcpy(b + PA_CELLS + offsetof(SiftPreaggGroupHdr, keys), &k, sizeof(k));
+	memcpy(b + PA_CELLS + offsetof(SiftPreaggGroupHdrV2, keys), &k, sizeof(k));
 }
 
 static void
 preagg_cube_set(uint8 *b, uint8 bin_meas, double c0, double c1)
 {
-	SiftPreaggCubeDesc cd;
+	SiftPreaggCubeDescV2 cd;
 
 	memcpy(&cd, b + PA_CUBE, sizeof(cd));
 	cd.bin_meas = bin_meas;
@@ -438,8 +438,8 @@ test_preagg(void)
 {
 	uint8		pa[PA_LEN],
 				pa4[PA_LEN + 4] = {0};
-	SiftPreaggSecHdr h = {.magic = SIFT_PREAGG_MAGIC,.version = SIFT_PREAGG_VERSION,.ncubes = 1,.ngranules = 2,.cubes_off = PA_CUBE,.dist_off = PA_DIST};
-	SiftPreaggCubeDesc cd = {.ndims = 1,.ndistinct = 1,.gran_dir_off = PA_DIR,.cells_off = PA_CELLS,.dim_kind = {SIFT_PDIM_INT64}};
+	SiftPreaggSecHdr h = {.magic = SIFT_PREAGG_MAGIC,.version = SIFT_PREAGG_V2_VERSION,.ncubes = 1,.ngranules = 2,.cubes_off = PA_CUBE,.dist_off = PA_DIST};
+	SiftPreaggCubeDescV2 cd = {.ndims = 1,.ndistinct = 1,.gran_dir_off = PA_DIR,.cells_off = PA_CELLS,.dim_kind = {SIFT_PDIM_INT64}};
 	SiftPreaggDistRef ref = {.off = 0,.len = 4,.mode = SIFT_PDIST_U32_LIST};
 
 	memset(pa, 0, sizeof(pa));
@@ -447,7 +447,7 @@ test_preagg(void)
 	memcpy(pa + PA_CUBE, &cd, sizeof(cd));
 	put32(pa, PA_DIR + 4, 1);
 	put32(pa, PA_DIR + 8, 1);
-	memcpy(pa + PA_CELLS + sizeof(SiftPreaggGroupHdr), &ref, sizeof(ref));
+	memcpy(pa + PA_CELLS + sizeof(SiftPreaggGroupHdrV2), &ref, sizeof(ref));
 	expect(SEC_PREAGG, "pre-aggregates sets", pa, PA_LEN, preagg_dist_past, 0);
 	expect(SEC_PREAGG, "pre-aggregates first cells", pa, PA_LEN, preagg_first_desc, 0);
 	expect(SEC_PREAGG, "pre-aggregates length", pa, PA_LEN, NULL, 8);
