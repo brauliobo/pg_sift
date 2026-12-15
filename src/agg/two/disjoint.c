@@ -566,8 +566,8 @@ sift_two_find_per_gran_pair(const SiftAggSpec *spec, List *inputs, List *dims, i
 		return false;
 	x0 = bms_next_member(non_disjoint, -1);
 	x1 = bms_next_member(non_disjoint, x0);
-	if (spec->nsets > 1 && (plans[x0].base.rewrite_dist_id != 0 || plans[x1].base.rewrite_dist_id != 0))
-		return false;
+	/* Each arm already proves the id rewrite across every set.  The pair must also
+	 * keep the non-null element vs NULL separator in every set, even on rollup. */
 	if (spec->nsets == 0)
 		common_mask = spec->nkeys == 32 ? ~UINT32_C(0) : (UINT32_C(1) << spec->nkeys) - 1;
 	else

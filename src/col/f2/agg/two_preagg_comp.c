@@ -887,7 +887,7 @@ two_preagg_pull(TwoPreaggCtx *ctx, Snapshot snap, bool *used_fallback)
 
 	if (ctx->ext != NULL && ctx->ext->dead_left_dim >= 0)
 		ctx->served = two_preagg_gran_set_new(CurrentMemoryContext);
-	if (ctx->stored != NIL && u->star == NULL)
+	if (ctx->stored != NIL && (u->star == NULL || (ctx->ext != NULL && ctx->ext->dead_left_dim < 0)))
 	{
 		u->ps.plan = sift_preagg_cover_parts(u->vet.heap, u->host, snap, u->ps.router, ctx->stored,
 											 &u->ps.skip_gens, &u->ps.nskip_gens,
