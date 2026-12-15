@@ -25,14 +25,46 @@
 #include "col/granule/granule.h"
 
 #define SIFT_PREAGG_MAGIC		UINT32_C(0x32474150)	/* "PAG2" */
-#define SIFT_PREAGG_VERSION		2
-#define SIFT_PREAGG_SKETCH_VERSION	3
-#define SIFT_PREAGG_PACKED_VERSION	4
+/*
+ * On-disk wire versions for PAG2:
+ *   v2..v4 (legacy): SiftPreaggCubeDescV2 (88 B, 4 dims / 8 meas / 4 dist) + SiftPreaggGroupHdrV2 (48 B, uint8 dim_null_mask).
+ *   v5..v7 (widened): SiftPreaggCubeDesc (152 B, 16 dims / 16 meas / 8 dist) + SiftPreaggGroupHdr (144 B, uint16 dim_null_mask).
+ * Any future change to a persisted PAG2 struct size MUST bump the wire version and keep the legacy decoder intact.
+ */
+#define SIFT_PREAGG_V2_VERSION		2
+#define SIFT_PREAGG_V2_SKETCH_VERSION	3
+#define SIFT_PREAGG_V2_PACKED_VERSION	4
+#define SIFT_PREAGG_VERSION		5
+#define SIFT_PREAGG_SKETCH_VERSION	6
+#define SIFT_PREAGG_PACKED_VERSION	7
 #define SIFT_PREAGG_MAX_CUBES	48
+#define SIFT_PREAGG_V2_MAX_DIMS	4
+#define SIFT_PREAGG_V2_MAX_MEAS	8
+#define SIFT_PREAGG_V2_MAX_DIST	4
+#define SIFT_PREAGG_V2_MAX_SKETCHES SIFT_PREAGG_V2_MAX_MEAS
 #define SIFT_PREAGG_MAX_DIMS	16
 #define SIFT_PREAGG_MAX_MEAS	16
 #define SIFT_PREAGG_MAX_DIST	8
 #define SIFT_PREAGG_MAX_SKETCHES SIFT_PREAGG_MAX_MEAS
+
+static inline bool
+sift_preagg_version_ok(uint16 version)
+{
+	return version >= SIFT_PREAGG_V2_VERSION && version <= SIFT_PREAGG_PACKED_VERSION;
+}
+
+static inline bool
+sift_preagg_version_is_legacy(uint16 version)
+{
+	return version >= SIFT_PREAGG_V2_VERSION && version <= SIFT_PREAGG_V2_PACKED_VERSION;
+}
+
+static inline bool
+sift_preagg_version_has_sketches(uint16 version)
+{
+	return (version >= SIFT_PREAGG_V2_SKETCH_VERSION && version <= SIFT_PREAGG_V2_PACKED_VERSION) ||
+		version >= SIFT_PREAGG_SKETCH_VERSION;
+}
 #define SIFT_PREAGG_MAX_OFF		PG_UINT32_MAX
 #define SIFT_DERIVED_LEAF_BASE 0xFF00
 #define SIFT_DERIVED_LEAF(i) (SIFT_DERIVED_LEAF_BASE + (i))
@@ -53,7 +85,8 @@ typedef struct SiftPreaggSecHdr
 	uint64		dist_off;		/* the stream of distinct sets and sketch blobs (0: none) */
 } SiftPreaggSecHdr;
 
-StaticAssertDecl(sizeof(SiftPreaggSecHdr) == 32, "SiftPreaggSecHdr must be 32 bytes");
+/* Wire v2..v7: 32 B section header; bump wire version before changing layout. */
+StaticAssertDecl(sizeof(SiftPreaggSecHdr) == 32, "SiftPreaggSecHdr must be 32 bytes (PAG2 wire v2..v7)");
 
 typedef enum SiftPreaggDimKind
 {
@@ -187,6 +220,32 @@ sift_pag_enum_hash(const char *s, uint32 len)
 	return sift_fmix64(h) | UINT64_C(1);
 }
 
+/* Legacy PAG2 wire v2..v4 cube descriptor (88 B). */
+typedef struct SiftPreaggCubeDescV2
+{
+	uint8		ndims;
+	uint8		nmeasures;
+	uint8		ndistinct;
+	uint8		flags;
+	uint32		gran_dir_off;
+	uint64		cells_off;
+	uint16		dim_leaf[SIFT_PREAGG_V2_MAX_DIMS];
+	uint8		dim_kind[SIFT_PREAGG_V2_MAX_DIMS];
+	uint8		meas_kind[SIFT_PREAGG_V2_MAX_MEAS];
+	uint16		meas_leaf[SIFT_PREAGG_V2_MAX_MEAS];
+	uint16		dist_leaf[SIFT_PREAGG_V2_MAX_DIST];
+	uint32		max_groups_per_gran;
+	uint8		bin_meas;
+	uint8		nsketches;
+	uint16		enum_leaf;
+	uint8		pad[4];
+	double		bin_cut[2];
+} SiftPreaggCubeDescV2;
+
+/* Wire v2..v4: 88 B legacy cube descriptor. */
+StaticAssertDecl(sizeof(SiftPreaggCubeDescV2) == 88, "SiftPreaggCubeDescV2 must be 88 bytes (PAG2 wire v2..v4)");
+
+/* Widened PAG2 wire v5..v7 cube descriptor (152 B). */
 typedef struct SiftPreaggCubeDesc
 {
 	uint8		ndims;			/* 0: the cube of all rows */
@@ -202,12 +261,51 @@ typedef struct SiftPreaggCubeDesc
 	uint16		dist_leaf[SIFT_PREAGG_MAX_DIST];
 	uint32		max_groups_per_gran;
 	uint8		bin_meas;		/* 1 + the measure whose values every cell counts in SiftPreaggBins, 0: none */
-	uint8		nsketches;		/* version 3: specs immediately before cells_off */
+	uint8		nsketches;		/* version 3/6+: specs immediately before cells_off */
 	uint16		enum_leaf;		/* SIFT_PCUBE_ELEM_ENUM: dict-coded string leaf of the same array */
 	double		bin_cut[2];		/* the cuts c0 < c1 of the option buckets, finite (integers for an integer measure) */
 } SiftPreaggCubeDesc;
 
-StaticAssertDecl(sizeof(SiftPreaggCubeDesc) == 152, "SiftPreaggCubeDesc must be 152 bytes");
+/* Wire v5..v7: 152 B widened cube descriptor; bump wire version before changing layout. */
+StaticAssertDecl(sizeof(SiftPreaggCubeDesc) == 152, "SiftPreaggCubeDesc must be 152 bytes (PAG2 wire v5..v7)");
+
+static inline uint32
+sift_preagg_cube_desc_size(uint16 version)
+{
+	return sift_preagg_version_is_legacy(version) ?
+		(uint32) sizeof(SiftPreaggCubeDescV2) : (uint32) sizeof(SiftPreaggCubeDesc);
+}
+
+static inline void
+sift_preagg_cube_desc_unpack(uint16 version, const void *raw, SiftPreaggCubeDesc *out)
+{
+	SiftPreaggCubeDescV2 v2;
+
+	if (!sift_preagg_version_is_legacy(version))
+	{
+		memcpy(out, raw, sizeof(*out));
+		return;
+	}
+	memcpy(&v2, raw, sizeof(v2));
+	memset(out, 0, sizeof(*out));
+	out->ndims = v2.ndims;
+	out->nmeasures = v2.nmeasures;
+	out->ndistinct = v2.ndistinct;
+	out->flags = v2.flags;
+	out->gran_dir_off = v2.gran_dir_off;
+	out->cells_off = v2.cells_off;
+	memcpy(out->dim_leaf, v2.dim_leaf, sizeof(v2.dim_leaf));
+	memcpy(out->dim_kind, v2.dim_kind, sizeof(v2.dim_kind));
+	memcpy(out->meas_kind, v2.meas_kind, sizeof(v2.meas_kind));
+	memcpy(out->meas_leaf, v2.meas_leaf, sizeof(v2.meas_leaf));
+	memcpy(out->dist_leaf, v2.dist_leaf, sizeof(v2.dist_leaf));
+	out->max_groups_per_gran = v2.max_groups_per_gran;
+	out->bin_meas = v2.bin_meas;
+	out->nsketches = v2.nsketches;
+	out->enum_leaf = v2.enum_leaf;
+	out->bin_cut[0] = v2.bin_cut[0];
+	out->bin_cut[1] = v2.bin_cut[1];
+}
 
 static inline uint64
 sift_pag_sketches_offset(const SiftPreaggCubeDesc *cd, uint32 ngranules)
@@ -233,11 +331,17 @@ typedef struct SiftPreaggSketchSpec
 	uint16		pad;
 } SiftPreaggSketchSpec;
 
+/* Wire v3..v4, v6..v7: 8 B sketch spec; bump wire version before changing layout. */
+StaticAssertDecl(sizeof(SiftPreaggSketchSpec) == 8, "SiftPreaggSketchSpec must be 8 bytes (PAG2 wire v3+)");
+
 typedef struct SiftPreaggSketchRef
 {
 	uint32		off;
 	uint32		len;
 } SiftPreaggSketchRef;
+
+/* Wire v3..v4, v6..v7: 8 B sketch ref; bump wire version before changing layout. */
+StaticAssertDecl(sizeof(SiftPreaggSketchRef) == 8, "SiftPreaggSketchRef must be 8 bytes (PAG2 wire v3+)");
 
 #define SIFT_PM_HAS_NAN			(UINT32_C(1) << 0)
 #define SIFT_PM_HAS_PINF		(UINT32_C(1) << 1)
@@ -280,6 +384,21 @@ StaticAssertDecl(sizeof(SiftPreaggMeasure) == 48, "SiftPreaggMeasure must be 48 
 
 #define SIFT_PGRP_DIST_OVERFLOW	(UINT8_C(1) << 0)	/* some set of distinct values of the group is SIFT_PDIST_OVERFLOW */
 
+/* Legacy PAG2 wire v2..v4 cell group header (48 B, uint8 dim_null_mask, 4 keys). */
+typedef struct SiftPreaggGroupHdrV2
+{
+	uint64		row_count;
+	uint8		dim_null_mask;
+	uint8		flags;
+	uint16		pad;
+	uint32		pad2;
+	int64		keys[SIFT_PREAGG_V2_MAX_DIMS];
+} SiftPreaggGroupHdrV2;
+
+/* Wire v2..v4: 48 B legacy cell group header. */
+StaticAssertDecl(sizeof(SiftPreaggGroupHdrV2) == 48, "SiftPreaggGroupHdrV2 must be 48 bytes (PAG2 wire v2..v4)");
+
+/* Widened PAG2 wire v5..v7 cell group header (144 B, uint16 dim_null_mask, 16 keys). */
 typedef struct SiftPreaggGroupHdr
 {
 	uint64		row_count;		/* count(*) of the group, rows with a NULL measure included */
@@ -290,7 +409,26 @@ typedef struct SiftPreaggGroupHdr
 	int64		keys[SIFT_PREAGG_MAX_DIMS];	/* the unused and the NULL ones 0; a string is the zero-extended code */
 } SiftPreaggGroupHdr;
 
-StaticAssertDecl(sizeof(SiftPreaggGroupHdr) == 144, "SiftPreaggGroupHdr must be 144 bytes");
+/* Wire v5..v7: 144 B widened cell group header; bump wire version before changing layout. */
+StaticAssertDecl(sizeof(SiftPreaggGroupHdr) == 144, "SiftPreaggGroupHdr must be 144 bytes (PAG2 wire v5..v7)");
+
+static inline void
+sift_preagg_group_hdr_unpack(uint16 version, const void *raw, SiftPreaggGroupHdr *out)
+{
+	SiftPreaggGroupHdrV2 v2;
+
+	if (!sift_preagg_version_is_legacy(version))
+	{
+		memcpy(out, raw, sizeof(*out));
+		return;
+	}
+	memcpy(&v2, raw, sizeof(v2));
+	memset(out, 0, sizeof(*out));
+	out->row_count = v2.row_count;
+	out->dim_null_mask = v2.dim_null_mask;
+	out->flags = v2.flags;
+	memcpy(out->keys, v2.keys, sizeof(v2.keys));
+}
 
 #define SIFT_PDIST_EMPTY		0
 #define SIFT_PDIST_DICT_BM		1	/* a bitmap over the codes [0, n) of the dictionary of the part */
@@ -511,12 +649,7 @@ sift_pag_cell_size(const SiftPreaggCubeDesc *c)
 		c->nsketches * sizeof(SiftPreaggSketchRef);
 }
 
-/* The cells of granule g, cell_first pf[g] to pf[g + 1], lie within a section of slen bytes */
-static inline bool
-sift_pag_gran_cells_ok(const SiftPreaggCubeDesc *c, const uint32 *pf, uint32 g, uint64 slen)
-{
-	return pf[g] <= pf[g + 1] && c->cells_off <= slen && (uint64) pf[g + 1] * sift_pag_cell_size(c) <= slen - c->cells_off;
-}
+#include "col/f2/preagg/v2_compat.h"
 
 static inline const SiftPreaggGroupHdr *
 sift_pag_group(const SiftPreaggCubeDesc *c, const void *cells, uint32 i)

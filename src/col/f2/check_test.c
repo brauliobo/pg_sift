@@ -402,6 +402,202 @@ preagg_dist_trimmed(Rewrite *w)
 	preagg_cells(w, dist_bitmap_trimmed);
 }
 
+static char *
+preagg_repack_legacy(const char *sec, uint64 len, uint64 *out_len, uint16 *old_ver, uint16 *new_ver)
+{
+	SiftPreaggSecHdr hdr;
+	SiftPreaggCubeDescV2 v2cd[SIFT_PREAGG_MAX_CUBES];
+	const SiftPreaggCubeDesc *cd;
+	SiftPartBuf out = {0};
+	uint64		at;
+	uint64		dist_len;
+
+	if (len < sizeof(hdr))
+		elog(ERROR, "preagg section shorter than header");
+	memcpy(&hdr, sec, sizeof(hdr));
+	if (hdr.magic != SIFT_PREAGG_MAGIC || sift_preagg_version_is_legacy(hdr.version) || !sift_preagg_version_ok(hdr.version))
+		elog(ERROR, "expected widened PAG2 section (v5..v7), got version %u", hdr.version);
+	*old_ver = hdr.version;
+	*new_ver = hdr.version - 3;
+	cd = (const SiftPreaggCubeDesc *) (sec + hdr.cubes_off);
+	at = sizeof(hdr) + (uint64) hdr.ncubes * sizeof(SiftPreaggCubeDescV2);
+	for (int k = 0; k < hdr.ncubes; k++)
+	{
+		const uint32 *pf = (const uint32 *) (sec + cd[k].gran_dir_off);
+		const uint32 ncells = pf[hdr.ngranules];
+		const uint32 wsize = sift_pag_wire_cell_size(&cd[k], *new_ver);
+
+		if (cd[k].ndims > SIFT_PREAGG_V2_MAX_DIMS || cd[k].nmeasures > SIFT_PREAGG_V2_MAX_MEAS ||
+			cd[k].ndistinct > SIFT_PREAGG_V2_MAX_DIST || cd[k].nsketches > SIFT_PREAGG_V2_MAX_SKETCHES)
+			elog(ERROR, "cube %d exceeds legacy PAG2 v2..v4 limits", k);
+		memset(&v2cd[k], 0, sizeof(v2cd[k]));
+		v2cd[k].ndims = cd[k].ndims;
+		v2cd[k].nmeasures = cd[k].nmeasures;
+		v2cd[k].ndistinct = cd[k].ndistinct;
+		v2cd[k].flags = cd[k].flags;
+		v2cd[k].gran_dir_off = (uint32) at;
+		at += MAXALIGN(((uint64) hdr.ngranules + 1) * sizeof(uint32));
+		at += cd[k].nsketches * sizeof(SiftPreaggSketchSpec);
+		v2cd[k].cells_off = at;
+		at += (uint64) ncells * wsize;
+		memcpy(v2cd[k].dim_leaf, cd[k].dim_leaf, sizeof(v2cd[k].dim_leaf));
+		memcpy(v2cd[k].dim_kind, cd[k].dim_kind, sizeof(v2cd[k].dim_kind));
+		memcpy(v2cd[k].meas_kind, cd[k].meas_kind, sizeof(v2cd[k].meas_kind));
+		memcpy(v2cd[k].meas_leaf, cd[k].meas_leaf, sizeof(v2cd[k].meas_leaf));
+		memcpy(v2cd[k].dist_leaf, cd[k].dist_leaf, sizeof(v2cd[k].dist_leaf));
+		v2cd[k].max_groups_per_gran = cd[k].max_groups_per_gran;
+		v2cd[k].bin_meas = cd[k].bin_meas;
+		v2cd[k].nsketches = cd[k].nsketches;
+		v2cd[k].enum_leaf = cd[k].enum_leaf;
+		v2cd[k].bin_cut[0] = cd[k].bin_cut[0];
+		v2cd[k].bin_cut[1] = cd[k].bin_cut[1];
+	}
+	dist_len = hdr.dist_off != 0 ? len - hdr.dist_off : 0;
+	hdr.version = *new_ver;
+	hdr.cubes_off = sizeof(hdr);
+	hdr.dist_off = dist_len > 0 ? at : 0;
+	sift_part_buf_reserve(&out, at + dist_len);
+	sift_part_buf_append(&out, &hdr, sizeof(hdr));
+	sift_part_buf_append(&out, v2cd, (uint64) hdr.ncubes * sizeof(SiftPreaggCubeDescV2));
+	for (int k = 0; k < hdr.ncubes; k++)
+	{
+		const uint32 *pf = (const uint32 *) (sec + cd[k].gran_dir_off);
+		const uint32 ncells = pf[hdr.ngranules];
+		const uint32 csize = sift_pag_cell_size(&cd[k]);
+		const uint32 tail = csize - (uint32) sizeof(SiftPreaggGroupHdr);
+
+		sift_part_buf_append(&out, pf, ((uint64) hdr.ngranules + 1) * sizeof(uint32));
+		sift_part_buf_pad8(&out);
+		if (cd[k].nsketches != 0)
+			sift_part_buf_append(&out, sec + cd[k].cells_off - cd[k].nsketches * sizeof(SiftPreaggSketchSpec),
+								 cd[k].nsketches * sizeof(SiftPreaggSketchSpec));
+		for (uint32 i = 0; i < ncells; i++)
+		{
+			const SiftPreaggGroupHdr *gh = (const SiftPreaggGroupHdr *) (sec + cd[k].cells_off + (uint64) i * csize);
+			SiftPreaggGroupHdrV2 gh2 = {0};
+
+			gh2.row_count = gh->row_count;
+			gh2.dim_null_mask = (uint8) gh->dim_null_mask;
+			gh2.flags = gh->flags;
+			memcpy(gh2.keys, gh->keys, sizeof(gh2.keys));
+			sift_part_buf_append(&out, &gh2, sizeof(gh2));
+			if (tail > 0)
+				sift_part_buf_append(&out, (const char *) gh + sizeof(SiftPreaggGroupHdr), tail);
+		}
+	}
+	if (dist_len > 0)
+		sift_part_buf_append(&out, sec + ((const SiftPreaggSecHdr *) sec)->dist_off, dist_len);
+	*out_len = out.len;
+	return out.data;
+}
+
+static void
+preagg_downgrade_v2(Rewrite *w)
+{
+	uint64		nlen = 0;
+	uint16		old_ver = 0, new_ver = 0;
+	char	   *repacked = preagg_repack_legacy(w->sec.data, (uint64) w->sec.len, &nlen, &old_ver, &new_ver);
+
+	w->sec.data = repacked;
+	w->sec.len = (int) nlen;
+	w->sec.maxlen = (int) nlen;
+	w->what = psprintf("v%u->v%u", old_ver, new_ver);
+}
+
+static char *
+preagg_wire_op(Relation rel, bool inspect_only)
+{
+	SiftColMetaPageData meta = sift_col_meta_read(rel);
+
+	if (meta.common.am_kind == SIFT_AM_PREAGG)
+	{
+		SiftDerivedLedger ledger = {0}, next = {0};
+		SiftUncommittedGuard guard = {0};
+		uint16		old_ver = 0, new_ver = 0;
+		int			rewritten = 0;
+
+		sift_derived_ledger_read(rel, &meta, &ledger, false);
+		if (inspect_only)
+		{
+			for (int i = 0; i < ledger.n; i++)
+			{
+				SiftDerivedRecord rec;
+				SiftPart   *part;
+				uint64		slen = 0;
+				char	   *sec;
+
+				sift_derived_get(&ledger, i, &rec);
+				if (rec.link.derived_gen == 0)
+					continue;
+				part = sift_part_open_desc(rel, &rec.part, sift_derived_part_id(rel));
+				sec = sift_part_read_section(rel, part, SEC_PREAGG, &slen);
+				if (sec != NULL && slen >= sizeof(SiftPreaggSecHdr))
+					return psprintf("v%u", ((const SiftPreaggSecHdr *) sec)->version);
+			}
+			elog(ERROR, "derived preagg index has no SEC_PREAGG part");
+		}
+		next = ledger;
+		next.records = palloc(Max(ledger.n, 1) * sizeof(SiftDerivedRecord));
+		next.header.total_derived_bytes = 0;
+		for (int i = 0; i < ledger.n; i++)
+		{
+			SiftDerivedRecord rec;
+			SiftPart   *part;
+			SiftSecInput *secs;
+			SiftPartIn	in;
+			bool		changed = false;
+
+			sift_derived_get(&ledger, i, &rec);
+			if (rec.link.derived_gen == 0)
+			{
+				next.records[i] = rec;
+				continue;
+			}
+			part = sift_part_open_desc(rel, &rec.part, sift_derived_part_id(rel));
+			secs = palloc0(Max(part->hdr.nsec, 1) * sizeof(SiftSecInput));
+			for (int s = 0; s < part->hdr.nsec; s++)
+			{
+				uint64		len;
+				char	   *data = sift_part_read_section(rel, part, part->secdir[s].tag, &len);
+
+				if (part->secdir[s].tag == SEC_PREAGG)
+				{
+					data = preagg_repack_legacy(data, len, &len, &old_ver, &new_ver);
+					changed = true;
+				}
+				secs[s] = (SiftSecInput) {.tag = part->secdir[s].tag,.flags = part->secdir[s].flags & (SIFT_SEC_FLAG_REQUIRED | SIFT_SEC_FLAG_NO_CRC),.data = data,.len = len};
+			}
+			if (changed)
+			{
+				in = (SiftPartIn) {.part_id = sift_derived_part_id(rel),.part_gen = sift_manifest_new_gen(rel, 1),.level = rec.part.level,.ncols = part->hdr.ncols,
+					.flags = part->hdr.flags & ~SIFT_PART_FLAG_INLINE_STREAM,.nrows = part->hdr.nrows,.ngranules = part->hdr.ngranules,.granule_rows = part->hdr.granule_rows,
+					.min_xid = rec.part.min_xid,.max_xid = rec.part.max_xid,.sections = secs,.nsections = part->hdr.nsec};
+				rec.part = sift_part_write(rel, &in);
+				rec.link.derived_gen = rec.part.part_gen;
+				sift_uncommitted_guard_track_part(&guard, &rec.part, sift_derived_part_id(rel));
+				rewritten++;
+			}
+			next.header.total_derived_bytes += rec.part.nbytes;
+			next.records[i] = rec;
+		}
+		if (rewritten == 0)
+			elog(ERROR, "derived preagg index has no SEC_PREAGG part");
+		sift_derived_ledger_write(rel, &next, &ledger, &guard);
+		return psprintf("v%u->v%u", old_ver, new_ver);
+	}
+	if (inspect_only)
+	{
+		First		f = first_part(rel);
+		uint64		slen = 0;
+		char	   *sec = sift_part_read_section(rel, f.part, SEC_PREAGG, &slen);
+
+		if (sec == NULL || slen < sizeof(SiftPreaggSecHdr))
+			elog(ERROR, "the first part has no SEC_PREAGG section");
+		return psprintf("v%u", ((const SiftPreaggSecHdr *) sec)->version);
+	}
+	return NULL;
+}
+
 static void
 preagg_dict_key(Rewrite *w)
 {
@@ -547,6 +743,7 @@ static const struct
 	{SEC_TID_OFFSETS, tid_offset_short},
 	{SEC_PREAGG, preagg_dist_trimmed},
 	{SEC_GRANULES, granule_enc_str, SEC_GRANULE_DIR, granule_dir_sealed},
+	{SEC_PREAGG, preagg_downgrade_v2},
 };
 
 /* The first part written again, its section changed by the rewrite: the new part takes the place of the old one in the manifest */
@@ -608,7 +805,10 @@ sift_test_check_rewrite(PG_FUNCTION_ARGS)
 
 	if (mode < 0 || mode >= lengthof(rewrites))
 		elog(ERROR, "no such rewrite");
-	what = rewrite_part(rel, mode, PG_GETARG_INT32(2));
+	if (mode == 8 && (PG_GETARG_INT32(2) != 0 || sift_col_meta_read(rel).common.am_kind == SIFT_AM_PREAGG))
+		what = preagg_wire_op(rel, PG_GETARG_INT32(2) != 0);
+	else
+		what = rewrite_part(rel, mode, PG_GETARG_INT32(2));
 	relation_close(rel, NoLock);
 	PG_RETURN_TEXT_P(cstring_to_text(what));
 }

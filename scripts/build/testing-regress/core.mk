@@ -4,6 +4,7 @@ TESTING_REGRESS += compat/format_20_21
 TESTING_REGRESS += compat/format_20_21_wide
 TESTING_REGRESS += compat/format_f1_f2
 TESTING_REGRESS += compat/hybrid_20_21_par
+TESTING_REGRESS += compat/preagg_v2_v5_upgrade
 TESTING_REGRESS += core/cache_budget
 TESTING_REGRESS += core/cache_discard_all
 TESTING_REGRESS += core/cache_eviction_safety

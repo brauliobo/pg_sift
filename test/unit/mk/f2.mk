@@ -84,6 +84,11 @@ AUTOSTUB += col/f2/preagg/v2_dist_lazy
 XFLAGS_col/f2/preagg/v2_dist_lazy = $(XFLAGS_BASE)
 LIB_col/f2/preagg/v2_dist_lazy = col/f2/preagg/engine.c $(PREAGG_SKETCH)
 
+TESTS += col/f2/preagg/wire_compat
+AUTOSTUB += col/f2/preagg/wire_compat
+XFLAGS_col/f2/preagg/wire_compat = $(XFLAGS_BASE)
+LIB_col/f2/preagg/wire_compat = col/f2/preagg/v2.c col/f2/preagg/v2_read.c col/f2/preagg/decl.c col/f2/preagg/distinct.c col/f2/preagg/engine.c $(PREAGG_SKETCH) col/f2/check_aux.c col/compress.c
+
 TESTS += col/f2/build_regress
 AUTOSTUB += col/f2/build_regress
 XFLAGS_col/f2/build_regress = $(XFLAGS_BASE)

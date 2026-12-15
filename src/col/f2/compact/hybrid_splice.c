@@ -103,18 +103,22 @@ sift_hybrid_splice_cells(const SiftHybridCtx *hx, const SiftHybridCellSource *sr
 	uint64		slen = src->len;
 	const SiftPreaggSecHdr *hdr = (const SiftPreaggSecHdr *) sec;
 	const uint32 *pf = (const uint32 *) (sec + cd->gran_dir_off);
+	const uint32 wsize = sift_pag_wire_cell_size(cd, hdr->version);
 	const uint32 size = sift_pag_cell_size(cd);
 	const SiftHybridDictPlan *dp = &hx->dp;
 	int			nc = hx->spec->ncols;
 
-	if (!sift_pag_gran_cells_ok(cd, pf, src->granule, slen))
+	if (!sift_pag_gran_wire_cells_ok(cd, hdr->version, pf, src->granule, slen))
 		SIFT_SEG_CORRUPT(hx->rel, gen, "the cells of a granule");
 	for (uint32 i = pf[src->granule]; i < pf[src->granule + 1]; i++)
 	{
 		SiftPreaggGroupHdr *grp;
 		SiftPreaggDistRef *ref;
 
-		sift_part_buf_append(cells, sec + cd->cells_off + (uint64) i * size, size);
+		sift_part_buf_reserve(cells, cells->len + size);
+		sift_preagg_cell_unpack(cd, hdr->version, sec + cd->cells_off + (uint64) i * wsize,
+								cells->data + cells->len);
+		cells->len += size;
 		grp = (SiftPreaggGroupHdr *) (cells->data + cells->len - size);
 		if (!sift_preagg_copy_sketches(cd, grp, sec, slen, dist))
 			SIFT_SEG_CORRUPT(hx->rel, gen, "a sketch of a preagg cell");
