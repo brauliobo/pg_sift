@@ -49,22 +49,7 @@ sift_preagg_cond_build_begin(const SiftPreaggPlan *plan,
 static bool
 row_dim_key(const SiftColIn *c, SiftPreaggDimKind kind, int r, int64 *v)
 {
-	if (kind == SIFT_PDIM_NULLFLAG)
-	{
-		*v = c->isnull == NULL || !c->isnull[r];
-		return true;
-	}
-	if (c->isnull != NULL && c->isnull[r])
-		return false;
-	if (kind == SIFT_PDIM_MONTH)
-	{
-		*v = sift_pag_date_month((int32) c->i[r]);
-		return true;
-	}
-	*v = c->kind == SIFT_CELL_STR ? (int64) c->dcode[r] : c->i[r];
-	if (sift_preagg_trunc_stride(kind) != 0)
-		return sift_preagg_trunc_value(kind, *v, v);
-	return true;
+	return sift_pag_col_dim_value(c, kind, r, v);
 }
 
 static uint64
@@ -112,7 +97,9 @@ cond_build_push(SiftPreaggCondBuild *cb, const SiftPreaggCondEntry *e)
 
 	if (cb->nentries == cb->cap)
 	{
-		cb->cap = cb->cap == 0 ? 64 : cb->cap * 2;
+		const uint32 max_cap = (uint32) (MaxAllocSize / sizeof(SiftPreaggCondEntry));
+
+		cb->cap = cb->cap == 0 ? 64 : Min(cb->cap * 2, max_cap);
 		cb->entries = cb->entries == NULL ?
 			palloc_array(SiftPreaggCondEntry, cb->cap) :
 			repalloc_array(cb->entries, SiftPreaggCondEntry, cb->cap);
@@ -213,14 +200,13 @@ cmp_cond_entry(const void *a, const void *b)
 {
 	const SiftPreaggCondEntry *ea = (const SiftPreaggCondEntry *) a;
 	const SiftPreaggCondEntry *eb = (const SiftPreaggCondEntry *) b;
+	const uint32 ka[4] = {ea->cube_idx, ea->granule, ea->cell_idx, ea->stream_idx};
+	const uint32 kb[4] = {eb->cube_idx, eb->granule, eb->cell_idx, eb->stream_idx};
 
-	if (ea->cube_idx != eb->cube_idx)
-		return (ea->cube_idx > eb->cube_idx) - (ea->cube_idx < eb->cube_idx);
-	if (ea->granule != eb->granule)
-		return (ea->granule > eb->granule) - (ea->granule < eb->granule);
-	if (ea->cell_idx != eb->cell_idx)
-		return (ea->cell_idx > eb->cell_idx) - (ea->cell_idx < eb->cell_idx);
-	return (ea->stream_idx > eb->stream_idx) - (ea->stream_idx < eb->stream_idx);
+	for (int i = 0; i < 4; i++)
+		if (ka[i] != kb[i])
+			return ka[i] < kb[i] ? -1 : 1;
+	return 0;
 }
 
 static void
@@ -459,6 +445,7 @@ sift_preagg_cond_open(Relation rel, const SiftPart *part)
 	}
 	if (hdr.nentries > 0)
 	{
+		/* check-memory: allow bounded by loaded SEC_PREAGG_COND section length */
 		cp->entries = palloc_array(SiftPreaggCondEntry, hdr.nentries);
 		memcpy(cp->entries,
 			   raw + sizeof(hdr) + (Size) hdr.nstreams * sizeof(SiftPreaggCondStreamDesc),

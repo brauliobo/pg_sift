@@ -168,22 +168,22 @@ sift_col_stats_set_ndv_exact(SiftColStatsBuilder *b, int c, uint32 ndv)
 static void
 enc_add(ColAcc *a, uint16 enc, uint32 bytes)
 {
-	int			lightest = 0;
+	EncBytes   *light = a->enc;
 
-	for (int i = 0; i < a->nenc; i++)
+	for (EncBytes *e = a->enc, *end = a->enc + a->nenc; e < end; e++)
 	{
-		if (a->enc[i].enc == enc)
+		if (e->enc == enc)
 		{
-			a->enc[i].bytes += bytes;
+			e->bytes += bytes;
 			return;
 		}
-		if (a->enc[i].bytes < a->enc[lightest].bytes)
-			lightest = i;
+		if (e->bytes < light->bytes)
+			light = e;
 	}
 	if (a->nenc < ENC_TRACK)
 		a->enc[a->nenc++] = (EncBytes) {enc, bytes};
 	else
-		a->enc[lightest] = (EncBytes) {enc, a->enc[lightest].bytes + bytes};
+		*light = (EncBytes) {enc, light->bytes + bytes};
 }
 
 void
@@ -364,12 +364,6 @@ sift_col_stats_merge_with_mstats(const void *const *blobs, const uint64 *lens,
 	}
 	*len = size;
 	return out;
-}
-
-void *
-sift_col_stats_merge(const void *const *blobs, const uint64 *lens, int n, uint64 *len)
-{
-	return sift_col_stats_merge_with_mstats(blobs, lens, NULL, NULL, n, len);
 }
 
 /* ---- the priors ---- */

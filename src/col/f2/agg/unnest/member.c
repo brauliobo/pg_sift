@@ -181,46 +181,10 @@ slot_member(UnRun *u, int i, uint32 r, bool raise)
 static const Jsonb *
 unnest_row_doc(UnRun *u, AttrNumber att, uint64 tid)
 {
-	MemoryContext old;
-	bool		isnull;
-	Datum		doc;
-	Jsonb	   *jb = NULL;
-
-	for (int k = 0; k < u->doc_cache_n; k++)
-		if (u->doc_cache[k].tid == tid && u->doc_cache[k].att == att)
-		{
-			SIFT_EL_ADD(SIFT_EL_DOC_REREAD_CACHE_HITS, 1);
-			return u->doc_cache[k].isnull ? NULL : u->doc_cache[k].jb;
-		}
-	if (!u->doc_cache_has_tid || u->doc_cache_last_tid != tid)
-	{
-		const bool	found = sift_agg_vet_fetch(&u->vet, tid);
-
-		SIFT_INVARIANT(found, "a row the aggregate scan keeps is there when its map is read");
-		u->doc_cache_last_tid = tid;
-		u->doc_cache_has_tid = true;
-		u->stats->heap_reread_rows++;
-	}
-	SIFT_EL_ADD(SIFT_EL_DOC_REREADS, 1);
-	doc = slot_getattr(u->vet.slot, att, &isnull);
-	if (!isnull)
-	{
-		old = MemoryContextSwitchTo(u->bcx);
-		jb = DatumGetJsonbP(doc);
-		SIFT_EL_ADD(SIFT_EL_PARENT_DETOASTS, 1);
-		MemoryContextSwitchTo(old);
-	}
-	if (u->doc_cache_n == u->doc_cache_cap)
-	{
-		const int	ncap = u->doc_cache_cap == 0 ? 16 : u->doc_cache_cap * 2;
-
-		old = MemoryContextSwitchTo(u->bcx);
-		u->doc_cache = u->doc_cache == NULL ? palloc(ncap * sizeof(UnDocCacheEntry)) : repalloc(u->doc_cache, ncap * sizeof(UnDocCacheEntry));
-		u->doc_cache_cap = ncap;
-		MemoryContextSwitchTo(old);
-	}
-	u->doc_cache[u->doc_cache_n++] = (UnDocCacheEntry) {.tid = tid,.att = att,.isnull = isnull,.jb = jb};
-	return jb;
+	return sift_f2_agg_doc_cache_get(&u->vet, u->stats, u->bcx,
+									 &u->doc_cache, &u->doc_cache_n, &u->doc_cache_cap,
+									 &u->doc_cache_has_tid, &u->doc_cache_last_tid,
+									 att, tid);
 }
 
 /* the member of a row the pull cannot hold, from the document of its row of the heap */

@@ -237,44 +237,26 @@ sift_agg_rows_code_key(const SiftAggSpec *spec, int k)
 static bool
 simd_key0_op(Oid base_typid, Oid opcode, bool *desc)
 {
-	switch (base_typid)
-	{
-		case INT2OID:
-			if (opcode == F_INT2LT || opcode == F_INT2GT)
-				return (*desc = (opcode == F_INT2GT)), true;
+	static const struct { Oid typid; Oid lt; Oid gt; } ops[] = {
+		{INT2OID, F_INT2LT, F_INT2GT},
+		{INT4OID, F_INT4LT, F_INT4GT},
+		{DATEOID, F_DATE_LT, F_DATE_GT},
+		{INT8OID, F_INT8LT, F_INT8GT},
+		{TIMESTAMPOID, F_TIMESTAMP_LT, F_TIMESTAMP_GT},
+		{TIMESTAMPTZOID, F_TIMESTAMP_LT, F_TIMESTAMP_GT},
+		{TIMEOID, F_TIME_LT, F_TIME_GT},
+		{FLOAT4OID, F_FLOAT4LT, F_FLOAT4GT},
+		{FLOAT8OID, F_FLOAT8LT, F_FLOAT8GT},
+	};
+
+	for (int i = 0; i < (int) lengthof(ops); i++)
+		if (ops[i].typid == base_typid)
+		{
+			if (opcode == ops[i].lt || opcode == ops[i].gt)
+				return (*desc = (opcode == ops[i].gt)), true;
 			return false;
-		case INT4OID:
-			if (opcode == F_INT4LT || opcode == F_INT4GT)
-				return (*desc = (opcode == F_INT4GT)), true;
-			return false;
-		case DATEOID:
-			if (opcode == F_DATE_LT || opcode == F_DATE_GT)
-				return (*desc = (opcode == F_DATE_GT)), true;
-			return false;
-		case INT8OID:
-			if (opcode == F_INT8LT || opcode == F_INT8GT)
-				return (*desc = (opcode == F_INT8GT)), true;
-			return false;
-		case TIMESTAMPOID:
-		case TIMESTAMPTZOID:
-			if (opcode == F_TIMESTAMP_LT || opcode == F_TIMESTAMP_GT)
-				return (*desc = (opcode == F_TIMESTAMP_GT)), true;
-			return false;
-		case TIMEOID:
-			if (opcode == F_TIME_LT || opcode == F_TIME_GT)
-				return (*desc = (opcode == F_TIME_GT)), true;
-			return false;
-		case FLOAT4OID:
-			if (opcode == F_FLOAT4LT || opcode == F_FLOAT4GT)
-				return (*desc = (opcode == F_FLOAT4GT)), true;
-			return false;
-		case FLOAT8OID:
-			if (opcode == F_FLOAT8LT || opcode == F_FLOAT8GT)
-				return (*desc = (opcode == F_FLOAT8GT)), true;
-			return false;
-		default:
-			return false;
-	}
+		}
+	return false;
 }
 
 uint64

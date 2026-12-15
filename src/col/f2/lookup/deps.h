@@ -187,19 +187,31 @@ ldep_packed_bytes(uint32 nfks, uint8 bw)
 	return 1 + ((uint64) nfks * bw + 7) / 8;
 }
 
-/* Check whether a base + bit-packed offset entity set intersects a sorted SiftConnKeys set. */
-static inline bool
-sift_i64_packed_sets_intersect(const uint8 *p, int64 fk_min, uint32 na, const SiftConnKeys *b)
+static inline int64
+ldep_load_i64_elem(const uint8 *p, int64 fk_min, uint8 bw, bool packed, uint32 idx)
 {
-	uint8		bw;
+	if (packed)
+		return load_packed_fk(p, fk_min, bw, idx);
+	{
+		int64		v;
+
+		memcpy(&v, p + (size_t) idx * sizeof(int64), sizeof(v));
+		return v;
+	}
+}
+
+/* Check whether a fixed-64 or base+bit-packed sorted entity set intersects a sorted SiftConnKeys set. */
+static inline bool
+sift_i64_sets_intersect_impl(const uint8 *p, int64 fk_min, uint8 bw, bool packed,
+							 uint32 na, const SiftConnKeys *b)
+{
 	uint32		i = 0;
 	uint32		j = 0;
 
 	if (na == 0 || b->n == 0)
 		return false;
-	bw = p[0];
-	if (load_packed_fk(p, fk_min, bw, na - 1) < b->keys[0] ||
-		b->keys[b->n - 1] < load_packed_fk(p, fk_min, bw, 0))
+	if (ldep_load_i64_elem(p, fk_min, bw, packed, na - 1) < b->keys[0] ||
+		b->keys[b->n - 1] < ldep_load_i64_elem(p, fk_min, bw, packed, 0))
 		return false;
 	if (b->n <= 8 && na > 32)
 	{
@@ -213,19 +225,19 @@ sift_i64_packed_sets_intersect(const uint8 *p, int64 fk_min, uint32 na, const Si
 			{
 				uint32		m = l + (r - l) / 2;
 
-				if (load_packed_fk(p, fk_min, bw, m) < target)
+				if (ldep_load_i64_elem(p, fk_min, bw, packed, m) < target)
 					l = m + 1;
 				else
 					r = m;
 			}
-			if (l < na && load_packed_fk(p, fk_min, bw, l) == target)
+			if (l < na && ldep_load_i64_elem(p, fk_min, bw, packed, l) == target)
 				return true;
 		}
 		return false;
 	}
 	while (i < na && j < b->n)
 	{
-		int64		av = load_packed_fk(p, fk_min, bw, i);
+		int64		av = ldep_load_i64_elem(p, fk_min, bw, packed, i);
 
 		if (av == b->keys[j])
 			return true;
@@ -235,6 +247,12 @@ sift_i64_packed_sets_intersect(const uint8 *p, int64 fk_min, uint32 na, const Si
 			j++;
 	}
 	return false;
+}
+
+static inline bool
+sift_i64_packed_sets_intersect(const uint8 *p, int64 fk_min, uint32 na, const SiftConnKeys *b)
+{
+	return na > 0 && sift_i64_sets_intersect_impl(p, fk_min, p[0], true, na, b);
 }
 
 /* Builder for compact per-granule dependency sets (entity IDs + composite mapping key hashes). */
@@ -272,9 +290,10 @@ extern void *sift_deps_sec_serialize(const SiftDerivedListHdr *h, const uint8 *d
 									 const SiftDerivedListRefSpan *ref_spans, const char *ref_data,
 									 uint32 ng, SiftRdepBuilder *rdep,
 									 uint64 *len_out, bool *has_refs_out);
-extern void *sift_deps_sec_slice(const SiftDerivedListPart *dlp, uint32 first_slot, uint32 ng,
-								 uint64 *len_out, bool *has_refs_out);
 extern bool sift_lookup_deps_has_map(const SiftDerivedListPart *dlp, uint32 g, int64 map_hash);
+extern bool sift_deps_replay_refs(const SiftDerivedListPart *src, const char *refs_ptr, uint32 refs_len,
+								  struct SiftDerivedListCache *cache, uint32 spec_sig,
+								  SiftRdepBuilder *rdep, uint32 dst_slot, SiftGranDepsBuf *gbuf);
 extern bool sift_deps_copy_slot(const SiftDerivedListPart *src, uint32 g,
 								struct SiftDerivedListCache *cache, uint32 spec_sig,
 								SiftRdepBuilder *rdep, uint32 dst_slot,

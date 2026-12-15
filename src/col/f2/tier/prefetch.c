@@ -10,6 +10,7 @@
 #include "col/f2/part/pin_scan.h"
 #include "col/f2/tier/host.h"
 #include "col/f2/tier/prefetch.h"
+#include "core/memtrack.h"
 
 typedef struct PfBuf
 {
@@ -358,7 +359,7 @@ sift_tier_pf_open(const SiftTierVia *via, SiftTierRemote *r)
 	if (via == NULL || via->be == NULL || via->be->ops->async_submit == NULL || r == NULL ||
 		r->pf != NULL || r->index_levels > 0 || r->ranges == NULL)
 		return NULL;
-	cx = AllocSetContextCreate(TopMemoryContext, "sift tier prefetch", ALLOCSET_DEFAULT_SIZES);
+	cx = sift_mem_allocset_create(GetMemoryChunkContext(r), "sift tier prefetch");
 	pf = MemoryContextAllocZero(cx, sizeof(*pf));
 	pf->cx = cx;
 	pf->via = *via;

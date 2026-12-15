@@ -46,18 +46,6 @@ sift_corr_row_init(SiftCorrRowBuf *buf, Relation rel, MemoryContext cx)
 	buf->enabled = sift_corr_row_enabled(rel);
 }
 
-void
-sift_corr_row_free(SiftCorrRowBuf *buf)
-{
-	if (buf == NULL)
-		return;
-	if (buf->corrs != NULL)
-		pfree(buf->corrs);
-	if (buf->payload != NULL)
-		pfree(buf->payload);
-	memset(buf, 0, sizeof(*buf));
-}
-
 static bool
 reserve_corr(SiftCorrRowBuf *buf, uint32 extra_payload)
 {
@@ -87,6 +75,7 @@ reserve_corr(SiftCorrRowBuf *buf, uint32 extra_payload)
 
 		while (ncap < buf->payload_len + extra_payload)
 			ncap *= 2;
+		ncap = Min(ncap, SIFT_TRANSFORM_CORR_CAP);
 		buf->payload = buf->payload != NULL
 			? repalloc(buf->payload, ncap)
 			: palloc(ncap);
@@ -96,9 +85,29 @@ reserve_corr(SiftCorrRowBuf *buf, uint32 extra_payload)
 	return true;
 }
 
+typedef struct CorrColSrc
+{
+	int			ncols;
+	const SiftCellKind *kinds;
+	bool	  **isnull;
+	int64	  **i;
+	double	  **f;
+	const char ***s;
+	uint32	  **slen;
+	const SiftRowBuf *rb;
+} CorrColSrc;
+
+static inline bool
+corr_src_skip(const CorrColSrc *src, int c)
+{
+	if (src->rb != NULL)
+		return sift_rowbuf_is_child(src->rb, c) || sift_rowbuf_is_group(src->rb, c) || !corr_kind_supported(src->kinds[c]);
+	return src->isnull[c] == NULL;
+}
+
 static void
-emit_row_from_rb(SiftCorrRowBuf *buf, const SiftRowBuf *rb, int r,
-				 uint64 src_gen, uint32 granule, uint16 kind, uint16 flags)
+emit_row_common(SiftCorrRowBuf *buf, const CorrColSrc *src, int r,
+				uint64 src_gen, uint32 granule, uint16 kind, uint16 flags)
 {
 	uint16		nvals = 0;
 	uint32		str_bytes = 0;
@@ -112,13 +121,13 @@ emit_row_from_rb(SiftCorrRowBuf *buf, const SiftRowBuf *rb, int r,
 
 	if (buf == NULL || !buf->enabled || buf->overflow)
 		return;
-	for (int c = 0; c < rb->ncols; c++)
+	for (int c = 0; c < src->ncols; c++)
 	{
-		if (sift_rowbuf_is_child(rb, c) || sift_rowbuf_is_group(rb, c) || !corr_kind_supported(rb->kinds[c]))
+		if (corr_src_skip(src, c))
 			continue;
 		nvals++;
-		if (rb->kinds[c] == SIFT_CELL_STR && !rb->isnull[c][r])
-			str_bytes += rb->slen[c][r];
+		if (src->kinds[c] == SIFT_CELL_STR && !src->isnull[c][r])
+			str_bytes += src->slen[c][r];
 	}
 	total = (uint32) sizeof(SiftCorrRowHdr) + (uint32) nvals * (uint32) sizeof(SiftCorrVal) + str_bytes;
 	if (!reserve_corr(buf, total))
@@ -128,29 +137,29 @@ emit_row_from_rb(SiftCorrRowBuf *buf, const SiftRowBuf *rb, int r,
 	memcpy(buf->payload + off, &hdr, sizeof(hdr));
 	vals = (SiftCorrVal *) (buf->payload + off + sizeof(hdr));
 	strs = buf->payload + off + sizeof(hdr) + (uint32) nvals * (uint32) sizeof(SiftCorrVal);
-	for (int c = 0; c < rb->ncols; c++)
+	for (int c = 0; c < src->ncols; c++)
 	{
-		SiftCorrVal v = {.leaf = (uint16) c, .kind = (uint8) rb->kinds[c]};
+		SiftCorrVal v = {.leaf = (uint16) c, .kind = (uint8) src->kinds[c]};
 
-		if (sift_rowbuf_is_child(rb, c) || sift_rowbuf_is_group(rb, c) || !corr_kind_supported(rb->kinds[c]))
+		if (corr_src_skip(src, c))
 			continue;
-		v.isnull = rb->isnull[c][r] ? 1 : 0;
+		v.isnull = src->isnull[c][r] ? 1 : 0;
 		if (!v.isnull)
 		{
-			if (rb->kinds[c] == SIFT_CELL_F8)
-				memcpy(&v.val, &rb->f[c][r], sizeof(double));
-			else if (rb->kinds[c] == SIFT_CELL_STR)
+			if (src->kinds[c] == SIFT_CELL_F8)
+				memcpy(&v.val, &src->f[c][r], sizeof(double));
+			else if (src->kinds[c] == SIFT_CELL_STR)
 			{
-				uint32		len = rb->slen[c][r];
+				uint32		len = src->slen[c][r];
 
 				v.str_len = len;
 				v.val = (int64) soff;
 				if (len > 0)
-					memcpy(strs + soff, rb->s[c][r], len);
+					memcpy(strs + soff, src->s[c][r], len);
 				soff += len;
 			}
 			else
-				v.val = rb->i[c][r];
+				v.val = src->i[c][r];
 		}
 		vals[vi++] = v;
 	}
@@ -169,75 +178,21 @@ emit_row_from_rb(SiftCorrRowBuf *buf, const SiftRowBuf *rb, int r,
 }
 
 static void
+emit_row_from_rb(SiftCorrRowBuf *buf, const SiftRowBuf *rb, int r,
+				 uint64 src_gen, uint32 granule, uint16 kind, uint16 flags)
+{
+	CorrColSrc	src = {rb->ncols, rb->kinds, rb->isnull, rb->i, rb->f, rb->s, rb->slen, rb};
+
+	emit_row_common(buf, &src, r, src_gen, granule, kind, flags);
+}
+
+static void
 emit_row_from_snap(SiftCorrRowBuf *buf, const SiftCorrSnap *snap, int r,
 				   uint64 src_gen, uint32 granule, uint16 kind, uint16 flags)
 {
-	uint16		nvals = 0;
-	uint32		str_bytes = 0;
-	uint32		total;
-	uint32		off;
-	SiftCorrRowHdr hdr;
-	SiftCorrVal *vals;
-	uint8	   *strs;
-	uint32		soff = 0;
-	uint16		vi = 0;
+	CorrColSrc	src = {snap->ncols, snap->kinds, snap->isnull, snap->i, snap->f, (const char ***) snap->s, snap->slen, NULL};
 
-	if (buf == NULL || !buf->enabled || buf->overflow)
-		return;
-	for (int c = 0; c < snap->ncols; c++)
-	{
-		if (snap->isnull[c] == NULL)
-			continue;
-		nvals++;
-		if (snap->kinds[c] == SIFT_CELL_STR && !snap->isnull[c][r])
-			str_bytes += snap->slen[c][r];
-	}
-	total = (uint32) sizeof(SiftCorrRowHdr) + (uint32) nvals * (uint32) sizeof(SiftCorrVal) + str_bytes;
-	if (!reserve_corr(buf, total))
-		return;
-	off = buf->payload_len;
-	hdr = (SiftCorrRowHdr) {.nvals = nvals, .flags = 0, .str_bytes = str_bytes};
-	memcpy(buf->payload + off, &hdr, sizeof(hdr));
-	vals = (SiftCorrVal *) (buf->payload + off + sizeof(hdr));
-	strs = buf->payload + off + sizeof(hdr) + (uint32) nvals * (uint32) sizeof(SiftCorrVal);
-	for (int c = 0; c < snap->ncols; c++)
-	{
-		SiftCorrVal v = {.leaf = (uint16) c, .kind = (uint8) snap->kinds[c]};
-
-		if (snap->isnull[c] == NULL)
-			continue;
-		v.isnull = snap->isnull[c][r] ? 1 : 0;
-		if (!v.isnull)
-		{
-			if (snap->kinds[c] == SIFT_CELL_F8)
-				memcpy(&v.val, &snap->f[c][r], sizeof(double));
-			else if (snap->kinds[c] == SIFT_CELL_STR)
-			{
-				uint32		len = snap->slen[c][r];
-
-				v.str_len = len;
-				v.val = (int64) soff;
-				if (len > 0)
-					memcpy(strs + soff, snap->s[c][r], len);
-				soff += len;
-			}
-			else
-				v.val = snap->i[c][r];
-		}
-		vals[vi++] = v;
-	}
-	buf->payload_len += total;
-	buf->corrs[buf->ncorrs++] = (SiftTransformCorrection) {
-		.consumer_identity = 0,
-		.source_gen = src_gen,
-		.src_granule = granule,
-		.dst_idx = 0,
-		.dst_granule = 0,
-		.kind = kind,
-		.flags = flags,
-		.payload_off = off,
-		.payload_len = total
-	};
+	emit_row_common(buf, &src, r, src_gen, granule, kind, flags);
 }
 
 void

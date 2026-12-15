@@ -218,6 +218,8 @@ extern bool sift_f2_scan_part_preds(Relation rel, const F2Scan *s, const SiftCol
 extern void sift_f2_seed_filter(Relation rel, const SiftPart *part, const SiftPartDesc *d, const SiftColPred *preds, int npreds, SiftAdaptiveFilter *af);
 extern void sift_f2_scan_emit(F2Scan *s, const SiftColSchema *schema, uint64 tid, Verdict v, const ColView *views, int r);
 extern int	sift_f2_scan_sparse_rows(Relation rel, const F2Scan *s, const SiftColSchema *schema, const SiftPart *part, const SiftGranuleDesc *gd, bool exceptions[], bool *decided, uint16 *rows);
+extern bool sift_f2_cfilt_apply_res(SiftCfiltResult res, uint64 *mask, const uint64 *recheck, bool has_recheck,
+									uint32 nrows, uint64 *active, uint32 *nactive, bool *decided);
 extern int	sift_f2_scan_active_rows(const uint64 *active, uint32 live, int n, uint16 *rows);
 extern bool sift_f2_scan_bitmap_answers(const F2Scan *s, const bool *decided, bool pend_hit, bool few);
 extern void sift_f2_scan_sink_bitmap(F2Scan *s, const SiftColSchema *schema, const SiftDvGran *dg, Snapshot snap, const uint64 *active, int n);

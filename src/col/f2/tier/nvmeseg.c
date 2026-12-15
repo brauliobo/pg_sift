@@ -152,8 +152,10 @@ list_segments(const char *dir, SegInfo **out)
 			continue;
 		if (n == cap)
 		{
-			cap = cap ? cap * 2 : 32;
-			list = list ? repalloc(list, cap * sizeof(SegInfo)) : palloc(cap * sizeof(SegInfo));
+			int			max_cap = (int) (MaxAllocSize / sizeof(SegInfo));
+
+			cap = cap ? Min(cap * 2, max_cap) : 32;
+			list = list ? repalloc(list, (Size) cap * sizeof(SegInfo)) : palloc((Size) cap * sizeof(SegInfo));
 		}
 		list[n++] = (SegInfo) {.seg_id = sid,.file_bytes = (uint64) st.st_size};
 	}
@@ -325,9 +327,19 @@ sift_nvme_store_chunk(SiftTierCache *c, uint64 hi, uint64 lo, uint32 idx,
 		nentries = 0;
 	}
 
-	entries = entries != NULL
-		? repalloc(entries, (size_t) (nentries + 1) * sizeof(SiftNvmeSegEntry))
-		: palloc(sizeof(SiftNvmeSegEntry));
+	{
+		SiftNvmeSegEntry *next;
+
+		/* check-memory: allow bounded by NVME_SEG_MAX_ENTRIES */
+		next = palloc_array(SiftNvmeSegEntry, nentries + 1);
+		if (entries != NULL)
+		{
+			if (nentries > 0)
+				memcpy(next, entries, (size_t) nentries * sizeof(SiftNvmeSegEntry));
+			pfree(entries);
+		}
+		entries = next;
+	}
 	entries[nentries++] = (SiftNvmeSegEntry) {
 		.hash_hi = hi,
 		.hash_lo = lo,

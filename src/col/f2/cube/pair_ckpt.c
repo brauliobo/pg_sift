@@ -15,8 +15,8 @@
 
 static const uint32 pck2_stage_runs = 4096U;
 
-static bool
-pck2_read_hdr(const SiftScopeSection *s, SiftPairCkptV2Hdr *h)
+bool
+sift_pck2_read_hdr(const SiftScopeSection *s, SiftPairCkptV2Hdr *h)
 {
 	uint64		max_blocks;
 
@@ -52,7 +52,7 @@ sift_pck2_check(const SiftScopeSection *s)
 	uint64		sum_mem = 0;
 	int64		prev_first = 0;
 
-	if (!pck2_read_hdr(s, &h))
+	if (!sift_pck2_read_hdr(s, &h))
 		return false;
 	data_cap = s->len - h.data_off;
 	for (uint64 i = 0; i < h.nblocks; i++)
@@ -77,7 +77,7 @@ sift_pck2_exact(const SiftScopeSection *s)
 {
 	SiftPairCkptV2Hdr h;
 
-	if (!pck2_read_hdr(s, &h))
+	if (!sift_pck2_read_hdr(s, &h))
 		return false;
 	return (h.flags & SIFT_PCK2_EXACT) != 0;
 }
@@ -86,22 +86,11 @@ sift_pck2_exact(const SiftScopeSection *s)
  * 1. Streaming PairCheckpointV2 writer
  * ------------------------------------------------------------------------- */
 
-typedef struct Pck2Stage
-{
-	int64		members[SIFT_PAIR_CKPT_V2_BLOCK];
-	uint32		run_off[SIFT_PAIR_CKPT_V2_BLOCK + 1];
-	uint16		nmembers;
-	bool		all_single;
-	bool		has_mult;
-	int64	   *keys;
-	uint64	   *mults;
-	uint32		nruns;
-	uint32		rcap;
-} Pck2Stage;
+typedef SiftPck2Stage Pck2Stage;
 
-static void
-stage_flush(Pck2Stage *st, SiftScopePool *pool, StringInfo buf,
-			SiftPairBlockV2 **blocks, uint64 *nblocks, uint64 *bcap, bool *any_mult)
+void
+sift_pck2_stage_flush(SiftPck2Stage *st, SiftScopePool *pool, StringInfo buf,
+					  SiftPairBlockV2 **blocks, uint64 *nblocks, uint64 *bcap, bool *any_mult)
 {
 	sift_phase_visit(sift_resource_id(scope_pair_ckpt_v2, stage_flush_visits, count));
 	uint16		bflags = 0;
@@ -161,6 +150,32 @@ stage_flush(Pck2Stage *st, SiftScopePool *pool, StringInfo buf,
 }
 
 void
+sift_pck2_write_assembled(SiftScopeWrite *out, uint64 nmembers, uint64 npairs, bool any_mult,
+						  const SiftPairBlockV2 *blocks, uint64 nblocks, SiftScopePool *pool)
+{
+	SiftPairCkptV2Hdr hdr = {0};
+
+	hdr.magic = SIFT_PAIR_CKPT_V2_MAGIC;
+	hdr.version = SIFT_PAIR_CKPT_V2_VER;
+	hdr.flags = SIFT_PCK2_EXACT | (any_mult ? SIFT_PCK2_MULT : 0);
+	hdr.nmembers = nmembers;
+	hdr.npairs = npairs;
+	hdr.nblocks = nblocks;
+	hdr.blocks_off = sizeof(hdr);
+	hdr.data_off = sizeof(hdr) + nblocks * sizeof(SiftPairBlockV2);
+	sift_scope_write(out, &hdr, sizeof(hdr));
+	if (nblocks > 0)
+		sift_scope_write(out, blocks, nblocks * sizeof(SiftPairBlockV2));
+	if (pool->len > 0)
+	{
+		SiftScopeSection dsec = sift_scpool_section(pool);
+
+		sift_scope_stream_range(out, &dsec, 0, dsec.len);
+	}
+	sift_scope_write_pad(out);
+}
+
+void
 sift_pck2_write_iter(SiftScopeWrite *out, SiftPairIter *it, MemoryContext mcxt, uint64 pool_limit)
 {
 	sift_phase_visit(sift_resource_id(scope_pair_ckpt_v2, pck2_write_iter_visits, count));
@@ -177,7 +192,6 @@ sift_pck2_write_iter(SiftScopeWrite *out, SiftPairIter *it, MemoryContext mcxt, 
 	int64		cur_member = 0;
 	uint32		cur_start = 0;
 	SiftPairRun run;
-	SiftPairCkptV2Hdr hdr = {0};
 
 	sift_scpool_init(&pool, mcxt, pool_limit);
 	initStringInfo(&buf);
@@ -195,7 +209,7 @@ sift_pck2_write_iter(SiftScopeWrite *out, SiftPairIter *it, MemoryContext mcxt, 
 				st.all_single = false;
 			total_members++;
 			if (st.nmembers == SIFT_PAIR_CKPT_V2_BLOCK || st.nruns >= pck2_stage_runs)
-				stage_flush(&st, &pool, &buf, &blocks, &nblocks, &bcap, &any_mult);
+				sift_pck2_stage_flush(&st, &pool, &buf, &blocks, &nblocks, &bcap, &any_mult);
 			cur_start = st.nruns;
 		}
 		if (!have_cur || run.member != cur_member)
@@ -230,26 +244,9 @@ sift_pck2_write_iter(SiftScopeWrite *out, SiftPairIter *it, MemoryContext mcxt, 
 		if (nd != 1 || st.mults[cur_start] != 1)
 			st.all_single = false;
 		total_members++;
-		stage_flush(&st, &pool, &buf, &blocks, &nblocks, &bcap, &any_mult);
+		sift_pck2_stage_flush(&st, &pool, &buf, &blocks, &nblocks, &bcap, &any_mult);
 	}
-	hdr.magic = SIFT_PAIR_CKPT_V2_MAGIC;
-	hdr.version = SIFT_PAIR_CKPT_V2_VER;
-	hdr.flags = SIFT_PCK2_EXACT | (any_mult ? SIFT_PCK2_MULT : 0);
-	hdr.nmembers = total_members;
-	hdr.npairs = total_pairs;
-	hdr.nblocks = nblocks;
-	hdr.blocks_off = sizeof(hdr);
-	hdr.data_off = sizeof(hdr) + nblocks * sizeof(SiftPairBlockV2);
-	sift_scope_write(out, &hdr, sizeof(hdr));
-	if (nblocks > 0)
-		sift_scope_write(out, blocks, nblocks * sizeof(SiftPairBlockV2));
-	if (pool.len > 0)
-	{
-		SiftScopeSection dsec = sift_scpool_section(&pool);
-
-		sift_scope_stream_range(out, &dsec, 0, dsec.len);
-	}
-	sift_scope_write_pad(out);
+	sift_pck2_write_assembled(out, total_members, total_pairs, any_mult, blocks, nblocks, &pool);
 	if (blocks != NULL)
 		pfree(blocks);
 	if (st.keys != NULL)
@@ -279,8 +276,8 @@ sift_pck2_write_pairs(SiftScopeWrite *out, const SiftScopePairMap *pm)
  * 2. Point lookup in PairCheckpointV2
  * ------------------------------------------------------------------------- */
 
-static bool
-pck2_find_block(const SiftScopeSection *s, const SiftPairCkptV2Hdr *h, int64 member, uint64 *bidx_out, SiftPairBlockV2 *blk_out)
+bool
+sift_pck2_find_block(const SiftScopeSection *s, const SiftPairCkptV2Hdr *h, int64 member, uint64 *bidx_out, SiftPairBlockV2 *blk_out)
 {
 	sift_phase_visit(sift_resource_id(scope_pair_ckpt_v2, pck2_find_block_visits, count));
 	uint64		lo = 0,
@@ -319,7 +316,7 @@ sift_pck2_lookup(const SiftScopeSection *s, int64 member, int64 *keys, uint32 ma
 	bool		singleton,
 				has_mult;
 
-	if (!pck2_read_hdr(s, &h) || h.nblocks == 0 || !pck2_find_block(s, &h, member, &bidx, &blk))
+	if (!sift_pck2_read_hdr(s, &h) || h.nblocks == 0 || !sift_pck2_find_block(s, &h, member, &bidx, &blk))
 		return 0;
 	raw = (char *) sift_scope_bytes_view(s, h.data_off + blk.data_off, blk.data_len, &owned);
 	wire_cur(&cur, raw, blk.data_len);
@@ -465,7 +462,7 @@ sift_pck2_iter_open(const SiftScopeSection *s)
 	sift_phase_visit(sift_resource_id(scope_pair_ckpt_v2, pck2_iter_open_visits, count));
 	Pck2Iter   *it = palloc0(sizeof(*it));
 
-	if (!pck2_read_hdr(s, &it->h))
+	if (!sift_pck2_read_hdr(s, &it->h))
 	{
 		pfree(it);
 		return NULL;
@@ -784,7 +781,7 @@ pck2_probe_lower_bound(void *arg, int64 member)
 	uint16		mlo = 0,
 				mhi;
 
-	if (p->h.nblocks == 0 || !pck2_find_block(p->s, &p->h, member, &bidx, NULL))
+	if (p->h.nblocks == 0 || !sift_pck2_find_block(p->s, &p->h, member, &bidx, NULL))
 		return 0;
 	pck2_probe_load(p, bidx);
 	mhi = p->cached_nmem;
@@ -885,7 +882,7 @@ sift_pck2_pairmap(const SiftScopeSection *s)
 	uint64		cur_cnt = 0;
 	uint32		mem_base = 0;
 
-	if (!pck2_read_hdr(s, &h))
+	if (!sift_pck2_read_hdr(s, &h))
 		return NULL;
 	p = palloc0(sizeof(*p));
 	p->mcxt = CurrentMemoryContext;

@@ -14,6 +14,7 @@
 #include "col/granule/granule.h"
 #include "core/cmp.h"
 #include "core/span.h"
+#include "core/steps.h"
 
 uint32
 sift_lookup_spec_sig(AttrNumber lk_attr, AttrNumber key0, AttrNumber key1)
@@ -85,60 +86,11 @@ range_overlaps_sorted(const SiftConnKeys *keys, int64 lo, int64 hi)
 	return l < keys->n && keys->keys[l] <= hi;
 }
 
-static inline int64
-load_i64(const uint8 *p, uint32 idx)
-{
-	int64		v;
-
-	memcpy(&v, p + (size_t) idx * sizeof(int64), sizeof(v));
-	return v;
-}
-
 bool
 sift_i64_sets_intersect(const uint8 *a, uint32 na, const SiftConnKeys *b)
 {
 	sift_phase_visit(sift_resource_id(col_lookup_deps, i64_sets_intersect_visits, count));
-	uint32		i = 0;
-	uint32		j = 0;
-
-	if (na == 0 || b->n == 0)
-		return false;
-	if (load_i64(a, na - 1) < b->keys[0] || b->keys[b->n - 1] < load_i64(a, 0))
-		return false;
-	if (b->n <= 8 && na > 32)
-	{
-		for (uint32 k = 0; k < b->n; k++)
-		{
-			int64		target = b->keys[k];
-			uint32		l = 0;
-			uint32		r = na;
-
-			while (l < r)
-			{
-				uint32		m = l + (r - l) / 2;
-
-				if (load_i64(a, m) < target)
-					l = m + 1;
-				else
-					r = m;
-			}
-			if (l < na && load_i64(a, l) == target)
-				return true;
-		}
-		return false;
-	}
-	while (i < na && j < b->n)
-	{
-		int64		av = load_i64(a, i);
-
-		if (av == b->keys[j])
-			return true;
-		if (av < b->keys[j])
-			i++;
-		else
-			j++;
-	}
-	return false;
+	return sift_i64_sets_intersect_impl(a, 0, 0, false, na, b);
 }
 
 static bool
@@ -490,14 +442,14 @@ sorted_i64_contains(const uint8 *a, uint32 n, int64 target)
 	while (l < r)
 	{
 		uint32		m = l + (r - l) / 2;
-		int64		v = load_i64(a, m);
+		int64		v = ldep_load_i64_elem(a, 0, 0, false, m);
 
 		if (v < target)
 			l = m + 1;
 		else
 			r = m;
 	}
-	return l < n && load_i64(a, l) == target;
+	return l < n && ldep_load_i64_elem(a, 0, 0, false, l) == target;
 }
 
 bool
@@ -762,7 +714,7 @@ deps_sec_serialize_impl(const SiftDerivedListHdr *h, const uint8 *dependent,
 
 					for (uint32 k = 0; k < gd.n_fks; k++)
 						ldep_pack_bits(dst + 1, (uint64) k * bw, bw,
-									   (uint64) load_i64(fk_src, k) - (uint64) gd.fk_min);
+									   (uint64) ldep_load_i64_elem(fk_src, 0, 0, false, k) - (uint64) gd.fk_min);
 				}
 			}
 			else
@@ -813,6 +765,67 @@ sift_deps_sec_serialize(const SiftDerivedListHdr *h, const uint8 *dependent,
 }
 
 bool
+sift_deps_replay_refs(const SiftDerivedListPart *src, const char *refs_ptr, uint32 refs_len,
+					  SiftDerivedListCache *cache, uint32 spec_sig,
+					  SiftRdepBuilder *rdep, uint32 dst_slot, SiftGranDepsBuf *gbuf)
+{
+	SiftSpan	span = sift_span_make(refs_ptr, refs_len);
+	const uint64 spec64 = rdep != NULL ? sift_kj_make_spec(src->hdr.lk_attr_attnum, src->hdr.lk_key_attnum[0], src->hdr.lk_key_attnum[1]) : 0;
+
+	while (sift_span_remaining(span) != 0)
+	{
+		SiftDerivedListRef ref;
+		SiftSpan	bytes;
+		const char *k[2] = {NULL, NULL};
+		uint32		kl[2] = {0, 0};
+		const SiftDerivedStr *attr = NULL;
+
+		if (!sift_span_try_take(&span, sizeof(ref), &bytes))
+			return false;
+		memcpy(&ref, sift_span_ptr(bytes), sizeof(ref));
+		{
+			SIFT_FIXED_WALK(key_w, 2);
+
+			for (int i = 0; i < 2; i++)
+			{
+				SIFT_WALK_STEP(key_w);
+				if (ref.key_len[i] != PG_UINT32_MAX)
+				{
+					if (!sift_span_try_take(&span, ref.key_len[i], &bytes))
+						return false;
+					k[i] = (const char *) sift_span_ptr(bytes);
+					kl[i] = ref.key_len[i];
+				}
+			}
+		}
+		{
+			SIFT_FIXED_WALK(out_w, 2);
+
+			for (int i = 0; i < src->hdr.n_out && i < 2; i++)
+			{
+				SIFT_WALK_STEP(out_w);
+				if (ref.out_len[i] != PG_UINT32_MAX && !sift_span_try_take(&span, ref.out_len[i], &bytes))
+					return false;
+			}
+		}
+		sift_gran_deps_add_fk(gbuf, ref.fk);
+		if (rdep != NULL)
+			sift_rdep_add_i64(rdep, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, spec64, ref.fk, dst_slot);
+		if (cache != NULL && sift_derived_cache_entity(cache, ref.fk, &attr) && attr != NULL)
+		{
+			uint64		mh = sift_map_key_hash(spec_sig, attr->data, attr->len,
+											   k[0], kl[0], k[1], kl[1]);
+
+			sift_gran_deps_add_map(gbuf, (int64) mh);
+			if (rdep != NULL)
+				sift_rdep_add_composite(rdep, SIFT_RDEP_DOMAIN_LOOKUP_MAP, spec64, mh,
+										attr->data, attr->len, k[0], kl[0], k[1], kl[1], dst_slot);
+		}
+	}
+	return true;
+}
+
+bool
 sift_deps_copy_slot(const SiftDerivedListPart *src, uint32 g,
 					SiftDerivedListCache *cache, uint32 spec_sig,
 					SiftRdepBuilder *rdep, uint32 dst_slot,
@@ -824,7 +837,6 @@ sift_deps_copy_slot(const SiftDerivedListPart *src, uint32 g,
 	uint32		refs_len = 0;
 	SiftGranDepsBuf gbuf = {0};
 	SiftDerivedGranDeps deps_hdr;
-	SiftSpan	span;
 	uint64		deps_bytes, total;
 
 	if (src->deps_v2_slots != NULL)
@@ -851,58 +863,8 @@ sift_deps_copy_slot(const SiftDerivedListPart *src, uint32 g,
 	else
 		return true;
 
-	span = sift_span_make(refs_ptr, refs_len);
-	while (sift_span_remaining(span) != 0)
-	{
-		SiftDerivedListRef ref;
-		SiftSpan	bytes;
-		const char *k[2] = {NULL, NULL};
-		uint32		kl[2] = {0, 0};
-		const SiftDerivedStr *attr = NULL;
-
-		if (!sift_span_try_take(&span, sizeof(ref), &bytes))
-			goto fail;
-		memcpy(&ref, sift_span_ptr(bytes), sizeof(ref));
-		if (ref.key_len[0] != PG_UINT32_MAX)
-		{
-			if (!sift_span_try_take(&span, ref.key_len[0], &bytes))
-				goto fail;
-			k[0] = (const char *) sift_span_ptr(bytes);
-			kl[0] = ref.key_len[0];
-		}
-		if (ref.key_len[1] != PG_UINT32_MAX)
-		{
-			if (!sift_span_try_take(&span, ref.key_len[1], &bytes))
-				goto fail;
-			k[1] = (const char *) sift_span_ptr(bytes);
-			kl[1] = ref.key_len[1];
-		}
-		if (src->hdr.n_out > 0 && ref.out_len[0] != PG_UINT32_MAX && !sift_span_try_take(&span, ref.out_len[0], &bytes))
-			goto fail;
-		if (src->hdr.n_out > 1 && ref.out_len[1] != PG_UINT32_MAX && !sift_span_try_take(&span, ref.out_len[1], &bytes))
-			goto fail;
-		sift_gran_deps_add_fk(&gbuf, ref.fk);
-		if (rdep != NULL)
-		{
-			const uint64 spec64 = sift_kj_make_spec(src->hdr.lk_attr_attnum, src->hdr.lk_key_attnum[0], src->hdr.lk_key_attnum[1]);
-
-			sift_rdep_add_i64(rdep, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, spec64, ref.fk, dst_slot);
-		}
-		if (cache != NULL && sift_derived_cache_entity(cache, ref.fk, &attr) && attr != NULL)
-		{
-			uint64		mh = sift_map_key_hash(spec_sig, attr->data, attr->len,
-											   k[0], kl[0], k[1], kl[1]);
-
-			sift_gran_deps_add_map(&gbuf, (int64) mh);
-			if (rdep != NULL)
-			{
-				const uint64 spec64 = sift_kj_make_spec(src->hdr.lk_attr_attnum, src->hdr.lk_key_attnum[0], src->hdr.lk_key_attnum[1]);
-
-				sift_rdep_add_composite(rdep, SIFT_RDEP_DOMAIN_LOOKUP_MAP, spec64, mh,
-										attr->data, attr->len, k[0], kl[0], k[1], kl[1], dst_slot);
-			}
-		}
-	}
+	if (!sift_deps_replay_refs(src, refs_ptr, refs_len, cache, spec_sig, rdep, dst_slot, &gbuf))
+		goto fail;
 	deps_bytes = sift_gran_deps_finish(&gbuf, &deps_hdr);
 	total = deps_bytes + refs_len;
 	if (dst_refs->len + total <= ref_cap)

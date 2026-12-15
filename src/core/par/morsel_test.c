@@ -226,6 +226,48 @@ sift_morsel_test_worker(dsm_segment *seg, shm_toc *toc)
 	participant(s);
 }
 
+static ParallelContext *
+morsel_test_dsm_open(int workers, Size size, void **mem_out)
+{
+	ParallelContext *pcxt;
+
+	EnterParallelMode();
+	pcxt = CreateParallelContext("pg_sift", "sift_morsel_test_worker", workers);
+	shm_toc_estimate_chunk(&pcxt->estimator, size);
+	shm_toc_estimate_keys(&pcxt->estimator, 1);
+	InitializeParallelDSM(pcxt);
+	if (pcxt->seg == NULL)
+		elog(ERROR, "no shared memory for the parallel test");
+	*mem_out = shm_toc_allocate(pcxt->toc, size);
+	return pcxt;
+}
+
+static int
+morsel_test_run(ParallelContext *pcxt, Shared *s, int64 *wrong_out)
+{
+	int			launched = 0;
+	int64		wrong = 0;
+
+	if (pcxt != NULL)
+	{
+		LaunchParallelWorkers(pcxt);
+		launched = pcxt->nworkers_launched;
+		while (pg_atomic_read_u32(&s->arrived) < launched)
+		{
+			CHECK_FOR_INTERRUPTS();
+			SPIN_DELAY();
+		}
+		pg_atomic_write_u32(&s->go, 1);
+	}
+	participant(s);
+	if (pcxt != NULL)
+		WaitForParallelWorkersToFinish(pcxt);
+	for (uint32 g = 0; g < s->total; g++)
+		wrong += pg_atomic_read_u32(&visits_of(s)[g]) != 1;
+	*wrong_out = wrong;
+	return launched;
+}
+
 /* (seed, workers, parts, granules): the launched workers, the claims, the granules, the granules not visited exactly once, the claims out of protocol, the longest claim, the length of the last claim */
 Datum
 sift_test_morsel_par(PG_FUNCTION_ARGS)
@@ -249,29 +291,13 @@ sift_test_morsel_par(PG_FUNCTION_ARGS)
 		s = shared_init(palloc(size), parts, granules, PG_GETARG_INT64(0), 1);
 	else
 	{
-		EnterParallelMode();
-		pcxt = CreateParallelContext("pg_sift", "sift_morsel_test_worker", workers);
-		shm_toc_estimate_chunk(&pcxt->estimator, size);
-		shm_toc_estimate_keys(&pcxt->estimator, 1);
-		InitializeParallelDSM(pcxt);
-		if (pcxt->seg == NULL)
-			elog(ERROR, "no shared memory for the parallel test");
-		s = shared_init(shm_toc_allocate(pcxt->toc, size), parts, granules, PG_GETARG_INT64(0), workers + 1);
+		void	   *mem;
+
+		pcxt = morsel_test_dsm_open(workers, size, &mem);
+		s = shared_init(mem, parts, granules, PG_GETARG_INT64(0), workers + 1);
 		shm_toc_insert(pcxt->toc, KEY_SHARED, s);
-		LaunchParallelWorkers(pcxt);
-		launched = pcxt->nworkers_launched;
-		while (pg_atomic_read_u32(&s->arrived) < launched)
-		{
-			CHECK_FOR_INTERRUPTS();
-			SPIN_DELAY();
-		}
-		pg_atomic_write_u32(&s->go, 1);
 	}
-	participant(s);
-	if (pcxt)
-		WaitForParallelWorkersToFinish(pcxt);
-	for (uint32 g = 0; g < s->total; g++)
-		wrong += pg_atomic_read_u32(&visits_of(s)[g]) != 1;
+	launched = morsel_test_run(pcxt, s, &wrong);
 	values[0] = Int32GetDatum(launched);
 	values[1] = Int64GetDatum((int64) pg_atomic_read_u64(&s->claims));
 	values[2] = Int64GetDatum(s->total);
@@ -356,14 +382,10 @@ sift_test_morsel_weighted(PG_FUNCTION_ARGS)
 		s = (Shared *) TYPEALIGN(SIFT_PAR_SHM_ALIGN, palloc(size));
 	else
 	{
-		EnterParallelMode();
-		pcxt = CreateParallelContext("pg_sift", "sift_morsel_test_worker", workers);
-		shm_toc_estimate_chunk(&pcxt->estimator, size);
-		shm_toc_estimate_keys(&pcxt->estimator, 1);
-		InitializeParallelDSM(pcxt);
-		if (pcxt->seg == NULL)
-			elog(ERROR, "no shared memory for the parallel test");
-		s = (Shared *) TYPEALIGN(SIFT_PAR_SHM_ALIGN, shm_toc_allocate(pcxt->toc, size));
+		void	   *mem;
+
+		pcxt = morsel_test_dsm_open(workers, size, &mem);
+		s = (Shared *) TYPEALIGN(SIFT_PAR_SHM_ALIGN, mem);
 		shm_toc_insert(pcxt->toc, KEY_SHARED, s);
 	}
 	memset(s, 0, offsetof(Shared, sizes));
@@ -398,22 +420,7 @@ sift_test_morsel_weighted(PG_FUNCTION_ARGS)
 	}
 	if (min_lw == UINT64_MAX)
 		min_lw = 0;
-	if (pcxt != NULL)
-	{
-		LaunchParallelWorkers(pcxt);
-		launched = pcxt->nworkers_launched;
-		while (pg_atomic_read_u32(&s->arrived) < launched)
-		{
-			CHECK_FOR_INTERRUPTS();
-			SPIN_DELAY();
-		}
-		pg_atomic_write_u32(&s->go, 1);
-	}
-	participant(s);
-	if (pcxt != NULL)
-		WaitForParallelWorkersToFinish(pcxt);
-	for (uint32 g = 0; g < s->total; g++)
-		wrong += pg_atomic_read_u32(&visits_of(s)[g]) != 1;
+	launched = morsel_test_run(pcxt, s, &wrong);
 	values[0] = Int32GetDatum(launched);
 	values[1] = Int64GetDatum(s->total);
 	values[2] = Int64GetDatum(wrong);

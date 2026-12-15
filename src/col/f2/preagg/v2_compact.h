@@ -59,6 +59,27 @@ sift_pag_default_meas_flags(uint8 mkind)
 }
 
 static inline bool
+sift_pag_col_dim_value(const SiftColIn *c, SiftPreaggDimKind kind, int r, int64 *v)
+{
+	if (kind == SIFT_PDIM_NULLFLAG)
+	{
+		*v = c->isnull == NULL || !c->isnull[r];
+		return true;
+	}
+	if (c->isnull != NULL && c->isnull[r])
+		return false;
+	if (kind == SIFT_PDIM_MONTH)
+	{
+		*v = sift_pag_date_month((int32) c->i[r]);
+		return true;
+	}
+	*v = c->kind == SIFT_CELL_STR ? (int64) c->dcode[r] : c->i[r];
+	if (sift_preagg_trunc_stride(kind) != 0)
+		return sift_preagg_trunc_value(kind, *v, v);
+	return true;
+}
+
+static inline bool
 sift_pag_meas_is_default(const SiftPreaggMeasure *pm, uint8 mkind)
 {
 	return pm->count_nonnull == 0 && pm->flags == sift_pag_default_meas_flags(mkind) && pm->scale == 0;
@@ -181,6 +202,141 @@ sift_pag_unpack_meas(SiftSpan *sp, SiftPreaggMeasure *pm, bool is_float)
 	return true;
 }
 
+static inline uint8
+sift_pag_fact_flags(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp,
+					uint32 *fm_mask_out, uint8 *emask_out)
+{
+	uint32		fm_mask = 0;
+	uint8		fflags = 0;
+	uint8		emask = 0;
+
+	for (int m = 0; m < cd->nmeasures; m++)
+		if (!sift_pag_meas_is_default(sift_pag_fact_meas(cd, grp, m), SIFT_PMEAS_F8))
+			fm_mask |= (uint32) (1u << m);
+	if (fm_mask != 0)
+		fflags |= SIFT_WFACT_HAS_MEAS;
+	if (cd->bin_meas != 0 && sift_pag_bins_nonzero(sift_pag_fact_bins(cd, grp)))
+		fflags |= SIFT_WFACT_HAS_BINS;
+	if (cd->flags & SIFT_PCUBE_ELEM_ENUM)
+	{
+		const SiftPreaggElemEnum *ee = sift_pag_fact_enum(cd, grp);
+		const uint32 *nn = (cd->flags & SIFT_PCUBE_ELEM_ENUM_NN) ? sift_pag_fact_enum_nn(cd, grp) : NULL;
+
+		for (int s = 0; s < SIFT_PAG_ENUM_SLOTS; s++)
+			if (ee->hash[s] != 0 || ee->cnt[s] != 0 || (nn != NULL && nn[s] != 0))
+				emask |= (uint8) (1u << s);
+		if (emask != 0)
+			fflags |= SIFT_WFACT_HAS_ENUM;
+	}
+	*fm_mask_out = fm_mask;
+	*emask_out = emask;
+	return fflags;
+}
+
+static inline void
+sift_pag_pack_fact_body(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp,
+						uint8 fflags, uint32 fm_mask, uint8 emask, SiftPartBuf *out)
+{
+	sift_pag_put_varint(out, *sift_pag_fact_count(cd, grp));
+	sift_pag_put_u8(out, fflags);
+	if (fflags & SIFT_WFACT_HAS_MEAS)
+	{
+		sift_pag_put_varint(out, fm_mask);
+		for (int m = 0; m < cd->nmeasures; m++)
+			if (fm_mask & (1u << m))
+				sift_pag_pack_meas(out, sift_pag_fact_meas(cd, grp, m), true);
+	}
+	if (fflags & SIFT_WFACT_HAS_BINS)
+		sift_pag_pack_bins(out, sift_pag_fact_bins(cd, grp));
+	if (fflags & SIFT_WFACT_HAS_ENUM)
+	{
+		const SiftPreaggElemEnum *ee = sift_pag_fact_enum(cd, grp);
+		const uint32 *nn = (cd->flags & SIFT_PCUBE_ELEM_ENUM_NN) ? sift_pag_fact_enum_nn(cd, grp) : NULL;
+
+		sift_pag_put_u8(out, emask);
+		for (int s = 0; s < SIFT_PAG_ENUM_SLOTS; s++)
+			if (emask & (1u << s))
+			{
+				sift_part_buf_append(out, &ee->hash[s], sizeof(uint64));
+				sift_pag_put_varint(out, ee->cnt[s]);
+				if (nn != NULL)
+					sift_pag_put_varint(out, nn[s]);
+			}
+	}
+}
+
+static inline bool
+sift_pag_unpack_meas_list(SiftSpan *sp, const SiftPreaggCubeDesc *cd,
+						  SiftPreaggGroupHdr *grp, bool per_fact)
+{
+	uint32		mmask;
+
+	if (!sift_span_try_read_varint32(sp, &mmask) || (mmask >> cd->nmeasures) != 0)
+		return false;
+	for (int m = 0; m < cd->nmeasures; m++)
+		if (mmask & (1u << m))
+		{
+			SiftPreaggMeasure *dst = (SiftPreaggMeasure *) (per_fact ?
+				sift_pag_fact_meas(cd, grp, m) : sift_pag_measure(cd, grp, m));
+
+			if (!sift_pag_unpack_meas(sp, dst, per_fact || cd->meas_kind[m] >= SIFT_PMEAS_F4))
+				return false;
+		}
+	return true;
+}
+
+static inline bool
+sift_pag_unpack_fact_body(SiftSpan *sp, const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *grp)
+{
+	uint8		fflags;
+
+	if (!sift_span_try_read_varint(sp, (uint64 *) sift_pag_fact_count(cd, grp)) ||
+		!sift_span_try_read_u8(sp, &fflags) || (fflags & ~7u) != 0)
+		return false;
+	if ((fflags & SIFT_WFACT_HAS_MEAS) && !sift_pag_unpack_meas_list(sp, cd, grp, true))
+		return false;
+	if ((fflags & SIFT_WFACT_HAS_BINS) &&
+		(cd->bin_meas == 0 || !sift_pag_unpack_bins(sp, (SiftPreaggBins *) sift_pag_fact_bins(cd, grp))))
+		return false;
+	if (fflags & SIFT_WFACT_HAS_ENUM)
+	{
+		uint8		emask;
+		SiftPreaggElemEnum *ee;
+		uint32	   *nn;
+
+		if (!(cd->flags & SIFT_PCUBE_ELEM_ENUM) ||
+			!sift_span_try_read_u8(sp, &emask) || (emask >> SIFT_PAG_ENUM_SLOTS) != 0)
+			return false;
+		ee = (SiftPreaggElemEnum *) sift_pag_fact_enum(cd, grp);
+		nn = (cd->flags & SIFT_PCUBE_ELEM_ENUM_NN) ? (uint32 *) sift_pag_fact_enum_nn(cd, grp) : NULL;
+		for (int s = 0; s < SIFT_PAG_ENUM_SLOTS; s++)
+			if (emask & (1u << s))
+				if (!sift_span_try_read_u64le(sp, &ee->hash[s]) ||
+					!sift_span_try_read_varint32(sp, &ee->cnt[s]) ||
+					(nn != NULL && !sift_span_try_read_varint32(sp, &nn[s])))
+					return false;
+	}
+	return true;
+}
+
+static inline bool
+sift_pag_unpack_sketch_body(SiftSpan *sp, const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *grp)
+{
+	uint32		smask;
+
+	if (!sift_span_try_read_varint32(sp, &smask) || (smask >> cd->nsketches) != 0)
+		return false;
+	for (int s = 0; s < cd->nsketches; s++)
+		if (smask & (1u << s))
+		{
+			SiftPreaggSketchRef *sr = (SiftPreaggSketchRef *) sift_pag_sketch(cd, grp, s);
+
+			if (!sift_span_try_read_varint32(sp, &sr->off) || !sift_span_try_read_varint32(sp, &sr->len))
+				return false;
+		}
+	return true;
+}
+
 static inline void
 sift_preagg_cell_pack(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp, SiftPartBuf *out)
 {
@@ -207,27 +363,8 @@ sift_preagg_cell_pack(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *gr
 		cflags |= SIFT_WCELL_HAS_BINS;
 	if (cd->flags & SIFT_PCUBE_PER_FACT)
 	{
-		const uint64 fc = *sift_pag_fact_count(cd, grp);
-
-		for (int m = 0; m < cd->nmeasures; m++)
-			if (!sift_pag_meas_is_default(sift_pag_fact_meas(cd, grp, m), SIFT_PMEAS_F8))
-				fm_mask |= (uint32) (1u << m);
-		if (fm_mask != 0)
-			fflags |= SIFT_WFACT_HAS_MEAS;
-		if (cd->bin_meas != 0 && sift_pag_bins_nonzero(sift_pag_fact_bins(cd, grp)))
-			fflags |= SIFT_WFACT_HAS_BINS;
-		if (cd->flags & SIFT_PCUBE_ELEM_ENUM)
-		{
-			const SiftPreaggElemEnum *ee = sift_pag_fact_enum(cd, grp);
-			const uint32 *nn = (cd->flags & SIFT_PCUBE_ELEM_ENUM_NN) ? sift_pag_fact_enum_nn(cd, grp) : NULL;
-
-			for (int s = 0; s < SIFT_PAG_ENUM_SLOTS; s++)
-				if (ee->hash[s] != 0 || ee->cnt[s] != 0 || (nn != NULL && nn[s] != 0))
-					emask |= (uint8) (1u << s);
-			if (emask != 0)
-				fflags |= SIFT_WFACT_HAS_ENUM;
-		}
-		if (fc != 0 || fflags != 0)
+		fflags = sift_pag_fact_flags(cd, grp, &fm_mask, &emask);
+		if (*sift_pag_fact_count(cd, grp) != 0 || fflags != 0)
 			cflags |= SIFT_WCELL_HAS_FACT;
 	}
 	for (int s = 0; s < cd->nsketches; s++)
@@ -269,34 +406,7 @@ sift_preagg_cell_pack(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *gr
 	if (cflags & SIFT_WCELL_HAS_BINS)
 		sift_pag_pack_bins(out, sift_pag_bins(cd, grp));
 	if (cflags & SIFT_WCELL_HAS_FACT)
-	{
-		sift_pag_put_varint(out, *sift_pag_fact_count(cd, grp));
-		sift_pag_put_u8(out, fflags);
-		if (fflags & SIFT_WFACT_HAS_MEAS)
-		{
-			sift_pag_put_varint(out, fm_mask);
-			for (int m = 0; m < cd->nmeasures; m++)
-				if (fm_mask & (1u << m))
-					sift_pag_pack_meas(out, sift_pag_fact_meas(cd, grp, m), true);
-		}
-		if (fflags & SIFT_WFACT_HAS_BINS)
-			sift_pag_pack_bins(out, sift_pag_fact_bins(cd, grp));
-		if (fflags & SIFT_WFACT_HAS_ENUM)
-		{
-			const SiftPreaggElemEnum *ee = sift_pag_fact_enum(cd, grp);
-			const uint32 *nn = (cd->flags & SIFT_PCUBE_ELEM_ENUM_NN) ? sift_pag_fact_enum_nn(cd, grp) : NULL;
-
-			sift_pag_put_u8(out, emask);
-			for (int s = 0; s < SIFT_PAG_ENUM_SLOTS; s++)
-				if (emask & (1u << s))
-				{
-					sift_part_buf_append(out, &ee->hash[s], sizeof(uint64));
-					sift_pag_put_varint(out, ee->cnt[s]);
-					if (nn != NULL)
-						sift_pag_put_varint(out, nn[s]);
-				}
-		}
-	}
+		sift_pag_pack_fact_body(cd, grp, fflags, fm_mask, emask, out);
 	if (cflags & SIFT_WCELL_HAS_SKETCH)
 	{
 		sift_pag_put_varint(out, smask);
@@ -378,18 +488,8 @@ sift_preagg_cell_unpack_compact(const SiftPreaggCubeDesc *cd, SiftSpan *sp, void
 	if (cflags & SIFT_WCELL_SENTINEL)
 		return (cflags & (SIFT_WCELL_HAS_MEAS | SIFT_WCELL_HAS_BINS | SIFT_WCELL_HAS_FACT |
 						  SIFT_WCELL_HAS_SKETCH | SIFT_WCELL_HAS_DIST)) == 0;
-	if (cflags & SIFT_WCELL_HAS_MEAS)
-	{
-		uint32		mmask;
-
-		if (!sift_span_try_read_varint32(sp, &mmask) || (mmask >> cd->nmeasures) != 0)
-			return false;
-		for (int m = 0; m < cd->nmeasures; m++)
-			if (mmask & (1u << m))
-				if (!sift_pag_unpack_meas(sp, (SiftPreaggMeasure *) sift_pag_measure(cd, grp, m),
-										  cd->meas_kind[m] >= SIFT_PMEAS_F4))
-					return false;
-	}
+	if ((cflags & SIFT_WCELL_HAS_MEAS) && !sift_pag_unpack_meas_list(sp, cd, grp, false))
+		return false;
 	if (cflags & SIFT_WCELL_HAS_BINS)
 	{
 		if (cd->bin_meas == 0 || !sift_pag_unpack_bins(sp, (SiftPreaggBins *) sift_pag_bins(cd, grp)))
@@ -397,64 +497,11 @@ sift_preagg_cell_unpack_compact(const SiftPreaggCubeDesc *cd, SiftSpan *sp, void
 	}
 	if (cflags & SIFT_WCELL_HAS_FACT)
 	{
-		uint8		fflags;
-
-		if (!(cd->flags & SIFT_PCUBE_PER_FACT) ||
-			!sift_span_try_read_varint(sp, (uint64 *) sift_pag_fact_count(cd, grp)) ||
-			!sift_span_try_read_u8(sp, &fflags) || (fflags & ~7u) != 0)
+		if (!(cd->flags & SIFT_PCUBE_PER_FACT) || !sift_pag_unpack_fact_body(sp, cd, grp))
 			return false;
-		if (fflags & SIFT_WFACT_HAS_MEAS)
-		{
-			uint32		fmmask;
-
-			if (!sift_span_try_read_varint32(sp, &fmmask) || (fmmask >> cd->nmeasures) != 0)
-				return false;
-			for (int m = 0; m < cd->nmeasures; m++)
-				if (fmmask & (1u << m))
-					if (!sift_pag_unpack_meas(sp, (SiftPreaggMeasure *) sift_pag_fact_meas(cd, grp, m), true))
-						return false;
-		}
-		if (fflags & SIFT_WFACT_HAS_BINS)
-		{
-			if (cd->bin_meas == 0 || !sift_pag_unpack_bins(sp, (SiftPreaggBins *) sift_pag_fact_bins(cd, grp)))
-				return false;
-		}
-		if (fflags & SIFT_WFACT_HAS_ENUM)
-		{
-			uint8		emask;
-			SiftPreaggElemEnum *ee;
-			uint32	   *nn;
-
-			if (!(cd->flags & SIFT_PCUBE_ELEM_ENUM) ||
-				!sift_span_try_read_u8(sp, &emask) || (emask >> SIFT_PAG_ENUM_SLOTS) != 0)
-				return false;
-			ee = (SiftPreaggElemEnum *) sift_pag_fact_enum(cd, grp);
-			nn = (cd->flags & SIFT_PCUBE_ELEM_ENUM_NN) ? (uint32 *) sift_pag_fact_enum_nn(cd, grp) : NULL;
-			for (int s = 0; s < SIFT_PAG_ENUM_SLOTS; s++)
-				if (emask & (1u << s))
-				{
-					if (!sift_span_try_read_u64le(sp, &ee->hash[s]) ||
-						!sift_span_try_read_varint32(sp, &ee->cnt[s]) ||
-						(nn != NULL && !sift_span_try_read_varint32(sp, &nn[s])))
-						return false;
-				}
-		}
 	}
-	if (cflags & SIFT_WCELL_HAS_SKETCH)
-	{
-		uint32		smask;
-
-		if (!sift_span_try_read_varint32(sp, &smask) || (smask >> cd->nsketches) != 0)
-			return false;
-		for (int s = 0; s < cd->nsketches; s++)
-			if (smask & (1u << s))
-			{
-				SiftPreaggSketchRef *sr = (SiftPreaggSketchRef *) sift_pag_sketch(cd, grp, s);
-
-				if (!sift_span_try_read_varint32(sp, &sr->off) || !sift_span_try_read_varint32(sp, &sr->len))
-					return false;
-			}
-	}
+	if ((cflags & SIFT_WCELL_HAS_SKETCH) && !sift_pag_unpack_sketch_body(sp, cd, grp))
+		return false;
 	if (cflags & SIFT_WCELL_HAS_DIST)
 	{
 		uint64		dmask;
@@ -591,9 +638,12 @@ sift_preagg_gran_unpack(const SiftPreaggCubeDesc *cd, const void *wire, uint64 w
 	return true;
 }
 
+typedef void (*SiftPagGranPackFn) (const SiftPreaggCubeDesc *cd, const void *cells, uint32 ncells, SiftPartBuf *out);
+
 static inline void
-sift_preagg_cube_pack(const SiftPreaggCubeDesc *cd, uint32 ng, const uint32 *first,
-					  const SiftPartBuf *cells, uint32 *wdir, SiftPartBuf *packed)
+sift_pag_pack_cube_granules(const SiftPreaggCubeDesc *cd, uint32 ng, const uint32 *first,
+							const SiftPartBuf *cells, uint32 *wdir, SiftPartBuf *packed,
+							SiftPagGranPackFn gran_pack)
 {
 	const uint32 csize = sift_pag_cell_size(cd);
 
@@ -603,10 +653,17 @@ sift_preagg_cube_pack(const SiftPreaggCubeDesc *cd, uint32 ng, const uint32 *fir
 		const uint32 n = first[g + 1] - first[g];
 
 		if (n > 0)
-			sift_preagg_gran_pack(cd, cells->data + (uint64) first[g] * csize, n, packed);
+			gran_pack(cd, cells->data + (uint64) first[g] * csize, n, packed);
 		SIFT_INVARIANT(packed->len <= PG_UINT32_MAX, "packed preagg cube fits 32 bits");
 		wdir[g + 1] = (uint32) packed->len;
 	}
+}
+
+static inline void
+sift_preagg_cube_pack(const SiftPreaggCubeDesc *cd, uint32 ng, const uint32 *first,
+					  const SiftPartBuf *cells, uint32 *wdir, SiftPartBuf *packed)
+{
+	sift_pag_pack_cube_granules(cd, ng, first, cells, wdir, packed, sift_preagg_gran_pack);
 }
 
 #endif							/* SIFT_PREAGG_V2_COMPACT_H */

@@ -20,19 +20,6 @@
 #define DERIVED_ELEMENT_BYTES 128
 #define DERIVED_ROW_SLACK (UINT64CONST(2) << 20)
 
-typedef struct DictKey
-{
-	const char *p;
-	uint32		len;
-	uint32		hash;
-} DictKey;
-
-typedef struct DictEntry
-{
-	DictKey		key;
-	uint32		code;
-} DictEntry;
-
 struct SiftDerivedListBuild
 {
 	MemoryContext cx;
@@ -67,22 +54,10 @@ struct SiftDerivedListBuild
 	bool	   *deps_has_refs_out;
 };
 
-static uint32 dict_key_hash(const void *key, Size size) { return ((const DictKey *) key)->hash; }
-
-static int
-dict_key_cmp(const void *left, const void *right, Size size)
-{
-	const DictKey *a = left, *b = right;
-	if (a->len != b->len) return a->len < b->len ? -1 : 1;
-	return a->len == 0 ? 0 : memcmp(a->p, b->p, a->len);
-}
-
 static HTAB *
 dict_hash_create(MemoryContext cx)
 {
-	HASHCTL		ctl = {.keysize = sizeof(DictKey),.entrysize = sizeof(DictEntry),.hcxt = cx,.hash = dict_key_hash,.match = dict_key_cmp};
-
-	return hash_create("sift derived dictionary", 128, &ctl, HASH_ELEM | HASH_CONTEXT | HASH_FUNCTION | HASH_COMPARE);
+	return sift_lookup_dict_create(cx, "sift derived dictionary");
 }
 
 static bool
@@ -311,58 +286,14 @@ sift_derived_list_begin_on_view(const SiftListLookupSource *source, const SiftPr
 }
 
 static bool
-element_str(const SiftColIn *c, const SiftDictEnc *dict, int e, const char **p, uint32 *len)
-{
-	if ((c->isnull && c->isnull[e]) || (c->tag && c->tag[e] == SIFT_COLTAG_JNULL))
-	{
-		*p = NULL;
-		*len = 0;
-		return false;
-	}
-	if (c->dcode)
-	{
-		uint32		code = c->dcode[e];
-
-		*p = dict->p[code];
-		*len = dict->len[code];
-		return true;
-	}
-	*p = c->s[e];
-	*len = c->slen[e];
-	return true;
-}
-
-static bool
 dict_intern(SiftDerivedListBuild *b, int i, const char *p, uint32 len, uint32 hash, uint32 *code_out)
 {
-	DictKey		dkey = {.p = p,.len = len,.hash = hash};
-	DictEntry  *d = hash_search(b->dict[i], &dkey, HASH_FIND, NULL);
-
-	if (d == NULL)
+	if (!sift_lookup_dict_intern(b->dict[i], &b->dict_entries[i], &b->dict_bytes[i],
+								 b->cx, p, len, hash, code_out))
 	{
-		MemoryContext old;
-		char	   *copy;
-
-		const uint64 bytes = (uint64) len + sizeof(uint32);
-
-		if (b->dict_bytes[i] + bytes > DERIVED_DICT_BYTES)
-		{
-			b->skip = true;
-			return false;
-		}
-		d = hash_search(b->dict[i], &dkey, HASH_ENTER, NULL);
-		d->code = hash_get_num_entries(b->dict[i]) - 1;
-		b->dict_bytes[i] += bytes;
-		old = MemoryContextSwitchTo(b->cx);
-		copy = palloc(len + 1);
-		if (len > 0)
-			memcpy(copy, p, len);
-		copy[len] = '\0';
-		d->key.p = copy;
-		sift_part_buf_append(&b->dict_entries[i], &d, sizeof(d));
-		MemoryContextSwitchTo(old);
+		b->skip = true;
+		return false;
 	}
-	*code_out = d->code;
 	return true;
 }
 
@@ -406,9 +337,9 @@ remember_ref(SiftDerivedListBuild *b, uint32 g, LookupRefs *refs, int64 fk, cons
 		if (entry->out[i] != NULL)
 			sift_part_buf_append(&refs->record, entry->out[i]->data, entry->out[i]->len);
 	{
-		const DictKey dkey = {refs->record.data, refs->record.len,
+		const SiftLookupDictKey dkey = {refs->record.data, refs->record.len,
 			hash_bytes((const unsigned char *) refs->record.data, refs->record.len)};
-		DictEntry *saved;
+		SiftLookupDictEntry *saved;
 		char	   *copy;
 
 		if (hash_search(refs->seen, &dkey, HASH_FIND, NULL) != NULL)
@@ -482,7 +413,7 @@ derive(SiftDerivedListBuild *b, uint32 g, const SiftColIn *cols, const SiftDictE
 				key.len[0] = attr->len;
 			}
 			for (int i = 0; i < 2 && c->r.raw[i] >= 0; i++)
-				(void) element_str(&cols[c->r.raw[i]], dicts[c->r.raw[i]], e, &key.p[i + 1], &key.len[i + 1]);
+				(void) sift_lookup_elem_str(&cols[c->r.raw[i]], dicts[c->r.raw[i]], (uint32) e, &key.p[i + 1], &key.len[i + 1]);
 			if (key.p[0] && key.p[1] && (!c->r.key[1] || key.p[2]))
 				entry = sift_derived_cache_probe(c, &key, &scratch);
 			if (entry && entry->invalid)
@@ -656,13 +587,6 @@ sift_derived_list_copy_granule_remap(SiftDerivedListBuild *b, const SiftDerivedL
 	return !b->skip && sift_preagg_v2_copy_granule(b->pa, src->source, src->preagg, section, g, slot, gd, copy_key, &copy);
 }
 
-bool
-sift_derived_list_copy_granule(SiftDerivedListBuild *b, const SiftDerivedListPart *src, const char *section,
-							  uint32 g, uint32 slot, const SiftGranuleDesc *gd)
-{
-	return sift_derived_list_copy_granule_remap(b, src, section, g, slot, gd, NULL, true);
-}
-
 static void
 commit_granule_refs(SiftDerivedListBuild *b, uint32 g, LookupRefs *refs, bool *dependent)
 {
@@ -833,29 +757,6 @@ sift_derived_list_add(SiftDerivedListBuild *b, uint32 g, const SiftColIn *cols, 
 }
 
 static int
-dict_cmp(const void *a, const void *b)
-{
-	const DictEntry *x = *(DictEntry *const *) a, *y = *(DictEntry *const *) b;
-	uint32 mlen = Min(x->key.len, y->key.len);
-	int cmp = mlen ? memcmp(x->key.p, y->key.p, mlen) : 0;
-	return cmp != 0 ? cmp : (x->key.len > y->key.len) - (x->key.len < y->key.len);
-}
-
-static uint32 *
-put_dict(SiftPartBuf *dict, SiftPartBuf *out)
-{
-	uint32 n = dict->len / sizeof(DictEntry *), off = 0;
-	DictEntry **entries = (DictEntry **) dict->data;
-	uint32 *rank = palloc_array(uint32, Max(n, 1));
-	if (n > 1) qsort(entries, n, sizeof(*entries), dict_cmp);
-	sift_part_buf_append(out, &n, sizeof(n));
-	sift_part_buf_append(out, &off, sizeof(off));
-	for (uint32 i = 0; i < n; i++) { off += entries[i]->key.len; rank[entries[i]->code] = i; sift_part_buf_append(out, &off, sizeof(off)); }
-	for (uint32 i = 0; i < n; i++) if (entries[i]->key.len > 0) sift_part_buf_append(out, entries[i]->key.p, entries[i]->key.len);
-	return rank;
-}
-
-static int
 cell_cmp(const void *a, const void *b)
 {
 	const SiftPreaggGroupHdr *x = a,
@@ -896,7 +797,7 @@ virtualize(SiftDerivedListBuild *b, uint32 ng, uint32 **rank)
 
 				if (!(gh->dim_null_mask & (1 << d)))
 				{
-					SIFT_INVARIANT((uint64) gh->keys[d] < b->dict_entries[i].len / sizeof(DictEntry *),
+					SIFT_INVARIANT((uint64) gh->keys[d] < b->dict_entries[i].len / sizeof(SiftLookupDictEntry *),
 								   "lookup cell dictionary code was interned");
 					gh->keys[d] = rank[i][gh->keys[d]];
 				}
@@ -958,7 +859,7 @@ sift_derived_list_finish(SiftDerivedListBuild *b, uint32 ng, const SiftDictEnc *
 		{
 			sift_part_buf_pad8(&out);
 			h->dict_off[i] = out.len;
-			rank[i] = put_dict(&b->dict_entries[i], &out);
+			rank[i] = sift_lookup_dict_write(&b->dict_entries[i], &out);
 			h->dict_len[i] = out.len - h->dict_off[i];
 		}
 		virtualize(b, ng, rank);

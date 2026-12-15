@@ -9,9 +9,33 @@
 #ifndef SIFT_LOOKUP_RAW_CUBE_H
 #define SIFT_LOOKUP_RAW_CUBE_H
 
+#include "utils/hsearch.h"
 #include "col/f2/lookup/sec.h"
 #include "col/f2/preagg/v2.h"
 #include "col/f2/rdep.h"
+
+typedef struct SiftLookupDictKey
+{
+	const char *p;
+	uint32		len;
+	uint32		hash;
+} SiftLookupDictKey;
+
+typedef struct SiftLookupDictEntry
+{
+	SiftLookupDictKey key;
+	uint32		code;
+} SiftLookupDictEntry;
+
+extern HTAB *sift_lookup_dict_create(MemoryContext cx, const char *name);
+extern bool sift_lookup_dict_intern(HTAB *ht, SiftPartBuf *entries, uint64 *dict_bytes,
+									MemoryContext cx, const char *p, uint32 len,
+									uint32 hash, uint32 *code_out);
+extern uint32 *sift_lookup_dict_write(SiftPartBuf *dict, SiftPartBuf *out);
+extern bool sift_lookup_elem_str(const SiftColIn *c, const SiftDictEnc *dict, uint32 e,
+								 const char **p, uint32 *len);
+extern bool sift_lookup_dict_decode(char *data, uint32 len, int out_idx, bool check_sorted,
+									SiftPartDict *dict);
 
 #define SIFT_LOOKUP_RAW_MAGIC	UINT32_C(0x43574152)	/* "RAWC" */
 #define SIFT_LOOKUP_RAW_VERSION	1

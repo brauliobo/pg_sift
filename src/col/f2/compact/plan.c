@@ -634,8 +634,7 @@ attach_l2_overlaps(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPar
 
 			for (int k = i; k < end; k++)
 				taken[at[k] - parts] = true;
-			qsort(at + i, clen, sizeof(*at), by_size);
-			fit = fit_budget(at + i, clen, budget, 1);
+			fit = fit_smallest(at + i, clen, budget, 1);
 			for (int k = fit; k < clen; k++)
 				taken[at[i + k] - parts] = false;
 			if (fit > 0)

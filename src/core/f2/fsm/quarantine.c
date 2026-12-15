@@ -364,14 +364,6 @@ sift_fsm_quarantine_lag(Relation rel, uint64 held, FullTransactionId standby_lag
 	return standby_lag;
 }
 
-FullTransactionId
-sift_fsm_effective_horizon(Relation rel, uint64 held, FullTransactionId raw_horizon, FullTransactionId standby_lag)
-{
-	FullTransactionId lag = sift_fsm_quarantine_lag(rel, held, standby_lag);
-
-	return FullTransactionIdIsValid(lag) && (!FullTransactionIdIsValid(raw_horizon) || FullTransactionIdPrecedes(lag, raw_horizon)) ? lag : raw_horizon;
-}
-
 SiftFsmQuarantinePeek
 sift_fsm_quarantine_peek(Relation rel)
 {

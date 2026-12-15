@@ -268,20 +268,3 @@ sift_agg_spec_cubeable(const SiftAggSpec *spec, bool sketches, bool paths, bool 
 			return false;
 	return spec_cube_aggs(spec, sketches, paths, sets, false);
 }
-
-bool
-sift_agg_cube_granule_eligible(const SiftAggSpec *spec, const SiftGranuleSel *sel, bool sketches, bool paths, bool sets)
-{
-	if (sel == NULL)
-		return false;
-	if (sel->kind == SIFT_GSEL_EMPTY)
-		return true;
-	if (sel->kind != SIFT_GSEL_ALL || !sel->snapshot_exact || !sel->scope_covered || !sel->pred_covered || !sel->text_covered)
-		return false;
-	if (spec->naggs == 0 && (!sets || spec->nkeys == 0))
-		return false;
-	for (int i = 0; i < spec->nkeys; i++)
-		if (!key_cubeable(spec, i, paths, sets))
-			return false;
-	return spec_cube_aggs(spec, sketches, paths, sets, true);
-}

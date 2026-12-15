@@ -166,9 +166,11 @@ sift_f2_stream_parts_matching(Relation rel, Snapshot snap, Size bytes, SiftPlanE
 	if (bytes < sift_f2_plan_window())
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("parallel scan window cannot hold one manifest page and its cursor"),
 						errhint("Increase work_mem or disable parallel aggregation.")));
-	p.stream.cx = AllocSetContextCreate(CurrentMemoryContext, "sift plan stream", ALLOCSET_SMALL_SIZES);
-	p.part_cx = AllocSetContextCreate(p.stream.cx, "sift plan part", ALLOCSET_SMALL_SIZES);
-	MemoryContextSwitchTo(p.stream.cx);
+	MemoryContext stream_cx = AllocSetContextCreate(CurrentMemoryContext, "sift plan stream", ALLOCSET_SMALL_SIZES);
+
+	p.stream.cx = stream_cx;
+	p.part_cx = AllocSetContextCreate(stream_cx, "sift plan part", ALLOCSET_SMALL_SIZES);
+	MemoryContextSwitchTo(stream_cx);
 	if (!RecoveryInProgress() && sift_stage_has_pending(rel))
 		sift_stage_flush(rel);
 	sift_stage_stream_dead(rel, snap, emit_staged, &p.stream);
@@ -186,7 +188,7 @@ sift_f2_stream_parts_matching(Relation rel, Snapshot snap, Size bytes, SiftPlanE
 	}
 	PG_END_TRY();
 	MemoryContextSwitchTo(p.stream.caller);
-	MemoryContextDelete(p.stream.cx);
+	MemoryContextDelete(stream_cx);
 	return p.stream.peak;
 }
 

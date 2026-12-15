@@ -312,7 +312,8 @@ stage_push(SiftTierReadStage *stage, uint32 idx, const char *piece, uint32 bytes
 			return;
 	if (stage->nchunks == stage->cap)
 	{
-		int			next_cap = stage->cap == 0 ? 8 : stage->cap * 2;
+		int			max_cap = (int) (MaxAllocSize / sizeof(SiftTierStagedChunk));
+		int			next_cap = stage->cap == 0 ? 8 : Min(stage->cap * 2, max_cap);
 
 		stage->chunks = stage->chunks ? repalloc(stage->chunks, (Size) next_cap * sizeof(SiftTierStagedChunk)) :
 			palloc((Size) next_cap * sizeof(SiftTierStagedChunk));
@@ -373,13 +374,19 @@ sift_tier_cache_slot_gen(SiftTierCache *c, const SiftTierPartRef *ref, uint64 of
 
 	if (len == 0 || off + len > ref->byte_len || off + len < off)
 		return 0;
-	for (uint64 i = off / c->chunk_bytes; i <= (off + len - 1) / c->chunk_bytes; i++)
 	{
-		Chunk	   *e = sift_tier_cache_find(c, hi, lo, (uint32) i);
+		uint64		first = off / c->chunk_bytes;
+		uint64		count = (off + len - 1) / c->chunk_bytes - first + 1;
 
-		if (e == NULL)
-			return 0;
-		fp = sift_fmix64(fp ^ (e->gen + (i << 32)));
+		for (uint64 k = 0; k < count; k++)
+		{
+			uint64		i = first + k;
+			Chunk	   *e = sift_tier_cache_find(c, hi, lo, (uint32) i);
+
+			if (e == NULL)
+				return 0;
+			fp = sift_fmix64(fp ^ (e->gen + (i << 32)));
+		}
 	}
 	return fp != 0 ? fp : 1;
 }
@@ -389,9 +396,14 @@ sift_tier_cache_has_range(SiftTierCache *c, const SiftTierPartRef *ref, uint64 o
 {
 	if (len == 0)
 		return true;
-	for (uint64 i = off / c->chunk_bytes; i <= (off + len - 1) / c->chunk_bytes; i++)
-		if (lookup(c, ref, (uint32) i) == NULL)
-			return false;
+	{
+		uint64		first = off / c->chunk_bytes;
+		uint64		count = (off + len - 1) / c->chunk_bytes - first + 1;
+
+		for (uint64 k = 0; k < count; k++)
+			if (lookup(c, ref, (uint32) (first + k)) == NULL)
+				return false;
+	}
 	return true;
 }
 

@@ -92,6 +92,29 @@ bw_add_stream(SoaBlockWriter *bw, uint8 id, uint8 codec, uint8 ref_id, const voi
 }
 
 static void
+pack_int_meas_vec(const SiftPreaggCubeDesc *cd, const void *cells, uint32 n, uint32 csize,
+				  int m, uint64 *v0, int field, bool is_signed, bool try_delta, SiftPartBuf *out)
+{
+	for (uint32 i = 0; i < n; i++)
+	{
+		const SiftPreaggGroupHdr *grp = (const SiftPreaggGroupHdr *) ((const char *) cells + (uint64) i * csize);
+		const SiftPreaggMeasure *pm = sift_pag_measure(cd, grp, m);
+
+		if (pm->count_nonnull == 0)
+			v0[i] = 0;
+		else if (field == 0)
+			v0[i] = (uint64) pm->u.i.min_i;
+		else if (field == 1)
+			v0[i] = (uint64) pm->u.i.max_i - (uint64) pm->u.i.min_i;
+		else if (field == 2)
+			v0[i] = (uint64) pm->u.i.sum_lo;
+		else
+			v0[i] = (uint64) pm->u.i.sum_hi;
+	}
+	put_sub_vec(out, v0, n, is_signed, false, try_delta);
+}
+
+static void
 pack_meas_stream(const SiftPreaggCubeDesc *cd, const void *cells, uint32 n, int m,
 				 const uint64 *rows, SiftPartBuf *out)
 {
@@ -176,43 +199,13 @@ pack_meas_stream(const SiftPreaggCubeDesc *cd, const void *cells, uint32 n, int 
 			}
 			put_sub_vec(out, v0, n, false, false, false);
 		}
-		for (uint32 i = 0; i < n; i++)
-		{
-			const SiftPreaggGroupHdr *grp = (const SiftPreaggGroupHdr *) ((const char *) cells + (uint64) i * csize);
-			const SiftPreaggMeasure *pm = sift_pag_measure(cd, grp, m);
-
-			v0[i] = pm->count_nonnull > 0 ? (uint64) pm->u.i.min_i : 0;
-		}
-		put_sub_vec(out, v0, n, true, false, true);
+		pack_int_meas_vec(cd, cells, n, csize, m, v0, 0, true, true, out);
 		if (!all_singleton)
 		{
-			for (uint32 i = 0; i < n; i++)
-			{
-				const SiftPreaggGroupHdr *grp = (const SiftPreaggGroupHdr *) ((const char *) cells + (uint64) i * csize);
-				const SiftPreaggMeasure *pm = sift_pag_measure(cd, grp, m);
-
-				v0[i] = pm->count_nonnull > 0 ? (uint64) pm->u.i.max_i - (uint64) pm->u.i.min_i : 0;
-			}
-			put_sub_vec(out, v0, n, false, false, true);
-			for (uint32 i = 0; i < n; i++)
-			{
-				const SiftPreaggGroupHdr *grp = (const SiftPreaggGroupHdr *) ((const char *) cells + (uint64) i * csize);
-				const SiftPreaggMeasure *pm = sift_pag_measure(cd, grp, m);
-
-				v0[i] = pm->count_nonnull > 0 ? (uint64) pm->u.i.sum_lo : 0;
-			}
-			put_sub_vec(out, v0, n, true, false, true);
+			pack_int_meas_vec(cd, cells, n, csize, m, v0, 1, false, true, out);
+			pack_int_meas_vec(cd, cells, n, csize, m, v0, 2, true, true, out);
 			if (any_wide)
-			{
-				for (uint32 i = 0; i < n; i++)
-				{
-					const SiftPreaggGroupHdr *grp = (const SiftPreaggGroupHdr *) ((const char *) cells + (uint64) i * csize);
-					const SiftPreaggMeasure *pm = sift_pag_measure(cd, grp, m);
-
-					v0[i] = pm->count_nonnull > 0 ? (uint64) pm->u.i.sum_hi : 0;
-				}
-				put_sub_vec(out, v0, n, true, false, false);
-			}
+				pack_int_meas_vec(cd, cells, n, csize, m, v0, 3, true, false, out);
 		}
 		pfree(v0);
 	}
@@ -225,18 +218,13 @@ pack_meas_stream(const SiftPreaggCubeDesc *cd, const void *cells, uint32 n, int 
 			uint64	   *spv = palloc_array(uint64, n);
 
 			for (uint32 i = 0; i < n; i++)
-			{
-				const SiftPreaggGroupHdr *grp = (const SiftPreaggGroupHdr *) ((const char *) cells + (uint64) i * csize);
-
-				spv[i] = sift_pag_measure(cd, grp, m)->special;
-			}
+				spv[i] = sift_pag_measure(cd, sift_pag_group(cd, cells, i), m)->special;
 			put_sub_vec(out, spv, n, false, false, false);
 			pfree(spv);
 		}
 		for (uint32 i = 0; i < n; i++)
 		{
-			const SiftPreaggGroupHdr *grp = (const SiftPreaggGroupHdr *) ((const char *) cells + (uint64) i * csize);
-			const SiftPreaggMeasure *pm = sift_pag_measure(cd, grp, m);
+			const SiftPreaggMeasure *pm = sift_pag_measure(cd, sift_pag_group(cd, cells, i), m);
 
 			if (pm->count_nonnull > 0 || (pm->flags & (SIFT_PM_HAS_NAN | SIFT_PM_HAS_PINF | SIFT_PM_HAS_NINF | SIFT_PM_HAS_NONNAN)))
 				present[i] = 1;
@@ -244,11 +232,11 @@ pack_meas_stream(const SiftPreaggCubeDesc *cd, const void *cells, uint32 n, int 
 		sift_soa_put_bitmap(present, n, out);
 		for (uint32 i = 0; i < n; i++)
 		{
+			const SiftPreaggMeasure *pm;
+
 			if (!present[i])
 				continue;
-			const SiftPreaggGroupHdr *grp = (const SiftPreaggGroupHdr *) ((const char *) cells + (uint64) i * csize);
-			const SiftPreaggMeasure *pm = sift_pag_measure(cd, grp, m);
-
+			pm = sift_pag_measure(cd, sift_pag_group(cd, cells, i), m);
 			if (all_singleton)
 				sift_part_buf_append(out, &pm->u.f.sum_hi, sizeof(double));
 			else
@@ -409,55 +397,12 @@ pack_fact_stream(const SiftPreaggCubeDesc *cd, const void *cells, uint32 n, Sift
 	{
 		if (!present[i])
 			continue;
-		const SiftPreaggGroupHdr *grp = (const SiftPreaggGroupHdr *) ((const char *) cells + (uint64) i * csize);
+		const SiftPreaggGroupHdr *grp = sift_pag_group(cd, cells, i);
 		uint32		fmmask = 0;
-		uint8		fflags = 0;
 		uint8		emask = 0;
+		uint8		fflags = sift_pag_fact_flags(cd, grp, &fmmask, &emask);
 
-		for (int m = 0; m < cd->nmeasures; m++)
-			if (!sift_pag_meas_is_default(sift_pag_fact_meas(cd, grp, m), SIFT_PMEAS_F8))
-				fmmask |= (1u << m);
-		if (fmmask != 0)
-			fflags |= SIFT_WFACT_HAS_MEAS;
-		if (cd->bin_meas != 0 && sift_pag_bins_nonzero(sift_pag_fact_bins(cd, grp)))
-			fflags |= SIFT_WFACT_HAS_BINS;
-		if (cd->flags & SIFT_PCUBE_ELEM_ENUM)
-		{
-			const SiftPreaggElemEnum *ee = sift_pag_fact_enum(cd, grp);
-			const uint32 *nn = (cd->flags & SIFT_PCUBE_ELEM_ENUM_NN) ? sift_pag_fact_enum_nn(cd, grp) : NULL;
-
-			for (int s = 0; s < SIFT_PAG_ENUM_SLOTS; s++)
-				if (ee->hash[s] != 0 || ee->cnt[s] != 0 || (nn != NULL && nn[s] != 0))
-					emask |= (uint8) (1u << s);
-			if (emask != 0)
-				fflags |= SIFT_WFACT_HAS_ENUM;
-		}
-		sift_pag_put_varint(out, *sift_pag_fact_count(cd, grp));
-		sift_pag_put_u8(out, fflags);
-		if (fflags & SIFT_WFACT_HAS_MEAS)
-		{
-			sift_pag_put_varint(out, fmmask);
-			for (int m = 0; m < cd->nmeasures; m++)
-				if (fmmask & (1u << m))
-					sift_pag_pack_meas(out, sift_pag_fact_meas(cd, grp, m), true);
-		}
-		if (fflags & SIFT_WFACT_HAS_BINS)
-			sift_pag_pack_bins(out, sift_pag_fact_bins(cd, grp));
-		if (fflags & SIFT_WFACT_HAS_ENUM)
-		{
-			const SiftPreaggElemEnum *ee = sift_pag_fact_enum(cd, grp);
-			const uint32 *nn = (cd->flags & SIFT_PCUBE_ELEM_ENUM_NN) ? sift_pag_fact_enum_nn(cd, grp) : NULL;
-
-			sift_pag_put_u8(out, emask);
-			for (int s = 0; s < SIFT_PAG_ENUM_SLOTS; s++)
-				if (emask & (1u << s))
-				{
-					sift_part_buf_append(out, &ee->hash[s], sizeof(uint64));
-					sift_pag_put_varint(out, ee->cnt[s]);
-					if (nn != NULL)
-						sift_pag_put_varint(out, nn[s]);
-				}
-		}
+		sift_pag_pack_fact_body(cd, grp, fflags, fmmask, emask, out);
 	}
 	pfree(present);
 }
@@ -801,18 +746,7 @@ sift_preagg_soa_cube_pack(const SiftPreaggCubeDesc *cd, uint32 ng,
 						  const uint32 *first, const SiftPartBuf *cells,
 						  uint32 *wdir, SiftPartBuf *packed)
 {
-	const uint32 csize = sift_pag_cell_size(cd);
-
-	wdir[0] = 0;
-	for (uint32 g = 0; g < ng; g++)
-	{
-		const uint32 n = first[g + 1] - first[g];
-
-		if (n > 0)
-			sift_preagg_soa_gran_pack(cd, cells->data + (uint64) first[g] * csize, n, packed);
-		SIFT_INVARIANT(packed->len <= PG_UINT32_MAX, "packed SoA preagg cube fits 32 bits");
-		wdir[g + 1] = (uint32) packed->len;
-	}
+	sift_pag_pack_cube_granules(cd, ng, first, cells, wdir, packed, sift_preagg_soa_gran_pack);
 }
 
 bool

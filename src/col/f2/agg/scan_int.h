@@ -53,13 +53,8 @@ typedef enum AggStage
 	SAGG_STAGE_ARG = 4
 } AggStage;
 
-typedef struct AggDocCacheEntry
-{
-	uint64		tid;
-	AttrNumber	att;
-	bool		isnull;
-	Jsonb	   *jb;
-} AggDocCacheEntry;
+#include "col/f2/agg/late_stats.h"
+typedef SiftAggDocCacheEntry AggDocCacheEntry;
 
 typedef struct AggMapLayout
 {

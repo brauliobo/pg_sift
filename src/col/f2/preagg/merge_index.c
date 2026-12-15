@@ -40,20 +40,15 @@ remap_code(const void *arg, uint16 leaf, uint32 code)
 static bool
 union_dictionary(Relation index, int leaf, PreaggMergeInput *inputs, int n, bool image, SiftDictEnc **out)
 {
-	const SiftPartDict **source = palloc_array(const SiftPartDict *, n);
-	const SiftPartDict empty = {0};
-	int         at = 0;
+	const SiftPart **parts = palloc_array(const SiftPart *, n);
+	const uint32 **codes = palloc0_array(const uint32 *, n);
 
-	for (int p = 0; p < n; p++)
-	{
-		source[p] = sift_part_dict_load(index, inputs[p].part, leaf, SIFT_DICT_KIND_STR);
-		if (source[p] == NULL) { if (!image) return false; source[p] = &empty; }
-	}
-	if (!sift_preagg_merge_dictionary(source, n, out)) return false;
+	for (int p = 0; p < n; p++) parts[p] = inputs[p].part;
+	if (!sift_preagg_union_part_dicts(index, leaf, parts, n, image, out, codes)) return false;
 	if (*out != NULL)
 	{
 		sift_stat_add(SIFT_STAT_PREAGG_DICT_MERGE_VALUES, (*out)->nrows);
-		for (int p = 0; p < n; p++) { inputs[p].codes[leaf] = (*out)->row_codes + at; at += source[p]->n; }
+		for (int p = 0; p < n; p++) inputs[p].codes[leaf] = codes[p];
 	}
 	return true;
 }
@@ -401,7 +396,10 @@ rewrite_granule_run(Relation index, const SiftDerivedBase *base, const SiftPreag
 		}
 		sift_deps_writer_finish(dw, run->span, NULL, &deps_sec, &deps_refs);
 		if (deps_sec.data != NULL || deps_sec.fill != NULL)
+		{
+			Assert(in.nsections < lengthof(sec));
 			sec[in.nsections++] = deps_sec;
+		}
 	}
 	else
 		sec[0] = (SiftSecInput) {.tag = SEC_PREAGG, .data = pa, .len = pa_len};
@@ -411,7 +409,10 @@ rewrite_granule_run(Relation index, const SiftDerivedBase *base, const SiftPreag
 		void	   *ddata = sift_part_read_section(index, sp, SEC_DICTS, &dlen);
 
 		if (ddata != NULL && dlen > 0)
+		{
+			Assert(in.nsections < lengthof(sec));
 			sec[in.nsections++] = (SiftSecInput) {.tag = SEC_DICTS, .data = ddata, .len = dlen};
+		}
 	}
 	out.link.src_gen = desc->part_gen;
 	out.link.src_dv_gen = 0;

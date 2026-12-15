@@ -531,6 +531,59 @@ record_cmp(const void *a, const void *b, void *ledger)
 	return sift_derived_record_cmp(ledger, a, b);
 }
 
+static void
+derived_par_init_shared(DerivedParallel *sh, Oid heapoid, Oid indexoid, bool concurrent, bool refresh,
+						Oid base_oid, int n, int nranges, int ndirty, int npriors, Size range_bytes,
+						uint64 budget, uint32 record_cap, bool has_patched, const SiftDerivedLedger *previous,
+						const SiftDerivedBuild *build, const SiftDerivedListBuildView *lookup_view, Size probe_bytes)
+{
+	sh->common = (SiftParCommon) {refresh ? InvalidOid : heapoid, indexoid, concurrent};
+	sh->refresh_heap = refresh ? heapoid : InvalidOid;
+	sh->base = base_oid;
+	sh->n = n;
+	sh->nranges = nranges;
+	sh->ndirty = ndirty;
+	sh->npriors = npriors;
+	sh->range_bytes = range_bytes;
+	sh->budget = budget;
+	sh->record_cap = record_cap;
+	sh->has_lookup_view = lookup_view != NULL;
+	sh->has_patched = has_patched;
+	sh->lookup_certified = previous != NULL && previous->lookup_certified;
+	if (sh->lookup_certified)
+		memcpy(sh->certified_lookup, previous->certified_lookup, sizeof(sh->certified_lookup));
+	sh->creating = !refresh;
+	sh->report_progress = build->report_progress;
+	if (lookup_view != NULL)
+		sh->lookup_stamps = lookup_view->stamps;
+	sh->lookup_probe_bytes = probe_bytes;
+	if (probe_bytes > 0)
+		memcpy(sh + 1, lookup_view->probe, probe_bytes);
+	pg_atomic_init_u32(&sh->next, 0);
+	pg_atomic_init_u32(&sh->nrecords, 0);
+	pg_atomic_init_u64(&sh->range_used, 0);
+	pg_atomic_init_u64(&sh->rows_rescanned, 0);
+	pg_atomic_init_u64(&sh->rows_copied, 0);
+	pg_atomic_init_u64(&sh->rows_carried, 0);
+	pg_atomic_init_u64(&sh->granules_read, 0);
+	pg_atomic_init_u64(&sh->bytes_decoded, 0);
+}
+
+static inline bool
+derived_par_setup(SiftParLeader *ldr, int nworkers, Size probe_bytes, Size shared_bytes, Snapshot snapshot)
+{
+	return sift_par_setup(ldr, "sift_derived_build_worker", nworkers,
+						  add_size(sizeof(DerivedParallel), probe_bytes), shared_bytes, snapshot);
+}
+
+static void
+derived_par_abort(Relation index, SiftParLeader *ldr, bool entered)
+{
+	sift_fsm_note_orphans(&index->rd_locator);
+	if (entered)
+		sift_par_end(ldr);
+}
+
 bool
 sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase *base, const IndexInfo *info,
 							const SiftDerivedSourcePart *parts, int n, const void *spec, SiftDerivedBuild *build)
@@ -585,41 +638,15 @@ sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase
 	ldr = sift_par_enter(concurrent);
 	PG_TRY();
 	{
-		entered = sift_par_setup(ldr, "sift_derived_build_worker", nworkers, add_size(sizeof(DerivedParallel), probe_bytes), shared_bytes,
-								 snapshot);
+		entered = derived_par_setup(ldr, nworkers, probe_bytes, shared_bytes, snapshot);
 		if (entered)
 		{
 			DerivedParallel *sh = ldr->shared;
 			SiftDerivedRecord *records = (SiftDerivedRecord *) ((SiftDerivedSourcePart *) ldr->parts + n);
 
-			sh->common = (SiftParCommon) {refresh ? InvalidOid : heapoid, indexoid, concurrent};
-			sh->refresh_heap = refresh ? heapoid : InvalidOid;
-			sh->base = RelationGetRelid(base->rel);
-			sh->n = n;
-			sh->nranges = nranges;
-			sh->ndirty = 0;
-			sh->npriors = 0;
-			sh->range_bytes = range_bytes;
-			sh->budget = share;
-			sh->record_cap = record_cap;
-			sh->has_lookup_view = lookup_view != NULL;
-			sh->has_patched = false;
-			sh->lookup_certified = false;
-			sh->creating = !refresh;
-			sh->report_progress = build->report_progress;
-			if (lookup_view != NULL)
-				sh->lookup_stamps = lookup_view->stamps;
-			sh->lookup_probe_bytes = probe_bytes;
-			if (probe_bytes > 0)
-				memcpy(sh + 1, lookup_view->probe, probe_bytes);
-			pg_atomic_init_u32(&sh->next, 0);
-			pg_atomic_init_u32(&sh->nrecords, 0);
-			pg_atomic_init_u64(&sh->range_used, 0);
-			pg_atomic_init_u64(&sh->rows_rescanned, 0);
-			pg_atomic_init_u64(&sh->rows_copied, 0);
-			pg_atomic_init_u64(&sh->rows_carried, 0);
-			pg_atomic_init_u64(&sh->granules_read, 0);
-			pg_atomic_init_u64(&sh->bytes_decoded, 0);
+			derived_par_init_shared(sh, heapoid, indexoid, concurrent, refresh, RelationGetRelid(base->rel),
+									n, nranges, 0, 0, range_bytes, share, (uint32) record_cap, false, NULL,
+									build, lookup_view, probe_bytes);
 			if (record_cap == 0)
 				SharedFileSetInit(&sh->files, ldr->pcxt->seg);
 			memcpy(ldr->parts, parts, n * sizeof(*parts));
@@ -665,9 +692,7 @@ sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase
 	}
 	PG_CATCH();
 	{
-		sift_fsm_note_orphans(&index->rd_locator);
-		if (entered)
-			sift_par_end(ldr);
+		derived_par_abort(index, ldr, entered);
 		PG_RE_THROW();
 	}
 	PG_END_TRY();
@@ -715,8 +740,7 @@ launch_dirty_ranges(Relation heap, Relation index, const SiftDerivedBase *base,
 	ldr = sift_par_enter(false);
 	PG_TRY();
 	{
-		entered = sift_par_setup(ldr, "sift_derived_build_worker", nworkers,
-								 add_size(sizeof(DerivedParallel), probe_bytes), shared_bytes, snapshot);
+		entered = derived_par_setup(ldr, nworkers, probe_bytes, shared_bytes, snapshot);
 		if (entered)
 		{
 			DerivedParallel *sh = ldr->shared;
@@ -724,36 +748,9 @@ launch_dirty_ranges(Relation heap, Relation index, const SiftDerivedBase *base,
 			SiftPreaggDirtyRange *dirty = (SiftPreaggDirtyRange *) ((char *) ldr->parts + dirty_ranges_off(n, (uint32) record_cap));
 			SiftDerivedRecord *priors = (SiftDerivedRecord *) ((char *) ldr->parts + dirty_priors_off(n, (uint32) record_cap, split->ndirty));
 
-			sh->common = (SiftParCommon) {InvalidOid, indexoid, false};
-			sh->refresh_heap = heapoid;
-			sh->base = RelationGetRelid(base->rel);
-			sh->n = n;
-			sh->nranges = 0;
-			sh->ndirty = split->ndirty;
-			sh->npriors = split->npriors;
-			sh->range_bytes = 0;
-			sh->budget = share;
-			sh->record_cap = (uint32) record_cap;
-			sh->has_lookup_view = lookup_view != NULL;
-			sh->has_patched = has_patched;
-			sh->lookup_certified = previous != NULL && previous->lookup_certified;
-			if (sh->lookup_certified)
-				memcpy(sh->certified_lookup, previous->certified_lookup, sizeof(sh->certified_lookup));
-			sh->creating = false;
-			sh->report_progress = build->report_progress;
-			if (lookup_view != NULL)
-				sh->lookup_stamps = lookup_view->stamps;
-			sh->lookup_probe_bytes = probe_bytes;
-			if (probe_bytes > 0)
-				memcpy(sh + 1, lookup_view->probe, probe_bytes);
-			pg_atomic_init_u32(&sh->next, 0);
-			pg_atomic_init_u32(&sh->nrecords, 0);
-			pg_atomic_init_u64(&sh->range_used, 0);
-			pg_atomic_init_u64(&sh->rows_rescanned, 0);
-			pg_atomic_init_u64(&sh->rows_copied, 0);
-			pg_atomic_init_u64(&sh->rows_carried, 0);
-			pg_atomic_init_u64(&sh->granules_read, 0);
-			pg_atomic_init_u64(&sh->bytes_decoded, 0);
+			derived_par_init_shared(sh, heapoid, indexoid, false, true, RelationGetRelid(base->rel),
+									n, 0, split->ndirty, split->npriors, 0, share, (uint32) record_cap,
+									has_patched, previous, build, lookup_view, probe_bytes);
 			memcpy(ldr->parts, parts, (Size) n * sizeof(*parts));
 			memcpy(dirty, split->dirty, (Size) split->ndirty * sizeof(*dirty));
 			if (split->npriors > 0)
@@ -780,9 +777,7 @@ launch_dirty_ranges(Relation heap, Relation index, const SiftDerivedBase *base,
 	}
 	PG_CATCH();
 	{
-		sift_fsm_note_orphans(&index->rd_locator);
-		if (entered)
-			sift_par_end(ldr);
+		derived_par_abort(index, ldr, entered);
 		PG_RE_THROW();
 	}
 	PG_END_TRY();

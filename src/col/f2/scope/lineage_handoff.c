@@ -80,6 +80,42 @@ v3_bsearch_part_dir(const ScopePartitionV3 *pdirs, uint64 nparts_dir, uint64 par
 	return found != NULL ? (uint64) (found - pdirs) : nparts_dir;
 }
 
+static void
+handoff_note_produced(SiftGenMap *by_gen, uint64 *max_gen, SiftU64Set *produced_set,
+					  SiftScopeGenSwap **gen_swaps, uint32 *ngen_swaps, uint32 *gen_swaps_cap,
+					  const SiftLineageEvent *ev, uint32 slot)
+{
+	uint64		new_gen = ev->new_parts[0].part_gen;
+
+	sift_f2s_gen_map_put(by_gen, new_gen, slot);
+	*max_gen = Max(*max_gen, new_gen);
+	(void) sift_u64set_add(produced_set, new_gen);
+	handoff_push_gen_swaps(gen_swaps, ngen_swaps, gen_swaps_cap, ev);
+}
+
+static bool
+handoff_gen_stale(const SiftU64Set *retired_set, const SiftU64Set *produced_set, const SiftU64Set *added_set, uint64 gen)
+{
+	return gen != 0 &&
+		(sift_u64set_has(retired_set, gen) ||
+		 (sift_u64set_has(produced_set, gen) && !sift_u64set_has(added_set, gen)));
+}
+
+static void
+handoff_plan_set_common(SiftScopeHandoffPlan *plan, uint32 nparts, uint64 total_g, uint64 max_gen, bool remapped,
+						SiftScopeNewPart *extra, uint32 nextra, uint32 nprod, SiftScopeGenSwap *gen_swaps, uint32 ngen_swaps)
+{
+	plan->new_nparts = nparts;
+	plan->new_total_g = total_g;
+	plan->new_max_gen = max_gen;
+	plan->any_remapped = remapped;
+	plan->extra_added = extra;
+	plan->nextra_added = nextra;
+	plan->nproduced_added = nprod;
+	plan->gen_swaps = gen_swaps;
+	plan->ngen_swaps = ngen_swaps;
+}
+
 static bool
 plan_handoff_map(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const SiftLineageLog *log,
 				 bool allow_extra, SiftScopeHandoffPlan *plan)
@@ -224,12 +260,10 @@ plan_handoff_map(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const Sif
 			total_g += ev->new_parts[0].ngranules;
 			remapped = true;
 		}
-		sift_f2s_gen_map_put(&by_gen, ev->new_parts[0].part_gen, contiguous ? (uint32) old_idx[0] : nparts - 1);
+		handoff_note_produced(&by_gen, &max_gen, &produced_set, &gen_swaps, &ngen_swaps, &gen_swaps_cap,
+							  ev, contiguous ? (uint32) old_idx[0] : nparts - 1);
 		if (old_idx != old_idx_stack)
 			pfree(old_idx);
-		max_gen = Max(max_gen, ev->new_parts[0].part_gen);
-		(void) sift_u64set_add(&produced_set, ev->new_parts[0].part_gen);
-		handoff_push_gen_swaps(&gen_swaps, &ngen_swaps, &gen_swaps_cap, ev);
 	}
 
 	/* Verify every retired part was replaced and every surviving produced part is live in diff->added. */
@@ -237,9 +271,7 @@ plan_handoff_map(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const Sif
 	{
 		ok = handoff_split_added(diff, &produced_set, allow_extra, &extra, &nextra, &nprod);
 		for (uint32 p = 0; p < nparts && ok; p++)
-			if (parts[p].part_gen != 0 &&
-				(sift_u64set_has(&retired_set, parts[p].part_gen) ||
-				 (sift_u64set_has(&produced_set, parts[p].part_gen) && !sift_u64set_has(&added_set, parts[p].part_gen))))
+			if (handoff_gen_stale(&retired_set, &produced_set, &added_set, parts[p].part_gen))
 				ok = false;
 	}
 
@@ -261,16 +293,8 @@ plan_handoff_map(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const Sif
 	}
 	plan->new_parts = parts;
 	plan->owners = owners;
-	plan->new_nparts = nparts;
-	plan->new_total_g = total_g;
-	plan->new_max_gen = max_gen;
 	plan->remap = remap;
-	plan->any_remapped = remapped;
-	plan->extra_added = extra;
-	plan->nextra_added = nextra;
-	plan->nproduced_added = nprod;
-	plan->gen_swaps = gen_swaps;
-	plan->ngen_swaps = ngen_swaps;
+	handoff_plan_set_common(plan, nparts, total_g, max_gen, remapped, extra, nextra, nprod, gen_swaps, ngen_swaps);
 	return true;
 }
 
@@ -417,19 +441,14 @@ plan_handoff_v3(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const Sift
 		}
 		if (!ok)
 			break;
-		sift_f2s_gen_map_put(&by_gen, ev->new_parts[0].part_gen, head);
-		max_gen = Max(max_gen, ev->new_parts[0].part_gen);
-		(void) sift_u64set_add(&produced_set, ev->new_parts[0].part_gen);
-		handoff_push_gen_swaps(&gen_swaps, &ngen_swaps, &gen_swaps_cap, ev);
+		handoff_note_produced(&by_gen, &max_gen, &produced_set, &gen_swaps, &ngen_swaps, &gen_swaps_cap, ev, head);
 	}
 
 	if (ok)
 	{
 		ok = handoff_split_added(diff, &produced_set, allow_extra, &extra, &nextra, &nprod);
 		for (uint32 r = 0; r < nruns && ok; r++)
-			if (runs[r].part_gen != 0 &&
-				(sift_u64set_has(&retired_set, runs[r].part_gen) ||
-				 (sift_u64set_has(&produced_set, runs[r].part_gen) && !sift_u64set_has(&added_set, runs[r].part_gen))))
+			if (handoff_gen_stale(&retired_set, &produced_set, &added_set, runs[r].part_gen))
 				ok = false;
 	}
 	if (ok)
@@ -461,15 +480,7 @@ plan_handoff_v3(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const Sift
 			appendBinaryStringInfo(&plan->v3_part_dir, (const char *) streams, (int) (nstreams * sizeof(*streams)));
 		root.crc32c = sift_v3_part_dir_crc(plan->v3_part_dir.data, (uint64) plan->v3_part_dir.len);
 		memcpy(plan->v3_part_dir.data, &root, sizeof(root));
-		plan->new_nparts = out_r;
-		plan->new_total_g = old->hdr.total_granules;
-		plan->new_max_gen = max_gen;
-		plan->any_remapped = false;
-		plan->extra_added = extra;
-		plan->nextra_added = nextra;
-		plan->nproduced_added = nprod;
-		plan->gen_swaps = gen_swaps;
-		plan->ngen_swaps = ngen_swaps;
+		handoff_plan_set_common(plan, out_r, old->hdr.total_granules, max_gen, false, extra, nextra, nprod, gen_swaps, ngen_swaps);
 	}
 	else
 	{
@@ -501,18 +512,14 @@ sift_f2s_lineage_plan_free(SiftScopeHandoffPlan *plan)
 		sift_scpool_close(&plan->ent_route_pool);
 	if (plan->has_remap_pool)
 		sift_scpool_close(&plan->remap_pool);
-	if (plan->gen_swaps != NULL)
-		pfree(plan->gen_swaps);
-	if (plan->extra_added != NULL)
-		pfree(plan->extra_added);
-	if (plan->v3_part_dir.data != NULL)
-		pfree(plan->v3_part_dir.data);
-	if (plan->owners != NULL)
-		pfree(plan->owners);
-	if (plan->new_parts != NULL)
-		pfree(plan->new_parts);
-	if (plan->remap != NULL)
-		pfree(plan->remap);
+	{
+		void	   *ptrs[] = {plan->gen_swaps, plan->extra_added, plan->v3_part_dir.data,
+							  plan->owners, plan->new_parts, plan->remap};
+
+		for (int i = 0; i < (int) lengthof(ptrs); i++)
+			if (ptrs[i] != NULL)
+				pfree(ptrs[i]);
+	}
 	memset(plan, 0, sizeof(*plan));
 }
 

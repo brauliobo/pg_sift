@@ -89,22 +89,17 @@ gf_runnable(void *ctx, uint32 g, int slot)
 	return !gf->decided[slot] && !gf->exceptions[slot] && gf->s->cf_ok[slot];
 }
 
-static bool
-gf_eval(void *ctx, uint32 g, int slot, uint32 nrows, uint64 *active, uint32 *nactive)
+bool
+sift_f2_cfilt_apply_res(SiftCfiltResult res, uint64 *mask, const uint64 *recheck, bool has_recheck,
+						uint32 nrows, uint64 *active, uint32 *nactive, bool *decided)
 {
-	GranuleFilter *gf = ctx;
-	uint64		mask[SIFT_CFILT_WORDS + 2];
-	uint64		recheck[SIFT_CFILT_WORDS + 2];
-	bool		has_recheck = false;
-	SiftCfiltResult res = sift_granule_filter_compressed_live_ex(gf->v, &gf->pp->cf[slot], active, mask, recheck, &has_recheck);
-
 	if (res == SIFT_CFILT_UNSUPPORTED)
 		return false;
 	if (res == SIFT_CFILT_ALL_FALSE)
 	{
 		memset(active, 0, sizeof(uint64) * SIFT_CFILT_WORDS);
 		*nactive = 0;
-		gf->decided[slot] = true;
+		*decided = true;
 	}
 	else if (res == SIFT_CFILT_BITS)
 	{
@@ -118,16 +113,30 @@ gf_eval(void *ctx, uint32 g, int slot, uint32 nrows, uint64 *active, uint32 *nac
 			*nactive = sift_aggk->mask_and_gran(active, active, mask, (uint16) nrows);
 			for (uint32 w = 0; w < nw; w++)
 				any_rc |= active[w] & recheck[w];
-			gf->decided[slot] = (*nactive == 0 || any_rc == 0);
+			*decided = (*nactive == 0 || any_rc == 0);
 		}
 		else
 		{
 			*nactive = sift_aggk->mask_and_gran(active, active, mask, (uint16) nrows);
-			gf->decided[slot] = true;
+			*decided = true;
 		}
 	}
 	else
-		gf->decided[slot] = true;
+		*decided = true;
+	return true;
+}
+
+static bool
+gf_eval(void *ctx, uint32 g, int slot, uint32 nrows, uint64 *active, uint32 *nactive)
+{
+	GranuleFilter *gf = ctx;
+	uint64		mask[SIFT_CFILT_WORDS + 2];
+	uint64		recheck[SIFT_CFILT_WORDS + 2];
+	bool		has_recheck = false;
+	SiftCfiltResult res = sift_granule_filter_compressed_live_ex(gf->v, &gf->pp->cf[slot], active, mask, recheck, &has_recheck);
+
+	if (!sift_f2_cfilt_apply_res(res, mask, recheck, has_recheck, nrows, active, nactive, &gf->decided[slot]))
+		return false;
 	F2_STAT(compressed);
 	return true;
 }

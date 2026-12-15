@@ -136,38 +136,47 @@ sift_test_journal_work(PG_FUNCTION_ARGS)
 	return sift_result_row(fcinfo, values, nulls);
 }
 
+static BlockNumber
+tomb_pjdir_head(Relation rel)
+{
+	SiftDirSnapshot *dir = sift_dir_read(rel);
+	const SiftSegEntry *e = sift_tomb_find_seg(dir);
+	BlockNumber dir_head = InvalidBlockNumber;
+
+	if (e != NULL)
+	{
+		Buffer		hb = sift_lane_read_locked(rel, e->header_blk, BUFFER_LOCK_SHARE);
+
+		dir_head = SiftLaneHdr(BufferGetPage(hb))->lanes[SIFT_TOMB_DIR_LANE].head;
+		UnlockReleaseBuffer(hb);
+	}
+	return dir_head;
+}
+
 PG_FUNCTION_INFO_V1(sift_test_pjdir_info);
 Datum
 sift_test_pjdir_info(PG_FUNCTION_ARGS)
 {
 	Oid			relid = sift_rel_must_exist(PG_GETARG_OID(0));
 	Relation	rel = relation_open(relid, AccessShareLock);
-	SiftDirSnapshot *dir = sift_dir_read(rel);
-	const SiftSegEntry *e = sift_tomb_find_seg(dir);
+	BlockNumber dir_head = tomb_pjdir_head(rel);
 	uint16		minor = sift_store_meta_minor(rel);
 	uint32		magic = 0;
 	uint16		ver = 0;
 	uint16		nrecs = 0;
 	bool		crc_ok = false;
 
-	if (e != NULL)
+	if (BlockNumberIsValid(dir_head))
 	{
-		Buffer		hb = sift_lane_read_locked(rel, e->header_blk, BUFFER_LOCK_SHARE);
-		BlockNumber dir_head = SiftLaneHdr(BufferGetPage(hb))->lanes[SIFT_TOMB_DIR_LANE].head;
+		Buffer		db = sift_lane_read_locked(rel, dir_head, BUFFER_LOCK_SHARE);
+		Page		p = BufferGetPage(db);
+		const SiftPairJrnlDirPage *dp = SIFT_PJDIR_PAGE(p);
 
-		UnlockReleaseBuffer(hb);
-		if (BlockNumberIsValid(dir_head))
-		{
-			Buffer		db = sift_lane_read_locked(rel, dir_head, BUFFER_LOCK_SHARE);
-			Page		p = BufferGetPage(db);
-			const SiftPairJrnlDirPage *dp = SIFT_PJDIR_PAGE(p);
-
-			magic = dp->magic;
-			ver = dp->version;
-			nrecs = dp->head.nrecs;
-			crc_ok = sift_pjdir_is_v2(p) ? sift_pjdir_crc_ok(p) : true;
-			UnlockReleaseBuffer(db);
-		}
+		magic = dp->magic;
+		ver = dp->version;
+		nrecs = dp->head.nrecs;
+		crc_ok = sift_pjdir_is_v2(p) ? sift_pjdir_crc_ok(p) : true;
+		UnlockReleaseBuffer(db);
 	}
 	relation_close(rel, AccessShareLock);
 	{
@@ -190,32 +199,24 @@ sift_test_pjdir_corrupt_crc(PG_FUNCTION_ARGS)
 {
 	Oid			relid = sift_rel_must_exist(PG_GETARG_OID(0));
 	Relation	rel = relation_open(relid, AccessExclusiveLock);
-	SiftDirSnapshot *dir = sift_dir_read(rel);
-	const SiftSegEntry *e = sift_tomb_find_seg(dir);
+	BlockNumber dir_head = tomb_pjdir_head(rel);
 	bool		flipped = false;
 
-	if (e != NULL)
+	if (BlockNumberIsValid(dir_head))
 	{
-		Buffer		hb = sift_lane_read_locked(rel, e->header_blk, BUFFER_LOCK_SHARE);
-		BlockNumber dir_head = SiftLaneHdr(BufferGetPage(hb))->lanes[SIFT_TOMB_DIR_LANE].head;
+		Buffer		db = sift_lane_read_locked(rel, dir_head, BUFFER_LOCK_EXCLUSIVE);
+		Page		p = BufferGetPage(db);
 
-		UnlockReleaseBuffer(hb);
-		if (BlockNumberIsValid(dir_head))
+		if (sift_pjdir_is_v2(p))
 		{
-			Buffer		db = sift_lane_read_locked(rel, dir_head, BUFFER_LOCK_EXCLUSIVE);
-			Page		p = BufferGetPage(db);
+			SiftXlog	state = sift_xlog_start(rel);
+			Page		dp = sift_xlog_register(&state, db, 0);
 
-			if (sift_pjdir_is_v2(p))
-			{
-				SiftXlog	state = sift_xlog_start(rel);
-				Page		dp = sift_xlog_register(&state, db, 0);
-
-				SIFT_PJDIR_V2_PAGE(dp)->crc32c ^= UINT32_C(1);
-				sift_xlog_finish(&state);
-				flipped = true;
-			}
-			UnlockReleaseBuffer(db);
+			SIFT_PJDIR_V2_PAGE(dp)->crc32c ^= UINT32_C(1);
+			sift_xlog_finish(&state);
+			flipped = true;
 		}
+		UnlockReleaseBuffer(db);
 	}
 	relation_close(rel, AccessExclusiveLock);
 	PG_RETURN_BOOL(flipped);

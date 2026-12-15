@@ -358,7 +358,6 @@ extern bool sift_transform_read_preagg_corrs(Relation base_rel, const SiftPart *
 											 const struct SiftDerivedLedger *previous,
 											 SiftTransformPreaggCorrs *out);
 extern void sift_transform_preagg_corrs_free(SiftTransformPreaggCorrs *c);
-extern uint64 sift_transform_last_seq(Relation base_rel);
 extern bool sift_transform_source_gens(Relation base_rel, const SiftPart *part, struct SiftU64Set *gens);
 extern bool sift_transform_to_scope_log(Relation rel, struct SiftLineageLog *log);
 extern bool sift_transform_has_folded(Relation rel, const uint64 *retired, uint32 nretired, uint64 *rows);

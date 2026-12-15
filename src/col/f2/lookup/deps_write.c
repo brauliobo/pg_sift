@@ -62,6 +62,16 @@ sift_deps_writer_mark_candidate(SiftLookupDepsWriter *w, uint32 g)
 	w->slots[g] = (SiftLookupDepsSlot) {.flags = SIFT_LDEP_SLOT_CANDIDATE_ONLY};
 }
 
+static void
+spool_write_chunk(SiftSpool *spool, const void *data, uint64 sz, uint64 *off, uint32 *slot_off)
+{
+	if (sz == 0)
+		return;
+	*slot_off = (uint32) *off;
+	sift_spool_write(spool, data, (Size) sz);
+	*off += sz;
+}
+
 void
 sift_deps_writer_add(SiftLookupDepsWriter *w, uint32 g, const SiftDerivedGranDeps *gd,
 					 const int64 *fks, const int64 *maps, const char *refs_data, uint32 refs_len)
@@ -93,23 +103,12 @@ sift_deps_writer_add(SiftLookupDepsWriter *w, uint32 g, const SiftDerivedGranDep
 		.flags = SIFT_LDEP_SLOT_FK_COMPLETE | SIFT_LDEP_SLOT_MAP_COMPLETE |
 			(refs_len > 0 ? SIFT_LDEP_SLOT_HAS_REFS : 0)
 	};
-	if (fks_sz > 0)
-	{
-		s.fk_off = (uint32) off;
-		sift_spool_write(w->spool, fks, (Size) fks_sz);
-		off += fks_sz;
-	}
-	if (maps_sz > 0)
-	{
-		s.map_off = (uint32) off;
-		sift_spool_write(w->spool, maps, (Size) maps_sz);
-		off += maps_sz;
-	}
+	spool_write_chunk(w->spool, fks, fks_sz, &off, &s.fk_off);
+	spool_write_chunk(w->spool, maps, maps_sz, &off, &s.map_off);
 	if (refs_len > 0)
 	{
-		s.refs_off = (uint32) off;
+		spool_write_chunk(w->spool, refs_data, refs_len, &off, &s.refs_off);
 		s.refs_len = refs_len;
-		sift_spool_write(w->spool, refs_data, (Size) refs_len);
 		w->any_refs = true;
 	}
 	w->slots[g] = s;
@@ -125,7 +124,6 @@ sift_deps_writer_copy_slot(SiftLookupDepsWriter *w, uint32 dst_g,
 	uint32		refs_len = 0;
 	SiftGranDepsBuf gbuf = {0};
 	SiftDerivedGranDeps deps_hdr;
-	SiftSpan	span;
 
 	if (w == NULL || dst_g >= w->ngranules)
 		return true;
@@ -232,56 +230,8 @@ sift_deps_writer_copy_slot(SiftLookupDepsWriter *w, uint32 dst_g,
 		sift_deps_writer_mark_candidate(w, dst_g);
 		return true;
 	}
-	span = sift_span_make(refs_ptr, refs_len);
-	while (sift_span_remaining(span) != 0)
-	{
-		SiftDerivedListRef ref;
-		SiftSpan	bytes;
-		const char *k[2] = {NULL, NULL};
-		uint32		kl[2] = {0, 0};
-		const SiftDerivedStr *attr = NULL;
-
-		if (!sift_span_try_take(&span, sizeof(ref), &bytes))
-			goto fail;
-		memcpy(&ref, sift_span_ptr(bytes), sizeof(ref));
-		if (ref.key_len[0] != PG_UINT32_MAX)
-		{
-			if (!sift_span_try_take(&span, ref.key_len[0], &bytes))
-				goto fail;
-			k[0] = (const char *) sift_span_ptr(bytes);
-			kl[0] = ref.key_len[0];
-		}
-		if (ref.key_len[1] != PG_UINT32_MAX)
-		{
-			if (!sift_span_try_take(&span, ref.key_len[1], &bytes))
-				goto fail;
-			k[1] = (const char *) sift_span_ptr(bytes);
-			kl[1] = ref.key_len[1];
-		}
-		if (src->hdr.n_out > 0 && ref.out_len[0] != PG_UINT32_MAX && !sift_span_try_take(&span, ref.out_len[0], &bytes))
-			goto fail;
-		if (src->hdr.n_out > 1 && ref.out_len[1] != PG_UINT32_MAX && !sift_span_try_take(&span, ref.out_len[1], &bytes))
-			goto fail;
-		sift_gran_deps_add_fk(&gbuf, ref.fk);
-		if (rdep != NULL)
-		{
-			const uint64 spec64 = sift_kj_make_spec(src->hdr.lk_attr_attnum, src->hdr.lk_key_attnum[0], src->hdr.lk_key_attnum[1]);
-			sift_rdep_add_i64(rdep, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, spec64, ref.fk, dst_g);
-		}
-		if (cache != NULL && sift_derived_cache_entity(cache, ref.fk, &attr) && attr != NULL)
-		{
-			const uint64 mhash = sift_map_key_hash(spec_sig, attr->data, attr->len,
-												   k[0], kl[0], k[1], kl[1]);
-
-			sift_gran_deps_add_map(&gbuf, (int64) mhash);
-			if (rdep != NULL)
-			{
-				const uint64 spec64 = sift_kj_make_spec(src->hdr.lk_attr_attnum, src->hdr.lk_key_attnum[0], src->hdr.lk_key_attnum[1]);
-				sift_rdep_add_composite(rdep, SIFT_RDEP_DOMAIN_LOOKUP_MAP, spec64, mhash,
-										attr->data, attr->len, k[0], kl[0], k[1], kl[1], dst_g);
-			}
-		}
-	}
+	if (!sift_deps_replay_refs(src, refs_ptr, refs_len, cache, spec_sig, rdep, dst_g, &gbuf))
+		goto fail;
 	(void) sift_gran_deps_finish(&gbuf, &deps_hdr);
 	sift_deps_writer_add(w, dst_g, &deps_hdr, gbuf.fks, gbuf.maps, refs_ptr, refs_len);
 	goto done;

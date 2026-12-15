@@ -170,14 +170,6 @@ sift_fc_directory_ready(uint64 hash, bool publish)
 	return ready;
 }
 
-uint64
-sift_fc_shm_generation(void)
-{
-	SiftFcShm  *s = fc_shm_get();
-
-	return s != NULL ? pg_atomic_read_u64(&s->cache_gen) : 0;
-}
-
 bool
 sift_fc_recover_begin(uint64 hash, uint32 *last_seg_id)
 {
@@ -208,20 +200,25 @@ sift_fc_recover_begin(uint64 hash, uint32 *last_seg_id)
 	return claimed;
 }
 
+static inline FcDirEntry *
+fc_dir_entry_locked(SiftFcShm *s, uint64 hash)
+{
+	uint8		id = fc_dir_id_find(s, hash);
+
+	return id != UINT8_MAX ? &s->dirs[id] : NULL;
+}
+
 void
 sift_fc_recover_advance(uint64 hash, uint32 seg_id, uint32 next_seg_id)
 {
 	SiftFcShm  *s = fc_shm_get();
-	uint8		id;
+	FcDirEntry *d;
 
 	if (s == NULL)
 		return;
 	LWLockAcquire(&s->dir_lock, LW_EXCLUSIVE);
-	id = fc_dir_id_find(s, hash);
-	if (id != UINT8_MAX)
+	if ((d = fc_dir_entry_locked(s, hash)) != NULL)
 	{
-		FcDirEntry *d = &s->dirs[id];
-
 		if (seg_id > d->recovered_seg_id)
 			d->recovered_seg_id = seg_id;
 		if (next_seg_id > d->next_seg_id)
@@ -234,16 +231,13 @@ void
 sift_fc_recover_end(uint64 hash, bool finished)
 {
 	SiftFcShm  *s = fc_shm_get();
-	uint8		id;
+	FcDirEntry *d;
 
 	if (s == NULL)
 		return;
 	LWLockAcquire(&s->dir_lock, LW_EXCLUSIVE);
-	id = fc_dir_id_find(s, hash);
-	if (id != UINT8_MAX)
+	if ((d = fc_dir_entry_locked(s, hash)) != NULL)
 	{
-		FcDirEntry *d = &s->dirs[id];
-
 		if (d->recover_owner_pid == MyProcPid)
 			d->recover_owner_pid = 0;
 		if (finished)
@@ -256,15 +250,14 @@ uint32
 sift_fc_dir_get_active_seg(uint64 hash)
 {
 	SiftFcShm  *s = fc_shm_get();
-	uint8		id;
+	FcDirEntry *d;
 	uint32		seg = 0;
 
 	if (s == NULL)
 		return 0;
 	LWLockAcquire(&s->dir_lock, LW_SHARED);
-	id = fc_dir_id_find(s, hash);
-	if (id != UINT8_MAX)
-		seg = s->dirs[id].active_seg_id;
+	if ((d = fc_dir_entry_locked(s, hash)) != NULL)
+		seg = d->active_seg_id;
 	LWLockRelease(&s->dir_lock);
 	return seg;
 }
@@ -273,17 +266,16 @@ void
 sift_fc_dir_set_active_seg(uint64 hash, uint32 seg_id, uint32 next_seg_id)
 {
 	SiftFcShm  *s = fc_shm_get();
-	uint8		id;
+	FcDirEntry *d;
 
 	if (s == NULL)
 		return;
 	LWLockAcquire(&s->dir_lock, LW_EXCLUSIVE);
-	id = fc_dir_id_find(s, hash);
-	if (id != UINT8_MAX)
+	if ((d = fc_dir_entry_locked(s, hash)) != NULL)
 	{
-		s->dirs[id].active_seg_id = seg_id;
-		if (next_seg_id > s->dirs[id].next_seg_id)
-			s->dirs[id].next_seg_id = next_seg_id;
+		d->active_seg_id = seg_id;
+		if (next_seg_id > d->next_seg_id)
+			d->next_seg_id = next_seg_id;
 	}
 	LWLockRelease(&s->dir_lock);
 }
@@ -292,18 +284,17 @@ uint32
 sift_fc_dir_next_seg_id(uint64 hash)
 {
 	SiftFcShm  *s = fc_shm_get();
-	uint8		id;
+	FcDirEntry *d;
 	uint32		seg = 1;
 
 	if (s == NULL)
 		return 1;
 	LWLockAcquire(&s->dir_lock, LW_EXCLUSIVE);
-	id = fc_dir_id_find(s, hash);
-	if (id != UINT8_MAX)
+	if ((d = fc_dir_entry_locked(s, hash)) != NULL)
 	{
-		if (s->dirs[id].next_seg_id == 0)
-			s->dirs[id].next_seg_id = 1;
-		seg = s->dirs[id].next_seg_id++;
+		if (d->next_seg_id == 0)
+			d->next_seg_id = 1;
+		seg = d->next_seg_id++;
 	}
 	LWLockRelease(&s->dir_lock);
 	return seg;
@@ -373,6 +364,15 @@ shard_find_locked(const FcShard *sh, uint64 h, uint64 dir_hash, uint64 hi, uint6
 	return -1;
 }
 
+static inline FcShard *
+fc_shard_for(SiftFcShm *s, uint64 dir_hash, uint64 hi, uint64 lo, uint32 idx, uint64 *h_out)
+{
+	uint64		h = fc_key_hash(dir_hash, hi, lo, idx);
+
+	*h_out = h;
+	return &s->shards[fc_shard_of(h)];
+}
+
 bool
 sift_fc_shm_pin_loc(uint64 dir_hash, uint64 hi, uint64 lo, uint32 idx, SiftFcLoc *loc_out)
 {
@@ -383,8 +383,7 @@ sift_fc_shm_pin_loc(uint64 dir_hash, uint64 hi, uint64 lo, uint32 idx, SiftFcLoc
 
 	if (s == NULL)
 		return false;
-	h = fc_key_hash(dir_hash, hi, lo, idx);
-	sh = &s->shards[fc_shard_of(h)];
+	sh = fc_shard_for(s, dir_hash, hi, lo, idx, &h);
 	LWLockAcquire(&sh->lock, LW_EXCLUSIVE);
 	pos = shard_find_locked(sh, h, dir_hash, hi, lo, idx, false, NULL);
 	if (pos >= 0)
@@ -585,13 +584,19 @@ sift_fc_shm_insert_loc(uint64 dir_hash, uint64 hi, uint64 lo, uint32 idx, const 
 	return nev;
 }
 
-int
-sift_fc_shm_insert(uint64 dir_hash, uint64 hi, uint64 lo, uint32 idx, uint32 bytes,
-				   uint64 budget_bytes, SiftFcEvicted *evicted, int max_evicted)
+static bool
+fc_slot_remove_locked(SiftFcShm *s, FcShard *sh, FcSlot *e)
 {
-	SiftFcLoc	loc = {.bytes = bytes,.seg_id = 0,.seg_off = 0,.payload_crc = 0};
-
-	return sift_fc_shm_insert_loc(dir_hash, hi, lo, idx, &loc, budget_bytes, evicted, max_evicted);
+	pg_atomic_fetch_add_u64(&s->cache_gen, 1);
+	sh->total_bytes -= (uint64) e->bytes + SIFT_FC_TRAILER_LEN;
+	sh->total_entries--;
+	if (pg_atomic_read_u32(&e->refcount) == 0)
+	{
+		e->state = SIFT_FC_TOMB;
+		return true;
+	}
+	e->state = SIFT_FC_EVICTING;
+	return false;
 }
 
 bool
@@ -605,25 +610,11 @@ sift_fc_shm_remove(uint64 dir_hash, uint64 hi, uint64 lo, uint32 idx)
 
 	if (s == NULL)
 		return true;
-	h = fc_key_hash(dir_hash, hi, lo, idx);
-	sh = &s->shards[fc_shard_of(h)];
+	sh = fc_shard_for(s, dir_hash, hi, lo, idx, &h);
 	LWLockAcquire(&sh->lock, LW_EXCLUSIVE);
 	pos = shard_find_locked(sh, h, dir_hash, hi, lo, idx, false, NULL);
 	if (pos >= 0)
-	{
-		FcSlot	   *e = &sh->slots[pos];
-
-		pg_atomic_fetch_add_u64(&s->cache_gen, 1);
-		sh->total_bytes -= (uint64) e->bytes + SIFT_FC_TRAILER_LEN;
-		sh->total_entries--;
-		if (pg_atomic_read_u32(&e->refcount) == 0)
-			e->state = SIFT_FC_TOMB;
-		else
-		{
-			e->state = SIFT_FC_EVICTING;
-			unlink_now = false;
-		}
-	}
+		unlink_now = fc_slot_remove_locked(s, sh, &sh->slots[pos]);
 	LWLockRelease(&sh->lock);
 	return unlink_now;
 }

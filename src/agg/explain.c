@@ -746,19 +746,24 @@ sift_agg_explain(ExplainState *es, const SiftAggExplainStats *st, const char *si
 				xl_int(&l, "Folded By Threads", "folded by threads", st->grans_threaded, false);
 				xl_int(&l, "Replayed After Threading", "replayed after threading", st->grans_replayed, false);
 			}
-			xl_int(&l, "Pruned By Zone Map", "pruned by zone map", st->grans_pruned_zone, true);
-			if (st->grans_pruned_bloom > 0 || sift_explain_wanted(es))
-				xl_int(&l, "Pruned By Bloom Filter", "pruned by bloom filter", st->grans_pruned_bloom, false);
-			xl_int(&l, "Pruned By Skip Index", "pruned by skip index", st->grans_pruned_skip, true);
-			xl_int(&l, "Pruned By Search", "pruned by search", st->grans_pruned_search, false);
-			xl_int(&l, "Reread From Heap", "reread from heap", st->grans_reread, false);
-			xl_int(&l, "Pruned By Dictionary", "pruned by dictionary", st->grans_pruned_dict, false);
-			if (st->grans_pruned_tid > 0 || sift_explain_wanted(es))
-				xl_int(&l, "Pruned By TID Range", "pruned by tid range", st->grans_pruned_tid, false);
-			if (st->grans_pruned_router > 0 || sift_explain_wanted(es))
-				xl_int(&l, "Pruned By Scope Router", "pruned by scope router", st->grans_pruned_router, false);
-			xl_int(&l, "Answered From Stored Aggregates", "answered from stored aggregates", st->grans_preagg, false);
-			xl_int(&l, "Corrected For Dead Rows", "corrected for dead rows", st->grans_preagg_delta, false);
+			{
+				const struct { const char *key; const char *label; uint64 val; bool always; bool gated; } items[] = {
+					{"Pruned By Zone Map", "pruned by zone map", st->grans_pruned_zone, true, false},
+					{"Pruned By Bloom Filter", "pruned by bloom filter", st->grans_pruned_bloom, false, true},
+					{"Pruned By Skip Index", "pruned by skip index", st->grans_pruned_skip, true, false},
+					{"Pruned By Search", "pruned by search", st->grans_pruned_search, false, false},
+					{"Reread From Heap", "reread from heap", st->grans_reread, false, false},
+					{"Pruned By Dictionary", "pruned by dictionary", st->grans_pruned_dict, false, false},
+					{"Pruned By TID Range", "pruned by tid range", st->grans_pruned_tid, false, true},
+					{"Pruned By Scope Router", "pruned by scope router", st->grans_pruned_router, false, true},
+					{"Answered From Stored Aggregates", "answered from stored aggregates", st->grans_preagg, false, false},
+					{"Corrected For Dead Rows", "corrected for dead rows", st->grans_preagg_delta, false, false},
+				};
+
+				for (int i = 0; i < (int) lengthof(items); i++)
+					if (!items[i].gated || items[i].val > 0 || sift_explain_wanted(es))
+						xl_int(&l, items[i].key, items[i].label, items[i].val, items[i].always);
+			}
 			if (st->grans_preagg_super + st->grans_preagg_net + st->grans_except_read > 0)
 			{
 				xl_int(&l, "Answered From Stored Groups", "answered from stored groups", st->grans_preagg_super, false);

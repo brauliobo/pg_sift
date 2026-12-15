@@ -155,6 +155,7 @@ sift_vers_v2_encode(const SiftRowVer *rows, uint64 nrows, char **out_buf, uint64
 		return false;
 	raw_len = nrows * sizeof(SiftRowVer);
 	pal_tab_init(&tab, 256);
+	/* check-memory: allow bounded to one granule's version stream */
 	idxs = palloc_array(uint16, nrows);
 	for (uint64 r = 0; r < nrows; r++)
 	{

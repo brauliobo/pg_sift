@@ -103,54 +103,65 @@ numeric_text_int(Jsonb *jb, const AggCol *c, int64 *out)
 	return !err && (c->typid == INT8OID || (c->typid == INT4OID ? *out >= PG_INT32_MIN && *out <= PG_INT32_MAX : *out >= PG_INT16_MIN && *out <= PG_INT16_MAX));
 }
 
-static Jsonb *
-row_doc(AggScan *s, const AggCol *c, uint64 tid)
+Jsonb *
+sift_f2_agg_doc_cache_get(SiftAggVet *vet, SiftAggScanStats *stats, MemoryContext batch_cx,
+						  SiftAggDocCacheEntry **cache, int *cache_n, int *cache_cap,
+						  bool *has_tid, uint64 *last_tid, AttrNumber att, uint64 tid)
 {
-	const AttrNumber att = c->member->doc_att;
 	MemoryContext old;
 	bool		isnull;
 	Datum		doc;
 	Jsonb	   *jb = NULL;
 
-	for (int i = 0; i < s->doc_cache_n; i++)
-		if (s->doc_cache[i].tid == tid && s->doc_cache[i].att == att)
+	for (int i = 0; i < *cache_n; i++)
+		if ((*cache)[i].tid == tid && (*cache)[i].att == att)
 		{
 			SIFT_EL_ADD(SIFT_EL_DOC_REREAD_CACHE_HITS, 1);
-			return s->doc_cache[i].isnull ? NULL : s->doc_cache[i].jb;
+			return (*cache)[i].isnull ? NULL : (*cache)[i].jb;
 		}
-	if (s->reread.heap == NULL)
+	if (!*has_tid || *last_tid != tid)
 	{
-		old = MemoryContextSwitchTo(s->cx);
-		sift_agg_vet_begin(&s->reread, s->rows_rel, s->rows_snap, s->stats);
-		MemoryContextSwitchTo(old);
-	}
-	if (!s->doc_cache_has_tid || s->doc_cache_last_tid != tid)
-	{
-		SIFT_INVARIANT(sift_agg_vet_fetch(&s->reread, tid), "a row the aggregate scan keeps is there when its member is read");
-		s->doc_cache_last_tid = tid;
-		s->doc_cache_has_tid = true;
-		s->stats->heap_reread_rows++;
+		SIFT_INVARIANT(sift_agg_vet_fetch(vet, tid), "a row the aggregate scan keeps is there when its member is read");
+		*last_tid = tid;
+		*has_tid = true;
+		stats->heap_reread_rows++;
 	}
 	SIFT_EL_ADD(SIFT_EL_DOC_REREADS, 1);
-	doc = slot_getattr(s->reread.slot, att, &isnull);
+	doc = slot_getattr(vet->slot, att, &isnull);
 	if (!isnull)
 	{
-		old = MemoryContextSwitchTo(s->batch_cx);
+		old = MemoryContextSwitchTo(batch_cx);
 		jb = DatumGetJsonbP(doc);
 		SIFT_EL_ADD(SIFT_EL_PARENT_DETOASTS, 1);
 		MemoryContextSwitchTo(old);
 	}
-	if (s->doc_cache_n == s->doc_cache_cap)
+	if (*cache_n == *cache_cap)
 	{
-		const int	ncap = s->doc_cache_cap == 0 ? 16 : s->doc_cache_cap * 2;
+		const int	ncap = *cache_cap == 0 ? 16 : *cache_cap * 2;
 
-		old = MemoryContextSwitchTo(s->batch_cx);
-		s->doc_cache = s->doc_cache == NULL ? palloc(ncap * sizeof(AggDocCacheEntry)) : repalloc(s->doc_cache, ncap * sizeof(AggDocCacheEntry));
-		s->doc_cache_cap = ncap;
+		old = MemoryContextSwitchTo(batch_cx);
+		*cache = *cache == NULL ? palloc(ncap * sizeof(SiftAggDocCacheEntry)) : repalloc(*cache, ncap * sizeof(SiftAggDocCacheEntry));
+		*cache_cap = ncap;
 		MemoryContextSwitchTo(old);
 	}
-	s->doc_cache[s->doc_cache_n++] = (AggDocCacheEntry) {.tid = tid,.att = att,.isnull = isnull,.jb = jb};
+	(*cache)[(*cache_n)++] = (SiftAggDocCacheEntry) {.tid = tid,.att = att,.isnull = isnull,.jb = jb};
 	return jb;
+}
+
+static Jsonb *
+row_doc(AggScan *s, const AggCol *c, uint64 tid)
+{
+	if (s->reread.heap == NULL)
+	{
+		MemoryContext old = MemoryContextSwitchTo(s->cx);
+
+		sift_agg_vet_begin(&s->reread, s->rows_rel, s->rows_snap, s->stats);
+		MemoryContextSwitchTo(old);
+	}
+	return sift_f2_agg_doc_cache_get(&s->reread, s->stats, s->batch_cx,
+									 &s->doc_cache, &s->doc_cache_n, &s->doc_cache_cap,
+									 &s->doc_cache_has_tid, &s->doc_cache_last_tid,
+									 c->member->doc_att, tid);
 }
 
 /* the column is whether the map has the member (`doc -> 'a' ? 'k'`), not the equality of its number with an integer */
@@ -266,10 +277,10 @@ leaves_cell(AggScan *s, const AggCol *c, const ColView *views, int r, uint32 fir
  * the member of row r: the one of its document when the integer the cast gives of the number its leaf holds is not known from the leaf; of an equality with an integer, a float8 value
  * below SIFT_F8_EXACT_INT that is the integer is exactly its number (col/shred/dec.c), and only one past it is read from the document
  */
+/* Convert a resolved leaf cell (value or exception) into the statement's member cell. */
 static Cell
-member_cell(AggScan *s, const AggCol *c, const ColView *views, int r, uint32 first, uint32 n, uint64 tid)
+finish_member_cell(AggScan *s, const AggCol *c, Cell m, uint64 tid)
 {
-	const Cell	m = leaves_cell(s, c, views, r, first, n, tid);
 	Datum		ignored;
 
 	if (c->member->numeric_match != NULL)
@@ -296,6 +307,12 @@ member_cell(AggScan *s, const AggCol *c, const ColView *views, int r, uint32 fir
 		(!c->jsonb_cast || sift_agg_json_float_int(c->typid, m.f, &ignored) == SAGG_JX_INEXACT))
 		return row_cell(s, c, tid);
 	return m;
+}
+
+static Cell
+member_cell(AggScan *s, const AggCol *c, const ColView *views, int r, uint32 first, uint32 n, uint64 tid)
+{
+	return finish_member_cell(s, c, leaves_cell(s, c, views, r, first, n, tid), tid);
 }
 
 /* the cell as the value of the column at i: false when its cast raises, or the list is no array */
@@ -415,38 +432,6 @@ map_layout_for(AggScan *s, const ColView *views, int group_leaf, int gran_n)
 	}
 	MemoryContextSwitchTo(old);
 	return lay;
-}
-
-/* Convert a resolved leaf cell (value or exception) into the statement's member cell. */
-static Cell
-finish_member_cell(AggScan *s, const AggCol *c, Cell m, uint64 tid)
-{
-	Datum		ignored;
-
-	if (c->member->numeric_match != NULL)
-	{
-		const int64 wanted = DatumGetInt64(c->member->numeric_match->constvalue);
-		const Cell value = m.kind == MC_FLOAT && m.f == (double) wanted && !sift_f8_exact_int(m.f) ? row_cell(s, c, tid) : m;
-		int64		number;
-		bool		equal = value.kind == MC_FLOAT && value.f == (double) wanted;
-
-		if (value.kind == MC_NULL)
-			return value;
-		if (value.kind == MC_JSONB)
-		{
-			MemoryContext old = MemoryContextSwitchTo(s->batch_cx);
-
-			equal = sift_shred_held_int(value.pay, value.plen, &number) && number == wanted;
-			MemoryContextSwitchTo(old);
-		}
-		return (Cell) {.kind = MC_INT,.i = equal};
-	}
-	if (m.kind == MC_INT && c->typid == TEXTOID)
-		return row_cell(s, c, tid);
-	if (m.kind == MC_FLOAT && c->cls != SAGG_C_F64 &&
-		(!c->jsonb_cast || sift_agg_json_float_int(c->typid, m.f, &ignored) == SAGG_JX_INEXACT))
-		return row_cell(s, c, tid);
-	return m;
 }
 
 static uint64 *

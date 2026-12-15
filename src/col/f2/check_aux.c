@@ -536,19 +536,25 @@ check_preagg(const SiftAuxPart *p, const uint8 *sec, uint64 len)
 }
 
 static const char *
+check_derived_preagg(const SiftAuxPart *p, const uint8 *sec, uint64 off, uint64 len,
+					 int n_dicts, const SiftPartDict dict[2])
+{
+	SiftAuxPart pag = *p;
+
+	pag.nderived = n_dicts;
+	for (int i = 0; i < n_dicts; i++)
+		pag.derived_n[i] = dict[i].n;
+	return check_preagg(&pag, sec + off, len);
+}
+
+static const char *
 check_derived_list(const SiftAuxPart *p, const uint8 *sec, uint64 len)
 {
 	SiftDerivedListHdr h;
 	SiftPartDict dict[2];
 	const char *err = sift_derived_list_decode(sec, len, p->ncols, &h, dict);
-	SiftAuxPart	pag = *p;
 
-	if (err)
-		return err;
-	pag.nderived = h.n_out;
-	for (int i = 0; i < h.n_out; i++)
-		pag.derived_n[i] = dict[i].n;
-	return check_preagg(&pag, sec + h.preagg_off, h.preagg_len);
+	return err ? err : check_derived_preagg(p, sec, h.preagg_off, h.preagg_len, h.n_out, dict);
 }
 
 static const char *
@@ -563,14 +569,8 @@ check_lookup_raw_cube(const SiftAuxPart *p, const uint8 *sec, uint64 len)
 	SiftLookupRawHdr h;
 	SiftPartDict dict[2];
 	const char *err = sift_lookup_raw_decode(sec, len, p->ncols, &h, dict);
-	SiftAuxPart	pag = *p;
 
-	if (err)
-		return err;
-	pag.nderived = h.n_raw;
-	for (int i = 0; i < h.n_raw; i++)
-		pag.derived_n[i] = dict[i].n;
-	return check_preagg(&pag, sec + h.preagg_off, h.preagg_len);
+	return err ? err : check_derived_preagg(p, sec, h.preagg_off, h.preagg_len, h.n_raw, dict);
 }
 
 static uint64

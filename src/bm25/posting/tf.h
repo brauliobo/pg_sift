@@ -344,6 +344,29 @@ post_stream_tf_range(SiftPostingCursor *c, uint32 blk_rank, uint32 blk_cnt, uint
 	sift_kern->tf_decode(tf, l1, nib, esc, &pos, blk_cnt);
 }
 
+static inline bool
+post_tf_fast(SiftPostingCursor *c, const sift_grp *g, uint32 n, uint32 off, uint32 cnt, uint8 *tf, bool is_block)
+{
+	if (c->info.flags & SIFT_TERM_INLINE)
+	{
+		memcpy(tf, c->info.inline_tf + g->base + off, cnt);
+		return true;
+	}
+	if (sift_post_group_all_tf1(c))
+	{
+		memset(tf, 1, cnt);
+		return true;
+	}
+	if ((uint64) g->base + n > c->info.df)
+		sift_codec_corrupt("tf stream: a group lies past the last posting");
+	if (c->stream)
+	{
+		post_stream_tf_range(c, off, cnt, tf, is_block);
+		return true;
+	}
+	return false;
+}
+
 void
 sift_post_group_tf(SiftPostingCursor *c, uint8 *tf)
 {
@@ -351,23 +374,8 @@ sift_post_group_tf(SiftPostingCursor *c, uint8 *tf)
 	uint32		n = g->n ? g->n : (uint32) sift_grp_count(g);
 	SiftTfPos	pos;
 
-	if (c->info.flags & SIFT_TERM_INLINE)
-	{
-		memcpy(tf, c->info.inline_tf + g->base, n);
+	if (post_tf_fast(c, g, n, 0, n, tf, false))
 		return;
-	}
-	if (sift_post_group_all_tf1(c))
-	{
-		memset(tf, 1, n);
-		return;
-	}
-	if ((uint64) g->base + n > c->info.df)
-		sift_codec_corrupt("tf stream: a group lies past the last posting");
-	if (c->stream)
-	{
-		post_stream_tf_range(c, 0, n, tf, false);
-		return;
-	}
 	if (c->gs)
 		pos = (SiftTfPos) {g->base, c->gs[c->cur.gr.i].nib_base, c->gs[c->cur.gr.i].esc_base};
 	else
@@ -390,23 +398,8 @@ sift_post_block_tf(SiftPostingCursor *c, uint32 blk_rank, uint32 blk_cnt, uint8 
 		return;
 	if ((uint64) blk_rank + blk_cnt > n)
 		sift_codec_corrupt("tf stream: a block lies past its group");
-	if (c->info.flags & SIFT_TERM_INLINE)
-	{
-		memcpy(tf, c->info.inline_tf + g->base + blk_rank, blk_cnt);
+	if (post_tf_fast(c, g, n, blk_rank, blk_cnt, tf, true))
 		return;
-	}
-	if (sift_post_group_all_tf1(c))
-	{
-		memset(tf, 1, blk_cnt);
-		return;
-	}
-	if ((uint64) g->base + n > c->info.df)
-		sift_codec_corrupt("tf stream: a group lies past the last posting");
-	if (c->stream)
-	{
-		post_stream_tf_range(c, blk_rank, blk_cnt, tf, true);
-		return;
-	}
 	if (c->gs)
 	{
 		const SiftGroupScore *gs = &c->gs[c->cur.gr.i];

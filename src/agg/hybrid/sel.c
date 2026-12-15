@@ -124,22 +124,3 @@ sift_granule_sel_compose(SiftGranuleSel *out, uint32 nrows,
 	}
 	out->kind = SIFT_GSEL_DENSE_MIXED;
 }
-
-const char *
-sift_granule_sel_kind_name(SiftGranuleSelKind kind)
-{
-	switch (kind)
-	{
-		case SIFT_GSEL_EMPTY:
-			return "Empty";
-		case SIFT_GSEL_ALL:
-			return "All";
-		case SIFT_GSEL_SPARSE_SELECTED:
-			return "Sparse selected";
-		case SIFT_GSEL_SPARSE_EXCLUDED:
-			return "Sparse excluded";
-		case SIFT_GSEL_DENSE_MIXED:
-			return "Dense mixed";
-	}
-	return "Unknown";
-}

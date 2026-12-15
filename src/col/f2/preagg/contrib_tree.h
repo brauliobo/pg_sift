@@ -90,31 +90,6 @@ sift_contrib_node_nchildren(const SiftDerivedRecord *r)
 	return r->link.src_ndead & UINT32_C(0xFFFF);
 }
 
-static inline uint32
-sift_preagg_cube_stream_caps(const SiftPreaggCubeDesc *cd, const SiftPreaggStreamCaps *spec_caps)
-{
-	uint32		caps = SIFT_PSTREAM_ADDITIVE;
-
-	for (int m = 0; m < cd->nmeasures; m++)
-	{
-		if (cd->meas_kind[m] >= SIFT_PMEAS_F4)
-			caps |= SIFT_PSTREAM_MERGE_ONLY | SIFT_PSTREAM_EXTREMA;
-		else
-		{
-			caps |= SIFT_PSTREAM_ADDITIVE;
-			if (spec_caps != NULL && m < SIFT_PREAGG_MAX_MEAS)
-				caps |= spec_caps->meas_flags[m];
-			else
-				caps |= SIFT_PSTREAM_EXTREMA;
-		}
-	}
-	if (cd->bin_meas != 0)
-		caps |= SIFT_PSTREAM_ADDITIVE;
-	if (cd->ndistinct > 0 || cd->nsketches > 0)
-		caps |= SIFT_PSTREAM_MERGE_ONLY;
-	return caps;
-}
-
 struct SiftPreaggIndexSpec;
 
 typedef struct SiftContribTreeOut

@@ -177,28 +177,15 @@ read_contrib_children(Relation index, const SiftPart *part, SiftPreaggContribChi
 static bool
 union_contrib_dict(Relation index, int leaf, ContribDictInput *inputs, int n, bool image, SiftDictEnc **out)
 {
-	const SiftPartDict **source = palloc_array(const SiftPartDict *, n);
-	const SiftPartDict empty = {0};
-	int			at = 0;
+	const SiftPart *parts[SIFT_CONTRIB_FANOUT] = {0};
+	const uint32 *codes[SIFT_CONTRIB_FANOUT] = {0};
 
 	for (int p = 0; p < n; p++)
-	{
-		source[p] = sift_part_dict_load(index, inputs[p].part, leaf, SIFT_DICT_KIND_STR);
-		if (source[p] == NULL)
-		{
-			if (!image)
-				return false;
-			source[p] = &empty;
-		}
-	}
-	if (!sift_preagg_merge_dictionary(source, n, out))
+		parts[p] = inputs[p].part;
+	if (!sift_preagg_union_part_dicts(index, leaf, parts, n, image, out, codes))
 		return false;
-	if (*out != NULL)
-		for (int p = 0; p < n; p++)
-		{
-			inputs[p].codes[leaf] = (*out)->row_codes + at;
-			at += source[p]->n;
-		}
+	for (int p = 0; p < n; p++)
+		inputs[p].codes[leaf] = codes[p];
 	return true;
 }
 
@@ -330,7 +317,10 @@ build_contrib_node(Relation index, const SiftPreaggIndexSpec *spec, const SiftDe
 						void	   *ddata = sift_part_read_section(index, prior_part, SEC_DICTS, &dlen);
 
 						if (ddata != NULL && dlen > 0)
+						{
+							Assert(nsections < lengthof(sec));
 							sec[nsections++] = (SiftSecInput) {.tag = SEC_DICTS, .data = ddata, .len = dlen};
+						}
 					}
 				}
 			}
@@ -348,40 +338,27 @@ build_contrib_node(Relation index, const SiftPreaggIndexSpec *spec, const SiftDe
 		for (int i = 0; i < nchildren; i++)
 		{
 			const SiftPart *sp = sift_part_open_desc(index, &children[i].rec.part, SIFT_DERIVED_PART_ID);
+			const SiftPreaggPart *pp = sift_preagg_part_open(index, sp);
 
+			if (pp == NULL)
+				goto fail;
 			inputs[i] = (ContribDictInput) {.part = sp, .codes = palloc0_array(const uint32 *, ncols)};
-			parts[i] = (SiftPreaggMergePart) {
-				.rel = index,
-				.part = sift_preagg_part_open(index, sp),
-				.remap = contrib_remap_code,
-				.remap_arg = &inputs[i]
-			};
-			if (parts[i].part == NULL)
-			{
-				MemoryContextSwitchTo(outer);
-				MemoryContextDelete(cx);
-				return false;
-			}
+			parts[i] = (SiftPreaggMergePart) {.rel = index, .part = pp, .remap = contrib_remap_code, .remap_arg = &inputs[i]};
 		}
 		for (int leaf = -1; (leaf = bms_next_member(spec->dict_leaves, leaf)) >= 0;)
 			if (!union_contrib_dict(index, leaf, inputs, nchildren, bms_is_member(leaf, spec->image_leaves), &dicts[leaf]))
-			{
-				MemoryContextSwitchTo(outer);
-				MemoryContextDelete(cx);
-				return false;
-			}
+				goto fail;
 		sec[0].data = sift_preagg_merge_parts(parts, nchildren, SIFT_PREAGG_PART, &merge_dicts, &sec[0].len);
 		if (sec[0].data == NULL)
-		{
-			MemoryContextSwitchTo(outer);
-			MemoryContextDelete(cx);
-			return false;
-		}
+			goto fail;
 		sift_stat_add(SIFT_STAT_GLOBAL_ROLLUP_INPUTS, nchildren);
 		SIFT_PREAGG_STAT_ADD(contrib_children_merged, nchildren);
 		dictsec = sift_dicts_section(merge_dicts.base, ncols, 0, NULL);
 		if (dictsec.len > 0)
+		{
+			Assert(nsections < lengthof(sec));
 			sec[nsections++] = (SiftSecInput) {.tag = SEC_DICTS, .data = dictsec.data, .len = dictsec.len};
+		}
 	}
 
 	{
@@ -396,6 +373,7 @@ build_contrib_node(Relation index, const SiftPreaggIndexSpec *spec, const SiftDe
 		contrib_data = serialize_contrib_sec(spec, level, logical_id, rec.link.derived_gen,
 											 InvalidBlockNumber, 0, children, nchildren,
 											 &key_lo, &key_hi, cube_mask, stream_caps, &contrib_len);
+		Assert(in.nsections < lengthof(sec));
 		sec[in.nsections++] = (SiftSecInput) {.tag = SEC_PREAGG_CONTRIB, .data = contrib_data, .len = contrib_len};
 		rec.part = sift_part_write(index, &in);
 		SIFT_PREAGG_STAT_ADD(payload_bytes_written, rec.part.nbytes);
@@ -427,6 +405,10 @@ build_contrib_node(Relation index, const SiftPreaggIndexSpec *spec, const SiftDe
 	MemoryContextSwitchTo(outer);
 	MemoryContextDelete(cx);
 	return true;
+fail:
+	MemoryContextSwitchTo(outer);
+	MemoryContextDelete(cx);
+	return false;
 }
 
 static void
@@ -434,7 +416,9 @@ tree_out_push(SiftContribTreeOut *out, const SiftDerivedRecord *rec, bool carrie
 {
 	if (out->nnodes == out->cap)
 	{
-		out->cap = Max(out->cap * 2, 16);
+		const int	max_nodes = (int) (MaxAllocSize / sizeof(SiftDerivedRecord));
+
+		out->cap = Min(Max(out->cap * 2, 16), max_nodes);
 		out->nodes = out->nodes != NULL ? repalloc_array(out->nodes, SiftDerivedRecord, out->cap) :
 			palloc_array(SiftDerivedRecord, out->cap);
 		out->carried = out->carried != NULL ? repalloc_array(out->carried, bool, out->cap) :

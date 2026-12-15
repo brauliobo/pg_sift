@@ -224,17 +224,120 @@ add_u32(uint32 *out, uint32 in)
 	return true;
 }
 
+bool
+sift_preagg_union_part_dicts(Relation index, int leaf, const SiftPart *const *parts, int n,
+							 bool image, SiftDictEnc **out, const uint32 **part_codes)
+{
+	const SiftPartDict **source = palloc_array(const SiftPartDict *, n);
+	const SiftPartDict empty = {0};
+	int			at = 0;
+
+	for (int p = 0; p < n; p++)
+	{
+		source[p] = sift_part_dict_load(index, parts[p], leaf, SIFT_DICT_KIND_STR);
+		if (source[p] == NULL)
+		{
+			if (!image)
+				return false;
+			source[p] = &empty;
+		}
+	}
+	if (!sift_preagg_merge_dictionary(source, n, out))
+		return false;
+	if (*out != NULL)
+		for (int p = 0; p < n; p++)
+		{
+			part_codes[p] = (*out)->row_codes + at;
+			at += source[p]->n;
+		}
+	return true;
+}
+
 static bool
-merge_bins(SiftPreaggBins *out, const SiftPreaggBins *in)
+subtract_measure_i64(SiftPreaggMeasure *pm, const SiftPreaggMeasure *rm)
+{
+	const uint64 plo = (uint64) pm->u.i.sum_lo;
+	const uint64 rlo = (uint64) rm->u.i.sum_lo;
+	const int64 borrow = plo < rlo ? 1 : 0;
+
+	if (pm->count_nonnull < rm->count_nonnull ||
+		(pm->flags & SIFT_PM_SUM_OVERFLOW) || (rm->flags & SIFT_PM_SUM_OVERFLOW))
+		return false;
+	pm->count_nonnull -= rm->count_nonnull;
+	pm->u.i.sum_lo = (int64) (plo - rlo);
+	pm->u.i.sum_hi = pm->u.i.sum_hi - rm->u.i.sum_hi - borrow;
+	if (pm->count_nonnull == 0)
+	{
+		pm->u.i.min_i = 0;
+		pm->u.i.max_i = 0;
+		pm->flags &= ~SIFT_PM_EXTREMA_MASK;
+		return true;
+	}
+	if (rm->count_nonnull == 0)
+		return true;
+	if (rm->u.i.min_i < pm->u.i.min_i || rm->u.i.max_i > pm->u.i.max_i)
+		return false;
+	if (rm->u.i.min_i == pm->u.i.min_i)
+	{
+		const uint32 pmin = sift_preagg_extreme_count(pm, SIFT_PM_COUNT_SHIFT_MIN);
+		const uint32 rmin = sift_preagg_extreme_count(rm, SIFT_PM_COUNT_SHIFT_MIN);
+
+		if (pmin == 0 || rmin == 0 || pmin == SIFT_PM_COUNT_MASK || pmin <= rmin)
+			return false;
+		sift_preagg_set_extreme_count(pm, SIFT_PM_COUNT_SHIFT_MIN, pmin - rmin);
+	}
+	if (rm->u.i.max_i == pm->u.i.max_i)
+	{
+		const uint32 pmax = sift_preagg_extreme_count(pm, SIFT_PM_COUNT_SHIFT_MAX);
+		const uint32 rmax = sift_preagg_extreme_count(rm, SIFT_PM_COUNT_SHIFT_MAX);
+
+		if (pmax == 0 || rmax == 0 || pmax == SIFT_PM_COUNT_MASK || pmax <= rmax)
+			return false;
+		sift_preagg_set_extreme_count(pm, SIFT_PM_COUNT_SHIFT_MAX, pmax - rmax);
+	}
+	return true;
+}
+
+static bool
+combine_u64(uint64 *dst, uint64 src, bool subtract)
+{
+	if (subtract)
+	{
+		if (*dst < src)
+			return false;
+		*dst -= src;
+		return true;
+	}
+	if (PG_UINT64_MAX - *dst < src)
+		return false;
+	*dst += src;
+	return true;
+}
+
+static bool
+combine_u32(uint32 *dst, uint32 src, bool subtract)
+{
+	if (subtract)
+	{
+		if (*dst < src)
+			return false;
+		*dst -= src;
+		return true;
+	}
+	return add_u32(dst, src);
+}
+
+static bool
+combine_bins(SiftPreaggBins *out, const SiftPreaggBins *in, bool subtract)
 {
 	for (int b = 0; b < SIFT_PAG_NBINS; b++)
-		if (!add_u32(&out->n[b], in->n[b]))
+		if (!combine_u32(&out->n[b], in->n[b], subtract))
 			return false;
 	return true;
 }
 
 static bool
-merge_enum(const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *out, const SiftPreaggGroupHdr *in)
+combine_enum(const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *out, const SiftPreaggGroupHdr *in, bool subtract)
 {
 	SiftPreaggElemEnum *dst = (SiftPreaggElemEnum *) sift_pag_fact_enum(cd, out);
 	const SiftPreaggElemEnum *src = sift_pag_fact_enum(cd, in);
@@ -246,44 +349,68 @@ merge_enum(const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *out, const SiftPrea
 		{
 			int			slot = 0;
 
-			while (slot < SIFT_PAG_ENUM_SLOTS && dst->hash[slot] != 0 && dst->hash[slot] != src->hash[i])
+			while (slot < SIFT_PAG_ENUM_SLOTS &&
+				   (subtract ? dst->hash[slot] != src->hash[i] :
+					(dst->hash[slot] != 0 && dst->hash[slot] != src->hash[i])))
 				slot++;
-			if (slot == SIFT_PAG_ENUM_SLOTS || !add_u32(&dst->cnt[slot], src->cnt[i]) ||
-				((cd->flags & SIFT_PCUBE_ELEM_ENUM_NN) && !add_u32(&nn[slot], src_nn[i])))
+			if (slot == SIFT_PAG_ENUM_SLOTS || !combine_u32(&dst->cnt[slot], src->cnt[i], subtract) ||
+				((cd->flags & SIFT_PCUBE_ELEM_ENUM_NN) && !combine_u32(&nn[slot], src_nn[i], subtract)))
 				return false;
-			dst->hash[slot] = src->hash[i];
+			dst->hash[slot] = (subtract && dst->cnt[slot] == 0) ? 0 : src->hash[i];
 		}
 	return true;
 }
 
 static bool
-merge_cell(const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *out, const SiftPreaggGroupHdr *in)
+combine_meas_and_bins(const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *out, const SiftPreaggGroupHdr *in,
+					  bool per_fact, bool subtract)
 {
-	if (PG_UINT64_MAX - out->row_count < in->row_count)
-		return false;
-	out->row_count += in->row_count;
 	for (int m = 0; m < cd->nmeasures; m++)
-		if (!sift_preagg_measure_merge((SiftPreaggMeasure *) sift_pag_measure(cd, out, m), sift_pag_measure(cd, in, m), cd->meas_kind[m] == SIFT_PMEAS_F4))
-			return false;
-	if (cd->bin_meas && !merge_bins((SiftPreaggBins *) sift_pag_bins(cd, out), sift_pag_bins(cd, in)))
-		return false;
-	if (cd->flags & SIFT_PCUBE_PER_FACT)
 	{
-		uint64	   *count = (uint64 *) sift_pag_fact_count(cd, out);
-		const uint64 src_count = *sift_pag_fact_count(cd, in);
+		SiftPreaggMeasure *dm = (SiftPreaggMeasure *) (per_fact ? sift_pag_fact_meas(cd, out, m) : sift_pag_measure(cd, out, m));
+		const SiftPreaggMeasure *sm = per_fact ? sift_pag_fact_meas(cd, in, m) : sift_pag_measure(cd, in, m);
 
-		if (PG_UINT64_MAX - *count < src_count)
+		if (subtract ? !subtract_measure_i64(dm, sm) : !sift_preagg_measure_merge(dm, sm, cd->meas_kind[m] == SIFT_PMEAS_F4))
 			return false;
-		*count += src_count;
-		for (int m = 0; m < cd->nmeasures; m++)
-			if (!sift_preagg_measure_merge((SiftPreaggMeasure *) sift_pag_fact_meas(cd, out, m), sift_pag_fact_meas(cd, in, m), cd->meas_kind[m] == SIFT_PMEAS_F4))
-				return false;
-		if (cd->bin_meas && !merge_bins((SiftPreaggBins *) sift_pag_fact_bins(cd, out), sift_pag_fact_bins(cd, in)))
-			return false;
-		if ((cd->flags & SIFT_PCUBE_ELEM_ENUM) && !merge_enum(cd, out, in))
+	}
+	if (cd->bin_meas)
+	{
+		SiftPreaggBins *db = (SiftPreaggBins *) (per_fact ? sift_pag_fact_bins(cd, out) : sift_pag_bins(cd, out));
+		const SiftPreaggBins *sb = per_fact ? sift_pag_fact_bins(cd, in) : sift_pag_bins(cd, in);
+
+		if (!combine_bins(db, sb, subtract))
 			return false;
 	}
 	return true;
+}
+
+static bool
+combine_cell(const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *out, const SiftPreaggGroupHdr *in, bool subtract)
+{
+	if (!combine_u64(&out->row_count, in->row_count, subtract) ||
+		!combine_meas_and_bins(cd, out, in, false, subtract))
+		return false;
+	if (cd->flags & SIFT_PCUBE_PER_FACT)
+	{
+		if (!combine_u64((uint64 *) sift_pag_fact_count(cd, out), *sift_pag_fact_count(cd, in), subtract) ||
+			!combine_meas_and_bins(cd, out, in, true, subtract))
+			return false;
+		if ((cd->flags & SIFT_PCUBE_ELEM_ENUM) && !combine_enum(cd, out, in, subtract))
+			return false;
+	}
+	return true;
+}
+
+bool
+sift_preagg_cell_merge(const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *out, const SiftPreaggGroupHdr *in)
+{
+	return combine_cell(cd, out, in, false);
+}
+
+bool
+sift_preagg_cell_subtract(const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *out, const SiftPreaggGroupHdr *in)
+{
+	return combine_cell(cd, out, in, true);
 }
 
 static uint32
@@ -408,7 +535,7 @@ merge_group(MergeGroups *groups, const SiftPreaggMergePart *part, const SiftPrea
 	id = sift_preagg_engine_group(&groups->engine, sift_preagg_key_hash(key.dim_null_mask, key.keys, cd->ndims),
 								 &(MergeKey) {groups, &key, in}, merge_key_equal, merge_group_init, SIFT_PAG_AGG_CAP / size);
 	if (id == PG_UINT64_MAX || MemoryContextMemAllocated(groups->engine.cx, false) > SIFT_PAG_AGG_CAP ||
-		(id < n && !merge_cell(cd, (SiftPreaggGroupHdr *) sift_pag_group(cd, groups->cells.data, (uint32) id), in)))
+		(id < n && !sift_preagg_cell_merge(cd, (SiftPreaggGroupHdr *) sift_pag_group(cd, groups->cells.data, (uint32) id), in)))
 		return false;
 	for (int s = 0; s < cd->nsketches; s++)
 	{
@@ -639,127 +766,6 @@ sift_preagg_merge_parts(const SiftPreaggMergePart *parts, int n, SiftPreaggGranu
 	return sift_preagg_merge_inputs(read_part, parts, n, ng, flags, granularity, dicts, len);
 }
 
-static int
-find_sorted_cell(const SiftPreaggCubeDesc *cd, const void *cells, uint32 ncells, const SiftPreaggGroupHdr *key)
-{
-	uint32		lo = 0,
-				hi = ncells;
-
-	while (lo < hi)
-	{
-		const uint32 mid = lo + (hi - lo) / 2;
-		const SiftPreaggGroupHdr *cand = sift_pag_group(cd, cells, mid);
-		const int	c = sift_preagg_key_cmp(cand->dim_null_mask, cand->keys, key->dim_null_mask, key->keys, cd->ndims);
-
-		if (c == 0)
-			return (int) mid;
-		if (c < 0)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
-	return -1;
-}
-
-void *
-sift_preagg_global_subtract_parts(Relation rel, const SiftPreaggPart *prior,
-								  const SiftPreaggPart *const *retired, int nretired, uint64 *len)
-{
-	SiftPreaggCubeDesc cd[SIFT_PREAGG_MAX_CUBES];
-	SiftPreaggSketchSpec sketches[SIFT_PREAGG_MAX_CUBES][SIFT_PREAGG_MAX_SKETCHES] = {{{0}}};
-	MemoryContext outer = CurrentMemoryContext;
-	MemoryContext cx;
-	uint32		first_data[SIFT_PREAGG_MAX_CUBES][2] = {{0}};
-	uint32	   *first_ptrs[SIFT_PREAGG_MAX_CUBES];
-	SiftPartBuf cells[SIFT_PREAGG_MAX_CUBES] = {{0}};
-	SiftPartBuf dist = {0};
-	void	   *result = NULL;
-	int			ncubes;
-
-	*len = 0;
-	if (prior == NULL || prior->hdr.ncubes < 1 || prior->hdr.ncubes > SIFT_PREAGG_MAX_CUBES ||
-		prior->hdr.ngranules != 1 || nretired <= 0)
-		return NULL;
-	ncubes = prior->hdr.ncubes;
-	for (int r = 0; r < nretired; r++)
-		if (retired[r] == NULL || retired[r]->hdr.ncubes != ncubes || retired[r]->hdr.ngranules != 1)
-			return NULL;
-	for (int k = 0; k < ncubes; k++)
-	{
-		cd[k] = prior->cube[k];
-		first_ptrs[k] = first_data[k];
-		if (cd[k].ndistinct != 0 || cd[k].nsketches != 0 || cd[k].bin_meas != 0 ||
-			(cd[k].flags & (SIFT_PCUBE_ELEMENTS | SIFT_PCUBE_PER_FACT)) != 0)
-			return NULL;
-		for (int d = 0; d < cd[k].ndims; d++)
-			if (sift_preagg_dict_dim(cd[k].dim_kind[d]))
-				return NULL;
-		for (int m = 0; m < cd[k].nmeasures; m++)
-			if (cd[k].meas_kind[m] != SIFT_PMEAS_INT64 && cd[k].meas_kind[m] != SIFT_PMEAS_NUM64)
-				return NULL;
-	}
-	cx = sift_mem_allocset_create(outer, "sift preagg global subtract");
-	MemoryContextSwitchTo(cx);
-	for (int k = 0; k < ncubes; k++)
-	{
-		SiftPreaggGran base = {0};
-		const uint32 csize = sift_pag_cell_size(&cd[k]);
-
-		sift_preagg_gran_read(rel, prior, k, 0, &base);
-		for (int r = 0; r < nretired; r++)
-		{
-			SiftPreaggGran rem = {0};
-
-			sift_preagg_gran_read(rel, retired[r], k, 0, &rem);
-			for (uint32 i = 0; i < rem.ncells; i++)
-			{
-				const SiftPreaggGroupHdr *rc = sift_pag_group(&cd[k], rem.cells, i);
-				const int	at = find_sorted_cell(&cd[k], base.cells, base.ncells, rc);
-				SiftPreaggGroupHdr *pc;
-
-				if (at < 0)
-					goto done;
-				pc = (SiftPreaggGroupHdr *) sift_pag_group(&cd[k], base.cells, (uint32) at);
-				if (pc->row_count < rc->row_count)
-					goto done;
-				pc->row_count -= rc->row_count;
-				for (int m = 0; m < cd[k].nmeasures; m++)
-				{
-					SiftPreaggMeasure *pm = (SiftPreaggMeasure *) sift_pag_measure(&cd[k], pc, m);
-					const SiftPreaggMeasure *rm = sift_pag_measure(&cd[k], rc, m);
-					uint64		plo = (uint64) pm->u.i.sum_lo;
-					uint64		rlo = (uint64) rm->u.i.sum_lo;
-					int64		borrow = plo < rlo ? 1 : 0;
-
-					if (pm->count_nonnull < rm->count_nonnull ||
-						(pm->flags & SIFT_PM_SUM_OVERFLOW) || (rm->flags & SIFT_PM_SUM_OVERFLOW))
-						goto done;
-					pm->count_nonnull -= rm->count_nonnull;
-					pm->u.i.sum_lo = (int64) (plo - rlo);
-					pm->u.i.sum_hi = pm->u.i.sum_hi - rm->u.i.sum_hi - borrow;
-				}
-			}
-		}
-		for (uint32 i = 0; i < base.ncells; i++)
-		{
-			const SiftPreaggGroupHdr *pc = sift_pag_group(&cd[k], base.cells, i);
-
-			if (pc->row_count > 0)
-			{
-				sift_part_buf_append(&cells[k], pc, csize);
-				first_data[k][1]++;
-			}
-		}
-		cd[k].max_groups_per_gran = first_data[k][1];
-	}
-	MemoryContextSwitchTo(outer);
-	result = sift_preagg_v2_assemble(ncubes, cd, sketches, 1, prior->hdr.flags, first_ptrs, cells, &dist, len);
-done:
-	MemoryContextSwitchTo(outer);
-	MemoryContextDelete(cx);
-	return result;
-}
-
 const SiftPart *
 sift_preagg_global_subtract_ledger(Relation index, const SiftDerivedLedger *previous,
 								   const SiftDerivedLedger *current, const SiftDerivedRecord *prior,
@@ -799,7 +805,10 @@ sift_preagg_global_subtract_ledger(Relation index, const SiftDerivedLedger *prev
 			void	   *ddata = sift_part_read_section(index, pp, SEC_DICTS, &dlen);
 
 			if (ddata != NULL && dlen > 0)
+			{
+				Assert(in.nsections < lengthof(sec));
 				sec[in.nsections++] = (SiftSecInput) {.tag = SEC_DICTS, .data = ddata, .len = dlen};
+			}
 		}
 		if (write_direct)
 		{

@@ -46,7 +46,6 @@ extern PGDLLIMPORT bool sift_test_no_roots;	/* testing: write as before the flag
 #define SIFT_FORMAT_MINOR		11
 #define SIFT_FORMAT_MINOR_PJDIR_CRC 11	/* pair-journal directory pages with PJD2 CRC32C header */
 #define SIFT_FORMAT_MINOR_BM25_F21	10	/* minimum metapage minor for SIFT_META_BM25_64BIT / Format 2.1 BM25 */
-#define SIFT_FORMAT_MINOR_BM25_FMT11 11	/* Format 11 BM25 random-access sidecar metadata */
 #define SIFT_FORMAT_MINOR_DIRCHAIN	7	/* what a metapage with a chained directory needs */
 #define SIFT_FORMAT_MINOR_WBUFKEY	7	/* what a metapage of a sift_col index whose write buffer has the range of a key in its pages needs */
 #define SIFT_FORMAT_MINOR_CONFIG	5	/* what a metapage that names the text search configuration of the stemmer needs */

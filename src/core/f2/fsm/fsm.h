@@ -317,7 +317,6 @@ typedef struct SiftFsmQuarantinePeek
 } SiftFsmQuarantinePeek;
 
 extern FullTransactionId sift_fsm_quarantine_lag(Relation rel, uint64 held, FullTransactionId standby_lag);
-extern FullTransactionId sift_fsm_effective_horizon(Relation rel, uint64 held, FullTransactionId raw_horizon, FullTransactionId standby_lag);
 extern SiftFsmQuarantinePeek sift_fsm_quarantine_peek(Relation rel);
 
 #define SIFT_FSM_PIN_BACKPRESSURE_PCT	30

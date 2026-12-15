@@ -522,7 +522,9 @@ sift_derived_plan_from_sorted(Relation heap, Relation index, const SiftDerivedBa
 	{
 		if (n == cap)
 		{
-			cap = Max(cap * 2, 16);
+			const int	max_cap = (int) (MaxAllocSize / sizeof(SiftDerivedSourcePart));
+
+			cap = Min(Max(cap * 2, 16), max_cap);
 			raw = raw ? repalloc_array(raw, SiftDerivedSourcePart, cap) :
 				palloc_array(SiftDerivedSourcePart, cap);
 		}

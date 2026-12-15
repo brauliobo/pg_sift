@@ -51,7 +51,6 @@ typedef struct SiftCorrSnap SiftCorrSnap;
 
 extern bool sift_corr_row_enabled(Relation rel);
 extern void sift_corr_row_init(SiftCorrRowBuf *buf, Relation rel, MemoryContext cx);
-extern void sift_corr_row_free(SiftCorrRowBuf *buf);
 extern void sift_corr_row_capture_dead(SiftCorrRowBuf *buf, const SiftRowBuf *one,
 									   uint64 src_gen, uint32 granule, uint32 r0, DeadBits dead);
 extern SiftCorrSnap *sift_corr_row_snapshot_before_fold(const SiftCorrRowBuf *buf, const SiftRowBuf *one,

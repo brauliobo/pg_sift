@@ -444,12 +444,6 @@ sift_agg_derive_vec_typed(const SiftAggDerive *d)
 	return d->kind != SVD_NUM_EXPR && d->kind != SVD_ARITH;
 }
 
-bool
-sift_agg_spec_pg_reads(const SiftAggSpec *s)
-{
-	return s->pgexpr != NIL || s->vqual != NIL;
-}
-
 int
 sift_agg_spec_pg_inputs(const SiftAggSpec *s)
 {

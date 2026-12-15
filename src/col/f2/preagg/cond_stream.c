@@ -24,6 +24,7 @@
 #include "core/float4.h"
 #include "core/hash.h"
 #include "core/memtrack.h"
+#include "core/steps.h"
 
 static int
 cmp_cond_term(const void *a, const void *b)
@@ -186,121 +187,6 @@ raw_const_to_term(A_Const *c, const SiftColDef *col, SiftPreaggCondTerm *t)
 	return false;
 }
 
-static bool
-parse_raw_node(const Node *node, Relation heap, const int16 *att_leaf,
-			   const SiftColSchema *schema, SiftPreaggCondPred *out)
-{
-	if (node == NULL)
-		return false;
-	if (IsA(node, BoolExpr))
-	{
-		const BoolExpr *be = (const BoolExpr *) node;
-
-		if (be->boolop != AND_EXPR)
-			return false;
-		foreach_ptr(const Node, arg, be->args)
-			if (!parse_raw_node(arg, heap, att_leaf, schema, out))
-				return false;
-		return true;
-	}
-	if (out->nterms >= SIFT_PREAGG_COND_MAX_TERMS)
-		return false;
-	if (IsA(node, ColumnRef))
-	{
-		const char *name = raw_col_name(node);
-		AttrNumber	att = name != NULL ? get_attnum(RelationGetRelid(heap), name) : InvalidAttrNumber;
-		int			leaf = att > 0 ? att_leaf[att] : -1;
-
-		if (leaf < 0 || leaf >= schema->ncols || schema->cols[leaf].type != SIFT_COLT_BOOL)
-			return false;
-		out->terms[out->nterms++] = (SiftPreaggCondTerm) {
-			.leaf = (uint16) leaf, .op = SIFT_PCOND_EQ,
-			.val_kind = SIFT_PCOND_VAL_I64, .val_i64 = 1
-		};
-		return true;
-	}
-	if (IsA(node, NullTest))
-	{
-		const NullTest *nt = (const NullTest *) node;
-		const char *name = raw_col_name((const Node *) nt->arg);
-		AttrNumber	att = name != NULL ? get_attnum(RelationGetRelid(heap), name) : InvalidAttrNumber;
-		int			leaf = att > 0 ? att_leaf[att] : -1;
-
-		if (leaf < 0 || leaf >= schema->ncols || nt->argisrow)
-			return false;
-		out->terms[out->nterms++] = (SiftPreaggCondTerm) {
-			.leaf = (uint16) leaf,
-			.op = nt->nulltesttype == IS_NULL ? SIFT_PCOND_ISNULL : SIFT_PCOND_NOTNULL,
-			.val_kind = SIFT_PCOND_VAL_NONE
-		};
-		return true;
-	}
-	if (IsA(node, BooleanTest))
-	{
-		const BooleanTest *bt = (const BooleanTest *) node;
-		const char *name = raw_col_name((const Node *) bt->arg);
-		AttrNumber	att = name != NULL ? get_attnum(RelationGetRelid(heap), name) : InvalidAttrNumber;
-		int			leaf = att > 0 ? att_leaf[att] : -1;
-
-		if (leaf < 0 || leaf >= schema->ncols || schema->cols[leaf].type != SIFT_COLT_BOOL ||
-			(bt->booltesttype != IS_TRUE && bt->booltesttype != IS_FALSE))
-			return false;
-		out->terms[out->nterms++] = (SiftPreaggCondTerm) {
-			.leaf = (uint16) leaf, .op = SIFT_PCOND_EQ,
-			.val_kind = SIFT_PCOND_VAL_I64,
-			.val_i64 = bt->booltesttype == IS_TRUE ? 1 : 0
-		};
-		return true;
-	}
-	if (IsA(node, A_Expr))
-	{
-		const A_Expr *ae = (const A_Expr *) node;
-		const char *opname = list_length(ae->name) == 1 && IsA(linitial(ae->name), String) ?
-			strVal(linitial(ae->name)) : NULL;
-		SiftPreaggCondOp op = ae->kind == AEXPR_OP ? op_from_name(opname) : 0;
-		const char *cname;
-		A_Const    *cst;
-		AttrNumber	att;
-		int			leaf;
-		SiftPreaggCondTerm t = {0};
-
-		if (op == 0 || ae->lexpr == NULL || ae->rexpr == NULL)
-			return false;
-		if ((cname = raw_col_name(ae->lexpr)) != NULL && IsA(ae->rexpr, A_Const))
-			cst = (A_Const *) ae->rexpr;
-		else if ((cname = raw_col_name(ae->rexpr)) != NULL && IsA(ae->lexpr, A_Const))
-		{
-			cst = (A_Const *) ae->lexpr;
-			op = flip_op(op);
-		}
-		else
-			return false;
-		att = get_attnum(RelationGetRelid(heap), cname);
-		leaf = att > 0 ? att_leaf[att] : -1;
-		if (leaf < 0 || leaf >= schema->ncols)
-			return false;
-		t.leaf = (uint16) leaf;
-		t.op = (uint8) op;
-		if (!raw_const_to_term(cst, &schema->cols[leaf], &t))
-			return false;
-		out->terms[out->nterms++] = t;
-		return true;
-	}
-	return false;
-}
-
-bool
-sift_preagg_cond_parse_raw(const Node *raw_expr, Relation heap,
-						   const int16 *att_leaf, const SiftColSchema *schema,
-						   SiftPreaggCondPred *out)
-{
-	memset(out, 0, sizeof(*out));
-	if (!parse_raw_node(raw_expr, heap, att_leaf, schema, out) || out->nterms == 0)
-		return false;
-	sift_preagg_cond_canonicalize(out);
-	return true;
-}
-
 static const Node *
 strip_relabel(const Node *node)
 {
@@ -408,13 +294,97 @@ expr_const_to_term(const Const *c, const SiftColDef *col, SiftPreaggCondTerm *t)
 	return false;
 }
 
-static bool
-parse_expr_node(const Node *node, const SiftColSchema *schema,
-				const int *first, const int16 *phys_map,
-				SiftPreaggCondPred *out)
+typedef struct CondParseCtx
 {
-	int			raw_leaf = -1;
-	int			phys;
+	bool		is_raw;
+	Relation	heap;
+	const int16 *att_leaf;
+	const SiftColSchema *schema;
+	const int  *first;
+	const int16 *phys_map;
+} CondParseCtx;
+
+static int
+resolve_cond_leaf(const Node *node, const CondParseCtx *ctx, int *schema_leaf_out)
+{
+	if (ctx->is_raw)
+	{
+		const char *name = raw_col_name(node);
+		AttrNumber	att = name != NULL ? get_attnum(RelationGetRelid(ctx->heap), name) : InvalidAttrNumber;
+		int			leaf = att > 0 ? ctx->att_leaf[att] : -1;
+
+		if (leaf < 0 || leaf >= ctx->schema->ncols)
+			return -1;
+		*schema_leaf_out = leaf;
+		return leaf;
+	}
+	return var_to_phys_leaf(node, ctx->schema, ctx->first, ctx->phys_map, schema_leaf_out);
+}
+
+static bool
+parse_cond_binop(const Node *node, const CondParseCtx *ctx, SiftPreaggCondPred *out)
+{
+	SiftPreaggCondOp op;
+	const Node *lhs;
+	const Node *rhs;
+	const Node *cnode;
+	int			sleaf = -1;
+	int			leaf;
+	SiftPreaggCondTerm t = {0};
+
+	if (ctx->is_raw)
+	{
+		const A_Expr *ae = (const A_Expr *) node;
+		const char *opname = list_length(ae->name) == 1 && IsA(linitial(ae->name), String) ?
+			strVal(linitial(ae->name)) : NULL;
+
+		op = ae->kind == AEXPR_OP ? op_from_name(opname) : 0;
+		lhs = ae->lexpr;
+		rhs = ae->rexpr;
+	}
+	else
+	{
+		const OpExpr *oe = (const OpExpr *) node;
+		char	   *opname;
+
+		if (list_length(oe->args) != 2)
+			return false;
+		opname = get_opname(oe->opno);
+		op = op_from_name(opname);
+		if (opname != NULL)
+			pfree(opname);
+		lhs = linitial(oe->args);
+		rhs = lsecond(oe->args);
+	}
+	if (op == 0 || lhs == NULL || rhs == NULL)
+		return false;
+	if ((leaf = resolve_cond_leaf(lhs, ctx, &sleaf)) >= 0)
+		cnode = ctx->is_raw ? rhs : strip_relabel(rhs);
+	else if ((leaf = resolve_cond_leaf(rhs, ctx, &sleaf)) >= 0)
+	{
+		cnode = ctx->is_raw ? lhs : strip_relabel(lhs);
+		op = flip_op(op);
+	}
+	else
+		return false;
+	t.leaf = (uint16) leaf;
+	t.op = (uint8) op;
+	if (ctx->is_raw)
+	{
+		if (!IsA(cnode, A_Const) || !raw_const_to_term(unconstify(A_Const *, (const A_Const *) cnode), &ctx->schema->cols[sleaf], &t))
+			return false;
+	}
+	else if (!IsA(cnode, Const) || !expr_const_to_term((const Const *) cnode, &ctx->schema->cols[sleaf], &t))
+		return false;
+	out->terms[out->nterms++] = t;
+	return true;
+}
+
+static bool
+parse_cond_node(const Node *node, const CondParseCtx *ctx, SiftPreaggCondPred *out)
+{
+	int			sleaf = -1;
+	int			leaf;
 
 	if (node == NULL)
 		return false;
@@ -424,19 +394,26 @@ parse_expr_node(const Node *node, const SiftColSchema *schema,
 
 		if (be->boolop != AND_EXPR)
 			return false;
-		foreach_ptr(const Node, arg, be->args)
-			if (!parse_expr_node(arg, schema, first, phys_map, out))
-				return false;
+		{
+			SIFT_LINEAR_WALK(arg_w, (uint64) list_length(be->args));
+
+			foreach_ptr(const Node, arg, be->args)
+			{
+				SIFT_WALK_STEP(arg_w);
+				if (!parse_cond_node(arg, ctx, out))
+					return false;
+			}
+		}
 		return true;
 	}
 	if (out->nterms >= SIFT_PREAGG_COND_MAX_TERMS)
 		return false;
-	if ((phys = var_to_phys_leaf(node, schema, first, phys_map, &raw_leaf)) >= 0)
+	if ((leaf = resolve_cond_leaf(node, ctx, &sleaf)) >= 0)
 	{
-		if (schema->cols[raw_leaf].type != SIFT_COLT_BOOL)
+		if (ctx->schema->cols[sleaf].type != SIFT_COLT_BOOL)
 			return false;
 		out->terms[out->nterms++] = (SiftPreaggCondTerm) {
-			.leaf = (uint16) phys, .op = SIFT_PCOND_EQ,
+			.leaf = (uint16) leaf, .op = SIFT_PCOND_EQ,
 			.val_kind = SIFT_PCOND_VAL_I64, .val_i64 = 1
 		};
 		return true;
@@ -445,11 +422,10 @@ parse_expr_node(const Node *node, const SiftColSchema *schema,
 	{
 		const NullTest *nt = (const NullTest *) node;
 
-		if (nt->argisrow ||
-			(phys = var_to_phys_leaf((const Node *) nt->arg, schema, first, phys_map, &raw_leaf)) < 0)
+		if (nt->argisrow || (leaf = resolve_cond_leaf((const Node *) nt->arg, ctx, &sleaf)) < 0)
 			return false;
 		out->terms[out->nterms++] = (SiftPreaggCondTerm) {
-			.leaf = (uint16) phys,
+			.leaf = (uint16) leaf,
 			.op = nt->nulltesttype == IS_NULL ? SIFT_PCOND_ISNULL : SIFT_PCOND_NOTNULL,
 			.val_kind = SIFT_PCOND_VAL_NONE
 		};
@@ -460,55 +436,33 @@ parse_expr_node(const Node *node, const SiftColSchema *schema,
 		const BooleanTest *bt = (const BooleanTest *) node;
 
 		if ((bt->booltesttype != IS_TRUE && bt->booltesttype != IS_FALSE) ||
-			(phys = var_to_phys_leaf((const Node *) bt->arg, schema, first, phys_map, &raw_leaf)) < 0 ||
-			schema->cols[raw_leaf].type != SIFT_COLT_BOOL)
+			(leaf = resolve_cond_leaf((const Node *) bt->arg, ctx, &sleaf)) < 0 ||
+			ctx->schema->cols[sleaf].type != SIFT_COLT_BOOL)
 			return false;
 		out->terms[out->nterms++] = (SiftPreaggCondTerm) {
-			.leaf = (uint16) phys, .op = SIFT_PCOND_EQ,
+			.leaf = (uint16) leaf, .op = SIFT_PCOND_EQ,
 			.val_kind = SIFT_PCOND_VAL_I64,
 			.val_i64 = bt->booltesttype == IS_TRUE ? 1 : 0
 		};
 		return true;
 	}
-	if (IsA(node, OpExpr))
-	{
-		const OpExpr *oe = (const OpExpr *) node;
-		char	   *opname;
-		SiftPreaggCondOp op;
-		const Node *lhs,
-				   *rhs;
-		const Const *cst;
-		SiftPreaggCondTerm t = {0};
-
-		if (list_length(oe->args) != 2)
-			return false;
-		opname = get_opname(oe->opno);
-		op = op_from_name(opname);
-		if (opname != NULL)
-			pfree(opname);
-		if (op == 0)
-			return false;
-		lhs = linitial(oe->args);
-		rhs = lsecond(oe->args);
-		if ((phys = var_to_phys_leaf(lhs, schema, first, phys_map, &raw_leaf)) >= 0 &&
-			IsA(strip_relabel(rhs), Const))
-			cst = (const Const *) strip_relabel(rhs);
-		else if ((phys = var_to_phys_leaf(rhs, schema, first, phys_map, &raw_leaf)) >= 0 &&
-				 IsA(strip_relabel(lhs), Const))
-		{
-			cst = (const Const *) strip_relabel(lhs);
-			op = flip_op(op);
-		}
-		else
-			return false;
-		t.leaf = (uint16) phys;
-		t.op = (uint8) op;
-		if (!expr_const_to_term(cst, &schema->cols[raw_leaf], &t))
-			return false;
-		out->terms[out->nterms++] = t;
-		return true;
-	}
+	if (ctx->is_raw ? IsA(node, A_Expr) : IsA(node, OpExpr))
+		return parse_cond_binop(node, ctx, out);
 	return false;
+}
+
+bool
+sift_preagg_cond_parse_raw(const Node *raw_expr, Relation heap,
+						   const int16 *att_leaf, const SiftColSchema *schema,
+						   SiftPreaggCondPred *out)
+{
+	CondParseCtx ctx = {.is_raw = true, .heap = heap, .att_leaf = att_leaf, .schema = schema};
+
+	memset(out, 0, sizeof(*out));
+	if (!parse_cond_node(raw_expr, &ctx, out) || out->nterms == 0)
+		return false;
+	sift_preagg_cond_canonicalize(out);
+	return true;
 }
 
 bool
@@ -516,12 +470,21 @@ sift_preagg_cond_parse_expr(const List *quals, const SiftColSchema *schema,
 							const int *first, const int16 *phys_map,
 							SiftPreaggCondPred *out)
 {
+	CondParseCtx ctx = {.is_raw = false, .schema = schema, .first = first, .phys_map = phys_map};
+
 	memset(out, 0, sizeof(*out));
 	if (quals == NIL)
 		return false;
-	foreach_ptr(const Node, q, quals)
-		if (!parse_expr_node(q, schema, first, phys_map, out))
-			return false;
+	{
+		SIFT_LINEAR_WALK(qual_w, (uint64) list_length(quals));
+
+		foreach_ptr(const Node, q, quals)
+		{
+			SIFT_WALK_STEP(qual_w);
+			if (!parse_cond_node(q, &ctx, out))
+				return false;
+		}
+	}
 	if (out->nterms == 0)
 		return false;
 	sift_preagg_cond_canonicalize(out);
@@ -546,18 +509,9 @@ cmp_i64(int64 a, SiftPreaggCondOp op, int64 b)
 static bool
 cmp_f64(double a, SiftPreaggCondOp op, double b)
 {
-	if (isnan(a))
+	if (isnan(a) || isnan(b))
 		return op == SIFT_PCOND_NE;
-	switch (op)
-	{
-		case SIFT_PCOND_EQ: return a == b;
-		case SIFT_PCOND_NE: return a != b;
-		case SIFT_PCOND_LT: return a < b;
-		case SIFT_PCOND_LE: return a <= b;
-		case SIFT_PCOND_GT: return a > b;
-		case SIFT_PCOND_GE: return a >= b;
-		default: return false;
-	}
+	return cmp_i64((a > b) - (a < b), op, 0);
 }
 
 static bool

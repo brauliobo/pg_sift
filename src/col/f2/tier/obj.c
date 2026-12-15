@@ -23,12 +23,6 @@ sift_tier_object_key_ver(char *out, size_t cap, uint64 scope_id, uint32 rel_numb
 }
 
 int
-sift_tier_object_key(char *out, size_t cap, uint64 scope_id, uint32 rel_number, uint32 part_id, uint64 part_gen)
-{
-	return sift_tier_object_key_ver(out, cap, scope_id, rel_number, part_id, part_gen, false);
-}
-
-int
 sift_tier_ref_key(char *out, size_t cap, uint64 scope_id, const SiftTierPartRef *ref)
 {
 	return sift_tier_object_key_ver(out, cap, scope_id, ref->rel_number, ref->part_id, ref->part_gen,

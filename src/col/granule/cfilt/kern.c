@@ -8,6 +8,7 @@
 #include "core/fmv.h"
 #include "core/cmp.h"
 #include "core/popcount.h"
+#include "core/steps.h"
 
 #include "col/granule/cfilt/kern.h"
 #include "col/granule/cfilt/simd.h"
@@ -311,6 +312,58 @@ bitmap_has(const uint64 *bm, uint64 lim, uint64 o)
 	return o <= lim && ((bm[o >> 6] >> (o & 63)) & 1);
 }
 
+static uint32
+collect_set_offsets(const SiftCfTest *t, int64 base, uint32 bits, uint32 vals[16])
+{
+	uint64		wmask = width_mask(bits);
+	uint32		nvals = 0;
+
+	for (uint32 i = 0; i < t->nset; i++)
+	{
+		uint64		off = (uint64) t->set[i] - (uint64) base;
+
+		if (off <= wmask)
+			vals[nvals++] = (uint32) off;
+	}
+	return nvals;
+}
+
+static void
+hpack_tail_test(const uint8 *packed, uint32 bits, uint32 n, uint32 done, const uint64 *live,
+				const uint64 *bm, uint64 lim, const SiftCfTest *t, int64 base, uint64 *out)
+{
+	size_t		total = ((size_t) n * bits + 7) / 8;
+
+	for (uint32 w = done / 64; w < words_of(n); w++)
+	{
+		uint64		u[BLOCK],
+					m = 0;
+		uint32		cnt = Min(BLOCK, n - w * BLOCK);
+		size_t		off = (size_t) w * bits * 8;
+
+		if (live != NULL && live[w] == 0)
+			continue;
+		unpack_block(packed + off, total - off, bits, cnt, u);
+		{
+			SIFT_FIXED_WALK(row_w, (uint64) cnt);
+
+			if (bm != NULL)
+				for (uint32 j = 0; j < cnt; j++)
+				{
+					SIFT_WALK_STEP(row_w);
+					m |= (uint64) bitmap_has(bm, lim, u[j]) << j;
+				}
+			else
+				for (uint32 j = 0; j < cnt; j++)
+				{
+					SIFT_WALK_STEP(row_w);
+					m |= (uint64) sift_cf_test_value(t, (int64) ((uint64) base + u[j])) << j;
+				}
+		}
+		out[w] = m;
+	}
+}
+
 SiftCfResult
 sift_cf_for(const SiftCfFor *c, const SiftCfTest *t, uint64 *out)
 {
@@ -351,16 +404,8 @@ sift_cf_for(const SiftCfFor *c, const SiftCfTest *t, uint64 *out)
 		else if ((t->kind == SIFT_CFT_SET || t->kind == SIFT_CFT_NSET) && c->bits <= 32 && t->nset <= 16)
 		{
 			uint32		vals[16],
-						nvals = 0;
-			uint64		wmask = width_mask(c->bits);
+						nvals = collect_set_offsets(t, c->base, c->bits, vals);
 
-			for (uint32 i = 0; i < t->nset; i++)
-			{
-				uint64		off = (uint64) t->set[i] - (uint64) c->base;
-
-				if (off <= wmask)
-					vals[nvals++] = (uint32) off;
-			}
 			if (nvals == 0)
 				return t->kind == SIFT_CFT_SET ? SIFT_CF_FALSE : SIFT_CF_TRUE;
 			done = sift_cf_simd_set_hpack(c->packed, c->bits, c->n, vals, nvals, out);
@@ -385,24 +430,7 @@ sift_cf_for(const SiftCfFor *c, const SiftCfTest *t, uint64 *out)
 				invert(out, c->n);
 			return finish_live(out, c->live, c->n);
 		}
-		for (uint32 w = done / 64; w < words_of(c->n); w++)
-		{
-			uint64		u[BLOCK],
-						m = 0;
-			uint32		cnt = Min(BLOCK, c->n - w * BLOCK);
-			size_t		off = (size_t) w * c->bits * 8;
-
-			if (c->live != NULL && c->live[w] == 0)
-				continue;
-			unpack_block(c->packed + off, total - off, c->bits, cnt, u);
-			if (bm != NULL)
-				for (uint32 j = 0; j < cnt; j++)
-					m |= (uint64) bitmap_has(bm, lim, u[j]) << j;
-			else
-				for (uint32 j = 0; j < cnt; j++)
-					m |= (uint64) sift_cf_test_value(t, (int64) ((uint64) c->base + u[j])) << j;
-			out[w] = m;
-		}
+		hpack_tail_test(c->packed, c->bits, c->n, done, c->live, bm, lim, t, c->base, out);
 		if (bm != NULL)
 		{
 			sift_free(bm);
@@ -478,12 +506,6 @@ match_summary(const uint64 *match, uint32 dict_n, uint32 *first, uint32 *last)
 		k += sift_pc64(word);
 	}
 	return k;
-}
-
-static bool
-code_matches(const uint64 *match, uint32 dict_n, uint64 code)
-{
-	return code < dict_n && ((match[code >> 6] >> (code & 63)) & 1);
 }
 
 /* The first entry of the ascending dict that is not below v (strict: above v) */
@@ -595,7 +617,6 @@ sift_cf_dict(const SiftCfDict *c, uint64 *out)
 	uint32		k,
 				first,
 				last;
-	size_t		total;
 
 	if (c->bits > 32 || (c->dict_n == 0 && c->n > 0) || (c->bits < 32 && c->dict_n > (UINT64CONST(1) << c->bits)))
 		return SIFT_CF_UNSUPPORTED;
@@ -615,24 +636,10 @@ sift_cf_dict(const SiftCfDict *c, uint64 *out)
 		offsets_in_range(c->packed, c->bits, c->n, first, last - first, out);
 		return finish_live(out, c->live, c->n);
 	}
-	total = ((size_t) c->n * c->bits + 7) / 8;
 	{
 		uint32		done = sift_cf_simd_bitmap_hpack(c->packed, c->bits, c->n, c->match, c->dict_n - 1, out);
 
-		for (uint32 w = done / 64; w < words_of(c->n); w++)
-		{
-			uint64		u[BLOCK],
-						m = 0;
-			uint32		cnt = Min(BLOCK, c->n - w * BLOCK);
-			size_t		off = (size_t) w * c->bits * 8;
-
-			if (c->live != NULL && c->live[w] == 0)
-				continue;
-			unpack_block(c->packed + off, total - off, c->bits, cnt, u);
-			for (uint32 j = 0; j < cnt; j++)
-				m |= (uint64) code_matches(c->match, c->dict_n, u[j]) << j;
-			out[w] = m;
-		}
+		hpack_tail_test(c->packed, c->bits, c->n, done, c->live, c->match, c->dict_n - 1, NULL, 0, out);
 	}
 	return finish_live(out, c->live, c->n);
 }
@@ -746,6 +753,24 @@ vblock_bitmap_scalar(const uint8 *src, uint32 W, uint32 rows, const uint64 *bm, 
 	}
 }
 
+static inline bool
+vblock_begin(const uint8 *words, uint32 bits, uint32 n, const uint64 *live, uint32 blk, uint64 *out,
+			 uint32 *cnt_out, uint32 *rows_out, const uint8 **bsrc_out, uint64 **bout_out)
+{
+	if (!vblock_is_live(live, blk, n))
+	{
+		SIFT_CFSTAT_ADD(SIFT_CFSTAT_BLOCKS_SKIPPED, 1);
+		return false;
+	}
+	SIFT_CFSTAT_ADD(SIFT_CFSTAT_BLOCKS_TOUCHED, 1);
+	SIFT_CFSTAT_ADD(SIFT_CFSTAT_BLOCKS_DECODED, 1);
+	*cnt_out = Min(VBLOCK, n - blk * VBLOCK);
+	*rows_out = (*cnt_out + 31) / 32;
+	*bsrc_out = words + (size_t) blk * VROWS * bits * 4;
+	*bout_out = out + blk * (VBLOCK / 64);
+	return true;
+}
+
 SiftCfResult
 sift_cf_for_vert(const SiftCfForVert *c, const SiftCfTest *t, uint64 *out)
 {
@@ -774,15 +799,7 @@ sift_cf_for_vert(const SiftCfForVert *c, const SiftCfTest *t, uint64 *out)
 	bm = set_bitmap(t, c->base, width_mask(c->bits), &c->range, &lim);
 	if (bm == NULL && (t->kind == SIFT_CFT_SET || t->kind == SIFT_CFT_NSET) && t->nset <= 16)
 	{
-		uint64		wmask = width_mask(c->bits);
-
-		for (uint32 i = 0; i < t->nset; i++)
-		{
-			uint64		off = (uint64) t->set[i] - (uint64) c->base;
-
-			if (off <= wmask)
-				vals[nvals++] = (uint32) off;
-		}
+		nvals = collect_set_offsets(t, c->base, c->bits, vals);
 		if (nvals == 0)
 			return t->kind == SIFT_CFT_SET ? SIFT_CF_FALSE : SIFT_CF_TRUE;
 	}
@@ -790,18 +807,12 @@ sift_cf_for_vert(const SiftCfForVert *c, const SiftCfTest *t, uint64 *out)
 	memset(out, 0, words_of(c->n) * sizeof(uint64));
 	for (uint32 blk = 0; blk * VBLOCK < c->n; blk++)
 	{
-		uint32		cnt = Min(VBLOCK, c->n - blk * VBLOCK);
-		uint32		rows = (cnt + 31) / 32;
-		const uint8 *bsrc = c->words + (size_t) blk * VROWS * c->bits * 4;
-		uint64	   *bout = out + blk * (VBLOCK / 64);
+		uint32		cnt, rows;
+		const uint8 *bsrc;
+		uint64	   *bout;
 
-		if (!vblock_is_live(c->live, blk, c->n))
-		{
-			SIFT_CFSTAT_ADD(SIFT_CFSTAT_BLOCKS_SKIPPED, 1);
+		if (!vblock_begin(c->words, c->bits, c->n, c->live, blk, out, &cnt, &rows, &bsrc, &bout))
 			continue;
-		}
-		SIFT_CFSTAT_ADD(SIFT_CFSTAT_BLOCKS_TOUCHED, 1);
-		SIFT_CFSTAT_ADD(SIFT_CFSTAT_BLOCKS_DECODED, 1);
 		if (is_range(t))
 		{
 			cf_unpack_rows(bsrc, c->bits, rows, tmp);
@@ -855,27 +866,8 @@ sift_cf_dict_vert(const SiftCfDictVert *c, uint64 *out)
 	if (last - first + 1 == k)
 		return sift_cf_for_vert(&(SiftCfForVert) {.base = 0,.bits = c->bits,.n = c->n,.words = c->words,.live = c->live},
 								&(SiftCfTest) {.kind = SIFT_CFT_RANGE,.lo = first,.hi = last}, out);
-	SIFT_CFSTAT_ADD(SIFT_CFSTAT_PACKED_PASSES, 1);
-	memset(out, 0, words_of(c->n) * sizeof(uint64));
-	for (uint32 blk = 0; blk * VBLOCK < c->n; blk++)
-	{
-		uint32		cnt = Min(VBLOCK, c->n - blk * VBLOCK);
-		uint32		rows = (cnt + 31) / 32;
-		const uint8 *bsrc = c->words + (size_t) blk * VROWS * c->bits * 4;
-		uint64	   *bout = out + blk * (VBLOCK / 64);
-
-		if (!vblock_is_live(c->live, blk, c->n))
-		{
-			SIFT_CFSTAT_ADD(SIFT_CFSTAT_BLOCKS_SKIPPED, 1);
-			continue;
-		}
-		SIFT_CFSTAT_ADD(SIFT_CFSTAT_BLOCKS_TOUCHED, 1);
-		SIFT_CFSTAT_ADD(SIFT_CFSTAT_BLOCKS_DECODED, 1);
-		SIFT_CFSTAT_ADD(SIFT_CFSTAT_SIMD_VERT_BM, 1);
-		if (!sift_cf_simd_vblock_bitmap(bsrc, c->bits, rows, c->match, c->dict_n - 1, bout))
-			vblock_bitmap_scalar(bsrc, c->bits, rows, c->match, c->dict_n - 1, bout);
-	}
-	return finish_live(out, c->live, c->n);
+	return sift_cf_for_vert(&(SiftCfForVert) {.base = 0,.bits = c->bits,.n = c->n,.words = c->words,.live = c->live},
+							&(SiftCfTest) {.kind = SIFT_CFT_MEMBER,.member = c->match,.nmember = c->dict_n}, out);
 }
 
 /* The vertical delta: block b holds the values from 1024 * b on, the first of which is kept (the checkpoints), and each one is the one before it plus step plus its stored difference */

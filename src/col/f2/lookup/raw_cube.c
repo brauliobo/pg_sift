@@ -12,26 +12,16 @@
 #include "col/f2/lookup/raw_cube.h"
 #include "col/f2/preagg/image.h"
 #include "col/f2/preagg/measure.h"
+#include "col/f2/preagg/merge.h"
 #include "col/f2/preagg/stats_test.h"
 #include "col/f2/preagg/v2_compact.h"
 #include "col/f2/preagg/v2_compat.h"
 #include "col/f2/preagg/v2_int.h"
 #include "col/f2/preagg/v2_soa.h"
+#include "core/memtrack.h"
 #include "core/sift.h"
 #include "core/span.h"
-
-typedef struct RawDictKey
-{
-	const char *p;
-	uint32		len;
-	uint32		hash;
-} RawDictKey;
-
-typedef struct RawDictEntry
-{
-	RawDictKey	key;
-	uint32		code;
-} RawDictEntry;
+#include "core/steps.h"
 
 typedef struct RawCubeMap
 {
@@ -60,42 +50,43 @@ struct SiftLookupRawCubeBuild
 };
 
 static uint32
-raw_dkey_hash(const void *key, Size size)
+lookup_dkey_hash(const void *key, Size size)
 {
-	return ((const RawDictKey *) key)->hash;
+	return ((const SiftLookupDictKey *) key)->hash;
 }
 
 static int
-raw_dkey_cmp(const void *left, const void *right, Size size)
+lookup_dkey_cmp(const void *left, const void *right, Size size)
 {
-	const RawDictKey *a = (const RawDictKey *) left;
-	const RawDictKey *b = (const RawDictKey *) right;
+	const SiftLookupDictKey *a = (const SiftLookupDictKey *) left;
+	const SiftLookupDictKey *b = (const SiftLookupDictKey *) right;
 
 	if (a->len != b->len)
 		return a->len < b->len ? -1 : 1;
 	return a->len == 0 ? 0 : memcmp(a->p, b->p, a->len);
 }
 
-static HTAB *
-raw_dict_create(MemoryContext cx)
+HTAB *
+sift_lookup_dict_create(MemoryContext cx, const char *name)
 {
 	HASHCTL		ctl = {
-		.keysize = sizeof(RawDictKey),
-		.entrysize = sizeof(RawDictEntry),
+		.keysize = sizeof(SiftLookupDictKey),
+		.entrysize = sizeof(SiftLookupDictEntry),
 		.hcxt = cx,
-		.hash = raw_dkey_hash,
-		.match = raw_dkey_cmp
+		.hash = lookup_dkey_hash,
+		.match = lookup_dkey_cmp
 	};
 
-	return hash_create("sift raw cube dict", 128, &ctl, HASH_ELEM | HASH_CONTEXT | HASH_FUNCTION | HASH_COMPARE);
+	return hash_create(name, 128, &ctl, HASH_ELEM | HASH_CONTEXT | HASH_FUNCTION | HASH_COMPARE);
 }
 
-static bool
-raw_dict_intern(SiftLookupRawCubeBuild *rc, int i, const char *p, uint32 len, uint32 *code_out)
+bool
+sift_lookup_dict_intern(HTAB *ht, SiftPartBuf *entries, uint64 *dict_bytes,
+						MemoryContext cx, const char *p, uint32 len,
+						uint32 hash, uint32 *code_out)
 {
-	uint32		h = sift_derived_str_hash(p, len);
-	RawDictKey	dkey = {.p = p, .len = len, .hash = h};
-	RawDictEntry *d = hash_search(rc->dict[i], &dkey, HASH_FIND, NULL);
+	SiftLookupDictKey dkey = {.p = p, .len = len, .hash = hash};
+	SiftLookupDictEntry *d = hash_search(ht, &dkey, HASH_FIND, NULL);
 
 	if (d == NULL)
 	{
@@ -103,24 +94,33 @@ raw_dict_intern(SiftLookupRawCubeBuild *rc, int i, const char *p, uint32 len, ui
 		MemoryContext old;
 		char	   *copy;
 
-		if (rc->dict_bytes[i] + bytes > DERIVED_DICT_BYTES)
-		{
-			rc->skip = true;
+		if (*dict_bytes + bytes > DERIVED_DICT_BYTES)
 			return false;
-		}
-		d = hash_search(rc->dict[i], &dkey, HASH_ENTER, NULL);
-		d->code = hash_get_num_entries(rc->dict[i]) - 1;
-		rc->dict_bytes[i] += bytes;
-		old = MemoryContextSwitchTo(rc->cx);
+		d = hash_search(ht, &dkey, HASH_ENTER, NULL);
+		d->code = hash_get_num_entries(ht) - 1;
+		*dict_bytes += bytes;
+		old = MemoryContextSwitchTo(cx);
 		copy = palloc(len + 1);
 		if (len > 0)
 			memcpy(copy, p, len);
 		copy[len] = '\0';
 		d->key.p = copy;
-		sift_part_buf_append(&rc->dict_entries[i], &d, sizeof(d));
+		sift_part_buf_append(entries, &d, sizeof(d));
 		MemoryContextSwitchTo(old);
 	}
 	*code_out = d->code;
+	return true;
+}
+
+static bool
+raw_dict_intern(SiftLookupRawCubeBuild *rc, int i, const char *p, uint32 len, uint32 *code_out)
+{
+	if (!sift_lookup_dict_intern(rc->dict[i], &rc->dict_entries[i], &rc->dict_bytes[i],
+								 rc->cx, p, len, sift_derived_str_hash(p, len), code_out))
+	{
+		rc->skip = true;
+		return false;
+	}
 	return true;
 }
 
@@ -222,7 +222,7 @@ sift_lookup_raw_begin(MemoryContext cx, const SiftPreaggPlan *out_plan,
 	old = MemoryContextSwitchTo(cx);
 	rc = palloc0(sizeof(*rc));
 	rc->cx = cx;
-	rc->gcx = AllocSetContextCreate(cx, "sift raw cube granule", ALLOCSET_DEFAULT_SIZES);
+	rc->gcx = sift_mem_allocset_create(cx, "sift raw cube granule");
 	rc->h = *h;
 	rc->out_plan = *out_plan;
 	rc->base_ncols = out_plan->ncols;
@@ -231,16 +231,23 @@ sift_lookup_raw_begin(MemoryContext cx, const SiftPreaggPlan *out_plan,
 	rc->raw_plan.ncols = out_plan->ncols + n_raw;
 	for (int k = 0; k < out_plan->ncubes; k++)
 		(void) build_cube_map(&out_plan->cube[k], h, out_plan->ncols, &rc->raw_plan.cube[k], &rc->map[k]);
-	for (int i = 0; i < n_raw; i++)
-		rc->dict[i] = raw_dict_create(cx);
+	{
+		SIFT_FIXED_WALK(raw_w, (uint64) n_raw);
+
+		for (int i = 0; i < n_raw; i++)
+		{
+			SIFT_WALK_STEP(raw_w);
+			rc->dict[i] = sift_lookup_dict_create(cx, "sift raw cube dict");
+		}
+	}
 	rc->budget = (SiftPreaggBudget) {.slack = SIFT_PAG_BUDGET_SLACK, .cap = cap};
 	rc->pa = sift_preagg_v2_begin(&rc->raw_plan, ng, &rc->budget);
 	MemoryContextSwitchTo(old);
 	return rc;
 }
 
-static bool
-raw_elem_str(const SiftColIn *c, const SiftDictEnc *dict, uint32 e, const char **p, uint32 *len)
+bool
+sift_lookup_elem_str(const SiftColIn *c, const SiftDictEnc *dict, uint32 e, const char **p, uint32 *len)
 {
 	if ((c->isnull && c->isnull[e]) || (c->tag && c->tag[e] == SIFT_COLTAG_JNULL))
 	{
@@ -291,18 +298,25 @@ sift_lookup_raw_add(SiftLookupRawCubeBuild *rc, uint32 g,
 	memcpy(all, cols, rc->base_ncols * sizeof(*all));
 	if (dicts != NULL)
 		memcpy(adict, dicts, rc->base_ncols * sizeof(*adict));
-	for (int i = 0; i < rc->n_raw; i++)
 	{
-		int			rleaf = rc->h.raw_key_leaf[i];
-		uint32	   *code = palloc0_array(uint32, Max(n, 1));
-		bool	   *null = palloc_array(bool, Max(n, 1));
+		SIFT_FIXED_WALK(raw_w, (uint64) rc->n_raw);
 
-		for (uint32 e = 0; e < n; e++)
+		for (int i = 0; i < rc->n_raw; i++)
 		{
-			const char *p = NULL;
-			uint32		plen = 0;
+			int			rleaf = rc->h.raw_key_leaf[i];
+			uint32	   *code = palloc0_array(uint32, Max(n, 1));
+			bool	   *null = palloc_array(bool, Max(n, 1));
+			SIFT_DISJOINT_WALK(elem_w, (uint64) n);
 
-			if (!raw_elem_str(&cols[rleaf], dicts ? dicts[rleaf] : NULL, e, &p, &plen))
+			SIFT_WALK_STEP(raw_w);
+			for (uint32 e = 0; e < n; e++)
+			{
+				const char *p = NULL;
+				uint32		plen = 0;
+
+				SIFT_WALK_STEP(elem_w);
+
+			if (!sift_lookup_elem_str(&cols[rleaf], dicts ? dicts[rleaf] : NULL, e, &p, &plen))
 				null[e] = true;
 			else
 			{
@@ -321,10 +335,13 @@ sift_lookup_raw_add(SiftLookupRawCubeBuild *rc, uint32 g,
 			.dcode = code, .isnull = null
 		};
 	}
+	}
 	if (ok && rc->h.bypass_leaf >= 0)
 	{
 		const SiftColIn *flag = &cols[rc->h.bypass_leaf];
+		/* check-memory: allow bounded to one granule */
 		bool	   *bnull = palloc_array(bool, Max(nrows, 1));
+		/* check-memory: allow bounded to one granule */
 		int64	   *bval = palloc0_array(int64, Max(nrows, 1));
 
 		for (int row = 0; row < nrows; row++)
@@ -403,10 +420,10 @@ sift_lookup_raw_copy_granule(SiftLookupRawCubeBuild *rc, const SiftDerivedListPa
 }
 
 static int
-raw_dict_cmp(const void *a, const void *b)
+lookup_dict_cmp(const void *a, const void *b)
 {
-	const RawDictEntry *x = *(RawDictEntry *const *) a;
-	const RawDictEntry *y = *(RawDictEntry *const *) b;
+	const SiftLookupDictEntry *x = *(SiftLookupDictEntry *const *) a;
+	const SiftLookupDictEntry *y = *(SiftLookupDictEntry *const *) b;
 	uint32		mlen = Min(x->key.len, y->key.len);
 	int			cmp = mlen ? memcmp(x->key.p, y->key.p, mlen) : 0;
 
@@ -415,16 +432,16 @@ raw_dict_cmp(const void *a, const void *b)
 	return (x->key.len > y->key.len) - (x->key.len < y->key.len);
 }
 
-static uint32 *
-raw_put_dict(SiftPartBuf *dict, SiftPartBuf *out)
+uint32 *
+sift_lookup_dict_write(SiftPartBuf *dict, SiftPartBuf *out)
 {
-	uint32		n = dict->len / sizeof(RawDictEntry *);
-	RawDictEntry **entries = (RawDictEntry **) dict->data;
+	uint32		n = dict->len / sizeof(SiftLookupDictEntry *);
+	SiftLookupDictEntry **entries = (SiftLookupDictEntry **) dict->data;
 	uint32	   *rank = palloc_array(uint32, Max(n, 1));
 	uint32		off = 0;
 
 	if (n > 1)
-		qsort(entries, n, sizeof(*entries), raw_dict_cmp);
+		qsort(entries, n, sizeof(*entries), lookup_dict_cmp);
 	sift_part_buf_append(out, &n, sizeof(n));
 	sift_part_buf_append(out, &off, sizeof(off));
 	for (uint32 i = 0; i < n; i++)
@@ -513,12 +530,17 @@ sift_lookup_raw_finish(SiftLookupRawCubeBuild *rc, uint32 ng,
 	hdr.ncubes = (uint16) rc->raw_plan.ncubes;
 	hdr.n_raw = (uint16) rc->n_raw;
 	sift_part_buf_append(&out, &hdr, sizeof(hdr));
-	for (int i = 0; i < rc->n_raw; i++)
 	{
-		sift_part_buf_pad8(&out);
-		hdr.dict_off[i] = (uint32) out.len;
-		rank[i] = raw_put_dict(&rc->dict_entries[i], &out);
-		hdr.dict_len[i] = (uint32) (out.len - hdr.dict_off[i]);
+		SIFT_FIXED_WALK(raw_w, (uint64) rc->n_raw);
+
+		for (int i = 0; i < rc->n_raw; i++)
+		{
+			SIFT_WALK_STEP(raw_w);
+			sift_part_buf_pad8(&out);
+			hdr.dict_off[i] = (uint32) out.len;
+			rank[i] = sift_lookup_dict_write(&rc->dict_entries[i], &out);
+			hdr.dict_len[i] = (uint32) (out.len - hdr.dict_off[i]);
+		}
 	}
 	raw_virtualize(rc, ng, rank);
 	for (int i = 0; i < rc->n_raw; i++)
@@ -541,8 +563,8 @@ sift_lookup_raw_finish(SiftLookupRawCubeBuild *rc, uint32 ng,
 	return out.data;
 }
 
-static bool
-raw_dict_decode(char *data, uint32 len, int out_idx, SiftPartDict *dict)
+bool
+sift_lookup_dict_decode(char *data, uint32 len, int out_idx, bool check_sorted, SiftPartDict *dict)
 {
 	uint32		n;
 	uint64		head;
@@ -559,9 +581,25 @@ raw_dict_decode(char *data, uint32 len, int out_idx, SiftPartDict *dict)
 	str = data + head;
 	if (off[0] != 0 || off[n] != len - head)
 		return false;
-	for (uint32 i = 0; i < n; i++)
-		if (off[i + 1] < off[i] || off[i + 1] > off[n])
-			return false;
+	{
+		SIFT_LINEAR_WALK(dict_w, (uint64) n);
+
+		for (uint32 i = 0; i < n; i++)
+		{
+			SIFT_WALK_STEP(dict_w);
+			if (off[i + 1] < off[i] || off[i + 1] > off[n])
+				return false;
+			if (check_sorted && i > 0)
+			{
+				uint32		a = off[i] - off[i - 1],
+							b = off[i + 1] - off[i];
+				int			cmp = memcmp(str + off[i - 1], str + off[i], Min(a, b));
+
+				if (cmp > 0 || (cmp == 0 && a >= b))
+					return false;
+			}
+		}
+	}
 	*dict = (SiftPartDict) {
 		.col = SIFT_DERIVED_LEAF(out_idx), .kind = SIFT_DICT_KIND_STR,
 		.n = n, .off = off, .bytes = str
@@ -587,13 +625,18 @@ sift_lookup_raw_decode(const void *sec, uint64 len, int ncols,
 		!sift_range_within(h->preagg_off, h->preagg_len, len) ||
 		(uint64) h->preagg_off + h->preagg_len != len)
 		return "the lookup raw cube embedded pre-aggregate lies outside the section";
-	for (int i = 0; i < h->n_raw; i++)
 	{
-		if (h->dict_off[i] < end || h->dict_off[i] % sizeof(uint32) != 0 ||
-			!sift_range_within(h->dict_off[i], h->dict_len[i], h->preagg_off) ||
-			!raw_dict_decode((char *) data + h->dict_off[i], h->dict_len[i], i, &dict[i]))
-			return "a lookup raw cube dictionary is invalid";
-		end = (uint64) h->dict_off[i] + h->dict_len[i];
+		SIFT_FIXED_WALK(raw_w, (uint64) h->n_raw);
+
+		for (int i = 0; i < h->n_raw; i++)
+		{
+			SIFT_WALK_STEP(raw_w);
+			if (h->dict_off[i] < end || h->dict_off[i] % sizeof(uint32) != 0 ||
+				!sift_range_within(h->dict_off[i], h->dict_len[i], h->preagg_off) ||
+				!sift_lookup_dict_decode((char *) data + h->dict_off[i], h->dict_len[i], i, false, &dict[i]))
+				return "a lookup raw cube dictionary is invalid";
+			end = (uint64) h->dict_off[i] + h->dict_len[i];
+		}
 	}
 	return NULL;
 }
@@ -629,33 +672,11 @@ sift_lookup_raw_open(Relation rel, const SiftPart *part, MemoryContext cx)
 }
 
 static bool
-merge_bins_raw(SiftPreaggBins *dst, const SiftPreaggBins *src)
-{
-	for (int i = 0; i < SIFT_PAG_NBINS; i++)
-	{
-		if (PG_UINT32_MAX - dst->n[i] < src->n[i])
-			return false;
-		dst->n[i] += src->n[i];
-	}
-	return true;
-}
-
-static bool
 merge_cell_raw(const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *out, const SiftPreaggGroupHdr *in)
 {
 	if (cd->flags & SIFT_PCUBE_PER_FACT)
 		return false;
-	if (PG_UINT64_MAX - out->row_count < in->row_count)
-		return false;
-	out->row_count += in->row_count;
-	for (int m = 0; m < cd->nmeasures; m++)
-		if (!sift_preagg_measure_merge((SiftPreaggMeasure *) sift_pag_measure(cd, out, m),
-									   sift_pag_measure(cd, in, m),
-									   cd->meas_kind[m] == SIFT_PMEAS_F4))
-			return false;
-	if (cd->bin_meas && !merge_bins_raw((SiftPreaggBins *) sift_pag_bins(cd, out), sift_pag_bins(cd, in)))
-		return false;
-	return true;
+	return sift_preagg_cell_merge(cd, out, in);
 }
 
 typedef struct RemapGroupKey
@@ -669,6 +690,13 @@ typedef struct RemapGroupEnt
 	RemapGroupKey key;
 	uint32		cell_idx;
 } RemapGroupEnt;
+
+static void
+sort_raw_cells(char *cells, uint32 nc, uint32 csize)
+{
+	if (nc > 1)
+		qsort(cells, nc, csize, raw_cell_cmp);
+}
 
 bool
 sift_lookup_raw_remap_granule(SiftPreaggBuild *out_pa,
@@ -702,14 +730,18 @@ sift_lookup_raw_remap_granule(SiftPreaggBuild *out_pa,
 	if (dst_raw != NULL && !sift_lookup_raw_copy_granule(dst_raw, src, g, slot, gd))
 		return false;
 
-	scratch = AllocSetContextCreate(CurrentMemoryContext, "sift raw remap scratch", ALLOCSET_DEFAULT_SIZES);
+	scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift raw remap scratch");
 	old = MemoryContextSwitchTo(scratch);
 	out_cells = palloc0_array(char *, ncubes);
 	out_ncells = palloc0_array(uint32, ncubes);
 	out_flags = palloc0_array(uint8, ncubes);
 
-	for (int k = 0; k < ncubes && ok; k++)
 	{
+		SIFT_FIXED_WALK(cubes, ncubes);
+
+		for (int k = 0; k < ncubes && ok; k++)
+		{
+			SIFT_WALK_STEP(cubes);
 		const SiftPreaggCubeDesc *out_cd = &out_pa->plan.cube[k];
 		const SiftPreaggCubeDesc *raw_cd = &rpa->cube[k];
 		const uint32 *dir = (const uint32 *) (rcp->pa_sec + raw_cd->gran_dir_off);
@@ -910,10 +942,11 @@ sift_lookup_raw_remap_granule(SiftPreaggBuild *out_pa,
 				}
 			}
 		}
-		if (ok && nc > 1)
-			qsort(cells, nc, csize, raw_cell_cmp);
+		if (ok)
+			sort_raw_cells(cells, nc, csize);
 		out_cells[k] = cells;
 		out_ncells[k] = nc;
+		}
 	}
 
 	if (ok)

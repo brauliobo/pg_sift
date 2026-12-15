@@ -230,7 +230,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `70bd9e4eb415690a968ffcfcf960bb8d6c84122d78ba61b7d2d73b97f5f23091`.
+Schema 1, `b9e833f8fa1cefc5c28b1ab214642beccf3b91907fcbc389d442c2bf8518b5f5`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -574,7 +574,7 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `scope.pair.ckpt_v2` | `mpost_refresh_merge.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/mpost_read.c@sift_mpost_refresh_merge` | `scope_pair/ckpt_v2` |
 | `scope.pair.ckpt_v2` | `spm_iter_close.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@iter_free_cb` | `scope_pair/ckpt_v2` |
 | `scope.pair.ckpt_v2` | `pck2_fetch_block_bytes.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@pck2_fetch_block_bytes` | `scope_pair/ckpt_v2` |
-| `scope.pair.ckpt_v2` | `pck2_find_block.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@pck2_find_block` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `pck2_find_block.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@sift_pck2_find_block` | `scope_pair/ckpt_v2` |
 | `scope.pair.ckpt_v2` | `pck2_iter_close.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@pck2_iter_close` | `scope_pair/ckpt_v2` |
 | `scope.pair.ckpt_v2` | `pck2_iter_next.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@pck2_iter_next` | `scope_pair/ckpt_v2` |
 | `scope.pair.ckpt_v2` | `pck2_probe_close.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@pck2_probe_close` | `scope_pair/ckpt_v2` |
@@ -592,7 +592,7 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `scope.pair.ckpt_v2` | `pck2_write_iter.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@sift_pck2_write_iter` | `scope_pair/ckpt_v2` |
 | `scope.pair.ckpt_v2` | `spm_iter_open.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@sift_spm_iter_open` | `scope_pair/ckpt_v2` |
 | `scope.pair.ckpt_v2` | `spm_iter_next.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@spm_iter_next` | `scope_pair/ckpt_v2` |
-| `scope.pair.ckpt_v2` | `stage_flush.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@stage_flush` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `stage_flush.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@sift_pck2_stage_flush` | `scope_pair/ckpt_v2` |
 | `scope.pair.ckpt_v2` | `granules_hit.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/refresh.c@granules_hit` | `scope_pair/ckpt_v2` |
 | `scope.pair.ckpt_v2` | `mpost_hit_cb.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/refresh.c@mpost_hit_cb` | `scope_pair/ckpt_v2` |
 | `scope.pair.ckpt_v2` | `ckpt_diff_cb.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/refresh.c@ckpt_diff_cb` | `scope_pair/ckpt_v2` |

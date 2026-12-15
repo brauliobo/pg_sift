@@ -337,7 +337,7 @@
 	X(scope_pair_ckpt_v2_mpost_refresh_merge_visits, scope_pair_ckpt_v2, count, observed, sum, visit, "mpost_refresh_merge.visits", NULL, "report", "col/f2/cube/mpost_read.c@sift_mpost_refresh_merge", "") \
 	X(scope_pair_ckpt_v2_spm_iter_close_visits, scope_pair_ckpt_v2, count, observed, sum, visit, "spm_iter_close.visits", NULL, "report", "col/f2/cube/pair_ckpt.c@iter_free_cb", "") \
 	X(scope_pair_ckpt_v2_pck2_fetch_block_bytes_visits, scope_pair_ckpt_v2, count, observed, sum, visit, "pck2_fetch_block_bytes.visits", NULL, "report", "col/f2/cube/pair_ckpt.c@pck2_fetch_block_bytes", "") \
-	X(scope_pair_ckpt_v2_pck2_find_block_visits, scope_pair_ckpt_v2, count, observed, sum, visit, "pck2_find_block.visits", NULL, "report", "col/f2/cube/pair_ckpt.c@pck2_find_block", "") \
+	X(scope_pair_ckpt_v2_pck2_find_block_visits, scope_pair_ckpt_v2, count, observed, sum, visit, "pck2_find_block.visits", NULL, "report", "col/f2/cube/pair_ckpt.c@sift_pck2_find_block", "") \
 	X(scope_pair_ckpt_v2_pck2_iter_close_visits, scope_pair_ckpt_v2, count, observed, sum, visit, "pck2_iter_close.visits", NULL, "report", "col/f2/cube/pair_ckpt.c@pck2_iter_close", "") \
 	X(scope_pair_ckpt_v2_pck2_iter_next_visits, scope_pair_ckpt_v2, count, observed, sum, visit, "pck2_iter_next.visits", NULL, "report", "col/f2/cube/pair_ckpt.c@pck2_iter_next", "") \
 	X(scope_pair_ckpt_v2_pck2_probe_close_visits, scope_pair_ckpt_v2, count, observed, sum, visit, "pck2_probe_close.visits", NULL, "report", "col/f2/cube/pair_ckpt.c@pck2_probe_close", "") \
@@ -355,7 +355,7 @@
 	X(scope_pair_ckpt_v2_pck2_write_iter_visits, scope_pair_ckpt_v2, count, observed, sum, visit, "pck2_write_iter.visits", NULL, "report", "col/f2/cube/pair_ckpt.c@sift_pck2_write_iter", "") \
 	X(scope_pair_ckpt_v2_spm_iter_open_visits, scope_pair_ckpt_v2, count, observed, sum, visit, "spm_iter_open.visits", NULL, "report", "col/f2/cube/pair_ckpt.c@sift_spm_iter_open", "") \
 	X(scope_pair_ckpt_v2_spm_iter_next_visits, scope_pair_ckpt_v2, count, observed, sum, visit, "spm_iter_next.visits", NULL, "report", "col/f2/cube/pair_ckpt.c@spm_iter_next", "") \
-	X(scope_pair_ckpt_v2_stage_flush_visits, scope_pair_ckpt_v2, count, observed, sum, visit, "stage_flush.visits", NULL, "report", "col/f2/cube/pair_ckpt.c@stage_flush", "") \
+	X(scope_pair_ckpt_v2_stage_flush_visits, scope_pair_ckpt_v2, count, observed, sum, visit, "stage_flush.visits", NULL, "report", "col/f2/cube/pair_ckpt.c@sift_pck2_stage_flush", "") \
 	X(scope_pair_ckpt_v2_granules_hit_visits, scope_pair_ckpt_v2, count, observed, sum, visit, "granules_hit.visits", NULL, "report", "col/f2/cube/refresh.c@granules_hit", "") \
 	X(scope_pair_ckpt_v2_mpost_hit_cb_visits, scope_pair_ckpt_v2, count, observed, sum, visit, "mpost_hit_cb.visits", NULL, "report", "col/f2/cube/refresh.c@mpost_hit_cb", "") \
 	X(scope_pair_ckpt_v2_ckpt_diff_cb_visits, scope_pair_ckpt_v2, count, observed, sum, visit, "ckpt_diff_cb.visits", NULL, "report", "col/f2/scope/refresh.c@ckpt_diff_cb", "") \

@@ -30,7 +30,6 @@ extern void sift_progress_build_pages(uint32 pages);
 extern void sift_progress_build_unit(void);
 extern bool sift_progress_in_build(void);
 extern void sift_progress_build_rows(uint32 rows);
-#define SIFT_DREBUILD_NONE         0U
 #define SIFT_DREBUILD_NEW_PART     (1U << 0)
 #define SIFT_DREBUILD_DV           (1U << 1)
 #define SIFT_DREBUILD_UNSETTLED_DV (1U << 2)
@@ -40,7 +39,6 @@ extern void sift_progress_build_rows(uint32 rows);
 #define SIFT_DREBUILD_DICT_OR_META (1U << 6)
 #define SIFT_DREBUILD_FULL_PART    (1U << 7)
 
-#define SIFT_DDEFER_NONE            0U
 #define SIFT_DDEFER_BUDGET          (1U << 0)
 #define SIFT_DDEFER_LOCK_WAITER     (1U << 1)
 #define SIFT_DDEFER_CURSOR          (1U << 2)

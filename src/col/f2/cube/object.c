@@ -174,7 +174,8 @@ static bool topk_unpack(SiftScopeMeta *m, bool lz4)
 		raw_len > (uint64) m->hdr.nkeys * m->ntopk_rings * SIFT_SCOPE_TOPK_CAP * sizeof(SiftScopeTopKEntryWide))
 		return false;
 	sift_colz_require(SIFT_CC_ALG_LZ4, "scope topk");
-	raw = palloc(raw_len); /* MEM[MEM-SCOPE-08]: LZ4 ring section unpacked whole in lazy rings cx (nkeys*rings*depth*12 B) */
+	/* MEM[MEM-SCOPE-08]: LZ4 ring section unpacked whole in lazy rings cx (nkeys*rings*depth*12 B) */
+	raw = palloc((Size) raw_len);
 	ok = sift_colz_decompress(SIFT_CC_ALG_LZ4, sift_scope_bytes_view(&m->topk, sizeof(raw_len), clen, &owned), clen, raw, raw_len);
 	if (owned != NULL)
 		pfree(owned);

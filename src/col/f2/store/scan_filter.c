@@ -12,6 +12,7 @@
 #include "col/f2/key_sig.h"
 #include "col/f2/marks.h"
 #include "col/f2/part/pin_scan.h"
+#include "col/f2/scan/int.h"
 #include "col/f2/store/scan_int.h"
 #include "col/shred/dyn.h"
 #include "core/page.h"
@@ -132,37 +133,7 @@ store_gf_eval(void *ctx, uint32 g, int slot, uint32 nrows, uint64 *active, uint3
 	bool		has_recheck = false;
 	SiftCfiltResult res = sift_granule_filter_compressed_live_ex(&gf->gb->view, &r->cf[slot], active, mask, recheck, &has_recheck);
 
-	if (res == SIFT_CFILT_UNSUPPORTED)
-		return false;
-	if (res == SIFT_CFILT_ALL_FALSE)
-	{
-		memset(active, 0, sizeof(uint64) * SIFT_CFILT_WORDS);
-		*nactive = 0;
-		r->decided[slot] = true;
-	}
-	else if (res == SIFT_CFILT_BITS)
-	{
-		if (has_recheck)
-		{
-			uint64		any_rc = 0;
-			uint32		nw = (nrows + 63) / 64;
-
-			for (uint32 w = 0; w < nw; w++)
-				mask[w] |= recheck[w];
-			*nactive = sift_aggk->mask_and_gran(active, active, mask, (uint16) nrows);
-			for (uint32 w = 0; w < nw; w++)
-				any_rc |= active[w] & recheck[w];
-			r->decided[slot] = (*nactive == 0 || any_rc == 0);
-		}
-		else
-		{
-			*nactive = sift_aggk->mask_and_gran(active, active, mask, (uint16) nrows);
-			r->decided[slot] = true;
-		}
-	}
-	else
-		r->decided[slot] = true;
-	return true;
+	return sift_f2_cfilt_apply_res(res, mask, recheck, has_recheck, nrows, active, nactive, &r->decided[slot]);
 }
 
 static double
@@ -550,20 +521,7 @@ sift_store_pred_likely_selective(const SiftStorePart *p)
 int
 sift_store_extract_sparse_rows(const uint64 *mask, uint32 live, int n, uint16 *rows)
 {
-	int			m = 0;
-
-	if (live == 0 || live * 4 >= (uint32) n || live > SIFT_POINT_ROWS_MAX)
-		return 0;
-	for (int from = 0; from < n; from += SIFT_VEC_LEN)
-	{
-		uint16		k = sift_aggk->mask_to_sel16(rows + m, mask + from / 64, (uint16) Min(SIFT_VEC_LEN, n - from));
-
-		if (from > 0)
-			for (uint16 i = 0; i < k; i++)
-				rows[m + i] += (uint16) from;
-		m += k;
-	}
-	return m;
+	return sift_f2_scan_active_rows(mask, live, n, rows);
 }
 
 bool

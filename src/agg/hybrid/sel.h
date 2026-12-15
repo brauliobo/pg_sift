@@ -43,6 +43,5 @@ extern void sift_granule_sel_compose(SiftGranuleSel *out, uint32 nrows,
 									 bool snapshot_exact, bool derived_ok,
 									 uint64 *out_live);
 
-extern const char *sift_granule_sel_kind_name(SiftGranuleSelKind kind);
 
 #endif							/* SIFT_AGG_HYBRID_SEL_H */

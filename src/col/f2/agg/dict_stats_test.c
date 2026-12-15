@@ -10,6 +10,7 @@
 #include "funcapi.h"
 
 #include "col/dict_stats.h"
+#include "col/f2/preagg/stats_test.h"
 #include "core/sift.h"
 
 SiftExecDictStats sift_exec_dict_stats;
@@ -20,22 +21,18 @@ Datum
 sift_test_exec_dict_stats(PG_FUNCTION_ARGS)
 {
 	const SiftExecDictStats snap = sift_exec_dict_stats;
-	Datum		vals[6] = {
-		Int64GetDatum((int64) snap.code_u32_decodes),
-		Int64GetDatum((int64) snap.code_i64_temps),
-		Int64GetDatum((int64) snap.str_view_allocs),
-		Int64GetDatum((int64) snap.group_batches),
-		Int64GetDatum((int64) snap.dist_batches),
-		Int64GetDatum((int64) snap.shared_batches)
+	const int64 vals[6] = {
+		(int64) snap.code_u32_decodes,
+		(int64) snap.code_i64_temps,
+		(int64) snap.str_view_allocs,
+		(int64) snap.group_batches,
+		(int64) snap.dist_batches,
+		(int64) snap.shared_batches
 	};
-	bool		isnull[6] = {false};
-	TupleDesc	tupdesc;
 
 	if (PG_GETARG_BOOL(0))
 		memset(&sift_exec_dict_stats, 0, sizeof(sift_exec_dict_stats));
-	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &tupdesc) == TYPEFUNC_COMPOSITE,
-				   "return type must be a row type");
-	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(tupdesc, vals, isnull)));
+	return sift_test_return_i64_row(fcinfo, vals, 6);
 }
 
 #endif							/* SIFT_TESTING */

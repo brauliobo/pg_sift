@@ -6,6 +6,9 @@
 #define SIFT_COL_CUBE_PAIR_CKPT_H
 
 #include "col/f2/cube/meta.h"
+#include "col/f2/cube/int.h"
+#include "core/memtrack.h"
+#include "core/steps.h"
 
 typedef struct SiftPairRun
 {
@@ -58,5 +61,107 @@ extern void sift_pck2_collect_node_ents(const SiftScopeMeta *old, const SiftScop
 extern void sift_pair_iter_diff(SiftPairIter *old_it, SiftPairIter *new_it,
 								SiftPairDiffCb cb, void *cb_arg,
 								uint64 *old_pairs, uint64 *new_pairs);
+
+struct SiftScopePool;
+struct StringInfoData;
+
+typedef struct SiftPck2Stage
+{
+	int64		members[SIFT_PAIR_CKPT_V2_BLOCK];
+	uint32		run_off[SIFT_PAIR_CKPT_V2_BLOCK + 1];
+	uint16		nmembers;
+	bool		all_single;
+	bool		has_mult;
+	int64	   *keys;
+	uint64	   *mults;
+	uint32		nruns;
+	uint32		rcap;
+} SiftPck2Stage;
+
+extern bool sift_pck2_read_hdr(const SiftScopeSection *s, SiftPairCkptV2Hdr *h);
+extern bool sift_pck2_find_block(const SiftScopeSection *s, const SiftPairCkptV2Hdr *h, int64 member,
+								 uint64 *bidx_out, SiftPairBlockV2 *blk_out);
+extern void sift_pck2_stage_flush(SiftPck2Stage *st, struct SiftScopePool *pool, struct StringInfoData *buf,
+								  SiftPairBlockV2 **blocks, uint64 *nblocks, uint64 *bcap, bool *any_mult);
+extern void sift_pck2_write_assembled(SiftScopeWrite *out, uint64 nmembers, uint64 npairs, bool any_mult,
+									  const SiftPairBlockV2 *blocks, uint64 nblocks, struct SiftScopePool *pool);
+static inline void
+sift_pck2_walk_touched(const SiftScopePairMap *pm, const SiftScopeGranSource *src,
+					   uint32 lo, uint32 hi,
+					   void (*on_member) (const SiftScopePairMap *pm, int64 m, void *arg),
+					   bool (*on_fallback) (const SiftScopePairMap *pm, bool has_mm, int64 lo_m, int64 hi_m, void *arg),
+					   void *arg)
+{
+	SiftEntHome *runs = NULL;
+	MemoryContext gcx = NULL;
+
+	for (uint32 g = lo; g < hi; g++)
+	{
+		SiftScopeGranHead h = {0};
+
+		CHECK_FOR_INTERRUPTS();
+		src->head(src->arg, g, &h);
+		if (h.nrows == 0)
+			continue;
+		if (h.member.has_min_max && !sift_spm_range_hits(pm, h.member.min, h.member.max))
+			continue;
+		if (h.member.has_min_max && h.member.nnull == 0 && h.member.min == h.member.max)
+		{
+			on_member(pm, h.member.min, arg);
+			continue;
+		}
+		if (src->runs != NULL)
+		{
+			uint32		nr;
+
+			if (runs == NULL)
+				runs = palloc(sizeof(SiftEntHome) << SIFT_GRANULE_ROW_BITS);
+			nr = src->runs(src->arg, g, runs);
+			{
+				SIFT_DISJOINT_WALK(run_w, (uint64) nr);
+
+				for (uint32 i = 0; i < nr; i++)
+				{
+					SIFT_WALK_STEP(run_w);
+					on_member(pm, runs[i].entity_id, arg);
+				}
+			}
+		}
+		else if (src->rows != NULL)
+		{
+			SiftScopeRows rows = {0};
+			const SiftScopeDictMap *map = NULL;
+			MemoryContext prev_cx;
+			bool		have_prev = false;
+			int64		prev_m = 0;
+
+			if (gcx == NULL)
+				gcx = sift_mem_allocset_create(CurrentMemoryContext, "scope refresh touched");
+			prev_cx = MemoryContextSwitchTo(gcx);
+			src->rows(src->arg, g, &rows, &map);
+			MemoryContextSwitchTo(prev_cx);
+			for (uint32 r = 0; r < rows.n; r++)
+			{
+				int64		m;
+
+				if (rows.member_null != NULL && rows.member_null[r])
+					continue;
+				m = rows.member[r];
+				if (have_prev && m == prev_m)
+					continue;
+				have_prev = true;
+				prev_m = m;
+				on_member(pm, m, arg);
+			}
+			MemoryContextReset(gcx);
+		}
+		else if (!on_fallback(pm, h.member.has_min_max, h.member.min, h.member.max, arg))
+			break;
+	}
+	if (runs != NULL)
+		pfree(runs);
+	if (gcx != NULL)
+		MemoryContextDelete(gcx);
+}
 
 #endif							/* SIFT_COL_CUBE_PAIR_CKPT_H */

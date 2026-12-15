@@ -192,7 +192,6 @@ extern List *sift_agg_ext_exprs(const struct SiftAggExt *ext);
 extern const char *sift_agg_spec_serial_why(PlannerInfo *root, const SiftAggSpec *s);
 extern const char *sift_agg_spec_expr_serial_why(PlannerInfo *root, const SiftAggSpec *s);
 /* The spec has derivations or batch quals PostgreSQL evaluates: the text columns they read are given as strings, never as the codes of a dictionary */
-extern bool sift_agg_spec_pg_reads(const SiftAggSpec *s);
 /* The columns the derivations of the spec read, the room the scan's column array needs for them */
 extern int	sift_agg_spec_pg_inputs(const SiftAggSpec *s);
 

@@ -250,7 +250,6 @@ extern void sift_tier_obj_free(SiftTierObj *obj);
 
 /* The object name relative to the policy location: one directory per relation (scope_id), one object per part generation of one relfilenumber, which TRUNCATE, REINDEX and VACUUM FULL change */
 extern int	sift_tier_object_key_ver(char *out, size_t cap, uint64 scope_id, uint32 rel_number, uint32 part_id, uint64 part_gen, bool v2);
-extern int	sift_tier_object_key(char *out, size_t cap, uint64 scope_id, uint32 rel_number, uint32 part_id, uint64 part_gen);
 extern int	sift_tier_ref_key(char *out, size_t cap, uint64 scope_id, const SiftTierPartRef *ref);
 
 /* CRC32C and SHA-256 of the whole source, read in chunks */

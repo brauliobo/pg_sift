@@ -322,6 +322,39 @@ load_decode_payload(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftLa
 	return hit;
 }
 
+static void
+emit_deferred_batch(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftLazyGranule *lg,
+					SiftGranuleView *v, uint32 g, ColView *views, uint64 *tids,
+					uint64 *sink_live, uint64 *sink_maybe, int n, bool has_cdi,
+					MemoryContext gcx, MemoryContext outer_cx)
+{
+	F2DeferredLoadCtx dctx = {rel, s, schema, lg, v, g, views, n, has_cdi, gcx, outer_cx};
+	SiftF2Batch batch = {.views = views,.tid = tids,.live = sink_live,.maybe = sink_maybe,.scores = s->bscores,.part = s->part,.n = n,
+		.load_leaves = s->sink_deferred ? f2_deferred_load_leaves : NULL,
+		.load_elems = s->sink_deferred ? f2_deferred_load_elems : NULL,
+		.load_ctx = s->sink_deferred ? &dctx : NULL};
+
+	sift_f2_call_sink(s, &batch);
+}
+
+static void
+emit_rows_mask(F2Scan *s, const SiftColSchema *schema, const ColView *views, const uint64 *tids,
+			   const uint64 *mask, const uint64 *live_mask, int nwords,
+			   bool check_pdel, const SiftPendDelIndex *px)
+{
+	for (int w = 0; w < nwords; w++)
+		for (uint64 bits = mask[w]; bits != 0; bits &= bits - 1)
+		{
+			int			r = w * 64 + pg_rightmost_one_pos64(bits);
+
+			if (check_pdel && sift_pdel_idx_has(px, tids[r]))
+				continue;
+			sift_f2_scan_emit(s, schema, tids[r],
+							  live_mask == NULL || ((live_mask[w] >> (r & 63)) & 1) ? V_YES : V_MAYBE,
+							  views, r);
+		}
+}
+
 void
 sift_f2_scan_run_granule(Relation rel, F2Scan *s, const SiftColSchema *schema, const SiftPart *part, const PartPreds *pp, const SiftDvGran *dg,
 						  const SiftPendDelIndex *px, Snapshot snap, MemoryContext gcx, uint32 g, SiftLazyGranule *lg,
@@ -450,13 +483,7 @@ sift_f2_scan_run_granule(Relation rel, F2Scan *s, const SiftColSchema *schema, c
 				if (hv == V_MAYBE && !s->sink_maybe)
 					sift_f2_sink_verdict(s, V_MAYBE, sink_live, sink_maybe, 0);
 				memcpy(hv == V_YES ? sink_live : sink_maybe, active, nwords * sizeof(uint64));
-				F2DeferredLoadCtx dctx = {rel, s, schema, lg, &v, g, views, n, has_cdi, gcx, outer_cx};
-				SiftF2Batch batch = {.views = views,.tid = tids,.live = sink_live,.maybe = sink_maybe,.scores = s->bscores,.part = s->part,.n = n,
-					.load_leaves = s->sink_deferred ? f2_deferred_load_leaves : NULL,
-					.load_elems = s->sink_deferred ? f2_deferred_load_elems : NULL,
-					.load_ctx = s->sink_deferred ? &dctx : NULL};
-
-				sift_f2_call_sink(s, &batch);
+				emit_deferred_batch(rel, s, schema, lg, &v, g, views, tids, sink_live, sink_maybe, n, has_cdi, gcx, outer_cx);
 			}
 			else if (hv != V_NO)
 				for (int w = 0; w < nwords; w++)
@@ -482,24 +509,10 @@ sift_f2_scan_run_granule(Relation rel, F2Scan *s, const SiftColSchema *schema, c
 							if (sift_pdel_idx_has(px, tids[r]))
 								sink_live[w] &= ~(UINT64CONST(1) << (r & 63));
 						}
-				F2DeferredLoadCtx dctx = {rel, s, schema, lg, &v, g, views, n, has_cdi, gcx, outer_cx};
-				SiftF2Batch batch = {.views = views,.tid = tids,.live = sink_live,.maybe = sink_maybe,.scores = s->bscores,.part = s->part,.n = n,
-					.load_leaves = s->sink_deferred ? f2_deferred_load_leaves : NULL,
-					.load_elems = s->sink_deferred ? f2_deferred_load_elems : NULL,
-					.load_ctx = s->sink_deferred ? &dctx : NULL};
-
-				sift_f2_call_sink(s, &batch);
+				emit_deferred_batch(rel, s, schema, lg, &v, g, views, tids, sink_live, sink_maybe, n, has_cdi, gcx, outer_cx);
 			}
 			else
-				for (int w = 0; w < nwords; w++)
-					for (uint64 bits = active[w]; bits != 0; bits &= bits - 1)
-					{
-						int			r = w * 64 + pg_rightmost_one_pos64(bits);
-
-						if (pend_hit && !dv_done && sift_pdel_idx_has(px, tids[r]))
-							continue;
-						sift_f2_scan_emit(s, schema, tids[r], V_YES, views, r);
-					}
+				emit_rows_mask(s, schema, views, tids, active, NULL, nwords, pend_hit && !dv_done, px);
 			return;
 		}
 		/* Two-stage late materialization: evaluate residual predicates before loading or decoding payload columns */
@@ -556,23 +569,10 @@ sift_f2_scan_run_granule(Relation rel, F2Scan *s, const SiftColSchema *schema, c
 					for (int w = 0; w < nwords; w++)
 						if (sink_maybe[w] != 0)
 							sift_f2_sink_verdict(s, V_MAYBE, sink_live, sink_maybe, w * 64 + pg_rightmost_one_pos64(sink_maybe[w]));
-				F2DeferredLoadCtx dctx = {rel, s, schema, lg, &v, g, views, n, has_cdi, gcx, outer_cx};
-				SiftF2Batch batch = {.views = views,.tid = tids,.live = sink_live,.maybe = sink_maybe,.scores = s->bscores,.part = s->part,.n = n,
-					.load_leaves = s->sink_deferred ? f2_deferred_load_leaves : NULL,
-					.load_elems = s->sink_deferred ? f2_deferred_load_elems : NULL,
-					.load_ctx = s->sink_deferred ? &dctx : NULL};
-
-				sift_f2_call_sink(s, &batch);
+				emit_deferred_batch(rel, s, schema, lg, &v, g, views, tids, sink_live, sink_maybe, n, has_cdi, gcx, outer_cx);
 			}
 			else
-				for (int w = 0; w < nwords; w++)
-					for (uint64 bits = res_active[w]; bits != 0; bits &= bits - 1)
-					{
-						int			r = w * 64 + pg_rightmost_one_pos64(bits);
-						Verdict		vr = ((sink_live[w] >> (r & 63)) & 1) ? V_YES : V_MAYBE;
-
-						sift_f2_scan_emit(s, schema, tids[r], vr, views, r);
-					}
+				emit_rows_mask(s, schema, views, tids, res_active, sink_live, nwords, false, NULL);
 		}
 	}
 }

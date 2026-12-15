@@ -14,18 +14,7 @@
 
 static const uint32 cow_stage_runs = 4096U;
 
-typedef struct CowStage
-{
-	int64		members[SIFT_PAIR_CKPT_V2_BLOCK];
-	uint32		run_off[SIFT_PAIR_CKPT_V2_BLOCK + 1];
-	uint16		nmembers;
-	bool		all_single;
-	bool		has_mult;
-	int64	   *keys;
-	uint64	   *mults;
-	uint32		nruns;
-	uint32		rcap;
-} CowStage;
+typedef SiftPck2Stage CowStage;
 
 typedef struct CowBlockBuf
 {
@@ -62,58 +51,10 @@ typedef struct Pck2OverlayProbe
 	bool		has_mat;
 } Pck2OverlayProbe;
 
-static bool
-cow_read_hdr(const SiftScopeSection *s, SiftPairCkptV2Hdr *h)
-{
-	uint64		max_blocks;
-
-	if (s->len < sizeof(*h))
-		return false;
-	sift_scope_bytes_read(s, 0, sizeof(*h), h);
-	if (h->magic != SIFT_PAIR_CKPT_V2_MAGIC || h->version != SIFT_PAIR_CKPT_V2_VER ||
-		(h->flags & ~(SIFT_PCK2_EXACT | SIFT_PCK2_MULT)) != 0 ||
-		h->blocks_off != sizeof(*h) || h->blocks_off > s->len)
-		return false;
-	max_blocks = (s->len - h->blocks_off) / sizeof(SiftPairBlockV2);
-	if (h->nblocks > max_blocks)
-		return false;
-	if (h->data_off != h->blocks_off + h->nblocks * sizeof(SiftPairBlockV2) || h->data_off > s->len)
-		return false;
-	if (h->nmembers == 0)
-		return h->nblocks == 0 && h->npairs == 0;
-	return h->nblocks > 0;
-}
-
 static inline void
 cow_read_block(const SiftScopeSection *s, const SiftPairCkptV2Hdr *h, uint64 idx, SiftPairBlockV2 *blk)
 {
 	sift_scope_bytes_read(s, h->blocks_off + idx * sizeof(*blk), sizeof(*blk), blk);
-}
-
-static bool
-cow_find_block(const SiftScopeSection *s, const SiftPairCkptV2Hdr *h, int64 member,
-			   uint64 *bidx_out, SiftPairBlockV2 *blk_out)
-{
-	uint64		lo = 0,
-				hi = h->nblocks;
-
-	while (lo < hi)
-	{
-		uint64		mid = lo + (hi - lo) / 2;
-		SiftPairBlockV2 b;
-
-		cow_read_block(s, h, mid, &b);
-		if (b.first_member <= member)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
-	if (lo == 0)
-		return false;
-	*bidx_out = lo - 1;
-	if (blk_out != NULL)
-		cow_read_block(s, h, lo - 1, blk_out);
-	return true;
 }
 
 static bool
@@ -165,8 +106,7 @@ cow_decode_block(const SiftScopeSection *s, const SiftPairCkptV2Hdr *h, uint64 b
 		uint64		nd;
 		int64		k = 0;
 
-		if (i > 0)
-			cur_mem = (int64) ((uint64) cur_mem + wire_get_var(&cur));
+		cur_mem = i > 0 ? (int64) ((uint64) cur_mem + wire_get_var(&cur)) : blk.first_member;
 		out->members[i] = cur_mem;
 		nd = singleton ? 1 : wire_get_var(&cur);
 		for (uint64 j = 0; j < nd && !cur.bad; j++)
@@ -252,7 +192,7 @@ cow_lookup_member(void *arg, int64 member, uint64 *first, uint64 *end)
 		uint16		lo = 0,
 					hi;
 
-		if (!cow_find_block(&p->sec, &p->h, member, &bidx, NULL))
+		if (!sift_pck2_find_block(&p->sec, &p->h, member, &bidx, NULL))
 			return false;
 		cow_ensure_cached_blk(p, bidx);
 		hi = p->cblk.nmembers;
@@ -300,7 +240,7 @@ cow_range_hits(void *arg, int64 lo, int64 hi)
 		return true;
 	if (p->h.nblocks == 0)
 		return false;
-	if (!cow_find_block(&p->sec, &p->h, lo, &bidx, NULL))
+	if (!sift_pck2_find_block(&p->sec, &p->h, lo, &bidx, NULL))
 		bidx = 0;
 	for (; bidx < p->h.nblocks; bidx++)
 	{
@@ -348,7 +288,7 @@ cow_scan_range(void *arg, int64 lo, int64 hi,
 	{
 		uint64		bidx = 0;
 
-		if (!cow_find_block(&p->sec, &p->h, lo, &bidx, NULL))
+		if (!sift_pck2_find_block(&p->sec, &p->h, lo, &bidx, NULL))
 			bidx = 0;
 		for (; bidx < p->h.nblocks; bidx++)
 		{
@@ -388,59 +328,6 @@ cow_push_block(SiftPairBlockV2 **blocks, uint64 *nblocks, uint64 *bcap, SiftPair
 }
 
 static void
-cow_stage_flush(CowStage *st, SiftScopePool *pool, StringInfo buf,
-				SiftPairBlockV2 **blocks, uint64 *nblocks, uint64 *bcap, bool *any_mult)
-{
-	uint16		bflags = 0;
-	SiftPairBlockV2 blk;
-
-	if (st->nmembers == 0)
-		return;
-	if (st->all_single)
-		bflags |= SIFT_PCK2_BLK_SINGLETON;
-	if (st->has_mult)
-	{
-		bflags |= SIFT_PCK2_BLK_HAS_MULT;
-		*any_mult = true;
-	}
-	resetStringInfo(buf);
-	for (uint16 i = 0; i < st->nmembers; i++)
-	{
-		uint32		r0 = st->run_off[i];
-		uint32		r1 = st->run_off[i + 1];
-		uint32		nd = r1 - r0;
-
-		if (i > 0)
-			wire_put_var(buf, (uint64) st->members[i] - (uint64) st->members[i - 1]);
-		if (!(bflags & SIFT_PCK2_BLK_SINGLETON))
-			wire_put_var(buf, nd);
-		for (uint32 j = 0; j < nd; j++)
-		{
-			int64		k = st->keys[r0 + j];
-
-			if (j == 0)
-				wire_put_var(buf, wire_zig(k));
-			else
-				wire_put_var(buf, (uint64) k - (uint64) st->keys[r0 + j - 1]);
-			if (bflags & SIFT_PCK2_BLK_HAS_MULT)
-				wire_put_var(buf, st->mults[r0 + j] - 1);
-		}
-	}
-	blk.first_member = st->members[0];
-	blk.data_off = pool->len;
-	blk.data_len = (uint32) buf->len;
-	blk.nmembers = st->nmembers;
-	blk.flags = bflags;
-	sift_scpool_append(pool, buf->data, (uint64) buf->len);
-	cow_push_block(blocks, nblocks, bcap, blk);
-	st->nmembers = 0;
-	st->nruns = 0;
-	st->run_off[0] = 0;
-	st->all_single = true;
-	st->has_mult = false;
-}
-
-static void
 cow_stage_emit_member(CowStage *st, int64 member, const int64 *keys, const uint64 *mults, uint32 nr,
 					  SiftScopePool *pool, StringInfo buf,
 					  SiftPairBlockV2 **blocks, uint64 *nblocks, uint64 *bcap, bool *any_mult,
@@ -452,7 +339,7 @@ cow_stage_emit_member(CowStage *st, int64 member, const int64 *keys, const uint6
 		return;
 	if (st->nmembers == SIFT_PAIR_CKPT_V2_BLOCK ||
 		(st->nmembers > 0 && st->nruns + nr > cow_stage_runs))
-		cow_stage_flush(st, pool, buf, blocks, nblocks, bcap, any_mult);
+		sift_pck2_stage_flush(st, pool, buf, blocks, nblocks, bcap, any_mult);
 	start = st->nruns;
 	if (st->nruns + nr > st->rcap)
 	{
@@ -473,13 +360,14 @@ cow_stage_emit_member(CowStage *st, int64 member, const int64 *keys, const uint6
 			st->has_mult = true;
 		*new_pairs += mults[j];
 	}
+	Assert(st->nmembers < SIFT_PAIR_CKPT_V2_BLOCK);
 	st->members[st->nmembers++] = member;
 	st->run_off[st->nmembers] = st->nruns;
 	if (nr != 1 || st->mults[start] != 1)
 		st->all_single = false;
 	(*new_members)++;
 	if (st->nmembers == SIFT_PAIR_CKPT_V2_BLOCK || st->nruns >= cow_stage_runs)
-		cow_stage_flush(st, pool, buf, blocks, nblocks, bcap, any_mult);
+		sift_pck2_stage_flush(st, pool, buf, blocks, nblocks, bcap, any_mult);
 }
 
 static void
@@ -541,7 +429,6 @@ cow_write_pck2(void *arg, SiftScopeWrite *out)
 	int64	   *ek = NULL;
 	uint64	   *em = NULL;
 	uint32		ecap = 0;
-	SiftPairCkptV2Hdr hdr = {0};
 
 	if (p->nchanged == 0)
 	{
@@ -555,13 +442,18 @@ cow_write_pck2(void *arg, SiftScopeWrite *out)
 			sift_pck2_write_pairs(out, p->edits);
 			return;
 		}
-		hdr.magic = SIFT_PAIR_CKPT_V2_MAGIC;
-		hdr.version = SIFT_PAIR_CKPT_V2_VER;
-		hdr.flags = SIFT_PCK2_EXACT;
-		hdr.blocks_off = sizeof(hdr);
-		hdr.data_off = sizeof(hdr);
-		sift_scope_write(out, &hdr, sizeof(hdr));
-		sift_scope_write_pad(out);
+		{
+			SiftPairCkptV2Hdr hdr = {
+				.magic = SIFT_PAIR_CKPT_V2_MAGIC,
+				.version = SIFT_PAIR_CKPT_V2_VER,
+				.flags = SIFT_PCK2_EXACT,
+				.blocks_off = sizeof(hdr),
+				.data_off = sizeof(hdr)
+			};
+
+			sift_scope_write(out, &hdr, sizeof(hdr));
+			sift_scope_write_pad(out);
+		}
 		return;
 	}
 
@@ -632,31 +524,17 @@ cow_write_pck2(void *arg, SiftScopeWrite *out)
 					cj++;
 				}
 			}
-			cow_stage_flush(&st, &pool, &buf, &blocks, &nblocks, &bcap, &any_mult);
+			sift_pck2_stage_flush(&st, &pool, &buf, &blocks, &nblocks, &bcap, &any_mult);
 			delta_members += (int64) new_mem - (int64) dec.nmembers;
 			delta_pairs += (int64) new_pairs - (int64) dec.npairs;
 		}
 		ci = ci_end;
 	}
 
-	hdr.magic = SIFT_PAIR_CKPT_V2_MAGIC;
-	hdr.version = SIFT_PAIR_CKPT_V2_VER;
-	hdr.flags = SIFT_PCK2_EXACT | (any_mult ? SIFT_PCK2_MULT : 0);
-	hdr.nmembers = (uint64) ((int64) p->h.nmembers + delta_members);
-	hdr.npairs = (uint64) ((int64) p->h.npairs + delta_pairs);
-	hdr.nblocks = nblocks;
-	hdr.blocks_off = sizeof(hdr);
-	hdr.data_off = sizeof(hdr) + nblocks * sizeof(SiftPairBlockV2);
-	sift_scope_write(out, &hdr, sizeof(hdr));
-	if (nblocks > 0)
-		sift_scope_write(out, blocks, nblocks * sizeof(SiftPairBlockV2));
-	if (pool.len > 0)
-	{
-		SiftScopeSection dsec = sift_scpool_section(&pool);
-
-		sift_scope_stream_range(out, &dsec, 0, dsec.len);
-	}
-	sift_scope_write_pad(out);
+	sift_pck2_write_assembled(out,
+							  (uint64) ((int64) p->h.nmembers + delta_members),
+							  (uint64) ((int64) p->h.npairs + delta_pairs),
+							  any_mult, blocks, nblocks, &pool);
 
 	if (blocks != NULL) pfree(blocks);
 	if (st.keys != NULL) pfree(st.keys);
@@ -719,7 +597,7 @@ sift_pck2_overlay_pairmap(const SiftScopeSection *s, SiftScopePairMap *edits,
 	Pck2OverlayProbe *p;
 	SiftScopePairMap *pm;
 
-	if (!cow_read_hdr(s, &h))
+	if (!sift_pck2_read_hdr(s, &h))
 		return NULL;
 	p = palloc0(sizeof(*p));
 	p->mcxt = CurrentMemoryContext;
@@ -776,13 +654,24 @@ cow_mark_member_set(const SiftScopePairMap *pm, int64 member, SiftU64Set *seen)
 		(void) sift_u64set_add(seen, (uint64) sift_spm_key_of(pm, ord));
 }
 
+static void
+cow_touched_member_cb(const SiftScopePairMap *pm, int64 m, void *arg)
+{
+	cow_mark_member_set(pm, m, (SiftU64Set *) arg);
+}
+
+static bool
+cow_touched_fallback_cb(const SiftScopePairMap *pm, bool has_mm, int64 lo_m, int64 hi_m, void *arg)
+{
+	pm->probe->scan_range(pm->probe->arg, has_mm ? lo_m : PG_INT64_MIN, has_mm ? hi_m : PG_INT64_MAX, cow_add_key_cb, arg);
+	return true;
+}
+
 int64 *
 sift_pck2_keys_touched(const SiftScopePairMap *pm, const SiftScopeGranSource *src,
 					   uint32 lo, uint32 hi, uint32 *n)
 {
 	SiftU64Set	seen;
-	SiftEntHome *runs = NULL;
-	MemoryContext gcx = NULL;
 	int64	   *keys;
 	uint32		nk = 0;
 
@@ -790,68 +679,7 @@ sift_pck2_keys_touched(const SiftScopePairMap *pm, const SiftScopeGranSource *sr
 	if (lo >= hi)
 		return palloc(sizeof(int64));
 	sift_u64set_init(&seen, 64);
-	for (uint32 g = lo; g < hi; g++)
-	{
-		SiftScopeGranHead h = {0};
-
-		CHECK_FOR_INTERRUPTS();
-		src->head(src->arg, g, &h);
-		if (h.nrows == 0)
-			continue;
-		if (h.member.has_min_max && !sift_spm_range_hits(pm, h.member.min, h.member.max))
-			continue;
-		if (h.member.has_min_max && h.member.nnull == 0 && h.member.min == h.member.max)
-		{
-			cow_mark_member_set(pm, h.member.min, &seen);
-			continue;
-		}
-		if (src->runs != NULL)
-		{
-			uint32		nr;
-
-			if (runs == NULL)
-				runs = palloc(sizeof(SiftEntHome) << SIFT_GRANULE_ROW_BITS);
-			nr = src->runs(src->arg, g, runs);
-			for (uint32 i = 0; i < nr; i++)
-				cow_mark_member_set(pm, runs[i].entity_id, &seen);
-		}
-		else if (src->rows != NULL)
-		{
-			SiftScopeRows rows = {0};
-			const SiftScopeDictMap *map = NULL;
-			MemoryContext prev_cx;
-			bool		have_prev = false;
-			int64		prev_m = 0;
-
-			if (gcx == NULL)
-				gcx = sift_mem_allocset_create(CurrentMemoryContext, "scope refresh touched");
-			prev_cx = MemoryContextSwitchTo(gcx);
-			src->rows(src->arg, g, &rows, &map);
-			MemoryContextSwitchTo(prev_cx);
-			for (uint32 r = 0; r < rows.n; r++)
-			{
-				int64		m;
-
-				if (rows.member_null != NULL && rows.member_null[r])
-					continue;
-				m = rows.member[r];
-				if (have_prev && m == prev_m)
-					continue;
-				have_prev = true;
-				prev_m = m;
-				cow_mark_member_set(pm, m, &seen);
-			}
-			MemoryContextReset(gcx);
-		}
-		else if (h.member.has_min_max)
-			pm->probe->scan_range(pm->probe->arg, h.member.min, h.member.max, cow_add_key_cb, &seen);
-		else
-			pm->probe->scan_range(pm->probe->arg, PG_INT64_MIN, PG_INT64_MAX, cow_add_key_cb, &seen);
-	}
-	if (runs != NULL)
-		pfree(runs);
-	if (gcx != NULL)
-		MemoryContextDelete(gcx);
+	sift_pck2_walk_touched(pm, src, lo, hi, cow_touched_member_cb, cow_touched_fallback_cb, &seen);
 	keys = palloc(sizeof(int64) * Max(seen.n, (uint64) 1));
 	for (uint64 i = 0; i < seen.mask + 1; i++)
 		if ((seen.used[i / 64] >> (i % 64)) & 1)

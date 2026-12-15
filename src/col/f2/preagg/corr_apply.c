@@ -239,6 +239,109 @@ corr_matches_filter(const SiftTransformCorrection *c, const SiftPreaggCorrFilter
 	return true;
 }
 
+static bool
+corr_matches_any_filter(const SiftTransformCorrection *c, const SiftPreaggCorrFilter *filters,
+						int nfilters, uint32 g, bool by_granule)
+{
+	for (int fi = 0; fi < nfilters; fi++)
+		if (corr_matches_filter(c, &filters[fi], g, by_granule))
+			return true;
+	return false;
+}
+
+static uint32
+emit_corr_granule(SiftPreaggCubeDesc *cd, CorrCellBuf *cb, SiftPartBuf *out_cells)
+{
+	uint32		nlive = 0;
+
+	if (cb->appended && cb->ncells > 1)
+	{
+		sort_cd_ctx = cd;
+		qsort(cb->cells, cb->ncells, cb->csize, sort_cell_cmp);
+	}
+	for (uint32 i = 0; i < cb->ncells; i++)
+	{
+		const SiftPreaggGroupHdr *grp = (const SiftPreaggGroupHdr *) (cb->cells + (Size) i * cb->csize);
+
+		if (grp->row_count == 0)
+			continue;
+		if (grp->dim_null_mask != 0)
+			cd->flags |= SIFT_PCUBE_NULL_GROUPS;
+		sift_part_buf_append(out_cells, grp, cb->csize);
+		nlive++;
+	}
+	return nlive;
+}
+
+static bool
+apply_corr_granule(Relation index, const SiftPreaggPart *pp, int k, uint32 g,
+				   SiftPreaggCubeDesc *cd, const SiftDictEnc *const *dicts, int ncols,
+				   bool by_granule, const SiftTransformPreaggCorrs *corrs,
+				   const SiftPreaggCorrFilter *filters, int nfilters,
+				   SiftPartBuf *out_cells, uint32 *nlive_out)
+{
+	const uint32 csize = sift_pag_cell_size(cd);
+	SiftPreaggGran gran;
+	CorrCellBuf cb = {.csize = csize};
+	bool		ok = true;
+
+	sift_preagg_gran_read(index, pp, k, g, &gran);
+	if (gran.ncells > 0)
+	{
+		cb.cap = gran.ncells;
+		cb.ncells = gran.ncells;
+		cb.cells = palloc((Size) gran.ncells * csize);
+		memcpy(cb.cells, gran.cells, (Size) gran.ncells * csize);
+	}
+	for (uint32 ci = 0; ci < corrs->ncorrs; ci++)
+	{
+		const SiftTransformCorrection *c = &corrs->corrs[ci];
+
+		if (c->kind != SIFT_XFORM_CORR_PREAGG_SUB && c->kind != SIFT_XFORM_CORR_PREAGG_ADD)
+			continue;
+		if (!corr_matches_any_filter(c, filters, nfilters, g, by_granule))
+			continue;
+		if (!apply_one_row(cd, dicts, ncols, &cb, c, corrs->payload, corrs->payload_bytes))
+		{
+			ok = false;
+			break;
+		}
+	}
+	if (ok)
+		*nlive_out = emit_corr_granule(cd, &cb, out_cells);
+	if (cb.cells != NULL)
+		pfree(cb.cells);
+	return ok;
+}
+
+static bool
+apply_corr_cube(Relation index, const SiftPreaggPart *pp, int k, uint32 ngranules,
+				SiftPreaggCubeDesc *cd, const SiftDictEnc *const *dicts, int ncols,
+				bool by_granule, const SiftTransformPreaggCorrs *corrs,
+				const SiftPreaggCorrFilter *filters, int nfilters,
+				uint32 *first_ptr, SiftPartBuf *out_cells, uint32 *cube_max_out)
+{
+	uint32		total_cells = 0;
+	uint32		cube_max = 0;
+
+	cd->flags &= ~SIFT_PCUBE_NULL_GROUPS;
+	for (uint32 g = 0; g < ngranules; g++)
+	{
+		uint32		nlive = 0;
+
+		if (!apply_corr_granule(index, pp, k, g, cd, dicts, ncols, by_granule,
+								corrs, filters, nfilters, out_cells, &nlive))
+			return false;
+		total_cells += nlive;
+		first_ptr[g + 1] = total_cells;
+		if (nlive > cube_max)
+			cube_max = nlive;
+	}
+	cd->max_groups_per_gran = cube_max;
+	*cube_max_out = cube_max;
+	return true;
+}
+
 bool
 sift_preagg_apply_corrections(Relation index, const SiftPreaggIndexSpec *spec,
 							  const void *pa_data, uint64 pa_len,
@@ -299,67 +402,11 @@ sift_preagg_apply_corrections(Relation index, const SiftPreaggIndexSpec *spec,
 
 	for (int k = 0; k < ncubes; k++)
 	{
-		const uint32 csize = sift_pag_cell_size(&cd[k]);
-		uint32		total_cells = 0;
 		uint32		cube_max = 0;
 
-		cd[k].flags &= ~SIFT_PCUBE_NULL_GROUPS;
-		for (uint32 g = 0; g < ngranules; g++)
-		{
-			SiftPreaggGran gran;
-			CorrCellBuf cb = {.csize = csize};
-			uint32		nlive = 0;
-
-			sift_preagg_gran_read(index, pp, k, g, &gran);
-			if (gran.ncells > 0)
-			{
-				cb.cap = gran.ncells;
-				cb.ncells = gran.ncells;
-				cb.cells = palloc((Size) gran.ncells * csize);
-				memcpy(cb.cells, gran.cells, (Size) gran.ncells * csize);
-			}
-			for (uint32 ci = 0; ci < corrs->ncorrs; ci++)
-			{
-				const SiftTransformCorrection *c = &corrs->corrs[ci];
-				bool		matched = false;
-
-				if (c->kind != SIFT_XFORM_CORR_PREAGG_SUB && c->kind != SIFT_XFORM_CORR_PREAGG_ADD)
-					continue;
-				for (int fi = 0; fi < nfilters; fi++)
-					if (corr_matches_filter(c, &filters[fi], g, by_granule))
-					{
-						matched = true;
-						break;
-					}
-				if (!matched)
-					continue;
-				if (!apply_one_row(&cd[k], dicts, ncols, &cb, c, corrs->payload, corrs->payload_bytes))
-					goto cleanup;
-			}
-			if (cb.appended && cb.ncells > 1)
-			{
-				sort_cd_ctx = &cd[k];
-				qsort(cb.cells, cb.ncells, csize, sort_cell_cmp);
-			}
-			for (uint32 i = 0; i < cb.ncells; i++)
-			{
-				const SiftPreaggGroupHdr *grp = (const SiftPreaggGroupHdr *) (cb.cells + (Size) i * csize);
-
-				if (grp->row_count == 0)
-					continue;
-				if (grp->dim_null_mask != 0)
-					cd[k].flags |= SIFT_PCUBE_NULL_GROUPS;
-				sift_part_buf_append(&cells_buf[k], grp, csize);
-				nlive++;
-			}
-			total_cells += nlive;
-			first_ptrs[k][g + 1] = total_cells;
-			if (nlive > cube_max)
-				cube_max = nlive;
-			if (cb.cells != NULL)
-				pfree(cb.cells);
-		}
-		cd[k].max_groups_per_gran = cube_max;
+		if (!apply_corr_cube(index, pp, k, ngranules, &cd[k], dicts, ncols, by_granule,
+							 corrs, filters, nfilters, first_ptrs[k], &cells_buf[k], &cube_max))
+			goto cleanup;
 		if (cube_max > max_live)
 			max_live = cube_max;
 	}

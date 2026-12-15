@@ -3,6 +3,15 @@
 
 #ifdef SIFT_TESTING
 
+#include "fmgr.h"
+#include "utils/relcache.h"
+
+struct SiftPartDesc;
+extern Datum sift_test_return_i64_row(FunctionCallInfo fcinfo, const int64 *vals, int n);
+extern void sift_test_for_each_manifest_part(Relation rel,
+											 void (*fn) (Relation rel, uint32 part_id, const struct SiftPartDesc *pd, void *arg),
+											 void *arg);
+
 typedef struct SiftPreaggRefreshStats
 {
 	int64		base_granules_decoded;

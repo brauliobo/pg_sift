@@ -694,21 +694,6 @@ sift_pacer_pause_ms(SiftPacerTier tier, Oid rel)
 }
 
 void
-sift_pacer_pause(SiftPacerTier tier, Oid rel)
-{
-	int			ms = sift_pacer_pause_ms(tier, rel);
-
-	if (ms <= 0)
-		return;
-#ifdef SIFT_TESTING
-	elog(LOG, "sift test: throttle nap");	/* maint_cost_delay counts the naps of the worker: they follow from the pages it wrote, not from the clock */
-#endif
-	sift_maint_waiting_pace(true);
-	sift_wait(SIFT_WAIT_MAINT_PACE, ms);
-	sift_maint_waiting_pace(false);
-}
-
-void
 sift_maint_ring_open(void)
 {
 	static BufferAccessStrategy cached_ring;

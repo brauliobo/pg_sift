@@ -93,18 +93,16 @@ open_f2_rel(Oid relid)
 static Relation
 open_f2_worker(Oid relid)
 {
-	Relation	rel;
+	Relation	rel = NULL;
 
 	sift_inspect_expect(relid, NULL, NULL);
-	if (!ConditionalLockRelationOid(relid, AccessShareLock))
-		return NULL;
-	rel = try_relation_open(relid, NoLock);
-	if (rel == NULL)
+	if (ConditionalLockRelationOid(relid, AccessShareLock))
 	{
-		UnlockRelationOid(relid, AccessShareLock);
-		return NULL;
+		if ((rel = try_relation_open(relid, NoLock)) == NULL)
+			UnlockRelationOid(relid, AccessShareLock);
+		else
+			sift_check_inspect(RelationGetRelid(rel));
 	}
-	sift_check_inspect(RelationGetRelid(rel));
 	return rel;
 }
 

@@ -1706,7 +1706,6 @@ core/sql/parts.c
 core/sql/space.c
 core/sql/sql.h
 core/sql/status.c
-core/steps.h
 core/store/delta.bounds.def
 core/store/delta.h
 core/store/fold.h

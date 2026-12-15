@@ -48,8 +48,6 @@ extern bool sift_derived_list_part_current(const SiftListLookupSource *source, i
 										   uint32 first_slot, uint32 nslots,
 										   struct SiftJournalVerdict *verdict, bool *stamps_current);
 extern uint64 sift_derived_list_used(const SiftDerivedListBuild *b);
-extern bool sift_derived_list_copy_granule(SiftDerivedListBuild *b, const SiftDerivedListPart *src, const char *section,
-										   uint32 g, uint32 slot, const SiftGranuleDesc *gd);
 extern bool sift_derived_list_remap_granule(SiftDerivedListBuild *b, const SiftDerivedListPart *src,
 											uint32 g, uint32 slot, const SiftGranuleDesc *gd);
 extern bool sift_derived_list_copy_granule_remap(SiftDerivedListBuild *b, const SiftDerivedListPart *src, const char *section,

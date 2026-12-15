@@ -3,6 +3,7 @@
  * sift_preagg (erased completely in release builds without SIFT_TESTING).
  */
 #include "postgres.h"
+#include "core/steps.h"
 
 #ifdef SIFT_TESTING
 
@@ -30,103 +31,87 @@ PG_FUNCTION_INFO_V1(sift_test_f2_preagg_soa_stats);
 PG_FUNCTION_INFO_V1(sift_test_f2_preagg_soa_info);
 
 Datum
+sift_test_return_i64_row(FunctionCallInfo fcinfo, const int64 *vals, int n)
+{
+	Datum		dvals[16];
+	bool		isnull[16] = {false};
+	TupleDesc	tupdesc;
+
+	Assert(n <= 16);
+	for (int i = 0; i < n; i++)
+		dvals[i] = Int64GetDatum(vals[i]);
+	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &tupdesc) == TYPEFUNC_COMPOSITE,
+				   "return type must be a row type");
+	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(tupdesc, dvals, isnull)));
+}
+
+static Datum
+return_stats_ptrs(FunctionCallInfo fcinfo, int64 *const *ptrs, int n)
+{
+	int64		vals[16];
+
+	Assert(n <= 16);
+	for (int i = 0; i < n; i++)
+		vals[i] = *ptrs[i];
+	if (PG_GETARG_BOOL(0))
+		for (int i = 0; i < n; i++)
+			*ptrs[i] = 0;
+	return sift_test_return_i64_row(fcinfo, vals, n);
+}
+
+Datum
 sift_test_f2_preagg_refresh_stats(PG_FUNCTION_ARGS)
 {
 	const SiftPreaggRefreshStats snap = sift_preagg_refresh_stats;
-	Datum		vals[8] = {
-		Int64GetDatum(snap.base_granules_decoded),
-		Int64GetDatum(snap.summary_granules_reused),
-		Int64GetDatum(snap.lookup_exact_matches),
-		Int64GetDatum(snap.summary_only_compaction_merges),
-		Int64GetDatum(snap.payload_bytes_written),
-		Int64GetDatum(snap.dep_postings_decoded),
-		Int64GetDatum(snap.logical_slices_changed),
-		Int64GetDatum(snap.intermediate_cube_remaps)
+	const int64 vals[8] = {
+		snap.base_granules_decoded, snap.summary_granules_reused,
+		snap.lookup_exact_matches, snap.summary_only_compaction_merges,
+		snap.payload_bytes_written, snap.dep_postings_decoded,
+		snap.logical_slices_changed, snap.intermediate_cube_remaps
 	};
-	bool		isnull[8] = {false};
-	TupleDesc	tupdesc;
 
 	if (PG_GETARG_BOOL(0))
 		memset(&sift_preagg_refresh_stats, 0, sizeof(sift_preagg_refresh_stats));
-	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &tupdesc) == TYPEFUNC_COMPOSITE,
-				   "return type must be a row type");
-	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(tupdesc, vals, isnull)));
+	return sift_test_return_i64_row(fcinfo, vals, 8);
 }
 
 Datum
 sift_test_f2_preagg_build_stats(PG_FUNCTION_ARGS)
 {
-	const SiftPreaggRefreshStats snap = sift_preagg_refresh_stats;
-	const int64 probes = sift_preagg_engine_probes;
-	Datum		vals[4] = {
-		Int64GetDatum(snap.dict_reverse_lookups),
-		Int64GetDatum(probes),
-		Int64GetDatum(snap.pred_measure_decodes_skipped),
-		Int64GetDatum(snap.pred_measure_decodes_unnecessary)
+	int64	   *ptrs[4] = {
+		&sift_preagg_refresh_stats.dict_reverse_lookups,
+		&sift_preagg_engine_probes,
+		&sift_preagg_refresh_stats.pred_measure_decodes_skipped,
+		&sift_preagg_refresh_stats.pred_measure_decodes_unnecessary
 	};
-	bool		isnull[4] = {false};
-	TupleDesc	tupdesc;
 
-	if (PG_GETARG_BOOL(0))
-	{
-		sift_preagg_refresh_stats.dict_reverse_lookups = 0;
-		sift_preagg_refresh_stats.pred_measure_decodes_skipped = 0;
-		sift_preagg_refresh_stats.pred_measure_decodes_unnecessary = 0;
-		sift_preagg_engine_probes = 0;
-	}
-	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &tupdesc) == TYPEFUNC_COMPOSITE,
-				   "return type must be a row type");
-	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(tupdesc, vals, isnull)));
+	return return_stats_ptrs(fcinfo, ptrs, 4);
 }
 
 Datum
 sift_test_f2_preagg_dir_stats(PG_FUNCTION_ARGS)
 {
-	const SiftPreaggRefreshStats snap = sift_preagg_refresh_stats;
-	Datum		vals[4] = {
-		Int64GetDatum(snap.prior_payload_opens),
-		Int64GetDatum(snap.base_rows_rescanned),
-		Int64GetDatum(snap.payload_bytes_written),
-		Int64GetDatum(snap.summary_granules_reused)
+	int64	   *ptrs[4] = {
+		&sift_preagg_refresh_stats.prior_payload_opens,
+		&sift_preagg_refresh_stats.base_rows_rescanned,
+		&sift_preagg_refresh_stats.payload_bytes_written,
+		&sift_preagg_refresh_stats.summary_granules_reused
 	};
-	bool		isnull[4] = {false};
-	TupleDesc	tupdesc;
 
-	if (PG_GETARG_BOOL(0))
-	{
-		sift_preagg_refresh_stats.prior_payload_opens = 0;
-		sift_preagg_refresh_stats.base_rows_rescanned = 0;
-		sift_preagg_refresh_stats.payload_bytes_written = 0;
-		sift_preagg_refresh_stats.summary_granules_reused = 0;
-	}
-	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &tupdesc) == TYPEFUNC_COMPOSITE,
-				   "return type must be a row type");
-	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(tupdesc, vals, isnull)));
+	return return_stats_ptrs(fcinfo, ptrs, 4);
 }
 
 Datum
 sift_test_f2_preagg_contrib_stats(PG_FUNCTION_ARGS)
 {
-	const SiftPreaggRefreshStats snap = sift_preagg_refresh_stats;
-	Datum		vals[4] = {
-		Int64GetDatum(snap.contrib_children_merged),
-		Int64GetDatum(snap.unchanged_payload_bytes_rewritten),
-		Int64GetDatum(snap.base_granules_decoded),
-		Int64GetDatum(snap.payload_bytes_written)
+	int64	   *ptrs[4] = {
+		&sift_preagg_refresh_stats.contrib_children_merged,
+		&sift_preagg_refresh_stats.unchanged_payload_bytes_rewritten,
+		&sift_preagg_refresh_stats.base_granules_decoded,
+		&sift_preagg_refresh_stats.payload_bytes_written
 	};
-	bool		isnull[4] = {false};
-	TupleDesc	tupdesc;
 
-	if (PG_GETARG_BOOL(0))
-	{
-		sift_preagg_refresh_stats.contrib_children_merged = 0;
-		sift_preagg_refresh_stats.unchanged_payload_bytes_rewritten = 0;
-		sift_preagg_refresh_stats.base_granules_decoded = 0;
-		sift_preagg_refresh_stats.payload_bytes_written = 0;
-	}
-	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &tupdesc) == TYPEFUNC_COMPOSITE,
-				   "return type must be a row type");
-	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(tupdesc, vals, isnull)));
+	return return_stats_ptrs(fcinfo, ptrs, 4);
 }
 
 typedef struct PreaggBreakdownAgg
@@ -186,98 +171,141 @@ accum_preagg_section(Relation rel, const SiftPart *part, uint16 tag, PreaggBreak
 	pfree(raw);
 }
 
-Datum
-sift_test_f2_preagg_storage_breakdown(PG_FUNCTION_ARGS)
+typedef void (*PreaggPartVisitFn) (Relation rel, const SiftPart *part, uint16 tag, int t, void *arg);
+typedef void (*PreaggPartEmitFn) (ReturnSetInfo *rsi, const char *name, int t, const void *arg);
+
+static void
+visit_part_preagg_tags(Relation rel, const SiftPartDesc *pd, uint32 part_id, PreaggPartVisitFn visit, void *arg)
 {
+	SiftPart   *part = sift_part_open_desc(rel, pd, part_id);
+
+	visit(rel, part, SEC_PREAGG, 0, arg);
+	visit(rel, part, SEC_PREAGG_ROLLUP, 1, arg);
+}
+
+void
+sift_test_for_each_manifest_part(Relation rel,
+								 void (*fn) (Relation rel, uint32 part_id, const SiftPartDesc *pd, void *arg),
+								 void *arg)
+{
+	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
+
+	for (int i = 0; i < mr.n; i++)
+	{
+		int			np = 0;
+		SiftPartDesc *pd = sift_manifest_read_parts(rel, &mr.entries[i], &np);
+		SIFT_DISJOINT_WALK(part_w, (uint64) np);
+
+		for (int j = 0; j < np; j++)
+		{
+			SIFT_WALK_STEP(part_w);
+			fn(rel, (uint32) mr.entries[i].part_id, &pd[j], arg);
+		}
+	}
+}
+
+typedef struct PreaggSectionVisitCtx
+{
+	PreaggPartVisitFn visit;
+	void	   *arg;
+} PreaggSectionVisitCtx;
+
+static void
+visit_manifest_preagg_part(Relation rel, uint32 part_id, const SiftPartDesc *pd, void *arg)
+{
+	PreaggSectionVisitCtx *ctx = arg;
+
+	visit_part_preagg_tags(rel, pd, part_id, ctx->visit, ctx->arg);
+}
+
+static Datum
+run_preagg_section_srf(FunctionCallInfo fcinfo, PreaggPartVisitFn visit, PreaggPartEmitFn emit, void *arg)
+{
+	static const char *const names[2] = {"SEC_PREAGG", "SEC_PREAGG_ROLLUP"};
 	Relation	rel = f2t_open_index(fcinfo, AccessShareLock);
 	SiftColMetaPageData meta = sift_col_meta_read(rel);
 	ReturnSetInfo *rsi = f2t_srf_begin(fcinfo);
-	static const uint16 tags[2] = {SEC_PREAGG, SEC_PREAGG_ROLLUP};
-	static const char *const names[2] = {"SEC_PREAGG", "SEC_PREAGG_ROLLUP"};
-	PreaggBreakdownAgg agg[2] = {{0}};
 
 	if (meta.common.am_kind == SIFT_AM_PREAGG)
 	{
 		SiftDerivedLedger ledger = {0};
+		uint32		pid = sift_derived_part_id(rel);
 
 		sift_derived_ledger_read(rel, &meta, &ledger, false);
 		for (int i = 0; i < ledger.n; i++)
 		{
 			SiftDerivedRecord rec;
-			SiftPart   *part;
 
 			sift_derived_get(&ledger, i, &rec);
-			if (rec.link.derived_gen == 0)
-				continue;
-			part = sift_part_open_desc(rel, &rec.part, sift_derived_part_id(rel));
-			for (int t = 0; t < 2; t++)
-				accum_preagg_section(rel, part, tags[t], &agg[t]);
+			if (rec.link.derived_gen != 0)
+				visit_part_preagg_tags(rel, &rec.part, pid, visit, arg);
 		}
 	}
 	else
 	{
-		SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
+		PreaggSectionVisitCtx ctx = {.visit = visit, .arg = arg};
 
-		for (int i = 0; i < mr.n; i++)
-		{
-			int			np = 0;
-			SiftPartDesc *pd = sift_manifest_read_parts(rel, &mr.entries[i], &np);
-
-			for (int j = 0; j < np; j++)
-			{
-				SiftPart   *part = sift_part_open_desc(rel, &pd[j], (uint32) mr.entries[i].part_id);
-
-				for (int t = 0; t < 2; t++)
-					accum_preagg_section(rel, part, tags[t], &agg[t]);
-			}
-		}
+		sift_test_for_each_manifest_part(rel, visit_manifest_preagg_part, &ctx);
 	}
 	for (int t = 0; t < 2; t++)
-	{
-		Datum		vals[10];
-		bool		nulls[10] = {false};
-
-		if (agg[t].parts == 0)
-			continue;
-		vals[0] = CStringGetTextDatum(names[t]);
-		vals[1] = Int32GetDatum(agg[t].parts);
-		vals[2] = Int64GetDatum(agg[t].rows);
-		vals[3] = Int32GetDatum(agg[t].version);
-		vals[4] = BoolGetDatum(agg[t].compressed);
-		vals[5] = Int64GetDatum(agg[t].stored_bytes);
-		vals[6] = Int64GetDatum(agg[t].raw_bytes);
-		vals[7] = Int64GetDatum(agg[t].header_bytes);
-		vals[8] = Int64GetDatum(agg[t].cell_bytes);
-		vals[9] = Int64GetDatum(agg[t].dist_bytes);
-		f2t_srf_put(rsi, vals, nulls);
-	}
+		emit(rsi, names[t], t, arg);
 	relation_close(rel, AccessShareLock);
 	return (Datum) 0;
+}
+
+static void
+emit_srf_datums(ReturnSetInfo *rsi, const Datum *vals, int n)
+{
+	bool		nulls[12] = {false};
+
+	Assert(n <= 12);
+	f2t_srf_put(rsi, (Datum *) vals, nulls);
+}
+
+static void
+visit_breakdown_part(Relation rel, const SiftPart *part, uint16 tag, int t, void *arg)
+{
+	accum_preagg_section(rel, part, tag, &((PreaggBreakdownAgg *) arg)[t]);
+}
+
+static void
+emit_breakdown_row(ReturnSetInfo *rsi, const char *name, int t, const void *arg)
+{
+	const PreaggBreakdownAgg *a = &((const PreaggBreakdownAgg *) arg)[t];
+
+	if (a->parts == 0)
+		return;
+	{
+		const Datum vals[10] = {
+			CStringGetTextDatum(name), Int32GetDatum(a->parts), Int64GetDatum(a->rows),
+			Int32GetDatum(a->version), BoolGetDatum(a->compressed), Int64GetDatum(a->stored_bytes),
+			Int64GetDatum(a->raw_bytes), Int64GetDatum(a->header_bytes),
+			Int64GetDatum(a->cell_bytes), Int64GetDatum(a->dist_bytes)
+		};
+
+		emit_srf_datums(rsi, vals, 10);
+	}
+}
+
+Datum
+sift_test_f2_preagg_storage_breakdown(PG_FUNCTION_ARGS)
+{
+	PreaggBreakdownAgg agg[2] = {{0}};
+
+	return run_preagg_section_srf(fcinfo, visit_breakdown_part, emit_breakdown_row, agg);
 }
 
 Datum
 sift_test_f2_preagg_soa_stats(PG_FUNCTION_ARGS)
 {
-	const SiftPreaggRefreshStats snap = sift_preagg_refresh_stats;
-	Datum		vals[4] = {
-		Int64GetDatum(snap.blocks_read),
-		Int64GetDatum(snap.blocks_pruned),
-		Int64GetDatum(snap.stream_bytes_decoded),
-		Int64GetDatum(snap.svec_dict32_batches)
+	int64	   *ptrs[4] = {
+		&sift_preagg_refresh_stats.blocks_read,
+		&sift_preagg_refresh_stats.blocks_pruned,
+		&sift_preagg_refresh_stats.stream_bytes_decoded,
+		&sift_preagg_refresh_stats.svec_dict32_batches
 	};
-	bool		isnull[4] = {false};
-	TupleDesc	tupdesc;
 
-	if (PG_GETARG_BOOL(0))
-	{
-		sift_preagg_refresh_stats.blocks_read = 0;
-		sift_preagg_refresh_stats.blocks_pruned = 0;
-		sift_preagg_refresh_stats.stream_bytes_decoded = 0;
-		sift_preagg_refresh_stats.svec_dict32_batches = 0;
-	}
-	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &tupdesc) == TYPEFUNC_COMPOSITE,
-				   "return type must be a row type");
-	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(tupdesc, vals, isnull)));
+	return return_stats_ptrs(fcinfo, ptrs, 4);
 }
 
 typedef struct PreaggSoaInfoAgg
@@ -358,69 +386,35 @@ accum_soa_section(Relation rel, const SiftPart *part, uint16 tag, PreaggSoaInfoA
 	pfree(raw);
 }
 
+static void
+visit_soa_part(Relation rel, const SiftPart *part, uint16 tag, int t, void *arg)
+{
+	accum_soa_section(rel, part, tag, &((PreaggSoaInfoAgg *) arg)[t]);
+}
+
+static void
+emit_soa_row(ReturnSetInfo *rsi, const char *name, int t, const void *arg)
+{
+	const PreaggSoaInfoAgg *a = &((const PreaggSoaInfoAgg *) arg)[t];
+
+	if (a->parts == 0)
+		return;
+	{
+		const Datum vals[6] = {
+			CStringGetTextDatum(name), Int32GetDatum(a->version), Int64GetDatum(a->total_blocks),
+			Int64GetDatum(a->total_cells), Int64GetDatum(a->soa_bytes), Int64GetDatum(a->row_bytes)
+		};
+
+		emit_srf_datums(rsi, vals, 6);
+	}
+}
+
 Datum
 sift_test_f2_preagg_soa_info(PG_FUNCTION_ARGS)
 {
-	Relation	rel = f2t_open_index(fcinfo, AccessShareLock);
-	SiftColMetaPageData meta = sift_col_meta_read(rel);
-	ReturnSetInfo *rsi = f2t_srf_begin(fcinfo);
-	static const uint16 tags[2] = {SEC_PREAGG, SEC_PREAGG_ROLLUP};
-	static const char *const names[2] = {"SEC_PREAGG", "SEC_PREAGG_ROLLUP"};
 	PreaggSoaInfoAgg agg[2] = {{0}};
 
-	if (meta.common.am_kind == SIFT_AM_PREAGG)
-	{
-		SiftDerivedLedger ledger = {0};
-
-		sift_derived_ledger_read(rel, &meta, &ledger, false);
-		for (int i = 0; i < ledger.n; i++)
-		{
-			SiftDerivedRecord rec;
-			SiftPart   *part;
-
-			sift_derived_get(&ledger, i, &rec);
-			if (rec.link.derived_gen == 0)
-				continue;
-			part = sift_part_open_desc(rel, &rec.part, sift_derived_part_id(rel));
-			for (int t = 0; t < 2; t++)
-				accum_soa_section(rel, part, tags[t], &agg[t]);
-		}
-	}
-	else
-	{
-		SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
-
-		for (int i = 0; i < mr.n; i++)
-		{
-			int			np = 0;
-			SiftPartDesc *pd = sift_manifest_read_parts(rel, &mr.entries[i], &np);
-
-			for (int j = 0; j < np; j++)
-			{
-				SiftPart   *part = sift_part_open_desc(rel, &pd[j], (uint32) mr.entries[i].part_id);
-
-				for (int t = 0; t < 2; t++)
-					accum_soa_section(rel, part, tags[t], &agg[t]);
-			}
-		}
-	}
-	for (int t = 0; t < 2; t++)
-	{
-		Datum		vals[6];
-		bool		nulls[6] = {false};
-
-		if (agg[t].parts == 0)
-			continue;
-		vals[0] = CStringGetTextDatum(names[t]);
-		vals[1] = Int32GetDatum(agg[t].version);
-		vals[2] = Int64GetDatum(agg[t].total_blocks);
-		vals[3] = Int64GetDatum(agg[t].total_cells);
-		vals[4] = Int64GetDatum(agg[t].soa_bytes);
-		vals[5] = Int64GetDatum(agg[t].row_bytes);
-		f2t_srf_put(rsi, vals, nulls);
-	}
-	relation_close(rel, AccessShareLock);
-	return (Datum) 0;
+	return run_preagg_section_srf(fcinfo, visit_soa_part, emit_soa_row, agg);
 }
 
 #endif							/* SIFT_TESTING */

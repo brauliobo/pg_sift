@@ -244,17 +244,21 @@ lock_meta(Relation rel, int lockmode, bool recheck pg_attribute_unused())
 		SIFT_F2_GATE(SIFT_F2_GATE_LOCATE_META);
 #endif
 	Assert(!sift_blk_locked_by_me(buf));
-	LockBuffer(buf, lockmode);
-	PG_TRY();
 	{
-		sift_col_meta_validate(rel, BufferGetPage(buf), lockmode == BUFFER_LOCK_EXCLUSIVE);
+		uint32		holdoff = InterruptHoldoffCount;
+
+		LockBuffer(buf, lockmode);
+		PG_TRY();
+		{
+			sift_col_meta_validate(rel, BufferGetPage(buf), lockmode == BUFFER_LOCK_EXCLUSIVE);
+		}
+		PG_CATCH();
+		{
+			sift_xlog_catch_release(&(SiftXlog) {0}, holdoff, buf);
+			PG_RE_THROW();
+		}
+		PG_END_TRY();
 	}
-	PG_CATCH();
-	{
-		UnlockReleaseBuffer(buf);
-		PG_RE_THROW();
-	}
-	PG_END_TRY();
 	return buf;
 }
 

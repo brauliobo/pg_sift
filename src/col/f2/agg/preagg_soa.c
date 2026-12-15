@@ -510,10 +510,8 @@ sift_agg_preagg_fold_soa(SiftAggPreagg *pa, const PartBind *pb, const SiftF2Gran
 		bool		used_dict32 = false;
 
 		CHECK_FOR_INTERRUPTS();
-		for (uint32 k = 0; k < chunk; k++)
+		for (uint32 r = base; r < base + chunk; r++)
 		{
-			const uint32 r = base + k;
-
 			if (soa->row_count[r] == 0 || (has_preds && !soa_cell_passes(pb, cd, o, soa, r)))
 			{
 				all_pass = false;
@@ -521,6 +519,7 @@ sift_agg_preagg_fold_soa(SiftAggPreagg *pa, const PartBind *pb, const SiftF2Gran
 			}
 			if (!soa_cell_acc(pb, pa->spec, cd, soa, r, &acc[(Size) nout * naggs]))
 				return false;
+			Assert(nout < lengthof(sel));
 			sel[nout++] = r;
 		}
 		if (nout == 0)

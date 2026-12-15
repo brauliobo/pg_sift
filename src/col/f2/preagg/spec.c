@@ -277,6 +277,22 @@ parse_grouping_ident(const char **pp, const char **name_out)
 }
 
 static const char *
+skip_ws_opt_comma(const char **pp, char end_ch, const char *trailing_err, bool *saw_comma)
+{
+	const char *p = *pp;
+
+	while (isspace((unsigned char) *p)) p++;
+	*saw_comma = (*p == ',');
+	if (*saw_comma)
+	{
+		for (p++; isspace((unsigned char) *p); p++) {}
+		if (*p == end_ch) return trailing_err;
+	}
+	*pp = p;
+	return NULL;
+}
+
+static const char *
 parse_grouping_sets(const char *value, GroupingSetsDecl *out)
 {
 	const char *p = value;
@@ -299,7 +315,7 @@ parse_grouping_sets(const char *value, GroupingSetsDecl *out)
 			p++;
 		if (*p != ')')
 		{
-			for (;;)
+			while (set->ndims <= SIFT_PREAGG_MAX_DIMS)
 			{
 				const char *name = NULL;
 				const char *why = parse_grouping_ident(&p, &name);
@@ -312,35 +328,25 @@ parse_grouping_sets(const char *value, GroupingSetsDecl *out)
 				if (set->ndims >= SIFT_PREAGG_MAX_DIMS)
 					return psprintf("grouping set exceeds maximum of %d dimensions", SIFT_PREAGG_MAX_DIMS);
 				set->dims[set->ndims++] = name;
-				while (isspace((unsigned char) *p))
-					p++;
-				if (*p == ',')
 				{
-					p++;
-					while (isspace((unsigned char) *p))
-						p++;
-					if (*p == ')')
-						return "trailing comma in grouping set";
-					continue;
+					bool		comma = false;
+					const char *err = skip_ws_opt_comma(&p, ')', "trailing comma in grouping set", &comma);
+
+					if (err != NULL) return err;
+					if (comma) continue;
 				}
 				break;
 			}
 		}
-		if (*p != ')')
-			return "expected ')' or ',' in grouping set";
+		if (*p != ')') return "expected ')' or ',' in grouping set";
 		p++;
-		while (isspace((unsigned char) *p))
-			p++;
-		if (*p == ',')
 		{
-			p++;
-			while (isspace((unsigned char) *p))
-				p++;
-			if (*p == '\0')
-				return "trailing comma in grouping_sets";
+			bool		comma = false;
+			const char *err = skip_ws_opt_comma(&p, '\0', "trailing comma in grouping_sets", &comma);
+
+			if (err != NULL) return err;
+			if (!comma && *p != '\0') return "expected ',' between grouping sets";
 		}
-		else if (*p != '\0')
-			return "expected ',' between grouping sets";
 	}
 	return NULL;
 }
@@ -382,6 +388,13 @@ read_decl(const SiftPreaggIndexOptions *opt, PreaggDeclaration *d)
 	return NULL;
 }
 
+static void
+note_dict_leaf(SiftPreaggIndexSpec *s, int leaf, SiftPreaggDimKind kind)
+{
+	if (sift_preagg_dict_dim(kind)) s->dict_leaves = bms_add_member(s->dict_leaves, leaf);
+	if (kind == SIFT_PDIM_IMAGE32) s->image_leaves = bms_add_member(s->image_leaves, leaf);
+}
+
 static bool
 add_dim(SiftPreaggIndexSpec *s, int leaf, SiftPreaggDimKind kind)
 {
@@ -394,10 +407,7 @@ add_dim(SiftPreaggIndexSpec *s, int leaf, SiftPreaggDimKind kind)
 		return false;
 	c->dim_leaf[c->ndims] = leaf;
 	c->dim_kind[c->ndims++] = kind;
-	if (sift_preagg_dict_dim(kind))
-		s->dict_leaves = bms_add_member(s->dict_leaves, leaf);
-	if (kind == SIFT_PDIM_IMAGE32)
-		s->image_leaves = bms_add_member(s->image_leaves, leaf);
+	note_dict_leaf(s, leaf, kind);
 	return true;
 }
 
@@ -443,9 +453,8 @@ add_measure(SiftPreaggIndexSpec *s, int leaf, SiftPreaggMeasKind kind, uint32 ex
 }
 
 static bool
-add_distinct(SiftPreaggIndexSpec *s, const SiftColSchema *schema, int leaf)
+add_cube_distinct(SiftPreaggCubeDesc *c, const SiftColSchema *schema, int leaf)
 {
-	SiftPreaggCubeDesc *c = &s->plan.cube[0];
 	const SiftPreaggDimKind kind = sift_preagg_dimension_kind(&schema->cols[leaf]);
 
 	for (int d = 0; d < c->ndims; d++)
@@ -457,10 +466,17 @@ add_distinct(SiftPreaggIndexSpec *s, const SiftColSchema *schema, int leaf)
 	if (c->ndistinct == SIFT_PREAGG_MAX_DIST || kind == 0)
 		return false;
 	c->dist_leaf[c->ndistinct++] = leaf;
-	if (sift_preagg_dict_dim(kind))
-		s->dict_leaves = bms_add_member(s->dict_leaves, leaf);
-	if (kind == SIFT_PDIM_IMAGE32)
-		s->image_leaves = bms_add_member(s->image_leaves, leaf);
+	return true;
+}
+
+static bool
+add_distinct(SiftPreaggIndexSpec *s, const SiftColSchema *schema, int leaf)
+{
+	const SiftPreaggDimKind kind = sift_preagg_dimension_kind(&schema->cols[leaf]);
+
+	if (!add_cube_distinct(&s->plan.cube[0], schema, leaf))
+		return false;
+	note_dict_leaf(s, leaf, kind);
 	return true;
 }
 
@@ -686,23 +702,6 @@ add_cube_dim(SiftPreaggCubeDesc *c, int leaf, SiftPreaggDimKind kind)
 		return false;
 	c->dim_leaf[c->ndims] = leaf;
 	c->dim_kind[c->ndims++] = kind;
-	return true;
-}
-
-static bool
-add_cube_distinct(SiftPreaggCubeDesc *c, const SiftColSchema *schema, int leaf)
-{
-	const SiftPreaggDimKind kind = sift_preagg_dimension_kind(&schema->cols[leaf]);
-
-	for (int d = 0; d < c->ndims; d++)
-		if (c->dim_leaf[d] == leaf && c->dim_kind[d] == kind)
-			return true;
-	for (int d = 0; d < c->ndistinct; d++)
-		if (c->dist_leaf[d] == leaf)
-			return true;
-	if (c->ndistinct == SIFT_PREAGG_MAX_DIST || kind == 0)
-		return false;
-	c->dist_leaf[c->ndistinct++] = leaf;
 	return true;
 }
 

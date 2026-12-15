@@ -435,51 +435,35 @@ filter_text(const BqText *t, const SiftVec *v, SiftBatchSel *bs)
 {
 	uint16		left = 0;
 
-	if (v->type == SVEC_DICT32)
+	const bool	is_dict = (v->type == SVEC_DICT32);
+	const SiftGranuleDict *d = is_dict ? v->dict : NULL;
+	const uint32 *codes = is_dict ? v->data : NULL;
+	const SiftStrView *views = is_dict ? NULL : v->data;
+
+	for (uint16 w = 0; w < (bs->n_raw + 63) / 64; w++)
 	{
-		const SiftGranuleDict *d = v->dict;
-		const uint32 *codes = v->data;
+		uint64		keep = 0;
 
-		for (uint16 w = 0; w < (bs->n_raw + 63) / 64; w++)
+		for (uint64 bits = bs->mask[w]; bits != 0; bits &= bits - 1)
 		{
-			uint64		keep = 0;
+			const uint16 r = (uint16) (w * 64 + __builtin_ctzll(bits));
+			const bool	valid = v->all_valid || ((v->valid[w] >> (r & 63)) & 1);
 
-			for (uint64 bits = bs->mask[w]; bits != 0; bits &= bits - 1)
+			if (!valid)
+				continue;
+			if (is_dict)
 			{
-				const uint16 r = (uint16) (w * 64 + __builtin_ctzll(bits));
-				const bool	valid = v->all_valid || ((v->valid[w] >> (r & 63)) & 1);
+				const uint32 c = codes[r];
+				const uint8 *p = (const uint8 *) (d->bytes + d->off[c]);
+				const uint32 len = d->off[c + 1] - d->off[c];
 
-				if (valid)
-				{
-					const uint32 c = codes[r];
-					const uint8 *p = (const uint8 *) (d->bytes + d->off[c]);
-					const uint32 len = d->off[c + 1] - d->off[c];
-
-					keep |= (uint64) sift_text_qual_holds(&t->q, p, len) << (r & 63);
-				}
+				keep |= (uint64) sift_text_qual_holds(&t->q, p, len) << (r & 63);
 			}
-			bs->mask[w] = keep;
-			left += (uint16) sift_pc64(keep);
+			else
+				keep |= (uint64) sift_text_qual_holds(&t->q, (const uint8 *) sift_vstr_bytes(&views[r]), views[r].len) << (r & 63);
 		}
-	}
-	else
-	{
-		const SiftStrView *views = v->data;
-
-		for (uint16 w = 0; w < (bs->n_raw + 63) / 64; w++)
-		{
-			uint64		keep = 0;
-
-			for (uint64 bits = bs->mask[w]; bits != 0; bits &= bits - 1)
-			{
-				const uint16 r = (uint16) (w * 64 + __builtin_ctzll(bits));
-				const bool	valid = v->all_valid || ((v->valid[w] >> (r & 63)) & 1);
-
-				keep |= (uint64) (valid && sift_text_qual_holds(&t->q, (const uint8 *) sift_vstr_bytes(&views[r]), views[r].len)) << (r & 63);
-			}
-			bs->mask[w] = keep;
-			left += (uint16) sift_pc64(keep);
-		}
+		bs->mask[w] = keep;
+		left += (uint16) sift_pc64(keep);
 	}
 	bs->n_active = left;
 	bs->all_active = left == bs->n_raw;

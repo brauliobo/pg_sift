@@ -196,8 +196,7 @@ sift_cf_range_hpack_neon(const uint8 *packed, uint32 bits, uint32 n, uint32 a, u
 
 	if (bits < 1 || bits > 32)
 		return 0;
-	neon_load_init(&l, bits, n);
-	for (; (w + 1) * 64 <= n && neon_word_fits(&l, w); w++)
+	for (neon_load_init(&l, bits, n); (w + 1) * 64 <= n && neon_word_fits(&l, w); w++)
 	{
 		const uint8 *word = packed + (size_t) w * bits * 8;
 		uint8x16_t	bytes[4];
@@ -226,8 +225,7 @@ sift_cf_bitmap_hpack_neon(const uint8 *packed, uint32 bits, uint32 n, const uint
 
 	if (bits < 1 || bits > 32)
 		return 0;
-	neon_load_init(&l, bits, n);
-	for (; (w + 1) * 64 <= n && neon_word_fits(&l, w); w++)
+	for (neon_load_init(&l, bits, n); (w + 1) * 64 <= n && neon_word_fits(&l, w); w++)
 	{
 		const uint8 *word = packed + (size_t) w * bits * 8;
 		uint64		m = 0;
@@ -321,19 +319,15 @@ sift_cf_vblock_set_neon(const uint8 *src, uint32 W, uint32 rows, const uint32 *v
 		vkeys[k] = vdupq_n_u32(vals[k]);
 	for (uint32 r = 0; r < rows; r++)
 	{
-		uint32		bp = r * W;
-		uint32		sh = bp & 31;
-		bool		cross = sh + W > 32;
-		const uint8 *a = src + (size_t) (bp >> 5) * 128;
-		const uint8 *b = a + 128;
-		int32x4_t	vsh = vdupq_n_s32(-(int32) sh);
-		int32x4_t	vrsh = vdupq_n_s32((int32) (32 - sh));
+		SiftCfVblockRow row = sift_cf_vblock_row(src, W, r);
+		int32x4_t	vsh = vdupq_n_s32(-(int32) row.sh);
+		int32x4_t	vrsh = vdupq_n_s32((int32) (32 - row.sh));
 		uint32x4_t	c[8];
 		uint32		rmask;
 
 		for (uint32 g = 0; g < 8; g++)
 		{
-			uint32x4_t	u = vblock_load4_neon(a, b, g, cross, vsh, vrsh, vmask);
+			uint32x4_t	u = vblock_load4_neon(row.a, row.b, g, row.cross, vsh, vrsh, vmask);
 			uint32x4_t	acc = vceqq_u32(u, vkeys[0]);
 
 			for (uint32 k = 1; k < nset; k++)
@@ -342,10 +336,7 @@ sift_cf_vblock_set_neon(const uint8 *src, uint32 W, uint32 rows, const uint32 *v
 		}
 		rmask = (uint32) sift_neon_movemask64(neon_pack_cmp16(c[0], c[1], c[2], c[3]),
 											  neon_pack_cmp16(c[4], c[5], c[6], c[7]), z, z);
-		if ((r & 1) == 0)
-			out[r >> 1] = (uint64) rmask;
-		else
-			out[r >> 1] |= (uint64) rmask << 32;
+		sift_cf_vblock_row_store(out, r, rmask);
 	}
 }
 
@@ -361,13 +352,11 @@ sift_cf_vblock_bitmap_neon(const uint8 *src, uint32 W, uint32 rows, const uint64
 
 	for (uint32 r = 0; r < rows; r++)
 	{
-		uint32		bp = r * W;
-		uint32		sh = bp & 31;
-		bool		cross = sh + W > 32;
-		const uint8 *a = src + (size_t) (bp >> 5) * 128;
-		const uint8 *b = a + 128;
-		int32x4_t	vsh = vdupq_n_s32(-(int32) sh);
-		int32x4_t	vrsh = vdupq_n_s32((int32) (32 - sh));
+		SiftCfVblockRow row = sift_cf_vblock_row(src, W, r);
+		const uint8 *a = row.a, *b = row.b;
+		bool		cross = row.cross;
+		int32x4_t	vsh = vdupq_n_s32(-(int32) row.sh);
+		int32x4_t	vrsh = vdupq_n_s32((int32) (32 - row.sh));
 		uint32		rmask = 0;
 
 		if (small)

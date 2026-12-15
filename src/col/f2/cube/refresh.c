@@ -419,6 +419,34 @@ mark_member_keys(const SiftScopePairMap *pm, int64 member, bool *hit)
 }
 
 /* The keys that actually have rows in the granules [lo, hi), ascending: uses exact members (single-member zone, runs, or rows) instead of coarse zone ranges */
+static void
+refresh_touched_member_cb(const SiftScopePairMap *pm, int64 m, void *arg)
+{
+	mark_member_keys(pm, m, (bool *) arg);
+}
+
+static bool
+refresh_touched_fallback_cb(const SiftScopePairMap *pm, bool has_mm, int64 lo_m, int64 hi_m, void *arg)
+{
+	bool	   *hit = (bool *) arg;
+
+	if (!has_mm)
+	{
+		memset(hit, true, sizeof(bool) * pm->nkeys);
+		return false;
+	}
+	for (uint32 i = sift_spm_member_lower_bound(pm, lo_m); i < pm->nmembers; i++)
+	{
+		SiftScopeMemberSpan span = sift_spm_member_at(pm, i);
+
+		if (span.id > hi_m)
+			break;
+		for (uint64 j = span.first; j < span.end; j++)
+			hit[sift_spm_ordinal_at(pm, j)] = true;
+	}
+	return true;
+}
+
 static int64 *
 keys_touched(const SiftScopePairMap *pm, const SiftScopeGranSource *src, uint32 lo, uint32 hi, uint32 *n)
 {
@@ -426,90 +454,13 @@ keys_touched(const SiftScopePairMap *pm, const SiftScopeGranSource *src, uint32 
 		return sift_pck2_keys_touched(pm, src, lo, hi, n);
 	int64	   *keys = palloc(sizeof(int64) * Max(pm->nkeys, 1));
 	bool	   *hit = palloc0(sizeof(bool) * Max(pm->nkeys, 1));
-	SiftEntHome *runs = NULL;
-	MemoryContext gcx = NULL;
-
 	*n = 0;
 	if (pm->nkeys == 0 || lo >= hi)
 	{
 		pfree(hit);
 		return keys;
 	}
-	for (uint32 g = lo; g < hi; g++)
-	{
-		SiftScopeGranHead h = {0};
-
-		CHECK_FOR_INTERRUPTS();
-		src->head(src->arg, g, &h);
-		if (h.nrows == 0)
-			continue;
-		if (h.member.has_min_max && !sift_spm_range_hits(pm, h.member.min, h.member.max))
-			continue;
-		if (h.member.has_min_max && h.member.nnull == 0 && h.member.min == h.member.max)
-		{
-			mark_member_keys(pm, h.member.min, hit);
-			continue;
-		}
-		if (src->runs != NULL)
-		{
-			uint32		nr;
-
-			if (runs == NULL)
-				runs = palloc(sizeof(SiftEntHome) << SIFT_GRANULE_ROW_BITS);
-			nr = src->runs(src->arg, g, runs);
-			for (uint32 i = 0; i < nr; i++)
-				mark_member_keys(pm, runs[i].entity_id, hit);
-		}
-		else if (src->rows != NULL)
-		{
-			SiftScopeRows rows = {0};
-			const SiftScopeDictMap *map = NULL;
-			MemoryContext prev_cx;
-			bool		have_prev = false;
-			int64		prev_m = 0;
-
-			if (gcx == NULL)
-				gcx = sift_mem_allocset_create(CurrentMemoryContext, "scope refresh touched");
-			prev_cx = MemoryContextSwitchTo(gcx);
-			src->rows(src->arg, g, &rows, &map);
-			for (uint32 r = 0; r < rows.n; r++)
-			{
-				int64		m;
-
-				if (rows.member_null != NULL && rows.member_null[r])
-					continue;
-				m = rows.member[r];
-				if (have_prev && m == prev_m)
-					continue;
-				have_prev = true;
-				prev_m = m;
-				mark_member_keys(pm, m, hit);
-			}
-			MemoryContextSwitchTo(prev_cx);
-			MemoryContextReset(gcx);
-		}
-		else if (!h.member.has_min_max)
-		{
-			memset(hit, true, sizeof(bool) * pm->nkeys);
-			break;
-		}
-		else
-		{
-			for (uint32 i = sift_spm_member_lower_bound(pm, h.member.min); i < pm->nmembers; i++)
-			{
-				SiftScopeMemberSpan span = sift_spm_member_at(pm, i);
-
-				if (span.id > h.member.max)
-					break;
-				for (uint64 j = span.first; j < span.end; j++)
-					hit[sift_spm_ordinal_at(pm, j)] = true;
-			}
-		}
-	}
-	if (runs != NULL)
-		pfree(runs);
-	if (gcx != NULL)
-		MemoryContextDelete(gcx);
+	sift_pck2_walk_touched(pm, src, lo, hi, refresh_touched_member_cb, refresh_touched_fallback_cb, hit);
 	for (uint32 o = 0; o < pm->nkeys; o++)
 		if (hit[o])
 			keys[(*n)++] = sift_spm_key_of(pm, o);
@@ -760,6 +711,18 @@ finish_part_swap_job(SiftRefreshJob *job, const SiftScopeMeta *old, const SiftSc
 		pfree(keys);
 }
 
+static void
+mark_node_dirty(SiftKeyPlan *p, uint32 i, bool meas_only, uint32 nt, uint32 nrefs, bool *any)
+{
+	*any = true;
+	if (!meas_only || nt == nrefs)
+	{
+		p->dirty_node[i] = true;
+		if (p->dirty_refs != NULL)
+			p->dirty_refs[i] = 0;
+	}
+}
+
 /* The plan of a key whose nodes that hold a retired granule go and that takes the new granules; false when there is nothing to do for it */
 static bool
 plan_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, const SiftScopePairMap *pm,
@@ -793,14 +756,7 @@ plan_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, const SiftSco
 				nt++;
 			}
 		if (nt > 0)
-		{
-			any = true;
-			if (!meas_only || nt == nd->nrefs)
-			{
-				p->dirty_node[i] = true;
-				if (p->dirty_refs != NULL) p->dirty_refs[i] = 0;
-			}
-		}
+			mark_node_dirty(p, i, meas_only, nt, nd->nrefs, &any);
 	}
 	if (!any && !takes_new)
 	{
@@ -925,14 +881,7 @@ plan_combined_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, cons
 				}
 		}
 		if (nt > 0 || (!meas_only && hits_node))
-		{
-			any = true;
-			if (!meas_only || nt == nd->nrefs)
-			{
-				p->dirty_node[i] = true;
-				if (p->dirty_refs != NULL) p->dirty_refs[i] = 0;
-			}
-		}
+			mark_node_dirty(p, i, meas_only, nt, nd->nrefs, &any);
 	}
 	if (!any && !takes_new && d == NULL)
 	{

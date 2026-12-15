@@ -33,7 +33,6 @@ typedef struct SiftFcEvicted
 
 extern bool sift_fc_shm_register_dir(const char *dir, uint64 hash);
 extern bool sift_fc_directory_ready(uint64 hash, bool publish);
-extern uint64 sift_fc_shm_generation(void);
 
 /* Single-owner incremental restart recovery and segment ID state per registered directory */
 extern bool sift_fc_recover_begin(uint64 hash, uint32 *last_seg_id);
@@ -53,8 +52,6 @@ extern bool sift_fc_shm_unpin(uint64 dir_hash, uint64 hi, uint64 lo, uint32 idx,
 /* Insert chunk into its shard; returns count of LRU victims (with exact dir path) ready to unlink */
 extern int	sift_fc_shm_insert_loc(uint64 dir_hash, uint64 hi, uint64 lo, uint32 idx, const SiftFcLoc *loc,
 								   uint64 budget_bytes, SiftFcEvicted *evicted, int max_evicted);
-extern int	sift_fc_shm_insert(uint64 dir_hash, uint64 hi, uint64 lo, uint32 idx, uint32 bytes,
-							   uint64 budget_bytes, SiftFcEvicted *evicted, int max_evicted);
 
 /* Remove chunk from shared index (on corruption or forget); returns true if caller may unlink now */
 extern bool sift_fc_shm_remove(uint64 dir_hash, uint64 hi, uint64 lo, uint32 idx);

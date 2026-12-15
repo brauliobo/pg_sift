@@ -515,6 +515,48 @@ sort_mcvs_desc(SiftMStatsMcv *m, int n)
 	}
 }
 
+static uint8 *
+mstats_assemble(uint16 nc, uint32 ng, uint16 nj, uint64 total_rows, uint64 off,
+				const SiftMStatsCol *cols, const SiftMStatsJoint *joints,
+				const void *col_ndv_base, size_t col_ndv_stride,
+				const SiftMStatsMcv *mcv_buf, const int64 *hist_buf,
+				const void *joint_ndv_base, size_t joint_ndv_stride)
+{
+	uint8	   *out = palloc0(off);
+	SiftMStatsHdr hdr = {
+		.magic = SIFT_MSTATS_MAGIC,
+		.version = SIFT_MSTATS_VERSION,
+		.ncols = nc,
+		.ngranules = ng,
+		.njoints = nj,
+		.flags = 0,
+		.total_rows = total_rows
+	};
+
+	memcpy(out, &hdr, sizeof(hdr));
+	if (nc > 0)
+		memcpy(out + sizeof(hdr), cols, (size_t) nc * sizeof(SiftMStatsCol));
+	if (nj > 0)
+		memcpy(out + sizeof(hdr) + (size_t) nc * sizeof(SiftMStatsCol), joints, (size_t) nj * sizeof(SiftMStatsJoint));
+	for (uint16 c = 0; c < nc; c++)
+	{
+		if (cols[c].flags & SIFT_MCOL_HAS_NDV)
+			memcpy(out + cols[c].ndv_off, (const char *) col_ndv_base + (size_t) c * col_ndv_stride, SIFT_MSTATS_NDV_REGS);
+		if (cols[c].flags & SIFT_MCOL_HAS_MCV)
+		{
+			const size_t mcv_bytes = (size_t) cols[c].n_mcv * sizeof(SiftMStatsMcv);
+
+			memcpy(out + cols[c].mcv_off, &mcv_buf[(size_t) c * SIFT_MSTATS_MCV_MAX], mcv_bytes);
+		}
+		if (cols[c].flags & SIFT_MCOL_HAS_HIST)
+			memcpy(out + cols[c].hist_off, &hist_buf[(size_t) c * (SIFT_MSTATS_HIST_BINS + 1)],
+				   (size_t) (cols[c].n_hist + 1) * sizeof(int64));
+	}
+	for (uint16 j = 0; j < nj; j++)
+		memcpy(out + joints[j].ndv_off, (const char *) joint_ndv_base + (size_t) j * joint_ndv_stride, SIFT_MSTATS_NDV_REGS);
+	return out;
+}
+
 void *
 sift_mstats_finish(SiftMStatsBuilder *b, uint32 ngranules, uint64 total_rows, uint64 *len)
 {
@@ -527,7 +569,6 @@ sift_mstats_finish(SiftMStatsBuilder *b, uint32 ngranules, uint64 total_rows, ui
 	uint64		off = sizeof(SiftMStatsHdr) + (uint64) nc * sizeof(SiftMStatsCol) +
 		(uint64) nj * sizeof(SiftMStatsJoint);
 	uint8	   *out;
-	SiftMStatsHdr hdr;
 
 	for (uint16 c = 0; c < nc; c++)
 	{
@@ -598,34 +639,10 @@ sift_mstats_finish(SiftMStatsBuilder *b, uint32 ngranules, uint64 total_rows, ui
 		off += SIFT_MSTATS_NDV_REGS;
 	}
 
-	out = palloc0(off);
-	hdr = (SiftMStatsHdr) {
-		.magic = SIFT_MSTATS_MAGIC,
-		.version = SIFT_MSTATS_VERSION,
-		.ncols = nc,
-		.ngranules = ngranules,
-		.njoints = nj,
-		.flags = 0,
-		.total_rows = total_rows
-	};
-	memcpy(out, &hdr, sizeof(hdr));
-	if (nc > 0)
-		memcpy(out + sizeof(hdr), cols, (size_t) nc * sizeof(SiftMStatsCol));
-	if (nj > 0)
-		memcpy(out + sizeof(hdr) + (size_t) nc * sizeof(SiftMStatsCol), joints, (size_t) nj * sizeof(SiftMStatsJoint));
-	for (uint16 c = 0; c < nc; c++)
-	{
-		if (cols[c].flags & SIFT_MCOL_HAS_NDV)
-			memcpy(out + cols[c].ndv_off, b->col[c].ndv.reg, SIFT_MSTATS_NDV_REGS);
-		if (cols[c].flags & SIFT_MCOL_HAS_MCV)
-			memcpy(out + cols[c].mcv_off, &mcv_buf[(size_t) c * SIFT_MSTATS_MCV_MAX],
-				   (size_t) cols[c].n_mcv * sizeof(SiftMStatsMcv));
-		if (cols[c].flags & SIFT_MCOL_HAS_HIST)
-			memcpy(out + cols[c].hist_off, &hist_buf[(size_t) c * (SIFT_MSTATS_HIST_BINS + 1)],
-				   (size_t) (cols[c].n_hist + 1) * sizeof(int64));
-	}
-	for (uint16 j = 0; j < nj; j++)
-		memcpy(out + joints[j].ndv_off, b->joints[j].ndv.reg, SIFT_MSTATS_NDV_REGS);
+	out = mstats_assemble(nc, ngranules, nj, total_rows, off, cols, joints,
+						  nc > 0 ? b->col[0].ndv.reg : NULL, sizeof(b->col[0]),
+						  mcv_buf, hist_buf,
+						  nj > 0 ? b->joints[0].ndv.reg : NULL, sizeof(b->joints[0]));
 
 	pfree(cols);
 	pfree(joints);
@@ -655,7 +672,6 @@ sift_mstats_merge(const void *const *blobs, const uint64 *lens, int n, uint64 *l
 	uint16		nj = 0;
 	uint64		off;
 	uint8	   *out;
-	SiftMStatsHdr hdr;
 
 	if (n <= 0 || blobs == NULL || lens == NULL || blobs[0] == NULL || lens[0] < sizeof(first))
 		return NULL;
@@ -810,34 +826,10 @@ sift_mstats_merge(const void *const *blobs, const uint64 *lens, int n, uint64 *l
 		off += SIFT_MSTATS_NDV_REGS;
 	}
 
-	out = palloc0(off);
-	hdr = (SiftMStatsHdr) {
-		.magic = SIFT_MSTATS_MAGIC,
-		.version = SIFT_MSTATS_VERSION,
-		.ncols = nc,
-		.ngranules = ng,
-		.njoints = nj,
-		.flags = 0,
-		.total_rows = total_rows
-	};
-	memcpy(out, &hdr, sizeof(hdr));
-	if (nc > 0)
-		memcpy(out + sizeof(hdr), cols, (size_t) nc * sizeof(SiftMStatsCol));
-	if (nj > 0)
-		memcpy(out + sizeof(hdr) + (size_t) nc * sizeof(SiftMStatsCol), joints, (size_t) nj * sizeof(SiftMStatsJoint));
-	for (uint16 c = 0; c < nc; c++)
-	{
-		if (cols[c].flags & SIFT_MCOL_HAS_NDV)
-			memcpy(out + cols[c].ndv_off, col_ndvs[c].reg, SIFT_MSTATS_NDV_REGS);
-		if (cols[c].flags & SIFT_MCOL_HAS_MCV)
-			memcpy(out + cols[c].mcv_off, &col_mcvs[(size_t) c * SIFT_MSTATS_MCV_MAX],
-				   (size_t) cols[c].n_mcv * sizeof(SiftMStatsMcv));
-		if (cols[c].flags & SIFT_MCOL_HAS_HIST)
-			memcpy(out + cols[c].hist_off, &col_hists[(size_t) c * (SIFT_MSTATS_HIST_BINS + 1)],
-				   (size_t) (cols[c].n_hist + 1) * sizeof(int64));
-	}
-	for (uint16 j = 0; j < nj; j++)
-		memcpy(out + joints[j].ndv_off, joint_ndvs[j].reg, SIFT_MSTATS_NDV_REGS);
+	out = mstats_assemble(nc, ng, nj, total_rows, off, cols, joints,
+						  nc > 0 ? col_ndvs[0].reg : NULL, sizeof(col_ndvs[0]),
+						  col_mcvs, col_hists,
+						  nj > 0 ? joint_ndvs[0].reg : NULL, sizeof(joint_ndvs[0]));
 
 	pfree(ms);
 	pfree(cols);

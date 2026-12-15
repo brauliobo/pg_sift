@@ -7,6 +7,7 @@
 #define SIFT_COL_F2_AGG_LATE_STATS_H
 
 #include "postgres.h"
+#include "utils/jsonb.h"
 
 typedef enum SiftExecLateStatId
 {
@@ -28,5 +29,25 @@ extern void sift_exec_late_stat_add(SiftExecLateStatId id, uint64 n);
 #else
 #define SIFT_EL_ADD(id, n) ((void) 0)
 #endif
+
+struct Jsonb;
+struct SiftAggStats;
+struct SiftAggVet;
+
+typedef struct SiftAggDocCacheEntry
+{
+	uint64		tid;
+	AttrNumber	att;
+	bool		isnull;
+	Jsonb	   *jb;
+} SiftAggDocCacheEntry;
+
+struct SiftAggVet;
+struct SiftAggScanStats;
+extern Jsonb *sift_f2_agg_doc_cache_get(struct SiftAggVet *vet, struct SiftAggScanStats *stats,
+										MemoryContext batch_cx, SiftAggDocCacheEntry **cache,
+										int *cache_n, int *cache_cap,
+										bool *has_tid, uint64 *last_tid,
+										AttrNumber att, uint64 tid);
 
 #endif							/* SIFT_COL_F2_AGG_LATE_STATS_H */

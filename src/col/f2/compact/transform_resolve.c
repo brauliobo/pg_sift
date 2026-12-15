@@ -572,11 +572,53 @@ sift_transform_resolve_preagg(Relation base_rel, const SiftPart *part,
 	return true;
 }
 
+static uint64 *
+xform_bfs_init(SiftU64Set *visited, uint32 qcap, uint64 seed, uint32 *qtail)
+{
+	uint64	   *queue = palloc_array(uint64, qcap);
+
+	sift_u64set_init(visited, 16);
+	queue[(*qtail)++] = seed;
+	(void) sift_u64set_add(visited, seed);
+	return queue;
+}
+
+static bool
+xform_bfs_pop_event(Relation base_rel, const SiftTransformRootView *rv, const uint64 *queue,
+					uint32 *qhead, uint32 qtail, bool with_corr, SiftTransformEventView *ev)
+{
+	while (*qhead < qtail)
+	{
+		uint64		cur = queue[(*qhead)++];
+		uint32		cdst = 0;
+		int			cdir = sift_transform_find_output(rv, cur, &cdst);
+
+		memset(ev, 0, sizeof(*ev));
+		if (cdir >= 0 && sift_transform_read_event(base_rel, &rv->dir[cdir], with_corr, ev))
+			return true;
+	}
+	return false;
+}
+
+static bool
+collect_part_event_gens(Relation base_rel, const SiftPart *part, SiftU64Set *gens)
+{
+	SiftTransformEventView ev = {0};
+
+	if (!sift_transform_read_part_event(base_rel, part, &ev))
+		return false;
+	for (uint32 i = 0; i < ev.hdr.nsrc; i++)
+		(void) sift_u64set_add(gens, ev.srcs[i].gen);
+	sift_transform_event_free(&ev);
+	return true;
+}
+
 bool
 sift_transform_source_gens(Relation base_rel, const SiftPart *part, SiftU64Set *gens)
 {
 	sift_phase_visit(sift_resource_id(col_compact_transform_log, source_gens_visits, count));
 	SiftTransformRootView rv = {0};
+	SiftTransformEventView ev = {0};
 	uint32		dst_idx = 0;
 	int			dir_idx;
 	uint64	   *queue;
@@ -586,42 +628,16 @@ sift_transform_source_gens(Relation base_rel, const SiftPart *part, SiftU64Set *
 	SiftU64Set	visited;
 
 	if (!sift_transform_read_root(base_rel, &rv))
-	{
-		SiftTransformEventView ev = {0};
-
-		if (!sift_transform_read_part_event(base_rel, part, &ev))
-			return false;
-		for (uint32 i = 0; i < ev.hdr.nsrc; i++)
-			(void) sift_u64set_add(gens, ev.srcs[i].gen);
-		sift_transform_event_free(&ev);
-		return true;
-	}
+		return collect_part_event_gens(base_rel, part, gens);
 	dir_idx = sift_transform_find_output(&rv, part->hdr.part_gen, &dst_idx);
 	if (dir_idx < 0)
 	{
-		SiftTransformEventView ev = {0};
-
 		sift_transform_root_free(&rv);
-		if (!sift_transform_read_part_event(base_rel, part, &ev))
-			return false;
-		for (uint32 i = 0; i < ev.hdr.nsrc; i++)
-			(void) sift_u64set_add(gens, ev.srcs[i].gen);
-		sift_transform_event_free(&ev);
-		return true;
+		return collect_part_event_gens(base_rel, part, gens);
 	}
-	sift_u64set_init(&visited, 16);
-	queue = palloc_array(uint64, qcap);
-	queue[qtail++] = part->hdr.part_gen;
-	(void) sift_u64set_add(&visited, part->hdr.part_gen);
-	while (qhead < qtail)
+	queue = xform_bfs_init(&visited, qcap, part->hdr.part_gen, &qtail);
+	while (xform_bfs_pop_event(base_rel, &rv, queue, &qhead, qtail, false, &ev))
 	{
-		uint64		cur = queue[qhead++];
-		uint32		cdst = 0;
-		int			cdir = sift_transform_find_output(&rv, cur, &cdst);
-		SiftTransformEventView ev = {0};
-
-		if (cdir < 0 || !sift_transform_read_event(base_rel, &rv.dir[cdir], false, &ev))
-			continue;
 		for (uint32 i = 0; i < ev.hdr.nsrc; i++)
 		{
 			uint64		sg = ev.srcs[i].gen;
@@ -826,20 +842,6 @@ sift_transform_has_folded(Relation rel, const uint64 *retired, uint32 nretired, 
 	return folded;
 }
 
-uint64
-sift_transform_last_seq(Relation base_rel)
-{
-	SiftTransformRootView rv = {0};
-	uint64		seq = 0;
-
-	if (base_rel != NULL && sift_transform_read_root(base_rel, &rv))
-	{
-		seq = rv.root.last_seq;
-		sift_transform_root_free(&rv);
-	}
-	return seq;
-}
-
 void
 sift_transform_preagg_corrs_free(SiftTransformPreaggCorrs *c)
 {
@@ -876,20 +878,13 @@ sift_transform_read_preagg_corrs(Relation base_rel, const SiftPart *part,
 		return false;
 	}
 	out->complete = true;
-	sift_u64set_init(&visited, 16);
-	queue = palloc_array(uint64, qcap);
-	queue[qtail++] = part->hdr.part_gen;
-	(void) sift_u64set_add(&visited, part->hdr.part_gen);
-	while (qhead < qtail)
+	queue = xform_bfs_init(&visited, qcap, part->hdr.part_gen, &qtail);
 	{
-		uint64		cur = queue[qhead++];
-		uint32		cdst = 0;
-		int			cdir = sift_transform_find_output(&rv, cur, &cdst);
 		SiftTransformEventView ev = {0};
-		bool		has_fold;
 
-		if (cdir < 0 || !sift_transform_read_event(base_rel, &rv.dir[cdir], true, &ev))
-			continue;
+		while (xform_bfs_pop_event(base_rel, &rv, queue, &qhead, qtail, true, &ev))
+	{
+		bool		has_fold;
 		if (ev.hdr.seq > out->max_seq)
 			out->max_seq = ev.hdr.seq;
 		has_fold = (ev.hdr.flags & (SIFT_XFORM_F_DV_EXCISED | SIFT_XFORM_F_DELTA_FOLDED | SIFT_XFORM_F_ABORTED_REMOVED)) != 0;
@@ -924,6 +919,7 @@ sift_transform_read_preagg_corrs(Relation base_rel, const SiftPart *part,
 						pay_cap = pay_cap > 0 ? pay_cap * 2 : 1024;
 						while (pay_cap < out->payload_bytes + c->payload_len)
 							pay_cap *= 2;
+						pay_cap = Min(pay_cap, (uint32) MaxAllocSize);
 						out->payload = out->payload != NULL
 							? repalloc(out->payload, pay_cap)
 							: palloc(pay_cap);
@@ -946,13 +942,14 @@ sift_transform_read_preagg_corrs(Relation base_rel, const SiftPart *part,
 			{
 				if (qtail == qcap)
 				{
-					qcap *= 2;
+					qcap = Min(qcap * 2, (uint32) (MaxAllocSize / sizeof(uint64)));
 					queue = repalloc_array(queue, uint64, qcap);
 				}
 				queue[qtail++] = sg;
 			}
 		}
 		sift_transform_event_free(&ev);
+	}
 	}
 	pfree(queue);
 	sift_u64set_free(&visited);

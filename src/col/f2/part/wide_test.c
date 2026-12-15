@@ -3,6 +3,7 @@
  * and persisted SEC_DYN_JSONB inspection via SiftF2PartPin.
  */
 #include "postgres.h"
+#include "col/f2/preagg/stats_test.h"
 
 #ifdef SIFT_TESTING
 
@@ -62,30 +63,32 @@ sift_test_wide_io_stats(PG_FUNCTION_ARGS)
 	return (Datum) 0;
 }
 
+static void
+wide_for_each_part(Relation rel, void (*fn) (Relation rel, uint32 part_id, const SiftPartDesc *pd, void *arg), void *arg)
+{
+	sift_test_for_each_manifest_part(rel, fn, arg);
+}
+
+static void
+wide_part_bytes_cb(Relation rel, uint32 part_id, const SiftPartDesc *pd, void *arg)
+{
+	uint64	   *total = arg;
+	SiftPart   *p;
+
+	if ((pd->ext_flags & SIFT_PART_EXT_REMOTE) != 0 || (pd->section_flags & SIFT_PART_DESC_F21_WIDE) == 0)
+		return;
+	p = sift_part_open_desc(rel, pd, part_id);
+	*total += sift_wide_disk_bytes(p->wide);
+}
+
 Datum
 sift_test_wide_part_bytes(PG_FUNCTION_ARGS)
 {
 	Oid			relid = sift_rel_must_exist(PG_GETARG_OID(0));
 	Relation	rel = relation_open(relid, AccessShareLock);
-	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
 	uint64		total = 0;
 
-	for (int i = 0; i < mr.n; i++)
-	{
-		int			np = 0;
-		SiftPartDesc *parts = sift_manifest_read_parts(rel, &mr.entries[i], &np);
-
-		for (int j = 0; j < np; j++)
-		{
-			SiftPart   *p;
-
-			if ((parts[j].ext_flags & SIFT_PART_EXT_REMOTE) != 0 ||
-				(parts[j].section_flags & SIFT_PART_DESC_F21_WIDE) == 0)
-				continue;
-			p = sift_part_open_desc(rel, &parts[j], (uint32) mr.entries[i].part_id);
-			total += sift_wide_disk_bytes(p->wide);
-		}
-	}
+	wide_for_each_part(rel, wide_part_bytes_cb, &total);
 	relation_close(rel, AccessShareLock);
 	PG_RETURN_INT64((int64) total);
 }
@@ -201,28 +204,24 @@ sift_test_part_dyn_inspect(PG_FUNCTION_ARGS)
 	return (Datum) 0;
 }
 
+static void
+part_desc_flags_cb(Relation rel pg_attribute_unused(), uint32 part_id pg_attribute_unused(), const SiftPartDesc *pd, void *arg)
+{
+	Datum		v[3] = {Int64GetDatum((int64) pd->part_gen), BoolGetDatum((pd->ext_flags & SIFT_PART_EXT_REMOTE) != 0),
+						Int32GetDatum((int32) pd->section_flags)};
+	bool		n[3] = {false, false, false};
+
+	f2t_srf_put((ReturnSetInfo *) arg, v, n);
+}
+
 /* (rel): the part_gen, remote state and descriptor section_flags of every part */
 Datum
 sift_test_part_desc_flags(PG_FUNCTION_ARGS)
 {
 	Relation	rel = relation_open(sift_rel_must_exist(PG_GETARG_OID(0)), AccessShareLock);
 	ReturnSetInfo *rsi = f2t_srf_begin(fcinfo);
-	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
 
-	for (int i = 0; i < mr.n; i++)
-	{
-		int			np = 0;
-		SiftPartDesc *parts = sift_manifest_read_parts(rel, &mr.entries[i], &np);
-
-		for (int j = 0; j < np; j++)
-		{
-			Datum		v[3] = {Int64GetDatum((int64) parts[j].part_gen), BoolGetDatum((parts[j].ext_flags & SIFT_PART_EXT_REMOTE) != 0),
-			Int32GetDatum((int32) parts[j].section_flags)};
-			bool		n[3] = {false, false, false};
-
-			f2t_srf_put(rsi, v, n);
-		}
-	}
+	wide_for_each_part(rel, part_desc_flags_cb, rsi);
 	relation_close(rel, AccessShareLock);
 	return (Datum) 0;
 }
@@ -414,65 +413,62 @@ sift_test_blocked_sec_stats(PG_FUNCTION_ARGS)
 	return (Datum) 0;
 }
 
+static void
+blocked_sec_info_cb(Relation rel, uint32 part_id, const SiftPartDesc *pd, void *arg)
+{
+	ReturnSetInfo *rsi = arg;
+	SiftPart   *p;
+
+	if ((pd->ext_flags & SIFT_PART_EXT_REMOTE) != 0)
+		return;
+	p = sift_part_open_desc(rel, pd, part_id);
+	for (int s = 0; s < p->hdr.nsec; s++)
+	{
+		const SiftSecDirEntry *se = &p->secdir[s];
+		uint64		raw_len = se->len;
+		int32		nblocks = 0,
+					blk_sz = 0;
+
+		if (se->tag != SEC_PREAGG && se->tag != SEC_PREAGG_ROLLUP && se->tag != SEC_DERIVED_LIST)
+			continue;
+		if (se->flags & SIFT_SEC_FLAG_BLOCKED)
+		{
+			SiftSecBlockHdr bh;
+
+			if (se->flags & SIFT_SEC_FLAG_INLINE)
+				memcpy(&bh, p->inline_payload + se->off, sizeof(bh));
+			else
+				sift_part_read_bytes(rel, p, se->off, sizeof(bh), &bh);
+			raw_len = bh.raw_len;
+			nblocks = (int32) bh.nblocks;
+			blk_sz = (int32) bh.block_size;
+		}
+		else if (se->flags & SIFT_SEC_FLAG_COMPRESSED)
+			raw_len = sift_part_decoded_size(rel, p, se);
+		{
+			Datum		v[7] = {
+				Int64GetDatum((int64) pd->part_gen),
+				Int32GetDatum((int32) se->tag),
+				Int32GetDatum((int32) se->flags),
+				Int64GetDatum((int64) se->len),
+				Int64GetDatum((int64) raw_len),
+				Int32GetDatum(nblocks),
+				Int32GetDatum(blk_sz)
+			};
+			bool		n[7] = {false, false, false, false, false, false, false};
+
+			f2t_srf_put(rsi, v, n);
+		}
+	}
+}
+
 Datum
 sift_test_blocked_sec_info(PG_FUNCTION_ARGS)
 {
 	Relation	rel = relation_open(sift_rel_must_exist(PG_GETARG_OID(0)), AccessShareLock);
 	ReturnSetInfo *rsi = f2t_srf_begin(fcinfo);
-	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
 
-	for (int i = 0; i < mr.n; i++)
-	{
-		int			np = 0;
-		SiftPartDesc *parts = sift_manifest_read_parts(rel, &mr.entries[i], &np);
-
-		for (int j = 0; j < np; j++)
-		{
-			SiftPart   *p;
-
-			if ((parts[j].ext_flags & SIFT_PART_EXT_REMOTE) != 0)
-				continue;
-			p = sift_part_open_desc(rel, &parts[j], (uint32) mr.entries[i].part_id);
-			for (int s = 0; s < p->hdr.nsec; s++)
-			{
-				const SiftSecDirEntry *se = &p->secdir[s];
-				uint64		raw_len = se->len;
-				int32		nblocks = 0,
-							blk_sz = 0;
-
-				if (se->tag != SEC_PREAGG && se->tag != SEC_PREAGG_ROLLUP && se->tag != SEC_DERIVED_LIST)
-					continue;
-				if (se->flags & SIFT_SEC_FLAG_BLOCKED)
-				{
-					SiftSecBlockHdr bh;
-
-					if (se->flags & SIFT_SEC_FLAG_INLINE)
-						memcpy(&bh, p->inline_payload + se->off, sizeof(bh));
-					else
-						sift_part_read_bytes(rel, p, se->off, sizeof(bh), &bh);
-					raw_len = bh.raw_len;
-					nblocks = (int32) bh.nblocks;
-					blk_sz = (int32) bh.block_size;
-				}
-				else if (se->flags & SIFT_SEC_FLAG_COMPRESSED)
-					raw_len = sift_part_decoded_size(rel, p, se);
-				{
-					Datum		v[7] = {
-						Int64GetDatum((int64) parts[j].part_gen),
-						Int32GetDatum((int32) se->tag),
-						Int32GetDatum((int32) se->flags),
-						Int64GetDatum((int64) se->len),
-						Int64GetDatum((int64) raw_len),
-						Int32GetDatum(nblocks),
-						Int32GetDatum(blk_sz)
-					};
-					bool		n[7] = {false, false, false, false, false, false, false};
-
-					f2t_srf_put(rsi, v, n);
-				}
-			}
-		}
-	}
+	wide_for_each_part(rel, blocked_sec_info_cb, rsi);
 	relation_close(rel, AccessShareLock);
 	return (Datum) 0;
 }

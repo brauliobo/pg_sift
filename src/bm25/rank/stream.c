@@ -10,6 +10,7 @@
 #include "core/bounds.h"
 
 #include "core/cmp.h"
+#include "core/steps.h"
 
 /* A walk in ascending gid over the superblocks one scoring leaf has postings in, in one segment */
 typedef struct SiftLeafBoundCur
@@ -396,6 +397,19 @@ seed_conjunctive_seg(UnitStream *st, SeedEnt *ent, int *n, int *worst)
  * threshold is near its final value before the sweep, which then leaves them out. Their bound is that of the one leaf, which is all
  * that is read of the other leaves' lists.
  */
+static inline void
+seed_push(SeedEnt *ent, int *n, int *worst, SeedEnt e)
+{
+	if (*n < RANK_SEED)
+		ent[(*n)++] = e;
+	else if (e.ub > ent[*worst].ub)
+		ent[*worst] = e;
+	else
+		return;
+	if (*n == RANK_SEED)
+		*worst = seed_worst(ent);
+}
+
 int
 rank_seed_units(SiftRanker *r, Unit *seed)
 {
@@ -438,12 +452,7 @@ rank_seed_units(SiftRanker *r, Unit *seed)
 				{
 					SeedEnt		e = {u.maxub, (uint32) s, gid};
 
-					if (n < RANK_SEED)
-						ent[n++] = e;
-					else if (e.ub > ent[worst].ub)
-						ent[worst] = e;
-					if (n == RANK_SEED)
-						worst = seed_worst(ent);
+					seed_push(ent, &n, &worst, e);
 				}
 			}
 			continue;
@@ -458,9 +467,14 @@ rank_seed_units(SiftRanker *r, Unit *seed)
 				continue;
 			}
 		}
-		for (int k = 0; k < ntop; k++)
-			for (int j = 0, leaf = top[k]; j < p->leaves[leaf].nterms[s]; j++)
+		{
+			SIFT_FIXED_WALK(top_w, (uint64) ntop);
+
+			for (int k = 0; k < ntop; k++)
 			{
+				SIFT_WALK_STEP(top_w);
+				for (int j = 0, leaf = top[k]; j < p->leaves[leaf].nterms[s]; j++)
+				{
 				const RkTerm *t = &r->seg[s].term[r->seg[s].first[leaf] + j];
 
 				if (!t->gb)
@@ -497,16 +511,11 @@ rank_seed_units(SiftRanker *r, Unit *seed)
 				{
 					SeedEnt		e = {t->ubw * (float4) t->gb[g].bound, s, t->gb[g].gid};
 
-					if (n < RANK_SEED)
-						ent[n++] = e;
-					else if (e.ub > ent[worst].ub)
-						ent[worst] = e;
-					else
-						continue;
-					if (n == RANK_SEED)
-						worst = seed_worst(ent);
+					seed_push(ent, &n, &worst, e);
+				}
 				}
 			}
+		}
 	}
 	for (int q = 0; q < nwseed; q++)
 	{
@@ -519,14 +528,7 @@ rank_seed_units(SiftRanker *r, Unit *seed)
 			const SiftGroupBounds *b = rank_group_bound(t, g);
 			SeedEnt		e = {t->ubw * (float4) b->bound, (uint32) wseed[q].seg, b->gid};
 
-			if (n < RANK_SEED)
-				ent[n++] = e;
-			else if (e.ub > ent[worst].ub)
-				ent[worst] = e;
-			else
-				continue;
-			if (n == RANK_SEED)
-				worst = seed_worst(ent);
+			seed_push(ent, &n, &worst, e);
 		}
 	}
 	qsort(ent, n, sizeof(SeedEnt), seed_cmp);

@@ -38,14 +38,15 @@ extern void *sift_preagg_merge_inputs(SiftPreaggMergeRead read, const void *arg,
 
 extern bool sift_preagg_sort_dictionary(const SiftPartDict *source, SiftDictEnc **out);
 extern bool sift_preagg_merge_dictionary(const SiftPartDict *const *source, int n, SiftDictEnc **out);
+extern bool sift_preagg_union_part_dicts(Relation index, int leaf, const SiftPart *const *parts, int n,
+										 bool image, SiftDictEnc **out, const uint32 **part_codes);
+extern bool sift_preagg_cell_merge(const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *out, const SiftPreaggGroupHdr *in);
+extern bool sift_preagg_cell_subtract(const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *out, const SiftPreaggGroupHdr *in);
 
 /* A missing remap means the source and output use the same dictionary codes. */
 extern void *sift_preagg_merge_parts(const SiftPreaggMergePart *parts, int nparts,
 									SiftPreaggGranularity granularity, const SiftPreaggMergeDicts *dicts,
 									uint64 *len);
-/* Subtract retired global member parts from an invertible global rollup section. */
-extern void *sift_preagg_global_subtract_parts(Relation rel, const SiftPreaggPart *prior,
-											   const SiftPreaggPart *const *retired, int nretired, uint64 *len);
 struct SiftDerivedLedger;
 struct SiftDerivedRecord;
 extern const SiftPart *sift_preagg_global_subtract_ledger(Relation index, const struct SiftDerivedLedger *previous,

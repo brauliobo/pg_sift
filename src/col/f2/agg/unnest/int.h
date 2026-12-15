@@ -73,13 +73,8 @@ typedef struct UnCol
 	uint32		key_code;		/* resolved dict code for UnCol.key, UINT32_MAX if absent */
 } UnCol;
 
-typedef struct UnDocCacheEntry
-{
-	uint64		tid;
-	AttrNumber	att;
-	bool		isnull;
-	Jsonb	   *jb;
-} UnDocCacheEntry;
+#include "col/f2/agg/late_stats.h"
+typedef SiftAggDocCacheEntry UnDocCacheEntry;
 
 /* a map of a document whose members are columns of the rows: one more group of the pull, after the arrays of the streams */
 typedef struct UnMap

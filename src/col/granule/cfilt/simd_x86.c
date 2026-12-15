@@ -197,70 +197,70 @@ sift_cf_range_w8_avx2(const uint8 *p, uint32 n, uint8 a, uint8 span, uint64 *out
 	}
 }
 
+SIFT_TARGET_AVX2 static pg_attribute_always_inline bool
+hpack_load_begin(HpackLoad *l, uint32 bits, uint32 n)
+{
+	if (bits < 1 || bits > 32)
+		return false;
+	hpack_load_init(l, bits, n);
+	return true;
+}
+
+#define HPACK_AVX2_WORDS(packed, bits, n, out, body) \
+	do { \
+		HpackLoad	l; \
+		uint32		w = 0; \
+		if (!hpack_load_begin(&l, (bits), (n))) \
+			return 0; \
+		for (; (w + 1) * 64 <= (n) && hpack_word_fits(&l, w); w++) \
+		{ \
+			uint64		m = 0; \
+			for (uint32 g = 0; g < 8; g++) \
+			{ \
+				__m256i		u = hpack_load8(&l, (packed), w, g); \
+				body \
+			} \
+			(out)[w] = m; \
+		} \
+		return w * 64; \
+	} while (0)
+
 SIFT_TARGET_AVX2 uint32
 sift_cf_range_hpack_avx2(const uint8 *packed, uint32 bits, uint32 n, uint32 a, uint32 span, uint64 *out)
 {
-	HpackLoad	l;
 	const __m256i va = _mm256_set1_epi32((int) a),
 				vs = _mm256_set1_epi32((int) span);
-	uint32		w = 0;
 
-	if (bits < 1 || bits > 32)
-		return 0;
-	hpack_load_init(&l, bits, n);
-	for (; (w + 1) * 64 <= n && hpack_word_fits(&l, w); w++)
-	{
-		uint64		m = 0;
+	HPACK_AVX2_WORDS(packed, bits, n, out, {
+		__m256i		d = _mm256_sub_epi32(u, va);
+		__m256i		cmp = _mm256_cmpeq_epi32(_mm256_min_epu32(d, vs), d);
+		uint32		m8 = (uint32) _mm256_movemask_ps(_mm256_castsi256_ps(cmp));
 
-		for (uint32 g = 0; g < 8; g++)
-		{
-			__m256i		u = hpack_load8(&l, packed, w, g);
-			__m256i		d = _mm256_sub_epi32(u, va);
-			__m256i		cmp = _mm256_cmpeq_epi32(_mm256_min_epu32(d, vs), d);
-			uint32		m8 = (uint32) _mm256_movemask_ps(_mm256_castsi256_ps(cmp));
-
-			m |= (uint64) m8 << (g * 8);
-		}
-		out[w] = m;
-	}
-	return w * 64;
+		m |= (uint64) m8 << (g * 8);
+	});
 }
 
 SIFT_TARGET_AVX2 uint32
 sift_cf_bitmap_hpack_avx2(const uint8 *packed, uint32 bits, uint32 n, const uint64 *bm, uint64 lim, uint64 *out)
 {
 	uint32		lim32 = lim > PG_UINT32_MAX ? PG_UINT32_MAX : (uint32) lim;
-	HpackLoad	l;
 	const __m256i vlim = _mm256_set1_epi32((int) lim32),
 				v31 = _mm256_set1_epi32(31),
 				v1 = _mm256_set1_epi32(1),
 				vzero = _mm256_setzero_si256();
 	const int  *bm32 = (const int *) bm;
-	uint32		w = 0;
 
-	if (bits < 1 || bits > 32)
-		return 0;
-	hpack_load_init(&l, bits, n);
-	for (; (w + 1) * 64 <= n && hpack_word_fits(&l, w); w++)
-	{
-		uint64		m = 0;
+	HPACK_AVX2_WORDS(packed, bits, n, out, {
+		__m256i		in_rng = _mm256_cmpeq_epi32(_mm256_min_epu32(u, vlim), u);
+		__m256i		safe_u = _mm256_and_si256(u, in_rng);
+		__m256i		widx = _mm256_srli_epi32(safe_u, 5);
+		__m256i		words = _mm256_mask_i32gather_epi32(vzero, bm32, widx, in_rng, 4);
+		__m256i		bit = _mm256_and_si256(_mm256_srlv_epi32(words, _mm256_and_si256(safe_u, v31)), v1);
+		__m256i		hit = _mm256_and_si256(in_rng, _mm256_cmpeq_epi32(bit, v1));
+		uint32		m8 = (uint32) _mm256_movemask_ps(_mm256_castsi256_ps(hit));
 
-		for (uint32 g = 0; g < 8; g++)
-		{
-			__m256i		u = hpack_load8(&l, packed, w, g);
-			__m256i		in_rng = _mm256_cmpeq_epi32(_mm256_min_epu32(u, vlim), u);
-			__m256i		safe_u = _mm256_and_si256(u, in_rng);
-			__m256i		widx = _mm256_srli_epi32(safe_u, 5);
-			__m256i		words = _mm256_mask_i32gather_epi32(vzero, bm32, widx, in_rng, 4);
-			__m256i		bit = _mm256_and_si256(_mm256_srlv_epi32(words, _mm256_and_si256(safe_u, v31)), v1);
-			__m256i		hit = _mm256_and_si256(in_rng, _mm256_cmpeq_epi32(bit, v1));
-			uint32		m8 = (uint32) _mm256_movemask_ps(_mm256_castsi256_ps(hit));
-
-			m |= (uint64) m8 << (g * 8);
-		}
-		out[w] = m;
-	}
-	return w * 64;
+		m |= (uint64) m8 << (g * 8);
+	});
 }
 
 SIFT_TARGET_AVX2 uint32
@@ -310,81 +310,67 @@ vblock_load8_avx2(const uint8 *a, const uint8 *b, uint32 g, bool cross, __m128i 
 	return _mm256_and_si256(x, vmask);
 }
 
+#define VBLOCK_INIT_SET(vec_t, set1) \
+	vec_t		vkeys[16] pg_attribute_aligned(64); \
+	const vec_t vmask = set1((int) (W >= 32 ? ~0u : (1u << W) - 1)); \
+	for (uint32 k = 0; k < nset; k++) \
+		vkeys[k] = set1((int) vals[k])
+
+#define VBLOCK_INIT_BM(vec_t, set1, setzero) \
+	uint32		lim32 = lim > PG_UINT32_MAX ? PG_UINT32_MAX : (uint32) lim; \
+	const vec_t vmask = set1((int) (W >= 32 ? ~0u : (1u << W) - 1)); \
+	const vec_t vlim = set1((int) lim32); \
+	const vec_t v31 = set1(31); \
+	const vec_t v1 = set1(1); \
+	const vec_t vzero = setzero(); \
+	const int  *bm32 = (const int *) bm; \
+	const bool	small = lim32 < 32; \
+	const vec_t vbm0 = small ? set1(bm32[0]) : vzero
+
+#define VBLOCK_ROW_SHIFTS(src, W, r) \
+	SiftCfVblockRow row = sift_cf_vblock_row((src), (W), (r)); \
+	__m128i		vsh = _mm_cvtsi32_si128((int) row.sh); \
+	__m128i		vrsh = _mm_cvtsi32_si128((int) (32 - row.sh))
+
+#define VBLOCK_AVX2_ROWS(src, W, rows, out, body) \
+	for (uint32 r = 0; r < (rows); r++) \
+	{ \
+		VBLOCK_ROW_SHIFTS((src), (W), r); \
+		uint32		rmask = 0; \
+		for (uint32 g = 0; g < 4; g++) \
+		{ \
+			__m256i		u = vblock_load8_avx2(row.a, row.b, g, row.cross, vsh, vrsh, vmask); \
+			body \
+		} \
+		sift_cf_vblock_row_store((out), r, rmask); \
+	}
+
 SIFT_TARGET_AVX2 void
 sift_cf_vblock_set_avx2(const uint8 *src, uint32 W, uint32 rows, const uint32 *vals, uint32 nset, uint64 *out)
 {
-	__m256i		vkeys[16] pg_attribute_aligned(64);
-	const __m256i vmask = _mm256_set1_epi32((int) (W >= 32 ? ~0u : (1u << W) - 1));
+	VBLOCK_INIT_SET(__m256i, _mm256_set1_epi32);
+	VBLOCK_AVX2_ROWS(src, W, rows, out, {
+		__m256i		acc = _mm256_cmpeq_epi32(u, vkeys[0]);
 
-	for (uint32 k = 0; k < nset; k++)
-		vkeys[k] = _mm256_set1_epi32((int) vals[k]);
-	for (uint32 r = 0; r < rows; r++)
-	{
-		uint32		bp = r * W;
-		uint32		sh = bp & 31;
-		bool		cross = sh + W > 32;
-		const uint8 *a = src + (size_t) (bp >> 5) * 128;
-		const uint8 *b = a + 128;
-		__m128i		vsh = _mm_cvtsi32_si128((int) sh);
-		__m128i		vrsh = _mm_cvtsi32_si128((int) (32 - sh));
-		uint32		rmask = 0;
-
-		for (uint32 g = 0; g < 4; g++)
-		{
-			__m256i		u = vblock_load8_avx2(a, b, g, cross, vsh, vrsh, vmask);
-			__m256i		acc = _mm256_cmpeq_epi32(u, vkeys[0]);
-
-			for (uint32 k = 1; k < nset; k++)
-				acc = _mm256_or_si256(acc, _mm256_cmpeq_epi32(u, vkeys[k]));
-			rmask |= (uint32) _mm256_movemask_ps(_mm256_castsi256_ps(acc)) << (g * 8);
-		}
-		if ((r & 1) == 0)
-			out[r >> 1] = (uint64) rmask;
-		else
-			out[r >> 1] |= (uint64) rmask << 32;
-	}
+		for (uint32 k = 1; k < nset; k++)
+			acc = _mm256_or_si256(acc, _mm256_cmpeq_epi32(u, vkeys[k]));
+		rmask |= (uint32) _mm256_movemask_ps(_mm256_castsi256_ps(acc)) << (g * 8);
+	});
 }
 
 SIFT_TARGET_AVX2 void
 sift_cf_vblock_bitmap_avx2(const uint8 *src, uint32 W, uint32 rows, const uint64 *bm, uint64 lim, uint64 *out)
 {
-	uint32		lim32 = lim > PG_UINT32_MAX ? PG_UINT32_MAX : (uint32) lim;
-	const __m256i vmask = _mm256_set1_epi32((int) (W >= 32 ? ~0u : (1u << W) - 1));
-	const __m256i vlim = _mm256_set1_epi32((int) lim32);
-	const __m256i v31 = _mm256_set1_epi32(31);
-	const __m256i v1 = _mm256_set1_epi32(1);
-	const __m256i vzero = _mm256_setzero_si256();
-	const int  *bm32 = (const int *) bm;
-	const bool	small = lim32 < 32;
-	const __m256i vbm0 = small ? _mm256_set1_epi32(bm32[0]) : vzero;
+	VBLOCK_INIT_BM(__m256i, _mm256_set1_epi32, _mm256_setzero_si256);
+	VBLOCK_AVX2_ROWS(src, W, rows, out, {
+		__m256i		in_rng = _mm256_cmpeq_epi32(_mm256_min_epu32(u, vlim), u);
+		__m256i		safe_u = _mm256_and_si256(u, in_rng);
+		__m256i		words = small ? vbm0 : _mm256_mask_i32gather_epi32(vzero, bm32, _mm256_srli_epi32(safe_u, 5), in_rng, 4);
+		__m256i		bit = _mm256_and_si256(_mm256_srlv_epi32(words, _mm256_and_si256(safe_u, v31)), v1);
+		__m256i		hit = _mm256_and_si256(in_rng, _mm256_cmpeq_epi32(bit, v1));
 
-	for (uint32 r = 0; r < rows; r++)
-	{
-		uint32		bp = r * W;
-		uint32		sh = bp & 31;
-		bool		cross = sh + W > 32;
-		const uint8 *a = src + (size_t) (bp >> 5) * 128;
-		const uint8 *b = a + 128;
-		__m128i		vsh = _mm_cvtsi32_si128((int) sh);
-		__m128i		vrsh = _mm_cvtsi32_si128((int) (32 - sh));
-		uint32		rmask = 0;
-
-		for (uint32 g = 0; g < 4; g++)
-		{
-			__m256i		u = vblock_load8_avx2(a, b, g, cross, vsh, vrsh, vmask);
-			__m256i		in_rng = _mm256_cmpeq_epi32(_mm256_min_epu32(u, vlim), u);
-			__m256i		safe_u = _mm256_and_si256(u, in_rng);
-			__m256i		words = small ? vbm0 : _mm256_mask_i32gather_epi32(vzero, bm32, _mm256_srli_epi32(safe_u, 5), in_rng, 4);
-			__m256i		bit = _mm256_and_si256(_mm256_srlv_epi32(words, _mm256_and_si256(safe_u, v31)), v1);
-			__m256i		hit = _mm256_and_si256(in_rng, _mm256_cmpeq_epi32(bit, v1));
-
-			rmask |= (uint32) _mm256_movemask_ps(_mm256_castsi256_ps(hit)) << (g * 8);
-		}
-		if ((r & 1) == 0)
-			out[r >> 1] = (uint64) rmask;
-		else
-			out[r >> 1] |= (uint64) rmask << 32;
-	}
+		rmask |= (uint32) _mm256_movemask_ps(_mm256_castsi256_ps(hit)) << (g * 8);
+	});
 }
 
 SIFT_TARGET_AVX512 static pg_attribute_always_inline __m512i
@@ -405,63 +391,33 @@ vblock_load16_avx512(const uint8 *a, const uint8 *b, uint32 half, bool cross, __
 SIFT_TARGET_AVX512 void
 sift_cf_vblock_set_avx512(const uint8 *src, uint32 W, uint32 rows, const uint32 *vals, uint32 nset, uint64 *out)
 {
-	__m512i		vkeys[16] pg_attribute_aligned(64);
-	const __m512i vmask = _mm512_set1_epi32((int) (W >= 32 ? ~0u : (1u << W) - 1));
-
-	for (uint32 k = 0; k < nset; k++)
-		vkeys[k] = _mm512_set1_epi32((int) vals[k]);
+	VBLOCK_INIT_SET(__m512i, _mm512_set1_epi32);
 	for (uint32 r = 0; r < rows; r++)
 	{
-		uint32		bp = r * W;
-		uint32		sh = bp & 31;
-		bool		cross = sh + W > 32;
-		const uint8 *a = src + (size_t) (bp >> 5) * 128;
-		const uint8 *b = a + 128;
-		__m128i		vsh = _mm_cvtsi32_si128((int) sh);
-		__m128i		vrsh = _mm_cvtsi32_si128((int) (32 - sh));
-		__m512i		u0 = vblock_load16_avx512(a, b, 0, cross, vsh, vrsh, vmask);
-		__m512i		u1 = vblock_load16_avx512(a, b, 1, cross, vsh, vrsh, vmask);
+		VBLOCK_ROW_SHIFTS(src, W, r);
+		__m512i		u0 = vblock_load16_avx512(row.a, row.b, 0, row.cross, vsh, vrsh, vmask);
+		__m512i		u1 = vblock_load16_avx512(row.a, row.b, 1, row.cross, vsh, vrsh, vmask);
 		__mmask16	m0 = _mm512_cmpeq_epi32_mask(u0, vkeys[0]);
 		__mmask16	m1 = _mm512_cmpeq_epi32_mask(u1, vkeys[0]);
-		uint32		rmask;
 
 		for (uint32 k = 1; k < nset; k++)
 		{
 			m0 |= _mm512_cmpeq_epi32_mask(u0, vkeys[k]);
 			m1 |= _mm512_cmpeq_epi32_mask(u1, vkeys[k]);
 		}
-		rmask = (uint32) m0 | ((uint32) m1 << 16);
-		if ((r & 1) == 0)
-			out[r >> 1] = (uint64) rmask;
-		else
-			out[r >> 1] |= (uint64) rmask << 32;
+		sift_cf_vblock_row_store(out, r, (uint32) m0 | ((uint32) m1 << 16));
 	}
 }
 
 SIFT_TARGET_AVX512 void
 sift_cf_vblock_bitmap_avx512(const uint8 *src, uint32 W, uint32 rows, const uint64 *bm, uint64 lim, uint64 *out)
 {
-	uint32		lim32 = lim > PG_UINT32_MAX ? PG_UINT32_MAX : (uint32) lim;
-	const __m512i vmask = _mm512_set1_epi32((int) (W >= 32 ? ~0u : (1u << W) - 1));
-	const __m512i vlim = _mm512_set1_epi32((int) lim32);
-	const __m512i v31 = _mm512_set1_epi32(31);
-	const __m512i v1 = _mm512_set1_epi32(1);
-	const __m512i vzero = _mm512_setzero_si512();
-	const int  *bm32 = (const int *) bm;
-	const bool	small = lim32 < 32;
-	const __m512i vbm0 = small ? _mm512_set1_epi32(bm32[0]) : vzero;
-
+	VBLOCK_INIT_BM(__m512i, _mm512_set1_epi32, _mm512_setzero_si512);
 	for (uint32 r = 0; r < rows; r++)
 	{
-		uint32		bp = r * W;
-		uint32		sh = bp & 31;
-		bool		cross = sh + W > 32;
-		const uint8 *a = src + (size_t) (bp >> 5) * 128;
-		const uint8 *b = a + 128;
-		__m128i		vsh = _mm_cvtsi32_si128((int) sh);
-		__m128i		vrsh = _mm_cvtsi32_si128((int) (32 - sh));
-		__m512i		u0 = vblock_load16_avx512(a, b, 0, cross, vsh, vrsh, vmask);
-		__m512i		u1 = vblock_load16_avx512(a, b, 1, cross, vsh, vrsh, vmask);
+		VBLOCK_ROW_SHIFTS(src, W, r);
+		__m512i		u0 = vblock_load16_avx512(row.a, row.b, 0, row.cross, vsh, vrsh, vmask);
+		__m512i		u1 = vblock_load16_avx512(row.a, row.b, 1, row.cross, vsh, vrsh, vmask);
 		__mmask16	in0 = _mm512_cmple_epu32_mask(u0, vlim);
 		__mmask16	in1 = _mm512_cmple_epu32_mask(u1, vlim);
 		__m512i		w0 = small ? vbm0 : _mm512_mask_i32gather_epi32(vzero, in0, _mm512_srli_epi32(u0, 5), bm32, 4);

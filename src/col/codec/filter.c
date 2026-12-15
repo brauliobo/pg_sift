@@ -114,6 +114,25 @@ filter_const(const CcNode *nd, int64 lo, int64 hi, uint64 *bits)
 		set_zeros(bits, nd->n);
 }
 
+static inline bool
+cc_blk_begin(const uint64 *live, uint32 blk, uint32 n, uint64 *bits, uint32 *cnt_out, uint64 **bout_out)
+{
+	uint32		cnt = Min(1024, n - blk * 1024);
+	uint64	   *bout = bits + blk * 16;
+
+	if (!cc_blk_live(live, blk, n))
+	{
+		memset(bout, 0, sizeof(uint64) * ((cnt + 63) / 64));
+		SIFT_CFSTAT_ADD(SIFT_CFSTAT_BLOCKS_SKIPPED, 1);
+		return false;
+	}
+	SIFT_CFSTAT_ADD(SIFT_CFSTAT_BLOCKS_TOUCHED, 1);
+	SIFT_CFSTAT_ADD(SIFT_CFSTAT_BLOCKS_DECODED, 1);
+	*cnt_out = cnt;
+	*bout_out = bout;
+	return true;
+}
+
 static void
 filter_forbit(const CcNode *nd, int64 lo, int64 hi, const uint64 *live, uint64 *bits)
 {
@@ -138,17 +157,11 @@ filter_forbit(const CcNode *nd, int64 lo, int64 hi, const uint64 *live, uint64 *
 	}
 	for (uint32 blk = 0; blk * 1024 < nd->n; blk++)
 	{
-		uint32		cnt = Min(1024, nd->n - blk * 1024);
-		uint64	   *bout = bits + blk * 16;
+		uint32		cnt;
+		uint64	   *bout;
 
-		if (!cc_blk_live(live, blk, nd->n))
-		{
-			memset(bout, 0, sizeof(uint64) * ((cnt + 63) / 64));
-			SIFT_CFSTAT_ADD(SIFT_CFSTAT_BLOCKS_SKIPPED, 1);
+		if (!cc_blk_begin(live, blk, nd->n, bits, &cnt, &bout))
 			continue;
-		}
-		SIFT_CFSTAT_ADD(SIFT_CFSTAT_BLOCKS_TOUCHED, 1);
-		SIFT_CFSTAT_ADD(SIFT_CFSTAT_BLOCKS_DECODED, 1);
 		sift_cck->unpack_range32((const uint32 *) nd->words + (size_t) blk * 32 * nd->W, nd->W, rows_for(cnt), (uint32) l, (uint32) span, bout);
 	}
 	clear_tail(bits, nd->n);
@@ -182,17 +195,11 @@ filter_forbyte(const CcNode *nd, int64 lo, int64 hi, const uint64 *live, uint64 
 	}
 	for (uint32 blk = 0; blk * 1024 < nd->n; blk++)
 	{
-		uint32		cnt = Min(1024, nd->n - blk * 1024);
-		uint64	   *bout = bits + blk * 16;
+		uint32		cnt;
+		uint64	   *bout;
 
-		if (!cc_blk_live(live, blk, nd->n))
-		{
-			memset(bout, 0, sizeof(uint64) * ((cnt + 63) / 64));
-			SIFT_CFSTAT_ADD(SIFT_CFSTAT_BLOCKS_SKIPPED, 1);
+		if (!cc_blk_begin(live, blk, nd->n, bits, &cnt, &bout))
 			continue;
-		}
-		SIFT_CFSTAT_ADD(SIFT_CFSTAT_BLOCKS_TOUCHED, 1);
-		SIFT_CFSTAT_ADD(SIFT_CFSTAT_BLOCKS_DECODED, 1);
 		sift_cck->range[slot] (nd->words + (size_t) blk * 1024 * nd->B, cnt, l, span, bout);
 	}
 	return true;
@@ -413,9 +420,9 @@ nd_filter(const CcNode *nd, int64 lo, int64 hi, int64 sub, bool off32, const uin
 			filter_forbit(nd, lo, hi, live, bits);
 			return;
 		case SIFT_CCN_FORBYTE:
-			if (filter_forbyte(nd, lo, hi, live, bits))
-				return;
-			break;
+			if (!filter_forbyte(nd, lo, hi, live, bits))
+				filter_decoded(nd, lo, hi, sub, off32, bits);
+			return;
 		case SIFT_CCN_RLE:
 			filter_rle(nd, lo, hi, sub, off32, bits);
 			return;
@@ -426,17 +433,19 @@ nd_filter(const CcNode *nd, int64 lo, int64 hi, int64 sub, bool off32, const uin
 			filter_alp(nd, lo, hi, live, bits);
 			return;
 		case SIFT_CCN_DELTA:
-			if (filter_delta(nd, lo, hi, live, bits))
-				return;
-			break;
+			if (!filter_delta(nd, lo, hi, live, bits))
+				filter_decoded(nd, lo, hi, sub, off32, bits);
+			return;
 		case SIFT_CCN_SCALE:
 			filter_scale(nd, lo, hi, off32, live, bits);
 			return;
 		case SIFT_CCN_WRAP:
 			nd_filter(nd->a, lo, hi, sub, off32, live, bits);
 			return;
+		default:
+			filter_decoded(nd, lo, hi, sub, off32, bits);
+			return;
 	}
-	filter_decoded(nd, lo, hi, sub, off32, bits);
 }
 
 void

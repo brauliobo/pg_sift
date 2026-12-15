@@ -93,22 +93,7 @@ sift_preagg_v2_begin(const SiftPreaggPlan *plan, uint32 ngranules, SiftPreaggBud
 static bool
 col_value(const SiftColIn *c, SiftPreaggDimKind kind, int r, int64 *v)
 {
-	if (kind == SIFT_PDIM_NULLFLAG)
-	{
-		*v = c->isnull == NULL || !c->isnull[r];
-		return true;
-	}
-	if (c->isnull != NULL && c->isnull[r])
-		return false;
-	if (kind == SIFT_PDIM_MONTH)
-	{
-		*v = sift_pag_date_month((int32) c->i[r]);
-		return true;
-	}
-	*v = c->kind == SIFT_CELL_STR ? (int64) c->dcode[r] : c->i[r];
-	if (sift_preagg_trunc_stride(kind) != 0)
-		return sift_preagg_trunc_value(kind, *v, v);
-	return true;
+	return sift_pag_col_dim_value(c, kind, r, v);
 }
 
 typedef struct GranuleKey

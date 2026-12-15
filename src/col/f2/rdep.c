@@ -259,6 +259,23 @@ rdep_buf_reserve(RdepBuf *buf, uint64 extra)
 	}
 }
 
+static inline uint32
+rdep_next_run(const uint32 *slices, uint32 n, uint32 *i_io, uint32 *start_out)
+{
+	uint32		i = *i_io;
+	uint32		start = slices[i];
+	uint32		end = start + 1;
+
+	while (i + 1 < n && slices[i + 1] == end)
+	{
+		end++;
+		i++;
+	}
+	*i_io = i + 1;
+	*start_out = start;
+	return end;
+}
+
 static void
 rdep_encode_posting(const uint32 *slices, uint32 n, SiftRdepEntry *e, RdepBuf *post)
 {
@@ -287,15 +304,9 @@ rdep_encode_posting(const uint32 *slices, uint32 n, SiftRdepEntry *e, RdepBuf *p
 
 		for (uint32 i = 0; i < n;)
 		{
-			uint32		start = slices[i];
-			uint32		end = start + 1;
+			uint32		start;
+			uint32		end = rdep_next_run(slices, n, &i, &start);
 
-			while (i + 1 < n && slices[i + 1] == end)
-			{
-				end++;
-				i++;
-			}
-			i++;
 			rbody += varint_size(nruns == 0 ? start : (start - prev_end - 1));
 			rbody += varint_size((uint64) (end - start - 1));
 			prev_end = end;
@@ -341,15 +352,9 @@ rdep_encode_posting(const uint32 *slices, uint32 n, SiftRdepEntry *e, RdepBuf *p
 		dst += varint_put(dst, nruns);
 		for (uint32 i = 0; i < n;)
 		{
-			uint32		start = slices[i];
-			uint32		end = start + 1;
+			uint32		start;
+			uint32		end = rdep_next_run(slices, n, &i, &start);
 
-			while (i + 1 < n && slices[i + 1] == end)
-			{
-				end++;
-				i++;
-			}
-			i++;
 			dst += varint_put(dst, r == 0 ? start : (start - prev_end - 1));
 			dst += varint_put(dst, (uint64) (end - start - 1));
 			prev_end = end;
@@ -469,7 +474,11 @@ sift_rdep_builder_finish(SiftRdepBuilder *b, uint32 max_slice, uint64 *len_out)
 	if (pbuf.len > 0)
 		memcpy(out + post_data_off, pbuf.data, pbuf.len);
 	*len_out = total;
+	goto done;
 
+fail:
+	out = NULL;
+done:
 	if (entries != NULL)
 		pfree(entries);
 	if (kbuf.data != NULL)
@@ -479,17 +488,6 @@ sift_rdep_builder_finish(SiftRdepBuilder *b, uint32 max_slice, uint64 *len_out)
 	if (slices != NULL)
 		pfree(slices);
 	return out;
-
-fail:
-	if (entries != NULL)
-		pfree(entries);
-	if (kbuf.data != NULL)
-		pfree(kbuf.data);
-	if (pbuf.data != NULL)
-		pfree(pbuf.data);
-	if (slices != NULL)
-		pfree(slices);
-	return NULL;
 }
 
 static bool
@@ -509,36 +507,31 @@ rdep_decode_posting(const SiftRdepEntry *e, const uint8 *post_base, uint64 post_
 	{
 		const uint8 *p = post_base + e->post_off;
 		const uint8 *end = p + e->post_len;
+		uint64		cnt = 0;
 
-		if (e->enc == SIFT_RDEP_ENC_DELTA)
+		if (e->enc == SIFT_RDEP_ENC_DELTA || e->enc == SIFT_RDEP_ENC_RUNS)
 		{
-			uint64		cnt = 0;
-			uint64		val = 0;
+			uint64		prev = 0;
 
 			if (!varint_get(&p, end, &cnt) || cnt == 0)
 				return false;
-			for (uint64 i = 0; i < cnt; i++)
+			if (e->enc == SIFT_RDEP_ENC_DELTA)
 			{
-				uint64		d = 0;
+				for (uint64 i = 0; i < cnt; i++)
+				{
+					uint64		d = 0;
 
-				if (!varint_get(&p, end, &d))
-					return false;
-				val = (i == 0) ? d : val + 1 + d;
-				if (val > PG_UINT32_MAX)
-					return false;
-				if (cb != NULL)
-					cb(arg, (uint32) val);
+					if (!varint_get(&p, end, &d))
+						return false;
+					prev = (i == 0) ? d : prev + 1 + d;
+					if (prev > PG_UINT32_MAX)
+						return false;
+					if (cb != NULL)
+						cb(arg, (uint32) prev);
+				}
+				return p == end;
 			}
-			return p == end;
-		}
-		else if (e->enc == SIFT_RDEP_ENC_RUNS)
-		{
-			uint64		nruns = 0;
-			uint64		prev_end = 0;
-
-			if (!varint_get(&p, end, &nruns) || nruns == 0)
-				return false;
-			for (uint64 r = 0; r < nruns; r++)
+			for (uint64 r = 0; r < cnt; r++)
 			{
 				uint64		gap = 0;
 				uint64		rlen_m1 = 0;
@@ -547,14 +540,14 @@ rdep_decode_posting(const SiftRdepEntry *e, const uint8 *post_base, uint64 post_
 
 				if (!varint_get(&p, end, &gap) || !varint_get(&p, end, &rlen_m1))
 					return false;
-				start = (r == 0) ? gap : prev_end + 1 + gap;
+				start = (r == 0) ? gap : prev + 1 + gap;
 				rlen = rlen_m1 + 1;
 				if (start > PG_UINT32_MAX || rlen > (uint64) PG_UINT32_MAX - start + 1)
 					return false;
 				if (cb != NULL)
 					for (uint64 q = 0; q < rlen; q++)
 						cb(arg, (uint32) (start + q));
-				prev_end = start + rlen;
+				prev = start + rlen;
 			}
 			return p == end;
 		}
@@ -651,6 +644,16 @@ sift_rdep_validate(const void *data, uint64 len)
 	return NULL;
 }
 
+static inline bool
+rdep_entry_lt(const SiftRdepEntry *e, uint8 domain, uint64 binding_id, uint64 key_hash)
+{
+	if (e->domain != domain)
+		return e->domain < domain;
+	if (e->binding_id != binding_id)
+		return e->binding_id < binding_id;
+	return e->key_hash < key_hash;
+}
+
 static uint32
 rdep_lower_bound(const SiftRdepEntry *entries, uint32 n, uint8 domain, uint64 binding_id, uint64 key_hash)
 {
@@ -660,11 +663,8 @@ rdep_lower_bound(const SiftRdepEntry *entries, uint32 n, uint8 domain, uint64 bi
 	while (lo < hi)
 	{
 		uint32		mid = lo + (hi - lo) / 2;
-		const SiftRdepEntry *e = &entries[mid];
 
-		if (e->domain < domain ||
-			(e->domain == domain && e->binding_id < binding_id) ||
-			(e->domain == domain && e->binding_id == binding_id && e->key_hash < key_hash))
+		if (rdep_entry_lt(&entries[mid], domain, binding_id, key_hash))
 			lo = mid + 1;
 		else
 			hi = mid;
