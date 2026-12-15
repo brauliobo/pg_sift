@@ -1499,6 +1499,7 @@ core/f2/fsm/release_guard.h
 core/f2/fsm/retire.h
 core/f2/fsm/shrink.c
 core/f2/fsm/slab.c
+core/f2/fsm/slab_reclaim.c
 core/f2/fsm/snapshot.bounds.def
 core/f2/fsm/sort.h
 core/f2/fsm/struct_queue.c

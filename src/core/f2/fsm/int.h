@@ -40,6 +40,7 @@ sift_fsm_list_bytes(const SiftFsmPageData *p)
 
 #define FSMM(page)	((SiftFsmMetaPageData *) SiftPageGetData(page))
 #define SLABS(page)	((SiftFsmSlabTable *) (SiftPageGetData(page) + SIFT_FSM_SLABS_OFF))
+#define SIFT_FSM_CHAINP(page) ((SiftFsmChainPageData *) SiftPageGetData(page))
 #define FSMP(page)	((SiftFsmPageData *) SiftPageGetData(page))
 #define FSMV2(page)	((SiftFsmRootV2 *) (SiftPageGetData(page) + SIFT_FSM_ROOT_V2_OFF))
 
@@ -139,6 +140,7 @@ typedef struct FsmCtx
 	bool		exclusive;		/* the caller holds AccessExclusiveLock on the relation: no scan, and so no reader of an older manifest, exists, whatever the safexid of a retired extent (core/f1/freelist/freelist.c, space mode) */
 	FullTransactionId standby_horizon;	/* valid with exclusive: a standby streams, whose queries a scan of this primary does not see, and an extent is reclaimed once its safexid precedes this */
 	bool		reclaimed_batch;
+	bool		recycled_empty;
 	bool		coalesced;		/* sift_fsm_coalesce_lists ran: one bounded pass per call of the allocator */
 	bool		in_reclaim;		/* reclaim_locked is under way: it needs pages of the slabs itself and must not be asked to reclaim from inside */
 	bool		trim_inner_slabs;
@@ -279,6 +281,7 @@ extern SiftFsmSlab *sift_fsm_slab_insert(SiftFsmSlabTable *t, BlockNumber start,
 extern void sift_fsm_slab_add(Page root, BlockNumber start, uint32 nblocks);
 extern const SiftFsmSlab *sift_fsm_slab_ending_at(const SiftFsmSlabTable *t, BlockNumber end);
 extern uint32 sift_fsm_slab_used(const SiftFsmSlab *s);
+extern uint32 sift_fsm_slab_used_prefix(const SiftFsmSlab *s);
 extern void sift_fsm_claim_slab(FsmCtx *c);
 extern void sift_fsm_adopt_slabs(FsmCtx *c, const SiftExtent *ext, int n);
 extern int	sift_fsm_alloc_meta_batch(Relation rel, BlockNumber *out, bool pool_lost);
@@ -338,8 +341,17 @@ extern void sift_fsm_grow_meta(FsmCtx *c);
 extern bool sift_fsm_below_reserve(FsmCtx *c);
 
 /* The slabs past the second whose every block is free go back to the data zone (one record each), a page of the chain with its last slab; the number of blocks returned */
+extern Buffer sift_fsm_chain_read_buf(Relation rel, BlockNumber blk, int mode);
+extern int	sift_fsm_table_find(const SiftFsmSlabTable *t, BlockNumber blk);
+extern bool sift_fsm_slab_all_free(const SiftFsmSlab *s);
+extern bool sift_fsm_may_recycle_empty(FsmCtx *c);
+extern uint32 sift_fsm_recycle_slabs_batch(FsmCtx *c, uint32 limit, bool truncating);
 extern uint32 sift_fsm_recycle_empty_slabs(FsmCtx *c, uint32 limit);
+extern uint32 sift_fsm_trim_slab_suffixes(FsmCtx *c, uint32 limit);
+extern uint32 sift_fsm_rehome_sparse_lists(FsmCtx *c, uint32 max_pages);
+extern uint32 sift_fsm_reclaim_online_slabs(FsmCtx *c, uint32 limit);
 extern void sift_fsm_recycle_tail_slabs(FsmCtx *c);
+extern BlockNumber sift_fsm_rehome_list_page(FsmCtx *c, int cls, BlockNumber prev, BlockNumber blk);
 extern bool sift_fsm_meta_move_active(Relation rel);
 extern uint32 sift_fsm_meta_move_short_below(Relation rel, BlockNumber cut, uint32 pages, bool exclusive);
 extern uint64 sift_fsm_root_reusable(const SiftFsmMetaPageData *m);

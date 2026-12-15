@@ -195,8 +195,8 @@ rehome_page_try(FsmCtx *c, SiftXlog *x, int cls, BlockNumber prev, BlockNumber b
 	return res;
 }
 
-static BlockNumber
-rehome_page(FsmCtx *c, int cls, BlockNumber prev, BlockNumber blk)
+BlockNumber
+sift_fsm_rehome_list_page(FsmCtx *c, int cls, BlockNumber prev, BlockNumber blk)
 {
 	SiftXlog	x = {0};
 
@@ -218,7 +218,7 @@ rehome_lists_try(FsmCtx *c, BlockNumber from, uint32 holdoff)
 			while (blk != InvalidBlockNumber)
 			{
 				BlockNumber next = next_of(c->rel, cls, blk),
-							at = blk >= from ? rehome_page(c, cls, prev, blk) : blk;
+							at = blk >= from ? sift_fsm_rehome_list_page(c, cls, prev, blk) : blk;
 
 				moved += at != blk;
 				prev = at;

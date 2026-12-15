@@ -153,8 +153,10 @@ typedef struct SiftFsmSlabDir
 	SiftFsmSlab **slab;			/* sorted in ascending slab->start order */
 	int		   *on;
 	uint64	   *has_free_bits;	/* 1 bit per slab k (0..n-1): set iff slab[k] has a free block */
+	uint64	   *has_partial_bits;	/* 1 bit per slab k: set iff slab[k] is a warm/partially-occupied slab with free space */
 	uint32		has_free_words;
 	int			lowest_free;	/* lowest k with has_free_bits[k] set, or -1 */
+	int			lowest_partial;	/* lowest k with has_partial_bits[k] set, or -1 */
 	int			npages;
 	int			maxpages;
 	BlockNumber *blk;			/* blk[0] is the root */
@@ -321,7 +323,19 @@ extern SiftFsmQuarantinePeek sift_fsm_quarantine_peek(Relation rel);
 
 /* O(1) counts from Block 1 (SIFT_FSM_BLKNO) without walking or sorting the free lists */
 extern SiftFsmStats sift_fsm_stats_fast(Relation rel);
+extern uint64 sift_fsm_tail_blocks_fast(Relation rel, BlockNumber hw, BlockNumber nblocks);
 extern uint64 sift_fsm_reusable_blocks(Relation rel);
+
+typedef struct SiftFsmRecycleCounters
+{
+	uint64		slabs_recycled;
+	uint64		suffix_blocks_recycled;
+	uint64		pages_recycled;
+	uint64		sparse_pages_rehomed;
+	uint64		dir_scans;
+} SiftFsmRecycleCounters;
+
+extern SiftFsmRecycleCounters sift_fsm_recycle_counters;
 /* True when MVCC quarantine holds >= SIFT_FSM_PIN_MIN_BLOCKS and >= 30% of live blocks after attempting reclaim */
 extern bool sift_fsm_quarantine_backpressure(Relation rel);
 

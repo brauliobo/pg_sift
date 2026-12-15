@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 18
+plan 22
 pending() { sql "$1" "SELECT struct_pending_blocks FROM sift.status('cow_idx')"; }
 change_rows() { sql "$1" "UPDATE cow_rows SET a = ARRAY[0, id] WHERE id BETWEEN $2 AND $3" >/dev/null; }
 
@@ -64,6 +64,23 @@ SELECT EXISTS (SELECT FROM e p JOIN e l ON p.first_block < l.first_block + l.nbl
 	wait "$writer" || bail "concurrent writer"
 	catchup "$p" "$s" || bail "concurrent writer replay"
 	check "2.$lane ownership inspection has no dual classification" test "$out" = $'f\nf\nf\nf\nf'
+	sql "$p" "CREATE OR REPLACE FUNCTION sift._test_f2_reclaim_batch(regclass) RETURNS void AS '\$libdir/pg_sift', 'sift_test_f2_reclaim_batch' LANGUAGE C STRICT" >/dev/null
+	sql "$p" "SELECT sift._test_f2_reclaim_batch('cow_idx')" >/dev/null
+	catchup "$p" "$s" || bail "post-batch-reclaim replay"
+	obs_ok=$(sql "$p" "
+WITH sp AS (SELECT * FROM sift.space('cow_idx')),
+     st AS (SELECT * FROM sift.status('cow_idx')),
+     bd AS (SELECT coalesce(sum(bytes) FILTER (WHERE category = 'fsm_free'), 0) AS bd_free,
+                   sum(bytes) AS bd_total
+            FROM sift.index_size_breakdown('cow_idx'))
+SELECT (st.free_bytes = sp.free_blocks * 8192)
+   AND (bd.bd_free = greatest(0, sp.free_blocks + sp.relation_blocks - sp.high_water) * 8192)
+   AND (bd.bd_total = pg_relation_size('cow_idx'))
+FROM sp, st, bd")
+	check "2.$lane primary status/space/breakdown agree after batch reclaim" test "$obs_ok" = "t"
+	s_idx=$(sql "$s" "SET enable_seqscan = off" "SELECT id, v, a, payload FROM cow_rows WHERE v >= 0 ORDER BY id")
+	s_hp=$(sql "$s" "SET enable_indexscan = off" "SET enable_bitmapscan = off" "SET sift.enable_agg = off" "SELECT id, v, a, payload FROM cow_rows WHERE v >= 0 ORDER BY id")
+	check "2.$lane standby heap parity is exact" test "$s_idx" = "$s_hp"
 	check "2.$lane replayed allocator and manifest pass sift.check" test "$(sql "$s" "SELECT count(*) FROM sift.check('cow_idx', true)")" = 0
 	kill "$receiver"
 	wait "$receiver" || :

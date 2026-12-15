@@ -300,9 +300,9 @@ bool sift_wal_snapshot_conflict(Relation rel pg_attribute_unused(), BlockNumber 
 #include "core/f2/fsm/coalesce.c"
 #include "core/f2/fsm/slab.c"
 #include "core/f2/fsm/chain.c"
+#include "core/f2/fsm/slab_reclaim.c"
 #include "core/f2/fsm/release_guard.c"
 #include "test/common/pgtry.h"
-
 bool sift_struct_epoch_attach(void) { return true; }
 uint64 sift_struct_epoch_floor(Relation rel) { return mock_struct_floor; }
 void sift_fsm_struct_reuse_log(Relation rel, const SiftFsmExtent *ext, uint32 n) {}

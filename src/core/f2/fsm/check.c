@@ -102,9 +102,10 @@ sift_fsm_slab_rehome_start(Relation rel, BlockNumber end)
 		{
 			const SiftFsmSlab *slab = d.slab[top];
 			uint32		used = sift_fsm_slab_used(slab);
+			uint32		host = d.on[top] > 0 && slab == &SIFT_FSM_CHAINP(d.page[d.on[top]])->slabs.slab[0] ? 1 : 0;
 
 			if (slab->start + slab->nblocks == end ||
-				(d.on[top] == 0 && used > 0 && slab->nblocks >= used + SIFT_TAIL_SHRINK_MIN_BLOCKS &&
+				(used > host && slab->nblocks >= used + SIFT_TAIL_SHRINK_MIN_BLOCKS &&
 				 FSMM(root)->meta_free_count >= slab->nblocks + sift_fsm_meta_reserve(d.n - 1)))
 				start = slab->start;
 		}
@@ -296,7 +297,9 @@ sift_fsm_stats_fast(Relation rel)
 {
 	SiftFsmStats st = {0};
 	Buffer		rootbuf = sift_fsm_share_root(rel);
-	const SiftFsmMetaPageData *m = FSMM(BufferGetPage(rootbuf));
+	Page		root = BufferGetPage(rootbuf);
+	const SiftFsmMetaPageData *m = FSMM(root);
+	const SiftFsmSlabTable *t = SLABS(root);
 
 	for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
 	{
@@ -304,11 +307,42 @@ sift_fsm_stats_fast(Relation rel)
 		st.class_blocks[k] = (uint64) m->class_free_extents[k] * SIFT_FSM_CLASS_BLOCKS(k);
 	}
 	st.quarantine_blocks = m->quarantine_blocks;
-	st.struct_pending_blocks = sift_fsm_struct_pending(BufferGetPage(rootbuf));
+	st.struct_pending_blocks = sift_fsm_struct_pending(root);
 	st.quarantine_extents = m->quarantine_extents;
 	st.meta_free = m->meta_free_count;
+	for (uint32 i = 0; i < t->nslabs; i++)
+		st.meta_total += t->slab[i].nblocks;
 	UnlockReleaseBuffer(rootbuf);
 	return st;
+}
+
+uint64
+sift_fsm_tail_blocks_fast(Relation rel, BlockNumber hw, BlockNumber nblocks)
+{
+	uint64		tail = nblocks > hw ? (uint64) (nblocks - hw) : 0;
+	Buffer		rootbuf = sift_fsm_share_root(rel);
+	Page		root = BufferGetPage(rootbuf);
+	const SiftFsmSlabTable *t = SLABS(root);
+	const SiftFsmSlab *end_slab = sift_fsm_slab_ending_at(t, hw);
+
+	if (end_slab != NULL)
+	{
+		uint32		used = sift_fsm_slab_used(end_slab);
+
+		if (used == 0 && t->nslabs > SIFT_FSM_KEEP_SLABS &&
+			FSMM(root)->meta_free_count >= end_slab->nblocks + sift_fsm_meta_reserve(t->nslabs - 1))
+			tail += end_slab->nblocks;
+		else if (used > 0)
+		{
+			uint32		keep = Max(sift_fsm_slab_used_prefix(end_slab), (uint32) SIFT_FSM_SLAB_FIRST);
+
+			if (end_slab->nblocks >= keep + SIFT_TAIL_SHRINK_MIN_BLOCKS &&
+				FSMM(root)->meta_free_count >= (end_slab->nblocks - keep) + sift_fsm_meta_reserve(t->nslabs))
+				tail += end_slab->nblocks - keep;
+		}
+	}
+	UnlockReleaseBuffer(rootbuf);
+	return tail;
 }
 
 uint64

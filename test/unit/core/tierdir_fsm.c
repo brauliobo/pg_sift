@@ -22,6 +22,7 @@
 #undef TDIR
 #include "core/f2/manifest/tierdir.c"
 #include "core/f2/fsm/chain.c"
+#include "core/f2/fsm/slab_reclaim.c"
 #include "core/f2/fsm/slab.c"
 
 /* In-memory page store shared by tierdir and FSM tests */
@@ -33,6 +34,7 @@ static int	page_writes;
 static uint64 next_gen_seq = 100;
 
 int			max_standby_streaming_delay = 0;
+bool		sift_fsm_meta_move_active(Relation rel) { return false; }
 
 static void
 store_reset(void)
@@ -652,16 +654,36 @@ run_fsm_slab_dir(void *arg)
 		SIFT_CHECK(lowest_with_free(&d) == 3);
 	}
 
-	/* 5. Verify empty_slab picks highest-address empty chain slab first, never slab 0..1; truncating takes only the slab at the file tail */
+	/* 5. Verify plan_empty_dir picks highest-address empty chain slab first, never slab 0..1; truncating takes only the slab at the file tail */
 	{
-		int			v = empty_slab(&d, 9999999, false);
+		EmptyVictim v;
 		const SiftFsmSlab *top = d.slab[d.n - 1];
+		int			idx;
 
-		SIFT_CHECK(v >= SIFT_FSM_KEEP_SLABS);
-		SIFT_CHECK(d.on[v] > 0);
-		SIFT_CHECK(all_free(d.slab[v]));
-		SIFT_CHECK(empty_slab(&d, 9999999, true) == -1);
-		SIFT_CHECK(empty_slab(&d, top->start + top->nblocks, true) == (int) d.n - 1);
+		SIFT_CHECK(plan_empty_dir(&d, 9999999, false, &v, 1) == 1);
+		idx = sift_fsm_dir_find(&d, v.start);
+		SIFT_CHECK(idx >= SIFT_FSM_KEEP_SLABS);
+		SIFT_CHECK(d.on[idx] > 0);
+		SIFT_CHECK(sift_fsm_slab_all_free(d.slab[idx]));
+		SIFT_CHECK(plan_empty_dir(&d, 9999999, true, &v, 1) == 0);
+		SIFT_CHECK(plan_empty_dir(&d, top->start + top->nblocks, true, &v, 1) == 1);
+		SIFT_CHECK(v.start == top->start);
+	}
+
+	/* 5b. Verify occupancy-aware sift_fsm_dir_take prefers partially occupied slab over wholly empty recyclable slab */
+	{
+		int			empty_k = lowest_with_free(&d);
+		int			part_k = empty_k + 1;
+		uint32		before_used = sift_fsm_slab_used(d.slab[empty_k]);
+		BlockNumber claimed_blk = d.slab[part_k]->start + 1;
+		BlockNumber picked;
+
+		sift_fsm_dir_claim(&d, claimed_blk);
+		picked = sift_fsm_dir_take(&d);
+		SIFT_CHECK(sift_fsm_dir_find(&d, picked) == part_k);
+		SIFT_CHECK(sift_fsm_slab_used(d.slab[empty_k]) == before_used);
+		sift_fsm_dir_put(&d, picked);
+		sift_fsm_dir_put(&d, claimed_blk);
 	}
 
 	/* 6. Exhaust ALL remaining free blocks and confirm lowest_with_free == -1 */

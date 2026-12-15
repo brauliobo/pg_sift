@@ -47,6 +47,7 @@ PG_FUNCTION_INFO_V1(sift_test_f2_tail_relocate);
 PG_FUNCTION_INFO_V1(sift_test_f2_part_blocks);
 PG_FUNCTION_INFO_V1(sift_test_f2_meta_inline);
 PG_FUNCTION_INFO_V1(sift_test_f2_fsm);
+PG_FUNCTION_INFO_V1(sift_test_f2_fsm_recycle_stats);
 PG_FUNCTION_INFO_V1(sift_test_f2_meta_alloc);
 PG_FUNCTION_INFO_V1(sift_test_f2_dump);
 PG_FUNCTION_INFO_V1(sift_test_f2_encs);
@@ -334,6 +335,21 @@ sift_test_f2_fsm(PG_FUNCTION_ARGS)
 	appendStringInfo(&s, "queue=%u/%llu meta_free=%llu/%llu", st.quarantine_extents, (unsigned long long) st.quarantine_blocks, (unsigned long long) st.meta_free,
 					 (unsigned long long) st.meta_total);
 	index_close(rel, NoLock);
+	PG_RETURN_TEXT_P(cstring_to_text(s.data));
+}
+
+Datum
+sift_test_f2_fsm_recycle_stats(PG_FUNCTION_ARGS)
+{
+	StringInfoData s;
+
+	initStringInfo(&s);
+	appendStringInfo(&s, "slabs=%llu suffix=%llu pages=%llu rehomed=%llu scans=%llu",
+					 (unsigned long long) sift_fsm_recycle_counters.slabs_recycled,
+					 (unsigned long long) sift_fsm_recycle_counters.suffix_blocks_recycled,
+					 (unsigned long long) sift_fsm_recycle_counters.pages_recycled,
+					 (unsigned long long) sift_fsm_recycle_counters.sparse_pages_rehomed,
+					 (unsigned long long) sift_fsm_recycle_counters.dir_scans);
 	PG_RETURN_TEXT_P(cstring_to_text(s.data));
 }
 

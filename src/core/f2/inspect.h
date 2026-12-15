@@ -17,6 +17,7 @@ typedef struct SiftF2Free
 	uint64		quarantine_blocks;
 	uint64		struct_pending_blocks;
 	uint64		quarantine_extents;
+	uint64		meta_free_blocks;
 	uint64		tail_blocks;
 	uint64		largest_extent;
 } SiftF2Free;

@@ -34,7 +34,8 @@ SiftF2Free
 sift_f2_inspect_free(Relation rel)
 {
 	SiftFsmStats st = sift_fsm_stats_fast(rel);
-	SiftF2Free free = {.quarantine_blocks = st.quarantine_blocks, .struct_pending_blocks = st.struct_pending_blocks, .quarantine_extents = st.quarantine_extents, .tail_blocks = st.tail_blocks};
+	SiftF2Free free = {.quarantine_blocks = st.quarantine_blocks, .struct_pending_blocks = st.struct_pending_blocks,
+		.quarantine_extents = st.quarantine_extents, .meta_free_blocks = st.meta_free, .tail_blocks = st.tail_blocks};
 
 	for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
 	{
@@ -145,7 +146,7 @@ space_f2(const SiftApiRel *r, SiftApiSpace *s)
 	s->free_extents = st.reusable_extents + st.quarantine_extents + st.struct_pending_blocks;
 	s->struct_pending_blocks = st.struct_pending_blocks;
 	s->pending_blocks = st.quarantine_blocks + st.struct_pending_blocks;
-	s->tail_blocks = st.tail_blocks;
+	s->tail_blocks = (int64) sift_fsm_tail_blocks_fast(r->rel, meta.high_water, (BlockNumber) s->relation_blocks);
 	s->free_blocks = s->reusable_blocks + s->pending_blocks;
 	s->high_water = meta.high_water;
 	s->used_blocks = s->high_water - s->free_blocks;
@@ -156,7 +157,7 @@ space_f2(const SiftApiRel *r, SiftApiSpace *s)
 	s->dead_rows = (int64) meta.total_dead;
 	s->bytes = (int64) meta.total_bytes;
 	s->last_shrink = meta.last_shrink_at;
-	s->shrink_blocked_by = sift_api_shrink_blocked_by(sift_f2_shrink_block(meta.shrink_blocked, st.quarantine_blocks));
+	s->shrink_blocked_by = sift_api_shrink_blocked_by(sift_f2_shrink_block(meta.shrink_blocked, st.quarantine_blocks + st.struct_pending_blocks));
 	if (r->am == SIFT_API_TABLE)
 	{
 		uint64		used = Min(meta.next_vblock, sift_lease_vblock_cursor(&r->rel->rd_locator));

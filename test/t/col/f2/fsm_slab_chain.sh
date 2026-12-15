@@ -11,7 +11,7 @@ PAGES=$((650 * SLABS))
 ROOT_SLABS=$SLABS
 POOL_SPAN=32
 CHAIN_SLABS=$SLABS
-plan 14
+plan 28
 
 p=fsc
 node_init "$p" 87 "autovacuum = off
@@ -90,5 +90,157 @@ out=$(problems)
 check "sift.check is clean after the shrink" test -z "$out"
 out=$(churn "$((500 * SLABS))")
 check "the allocator serves metadata pages after the shrink" test "$out" == "$((500 * SLABS))"
+
+# 4. Track A: decoupled empty-slab recycling (>32 indexed promotion and 0 payload queue entries) without VACUUM
+sql "$p" "CREATE OR REPLACE FUNCTION sift._test_f2_reclaim_batch(regclass) RETURNS void AS '\$libdir/pg_sift', 'sift_test_f2_reclaim_batch' LANGUAGE C STRICT" >/dev/null
+sql "$p" "CREATE OR REPLACE FUNCTION sift._test_f2_fsm_recycle_stats() RETURNS text AS '\$libdir/pg_sift', 'sift_test_f2_fsm_recycle_stats' LANGUAGE C STRICT" >/dev/null
+meta_before=$(meta_total)
+rstats=$(sql "$p" "
+SELECT sift._test_f2_reclaim_batch('h_col') FROM generate_series(1, 8);
+SELECT sift._test_f2_fsm_recycle_stats();" | tail -n 1)
+meta_after=$(meta_total)
+diag "track-a batch reclaim (>32 -> 0 queue): meta_total $meta_before -> $meta_after, stats=$rstats, fsm=$(sql "$p" "SELECT sift._test_f2_fsm('h_col')")"
+check "reclaim_batch recycles empty slabs across >32 indexed promotion and empty queue ($meta_before -> $meta_after)" test "$meta_after" -lt "$meta_before" -a "$meta_after" -le $((ROOT_SLABS * 256))
+r_pages=$(sed -n 's/.*pages=\([0-9]*\).*/\1/p' <<<"$rstats")
+r_scans=$(sed -n 's/.*scans=\([0-9]*\).*/\1/p' <<<"$rstats")
+check "plan-once recycling recycles pages with bounded dir scans (pages=$r_pages scans=$r_scans)" test "${r_pages:-0}" -gt 0 -a "${r_scans:-999}" -le 16
+
+# 5. Track A: fitting refill without EOF extension when empty slab space is available
+hold
+churn "$((300 * SLABS))" >/dev/null
+eval "exec ${HOLD[1]}>&-"
+wait "$HOLDER" 2>/dev/null
+anchor_blk=$(sql "$p" "SELECT (sift._test_f2_alloc('h_col', 1)).start")
+hw_before=$(sql "$p" "SELECT high_water FROM sift.space('h_col')")
+alloc_blk=$(sql "$p" "SELECT (sift._test_f2_alloc('h_col', 64)).start")
+hw_after=$(sql "$p" "SELECT high_water FROM sift.space('h_col')")
+sql "$p" "SELECT sift._test_f2_release('h_col', $alloc_blk, 64, 'now')" "SELECT sift._test_f2_release('h_col', $anchor_blk, 1, 'now')" "SELECT sift._test_f2_reclaim('h_col')" >/dev/null
+check "fitting allocation refills from recycled space without extending high_water ($hw_before -> $hw_after)" test "$hw_after" -eq "$hw_before"
+
+# 5b. Track A: crash/replay after slab unlink before relisting (orphan sweep recovers unlinked blocks, sift.check clean)
+hold
+churn "$((300 * SLABS))" >/dev/null
+eval "exec ${HOLD[1]}>&-"
+wait "$HOLDER" 2>/dev/null
+sql "$p" "SELECT sift._test_f2_reclaim_batch('h_col')" >/dev/null 2>&1 &
+reclaimer=$!
+crash "$p"
+wait "$reclaimer" 2>/dev/null || :
+node_start "$p" || bail "restart after unlink-before-relist failed"
+sweep_out=$(sql "$p" "SELECT sift._test_f2_sweep('h_col')" 2>&1)
+diag "after unlink-before-relist crash: sweep freed $sweep_out blocks"
+check "crash after slab unlink before relisting recovers cleanly via sweep" test -z "$(problems)"
+sql "$p" "SELECT sift._test_f2_reclaim('h_col')" "SELECT sift._test_f2_reclaim_batch('h_col')" >/dev/null
+
+# 6. Track B: aligned lightweight observability (status, space, breakdown) and no busy loop when settled
+obs_ok=$(sql "$p" "
+WITH sp AS (SELECT * FROM sift.space('h_col')),
+     st AS (SELECT * FROM sift.status('h_col')),
+     bd AS (SELECT coalesce(sum(bytes) FILTER (WHERE category = 'fsm_free'), 0) AS bd_free,
+                   sum(bytes) AS bd_total
+            FROM sift.index_size_breakdown('h_col'))
+SELECT (st.free_bytes = sp.free_blocks * 8192)
+   AND (st.reusable_bytes = sp.reusable_blocks * 8192)
+   AND (bd.bd_free = greatest(0, sp.free_blocks + sp.relation_blocks - sp.high_water) * 8192)
+   AND (bd.bd_total = pg_relation_size('h_col'))
+FROM sp, st, bd")
+check "status, space, and breakdown agree cleanly" test "$obs_ok" = "t"
+
+lsn_idle0=$(sql "$p" "SELECT pg_current_wal_insert_lsn()")
+sql "$p" "SELECT sift._test_f2_reclaim_batch('h_col')" >/dev/null
+lsn_idle1=$(sql "$p" "SELECT pg_current_wal_insert_lsn()")
+check "settled reclaim_batch writes no WAL (parks cleanly)" test "$lsn_idle0" = "$lsn_idle1"
+
+parity=$(sql "$p" "
+CREATE TEMP TABLE idx_rows AS SELECT id, a FROM h;
+SET enable_indexscan = off; SET enable_bitmapscan = off; SET sift.enable_agg = off;
+CREATE TEMP TABLE hp_rows AS SELECT id, a FROM h;
+SELECT count(*) FROM (
+    (SELECT * FROM idx_rows EXCEPT ALL SELECT * FROM hp_rows)
+    UNION ALL
+    (SELECT * FROM hp_rows EXCEPT ALL SELECT * FROM idx_rows)
+) d")
+check "heap parity (EXCEPT ALL) is exact on h_col" test "$parity" = "0"
+check "sift.check is clean after Track A+B checks" test -z "$(problems)"
+
+# 7. Track A+B: worker-only COW workload with tiny root/chain limits, pinned-then-released snapshot, cycle-2 plateau, no busy loop
+cw=fsccow
+node_init "$cw" 89 "shared_preload_libraries = 'pg_sift'
+autovacuum = off
+sift.format_version = '2.1'
+sift.test_create_format1 = off
+sift.async_maintenance = on
+sift.max_maint_workers = 2
+sift.maintenance_naptime = 200
+sift.backend_cache_kb = 0
+sift.on_corruption = error
+sift.test_limits = 'fsm_root_slabs=4,fsm_chain_slabs=4'"
+node_start "$cw" || bail "cow worker node start failed"
+sql "$cw" <<'SQL' >/dev/null || bail "cow setup failed"
+CREATE EXTENSION pg_sift;
+CREATE EXTENSION pg_sift_test;
+\ir test/common/sql/col/f2/cow_workload.sql
+CREATE PROCEDURE public.cow_churn_cycle(nscalar int, narray int, first_id int) LANGUAGE plpgsql AS $$
+BEGIN
+	FOR i IN first_id..first_id + nscalar - 1 LOOP
+		UPDATE cow_rows SET payload = repeat('b', 432) WHERE id = i;
+		COMMIT;
+	END LOOP;
+	FOR i IN first_id + nscalar..first_id + nscalar + narray - 1 LOOP
+		UPDATE cow_rows SET a = ARRAY[0, id] WHERE id = i;
+		COMMIT;
+	END LOOP;
+END $$;
+SQL
+
+# Cycle 1: pinned-then-released snapshot with actual fixed-cardinality updates
+sess_open "$cw" cwhold
+sess_say cwhold "BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM cow_rows;"
+sql "$cw" "CALL public.cow_churn_cycle(300, 150, 1);" >/dev/null
+sess_say cwhold "COMMIT;"
+sess_close cwhold
+sql "$cw" "UPDATE cow_rows SET a = ARRAY[0, id] WHERE id = 1;" >/dev/null
+wait_for '[[ $(sql "$cw" "SELECT dirty_rows = 0 AND struct_pending_blocks = 0 FROM sift.status('\''cow_idx'\'')") == t ]]' 30 || bail "cycle 1 worker did not settle"
+c1_blocks=$(sql "$cw" "SELECT relation_blocks FROM sift.space('cow_idx')")
+c1_meta=$(sql "$cw" "SELECT split_part(sift._test_f2_fsm('cow_idx'), '/', 3)")
+
+# Cycle 2: repeat fixed-cardinality updates, worker-only (no VACUUM)
+sql "$cw" "CALL public.cow_churn_cycle(300, 150, 1);" >/dev/null
+wait_for '[[ $(sql "$cw" "SELECT dirty_rows = 0 AND struct_pending_blocks = 0 FROM sift.status('\''cow_idx'\'')") == t ]]' 30 || bail "cycle 2 worker did not settle"
+c2_blocks=$(sql "$cw" "SELECT relation_blocks FROM sift.space('cow_idx')")
+c2_meta=$(sql "$cw" "SELECT split_part(sift._test_f2_fsm('cow_idx'), '/', 3)")
+diag "worker-only cow cycles: c1_blocks=$c1_blocks c2_blocks=$c2_blocks c1_meta=$c1_meta c2_meta=$c2_meta"
+check "worker-only cycle-2 footprint plateaus ($c1_blocks -> $c2_blocks)" test "$c2_blocks" -le $((c1_blocks + 64))
+check "worker-only metadata slabs stay bounded ($c2_meta)" test "$c2_meta" -le 1024
+
+# Verify no busy loop once settled, plus heap parity (EXCEPT ALL) and observability agreement
+sleep 1
+w_ok0=$(sql "$cw" "SELECT coalesce(last_ok::text, '') FROM sift.worker_history('cow_idx')")
+sleep 1
+w_ok1=$(sql "$cw" "SELECT coalesce(last_ok::text, '') FROM sift.worker_history('cow_idx')")
+check "worker parks cleanly once settled (no busy loop)" test "$w_ok0" = "$w_ok1"
+cow_obs=$(sql "$cw" "
+WITH sp AS (SELECT * FROM sift.space('cow_idx')),
+     st AS (SELECT * FROM sift.status('cow_idx')),
+     bd AS (SELECT coalesce(sum(bytes) FILTER (WHERE category = 'fsm_free'), 0) AS bd_free,
+                   sum(bytes) AS bd_total
+            FROM sift.index_size_breakdown('cow_idx'))
+SELECT (st.free_bytes = sp.free_blocks * 8192)
+   AND (bd.bd_free = greatest(0, sp.free_blocks + sp.relation_blocks - sp.high_water) * 8192)
+   AND (bd.bd_total = pg_relation_size('cow_idx'))
+FROM sp, st, bd")
+check "worker-only cow_idx observability agrees cleanly" test "$cow_obs" = "t"
+cow_parity=$(sql "$cw" "
+SET enable_seqscan = off;
+CREATE TEMP TABLE c_idx AS SELECT id, v, a, payload FROM cow_rows WHERE v >= 0;
+SET enable_seqscan = on; SET enable_indexscan = off; SET enable_bitmapscan = off; SET sift.enable_agg = off;
+CREATE TEMP TABLE c_hp AS SELECT id, v, a, payload FROM cow_rows WHERE v >= 0;
+SELECT count(*) FROM (
+    (SELECT * FROM c_idx EXCEPT ALL SELECT * FROM c_hp)
+    UNION ALL
+    (SELECT * FROM c_hp EXCEPT ALL SELECT * FROM c_idx)
+) d")
+check "worker-only cow_idx heap parity (EXCEPT ALL) is exact" test "$cow_parity" = "0"
+check "worker-only cow_idx passes sift.check" test "$(sql "$cw" "SELECT count(*) FROM sift.check('cow_idx', true)")" = "0"
 
 finish

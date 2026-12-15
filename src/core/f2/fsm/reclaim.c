@@ -744,10 +744,10 @@ sift_fsm_reclaim_batch(FsmCtx *c)
 			continue;
 		}
 		(void) repack_lists(c, NULL, REPACK_RECLAIM);
-		if (!c->keep_empty)
-			(void) sift_fsm_recycle_empty_slabs(c, RECLAIM_BATCH_EXTENTS);
 		break;
 	}
+	if (!c->keep_empty)
+		(void) sift_fsm_recycle_empty_slabs(c, RECLAIM_BATCH_EXTENTS);
 	c->in_reclaim = false;
 }
 
@@ -756,6 +756,8 @@ maintenance_batch(FsmCtx *c, void *arg)
 {
 	sift_fsm_reclaim_struct_batch(c, SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES);
 	sift_fsm_reclaim_batch(c);
+	if (!c->keep_empty)
+		(void) sift_fsm_reclaim_online_slabs(c, RECLAIM_BATCH_EXTENTS);
 }
 
 void

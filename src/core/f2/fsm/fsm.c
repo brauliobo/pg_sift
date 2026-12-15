@@ -334,6 +334,7 @@ typedef struct FsmBestClass
 {
 	int			id;
 	bool		queued;
+	bool		struct_pending;
 	uint64		reusable;
 } FsmBestClass;
 static FsmBestClass
@@ -346,10 +347,12 @@ lowest_class(FsmCtx *c, int cls)
 
 	PG_TRY();
 	{
-		const SiftFsmMetaPageData *m = FSMM(BufferGetPage(rootbuf));
+		Page		root = BufferGetPage(rootbuf);
+		const SiftFsmMetaPageData *m = FSMM(root);
 		BlockNumber lowest = InvalidBlockNumber;
 
 		found.queued = m->quarantine_extents > 0;
+		found.struct_pending = sift_fsm_struct_pending(root) > 0;
 		found.reusable = sift_fsm_root_reusable(m);
 		for (int k = cls; k < SIFT_FSM_NCLASSES; k++)
 		{
@@ -378,6 +381,14 @@ find_class(FsmCtx *c, int cls)
 	{
 		sift_fsm_reclaim_batch(c);
 		found = lowest_class(c, cls);
+	}
+	if (found.id == SIFT_FSM_NCLASSES && !c->in_reclaim && !c->keep_empty && !c->recycled_empty &&
+		sift_fsm_may_recycle_empty(c))
+	{
+		sift_fsm_ctx_exclusive(c);
+		c->recycled_empty = true;
+		if (sift_fsm_recycle_empty_slabs(c, SIFT_FSM_STRUCT_RECYCLE_MAX_SLABS) > 0)
+			found = lowest_class(c, cls);
 	}
 	if (found.id == SIFT_FSM_NCLASSES && found.reusable >= SIFT_FSM_CLASS_BLOCKS(cls) && sift_fsm_coalesce_lists(c, cls))
 		found = lowest_class(c, cls);

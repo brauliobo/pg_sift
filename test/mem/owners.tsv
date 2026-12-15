@@ -6000,16 +6000,16 @@ core/f2/extent.c	callback	extlist_page
 core/f2/fsm/chain.c	allocate	memo_create read_copy
 core/f2/fsm/chain.c	allocate*2 loop	memo_refresh
 core/f2/fsm/chain.c	allocate*3	add_page
-core/f2/fsm/chain.c	allocate*4 loop*6	index_slabs
-core/f2/fsm/chain.c	allocate*6 loop	sift_fsm_dir_read
-core/f2/fsm/chain.c	loop	all_free first_free flip has_free recycle_slabs registered sift_fsm_dir_add sift_fsm_dir_find sift_fsm_dir_free sift_fsm_dir_take sift_fsm_slab_mark sift_fsm_slab_pick slab_owner table_find
+core/f2/fsm/chain.c	allocate*5 loop*6	index_slabs
+core/f2/fsm/chain.c	allocate*7 loop	sift_fsm_dir_read
+core/f2/fsm/chain.c	loop	bitmap_set_lowest has_free registered sift_fsm_dir_add sift_fsm_dir_find sift_fsm_dir_free sift_fsm_dir_take sift_fsm_slab_all_free sift_fsm_slab_mark sift_fsm_slab_pick sift_fsm_table_find slab_owner
 core/f2/fsm/chain.c	loop write	slab_mark_step writable
-core/f2/fsm/chain.c	loop*2	empty_slab
 core/f2/fsm/chain.c	loop*2 write	sift_fsm_spill_root_slab
-core/f2/fsm/chain.c	read	read_chain_buf
+core/f2/fsm/chain.c	loop*4	first_free
+core/f2/fsm/chain.c	read	sift_fsm_chain_read_buf
 core/f2/fsm/chain.c	write	chain_page_new chain_pick slab_set
-core/f2/fsm/chain.c	write*2	recycle_empty_step
-core/f2/fsm/check.c	loop	sift_fsm_root_reusable sift_fsm_slab_rehome_start sift_fsm_stats_fast split_slabs
+core/f2/fsm/check.c	loop	sift_fsm_root_reusable sift_fsm_slab_rehome_start split_slabs
+core/f2/fsm/check.c	loop*2	sift_fsm_stats_fast
 core/f2/fsm/check.c	loop*9	sift_fsm_check
 core/f2/fsm/coalesce.c	allocate*3 loop	sift_fsm_coalesce_window
 core/f2/fsm/coalesce.c	loop*2	read_window
@@ -6045,12 +6045,18 @@ core/f2/fsm/release_guard.c	loop	sift_uncommitted_guard_abort_quiet sift_uncommi
 core/f2/fsm/release_guard.c	loop*3	check_unheld
 core/f2/fsm/shrink.c	loop	try_lock_truncate
 core/f2/fsm/shrink.c	loop write	truncate_main
-core/f2/fsm/slab.c	loop	sift_fsm_adopt_slabs sift_fsm_slab_ending_at sift_fsm_slab_init sift_fsm_slab_insert sift_fsm_slab_take_window sift_fsm_slab_used sift_fsm_slabs_ok used_prefix
+core/f2/fsm/slab.c	loop	sift_fsm_adopt_slabs sift_fsm_slab_ending_at sift_fsm_slab_init sift_fsm_slab_insert sift_fsm_slab_take_window sift_fsm_slab_used sift_fsm_slab_used_prefix sift_fsm_slabs_ok
 core/f2/fsm/slab.c	loop write	meta_batch_record
 core/f2/fsm/slab.c	loop*2	sift_fsm_slabs_idle slab_free_class
 core/f2/fsm/slab.c	loop*3	sift_fsm_slabs_drop
 core/f2/fsm/slab.c	write	meta_take_record
 core/f2/fsm/slab.c	write*2	adopt_slab_try claim_slab_record
+core/f2/fsm/slab_reclaim.c	allocate*2 loop*5	plan_empty_dir
+core/f2/fsm/slab_reclaim.c	loop	plan_suffix_cb sift_fsm_trim_slab_suffixes sparse_floor_cb
+core/f2/fsm/slab_reclaim.c	loop write	exec_suffix_victim_fn
+core/f2/fsm/slab_reclaim.c	loop*2	sift_fsm_rehome_sparse_lists
+core/f2/fsm/slab_reclaim.c	loop*3	sift_fsm_recycle_slabs_batch
+core/f2/fsm/slab_reclaim.c	write*2	exec_empty_victim_fn lock_owner_table
 core/f2/fsm/struct_queue.c	allocate loop	sift_fsm_reclaim_struct_batch
 core/f2/fsm/struct_queue.c	allocate loop*2 write	fence_batch
 core/f2/fsm/struct_queue.c	allocate write	sift_fsm_stage_batch
