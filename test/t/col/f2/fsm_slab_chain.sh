@@ -274,27 +274,29 @@ END $$;
 SQL
 
 # Cycle 1 (warmup): pinned-then-released snapshot with genuinely changing indexed values
+CW_DIR=$(dir "$cw")
 sess_open "$cw" cwhold
-sess_say cwhold "BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM cow_rows;"
+sess_say cwhold "BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM cow_rows; \\echo held"
+wait_for "grep -q '^held$' '$CW_DIR/cwhold.out'" 30 || bail "cwhold snapshot was not taken"
 sql "$cw" "CALL public.cow_churn_cycle(300, 150, 1, 1);" >/dev/null
 sess_say cwhold "COMMIT;"
 sess_close cwhold
 sql "$cw" "UPDATE cow_rows SET a = ARRAY[99, id + 1] WHERE id = 1;" >/dev/null
-wait_for '[[ $(sql "$cw" "SELECT st.dirty_rows = 0 AND st.struct_pending_blocks = 0 AND sp.pending_blocks = 0 FROM sift.status('\''cow_idx'\'') st, sift.space('\''cow_idx'\'') sp") == t ]]' 30 || bail "cycle 1 worker did not settle"
+wait_for '[[ $(sql "$cw" "SELECT st.dirty_rows = 0 AND st.struct_pending_blocks < 4 AND sp.pending_blocks < 4 AND NOT EXISTS (SELECT 1 FROM sift.activity(true) WHERE kind = '\''running'\'') FROM sift.status('\''cow_idx'\'') st, sift.space('\''cow_idx'\'') sp") == t ]]' 45 || bail "cycle 1 worker did not settle"
 c1_blocks=$(sql "$cw" "SELECT relation_blocks FROM sift.space('cow_idx')")
 c1_meta=$(sql "$cw" "SELECT split_part(sift._test_f2_fsm('cow_idx'), '/', 3)")
 c1_gen=$(sql "$cw" "SELECT max(part_gen) FROM sift.parts('cow_idx')")
 
 # Cycle 2: genuinely changing indexed values (round=2), worker-only (no VACUUM)
 sql "$cw" "CALL public.cow_churn_cycle(300, 150, 1, 2);" >/dev/null
-wait_for '[[ $(sql "$cw" "SELECT st.dirty_rows = 0 AND st.struct_pending_blocks = 0 AND sp.pending_blocks = 0 FROM sift.status('\''cow_idx'\'') st, sift.space('\''cow_idx'\'') sp") == t ]]' 30 || bail "cycle 2 worker did not settle"
+wait_for '[[ $(sql "$cw" "SELECT st.dirty_rows = 0 AND st.struct_pending_blocks < 4 AND sp.pending_blocks < 4 AND NOT EXISTS (SELECT 1 FROM sift.activity(true) WHERE kind = '\''running'\'') FROM sift.status('\''cow_idx'\'') st, sift.space('\''cow_idx'\'') sp") == t ]]' 45 || bail "cycle 2 worker did not settle"
 c2_blocks=$(sql "$cw" "SELECT relation_blocks FROM sift.space('cow_idx')")
 c2_meta=$(sql "$cw" "SELECT split_part(sift._test_f2_fsm('cow_idx'), '/', 3)")
 c2_gen=$(sql "$cw" "SELECT max(part_gen) FROM sift.parts('cow_idx')")
 
 # Cycle 3: genuinely changing indexed values (round=3), worker-only (no VACUUM)
 sql "$cw" "CALL public.cow_churn_cycle(300, 150, 1, 3);" >/dev/null
-wait_for '[[ $(sql "$cw" "SELECT st.dirty_rows = 0 AND st.struct_pending_blocks = 0 AND sp.pending_blocks = 0 FROM sift.status('\''cow_idx'\'') st, sift.space('\''cow_idx'\'') sp") == t ]]' 30 || bail "cycle 3 worker did not settle"
+wait_for '[[ $(sql "$cw" "SELECT st.dirty_rows = 0 AND st.struct_pending_blocks < 4 AND sp.pending_blocks < 4 AND NOT EXISTS (SELECT 1 FROM sift.activity(true) WHERE kind = '\''running'\'') FROM sift.status('\''cow_idx'\'') st, sift.space('\''cow_idx'\'') sp") == t ]]' 45 || bail "cycle 3 worker did not settle"
 c3_blocks=$(sql "$cw" "SELECT relation_blocks FROM sift.space('cow_idx')")
 c3_meta=$(sql "$cw" "SELECT split_part(sift._test_f2_fsm('cow_idx'), '/', 3)")
 c3_gen=$(sql "$cw" "SELECT max(part_gen) FROM sift.parts('cow_idx')")

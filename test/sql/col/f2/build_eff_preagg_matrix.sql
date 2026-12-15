@@ -224,8 +224,13 @@ SELECT 'DV manifest unchanged', manifest_version = :dv_before,
 FROM sift._test_f2_meta('dv_col');
 SELECT sift.maintain('dv_pa') \g /dev/null
 SELECT manifest_version AS dv_pa_after FROM sift._test_f2_meta('dv_pa') \gset
+SELECT part_gen AS dv_pa_gen_after FROM sift.parts('dv_pa') \gset
 SELECT sift.maintain('dv_pa') \g /dev/null
-SELECT 'DV refresh', :dv_pa_after > :dv_pa_before, manifest_version = :dv_pa_after,
+SELECT manifest_version AS dv_pa_settled FROM sift._test_f2_meta('dv_pa') \gset
+SELECT sift.maintain('dv_pa') \g /dev/null
+SELECT 'DV refresh', :dv_pa_after > :dv_pa_before,
+	(SELECT count(*) = 1 AND bool_and(part_gen = :dv_pa_gen_after) FROM sift.parts('dv_pa'))
+	AND manifest_version = :dv_pa_settled,
 	pg_temp.derived_same('SELECT kind, count(*), sum(amount) FROM dv_facts GROUP BY kind')
 FROM sift._test_f2_meta('dv_pa');
 

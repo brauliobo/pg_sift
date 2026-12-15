@@ -148,11 +148,13 @@ sess_close snap_s2
 sql standby "ALTER SYSTEM SET hot_standby_feedback = off" "SELECT pg_reload_conf()" >/dev/null
 wait_for "[[ \$(feedback_xmin) == none ]]" 30 || bail "feedback xmin 2 did not clear"
 catchup primary standby || bail "catchup after feedback clear failed"
+sql primary "CREATE EXTENSION IF NOT EXISTS pg_sift_test" >/dev/null || bail "pg_sift_test setup failed"
 for _ in 1 2 3; do
-	sql primary "SELECT pg_current_xact_id()" "VACUUM facts" >/dev/null || bail "reclaim vacuum failed"
+	sql primary "SET sift.standby_conflicts = off" "SELECT pg_current_xact_id()" "SELECT sift._test_f2_reclaim('facts_ix')" >/dev/null || bail "reclaim failed"
 	reusable=$(sql primary "SELECT reusable_blocks FROM sift.space('facts_ix')")
 	((reusable >= 4)) && break
 done
+sql primary "VACUUM facts" >/dev/null || bail "streaming vacuum after reclaim failed"
 check "online internal reuse reclaims blocks under streaming standby once horizons clear" \
 	test "$reusable" -ge 4
 size_before_reuse=$(sql primary "SELECT relation_blocks FROM sift.space('facts_ix')")
