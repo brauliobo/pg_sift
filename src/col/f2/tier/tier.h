@@ -296,6 +296,15 @@ typedef struct SiftTierRangeGet
 	void	   *dst;
 } SiftTierRangeGet;
 
+typedef struct SiftTierAsyncReq SiftTierAsyncReq;
+
+typedef struct SiftTierAsyncDone
+{
+	void	   *ud;
+	SiftTierStatus status;
+	SiftTierErr err;
+} SiftTierAsyncDone;
+
 typedef struct SiftTierListing
 {
 	void	   *cursor;
@@ -317,6 +326,11 @@ typedef struct SiftTierBackendOps
 	SiftTierStatus (*multipart) (SiftTierBackend *be, const char *key, const SiftTierSrc *src,
 								 uint32 *crc, uint8 sha[SIFT_SHA256_LEN], SiftTierObjInfo *info, SiftTierErr *err);
 	SiftTierStatus (*get_batch) (SiftTierBackend *be, const SiftTierRangeGet *gets, int n, SiftTierErr *err);
+	/* Optional non-blocking async Range GET pipeline over the backend's persistent multi handle */
+	SiftTierStatus (*async_submit) (SiftTierBackend *be, void *owner, const SiftTierRangeGet *get, void *ud, SiftTierAsyncReq **out, SiftTierErr *err);
+	SiftTierStatus (*async_step) (SiftTierBackend *be, void *owner, int wait_ms, int *inflight, SiftTierErr *err);
+	bool		(*async_pop) (SiftTierBackend *be, void *owner, SiftTierAsyncDone *done);
+	void		(*async_cancel) (SiftTierBackend *be, SiftTierAsyncReq *req);
 } SiftTierBackendOps;
 
 struct SiftTierBackend
@@ -384,6 +398,8 @@ extern SiftTierStatus sift_tier_cache_prime(SiftTierCache *c, SiftTierBackend *b
 
 /* Takes the chunks that hold [off, off + len) of the object out of the cache (bytes that were fetched whole and found wrong must not be served again) */
 extern void sift_tier_cache_forget(SiftTierCache *c, const SiftTierPartRef *ref, uint64 off, uint64 len);
+/* True when every cache chunk covering [off, off + len) is already present locally */
+extern bool sift_tier_cache_has_range(SiftTierCache *c, const SiftTierPartRef *ref, uint64 off, uint64 len);
 
 /* Staged fetch: missing chunks stay in memory until the caller verifies their checksums and commits or aborts */
 typedef struct SiftTierStagedChunk
@@ -448,6 +464,8 @@ typedef struct SiftTierIdxLeafCache
 	uint64		used;
 } SiftTierIdxLeafCache;
 
+typedef struct SiftTierPrefetch SiftTierPrefetch;
+
 /* A part in the store, open: its header, image and range table (or v2 root entries) in memory, its stream through the cache */
 typedef struct SiftTierRemote
 {
@@ -462,6 +480,7 @@ typedef struct SiftTierRemote
 	SiftRemoteIdxEntry *root_entries;
 	SiftTierIdxLeafCache leaf_cache[4];
 	uint64		leaf_clock;
+	SiftTierPrefetch *pf;			/* active scan's async prefetch pipeline, or NULL */
 } SiftTierRemote;
 
 extern SiftTierStatus sift_tier_remote_open(const SiftTierVia *via, const char *key, const SiftTierPartRef *ref, SiftTierRemote **out, SiftTierErr *err);

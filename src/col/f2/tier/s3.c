@@ -8,6 +8,7 @@
 #include <time.h>
 
 #include "miscadmin.h"
+#include "utils/memutils.h"
 #include "core/sift.h"
 
 #include "col/f2/tier/int.h"
@@ -17,6 +18,7 @@
 typedef struct S3Be
 {
 	SiftTierBackend base;
+	MemoryContext cx;
 	SiftCurl   *curl;
 	const char *(*getenv_fn) (const char *name);
 	bool		path_style;
@@ -268,6 +270,33 @@ s3_head(SiftTierBackend *be, const char *key, SiftTierObjInfo *info, SiftTierErr
 	return SIFT_TIER_OK;
 }
 
+static bool
+s3_retryable_status(long status)
+{
+	return status == 408 || status == 429 || status == 500 || status == 502 || status == 503 || status == 504;
+}
+
+static SiftTierStatus
+s3_validate_range_response(const SiftCurlReq *r, const char *key, uint64 off, uint64 len, SiftTierErr *err)
+{
+	if (r->status == 416)
+		return sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "object %s ends before byte %llu", key, (unsigned long long) off);
+	if (r->status != 206)
+		return http_fail(r, err, "the GET", key);
+	if (r->bad_content_range || !r->has_content_range)
+		return sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "the GET of object %s: missing or invalid Content-Range header", key);
+	if (r->cr_start != off || r->cr_end != off + len - 1)
+		return sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "the GET of object %s: Content-Range bytes %llu-%llu does not match requested %llu-%llu",
+							  key, (unsigned long long) r->cr_start, (unsigned long long) r->cr_end,
+							  (unsigned long long) off, (unsigned long long) (off + len - 1));
+	if (r->content_length != UINT64_MAX && r->content_length != len)
+		return sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "the GET of object %s: Content-Length %llu does not match requested %llu",
+							  key, (unsigned long long) r->content_length, (unsigned long long) len);
+	if (r->received != len)
+		return sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "object %s ends before byte %llu", key, (unsigned long long) (off + r->received));
+	return SIFT_TIER_OK;
+}
+
 static SiftTierStatus
 s3_get(SiftTierBackend *be, const char *key, uint64 off, uint64 len, void *dst, SiftTierErr *err)
 {
@@ -279,18 +308,7 @@ s3_get(SiftTierBackend *be, const char *key, uint64 off, uint64 len, void *dst, 
 	st = sift_tier_key_ok(key) ? s3_request((S3Be *) be, "GET", key, "", off, len, EMPTY_SHA256, &r, err) : sift_tier_fail(err, SIFT_TIER_E_ARG, "%s is not an object name", key);
 	if (st != SIFT_TIER_OK)
 		return st;
-	if (r.status == 416)
-		return sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "object %s ends before byte %llu", key, (unsigned long long) off);
-	if (r.status != 206 && !(r.status == 200 && off == 0))
-		return http_fail(&r, err, "the GET", key);
-	if (r.status == 206 && r.has_content_range &&
-		(r.content_range_start != off || r.content_range_end != off + len - 1))
-		return sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "object %s returned Content-Range %llu-%llu, expected %llu-%llu",
-							  key, (unsigned long long) r.content_range_start, (unsigned long long) r.content_range_end,
-							  (unsigned long long) off, (unsigned long long) (off + len - 1));
-	if (r.received != len)
-		return sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "object %s ends before byte %llu", key, (unsigned long long) (off + r.received));
-	return SIFT_TIER_OK;
+	return s3_validate_range_response(&r, key, off, len, err);
 }
 
 static SiftTierStatus
@@ -327,18 +345,131 @@ s3_get_batch(SiftTierBackend *be, const SiftTierRangeGet *gets, int n, SiftTierE
 	if (st != SIFT_TIER_OK)
 		return st;
 	for (int i = 0; i < n; i++)
-		if ((requests[i].status != 206 && !(requests[i].status == 200 && gets[i].off == 0)) ||
-			(requests[i].status == 206 && requests[i].has_content_range &&
-			 (requests[i].content_range_start != gets[i].off || requests[i].content_range_end != gets[i].off + gets[i].len - 1)) ||
-			requests[i].received != gets[i].len)
-		{
-			const SiftTierRangeGet *g = &gets[i];
+	{
+		const SiftTierRangeGet *g = &gets[i];
+		SiftTierStatus vst = s3_validate_range_response(&requests[i], g->key, g->off, g->len, err);
 
-			st = s3_get(be, g->key, g->off, g->len, g->dst, err);
-			if (st != SIFT_TIER_OK)
-				return st;
+		if (vst != SIFT_TIER_OK)
+		{
+			if (requests[i].status == 0 || s3_retryable_status(requests[i].status) ||
+				requests[i].status == 400 || requests[i].status == 403)
+			{
+				st = s3_get(be, g->key, g->off, g->len, g->dst, err);
+				if (st != SIFT_TIER_OK)
+					return st;
+			}
+			else
+				return vst;
 		}
+	}
 	return SIFT_TIER_OK;
+}
+
+struct SiftTierAsyncReq
+{
+	SiftCurlReq curl_req;
+	SiftCurlXfer *xfer;
+	void	   *user_ud;
+	char		key[160];
+	uint64		off;
+	uint64		len;
+	void	   *dst;
+};
+
+static SiftTierStatus
+s3_async_submit(SiftTierBackend *be, void *owner, const SiftTierRangeGet *get, void *ud, SiftTierAsyncReq **out, SiftTierErr *err)
+{
+	S3Be	   *b = (S3Be *) be;
+	MemoryContext old;
+	SiftTierAsyncReq *req;
+	SiftTierStatus st;
+	int			inflight = 0;
+
+	*out = NULL;
+	if (!sift_tier_key_ok(get->key))
+		return sift_tier_fail(err, SIFT_TIER_E_ARG, "%s is not an object name", get->key);
+	if (get->len == 0)
+		return sift_tier_fail(err, SIFT_TIER_E_ARG, "an empty range of %s", get->key);
+	old = MemoryContextSwitchTo(b->cx);
+	req = palloc0(sizeof(*req));
+	req->user_ud = ud;
+	snprintf(req->key, sizeof(req->key), "%s", get->key);
+	req->off = get->off;
+	req->len = get->len;
+	req->dst = get->dst;
+	req->curl_req.dst = get->dst;
+	req->curl_req.dst_cap = get->len;
+	st = s3_prepare(b, "GET", get->key, "", get->off, get->len, EMPTY_SHA256, &req->curl_req, err);
+	if (st == SIFT_TIER_OK)
+		st = sift_curl_multi_submit(b->curl, owner, &req->curl_req, req, &req->xfer, err);
+	if (st == SIFT_TIER_OK)
+		(void) sift_curl_multi_step(b->curl, owner, 0, &inflight, err);
+	MemoryContextSwitchTo(old);
+	if (st != SIFT_TIER_OK)
+	{
+		if (req->curl_req.headers != NULL)
+			s3_request_free(&req->curl_req);
+		pfree(req);
+		return st;
+	}
+	*out = req;
+	return SIFT_TIER_OK;
+}
+
+static SiftTierStatus
+s3_async_step(SiftTierBackend *be, void *owner, int wait_ms, int *inflight, SiftTierErr *err)
+{
+	S3Be	   *b = (S3Be *) be;
+
+	return sift_curl_multi_step(b->curl, owner, wait_ms, inflight, err);
+}
+
+static bool
+s3_async_pop(SiftTierBackend *be, void *owner, SiftTierAsyncDone *done)
+{
+	S3Be	   *b = (S3Be *) be;
+	SiftCurlReq *curl_req = NULL;
+	void	   *ud = NULL;
+	SiftTierStatus st = SIFT_TIER_OK;
+	SiftTierErr err = {0};
+	SiftTierAsyncReq *req;
+
+	if (!sift_curl_multi_pop(b->curl, owner, &curl_req, &ud, &st, &err))
+		return false;
+	req = (SiftTierAsyncReq *) ud;
+	s3_request_free(&req->curl_req);
+	if (st == SIFT_TIER_OK)
+	{
+		st = s3_validate_range_response(&req->curl_req, req->key, req->off, req->len, &err);
+		if (st != SIFT_TIER_OK && (s3_retryable_status(req->curl_req.status) ||
+								   ((req->curl_req.status == 400 || req->curl_req.status == 403) && reload_credentials(b))))
+		{
+			err = (SiftTierErr) {0};
+			st = s3_get(be, req->key, req->off, req->len, req->dst, &err);
+		}
+	}
+	else if (!InterruptPending)
+	{
+		err = (SiftTierErr) {0};
+		st = s3_get(be, req->key, req->off, req->len, req->dst, &err);
+	}
+	done->ud = req->user_ud;
+	done->status = st;
+	done->err = err;
+	pfree(req);
+	return true;
+}
+
+static void
+s3_async_cancel(SiftTierBackend *be, SiftTierAsyncReq *req)
+{
+	S3Be	   *b = (S3Be *) be;
+
+	if (req == NULL)
+		return;
+	sift_curl_multi_cancel(b->curl, req->xfer);
+	s3_request_free(&req->curl_req);
+	pfree(req);
 }
 
 static SiftTierStatus
@@ -665,7 +796,10 @@ s3_close(SiftTierBackend *be)
 	pfree(b);
 }
 
-static const SiftTierBackendOps s3_ops = {s3_put, s3_head, s3_get, s3_del, s3_list, s3_close, s3_multipart, s3_get_batch};
+static const SiftTierBackendOps s3_ops = {
+	s3_put, s3_head, s3_get, s3_del, s3_list, s3_close, s3_multipart, s3_get_batch,
+	s3_async_submit, s3_async_step, s3_async_pop, s3_async_cancel
+};
 
 static bool
 set_addressing(S3Be *b, const SiftTierOpen *o, bool r2, SiftTierErr *err)
@@ -718,6 +852,7 @@ sift_tier_s3_open(const SiftTierOpen *o, bool r2, const char *bucket, const char
 		sift_curl_close(b->curl);
 		goto fail;
 	}
+	b->cx = CurrentMemoryContext;
 	b->getenv_fn = o->getenv_fn;
 	b->base.ops = &s3_ops;
 	return &b->base;

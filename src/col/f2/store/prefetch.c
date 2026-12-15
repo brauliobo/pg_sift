@@ -9,6 +9,8 @@
 #include "col/f2/prefetch/prefetch.h"
 #include "col/f2/scan/bridge_core.h"
 #include "col/f2/store/scan_int.h"
+#include "col/f2/tier/host.h"
+#include "col/f2/tier/prefetch.h"
 
 static bool
 granule_prefetched_wanted(SiftStorePart *p, uint32 g)
@@ -62,7 +64,34 @@ sift_store_prefetch_was_offered(SiftPartRead *r, uint32 g, bool *answered)
 }
 
 static void
-emit_prefetch(const SiftStorePart *p, const uint32 spans[][2], int nspans)
+emit_remote_prefetch(SiftStorePart *p, const uint32 spans[][2], int nspans)
+{
+	const SiftStoreScan *s = p->s;
+	const SiftPart *part = p->pin->part;
+	const SiftGranuleDesc *dir = p->pin->gdir;
+	const SiftSecDirEntry *gs = sift_part_section(part, SEC_GRANULES);
+	SiftTierRawRange raw[SIFT_TIER_PF_WINDOW_GRANULES];
+	int			nraw = 0;
+
+	if (gs == NULL || dir == NULL || nspans <= 0 || part->remote == NULL)
+		return;
+	if (p->remote_pf == NULL)
+		p->remote_pf = sift_tier_host_pf_open(s->o->rel, part->remote);
+	if (p->remote_pf == NULL)
+		return;
+	for (int i = 0; i < nspans && nraw < SIFT_TIER_PF_WINDOW_GRANULES; i++)
+		for (uint32 g = spans[i][0]; g < spans[i][1] && nraw < SIFT_TIER_PF_WINDOW_GRANULES; g++)
+			if (g < part->hdr.ngranules && dir[g].data_len > 0)
+				raw[nraw++] = (SiftTierRawRange) {.off = gs->off + dir[g].data_off,.len = dir[g].data_len};
+	if (nraw == 0)
+		return;
+	sift_tier_pf_enqueue(p->remote_pf, raw, nraw);
+	if (s->o->grans != NULL)
+		s->o->grans->aio_batches++;
+}
+
+static void
+emit_prefetch(SiftStorePart *p, const uint32 spans[][2], int nspans)
 {
 	const SiftStoreScan *s = p->s;
 	const SiftPartRead *r = p->r;
@@ -74,6 +103,11 @@ emit_prefetch(const SiftStorePart *p, const uint32 spans[][2], int nspans)
 
 	if (nspans <= 0 || dir == NULL || s->o->pinwin != NULL || (part->hdr.flags & SIFT_PART_FLAG_INLINE_STREAM) || r->has_cands)
 		return;
+	if (part->remote != NULL)
+	{
+		emit_remote_prefetch(p, spans, nspans);
+		return;
+	}
 	if (r->pf_win > 0 && !sift_afilt_dense(&s->lf.af))
 		return;
 	if (s->o->npreds > 0 && sift_store_pred_likely_selective(p) && (s->lf.af.granules_seen == 0 || !sift_afilt_dense(&s->lf.af)))
@@ -98,12 +132,14 @@ void
 sift_store_prefetch_window(SiftStorePart *p, uint32 cur_g)
 {
 	SiftPartRead *r = p->r;
-	uint32		spans[SIFT_PF_WINDOW_GRANULES][2];
+	uint32		spans[SIFT_TIER_PF_WINDOW_GRANULES][2];
+	int			win;
 	int			ns = 0;
 	int			taken = 0;
 
 	if (r == NULL || r->order != NULL || p->s->replaying || p->pin == NULL || r->has_cands)
 		return;
+	win = p->pin->part->remote != NULL ? SIFT_TIER_PF_WINDOW_GRANULES : SIFT_PF_WINDOW_GRANULES;
 	if (r->pf_span < r->span)
 	{
 		r->pf_span = r->span;
@@ -113,14 +149,14 @@ sift_store_prefetch_window(SiftStorePart *p, uint32 cur_g)
 		return;
 	r->pf_nchecked = 0;
 	r->pf_check_cur = 0;
-	while (r->pf_span < r->nspans && taken < SIFT_PF_WINDOW_GRANULES)
+	while (r->pf_span < r->nspans && taken < win)
 	{
 		uint32		lo = r->pf_span == r->span ? Max(r->pf_g, cur_g) : r->pf_g;
 		uint32		hi = r->spans.items[r->pf_span][1];
 
 		if (lo < r->spans.items[r->pf_span][0])
 			lo = r->spans.items[r->pf_span][0];
-		while (lo < hi && taken < SIFT_PF_WINDOW_GRANULES)
+		while (lo < hi && taken < win)
 		{
 			if (granule_prefetched_wanted(p, lo))
 			{
@@ -150,15 +186,17 @@ sift_store_prefetch_window(SiftStorePart *p, uint32 cur_g)
 void
 sift_store_prefetch_morsel(SiftStorePart *p, uint32 g_lo, uint32 g_hi)
 {
-	uint32		spans[SIFT_PF_WINDOW_GRANULES][2];
+	uint32		spans[SIFT_TIER_PF_WINDOW_GRANULES][2];
+	int			win;
 	int			ns = 0;
 	int			taken = 0;
 
 	if (p == NULL || p->pin == NULL || p->r == NULL || p->s->replaying || p->r->has_cands || g_lo >= g_hi)
 		return;
+	win = p->pin->part->remote != NULL ? SIFT_TIER_PF_WINDOW_GRANULES : SIFT_PF_WINDOW_GRANULES;
 	p->r->pf_nchecked = 0;
 	p->r->pf_check_cur = 0;
-	for (uint32 g = g_lo; g < g_hi && taken < SIFT_PF_WINDOW_GRANULES; g++, taken++)
+	for (uint32 g = g_lo; g < g_hi && taken < win; g++, taken++)
 	{
 		if (!granule_prefetched_wanted(p, g))
 			continue;
@@ -173,4 +211,28 @@ sift_store_prefetch_morsel(SiftStorePart *p, uint32 g_lo, uint32 g_hi)
 	}
 	emit_prefetch(p, (const uint32 (*)[2]) spans, ns);
 	p->r->pf_win++;
+}
+
+void
+sift_store_prefetch_advance(SiftStorePart *p, uint32 cur_g)
+{
+	const SiftSecDirEntry *gs;
+	uint64		cursor_off = 0;
+
+	if (p == NULL || p->remote_pf == NULL || p->pin == NULL)
+		return;
+	gs = sift_part_section(p->pin->part, SEC_GRANULES);
+	if (gs != NULL && cur_g < p->pin->part->hdr.ngranules)
+		cursor_off = gs->off + p->pin->gdir[cur_g].data_off;
+	sift_tier_pf_advance(p->remote_pf, cursor_off);
+}
+
+void
+sift_store_prefetch_close(SiftStorePart *p)
+{
+	if (p != NULL && p->remote_pf != NULL)
+	{
+		sift_tier_pf_close(p->remote_pf);
+		p->remote_pf = NULL;
+	}
 }

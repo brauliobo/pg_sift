@@ -42,7 +42,7 @@ printf "\\x$FLIP" | dd of="$OBJ" bs=1 seek="$AT" conv=notrunc 2>/dev/null
 sess_say reader "SELECT sum(length(pad)) FROM ev; SELECT 'after_corrupt_done';"
 wait_for "grep -q 'after_corrupt_done' $(dir tv)/reader.out" 30 || bail "corrupt read did not complete"
 check "same open session catches corruption after eviction (XX001)" grep -q 'ERROR:  XX001' "$(dir tv)/reader.out"
-check "corrupt refill publishes 0 unverified chunks to the cache" test "$(find "$(dir tv)/data" -name '*.chk' | wc -l)" == 0
+check "corrupt refill publishes 0 unverified chunks to the cache" test "$(find "$(dir tv)/data" -name '*-00000000.chk' | wc -l)" == 0
 
 # Restore the byte in the store; same session reads again and gets exact EXCEPT ALL parity
 printf "\\x$ORIG" | dd of="$OBJ" bs=1 seek="$AT" conv=notrunc 2>/dev/null

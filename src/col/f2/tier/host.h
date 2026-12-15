@@ -82,6 +82,7 @@ extern void sift_tier_raise(SiftTierStatus st, const SiftTierErr *err, const cha
 
 /* The refs of the tier directory as of the metapage now, kept for the next call of the session while tier_dir_gen is the same */
 extern void sift_tier_host_prime(Relation rel, const SiftPartDesc *const *parts, int n);
+extern SiftTierPrefetch *sift_tier_host_pf_open(Relation rel, SiftTierRemote *remote);
 extern const SiftTierPartRef *sift_tier_refs(Relation rel, int *n);
 /* O(log N) point and batch lookup without copying the entire tier directory on generation change */
 extern bool sift_tier_ref_find(Relation rel, uint64 part_gen, SiftTierPartRef *out);

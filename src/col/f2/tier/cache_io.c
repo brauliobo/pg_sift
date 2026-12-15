@@ -384,6 +384,17 @@ sift_tier_cache_slot_gen(SiftTierCache *c, const SiftTierPartRef *ref, uint64 of
 	return fp != 0 ? fp : 1;
 }
 
+bool
+sift_tier_cache_has_range(SiftTierCache *c, const SiftTierPartRef *ref, uint64 off, uint64 len)
+{
+	if (len == 0)
+		return true;
+	for (uint64 i = off / c->chunk_bytes; i <= (off + len - 1) / c->chunk_bytes; i++)
+		if (lookup(c, ref, (uint32) i) == NULL)
+			return false;
+	return true;
+}
+
 static SiftTierStatus
 cache_read_impl(SiftTierCache *c, SiftTierBackend *be, const char *key, const SiftTierPartRef *ref,
 				uint64 off, uint64 len, void *dst, SiftTierReadStage *stage, SiftTierErr *err)

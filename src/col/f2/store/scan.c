@@ -330,6 +330,7 @@ static void
 part_give_back_pin(SiftStorePart *p)
 {
 	SiftF2PartPin *pin = p->pin;
+	sift_store_prefetch_close(p);
 	if (pin != NULL)
 	{
 		sift_f2_pin_slot_detach(&p->pin_slot);
@@ -513,6 +514,8 @@ part_load_granule(SiftStorePart *p)
 		CHECK_FOR_INTERRUPTS();
 		if (p->r->order == NULL && (p->r->pf_span < p->r->span || (p->r->pf_span == p->r->span && g >= p->r->pf_g)))
 			sift_store_prefetch_window(p, g);
+		if (p->remote_pf != NULL)
+			sift_store_prefetch_advance(p, g);
 		if ((loaded = granule_wanted(p, g) && granule_load(p, g)))
 			break;
 	}
@@ -926,6 +929,8 @@ sift_f2_store_scan_morsel(SiftStoreScan *s, const SiftParPartRef *ref, uint32 fi
 	for (uint32 g = ref->g_base + first; g < ref->g_base + first + n; g++)
 	{
 		CHECK_FOR_INTERRUPTS();
+		if (p->remote_pf != NULL)
+			sift_store_prefetch_advance(p, g);
 		if (granule_load(p, g) && granule_batch(p, &b))
 			sink(arg, &b);
 		part_release_granule(p);

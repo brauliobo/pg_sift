@@ -16,6 +16,7 @@
 #include "storage/bufmgr.h"
 #include "storage/lmgr.h"
 #include "utils/acl.h"
+#include "utils/array.h"
 #include "utils/builtins.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
@@ -25,6 +26,7 @@
 #include "col/f2/meta.h"
 #include "col/f2/part/format.h"
 #include "col/f2/tier/host.h"
+#include "col/f2/tier/prefetch.h"
 #include "col/pg.h"
 #include "core/catname.h"
 #include "core/inspect.h"
@@ -475,5 +477,39 @@ sift_test_tier_ref_info(PG_FUNCTION_ARGS)
 					   (meta.common.compat_flags & SIFT_F24_REMOTE_OBJECT_V2) != 0 ? 1 : 0);
 	relation_close(rel, AccessShareLock);
 	PG_RETURN_TEXT_P(cstring_to_text(out));
+}
+
+PG_FUNCTION_INFO_V1(sift_test_tier_plan_ranges);
+
+Datum
+sift_test_tier_plan_ranges(PG_FUNCTION_ARGS)
+{
+	ArrayType  *offs_arr = PG_GETARG_ARRAYTYPE_P(0);
+	ArrayType  *lens_arr = PG_GETARG_ARRAYTYPE_P(1);
+	Datum	   *offs_d,
+			   *lens_d;
+	int			noffs,
+				nlens;
+	SiftTierRawRange *raw;
+	SiftTierPlanRange *plan = NULL;
+	int			nplan;
+	StringInfoData buf;
+
+	deconstruct_array(offs_arr, INT8OID, 8, true, TYPALIGN_DOUBLE, &offs_d, NULL, &noffs);
+	deconstruct_array(lens_arr, INT8OID, 8, true, TYPALIGN_DOUBLE, &lens_d, NULL, &nlens);
+	SIFT_INVARIANT(noffs == nlens, "sift: offs and lens length mismatch");
+	raw = palloc(Max(noffs, 1) * sizeof(*raw));
+	for (int i = 0; i < noffs; i++)
+		raw[i] = (SiftTierRawRange) {.off = (uint64) DatumGetInt64(offs_d[i]),.len = (uint64) DatumGetInt64(lens_d[i])};
+	nplan = sift_tier_plan_ranges(raw, noffs, &plan);
+	initStringInfo(&buf);
+	for (int i = 0; i < nplan; i++)
+		appendStringInfo(&buf, "%s%llu:%llu:%llu:%llu", i > 0 ? "," : "",
+						 (unsigned long long) plan[i].off, (unsigned long long) plan[i].len,
+						 (unsigned long long) plan[i].useful_bytes, (unsigned long long) plan[i].gap_bytes);
+	if (plan != NULL)
+		pfree(plan);
+	pfree(raw);
+	PG_RETURN_TEXT_P(cstring_to_text(buf.data));
 }
 #endif

@@ -10,6 +10,7 @@
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/part/idx.h"
 #include "col/f2/tier/host.h"
+#include "col/f2/tier/prefetch.h"
 #include "col/f2/part/format.h"
 #include "core/damage.h"
 #include "core/f2/manifest/owners.h"
@@ -92,6 +93,18 @@ sift_tier_host_prime(Relation rel, const SiftPartDesc *const *parts, int n)
 					sift_tier_raise(st, &err, "cannot open parts in object storage");
 			}
 		}
+}
+
+SiftTierPrefetch *
+sift_tier_host_pf_open(Relation rel, SiftTierRemote *remote)
+{
+	SiftTierPolicy policy;
+	SiftTierVia via;
+
+	if (remote == NULL)
+		return NULL;
+	via = via_of(rel, remote->ref.policy_id, &policy);
+	return sift_tier_pf_open(&via, remote);
 }
 
 void

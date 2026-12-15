@@ -21,6 +21,7 @@
 
 #include "col/f2/slab_view.h"
 #include "col/f2/store/schema.h"
+#include "col/f2/tier/prefetch.h"
 #include "core/cmp.h"
 #include "core/dispatch.h"
 #include "core/shm/dsmreg.h"
@@ -163,6 +164,7 @@ typedef struct SiftTblF2Scan
 	uint64		pin_part_id;
 	bool		saw_col_delta;	/* a part of a partition with column deltas was read */
 	SiftF2PartPin *pin;			/* the part of gb, kept from one of its granules to the next: opening it again asks the delete vector of the part for its length */
+	SiftTierPrefetch *remote_pf; uint32 pf_next_g; bool pf_cb_armed;
 	uint64		sel[SIFT_DV_MASK_WORDS];
 	SiftTblVis	vis;
 	SiftColDeltaScan *delta;
@@ -453,11 +455,14 @@ bool sift_tbl_f2_scan_row_alive(TableScanDesc scan) { const SiftTblF2Scan *s = (
 bool sift_tbl_f2_scan_saw_col_delta(TableScanDesc scan) { return ((SiftTblF2Scan *) scan)->saw_col_delta; }
 void sift_tbl_f2_scan_set_prune(TableScanDesc scan, const SiftTblF2Prune *prune) { ((SiftTblF2Scan *) scan)->prune = prune; }
 
+static bool pf_wanted(void *arg, uint32 g) { SiftTblF2Scan *s = arg; return !sift_tbl_f2_prune_granule(s->prune, s->base.rs_rd, s->store, s->pin, g, NULL); }
+
 static void
 drop_pin(SiftTblF2Scan *s)
 {
-	if (s->pin != NULL)
-		sift_f2_pin_unhold(s->pin);
+	if (s->remote_pf != NULL) { sift_tier_pf_close(s->remote_pf); s->remote_pf = NULL; }
+	s->pf_next_g = 0;
+	if (s->pin != NULL) sift_f2_pin_unhold(s->pin);
 	s->pin = NULL;
 }
 
@@ -607,6 +612,8 @@ load_granule(SiftTblF2Scan *s, int64 G)
 		s->work.reads++;
 	else
 		s->parallel_read = true;
+	if (pin->part->remote != NULL)
+		sift_tier_pf_table_step(s->base.rs_rd, pin, g, s->cx, &s->remote_pf, &s->pf_next_g, &s->pf_cb_armed, s->prune != NULL ? pf_wanted : NULL, s);
 	s->gb = (s->base.rs_flags & SO_TYPE_ANALYZE) != 0
 		? sift_f2_gbuf_load_maint(s->base.rs_rd, sift_f2_gbuf_hold(sift_f2_gbuf_open_sliced(s->base.rs_rd, s->store, pin, g, s->cx)))
 		: sift_f2_gbuf_hold(sift_f2_gbuf_load(s->base.rs_rd, s->store, pin, g));

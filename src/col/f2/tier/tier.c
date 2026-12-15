@@ -11,6 +11,7 @@
 
 #include "core/bounds.h"
 #include "col/f2/tier/int.h"
+#include "col/f2/tier/prefetch.h"
 #include "col/f2/part/format.h"
 #include "core/limits.h"
 #include "core/span.h"
@@ -364,6 +365,8 @@ sift_tier_remote_open(const SiftTierVia *via, const char *key, const SiftTierPar
 void
 sift_tier_remote_close(SiftTierRemote *r)
 {
+	if (r->pf != NULL)
+		sift_tier_pf_close(r->pf);
 	if (r->image)
 		pfree(r->image);
 	if (r->ranges)
@@ -581,6 +584,14 @@ sift_tier_remote_read(const SiftTierVia *via, SiftTierRemote *r, uint64 off, uin
 	if (!sift_range_within(off, len, r->hdr.stream_len))
 		return sift_tier_fail(err, SIFT_TIER_E_ARG, "the range [%llu, +%llu) is outside the stream of %llu bytes", (unsigned long long) off, (unsigned long long) len,
 							  (unsigned long long) r->hdr.stream_len);
+	if (r->pf != NULL)
+	{
+		bool		handled = false;
+		SiftTierStatus pst = sift_tier_pf_read(r->pf, off, len, dst, &handled, err);
+
+		if (handled)
+			return pst;
+	}
 	if (r->index_levels > 0)
 		return remote_read_v2_hier(via, r, off, len, dst, err);
 	n = sift_tier_ranges_cover(r->ranges, r->hdr.nranges, off, len, &first);
@@ -740,14 +751,28 @@ sift_tier_remote_read_ranges(const SiftTierVia *via, SiftTierRemote *r, const Si
 	sift_phase_visit(sift_resource_id(col_tier_read, remote_read_ranges_visits, count));
 	if (nreqs == 1)
 		return sift_tier_remote_read(via, r, reqs[0].off, reqs[0].len, dst + reqs[0].dst_off, err);
+	if (r->pf != NULL)
+	{
+		bool all_handled = true;
+		for (int i = 0; i < nreqs; i++)
+		{
+			bool handled = false;
+			SiftTierStatus pst;
+			if (reqs[i].len == 0) continue;
+			if (!sift_range_within(reqs[i].off, reqs[i].len, r->hdr.stream_len))
+				return sift_tier_fail(err, SIFT_TIER_E_ARG, "a read is outside the stream of object %s", r->key);
+			pst = sift_tier_pf_read(r->pf, reqs[i].off, reqs[i].len, dst + reqs[i].dst_off, &handled, err);
+			if (handled && pst != SIFT_TIER_OK) return pst;
+			if (!handled) { all_handled = false; break; }
+		}
+		if (all_handled) return SIFT_TIER_OK;
+	}
 	if (r->index_levels > 0)
 	{
 		for (int i = 0; i < nreqs; i++)
 		{
 			SiftTierStatus st = sift_tier_remote_read(via, r, reqs[i].off, reqs[i].len, dst + reqs[i].dst_off, err);
-
-			if (st != SIFT_TIER_OK)
-				return st;
+			if (st != SIFT_TIER_OK) return st;
 		}
 		return SIFT_TIER_OK;
 	}
@@ -933,53 +958,31 @@ SiftTierStatus
 sift_tier_sweep_key(SiftTierBackend *be, uint64 scope, const char *key, const SiftTierPartRef *refs, int n,
 					const SiftTierSweepGate *gate, SiftTierSweepTally *tally, SiftTierErr *err)
 {
-	size_t		objlen;
-	int64		seconds;
-	uint64		lsn;
-	SiftTierPartRef part;
-	SiftTierObjInfo info;
-	SiftTierStatus st;
-	char		objkey[160];
+	size_t objlen; int64 seconds; uint64 lsn; SiftTierPartRef part;
+	SiftTierObjInfo info; SiftTierStatus st; char objkey[160];
 
 	if (key_part(scope, key, &part))
 	{
-		if (sift_tier_named(scope, key, refs, n))
-			return SIFT_TIER_OK;
+		if (sift_tier_named(scope, key, refs, n)) return SIFT_TIER_OK;
 		st = be->ops->head(be, key, &info, err);
-		if (st == SIFT_TIER_E_NOT_FOUND)
-			return SIFT_TIER_OK;
-		if (st == SIFT_TIER_OK)
-		{
-			st = mark_put(be, key, gate, err);
-			tally->marked += st == SIFT_TIER_OK;
-		}
+		if (st == SIFT_TIER_E_NOT_FOUND) return SIFT_TIER_OK;
+		if (st == SIFT_TIER_OK) { st = mark_put(be, key, gate, err); tally->marked += st == SIFT_TIER_OK; }
 		return st;
 	}
 	if (!mark_parse(key, &objlen, &seconds, &lsn) || objlen >= sizeof(objkey))
 	{
 		/* Never delete unrecognized foreign/future-version object keys; only clean up known staging/malformed markers */
-		if (!key_is_disposable_artifact(key))
-			return SIFT_TIER_OK;
-		st = be->ops->del(be, key, err);
-		tally->deleted += st == SIFT_TIER_OK;
-		return st;
+		if (!key_is_disposable_artifact(key)) return SIFT_TIER_OK;
+		st = be->ops->del(be, key, err); tally->deleted += st == SIFT_TIER_OK; return st;
 	}
 	snprintf(objkey, sizeof(objkey), "%.*s", (int) objlen, key);
-	if (!key_part(scope, objkey, &part) || sift_tier_named(scope, objkey, refs, n))
-		return be->ops->del(be, key, err);
+	if (!key_part(scope, objkey, &part) || sift_tier_named(scope, objkey, refs, n)) return be->ops->del(be, key, err);
 	st = be->ops->head(be, objkey, &info, err);
-	if (st == SIFT_TIER_E_NOT_FOUND)
-		return be->ops->del(be, key, err);
-	if (st != SIFT_TIER_OK)
-		return st;
-	if (!mark_due(gate, seconds, lsn))
-	{
-		tally->waiting++;
-		return SIFT_TIER_OK;
-	}
+	if (st == SIFT_TIER_E_NOT_FOUND) return be->ops->del(be, key, err);
+	if (st != SIFT_TIER_OK) return st;
+	if (!mark_due(gate, seconds, lsn)) { tally->waiting++; return SIFT_TIER_OK; }
 	st = be->ops->del(be, objkey, err);
-	if (st != SIFT_TIER_OK)
-		return st;
+	if (st != SIFT_TIER_OK) return st;
 	tally->deleted++;
 	return be->ops->del(be, key, err);
 }

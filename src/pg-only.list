@@ -1231,6 +1231,8 @@ col/f2/tier/nvmeseg.c
 col/f2/tier/nvmeseg.h
 col/f2/tier/obj.c
 col/f2/tier/policy.c
+col/f2/tier/prefetch.c
+col/f2/tier/prefetch.h
 col/f2/tier/read.bounds.def
 col/f2/tier/s3.c
 col/f2/tier/sigv4.c
