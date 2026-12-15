@@ -10,6 +10,7 @@
 #include "utils/inval.h"
 #include "col/f2/agg/preagg_lattice.h"
 #include "col/f2/f2.h"
+#include "col/f2/store/store.h"
 #include "core/catalog.h"
 
 /* ---- the cube of a part ---- */
@@ -631,7 +632,7 @@ sift_agg_map_open_stored(SiftAggMapPreagg *m)
 	Relation base = m->u->host;
 	const Oid am = sift_catalog()->preagg_am;
 	const int	group_leaf = m->u->x->elem.group_leaf;
-	const SiftColSchema *schema = sift_col_rel(base)->schema;
+	const SiftColSchema *schema = NULL;
 
 	foreach_oid(oid, sift_preagg_stored_indexes(heap, m->spec->derived_list_preagg))
 	{
@@ -657,14 +658,19 @@ sift_agg_map_open_stored(SiftAggMapPreagg *m)
 			m->stored_granules = true;
 			continue;
 		}
-		if (m->u->ps.npred > 0 && schema != NULL)
+		if (m->u->ps.npred > 0)
 		{
 			bool		any_ok = false;
 
-			for (int c = 0; c < layout.ncubes && !any_ok; c++)
-				any_ok = plan_cube_covers_preds(&layout.cube[c], schema, m->u->ps.pred, m->u->ps.npred);
-			if (!any_ok)
-				continue;
+			if (schema == NULL)
+				schema = m->u->table ? sift_f2_store_open(base)->schema : sift_col_rel(base)->schema;
+			if (schema != NULL)
+			{
+				for (int c = 0; c < layout.ncubes && !any_ok; c++)
+					any_ok = plan_cube_covers_preds(&layout.cube[c], schema, m->u->ps.pred, m->u->ps.npred);
+				if (!any_ok)
+					continue;
+			}
 		}
 		stored = palloc0(sizeof(*stored));
 		if (sift_preagg_stored_open(stored, heap, base, oid, m->spec->fact_quals, group_leaf))
