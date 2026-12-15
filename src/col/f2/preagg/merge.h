@@ -17,6 +17,8 @@ typedef struct SiftPreaggMergePart
 	Relation	rel;
 	const SiftPreaggPart *part;
 	int			cube;
+	uint32		first_gran;
+	uint32		ngrans;
 	SiftPreaggRemapCode remap;
 	const void *remap_arg;
 } SiftPreaggMergePart;

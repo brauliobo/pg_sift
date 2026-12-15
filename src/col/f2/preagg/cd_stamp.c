@@ -184,18 +184,72 @@ sift_preagg_cd_serialize(const SiftPreaggCdDigest *digests, const SiftDv *dv, ui
 }
 
 bool
+sift_preagg_dv_source_aligned(Relation index, const SiftDerivedLedger *previous, const SiftCompactLineageSrc *s)
+{
+	int			pos;
+	SiftDerivedRecord item;
+	uint32		covered = 0;
+	uint64		sum_ndead = 0;
+	bool		seen_target;
+
+	if (previous == NULL || s == NULL || s->ngranules == 0 ||
+		previous->header.link_mode != SIFT_DERIVED_GRANULE_LINKS)
+		return false;
+	seen_target = (s->ndead == 0);
+	pos = sift_derived_lower(previous, s->src_gen);
+	while (sift_derived_next_record(previous, s->src_gen, &pos, &item))
+	{
+		const uint32 span = sift_derived_granule_span(&item);
+		SiftPart   *part;
+
+		if (item.link.derived_gen == 0 || span == 0 || item.granule != covered ||
+			(item.link.flags & (SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_UNSETTLED_DV | SIFT_DERIVED_GRANULE_PAYLOAD)) != 0 ||
+			!(item.link.flags & SIFT_DERIVED_BATCH_DV) ||
+			item.link.src_dv_gen > s->dv_gen || item.link.src_ndead > s->ndead)
+			return false;
+		if (item.link.src_dv_gen == s->dv_gen && item.link.src_ndead == s->ndead)
+			seen_target = true;
+		part = sift_part_open_desc(index, &item.part, SIFT_DERIVED_PART_ID);
+		if (sift_part_section(part, SEC_DELVEC) != NULL)
+		{
+			uint64		len = 0;
+			const SiftDvHeaderData *hdr = sift_part_read_section(index, part, SEC_DELVEC, &len);
+
+			if (hdr == NULL || len < sizeof(*hdr) || hdr->part_gen != s->src_gen ||
+				hdr->dv_gen == 0 || hdr->dv_gen > s->dv_gen ||
+				!(hdr->flags & SIFT_DV_FLAG_ALL_SETTLED))
+			{
+				if (hdr != NULL)
+					pfree((void *) hdr);
+				return false;
+			}
+			sum_ndead += hdr->ndead_total;
+			pfree((void *) hdr);
+		}
+		covered += span;
+	}
+	return covered == s->ngranules && seen_target && sum_ndead == s->ndead;
+}
+
+bool
 sift_preagg_cd_folded_matches(Relation index, const SiftDerivedRecord *r, const SiftCompactLineageSrc *s,
 							  uint32 src_gran_base, uint32 start_g, uint32 span,
-							  const SiftGranuleStateSec *folded_gs, bool relevant_fold)
+							  const SiftGranuleStateSec *folded_gs, bool relevant_fold, bool dv_aligned)
 {
 	SiftGranuleStateSec *applied_gs = NULL;
+	uint32		slot_off;
 	bool		ok = true;
 
 	sift_phase_visit(sift_resource_id(col_granule_refresh, folded_matches_visits, count));
 	if (r == NULL || r->link.derived_gen == 0 ||
-		(r->link.flags & (SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_UNSETTLED_DV)) != 0 ||
-		r->link.src_dv_gen != s->dv_gen || r->link.src_ndead != s->ndead)
+		(r->link.flags & (SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_UNSETTLED_DV)) != 0)
 		return false;
+	if (r->link.src_dv_gen != s->dv_gen || r->link.src_ndead != s->ndead)
+	{
+		if (!dv_aligned || !(r->link.flags & SIFT_DERIVED_BATCH_DV) ||
+			r->link.src_dv_gen > s->dv_gen || r->link.src_ndead > s->ndead)
+			return false;
+	}
 	if (!relevant_fold)
 		return (r->link.flags & SIFT_DERIVED_BATCH_CD) == 0;
 	if (folded_gs == NULL)
@@ -208,10 +262,11 @@ sift_preagg_cd_folded_matches(Relation index, const SiftDerivedRecord *r, const 
 		if (applied_gs == NULL)
 			return false;
 	}
+	slot_off = start_g >= r->granule ? start_g - r->granule : 0;
 	for (uint32 k = 0; k < span; k++)
 	{
 		const SiftGranuleState *f = sift_granule_state_find(folded_gs, src_gran_base + start_g + k);
-		const SiftGranuleState *a = applied_gs != NULL ? sift_granule_state_find(applied_gs, k) : NULL;
+		const SiftGranuleState *a = applied_gs != NULL ? sift_granule_state_find(applied_gs, slot_off + k) : NULL;
 		const bool	f_has = f != NULL && (f->flags & SIFT_GSTATE_HAS_DELTA) != 0;
 		const bool	a_has = a != NULL && (a->flags & SIFT_GSTATE_HAS_DELTA) != 0;
 

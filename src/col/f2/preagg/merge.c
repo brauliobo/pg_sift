@@ -521,36 +521,43 @@ sift_preagg_merge_inputs(SiftPreaggMergeRead read, const void *arg, int n, uint6
 			goto done;
 		cube.flags |= shape.flags & SIFT_PCUBE_NULL_GROUPS;
 		MemoryContextSwitchTo(cx);
-		for (uint32 g = 0; g < src->hdr.ngranules; g++)
 		{
-			SiftPreaggGran gran;
+			const uint32 g0 = in.first_gran;
+			const uint32 gn = in.ngrans > 0 ? in.ngrans : src->hdr.ngranules;
 
-			CHECK_FOR_INTERRUPTS();
-			sift_preagg_gran_read(in.rel, src, in.cube, g, &gran);
-			if (gran.ncells == 0)
+			if ((uint64) g0 + gn > src->hdr.ngranules)
+				goto done;
+			for (uint32 g = g0; g < g0 + gn; g++)
 			{
+				SiftPreaggGran gran;
+
+				CHECK_FOR_INTERRUPTS();
+				sift_preagg_gran_read(in.rel, src, in.cube, g, &gran);
+				if (gran.ncells == 0)
+				{
+					pfree(gran.cells);
+					if (by_granule)
+					{
+						first[gout + 1] = first[gout];
+						gout++;
+					}
+					continue;
+				}
+				MemoryContextSwitchTo(gcx);
+				for (uint32 i = 0; i < gran.ncells; i++)
+					if (!merge_group(&groups, &in, &gran, i))
+						goto done;
+				MemoryContextSwitchTo(cx);
 				pfree(gran.cells);
 				if (by_granule)
 				{
-					first[gout + 1] = first[gout];
-					gout++;
+					if (!emit_groups(&groups, &cells, &dist, (uint32) ng))
+						goto done;
+					first[++gout] = (uint32) (cells.len / sift_pag_cell_size(&cube));
+					MemoryContextReset(gcx);
+					groups = (MergeGroups) {.cube = &cube,.dicts = dicts,.sketches = *sketches,.engine = {.cx = gcx},
+				.packed = (flags & SIFT_PAG_HAS_PACKED_DIST) != 0};
 				}
-				continue;
-			}
-			MemoryContextSwitchTo(gcx);
-			for (uint32 i = 0; i < gran.ncells; i++)
-				if (!merge_group(&groups, &in, &gran, i))
-					goto done;
-			MemoryContextSwitchTo(cx);
-			pfree(gran.cells);
-			if (by_granule)
-			{
-				if (!emit_groups(&groups, &cells, &dist, (uint32) ng))
-					goto done;
-				first[++gout] = (uint32) (cells.len / sift_pag_cell_size(&cube));
-				MemoryContextReset(gcx);
-				groups = (MergeGroups) {.cube = &cube,.dicts = dicts,.sketches = *sketches,.engine = {.cx = gcx},
-			.packed = (flags & SIFT_PAG_HAS_PACKED_DIST) != 0};
 			}
 		}
 		MemoryContextReset(input_cx);
@@ -589,11 +596,11 @@ sift_preagg_merge_parts(const SiftPreaggMergePart *parts, int n, SiftPreaggGranu
 	{
 		const SiftPreaggPart *src = parts[p].part;
 
-		if (src == NULL)
+		if (src == NULL || (uint64) parts[p].first_gran + parts[p].ngrans > src->hdr.ngranules)
 			return NULL;
 		flags |= src->hdr.flags;
 		if (by_granule)
-			ng += src->hdr.ngranules;
+			ng += parts[p].ngrans > 0 ? parts[p].ngrans : src->hdr.ngranules;
 	}
 	return sift_preagg_merge_inputs(read_part, parts, n, ng, flags, granularity, dicts, len);
 }

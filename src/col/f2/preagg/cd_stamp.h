@@ -50,9 +50,11 @@ extern SiftGranuleStateSec *sift_preagg_cd_read(Relation index, const SiftDerive
 extern SiftPreaggCdDigest sift_preagg_cd_slot(const SiftGranuleStateSec *sec, uint32 slot);
 extern void *sift_preagg_cd_serialize(const SiftPreaggCdDigest *digests, const struct SiftDv *dv, uint64 dv_gen,
 									  bool dv_settled, uint32 start, uint32 ng, bool *has_delta, uint64 *len);
+extern bool sift_preagg_dv_source_aligned(Relation index, const SiftDerivedLedger *previous,
+										  const SiftCompactLineageSrc *s);
 extern bool sift_preagg_cd_folded_matches(Relation index, const SiftDerivedRecord *r, const SiftCompactLineageSrc *s,
 										  uint32 src_gran_base, uint32 start_g, uint32 span,
-										  const SiftGranuleStateSec *folded_gs, bool relevant_fold);
+										  const SiftGranuleStateSec *folded_gs, bool relevant_fold, bool dv_aligned);
 extern SiftColDeltaPartMap *sift_preagg_cd_load_part(Relation base, const SiftPlanSnapshot *plan, uint32 part_id,
 													 uint64 part_gen, uint32 ngranules, uint64 att_bloom);
 extern bool sift_preagg_cd_apply_rowbuf(SiftRowBuf *rb, const SiftF2Store *store, const SiftColDeltaGranMap *gm,

@@ -244,8 +244,17 @@ expand_one_hop(ResolvedChain *rc, uint32 si, const SiftTransformEventView *pev, 
 	uint64	   *new_seq;
 	ResolvedChain tmp_dicts = {0};
 
-	if (pnsrc == 0 || pdst_idx >= pev->hdr.nout)
+	if (pnsrc == 0 || pdst_idx >= pev->hdr.nout || rc->srcs[si].ndead != 0)
 		return false;
+	if (rc->flags & SIFT_CLNG_DELTA_FOLDED)
+	{
+		uint32		pev_ng = 0;
+
+		for (uint32 k = 0; k < pnsrc; k++)
+			pev_ng += pev->srcs[k].ngranules;
+		if (pev_ng != rc->srcs[si].ngranules)
+			return false;
+	}
 	if (!(pev->hdr.flags & SIFT_XFORM_F_WHOLE_UNION))
 		rc->flags &= ~SIFT_CLNG_WHOLE_PARTS;
 	if (pev->hdr.flags & SIFT_XFORM_F_DV_EXCISED)
