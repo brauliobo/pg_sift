@@ -790,6 +790,7 @@ sift_store_shrink_fits(const SiftShrinkLayout *l, BlockNumber keep, uint32 chain
 {
 	FreeChain	free = {.ext = palloc(Max(l->nfree, 1) * sizeof(SiftFreeExtent)),.n = l->nfree};
 	int			chain = chain_above(l, keep);
+	uint32		need = chain > 0 ? (uint32) Min(chain * 2 + (int) chain_spare, l->nchain + 1) : 0;
 	uint32		got;
 	bool		fits = true;
 
@@ -797,7 +798,7 @@ sift_store_shrink_fits(const SiftShrinkLayout *l, BlockNumber keep, uint32 chain
 		free.ext[k] = l->free[k];
 	for (int i = 0; fits && i < l->nseg && l->seg[i].end > keep; i++)
 		fits = shrink_seg_fits(&free, &l->seg[i], keep);
-	for (uint32 k = 0; fits && chain > 0 && k < chain + chain_spare; k++)
+	for (uint32 k = 0; fits && k < need; k++)
 		fits = shrink_take(&free, 1, 1, keep, &got);
 	pfree(free.ext);
 	return fits;

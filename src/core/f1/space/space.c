@@ -670,7 +670,7 @@ space_shrink_step(Relation rel, SiftWriteTarget *wt, const void *arg)
 		return;
 	SIFT_SPACE_TEST_POINT(5);
 	sift_wt_publish(wt, &(SiftDirChange) {.fn = sift_maint_switch_segments,.arg = &sw,.nadd = 1,.release = sh->release,
-					.nrelease = sh->nrelease,.chain_below = sh->keep,.extra = InvalidBuffer});
+					.nrelease = sh->nrelease,.chain_below = sh->keep,.chain_below_mode = SIFT_CHAIN_BELOW_FALLBACK,.extra = InvalidBuffer});
 	SIFT_SPACE_TEST_POINT(6);
 	sift_log_maint(rel, "shrunk", start, sh->entry->ndocs, fresh.bytes);
 }
@@ -741,10 +741,20 @@ sift_maint_buffer_above_shrink(Relation rel)
 	return above;
 }
 
+typedef struct SpaceChain
+{
+	BlockNumber keep;
+	bool		deferred;
+} SpaceChain;
+
 static void
 space_chain_step(Relation rel, SiftWriteTarget *wt, const void *arg)
 {
-	sift_wt_publish(wt, &(SiftDirChange) {.chain_below = *(const BlockNumber *) arg,.extra = InvalidBuffer});
+	SpaceChain *sc = (SpaceChain *) arg;
+
+	sc->deferred = false;
+	sift_wt_publish(wt, &(SiftDirChange) {.chain_below = sc->keep,.chain_below_mode = SIFT_CHAIN_BELOW_DEFER,
+					.chain_deferred = &sc->deferred,.extra = InvalidBuffer});
 }
 
 static int
@@ -762,8 +772,9 @@ static uint64
 shrink_chain(Relation rel, const SiftDirSnapshot *snap, BlockNumber keep)
 {
 	uint64		above = chain_from(snap, keep);
+	SpaceChain	sc = {.keep = keep};
 
-	if (above == 0 || run_step(rel, false, space_chain_step, &keep) != SIFT_STEP_DONE)
+	if (above == 0 || run_step(rel, false, space_chain_step, &sc) != SIFT_STEP_DONE || sc.deferred)
 		return 0;
 	return above * BLCKSZ;
 }
@@ -779,7 +790,8 @@ space_chain(Relation rel)
 	uint64		moved;
 	SiftFreeProfile *fp = sift_store_free_profile(rel, 1);
 
-	SIFT_BISECT(BlockNumber, mid, lo, hi, sift_free_profile_below(fp, mid) < chain_from(snap, mid) + SPACE_CHAIN_SPARE);
+	SIFT_BISECT(BlockNumber, mid, lo, hi,
+				sift_free_profile_below(fp, mid) < (chain_from(snap, mid) > 0 ? Min(chain_from(snap, mid) * 2 + SPACE_CHAIN_SPARE, snap->nchain + 1) : 0));
 	sift_free_profile_free(fp);
 	moved = shrink_chain(rel, snap, lo);
 	pfree(seg);

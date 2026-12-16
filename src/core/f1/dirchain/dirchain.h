@@ -7,6 +7,7 @@
 #include "core/host.h"
 
 #include "core/f1/page.h"
+#include "core/f1/store/store.h"
 #include "core/range.h"
 
 /* An interior page as its root lists it, and the first of its leaves in the leaves of the chain */
@@ -67,7 +68,8 @@ extern int	sift_dirchain_read(Relation index, BlockNumber root, uint64 version, 
 /* The entries of no partition and of the partitions that may hold a key of the range only , and the pages read (the chain lists the leaves read) */
 extern int	sift_dirchain_read_range(Relation index, BlockNumber root, uint64 version, const SiftKeyRange *keys, SiftSegEntry **segs, SiftDirChain *chain);
 extern BlockNumber sift_dirchain_write(Relation index, Buffer metabuf, uint64 version, const SiftDirChain *old, const SiftSegEntry *oldsegs,
-									   const SiftSegEntry *segs, int n, const SiftDirPart *parts, int nparts, BlockNumber below, SiftExtent *release, int *nrelease);
+									   const SiftSegEntry *segs, int n, const SiftDirPart *parts, int nparts, BlockNumber below,
+									   SiftChainBelowMode below_mode, SiftExtent *release, int *nrelease);
 
 /* The entries a directory keeps in block 1: more go to a chain */
 extern int	sift_dir_flat_max(void);

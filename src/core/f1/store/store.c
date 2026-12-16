@@ -798,7 +798,7 @@ dir_edit_free(DirEdit *e)
  * (before the record that refers to them), and plans the release of the old chain's blocks with the caller's. The chain's blocks come off the free list
  * and the end of the file, which logs the metapage on its own: the working copy of the record takes over those two fields afterwards.
  */
-static void
+static bool
 dir_edit_close(Relation index, SiftXlog *state, Buffer metabuf, Page mp, Page dp, const SiftMetaPageData *before,
 			   const SiftDirChange *chg, DirEdit *e, FullTransactionId safexid, FreePlan *plan)
 {
@@ -823,8 +823,16 @@ dir_edit_close(Relation index, SiftXlog *state, Buffer metabuf, Page mp, Page dp
 	else
 	{
 		BlockNumber root = sift_dirchain_write(index, metabuf, version, e->chained ? &e->chain : NULL, e->old, dir->segs, dir->nsegs, parts, nparts,
-											   chg->chain_below != 0 ? chg->chain_below : InvalidBlockNumber, e->release, &e->nrelease);
+											   chg->chain_below != 0 ? chg->chain_below : InvalidBlockNumber, chg->chain_below_mode, e->release, &e->nrelease);
 
+		if (!BlockNumberIsValid(root))
+		{
+			if (chg->chain_deferred != NULL)
+				*chg->chain_deferred = true;
+			if (parts != NULL)
+				pfree(parts);
+			return false;
+		}
 		SIFT_DIR_TEST_CHAIN_POINT();
 		page->nsegs = 0;
 		page->reserved = SIFT_DIR_CHAINED;
@@ -839,6 +847,7 @@ dir_edit_close(Relation index, SiftXlog *state, Buffer metabuf, Page mp, Page dp
 	META(mp)->freelist_head = META(BufferGetPage(metabuf))->freelist_head;
 	if (parts != NULL)
 		pfree(parts);
+	return true;
 }
 
 /*
@@ -922,7 +931,15 @@ store_update(Relation index, const SiftDirChange *chg, bool publish, SiftWriteTa
 			sift_dirpart_mutate(&edit.parts, chg, META(mp), edit.dir, xp);
 			SIFT_INVARIANT(edit.dir->nsegs <= edit.cap, "sift: a directory mutator added %d entries, its bound (SiftDirChange.nadd) is %d", edit.dir->nsegs - edit.nold, chg->nadd);
 		}
-		dir_edit_close(index, &state, metabuf, mp, dp, &before, chg, &edit, safexid, &plan);
+		if (!dir_edit_close(index, &state, metabuf, mp, dp, &before, chg, &edit, safexid, &plan))
+		{
+			sift_xlog_abort(&state);
+			dir_edit_free(&edit);
+			UnlockReleaseBuffer(dirbuf);
+			UnlockReleaseBuffer(metabuf);
+			SIFT_DIR_TEST_LEAVE(false);
+			return;
+		}
 		if (BufferIsValid(plan.flbuf))
 			fp = sift_xlog_register(&state, plan.flbuf, 0);
 		/* the page ends where the base does until a failure note or a floor is written: pd_lower covers the bytes of a note once it has one */

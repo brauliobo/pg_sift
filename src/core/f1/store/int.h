@@ -109,6 +109,7 @@ extern void store_update(Relation index, const SiftDirChange *chg, bool publish,
 extern int	cmp_extent(const void *a, const void *b);
 extern BlockNumber alloc_blocks(Relation index, Buffer metabuf, uint32 want, uint32 min, uint32 *got);
 extern BlockNumber alloc_blocks_below(Relation index, Buffer metabuf, uint32 want, uint32 min, BlockNumber limit, uint32 *got);
+extern bool free_blocks_below(Relation index, Buffer metabuf, BlockNumber limit, uint64 need);
 extern void read_chain(Relation index, Buffer metabuf, FreeChain *c, FullTransactionId horizon);
 extern void free_chain(FreeChain *c);
 extern void prepare_free(Relation index, Buffer metabuf, const SiftExtent *release, int nrelease,

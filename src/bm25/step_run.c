@@ -49,13 +49,13 @@ sift_maint_warn_failure(const char *kind, const char *name, Relation index, Erro
 
 /* What a worker that failed says, from a transaction of its own (the one that failed is gone), with the index open for the hint of the warning; the index may be gone as well */
 static void
-warn_worker_failure(const char *kind, Oid indexoid, const char *name, ErrorData *err)
+warn_worker_failure(const char *kind, Oid indexoid, const char *name, ErrorData *err, bool damaged)
 {
 	Relation	index;
 
 	StartTransactionCommand();
 	index = sift_try_open_index(indexoid, AccessShareLock);
-	if (sift_damage_caught(err))
+	if (damaged)
 		ereport(WARNING,
 				(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
 				 errmsg("%s index \"%s\" is quarantined; maintenance stopped", kind, name),
@@ -92,6 +92,7 @@ void
 sift_maint_worker_failed(const char *kind, Oid indexoid, const char *name, MemoryContext cx)
 {
 	ErrorData  *err;
+	bool		damaged;
 
 	MemoryContextSwitchTo(cx);
 	err = CopyErrorData();
@@ -99,8 +100,9 @@ sift_maint_worker_failed(const char *kind, Oid indexoid, const char *name, Memor
 	AbortCurrentTransaction();
 	if (ERRCODE_TO_CATEGORY(err->sqlerrcode) == ERRCODE_OPERATOR_INTERVENTION)
 		sift_error_rethrow(err);
-	warn_worker_failure(kind, indexoid, name, err);
-	if (!sift_damage_caught(err))
+	damaged = sift_damage_caught(err);
+	warn_worker_failure(kind, indexoid, name, err, damaged);
+	if (!damaged)
 		sift_maint_record_failure(indexoid, err);
 	FreeErrorData(err);
 }

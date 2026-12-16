@@ -181,6 +181,46 @@ alloc_blocks_below(Relation index, Buffer metabuf, uint32 want, uint32 min, Bloc
 	return take_free(index, p.blk, p.idx, *got);
 }
 
+typedef struct FreeCountBelow
+{
+	Relation	index;
+	BlockNumber limit;
+	uint64		need;
+	uint64		found;
+	FullTransactionId horizon;
+} FreeCountBelow;
+
+static bool
+count_free_below(BlockNumber blk, const SiftFreeListData *fl, void *arg)
+{
+	FreeCountBelow *c = arg;
+
+	(void) blk;
+	for (uint32 i = 0; i < fl->n; i++)
+	{
+		const SiftFreeExtent *e = &fl->ext[i];
+
+		if (e->start >= c->limit || !reusable(c->index, e->safexid, &c->horizon))
+			continue;
+		c->found += Min(e->nblocks, c->limit - e->start);
+		if (c->found >= c->need)
+			return false;
+	}
+	return true;
+}
+
+/* Whether at least need reusable single blocks exist below limit (metabuf is locked exclusively). */
+bool
+free_blocks_below(Relation index, Buffer metabuf, BlockNumber limit, uint64 need)
+{
+	FreeCountBelow c = {index, limit, need, 0, InvalidFullTransactionId};
+
+	if (need == 0)
+		return true;
+	sift_freelist_walk(index, metabuf, count_free_below, &c);
+	return c.found >= need;
+}
+
 /* Under the metapage lock, so the orphan sweep never sees them uninitialized */
 static void
 init_new_pages(Relation index, BlockNumber first, uint32 n, SiftPageType type, uint64 gen,

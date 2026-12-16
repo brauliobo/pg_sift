@@ -422,6 +422,7 @@ typedef struct ChainOut
 	Buffer		metabuf;
 	uint64		version;
 	BlockNumber below;			/* the pages go below this block (InvalidBlockNumber: anywhere) */
+	bool		fallback;		/* when below runs out, fall back to normal allocation */
 	SiftChainRef *ref;
 	int			nref;
 	Buffer		pending[MAX_GENERIC_XLOG_PAGES];
@@ -454,10 +455,15 @@ put_page(ChainOut *o, SiftPageType type, Page *page)
 	{
 		blk = alloc_blocks_below(o->index, o->metabuf, 1, 1, o->below, &got);
 		if (!BlockNumberIsValid(blk))
-			ereport(ERROR,
-					(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-					 errmsg("sift index \"%s\" has no free block below block %u for its directory", RelationGetRelationName(o->index), o->below),
-					 errhint("The pages of the directory move once the blocks released by earlier steps are reusable.")));
+		{
+			if (o->fallback)
+				blk = alloc_blocks(o->index, o->metabuf, 1, 1, &got);
+			else
+				ereport(ERROR,
+						(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+						 errmsg("sift index \"%s\" has no free block below block %u for its directory", RelationGetRelationName(o->index), o->below),
+						 errhint("The pages of the directory move once the blocks released by earlier steps are reusable.")));
+		}
 	}
 	else
 		blk = alloc_blocks(o->index, o->metabuf, 1, 1, &got);
@@ -618,7 +624,7 @@ interiors_for(int from, int to)
  * that makes more pages than a root holds, none stays and the pages are as even as they can be.
  */
 static void
-put_top(ChainOut *o, Relation index, int n, const SiftDirChain *old, bool *kept_inner, BlockNumber *rootblk)
+put_top(ChainOut *o, Relation index, int n, const SiftDirChain *old, BlockNumber rewrite_below, bool *kept_inner, BlockNumber *rootblk)
 {
 	SiftChainRef *inner;
 	int		   *at = palloc(((old ? old->ninner : 0) + 1) * sizeof(int));
@@ -641,7 +647,7 @@ put_top(ChainOut *o, Relation index, int n, const SiftDirChain *old, bool *kept_
 		int			found = ref_at(&places, pos, &old->leaf[oi->leaf0]);
 
 		at[j] = -1;
-		if (m * 2 < root_cap() || found < 0 || (uint32) found + m > (uint32) o->nref || (BlockNumberIsValid(o->below) && oi->ref.blk >= o->below) ||
+		if (m * 2 < root_cap() || found < 0 || (uint32) found + m > (uint32) o->nref || (BlockNumberIsValid(rewrite_below) && oi->ref.blk >= rewrite_below) ||
 			memcmp(o->ref + found, old->leaf + oi->leaf0, m * sizeof(SiftChainRef)) != 0)
 			continue;
 		npages += 1 + interiors_for(pos, found);
@@ -833,25 +839,83 @@ plan_keep(const SiftDirChain *old, const SiftSegEntry *oldsegs, const SiftSegEnt
 	pfree(leaves);
 }
 
+/* Exact page count sift_dirchain_write will allocate (new leaves, rewritten interior pages, and root). */
+static uint64
+chain_pages_needed(const SiftDirChain *old, const SiftDirPart *g, const int *keep_ref, int ng, BlockNumber below)
+{
+	uint64		pages = 0;
+	int		   *leaf_to_g,
+				pos = 0,
+				npages = 0,
+				nkept = 0;
+
+	for (int i = 0; i < ng;)
+	{
+		uint32		used = 0;
+
+		if (keep_ref[i] >= 0)
+		{
+			i++;
+			continue;
+		}
+		while (i < ng && keep_ref[i] < 0 && used + g[i].n <= leaf_cap())
+			used += g[i++].n;
+		pages++;
+	}
+	if ((uint32) ng <= root_cap())
+		return pages + 1;
+	leaf_to_g = palloc(Max(old ? (int) old->nleaves : 0, 1) * sizeof(int));
+	if (old)
+	{
+		memset(leaf_to_g, -1, old->nleaves * sizeof(int));
+		for (int k = 0; k < ng; k++)
+			if (keep_ref[k] >= 0)
+				leaf_to_g[keep_ref[k]] = k;
+	}
+	for (uint32 j = 0; old && j < old->ninner; j++)
+	{
+		const SiftDirInner *oi = &old->inner[j];
+		uint32		m = (j + 1 < old->ninner ? old->inner[j + 1].leaf0 : old->nleaves) - oi->leaf0;
+		int			found = leaf_to_g[oi->leaf0];
+		bool		match = m * 2 >= root_cap() && found >= pos && (uint32) found + m <= (uint32) ng &&
+							!(BlockNumberIsValid(below) && oi->ref.blk >= below);
+
+		for (uint32 t = 1; match && t < m; t++)
+			match = keep_ref[found + t] == (int) (oi->leaf0 + t);
+		if (!match)
+			continue;
+		npages += 1 + interiors_for(pos, found);
+		nkept++;
+		pos = found + m;
+	}
+	npages += interiors_for(pos, ng);
+	if ((uint32) npages > root_cap())
+	{
+		nkept = 0;
+		npages = interiors_for(0, ng);
+	}
+	pfree(leaf_to_g);
+	return pages + (uint64) (npages - nkept) + 1;
+}
+
 /*
- * Writes the chain of segs (n entries, the first head of them of no partition, then the nparts partitions) that follows old (the chain being replaced, NULL when the directory
- * was block 1 alone), whose entries were oldsegs. Groups of entries (a piece of the entries of no partition, a partition) are put in leaves whole, several to a leaf, a reference each.
- * A leaf of old stays as it is while all it names is as it was (plan_keep); the groups between two such leaves go to new leaves; interior pages stay as leaves do (put_top). With below,
- * a leaf at or above it is written again, and so is every page the update writes, below it. The metapage is locked exclusively (the blocks come from the free list under it). The
- * blocks of old that the new chain does not keep go to release (room for old->nleaves + old->ninner + 1); returns the new root, which nothing refers to yet.
+ * Writes the chain of segs that follows old (NULL when flat), placing pages below `below` per below_mode
+ * (STRICT: ERROR 55000; FALLBACK: keep untouched pages >= below and fall back to normal alloc; DEFER: return InvalidBlockNumber).
  */
 BlockNumber
 sift_dirchain_write(Relation index, Buffer metabuf, uint64 version, const SiftDirChain *old, const SiftSegEntry *oldsegs,
-					const SiftSegEntry *segs, int n, const SiftDirPart *parts, int nparts, BlockNumber below, SiftExtent *release, int *nrelease)
+					const SiftSegEntry *segs, int n, const SiftDirPart *parts, int nparts, BlockNumber below,
+					SiftChainBelowMode below_mode, SiftExtent *release, int *nrelease)
 {
 	ChainOut	o = {.index = index,.metabuf = metabuf,.version = version,.below = below};
+	BlockNumber rewrite_below = below,
+				rootblk = InvalidBlockNumber;
 	bool	   *kept = palloc0(((old ? old->nleaves : 0) + 1) * sizeof(bool));
 	bool	   *kept_inner = palloc0(((old ? old->ninner : 0) + 1) * sizeof(bool));
 	GenPos	   *by_gen = palloc(Max(n, 1) * sizeof(GenPos));
 	SiftDirPart *g;
-	int			ng;
-	int		   *keep_ref;
-	BlockNumber rootblk;
+	int			ng,
+			   *keep_ref;
 
 	for (int i = 0; i < n; i++)
 		by_gen[i] = (GenPos) {segs[i].gen, i};
@@ -860,7 +924,30 @@ sift_dirchain_write(Relation index, Buffer metabuf, uint64 version, const SiftDi
 	keep_ref = palloc(Max(ng, 1) * sizeof(int));
 	memset(keep_ref, -1, ng * sizeof(int));
 	if (old)
-		plan_keep(old, oldsegs, segs, n, by_gen, g, ng, below, keep_ref);
+		plan_keep(old, oldsegs, segs, n, by_gen, g, ng, rewrite_below, keep_ref);
+	if (BlockNumberIsValid(below))
+	{
+		bool		any_above = false;
+
+		for (int k = 0; old && k < old->nblocks && !any_above; k++)
+			any_above = old->blocks[k] >= below;
+		if ((below_mode == SIFT_CHAIN_BELOW_DEFER && old != NULL && !any_above) ||
+			!free_blocks_below(index, metabuf, below, chain_pages_needed(old, g, keep_ref, ng, rewrite_below)))
+		{
+			if (below_mode == SIFT_CHAIN_BELOW_DEFER)
+				goto out;
+			if (below_mode == SIFT_CHAIN_BELOW_STRICT)
+				ereport(ERROR,
+						(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+						 errmsg("sift index \"%s\" has no free block below block %u for its directory", RelationGetRelationName(index), below),
+						 errhint("The pages of the directory move once the blocks released by earlier steps are reusable.")));
+			o.fallback = true;
+			rewrite_below = InvalidBlockNumber;
+			memset(keep_ref, -1, ng * sizeof(int));
+			if (old)
+				plan_keep(old, oldsegs, segs, n, by_gen, g, ng, rewrite_below, keep_ref);
+		}
+	}
 	o.ref = palloc((ng + 1) * sizeof(SiftChainRef));
 	for (int i = 0; i < ng;)
 	{
@@ -877,7 +964,7 @@ sift_dirchain_write(Relation index, Buffer metabuf, uint64 version, const SiftDi
 		put_leaves(&o, segs, g, i, j);
 		i = j;
 	}
-	put_top(&o, index, n, old, kept_inner, &rootblk);
+	put_top(&o, index, n, old, rewrite_below, kept_inner, &rootblk);
 	flush_pending(&o);
 	if (old)
 	{
@@ -889,11 +976,13 @@ sift_dirchain_write(Relation index, Buffer metabuf, uint64 version, const SiftDi
 			if (!kept[k] && (k == 0 || old->leaf[k].blk != old->leaf[k - 1].blk))
 				release[(*nrelease)++] = (SiftExtent) {old->leaf[k].blk, 1};
 	}
+out:
 	pfree(by_gen);
 	pfree(g);
 	pfree(keep_ref);
 	pfree(kept);
 	pfree(kept_inner);
-	pfree(o.ref);
+	if (o.ref)
+		pfree(o.ref);
 	return rootblk;
 }

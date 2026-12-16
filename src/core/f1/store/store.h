@@ -222,6 +222,13 @@ extern uint32 sift_dir_version(Relation index);
 typedef void (*SiftDirMutator) (SiftMetaPageData *meta, SiftDirectoryData *dir, Page extra,
 								void *arg);
 
+typedef enum SiftChainBelowMode
+{
+	SIFT_CHAIN_BELOW_STRICT = 0,	/* ERROR 55000 when free blocks below chain_below do not hold the new chain */
+	SIFT_CHAIN_BELOW_FALLBACK,		/* prefer below chain_below, fall back to normal allocation so segment publication never aborts */
+	SIFT_CHAIN_BELOW_DEFER,			/* skip the update cleanly (*chain_deferred = true) when free blocks below chain_below run out */
+} SiftChainBelowMode;
+
 typedef struct SiftDirChange
 {
 	SiftDirMutator fn;			/* NULL: only release */
@@ -231,7 +238,9 @@ typedef struct SiftDirChange
 	Buffer		extra;			/* InvalidBuffer if none */
 	bool		immediate;		/* no snapshot can hold the released extents (a relation still being written by its creator): reusable at once */
 	int			nadd;			/* the entries fn adds to the directory at most (a mutator that only edits or removes: 0); the working copy has room for the entries it has and these */
-	BlockNumber chain_below;	/* a chained directory: its pages at or above this block are written again below it (the shrink of the file); 0: they stay. ERROR when no free run below holds them */
+	BlockNumber chain_below;	/* a chained directory: its pages at or above this block are written again below it (the shrink of the file); 0: they stay */
+	SiftChainBelowMode chain_below_mode;	/* behavior when reusable free blocks below chain_below cannot hold the new chain */
+	bool	   *chain_deferred;	/* optional out-flag: set true when SIFT_CHAIN_BELOW_DEFER skips the update */
 } SiftDirChange;
 
 typedef struct SiftWriteTarget SiftWriteTarget;
