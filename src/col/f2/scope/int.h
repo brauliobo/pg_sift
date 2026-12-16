@@ -218,6 +218,12 @@ typedef struct SiftF2ScopeParts
 	uint32		last_gidx;
 	bool		has_last_gidx;
 	SiftScopeRows last_rows;
+	MemoryContext mem_cx;
+	uint32		mem_gidx;
+	bool		has_mem_gidx;
+	uint32		mem_n;
+	const int64 *mem_vals;
+	const uint8 *mem_nulls;
 	MemoryContext batch_cx;
 	int			batch_slot;
 	uint32		batch_g0;

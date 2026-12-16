@@ -56,10 +56,8 @@ SiftScopeSpool *
 sift_scope_spool_new(SiftMemTracker *mem, SiftScopeRun kind)
 {
 	SiftScopeSpool *s = sift_mem_alloc(mem, mem->root_cx, sizeof(*s));
-	const bool	read = kind == SIFT_RUN_READ || kind == SIFT_RUN_READ_INDEXED;
 	const bool	indexed = kind == SIFT_RUN_INDEXED || kind == SIFT_RUN_READ_INDEXED;
-	uint32		rows = kind == SIFT_RUN_INDEXED ? SIFT_PAIR_RUN_ROWS :
-		read ? SIFT_PAIR_RUN_ROWS / 8 : SIFT_PAIR_RUN_ROWS / 2;
+	uint32		rows = SIFT_PAIR_INIT_ROWS;
 	Size		bytes = mul_size(rows, sizeof(Row));
 
 	if (sift_mem_would_exceed(mem, bytes))
@@ -68,7 +66,7 @@ sift_scope_spool_new(SiftMemTracker *mem, SiftScopeRun kind)
 		bytes = mul_size(rows, sizeof(Row));
 	}
 	*s = (SiftScopeSpool) {.mem = mem,.run_rows = rows};
-	s->run_limit = read ? Min(mem->budget / 4, MaxAllocSize) : bytes;
+	s->run_limit = Max(bytes, Min(mem->budget / 4, MaxAllocSize));
 	s->rows = sift_mem_alloc(mem, mem->root_cx, bytes);
 	if (indexed)
 	{

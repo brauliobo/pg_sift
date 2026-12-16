@@ -4,7 +4,9 @@
 #include "col/f2/cube/meta.h"
 #include "core/memtrack.h"
 
+/* Initial/fallback run size; spools grow up to their SiftMemTracker budget before spilling. */
 #define SIFT_PAIR_RUN_ROWS (32 * 1024 / sizeof(SiftScopeMemberKey))
+#define SIFT_PAIR_INIT_ROWS (4 * 1024 / sizeof(SiftScopeMemberKey))
 
 typedef struct SiftScopeSpool SiftScopeSpool;
 

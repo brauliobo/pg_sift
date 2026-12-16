@@ -20,7 +20,7 @@ probed_of(SiftScopeMemberKey *pairs, uint32 n)
 	SiftScopeSpool *rows, *keys;
 	SiftScopePairMap *pm;
 
-	sift_mem_init(&mem, "scope probe test", CurrentMemoryContext, true, SIFT_BUDGET_MAINT_MEM, 1, 1);
+	sift_mem_init_sub(&mem, "scope probe test", sift_mem_allocset_exact_create(CurrentMemoryContext, "scope probe test"), true, 32 * 1024);
 	rows = sift_scope_spool_new(&mem, SIFT_RUN_INDEXED);
 	for (uint32 i = 0; i < n; i++)
 		sift_scope_spool_put(rows, pairs[i].member, pairs[i].key);

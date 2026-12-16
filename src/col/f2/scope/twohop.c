@@ -253,6 +253,10 @@ spool_map(SiftScopeSpool *pairs, SiftMemTracker *mem, bool multiset, const char 
 
 		pm = sift_spm_build(rows, n, multiset);
 	}
+#ifdef SIFT_TESTING
+	const Size	map_budget = mem->budget;
+#endif
+
 	sift_scope_spool_free(pairs);
 	sift_mem_end(mem);
 #ifdef SIFT_TESTING
@@ -261,7 +265,7 @@ spool_map(SiftScopeSpool *pairs, SiftMemTracker *mem, bool multiset, const char 
 		GetMemoryChunkSpace(pm->member_ids) + GetMemoryChunkSpace(pm->scope_keys) +
 		GetMemoryChunkSpace(pm->offsets) + GetMemoryChunkSpace(pm->key_ordinals);
 
-	sift_mem_init_sub(&map, scope, CurrentMemoryContext, false, 131072);
+	sift_mem_init_sub(&map, scope, CurrentMemoryContext, false, map_budget);
 	sift_memtrack_note(&map, held + GetMemoryChunkSpace(pm));
 	sift_mem_end(&map);
 #endif
@@ -290,10 +294,7 @@ sift_f2s_load_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Sna
 	const bool	coded = intern && (mm != NULL || km != NULL);
 
 	check_pair_types(rel, m0, k0, sc->spec->key_name);
-	if (intern)
-		sift_mem_init_sub(&mem, "scope pairs", sift_mem_allocset_exact_create(CurrentMemoryContext, "scope pairs"), true, 262144);
-	else
-		sift_mem_init(&mem, "scope pairs", CurrentMemoryContext, true, SIFT_BUDGET_MAINT_MEM, 1, 1);
+	sift_mem_init(&mem, "scope pairs", CurrentMemoryContext, true, SIFT_BUDGET_MAINT_MEM, 1, intern ? 4 : 1);
 	pairs = sift_scope_spool_new(&mem, !intern ? SIFT_RUN_READ_INDEXED : coded ? SIFT_RUN_BUILD : SIFT_RUN_INDEXED);
 	if (intern && mm != NULL)
 		sift_keymap_collect_begin(mm);
@@ -882,7 +883,7 @@ sift_f2s_merge_pairs(SiftScopePairMap *base, const SiftScopePairMap *edits, cons
 	SiftScopeSpool *pairs;
 
 	sift_phase_visit(sift_resource_id(scope_refresh_incremental, f2s_merge_pairs_visits, count));
-	sift_mem_init_sub(&mem, "scope pairs", sift_mem_allocset_exact_create(CurrentMemoryContext, "scope pairs"), true, 262144);
+	sift_mem_init(&mem, "scope pairs", CurrentMemoryContext, true, SIFT_BUDGET_MAINT_MEM, 1, 4);
 	pairs = sift_scope_spool_new(&mem, SIFT_RUN_INDEXED);
 	for (int pass = 0; pass < 2; pass++)
 	{

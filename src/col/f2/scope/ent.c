@@ -166,14 +166,23 @@ sift_f2s_project_want(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftF2Scope
 		want[sc->ring_leaf[q - 1]] |= (want_extra >> (q - 1) & 1) != 0;
 }
 
-enum { DEC_BATCH = 1, DEC_MEMBER_FIRST = 2 };
+enum { DEC_BATCH = 1, DEC_MEMBER_FIRST = 2, DEC_REUSE_MEMBER = 4 };
+
+static const int64 *
+decode_member_col(const SiftF2ScopeCfg *sc, const SiftF2ScopeSlot *s, uint32 g, const SiftGranuleView *v, RowSel sel, const uint8 **nulls)
+{
+#ifdef SIFT_TESTING
+	if (client_min_messages <= DEBUG2)
+		elog(DEBUG2, "scope member decode: part=" UINT64_FORMAT " g=%u", s->part_id, g);
+#endif
+	return sc->mem != NULL ? sift_f2s_mem_ints(sc->mem, v, sc->member_leaf, sel.at, sel.n, nulls) : col_ints(v, sc->member_leaf, sel, nulls);
+}
 
 static void
 decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, uint32 nat, uint32 need, uint32 dflags, SiftScopeRows *r)
 {
 	sift_phase_visit(sift_resource_id(scope_read_overlay, decode_sel_visits, count));
-	const SiftF2ScopeCfg ph = phys_cfg(p, s),
-			   *sc = &ph;
+	const SiftF2ScopeCfg ph = phys_cfg(p, s), *sc = &ph;
 	SiftPart   *part = sift_f2s_slot_part(p, s);
 	bool	   *want = palloc0(part->hdr.ncols);
 	const uint8 want_extra = r->want_extra;
@@ -181,18 +190,19 @@ decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, 
 	const int	excl_phys = want_filter ? sift_f2s_slot_phys(p, s, p->excl_leaf) : -1;
 	const SiftScopeNeedMask mask = r->has_need ? r->need : p->need;
 	const bool	batch = (dflags & DEC_BATCH) != 0;
-	const bool	member_first = batch && (dflags & DEC_MEMBER_FIRST) != 0 && at == NULL &&
-		(need & SIFT_F2S_NEED_MEMBER) != 0 && sc->mem == NULL;
+	const bool	reuse = (dflags & DEC_REUSE_MEMBER) != 0 && at == NULL && (need & SIFT_F2S_NEED_MEMBER) != 0 && p->has_mem_gidx && p->mem_gidx == s->base + g;
+	const bool	member_first = batch && (dflags & DEC_MEMBER_FIRST) != 0 && at == NULL && (need & SIFT_F2S_NEED_MEMBER) != 0 && (sc->mem == NULL || reuse);
+	const uint8 dset_p1 = (need & SIFT_F2S_NEED_MEAS) && sc->shape.ndsets >= 2 && sc->dset_filter_meas >= 0 &&
+		(((mask.meas_mask | mask.map_mask) >> sc->dset_filter_meas) & 1) ? (uint8) (sc->dset_filter_meas + 1) : 0;
 	SiftF2sGranView gv;
 	RowSel		sel;
 
 	sift_phase_visit(sift_resource_id(scope_build_project, decode_sel_visits, count));
-	sift_f2s_project_want(p, s, sc, mask, need, want_extra, excl_phys, want);
-	sift_f2s_view_open(&gv, p, s, g, want, batch, member_first, sc->member_leaf, excl_phys);
+	sift_f2s_project_want(p, s, sc, mask, reuse ? (need & ~SIFT_F2S_NEED_MEMBER) : need, want_extra, excl_phys, want);
+	sift_f2s_view_open(&gv, p, s, g, want, batch, member_first, reuse ? -1 : sc->member_leaf, excl_phys);
 	sel = (RowSel) {at, at != NULL ? nat : gv.gd.nrows};
-	*r = (SiftScopeRows) {.n = sel.n,.want_extra = want_extra,.want_filter = want_filter,
-		.dset_filter_meas_p1 = (need & SIFT_F2S_NEED_MEAS) && sc->shape.ndsets >= 2 && sc->dset_filter_meas >= 0 &&
-			(((mask.meas_mask | mask.map_mask) >> sc->dset_filter_meas) & 1) ? (uint8) (sc->dset_filter_meas + 1) : 0};
+	*r = (SiftScopeRows) {.n = sel.n,.want_extra = want_extra,.want_filter = want_filter,.dset_filter_meas_p1 = dset_p1,
+		.member = reuse ? p->mem_vals : NULL,.member_null = reuse ? p->mem_nulls : NULL};
 	if (excl_phys >= 0)
 	{
 		const uint8 *enl;
@@ -216,8 +226,11 @@ decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, 
 	}
 	if (member_first)
 	{
-		sift_f2s_view_project_member(&gv, sc->member_leaf);
-		r->member = sc->mem != NULL ? sift_f2s_mem_ints(sc->mem, &gv.v, sc->member_leaf, sel.at, sel.n, &r->member_null) : col_ints(&gv.v, sc->member_leaf, sel, &r->member_null);
+		if (r->member == NULL)
+		{
+			sift_f2s_view_project_member(&gv, sc->member_leaf);
+			r->member = decode_member_col(sc, s, g, &gv.v, sel, &r->member_null);
+		}
 		if (!sift_f2s_members_any_owned(p, r->member, r->member_null, sel.n, r))
 		{
 #ifdef SIFT_TESTING
@@ -229,7 +242,7 @@ decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, 
 	}
 	sift_f2s_view_project_all(&gv);
 	if ((need & SIFT_F2S_NEED_MEMBER) && r->member == NULL)
-		r->member = sc->mem != NULL ? sift_f2s_mem_ints(sc->mem, &gv.v, sc->member_leaf, sel.at, sel.n, &r->member_null) : col_ints(&gv.v, sc->member_leaf, sel, &r->member_null);
+		r->member = decode_member_col(sc, s, g, &gv.v, sel, &r->member_null);
 #ifdef SIFT_TESTING
 	if (batch && at == NULL && !member_first && (need & SIFT_F2S_NEED_MEMBER) && (need & ~SIFT_F2S_NEED_MEMBER) != 0 &&
 		p->pm != NULL && !sift_f2s_em_needed(p) && !sift_f2s_members_any_owned(p, r->member, r->member_null, sel.n, NULL))
@@ -276,7 +289,7 @@ decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, 
 static void
 decode_rows(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, SiftScopeRows *r)
 {
-	decode_sel(p, s, g, NULL, 0, SIFT_F2S_NEED_ALL, DEC_BATCH, r);
+	decode_sel(p, s, g, NULL, 0, SIFT_F2S_NEED_ALL, DEC_BATCH | DEC_REUSE_MEMBER, r);
 }
 
 void
@@ -390,7 +403,7 @@ src_rows(void *arg, uint32 gidx, SiftScopeRows *r, const SiftScopeDictMap **map)
 	uint32		g;
 	SiftF2ScopeSlot	   *s = sift_f2s_slot_of(p, gidx, &g);
 	MemoryContext old = MemoryContextSwitchTo(sift_f2s_gcx_reset(p));
-	const uint32 dflags = DEC_BATCH | (p->pm != NULL && !sift_f2s_em_needed(p) ? DEC_MEMBER_FIRST : 0);
+	const uint32 dflags = DEC_BATCH | DEC_REUSE_MEMBER | (p->pm != NULL && !sift_f2s_em_needed(p) ? DEC_MEMBER_FIRST : 0);
 
 	decode_sel(p, s, g, NULL, 0, SIFT_F2S_NEED_ALL, dflags, r);
 	MemoryContextSwitchTo(old);
@@ -499,12 +512,25 @@ src_runs(void *arg, uint32 gidx, SiftEntHome *out)
 		out[0] = (SiftEntHome) {z.min, sift_spm_primary_key(pm, z.min, &multi)};
 		return 1;
 	}
+	if (!(p->has_mem_gidx && p->mem_gidx == gidx))
+	{
+		MemoryContext mcx = sift_f2s_cx(p, &p->mem_cx, "sift scope member");
+
+		MemoryContextReset(mcx);
+		old = MemoryContextSwitchTo(mcx);
+		decode_sel(p, s, g, NULL, 0, SIFT_F2S_NEED_MEMBER, p->build != NULL ? DEC_BATCH : 0, &r);
+		MemoryContextSwitchTo(old);
+		p->has_mem_gidx = r.member != NULL;
+		p->mem_gidx = gidx;
+		p->mem_n = r.n;
+		p->mem_vals = r.member;
+		p->mem_nulls = r.member_null;
+	}
 	old = MemoryContextSwitchTo(sift_f2s_gcx_reset(p));
-	decode_sel(p, s, g, NULL, 0, SIFT_F2S_NEED_MEMBER, 0, &r);
-	m = palloc(Max(r.n, 1) * sizeof(int64));
-	for (uint32 i = 0; i < r.n; i++)
-		if (!r.member_null[i])
-			m[n++] = r.member[i];
+	m = palloc(Max(p->mem_n, 1) * sizeof(int64));
+	for (uint32 i = 0; i < p->mem_n; i++)
+		if (!p->mem_nulls[i])
+			m[n++] = p->mem_vals[i];
 	qsort(m, n, sizeof(int64), sift_cmp_i64);
 	for (uint32 i = 0; i < n; i++)
 		if (i == 0 || m[i] != m[i - 1])

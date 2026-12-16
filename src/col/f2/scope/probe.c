@@ -8,8 +8,6 @@
 #include "utils/memutils.h"
 #include "utils/wait_event.h"
 
-#include "core/span.h"
-#include "core/varint.h"
 #include "col/f2/cube/probe.h"
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/mem.h"
@@ -35,8 +33,10 @@ pair_work(const SiftScopePairMap *pm, const BufferUsage *start, uint64 wal, doub
 
 #define FANOUT 128
 #define LEVELS 5
+#define PAIR_COL_CACHE 8
 
 StaticAssertDecl(sizeof(uint32) * 8 <= LEVELS * 7, "member directory must cover all ordinals");
+StaticAssertDecl((PAIR_COL_CACHE & (PAIR_COL_CACHE - 1)) == 0, "pair page cache size must be power of two");
 
 typedef SiftScopeMemberSpan Span;
 
@@ -51,14 +51,19 @@ typedef struct Column
 {
 	File		file;
 	uint64		block;
-	PairBlock	data;
+	uint64		tag[PAIR_COL_CACHE];
+	PairBlock	data[PAIR_COL_CACHE];
 } Column;
 
 typedef struct PairPages
 {
 	SiftScopePairProbe probe;
 	SiftPairRef ref;
-	const uint16 *packed;
+	bool		packed;
+	const int64 *shared_keys;
+	const int64 *shared_members;
+	const uint64 *shared_offsets;
+	const uint32 *shared_ords;
 	MemoryContextCallback cleanup;
 	Column		members;
 	Column		keys;
@@ -112,12 +117,19 @@ read_block(PairPages *p, Column *c, uint64 block, uint64 *last, PairBlock *data)
 #endif
 }
 
-static SiftSpan
-packed_at(const PairPages *p, uint32 pos)
+static void
+reset_col_cache(Column *c)
 {
-	uint16		offset = p->packed[pos];
+	memset(c->tag, 0xff, sizeof(c->tag));
+}
 
-	return sift_span_make((const uint8 *) p->packed + offset, p->ref.packed - offset);
+static const PairBlock *
+read_col_block(PairPages *p, Column *c, uint64 block)
+{
+	const uint32 slot = (uint32) (block & (PAIR_COL_CACHE - 1));
+
+	read_block(p, c, block, &c->tag[slot], &c->data[slot]);
+	return &c->data[slot];
 }
 
 static Span
@@ -128,17 +140,8 @@ member_at(void *arg, uint32 pos)
 
 	sift_phase_visit(sift_resource_id(scope_pair_probe, member_at_visits, count));
 	if (p->packed)
-	{
-		SiftSpan	in = packed_at(p, p->ref.nkeys + pos);
-		Span		span;
-
-		span.id = sift_unzigzag(sift_span_read_varint(&in));
-		span.first = sift_span_read_varint32(&in);
-		span.end = sift_span_read_varint32(&in);
-		return span;
-	}
-	read_block(p, c, pos / FANOUT, &c->block, &c->data);
-	return c->data.spans[pos % FANOUT];
+		return (Span) {p->shared_members[pos], p->shared_offsets[pos], p->shared_offsets[pos + 1]};
+	return read_col_block(p, c, pos / FANOUT)->spans[pos % FANOUT];
 }
 
 static int64
@@ -149,13 +152,8 @@ key_at(void *arg, uint32 pos)
 
 	sift_phase_visit(sift_resource_id(scope_pair_probe, key_at_visits, count));
 	if (p->packed)
-	{
-		SiftSpan	in = packed_at(p, pos);
-
-		return sift_unzigzag(sift_span_read_varint(&in));
-	}
-	read_block(p, c, pos / FANOUT, &c->block, &c->data);
-	return c->data.keys[pos % FANOUT];
+		return p->shared_keys[pos];
+	return read_col_block(p, c, pos / FANOUT)->keys[pos % FANOUT];
 }
 
 static uint32
@@ -169,9 +167,8 @@ ordinal_at(void *arg, uint64 pos)
 	p->ords++;
 #endif
 	if (p->packed)
-		return p->packed[p->ref.nkeys + p->ref.nmembers + pos];
-	read_block(p, c, pos / lengthof(c->data.ords), &c->block, &c->data);
-	return c->data.ords[pos % lengthof(c->data.ords)];
+		return p->shared_ords[pos];
+	return read_col_block(p, c, pos / lengthof(c->data[0].ords))->ords[pos % lengthof(c->data[0].ords)];
 }
 
 /* Each level holds one upper fence per child page. The leaf position is also the member ordinal. */
@@ -187,11 +184,16 @@ lower_bound(void *arg, int64 member)
 	sift_phase_visit(sift_resource_id(scope_pair_probe, lower_bound_visits, count));
 	for (int level = p->top; level >= 0; level--)
 	{
-		PairBlock  *page = level ? &p->fences[level] : &p->members.data;
-		uint64	   *last = level ? &p->last[level] : &p->members.block;
+		const PairBlock *page;
 		uint32		lo = 0, hi = Min(FANOUT, p->count[level] - first);
 
-		read_block(p, &p->members, p->base[level] + first / FANOUT, last, page);
+		if (level > 0)
+		{
+			read_block(p, &p->members, p->base[level] + first / FANOUT, &p->last[level], &p->fences[level]);
+			page = &p->fences[level];
+		}
+		else
+			page = read_col_block(p, &p->members, p->base[0] + first / FANOUT);
 #ifdef SIFT_TESTING
 		p->max_pages = Max(p->max_pages, p->requests - start);
 #endif
@@ -235,9 +237,9 @@ finish_pages(PairPages *p)
 
 	sift_phase_visit(sift_resource_id(scope_pair_probe, finish_pages_visits, count));
 	if (p->ref.nmembers % FANOUT)
-		write_block(p, m, &m->data);
-	if (p->ref.npairs % lengthof(p->ordinals.data.ords))
-		write_block(p, &p->ordinals, &p->ordinals.data);
+		write_block(p, m, &m->data[0]);
+	if (p->ref.npairs % lengthof(p->ordinals.data[0].ords))
+		write_block(p, &p->ordinals, &p->ordinals.data[0]);
 	index_layout(p);
 	for (int level = 1; level <= p->top; level++)
 	{
@@ -248,13 +250,15 @@ finish_pages(PairPages *p)
 		{
 			uint32		n = Min(FANOUT, p->count[level - 1] - i * FANOUT);
 
-			read_block(p, m, p->base[level - 1] + i, &last, &m->data);
-			out->spans[i % FANOUT].id = m->data.spans[n - 1].id;
+			read_block(p, m, p->base[level - 1] + i, &last, &m->data[0]);
+			out->spans[i % FANOUT].id = m->data[0].spans[n - 1].id;
 			if ((i + 1) % FANOUT == 0 || i + 1 == p->count[level])
 				write_block(p, m, out);
 		}
 	}
 	m->block = p->ordinals.block = UINT64_MAX;
+	reset_col_cache(m);
+	reset_col_cache(&p->ordinals);
 }
 
 static void
@@ -269,10 +273,10 @@ append_member(PairPages *p, Span span)
 		p->ref.has_multi = true;
 		p->ref.first_multi = span.id;
 	}
-	m->data.spans[p->ref.nmembers % FANOUT] = span;
+	m->data[0].spans[p->ref.nmembers % FANOUT] = span;
 	p->ref.nmembers++;
 	if (p->ref.nmembers % FANOUT == 0)
-		write_block(p, m, &m->data);
+		write_block(p, m, &m->data[0]);
 }
 
 static void
@@ -280,27 +284,28 @@ append_ord(PairPages *p, uint32 ord)
 {
 	Column	   *c = &p->ordinals;
 
-	c->data.ords[p->ref.npairs % lengthof(c->data.ords)] = ord;
+	c->data[0].ords[p->ref.npairs % lengthof(c->data[0].ords)] = ord;
 	p->ref.npairs++;
-	if (p->ref.npairs % lengthof(c->data.ords) == 0)
-		write_block(p, c, &c->data);
+	if (p->ref.npairs % lengthof(c->data[0].ords) == 0)
+		write_block(p, c, &c->data[0]);
 }
 
 static void
 append_key(PairPages *p, int64 key)
 {
-	p->keys.data.keys[p->ref.nkeys % FANOUT] = key;
+	p->keys.data[0].keys[p->ref.nkeys % FANOUT] = key;
 	p->ref.nkeys++;
 	if (p->ref.nkeys % FANOUT == 0)
-		write_block(p, &p->keys, &p->keys.data);
+		write_block(p, &p->keys, &p->keys.data[0]);
 }
 
 static void
 finish_keys(PairPages *p)
 {
 	if (p->ref.nkeys % FANOUT)
-		write_block(p, &p->keys, &p->keys.data);
+		write_block(p, &p->keys, &p->keys.data[0]);
 	p->keys.block = UINT64_MAX;
+	reset_col_cache(&p->keys);
 }
 
 #ifdef SIFT_TESTING
@@ -396,7 +401,11 @@ sift_f2s_pair_attach(const SiftPairRef *ref, const void *page)
 	p->ref = *ref;
 	if (ref->packed)
 	{
-		p->packed = page;
+		p->packed = true;
+		p->shared_keys = (const int64 *) page;
+		p->shared_members = p->shared_keys + ref->nkeys;
+		p->shared_offsets = (const uint64 *) (p->shared_members + ref->nmembers);
+		p->shared_ords = (const uint32 *) (p->shared_offsets + ref->nmembers + 1);
 		return view(p);
 	}
 	p->members.file = FileSetOpen(&p->ref.files, "members", O_RDONLY);
@@ -405,17 +414,23 @@ sift_f2s_pair_attach(const SiftPairRef *ref, const void *page)
 	if (p->members.file < 0 || p->keys.file < 0 || p->ordinals.file < 0)
 		ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not open scope pair pages: %m")));
 	p->members.block = p->keys.block = p->ordinals.block = UINT64_MAX;
+	reset_col_cache(&p->members);
+	reset_col_cache(&p->keys);
+	reset_col_cache(&p->ordinals);
 	index_layout(p);
 	return view(p);
 }
 
-/* An unspilled run fits a single shared page. A 16-bit directory addresses zigzag ids and spans. */
+/* A resident pair map is shared verbatim as aligned CSR arrays (keys, members, offsets, ordinals). */
 Size
 sift_f2s_pair_bytes(const SiftScopePairMap *pm)
 {
-	StaticAssertDecl(30 * SIFT_PAIR_RUN_ROWS < UINT16_MAX, "packed pair offsets must fit");
-	Assert(pm->probe || pm->npairs <= SIFT_PAIR_RUN_ROWS);
-	return pm->probe ? 0 : 1 + 12 * pm->nkeys + 16 * pm->nmembers + 2 * pm->npairs;
+	if (pm->probe != NULL)
+		return 0;
+	return sizeof(int64) * (Size) pm->nkeys +
+		sizeof(int64) * (Size) pm->nmembers +
+		sizeof(uint64) * ((Size) pm->nmembers + 1) +
+		sizeof(uint32) * (Size) pm->npairs;
 }
 
 SiftPairRef
@@ -428,33 +443,29 @@ sift_f2s_pair_share(const SiftScopePairMap *pm, void *page)
 		ref = ((PairPages *) pm->probe->arg)->ref;
 	else
 	{
-		uint16	   *offset = page;
-		uint16	   *ords = offset + pm->nkeys + pm->nmembers;
-		uint8	   *out = (uint8 *) (ords + pm->npairs);
+		int64	   *keys = (int64 *) page;
+		int64	   *members = keys + pm->nkeys;
+		uint64	   *offsets = (uint64 *) (members + pm->nmembers);
+		uint32	   *ords = (uint32 *) (offsets + pm->nmembers + 1);
 
-		ref = (SiftPairRef) {.nkeys = pm->nkeys,.nmembers = pm->nmembers,.npairs = pm->npairs};
-		for (uint32 i = 0; i < pm->nkeys; i++)
-		{
-			offset[i] = out - (uint8 *) page;
-			out = sift_put_varint(out, sift_zigzag(sift_spm_key_of(pm, i)));
-		}
+		ref = (SiftPairRef) {.nkeys = pm->nkeys,.nmembers = pm->nmembers,.npairs = pm->npairs,.packed = true};
+		if (pm->nkeys > 0)
+			memcpy(keys, pm->scope_keys, sizeof(int64) * (Size) pm->nkeys);
+		if (pm->nmembers > 0)
+			memcpy(members, pm->member_ids, sizeof(int64) * (Size) pm->nmembers);
+		memcpy(offsets, pm->offsets, sizeof(uint64) * ((Size) pm->nmembers + 1));
+		if (pm->npairs > 0)
+			memcpy(ords, pm->key_ordinals, sizeof(uint32) * (Size) pm->npairs);
 		for (uint32 i = 0; i < pm->nmembers; i++)
 		{
-			Span		span = sift_spm_member_at(pm, i);
+			const uint64 first = pm->offsets[i];
+			const uint64 end = pm->offsets[i + 1];
 
-			offset[pm->nkeys + i] = out - (uint8 *) page;
-			out = sift_put_varint(out, sift_zigzag(span.id));
-			out = sift_put_varint(out, span.first);
-			out = sift_put_varint(out, span.end);
-			ref.nsingle += span.end - span.first == 1;
-			for (uint64 j = span.first; j < span.end; j++)
-			{
-				ords[j] = sift_spm_ordinal_at(pm, j);
-				ref.repeat |= j > span.first && ords[j] == ords[j - 1];
-			}
+			ref.nsingle += end - first == 1;
+			for (uint64 j = first + 1; j < end; j++)
+				ref.repeat |= pm->key_ordinals[j] == pm->key_ordinals[j - 1];
 		}
 		ref.has_multi = sift_spm_first_multi(pm, &ref.first_multi);
-		ref.packed = Max(1, out - (uint8 *) page);
 	}
 	ref.from_btree = pm->from_btree;
 	return ref;

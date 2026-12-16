@@ -15,7 +15,7 @@ typedef struct SiftPairRef
 	bool		repeat;
 	bool		has_multi;
 	bool		from_btree;
-	uint16		packed;
+	bool		packed;
 	int64		first_multi;
 } SiftPairRef;
 

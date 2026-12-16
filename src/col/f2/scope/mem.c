@@ -91,16 +91,35 @@ sift_f2s_mem_code(const SiftF2Mem *mem, const char *s, uint32 len, int64 *code)
 	return (*code = sift_keystore_find_code(mem->store, s, len)) >= 0 || sift_keymap_find_bytes(mem->map, s, len, code);
 }
 
+enum { MEM_STR_CACHE_SIZE = 256, MEM_STR_CACHE_MASK = MEM_STR_CACHE_SIZE - 1 };
+
+typedef struct MemStrCache
+{
+	const char *p;
+	uint32		len;
+	uint64		hash;
+	int64		code;
+	bool		has;
+} MemStrCache;
+
 const int64 *
 sift_f2s_mem_ints(SiftF2Mem *mem, const SiftGranuleView *v, int leaf, const uint16 *at, uint32 n, const uint8 **nulls)
 {
 	int64	   *code = palloc0(Max(n, 1) * sizeof(int64));
 	bool	   *none = palloc0(Max(n, 1));
 	SiftStrCell *cell = palloc(Max(n, 1) * sizeof(SiftStrCell));
+	MemStrCache cache[MEM_STR_CACHE_SIZE];
+	const bool	use_cache = n > 2;
 	const SiftStrCell *last = NULL;
 	int64		last_code = 0;
 	bool		last_has = false;
+#ifdef SIFT_TESTING
+	uint32		lookups = 0,
+				hits = 0;
+#endif
 
+	if (use_cache)
+		memset(cache, 0, sizeof(cache));
 	if (at != NULL)
 		sift_granule_point_strs(v, leaf, at, (uint16) n, cell);
 	else
@@ -113,14 +132,51 @@ sift_f2s_mem_ints(SiftF2Mem *mem, const SiftGranuleView *v, int leaf, const uint
 			none[i] = true;
 			continue;
 		}
-		if (last == NULL || last->len != cell[i].len || memcmp(last->p, cell[i].p, cell[i].len) != 0)
+		if (last != NULL && last->len == cell[i].len && memcmp(last->p, cell[i].p, cell[i].len) == 0)
+		{
+#ifdef SIFT_TESTING
+			hits++;
+#endif
+		}
+		else if (use_cache)
+		{
+			const uint64 h = sift_member_hash_bytes(cell[i].p, cell[i].len);
+			MemStrCache *slot = &cache[h & MEM_STR_CACHE_MASK];
+
+			if (slot->p != NULL && slot->hash == h && slot->len == cell[i].len &&
+				memcmp(slot->p, cell[i].p, cell[i].len) == 0)
+			{
+				last_code = slot->code;
+				last_has = slot->has;
+#ifdef SIFT_TESTING
+				hits++;
+#endif
+			}
+			else
+			{
+				last_has = sift_f2s_mem_code(mem, cell[i].p, cell[i].len, &last_code);
+				*slot = (MemStrCache) {cell[i].p, cell[i].len, h, last_code, last_has};
+#ifdef SIFT_TESTING
+				lookups++;
+#endif
+			}
+			last = &cell[i];
+		}
+		else
 		{
 			last_has = sift_f2s_mem_code(mem, cell[i].p, cell[i].len, &last_code);
 			last = &cell[i];
+#ifdef SIFT_TESTING
+			lookups++;
+#endif
 		}
 		code[i] = last_code;
 		none[i] = !last_has;
 	}
+#ifdef SIFT_TESTING
+	if (client_min_messages <= DEBUG2)
+		elog(DEBUG2, "scope mem str cache: n=%u lookups=%u hits=%u", n, lookups, hits);
+#endif
 	sift_f2s_mem_release(mem);
 	pfree(cell);
 	*nulls = (const uint8 *) none;

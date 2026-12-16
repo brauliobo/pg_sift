@@ -5207,8 +5207,7 @@ col/f2/scope/probe.c	allocate	new_pages sift_f2s_pair_attach
 col/f2/scope/probe.c	allocate loop*2	sift_f2s_pair_pages
 col/f2/scope/probe.c	callback	close_pages drop_files key_at member_at ordinal_at
 col/f2/scope/probe.c	loop	index_layout
-col/f2/scope/probe.c	loop*2	finish_pages lower_bound
-col/f2/scope/probe.c	loop*3	sift_f2s_pair_share
+col/f2/scope/probe.c	loop*2	finish_pages lower_bound sift_f2s_pair_share
 col/f2/scope/probe.c	read	read_block
 col/f2/scope/probe.c	write	write_block
 col/f2/scope/probe_cache.c	allocate	probe_cache_init sift_f2s_probe_cache_put
