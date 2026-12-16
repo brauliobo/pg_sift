@@ -53,7 +53,8 @@ static uint64
 cancel_on_check(const SiftRadixShape *sh)
 {
 	InterruptPending = true;
-	return 0;
+	/* Exceed over_budget()'s 128 KiB replay HT floor so depth-0 splits on the first check. */
+	return 1u << 20;
 }
 
 static const SiftRadixShape shape = {.ext_dist_off = SIFT_HT_NO_EXT,.init = count_group,.held = cancel_on_check};
