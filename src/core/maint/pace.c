@@ -220,7 +220,7 @@ sift_standby_horizon_heartbeat(void)
 uint64
 sift_f2_step_budget(void)
 {
-	return (sift_maint_standby_streams() ? UINT64CONST(32) : UINT64CONST(64)) << 20;
+	return (sift_maint_sync_standby_lag(NULL) ? UINT64CONST(32) : UINT64CONST(64)) << 20;
 }
 
 static uint64 wal_base;

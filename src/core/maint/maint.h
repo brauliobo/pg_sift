@@ -179,7 +179,7 @@ extern bool sift_standby_sender_active(const struct WalSnd *w);
 extern bool sift_maint_standby_info(uint64 *lag_bytes, XLogRecPtr *replay_floor);
 extern bool sift_maint_standby_streams(void);
 extern bool sift_maint_standby_blocks_tail(void);
-extern bool sift_maint_standby_lag(uint64 *lag_bytes);
+extern bool sift_maint_sync_standby_lag(uint64 *lag_bytes);
 #define SIFT_STANDBY_SLOW_LAG (UINT64CONST(16) << 20)
 #define SIFT_STANDBY_DEFER_LAG (UINT64CONST(64) << 20)
 extern bool sift_maint_file_is_new(Relation rel);

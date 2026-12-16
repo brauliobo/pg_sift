@@ -250,16 +250,18 @@ sift_maint_step(const SiftMaintClaim *claim, void *arg pg_attribute_unused())
 		sift_maint_skip(SIFT_SKIP_STANDBY_STREAM);
 		return SIFT_MSTEP_DONE;
 	}
-	if (claim->tier >= SIFT_TIER_P2 && sift_maint_standby_lag(&lag) && lag >= SIFT_STANDBY_DEFER_LAG)
+	if (claim->tier >= SIFT_TIER_P2 && GetCurrentTimestamp() - claim->enqueued_at < SIFT_MAINT_DEFER_STARVE_US)
 	{
-		sift_maint_skip(SIFT_SKIP_STANDBY_LAG);
-		return SIFT_MSTEP_DEFERRED;
-	}
-	if (claim->tier >= SIFT_TIER_P2 && GetCurrentTimestamp() - claim->enqueued_at < SIFT_MAINT_DEFER_STARVE_US &&
-		sift_pacer_defer_db(claim->db, claim->tier, claim->rel))
-	{
-		sift_maint_skip(SIFT_SKIP_PACER_OLTP);
-		return SIFT_MSTEP_DEFERRED;
+		if (sift_maint_sync_standby_lag(&lag) && lag >= SIFT_STANDBY_DEFER_LAG)
+		{
+			sift_maint_skip(SIFT_SKIP_STANDBY_LAG);
+			return SIFT_MSTEP_DEFERRED;
+		}
+		if (sift_pacer_defer_db(claim->db, claim->tier, claim->rel))
+		{
+			sift_maint_skip(SIFT_SKIP_PACER_OLTP);
+			return SIFT_MSTEP_DEFERRED;
+		}
 	}
 	StartTransactionCommand();
 	if (claim->kind == SIFT_MK_DERIVED_REFRESH)

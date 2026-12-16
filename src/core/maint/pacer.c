@@ -716,25 +716,25 @@ sift_maint_ring_open(void)
 int
 sift_pacer_wal_rate_kbps(void)
 {
-	const int rate = worker_rate < 0 ? sift_maintenance_wal_rate : worker_rate;
+	const int	rate = worker_rate < 0 ? sift_maintenance_wal_rate : worker_rate;
 	SiftPacerTelemetry *t = telemetry();
 	SiftPaceDecision d = current_for_db(t, MyDatabaseId, false);
 	const int	moderate_ceiling = 4096;
+	const bool	p0 = rate <= 0 && sift_worker_paced() && sift_worker_tier() == SIFT_TIER_P0;
 	int			ceiling = d.mode == SIFT_PACE_FULL ? 8192 : d.mode == SIFT_PACE_MODERATE ? moderate_ceiling : 1024;
 	uint64		lag;
 
 	if (rate > 0)
 		ceiling = Min(ceiling, rate);
-	if (sift_maint_standby_lag(&lag))
+	if (p0)
+		ceiling = d.mode == SIFT_PACE_MODERATE ? ceiling * rel_wal_boost_pct(t, queue_rel) / 100 : Max(ceiling, moderate_ceiling);
+	if (sift_maint_sync_standby_lag(&lag))
 	{
 		ceiling = Max(1, ceiling / 2);
-		return lag >= SIFT_STANDBY_SLOW_LAG ? Min(ceiling, 1024) : ceiling;
+		if (!p0 && lag >= SIFT_STANDBY_SLOW_LAG)
+			ceiling = Min(ceiling, 1024);
 	}
-	if (rate > 0 || !sift_worker_paced() || sift_worker_tier() != SIFT_TIER_P0)
-		return ceiling;
-	if (d.mode == SIFT_PACE_MODERATE)
-		return ceiling * rel_wal_boost_pct(t, queue_rel) / 100;
-	return Max(ceiling, moderate_ceiling);
+	return ceiling;
 }
 
 Size

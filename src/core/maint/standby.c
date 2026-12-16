@@ -1,6 +1,8 @@
 #include "postgres.h"
 
+#include "access/xact.h"
 #include "access/xlog.h"
+#include "replication/syncrep.h"
 #include "replication/walsender.h"
 #include "replication/walsender_private.h"
 
@@ -18,12 +20,12 @@ sift_standby_sender_active(const WalSnd *w)
 		(w->state == WALSNDSTATE_CATCHUP || w->state == WALSNDSTATE_STREAMING);
 }
 
-bool
-sift_maint_standby_info(uint64 *lag_bytes, XLogRecPtr *replay_floor)
+static bool
+standby_scan(bool sync_only, uint64 *lag_bytes, XLogRecPtr *replay_floor)
 {
 	XLogRecPtr	insert = lag_bytes != NULL ? GetXLogInsertRecPtr() : InvalidXLogRecPtr;
 	XLogRecPtr	floor = PG_UINT64_MAX;
-	bool		any = false;
+	bool		found = false;
 
 	if (lag_bytes != NULL)
 		*lag_bytes = 0;
@@ -33,21 +35,25 @@ sift_maint_standby_info(uint64 *lag_bytes, XLogRecPtr *replay_floor)
 	if (sift_test_cut_with_standby)
 		return false;
 #endif
+	if (sync_only && !SyncRepRequested())
+		return false;
 	for (int i = 0; i < max_wal_senders; i++)
 	{
 		WalSnd	   *w = &WalSndCtl->walsnds[i];
 		bool		streams;
+		int			sync_priority;
 		XLogRecPtr	apply,
 					received;
 
 		SpinLockAcquire(&w->mutex);
 		streams = sift_standby_sender_active(w);
+		sync_priority = w->sync_standby_priority;
 		apply = w->apply;
 		received = Max(w->write, w->flush);
 		SpinLockRelease(&w->mutex);
-		if (!streams)
+		if (!streams || (sync_only && sync_priority <= 0))
 			continue;
-		any = true;
+		found = true;
 		if (lag_bytes == NULL && replay_floor == NULL)
 			return true;
 		/* Receive-only streams report write/flush without replay and cannot serve standby queries. */
@@ -59,13 +65,19 @@ sift_maint_standby_info(uint64 *lag_bytes, XLogRecPtr *replay_floor)
 	}
 	if (replay_floor != NULL)
 		*replay_floor = floor;
-	return any;
+	return found;
 }
 
 bool
-sift_maint_standby_lag(uint64 *lag_bytes)
+sift_maint_standby_info(uint64 *lag_bytes, XLogRecPtr *replay_floor)
 {
-	return sift_maint_standby_info(lag_bytes, NULL);
+	return standby_scan(false, lag_bytes, replay_floor);
+}
+
+bool
+sift_maint_sync_standby_lag(uint64 *lag_bytes)
+{
+	return standby_scan(true, lag_bytes, NULL);
 }
 
 bool

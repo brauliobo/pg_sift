@@ -85,7 +85,7 @@ sift_maint_orphan_sweep(Relation index)
 bool
 sift_maint_standby_streams(void)
 {
-	return sift_maint_standby_lag(NULL);
+	return sift_maint_standby_info(NULL, NULL);
 }
 
 /* The file of this relation was made by this transaction (CREATE INDEX, REINDEX): no query of a standby can hold it before the commit */

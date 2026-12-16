@@ -9,13 +9,17 @@
 #include "fmgr.h"
 #include "utils/builtins.h"
 
+#include "core/maint/pace.h"
 #include "core/maint/pacer.h"
+#include "core/maint/sched.h"
 
 PG_FUNCTION_INFO_V1(sift_test_pacer_starve);
 PG_FUNCTION_INFO_V1(sift_test_pacer_yield);
 PG_FUNCTION_INFO_V1(sift_test_pacer_foreground);
 PG_FUNCTION_INFO_V1(sift_test_pacer_reset);
 PG_FUNCTION_INFO_V1(sift_test_pacer_snapshot);
+PG_FUNCTION_INFO_V1(sift_test_pacer_wal_rate);
+PG_FUNCTION_INFO_V1(sift_test_f2_step_budget);
 
 static const char *const mode_names[] = {"FULL", "MODERATE", "THROTTLED", "DEFERRED"};
 
@@ -62,6 +66,18 @@ sift_test_pacer_reset(PG_FUNCTION_ARGS)
 {
 	sift_pacer_test_reset();
 	PG_RETURN_VOID();
+}
+
+Datum
+sift_test_pacer_wal_rate(PG_FUNCTION_ARGS)
+{
+	PG_RETURN_INT32(sift_pacer_wal_rate_kbps());
+}
+
+Datum
+sift_test_f2_step_budget(PG_FUNCTION_ARGS)
+{
+	PG_RETURN_INT64((int64) sift_f2_step_budget());
 }
 
 #endif

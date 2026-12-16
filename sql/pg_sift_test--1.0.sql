@@ -202,6 +202,10 @@ CREATE FUNCTION sift._test_pacer_snapshot() RETURNS text
 	AS 'MODULE_PATHNAME', 'sift_test_pacer_snapshot' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_pacer_reset() RETURNS void
 	AS 'MODULE_PATHNAME', 'sift_test_pacer_reset' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_pacer_wal_rate() RETURNS int4
+	AS 'MODULE_PATHNAME', 'sift_test_pacer_wal_rate' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_f2_step_budget() RETURNS int8
+	AS 'MODULE_PATHNAME', 'sift_test_f2_step_budget' LANGUAGE C STRICT;
 
 -- Leak detection (src/core/leak_test.c): leaves a resource behind on purpose so that scripts/mem/leakcheck.sh is shown to fail.
 -- kind: buffer, relcache, tupledesc, snapshot, lock, context, malloc, palloc

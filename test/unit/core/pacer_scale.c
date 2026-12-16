@@ -60,17 +60,20 @@ sift_maint_active_workers(void)
 	return stub_active_workers;
 }
 
+static int	stub_tier = SIFT_TIER_P0;
+
 bool
-sift_maint_standby_lag(uint64 *lag)
+sift_maint_sync_standby_lag(uint64 *lag)
 {
-	*lag = stub_replay_lag;
+	if (lag != NULL)
+		*lag = stub_replay_lag;
 	return stub_streams;
 }
 
 int
 sift_worker_tier(void)
 {
-	return SIFT_TIER_P0;
+	return stub_tier;
 }
 
 static void
@@ -117,11 +120,16 @@ test_wal_rate_by_load_and_standby(void)
 	kbps = sift_pacer_wal_rate_kbps();
 	SIFT_CHECKF(kbps == 8192, "idle WAL rate is 8 MiB/s, got %d KiB/s", kbps);
 
-	/* Explicit GUC override is still honored even when idle. */
+	/* Synchronous standby halves ceiling; slow sync lag caps P1..P3 to 1 MiB/s but never P0. */
 	stub_streams = true;
+	stub_tier = SIFT_TIER_P0;
 	SIFT_CHECK(sift_pacer_wal_rate_kbps() == 4096);
 	stub_replay_lag = SIFT_STANDBY_SLOW_LAG;
+	SIFT_CHECK(sift_pacer_wal_rate_kbps() == 4096);
+	stub_tier = SIFT_TIER_P1;
 	SIFT_CHECK(sift_pacer_wal_rate_kbps() == 1024);
+	stub_tier = SIFT_TIER_P0;
+	stub_replay_lag = 0;
 	stub_streams = false;
 	sift_maintenance_wal_rate = 2048;
 	kbps = sift_pacer_wal_rate_kbps();

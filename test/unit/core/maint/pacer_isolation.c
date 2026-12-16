@@ -40,9 +40,10 @@ sift_worker_tier(void)
 }
 
 bool
-sift_maint_standby_lag(uint64 *lag_bytes)
+sift_maint_sync_standby_lag(uint64 *lag_bytes)
 {
-	*lag_bytes = standby_lag;
+	if (lag_bytes != NULL)
+		*lag_bytes = standby_lag;
 	return standby_lag > 0;
 }
 
@@ -152,14 +153,17 @@ test_urgent_wal_under_load(void)
 
 	worker_tier = SIFT_TIER_P1;
 	SIFT_CHECK(sift_pacer_wal_rate_kbps() == 1024);
-	worker_tier = SIFT_TIER_P0;
-	SIFT_CHECK(sift_pacer_wal_rate_kbps() == 4096);
-	sift_maintenance_wal_rate = 768;
-	SIFT_CHECK(sift_pacer_wal_rate_kbps() == 768);
-	sift_maintenance_wal_rate = 0;
 	standby_lag = SIFT_STANDBY_SLOW_LAG;
 	SIFT_CHECK(sift_pacer_wal_rate_kbps() == 512);
 	standby_lag = 0;
+	worker_tier = SIFT_TIER_P0;
+	SIFT_CHECK(sift_pacer_wal_rate_kbps() == 4096);
+	standby_lag = SIFT_STANDBY_SLOW_LAG;
+	SIFT_CHECK(sift_pacer_wal_rate_kbps() == 2048);
+	standby_lag = 0;
+	sift_maintenance_wal_rate = 768;
+	SIFT_CHECK(sift_pacer_wal_rate_kbps() == 768);
+	sift_maintenance_wal_rate = 0;
 }
 
 int
