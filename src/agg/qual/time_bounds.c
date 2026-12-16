@@ -24,6 +24,7 @@
 #include "agg/win/datebin.h"
 #include "col/am/preds.h"
 #include "core/compat.h"
+#include "core/float4.h"
 
 #define SIFT_TB_DATE_MIN		(DATETIME_MIN_JULIAN - POSTGRES_EPOCH_JDATE)
 #define SIFT_TB_DATE_MAX		(DATE_END_JULIAN - POSTGRES_EPOCH_JDATE - 1)
@@ -149,7 +150,7 @@ parse_year_const(Oid typid, Datum val, int64 *year_out, bool *has_frac_out)
 	}
 	if (typid == FLOAT4OID || typid == FLOAT8OID)
 	{
-		const double d = typid == FLOAT4OID ? (double) DatumGetFloat4(val) : DatumGetFloat8(val);
+		const double d = typid == FLOAT4OID ? sift_f4_datum_wide(val) : DatumGetFloat8(val);
 		double		fl;
 
 		if (isnan(d) || isinf(d) || d < -1e9 || d > 1e9)
