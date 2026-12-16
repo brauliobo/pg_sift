@@ -405,3 +405,4 @@ SIFT_TIER_PF_MAX_GAP_BYTES	maximum byte gap coalesced into one tiered prefetch G
 SIFT_INTERSECT_MAX_HT_CAP	maximum hash table slots for star-join multi-column tuple intersection (262144 in agg/star/intersect.c): skips pre-projection intersection above cap without changing results
 SIFT_INTERSECT_MAX_BYTES	maximum byte budget for star-join multi-column tuple intersection (4 MiB in agg/star/intersect.c): skips pre-projection intersection above cap without changing results
 SIFT_INTERSECT_MAX_KEEP	maximum kept tuples tracked by star-join multi-column intersection (262144 in agg/star/intersect.c): skips pre-projection intersection above cap without changing results
+SIFT_TB_MAX_DEPTH	maximum expression nesting depth peeled when deriving inverse half-open time bounds (6 in agg/qual/time_bounds.c): deeper expressions keep the original clause without pruning or preagg binding

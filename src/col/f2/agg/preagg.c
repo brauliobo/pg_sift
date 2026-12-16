@@ -901,7 +901,7 @@ sift_agg_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		sift_preagg_note_miss(&pa->misses, o->rel, "no_matching_cube", true);
 		return false;
 	}
-	if (!sift_agg_preagg_preds_answerable(pb, o) || (pb->residual_fclause_mask != 0 && !sift_agg_preagg_residual_empty(pa, pb, o)))
+	if (!sift_agg_preagg_preds_answerable(pb, o) || !sift_agg_preagg_quals_safe(pb, o) || (pb->residual_fclause_mask != 0 && !sift_agg_preagg_residual_empty(pa, pb, o)))
 	{
 		sift_preagg_note_miss(&pa->misses, o->rel, "pred_not_in_cube", true);
 		return false;

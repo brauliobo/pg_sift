@@ -10,6 +10,7 @@
 
 #include "agg/cost/card_est.h"
 #include "agg/qual/bqual.h"
+#include "agg/qual/time_bounds.h"
 #include "col/am.h"
 #include "col/f2/agg/bridge.h"
 #include "col/f2/agg/scan_int.h"
@@ -212,4 +213,129 @@ sift_f2_agg_range_prune(Oid indexoid, const List *quals)
 	}
 	relation_close(rel, AccessShareLock);
 	return share;
+}
+
+static int
+time_bound_leaf(const SiftAggInput *in, const SiftColSchema *schema, const int *first, int attno)
+{
+	int			att = 0,
+				leaf;
+	const SiftColDef *d;
+
+	if (attno <= 0)
+		return -1;
+	if (in->is_table)
+		att = attno <= in->nkeys ? attno : 0;
+	else
+	{
+		for (int i = 0; i < in->nkeys; i++)
+			if (in->keys[i] == attno)
+			{
+				att = i + 1;
+				break;
+			}
+	}
+	if (att <= 0)
+		return -1;
+	leaf = first[att];
+	if (leaf < 0 || leaf >= schema->ncols)
+		return -1;
+	d = &schema->cols[leaf];
+	if (d->parent >= 0 || d->lane != 0 || d->store != SIFT_COLS_INT || sift_col_def_is_wide(d) || (d->flags & SIFT_COLD_LOSSY))
+		return -1;
+	return leaf;
+}
+
+void
+sift_f2_agg_time_bound_zones(const SiftAggSpec *spec, const SiftAggInput *in, const SiftColSchema *schema,
+							 const int *first, ParamListInfo params, SiftColPrune *zones, int *n)
+{
+	const int	nq = list_length(spec->vqual);
+	int			safe_att = 0;
+	Oid			safe_type = InvalidOid;
+	bool		safe_allow_inf = true;
+	int64		safe_lo = 0,
+				safe_hi = 0;
+
+	for (int i = 0; i < nq && *n < SIFT_AGG_MAX_SETS; i++)
+	{
+		const Node *clause = list_nth(spec->vqual, i);
+		SiftTimeBound tb;
+		int			leaf;
+		SiftColPrune zp = {0};
+
+		if (!sift_agg_time_bound_of(clause, SIFT_AGG_BQ_RELID, params, &tb))
+		{
+			if (i >= spec->vqual_prune_n)
+				break;
+			continue;
+		}
+		if (i >= spec->vqual_prune_n)
+		{
+			if (!tb.may_raise)
+				break;
+			if (safe_att == 0)
+			{
+				safe_att = tb.attno;
+				safe_type = tb.vartype;
+				safe_lo = tb.safe_lo;
+				safe_hi = tb.safe_hi;
+				safe_allow_inf = tb.safe_allow_inf;
+			}
+			else if (safe_att != tb.attno || safe_type != tb.vartype)
+				break;
+			else
+			{
+				safe_lo = Max(safe_lo, tb.safe_lo);
+				safe_hi = Min(safe_hi, tb.safe_hi);
+				safe_allow_inf &= tb.safe_allow_inf;
+			}
+			if (safe_lo > safe_hi)
+				break;
+		}
+		leaf = time_bound_leaf(in, schema, first, tb.attno);
+		if (leaf < 0)
+			continue;
+		if (tb.empty)
+		{
+			SiftColPred *p = palloc_object(SiftColPred);
+
+			*p = (SiftColPred) {.col = leaf, .op = SIFT_COLOP_IN, .nvals = 0};
+			zp.preds = p;
+			zp.npreds = 1;
+		}
+		else if (tb.has_lo || tb.has_hi)
+		{
+			SiftColPred *preds = palloc(2 * sizeof(SiftColPred));
+			SiftColValue *vals = palloc0(2 * sizeof(SiftColValue));
+			int			np = 0;
+
+			if (tb.has_lo)
+			{
+				vals[np].v.i = tb.lo;
+				preds[np] = (SiftColPred) {.col = leaf, .op = SIFT_COLOP_GE, .nvals = 1, .vals = &vals[np]};
+				np++;
+			}
+			if (tb.has_hi)
+			{
+				vals[np].v.i = tb.hi;
+				preds[np] = (SiftColPred) {.col = leaf, .op = SIFT_COLOP_LT, .nvals = 1, .vals = &vals[np]};
+				np++;
+			}
+			zp.preds = preds;
+			zp.npreds = np;
+		}
+		else
+			continue;
+		if (i >= spec->vqual_prune_n || tb.may_raise)
+		{
+			zp.has_safe_guard = true;
+			zp.safe_col = leaf;
+			zp.safe_type = i >= spec->vqual_prune_n ? safe_type : tb.vartype;
+			zp.safe_allow_inf = i >= spec->vqual_prune_n ? safe_allow_inf : tb.safe_allow_inf;
+			zp.safe_lo = i >= spec->vqual_prune_n ? safe_lo : tb.safe_lo;
+			zp.safe_hi = i >= spec->vqual_prune_n ? safe_hi : tb.safe_hi;
+		}
+		zones[(*n)++] = zp;
+	}
 }

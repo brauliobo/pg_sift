@@ -503,6 +503,7 @@ col/f2/agg/preagg_soa.c
 col/f2/agg/preagg_source.c
 col/f2/agg/preagg_source.h
 col/f2/agg/preagg_stored.c
+col/f2/agg/preagg_time.c
 col/f2/agg/proj/ctx.c
 col/f2/agg/proj/ctx.h
 col/f2/agg/proj/host.c

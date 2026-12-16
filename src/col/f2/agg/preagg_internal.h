@@ -60,6 +60,10 @@ typedef struct SiftPreaggQual
 	int			leaf_id;		/* index in PartBind.qual_dim for PQ_PRED */
 	struct SiftPreaggQual *kids;
 	int			nkids;
+	bool		may_raise;
+	bool		safe_allow_inf;
+	int64		safe_lo;
+	int64		safe_hi;
 } SiftPreaggQual;
 
 /* What the statement makes of the cubes of one part: the cube that holds it and where each key, aggregate and predicate is in it */
@@ -106,9 +110,11 @@ extern SiftGranuleView sift_agg_correction_view(const SiftF2GranOffer *o, const 
 extern bool sift_agg_preagg_row_dim(const SiftColDef *d);
 extern bool sift_agg_preagg_path_count(const SiftAggCol *arg, const SiftColDef *d);
 extern bool sift_agg_preagg_compile_qual(const Node *clause, SiftPreaggQual *q, int *nleaves);
+extern bool sift_agg_preagg_time_bound_qual(const Node *clause, SiftPreaggQual *q, int *nleaves);
 extern int sift_agg_preagg_bind_preds(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, PartBind *pb);
 extern bool sift_agg_preagg_preds_answerable(const PartBind *pb, const SiftF2GranOffer *o);
 extern bool sift_agg_preagg_quals_exact(const PartBind *pb, const SiftF2GranOffer *o, const SiftGranuleHeader **hdr);
+extern bool sift_agg_preagg_quals_safe(const PartBind *pb, const SiftF2GranOffer *o);
 extern bool sift_agg_preagg_quals_patched(const PartBind *pb, const SiftF2GranOffer *o);
 extern bool sift_agg_preagg_leaf_exact(const PartBind *pb, const SiftF2GranOffer *o, int leaf, const SiftGranuleHeader **hdr);
 extern bool sift_agg_preagg_bind_map(const SiftAggSpec *spec, const int *agg_leaf, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, PartBind *pb);
@@ -232,5 +238,6 @@ extern void sift_agg_preagg_dist_to(SiftAggGroup *g, SiftPreaggFcols *f, const P
 /* The keys of v (the keys of cells) binned into out, which v then reads */
 extern void sift_agg_preagg_bin_key(const SiftAggBin *bin, bool truncated, SiftVec *v, int64 *out);
 extern void sift_agg_preagg_merge_cells(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggGran *gran, const int *cells, int ncells, const AggAcc *acc);
+extern int	sift_agg_preagg_qual_col(const PartBind *pb, const SiftF2GranOffer *o, const SiftPreaggQual *q);
 
 #endif

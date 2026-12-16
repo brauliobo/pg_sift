@@ -388,7 +388,7 @@ fold_derived(SiftAggPreagg *pa, const SiftDerivedRecord *record, const SiftF2Gra
 		note_preagg_fallback(pa, SIFT_PREAGG_FB_PART_BIND_FAILED);
 		return false;
 	}
-	if (!pb->usable || !sift_agg_preagg_preds_answerable(pb, &bound))
+	if (!pb->usable || !sift_agg_preagg_preds_answerable(pb, &bound) || !sift_agg_preagg_quals_safe(pb, &bound))
 	{
 		note_preagg_fallback(pa, SIFT_PREAGG_FB_PREDS_UNANSWERABLE);
 		return false;

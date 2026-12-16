@@ -81,5 +81,6 @@ extern bool sift_agg_stmt_walk(const PlannedStmt *stmt,
 							   SiftPlanWalkAction (*visit) (const Plan *, bool in_nestloop_inner, void *),
 							   void *arg);
 extern bool sift_agg_stmt_has_node(const PlannedStmt *stmt, bool (*pred) (const Plan *, const void *), const void *arg);
+extern bool sift_agg_window_isolates_key(Query *q, Index ref, Node *key_ungrouped);
 
 #endif

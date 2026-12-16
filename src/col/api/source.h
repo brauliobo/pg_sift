@@ -289,6 +289,12 @@ typedef struct SiftColPrune
 	uint32		nset;
 	int			key_col;		/* leaf id tested against sip or set */
 	struct SiftSipStats *sip_stats;	/* optional granule probe/prune counters */
+	bool		has_safe_guard;	/* true: only prune granules whose safe_col zone lies in [safe_lo, safe_hi] */
+	bool		safe_allow_inf;	/* true: single-value +/-infinity zone is also safe */
+	Oid			safe_type;		/* DATEOID, TIMESTAMPOID, or TIMESTAMPTZOID */
+	int			safe_col;		/* leaf id checked for domain safety */
+	int64		safe_lo;
+	int64		safe_hi;
 } SiftColPrune;
 
 /*

@@ -230,10 +230,10 @@ sift_f2_agg_zone_tests(const SiftAggSpec *spec, Relation host, const SiftAggStar
 			zones[(*n)++] = (SiftColPrune) {.any = true,.nkids = set.nranges,.kids = kids};
 		stats->src_filters += ok && set.periodic;
 	}
+	sift_f2_agg_time_bound_zones(spec, &in, schema, first, params, zones, n);
 	sift_f2_agg_star_zone_tests(star, schema, first, table, zones, n);
 	return zones;
 }
-
 static bool
 is_text_type(Oid t)
 {

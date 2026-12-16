@@ -216,10 +216,12 @@ compile_node(const Node *clause, SiftPreaggQual *q, int *nleaves)
 	q->leaf_id = *nleaves;
 	if (IsA(clause, OpExpr))
 	{
-		if (!compare_qual((const OpExpr *) clause, q))
-			return false;
-		(*nleaves)++;
-		return true;
+		if (compare_qual((const OpExpr *) clause, q))
+		{
+			(*nleaves)++;
+			return true;
+		}
+		return sift_agg_preagg_time_bound_qual(clause, q, nleaves);
 	}
 	if (IsA(clause, ScalarArrayOpExpr))
 	{
@@ -271,8 +273,8 @@ pred_dim(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const SiftColPr
 	return -1;
 }
 
-static int
-qual_col(const PartBind *pb, const SiftF2GranOffer *o, const SiftPreaggQual *q)
+int
+sift_agg_preagg_qual_col(const PartBind *pb, const SiftF2GranOffer *o, const SiftPreaggQual *q)
 {
 	int			attno = q->attno;
 
@@ -302,7 +304,7 @@ bind_qual_node(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, PartBind 
 {
 	if (q->kind == PQ_PRED)
 	{
-		const int	col = qual_col(pb, o, q);
+		const int	col = sift_agg_preagg_qual_col(pb, o, q);
 		const SiftColDef *d = col >= 0 ? &o->schema->cols[col] : NULL;
 		int			dim;
 
@@ -445,7 +447,7 @@ static bool
 qual_exact_node(const PartBind *pb, const SiftF2GranOffer *o, const SiftPreaggQual *q, const SiftGranuleHeader **hdr)
 {
 	if (q->kind == PQ_PRED)
-		return sift_agg_preagg_leaf_exact(pb, o, qual_col(pb, o, q), hdr);
+		return sift_agg_preagg_leaf_exact(pb, o, sift_agg_preagg_qual_col(pb, o, q), hdr);
 	for (int i = 0; i < q->nkids; i++)
 		if (!qual_exact_node(pb, o, &q->kids[i], hdr))
 			return false;
@@ -466,7 +468,7 @@ qual_patched_node(const PartBind *pb, const SiftF2GranOffer *o, const SiftPreagg
 {
 	if (q->kind == PQ_PRED)
 	{
-		const int	leaf = qual_col(pb, o, q);
+		const int	leaf = sift_agg_preagg_qual_col(pb, o, q);
 
 		return o->patch != NULL && leaf >= 0 && (o->patch_attno == NULL || (o->patch->attnum_bloom & sift_cd_att_bit(o->patch_attno[leaf])) != 0);
 	}

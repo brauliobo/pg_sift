@@ -933,6 +933,8 @@ agg/qual/qual.c	allocate*2 loop	sift_agg_qual_scankeys
 agg/qual/qual.c	loop	index_key_att strip_relabel_node
 agg/qual/step.c	loop	bin_step column_of unit_of
 agg/qual/step.c	loop*2	cover sift_agg_step_runs
+agg/qual/time_bounds.c	loop	peel_expr_to_var strip_relabel_const trunc_unit_step
+agg/qual/time_bounds.c	loop*2	parse_year_const
 agg/refuse.c	allocate	arm_of_candidate explain_note sift_agg_refuse watched
 agg/refuse.c	allocate*2	sift_agg_arms_save
 agg/refuse.c	callback	forget_cx
@@ -3171,7 +3173,7 @@ col/f2/agg/preagg_plan.c	loop*2	matches_lookup
 col/f2/agg/preagg_pred.c	allocate	compile_node sift_agg_preagg_map_vqual_bind
 col/f2/agg/preagg_pred.c	allocate loop*5	sift_agg_preagg_vqual_compile
 col/f2/agg/preagg_pred.c	allocate*2 loop	in_list_qual
-col/f2/agg/preagg_pred.c	loop	bind_qual_node pred_dim qual_col qual_exact_node qual_patched_node sift_agg_preagg_preds_answerable sift_agg_preagg_quals_exact sift_agg_preagg_quals_patched unwrap_var vq_arm_span vq_interval_verdict vq_merge_spans
+col/f2/agg/preagg_pred.c	loop	bind_qual_node pred_dim qual_exact_node qual_patched_node sift_agg_preagg_preds_answerable sift_agg_preagg_qual_col sift_agg_preagg_quals_exact sift_agg_preagg_quals_patched unwrap_var vq_arm_span vq_interval_verdict vq_merge_spans
 col/f2/agg/preagg_pred.c	loop*2	qual_passes sift_agg_preagg_bind_preds sift_agg_preagg_cell_passes sift_agg_preagg_vqual_implied vq_find_leaf
 col/f2/agg/preagg_pred.c	loop*3	zone_all
 col/f2/agg/preagg_scope.c	loop	sift_agg_preagg_scope_scale_cell
@@ -3190,6 +3192,8 @@ col/f2/agg/preagg_stored.c	allocate loop	sift_agg_preagg_cover
 col/f2/agg/preagg_stored.c	allocate*5 loop*2	fold_derived
 col/f2/agg/preagg_stored.c	loop*2	prior_cd_for_offer
 col/f2/agg/preagg_stored.c	loop*3	stored_plan_preds_ok
+col/f2/agg/preagg_time.c	allocate	sift_agg_preagg_time_bound_qual
+col/f2/agg/preagg_time.c	loop*2	sift_agg_preagg_quals_safe
 col/f2/agg/proj/ctx.c	allocate	ctx_open
 col/f2/agg/proj/ctx.c	allocate loop	serve_source sift_agg_proj_ctx_choose sift_agg_proj_served_gens
 col/f2/agg/proj/ctx.c	loop	base_order_of sift_agg_proj_part_of sift_agg_proj_plan_rest_rows
@@ -3229,8 +3233,9 @@ col/f2/agg/proj/sort_plan.c	loop*2	sort_pack
 col/f2/agg/proj/sort_plan.c	loop*3	sort_query
 col/f2/agg/range_qual.c	allocate	sift_f2_agg_range_test
 col/f2/agg/range_qual.c	allocate*2	bound_test
+col/f2/agg/range_qual.c	allocate*3 loop	sift_f2_agg_time_bound_zones
 col/f2/agg/range_qual.c	callback loop*2	sift_f2_agg_range_prune
-col/f2/agg/range_qual.c	loop	range_column
+col/f2/agg/range_qual.c	loop	range_column time_bound_leaf
 col/f2/agg/range_qual.c	loop*2	sample_admits
 col/f2/agg/read.c	allocate	f2agg_begin f2agg_granule_tids_rows granule_tids
 col/f2/agg/read.c	allocate loop	f2agg_zones

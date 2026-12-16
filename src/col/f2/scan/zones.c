@@ -4,6 +4,7 @@
  */
 #include "postgres.h"
 
+#include "agg/qual/time_bounds.h"
 #include "agg/sip.h"
 #include "core/cmp.h"
 #include "col/f2/scan/int.h"
@@ -77,6 +78,27 @@ static bool
 zone_admits(const ZoneSrc *src, const struct SiftColSchema *schema, const SiftColPrune *z, uint32 g, uint32 nrows, const SiftVariantExcSummary *exc, int nexc,
 			const int16 *phys)
 {
+	if (z->has_safe_guard)
+	{
+		const int	leaf = phys != NULL ? phys[z->safe_col] : z->safe_col;
+		SiftZone	zv;
+
+		if (!read_zone(src, leaf, g, &zv) || sift_f2_exc_has(exc, nexc, g, leaf))
+			return true;
+		if (!(zv.flags & SIFT_ZONE_NONE))
+		{
+			const SiftTimeBound guard = {
+				.vartype = z->safe_type,
+				.may_raise = true,
+				.safe_allow_inf = z->safe_allow_inf,
+				.safe_lo = z->safe_lo,
+				.safe_hi = z->safe_hi
+			};
+
+			if (!sift_zone_has_int_range(&zv) || !sift_agg_time_bound_zone_safe(&guard, zv.min, zv.max))
+				return true;
+		}
+	}
 	if (z->sip != NULL || z->set != NULL)
 	{
 		const int	leaf = phys != NULL ? phys[z->key_col] : z->key_col;
@@ -135,6 +157,8 @@ sift_f2_zone_admits(Relation rel, const struct SiftColSchema *schema, SiftF2Part
 static void
 tree_leaves(const SiftColPrune *z, bool *leaves)
 {
+	if (z->has_safe_guard)
+		leaves[z->safe_col] = true;
 	if (z->sip != NULL || z->set != NULL)
 		leaves[z->key_col] = true;
 	if (z->range_head > 0)
