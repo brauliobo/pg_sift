@@ -18,6 +18,7 @@
 #include "agg/dim_cache.h"
 #include "agg/join/lookup.h"
 #include "agg/star/first_row.h"
+#include "agg/star/intersect.h"
 #include "agg/star/keys.h"
 #include "agg/star/lazy.h"
 #include "agg/star/leaves.h"
@@ -59,6 +60,7 @@ struct SiftAggStarRun
 	SiftStarRadix *radix[SIFT_STAR_MAX_DIMS];
 	bool		dirty[SIFT_STAR_MAX_DIMS];	/* the part or chunk of the pass is not the one the table holds */
 	int			deferred;
+	bool		pair_empty;
 	uint32		passes;
 	uint32		nulls[SIFT_STAR_MAX_DIMS];
 	uint32		key_filters;	/* the columns of the fact table the keys of a dimension filtered in its last scan (sift_agg_star_scan_keys) */
@@ -134,6 +136,7 @@ sift_agg_star_begin(const SiftAggExt *x, PlanState *const *children, CustomScanS
 	r->x = x;
 	r->css = css;
 	r->deferred = -1;
+	r->pair_empty = false;
 	r->first = first;
 	r->qcx = cx;
 	r->cx = sift_mem_allocset_create(cx, "sift agg star dimensions");
@@ -617,6 +620,8 @@ dim_none_empty(const SiftAggStarRun *r)
 	return false;
 }
 
+static void update_pair_empty(SiftAggStarRun *r);
+
 bool
 sift_agg_star_joins_none(const SiftAggStarRun *r)
 {
@@ -626,6 +631,9 @@ sift_agg_star_joins_none(const SiftAggStarRun *r)
 		return true;
 	if (r->x->empty_reads == SAGG_EMPTY_ALL || r->x->probe_empty == SAGG_EMPTY_ALL)
 		return false;
+	if (r->pair_empty && !r->x->quals_first && !r->x->key_raises &&
+		r->x->empty_reads == SAGG_EMPTY_NONE && r->x->probe_empty == SAGG_EMPTY_NONE)
+		return true;
 	/* An outer-first merge can skip the fact scan and still emit the preserved NULL-key rows. */
 	for (int d = 0; d < n; d++)
 		if (((r->x->dim_null_skips_fact >> d) & 1) && !sift_agg_probe_reads_empty(r->x->probe_empty, r->dim[d].nnull) &&
@@ -693,6 +701,7 @@ star_open(SiftAggStarRun *r, uint32 pass, uint32 scans)
 		preserves |= sift_star_preserves_dim(r->x->dim[d].mode);
 	}
 	record_dim_bytes(r);
+	update_pair_empty(r);
 	if (split > 1 && preserves)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("more than one star join dimension exceeded its work_mem budget"),
 						errhint("Increase work_mem or run the statement with sift.enable_agg = off.")));
@@ -734,6 +743,7 @@ sift_agg_star_open_raw(SiftAggStarRun *r)
 		skip_dim(r, d);
 	r->dirty[d] = false;
 	record_dim_bytes(r);
+	update_pair_empty(r);
 	sift_mem_used(&r->mt);
 }
 
@@ -908,31 +918,16 @@ sift_agg_star_map(SiftAggStarRun *r, const char *src)
 		r->chunk_more[d] = r->keyed[d] = r->in_keys[d] = r->dirty[d] = r->any_row[d] = false;
 	}
 	r->passes = 1;
+	update_pair_empty(r);
 }
 
 uint32 sift_agg_star_passes(const SiftAggStarRun *r) { return r->passes; }
 uint32 sift_agg_star_shared(const SiftAggStarRun *r) { return r->nshared; }
 uint32 sift_agg_star_key_filters(const SiftAggStarRun *r) { return r->key_filters; }
 
-uint64
-sift_agg_star_leaf_reads(const SiftAggStarRun *r)
-{
-	uint64		n = 0;
+uint64 sift_agg_star_leaf_reads(const SiftAggStarRun *r) { uint64 n = 0; for (int d = 0; d < r->x->ndims; d++) n += r->leaves[d] != NULL ? sift_agg_dim_leaves_reads(r->leaves[d]) : 0; return n; }
+bool sift_agg_star_cache(const SiftAggStarRun *r, uint32 *hits, uint32 *built) { *hits = r->hits; *built = r->built; return *hits + *built > 0; }
 
-	for (int d = 0; d < r->x->ndims; d++)
-		n += r->leaves[d] != NULL ? sift_agg_dim_leaves_reads(r->leaves[d]) : 0;
-	return n;
-}
-
-bool
-sift_agg_star_cache(const SiftAggStarRun *r, uint32 *hits, uint32 *built)
-{
-	*hits = r->hits;
-	*built = r->built;
-	return *hits + *built > 0;
-}
-
-/* the inner and semi dimensions whose keys filter the fact rows: those ahead of the first RIGHT or FULL one, which marks its rows by the fact rows the others keep, when no qual or key probe of the fact table may raise */
 static bool
 filters_fact(const SiftAggStarRun *r, int d)
 {
@@ -943,36 +938,23 @@ filters_fact(const SiftAggStarRun *r, int d)
 	for (int e = 0; e < d; e++)
 		if (sift_star_preserves_dim(r->x->dim[e].mode))
 			return false;
-	if (sift_star_preserves_dim(mode) &&
-		!(mode == SAGG_J_RIGHT_EQUI && !r->x->unnest && r->x->empty_reads != SAGG_EMPTY_ALL && r->x->on[d] == NIL))
+	if (sift_star_preserves_dim(mode) && !(mode == SAGG_J_RIGHT_EQUI && !r->x->unnest && r->x->empty_reads != SAGG_EMPTY_ALL && r->x->on[d] == NIL))
 		return false;
 	return r->found[d] == NULL && !r->x->quals_first && !r->x->key_raises &&
-		(sift_star_emptied_by_dim(mode) || mode == SAGG_J_RIGHT_EQUI) &&
-		(!r->x->cut_equi_only || !sift_star_period(mode));
+		(sift_star_emptied_by_dim(mode) || mode == SAGG_J_RIGHT_EQUI) && (!r->x->cut_equi_only || !sift_star_period(mode));
 }
 
-static int
-collect_pushes(const SiftAggStarRun *r, SiftAggSrc src, bool fit, int *slot, const SiftAggXDim **xdim, const SiftStarDim **dim, int *key, SiftStarPush *push)
+static SiftStarIntersectIn
+intersect_in(const SiftAggStarRun *r, bool *pushes)
 {
-	int			n = 0;
-
 	for (int d = 0; d < r->x->ndims; d++)
-	{
-		const SiftAggXDim *xd = &r->x->dim[d];
-
-		for (int k = 0; filters_fact(r, d) && k < xd->nkeys; k++)
-			if (xd->fsrc[k] == src && xd->kx[k] == 0 &&
-				(fit ? sift_agg_star_fit_push(xd, &r->dim[d], k, &push[n]) : (push[n] = sift_star_push(&r->dim[d], k)).kind != SSP_NONE))
-			{
-				slot[n] = src == SAGG_SRC_ATTR ? xd->fatt[k] : xd->fslot[k];
-				if (xdim != NULL)
-					xdim[n] = xd;
-				dim[n] = &r->dim[d];
-				key[n++] = k;
-			}
-	}
-	return n;
+		pushes[d] = filters_fact(r, d);
+	return (SiftStarIntersectIn) {.x = r->x,.dim = r->dim,.have = r->have,.pushes = pushes,.found = r->found,.budget = r->budget};
 }
+
+static void update_pair_empty(SiftAggStarRun *r) { bool p[SIFT_STAR_MAX_DIMS]; const SiftStarIntersectIn in = intersect_in(r, p); r->pair_empty = sift_star_intersect_empty(&in); }
+
+static int collect_pushes(const SiftAggStarRun *r, SiftAggSrc src, bool fit, int *slot, const SiftAggXDim **xdim, const SiftStarDim **dim, int *key, SiftStarPush *push) { bool p[SIFT_STAR_MAX_DIMS]; const SiftStarIntersectIn in = intersect_in(r, p); return sift_star_intersect_pushes(&in, src, fit, slot, xdim, dim, key, push); }
 
 int sift_agg_star_attr_pushes(const SiftAggStarRun *r, int *att, const SiftAggXDim **xdim, const SiftStarDim **dim, int *key, SiftStarPush *push) { return collect_pushes(r, SAGG_SRC_ATTR, true, att, xdim, dim, key, push); }
 int sift_agg_star_elem_pushes(const SiftAggStarRun *r, int *elem, const SiftStarDim **dim, int *key, SiftStarPush *push) { return collect_pushes(r, SAGG_SRC_ELEM, false, elem, NULL, dim, key, push); }
@@ -994,6 +976,7 @@ sift_agg_star_close(SiftAggStarRun *r)
 		reset_dim(r, d, 0, true);
 	}
 	r->deferred = -1;
+	r->pair_empty = false;
 	sift_agg_budget_update(r->exec_budget, SIFT_AMEM_DIM, &r->tracked_dim, 0);
 	MemoryContextReset(r->cx);
 	sift_mem_release_os(r->bytes);

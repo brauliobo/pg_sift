@@ -124,20 +124,29 @@ empty_push(SiftStarPush push, bool is_int)
 }
 
 bool
-sift_agg_star_fit_push(const SiftAggXDim *xd, const SiftStarDim *d, int k, SiftStarPush *out)
+sift_agg_star_fit_raw_push(const SiftAggXDim *xd, const SiftStarDim *d, int k, SiftStarPush push, SiftStarPush *out)
 {
 	const Oid	typid = xd->ftype[k];
 	const Oid	ktype = sift_star_period(xd->mode) ? get_range_subtype(xd->ktype[k]) : xd->ktype[k];
 	const bool	is_int = d->shape.kcls[k] == SSC_INT;
-	SiftStarPush push;
 
 	if (!OidIsValid(ktype) || (typid != ktype && !(plain_int_type(typid) && plain_int_type(ktype))) || !pushable_type(d, k, typid))
 		return false;
-	push = sift_star_push(d, k);
 	if (is_int)
 		fit_int_push(d, k, typid, &push);
 	*out = empty_push(push, is_int);
 	return out->kind != SSP_NONE;
+}
+
+bool
+sift_agg_star_fit_push(const SiftAggXDim *xd, const SiftStarDim *d, int k, SiftStarPush *out)
+{
+	const Oid	typid = xd->ftype[k];
+	const Oid	ktype = sift_star_period(xd->mode) ? get_range_subtype(xd->ktype[k]) : xd->ktype[k];
+
+	if (!OidIsValid(ktype) || (typid != ktype && !(plain_int_type(typid) && plain_int_type(ktype))) || !pushable_type(d, k, typid))
+		return false;
+	return sift_agg_star_fit_raw_push(xd, d, k, sift_star_push(d, k), out);
 }
 
 static bool

@@ -15,8 +15,9 @@
 #include "agg/star/star.h"
 
 /*
- * Fits what the keys of column k of table d prove into *out for the fact column of xd; false when the types cannot push.
+ * Fits a raw push (or sift_star_push(d, k)) of column k of table d into *out for the fact column of xd; false when the types cannot push.
  */
+extern bool sift_agg_star_fit_raw_push(const SiftAggXDim *xd, const SiftStarDim *d, int k, SiftStarPush push, SiftStarPush *out);
 extern bool sift_agg_star_fit_push(const SiftAggXDim *xd, const SiftStarDim *d, int k, SiftStarPush *out);
 
 /*
