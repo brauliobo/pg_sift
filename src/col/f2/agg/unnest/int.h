@@ -17,6 +17,7 @@
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
 #include "col/f2/agg/unnest/par.h"
+#include "agg/budget.h"
 #include "agg/filter/pg.h"
 #include "agg/datum.h"
 #include "agg/expr/str.h"
@@ -197,6 +198,8 @@ typedef struct UnRun
 	SiftKeyDict elem_kdict[SIFT_AGG_XSTREAMS][SIFT_AGG_XELEM_COLS];	/* SiftKeyDict wrapper (gen = 0) per stream for SVEC_DICT32 element vectors */
 	MemoryContext mat_cx;		/* generation-scoped dict views and materialized element buffers */
 	uint64		mat_gen;
+	uint64		mat_reserved;
+	SiftAggBudget *budget;
 	UnElemMat	mat[SIFT_AGG_XSTREAMS][SIFT_AGG_XELEM_COLS];
 	struct UnDictMap *dict_map;	/* dictionary-level derivation and LEFT JOIN mapping cache for SAGG_E_EACH* */
 	uint32		parent_match_mask;	/* bit d set: parent_match[d][0..b->n-1] holds pre-probed dim row for parent */

@@ -200,10 +200,30 @@ sift_f2_unnest_materialize_dict(UnRun *u, int s, int c, const SiftF2ElemStream *
 	if (u->mat_gen != es->gcx_gen)
 	{
 		MemoryContextReset(u->mat_cx);
+		sift_agg_budget_release(u->budget, SIFT_AMEM_DECODE, u->mat_reserved);
+		u->mat_reserved = 0;
 		memset(u->mat, 0, sizeof(u->mat));
 		u->mat_gen = es->gcx_gen;
 	}
 	m = &u->mat[s][c];
+	if (m->dict_sv == NULL || m->out == NULL)
+	{
+		const uint64 need = (m->dict_sv == NULL ? (uint64) Max(((const SiftGranuleDict *) v->dict)->n, 1) * sizeof(SiftStrView) : 0) +
+			(m->out == NULL ? Max((Size) es->n_elems * sizeof(SiftStrView), 1) + SIFT_VEC_PAD : 0);
+
+		if (!sift_agg_budget_try_reserve(u->budget, SIFT_AMEM_DECODE, need))
+		{
+			if (u->mat_reserved > 0)
+			{
+				MemoryContextReset(u->mat_cx);
+				sift_agg_budget_release(u->budget, SIFT_AMEM_DECODE, u->mat_reserved);
+				u->mat_reserved = 0;
+				memset(u->mat, 0, sizeof(u->mat));
+			}
+			sift_agg_budget_reserve_force(u->budget, SIFT_AMEM_DECODE, need);
+		}
+		u->mat_reserved += need;
+	}
 	if (m->dict_sv == NULL)
 		m->dict_sv = sift_granule_dict_views(v->dict, u->mat_cx);
 	if (m->out == NULL)
@@ -875,7 +895,11 @@ sift_f2_unnest_close(UnRun *u)
 			sift_agg_recfn_free(u->st[s].rec);
 	sift_un_pair_buf_free(&u->hb);
 	if (u->mat_cx != NULL)
+	{
+		sift_agg_budget_release(u->budget, SIFT_AMEM_DECODE, u->mat_reserved);
+		u->mat_reserved = 0;
 		MemoryContextDelete(u->mat_cx);
+	}
 	MemoryContextDelete(u->bcx);
 	sift_mem_end(&u->rmt);
 }
@@ -898,7 +922,7 @@ sift_f2_unnest_open(UnRun *u, const SiftAggSpec *spec, SiftAggGroup *g, Relation
 {
 	UnLeaves	r;
 
-	*u = (UnRun) {.host = index != NULL ? index : heap,.table = index == NULL,.snap = snap,.star = star};
+	*u = (UnRun) {.host = index != NULL ? index : heap,.table = index == NULL,.snap = snap,.star = star,.budget = sift_agg_group_exec_budget(g)};
 	r = host_leaves(u->host, u->table);
 	unrun_init(u, spec, heap, stats);
 	sift_f2_unnest_setup_cols(u, &r);

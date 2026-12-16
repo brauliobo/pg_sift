@@ -40,7 +40,8 @@ sift_f2_unnest_dict_begin_batch(UnRun *u, const SiftF2ExtBatch *b, SiftVec *ev)
 	dm->dict = es->child_dict[0];
 	dm->codes = (const uint32 *) es->child_data[0];
 	dm->valid0 = es->child_valid[0];
-	udm_use_dict(u, dm, dm->dict);
+	if (!udm_use_dict(u, dm, dm->dict))
+		dm->batch_active = false;
 }
 
 const uint64 *
@@ -67,7 +68,11 @@ sift_f2_unnest_dict_elem_keep(UnRun *u, const SiftF2ExtBatch *b, const SiftVec *
 		SiftVec		dv = {.type = SVEC_STRVIEW,.data = sv,.valid = sv_valid,.len = (uint16) Min(nent, UINT16_MAX),.all_valid = false,.dense = true};
 		MemoryContext old = MemoryContextSwitchTo(dm->gcx);
 
-		udm_use_dict(u, dm, dict);
+		if (!udm_use_dict(u, dm, dict))
+		{
+			MemoryContextSwitchTo(old);
+			return NULL;
+		}
 		dm->dict_keep = MemoryContextAllocZero(dm->gcx, ((nent + 63) / 64 + 1) * sizeof(uint64));
 		MemoryContextSwitchTo(old);
 		for (uint32 c = 0; c < dict->n; c++)

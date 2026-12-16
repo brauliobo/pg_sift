@@ -719,11 +719,14 @@ extern bool sift_agg_spec_renames(const SiftAggSpec *spec);
 
 /* The groups: keys and aggregates folded from batches, then every group once */
 typedef struct SiftAggGroup SiftAggGroup;
+struct SiftAggBudget;
 
 /* desc is the tuple the groups leave as: its attributes are the keys then the aggregates */
 extern SiftAggGroup *sift_agg_group_new(const SiftAggSpec *spec, MemoryContext cx, TupleDesc desc);
 /* The same with the bytes the groups may hold before they spill (sift_agg_group_new: hash memory) */
 extern SiftAggGroup *sift_agg_group_new_within(const SiftAggSpec *spec, MemoryContext cx, TupleDesc desc, uint64 budget);
+extern void sift_agg_group_set_budget(SiftAggGroup *g, struct SiftAggBudget *exec_budget);
+extern struct SiftAggBudget *sift_agg_group_exec_budget(SiftAggGroup *g);
 /* keyvec[i] is key i and argvec[j] the argument of aggregate j (NULL for count(*)); the rows are those of bs */
 extern void sift_agg_group_update(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec);
 /* The derived columns of a batch that go to the groups g (NULL: elsewhere). A column only the aggregates with a FILTER read is computed for the rows their clauses keep */

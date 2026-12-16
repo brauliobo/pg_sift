@@ -914,6 +914,22 @@ sift_agg_explain(ExplainState *es, const SiftAggExplainStats *st, const char *si
 			ExplainPropertyUInteger("Spill Partitions", NULL, st->spill_partitions, es);
 	}
 	xl_end(&l);
+	{
+		static const char *const comp_keys[SIFT_AMEM_COUNT] = {"Groups Peak", "Distinct Peak", "Dimensions Peak", "Decode Peak", "Expr Cache Peak", "Spill Staging Peak"};
+		static const char *const comp_labels[SIFT_AMEM_COUNT] = {"groups", "distinct", "dims", "decode", "expr", "spill"};
+		uint64		any_comp = 0;
+
+		for (int i = 0; i < SIFT_AMEM_COUNT; i++)
+			any_comp |= st->mem_comp_peak[i];
+		if (any_comp > 0 && (es->format != EXPLAIN_FORMAT_TEXT || es->verbose || sift_explain_wanted(es)))
+		{
+			xl_begin(&l, es, "Memory Components");
+			for (int i = 0; i < SIFT_AMEM_COUNT; i++)
+				if (st->mem_comp_peak[i] > 0)
+					xl_bytes(&l, comp_keys[i], comp_labels[i], (int64) st->mem_comp_peak[i], true);
+			xl_end(&l);
+		}
+	}
 	if (sift_explain_wanted(es))
 	{
 		static const char *const cls_names[SIFT_CACHE_CLS_COUNT] = {"Plan", "Pin", "Zone", "Dict"};

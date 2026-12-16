@@ -463,24 +463,24 @@ dist_vec_type(const SiftAggCall *a, bool is_str)
 
 typedef struct MapCellPlan
 {
-	uint32	   *cells;
+	uint32	   *cells, *mult, *ldim_first, *moff, *mrows;
 	uint32		ncells;
-	uint32	   *mult;
-	uint32	   *ldim_first;
-	uint32	   *moff;
-	uint32	   *mrows;
+	uint64		reserved;
 } MapCellPlan;
 
-/* Filter granule cells, scope weights, lookup matches, and month-range matches once, shared across value and distinct consumers. */
 static bool
 build_cell_plan(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran, MapCellPlan *plan)
 {
-	uint32		mcap = 0,
-				mlen = 0;
-	const bool	has_weights = m->spec->scope_weights != NULL;
-	const bool	has_ldim = m->dim_ctx.ldim >= 0;
+	uint32		mcap = 0, mlen = 0;
+	const bool	has_weights = m->spec->scope_weights != NULL, has_ldim = m->dim_ctx.ldim >= 0;
+	const uint64 base_bytes = (uint64) Max(gran->ncells, 1) * sizeof(uint32) * (1 + (uint64) has_weights + (uint64) has_ldim) +
+		(m->use_month_cells ? (uint64) (gran->ncells + 1) * sizeof(uint32) : 0);
 	bool		scalable = true;
 
+	plan->reserved = 0;
+	if (!sift_agg_budget_try_reserve(m->u->budget, SIFT_AMEM_SPILL, base_bytes))
+		return false;
+	plan->reserved = base_bytes;
 	plan->cells = palloc(Max(gran->ncells, 1) * sizeof(uint32));
 	plan->ncells = 0;
 	plan->mult = has_weights ? palloc(Max(gran->ncells, 1) * sizeof(uint32)) : NULL;
@@ -518,7 +518,12 @@ build_cell_plan(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 				continue;
 			if (mlen + cmatch > mcap)
 			{
-				mcap = Max(Max(mcap * 2, mlen + cmatch), 64);
+				const uint32 ncap = Max(Max(mcap * 2, mlen + cmatch), 64);
+
+				if (!sift_agg_budget_try_reserve(m->u->budget, SIFT_AMEM_SPILL, (uint64) (ncap - mcap) * sizeof(uint32)))
+					return false;
+				plan->reserved += (uint64) (ncap - mcap) * sizeof(uint32);
+				mcap = ncap;
 				plan->mrows = plan->mrows != NULL ? repalloc(plan->mrows, mcap * sizeof(uint32)) : palloc(mcap * sizeof(uint32));
 			}
 			plan->moff[plan->ncells] = mlen;
@@ -932,6 +937,7 @@ map_try_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char **miss_r
 					}
 				done = true;
 			}
+			sift_agg_budget_release(m->u->budget, SIFT_AMEM_SPILL, plan.reserved);
 		}
 	}
 	else if (!done && *miss_reason == NULL)

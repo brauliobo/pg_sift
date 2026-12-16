@@ -8,6 +8,7 @@
 
 #include "nodes/execnodes.h"
 
+#include "agg/budget.h"
 #include "agg/engine.h"
 #include "agg/fuse/fuse.h"
 #include "agg/gpu.h"
@@ -37,6 +38,8 @@ typedef struct SiftAggState
 	MemoryContext pcx;			/* SiftAggSpec.part_finish: the groups of the partition part_at, given before the next one is read */
 	int			part_at;
 	SiftAggGroup *group;
+	SiftAggBudget budget;
+	SiftAggBudget *exec_budget;
 	SiftAggScanStats stats;
 	SiftAggGpu	gpu;
 	SiftAggStarRun *star;		/* the dimensions of a star join */

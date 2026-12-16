@@ -18,6 +18,7 @@
 #include "nodes/execnodes.h"
 #include "nodes/pg_list.h"
 
+#include "agg/budget.h"
 #include "core/scan_types.h"
 
 struct SiftAggSpec;
@@ -63,6 +64,7 @@ typedef struct SiftAggFuseCohort
 	uint64		granules_scanned;
 	uint64		granules_pruned;
 	uint64		rows_shared_vetted;
+	SiftAggBudget budget;
 	bool		ran;
 	SiftAggFuseArm *arms[FLEXIBLE_ARRAY_MEMBER];	/* the leader first */
 } SiftAggFuseCohort;

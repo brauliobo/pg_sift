@@ -90,8 +90,13 @@ agg/distinct/fused.c	allocate	table_grow
 agg/distinct/fused.c	allocate*2	sift_fused_create_ex
 agg/distinct/fused.c	loop	empty_slot table_put
 agg/distinct/fused.c	loop*2	rehash
-agg/distinct/fused.c	loop*3	sift_fused_each
+agg/distinct/fused.c	loop*3	sift_fused_drain sift_fused_each
 agg/distinct/fused.c	loop*4	sift_fused_add_batch
+agg/distinct/fused_spill.c	allocate	fs_arena_copy fs_ensure_scratch sift_fused_spill_create
+agg/distinct/fused_spill.c	allocate loop*2	fs_merge_sorted
+agg/distinct/fused_spill.c	allocate*2 loop	fs_sort_run_add
+agg/distinct/fused_spill.c	allocate*2 loop*6	fs_merge_hash
+agg/distinct/fused_spill.c	loop	fs_nparts fs_sort_run_flush sift_fused_spill_finish
 agg/distinct/pg.c	loop	sift_distinct_row_key
 agg/distinct/tiered.c	allocate loop	sift_tiered_create
 agg/distinct/tiered.c	allocate*5	pool_alloc
@@ -134,7 +139,7 @@ agg/exists_rel.c	loop	sift_agg_exists_plain_rel_dim
 agg/exists_rel.c	loop*2	build_rel_dim_query
 agg/explain.c	loop	dimension_names explain_lookup_reads explain_topn key_computed sift_agg_explain_group_keys sift_agg_explain_grouping sift_agg_explain_lookup_joins sift_agg_explain_rows_counted
 agg/explain.c	loop*2	explain_vet sift_agg_explain_topn_groups
-agg/explain.c	loop*3	sift_agg_explain
+agg/explain.c	loop*5	sift_agg_explain
 agg/explain_reads.c	loop	explain_members
 agg/expr/coal.c	loop	coal_unrelabel sift_agg_pgexpr_derive_row
 agg/expr/coal.c	loop*2	coal_put_vec
@@ -275,16 +280,16 @@ agg/group/dist.c	allocate loop*2	group_dist_group_rows
 agg/group/dist.c	allocate*2	gflat_of
 agg/group/dist.c	allocate*2 loop	flat_add
 agg/group/dist.c	allocate*3 loop*2	group_dist_init
-agg/group/dist.c	loop	append_row group_dist_dict_only group_dist_dict_part group_dist_fold_value group_dist_free group_dist_gflat_flush group_dist_key_equal group_dist_recycle
+agg/group/dist.c	loop	append_row group_dist_dict_only group_dist_dict_part group_dist_emit_mask group_dist_fold_value group_dist_free group_dist_gflat_flush group_dist_key_equal group_dist_recycle
 agg/group/dist.c	loop*2	dict_exact dist_state_release group_dist_dict_drain group_dist_dict_load
 agg/group/dist.c	loop*4	group_dist_finish
 agg/group/dist_dict.c	allocate*2	pairs_of
 agg/group/dist_dict.c	loop	group_dist_dict_pairs_free group_dist_dict_rows pairs_seen
-agg/group/dist_tiered.c	allocate*2	ensure_fused_arrays
-agg/group/dist_tiered.c	allocate*3	ensure_tiered_arrays
+agg/group/dist_tiered.c	allocate*3	ensure_fused_arrays ensure_tiered_arrays
 agg/group/dist_tiered.c	allocate*4 loop*4	group_dist_fused_init
 agg/group/dist_tiered.c	loop	fallback_rows_to_dist fused_emit_mask_to_dist fused_finish_cb fused_flush_cb fused_flush_tile fused_multi_plain group_dist_fused_single group_dist_gflat_free group_dist_tiered_rows group_dist_unfuse row_arm_mask
-agg/group/dist_tiered.c	loop*2	fused_multi_group group_dist_flush_set group_dist_fused_group_arms group_dist_tiered_finish group_dist_tiered_free_set group_dist_tiered_live_bytes
+agg/group/dist_tiered.c	loop*2	fused_multi_group group_dist_flush_set group_dist_fused_group_arms group_dist_tiered_live_bytes
+agg/group/dist_tiered.c	loop*3	group_dist_tiered_finish group_dist_tiered_free_set
 agg/group/ext.c	allocate*2	sift_tarena_resize
 agg/group/ext.c	loop	group_ext_plain moment_final
 agg/group/ext.c	loop*2	sift_agg_ext_kind
@@ -336,13 +341,13 @@ agg/group/spill.c	allocate callback loop*2	own_merge
 agg/group/spill.c	allocate*2 loop*4	tx_reset
 agg/group/spill.c	callback	own_begin own_held
 agg/group/spill.c	callback loop*2	own_flush
-agg/group/spill.c	loop	all_keyed arena_full group_group_bytes group_keys_put group_keys_take group_note_peak group_payload group_reset_state group_spill_if_over group_spill_open in_local_tables own_put record_text recycle_sets same_text values_reset
+agg/group/spill.c	loop	all_keyed arena_full group_group_bytes group_keys_put group_keys_take group_payload group_reset_state group_spill_if_over group_spill_open in_local_tables own_put record_text recycle_sets same_text values_reset
 agg/group/spill.c	loop*2	group_slot_of group_spill_own group_spill_sets group_wide_row_bytes release_set_text
 agg/group/spill.c	loop*3	group_slot_keys
 agg/group/spill.c	loop*4	dist_live_bytes
 agg/group/str.c	loop	sstr_batch
 agg/group/str.c	loop*2	batch_hash
-agg/group/summary.c	loop	group_tlht_next sift_agg_group_bytes sift_agg_group_spill_parts sift_agg_group_spill_stats
+agg/group/summary.c	loop	group_note_peak group_tlht_next sift_agg_group_bytes sift_agg_group_spill_parts sift_agg_group_spill_stats
 agg/group/topk.c	allocate	sift_gtopk_put
 agg/group/topk.c	allocate loop*3	spill
 agg/group/topk.c	allocate*2	tie_add
@@ -1036,7 +1041,7 @@ agg/spill.c	allocate	sift_spill_put
 agg/spill.c	allocate read*4	sift_spill_get
 agg/spill.c	allocate*4	sift_spill_create
 agg/spill.c	callback	spill_context
-agg/spill.c	loop	sift_spill_flush sift_spill_nparts sift_spill_total_bytes sift_spill_total_records
+agg/spill.c	loop	sift_spill_flush sift_spill_mem_bytes sift_spill_nparts sift_spill_stage_bytes sift_spill_total_bytes sift_spill_total_records
 agg/spill.c	loop*2	sift_spill_free
 agg/spill.c	write*2	spill_write
 agg/star/cost.c	loop	sift_agg_star_dim_bytes sift_agg_star_pass_cost sift_agg_star_spill_reads
@@ -3414,7 +3419,7 @@ col/f2/agg/unnest/dict_map.c	allocate loop*10	init_fact_need
 col/f2/agg/unnest/dict_map.c	allocate*9 loop*10	sift_f2_unnest_dict_fill_slot
 col/f2/agg/unnest/dict_map.c	allocate*9 loop*3	udm_prepare_granule
 col/f2/agg/unnest/dict_map.c	loop	dict_dim_keys init_dim_mapping sift_f2_unnest_dict_close
-col/f2/agg/unnest/dict_map.c	loop*2	resolve_slot_todo
+col/f2/agg/unnest/dict_map.c	loop*2	resolve_slot_todo udm_granule_bytes
 col/f2/agg/unnest/dict_map.c	loop*3	udm_eval_expr_on_todo
 col/f2/agg/unnest/dict_map.c	loop*4	udm_probe_1key_todo
 col/f2/agg/unnest/dict_map.c	loop*9	elem0_needed_outside_dict
@@ -4188,9 +4193,9 @@ col/f2/derived/dirty_plan.c	loop	check_part_lineage ledger_part_bytes mark_range
 col/f2/derived/dirty_plan.c	loop*2	sift_derived_split_bisect
 col/f2/derived/eval.c	loop	row_datum sift_derived_predicate_pass
 col/f2/derived/explain.h	loop	sift_derived_explain
+col/f2/derived/inspect.c		sift_derived_status
 col/f2/derived/inspect.c	allocate loop	read_base_parts
 col/f2/derived/inspect.c	loop	collect_base_parts sift_derived_inspect_parts sift_derived_ledger_gens
-col/f2/derived/inspect.c		sift_derived_status
 col/f2/derived/inspect.c	loop*2	derived_dirty_summary derived_status_read_cb
 col/f2/derived/inspect.c	loop*5	check_storage
 col/f2/derived/ledger.c	allocate	track_payload_gen

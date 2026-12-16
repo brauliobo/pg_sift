@@ -83,12 +83,15 @@ typedef struct DistGroupCount
 #define DIST_RESET_CAP		4096
 #define DIST_GROUP_FIRST_CAP	512
 
-/* MEM[MEM-AGG-08]: SiftDistinct budget accounting (table, arena, counts, the partition files of the spill set at 8KB a BufFile, and the spill scratch; was without the last two) */
+/* MEM[MEM-AGG-08]: SiftDistinct budget accounting (table, arena, counts, spill BufFiles + staging buffers, cache, and scratch) */
 static uint64
 dist_bytes(const SiftDistinct *d)
 {
+	const uint64 spill = d->spill != NULL ? Max(sift_spill_mem_bytes(d->spill),
+		(uint64) sift_spill_nparts_of(d->spill) * 8192 + (uint64) Min(sift_spill_nparts_of(d->spill), 4U) * 8200) : 0;
+
 	return (uint64) d->cap * sizeof(DistEntry) + d->arena_bytes + (uint64) d->ncount * sizeof(uint64) +
-		(d->spill != NULL ? (uint64) sift_spill_nparts_of(d->spill) * 8192 : 0) + d->scratch_cap;
+		spill + (d->cache != NULL ? SIFT_DIST_CACHE_SLOTS * sizeof(SiftDistCache) : 0) + d->scratch_cap;
 }
 
 static void
@@ -351,13 +354,13 @@ dist_groups_spread(const SiftDistinct *d)
 	return fullest * nparts < 2 * d->nent;
 }
 
-/* The partitions the keys of a set that outgrew its budget go to: their buffers (8 KB each) take at most half the budget, and the more of them, the likelier a partition fits the budget when it is read back */
+/* The partitions the keys of a set that outgrew its budget go to: their BufFiles + staging buffers take at most half the budget */
 static uint32
 dist_nparts(const SiftDistinct *d)
 {
-	uint32		n = SIFT_SPILL_MIN_PARTS;
+	uint32		n = d->budget <= 64 * 1024 ? 2 : 4;
 
-	while (n < SIFT_SPILL_MAX_PARTS && (uint64) n * 2 * 2 * 8192 <= d->budget)
+	while (n < SIFT_SPILL_MAX_PARTS && ((uint64) n * 2 * 8192 + (uint64) Min(n * 2, 4U) * 8200) * 2 <= d->budget)
 		n <<= 1;
 	return n;
 }

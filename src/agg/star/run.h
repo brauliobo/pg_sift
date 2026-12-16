@@ -19,6 +19,7 @@
 
 typedef struct SiftAggStarRun SiftAggStarRun;
 struct CustomScanState;
+struct SiftAggBudget;
 struct SiftAggFirstRow;
 
 typedef enum SiftStarOpen
@@ -94,5 +95,6 @@ extern uint32 sift_agg_star_shared(const SiftAggStarRun *r);
 extern uint32 sift_agg_star_key_filters(const SiftAggStarRun *r);
 /* The tables are freed; the next open reads the plans again */
 extern void sift_agg_star_close(SiftAggStarRun *r);
+extern void sift_agg_star_set_budget(SiftAggStarRun *r, struct SiftAggBudget *exec_budget);
 
 #endif							/* SIFT_AGG_STAR_RUN_H */

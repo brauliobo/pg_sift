@@ -191,6 +191,53 @@ sift_fused_each(SiftFusedDistinct *f, SiftFusedVisitFn fn, void *arg)
 }
 
 void
+sift_fused_drain(SiftFusedDistinct *f, SiftFusedVisitFn fn, void *arg)
+{
+	if (f->scratch != NULL)
+	{
+		pfree(f->scratch);
+		f->scratch = NULL;
+		f->scratch_cap = 0;
+	}
+	if (f->bk == NULL)
+	{
+		for (uint64 i = 0; i < f->cap; i++)
+			if (f->tab[i].gid1 != 0)
+				fn(arg, f->tab[i].gid1 - 1, f->tab[i].val, f->tab[i].mask);
+		if (f->tab != NULL)
+			pfree(f->tab);
+		f->tab = NULL;
+		f->cap = 0;
+		f->count = 0;
+		pfree(f);
+		return;
+	}
+	for (int i = 0; i < DU64G_BUCKETS; i++)
+	{
+		DuBucket   *b = &f->bk[i];
+
+		CHECK_FOR_INTERRUPTS();
+		if (b->n > 1)
+			bucket_ordered(b);
+		for (uint32 k = 0; k < b->n; k++)
+			fn(arg, b->p[k].gid1 - 1, b->p[k].val, b->p[k].mask);
+		if (b->p != NULL)
+		{
+			pfree(b->p);
+			f->bk_bytes = f->bk_bytes > (uint64) b->cap * sizeof(DuPair) ?
+				f->bk_bytes - (uint64) b->cap * sizeof(DuPair) : 0;
+			b->p = NULL;
+		}
+		b->n = 0;
+		b->cap = 0;
+	}
+	pfree(f->bk);
+	f->bk = NULL;
+	f->bk_bytes = 0;
+	pfree(f);
+}
+
+void
 sift_fused_free(SiftFusedDistinct *f)
 {
 	buckets_free(f);

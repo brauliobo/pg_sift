@@ -35,6 +35,8 @@ extern bool sift_fused_add(SiftFusedDistinct *f, uint32 gid, uint64 val, uint64 
 extern uint32 sift_fused_add_batch(SiftFusedDistinct *f, const uint32 *gids, const uint64 *vals, const uint64 *masks, uint32 n);
 /* Visits every distinct (gid, val) once with its full OR'd seen_mask (deduplicates buckets first) */
 extern void sift_fused_each(SiftFusedDistinct *f, SiftFusedVisitFn fn, void *arg);
+/* Incrementally drains buckets/table into fn, freeing each bucket immediately as it drains, then frees f */
+extern void sift_fused_drain(SiftFusedDistinct *f, SiftFusedVisitFn fn, void *arg);
 extern uint64 sift_fused_bytes(const SiftFusedDistinct *f);
 extern void sift_fused_free(SiftFusedDistinct *f);
 

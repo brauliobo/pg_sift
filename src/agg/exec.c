@@ -114,6 +114,7 @@ begin_star(SiftAggState *st, CustomScanState *node, EState *estate, int eflags)
 	if (first != NULL)
 		*first = (SiftAggFirstRow) {.ps = &node->ss.ps,.heap = st->sources[0].heap};
 	st->star = sift_agg_star_begin(st->spec->ext, children, node, first, estate->es_query_cxt);
+	sift_agg_star_set_budget(st->star, st->exec_budget);
 }
 
 /* the relation whose columns the scan reads: the index, or the table */
@@ -202,6 +203,8 @@ agg_begin(CustomScanState *node, EState *estate, int eflags)
 	const Bitmapset *paths;
 
 	st->eflags = eflags;
+	sift_agg_budget_init(&st->budget, sift_hash_budget());
+	st->exec_budget = &st->budget;
 	SIFT_TEST_GATE(sift_test_par_gate && IsParallelWorker(), 10);
 	st->spec = sift_agg_spec_unpack(plan->custom_private, estate->es_param_list_info);
 	st->skip = ExecInitExpr((Expr *) st->spec->skip, &node->ss.ps);
@@ -255,11 +258,15 @@ agg_begin(CustomScanState *node, EState *estate, int eflags)
 
 /* The groups of an arm, to be filled by the pass that serves it */
 static SiftAggScanArm
-arm_groups(SiftAggState *st, EState *estate)
+arm_groups(SiftAggState *st, EState *estate, uint64 arm_budget, SiftAggBudget *shared)
 {
 	if (st->gcx == NULL)
 		st->gcx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg groups");
-	st->group = sift_agg_group_new(st->spec, st->gcx, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor);
+	st->exec_budget = shared;
+	if (st->star != NULL)
+		sift_agg_star_set_budget(st->star, shared);
+	st->group = sift_agg_group_new_within(st->spec, st->gcx, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor, arm_budget);
+	sift_agg_group_set_budget(st->group, shared);
 	st->ran = true;
 	return (SiftAggScanArm) {.spec = st->spec,.group = st->group,.stats = &st->stats};
 }
@@ -309,9 +316,12 @@ run_fused_unnest(SiftAggState *st, SiftAggFuseCohort *c, EState *estate)
 	bool	   *alone = palloc_array(bool, c->narms);
 	Bitmapset  *keep = NULL;
 
+	const uint64 arm_budget = Max(sift_hash_budget() / (uint64) Max(c->narms, 1), (uint64) (32 * 1024));
+
+	sift_agg_budget_init(&c->budget, sift_hash_budget());
 	for (int i = 0; i < c->narms; i++)
 	{
-		arms[i] = arm_groups(c->arms[i]->owner, estate);
+		arms[i] = arm_groups(c->arms[i]->owner, estate, arm_budget, &c->budget);
 		arms[i].star = ((SiftAggState *) c->arms[i]->owner)->star;
 	}
 	src->ops->jsonb->unnest_arms(c, arms, src->heap, src->index, estate->es_snapshot, alone);
@@ -395,11 +405,13 @@ agg_run_fused(SiftAggState *st, SiftAggFuseCohort *c, EState *estate)
 		return;
 	}
 	arms = palloc(c->narms * sizeof(SiftAggScanArm));
+	sift_agg_budget_init(&c->budget, sift_hash_budget());
 	for (int i = 0; i < c->narms; i++)
 	{
 		SiftAggState *owner = c->arms[i]->owner;
+		const uint64 arm_budget = Max(sift_hash_budget() / (uint64) Max(c->narms, 1), (uint64) (32 * 1024));
 
-		arms[i] = arm_groups(owner, estate);
+		arms[i] = arm_groups(owner, estate, arm_budget, &c->budget);
 		arms[i].star = owner->star;
 	}
 	for (int k = 0; k < st->nsources; k++)

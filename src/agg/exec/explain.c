@@ -84,6 +84,13 @@ exec_agg_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 		sift_agg_group_spill_stats(st->group, &ex.spill_count, &ex.spill_bytes);
 		ex.spill_partitions = sift_agg_group_spill_parts(st->group);
 	}
+	if (st->exec_budget != NULL && st->exec_budget->peak_total > 0)
+	{
+		ex.peak_mem_bytes = Max(ex.peak_mem_bytes, st->exec_budget->peak_total);
+		if (st->exec_budget->total > 0 && st->exec_budget->total != UINT64_MAX)
+			ex.budget_mem_bytes = st->exec_budget->total;
+		memcpy(ex.mem_comp_peak, st->exec_budget->comp_peak, sizeof(ex.mem_comp_peak));
+	}
 	sift_agg_explain_groups(st->spec, st->order, ex.spill_count, es);
 	sift_agg_explain_dist_sweep(&st->stats, es);
 	if (st->spec->ext != NULL && st->spec->ext->ndims > 0)

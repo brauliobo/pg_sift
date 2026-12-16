@@ -101,6 +101,22 @@ group_state(AggSet *set, const uint8 *prefix, uint32 plen)
 	return sift_ht_ext(&set->ht, s);
 }
 
+/* The counts of a fused (group, value, mask) record: increments each arm in mask for the group */
+void
+group_dist_emit_mask(SiftAggGroup *g, AggSet *set, const AggFusedGroup *fg, const uint8 *prefix, uint32 plen, uint64 mask)
+{
+	uint8	   *state = set->nk == 0 ? (uint8 *) set->plain : group_state(set, prefix, plen);
+
+	for (uint64 m = mask; m != 0; m &= m - 1)
+	{
+		const int	arm = __builtin_ctzll(m);
+
+		((AggAcc *) (state + g->off[fg->aggs[arm]]))->v0 += 1;
+	}
+	if (set->nk > 0)
+		group_spill_if_over(g);
+}
+
 /* The bytes of a group in a grouped set, added to its accumulator as a piece of the count of aggregate dagg[slot] */
 static void
 dist_emit(void *arg, uint32 slot, const uint8 *prefix, uint32 plen, uint64 count)
@@ -171,7 +187,7 @@ group_dist_key_hash(const uint8 *key)
 	return hash;
 }
 
-static bool
+bool
 group_dist_key_equal(void *arg, const uint8 *a, uint32 alen, const uint8 *b, uint32 blen)
 {
 	const AggSet *set = arg;
@@ -227,19 +243,18 @@ group_dist_key_equal(void *arg, const uint8 *a, uint32 alen, const uint8 *b, uin
 	return true;
 }
 
-/* Dynamic distinct budget for set: reclaims unused capacity from other grouping sets within g->dist_budget */
+/* Dynamic distinct budget for set: reclaims unused capacity from other grouping sets within g->dist_budget and shared exec_budget */
 static uint64
 dist_set_budget(const SiftAggGroup *g, const AggSet *set)
 {
-	if (g->nsets <= 1)
-		return g->dist_budget;
 	const uint64 self = set->dstate.dist != NULL ? sift_distinct_bytes(set->dstate.dist) : 0;
 	const uint64 live = group_dist_live_bytes(g);
 	const uint64 other = live > self ? live - self : 0;
-	const uint64 floor = g->dist_budget / (uint64) g->nsets;
 	const uint64 avail = g->dist_budget > other ? g->dist_budget - other : 0;
+	const uint64 room = sift_agg_budget_room(g->exec_budget, self);
+	const uint64 cap = Min(g->nsets <= 1 ? g->dist_budget : Max(avail, Min(g->dist_budget / (uint64) g->nsets, (uint64) (32 * 1024))), room);
 
-	return Max(avail, Min(floor, (uint64) (32 * 1024)));
+	return Max(cap, (uint64) (32 * 1024));
 }
 
 SiftDistinct *
@@ -587,8 +602,8 @@ put_prefix(SiftDistinctKey *k, const AggRowKey *rk)
 	sift_bytes_put(k, rk->p, rk->len);
 }
 
-static void
-put_slot_prefix(SiftAggGroup *g, AggSet *set, SiftDistinctKey *k, const SiftAggSlot64 *slot)
+void
+group_dist_put_slot_prefix(SiftAggGroup *g, AggSet *set, SiftDistinctKey *k, const SiftAggSlot64 *slot)
 {
 	if (g->gkeys != NULL)
 	{
@@ -619,7 +634,7 @@ put_slot_prefix(SiftAggGroup *g, AggSet *set, SiftDistinctKey *k, const SiftAggS
 void
 group_dist_add_pair(SiftAggGroup *g, AggSet *set, uint32 slot, SiftDistinctKey *k, const SiftAggSlot64 *s, int64 value)
 {
-	put_slot_prefix(g, set, k, s);
+	group_dist_put_slot_prefix(g, set, k, s);
 	sift_dkey_i64(k, value);
 	if (g->dist_put != NULL)
 		g->dist_put(g->dist_arg, (uint32) (set - g->set), slot, k->buf, k->len);
@@ -694,7 +709,7 @@ group_dist_row_to_dist(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argv
 {
 	const SiftAggCall *a = &g->spec->agg[j];
 
-	put_slot_prefix(g, set, &g->dkey, s);
+	group_dist_put_slot_prefix(g, set, &g->dkey, s);
 	append_row(g, a, j, argvec, r);
 	if (g->dist_put != NULL)
 		g->dist_put(g->dist_arg, (uint32) (set - g->set), (uint32) g->dslot[j], g->dkey.buf, g->dkey.len);

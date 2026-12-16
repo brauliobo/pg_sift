@@ -288,6 +288,34 @@ sift_spill_total_bytes(const SiftSpillSet *s)
 	return n;
 }
 
+uint64
+sift_spill_stage_bytes(const SiftSpillSet *s)
+{
+	uint64		bytes = 0;
+
+	if (s == NULL)
+		return 0;
+	for (uint32 i = 0; i < SPILL_STAGE_SLOTS; i++)
+		if (s->stage[i] != NULL)
+			bytes += sizeof(SpillStage);
+	return bytes;
+}
+
+uint64
+sift_spill_mem_bytes(const SiftSpillSet *s)
+{
+	uint64		open_files = 0;
+
+	if (s == NULL)
+		return 0;
+	for (uint32 i = 0; i < s->nparts; i++)
+		if (s->file[i] != NULL)
+			open_files++;
+	return sizeof(SiftSpillSet) +
+		(uint64) s->nparts * (sizeof(BufFile *) + 2 * sizeof(uint64)) +
+		open_files * 8192 + sift_spill_stage_bytes(s);
+}
+
 void
 sift_spill_free(SiftSpillSet *s)
 {

@@ -9,6 +9,7 @@
 #include "executor/executor.h"
 #include "utils/tuplestore.h"
 
+#include "agg/budget.h"
 #include "agg/bytes.h"
 #include "agg/ht/ht.h"
 #include "agg/ht/spill.h"
@@ -20,6 +21,7 @@
 #include "agg/dictseen.h"
 #include "agg/distinct/distinct.h"
 #include "agg/distinct/fused.h"
+#include "agg/distinct/fused_spill.h"
 #include "agg/distinct/tiered.h"
 #include "agg/distinct/u64.h"
 #include "agg/filter/eval.h"
@@ -78,6 +80,7 @@ typedef struct AggDistState
 	struct AggDictPairs **dpairs;	/* a set of keys: the (group, code) pairs of each distinct slot seen in the part dictionary of its epoch (dist_dict.c) */
 	SiftTieredSet **tiered;		/* a set of keys: Tier 1/2 slab/bitset pool per distinct slot (NULL while Tier 0 suffices) */
 	SiftFusedDistinct **fused;	/* fused distinct tables per fused group (0..nfused-1) */
+	SiftFusedSpill **fused_spill;	/* partitioned incremental spill per fused group */
 	bool	   *fused_moved;
 } AggDistState;
 
@@ -179,6 +182,10 @@ struct SiftAggGroup
 	uint64		dist_spill_parts;
 	uint64		peak_bytes;		/* peak group table memory observed before spills / teardown */
 	uint64		budget;
+	SiftAggBudget local_budget;
+	SiftAggBudget *exec_budget;
+	uint64		tracked_group;
+	uint64		tracked_dist;
 	SiftMemTracker mt;			/* the memory of cx, held to the budget the groups spill against (group_mem_begin) */
 	TupleDesc	desc;
 	bool		spilled;
@@ -528,6 +535,9 @@ extern void group_dist_recycle(SiftAggGroup *g);
 extern void group_dist_fold_value(SiftAggGroup *g, uint32 slot, const int64 *key, const struct SiftAggStrIn *str,
 								  uint64 nulls, uint64 value, const uint8 *text, uint32 len, bool is_text);
 extern uint64 group_dist_key_hash(const uint8 *key);
+extern bool group_dist_key_equal(void *arg, const uint8 *a, uint32 alen, const uint8 *b, uint32 blen);
+extern void group_dist_put_slot_prefix(SiftAggGroup *g, AggSet *set, SiftDistinctKey *k, const SiftAggSlot64 *slot);
+extern void group_dist_emit_mask(SiftAggGroup *g, AggSet *set, const AggFusedGroup *fg, const uint8 *prefix, uint32 plen, uint64 mask);
 extern uint64 group_dist_count(SiftAggGroup *g, uint32 k);
 /* Every string the dictionary path holds, as the key bytes of a row of its set (the key is valid for the call), each once; the path is empty afterwards */
 typedef void (*AggDistKeyFn) (void *arg, uint32 set_idx, uint32 slot, const void *key, uint32 len);

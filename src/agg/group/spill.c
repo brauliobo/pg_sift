@@ -30,18 +30,6 @@
 
 #define SET_OF(sh)	((AggSet *) ((char *) (sh) - offsetof(AggSet, shape)))
 
-void
-group_note_peak(SiftAggGroup *g)
-{
-	uint64		cur = group_bulk_bytes(g) + group_dist_bytes(g);
-
-	for (int s = 0; s < g->nsets; s++)
-		if (g->set[s].nk > 0)
-			cur += agg_set_bytes(&g->set[s]) + group_compact_bytes(&g->set[s]);
-	if (cur > g->peak_bytes)
-		g->peak_bytes = cur;
-}
-
 uint64
 group_group_bytes(const SiftAggGroup *g)
 {
@@ -101,15 +89,6 @@ uint64
 group_dist_live_bytes(const SiftAggGroup *g)
 {
 	return dist_live_bytes(g);
-}
-
-void
-group_dist_note_peak(SiftAggGroup *g)
-{
-	const uint64 cur = dist_live_bytes(g);
-
-	if (cur > g->dist_peak_bytes)
-		g->dist_peak_bytes = cur;
 }
 
 uint64
@@ -621,7 +600,10 @@ group_spill_own(SiftAggGroup *g)
 static inline uint64
 spill_avail(const SiftAggGroup *g)
 {
-	return g->budget > g->dist_budget ? g->budget - g->dist_budget : 0;
+	const uint64 local = g->budget > g->dist_budget ? g->budget - g->dist_budget : 0;
+	const uint64 room = sift_agg_budget_room(g->exec_budget, g->tracked_group);
+
+	return Min(local, room);
 }
 
 static inline int
@@ -865,7 +847,7 @@ in_local_tables(const SiftAggGroup *g)
 static bool
 over_budget(const SiftAggGroup *g)
 {
-	return arena_full(g) || group_group_bytes(g) > g->budget - g->dist_budget;
+	return arena_full(g) || group_group_bytes(g) > spill_avail(g);
 }
 
 /* MEM[MEM-AGG-02]: SiftAggGroup spill budget check (group_bytes of allocated memory against budget - dist_budget; a spill retains a work_mem-proportional combining cache minus spill I/O buffers) */

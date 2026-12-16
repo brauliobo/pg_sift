@@ -34,6 +34,8 @@ extern uint64 sift_spill_part_bytes(const SiftSpillSet *s, uint32 part);
 extern void sift_spill_drop(SiftSpillSet *s, uint32 part);
 extern uint64 sift_spill_total_records(const SiftSpillSet *s);
 extern uint64 sift_spill_total_bytes(const SiftSpillSet *s);
+extern uint64 sift_spill_mem_bytes(const SiftSpillSet *s);
+extern uint64 sift_spill_stage_bytes(const SiftSpillSet *s);
 extern void sift_spill_free(SiftSpillSet *s);
 
 /* The partition of a 64-bit hash among nparts (a power of two): its high bits, the low ones index the hash tables */

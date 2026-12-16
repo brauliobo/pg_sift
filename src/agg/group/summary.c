@@ -21,6 +21,52 @@ sift_agg_group_budget(const SiftAggGroup *g)
 }
 
 void
+sift_agg_group_set_budget(SiftAggGroup *g, SiftAggBudget *exec_budget)
+{
+	if (exec_budget == NULL || g->exec_budget == exec_budget)
+		return;
+	sift_agg_budget_update(g->exec_budget, SIFT_AMEM_GROUP, &g->tracked_group, 0);
+	sift_agg_budget_update(g->exec_budget, SIFT_AMEM_DIST, &g->tracked_dist, 0);
+	g->exec_budget = exec_budget;
+	group_note_peak(g);
+}
+
+SiftAggBudget *
+sift_agg_group_exec_budget(SiftAggGroup *g)
+{
+	return g != NULL ? g->exec_budget : NULL;
+}
+
+void
+group_note_peak(SiftAggGroup *g)
+{
+	uint64		grp = group_bulk_bytes(g);
+	const uint64 dist = group_dist_live_bytes(g);
+	uint64		cur;
+
+	for (int s = 0; s < g->nsets; s++)
+		if (g->set[s].nk > 0)
+			grp += agg_set_bytes(&g->set[s]) + group_compact_bytes(&g->set[s]);
+	if (dist > g->dist_peak_bytes)
+		g->dist_peak_bytes = dist;
+	cur = grp + Max(g->dist_peak_bytes, dist);
+	if (cur > g->peak_bytes)
+		g->peak_bytes = cur;
+	sift_agg_budget_update(g->exec_budget, SIFT_AMEM_GROUP, &g->tracked_group, grp);
+	sift_agg_budget_update(g->exec_budget, SIFT_AMEM_DIST, &g->tracked_dist, dist);
+}
+
+void
+group_dist_note_peak(SiftAggGroup *g)
+{
+	const uint64 cur = group_dist_live_bytes(g);
+
+	if (cur > g->dist_peak_bytes)
+		g->dist_peak_bytes = cur;
+	sift_agg_budget_update(g->exec_budget, SIFT_AMEM_DIST, &g->tracked_dist, cur);
+}
+
+void
 sift_agg_group_spill_stats(const SiftAggGroup *g, uint64 *puts, uint64 *bytes)
 {
 	*puts = g->dist_spill_puts;

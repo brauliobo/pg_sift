@@ -332,18 +332,57 @@ sift_f2_unnest_dict_close(UnRun *u)
 			ExecDropSingleTupleTableSlot(dd->dim_kexpr->slot);
 		}
 	}
+	sift_agg_budget_release(u->budget, SIFT_AMEM_EXPR, dm->gcx_reserved);
+	dm->gcx_reserved = 0;
 	MemoryContextDelete(dm->cx);
 	u->dict_map = NULL;
 }
 
-static void
+static uint64
+udm_granule_bytes(const UnRun *u, const UnDictMap *dm, const SiftGranuleDict *dict)
+{
+	const uint32 cap = dict->n + 1;
+	const uint32 words = (cap + 63) / 64 + 1;
+	uint64		need = (uint64) Max(dict->n, 1) * sizeof(SiftStrView) + SIFT_VEC_PAD + cap;
+
+	for (int k = 0; k < u->spec->nderive; k++)
+		if (dm->drv[k].active)
+			need += (uint64) cap * dm->drv[k].width + SIFT_VEC_PAD + (uint64) words * sizeof(uint64);
+	for (uint32 m = dm->dim_mask; m != 0; m &= m - 1)
+	{
+		const UnDictDim *dd = &dm->dims[__builtin_ctz(m)];
+
+		if (dd->dim_kexpr != NULL)
+			need += (uint64) cap * dd->dim_kwidth + SIFT_VEC_PAD + (uint64) words * sizeof(uint64);
+		if (dd->dim_1key)
+			need += (uint64) cap * (sizeof(uint32) + 1);
+		else
+			need += (uint64) UDM_PAIR_HT_CAP * sizeof(UnDictPairSlot);
+	}
+	return need;
+}
+
+static bool
 udm_prepare_granule(UnRun *u, UnDictMap *dm, const SiftGranuleDict *dict)
 {
 	const uint32 cap = dict->n + 1;
 	const uint32 words = (cap + 63) / 64 + 1;
-	MemoryContext old = MemoryContextSwitchTo(dm->gcx);
+	const uint64 need = udm_granule_bytes(u, dm, dict);
+	MemoryContext old;
 
 	MemoryContextReset(dm->gcx);
+	sift_agg_budget_release(u->budget, SIFT_AMEM_EXPR, dm->gcx_reserved);
+	dm->gcx_reserved = 0;
+	if (!sift_agg_budget_try_reserve(u->budget, SIFT_AMEM_EXPR, need))
+	{
+		dm->dict_gen = dm->keep_gen = 0;
+		dm->dict_sv = NULL;
+		dm->seen = NULL;
+		dm->dict_keep = NULL;
+		return false;
+	}
+	dm->gcx_reserved = need;
+	old = MemoryContextSwitchTo(dm->gcx);
 	dm->dict_gen = dict->gcx_gen;
 	dm->keep_gen = 0;
 	dm->dict_keep = NULL;
@@ -378,13 +417,15 @@ udm_prepare_granule(UnRun *u, UnDictMap *dm, const SiftGranuleDict *dict)
 		}
 	}
 	MemoryContextSwitchTo(old);
+	return true;
 }
 
-void
+bool
 udm_use_dict(UnRun *u, UnDictMap *dm, const SiftGranuleDict *dict)
 {
 	if (!sift_dict_cache_valid(dict, dm->dict_gen))
-		udm_prepare_granule(u, dm, dict);
+		return udm_prepare_granule(u, dm, dict);
+	return true;
 }
 
 void
@@ -395,6 +436,8 @@ sift_f2_unnest_dict_reset(UnRun *u)
 	if (dm == NULL)
 		return;
 	MemoryContextReset(dm->gcx);
+	sift_agg_budget_release(u->budget, SIFT_AMEM_EXPR, dm->gcx_reserved);
+	dm->gcx_reserved = 0;
 	dm->dict_gen = dm->keep_gen = 0;
 	dm->batch_active = false;
 	dm->dict = NULL;
@@ -584,7 +627,8 @@ sift_f2_unnest_dict_fill_slot(UnRun *u, const SiftF2ExtBatch *b, UnParSlot *sl, 
 	dict = es->child_dict[0];
 	codes = (const uint32 *) es->child_data[0];
 	valid0 = es->child_valid[0];
-	udm_use_dict(u, dm, dict);
+	if (!udm_use_dict(u, dm, dict))
+		return false;
 	dm->dict = dict;
 	dm->codes = codes;
 	dm->valid0 = valid0;

@@ -13,6 +13,7 @@
 #include "utils/rangetypes.h"
 #include "utils/typcache.h"
 
+#include "agg/budget.h"
 #include "agg/datum.h"
 #include "agg/dim_cache.h"
 #include "agg/join/lookup.h"
@@ -63,7 +64,8 @@ struct SiftAggStarRun
 	uint32		key_filters;	/* the columns of the fact table the keys of a dimension filtered in its last scan (sift_agg_star_scan_keys) */
 	uint32		scans_left;		/* the scans of the fact table the pass still has to read */
 	uint64		budget;			/* total hash_mem/2 budget shared dynamically across dimensions */
-	uint64		bytes;
+	uint64		bytes, tracked_dim;
+	SiftAggBudget *exec_budget;
 	double		unfiltered_fact_rows;
 	MemoryContext qcx;			/* the query: the plans of the dimensions allocate their scans in it */
 	MemoryContext cx;			/* the tables */
@@ -86,13 +88,11 @@ dim_min_hash_bytes(const SiftAggStarRun *r, int d)
 	return sift_star_min_hash_bytes(&sh);
 }
 
-/*
- * Remaining budget for dimension d after accounting for already-resident dims and a 2x 1-row hash reserve per unbuilt dim.
- * While sibling dims remain unbuilt, cap a dense-capable dim to an equal share of the remaining budget so an unknown sparse span cannot starve them.
- */
+/* Remaining budget for dim d after resident dims, 2x 1-row reserve per unbuilt dim, and shared exec_budget. */
 static uint64
 dim_budget(const SiftAggStarRun *r, int d)
 {
+	const uint64 lim = Min(r->budget, sift_agg_budget_room(r->exec_budget, r->tracked_dim));
 	uint64		resident = 0,
 				used = 0,
 				avail;
@@ -110,7 +110,7 @@ dim_budget(const SiftAggStarRun *r, int d)
 			}
 		}
 	used += resident;
-	avail = r->budget > used ? Max(r->budget - used, 4096) : 4096;
+	avail = lim > used ? Max(lim - used, 4096) : 4096;
 	if (unbuilt > 1)
 	{
 		SiftStarShape sh;
@@ -118,7 +118,7 @@ dim_budget(const SiftAggStarRun *r, int d)
 		sift_star_shape_of(r->x, d, 0, &sh);
 		if (sift_star_dense_shape(&sh))
 		{
-			const uint64 share = r->budget > resident ? Max((r->budget - resident) / unbuilt, 4096) : 4096;
+			const uint64 share = lim > resident ? Max((lim - resident) / unbuilt, 4096) : 4096;
 
 			avail = Min(avail, share);
 		}
@@ -654,6 +654,7 @@ record_dim_bytes(SiftAggStarRun *r)
 		if (r->have[d])
 			live += r->dim[d].bytes;
 	r->bytes = Max(r->bytes, live);
+	sift_agg_budget_update(r->exec_budget, SIFT_AMEM_DIM, &r->tracked_dim, live);
 }
 
 static SiftStarOpen
@@ -978,7 +979,7 @@ int sift_agg_star_elem_pushes(const SiftAggStarRun *r, int *elem, const SiftStar
 
 void sift_agg_star_add_key_filters(SiftAggStarRun *r, uint32 columns) { r->key_filters += columns; }
 void sift_agg_star_set_key_filters(SiftAggStarRun *r, uint32 columns) { r->key_filters = columns; }
-
+void sift_agg_star_set_budget(SiftAggStarRun *r, SiftAggBudget *b) { r->exec_budget = b; }
 void
 sift_agg_star_close(SiftAggStarRun *r)
 {
@@ -987,14 +988,13 @@ sift_agg_star_close(SiftAggStarRun *r)
 		if (r->leaves[d] != NULL)
 			sift_agg_dim_leaves_close(r->leaves[d]);
 		free_dim(r, d);
-		r->dc[d] = NULL;
-		r->found[d] = NULL;
-		sift_star_radix_free(r->radix[d]);
-		r->radix[d] = NULL;
+		r->dc[d] = NULL; r->found[d] = NULL;
+		sift_star_radix_free(r->radix[d]); r->radix[d] = NULL;
 		r->nparts[d] = 1;
 		reset_dim(r, d, 0, true);
 	}
 	r->deferred = -1;
+	sift_agg_budget_update(r->exec_budget, SIFT_AMEM_DIM, &r->tracked_dim, 0);
 	MemoryContextReset(r->cx);
 	sift_mem_release_os(r->bytes);
 }

@@ -131,7 +131,9 @@ avail_dist_budget(const SiftAggGroup *g, uint64 self_bytes)
 {
 	const uint64 live = group_dist_live_bytes(g);
 	const uint64 other = live > self_bytes ? live - self_bytes : 0;
-	const uint64 avail = g->dist_budget > other ? g->dist_budget - other : 0;
+	const uint64 local = g->dist_budget > other ? g->dist_budget - other : 0;
+	const uint64 room = sift_agg_budget_room(g->exec_budget, self_bytes);
+	const uint64 avail = Min(local, room);
 
 	return Min(avail, (uint64) sift_limit_or(dist_bucket_bytes, avail));
 }
@@ -163,6 +165,7 @@ ensure_fused_arrays(SiftAggGroup *g, AggSet *set)
 	if (set->dstate.fused == NULL && g->nfused > 0)
 	{
 		set->dstate.fused = MemoryContextAllocZero(g->cx, g->nfused * sizeof(SiftFusedDistinct *));
+		set->dstate.fused_spill = MemoryContextAllocZero(g->cx, g->nfused * sizeof(SiftFusedSpill *));
 		set->dstate.fused_moved = MemoryContextAllocZero(g->cx, g->nfused * sizeof(bool));
 	}
 }
@@ -311,9 +314,40 @@ typedef struct FusedFlushCtx
 	SiftAggGroup *g;
 	AggSet	   *set;
 	const AggFusedGroup *fg;
+	SiftFusedSpill *fs;
 	SiftDistinctKey *k;
 	const SiftAggSlot64 **by_gid;
 } FusedFlushCtx;
+
+static SiftFusedSpill *
+fused_spill_of(SiftAggGroup *g, AggSet *set, int f)
+{
+	ensure_fused_arrays(g, set);
+	if (set->dstate.fused_spill[f] == NULL)
+	{
+		const uint64 budget = avail_dist_budget(g, 0);
+
+		set->dstate.fused_spill[f] = sift_fused_spill_create(g->cx, budget, g->exec_budget,
+															 set->nk > 0 && g->gkeys != NULL ? group_dist_key_hash : NULL,
+															 set->nk > 0 && g->gkeys != NULL ? group_dist_key_equal : NULL,
+															 set);
+	}
+	return set->dstate.fused_spill[f];
+}
+
+static void
+fused_drain_to_spill_cb(void *arg, uint32 gid, uint64 val, uint64 mask)
+{
+	const FusedFlushCtx *c = arg;
+
+	if (c->set->nk == 0)
+		sift_fused_spill_put(c->fs, NULL, 0, val, mask);
+	else
+	{
+		group_dist_put_slot_prefix(c->g, c->set, c->k, c->by_gid[gid]);
+		sift_fused_spill_put(c->fs, c->k->buf, c->k->len, val, mask);
+	}
+}
 
 static void
 fused_flush_cb(void *arg, uint32 gid, uint64 val, uint64 mask)
@@ -329,14 +363,9 @@ fused_flush_cb(void *arg, uint32 gid, uint64 val, uint64 mask)
 
 		if (c->set->nk == 0)
 		{
-			if (c->g->dist_put != NULL)
-			{
-				sift_dkey_reset(c->k);
-				sift_dkey_i64(c->k, (int64) val);
-				c->g->dist_put(c->g->dist_arg, (uint32) (c->set - c->g->set), slot, c->k->buf, c->k->len);
-			}
-			else
-				sift_distinct_add_u64(group_dist_dist_of(c->g, c->set), slot, val);
+			sift_dkey_reset(c->k);
+			sift_dkey_i64(c->k, (int64) val);
+			c->g->dist_put(c->g->dist_arg, (uint32) (c->set - c->g->set), slot, c->k->buf, c->k->len);
 		}
 		else
 			group_dist_add_pair(c->g, c->set, slot, c->k, s, (int64) val);
@@ -350,21 +379,27 @@ fused_flush_to_dist(SiftAggGroup *g, AggSet *set, int f)
 	SiftFusedDistinct *fd = set->dstate.fused[f];
 	const AggFusedGroup *fg = &g->fused_plan[f];
 	SiftDistinctKey k;
-	FusedFlushCtx ctx = {g, set, fg, &k, NULL};
+	FusedFlushCtx ctx = {g, set, fg, NULL, &k, NULL};
 
 	if (fd == NULL)
 		return;
+	group_dist_note_peak(g);
 	sift_dkey_init(&k, g->cx);
 	if (set->nk > 0)
 		ctx.by_gid = group_dist_slots_by_gid(&set->ht);
-	sift_fused_set_budget(fd, sift_fused_bytes(fd));
-	sift_fused_each(fd, fused_flush_cb, &ctx);
+	/* Detach before draining so incremental bucket frees are reflected in live memory. */
+	set->dstate.fused[f] = NULL;
+	if (g->dist_put != NULL)
+		sift_fused_drain(fd, fused_flush_cb, &ctx);
+	else
+	{
+		ctx.fs = fused_spill_of(g, set, f);
+		sift_fused_drain(fd, fused_drain_to_spill_cb, &ctx);
+	}
 	if (ctx.by_gid != NULL)
 		pfree(ctx.by_gid);
 	sift_dkey_free(&k);
 	group_dist_note_peak(g);
-	sift_fused_free(fd);
-	set->dstate.fused[f] = NULL;
 }
 
 static inline uint64
@@ -388,11 +423,24 @@ row_arm_mask(const AggFusedGroup *fg, const uint64 *frows, uint16 r)
 }
 
 static void
-fused_emit_mask_to_dist(SiftAggGroup *g, AggSet *set, const AggFusedGroup *fg, const SiftAggSlot64 *s, uint64 val, uint64 mask)
+fused_emit_mask_to_dist(SiftAggGroup *g, AggSet *set, int f, const AggFusedGroup *fg, const SiftAggSlot64 *s, uint64 val, uint64 mask)
 {
 	SiftDistinctKey *k = &g->dkey;
 	uint64		m = mask;
 
+	if (g->dist_put == NULL)
+	{
+		SiftFusedSpill *fs = fused_spill_of(g, set, f);
+
+		if (set->nk == 0)
+			sift_fused_spill_put(fs, NULL, 0, val, mask);
+		else
+		{
+			group_dist_put_slot_prefix(g, set, k, s);
+			sift_fused_spill_put(fs, k->buf, k->len, val, mask);
+		}
+		return;
+	}
 	while (m != 0)
 	{
 		const int	arm = __builtin_ctzll(m);
@@ -400,14 +448,9 @@ fused_emit_mask_to_dist(SiftAggGroup *g, AggSet *set, const AggFusedGroup *fg, c
 
 		if (set->nk == 0)
 		{
-			if (g->dist_put != NULL)
-			{
-				sift_dkey_reset(k);
-				sift_dkey_i64(k, (int64) val);
-				g->dist_put(g->dist_arg, (uint32) (set - g->set), slot, k->buf, k->len);
-			}
-			else
-				sift_distinct_add_u64(group_dist_dist_of(g, set), slot, val);
+			sift_dkey_reset(k);
+			sift_dkey_i64(k, (int64) val);
+			g->dist_put(g->dist_arg, (uint32) (set - g->set), slot, k->buf, k->len);
 		}
 		else
 			group_dist_add_pair(g, set, slot, k, s, (int64) val);
@@ -452,7 +495,7 @@ fused_flush_tile(SiftAggGroup *g, AggSet *set, int f, const FusedTile *t)
 		set->dstate.fused_moved[f] = true;
 	}
 	for (uint32 i = done; i < t->m; i++)
-		fused_emit_mask_to_dist(g, set, fg, set->nk > 0 ? g->slots[t->sidx[i]] : NULL, t->vals[i], t->masks[i]);
+		fused_emit_mask_to_dist(g, set, f, fg, set->nk > 0 ? g->slots[t->sidx[i]] : NULL, t->vals[i], t->masks[i]);
 	return false;
 }
 
@@ -496,7 +539,7 @@ group_dist_fused_group_arms(SiftAggGroup *g, AggSet *set, int f, const SiftVec *
 		}
 		if (fused_moved(set, f))
 		{
-			fused_emit_mask_to_dist(g, set, fg, g->slots[k], (uint64) sift_vec_int(v, r), mask);
+			fused_emit_mask_to_dist(g, set, f, fg, g->slots[k], (uint64) sift_vec_int(v, r), mask);
 			continue;
 		}
 		fused_tile_push(g, set, f, &t, g->slots[k]->ext_idx, (uint64) sift_vec_int(v, r), mask, k);
@@ -523,7 +566,7 @@ group_dist_fused_plain_arms(SiftAggGroup *g, AggSet *set, int f, const SiftVec *
 			continue;
 		if (fused_moved(set, f))
 		{
-			fused_emit_mask_to_dist(g, set, fg, NULL, (uint64) sift_vec_int(v, (uint16) r), mask);
+			fused_emit_mask_to_dist(g, set, f, fg, NULL, (uint64) sift_vec_int(v, (uint16) r), mask);
 			continue;
 		}
 		fused_tile_push(g, set, f, &t, 0, (uint64) sift_vec_int(v, (uint16) r), mask, (uint16) r);
@@ -560,7 +603,7 @@ fused_multi_group(SiftAggGroup *g, AggSet *set, int f, SiftVec *const *argvec, u
 		if (mask == 0)
 			continue;
 		if (fused_moved(set, f))
-			fused_emit_mask_to_dist(g, set, fg, g->slots[k], val, mask);
+			fused_emit_mask_to_dist(g, set, f, fg, g->slots[k], val, mask);
 		else
 			fused_tile_push(g, set, f, &t, g->slots[k]->ext_idx, val, mask, k);
 	}
@@ -596,7 +639,7 @@ fused_multi_plain(SiftAggGroup *g, AggSet *set, int f, const SiftBatchSel *bs, S
 		if (mask == 0)
 			continue;
 		if (fused_moved(set, f))
-			fused_emit_mask_to_dist(g, set, fg, NULL, val, mask);
+			fused_emit_mask_to_dist(g, set, f, fg, NULL, val, mask);
 		else
 			fused_tile_push(g, set, f, &t, 0, val, mask, (uint16) r);
 	}
@@ -651,7 +694,7 @@ group_dist_fused_single(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *arg
 			continue;
 		if (fused_moved(set, f))
 		{
-			group_dist_row_to_dist(g, set, j, argvec, r, g->slots[k]);
+			fused_emit_mask_to_dist(g, set, f, &g->fused_plan[f], g->slots[k], (uint64) sift_vec_int(v, r), arm_bit);
 			continue;
 		}
 		fused_tile_push(g, set, f, &t, g->slots[k]->ext_idx, (uint64) sift_vec_int(v, r), arm_bit, k);
@@ -741,6 +784,14 @@ group_dist_gflat_emit(SiftAggGroup *g, AggSet *set, int k, const SiftAggSlot64 *
 	set->dstate.gflat[k] = NULL;
 }
 
+static void
+fused_spill_emit_cb(void *arg, const uint8 *prefix, uint32 plen, uint64 mask)
+{
+	const FusedFinishCtx *c = arg;
+
+	group_dist_emit_mask(c->g, c->set, c->fg, prefix, plen, mask);
+}
+
 void
 group_dist_tiered_finish(SiftAggGroup *g, AggSet *set)
 {
@@ -791,17 +842,29 @@ group_dist_tiered_finish(SiftAggGroup *g, AggSet *set)
 		sift_fused_free(set->dstate.fused[f]);
 		set->dstate.fused[f] = NULL;
 	}
+	for (int f = 0; set->dstate.fused_spill != NULL && f < g->nfused; f++)
+	{
+		FusedFinishCtx ctx = {g, set, &g->fused_plan[f], NULL};
+		SiftFusedSpill *fs = set->dstate.fused_spill[f];
+
+		if (fs == NULL)
+			continue;
+		sift_fused_spill_finish(fs, avail_dist_budget(g, 0), fused_spill_emit_cb, &ctx);
+		sift_fused_spill_stats(fs, &g->dist_spill_puts, &g->dist_spill_bytes, &g->dist_spill_parts, &g->dist_peak_bytes);
+		sift_fused_spill_free(fs);
+		set->dstate.fused_spill[f] = NULL;
+	}
 	if (by_gid != NULL)
 		pfree(by_gid);
 }
 
-/* The fused arm k of a set of no keys has its count in its accumulator (fused_finish_cb), not in the set of pairs */
+/* The fused arm k of a set of no keys has its count in its accumulator (fused_finish_cb or fused_spill_emit_cb), not in SiftDistinct */
 bool
 group_dist_fused_counted(const SiftAggGroup *g, const AggSet *set, int k)
 {
 	const int	f = g->dfused[k];
 
-	return f >= 0 && !fused_moved(set, f);
+	return f >= 0 && (g->dist_put == NULL || !fused_moved(set, f));
 }
 
 void
@@ -816,11 +879,17 @@ group_dist_tiered_free_set(AggSet *set)
 	for (int f = 0; set->dstate.fused != NULL && f < set->owner->nfused; f++)
 		if (set->dstate.fused[f] != NULL)
 			sift_fused_free(set->dstate.fused[f]);
+	for (int f = 0; set->dstate.fused_spill != NULL && f < set->owner->nfused; f++)
+		if (set->dstate.fused_spill[f] != NULL)
+			sift_fused_spill_free(set->dstate.fused_spill[f]);
 	if (set->dstate.fused != NULL)
 		pfree(set->dstate.fused);
+	if (set->dstate.fused_spill != NULL)
+		pfree(set->dstate.fused_spill);
 	if (set->dstate.fused_moved != NULL)
 		pfree(set->dstate.fused_moved);
 	set->dstate.fused = NULL;
+	set->dstate.fused_spill = NULL;
 	set->dstate.fused_moved = NULL;
 }
 

@@ -770,6 +770,8 @@ sift_agg_group_new_within(const SiftAggSpec *spec, MemoryContext cx, TupleDesc d
 	g->cx = cx;
 	g->desc = desc;
 	g->budget = budget;
+	sift_agg_budget_init(&g->local_budget, budget);
+	g->exec_budget = &g->local_budget;
 	g->tx.cx = cx;
 	g->dist_off = SIFT_HT_NO_EXT;
 	group_dist_init(g);
@@ -989,5 +991,7 @@ sift_agg_group_free(SiftAggGroup *g)
 		MemoryContextDelete(g->tx.chunks);
 	if (g->gkeys != NULL)
 		sift_agg_genkeys_free(g->gkeys);
+	sift_agg_budget_update(g->exec_budget, SIFT_AMEM_GROUP, &g->tracked_group, 0);
+	sift_agg_budget_update(g->exec_budget, SIFT_AMEM_DIST, &g->tracked_dist, 0);
 	sift_mem_end(&g->mt);
 }

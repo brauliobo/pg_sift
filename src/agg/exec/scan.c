@@ -267,6 +267,7 @@ exec_agg_scan(SiftAggState *st, Snapshot snap)
 		st->pcx = sift_mem_allocset_create(st->gcx, "sift agg partition groups");
 	if (st->group == NULL)
 		st->group = sift_agg_group_new(spec, spec->part_finish ? st->pcx : st->gcx, desc);
+	sift_agg_group_set_budget(st->group, st->exec_budget);
 	if (spec->ext != NULL)
 		agg_scan_ext(st, snap, pass0, spec != st->spec);
 	else if (spec->part_finish || st->gpu.nskip > 0 || st->gpu.cpu_rows != NULL || !sift_agg_dist_sweep(&st->group, st->gcx, spec, st->sources, st->nsources, snap, &st->stats, desc))
@@ -287,6 +288,7 @@ exec_next_part(SiftAggState *st)
 	sift_agg_group_free(st->group);
 	MemoryContextReset(st->pcx);
 	st->group = sift_agg_group_new(st->spec, st->pcx, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor);
+	sift_agg_group_set_budget(st->group, st->exec_budget);
 	agg_scan_source(st, &st->sources[st->part_at], st->css.ss.ps.state->es_snapshot, false);
 	sift_agg_group_finish(st->group);
 	MemoryContextSwitchTo(old);
