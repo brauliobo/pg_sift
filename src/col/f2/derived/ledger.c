@@ -520,6 +520,7 @@ sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const
 
 		const bool	has_lookup_refs = ledger_has_flag(ledger, SIFT_DERIVED_LOOKUP_REFS);
 		const bool	has_slices = ledger_has_flag(ledger, SIFT_DERIVED_PAYLOAD_SLICE);
+		const bool	has_diag = v3 && ledger->has_diag && sift_format_write_ceiling >= SIFT_F2_FMT_2_4;
 
 		diff = retirement_diff(ledger, previous);
 		BlockNumber blk = directory ?
@@ -534,7 +535,8 @@ sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const
 
 		meta->common.compat_flags &= ~(SIFT_F21_PREAGG_GRANULE_DIR | SIFT_F23_DERIVED_DIR_V3 |
 									   SIFT_F21_PREAGG_GRANULE_RANGES | SIFT_F21_LOOKUP_REFS |
-									   SIFT_F24_DERIVED_PAYLOAD_SLICES | SIFT_F24_CONTRIB_TREE);
+									   SIFT_F24_DERIVED_PAYLOAD_SLICES | SIFT_F24_CONTRIB_TREE |
+									   SIFT_F24_DERIVED_DIAGNOSTICS);
 		if (v3)
 		{
 			meta->common.compat_flags |= SIFT_F23_DERIVED_DIR_V3;
@@ -542,6 +544,8 @@ sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const
 				meta->common.format_minor = SIFT_F2_FMT_2_3;
 			if (ledger->corr_ack_seq != 0 || ledger->next_slice_id != 0)
 				meta->common.compat_flags |= SIFT_F24_LOGICAL_LINEAGE, meta->common.format_minor = Max(meta->common.format_minor, SIFT_F2_FMT_2_4);
+			if (has_diag)
+				meta->common.compat_flags |= SIFT_F24_DERIVED_DIAGNOSTICS, meta->common.format_minor = Max(meta->common.format_minor, SIFT_F2_FMT_2_4);
 		}
 		else if (directory)
 			meta->common.compat_flags |= SIFT_F21_PREAGG_GRANULE_DIR;

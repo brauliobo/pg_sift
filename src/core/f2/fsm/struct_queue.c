@@ -193,7 +193,8 @@ append_entries(Page page, const SiftExtent *ext, int n, uint64 fence)
 	uint32 head = sift_fsm_struct_head(p);
 
 	Assert(p->nentries + n <= SIFT_FSM_PAGE_CAP);
-	if (structural && head > 0 && head + p->nentries + n > SIFT_FSM_PAGE_CAP)
+	if (structural && head > 0 &&
+		(head + p->nentries + n > SIFT_FSM_PAGE_CAP || sift_format_write_ceiling < SIFT_F2_FMT_2_4))
 	{
 		if (p->nentries > 0)
 		{
@@ -410,11 +411,23 @@ reclaim_entries(FsmCtx *c, SiftXlog *x, Page root, const SiftFsmPageData *p, uin
 }
 
 static bool
-prepare_replay_fence(FsmCtx *c, SiftXlog *x)
+prepare_replay_fence(FsmCtx *c, SiftXlog *x, bool set_head_cap)
 {
-	Page root;
+	Page		p0 = sift_xlog_register(x, c->buf0, 0);
+	Page		root;
 
-	(void) sift_xlog_register(x, c->buf0, 0);
+	if (set_head_cap)
+	{
+		SiftColMetaPageData *m = SIFT_COL_META(p0);
+
+		if (m->common.format_minor < SIFT_F2_FMT_2_4)
+			m->common.format_minor = SIFT_F2_FMT_2_4;
+		m->common.compat_flags |= SIFT_F24_FSM_STRUCT_HEAD;
+		sift_meta_seal(p0, m->common.struct_size);
+		sift_fsm_xlog_done(c, x);
+		sift_meta_memo_inval(c->rel);
+		return true;
+	}
 	root = sift_fsm_xlog_root(c->rel, x);
 	if (!sift_fsm_root_has_struct(root) || FSMSTRUCT(root)->blocks == 0 || SLABS(root)->nslabs <= SIFT_FSM_ROOT_SLABS)
 	{
@@ -450,16 +463,19 @@ record_replay_fence(Page root, const SiftFsmPageData *p, XLogRecPtr root_lsn, XL
 }
 
 static uint32
-reclaim_head(FsmCtx *c, SiftXlog *x, uint32 limit, uint64 oldest, XLogRecPtr replayed, XLogRecPtr *root_lsn, bool drain)
+reclaim_head(FsmCtx *c, SiftXlog *x, uint32 limit, uint64 oldest, XLogRecPtr replayed, XLogRecPtr *root_lsn, bool drain, bool *need_cap)
 {
 	Relation rel = c->rel;
 	Page root = sift_fsm_xlog_root(rel, x);
 	SiftFsmStructQueue *q = FSMSTRUCT(root);
+	const bool allow_head = sift_format_write_ceiling >= SIFT_F2_FMT_2_4 &&
+		(SIFT_COL_META(BufferGetPage(c->buf0))->common.compat_flags & SIFT_F24_FSM_STRUCT_HEAD) != 0;
 	BlockNumber head;
 	Page page;
 	SiftFsmPageData *p;
 	uint64 through = oldest - 1;
 	uint32 n;
+	uint32 old_head;
 	bool unlink;
 	bool fenced = false;
 
@@ -485,6 +501,12 @@ reclaim_head(FsmCtx *c, SiftXlog *x, uint32 limit, uint64 oldest, XLogRecPtr rep
 			sift_struct_epoch_stats.replay_blocked++;
 	}
 	n = reclaim_entries(c, x, root, p, limit, through);
+	if (n > 0 && p->nentries > n && !allow_head && sift_format_write_ceiling >= SIFT_F2_FMT_2_4)
+	{
+		sift_fsm_xlog_abort_own(c, x);
+		*need_cap = true;
+		return 0;
+	}
 	unlink = n < limit && n == p->nentries && (drain || q->tail != head) && sift_fsm_slab_can_put(rel, root, x, head);
 	if (n == 0 && !unlink && !fenced)
 	{
@@ -498,13 +520,21 @@ reclaim_head(FsmCtx *c, SiftXlog *x, uint32 limit, uint64 oldest, XLogRecPtr rep
 			q->tail = InvalidBlockNumber;
 		sift_fsm_slab_put(rel, x, root, head);
 	}
+	old_head = sift_fsm_struct_head(p);
 	if (n > 0)
-		sift_fsm_struct_reuse_log(rel, p->ext + sift_fsm_struct_head(p), n);
+		sift_fsm_struct_reuse_log(rel, p->ext + old_head, n);
 	p->nentries -= n;
 	if (p->nentries == 0)
 		p->pad = 0;
-	else
+	else if (allow_head)
 		p->pad += n;
+	else if (old_head > 0 || n > 0)
+	{
+		char	   *base = (char *) p + offsetof(SiftFsmPageData, ext);
+
+		memmove(base, base + (old_head + n) * sizeof(SiftFsmExtent), p->nentries * sizeof(SiftFsmExtent));
+		p->pad = 0;
+	}
 	q->blocks -= n;
 	q->extents -= n;
 	sift_fsm_list_seal(page);
@@ -537,19 +567,27 @@ sift_fsm_reclaim_struct_batch(FsmCtx *c, uint32 max_pages)
 		if (replayed != PG_UINT64_MAX && SIFT_FSM_ROOT_SLABS < SIFT_FSM_ROOT_SLABS_V3)
 		{
 			*x = sift_xlog_start(rel);
-			if (!prepare_replay_fence(c, x))
+			if (!prepare_replay_fence(c, x, false))
 			{
 				sift_fsm_claim_slab(c);
 				*x = sift_xlog_start(rel);
-				SIFT_INVARIANT(prepare_replay_fence(c, x), "claiming a slab makes room for the structural replay fence");
+				SIFT_INVARIANT(prepare_replay_fence(c, x, false), "claiming a slab makes room for the structural replay fence");
 			}
 		}
 		while (freed < max_pages)
 		{
-			uint32 n;
+			bool		need_cap = false;
+			uint32		n;
 
 			*x = sift_xlog_start(rel);
-			n = reclaim_head(c, x, (uint32) (max_pages - freed), floor, replayed, &root_lsn, max_pages == PG_UINT32_MAX);
+			n = reclaim_head(c, x, (uint32) (max_pages - freed), floor, replayed, &root_lsn,
+							 max_pages == PG_UINT32_MAX, &need_cap);
+			if (need_cap)
+			{
+				*x = sift_xlog_start(rel);
+				(void) prepare_replay_fence(c, x, true);
+				continue;
+			}
 			if (n == 0)
 				break;
 			freed += n;

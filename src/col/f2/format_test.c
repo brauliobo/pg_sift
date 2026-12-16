@@ -16,6 +16,7 @@ PG_FUNCTION_INFO_V1(sift_test_f2_part_versions);
 PG_FUNCTION_INFO_V1(sift_test_f23_section_known);
 PG_FUNCTION_INFO_V1(sift_test_f23_part_meta);
 PG_FUNCTION_INFO_V1(sift_test_f2_set_meta_flags);
+PG_FUNCTION_INFO_V1(sift_test_f2_clear_meta_flags);
 PG_FUNCTION_INFO_V1(sift_test_source_pages);
 
 Datum
@@ -190,23 +191,39 @@ sift_test_f23_part_meta(PG_FUNCTION_ARGS)
 	return (Datum) 0;
 }
 
-/* (rel, compat_or, ro_compat_or): directly ORs capability bits into block 0 metapage for negative compat testing */
-Datum
-sift_test_f2_set_meta_flags(PG_FUNCTION_ARGS)
+static void
+meta_flags_edit(Relation rel, uint64 compat_or, uint64 compat_clear, uint64 ro_or, uint64 ro_clear)
 {
-	Relation	rel = f2t_open_index(fcinfo, ShareUpdateExclusiveLock);
-	const uint64 compat_or = (uint64) PG_GETARG_INT64(1);
-	const uint64 ro_compat_or = (uint64) PG_GETARG_INT64(2);
 	Buffer		buf = sift_col_meta_lock(rel, BUFFER_LOCK_EXCLUSIVE);
 	SiftXlog	x = sift_xlog_start(rel);
 	Page		page = sift_xlog_register(&x, buf, 0);
 	SiftMetaCommon *hdr = (SiftMetaCommon *) SiftPageGetData(page);
 
-	hdr->compat_flags |= compat_or;
-	hdr->ro_compat_flags |= ro_compat_or;
+	hdr->compat_flags = (hdr->compat_flags | compat_or) & ~compat_clear;
+	hdr->ro_compat_flags = (hdr->ro_compat_flags | ro_or) & ~ro_clear;
 	sift_meta_seal(page, hdr->struct_size);
 	sift_xlog_done(&x);
 	sift_meta_memo_inval(rel);
+}
+
+/* (rel, compat_or, ro_compat_or): directly ORs capability bits into block 0 metapage for negative compat testing */
+Datum
+sift_test_f2_set_meta_flags(PG_FUNCTION_ARGS)
+{
+	Relation	rel = f2t_open_index(fcinfo, ShareUpdateExclusiveLock);
+
+	meta_flags_edit(rel, (uint64) PG_GETARG_INT64(1), 0, (uint64) PG_GETARG_INT64(2), 0);
+	relation_close(rel, ShareUpdateExclusiveLock);
+	PG_RETURN_VOID();
+}
+
+/* (rel, compat_clear, ro_compat_clear): directly clears capability bits in block 0 metapage to simulate unmarked HEAD relations */
+Datum
+sift_test_f2_clear_meta_flags(PG_FUNCTION_ARGS)
+{
+	Relation	rel = f2t_open_index(fcinfo, ShareUpdateExclusiveLock);
+
+	meta_flags_edit(rel, 0, (uint64) PG_GETARG_INT64(1), 0, (uint64) PG_GETARG_INT64(2));
 	relation_close(rel, ShareUpdateExclusiveLock);
 	PG_RETURN_VOID();
 }

@@ -195,7 +195,7 @@ typedef struct SiftFsmPageData
 	uint32		crc32c;
 	uint32		nentries;
 	BlockNumber next_blk;
-	uint32		pad;
+	uint32		pad;			/* SIFT_FSM_CLASS_STRUCT_Q: logical head offset (nonzero gated on SIFT_F24_FSM_STRUCT_HEAD) */
 	SiftFsmExtent ext[FLEXIBLE_ARRAY_MEMBER];
 } SiftFsmPageData;
 
