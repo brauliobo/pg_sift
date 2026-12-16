@@ -224,6 +224,9 @@ struct SiftAggMapPreagg
 	uint64		part_gen;
 	bool		part_bound;
 	bool		part_exc_loaded;
+	const SiftZone *ldim_zones;
+	int			ldim_zones_leaf;
+	bool		ldim_zones_loaded;
 	bool		bound;
 	bool		emb_checked;
 	bool		emb_unusable;

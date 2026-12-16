@@ -563,21 +563,42 @@ sift_agg_map_budget_dominated(const SiftAggMapPreagg *m, const SiftPreaggStored 
 	return true;
 }
 
+#define MAP_LDIM_ZONES_MAX_BYTES	(64u * 1024u)
+
 static bool
-offer_inline_int_zone(const SiftF2GranOffer *o, int phys, SiftZone *out)
+offer_ldim_int_zone(SiftAggMapPreagg *m, const SiftF2GranOffer *o, int phys, SiftZone *out)
 {
 	const SiftSecDirEntry *zs;
 	uint64		off;
 
-	if (o == NULL || o->part == NULL || o->gd == NULL || phys < 0)
+	if (o == NULL || o->part == NULL || o->gd == NULL || phys < 0 || o->g >= o->part->hdr.ngranules)
 		return false;
+	if (m->ldim_zones_loaded && m->ldim_zones_leaf == phys)
+	{
+		if (m->ldim_zones == NULL)
+			return false;
+		*out = m->ldim_zones[o->g];
+		return sift_zone_has_int_range(out);
+	}
 	zs = sift_part_section(o->part, SEC_ZONES);
-	if (zs == NULL || (zs->flags & SIFT_SEC_FLAG_INLINE) == 0)
+	if (zs == NULL)
 		return false;
-	off = ((uint64) phys * o->part->hdr.ngranules + o->g) * sizeof(SiftZone);
-	if (off + sizeof(SiftZone) > zs->len)
+	if ((zs->flags & SIFT_SEC_FLAG_INLINE) != 0)
+	{
+		off = ((uint64) phys * o->part->hdr.ngranules + o->g) * sizeof(SiftZone);
+		if (off + sizeof(SiftZone) > zs->len)
+			return false;
+		sift_part_read_section_bytes(o->rel, o->part, zs, off, sizeof(SiftZone), out);
+		return sift_zone_has_int_range(out);
+	}
+	if ((uint64) o->part->hdr.ngranules * sizeof(SiftZone) > MAP_LDIM_ZONES_MAX_BYTES)
 		return false;
-	sift_part_read_section_bytes(o->rel, o->part, zs, off, sizeof(SiftZone), out);
+	m->ldim_zones = sift_agg_preagg_read_zones(o, m->pcx, phys);
+	m->ldim_zones_leaf = phys;
+	m->ldim_zones_loaded = true;
+	if (m->ldim_zones == NULL)
+		return false;
+	*out = m->ldim_zones[o->g];
 	return sift_zone_has_int_range(out);
 }
 
@@ -680,7 +701,7 @@ sift_agg_map_preopen_budget_rejects(SiftAggMapPreagg *m, const SiftF2GranOffer *
 				SiftZone	z;
 
 				bmask |= (uint16) (1u << ld);
-				if (m->dim_ctx.ldim_has_bounds && offer_inline_int_zone(o, lphys, &z) &&
+				if (m->dim_ctx.ldim_has_bounds && offer_ldim_int_zone(m, o, lphys, &z) &&
 					z.nnull == 0 && z.min >= m->dim_ctx.ldim_min && z.max <= m->dim_ctx.ldim_max)
 					zall |= (uint16) (1u << ld);
 			}
@@ -858,6 +879,9 @@ sift_agg_map_bind_part(SiftAggMapPreagg *m, const SiftF2GranOffer *o)
 	m->match_cap = 0;
 	m->part_bound = true;
 	m->part_exc_loaded = false;
+	m->ldim_zones = NULL;
+	m->ldim_zones_leaf = -1;
+	m->ldim_zones_loaded = false;
 	m->bound = false;
 	m->part_rejected_mask = 0;
 	m->part_no_cube = false;
