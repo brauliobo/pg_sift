@@ -6,7 +6,6 @@
 #include "col/f2/agg/preagg_cost_hdr.h"
 #include "col/f2/agg/preagg_lattice.h"
 #include "col/f2/derived/ledger_dir.h"
-#include "col/f2/preagg/v2_soa.h"
 #include "core/horizon.h"
 
 #define DERIVED_HDR_CACHE_SIZE	64
@@ -46,53 +45,6 @@ static DerivedHdrCacheEntry hdr_entries[DERIVED_HDR_CACHE_SIZE];
 static DerivedHdrQueue hdr_cold = {-1, -1};
 static DerivedHdrQueue hdr_hot = {-1, -1};
 static int	hdr_nused;
-
-static double
-hdr_sample_soa_cube_cells(Relation index, const SiftPreaggPart *pp, int k, double fallback)
-{
-	const SiftPreaggCubeDesc *cd = &pp->cube[k];
-	const SiftSecDirEntry *sec = sift_part_section(pp->part, pp->sec_tag);
-	const uint32 ng = pp->hdr.ngranules;
-	const uint32 nsample = Min(ng, 4u);
-	uint64		total_cells = 0;
-	uint32		sampled = 0;
-
-	if (sec == NULL || pp->wire_layout != SIFT_PAG_WIRE_SOA || ng == 0)
-		return fallback;
-	for (uint32 i = 0; i < nsample; i++)
-	{
-		const uint32 g = nsample == 1 ? 0 : (uint32) (((uint64) i * (ng - 1)) / (nsample - 1));
-		uint32		span[2] = {0, 0};
-		uint64		wlen;
-		uint8		hdr[16];
-		uint32		nc = 0;
-
-		if ((uint64) cd->gran_dir_off + ((uint64) g + 2) * sizeof(uint32) > pp->sec_len)
-			break;
-		sift_part_read_section_bytes(index, pp->part, sec,
-									 pp->sec_base + cd->gran_dir_off + (uint64) g * sizeof(uint32),
-									 sizeof(span), span);
-		if (span[1] < span[0])
-			continue;
-		wlen = (uint64) (span[1] - span[0]);
-		if (wlen == 0)
-		{
-			sampled++;
-			continue;
-		}
-		if ((uint64) cd->cells_off + (uint64) span[1] > pp->sec_len)
-			continue;
-		sift_part_read_section_bytes(index, pp->part, sec,
-									 pp->sec_base + cd->cells_off + (uint64) span[0],
-									 Min(wlen, (uint64) sizeof(hdr)), hdr);
-		if (sift_preagg_soa_gran_inspect(cd, hdr, Min(wlen, (uint64) sizeof(hdr)), NULL, &nc, NULL, NULL))
-		{
-			total_cells += nc;
-			sampled++;
-		}
-	}
-	return sampled > 0 ? ((double) total_cells / (double) sampled) * (double) ng : fallback;
-}
 
 static void
 hdr_sample_cube_stats(Relation index, const SiftColMetaPageData *meta, const SiftDerivedLinkHeader *header,
@@ -154,7 +106,7 @@ hdr_sample_cube_stats(Relation index, const SiftColMetaPageData *meta, const Sif
 				const SiftPreaggCubeStats st = sift_preagg_part_cube_stats(pp, k);
 
 				out->cube_bytes[k] = st.bytes;
-				out->cube_cells[k] = hdr_sample_soa_cube_cells(index, pp, k, st.est_cells);
+				out->cube_cells[k] = sift_preagg_sample_soa_cube_cells(index, pp, k, st.est_cells);
 				out->total_cube_bytes += st.bytes;
 			}
 			out->sample_part_bytes = sample.part.nbytes;
@@ -203,11 +155,30 @@ queue_push_front(DerivedHdrCacheEntry *entries, DerivedHdrQueue *q, uint8 qid, i
  * from thrashing resident entries), while reused entries are promoted to a hot
  * LRU queue (evicting hot.tail ages out dropped or reindexed locators).
  */
+static void
+hdr_unpack_synopsis_stats(const SiftPreaggCostSynopsis *syn, PreaggCubeStatsCache *out)
+{
+	memset(out, 0, sizeof(*out));
+	if (syn == NULL || (syn->hdr.flags & SIFT_PSYN_HAS_CUBE_STATS) == 0 ||
+		syn->hdr.ncubes == 0 || syn->hdr.ncubes > SIFT_PREAGG_MAX_CUBES)
+		return;
+	out->ncubes = syn->hdr.ncubes;
+	for (uint16 k = 0; k < syn->hdr.ncubes; k++)
+	{
+		out->cube_bytes[k] = syn->cube[k].cube_bytes;
+		out->cube_cells[k] = (double) syn->cube[k].cube_cells;
+		out->total_cube_bytes += syn->cube[k].cube_bytes;
+	}
+	out->sample_part_bytes = syn->hdr.sample_part_bytes;
+	out->valid = true;
+}
+
 bool
 sift_agg_preagg_cached_header(Relation index, const SiftColMetaPageData *meta,
+							  const SiftPreaggCostSynopsis *syn,
 							  SiftDerivedLinkHeader *out, PreaggCubeStatsCache *stats_out)
 {
-	SiftDerivedLedger ledger;
+	SiftDerivedLinkHeader hdr;
 	PreaggCubeStatsCache stats = {0};
 	int8		match_slot = -1;
 	int8		slot;
@@ -229,9 +200,20 @@ sift_agg_preagg_cached_header(Relation index, const SiftColMetaPageData *meta,
 		}
 		break;
 	}
-	sift_derived_ledger_read(index, meta, &ledger, true);
-	hdr_sample_cube_stats(index, meta, &ledger.header, &stats);
-	*out = ledger.header;
+	if (syn != NULL)
+	{
+		hdr = syn->hdr.link_hdr;
+		hdr_unpack_synopsis_stats(syn, &stats);
+	}
+	else
+	{
+		SiftDerivedLedger ledger;
+
+		sift_derived_ledger_read(index, meta, &ledger, true);
+		hdr_sample_cube_stats(index, meta, &ledger.header, &stats);
+		hdr = ledger.header;
+	}
+	*out = hdr;
 	*stats_out = stats;
 	if (match_slot >= 0)
 	{
@@ -255,13 +237,20 @@ sift_agg_preagg_cached_header(Relation index, const SiftColMetaPageData *meta,
 		.link_blk = meta->derived_link_blk,
 		.nlinks = meta->nderived_links,
 		.link_gen = meta->derived_link_gen,
-		.header = ledger.header,
+		.header = hdr,
 		.cube_stats = stats,
 		.prev = -1,
 		.next = -1,
 		.queue = HDR_Q_NONE,
 		.valid = true
 	};
+	if (syn != NULL && (syn->hdr.flags & SIFT_PSYN_HAS_FAMILY_META) != 0)
+	{
+		sift_preagg_cost_synopsis_to_family_meta(syn, &hdr_entries[slot].family_meta);
+		hdr_entries[slot].has_family_meta = true;
+		hdr_entries[slot].family_meta_global = (syn->hdr.flags & SIFT_PSYN_IS_GLOBAL) != 0;
+		hdr_entries[slot].family_meta_loaded = true;
+	}
 	if (match_slot >= 0)
 		queue_push_front(hdr_entries, &hdr_hot, HDR_Q_HOT, slot);
 	else

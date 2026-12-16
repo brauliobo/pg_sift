@@ -44,8 +44,11 @@ static void
 check_inline(Relation rel, Page page, const SiftColMetaPageData *m)
 {
 	const SiftMetaInlineHeader *h = INLINE_HDR(page);
+	const Size	base_end = (Size) m->inline_off + m->inline_len;
+	const bool	allow_tail = (m->common.compat_flags & SIFT_F24_PLANNER_COST_SYNOPSIS) != 0;
 
-	if (!(m->common.ro_compat_flags & SIFT_ROCOMPAT_META_INLINE) || m->inline_off != sift_col_meta_size(m) || m->common.struct_size != (uint32) m->inline_off + m->inline_len ||
+	if (!(m->common.ro_compat_flags & SIFT_ROCOMPAT_META_INLINE) || m->inline_off != sift_col_meta_size(m) ||
+		(allow_tail ? m->common.struct_size < base_end : m->common.struct_size != base_end) ||
 		m->inline_len < sizeof(SiftMetaInlineHeader) || h->magic != SIFT_META_INLINE_MAGIC || h->version != SIFT_META_INLINE_VERSION || h->parts_off != sizeof(SiftMetaInlineHeader) ||
 		h->n_inline_parts > SIFT_META_INLINE_MAX_PARTS || m->inline_len != sizeof(SiftMetaInlineHeader) + h->n_inline_parts * sizeof(SiftPartitionEntry) || h->n_inline_parts != m->npartitions)
 		SIFT_CORRUPT(rel, "The inline summary of the metapage is damaged (%u bytes at %u, %u partitions of %u).", m->inline_len, m->inline_off, h->n_inline_parts, m->npartitions);
@@ -671,6 +674,43 @@ sift_col_meta_read_inline(Relation rel, SiftPartitionEntry **inline_entries, int
 	return copy;
 }
 
+SiftColMetaPageData
+sift_col_meta_read_tail(Relation rel, void *tail_buf, Size tail_cap, Size *tail_len_out)
+{
+	SiftStructRead read;
+	SiftColMetaPageData copy;
+	Size		tlen = 0;
+
+	sift_struct_read_lock(rel, &read);
+	PG_TRY();
+	{
+		const Page	page = BufferGetPage(read.meta);
+		const Size	base_end = sift_col_meta_base_size(SIFT_COL_META(page));
+
+		copy = *SIFT_COL_META(page);
+		if (tail_buf != NULL && copy.common.struct_size > base_end)
+		{
+			const Size	avail = (Size) copy.common.struct_size - base_end;
+
+			if (avail <= tail_cap)
+			{
+				memcpy(tail_buf, SiftPageGetData(page) + base_end, avail);
+				tlen = avail;
+			}
+		}
+	}
+	PG_FINALLY();
+	{
+		sift_struct_read_end(&read);
+	}
+	PG_END_TRY();
+	if (tail_len_out != NULL)
+		*tail_len_out = tlen;
+	if (meta_plan_depth > 0)
+		meta_plan_put(&rel->rd_locator, &copy);
+	return copy;
+}
+
 void
 sift_col_meta_set_inline(Page p0, const SiftPartitionEntry *ents, int n)
 {
@@ -678,6 +718,7 @@ sift_col_meta_set_inline(Page p0, const SiftPartitionEntry *ents, int n)
 	SiftMetaInlineHeader *h = (SiftMetaInlineHeader *) ((char *) m + sift_col_meta_size(m));
 
 	Assert(n <= SIFT_META_INLINE_MAX_PARTS);
+	m->common.compat_flags &= ~SIFT_F24_PLANNER_COST_SYNOPSIS;
 	if (n < 0)
 	{
 		m->inline_off = m->inline_len = 0;

@@ -344,14 +344,16 @@ read_cost_facts_cb(void *arg)
 	Relation	index = ctx->index;
 	Relation	base = ctx->base;
 	const bool guarded = sift_horizon_read_guard(index);
-	const SiftColMetaPageData meta = sift_col_meta_read(index);
+	SiftPreaggCostSynopsis syn;
+	bool		has_syn = false;
+	const SiftColMetaPageData meta = sift_preagg_cost_synopsis_read_meta(index, &syn, &has_syn);
 	SiftDerivedLinkHeader header;
 	PreaggCubeStatsCache stats = {0};
 
 #ifdef SIFT_TESTING
 	header_reads++;
 #endif
-	sift_agg_preagg_cached_header(index, &meta, &header, &stats);
+	sift_agg_preagg_cached_header(index, &meta, has_syn ? &syn : NULL, &header, &stats);
 	sift_horizon_read_unguard(index, guarded);
 	const SiftDerivedBase binding = sift_derived_bound(heap, index, base);
 	const SiftDerivedLinkHeader identity = sift_derived_identity(&binding, index);

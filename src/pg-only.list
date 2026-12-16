@@ -997,6 +997,8 @@ col/f2/preagg/cond_stream_io.c
 col/f2/preagg/contrib_patch.c
 col/f2/preagg/contrib_tree.c
 col/f2/preagg/contrib_tree.h
+col/f2/preagg/cost_synopsis.c
+col/f2/preagg/cost_synopsis.h
 col/f2/preagg/corr_apply.c
 col/f2/preagg/decl.c
 col/f2/preagg/family_meta.c

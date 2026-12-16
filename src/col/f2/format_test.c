@@ -17,6 +17,7 @@ PG_FUNCTION_INFO_V1(sift_test_f23_section_known);
 PG_FUNCTION_INFO_V1(sift_test_f23_part_meta);
 PG_FUNCTION_INFO_V1(sift_test_f2_set_meta_flags);
 PG_FUNCTION_INFO_V1(sift_test_f2_clear_meta_flags);
+PG_FUNCTION_INFO_V1(sift_test_f2_corrupt_cost_synopsis);
 PG_FUNCTION_INFO_V1(sift_test_source_pages);
 
 Datum
@@ -226,6 +227,32 @@ sift_test_f2_clear_meta_flags(PG_FUNCTION_ARGS)
 	meta_flags_edit(rel, 0, (uint64) PG_GETARG_INT64(1), 0, (uint64) PG_GETARG_INT64(2));
 	relation_close(rel, ShareUpdateExclusiveLock);
 	PG_RETURN_VOID();
+}
+
+/* (rel, byte_offset): flips one byte in the block-0 planner cost synopsis and re-seals block 0 */
+Datum
+sift_test_f2_corrupt_cost_synopsis(PG_FUNCTION_ARGS)
+{
+	Relation	rel = f2t_open_index(fcinfo, ShareUpdateExclusiveLock);
+	const int32 off = PG_GETARG_INT32(1);
+	Buffer		buf = sift_col_meta_lock(rel, BUFFER_LOCK_EXCLUSIVE);
+	SiftXlog	x = sift_xlog_start(rel);
+	Page		page = sift_xlog_register(&x, buf, 0);
+	SiftColMetaPageData *m = SIFT_COL_META(page);
+	const Size	base_end = sift_col_meta_base_size(m);
+	bool		done = false;
+
+	if ((m->common.compat_flags & SIFT_F24_PLANNER_COST_SYNOPSIS) != 0 &&
+		off >= 0 && base_end + (Size) off < m->common.struct_size)
+	{
+		SiftPageGetData(page)[base_end + (Size) off] ^= 0xFF;
+		sift_meta_seal(page, m->common.struct_size);
+		done = true;
+	}
+	sift_xlog_done(&x);
+	sift_meta_memo_inval(rel);
+	relation_close(rel, ShareUpdateExclusiveLock);
+	PG_RETURN_BOOL(done);
 }
 
 #endif							/* SIFT_TESTING */

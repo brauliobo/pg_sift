@@ -14,6 +14,7 @@
 #include "core/cmp.h"
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/am.h"
+#include "col/f2/preagg/cost_synopsis.h"
 #include "col/f2/preagg/stats_test.h"
 #include "core/catalog.h"
 #include "core/catname.h"
@@ -526,6 +527,8 @@ sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const
 		BlockNumber blk = directory ?
 			sift_derived_dir_write(index, ledger, previous, w.gen, guard, &blocks, &nblocks) :
 			sift_f2_chain_write(index, &(SiftChainSpec) {Max(ledger->n, 1), LINK_CAP, alloc_page, &w, fill_page, &w});
+		SiftPreaggCostSynopsis synopsis;
+		const bool has_synopsis = sift_preagg_cost_synopsis_build(index, ledger, &synopsis);
 		publish = sift_manifest_publish_lock(index, LW_EXCLUSIVE);
 		Buffer      buf = sift_col_meta_lock(index, BUFFER_LOCK_EXCLUSIVE);
 		FullTransactionId horizon = ReadNextFullTransactionId();
@@ -567,7 +570,7 @@ sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const
 		meta->manifest_version++;
 		meta->total_rows = ledger->header.total_linked_rows;
 		meta->total_bytes = ledger->header.total_derived_bytes;
-		sift_meta_seal(page, meta->common.struct_size);
+		sift_preagg_cost_synopsis_apply(page, &synopsis, has_synopsis);
 		sift_xlog_done(&x);
 		sift_meta_memo_inval(index);
 		sift_manifest_publish_unlock(publish);

@@ -106,6 +106,12 @@ sift_col_meta_size(const SiftColMetaPageData *m)
 	return sizeof(*m) + ((m->common.compat_flags & SIFT_COMPAT_PACK_OWNERS) ? sizeof(SiftOwnerRoot) : 0);
 }
 
+static inline Size
+sift_col_meta_base_size(const SiftColMetaPageData *m)
+{
+	return sift_col_meta_size(m) + m->inline_len;
+}
+
 StaticAssertDecl(sizeof(SiftOwnerRoot) == 16 && offsetof(SiftOwnerRoot, gen) == 8, "packed owner root layout");
 
 #define SIFT_COL_META(page)		((SiftColMetaPageData *) SiftPageGetData(page))
@@ -192,6 +198,7 @@ extern void sift_col_meta_note_failure(Relation rel, const ErrorData *err);
 extern const SiftPartitionEntry *sift_col_meta_inline(Page page);
 extern void sift_col_meta_copy_inline(Page page, SiftPartitionEntry **inline_entries, int *n);
 extern SiftColMetaPageData sift_col_meta_read_inline(Relation rel, SiftPartitionEntry **inline_entries, int *n);
+extern SiftColMetaPageData sift_col_meta_read_tail(Relation rel, void *tail_buf, Size tail_cap, Size *tail_len_out);
 
 /* Puts the entries (at most SIFT_META_INLINE_MAX_PARTS, in key order) in the inline summary of the page being logged, or takes the summary away when n < 0 */
 extern void sift_col_meta_set_inline(Page p0, const SiftPartitionEntry *ents, int n);

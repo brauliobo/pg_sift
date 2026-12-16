@@ -3152,7 +3152,7 @@ col/f2/agg/preagg_cost.c	allocate	dummy_param_datum memo_entry sift_agg_preagg_s
 col/f2/agg/preagg_cost.c	allocate loop	bindable_quals
 col/f2/agg/preagg_cost.c	loop	catalog_definition map_has_lookup_dim read_cost_facts_cb scale_cube_stats sift_agg_derived_map_preagg_cost sift_agg_derived_preagg_lookup_cost strip_relabel
 col/f2/agg/preagg_cost.c	loop*2	map_qual_constrains_leaf stored_equiv_rows
-col/f2/agg/preagg_cost_hdr.c	loop	hdr_sample_soa_cube_cells sift_agg_preagg_cached_family_meta sift_agg_preagg_cached_header
+col/f2/agg/preagg_cost_hdr.c	loop	hdr_unpack_synopsis_stats sift_agg_preagg_cached_family_meta sift_agg_preagg_cached_header
 col/f2/agg/preagg_cost_hdr.c	loop*2	hdr_sample_cube_stats hdr_sample_family_meta
 col/f2/agg/preagg_dist.c	allocate	sift_agg_preagg_elem_bind_init sift_agg_preagg_read_zones
 col/f2/agg/preagg_dist.c	allocate*2	sift_agg_preagg_dist_dvals_grow
@@ -4665,6 +4665,9 @@ col/f2/preagg/corr_apply.c	allocate*2 loop*3	find_or_add_cell
 col/f2/preagg/corr_apply.c	allocate*4 loop*4	sift_preagg_apply_corrections
 col/f2/preagg/corr_apply.c	loop	apply_corr_cube cmp_group_keys corr_match_any_filter dict_enc_find emit_corr_granule find_corr_val
 col/f2/preagg/corr_apply.c	loop*2	apply_one_row
+col/f2/preagg/cost_synopsis.c	loop	sift_preagg_cost_synopsis_to_family_meta sift_preagg_sample_soa_cube_cells
+col/f2/preagg/cost_synopsis.c	loop*2	collect_sample_records
+col/f2/preagg/cost_synopsis.c	loop*4	sift_preagg_cost_synopsis_build
 col/f2/preagg/decl.c	loop	distinct_clause find_elem_leaf find_leaf find_path_leaf listed sift_preagg_buckets_parse sift_preagg_cube_declared sift_preagg_decl_parse skip_clause skip_ws
 col/f2/preagg/decl.c	loop*2	cube_clause
 col/f2/preagg/decl.c	loop*3	rollup_clause take_name
