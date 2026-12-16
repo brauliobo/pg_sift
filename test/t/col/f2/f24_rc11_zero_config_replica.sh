@@ -1,23 +1,28 @@
 #!/usr/bin/env bash
-# Format 2.4 RC11 zero-config upgrade + optional 'base' pin on primary and physical streaming standby:
-#   - Scenario B ('base' pin): under sift.format_24_compat = 'base', DML + VACUUM + sift.maintain()
-#     preserve full stored coverage and exact EXCEPT ALL parity for scalar, conditional, and map
-#     sift_preagg indexes on BOTH primary and standby while keeping bits 48, 51, 52, 53 unset.
-#   - Scenario A (stock zero-config upgrade): reload sift.format_24_compat = 'latest' with
-#     format_write_ceiling = '2.4' (no REINDEX, no SQL migration), verify dirty conditional parity
-#     before maintenance on BOTH primary and standby, then VACUUM + sift.maintain() (base then derived)
-#     and verify unchanged filenodes, progressive adoption of bits 48/52/53 (and 51 on partial drain),
-#     full stored coverage + exact parity, sift.check() = 0, and 0 quarantine on BOTH nodes.
+# Format 2.4 RC11 unconfigured defaults + same-binary 'base' -> default pin transition on primary
+# and physical streaming standby (not cross-binary replacement):
+#   - Unconfigured defaults: neither sift.format_write_ceiling nor sift.format_24_compat is set on
+#     primary or standby; verify pg_settings.source = 'default' and setting = '2.4' / 'latest' on BOTH.
+#   - Scenario B (optional 'base' pin): pin sift.format_24_compat = 'base' on primary, build base-2.4
+#     scalar/conditional/map sift_preagg indexes, then run DML + VACUUM + sift.maintain() and verify
+#     full stored coverage + exact EXCEPT ALL parity on BOTH nodes while bits 48, 51, 52, 53 stay unset.
+#   - Scenario A (same-binary 'base' -> unconfigured default pin transition): ALTER SYSTEM RESET ALL
+#     + pg_reload_conf() (no REINDEX, no SQL migration), re-verify source = 'default' on BOTH nodes,
+#     verify dirty conditional parity before maintenance on BOTH primary and standby, then VACUUM +
+#     sift.maintain() (base then derived) and verify unchanged filenodes, progressive adoption of
+#     bits 48/52/53 (and 51 on partial drain), full stored coverage + exact parity, sift.check() = 0,
+#     and 0 quarantine on BOTH nodes.
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 16
+plan 17
 p=rc11r_p
 s=rc11r_s
 
 f2_conf=""
 [[ -n ${SIFT_TESTING:-} ]] && f2_conf="sift.test_create_format1 = off"
 
+# Boot primary and standby with NEITHER sift.format_write_ceiling NOR sift.format_24_compat configured.
 node_init "$p" 1 "wal_level = replica
 max_wal_senders = 4
 wal_keep_size = 128MB
@@ -25,12 +30,25 @@ autovacuum = off
 shared_preload_libraries = 'pg_sift'
 sift.async_maintenance = off
 sift.backend_cache_kb = 0
-sift.format_write_ceiling = '2.4'
-sift.format_24_compat = 'base'
 $f2_conf"
 node_start "$p" || bail "start primary"
 node_clone "$p" "$s" 2 "shared_preload_libraries = 'pg_sift'"
 node_start "$s" || bail "start standby"
+
+check_unconfigured_defaults() {
+	sql "$1" "SELECT string_agg(name || '=' || setting || ':' || source, '|' ORDER BY name)
+		FROM pg_settings
+		WHERE name IN ('sift.format_24_compat', 'sift.format_write_ceiling')"
+}
+
+want_defaults="sift.format_24_compat=latest:default|sift.format_write_ceiling=2.4:default"
+check "unconfigured primary and standby load stock defaults (format_24_compat=latest, ceiling=2.4, source=default)" \
+	test "$(check_unconfigured_defaults "$p")|$(check_unconfigured_defaults "$s")" = "$want_defaults|$want_defaults"
+
+# Pin primary to 'base' (leaving format_write_ceiling at its unconfigured 2.4 default) to build
+# simulated RC10 base-2.4 indexes and exercise the optional 'base' pin.
+sql "$p" "ALTER SYSTEM SET sift.format_24_compat = 'base'" "SELECT pg_reload_conf()" >/dev/null || bail "pin base"
+wait_for "[[ \$(sql $p \"SHOW sift.format_24_compat\") == base ]]" 10 || bail "pin base timed out"
 
 ext_sql="CREATE EXTENSION pg_sift;"
 [[ -n ${SIFT_TESTING:-} ]] && ext_sql="CREATE EXTENSION pg_sift_test CASCADE;"
@@ -220,15 +238,14 @@ check "Scenario B: full stored coverage + exact parity preserved on primary and 
 check "Scenario B: sift.check() = 0 and 0 quarantine on primary and standby" \
 	test "$(check_clean_health "$p")|$(check_clean_health "$s")" = "t|t"
 
-# --- Scenario A: Stock zero-config upgrade + physical streaming replica ---
+# --- Scenario A: Same-binary 'base' -> unconfigured default pin transition + streaming replica ---
 sql "$p" \
-	"ALTER SYSTEM SET sift.format_24_compat = 'latest'" \
-	"ALTER SYSTEM SET sift.format_write_ceiling = '2.4'" \
-	"SELECT pg_reload_conf()" >/dev/null || bail "reload latest"
-wait_for "[[ \$(sql $p \"SHOW sift.format_24_compat\") == latest && \$(sql $p \"SHOW sift.format_write_ceiling\") == 2.4 ]]" 10 \
-	|| bail "reload latest timed out"
-check "Scenario A: primary reloaded stock defaults (format_24_compat=latest, ceiling=2.4)" \
-	test "$(sql "$p" "SELECT current_setting('sift.format_24_compat') || '|' || current_setting('sift.format_write_ceiling')")" = "latest|2.4"
+	"ALTER SYSTEM RESET ALL" \
+	"SELECT pg_reload_conf()" >/dev/null || bail "reset to unconfigured defaults"
+wait_for "[[ \$(check_unconfigured_defaults \"$p\") == \"$want_defaults\" ]]" 10 \
+	|| bail "reset to unconfigured defaults timed out"
+check "Scenario A: same-binary reset restores unconfigured defaults (source=default) on primary and standby" \
+	test "$(check_unconfigured_defaults "$p")|$(check_unconfigured_defaults "$s")" = "$want_defaults|$want_defaults"
 
 # Dirty DML before maintenance -> verify dirty conditional parity on BOTH primary and standby.
 sql "$p" \
@@ -308,13 +325,13 @@ else
 	skip 1 "bit 51 partial drain requires SIFT_TESTING (pg_sift_test)"
 fi
 
-check "Scenario A: filenodes unchanged across zero-config upgrade (no hidden REINDEX)" \
+check "Scenario A: filenodes unchanged across 'base' -> default transition (no hidden REINDEX)" \
 	test "$(filenodes "$p")|$(filenodes "$s")" = "$fn_before|$fn_before"
 
-check "Scenario A: full stored coverage + exact parity on primary after upgrade" \
+check "Scenario A: full stored coverage + exact parity on primary after 'base' -> default transition" \
 	test "$(check_full_stored "$p")" = "t|t|t"
 
-check "Scenario A: full stored coverage + exact parity on streaming standby after upgrade" \
+check "Scenario A: full stored coverage + exact parity on streaming standby after 'base' -> default transition" \
 	test "$(check_full_stored "$s")" = "t|t|t"
 
 check "Scenario A: sift.check() = 0 and 0 quarantine on primary and standby" \
