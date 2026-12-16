@@ -105,7 +105,7 @@ scalar_agg_arm(const Query *a)
 }
 
 static bool
-collect_arms(BucketSpec *s, const Query *set, const Node *n, int cap)
+collect_arms(BucketSpec *s, const Query *set, Node *n, int cap)
 {
 	check_stack_depth();
 	CHECK_FOR_INTERRUPTS();
