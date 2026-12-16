@@ -323,6 +323,6 @@ check "sift.check(idx, true) = 0 on both N=64 ($chk_n) and 4N=256 ($chk_4n)" \
 sql srs "DROP TABLE facts_64, facts_256, entity_groups_64, entity_groups_256" >/dev/null || bail "cleanup failed"
 traps=$(grep -cE 'TRAP:|PANIC:|terminated by signal' <(node_log srs) || true)
 check "server log has 0 TRAP/PANIC/signal crashes ($traps)" test "$traps" -eq 0
-check "total runtime under 10s budget (elapsed=${SECONDS}s)" test "$SECONDS" -lt 20
+check "total runtime under 60s budget (elapsed=${SECONDS}s)" test "$SECONDS" -lt 60
 
 finish

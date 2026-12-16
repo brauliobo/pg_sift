@@ -702,7 +702,7 @@ compact_part_step(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *
 	if (target.part_id != 0)
 	{
 		sift_fsm_reclaim_maintenance(rel);
-		chain_after_compaction(rel, merge_due, backpressure);
+		chain_after_compaction(rel, merge_due, backpressure && sift_fsm_quarantine_backpressure(rel));
 	}
 	if (cursor.active || cursor.compact != 0 || claim->cursor.active || claim->cursor.compact != 0)
 		sift_maint_set_cursor(claim, r == SIFT_MSTEP_MORE || cursor.compact != 0 ? &cursor : &(SiftMaintCursor) {0});
@@ -825,6 +825,8 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 				pfree(mr.entries);
 				sift_fsm_reclaim_maintenance(rel);
 				note_pend_del_parts(rel, claim);
+				if (sift_maint_here_available())
+					(void) sift_f2_request_tail_if_due(rel);
 				break;
 			case SIFT_MK_COMPACT_PART:
 			case SIFT_MK_COMPACT_L2:
