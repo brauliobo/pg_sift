@@ -516,11 +516,14 @@ sift_two_put_payload(const SiftStarDim *dim, uint32 row1, int pay, SiftVec *v, u
 			memcpy(&((double *) v->data)[n], &val, sizeof(double));
 			v->valid[n >> 6] |= UINT64CONST(1) << (n & 63);
 		}
-		else if (v->type == SVEC_DATUM && dim->shape.pcls[pay] == SSC_STR)
+		else if (v->type == SVEC_DATUM)
 		{
-			sift_star_gather_datum(dim, pay, &row1, 1, &val, nn);
-			if (!(nn[0] & 1))
-				return;
+			if (dim->shape.pcls[pay] == SSC_STR)
+			{
+				sift_star_gather_datum(dim, pay, &row1, 1, &val, nn);
+				if (!(nn[0] & 1))
+					return;
+			}
 			((Datum *) v->data)[n] = (Datum) (uintptr_t) val;
 			v->valid[n >> 6] |= UINT64CONST(1) << (n & 63);
 		}

@@ -305,10 +305,12 @@ typedef struct ArmsPreaggCtx
 {
 	int			n;
 	const bool *alone;
+	const UnRun *u;
 	SiftAggMapPreagg **maps;
 	const uint64 **skip_gens;
 	const int  *nskip_gens;
 	ArmGranSet *served;
+	bool		shared_preds;
 } ArmsPreaggCtx;
 
 static bool
@@ -326,6 +328,9 @@ arms_try_granule(void *arg, const SiftF2GranOffer *o)
 
 	for (int i = 0; i < ctx->n; i++)
 	{
+		SiftF2GranOffer arm_o;
+		const SiftF2GranOffer *offer = o;
+
 		if (ctx->alone[i])
 			continue;
 		if (ctx->maps[i] == NULL)
@@ -335,7 +340,13 @@ arms_try_granule(void *arg, const SiftF2GranOffer *o)
 		}
 		if (ctx->nskip_gens[i] > 0 && arm_gen_in_list(ctx->skip_gens[i], ctx->nskip_gens[i], o->desc->part_gen))
 			continue;
-		if (sift_agg_map_preagg_try_granule(ctx->maps[i], o))
+		if (!ctx->shared_preds && ctx->u[i].ps.npred > 0 && o->rows_pass)
+		{
+			arm_o = *o;
+			arm_o.rows_pass = false;
+			offer = &arm_o;
+		}
+		if (sift_agg_map_preagg_try_granule(ctx->maps[i], offer))
 			arm_gset_add(&ctx->served[i], o->desc->part_gen, o->g);
 		else
 			all_done = false;
@@ -379,7 +390,7 @@ sift_agg_unnest_run_arms(SiftAggFuseCohort *cohort, const SiftAggScanArm *arms, 
 	bool		all_skip = true;
 	const struct SiftPlanSnapshot *shared_plan = NULL;
 	int			first_shared = -1;
-	ArmsPreaggCtx ctx = {.n = n,.alone = alone,.maps = maps,.skip_gens = skip_gens,.nskip_gens = nskip_gens,.served = served};
+	ArmsPreaggCtx ctx = {.n = n,.alone = alone,.u = u,.maps = maps,.skip_gens = skip_gens,.nskip_gens = nskip_gens,.served = served};
 
 	for (int i = 0; i < n; i++)
 	{
@@ -440,6 +451,7 @@ sift_agg_unnest_run_arms(SiftAggFuseCohort *cohort, const SiftAggScanArm *arms, 
 	}
 	if (any_map)
 	{
+		ctx.shared_preds = sh.ps.npred > 0;
 		sh.ps.gran_sink = arms_try_granule;
 		sh.ps.gran_arg = &ctx;
 	}

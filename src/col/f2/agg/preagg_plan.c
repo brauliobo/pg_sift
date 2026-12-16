@@ -215,7 +215,9 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 			sift_agg_arm_candidate_priced("sift_preagg", &cand, cand_cost, normal);
 		}
 		if (cost.rows < rows && (best.rows == rows || cost.rank < best.rank ||
-								 (cost.rank == best.rank && cost.rows < best.rows)))
+								 (cost.rank == best.rank &&
+								  (cost.rows < best.rows ||
+								   (cost.rows == best.rows && ix->indexoid < spec->derived_preagg)))))
 		{
 			best = cost;
 			spec->derived_preagg = ix->indexoid;

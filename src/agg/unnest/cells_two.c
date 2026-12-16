@@ -470,8 +470,9 @@ two_inner_ok(const SiftAggSpec *inner, int unused_left_dim, bool allow_vqual, bo
 				 sift_agg_type_native(k->typid) && !sift_agg_key_generic(inner, k))
 			continue;
 		else if (allow_ext && k->src == SAGG_SRC_DIM && ((lookup_dims >> k->dim) & 1) &&
-				 k->scale == 0 && sift_agg_type_native(k->typid) && sift_agg_key_bin(inner, i) == NULL &&
-				 !sift_agg_key_generic(inner, k))
+				 sift_agg_key_bin(inner, i) == NULL &&
+				 ((k->scale == 0 && sift_agg_type_native(k->typid) && !sift_agg_key_generic(inner, k)) ||
+				  (k->scale == SIFT_AGG_SCALE_DATUM && !sift_agg_type_native(k->typid))))
 			key_lookup_dims |= UINT32_C(1) << k->dim;
 		else if (k->src == SAGG_SRC_ATTR && k->scale == 0 &&
 				 (k->jleaf == 0 || (allow_ext && sift_agg_class(k->typid) == SAGG_C_TEXT)) &&
@@ -809,6 +810,18 @@ two_map_key(const SiftAggSpec *outer, int key_idx, const Node *in_expr, const Si
 		*key_ecol_out = -1;
 		return true;
 	}
+	if (ext != NULL && ik->derive == 0 && ik->src == SAGG_SRC_DIM && ((ext->lookup_dims >> ik->dim) & 1))
+	{
+		const bool	datum_ok = allow_ext && ik->scale == SIFT_AGG_SCALE_DATUM && !sift_agg_type_native(ik->typid);
+
+		if ((!datum_ok && (is_generic || ik->scale != 0 || !sift_agg_type_native(ik->typid))) ||
+			has_bin || ik->slot < 0 || ik->slot >= SIFT_STAR_MAX_PAY)
+			return false;
+		*kp = (SiftTwoKeyPlan) {.kind = STWO_KEY_DIM,.dim = ik->dim,.pay = ik->slot,.attno = (AttrNumber) sub_attno};
+		*key_ecol_out = -1;
+		cov->lookup[ik->dim] |= UINT32_C(1) << ik->slot;
+		return true;
+	}
 	if (is_generic)
 		return false;
 	if (rdim >= 0 && ik->src == SAGG_SRC_DIM && ik->dim == rdim)
@@ -818,15 +831,6 @@ two_map_key(const SiftAggSpec *outer, int key_idx, const Node *in_expr, const Si
 		*kp = (SiftTwoKeyPlan) {.kind = STWO_KEY_RDIM_PAY,.idx = ik->slot,.attno = (AttrNumber) sub_attno};
 		*key_ecol_out = -1 - ik->slot;
 		cov->rdim |= UINT32_C(1) << ik->slot;
-		return true;
-	}
-	if (ext != NULL && ik->derive == 0 && ik->src == SAGG_SRC_DIM && ((ext->lookup_dims >> ik->dim) & 1))
-	{
-		if (ik->scale != 0 || !sift_agg_type_native(ik->typid) || has_bin || ik->slot < 0 || ik->slot >= SIFT_STAR_MAX_PAY)
-			return false;
-		*kp = (SiftTwoKeyPlan) {.kind = STWO_KEY_DIM,.dim = ik->dim,.pay = ik->slot,.attno = (AttrNumber) sub_attno};
-		*key_ecol_out = -1;
-		cov->lookup[ik->dim] |= UINT32_C(1) << ik->slot;
 		return true;
 	}
 	if (ik->src == SAGG_SRC_ELEM)

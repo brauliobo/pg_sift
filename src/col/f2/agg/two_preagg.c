@@ -846,7 +846,8 @@ two_preagg_ctx_init(TwoPreaggCtx *ctx, UnRun *u, const SiftAggSpec *outer_spec, 
 	for (int i = 0; i < outer_spec->nkeys; i++)
 		if (plan->key_ecol[i] < 0 && i != plan->month_key_idx && sift_agg_key_generic(outer_spec, &outer_spec->key[i]) &&
 			(ext == NULL || (ext->keys[i].kind != STWO_KEY_JEXPR && ext->keys[i].kind != STWO_KEY_DERIVE &&
-							 ext->keys[i].kind != STWO_KEY_SPINE && ext->keys[i].kind != STWO_KEY_CONST)))
+							 ext->keys[i].kind != STWO_KEY_DIM && ext->keys[i].kind != STWO_KEY_SPINE &&
+							 ext->keys[i].kind != STWO_KEY_CONST)))
 			return false;
 	sift_f2_unnest_open(u, inner_spec, inner_group, heap, index, keys, nkeys, snap, stats, star);
 	if ((inner_spec->ext->where != NIL && !u->where_preds) || !two_preagg_joins_ok(u, plan, ext))

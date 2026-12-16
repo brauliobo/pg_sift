@@ -440,7 +440,7 @@ sift_agg_map_build_read_spec(const SiftAggMapPreagg *m_in, const SiftF2GranOffer
 		spec->need_fact = true;
 	if (m->has_count_rows && m->dim_ctx.kdim >= 0)
 		spec->dim_mask = (uint16) ((1u << cd->ndims) - 1u);
-	if (!sift_agg_force)
+	if (!sift_agg_force && m->dim_ctx.ldim >= 0)
 	{
 		const uint64 base_rows = o->gd != NULL ? o->gd->nrows : o->desc->nrows;
 
