@@ -100,7 +100,7 @@ plan_add_empty(const SiftFsmSlabDir *d, int k, bool truncating, bool *taken, uin
 	uint32		reserve;
 	bool		at_end;
 
-	if (taken[k] || *sim_nslabs <= (truncating ? 1U : (uint32) SIFT_FSM_KEEP_SLABS))
+	if (taken[k] || *sim_nslabs <= (truncating && p > 0 ? 1U : (uint32) SIFT_FSM_KEEP_SLABS))
 		return false;
 	if (!truncating && is_root_kept(d, k))
 		return false;
@@ -109,7 +109,7 @@ plan_add_empty(const SiftFsmSlabDir *d, int k, bool truncating, bool *taken, uin
 	loss = lone ? s->nblocks - 1 : s->nblocks;
 	at_end = s->start + s->nblocks == *sim_hw;
 	need = at_end ? 0 : (uint32) pg_popcount32(s->nblocks);
-	reserve = truncating ? (at_end ? 0 : SIFT_FSM_REHOME_SLACK) : sift_fsm_meta_reserve(*sim_nslabs - 1);
+	reserve = truncating ? (p > 0 && at_end ? 0 : SIFT_FSM_REHOME_SLACK) : sift_fsm_meta_reserve(*sim_nslabs - 1);
 	if (*sim_meta_free < loss + need + reserve)
 		return false;
 	plan[*nplan] = (EmptyVictim) {
@@ -214,7 +214,7 @@ plan_empty_cb(Relation rel, Page root, void *arg)
 	EmptyPlanArg *a = arg;
 	const SiftFsmSlabTable *rt = SLABS(root);
 
-	if (rt->chain != 0 || rt->nslabs > (a->truncating ? 1U : (uint32) SIFT_FSM_KEEP_SLABS))
+	if (rt->chain != 0 || rt->nslabs > SIFT_FSM_KEEP_SLABS)
 	{
 		SiftFsmSlabDir d = sift_fsm_dir_read(rel, root, NULL);
 
@@ -292,7 +292,7 @@ exec_empty_victim_fn(FsmCtx *c, SiftXlog *x, Page root, SiftFsmSlabTable *t, Buf
 	loss = lone ? v->nblocks - 1 : v->nblocks;
 	at_end = v->start + v->nblocks == hw;
 	need = at_end ? 0 : (uint32) pg_popcount32(v->nblocks);
-	reserve = ea->truncating ? (at_end ? 0 : SIFT_FSM_REHOME_SLACK) : sift_fsm_meta_reserve(v->nslabs_after);
+	reserve = ea->truncating ? (v->owner_blk != SIFT_FSM_BLKNO && at_end ? 0 : SIFT_FSM_REHOME_SLACK) : sift_fsm_meta_reserve(v->nslabs_after);
 	if (lone != v->lone_host || (!sift_fsm_slab_all_free(&t->slab[at]) && !lone) ||
 		FSMM(root)->meta_free_count < loss + need + reserve)
 	{

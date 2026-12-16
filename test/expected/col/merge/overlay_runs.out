@@ -15,7 +15,7 @@ FROM (SELECT i, ((i::bigint * 7919) % 2000)::int c FROM generate_series(1, 60000
 SELECT sift.col_promote('kr_idx');
  col_promote 
 -------------
-           2
+           4
 (1 row)
 
 CREATE FUNCTION kr_disjoint() RETURNS bool LANGUAGE sql AS $$

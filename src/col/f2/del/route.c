@@ -124,9 +124,13 @@ bool
 sift_del_route_range(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi,
 					 const SiftPendDelRec *recs, int n, const SiftPartSpec *spec)
 {
+	BlockNumber blocked_slab;
+
 	if (sift_del_bulk_range(rel, part_id, key_lo, key_hi, recs, n, true, spec) < 0)
 		return false;
+	blocked_slab = blocked_forced_slab(rel, part_id, key_lo);
 	note_dead(rel, part_id, key_lo);
+	sift_del_route_finish(rel, part_id, key_lo, spec, blocked_slab);
 	return true;
 }
 

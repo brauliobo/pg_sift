@@ -4353,7 +4353,7 @@ col/f2/kll/sql.c	loop	column_patched index_column merge_partition
 col/f2/kll/sql.c	sql	sift_approx_percentile sift_approx_quantiles
 col/f2/l0/batch_codec.c	allocate loop*6	put_row_compact
 col/f2/l0/batch_codec.c	allocate*2 loop*2	sift_l0_decode_batch_cols
-col/f2/l0/batch_codec.c	allocate*2 loop*5	sift_l0_encode_batches
+col/f2/l0/batch_codec.c	allocate*2 loop*4	sift_l0_encode_batches
 col/f2/l0/batch_codec.c	allocate*3 loop*7	get_row_compact
 col/f2/l0/batch_codec.c	loop	compact_children read_compact sift_l0_batch_tid_bounds
 col/f2/l0/batch_codec.c	loop*2	compact_bytes encode_compact sift_l0_batch_tids

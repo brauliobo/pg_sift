@@ -956,19 +956,20 @@ del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi,
 			if (ok) return resolved;
 		}
 	}
-	for (int tries = 0;; tries++)
+	for (int tries = 0; tries <= max_retries; tries++)
 	{
 		MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift del bulk locked");
 		MemoryContext prev = MemoryContextSwitchTo(cx);
 		BlockNumber flush = InvalidBlockNumber;
 		int			resolved = del_bulk_locked(rel, part_id, key_lo, key_hi, recs_in, n_in, fold, spec, mem,
-												!nested && tries < max_retries ? &flush : NULL);
+												!nested && key_hi == NULL && tries < max_retries ? &flush : NULL);
 
 		MemoryContextSwitchTo(prev);
 		MemoryContextDelete(cx);
 		if (resolved < 0 || flush == InvalidBlockNumber || (n_in == 0 && sift_maint_step_spent(sift_f2_step_budget()))) return resolved;
 		(void) sift_l0_slab_flush_at(rel, part_id, key_lo, spec, flush);
 	}
+	return 0;
 }
 
 /* The rows are located and the vectors made in a context of their own, under the maintenance budget: what a flush of a bulk delete allocates is gone with it, whatever context the caller is in */

@@ -355,7 +355,7 @@ read_compact(SiftRowBuf *rb, const SiftPartSpec *spec, const SiftL0BatchHeader *
 	}
 }
 
-/* The batches of rows [0, n) of rb, one or more for each run of the same (xmin, cmin), each <= SIFT_L0_MICRO_MIN rows and <= SIFT_L0_SLAB_ROOM bytes; false when a batch holds strings too wide to be one */
+/* The batches of rows [0, n) of rb, one for each run of the same (xmin, cmin); false, with the batches made so far in recs, when a batch holds strings too wide to be one */
 bool
 sift_l0_encode_batches(const SiftRowBuf *rb, StringInfo *recs, int *nrecs)
 {
@@ -367,68 +367,58 @@ sift_l0_encode_batches(const SiftRowBuf *rb, StringInfo *recs, int *nrecs)
 	*nrecs = 0;
 	for (int from = 0; from < rb->n;)
 	{
-		int			run_end = from + 1,
-					to,
+		int			to = from + 1,
 					room;
-		StringInfo	s = NULL;
+		StringInfo	s;
 		SiftL0BatchHeader *h;
 		SiftGranuleIn gi;
 		uint8		lo[SIFT_BOUND_BYTES],
 					hi[SIFT_BOUND_BYTES];
 
-		while (run_end < rb->n && rb->xmin[run_end] == rb->xmin[from] && rb->cmin[run_end] == rb->cmin[from])
-			run_end++;
-		to = Min(run_end, from + SIFT_L0_MICRO_MIN);
-		for (;;)
+		while (to < rb->n && rb->xmin[to] == rb->xmin[from] && rb->cmin[to] == rb->cmin[from])
+			to++;
+		if (to - from < SIFT_L0_COMPACT_ROWS)
 		{
-			if (to - from < SIFT_L0_COMPACT_ROWS)
-			{
-				if (compact_bytes(rb, from, to) >= MaxAllocSize)
-					return false;
-				s = encode_compact(rb, from, to);
-			}
-			else
-			{
-				if (!have_all)
-				{
-					all = sift_rowbuf_rows((SiftRowBuf *) rb, cols, &(SiftPartSpec) {.ncols = rb->ncols});
-					have_all = true;
-				}
-				room = sift_rows_granule_len(&all, from);
-				to = Min(to, from + room);
-				for (int c = 0; c < rb->ncols; c++)
-					gcols[c] = sift_colin_slice(&all.cols[c], all.cols[c].group1 > 0 ? (int) all.cols[all.cols[c].group1 - 1].eoff[from] : from);
-				gi = (SiftGranuleIn) {.nrows = to - from,.ncols = rb->ncols,.tid = rb->tid + from,.cols = gcols,.min_xid = InvalidFullTransactionId,
-				.max_xid = InvalidFullTransactionId};
-				if (sift_granule_has_wide_str(&gi))
-					return false;
-				s = makeStringInfo();
-				enlargeStringInfo(s, sizeof(SiftL0BatchHeader));
-				s->len = sizeof(SiftL0BatchHeader);
-				memset(s->data, 0, sizeof(SiftL0BatchHeader));
-				(void) sift_granule_encode(s, &gi);
-				memcpy(lo, rb->keys[from], SIFT_BOUND_BYTES);
-				memcpy(hi, rb->keys[from], SIFT_BOUND_BYTES);
-				for (int r = from + 1; r < to; r++)
-				{
-					if (memcmp(rb->keys[r], lo, SIFT_BOUND_BYTES) < 0)
-						memcpy(lo, rb->keys[r], SIFT_BOUND_BYTES);
-					if (memcmp(rb->keys[r], hi, SIFT_BOUND_BYTES) > 0)
-						memcpy(hi, rb->keys[r], SIFT_BOUND_BYTES);
-				}
-				h = (SiftL0BatchHeader *) s->data;
-				h->nrows = to - from;
-				h->bytes = s->len;
-				h->xmin = rb->xmin[from];
-				h->cmin = rb->cmin[from];
-				memcpy(h->key_lo, lo, SIFT_BOUND_BYTES);
-				memcpy(h->key_hi, hi, SIFT_BOUND_BYTES);
-			}
-			if (s->len <= (int) SIFT_L0_SLAB_ROOM || to - from <= 1)
-				break;
-			destroyStringInfo(s);
-			to = from + (to - from) / 2;
+			if (compact_bytes(rb, from, to) >= MaxAllocSize)
+				return false;
+			recs[(*nrecs)++] = encode_compact(rb, from, to);
+			from = to;
+			continue;
 		}
+		if (!have_all)
+		{
+			all = sift_rowbuf_rows((SiftRowBuf *) rb, cols, &(SiftPartSpec) {.ncols = rb->ncols});
+			have_all = true;
+		}
+		room = sift_rows_granule_len(&all, from);
+		to = Min(to, from + room);
+		for (int c = 0; c < rb->ncols; c++)
+			gcols[c] = sift_colin_slice(&all.cols[c], all.cols[c].group1 > 0 ? (int) all.cols[all.cols[c].group1 - 1].eoff[from] : from);
+		gi = (SiftGranuleIn) {.nrows = to - from,.ncols = rb->ncols,.tid = rb->tid + from,.cols = gcols,.min_xid = InvalidFullTransactionId,
+		.max_xid = InvalidFullTransactionId};
+		if (sift_granule_has_wide_str(&gi))
+			return false;
+		s = makeStringInfo();
+		enlargeStringInfo(s, sizeof(SiftL0BatchHeader));
+		s->len = sizeof(SiftL0BatchHeader);
+		memset(s->data, 0, sizeof(SiftL0BatchHeader));
+		(void) sift_granule_encode(s, &gi);
+		memcpy(lo, rb->keys[from], SIFT_BOUND_BYTES);
+		memcpy(hi, rb->keys[from], SIFT_BOUND_BYTES);
+		for (int r = from + 1; r < to; r++)
+		{
+			if (memcmp(rb->keys[r], lo, SIFT_BOUND_BYTES) < 0)
+				memcpy(lo, rb->keys[r], SIFT_BOUND_BYTES);
+			if (memcmp(rb->keys[r], hi, SIFT_BOUND_BYTES) > 0)
+				memcpy(hi, rb->keys[r], SIFT_BOUND_BYTES);
+		}
+		h = (SiftL0BatchHeader *) s->data;
+		h->nrows = to - from;
+		h->bytes = s->len;
+		h->xmin = rb->xmin[from];
+		h->cmin = rb->cmin[from];
+		memcpy(h->key_lo, lo, SIFT_BOUND_BYTES);
+		memcpy(h->key_hi, hi, SIFT_BOUND_BYTES);
 		recs[(*nrecs)++] = s;
 		from = to;
 	}
