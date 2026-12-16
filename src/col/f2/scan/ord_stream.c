@@ -23,6 +23,7 @@
 #include "col/f2/scan/ord_int.h"
 #include "col/f2/scan/ord_stream.h"
 #include "col/f2/scan/rescan_cache.h"
+#include "col/f2/view.h"
 #include "core/cmp.h"
 #include "core/errctx.h"
 #include "core/memtrack.h"
@@ -57,10 +58,33 @@ heap_prime(SiftOrdStream *os)
 }
 
 static void
+ord_end_slabs(SiftOrdStream *os)
+{
+	for (int i = 0; i < os->ncur; i++)
+		if (os->cur[i].slab_sort != NULL)
+		{
+			tuplesort_end(os->cur[i].slab_sort);
+			ExecDropSingleTupleTableSlot(os->cur[i].slab_put);
+			ExecDropSingleTupleTableSlot(os->cur[i].slab_get);
+			os->cur[i].slab_sort = NULL;
+		}
+}
+
+void
+sift_f2_ord_end(F2Scan *s)
+{
+	if (s->ord != NULL)
+		ord_end_slabs(s->ord);
+}
+
+static void
 ord_release(void *arg)
 {
 	SiftOrdStream *os = arg;
 
+	os->mat_valid = false;
+	if (os->mat_cx != NULL)
+		MemoryContextReset(os->mat_cx);
 	for (int i = 0; i < os->ncur; i++)
 	{
 		SiftF2PartPin *pin = os->cur[i].pin;
@@ -89,6 +113,7 @@ part_cursors(SiftOrdStream *os, int idx, int first, int end)
 	MemoryContextCallback *cb;
 	const SiftPendDelIndex *px;
 
+	ord_end_slabs(os);
 	MemoryContextReset(os->pcx);
 	os->ncur = os->nheap = 0;
 	os->last = -1;
@@ -153,7 +178,6 @@ part_cursors(SiftOrdStream *os, int idx, int first, int end)
 			sift_f2_pin_slot_detach(&c->pin_slot);
 			pin->ext_holds--;
 			sift_f2_pin_release(pin);
-			MemoryContextDelete(c->datacx);
 			os->ncur--;
 		}
 	}
@@ -179,8 +203,63 @@ ord_fill(SiftOrdStream *os)
 	return true;
 }
 
+/* Materialize pass-by-reference returned columns for a single emitted winner row from its granule. */
 static void
-ord_tuple(IndexScanDesc scan, SiftOrdStream *os, const OrdRow *o)
+ord_materialize_byref(SiftOrdStream *os, OrdCursor *c, const OrdRow *o, Datum *vals, bool *nulls)
+{
+	const F2Scan *s = os->s;
+	const uint32 g = ord_cur_granule(c, c->win.gi);
+	const uint16 r = (uint16) o->row_idx;
+	MemoryContext old;
+	ColView    *views;
+
+	if (!os->mat_valid || os->mat_part_gen != c->pin->part->hdr.part_gen || os->mat_g != g)
+	{
+		int			chunks[INDEX_MAX_KEYS];
+
+		MemoryContextReset(os->mat_cx);
+		old = MemoryContextSwitchTo(os->mat_cx);
+		sift_lazy_granule_open_desc(os->rel, c->pin->part, g, &c->pin->gdir[g], &os->mat_lg);
+		for (int k = 0; k < os->nbyref_leaves; k++)
+			chunks[k] = os->byref_leaves[k] + 1;
+		sift_lazy_granule_load(os->rel, &os->mat_lg, chunks, os->nbyref_leaves);
+		os->mat_v = sift_granule_open_part(os->rel, c->pin->part, os->mat_lg.rec, os->mat_lg.gd.data_len, &os->mat_lg.gd);
+		os->mat_part_gen = c->pin->part->hdr.part_gen;
+		os->mat_g = g;
+		os->mat_valid = true;
+		MemoryContextSwitchTo(old);
+	}
+	old = MemoryContextSwitchTo(os->rowcx);
+	views = MemoryContextAllocZero(os->rowcx, os->schema->ncols * sizeof(ColView));
+	for (int k = 0; k < os->nbyref_leaves; k++)
+	{
+		const int	leaf = os->byref_leaves[k];
+
+		views[leaf] = sift_f2_decode_view(&os->schema->cols[leaf], &os->mat_v, leaf, os->mat_lg.gd.nrows, false, &r, 1);
+		if (os->schema->cols[leaf].path[0] != '\0' && views[leaf].xpay == NULL)
+			sift_f2_decode_payloads(&os->mat_v, leaf, &views[leaf]);
+	}
+	if (c->cd_map.map != NULL)
+	{
+		const SiftColDeltaPartMap *prev = sift_cdi_scan_swap_map(os->s, c->cd_map.map);
+
+		sift_cdi_scan_patch(os->s, os->schema, g, views, NULL, os->mat_lg.gd.nrows, os->rowcx);
+		sift_cdi_scan_swap_map(os->s, prev);
+	}
+	for (int j = 0; j < s->nret; j++)
+	{
+		const int	leaf = s->ret_leaf[j];
+
+		if (os->ret_slot[j] >= 0)
+			continue;
+		nulls[s->ret_att[j] - 1] = !sift_f2_view_datum(&os->schema->cols[leaf], &views[leaf], r,
+													   &vals[s->ret_att[j] - 1], TupleDescAttr(s->itupdesc, s->ret_att[j] - 1));
+	}
+	MemoryContextSwitchTo(old);
+}
+
+static void
+ord_tuple(IndexScanDesc scan, SiftOrdStream *os, OrdCursor *c, const OrdRow *o)
 {
 	F2Scan	   *s = os->s;
 	Datum		vals[INDEX_MAX_KEYS] = {0};
@@ -188,10 +267,24 @@ ord_tuple(IndexScanDesc scan, SiftOrdStream *os, const OrdRow *o)
 	MemoryContext old = MemoryContextSwitchTo(s->cx);
 
 	memset(nulls, true, scan->xs_hitupdesc->natts);
-	for (int j = 0; j < s->nret; j++)
+	if (c->slab_sort != NULL)
 	{
-		vals[s->ret_att[j] - 1] = o->ret[j];
-		nulls[s->ret_att[j] - 1] = (o->retnull >> j) & 1;
+		for (int j = 0; j < s->nret; j++)
+		{
+			vals[s->ret_att[j] - 1] = c->slab_get->tts_values[j + 1];
+			nulls[s->ret_att[j] - 1] = c->slab_get->tts_isnull[j + 1];
+		}
+	}
+	else
+	{
+		for (int j = 0; j < s->nret; j++)
+			if (os->ret_slot[j] >= 0)
+			{
+				vals[s->ret_att[j] - 1] = o->ret[os->ret_slot[j]];
+				nulls[s->ret_att[j] - 1] = (o->retnull >> j) & 1;
+			}
+		if (!os->itup_ok)
+			ord_materialize_byref(os, c, o, vals, nulls);
 	}
 	if (os->itup_ok)
 	{
@@ -205,6 +298,8 @@ ord_tuple(IndexScanDesc scan, SiftOrdStream *os, const OrdRow *o)
 		if (s->htup != NULL)
 			heap_freetuple(s->htup);
 		scan->xs_hitup = s->htup = heap_form_tuple(scan->xs_hitupdesc, vals, nulls);
+		if (c->slab_sort == NULL)
+			MemoryContextReset(os->rowcx);
 	}
 	MemoryContextSwitchTo(old);
 }
@@ -220,9 +315,12 @@ ord_next(IndexScanDesc scan, SiftOrdStream *os)
 	sift_f2_tid_set(&scan->xs_heaptid, ord_row_at(os, c, c->head)->tid);
 	scan->xs_recheck = ord_row_at(os, c, c->head)->maybe;
 	if (scan->xs_want_itup)
-		ord_tuple(scan, os, ord_row_at(os, c, c->head));
+		ord_tuple(scan, os, c, ord_row_at(os, c, c->head));
 	os->last = os->heap[0];
-	c->pos += os->fwd ? 1 : -1;
+	if (c->slab_sort != NULL)
+		c->slab_pos += os->fwd == c->slab_fwd ? 1 : -1;
+	else
+		c->pos += os->fwd ? 1 : -1;
 	c->head = ord_cur_head(os, c, os->fwd);
 	if (c->head < 0)
 		os->heap[0] = os->heap[--os->nheap];
@@ -250,31 +348,43 @@ ord_flip(SiftOrdStream *os, bool fwd)
 }
 
 static void
+leaf_add(int *leaves, int *nleaves, int leaf)
+{
+	for (int i = 0; i < *nleaves; i++)
+		if (leaves[i] == leaf)
+			return;
+	leaves[(*nleaves)++] = leaf;
+}
+
+static void
 order_inputs(SiftOrdStream *os)
 {
 	sift_phase_visit(sift_resource_id(col_scan_ordered, order_inputs_visits, count));
 	const Size	budget = (Size) work_mem * 1024 / 2;
-	const Size	metadata = sizeof(OrdCursor) + sizeof(int) + SIFT_MEM_INIT_BLOCK;
+	const Size	metadata = sizeof(OrdCursor) + sizeof(int);
 	const Size	per_input = metadata + 64 * os->stride;
-	const int	fan_in = Max(1, Min(64, budget / per_input));
+	const int	fan_in = Max(1, (int) Min(1024, budget / per_input));
 	int			inputs = 1;
-	uint64		slab = 0;
 
 	for (int i = os->plo; i <= os->phi; i++)
 	{
 		const SiftPartTailView *tail = &os->plan->tails[i];
 
 		inputs = Max(inputs, os->plan->partlists[i].nparts + (tail->l0_head != InvalidBlockNumber));
-		slab = Max(slab, tail->l0_rows);
 	}
 	if (inputs <= fan_in && budget / inputs > metadata)
 	{
-		os->window_rows = Min(PG_UINT16_MAX, (budget / inputs - metadata) / os->stride);
-		if (slab <= os->window_rows && os->itup_ok)
+		os->window_rows = (int) Min(PG_UINT16_MAX, (budget / inputs - metadata) / os->stride);
+		if (os->window_rows >= 1)
 			return;
 	}
 	os->sort_forward = os->fwd;
 	os->window_rows = PG_UINT16_MAX;
+	if (!os->itup_ok)
+	{
+		os->s->sink_leaves = os->all_leaves;
+		os->s->nsink_leaves = os->nall_leaves;
+	}
 	sift_f2_sort_begin(os->s, os);
 	for (int i = os->plo; i <= os->phi; i++)
 	{
@@ -288,6 +398,7 @@ order_inputs(SiftOrdStream *os)
 				ord_cur_sort(os, &os->cur[k]);
 		}
 	}
+	ord_end_slabs(os);
 	MemoryContextReset(os->pcx);
 	tuplesort_performsort(os->s->sort);
 }
@@ -314,27 +425,37 @@ ord_begin(IndexScanDesc scan, bool fwd)
 	os->last = -1;
 	os->nkey = os->f->nkey;
 	os->pcx = sift_mem_allocset_create(s->cx, "sift f2 ordered partition");
+	os->rowcx = AllocSetContextCreate(s->cx, "sift f2 ordered row", ALLOCSET_SMALL_SIZES);
 	for (int k = 0; k < os->nkey; k++)
 	{
 		os->key_leaf[k] = os->f->key_cols[k];
 		os->desc[k] = (os->f->spec.sort_flags[k] & SIFT_KEY_DESC) != 0;
 		os->nulls_first[k] = (os->f->spec.sort_flags[k] & SIFT_KEY_NULLS_FIRST) != 0;
-		os->leaves[os->nleaves++] = os->key_leaf[k];
-	}
-	for (int j = 0; j < s->nret; j++)
-	{
-		bool		have = false;
-
-		for (int i = 0; i < os->nleaves; i++)
-			have |= os->leaves[i] == s->ret_leaf[j];
-		if (!have)
-			os->leaves[os->nleaves++] = s->ret_leaf[j];
+		leaf_add(os->leaves, &os->nleaves, os->key_leaf[k]);
+		leaf_add(os->all_leaves, &os->nall_leaves, os->key_leaf[k]);
 	}
 	os->itup_ok = true;
 	for (int j = 0; j < s->nret; j++)
-		os->itup_ok &= TupleDescAttr(s->itupdesc, s->ret_att[j] - 1)->attbyval;
+	{
+		const bool	byval = TupleDescAttr(s->itupdesc, s->ret_att[j] - 1)->attbyval;
+
+		leaf_add(os->all_leaves, &os->nall_leaves, s->ret_leaf[j]);
+		if (byval)
+		{
+			os->ret_slot[j] = os->nret_byval++;
+			leaf_add(os->leaves, &os->nleaves, s->ret_leaf[j]);
+		}
+		else
+		{
+			os->ret_slot[j] = -1;
+			os->itup_ok = false;
+			leaf_add(os->byref_leaves, &os->nbyref_leaves, s->ret_leaf[j]);
+		}
+	}
+	if (!os->itup_ok)
+		os->mat_cx = sift_mem_allocset_create(s->cx, "sift f2 ordered mat");
 	scan->xs_itupdesc = s->itupdesc;
-	os->stride = offsetof(OrdRow, ret) + (Size) s->nret * sizeof(Datum);
+	os->stride = offsetof(OrdRow, ret) + (Size) os->nret_byval * sizeof(Datum);
 	s->sink = ord_sink;
 	s->sink_leaves = os->leaves;
 	s->nsink_leaves = os->nleaves;
@@ -416,7 +537,14 @@ sift_f2_ord_markpos(IndexScanDesc scan)
 	os->mark.pos = os->mark.pos == NULL ? MemoryContextAlloc(os->s->cx, Max(os->ncur, 1) * sizeof(OrdPos)) : repalloc(os->mark.pos, Max(os->ncur, 1) * sizeof(OrdPos));
 	os->mark = (OrdMark) {true, os->fwd, os->ended, os->part, os->last, os->ncur, os->mark.pos};
 	for (int i = 0; i < os->ncur; i++)
-		os->mark.pos[i] = (OrdPos) {os->cur[i].loaded, os->cur[i].win, os->cur[i].pos};
+	{
+		OrdCursor  *c = &os->cur[i];
+		const bool	marked = c->slab_sort != NULL;
+
+		if (marked && c->slab_cursor >= 0)
+			tuplesort_markpos(c->slab_sort);
+		os->mark.pos[i] = (OrdPos) {c->loaded, c->win, c->pos, c->slab_pos, c->slab_cursor, marked};
+	}
 }
 
 void
@@ -424,6 +552,7 @@ sift_f2_ord_restrpos(IndexScanDesc scan)
 {
 	SiftOrdStream *os = ((F2Scan *) scan->opaque)->ord;
 	SiftErrCtx	ctx;
+	bool		same_part;
 
 	if (os && os->s->sort)
 		return tuplesort_restorepos(os->s->sort);
@@ -438,12 +567,13 @@ sift_f2_ord_restrpos(IndexScanDesc scan)
 		return;
 	}
 	sift_errctx_push(&ctx, RelationGetRelid(scan->indexRelation));
-	if (os->part != os->mark.part || os->ncur == 0)
+	same_part = os->part == os->mark.part && os->ncur > 0;
+	if (!same_part)
 		part_cursors(os, os->mark.part, 0, os->plan->partlists[os->mark.part].nparts);
 	os->part = os->mark.part;
 	SIFT_INVARIANT(os->ncur == os->mark.ncur, "the partition of a mark has the cursors it had");
 	for (int i = 0; i < os->ncur; i++)
-		ord_cur_restore(os, &os->cur[i], &os->mark.pos[i]);
+		ord_cur_restore(os, &os->cur[i], &os->mark.pos[i], same_part);
 	os->last = os->mark.last;
 	heap_prime(os);
 	sift_errctx_pop(&ctx);

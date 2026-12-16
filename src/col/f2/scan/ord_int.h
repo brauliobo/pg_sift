@@ -13,6 +13,7 @@ typedef struct OrdRow
 {
 	uint64		tid;
 	int64		key[SIFT_BOUND_COMPS];
+	uint32		row_idx;
 	uint32		retnull;
 	uint8		knull;
 	uint8		maybe;
@@ -53,7 +54,15 @@ typedef struct OrdCursor
 	int			cap;
 	int			pos;			/* the cursor is between rows pos - 1 and pos */
 	int			head;			/* the row the cursor gives next in the direction of the scan, -1: none */
-	MemoryContext datacx;
+	Tuplesortstate *slab_sort;	/* slab-local sort when slab is oversized or has by-ref returned columns */
+	TupleTableSlot *slab_put;
+	TupleTableSlot *slab_get;
+	int64		slab_nrows;
+	int64		slab_pos;
+	int64		slab_cursor;
+	bool		slab_fwd;
+	bool		slab_sorting;
+	bool		slab_slot_valid;
 	SiftCdiMapSlot cd_map;		/* the column deltas of the part, built once for all the windows of the merge */
 } OrdCursor;
 
@@ -62,6 +71,9 @@ typedef struct OrdPos
 	bool		loaded;
 	OrdWin		win;
 	int			pos;
+	int64		slab_pos;
+	int64		slab_cursor;
+	bool		slab_marked;
 } OrdPos;
 
 typedef struct OrdMark
@@ -91,6 +103,12 @@ typedef struct SiftOrdStream
 	bool		desc[SIFT_BOUND_COMPS];
 	int			leaves[SIFT_BOUND_COMPS + INDEX_MAX_KEYS];
 	int			nleaves;
+	int			all_leaves[SIFT_BOUND_COMPS + INDEX_MAX_KEYS];
+	int			nall_leaves;
+	int			byref_leaves[INDEX_MAX_KEYS];
+	int			nbyref_leaves;
+	int			ret_slot[INDEX_MAX_KEYS];
+	int			nret_byval;
 	Size		stride;
 	int			window_rows;
 	bool		sort_forward;
@@ -100,6 +118,13 @@ typedef struct SiftOrdStream
 	bool		fwd;
 	bool		ended;
 	MemoryContext pcx;			/* the cursors of the partition */
+	MemoryContext rowcx;		/* scratch context reset per row during sort feed or on-demand materialization */
+	MemoryContext mat_cx;		/* holds at most one granule's by-ref chunks for emitted winners */
+	uint64		mat_part_gen;
+	uint32		mat_g;
+	bool		mat_valid;
+	SiftLazyGranule mat_lg;
+	SiftGranuleView mat_v;
 	OrdCursor  *cur;
 	int			ncur;
 	int		   *heap;
@@ -117,6 +142,9 @@ ord_row_at(const SiftOrdStream *os, const OrdCursor *c, int i)
 }
 
 extern void sift_f2_sort_begin(F2Scan *s, const SiftOrdStream *os);
+extern void sift_f2_ord_end(F2Scan *s);
+extern TupleDesc sift_f2_sort_tupdesc(const F2Scan *s, const SiftOrdStream *os, bool fwd,
+									  AttrNumber *att, Oid *op, Oid *coll, bool *nulls_first);
 extern int	ord_row_cmp(const SiftOrdStream *os, const OrdRow *a, const OrdRow *b);
 /* The sink of the scan: the rows of a batch of the window a cursor loads, kept in the order the granule has them */
 extern void ord_sink(void *arg, const SiftF2Batch *b);
@@ -127,6 +155,8 @@ extern int	ord_cur_head(SiftOrdStream *os, OrdCursor *c, bool fwd);
 /* Takes back the row the cursor advanced over in direction fwd: its position is before it again */
 extern void ord_cur_unstep(SiftOrdStream *os, OrdCursor *c, bool fwd);
 /* The window a mark names, read again */
-extern void ord_cur_restore(SiftOrdStream *os, OrdCursor *c, const OrdPos *p);
+extern void ord_cur_restore(SiftOrdStream *os, OrdCursor *c, const OrdPos *p, bool same_part);
+/* Granule number of the cursor's current window */
+extern uint32 ord_cur_granule(const OrdCursor *c, uint32 gi);
 
 #endif							/* SIFT_F2_ORD_INT_H */

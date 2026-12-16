@@ -37,8 +37,9 @@ sift_f2_stream_put(F2Scan *s, uint64 key)
 	if (st->n == st->cap)
 	{
 		const uint64 cap = st->cap == 0 ? 1024 : st->cap * 2;
+		const uint64 limit = Min((uint64) work_mem * 1024 / 4, MaxAllocSize);
 
-		if (cap * sizeof(uint64) > Min((uint64) work_mem * 1024, MaxAllocSize))
+		if (cap * sizeof(uint64) > limit)
 			return false;
 		st->key = st->key != NULL ? repalloc(st->key, cap * sizeof(uint64)) : MemoryContextAlloc(s->cx, cap * sizeof(uint64));
 		st->cap = cap;
@@ -52,14 +53,14 @@ sift_f2_stream_drain(F2Scan *s, void (*put) (F2Scan *s, uint64 key))
 {
 	SiftF2Stream *st = s->stream;
 
-	for (uint64 i = 0; st != NULL && i < st->n; i++)
-		put(s, st->key[i]);
-	if (st != NULL)
-	{
-		pfree(st->key);
-		pfree(st);
-	}
 	s->stream = NULL;
+	if (st == NULL)
+		return;
+	for (uint64 i = 0; i < st->n; i++)
+		put(s, st->key[i]);
+	if (st->key != NULL)
+		pfree(st->key);
+	pfree(st);
 }
 
 void

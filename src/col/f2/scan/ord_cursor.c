@@ -66,19 +66,19 @@ row_accepted(const SiftOrdStream *os, const OrdRow *o)
 }
 
 static void
-sort_row(SiftOrdStream *os, const OrdRow *row)
+sort_slot_put(SiftOrdStream *os, Tuplesortstate *sort, TupleTableSlot *slot, const OrdRow *row, const SiftF2Batch *b, int r)
 {
-	sift_phase_visit(sift_resource_id(col_scan_ordered, sort_row_visits, count));
 	F2Scan	   *s = os->s;
-	TupleTableSlot *slot = s->put;
+	MemoryContext old = MemoryContextSwitchTo(os->rowcx);
 
 	ExecClearTuple(slot);
 	slot->tts_values[0] = Int64GetDatum((int64) (row->tid << 1 | row->maybe));
 	slot->tts_isnull[0] = false;
 	for (int j = 0; j < s->nret; j++)
 	{
-		slot->tts_isnull[j + 1] = (row->retnull >> j) & 1;
-		slot->tts_values[j + 1] = slot->tts_isnull[j + 1] ? 0 : row->ret[j];
+		slot->tts_values[j + 1] = (Datum) 0;
+		slot->tts_isnull[j + 1] = !sift_f2_view_datum(&os->schema->cols[s->ret_leaf[j]], &b->views[s->ret_leaf[j]], r,
+													  &slot->tts_values[j + 1], TupleDescAttr(s->itupdesc, s->ret_att[j] - 1));
 	}
 	for (int k = 0; k < os->nkey; k++)
 	{
@@ -86,7 +86,94 @@ sort_row(SiftOrdStream *os, const OrdRow *row)
 		slot->tts_values[s->nret + 1 + k] = Int64GetDatum(row->key[k]);
 	}
 	ExecStoreVirtualTuple(slot);
-	tuplesort_puttupleslot(s->sort, slot);
+	tuplesort_puttupleslot(sort, slot);
+	ExecClearTuple(slot);
+	MemoryContextSwitchTo(old);
+	MemoryContextReset(os->rowcx);
+}
+
+static void
+sort_row(SiftOrdStream *os, const OrdRow *row, const SiftF2Batch *b, int r)
+{
+	sift_phase_visit(sift_resource_id(col_scan_ordered, sort_row_visits, count));
+	sort_slot_put(os, os->s->sort, os->s->put, row, b, r);
+}
+
+static void
+slab_sort_init(SiftOrdStream *os, OrdCursor *c)
+{
+	MemoryContext old = MemoryContextSwitchTo(os->pcx);
+	AttrNumber	att[SIFT_BOUND_COMPS + 1];
+	Oid			op[SIFT_BOUND_COMPS + 1],
+				coll[SIFT_BOUND_COMPS + 1] = {0};
+	bool		nulls_first[SIFT_BOUND_COMPS + 1] = {0};
+	TupleDesc	desc = sift_f2_sort_tupdesc(os->s, os, c->slab_fwd, att, op, coll, nulls_first);
+
+	c->slab_put = MakeSingleTupleTableSlot(desc, &TTSOpsVirtual);
+	c->slab_get = MakeSingleTupleTableSlot(desc, &TTSOpsMinimalTuple);
+	c->slab_sort = tuplesort_begin_heap(desc, os->nkey + 1, att, op, coll, nulls_first, Max(64, work_mem / 4), NULL, TUPLESORT_RANDOMACCESS);
+	MemoryContextSwitchTo(old);
+}
+
+static void
+slab_unpack(SiftOrdStream *os, OrdCursor *c)
+{
+	const F2Scan *s = os->s;
+	OrdRow	   *o = ord_row_at(os, c, 0);
+	uint64		t;
+
+	slot_getallattrs(c->slab_get);
+	t = (uint64) DatumGetInt64(c->slab_get->tts_values[0]);
+	o->tid = t >> 1;
+	o->maybe = (uint8) (t & 1);
+	o->row_idx = 0;
+	o->knull = 0;
+	o->retnull = 0;
+	for (int k = 0; k < os->nkey; k++)
+	{
+		const bool	isnull = c->slab_get->tts_isnull[s->nret + 1 + k];
+
+		o->knull |= (uint8) isnull << k;
+		o->key[k] = isnull ? 0 : DatumGetInt64(c->slab_get->tts_values[s->nret + 1 + k]);
+	}
+	c->slab_slot_valid = true;
+}
+
+static void
+slab_seek(SiftOrdStream *os, OrdCursor *c, int64 want)
+{
+	if (c->slab_cursor == want && c->slab_slot_valid)
+		return;
+	if (c->slab_cursor == want)
+	{
+		if (want == 0)
+		{
+			tuplesort_rescan(c->slab_sort);
+			c->slab_cursor = -1;
+		}
+		else
+		{
+			bool		ok = tuplesort_gettupleslot(c->slab_sort, false, false, c->slab_get, NULL);
+
+			SIFT_INVARIANT(ok, "slab sort steps back to re-read marked row");
+			c->slab_cursor--;
+		}
+	}
+	while (c->slab_cursor < want)
+	{
+		bool		ok = tuplesort_gettupleslot(c->slab_sort, true, false, c->slab_get, NULL);
+
+		SIFT_INVARIANT(ok, "slab sort steps forward within bounds");
+		c->slab_cursor++;
+	}
+	while (c->slab_cursor > want)
+	{
+		bool		ok = tuplesort_gettupleslot(c->slab_sort, false, false, c->slab_get, NULL);
+
+		SIFT_INVARIANT(ok, "slab sort steps backward within bounds");
+		c->slab_cursor--;
+	}
+	slab_unpack(os, c);
 }
 
 void
@@ -95,8 +182,8 @@ ord_sink(void *arg, const SiftF2Batch *b)
 	OrdCursor  *c = arg;
 	SiftOrdStream *os = c->os;
 	const F2Scan *s = os->s;
-	const int	nlive = s->sort ? 1 : c->nrows + sift_f2_batch_rows(b);
-	MemoryContext old;
+	const bool	to_sort = s->sort != NULL || c->slab_sorting;
+	const int	nlive = to_sort ? 1 : c->nrows + sift_f2_batch_rows(b);
 
 	if (nlive > c->cap)
 	{
@@ -104,7 +191,6 @@ ord_sink(void *arg, const SiftF2Batch *b)
 			repalloc(c->rows, (Size) nlive * os->stride);
 		c->cap = nlive;
 	}
-	old = MemoryContextSwitchTo(c->datacx);
 	for (int w = 0; w < (b->n + 63) / 64; w++)
 		for (uint64 bits = b->live[w] | b->maybe[w]; bits != 0; bits &= bits - 1)
 		{
@@ -113,6 +199,7 @@ ord_sink(void *arg, const SiftF2Batch *b)
 
 			o->tid = b->tid[r];
 			o->maybe = (((b->maybe[w] >> (r & 63)) & 1) | s->recheck_all) != 0;
+			o->row_idx = (uint32) r;
 			o->knull = 0;
 			o->retnull = 0;
 			for (int k = 0; k < os->nkey; k++)
@@ -127,18 +214,27 @@ ord_sink(void *arg, const SiftF2Batch *b)
 				c->nrows--;
 				continue;
 			}
-			for (int j = 0; j < s->nret; j++)
-				if (!sift_f2_view_datum(&os->schema->cols[s->ret_leaf[j]], &b->views[s->ret_leaf[j]], r, &o->ret[j],
-									 TupleDescAttr(s->itupdesc, s->ret_att[j] - 1)))
-					o->retnull |= 1U << j;
-			if (s->sort)
+			if (s->sort != NULL)
 			{
-				sort_row(os, o);
+				sort_row(os, o, b, r);
 				c->nrows = 0;
-				MemoryContextReset(c->datacx);
+				continue;
 			}
+			if (c->slab_sorting)
+			{
+				if (c->slab_sort == NULL)
+					slab_sort_init(os, c);
+				sort_slot_put(os, c->slab_sort, c->slab_put, o, b, r);
+				c->slab_nrows++;
+				c->nrows = 0;
+				continue;
+			}
+			for (int j = 0; j < s->nret; j++)
+				if (os->ret_slot[j] >= 0 &&
+					!sift_f2_view_datum(&os->schema->cols[s->ret_leaf[j]], &b->views[s->ret_leaf[j]], r,
+										&o->ret[os->ret_slot[j]], TupleDescAttr(s->itupdesc, s->ret_att[j] - 1)))
+					o->retnull |= 1U << j;
 		}
-	MemoryContextSwitchTo(old);
 }
 
 /* ---- the windows ---- */
@@ -151,8 +247,8 @@ typedef struct OrdReq
 } OrdReq;
 
 /* The granule of the part the gi-th granule of the spans of the cursor is */
-static uint32
-cur_granule(const OrdCursor *c, uint32 gi)
+uint32
+ord_cur_granule(const OrdCursor *c, uint32 gi)
 {
 	int			sp = 0;
 
@@ -171,7 +267,7 @@ cur_granule(const OrdCursor *c, uint32 gi)
 static OrdReq
 req_all(const OrdCursor *c, uint32 gi)
 {
-	return (OrdReq) {{gi, 0, c->pin->gdir[cur_granule(c, gi)].nrows}, 0};
+	return (OrdReq) {{gi, 0, c->pin->gdir[ord_cur_granule(c, gi)].nrows}, 0};
 }
 
 static OrdReq
@@ -228,7 +324,6 @@ cur_load(SiftOrdStream *os, OrdCursor *c, OrdReq q, bool fwd)
 	MemoryContext old = MemoryContextSwitchTo(s->cx);
 	uint32		g;
 
-	MemoryContextReset(c->datacx);
 	c->nrows = 0;
 	c->win = q.w;
 	c->loaded = true;
@@ -236,15 +331,37 @@ cur_load(SiftOrdStream *os, OrdCursor *c, OrdReq q, bool fwd)
 	s->part = c->d;
 	if (c->pin == NULL)
 	{
+		if (s->sort == NULL && (!os->itup_ok || (c->tv != NULL && c->tv->l0_rows > (uint64) os->window_rows)))
+		{
+			c->slab_sorting = true;
+			c->slab_fwd = fwd;
+			c->slab_nrows = 0;
+			c->slab_pos = 0;
+			c->slab_cursor = -1;
+			c->slab_slot_valid = false;
+			if (!os->itup_ok)
+			{
+				s->sink_leaves = os->all_leaves;
+				s->nsink_leaves = os->nall_leaves;
+			}
+			scan_slab(os->rel, s, os->f, os->schema, c->e, c->l0_head, c->px, os->snap);
+			s->sink_leaves = os->leaves;
+			s->nsink_leaves = os->nleaves;
+			c->slab_sorting = false;
+			if (c->slab_sort != NULL)
+				tuplesort_performsort(c->slab_sort);
+			MemoryContextSwitchTo(old);
+			return;
+		}
 		scan_slab(os->rel, s, os->f, os->schema, c->e, c->l0_head, c->px, os->snap);
-		if (c->nrows > 1)
+		if (s->sort == NULL && c->nrows > 1)
 			qsort_arg(c->rows, c->nrows, os->stride, row_qcmp, os);
 		MemoryContextSwitchTo(old);
 		return;
 	}
 	if (c->cached)
 	{
-		sift_rescan_granule(os->rel, s, os->rc, os->schema, c->pin, c->tv, c->manifest_ver, cur_granule(c, q.w.gi), c->px, os->snap);
+		sift_rescan_granule(os->rel, s, os->rc, os->schema, c->pin, c->tv, c->manifest_ver, ord_cur_granule(c, q.w.gi), c->px, os->snap);
 		MemoryContextSwitchTo(old);
 		return;
 	}
@@ -255,7 +372,7 @@ cur_load(SiftOrdStream *os, OrdCursor *c, OrdReq q, bool fwd)
 		if (exc != c->pcx.pp.exc)
 			pfree((void *) exc);
 	}
-	g = cur_granule(c, q.w.gi);
+	g = ord_cur_granule(c, q.w.gi);
 	s->cands = c->cands;
 	s->rowwin = (SiftF2RowWin) {q.w.lo, q.w.hi, q.keep, fwd, fwd ? q.w.hi : q.w.lo};
 	scan_span(os->rel, s, os->schema, c->pin, &c->pcx.pp, g, g + 1, c->px, os->snap);
@@ -284,7 +401,6 @@ ord_cur_init(SiftOrdStream *os, OrdCursor *c, const SiftPartitionEntry *e, const
 	c->e = e;
 	c->d = d;
 	c->px = px;
-	c->datacx = sift_mem_allocset_create(os->pcx, "sift f2 ordered row");
 	c->cd_map.cx = os->pcx;
 	c->ngran = 1;
 }
@@ -308,6 +424,15 @@ ord_cur_head(SiftOrdStream *os, OrdCursor *c, bool fwd)
 			return -1;
 		cur_enter(os, c, win_first(c, fwd), fwd);
 	}
+	if (c->slab_sort != NULL)
+	{
+		const int64 want = fwd == c->slab_fwd ? c->slab_pos : c->slab_pos - 1;
+
+		if (want < 0 || want >= c->slab_nrows)
+			return -1;
+		slab_seek(os, c, want);
+		return 0;
+	}
 	for (;;)
 	{
 		if (fwd ? c->pos < c->nrows : c->pos > 0)
@@ -321,6 +446,11 @@ ord_cur_head(SiftOrdStream *os, OrdCursor *c, bool fwd)
 void
 ord_cur_unstep(SiftOrdStream *os, OrdCursor *c, bool fwd)
 {
+	if (c->slab_sort != NULL)
+	{
+		c->slab_pos += fwd == c->slab_fwd ? -1 : 1;
+		return;
+	}
 	while (fwd ? c->pos == 0 : c->pos == c->nrows)
 	{
 		cur_load(os, c, req_keep(c, win_before(c, fwd)), !fwd);
@@ -330,12 +460,45 @@ ord_cur_unstep(SiftOrdStream *os, OrdCursor *c, bool fwd)
 }
 
 void
-ord_cur_restore(SiftOrdStream *os, OrdCursor *c, const OrdPos *p)
+ord_cur_restore(SiftOrdStream *os, OrdCursor *c, const OrdPos *p, bool same_part)
 {
-	const bool	same = c->loaded && c->win.gi == p->win.gi && c->win.lo == p->win.lo && c->win.hi == p->win.hi;
+	if (c->pin == NULL)
+	{
+		if (p->loaded)
+		{
+			if (!c->loaded)
+				cur_load(os, c, (OrdReq) {0}, os->fwd);
+			if (c->slab_sort != NULL)
+			{
+				if (same_part && p->slab_marked)
+				{
+					if (p->slab_cursor >= 0)
+					{
+						tuplesort_restorepos(c->slab_sort);
+						c->slab_cursor = p->slab_cursor;
+					}
+					else
+					{
+						tuplesort_rescan(c->slab_sort);
+						c->slab_cursor = -1;
+					}
+					c->slab_slot_valid = false;
+				}
+				c->slab_pos = p->slab_pos;
+				c->loaded = true;
+				return;
+			}
+		}
+		c->loaded = p->loaded;
+		c->pos = p->pos;
+		return;
+	}
+	{
+		const bool	same = c->loaded && c->win.gi == p->win.gi && c->win.lo == p->win.lo && c->win.hi == p->win.hi;
 
-	if (p->loaded && !same)
-		cur_load(os, c, (OrdReq) {p->win, 0}, true);
-	c->loaded = p->loaded;
-	c->pos = p->pos;
+		if (p->loaded && !same)
+			cur_load(os, c, (OrdReq) {p->win, 0}, true);
+		c->loaded = p->loaded;
+		c->pos = p->pos;
+	}
 }

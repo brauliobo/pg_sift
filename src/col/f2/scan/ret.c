@@ -97,34 +97,48 @@ sift_f2_amcanreturn(Relation index, int attno)
 	return sift_col_amcanreturn(index, attno);
 }
 
+TupleDesc
+sift_f2_sort_tupdesc(const F2Scan *s, const SiftOrdStream *os, bool fwd,
+					 AttrNumber *att, Oid *op, Oid *coll, bool *nulls_first)
+{
+	const int	nkey = os != NULL ? os->nkey : 0;
+	TupleDesc	desc = CreateTemplateTupleDesc(s->nret + 1 + nkey);
+
+	TupleDescInitEntry(desc, 1, "addr", INT8OID, -1, 0);
+	for (int j = 0; j < s->nret; j++)
+	{
+		Form_pg_attribute a = TupleDescAttr(s->itupdesc, s->ret_att[j] - 1);
+
+		TupleDescInitEntry(desc, j + 2, "c", a->atttypid, a->atttypmod, a->attndims);
+	}
+	for (int k = 0; k < nkey; k++)
+	{
+		att[k] = s->nret + 2 + k;
+		TupleDescInitEntry(desc, att[k], "key", INT8OID, -1, 0);
+		op[k] = os->desc[k] == fwd ? get_commutator(Int8LessOperator) : Int8LessOperator;
+		coll[k] = InvalidOid;
+		nulls_first[k] = os->nulls_first[k] == fwd;
+	}
+	att[nkey] = 1;
+	op[nkey] = os != NULL && !fwd ? get_commutator(Int8LessOperator) : Int8LessOperator;
+	coll[nkey] = InvalidOid;
+	nulls_first[nkey] = false;
+	sift_tupdesc_finalize(desc);
+	return desc;
+}
+
 void
 sift_f2_sort_begin(F2Scan *s, const SiftOrdStream *os)
 {
 	sift_phase_visit(sift_resource_id(col_scan_ordered, sort_begin_visits, count));
 	MemoryContext old = MemoryContextSwitchTo(s->cx);
 	const int	nkey = os ? os->nkey : 0;
-	TupleDesc	desc = CreateTemplateTupleDesc(s->nret + 1 + nkey);
 	AttrNumber	att[SIFT_BOUND_COMPS + 1];
-	Oid			op[SIFT_BOUND_COMPS + 1], coll[SIFT_BOUND_COMPS + 1] = {0};
+	Oid			op[SIFT_BOUND_COMPS + 1],
+				coll[SIFT_BOUND_COMPS + 1] = {0};
 	bool		nulls_first[SIFT_BOUND_COMPS + 1] = {0};
+	TupleDesc	desc = sift_f2_sort_tupdesc(s, os, os != NULL ? os->fwd : true, att, op, coll, nulls_first);
 
-	TupleDescInitEntry(desc, 1, "addr", INT8OID, -1, 0);
-	for (int j = 0; j < s->nret; j++)
-	{
-		Form_pg_attribute att = TupleDescAttr(s->itupdesc, s->ret_att[j] - 1);
-
-		TupleDescInitEntry(desc, j + 2, "c", att->atttypid, att->atttypmod, att->attndims);
-	}
-	for (int k = 0; k < nkey; k++)
-	{
-		att[k] = s->nret + 2 + k;
-		TupleDescInitEntry(desc, att[k], "key", INT8OID, -1, 0);
-		op[k] = os->desc[k] == os->fwd ? get_commutator(Int8LessOperator) : Int8LessOperator;
-		nulls_first[k] = os->nulls_first[k] == os->fwd;
-	}
-	att[nkey] = 1;
-	op[nkey] = os && !os->fwd ? get_commutator(Int8LessOperator) : Int8LessOperator;
-	sift_tupdesc_finalize(desc);
 	s->rowcx = AllocSetContextCreate(s->cx, "sift f2 returned row", ALLOCSET_SMALL_SIZES);
 	s->put = MakeSingleTupleTableSlot(desc, &TTSOpsVirtual);
 	s->get = MakeSingleTupleTableSlot(desc, &TTSOpsMinimalTuple);
@@ -188,6 +202,7 @@ sift_f2_scan_sort_put(F2Scan *s, const SiftColSchema *schema, uint64 tid, bool m
 void
 sift_f2_scan_sort_end(F2Scan *s)
 {
+	sift_f2_ord_end(s);
 	if (s->sort == NULL)
 		return;
 	tuplesort_end(s->sort);

@@ -4838,15 +4838,18 @@ col/f2/scan/chunk_filter.c	loop*2	sift_f2_cfilt_apply_res sift_f2_colview_decode
 col/f2/scan/fetch.c	allocate	collected
 col/f2/scan/fetch.c	callback	sift_f2_amendscan sift_f2_amgetbitmap
 col/f2/scan/int.h	loop	sift_f2_batch_rows
+col/f2/scan/ord_cursor.c	allocate	slab_sort_init
 col/f2/scan/ord_cursor.c	allocate*2 callback loop*4	ord_sink
-col/f2/scan/ord_cursor.c	loop	cur_granule ord_cur_head ord_cur_unstep ord_row_cmp
-col/f2/scan/ord_cursor.c	loop*2	row_accepted
-col/f2/scan/ord_stream.c	allocate loop*4	ord_begin
+col/f2/scan/ord_cursor.c	loop	ord_cur_granule ord_cur_head ord_cur_unstep ord_row_cmp slab_unpack
+col/f2/scan/ord_cursor.c	loop*2	row_accepted slab_seek sort_slot_put
+col/f2/scan/ord_stream.c	allocate loop*2	ord_begin
+col/f2/scan/ord_stream.c	allocate loop*3	ord_materialize_byref
 col/f2/scan/ord_stream.c	allocate*2 callback loop	sift_f2_ord_markpos
 col/f2/scan/ord_stream.c	allocate*4 loop*2	part_cursors
 col/f2/scan/ord_stream.c	callback	sift_f2_ord_gettuple
 col/f2/scan/ord_stream.c	callback loop	sift_f2_ord_restrpos
-col/f2/scan/ord_stream.c	loop	heap_prime ord_fill ord_release ord_tuple
+col/f2/scan/ord_stream.c	loop	heap_prime leaf_add ord_end_slabs ord_fill ord_release
+col/f2/scan/ord_stream.c	loop*2	ord_tuple
 col/f2/scan/part_answer.c	allocate loop	sift_f2_part_dicts_answer sift_f2_prefetch_window
 col/f2/scan/part_answer.c	allocate loop*2	sift_f2_zones_answer
 col/f2/scan/part_answer.c	loop	sift_f2_call_gran_sink
@@ -4868,6 +4871,7 @@ col/f2/scan/rescan_cache.c	loop*4	sift_rescan_begin
 col/f2/scan/ret.c	allocate*2	sift_f2_view_datum
 col/f2/scan/ret.c	callback	sift_f2_amcanreturn
 col/f2/scan/ret.c	loop	sift_f2_returned_tuple sift_f2_scan_sort_put
+col/f2/scan/ret.c	loop*2	sift_f2_sort_tupdesc
 col/f2/scan/scan.c	allocate callback	sift_f2_ambeginscan
 col/f2/scan/scan.c	allocate loop	pred_zones price_filter sift_f2_scan_sink_bitmap
 col/f2/scan/scan.c	allocate loop*2	load_payload_chunks load_pred_chunks sift_f2_part_cfilt

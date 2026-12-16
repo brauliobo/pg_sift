@@ -274,7 +274,7 @@ load_payload_chunks(Relation rel, const F2Scan *s, SiftLazyGranule *lg, bool nee
 
 	if (need_tids && !lg->loaded[SIFT_COL_TID_IDX])
 		chunks[nc++] = SIFT_COL_TID_IDX;
-	for (int j = 0; j < s->nret; j++)
+	for (int j = 0; s->sink == NULL && j < s->nret; j++)
 		if (!lg->loaded[s->ret_leaf[j] + 1])
 			chunks[nc++] = s->ret_leaf[j] + 1;
 	for (int j = 0; j < s->nsink_leaves; j++)

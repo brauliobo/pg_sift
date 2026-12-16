@@ -215,7 +215,7 @@ sift_f2_scan_decode_pred_views(const F2Scan *s, const SiftColSchema *schema, con
 void
 sift_f2_scan_decode_payload_views(const F2Scan *s, const SiftColSchema *schema, const SiftGranuleView *v, int n, const uint16 *rows, int nrows, ColView *views)
 {
-	for (int j = 0; j < s->nret; j++)
+	for (int j = 0; s->sink == NULL && j < s->nret; j++)
 		if (views[s->ret_leaf[j]].isnull == NULL)
 		{
 			views[s->ret_leaf[j]] = sift_f2_decode_view(&schema->cols[s->ret_leaf[j]], v, s->ret_leaf[j], n, false, rows, nrows);

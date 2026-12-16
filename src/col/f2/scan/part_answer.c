@@ -66,7 +66,7 @@ sift_f2_scan_used_cols(const F2Scan *s, const SiftColSchema *schema, bool *used,
 	for (int k = 0; k < s->npreds; k++)
 		for (int c = s->preds[k].col; c < s->preds[k].col + sift_f2_pred_nleaves(schema->cols, &s->preds[k]); c++)
 			n += !used[c] && (used[c] = true);
-	for (int j = 0; j < s->nret; j++)
+	for (int j = 0; s->sink == NULL && j < s->nret; j++)
 		n += !used[s->ret_leaf[j]] && (used[s->ret_leaf[j]] = true);
 	for (int j = 0; j < s->nsink_leaves; j++)
 		n += !used[s->sink_leaves[j]] && (used[s->sink_leaves[j]] = true);
