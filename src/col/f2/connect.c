@@ -153,9 +153,7 @@ needs_journal(Oid index, Oid heap)
 
 	sift_depend_scan_begin(&scan, RelationRelationId, index, true);
 	while (sift_depend_scan_next(&scan, &e))
-		if (e.deptype == DEPENDENCY_NORMAL && !e.subid && !e.rel_subid &&
-			(sift_col_is_index_oid(e.rel) || sift_relid_relam(e.rel) == sift_catalog()->preagg_am) &&
-			IndexGetRelation(e.rel, true) != heap)
+		if (sift_conn_is_consumer_edge(&e, heap))
 		{
 			found = true;
 			break;

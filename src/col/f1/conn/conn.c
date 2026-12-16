@@ -11,6 +11,7 @@
 #include "access/stratnum.h"
 #include "access/table.h"
 #include "catalog/dependency.h"
+#include "catalog/index.h"
 #include "catalog/indexing.h"
 #include "catalog/pg_depend.h"
 #include "catalog/pg_class.h"
@@ -31,6 +32,7 @@
 #include "col/pg.h"
 #include "col/f1/conn/conn.h"
 #include "col/scope/scope.h"
+#include "core/catalog.h"
 #include "core/cmp.h"
 #include "core/depend.h"
 #include "core/errctx.h"
@@ -261,18 +263,59 @@ sift_conn_enable(Relation heap, Relation index, bool read_after, AttrNumber tag_
 	return lineage;
 }
 
+bool
+sift_conn_is_consumer_edge(const SiftDependEdge *e, Oid parent_heap)
+{
+	const SiftCatalog *cat = sift_catalog();
+	Oid			am;
+	Oid			child_heap;
+
+	if (e->deptype != DEPENDENCY_NORMAL || e->rel_subid != 0 || e->subid != 0 ||
+		get_rel_relkind(e->rel) != RELKIND_INDEX)
+		return false;
+	am = get_rel_relam(e->rel);
+	if (am != cat->col_am && am != cat->scope_am && am != cat->preagg_am)
+		return false;
+	child_heap = IndexGetRelation(e->rel, true);
+	return OidIsValid(child_heap) && child_heap != parent_heap;
+}
+
 List *
 sift_conn_children(Oid parent_index)
 {
+	Oid			parent_heap = IndexGetRelation(parent_index, true);
 	SiftDependScan scan;
 	SiftDependEdge e;
 	List	   *children = NIL;
 
+	if (!OidIsValid(parent_heap))
+		return NIL;
 	sift_depend_scan_begin(&scan, RelationRelationId, parent_index, true);
 	while (sift_depend_scan_next(&scan, &e))
-		if (e.deptype == DEPENDENCY_NORMAL && e.rel_subid == 0 && e.subid == 0 && get_rel_relkind(e.rel) == RELKIND_INDEX && get_rel_relam(e.rel) == sift_col_am_oid())
+		if (sift_conn_is_consumer_edge(&e, parent_heap))
 			children = lappend_oid(children, e.rel);
 	sift_depend_scan_end(&scan);
+	return children;
+}
+
+List *
+sift_conn_build_children(Relation heap, Relation index, Oid *origin_out)
+{
+	Oid			origin = RelationGetRelid(index);
+	List	   *children = sift_conn_children(origin);
+
+	if (children == NIL)
+	{
+		Oid			swap = sift_col_swap_origin(heap, index, false);
+
+		if (OidIsValid(swap))
+		{
+			origin = swap;
+			children = sift_conn_children(origin);
+		}
+	}
+	if (origin_out != NULL)
+		*origin_out = origin;
 	return children;
 }
 
@@ -299,12 +342,9 @@ sift_conn_connect(Relation child_index, Relation parent_heap, Relation parent_in
 void
 sift_conn_build(Relation heap, Relation index)
 {
-	Oid			origin = RelationGetRelid(index);
-	List	   *children = sift_conn_children(origin);
+	List	   *children = sift_conn_build_children(heap, index, NULL);
 	AttrNumber	tag_att = InvalidAttrNumber;
 
-	if (children == NIL && (origin = sift_col_swap_origin(heap, index, false)) != InvalidOid)
-		children = sift_conn_children(origin);
 	if (children != NIL && sift_col_track_on(index))
 	{
 		check_key(heap, index);

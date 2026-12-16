@@ -82,8 +82,11 @@ extern SiftConnSpecs *sift_conn_specs(Relation child_index);
 extern void sift_conn_specs_free(SiftConnSpecs *all);
 /* The text of one connection, as the option writes it */
 extern char *sift_conn_text(const SiftConnSpec *s);
-/* The sift_col indexes connected to the parent index */
+/* The indexes connected to or journaling from the parent index (sift_col, sift_scope, sift_preagg on other tables) */
+struct SiftDependEdge;
+extern bool sift_conn_is_consumer_edge(const struct SiftDependEdge *e, Oid parent_heap);
 extern List *sift_conn_children(Oid parent_index);
+extern List *sift_conn_build_children(Relation heap, Relation index, Oid *origin_out);
 extern void sift_conn_depend(Relation child_index, Relation parent_index);
 /* CREATE INDEX, REINDEX and ALTER INDEX of the child: connects to the parent indexes the option names, or removes the connections */
 extern void sift_conn_resolve(Relation child_heap, Relation child_index);

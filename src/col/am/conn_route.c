@@ -345,15 +345,25 @@ sift_col_repack_index_oid(const char *name)
 bool
 sift_conn_route_format1(Relation heap, Relation index)
 {
-	Oid			origin = RelationGetRelid(index);
-	List	   *children = sift_conn_children(origin);
+	Oid			origin;
+	List	   *children = sift_conn_build_children(heap, index, &origin);
+	bool		format1 = false;
 
-	if (children == NIL && (origin = sift_col_swap_origin(heap, index, false)) != InvalidOid)
-		children = sift_conn_children(origin);
 	foreach_oid(child, children)
-		if (major_of(child) == SIFT_FORMAT_MAJOR)
-			return true;
-	return (children != NIL && sift_scope_users(origin) != NIL) || any_parent(heap, index, 0, is_format1);
+		if (sift_col_is_index_oid(child) && major_of(child) == SIFT_FORMAT_MAJOR)
+		{
+			format1 = true;
+			break;
+		}
+	if (!format1 && children != NIL)
+	{
+		List	   *users = sift_scope_users(origin);
+
+		format1 = users != NIL;
+		list_free(users);
+	}
+	list_free(children);
+	return format1 || any_parent(heap, index, 0, is_format1);
 }
 
 static bool

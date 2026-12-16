@@ -115,3 +115,5 @@ nested-rescan	src/col/f2/agg/unnest/two_stream_par_fold.c	par_rollup_children	28
 unbounded-loop	src/col/f2/cube/build.c	granule_cut	3a0369802c178ebf	One pass over active keys matched in the current granule.
 nested-rescan	src/col/f2/cube/build.c	granule_cut	59d14bc72b2d42c3	One pass over member runs belonging to one active key in the granule.
 nested-rescan	src/col/f2/preagg/build_read.c	encode_dictionaries	cb9c7d97b95103fa	One pass over at most SIFT_GRANULE_ROWS rows per dictionary leaf.
+unclassified-walk	src/col/am/conn_route.c	sift_conn_route_format1	608f280ab066bef2	One DDL-time pass over connected/scope child indexes of the rebuilt index.
+unclassified-walk	src/col/scope/journal.c	owner_scope_text	1dc19de92c4ca789	One DDL-time pass over reloptions of a single owner index.

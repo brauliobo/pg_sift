@@ -39,6 +39,7 @@
 #include "col/scope/scope.h"
 #include "col/scope/memo.h"
 #include "core/cachebudget.h"
+#include "core/catalog.h"
 #include "core/u64set.h"
 
 /* The relations of the journals of a scope, and the btree of the via relation that lists the members of a group, open and locked */
@@ -282,11 +283,17 @@ sift_scope_take(Relation index, int scope, Snapshot snap, SiftConnStamp *stamp)
 
 	memset(stamp, 0, SIFT_SCOPE_JOURNALS * sizeof(SiftConnStamp));
 	if (journals_open(index, scope, AccessShareLock, &J))
-		for (int j = 0; j < J.n && (j == 0 || why == SIFT_CONN_OK); j++)
-			why = sift_conn_take(J.rel[j], J.jidx[j], snap, &stamp[j], NULL);
+	{
+		why = SIFT_CONN_OK;
+		for (int j = 0; j < J.n; j++)
+		{
+			SiftConnWhy jwhy = sift_conn_take(J.rel[j], J.jidx[j], snap, &stamp[j], NULL);
+
+			if (jwhy != SIFT_CONN_OK && why == SIFT_CONN_OK)
+				why = jwhy;
+		}
+	}
 	journals_close(&J);
-	if (why != SIFT_CONN_OK)
-		memset(stamp, 0, SIFT_SCOPE_JOURNALS * sizeof(SiftConnStamp));
 	return why;
 }
 
@@ -624,29 +631,46 @@ hop_tagatt(const SiftScopeSpec *s, int j, Oid fact, Relation heap, Relation inde
 	return j == 2 ? a : b;
 }
 
-/* The option scope of the ready, valid index owner as its pg_class row holds it, NULL when it has none or is no index of the access method am */
+/* The scope declaration of the ready, valid index owner as its pg_class row holds it, NULL when it has none or is neither sift_col nor sift_scope */
 static char *
 owner_scope_text(Oid owner, Oid am, Oid *fact)
 {
 	HeapTuple	itup = SearchSysCache1(INDEXRELID, ObjectIdGetDatum(owner));
+	Form_pg_index ix;
+	AttrNumber	member = InvalidAttrNumber;
 	HeapTuple	ctup;
+	Oid			owner_am;
 	char	   *text = NULL;
 	bool		isnull;
 	Datum		opts;
 
 	if (!HeapTupleIsValid(itup))
 		return NULL;
-	*fact = ((Form_pg_index) GETSTRUCT(itup))->indrelid;
-	ctup = ((Form_pg_index) GETSTRUCT(itup))->indisvalid && ((Form_pg_index) GETSTRUCT(itup))->indisready ? SearchSysCache1(RELOID, ObjectIdGetDatum(owner)) : NULL;
+	ix = (Form_pg_index) GETSTRUCT(itup);
+	*fact = ix->indrelid;
+	if (ix->indnatts > 0)
+		member = ix->indkey.values[0];
+	ctup = ix->indisvalid && ix->indisready ? SearchSysCache1(RELOID, ObjectIdGetDatum(owner)) : NULL;
 	ReleaseSysCache(itup);
 	if (!HeapTupleIsValid(ctup))
 		return NULL;
+	owner_am = ((Form_pg_class) GETSTRUCT(ctup))->relam;
 	opts = SysCacheGetAttr(RELOID, ctup, Anum_pg_class_reloptions, &isnull);
-	if (((Form_pg_class) GETSTRUCT(ctup))->relam == am && !isnull)
+	if (!isnull && (owner_am == am || owner_am == sift_catalog()->scope_am))
+	{
+		const char *opt = owner_am == sift_catalog()->scope_am ? "pairs" : "scope";
+
 		foreach_node(DefElem, d, untransformRelOptions(opts))
-			if (strcmp(d->defname, "scope") == 0)
+			if (strcmp(d->defname, opt) == 0)
 				text = defGetString(d);
+	}
 	ReleaseSysCache(ctup);
+	if (text != NULL && owner_am == sift_catalog()->scope_am)
+	{
+		char	   *attname = member > 0 ? get_attname(*fact, member, true) : NULL;
+
+		text = attname != NULL ? psprintf("_scope: %s -> %s", quote_identifier(attname), text) : NULL;
+	}
 	return text;
 }
 

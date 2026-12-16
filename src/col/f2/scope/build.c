@@ -50,7 +50,8 @@ build_stamps(Relation rel, int ord, const SiftScopeSpec *sp, Snapshot snap, Sift
 	StaticAssertStmt(sizeof(SiftConnStamp) <= sizeof(SiftScopeStampImage), "a journal stamp fits the image the summary keeps");
 	if (sift_scope_take(rel, ord, snap, stamp) != SIFT_CONN_OK)
 		for (int j = 0; j < sift_scope_njournals(sp); j++)
-			stamp[j] = (SiftConnStamp) {.xmin = snap->xmin};
+			if (stamp[j].lineage == 0)
+				stamp[j] = (SiftConnStamp) {.xmin = snap->xmin};
 	for (int j = 0; j < sift_scope_njournals(sp); j++)
 		memcpy(&spec->stamps[j], &stamp[j], sizeof(SiftConnStamp));
 }
