@@ -452,7 +452,7 @@ agg/join/batch_pipe.c	loop	sift_batch_lookup sift_batch_puller_free sift_batch_p
 agg/join/batch_pipe.c	loop*2	sift_batch_pull sift_pipe_batch_finalize
 agg/join/batch_pipe.c	loop*4	sift_pipe_batch_eval_filters
 agg/join/common.c	allocate loop*2	sift_agg_join_for_clauses
-agg/join/common.c	loop	seen_add sift_agg_dim_rel_readable_lim
+agg/join/common.c	loop	resolve_dim_key_span seen_add sift_agg_dim_rel_readable_lim
 agg/join/cut_param.c	allocate*2 loop	dim_key_enforced
 agg/join/cut_param.c	loop	param_scan_enforced_rinfos strip_relabel
 agg/join/cut_param.c	loop*4	sift_agg_param_scan_covers_sf_rels
@@ -1049,17 +1049,18 @@ agg/spill.c	write*2	spill_write
 agg/star/cost.c	loop	sift_agg_star_dim_bytes sift_agg_star_pass_cost sift_agg_star_spill_reads
 agg/star/cost.c	loop*2	str_bytes
 agg/star/dense.c	allocate	extend_bitmap
-agg/star/dense.c	allocate loop*3	reserve_payload
+agg/star/dense.c	allocate loop*2	widen_payload
 agg/star/dense.c	allocate*2 loop	extend_grid
 agg/star/dense.c	allocate*4 loop*4	regrid
-agg/star/dense.c	loop	sift_star_dense_bytes sift_star_dense_free sift_star_dense_next sift_star_dense_put sift_star_dense_reserve sift_star_dense_take
+agg/star/dense.c	loop	sift_star_dense_bytes sift_star_dense_free sift_star_dense_next sift_star_dense_put sift_star_dense_reserve
 agg/star/exec.c	allocate loop*3	key_index_room
 agg/star/exec.c	allocate*12 loop	grow_to
 agg/star/exec.c	allocate*2	arena_put
 agg/star/exec.c	allocate*3 loop*3	sift_star_dim_finish
 agg/star/exec.c	allocate*5 loop*5	range_index
-agg/star/exec.c	loop	keep_new_key sift_star_dim_add sift_star_dim_add_key sift_star_dim_free sift_star_dim_init sift_star_dim_view sift_star_row_hash slot_bytes
-agg/star/exec.c	loop*2	leave_dense sift_star_min_hash_bytes
+agg/star/exec.c	loop	keep_new_key sift_star_dim_add sift_star_dim_add_key sift_star_dim_free sift_star_dim_init sift_star_dim_view sift_star_hash_bytes sift_star_row_hash slot_bytes
+agg/star/exec.c	loop*2	sift_star_min_hash_bytes
+agg/star/exec.c	loop*3	leave_dense
 agg/star/exec.c	loop*4	hash_add
 agg/star/first_row.c	loop	read_first
 agg/star/flat.c	loop*2	each_array
@@ -3130,8 +3131,8 @@ col/f2/agg/preagg_cells.c	loop*2	merge_dist
 col/f2/agg/preagg_cells.c	loop*9	fold_star_stage
 col/f2/agg/preagg_cost.c	allocate	cost_facts dummy_param_datum sift_agg_preagg_scan_preds
 col/f2/agg/preagg_cost.c	allocate loop	bindable_quals
-col/f2/agg/preagg_cost.c	loop	sample_soa_cube_cells scale_cube_stats sift_agg_derived_preagg_lookup_cost strip_relabel
-col/f2/agg/preagg_cost.c	loop*2	cached_derived_header sample_cube_stats stored_equiv_rows
+col/f2/agg/preagg_cost.c	loop	map_has_lookup_dim sample_soa_cube_cells scale_cube_stats sift_agg_derived_map_preagg_cost sift_agg_derived_preagg_lookup_cost strip_relabel
+col/f2/agg/preagg_cost.c	loop*2	cached_derived_header map_qual_constrains_leaf sample_cube_stats stored_equiv_rows
 col/f2/agg/preagg_cost.c	loop*3	read_cost_facts_cb
 col/f2/agg/preagg_dist.c	allocate	sift_agg_preagg_elem_bind_init sift_agg_preagg_read_zones
 col/f2/agg/preagg_dist.c	allocate*2	sift_agg_preagg_dist_dvals_grow
