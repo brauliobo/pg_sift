@@ -274,3 +274,5 @@ installcheck-agg/time_expr_bounds
 installcheck-agg/extrema_distinct_preagg
 # Wide UNION ALL scalar-aggregate bucket rewrite costed against Format 2 sift_col.
 installcheck-agg/plan_union_buckets
+# Format 2 map-expansion OR disjunction and PARAM_EXEC InitPlan key-restriction extraction.
+installcheck-agg/unnest_or_disjunction installcheck-agg/unnest_initarray

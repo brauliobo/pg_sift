@@ -8,10 +8,15 @@
 #include "catalog/pg_am_d.h"
 #include "commands/defrem.h"
 #include "executor/executor.h"
+#include "executor/nodeSubplan.h"
+#include "miscadmin.h"
 #include "nodes/nodeFuncs.h"
+#include "optimizer/optimizer.h"
+#include "utils/array.h"
 #include "utils/lsyscache.h"
 
 #include "agg/ht/ht.h"
+#include "agg/pg_exec.h"
 #include "agg/qual/qual.h"
 #include "agg/unnest/jsonb.h"
 #include "agg/unnest/test.h"
@@ -20,6 +25,7 @@
 #include "col/f2/point_dir.h"
 #include "col/f2/agg/unnest/int.h"
 #include "core/limits.h"
+#include "core/steps.h"
 
 static const Node *
 strip_relabel(const Node *n)
@@ -30,7 +36,7 @@ strip_relabel(const Node *n)
 }
 
 static bool
-eval_where_rhs(ExprContext *econtext, const Node *rhs, Oid *typid_out, Datum *val_out, bool *isnull_out)
+eval_where_rhs(EState *estate, const Node *rhs, Oid *typid_out, Datum *val_out, bool *isnull_out)
 {
 	rhs = strip_relabel(rhs);
 	if (rhs == NULL)
@@ -44,24 +50,57 @@ eval_where_rhs(ExprContext *econtext, const Node *rhs, Oid *typid_out, Datum *va
 		*isnull_out = c->constisnull;
 		return true;
 	}
-	if (IsA(rhs, Param) && econtext != NULL && econtext->ecxt_param_list_info != NULL)
+	if (IsA(rhs, Param) && estate != NULL)
 	{
 		const Param *p = (const Param *) rhs;
-		ExprState  *es;
 
-		if (p->paramkind != PARAM_EXTERN)
-			return false;
-		es = ExecInitExpr((Expr *) rhs, NULL);
-		*typid_out = p->paramtype;
-		*val_out = ExecEvalExpr(es, econtext, isnull_out);
-		return true;
+		if (p->paramkind == PARAM_EXTERN && estate->es_param_list_info != NULL)
+		{
+			ExprState  *es = ExecInitExpr((Expr *) rhs, NULL);
+
+			*typid_out = p->paramtype;
+			*val_out = ExecEvalExpr(es, GetPerTupleExprContext(estate), isnull_out);
+			return true;
+		}
+		if (p->paramkind == PARAM_EXEC && estate->es_param_exec_vals != NULL &&
+			estate->es_plannedstmt != NULL &&
+			p->paramid >= 0 && p->paramid < list_length(estate->es_plannedstmt->paramExecTypes))
+		{
+			ParamExecData *prm = &estate->es_param_exec_vals[p->paramid];
+
+			if (prm->execPlan != NULL)
+				ExecSetParamPlan(prm->execPlan, GetPerTupleExprContext(estate));
+			*typid_out = p->paramtype;
+			*val_out = prm->value;
+			*isnull_out = prm->isnull;
+			return true;
+		}
 	}
 	return false;
 }
 
-/* a qual of the table on a column of the index (a comparison, an IN list or a null test with constants or extern params) as the key an index scan has of it; false for a virtual column and an OR */
+static AttrNumber
+where_var_attno(Relation index, const Node *arg, bool bq_vars)
+{
+	const Var  *v;
+	const int	natts = IndexRelationGetNumberOfKeyAttributes(index);
+
+	if (arg == NULL || !IsA(arg, Var))
+		return 0;
+	v = (const Var *) arg;
+	if (!bq_vars)
+		return (v->varattno >= 1 && v->varattno <= natts) ? v->varattno : 0;
+	if (v->varno != SIFT_AGG_BQ_RELID || v->varlevelsup != 0 || v->varattno < 1)
+		return 0;
+	for (int i = 0; i < natts; i++)
+		if (index->rd_index->indkey.values[i] == v->varattno)
+			return i + 1;
+	return 0;
+}
+
+/* a qual of the table on a column of the index (a comparison, an IN list or a null test with constants or params) as the key an index scan has of it; false for a virtual column and an OR */
 static bool
-where_key(Relation index, ExprContext *econtext, const Node *q, ScanKeyData *k)
+where_key(Relation index, EState *estate, const Node *q, bool bq_vars, ScanKeyData *k)
 {
 	const Node *arg;
 	const Node *rhs;
@@ -82,11 +121,8 @@ where_key(Relation index, ExprContext *econtext, const Node *q, ScanKeyData *k)
 
 		if (nt->argisrow)
 			return false;
-		arg = strip_relabel((const Node *) nt->arg);
-		if (arg == NULL || !IsA(arg, Var))
-			return false;
-		att = ((const Var *) arg)->varattno;
-		if (att < 1 || att > IndexRelationGetNumberOfKeyAttributes(index))
+		att = where_var_attno(index, strip_relabel((const Node *) nt->arg), bq_vars);
+		if (att == 0)
 			return false;
 		*k = (ScanKeyData) {.sk_attno = att,
 			.sk_flags = SK_ISNULL | (nt->nulltesttype == IS_NULL ? SK_SEARCHNULL : SK_SEARCHNOTNULL)};
@@ -111,7 +147,7 @@ where_key(Relation index, ExprContext *econtext, const Node *q, ScanKeyData *k)
 		opno = op->opno;
 		arg = strip_relabel((const Node *) linitial(op->args));
 		rhs = (const Node *) lsecond(op->args);
-		if ((arg == NULL || !IsA(arg, Var)) && strip_relabel(rhs) != NULL && IsA(strip_relabel(rhs), Var))
+		if (where_var_attno(index, arg, bq_vars) == 0 && where_var_attno(index, strip_relabel(rhs), bq_vars) != 0)
 		{
 			opno = get_commutator(opno);
 			if (!OidIsValid(opno))
@@ -120,12 +156,10 @@ where_key(Relation index, ExprContext *econtext, const Node *q, ScanKeyData *k)
 			arg = strip_relabel((const Node *) lsecond(op->args));
 		}
 	}
-	if (arg == NULL || !IsA(arg, Var))
+	att = where_var_attno(index, arg, bq_vars);
+	if (att == 0)
 		return false;
-	att = ((const Var *) arg)->varattno;
-	if (att < 1 || att > IndexRelationGetNumberOfKeyAttributes(index))
-		return false;
-	if (!eval_where_rhs(econtext, rhs, &rhstype, &rhsval, &rhsisnull))
+	if (!eval_where_rhs(estate, rhs, &rhstype, &rhsval, &rhsisnull))
 		return false;
 	*k = (ScanKeyData) {.sk_attno = att};
 	if (get_op_opfamily_strategy(opno, index->rd_opfamily[att - 1]) == 0)
@@ -141,7 +175,7 @@ where_key(Relation index, ExprContext *econtext, const Node *q, ScanKeyData *k)
 }
 
 static bool
-where_jtext_key(const UnLeaves *r, ExprContext *econtext, const Node *q, SiftColPred *p)
+where_jtext_key(const UnLeaves *r, EState *estate, const Node *q, SiftColPred *p)
 {
 	const OpExpr *op;
 	const Var  *v;
@@ -157,7 +191,7 @@ where_jtext_key(const UnLeaves *r, ExprContext *econtext, const Node *q, SiftCol
 		return false;
 	op = (const OpExpr *) q;
 	if (list_length(op->args) != 2 || !IsA(linitial(op->args), Var) ||
-		!eval_where_rhs(econtext, (const Node *) lsecond(op->args), &rhstype, &rhsval, &rhsisnull))
+		!eval_where_rhs(estate, (const Node *) lsecond(op->args), &rhstype, &rhsval, &rhsisnull))
 		return false;
 	v = (const Var *) linitial(op->args);
 	if (v->varattno < SIFT_AGG_JTEXT_VATT || v->varattno >= SIFT_AGG_JTEXT_VATT + r->schema->ncols ||
@@ -177,28 +211,323 @@ where_jtext_key(const UnLeaves *r, ExprContext *econtext, const Node *q, SiftCol
 	return true;
 }
 
+typedef struct OrAttr
+{
+	Oid			elemtype;
+	Oid			collid;
+	Datum	   *vals;
+	int			nvals;
+	int			cap;
+	bool		active;
+} OrAttr;
+
+static bool
+flatten_bool_args(const Node *n, BoolExprType op, List **out, int limit)
+{
+	check_stack_depth();
+	n = strip_relabel(n);
+	if (n != NULL && IsA(n, BoolExpr) && ((const BoolExpr *) n)->boolop == op)
+	{
+		const BoolExpr *be = (const BoolExpr *) n;
+
+		SIFT_LINEAR_WALK(arg_w, list_length(be->args));
+		foreach_ptr(Node, arg, be->args)
+		{
+			SIFT_WALK_STEP(arg_w);
+			if (!flatten_bool_args(arg, op, out, limit))
+				return false;
+		}
+		return true;
+	}
+	*out = lappend(*out, (void *) n);
+	return list_length(*out) <= limit;
+}
+
+static bool
+or_cand_append(OrAttr *c, const Datum *vals, int nvals, int limit)
+{
+	if (c->nvals + nvals > limit)
+		return false;
+	if (c->nvals + nvals > c->cap)
+	{
+		int			ncap = Max(c->cap * 2, c->nvals + nvals);
+
+		c->vals = c->vals == NULL ? palloc(ncap * sizeof(Datum)) : repalloc(c->vals, ncap * sizeof(Datum));
+		c->cap = ncap;
+	}
+	memcpy(c->vals + c->nvals, vals, nvals * sizeof(Datum));
+	c->nvals += nvals;
+	return true;
+}
+
+/* Collect bounded equality/IN restrictions proven by one OR arm; marks empty if a conjunct is provably false. */
+static void
+or_arm_collect(Relation index, EState *estate, const Node *arm, bool bq_vars, int limit, OrAttr *att, bool *empty_out, bool *safe_out)
+{
+	List	   *terms = NIL;
+	bool		empty = false;
+	bool		safe = true;
+
+	if (!flatten_bool_args(arm, AND_EXPR, &terms, limit))
+	{
+		*empty_out = false;
+		*safe_out = false;
+		return;
+	}
+	SIFT_LINEAR_WALK(term_w, list_length(terms));
+	foreach_ptr(Node, t, terms)
+	{
+		ScanKeyData k;
+		OrAttr	   *slot;
+		const Node *tn = strip_relabel(t);
+
+		SIFT_WALK_STEP(term_w);
+		if (tn == NULL)
+		{
+			safe = false;
+			continue;
+		}
+		if (IsA(tn, Const))
+		{
+			const Const *c = (const Const *) tn;
+
+			if (c->consttype == BOOLOID && (c->constisnull || !DatumGetBool(c->constvalue)))
+				empty = true;
+			continue;
+		}
+		if (!where_key(index, estate, tn, bq_vars, &k))
+		{
+			safe = false;
+			continue;
+		}
+		if (k.sk_flags & (SK_SEARCHNULL | SK_SEARCHNOTNULL))
+			continue;
+		if (k.sk_flags & SK_ISNULL)
+		{
+			empty = true;
+			continue;
+		}
+		if (k.sk_strategy != BTEqualStrategyNumber)
+			continue;
+		slot = &att[k.sk_attno - 1];
+		if (k.sk_flags & SK_SEARCHARRAY)
+		{
+			ArrayType  *arr = DatumGetArrayTypeP(k.sk_argument);
+			Oid			etype = ARR_ELEMTYPE(arr);
+			int16		len;
+			bool		byval;
+			char		align;
+			Datum	   *el;
+			bool	   *nl;
+			int			n,
+						m = 0;
+
+			get_typlenbyvalalign(etype, &len, &byval, &align);
+			deconstruct_array(arr, etype, len, byval, align, &el, &nl, &n);
+			{
+				SIFT_DISJOINT_WALK(el_w, n);
+				for (int j = 0; j < n; j++)
+				{
+					SIFT_WALK_STEP(el_w);
+					if (!nl[j])
+						el[m++] = el[j];
+				}
+			}
+			if (m == 0)
+				empty = true;
+			else if (m <= limit && (!slot->active || m < slot->nvals))
+				*slot = (OrAttr) {.elemtype = etype,.collid = k.sk_collation,.vals = el,.nvals = m,.cap = n,.active = true};
+		}
+		else if (!slot->active || 1 < slot->nvals)
+		{
+			Datum	   *el = palloc_object(Datum);
+
+			*el = k.sk_argument;
+			*slot = (OrAttr) {.elemtype = k.sk_subtype,.collid = k.sk_collation,.vals = el,.nvals = 1,.cap = 1,.active = true};
+		}
+	}
+	*empty_out = empty;
+	*safe_out = safe;
+}
+
+/* Bounded necessary per-key equality/IN restrictions implied by every satisfiable arm of an OR expression. */
+static int
+where_or_keys(Relation index, EState *estate, const BoolExpr *or_expr, bool bq_vars, ScanKeyData *out, bool *empty_out)
+{
+	const int	natts = IndexRelationGetNumberOfKeyAttributes(index);
+	const int	limit = sift_limit(point_values, SIFT_POINT_MAX_VALUES);
+	List	   *arms = NIL;
+	OrAttr		cands[INDEX_MAX_KEYS];
+	bool		have_arm = false;
+	bool		all_empty_safe = true;
+	int			nout = 0;
+
+	*empty_out = false;
+	if (natts <= 0 || natts > INDEX_MAX_KEYS || or_expr->args == NIL || contain_volatile_functions((Node *) or_expr))
+		return 0;
+	if (!flatten_bool_args((const Node *) or_expr, OR_EXPR, &arms, limit))
+		return 0;
+	memset(cands, 0, sizeof(cands));
+	SIFT_LINEAR_WALK(arm_w, list_length(arms));
+	foreach_ptr(Node, arm, arms)
+	{
+		OrAttr		arm_att[INDEX_MAX_KEYS];
+		bool		arm_empty = false;
+		bool		arm_safe = true;
+
+		SIFT_WALK_STEP(arm_w);
+		memset(arm_att, 0, sizeof(arm_att));
+		or_arm_collect(index, estate, arm, bq_vars, limit, arm_att, &arm_empty, &arm_safe);
+		if (arm_empty)
+		{
+			all_empty_safe &= arm_safe;
+			continue;
+		}
+		all_empty_safe = false;
+		if (!have_arm)
+		{
+			SIFT_FIXED_WALK(att_w, INDEX_MAX_KEYS);
+			for (int i = 0; i < natts; i++)
+			{
+				SIFT_WALK_STEP(att_w);
+				if (arm_att[i].active)
+				{
+					cands[i] = (OrAttr) {.elemtype = arm_att[i].elemtype,.collid = arm_att[i].collid,.active = true};
+					cands[i].active = or_cand_append(&cands[i], arm_att[i].vals, arm_att[i].nvals, limit);
+				}
+			}
+			have_arm = true;
+		}
+		else
+		{
+			bool		any_active = false;
+
+			SIFT_FIXED_WALK(att_w, INDEX_MAX_KEYS);
+			for (int i = 0; i < natts; i++)
+			{
+				SIFT_WALK_STEP(att_w);
+				if (!cands[i].active)
+					continue;
+				if (!arm_att[i].active || arm_att[i].elemtype != cands[i].elemtype || arm_att[i].collid != cands[i].collid ||
+					!or_cand_append(&cands[i], arm_att[i].vals, arm_att[i].nvals, limit))
+					cands[i].active = false;
+				else
+					any_active = true;
+			}
+			if (!any_active)
+				return 0;
+		}
+	}
+	if (!have_arm)
+	{
+		*empty_out = all_empty_safe;
+		return 0;
+	}
+	for (int i = 0; i < natts; i++)
+	{
+		if (!cands[i].active || cands[i].nvals == 0)
+			continue;
+		if (cands[i].nvals == 1)
+			out[nout++] = (ScanKeyData) {.sk_attno = i + 1,.sk_strategy = BTEqualStrategyNumber,
+				.sk_subtype = cands[i].elemtype,.sk_collation = cands[i].collid,.sk_argument = cands[i].vals[0]};
+		else
+		{
+			Oid			arrtype = get_array_type(cands[i].elemtype);
+			int16		typlen;
+			bool		typbyval;
+			char		typalign;
+			ArrayType  *arr;
+
+			if (!OidIsValid(arrtype))
+				continue;
+			get_typlenbyvalalign(cands[i].elemtype, &typlen, &typbyval, &typalign);
+			arr = construct_array(cands[i].vals, cands[i].nvals, cands[i].elemtype, typlen, typbyval, typalign);
+			out[nout++] = (ScanKeyData) {.sk_attno = i + 1,.sk_strategy = BTEqualStrategyNumber,
+				.sk_subtype = arrtype,.sk_collation = cands[i].collid,.sk_argument = PointerGetDatum(arr),.sk_flags = SK_SEARCHARRAY};
+		}
+	}
+	return nout;
+}
+
 static SiftUnnestQualsState
-parse_quals_ctx(Relation host, ExprContext *econtext, const UnLeaves *r, const List *where, ScanKey star, int nstar,
+parse_quals_ctx(Relation host, EState *estate, const UnLeaves *r, const List *where, const List *vqual, int vqual_prune_n, ScanKey star, int nstar,
 				const SiftColPred **preds_out, int *npred_out)
 {
 	ColKeys		ck = {.defs = r->schema->cols,.ndefs = r->schema->ncols,.first = r->first,.idesc = RelationGetDescr(host)};
-	const int	cap = Max(list_length(where) + nstar, 1);
+	const int	natts = Max(IndexRelationGetNumberOfKeyAttributes(host), 1);
+	const int	vq_lim = Min(list_length(vqual), Max(vqual_prune_n, 0));
+	const int	cap = Max(nstar + (list_length(where) + vq_lim) * natts, 1);
 	ScanKeyData *keys = palloc(cap * sizeof(ScanKeyData));
-	SiftColPred *preds = palloc(cap * sizeof(SiftColPred));
+	SiftColPred *preds;
 	SiftColPred *jpreds = palloc(Max(list_length(where), 1) * sizeof(SiftColPred));
+	bool		all_exact = true;
 	int			n = 0,
 				nj = 0,
-				kept = 0;
+				kept = 0,
+				vq_i = 0;
 
 	for (; n < nstar; n++)
 		keys[n] = star[n];
-	foreach_ptr(Node, q, where)
 	{
-		if (where_key(host, econtext, q, &keys[n]))
-			n++;
-		else if (where_jtext_key(r, econtext, q, &jpreds[nj]))
-			nj++;
+		SIFT_LINEAR_WALK(where_w, list_length(where));
+		foreach_ptr(Node, q, where)
+		{
+			SIFT_WALK_STEP(where_w);
+			if (where_key(host, estate, q, false, &keys[n]))
+				n++;
+			else if (where_jtext_key(r, estate, q, &jpreds[nj]))
+				nj++;
+			else
+			{
+				all_exact = false;
+				if (IsA(q, BoolExpr) && ((const BoolExpr *) q)->boolop == OR_EXPR)
+				{
+					bool		or_empty = false;
+					const int	nor = where_or_keys(host, estate, (const BoolExpr *) q, false, &keys[n], &or_empty);
+
+					if (or_empty)
+					{
+						*npred_out = 0;
+						*preds_out = NULL;
+						return SIFT_UNNEST_QUALS_EMPTY;
+					}
+					n += nor;
+				}
+			}
+		}
 	}
+	{
+		SIFT_LINEAR_WALK(vqual_w, list_length(vqual));
+		foreach_ptr(Node, q, vqual)
+		{
+			SIFT_WALK_STEP(vqual_w);
+			if (vq_i++ >= vq_lim)
+				break;
+			if (where_key(host, estate, q, true, &keys[n]))
+			{
+				all_exact = false;
+				n++;
+			}
+			else if (IsA(q, BoolExpr) && ((const BoolExpr *) q)->boolop == OR_EXPR)
+			{
+				bool		or_empty = false;
+				const int	nor = where_or_keys(host, estate, (const BoolExpr *) q, true, &keys[n], &or_empty);
+
+				if (or_empty)
+				{
+					*npred_out = 0;
+					*preds_out = NULL;
+					return SIFT_UNNEST_QUALS_EMPTY;
+				}
+				if (nor > 0)
+				{
+					all_exact = false;
+					n += nor;
+				}
+			}
+		}
+	}
+	preds = palloc(Max(n + nj, 1) * sizeof(SiftColPred));
 	if (n > 0 && !sift_col_key_preds(keys, n, &ck, preds))
 	{
 		*npred_out = 0;
@@ -210,7 +539,7 @@ parse_quals_ctx(Relation host, ExprContext *econtext, const UnLeaves *r, const L
 		preds[kept + i] = jpreds[i];
 	*npred_out = kept + nj;
 	*preds_out = preds;
-	if ((n == 0 && nj == 0) ? (where == NIL) : (!ck.recheck && *npred_out == nstar + list_length(where)))
+	if (all_exact && !ck.recheck && kept == n)
 		return SIFT_UNNEST_QUALS_EXACT;
 	return SIFT_UNNEST_QUALS_PARTIAL;
 }
@@ -219,7 +548,7 @@ SiftUnnestQualsState
 sift_f2_unnest_parse_quals(Relation host, const UnLeaves *r, const List *where, ScanKey star, int nstar,
 						   const SiftColPred **preds_out, int *npred_out)
 {
-	return parse_quals_ctx(host, NULL, r, where, star, nstar, preds_out, npred_out);
+	return parse_quals_ctx(host, NULL, r, where, NIL, 0, star, nstar, preds_out, npred_out);
 }
 
 bool
@@ -238,7 +567,10 @@ sift_f2_unnest_in_dim_keys(const SiftColPred *in, const SiftStarDim *dim)
 SiftUnnestQualsState
 sift_f2_unnest_where_preds(UnRun *u, const UnLeaves *r, ScanKey star, int nstar, SiftF2PullSpec *ps)
 {
-	return parse_quals_ctx(u->host, u->econtext, r, u->x->where, star, nstar, &ps->pred, &ps->npred);
+	EState	   *estate = u->econtext != NULL ? u->econtext->ecxt_estate :
+		(u->spec->exec != NULL && u->spec->exec->ps != NULL ? u->spec->exec->ps->state : NULL);
+
+	return parse_quals_ctx(u->host, estate, r, u->x->where, u->spec->vqual, u->spec->vqual_prune_n, star, nstar, &ps->pred, &ps->npred);
 }
 
 void
