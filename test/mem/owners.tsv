@@ -3117,7 +3117,7 @@ col/f2/agg/map_preagg_emit.c	loop	apply_time_spans sift_agg_map_dim_build_keys
 col/f2/agg/map_preagg_emit.c	loop*2	map_time_frac sift_agg_map_dim_eval_jexpr
 col/f2/agg/map_preagg_emit.c	loop*3	sift_agg_map_dim_batch_reset sift_agg_map_dim_emit_prep
 col/f2/agg/map_preagg_emit.c	loop*4	sift_agg_map_stored_plan_preds_ok
-col/f2/agg/map_preagg_emit.c	loop*7	sift_agg_map_build_read_spec
+col/f2/agg/map_preagg_emit.c	loop*8	sift_agg_map_build_read_spec
 col/f2/agg/map_preagg_kmap.c	allocate loop*4	inj_check_cell
 col/f2/agg/map_preagg_kmap.c	allocate*2 loop*4	chain_distinct_ok
 col/f2/agg/map_preagg_kmap.c	allocate*5 loop*4	sift_agg_map_dim_kmap_gran_injective
@@ -3158,8 +3158,9 @@ col/f2/agg/preagg_dist.c	allocate	sift_agg_preagg_elem_bind_init sift_agg_preagg
 col/f2/agg/preagg_dist.c	allocate*2	sift_agg_preagg_dist_dvals_grow
 col/f2/agg/preagg_dist.c	allocate*3 loop	sift_agg_preagg_dist3_cells_ok
 col/f2/agg/preagg_dist.c	allocate*4	sift_agg_preagg_pred_bind_alloc
-col/f2/agg/preagg_dist.c	loop	sift_agg_preagg_dist_score sift_agg_preagg_elem_post_vis_ok sift_agg_preagg_elem_verify_cells sift_agg_preagg_find_cal_dim sift_agg_preagg_find_dim_kind sift_agg_preagg_row_dim_leaf sift_agg_preagg_zone_const_part_ok vqual_cell_verdict
-col/f2/agg/preagg_dist.c	loop*2	sift_agg_preagg_elem_bind_cube
+col/f2/agg/preagg_dist.c	loop	sift_agg_preagg_dist_score sift_agg_preagg_elem_cell_passes sift_agg_preagg_elem_verify_cells sift_agg_preagg_find_cal_dim sift_agg_preagg_find_dim_kind sift_agg_preagg_row_dim_leaf sift_agg_preagg_zone_const_part_ok vqual_cell_verdict
+col/f2/agg/preagg_dist.c	loop*3	sift_agg_preagg_elem_post_vis_ok
+col/f2/agg/preagg_dist.c	loop*4	sift_agg_preagg_elem_bind_cube
 col/f2/agg/preagg_elem.c	allocate loop	sift_agg_preagg_preds_pass_dims
 col/f2/agg/preagg_elem.c	allocate*2 loop*5	sift_agg_preagg_range_match_month
 col/f2/agg/preagg_elem.c	loop	classify_pred sift_agg_preagg_bind_nullflag_preds sift_agg_preagg_cell_preds_pass sift_agg_preagg_dim_dicts sift_agg_preagg_find_dim sift_agg_preagg_find_dist sift_agg_preagg_find_meas sift_agg_preagg_range_month_aligned sift_agg_preagg_range_set_period_row sift_agg_preagg_rebind_list_dicts span_cell_matches
@@ -3181,12 +3182,12 @@ col/f2/agg/preagg_map.c	allocate*2 loop*2	sift_agg_preagg_fold_map
 col/f2/agg/preagg_map.c	loop	map_counts map_key sift_agg_preagg_bind_map
 col/f2/agg/preagg_plan.c	loop	lookup_relations sift_preagg_probe_first_granule
 col/f2/agg/preagg_plan.c	loop*2	matches_lookup
-col/f2/agg/preagg_pred.c	allocate	compile_node sift_agg_preagg_map_vqual_bind
-col/f2/agg/preagg_pred.c	allocate loop*5	sift_agg_preagg_vqual_compile
+col/f2/agg/preagg_pred.c	allocate	compile_node sift_agg_preagg_map_vqual_bind sift_agg_preagg_vqual_compile
 col/f2/agg/preagg_pred.c	allocate*2 loop	in_list_qual
 col/f2/agg/preagg_pred.c	loop	bind_qual_node pred_dim qual_exact_node qual_patched_node sift_agg_preagg_preds_answerable sift_agg_preagg_qual_col sift_agg_preagg_quals_exact sift_agg_preagg_quals_patched unwrap_var vq_arm_span vq_interval_verdict vq_merge_spans
 col/f2/agg/preagg_pred.c	loop*2	qual_passes sift_agg_preagg_bind_preds sift_agg_preagg_cell_passes sift_agg_preagg_vqual_implied vq_find_leaf
 col/f2/agg/preagg_pred.c	loop*3	zone_all
+col/f2/agg/preagg_pred.c	loop*4	vq_compile_span_clause
 col/f2/agg/preagg_scope.c	loop	sift_agg_preagg_scope_scale_cell
 col/f2/agg/preagg_soa.c	allocate*2 loop*7	sift_agg_preagg_fold_soa
 col/f2/agg/preagg_soa.c	loop	apply_qual_bounds dict_lookup_code soa_cell_acc soa_cell_passes

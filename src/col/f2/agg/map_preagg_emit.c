@@ -381,6 +381,10 @@ sift_agg_map_build_read_spec(const SiftAggMapPreagg *m_in, const SiftF2GranOffer
 				sift_agg_preagg_apply_pred_bound(cd, pb->dict, d, &m->u->ps.pred[k], spec);
 		}
 	}
+	if (pb->eb.vq != NULL)
+		for (int k = 0; k < pb->eb.vq->nexcl; k++)
+			if (pb->eb.excl_dim[k] >= 0)
+				spec->dim_mask |= (uint16) (1u << pb->eb.excl_dim[k]);
 	if (pb->eb.vq != NULL && !pb->eb.vq->always_true && pb->eb.vq->nspans > 0 && pb->eb.vq_month_dim >= 0)
 		apply_time_spans(m, cd, pb->eb.vq_month_dim, pb->eb.vq->lo, pb->eb.vq->hi, pb->eb.vq->nspans, spec);
 	else if (m->range_dim >= 0 && pb->eb.range_month_dim >= 0)

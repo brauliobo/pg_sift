@@ -11,10 +11,12 @@
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
 #include "port/pg_bitutils.h"
+#include "utils/array.h"
 #include "utils/builtins.h"
 #include "utils/date.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
+#include "utils/typcache.h"
 #include "core/opclass.h"
 
 #include "agg/datum.h"
@@ -26,8 +28,10 @@
 #include "agg/unnest/cells.h"
 #include "agg/unnest/cells_int.h"
 #include "agg/unnest/jsonb.h"
+#include "agg/vexpr/vexpr.h"
 #include "agg/win/datebin.h"
 #include "col/am/preds.h"
+#include "core/limits.h"
 #include "core/steps.h"
 
 /* The aggregate counts the elements, counts unique rows of a map unnest, or reads a column of them as it is */
@@ -603,6 +607,49 @@ vqual_param_array_ok(const Node *clause)
 	return ok;
 }
 
+static bool
+vqual_excl_ok(const Node *clause)
+{
+	const ScalarArrayOpExpr *sa = IsA(clause, ScalarArrayOpExpr) ? (const ScalarArrayOpExpr *) clause : NULL;
+	const Node *lhs = sa != NULL && !sa->useOr && list_length(sa->args) == 2 ? (const Node *) linitial(sa->args) : NULL;
+	const Var  *v;
+	const Const *c;
+	Oid			elem_type = InvalidOid,
+				family = InvalidOid,
+				neg = InvalidOid;
+	bool		ok;
+
+	if (lhs != NULL && IsA(lhs, RelabelType))
+		lhs = (const Node *) ((const RelabelType *) lhs)->arg;
+	v = lhs != NULL && IsA(lhs, Var) ? (const Var *) lhs : NULL;
+	c = sa != NULL && v != NULL ? (const Const *) lsecond(sa->args) : NULL;
+	ok = v != NULL && v->varno == SIFT_AGG_BQ_RELID && v->varlevelsup == 0 && v->varattno > 0 &&
+		(v->vartype == INT2OID || v->vartype == INT4OID || v->vartype == INT8OID || v->vartype == DATEOID ||
+		 v->vartype == TIMESTAMPOID || v->vartype == TIMESTAMPTZOID || v->vartype == BOOLOID ||
+		 v->vartype == TEXTOID || v->vartype == VARCHAROID) &&
+		c != NULL && IsA(c, Const) && !c->constisnull;
+	if (ok)
+	{
+		elem_type = get_element_type(c->consttype);
+		ok = OidIsValid(elem_type) && (elem_type == v->vartype || sift_int_pair(v->vartype, elem_type) ||
+									   (sift_agg_class(v->vartype) == SAGG_C_TEXT && sift_agg_class(elem_type) == SAGG_C_TEXT));
+	}
+	if (ok)
+	{
+		family = lookup_type_cache(v->vartype, TYPECACHE_BTREE_OPFAMILY)->btree_opf;
+		neg = get_negator(sa->opno);
+		ok = OidIsValid(family) && OidIsValid(neg) && get_op_opfamily_strategy(neg, family) == BTEqualStrategyNumber;
+	}
+	if (ok)
+	{
+		const ArrayType *arr = DatumGetArrayTypeP(c->constvalue);
+
+		ok = ArrayGetNItems(ARR_NDIM(arr), ARR_DIMS(arr)) <= sift_limit(vexpr_in_elems, SIFT_VEXPR_MAX_IN_ELEMS) &&
+			!array_contains_nulls((ArrayType *) arr);
+	}
+	return ok;
+}
+
 bool
 sift_agg_cells_vqual_ok(const SiftAggSpec *spec, int rdim)
 {
@@ -621,6 +668,9 @@ sift_agg_cells_vqual_ok(const SiftAggSpec *spec, int rdim)
 		if (spec->naggs == 0 && sift_agg_cells_vqual_absent_leaf(clause) >= 0)
 			continue;
 		if (!spec->is_table && vqual_param_array_ok(clause))
+			continue;
+		if (!contain_volatile_functions(clause) && !contain_subplans(clause) && !agg_node_may_raise(clause) &&
+			vqual_excl_ok(clause))
 			continue;
 		ok = !contain_volatile_functions(clause) && !contain_subplans(clause) && !agg_node_may_raise(clause) &&
 			is_orclause(clause) && or_be->args != NIL;

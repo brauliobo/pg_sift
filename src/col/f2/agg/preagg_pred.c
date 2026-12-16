@@ -13,6 +13,7 @@
 #include "utils/builtins.h"
 #include "utils/date.h"
 #include "utils/lsyscache.h"
+#include "utils/typcache.h"
 #include "core/opclass.h"
 
 #include "agg/plan/int.h"
@@ -25,7 +26,9 @@
 #include "col/f2/agg/preagg_elem.h"
 #include "col/f2/agg/preagg_internal.h"
 #include "col/f2/part/pin_scan.h"
+#include "col/f2/point_dir.h"
 #include "col/f2/pred/pred.h"
+#include "core/limits.h"
 #include "core/steps.h"
 #include "table/f2/col_delta/col_delta.h"
 
@@ -140,6 +143,7 @@ in_list_qual(const ScalarArrayOpExpr *sa, SiftPreaggQual *q)
 {
 	const Var  *v;
 	const Const *c;
+	const ArrayType *arr;
 	Oid			elem_type,
 				family;
 	int16		len;
@@ -152,7 +156,7 @@ in_list_qual(const ScalarArrayOpExpr *sa, SiftPreaggQual *q)
 				attno;
 	bool		is_jint;
 
-	if (!sa->useOr || list_length(sa->args) != 2)
+	if (list_length(sa->args) != 2)
 		return false;
 	v = qual_var(linitial(sa->args), &attno, &is_jint);
 	c = (const Const *) lsecond(sa->args);
@@ -162,13 +166,19 @@ in_list_qual(const ScalarArrayOpExpr *sa, SiftPreaggQual *q)
 	if (!OidIsValid(elem_type) || (elem_type != v->vartype && !sift_int_pair(v->vartype, elem_type) &&
 								   !(sift_agg_class(v->vartype) == SAGG_C_TEXT && sift_agg_class(elem_type) == SAGG_C_TEXT)))
 		return false;
-	family = sift_default_btree_opfamily(v->vartype);
+	family = lookup_type_cache(v->vartype, TYPECACHE_BTREE_OPFAMILY)->btree_opf;
 	if (!OidIsValid(family))
 		return false;
-	if (get_op_opfamily_strategy(sa->opno, family) != BTEqualStrategyNumber)
+	if (sa->useOr ? get_op_opfamily_strategy(sa->opno, family) != BTEqualStrategyNumber :
+		sift_agg_qual_private_strategy(sa->opno, family) != COL_STRAT_NE)
+		return false;
+	arr = DatumGetArrayTypeP(c->constvalue);
+	if (!sa->useOr &&
+		(ArrayGetNItems(ARR_NDIM(arr), ARR_DIMS(arr)) > sift_limit(point_values, SIFT_POINT_MAX_VALUES) ||
+		 array_contains_nulls((ArrayType *) arr)))
 		return false;
 	get_typlenbyvalalign(elem_type, &len, &byval, &align);
-	deconstruct_array(DatumGetArrayTypeP(c->constvalue), elem_type, len, byval, align, &elems, &nulls, &n);
+	deconstruct_array((ArrayType *) arr, elem_type, len, byval, align, &elems, &nulls, &n);
 	q->vals = palloc0(Max(n, 1) * sizeof(SiftColValue));
 	for (int i = 0; i < n; i++)
 	{
@@ -184,7 +194,7 @@ in_list_qual(const ScalarArrayOpExpr *sa, SiftPreaggQual *q)
 	q->type = v->vartype;
 	q->attno = attno;
 	q->is_jint = is_jint;
-	q->pred = (SiftColPred) {.col = attno > 0 ? 0 : sift_agg_vatt_leaf(v->varattno),.op = SIFT_COLOP_IN,.nvals = nv,.vals = q->vals,.collid = sa->inputcollid};
+	q->pred = (SiftColPred) {.col = attno > 0 ? 0 : sift_agg_vatt_leaf(v->varattno),.op = sa->useOr ? SIFT_COLOP_IN : SIFT_COLOP_NOTIN,.nvals = nv,.vals = q->vals,.collid = sa->inputcollid};
 	return true;
 }
 
@@ -615,10 +625,12 @@ vq_merge_spans(VqSpan *sp, int n)
 }
 
 static int
-vq_find_leaf(const SiftF2GranOffer *o, int attno)
+vq_find_leaf(const SiftF2GranOffer *o, int attno, int *col_out)
 {
 	int			idx_att = attno;
 
+	if (col_out != NULL)
+		*col_out = -1;
 	if (o->rel->rd_index != NULL)
 	{
 		int			found = -1;
@@ -633,15 +645,91 @@ vq_find_leaf(const SiftF2GranOffer *o, int attno)
 			return -1;
 		idx_att = found;
 	}
-	for (int c = 0; c < o->schema->ncols; c++)
 	{
-		const SiftColDef *d = &o->schema->cols[c];
+		SIFT_FIXED_WALK(col_w, o->schema->ncols);
+		for (int c = 0; c < o->schema->ncols; c++)
+		{
+			const SiftColDef *d = &o->schema->cols[c];
 
-		if (d->attno == idx_att && d->parent < 0 && d->lane == 0 && d->kind == SIFT_COLK_SCALAR &&
-			(d->path == NULL || d->path[0] == '\0') && sift_agg_preagg_row_dim(d))
-			return sift_f2_offer_leaf(o, c);
+			SIFT_WALK_STEP(col_w);
+			if (d->attno == idx_att && d->parent < 0 && d->lane == 0 && d->kind == SIFT_COLK_SCALAR &&
+				(d->path == NULL || d->path[0] == '\0') && sift_agg_preagg_row_dim(d))
+			{
+				if (col_out != NULL)
+					*col_out = c;
+				return sift_f2_offer_leaf(o, c);
+			}
+		}
 	}
 	return -1;
+}
+
+static bool
+vq_compile_span_clause(const Node *clause, SiftPreaggVqual *vq, int *span_clauses)
+{
+	SiftPreaggQual pq;
+	int			nleaves = 0;
+	const SiftPreaggQual *arms;
+	int			narms;
+	VqSpan		sp[SIFT_PREAGG_VQUAL_MAX_SPANS];
+	int			nsp = 0;
+
+	if (!sift_agg_preagg_compile_qual(clause, &pq, &nleaves))
+		return false;
+	narms = pq.kind == PQ_OR ? pq.nkids : 1;
+	arms = pq.kind == PQ_OR ? pq.kids : &pq;
+	if (narms > SIFT_PREAGG_VQUAL_MAX_SPANS)
+		return false;
+	for (int i = 0; i < narms; i++)
+	{
+		VqSpan		s;
+
+		if (!vq_arm_span(&arms[i], &vq->attno, &vq->vartype, &s))
+			return false;
+		if (s.lo <= s.hi && nsp < SIFT_PREAGG_VQUAL_MAX_SPANS)
+			sp[nsp++] = s;
+	}
+	nsp = vq_merge_spans(sp, nsp);
+	if ((*span_clauses)++ == 0)
+	{
+		vq->nspans = nsp;
+		for (int i = 0; i < nsp; i++)
+		{
+			vq->lo[i] = sp[i].lo;
+			vq->hi[i] = sp[i].hi;
+		}
+		return true;
+	}
+	{
+		VqSpan		isect[SIFT_PREAGG_VQUAL_MAX_SPANS];
+		int			ni = 0;
+		int			a = 0,
+					b = 0;
+
+		while (a < vq->nspans && b < nsp)
+		{
+			const int64 lo = Max(vq->lo[a], sp[b].lo);
+			const int64 hi = Min(vq->hi[a], sp[b].hi);
+
+			if (lo <= hi)
+			{
+				if (ni >= SIFT_PREAGG_VQUAL_MAX_SPANS)
+					return false;
+				isect[ni++] = (VqSpan) {lo, hi};
+			}
+			if (vq->hi[a] < sp[b].hi)
+				a++;
+			else
+				b++;
+		}
+		vq->nspans = vq_merge_spans(isect, ni);
+		for (int i = 0; i < vq->nspans; i++)
+		{
+			vq->lo[i] = isect[i].lo;
+			vq->hi[i] = isect[i].hi;
+		}
+	}
+	return true;
 }
 
 SiftPreaggVqual *
@@ -649,6 +737,7 @@ sift_agg_preagg_vqual_compile(const SiftAggSpec *spec, const SiftF2GranOffer *o)
 {
 	SiftPreaggVqual *vq;
 	int			absent;
+	int			span_clauses = 0;
 
 	if (spec->vqual_prune_n != list_length(spec->vqual))
 		return NULL;
@@ -666,67 +755,38 @@ sift_agg_preagg_vqual_compile(const SiftAggSpec *spec, const SiftF2GranOffer *o)
 		vq->key_absent = true;
 		return vq->leaf >= 0 ? vq : NULL;
 	}
-	foreach_ptr(Node, clause, spec->vqual)
 	{
-		SiftPreaggQual pq;
-		int			nleaves = 0;
-		const SiftPreaggQual *arms;
-		int			narms;
-		VqSpan		sp[SIFT_PREAGG_VQUAL_MAX_SPANS];
-		int			nsp = 0;
-
-		if (!sift_agg_preagg_compile_qual(clause, &pq, &nleaves))
-			return NULL;
-		narms = pq.kind == PQ_OR ? pq.nkids : 1;
-		arms = pq.kind == PQ_OR ? pq.kids : &pq;
-		if (narms > SIFT_PREAGG_VQUAL_MAX_SPANS)
-			return NULL;
-		for (int i = 0; i < narms; i++)
+		SIFT_LINEAR_WALK(vq_w, list_length(spec->vqual));
+		foreach_ptr(Node, clause, spec->vqual)
 		{
-			VqSpan		s;
+			SIFT_WALK_STEP(vq_w);
+			if (IsA(clause, ScalarArrayOpExpr) && !((const ScalarArrayOpExpr *) clause)->useOr)
+			{
+				SiftPreaggQual pq;
+				int			col = -1;
+				const SiftColDef *d;
 
-			if (!vq_arm_span(&arms[i], &vq->attno, &vq->vartype, &s))
+				if (vq->nexcl >= SIFT_PREAGG_VQUAL_MAX_SPANS ||
+					!in_list_qual((const ScalarArrayOpExpr *) clause, &pq) || pq.attno <= 0 ||
+					vq_find_leaf(o, pq.attno, &col) < 0 || col < 0)
+					return NULL;
+				d = &o->schema->cols[col];
+				if (sift_agg_class(pq.type) == SAGG_C_TEXT ? d->type != SIFT_COLT_TEXT : d->store != SIFT_COLS_INT)
+					return NULL;
+				pq.pred.col = col;
+				vq->excl[vq->nexcl++] = pq.pred;
+				continue;
+			}
+			if (!vq_compile_span_clause(clause, vq, &span_clauses))
 				return NULL;
-			if (s.lo <= s.hi && nsp < SIFT_PREAGG_VQUAL_MAX_SPANS)
-				sp[nsp++] = s;
-		}
-		nsp = vq_merge_spans(sp, nsp);
-		if (foreach_current_index(clause) == 0)
-		{
-			vq->nspans = nsp;
-			for (int i = 0; i < nsp; i++)
-			{
-				vq->lo[i] = sp[i].lo;
-				vq->hi[i] = sp[i].hi;
-			}
-		}
-		else
-		{
-			VqSpan		isect[SIFT_PREAGG_VQUAL_MAX_SPANS];
-			int			ni = 0;
-
-			for (int a = 0; a < vq->nspans; a++)
-				for (int b = 0; b < nsp; b++)
-				{
-					const int64 lo = Max(vq->lo[a], sp[b].lo);
-					const int64 hi = Min(vq->hi[a], sp[b].hi);
-
-					if (lo <= hi)
-					{
-						if (ni >= SIFT_PREAGG_VQUAL_MAX_SPANS)
-							return NULL;
-						isect[ni++] = (VqSpan) {lo, hi};
-					}
-				}
-			vq->nspans = vq_merge_spans(isect, ni);
-			for (int i = 0; i < vq->nspans; i++)
-			{
-				vq->lo[i] = isect[i].lo;
-				vq->hi[i] = isect[i].hi;
-			}
 		}
 	}
-	if (vq->attno <= 0 || (vq->leaf = vq_find_leaf(o, vq->attno)) < 0)
+	if (span_clauses == 0)
+	{
+		vq->always_true = true;
+		return vq;
+	}
+	if (vq->attno <= 0 || (vq->leaf = vq_find_leaf(o, vq->attno, NULL)) < 0)
 		return NULL;
 	return vq;
 }

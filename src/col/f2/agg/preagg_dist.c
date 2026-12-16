@@ -246,6 +246,8 @@ sift_agg_preagg_elem_bind_init(SiftPreaggElemBind *eb, const SiftAggSpec *spec, 
 	eb->vq = sift_agg_preagg_vqual_compile(spec, o);
 	if (eb->vq == NULL)
 		return false;
+	if (eb->vq->nexcl > 0)
+		eb->excl_psets = sift_f2_pred_sets_new(CurrentMemoryContext, eb->vq->nexcl);
 	if (rdim != NULL && !eb->vq->always_true)
 	{
 		const int	rphys = sift_f2_offer_leaf(o, range_leaf);
@@ -480,6 +482,28 @@ sift_agg_preagg_elem_bind_cube(const SiftF2GranOffer *o, const SiftPreaggCubeDes
 		sift_agg_preagg_find_cal_dim(o, cd, -1, eb->vq->leaf, SIFT_DATEBIN_MONTH, 0, true) : -1;
 	if (eb->vq != NULL && !eb->vq->always_true && !eb->vq_implied && eb->vq_month_dim < 0)
 		*score_io += 50;
+	for (int k = 0; eb->vq != NULL && k < eb->vq->nexcl; k++)
+	{
+		const SiftColPred *ep = &eb->vq->excl[k];
+		const int	leaf = sift_f2_offer_leaf(o, ep->col);
+		int			best_rank = 99;
+
+		eb->excl_dim[k] = -1;
+		for (int d = 0; leaf >= 0 && d < cd->ndims; d++)
+			if (cd->dim_leaf[d] == leaf &&
+				sift_agg_preagg_pred_on_dim(&o->schema->cols[ep->col], ep, cd->dim_kind[d]))
+			{
+				const int	rank = cal_dim_rank(cd->dim_kind[d]);
+
+				if (eb->excl_dim[k] < 0 || rank < best_rank)
+				{
+					eb->excl_dim[k] = d;
+					best_rank = rank;
+				}
+			}
+		if (eb->excl_dim[k] < 0)
+			*score_io += 1000;
+	}
 }
 
 bool
@@ -597,6 +621,25 @@ sift_agg_preagg_elem_post_vis_ok(const SiftF2GranOffer *o, MemoryContext pcx, co
 			}
 		}
 	}
+	if (eb->vq != NULL && eb->vq->nexcl > 0)
+	{
+		for (int k = 0; k < eb->vq->nexcl; k++)
+		{
+			const int	phys = sift_f2_offer_leaf(o, eb->vq->excl[k].col);
+
+			if (eb->excl_dim[k] < 0 || phys < 0)
+				return false;
+			if (o->gd != NULL)
+			{
+				if (sift_f2_exc_has(pbind->exc, pbind->nexc, o->g, phys))
+					return false;
+			}
+			else
+				for (uint32 g = 0; g < o->desc->ngranules; g++)
+					if (sift_f2_exc_has(pbind->exc, pbind->nexc, g, phys))
+						return false;
+		}
+	}
 	if (!sift_agg_preagg_elem_cal_ok(o, pcx, month_leaf, pbind, eb, has_const_month, const_month))
 		return false;
 	if (rdim != NULL)
@@ -631,6 +674,12 @@ sift_agg_preagg_elem_cell_passes(const SiftF2GranOffer *o, const SiftColPred *pr
 		return false;
 	if (!sift_agg_preagg_cell_preds_pass(o, preds, npred, cd, dicts, grp, eb->pred_dim, psets))
 		return false;
+	if (eb->vq != NULL && eb->vq->nexcl > 0)
+		for (int k = 0; k < eb->vq->nexcl; k++)
+			if (eb->excl_dim[k] >= 0 &&
+				!sift_agg_preagg_dim_passes(cd, dicts, grp, eb->excl_dim[k], &eb->vq->excl[k],
+											eb->excl_psets != NULL ? &eb->excl_psets[k] : NULL))
+				return false;
 	if (use_vq_cells &&
 		(((grp->dim_null_mask >> eb->vq_month_dim) & 1) ||
 		 vqual_cell_verdict(eb->vq, cd, grp, eb->vq_month_dim) != Z_ALL))

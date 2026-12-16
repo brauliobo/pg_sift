@@ -295,8 +295,6 @@ sift_agg_preagg_pred_on_dim(const SiftColDef *d, const SiftColPred *p, SiftPreag
 		if (kind == SIFT_PDIM_DATE_DAY &&
 			(p->op == SIFT_COLOP_EQ || p->op == SIFT_COLOP_NE || p->op == SIFT_COLOP_IN || p->op == SIFT_COLOP_NOTIN))
 		{
-			if (p->op == SIFT_COLOP_NOTIN && p->nvals == 0)
-				return false;
 			for (int j = 0; j < p->nvals; j++)
 				if (p->vals[j].isnull || p->vals[j].overflow)
 					return false;
@@ -305,8 +303,6 @@ sift_agg_preagg_pred_on_dim(const SiftColDef *d, const SiftColPred *p, SiftPreag
 		return p->nvals == 1 && !p->vals[0].isnull && !p->vals[0].overflow &&
 			trunc_boundary_aligned(kind, p->op, p->vals[0].v.i);
 	}
-	if (p->op == SIFT_COLOP_NOTIN && p->nvals == 0)
-		return false;
 	for (int j = 0; j < p->nvals; j++)
 		if (p->vals[j].isnull || p->vals[j].overflow)
 			return false;

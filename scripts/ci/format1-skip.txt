@@ -282,3 +282,5 @@ installcheck-agg/scalar_or_overlap
 installcheck-agg/preagg_plan_candidate_io installcheck-agg/preagg_plan_header_cache_io
 # Format 2 derived sift_preagg binding for runtime PARAM_EXEC array predicates in map expansion.
 installcheck-agg/map_initarray_preagg
+# Safe stored sift_preagg qualification for NOT IN / <> ALL exclusion predicates (Format 2 derived sift_preagg).
+installcheck-agg/preagg_exclusions

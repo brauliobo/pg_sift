@@ -18,14 +18,20 @@ typedef struct SiftPreaggVqual
 	int			attno;
 	int			leaf;
 	List	   *absent_zones;
+	SiftColPred excl[SIFT_PREAGG_VQUAL_MAX_SPANS];
+	int			nexcl;
 	int			nspans;
 	int64		lo[SIFT_PREAGG_VQUAL_MAX_SPANS];
 	int64		hi[SIFT_PREAGG_VQUAL_MAX_SPANS];
 } SiftPreaggVqual;
 
+struct SiftPredSet;
+
 typedef struct SiftPreaggElemBind
 {
 	int		   *pred_dim;
+	int			excl_dim[SIFT_PREAGG_VQUAL_MAX_SPANS];
+	struct SiftPredSet *excl_psets;
 	SiftPreaggVqual *vq;
 	bool		vq_implied;
 	const SiftZone *vq_zones;
