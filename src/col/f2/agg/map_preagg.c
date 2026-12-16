@@ -832,14 +832,7 @@ map_try_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char **miss_r
 	old = MemoryContextSwitchTo(m->gcx);
 	if (!need_live && pb->pp->wire_layout == SIFT_PAG_WIRE_SOA)
 	{
-		SiftPreaggReadSpec rspec;
-		bool		budget_exceeded = false;
-
-		sift_agg_map_build_read_spec(m, o, cd, &rspec);
-		rspec.budget_exceeded = &budget_exceeded;
-		sift_preagg_gran_read_projected(pb->stored != NULL ? pb->stored->index : o->rel, pb->pp, pb->cube,
-										sift_preagg_stored_slot(pb->record, o->g), &rspec, &gran);
-		if (budget_exceeded)
+		if (!sift_agg_map_read_soa_gran(m, o, cd, &gran))
 		{
 			MemoryContextSwitchTo(old);
 			return map_set_miss(miss_reason, miss_fixable, "cube_cost_exceeds_raw", false);

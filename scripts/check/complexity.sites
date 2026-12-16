@@ -99,7 +99,6 @@ nested-rescan	src/agg/group/gid_fold.c	group_gid_fold_slice	4f555237d4ea4edd	One
 unclassified-walk	src/agg/plan/cte_read_body.c	eval_col_walk	27d25cfdaae45873	One recursive pass over the planner expression AST to check unconditional column evaluation.
 nested-rescan	src/agg/star/lazy_probe.c	ht_grow_slots	f810c195b322693b	Open-addressed rehash probes until the first empty slot in a doubled table below 70 percent load.
 unclassified-walk	src/agg/unnest/month_shift.c	month_inv_list	c3efbf6b33f63061	Planner-time recursive pass over expression argument list.
-nested-rescan	src/col/f2/agg/map_preagg.c	fold_dist_cells	6092c907213d1043	Outer loop over at most SIFT_PAG_NBINS + 1 (5) fixed bins.
 nested-rescan	src/col/f2/agg/two_preagg.c	two_preagg_fold_dist	d8c9310c4f0d0a22	Outer loop over at most SIFT_PAG_NBINS + 1 (5) fixed bins.
 nested-rescan	src/col/f2/agg/two_preagg.c	two_preagg_fold_dist	3a59d4f7092ca37e	Inner loop over at most SIFT_TWO_CELLS_MAX_AGGS statement aggregates.
 lookup-walk	src/col/f2/agg/two_preagg_comp.c	lookup_common_distinct	ad59cb6c799e07c7	One pass over dimension hash buckets at bind time.

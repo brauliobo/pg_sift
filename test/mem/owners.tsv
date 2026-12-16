@@ -3102,7 +3102,7 @@ col/f2/agg/map_preagg_bind.c	allocate loop*2	bind_bins
 col/f2/agg/map_preagg_bind.c	allocate*2 loop	sift_agg_map_open_stored
 col/f2/agg/map_preagg_bind.c	allocate*2 loop*3	bind_payload
 col/f2/agg/map_preagg_bind.c	allocate*5 loop	bind_cubes
-col/f2/agg/map_preagg_bind.c	loop	bin_aggs bind_aggs bind_payload_cb sort_map_stored
+col/f2/agg/map_preagg_bind.c	loop	bin_aggs bind_aggs bind_payload_cb
 col/f2/agg/map_preagg_bind.c	loop*2	cached_map_preagg_spec plan_cube_covers_preds
 col/f2/agg/map_preagg_bind.c	loop*3	bin_filters bind_dims lazy_cand_viable_granule
 col/f2/agg/map_preagg_contract.c	loop	cube_has_dist_leaf sift_agg_map_preagg_plan_match
@@ -3113,9 +3113,10 @@ col/f2/agg/map_preagg_dim.c	allocate*2 loop	init_dim_vecs
 col/f2/agg/map_preagg_dim.c	allocate*2 loop*6	sift_agg_map_dim_init
 col/f2/agg/map_preagg_dim.c	loop	add_attr_slot_ex add_req_leaf_ex dim_ok gather_pay ldim_lookup rdim_intervals_finite sift_agg_map_dim_bind_cube sift_agg_map_dim_cell sift_agg_map_dim_gran_ok sift_agg_map_notnull_col
 col/f2/agg/map_preagg_dim.c	loop*2	sift_agg_map_dim_verify_shift
-col/f2/agg/map_preagg_emit.c	loop	apply_time_spans sift_agg_map_dim_build_keys
+col/f2/agg/map_preagg_emit.c	allocate	sift_agg_map_bind_part
+col/f2/agg/map_preagg_emit.c	loop	apply_time_spans cube_dims_superset sift_agg_map_dim_build_keys sift_agg_map_sort_stored
 col/f2/agg/map_preagg_emit.c	loop*2	map_time_frac sift_agg_map_dim_eval_jexpr
-col/f2/agg/map_preagg_emit.c	loop*3	sift_agg_map_dim_batch_reset sift_agg_map_dim_emit_prep
+col/f2/agg/map_preagg_emit.c	loop*3	sift_agg_map_budget_dominated sift_agg_map_dim_batch_reset sift_agg_map_dim_emit_prep
 col/f2/agg/map_preagg_emit.c	loop*4	sift_agg_map_stored_plan_preds_ok
 col/f2/agg/map_preagg_emit.c	loop*8	sift_agg_map_build_read_spec
 col/f2/agg/map_preagg_kmap.c	allocate loop*4	inj_check_cell
@@ -4759,13 +4760,13 @@ col/f2/preagg/v2_compat.h	loop	sift_preagg_layout_cells_unpack sift_preagg_wire_
 col/f2/preagg/v2_read.c	allocate	borrow_cell_span ensure_granule_dir sift_preagg_dist_span_read unpack_byte_gran unpack_cells_into
 col/f2/preagg/v2_read.c	allocate loop*9	sift_preagg_v2_join
 col/f2/preagg/v2_read.c	allocate*2 loop*3	sift_preagg_part_open_embedded
-col/f2/preagg/v2_read.c	allocate*3 loop	preagg_gran_read_impl
+col/f2/preagg/v2_read.c	allocate*4 loop	preagg_gran_read_impl
 col/f2/preagg/v2_read.c	loop	check_granule_dir check_sketches sift_preagg_copy_sketches sift_preagg_cube_skipped_grans sift_preagg_v2_cells_fit
 col/f2/preagg/v2_read.c	loop*2	copy_cells sift_preagg_distinct_unpack
 col/f2/preagg/v2_read.c	loop*3	sift_preagg_v2_copy_granule
 col/f2/preagg/v2_read.c	loop*4	check_cubes sift_preagg_dist_decode
 col/f2/preagg/v2_read.c	loop*5	sift_preagg_gran_dist_batch_read
-col/f2/preagg/v2_soa.c	allocate loop	unpack_stream_present
+col/f2/preagg/v2_soa.c	allocate loop	sift_preagg_soa_try_skip unpack_stream_present
 col/f2/preagg/v2_soa.c	allocate loop*2	unpack_bins_stream
 col/f2/preagg/v2_soa.c	allocate*4 loop*2	unpack_dist_stream
 col/f2/preagg/v2_soa.c	allocate*5 loop*6	unpack_meas_stream

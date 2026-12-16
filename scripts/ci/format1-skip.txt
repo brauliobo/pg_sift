@@ -288,3 +288,5 @@ installcheck-agg/preagg_exclusions
 installcheck-agg/unnest_null_or_vis
 # Per-group non-NULL presence optimization for COUNT(DISTINCT group_key) against Format 2 sift_col.
 installcheck-agg/distinct_key_presence
+# Format 2 map-expansion raw-cost rejection skips unused summary payloads at execution.
+installcheck-agg/map_unused_summary_io

@@ -77,9 +77,12 @@ typedef struct SiftPreaggReadSpec
 	bool		soa_only;			/* populate SiftPreaggSoaGran instead of AoS cells */
 	uint16		bound_mask;			/* bit d: dim_bound[d] is active for block pruning */
 	SiftPreaggDimBound dim_bound[SIFT_PREAGG_MAX_DIMS];
-	double		max_stored_work;	/* > 0: reject pre-decode when kept_cells * cell_work + kept_bytes / 16 >= max_stored_work */
+	double		max_stored_work;	/* > 0: reject pre-decode when kept_cells * cell_work >= max_stored_work */
 	double		cell_work;
 	bool	   *budget_exceeded;	/* optional output flag set true on pre-decode rejection */
+	uint64	   *slice_wlen;			/* optional output: wire length of granule slice */
+	double	   *budget_work;		/* optional output: rejected kept_cells * cell_work */
+	bool	   *budget_all_blocks;	/* optional output: true if all SoA blocks survived pruning */
 } SiftPreaggReadSpec;
 
 typedef struct SiftPreaggSoaBlockMeta
@@ -135,6 +138,11 @@ extern bool sift_preagg_soa_gran_unpack_projected(const SiftPreaggCubeDesc *cd,
 												  SiftPreaggSoaGran *soa_out,
 												  uint32 *ncells_out,
 												  bool *pruned_all_out);
+extern bool sift_preagg_soa_try_skip(const SiftPreaggCubeDesc *cd,
+									 const uint8 *hdr_buf, size_t hdr_len, uint64 wlen,
+									 const SiftPreaggReadSpec *spec, uint32 *need_bytes_out,
+									 bool *pruned_all_out, bool *budget_exceeded_out);
+extern uint64 sift_preagg_gran_wire_len(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g);
 extern bool sift_preagg_soa_gran_inspect(const SiftPreaggCubeDesc *cd,
 										 const void *wire, uint64 wlen,
 										 uint32 *nblocks_out, uint32 *ncells_out,

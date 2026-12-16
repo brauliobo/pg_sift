@@ -120,6 +120,7 @@ typedef struct MapBind
 	bool		is_per_fact;
 	const SiftPreaggPart *pp;
 	SiftPreaggStored *stored;
+	int			stored_idx;
 	const SiftDerivedRecord *record;
 	int			cube;
 	int			nn_dim;
@@ -142,6 +143,23 @@ typedef struct MapBind
 	SiftKeyDict dict[SIFT_PREAGG_MAX_DIMS];	/* of each dimension of strings */
 	SiftKeyDict ddict[SIFT_PREAGG_MAX_DIST];	/* of each distinct column of strings */
 } MapBind;
+
+typedef struct MapStoredPartCache
+{
+	SiftPreaggStored *stored;
+	MemoryContext cx;
+	uint64		derived_gen;
+	SiftDerivedRecord rec;
+	MapBind		pb;
+	bool		usable;
+	bool		has_budget_rej;
+	uint64		rej_part_nbytes;
+	uint64		rej_wlen;
+	double		rej_work;
+	uint16		rej_bound_mask;
+	bool		rej_all_blocks;
+	bool		rej_has_dist;
+} MapStoredPartCache;
 
 typedef struct MapLazyStored
 {
@@ -210,6 +228,9 @@ struct SiftAggMapPreagg
 	SiftPreaggBindLayout layout;
 	SiftPreaggPredBind part_preds;
 	MapBind		pb;
+	MapStoredPartCache *part_cache;
+	int			part_cache_n;
+	MapStoredPartCache *cur_cache;
 	List       *stored;
 	List       *lazy_stored;
 	uint64		stored_rejected_mask;
@@ -231,6 +252,19 @@ extern bool sift_agg_map_bind_granule(SiftAggMapPreagg *m, const SiftF2GranOffer
 extern bool sift_agg_map_stored_plan_preds_ok(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggStored *stored);
 extern void sift_agg_map_build_read_spec(const SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 										 const SiftPreaggCubeDesc *cd, SiftPreaggReadSpec *spec);
+extern MapStoredPartCache *sift_agg_map_part_cache_at(SiftAggMapPreagg *m, SiftPreaggStored *stored, int idx);
+extern bool sift_agg_map_read_soa_gran(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
+									   const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran);
+extern void sift_agg_map_sort_stored(SiftAggMapPreagg *m, Relation heap, Relation base);
+extern void sift_agg_map_bind_part(SiftAggMapPreagg *m, const SiftF2GranOffer *o);
+extern bool sift_agg_map_budget_dominated(const SiftAggMapPreagg *m, const SiftPreaggStored *stored);
+extern bool sift_agg_map_budget_rec_rejects(const SiftAggMapPreagg *m, const MapStoredPartCache *ce,
+											const SiftF2GranOffer *o, const SiftDerivedRecord *rec);
+extern bool sift_agg_map_budget_dir_rejects(const MapStoredPartCache *ce, Relation rel,
+											const SiftPreaggPart *pp, int cube, uint32 slot,
+											const SiftPreaggReadSpec *rspec);
+extern void sift_agg_map_budget_note_reject(MapStoredPartCache *ce, uint64 part_nbytes, uint64 wlen, double work,
+											uint16 bound_mask, bool all_blocks, bool has_dist);
 extern void sift_agg_map_note_miss(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char *miss_reason, bool miss_fixable);
 
 /* map_preagg_dim.c */

@@ -4,6 +4,7 @@
 
 #include "agg/settings.h"
 #include "agg/star/int.h"
+#include "col/f2/agg/map_preagg_contract.h"
 #include "col/f2/agg/map_preagg_int.h"
 #include "col/f2/agg/preagg_lattice.h"
 
@@ -274,9 +275,8 @@ apply_time_spans(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, int d,
 }
 
 static double
-map_time_frac(const SiftAggMapPreagg *m, const SiftF2GranOffer *o)
+map_time_frac(const SiftAggMapPreagg *m, const MapBind *pb, const SiftF2GranOffer *o)
 {
-	const MapBind *pb = &m->pb;
 	const SiftPreaggVqual *vq = pb->eb.vq;
 	double		win_days = 0.0;
 	int64		all_lo = PG_INT64_MAX,
@@ -332,9 +332,9 @@ map_time_frac(const SiftAggMapPreagg *m, const SiftF2GranOffer *o)
 }
 
 static double
-map_match_frac(const SiftAggMapPreagg *m, const SiftF2GranOffer *o)
+map_match_frac(const SiftAggMapPreagg *m, const MapBind *pb, const SiftF2GranOffer *o)
 {
-	double		frac = map_time_frac(m, o);
+	double		frac = map_time_frac(m, pb, o);
 
 	if (m->dim_ctx.ldim >= 0 && m->dim_ctx.ldim_has_bounds)
 	{
@@ -448,9 +448,228 @@ sift_agg_map_build_read_spec(const SiftAggMapPreagg *m_in, const SiftF2GranOffer
 	{
 		const uint64 base_rows = o->gd != NULL ? o->gd->nrows : o->desc->nrows;
 
-		spec->max_stored_work = sift_preagg_elem_raw_budget(base_rows, map_match_frac(m, o), pb->has_dist, false);
+		spec->max_stored_work = sift_preagg_elem_raw_budget(base_rows, map_match_frac(m, pb, o), pb->has_dist, false);
 		spec->cell_work = sift_preagg_elem_cube_per_cell(cd, pb->has_dist);
 	}
+}
+
+MapStoredPartCache *
+sift_agg_map_part_cache_at(SiftAggMapPreagg *m, SiftPreaggStored *stored, int idx)
+{
+	MapStoredPartCache *ce;
+
+	if (m->part_cache == NULL || idx < 0 || idx >= m->part_cache_n)
+		return NULL;
+	ce = &m->part_cache[idx];
+	if (ce->cx == NULL)
+	{
+		MemoryContext old = MemoryContextSwitchTo(m->pcx);
+
+		ce->stored = stored;
+		ce->cx = sift_mem_allocset_create(m->pcx, "sift agg map stored part");
+		MemoryContextSwitchTo(old);
+	}
+	return ce;
+}
+
+static bool
+cube_dims_superset(const SiftPreaggCubeDesc *sup, const SiftPreaggCubeDesc *sub)
+{
+	if ((sup->flags & SIFT_PCUBE_KIND) != (sub->flags & SIFT_PCUBE_KIND) ||
+		((sub->flags & SIFT_PCUBE_PER_FACT) && !(sup->flags & SIFT_PCUBE_PER_FACT)) ||
+		sup->ndims < sub->ndims || sup->ndims == 0 || sub->ndims == 0 ||
+		sup->dim_leaf[0] != sub->dim_leaf[0] || sup->dim_kind[0] != sub->dim_kind[0])
+		return false;
+	for (int i = 0; i < sub->ndims; i++)
+	{
+		const int	j = sift_agg_preagg_find_dim(sup, sub->dim_leaf[i]);
+
+		if (j < 0 || sup->dim_kind[j] != sub->dim_kind[i])
+			return false;
+	}
+	return true;
+}
+
+bool
+sift_agg_map_budget_dominated(const SiftAggMapPreagg *m, const SiftPreaggStored *stored)
+{
+	if (m->dim_ctx.ldim < 0 || sift_agg_force || stored == NULL || stored->plan_layout.ncubes <= 0 ||
+		RelationGetIndexPredicate(stored->index) != NIL)
+		return false;
+	for (int c = 0; c < stored->plan_layout.ncubes; c++)
+	{
+		const SiftPreaggCubeDesc *sup = &stored->plan_layout.cube[c];
+		bool		dom = false;
+
+		for (int i = 0; i < m->part_cache_n && !dom; i++)
+		{
+			const MapStoredPartCache *ce = &m->part_cache[i];
+			const SiftPreaggCubeDesc *sub;
+
+			if (!ce->has_budget_rej || !ce->rej_all_blocks || ce->pb.pp == NULL || ce->stored == stored)
+				continue;
+			sub = &ce->pb.pp->cube[ce->pb.cube];
+			if (!cube_dims_superset(sup, sub))
+				continue;
+			/* Ensure no extra query predicate exists on a dim of sup that sub lacked. */
+			dom = true;
+			for (int k = 0; k < m->u->ps.npred && dom; k++)
+			{
+				const int	col = m->u->ps.pred[k].col;
+
+				if (sift_agg_preagg_find_dim(sub, col) < 0 && sift_agg_preagg_find_dim(sup, col) >= 0)
+					dom = false;
+			}
+		}
+		if (!dom)
+			return false;
+	}
+	return true;
+}
+
+bool
+sift_agg_map_budget_rec_rejects(const SiftAggMapPreagg *m, const MapStoredPartCache *ce,
+								const SiftF2GranOffer *o, const SiftDerivedRecord *rec)
+{
+	uint64		base_rows;
+	double		budget;
+
+	if (ce == NULL || !ce->has_budget_rej || !ce->rej_all_blocks || ce->rej_part_nbytes == 0 ||
+		rec == NULL || rec->part.nbytes == 0 || m->dim_ctx.ldim < 0 || sift_agg_force ||
+		rec->link.derived_gen == ce->derived_gen)
+		return false;
+	base_rows = o->gd != NULL ? o->gd->nrows : o->desc->nrows;
+	budget = sift_preagg_elem_raw_budget(base_rows, map_match_frac(m, &ce->pb, o), ce->rej_has_dist, false);
+	return rec->part.nbytes >= ce->rej_part_nbytes / 2 &&
+		(double) rec->part.nbytes * (ce->rej_work / (double) ce->rej_part_nbytes) >= budget * 2.0;
+}
+
+bool
+sift_agg_map_budget_dir_rejects(const MapStoredPartCache *ce, Relation rel,
+								const SiftPreaggPart *pp, int cube, uint32 slot,
+								const SiftPreaggReadSpec *rspec)
+{
+	uint64		wlen;
+
+	if (ce == NULL || !ce->has_budget_rej || rspec->max_stored_work <= 0.0 ||
+		ce->rej_wlen == 0 || !ce->rej_all_blocks || (rspec->bound_mask & ~ce->rej_bound_mask) != 0)
+		return false;
+	wlen = sift_preagg_gran_wire_len(rel, pp, cube, slot);
+	return wlen >= ce->rej_wlen / 2 &&
+		(double) wlen * (ce->rej_work / (double) ce->rej_wlen) >= rspec->max_stored_work * 2.0;
+}
+
+void
+sift_agg_map_budget_note_reject(MapStoredPartCache *ce, uint64 part_nbytes, uint64 wlen, double work,
+								uint16 bound_mask, bool all_blocks, bool has_dist)
+{
+	if (ce == NULL || wlen == 0 || work <= 0.0)
+		return;
+	ce->has_budget_rej = true;
+	ce->rej_part_nbytes = part_nbytes;
+	ce->rej_wlen = wlen;
+	ce->rej_work = work;
+	ce->rej_bound_mask = bound_mask;
+	ce->rej_all_blocks = all_blocks;
+	ce->rej_has_dist = has_dist;
+}
+
+bool
+sift_agg_map_read_soa_gran(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
+						   const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran)
+{
+	const MapBind *pb = &m->pb;
+	Relation	rel = pb->stored != NULL ? pb->stored->index : o->rel;
+	const uint32 slot = sift_preagg_stored_slot(pb->record, o->g);
+	SiftPreaggReadSpec rspec;
+	bool		budget_exceeded = false,
+				all_blocks = false;
+	uint64		wlen = 0;
+	double		work = 0.0;
+
+	sift_agg_map_build_read_spec(m, o, cd, &rspec);
+	if (sift_agg_map_budget_dir_rejects(m->cur_cache, rel, pb->pp, pb->cube, slot, &rspec))
+		return false;
+	rspec.budget_exceeded = &budget_exceeded;
+	rspec.slice_wlen = &wlen;
+	rspec.budget_work = &work;
+	rspec.budget_all_blocks = &all_blocks;
+	sift_preagg_gran_read_projected(rel, pb->pp, pb->cube, slot, &rspec, gran);
+	if (budget_exceeded)
+	{
+		sift_agg_map_budget_note_reject(m->cur_cache, pb->record != NULL ? pb->record->part.nbytes : 0,
+										wlen, work, rspec.bound_mask, all_blocks, pb->has_dist);
+		return false;
+	}
+	return true;
+}
+
+void
+sift_agg_map_sort_stored(SiftAggMapPreagg *m, Relation heap, Relation base)
+{
+	int			req_leaves[SIFT_AGG_MAX_KEYS * 2 + 2];
+	bool		req_is_str[SIFT_AGG_MAX_KEYS * 2 + 2];
+	bool		req_month_inv[SIFT_AGG_MAX_KEYS * 2 + 2];
+	int			nreq = 0;
+	const SiftStarDim *rdim = m->range_dim >= 0 ? m->u->pipe->dim[m->range_dim] : NULL;
+	SiftPreaggCovReq req;
+
+	for (int i = 0; i < m->dim_ctx.nreq; i++)
+	{
+		req_leaves[nreq] = m->dim_ctx.req[i].raw_leaf;
+		req_is_str[nreq] = m->dim_ctx.req[i].is_str;
+		req_month_inv[nreq] = m->dim_ctx.req[i].month_inv;
+		nreq++;
+	}
+	if (m->spec->scope_weights != NULL && m->u->scope_col >= 0 && m->u->cols[m->u->scope_col].leaf >= 0)
+	{
+		req_leaves[nreq] = m->u->cols[m->u->scope_col].leaf;
+		req_is_str[nreq] = m->u->pipe->type[m->u->scope_col] == SVEC_STRVIEW;
+		req_month_inv[nreq] = false;
+		nreq++;
+	}
+	req = (SiftPreaggCovReq) {
+		.preds = m->u->ps.pred, .npred = m->u->ps.npred,
+		.req_leaves = req_leaves, .req_is_str = req_is_str, .req_month_inv = req_month_inv, .nreq = nreq,
+		.range_leaf = m->range_leaf, .range_month_aligned = sift_agg_preagg_range_month_aligned(rdim),
+		.month_leaf = m->month_leaf, .cal_stride = m->cal_stride, .cal_date_source = m->cal_date_source
+	};
+	sift_preagg_stored_sort(m->stored, sift_agg_map_preagg_preferred(m->spec), heap, base, &req);
+}
+
+void
+sift_agg_map_bind_part(SiftAggMapPreagg *m, const SiftF2GranOffer *o)
+{
+	const int	nstored = list_length(m->stored) + list_length(m->lazy_stored);
+
+	MemoryContextDeleteChildren(m->pcx);
+	MemoryContextReset(m->pcx);
+	MemoryContextReset(m->bcx);
+	if (nstored > 0)
+	{
+		MemoryContext old = MemoryContextSwitchTo(m->pcx);
+
+		m->part_cache = palloc0(nstored * sizeof(*m->part_cache));
+		m->part_cache_n = nstored;
+		MemoryContextSwitchTo(old);
+	}
+	else
+	{
+		m->part_cache = NULL;
+		m->part_cache_n = 0;
+	}
+	m->cur_cache = NULL;
+	m->match_rows = NULL;
+	m->match_cap = 0;
+	m->part_bound = true;
+	m->part_exc_loaded = false;
+	m->bound = false;
+	m->part_rejected_mask = 0;
+	m->part_no_cube = false;
+	m->emb_checked = false;
+	m->emb_unusable = false;
+	m->part_gen = o->desc->part_gen;
+	m->part_preds = (SiftPreaggPredBind) {.nf_dim = -1,.nf_want = 2};
 }
 
 void

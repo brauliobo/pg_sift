@@ -14,6 +14,7 @@
 #include "col/f2/store/store.h"
 #include "core/catalog.h"
 #include "core/inspect.h"
+#include "core/steps.h"
 
 /* ---- the cube of a part ---- */
 
@@ -309,7 +310,7 @@ bind_bins(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 
 static bool
 bind_cubes(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggPart *cubes,
-		   SiftPreaggStored *stored, const SiftF2GranOffer *dict, int n_nf_preds)
+		   SiftPreaggStored *stored, const SiftF2GranOffer *dict, int n_nf_preds, MemoryContext bind_cx)
 {
 	MapBind    *pb = &m->pb;
 	const SiftAggSpec *spec = stored != NULL ? sift_preagg_stored_residual(stored, m->spec) : m->spec;
@@ -323,7 +324,7 @@ bind_cubes(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggPart *
 	double		best = DBL_MAX;
 	bool		schema_ok = false;
 
-	if (cubes == NULL || !sift_agg_preagg_map_vqual_bind(&eb, spec, o, rdim, m->range_leaf, m->u->ps.npred, m->u->vqual_exact, m->bcx))
+	if (cubes == NULL || !sift_agg_preagg_map_vqual_bind(&eb, spec, o, rdim, m->range_leaf, m->u->ps.npred, m->u->vqual_exact, bind_cx))
 		return false;
 	for (int k = 0; cubes != NULL && k < cubes->hdr.ncubes; k++)
 	{
@@ -380,7 +381,7 @@ bind_cubes(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggPart *
 				schema_ok = true;
 				if (sift_agg_preagg_dim_dicts(dict, cd, try.dict, NULL) &&
 					(!m->has_count_rows || m->dim_ctx.kdim >= 0 ||
-					 sift_agg_preagg_map_injective(m->spec, &m->u->em, m->u->eev, m->u->pipe, &try.dict[try.key_dim].d, m->bcx, m->keep)))
+					 sift_agg_preagg_map_injective(m->spec, &m->u->em, m->u->eev, m->u->pipe, &try.dict[try.key_dim].d, bind_cx, m->keep)))
 				{
 					const int	df = sift_agg_preagg_dist_score(try.dist_mode, m->spec->naggs);
 					const double cost = base_cost + sift_preagg_fallback_work(0, false, df, part_rows);
@@ -474,39 +475,6 @@ lazy_cand_viable_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o, MapLazyS
 }
 
 static void
-sort_map_stored(SiftAggMapPreagg *m, Relation heap, Relation base)
-{
-	int			req_leaves[SIFT_AGG_MAX_KEYS * 2 + 2];
-	bool		req_is_str[SIFT_AGG_MAX_KEYS * 2 + 2];
-	bool		req_month_inv[SIFT_AGG_MAX_KEYS * 2 + 2];
-	int			nreq = 0;
-	const SiftStarDim *rdim = m->range_dim >= 0 ? m->u->pipe->dim[m->range_dim] : NULL;
-	SiftPreaggCovReq req;
-
-	for (int i = 0; i < m->dim_ctx.nreq; i++)
-	{
-		req_leaves[nreq] = m->dim_ctx.req[i].raw_leaf;
-		req_is_str[nreq] = m->dim_ctx.req[i].is_str;
-		req_month_inv[nreq] = m->dim_ctx.req[i].month_inv;
-		nreq++;
-	}
-	if (m->spec->scope_weights != NULL && m->u->scope_col >= 0 && m->u->cols[m->u->scope_col].leaf >= 0)
-	{
-		req_leaves[nreq] = m->u->cols[m->u->scope_col].leaf;
-		req_is_str[nreq] = m->u->pipe->type[m->u->scope_col] == SVEC_STRVIEW;
-		req_month_inv[nreq] = false;
-		nreq++;
-	}
-	req = (SiftPreaggCovReq) {
-		.preds = m->u->ps.pred, .npred = m->u->ps.npred,
-		.req_leaves = req_leaves, .req_is_str = req_is_str, .req_month_inv = req_month_inv, .nreq = nreq,
-		.range_leaf = m->range_leaf, .range_month_aligned = sift_agg_preagg_range_month_aligned(rdim),
-		.month_leaf = m->month_leaf, .cal_stride = m->cal_stride, .cal_date_source = m->cal_date_source
-	};
-	sift_preagg_stored_sort(m->stored, sift_agg_map_preagg_preferred(m->spec), heap, base, &req);
-}
-
-static void
 materialize_lazy_stored(SiftAggMapPreagg *m, const SiftF2GranOffer *o)
 {
 	Relation	heap = m->u->vet.heap;
@@ -532,7 +500,7 @@ materialize_lazy_stored(SiftAggMapPreagg *m, const SiftF2GranOffer *o)
 			pfree(stored);
 	}
 	if (added)
-		sort_map_stored(m, heap, base);
+		sift_agg_map_sort_stored(m, heap, base);
 }
 
 #define MAP_SPEC_CACHE_SIZE 16
@@ -711,47 +679,66 @@ sift_agg_map_open_stored(SiftAggMapPreagg *m)
 		else
 			pfree(stored);
 	}
-	sort_map_stored(m, heap, base);
+	sift_agg_map_sort_stored(m, heap, base);
 }
 
 static bool
-bind_payload(SiftAggMapPreagg *m, const SiftF2GranOffer *o, SiftPreaggStored *stored, const SiftDerivedRecord *record, bool *schema_incompat)
+bind_payload(SiftAggMapPreagg *m, const SiftF2GranOffer *o, SiftPreaggStored *stored, int stored_idx,
+			 const SiftDerivedRecord *record, bool *schema_incompat)
 {
 	const uint64 gen = record ? record->link.derived_gen : 0;
 	const uint64 dict_gen = record && !(record->link.flags & SIFT_DERIVED_BASE_DICT_REF) ? gen : 0;
 	MapBind *pb = &m->pb;
 	SiftF2GranOffer dict = *o;
 	Relation rel = stored != NULL ? stored->index : o->rel;
+	MapStoredPartCache *ce = (stored != NULL && record != NULL && gen != 0)
+		? sift_agg_map_part_cache_at(m, stored, stored_idx) : NULL;
+	MemoryContext pay_cx = ce != NULL ? ce->cx : m->payload_cx;
+	MemoryContext bind_cx = ce != NULL ? ce->cx : m->bcx;
 	const SiftPart *part;
 	const SiftPreaggPart *pp;
 	MemoryContext old;
 
 	if (schema_incompat != NULL)
 		*schema_incompat = false;
-	if (m->bound && (pb->record ? pb->record->link.derived_gen : 0) == gen && pb->stored == stored)
+	if (ce != NULL && ce->derived_gen == gen)
+	{
+		*pb = ce->pb;
+		m->bound_record = ce->rec;
+		pb->record = &m->bound_record;
+		m->bound = true;
+		m->cur_cache = ce;
+		return ce->usable;
+	}
+	if (ce == NULL && m->bound && (pb->record ? pb->record->link.derived_gen : 0) == gen && pb->stored == stored)
+	{
+		m->cur_cache = NULL;
 		return pb->usable;
-	MemoryContextReset(m->payload_cx);
-	old = MemoryContextSwitchTo(m->payload_cx);
+	}
+	m->cur_cache = ce;
+	MemoryContextReset(pay_cx);
+	old = MemoryContextSwitchTo(pay_cx);
 	record = sift_preagg_bind_record(&m->bound_record, record);
 	part = record != NULL ? sift_part_open_desc(rel, &record->part, sift_derived_part_id(rel)) : o->part;
 	pp = (record == NULL || sift_preagg_record_covers_offer(stored, record, o))
 		? sift_preagg_part_open(rel, part) : NULL;
 	if (dict_gen != 0)
 	{
-		dict.rel = rel;
-		dict.part = part;
-		dict.desc = &record->part;
+		dict.rel = rel; dict.part = part; dict.desc = &record->part;
 	}
 	MemoryContextSwitchTo(old);
-	if (!m->bound || pb->stored != stored || m->dict_gen != dict_gen ||
+	if (ce != NULL || !m->bound || pb->stored != stored || m->dict_gen != dict_gen ||
 		!sift_preagg_bind_same_layout(&m->layout, pp))
 	{
 		int n_nf_preds = 0;
 		bool schema_ok;
 
-		MemoryContextReset(m->bcx);
-		m->match_rows = NULL;
-		m->match_cap = 0;
+		if (ce == NULL)
+		{
+			MemoryContextReset(m->bcx);
+			m->match_rows = NULL;
+			m->match_cap = 0;
+		}
 		if (!m->part_exc_loaded)
 		{
 			uint64		len;
@@ -762,8 +749,8 @@ bind_payload(SiftAggMapPreagg *m, const SiftF2GranOffer *o, SiftPreaggStored *st
 			m->part_exc_loaded = true;
 			MemoryContextSwitchTo(exc_old);
 		}
-		old = MemoryContextSwitchTo(m->bcx);
-		*pb = (MapBind) {.stored = stored,.key_dim = -1,.pbind = m->part_preds};
+		old = MemoryContextSwitchTo(bind_cx);
+		*pb = (MapBind) {.stored = stored,.stored_idx = stored_idx,.key_dim = -1,.pbind = m->part_preds};
 		pb->dist_zones = palloc0(m->spec->naggs * sizeof(SiftZone *));
 		pb->dist_zones_done = palloc0(m->spec->naggs * sizeof(bool));
 		sift_agg_preagg_pred_bind_alloc(&pb->pbind, m->u->ps.npred, true);
@@ -771,7 +758,7 @@ bind_payload(SiftAggMapPreagg *m, const SiftF2GranOffer *o, SiftPreaggStored *st
 		for (int k = 0; k < m->u->ps.npred; k++)
 			if (m->u->ps.pred[k].op == SIFT_COLOP_ISNULL || m->u->ps.pred[k].op == SIFT_COLOP_NOTNULL)
 				n_nf_preds++;
-		schema_ok = bind_cubes(m, o, pp, stored, &dict, n_nf_preds);
+		schema_ok = bind_cubes(m, o, pp, stored, &dict, n_nf_preds, bind_cx);
 		if (schema_incompat != NULL && pp != NULL && pp->hdr.ncubes > 0 && !pb->usable && !schema_ok &&
 			o->gd != NULL && o->phys == NULL)
 		{
@@ -786,32 +773,22 @@ bind_payload(SiftAggMapPreagg *m, const SiftF2GranOffer *o, SiftPreaggStored *st
 			if (all_leaves)
 				*schema_incompat = true;
 		}
-		if (pb->usable || (schema_incompat != NULL && *schema_incompat))
-			sift_preagg_bind_save_layout(&m->layout, pp);
-		else
-			m->layout.ncubes = 0;
-		m->dict_gen = dict_gen;
+		if (ce == NULL)
+		{
+			if (pb->usable || (schema_incompat != NULL && *schema_incompat))
+				sift_preagg_bind_save_layout(&m->layout, pp);
+			else
+				m->layout.ncubes = 0;
+			m->dict_gen = dict_gen;
+		}
 		MemoryContextSwitchTo(old);
 	}
 	pb->pp = pp;
 	pb->record = record;
 	m->bound = true;
+	if (ce != NULL)
+		ce->derived_gen = gen, ce->rec = *record, ce->pb = *pb, ce->usable = pb->usable;
 	return pb->usable;
-}
-
-static void
-sift_agg_map_bind_part(SiftAggMapPreagg *m, const SiftF2GranOffer *o)
-{
-	MemoryContextReset(m->pcx);
-	m->part_bound = true;
-	m->part_exc_loaded = false;
-	m->bound = false;
-	m->part_rejected_mask = 0;
-	m->part_no_cube = false;
-	m->emb_checked = false;
-	m->emb_unusable = false;
-	m->part_gen = o->desc->part_gen;
-	m->part_preds = (SiftPreaggPredBind) {.nf_dim = -1,.nf_want = 2};
 }
 
 static void
@@ -846,13 +823,13 @@ has_viable_stored(const SiftAggMapPreagg *m, uint64 rej_mask)
 }
 
 static bool
-bind_payload_cb(void *arg, const SiftF2GranOffer *o, SiftPreaggStored *stored, const SiftDerivedRecord *rec, bool *incompat)
+bind_payload_cb(SiftAggMapPreagg *m, const SiftF2GranOffer *o, SiftPreaggStored *stored, int stored_idx,
+				const SiftDerivedRecord *rec, bool *incompat)
 {
-	SiftAggMapPreagg *m = (SiftAggMapPreagg *) arg;
 	const SiftPreaggCubeDesc *cd;
 	bool		pruned = false;
 
-	if (!bind_payload(m, o, stored, rec, incompat))
+	if (!bind_payload(m, o, stored, stored_idx, rec, incompat))
 		return false;
 	cd = &m->pb.pp->cube[m->pb.cube];
 	if (!sift_agg_preagg_preds_pass_dims(o, m->bcx, m->u->ps.pred, m->u->ps.npred, m->psets,
@@ -922,30 +899,53 @@ sift_agg_map_bind_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 		const bool	fast_tried = m->bound && m->pb.usable && m->pb.stored != NULL &&
 			!m->pb.stored->rejected && sift_agg_map_stored_plan_preds_ok(m, o, m->pb.stored);
 		SiftPreaggStored *const fast_stored = fast_tried ? m->pb.stored : NULL;
+		const int	fast_idx = fast_tried ? m->pb.stored_idx : -1;
 		int			idx = 0;
 
 		if (fast_tried)
 		{
 			const SiftDerivedRecord *rec = sift_preagg_stored_elem_record(fast_stored, o);
+			MapStoredPartCache *ce = rec != NULL ? sift_agg_map_part_cache_at(m, fast_stored, fast_idx) : NULL;
 
-			if (rec != NULL && bind_payload_cb(m, o, fast_stored, rec, NULL) &&
-				try_fn(m, o, miss_reason, miss_fixable))
+			if (rec != NULL && sift_agg_map_budget_rec_rejects(m, ce, o, rec))
+			{
+				*miss_reason = "cube_cost_exceeds_raw";
+				*miss_fixable = false;
+			}
+			else if (rec != NULL && bind_payload_cb(m, o, fast_stored, fast_idx, rec, NULL) &&
+					 try_fn(m, o, miss_reason, miss_fixable))
 				return true;
 		}
+		SIFT_LINEAR_WALK(stored_w, list_length(m->stored));
 		foreach_ptr(SiftPreaggStored, stored, m->stored)
 		{
 			const SiftDerivedRecord *rec;
+			MapStoredPartCache *ce;
 			bool		incompat = false;
-			const bool	skip = stored->rejected || (idx < 64 && ((prev_mask >> idx) & 1)) ||
+			const int	cur_idx = idx++;
+			const bool	skip = stored->rejected || (cur_idx < 64 && ((prev_mask >> cur_idx) & 1)) ||
 				(fast_tried && stored == fast_stored);
 
-			idx++;
+			SIFT_WALK_STEP(stored_w);
 			if (skip || !sift_agg_map_stored_plan_preds_ok(m, o, stored))
 				continue;
+			if (sift_agg_map_budget_dominated(m, stored))
+			{
+				*miss_reason = "cube_cost_exceeds_raw";
+				*miss_fixable = false;
+				continue;
+			}
 			rec = sift_preagg_stored_elem_record(stored, o);
 			if (rec == NULL)
 				continue;
-			if (bind_payload_cb(m, o, stored, rec, &incompat))
+			ce = sift_agg_map_part_cache_at(m, stored, cur_idx);
+			if (sift_agg_map_budget_rec_rejects(m, ce, o, rec))
+			{
+				*miss_reason = "cube_cost_exceeds_raw";
+				*miss_fixable = false;
+				continue;
+			}
+			if (bind_payload_cb(m, o, stored, cur_idx, rec, &incompat))
 			{
 				if (try_fn(m, o, miss_reason, miss_fixable))
 					return true;
@@ -954,8 +954,8 @@ sift_agg_map_bind_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 			if (incompat)
 			{
 				stored->rejected = true;
-				if (idx - 1 < 64)
-					m->stored_rejected_mask |= UINT64CONST(1) << (idx - 1);
+				if (cur_idx < 64)
+					m->stored_rejected_mask |= UINT64CONST(1) << cur_idx;
 			}
 		}
 	}
@@ -978,7 +978,7 @@ sift_agg_map_bind_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 		const bool	no_emb = o->desc->level > 0 ||
 			(o->rel->rd_rel->relkind == RELKIND_INDEX && !sift_f2_rel(o->rel)->spec.preagg);
 
-		if (bind_payload(m, o, NULL, NULL, &emb_incompat))
+		if (bind_payload(m, o, NULL, -1, NULL, &emb_incompat))
 			return try_fn(m, o, miss_reason, miss_fixable);
 		if (emb_incompat || (m->pb.pp == NULL && no_emb))
 		{
@@ -996,5 +996,5 @@ sift_agg_map_bind_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 	}
 	if (m->emb_unusable)
 		return false;
-	return bind_payload(m, o, NULL, NULL, NULL) && try_fn(m, o, miss_reason, miss_fixable);
+	return bind_payload(m, o, NULL, -1, NULL, NULL) && try_fn(m, o, miss_reason, miss_fixable);
 }

@@ -208,7 +208,7 @@ sift_preagg_stored_ensure_ledger(SiftPreaggStored *stored)
 	if (stored->ledger_loaded)
 		return stored->ledger_ready;
 	stored->ledger_loaded = true;
-	if (sift_derived_base_oid(stored->heap, RelationGetRelid(stored->index)) != RelationGetRelid(stored->binding.rel))
+	if (sift_derived_plan_base_oid(stored->heap, RelationGetRelid(stored->index)) != RelationGetRelid(stored->binding.rel))
 	{
 		stored->rejected = true;
 		return false;
