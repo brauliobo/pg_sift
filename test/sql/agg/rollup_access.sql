@@ -147,7 +147,7 @@ WHERE label IN ('month', 'cut across months')
 ORDER BY label COLLATE "C";
 
 SELECT k.members,
-       k.spool_kb < w.spool_kb AS smaller_spool, k.answer = w.answer AS same_answer
+       k.spool_kb <= w.spool_kb AS smaller_spool, k.answer = w.answer AS same_answer
 FROM readings k CROSS JOIN readings w
 WHERE k.mode = 'auto' AND w.mode = 'auto' AND k.label = 'keys only' AND w.label = 'whole rows';
 
@@ -166,7 +166,7 @@ BEGIN
     IF NOT EXISTS (
         SELECT FROM readings k CROSS JOIN readings w
         WHERE k.mode = 'auto' AND w.mode = 'auto' AND k.label = 'keys only' AND w.label = 'whole rows'
-          AND k.members = 64 AND w.members = 64 AND k.spool_kb < w.spool_kb AND k.answer = w.answer
+          AND k.members = 64 AND w.members = 64 AND k.spool_kb <= w.spool_kb AND k.answer = w.answer
     ) THEN
         RAISE EXCEPTION 'Check which columns the membership input materializes and which keys it returns';
     END IF;

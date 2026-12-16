@@ -17,6 +17,7 @@
 #include "agg/plan/cte_hoist.h"
 #include "agg/plan/cte_read.h"
 #include "agg/plan/cte_read_int.h"
+#include "agg/safety.h"
 
 typedef struct ProjectionScope
 {
@@ -558,4 +559,133 @@ sift_cte_prepare_filters(Query *q, bool prune_outputs)
 
 	filter_projection_walk((Node *) q, &w);
 	return w.materialized;
+}
+
+typedef struct MatCteReadersWalk
+{
+	const Query *owner;
+	const CommonTableExpr *cte;
+	const ProjectionScope *scope;
+	Bitmapset  *read;
+	int			readers;
+	bool		all;
+} MatCteReadersWalk;
+
+static bool
+mat_cte_readers_walk(Node *n, MatCteReadersWalk *w)
+{
+	if (n == NULL || w->all)
+		return w->all;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
+	if (IsA(n, Query))
+	{
+		Query	   *q = (Query *) n;
+		ProjectionScope scope = {.query = q, .parent = w->scope};
+		Index		rti = 0;
+
+		check_stack_depth();
+		foreach_node(RangeTblEntry, rte, q->rtable)
+		{
+			const ProjectionScope *target;
+
+			rti++;
+			if (rte->rtekind != RTE_CTE || rte->self_reference)
+				continue;
+			target = ancestor(&scope, rte->ctelevelsup);
+			if (target == NULL || target->query != w->owner || strcmp(rte->ctename, w->cte->ctename) != 0)
+				continue;
+			w->readers++;
+			{
+				bool		reader_all = false;
+				Bitmapset  *cols = sift_cte_cols_read(q, rti, true, NULL, &reader_all);
+
+				w->all |= reader_all;
+				w->read = bms_add_members(w->read, cols);
+				bms_free(cols);
+				if (w->all)
+					return true;
+			}
+		}
+		w->scope = &scope;
+		query_tree_walker(q, mat_cte_readers_walk, w, QTW_IGNORE_JOINALIASES);
+		w->scope = scope.parent;
+		return w->all;
+	}
+	return expression_tree_walker(n, mat_cte_readers_walk, w);
+}
+
+static bool
+mat_cte_body_prunable(const Query *body)
+{
+	if (body->commandType != CMD_SELECT || body->setOperations != NULL || body->distinctClause != NIL ||
+		body->rowMarks != NIL || body->hasTargetSRFs || body->hasModifyingCTE || body->hasRowSecurity ||
+		agg_query_reads_rls(body))
+		return false;
+	foreach_node(RangeTblEntry, rte, body->rtable)
+		if (rte->security_barrier || rte->securityQuals != NIL)
+			return false;
+	return true;
+}
+
+static bool
+prune_materialized_ctes_walk(Node *n, bool *pruned)
+{
+	if (n == NULL)
+		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
+	if (IsA(n, Query))
+	{
+		Query	   *owner = (Query *) n;
+
+		check_stack_depth();
+		foreach_node(CommonTableExpr, cte, owner->cteList)
+		{
+			Query	   *body;
+			MatCteReadersWalk rw = {.owner = owner, .cte = cte};
+
+			if (cte->cterecursive || !IsA(cte->ctequery, Query) ||
+				cte->ctematerialized == CTEMaterializeNever ||
+				(cte->ctematerialized != CTEMaterializeAlways && cte->cterefcount <= 1))
+				continue;
+			body = castNode(Query, cte->ctequery);
+			if (!mat_cte_body_prunable(body))
+				continue;
+			mat_cte_readers_walk((Node *) owner, &rw);
+			if (rw.readers > 0 && !rw.all)
+			{
+				foreach_node(TargetEntry, te, body->targetList)
+				{
+					if (te->resjunk || te->ressortgroupref != 0 || bms_is_member(te->resno, rw.read) ||
+						IsA(te->expr, Const) ||
+						!agg_node_quiet((Node *) te->expr) ||
+						agg_unplanned_node_may_raise((Node *) te->expr) ||
+						expression_returns_set((Node *) te->expr) ||
+						checkExprHasSubLink((Node *) te->expr) ||
+						contain_agg_clause((Node *) te->expr) ||
+						contain_window_function((Node *) te->expr))
+						continue;
+					te->expr = (Expr *) makeNullConst(exprType((Node *) te->expr),
+													  exprTypmod((Node *) te->expr),
+													  exprCollation((Node *) te->expr));
+					*pruned = true;
+				}
+			}
+			bms_free(rw.read);
+		}
+		return query_tree_walker(owner, prune_materialized_ctes_walk, pruned, QTW_IGNORE_JOINALIASES);
+	}
+	return expression_tree_walker(n, prune_materialized_ctes_walk, pruned);
+}
+
+bool
+sift_cte_prune_materialized_outputs(Query *q)
+{
+	bool		pruned = false;
+
+	if (q == NULL || agg_query_reads_rls(q))
+		return false;
+	prune_materialized_ctes_walk((Node *) q, &pruned);
+	return pruned;
 }

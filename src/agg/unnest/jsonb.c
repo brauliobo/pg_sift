@@ -9,6 +9,7 @@
 #include "catalog/pg_type_d.h"
 #include "executor/executor.h"
 #include "funcapi.h"
+#include "miscadmin.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
@@ -77,15 +78,31 @@ sift_agg_unnest_rte(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *rel, SiftAg
 	return rel->joininfo == NIL && sift_agg_unnest_rte_joined(root, fact, rel, out);
 }
 
+/* Unwrap PlaceHolderVars with no outer-join nullingrels (e.g. pulled-up subqueries under GROUPING SETS + LATERAL). */
+static const Expr *
+unwrap_unnulled_phv(const Expr *e)
+{
+	if (e == NULL || !IsA(e, PlaceHolderVar) ||
+		((const PlaceHolderVar *) e)->phlevelsup != 0 ||
+		!bms_is_empty(((const PlaceHolderVar *) e)->phnullingrels))
+		return e;
+	check_stack_depth();
+	return unwrap_unnulled_phv(((const PlaceHolderVar *) e)->phexpr);
+}
+
 /* doc -> 'key' or doc['key'] of a constant key: the document and the key */
 static const char *
 field_key(const Expr *e, const Expr **doc)
 {
-	const OpExpr *op = (const OpExpr *) e;
+	const OpExpr *op;
 	const Const *k;
 	const Var  *v;
 	const char *key;
 
+	e = unwrap_unnulled_phv(e);
+	if (e == NULL)
+		return NULL;
+	op = (const OpExpr *) e;
 	if (IsA(e, SubscriptingRef))
 	{
 		if (!sift_agg_json_member(e, false, &v, &key))
@@ -98,7 +115,7 @@ field_key(const Expr *e, const Expr **doc)
 	k = lsecond(op->args);
 	if (!IsA(k, Const) || k->constisnull || k->consttype != TEXTOID)
 		return NULL;
-	*doc = linitial(op->args);
+	*doc = unwrap_unnulled_phv(linitial(op->args));
 	return TextDatumGetCString(k->constvalue);
 }
 
@@ -124,6 +141,7 @@ sift_agg_unnest_rte_col(SiftAggElemRte *rte, const char *name, Oid type, bool ki
 void
 sift_agg_unnest_array_rte(const Expr *array, SiftAggElemRte *out)
 {
+	array = unwrap_unnulled_phv(array);
 	*out = (SiftAggElemRte) {.fn = SAGG_E_PATH,.array = array,.base = array,.elem = get_element_type(exprType((const Node *) array))};
 	out->key = field_key(array, &out->base);
 }
@@ -133,8 +151,12 @@ bool
 sift_agg_unnest_rte_function(const RangeTblFunction *rtf, const Expr *v, SiftAggElemRte *out)
 {
 	const FuncExpr *fe = (const FuncExpr *) rtf->funcexpr;
-	const Oid	vartype = exprType((const Node *) v);
+	Oid			vartype;
 
+	v = unwrap_unnulled_phv(v);
+	if (v == NULL)
+		return false;
+	vartype = exprType((const Node *) v);
 	*out = (SiftAggElemRte) {.array = v,.base = v};
 	if (fe->funcid != F_UNNEST_ANYARRAY)
 		out->key = field_key(v, &out->base);

@@ -40,5 +40,7 @@ extern bool sift_cte_union_all(const Node *n);
 
 /* Prune unread rank inputs and return the materialized CTE filters the inliner must keep. */
 extern List *sift_cte_prepare_filters(Query *q, bool prune_outputs);
+/* Replace unread quiet outputs of materialized CTEs with typed NULLs when provably sound. */
+extern bool sift_cte_prune_materialized_outputs(Query *q);
 
 #endif							/* SIFT_AGG_PLAN_CTE_READ_H */
