@@ -136,9 +136,11 @@ CREATE TABLE readings (
 
 INSERT INTO readings
 SELECT i,
-       CASE WHEN i % 19 <> 0 THEN i % 9 END,
-       i / 1024,
-       i % 71,
+       -- High enough per-granule group cardinality so rewritten scalar/cond/map
+       -- sift_preagg parts exceed the 8 KB header page and emit SEC_PREAGG_CELL_COUNTS (bit 52).
+       CASE WHEN i % 19 <> 0 THEN i % 900 END,
+       i / 2048,
+       CASE WHEN i % 13 = 0 THEN i % 6 ELSE ((i * 7919) % 1000000) + 6 END,
        jsonb_build_object('a', ((i * 7) % 100)::float8, 'b', ((i * 11) % 50)::float8)
 FROM generate_series(1, 32768) i;
 
@@ -147,8 +149,8 @@ VACUUM (FREEZE, ANALYZE) readings;
 CREATE INDEX readings_col ON readings USING sift_col (seq, rack, tick, volts, metrics)
 WITH (key_order = 'tick, seq', paths = 'metrics.* float8', preagg = 'off', track_changes = 'ctid', sketches = 'kll(volts)');
 
-CREATE INDEX readings_pa_scalar ON readings USING sift_preagg (rack) INCLUDE (volts)
-WITH (base = 'readings_col', measures = 'count(*), sum(volts), avg(volts)', granularity = 'granule', refresh = 'manual');
+CREATE INDEX readings_pa_scalar ON readings USING sift_preagg (rack) INCLUDE (volts, seq)
+WITH (base = 'readings_col', measures = 'count(*), sum(volts), avg(volts), max(seq)', granularity = 'granule', refresh = 'manual');
 
 CREATE INDEX readings_pa_cond ON readings USING sift_preagg (rack, tick) INCLUDE (volts)
 WITH (base = 'readings_col', measures = 'count(*), sum(volts) FILTER (WHERE volts > 5)', granularity = 'granule', refresh = 'manual');
@@ -159,7 +161,7 @@ SQL
 
 catchup "$p" "$s" || bail "initial catchup"
 
-q_scalar="SELECT rack, count(*), sum(volts), round(avg(volts)::numeric, 6) FROM readings GROUP BY 1"
+q_scalar="SELECT rack, count(*), sum(volts), round(avg(volts)::numeric, 6), max(seq) FROM readings GROUP BY 1"
 q_cond="SELECT rack, sum(volts) FILTER (WHERE volts > 5) FROM readings GROUP BY 1"
 q_map="SELECT m.key, round(avg(m.value::float8)::numeric, 6), count(distinct seq) FROM readings, jsonb_each_text(metrics) m GROUP BY 1"
 
