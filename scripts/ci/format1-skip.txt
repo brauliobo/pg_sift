@@ -258,3 +258,5 @@ installcheck-agg/rollup_sparse_arms installcheck-agg/rollup_sparse_arms_readers
 installcheck-agg/rollup_join_intersection installcheck-agg/params_rebind
 # Per-measure FILTER provenance and hybrid stored + residual preagg binding (Format 2 derived sift_preagg).
 installcheck-agg/mixed_filters
+# Normalized conditional CASE aggregate binding against Format 2 derived sift_preagg.
+installcheck-agg/conditional_agg_preagg

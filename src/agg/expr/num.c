@@ -528,24 +528,27 @@ typedef struct CaseAgg
 	Oid			type;
 } CaseAgg;
 
-/* sum(CASE WHEN cond THEN val [ELSE 0 | NULL] END) and count(CASE WHEN cond THEN val [ELSE NULL] END), with no FILTER or one and no ELSE */
+/* sum/count (and min/max/avg when !allow_else_zero) of a single-branch CASE WHEN cond THEN val [ELSE NULL | 0] END */
 static bool
-case_agg_of(const Aggref *a, CaseAgg *ca)
+case_agg_of(const Aggref *a, bool allow_else_zero, bool allow_distinct, CaseAgg *ca)
 {
 	const CaseExpr *ce;
 	const CaseWhen *w;
+	const bool	sum_or_count = func_is(a->aggfnoid, "sum") || func_is(a->aggfnoid, "count");
 
-	if (a->aggdistinct != NIL || a->aggorder != NIL || a->aggkind != AGGKIND_NORMAL || a->aggvariadic || a->aggstar || list_length(a->args) != 1 ||
-		!(func_is(a->aggfnoid, "sum") || func_is(a->aggfnoid, "count")))
+	if ((!allow_distinct && a->aggdistinct != NIL) || a->aggorder != NIL || a->aggkind != AGGKIND_NORMAL || a->aggvariadic || a->aggstar || list_length(a->args) != 1 ||
+		!(sum_or_count || (!allow_else_zero && (func_is(a->aggfnoid, "min") || func_is(a->aggfnoid, "max") || func_is(a->aggfnoid, "avg")))))
 		return false;
 	ce = (const CaseExpr *) linitial_node(TargetEntry, a->args)->expr;
 	if (!IsA(ce, CaseExpr) || ce->arg != NULL || list_length(ce->args) != 1)
 		return false;
 	w = linitial_node(CaseWhen, ce->args);
+	if (exprType((Node *) w->result) != ce->casetype || exprCollation((Node *) w->result) != ce->casecollid)
+		return false;
 	*ca = (CaseAgg) {.cond = a->aggfilter != NULL ? make_andclause(list_make2(a->aggfilter, w->expr)) : w->expr,.val = w->result,.type = ce->casetype};
 	if (ce->defresult == NULL || (IsA(ce->defresult, Const) && ((Const *) ce->defresult)->constisnull))
 		return true;
-	ca->else_zero = a->aggfilter == NULL && const_is(ce->defresult, 0) && !has_decimals(ce->defresult);
+	ca->else_zero = allow_else_zero && sum_or_count && a->aggfilter == NULL && const_is(ce->defresult, 0) && !has_decimals(ce->defresult);
 	return ca->else_zero;
 }
 
@@ -572,10 +575,28 @@ filtered(const Aggref *a, const CaseAgg *ca, bool count_star)
 	f->aggno = f->aggtransno = -1;
 	if (!count_star)
 	{
-		f->args = list_make1(makeTargetEntry(copyObject(ca->val), 1, NULL, false));
+		linitial_node(TargetEntry, f->args)->expr = copyObject(ca->val);
 		f->aggargtypes = list_make1_oid(exprType((Node *) ca->val));
 	}
 	return f;
+}
+
+Aggref *
+sift_vn_case_agg_to_filter(const Aggref *a)
+{
+	CaseAgg		ca;
+	bool		constant;
+	bool		count_star;
+
+	if (!case_agg_of(a, false, true, &ca))
+		return NULL;
+	constant = IsA(ca.val, Const);
+	if (constant && ((const Const *) ca.val)->constisnull)
+		return NULL;
+	count_star = func_is(a->aggfnoid, "count") && a->aggdistinct == NIL && constant;
+	if (constant && !count_star)
+		return NULL;
+	return filtered(a, &ca, count_star);
 }
 
 Aggref *
@@ -674,7 +695,7 @@ case_mutator(Node *n, void *context)
 
 	if (n == NULL)
 		return NULL;
-	if (IsA(n, Aggref) && case_agg_of((const Aggref *) n, &ca) && (r = rewritten((const Aggref *) n, &ca)) != NULL)
+	if (IsA(n, Aggref) && case_agg_of((const Aggref *) n, true, false, &ca) && (r = rewritten((const Aggref *) n, &ca)) != NULL)
 		return r;
 	return expression_tree_mutator(n, case_mutator, context);
 }

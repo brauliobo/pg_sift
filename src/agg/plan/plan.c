@@ -390,7 +390,7 @@ compile_agg_gen(AggPlan *p, Aggref *a)
 static bool
 compile_agg(AggPlan *p, Aggref *a)
 {
-	Aggref	   *cand[2] = {a, sift_vn_filter_to_case(a)};
+	Aggref	   *norm = sift_vn_case_agg_to_filter(a), *cand[2] = {norm != NULL ? norm : a, norm != NULL ? a : sift_vn_filter_to_case(a)};
 
 	for (int i = 0; i < 2 && cand[i] != NULL; i++)
 		if (sift_agg_compile_agg_native(p, cand[i]))
