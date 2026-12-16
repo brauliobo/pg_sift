@@ -642,6 +642,7 @@ plan_statement(SIFT_PLANNER_PARAMS)
 		hash_destroy(memo.rels);
 		return plan_query(SIFT_PLANNER_ARGS(parse));
 	}
+	sift_agg_normalize_or_membership(parse);
 	const bool	has_cte = discovery.has_cte;
 
 	if (has_cte && parse->commandType == CMD_SELECT)

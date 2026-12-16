@@ -5,19 +5,28 @@
  * a LIKE '%r%'). The scan prunes and filters by the implied comparison, and the clause still
  * decides every row it keeps. IS DISTINCT FROM a constant is also given as the tests of a clause of the scan (a <> c OR a IS NULL).
  */
+/* check-memory: allow-allocs every array here follows the clauses of one statement, not the rows of the table */
 #include "postgres.h"
 
 #include "access/stratnum.h"
 #include "catalog/pg_operator_d.h"
+#include "catalog/pg_proc.h"
 #include "catalog/pg_type_d.h"
+#include "common/hashfn.h"
 #include "lib/stringinfo.h"
+#include "miscadmin.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
+#include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
+#include "port/pg_bitutils.h"
+#include "utils/array.h"
 #include "utils/builtins.h"
+#include "utils/datum.h"
 #include "utils/lsyscache.h"
 
 #include "agg/jsonpath.h"
+#include "agg/plan/flat_rewrite.h"
 #include "agg/plan/qual.h"
 #include "col/am/preds.h"
 #include "core/compat.h"
@@ -218,4 +227,406 @@ sift_agg_implied_qual(PlannerInfo *root, Expr *clause)
 	if (q != NULL)
 		fix_opfuncids((Node *) q);
 	return q;
+}
+
+/* ---- Pre-copy / pre-costing homogeneous OR equality normalization ---- */
+
+typedef struct OrEqTerm
+{
+	Expr	   *key;
+	const Const *val;
+	Oid			opno;
+	Oid			inputcollid;
+	Oid			arrtype;
+} OrEqTerm;
+
+static Node *normalize_or_node(Node *n);
+static void normalize_or_query(Query *q);
+
+/* Safe same-key constant equality candidate: strict immutable built-in equality on a plain (or relabeled) Var. Returns resolved opno or InvalidOid. */
+static Oid
+extract_or_eq(const Node *n, OrEqTerm *out)
+{
+	const OpExpr *op;
+	Node	   *l,
+			   *r,
+			   *key;
+	const Const *val;
+	Oid			opno,
+				opfuncid,
+				arrtype;
+
+	if (!IsA(n, OpExpr))
+		return InvalidOid;
+	op = (const OpExpr *) n;
+	if (op->opresulttype != BOOLOID || op->opretset || list_length(op->args) != 2)
+		return InvalidOid;
+	l = linitial(op->args);
+	r = lsecond(op->args);
+	if (IsA(r, Const) && !IsA(l, Const))
+	{
+		key = l;
+		val = (const Const *) r;
+		opno = op->opno;
+	}
+	else if (IsA(l, Const) && !IsA(r, Const))
+	{
+		opno = get_commutator(op->opno);
+		if (!OidIsValid(opno))
+			return InvalidOid;
+		key = r;
+		val = (const Const *) l;
+	}
+	else
+		return InvalidOid;
+	if (!IsA(strip_relabel(key), Var) || opno >= FirstNormalObjectId)
+		return InvalidOid;
+	opfuncid = get_opcode(opno);
+	if (!OidIsValid(opfuncid) || !func_strict(opfuncid) || func_volatile(opfuncid) != PROVOLATILE_IMMUTABLE)
+		return InvalidOid;
+	if (!op_mergejoinable(opno, exprType(key)) && !op_hashjoinable(opno, exprType(key)))
+		return InvalidOid;
+	arrtype = get_array_type(val->consttype);
+	if (!OidIsValid(arrtype))
+		return InvalidOid;
+	out->key = (Expr *) key;
+	out->val = val;
+	out->opno = opno;
+	out->inputcollid = op->inputcollid;
+	out->arrtype = arrtype;
+	return opno;
+}
+
+static bool
+same_or_eq_group(const OrEqTerm *a, const OrEqTerm *b)
+{
+	return a->opno == b->opno &&
+		a->inputcollid == b->inputcollid &&
+		a->val->consttype == b->val->consttype &&
+		a->val->consttypmod == b->val->consttypmod &&
+		a->val->constcollid == b->val->constcollid &&
+		equal(a->key, b->key);
+}
+
+static uint32
+hash_const_datum(Datum d, bool byval, int16 typlen)
+{
+	if (byval)
+		return hash_bytes((const unsigned char *) &d, sizeof(Datum));
+	if (typlen == -1)
+	{
+		struct varlena *v = PG_DETOAST_DATUM_PACKED(d);
+		uint32		h = hash_bytes((const unsigned char *) VARDATA_ANY(v), VARSIZE_ANY_EXHDR(v));
+
+		if ((Pointer) v != DatumGetPointer(d))
+			pfree(v);
+		return h;
+	}
+	if (typlen == -2)
+	{
+		const char *s = DatumGetCString(d);
+
+		return hash_bytes((const unsigned char *) s, strlen(s));
+	}
+	return hash_bytes((const unsigned char *) DatumGetPointer(d), typlen);
+}
+
+static void
+or_saop_add_unique(Datum d, bool typbyval, int16 typlen, uint32 nslots, int *slots, Datum *elems, bool *nulls, int *nelems)
+{
+	const uint32 mask = nslots - 1;
+	const uint32 h0 = hash_const_datum(d, typbyval, typlen);
+
+	for (uint32 probe = 0; probe < nslots; probe++)
+	{
+		const uint32 slot = (h0 + probe) & mask;
+
+		if (slots[slot] < 0)
+		{
+			slots[slot] = *nelems;
+			elems[*nelems] = d;
+			nulls[*nelems] = false;
+			(*nelems)++;
+			return;
+		}
+		if (datumIsEqual(elems[slots[slot]], d, typbyval, typlen))
+			return;
+	}
+}
+
+/* Collapse a contiguous homogeneous run into `key = ANY(const_array)`, deduplicating bit-identical constants and preserving NULL. */
+static Expr *
+build_or_saop(const OrEqTerm *terms, int start, int count)
+{
+	const OrEqTerm *first = &terms[start];
+	const Oid	elemtype = first->val->consttype;
+	const int32 elemtypmod = first->val->consttypmod;
+	const Oid	elemcollid = first->val->constcollid;
+	int16		typlen;
+	bool		typbyval;
+	char		typalign;
+	Datum	   *elems = palloc_array(Datum, count);
+	bool	   *nulls = palloc_array(bool, count);
+	uint32		nslots = pg_nextpower2_32((uint32) Max(count * 2, 8));
+	int		   *slots = palloc_array(int, nslots);
+	int			nelems = 0,
+				dims,
+				lbs = 1;
+	bool		has_null = false;
+	ArrayType  *arr;
+	Const	   *arrconst;
+	ScalarArrayOpExpr *saop;
+
+	get_typlenbyvalalign(elemtype, &typlen, &typbyval, &typalign);
+	memset(slots, -1, sizeof(int) * nslots);
+	for (int k = 0; k < count; k++)
+	{
+		const Const *c = terms[start + k].val;
+
+		if (c->constisnull)
+		{
+			if (!has_null)
+			{
+				has_null = true;
+				elems[nelems] = (Datum) 0;
+				nulls[nelems] = true;
+				nelems++;
+			}
+			continue;
+		}
+		or_saop_add_unique(c->constvalue, typbyval, typlen, nslots, slots, elems, nulls, &nelems);
+	}
+	dims = nelems;
+	arr = construct_md_array(elems, nulls, 1, &dims, &lbs, elemtype, typlen, typbyval, typalign);
+	pfree(slots);
+	pfree(nulls);
+	pfree(elems);
+	arrconst = makeConst(first->arrtype, elemtypmod, elemcollid, -1, PointerGetDatum(arr), false, false);
+	saop = makeNode(ScalarArrayOpExpr);
+	saop->opno = first->opno;
+	saop->opfuncid = get_opcode(first->opno);
+	saop->useOr = true;
+	saop->inputcollid = first->inputcollid;
+	saop->args = list_make2(first->key, arrconst);
+	saop->location = -1;
+	return (Expr *) saop;
+}
+
+/* Iteratively flatten nested OR_EXPRs left-to-right so deep parser chains cannot overflow the stack. */
+static List *
+flatten_or_terms(BoolExpr *root)
+{
+	List	   *stack = list_make1(root);
+	List	   *terms = NIL;
+
+	while (stack != NIL)
+	{
+		Node	   *cur = llast(stack);
+
+		stack = list_delete_last(stack);
+		if (IsA(cur, BoolExpr) && ((const BoolExpr *) cur)->boolop == OR_EXPR)
+		{
+			const List *args = ((const BoolExpr *) cur)->args;
+
+			for (int i = list_length(args) - 1; i >= 0; i--)
+				stack = lappend(stack, list_nth(args, i));
+		}
+		else
+			terms = lappend(terms, cur);
+	}
+	return terms;
+}
+
+static Node *
+normalize_or_clause(BoolExpr *root)
+{
+	List	   *terms = flatten_or_terms(root);
+	const int	n = list_length(terms);
+	OrEqTerm   *eqs;
+	bool	   *is_eq;
+	List	   *out = NIL;
+	bool		collapsed = false;
+
+	if (n < 2)
+	{
+		if (n == 1)
+			normalize_or_node(linitial(terms));
+		list_free(terms);
+		return (Node *) root;
+	}
+	eqs = palloc_array(OrEqTerm, n);
+	is_eq = palloc_array(bool, n);
+	for (int i = 0; i < n; i++)
+	{
+		Node	   *term = list_nth(terms, i);
+
+		is_eq[i] = OidIsValid(extract_or_eq(term, &eqs[i]));
+		if (!is_eq[i])
+			normalize_or_node(term);
+	}
+	for (int i = 0; i < n;)
+	{
+		int			j = i + 1;
+
+		if (is_eq[i])
+		{
+			while (j < n && is_eq[j] && same_or_eq_group(&eqs[i], &eqs[j]))
+				j++;
+		}
+		if (j - i >= 2)
+		{
+			out = lappend(out, build_or_saop(eqs, i, j - i));
+			collapsed = true;
+		}
+		else
+			out = lappend(out, list_nth(terms, i));
+		i = j;
+	}
+	pfree(is_eq);
+	pfree(eqs);
+	list_free(terms);
+	if (!collapsed)
+	{
+		list_free(out);
+		return (Node *) root;
+	}
+	if (list_length(out) == 1)
+	{
+		Node	   *one = linitial(out);
+
+		list_free(out);
+		return one;
+	}
+	return (Node *) make_orclause(out);
+}
+
+static void
+normalize_or_list(List *list)
+{
+	const int	n = list_length(list);
+
+	for (int i = 0; i < n; i++)
+	{
+		ListCell   *lc = list_nth_cell(list, i);
+
+		lfirst(lc) = normalize_or_node(lfirst(lc));
+	}
+}
+
+static Node *
+normalize_or_node(Node *n)
+{
+	if (n == NULL)
+		return NULL;
+	check_stack_depth();
+	switch (nodeTag(n))
+	{
+		case T_BoolExpr:
+			if (((const BoolExpr *) n)->boolop == OR_EXPR)
+				return normalize_or_clause((BoolExpr *) n);
+			normalize_or_list(((BoolExpr *) n)->args);
+			return n;
+		case T_BooleanTest:
+			((BooleanTest *) n)->arg = (Expr *) normalize_or_node((Node *) ((BooleanTest *) n)->arg);
+			return n;
+		case T_List:
+			normalize_or_list((List *) n);
+			return n;
+		case T_FromExpr:
+			normalize_or_list(((FromExpr *) n)->fromlist);
+			((FromExpr *) n)->quals = normalize_or_node(((FromExpr *) n)->quals);
+			return n;
+		case T_JoinExpr:
+			{
+				JoinExpr   *j = (JoinExpr *) n;
+
+				j->larg = normalize_or_node(j->larg);
+				j->rarg = normalize_or_node(j->rarg);
+				j->quals = normalize_or_node(j->quals);
+				return n;
+			}
+		case T_TargetEntry:
+			((TargetEntry *) n)->expr = (Expr *) normalize_or_node((Node *) ((TargetEntry *) n)->expr);
+			return n;
+		case T_Aggref:
+			normalize_or_list(((Aggref *) n)->args);
+			((Aggref *) n)->aggfilter = (Expr *) normalize_or_node((Node *) ((Aggref *) n)->aggfilter);
+			return n;
+		case T_CaseExpr:
+			{
+				CaseExpr   *ce = (CaseExpr *) n;
+
+				ce->arg = (Expr *) normalize_or_node((Node *) ce->arg);
+				normalize_or_list(ce->args);
+				ce->defresult = (Expr *) normalize_or_node((Node *) ce->defresult);
+				return n;
+			}
+		case T_CaseWhen:
+			{
+				CaseWhen   *cw = (CaseWhen *) n;
+
+				cw->expr = (Expr *) normalize_or_node((Node *) cw->expr);
+				cw->result = (Expr *) normalize_or_node((Node *) cw->result);
+				return n;
+			}
+		case T_CoalesceExpr:
+			normalize_or_list(((CoalesceExpr *) n)->args);
+			return n;
+		case T_OpExpr:
+			normalize_or_list(((OpExpr *) n)->args);
+			return n;
+		case T_FuncExpr:
+			normalize_or_list(((FuncExpr *) n)->args);
+			return n;
+		case T_SubLink:
+			{
+				SubLink    *sl = (SubLink *) n;
+
+				sl->testexpr = normalize_or_node(sl->testexpr);
+				if (sl->subselect != NULL && IsA(sl->subselect, Query))
+					normalize_or_query((Query *) sl->subselect);
+				return n;
+			}
+		case T_Query:
+			normalize_or_query((Query *) n);
+			return n;
+		default:
+			return n;
+	}
+}
+
+static void
+normalize_or_query(Query *q)
+{
+	int			n;
+
+	if (q == NULL)
+		return;
+	check_stack_depth();
+	n = list_length(q->cteList);
+	for (int i = 0; i < n; i++)
+	{
+		CommonTableExpr *cte = list_nth_node(CommonTableExpr, q->cteList, i);
+
+		if (cte->ctequery != NULL && IsA(cte->ctequery, Query))
+			normalize_or_query((Query *) cte->ctequery);
+	}
+	n = list_length(q->rtable);
+	for (int i = 0; i < n; i++)
+	{
+		RangeTblEntry *rte = list_nth_node(RangeTblEntry, q->rtable, i);
+
+		if (rte->rtekind == RTE_SUBQUERY && rte->subquery != NULL)
+			normalize_or_query(rte->subquery);
+	}
+	if (q->jointree != NULL)
+		normalize_or_node((Node *) q->jointree);
+	q->havingQual = normalize_or_node(q->havingQual);
+	normalize_or_list(q->targetList);
+}
+
+void
+sift_agg_normalize_or_membership(Query *q)
+{
+	normalize_or_query(q);
 }

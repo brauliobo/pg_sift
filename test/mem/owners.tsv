@@ -887,7 +887,10 @@ agg/plan/plan.c	allocate*2	compile_keys spec_room
 agg/plan/plan.c	loop	compile_agg group_agg_paths sift_agg_plan_path sift_agg_scan_paths sift_agg_upper_paths uncollated
 agg/plan/plan.c	loop*2	distinct_counts_rows mapped_distinct_cells var_is_map_key
 agg/plan/prednorm.c	allocate loop	like_run
-agg/plan/prednorm.c	loop	op_implied
+agg/plan/prednorm.c	allocate*2 loop*3	normalize_or_clause
+agg/plan/prednorm.c	allocate*3 loop	build_or_saop
+agg/plan/prednorm.c	loop	normalize_or_list op_implied or_saop_add_unique
+agg/plan/prednorm.c	loop*2	flatten_or_terms normalize_or_query
 agg/plan/qual.c	loop	outer_value present_leaf qual_stage_range unsafe_initplan_walker
 agg/plan/rewrite.c	allocate loop*7	sift_agg_derive_unpack
 agg/plan/rewrite.c	loop	arith_col constant_for injective_var items_pack items_unpack sift_agg_count_present_vars sift_agg_distinct_key_of_row unique_key

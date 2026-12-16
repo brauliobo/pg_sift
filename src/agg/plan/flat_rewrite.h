@@ -7,6 +7,9 @@
 #include "nodes/bitmapset.h"
 #include "nodes/parsenodes.h"
 
+/* in place, at every level: collapse contiguous runs of homogeneous same-key constant OR equalities into = ANY(...) (agg/plan/prednorm.c) */
+extern void sift_agg_normalize_or_membership(Query *q);
+
 /* in place, at every level of a SELECT: the LEFT JOIN LATERAL (.. LIMIT 1) that nothing reads is its left side */
 extern void sift_agg_drop_unused_laterals(Query *q);
 
