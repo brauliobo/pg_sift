@@ -231,7 +231,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `428c25e57fb86e734beacae95a4f4c92aa3447407847f9f5c4efecebc31f7d37`.
+Schema 1, `5497eafa31f18cfa92b94eb0064d2a7deb0c41419cd4ceb35298fce7b1d0f48e`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -477,13 +477,24 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.compact.transform_log` | `copy_legacy_part_refs.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_log.c@copy_legacy_part_refs` | `col_compact/transform_log` |
 | `col.compact.transform_log` | `draft_from_legacy_event.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_log.c@draft_from_legacy_event` | `col_compact/transform_log` |
 | `col.compact.transform_log` | `encode_event_bytes.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_log.c@encode_event_bytes` | `col_compact/transform_log` |
+| `col.compact.transform_log` | `merge_out_idx.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_log.c@merge_out_idx` | `col_compact/transform_log` |
 | `col.compact.transform_log` | `parse_corr_bytes.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_log.c@parse_corr_bytes` | `col_compact/transform_log` |
 | `col.compact.transform_log` | `parse_event_bytes.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_log.c@parse_event_bytes` | `col_compact/transform_log` |
 | `col.compact.transform_log` | `find_output.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_log.c@sift_transform_find_output` | `col_compact/transform_log` |
+| `col.compact.transform_log` | `max_seq_at_version.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_log.c@sift_transform_max_seq_at_version` | `col_compact/transform_log` |
 | `col.compact.transform_log` | `part_blocks.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_log.c@sift_transform_part_blocks` | `col_compact/transform_log` |
 | `col.compact.transform_log` | `prepare_batch.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_log.c@sift_transform_prepare_batch` | `col_compact/transform_log` |
 | `col.compact.transform_log` | `prune.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_log.c@sift_transform_prune` | `col_compact/transform_log` |
 | `col.compact.transform_log` | `verify.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_log.c@sift_transform_verify` | `col_compact/transform_log` |
+| `col.compact.transform_log` | `write_root_part_merged.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_log.c@write_root_part_merged` | `col_compact/transform_log` |
+| `col.compact.transform_log` | `copy_ext_if_wanted.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_root_cache.c@copy_ext_if_wanted` | `col_compact/transform_log` |
+| `col.compact.transform_log` | `ensure_root_cache.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_root_cache.c@ensure_root_cache` | `col_compact/transform_log` |
+| `col.compact.transform_log` | `pin_root_entry.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_root_cache.c@pin_root_entry` | `col_compact/transform_log` |
+| `col.compact.transform_log` | `root_cache_bytes.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_root_cache.c@root_cache_bytes` | `col_compact/transform_log` |
+| `col.compact.transform_log` | `root_cache_evict_one.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_root_cache.c@root_cache_evict_one` | `col_compact/transform_log` |
+| `col.compact.transform_log` | `root_cache_oldest.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_root_cache.c@root_cache_oldest` | `col_compact/transform_log` |
+| `col.compact.transform_log` | `root_pin_cb.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_root_cache.c@root_pin_cb` | `col_compact/transform_log` |
+| `col.compact.transform_log` | `root_cache_install.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_root_cache.c@sift_transform_root_cache_install` | `col_compact/transform_log` |
 | `col.compact.transform_log` | `append_scope_part_refs.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_resolve.c@append_scope_part_refs` | `col_compact/transform_log` |
 | `col.compact.transform_log` | `compose_dict_entry.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_resolve.c@compose_dict_entry` | `col_compact/transform_log` |
 | `col.compact.transform_log` | `dict_buf_find.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_resolve.c@dict_buf_find` | `col_compact/transform_log` |

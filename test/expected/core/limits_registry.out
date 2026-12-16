@@ -553,6 +553,7 @@ col.compact.transform_log|batch_record_xform.visits|count|observed|col_compact/t
 col.compact.transform_log|coalesce_granule_runs.visits|count|observed|col_compact/transform_log
 col.compact.transform_log|collect_inline_inputs.visits|count|observed|col_compact/transform_log
 col.compact.transform_log|compose_dict_entry.visits|count|observed|col_compact/transform_log
+col.compact.transform_log|copy_ext_if_wanted.visits|count|observed|col_compact/transform_log
 col.compact.transform_log|copy_legacy_part_refs.visits|count|observed|col_compact/transform_log
 col.compact.transform_log|dict_buf_find.visits|count|observed|col_compact/transform_log
 col.compact.transform_log|dict_buf_push.visits|count|observed|col_compact/transform_log
@@ -561,6 +562,7 @@ col.compact.transform_log|draft_capture_generic.visits|count|observed|col_compac
 col.compact.transform_log|draft_clone.visits|count|observed|col_compact/transform_log
 col.compact.transform_log|draft_from_legacy_event.visits|count|observed|col_compact/transform_log
 col.compact.transform_log|encode_event_bytes.visits|count|observed|col_compact/transform_log
+col.compact.transform_log|ensure_root_cache.visits|count|observed|col_compact/transform_log
 col.compact.transform_log|expand_one_hop.visits|count|observed|col_compact/transform_log
 col.compact.transform_log|extract_event_fold_state.visits|count|observed|col_compact/transform_log
 col.compact.transform_log|finalize_draft_concat_runs.visits|count|observed|col_compact/transform_log
@@ -575,18 +577,27 @@ col.compact.transform_log|legacy_code_map_is_identity.visits|count|observed|col_
 col.compact.transform_log|legacy_lineage_build_full.visits|count|observed|col_compact/transform_log
 col.compact.transform_log|legacy_lineage_build_hybrid.visits|count|observed|col_compact/transform_log
 col.compact.transform_log|lineage_attach_run.visits|count|observed|col_compact/transform_log
+col.compact.transform_log|max_seq_at_version.visits|count|observed|col_compact/transform_log
+col.compact.transform_log|merge_out_idx.visits|count|observed|col_compact/transform_log
 col.compact.transform_log|pack_resolved_view.visits|count|observed|col_compact/transform_log
 col.compact.transform_log|parse_corr_bytes.visits|count|observed|col_compact/transform_log
 col.compact.transform_log|parse_event_bytes.visits|count|observed|col_compact/transform_log
 col.compact.transform_log|part_blocks.visits|count|observed|col_compact/transform_log
+col.compact.transform_log|pin_root_entry.visits|count|observed|col_compact/transform_log
 col.compact.transform_log|plan_handoff_map.visits|count|observed|col_compact/transform_log
 col.compact.transform_log|preagg_index_needs_str_dicts.visits|count|observed|col_compact/transform_log
 col.compact.transform_log|prepare_batch.visits|count|observed|col_compact/transform_log
 col.compact.transform_log|prune.visits|count|observed|col_compact/transform_log
 col.compact.transform_log|resolve_preagg.visits|count|observed|col_compact/transform_log
+col.compact.transform_log|root_cache_bytes.visits|count|observed|col_compact/transform_log
+col.compact.transform_log|root_cache_evict_one.visits|count|observed|col_compact/transform_log
+col.compact.transform_log|root_cache_install.visits|count|observed|col_compact/transform_log
+col.compact.transform_log|root_cache_oldest.visits|count|observed|col_compact/transform_log
+col.compact.transform_log|root_pin_cb.visits|count|observed|col_compact/transform_log
 col.compact.transform_log|source_gens.visits|count|observed|col_compact/transform_log
 col.compact.transform_log|to_scope_log.visits|count|observed|col_compact/transform_log
 col.compact.transform_log|verify.visits|count|observed|col_compact/transform_log
+col.compact.transform_log|write_root_part_merged.visits|count|observed|col_compact/transform_log
 col.delta.snapshot|reader_changes.visits|count|observed|col_delta/snapshot
 col.delta.snapshot|reader_next.visits|count|observed|col_delta/snapshot
 col.delta.snapshot|reader_open.visits|count|observed|col_delta/snapshot
@@ -1312,7 +1323,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|observed|table_vacuum/rewrite
 table.visibility.pending|pending_dead.visits|count|observed|table_visibility/pending
 table.visibility.probe|pd_next.visits|count|observed|table_visibility/probe
 table.visibility.probe|pd_pages.visits|count|observed|table_visibility/probe
-(939 rows)
+(950 rows)
 SELECT count(*) AS mismatches FROM sift._test_phases()
 WHERE explanation->0 IS DISTINCT FROM jsonb_build_object(
 	'Schema Version', 1, 'Schema Digest', schema_digest, 'Operation ID', regexp_replace(phase_id, '[.][^.]+$', ''),
@@ -1509,6 +1520,7 @@ col.compact.transform_log|batch_record_xform.visits|count|
 col.compact.transform_log|coalesce_granule_runs.visits|count|
 col.compact.transform_log|collect_inline_inputs.visits|count|
 col.compact.transform_log|compose_dict_entry.visits|count|
+col.compact.transform_log|copy_ext_if_wanted.visits|count|
 col.compact.transform_log|copy_legacy_part_refs.visits|count|
 col.compact.transform_log|dict_buf_find.visits|count|
 col.compact.transform_log|dict_buf_push.visits|count|
@@ -1517,6 +1529,7 @@ col.compact.transform_log|draft_capture_generic.visits|count|
 col.compact.transform_log|draft_clone.visits|count|
 col.compact.transform_log|draft_from_legacy_event.visits|count|
 col.compact.transform_log|encode_event_bytes.visits|count|
+col.compact.transform_log|ensure_root_cache.visits|count|
 col.compact.transform_log|expand_one_hop.visits|count|
 col.compact.transform_log|extract_event_fold_state.visits|count|
 col.compact.transform_log|finalize_draft_concat_runs.visits|count|
@@ -1531,18 +1544,27 @@ col.compact.transform_log|legacy_code_map_is_identity.visits|count|
 col.compact.transform_log|legacy_lineage_build_full.visits|count|
 col.compact.transform_log|legacy_lineage_build_hybrid.visits|count|
 col.compact.transform_log|lineage_attach_run.visits|count|
+col.compact.transform_log|max_seq_at_version.visits|count|
+col.compact.transform_log|merge_out_idx.visits|count|
 col.compact.transform_log|pack_resolved_view.visits|count|
 col.compact.transform_log|parse_corr_bytes.visits|count|
 col.compact.transform_log|parse_event_bytes.visits|count|
 col.compact.transform_log|part_blocks.visits|count|
+col.compact.transform_log|pin_root_entry.visits|count|
 col.compact.transform_log|plan_handoff_map.visits|count|
 col.compact.transform_log|preagg_index_needs_str_dicts.visits|count|
 col.compact.transform_log|prepare_batch.visits|count|
 col.compact.transform_log|prune.visits|count|
 col.compact.transform_log|resolve_preagg.visits|count|
+col.compact.transform_log|root_cache_bytes.visits|count|
+col.compact.transform_log|root_cache_evict_one.visits|count|
+col.compact.transform_log|root_cache_install.visits|count|
+col.compact.transform_log|root_cache_oldest.visits|count|
+col.compact.transform_log|root_pin_cb.visits|count|
 col.compact.transform_log|source_gens.visits|count|
 col.compact.transform_log|to_scope_log.visits|count|
 col.compact.transform_log|verify.visits|count|
+col.compact.transform_log|write_root_part_merged.visits|count|
 col.delta.snapshot|reader_changes.visits|count|
 col.delta.snapshot|reader_next.visits|count|
 col.delta.snapshot|reader_open.visits|count|
@@ -2268,7 +2290,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|
 table.visibility.pending|pending_dead.visits|count|
 table.visibility.probe|pd_next.visits|count|
 table.visibility.probe|pd_pages.visits|count|
-(939 rows)
+(950 rows)
 SET sift.test_limits = 'scope_batch_granules=2,scope_batch_bytes=4,scope_pool_inline=8,tourn_k=3,topn_frontier=2,bm25_merge_inputs=3';
 SELECT resource_id, bound FROM sift._test_phases('{
 	"claim_end":3,"cursor":0,"batch_grant":5,"pool_grant":9,

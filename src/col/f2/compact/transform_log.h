@@ -242,6 +242,7 @@ typedef struct SiftTransformRootView
 	const SiftTransformDirEntry *dir;
 	const SiftTransformOutEntry *out_idx;
 	void	   *backing;
+	void	   *cache_pin;
 } SiftTransformRootView;
 
 /* Mutable draft built during compaction before manifest commit */
@@ -281,6 +282,8 @@ typedef struct SiftTransformPrepared
 	int			nnew_events;
 	SiftExtent *old_ext;
 	int			nold_ext;
+	void	   *root_raw;
+	uint64		root_raw_len;
 } SiftTransformPrepared;
 
 struct SiftCompactLineageView;
@@ -330,6 +333,23 @@ extern void sift_transform_abort(Relation rel, SiftTransformPrepared *prep);
 
 extern bool sift_transform_read_root(Relation rel, SiftTransformRootView *out);
 extern void sift_transform_root_free(SiftTransformRootView *v);
+extern bool sift_transform_parse_root_bytes(Relation rel, uint64 gen, void *raw, uint64 len, SiftTransformRootView *out);
+extern bool sift_transform_root_cache_lookup(Relation rel, const struct SiftColMetaPageData *meta,
+											 SiftManifestScopeRef *ref_out, SiftTransformRootView *out,
+											 SiftExtent **ext_out, int *next_out, bool *found_ref_out);
+extern bool sift_transform_root_cache_lookup_part(Relation rel, BlockNumber header_blk, uint64 meta_gen,
+												  SiftTransformRootView *out);
+extern bool sift_transform_root_cache_install(Relation rel, uint64 scope_dir_gen, BlockNumber scope_dir_blk,
+											  const SiftManifestScopeRef *ref, const void *raw, uint64 raw_len,
+											  const SiftExtent *root_ext, int nroot_ext, SiftTransformRootView *pin_out);
+extern void sift_transform_root_cache_invalidate(const RelFileLocator *locator);
+extern void sift_transform_root_pin_release(void *cache_pin);
+#ifdef SIFT_TESTING
+extern uint64 sift_xform_test_root_reads;
+extern uint64 sift_xform_test_root_hits;
+extern uint64 sift_xform_test_root_writes;
+extern uint64 sift_xform_test_full_sorts;
+#endif
 extern bool sift_transform_read_event(Relation rel, const SiftTransformDirEntry *e, bool load_corrs,
 									  SiftTransformEventView *out);
 extern void sift_transform_event_free(SiftTransformEventView *v);
@@ -349,6 +369,7 @@ typedef struct SiftTransformPreaggCorrs
 } SiftTransformPreaggCorrs;
 
 extern void sift_transform_prune(Relation rel, struct SiftU64Set *named_gens, uint64 min_preagg_version, uint64 min_corr_ack_seq);
+extern uint64 sift_transform_max_seq_at_version(Relation rel, uint64 max_manifest_version);
 
 /* Consumer adapters (transform_resolve.c) */
 extern bool sift_transform_resolve_preagg(Relation base_rel, const SiftPart *part,

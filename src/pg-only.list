@@ -722,6 +722,7 @@ col/f2/compact/transform_log.bounds.def
 col/f2/compact/transform_log.c
 col/f2/compact/transform_log.h
 col/f2/compact/transform_resolve.c
+col/f2/compact/transform_root_cache.c
 col/f2/compact/wide.c
 col/f2/compact/wide.h
 col/f2/connect.c

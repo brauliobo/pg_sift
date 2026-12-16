@@ -67,70 +67,6 @@ sift_transform_needed(Relation rel)
 }
 
 static bool
-parse_root_bytes(Relation rel, uint64 gen, void *raw, uint64 len, SiftTransformRootView *out)
-{
-	const char *p = (const char *) raw;
-	uint64		need;
-
-	memset(out, 0, sizeof(*out));
-	if (len < sizeof(SiftTransformRoot))
-		return false;
-	memcpy(&out->root, p, sizeof(out->root));
-	if (out->root.magic != SIFT_TRANSFORM_ROOT_MAGIC)
-		return false;
-	if (out->root.version != SIFT_TRANSFORM_VERSION)
-		SIFT_SEG_CORRUPT(rel, gen, "The transformation log root has unsupported version %u.", out->root.version);
-	if (len < sizeof(SiftTransformRoot) + sizeof(SiftTransformDirHdr))
-		SIFT_SEG_CORRUPT(rel, gen, "The transformation log root is truncated.");
-	memcpy(&out->dir_hdr, p + sizeof(SiftTransformRoot), sizeof(out->dir_hdr));
-	need = sizeof(SiftTransformRoot) + sizeof(SiftTransformDirHdr) +
-		(uint64) out->dir_hdr.ndir * sizeof(SiftTransformDirEntry) +
-		(uint64) out->dir_hdr.nout_idx * sizeof(SiftTransformOutEntry);
-	if (need != len)
-		SIFT_SEG_CORRUPT(rel, gen, "The transformation log root has invalid length.");
-	p += sizeof(SiftTransformRoot) + sizeof(SiftTransformDirHdr);
-	out->dir = out->dir_hdr.ndir > 0 ? (const SiftTransformDirEntry *) p : NULL;
-	p += (uint64) out->dir_hdr.ndir * sizeof(SiftTransformDirEntry);
-	out->out_idx = out->dir_hdr.nout_idx > 0 ? (const SiftTransformOutEntry *) p : NULL;
-	out->backing = raw;
-	return true;
-}
-
-bool
-sift_transform_read_root(Relation rel, SiftTransformRootView *out)
-{
-	SiftColMetaPageData meta = sift_col_meta_read(rel);
-	SiftManifestScopeRef ref;
-	SiftPart   *part;
-	uint64		len = 0;
-	void	   *raw;
-
-	memset(out, 0, sizeof(*out));
-	if (!sift_transform_find_lineage_ref(rel, &meta, &ref))
-		return false;
-	part = sift_part_open(rel, ref.header_blk, ref.meta_gen, 0);
-	raw = sift_part_read_section(rel, part, SEC_TRANSFORM_EVENT, &len);
-	if (raw == NULL)
-		return false;
-	if (!parse_root_bytes(rel, ref.meta_gen, raw, len, out))
-	{
-		pfree(raw);
-		return false;
-	}
-	return true;
-}
-
-void
-sift_transform_root_free(SiftTransformRootView *v)
-{
-	if (v == NULL)
-		return;
-	if (v->backing != NULL)
-		pfree(v->backing);
-	memset(v, 0, sizeof(*v));
-}
-
-static bool
 parse_event_bytes(Relation rel, uint64 gen, void *raw, uint64 len, SiftTransformEventView *out)
 {
 	sift_phase_visit(sift_resource_id(col_compact_transform_log, parse_event_bytes_visits, count));
@@ -398,19 +334,67 @@ write_event_part(Relation rel, const SiftTransformDraft *d, uint64 seq,
 	return ref;
 }
 
-static SiftManifestScopeRef
-write_root_part(Relation rel, uint64 next_seq, uint64 retired_seq,
-				const SiftTransformDirEntry *dir, uint32 ndir,
-				const SiftTransformOutEntry *out_idx, uint32 nout_idx)
+static void
+merge_out_idx(SiftTransformOutEntry *dst,
+			  const SiftTransformOutEntry *prev_out, uint32 prev_nout,
+			  const SiftTransformOutEntry *new_out, uint32 nnew_out)
 {
+	sift_phase_visit(sift_resource_id(col_compact_transform_log, merge_out_idx_visits, count));
+	uint32		i = 0,
+				j = 0,
+				k = 0;
+
+	if (prev_nout == 0)
+	{
+		if (nnew_out > 0)
+			memcpy(dst, new_out, (Size) nnew_out * sizeof(*new_out));
+		return;
+	}
+	if (nnew_out == 0)
+	{
+		memcpy(dst, prev_out, (Size) prev_nout * sizeof(*prev_out));
+		return;
+	}
+	if (out_entry_cmp(&prev_out[prev_nout - 1], &new_out[0]) <= 0)
+	{
+		memcpy(dst, prev_out, (Size) prev_nout * sizeof(*prev_out));
+		memcpy(dst + prev_nout, new_out, (Size) nnew_out * sizeof(*new_out));
+		return;
+	}
+	while (i < prev_nout && j < nnew_out)
+	{
+		if (out_entry_cmp(&prev_out[i], &new_out[j]) <= 0)
+			dst[k++] = prev_out[i++];
+		else
+			dst[k++] = new_out[j++];
+	}
+	if (i < prev_nout)
+		memcpy(dst + k, prev_out + i, (Size) (prev_nout - i) * sizeof(*prev_out));
+	if (j < nnew_out)
+		memcpy(dst + k, new_out + j, (Size) (nnew_out - j) * sizeof(*new_out));
+}
+
+static SiftManifestScopeRef
+write_root_part_merged(Relation rel, uint64 next_seq, uint64 retired_seq,
+					   const SiftTransformDirEntry *prev_dir, uint32 prev_ndir,
+					   const SiftTransformDirEntry *new_dir, uint32 nnew_dir,
+					   const SiftTransformOutEntry *prev_out, uint32 prev_nout,
+					   const SiftTransformOutEntry *new_out, uint32 nnew_out,
+					   void **raw_out, uint64 *raw_len_out)
+{
+	sift_phase_visit(sift_resource_id(col_compact_transform_log, write_root_part_merged_visits, count));
 	uint64		gen = sift_manifest_new_gen(rel, 1);
+	uint32		ndir = prev_ndir + nnew_dir;
+	uint32		nout_idx = prev_nout + nnew_out;
+	uint64		first_seq = prev_ndir > 0 ? prev_dir[0].seq : (nnew_dir > 0 ? new_dir[0].seq : 0);
+	uint64		last_seq = nnew_dir > 0 ? new_dir[nnew_dir - 1].seq : (prev_ndir > 0 ? prev_dir[prev_ndir - 1].seq : 0);
 	SiftTransformRoot root = {
 		.magic = SIFT_TRANSFORM_ROOT_MAGIC,
 		.version = SIFT_TRANSFORM_VERSION,
 		.flags = 0,
 		.next_seq = next_seq,
-		.first_seq = ndir > 0 ? dir[0].seq : 0,
-		.last_seq = ndir > 0 ? dir[ndir - 1].seq : 0,
+		.first_seq = first_seq,
+		.last_seq = last_seq,
 		.by_output_blk = InvalidBlockNumber,
 		.by_sequence_blk = InvalidBlockNumber,
 		.directory_gen = gen
@@ -420,26 +404,48 @@ write_root_part(Relation rel, uint64 next_seq, uint64 retired_seq,
 		.nout_idx = nout_idx,
 		.retired_seq = retired_seq
 	};
-	SiftPartBuf buf = {0};
+	uint64		total = sizeof(root) + sizeof(dh) +
+		(uint64) ndir * sizeof(SiftTransformDirEntry) +
+		(uint64) nout_idx * sizeof(SiftTransformOutEntry);
+	char	   *raw = palloc((Size) total);
+	char	   *p = raw;
 	SiftSecInput sec;
 	SiftManifestScopeRef ref;
 
-	sift_part_buf_append(&buf, &root, sizeof(root));
-	sift_part_buf_append(&buf, &dh, sizeof(dh));
-	if (ndir > 0)
-		sift_part_buf_append(&buf, dir, (uint64) ndir * sizeof(*dir));
+	memcpy(p, &root, sizeof(root));
+	p += sizeof(root);
+	memcpy(p, &dh, sizeof(dh));
+	p += sizeof(dh);
+	if (prev_ndir > 0)
+	{
+		memcpy(p, prev_dir, (Size) prev_ndir * sizeof(*prev_dir));
+		p += (Size) prev_ndir * sizeof(*prev_dir);
+	}
+	if (nnew_dir > 0)
+	{
+		memcpy(p, new_dir, (Size) nnew_dir * sizeof(*new_dir));
+		p += (Size) nnew_dir * sizeof(*new_dir);
+	}
 	if (nout_idx > 0)
-		sift_part_buf_append(&buf, out_idx, (uint64) nout_idx * sizeof(*out_idx));
+		merge_out_idx((SiftTransformOutEntry *) p, prev_out, prev_nout, new_out, nnew_out);
 	sec = (SiftSecInput) {
 		.tag = SEC_TRANSFORM_EVENT,
 		.flags = SIFT_SEC_FLAG_REQUIRED,
-		.data = buf.data,
-		.len = buf.len
+		.data = raw,
+		.len = total
 	};
 	ref = sift_f2s_write_sections(rel, SIFT_SCOPE_LINEAGE_ORD, &sec, 1, gen, ndir, NULL);
 	ref.flags = SIFT_SCOPEREF_LINEAGE;
-	if (buf.data != NULL)
-		pfree(buf.data);
+#ifdef SIFT_TESTING
+	sift_xform_test_root_writes++;
+#endif
+	if (raw_out != NULL && raw_len_out != NULL)
+	{
+		*raw_out = raw;
+		*raw_len_out = total;
+	}
+	else
+		pfree(raw);
 	return ref;
 }
 
@@ -512,14 +518,15 @@ sift_transform_prepare_batch(Relation rel, const SiftTransformDraft *drafts, int
 	SiftColMetaPageData meta = sift_col_meta_read(rel);
 	SiftManifestScopeRef old_ref = {0};
 	SiftTransformRootView prev = {0};
-	SiftTransformDirEntry *dir = NULL;
-	SiftTransformOutEntry *out_idx = NULL;
-	uint32		ndir = 0,
-				nout_idx = 0;
-	uint32		dir_cap = 0,
-				out_cap = 0;
+	SiftTransformDirEntry *legacy_dir = NULL;
+	SiftTransformOutEntry *legacy_out = NULL;
+	uint32		legacy_ndir = 0,
+				legacy_nout = 0,
+				legacy_out_cap = 0;
 	uint64		next_seq = 1,
 				retired_seq = 0;
+	bool		found_ref = false;
+	bool		have_prev = false;
 	int			nnew_alloc = ndrafts;
 
 	if (ndrafts <= 0)
@@ -542,19 +549,36 @@ sift_transform_prepare_batch(Relation rel, const SiftTransformDraft *drafts, int
 			return prep;
 	}
 
-	if (sift_transform_find_lineage_ref(rel, &meta, &old_ref))
+	have_prev = sift_transform_root_cache_lookup(rel, &meta, &old_ref, &prev, &prep.old_ext, &prep.nold_ext, &found_ref);
+	if (have_prev)
+	{
+		if (prep.nold_ext == 0)
+		{
+			SiftPart   *old_part = sift_part_open(rel, old_ref.header_blk, old_ref.meta_gen, 0);
+
+			prep.old_ext = sift_part_blocks(old_part, &prep.nold_ext);
+		}
+		next_seq = Max(next_seq, prev.root.next_seq);
+		retired_seq = prev.dir_hdr.retired_seq;
+	}
+	else if (found_ref)
 	{
 		SiftPart   *old_part = sift_part_open(rel, old_ref.header_blk, old_ref.meta_gen, 0);
 		uint64		len = 0;
 		void	   *raw = sift_part_read_section(rel, old_part, SEC_TRANSFORM_EVENT, &len);
 
+#ifdef SIFT_TESTING
+		sift_xform_test_root_reads++;
+#endif
 		prep.old_ext = sift_part_blocks(old_part, &prep.nold_ext);
-		if (raw != NULL && parse_root_bytes(rel, old_ref.meta_gen, raw, len, &prev))
+		if (raw != NULL &&
+			sift_transform_root_cache_install(rel, meta.scope_dir_gen, meta.scope_dir_blk,
+											  &old_ref, raw, len, prep.old_ext, prep.nold_ext, &prev))
 		{
+			pfree(raw);
+			have_prev = true;
 			next_seq = Max(next_seq, prev.root.next_seq);
 			retired_seq = prev.dir_hdr.retired_seq;
-			ndir = prev.dir_hdr.ndir;
-			nout_idx = prev.dir_hdr.nout_idx;
 		}
 		else
 		{
@@ -566,10 +590,9 @@ sift_transform_prepare_batch(Relation rel, const SiftTransformDraft *drafts, int
 			{
 				nnew_alloc += legacy.hdr.nevents;
 				next_seq = Max(next_seq, legacy.hdr.next_seq);
-				dir_cap = (uint32) legacy.hdr.nevents + (uint32) ndrafts;
-				out_cap = dir_cap * 2;
-				dir = palloc0_array(SiftTransformDirEntry, dir_cap);
-				out_idx = palloc0_array(SiftTransformOutEntry, out_cap);
+				legacy_dir = palloc0_array(SiftTransformDirEntry, (uint32) legacy.hdr.nevents);
+				legacy_out_cap = (uint32) legacy.hdr.nevents * 2;
+				legacy_out = palloc0_array(SiftTransformOutEntry, legacy_out_cap);
 				prep.new_events = palloc0_array(SiftManifestScopeRef, nnew_alloc);
 				for (uint32 i = 0; i < legacy.hdr.nevents; i++)
 				{
@@ -581,7 +604,7 @@ sift_transform_prepare_batch(Relation rel, const SiftTransformDraft *drafts, int
 											legacy.events[i].hdr.base_manifest_version,
 											legacy.events[i].hdr.base_manifest_version + 1);
 					prep.new_events[prep.nnew_events++] = eref;
-					dir[ndir] = (SiftTransformDirEntry) {
+					legacy_dir[legacy_ndir] = (SiftTransformDirEntry) {
 						.seq = legacy.events[i].hdr.seq,
 						.event_gen = eref.meta_gen,
 						.header_blk = eref.header_blk,
@@ -590,81 +613,89 @@ sift_transform_prepare_batch(Relation rel, const SiftTransformDraft *drafts, int
 					};
 					for (uint32 o = 0; o < ld.nout; o++)
 					{
-						if (nout_idx == out_cap)
+						if (legacy_nout == legacy_out_cap)
 						{
-							out_cap = Max(out_cap * 2, 16U);
-							out_idx = repalloc(out_idx, out_cap * sizeof(*out_idx));
+							legacy_out_cap = Max(legacy_out_cap * 2, 16U);
+							legacy_out = repalloc(legacy_out, legacy_out_cap * sizeof(*legacy_out));
 						}
-						out_idx[nout_idx++] = (SiftTransformOutEntry) {
+						legacy_out[legacy_nout++] = (SiftTransformOutEntry) {
 							.out_gen = ld.outs[o].gen,
-							.dir_idx = ndir,
+							.dir_idx = legacy_ndir,
 							.dst_idx = o
 						};
 					}
-					ndir++;
+					legacy_ndir++;
 					sift_transform_draft_free(&ld);
+				}
+				if (legacy_nout > 1)
+				{
+					qsort(legacy_out, legacy_nout, sizeof(*legacy_out), out_entry_cmp);
+#ifdef SIFT_TESTING
+					sift_xform_test_full_sorts++;
+#endif
 				}
 				sift_f2s_lineage_free(&legacy);
 			}
 		}
 	}
 
-	if (dir == NULL)
 	{
-		uint32		extra_outs = 0;
+		const SiftTransformDirEntry *prev_dir = have_prev ? prev.dir : legacy_dir;
+		const SiftTransformOutEntry *prev_out = have_prev ? prev.out_idx : legacy_out;
+		const uint32 prev_ndir = have_prev ? prev.dir_hdr.ndir : legacy_ndir;
+		const uint32 prev_nout = have_prev ? prev.dir_hdr.nout_idx : legacy_nout;
+		SiftTransformDirEntry *new_dir = palloc0_array(SiftTransformDirEntry, (uint32) ndrafts);
+		SiftTransformOutEntry *new_out = NULL;
+		uint32		extra_outs = 0,
+					nnew_out = 0;
 
 		for (int i = 0; i < ndrafts; i++)
 			extra_outs += drafts[i].nout;
-		dir_cap = ndir + (uint32) ndrafts;
-		out_cap = nout_idx + extra_outs;
-		dir = palloc0_array(SiftTransformDirEntry, Max(dir_cap, 1U));
-		out_idx = palloc0_array(SiftTransformOutEntry, Max(out_cap, 1U));
-		if (ndir > 0)
-			memcpy(dir, prev.dir, (Size) ndir * sizeof(*dir));
-		if (nout_idx > 0)
-			memcpy(out_idx, prev.out_idx, (Size) nout_idx * sizeof(*out_idx));
-		prep.new_events = palloc0_array(SiftManifestScopeRef, nnew_alloc);
-	}
+		if (extra_outs > 0)
+			new_out = palloc0_array(SiftTransformOutEntry, extra_outs);
+		if (prep.new_events == NULL)
+			prep.new_events = palloc0_array(SiftManifestScopeRef, nnew_alloc);
 
-	for (int i = 0; i < ndrafts; i++)
-	{
-		const SiftTransformDraft *d = &drafts[i];
-		uint64		seq = next_seq++;
-		uint64		m_after = meta.manifest_version + 1;
-		SiftManifestScopeRef eref = write_event_part(rel, d, seq, meta.manifest_version, m_after);
-
-		prep.new_events[prep.nnew_events++] = eref;
-		dir[ndir] = (SiftTransformDirEntry) {
-			.seq = seq,
-			.event_gen = eref.meta_gen,
-			.header_blk = eref.header_blk,
-			.flags = d->flags,
-			.manifest_after = m_after
-		};
-		for (uint32 o = 0; o < d->nout; o++)
+		for (int i = 0; i < ndrafts; i++)
 		{
-			if (nout_idx == out_cap)
-			{
-				out_cap = Max(out_cap * 2, 16U);
-				out_idx = repalloc(out_idx, out_cap * sizeof(*out_idx));
-			}
-			out_idx[nout_idx++] = (SiftTransformOutEntry) {
-				.out_gen = d->outs[o].gen,
-				.dir_idx = ndir,
-				.dst_idx = o
+			const SiftTransformDraft *d = &drafts[i];
+			uint64		seq = next_seq++;
+			uint64		m_after = meta.manifest_version + 1;
+			uint32		dir_idx = prev_ndir + (uint32) i;
+			SiftManifestScopeRef eref = write_event_part(rel, d, seq, meta.manifest_version, m_after);
+
+			prep.new_events[prep.nnew_events++] = eref;
+			new_dir[i] = (SiftTransformDirEntry) {
+				.seq = seq,
+				.event_gen = eref.meta_gen,
+				.header_blk = eref.header_blk,
+				.flags = d->flags,
+				.manifest_after = m_after
 			};
+			for (uint32 o = 0; o < d->nout; o++)
+				new_out[nnew_out++] = (SiftTransformOutEntry) {
+					.out_gen = d->outs[o].gen,
+					.dir_idx = dir_idx,
+					.dst_idx = o
+				};
 		}
-		ndir++;
+		if (nnew_out > 1)
+			qsort(new_out, nnew_out, sizeof(*new_out), out_entry_cmp);
+
+		sift_col_meta_upgrade_minor(rel, SIFT_F2_FMT_2_3, SIFT_F23_TRANSFORM_LOG);
+		prep.ref = write_root_part_merged(rel, next_seq, retired_seq,
+										  prev_dir, prev_ndir, new_dir, (uint32) ndrafts,
+										  prev_out, prev_nout, new_out, nnew_out,
+										  &prep.root_raw, &prep.root_raw_len);
+		prep.active = true;
+		pfree(new_dir);
+		if (new_out != NULL)
+			pfree(new_out);
 	}
-
-	if (nout_idx > 1)
-		qsort(out_idx, nout_idx, sizeof(*out_idx), out_entry_cmp);
-
-	sift_col_meta_upgrade_minor(rel, SIFT_F2_FMT_2_3, SIFT_F23_TRANSFORM_LOG);
-	prep.ref = write_root_part(rel, next_seq, retired_seq, dir, ndir, out_idx, nout_idx);
-	prep.active = true;
-	pfree(dir);
-	pfree(out_idx);
+	if (legacy_dir != NULL)
+		pfree(legacy_dir);
+	if (legacy_out != NULL)
+		pfree(legacy_out);
 	sift_transform_root_free(&prev);
 	return prep;
 }
@@ -675,7 +706,14 @@ sift_transform_commit(Relation rel, SiftTransformPrepared *prep)
 	if (prep == NULL)
 		return;
 	if (prep->active)
+	{
 		sift_f2s_unnamed_named(rel);
+		if (prep->root_raw != NULL)
+			(void) sift_transform_root_cache_install(rel, 0, InvalidBlockNumber, &prep->ref,
+													 prep->root_raw, prep->root_raw_len, NULL, 0, NULL);
+	}
+	if (prep->root_raw != NULL)
+		pfree(prep->root_raw);
 	if (prep->new_events != NULL)
 		pfree(prep->new_events);
 	if (prep->old_ext != NULL)
@@ -698,6 +736,8 @@ sift_transform_abort(Relation rel, SiftTransformPrepared *prep)
 		sift_f2s_unnamed_named(rel);
 		prep->active = false;
 	}
+	if (prep->root_raw != NULL)
+		pfree(prep->root_raw);
 	if (prep->new_events != NULL)
 		pfree(prep->new_events);
 	if (prep->old_ext != NULL)
@@ -722,20 +762,38 @@ sift_transform_part_blocks(Relation rel, const SiftPart *part, const SiftPart *k
 
 	if (sift_part_section(part, SEC_TRANSFORM_EVENT) == NULL)
 		return false;
-	raw = sift_part_read_section(rel, part, SEC_TRANSFORM_EVENT, &len);
-	if (raw == NULL || !parse_root_bytes(rel, part->hdr.part_gen, raw, len, &rv))
+	if (!sift_transform_root_cache_lookup_part(rel, part->header_blk, part->hdr.part_gen, &rv))
 	{
-		if (raw != NULL)
-			pfree(raw);
-		return false;
+		raw = sift_part_read_section(rel, part, SEC_TRANSFORM_EVENT, &len);
+#ifdef SIFT_TESTING
+		sift_xform_test_root_reads++;
+#endif
+		if (raw == NULL || !sift_transform_parse_root_bytes(rel, part->hdr.part_gen, raw, len, &rv))
+		{
+			if (raw != NULL)
+				pfree(raw);
+			return false;
+		}
 	}
 	if (keep != NULL && sift_part_section(keep, SEC_TRANSFORM_EVENT) != NULL)
 	{
-		uint64		klen = 0;
-		void	   *kraw = sift_part_read_section(rel, keep, SEC_TRANSFORM_EVENT, &klen);
-		SiftTransformRootView krv;
+		SiftTransformRootView krv = {0};
+		bool		have_krv = sift_transform_root_cache_lookup_part(rel, keep->header_blk, keep->hdr.part_gen, &krv);
 
-		if (kraw != NULL && parse_root_bytes(rel, keep->hdr.part_gen, kraw, klen, &krv))
+		if (!have_krv)
+		{
+			uint64		klen = 0;
+			void	   *kraw = sift_part_read_section(rel, keep, SEC_TRANSFORM_EVENT, &klen);
+
+#ifdef SIFT_TESTING
+			sift_xform_test_root_reads++;
+#endif
+			if (kraw != NULL && sift_transform_parse_root_bytes(rel, keep->hdr.part_gen, kraw, klen, &krv))
+				have_krv = true;
+			else if (kraw != NULL)
+				pfree(kraw);
+		}
+		if (have_krv)
 		{
 			sift_u64set_init(&kept, Max(krv.dir_hdr.ndir, 4U));
 			for (uint32 i = 0; i < krv.dir_hdr.ndir; i++)
@@ -743,8 +801,6 @@ sift_transform_part_blocks(Relation rel, const SiftPart *part, const SiftPart *k
 			have_kept = true;
 			sift_transform_root_free(&krv);
 		}
-		else if (kraw != NULL)
-			pfree(kraw);
 	}
 	base = sift_part_blocks(part, &nbase);
 	vec = (SiftExtVec) {.ext = base, .n = nbase, .cap = nbase};
@@ -787,7 +843,7 @@ sift_transform_verify(Relation rel, const SiftPart *root_part)
 	if (sift_part_section(root_part, SEC_TRANSFORM_EVENT) == NULL)
 		return;
 	raw = sift_part_read_section(rel, root_part, SEC_TRANSFORM_EVENT, &len);
-	if (raw == NULL || !parse_root_bytes(rel, root_part->hdr.part_gen, raw, len, &rv))
+	if (raw == NULL || !sift_transform_parse_root_bytes(rel, root_part->hdr.part_gen, raw, len, &rv))
 	{
 		if (raw != NULL)
 			pfree(raw);
@@ -809,6 +865,25 @@ sift_transform_verify(Relation rel, const SiftPart *root_part)
 	sift_transform_root_free(&rv);
 }
 
+uint64
+sift_transform_max_seq_at_version(Relation rel, uint64 max_manifest_version)
+{
+	sift_phase_visit(sift_resource_id(col_compact_transform_log, max_seq_at_version_visits, count));
+	SiftTransformRootView rv = {0};
+	uint64		max_seq = 0;
+
+	if (max_manifest_version == 0 || !sift_transform_read_root(rel, &rv))
+		return 0;
+	for (uint32 i = rv.dir_hdr.ndir; i > 0; i--)
+		if (rv.dir[i - 1].manifest_after <= max_manifest_version)
+		{
+			max_seq = rv.dir[i - 1].seq;
+			break;
+		}
+	sift_transform_root_free(&rv);
+	return max_seq;
+}
+
 void
 sift_transform_prune(Relation rel, SiftU64Set *named, uint64 min_preagg_version, uint64 min_corr_ack_seq)
 {
@@ -824,7 +899,8 @@ sift_transform_prune(Relation rel, SiftU64Set *named, uint64 min_preagg_version,
 	int			nrel = 0;
 	uint64		retired_seq;
 
-	if (!sift_transform_find_lineage_ref(rel, &meta, &old_ref) || !sift_transform_read_root(rel, &rv) || rv.dir_hdr.ndir == 0)
+	if (!sift_transform_read_root(rel, &rv) || rv.dir_hdr.ndir == 0 ||
+		!sift_transform_find_lineage_ref(rel, &meta, &old_ref))
 	{
 		sift_transform_root_free(&rv);
 		return;
@@ -840,6 +916,12 @@ sift_transform_prune(Relation rel, SiftU64Set *named, uint64 min_preagg_version,
 		{
 			keep[i] = true;
 			nkeep++;
+			continue;
+		}
+		if (named->n == 0)
+		{
+			if (BlockNumberIsValid(rv.dir[i].header_blk) && rv.dir[i].seq > retired_seq)
+				retired_seq = rv.dir[i].seq;
 			continue;
 		}
 		if (!sift_transform_read_event(rel, &rv.dir[i], false, &ev))
@@ -859,6 +941,8 @@ sift_transform_prune(Relation rel, SiftU64Set *named, uint64 min_preagg_version,
 	if (nkeep < rv.dir_hdr.ndir)
 	{
 		SiftPart   *new_part = NULL;
+		void	   *new_raw = NULL;
+		uint64		new_raw_len = 0;
 
 		old_part = sift_part_open(rel, old_ref.header_blk, old_ref.meta_gen, 0);
 		if (nkeep > 0)
@@ -882,7 +966,9 @@ sift_transform_prune(Relation rel, SiftU64Set *named, uint64 min_preagg_version,
 					kout[ko].dir_idx = old_to_new[rv.out_idx[i].dir_idx];
 					ko++;
 				}
-			new_ref = write_root_part(rel, rv.root.next_seq, retired_seq, kdir, kd, kout, ko);
+			new_ref = write_root_part_merged(rel, rv.root.next_seq, retired_seq,
+											 kdir, kd, NULL, 0, kout, ko, NULL, 0,
+											 &new_raw, &new_raw_len);
 			new_part = sift_part_open(rel, new_ref.header_blk, new_ref.meta_gen, 0);
 			pfree(kdir);
 			pfree(old_to_new);
@@ -890,6 +976,14 @@ sift_transform_prune(Relation rel, SiftU64Set *named, uint64 min_preagg_version,
 		}
 		(void) sift_transform_part_blocks(rel, old_part, new_part, &rel_ext, &nrel);
 		sift_f2s_commit_lineage_cas(rel, &new_ref, &old_ref, rel_ext, nrel);
+		if (new_raw != NULL)
+		{
+			(void) sift_transform_root_cache_install(rel, 0, InvalidBlockNumber, &new_ref,
+													 new_raw, new_raw_len, NULL, 0, NULL);
+			pfree(new_raw);
+		}
+		else
+			sift_transform_root_cache_invalidate(&rel->rd_locator);
 		if (rel_ext != NULL)
 			pfree(rel_ext);
 	}

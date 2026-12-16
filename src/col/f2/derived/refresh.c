@@ -24,6 +24,7 @@
 #include "core/spool.h"
 #include "col/f2/cache.h"
 #include "col/f2/part/format.h"
+#include "col/f2/compact/transform_log.h"
 #include "col/f2/derived/derived.h"
 #include "col/f2/derived/dirty_plan.h"
 #include "col/f2/tail_int.h"
@@ -694,6 +695,10 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 					if (!same || previous.header.derived_state == SIFT_DERIVED_BUILDING)
 						header->derived_state = SIFT_DERIVED_BUILDING;
 				}
+				if (ops->kind == SIFT_AM_PREAGG && parts == SIFT_MSTEP_DONE &&
+					header->derived_state == SIFT_DERIVED_READY && header->synced_base_manifest_version > 0)
+					build->ledger.corr_ack_seq = Max(build->ledger.corr_ack_seq,
+													 sift_transform_max_seq_at_version(base->rel, header->synced_base_manifest_version));
 				bool		cert_changed = sift_derived_cert_changed(&build->ledger, &previous);
 				records_same = same && header->derived_state == previous.header.derived_state &&
 					header->link_mode == previous.header.link_mode && sift_derived_same_records(&build->ledger, &previous);
