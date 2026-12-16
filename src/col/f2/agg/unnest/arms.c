@@ -9,14 +9,18 @@
 
 #include "agg/fuse/fuse.h"
 #include "agg/scope/route.h"
+#include "agg/star/run.h"
 #include "col/f2/agg/map_preagg.h"
 #include "col/f2/agg/unnest/int.h"
 #include "col/f2/agg/unnest/run.h"
+#include "col/f2/point_dir.h"
+#include "col/f2/store/store.h"
 
 /* Growable shared pull spec for fused arms */
 typedef struct SharedSpec
 {
 	SiftF2PullSpec ps;
+	SiftColPred *preds;
 	int			col_cap;
 	int			mask_cap;
 	int			grp_cap;
@@ -148,9 +152,63 @@ union_group(SharedSpec *sh, const SiftF2PullGroup *g, int *at, int *child)
 	}
 }
 
+static bool
+same_pred_val(SiftColType type, SiftColOp op, const SiftColValue *a, const SiftColValue *b)
+{
+	if (a->isnull != b->isnull)
+		return false;
+	if (a->isnull)
+		return true;
+	if (op == SIFT_COLOP_JSON_TYPE || op == SIFT_COLOP_KEY_EXISTS)
+		return a->v.i == b->v.i;
+	if (type == SIFT_COLT_TEXT || type == SIFT_COLT_BYTEA)
+		return a->len == b->len && (a->len == 0 || memcmp(a->v.s, b->v.s, a->len) == 0);
+	if (type == SIFT_COLT_FLOAT4 || type == SIFT_COLT_FLOAT8)
+		return memcmp(&a->v.f, &b->v.f, sizeof(double)) == 0;
+	return a->v.i == b->v.i && a->lo == b->lo;
+}
+
+static bool
+same_pred(const SiftColSchema *sch, const SiftColPred *a, const SiftColPred *b)
+{
+	SiftColType type;
+
+	if (a->col != b->col || a->op != b->op || a->nvals != b->nvals || a->collid != b->collid || a->exc_pass != b->exc_pass)
+		return false;
+	if (a->nvals == 0)
+		return true;
+	if (a->op == SIFT_COLOP_SHAPE || a->op == SIFT_COLOP_ARR_OVERLAP || a->op == SIFT_COLOP_ARR_CONTAINS ||
+		sch == NULL || a->col < 0 || a->col >= sch->ncols)
+		return a->vals == b->vals;
+	type = sch->cols[a->col].type;
+	for (int i = 0; i < a->nvals; i++)
+		if (!same_pred_val(type, a->op, &a->vals[i], &b->vals[i]))
+			return false;
+	return true;
+}
+
+static void
+intersect_preds(const SiftColSchema *sch, SharedSpec *sh, const SiftF2PullSpec *arm)
+{
+	int			n = 0;
+
+	if (sh->ps.npred == 0)
+		return;
+	for (int i = 0; i < sh->ps.npred; i++)
+	{
+		bool		found = false;
+
+		for (int j = 0; j < arm->npred && !found; j++)
+			found = same_pred(sch, &sh->ps.pred[i], &arm->pred[j]);
+		if (found)
+			sh->preds[n++] = sh->preds[i];
+	}
+	sh->ps.npred = n;
+}
+
 /* the leaves of the run u added to the shared pull sh; false (sh unchanged) when a group's children do not fit */
 static bool
-union_arm(SharedSpec *sh, UnRun *u, ArmMap *m)
+union_arm(SharedSpec *sh, UnRun *u, ArmMap *m, const SiftColSchema *sch)
 {
 	if (!groups_fit(&sh->ps, &u->ps))
 		return false;
@@ -174,8 +232,7 @@ union_arm(SharedSpec *sh, UnRun *u, ArmMap *m)
 		m->mask[k] = union_mask(sh, u->ps.mask[k].leaf);
 	for (int g = 0; g < u->ps.ngroups; g++)
 		union_group(sh, &u->ps.group[g], &m->group[g], m->child[g]);
-	if (sh->ps.npred != u->ps.npred || (sh->ps.npred > 0 && memcmp(sh->ps.pred, u->ps.pred, sh->ps.npred * sizeof(SiftColPred)) != 0))
-		sh->ps.npred = 0;
+	intersect_preds(sch, sh, &u->ps);
 	return true;
 }
 
@@ -304,8 +361,8 @@ arm_gen_in_list(const uint64 *gens, int n, uint64 gen)
 typedef struct ArmsPreaggCtx
 {
 	int			n;
-	const bool *alone;
 	const UnRun *u;
+	const bool *alone;
 	SiftAggMapPreagg **maps;
 	const uint64 **skip_gens;
 	const int  *nskip_gens;
@@ -340,9 +397,14 @@ arms_try_granule(void *arg, const SiftF2GranOffer *o)
 		}
 		if (ctx->nskip_gens[i] > 0 && arm_gen_in_list(ctx->skip_gens[i], ctx->nskip_gens[i], o->desc->part_gen))
 			continue;
-		if (!ctx->shared_preds && ctx->u[i].ps.npred > 0 && o->rows_pass)
+		if ((!ctx->shared_preds && ctx->u[i].ps.npred > 0 && o->rows_pass) ||
+			ctx->u[i].ps.npred != o->npreds)
 		{
 			arm_o = *o;
+			arm_o.preds = ctx->u[i].ps.pred;
+			arm_o.npreds = ctx->u[i].ps.npred;
+			arm_o.zones = NULL;
+			arm_o.exceptions = NULL;
 			arm_o.rows_pass = false;
 			offer = &arm_o;
 		}
@@ -390,19 +452,28 @@ sift_agg_unnest_run_arms(SiftAggFuseCohort *cohort, const SiftAggScanArm *arms, 
 	bool		all_skip = true;
 	const struct SiftPlanSnapshot *shared_plan = NULL;
 	int			first_shared = -1;
-	ArmsPreaggCtx ctx = {.n = n,.alone = alone,.u = u,.maps = maps,.skip_gens = skip_gens,.nskip_gens = nskip_gens,.served = served};
+	ArmsPreaggCtx ctx = {.n = n,.u = u,.alone = alone,.maps = maps,.skip_gens = skip_gens,.nskip_gens = nskip_gens,.served = served};
+	const SiftColRel *rel = index != NULL ? sift_col_rel_private(index, CurrentMemoryContext) : NULL;
+	const SiftColSchema *sch = rel != NULL ? rel->schema : NULL;
 
 	for (int i = 0; i < n; i++)
 	{
-		sift_f2_unnest_open(&u[i], arms[i].spec, arms[i].group, heap, index, NULL, 0, snap, arms[i].stats, arms[i].star);
+		ScanKey		keys = NULL;
+		int			nkeys = 0;
+
+		if (arms[i].star != NULL && index != NULL)
+			keys = sift_agg_star_scan_keys(arms[i].star, index, NULL, 0, SIFT_POINT_MAX_VALUES, &nkeys);
+		sift_f2_unnest_open(&u[i], arms[i].spec, arms[i].group, heap, index, keys, nkeys, snap, arms[i].stats, arms[i].star);
 		sift_f2_unnest_xtest_open(&u[i]);
 		maps[i] = sift_agg_map_preagg_begin(&u[i]);
-		if (i == 0)
+		if (i == 0 && u[0].ps.npred > 0)
 		{
 			sh.ps.npred = u[0].ps.npred;
-			sh.ps.pred = u[0].ps.pred;
+			sh.preds = palloc_array(SiftColPred, sh.ps.npred);
+			memcpy(sh.preds, u[0].ps.pred, sh.ps.npred * sizeof(SiftColPred));
+			sh.ps.pred = sh.preds;
 		}
-		alone[i] = !union_arm(&sh, &u[i], &m[i]);
+		alone[i] = !union_arm(&sh, &u[i], &m[i], sch);
 	}
 	for (int i = 0; i < n; i++)
 	{
@@ -466,6 +537,8 @@ sift_agg_unnest_run_arms(SiftAggFuseCohort *cohort, const SiftAggScanArm *arms, 
 			if (!alone[i] && (!any_map || b->part == NULL || !arm_gran_served(&ctx, i, b->part->part_gen, b->granule)))
 				sift_f2_unnest_batch(&u[i], arm_batch(&u[i], &m[i], b, &view));
 	}
+	if (first_shared >= 0)
+		sift_f2_unnest_count_grans(&u[first_shared], &(SiftF2PullStats) {0});
 	sift_f2_pull_end(pull);
 	for (int i = 0; i < n; i++)
 	{

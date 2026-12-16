@@ -3412,10 +3412,11 @@ col/f2/agg/unit_zones.c	loop	part_zones patch_zone patch_zones
 col/f2/agg/unnest/arms.c	allocate loop*3	arm_gset_add
 col/f2/agg/unnest/arms.c	allocate*2 loop	union_col union_mask
 col/f2/agg/unnest/arms.c	allocate*2 loop*2	union_group
-col/f2/agg/unnest/arms.c	allocate*6 callback loop*8	sift_agg_unnest_run_arms
 col/f2/agg/unnest/arms.c	allocate*6 loop*3	union_arm
+col/f2/agg/unnest/arms.c	allocate*7 callback loop*8	sift_agg_unnest_run_arms
 col/f2/agg/unnest/arms.c	callback loop	arms_try_granule
-col/f2/agg/unnest/arms.c	loop	arm_gen_in_list arm_gset_has run_own_pull union_child
+col/f2/agg/unnest/arms.c	loop	arm_gen_in_list arm_gset_has run_own_pull same_pred union_child
+col/f2/agg/unnest/arms.c	loop*2	intersect_preds
 col/f2/agg/unnest/arms.c	loop*3	groups_fit
 col/f2/agg/unnest/arms.c	loop*4	arm_batch
 col/f2/agg/unnest/cols.c	loop	presence_col present_leaf sift_f2_unnest_col_index

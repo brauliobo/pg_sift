@@ -20,7 +20,7 @@ session_value(Node *n, void *arg)
 		const CoerceViaIO *c = (const CoerceViaIO *) n;
 
 		if (!sift_agg_guc_independent_io_type(exprType((const Node *) c->arg)) ||
-			!sift_agg_guc_independent_io_type(c->resulttype) || !agg_coll_det(c->resultcollid))
+			!sift_agg_guc_independent_in_type(c->resulttype) || !agg_coll_det(c->resultcollid))
 			return true;
 	}
 	if (IsA(n, FuncExpr))

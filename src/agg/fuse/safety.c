@@ -194,7 +194,7 @@ elem_cast_ok(const SiftAggXElem *el, Bitmapset **exact_paths, Bitmapset **f8_pat
 			if (!el->col_kind[c] && el->col_leaf[c] >= 0 && el->col_type[c] != TEXTOID && el->col_type[c] != JSONBOID)
 			{
 				*exact_paths = bms_add_member(*exact_paths, el->col_leaf[c]);
-				if (el->fn == SAGG_E_RECORDSET && el->col_type[c] == FLOAT8OID)
+				if ((el->fn == SAGG_E_RECORDSET || (el->fn == SAGG_E_EACH && el->vread == SAGG_V_TEXT)) && el->col_type[c] == FLOAT8OID)
 					*f8_paths = bms_add_member(*f8_paths, el->col_leaf[c]);
 			}
 	return true;
@@ -224,7 +224,10 @@ agg_bounded_f8(const SiftAggSpec *spec, const SiftAggCall *a, const Bitmapset *f
 			!el->col_kind[a->arg.slot] && el->col_type[a->arg.slot] == FLOAT8OID ? el->col_leaf[a->arg.slot] :
 			el->fn == SAGG_E_EACH && el->ncols > 1 ? el->col_leaf[1] : el->group_leaf;
 
-		return vleaf >= 0 && (el->fn == SAGG_E_RECORDSET || el->vread == SAGG_V_CAST) && bms_is_member(vleaf, f8_paths);
+		return vleaf >= 0 &&
+			(el->fn == SAGG_E_RECORDSET || el->vread == SAGG_V_CAST ||
+			 (el->fn == SAGG_E_EACH && el->vread == SAGG_V_TEXT && el->ncols > 1 && el->col_type[1] == FLOAT8OID)) &&
+			bms_is_member(vleaf, f8_paths);
 	}
 	return false;
 }
