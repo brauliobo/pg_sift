@@ -12,7 +12,7 @@ CREATE TEMP TABLE buses(board int, lane int);
 CREATE TEMP TABLE hubs(board int, lane int);
 INSERT INTO pulses
 SELECT i, i%8192, (i%8192)/256, i%32, jsonb_build_object('a', i%17, 'b', i%13, 'c', i%7)
-FROM generate_series(0,65535) i;
+FROM generate_series(0,65535) i; -- 65536 rows span 8 default 8192-row granules so multi-column tuple intersection proves zone pruning skips non-matching granules.
 INSERT INTO taps SELECT i,i FROM generate_series(0,31) i;
 INSERT INTO taps VALUES (0,0),(1,1),(NULL,1),(2,NULL);
 INSERT INTO buses SELECT i,(i+1)%32 FROM generate_series(0,31) i;

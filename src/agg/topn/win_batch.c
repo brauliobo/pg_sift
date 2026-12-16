@@ -229,6 +229,44 @@ sift_agg_row_batch_end(SiftAggRowBatch *b)
 }
 
 static void
+fill_dim_batch(SiftAggRowBatch *b, int d, int n, const uint64 *tids, const bool *nulls, Snapshot snap)
+{
+	WinOrd		dord[SIFT_WIN_BATCH_CAP];
+	int			dn = 0;
+	uint64		last_tid = UINT64_MAX;
+
+	for (int p = 0; p < n; p++)
+		if (!nulls[p] && dn < SIFT_WIN_BATCH_CAP)
+			dord[dn++] = (WinOrd) {.src = 0,.tid = tids[p],.pos = p};
+	qsort(dord, (size_t) dn, sizeof(WinOrd), win_ord_cmp);
+	for (int k = 0; k < dn; k++)
+	{
+		const int	p = dord[k].pos;
+
+		if (dord[k].tid != last_tid)
+		{
+			ItemPointerData tid;
+			bool		again = false,
+						dead = false;
+
+			sift_f2_tid_set(&tid, dord[k].tid);
+			SIFT_INVARIANT(table_index_fetch_tuple(b->dims[d].fetch, &tid, snap, b->dims[d].slot, &again, &dead),
+						   "a dimension row the scan kept is not in the heap");
+			last_tid = dord[k].tid;
+		}
+		for (int i = 0; i < b->nout; i++)
+			if (b->dim_of_out[i] == d)
+			{
+				bool		isnull;
+				const Datum v = slot_getattr(b->dims[d].slot, b->attno[i], &isnull);
+
+				b->nulls[p][i] = isnull;
+				b->vals[p][i] = isnull ? (Datum) 0 : datumCopy(v, b->typbyval[i], b->typlen[i]);
+			}
+	}
+}
+
+static void
 fill_batch(SiftAggRowBatch *b, SiftAggRows *rows, const SiftAggSpec *spec,
 		   SiftAggScanSrc *sources, const Datum *totals, const bool *totals_null, Snapshot snap, SiftAggScanStats *stats)
 {
@@ -323,43 +361,8 @@ fill_batch(SiftAggRowBatch *b, SiftAggRows *rows, const SiftAggSpec *spec,
 		}
 	}
 	for (int d = 0; b->has_dim_heap && d < b->ndims; d++)
-	{
-		WinOrd		dord[SIFT_WIN_BATCH_CAP];
-		int			dn = 0;
-		uint64		last_tid = UINT64_MAX;
-
-		if (b->dims[d].heap == NULL)
-			continue;
-		for (int p = 0; p < n; p++)
-			if (!dim_nulls[d][p])
-				dord[dn++] = (WinOrd) {.src = 0,.tid = dim_tids[d][p],.pos = p};
-		qsort(dord, (size_t) dn, sizeof(WinOrd), win_ord_cmp);
-		for (int k = 0; k < dn; k++)
-		{
-			const int	p = dord[k].pos;
-
-			if (dord[k].tid != last_tid)
-			{
-				ItemPointerData tid;
-				bool		again = false,
-							dead = false;
-
-				sift_f2_tid_set(&tid, dord[k].tid);
-				SIFT_INVARIANT(table_index_fetch_tuple(b->dims[d].fetch, &tid, snap, b->dims[d].slot, &again, &dead),
-							   "a dimension row the scan kept is not in the heap");
-				last_tid = dord[k].tid;
-			}
-			for (int i = 0; i < b->nout; i++)
-				if (b->dim_of_out[i] == d)
-				{
-					bool		isnull;
-					const Datum v = slot_getattr(b->dims[d].slot, b->attno[i], &isnull);
-
-					b->nulls[p][i] = isnull;
-					b->vals[p][i] = isnull ? (Datum) 0 : datumCopy(v, b->typbyval[i], b->typlen[i]);
-				}
-		}
-	}
+		if (b->dims[d].heap != NULL)
+			fill_dim_batch(b, d, n, dim_tids[d], dim_nulls[d], snap);
 	MemoryContextSwitchTo(old);
 	b->count = n;
 }

@@ -1176,7 +1176,8 @@ agg/topn/tourn.c	loop	keys_cmp sched_pop sift_tourn_run sift_tourn_step win_down
 agg/topn/tourn.c	loop read	tie_spilled_each
 agg/topn/tourn.c	loop*2	sift_tourn_merge
 agg/topn/tourn.c	read	sift_tourn_next
-agg/topn/win_batch.c	allocate*2 loop*9	fill_batch
+agg/topn/win_batch.c	allocate*2 loop*6	fill_batch
+agg/topn/win_batch.c	loop*3	fill_dim_batch
 agg/topn/win_batch.c	allocate*7 loop	sift_agg_row_batch_new
 agg/topn/win_batch.c	loop	sift_agg_row_batch_end
 agg/topn/win_batch.c	loop*2	sift_topn_win_batch_next

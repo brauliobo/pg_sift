@@ -22,7 +22,7 @@ SELECT i,
        CASE WHEN i % 29 <> 0 THEN (i * 13) % 41 END,
        CASE WHEN (i * 7) % 13 <> 11 AND i % 23 <> 0 THEN (i * 5) % 101 END,
        CASE WHEN i % 19 <> 0 THEN i % 1001 END
-FROM generate_series(0, 65535) i;
+FROM generate_series(0, 65535) i; -- 65536 rows span 8 default 8192-row granules so per-granule residual FILTER zone proofs exercise mixed stored and raw granules.
 VACUUM (FREEZE, ANALYZE) pulses;
 BEGIN;
 SET LOCAL client_min_messages = warning;

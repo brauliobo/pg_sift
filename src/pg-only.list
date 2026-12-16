@@ -1067,6 +1067,7 @@ col/f2/rowbuf/sort.c
 col/f2/scan/bridge.c
 col/f2/scan/chunk_filter.c
 col/f2/scan/fetch.c
+col/f2/scan/frontier.c
 col/f2/scan/int.h
 col/f2/scan/ord_cursor.c
 col/f2/scan/ord_int.h

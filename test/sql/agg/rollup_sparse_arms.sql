@@ -20,7 +20,7 @@ CREATE TEMP TABLE pulses(seq int PRIMARY KEY, serial int, stamp date, board int,
 INSERT INTO pulses
 SELECT i, 1 + i / 8, date '2004-01-01' + ((i * 163) % 512), i % 3,
        jsonb_build_object('a', i % 17, 'b', (i * 97) % 19, 'c', i % 37, 'd', i % 11)
-FROM generate_series(0, 65535) i;
+FROM generate_series(0, 65535) i; -- 65536 rows span 8 default 8192-row granules so disjoint stamp intervals prove zone-map pruning skips the gap.
 VACUUM (FREEZE, ANALYZE) pulses, feed, rack, wires;
 
 CREATE TEMP TABLE metrics (
