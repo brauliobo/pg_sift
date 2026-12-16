@@ -483,6 +483,8 @@ col/f2/agg/preagg.c
 col/f2/agg/preagg.h
 col/f2/agg/preagg_cells.c
 col/f2/agg/preagg_cost.c
+col/f2/agg/preagg_cost_hdr.c
+col/f2/agg/preagg_cost_hdr.h
 col/f2/agg/preagg_count.c
 col/f2/agg/preagg_dist.c
 col/f2/agg/preagg_dist.h

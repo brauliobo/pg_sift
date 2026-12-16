@@ -1,0 +1,20 @@
+#ifndef SIFT_COL_F2_AGG_PREAGG_COST_HDR_H
+#define SIFT_COL_F2_AGG_PREAGG_COST_HDR_H
+
+#include "col/f2/derived/derived.h"
+#include "col/f2/preagg/v2.h"
+
+typedef struct PreaggCubeStatsCache
+{
+	int			ncubes;
+	uint64		cube_bytes[SIFT_PREAGG_MAX_CUBES];
+	double		cube_cells[SIFT_PREAGG_MAX_CUBES];
+	uint64		total_cube_bytes;
+	uint64		sample_part_bytes;
+	bool		valid;
+} PreaggCubeStatsCache;
+
+extern bool sift_agg_preagg_cached_header(Relation index, const SiftColMetaPageData *meta,
+										  SiftDerivedLinkHeader *out, PreaggCubeStatsCache *stats_out);
+
+#endif

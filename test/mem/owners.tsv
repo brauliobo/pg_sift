@@ -3147,11 +3147,13 @@ col/f2/agg/preagg_cells.c	allocate*4 loop*4	sift_agg_preagg_fold_cells
 col/f2/agg/preagg_cells.c	loop	cell_acc kb_finish kb_put kb_reset sift_agg_preagg_merge_cells
 col/f2/agg/preagg_cells.c	loop*2	merge_dist
 col/f2/agg/preagg_cells.c	loop*9	fold_star_stage
-col/f2/agg/preagg_cost.c	allocate	cost_facts dummy_param_datum sift_agg_preagg_scan_preds
+col/f2/agg/preagg_cost.c	allocate	dummy_param_datum memo_entry sift_agg_preagg_scan_preds
 col/f2/agg/preagg_cost.c	allocate loop	bindable_quals
-col/f2/agg/preagg_cost.c	loop	map_has_lookup_dim sample_soa_cube_cells scale_cube_stats sift_agg_derived_map_preagg_cost sift_agg_derived_preagg_lookup_cost strip_relabel
-col/f2/agg/preagg_cost.c	loop*2	cached_derived_header map_qual_constrains_leaf sample_cube_stats stored_equiv_rows
+col/f2/agg/preagg_cost.c	loop	catalog_definition map_has_lookup_dim scale_cube_stats sift_agg_derived_map_preagg_cost sift_agg_derived_preagg_lookup_cost strip_relabel
+col/f2/agg/preagg_cost.c	loop*2	map_qual_constrains_leaf stored_equiv_rows
 col/f2/agg/preagg_cost.c	loop*3	read_cost_facts_cb
+col/f2/agg/preagg_cost_hdr.c	loop	hdr_sample_soa_cube_cells sift_agg_preagg_cached_header
+col/f2/agg/preagg_cost_hdr.c	loop*2	hdr_sample_cube_stats
 col/f2/agg/preagg_dist.c	allocate	sift_agg_preagg_elem_bind_init sift_agg_preagg_read_zones
 col/f2/agg/preagg_dist.c	allocate*2	sift_agg_preagg_dist_dvals_grow
 col/f2/agg/preagg_dist.c	allocate*3 loop	sift_agg_preagg_dist3_cells_ok

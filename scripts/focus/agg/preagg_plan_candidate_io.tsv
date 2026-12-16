@@ -1,0 +1,1 @@
+agg/preagg_plan_candidate_io	src/col/f2/agg/preagg_cost.c:catalog_definition src/col/f2/agg/preagg_cost.c:sift_agg_derived_map_preagg_cost src/col/f2/agg/preagg_cost.c:sift_agg_derived_preagg_cost

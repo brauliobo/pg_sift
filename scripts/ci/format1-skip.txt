@@ -278,3 +278,5 @@ installcheck-agg/plan_union_buckets
 installcheck-agg/unnest_or_disjunction installcheck-agg/unnest_initarray
 # Format 2 scalar OR disjunction overlapping IN-list zone selection.
 installcheck-agg/scalar_or_overlap
+# Format 2 derived sift_preagg catalog-level candidate pruning and sweep-resistant header cache tests.
+installcheck-agg/preagg_plan_candidate_io installcheck-agg/preagg_plan_header_cache_io
