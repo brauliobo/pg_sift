@@ -289,7 +289,7 @@ SELECT 'ref_entity_update',
 
 SELECT 'final_check', pg_temp.derived_clean('ld_facts_pa') AS clean;
 
-SELECT count(*) = 20 AND min(backend_visits) > 0 AS deps_phases_visited
+SELECT count(*) = 23 AND min(backend_visits) > 0 AS deps_phases_visited
 FROM sift._test_phases()
 WHERE phase_id = 'col.lookup.deps' AND unit = 'count' AND resource_id IN (
     'add_spec.visits', 'all_xids_covered.visits', 'discover_specs.visits',
@@ -297,8 +297,9 @@ WHERE phase_id = 'col.lookup.deps' AND unit = 'count' AND resource_id IN (
     'journal_added.visits', 'journal_capture_maps.visits', 'tuple_map_hash.visits',
     'bloom_may_match.visits', 'deps_vec_push.visits', 'range_overlaps_sorted.visits',
     'deps_base_part_pruned.visits', 'gran_deps_finish.visits', 'i64_sets_intersect.visits',
-    'map_key_hash.visits', 'sort_unique_i64.visits', 'lookup_attrs_mask.visits',
-    'dirty_view.visits', 'validate_part_records.visits'
+    'map_key_hash.visits', 'sort_unique_i64.visits', 'lookup_plan_part.visits',
+    'lookup_attrs_mask.visits', 'dirty_view.visits', 'derived_list_load_deps.visits',
+    'derived_list_open_plan.visits', 'validate_part_records.visits'
   );
 
 DROP TABLE ld_facts, ld_lmap, ld_entities, preagg_wal_mark;

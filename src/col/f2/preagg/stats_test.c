@@ -29,6 +29,7 @@ PG_FUNCTION_INFO_V1(sift_test_f2_preagg_contrib_stats);
 PG_FUNCTION_INFO_V1(sift_test_f2_preagg_storage_breakdown);
 PG_FUNCTION_INFO_V1(sift_test_f2_preagg_soa_stats);
 PG_FUNCTION_INFO_V1(sift_test_f2_preagg_soa_info);
+PG_FUNCTION_INFO_V1(sift_test_f2_lookup_plan_stats);
 
 Datum
 sift_test_return_i64_row(FunctionCallInfo fcinfo, const int64 *vals, int n)
@@ -303,6 +304,19 @@ sift_test_f2_preagg_soa_stats(PG_FUNCTION_ARGS)
 		&sift_preagg_refresh_stats.blocks_pruned,
 		&sift_preagg_refresh_stats.stream_bytes_decoded,
 		&sift_preagg_refresh_stats.svec_dict32_batches
+	};
+
+	return return_stats_ptrs(fcinfo, ptrs, 4);
+}
+
+Datum
+sift_test_f2_lookup_plan_stats(PG_FUNCTION_ARGS)
+{
+	int64	   *ptrs[4] = {
+		&sift_preagg_refresh_stats.raw_cube_reads,
+		&sift_preagg_refresh_stats.deps_sec_validations,
+		&sift_preagg_refresh_stats.rdep_payload_evals,
+		&sift_preagg_refresh_stats.rdep_parts_written
 	};
 
 	return return_stats_ptrs(fcinfo, ptrs, 4);

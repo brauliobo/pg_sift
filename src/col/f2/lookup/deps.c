@@ -94,11 +94,16 @@ sift_i64_sets_intersect(const uint8 *a, uint32 na, const SiftConnKeys *b)
 }
 
 static bool
-bloom_may_match(uint64 bloom, const SiftConnKeys *keys)
+bloom_may_match(uint64 bloom, const SiftConnKeys *keys, uint64 union_mask)
 {
 	sift_phase_visit(sift_resource_id(col_lookup_deps, bloom_may_match_visits, count));
 	if (bloom == 0 || keys->n == 0)
 		return false;
+	if (union_mask != 0 && (bloom & union_mask) == 0)
+		return false;
+	/* A 64-bit 2-bit bloom filter saturates past ~32 keys; avoid O(keys->n) probing. */
+	if (keys->n > 32)
+		return true;
 	for (uint32 i = 0; i < keys->n; i++)
 	{
 		uint64		mask = sift_lookup_bloom_mask((uint64) keys->keys[i]);
@@ -253,7 +258,7 @@ sift_lookup_deps_pruned(const SiftDerivedListPart *dlp, uint32 g,
 				return false;
 			if (s->nfks > 0 &&
 				range_overlaps_sorted(&dirty->entity_ids, s->fk_min, s->fk_max) &&
-				bloom_may_match(s->fk_bloom, &dirty->entity_ids))
+				bloom_may_match(s->fk_bloom, &dirty->entity_ids, dirty->entity_bloom_union))
 			{
 				if (s->fk_codec == SIFT_LDEP_CODEC_FIXED64)
 					entity_hit = sift_i64_sets_intersect((const uint8 *) (dlp->deps_v2_data + s->fk_off),
@@ -269,7 +274,7 @@ sift_lookup_deps_pruned(const SiftDerivedListPart *dlp, uint32 g,
 		{
 			if (!dirty->lookup_exact || !(s->flags & SIFT_LDEP_SLOT_MAP_COMPLETE))
 				return false;
-			if (s->nmaps > 0 && bloom_may_match(s->map_bloom, &dirty->map_hashes))
+			if (s->nmaps > 0 && bloom_may_match(s->map_bloom, &dirty->map_hashes, dirty->map_bloom_union))
 			{
 				if (s->map_codec == SIFT_LDEP_CODEC_FIXED64)
 					map_hit = sift_i64_sets_intersect((const uint8 *) (dlp->deps_v2_data + s->map_off),
@@ -312,7 +317,7 @@ sift_lookup_deps_pruned(const SiftDerivedListPart *dlp, uint32 g,
 			return false;
 		if (deps.n_fks > 0 &&
 			range_overlaps_sorted(&dirty->entity_ids, deps.fk_min, deps.fk_max) &&
-			bloom_may_match(deps.fk_bloom, &dirty->entity_ids))
+			bloom_may_match(deps.fk_bloom, &dirty->entity_ids, dirty->entity_bloom_union))
 		{
 			entity_hit = sift_i64_sets_intersect(sift_span_ptr(fk_bytes), deps.n_fks, &dirty->entity_ids);
 		}
@@ -321,7 +326,7 @@ sift_lookup_deps_pruned(const SiftDerivedListPart *dlp, uint32 g,
 	{
 		if (!dirty->lookup_exact)
 			return false;
-		if (deps.n_maps > 0 && bloom_may_match(deps.map_bloom, &dirty->map_hashes))
+		if (deps.n_maps > 0 && bloom_may_match(deps.map_bloom, &dirty->map_hashes, dirty->map_bloom_union))
 		{
 			map_hit = sift_i64_sets_intersect(sift_span_ptr(map_bytes), deps.n_maps, &dirty->map_hashes);
 		}
@@ -486,6 +491,7 @@ const char *
 sift_deps_sec_validate(const void *sec, uint64 len, uint32 ngranules)
 {
 	sift_phase_visit(sift_resource_id(col_lookup_deps_v2, deps_sec_validate_visits, count));
+	SIFT_PREAGG_STAT_ADD(deps_sec_validations, 1);
 	SiftLookupDepsHdr h;
 	uint64		dir_bytes;
 	uint64		dir_end;
@@ -642,6 +648,8 @@ deps_sec_serialize_impl(const SiftDerivedListHdr *h, const uint8 *dependent,
 	}
 	if (rdep != NULL)
 		rdep_buf = sift_rdep_builder_finish(rdep, ng, &rdep_len);
+	if (rdep_buf != NULL)
+		SIFT_PREAGG_STAT_ADD(rdep_parts_written, 1);
 	total_len = rdep_buf != NULL ? MAXALIGN(dir_end + payload) + rdep_len : dir_end + payload;
 	buf = palloc0(total_len);
 	dh = (SiftLookupDepsHdr *) buf;

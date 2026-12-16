@@ -580,7 +580,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 						sift_preagg_v2_copy_granule(pa, index, prior.src.preagg, prior.src.section, pslot, slot, &dir[g], NULL, NULL);
 					copied_rows += dir[g].nrows;
 				}
-				else if (prior_clean && lookup != NULL && prior.src.lookup != NULL && prior.src.lookup->raw_cube != NULL &&
+				else if (prior_clean && lookup != NULL && prior.src.lookup != NULL && prior.src.lookup->has_raw_cube &&
 					sift_derived_list_remap_granule(lookup, prior.src.lookup, pslot, slot, &dir[g]))
 				{
 					batch_record.link.flags |= prior.rec.link.flags & SIFT_DERIVED_HAS_WHERE_EXC;

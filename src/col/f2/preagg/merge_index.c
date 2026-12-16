@@ -384,14 +384,16 @@ rewrite_granule_run(Relation index, const SiftDerivedBase *base, const SiftPreag
 			sift_derived_apply_lookup_cert(previous, &run->rec, &hdr.entity_stamp, &hdr.lookup_stamp);
 		if (!sift_derived_list_assemble(hdr, dlp->where, derived_dicts, pa, pa_len, &sec[0]))
 			goto cleanup;
+		SiftRdepBuilder rdep;
+		sift_rdep_builder_init(&rdep, CurrentMemoryContext, Min(UINT64_C(8) << 20, build->budget / 4) * 2);
 		dw = sift_deps_writer_begin(run->span, &hdr, build->budget);
 		for (uint32 k = 0; k < run->span; k++)
 		{
-			sift_deps_writer_copy_slot(dw, k, dlp, run->slot_off + k, cache, spec_sig, NULL, run->route_changed);
-			if (cache != NULL)
-				MemoryContextReset(cache->scratch_cx);
+			sift_deps_writer_copy_slot(dw, k, dlp, run->slot_off + k, cache, spec_sig, &rdep, run->route_changed);
+			if (cache != NULL) MemoryContextReset(cache->scratch_cx);
 		}
-		sift_deps_writer_finish(dw, run->span, NULL, &deps_sec, &deps_refs);
+		sift_deps_writer_finish(dw, run->span, &rdep, &deps_sec, &deps_refs);
+		sift_rdep_builder_free(&rdep);
 		if (deps_sec.data != NULL || deps_sec.fill != NULL)
 		{
 			Assert(in.nsections < lengthof(sec));

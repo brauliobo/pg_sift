@@ -97,6 +97,8 @@ typedef struct SiftLookupDirtyView
 	bool		lookup_unchanged;
 	SiftConnKeys entity_ids;
 	SiftConnKeys map_hashes;
+	uint64		entity_bloom_union;
+	uint64		map_bloom_union;
 } SiftLookupDirtyView;
 
 /* Deterministic 24-bit signature of a mapping table's composite lookup key columns (1..0xFFFFFE). */

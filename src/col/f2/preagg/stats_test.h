@@ -33,6 +33,10 @@ typedef struct SiftPreaggRefreshStats
 	int64		blocks_pruned;
 	int64		stream_bytes_decoded;
 	int64		svec_dict32_batches;
+	int64		raw_cube_reads;
+	int64		deps_sec_validations;
+	int64		rdep_payload_evals;
+	int64		rdep_parts_written;
 } SiftPreaggRefreshStats;
 
 extern SiftPreaggRefreshStats sift_preagg_refresh_stats;

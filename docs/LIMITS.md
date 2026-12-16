@@ -231,7 +231,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `5497eafa31f18cfa92b94eb0064d2a7deb0c41419cd4ceb35298fce7b1d0f48e`.
+Schema 1, `ac3188289e2505f6bf8f9eca147184f400c41930794e490cee81ce20cc834081`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -781,8 +781,11 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.lookup.deps` | `i64_sets_intersect.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/deps.c@sift_i64_sets_intersect` | `col_lookup/deps` |
 | `col.lookup.deps` | `map_key_hash.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/deps.c@sift_map_key_hash` | `col_lookup/deps` |
 | `col.lookup.deps` | `sort_unique_i64.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/deps.c@sort_unique_i64` | `col_lookup/deps` |
+| `col.lookup.deps` | `lookup_plan_part.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/impact.c@sift_lookup_plan_part` | `col_lookup/deps` |
 | `col.lookup.deps` | `lookup_attrs_mask.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/read.c@lookup_attrs_mask` | `col_lookup/deps` |
 | `col.lookup.deps` | `dirty_view.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/read.c@sift_derived_list_dirty_view` | `col_lookup/deps` |
+| `col.lookup.deps` | `derived_list_load_deps.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/read.c@sift_derived_list_load_deps` | `col_lookup/deps` |
+| `col.lookup.deps` | `derived_list_open_plan.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/read.c@sift_derived_list_open_plan` | `col_lookup/deps` |
 | `col.lookup.deps` | `validate_part_records.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/am.c@validate_part_records` | `col_lookup/deps` |
 | `col.lookup.deps_v2` | `deps_copy_slot.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/deps_write.c@sift_deps_writer_copy_slot` | `col_lookup/deps_v2` |
 | `col.lookup.deps_v2` | `deps_sec_serialize.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/deps_write.c@sift_deps_writer_finish` | `col_lookup/deps_v2` |

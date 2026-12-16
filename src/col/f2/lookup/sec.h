@@ -71,6 +71,7 @@ typedef struct SiftDerivedListPart
 {
 	MemoryContext cx;
 	Relation    source;
+	const SiftPart *part;
 	SiftDerivedListHdr hdr;
 	SiftPartDict dict[2];
 	SiftPreaggPart *preagg;
@@ -88,10 +89,16 @@ typedef struct SiftDerivedListPart
 	uint8	   *rdep_dirty_bm;
 	bool		rdep_dirty_ready;
 	bool		lookup_stale;
+	bool		has_raw_cube;
+	bool		raw_cube_loaded;
+	bool		deps_loaded;
 } SiftDerivedListPart;
 
 extern SiftDerivedListPart *sift_derived_list_open(Relation rel, const SiftPart *part);
 extern SiftDerivedListPart *sift_derived_list_open_query(Relation rel, const SiftPart *part);
+extern SiftDerivedListPart *sift_derived_list_open_plan(Relation rel, const SiftPart *part);
+extern void sift_derived_list_load_deps(SiftDerivedListPart *dlp);
+extern struct SiftLookupRawCubePart *sift_derived_list_raw_cube(const SiftDerivedListPart *dlp);
 extern void sift_derived_list_close(SiftDerivedListPart *dlp);
 static inline uint64
 sift_derived_list_dependency_bytes(uint32 ng)

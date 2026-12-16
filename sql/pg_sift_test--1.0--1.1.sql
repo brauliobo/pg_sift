@@ -513,3 +513,6 @@ CREATE FUNCTION sift._test_f2_preagg_soa_stats(reset bool DEFAULT false, OUT blo
 CREATE FUNCTION sift._test_f2_preagg_soa_info(index regclass, OUT sec_tag text, OUT version int4,
 	OUT total_blocks int8, OUT total_cells int8, OUT soa_bytes int8, OUT row_bytes int8) RETURNS SETOF record
 	AS 'MODULE_PATHNAME', 'sift_test_f2_preagg_soa_info' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_f2_lookup_plan_stats(reset bool DEFAULT false, OUT raw_cube_reads int8,
+	OUT deps_sec_validations int8, OUT rdep_payload_evals int8, OUT rdep_parts_written int8) RETURNS record
+	AS 'MODULE_PATHNAME', 'sift_test_f2_lookup_plan_stats' LANGUAGE C STRICT;

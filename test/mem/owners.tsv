@@ -4483,8 +4483,7 @@ col/f2/lookup/deps.h	loop	ldep_pack_bits ldep_unpack_bits
 col/f2/lookup/deps.h	loop*3	sift_i64_sets_intersect_impl
 col/f2/lookup/deps_write.c	allocate*2	sift_deps_writer_begin
 col/f2/lookup/deps_write.c	callback	deps_writer_fill
-col/f2/lookup/impact.c	loop	mark_range
-col/f2/lookup/impact.c	loop*2	sift_lookup_plan_part
+col/f2/lookup/impact.c	loop	mark_range plan_payload_range
 col/f2/lookup/probe.c	allocate loop	lookup_entry_alloc
 col/f2/lookup/probe.c	allocate loop*2	pack_lookup_probe
 col/f2/lookup/probe.c	loop	lookup_add lookup_equal lookup_hash lookup_qual_fits probe_scan_cb probe_tuple_matches_keys sift_derived_cache_probe sift_derived_lookup_open_probe strip_relabel

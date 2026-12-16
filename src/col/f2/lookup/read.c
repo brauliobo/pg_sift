@@ -31,23 +31,36 @@ dict_decode(char *data, uint32 len, int out, SiftPartDict *dict)
 }
 
 static const char *
-decode_prefix(const void *section, uint64 size, uint64 len, int ncols, SiftDerivedListHdr *h, SiftPartDict *dict)
+validate_hdr_fields(const SiftDerivedListHdr *h, uint64 len, int ncols)
 {
-	const char *data = section;
-	uint64		end = sizeof(*h);
-
-	if (size < sizeof(*h))
-		return "the derived list header is truncated";
-	memcpy(h, data, sizeof(*h));
-	if (h->magic != SIFT_DERIVED_MAGIC || h->version != SIFT_DERIVED_VERSION || (h->flags & ~(SIFT_DERIVED_LIST_BYPASS_ONLY | SIFT_DERIVED_LIST_REFS | SIFT_DERIVED_LIST_DEPS)) != 0 ||
+	if (h->magic != SIFT_DERIVED_MAGIC || h->version != SIFT_DERIVED_VERSION ||
+		(h->flags & ~(SIFT_DERIVED_LIST_BYPASS_ONLY | SIFT_DERIVED_LIST_REFS | SIFT_DERIVED_LIST_DEPS)) != 0 ||
 		h->n_out < 1 || h->n_out > 2 || h->fk_leaf < 0 || h->fk_leaf >= ncols || h->list_group1 < 1 || h->list_group1 > ncols ||
 		h->bypass_leaf < -1 || h->bypass_leaf >= ncols || h->raw_key_leaf[0] < 0 || h->raw_key_leaf[0] >= ncols ||
 		h->raw_key_leaf[1] < -1 || h->raw_key_leaf[1] >= ncols || h->entity_pk_attnum < 1 ||
 		h->entity_attr_attnum < 1 || h->lk_attr_attnum < 1 || h->lk_key_attnum[0] < 1 ||
 		!OidIsValid(h->entity_relid) || !OidIsValid(h->entity_jrnl_oid) || !OidIsValid(h->lookup_relid) || !OidIsValid(h->lookup_jrnl_oid))
 		return "the derived list header has invalid fields";
-	if (h->preagg_off > size || h->preagg_off % MAXIMUM_ALIGNOF != 0 ||
+	if (h->preagg_off % MAXIMUM_ALIGNOF != 0 ||
 		!span(h->preagg_off, h->preagg_len, len) || (uint64) h->preagg_off + h->preagg_len != len)
+		return "the embedded pre-aggregate lies outside the derived list";
+	return NULL;
+}
+
+static const char *
+decode_prefix(const void *section, uint64 size, uint64 len, int ncols, SiftDerivedListHdr *h, SiftPartDict *dict)
+{
+	const char *data = section;
+	uint64		end = sizeof(*h);
+	const char *err;
+
+	if (size < sizeof(*h))
+		return "the derived list header is truncated";
+	memcpy(h, data, sizeof(*h));
+	err = validate_hdr_fields(h, len, ncols);
+	if (err != NULL)
+		return err;
+	if (h->preagg_off > size)
 		return "the embedded pre-aggregate lies outside the derived list";
 	if (h->where_str_len != 0)
 	{
@@ -102,8 +115,43 @@ read_dependencies(SiftDerivedListPart *dlp, const char *data, uint64 off, uint32
 	return MAXALIGN(used) == h->preagg_off - off;
 }
 
+static void
+load_deps_v2(Relation rel, const SiftPart *part, SiftDerivedListPart *dlp)
+{
+	const SiftSecDirEntry *deps_sec = sift_part_section(part, SEC_LOOKUP_DEPS);
+
+	if (deps_sec == NULL)
+		return;
+	{
+		uint64		dlen = 0;
+		char	   *ddata = sift_part_read_section(rel, part, SEC_LOOKUP_DEPS, &dlen);
+		uint64		spec64 = sift_kj_make_spec(dlp->hdr.lk_attr_attnum, dlp->hdr.lk_key_attnum[0], dlp->hdr.lk_key_attnum[1]);
+		const char *derr = sift_deps_sec_validate_spec(ddata, dlen, part->hdr.ngranules, spec64);
+
+		if (derr != NULL)
+			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The lookup dependencies section is damaged: %s.", derr);
+		dlp->deps_v2_hdr = (const SiftLookupDepsHdr *) ddata;
+		dlp->deps_v2_slots = dlp->deps_v2_hdr->directory_off != 0 ?
+			(const SiftLookupDepsSlot *) (ddata + dlp->deps_v2_hdr->directory_off) : NULL;
+		dlp->deps_v2_data = ddata;
+		dlp->deps_v2_len = dlen;
+		if (dlp->deps_v2_hdr->flags & SIFT_LDEP_HDR_HAS_RDEP)
+		{
+			uint64		rdep_off = MAXALIGN((uint64) dlp->deps_v2_hdr->directory_off +
+											(uint64) part->hdr.ngranules * sizeof(SiftLookupDepsSlot) +
+											dlp->deps_v2_hdr->data_bytes);
+
+			if (rdep_off < dlen)
+			{
+				dlp->rdep_data = ddata + rdep_off;
+				dlp->rdep_len = dlen - rdep_off;
+			}
+		}
+	}
+}
+
 static SiftDerivedListPart *
-derived_list_open_impl(Relation rel, const SiftPart *part, bool load_raw_cube)
+derived_list_open_impl(Relation rel, const SiftPart *part)
 {
 	const SiftSecDirEntry *sec = sift_part_section(part, SEC_DERIVED_LIST);
 	MemoryContext cx, old;
@@ -124,6 +172,8 @@ derived_list_open_impl(Relation rel, const SiftPart *part, bool load_raw_cube)
 	dlp = palloc0(sizeof(*dlp));
 	dlp->cx = cx;
 	dlp->source = rel;
+	dlp->part = part;
+	dlp->has_raw_cube = sift_part_section(part, SEC_LOOKUP_RAW_CUBE) != NULL;
 	data = palloc(hdr.preagg_off);
 	memcpy(data, &hdr, sizeof(hdr));
 	sift_part_read_section_bytes(rel, part, sec, sizeof(hdr), hdr.preagg_off - sizeof(hdr), data + sizeof(hdr));
@@ -139,40 +189,9 @@ derived_list_open_impl(Relation rel, const SiftPart *part, bool load_raw_cube)
 		if (!read_dependencies(dlp, data, off, part->hdr.ngranules))
 			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The derived list has invalid granule dependencies.");
 	}
-	{
-		const SiftSecDirEntry *deps_sec = sift_part_section(part, SEC_LOOKUP_DEPS);
-
-		if (deps_sec != NULL)
-		{
-			uint64		dlen = 0;
-			char	   *ddata = sift_part_read_section(rel, part, SEC_LOOKUP_DEPS, &dlen);
-			uint64		spec64 = sift_kj_make_spec(dlp->hdr.lk_attr_attnum, dlp->hdr.lk_key_attnum[0], dlp->hdr.lk_key_attnum[1]);
-			const char *derr = sift_deps_sec_validate_spec(ddata, dlen, part->hdr.ngranules, spec64);
-
-			if (derr != NULL)
-				SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The lookup dependencies section is damaged: %s.", derr);
-			dlp->deps_v2_hdr = (const SiftLookupDepsHdr *) ddata;
-			dlp->deps_v2_slots = dlp->deps_v2_hdr->directory_off != 0 ?
-				(const SiftLookupDepsSlot *) (ddata + dlp->deps_v2_hdr->directory_off) : NULL;
-			dlp->deps_v2_data = ddata;
-			dlp->deps_v2_len = dlen;
-			if (dlp->deps_v2_hdr->flags & SIFT_LDEP_HDR_HAS_RDEP)
-			{
-				uint64		rdep_off = MAXALIGN((uint64) dlp->deps_v2_hdr->directory_off +
-												(uint64) part->hdr.ngranules * sizeof(SiftLookupDepsSlot) +
-												dlp->deps_v2_hdr->data_bytes);
-
-				if (rdep_off < dlen)
-				{
-					dlp->rdep_data = ddata + rdep_off;
-					dlp->rdep_len = dlen - rdep_off;
-				}
-			}
-		}
-	}
+	load_deps_v2(rel, part, dlp);
+	dlp->deps_loaded = true;
 	dlp->preagg = sift_preagg_part_open_embedded(rel, part, SEC_DERIVED_LIST, dlp->hdr.preagg_off, dlp->hdr.preagg_len, dlp->hdr.n_out);
-	if (load_raw_cube)
-		dlp->raw_cube = sift_lookup_raw_open(rel, part, cx);
 	MemoryContextSwitchTo(old);
 	return dlp;
 }
@@ -180,13 +199,105 @@ derived_list_open_impl(Relation rel, const SiftPart *part, bool load_raw_cube)
 SiftDerivedListPart *
 sift_derived_list_open(Relation rel, const SiftPart *part)
 {
-	return derived_list_open_impl(rel, part, true);
+	return derived_list_open_impl(rel, part);
 }
 
 SiftDerivedListPart *
 sift_derived_list_open_query(Relation rel, const SiftPart *part)
 {
-	return derived_list_open_impl(rel, part, false);
+	return derived_list_open_impl(rel, part);
+}
+
+SiftDerivedListPart *
+sift_derived_list_open_plan(Relation rel, const SiftPart *part)
+{
+	sift_phase_visit(sift_resource_id(col_lookup_deps, derived_list_open_plan_visits, count));
+	const SiftSecDirEntry *sec = sift_part_section(part, SEC_DERIVED_LIST);
+	MemoryContext cx, old;
+	SiftDerivedListPart *dlp;
+	SiftDerivedListHdr hdr;
+	const char *error;
+	uint64		len;
+
+	if (!sec)
+		return NULL;
+	len = sift_part_section_length(rel, part, sec);
+	if (len < sizeof(hdr))
+		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The derived list header is truncated.");
+	sift_part_read_section_bytes(rel, part, sec, 0, sizeof(hdr), &hdr);
+	if (hdr.preagg_off < sizeof(hdr) || hdr.preagg_off > len || !AllocSizeIsValid(hdr.preagg_off))
+		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The derived list prefix lies outside the section.");
+	error = validate_hdr_fields(&hdr, len, part->hdr.ncols);
+	if (error != NULL)
+		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The derived list section is damaged: %s.", error);
+	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift derived list plan");
+	old = MemoryContextSwitchTo(cx);
+	dlp = palloc0(sizeof(*dlp));
+	dlp->cx = cx;
+	dlp->source = rel;
+	dlp->part = part;
+	dlp->hdr = hdr;
+	dlp->has_raw_cube = sift_part_section(part, SEC_LOOKUP_RAW_CUBE) != NULL;
+	if (hdr.where_str_len != 0)
+	{
+		char	   *wbuf;
+
+		if (!span(hdr.where_str_off, hdr.where_str_len, hdr.preagg_off))
+			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The derived list predicate is invalid.");
+		wbuf = palloc(hdr.where_str_len + 1);
+		sift_part_read_section_bytes(rel, part, sec, hdr.where_str_off, hdr.where_str_len, wbuf);
+		if (memchr(wbuf, 0, hdr.where_str_len) != NULL)
+			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The derived list predicate is invalid.");
+		wbuf[hdr.where_str_len] = '\0';
+		dlp->where = wbuf;
+	}
+	MemoryContextSwitchTo(old);
+	return dlp;
+}
+
+void
+sift_derived_list_load_deps(SiftDerivedListPart *dlp)
+{
+	MemoryContext old;
+
+	sift_phase_visit(sift_resource_id(col_lookup_deps, derived_list_load_deps_visits, count));
+	if (dlp == NULL || dlp->deps_loaded)
+		return;
+	dlp->deps_loaded = true;
+	old = MemoryContextSwitchTo(dlp->cx);
+	if (sift_part_section(dlp->part, SEC_LOOKUP_DEPS) != NULL)
+		load_deps_v2(dlp->source, dlp->part, dlp);
+	else
+	{
+		const SiftSecDirEntry *sec = sift_part_section(dlp->part, SEC_DERIVED_LIST);
+		const int	last = dlp->hdr.n_out - 1;
+		const uint64 off = MAXALIGN((uint64) dlp->hdr.dict_off[last] + dlp->hdr.dict_len[last]);
+		char	   *data = palloc(dlp->hdr.preagg_off);
+
+		if (off > dlp->hdr.preagg_off)
+			SIFT_SEG_CORRUPT(dlp->source, dlp->part->hdr.part_gen, "The derived list has invalid granule dependencies.");
+		if (off < dlp->hdr.preagg_off)
+			sift_part_read_section_bytes(dlp->source, dlp->part, sec, off,
+										 dlp->hdr.preagg_off - off, data + off);
+		if (!read_dependencies(dlp, data, off, dlp->part->hdr.ngranules))
+			SIFT_SEG_CORRUPT(dlp->source, dlp->part->hdr.part_gen, "The derived list has invalid granule dependencies.");
+	}
+	MemoryContextSwitchTo(old);
+}
+
+SiftLookupRawCubePart *
+sift_derived_list_raw_cube(const SiftDerivedListPart *dlp)
+{
+	SiftDerivedListPart *mdlp = unconstify(SiftDerivedListPart *, dlp);
+
+	if (dlp == NULL || !dlp->has_raw_cube)
+		return NULL;
+	if (!mdlp->raw_cube_loaded)
+	{
+		mdlp->raw_cube = sift_lookup_raw_open(mdlp->source, mdlp->part, mdlp->cx);
+		mdlp->raw_cube_loaded = true;
+	}
+	return mdlp->raw_cube;
 }
 
 void
@@ -324,6 +435,9 @@ sift_derived_list_dirty_view(SiftDerivedListCache *cache, const SiftDerivedListH
 		entry->entity_unkeyed_add = ent.has_unkeyed_add;
 		entry->entity_unchanged = ent.unchanged;
 		entry->entity_ids = ent.keys;
+		if (entry->entity_exact && !entry->entity_unchanged)
+			for (uint32 i = 0; i < entry->entity_ids.n && entry->entity_bloom_union != UINT64_MAX; i++)
+				entry->entity_bloom_union |= sift_lookup_bloom_mask((uint64) entry->entity_ids.keys[i]);
 	}
 	if (sift_f2_journal_dirty(r->heap[1], r->journal[1], &h->lookup_stamp, cache->snap,
 							  lookup_attrs_mask(h, h->where_str_len != 0 || r->where != NULL), spec_sig, spec64, &lk) == SIFT_CONN_OK)
@@ -331,6 +445,9 @@ sift_derived_list_dirty_view(SiftDerivedListCache *cache, const SiftDerivedListH
 		entry->lookup_exact = lk.ok && lk.map_exact;
 		entry->lookup_unchanged = lk.unchanged;
 		entry->map_hashes = lk.map_hashes;
+		if (entry->lookup_exact && !entry->lookup_unchanged)
+			for (uint32 i = 0; i < entry->map_hashes.n && entry->map_bloom_union != UINT64_MAX; i++)
+				entry->map_bloom_union |= sift_lookup_bloom_mask((uint64) entry->map_hashes.keys[i]);
 		sift_conn_keys_free(&lk.keys);
 	}
 	MemoryContextSwitchTo(old);
@@ -441,7 +558,7 @@ sift_derived_list_refs_match(const SiftDerivedListPart *dlp, uint32 g, SiftDeriv
 	return true;
 
 damaged:
-	SIFT_SEG_CORRUPT(dlp->source, dlp->preagg->part->hdr.part_gen, "A derived list granule reference is truncated.");
+	SIFT_SEG_CORRUPT(dlp->source, dlp->part->hdr.part_gen, "A derived list granule reference is truncated.");
 }
 
 bool
@@ -466,7 +583,7 @@ sift_derived_list_slots_current(SiftDerivedListPart *lookup, uint32 count, Relat
 	MemoryContextSwitchTo(old);
 	const bool ok = cache && sift_derived_list_matches_view(lookup,
 		&(SiftDerivedListBuildView) {.snapshot = cache->snap,.header = cache->h,.where = (char *) cache->r.where}) &&
-		sift_derived_list_refs_current(lookup, 0, lookup->preagg->hdr.ngranules, cache, false);
+		sift_derived_list_refs_current(lookup, 0, lookup->part->hdr.ngranules, cache, false);
 
 	if (cache)
 		sift_derived_cache_close(cache, AccessShareLock);
@@ -619,6 +736,7 @@ sift_lookup_rdep_dirty_granules(const SiftDerivedListPart *dlp, uint32 ng,
 	if (!dirty->lookup_unchanged && !dirty->lookup_exact)
 		return false;
 	spec64 = sift_kj_make_spec(dlp->hdr.lk_attr_attnum, dlp->hdr.lk_key_attnum[0], dlp->hdr.lk_key_attnum[1]);
+	SIFT_PREAGG_STAT_ADD(rdep_payload_evals, 1);
 	ctx = (RdepBmCtx) {.bm = palloc0((ng + 7) / 8), .ng = ng, .nset = 0};
 	(void) sift_rdep_lookup_i64(dlp->rdep_data, dlp->rdep_len,
 								SIFT_RDEP_DOMAIN_CANDIDATE_ONLY, 0, 0,
@@ -657,7 +775,7 @@ sift_lookup_granule_current_rdep(const SiftDerivedListPart *src, uint32 g,
 		uint32		nchanged = 0;
 		MemoryContext old = MemoryContextSwitchTo(msrc->cx);
 
-		(void) sift_lookup_rdep_dirty_granules(src, src->preagg->hdr.ngranules, dirty,
+		(void) sift_lookup_rdep_dirty_granules(src, src->part->hdr.ngranules, dirty,
 											   &msrc->rdep_dirty_bm, &nchanged);
 		MemoryContextSwitchTo(old);
 		msrc->rdep_dirty_ready = true;
@@ -682,7 +800,7 @@ sift_lookup_refs_current_rdep(const SiftDerivedListPart *src,
 							  SiftDerivedListCache *cache,
 							  bool require_same_route)
 {
-	const uint32 ng = src->preagg->hdr.ngranules;
+	const uint32 ng = src->part->hdr.ngranules;
 	const SiftLookupDirtyView *dirty = sift_derived_list_dirty_view(cache, &src->hdr);
 	uint8	   *dirty_bm = NULL;
 	uint32		nchanged = 0;

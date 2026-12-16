@@ -8,6 +8,7 @@
 #include "col/f2/lookup/deps.h"
 #include "col/f2/rdep.h"
 #include "col/f2/part/tags.h"
+#include "col/f2/preagg/stats_test.h"
 #include "core/phase.h"
 #include "core/span.h"
 #include "core/spool.h"
@@ -135,13 +136,18 @@ sift_deps_writer_copy_slot(SiftLookupDepsWriter *w, uint32 dst_g,
 		return true;
 	}
 	if (!recompute_routes && src->deps_v2_slots != NULL &&
-		src->deps_v2_slots[src_g].fk_codec == SIFT_LDEP_CODEC_FIXED64 &&
-		src->deps_v2_slots[src_g].map_codec == SIFT_LDEP_CODEC_FIXED64)
+		(src->deps_v2_slots[src_g].fk_codec == SIFT_LDEP_CODEC_NONE ||
+		 src->deps_v2_slots[src_g].fk_codec == SIFT_LDEP_CODEC_FIXED64 ||
+		 src->deps_v2_slots[src_g].fk_codec == SIFT_LDEP_CODEC_PACKED_OFF) &&
+		(src->deps_v2_slots[src_g].map_codec == SIFT_LDEP_CODEC_NONE ||
+		 src->deps_v2_slots[src_g].map_codec == SIFT_LDEP_CODEC_FIXED64))
 	{
 		const SiftLookupDepsSlot *s = &src->deps_v2_slots[src_g];
-		const uint64 fks_sz = s->fk_codec == SIFT_LDEP_CODEC_FIXED64 ? (uint64) s->nfks * sizeof(int64) : 0;
+		const uint64 fks_sz = s->nfks > 0 ? (uint64) s->nfks * sizeof(int64) : 0;
 		const uint64 maps_sz = s->map_codec == SIFT_LDEP_CODEC_FIXED64 ? (uint64) s->nmaps * sizeof(int64) : 0;
 		const uint64 total = fks_sz + maps_sz + s->refs_len;
+		const uint64 spec64 = rdep != NULL ?
+			sift_kj_make_spec(src->hdr.lk_attr_attnum, src->hdr.lk_key_attnum[0], src->hdr.lk_key_attnum[1]) : 0;
 		uint64		off;
 		SiftLookupDepsSlot dst;
 
@@ -160,14 +166,31 @@ sift_deps_writer_copy_slot(SiftLookupDepsWriter *w, uint32 dst_g,
 		if (fks_sz > 0)
 		{
 			dst.fk_off = (uint32) off;
-			sift_spool_write(w->spool, src->deps_v2_data + s->fk_off, (Size) fks_sz);
-			if (rdep != NULL)
+			if (s->fk_codec == SIFT_LDEP_CODEC_FIXED64)
 			{
-				const uint64 spec64 = sift_kj_make_spec(src->hdr.lk_attr_attnum, src->hdr.lk_key_attnum[0], src->hdr.lk_key_attnum[1]);
-				const int64 *fp = (const int64 *) (src->deps_v2_data + s->fk_off);
+				sift_spool_write(w->spool, src->deps_v2_data + s->fk_off, (Size) fks_sz);
+				if (rdep != NULL)
+				{
+					const int64 *fp = (const int64 *) (src->deps_v2_data + s->fk_off);
 
+					for (uint32 i = 0; i < s->nfks; i++)
+						sift_rdep_add_i64(rdep, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, spec64, fp[i], dst_g);
+				}
+			}
+			else
+			{
+				const uint8 *fk_src = (const uint8 *) (src->deps_v2_data + s->fk_off);
+				const uint8 bw = fk_src[0];
+
+				dst.fk_codec = SIFT_LDEP_CODEC_FIXED64;
 				for (uint32 i = 0; i < s->nfks; i++)
-					sift_rdep_add_i64(rdep, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, spec64, fp[i], dst_g);
+				{
+					int64		fk = load_packed_fk(fk_src, s->fk_min, bw, i);
+
+					if (rdep != NULL)
+						sift_rdep_add_i64(rdep, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, spec64, fk, dst_g);
+					sift_spool_write(w->spool, &fk, sizeof(fk));
+				}
 			}
 			off += fks_sz;
 		}
@@ -176,7 +199,12 @@ sift_deps_writer_copy_slot(SiftLookupDepsWriter *w, uint32 dst_g,
 			dst.map_off = (uint32) off;
 			sift_spool_write(w->spool, src->deps_v2_data + s->map_off, (Size) maps_sz);
 			if (rdep != NULL)
-				rdep->overflow = true;
+			{
+				const int64 *mp = (const int64 *) (src->deps_v2_data + s->map_off);
+
+				for (uint32 i = 0; i < s->nmaps; i++)
+					sift_rdep_add_hash(rdep, SIFT_RDEP_DOMAIN_LOOKUP_MAP, spec64, (uint64) mp[i], dst_g);
+			}
 			off += maps_sz;
 		}
 		if (s->refs_len > 0)
@@ -220,10 +248,19 @@ sift_deps_writer_copy_slot(SiftLookupDepsWriter *w, uint32 dst_g,
 		refs_len = (uint32) (src->refs[src_g].len - prefix);
 		if (!recompute_routes)
 		{
-			sift_deps_writer_add(w, dst_g, &old_gd,
-								 (const int64 *) (base + sizeof(old_gd)),
-								 (const int64 *) (base + sizeof(old_gd) + fks_sz),
-								 refs_ptr, refs_len);
+			const int64 *fp = (const int64 *) (base + sizeof(old_gd));
+			const int64 *mp = (const int64 *) (base + sizeof(old_gd) + fks_sz);
+
+			if (rdep != NULL)
+			{
+				const uint64 spec64 = sift_kj_make_spec(src->hdr.lk_attr_attnum, src->hdr.lk_key_attnum[0], src->hdr.lk_key_attnum[1]);
+
+				for (uint32 i = 0; i < old_gd.n_fks; i++)
+					sift_rdep_add_i64(rdep, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, spec64, fp[i], dst_g);
+				for (uint32 i = 0; i < old_gd.n_maps; i++)
+					sift_rdep_add_hash(rdep, SIFT_RDEP_DOMAIN_LOOKUP_MAP, spec64, (uint64) mp[i], dst_g);
+			}
+			sift_deps_writer_add(w, dst_g, &old_gd, fp, mp, refs_ptr, refs_len);
 			return true;
 		}
 	}
@@ -308,6 +345,8 @@ sift_deps_writer_finish(SiftLookupDepsWriter *w, uint32 ng, SiftRdepBuilder *rde
 			if ((w->slots[g].flags & SIFT_LDEP_SLOT_CANDIDATE_ONLY) != 0)
 				sift_rdep_add_i64(rdep, SIFT_RDEP_DOMAIN_CANDIDATE_ONLY, 0, 0, g);
 		rdep_buf = sift_rdep_builder_finish(rdep, ng, &rdep_len);
+		if (rdep_buf != NULL)
+			SIFT_PREAGG_STAT_ADD(rdep_parts_written, 1);
 	}
 	w->ngranules = ng;
 	w->dir_end = dir_end;

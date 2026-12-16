@@ -580,7 +580,7 @@ sift_derived_list_copy_granule_remap(SiftDerivedListBuild *b, const SiftDerivedL
 		if (recompute_routes)
 			MemoryContextReset(b->cache->scratch_cx);
 	}
-	if (slot == 0 && b->raw_cube == NULL && src->raw_cube != NULL && b->raw_plan != NULL)
+	if (slot == 0 && b->raw_cube == NULL && src->has_raw_cube && b->raw_plan != NULL)
 		b->raw_cube = sift_lookup_raw_begin(b->cx, b->raw_plan, &b->h, b->raw_ng, b->raw_cap, true);
 	if (b->raw_cube != NULL)
 		(void) sift_lookup_raw_copy_granule(b->raw_cube, src, g, slot, gd);
@@ -645,7 +645,7 @@ sift_derived_list_remap_granule(SiftDerivedListBuild *b, const SiftDerivedListPa
 	bool		dependent = false;
 	bool		ok;
 
-	if (!b || b->skip || !b->pa || !src || !src->raw_cube)
+	if (!b || b->skip || !b->pa || !src || !src->has_raw_cube)
 		return false;
 	if (slot == 0 && b->raw_cube == NULL && b->raw_plan != NULL)
 		b->raw_cube = sift_lookup_raw_begin(b->cx, b->raw_plan, &b->h, b->raw_ng, b->raw_cap, true);

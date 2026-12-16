@@ -418,16 +418,19 @@ sift_lookup_raw_copy_granule(SiftLookupRawCubeBuild *rc, const SiftDerivedListPa
 {
 	RawCopyCtx	c;
 
+	const SiftLookupRawCubePart *rcp;
+
 	if (rc == NULL || rc->skip)
 		return false;
-	if (src == NULL || src->raw_cube == NULL)
+	rcp = sift_derived_list_raw_cube(src);
+	if (rcp == NULL)
 	{
 		rc->skip = true;
 		return false;
 	}
-	c = (RawCopyCtx) {.dst = rc, .src = src->raw_cube};
-	if (!sift_preagg_v2_copy_granule(rc->pa, src->source, src->raw_cube->preagg,
-									 src->raw_cube->pa_sec, g, slot, gd, raw_copy_key, &c))
+	c = (RawCopyCtx) {.dst = rc, .src = rcp};
+	if (!sift_preagg_v2_copy_granule(rc->pa, src->source, rcp->preagg,
+									 rcp->pa_sec, g, slot, gd, raw_copy_key, &c))
 	{
 		rc->skip = true;
 		return false;
@@ -669,6 +672,7 @@ sift_lookup_raw_open(Relation rel, const SiftPart *part, MemoryContext cx)
 
 	if (sec == NULL)
 		return NULL;
+	SIFT_PREAGG_STAT_ADD(raw_cube_reads, 1);
 	old = MemoryContextSwitchTo(cx);
 	data = sift_part_read_section(rel, part, SEC_LOOKUP_RAW_CUBE, &len);
 	rcp = palloc0(sizeof(*rcp));
@@ -736,9 +740,11 @@ sift_lookup_raw_remap_granule(SiftPreaggBuild *out_pa,
 	bool		any_dep = false;
 	bool		ok = true;
 
-	if (out_pa == NULL || src == NULL || src->raw_cube == NULL || cache == NULL)
+	if (out_pa == NULL || src == NULL || cache == NULL)
 		return false;
-	rcp = src->raw_cube;
+	rcp = sift_derived_list_raw_cube(src);
+	if (rcp == NULL)
+		return false;
 	rpa = rcp->preagg;
 	ncubes = out_pa->plan.ncubes;
 	if (rpa == NULL || rpa->hdr.ncubes != ncubes || g >= rpa->hdr.ngranules)

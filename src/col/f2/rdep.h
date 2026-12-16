@@ -87,6 +87,7 @@ typedef void (*SiftRdepSliceCb) (void *arg, uint32 slice_id);
 extern void sift_rdep_builder_init(SiftRdepBuilder *b, MemoryContext cx, uint64 max_bytes);
 extern void sift_rdep_builder_free(SiftRdepBuilder *b);
 extern void sift_rdep_add_i64(SiftRdepBuilder *b, uint8 domain, uint64 binding_id, int64 key, uint32 slice_id);
+extern void sift_rdep_add_hash(SiftRdepBuilder *b, uint8 domain, uint64 binding_id, uint64 key_hash, uint32 slice_id);
 extern void sift_rdep_add_composite(SiftRdepBuilder *b, uint8 domain, uint64 binding_id, uint64 key_hash,
 									const char *p0, uint32 len0,
 									const char *p1, uint32 len1,

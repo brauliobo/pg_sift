@@ -543,8 +543,11 @@
 	X(col_lookup_deps_i64_sets_intersect_visits, col_lookup_deps, count, observed, sum, visit, "i64_sets_intersect.visits", NULL, "report", "col/f2/lookup/deps.c@sift_i64_sets_intersect", "") \
 	X(col_lookup_deps_map_key_hash_visits, col_lookup_deps, count, observed, sum, visit, "map_key_hash.visits", NULL, "report", "col/f2/lookup/deps.c@sift_map_key_hash", "") \
 	X(col_lookup_deps_sort_unique_i64_visits, col_lookup_deps, count, observed, sum, visit, "sort_unique_i64.visits", NULL, "report", "col/f2/lookup/deps.c@sort_unique_i64", "") \
+	X(col_lookup_deps_lookup_plan_part_visits, col_lookup_deps, count, observed, sum, visit, "lookup_plan_part.visits", NULL, "report", "col/f2/lookup/impact.c@sift_lookup_plan_part", "") \
 	X(col_lookup_deps_lookup_attrs_mask_visits, col_lookup_deps, count, observed, sum, visit, "lookup_attrs_mask.visits", NULL, "report", "col/f2/lookup/read.c@lookup_attrs_mask", "") \
 	X(col_lookup_deps_dirty_view_visits, col_lookup_deps, count, observed, sum, visit, "dirty_view.visits", NULL, "report", "col/f2/lookup/read.c@sift_derived_list_dirty_view", "") \
+	X(col_lookup_deps_derived_list_load_deps_visits, col_lookup_deps, count, observed, sum, visit, "derived_list_load_deps.visits", NULL, "report", "col/f2/lookup/read.c@sift_derived_list_load_deps", "") \
+	X(col_lookup_deps_derived_list_open_plan_visits, col_lookup_deps, count, observed, sum, visit, "derived_list_open_plan.visits", NULL, "report", "col/f2/lookup/read.c@sift_derived_list_open_plan", "") \
 	X(col_lookup_deps_validate_part_records_visits, col_lookup_deps, count, observed, sum, visit, "validate_part_records.visits", NULL, "report", "col/f2/preagg/am.c@validate_part_records", "") \
 	X(col_lookup_deps_v2_deps_copy_slot_visits, col_lookup_deps_v2, count, observed, sum, visit, "deps_copy_slot.visits", NULL, "report", "col/f2/lookup/deps_write.c@sift_deps_writer_copy_slot", "") \
 	X(col_lookup_deps_v2_deps_sec_serialize_visits, col_lookup_deps_v2, count, observed, sum, visit, "deps_sec_serialize.visits", NULL, "report", "col/f2/lookup/deps_write.c@sift_deps_writer_finish", "") \

@@ -549,8 +549,11 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_col_lookup_deps_i64_sets_intersect_visits:
 		case SIFT_RESOURCE_col_lookup_deps_map_key_hash_visits:
 		case SIFT_RESOURCE_col_lookup_deps_sort_unique_i64_visits:
+		case SIFT_RESOURCE_col_lookup_deps_lookup_plan_part_visits:
 		case SIFT_RESOURCE_col_lookup_deps_lookup_attrs_mask_visits:
 		case SIFT_RESOURCE_col_lookup_deps_dirty_view_visits:
+		case SIFT_RESOURCE_col_lookup_deps_derived_list_load_deps_visits:
+		case SIFT_RESOURCE_col_lookup_deps_derived_list_open_plan_visits:
 		case SIFT_RESOURCE_col_lookup_deps_validate_part_records_visits:
 		case SIFT_RESOURCE_col_lookup_deps_v2_deps_copy_slot_visits:
 		case SIFT_RESOURCE_col_lookup_deps_v2_deps_sec_serialize_visits:

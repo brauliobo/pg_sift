@@ -136,19 +136,25 @@ rdep_grow_recs(SiftRdepBuilder *b)
 }
 
 void
-sift_rdep_add_i64(SiftRdepBuilder *b, uint8 domain, uint64 binding_id, int64 key, uint32 slice_id)
+sift_rdep_add_hash(SiftRdepBuilder *b, uint8 domain, uint64 binding_id, uint64 key_hash, uint32 slice_id)
 {
 	if (b->overflow || !rdep_grow_recs(b))
 		return;
 	b->recs[b->nrecs++] = (SiftRdepRec) {
 		.binding_id = binding_id,
-		.key_hash = sift_rdep_i64_key(key),
+		.key_hash = key_hash,
 		.key_off = 0,
 		.slice_id = slice_id,
 		.key_len = 0,
 		.domain = domain,
 		.pad = 0
 	};
+}
+
+void
+sift_rdep_add_i64(SiftRdepBuilder *b, uint8 domain, uint64 binding_id, int64 key, uint32 slice_id)
+{
+	sift_rdep_add_hash(b, domain, binding_id, sift_rdep_i64_key(key), slice_id);
 }
 
 void

@@ -26,8 +26,11 @@
     "col/f2/lookup/deps.c@sift_i64_sets_intersect",
     "col/f2/lookup/deps.c@sift_map_key_hash",
     "col/f2/lookup/deps.c@sort_unique_i64",
+    "col/f2/lookup/impact.c@sift_lookup_plan_part",
     "col/f2/lookup/read.c@lookup_attrs_mask",
     "col/f2/lookup/read.c@sift_derived_list_dirty_view",
+    "col/f2/lookup/read.c@sift_derived_list_load_deps",
+    "col/f2/lookup/read.c@sift_derived_list_open_plan",
     "col/f2/preagg/am.c@validate_part_records"
   ],
   "windows": 1,
@@ -54,8 +57,11 @@
     "i64_sets_intersect.visits": "col/f2/lookup/deps.c@sift_i64_sets_intersect",
     "map_key_hash.visits": "col/f2/lookup/deps.c@sift_map_key_hash",
     "sort_unique_i64.visits": "col/f2/lookup/deps.c@sort_unique_i64",
+    "lookup_plan_part.visits": "col/f2/lookup/impact.c@sift_lookup_plan_part",
     "lookup_attrs_mask.visits": "col/f2/lookup/read.c@lookup_attrs_mask",
     "dirty_view.visits": "col/f2/lookup/read.c@sift_derived_list_dirty_view",
+    "derived_list_load_deps.visits": "col/f2/lookup/read.c@sift_derived_list_load_deps",
+    "derived_list_open_plan.visits": "col/f2/lookup/read.c@sift_derived_list_open_plan",
     "validate_part_records.visits": "col/f2/preagg/am.c@validate_part_records"
   },
   "resources": [
@@ -76,8 +82,11 @@
     ["i64_sets_intersect.visits", "count", "observed", "sum", "visit", null, "report"],
     ["map_key_hash.visits", "count", "observed", "sum", "visit", null, "report"],
     ["sort_unique_i64.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["lookup_plan_part.visits", "count", "observed", "sum", "visit", null, "report"],
     ["lookup_attrs_mask.visits", "count", "observed", "sum", "visit", null, "report"],
     ["dirty_view.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["derived_list_load_deps.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["derived_list_open_plan.visits", "count", "observed", "sum", "visit", null, "report"],
     ["validate_part_records.visits", "count", "observed", "sum", "visit", null, "report"]
   ],
   "case": "col_lookup/deps",
