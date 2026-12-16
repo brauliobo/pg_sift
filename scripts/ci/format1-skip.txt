@@ -262,3 +262,5 @@ installcheck-agg/mixed_filters
 installcheck-agg/conditional_agg_preagg
 # Per-granule proven-TRUE FILTER decode elision (Format 2 derived sift_preagg).
 installcheck-agg/filter_granule_decode
+# Bounded outer key-relation membership pushdown into grouped window queries (Format 2 derived sift_preagg).
+installcheck-agg/rank_bounds_push

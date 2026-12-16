@@ -596,8 +596,8 @@ rti_demanded_notnull(const GsetPruneCx *cx, Query *reader, Index rti)
  * Verify every WindowClause in a GROUPING SETS query partitions by the exact
  * grouping key ref (or an equal ungrouped expression).
  */
-static bool
-window_isolates_group_ref(Query *q, Index ref, Node *key_ungrouped)
+bool
+sift_agg_window_isolates_key(Query *q, Index ref, Node *key_ungrouped)
 {
 	if (q->windowClause == NIL)
 		return false;
@@ -694,7 +694,7 @@ prune_query_gsets(Query *q, const Bitmapset *demanded)
 
 		if (ref == 0)
 			continue;
-		if (q->hasWindowFuncs && !window_isolates_group_ref(q, ref, key_ungrouped))
+		if (q->hasWindowFuncs && !sift_agg_window_isolates_key(q, ref, key_ungrouped))
 			continue;
 		req_refs = list_append_unique_int(req_refs, (int) ref);
 	}

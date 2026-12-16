@@ -13,10 +13,12 @@
 #include "catalog/pg_type_d.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
+#include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
 #include "parser/parse_relation.h"
 #include "parser/parsetree.h"
 #include "rewrite/rewriteManip.h"
+#include "utils/lsyscache.h"
 #include "utils/typcache.h"
 
 #include "agg/jsonpath.h"
@@ -24,6 +26,7 @@
 #include "agg/plan/flat_rewrite.h"
 #include "agg/plan/key_push.h"
 #include "agg/safety.h"
+#include "agg/sort_raises.h"
 
 /* the entries of the inner joins of the FROM list (their ON conditions and the WHERE test the same rows) and their conditions */
 static void
@@ -48,12 +51,31 @@ inner_items(Node *n, List **rtis, List **quals)
 	}
 }
 
-/* a sub-select whose rows are its groups, each with its key; one with a sub-select of its own in a condition is left as it is */
+/* a sub-select whose rows are its groups (optionally with partition-isolated windows), each with its key */
 static bool
 groups_only(const Query *sub)
 {
-	return sub->commandType == CMD_SELECT && sub->setOperations == NULL && sub->groupClause != NIL && sub->groupingSets == NIL && !sub->hasWindowFuncs && !sub->hasSubLinks &&
+	return sub->commandType == CMD_SELECT && sub->setOperations == NULL && sub->groupClause != NIL && sub->groupingSets == NIL && !sub->hasSubLinks &&
 		sub->limitCount == NULL && sub->limitOffset == NULL && sub->distinctClause == NIL && !sub->hasTargetSRFs && sub->rowMarks == NIL;
+}
+
+/* true when dropping whole partitions before grouping/windowing in sub cannot hide an error or side effect */
+static bool
+window_sub_quiet(Query *sub)
+{
+	if (contain_volatile_functions((Node *) sub->targetList) ||
+		contain_volatile_functions(sub->havingQual) ||
+		(sub->jointree != NULL &&
+		 (contain_volatile_functions((Node *) sub->jointree) ||
+		  agg_query_qual_may_raise(sub, (Node *) sub->jointree))) ||
+		agg_query_sorts_raise(sub) ||
+		agg_query_expr_may_raise(sub, (Node *) sub->targetList) ||
+		(sub->havingQual != NULL && agg_query_expr_may_raise(sub, sub->havingQual)))
+		return false;
+	foreach_node(WindowClause, wc, sub->windowClause)
+		if (contain_volatile_functions(wc->startOffset) || contain_volatile_functions(wc->endOffset))
+			return false;
+	return true;
 }
 
 /* the expression the sub-select groups by that its output column attno is, else NULL */
@@ -71,7 +93,11 @@ group_key_of(Query *sub, AttrNumber attno)
 		return NULL;
 	foreach_node(SortGroupClause, sgc, sub->groupClause)
 		if (sgc->tleSortGroupRef == te->ressortgroupref)
+		{
+			if (sub->hasWindowFuncs && (!sift_agg_window_isolates_key(sub, sgc->tleSortGroupRef, e) || !window_sub_quiet(sub)))
+				return NULL;
 			return e;
+		}
 	return NULL;
 }
 
@@ -185,8 +211,62 @@ alone_conds(List *quals, Index d, Node *join)
 	return picks ? r : NIL;
 }
 
+/* `key = ANY (ARRAY(SELECT d.col FROM d WHERE dconds))` for a partition-isolated window sub-select */
+static Node *
+make_key_array_saop(RangeTblEntry *drte, List *perminfos, Index d, Var *dv, Node *key, Oid opno, Oid inputcollid, List *dconds)
+{
+	Query	   *k;
+	SubLink    *arr;
+	ScalarArrayOpExpr *saop;
+	RangeTblEntry *rte;
+	Var		   *out;
+	List	   *quals;
+
+	if (!OidIsValid(get_array_type(dv->vartype)))
+		return NULL;
+	rte = copyObject(drte);
+	out = copyObject(dv);
+	quals = copyObject(dconds);
+	if (d != 1)
+	{
+		ChangeVarNodes((Node *) quals, d, 1, 0);
+		out->varno = out->varnosyn = 1;
+	}
+	rte->perminfoindex = perminfos == NIL ? 0 : 1;
+	k = sift_agg_single_rel_query(rte, perminfos, (Node *) make_ands_explicit(quals),
+								  list_make1(makeTargetEntry((Expr *) out, 1, "k", false)));
+	arr = makeNode(SubLink);
+	arr->subLinkType = ARRAY_SUBLINK;
+	arr->subselect = (Node *) k;
+	arr->location = -1;
+	saop = makeNode(ScalarArrayOpExpr);
+	saop->opno = opno;
+	saop->opfuncid = get_opcode(opno);
+	saop->useOr = true;
+	saop->inputcollid = inputcollid;
+	saop->args = list_make2(copyObject(key), arr);
+	saop->location = -1;
+	return (Node *) saop;
+}
+
+/* `key = ANY (ARRAY(SELECT d.col FROM d WHERE dconds))` for an inner-joined key table d */
+static Node *
+key_array_pred(Query *q, RangeTblEntry *drte, Index d, Var *dv, Node *key, OpExpr *eq, List *dconds)
+{
+	Oid			opno = eq->opno;
+	List	   *perminfos = drte->perminfoindex == 0 ? NIL : list_make1(copyObject(getRTEPermissionInfo(q->rteperminfos, drte)));
+
+	if (((Var *) strip_relabel(linitial(eq->args)))->varno == d)
+	{
+		opno = get_commutator(opno);
+		if (!OidIsValid(opno))
+			return NULL;
+	}
+	return make_key_array_saop(drte, perminfos, d, dv, key, opno, eq->inputcollid, dconds);
+}
+
 /* the lookup of the keys of d for the sub-select of entry a, NULL: d is no filtered table of keys joined to a group key of a */
-static SubLink *
+static Node *
 keys_of(Query *q, List *quals, Index a, Index d)
 {
 	RangeTblEntry *drte = rt_fetch(d, q->rtable);
@@ -196,7 +276,7 @@ keys_of(Query *q, List *quals, Index a, Index d)
 	List	   *dconds;
 
 	if (d == a || drte->rtekind != RTE_RELATION || (drte->relkind != RELKIND_RELATION && drte->relkind != RELKIND_PARTITIONED_TABLE) || drte->tablesample != NULL ||
-		drte->securityQuals != NIL)
+		drte->securityQuals != NIL || agg_query_rte_has_rls(q, drte))
 		return NULL;
 	foreach_ptr(Node, c, quals)
 	{
@@ -208,9 +288,145 @@ keys_of(Query *q, List *quals, Index a, Index d)
 		dconds = alone_conds(quals, d, c);
 		if (dconds == NIL)
 			return NULL;
-		return sift_agg_key_sublink(q, drte, d, dv, key, (OpExpr *) c, dconds);
+		if (sub->hasWindowFuncs)
+		{
+			if (agg_query_qual_may_raise(q, (Node *) dconds))
+				return NULL;
+			return key_array_pred(q, drte, d, dv, key, (OpExpr *) c, dconds);
+		}
+		return (Node *) sift_agg_key_sublink(q, drte, d, dv, key, (OpExpr *) c, dconds);
 	}
 	return NULL;
+}
+
+/* `a.col IN (SELECT d.col FROM d WHERE dconds)` or `EXISTS (SELECT FROM d WHERE d.col = a.col AND dconds)` on a window sub-select */
+static Node *
+sublink_keys_of(Query *sub, Index a, SubLink *sl)
+{
+	Query	   *sq;
+	RangeTblEntry *drte;
+	Var		   *dv = NULL,
+			   *av = NULL;
+	OpExpr	   *eq = NULL;
+	List	   *dconds = NIL;
+	Node	   *key;
+	Oid			opno = InvalidOid;
+
+	if ((sl->subLinkType != ANY_SUBLINK && sl->subLinkType != EXISTS_SUBLINK) || !IsA(sl->subselect, Query))
+		return NULL;
+	sq = (Query *) sl->subselect;
+	if (sq->commandType != CMD_SELECT || sq->setOperations != NULL || sq->groupClause != NIL || sq->groupingSets != NIL ||
+		sq->havingQual != NULL || sq->hasAggs || sq->hasWindowFuncs || sq->hasSubLinks || sq->hasTargetSRFs ||
+		sq->limitCount != NULL || sq->limitOffset != NULL || sq->distinctClause != NIL || sq->rowMarks != NIL ||
+		sq->cteList != NIL || sq->jointree == NULL || list_length(sq->jointree->fromlist) != 1 ||
+		!IsA(linitial(sq->jointree->fromlist), RangeTblRef))
+		return NULL;
+	if (linitial_node(RangeTblRef, sq->jointree->fromlist)->rtindex != 1 || list_length(sq->rtable) != 1)
+		return NULL;
+	drte = linitial_node(RangeTblEntry, sq->rtable);
+	if (drte->rtekind != RTE_RELATION || (drte->relkind != RELKIND_RELATION && drte->relkind != RELKIND_PARTITIONED_TABLE) ||
+		drte->tablesample != NULL || drte->securityQuals != NIL || agg_query_rte_has_rls(sq, drte))
+		return NULL;
+
+	if (sl->subLinkType == ANY_SUBLINK)
+	{
+		OpExpr	   *op = (OpExpr *) sl->testexpr;
+		TargetEntry *tle = NULL;
+		Node	   *l,
+				   *r;
+
+		if (!IsA(op, OpExpr) || list_length(op->args) != 2)
+			return NULL;
+		l = strip_relabel(linitial(op->args));
+		r = strip_relabel(lsecond(op->args));
+		if (IsA(l, Var) && IsA(r, Param) && ((Param *) r)->paramkind == PARAM_SUBLINK && ((Param *) r)->paramid == 1)
+		{
+			av = (Var *) l;
+			opno = op->opno;
+		}
+		else if (IsA(r, Var) && IsA(l, Param) && ((Param *) l)->paramkind == PARAM_SUBLINK && ((Param *) l)->paramid == 1)
+		{
+			av = (Var *) r;
+			opno = get_commutator(op->opno);
+		}
+		else
+			return NULL;
+		foreach_node(TargetEntry, te, sq->targetList)
+		{
+			if (te->resjunk)
+				continue;
+			if (tle != NULL)
+				return NULL;
+			tle = te;
+		}
+		if (tle == NULL || !IsA(strip_relabel((Node *) tle->expr), Var))
+			return NULL;
+		dv = (Var *) strip_relabel((Node *) tle->expr);
+		if (dv->varno != 1 || dv->varlevelsup != 0 || dv->varattno <= 0 || av->varno != a || av->varlevelsup != 0 || av->varattno <= 0)
+			return NULL;
+		if (dv->vartype != av->vartype || !OidIsValid(opno) || lookup_type_cache(dv->vartype, TYPECACHE_EQ_OPR)->eq_opr != opno)
+			return NULL;
+		eq = op;
+		if (sq->jointree->quals != NULL)
+			dconds = alone_conds(make_ands_implicit((Expr *) sq->jointree->quals), 1, NULL);
+	}
+	else
+	{
+		List	   *squal;
+		bool		picks = false;
+
+		if (sq->jointree->quals == NULL)
+			return NULL;
+		squal = make_ands_implicit((Expr *) sq->jointree->quals);
+		foreach_ptr(Node, c, squal)
+		{
+			if (IsA(c, OpExpr) && list_length(((OpExpr *) c)->args) == 2 && eq == NULL)
+			{
+				OpExpr	   *op = (OpExpr *) c;
+				Node	   *l = strip_relabel(linitial(op->args));
+				Node	   *r = strip_relabel(lsecond(op->args));
+
+				if (IsA(l, Var) && IsA(r, Var))
+				{
+					Var		   *lv = (Var *) l;
+					Var		   *rv = (Var *) r;
+
+					if (lv->varno == 1 && lv->varlevelsup == 0 && rv->varno == a && rv->varlevelsup == 1)
+					{
+						dv = lv;
+						av = rv;
+						eq = op;
+						opno = get_commutator(op->opno);
+						continue;
+					}
+					if (rv->varno == 1 && rv->varlevelsup == 0 && lv->varno == a && lv->varlevelsup == 1)
+					{
+						dv = rv;
+						av = lv;
+						eq = op;
+						opno = op->opno;
+						continue;
+					}
+				}
+			}
+			if (checkExprHasSubLink(c) || contain_volatile_functions(c) || contain_vars_of_level(c, 1))
+				return NULL;
+			dconds = lappend(dconds, c);
+			picks |= picks_rows(c);
+		}
+		if (eq == NULL || !picks || dv->varattno <= 0 || av->varattno <= 0 || dv->vartype != av->vartype ||
+			!OidIsValid(opno) || lookup_type_cache(dv->vartype, TYPECACHE_EQ_OPR)->eq_opr != opno)
+			return NULL;
+	}
+
+	if (dconds == NIL)
+		return NULL;
+	key = group_key_of(sub, av->varattno);
+	if (key == NULL || (eq->inputcollid != exprCollation(key) && (!agg_coll_det(exprCollation(key)) || !OidIsValid(eq->inputcollid))))
+		return NULL;
+	if (agg_query_qual_may_raise(sq, (Node *) dconds))
+		return NULL;
+	return make_key_array_saop(drte, copyObject(sq->rteperminfos), 1, dv, key, opno, eq->inputcollid, dconds);
 }
 
 bool
@@ -226,19 +442,37 @@ sift_agg_key_push(Query *q)
 	foreach_int(a, rtis)
 	{
 		RangeTblEntry *arte = rt_fetch(a, q->rtable);
+		Query	   *sub;
 
 		if (arte->rtekind != RTE_SUBQUERY || arte->lateral || arte->security_barrier || !groups_only(arte->subquery))
 			continue;
+		sub = arte->subquery;
 		foreach_int(d, rtis)
 		{
-			SubLink    *sl = keys_of(q, quals, a, d);
-			Query	   *sub = arte->subquery;
+			Node	   *pred = keys_of(q, quals, a, d);
 
-			if (sl == NULL)
+			if (pred == NULL)
 				continue;
 			changed = true;
-			sub->jointree->quals = sub->jointree->quals == NULL ? (Node *) sl : (Node *) makeBoolExpr(AND_EXPR, list_make2(sub->jointree->quals, sl), -1);
+			sub->jointree->quals = sub->jointree->quals == NULL ? pred : (Node *) makeBoolExpr(AND_EXPR, list_make2(sub->jointree->quals, pred), -1);
 			sub->hasSubLinks = true;
+		}
+		if (sub->hasWindowFuncs && !sub->hasSubLinks)
+		{
+			foreach_ptr(Node, c, quals)
+			{
+				Node	   *pred;
+
+				if (!IsA(c, SubLink))
+					continue;
+				pred = sublink_keys_of(sub, a, (SubLink *) c);
+				if (pred == NULL)
+					continue;
+				changed = true;
+				sub->jointree->quals = sub->jointree->quals == NULL ? pred : (Node *) makeBoolExpr(AND_EXPR, list_make2(sub->jointree->quals, pred), -1);
+				sub->hasSubLinks = true;
+				break;
+			}
 		}
 	}
 	return changed;

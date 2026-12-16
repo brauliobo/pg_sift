@@ -182,5 +182,6 @@ agg_refused_at(AggPlan *p, AggRefusal why, Node *e)
 
 extern bool sift_agg_plan_query_ok(PlannerInfo *root, RelOptInfo *output_rel);
 extern bool sift_agg_plan_fact_ok(PlannerInfo *root, RelOptInfo *rel);
+extern bool sift_agg_window_isolates_key(Query *q, Index ref, Node *key_ungrouped);
 
 #endif							/* SIFT_AGG_PLAN_INT_H */

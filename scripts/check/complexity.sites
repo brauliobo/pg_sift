@@ -29,6 +29,16 @@ unclassified-walk	src/agg/plan/cte_read_eval.c	sift_cte_quiet_own_raises_ok	3f98
 unclassified-walk	src/agg/plan/cte_read_eval.c	subq_has_lateral_jsonb_srf	ca37b504ba637874	Planner-time pass over subquery rtable entries detecting lateral JSONB SRFs.
 unclassified-walk	src/agg/plan/cte_read_eval.c	tlist_raising_ok	38c478f0fff41a7b	Planner-time pass over query targetList entries checking raising expressions.
 unclassified-walk	src/agg/plan/cte_read_props.c	sift_cte_series_query_safe	87cfff638a993e23	Planner-time pass over generate_series CTE targetList entries.
+unclassified-walk	src/agg/plan/key_push.c	group_key_of	99c66db3a187ef2f	Planner-time pass over query groupClause entries matching an output key.
+unclassified-walk	src/agg/plan/key_push.c	keys_of	edf674a090b760c8	Planner-time pass over inner join quals finding a key equality for one relation pair.
+unclassified-walk	src/agg/plan/key_push.c	sift_agg_key_push	688582a0ec18d902	Planner-time pass over inner-joined relations pairing key tables with a grouped subquery.
+unclassified-walk	src/agg/plan/key_push.c	sift_agg_key_push	8f9b63cefa802749	Planner-time pass over inner-joined relations finding grouped subqueries.
+unclassified-walk	src/agg/plan/key_push.c	sift_agg_key_push	92a8cc1cf672ff10	Planner-time pass over top-level quals finding IN/EXISTS key sublinks for a window subquery.
+unclassified-walk	src/agg/plan/key_push.c	sublink_keys_of	6360f5bef01f84ea	Planner-time pass over single-column IN sublink targetList entries.
+unclassified-walk	src/agg/plan/key_push.c	sublink_keys_of	736b8835c977f6e2	Planner-time pass over EXISTS sublink WHERE conjuncts splitting tie and filter quals.
+unclassified-walk	src/agg/plan/key_push.c	window_isolates_key	2a7c016d1edfd203	Planner-time pass over one WindowClause partitionClause entries checking key membership.
+unclassified-walk	src/agg/plan/key_push.c	window_isolates_key	f71e3b7481caba4a	Planner-time pass over query windowClause entries verifying partition isolation.
+unclassified-walk	src/agg/plan/key_push.c	window_sub_quiet	3937712b156c80e4	Planner-time pass over query windowClause frame offsets checking volatility.
 unclassified-walk	src/bm25/analyze/ts.c	slot_memo	6704966f4dec8636	One lookup per analyzer setup over resident configuration slots.
 unclassified-walk	src/bm25/estimate.c	sift_estimate_drop_file	a276cfba5285a5f5	One purge per file over resident estimates.
 unclassified-walk	src/col/dictcache.c	dict_evict_all	653db8903c2db7f3	Full eviction consumes each eligible dictionary once.
