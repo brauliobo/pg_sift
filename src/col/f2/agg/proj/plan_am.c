@@ -107,17 +107,17 @@ bool
 sift_agg_proj_am_pick(Relation index, const SiftDerivedBase *base, const SiftProjColumns *cols, SiftProjSpec *spec, double all, double *rest)
 {
 	ProjPickCtx ctx = {.index = index, .base = base, .cols = cols, .spec = spec, .all = all, .rest = rest};
-	ErrorData  *e;
 
-	if (sift_index_quarantined(index) || !sift_derived_proj_spec(index, base, cols, spec, false))
-		return false;
-	e = sift_run_in_subxact(proj_pick_cb, &ctx, CurrentMemoryContext, NULL, 0);
-	if (e != NULL)
+	if (sift_index_quarantined(index))
 	{
-		sift_subxact_warn_free(e, "sift_proj index \"%s\" could not be inspected during planning; skipping candidate",
-							   RelationGetRelationName(index));
+		sift_quarantine_planned(index);
 		return false;
 	}
+	if (!sift_derived_proj_spec(index, base, cols, spec, false))
+		return false;
+	if (!sift_derived_quarantine_guard(index, proj_pick_cb, &ctx, CurrentMemoryContext,
+									   "could not be inspected during planning"))
+		return false;
 	return ctx.match;
 }
 
@@ -148,6 +148,23 @@ projection_bloom(Relation index, const SiftDerivedBase *base, const SiftProjSpec
 	return bloom;
 }
 
+typedef struct ProjSourceCtx
+{
+	Relation	index;
+	const SiftDerivedBase *base;
+	SiftDerivedLedger *ledger;
+	bool		ready;
+} ProjSourceCtx;
+
+static void
+proj_source_cb(void *arg)
+{
+	ProjSourceCtx *ctx = arg;
+	SiftColMetaPageData meta = sift_col_meta_read(ctx->index);
+
+	ctx->ready = meta.nderived_links != 0 && read_source(ctx->index, ctx->base, &meta, ctx->ledger, false);
+}
+
 bool
 sift_agg_proj_am_source(SiftAggProjCtx *ctx, SiftAggProjSource *source)
 {
@@ -155,10 +172,11 @@ sift_agg_proj_am_source(SiftAggProjCtx *ctx, SiftAggProjSource *source)
 	Relation    index = host->derived;
 	Relation    heap = host->heap != NULL ? host->heap : host->rel;
 	SiftDerivedBase base = sift_derived_base_of(heap, index, host->rel, host->store);
-	SiftColMetaPageData meta = sift_col_meta_read(index);
-	SiftDerivedLedger ledger;
+	SiftDerivedLedger ledger = {0};
+	ProjSourceCtx sctx = {.index = index, .base = &base, .ledger = &ledger};
 
-	if (meta.nderived_links == 0 || !read_source(index, &base, &meta, &ledger, false))
+	if (!sift_derived_quarantine_guard(index, proj_source_cb, &sctx, CurrentMemoryContext,
+									   "could not be opened during execution") || !sctx.ready)
 		return false;
 	*source = (SiftAggProjSource) {.rel = index,
 		.parts = {.parts = palloc_array(SiftPartDesc, ledger.n),.links = palloc_array(SiftProjLink, ledger.n)}};
@@ -186,6 +204,8 @@ sift_agg_proj_am_source(SiftAggProjCtx *ctx, SiftAggProjSource *source)
 void
 sift_agg_proj_am_explain(Relation index, ExplainState *es, int used)
 {
+	if (used < 0 && sift_index_quarantined(index))
+		used = 0;
 	if (used < 0)
 	{
 		bool        guarded = sift_horizon_read_guard(index);

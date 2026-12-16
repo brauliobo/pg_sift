@@ -106,7 +106,8 @@ sift_quar_is_sift_index(Relation rel)
 	if (rel->rd_rel->relkind != RELKIND_INDEX)
 		return false;
 	cat = sift_catalog();
-	return rel->rd_rel->relam == cat->am || rel->rd_rel->relam == cat->col_am;
+	return rel->rd_rel->relam == cat->am || rel->rd_rel->relam == cat->col_am ||
+		rel->rd_rel->relam == cat->preagg_am || rel->rd_rel->relam == cat->proj_am;
 }
 
 static bool same_file(const QuarEntry *e, const QuarKey *key) { return e->used && e->file.rel == key->rel && e->file.db == key->db && e->file.spc == key->spc; }

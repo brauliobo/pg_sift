@@ -1,0 +1,37 @@
+-- Automatic quarantine of unreadable optional derived child indexes (sift_preagg, sift_proj)
+-- under sift.on_corruption = quarantine, while preserving strictness under on_corruption = error
+-- and sift.check(), and keeping rc10 recoverable V3 watermarks usable and unquarantined.
+\set ECHO none
+cte_before|t
+cte_prep_before|t
+cte_error_strict|t|t
+check_strict_no_quar|t|t|t
+WARNING:  sift_preagg index "mapped_broken" could not be opened during execution; skipping candidate
+DETAIL:  XX002: sift index "mapped_broken" is corrupted: Block 4 has an invalid Format 2.3 derived validation watermark.
+cte_same_tx_1|t
+cte_same_tx_2|t
+cte_quar_row|mapped_broken|XX002|t|1
+cte_status|burst_col|ready|f
+cte_status|mapped_broken|quarantined|t
+cte_status|mapped_sibling|ready|f
+WARNING:  sift index "mapped_broken" is quarantined; VACUUM skipped it
+HINT:  Queries and maintenance run without it. REINDEX INDEX public.mapped_broken puts it back in service.
+maint_while_quar|t|t|t|t
+cte_recovered|t|t|t
+pa_cold_error_strict|t|t
+WARNING:  sift_preagg index "metrics_pa" could not be inspected during planning; skipping candidate
+DETAIL:  XX002: sift index "metrics_pa" is corrupted: Block 4 has an invalid Format 2.3 derived validation watermark.
+pa_cold_quar_1|t
+pa_cold_quar_2|t
+pa_cold_quar_row|metrics_pa|XX002|1
+pa_reindexed|t|t
+proj_prep_before|t
+proj_error_strict|t|t
+WARNING:  sift_proj index "metrics_proj" could not be opened during execution; skipping candidate
+DETAIL:  XX002: sift index "metrics_proj" is corrupted: Block 4 has an invalid Format 2.3 derived validation watermark.
+proj_quar_1|t
+proj_quar_2|t
+proj_quar_row|metrics_proj|XX002|1
+proj_reindexed|t|t
+rc10_recoverable_ok|t|t|t
+rc10_heals_clean|t|t|t

@@ -4,6 +4,7 @@ TESTING_REGRESS += quarantine/build
 TESTING_REGRESS += quarantine/capacity
 TESTING_REGRESS += quarantine/col
 TESTING_REGRESS += quarantine/damage
+TESTING_REGRESS += quarantine/derived
 TESTING_REGRESS += quarantine/errors
 TESTING_REGRESS += quarantine/hints
 TESTING_REGRESS += quarantine/inject

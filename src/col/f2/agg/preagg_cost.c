@@ -598,7 +598,6 @@ static void
 read_cost_facts(PreaggCostMemo *facts, Relation heap, Relation index, Relation base)
 {
 	ReadCostFactsCtx ctx = {.facts = facts, .heap = heap, .index = index, .base = base};
-	ErrorData  *e;
 
 	facts->ready = false;
 	facts->definition = NULL;
@@ -606,13 +605,9 @@ read_cost_facts(PreaggCostMemo *facts, Relation heap, Relation index, Relation b
 	facts->manifest_lag = 0;
 	facts->has_family_meta = false;
 	memset(&facts->cube_stats, 0, sizeof(facts->cube_stats));
-	if (sift_index_quarantined(index))
-		return;
-	e = sift_run_in_subxact(read_cost_facts_cb, &ctx, CurrentMemoryContext, NULL, 0);
-	if (e != NULL)
+	if (!sift_derived_quarantine_guard(index, read_cost_facts_cb, &ctx, CurrentMemoryContext,
+									   "could not be inspected during planning"))
 	{
-		sift_subxact_warn_free(e, "sift_preagg index \"%s\" could not be inspected during planning; skipping candidate",
-							   RelationGetRelationName(index));
 		facts->ready = false;
 		facts->definition = NULL;
 		facts->base_rows = 0;

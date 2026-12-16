@@ -13,6 +13,7 @@
 #include "core/f2/fsm/release_guard.h"
 #include "core/derived.h"
 #include "core/maint/sched.h"
+#include "core/subxact.h"
 
 #ifdef SIFT_TESTING
 extern uint64 sift_derived_request_keys;
@@ -465,6 +466,8 @@ extern SiftDerivedSourcePart sift_derived_source_part(Relation base, const struc
 extern bool sift_derived_track_col_delta(Relation index, const SiftDerivedOps *ops,
 										 const SiftDerivedLinkHeader *header);
 extern bool sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base, bool populate, const IndexInfo *info, SiftMaintStep *step);
+extern bool sift_derived_quarantine_guard(Relation index, SiftSubxactFn fn, void *arg,
+										  MemoryContext run_cx, const char *what);
 
 static inline void
 sift_derived_apply_lookup_cert(const SiftDerivedLedger *ledger, const SiftDerivedRecord *record,

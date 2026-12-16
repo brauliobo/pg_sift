@@ -121,6 +121,27 @@ fold_ledger(Relation heap, Relation index, const SiftDerivedBase *base, AttrNumb
 	return true;
 }
 
+typedef struct QuantileFoldCtx
+{
+	Relation	heap;
+	Relation	index;
+	const SiftDerivedBase *binding;
+	AttrNumber	att;
+	Snapshot	snap;
+	SiftKll	   *sketch;
+	bool		ok;
+} QuantileFoldCtx;
+
+static void
+quantile_fold_cb(void *arg)
+{
+	QuantileFoldCtx *ctx = arg;
+	bool		guarded = sift_horizon_read_guard(ctx->index);
+
+	ctx->ok = fold_ledger(ctx->heap, ctx->index, ctx->binding, ctx->att, ctx->snap, ctx->sketch);
+	sift_horizon_read_unguard(ctx->index, guarded);
+}
+
 bool
 sift_preagg_index_kll(Relation heap, Oid indexoid, AttrNumber att, Snapshot snap, SiftKll *sketch)
 {
@@ -145,12 +166,21 @@ sift_preagg_index_kll(Relation heap, Oid indexoid, AttrNumber att, Snapshot snap
 			sift_derived_kind(index->rd_rel->relam) == SIFT_AM_PREAGG && RelationGetIndexPredicate(index) == NIL)
 		{
 			SiftDerivedBase binding = sift_derived_bound(heap, index, base);
-			bool        guarded = sift_horizon_read_guard(index);
 
-			ok = binding.rel != NULL && fold_ledger(heap, index, &binding, att, snap, sketch);
-			if (ok)
-				pgstat_count_index_scan(index);
-			sift_horizon_read_unguard(index, guarded);
+			if (binding.rel != NULL)
+			{
+				QuantileFoldCtx qctx = {
+					.heap = heap, .index = index, .binding = &binding,
+					.att = att, .snap = snap, .sketch = sketch, .ok = false
+				};
+
+				if (sift_derived_quarantine_guard(index, quantile_fold_cb, &qctx, CurrentMemoryContext,
+												  "could not be read for quantile") && qctx.ok)
+				{
+					ok = true;
+					pgstat_count_index_scan(index);
+				}
+			}
 		}
 		index_close(index, AccessShareLock);
 	}

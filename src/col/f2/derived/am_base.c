@@ -4,6 +4,7 @@
 #include "core/bounds.h"
 
 #include "access/genam.h"
+#include "access/parallel.h"
 #include "access/relation.h"
 #include "access/table.h"
 #include "utils/hsearch.h"
@@ -348,11 +349,12 @@ static IndexBulkDeleteResult *
 amvacuumcleanup(IndexVacuumInfo *info, IndexBulkDeleteResult *stats)
 {
 	Relation    index = info->index;
-	SiftColMetaPageData meta;
+	bool        skipped;
 
 	if (info->analyze_only)
 		return stats;
-	if (!sift_index_quarantined(index) && sift_derived_refresh_mode(index) != SIFT_DERIVED_MANUAL)
+	skipped = sift_quarantine_skips(index, SIFT_SKIP_VACUUM);
+	if (!skipped && sift_derived_refresh_mode(index) != SIFT_DERIVED_MANUAL)
 	{
 		DerivedVacuumCheckCtx ctx = {.heap = info->heaprel, .index = index, .needed = false};
 		ErrorData  *e = sift_run_in_subxact(derived_vacuum_check_cb, &ctx, NULL, NULL, 0);
@@ -361,7 +363,7 @@ amvacuumcleanup(IndexVacuumInfo *info, IndexBulkDeleteResult *stats)
 		{
 			sift_subxact_warn_free(e, "derived index \"%s\" could not be checked during vacuum cleanup",
 								   RelationGetRelationName(index));
-			if (sift_derived_refresh_mode(index) == SIFT_DERIVED_ASYNC && sift_maint_here_available())
+			if (!sift_index_quarantined(index) && sift_derived_refresh_mode(index) == SIFT_DERIVED_ASYNC && sift_maint_here_available())
 				sift_derived_request(index);
 		}
 		else if (ctx.needed)
@@ -374,9 +376,9 @@ amvacuumcleanup(IndexVacuumInfo *info, IndexBulkDeleteResult *stats)
 	}
 	if (stats == NULL)
 		stats = palloc0(sizeof(*stats));
-	meta = sift_col_meta_read(index);
 	stats->num_pages = RelationGetNumberOfBlocks(index);
-	stats->num_index_tuples = meta.total_rows;
+	if (!skipped && !sift_index_quarantined(index))
+		stats->num_index_tuples = sift_col_meta_read(index).total_rows;
 	stats->estimated_count = true;
 	return stats;
 }
@@ -691,4 +693,37 @@ sift_derived_flush_requests(void)
 		relation_close(base, AccessShareLock);
 	}
 	PopActiveSnapshot();
+}
+
+bool
+sift_derived_quarantine_guard(Relation index, SiftSubxactFn fn, void *arg,
+							  MemoryContext run_cx, const char *what)
+{
+	ErrorData  *e;
+
+	if (sift_index_quarantined(index))
+	{
+		sift_quarantine_planned(index);
+		return false;
+	}
+	if (sift_on_corruption != SIFT_ON_CORRUPTION_QUARANTINE || IsParallelWorker())
+	{
+		MemoryContext old = run_cx != NULL ? MemoryContextSwitchTo(run_cx) : NULL;
+
+		fn(arg);
+		if (old != NULL)
+			MemoryContextSwitchTo(old);
+		return true;
+	}
+	e = sift_run_in_subxact(fn, arg, run_cx, CurrentMemoryContext, 0);
+	if (e != NULL)
+	{
+		const char *kind = sift_derived_kind(index->rd_rel->relam) == SIFT_AM_PROJ ? "sift_proj index" : "sift_preagg index";
+
+		if (!sift_damage_caught(e) || !sift_index_known_out(index))
+			sift_subxact_rethrow(e);
+		sift_subxact_warn_free(e, "%s \"%s\" %s; skipping candidate", kind, RelationGetRelationName(index), what);
+		return false;
+	}
+	return true;
 }

@@ -30,6 +30,7 @@
 #include "col/f2/scope/scope.h"
 #include "core/catalog.h"
 #include "core/check.h"
+#include "core/errctx.h"
 #include "core/f2/inspect.h"
 #include "core/horizon.h"
 #include "core/inspect.h"
@@ -680,6 +681,7 @@ check_blocks(void *arg)
 void
 sift_derived_check(SiftCheck *ck, Oid indexoid)
 {
+	SiftErrCtx	err;
 	Relation    heap = table_open(IndexGetRelation(indexoid, false), AccessShareLock);
 	Relation    index;
 	DerivedCheckCtx ctx;
@@ -689,9 +691,11 @@ sift_derived_check(SiftCheck *ck, Oid indexoid)
 	index = index_open(indexoid, AccessShareLock);
 	sift_inspect_require_ready(index);
 	ctx = (DerivedCheckCtx) {heap, index};
+	sift_errctx_push_diagnostic(&err, indexoid);
 	if (sift_check_step(ck, SIFT_CHECK_WHOLE, check_fsm, index) &&
 		sift_check_step(ck, SIFT_CHECK_WHOLE, check_storage, &ctx))
 		(void) sift_check_step(ck, SIFT_CHECK_WHOLE, check_blocks, index);
+	sift_errctx_pop(&err);
 	index_close(index, AccessShareLock);
 	table_close(heap, AccessShareLock);
 }

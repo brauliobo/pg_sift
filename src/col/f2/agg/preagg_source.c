@@ -26,6 +26,7 @@
 #include "col/f2/agg/proj/host.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
+#include "core/quarantine/quarantine.h"
 #include "col/f2/proj/overlay.h"
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/f2.h"
@@ -121,8 +122,11 @@ sift_preagg_stored_open(SiftPreaggStored *stored, Relation heap, Relation base, 
 	if (derived == NULL)
 		return false;
 	if (!derived->rd_index->indisvalid || sift_derived_kind(derived->rd_rel->relam) != SIFT_AM_PREAGG ||
+		sift_index_quarantined(derived) ||
 		!predicate_implied_by(RelationGetIndexPredicate(derived), (List *) fact_quals, false))
 	{
+		if (sift_index_quarantined(derived))
+			sift_quarantine_planned(derived);
 		index_close(derived, AccessShareLock);
 		return false;
 	}
@@ -162,13 +166,41 @@ sift_preagg_stored_open(SiftPreaggStored *stored, Relation heap, Relation base, 
 	return true;
 }
 
+static void
+ensure_ledger_cb(void *arg)
+{
+	SiftPreaggStored *stored = arg;
+	SiftDerivedLinkHeader identity = sift_derived_identity(&stored->binding, stored->index);
+	bool        guarded = sift_horizon_read_guard(stored->index);
+	SiftColMetaPageData meta = sift_col_meta_read(stored->index);
+
+	if (stored->granularity != SIFT_PREAGG_GLOBAL && sift_derived_meta_has_dir(&meta))
+		stored->cursor = sift_derived_cursor_open(stored->index, &meta, &stored->ledger);
+	else
+		sift_derived_ledger_read(stored->index, &meta, &stored->ledger, false);
+	if (stored->ledger.header.derived_state != SIFT_DERIVED_READY || !sift_derived_same_base(&identity, &stored->ledger.header))
+	{
+		if (stored->cursor)
+			pfree(stored->cursor);
+		stored->cursor = NULL;
+		sift_horizon_read_unguard(stored->index, guarded);
+		stored->rejected = true;
+		return;
+	}
+	stored->derived_bytes = stored->ledger.header.total_derived_bytes;
+	stored->guarded = guarded;
+	if (stored->granularity == SIFT_PREAGG_GRANULE)
+		stored->dv_cx = sift_mem_allocset_create(stored->open_cx, "sift packed preagg delete vector");
+	stored->cd_cx = sift_mem_allocset_create(stored->open_cx, "sift preagg cd stamps");
+	stored->ledger_ready = true;
+	SIFT_PREAGG_RSTAT(stored_opens);
+}
+
 bool
 sift_preagg_stored_ensure_ledger(SiftPreaggStored *stored)
 {
-	SiftDerivedLinkHeader identity;
-	SiftColMetaPageData meta;
-	bool        guarded;
 	MemoryContext old;
+	SiftDerivedBase full;
 
 	if (stored == NULL || stored->index == NULL || stored->rejected)
 		return false;
@@ -181,43 +213,23 @@ sift_preagg_stored_ensure_ledger(SiftPreaggStored *stored)
 		return false;
 	}
 	old = MemoryContextSwitchTo(stored->open_cx);
+	full = sift_derived_bound(stored->heap, stored->index, stored->binding.rel);
+	MemoryContextSwitchTo(old);
+	if (full.rel == NULL)
 	{
-		SiftDerivedBase full = sift_derived_bound(stored->heap, stored->index, stored->binding.rel);
-
-		if (full.rel == NULL)
-		{
-			stored->rejected = true;
-			MemoryContextSwitchTo(old);
-			return false;
-		}
-		stored->binding = full;
-	}
-	identity = sift_derived_identity(&stored->binding, stored->index);
-	guarded = sift_horizon_read_guard(stored->index);
-	meta = sift_col_meta_read(stored->index);
-	if (stored->granularity != SIFT_PREAGG_GLOBAL && sift_derived_meta_has_dir(&meta))
-		stored->cursor = sift_derived_cursor_open(stored->index, &meta, &stored->ledger);
-	else
-		sift_derived_ledger_read(stored->index, &meta, &stored->ledger, false);
-	if (stored->ledger.header.derived_state != SIFT_DERIVED_READY || !sift_derived_same_base(&identity, &stored->ledger.header))
-	{
-		if (stored->cursor)
-			pfree(stored->cursor);
-		stored->cursor = NULL;
-		sift_horizon_read_unguard(stored->index, guarded);
 		stored->rejected = true;
-		MemoryContextSwitchTo(old);
 		return false;
 	}
-	stored->derived_bytes = stored->ledger.header.total_derived_bytes;
-	stored->guarded = guarded;
-	if (stored->granularity == SIFT_PREAGG_GRANULE)
-		stored->dv_cx = sift_mem_allocset_create(stored->open_cx, "sift packed preagg delete vector");
-	stored->cd_cx = sift_mem_allocset_create(stored->open_cx, "sift preagg cd stamps");
-	stored->ledger_ready = true;
-	SIFT_PREAGG_RSTAT(stored_opens);
-	MemoryContextSwitchTo(old);
-	return true;
+	stored->binding = full;
+	if (!sift_derived_quarantine_guard(stored->index, ensure_ledger_cb, stored, stored->open_cx,
+									   "could not be opened during execution"))
+	{
+		stored->cursor = NULL;
+		stored->guarded = false;
+		stored->rejected = true;
+		return false;
+	}
+	return stored->ledger_ready;
 }
 
 typedef struct StoredRankEntry

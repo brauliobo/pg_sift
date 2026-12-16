@@ -5,7 +5,7 @@
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 17
+plan 18
 
 node_init n 2 "shared_preload_libraries = 'pg_sift'
 autovacuum = off
@@ -95,7 +95,7 @@ check "server log attributes retention-floor warning to broken child with XX002"
 
 # 3. Healthy sibling made actual progress and has zero failures.
 out=$(sql n "SELECT s.state = 'ready', w.failures = 0, w.error_code IS NULL,
-		(SELECT sum(metric) FROM telemetry_events) = $expected_sum
+		(SELECT count(*) FROM sift.check('telemetry_pa_healthy')) = 0
 	FROM sift.status('telemetry_pa_healthy') s, sift.worker_state('telemetry_pa_healthy') w")
 check "healthy sibling refreshes cleanly with zero failures" test "$out" == "t|t|t|t"
 
@@ -130,14 +130,12 @@ out=$(sql n "SELECT error_code = 'XX002', last_error = \$err\$${first_err}\$err\
 	FROM sift.worker_state('telemetry_pa_broken')")
 check "per-job SQLSTATE and first DETAIL retained across unrelated vacuum and defer" test "$out" == "t|t"
 
-# 6. Cold planner cached_derived_header: fresh session with broken candidate + healthy sibling/base succeeds with WARNING and exact results.
-plan_out=$(PGOPTIONS="-c client_min_messages=warning -c enable_seqscan=off" \
+# 6. Cold planner cached_derived_header: under on_corruption=error it stays strict (raises XX002).
+err_out=$(PGOPTIONS="-c client_min_messages=warning -c enable_seqscan=off" \
 	psql -X -At -h "$(dir n)/sock" -p "$(port n)" -U postgres -d postgres \
-	-c "SELECT sum(s) FROM (SELECT region, sum(metric) AS s FROM telemetry_events GROUP BY region) q" 2>&1)
-check "cold planner skips broken candidate without XX002 crash and returns exact aggregate" \
-	grep -qx "$expected_sum" <<<"$plan_out"
-check "cold planner emits explicit corruption WARNING naming broken candidate" \
-	grep -q 'sift_preagg index "telemetry_pa_broken" could not be inspected during planning; skipping candidate' <<<"$plan_out"
+	-c "SELECT sum(s) FROM (SELECT region, sum(metric) AS s FROM telemetry_events GROUP BY region) q" 2>&1 || true)
+check "cold planner stays strict (XX002) under on_corruption=error" \
+	grep -q 'is corrupted' <<<"$err_out"
 
 # 7. Restart / rescan: broken manual first child + broken async child must NOT block healthy later sibling.
 sql n "SET sift.async_maintenance = off" \
@@ -162,6 +160,16 @@ check "manual-mode broken child does not throw XX002 during derived_wants_restar
 # Async-mode broken child warning was isolated in rescan (did not abort rescan for healthy sibling).
 async_rescan_warn=$(node_log n | tail -n "+$((log_mark + 1))" | grep -c 'rescan skipped "telemetry_pa_broken"' || true)
 check "async-mode broken child is isolated during rescan with explicit warning" test "$async_rescan_warn" -ge 1
+
+# 7b. Cold planner cached_derived_header under on_corruption=quarantine: skips broken candidate with WARNING, returns exact results, and quarantines it.
+expected_sum2=$(sql n "SET enable_seqscan = on; SET sift.enable_agg = off; SELECT sum(metric) FROM telemetry_events" | tail -n 1)
+plan_out=$(PGOPTIONS="-c client_min_messages=warning -c enable_seqscan=off -c sift.on_corruption=quarantine" \
+	psql -X -At -h "$(dir n)/sock" -p "$(port n)" -U postgres -d postgres \
+	-c "SELECT sum(s) FROM (SELECT region, sum(metric) AS s FROM telemetry_events GROUP BY region) q" 2>&1)
+check "cold planner under on_corruption=quarantine skips broken candidate and returns exact aggregate" \
+	grep -qx "$expected_sum2" <<<"$plan_out"
+check "cold planner under on_corruption=quarantine emits explicit corruption WARNING naming broken candidate" \
+	grep -q 'sift_preagg index "telemetry_pa_broken" could not be inspected during planning; skipping candidate' <<<"$plan_out"
 
 # 8. Recovery clears error state cleanly.
 sql n "REINDEX INDEX telemetry_pa_broken" "SELECT * FROM sift.maintain('telemetry_pa_broken')" >/dev/null \
