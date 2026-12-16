@@ -6,5 +6,6 @@
 
 extern double sift_agg_price_preagg(PlannerInfo *root, RelOptInfo *rel, Oid base, SiftAggSpec *spec,
 									 double groups, double input_rows, Path *path);
+extern bool sift_agg_preagg_has_elem_distinct(RelOptInfo *rel);
 
 #endif

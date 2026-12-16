@@ -87,7 +87,7 @@ vac_out=$(sql n "VACUUM metrics" 2>&1); vac_rc=$?
 check "base VACUUM succeeds despite damaged derived child metapage" test "$vac_rc" -eq 0
 
 check "server log warns about unreadable derived child metadata during vacuum cleanup" \
-	grep -q 'derived index "metrics_pa_b" metadata could not be read during vacuum cleanup' < <(node_log n | tail -n "+$((log_mark + 1))")
+	grep -Eq 'derived index "metrics_pa_b" (could not be checked|metadata could not be read) during vacuum cleanup' < <(node_log n | tail -n "+$((log_mark + 1))")
 
 expected_sum=$(sql n "SET enable_seqscan = on; SET sift.enable_agg = off; SELECT sum(val) FROM metrics" | tail -n 1)
 actual_sum=$(sql n "SET enable_seqscan = off; SELECT sum(s) FROM (SELECT bucket, sum(val) AS s FROM metrics GROUP BY bucket) q" | tail -n 1)

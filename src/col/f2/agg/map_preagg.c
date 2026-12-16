@@ -841,10 +841,8 @@ map_try_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char **miss_r
 										sift_preagg_stored_slot(pb->record, o->g), &rspec, &gran);
 		if (budget_exceeded)
 		{
-			*miss_reason = "cube_cost_exceeds_raw";
-			*miss_fixable = false;
 			MemoryContextSwitchTo(old);
-			return false;
+			return map_set_miss(miss_reason, miss_fixable, "cube_cost_exceeds_raw", false);
 		}
 	}
 	else
@@ -885,9 +883,7 @@ map_try_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char **miss_r
 
 		for (uint32 c = 0; c < gran.ncells; c++)
 			total_elems += sift_pag_group(cd, gran.cells, c)->row_count;
-		if (!sift_preagg_elem_cube_beats_raw(cd, gran.ncells, total_elems,
-											 o->gd != NULL ? o->gd->nrows : o->desc->nrows,
-											 pb->has_dist, false))
+		if (!sift_preagg_elem_cube_beats_raw(cd, gran.ncells, total_elems, o->gd != NULL ? o->gd->nrows : o->desc->nrows, pb->has_dist, false))
 		{
 			*miss_reason = "cube_cost_exceeds_raw";
 			*miss_fixable = false;
@@ -896,21 +892,14 @@ map_try_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char **miss_r
 	}
 	if (!done && gran.ncells > 0)
 	{
-		if (!sift_agg_preagg_elem_verify_cells(o, m->u->ps.pred, m->u->ps.npred, cd, pb->dict, &gran,
-											   &pb->pbind, &pb->eb, m->psets, pb->key_dim, pb->is_per_fact,
-											   m->use_vq_cells,
+		if (!sift_agg_preagg_elem_verify_cells(o, m->u->ps.pred, m->u->ps.npred, cd, pb->dict, &gran, &pb->pbind, &pb->eb,
+											   m->psets, pb->key_dim, pb->is_per_fact, m->use_vq_cells,
 											   m->month_key_idx >= 0 && !m->has_const_month) ||
 			!sift_agg_map_dim_verify_shift(m, o, cd, &gran, nmatch, cell_passes))
-		{
-			*miss_reason = "pred_not_in_cube";
-			*miss_fixable = true;
-		}
+			(void) map_set_miss(miss_reason, miss_fixable, "pred_not_in_cube", true);
 		else if (m->has_count_rows && m->dim_ctx.kdim >= 0 &&
 				 !sift_agg_map_dim_kmap_gran_injective(m, o, cd, &gran, nmatch, &kmap_ops))
-		{
-			*miss_reason = "kmap_collision";
-			*miss_fixable = false;
-		}
+			(void) map_set_miss(miss_reason, miss_fixable, "kmap_collision", false);
 		else
 		{
 			MapCellPlan plan;

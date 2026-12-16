@@ -885,7 +885,7 @@ agg/plan/placeholder.c	loop	contents_mutator elem_left_join fact_present kept_di
 agg/plan/plan.c	allocate	add_scan_var compile_sets
 agg/plan/plan.c	allocate*2	compile_keys spec_room
 agg/plan/plan.c	loop	compile_agg group_agg_paths sift_agg_plan_path sift_agg_scan_paths sift_agg_upper_paths uncollated
-agg/plan/plan.c	loop*2	distinct_counts_rows var_is_map_key
+agg/plan/plan.c	loop*2	distinct_counts_rows mapped_distinct_cells var_is_map_key
 agg/plan/prednorm.c	allocate loop	like_run
 agg/plan/prednorm.c	loop	op_implied
 agg/plan/qual.c	loop	outer_value present_leaf qual_stage_range unsafe_initplan_walker
@@ -4199,7 +4199,7 @@ col/f2/derived/dirty_plan.c	loop	check_part_lineage ledger_part_bytes mark_range
 col/f2/derived/dirty_plan.c	loop*2	sift_derived_split_bisect
 col/f2/derived/eval.c	loop	row_datum sift_derived_predicate_pass
 col/f2/derived/explain.h	loop	sift_derived_explain
-col/f2/derived/inspect.c		derived_dirty_summary derived_status_read_cb sift_derived_status
+col/f2/derived/inspect.c		derived_dirty_summary sift_derived_status
 col/f2/derived/inspect.c	allocate loop	read_base_parts
 col/f2/derived/inspect.c	loop	collect_base_parts sift_derived_inspect_parts sift_derived_ledger_gens
 col/f2/derived/inspect.c	loop*5	check_storage
@@ -5854,13 +5854,14 @@ core/extent.c	allocate*2	sift_ext_append sift_ext_vec_add
 core/extlock.c	loop*2	sift_extend_zeroed_locked_to
 core/f1/dirchain/dirchain.c	allocate loop	dir_groups ref_bounds sift_dirchain_parts
 core/f1/dirchain/dirchain.c	allocate loop*2	check_lineages
+core/f1/dirchain/dirchain.c	allocate loop*5	chain_pages_needed
 core/f1/dirchain/dirchain.c	allocate loop*7	plan_keep
 core/f1/dirchain/dirchain.c	allocate*2	chain_add_block
 core/f1/dirchain/dirchain.c	allocate*2 loop*2	ref_places_build
 core/f1/dirchain/dirchain.c	allocate*2 loop*3	put_top
 core/f1/dirchain/dirchain.c	allocate*4	sift_dirchain_load
 core/f1/dirchain/dirchain.c	allocate*5 loop*4	chain_read
-core/f1/dirchain/dirchain.c	allocate*5 loop*5	sift_dirchain_write
+core/f1/dirchain/dirchain.c	allocate*5 loop*6	sift_dirchain_write
 core/f1/dirchain/dirchain.c	loop	bound_is_zero flush_pending fresh_groups group_at open_entries put_leaf put_refs ref_at refs_sum zero_bounds
 core/f1/dirchain/dirchain.c	loop*2	put_interiors put_leaves
 core/f1/dirchain/memo.c	allocate	sift_dirchain_memo_keep
@@ -5871,7 +5872,7 @@ core/f1/dirpart.c	loop*2	sift_dir_part_inherit sift_dirpart_open
 core/f1/freelist/alloc.c	allocate loop	write_free_pages
 core/f1/freelist/alloc.c	allocate loop*2 write	rewrite_chain
 core/f1/freelist/alloc.c	allocate*2 loop*3	prepare_free
-core/f1/freelist/alloc.c	loop	coalesce collect_chain drop_empty free_own_pages init_new_pages pick_free write_chain
+core/f1/freelist/alloc.c	loop	coalesce collect_chain count_free_below drop_empty free_own_pages init_new_pages pick_free write_chain
 core/f1/freelist/alloc.c	write	take_free
 core/f1/freelist/alloc.c	write*2	extend
 core/f1/freelist/freelist.c	allocate*2 loop	collect_profile

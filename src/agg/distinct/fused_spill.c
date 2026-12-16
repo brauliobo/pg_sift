@@ -126,12 +126,17 @@ sift_fused_spill_create(MemoryContext cx, uint64 budget,
 static void
 fs_ensure_scratch(SiftFusedSpill *fs, Size need)
 {
+	Size		cap;
+	uint8	   *buf;
+
 	if (need <= fs->scratch_cap)
 		return;
+	cap = Max(need, 256);
+	buf = MemoryContextAlloc(fs->cx, cap);
 	if (fs->scratch != NULL)
 		pfree(fs->scratch);
-	fs->scratch_cap = Max(need, 256);
-	fs->scratch = MemoryContextAlloc(fs->cx, fs->scratch_cap);
+	fs->scratch = buf;
+	fs->scratch_cap = cap;
 }
 
 void
@@ -254,7 +259,12 @@ fs_sort_run_add(const SiftFusedSpill *fs, FsSortRun *run, const uint8 *gkey, uin
 			return;
 		}
 	if (run->n == run->cap)
-		run->groups = repalloc(run->groups, (run->cap *= 2) * sizeof(FsSortGroup));
+	{
+		const uint32 cap = run->cap * 2;
+
+		run->groups = repalloc(run->groups, cap * sizeof(FsSortGroup));
+		run->cap = cap;
+	}
 	run->groups[run->n++] = (FsSortGroup) {
 		.gkey = gkey_len > 0 ? memcpy(MemoryContextAlloc(run->cx, gkey_len), gkey, gkey_len) : NULL,
 		.gkey_len = gkey_len,
