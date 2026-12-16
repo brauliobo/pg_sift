@@ -73,6 +73,7 @@ typedef struct SiftAggXDim
 	double		span;			/* the planner's: the values the statistics say the one integer key of a dimension of unique keys spans, which the table of its dense form is as wide as (0: none) */
 	bool		sparse;			/* the statistics say the keys spread past what the dense form holds: its table starts in the hash form (agg/star/dense.h) */
 	Index		pvarno[SIFT_STAR_MAX_PAY];	/* as kvarno, of each payload column */
+	int			pres[SIFT_STAR_MAX_PAY];	/* a payload expression hoisted onto the dimension plan: its 1-based resno (0: plain column pcol/pvarno) */
 } SiftAggXDim;
 
 /* The function of the lateral relation: unnest of an array column, or jsonb_to_recordset, jsonb_array_elements_text, jsonb_array_elements of objects read by their members (SAGG_E_MEMBERS), jsonb_each or

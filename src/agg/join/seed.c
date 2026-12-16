@@ -16,8 +16,11 @@
 #include "catalog/pg_operator_d.h"
 #include "catalog/pg_type_d.h"
 #include "parser/parsetree.h"
+#include "utils/builtins.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
+#include "utils/rangetypes.h"
+#include "utils/typcache.h"
 
 #include "agg/agg.h"
 #include "agg/plan/ast.h"
@@ -133,6 +136,194 @@ seed_key_expr(AggPlan *p, const SiftAggJoinShape *sh, int dim, const Node *probe
 	return true;
 }
 
+typedef struct ValuesSubstCtx
+{
+	Index		rti;
+	const List *row;
+	bool		ok;
+} ValuesSubstCtx;
+
+static const Const *
+values_cell_const(const List *row, int att)
+{
+	const Node *cell;
+
+	if (att < 1 || att > list_length(row))
+		return NULL;
+	cell = list_nth(row, att - 1);
+	while (IsA(cell, RelabelType))
+		cell = (const Node *) ((const RelabelType *) cell)->arg;
+	return IsA(cell, Const) ? (const Const *) cell : NULL;
+}
+
+static Node *
+subst_values_vars(Node *n, ValuesSubstCtx *c)
+{
+	if (n == NULL || !c->ok)
+		return NULL;
+	if (IsA(n, Var))
+	{
+		const Var  *v = (const Var *) n;
+		const Const *cell;
+
+		if (v->varlevelsup != 0 || v->varno != c->rti ||
+			(cell = values_cell_const(c->row, v->varattno)) == NULL)
+		{
+			c->ok = false;
+			return NULL;
+		}
+		return (Node *) copyObject(unconstify(Const *, cell));
+	}
+	return expression_tree_mutator(n, subst_values_vars, c);
+}
+
+static int
+cmp_range_lower(const void *a, const void *b, void *arg)
+{
+	TypeCacheEntry *tc = (TypeCacheEntry *) arg;
+	RangeBound	la,
+				ua,
+				lb,
+				ub;
+	bool		ea,
+				eb;
+
+	range_deserialize(tc, *(RangeType *const *) a, &la, &ua, &ea);
+	range_deserialize(tc, *(RangeType *const *) b, &lb, &ub, &eb);
+	return range_cmp_bounds(tc, &la, &lb);
+}
+
+/* Singleton RTE_VALUES for jd with at most max_rows rows, or NULL. */
+static const RangeTblEntry *
+values_rte_of(PlannerInfo *root, const SiftAggJoinDim *jd, int max_rows, Index *rti_out, int *nrows_out)
+{
+	const RangeTblEntry *rte;
+	Index		rti;
+	int			nrows;
+
+	if (jd->lateral || jd->nkeys != 1 || bms_membership(jd->rels) != BMS_SINGLETON)
+		return NULL;
+	rti = bms_singleton_member(jd->rels);
+	rte = planner_rt_fetch(rti, root);
+	if (rte->rtekind != RTE_VALUES)
+		return NULL;
+	nrows = list_length(rte->values_lists);
+	if (nrows > max_rows)
+		return NULL;
+	*rti_out = rti;
+	*nrows_out = nrows;
+	return rte;
+}
+
+/* True when a VALUES period join has constant pairwise-disjoint ranges (at most one match per fact row). */
+static bool
+values_period_disjoint(PlannerInfo *root, const SiftAggJoinDim *jd)
+{
+	const RangeTblEntry *rte;
+	Index		rti;
+	int			nrows,
+				nr = 0;
+	TypeCacheEntry *tc;
+	RangeType  *ranges[256];
+	bool		ok = true;
+
+	if ((jd->mode != SAGG_J_RANGE_SMALL && jd->mode != SAGG_J_RANGE_LEFT) ||
+		(rte = values_rte_of(root, jd, (int) lengthof(ranges), &rti, &nrows)) == NULL)
+		return false;
+	if (nrows <= 1)
+		return true;
+	tc = lookup_type_cache(jd->key[0]->vartype, TYPECACHE_RANGE_INFO);
+	if (tc->rngelemtype == NULL)
+		return false;
+	if (jd->kexpr[0] != NULL &&
+		(contain_volatile_functions((Node *) jd->kexpr[0]) || !sift_agg_pgexpr_plan_ok(NULL, (const Expr *) jd->kexpr[0])))
+		return false;
+	foreach_ptr(List, row, rte->values_lists)
+	{
+		const Const *c;
+		RangeType  *r;
+
+		if (jd->kexpr[0] == NULL)
+			c = values_cell_const(row, jd->key[0]->varattno);
+		else
+		{
+			ValuesSubstCtx sc = {.rti = rti,.row = row,.ok = true};
+			Node	   *sub = subst_values_vars(copyObject(unconstify(Node *, jd->kexpr[0])), &sc);
+			Node	   *ev = sc.ok ? eval_const_expressions(root, sub) : NULL;
+
+			while (ev != NULL && IsA(ev, RelabelType))
+				ev = (Node *) ((const RelabelType *) ev)->arg;
+			c = ev != NULL && IsA(ev, Const) ? (const Const *) ev : NULL;
+		}
+		if (c == NULL)
+		{
+			ok = false;
+			break;
+		}
+		if (c->constisnull)
+			continue;
+		r = DatumGetRangeTypeP(c->constvalue);
+		if (!RangeIsEmpty(r))
+		{
+			if (nr >= (int) lengthof(ranges))
+			{
+				ok = false;
+				break;
+			}
+			ranges[nr++] = r;
+		}
+	}
+	if (ok && nr > 1)
+	{
+		qsort_arg(ranges, nr, sizeof(RangeType *), cmp_range_lower, tc);
+		for (int i = 0; i + 1 < nr && ok; i++)
+			if (range_overlaps_internal(tc, ranges[i], ranges[i + 1]))
+				ok = false;
+	}
+	return ok;
+}
+
+/* True when a VALUES equi-join has constant pairwise-distinct keys (e.g. union_collapse all_eq). */
+static bool
+values_equi_unique(PlannerInfo *root, const SiftAggJoinDim *jd)
+{
+	const RangeTblEntry *rte;
+	Index		rti;
+	int			nrows,
+				att,
+				n = 0;
+	Oid			eq_fn;
+	Datum		vals[64];
+
+	if ((jd->mode != SAGG_J_INNER_EQUI && jd->mode != SAGG_J_LEFT_EQUI) ||
+		jd->kexpr[0] != NULL || jd->null_safe[0] ||
+		!OidIsValid(jd->kopno[0]) || !agg_coll_det(jd->kcoll[0]) ||
+		(rte = values_rte_of(root, jd, (int) lengthof(vals), &rti, &nrows)) == NULL)
+		return false;
+	if (nrows <= 1)
+		return true;
+	att = jd->key[0]->varattno;
+	eq_fn = get_opcode(jd->kopno[0]);
+	if (!OidIsValid(eq_fn))
+		return false;
+	foreach_ptr(List, row, rte->values_lists)
+	{
+		const Const *c = values_cell_const(row, att);
+
+		if (c == NULL)
+			return false;
+		if (c->constisnull)
+			continue;
+		for (int i = 0; i < n; i++)
+			if (DatumGetBool(OidFunctionCall2Coll(eq_fn, jd->kcoll[0], vals[i], c->constvalue)))
+				return false;
+		if (n >= (int) lengthof(vals))
+			return false;
+		vals[n++] = c->constvalue;
+	}
+	return true;
+}
+
 bool
 sift_agg_join_seed_dims(AggPlan *p, const SiftAggJoinShape *sh, GroupPathExtraData *extra, bool allow_tests)
 {
@@ -179,10 +370,12 @@ sift_agg_join_seed_dims(AggPlan *p, const SiftAggJoinShape *sh, GroupPathExtraDa
 		const SiftAggJoinDim *jd = &sh->dim[d];
 		SiftAggXDim *xd = &x->dim[d];
 		const bool	dim_at_most_one = sift_star_filters(jd->mode) ||
+			values_period_disjoint(p->root, jd) ||
 			((jd->mode == SAGG_J_INNER_EQUI || jd->mode == SAGG_J_LEFT_EQUI) &&
 			 (jd->lateral ? !jd->ranked :
-			  jd->key_relid != 0 && bms_membership(jd->rels) == BMS_SINGLETON &&
-			  sift_agg_join_unique_on_keys(p->root, jd)));
+			  (jd->key_relid != 0 && bms_membership(jd->rels) == BMS_SINGLETON &&
+			   sift_agg_join_unique_on_keys(p->root, jd)) ||
+			  values_equi_unique(p->root, jd)));
 
 		xd->mode = jd->mode;
 		xd->first_row = jd->lateral && !jd->probed;

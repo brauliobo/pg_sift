@@ -67,6 +67,7 @@ typedef struct AggPlan
 	struct SiftAggExt *xseed;	/* the dimensions or the unnest the join of the statement makes of its relations (agg/ext.h); NULL for a scan of the fact relation alone */
 	Node	   *pair_src[SIFT_AGG_RESID_COLS];	/* the Var or the expression of the fact table each column xseed->rcol[i] of the pairs is (agg/join/pairs.h) */
 	List	   *dim_rels;		/* the RelOptInfo of each dimension, in the order of xseed->dim */
+	Expr	   *dim_pexpr[SIFT_STAR_MAX_DIMS][SIFT_STAR_MAX_PAY];	/* hoisted dimension-only payload expressions per dim */
 	List	   *gen_vars;		/* the columns the generic aggregates read, from any relation of the statement: the position + 1 of a column is the attribute their expressions read it as (agg/gen/gen.h) */
 	RelOptInfo *elem_rel;		/* the relation of the unnest */
 	int			elem_ord_attno;	/* 1-based varattno of WITH ORDINALITY column on elem_rel, 0 if none */

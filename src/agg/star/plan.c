@@ -16,13 +16,16 @@
 #include "catalog/pg_statistic.h"
 #include "commands/defrem.h"
 #include "nodes/nodeFuncs.h"
+#include "optimizer/clauses.h"
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
+#include "optimizer/pathnode.h"
 #include "optimizer/paths.h"
 #include "optimizer/tlist.h"
 #include "parser/parsetree.h"
 #include "utils/lsyscache.h"
 #include "utils/selfuncs.h"
+#include "utils/typcache.h"
 
 #include "agg/ht/ht.h"
 #include "agg/plan/ast.h"
@@ -49,6 +52,7 @@
 #include "agg/settings.h"
 #include "agg/source_rel.h"
 #include "agg/star/run.h"
+#include "agg/unique_key.h"
 
 typedef struct StarDim
 {
@@ -63,6 +67,8 @@ typedef struct StarDim
 	int			nkeys;
 	const Var  *fvar[SIFT_STAR_MAX_KEYS];
 	const Var  *dvar[SIFT_STAR_MAX_KEYS];
+	Oid			kopno[SIFT_STAR_MAX_KEYS];
+	Oid			kcoll[SIFT_STAR_MAX_KEYS];
 } StarDim;
 
 static int
@@ -75,7 +81,7 @@ dim_of(const StarDim *dims, int nd, Index rti)
 }
 
 static bool
-add_key(StarDim *d, const Var *f, const Var *v, Oid inputcollid)
+add_key(StarDim *d, const Var *f, const Var *v, Oid opno, Oid inputcollid)
 {
 	for (int k = 0; k < d->nkeys; k++)
 		if (d->fvar[k]->varattno == f->varattno && d->dvar[k]->varattno == v->varattno)
@@ -83,7 +89,9 @@ add_key(StarDim *d, const Var *f, const Var *v, Oid inputcollid)
 	if (d->nkeys == SIFT_STAR_MAX_KEYS || !sift_agg_key_types_agree(f->vartype, v->vartype, inputcollid))
 		return false;
 	d->fvar[d->nkeys] = f;
-	d->dvar[d->nkeys++] = v;
+	d->dvar[d->nkeys] = v;
+	d->kopno[d->nkeys] = opno;
+	d->kcoll[d->nkeys++] = inputcollid;
 	return true;
 }
 
@@ -120,7 +128,8 @@ equivalence_keys(PlannerInfo *root, Relids base, Index fact, StarDim *dims, int 
 			const Var  *v = sift_agg_plain_var((Node *) em->em_expr);
 			const int	d = v != NULL && !em->em_is_child ? dim_of(dims, nd, v->varno) : -1;
 
-			if (d >= 0 && !dims[d].left && !add_key(&dims[d], fvar, v, ec->ec_collation))
+			if (d >= 0 && !dims[d].left &&
+				!add_key(&dims[d], fvar, v, lookup_type_cache(v->vartype, TYPECACHE_EQ_OPR)->eq_opr, ec->ec_collation))
 				return false;
 		}
 	}
@@ -162,7 +171,7 @@ clause_key(RestrictInfo *ri, void *arg)
 	d = a->varno == ctx->fact ? dim_of(ctx->dims, ctx->nd, b->varno) : -1;
 	return d >= 0 && ri->is_pushed_down != ctx->dims[d].left &&
 		(!ctx->dims[d].left || !bms_is_member(b->varno, ri->outer_relids)) &&
-		add_key(&ctx->dims[d], a, b, op->inputcollid);
+		add_key(&ctx->dims[d], a, b, op->opno, op->inputcollid);
 }
 
 static bool
@@ -207,9 +216,11 @@ seed_dims(AggPlan *p, StarDim *dims, int nd)
 	SiftAggExt  *x = p->xseed != NULL ? p->xseed : sift_agg_ext_new();
 
 	x->ndims = nd;
+	p->ext_no_fanout = true;
 	for (int d = 0; d < nd; d++)
 	{
 		SiftAggXDim *xd = &x->dim[d];
+		SiftAggKey	keys[SIFT_STAR_MAX_KEYS];
 
 		xd->mode = dims[d].left ? SAGG_J_LEFT_EQUI : SAGG_J_INNER_EQUI;
 		xd->nkeys = dims[d].nkeys;
@@ -224,7 +235,10 @@ seed_dims(AggPlan *p, StarDim *dims, int nd)
 			xd->ftype[k] = col.typid;
 			xd->ktype[k] = dims[d].dvar[k]->vartype;
 			xd->kcol[k] = dims[d].dvar[k]->varattno;
+			keys[k] = (SiftAggKey) {.expr = (const Node *) dims[d].dvar[k],.opno = dims[d].kopno[k],.collid = dims[d].kcoll[k]};
 		}
+		p->ext_no_fanout &= dims[d].rel->relid != 0 && bms_membership(dims[d].rel->relids) == BMS_SINGLETON &&
+			sift_agg_rel_unique_on(dims[d].rel, dims[d].nkeys, keys);
 		xd->span = dims[d].span;
 		xd->sparse = dims[d].sparse;
 		xd->guard_dims = dims[d].guard_dims;
@@ -317,7 +331,7 @@ star_add_fn(AggPlan *p, const void *arg)
 
 	for (int d = 0; d < s->nd; d++)
 	{
-		Path	   *child = s->dims[d].path;
+		Path	   *child = sift_agg_dim_project_pexprs(p, d, s->dims[d].rel, s->dims[d].path);
 		const bool	found = !p->is_table && sift_agg_found_planned(p->root, p->ops, p->relid, p->spec.ext, d, child);
 		const bool	dense = s->dims[d].span > 0;
 
@@ -538,6 +552,197 @@ sift_agg_star_rows_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *o
 	try_facts(root, input_rel, output_rel, &goal);
 }
 
+typedef struct DimHoistCtx
+{
+	PlannerInfo *root;
+	List	   *subparams;
+	bool		ok;
+} DimHoistCtx;
+
+static Node *resolve_dim_expr_mutator(Node *n, DimHoistCtx *c);
+
+static Node *
+resolve_dim_subplan(SubPlan *sp, DimHoistCtx *c)
+{
+	const int	prev_len = list_length(c->subparams);
+	Node	   *out;
+
+	if (!lut_subplan_ok(c->root, sp))
+		return (c->ok = false), NULL;
+	c->subparams = list_concat(c->subparams, list_copy(sp->paramIds));
+	out = expression_tree_mutator((Node *) sp, resolve_dim_expr_mutator, c);
+	c->subparams = list_truncate(c->subparams, prev_len);
+	return out;
+}
+
+static Node *
+resolve_dim_expr_mutator(Node *n, DimHoistCtx *c)
+{
+	if (n == NULL || !c->ok)
+		return NULL;
+	switch (nodeTag(n))
+	{
+		case T_AlternativeSubPlan:
+			foreach_node(SubPlan, sp, ((const AlternativeSubPlan *) n)->subplans)
+				if (lut_subplan_ok(c->root, sp))
+					return resolve_dim_subplan(copyObject(sp), c);
+			return (c->ok = false), NULL;
+		case T_SubPlan:
+			return resolve_dim_subplan((SubPlan *) n, c);
+		case T_Param:
+			{
+				const Param *prm = (const Param *) n;
+
+				if (prm->paramkind == PARAM_EXTERN ||
+					(prm->paramkind == PARAM_EXEC &&
+					 (list_member_int(c->subparams, prm->paramid) || initplan_ok(c->root, (Param *) prm))))
+					return copyObject(n);
+				c->ok = false;
+				return NULL;
+			}
+		case T_Var:
+			if (((const Var *) n)->varlevelsup != 0 || ((const Var *) n)->varattno <= 0)
+			{
+				c->ok = false;
+				return NULL;
+			}
+			return copyObject(n);
+		case T_SubLink:
+		case T_Aggref:
+		case T_WindowFunc:
+		case T_GroupingFunc:
+		case T_PlaceHolderVar:
+		case T_CurrentOfExpr:
+		case T_NextValueExpr:
+		case T_Query:
+			c->ok = false;
+			return NULL;
+		default:
+			return expression_tree_mutator(n, resolve_dim_expr_mutator, c);
+	}
+}
+
+/* True when n is guaranteed to evaluate to NULL if every Var in n is NULL. */
+static bool
+dim_expr_strict_on_nulls(const Node *n)
+{
+	const List *args;
+
+	while (n != NULL && IsA(n, RelabelType))
+		n = (const Node *) ((const RelabelType *) n)->arg;
+	if (n == NULL)
+		return false;
+	if (IsA(n, Var))
+		return true;
+	args = IsA(n, FuncExpr) && func_strict(((const FuncExpr *) n)->funcid) ? ((const FuncExpr *) n)->args :
+		IsA(n, OpExpr) && op_strict(((const OpExpr *) n)->opno) ? ((const OpExpr *) n)->args : NIL;
+	foreach_ptr(Node, arg, args)
+		if (dim_expr_strict_on_nulls(arg))
+			return true;
+	return false;
+}
+
+/*
+ * Hoist a safe dimension-only expression (including hashed IN SubPlans) onto its
+ * dimension's projection target so it evaluates once per dimension row instead of
+ * per fact/map-expanded row.
+ */
+static bool
+hoist_dim_expr(AggPlan *p, Expr *e, bool key, SiftAggCol *out)
+{
+	SiftAggExt *x = p->spec.ext;
+	const Oid	restype = getBaseType(exprType((Node *) e));
+	DimHoistCtx hc = {.root = p->root,.ok = true};
+	Expr	   *resolved;
+	List	   *vars;
+	int			d = -1,
+				c;
+	SiftAggXDim *xd;
+
+	if (x == NULL || x->ndims == 0 || p->root == NULL || get_typlen(restype) == -2 ||
+		!(sift_agg_type_native(restype) || (key && sift_agg_type_generic(restype) && sift_genkey_supported(restype))) ||
+		contain_volatile_functions((Node *) e) || expression_returns_set((Node *) e))
+		return false;
+	resolved = (Expr *) resolve_dim_expr_mutator((Node *) sift_agg_placeholder_above_join((Node *) e), &hc);
+	list_free(hc.subparams);
+	if (!hc.ok || resolved == NULL || agg_planned_expr_may_raise(p->root, (Node *) resolved))
+		return false;
+	vars = pull_var_clause((Node *) resolved, PVC_RECURSE_PLACEHOLDERS);
+	if (vars == NIL)
+		return false;
+	foreach_ptr(Var, v, vars)
+	{
+		int			found = -1;
+
+		for (int i = 0; i < x->ndims && i < list_length(p->dim_rels); i++)
+			if (bms_is_member(v->varno, ((RelOptInfo *) list_nth(p->dim_rels, i))->relids))
+			{
+				found = i;
+				break;
+			}
+		if (found < 0 || (d >= 0 && found != d) ||
+			!sift_agg_in_target((const RelOptInfo *) list_nth(p->dim_rels, found), v))
+		{
+			list_free(vars);
+			return false;
+		}
+		d = found;
+	}
+	list_free(vars);
+	if (d < 0 || d >= x->ndims || (x->nmain > 0 && d >= x->nmain))
+		return false;
+	xd = &x->dim[d];
+	if (xd->first_row || xd->probed ||
+		(sift_star_keeps_fact(xd->mode) && !dim_expr_strict_on_nulls((const Node *) resolved)))
+		return false;
+	for (c = 0; c < xd->npay; c++)
+		if (p->dim_pexpr[d][c] != NULL && equal(p->dim_pexpr[d][c], resolved))
+			break;
+	if (c == xd->npay)
+	{
+		if (c == SIFT_STAR_MAX_PAY)
+			return false;
+		p->dim_pexpr[d][c] = resolved;
+		xd->pcol[c] = InvalidAttrNumber;
+		xd->ptype[c] = restype;
+		xd->pvarno[c] = 0;
+		xd->pres[c] = 0;
+		xd->npay++;
+	}
+	*out = (SiftAggCol) {.typid = restype,.scale = sift_agg_type_native(restype) ? 0 : SIFT_AGG_SCALE_DATUM,
+		.src = SAGG_SRC_DIM,.dim = d,.slot = c,.collid = exprCollation((Node *) resolved)};
+	return true;
+}
+
+Path *
+sift_agg_dim_project_pexprs(AggPlan *p, int d, RelOptInfo *dim_rel, Path *child)
+{
+	SiftAggExt *x = p->spec.ext;
+	SiftAggXDim *xd;
+	bool		any = false;
+	PathTarget *target;
+	ProjectionPath *proj;
+
+	if (x == NULL || d < 0 || d >= x->ndims)
+		return child;
+	xd = &x->dim[d];
+	for (int c = 0; c < xd->npay; c++)
+		any |= p->dim_pexpr[d][c] != NULL;
+	if (!any)
+		return child;
+	target = copy_pathtarget(child->pathtarget);
+	for (int c = 0; c < xd->npay; c++)
+		if (p->dim_pexpr[d][c] != NULL)
+		{
+			xd->pres[c] = list_length(target->exprs) + 1;
+			add_column_to_pathtarget(target, copyObject(p->dim_pexpr[d][c]), 0);
+		}
+	set_pathtarget_cost_width(p->root, target);
+	proj = create_projection_path(p->root, dim_rel, child, target);
+	proj->path.parallel_safe = child->parallel_safe && is_parallel_safe(p->root, (Node *) target->exprs);
+	return (Path *) proj;
+}
+
 /*
  * e is a key or argument of the joined rows: an expression of columns of the fact table, of the element of its unnest and of the dimensions, which PostgreSQL's evaluator computes after the last
  * dimension on the values each joined row has (the NULLs of the unmatched side of an outer join too). col is its column, a slot of the pipe after the payload of the dimensions
@@ -549,6 +754,9 @@ sift_agg_star_joined_col(AggPlan *p, Expr *e, bool key, SiftAggCol *out)
 	const Oid	restype = getBaseType(exprType((Node *) e));
 	const bool	raises = p->root != NULL ? agg_planned_virtual_expr_may_raise(p->root, (Node *) e) : agg_node_may_raise((Node *) e);
 	Node	   *je;
+
+	if (hoist_dim_expr(p, e, key, out))
+		return true;
 
 	if (!sift_agg_ext_piped(x) ||
 		((p->derive_raises || sift_agg_gen_raises(p->spec.gen_written)) && raises) ||
@@ -640,7 +848,11 @@ sift_agg_compile_restore(AggPlan *p, const SiftAggCompileSnap *s)
 					list_truncate((List *) list_nth(x->stream_names, i), s->stream_nnames[i]);
 		}
 		for (int d = 0; d < x->ndims; d++)
+		{
+			for (int c = s->npay[d]; c < x->dim[d].npay; c++)
+				p->dim_pexpr[d][c] = NULL;
 			x->dim[d].npay = s->npay[d];
+		}
 	}
 }
 
@@ -704,9 +916,11 @@ sift_agg_star_column(AggPlan *p, const Expr *e, SiftAggCol *out)
 	{
 		if (c == SIFT_STAR_MAX_PAY)
 			return false;
+		p->dim_pexpr[d][c] = NULL;
 		xd->pcol[c] = v->varattno;
 		xd->ptype[c] = v->vartype;
 		xd->pvarno[c] = varno;
+		xd->pres[c] = 0;
 		xd->npay++;
 	}
 	*out = (SiftAggCol) {.typid = v->vartype,.scale = sift_agg_type_native(v->vartype) ? 0 : SIFT_AGG_SCALE_DATUM,.src = SAGG_SRC_DIM,.dim = d,.slot = c};

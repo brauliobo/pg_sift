@@ -33,7 +33,6 @@
 #include "utils/hsearch.h"
 
 #include "agg/plan_id.h"
-#include "core/catalog.h"
 #include "agg/node_hash.h"
 #include "agg/safety.h"
 #include "agg/agg.h"
@@ -190,23 +189,6 @@ compile_distinct_row(AggPlan *p, const RowExpr *row, SiftAggCall *g)
 }
 
 static bool
-mapped_distinct_cells(const AggPlan *p)
-{
-	const SiftAggExt *x = p->xseed;
-	const Oid preagg = sift_catalog()->preagg_am;
-
-	if (x == NULL || !OidIsValid(preagg) || (x->elem.fn != SAGG_E_EACH && x->elem.fn != SAGG_E_EACH_TEXT))
-		return false;
-	for (int d = 0; d < x->ndims; d++)
-		for (int k = 0; x->dim[d].mode == SAGG_J_LEFT_EQUI && k < x->dim[d].nkeys; k++)
-			if (x->dim[d].fsrc[k] == SAGG_SRC_ELEM)
-				foreach_node(IndexOptInfo, ix, p->rel->indexlist)
-					if (ix->relam == preagg)
-						return true;
-	return false;
-}
-
-static bool
 in_all_group_sets(const List *sets, int ref)
 {
 	foreach_ptr(List, set, sets)
@@ -215,22 +197,45 @@ in_all_group_sets(const List *sets, int ref)
 	return true;
 }
 
+static bool
+var_is_map_key(const AggPlan *p, const Var *kv)
+{
+	const SiftAggExt *x = p->xseed;
+
+	if (kv->varlevelsup != 0 || !bms_is_empty(kv->varnullingrels))
+		return false;
+	if (kv->varno == p->elem_rel->relid && kv->varattno == 1)
+		return true;
+	for (int d = 0; d < x->ndims && d < list_length(p->dim_rels); d++)
+	{
+		const SiftAggXDim *xd = &x->dim[d];
+		const RelOptInfo *drel = list_nth(p->dim_rels, d);
+
+		if (xd->mode != SAGG_J_INNER_EQUI || !bms_is_member(kv->varno, drel->relids))
+			continue;
+		for (int k = 0; k < xd->nkeys; k++)
+			if (xd->fsrc[k] == SAGG_SRC_ELEM && xd->fslot[k] == 0 && xd->kx[k] == 0 && xd->kres[k] == 0 &&
+				!((xd->null_safe >> k) & 1) && xd->ftype[k] == xd->ktype[k] &&
+				xd->kcol[k] == kv->varattno && (xd->kvarno[k] == 0 || xd->kvarno[k] == kv->varno))
+				return true;
+	}
+	return false;
+}
+
 /*
- * True when COUNT(DISTINCT x) over a JSONB map unnest (jsonb_each / jsonb_each_text)
- * is proven equal to COUNT(*): x is a non-null unique key of the fact row, no join
- * introduces fan-out, and every grouping set groups by the original map key with a
- * deterministic collation.
+ * True when COUNT(DISTINCT x) over a joined scan (or JSONB map unnest) is proven
+ * equal to COUNT(*): x is a non-null unique key of the fact row, every joined
+ * dimension (including disjoint period windows) is proven non-fan-out, and for a
+ * map unnest every grouping set includes the map key with deterministic equality.
  */
 static bool
-map_distinct_counts_rows(const AggPlan *p, const Aggref *unfiltered)
+distinct_counts_rows(const AggPlan *p, const Aggref *unfiltered)
 {
 	const SiftAggExt *x = p->xseed;
 	const Expr *arg;
 	const Var  *v;
 
-	if (p->elem_rel == NULL || p->series_rel != NULL || p->ext_on_keeps_fact ||
-		x == NULL || !x->unnest ||
-		(x->elem.fn != SAGG_E_EACH && x->elem.fn != SAGG_E_EACH_TEXT) ||
+	if (p->series_rel != NULL || p->ext_on_keeps_fact || x == NULL ||
 		(x->ndims > 0 && !p->ext_no_fanout) ||
 		!sift_agg_distinct_key_of_row(unfiltered, p->rel))
 		return false;
@@ -240,19 +245,21 @@ map_distinct_counts_rows(const AggPlan *p, const Aggref *unfiltered)
 	v = (const Var *) arg;
 	if (!bms_is_empty(v->varnullingrels))
 		return false;
+	if (!x->unnest && p->elem_rel == NULL)
+		return true;
+	if (p->elem_rel == NULL || !x->unnest ||
+		(x->elem.fn != SAGG_E_EACH && x->elem.fn != SAGG_E_EACH_TEXT))
+		return false;
 	foreach_node(SortGroupClause, sgc, p->root->processed_groupClause)
 	{
 		const Expr *e = (const Expr *) get_sortgroupclause_expr(sgc, p->root->parse->targetList);
 		const Expr *inner = e;
-		const Var  *kv;
 
 		while (inner != NULL && IsA(inner, RelabelType))
 			inner = ((const RelabelType *) inner)->arg;
 		if (inner == NULL || !IsA(inner, Var))
 			continue;
-		kv = (const Var *) inner;
-		if (kv->varlevelsup == 0 && kv->varno == p->elem_rel->relid && kv->varattno == 1 &&
-			bms_is_empty(kv->varnullingrels) &&
+		if (var_is_map_key(p, (const Var *) inner) &&
 			in_all_group_sets(p->root->parse->groupingSets, (int) sgc->tleSortGroupRef) &&
 			OidIsValid(sgc->eqop) && agg_coll_det(exprCollation((const Node *) e)))
 			return true;
@@ -269,10 +276,9 @@ agg_kind_of(const AggPlan *p, const Aggref *unfiltered, SiftAggCall *g)
 		return false;
 	if ((g->kind == SAGG_COUNT || g->kind == SAGG_COUNT_DISTINCT) &&
 		(sift_agg_count_counts_rows(p->root, unfiltered) ||
-		 (g->kind == SAGG_COUNT_DISTINCT && map_distinct_counts_rows(p, unfiltered))))
+		 (g->kind == SAGG_COUNT_DISTINCT && distinct_counts_rows(p, unfiltered))))
 		g->kind = SAGG_COUNT_STAR;
 	else if (g->kind == SAGG_COUNT_DISTINCT && p->elem_rel != NULL && !p->ext_on_keeps_fact && sift_agg_distinct_key_of_row(unfiltered, p->rel) &&
-			 !mapped_distinct_cells(p) &&
 			 sift_agg_kind_takes(SAGG_COUNT_ROWS, getBaseType(exprType((const Node *) linitial_node(TargetEntry, unfiltered->args)->expr))))
 		g->kind = SAGG_COUNT_ROWS;
 	return true;

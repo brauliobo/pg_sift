@@ -916,7 +916,7 @@ join_add(AggPlan *p, const void *arg)
 	if (js->sh->elem != NULL)
 		xt += js->sh->series != NULL ? sift_agg_series_cost(js->input_rel->rows) : sift_agg_unnest_pairs_cost(p, js->input_rel);
 	for (int d = 0; d < js->sh->nd; d++)
-		children = lappend(children, js->sh->dim[d].path);
+		children = lappend(children, sift_agg_dim_project_pexprs(p, d, js->sh->dim[d].rel, js->sh->dim[d].path));
 	p->lift_rows = js->lift_rows;
 	if (js->topk > 0)
 		foreach_ptr(Path, child, children)

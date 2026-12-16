@@ -22,6 +22,7 @@ extern double sift_agg_reported_groups(const struct AggPlan *p, List *group_expr
 /* The columns the planners of joins answer for plan.c: false when the expression is not one of theirs */
 extern bool sift_agg_star_column(struct AggPlan *p, const Expr *e, SiftAggCol *out);
 extern bool sift_agg_star_joined_col(struct AggPlan *p, Expr *e, bool key, SiftAggCol *out);
+extern Path *sift_agg_dim_project_pexprs(struct AggPlan *p, int d, RelOptInfo *dim_rel, Path *child);
 
 typedef struct SiftAggCompileSnap
 {

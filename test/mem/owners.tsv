@@ -501,7 +501,8 @@ agg/join/raise_order.c	loop*4	piped_derive_order_unsafe post_lateral_rels
 agg/join/rels.c	allocate	plan_rels_of sift_agg_path_raises_store
 agg/join/rels.c	callback	plan_rels_gone
 agg/join/rels.c	loop	decide_rel sift_agg_relids_have_volatile_quals sift_agg_relids_have_volatile_rte sift_agg_rels_have_index sift_query_touches_sift
-agg/join/seed.c	loop*2	sift_agg_join_seed_dims
+agg/join/seed.c	loop	values_cell_const values_equi_unique
+agg/join/seed.c	loop*2	sift_agg_join_seed_dims values_period_disjoint
 agg/join/seed.c	loop*3	ext_key_probes_raise
 agg/join/series.c	loop	sift_series_expand
 agg/join/shape.c	loop	chainable_dim fact_probe_att joined_to lateral_within move_closing_last reached_through sift_agg_join_add_dim sift_agg_join_guessed_keys sift_agg_join_key_pairs sift_agg_join_lookup_cost sift_agg_join_skew_keys
@@ -884,7 +885,7 @@ agg/plan/placeholder.c	loop	contents_mutator elem_left_join fact_present kept_di
 agg/plan/plan.c	allocate	add_scan_var compile_sets
 agg/plan/plan.c	allocate*2	compile_keys spec_room
 agg/plan/plan.c	loop	compile_agg group_agg_paths sift_agg_plan_path sift_agg_scan_paths sift_agg_upper_paths uncollated
-agg/plan/plan.c	loop*2	map_distinct_counts_rows mapped_distinct_cells
+agg/plan/plan.c	loop*2	distinct_counts_rows var_is_map_key
 agg/plan/prednorm.c	allocate loop	like_run
 agg/plan/prednorm.c	loop	op_implied
 agg/plan/qual.c	loop	outer_value present_leaf qual_stage_range unsafe_initplan_walker
@@ -1081,8 +1082,9 @@ agg/star/lazy_probe.c	loop*9	sift_star_lazy_probe
 agg/star/leaves.c	allocate	sift_agg_dim_leaves
 agg/star/leaves.c	loop	fill_row index_holds masks_supported sift_agg_dim_leaves_next table_holds
 agg/star/leaves.c	loop*2	bitmap_preds
-agg/star/plan.c	loop	add_key dim_of dims_dominated guessed_keys key_prune probing_col star_add_fn try_facts
-agg/star/plan.c	loop*2	plan_dims seed_dims sift_agg_compile_restore sift_agg_compile_snap sift_agg_star_column
+agg/star/plan.c	loop	add_key dim_expr_strict_on_nulls dim_of dims_dominated guessed_keys key_prune probing_col star_add_fn try_facts
+agg/star/plan.c	loop*2	hoist_dim_expr plan_dims seed_dims sift_agg_compile_snap sift_agg_dim_project_pexprs sift_agg_star_column
+agg/star/plan.c	loop*3	sift_agg_compile_restore
 agg/star/plan.c	loop*5	try_fact
 agg/star/probe.c	allocate	sift_star_cursor_init
 agg/star/probe.c	loop	free_cells key_matches key_slot probe_dict_single probe_memo_eligible probe_memo_key sift_star_apply sift_star_dict_hash sift_star_dim_splits sift_star_expand sift_star_gather_bits sift_star_gather_datum sift_star_gather_str sift_star_probe sift_star_probe_i64 sift_star_probe_part sift_star_range_hits sift_star_row_part slot_first
