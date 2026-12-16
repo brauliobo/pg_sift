@@ -194,7 +194,8 @@ append_entries(Page page, const SiftExtent *ext, int n, uint64 fence)
 
 	Assert(p->nentries + n <= SIFT_FSM_PAGE_CAP);
 	if (structural && head > 0 &&
-		(head + p->nentries + n > SIFT_FSM_PAGE_CAP || !sift_f24_ext_write_allowed()))
+		(head + p->nentries + n > SIFT_FSM_PAGE_CAP || !sift_f24_ext_write_allowed() ||
+		 sift_format_version < SIFT_F2_FMT_2_4))
 	{
 		if (p->nentries > 0)
 		{
@@ -413,11 +414,11 @@ reclaim_entries(FsmCtx *c, SiftXlog *x, Page root, const SiftFsmPageData *p, uin
 static bool
 prepare_replay_fence(FsmCtx *c, SiftXlog *x, bool set_head_cap)
 {
-	Page		p0 = sift_xlog_register(x, c->buf0, 0);
 	Page		root;
 
 	if (set_head_cap)
 	{
+		Page		p0 = sift_xlog_register(x, c->buf0, 0);
 		SiftColMetaPageData *m = SIFT_COL_META(p0);
 
 		if (m->common.format_minor < SIFT_F2_FMT_2_4)
@@ -468,8 +469,11 @@ reclaim_head(FsmCtx *c, SiftXlog *x, uint32 limit, uint64 oldest, XLogRecPtr rep
 	Relation rel = c->rel;
 	Page root = sift_fsm_xlog_root(rel, x);
 	SiftFsmStructQueue *q = FSMSTRUCT(root);
-	const bool allow_head = sift_f24_ext_write_allowed() &&
-		(SIFT_COL_META(BufferGetPage(c->buf0))->common.compat_flags & SIFT_F24_FSM_STRUCT_HEAD) != 0;
+	const SiftMetaCommon *meta = &SIFT_COL_META(BufferGetPage(c->buf0))->common;
+	const bool f24_head_ok = sift_f24_ext_write_allowed() &&
+		sift_format_version >= SIFT_F2_FMT_2_4 &&
+		meta->format_minor >= SIFT_F2_FMT_2_4;
+	const bool allow_head = f24_head_ok && (meta->compat_flags & SIFT_F24_FSM_STRUCT_HEAD) != 0;
 	BlockNumber head;
 	Page page;
 	SiftFsmPageData *p;
@@ -500,13 +504,16 @@ reclaim_head(FsmCtx *c, SiftXlog *x, uint32 limit, uint64 oldest, XLogRecPtr rep
 		if (through == 0)
 			sift_struct_epoch_stats.replay_blocked++;
 	}
-	n = reclaim_entries(c, x, root, p, limit, through);
-	if (n > 0 && p->nentries > n && !allow_head && sift_f24_ext_write_allowed())
+	if (!allow_head && f24_head_ok && !fenced && p->nentries > 1 && through > 0 &&
+		p->ext[sift_fsm_struct_head(p)].retire_epoch <= through &&
+		(limit < p->nentries || p->nentries > SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES ||
+		 p->ext[sift_fsm_struct_head(p) + p->nentries - 1].retire_epoch > through))
 	{
 		sift_fsm_xlog_abort_own(c, x);
 		*need_cap = true;
 		return 0;
 	}
+	n = reclaim_entries(c, x, root, p, limit, through);
 	unlink = n < limit && n == p->nentries && (drain || q->tail != head) && sift_fsm_slab_can_put(rel, root, x, head);
 	if (n == 0 && !unlink && !fenced)
 	{

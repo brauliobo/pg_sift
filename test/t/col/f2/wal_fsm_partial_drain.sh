@@ -14,7 +14,7 @@ autovacuum = off
 shared_preload_libraries = 'pg_sift'
 sift.async_maintenance = off
 sift.backend_cache_kb = 0
-sift.format_version = '2.0'"
+sift.format_version = '2.4'"
 node_start "$p" || bail "start primary"
 
 sql "$p" <<'SQL' >/dev/null || bail "setup"

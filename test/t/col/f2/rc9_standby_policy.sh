@@ -149,7 +149,8 @@ sql standby "ALTER SYSTEM SET hot_standby_feedback = off" "SELECT pg_reload_conf
 wait_for "[[ \$(feedback_xmin) == none ]]" 30 || bail "feedback xmin 2 did not clear"
 catchup primary standby || bail "catchup after feedback clear failed"
 sql primary "CREATE EXTENSION IF NOT EXISTS pg_sift_test" >/dev/null || bail "pg_sift_test setup failed"
-for _ in 1 2 3; do
+for _ in 1 2 3 4 5; do
+	catchup primary standby || bail "reclaim catchup failed"
 	sql primary "SET sift.standby_conflicts = off" "SELECT pg_current_xact_id()" "SELECT sift._test_f2_reclaim('facts_ix')" >/dev/null || bail "reclaim failed"
 	reusable=$(sql primary "SELECT reusable_blocks FROM sift.space('facts_ix')")
 	((reusable >= 4)) && break

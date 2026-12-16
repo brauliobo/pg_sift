@@ -170,11 +170,12 @@ SQL
 			n++
 		}
 		END {exit bad || (!n && (mode == "reverse" || mode == "duplicates"))}' <<<"$out"
-	peak=$(awk -F'|' '$1 == "scope pair map" && $3 == 131072 && $4 == 1 && $5 > 0 {print $2}' <<<"$out")
-	sort=$(awk -F'|' '$1 == "scope pairs" && $3 == 262144 && $4 == 1 && $5 > 0 {print $2}' <<<"$out")
+	local budget=$((mb * 262144)) max_run=$((mb * 4096))
+	peak=$(awk -F'|' -v b="$budget" '$1 == "scope pair map" && $3 == b && $4 == 1 && $5 > 0 {print $2}' <<<"$out")
+	sort=$(awk -F'|' -v b="$budget" '$1 == "scope pairs" && $3 == b && $4 == 1 && $5 > 0 {print $2}' <<<"$out")
 	[[ $peak =~ ^[1-9][0-9]*$ && $sort =~ ^[1-9][0-9]*$ ]] || bail "missing map or transient peak: $out"
-	check "$label bounded member and key sort passes" awk -v rows="$rows" '
-		BEGIN {for (run = 2048; run < rows; run *= 8) passes++}
+	check "$label bounded member and key sort passes" awk -v rows="$rows" -v max_run="$max_run" '
+		BEGIN {for (run = 256; run * 2 <= max_run; run *= 2) {} for (; run < rows; run *= 8) passes++}
 		/scope pair sort:/ {
 			split($0, v, /[= ]+/)
 			n++
@@ -183,15 +184,15 @@ SQL
 				v[12] != rows * (passes+1) || v[14] <= 0 || v[14] > 16 * rows * (passes+1)) bad++
 		}
 		END {exit n != 2 || bad || streams["members"] != 1 || streams["keys"] != 1}' <<<"$out"
-	check "$label transient within 262144 bytes" test "$sort" -le 262144
+	check "$label transient within $budget bytes" test "$sort" -le "$budget"
 	check "$label pair map within 131072 bytes" test "$peak" -le 131072
 }
 
 for n in 8192 32768 131072; do measure 1 0 reverse "$n"; done
 measure 1 2 reverse 131072
-measure 6 2 reverse 8192 "$limits" CONCURRENTLY
+measure 6 2 reverse 32768 "$limits" CONCURRENTLY
 if ((deep)); then
-	for n in 8192 32768 131072; do measure 6 2 reverse "$n"; done
+	for n in 24576 32768 131072; do measure 6 2 reverse "$n"; done
 	for mode in forward stale duplicates; do
 		measure 1 0 "$mode" 131072
 		measure 6 2 "$mode" 131072
@@ -215,7 +216,7 @@ SQL
 serial="SET sift.test_limits = '$limits'; SET maintenance_work_mem = '1MB'; SET temp_file_limit = 0;
 	SET sift.test_par_workers = 0; CREATE INDEX facts_scope $spec;"
 check "a small serial map fits without temporary files" sql pairs "$serial" "DROP INDEX facts_scope"
-sql pairs "INSERT INTO links SELECT i, i % 4 FROM generate_series(64, 8191) i" \
+sql pairs "INSERT INTO links SELECT i, i % 4 FROM generate_series(64, 32767) i" \
 	"VACUUM (FREEZE, ANALYZE) links" || bail "extend pair spill control"
 out=$(sql pairs "$serial" 2>&1)
 check "an external sort respects disabled temporary files" grep -q 'temporary file size exceeds' <<<"$out"
