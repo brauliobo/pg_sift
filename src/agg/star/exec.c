@@ -70,6 +70,16 @@ sift_star_min_hash_bytes(const SiftStarShape *sh)
 	return table_bytes(sh, 64, 1, has_str ? 1024 : 0, 0);
 }
 
+uint64
+sift_star_hash_bytes(const SiftStarShape *sh, uint32 nrows, uint64 arena_cap)
+{
+	uint32		cap = 64;
+
+	while (cap < nrows && cap <= PG_UINT32_MAX / 2)
+		cap *= 2;
+	return table_bytes(sh, cap, nrows, arena_cap, 0);
+}
+
 double
 sift_star_table_est(const SiftStarShape *sh, double nrows, double str_bytes)
 {
@@ -205,33 +215,68 @@ hash_add(SiftStarDim *d, const SiftStarRow *row)
 	}
 	d->nrows++;
 	d->bytes = table_bytes(sh, d->cap, d->nrows, d->arena_cap, d->head != NULL ? d->ht_cap : 0);
+	d->peak_bytes = Max(d->peak_bytes, d->bytes);
 	return true;
 }
 
-/* The rows of a dense table into the hash form; false, the table left as it was, when they do not fit it */
+/* The rows of a dense table into the hash form; false, the table left as it was, when they or the conversion overlap do not fit it */
 static bool
 leave_dense(SiftStarDim *d)
 {
+	const uint64 limit = Min(d->shape.budget, MaxAllocSize);
+	const uint64 old_bytes = d->bytes;
 	SiftStarDim h;
 	uint32		cap = 64;
+	uint64		hash_slots,
+				hash_total,
+				overlap;
 
+	if (d->nrows == 0)
+	{
+		sift_star_dense_free(d);
+		d->dcap = 0;
+		d->dbase = 0;
+		d->bytes = d->arena_cap;
+		d->dense = false;
+		return true;
+	}
 	sift_star_dim_init(&h, &d->shape);
 	h.dense = false;
-	while (cap < d->nrows)
+	while (cap < d->nrows && cap <= PG_UINT32_MAX / 2)
 		cap *= 2;
-	if (d->nrows > 0 && table_bytes(&h.shape, cap, d->nrows, d->arena_cap, 0) <= Min(h.shape.budget, MaxAllocSize))
-		grow_to(&h, cap);
+	hash_slots = table_bytes(&h.shape, cap, d->nrows, 0, 0);
+	hash_total = hash_slots + d->arena_cap;
+	overlap = old_bytes + hash_slots;
+	if (hash_total > limit || overlap > limit)
+		return false;
+	grow_to(&h, cap);
 	for (uint64 s = sift_star_dense_next(d, 0); s < d->dcap; s = sift_star_dense_next(d, s + 1))
 	{
-		SiftStarRow row;
+		const uint32 i = h.nrows++;
 
-		sift_star_dense_take(d, (uint32) s, &row);
-		if (!hash_add(&h, &row))
+		h.null[0][i] = false;
+		h.col[0][i] = (uint64) (d->dbase + (int64) s);
+		for (int c = 0; c < h.shape.npay; c++)
 		{
-			sift_star_dim_free(&h);
-			return false;
+			const bool	isnull = sift_star_pay_null(d, c, (uint32) s);
+
+			h.null[1 + c][i] = isnull;
+			h.col[1 + c][i] = isnull ? 0 : sift_star_dense_bits(d, c, (uint32) s);
+			if (h.shape.pcls[c] == SSC_STR)
+				h.len[1 + c][i] = isnull ? 0 : d->dlen[c][s];
 		}
 	}
+	h.arena = d->arena;
+	h.arena_used = d->arena_used;
+	h.arena_cap = d->arena_cap;
+	h.hull_min = d->hull_min;
+	h.hull_max = d->hull_max;
+	h.nnull = d->nnull;
+	h.bytes = hash_total;
+	h.peak_bytes = Max(Max(d->peak_bytes, overlap), hash_total);
+	d->arena = NULL;
+	d->arena_used = 0;
+	d->arena_cap = 0;
 	sift_star_dim_free(d);
 	*d = h;
 	return true;
@@ -341,6 +386,7 @@ key_index_room(SiftStarDim *d)
 	d->ht_cap = (uint32) cap;
 	d->head = palloc0((Size) d->ht_cap * sizeof(uint32));
 	d->bytes = table_bytes(&d->shape, d->cap, d->nrows, d->arena_cap, d->ht_cap);
+	d->peak_bytes = Max(d->peak_bytes, d->bytes);
 	for (uint32 i = 0; i + 1 < d->nrows; i++)
 	{
 		uint32		slot = (uint32) sift_star_row_hash(d, i) & (d->ht_cap - 1);
@@ -365,6 +411,7 @@ keep_new_key(SiftStarDim *d, uint64 arena_used)
 			d->nrows--;
 			d->arena_used = arena_used;
 			d->bytes = table_bytes(&d->shape, d->cap, d->nrows, d->arena_cap, d->ht_cap);
+	d->peak_bytes = Max(d->peak_bytes, d->bytes);
 			return;
 		}
 	d->head[slot] = i + 1;

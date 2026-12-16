@@ -12,6 +12,7 @@
 /* keys past these leave the form: the arithmetic of the slots of any span below them stays in an int64 */
 #define DENSE_KEY_MAX	(PG_INT64_MAX / 4)
 #define DENSE_MIN_CAP	64
+#define DENSE_SMALL_BYTES 16384
 
 static uint64
 bitmap_bytes(uint64 cap)
@@ -121,6 +122,7 @@ regrid(SiftStarDim *d, int64 base, uint64 cap)
 				len[c][t] = d->dlen[c][s];
 		}
 	}
+	d->peak_bytes = Max(d->peak_bytes, sift_star_dense_bytes(sh, d->dcap, d->arena_cap) + sift_star_dense_bytes(sh, cap, 0));
 	sift_star_dense_free(d);
 	d->dhas = has;
 	for (int c = 0; c < sh->npay; c++)
@@ -135,35 +137,35 @@ regrid(SiftStarDim *d, int64 base, uint64 cap)
 
 /* the most slots the budget leaves room for */
 static uint64
-cap_limit(const SiftStarDim *d)
+cap_limit(const SiftStarShape *sh, uint64 arena_cap)
 {
-	const uint64 limit = Min(d->shape.budget, MaxAllocSize);
-	const uint64 one = sift_star_dense_bytes(&d->shape, 64, 0);
-	const uint64 fixed = sift_star_dense_bytes(&d->shape, 0, d->arena_cap);
+	const uint64 limit = Min(sh->budget, MaxAllocSize);
+	const uint64 one = sift_star_dense_bytes(sh, 64, 0);
+	const uint64 fixed = sift_star_dense_bytes(sh, 0, arena_cap);
 
 	const uint64 slots = limit <= fixed ? 0 : (limit - fixed) / one * 64;
 
 	return Min(slots, (uint64) sift_limit_or(lookup_dense_max, slots));
 }
 
-/* Preserve slot offsets when growing upward. Rebase only when the new interval cannot use the existing base. */
 static bool
-widen(SiftStarDim *d, int64 k)
+dense_fits_hash(const SiftStarShape *sh, uint64 cap, uint32 nrows)
 {
-	const int64 lo = d->nrows > 0 ? Min(d->hull_min, k) : k;
-	const int64 hi = d->nrows > 0 ? Max(d->hull_max, k) : k;
-	const uint64 span = (uint64) (hi - lo) + 1;
-	const uint64 cap = Min(Max(Max(span, (uint64) d->dcap * 2), DENSE_MIN_CAP), Min(cap_limit(d), PG_UINT32_MAX / 2));
-	int64		base;
+	const uint64 dense = sift_star_dense_bytes(sh, cap, 0);
 
-	if (cap < span || cap <= d->dcap)
-		return false;
-	base = d->dcap == 0 ? lo : k < d->dbase ? lo - (int64) (cap - span) : Max(d->dbase, hi - (int64) cap + 1);
+	if (sh->dense_span > 0 && cap <= (uint64) sh->dense_span * 2)
+		return true;
+	return dense <= DENSE_SMALL_BYTES || dense <= sift_star_hash_bytes(sh, nrows, 0) * 2;
+}
+
+/* Preserve slot offsets when growing upward; rebase only when base shifts. */
+static void
+widen(SiftStarDim *d, int64 base, uint64 cap)
+{
 	if (d->dcap > 0 && base == d->dbase)
 		extend_grid(d, cap);
 	else
 		regrid(d, base, cap);
-	return true;
 }
 
 uint64
@@ -191,48 +193,80 @@ payload_width(int64 value)
 	return value >= PG_INT32_MIN && value <= PG_INT32_MAX ? 4 : 8;
 }
 
-static bool
-reserve_payload(SiftStarDim *d, const SiftStarRow *row)
+static void
+widen_payload(SiftStarDim *d, const SiftStarShape *shape)
 {
-	SiftStarShape shape = d->shape;
-	bool		grows = false;
-
-	for (int c = 0; c < shape.npay; c++)
-		if (shape.pcls[c] == SSC_INT && !row->pay_null[c])
+	for (int c = 0; c < shape->npay; c++)
+		if (shape->pwidth[c] != d->shape.pwidth[c] && d->dcap > 0)
 		{
-			shape.pwidth[c] = Max(shape.pwidth[c], payload_width(row->pay_i[c]));
-			grows |= shape.pwidth[c] != d->shape.pwidth[c];
-		}
-	if (!grows)
-		return true;
-	if (sift_star_dense_bytes(&shape, d->dcap, d->arena_cap) > Min(shape.budget, MaxAllocSize))
-		return false;
-	for (int c = 0; c < shape.npay; c++)
-		if (shape.pwidth[c] != d->shape.pwidth[c] && d->dcap > 0)
-		{
-			d->dpay[c] = repalloc(d->dpay[c], (Size) d->dcap * shape.pwidth[c]);
+			d->dpay[c] = repalloc(d->dpay[c], (Size) d->dcap * shape->pwidth[c]);
 			for (uint32 s = d->dcap; s > 0; s--)
 				if (sift_star_dense_has(d, s - 1))
-					put_value(d->dpay[c], shape.pwidth[c], s - 1, sift_star_dense_bits(d, c, s - 1));
+					put_value(d->dpay[c], shape->pwidth[c], s - 1, sift_star_dense_bits(d, c, s - 1));
 		}
-	d->shape = shape;
-	return true;
+	d->shape = *shape;
+	if (d->dcap > 0)
+	{
+		d->bytes = sift_star_dense_bytes(&d->shape, d->dcap, d->arena_cap);
+		d->peak_bytes = Max(d->peak_bytes, d->bytes);
+	}
 }
 
 bool
 sift_star_dense_reserve(SiftStarDim *d, const SiftStarRow *row)
 {
-	const SiftStarShape *sh = &d->shape;
+	SiftStarShape shape = d->shape;
+	const uint64 limit = Min(shape.budget, MaxAllocSize);
 	const int64 k = row->key_i[0];
-	uint64		strs = 0;
+	uint64		strs = 0,
+				arena_cap,
+				cap = d->dcap;
+	int64		base = d->dbase;
+	bool		pay_grows = false,
+				need_widen;
 
 	if (row->key_null[0] || k < -DENSE_KEY_MAX || k > DENSE_KEY_MAX || sift_star_dense_row(d, k) != 0)
 		return false;
-	if (!reserve_payload(d, row) || ((uint64) k - (uint64) d->dbase >= d->dcap && !widen(d, k)))
+	for (int c = 0; c < shape.npay; c++)
+	{
+		if (shape.pcls[c] == SSC_INT && !row->pay_null[c])
+		{
+			shape.pwidth[c] = Max(shape.pwidth[c], payload_width(row->pay_i[c]));
+			pay_grows |= shape.pwidth[c] != d->shape.pwidth[c];
+		}
+		else if (shape.pcls[c] == SSC_STR && !row->pay_null[c])
+			strs += row->pay_len[c] + MAXIMUM_ALIGNOF;
+	}
+	arena_cap = strs == 0 ? d->arena_cap : sift_star_arena_grown(d, strs);
+	need_widen = d->dcap == 0 || (uint64) k - (uint64) d->dbase >= d->dcap;
+	if (need_widen)
+	{
+		const int64 lo = d->nrows > 0 ? Min(d->hull_min, k) : k;
+		const int64 hi = d->nrows > 0 ? Max(d->hull_max, k) : k;
+		const uint64 span = (uint64) (hi - lo) + 1;
+		const uint64 cap_lim = Min(cap_limit(&shape, arena_cap), PG_UINT32_MAX / 2);
+
+		cap = Min(Max(Max(span, (uint64) d->dcap * 2), DENSE_MIN_CAP), cap_lim);
+		if (cap < span || cap <= d->dcap || !dense_fits_hash(&shape, cap, d->nrows + 1))
+			return false;
+		/* Preserve slot offsets when growing upward; rebase only when k falls outside [dbase, dbase + cap). */
+		base = d->dcap == 0 ? lo : k < d->dbase ? lo - (int64) (cap - span) : Max(d->dbase, hi - (int64) cap + 1);
+		if (d->dcap > 0 && base != d->dbase &&
+			sift_star_dense_bytes(&shape, d->dcap, d->arena_cap) + sift_star_dense_bytes(&shape, cap, 0) > limit)
+			return false;
+	}
+	else if (pay_grows)
+	{
+		if (sift_star_dense_bytes(&shape, d->dcap, arena_cap) > limit || !dense_fits_hash(&shape, d->dcap, d->nrows + 1))
+			return false;
+	}
+	else if (strs > 0 && sift_star_dense_bytes(&shape, d->dcap, arena_cap) > limit)
 		return false;
-	for (int c = 0; c < sh->npay; c++)
-		strs += sh->pcls[c] == SSC_STR && !row->pay_null[c] ? row->pay_len[c] + MAXIMUM_ALIGNOF : 0;
-	return strs == 0 || sift_star_dense_bytes(sh, d->dcap, sift_star_arena_grown(d, strs)) <= Min(sh->budget, MaxAllocSize);
+	if (pay_grows)
+		widen_payload(d, &shape);
+	if (need_widen)
+		widen(d, base, cap);
+	return true;
 }
 
 void
@@ -256,26 +290,7 @@ sift_star_dense_put(SiftStarDim *d, const SiftStarRow *row)
 	d->hull_max = Max(d->hull_max, k);
 	d->nrows++;
 	d->bytes = sift_star_dense_bytes(sh, d->dcap, d->arena_cap);
-}
-
-void
-sift_star_dense_take(const SiftStarDim *d, uint32 s, SiftStarRow *row)
-{
-	*row = (SiftStarRow) {0};
-	row->key_i[0] = d->dbase + (int64) s;
-	for (int c = 0; c < d->shape.npay; c++)
-	{
-		const uint64 v = sift_star_dense_bits(d, c, s);
-
-		row->pay_null[c] = sift_star_pay_null(d, c, s);
-		if (d->shape.pcls[c] != SSC_STR)
-			row->pay_i[c] = (int64) v;
-		else if (!row->pay_null[c])
-		{
-			row->pay_p[c] = d->arena + v;
-			row->pay_len[c] = d->dlen[c][s];
-		}
-	}
+	d->peak_bytes = Max(d->peak_bytes, d->bytes);
 }
 
 void

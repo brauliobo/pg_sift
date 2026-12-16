@@ -153,6 +153,7 @@ typedef struct SiftStarShape
 	bool		lo_inc;			/* SAGG_J_RANGE_SMALL: the bounds are in the period (BETWEEN) or not (< or >) */
 	bool		hi_inc;
 	bool		sparse;			/* SiftAggXDim.sparse: no dense form */
+	uint32		dense_span;		/* planner-proven dense span (0 when unknown) */
 	uint64		budget;			/* the bytes the table may take: the work_mem a join may use; adding past it fails */
 } SiftStarShape;
 
@@ -162,6 +163,7 @@ typedef struct SiftStarDim
 	uint32		nrows;
 	uint32		cap;
 	uint64		bytes;
+	uint64		peak_bytes;
 	bool		finished;
 	bool		unique_keys;
 	uint64	   *col[SIFT_STAR_MAX_KEYS + SIFT_STAR_MAX_PAY];	/* the int64 or float8 bits of a value, the offset of a string in arena */
@@ -245,8 +247,16 @@ sift_star_rows_equal(const SiftStarDim *d, uint32 a, uint32 b)
 }
 
 extern void sift_star_dim_init(SiftStarDim *d, const SiftStarShape *shape);
+static inline uint64
+sift_star_dim_peak_extra(const SiftStarDim *d)
+{
+	return d->peak_bytes > d->bytes ? d->peak_bytes - d->bytes : 0;
+}
+
 /* Minimum bytes a 1-row hash table of shape takes in sift_star_dim_add. */
 extern uint64 sift_star_min_hash_bytes(const SiftStarShape *sh);
+/* Hash-form bytes for nrows rows and arena_cap arena bytes, before finish. */
+extern uint64 sift_star_hash_bytes(const SiftStarShape *sh, uint32 nrows, uint64 arena_cap);
 /* The bytes the table takes for nrows rows of str_bytes bytes of strings each, as sift_star_dim_add counts them: what the planner expects of a dimension */
 extern double sift_star_table_est(const SiftStarShape *sh, double nrows, double str_bytes);
 /* The same for a dimension of unique integer keys spread over span values in the dense form (agg/star/dense.h); -1 when the table would not keep that form */

@@ -648,12 +648,12 @@ sift_agg_star_joins_none(const SiftAggStarRun *r)
 static void
 record_dim_bytes(SiftAggStarRun *r)
 {
-	uint64 live = 0;
+	uint64 live = 0, peak = 0;
 
 	for (int d = 0; d < r->x->ndims; d++)
-		if (r->have[d])
-			live += r->dim[d].bytes;
-	r->bytes = Max(r->bytes, live);
+		if (r->have[d]) { live += r->dim[d].bytes; peak = Max(peak, sift_star_dim_peak_extra(&r->dim[d])); }
+	r->bytes = Max(r->bytes, live + peak);
+	if (peak > 0) sift_agg_budget_update(r->exec_budget, SIFT_AMEM_DIM, &r->tracked_dim, live + peak);
 	sift_agg_budget_update(r->exec_budget, SIFT_AMEM_DIM, &r->tracked_dim, live);
 }
 

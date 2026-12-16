@@ -263,6 +263,45 @@ sift_agg_dim_hash_bytes(const RelOptInfo *rel)
 	return rel->rows * (rel->reltarget->width + 48.0);
 }
 
+/* Trace a single integer key Var through non-setop CTEs/subqueries to an underlying base relation Var. */
+static bool
+resolve_dim_key_span(PlannerInfo *root, const Var *dvar, int64 *lo, int64 *hi)
+{
+	PlannerInfo *cur = root;
+	const Var  *v = dvar;
+
+	for (int depth = 0; depth < 8 && cur != NULL && v != NULL; depth++)
+	{
+		RangeTblEntry *rte;
+		PlannerInfo *sub;
+		const TargetEntry *te;
+		const Var  *next;
+
+		if (v->varattno <= 0 || v->varno == 0 || v->varno >= (Index) cur->simple_rel_array_size)
+			return false;
+		rte = cur->simple_rte_array[v->varno];
+		if (rte == NULL)
+			return false;
+		if (rte->rtekind == RTE_RELATION)
+			return sift_agg_stat_int_span(cur, v, true, lo, hi, NULL, NULL);
+		if (rte->rtekind == RTE_CTE && !rte->self_reference)
+			sub = sift_agg_cte_root(cur, rte);
+		else if (rte->rtekind == RTE_SUBQUERY && cur->simple_rel_array[v->varno] != NULL)
+			sub = cur->simple_rel_array[v->varno]->subroot;
+		else
+			return false;
+		if (sub == NULL || sub->parse == NULL || sub->parse->setOperations != NULL)
+			return false;
+		te = get_tle_by_resno(sub->parse->targetList, v->varattno);
+		next = te != NULL && !te->resjunk ? sift_agg_plain_var((const Node *) te->expr) : NULL;
+		if (next == NULL || next->vartype != v->vartype)
+			return false;
+		cur = sub;
+		v = next;
+	}
+	return false;
+}
+
 double
 sift_agg_dim_dense_bytes(PlannerInfo *root, const RelOptInfo *rel, SiftAggJoinMode mode,
 						 int nkeys, const Var *dvar, Oid ftype, uint64 budget,
@@ -276,16 +315,13 @@ sift_agg_dim_dense_bytes(PlannerInfo *root, const RelOptInfo *rel, SiftAggJoinMo
 	if (nkeys == 1 && !sift_star_period(mode) && !sift_star_preserves_dim(mode) &&
 		(rel->reloptkind == RELOPT_BASEREL || rel->reloptkind == RELOPT_JOINREL) &&
 		dvar != NULL && IsA(dvar, Var) && dvar->varattno > 0 &&
-		dvar->varno > 0 && dvar->varno < (Index) root->simple_rel_array_size &&
-		root->simple_rte_array[dvar->varno] != NULL &&
-		root->simple_rte_array[dvar->varno]->rtekind == RTE_RELATION &&
 		ftype == dvar->vartype &&
 		(dvar->vartype == INT2OID || dvar->vartype == INT4OID || dvar->vartype == INT8OID || dvar->vartype == DATEOID))
 	{
 		int64		lo,
 					hi;
 
-		if (sift_agg_stat_int_span(root, dvar, true, &lo, &hi, NULL, NULL))
+		if (resolve_dim_key_span(root, dvar, &lo, &hi))
 			span = Max((double) hi - (double) lo + 1, rel->rows);
 	}
 	if (span > 0)

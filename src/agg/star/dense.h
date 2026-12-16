@@ -80,8 +80,6 @@ extern uint64 sift_star_dense_bytes(const SiftStarShape *sh, uint64 cap, uint64 
 extern bool sift_star_dense_reserve(SiftStarDim *d, const SiftStarRow *row);
 /* the row into the slot sift_star_dense_reserve made room in; the strings of its payload are in the arena already, pay_i their offsets */
 extern void sift_star_dense_put(SiftStarDim *d, const SiftStarRow *row);
-/* the row of slot s as sift_star_dim_add takes it: its key and payload (strings in the arena) */
-extern void sift_star_dense_take(const SiftStarDim *d, uint32 s, SiftStarRow *row);
 extern void sift_star_dense_finish(SiftStarDim *d);
 extern void sift_star_dense_free(SiftStarDim *d);
 /* the bytes of the arena of the table once it holds len more bytes */
