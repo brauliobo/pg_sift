@@ -38,6 +38,7 @@ typedef struct AggFilterCollect
 static bool
 has_group_rte_var(Node *n, const Query *q)
 {
+#if PG_VERSION_NUM >= 180000
 	if (n == NULL)
 		return false;
 	CHECK_FOR_INTERRUPTS();
@@ -50,6 +51,11 @@ has_group_rte_var(Node *n, const Query *q)
 		return false;
 	}
 	return expression_tree_walker(n, has_group_rte_var, unconstify(Query *, q));
+#else
+	(void) n;
+	(void) q;
+	return false;
+#endif
 }
 
 static bool
