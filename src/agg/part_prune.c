@@ -31,8 +31,12 @@
 
 #include "agg/ext.h"
 #include "agg/part_prune.h"
+#include "agg/plan/unnest.h"
+#include "agg/qual/qual.h"
+#include "agg/safety.h"
 #include "agg/star/star.h"
 #include "core/memtrack.h"
+#include "core/steps.h"
 
 /* the template parameter: no statement numbers a parameter 0 */
 #define ELEM_PARAM	0
@@ -108,12 +112,51 @@ with_elem_param(PlannerInfo *root, RelOptInfo *parent, List *quals, Expr **array
 	return out;
 }
 
+static bool
+plan_prune_unit(PlannerInfo *root, RelOptInfo *parent, List *subpaths, List *quals,
+				PartitionPruneInfo **prune_out, List **rels_out, Expr **array_out)
+{
+	Expr	   *array = NULL;
+	List	   *q = with_elem_param(root, parent, quals, &array);
+	PartitionPruneInfo *prune = sift_make_partition_pruneinfo(root, parent, subpaths, q);
+	List	   *rels = NIL;
+	Expr	   *used_array = NULL;
+	bool		has_initial = false;
+
+	if (prune == NULL)
+		return false;
+	{
+		SIFT_LINEAR_WALK(inf_w, list_length(prune->prune_infos));
+
+		foreach_ptr(List, levels, prune->prune_infos)
+		{
+			SIFT_LINEAR_WALK(lv_w, list_length(levels));
+
+			SIFT_WALK_STEP(inf_w);
+			foreach_node(PartitionedRelPruneInfo, pi, levels)
+			{
+				SIFT_WALK_STEP(lv_w);
+				fix_opfuncids((Node *) pi->initial_pruning_steps);
+				rels = lappend_oid(rels, planner_rt_fetch(pi->rtindex, root)->relid);
+				if (uses_elem_param((Node *) pi->initial_pruning_steps, NULL))
+					used_array = array;
+				if (pi->initial_pruning_steps != NIL)
+					has_initial = true;
+			}
+		}
+	}
+	*prune_out = prune;
+	*rels_out = rels;
+	*array_out = used_array;
+	return has_initial;
+}
+
 void
 sift_agg_part_prune_plan(PlannerInfo *root, RelOptInfo *parent, List *leaves, SiftAggSpec *spec)
 {
-	Expr	   *array = NULL;
-	List	   *quals = with_elem_param(root, parent, extract_actual_clauses(parent->baserestrictinfo, false), &array);
+	List	   *quals = extract_actual_clauses(parent->baserestrictinfo, false);
 	List	   *subpaths = NIL;
+	List	   *ordered;
 
 	if (!enable_partition_pruning || quals == NIL)
 		return;
@@ -124,17 +167,31 @@ sift_agg_part_prune_plan(PlannerInfo *root, RelOptInfo *parent, List *leaves, Si
 		p->parent = leaf;
 		subpaths = lappend(subpaths, p);
 	}
-	spec->prune = sift_make_partition_pruneinfo(root, parent, subpaths, quals);
-	if (spec->prune == NULL)
-		return;
-	foreach_ptr(List, levels, spec->prune->prune_infos)
-		foreach_node(PartitionedRelPruneInfo, pi, levels)
+	(void) plan_prune_unit(root, parent, subpaths, quals, &spec->prune, &spec->prune_rels, &spec->prune_array);
+	ordered = sift_agg_quals_in_order(root, parent->baserestrictinfo);
+	{
+		SIFT_LINEAR_WALK(ord_w, list_length(ordered));
+
+		foreach_node(RestrictInfo, ri, ordered)
 		{
-			fix_opfuncids((Node *) pi->initial_pruning_steps);
-			spec->prune_rels = lappend_oid(spec->prune_rels, planner_rt_fetch(pi->rtindex, root)->relid);
-			if (uses_elem_param((Node *) pi->initial_pruning_steps, NULL))
-				spec->prune_array = array;
+			NullTest   *guard = NULL;
+			Expr	   *other;
+			List	   *opt_quals;
+			PartitionPruneInfo *opt_prune = NULL;
+			List	   *opt_rels = NIL;
+			Expr	   *opt_array = NULL;
+
+			SIFT_WALK_STEP(ord_w);
+			if (!ri->pseudoconstant && agg_planned_qual_may_raise(root, (Node *) ri->clause))
+				break;
+			other = sift_agg_qual_optional_param(ri->clause, &guard);
+			if (other == NULL)
+				continue;
+			opt_quals = is_andclause(other) ? ((BoolExpr *) other)->args : list_make1(other);
+			if (plan_prune_unit(root, parent, subpaths, opt_quals, &opt_prune, &opt_rels, &opt_array))
+				spec->prune_opt = lappend(spec->prune_opt, list_make4(copyObject(guard), opt_prune, opt_rels, opt_array));
 		}
+	}
 }
 
 /* a partitioned table of the steps: its partitions, NULL when it has no step for the start of the execution or its partitions are no longer those of the plan */
@@ -241,7 +298,7 @@ match_level(PruneLevel *lv, int j, Bitmapset **keep, MemoryContext scratch)
 
 /* the values of the template: the elements of the array the execution gives (none of a NULL array), and one mutable Const slot */
 static void
-elem_values(const SiftAggSpec *spec, PlanState *ps, Const **slot, Datum **values, bool **nulls, int *n)
+elem_values(Expr *prune_array, PlanState *ps, Const **slot, Datum **values, bool **nulls, int *n)
 {
 	ExprState  *es;
 	Datum		d;
@@ -252,7 +309,7 @@ elem_values(const SiftAggSpec *spec, PlanState *ps, Const **slot, Datum **values
 	bool		byval;
 	char		align;
 
-	es = ExecInitExpr(spec->prune_array, ps);
+	es = ExecInitExpr(prune_array, ps);
 	d = ExecEvalExprSwitchContext(es, ps->ps_ExprContext, &isnull);
 	if (isnull)
 	{
@@ -266,7 +323,7 @@ elem_values(const SiftAggSpec *spec, PlanState *ps, Const **slot, Datum **values
 	elemtype = ARR_ELEMTYPE(a);
 	get_typlenbyvalalign(elemtype, &len, &byval, &align);
 	deconstruct_array(a, elemtype, len, byval, align, values, nulls, n);
-	*slot = makeConst(elemtype, -1, exprCollation((Node *) spec->prune_array), len, (Datum) 0, true, byval);
+	*slot = makeConst(elemtype, -1, exprCollation((Node *) prune_array), len, (Datum) 0, true, byval);
 }
 
 /* a dimension of the join keeps the rows no fact row matches: they come out when the scan of a partition ends */
@@ -301,7 +358,7 @@ keep_parts(SiftAggSpec *s, Bitmapset *keep)
 	s->nparts = n;
 }
 
-/* the partitions of the scan the steps keep when it begins, by their place in the scan; false without steps to run */
+/* the partitions of the scan one unit of steps keeps when it begins; false without steps to run */
 static bool
 part_prune_keep(const SiftAggSpec *spec, PlanState *ps, int eflags, Bitmapset **kept)
 {
@@ -321,7 +378,7 @@ part_prune_keep(const SiftAggSpec *spec, PlanState *ps, int eflags, Bitmapset **
 	scratch = AllocSetContextCreate(prune_cxt, "sift part prune step", ALLOCSET_SMALL_SIZES);
 	old = MemoryContextSwitchTo(prune_cxt);
 	if (spec->prune_array != NULL)
-		elem_values(spec, ps, &slot, &values, &nulls, &n);
+		elem_values(spec->prune_array, ps, &slot, &values, &nulls, &n);
 	keep = bms_copy(spec->prune->other_subplans);
 	rel = list_head(spec->prune_rels);
 	foreach_ptr(List, levels, spec->prune->prune_infos)
@@ -373,19 +430,57 @@ part_prune_keep(const SiftAggSpec *spec, PlanState *ps, int eflags, Bitmapset **
 	return true;
 }
 
+/* intersect the unconditional pruning steps with any optional-parameter steps whose guard evaluates to false */
+static bool
+part_prune_keep_all(const SiftAggSpec *spec, PlanState *ps, int eflags, Bitmapset **kept)
+{
+	Bitmapset  *keep = NULL;
+	bool		ran = false;
+
+	if ((spec->prune == NULL && spec->prune_opt == NIL) || (eflags & EXEC_FLAG_EXPLAIN_GENERIC))
+		return false;
+	if (part_prune_keep(spec, ps, eflags, &keep))
+		ran = true;
+	{
+		SIFT_LINEAR_WALK(opt_w, list_length(spec->prune_opt));
+
+		foreach_ptr(List, opt, spec->prune_opt)
+		{
+			bool		guard = false;
+			SiftAggSpec unit = {.nparts = spec->nparts,.prune = lsecond(opt),.prune_rels = lthird(opt),.prune_array = lfourth(opt)};
+			Bitmapset  *opt_keep = NULL;
+
+			SIFT_WALK_STEP(opt_w);
+			if (ran && bms_is_empty(keep))
+				break;
+			if (!sift_agg_qual_eval_null_test(castNode(NullTest, linitial(opt)), ps->state->es_param_list_info, &guard) || guard)
+				continue;
+			if (part_prune_keep(&unit, ps, eflags, &opt_keep))
+			{
+				keep = ran ? bms_int_members(keep, opt_keep) : opt_keep;
+				ran = true;
+			}
+		}
+	}
+	if (ran)
+		*kept = keep;
+	return ran;
+}
+
 void
 sift_agg_part_prune_exec(SiftAggSpec *spec, PlanState *ps, int eflags)
 {
 	Bitmapset  *keep;
 
-	if (part_prune_keep(spec, ps, eflags, &keep))
+	if (part_prune_keep_all(spec, ps, eflags, &keep))
 		keep_parts(spec, keep);
 }
 
 List *
 sift_agg_part_prune_pack(const SiftAggSpec *spec)
 {
-	return spec->prune != NULL ? list_make3(spec->prune, spec->prune_rels, spec->prune_array) : NIL;
+	return spec->prune != NULL || spec->prune_opt != NIL ?
+		list_make4(spec->prune, spec->prune_rels, spec->prune_array, spec->prune_opt) : NIL;
 }
 
 void
@@ -394,6 +489,7 @@ sift_agg_part_prune_unpack(List *packed, SiftAggSpec *spec)
 	spec->prune = packed != NIL ? linitial(packed) : NULL;
 	spec->prune_rels = packed != NIL ? lsecond(packed) : NIL;
 	spec->prune_array = packed != NIL ? lthird(packed) : NULL;
+	spec->prune_opt = list_length(packed) >= 4 ? lfourth(packed) : NIL;
 }
 
 bool
@@ -402,7 +498,7 @@ sift_agg_part_prune_packed(List *packed, int nparts, PlanState *ps, int eflags, 
 	SiftAggSpec spec = {.nparts = nparts};
 
 	sift_agg_part_prune_unpack(packed, &spec);
-	return part_prune_keep(&spec, ps, eflags, kept);
+	return part_prune_keep_all(&spec, ps, eflags, kept);
 }
 
 bool

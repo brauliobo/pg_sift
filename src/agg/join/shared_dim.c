@@ -361,7 +361,7 @@ canon_agg(const SiftAggState *st, CanonCtx *cx, StringInfo buf, CanonExpr *c)
 	const TupleDesc desc = st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor;
 
 	if (sp->rows || sp->topk != 0 || sp->lock_k != 0 || sp->par_strategy != 0 ||
-		sp->nparts > 0 || sp->prune != NULL || sp->prune_array != NULL || st->pg_fallback != NULL ||
+		sp->nparts > 0 || sp->prune != NULL || sp->prune_array != NULL || sp->prune_opt != NIL || st->pg_fallback != NULL ||
 		(x != NULL ? x->ndims : 0) != list_length(st->css.custom_ps) ||
 		sift_agg_group_order_may_raise(sp) || unsafe_private_expr((Node *) cs->custom_private, NULL) ||
 		sift_agg_session_dependent((Node *) cs->custom_private))

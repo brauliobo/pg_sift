@@ -320,7 +320,7 @@ spec_may_raise(const SiftAggSpec *spec, uint8 target_raise_mask, bool unnest_cov
 		*skip_kids = spec->ext == NULL;
 	if (spec->may_raise || !spec_exprs_ok(NULL, spec, &dr) || sift_agg_group_order_may_raise(spec) ||
 		spec->topk != 0 || spec->ntopk > 0 || spec->topk_count != NIL || spec->skip != NULL ||
-		spec->rows || spec->prune != NULL || spec->prune_array != NULL ||
+		spec->rows || spec->prune != NULL || spec->prune_array != NULL || spec->prune_opt != NIL ||
 		OidIsValid(spec->text_indexoid) ||
 		!spec_cols_cast_ok(spec, &f8_paths) || f8_paths != NULL ||
 		(spec->ext != NULL && spec->ext->unnest && !unnest_covered))

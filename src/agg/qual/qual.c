@@ -20,6 +20,7 @@
 #include "agg/ht/ht.h"
 #include "agg/qual/bqual.h"
 #include "agg/qual/qual.h"
+#include "agg/vexpr.h"
 #include "col/am/preds.h"
 #include "col/like/simd.h"
 #include "core/steps.h"
@@ -137,16 +138,38 @@ null_test_arg(const Node *n, NullTestType *testtype)
 	return strip_relabel_node((const Node *) nt->arg);
 }
 
+bool
+sift_agg_qual_eval_null_test(const NullTest *guard, ParamListInfo params, bool *result)
+{
+	NullTestType testtype;
+	const Node *arg = null_test_arg((const Node *) guard, &testtype);
+
+	if (arg == NULL)
+		return false;
+	if (IsA(arg, Const))
+	{
+		*result = (testtype == IS_NULL) == ((const Const *) arg)->constisnull;
+		return true;
+	}
+	if (IsA(arg, Param) && ((const Param *) arg)->paramkind == PARAM_EXTERN)
+	{
+		Datum		value;
+		bool		isnull;
+
+		if (!sift_agg_param_value(params, (const Param *) arg, &value, &isnull))
+			return false;
+		*result = (testtype == IS_NULL) == isnull;
+		return true;
+	}
+	return false;
+}
+
 static bool
 const_null_test(const Node *n, bool *result)
 {
-	NullTestType testtype;
-	const Node *arg = null_test_arg(n, &testtype);
+	const Node *arg = null_test_arg(n, NULL);
 
-	if (arg == NULL || !IsA(arg, Const))
-		return false;
-	*result = (testtype == IS_NULL) == ((const Const *) arg)->constisnull;
-	return true;
+	return arg != NULL && IsA(arg, Const) && sift_agg_qual_eval_null_test((const NullTest *) n, NULL, result);
 }
 
 static bool
@@ -155,6 +178,34 @@ param_null_test(const Node *n)
 	const Node *arg = null_test_arg(n, NULL);
 
 	return arg != NULL && IsA(arg, Param) && ((const Param *) arg)->paramkind == PARAM_EXTERN;
+}
+
+Expr *
+sift_agg_qual_optional_param(const Expr *clause, NullTest **guard_out)
+{
+	const List *args;
+	const Node *a,
+			   *b;
+
+	if (!IsA(clause, BoolExpr) || ((const BoolExpr *) clause)->boolop != OR_EXPR ||
+		list_length(((const BoolExpr *) clause)->args) != 2)
+		return NULL;
+	args = ((const BoolExpr *) clause)->args;
+	a = (const Node *) linitial(args);
+	b = (const Node *) lsecond(args);
+	if (param_null_test(a))
+	{
+		if (guard_out != NULL)
+			*guard_out = unconstify(NullTest *, (const NullTest *) a);
+		return (Expr *) b;
+	}
+	if (param_null_test(b))
+	{
+		if (guard_out != NULL)
+			*guard_out = unconstify(NullTest *, (const NullTest *) b);
+		return (Expr *) a;
+	}
+	return NULL;
 }
 
 static bool
@@ -289,26 +340,18 @@ optional_or_other(const Expr *clause, bool param_mode, bool *guard_out)
 	const Node *a,
 			   *b;
 
+	if (param_mode)
+		return sift_agg_qual_optional_param(clause, NULL);
 	if (!IsA(clause, BoolExpr) || ((const BoolExpr *) clause)->boolop != OR_EXPR ||
 		list_length(((const BoolExpr *) clause)->args) != 2)
 		return NULL;
 	args = ((const BoolExpr *) clause)->args;
 	a = (const Node *) linitial(args);
 	b = (const Node *) lsecond(args);
-	if (param_mode)
-	{
-		if (param_null_test(a))
-			return (Expr *) b;
-		if (param_null_test(b))
-			return (Expr *) a;
-	}
-	else
-	{
-		if (const_null_test(a, guard_out))
-			return (Expr *) b;
-		if (const_null_test(b, guard_out))
-			return (Expr *) a;
-	}
+	if (const_null_test(a, guard_out))
+		return (Expr *) b;
+	if (const_null_test(b, guard_out))
+		return (Expr *) a;
 	return NULL;
 }
 
