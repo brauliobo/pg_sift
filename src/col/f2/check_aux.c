@@ -22,6 +22,7 @@
 #include "col/f2/preagg/v2_soa.h"
 #include "col/f2/stats.h"
 #include "col/f2/mstats.h"
+#include "col/f2/preagg/cell_counts.h"
 #include "col/granule/part/int.h"
 #include "col/granule/part/range_zone.h"
 #include "col/granule/tstride.h"
@@ -642,6 +643,13 @@ check_schema_defaults(const SiftAuxPart *p, const uint8 *sec, uint64 len)
 	return NULL;
 }
 
+static const char *
+check_preagg_cell_counts(const SiftAuxPart *p, const uint8 *sec, uint64 len)
+{
+	(void) p;
+	return sift_preagg_cell_counts_validate(sec, len, NULL, 0) ? NULL : "preagg cell counts section is malformed";
+}
+
 typedef const char *(*AuxCheck) (const SiftAuxPart *p, const uint8 *sec, uint64 len);
 
 static const struct
@@ -655,6 +663,7 @@ static const struct
 	{SEC_TID_OFFSETS, check_tid_offsets},
 	{SEC_ZONES, check_zones},
 	{SEC_PREAGG, check_preagg},
+	{SEC_PREAGG_CELL_COUNTS, check_preagg_cell_counts},
 	{SEC_DERIVED_LIST, check_derived_list},
 	{SEC_LOOKUP_DEPS, check_lookup_deps},
 	{SEC_LOOKUP_RAW_CUBE, check_lookup_raw_cube},

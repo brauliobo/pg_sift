@@ -182,6 +182,7 @@ preagg_bytes(const SiftPart *part)
 			case SEC_LOOKUP_DEPS:
 			case SEC_LOOKUP_RAW_CUBE:
 			case SEC_PREAGG_CONTRIB:
+			case SEC_PREAGG_CELL_COUNTS:
 			case SEC_PREAGG:
 			case SEC_PREAGG_SUPER:
 			case SEC_PREAGG_ROLLUP:

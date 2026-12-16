@@ -446,10 +446,12 @@ sift_preagg_soa_block_matches(const SiftPreaggCubeDesc *cd,
 	return true;
 }
 
-static bool
-parse_block_dir(const SiftPreaggCubeDesc *cd, SiftSpan *sp, uint32 nblocks,
-				uint32 payload_len, SiftPreaggSoaBlockMeta *metas)
+bool
+sift_preagg_soa_parse_block_dir(const SiftPreaggCubeDesc *cd, const uint8 *dir_buf, uint32 dir_len,
+								uint32 nblocks, uint32 payload_len, SiftPreaggSoaBlockMeta *metas)
 {
+	SiftSpan	sp_local = sift_span_make(dir_buf, dir_len);
+	SiftSpan   *sp = &sp_local;
 	for (uint32 b = 0; b < nblocks; b++)
 	{
 		SiftPreaggSoaBlockMeta *bm = &metas[b];
@@ -805,7 +807,7 @@ sift_preagg_soa_gran_unpack_projected(const SiftPreaggCubeDesc *cd,
 		SiftSpan	dsp = sift_span_make(sp.ptr, dir_len);
 
 		metas = palloc_array(SiftPreaggSoaBlockMeta, nblocks);
-		if (!parse_block_dir(cd, &dsp, nblocks, payload_len, metas))
+		if (!sift_preagg_soa_parse_block_dir(cd, dsp.ptr, (uint32) dsp.len, nblocks, payload_len, metas))
 		{
 			pfree(metas);
 			return false;
@@ -960,7 +962,7 @@ sift_preagg_soa_try_skip(const SiftPreaggCubeDesc *cd, const uint8 *hdr_buf, siz
 	{
 		SiftSpan	dsp = sift_span_make(sp.ptr, dir_len);
 		SiftPreaggSoaBlockMeta *metas = palloc_array(SiftPreaggSoaBlockMeta, nblocks);
-		if (!parse_block_dir(cd, &dsp, nblocks, (uint32) (wlen - dir_off - dir_len), metas)) { pfree(metas); return false; }
+		if (!sift_preagg_soa_parse_block_dir(cd, dsp.ptr, (uint32) dsp.len, nblocks, (uint32) (wlen - dir_off - dir_len), metas)) { pfree(metas); return false; }
 		for (uint32 b = 0; b < nblocks; b++)
 			if (sift_preagg_soa_block_matches(cd, &metas[b], spec)) { kept_cells += metas[b].ncells; kept_blocks++; }
 		pfree(metas);

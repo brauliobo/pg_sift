@@ -211,13 +211,13 @@ check "subsequent partial drain under ceiling 2.4 re-stamps bit 51" test "$out" 
 
 # 7. Capability boundary & unsupported-capability refusal with ZERO false quarantine
 check "upgrade accepts bit 48 and bit 51" test "$(sql "$p" "SELECT sift._test_f2_upgrade_format('col_24', 4, (1::int8 << 48) | (1::int8 << 51))")" = "2.4"
-bad52=$(sql "$p" "SELECT sift._test_f2_upgrade_format('col_24', 4, (1::int8 << 52))" 2>&1 || true)
-check "upgrade rejects unallocated bit 52 cleanly" bash -c "grep -qi 'unknown format capability' <<<\"\$1\"" _ "$bad52"
+bad54=$(sql "$p" "SELECT sift._test_f2_upgrade_format('col_24', 4, (1::int8 << 54))" 2>&1 || true)
+check "upgrade rejects unallocated bit 54 cleanly" bash -c "grep -qi 'unknown format capability' <<<\"\$1\"" _ "$bad54"
 
 sql "$p" "CREATE TABLE cap_sim (id int PRIMARY KEY, v int NOT NULL)" \
 	"INSERT INTO cap_sim SELECT i, i FROM generate_series(1, 128) i" \
 	"CREATE INDEX cap_sim_idx ON cap_sim USING sift_col (id, v)" \
-	"SELECT public.set_meta_flags('cap_sim_idx', (1::int8 << 52), 0)" >/dev/null || bail "cap_sim setup"
+	"SELECT public.set_meta_flags('cap_sim_idx', (1::int8 << 54), 0)" >/dev/null || bail "cap_sim setup"
 refused=$(sql "$p" "SELECT count(*) FROM sift.check('cap_sim_idx', true)" 2>&1 || true)
 check "unsupported capability bit refuses open cleanly (0A000)" bash -c "grep -qiE 'unsupported|feature|upgrade|compat' <<<\"\$1\"" _ "$refused"
 qcnt=$(sql "$p" "SELECT count(*) FROM sift.quarantine")

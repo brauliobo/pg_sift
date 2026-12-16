@@ -427,12 +427,20 @@ lazy_cand_viable_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o, MapLazyS
 		o->npreds == npred && o->gd != NULL;
 
 	if (npred == 0 || o->rows_pass)
-		return true;
+	{
+		for (int c = 0; c < cand->plan_layout.ncubes; c++)
+			if (sift_agg_map_plan_calendar_ok(m, o, &cand->plan_layout.cube[c]))
+				return true;
+		return false;
+	}
 	for (int c = 0; c < cand->plan_layout.ncubes; c++)
 	{
 		const SiftPreaggCubeDesc *cd = &cand->plan_layout.cube[c];
 		int			uncovered = 0;
 		bool		decided_ok = true;
+
+		if (!sift_agg_map_plan_calendar_ok(m, o, cd))
+			continue;
 
 		for (int k = 0; k < npred; k++)
 		{
@@ -716,16 +724,21 @@ bind_payload(SiftAggMapPreagg *m, const SiftF2GranOffer *o, SiftPreaggStored *st
 		return pb->usable;
 	}
 	m->cur_cache = ce;
-	MemoryContextReset(pay_cx);
-	old = MemoryContextSwitchTo(pay_cx);
 	record = sift_preagg_bind_record(&m->bound_record, record);
-	part = record != NULL ? sift_part_open_desc(rel, &record->part, sift_derived_part_id(rel)) : o->part;
-	pp = (record == NULL || sift_preagg_record_covers_offer(stored, record, o))
-		? sift_preagg_part_open(rel, part) : NULL;
-	if (dict_gen != 0)
+	if (ce != NULL && ce->part != NULL && ce->part_gen_cached == gen)
 	{
-		dict.rel = rel; dict.part = part; dict.desc = &record->part;
+		old = MemoryContextSwitchTo(pay_cx);
+		part = ce->part;
 	}
+	else
+	{
+		MemoryContextReset(pay_cx);
+		if (ce != NULL) { ce->part = NULL; ce->counts = NULL; ce->part_gen_cached = 0; }
+		old = MemoryContextSwitchTo(pay_cx);
+		part = record != NULL ? sift_part_open_desc(rel, &record->part, sift_derived_part_id(rel)) : o->part;
+	}
+	pp = (record == NULL || sift_preagg_record_covers_offer(stored, record, o)) ? sift_preagg_part_open(rel, part) : NULL;
+	if (dict_gen != 0) { dict.rel = rel; dict.part = part; dict.desc = &record->part; }
 	MemoryContextSwitchTo(old);
 	if (ce != NULL || !m->bound || pb->stored != stored || m->dict_gen != dict_gen ||
 		!sift_preagg_bind_same_layout(&m->layout, pp))
@@ -887,10 +900,10 @@ sift_agg_map_bind_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 	const bool	inline_ok = !whole_part && inline_may_have_elem_cubes(o);
 
 	m->preds_checked = false;
-	if (o->phys == NULL && !whole_part && m->lazy_stored != NIL)
-		materialize_lazy_stored(m, o);
 	if (!m->part_bound || m->part_gen != o->desc->part_gen)
 		sift_agg_map_bind_part(m, o);
+	if (o->phys == NULL && !whole_part && m->lazy_stored != NIL)
+		materialize_lazy_stored(m, o);
 	if (m->stored == NIL && !inline_ok)
 		return (m->pb.usable = false);
 	if (o->phys == NULL && m->stored != NIL)
@@ -907,11 +920,9 @@ sift_agg_map_bind_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 			const SiftDerivedRecord *rec = sift_preagg_stored_elem_record(fast_stored, o);
 			MapStoredPartCache *ce = rec != NULL ? sift_agg_map_part_cache_at(m, fast_stored, fast_idx) : NULL;
 
-			if (rec != NULL && sift_agg_map_budget_rec_rejects(m, ce, o, rec))
-			{
-				*miss_reason = "cube_cost_exceeds_raw";
-				*miss_fixable = false;
-			}
+			if (rec != NULL && (sift_agg_map_budget_rec_rejects(m, ce, o, rec) ||
+								sift_agg_map_preopen_budget_rejects(m, o, fast_stored, ce, rec)))
+				*miss_reason = "cube_cost_exceeds_raw", *miss_fixable = false;
 			else if (rec != NULL && bind_payload_cb(m, o, fast_stored, fast_idx, rec, NULL) &&
 					 try_fn(m, o, miss_reason, miss_fixable))
 				return true;
@@ -930,45 +941,33 @@ sift_agg_map_bind_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 			if (skip || !sift_agg_map_stored_plan_preds_ok(m, o, stored))
 				continue;
 			if (sift_agg_map_budget_dominated(m, stored))
-			{
-				*miss_reason = "cube_cost_exceeds_raw";
-				*miss_fixable = false;
-				continue;
-			}
+			{ *miss_reason = "cube_cost_exceeds_raw"; *miss_fixable = false; continue; }
 			rec = sift_preagg_stored_elem_record(stored, o);
 			if (rec == NULL)
 				continue;
 			ce = sift_agg_map_part_cache_at(m, stored, cur_idx);
-			if (sift_agg_map_budget_rec_rejects(m, ce, o, rec))
-			{
-				*miss_reason = "cube_cost_exceeds_raw";
-				*miss_fixable = false;
-				continue;
-			}
+			if (sift_agg_map_budget_rec_rejects(m, ce, o, rec) ||
+				sift_agg_map_preopen_budget_rejects(m, o, stored, ce, rec))
+			{ *miss_reason = "cube_cost_exceeds_raw"; *miss_fixable = false; continue; }
 			if (bind_payload_cb(m, o, stored, cur_idx, rec, &incompat))
 			{
-				if (try_fn(m, o, miss_reason, miss_fixable))
-					return true;
+				if (try_fn(m, o, miss_reason, miss_fixable)) return true;
 				continue;
 			}
 			if (incompat)
 			{
 				stored->rejected = true;
-				if (cur_idx < 64)
-					m->stored_rejected_mask |= UINT64CONST(1) << cur_idx;
+				if (cur_idx < 64) m->stored_rejected_mask |= UINT64CONST(1) << cur_idx;
 			}
 		}
 	}
 	if (!inline_ok)
 	{
-		if (m->pb.stored == NULL)
-			m->pb.usable = false;
+		if (m->pb.stored == NULL) m->pb.usable = false;
 		if (!whole_part && o->phys == NULL && m->lazy_stored == NIL)
 		{
-			if (!has_viable_stored(m, m->stored_rejected_mask))
-				m->permanent_no_cube = true;
-			else if (!has_viable_stored(m, m->stored_rejected_mask | m->part_rejected_mask))
-				m->part_no_cube = true;
+			if (!has_viable_stored(m, m->stored_rejected_mask)) m->permanent_no_cube = true;
+			else if (!has_viable_stored(m, m->stored_rejected_mask | m->part_rejected_mask)) m->part_no_cube = true;
 		}
 		return false;
 	}
@@ -982,14 +981,11 @@ sift_agg_map_bind_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 			return try_fn(m, o, miss_reason, miss_fixable);
 		if (emb_incompat || (m->pb.pp == NULL && no_emb))
 		{
-			m->emb_checked = true;
-			m->emb_unusable = true;
+			m->emb_checked = true; m->emb_unusable = true;
 			if (o->gd != NULL && o->phys == NULL && m->lazy_stored == NIL)
 			{
-				if (!has_viable_stored(m, m->stored_rejected_mask))
-					m->permanent_no_cube = true;
-				else if (!has_viable_stored(m, m->stored_rejected_mask | m->part_rejected_mask))
-					m->part_no_cube = true;
+				if (!has_viable_stored(m, m->stored_rejected_mask)) m->permanent_no_cube = true;
+				else if (!has_viable_stored(m, m->stored_rejected_mask | m->part_rejected_mask)) m->part_no_cube = true;
 			}
 		}
 		return false;

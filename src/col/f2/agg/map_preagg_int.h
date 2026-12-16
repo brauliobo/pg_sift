@@ -15,6 +15,7 @@
 #include "col/f2/agg/preagg_dist.h"
 #include "col/f2/agg/preagg_elem.h"
 #include "col/f2/agg/unnest/int.h"
+#include "col/f2/preagg/cell_counts.h"
 #include "col/f2/pred/pred.h"
 
 #define MAP_ROWS_ONLY	(-1)
@@ -159,6 +160,10 @@ typedef struct MapStoredPartCache
 	uint16		rej_bound_mask;
 	bool		rej_all_blocks;
 	bool		rej_has_dist;
+	uint64		part_gen_cached;
+	const SiftPart *part;
+	SiftPreaggCellCounts *counts;
+	int			rej_cube;
 } MapStoredPartCache;
 
 typedef struct MapLazyStored
@@ -250,6 +255,10 @@ extern void sift_agg_map_open_stored(SiftAggMapPreagg *m);
 extern bool sift_agg_map_bind_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 									  MapPreaggTryFn try_fn, const char **miss_reason, bool *miss_fixable);
 extern bool sift_agg_map_stored_plan_preds_ok(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggStored *stored);
+extern bool sift_agg_map_plan_calendar_ok(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd);
+extern bool sift_agg_map_preopen_budget_rejects(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
+												SiftPreaggStored *stored, MapStoredPartCache *ce,
+												const SiftDerivedRecord *rec);
 extern void sift_agg_map_build_read_spec(const SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 										 const SiftPreaggCubeDesc *cd, SiftPreaggReadSpec *spec);
 extern MapStoredPartCache *sift_agg_map_part_cache_at(SiftAggMapPreagg *m, SiftPreaggStored *stored, int idx);

@@ -8,6 +8,7 @@
 #include "col/f2/meta.h"
 #include "col/f2/part/format.h"
 #include "col/f2/part/wide.h"
+#include "col/f2/preagg/cell_counts.h"
 #include "col/granule/granule.h"
 #include "core/dispatch.h"
 #include "core/errctx.h"
@@ -132,7 +133,7 @@ static bool
 sift_part_section_inlinable(uint16 tag)
 {
 	return tag == SEC_SCHEMA || tag == SEC_GRANULE_DIR || tag == SEC_DICTS || tag == SEC_TID_INDEX || tag == SEC_TID_OFFSETS || tag == SEC_GRANULE_TSTRIDE || tag == SEC_VARIANT_EXC || tag == SEC_WIDE_STREAMS || tag == SEC_DYN_JSONB || tag == SEC_PREAGG || tag == SEC_POINT ||
-		tag == SEC_SKIP_INDEX || tag == SEC_KLL || tag == SEC_KEY_MARKS || tag == SEC_COL_STATS || tag == SEC_MERGEABLE_STATS || tag == SEC_SCHEMA_DEFAULTS || tag == SEC_ZONES || tag == SEC_RANGE_ZONES || tag == SEC_DERIVED_LIST || tag == SEC_AGG_TOTALS || tag == SEC_LOOKUP_DEPS || tag == SEC_LOOKUP_RAW_CUBE || tag == SEC_PREAGG_CONTRIB;
+		tag == SEC_SKIP_INDEX || tag == SEC_KLL || tag == SEC_KEY_MARKS || tag == SEC_COL_STATS || tag == SEC_MERGEABLE_STATS || tag == SEC_SCHEMA_DEFAULTS || tag == SEC_ZONES || tag == SEC_RANGE_ZONES || tag == SEC_DERIVED_LIST || tag == SEC_AGG_TOTALS || tag == SEC_LOOKUP_DEPS || tag == SEC_LOOKUP_RAW_CUBE || tag == SEC_PREAGG_CONTRIB || tag == SEC_PREAGG_CELL_COUNTS;
 }
 
 static int
@@ -423,8 +424,8 @@ sift_part_write(Relation rel, const SiftPartIn *input)
 {
 	SiftPartIn *in = palloc(sizeof(*in));
 	int			nsec = input->nsections;
-	SiftSecInput *secs = palloc((Max(nsec, 1) + 2) * sizeof(SiftSecInput));
-	SiftSecDirEntry *dir = palloc0((Max(nsec, 1) + 2) * sizeof(SiftSecDirEntry));
+	SiftSecInput *secs = palloc((Max(nsec, 1) + 3) * sizeof(SiftSecInput));
+	SiftSecDirEntry *dir = palloc0((Max(nsec, 1) + 3) * sizeof(SiftSecDirEntry));
 	uint64		stream_bytes = 0, npages = 0;
 	uint32		inline_bytes = 0, fixed;
 	bool		inline_stream, wide_mode = false;
@@ -447,6 +448,7 @@ sift_part_write(Relation rel, const SiftPartIn *input)
 	hdr_ver = sift_part_write_version(rel, fmt21_flags);
 	if (sift_dyn_part_build_sec(rel, in, secs, &nsec, hdr_ver))
 		fmt21_flags |= SIFT_PART_F21_DYN_JSONB;
+	sift_preagg_cell_counts_build_sec(hdr_ver, secs, &nsec);
 	compressed = sift_part_prepare_sections(rel, secs, nsec, hdr_ver, &fmt21_flags, &req_compat);
 	inline_stream = fits_header_page(secs, nsec);
 	if (!inline_stream)

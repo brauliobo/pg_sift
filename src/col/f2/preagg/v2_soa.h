@@ -147,5 +147,9 @@ extern bool sift_preagg_soa_gran_inspect(const SiftPreaggCubeDesc *cd,
 										 const void *wire, uint64 wlen,
 										 uint32 *nblocks_out, uint32 *ncells_out,
 										 uint64 *soa_bytes_out, uint64 *row_bytes_out);
+extern bool sift_preagg_soa_parse_block_dir(const SiftPreaggCubeDesc *cd,
+											const uint8 *dir_buf, uint32 dir_len,
+											uint32 nblocks, uint32 payload_len,
+											SiftPreaggSoaBlockMeta *metas);
 
 #endif							/* SIFT_PREAGG_V2_SOA_H */

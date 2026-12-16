@@ -990,6 +990,8 @@ col/f2/preagg/build_read.h
 col/f2/preagg/build_stream.h
 col/f2/preagg/cd_stamp.c
 col/f2/preagg/cd_stamp.h
+col/f2/preagg/cell_counts.c
+col/f2/preagg/cell_counts.h
 col/f2/preagg/compact_merge.bounds.def
 col/f2/preagg/cond_stream.c
 col/f2/preagg/cond_stream.h

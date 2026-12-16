@@ -13,6 +13,7 @@
 
 #include "col/f2/meta.h"
 #include "col/f2/part/agg_totals.h"
+#include "col/f2/preagg/cell_counts.h"
 #include "col/f2/build/stream_int.h"
 #include "col/granule/part/int.h"
 #include "col/granule/part/vers_codec.h"
@@ -161,7 +162,7 @@ SiftPartDesc
 sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_out, int *nended_out)
 {
 	MemoryContext old = MemoryContextSwitchTo(w->cx);
-	SiftSecInput secs[26];
+	SiftSecInput secs[27];
 	SiftSecDirEntry dir[lengthof(secs)] = {{0}};
 	int			nsec = 0;
 	const SiftPartSpec *spec = &w->f->spec;
@@ -334,7 +335,7 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 	{
 		uint32		inline_bytes = 0,
 					ninline,
-					fixed = sizeof(SiftPartHeaderData) + (uint32) nsec * sizeof(SiftSecDirEntry);
+					fixed;
 		uint64		tail_bytes = 0,
 					tail_pages,
 					req_compat = 0;
@@ -342,7 +343,11 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 		MemoryContext compressed;
 		BlockNumber extlist = InvalidBlockNumber,
 					hdr_blk;
-		SiftPartIn	in = {
+		SiftPartIn	in;
+
+		sift_preagg_cell_counts_build_sec(hdr_ver, secs, &nsec);
+		fixed = sizeof(SiftPartHeaderData) + (uint32) nsec * sizeof(SiftSecDirEntry);
+		in = (SiftPartIn) {
 			.part_id = w->part_id,.part_gen = w->part_gen,.level = w->level,.ncols = (uint16) nc,
 			.flags = part_flags,.nrows = w->total_rows,.ngranules = w->ngranules,
 			.granule_rows = (uint32) sift_f2_granule_rows(),

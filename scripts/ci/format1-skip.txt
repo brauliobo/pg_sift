@@ -290,3 +290,5 @@ installcheck-agg/unnest_null_or_vis
 installcheck-agg/distinct_key_presence
 # Format 2 map-expansion raw-cost rejection skips unused summary payloads at execution.
 installcheck-agg/map_unused_summary_io
+# Format 2.4 preagg cell counts and pre-open partial-month calendar rejection.
+installcheck-agg/map_preagg_cell_counts

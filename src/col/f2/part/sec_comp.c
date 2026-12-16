@@ -525,6 +525,8 @@ sift_part_prepare_sections(Relation rel, SiftSecInput *secs, int nsec, uint16 hd
 			req_compat |= SIFT_F24_PAG2_COMPACT;
 		if (secs[i].tag == SEC_MERGEABLE_STATS)
 			req_compat |= SIFT_F24_MERGEABLE_STATS;
+		if (secs[i].tag == SEC_PREAGG_CELL_COUNTS)
+			req_compat |= SIFT_F24_PREAGG_CELL_COUNTS;
 	}
 	if (req_compat_out != NULL)
 		*req_compat_out = req_compat;
@@ -545,7 +547,8 @@ sift_part_publish_caps(Relation rel, uint16 hdr_ver, uint32 fmt21_flags, uint64 
 
 	if (rel == NULL || add_bits == 0 || RelationGetNumberOfBlocks(rel) == 0 || !sift_meta_is_f2(rel))
 		return;
-	if ((fmt21_flags & SIFT_PART_F24_COMPACT_VERS) != 0 || (req_compat & SIFT_F24_MERGEABLE_STATS) != 0)
+	if ((fmt21_flags & SIFT_PART_F24_COMPACT_VERS) != 0 ||
+		(req_compat & (SIFT_F24_MERGEABLE_STATS | SIFT_F24_PREAGG_CELL_COUNTS)) != 0)
 		target_minor = SIFT_F2_FMT_2_4;
 	else if ((fmt21_flags & SIFT_PART_F24_BLOCKED_SEC) != 0)
 		target_minor = SIFT_F2_FMT_2_3;
