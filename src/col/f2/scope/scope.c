@@ -224,6 +224,7 @@ typedef struct ScopeBridgeRead
 	const SiftGenMap *live;
 	const uint32 *where;
 	const SiftGenMap *named;
+	const SiftGenMap *part_ids;
 	SiftBridgeDeletes dead;
 } ScopeBridgeRead;
 
@@ -271,10 +272,7 @@ bridge_resolve(ScopeBridgeRead *b, uint64 gen, uint64 sig, uint32 hop, SiftPartD
 	for (uint32 j = 0; j < nold; j++)
 		if (!sift_f2s_gen_map_find(b->named, old_parts[j].part_gen, &at) && !sift_f2s_bridge_is_replacement(p, old_parts[j].part_gen))
 			sift_f2s_bridge_mark_unnamed(p, cx, &old_parts[j], *part_id, descendant_dead);
-	for (int k = 0; k < b->plan->npartitions; k++)
-		if (b->plan->partitions[k].part_id == *part_id)
-			return true;
-	return false;
+	return sift_f2s_gen_map_find(b->part_ids, *part_id + 1, &at);
 }
 
 static bool
@@ -307,6 +305,7 @@ sift_f2s_named_parts(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const Si
 	const int	time_slot = sift_f2s_time_slot(p, &f);
 	SiftGenMap	plan_map;
 	SiftGenMap	meta_map;
+	SiftGenMap	part_ids;
 	SiftScopeReadMask span_mask = {0};
 	bool		bridge_pinned = false,
 				mask_ready = false,
@@ -338,7 +337,7 @@ sift_f2s_named_parts(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const Si
 			if (!sift_f2s_gen_map_find(&plan_map, plan->partlists[k].parts[j].part_gen, &have))
 				sift_f2s_gen_map_put(&plan_map, plan->partlists[k].parts[j].part_gen, nplan);
 		}
-	bridge = (ScopeBridgeRead) {.p = p,.plan = plan,.live = &plan_map,.where = plan_where,.named = &meta_map};
+	bridge = (ScopeBridgeRead) {.p = p,.plan = plan,.live = &plan_map,.where = plan_where,.named = &meta_map,.part_ids = &part_ids};
 	for (uint32 i = 0; i < m->hdr.nparts; i++)
 	{
 		const SiftScopePartMapEntry *e = sift_scope_part_at(m, i, &(SiftScopePartMapEntry) {0});
@@ -358,6 +357,7 @@ sift_f2s_named_parts(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const Si
 			{
 				sift_f2s_bridge_pin(p, GetMemoryChunkContext(p), p->rel);
 				sift_f2s_meta_map(m, &meta_map);
+				sift_f2s_plan_part_map(plan, &part_ids);
 				bridge_pinned = true;
 			}
 			if (!bridge_resolve(&bridge, e->part_gen, 0, 0, &desc, &part_id, &dead))

@@ -516,3 +516,8 @@ CREATE FUNCTION sift._test_f2_preagg_soa_info(index regclass, OUT sec_tag text, 
 CREATE FUNCTION sift._test_f2_lookup_plan_stats(reset bool DEFAULT false, OUT raw_cube_reads int8,
 	OUT deps_sec_validations int8, OUT rdep_payload_evals int8, OUT rdep_parts_written int8) RETURNS record
 	AS 'MODULE_PATHNAME', 'sift_test_f2_lookup_plan_stats' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_maint_rss_probe(alloc_kb int4, OUT rss_before int8, OUT rss_after int8,
+	OUT released int8, OUT budget int8, OUT trimmed bool) RETURNS record
+	AS 'MODULE_PATHNAME', 'sift_test_maint_rss_probe' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_scope_meta_linear(nparts int4, OUT elapsed_us int8, OUT ok bool) RETURNS record
+	AS 'MODULE_PATHNAME', 'sift_test_scope_meta_linear' LANGUAGE C STRICT;

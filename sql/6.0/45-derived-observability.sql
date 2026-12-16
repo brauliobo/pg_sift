@@ -16,6 +16,18 @@ CREATE OR REPLACE FUNCTION sift_internal.rel_observability(
 	AS 'MODULE_PATHNAME', 'sift_rel_observability' LANGUAGE C STRICT STABLE SET search_path = pg_catalog, pg_temp;
 COMMENT ON FUNCTION sift_internal.rel_observability(regclass) IS 'Internal: per-relation cumulative maintenance cost, derived batch churn, last refresh trigger, next scheduled run, and preagg hit/overlay/fallback counters';
 
+CREATE OR REPLACE FUNCTION sift_internal.maint_rss(
+	OUT checks int8,
+	OUT trim_count int8,
+	OUT released_bytes int8,
+	OUT peak_rss_bytes int8,
+	OUT last_rss_before int8,
+	OUT last_rss_after int8,
+	OUT last_budget_bytes int8)
+	RETURNS record
+	AS 'MODULE_PATHNAME', 'sift_maint_rss' LANGUAGE C STABLE SET search_path = pg_catalog, pg_temp;
+COMMENT ON FUNCTION sift_internal.maint_rss() IS 'Internal: maintenance worker-wide RssAnon envelope checks, trim count, cumulative released bytes, peak RSS, and last trim before/after/budget bytes';
+
 CREATE OR REPLACE VIEW sift.workers AS
 	SELECT c.oid::regclass AS index, a.amname::text AS kind, w.segments, w.sealed, w.running, w.failures, w.failed_at, w.next_retry,
 		   w.error_code, w.last_error,

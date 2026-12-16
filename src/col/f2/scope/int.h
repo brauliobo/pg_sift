@@ -263,6 +263,7 @@ typedef struct SiftF2ScopeParts
 	bool	   *patched_leaves;
 	const SiftPartTailView *tails;
 	SiftManifestRead mr;				/* the partitions the slots belong to, as the statement read them */
+	SiftGenMap	part_id_map;			/* part_id + 1 -> index in mr.entries / tails */
 	const SiftPendDelIndex **px_part;	/* the pending deletes of each partition of mr that the snapshot sees, built when first asked for (sift_f2s_slot_px) */
 	bool	   *px_built;
 	bool		gone_read;
@@ -441,6 +442,7 @@ extern SiftF2ScopeSlot *sift_f2s_slot_of_gen(SiftF2ScopeParts *p, uint64 gen);
 extern void sift_f2s_gen_map_init(SiftGenMap *gm, uint32 expected);
 extern void sift_f2s_gen_map_put(SiftGenMap *gm, uint64 gen, uint32 val);
 extern bool sift_f2s_gen_map_find(const SiftGenMap *gm, uint64 gen, uint32 *val);
+extern void sift_f2s_plan_part_map(const SiftPlanSnapshot *plan, SiftGenMap *gm);
 /* The part's exceptions of leaves (SEC_VARIANT_EXC), read once; NULL: none */
 extern const struct SiftVariantExcSummary *sift_f2s_slot_exc(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 *n);
 extern bool sift_f2s_slot_leaf_exact(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, int phys);

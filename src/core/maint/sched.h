@@ -597,10 +597,32 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftMaintShmem
 		char		detail[SIFT_MAINT_ERR_DETAIL_LEN];
 	}			job_errs[SIFT_MAINT_JOB_ERRS];
 	SiftRing	job_errs_next;
+	struct SiftMaintRssTelemetry
+	{
+		pg_atomic_uint64 checks;
+		pg_atomic_uint64 trim_count;
+		pg_atomic_uint64 released_bytes;
+		pg_atomic_uint64 peak_rss_bytes;
+		pg_atomic_uint64 last_rss_before;
+		pg_atomic_uint64 last_rss_after;
+		pg_atomic_uint64 last_budget_bytes;
+	}			rss;
 #ifdef SIFT_TESTING
 	SiftMaintTestWatch test_watch;
 #endif
 } SiftMaintShmem;
+
+static inline void
+sift_maint_rss_init(SiftMaintShmem *m)
+{
+	pg_atomic_init_u64(&m->rss.checks, 0);
+	pg_atomic_init_u64(&m->rss.trim_count, 0);
+	pg_atomic_init_u64(&m->rss.released_bytes, 0);
+	pg_atomic_init_u64(&m->rss.peak_rss_bytes, 0);
+	pg_atomic_init_u64(&m->rss.last_rss_before, 0);
+	pg_atomic_init_u64(&m->rss.last_rss_after, 0);
+	pg_atomic_init_u64(&m->rss.last_budget_bytes, 0);
+}
 
 typedef struct SiftMaintRow
 {
@@ -932,6 +954,8 @@ extern void sift_maint_rescan_db(void);
 extern pg_atomic_uint64 *sift_pacer_wal_bucket(SiftMaintShmem *m);
 extern int	sift_pacer_wal_rate_kbps(void);
 extern Size sift_maint_worker_budget_bytes(int nparticipants, int noperators);
+struct SiftRssReleaseReport;
+extern bool sift_maint_worker_rss_check(SiftMaintShmem *m, struct SiftRssReleaseReport *report_out);
 #endif
 
 #endif							/* SIFT_MAINT_SCHED_H */

@@ -17,10 +17,12 @@
 #include "utils/guc.h"
 
 #include "core/host.h"
+#include "core/maint/sched.h"
 #include "core/memtrack.h"
 #include "core/par/budget.h"
 #include "core/shm/budget.h"
 #include "core/sift.h"
+#include "core/sql/sql.h"
 #include "core/test_guc.h"
 #include "core/test_phase.h"
 
@@ -29,6 +31,7 @@ PG_FUNCTION_INFO_V1(sift_test_mem_kinds_fn);
 PG_FUNCTION_INFO_V1(sift_test_mem_trace_fn);
 PG_FUNCTION_INFO_V1(sift_test_mem_admitted);
 PG_FUNCTION_INFO_V1(sift_test_mem_admission);
+PG_FUNCTION_INFO_V1(sift_test_maint_rss_probe);
 
 static void
 measurement(ReturnSetInfo *rs, const char *name, uint64 bytes, uint64 cap)
@@ -562,6 +565,43 @@ static const SiftTestBoolGuc memtrack_bool_gucs[] = {
 	{"sift.test_mem_trace", "Testing: the measurements of the memory trackers keep up to 256 samples of the tree of each, by kind of context (sift._test_mem_trace()).", &sift_test_mem_trace},
 	{"sift.test_mem_check", "Testing: the assertions of the memory trackers measure and enforce the budgets (off: they return at once).", &sift_test_mem_check, true},
 };
+
+static void
+touch_heap_burst(int alloc_kb)
+{
+	const int	nchunks = Max(alloc_kb / 32, 1);
+	void	  **ptrs = palloc(sizeof(void *) * nchunks);
+
+	/* 32 KB chunks stay below glibc's mmap threshold so free() retains them until malloc_trim(0). */
+	for (int i = 0; i < nchunks; i++)
+	{
+		ptrs[i] = malloc(32 * 1024);
+		if (ptrs[i] != NULL)
+			memset(ptrs[i], (i & 0xFF) | 1, 32 * 1024);
+	}
+	for (int i = 0; i < nchunks; i++)
+		free(ptrs[i]);
+	pfree(ptrs);
+}
+
+Datum
+sift_test_maint_rss_probe(PG_FUNCTION_ARGS)
+{
+	const int	alloc_kb = PG_GETARG_INT32(0);
+	SiftRssReleaseReport rep = {0};
+	Datum		v[5];
+	bool		n[5] = {false};
+
+	if (alloc_kb > 0)
+		touch_heap_burst(alloc_kb);
+	(void) sift_maint_worker_rss_check(sift_maint_table(), &rep);
+	v[0] = Int64GetDatum((int64) rep.rss_before_bytes);
+	v[1] = Int64GetDatum((int64) rep.rss_after_bytes);
+	v[2] = Int64GetDatum((int64) rep.released_bytes);
+	v[3] = Int64GetDatum((int64) rep.budget_bytes);
+	v[4] = BoolGetDatum(rep.trimmed);
+	return sift_result_row(fcinfo, v, n);
+}
 
 void
 sift_memtrack_define_test_gucs(void)

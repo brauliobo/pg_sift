@@ -7,15 +7,21 @@
 #include "core/dispatch.h"
 #include "core/horizon.h"
 
+typedef struct BridgeU64Hash
+{
+	uint64	   *keys;
+	uint32		mask;
+	uint32		count;
+} BridgeU64Hash;
+
 typedef struct BridgeSkipSet
 {
 	const void *owner;
 	bool		pinned;
 	SubTransactionId pin_subxid;
 	LockRelId	pin_lock_rel;
-	uint64	   *gens;
-	uint32		n;
-	uint32		cap;
+	BridgeU64Hash repl_set;
+	BridgeU64Hash unnamed_set;
 	SiftBridgeUnnamed *unnamed;
 	uint32		nunnamed;
 	uint32		unnamed_cap;
@@ -136,6 +142,62 @@ bridge_grow_buf(void *ptr, uint32 *cap, uint32 min_cap, size_t elem_size, Memory
 		: repalloc(ptr, (Size) *cap * elem_size);
 }
 
+static inline uint32
+bridge_hash_slot(uint64 key, uint32 mask)
+{
+	return (uint32) ((key * UINT64_C(0x9E3779B97F4A7C15)) >> 32) & mask;
+}
+
+static bool
+bridge_hash_has(const BridgeU64Hash *h, uint64 key)
+{
+	if (h->keys == NULL || key == 0)
+		return false;
+	for (uint32 at = bridge_hash_slot(key, h->mask); h->keys[at] != 0; at = (at + 1) & h->mask)
+		if (h->keys[at] == key)
+			return true;
+	return false;
+}
+
+static bool
+bridge_hash_add(BridgeU64Hash *h, uint64 key, MemoryContext cx)
+{
+	uint32		at;
+
+	if (key == 0)
+		return false;
+	if (h->keys == NULL || (h->count + 1) * 2 > h->mask + 1)
+	{
+		const uint32 old_cap = h->keys == NULL ? 0 : h->mask + 1;
+		const uint32 new_cap = old_cap == 0 ? 16 : old_cap * 2;
+		uint64	   *old_keys = h->keys;
+
+		h->keys = MemoryContextAllocZero(cx, (Size) new_cap * sizeof(uint64));
+		h->mask = new_cap - 1;
+		for (uint32 i = 0; i < old_cap; i++)
+			if (old_keys[i] != 0)
+			{
+				uint32		s = bridge_hash_slot(old_keys[i], h->mask);
+
+				while (h->keys[s] != 0)
+					s = (s + 1) & h->mask;
+				h->keys[s] = old_keys[i];
+			}
+		if (old_keys != NULL)
+			pfree(old_keys);
+	}
+	at = bridge_hash_slot(key, h->mask);
+	while (h->keys[at] != 0)
+	{
+		if (h->keys[at] == key)
+			return false;
+		at = (at + 1) & h->mask;
+	}
+	h->keys[at] = key;
+	h->count++;
+	return true;
+}
+
 void
 sift_f2s_bridge_mark_replacements(const void *owner, MemoryContext cx, const uint64 *new_gens, uint32 nnew)
 {
@@ -145,35 +207,15 @@ sift_f2s_bridge_mark_replacements(const void *owner, MemoryContext cx, const uin
 		return;
 	set = skip_set_get(owner, cx);
 	for (uint32 i = 0; i < nnew; i++)
-	{
-		bool		dup = false;
-
-		for (uint32 j = 0; j < set->n; j++)
-			if (set->gens[j] == new_gens[i])
-			{
-				dup = true;
-				break;
-			}
-		if (dup)
-			continue;
-		if (set->n == set->cap)
-			set->gens = bridge_grow_buf(set->gens, &set->cap, 16, sizeof(uint64), cx);
-		set->gens[set->n++] = new_gens[i];
-	}
+		(void) bridge_hash_add(&set->repl_set, new_gens[i], cx);
 }
 
 bool
 sift_f2s_bridge_is_replacement(const void *owner, uint64 part_gen)
 {
 	for (BridgeSkipSet *it = skip_head; it != NULL; it = it->next)
-	{
-		if (it->owner != owner)
-			continue;
-		for (uint32 i = 0; i < it->n; i++)
-			if (it->gens[i] == part_gen)
-				return true;
-		return false;
-	}
+		if (it->owner == owner)
+			return bridge_hash_has(&it->repl_set, part_gen);
 	return false;
 }
 
@@ -182,9 +224,8 @@ sift_f2s_bridge_mark_unnamed(const void *owner, MemoryContext cx, const SiftPart
 {
 	BridgeSkipSet *set = skip_set_get(owner, cx);
 
-	for (uint32 j = 0; j < set->nunnamed; j++)
-		if (set->unnamed[j].desc.part_gen == desc->part_gen)
-			return;
+	if (!bridge_hash_add(&set->unnamed_set, desc->part_gen, cx))
+		return;
 	if (set->nunnamed == set->unnamed_cap)
 		set->unnamed = bridge_grow_buf(set->unnamed, &set->unnamed_cap, 8, sizeof(SiftBridgeUnnamed), cx);
 	set->unnamed[set->nunnamed++] = (SiftBridgeUnnamed) {.desc = *desc,.part_id = part_id,.dead = dead};

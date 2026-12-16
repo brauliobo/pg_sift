@@ -125,6 +125,20 @@ extern void sift_mem_note_freed(Size freed);
 extern bool sift_mem_idle_trim_due(void);
 extern void sift_mem_trim_if_free(Size min_free_bytes);
 
+typedef struct SiftRssReleaseReport
+{
+	uint64		rss_before_bytes;
+	uint64		rss_after_bytes;
+	uint64		released_bytes;
+	uint64		budget_bytes;
+	bool		trimmed;
+} SiftRssReleaseReport;
+
+/* Current process anonymous resident memory in bytes (/proc/self/status RssAnon on Linux; 0 elsewhere). */
+extern uint64 sift_mem_rss_anon_bytes(void);
+/* Free chunks retained by the C heap allocator (glibc mallinfo2().fordblks; 0 elsewhere). */
+extern Size sift_mem_heap_free_bytes(void);
+
 /*
  * A structure that grows with the data of one statement (the values of a facet, the rows a search holds, a verification of a segment) and that no
  * algorithm here can spill: it takes the memory its setting (work_mem, maintenance_work_mem, in kB) gives, or the statement fails naming it.

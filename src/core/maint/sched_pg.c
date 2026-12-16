@@ -754,6 +754,7 @@ paced_step(const SiftMaintClaim *claim, void *arg)
 	sift_maint_step_end();
 	stepping = false;
 	sift_maint_note_skip(table, claim, MyProcPid, skip_of(r), 0);
+	(void) sift_maint_worker_rss_check(table, NULL);
 	return r;
 }
 
@@ -815,6 +816,7 @@ run_guarded(SiftMaintShmem *m, Oid db, bool *yielded)
 		if (sift_maint_handle_step_error(m, &sift_maint_server_host, &step_claim, MyProcPid, was_stepping, err))
 			note_step_failed(cx, err);
 		FreeErrorData(err);
+		(void) sift_maint_worker_rss_check(m, NULL);
 	}
 	PG_END_TRY();
 	sift_pacer_queue_relation(InvalidOid);

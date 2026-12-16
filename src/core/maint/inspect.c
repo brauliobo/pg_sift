@@ -15,11 +15,13 @@
 #include "utils/builtins.h"
 #include "utils/rel.h"
 
+#include "core/cachebudget.h"
 #include "core/inspect.h"
 #include "core/maint/maint.h"
 #include "core/maint/pacer.h"
 #include "core/maint/sched.h"
 #include "core/maint/sched_pick.h"
+#include "core/memtrack.h"
 #include "core/sql/sql.h"
 #include "core/sql/api.h"
 #include "table/wal.h"
@@ -30,6 +32,7 @@ PG_FUNCTION_INFO_V1(sift_maint_worker_blocker_sql);
 PG_FUNCTION_INFO_V1(sift_maint_blocker);
 PG_FUNCTION_INFO_V1(sift_rel_observability);
 PG_FUNCTION_INFO_V1(sift_runtime_capabilities);
+PG_FUNCTION_INFO_V1(sift_maint_rss);
 
 /* columns of sift_internal.maint_queue, in the order of sql/6.0/15-unified-api.sql */
 enum QueueCol
@@ -446,5 +449,98 @@ sift_runtime_capabilities(PG_FUNCTION_ARGS)
 
 	SIFT_INVARIANT(kind == TYPEFUNC_COMPOSITE, "sift_internal.runtime_capabilities must return a row");
 	sift_api_check_desc(desc, runtime_cap_types, 6, 6);
+	return sift_result_row(fcinfo, v, nulls);
+}
+
+static void
+atomic_max_u64(pg_atomic_uint64 *dst, uint64 val)
+{
+	uint64		cur = pg_atomic_read_u64(dst);
+
+	while (val > cur && !pg_atomic_compare_exchange_u64(dst, &cur, val))
+		;
+}
+
+bool
+sift_maint_worker_rss_check(SiftMaintShmem *m, SiftRssReleaseReport *report_out)
+{
+	const uint64 budget = (uint64) sift_mem_maint_kb() * 1024;
+	const uint64 soft_limit = (budget / 100) * SIFT_MEM_SOFT_PCT;
+	const uint64 rss_before = sift_mem_rss_anon_bytes();
+	const Size	cache_bytes = sift_cache_total_bytes();
+	const bool	full_trim = (soft_limit > 0 && rss_before >= soft_limit) ||
+		(budget > 0 && (uint64) cache_bytes > budget / 4) ||
+		(rss_before == 0 && soft_limit > 0 && (uint64) cache_bytes >= soft_limit);
+	const Size	heap_thresh = Max((Size) (1024 * 1024), (Size) Min(budget / 8, (uint64) (64 * 1024 * 1024)));
+	const bool	heap_trim = !full_trim && budget > 0 && sift_mem_heap_free_bytes() >= heap_thresh;
+	const bool	trimmed = full_trim || heap_trim;
+	uint64		rss_after;
+	SiftRssReleaseReport rep;
+
+	if (full_trim)
+	{
+		sift_cache_discard_all();
+		sift_mem_trim_os();
+	}
+	else if (heap_trim)
+		sift_mem_trim_os();
+	rss_after = trimmed ? sift_mem_rss_anon_bytes() : rss_before;
+	rep = (SiftRssReleaseReport) {
+		.rss_before_bytes = rss_before,
+		.rss_after_bytes = rss_after,
+		.released_bytes = rss_before > rss_after ? rss_before - rss_after : 0,
+		.budget_bytes = budget,
+		.trimmed = trimmed
+	};
+	if (m != NULL)
+	{
+		pg_atomic_fetch_add_u64(&m->rss.checks, 1);
+		pg_atomic_write_u64(&m->rss.last_budget_bytes, rep.budget_bytes);
+		atomic_max_u64(&m->rss.peak_rss_bytes, Max(rep.rss_before_bytes, rep.rss_after_bytes));
+		if (trimmed)
+		{
+			pg_atomic_fetch_add_u64(&m->rss.trim_count, 1);
+			pg_atomic_fetch_add_u64(&m->rss.released_bytes, rep.released_bytes);
+			pg_atomic_write_u64(&m->rss.last_rss_before, rep.rss_before_bytes);
+			pg_atomic_write_u64(&m->rss.last_rss_after, rep.rss_after_bytes);
+			elog(DEBUG1, "sift maintenance worker rss trim: before=" UINT64_FORMAT " after=" UINT64_FORMAT " released=" UINT64_FORMAT " budget=" UINT64_FORMAT,
+				 rep.rss_before_bytes, rep.rss_after_bytes, rep.released_bytes, rep.budget_bytes);
+		}
+	}
+	if (report_out != NULL)
+		*report_out = rep;
+	return trimmed;
+}
+
+static const Oid maint_rss_types[7] = {
+	INT8OID, INT8OID, INT8OID, INT8OID, INT8OID, INT8OID, INT8OID
+};
+
+Datum
+sift_maint_rss(PG_FUNCTION_ARGS)
+{
+	TupleDesc	desc;
+	TypeFuncClass kind = get_call_result_type(fcinfo, NULL, &desc);
+	SiftMaintShmem *m = sift_maint_table();
+	Datum		v[7] = {0};
+	bool		nulls[7] = {false};
+
+	SIFT_INVARIANT(kind == TYPEFUNC_COMPOSITE, "sift_internal.maint_rss must return a row");
+	sift_api_check_desc(desc, maint_rss_types, 7, 7);
+	if (!sift_may_read_stats())
+	{
+		memset(nulls, true, sizeof(nulls));
+		return sift_result_row(fcinfo, v, nulls);
+	}
+	if (m != NULL)
+	{
+		v[0] = Int64GetDatum((int64) pg_atomic_read_u64(&m->rss.checks));
+		v[1] = Int64GetDatum((int64) pg_atomic_read_u64(&m->rss.trim_count));
+		v[2] = Int64GetDatum((int64) pg_atomic_read_u64(&m->rss.released_bytes));
+		v[3] = Int64GetDatum((int64) pg_atomic_read_u64(&m->rss.peak_rss_bytes));
+		v[4] = Int64GetDatum((int64) pg_atomic_read_u64(&m->rss.last_rss_before));
+		v[5] = Int64GetDatum((int64) pg_atomic_read_u64(&m->rss.last_rss_after));
+		v[6] = Int64GetDatum((int64) pg_atomic_read_u64(&m->rss.last_budget_bytes));
+	}
 	return sift_result_row(fcinfo, v, nulls);
 }

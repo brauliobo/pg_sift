@@ -89,6 +89,24 @@ sift_f2s_write_summary(Relation rel, int ord, const SiftSecInput *sec, uint64 ge
 	return sift_f2s_write_sections(rel, ord, sec, 1, gen, nkeys, part);
 }
 
+static void
+append_extents(SiftExtent **release, int *nrel, int *cap, const SiftExtent *ext, int nb)
+{
+	if (nb == 0)
+		return;
+	if (*nrel + nb > *cap)
+	{
+		const Size	need = (Size) (*nrel + nb);
+		const Size	limit = MaxAllocSize / sizeof(SiftExtent);
+		const Size	grown = Min(Max((Size) *cap * 2, Max((Size) 8, need)), limit);
+
+		*cap = (int) Max(grown, need);
+		*release = *release ? repalloc(*release, (Size) *cap * sizeof(SiftExtent)) : palloc((Size) *cap * sizeof(SiftExtent));
+	}
+	memcpy(*release + *nrel, ext, (Size) nb * sizeof(SiftExtent));
+	*nrel += nb;
+}
+
 /* The extents of the summaries the directory names now and the replaced ones hold: released by the commit that names their successors */
 static SiftExtent *
 replaced_extents(Relation rel, const SiftManifestScopeRef *refs, int nrefs, int *nrel)
@@ -97,6 +115,7 @@ replaced_extents(Relation rel, const SiftManifestScopeRef *refs, int nrefs, int 
 	int			nold;
 	SiftManifestScopeRef *old = sift_manifest_read_scopes(rel, &meta, &nold);
 	SiftExtent *release = NULL;
+	int			cap = 0;
 
 	*nrel = 0;
 	for (int i = 0, j = 0; i < nold && j < nrefs; i++)
@@ -113,9 +132,7 @@ replaced_extents(Relation rel, const SiftManifestScopeRef *refs, int nrefs, int 
 			continue;
 		next = sift_part_open(rel, refs[j].header_blk, refs[j].meta_gen, 0);
 		ext = sift_scope_part_blocks(rel, sift_part_open(rel, prev->header_blk, prev->meta_gen, 0), next, false, &nb);
-		release = release ? repalloc(release, (*nrel + nb) * sizeof(SiftExtent)) : palloc(nb * sizeof(SiftExtent));
-		memcpy(release + *nrel, ext, nb * sizeof(SiftExtent));
-		*nrel += nb;
+		append_extents(&release, nrel, &cap, ext, nb);
 	}
 	return release;
 }
@@ -153,19 +170,7 @@ refs_extents(Relation rel, const SiftManifestScopeRef *refs, const SiftManifestS
 		ext = sift_scope_part_blocks(rel, sift_part_open(rel, refs[i].header_blk, refs[i].meta_gen, 0),
 									keep == NULL ? NULL : sift_part_open(rel, keep[i].header_blk, keep[i].meta_gen, 0),
 									keep == NULL, &nb);
-		if (nb == 0)
-			continue;
-		if (*nrel + nb > cap)
-		{
-			Size		need = (Size) (*nrel + nb);
-			Size		limit = MaxAllocSize / sizeof(SiftExtent);
-			Size		grown = Min(Max((Size) cap * 2, Max((Size) 8, need)), limit);
-
-			cap = (int) Max(grown, need);
-			release = release ? repalloc(release, (Size) cap * sizeof(SiftExtent)) : palloc((Size) cap * sizeof(SiftExtent));
-		}
-		memcpy(release + *nrel, ext, (Size) nb * sizeof(SiftExtent));
-		*nrel += nb;
+		append_extents(&release, nrel, &cap, ext, nb);
 	}
 	return release;
 }
@@ -192,22 +197,23 @@ scopes_match_expect(Relation rel, const SiftManifestScopeRef *expect, int nrefs)
 	SiftColMetaPageData meta = sift_col_meta_read(rel);
 	int			n;
 	SiftManifestScopeRef *cur = sift_manifest_read_scopes(rel, &meta, &n);
+	SiftGenMap	cur_map;
 	bool		ok = true;
 
+	sift_f2s_gen_map_init(&cur_map, (uint32) Max(n, 1));
+	for (int j = 0; j < n; j++)
+		sift_f2s_gen_map_put(&cur_map, (uint64) cur[j].scope_ord + 1, (uint32) j);
 	for (int i = 0; i < nrefs && ok; i++)
 	{
-		bool		found = (expect[i].flags == 0);
+		uint32		j;
 
-		for (int j = 0; j < n; j++)
-			if (cur[j].scope_ord == expect[i].scope_ord)
-			{
-				found = expect[i].flags != 0 &&
-					cur[j].flags == expect[i].flags &&
-					cur[j].header_blk == expect[i].header_blk &&
-					cur[j].meta_gen == expect[i].meta_gen;
-				break;
-			}
-		ok = found;
+		if (sift_f2s_gen_map_find(&cur_map, (uint64) expect[i].scope_ord + 1, &j))
+			ok = expect[i].flags != 0 &&
+				cur[j].flags == expect[i].flags &&
+				cur[j].header_blk == expect[i].header_blk &&
+				cur[j].meta_gen == expect[i].meta_gen;
+		else
+			ok = (expect[i].flags == 0);
 	}
 	if (cur != NULL)
 		pfree(cur);

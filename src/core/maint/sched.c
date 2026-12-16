@@ -57,6 +57,7 @@ sift_maint_shmem_init(SiftMaintShmem *m, int tranche_id, uint32 max_workers, uin
 	pg_atomic_init_u32(&m->bgw_other_cached, 0);
 	pg_atomic_init_u64(&m->heat_decayed_us, 0);
 	pg_atomic_init_u64(&m->last_reap_us, 0);
+	sift_maint_rss_init(m);
 	memset(m->hash_idx, 0xFF, sizeof(m->hash_idx));
 	memset(m->free_bits, 0xFF, sizeof(m->free_bits));
 	sift_maint_idx_init(m);

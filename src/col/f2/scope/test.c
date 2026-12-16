@@ -17,6 +17,7 @@
 #include "utils/memutils.h"
 
 #include "col/f2/cube/native_v3.h"
+#include "col/f2/scope/bridge.h"
 #include "col/f2/scope/chunk_tree.h"
 #include "col/f2/scope/dims.h"
 #include "col/f2/scope/scope.h"
@@ -27,6 +28,7 @@
 #include "core/horizon.h"
 #include "core/inspect.h"
 #include "core/memtrack.h"
+#include "core/sql/sql.h"
 
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_keys);
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_latest);
@@ -38,6 +40,7 @@ PG_FUNCTION_INFO_V1(sift_test_f2_scope_rebuild);
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_digest);
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_pack_stats);
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_chunks_rewritten);
+PG_FUNCTION_INFO_V1(sift_test_scope_meta_linear);
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_map_keys);
 
 PG_FUNCTION_INFO_V1(sift_test_scope_totals);
@@ -641,6 +644,64 @@ sift_test_f2_scope_chunks_rewritten(PG_FUNCTION_ARGS)
 	if (PG_GETARG_BOOL(0))
 		sift_f2_scope_chunk_stats.scope_chunks_rewritten = 0;
 	PG_RETURN_INT64(n);
+}
+
+Datum
+sift_test_scope_meta_linear(PG_FUNCTION_ARGS)
+{
+	const int	nparts = PG_GETARG_INT32(0);
+	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift test scope meta linear");
+	MemoryContext old = MemoryContextSwitchTo(cx);
+	SiftPlanSnapshot plan = {0};
+	SiftF2ScopeParts parts = {0};
+	uint64	   *gens;
+	TimestampTz t0;
+	int64		elapsed_us;
+	bool		ok = true;
+	Datum		v[2];
+	bool		nulls[2] = {false};
+
+	if (nparts <= 0 || nparts > 65536)
+		elog(ERROR, "nparts out of range: %d", nparts);
+	plan.npartitions = nparts;
+	plan.partitions = palloc0((Size) nparts * sizeof(SiftPartitionEntry));
+	plan.tails = palloc0((Size) nparts * sizeof(SiftPartTailView));
+	parts.s = palloc0((Size) nparts * sizeof(SiftF2ScopeSlot));
+	parts.n = nparts;
+	parts.cap = nparts;
+	parts.snap = GetActiveSnapshot();
+	gens = palloc((Size) nparts * sizeof(uint64));
+	for (int i = 0; i < nparts; i++)
+	{
+		const uint64 pid = (uint64) (i + 1) * 7;
+
+		plan.partitions[i].part_id = pid;
+		plan.tails[i].pd_head = (i & 1) ? (BlockNumber) (i + 10) : InvalidBlockNumber;
+		parts.s[i].part_id = pid;
+		parts.s[i].part_gen = (uint64) (i + 100);
+		parts.s[i].d.part_gen = (uint64) (i + 100);
+		gens[i] = (uint64) (i + 100);
+	}
+	t0 = GetCurrentTimestamp();
+	sift_f2s_stored_visibility(&parts, &plan);
+	sift_f2s_bridge_mark_replacements(&parts, cx, gens, (uint32) nparts);
+	for (int i = 0; i < nparts && ok; i++)
+	{
+		SiftPartDesc d = {.part_gen = gens[i] + 1000000};
+
+		if (parts.s[i].partition != i || parts.s[i].px_lazy != ((i & 1) != 0))
+			ok = false;
+		if (!sift_f2s_bridge_is_replacement(&parts, gens[i]) ||
+			sift_f2s_bridge_is_replacement(&parts, gens[i] + 2000000))
+			ok = false;
+		sift_f2s_bridge_mark_unnamed(&parts, cx, &d, plan.partitions[i].part_id, NULL);
+	}
+	elapsed_us = GetCurrentTimestamp() - t0;
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(cx);
+	v[0] = Int64GetDatum(elapsed_us);
+	v[1] = BoolGetDatum(ok);
+	return sift_result_row(fcinfo, v, nulls);
 }
 
 #endif							/* SIFT_TESTING */

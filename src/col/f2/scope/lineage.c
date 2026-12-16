@@ -373,23 +373,30 @@ sift_f2s_lineage_has_folded(Relation rel, const uint64 *retired, uint32 nretired
 	}
 	if (!sift_f2s_lineage_read(rel, &log))
 		return false;
-	for (uint32 i = 0; i < log.nevents && (rows != NULL || !folded); i++)
 	{
-		const SiftLineageEvent *ev = &log.events[i];
-		bool		matched = false;
+		SiftU64Set	retired_set;
 
-		if (!(ev->hdr.flags & flag_mask))
-			continue;
-		for (uint16 j = 0; j < ev->hdr.nold && !matched; j++)
-			for (uint32 k = 0; k < nretired && !matched; k++)
-				if (ev->old_parts[j].part_gen == retired[k])
-					matched = true;
-		if (matched)
+		sift_u64set_init(&retired_set, Max(nretired, 4U));
+		for (uint32 k = 0; k < nretired; k++)
+			(void) sift_u64set_add(&retired_set, retired[k]);
+		for (uint32 i = 0; i < log.nevents && (rows != NULL || !folded); i++)
 		{
-			folded = true;
-			if (rows != NULL)
-				*rows += ev->hdr.nfolded_del + ev->hdr.nfolded_upd;
+			const SiftLineageEvent *ev = &log.events[i];
+			bool		matched = false;
+
+			if (!(ev->hdr.flags & flag_mask))
+				continue;
+			for (uint16 j = 0; j < ev->hdr.nold && !matched; j++)
+				if (sift_u64set_has(&retired_set, ev->old_parts[j].part_gen))
+					matched = true;
+			if (matched)
+			{
+				folded = true;
+				if (rows != NULL)
+					*rows += ev->hdr.nfolded_del + ev->hdr.nfolded_upd;
+			}
 		}
+		sift_u64set_free(&retired_set);
 	}
 	sift_f2s_lineage_free(&log);
 	return folded;

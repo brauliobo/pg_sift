@@ -815,10 +815,19 @@ sift_f2s_slot_excl(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
 }
 
 void
+sift_f2s_plan_part_map(const SiftPlanSnapshot *plan, SiftGenMap *gm)
+{
+	sift_f2s_gen_map_init(gm, (uint32) plan->npartitions);
+	for (int k = 0; k < plan->npartitions; k++)
+		sift_f2s_gen_map_put(gm, plan->partitions[k].part_id + 1, (uint32) k);
+}
+
+void
 sift_f2s_parts_visibility_begin(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan)
 {
 	p->mr = (SiftManifestRead) {.entries = plan->partitions,.n = plan->npartitions,.version = plan->manifest_version};
 	p->tails = plan->tails;
+	sift_f2s_plan_part_map(plan, &p->part_id_map);
 	p->px_part = palloc0(Max(plan->npartitions, 1) * sizeof(SiftPendDelIndex *));
 	p->px_built = palloc0(Max(plan->npartitions, 1));
 	sift_xid_cache_init(&p->xc, p->snap);
@@ -830,17 +839,21 @@ sift_f2s_stored_visibility(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan)
 	const FullTransactionId xmin = sift_vis_snap_xmin(p->snap);
 
 	sift_f2s_parts_visibility_begin(p, plan);
-	for (int k = 0; k < p->mr.n; k++)
-		for (int i = 0; i < p->n + p->nadd; i++)
-		{
-			SiftF2ScopeSlot *s = &p->s[i];
+	for (int i = 0; i < p->n + p->nadd; i++)
+	{
+		SiftF2ScopeSlot *s = &p->s[i];
+		uint32		k;
 
-			if (s->part_id != p->mr.entries[k].part_id)
-				continue;
-			s->px_lazy = p->tails[k].pd_head != InvalidBlockNumber;
-			s->px = s->bridge_dead;
-			s->unseen = s->px_lazy || s->px != NULL || !sift_vis_part_inserts_settled(&s->d, xmin);
+		if (!sift_f2s_gen_map_find(&p->part_id_map, s->part_id + 1, &k))
+		{
+			s->partition = -1;
+			continue;
 		}
+		s->partition = (int) k;
+		s->px_lazy = p->tails[k].pd_head != InvalidBlockNumber;
+		s->px = s->bridge_dead;
+		s->unseen = s->px_lazy || s->px != NULL || !sift_vis_part_inserts_settled(&s->d, xmin);
+	}
 }
 
 const SiftColDeltaGranMap *
@@ -852,12 +865,14 @@ sift_f2s_slot_gran_map(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g)
 	{
 		MemoryContext cx = sift_f2s_cx(p, &p->cd_cx, "sift scope remaps");
 		MemoryContext old = MemoryContextSwitchTo(cx);
+		uint32		k;
 
 		MemoryContextReset(cx);
 		p->cd = NULL;
-		for (int k = 0; k < p->mr.n; k++)
-			if (p->mr.entries[k].part_id == s->part_id && p->tails[k].has_col_delta)
-				p->cd = sift_cdi_snapshot_map((SiftDeltaPart) {p->rel, &p->mr.entries[k], &p->tails[k], p->mr.version, sift_f2s_slot_part(p, s), &p->xc, NULL});
+		if (p->part_id_map.gen != NULL &&
+			sift_f2s_gen_map_find(&p->part_id_map, s->part_id + 1, &k) &&
+			p->tails[k].has_col_delta)
+			p->cd = sift_cdi_snapshot_map((SiftDeltaPart) {p->rel, &p->mr.entries[k], &p->tails[k], p->mr.version, sift_f2s_slot_part(p, s), &p->xc, NULL});
 		p->cd_slot = s;
 		MemoryContextSwitchTo(old);
 	}

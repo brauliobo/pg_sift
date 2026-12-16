@@ -4965,10 +4965,11 @@ col/f2/scope/bridge.c	loop*2	bridge_reap_dead mark_summary sift_f2s_bridge_cover
 col/f2/scope/bridge.c	loop*3	bridge_input_extents sift_f2s_bridge_lookup
 col/f2/scope/bridge.c	loop*8	sift_f2s_bridge_prune
 col/f2/scope/bridge_skip.c	allocate loop	skip_set_get
+col/f2/scope/bridge_skip.c	allocate loop*3	bridge_hash_add
 col/f2/scope/bridge_skip.c	allocate*2	bridge_grow_buf
 col/f2/scope/bridge_skip.c	callback loop	skip_unlink
-col/f2/scope/bridge_skip.c	loop	sift_f2s_bridge_mark_unnamed sift_f2s_bridge_unnamed sift_f2s_bridge_unpin skip_xact_cb
-col/f2/scope/bridge_skip.c	loop*2	sift_f2s_bridge_is_replacement sift_f2s_bridge_mark_replacements skip_subxact_cb
+col/f2/scope/bridge_skip.c	loop	bridge_hash_has sift_f2s_bridge_is_replacement sift_f2s_bridge_mark_replacements sift_f2s_bridge_unnamed sift_f2s_bridge_unpin skip_xact_cb
+col/f2/scope/bridge_skip.c	loop*2	skip_subxact_cb
 col/f2/scope/build.c	allocate	build_serial
 col/f2/scope/build.c	allocate loop	build_all current_refs sift_f2s_clustering
 col/f2/scope/build.c	allocate loop*2	distinct_homes pick_rings
@@ -5044,6 +5045,7 @@ col/f2/scope/chunk_tree.c	callback	sift_ctree_close sift_ctree_set_rel
 col/f2/scope/chunk_tree.c	callback loop	ctree_read
 col/f2/scope/chunk_tree.c	loop	chunk_index_for_off reader_sub_entry
 col/f2/scope/cow.c	allocate	read_root store_extent
+col/f2/scope/cow.c	allocate loop*5	sift_scope_part_blocks
 col/f2/scope/cow.c	allocate*2	sift_f2s_write_object
 col/f2/scope/cow.c	allocate*2 loop	packed_mark
 col/f2/scope/cow.c	allocate*2 loop*4	sift_f2_scope_move_chunk
@@ -5052,7 +5054,6 @@ col/f2/scope/cow.c	callback	fill_root fill_slice packed_read scope_write_spent s
 col/f2/scope/cow.c	callback write	packed_write_at
 col/f2/scope/cow.c	callback write*2	packed_append
 col/f2/scope/cow.c	loop	extent_retained note_written_part
-col/f2/scope/cow.c	loop*2	sift_scope_part_blocks
 col/f2/scope/cur.c	callback	sift_f2s_readiness
 col/f2/scope/cur.c	loop	delta_chain_overlaps object_flagged pair_changes sift_f2s_meta_map sift_f2s_pair_edits sift_f2s_scope_tables_lock_nowait
 col/f2/scope/cur.c	loop*2	read_bloom
@@ -5232,7 +5233,7 @@ col/f2/scope/scope.c	allocate*2 loop*8	scope_open
 col/f2/scope/scope.c	callback	sift_f2_nscopes sift_f2_scope_excl_ok sift_f2_scope_ring_eligible
 col/f2/scope/scope.c	loop	keys_unmoved layout_dim_reads_leaf sift_f2_scope_ring_of sift_f2s_base_bins_match sift_f2s_cfg_rings_of sift_f2s_stored_measures
 col/f2/scope/scope.c	loop*2	sift_f2_scope_reads_any
-col/f2/scope/scope.c	loop*4	bridge_resolve
+col/f2/scope/scope.c	loop*3	bridge_resolve
 col/f2/scope/scope.c	loop*5	sift_f2_scope_layout_storage
 col/f2/scope/slot.c	allocate	batch_alloc sift_f2s_slot_gdesc sift_f2s_view_project_member
 col/f2/scope/slot.c	allocate loop	sift_f2s_slot_dv
@@ -5241,8 +5242,8 @@ col/f2/scope/slot.c	allocate scope.cic.fold.batch.bytes scope.cic.fold.batch.gra
 col/f2/scope/slot.c	allocate*2	sift_f2s_parts_visibility_begin sift_f2s_view_open slot_col_zones
 col/f2/scope/slot.c	allocate*2 loop	sift_f2s_gen_map_init
 col/f2/scope/slot.c	allocate*2 loop*3	sift_f2s_project
-col/f2/scope/slot.c	loop	nonnull_rows sift_f2s_build_view sift_f2s_gen_map_find sift_f2s_gen_map_put sift_f2s_members_any_owned sift_f2s_parts_in_manifest sift_f2s_slot_gran_map sift_f2s_slot_of sift_f2s_slot_of_gen
-col/f2/scope/slot.c	loop*2	read_headers sift_f2s_parts_of_manifest sift_f2s_slot_leaf_exact sift_f2s_stored_visibility
+col/f2/scope/slot.c	loop	nonnull_rows sift_f2s_build_view sift_f2s_gen_map_find sift_f2s_gen_map_put sift_f2s_members_any_owned sift_f2s_parts_in_manifest sift_f2s_plan_part_map sift_f2s_slot_of sift_f2s_slot_of_gen sift_f2s_stored_visibility
+col/f2/scope/slot.c	loop*2	read_headers sift_f2s_parts_of_manifest sift_f2s_slot_leaf_exact
 col/f2/scope/slot.c	loop*5	sift_f2s_preagg_single_day
 col/f2/scope/spill_impl.h	allocate	sift_scope_spill_flush
 col/f2/scope/spill_impl.h	allocate loop	sift_scope_spill_append sift_scope_spill_fetch
@@ -5261,10 +5262,9 @@ col/f2/scope/spool.c	read	load_page sift_scope_spool_next
 col/f2/scope/spool.c	write	write_run
 col/f2/scope/storage.c	allocate	sift_scope_storage_ref
 col/f2/scope/storage.c	allocate loop*2	sift_f2s_expect_refs
-col/f2/scope/storage.c	allocate*2 loop	refs_extents
-col/f2/scope/storage.c	allocate*2 loop*2	replaced_extents
-col/f2/scope/storage.c	loop	release_made
-col/f2/scope/storage.c	loop*2	scopes_match_expect
+col/f2/scope/storage.c	allocate*2	append_extents
+col/f2/scope/storage.c	loop	refs_extents release_made
+col/f2/scope/storage.c	loop*2	replaced_extents scopes_match_expect
 col/f2/scope/tid_memo.c	allocate	push push_gran
 col/f2/scope/tid_memo.c	allocate loop	memo_put
 col/f2/scope/tid_memo.c	allocate loop*2	push_unmatched resolve
@@ -6267,8 +6267,8 @@ core/maint/db.c	loop*2	dbs_hash_remove note_backoff sift_maint_db_rescan_next si
 core/maint/drain.c	callback	drain_utility
 core/maint/drain.c	loop	drain release_all
 core/maint/inspect.c	allocate loop sql	sift_maint_queue
-core/maint/inspect.c	loop	rel_obs_find_locked sift_maint_obs_read
-core/maint/inspect.c	sql	sift_maint_blocker sift_maint_pacer sift_maint_worker_blocker_sql sift_rel_observability sift_runtime_capabilities
+core/maint/inspect.c	loop	atomic_max_u64 rel_obs_find_locked sift_maint_obs_read
+core/maint/inspect.c	sql	sift_maint_blocker sift_maint_pacer sift_maint_rss sift_maint_worker_blocker_sql sift_rel_observability sift_runtime_capabilities
 core/maint/jobs.c	loop	sift_maint_kind_of_name
 core/maint/maint.c	allocate*3 loop	sift_maint_inputs
 core/maint/maint.c	callback loop*3	sift_maint_switch_segments
@@ -6317,6 +6317,7 @@ core/memcensus.c	loop*2	append_ctx
 core/memcensus.c	loop*4	append_query
 core/memtrack.c	allocate	sift_mem_alloc
 core/memtrack.c	callback	release_grant
+core/memtrack.c	loop*2	sift_mem_rss_anon_bytes
 core/meta_peek.c	allocate*2 loop*2	sift_maint_rescan_db
 core/meta_peek.c	loop	resolve_meta_version sift_meta_memo_inval
 core/meta_peek.c	read	sift_meta_peek_format

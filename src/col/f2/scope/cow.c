@@ -739,12 +739,26 @@ sift_f2_scope_move_chunk(Relation rel, int ord, uint32 slot, uint64 gen, BlockNu
 	return applied;
 }
 
-static bool
-extent_retained(const ScopeChunkExtent *ext, const ScopeChunkExtent *kept, uint32 nkept)
+static inline uint32
+extent_hash_slot(BlockNumber blk, uint64 gen, uint32 mask)
 {
-	for (uint32 i = 0; i < nkept; i++)
-		if (kept[i].len > 0 && kept[i].header_blk == ext->header_blk && kept[i].chunk_gen == ext->chunk_gen)
+	uint64		h = (gen * UINT64_C(0x9E3779B97F4A7C15)) ^ ((uint64) blk * UINT64_C(0xBF58476D1CE4E5B9));
+
+	return (uint32) ((h ^ (h >> 32)) & mask);
+}
+
+static bool
+extent_retained(const ScopeChunkExtent *ext, const ScopeChunkExtent *kept, const uint32 *kept_htab, uint32 kept_mask)
+{
+	if (kept_htab == NULL)
+		return false;
+	for (uint32 at = extent_hash_slot(ext->header_blk, ext->chunk_gen, kept_mask); kept_htab[at] != 0; at = (at + 1) & kept_mask)
+	{
+		const ScopeChunkExtent *k = &kept[kept_htab[at] - 1];
+
+		if (k->header_blk == ext->header_blk && k->chunk_gen == ext->chunk_gen)
 			return true;
+	}
 	return false;
 }
 
@@ -764,6 +778,8 @@ sift_scope_part_blocks(Relation rel, const SiftPart *part, const SiftPart *keep,
 	const SiftSecDirEntry *new_sec = keep == NULL ? NULL : sift_part_section(keep, SEC_SCOPE_ROOT);
 	ScopeChunkExtent *extents, *kept = NULL;
 	uint32		nkept = 0;
+	uint32	   *kept_htab = NULL;
+	uint32		kept_mask = 0;
 	ScopeRootHeader hdr;
 	SiftExtVec	vec = {.ext = blocks,.n = *n,.cap = *n};
 	MemoryContext cx;
@@ -773,12 +789,30 @@ sift_scope_part_blocks(Relation rel, const SiftPart *part, const SiftPart *keep,
 	hdr = read_root(rel, part, sec, &extents);
 	if (new_sec != NULL)
 		(void) sift_scope_root_read(rel, keep, new_sec, &kept, &nkept);
+	if (nkept > 0)
+	{
+		uint32		cap = 16;
+
+		while (cap < nkept * 2)
+			cap *= 2;
+		kept_mask = cap - 1;
+		kept_htab = palloc0((Size) cap * sizeof(uint32));
+		for (uint32 i = 0; i < nkept; i++)
+			if (kept[i].len > 0)
+			{
+				uint32		at = extent_hash_slot(kept[i].header_blk, kept[i].chunk_gen, kept_mask);
+
+				while (kept_htab[at] != 0)
+					at = (at + 1) & kept_mask;
+				kept_htab[at] = i + 1;
+			}
+	}
 	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope extent blocks");
 	for (uint32 i = 0; i < hdr.nextents; i++)
 	{
 		const ScopeChunkExtent *ext = &extents[i];
 
-		if (ext->len > 0 && (!owned_only || (hdr.owner_gen == part->hdr.part_gen && ext->chunk_gen == hdr.first_gen + i)) && !extent_retained(ext, kept, nkept))
+		if (ext->len > 0 && (!owned_only || (hdr.owner_gen == part->hdr.part_gen && ext->chunk_gen == hdr.first_gen + i)) && !extent_retained(ext, kept, kept_htab, kept_mask))
 		{
 			int			nb;
 			MemoryContext prev = MemoryContextSwitchTo(cx);
@@ -792,6 +826,8 @@ sift_scope_part_blocks(Relation rel, const SiftPart *part, const SiftPart *keep,
 	}
 	MemoryContextDelete(cx);
 	pfree(extents);
+	if (kept_htab != NULL)
+		pfree(kept_htab);
 	if (kept != NULL)
 		pfree(kept);
 	*n = vec.n;

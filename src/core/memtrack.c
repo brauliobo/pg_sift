@@ -14,6 +14,11 @@
 #include "utils/memutils.h"
 #include "utils/timestamp.h"
 
+#ifdef __linux__
+#include <fcntl.h>
+#include <unistd.h>
+#endif
+
 #ifdef __GLIBC__
 #include <malloc.h>
 #if __GLIBC_PREREQ(2, 33)
@@ -447,4 +452,49 @@ sift_mem_release_os(Size freed_bytes)
 		sift_mem_trim_os();
 #endif
 	}
+}
+
+#ifdef __linux__
+static int	rss_status_fd = -1;
+#endif
+
+uint64
+sift_mem_rss_anon_bytes(void)
+{
+#ifdef __linux__
+	char		buf[4096];
+	ssize_t		n;
+	const char *p;
+	uint64		kb = 0;
+
+	if (rss_status_fd < 0)
+		rss_status_fd = open("/proc/self/status", O_RDONLY | O_CLOEXEC);
+	if (rss_status_fd < 0)
+		return 0;
+	n = pread(rss_status_fd, buf, sizeof(buf) - 1, 0);
+	if (n <= 0)
+		return 0;
+	buf[n] = '\0';
+	p = strstr(buf, "RssAnon:");
+	if (p == NULL)
+		return 0;
+	p += 8;
+	while (*p == ' ' || *p == '\t')
+		p++;
+	while (*p >= '0' && *p <= '9')
+		kb = kb * 10 + (uint64) (*p++ - '0');
+	return kb * 1024;
+#else
+	return 0;
+#endif
+}
+
+Size
+sift_mem_heap_free_bytes(void)
+{
+#ifdef SIFT_HAVE_MALLINFO2
+	return mallinfo2().fordblks;
+#else
+	return 0;
+#endif
 }
