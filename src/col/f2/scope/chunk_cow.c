@@ -467,6 +467,39 @@ sift_scope_cow_plan(Relation rel, const SiftScopeWrite *packed, ScopeChunkReader
 		}
 	}
 	copy_local(packed, local, at, packed->len);
+	/* Repack reused spans from any prior part that has fallen below 25% live so tiny spans cannot pin large dead parts. */
+	if (prior != NULL && prior->n > 0 && dir->n > 0)
+	{
+		uint64	   *reused = palloc0_array(uint64, dir->n);
+
+		for (uint32 i = 0; i < dir->n; i++)
+		{
+			const ScopeCowSpan *s = &dir->spans[i];
+
+			if (s->part_gen != 0)
+				reused[s->part_slot] += s->len;
+		}
+		for (uint32 i = 0; i < dir->n; i++)
+		{
+			ScopeCowSpan *s = &dir->spans[i];
+
+			if (s->part_gen != 0)
+			{
+				const uint64 part_len = s->part_len > 0 ? s->part_len : s->len;
+
+				if (reused[s->part_slot] < part_len / 4)
+				{
+					s->part_gen = 0;
+					s->part_bytes = 0;
+					s->header_blk = 0;
+					s->part_off = 0;
+					s->part_len = 0;
+					s->part_slot = 0;
+				}
+			}
+		}
+		pfree(reused);
+	}
 	{
 		uint64		pending[SIFT_SCOPE_COW_TAGS] = {0};
 

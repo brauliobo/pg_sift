@@ -155,6 +155,31 @@ sift_em_has_parts(const SiftScopeSection *sec)
 	return em_open_sec_hdr(sec, &hdr) && hdr.npart_ids > 0;
 }
 
+bool
+sift_em_has_unowned(const SiftScopeSection *sec)
+{
+	SiftScopeEntityMonthHeader hdr;
+	SiftScopeEntityMonthEntry buf[64];
+
+	if (!em_open_sec_hdr(sec, &hdr) || hdr.npart_ids == 0)
+		return false;
+	for (uint32 pos = 0; pos < hdr.nentries; pos++)
+	{
+		const uint32 off = pos % (uint32) lengthof(buf);
+
+		if (off == 0)
+		{
+			const uint32 take = Min((uint32) lengthof(buf), hdr.nentries - pos);
+
+			sift_scope_bytes_read(sec, hdr.entries_off + (uint64) pos * sizeof(SiftScopeEntityMonthEntry),
+								  (uint64) take * sizeof(SiftScopeEntityMonthEntry), buf);
+		}
+		if (buf[off].part_slot == 0)
+			return true;
+	}
+	return false;
+}
+
 uint32
 sift_em_nentries(const SiftScopeSection *sec)
 {

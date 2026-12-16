@@ -86,23 +86,33 @@ emit_entries(EmPack *p, const SiftScopeEntityMonthHeader *h)
 		const uint64 range = member_range(e.entity_id);
 		uint64		member = 0;
 		int64		month = 0;
+		bool		has_part = false;
 
 		resetStringInfo(&encoded);
 		do
 		{
-			const int64 month_base = (uint64) e.entity_id == member ? month : 0;
+			if (e.part_slot != 0)
+				has_part = true;
+			if (!has_part)
+			{
+				const int64 month_base = (uint64) e.entity_id == member ? month : 0;
 
-			wire_put_var(&encoded, (uint64) e.entity_id - member);
-			wire_put_var(&encoded, wire_zig((int64) e.month_id - month_base));
-			wire_put_var(&encoded, ((uint64) e.cube_len << 1) | e.is_excl);
-			member = (uint64) e.entity_id;
-			month = e.month_id;
+				wire_put_var(&encoded, (uint64) e.entity_id - member);
+				wire_put_var(&encoded, wire_zig((int64) e.month_id - month_base));
+				wire_put_var(&encoded, ((uint64) e.cube_len << 1) | e.is_excl);
+				member = (uint64) e.entity_id;
+				month = e.month_id;
+			}
 			if (++i == h->nentries)
 				break;
 			e = entry_at(p, h, i);
 		} while (i - first < EM_ENTRY_WINDOW && member_range(e.entity_id) == range);
-		emit_span(p, h->entries_off + (uint64) first * sizeof(e), (i - first) * sizeof(e),
-				  &(SiftScopeSection) {.p = encoded.data,.len = encoded.len}, cube_base);
+		/* Delta-encoded entry spans omit part_slot; keep raw ZSTD spans when part ownership is present. */
+		if (has_part)
+			emit_span(p, h->entries_off + (uint64) first * sizeof(e), (i - first) * sizeof(e), NULL, 0);
+		else
+			emit_span(p, h->entries_off + (uint64) first * sizeof(e), (i - first) * sizeof(e),
+					  &(SiftScopeSection) {.p = encoded.data,.len = encoded.len}, cube_base);
 	}
 	pfree(encoded.data);
 }

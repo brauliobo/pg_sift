@@ -3984,7 +3984,7 @@ col/f2/cube/ent_month_part.c	loop*3	sift_em_close_parts
 col/f2/cube/ent_month_read.c	allocate	em_seccur_load_parts
 col/f2/cube/ent_month_read.c	allocate loop	sift_em_merge_filtered_parts
 col/f2/cube/ent_month_read.c	allocate*2 loop*5	em_merge_sections_impl
-col/f2/cube/ent_month_read.c	loop	em_out_part_slot sift_scope_entity_month_cube sift_scope_entity_months
+col/f2/cube/ent_month_read.c	loop	em_out_part_slot sift_em_has_unowned sift_scope_entity_month_cube sift_scope_entity_months
 col/f2/cube/ent_month_read.c	loop*2	em_find_entity
 col/f2/cube/ent_month_read.c	loop*3	em_seccur_next sift_scope_entity_month_presence
 col/f2/cube/evict.c	allocate	sift_sbld_ensure_excl
@@ -5028,7 +5028,7 @@ col/f2/scope/chunk_cow.c	allocate	sift_scope_cow_encode write_payload
 col/f2/scope/chunk_cow.c	allocate loop	sift_scope_cow_open
 col/f2/scope/chunk_cow.c	allocate loop*3	sift_scope_cow_write
 col/f2/scope/chunk_cow.c	allocate*2 loop*2	cow_prior_index_build
-col/f2/scope/chunk_cow.c	allocate*2 loop*4	sift_scope_cow_plan
+col/f2/scope/chunk_cow.c	allocate*3 loop*6	sift_scope_cow_plan
 col/f2/scope/chunk_cow.c	callback loop*2	read_batch
 col/f2/scope/chunk_cow.c	loop	copy_local flush_batch same_payload sift_scope_cow_link span_crc
 col/f2/scope/chunk_em.c	allocate*2	emit_span

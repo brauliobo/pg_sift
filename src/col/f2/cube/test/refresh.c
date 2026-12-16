@@ -531,6 +531,60 @@ em_build(TCheck *t, TWorld *w, SiftScopeBuildSpec *spec, StringInfo obj, SiftSco
  * it, and its old months must still go. (B) A member with rows in a part that stays and in the part that goes, with no pair in the old summary and
  * one in the refresh that also compacts: its rows in the part that stays are found by the old summary's pairs, not the new ones.
  */
+static void
+test_em_repair(TCheck *t, const TWorld *w, const SiftScopeMeta *mn, const SiftScopeBuildSpec *spec,
+			   SiftScopePairMap *pm, const SiftScopeGranSource *src)
+{
+	SiftScopeEntityMonthHeader hdr;
+	char	   *em_copy;
+	SiftScopeEntityMonthEntry *ents;
+	SiftScopeMeta m_broken = *mn;
+	StringInfoData repaired;
+	SiftScopeMeta m_fixed;
+	SiftScopeBuildSpec rspec = *spec;
+	SiftScopePartSwap empty_swap = {0};
+	SiftScopeBuildStats st = {0};
+
+	sift_scope_bytes_read(&mn->entity_month, mn->entity_month.len - sizeof(hdr), sizeof(hdr), &hdr);
+	if (hdr.nentries == 0)
+		return;
+	em_copy = palloc(mn->entity_month.len);
+	sift_scope_bytes_read(&mn->entity_month, 0, mn->entity_month.len, em_copy);
+	if (hdr.npart_ids == 0)
+	{
+		uint64		fake_part = 1;
+		uint64		tail = hdr.entries_off + (uint64) hdr.nentries * sizeof(*ents);
+		StringInfoData synth;
+
+		initStringInfo(&synth);
+		appendBinaryStringInfo(&synth, em_copy, (int) tail);
+		appendBinaryStringInfo(&synth, (const char *) &fake_part, sizeof(fake_part));
+		hdr.npart_ids = 1;
+		appendBinaryStringInfo(&synth, (const char *) &hdr, sizeof(hdr));
+		pfree(em_copy);
+		em_copy = synth.data;
+		m_broken.entity_month = (SiftScopeSection) {.p = em_copy, .len = (uint64) synth.len};
+	}
+	else
+	{
+		ents = (SiftScopeEntityMonthEntry *) (em_copy + hdr.entries_off);
+		for (uint32 ei = 0; ei < hdr.nentries; ei++)
+			ents[ei].part_slot = 0;
+		m_broken.entity_month = (SiftScopeSection) {.p = em_copy, .len = mn->entity_month.len};
+	}
+	TCHK(t, sift_em_has_unowned(&m_broken.entity_month), "unowned em section detected");
+	rspec.meta_epoch = 3;
+	initStringInfo(&repaired);
+	sift_scope_refresh_parts(&m_broken, &rspec, pm, &empty_swap, src, &repaired, &st);
+	tw_open(t, &repaired, &m_fixed);
+	TCHK(t, !sift_em_has_unowned(&m_fixed.entity_month), "repaired em section has no unowned entries");
+	TCHK(t, sift_em_nentries(&m_fixed.entity_month) == hdr.nentries,
+		 "repaired em entry count %u == %u", sift_em_nentries(&m_fixed.entity_month), hdr.nentries);
+	em_check(t, w, &m_fixed, "repaired unowned em");
+	pfree(em_copy);
+	pfree(repaired.data);
+}
+
 void
 scope_scenario_compact_em(TCheck *t)
 {
@@ -637,6 +691,7 @@ scope_scenario_compact_em(TCheck *t)
 			sift_scpool_close(&ep);
 		}
 	}
+	test_em_repair(t, &w, &mn, &spec, pm_new, &src);
 	OUTL(t, "compact_em unpaired_member_gone=%d newly_paired_keeps_old_rows=%d", lone != 0, both != 0);
 }
 

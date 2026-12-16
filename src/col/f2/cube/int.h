@@ -988,6 +988,7 @@ sift_scope_internal_rebuild(SiftScopeBuildStats *stats, const char *reason)
 
 extern void sift_em_set_part(SiftEntityMonthAcc *a, uint64 part_id);
 extern bool sift_em_has_parts(const SiftScopeSection *sec);
+extern bool sift_em_has_unowned(const SiftScopeSection *sec);
 extern void sift_em_merge_filtered_parts(const SiftScopeSection *old_sec, const int64 *drop_ents, uint32 ndrop,
 										 const uint64 *drop_parts, uint32 ndrop_parts,
 										 const SiftScopeSection *extras, uint32 nextras, SiftScopeWrite *out);

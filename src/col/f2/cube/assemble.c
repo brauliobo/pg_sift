@@ -565,7 +565,7 @@ rebuild_affected_em(const SiftRefreshJob *job, const SiftScopeGranSource *src,
 
 static bool
 refresh_part_local_em(const SiftRefreshJob *job, const SiftScopeMeta *fresh, const SiftScopeGranSource *src,
-					  uint64 added_grans, uint64 pool_inline, SiftScopePool *out_pool)
+					  uint64 added_grans, uint64 pool_inline, SiftScopePool *out_pool, bool repair_all)
 {
 	const uint64 nwords = ((uint64) job->all_lo + 63) / 64;
 	uint64	   *scan_bits = palloc0(sizeof(uint64) * Max(nwords, (uint64) 1));
@@ -578,10 +578,10 @@ refresh_part_local_em(const SiftRefreshJob *job, const SiftScopeMeta *fresh, con
 	for (uint32 p = 0; p < job->nparts; p++)
 	{
 		const SiftScopePartMapEntry *pe = &job->parts[p];
-		const uint64 pid = job->part_ids[p];
 
-		if (pe->part_gen == 0 || pe->base_granule_idx >= job->all_lo || pid == 0 ||
-			!sift_u64_in_sorted(job->dirty_part_ids, job->ndirty_part_ids, pid))
+		if (pe->part_gen == 0 || pe->base_granule_idx >= job->all_lo ||
+			(!repair_all && (job->part_ids[p] == 0 ||
+							 !sift_u64_in_sorted(job->dirty_part_ids, job->ndirty_part_ids, job->part_ids[p]))))
 			continue;
 		for (uint32 g = pe->base_granule_idx; g < pe->base_granule_idx + pe->ngranules && g < job->all_lo; g++, any_live_dirty = true)
 			bit_set(scan_bits, g);
@@ -598,7 +598,10 @@ refresh_part_local_em(const SiftRefreshJob *job, const SiftScopeMeta *fresh, con
 		extras[nextras++] = fresh->entity_month;
 	sift_scpool_init(out_pool, CurrentMemoryContext, pool_inline);
 	em_wr = (SiftScopeWrite) {.append = sift_scpool_write_cb, .arg = out_pool, .read = sift_scpool_read};
-	sift_em_merge_filtered_parts(&job->old->entity_month, NULL, 0, job->dirty_part_ids, job->ndirty_part_ids, extras, nextras, &em_wr);
+	if (repair_all)
+		sift_em_merge_sections(extras, nextras, &em_wr);
+	else
+		sift_em_merge_filtered_parts(&job->old->entity_month, NULL, 0, job->dirty_part_ids, job->ndirty_part_ids, extras, nextras, &em_wr);
 	if (have_rebuilt)
 		sift_scpool_close(&rebuilt_pool);
 	return true;
@@ -619,7 +622,7 @@ refresh_partial_em(const SiftRefreshJob *job, const SiftScopeMeta *fresh, const 
 	SiftScopeWrite em_wr;
 
 	if (job->part_ids != NULL && job->ndirty_part_ids > 0 && sift_em_has_parts(&old->entity_month))
-		return refresh_part_local_em(job, fresh, src, added_grans, pool_inline, out_pool);
+		return refresh_part_local_em(job, fresh, src, added_grans, pool_inline, out_pool, false);
 
 	if (!em_collect_affected_ents(job, fresh, added_grans, &affected, &naffected))
 		return false;
@@ -935,7 +938,14 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 		{
 			const uint64 added_grans = (uint64) (job->all_hi - job->all_lo);
 
-			if (job->nretired_gens == 0 && added_grans == 0)
+			if (sift_em_has_unowned(&old->entity_month))
+			{
+				have_em_pool = (added_grans == 0 || (fresh.hdr.flags & SIFT_SMETA_ENTITY_MONTH)) &&
+					refresh_part_local_em(job, &fresh, src, added_grans, pool_inline, &em_pool, true);
+				if (have_em_pool) em.entity_month = sift_scpool_section(&em_pool);
+				else em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
+			}
+			else if (job->nretired_gens == 0 && added_grans == 0)
 				em.entity_month = old->entity_month;
 			else if (job->nretired_gens == 0 && (fresh.hdr.flags & SIFT_SMETA_ENTITY_MONTH))
 			{

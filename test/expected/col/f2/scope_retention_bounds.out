@@ -1,0 +1,13 @@
+\set ECHO none
+initial_parity|t
+insert_parity|t
+update_parity|t
+deleted_parity|t
+vacuum_parity|t
+revoked_parity|t
+mvcc_old_snapshot|t
+restored_parity|t
+check_stream|t
+check_scope|t
+em_encoding_bounded|t|t|t|t
+cow_retention_bounded|t|t|t|t
