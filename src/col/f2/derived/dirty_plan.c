@@ -3,6 +3,7 @@
  * shared by health/status, serial refresh, parallel refresh, and continuation.
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "port/pg_bitutils.h"
 #include "utils/memutils.h"
@@ -17,6 +18,8 @@
 #include "col/f2/preagg/cd_stamp.h"
 #include "col/f2/preagg/stats_test.h"
 #include "col/f2/preagg/v2.h"
+#include "core/maint/pace.h"
+#include "core/maint/sched.h"
 #include "core/maint/vacuum.h"
 #include "core/memtrack.h"
 #include "core/visibility/visibility.h"
@@ -463,6 +466,37 @@ plan_accum_part(SiftDerivedDirtyPlan *out, SiftDerivedPartPlan *pp,
 	}
 }
 
+static bool
+plan_budget_full(const SiftDerivedDirtyPlan *out, uint64 scan_cap, bool for_health)
+{
+	if (for_health || !out->has_work_after)
+		return false;
+	if (scan_cap > 0 && scan_cap < UINT64_MAX && out->candidate_bytes >= scan_cap)
+		return true;
+	return sift_maint_step_active() && sift_maint_step_spent(sift_f2_step_budget());
+}
+
+static void
+plan_defer_budget_part(const SiftDerivedLedger *previous, const SiftDerivedSourcePart *source,
+					   SiftDerivedPartPlan *pp, SiftDerivedDirtyPlan *out, int *matched_gens)
+{
+	const uint64 gen = source->part.part_gen;
+	const SiftDerivedRecord *old = previous != NULL ? sift_derived_record(previous, gen) : NULL;
+
+	memset(pp, 0, sizeof(*pp));
+	pp->source = *source;
+	pp->has_old = old != NULL;
+	pp->covered = previous == NULL || previous->header.link_mode != SIFT_DERIVED_GRANULE_LINKS ||
+		(old != NULL && sift_derived_granule_span(old) > 0);
+	pp->budget_deferred = true;
+	pp->ngranules = Max(source->part.ngranules, 1U);
+	pp->defer_reasons = SIFT_DDEFER_BUDGET;
+	if (old != NULL)
+		(*matched_gens)++;
+	out->total_rows += source->part.nrows;
+	out->defer_reasons |= SIFT_DDEFER_BUDGET;
+}
+
 void
 sift_derived_dirty_plan_build(Relation heap pg_attribute_unused(), Relation index, const SiftDerivedBase *base,
 							  const SiftDerivedOps *ops, const void *spec,
@@ -470,7 +504,7 @@ sift_derived_dirty_plan_build(Relation heap pg_attribute_unused(), Relation inde
 							  SiftDerivedListBuildView *lookup_view, struct SiftJournalVerdict *verdict,
 							  const SiftDerivedSourcePart *sources, int nsources,
 							  bool allow_reuse, bool for_health, bool note_stats,
-							  SiftDerivedResumeCursor cursor, SiftDerivedDirtyPlan *out)
+							  SiftDerivedResumeCursor cursor, uint64 scan_cap, SiftDerivedDirtyPlan *out)
 {
 	MemoryContext outer = CurrentMemoryContext;
 	MemoryContext cx = sift_mem_allocset_create(outer, "sift derived dirty plan");
@@ -540,6 +574,11 @@ sift_derived_dirty_plan_build(Relation heap pg_attribute_unused(), Relation inde
 		const bool	before = !for_health && sift_derived_cursor_before(&cursor, sources[i].part.part_gen);
 		const bool	after = !for_health && sift_derived_cursor_after_target(out->target_gen, sources[i].part.part_gen);
 
+		if (!before && !after && plan_budget_full(out, scan_cap, for_health))
+		{
+			plan_defer_budget_part(previous, &sources[i], pp, out, &matched_gens);
+			continue;
+		}
 		plan_one_part(index, base, ops, &base_ops, preagg, previous, plan,
 					  lookup_view, verdict, &sources[i], allow_reuse, for_health,
 					  note_stats, by_granule, cursor, before || after, pp, &matched_gens);
@@ -561,8 +600,20 @@ sift_derived_dirty_plan_build(Relation heap pg_attribute_unused(), Relation inde
 		{
 			SiftDerivedPartPlan *pp = &out->parts[i];
 
+			if (!pp->before_cursor && !pp->after_target)
+			{
+				if (pp->has_old)
+					matched_gens++;
+				plan_accum_part(out, pp, false, false, false);
+				continue;
+			}
 			if (pp->dirty_bits != NULL)
 				pfree(pp->dirty_bits);
+			if (plan_budget_full(out, scan_cap, false))
+			{
+				plan_defer_budget_part(previous, &sources[i], pp, out, &matched_gens);
+				continue;
+			}
 			plan_one_part(index, base, ops, &base_ops, preagg, previous, plan,
 						  lookup_view, verdict, &sources[i], allow_reuse, for_health,
 						  note_stats, by_granule, cursor, false, pp, &matched_gens);
@@ -588,7 +639,7 @@ sift_derived_plan_from_sorted(Relation heap, Relation index, const SiftDerivedBa
 							  const SiftDerivedLedger *previous, const SiftPlanSnapshot *plan,
 							  SiftDerivedListBuildView *lookup_view, struct SiftJournalVerdict *verdict,
 							  SiftBlockSort *sorted, SiftDerivedResumeCursor cursor,
-							  SiftDerivedDirtyPlan *out)
+							  uint64 scan_cap, SiftDerivedDirtyPlan *out)
 {
 	SiftDerivedSourcePart *raw = NULL;
 	const uint8 *data;
@@ -612,7 +663,7 @@ sift_derived_plan_from_sorted(Relation heap, Relation index, const SiftDerivedBa
 	sift_bsort_end(sorted);
 	sift_derived_dirty_plan_build(heap, index, base, ops, spec, previous, plan,
 								  lookup_view, verdict, raw, n,
-								  previous != NULL, false, true, cursor, out);
+								  previous != NULL, false, true, cursor, scan_cap, out);
 	if (raw != NULL)
 		pfree(raw);
 }
@@ -778,4 +829,26 @@ sift_derived_carry_unsettled_part(const SiftDerivedLedger *previous, const SiftD
 	}
 	sift_derived_progress_carried(build, s->part.nrows);
 	SIFT_PREAGG_STAT_ADD(summary_granules_reused, s->part.ngranules);
+}
+
+void
+sift_derived_note_prev_tail(const SiftDerivedLedger *previous, int pos,
+							uint64 last_prev_gen, SiftDerivedBuild *build)
+{
+	sift_phase_visit(sift_resource_id(col_derived_stream, derived_note_prev_tail_visits, count));
+	if (previous == NULL || build->has_missing_prev)
+		return;
+	while (pos < previous->n)
+	{
+		SiftDerivedRecord tail;
+
+		sift_derived_get(previous, pos++, &tail);
+		if (sift_derived_is_synthetic_gen(tail.link.src_gen))
+			break;
+		if (tail.link.src_gen != last_prev_gen)
+		{
+			build->has_missing_prev = true;
+			break;
+		}
+	}
 }

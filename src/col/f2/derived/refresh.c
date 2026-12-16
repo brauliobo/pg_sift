@@ -92,16 +92,21 @@ sift_test_derived_requests(PG_FUNCTION_ARGS)
 #endif
 
 static const SiftDerivedRecord *
-source_record(const SiftDerivedLedger *ledger, uint64 gen, int *pos, SiftDerivedRecord *item)
+source_record(const SiftDerivedLedger *ledger, uint64 gen, int *pos, SiftDerivedRecord *item,
+			  uint64 *last_gen, bool *missing)
 {
 	sift_phase_visit(sift_resource_id(col_derived_stream, source_record_visits, count));
-	if (ledger == NULL)
-		return NULL;
+	if (ledger == NULL) return NULL;
 	while (*pos < ledger->n)
 	{
 		sift_derived_get(ledger, *pos, item);
 		if (item->link.src_gen >= gen)
-			return item->link.src_gen == gen ? item : NULL;
+		{
+			if (item->link.src_gen == gen) { if (last_gen) *last_gen = gen; return item; }
+			return NULL;
+		}
+		if (missing && !sift_derived_is_synthetic_gen(item->link.src_gen) && item->link.src_gen != *last_gen)
+			*missing = true;
 		(*pos)++;
 	}
 	return NULL;
@@ -144,11 +149,11 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	sorted = sift_derived_sources(base->rel, plan,
 		sift_derived_track_col_delta(index, ops, &build->ledger.header)
 		? ((const SiftPreaggIndexSpec *) spec)->att_bloom : 0, build->budget);
-	uint64      dirty_done = 0;
+	uint64      dirty_done = 0, last_prev_gen = 0;
 	if (info == NULL) { sift_maint_set_phase(SIFT_PHASE_PLAN); sift_progress_build_phase("plan", 0); }
 	sift_derived_plan_from_sorted(heap, index, base, ops, spec, previous, plan,
 								  build->lookup_view, previous != NULL ? previous->verdict : NULL,
-								  sorted, cursor, &dplan);
+								  sorted, cursor, info != NULL ? 0 : cap, &dplan);
 	n = dplan.nparts;
 	cursor = dplan.cursor;
 	if (build->trigger == SIFT_DTRIG_NONE && dplan.rebuild_reasons != 0)
@@ -210,13 +215,14 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 			sift_maint_stage(phase, 0, dplan.dirty_parts);
 		build->ledger.output = palloc0_object(SiftDerivedOutput);
 		build->ledger.output->records = sift_spool_budget(build->budget / 8);
+		build->checked_missing_prev = true;
 		part_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift derived base part");
 		for (int i = 0; i < n; i++)
 		{
 			const SiftDerivedPartPlan *pp = &dplan.parts[i];
 			const SiftDerivedSourcePart *s = &pp->source;
 			SiftDerivedRecord item;
-			const SiftDerivedRecord *old = source_record(previous, s->part.part_gen, &pos, &item);
+			const SiftDerivedRecord *old = source_record(previous, s->part.part_gen, &pos, &item, &last_prev_gen, &build->has_missing_prev);
 			const bool  covered = pp->covered;
 
 			CHECK_FOR_INTERRUPTS();
@@ -224,10 +230,11 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 			if (!yielded && sift_maint_step_cap_yield()) { if (!did_work) { busy = true; break; } yielded = true; }
 			const bool cursor_defer = !s->reuse && (pp->before_cursor || pp->after_target);
 			const bool deferred = !s->reuse && !pp->unsettled_carry && !cursor_defer &&
-				(yielded || (did_work && sift_derived_budget_hit(build)));
+				(yielded || (did_work && (pp->budget_deferred || sift_derived_budget_hit(build))));
 
 			if (pp->unsettled_carry)
 			{
+				if (old != NULL && (old->link.flags & SIFT_DERIVED_GLOBAL_MEMBER)) build->global_member_invalidated = true;
 				sift_derived_carry_unsettled_part(previous, s, by_granule, build);
 				build->reused_batches++;
 				did_work = true;
@@ -255,6 +262,7 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 			}
 			else
 			{
+				if (old != NULL && (old->link.flags & SIFT_DERIVED_GLOBAL_MEMBER)) build->global_member_invalidated = true;
 				MemoryContext cx = MemoryContextSwitchTo(part_cx);
 				bool		prefix_stale = false;
 				bool		merged;
@@ -311,6 +319,9 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	if (info == NULL) sift_maint_set_phase(SIFT_PHASE_FINISH);
 	sift_progress_build_phase("finish", 0);
 	if (info != NULL) sift_f2_progress_phase(SIFT_F2_PHASE_WRITE);
+	if (build->checked_missing_prev)
+		sift_derived_note_prev_tail(previous, pos, last_prev_gen, build);
+	build->partial_step = more;
 	if (ops->finish != NULL &&
 		(!more || !building || ops->kind != SIFT_AM_PREAGG || ((const SiftPreaggIndexSpec *) spec)->granularity != SIFT_PREAGG_GLOBAL))
 		ops->finish(index, spec, previous, build);
@@ -421,7 +432,7 @@ l1_parts_current(Relation heap, Relation index, const SiftDerivedBase *base, con
 			int pos = sift_derived_lower(ledger, part->part_gen);
 			SiftDerivedRecord item;
 
-			if (!sift_derived_source_current(index, sync_stamps ? NULL : base, ops, ledger, &source, source_record(ledger, part->part_gen, &pos, &item), base, plan, spec))
+			if (!sift_derived_source_current(index, sync_stamps ? NULL : base, ops, ledger, &source, source_record(ledger, part->part_gen, &pos, &item, NULL, NULL), base, plan, spec))
 				return false;
 		}
 	return n == prev_gens;
@@ -913,35 +924,18 @@ derived_step(Oid indexoid, MaintainResult *res)
 	List       *locks = NIL;
 	SiftMaintStep step = SIFT_MSTEP_DONE;
 
-	if (!OidIsValid(heapoid))
-		return SIFT_MSTEP_GONE;
-	if (!ConditionalLockRelationOid(heapoid, AccessShareLock))
-		return SIFT_MSTEP_BUSY;
+	if (!OidIsValid(heapoid)) return SIFT_MSTEP_GONE;
+	if (!ConditionalLockRelationOid(heapoid, AccessShareLock)) return SIFT_MSTEP_BUSY;
 	heap = try_relation_open(heapoid, NoLock);
-	if (heap == NULL)
-	{
-		UnlockRelationOid(heapoid, AccessShareLock);
-		return SIFT_MSTEP_GONE;
-	}
-	if (!list_member_oid(RelationGetIndexList(heap), indexoid))
-	{
-		table_close(heap, AccessShareLock);
-		return SIFT_MSTEP_GONE;
-	}
-
-	if (!ConditionalLockRelationOid(indexoid, ShareUpdateExclusiveLock))
-	{
-		table_close(heap, AccessShareLock);
-		return SIFT_MSTEP_BUSY;
-	}
+	if (heap == NULL) { UnlockRelationOid(heapoid, AccessShareLock); return SIFT_MSTEP_GONE; }
+	if (!list_member_oid(RelationGetIndexList(heap), indexoid)) { table_close(heap, AccessShareLock); return SIFT_MSTEP_GONE; }
+	if (!ConditionalLockRelationOid(indexoid, ShareUpdateExclusiveLock)) { table_close(heap, AccessShareLock); return SIFT_MSTEP_BUSY; }
 	index = try_index_open(indexoid, NoLock);
 	if (index == NULL || !sift_am_oid_is_derived(index->rd_rel->relam) || !index->rd_index->indisvalid ||
 		(res == NULL && sift_worker_in_queue() && !sift_maint_worker_options(index)))
 	{
-		if (index != NULL)
-			index_close(index, ShareUpdateExclusiveLock);
-		else
-			UnlockRelationOid(indexoid, ShareUpdateExclusiveLock);
+		if (index != NULL) index_close(index, ShareUpdateExclusiveLock);
+		else UnlockRelationOid(indexoid, ShareUpdateExclusiveLock);
 		table_close(heap, AccessShareLock);
 		return SIFT_MSTEP_GONE;
 	}

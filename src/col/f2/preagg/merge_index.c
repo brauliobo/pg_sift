@@ -152,12 +152,10 @@ merge_opened_parts(Relation index, const SiftPreaggIndexSpec *spec, const SiftPa
 								 n, NULL, NULL, 0, out, build, runs);
 }
 
-static bool
+static inline bool
 mergeable(const SiftDerivedRecord *r)
 {
-	return r != NULL && r->link.derived_gen != 0 &&
-		!(r->link.flags & (SIFT_DERIVED_HAS_WHERE_EXC | SIFT_DERIVED_BASE_DICT_REF |
-						   SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_UNSETTLED_DV | SIFT_DERIVED_RETAINED | SIFT_DERIVED_BATCH_CD));
+	return sift_preagg_record_mergeable(r);
 }
 
 static bool
@@ -882,48 +880,34 @@ sift_preagg_index_finish(Relation index, const void *opaque, const SiftDerivedLe
 
 	if (spec->lookup.decl != NULL || spec->granularity != SIFT_PREAGG_GLOBAL || current->n == 0)
 		return;
-	if (sift_meta_resolve_minor(index) >= SIFT_F2_FMT_2_4)
+	if (build->partial_step)
 	{
-		SiftDerivedRecord *leaves = palloc_array(SiftDerivedRecord, current->n);
-		int			nleaves = 0;
+		const bool	keep_root = !build->has_missing_prev && !build->global_member_invalidated &&
+			build->repacked_global_delta == 0 && (st == NULL || st->ndeltas == 0);
+		SiftSpool  *sp = current->output != NULL ? current->output->records : NULL;
+		bool		appended = false;
 
-		for (int i = 0; i < current->n; i++)
+		if (previous == NULL || previous->n == 0)
+			return;
+		for (int i = sift_derived_lower(previous, SIFT_DERIVED_CONTRIB_GEN_BASE); i < previous->n; i++)
 		{
-			const SiftDerivedRecord *r = sift_derived_get(current, i, &item);
+			const SiftDerivedRecord *r = sift_derived_get(previous, i, &item);
+			const bool	is_root = r->link.src_gen == SIFT_DERIVED_GLOBAL_GEN;
 
-			if (!sift_derived_is_synthetic_gen(r->link.src_gen) && mergeable(r))
-				leaves[nleaves++] = *r;
+			if ((is_root && !keep_root) || (!is_root && !sift_derived_is_contrib_node(r)))
+				continue;
+			if (!appended && sp != NULL && sift_spool_spilled(sp))
+				sift_spool_seek(sp, sift_spool_len(sp));
+			sift_derived_append_carried(build, r);
+			appended = true;
 		}
-		if (nleaves > 1)
-		{
-			SiftContribTreeOut tree = {0};
-
-			if (sift_preagg_contrib_tree_build(index, spec, previous, build, leaves, nleaves, &tree))
-			{
-				SiftSpool  *updated = current->output != NULL ? sift_spool_budget(build->budget / 16) : NULL;
-
-				for (int i = 0; i < current->n; i++)
-				{
-					SiftDerivedRecord *r = sift_derived_get(current, i, &item);
-					r->link.flags &= ~SIFT_DERIVED_GLOBAL_MEMBER;
-					if (!sift_derived_is_synthetic_gen(r->link.src_gen) && mergeable(r))
-						r->link.flags |= SIFT_DERIVED_GLOBAL_MEMBER;
-					if (updated != NULL) sift_spool_write(updated, r, sizeof(*r));
-					else current->records[i] = *r;
-				}
-				if (updated != NULL) { sift_spool_close(current->output->records); current->output->records = updated; }
-				for (int i = 0; i < tree.nnodes; i++)
-				{
-					if (tree.carried[i]) sift_derived_append_carried(build, &tree.nodes[i]);
-					else sift_derived_append(build, &tree.nodes[i]);
-				}
-				if (updated != NULL) sift_spool_rewind(updated);
-				pfree(leaves);
-				return;
-			}
-		}
-		pfree(leaves);
+		if (appended && sp != NULL)
+			sift_spool_rewind(sp);
+		return;
 	}
+	if (sift_meta_resolve_minor(index) >= SIFT_F2_FMT_2_4 &&
+		sift_preagg_contrib_tree_finish(index, spec, previous, build))
+		return;
 	prior = previous != NULL ? sift_derived_record(previous, SIFT_DERIVED_GLOBAL_GEN) : NULL;
 	for (int i = 0; previous != NULL && i < previous->n; i++)
 		old_members += (sift_derived_get(previous, i, &item)->link.flags & SIFT_DERIVED_GLOBAL_MEMBER) != 0;
@@ -984,16 +968,9 @@ sift_preagg_index_finish(Relation index, const void *opaque, const SiftDerivedLe
 			global_merge(index, spec, build, incremental ? prior : NULL, adjusted, n, largest, &record))
 			{ sift_stat_add(SIFT_STAT_GLOBAL_ROLLUP_INPUTS, n); SIFT_PREAGG_STAT_ADD(contrib_children_merged, n); }
 	}
-	SiftSpool *updated = current->output != NULL ? sift_spool_budget(build->budget / 16) : NULL;
-	for (int i = 0; i < current->n; i++)
-	{
-		SiftDerivedRecord *r = sift_derived_get(current, i, &item);
-		r->link.flags &= ~SIFT_DERIVED_GLOBAL_MEMBER;
-		if (record.link.derived_gen != 0 && mergeable(r)) r->link.flags |= SIFT_DERIVED_GLOBAL_MEMBER;
-		if (updated != NULL) sift_spool_write(updated, r, sizeof(*r));
-		else current->records[i] = *r;
-	}
-	if (updated != NULL) { sift_spool_close(current->output->records); current->output->records = updated; }
-	if (record.link.derived_gen != 0) sift_derived_append(build, &record);
-	if (updated != NULL) sift_spool_rewind(updated);
+	sift_preagg_mark_global_members(build, record.link.derived_gen != 0, false);
+	if (record.link.derived_gen != 0)
+		sift_derived_append(build, &record);
+	if (current->output != NULL)
+		sift_spool_rewind(current->output->records);
 }

@@ -486,8 +486,11 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_col_derived_stream_derived_dir_write_visits:
 		case SIFT_RESOURCE_col_derived_stream_build_parts_visits:
 		case SIFT_RESOURCE_col_derived_stream_source_record_visits:
+		case SIFT_RESOURCE_col_derived_stream_derived_note_prev_tail_visits:
 		case SIFT_RESOURCE_col_derived_stream_global_merge_visits:
 		case SIFT_RESOURCE_col_derived_stream_merge_opened_parts_visits:
+		case SIFT_RESOURCE_col_derived_stream_contrib_tree_finish_visits:
+		case SIFT_RESOURCE_col_derived_stream_preagg_mark_global_members_visits:
 		case SIFT_RESOURCE_col_derived_stream_read_run_visits:
 		case SIFT_RESOURCE_col_derived_stream_preagg_index_finish_visits:
 		case SIFT_RESOURCE_col_derived_stream_read_ledger_visits:

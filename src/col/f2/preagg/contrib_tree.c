@@ -7,6 +7,7 @@
 #include "miscadmin.h"
 
 #include "col/f2/compact/hybrid.h"
+#include "col/f2/derived/ledger_dir.h"
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/am.h"
 #include "col/f2/preagg/contrib_tree.h"
@@ -16,6 +17,7 @@
 #include "agg/stats.h"
 #include "col/granule/int.h"
 #include "core/memtrack.h"
+#include "core/spool.h"
 
 typedef struct ContribNodeRef
 {
@@ -483,7 +485,7 @@ sift_preagg_contrib_tree_build(Relation index, const SiftPreaggIndexSpec *spec,
 	MemoryContextSwitchTo(cx);
 	if (previous != NULL)
 	{
-		for (int i = 0; i < previous->n; i++)
+		for (int i = sift_derived_lower(previous, SIFT_DERIVED_CONTRIB_GEN_BASE); i < previous->n; i++)
 		{
 			SiftDerivedRecord item;
 			const SiftDerivedRecord *r = sift_derived_get(previous, i, &item);
@@ -634,4 +636,82 @@ done:
 	MemoryContextSwitchTo(outer);
 	MemoryContextDelete(cx);
 	return ok;
+}
+
+bool
+sift_preagg_record_mergeable(const SiftDerivedRecord *r)
+{
+	return r != NULL && r->link.derived_gen != 0 &&
+		!(r->link.flags & (SIFT_DERIVED_HAS_WHERE_EXC | SIFT_DERIVED_BASE_DICT_REF |
+						   SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_UNSETTLED_DV |
+						   SIFT_DERIVED_RETAINED | SIFT_DERIVED_BATCH_CD));
+}
+
+void
+sift_preagg_mark_global_members(SiftDerivedBuild *build, bool mark_members, bool skip_synthetic)
+{
+	SiftDerivedLedger *current = &build->ledger;
+	SiftSpool  *updated = current->output != NULL ? sift_spool_budget(build->budget / 16) : NULL;
+	SiftDerivedRecord item;
+
+	sift_phase_visit(sift_resource_id(col_derived_stream, preagg_mark_global_members_visits, count));
+	for (int i = 0; i < current->n; i++)
+	{
+		SiftDerivedRecord *r = sift_derived_get(current, i, &item);
+
+		r->link.flags &= ~SIFT_DERIVED_GLOBAL_MEMBER;
+		if (mark_members && (!skip_synthetic || !sift_derived_is_synthetic_gen(r->link.src_gen)) &&
+			sift_preagg_record_mergeable(r))
+			r->link.flags |= SIFT_DERIVED_GLOBAL_MEMBER;
+		if (updated != NULL)
+			sift_spool_write(updated, r, sizeof(*r));
+		else
+			current->records[i] = *r;
+	}
+	if (updated != NULL)
+	{
+		sift_spool_close(current->output->records);
+		current->output->records = updated;
+	}
+}
+
+bool
+sift_preagg_contrib_tree_finish(Relation index, const SiftPreaggIndexSpec *spec,
+								const SiftDerivedLedger *previous, SiftDerivedBuild *build)
+{
+	SiftDerivedLedger *current = &build->ledger;
+	SiftDerivedRecord *leaves = palloc_array(SiftDerivedRecord, current->n);
+	SiftDerivedRecord item;
+	int			nleaves = 0;
+	bool		done = false;
+
+	sift_phase_visit(sift_resource_id(col_derived_stream, contrib_tree_finish_visits, count));
+	for (int i = 0; i < current->n; i++)
+	{
+		const SiftDerivedRecord *r = sift_derived_get(current, i, &item);
+
+		if (!sift_derived_is_synthetic_gen(r->link.src_gen) && sift_preagg_record_mergeable(r))
+			leaves[nleaves++] = *r;
+	}
+	if (nleaves > 1)
+	{
+		SiftContribTreeOut tree = {0};
+
+		if (sift_preagg_contrib_tree_build(index, spec, previous, build, leaves, nleaves, &tree))
+		{
+			sift_preagg_mark_global_members(build, true, true);
+			for (int i = 0; i < tree.nnodes; i++)
+			{
+				if (tree.carried[i])
+					sift_derived_append_carried(build, &tree.nodes[i]);
+				else
+					sift_derived_append(build, &tree.nodes[i]);
+			}
+			if (current->output != NULL)
+				sift_spool_rewind(current->output->records);
+			done = true;
+		}
+	}
+	pfree(leaves);
+	return done;
 }

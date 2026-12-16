@@ -296,6 +296,10 @@ typedef struct SiftDerivedBuild
 	bool        yielded;
 	bool        no_yield;
 	bool        report_progress;
+	bool        partial_step;
+	bool        global_member_invalidated;
+	bool        checked_missing_prev;
+	bool        has_missing_prev;
 	int         repacked_global_delta;
 	SiftUncommittedGuard guard;
 } SiftDerivedBuild;

@@ -921,8 +921,7 @@ sift_derived_preserve_validated(SiftDerivedLedger *next, const SiftDerivedLedger
 }
 
 void
-sift_derived_retain_superseded(Relation base_rel, const SiftDerivedLedger *previous, SiftDerivedBuild *build,
-							   SiftSpool *pending)
+sift_derived_retain_superseded(Relation base_rel, const SiftDerivedLedger *previous, SiftDerivedBuild *build, SiftSpool *pending)
 {
 	sift_phase_visit(sift_resource_id(col_preagg_compact_merge, retain_superseded_visits, count));
 	SiftDerivedLedger *cur = &build->ledger;
@@ -932,6 +931,7 @@ sift_derived_retain_superseded(Relation base_rel, const SiftDerivedLedger *previ
 	SiftDerivedRecord a, b;
 	bool		have_a = false, have_b = false;
 
+	if (build->checked_missing_prev && !build->has_missing_prev) return;
 	sift_u64set_init(&retain, 0);
 	sift_spool_rewind(pending);
 	for (uint64 d = 0; d < sift_spool_len(pending); d += sizeof(SiftDerivedSourcePart))

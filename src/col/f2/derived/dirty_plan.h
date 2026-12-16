@@ -21,6 +21,7 @@ typedef struct SiftDerivedPartPlan
 	bool		has_lineage;
 	bool		before_cursor;
 	bool		after_target;
+	bool		budget_deferred;
 	uint32		ngranules;
 	uint32		dirty_granules;
 	uint32		lookup_dirty_granules;
@@ -62,7 +63,8 @@ extern void sift_derived_dirty_plan_build(Relation heap, Relation index, const S
 										  struct SiftJournalVerdict *verdict,
 										  const SiftDerivedSourcePart *sources, int nsources,
 										  bool allow_reuse, bool for_health, bool note_stats,
-										  SiftDerivedResumeCursor cursor, SiftDerivedDirtyPlan *out);
+										  SiftDerivedResumeCursor cursor, uint64 scan_cap,
+										  SiftDerivedDirtyPlan *out);
 struct SiftBlockSort;
 extern void sift_derived_plan_from_sorted(Relation heap, Relation index, const SiftDerivedBase *base,
 										  const SiftDerivedOps *ops, const void *spec,
@@ -70,7 +72,7 @@ extern void sift_derived_plan_from_sorted(Relation heap, Relation index, const S
 										  struct SiftDerivedListBuildView *lookup_view,
 										  struct SiftJournalVerdict *verdict,
 										  struct SiftBlockSort *sorted, SiftDerivedResumeCursor cursor,
-										  SiftDerivedDirtyPlan *out);
+										  uint64 scan_cap, SiftDerivedDirtyPlan *out);
 extern void sift_derived_report_telemetry(const SiftDerivedDirtyPlan *dplan, const SiftDerivedBuild *build,
 										  uint16 defer_reasons);
 extern void sift_derived_dirty_plan_free(SiftDerivedDirtyPlan *plan);
@@ -83,5 +85,7 @@ extern bool sift_derived_records_unsettled_carry_ok(const SiftDerivedLedger *pre
 extern void sift_derived_carry_unsettled_part(const SiftDerivedLedger *previous,
 											  const SiftDerivedSourcePart *s,
 											  bool by_granule, SiftDerivedBuild *build);
+extern void sift_derived_note_prev_tail(const SiftDerivedLedger *previous, int pos,
+										uint64 last_prev_gen, SiftDerivedBuild *build);
 
 #endif							/* SIFT_F2_DERIVED_DIRTY_PLAN_H */

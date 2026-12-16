@@ -858,7 +858,7 @@ sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBa
 			continue;
 		}
 		total_dirty++;
-		if (cap > 0 && dirty_bytes >= cap && ndirty_parts > 0)
+		if (pp->budget_deferred || (cap > 0 && dirty_bytes >= cap && ndirty_parts > 0))
 		{
 			state[i] = PART_DEFERRED;
 			deferred_after = true;
@@ -984,6 +984,7 @@ sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBa
 		if (sift_maint_step_lock_waiter()) *defer_reasons |= SIFT_DDEFER_LOCK_WAITER;
 		*did_work = true;
 		*more = deferred_before || deferred_after || deferred_target || lineage_more || lineage_deferred;
+		if (*more) build->global_member_invalidated = true;
 		if (lineage_more || lineage_deferred)
 			*next_cursor = sift_derived_cursor_with_target(lineage_cursor.src_gen, lineage_cursor.granule, dplan->target_gen);
 		else if (deferred_after)

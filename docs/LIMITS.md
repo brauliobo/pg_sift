@@ -231,7 +231,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `ac3188289e2505f6bf8f9eca147184f400c41930794e490cee81ce20cc834081`.
+Schema 1, `91ba6c1ebf79635a1516eb483ee8e7f0980d99e4c137e8d286c308ff123eb857`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -718,8 +718,11 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.derived.stream` | `derived_dir_write.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger_dir.c@sift_derived_dir_write` | `col_derived/stream` |
 | `col.derived.stream` | `build_parts.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/refresh.c@build_parts` | `col_derived/stream` |
 | `col.derived.stream` | `source_record.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/refresh.c@source_record` | `col_derived/stream` |
+| `col.derived.stream` | `derived_note_prev_tail.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/dirty_plan.c@sift_derived_note_prev_tail` | `col_derived/stream` |
 | `col.derived.stream` | `global_merge.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/contrib_tree.c@sift_preagg_contrib_tree_build` | `col_derived/stream` |
 | `col.derived.stream` | `merge_opened_parts.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/contrib_tree.c@build_contrib_node` | `col_derived/stream` |
+| `col.derived.stream` | `contrib_tree_finish.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/contrib_tree.c@sift_preagg_contrib_tree_finish` | `col_derived/stream` |
+| `col.derived.stream` | `preagg_mark_global_members.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/contrib_tree.c@sift_preagg_mark_global_members` | `col_derived/stream` |
 | `col.derived.stream` | `read_run.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/merge_index.c@read_run` | `col_derived/stream` |
 | `col.derived.stream` | `preagg_index_finish.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/merge_index.c@sift_preagg_index_finish` | `col_derived/stream` |
 | `col.derived.stream` | `read_ledger.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger.c@read_ledger` | `col_derived/stream` |

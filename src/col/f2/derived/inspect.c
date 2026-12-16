@@ -224,7 +224,7 @@ derived_dirty_exact(Relation heap, Relation index, const SiftDerivedBase *bindin
 									  lplanner->ready ? &lplanner->view : NULL,
 									  lplanner->ready ? lplanner->verdict : full->verdict,
 									  NULL, 0, state == SIFT_DERIVED_READY, true, false,
-									  (SiftDerivedResumeCursor) {0}, &dplan);
+									  (SiftDerivedResumeCursor) {0}, 0, &dplan);
 		dirty->dirty_parts = (int64) dplan.dirty_parts;
 		dirty->dirty_granules = (int64) dplan.candidate_granules;
 		dirty->est_rewrite_bytes = (int64) dplan.est_rewrite_bytes;

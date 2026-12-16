@@ -100,10 +100,17 @@ typedef struct SiftContribTreeOut
 	int			cap;
 } SiftContribTreeOut;
 
+extern bool sift_preagg_record_mergeable(const SiftDerivedRecord *r);
+
+extern void sift_preagg_mark_global_members(SiftDerivedBuild *build, bool mark_members, bool skip_synthetic);
+
 extern bool sift_preagg_contrib_tree_build(Relation index, const struct SiftPreaggIndexSpec *spec,
 										   const SiftDerivedLedger *previous, SiftDerivedBuild *build,
 										   const SiftDerivedRecord *leaves, int nleaves,
 										   SiftContribTreeOut *out);
+
+extern bool sift_preagg_contrib_tree_finish(Relation index, const struct SiftPreaggIndexSpec *spec,
+											const SiftDerivedLedger *previous, SiftDerivedBuild *build);
 
 extern void *sift_preagg_contrib_patch_parts(Relation index, const SiftPart *prior_part,
 											 const SiftPart *const *retired_parts, int nretired,
