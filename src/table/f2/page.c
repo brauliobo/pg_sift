@@ -198,6 +198,8 @@ sift_tbl_f2_scan_page_view(TableScanDesc scan, MemoryContext *owner)
 	return sift_f2_tid_scan_view(pg->scan);
 }
 
+SiftF2Store *sift_tbl_f2_scan_page_store(TableScanDesc scan) { return sift_tbl_f2_scan_page(scan, true)->store; }
+
 void sift_tbl_f2_scan_page_load(TableScanDesc scan, BlockNumber vblock, const OffsetNumber *offsets, int noffsets) { page_load(sift_tbl_f2_scan_page(scan, true), vblock, offsets, noffsets); }
 bool sift_tbl_f2_scan_page_emit(TableScanDesc scan, TupleTableSlot *slot) { return page_emit(sift_tbl_f2_scan_page(scan, false), slot); }
 

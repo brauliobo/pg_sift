@@ -19,8 +19,6 @@
 SiftStarCls
 sift_star_cls_of_type(Oid typid)
 {
-	if (typid == TIDOID)
-		return SSC_INT;
 	if (!sift_agg_type_native(typid))
 		return get_typbyval(typid) ? SSC_INT : SSC_STR;
 	switch (sift_agg_class(typid))
@@ -183,10 +181,7 @@ take_period(const SiftAggXDim *xd, TypeCacheEntry *tc, Datum v, bool isnull, Sif
 bool
 sift_star_dim_has_row_ref(const SiftAggXDim *xd)
 {
-	for (int c = 0; c < xd->npay; c++)
-		if (xd->ptype[c] == TIDOID)
-			return true;
-	return false;
+	return xd->prow_ref != 0;
 }
 
 bool
@@ -214,7 +209,7 @@ sift_star_take_row(const SiftAggExt *x, int d, const StarRead *rd, TupleTableSlo
 		bool		isnull;
 		const Datum v = slot_getattr(slot, xd->pcol[c], &isnull);
 
-		if (xd->ptype[c] == TIDOID)
+		if ((xd->prow_ref & (1U << c)) != 0)
 		{
 			row->pay_null[c] = isnull;
 			row->pay_i[c] = isnull ? 0 : (int64) sift_f2_tid(DatumGetItemPointer(v));

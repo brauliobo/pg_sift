@@ -175,7 +175,7 @@ dim_wide_ref(AggPlan *p, const Var *v, SiftAggRowOut *out)
 	for (c = 0; c < xd->npay; c++)
 		if (xd->pcol[c] == v->varattno && xd->pvarno[c] == 0)
 			return false;
-	for (c = 0; c < xd->npay && xd->ptype[c] != TIDOID; c++)
+	for (c = 0; c < xd->npay && !(xd->prow_ref & (1U << c)); c++)
 		;
 	if (c == xd->npay)
 	{
@@ -183,9 +183,10 @@ dim_wide_ref(AggPlan *p, const Var *v, SiftAggRowOut *out)
 			return false;
 		p->dim_pexpr[d][c] = (Expr *) makeVar(drel->relid, SelfItemPointerAttributeNumber, TIDOID, -1, InvalidOid, 0);
 		xd->pcol[c] = InvalidAttrNumber;
-		xd->ptype[c] = TIDOID;
+		xd->ptype[c] = INT8OID;
 		xd->pvarno[c] = 0;
 		xd->pres[c] = 0;
+		xd->prow_ref |= 1U << c;
 		xd->npay++;
 	}
 	col = (SiftAggCol) {.typid = INT8OID,.scale = 0,.src = SAGG_SRC_DIM,.dim = d,.slot = c};

@@ -65,8 +65,8 @@ agg/dictseen.c	allocate*2	run_room
 agg/dictseen.c	allocate*2 loop	seen_add
 agg/dictseen.c	loop	seen_emit sift_dictseen_part
 agg/dictseen.c	loop*2	fold_part sift_dictseen_batch
-agg/dim_cache.c	allocate	ent_new ent_pin keyed_open sift_dimcache_find sift_dimcache_keep sift_dimcache_keyed_open
-agg/dim_cache.c	allocate loop	flat_tuple sift_dimcache_try
+agg/dim_cache.c	allocate	ent_new ent_pin keyed_open sift_dimcache_find sift_dimcache_keep sift_dimcache_keyed_open sift_dimcache_try
+agg/dim_cache.c	allocate loop	flat_tuple
 agg/dim_cache.c	allocate*2	keep_probe
 agg/dim_cache.c	callback	probe_hash
 agg/dim_cache.c	loop	keyed_next keyed_outer keyed_shape
@@ -1108,7 +1108,6 @@ agg/star/radix.c	allocate*2 loop*2	save_radix_pending
 agg/star/radix.c	loop	decode_cells encode_cells sift_star_radix_stream_nulls
 agg/star/radix.c	loop*2	radix_repart sift_star_radix_fit sift_star_radix_load
 agg/star/radix.c	loop*5	sift_star_radix_spill_dim
-agg/star/row.c	loop	sift_star_dim_has_row_ref
 agg/star/row.c	loop*2	sift_star_read_of sift_star_shape_of sift_star_take_row
 agg/star/run.c	allocate loop	sift_agg_star_begin
 agg/star/run.c	loop	dim_budget filters_fact guard_mask guards_ok intersect_in next_pass record_dim_bytes sift_agg_star_attach sift_agg_star_close sift_agg_star_flat_bytes sift_agg_star_flat_write sift_agg_star_immutable sift_agg_star_map sift_agg_star_one_pass sift_agg_star_reusable
@@ -1177,10 +1176,10 @@ agg/topn/tourn.c	loop read	tie_spilled_each
 agg/topn/tourn.c	loop*2	sift_tourn_merge
 agg/topn/tourn.c	read	sift_tourn_next
 agg/topn/win_batch.c	allocate*2 loop*6	fill_batch
-agg/topn/win_batch.c	loop*3	fill_dim_batch
 agg/topn/win_batch.c	allocate*7 loop	sift_agg_row_batch_new
 agg/topn/win_batch.c	loop	sift_agg_row_batch_end
 agg/topn/win_batch.c	loop*2	sift_topn_win_batch_next
+agg/topn/win_batch.c	loop*3	fill_dim_batch
 agg/tseries_fast.c	loop	bin_run calendar_run
 agg/two/disjoint.c	loop	index_id row_column sift_two_row_id strip_relabel
 agg/two/disjoint.c	loop*2	arm_disjoint_via_key exec_spine_keys_in_common sift_two_find_per_gran_pair spine_join_keys_in_common
@@ -6799,7 +6798,8 @@ table/f2/row/pack.c	loop	column_layout place_values tags_clear
 table/f2/row/pack.c	loop*2	sift_row_pack_check
 table/f2/row/pack.c	loop*3	append_row
 table/f2/row/state.c	loop	pending_state sift_tbl_f2_index_delete_tuples sift_tbl_f2_tuple_get_latest_tid
-table/f2/sample.c	allocate	sift_tbl_f2_scan_sample_next_block
+table/f2/sample.c	allocate	sift_tbl_f2_scan_sample_next_block span_push
+table/f2/sample.c	allocate loop*2	sample_sparse_part
 table/f2/sample.c	allocate*2 loop*5	sample_init
 table/f2/sample.c	loop	sample_vblock sift_tbl_f2_scan_bitmap_next_tuple sift_tbl_f2_scan_sample_next_tuple
 table/f2/scan.c	allocate	claim_span

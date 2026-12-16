@@ -30,6 +30,7 @@ extern void sift_tbl_f2_page_end(SiftTblF2Page *pg);
 
 extern BlockNumber sift_tbl_f2_nvblocks_clamped(Relation rel);
 extern const struct SiftPlanSnapshot *sift_tbl_f2_scan_page_view(TableScanDesc scan, MemoryContext *owner);
+extern SiftF2Store *sift_tbl_f2_scan_page_store(TableScanDesc scan);
 extern void sift_tbl_f2_scan_page_load(TableScanDesc scan, BlockNumber vblock, const OffsetNumber *offsets, int noffsets);
 extern bool sift_tbl_f2_scan_page_emit(TableScanDesc scan, TupleTableSlot *slot);
 /* The greatest offset of the rows of the page loaded last (InvalidOffsetNumber when none) */

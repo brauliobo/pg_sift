@@ -459,7 +459,7 @@ simd_filter_key0(SiftAggRows *r, const SiftBatchSel *bs, const SiftVec *k0, bool
 		return bs->mask;
 	{
 		Datum		worst;
-		bool		worst_null;
+		bool		worst_null = false;
 		const bool	strict = one_key(spec);
 		const bool	nf = spec->topk_item[0].nulls_first;
 		const Oid	typid = r->base_typid[spec->topk_item[0].pos];
@@ -552,7 +552,7 @@ sift_agg_rows_update(SiftAggRows *r, const SiftBatchSel *bs, SiftVec *const *key
 	if (r->bounded)
 	{
 		Datum		worst;
-		bool		worst_null;
+		bool		worst_null = false;
 
 		r->bound.active = rows_worst(r, 0, &worst, &worst_null) && (!worst_null || r->bound.nulls_first);
 		r->bound.worst_null = worst_null;
