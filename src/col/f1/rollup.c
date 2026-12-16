@@ -297,6 +297,7 @@ process(const RollupReq *r, const char *volatile *name, MemoryContext cx)
 	uint64		gen = 0;
 	bool		ok = false;
 
+	SetCurrentStatementStartTimestamp();
 	StartTransactionCommand();
 	index = sift_try_open_index(r->index, RowExclusiveLock);
 	if (index != NULL && sift_col_is_index(index) && !sift_index_quarantined(index) && sift_meta_peek_format(index).major == SIFT_FORMAT_MAJOR &&

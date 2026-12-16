@@ -566,6 +566,7 @@ claim_next(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allow_cold
 	if (s->kind == SIFT_MK_DERIVED_REFRESH)
 		m->part_key[i].refresh.dirty = 0;
 	s->phase = SIFT_PHASE_SCAN;
+	s->last_skip = SIFT_SKIP_NONE;
 	dequeue(m, s);
 	s->not_before = 0;
 	s->active_pos = m->nclaimed;
@@ -603,6 +604,16 @@ sift_maint_complete(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMain
 		return false;
 	}
 	nwake = sift_maint_rel_hold_wakes(m, s->db, s->rel, wakes);
+	if (result == SIFT_MSTEP_DONE || result == SIFT_MSTEP_MORE)
+	{
+		const SiftMaintLive *lv = &m->live[s->active_pos % SIFT_MAINT_MAX_WORKERS];
+		uint64		cum_done = s->done + lv->done;
+		uint64		cum_total = lv->total > 0 ? Max(s->total, s->done + lv->total) : s->total;
+
+		s->done = cum_done;
+		s->total = cum_total > 0 ? Max(cum_total, s->done) : 0;
+		s->bytes_written += lv->bytes_written;
+	}
 	sift_maint_unclaim(m, s);
 	if (result == SIFT_MSTEP_FAILED && sift_maint_skip_is_transient((SiftMaintSkip) s->last_skip))
 		result = s->last_skip == SIFT_SKIP_LOCK_BUSY ? SIFT_MSTEP_BUSY : SIFT_MSTEP_DEFERRED;
@@ -922,7 +933,7 @@ sift_maint_kick_but(SiftMaintShmem *m, const SiftMaintHost *host, Oid skip)
 		if (chosen >= 0)
 		{
 			db = m->slot[chosen].db; tier = (SiftPacerTier) m->slot[chosen].tier;
-			chosen_incr = sift_maint_slot_is_derived_incr(&m->slot[chosen]);
+			chosen_incr = sift_maint_slot_is_derived_incr(m, &m->slot[chosen]);
 		}
 	}
 	sift_shm_unlock(&m->lock);

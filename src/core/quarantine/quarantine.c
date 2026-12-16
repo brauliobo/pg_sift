@@ -577,6 +577,7 @@ sift_quarantine_main(Datum main_arg)
 	volatile bool unflaggable = false;
 
 	persisting = true;
+	SetCurrentStatementStartTimestamp();
 	StartTransactionCommand();
 	if ((index = sift_try_open_index(indexoid, RowExclusiveLock)) != NULL)
 	{

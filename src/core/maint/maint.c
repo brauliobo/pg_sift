@@ -727,6 +727,7 @@ sift_maint_worker_stay(Oid indexoid, TimestampTz start, SiftWorkerStep step)
 #ifdef SIFT_TESTING
 	if (sift_test_stay_gate)
 	{
+		SetCurrentStatementStartTimestamp();
 		StartTransactionCommand();
 		sift_test_wait(12);
 		CommitTransactionCommand();

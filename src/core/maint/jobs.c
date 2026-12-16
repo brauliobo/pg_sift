@@ -89,7 +89,8 @@ const char *
 sift_maint_phase_name(SiftMaintPhase phase)
 {
 	static const char *const names[] = {"queued", "scan", "compact_write", "relocate", "truncate", "waiting_pace",
-		"lookup", "preagg", "merge_neighbours", "proj_refresh", "pack_tails", "scope_refresh", "track_seal"};
+		"lookup", "preagg", "merge_neighbours", "proj_refresh", "pack_tails", "scope_refresh", "track_seal",
+		"plan", "finish", "publish"};
 
 	return names[phase];
 }

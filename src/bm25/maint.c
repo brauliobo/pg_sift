@@ -250,6 +250,7 @@ worker_step(Oid indexoid, TimestampTz start, BlockNumber lockblk, SiftJob job)
 	MemoryContext cx;
 	MemoryContext old;
 
+	SetCurrentStatementStartTimestamp();
 	StartTransactionCommand();
 	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift maintenance step");
 	old = MemoryContextSwitchTo(cx);
@@ -315,6 +316,7 @@ worker_main(Datum main_arg, bool promote)
 	{
 		Relation	index;
 
+		SetCurrentStatementStartTimestamp();
 		StartTransactionCommand();
 		index = sift_try_open_index(indexoid, RowExclusiveLock);
 		if (index != NULL)

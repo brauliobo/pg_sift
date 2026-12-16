@@ -145,7 +145,7 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		sift_derived_track_col_delta(index, ops, &build->ledger.header)
 		? ((const SiftPreaggIndexSpec *) spec)->att_bloom : 0, build->budget);
 	uint64      dirty_done = 0;
-
+	if (info == NULL) { sift_maint_set_phase(SIFT_PHASE_PLAN); sift_progress_build_phase("plan", 0); }
 	sift_derived_plan_from_sorted(heap, index, base, ops, spec, previous, plan,
 								  build->lookup_view, previous != NULL ? previous->verdict : NULL,
 								  sorted, cursor, &dplan);
@@ -175,8 +175,8 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	bool		busy = sift_maint_step_lock_waiter();
 	const bool	par_ok = !busy && ops->parallel && (ops->allow_parallel == NULL || ops->allow_parallel(spec));
 
-	if (busy)
-		defer_reasons |= SIFT_DDEFER_LOCK_WAITER;
+	if (busy) defer_reasons |= SIFT_DDEFER_LOCK_WAITER;
+	else if (sift_maint_step_cap_yield()) busy = true;
 	if (par_ok && parallel_n > 0 &&
 		(info != NULL || (sift_maint_stage(phase, 0, (uint64) n), true)) &&
 		sift_derived_parallel_build(heap, index, base, info, parts, parallel_n, spec, build))
@@ -221,6 +221,7 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 
 			CHECK_FOR_INTERRUPTS();
 			if ((busy = sift_maint_step_lock_waiter())) { defer_reasons |= SIFT_DDEFER_LOCK_WAITER; break; }
+			if (!yielded && sift_maint_step_cap_yield()) { if (!did_work) { busy = true; break; } yielded = true; }
 			const bool cursor_defer = !s->reuse && (pp->before_cursor || pp->after_target);
 			const bool deferred = !s->reuse && !pp->unsettled_carry && !cursor_defer &&
 				(yielded || (did_work && sift_derived_budget_hit(build)));
@@ -287,6 +288,7 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 				if (info == NULL) { const uint64 dec = build->base_rows_rescanned - before_rescanned, rep = build->progress_rows - before_rows; if (dec > rep) sift_derived_progress_rows(build, dec - rep); }
 				if (!building) sift_f2_pace_pay();
 				if ((busy = sift_maint_step_lock_waiter())) { defer_reasons |= SIFT_DDEFER_LOCK_WAITER; break; }
+				if (sift_maint_step_cap_yield()) yielded = true;
 			}
 			if (info != NULL) sift_f2_progress_part_done(index, s->part.nrows);
 		}
@@ -306,7 +308,8 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	if (parts != NULL) pfree(parts);
 	if (build->ledger.output != NULL) sift_spool_rewind(build->ledger.output->records);
 	if (busy) { sift_derived_list_view_end(build->lookup_view); build->lookup_view = NULL; return SIFT_MSTEP_BUSY; }
-	sift_progress_build_phase("summaries", 0);
+	if (info == NULL) sift_maint_set_phase(SIFT_PHASE_FINISH);
+	sift_progress_build_phase("finish", 0);
 	if (info != NULL) sift_f2_progress_phase(SIFT_F2_PHASE_WRITE);
 	if (ops->finish != NULL &&
 		(!more || !building || ops->kind != SIFT_AM_PREAGG || ((const SiftPreaggIndexSpec *) spec)->granularity != SIFT_PREAGG_GLOBAL))
@@ -720,12 +723,11 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 					if (info != NULL) { sift_f2_progress_phase(SIFT_F2_PHASE_WRITE); SIFT_TEST_GATE(sift_test_build_gate, 8); }
 					if (scope_snapshot && !scope_more) has_superseded = sift_scope_am_replay_lineage(heap, index, base, build, &superseded);
 					SIFT_CRASH_POINT_IF(ops->kind == SIFT_AM_PROJ && (previous.n > 0 || previous.header.derived_state == SIFT_DERIVED_BUILDING), f2_proj_refresh_post_p1_pre_p2);
+					if (info == NULL) sift_maint_set_phase(SIFT_PHASE_PUBLISH);
 					sift_progress_build_phase("write", 1);
-					if (records_same && previous.keyed && previous.input != NULL)
-						build->ledger.input = previous.input;
+					if (records_same && previous.keyed && previous.input != NULL) build->ledger.input = previous.input;
 					sift_derived_ledger_write(index, &build->ledger, &previous, &build->guard);
-					if (has_superseded)
-						sift_scope_am_release_superseded(index, &superseded, &build->ledger.records[0].part);
+					if (has_superseded) sift_scope_am_release_superseded(index, &superseded, &build->ledger.records[0].part);
 					sift_progress_build_count(1, 1);
 					sift_progress_build_phase("publish", 0);
 				}
@@ -851,13 +853,11 @@ derived_needs_refresh(Relation index, Relation heap, bool check_refresh_mode)
 				sift_derived_previous(index, &meta, &ledger);
 				same = l1_parts_current(heap, index, &binding, ops, &ledger, plan, false);
 			}
-			if (ledger.input != NULL)
-				sift_spool_close(ledger.input);
+			if (ledger.input != NULL) sift_spool_close(ledger.input);
 			sift_horizon_read_unguard(index, guarded);
 			sift_horizon_read_unguard(binding.rel, base_guarded);
 			sift_derived_base_close(&binding, heap);
-			if (binding.leaf != NULL)
-				pfree(binding.leaf);
+			if (binding.leaf != NULL) pfree(binding.leaf);
 			bms_free(binding.required);
 			return !same;
 		}

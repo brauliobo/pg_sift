@@ -40,18 +40,26 @@ extern void sift_test_maint_snapshot_gate(SiftMaintKind kind);
 static Oid	step_lock_rels[3];
 static int	step_lock_nrels;
 static bool step_lock_yielded;
+static bool step_cap_yielded;
 
 void
 sift_maint_step_lock_reset(void)
 {
 	step_lock_nrels = 0;
 	step_lock_yielded = false;
+	step_cap_yielded = false;
 }
 
 bool
 sift_maint_step_lock_yielded(void)
 {
 	return step_lock_yielded;
+}
+
+bool
+sift_maint_step_cap_yielded(void)
+{
+	return step_cap_yielded;
 }
 
 void
@@ -170,10 +178,21 @@ sift_maint_step_lock_waiter(void)
 			return true;
 		}
 	}
+	return false;
+}
+
+bool
+sift_maint_step_cap_yield(void)
+{
+	if (!sift_maint_step_active())
+		return false;
+	if (step_cap_yielded)
+		return true;
 	if (p0_starving())
 	{
-		sift_maint_skip(SIFT_SKIP_CAP_REACHED);
-		step_lock_yielded = true;
+		if (!step_lock_yielded)
+			sift_maint_skip(SIFT_SKIP_CAP_REACHED);
+		step_cap_yielded = true;
 		return true;
 	}
 	return false;
@@ -276,6 +295,7 @@ sift_maint_step(const SiftMaintClaim *claim, void *arg pg_attribute_unused())
 			return SIFT_MSTEP_DEFERRED;
 		}
 	}
+	SetCurrentStatementStartTimestamp();
 	StartTransactionCommand();
 	if (claim->kind == SIFT_MK_DERIVED_REFRESH)
 	{
@@ -286,7 +306,7 @@ sift_maint_step(const SiftMaintClaim *claim, void *arg pg_attribute_unused())
 		step = sift_derived_step(claim->rel);
 #ifdef SIFT_TESTING
 		elog(DEBUG1, "sift derived claim=%u wal=" UINT64_FORMAT " yielded=%d",
-			 claim->rel, pgWalUsage.wal_bytes - wal, sift_maint_step_lock_yielded());
+			 claim->rel, pgWalUsage.wal_bytes - wal, sift_maint_step_lock_yielded() || sift_maint_step_cap_yielded());
 #endif
 		PopActiveSnapshot();
 		CommitTransactionCommand();
@@ -407,6 +427,7 @@ sift_maint_step_failed(const SiftMaintClaim *claim, const ErrorData *err)
 	if (claim->kind == SIFT_MK_QUARANTINE_MARK || claim->kind == SIFT_MK_BM25_MERGE ||
 		sift_maint_classify_error(err, NULL, NULL))
 		return;
+	SetCurrentStatementStartTimestamp();
 	StartTransactionCommand();
 	if (lock_claim_relations(claim))
 	{

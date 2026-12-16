@@ -53,6 +53,7 @@ warn_worker_failure(const char *kind, Oid indexoid, const char *name, ErrorData 
 {
 	Relation	index;
 
+	SetCurrentStatementStartTimestamp();
 	StartTransactionCommand();
 	index = sift_try_open_index(indexoid, AccessShareLock);
 	if (damaged)
@@ -73,6 +74,7 @@ sift_maint_record_failure(Oid indexoid, ErrorData *err)
 {
 	Relation	index;
 
+	SetCurrentStatementStartTimestamp();
 	StartTransactionCommand();
 	index = sift_try_open_index(indexoid, RowExclusiveLock);
 	if (index != NULL)

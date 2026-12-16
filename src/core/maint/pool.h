@@ -99,21 +99,26 @@ sift_maint_pool_needs_fast(const SiftMaintShmem *m, Oid db)
  *   - Fast incremental: bounded single-quantum delta refresh (quanta == 0 and not in heavy rebuild).
  */
 static inline bool
-sift_maint_slot_is_derived_rebuild(const SiftMaintSlot *s)
+sift_maint_slot_is_derived_rebuild(const SiftMaintShmem *m, const SiftMaintSlot *s)
 {
 	if (s->kind != SIFT_MK_DERIVED_REFRESH)
 		return false;
 	if (s->quanta > 0)
 		return true;
-	return s->state == SIFT_SLOT_CLAIMED &&
-		(s->phase == SIFT_PHASE_SCOPE_REFRESH || s->total > 1 ||
-		 s->bytes_written >= SIFT_MAINT_DERIVED_INCR_BYTES);
+	if (s->state != SIFT_SLOT_CLAIMED)
+		return false;
+	{
+		const SiftMaintLive *lv = &m->live[s->active_pos % SIFT_MAINT_MAX_WORKERS];
+
+		return s->phase == SIFT_PHASE_SCOPE_REFRESH || s->total > 1 || lv->total > 1 ||
+			s->bytes_written + lv->bytes_written >= SIFT_MAINT_DERIVED_INCR_BYTES;
+	}
 }
 
 static inline bool
-sift_maint_slot_is_derived_incr(const SiftMaintSlot *s)
+sift_maint_slot_is_derived_incr(const SiftMaintShmem *m, const SiftMaintSlot *s)
 {
-	return s->kind == SIFT_MK_DERIVED_REFRESH && !sift_maint_slot_is_derived_rebuild(s);
+	return s->kind == SIFT_MK_DERIVED_REFRESH && !sift_maint_slot_is_derived_rebuild(m, s);
 }
 
 /*
@@ -145,7 +150,7 @@ sift_maint_kick_pool(const SiftMaintShmem *m, SiftPacerTier tier, bool is_derive
 static inline SiftMaintPool
 sift_maint_pool_for_slot(const SiftMaintShmem *m, const SiftMaintSlot *s, int limit)
 {
-	return sift_maint_kick_pool(m, (SiftPacerTier) s->tier, sift_maint_slot_is_derived_incr(s), limit);
+	return sift_maint_kick_pool(m, (SiftPacerTier) s->tier, sift_maint_slot_is_derived_incr(m, s), limit);
 }
 
 typedef struct SiftDerivedCap
@@ -184,7 +189,7 @@ sift_maint_note_derived_claim(SiftMaintShmem *m, const SiftMaintSlot *s)
 {
 	if (s->kind != SIFT_MK_DERIVED_REFRESH)
 		return;
-	m->derived_incr_streak = sift_maint_slot_is_derived_rebuild(s) ? 0 :
+	m->derived_incr_streak = sift_maint_slot_is_derived_rebuild(m, s) ? 0 :
 		Min(m->derived_incr_streak + 1, (uint32) SIFT_MAINT_DERIVED_WRR_WEIGHT);
 }
 

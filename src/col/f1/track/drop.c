@@ -465,6 +465,7 @@ drop_orphan(const TrackTrigger *t, Oid funcoid, MemoryContext cx)
 {
 	volatile bool done = true;
 
+	SetCurrentStatementStartTimestamp();
 	StartTransactionCommand();
 	PG_TRY();
 	{
@@ -511,6 +512,7 @@ drop_orphans(Oid funcoid, MemoryContext cx)
 		List	   *orphans;
 		List	   *busy = NIL;
 
+		SetCurrentStatementStartTimestamp();
 		StartTransactionCommand();
 		MemoryContextSwitchTo(pass_cx);
 		orphans = orphan_triggers(funcoid);
@@ -592,6 +594,7 @@ sift_col_track_orphans_main(Datum main_arg)
 	bool		first = true;
 	uint64		last_seq = 0;
 
+	SetCurrentStatementStartTimestamp();
 	StartTransactionCommand();
 	SET_LOCKTAG_ADVISORY(tag, MyDatabaseId, 0x51F8, 1, 2);
 	if (LockAcquire(&tag, ExclusiveLock, true, !TransactionIdIsValid(xid)) == LOCKACQUIRE_NOT_AVAIL)

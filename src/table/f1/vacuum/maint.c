@@ -275,6 +275,7 @@ worker_pass(Oid relid, WorkerPass pass, SiftTblMaintain *r)
 
 	*r = (SiftTblMaintain) {.busy = true};
 	pass_cleared = false;
+	SetCurrentStatementStartTimestamp();
 	StartTransactionCommand();
 	if (ConditionalLockRelationOid(relid, ShareUpdateExclusiveLock) && (rel = try_table_open(relid, NoLock)) != NULL)
 	{
@@ -361,6 +362,7 @@ maint_worker(Datum main_arg, WorkerPass first)
 			break;
 		idle = pass_found_work(&r, before) ? 0 : idle + 1;
 	}
+	SetCurrentStatementStartTimestamp();
 	StartTransactionCommand();
 	{
 		Relation	rel = try_table_open(relid, AccessShareLock);

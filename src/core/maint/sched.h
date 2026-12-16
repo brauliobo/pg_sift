@@ -121,7 +121,10 @@ typedef enum SiftMaintPhase
 	SIFT_PHASE_PROJ_REFRESH,
 	SIFT_PHASE_PACK_TAILS,
 	SIFT_PHASE_SCOPE_REFRESH,
-	SIFT_PHASE_TRACK_SEAL
+	SIFT_PHASE_TRACK_SEAL,
+	SIFT_PHASE_PLAN,
+	SIFT_PHASE_FINISH,
+	SIFT_PHASE_PUBLISH
 } SiftMaintPhase;
 
 typedef enum SiftMaintState
@@ -362,6 +365,9 @@ typedef struct SiftMaintLive
 {
 	uint64		wal_bytes;
 	uint64		object_bytes;
+	uint64		done;
+	uint64		total;
+	uint64		bytes_written;
 	uint8		pool;
 	int			aux_workers;
 } SiftMaintLive;
@@ -880,6 +886,7 @@ extern const char *sift_maint_blocker_reason(void);
 extern bool sift_maint_workers_disabled(void);
 extern bool sift_maint_async_enabled(void);
 extern void sift_maint_stage(SiftMaintPhase phase, uint64 done, uint64 total);
+extern void sift_maint_set_phase(SiftMaintPhase phase);
 extern void sift_maint_written(uint64 bytes);
 extern void sift_maint_step_note_cut(void);
 extern void sift_maint_note_tail_deferred(Oid db);
@@ -891,6 +898,8 @@ extern void sift_maint_step_watch_rel(Oid relid);
 extern bool sift_maint_step_lock_waiter(void);
 extern void sift_maint_step_lock_reset(void);
 extern bool sift_maint_step_lock_yielded(void);
+extern bool sift_maint_step_cap_yield(void);
+extern bool sift_maint_step_cap_yielded(void);
 extern bool sift_maint_step_spent(uint64 budget);
 extern bool sift_maint_step_active(void);
 extern uint64 sift_maint_step_bytes(void);

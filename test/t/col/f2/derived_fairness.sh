@@ -6,7 +6,7 @@
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 7
+plan 12
 
 GATE=9500
 node_init df 1 "shared_preload_libraries = 'pg_sift'
@@ -110,5 +110,131 @@ check "all 8 derived indexes are ready with zero maintenance failures" test "$he
 expected_sum=$(sql df "SET enable_seqscan = on; SET sift.enable_agg = off; SELECT sum(val) FROM metrics" | tail -n 1)
 actual_sum=$(sql df "SET enable_seqscan = off; SELECT sum(s) FROM (SELECT grp, sum(val) AS s FROM metrics GROUP BY grp) q" | tail -n 1)
 check "derived preagg answers match seqscan after fair scheduling" test "$actual_sum" == "$expected_sum"
+
+# Part 2: 1 available heavy slot (max_maint_workers = 1, max_derived_workers = 1, NO fast-slot borrowing),
+# a multi-quantum global preagg refresh, and 7 sibling derived jobs -> bounded round-robin service order.
+GATE2=9520
+node_init df1 1 "shared_preload_libraries = 'pg_sift'
+autovacuum = off
+sift.test_create_format1 = off
+sift.async_maintenance = on
+sift.max_maint_workers = 1
+sift.max_derived_workers = 1
+sift.maintenance_naptime = 100
+sift.vacuum_rewrite_limit = 1
+maintenance_work_mem = '1MB'
+max_parallel_maintenance_workers = 0
+sift.test_phase_gate = $GATE2
+sift.test_limits = 'f2_granule_rows=64'"
+node_start df1 || bail "df1 node start failed"
+
+sql df1 <<'SQL' >/dev/null || bail "df1 fixture setup failed"
+CREATE EXTENSION pg_sift_test CASCADE;
+
+CREATE PROCEDURE public.df1_flush_l1(idx regclass)
+LANGUAGE plpgsql AS $$
+DECLARE
+	p record;
+	gens bigint[];
+BEGIN
+	PERFORM sift._test_f2_stage_flush(idx);
+	FOR p IN SELECT part_id, key_lo, has_slab FROM sift._test_f2_partitions(idx) LOOP
+		IF p.has_slab THEN
+			PERFORM sift._test_f2_slab_flush(idx, p.part_id, p.key_lo);
+		END IF;
+		SELECT array_agg(part_gen ORDER BY part_gen)::bigint[] INTO gens
+		FROM sift._test_f2_parts(idx, p.part_id, p.key_lo) WHERE level = 0;
+		IF gens IS NOT NULL AND cardinality(gens) > 0 THEN
+			PERFORM sift._test_f2_compact(idx, p.part_id, p.key_lo, gens);
+		END IF;
+	END LOOP;
+END $$;
+
+CREATE TABLE items (id bigint PRIMARY KEY, grp int NOT NULL, val int NOT NULL, pad text NOT NULL);
+CREATE INDEX items_col ON items USING sift_col (id, grp, val, pad)
+	WITH (key_order = 'id', preagg = 'off', track_changes = 'ctid');
+SELECT sift._test_f2_split_many('items_col', 1, NULL, 6, 10000);
+
+INSERT INTO items
+SELECT p * 10000 + i,
+       (p * 10000 + i) % 8,
+       (i % 25) + 1,
+       (SELECT string_agg(md5(((p * 10000 + i) * 100 + k)::text), '') FROM generate_series(1, 140) k)
+FROM generate_series(0, 5) p CROSS JOIN generate_series(1, 256) i;
+VACUUM (FREEZE, ANALYZE, INDEX_CLEANUP off) items;
+CALL public.df1_flush_l1('items_col');
+
+CREATE INDEX items_global ON items USING sift_preagg (grp, pad) INCLUDE (val)
+	WITH (granularity = 'global', refresh = 'async', refresh_delay = 0);
+SQL
+
+for i in $(seq 1 7); do
+	sql df1 "CREATE INDEX sib_$i ON items USING sift_preagg (grp) WITH (granularity = 'granule', measures = 'sum(val)', refresh = 'async', refresh_delay = 0)" \
+		>/dev/null || bail "sib_$i setup failed"
+done
+
+df1_all_ready() {
+	[[ $(sql df1 "SELECT count(*) FROM sift.status()
+		WHERE relation IN ('items_global'::regclass,'sib_1'::regclass,'sib_2'::regclass,'sib_3'::regclass,
+		                   'sib_4'::regclass,'sib_5'::regclass,'sib_6'::regclass,'sib_7'::regclass)
+		  AND state = 'ready'") == 8 ]]
+}
+df1_queue_empty() {
+	[[ $(sql df1 "SELECT count(*) FROM sift_internal.maint_queue()
+		WHERE relation IN ('items_global'::regclass,'sib_1'::regclass,'sib_2'::regclass,'sib_3'::regclass,
+		                   'sib_4'::regclass,'sib_5'::regclass,'sib_6'::regclass,'sib_7'::regclass)") == 0 ]]
+}
+wait_for df1_all_ready 30 || bail "df1 initial derived indexes did not become ready"
+wait_for df1_queue_empty 30 || bail "df1 initial queue did not drain"
+
+sib_runs_before=$(sql df1 "SELECT coalesce(sum((sift_internal.rel_observability(r)).runs), 0)
+	FROM unnest(ARRAY['sib_1'::regclass,'sib_2'::regclass,'sib_3'::regclass,'sib_4'::regclass,
+	                  'sib_5'::regclass,'sib_6'::regclass,'sib_7'::regclass]) r")
+global_runs_before=$(sql df1 "SELECT (sift_internal.rel_observability('items_global')).runs")
+
+# Gate items_global after its first completed dirty part, enqueue all 7 siblings behind it,
+# then release so the single heavy worker must round-robin without fast-slot borrowing.
+part_gate2_id=$((GATE2 + $(phase SIFT_TEST_PHASE_DERIVED_PART)))
+tap_tx_hold df1 g2_hold "SELECT pg_advisory_lock($part_gate2_id)"
+
+sql df1 <<'SQL' >/dev/null || bail "df1 dirtying failed"
+DELETE FROM items WHERE (id % 10000) IN (1, 65, 129, 193);
+VACUUM (FREEZE, ANALYZE) items;
+SELECT sift._test_maint_enqueue('items_global', 10);
+SQL
+
+df1_global_gated() {
+	[[ $(sql df1 "SELECT count(*) FROM pg_stat_activity
+		WHERE backend_type = 'sift maintenance' AND wait_event = 'advisory'") == 1 ]] &&
+	[[ $(sql df1 "SELECT count(*) FROM sift_internal.maint_queue()
+		WHERE relation = 'items_global'::regclass AND NOT queued") == 1 ]]
+}
+check "single-slot multi-quantum global preagg reaches derived part gate" wait_for df1_global_gated 20
+
+# Enqueue 7 sibling derived jobs while items_global holds the single heavy slot.
+sql df1 "SELECT sift._test_maint_enqueue(r, 10)
+	FROM unnest(ARRAY['sib_1'::regclass,'sib_2'::regclass,'sib_3'::regclass,'sib_4'::regclass,
+	                  'sib_5'::regclass,'sib_6'::regclass,'sib_7'::regclass]) r" >/dev/null || bail "enqueue 7 siblings failed"
+
+# Release gate: items_global commits quantum 1 (MORE), yields to siblings on the single heavy slot,
+# and all 7 siblings + remaining global preagg quanta complete cleanly.
+tap_tx_release g2_hold
+check "single-slot queue drains cleanly for global preagg and 7 siblings" wait_for df1_queue_empty 30
+
+global_runs_after=$(sql df1 "SELECT (sift_internal.rel_observability('items_global')).runs")
+sib_runs_after=$(sql df1 "SELECT coalesce(sum((sift_internal.rel_observability(r)).runs), 0)
+	FROM unnest(ARRAY['sib_1'::regclass,'sib_2'::regclass,'sib_3'::regclass,'sib_4'::regclass,
+	                  'sib_5'::regclass,'sib_6'::regclass,'sib_7'::regclass]) r")
+diag "single-slot fairness: global_runs=$((global_runs_after - global_runs_before)) sib_runs=$((sib_runs_after - sib_runs_before))"
+check "global preagg executed across multiple quanta on single heavy slot" test "$((global_runs_after - global_runs_before))" -ge 2
+check "all 7 sibling derived jobs served on single heavy slot without fast-slot borrowing" test "$((sib_runs_after - sib_runs_before))" -ge 7
+
+df1_healthy=$(sql df1 "SELECT count(*) FROM sift.status()
+	WHERE relation IN ('items_global'::regclass,'sib_1'::regclass,'sib_2'::regclass,'sib_3'::regclass,
+	                   'sib_4'::regclass,'sib_5'::regclass,'sib_6'::regclass,'sib_7'::regclass)
+	  AND state = 'ready' AND maint_failures = 0")
+df1_expected=$(sql df1 "SET enable_seqscan = on; SET sift.enable_agg = off; SELECT sum(val) FROM items" | tail -n 1)
+df1_actual=$(sql df1 "SET enable_seqscan = off; SELECT sum(s) FROM (SELECT grp, sum(val) AS s FROM items GROUP BY grp) q" | tail -n 1)
+check "single-slot global preagg and 7 siblings are ready with exact parity" test "$df1_healthy" == "8" -a "$df1_actual" == "$df1_expected"
 
 finish

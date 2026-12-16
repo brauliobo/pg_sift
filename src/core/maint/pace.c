@@ -282,7 +282,7 @@ sift_f2_pace_pay(void)
 	if (!pace_active() || sift_part_lock_held())
 		return;
 	reload_pending();
-	if (sift_maint_step_lock_waiter())
+	if (sift_maint_step_lock_waiter() || sift_maint_step_cap_yield())
 	{
 		owed = 0;
 		return;
@@ -310,7 +310,7 @@ sift_f2_pace_pay(void)
 #endif
 	}
 	due = sift_f2_pace_deadline_us(now_us, wal_due, units, delay_ms);
-	if ((wait = (int64) due - (int64) now_us) <= 0 || sift_maint_step_lock_waiter())
+	if ((wait = (int64) due - (int64) now_us) <= 0 || sift_maint_step_lock_waiter() || sift_maint_step_cap_yield())
 		return;
 	sift_maint_waiting_pace(true);
 	do
@@ -319,7 +319,7 @@ sift_f2_pace_pay(void)
 
 		sift_wait(SIFT_WAIT_MAINT_PACE, Min((wait + 999) / 1000, slice));
 		reload_pending();
-		if (sift_maint_step_lock_waiter())
+		if (sift_maint_step_lock_waiter() || sift_maint_step_cap_yield())
 			break;
 		INSTR_TIME_SET_CURRENT(now);
 	} while ((wait = (int64) due - (int64) INSTR_TIME_GET_MICROSEC(now)) > 0);

@@ -70,10 +70,20 @@ copy_slot(const SiftMaintShmem *m, int i, TimestampTz now, SiftMaintRow *rows, S
 					 (s->not_before == 0 || s->not_before <= now))
 				skip = SIFT_SKIP_CAP_REACHED;
 		}
+		SiftMaintLive live = s->state == SIFT_SLOT_CLAIMED ?
+			m->live[s->active_pos % SIFT_MAINT_MAX_WORKERS] : (SiftMaintLive) {0};
+		uint64		done = s->state == SIFT_SLOT_CLAIMED ? s->done + live.done : s->done;
+		uint64		total = s->state == SIFT_SLOT_CLAIMED && live.total > 0 ?
+			Max(s->total, s->done + live.total) : s->total;
+		uint64		bytes_written = s->state == SIFT_SLOT_CLAIMED ?
+			s->bytes_written + live.bytes_written : s->bytes_written;
+
+		if (total > 0)
+			total = Max(total, done);
 		rows[(*n)++] = (SiftMaintRow) {
 			.pid = s->pid, .db = s->db, .rel = s->rel, .part_id = s->part_id, .kind = (SiftMaintKind) s->kind,
-			.tier = (SiftPacerTier) s->tier, .phase = (SiftMaintPhase) s->phase, .done = s->done, .total = s->total,
-			.bytes_written = s->bytes_written, .live = s->state == SIFT_SLOT_CLAIMED ? m->live[s->active_pos % SIFT_MAINT_MAX_WORKERS] : (SiftMaintLive) {0}, .queued = s->state == SIFT_SLOT_QUEUED,
+			.tier = (SiftPacerTier) s->tier, .phase = (SiftMaintPhase) s->phase, .done = done, .total = total,
+			.bytes_written = bytes_written, .live = live, .queued = s->state == SIFT_SLOT_QUEUED,
 			.priority = s->state == SIFT_SLOT_QUEUED ? sift_maint_aged_score(s->score, (SiftPacerTier) s->tier, s->enqueued_at, now) : s->score,
 			.started_at = s->state == SIFT_SLOT_QUEUED ? s->enqueued_at : s->claimed_at,
 			.not_before = s->state == SIFT_SLOT_QUEUED ? s->not_before : 0,
@@ -312,17 +322,15 @@ sift_maint_progress(SiftMaintShmem *m, const SiftMaintClaim *claim, SiftMaintPha
 	sift_maint_begin(m);
 	if (s->state == SIFT_SLOT_CLAIMED && s->gen == claim->gen)
 	{
-		uint64		cum_done = claim->prior_done + done;
-		uint64		cum_total = total > 0 ? Max(claim->prior_total, claim->prior_done + total) : claim->prior_total;
-		uint64		cum_bytes = claim->prior_bytes_written + bytes;
+		SiftMaintLive *lv = &m->live[s->active_pos % SIFT_MAINT_MAX_WORKERS];
 
 		s->phase = phase;
-		s->done = Max(s->done, cum_done);
-		s->total = cum_total > 0 ? Max(cum_total, s->done) : 0;
-		s->bytes_written = Max(s->bytes_written, cum_bytes);
-		m->live[s->active_pos].wal_bytes = live->wal_bytes;
-		m->live[s->active_pos].object_bytes = live->object_bytes;
-		m->live[s->active_pos].aux_workers = live->aux_workers;
+		lv->done = Max(lv->done, done);
+		lv->total = total > 0 ? Max(lv->total, Max(total, lv->done)) : lv->total;
+		lv->bytes_written = Max(lv->bytes_written, bytes);
+		lv->wal_bytes = live->wal_bytes;
+		lv->object_bytes = live->object_bytes;
+		lv->aux_workers = live->aux_workers;
 	}
 	sift_maint_end(m);
 }

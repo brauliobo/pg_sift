@@ -187,6 +187,7 @@ sift_maint_rescan_db(void)
 	TableScanDesc scan;
 	HeapTuple	tup;
 
+	SetCurrentStatementStartTimestamp();
 	StartTransactionCommand();
 	oids = palloc((Size) cap * sizeof(Oid));
 	PushActiveSnapshot(GetTransactionSnapshot());

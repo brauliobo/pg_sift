@@ -274,6 +274,7 @@ rebaseline_step(Oid indexoid, MemoryContext cx, const char *volatile *name)
 	bool		rearmed = false;
 	bool		done = false;
 
+	SetCurrentStatementStartTimestamp();
 	StartTransactionCommand();
 	heapoid = IndexGetRelation(indexoid, true);
 	if (OidIsValid(heapoid) && !RecoveryInProgress() && ConditionalLockRelationOid(heapoid, ShareUpdateExclusiveLock) &&
@@ -317,6 +318,7 @@ sweep_step(Oid indexoid, bool cut)
 	Relation	index;
 	volatile int64 freed = 0;
 
+	SetCurrentStatementStartTimestamp();
 	StartTransactionCommand();
 	index = sift_try_open_index(indexoid, RowExclusiveLock);
 	if (index == NULL)
@@ -376,6 +378,7 @@ seal_step(Oid indexoid, MemoryContext cx, const char *volatile *name)
 {
 	Relation	index;
 
+	SetCurrentStatementStartTimestamp();
 	StartTransactionCommand();
 	index = sift_try_open_index(indexoid, RowExclusiveLock);
 	if (index != NULL)
@@ -406,6 +409,7 @@ col_worker_step(Oid indexoid, TimestampTz start, bool last)
 	{
 		Relation	index;
 
+		SetCurrentStatementStartTimestamp();
 		StartTransactionCommand();
 		index = sift_try_open_index(indexoid, RowExclusiveLock);
 		if (index != NULL && col_f1_worker_ready(index))
@@ -450,6 +454,7 @@ fold_step(Oid indexoid, MemoryContext cx, const char *volatile *name)
 {
 	Relation	index;
 
+	SetCurrentStatementStartTimestamp();
 	StartTransactionCommand();
 	index = sift_try_open_index(indexoid, RowExclusiveLock);
 	if (index != NULL)

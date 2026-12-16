@@ -413,7 +413,7 @@ index_claims(const SiftMaintShmem *m, uint32 *claims, SiftDerivedCap *dcap)
 
 		if (s->kind == SIFT_MK_DERIVED_REFRESH)
 		{
-			if (sift_maint_slot_is_derived_rebuild(s))
+			if (sift_maint_slot_is_derived_rebuild(m, s))
 				rebuild_claimed++;
 			else
 				incr_claimed++;
@@ -499,7 +499,7 @@ pick_eligible(const PickCtx *ctx, int i)
 {
 	const SiftMaintSlot *s = &ctx->m->slot[i];
 	bool		is_derived = s->kind == SIFT_MK_DERIVED_REFRESH;
-	bool		is_incr = is_derived && !sift_maint_slot_is_derived_rebuild(s);
+	bool		is_incr = is_derived && !sift_maint_slot_is_derived_rebuild(ctx->m, s);
 	bool		allow_cold = ctx->allow_cold || (ctx->borrow_incr && is_incr);
 
 	if (is_derived && (is_incr ? !ctx->allow_derived_incr : !ctx->allow_derived_rebuild))
@@ -582,7 +582,7 @@ pick_bucket_aged(const PickCtx *ctx, int b, bool rebuild_only, int *aged)
 			break;
 		if (!rebuild_only && *aged >= 0 && !older(ctx->m, i, *aged))
 			break;
-		if ((!rebuild_only || sift_maint_slot_is_derived_rebuild(s)) && pick_eligible(ctx, i))
+		if ((!rebuild_only || sift_maint_slot_is_derived_rebuild(ctx->m, s)) && pick_eligible(ctx, i))
 		{
 			*aged = i;
 			return true;
@@ -698,7 +698,7 @@ pick_wrr_rebuild_slot(const PickCtx *ctx, int best)
 
 	if (best < 0 || ctx->mode != PICK_BEST || !ctx->allow_cold || !ctx->allow_derived_rebuild ||
 		ctx->m->derived_incr_streak < SIFT_MAINT_DERIVED_WRR_WEIGHT ||
-		!sift_maint_slot_is_derived_incr(&ctx->m->slot[best]))
+		!sift_maint_slot_is_derived_incr(ctx->m, &ctx->m->slot[best]))
 		return best;
 	(void) pick_bucket_aged(ctx, 1, true, &wrr);
 	return wrr >= 0 ? wrr : best;
@@ -718,12 +718,12 @@ pick_scan_db_chain(const PickCtx *ctx, int dir_idx)
 		if (pick_eligible(ctx, i))
 		{
 			pick_consider(ctx, i, &best, &best_score, &aged);
-			if (want_wrr && sift_maint_slot_is_derived_rebuild(&ctx->m->slot[i]) && older(ctx->m, i, wrr_rebuild))
+			if (want_wrr && sift_maint_slot_is_derived_rebuild(ctx->m, &ctx->m->slot[i]) && older(ctx->m, i, wrr_rebuild))
 				wrr_rebuild = i;
 		}
 	if (aged >= 0)
 		return aged;
-	return wrr_rebuild >= 0 && best >= 0 && sift_maint_slot_is_derived_incr(&ctx->m->slot[best]) ? wrr_rebuild : best;
+	return wrr_rebuild >= 0 && best >= 0 && sift_maint_slot_is_derived_incr(ctx->m, &ctx->m->slot[best]) ? wrr_rebuild : best;
 }
 
 static int
@@ -743,13 +743,13 @@ pick_scan_fallback(const PickCtx *ctx)
 		if (pick_eligible(ctx, i))
 		{
 			pick_consider(ctx, i, &best, &best_score, &aged);
-			if (want_wrr && sift_maint_slot_is_derived_rebuild(&ctx->m->slot[i]) && older(ctx->m, i, wrr_rebuild))
+			if (want_wrr && sift_maint_slot_is_derived_rebuild(ctx->m, &ctx->m->slot[i]) && older(ctx->m, i, wrr_rebuild))
 				wrr_rebuild = i;
 		}
 	}
 	if (aged >= 0)
 		return aged;
-	return wrr_rebuild >= 0 && best >= 0 && sift_maint_slot_is_derived_incr(&ctx->m->slot[best]) ? wrr_rebuild : best;
+	return wrr_rebuild >= 0 && best >= 0 && sift_maint_slot_is_derived_incr(ctx->m, &ctx->m->slot[best]) ? wrr_rebuild : best;
 }
 
 int
@@ -874,10 +874,10 @@ sift_maint_pick(const SiftMaintShmem *m, Oid db, bool allow_cold, bool borrow_in
 }
 
 static inline bool
-derived_cap_allows(const SiftMaintSlot *s, const SiftDerivedCap *dcap)
+derived_cap_allows(const SiftMaintShmem *m, const SiftMaintSlot *s, const SiftDerivedCap *dcap)
 {
 	return s->kind != SIFT_MK_DERIVED_REFRESH ||
-		(sift_maint_slot_is_derived_rebuild(s) ? dcap->rebuild_avail > 0 : dcap->incr_avail > 0);
+		(sift_maint_slot_is_derived_rebuild(m, s) ? dcap->rebuild_avail > 0 : dcap->incr_avail > 0);
 }
 
 bool
@@ -898,7 +898,7 @@ sift_maint_due_soon_idx(const SiftMaintShmem *m, Oid db, TimestampTz horizon)
 		{
 			const SiftMaintSlot *s = &m->slot[m->queued[at]];
 
-			if (derived_cap_allows(s, &dcap) && sift_maint_runnable(s, db, true, horizon) && !sift_maint_rel_held(m, s->db, s->rel))
+			if (derived_cap_allows(m, s, &dcap) && sift_maint_runnable(s, db, true, horizon) && !sift_maint_rel_held(m, s->db, s->rel))
 				return true;
 		}
 		return false;
@@ -915,7 +915,7 @@ sift_maint_due_soon_idx(const SiftMaintShmem *m, Oid db, TimestampTz horizon)
 		{
 			const SiftMaintSlot *s = &m->slot[i];
 
-			if (derived_cap_allows(s, &dcap) && sift_maint_runnable(s, db, true, horizon) && !sift_maint_rel_held(m, s->db, s->rel))
+			if (derived_cap_allows(m, s, &dcap) && sift_maint_runnable(s, db, true, horizon) && !sift_maint_rel_held(m, s->db, s->rel))
 				return true;
 		}
 		return false;
@@ -924,7 +924,7 @@ sift_maint_due_soon_idx(const SiftMaintShmem *m, Oid db, TimestampTz horizon)
 	{
 		const SiftMaintSlot *s = &m->slot[m->queued[at]];
 
-		if (derived_cap_allows(s, &dcap) && sift_maint_runnable(s, db, true, horizon) && !sift_maint_rel_held(m, s->db, s->rel))
+		if (derived_cap_allows(m, s, &dcap) && sift_maint_runnable(s, db, true, horizon) && !sift_maint_rel_held(m, s->db, s->rel))
 			return true;
 	}
 	return false;
@@ -939,7 +939,7 @@ worker_candidate(const SiftMaintShmem *m, const SiftMaintSlot *s, const uint32 *
 		return false;
 	if (s->kind != SIFT_MK_DERIVED_REFRESH)
 		return true;
-	if (sift_maint_slot_is_derived_rebuild(s))
+	if (sift_maint_slot_is_derived_rebuild(m, s))
 		return dcap->rebuild_avail > 0 && (dcap->rebuild_avail--, true);
 	return dcap->incr_avail-- > 0;
 }

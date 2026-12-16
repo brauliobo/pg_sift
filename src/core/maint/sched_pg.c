@@ -543,6 +543,15 @@ sift_maint_stage(SiftMaintPhase phase, uint64 done, uint64 total)
 #endif
 }
 
+void
+sift_maint_set_phase(SiftMaintPhase phase)
+{
+	if (!stepping)
+		return;
+	step_phase = phase;
+	step_progress(phase);
+}
+
 void sift_maint_written(uint64 bytes) { if (step_accounting) step_written += bytes; }
 void sift_maint_step_note_cut(void) { step_cut = step_accounting; }
 void sift_maint_objects(uint64 bytes) { if (stepping) { step_objects += bytes; step_progress(step_phase); } }
@@ -610,7 +619,7 @@ sift_maint_step_spent(uint64 budget)
 {
 	if (!step_accounting) return false;
 	if (step_write_deferred || sift_maint_step_bytes() >= budget) { step_budget_exhausted = true; return true; }
-	return sift_maint_step_lock_waiter() || ((step_written > 0 || step_cut) && sift_worker_should_yield(MyDatabaseId));
+	return sift_maint_step_lock_waiter() || sift_maint_step_cap_yield() || ((step_written > 0 || step_cut) && sift_worker_should_yield(MyDatabaseId));
 }
 
 static bool
@@ -740,10 +749,10 @@ paced_step(const SiftMaintClaim *claim, void *arg)
 	stepping = true;
 	sift_maint_stage(SIFT_PHASE_SCAN, 0, 0);
 	r = stepper(claim, arg);
-	if (!sift_maint_step_lock_yielded())
+	if (!sift_maint_step_lock_yielded() && !sift_maint_step_cap_yielded())
 		sift_f2_pace_pay();
 	if (sift_maint_step_lock_yielded() && (r == SIFT_MSTEP_MORE || r == SIFT_MSTEP_DEFERRED))
-		r = step_skip == SIFT_SKIP_CAP_REACHED ? SIFT_MSTEP_MORE : SIFT_MSTEP_BUSY;
+		r = SIFT_MSTEP_BUSY;
 	if (r == SIFT_MSTEP_FAILED && sift_maint_skip_is_transient(step_skip))
 		r = step_skip == SIFT_SKIP_LOCK_BUSY ? SIFT_MSTEP_BUSY : SIFT_MSTEP_DEFERRED;
 	step_progress(step_phase);
