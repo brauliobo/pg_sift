@@ -292,3 +292,5 @@ installcheck-agg/distinct_key_presence
 installcheck-agg/map_unused_summary_io
 # Format 2.4 preagg cell counts and pre-open partial-month calendar rejection.
 installcheck-agg/map_preagg_cell_counts
+# Dirty conditional derived sift_preagg parity before and after sift.maintain() (Format 2 derived sift_preagg).
+installcheck-agg/conditional_preagg_dirty_parity
