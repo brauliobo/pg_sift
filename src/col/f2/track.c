@@ -825,12 +825,12 @@ track_readiness_ver(Relation index, Relation heap, Snapshot snap, uint64 *manife
 		if (inline_seal && (m.state_flags & SIFT_META_FLAG_TRACK_PROBED) && TransactionIdIsNormal(m.track_xid) &&
 			!XactReadOnly && !RecoveryInProgress() && !IsParallelWorker() && !IsInParallelMode() &&
 			track_xid_ended_before(m.track_xid, snap) && !AfterTriggerPendingOnRel(RelationGetRelid(heap)) &&
-			!sift_quarantine_skips_meta(index, SIFT_SKIP_WRITE, m.state_flags) &&
+			!sift_index_out(index, (m.state_flags & SIFT_META_FLAG_QUARANTINED) ? SIFT_META_QUARANTINED : 0) &&
 			(witness.xmin == FrozenTransactionId || GlobalVisCheckRemovableXid(heap, witness.xmin)))
 			return sift_col_meta_try_heard(index, witness.id, m.track_xid) ? SIFT_SCOPE_READY : SIFT_SCOPE_TRACKING_UNSEALED;
 		return (track_seal_ask(index, heap), SIFT_SCOPE_TRACKING_UNSEALED);
 	}
-	if (sift_quarantine_skips_meta(index, SIFT_SKIP_WRITE, m.state_flags))
+	if (sift_index_out(index, (m.state_flags & SIFT_META_FLAG_QUARANTINED) ? SIFT_META_QUARANTINED : 0))
 		return SIFT_SCOPE_STALE;
 	if (!track_xid_ended_before(m.track_xid, snap))
 		return SIFT_SCOPE_SNAPSHOT;

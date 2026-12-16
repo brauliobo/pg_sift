@@ -579,7 +579,7 @@ flush_stage(Relation index, WbufStage *s)
 
 	if (total == 0)
 		return;
-	if (sift_index_known_out(index))
+	if (sift_index_quarantined(index))
 	{
 		sift_quarantine_stopped(index, SIFT_SKIP_WRITE);
 		stage_clear(s);
@@ -880,9 +880,10 @@ sift_aminsert(Relation index, Datum *values, bool *isnull, ItemPointer heap_tid,
 				crossed,
 				use_pos;
 	text	   *t;
-	if (indexInfo->ii_AmCache == &out_of_service || sift_index_known_out(index))
+	if (indexInfo->ii_AmCache == &out_of_service || sift_index_quarantined(index))
 	{
-		if (sift_bm25_assemble_doc(index, values, isnull, CurrentMemoryContext) == NULL)
+		if (!index->rd_index->indisunique &&
+			sift_bm25_assemble_doc(index, values, isnull, CurrentMemoryContext) == NULL)
 			return true;
 		indexInfo->ii_AmCache = &out_of_service;
 		sift_quarantine_stopped(index, SIFT_SKIP_WRITE);

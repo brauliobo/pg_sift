@@ -718,7 +718,9 @@ sift_derived_quarantine_guard(Relation index, SiftSubxactFn fn, void *arg,
 	e = sift_run_in_subxact(fn, arg, run_cx, CurrentMemoryContext, 0);
 	if (e != NULL)
 	{
-		const char *kind = sift_derived_kind(index->rd_rel->relam) == SIFT_AM_PROJ ? "sift_proj index" : "sift_preagg index";
+		SiftAmKind	am = sift_derived_kind(index->rd_rel->relam);
+		const char *kind = am == SIFT_AM_PROJ ? "sift_proj index" :
+			am == SIFT_AM_SCOPE ? "sift_scope index" : "sift_preagg index";
 
 		if (!sift_damage_caught(e) || !sift_index_known_out(index))
 			sift_subxact_rethrow(e);

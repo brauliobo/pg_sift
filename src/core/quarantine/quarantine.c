@@ -51,7 +51,6 @@ static const struct config_enum_entry on_corruption_options[] = {
 	{NULL, 0, false}
 };
 
-
 static QuarShm *shared;
 static bool unavailable;
 static bool damage_unseen;		/* damage of a sift index was recorded since a catch last looked, and the SQLSTATE of the last */
@@ -102,12 +101,13 @@ bool
 sift_quar_is_sift_index(Relation rel)
 {
 	const SiftCatalog *cat;
+	Oid			am;
 
 	if (rel->rd_rel->relkind != RELKIND_INDEX)
 		return false;
 	cat = sift_catalog();
-	return rel->rd_rel->relam == cat->am || rel->rd_rel->relam == cat->col_am ||
-		rel->rd_rel->relam == cat->preagg_am || rel->rd_rel->relam == cat->proj_am;
+	am = rel->rd_rel->relam;
+	return am == cat->am || am == cat->col_am || am == cat->preagg_am || am == cat->proj_am || am == cat->scope_am;
 }
 
 static bool same_file(const QuarEntry *e, const QuarKey *key) { return e->used && e->file.rel == key->rel && e->file.db == key->db && e->file.spc == key->spc; }
@@ -652,6 +652,8 @@ record(Relation index)
 	key_of(index, &rec.file);
 	rec.detections = 1;
 	reason_of(&rec);
+	if (rec.sqlerrcode == ERRCODE_FEATURE_NOT_SUPPORTED || rec.sqlerrcode == ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE)
+		return;
 	damage_unseen = true;
 	damage_code = rec.sqlerrcode;
 	if (persisting)
@@ -879,6 +881,10 @@ warn_due(Relation index)
 static void
 warn_skipped(Relation index, SiftQuarSkip kind)
 {
+	if (kind == SIFT_SKIP_WRITE && index->rd_index != NULL && index->rd_index->indisunique)
+		ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+						errmsg("sift unique index \"%s\" is quarantined; writes cannot be accepted without enforcing uniqueness", RelationGetRelationName(index)),
+						errhint("REINDEX INDEX %s puts it back in service.", sift_index_ident(index))));
 	if (!warn_due(index))
 		return;
 	ereport(WARNING,
@@ -984,13 +990,4 @@ sift_quarantine_net(Relation index, uint32 meta_flags)
 			(errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
 			 errmsg("sift index \"%s\" is out of service; the statement must be planned again", RelationGetRelationName(index)),
 			 errhint("Run the statement again: it is planned without the index. REINDEX INDEX %s puts it back in service.", sift_index_ident(index))));
-}
-
-bool
-sift_quarantine_skips_meta(Relation index, SiftQuarSkip kind, uint32 meta_flags)
-{
-	if (!guarded(index) || !sift_index_out(index, meta_flags))
-		return false;
-	sift_quarantine_stopped(index, kind);
-	return true;
 }
