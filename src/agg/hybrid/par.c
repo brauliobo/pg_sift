@@ -22,6 +22,7 @@
 #include "utils/guc.h"
 
 #include "agg/agg.h"
+#include "agg/expr/num.h"
 #include "agg/expr/pg.h"
 #include "agg/gen/gen.h"
 #include "agg/hybrid/par.h"
@@ -114,7 +115,8 @@ sift_hybrid_agg_add_par_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out
 	rte = planner_rt_fetch(rel->relid, root);
 	if (root->parse->hasRowSecurity || rte->securityQuals != NIL || rte->security_barrier)
 		return;
-	if (!is_parallel_safe(root, (Node *) exprs) || !is_parallel_safe(root, (Node *) out->reltarget->exprs) || !is_parallel_safe(root, (Node *) having))
+	if (!is_parallel_safe(root, (Node *) exprs) || !is_parallel_safe(root, (Node *) out->reltarget->exprs) || !is_parallel_safe(root, (Node *) having) ||
+		!equal(sift_vn_rewrite_target_opts(out->reltarget, false), out->reltarget->exprs))
 		return;
 	if (sift_agg_spec_serial_why(root, spec) != NULL)
 		return;

@@ -100,6 +100,8 @@ typedef struct AggPlan
 	List	   *cuts;			/* the aggregates the statement reads only as slices, carrying their cut (agg/order/cut.h) */
 	double		lift_rows;		/* the rows a join of lookups PostgreSQL only guesses passes (sift_agg_lookups_guess), whose groups the path reports to the plan above; 0: its own count */
 	const char *route_why;		/* EXPLAIN (SIFT): why the scope route the join names was not taken (NULL: none refused) */
+	bool		no_null_rewrite;	/* skip null_agg_mutator so outputs stay as written for Gather/hybrid */
+	bool		par_only;		/* only add the parallel Gather path (serial path already added) */
 } AggPlan;
 
 /* An index of format major 2 with no expression; usable also has no predicate (a partial index serves a statement that implies it, which only plan.c judges) */
@@ -122,6 +124,7 @@ extern bool sift_agg_compile_on(AggPlan *p, GroupPathExtraData *extra, List *gro
 /* The group path of the statement over one source: compiled with the members of a map as columns of the scan, and again without them when the plan drops rows after the source (plan_hybrid.c) */
 extern void sift_agg_source_group_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, const struct SiftAggRelSource *s, GroupPathExtraData *extra, List *group_exprs);
 extern bool sift_agg_compile_head(AggPlan *p, GroupPathExtraData *extra, List *group_exprs);
+extern bool sift_agg_outputs_as_written(const AggPlan *p, const Node *having);
 extern SiftAggExt *sift_agg_spec_ext(AggPlan *p);
 
 /* plan_hybrid.c */

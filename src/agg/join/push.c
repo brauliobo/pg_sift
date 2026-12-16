@@ -41,6 +41,7 @@
 #include "agg/int_bounds.h"
 #include "agg/safety.h"
 #include "agg/agg.h"
+#include "agg/expr/num.h"
 #include "agg/plan/int.h"
 #include "agg/engine.h"
 #include "agg/explain.h"
@@ -580,7 +581,7 @@ push_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist
 	const int	resno = sift_agg_child_resno(((Plan *) linitial(custom_plans))->targetlist, dim_var);
 
 	SIFT_INVARIANT(resno != 0, "sift: the small side of the join does not give its join column");
-	cs->scan.plan.targetlist = tlist;
+	cs->scan.plan.targetlist = sift_vn_rewrite_tlist(tlist);
 	cs->scan.scanrelid = 0;
 	cs->flags = best->flags;
 	cs->custom_plans = custom_plans;
@@ -590,7 +591,7 @@ push_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist
 									lthird(join));
 	sift_agg_spec_collect_params(spec, &cs->custom_exprs);
 	cs->methods = &sift_agg_push_plan_methods;
-	cs->scan.plan.qual = lthird(best->custom_private);
+	cs->scan.plan.qual = (List *) sift_vn_rewrite_aggs((Node *) lthird(best->custom_private));
 	root->glob->relationOids = lappend_oid(root->glob->relationOids, spec->relid);
 	if (spec->route != NULL && OidIsValid(spec->route->summary_oid))
 		root->glob->relationOids = lappend_oid(root->glob->relationOids, spec->route->summary_oid);

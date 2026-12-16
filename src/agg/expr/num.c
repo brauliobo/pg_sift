@@ -805,7 +805,7 @@ split_null_filter(const Expr *filter, NullTestType kind, const Expr *match_arg, 
 			else
 				*rest_out = lappend(*rest_out, c);
 		}
-		else if (v != NULL && (!var_only || IsA(v, Var)) && (chosen == NULL || (!IsA(chosen_arg, Var) && IsA(v, Var))))
+		else if (v != NULL && (!var_only || IsA(v, Var)) && sift_agg_class(exprType((Node *) v)) != SAGG_C_NONE && (chosen == NULL || (!IsA(chosen_arg, Var) && IsA(v, Var))))
 		{
 			chosen = c;
 			chosen_arg = v;
@@ -953,40 +953,48 @@ null_agg_mutator(Node *n, void *context)
 }
 
 Node *
-sift_vn_rewrite_aggs(Node *expr)
+sift_vn_rewrite_aggs_opts(Node *expr, bool null_aggs)
 {
-	return sift_agg_collapse_offset_sums(null_agg_mutator(sift_vn_case_to_filter(expr), NULL));
+	Node	   *n = sift_vn_case_to_filter(expr);
+
+	return sift_agg_collapse_offset_sums(null_aggs ? null_agg_mutator(n, NULL) : n);
 }
 
 /* an output as the scan computes it; a sorted one stays the expression of its pathkey, which the Sort above finds by equal() */
 static Node *
-rewrite_output(Node *e, Index sortgroupref)
+rewrite_output(Node *e, Index sortgroupref, bool null_aggs)
 {
-	return sortgroupref != 0 ? e : sift_vn_rewrite_aggs(e);
+	return sortgroupref != 0 ? e : sift_vn_rewrite_aggs_opts(e, null_aggs);
 }
 
 List *
-sift_vn_rewrite_tlist(List *tlist)
+sift_vn_rewrite_tlist_opts(List *tlist, bool null_aggs)
 {
 	List	   *out = NIL;
+	SIFT_LINEAR_WALK(walk, (uint64) list_length(tlist));
 
 	foreach_node(TargetEntry, te, tlist)
 	{
 		TargetEntry *copy = flatCopyTargetEntry(te);
 
-		copy->expr = (Expr *) rewrite_output((Node *) te->expr, te->ressortgroupref);
+		SIFT_WALK_STEP(walk);
+		copy->expr = (Expr *) rewrite_output((Node *) te->expr, te->ressortgroupref, null_aggs);
 		out = lappend(out, copy);
 	}
 	return out;
 }
 
 List *
-sift_vn_rewrite_target(const PathTarget *target)
+sift_vn_rewrite_target_opts(const PathTarget *target, bool null_aggs)
 {
 	List	   *out = NIL;
 	int			i = 0;
+	SIFT_LINEAR_WALK(walk, (uint64) list_length(target->exprs));
 
 	foreach_ptr(Node, e, target->exprs)
-		out = lappend(out, rewrite_output(e, get_pathtarget_sortgroupref(target, i++)));
+	{
+		SIFT_WALK_STEP(walk);
+		out = lappend(out, rewrite_output(e, get_pathtarget_sortgroupref(target, i++), null_aggs));
+	}
 	return out;
 }

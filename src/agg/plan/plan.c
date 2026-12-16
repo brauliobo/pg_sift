@@ -670,21 +670,20 @@ reads_only_scan_tlist(AggPlan *p, List *exprs, Node *having)
 }
 
 /* the node returns the expressions of its target as written: a Gather above it finds each of its outputs by equal() */
-static bool
-outputs_as_written(const AggPlan *p)
+bool
+sift_agg_outputs_as_written(const AggPlan *p, const Node *having)
 {
 	const PathTarget *target = p->out->reltarget;
-
-	return sift_agg_const_keys_as_written(p) && equal(sift_vn_rewrite_target(target), target->exprs);
+	return sift_agg_const_keys_as_written(p) && equal(sift_vn_rewrite_target_opts(target, !p->no_null_rewrite), target->exprs) &&
+		(p->no_null_rewrite || having == NULL || equal(sift_vn_rewrite_aggs_opts((Node *) having, true), sift_vn_rewrite_aggs_opts((Node *) having, false)));
 }
 
 bool
 sift_agg_compile_head(AggPlan *p, GroupPathExtraData *extra, List *group_exprs)
 {
 	const int	tlen = list_length(p->root->parse->targetList);
-	List	   *exprs = sift_vn_rewrite_target(p->out->reltarget);
-	List	   *consts = NIL;
-	Node	   *having = sift_vn_rewrite_aggs(extra != NULL ? extra->havingQual : NULL);
+	List	   *exprs = sift_vn_rewrite_target_opts(p->out->reltarget, !p->no_null_rewrite), *consts = NIL;
+	Node	   *having = sift_vn_rewrite_aggs_opts(extra != NULL ? extra->havingQual : NULL, !p->no_null_rewrite);
 
 	p->spec = (SiftAggSpec) {.relid = p->relid,.is_table = p->is_table,.ext = sift_agg_spec_ext(p),.jmembers = p->spec.jmembers};
 	p->freg = sift_freg_create(CurrentMemoryContext);
@@ -814,7 +813,8 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	p->spec.lock_k = child_paths == NIL && p->spec.ext == NULL && p->spec.nparts == 0 ? sift_agg_limit_of(p->root->parse) : 0;
 	p->spec.serial_because = (num_paths != NULL || (p->spec.ext != NULL && path_avgs > 0)) ? NULL :
 		sift_agg_par_add_path(p->root, p->rel, p->out, &p->spec, &sift_agg_group_path_methods, p->scan_tlist, having, groups, serial_total, sift_agg_forced(extra_startup), child_paths, passes,
-							  outputs_as_written(p));
+							  sift_agg_outputs_as_written(p, (const Node *) having));
+	if (p->par_only) return;
 	const bool	par_added = !postgres && max_parallel_workers_per_gather > 0 && p->spec.serial_because == NULL;
 
 	/* The serial path can run under an enclosing parallel plan when it has no Gather alternative of its own. */
@@ -965,7 +965,7 @@ sift_agg_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *t
 	SiftAggSpec *spec = sift_agg_spec_unpack(linitial(best->custom_private), NULL);
 
 	sift_agg_arm_used(root->query_level, spec->rows ? "topn" : "single");
-	cs->scan.plan.targetlist = sift_vn_rewrite_tlist(tlist);
+	cs->scan.plan.targetlist = sift_vn_rewrite_tlist_opts(tlist, !best->path.parallel_aware);
 	if (spec->rows)
 		cs->scan.plan.targetlist = (List *) sift_agg_rows_window_aggs((Node *) cs->scan.plan.targetlist);
 	cs->scan.scanrelid = 0;
@@ -986,7 +986,7 @@ sift_agg_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *t
 		cs->custom_private = sift_agg_spec_pack(spec);
 	}
 	cs->methods = spec->rows ? &sift_agg_ordered_plan_methods : &sift_agg_plan_methods;
-	cs->scan.plan.qual = (List *) sift_vn_rewrite_aggs((Node *) lthird(best->custom_private));
+	cs->scan.plan.qual = (List *) sift_vn_rewrite_aggs_opts((Node *) lthird(best->custom_private), !best->path.parallel_aware);
 	cs->scan.plan.targetlist = sift_agg_const_keys_output(root, cs->scan.plan.targetlist, cs->custom_scan_tlist, &cs->scan.plan.qual);
 	root->glob->relationOids = lappend_oid(root->glob->relationOids, spec->relid);
 	if (OidIsValid(spec->text_indexoid))

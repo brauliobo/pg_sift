@@ -241,7 +241,7 @@ SELECT CASE WHEN sift._test_index_format('facts_col') = 2 THEN (
   SELECT arm = 'single' AND NOT used AND slug = 'where'
      AND coalesce(reason, '') NOT LIKE '%deleted_at%'
   FROM (
-    SELECT string_agg(format('f.id = %s', g), ' OR ') AS big_or FROM generate_series(1, 70) g
+    SELECT string_agg(format('f.id > %s', g), ' OR ') AS big_or FROM generate_series(1, 70) g
   ) s,
   LATERAL sift.explain_why(format($$
     SELECT split_part(r.key, '_', 1) AS cat, count(DISTINCT f.id) AS n

@@ -7,8 +7,10 @@
 #include "access/genam.h"
 #include "catalog/pg_type_d.h"
 #include "nodes/nodeFuncs.h"
+#include "optimizer/optimizer.h"
 #include "parser/parsetree.h"
 
+#include "agg/expr/num.h"
 #include "agg/plan/int.h"
 #include "agg/source_rel.h"
 #include "agg/unnest/jsonb.h"
@@ -95,14 +97,30 @@ sift_agg_members_again(const AggPlan *p, bool ok)
 		(!ok || (members_raise(p->spec.jmembers) && (p->spec.vqual != NIL || p->spec.nfilters > 0 || p->spec.ext != NULL || p->text != NULL)));
 }
 
+static void
+add_par_as_written(const AggPlan *p, const SiftAggRelSource *s, Relation rel, GroupPathExtraData *extra, List *group_exprs, List *having)
+{
+	AggPlan		pp = {.root = p->root,.rel = p->rel,.out = p->out,.batch_ok = true,.members = p->members,.numeric_paths = true,.no_null_rewrite = true,.par_only = true};
+
+	if (max_parallel_workers_per_gather <= 0 || sift_agg_outputs_as_written(p, (const Node *) having) ||
+		!equal(sift_vn_rewrite_target_opts(p->out->reltarget, false), p->out->reltarget->exprs))
+		return;
+	if (!sift_agg_plan_bind(&pp, s, rel))
+		return;
+	pp.check_path_avg = p->check_path_avg;
+	if (sift_agg_compile_on(&pp, extra, group_exprs))
+		sift_agg_add_group_path(&pp, p->out, group_exprs, having);
+}
+
 /* the members of a map are read from the leaves of the index; a format that reads the rows its leaves cannot hold from the document compiles a plan that drops rows after the source without them */
 void
 sift_agg_source_group_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, const SiftAggRelSource *s, GroupPathExtraData *extra, List *group_exprs)
 {
 	Relation	rel = sift_agg_source_open(s->reloid, s->is_table, AccessShareLock, NULL);
 
-	for (bool members = true;; members = false)
+	for (int attempt = 0; attempt < 2; attempt++)
 	{
+		const bool	members = (attempt == 0);
 		AggPlan		p = {.root = root,.rel = input_rel,.out = output_rel,.batch_ok = true,.members = members,.numeric_paths = true};
 		bool		ok;
 
@@ -113,7 +131,12 @@ sift_agg_source_group_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo 
 		if (sift_agg_members_again(&p, ok))
 			continue;
 		if (ok)
-			sift_agg_add_group_path(&p, output_rel, group_exprs, extra != NULL ? (List *) extra->havingQual : NIL);
+		{
+			List	   *having = extra != NULL ? (List *) extra->havingQual : NIL;
+
+			sift_agg_add_group_path(&p, output_rel, group_exprs, having);
+			add_par_as_written(&p, s, rel, extra, group_exprs, having);
+		}
 		break;
 	}
 	sift_agg_source_close(rel, s->is_table, NoLock);
@@ -123,14 +146,14 @@ bool
 sift_agg_compile_aggregate(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, IndexOptInfo *ix, Relation irel, const SiftStoreSchema *table, void *extra, SiftAggSpec *spec, List **scan_tlist,
 						  List **group_exprs)
 {
-	AggPlan		p = {.root = root,.rel = rel,.out = out,.score_ok = true,.members = true};
+	AggPlan		p = {.root = root,.rel = rel,.out = out,.score_ok = true,.members = true,.no_null_rewrite = true};
 
 	*group_exprs = sift_agg_group_exprs_of(root);
 	if (!compile_once(&p, ix, irel, table, extra, *group_exprs))
 		return false;
 	if (sift_agg_members_again(&p, true))
 	{
-		p = (AggPlan) {.root = root,.rel = rel,.out = out,.score_ok = true};
+		p = (AggPlan) {.root = root,.rel = rel,.out = out,.score_ok = true,.no_null_rewrite = true};
 		if (!compile_once(&p, ix, irel, table, extra, *group_exprs))
 			return false;
 	}
