@@ -24,8 +24,8 @@ sift_f2s_refresh_budget_init(SiftScopeRefreshBudget *rb, MemoryContext root_cx,
 	const uint64 soft_total = temp_file_limit == 0 ? total_budget :
 		(total_budget * SIFT_MEM_SOFT_PCT) / 100;
 	const uint64 resident = (uint64) MemoryContextMemAllocated(root_cx, true);
-	const uint64 remaining = soft_total > resident ? soft_total - resident : 0;
-	const uint64 min_work = Min(soft_total, Max(soft_total / 8, (uint64) BLCKSZ * 16));
+	const uint64 remaining = total_budget > resident ? total_budget - resident : 0;
+	const uint64 min_work = Min(total_budget, Max(total_budget / 8, (uint64) BLCKSZ * 16));
 	const uint64 work = remaining > min_work ? remaining : min_work;
 	const uint64 obj_cap = sift_f2s_obj_limit();
 	const uint64 share = temp_file_limit == 0 ? work : Max(work / 8, (uint64) BLCKSZ * 2);

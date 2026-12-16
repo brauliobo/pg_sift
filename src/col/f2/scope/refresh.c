@@ -502,6 +502,7 @@ typedef struct CkptDiffAcc
 	int64	   *members;
 	uint32		n;
 	uint32		cap;
+	uint64		diff_pairs;
 } CkptDiffAcc;
 
 static void
@@ -511,6 +512,7 @@ ckpt_diff_cb(void *arg, int64 member, int64 key, uint64 old_mult, uint64 new_mul
 	CkptDiffAcc *acc = arg;
 
 	(void) key; (void) old_mult; (void) new_mult;
+	acc->diff_pairs++;
 	if (acc->n > 0 && acc->members[acc->n - 1] == member)
 		return;
 	if (acc->n >= acc->cap)
@@ -534,6 +536,8 @@ checkpoint_diff_pairs(const SiftScopeStorage *storage, Relation heap, SiftF2Stor
 	SiftPairIter *new_it;
 	SiftScopePairMap *now_pm;
 	CkptDiffAcc acc = {0};
+	uint64		old_pairs = 0;
+	uint64		new_pairs = 0;
 
 	if (old->hdr.nkeys > 0 && !sift_scope_member_keys_exact(old))
 		return false;
@@ -543,9 +547,17 @@ checkpoint_diff_pairs(const SiftScopeStorage *storage, Relation heap, SiftF2Stor
 	cfg->mem = sift_f2s_mem_open(heap, owner, store, cfg, true);
 	now_pm = sift_f2s_build_pairs(heap, owner, cfg, snap, sift_f2s_key_map(heap, owner, cfg->spec, true));
 	new_it = sift_spm_iter_open(now_pm);
-	sift_pair_iter_diff(old_it, new_it, ckpt_diff_cb, &acc, NULL, NULL);
+	sift_pair_iter_diff(old_it, new_it, ckpt_diff_cb, &acc, &old_pairs, &new_pairs);
 	if (old_it != NULL) sift_pair_iter_close(old_it);
 	sift_pair_iter_close(new_it);
+	/* Full disjoint pair replacement falls back to a full rebuild; keep empty transitions incremental. */
+	if (old_pairs > 0 && new_pairs > 0 && acc.diff_pairs == old_pairs + new_pairs)
+	{
+		if (acc.members != NULL)
+			pfree(acc.members);
+		sift_spm_free(now_pm);
+		return false;
+	}
 	changed->keys = acc.members;
 	changed->n = acc.n;
 	*pairs_out = now_pm;
