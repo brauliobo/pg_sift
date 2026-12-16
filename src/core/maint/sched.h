@@ -83,6 +83,7 @@ typedef enum SiftPacerTier
 #define SIFT_MAINT_TAIL_CURSORS		64
 #define SIFT_MAINT_DERIVED_INCR_BYTES	(4 * 1024 * 1024)
 #define SIFT_MAINT_DERIVED_WRR_WEIGHT	3
+#define SIFT_MAINT_COMPACT_L2_REL_CAP	8
 #define SIFT_MAINT_NO_POS			UINT16_MAX
 #define SIFT_HEAP_IN_DELAY			0x02
 #define SIFT_HEAP_COLD				0x04
@@ -168,6 +169,10 @@ typedef enum SiftMaintSkip
 	SIFT_SKIP_SNAPSHOT_HELD,
 	SIFT_SKIP_DEP_QUARANTINED,
 	SIFT_SKIP_UNSUPPORTED_CAP,
+	SIFT_SKIP_CAP_REACHED,
+	SIFT_SKIP_PAUSED,
+	SIFT_SKIP_BUDGET_EXHAUSTED,
+	SIFT_SKIP_ALREADY_CLEAN,
 	SIFT_SKIP_N
 } SiftMaintSkip;
 
@@ -180,7 +185,8 @@ sift_maint_skip_is_transient(SiftMaintSkip why)
 		why == SIFT_SKIP_STORAGE_BACKPRESSURE ||
 		why == SIFT_SKIP_INSUFFICIENT_RELOC_SPACE ||
 		why == SIFT_SKIP_SNAPSHOT_HELD || why == SIFT_SKIP_DEP_QUARANTINED ||
-		why == SIFT_SKIP_UNSUPPORTED_CAP;
+		why == SIFT_SKIP_UNSUPPORTED_CAP || why == SIFT_SKIP_CAP_REACHED ||
+		why == SIFT_SKIP_PAUSED || why == SIFT_SKIP_BUDGET_EXHAUSTED;
 }
 
 typedef enum SiftMaintMode
@@ -277,6 +283,10 @@ typedef struct SiftMaintClaim
 	TransactionId prepared_xid;
 	SiftMaintCursor cursor;
 	SiftMaintPartKey part_key;
+	uint64		prior_done;
+	uint64		prior_total;
+	uint64		prior_bytes_written;
+	uint8		quanta;
 } SiftMaintClaim;
 
 typedef struct SiftMaintSlot

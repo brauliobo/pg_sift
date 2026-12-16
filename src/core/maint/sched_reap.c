@@ -19,6 +19,78 @@ sift_maint_worker_starts_blocked(SiftMaintShmem *m)
 	return true;
 }
 
+void
+sift_maint_worker_free(SiftMaintShmem *m, int w)
+{
+	m->worker[w] = (SiftMaintWorkerSlot) {.gen = m->worker[w].gen};
+	pg_atomic_fetch_sub_u32(&m->active_workers, 1);
+}
+
+bool
+sift_maint_worker_started(SiftMaintShmem *m, SiftMaintTicket t, Oid db, int pid, int procno)
+{
+	SiftMaintWorkerSlot *ws = &m->worker[t.worker];
+	bool		ok;
+
+	sift_maint_begin(m);
+	ok = !pg_atomic_read_u32(&m->incompatible) && ws->gen == t.gen && ws->state != 2;
+	if (ok && ws->state == 0)
+		pg_atomic_fetch_add_u32(&m->active_workers, 1);
+	if (ok)
+		*ws = (SiftMaintWorkerSlot) {.state = 2, .pool = t.pool, .gen = t.gen, .pid = pid, .procno = procno, .db = db};
+	sift_maint_end(m);
+	return ok;
+}
+
+void
+sift_maint_worker_exit(SiftMaintShmem *m, int worker, int pid)
+{
+	SiftMaintWorkerSlot *ws = &m->worker[worker];
+
+	sift_maint_begin(m);
+	if (ws->state == 2 && ws->pid == pid)
+	{
+		for (int at = (int) m->nclaimed - 1; at >= 0; at--)
+		{
+			SiftMaintSlot *s = &m->slot[m->claimed[at]];
+
+			if (s->pid == pid)
+			{
+				sift_maint_unclaim(m, s);
+				sift_maint_requeue(m, s, 0);
+				m->stats.reclaimed++;
+			}
+		}
+		sift_maint_worker_free(m, worker);
+	}
+	sift_maint_end(m);
+}
+
+void
+sift_maint_worker_unconnected(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintTicket t, Oid db, SiftMaintUnconnected why)
+{
+	if (why == SIFT_UNCONNECTED_DB_GONE)
+		sift_maint_db_purge(m, db);
+	else if (why == SIFT_UNCONNECTED_FAILED)
+		sift_maint_db_connect_failed(m, host->now(), db);
+	sift_maint_begin(m);
+	if (m->worker[t.worker].state == 1 && m->worker[t.worker].gen == t.gen)
+		sift_maint_worker_free(m, t.worker);
+	sift_maint_end(m);
+	sift_maint_dispatch(m, host, SIFT_MAINT_MODE_DYNAMIC, why == SIFT_UNCONNECTED_TERMINATED ? db : InvalidOid);
+}
+
+uint64
+sift_maint_request_seq(SiftMaintShmem *m)
+{
+	uint64		seq;
+
+	sift_shm_lock_shared(&m->lock);
+	seq = m->req_seq;
+	sift_shm_unlock(&m->lock);
+	return seq;
+}
+
 /* The claim of a pid that will not complete it goes back to the queue; a failed step backs off, as an error of the step does */
 static int
 release_pid_locked(SiftMaintShmem *m, const SiftMaintHost *host, int pid, bool failed)

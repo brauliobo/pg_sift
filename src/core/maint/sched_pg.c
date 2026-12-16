@@ -503,6 +503,7 @@ static bool step_accounting;
 static bool step_cut;
 static bool step_write_deferred;
 static bool step_oversize_admitted;
+static bool step_budget_exhausted;
 static SiftMaintSkip step_skip;
 static SiftMaintPhase step_phase;
 static uint64 step_done;
@@ -542,18 +543,9 @@ sift_maint_stage(SiftMaintPhase phase, uint64 done, uint64 total)
 #endif
 }
 
-void
-sift_maint_written(uint64 bytes)
-{
-	if (step_accounting)
-		step_written += bytes;
-}
-
-void
-sift_maint_step_note_cut(void)
-{
-	step_cut = step_accounting;
-}
+void sift_maint_written(uint64 bytes) { if (step_accounting) step_written += bytes; }
+void sift_maint_step_note_cut(void) { step_cut = step_accounting; }
+void sift_maint_objects(uint64 bytes) { if (stepping) { step_objects += bytes; step_progress(step_phase); } }
 void
 sift_maint_note_tail_deferred(Oid db)
 {
@@ -562,11 +554,6 @@ sift_maint_note_tail_deferred(Oid db)
 
 	if (sift_maint_db_mark_tail_deferred(m, db) && (launcher = pg_atomic_read_u32(&m->launcher)) != 0)
 		sift_maint_server_host.wake((int) launcher - 1);
-}
-void
-sift_maint_objects(uint64 bytes)
-{
-	if (stepping) { step_objects += bytes; step_progress(step_phase); }
 }
 
 void
@@ -590,7 +577,7 @@ sift_maint_step_begin(void)
 		return false;
 	step_accounting = true;
 	step_cut = false;
-	step_write_deferred = step_oversize_admitted = false;
+	step_write_deferred = step_oversize_admitted = step_budget_exhausted = false;
 	step_wal_at = pgWalUsage.wal_bytes;
 	step_written = step_objects = 0;
 	step_aux_workers = 0;
@@ -621,9 +608,9 @@ uint64 sift_maint_step_bytes(void) { return step_written + (pgWalUsage.wal_bytes
 bool
 sift_maint_step_spent(uint64 budget)
 {
-	return step_accounting && (step_write_deferred || sift_maint_step_bytes() >= budget ||
-							  sift_maint_step_lock_waiter() ||
-							  ((step_written > 0 || step_cut) && sift_worker_should_yield(MyDatabaseId)));
+	if (!step_accounting) return false;
+	if (step_write_deferred || sift_maint_step_bytes() >= budget) { step_budget_exhausted = true; return true; }
+	return sift_maint_step_lock_waiter() || ((step_written > 0 || step_cut) && sift_worker_should_yield(MyDatabaseId));
 }
 
 static bool
@@ -632,14 +619,14 @@ step_can_write(uint64 budget, uint64 bytes, bool indivisible, uint64 started, bo
 	const uint64 spent = sift_maint_step_bytes();
 
 	if (!step_accounting) return true;
-	if (step_write_deferred || step_oversize_admitted || spent >= budget) return false;
+	if (step_write_deferred || step_oversize_admitted || spent >= budget) { step_budget_exhausted = true; return false; }
 	if (bytes <= budget - spent) return true;
 	if (indivisible && !step_oversize_admitted && started == 0)
 	{
 		if (commit) step_oversize_admitted = true;
 		return true;
 	}
-	step_write_deferred = true;
+	step_write_deferred = step_budget_exhausted = true;
 	return false;
 }
 
@@ -728,6 +715,8 @@ skip_of(SiftMaintStep r)
 {
 	if (step_skip != SIFT_SKIP_NONE)
 		return step_skip;
+	if (step_budget_exhausted && (r == SIFT_MSTEP_MORE || r == SIFT_MSTEP_DEFERRED))
+		return SIFT_SKIP_BUDGET_EXHAUSTED;
 	return r == SIFT_MSTEP_BUSY ? SIFT_SKIP_LOCK_BUSY : r == SIFT_MSTEP_FAILED ? SIFT_SKIP_ERROR : SIFT_SKIP_NONE;
 }
 
@@ -754,7 +743,7 @@ paced_step(const SiftMaintClaim *claim, void *arg)
 	if (!sift_maint_step_lock_yielded())
 		sift_f2_pace_pay();
 	if (sift_maint_step_lock_yielded() && (r == SIFT_MSTEP_MORE || r == SIFT_MSTEP_DEFERRED))
-		r = SIFT_MSTEP_BUSY;
+		r = step_skip == SIFT_SKIP_CAP_REACHED ? SIFT_MSTEP_MORE : SIFT_MSTEP_BUSY;
 	if (r == SIFT_MSTEP_FAILED && sift_maint_skip_is_transient(step_skip))
 		r = step_skip == SIFT_SKIP_LOCK_BUSY ? SIFT_MSTEP_BUSY : SIFT_MSTEP_DEFERRED;
 	step_progress(step_phase);

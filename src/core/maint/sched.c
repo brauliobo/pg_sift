@@ -233,59 +233,86 @@ requeue_refused(SiftMaintShmem *m)
 }
 
 static void
+collapse_slot_to_whole(SiftMaintShmem *m, int i)
+{
+	SiftMaintSlot *s = &m->slot[i];
+	SiftMaintReq r0 = {.db = s->db,.rel = s->rel,.kind = s->kind,.prepared_xid = m->prepared_xid[i]};
+	uint32		h0 = key_hash(&r0);
+	int			j = find(m, h0, &r0);
+
+	if (j >= 0)
+	{
+		SiftMaintSlot *d = &m->slot[j];
+		bool		d_queued = d->state == SIFT_SLOT_QUEUED;
+
+		if (d_queued)
+			sift_maint_idx_remove(m, j);
+		if (s->score > d->score)
+		{
+			d->score = s->score;
+			if (d_queued) { m->queued_tier[d->tier]--; m->queued_tier[s->tier]++; }
+			d->tier = s->tier;
+			m->stats.upgraded++;
+		}
+		m->slot_seq[j] = Max(m->slot_seq[j], m->slot_seq[i]);
+		d->enqueued_at = Min(d->enqueued_at, s->enqueued_at);
+		d->not_before = Max(d->not_before, s->not_before);
+		d->failures = Max(d->failures, s->failures);
+		d->rerun |= !d_queued;
+		if (!d_queued)
+			d->inherited_failures = Max(d->inherited_failures, s->failures);
+		sift_maint_cursor_coalesce(d, &m->cursor[j]);
+		if (d_queued)
+			sift_maint_idx_insert(m, j);
+		dequeue(m, s);
+		slot_free(m, i);
+		m->stats.coalesced++;
+	}
+	else
+	{
+		hash_remove(m, i);
+		s->part_id = 0;
+		slot_take(m, i, h0);
+		m->npart_queued--;
+	}
+}
+
+static void
 collapse_parallel(SiftMaintShmem *m)
 {
 	for (int at = (int) m->nqueued - 1; at >= 0 && m->npart_queued > 0; at--)
 	{
 		int			i = m->queued[at];
-		SiftMaintSlot *s = &m->slot[i];
-		SiftMaintReq r0 = {.db = s->db,.rel = s->rel,.kind = s->kind,.prepared_xid = m->prepared_xid[i]};
-		uint32		h0;
-		int			j;
 
-		if (!sift_maint_part_parallel(s->kind, s->part_id) || m->cursor[i].compact != 0)
-			continue;
-		h0 = key_hash(&r0);
-		j = find(m, h0, &r0);
-		if (j >= 0)
+		if (sift_maint_part_parallel(m->slot[i].kind, m->slot[i].part_id) && m->cursor[i].compact == 0)
+			collapse_slot_to_whole(m, i);
+	}
+}
+
+static void
+collapse_compact_l2_rel(SiftMaintShmem *m, Oid db, Oid rel, TransactionId xid)
+{
+	uint32		rb = sift_maint_rel_bucket(db, rel);
+
+	for (uint32 step = 0, lim = m->nqueued; step < lim; step++)
+	{
+		int			victim = -1;
+
+		for (int slot = m->rel_head[rb]; slot >= 0; slot = m->slot[slot].rel_next)
 		{
-			SiftMaintSlot *d = &m->slot[j];
-			bool		d_queued = d->state == SIFT_SLOT_QUEUED;
+			const SiftMaintSlot *s = &m->slot[slot];
 
-			if (d_queued)
-				sift_maint_idx_remove(m, j);
-			if (s->score > d->score)
+			if (s->db == db && s->rel == rel && s->kind == SIFT_MK_COMPACT_L2 &&
+				s->state == SIFT_SLOT_QUEUED && s->part_id != 0 &&
+				m->cursor[slot].compact == 0 && m->prepared_xid[slot] == xid)
 			{
-				d->score = s->score;
-				if (d_queued)
-				{
-					m->queued_tier[d->tier]--;
-					m->queued_tier[s->tier]++;
-				}
-				d->tier = s->tier;
-				m->stats.upgraded++;
+				victim = slot;
+				break;
 			}
-			m->slot_seq[j] = Max(m->slot_seq[j], m->slot_seq[i]);
-			d->enqueued_at = Min(d->enqueued_at, s->enqueued_at);
-			d->not_before = Max(d->not_before, s->not_before);
-			d->failures = Max(d->failures, s->failures);
-			d->rerun |= !d_queued;
-			if (!d_queued)
-				d->inherited_failures = Max(d->inherited_failures, s->failures);
-			sift_maint_cursor_coalesce(d, &m->cursor[j]);
-			if (d_queued)
-				sift_maint_idx_insert(m, j);
-			dequeue(m, s);
-			slot_free(m, i);
-			m->stats.coalesced++;
 		}
-		else
-		{
-			hash_remove(m, i);
-			s->part_id = 0;
-			slot_take(m, i, h0);
-			m->npart_queued--;
-		}
+		if (victim < 0)
+			break;
+		collapse_slot_to_whole(m, victim);
 	}
 }
 
@@ -326,6 +353,22 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 
 		if ((i = find(m, key_hash(&r0), &r0)) >= 0)
 			eff.part_id = 0;
+	}
+	if (i < 0 && eff.kind == SIFT_MK_COMPACT_L2 && eff.part_id != 0)
+	{
+		uint32		n = 0;
+
+		for (int slot = m->rel_head[sift_maint_rel_bucket(eff.db, eff.rel)]; slot >= 0; slot = m->slot[slot].rel_next)
+			n += m->slot[slot].db == eff.db && m->slot[slot].rel == eff.rel &&
+				m->slot[slot].kind == SIFT_MK_COMPACT_L2 && m->slot[slot].state == SIFT_SLOT_QUEUED &&
+				m->slot[slot].part_id != 0 && m->prepared_xid[slot] == eff.prepared_xid;
+		if (n >= SIFT_MAINT_COMPACT_L2_REL_CAP)
+		{
+			collapse_compact_l2_rel(m, eff.db, eff.rel, eff.prepared_xid);
+			eff.part_id = 0;
+			h = key_hash(&eff);
+			i = find(m, h, &eff);
+		}
 	}
 	if (i >= 0)
 	{
@@ -522,7 +565,6 @@ claim_next(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allow_cold
 	if (s->kind == SIFT_MK_DERIVED_REFRESH)
 		m->part_key[i].refresh.dirty = 0;
 	s->phase = SIFT_PHASE_SCAN;
-	s->done = s->total = s->bytes_written = 0;
 	dequeue(m, s);
 	s->not_before = 0;
 	s->active_pos = m->nclaimed;
@@ -536,7 +578,8 @@ claim_next(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allow_cold
 		m->test_watch.attempts++;
 #endif
 	*out = (SiftMaintClaim) {i, s->gen, s->db, s->rel, (SiftMaintKind) s->kind, (SiftPacerTier) s->tier, s->part_id, s->score,
-		s->failures, s->enqueued_at, m->prepared_xid[i], m->cursor[i], m->part_key[i]};
+		s->failures, s->enqueued_at, m->prepared_xid[i], m->cursor[i], m->part_key[i],
+		s->done, s->total, s->bytes_written, s->quanta};
 	sift_maint_end(m);
 	return true;
 }
@@ -575,7 +618,11 @@ sift_maint_complete(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMain
 			s->failures = s->inherited_failures;
 			s->enqueued_at = now;
 			sift_maint_note_derived_step(m, s, result);
+			if (s->kind != SIFT_MK_DERIVED_REFRESH)
+				s->quanta = result == SIFT_MSTEP_MORE ? Min(s->quanta + 1, UINT8_MAX) : 0;
 			requeue = result == SIFT_MSTEP_MORE || (s->rerun && s->last_skip != SIFT_SKIP_STANDBY_STREAM);
+			if (result == SIFT_MSTEP_DONE && requeue)
+				s->done = s->total = s->bytes_written = 0;
 			not_before = result == SIFT_MSTEP_DONE ? sift_maint_debounce(m, s, now) : 0;
 			break;
 		case SIFT_MSTEP_BUSY:
@@ -652,13 +699,6 @@ sift_maint_run(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, int max_ste
 	return n;
 }
 
-void
-sift_maint_worker_free(SiftMaintShmem *m, int w)
-{
-	m->worker[w] = (SiftMaintWorkerSlot) {.gen = m->worker[w].gen};
-	pg_atomic_fetch_sub_u32(&m->active_workers, 1);
-}
-
 /* A reservation given back: its slot may have been reaped and reserved again meanwhile, when the caller held no lock */
 static void
 ticket_free_locked(SiftMaintShmem *m, SiftMaintTicket t)
@@ -723,75 +763,11 @@ sift_maint_worker_reserve(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, 
 	return t.worker >= 0 && reserve_over_shared_limit(m, host, t) ? (SiftMaintTicket) {-1} : t;
 }
 
-bool
-sift_maint_worker_started(SiftMaintShmem *m, SiftMaintTicket t, Oid db, int pid, int procno)
-{
-	SiftMaintWorkerSlot *ws = &m->worker[t.worker];
-	bool		ok;
-
-	sift_maint_begin(m);
-	ok = !pg_atomic_read_u32(&m->incompatible) && ws->gen == t.gen && ws->state != 2;
-	if (ok && ws->state == 0)
-		pg_atomic_fetch_add_u32(&m->active_workers, 1);
-	if (ok)
-		*ws = (SiftMaintWorkerSlot) {.state = 2, .pool = t.pool, .gen = t.gen, .pid = pid, .procno = procno, .db = db};
-	sift_maint_end(m);
-	return ok;
-}
-
-void
-sift_maint_worker_exit(SiftMaintShmem *m, int worker, int pid)
-{
-	SiftMaintWorkerSlot *ws = &m->worker[worker];
-
-	sift_maint_begin(m);
-	if (ws->state == 2 && ws->pid == pid)
-	{
-		for (int at = (int) m->nclaimed - 1; at >= 0; at--)
-		{
-			SiftMaintSlot *s = &m->slot[m->claimed[at]];
-
-			if (s->pid == pid)
-			{
-				sift_maint_unclaim(m, s);
-				sift_maint_requeue(m, s, 0);
-				m->stats.reclaimed++;
-			}
-		}
-		sift_maint_worker_free(m, worker);
-	}
-	sift_maint_end(m);
-}
-
-void
-sift_maint_worker_unconnected(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintTicket t, Oid db, SiftMaintUnconnected why)
-{
-	if (why == SIFT_UNCONNECTED_DB_GONE)
-		sift_maint_db_purge(m, db);
-	else if (why == SIFT_UNCONNECTED_FAILED)
-		sift_maint_db_connect_failed(m, host->now(), db);
-	sift_maint_begin(m);
-	ticket_free_locked(m, t);
-	sift_maint_end(m);
-	sift_maint_dispatch(m, host, SIFT_MAINT_MODE_DYNAMIC, why == SIFT_UNCONNECTED_TERMINATED ? db : InvalidOid);
-}
-
 static void
 purge_slot(SiftMaintShmem *m, int i)
 {
 	dequeue(m, &m->slot[i]);
 	slot_free(m, i);
-}
-
-uint64
-sift_maint_request_seq(SiftMaintShmem *m)
-{
-	uint64 seq;
-
-	sift_shm_lock_shared(&m->lock);
-	seq = m->req_seq;
-	sift_shm_unlock(&m->lock);
-	return seq;
 }
 
 static bool

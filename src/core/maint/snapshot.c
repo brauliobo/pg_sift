@@ -58,8 +58,18 @@ copy_slot(const SiftMaintShmem *m, int i, TimestampTz now, SiftMaintRow *rows, S
 		return -1;
 	if (rows != NULL)
 	{
+		SiftMaintSkip skip = (SiftMaintSkip) s->last_skip;
+
 		if (*n >= SIFT_MAINT_SLOTS)
 			return -1;
+		if (s->state == SIFT_SLOT_QUEUED && skip == SIFT_SKIP_NONE)
+		{
+			if (sift_maint_rel_held(m, s->db, s->rel))
+				skip = SIFT_SKIP_PAUSED;
+			else if (s->kind == SIFT_MK_DERIVED_REFRESH && sift_max_derived_workers == 0 &&
+					 (s->not_before == 0 || s->not_before <= now))
+				skip = SIFT_SKIP_CAP_REACHED;
+		}
 		rows[(*n)++] = (SiftMaintRow) {
 			.pid = s->pid, .db = s->db, .rel = s->rel, .part_id = s->part_id, .kind = (SiftMaintKind) s->kind,
 			.tier = (SiftPacerTier) s->tier, .phase = (SiftMaintPhase) s->phase, .done = s->done, .total = s->total,
@@ -67,7 +77,7 @@ copy_slot(const SiftMaintShmem *m, int i, TimestampTz now, SiftMaintRow *rows, S
 			.priority = s->state == SIFT_SLOT_QUEUED ? sift_maint_aged_score(s->score, (SiftPacerTier) s->tier, s->enqueued_at, now) : s->score,
 			.started_at = s->state == SIFT_SLOT_QUEUED ? s->enqueued_at : s->claimed_at,
 			.not_before = s->state == SIFT_SLOT_QUEUED ? s->not_before : 0,
-			.last_skip = (SiftMaintSkip) s->last_skip, .last_sqlstate = s->last_sqlstate};
+			.last_skip = skip, .last_sqlstate = s->last_sqlstate};
 	}
 	if (s->state == SIFT_SLOT_QUEUED)
 		st->queued[s->tier]++;
@@ -268,7 +278,11 @@ sift_maint_skip_name(SiftMaintSkip why)
 		[SIFT_SKIP_INSUFFICIENT_RELOC_SPACE] = "insufficient_reloc_space",
 		[SIFT_SKIP_SNAPSHOT_HELD] = "snapshot_held",
 		[SIFT_SKIP_DEP_QUARANTINED] = "dep_quarantined",
-		[SIFT_SKIP_UNSUPPORTED_CAP] = "unsupported_cap"
+		[SIFT_SKIP_UNSUPPORTED_CAP] = "unsupported_cap",
+		[SIFT_SKIP_CAP_REACHED] = "cap_reached",
+		[SIFT_SKIP_PAUSED] = "paused",
+		[SIFT_SKIP_BUDGET_EXHAUSTED] = "budget_exhausted",
+		[SIFT_SKIP_ALREADY_CLEAN] = "already_clean"
 	};
 
 	return (unsigned) why < SIFT_SKIP_N ? names[why] : "unknown";
@@ -298,10 +312,14 @@ sift_maint_progress(SiftMaintShmem *m, const SiftMaintClaim *claim, SiftMaintPha
 	sift_maint_begin(m);
 	if (s->state == SIFT_SLOT_CLAIMED && s->gen == claim->gen)
 	{
+		uint64		cum_done = claim->prior_done + done;
+		uint64		cum_total = total > 0 ? Max(claim->prior_total, claim->prior_done + total) : claim->prior_total;
+		uint64		cum_bytes = claim->prior_bytes_written + bytes;
+
 		s->phase = phase;
-		s->done = done;
-		s->total = total;
-		s->bytes_written = bytes;
+		s->done = Max(s->done, cum_done);
+		s->total = cum_total > 0 ? Max(cum_total, s->done) : 0;
+		s->bytes_written = Max(s->bytes_written, cum_bytes);
 		m->live[s->active_pos].wal_bytes = live->wal_bytes;
 		m->live[s->active_pos].object_bytes = live->object_bytes;
 		m->live[s->active_pos].aux_workers = live->aux_workers;

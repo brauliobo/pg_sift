@@ -150,19 +150,29 @@ sift_maint_step_lock_waiter(void)
 	}
 	if (sift_worker_in_queue() && !sift_maint_async_enabled())
 	{
+		sift_maint_skip(SIFT_SKIP_PAUSED);
 		step_lock_yielded = true;
 		return true;
 	}
 	for (int i = 0; i < step_lock_nrels; i++)
-		if (rel_has_conflicting_waiter(MyDatabaseId, step_lock_rels[i]) ||
-			(sift_worker_in_queue() && sift_maint_rel_held_locked(sift_maint_table(), MyDatabaseId, step_lock_rels[i])))
+	{
+		if (rel_has_conflicting_waiter(MyDatabaseId, step_lock_rels[i]))
 		{
+			sift_maint_skip(SIFT_SKIP_LOCK_BUSY);
 			step_lock_yielded = true;
 			sift_pacer_note_lock_yield(step_lock_rels[i]);
 			return true;
 		}
+		if (sift_worker_in_queue() && sift_maint_rel_held_locked(sift_maint_table(), MyDatabaseId, step_lock_rels[i]))
+		{
+			sift_maint_skip(SIFT_SKIP_PAUSED);
+			step_lock_yielded = true;
+			return true;
+		}
+	}
 	if (p0_starving())
 	{
+		sift_maint_skip(SIFT_SKIP_CAP_REACHED);
 		step_lock_yielded = true;
 		return true;
 	}
@@ -243,7 +253,10 @@ sift_maint_step(const SiftMaintClaim *claim, void *arg pg_attribute_unused())
 	SiftMaintShmem *m = sift_maint_table();
 
 	if (m != NULL && sift_maint_rel_held_locked(m, claim->db, claim->rel))
+	{
+		sift_maint_skip(SIFT_SKIP_PAUSED);
 		return SIFT_MSTEP_BUSY;
+	}
 	if (claim->kind == SIFT_MK_TAIL_SHRINK && sift_maint_standby_blocks_tail())
 	{
 		sift_maint_note_tail_deferred(claim->db);

@@ -674,7 +674,10 @@ compact_part_step(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *
 	}
 	/* Reclaim and the rest of the step log a page even when the rewrite does not run. */
 	if (sift_maint_step_active() && sift_maint_step_bytes() + sift_maint_page_write_cost(rel, 1) > sift_f2_step_budget())
+	{
+		sift_maint_skip(SIFT_SKIP_BUDGET_EXHAUSTED);
 		return SIFT_MSTEP_DEFERRED;
+	}
 	sift_horizon_vacuum_read_begin(rel);
 	PG_TRY();
 	{
