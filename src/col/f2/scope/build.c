@@ -476,6 +476,11 @@ build_summary_parts(const SiftScopeStorage *storage, SiftScopeCursor *scan, Sift
 
 	if (par == NULL || !sift_f2s_maps_possible(store, cfg) || !sift_f2s_par_maps(par, store, cfg, &maps))
 		sift_f2s_maps_infer(scan, cfg, &maps);
+	if (sift_maint_step_lock_waiter())
+	{
+		sift_f2s_cursor_close(scan);
+		return (SiftManifestScopeRef) {0};
+	}
 	sift_f2s_lists_infer(scan, cfg, &lists);
 	sift_f2s_spec_init(sift_scope_am_owner(storage), store, cfg, scan->snap, gen, &spec);
 	spec.flags |= flags | (cfg->mem != NULL ? SIFT_SMETA_CODED_MEM : 0);

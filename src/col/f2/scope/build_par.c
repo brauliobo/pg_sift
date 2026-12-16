@@ -165,10 +165,10 @@ map_sink(void *arg, const SiftScopeMapMeasure *m, uint64 count)
 static bool
 claim(ParShared *sh, uint32 *part)
 {
+	if (sift_maint_step_lock_waiter()) return (pg_atomic_write_u64(&sh->next_map_part, sh->input.nparts), false);
 	const uint64 next = pg_atomic_fetch_add_u64(&sh->next_map_part, 1);
 
-	if (next >= sh->input.nparts)
-		return false;
+	if (next >= sh->input.nparts) return false;
 	*part = (uint32) next;
 	return true;
 }

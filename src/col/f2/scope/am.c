@@ -423,7 +423,7 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		.version = build->ledger.header.synced_base_manifest_version};
 	const SiftF2ScopeRun run = info != NULL ?
 		(SiftF2ScopeRun) {.workers = info->ii_ParallelWorkers,.concurrent = info->ii_Concurrent} :
-		(SiftF2ScopeRun) {.workers = sift_f2s_par_maint_ok(&storage, heap) ? max_parallel_maintenance_workers : 0,
+		(SiftF2ScopeRun) {.workers = sift_f2s_par_bg_workers(&storage, heap),
 						  .concurrent = true,.maintenance = true};
 	SiftF2ScopeCfg cfg;
 	const SiftDerivedRecord *old = previous != NULL ? sift_derived_record(previous, 1) : NULL;
@@ -544,8 +544,12 @@ sift_scope_am_replay_lineage(Relation heap, Relation index, const SiftDerivedBas
 	res = sift_scope_storage_refresh(&storage, heap, base->store, &cfg, &parts, snap, &root.part, 0, false);
 	if (res == SIFT_SCOPE_REFRESH_REBUILD)
 	{
-		SiftManifestScopeRef ref = sift_scope_storage_build(&storage, heap, base->store, &cfg, &parts, NULL, snap, &root.part);
+		const SiftF2ScopeRun run = {.workers = sift_f2s_par_bg_workers(&storage, heap),
+									.concurrent = true,.maintenance = true};
+		SiftManifestScopeRef ref;
 
+		cfg.run = run.workers > 0 ? &run : NULL;
+		ref = sift_scope_storage_build(&storage, heap, base->store, &cfg, &parts, NULL, snap, &root.part);
 		res = (ref.flags & SIFT_SCOPEREF_ACTIVE) ? SIFT_SCOPE_REFRESH_READY : SIFT_SCOPE_REFRESH_DEFERRED;
 	}
 	UnregisterSnapshot(snap);

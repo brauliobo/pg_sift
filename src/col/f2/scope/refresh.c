@@ -334,8 +334,11 @@ refresh_object(const SiftScopeMeta *old, SiftScopeBuildSpec *spec, SiftScopePair
 	else
 	{
 		sift_scope_refresh_dirty(old, spec, pm, dirty, nd, src, out, SIFT_SCOPE_BUILD_STATS);
-		sift_f2_scope_refreshes.dirty++;
-		SIFT_SCOPE_NOTE("dirty", true);
+		if (spec->defer_rebuild == NULL || !*spec->defer_rebuild)
+		{
+			sift_f2_scope_refreshes.dirty++;
+			SIFT_SCOPE_NOTE("dirty", true);
+		}
 	}
 	if (parts)
 		SIFT_SCOPE_NOTE_REBUILT_PARTITIONS(sift_f2_scope_decoded_partition_count());
@@ -440,7 +443,7 @@ sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 		sift_f2s_refresh_budget_attach(&rbudget, &rebuilt);
 		spec.output = &output;
 		spec.scratch = &scratch;
-		if (!diff->partial && sift_f2s_par_maint_ok(storage, heap) && old->map_meas.n == 0)
+		if (!diff->partial && sift_f2s_par_defer_ok(storage, heap, old->map_meas.n))
 			spec.defer_rebuild = &defer_rebuild;
 		chunk_dirty = refresh_object(old, &spec, pm, diff, changed, &src, NULL);
 		sift_f2s_obj_close(&rebuilt);
@@ -468,33 +471,7 @@ sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 bool
 sift_f2s_par_maint_ok(const SiftScopeStorage *storage, Relation heap)
 {
-	/*
-	 * Parallel maintenance builds open heap, base and summaries in workers under
-	 * AccessShareLock (core/parbuild.c). Because the leader already holds at least
-	 * AccessShareLock on each of them, PostgreSQL group locking grants the worker's
-	 * AccessShareLock without blocking behind a queued conflicting DDL waiter.
-	 */
-	if (sift_worker_paced() || AmAutoVacuumWorkerProcess() ||
-		!IsUnderPostmaster ||
-		RecoveryInProgress() ||
-		IsInParallelMode() ||
-		IsParallelWorker() ||
-		IsSubTransaction() ||
-		RelationUsesLocalBuffers(heap) ||
-		RelationUsesLocalBuffers(storage->base) ||
-		RelationUsesLocalBuffers(storage->summaries) ||
-		max_parallel_workers <= 0 ||
-		max_parallel_maintenance_workers <= 0)
-		return false;
-	if (!CheckRelationLockedByMe(heap, AccessShareLock, true) ||
-		!CheckRelationLockedByMe(storage->base, AccessShareLock, true) ||
-		!CheckRelationLockedByMe(storage->summaries, AccessShareLock, true))
-		return false;
-	if (MyBackendType == B_BG_WORKER &&
-		(MyBgworkerEntry == NULL ||
-		 (MyBgworkerEntry->bgw_flags & BGWORKER_BACKEND_DATABASE_CONNECTION) == 0))
-		return false;
-	return true;
+	return sift_f2s_par_bg_workers(storage, heap) > 0;
 }
 
 /* The summary of a scope built again from every part */

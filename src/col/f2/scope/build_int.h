@@ -191,6 +191,8 @@ extern uint64 sift_f2s_build_mem(const SiftF2ScopeCfg *cfg);
 typedef struct SiftF2ScopePar SiftF2ScopePar;
 struct SiftScopeDimPlan;
 extern bool sift_f2s_par_maint_ok(const SiftScopeStorage *storage, Relation heap);
+extern int	sift_f2s_par_bg_workers(const SiftScopeStorage *storage, Relation heap);
+extern bool sift_f2s_par_defer_ok(const SiftScopeStorage *storage, Relation heap, int nmap_meas);
 extern SiftF2ScopePar *sift_f2s_par_begin(const SiftScopeStorage *storage, Relation heap, const SiftF2ScopeCfg *cfg, const SiftScopePairMap *pm, SiftScopeInput *input, Snapshot snap, Size sort_bytes);
 extern bool sift_f2s_par_maps(SiftF2ScopePar *par, const SiftF2Store *store, SiftF2ScopeCfg *cfg, SiftScopeMapMeasures *maps);
 extern bool sift_f2s_par_build(SiftF2ScopePar *par, const SiftF2ScopeCfg *cfg, int excl_leaf, const SiftScopeBuildSpec *spec, const struct SiftScopeDimPlan *dim_plan, StringInfo out);
