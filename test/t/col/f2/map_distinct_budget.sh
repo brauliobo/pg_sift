@@ -148,7 +148,7 @@ SET sift.enable_agg = on;
 SET sift.agg_force = on;
 SET work_mem = '256kB';
 SET hash_mem_multiplier = 1;
-SET statement_timeout = '5ms';
+SET statement_timeout = '5ms'; -- # timeout-ok: intentional short statement_timeout to trigger mid-spill cancel
 SELECT count(*) FROM ($Q) q1 CROSS JOIN generate_series(1, 20) g;
 SQL
 check "statement_timeout cancel leaves 0 temp files (rc=$to_rc)" \

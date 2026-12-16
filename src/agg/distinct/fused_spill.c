@@ -262,7 +262,7 @@ fs_sort_run_add(const SiftFusedSpill *fs, FsSortRun *run, const uint8 *gkey, uin
 	{
 		const uint32 cap = run->cap * 2;
 
-		run->groups = repalloc(run->groups, cap * sizeof(FsSortGroup));
+		run->groups = repalloc_huge(run->groups, (Size) cap * sizeof(FsSortGroup));
 		run->cap = cap;
 	}
 	run->groups[run->n++] = (FsSortGroup) {

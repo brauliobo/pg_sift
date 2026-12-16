@@ -47,7 +47,7 @@ HOLDER=$!
 wait_for "[[ -e $D/held ]]" 30 || bail "holder did not start"
 
 # Run VACUUM while the reader holds AccessShareLock + snapshot (online shrink path).
-vac_err=$(sql p "SET lock_timeout = '50ms'" "VACUUM docs" 2>&1 >/dev/null)
+vac_err=$(sql p "SET lock_timeout = '50ms'" "VACUUM docs" 2>&1 >/dev/null) # timeout-ok: intentional short lock_timeout to verify non-blocking VACUUM
 vac_rc=$?
 check "online shrink during active reader succeeds without ERROR 55000" test "$vac_rc" -eq 0 -a -z "$(grep -E 'has no free block below|maintenance failed' <<<"$vac_err")"
 
@@ -59,7 +59,7 @@ wk=$(sql p "SELECT coalesce(max(failures), 0) FROM sift.workers")
 check "sift.workers reports zero failures ($wk)" test "$wk" = "0"
 
 # Run a second online VACUUM pass to exercise shrink_chain deferral when below-keep free runs are spent.
-vac2_err=$(sql p "SET lock_timeout = '50ms'" "VACUUM docs" 2>&1 >/dev/null)
+vac2_err=$(sql p "SET lock_timeout = '50ms'" "VACUUM docs" 2>&1 >/dev/null) # timeout-ok: intentional short lock_timeout to verify non-blocking VACUUM
 vac2_rc=$?
 check "second online shrink pass defers cleanly without ERROR 55000" test "$vac2_rc" -eq 0 -a -z "$(grep -E 'has no free block below|maintenance failed' <<<"$vac2_err")"
 

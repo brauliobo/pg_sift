@@ -814,8 +814,10 @@ sift_preagg_soa_gran_unpack_projected(const SiftPreaggCubeDesc *cd,
 	keep = palloc0_array(bool, nblocks);
 	{
 		uint64		kept_bytes = 0;
+#ifdef SIFT_TESTING
 		uint32		kept_blocks = 0,
 					pruned_blocks = 0;
+#endif
 
 		for (uint32 b = 0; b < nblocks; b++)
 		{
@@ -824,10 +826,14 @@ sift_preagg_soa_gran_unpack_projected(const SiftPreaggCubeDesc *cd,
 				keep[b] = true;
 				kept_cells += metas[b].ncells;
 				kept_bytes += metas[b].block_len;
+#ifdef SIFT_TESTING
 				kept_blocks++;
+#endif
 			}
+#ifdef SIFT_TESTING
 			else
 				pruned_blocks++;
+#endif
 		}
 		if (kept_cells > 0 && spec != NULL && spec->max_stored_work > 0.0 && kept_cells >= 64)
 		{
