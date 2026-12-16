@@ -448,7 +448,8 @@ sift_part_write(Relation rel, const SiftPartIn *input)
 	hdr_ver = sift_part_write_version(rel, fmt21_flags);
 	if (sift_dyn_part_build_sec(rel, in, secs, &nsec, hdr_ver))
 		fmt21_flags |= SIFT_PART_F21_DYN_JSONB;
-	sift_preagg_cell_counts_build_sec(hdr_ver, secs, &nsec);
+	if (!fits_header_page(secs, nsec))
+		sift_preagg_cell_counts_build_sec(hdr_ver, secs, &nsec);
 	compressed = sift_part_prepare_sections(rel, secs, nsec, hdr_ver, &fmt21_flags, &req_compat);
 	inline_stream = fits_header_page(secs, nsec);
 	if (!inline_stream)

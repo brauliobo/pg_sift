@@ -710,7 +710,7 @@ check_storage(void *arg)
 			continue;
 		if (!sift_u64set_add(&seen_gens, r->link.derived_gen))
 		{
-			if (!sift_derived_is_synthetic_gen(r->link.src_gen))
+			if (!sift_derived_is_synthetic_gen(r->link.src_gen) && !(r->link.flags & SIFT_DERIVED_RETAINED))
 				rows += r->part.nrows;
 			continue;
 		}
@@ -799,7 +799,7 @@ check_storage(void *arg)
 				 sift_part_section(part, SEC_SCOPE_COW_MM) == NULL)
 			SIFT_CORRUPT(index, "A derived scope part has no scope summary or chunk.");
 		(void) sift_part_blocks(part, &n);
-		if (!sift_derived_is_synthetic_gen(r->link.src_gen))
+		if (!sift_derived_is_synthetic_gen(r->link.src_gen) && !(r->link.flags & SIFT_DERIVED_RETAINED))
 			rows += r->part.nrows;
 		bytes += r->part.nbytes;
 		if (r->part.nbytes > 0)

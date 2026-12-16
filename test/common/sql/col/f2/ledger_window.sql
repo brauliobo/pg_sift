@@ -13,7 +13,7 @@ WITH (granularity = 'granule', refresh = 'manual') WHERE k >= 1000 AND k < 2000;
 \set q 'SELECT kind, sum(amount) FROM facts WHERE k >= 1000 AND k < 2000 GROUP BY kind'
 SELECT * FROM pg_temp.ledger_work() \g /dev/null
 SELECT pg_temp.derived_uses(pg_temp.derived_plan(:'q'), 'summary');
-SELECT pages BETWEEN 2 AND 6, records BETWEEN 1 AND 21 FROM pg_temp.ledger_work();
+SELECT pages BETWEEN 1 AND 6, records BETWEEN 1 AND 21 FROM pg_temp.ledger_work();
 SELECT pg_temp.derived_same(:'q');
 SELECT pg_temp.derived_clean('summary');
 DROP INDEX summary;
