@@ -460,6 +460,16 @@ sift_f2s_fuse_cfg(Relation index, const SiftF2Store *store, const FuseScope *fs,
 	}
 }
 
+static int
+flush_order_cmp(const void *a, const void *b, void *arg)
+{
+	const FuseBuilder *wb = arg;
+	uint32		ka = wb[*(const int *) a].pm.nkeys;
+	uint32		kb = wb[*(const int *) b].pm.nkeys;
+
+	return ka < kb ? -1 : ka > kb ? 1 : 0;
+}
+
 /* Lazily initializes one persistent SiftScopeBuild per scope for this participant */
 static void
 worker_builders_init(SiftF2ScopeFuse *fz, SiftF2Store *store)
@@ -468,13 +478,15 @@ worker_builders_init(SiftF2ScopeFuse *fz, SiftF2Store *store)
 
 	fz->bcx = sift_mem_allocset_create(fz->cx, "sift scope fused builders");
 	old = MemoryContextSwitchTo(fz->bcx);
-	fz->wb = palloc0(sizeof(FuseBuilder) * fz->h->nscopes);
+	fz->wb = palloc0((sizeof(FuseBuilder) + sizeof(int)) * fz->h->nscopes);
+	fz->flush_order = (int *) (fz->wb + fz->h->nscopes);
 	for (int s = 0; s < fz->h->nscopes; s++)
 	{
 		FuseScope  *fs = &fz->h->scope[s];
 		FuseBuilder *wb = &fz->wb[s];
 		SiftScopeBuildSpec spec = fs->spec;
 
+		fz->flush_order[s] = s;
 		wb->pm = sift_f2s_fuse_pm_view(fz->h, fs);
 		wb->maps = fs->maps;
 		wb->lists = fs->lists;
@@ -493,6 +505,7 @@ worker_builders_init(SiftF2ScopeFuse *fz, SiftF2Store *store)
 		sift_scope_build_ring_order(wb->b, &wb->ring_order);
 		sift_f2s_dims_seed(wb->b, &wb->dim_plan);
 	}
+	qsort_arg(fz->flush_order, fz->h->nscopes, sizeof(int), flush_order_cmp, fz->wb);
 	MemoryContextSwitchTo(old);
 }
 
@@ -550,6 +563,7 @@ builders_close(SiftF2ScopeFuse *fz, bool unwind)
 		return;
 	fz->bcx = NULL;
 	fz->wb = NULL;
+	fz->flush_order = NULL;
 	for (int s = 0; unwind && wb != NULL && s < fz->h->nscopes; s++)
 		sift_scope_build_abort(wb[s].b);
 	MemoryContextDelete(bcx);
@@ -560,8 +574,10 @@ sift_f2_scope_fuse_flush(SiftF2ScopeFuse *fz)
 {
 	if (fz->wb == NULL)
 		return;
-	for (int s = 0; s < fz->h->nscopes; s++)
+	/* Flush smaller-key scopes first so their temp spills close before larger scopes write fscope.* */
+	for (int i = 0; i < fz->h->nscopes; i++)
 	{
+		int			s = fz->flush_order[i];
 		FuseBuilder *wb = &fz->wb[s];
 		MemoryContext fcx;
 		MemoryContext old;

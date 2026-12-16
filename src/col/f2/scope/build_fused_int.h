@@ -93,6 +93,7 @@ struct SiftF2ScopeFuse
 	MemoryContext cx;			/* where local[] and bcx live: the build's */
 	MemoryContext bcx;			/* persistent per-participant SiftScopeBuild contexts until flush/end */
 	FuseBuilder *wb;			/* [nscopes]: persistent builders of this participant (NULL until first part) */
+	int		   *flush_order;	/* [nscopes]: scope indices sorted by ascending pm.nkeys */
 	Snapshot	snap;
 	ResourceOwner snap_owner;
 	int			who;			/* participant index: 0 leader, 1..nworkers workers */

@@ -128,10 +128,10 @@ SELECT g,
                'score', ((g + e) % 10 + 1)::float8
            )) FROM generate_series(1, 8) e)
        )
-FROM generate_series(1, 300) g;
+FROM generate_series(1, 2000) g;
 
 INSERT INTO w10_b3_facts VALUES (
-    1001, 1, DATE '2025-01-05',
+    10001, 1, DATE '2025-01-05',
     jsonb_build_object(
         'mapped', '1',
         'items',
@@ -144,7 +144,7 @@ INSERT INTO w10_b3_facts VALUES (
 );
 
 INSERT INTO w10_b3_facts VALUES (
-    1002, 2, DATE '2025-01-06',
+    10002, 2, DATE '2025-01-06',
     jsonb_build_object(
         'mapped', '1',
         'items',
@@ -500,7 +500,7 @@ SELECT g, (g % 6) + 1, DATE '2025-03-01' + (g % 30),
                'score', ((g + e) % 10 + 1)::float8
            )) FROM generate_series(1, 6) e)
        )
-FROM generate_series(1, 450) g;
+FROM generate_series(1, 1500) g;
 
 VACUUM (FREEZE, ANALYZE) w10_b3_manygrp;
 CREATE INDEX w10_b3_manygrp_sift ON w10_b3_manygrp USING sift_col (entity_id, bucket, id, doc)

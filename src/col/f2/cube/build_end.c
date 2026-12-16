@@ -884,6 +884,7 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 	}
 	sift_mem_delete_release(key_cx);
 	sift_scpool_close(&b->l1pool);
+	sift_buffile_close(&b->spills);
 	if (b->nodes != NULL) { pfree(b->nodes); b->nodes = NULL; }
 	pfree(b->keys);
 	b->keys = NULL;
@@ -938,7 +939,6 @@ sift_sbld_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output)
 		sift_error_rethrow(e);
 	}
 	PG_END_TRY();
-	sift_buffile_close(&b->spills);
 }
 
 void
