@@ -335,8 +335,12 @@ check "replaced journal: pre-maintain read detects replaced journal" \
 
 r1=$(run_maintain)
 diag "replaced/noop pass1: $r1"
-check "replaced journal + no changes: full_builds=0, 0 decoded rows, version unchanged" \
-	test "$(field 1 "$r1")" = "0" -a "$(field 3 "$r1")" = "0" -a "$(field 5 "$r1")" = "$(field 6 "$r1")"
+plan_after_rep=$(sql sck "SET sift.agg_force = on" \
+	"EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) SELECT d1, count(*), sum(m1) FROM facts WHERE member_id IN (SELECT member_id FROM live_pairs WHERE tenant_id = 3) GROUP BY d1")
+check "replaced journal + no changes: full_builds=0, 0 decoded, restamped to Current" \
+	test "$(field 1 "$r1")" = "0" -a "$(field 3 "$r1")" = "0" -a "$(field 5 "$r1")" != "$(field 6 "$r1")" \
+		-a "$(grep -c 'Scope Source: Stored summary' <<<"$plan_after_rep")" -ge 1 \
+		-a "$(grep -c 'Summary Coverage: Current' <<<"$plan_after_rep")" -ge 1
 
 r2=$(run_maintain)
 diag "replaced/noop pass2: $r2"
