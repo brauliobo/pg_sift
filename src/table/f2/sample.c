@@ -76,14 +76,14 @@ span_push(SampleSpanBuf *buf, BlockNumber lo, BlockNumber hi)
 static void
 sample_sparse_part(Relation rel, SiftF2Store *store, uint32 part_id, const SiftPartDesc *d, BlockNumber fallback_lo, BlockNumber fallback_hi, SampleSpanBuf *buf)
 {
-	SiftF2PartPin *pin = sift_f2_pin_open_uncached(rel, store, d, part_id);
+	SiftF2PartPin *pin = sift_f2_pin_hold(sift_f2_pin_open_uncached(rel, store, d, part_id));
 	const SiftTidIndexEntry *tidx = sift_f2_pin_tidx(rel, pin);
 	MemoryContext scratch = NULL;
 	uint64	   *tids = NULL;
 
 	if (tidx == NULL)
 	{
-		sift_f2_pin_release(pin);
+		sift_f2_pin_unhold(pin);
 		span_push(buf, fallback_lo, fallback_hi);
 		return;
 	}
@@ -141,7 +141,7 @@ sample_sparse_part(Relation rel, SiftF2Store *store, uint32 part_id, const SiftP
 		pfree(tids);
 	if (scratch != NULL)
 		MemoryContextDelete(scratch);
-	sift_f2_pin_release(pin);
+	sift_f2_pin_unhold(pin);
 }
 
 static void

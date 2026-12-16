@@ -22,6 +22,7 @@
 #include "agg/qual/qual.h"
 #include "col/am/preds.h"
 #include "col/like/simd.h"
+#include "core/steps.h"
 
 int
 sift_agg_qual_private_strategy(Oid opno, Oid opfamily)
@@ -121,36 +122,38 @@ strip_relabel_node(const Node *n)
 	return n;
 }
 
+static const Node *
+null_test_arg(const Node *n, NullTestType *testtype)
+{
+	const NullTest *nt;
+
+	if (n == NULL || !IsA(n, NullTest))
+		return NULL;
+	nt = (const NullTest *) n;
+	if (nt->argisrow)
+		return NULL;
+	if (testtype != NULL)
+		*testtype = nt->nulltesttype;
+	return strip_relabel_node((const Node *) nt->arg);
+}
+
 static bool
 const_null_test(const Node *n, bool *result)
 {
-	const NullTest *nt;
-	const Node *arg;
+	NullTestType testtype;
+	const Node *arg = null_test_arg(n, &testtype);
 
-	if (n == NULL || !IsA(n, NullTest))
-		return false;
-	nt = (const NullTest *) n;
-	if (nt->argisrow)
-		return false;
-	arg = strip_relabel_node((const Node *) nt->arg);
 	if (arg == NULL || !IsA(arg, Const))
 		return false;
-	*result = (nt->nulltesttype == IS_NULL) == ((const Const *) arg)->constisnull;
+	*result = (testtype == IS_NULL) == ((const Const *) arg)->constisnull;
 	return true;
 }
 
 static bool
 param_null_test(const Node *n)
 {
-	const NullTest *nt;
-	const Node *arg;
+	const Node *arg = null_test_arg(n, NULL);
 
-	if (n == NULL || !IsA(n, NullTest))
-		return false;
-	nt = (const NullTest *) n;
-	if (nt->argisrow)
-		return false;
-	arg = strip_relabel_node((const Node *) nt->arg);
 	return arg != NULL && IsA(arg, Param) && ((const Param *) arg)->paramkind == PARAM_EXTERN;
 }
 
@@ -173,6 +176,34 @@ index_key_att(Relation index, AttrNumber heap_att)
 		if (index->rd_index->indkey.values[a] == heap_att)
 			return (AttrNumber) (a + 1);
 	return 0;
+}
+
+static bool
+bq_index_var(Relation index, const Node *l, const Node *r, bool allow_param,
+			 const Var **var_out, AttrNumber *att_out, Oid *coltype_out)
+{
+	const Var  *v;
+	AttrNumber	att;
+
+	if (l == NULL || !IsA(l, Var) || !rhs_const_or_param(r, allow_param))
+		return false;
+	v = (const Var *) l;
+	if (v->varno != SIFT_AGG_BQ_RELID || v->varattno <= 0)
+		return false;
+	att = index_key_att(index, v->varattno);
+	if (att == 0)
+		return false;
+	*var_out = v;
+	*att_out = att;
+	*coltype_out = getBaseType(TupleDescAttr(RelationGetDescr(index), att - 1)->atttypid);
+	return true;
+}
+
+static List *
+make_index_args(const Var *v, AttrNumber att, const Node *r)
+{
+	return list_make2(makeVar(INDEX_VAR, att, getBaseType(v->vartype), v->vartypmod, v->varcollid, 0),
+					  copyObject((Node *) r));
 }
 
 static Expr *
@@ -207,15 +238,8 @@ promote_bq_to_indexqual(Relation index, Expr *other, bool allow_param)
 			l = r;
 			r = t;
 		}
-		if (l == NULL || !IsA(l, Var) || !rhs_const_or_param(r, allow_param))
+		if (!bq_index_var(index, l, r, allow_param, &v, &att, &coltype))
 			return NULL;
-		v = (const Var *) l;
-		if (v->varno != SIFT_AGG_BQ_RELID || v->varattno <= 0)
-			return NULL;
-		att = index_key_att(index, v->varattno);
-		if (att == 0)
-			return NULL;
-		coltype = getBaseType(TupleDescAttr(RelationGetDescr(index), att - 1)->atttypid);
 		strat = get_op_opfamily_strategy(opno, index->rd_opfamily[att - 1]);
 		if (strat < BTLessStrategyNumber || strat > BTGreaterStrategyNumber || coltype == NUMERICOID)
 			return NULL;
@@ -224,7 +248,7 @@ promote_bq_to_indexqual(Relation index, Expr *other, bool allow_param)
 		q = copyObject(op);
 		q->opno = opno;
 		q->opfuncid = get_opcode(opno);
-		q->args = list_make2(makeVar(INDEX_VAR, att, getBaseType(v->vartype), v->vartypmod, v->varcollid, 0), copyObject((Node *) r));
+		q->args = make_index_args(v, att, r);
 		return (Expr *) q;
 	}
 	if (IsA(other, ScalarArrayOpExpr))
@@ -242,15 +266,8 @@ promote_bq_to_indexqual(Relation index, Expr *other, bool allow_param)
 			return NULL;
 		l = strip_relabel_node((const Node *) linitial(sa->args));
 		r = strip_relabel_node((const Node *) lsecond(sa->args));
-		if (l == NULL || !IsA(l, Var) || !rhs_const_or_param(r, allow_param))
+		if (!bq_index_var(index, l, r, allow_param, &v, &att, &coltype))
 			return NULL;
-		v = (const Var *) l;
-		if (v->varno != SIFT_AGG_BQ_RELID || v->varattno <= 0)
-			return NULL;
-		att = index_key_att(index, v->varattno);
-		if (att == 0)
-			return NULL;
-		coltype = getBaseType(TupleDescAttr(RelationGetDescr(index), att - 1)->atttypid);
 		elemtype = getBaseType(get_element_type(getBaseType(exprType(r))));
 		if (!OidIsValid(elemtype) || sift_agg_class(coltype) == SAGG_C_F64 || coltype == NUMERICOID || xtime_pair(coltype, elemtype))
 			return NULL;
@@ -259,8 +276,38 @@ promote_bq_to_indexqual(Relation index, Expr *other, bool allow_param)
 		if (sift_agg_class(coltype) == SAGG_C_TEXT && !sift_text_bytes_equal(sa->inputcollid))
 			return NULL;
 		q = copyObject(sa);
-		q->args = list_make2(makeVar(INDEX_VAR, att, getBaseType(v->vartype), v->vartypmod, v->varcollid, 0), copyObject((Node *) r));
+		q->args = make_index_args(v, att, r);
 		return (Expr *) q;
+	}
+	return NULL;
+}
+
+static Expr *
+optional_or_other(const Expr *clause, bool param_mode, bool *guard_out)
+{
+	const List *args;
+	const Node *a,
+			   *b;
+
+	if (!IsA(clause, BoolExpr) || ((const BoolExpr *) clause)->boolop != OR_EXPR ||
+		list_length(((const BoolExpr *) clause)->args) != 2)
+		return NULL;
+	args = ((const BoolExpr *) clause)->args;
+	a = (const Node *) linitial(args);
+	b = (const Node *) lsecond(args);
+	if (param_mode)
+	{
+		if (param_null_test(a))
+			return (Expr *) b;
+		if (param_null_test(b))
+			return (Expr *) a;
+	}
+	else
+	{
+		if (const_null_test(a, guard_out))
+			return (Expr *) b;
+		if (const_null_test(b, guard_out))
+			return (Expr *) a;
 	}
 	return NULL;
 }
@@ -275,30 +322,23 @@ sift_agg_qual_plan_optional(const SiftAggSpec *spec, Relation index, List **inde
 
 	if (index == NULL || spec->vqual == NIL || spec->vqual_prune_n <= 0)
 		return false;
+	SIFT_LINEAR_WALK(vqual_w, list_length(spec->vqual));
 	foreach_ptr(Expr, clause, spec->vqual)
 	{
 		const int	idx = foreach_current_index(clause);
+		Expr	   *other = idx < spec->vqual_prune_n ? optional_or_other(clause, true, NULL) : NULL;
 
-		if (idx < spec->vqual_prune_n && IsA(clause, BoolExpr) && ((const BoolExpr *) clause)->boolop == OR_EXPR &&
-			list_length(((const BoolExpr *) clause)->args) == 2)
+		SIFT_WALK_STEP(vqual_w);
+
+		if (other != NULL)
 		{
-			const List *args = ((const BoolExpr *) clause)->args;
-			Expr	   *other = NULL;
+			Expr	   *iq = promote_bq_to_indexqual(index, other, true);
 
-			if (param_null_test((const Node *) linitial(args)))
-				other = (Expr *) lsecond(args);
-			else if (param_null_test((const Node *) lsecond(args)))
-				other = (Expr *) linitial(args);
-			if (other != NULL)
+			if (iq != NULL)
 			{
-				Expr	   *iq = promote_bq_to_indexqual(index, other, true);
-
-				if (iq != NULL)
-				{
-					extra_iq = lappend(extra_iq, iq);
-					changed = true;
-					continue;
-				}
+				extra_iq = lappend(extra_iq, iq);
+				changed = true;
+				continue;
 			}
 		}
 		out_vqual = lappend(out_vqual, clause);
@@ -322,52 +362,45 @@ sift_agg_qual_specialize_optional(SiftAggSpec *spec, Relation index, bool allow_
 
 	if (spec->vqual == NIL || spec->vqual_prune_n <= 0)
 		return false;
+	SIFT_LINEAR_WALK(vqual_w, list_length(spec->vqual));
 	foreach_ptr(Expr, clause, spec->vqual)
 	{
 		const int	idx = foreach_current_index(clause);
+		bool		guard = false;
+		Expr	   *other = idx < spec->vqual_prune_n ? optional_or_other(clause, false, &guard) : NULL;
 
-		if (idx < spec->vqual_prune_n && IsA(clause, BoolExpr) && ((const BoolExpr *) clause)->boolop == OR_EXPR &&
-			list_length(((const BoolExpr *) clause)->args) == 2)
+		SIFT_WALK_STEP(vqual_w);
+
+		if (other != NULL)
 		{
-			const List *args = ((const BoolExpr *) clause)->args;
-			bool		guard = false;
-			Expr	   *other = NULL;
-
-			if (const_null_test((const Node *) linitial(args), &guard))
-				other = (Expr *) lsecond(args);
-			else if (const_null_test((const Node *) lsecond(args), &guard))
-				other = (Expr *) linitial(args);
-			if (other != NULL)
+			changed = true;
+			if (guard)
+				continue;
 			{
-				changed = true;
-				if (guard)
-					continue;
+				Expr	   *iq = promote_bq_to_indexqual(index, other, false);
+
+				if (iq != NULL)
 				{
-					Expr	   *iq = promote_bq_to_indexqual(index, other, false);
-
-					if (iq != NULL)
+					if (spec->ext != NULL && spec->ext->unnest)
 					{
-						if (spec->ext != NULL && spec->ext->unnest)
-						{
-							SiftClause	cl;
+						SiftClause	cl;
 
-							if (allow_ext_where && sift_agg_clause_make(CurrentMemoryContext, list_make1(iq), spec, &cl, NULL))
-							{
-								spec->ext->where = lappend(list_copy(spec->ext->where), iq);
-								continue;
-							}
-						}
-						else
+						if (allow_ext_where && sift_agg_clause_make(CurrentMemoryContext, list_make1(iq), spec, &cl, NULL))
 						{
-							spec->indexqual = lappend(list_copy(spec->indexqual), iq);
+							spec->ext->where = lappend(list_copy(spec->ext->where), iq);
 							continue;
 						}
 					}
+					else
+					{
+						spec->indexqual = lappend(list_copy(spec->indexqual), iq);
+						continue;
+					}
 				}
-				out_vqual = lappend(out_vqual, other);
-				new_prune_n++;
-				continue;
 			}
+			out_vqual = lappend(out_vqual, other);
+			new_prune_n++;
+			continue;
 		}
 		out_vqual = lappend(out_vqual, clause);
 		if (idx < spec->vqual_prune_n)

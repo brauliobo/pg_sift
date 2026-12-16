@@ -188,22 +188,33 @@ same_pred(const SiftColSchema *sch, const SiftColPred *a, const SiftColPred *b)
 	return true;
 }
 
+typedef bool (*SameItemFn) (const SiftColSchema *sch, const void *a, const void *b);
+
+static bool
+item_in_arm(const SiftColSchema *sch, const void *item, const void *arm, int narm, size_t stride, SameItemFn same)
+{
+	const char *a = arm;
+
+	for (int j = 0; j < narm; j++)
+		if (same(sch, item, a + (size_t) j * stride))
+			return true;
+	return false;
+}
+
+static bool
+same_pred_item(const SiftColSchema *sch, const void *a, const void *b)
+{
+	return same_pred(sch, a, b);
+}
+
 static void
 intersect_preds(const SiftColSchema *sch, SharedSpec *sh, const SiftF2PullSpec *arm)
 {
 	int			n = 0;
 
-	if (sh->ps.npred == 0)
-		return;
 	for (int i = 0; i < sh->ps.npred; i++)
-	{
-		bool		found = false;
-
-		for (int j = 0; j < arm->npred && !found; j++)
-			found = same_pred(sch, &sh->ps.pred[i], &arm->pred[j]);
-		if (found)
+		if (item_in_arm(sch, &sh->ps.pred[i], arm->pred, arm->npred, sizeof(*arm->pred), same_pred_item))
 			sh->preds[n++] = sh->preds[i];
-	}
 	sh->ps.npred = n;
 }
 
@@ -226,22 +237,20 @@ same_prune(const SiftColSchema *sch, const SiftColPrune *a, const SiftColPrune *
 	return true;
 }
 
+static bool
+same_prune_item(const SiftColSchema *sch, const void *a, const void *b)
+{
+	return same_prune(sch, a, b);
+}
+
 static void
 intersect_zones(const SiftColSchema *sch, SharedSpec *sh, const SiftF2PullSpec *arm)
 {
 	int			n = 0;
 
-	if (sh->ps.nzones == 0)
-		return;
 	for (int i = 0; i < sh->ps.nzones; i++)
-	{
-		bool		found = false;
-
-		for (int j = 0; j < arm->nzones && !found; j++)
-			found = same_prune(sch, &sh->ps.zones[i], &arm->zones[j]);
-		if (found)
+		if (item_in_arm(sch, &sh->ps.zones[i], arm->zones, arm->nzones, sizeof(*arm->zones), same_prune_item))
 			sh->zones[n++] = sh->zones[i];
-	}
 	sh->ps.nzones = n;
 }
 

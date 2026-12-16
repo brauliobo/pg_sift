@@ -217,23 +217,24 @@ sift_agg_preagg_bind_agg_filter(const SiftAggPreagg *pa, const SiftF2GranOffer *
 	return false;
 }
 
-static bool
-pred_zone_leaf(const SiftAggSpec *spec, const int *first, const SiftColSchema *schema,
-			   const SiftPred *pred, int *fleaf_out)
+bool
+sift_agg_filter_pred_zone_leaf(const SiftAggSpec *spec, const int *first,
+							   const SiftColDef *defs, int ndefs,
+							   const SiftPred *pred, int *leaf_out)
 {
 	const SiftAggCol *fc;
 	const SiftColDef *d;
-	int			fleaf;
+	int			leaf;
 
 	if (pred->vec < 0 || pred->vec >= spec->nfcols)
 		return false;
 	fc = &spec->fcol[pred->vec];
 	if (fc->src != SAGG_SRC_ATTR || fc->jleaf != 0 || fc->derive != 0 || fc->attno <= 0)
 		return false;
-	fleaf = first[fc->attno];
-	if (fleaf < 0 || fleaf >= schema->ncols)
+	leaf = first[fc->attno];
+	if (leaf < 0 || (ndefs >= 0 && leaf >= ndefs))
 		return false;
-	d = &schema->cols[fleaf];
+	d = &defs[leaf];
 	if (d->parent >= 0 || d->lane != 0 || sift_col_def_is_wide(d) ||
 		(d->flags & SIFT_COLD_LOSSY) || (d->path != NULL && d->path[0] != '\0'))
 		return false;
@@ -241,7 +242,7 @@ pred_zone_leaf(const SiftAggSpec *spec, const int *first, const SiftColSchema *s
 	{
 		case SPO_IS_NULL:
 		case SPO_NOT_NULL:
-			*fleaf_out = fleaf;
+			*leaf_out = leaf;
 			return true;
 		case SPO_EQ:
 		case SPO_NE:
@@ -252,13 +253,13 @@ pred_zone_leaf(const SiftAggSpec *spec, const int *first, const SiftColSchema *s
 		case SPO_IN:
 			if (pred->kind == SPK_INT && d->store == SIFT_COLS_INT)
 			{
-				*fleaf_out = fleaf;
+				*leaf_out = leaf;
 				return true;
 			}
 			if (pred->kind == SPK_F64 && (d->store == SIFT_COLS_F4 || d->store == SIFT_COLS_F8) &&
 				(pred->op == SPO_IN || !isnan(pred->f)))
 			{
-				*fleaf_out = fleaf;
+				*leaf_out = leaf;
 				return true;
 			}
 			return false;
@@ -268,64 +269,17 @@ pred_zone_leaf(const SiftAggSpec *spec, const int *first, const SiftColSchema *s
 }
 
 bool
-sift_agg_preagg_clause_zone_provable(const SiftPreaggFcols *f, const int *first,
-									 const SiftColSchema *schema, int fclause)
+sift_agg_filter_pred_zone_match(const SiftColDef *def, int leaf, const SiftPred *pred,
+								const SiftZone *z, uint32 nrows, bool want_all)
 {
-	const SiftClause *cl;
-	int			fleaf;
-
-	if (f == NULL || fclause < 1 || fclause > f->spec->nfilters || !f->clause_ok[fclause - 1])
-		return false;
-	cl = &f->clause[fclause - 1];
-	for (int p = 0; p < cl->npred; p++)
-		if (cl->pred[p].group == 0 && pred_zone_leaf(f->spec, first, schema, &cl->pred[p], &fleaf))
-			return true;
-	for (int p = 0; p < cl->npred; p++)
-	{
-		const int	grp = cl->pred[p].group;
-		bool		all_ok = true;
-
-		if (grp == 0)
-			continue;
-		for (int q = 0; q < cl->npred; q++)
-			if (cl->pred[q].group == grp && !pred_zone_leaf(f->spec, first, schema, &cl->pred[q], &fleaf))
-			{
-				all_ok = false;
-				break;
-			}
-		if (all_ok)
-			return true;
-	}
-	return false;
-}
-
-static bool
-pred_zone_empty(const SiftAggSpec *spec, const int *first, const SiftColSchema *schema,
-				Relation rel, const SiftPart *part, const SiftSecDirEntry *zs, const int16 *phys,
-				const SiftColDeltaGranMap *patch, const int16 *patch_attno,
-				uint32 g, uint32 nrows, const SiftPred *pred)
-{
-	int			fleaf;
-	int			phys_leaf;
-	SiftZone	z;
 	SiftColPred cp = {0};
 	SiftColValue val = {0};
 	SiftColValue in_buf[64];
 	SiftColValue *in_vals = NULL;
+	ZoneVerdict want = want_all ? Z_ALL : Z_NONE;
 	ZoneVerdict v;
 
-	if (!pred_zone_leaf(spec, first, schema, pred, &fleaf))
-		return false;
-	if (patch != NULL &&
-		(patch_attno == NULL || (patch->attnum_bloom & sift_cd_att_bit(patch_attno[fleaf])) != 0))
-		return false;
-	phys_leaf = phys != NULL ? phys[fleaf] : fleaf;
-	if (phys_leaf < 0 || (uint32) phys_leaf >= part->hdr.ncols)
-		return false;
-	sift_part_read_section_bytes(rel, part, zs,
-								 ((uint64) phys_leaf * part->hdr.ngranules + g) * sizeof(SiftZone),
-								 sizeof(SiftZone), &z);
-	cp.col = fleaf;
+	cp.col = leaf;
 	switch (pred->op)
 	{
 		case SPO_EQ:
@@ -355,7 +309,7 @@ pred_zone_empty(const SiftAggSpec *spec, const int *first, const SiftColSchema *
 		case SPO_IN:
 			cp.op = SIFT_COLOP_IN;
 			if (pred->empty_array || pred->set.empty || pred->set.n == 0)
-				return true;
+				return !want_all;
 			if (pred->set.has_nan)
 				return false;
 			in_vals = pred->set.n <= lengthof(in_buf) ? in_buf : palloc_array(SiftColValue, pred->set.n);
@@ -369,10 +323,10 @@ pred_zone_empty(const SiftAggSpec *spec, const int *first, const SiftColSchema *
 			}
 			cp.nvals = (int) pred->set.n;
 			cp.vals = in_vals;
-			v = sift_f2_zone_verdict(&schema->cols[fleaf], &cp, &z, nrows, false, NULL);
+			v = sift_f2_zone_verdict(def, &cp, z, nrows, false, NULL);
 			if (in_vals != in_buf)
 				pfree(in_vals);
-			return v == Z_NONE;
+			return v == want;
 		default:
 			return false;
 	}
@@ -385,7 +339,65 @@ pred_zone_empty(const SiftAggSpec *spec, const int *first, const SiftColSchema *
 		cp.nvals = 1;
 		cp.vals = &val;
 	}
-	return sift_f2_zone_verdict(&schema->cols[fleaf], &cp, &z, nrows, false, NULL) == Z_NONE;
+	return sift_f2_zone_verdict(def, &cp, z, nrows, false, NULL) == want;
+}
+
+bool
+sift_agg_preagg_clause_zone_provable(const SiftPreaggFcols *f, const int *first,
+									 const SiftColSchema *schema, int fclause)
+{
+	const SiftClause *cl;
+	int			fleaf;
+
+	if (f == NULL || fclause < 1 || fclause > f->spec->nfilters || !f->clause_ok[fclause - 1])
+		return false;
+	cl = &f->clause[fclause - 1];
+	for (int p = 0; p < cl->npred; p++)
+		if (cl->pred[p].group == 0 &&
+			sift_agg_filter_pred_zone_leaf(f->spec, first, schema->cols, schema->ncols, &cl->pred[p], &fleaf))
+			return true;
+	for (int p = 0; p < cl->npred; p++)
+	{
+		const int	grp = cl->pred[p].group;
+		bool		all_ok = true;
+
+		if (grp == 0)
+			continue;
+		for (int q = 0; q < cl->npred; q++)
+			if (cl->pred[q].group == grp &&
+				!sift_agg_filter_pred_zone_leaf(f->spec, first, schema->cols, schema->ncols, &cl->pred[q], &fleaf))
+			{
+				all_ok = false;
+				break;
+			}
+		if (all_ok)
+			return true;
+	}
+	return false;
+}
+
+static bool
+pred_zone_empty(const SiftAggSpec *spec, const int *first, const SiftColSchema *schema,
+				Relation rel, const SiftPart *part, const SiftSecDirEntry *zs, const int16 *phys,
+				const SiftColDeltaGranMap *patch, const int16 *patch_attno,
+				uint32 g, uint32 nrows, const SiftPred *pred)
+{
+	int			fleaf;
+	int			phys_leaf;
+	SiftZone	z;
+
+	if (!sift_agg_filter_pred_zone_leaf(spec, first, schema->cols, schema->ncols, pred, &fleaf))
+		return false;
+	if (patch != NULL &&
+		(patch_attno == NULL || (patch->attnum_bloom & sift_cd_att_bit(patch_attno[fleaf])) != 0))
+		return false;
+	phys_leaf = phys != NULL ? phys[fleaf] : fleaf;
+	if (phys_leaf < 0 || (uint32) phys_leaf >= part->hdr.ncols)
+		return false;
+	sift_part_read_section_bytes(rel, part, zs,
+								 ((uint64) phys_leaf * part->hdr.ngranules + g) * sizeof(SiftZone),
+								 sizeof(SiftZone), &z);
+	return sift_agg_filter_pred_zone_match(&schema->cols[fleaf], fleaf, pred, &z, nrows, false);
 }
 
 static bool

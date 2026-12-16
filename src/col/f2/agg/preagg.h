@@ -135,4 +135,13 @@ extern bool sift_agg_preagg_map_injective(const SiftAggSpec *spec, struct SiftUn
 										  const struct SiftAggPipe *pipe, const SiftGranuleDict *dict, MemoryContext pcx,
 										  uint64 *keep);
 
+/* preagg_filter.c: shared zone-proof helpers for FILTER predicates */
+struct SiftPred;
+extern bool sift_agg_filter_pred_zone_leaf(const SiftAggSpec *spec, const int *first,
+										   const SiftColDef *defs, int ndefs,
+										   const struct SiftPred *pred, int *leaf_out);
+extern bool sift_agg_filter_pred_zone_match(const SiftColDef *def, int leaf,
+											const struct SiftPred *pred,
+											const SiftZone *z, uint32 nrows, bool want_all);
+
 #endif							/* SIFT_COL_F2_AGG_PREAGG_H */

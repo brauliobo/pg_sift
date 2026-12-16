@@ -17,12 +17,6 @@
 #define SIFT_INTERSECT_MAX_BYTES	(4 * 1024 * 1024)
 #define SIFT_INTERSECT_MAX_KEEP		(256 * 1024)
 
-typedef struct IntersectPushKey
-{
-	const SiftStarDim *dim;
-	int			k;
-} IntersectPushKey;
-
 typedef struct SubsetFilter
 {
 	int			dim_idx;
@@ -318,43 +312,23 @@ collect_subsets(const IntersectCtx *in, int d, SubsetFilter *subs)
 	return nsubs;
 }
 
-static int
-col_key_cmp(const void *a, const void *b, void *arg)
+typedef struct HashSlotCtx
 {
-	const IntersectPushKey *key = arg;
-	const SiftStarDim *d = key->dim;
-	const int	k = key->k;
-	const uint32 i = *(const uint32 *) a,
-				j = *(const uint32 *) b;
-
-	if (d->shape.kcls[k] != SSC_STR)
-		return sift_i64_cmp(d->col[k][i], d->col[k][j]);
-	{
-		const uint32 ni = d->len[k][i],
-					nj = d->len[k][j];
-
-		return ni != nj ? (ni < nj ? -1 : 1) : ni == 0 ? 0 : memcmp(d->arena + d->col[k][i], d->arena + d->col[k][j], ni);
-	}
-}
-
-static uint64
-col_val_hash(const SiftStarDim *d, int k, uint32 i)
-{
-	if (d->shape.kcls[k] == SSC_STR)
-		return sift_star_hash_bytes64(d->arena + d->col[k][i], d->len[k][i]);
-	return sift_star_mix64(d->col[k][i]);
-}
+	const IntersectCtx *in;
+	const SiftStarDim *d;
+	const uint64 *keep;
+	const SubsetFilter *subs;
+	int			nsubs;
+} HashSlotCtx;
 
 static bool
-col_val_eq(const SiftStarDim *d, int k, uint32 a, uint32 b)
+hash_slot_keep(uint32 slot, uint32 row, void *ctx)
 {
-	if (d->shape.kcls[k] == SSC_STR)
-	{
-		const uint32 la = d->len[k][a];
+	const HashSlotCtx *hc = ctx;
 
-		return la == d->len[k][b] && (la == 0 || memcmp(d->arena + d->col[k][a], d->arena + d->col[k][b], la) == 0);
-	}
-	return d->col[k][a] == d->col[k][b];
+	if (hc->keep != NULL)
+		return ((hc->keep[slot >> 6] >> (slot & 63)) & 1) != 0;
+	return probe_all_subsets(hc->in, hc->d, row, hc->subs, hc->nsubs);
 }
 
 /* Project surviving hash-table slots of d onto column k (using keep bitmap if non-NULL, else probing subs on the fly). */
@@ -363,17 +337,7 @@ project_hash_col(const IntersectCtx *in, const SiftStarDim *d, int k,
 				 const uint64 *keep, const SubsetFilter *subs, int nsubs, bool is_empty)
 {
 	const SiftStarShape *sh = &d->shape;
-	const bool	is_int = sh->kcls[k] == SSC_INT;
-	const uint32 exact_max = sift_star_exact_max(sh->budget);
-	IntersectPushKey key = {d, k};
-	SiftStarPush push = {.kind = is_int ? SSP_RANGE : SSP_NONE,.lo = PG_INT64_MAX,.hi = PG_INT64_MIN};
-	uint32		ht_cap = 256,
-				rows_cap = Min(exact_max, (uint32) 128),
-				n = 0;
-	uint32	   *ht,
-			   *rows;
-	bool		overflow = false,
-				any = false;
+	HashSlotCtx hc = {.in = in,.d = d,.keep = keep,.subs = subs,.nsubs = nsubs};
 
 	if (is_empty)
 		return (SiftStarPush) {.kind = SSP_EXACT,.empty = true};
@@ -381,90 +345,7 @@ project_hash_col(const IntersectCtx *in, const SiftStarDim *d, int k,
 		return (SiftStarPush) {.kind = SSP_NONE};
 	if (sh->kcls[k] == SSC_F64)
 		return (SiftStarPush) {.kind = SSP_NONE};
-	/* check-memory: allow bounded by sift_star_exact_max(sh->budget) <= 65536 */
-	ht = palloc0((Size) ht_cap * sizeof(uint32));
-	rows = palloc((Size) Max(rows_cap, 1) * sizeof(uint32));
-	for (uint32 slot = 0; slot < d->ht_cap; slot++)
-	{
-		uint32		i,
-					at;
-
-		if (d->head[slot] == 0)
-			continue;
-		if (keep != NULL)
-		{
-			if (((keep[slot >> 6] >> (slot & 63)) & 1) == 0)
-				continue;
-		}
-		else if (!probe_all_subsets(in, d, d->head[slot] - 1, subs, nsubs))
-			continue;
-		i = d->head[slot] - 1;
-		any = true;
-		if (is_int)
-		{
-			push.lo = Min(push.lo, (int64) d->col[k][i]);
-			push.hi = Max(push.hi, (int64) d->col[k][i]);
-		}
-		if (overflow)
-			continue;
-		at = (uint32) col_val_hash(d, k, i) & (ht_cap - 1);
-		while (ht[at] != 0 && !col_val_eq(d, k, ht[at] - 1, i))
-			at = (at + 1) & (ht_cap - 1);
-		if (ht[at] != 0)
-			continue;
-		if (n >= exact_max)
-		{
-			overflow = true;
-			if (!is_int)
-				break;
-			continue;
-		}
-		if (n * 10 >= ht_cap * 7)
-		{
-			const uint32 ncap = ht_cap * 2;
-			/* check-memory: allow bounded by exact_max <= 65536 */
-			uint32	   *nht = palloc0((Size) ncap * sizeof(uint32));
-
-			for (uint32 j = 0; j < n; j++)
-			{
-				uint32		nat = (uint32) col_val_hash(d, k, rows[j]) & (ncap - 1);
-
-				while (nht[nat] != 0)
-					nat = (nat + 1) & (ncap - 1);
-				nht[nat] = rows[j] + 1;
-			}
-			pfree(ht);
-			ht = nht;
-			ht_cap = ncap;
-			at = (uint32) col_val_hash(d, k, i) & (ht_cap - 1);
-			while (ht[at] != 0)
-				at = (at + 1) & (ht_cap - 1);
-		}
-		ht[at] = i + 1;
-		if (n == rows_cap)
-		{
-			rows_cap = Min(exact_max, rows_cap * 2);
-			/* check-memory: allow bounded by exact_max <= 65536 */
-			rows = repalloc(rows, (Size) rows_cap * sizeof(uint32));
-		}
-		rows[n++] = i;
-	}
-	pfree(ht);
-	if (!any)
-	{
-		pfree(rows);
-		return (SiftStarPush) {.kind = SSP_EXACT,.empty = true};
-	}
-	if (overflow)
-	{
-		pfree(rows);
-		return push;
-	}
-	qsort_arg(rows, n, sizeof(uint32), col_key_cmp, &key);
-	push.kind = SSP_EXACT;
-	push.rows = rows;
-	push.nkeys = n;
-	return push;
+	return sift_star_push_hash_col(d, k, hash_slot_keep, &hc, true);
 }
 
 /* Build surviving-slot bitset for hash dim d against subs and any >=2-key partial overlaps; sets *any_out and *used_out. */

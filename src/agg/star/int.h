@@ -63,7 +63,12 @@ sift_star_is_left(const SiftStarShape *sh)
 	return !sh->on && sift_star_keeps_fact(sh->mode);
 }
 
+typedef bool (*SiftStarSlotPred) (uint32 slot, uint32 row, void *ctx);
+
 extern uint64 sift_star_row_hash(const SiftStarDim *d, uint32 i);
 extern uint64 sift_star_dict_hash(const SiftGranuleDict *gd, uint32 code);
+extern SiftStarPush sift_star_push_hash_col(const SiftStarDim *d, int k,
+											SiftStarSlotPred pred, void *pred_ctx,
+											bool track_empty);
 
 #endif							/* SIFT_AGG_STAR_INT_H */

@@ -136,27 +136,32 @@ col_eq(const SiftStarDim *d, int k, uint32 a, uint32 b)
 	return d->col[k][a] == d->col[k][b];
 }
 
-static SiftStarPush
-push_of_column(const SiftStarDim *d, int k)
+SiftStarPush
+sift_star_push_hash_col(const SiftStarDim *d, int k, SiftStarSlotPred pred, void *pred_ctx, bool track_empty)
 {
 	const bool	is_int = d->shape.kcls[k] == SSC_INT;
 	const uint32 exact_max = sift_star_exact_max(d->shape.budget);
 	PushKey		key = {d, k};
-	SiftStarPush push = {.kind = is_int ? SSP_RANGE : SSP_NONE, .lo = PG_INT64_MAX, .hi = PG_INT64_MIN};
+	SiftStarPush push = {.kind = is_int ? SSP_RANGE : SSP_NONE,.lo = PG_INT64_MAX,.hi = PG_INT64_MIN};
 	uint32		ht_cap = 256,
 				rows_cap = Min(exact_max, (uint32) 128),
 				n = 0;
 	/* check-memory: allow bounded by sift_star_exact_max(d->shape.budget) <= 65536 */
 	uint32	   *ht = palloc0((Size) ht_cap * sizeof(uint32));
 	uint32	   *rows = palloc((Size) Max(rows_cap, 1) * sizeof(uint32));
-	bool		overflow = false;
+	bool		overflow = false,
+				any = false;
 
 	for (uint32 slot = 0; slot < d->ht_cap; slot++)
 	{
+		uint32		i;
+
 		if (d->head[slot] == 0)
 			continue;
-		const uint32 i = d->head[slot] - 1;
-
+		i = d->head[slot] - 1;
+		if (pred != NULL && !pred(slot, i, pred_ctx))
+			continue;
+		any = true;
 		if (is_int)
 		{
 			push.lo = Min(push.lo, (int64) d->col[k][i]);
@@ -181,6 +186,7 @@ push_of_column(const SiftStarDim *d, int k)
 			if (n * 10 >= ht_cap * 7)
 			{
 				const uint32 ncap = ht_cap * 2;
+				/* check-memory: allow bounded by exact_max <= 65536 */
 				uint32	   *nht = palloc0((Size) ncap * sizeof(uint32));
 
 				for (uint32 j = 0; j < n; j++)
@@ -209,6 +215,11 @@ push_of_column(const SiftStarDim *d, int k)
 		}
 	}
 	pfree(ht);
+	if (track_empty && !any)
+	{
+		pfree(rows);
+		return (SiftStarPush) {.kind = SSP_EXACT,.empty = true};
+	}
 	if (overflow)
 	{
 		pfree(rows);
@@ -219,6 +230,12 @@ push_of_column(const SiftStarDim *d, int k)
 	push.rows = rows;
 	push.nkeys = n;
 	return push;
+}
+
+static SiftStarPush
+push_of_column(const SiftStarDim *d, int k)
+{
+	return sift_star_push_hash_col(d, k, NULL, NULL, false);
 }
 
 bool

@@ -254,9 +254,8 @@ agg/gpu/worker.c	allocate*2 loop*3	wire_unpack
 agg/gpu/worker.c	loop	caps_read ensure_worker shm_init sift_gpu_conn_resident submit_paged worker_exit worker_idle_release
 agg/gpu/worker.c	loop*2	worker_loop
 agg/group/cells.c	allocate	sift_agg_group_merge_dist
-agg/group/cells.c	loop	all_rows cells_update dist_cell_arms dist_nan
-agg/group/cells.c	loop*4	dist_batch_update
-agg/group/cells.c	loop*5	cells_into_set
+agg/group/cells.c	loop	all_rows cells_for_chunks cells_merge_agg cells_merge_chunk cells_update dist_cell_arms dist_chunk_cb dist_nan
+agg/group/cells.c	loop*2	dist_batch_update
 agg/group/cmp.c	allocate	regrow
 agg/group/cmp.c	loop	cmp_grow cmp_intern_reserve cmp_reserve ht_cap_for intern_slot
 agg/group/cmp.c	loop*2	intern_grow sstr_move
@@ -1069,7 +1068,6 @@ agg/star/flat.c	loop*2	each_array
 agg/star/int.h	loop	sift_star_hash_bytes64
 agg/star/intersect.c	allocate loop*3	build_overlap_ht
 agg/star/intersect.c	allocate loop*4	build_keep_bits
-agg/star/intersect.c	allocate*4 loop*5	project_hash_col
 agg/star/intersect.c	loop	collect_subsets init_ctx probe_all_subsets probe_overlap_ht tuple_hash tuples_equal
 agg/star/intersect.c	loop*2	find_dominated map_overlap map_subset probe_subset sift_star_intersect_pushes
 agg/star/intersect.c	loop*5	sift_star_intersect_empty
@@ -1102,7 +1100,7 @@ agg/star/probe.c	loop*2	probe_memo
 agg/star/probe.c	loop*3	probe_hashed
 agg/star/push.c	allocate loop	period_push
 agg/star/push.c	allocate*2 loop*3	sift_star_coalesce_ranges sift_star_keep_exact
-agg/star/push.c	allocate*4 loop*5	push_of_column
+agg/star/push.c	allocate*4 loop*5	sift_star_push_hash_col
 agg/star/radix.c	allocate	sift_star_radix_new
 agg/star/radix.c	allocate*2 loop*2	save_radix_pending
 agg/star/radix.c	loop	decode_cells encode_cells sift_star_radix_stream_nulls
@@ -3155,7 +3153,7 @@ col/f2/agg/preagg_elem.c	loop	classify_pred sift_agg_preagg_bind_nullflag_preds 
 col/f2/agg/preagg_elem.c	loop*2	sift_agg_preagg_pred_on_dim sift_agg_preagg_preds_unusable_in_part sift_agg_preagg_range_set_period
 col/f2/agg/preagg_elem.c	loop*3	range_rows_distinct_ok
 col/f2/agg/preagg_elem.c	loop*6	sift_agg_preagg_dist_cells_ok
-col/f2/agg/preagg_filter.c	allocate loop	pred_zone_empty
+col/f2/agg/preagg_filter.c	allocate loop	sift_agg_filter_pred_zone_match
 col/f2/agg/preagg_filter.c	allocate*7 loop*2	sift_agg_preagg_fcols_begin
 col/f2/agg/preagg_filter.c	loop	all_rows bind_one_fcol sift_agg_preagg_cells_to sift_agg_preagg_dist_to sift_agg_preagg_fcols_cubeable sift_agg_preagg_fcols_gather_star sift_agg_preagg_fcols_put sift_agg_preagg_fcols_reset sift_agg_preagg_residual_empty
 col/f2/agg/preagg_filter.c	loop*2	sift_agg_preagg_fcols_bind_clause
@@ -3264,7 +3262,6 @@ col/f2/agg/scan_fill.c	loop*2	any_null derived_raising gate_raises gate_rows joi
 col/f2/agg/scan_fill.c	loop*3	groups_raising sift_f2_agg_pipe_raises text_views
 col/f2/agg/scan_fill.c	loop*4	promote_vec_stage
 col/f2/agg/scan_fill.c	loop*8	sift_f2_agg_fold_prepare
-col/f2/agg/scan_filter.c	allocate loop	pred_zone_all_true
 col/f2/agg/scan_filter.c	allocate loop*12	sift_f2_agg_filter_proof_setup
 col/f2/agg/scan_filter.c	loop	sift_f2_agg_batch_prove_filters
 col/f2/agg/scan_filter.c	loop*2	clause_zone_all_true
@@ -3432,8 +3429,8 @@ col/f2/agg/unnest/arms.c	allocate*2 loop*2	union_group
 col/f2/agg/unnest/arms.c	allocate*6 loop*3	union_arm
 col/f2/agg/unnest/arms.c	allocate*8 callback loop*8	sift_agg_unnest_run_arms
 col/f2/agg/unnest/arms.c	callback loop	arms_try_granule
-col/f2/agg/unnest/arms.c	loop	arm_gen_in_list arm_gset_has run_own_pull same_pred union_child
-col/f2/agg/unnest/arms.c	loop*2	intersect_preds intersect_zones same_prune
+col/f2/agg/unnest/arms.c	loop	arm_gen_in_list arm_gset_has intersect_preds intersect_zones item_in_arm run_own_pull same_pred union_child
+col/f2/agg/unnest/arms.c	loop*2	same_prune
 col/f2/agg/unnest/arms.c	loop*3	groups_fit
 col/f2/agg/unnest/arms.c	loop*4	arm_batch
 col/f2/agg/unnest/cols.c	loop	presence_col present_leaf sift_f2_unnest_col_index

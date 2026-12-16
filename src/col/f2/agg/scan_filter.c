@@ -18,130 +18,17 @@
 #include "col/f2/f2.h"
 
 static bool
-pred_zone_leaf(const AggScan *s, const SiftPred *pred, int *leaf_out)
-{
-	const SiftAggSpec *spec = s->spec;
-	const SiftAggCol *fc;
-	const SiftColDef *d;
-	int			leaf;
-
-	if (pred->vec < 0 || pred->vec >= spec->nfcols)
-		return false;
-	fc = &spec->fcol[pred->vec];
-	if (fc->src != SAGG_SRC_ATTR || fc->jleaf != 0 || fc->derive != 0 || fc->attno <= 0)
-		return false;
-	leaf = s->first[fc->attno];
-	if (leaf < 0)
-		return false;
-	d = &s->defs[leaf];
-	if (d->parent >= 0 || d->lane != 0 || sift_col_def_is_wide(d) ||
-		(d->flags & SIFT_COLD_LOSSY) || (d->path != NULL && d->path[0] != '\0'))
-		return false;
-	switch (pred->op)
-	{
-		case SPO_IS_NULL:
-		case SPO_NOT_NULL:
-			*leaf_out = leaf;
-			return true;
-		case SPO_EQ:
-		case SPO_NE:
-		case SPO_LT:
-		case SPO_LE:
-		case SPO_GT:
-		case SPO_GE:
-		case SPO_IN:
-			if (pred->kind == SPK_INT && d->store == SIFT_COLS_INT)
-			{
-				*leaf_out = leaf;
-				return true;
-			}
-			if (pred->kind == SPK_F64 && (d->store == SIFT_COLS_F4 || d->store == SIFT_COLS_F8) &&
-				(pred->op == SPO_IN || !isnan(pred->f)))
-			{
-				*leaf_out = leaf;
-				return true;
-			}
-			return false;
-		default:
-			return false;
-	}
-}
-
-static bool
 pred_zone_all_true(const AggScan *s, const SiftF2Batch *b, const SiftPred *pred)
 {
 	int			leaf;
 	SiftZone	z;
 	uint32		nrows;
-	SiftColPred cp = {0};
-	SiftColValue val = {0};
-	SiftColValue in_buf[64];
-	SiftColValue *in_vals = NULL;
-	ZoneVerdict v;
 
-	if (!pred_zone_leaf(s, pred, &leaf))
+	if (!sift_agg_filter_pred_zone_leaf(s->spec, s->first, s->defs, -1, pred, &leaf))
 		return false;
 	if (!b->leaf_zone(b->load_ctx, leaf, &z, &nrows))
 		return false;
-	cp.col = leaf;
-	switch (pred->op)
-	{
-		case SPO_EQ:
-			cp.op = SIFT_COLOP_EQ;
-			break;
-		case SPO_NE:
-			cp.op = SIFT_COLOP_NE;
-			break;
-		case SPO_LT:
-			cp.op = SIFT_COLOP_LT;
-			break;
-		case SPO_LE:
-			cp.op = SIFT_COLOP_LE;
-			break;
-		case SPO_GT:
-			cp.op = SIFT_COLOP_GT;
-			break;
-		case SPO_GE:
-			cp.op = SIFT_COLOP_GE;
-			break;
-		case SPO_IS_NULL:
-			cp.op = SIFT_COLOP_ISNULL;
-			break;
-		case SPO_NOT_NULL:
-			cp.op = SIFT_COLOP_NOTNULL;
-			break;
-		case SPO_IN:
-			cp.op = SIFT_COLOP_IN;
-			if (pred->empty_array || pred->set.empty || pred->set.n == 0 || pred->set.has_nan)
-				return false;
-			in_vals = pred->set.n <= lengthof(in_buf) ? in_buf : palloc_array(SiftColValue, pred->set.n);
-			for (uint32 i = 0; i < pred->set.n; i++)
-			{
-				in_vals[i] = (SiftColValue) {0};
-				if (pred->kind == SPK_INT)
-					in_vals[i].v.i = pred->set.values[i].i;
-				else
-					in_vals[i].v.f = pred->set.values[i].f;
-			}
-			cp.nvals = (int) pred->set.n;
-			cp.vals = in_vals;
-			v = sift_f2_zone_verdict(&s->defs[leaf], &cp, &z, nrows, false, NULL);
-			if (in_vals != in_buf)
-				pfree(in_vals);
-			return v == Z_ALL;
-		default:
-			return false;
-	}
-	if (pred->op != SPO_IS_NULL && pred->op != SPO_NOT_NULL)
-	{
-		if (pred->kind == SPK_INT)
-			val.v.i = pred->i;
-		else
-			val.v.f = pred->f;
-		cp.nvals = 1;
-		cp.vals = &val;
-	}
-	return sift_f2_zone_verdict(&s->defs[leaf], &cp, &z, nrows, false, NULL) == Z_ALL;
+	return sift_agg_filter_pred_zone_match(&s->defs[leaf], leaf, pred, &z, nrows, true);
 }
 
 static bool
@@ -259,7 +146,7 @@ sift_f2_agg_filter_proof_setup(AggScan *s)
 			const int	grp = cl->pred[p].group;
 
 			if (grp == 0)
-				provable = pred_zone_leaf(s, &cl->pred[p], &leaf);
+				provable = sift_agg_filter_pred_zone_leaf(s->spec, s->first, s->defs, -1, &cl->pred[p], &leaf);
 			else if (grp < 0 || grp >= 32)
 				provable = false;
 			else if (!((checked_groups >> grp) & 1))
@@ -269,7 +156,7 @@ sift_f2_agg_filter_proof_setup(AggScan *s)
 				checked_groups |= 1u << grp;
 				for (int q = 0; q < cl->npred && !any_ok; q++)
 					if (cl->pred[q].group == grp)
-						any_ok = pred_zone_leaf(s, &cl->pred[q], &leaf);
+						any_ok = sift_agg_filter_pred_zone_leaf(s->spec, s->first, s->defs, -1, &cl->pred[q], &leaf);
 				provable = any_ok;
 			}
 		}
