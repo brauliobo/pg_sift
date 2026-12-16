@@ -51,8 +51,8 @@ sift_maint_request_score(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier
 {
 	uint32		urgency = r->urgency + sift_maint_kind_urgency(r->kind);
 
-	if (r->kind == SIFT_MK_DERIVED_REFRESH && r->part_key.refresh.dirty >= r->part_key.refresh.trigger)
-		urgency = 1000;
+	if (r->kind == SIFT_MK_DERIVED_REFRESH)
+		urgency = r->part_key.refresh.dirty >= r->part_key.refresh.trigger ? 1000 : Max(urgency, 1);
 	if (tier == SIFT_TIER_P1)
 		urgency = (urgency + 1) * (2 + pg_leftmost_one_pos32(sift_maint_heat(m, r->rel) + 1)) - 1;
 	return sift_maint_score(tier, urgency);

@@ -478,7 +478,7 @@ sift_maint_has_work(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool a
 	bool		found;
 
 	sift_shm_lock(&m->lock);
-	found = sift_maint_pick(m, db, allow_cold, now, PICK_BEST, NULL) >= 0;
+	found = sift_maint_pick(m, db, allow_cold, false, now, PICK_BEST, NULL) >= 0;
 	sift_shm_unlock(&m->lock);
 	return found;
 }

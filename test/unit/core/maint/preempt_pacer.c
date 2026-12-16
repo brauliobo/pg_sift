@@ -473,6 +473,72 @@ test_pacer_deferral_rechecks_before_storage_deferral(void)
 	}
 }
 
+/* Derived incremental vs rebuild fairness: idle fast-slot borrow, P0 preemption, max_derived_workers=0, and WRR. */
+static void
+test_derived_fair_quanta_and_fast_borrow(void)
+{
+	SiftMaintTicket t1;
+	SiftMaintClaim c_reb, c_inc;
+	int			served = 0;
+
+	/* 1. max_workers=2, max_derived_workers=1: active heavy rebuild allows 7 incremental jobs via idle fast-slot borrow. */
+	sift_max_derived_workers = 1;
+	fresh(2);
+	t1 = sift_maint_worker_reserve(m, &host, 5, SIFT_TIER_P2);
+	SIFT_CHECK(t1.worker >= 0 && sift_maint_worker_started(m, t1, 5, 4242, 1));
+	SIFT_CHECK(enq(5, 100, SIFT_MK_DERIVED_REFRESH) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c_reb) && c_reb.rel == 100);
+	/* Mark in-flight derived job as heavy scope rebuild (phase = SCOPE_REFRESH). */
+	m->slot[c_reb.slot].phase = SIFT_PHASE_SCOPE_REFRESH;
+
+	for (Oid r = 201; r <= 207; r++)
+		SIFT_CHECK(enq(5, r, SIFT_MK_DERIVED_REFRESH) == SIFT_ENQ_QUEUED);
+	/* Second worker spawns via borrowed fast slot while P0 is absent. */
+	SIFT_CHECKF(sift_maint_kick(m, &host) == SIFT_KICK_SPAWNED && spawns == 1,
+				"incremental derived work must borrow idle fast slot when P0 is absent (spawns=%d)", spawns);
+	/* All 7 incremental jobs can be claimed and completed while heavy rebuild remains in-flight. */
+	while (sift_maint_claim(m, &host, 5, true, &c_inc))
+	{
+		SIFT_CHECK(c_inc.rel >= 201 && c_inc.rel <= 207);
+		SIFT_CHECK(sift_maint_complete(m, &host, &c_inc, SIFT_MSTEP_DONE));
+		served++;
+	}
+	SIFT_CHECKF(served == 7, "all 7 incremental derived jobs must complete while rebuild is active (served=%d)", served);
+
+	/* 2. P0 demand immediately suppresses fast-slot borrowing and claims P0 first. */
+	SIFT_CHECK(enq(5, 208, SIFT_MK_DERIVED_REFRESH) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(enq(5, 300, SIFT_MK_SLAB_FLUSH) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c_inc) && c_inc.tier == SIFT_TIER_P0 && c_inc.rel == 300);
+	SIFT_CHECK(sift_maint_complete(m, &host, &c_inc, SIFT_MSTEP_DONE));
+	/* Complete rebuild with SIFT_MSTEP_MORE to classify it as multi-quantum heavy rebuild. */
+	SIFT_CHECK(sift_maint_complete(m, &host, &c_reb, SIFT_MSTEP_MORE));
+	SIFT_CHECK(m->slot[c_reb.slot].quanta == 1);
+
+	/* 3. WRR on single worker: 3 incremental quanta then 1 heavy rebuild quantum. */
+	fresh(1);
+	SIFT_CHECK(enq(5, 100, SIFT_MK_DERIVED_REFRESH) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c_reb) && c_reb.rel == 100);
+	SIFT_CHECK(sift_maint_complete(m, &host, &c_reb, SIFT_MSTEP_MORE));
+	for (Oid r = 201; r <= 204; r++)
+		SIFT_CHECK(enq(5, r, SIFT_MK_DERIVED_REFRESH) == SIFT_ENQ_QUEUED);
+	for (int k = 0; k < SIFT_MAINT_DERIVED_WRR_WEIGHT; k++)
+	{
+		SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c_inc) && c_inc.rel >= 201);
+		SIFT_CHECK(sift_maint_complete(m, &host, &c_inc, SIFT_MSTEP_DONE));
+	}
+	SIFT_CHECKF(sift_maint_claim(m, &host, 5, true, &c_reb) && c_reb.rel == 100,
+				"heavy rebuild must get WRR turn after %d incremental quanta (got rel=%u)",
+				SIFT_MAINT_DERIVED_WRR_WEIGHT, c_reb.rel);
+	SIFT_CHECK(sift_maint_complete(m, &host, &c_reb, SIFT_MSTEP_DONE));
+
+	/* 4. max_derived_workers = 0 disables both rebuild and incremental derived work. */
+	sift_max_derived_workers = 0;
+	fresh(2);
+	SIFT_CHECK(enq(5, 201, SIFT_MK_DERIVED_REFRESH) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(!sift_maint_claim(m, &host, 5, true, &c_inc));
+	sift_max_derived_workers = 1;
+}
+
 int
 main(void)
 {
@@ -484,6 +550,7 @@ main(void)
 	test_p0_signals_yield_when_db_busy();
 	test_pacer_deferral_rechecks_before_storage_deferral();
 	test_fast_lane_reserved_for_p0_p1();
+	test_derived_fair_quanta_and_fast_borrow();
 	test_per_db_defer_cold_isolation();
 	test_dynamic_deferred_starts_worker();
 	test_vacuum_preserves_new_and_refreshed_requests();

@@ -13,7 +13,7 @@ kick_deferred(SiftMaintShmem *m, const SiftMaintHost *host, Oid skip, SiftMaintK
 	SiftMaintTicket t;
 
 	sift_shm_lock_shared(&m->lock);
-	i = kick == SIFT_KICK_DEFERRED || m->ndelay > 0 ? sift_maint_pick(m, InvalidOid, true, now, PICK_UNSERVED, &defer) : -1;
+	i = kick == SIFT_KICK_DEFERRED || m->ndelay > 0 ? sift_maint_pick(m, InvalidOid, true, false, now, PICK_UNSERVED, &defer) : -1;
 	if (i < 0)
 	{
 		sift_shm_unlock(&m->lock);

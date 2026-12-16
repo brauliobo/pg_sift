@@ -534,7 +534,11 @@ sift_maint_stage(SiftMaintPhase phase, uint64 done, uint64 total)
 	step_progress(phase);
 #ifdef SIFT_TESTING
 	if (sift_test_phase_gate && done > 0 && step_claim.kind == SIFT_MK_DERIVED_REFRESH)
+	{
+		if (phase == SIFT_PHASE_SCOPE_REFRESH)
+			sift_test_phase_wait(SIFT_F2_GATE_SCOPE);
 		sift_test_phase_wait(SIFT_TEST_PHASE_DERIVED_PART);
+	}
 #endif
 }
 

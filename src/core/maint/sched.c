@@ -338,7 +338,7 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 			eff.part_key.refresh.dirty += m->part_key[i].refresh.dirty;
 			m->part_key[i] = eff.part_key;
 			eff.wake_backoff |= eff.part_key.refresh.dirty >= eff.part_key.refresh.trigger;
-			score = sift_maint_request_score(m, &eff, tier);
+			score = s->quanta == 0 ? sift_maint_request_score(m, &eff, tier) : sift_maint_score(tier, 0);
 		}
 		m->slot_seq[i] = Max(m->slot_seq[i], req_seq);
 		m->stats.coalesced++;
@@ -526,7 +526,8 @@ claim_next(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allow_cold
 	dequeue(m, s);
 	s->not_before = 0;
 	s->active_pos = m->nclaimed;
-	m->live[m->nclaimed] = (SiftMaintLive) {.pool = sift_maint_pool_of_tier(s->tier)};
+	m->live[m->nclaimed] = (SiftMaintLive) {.pool = sift_maint_pool_for_slot(m, s, (int) pg_atomic_read_u32(&m->max_workers))};
+	sift_maint_note_derived_claim(m, s);
 	m->claimed[m->nclaimed++] = i;
 	m->claim_seq++;
 	m->stats.claimed++;
@@ -573,6 +574,7 @@ sift_maint_complete(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMain
 			s->crashes = 0;
 			s->failures = s->inherited_failures;
 			s->enqueued_at = now;
+			sift_maint_note_derived_step(m, s, result);
 			requeue = result == SIFT_MSTEP_MORE || (s->rerun && s->last_skip != SIFT_SKIP_STANDBY_STREAM);
 			not_before = result == SIFT_MSTEP_DONE ? sift_maint_debounce(m, s, now) : 0;
 			break;
@@ -670,8 +672,8 @@ reserve_locked(SiftMaintShmem *m, Oid db, SiftPacerTier tier, TimestampTz now, i
 {
 	int			limit = Min(effective_max, (int) pg_atomic_read_u32(&m->max_workers));
 
-	if (pg_atomic_read_u32(&m->incompatible) || (tier > SIFT_TIER_P1 && limit >= 2 && sift_maint_workers_taken(m) >= limit - 1) ||
-		!sift_maint_pool_has_slot(m, limit, pool))
+	if (pg_atomic_read_u32(&m->incompatible) || !sift_maint_pool_has_slot(m, limit, pool) ||
+		(pool == SIFT_MPOOL_HEAVY && tier > SIFT_TIER_P1 && limit >= 2 && sift_maint_workers_taken(m) >= limit - 1))
 		return (SiftMaintTicket) {-1};
 	for (int w = 0; w < SIFT_MAINT_MAX_WORKERS; w++)
 	{
@@ -885,7 +887,7 @@ sift_maint_kick_but(SiftMaintShmem *m, const SiftMaintHost *host, Oid skip)
 {
 	TimestampTz now = host->now();
 	SiftMaintDeferDbs defer = {.skip = skip};
-	bool		busy = false, rescan = false, lower_claimed = false;
+	bool		busy = false, rescan = false, lower_claimed = false, chosen_incr = false;
 	SiftPacerTier tier = SIFT_TIER_P0;
 	SiftMaintKick res = SIFT_KICK_WOKE;
 	Oid			db = InvalidOid, p0_blocked;
@@ -926,27 +928,25 @@ sift_maint_kick_but(SiftMaintShmem *m, const SiftMaintHost *host, Oid skip)
 		bool		turn = (m->spawn_seq + 1) % SIFT_MAINT_FAIR_EVERY == 0 &&
 			(j = sift_maint_pick_paced(m, host, best_db, true, now, PICK_STARVED, true, false, &defer, NULL)) >= 0;
 
+		int			chosen = -1;
+
 		if (!turn)
 			j = sift_maint_pick_paced(m, host, InvalidOid, unserved_cold, now, PICK_UNSERVED, true, false, &defer, NULL);
 		if (j >= 0 && (turn || best_tier > SIFT_TIER_P0 || m->slot[j].tier == SIFT_TIER_P0))
-		{
-			db = m->slot[j].db;
-			tier = (SiftPacerTier) m->slot[j].tier;
-		}
+			chosen = j;
 		else if (best_db != skip && sift_maint_needs_worker(m, best_db, !sift_maint_defer_has(&defer, best_db), now))
 		{
-			j = 0;
-			busy = true;
-			db = best_db;
-			tier = best_tier;
+			j = 0; busy = true; chosen = i;
 		}
 		else if (j >= 0)
-		{
-			db = m->slot[j].db;
-			tier = (SiftPacerTier) m->slot[j].tier;
-		}
+			chosen = j;
 		else if (best_tier == SIFT_TIER_P0 && sift_maint_has_lower_claim(m, SIFT_TIER_P0))
 			p0_blocked = best_db;
+		if (chosen >= 0)
+		{
+			db = m->slot[chosen].db; tier = (SiftPacerTier) m->slot[chosen].tier;
+			chosen_incr = sift_maint_slot_is_derived_incr(&m->slot[chosen]);
+		}
 	}
 	sift_shm_unlock(&m->lock);
 	if (rescan || j >= 0)
@@ -958,9 +958,9 @@ sift_maint_kick_but(SiftMaintShmem *m, const SiftMaintHost *host, Oid skip)
 			res = (!m->rescan_needed || worker_for(m, db) >= 0) ? SIFT_KICK_NONE : (t = reserve_locked(m, db, tier, now, cap, SIFT_MPOOL_HEAVY)).worker >= 0 ? SIFT_KICK_SPAWNED : SIFT_KICK_NOSLOT;
 		else
 		{
-			SiftMaintPool pool = sift_maint_pool_of_tier(tier);
+			SiftMaintPool pool = sift_maint_kick_pool(m, tier, chosen_incr, cap);
 			bool		need = sift_maint_needs_worker(m, db, !sift_maint_defer_has(&defer, db), now) ||
-				(pool == SIFT_MPOOL_FAST && !sift_maint_defer_has(&defer, db) && sift_maint_pool_needs_fast(m, db));
+				(pool == SIFT_MPOOL_FAST && tier == SIFT_TIER_P0 && !sift_maint_defer_has(&defer, db) && sift_maint_pool_needs_fast(m, db));
 
 			res = !need ? SIFT_KICK_WOKE : (t = reserve_locked(m, db, tier, now, cap, pool)).worker >= 0 ? SIFT_KICK_SPAWNED : SIFT_KICK_NOSLOT;
 		}

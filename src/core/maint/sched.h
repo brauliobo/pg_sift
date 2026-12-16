@@ -81,6 +81,8 @@ typedef enum SiftPacerTier
 #define SIFT_MAINT_DBSTATE_HASH		(2 * SIFT_MAINT_DBSTATE)
 #define SIFT_MAINT_REL_HOLDS		64
 #define SIFT_MAINT_TAIL_CURSORS		64
+#define SIFT_MAINT_DERIVED_INCR_BYTES	(4 * 1024 * 1024)
+#define SIFT_MAINT_DERIVED_WRR_WEIGHT	3
 #define SIFT_MAINT_NO_POS			UINT16_MAX
 #define SIFT_HEAP_IN_DELAY			0x02
 #define SIFT_HEAP_COLD				0x04
@@ -295,6 +297,7 @@ typedef struct SiftMaintSlot
 	uint32		failures;
 	uint32		crashes;
 	uint8		phase;
+	uint8		quanta;			/* completed multi-step quanta (derived rebuild classification) */
 	uint16		active_pos;
 	uint32		last_sqlstate;	/* the SQLSTATE (MAKE_SQLSTATE) of the last step that failed with an ERROR, 0: none */
 	uint64		done;
@@ -526,6 +529,7 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftMaintShmem
 	SiftMaintRecent recent[SIFT_MAINT_RECENT];
 	uint32		queued_tier[SIFT_TIERS];
 	uint32		npart_queued;
+	uint32		derived_incr_streak;	/* consecutive incremental derived claims since last rebuild */
 	bool		rescan_needed;
 	bool		tail_deferred;
 	SiftMaintDbState dbstate[SIFT_MAINT_DBSTATE];
