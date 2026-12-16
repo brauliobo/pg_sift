@@ -556,6 +556,7 @@ typedef struct DimHoistCtx
 {
 	PlannerInfo *root;
 	List	   *subparams;
+	bool		has_subplan;
 	bool		ok;
 } DimHoistCtx;
 
@@ -569,6 +570,7 @@ resolve_dim_subplan(SubPlan *sp, DimHoistCtx *c)
 
 	if (!lut_subplan_ok(c->root, sp))
 		return (c->ok = false), NULL;
+	c->has_subplan = true;
 	c->subparams = list_concat(c->subparams, list_copy(sp->paramIds));
 	out = expression_tree_mutator((Node *) sp, resolve_dim_expr_mutator, c);
 	c->subparams = list_truncate(c->subparams, prev_len);
@@ -642,10 +644,27 @@ dim_expr_strict_on_nulls(const Node *n)
 	return false;
 }
 
+/* Restrict each Var's varnullingrels to joins inside dim_rel before projecting on dim_rel. */
+static Node *
+dim_var_nulling_mutator(Node *n, const RelOptInfo *dim_rel)
+{
+	if (n == NULL)
+		return NULL;
+	if (IsA(n, Var))
+	{
+		Var		   *v = copyObject((Var *) n);
+
+		v->varnullingrels = bms_intersect(v->varnullingrels, dim_rel->relids);
+		return (Node *) v;
+	}
+	return expression_tree_mutator(n, dim_var_nulling_mutator, unconstify(RelOptInfo *, dim_rel));
+}
+
 /*
- * Hoist a safe dimension-only expression (including hashed IN SubPlans) onto its
+ * Hoist a safe dimension-only SubPlan expression (including hashed IN SubPlans) onto its
  * dimension's projection target so it evaluates once per dimension row instead of
- * per fact/map-expanded row.
+ * per fact/map-expanded row, leaving plain expressions on x->jexpr to preserve Lookup Cache
+ * and Shared Lookup Relations reuse.
  */
 static bool
 hoist_dim_expr(AggPlan *p, Expr *e, bool key, SiftAggCol *out)
@@ -660,12 +679,13 @@ hoist_dim_expr(AggPlan *p, Expr *e, bool key, SiftAggCol *out)
 	SiftAggXDim *xd;
 
 	if (x == NULL || x->ndims == 0 || p->root == NULL || get_typlen(restype) == -2 ||
+		!contain_subplans((Node *) e) ||
 		!(sift_agg_type_native(restype) || (key && sift_agg_type_generic(restype) && sift_genkey_supported(restype))) ||
 		contain_volatile_functions((Node *) e) || expression_returns_set((Node *) e))
 		return false;
 	resolved = (Expr *) resolve_dim_expr_mutator((Node *) sift_agg_placeholder_above_join((Node *) e), &hc);
 	list_free(hc.subparams);
-	if (!hc.ok || resolved == NULL || agg_planned_expr_may_raise(p->root, (Node *) resolved))
+	if (!hc.ok || !hc.has_subplan || resolved == NULL || agg_planned_expr_may_raise(p->root, (Node *) resolved))
 		return false;
 	vars = pull_var_clause((Node *) resolved, PVC_RECURSE_PLACEHOLDERS);
 	if (vars == NIL)
@@ -695,6 +715,7 @@ hoist_dim_expr(AggPlan *p, Expr *e, bool key, SiftAggCol *out)
 	if (xd->first_row || xd->probed ||
 		(sift_star_keeps_fact(xd->mode) && !dim_expr_strict_on_nulls((const Node *) resolved)))
 		return false;
+	resolved = (Expr *) dim_var_nulling_mutator((Node *) resolved, (const RelOptInfo *) list_nth(p->dim_rels, d));
 	for (c = 0; c < xd->npay; c++)
 		if (p->dim_pexpr[d][c] != NULL && equal(p->dim_pexpr[d][c], resolved))
 			break;
