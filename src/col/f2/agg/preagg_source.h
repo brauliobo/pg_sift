@@ -283,10 +283,16 @@ sift_preagg_note_elem_hit(SiftPreaggStored *stored, const SiftF2GranOffer *o, in
 	if (o->gd == NULL)
 	{
 		stats->grans_preagg += o->desc->ngranules;
+		if (stored != NULL)
+			stats->coverage.direct += o->desc->ngranules;
 		SIFT_PREAGG_RSTAT(whole_part_folds);
 	}
 	else
+	{
 		stats->grans_preagg++;
+		if (stored != NULL)
+			stats->coverage.direct++;
+	}
 }
 
 #endif

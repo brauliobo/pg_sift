@@ -424,6 +424,24 @@ sift_preagg_soa_block_matches(const SiftPreaggCubeDesc *cd,
 			if (uns ? ((uint64) bm->min_key[d] > (uint64) b->hi) : (bm->min_key[d] > b->hi))
 				return false;
 		}
+		if (b->nspans > 0 && b->span_lo != NULL && b->span_hi != NULL)
+		{
+			bool		any = false;
+
+			for (uint16 s = 0; s < b->nspans; s++)
+			{
+				const bool	lo_ok = uns ? ((uint64) bm->max_key[d] >= (uint64) b->span_lo[s]) : (bm->max_key[d] >= b->span_lo[s]);
+				const bool	hi_ok = uns ? ((uint64) bm->min_key[d] <= (uint64) b->span_hi[s]) : (bm->min_key[d] <= b->span_hi[s]);
+
+				if (lo_ok && hi_ok)
+				{
+					any = true;
+					break;
+				}
+			}
+			if (!any)
+				return false;
+		}
 	}
 	return true;
 }
@@ -747,6 +765,8 @@ sift_preagg_soa_gran_unpack_projected(const SiftPreaggCubeDesc *cd,
 
 	if (pruned_all_out != NULL)
 		*pruned_all_out = false;
+	if (spec != NULL && spec->budget_exceeded != NULL)
+		*spec->budget_exceeded = false;
 	if (soa_out != NULL)
 		memset(soa_out, 0, sizeof(*soa_out));
 	if (wlen == 0)
@@ -760,6 +780,15 @@ sift_preagg_soa_gran_unpack_projected(const SiftPreaggCubeDesc *cd,
 		return false;
 	if (slice_kind == SIFT_SOA_SLICE_ROW)
 	{
+		if (spec != NULL && spec->max_stored_work > 0.0 && (double) sp.len / 16.0 >= spec->max_stored_work)
+		{
+			if (cells_out != NULL)
+				*cells_out = NULL;
+			*ncells_out = 0;
+			if (spec->budget_exceeded != NULL)
+				*spec->budget_exceeded = true;
+			return true;
+		}
 		SIFT_PREAGG_STAT_ADD(blocks_read, 1);
 		SIFT_PREAGG_STAT_ADD(stream_bytes_decoded, sp.len);
 		return sift_preagg_gran_unpack(cd, sp.ptr, sp.len, cells_out, ncells_out);
@@ -783,16 +812,41 @@ sift_preagg_soa_gran_unpack_projected(const SiftPreaggCubeDesc *cd,
 		}
 	}
 	keep = palloc0_array(bool, nblocks);
-	for (uint32 b = 0; b < nblocks; b++)
 	{
-		if (sift_preagg_soa_block_matches(cd, &metas[b], spec))
+		uint64		kept_bytes = 0;
+		uint32		kept_blocks = 0,
+					pruned_blocks = 0;
+
+		for (uint32 b = 0; b < nblocks; b++)
 		{
-			keep[b] = true;
-			kept_cells += metas[b].ncells;
-			SIFT_PREAGG_STAT_ADD(blocks_read, 1);
+			if (sift_preagg_soa_block_matches(cd, &metas[b], spec))
+			{
+				keep[b] = true;
+				kept_cells += metas[b].ncells;
+				kept_bytes += metas[b].block_len;
+				kept_blocks++;
+			}
+			else
+				pruned_blocks++;
 		}
-		else
-			SIFT_PREAGG_STAT_ADD(blocks_pruned, 1);
+		if (kept_cells > 0 && spec != NULL && spec->max_stored_work > 0.0 && kept_cells >= 64)
+		{
+			const double work = (double) kept_cells * spec->cell_work + (double) kept_bytes / 16.0;
+
+			if (work >= spec->max_stored_work)
+			{
+				pfree(keep);
+				pfree(metas);
+				if (cells_out != NULL)
+					*cells_out = NULL;
+				*ncells_out = 0;
+				if (spec->budget_exceeded != NULL)
+					*spec->budget_exceeded = true;
+				return true;
+			}
+		}
+		SIFT_PREAGG_STAT_ADD(blocks_read, kept_blocks);
+		SIFT_PREAGG_STAT_ADD(blocks_pruned, pruned_blocks);
 	}
 	if (kept_cells == 0)
 	{

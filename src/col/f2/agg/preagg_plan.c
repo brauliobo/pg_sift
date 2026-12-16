@@ -111,7 +111,7 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 	Relation    heap;
 	Relation    base;
 	List       *clauses;
-	const bool  lookup = spec->ext != NULL && spec->ext->unnest && spec->ext->elem.group_leaf >= 0;
+	const bool  elem_unnest = spec->ext != NULL && spec->ext->unnest && spec->ext->elem.group_leaf >= 0;
 	List       *indexes = NIL;
 
 	if (!sift_enable_scan || !OidIsValid(am))
@@ -121,9 +121,9 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 			indexes = lappend(indexes, ix);
 	if (indexes == NIL)
 		return rows;
-	const bool	star_ok = !lookup && sift_agg_preagg_star_ok(spec);
+	const bool	star_ok = !elem_unnest && sift_agg_preagg_star_ok(spec);
 
-	if (spec->nparts != 0 || (!lookup && (sift_agg_limit_of(root->parse) != 0 || spec->tid_range ||
+	if (spec->nparts != 0 || (!elem_unnest && (sift_agg_limit_of(root->parse) != 0 || spec->tid_range ||
 		(!star_ok && (spec->ext != NULL || !bms_equal(root->all_baserels, rel->reloptkind == RELOPT_OTHER_MEMBER_REL ? rel->top_parent_relids : rel->relids))) ||
 		extract_actual_clauses(rel->baserestrictinfo, true) != NIL)))
 	{
@@ -156,38 +156,53 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 		}
 		if (base_oid != baserel)
 			continue;
-		if (!lookup && ix->indpred != NIL && !ix->predOK)
+		if (!elem_unnest && ix->indpred != NIL && !ix->predOK)
 		{
 			if (sift_agg_arms_noted())
 				sift_agg_arm_candidate_refused("sift_preagg", &cand, AGG_REFUSE_PREDICATE, get_rel_name(ix->indexoid), false);
 			continue;
 		}
 		index = index_open(ix->indexoid, AccessShareLock);
-		if (lookup)
+		if (elem_unnest)
 		{
-			double		lcost;
+			const SiftPreaggIndexOptions *options = (const SiftPreaggIndexOptions *) index->rd_options;
+			const bool	is_list_lookup = options != NULL && GET_STRING_RELOPTION(options, list_lookup) != NULL;
 
-			if (predicate_implied_by(RelationGetIndexPredicate(index), clauses, false) &&
-				matches_lookup(root, heap, base, index, spec) &&
-				sift_agg_derived_preagg_lookup_cost(heap, index, base, rows, &lcost))
+			if (is_list_lookup)
 			{
-				if (lcost < best_lookup_cost)
+				double		lcost;
+
+				if (predicate_implied_by(RelationGetIndexPredicate(index), clauses, false) &&
+					matches_lookup(root, heap, base, index, spec) &&
+					sift_agg_derived_preagg_lookup_cost(heap, index, base, rows, &lcost))
 				{
-					best_lookup_cost = lcost;
-					spec->derived_list_preagg = ix->indexoid;
+					if (lcost < best_lookup_cost)
+					{
+						best_lookup_cost = lcost;
+						spec->derived_list_preagg = ix->indexoid;
+					}
+					root->glob->relationOids = list_append_unique_oid(root->glob->relationOids, ix->indexoid);
+					sift_agg_arm_candidate_priced("sift_preagg", &cand, normal, normal);
+					index_close(index, AccessShareLock);
+					continue;
 				}
-				root->glob->relationOids = list_append_unique_oid(root->glob->relationOids, ix->indexoid);
-				sift_agg_arm_candidate_priced("sift_preagg", &cand, normal, normal);
+				sift_agg_arm_candidate_refused("sift_preagg", &cand, AGG_REFUSE_DERIVED_SHAPE, RelationGetRelationName(index), true);
 				index_close(index, AccessShareLock);
 				continue;
 			}
-			sift_agg_arm_candidate_refused("sift_preagg", &cand, AGG_REFUSE_DERIVED_SHAPE, RelationGetRelationName(index), true);
-			index_close(index, AccessShareLock);
-			continue;
+			if (ix->indpred != NIL && !predicate_implied_by(RelationGetIndexPredicate(index), clauses, false))
+			{
+				if (sift_agg_arms_noted())
+					sift_agg_arm_candidate_refused("sift_preagg", &cand, AGG_REFUSE_PREDICATE, RelationGetRelationName(index), false);
+				index_close(index, AccessShareLock);
+				continue;
+			}
 		}
 		probe.derived_preagg = ix->indexoid;
 		probe.derived_quals_implied = ix->indpred != NIL && predicate_implied_by(clauses, RelationGetIndexPredicate(index), false);
-		cost = sift_agg_derived_preagg_cost(heap, index, base, &probe, groups, rows, Min(rel->rows / Max(rel->tuples, 1.0), 1.0));
+		cost = elem_unnest
+			? sift_agg_derived_map_preagg_cost(heap, index, base, &probe, groups, rows, Min(rel->rows / Max(rel->tuples, 1.0), 1.0))
+			: sift_agg_derived_preagg_cost(heap, index, base, &probe, groups, rows, Min(rel->rows / Max(rel->tuples, 1.0), 1.0));
 		if (sift_agg_force && cost.cube >= 0 && cost.rows >= rows)
 			cost.rows = rows * 0.99;
 		if (cost.rows < rows)

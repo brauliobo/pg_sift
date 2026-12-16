@@ -15,6 +15,7 @@ typedef struct SiftDerivedPreaggCost
 struct SiftPreaggIndexSpec;
 
 extern SiftDerivedPreaggCost sift_agg_derived_preagg_cost(Relation heap, Relation index, Relation base, const SiftAggSpec *spec, double groups, double rows, double selectivity);
+extern SiftDerivedPreaggCost sift_agg_derived_map_preagg_cost(Relation heap, Relation index, Relation base, const SiftAggSpec *spec, double groups, double rows, double selectivity);
 extern bool sift_agg_derived_preagg_lookup_ready(Relation heap, Relation index, Relation base, const struct SiftPreaggIndexSpec **def_out);
 extern bool sift_agg_derived_preagg_lookup_cost(Relation heap, Relation index, Relation base, double rows, double *cost_out);
 

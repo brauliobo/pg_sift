@@ -61,6 +61,9 @@ typedef struct SiftPreaggDimBound
 	int64		hi;					/* inclusive upper bound */
 	bool		require_nonnull;
 	bool		require_null;
+	uint16		nspans;				/* > 0: block must overlap at least one [span_lo[s], span_hi[s]] */
+	const int64 *span_lo;
+	const int64 *span_hi;
 } SiftPreaggDimBound;
 
 typedef struct SiftPreaggReadSpec
@@ -74,6 +77,9 @@ typedef struct SiftPreaggReadSpec
 	bool		soa_only;			/* populate SiftPreaggSoaGran instead of AoS cells */
 	uint16		bound_mask;			/* bit d: dim_bound[d] is active for block pruning */
 	SiftPreaggDimBound dim_bound[SIFT_PREAGG_MAX_DIMS];
+	double		max_stored_work;	/* > 0: reject pre-decode when kept_cells * cell_work + kept_bytes / 16 >= max_stored_work */
+	double		cell_work;
+	bool	   *budget_exceeded;	/* optional output flag set true on pre-decode rejection */
 } SiftPreaggReadSpec;
 
 typedef struct SiftPreaggSoaBlockMeta

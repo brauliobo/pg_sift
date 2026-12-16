@@ -3,6 +3,7 @@
 #include "utils/memutils.h"
 
 #include "agg/datum.h"
+#include "col/f2/agg/map_preagg_contract.h"
 #include "col/f2/agg/map_preagg_int.h"
 #include "col/f2/preagg/am.h"
 #include "access/xact.h"
@@ -502,7 +503,7 @@ sort_map_stored(SiftAggMapPreagg *m, Relation heap, Relation base)
 		.range_leaf = m->range_leaf, .range_month_aligned = sift_agg_preagg_range_month_aligned(rdim),
 		.month_leaf = m->month_leaf, .cal_stride = m->cal_stride, .cal_date_source = m->cal_date_source
 	};
-	sift_preagg_stored_sort(m->stored, m->spec->derived_list_preagg, heap, base, &req);
+	sift_preagg_stored_sort(m->stored, sift_agg_map_preagg_preferred(m->spec), heap, base, &req);
 }
 
 static void
@@ -659,7 +660,7 @@ sift_agg_map_open_stored(SiftAggMapPreagg *m)
 	const SiftColSchema *schema = m->u->ps.npred > 0
 		? (m->u->table ? sift_f2_store_open(base)->schema : sift_col_rel(base)->schema) : NULL;
 
-	foreach_oid(oid, sift_preagg_stored_indexes(heap, m->spec->derived_list_preagg))
+	foreach_oid(oid, sift_preagg_stored_indexes(heap, sift_agg_map_preagg_preferred(m->spec)))
 	{
 		int			cand_group_leaf = -1;
 		SiftPreaggGranularity gran = SIFT_PREAGG_PART;

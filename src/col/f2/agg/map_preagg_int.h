@@ -67,6 +67,10 @@ typedef struct MapDimCtx
 {
 	int			ldim;			/* entity-keyed inner lookup dim index, -1: none */
 	int			ldim_req;		/* req_leaves[] index for ldim join key, -1: none */
+	bool		ldim_has_bounds;
+	int64		ldim_min;
+	int64		ldim_max;
+	uint32		ldim_nkeys;		/* count of non-null keys in ldim */
 	uint32		ldim_row;		/* current 1-based matched dim row */
 	uint32		ldim_pay_used;	/* bitmask of ldim payload cols gathered */
 	SiftVec		lvec[SIFT_STAR_MAX_PAY];
@@ -215,6 +219,8 @@ struct SiftAggMapPreagg
 	MapDimCtx	dim_ctx;
 	bool		req_const_null[SIFT_AGG_MAX_KEYS * 2 + 1];
 	int64		req_const_val[SIFT_AGG_MAX_KEYS * 2 + 1];
+	int64		span_lo[SIFT_PREAGG_VQUAL_MAX_SPANS];
+	int64		span_hi[SIFT_PREAGG_VQUAL_MAX_SPANS];
 	SiftPreaggMisses misses;
 };
 
@@ -225,6 +231,7 @@ extern bool sift_agg_map_bind_granule(SiftAggMapPreagg *m, const SiftF2GranOffer
 extern bool sift_agg_map_stored_plan_preds_ok(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggStored *stored);
 extern void sift_agg_map_build_read_spec(const SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 										 const SiftPreaggCubeDesc *cd, SiftPreaggReadSpec *spec);
+extern void sift_agg_map_note_miss(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char *miss_reason, bool miss_fixable);
 
 /* map_preagg_dim.c */
 extern int sift_agg_map_notnull_col(const SiftAggSpec *spec);

@@ -2,7 +2,10 @@
 
 #include "port/pg_bitutils.h"
 
+#include "agg/settings.h"
+#include "agg/star/int.h"
 #include "col/f2/agg/map_preagg_int.h"
+#include "col/f2/agg/preagg_lattice.h"
 
 void
 sift_agg_map_dim_emit_prep(SiftAggMapPreagg *m, uint32 n)
@@ -169,10 +172,185 @@ sift_agg_map_stored_plan_preds_ok(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 	return any_ok;
 }
 
+static void
+tighten_i64_bound(SiftPreaggReadSpec *spec, int d, int64 lo, int64 hi)
+{
+	SiftPreaggDimBound *b = &spec->dim_bound[d];
+
+	spec->bound_mask |= (uint16) (1u << d);
+	b->require_nonnull = true;
+	if (!b->has_lo || lo > b->lo)
+	{
+		b->lo = lo;
+		b->has_lo = true;
+	}
+	if (!b->has_hi || hi < b->hi)
+	{
+		b->hi = hi;
+		b->has_hi = true;
+	}
+}
+
+static bool
+date_span_to_dim(SiftPreaggDimKind kind, int64 dlo, int64 dhi, int64 *lo_out, int64 *hi_out)
+{
+	if (kind == SIFT_PDIM_INT64)
+	{
+		*lo_out = dlo;
+		*hi_out = dhi;
+		return true;
+	}
+	if (sift_preagg_trunc_is_date(kind))
+	{
+		int64		tlo = 0,
+					thi = 0;
+
+		if (kind == SIFT_PDIM_DATE_DAY)
+		{
+			if (!sift_calendar_date_timestamp(dlo, &tlo) || !sift_calendar_date_timestamp(dhi, &thi))
+				return false;
+			*lo_out = tlo;
+			*hi_out = thi;
+			return true;
+		}
+		if (kind == SIFT_PDIM_DATE_MONTH &&
+			dlo >= SIFT_PAG_MONTH_DAY_MIN && dhi <= SIFT_PAG_MONTH_DAY_MAX)
+		{
+			bool		ok1 = false,
+						ok2 = false;
+			const int32 mlo = sift_agg_preagg_month_start_date(sift_pag_date_month((int32) dlo), &ok1);
+			const int32 mhi = sift_agg_preagg_month_start_date(sift_pag_date_month((int32) dhi), &ok2);
+
+			if (!ok1 || !ok2 || !sift_calendar_date_timestamp(mlo, &tlo) || !sift_calendar_date_timestamp(mhi, &thi))
+				return false;
+			*lo_out = tlo;
+			*hi_out = thi;
+			return true;
+		}
+		return false;
+	}
+	if (kind == SIFT_PDIM_MONTH && dlo >= SIFT_PAG_MONTH_DAY_MIN && dhi <= SIFT_PAG_MONTH_DAY_MAX)
+	{
+		*lo_out = sift_pag_date_month((int32) dlo);
+		*hi_out = sift_pag_date_month((int32) dhi);
+		return true;
+	}
+	return false;
+}
+
+static void
+apply_time_spans(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, int d,
+				 const int64 *src_lo, const int64 *src_hi, int nspans, SiftPreaggReadSpec *spec)
+{
+	const SiftPreaggDimKind kind = cd->dim_kind[d];
+	int64		all_lo = PG_INT64_MAX,
+				all_hi = PG_INT64_MIN;
+	uint16		n = 0;
+
+	if (d < 0 || nspans <= 0 || nspans > SIFT_PREAGG_VQUAL_MAX_SPANS)
+		return;
+	for (int s = 0; s < nspans; s++)
+	{
+		int64		lo,
+					hi;
+
+		if (!date_span_to_dim(kind, src_lo[s], src_hi[s], &lo, &hi))
+			return;
+		m->span_lo[n] = lo;
+		m->span_hi[n] = hi;
+		if (lo < all_lo)
+			all_lo = lo;
+		if (hi > all_hi)
+			all_hi = hi;
+		n++;
+	}
+	tighten_i64_bound(spec, d, all_lo, all_hi);
+	if (n > 1 && spec->dim_bound[d].nspans == 0)
+	{
+		spec->dim_bound[d].nspans = n;
+		spec->dim_bound[d].span_lo = m->span_lo;
+		spec->dim_bound[d].span_hi = m->span_hi;
+	}
+}
+
+static double
+map_time_frac(const SiftAggMapPreagg *m, const SiftF2GranOffer *o)
+{
+	const MapBind *pb = &m->pb;
+	const SiftPreaggVqual *vq = pb->eb.vq;
+	double		win_days = 0.0;
+	int64		all_lo = PG_INT64_MAX,
+				all_hi = PG_INT64_MIN;
+
+	if (vq != NULL && !vq->always_true && vq->nspans > 0)
+	{
+		for (int s = 0; s < vq->nspans; s++)
+		{
+			if (vq->hi[s] >= vq->lo[s])
+				win_days += (double) (vq->hi[s] - vq->lo[s]) + 1.0;
+			if (vq->lo[s] < all_lo)
+				all_lo = vq->lo[s];
+			if (vq->hi[s] > all_hi)
+				all_hi = vq->hi[s];
+		}
+	}
+	else if (m->range_dim >= 0)
+	{
+		const SiftStarDim *rdim = m->u->pipe->dim[m->range_dim];
+
+		if (rdim == NULL || rdim->nrng == 0)
+			return 1.0;
+		for (uint32 r = 0; r < rdim->nrng; r++)
+		{
+			int64		lo,
+						hi;
+
+			if (!sift_star_dim_range(rdim, r, &lo, &hi))
+				return 1.0;
+			if (hi >= lo)
+				win_days += (double) (hi - lo) + 1.0;
+			if (lo < all_lo)
+				all_lo = lo;
+			if (hi > all_hi)
+				all_hi = hi;
+		}
+	}
+	else
+		return 1.0;
+	if (win_days <= 0.0)
+		return 0.01;
+	if (o->gd != NULL && pb->eb.vq_zones != NULL && sift_zone_has_int_range(&pb->eb.vq_zones[o->g]))
+	{
+		const SiftZone *z = &pb->eb.vq_zones[o->g];
+		const double gdays = (double) (z->max - z->min) + 1.0;
+
+		return gdays > 0.0 ? Min(win_days / gdays, 1.0) : 1.0;
+	}
+	if (all_hi >= all_lo)
+		return Min(win_days / ((double) (all_hi - all_lo) + 1.0), 1.0);
+	return 1.0;
+}
+
+static double
+map_match_frac(const SiftAggMapPreagg *m, const SiftF2GranOffer *o)
+{
+	double		frac = map_time_frac(m, o);
+
+	if (m->dim_ctx.ldim >= 0 && m->dim_ctx.ldim_has_bounds)
+	{
+		const double span = (double) (m->dim_ctx.ldim_max - m->dim_ctx.ldim_min) + 1.0;
+		const double key_frac = span > 0.0 ? Min((double) m->dim_ctx.ldim_nkeys / span, 1.0) : 1.0;
+
+		frac *= key_frac;
+	}
+	return frac < 0.01 ? 0.01 : (frac > 1.0 ? 1.0 : frac);
+}
+
 void
-sift_agg_map_build_read_spec(const SiftAggMapPreagg *m, const SiftF2GranOffer *o,
+sift_agg_map_build_read_spec(const SiftAggMapPreagg *m_in, const SiftF2GranOffer *o,
 							 const SiftPreaggCubeDesc *cd, SiftPreaggReadSpec *spec)
 {
+	SiftAggMapPreagg *m = unconstify(SiftAggMapPreagg *, m_in);
 	const MapBind *pb = &m->pb;
 	const int	nb = cd->bin_meas != 0 ? SIFT_PAG_NBINS + 1 : 1;
 
@@ -203,6 +381,40 @@ sift_agg_map_build_read_spec(const SiftAggMapPreagg *m, const SiftF2GranOffer *o
 				sift_agg_preagg_apply_pred_bound(cd, pb->dict, d, &m->u->ps.pred[k], spec);
 		}
 	}
+	if (pb->eb.vq != NULL && !pb->eb.vq->always_true && pb->eb.vq->nspans > 0 && pb->eb.vq_month_dim >= 0)
+		apply_time_spans(m, cd, pb->eb.vq_month_dim, pb->eb.vq->lo, pb->eb.vq->hi, pb->eb.vq->nspans, spec);
+	else if (m->range_dim >= 0 && pb->eb.range_month_dim >= 0)
+	{
+		const SiftStarDim *rdim = m->u->pipe->dim[m->range_dim];
+
+		if (rdim != NULL && rdim->nrng > 0 && rdim->nrng <= SIFT_PREAGG_VQUAL_MAX_SPANS)
+		{
+			int64		rlo[SIFT_PREAGG_VQUAL_MAX_SPANS];
+			int64		rhi[SIFT_PREAGG_VQUAL_MAX_SPANS];
+			bool		ok = true;
+
+			for (uint32 r = 0; r < rdim->nrng; r++)
+				if (!sift_star_dim_range(rdim, r, &rlo[r], &rhi[r]))
+				{
+					ok = false;
+					break;
+				}
+			if (ok)
+				apply_time_spans(m, cd, pb->eb.range_month_dim, rlo, rhi, (int) rdim->nrng, spec);
+		}
+	}
+	if (m->dim_ctx.ldim >= 0 && m->dim_ctx.ldim_req >= 0)
+	{
+		const int	ld = pb->db.req[m->dim_ctx.ldim_req].dim;
+
+		if (ld >= 0 && cd->dim_kind[ld] == SIFT_PDIM_INT64)
+		{
+			if (m->dim_ctx.ldim_has_bounds)
+				tighten_i64_bound(spec, ld, m->dim_ctx.ldim_min, m->dim_ctx.ldim_max);
+			else
+				tighten_i64_bound(spec, ld, 1, 0);
+		}
+	}
 	for (int j = 0; j < m->spec->naggs; j++)
 	{
 		const int	meas = pb->meas[j];
@@ -228,4 +440,25 @@ sift_agg_map_build_read_spec(const SiftAggMapPreagg *m, const SiftF2GranOffer *o
 		spec->need_fact = true;
 	if (m->has_count_rows && m->dim_ctx.kdim >= 0)
 		spec->dim_mask = (uint16) ((1u << cd->ndims) - 1u);
+	if (!sift_agg_force)
+	{
+		const uint64 base_rows = o->gd != NULL ? o->gd->nrows : o->desc->nrows;
+
+		spec->max_stored_work = sift_preagg_elem_raw_budget(base_rows, map_match_frac(m, o), pb->has_dist, false);
+		spec->cell_work = sift_preagg_elem_cube_per_cell(cd, pb->has_dist);
+	}
+}
+
+void
+sift_agg_map_note_miss(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char *miss_reason, bool miss_fixable)
+{
+	const char *why = miss_reason != NULL ? miss_reason : (o->patch != NULL ? "col_delta_patch" : "no_matching_cube");
+
+	sift_preagg_note_miss(&m->misses, o->rel, why, miss_reason != NULL ? miss_fixable : (o->patch == NULL));
+	if (m->stored != NIL || OidIsValid(m->spec->derived_preagg))
+	{
+		m->u->stats->coverage.residual++;
+		if (m->u->stats->coverage.reason[0] == '\0')
+			strlcpy(m->u->stats->coverage.reason, why, sizeof(m->u->stats->coverage.reason));
+	}
 }

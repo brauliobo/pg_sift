@@ -692,19 +692,19 @@ sift_agg_explain(ExplainState *es, const SiftAggExplainStats *st, const char *si
 		xl_end(&l);
 	}
 	if (st->coverage.direct || st->coverage.granules || st->coverage.residual || st->coverage.reason[0] ||
-		st->coverage.inserts || OidIsValid(st->planned_preagg_oid))
+		st->coverage.inserts || OidIsValid(st->planned_preagg_oid) || OidIsValid(st->actual_preagg_oid))
 	{
 		const SiftDeltaStats *c = &st->coverage;
 
 		xl_begin(&l, es, "Derived Coverage");
-		if (OidIsValid(st->planned_preagg_oid) && (sift_explain_wanted(es) || es->format != EXPLAIN_FORMAT_TEXT))
+		if ((OidIsValid(st->planned_preagg_oid) || OidIsValid(st->actual_preagg_oid)) &&
+			(sift_explain_wanted(es) || es->format != EXPLAIN_FORMAT_TEXT))
 		{
-			char	   *pname = get_rel_name(st->planned_preagg_oid);
+			char	   *pname = OidIsValid(st->planned_preagg_oid) ? get_rel_name(st->planned_preagg_oid) : NULL;
 			const Oid	aoid = st->derived_preagg_used ? (OidIsValid(st->actual_preagg_oid) ? st->actual_preagg_oid : st->planned_preagg_oid) : InvalidOid;
 			char	   *aname = OidIsValid(aoid) ? get_rel_name(aoid) : NULL;
 
-			if (pname != NULL)
-				xl_text(&l, "Planned Source", "planned source", pname);
+			xl_text(&l, "Planned Source", "planned source", pname != NULL ? pname : "base");
 			xl_text(&l, "Actual Source", "actual source", aname != NULL ? aname : "base");
 			if (st->actual_preagg_cube_set)
 				xl_int(&l, "Cube", "cube", (uint64) st->actual_preagg_cube, true);

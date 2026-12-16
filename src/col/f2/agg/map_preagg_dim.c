@@ -493,7 +493,15 @@ sift_agg_map_dim_init(SiftAggMapPreagg *m)
 	if (dc->ldim >= 0)
 	{
 		const int	fslot = u->pipe->fslot[dc->ldim][0];
+		const SiftStarDim *ldim = u->pipe->dim[dc->ldim];
 
+		if (ldim != NULL && ldim->nrows > 0 && ldim->hull_min <= ldim->hull_max)
+		{
+			dc->ldim_has_bounds = true;
+			dc->ldim_min = ldim->hull_min;
+			dc->ldim_max = ldim->hull_max;
+			dc->ldim_nkeys = ldim->ndistinct > 0 ? ldim->ndistinct : ldim->nrows;
+		}
 		dc->ldim_req = add_req_leaf(dc, u->cols[fslot].leaf, false);
 		if (dc->ldim_req < 0)
 			return false;

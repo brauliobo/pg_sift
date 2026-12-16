@@ -23,6 +23,7 @@
 #include "agg/refuse.h"
 #include "col/am/preds.h"
 #include "col/api/rel.h"
+#include "col/f2/agg/map_preagg_contract.h"
 #include "col/f2/agg/preagg.h"
 #include "col/f2/agg/preagg_lattice.h"
 #include "col/f2/agg/preagg_source.h"
@@ -768,6 +769,71 @@ stored_equiv_rows(const SiftAggSpec *spec, const SiftPreaggCubeDesc *cube,
 	return uncovered + boundary + fixed_startup + Max(cells, 1.0) * per_cell + io_equiv;
 }
 
+static void
+price_matched_cube(Relation index, const PreaggCostMemo *facts, const SiftPreaggIndexSpec *definition,
+				   const SiftPreaggCubeStats *scaled, const SiftAggSpec *spec, double groups, double rows,
+				   double selectivity, bool can_prune, bool hybrid_used, int matched_cube,
+				   SiftRefusalCandidate *cand, SiftDerivedPreaggCost *cost)
+{
+	const SiftPreaggCubeDesc *cube = &definition->plan.cube[matched_cube];
+	const SiftPreaggCubeStats *st = &scaled[matched_cube];
+	const double covered = Min(rows, (double) facts->linked_rows);
+	const double base_uncovered = facts->base_rows > facts->linked_rows
+		? (double) (facts->base_rows - facts->linked_rows) * selectivity : 0.0;
+	const double uncovered = Max(Max(0.0, rows - covered), base_uncovered);
+	const double stale_boundary = facts->manifest_lag > 0
+		? Min(covered * 0.25, (double) sift_f2_granule_rows() * (double) Min(facts->manifest_lag, (uint64) 64)) : 0.0;
+	const double hybrid_boundary = hybrid_used ? Min(covered * 0.25, (double) sift_f2_granule_rows()) : 0.0;
+	const double boundary = hybrid_boundary + stale_boundary;
+	const double est_bytes = (double) st->bytes;
+	const double est_cells = st->est_cells;
+
+	cand->cube_ordinal = matched_cube;
+	cand->coverage = rows > 0.0 ? covered / rows : 0.0;
+	cost->cube_ordinal = matched_cube;
+	cost->coverage = cand->coverage;
+	if (IsolationIsSerializable() && definition->granularity != SIFT_PREAGG_GRANULE)
+	{
+		sift_agg_arm_candidate_refused("sift_preagg", cand, AGG_REFUSE_SERIALIZABLE, RelationGetRelationName(index), false);
+		return;
+	}
+	if (facts->has_family_meta && matched_cube < facts->family_meta.hdr.ncubes)
+	{
+		const SiftPreaggCubeMeta *cm = &facts->family_meta.cube[matched_cube];
+		const SiftPreaggRouteInput rin = {
+			.selectivity = selectivity,
+			.groups = groups,
+			.uncovered_rows = uncovered + boundary,
+			.granule_grain = definition->granularity == SIFT_PREAGG_GRANULE,
+			.has_scope = spec->scope_weights != NULL,
+			.has_lookup = spec->ext != NULL,
+			.uncovered_preds = 0
+		};
+		const double fm_bytes = (double) cm->stream_bytes * (can_prune ? selectivity : 1.0);
+		const double fm_cells = Max((double) cm->cell_count * (can_prune ? selectivity : 1.0), est_cells);
+
+		cost->rows = stored_equiv_rows(spec, cube, fm_cells > 0.0 ? fm_cells : groups, fm_bytes,
+									   uncovered, definition->granularity == SIFT_PREAGG_GLOBAL ? stale_boundary : boundary);
+		cost->rank = sift_preagg_cube_route_cost(cm, &rin);
+	}
+	else
+	{
+		cost->rows = stored_equiv_rows(spec, cube, est_cells > 0.0 ? est_cells : groups, est_bytes,
+									   uncovered, definition->granularity == SIFT_PREAGG_GLOBAL ? stale_boundary : boundary);
+		cost->rank = sift_preagg_physical_cost(&(SiftPreaggCostInput) {
+			.cube_bytes = est_bytes,
+			.est_cells = est_cells,
+			.uncovered_rows = uncovered,
+			.boundary_rows = boundary,
+			.cell_size = st->cell_size,
+			.ndims = cube->ndims
+		});
+	}
+	cost->cube = matched_cube;
+	if (cost->rows >= rows)
+		sift_agg_arm_candidate_refused("sift_preagg", cand, AGG_REFUSE_COST, RelationGetRelationName(index), false);
+}
+
 SiftDerivedPreaggCost
 sift_agg_derived_preagg_cost(Relation heap, Relation index, Relation base, const SiftAggSpec *spec, double groups, double rows, double selectivity)
 {
@@ -795,65 +861,34 @@ sift_agg_derived_preagg_cost(Relation heap, Relation index, Relation base, const
 	if (bindable_quals(index, base, sift_f2_store_open(base), spec, definition, scaled,
 					   facts->has_family_meta ? &facts->family_meta : NULL,
 					   &hybrid_used, &matched_cube))
-	{
-		const SiftPreaggCubeDesc *cube = &definition->plan.cube[matched_cube];
-		const SiftPreaggCubeStats *st = &scaled[matched_cube];
-		const double covered = Min(rows, (double) facts->linked_rows);
-		const double base_uncovered = facts->base_rows > facts->linked_rows
-			? (double) (facts->base_rows - facts->linked_rows) * selectivity : 0.0;
-		const double uncovered = Max(Max(0.0, rows - covered), base_uncovered);
-		const double stale_boundary = facts->manifest_lag > 0
-			? Min(covered * 0.25, (double) sift_f2_granule_rows() * (double) Min(facts->manifest_lag, (uint64) 64)) : 0.0;
-		const double hybrid_boundary = hybrid_used ? Min(covered * 0.25, (double) sift_f2_granule_rows()) : 0.0;
-		const double boundary = hybrid_boundary + stale_boundary;
-		const double est_bytes = (double) st->bytes;
-		const double est_cells = st->est_cells;
+		price_matched_cube(index, facts, definition, scaled, spec, groups, rows, selectivity,
+						   can_prune, hybrid_used, matched_cube, &cand, &cost);
+	else
+		sift_agg_arm_candidate_refused("sift_preagg", &cand, AGG_REFUSE_DERIVED_SHAPE, RelationGetRelationName(index), true);
+	return cost;
+}
 
-		cand.cube_ordinal = matched_cube;
-		cand.coverage = rows > 0.0 ? covered / rows : 0.0;
-		cost.cube_ordinal = matched_cube;
-		cost.coverage = cand.coverage;
-		if (IsolationIsSerializable() && definition->granularity != SIFT_PREAGG_GRANULE)
-		{
-			sift_agg_arm_candidate_refused("sift_preagg", &cand, AGG_REFUSE_SERIALIZABLE, RelationGetRelationName(index), false);
-			return cost;
-		}
-		if (facts->has_family_meta && matched_cube < facts->family_meta.hdr.ncubes)
-		{
-			const SiftPreaggCubeMeta *cm = &facts->family_meta.cube[matched_cube];
-			const SiftPreaggRouteInput rin = {
-				.selectivity = selectivity,
-				.groups = groups,
-				.uncovered_rows = uncovered + boundary,
-				.granule_grain = definition->granularity == SIFT_PREAGG_GRANULE,
-				.has_scope = spec->scope_weights != NULL,
-				.has_lookup = spec->ext != NULL,
-				.uncovered_preds = 0
-			};
-			const double fm_bytes = (double) cm->stream_bytes * (can_prune ? selectivity : 1.0);
-			const double fm_cells = Max((double) cm->cell_count * (can_prune ? selectivity : 1.0), est_cells);
+SiftDerivedPreaggCost
+sift_agg_derived_map_preagg_cost(Relation heap, Relation index, Relation base, const SiftAggSpec *spec,
+								 double groups, double rows, double selectivity)
+{
+	PreaggCostMemo local = {0};
+	const PreaggCostMemo *facts = cost_facts(heap, index, base, &local);
+	const SiftPreaggIndexSpec *definition = facts->definition;
+	SiftDerivedPreaggCost cost = {.rows = rows, .cube = -1, .cube_ordinal = -1, .coverage = -1.0};
+	SiftPreaggCubeStats scaled[SIFT_PREAGG_MAX_CUBES];
+	SiftRefusalCandidate cand = {.indexoid = RelationGetRelid(index), .amoid = index->rd_rel->relam, .cube_ordinal = -1, .coverage = -1.0};
+	int			matched_cube = -1;
+	const bool	can_prune = definition != NULL &&
+		(definition->granularity == SIFT_PREAGG_GRANULE ||
+		 (sift_col_meta_read(index).common.compat_flags & SIFT_F24_SOA_PAG2) != 0);
 
-			cost.rows = stored_equiv_rows(spec, cube, fm_cells > 0.0 ? fm_cells : groups, fm_bytes,
-										  uncovered, definition->granularity == SIFT_PREAGG_GLOBAL ? stale_boundary : boundary);
-			cost.rank = sift_preagg_cube_route_cost(cm, &rin);
-		}
-		else
-		{
-			cost.rows = stored_equiv_rows(spec, cube, est_cells > 0.0 ? est_cells : groups, est_bytes,
-										  uncovered, definition->granularity == SIFT_PREAGG_GLOBAL ? stale_boundary : boundary);
-			cost.rank = sift_preagg_physical_cost(&(SiftPreaggCostInput) {
-				.cube_bytes = est_bytes,
-				.est_cells = est_cells,
-				.uncovered_rows = uncovered,
-				.boundary_rows = boundary,
-				.cell_size = st->cell_size,
-				.ndims = cube->ndims
-			});
-		}
-		cost.cube = matched_cube;
-		if (cost.rows >= rows)
-			sift_agg_arm_candidate_refused("sift_preagg", &cand, AGG_REFUSE_COST, RelationGetRelationName(index), false);
-	}
+	if (!facts->ready || definition == NULL)
+		return cost;
+	scale_cube_stats(facts, definition, selectivity, can_prune, scaled);
+	if (sift_agg_map_preagg_plan_match(spec, base, definition, scaled, &matched_cube))
+		price_matched_cube(index, facts, definition, scaled, spec, groups, rows, selectivity,
+						   can_prune, false, matched_cube, &cand, &cost);
 	else
 		sift_agg_arm_candidate_refused("sift_preagg", &cand, AGG_REFUSE_DERIVED_SHAPE, RelationGetRelationName(index), true);
 	return cost;

@@ -124,6 +124,7 @@ typedef struct SiftF2ExtBatch
 	const SiftF2ElemStream *elem;	/* one for each group of the spec; NULL when it names none */
 	bool		visible;		/* live is what the snapshot sees (a sift_table): no row needs the heap to say it */
 	const SiftPartDesc *part;	/* the part the rows are of; NULL for the slab of a partition */
+	uint32		granule;		/* granule ordinal within part when part != NULL */
 } SiftF2ExtBatch;
 
 /* What the predicates of the spec left of the index, and how the element columns were decoded */

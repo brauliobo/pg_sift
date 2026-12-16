@@ -5,8 +5,11 @@
 /* check-memory: allow-allocs every array here follows the arms of one cohort, not the rows of the table */
 #include "postgres.h"
 
+#include "miscadmin.h"
+
 #include "agg/fuse/fuse.h"
 #include "agg/scope/route.h"
+#include "col/f2/agg/map_preagg.h"
 #include "col/f2/agg/unnest/int.h"
 #include "col/f2/agg/unnest/run.h"
 
@@ -204,14 +207,157 @@ arm_batch(const UnRun *u, ArmMap *m, const SiftF2ExtBatch *b, SiftF2ExtBatch *ou
 	return out;
 }
 
+typedef struct ArmGranKey
+{
+	uint64		gen;
+	uint32		g;
+	bool		used;
+} ArmGranKey;
+
+typedef struct ArmGranSet
+{
+	ArmGranKey *slots;
+	uint32		cap;
+	uint32		n;
+} ArmGranSet;
+
+static uint32
+gran_hash(uint64 gen, uint32 g)
+{
+	uint64		h = gen ^ ((uint64) g * UINT64CONST(0x9e3779b97f4a7c15));
+
+	h ^= h >> 30;
+	h *= UINT64CONST(0xbf58476d1ce4e5b9);
+	h ^= h >> 27;
+	return (uint32) h;
+}
+
 static void
-run_own_pull(UnRun *u)
+arm_gset_add(ArmGranSet *set, uint64 gen, uint32 g)
+{
+	if (set->n * 2 >= set->cap)
+	{
+		const uint32 ncap = set->cap == 0 ? 64 : set->cap * 2;
+		ArmGranKey *nslots = palloc0_array(ArmGranKey, ncap);
+
+		for (uint32 i = 0; i < set->cap; i++)
+		{
+			if (!set->slots[i].used)
+				continue;
+			{
+				uint32		pos = gran_hash(set->slots[i].gen, set->slots[i].g) & (ncap - 1);
+
+				while (nslots[pos].used)
+					pos = (pos + 1) & (ncap - 1);
+				nslots[pos] = set->slots[i];
+			}
+		}
+		if (set->slots != NULL)
+			pfree(set->slots);
+		set->slots = nslots;
+		set->cap = ncap;
+	}
+	{
+		uint32		pos = gran_hash(gen, g) & (set->cap - 1);
+
+		while (set->slots[pos].used)
+		{
+			if (set->slots[pos].gen == gen && set->slots[pos].g == g)
+				return;
+			pos = (pos + 1) & (set->cap - 1);
+		}
+		set->slots[pos] = (ArmGranKey) {.gen = gen,.g = g,.used = true};
+		set->n++;
+	}
+}
+
+static bool
+arm_gset_has(const ArmGranSet *set, uint64 gen, uint32 g)
+{
+	uint32		pos;
+
+	if (set->cap == 0)
+		return false;
+	pos = gran_hash(gen, g) & (set->cap - 1);
+	while (set->slots[pos].used)
+	{
+		if (set->slots[pos].gen == gen && set->slots[pos].g == g)
+			return true;
+		pos = (pos + 1) & (set->cap - 1);
+	}
+	return false;
+}
+
+static bool
+arm_gen_in_list(const uint64 *gens, int n, uint64 gen)
+{
+	for (int i = 0; i < n; i++)
+	{
+		if (gens[i] == gen)
+			return true;
+		if (gens[i] > gen)
+			break;
+	}
+	return false;
+}
+
+typedef struct ArmsPreaggCtx
+{
+	int			n;
+	const bool *alone;
+	SiftAggMapPreagg **maps;
+	const uint64 **skip_gens;
+	const int  *nskip_gens;
+	ArmGranSet *served;
+} ArmsPreaggCtx;
+
+static bool
+arm_gran_served(const ArmsPreaggCtx *ctx, int i, uint64 gen, uint32 g)
+{
+	return (ctx->nskip_gens[i] > 0 && arm_gen_in_list(ctx->skip_gens[i], ctx->nskip_gens[i], gen)) ||
+		arm_gset_has(&ctx->served[i], gen, g);
+}
+
+static bool
+arms_try_granule(void *arg, const SiftF2GranOffer *o)
+{
+	ArmsPreaggCtx *ctx = (ArmsPreaggCtx *) arg;
+	bool		all_done = true;
+
+	for (int i = 0; i < ctx->n; i++)
+	{
+		if (ctx->alone[i])
+			continue;
+		if (ctx->maps[i] == NULL)
+		{
+			all_done = false;
+			continue;
+		}
+		if (ctx->nskip_gens[i] > 0 && arm_gen_in_list(ctx->skip_gens[i], ctx->nskip_gens[i], o->desc->part_gen))
+			continue;
+		if (sift_agg_map_preagg_try_granule(ctx->maps[i], o))
+			arm_gset_add(&ctx->served[i], o->desc->part_gen, o->g);
+		else
+			all_done = false;
+	}
+	return all_done;
+}
+
+static void
+run_own_pull(UnRun *u, SiftAggMapPreagg *map, Snapshot snap)
 {
 	const SiftF2ExtBatch *b;
 
-	u->pull = sift_f2_pull_begin(u->host, u->snap, &u->ps);
+	if (map != NULL)
+		u->ps.plan = sift_agg_map_preagg_cover(map, snap, &u->ps.skip_gens, &u->ps.nskip_gens);
+	u->ps.gran_sink = map != NULL ? sift_agg_map_preagg_try_granule : NULL;
+	u->ps.gran_arg = map;
+	u->pull = sift_f2_pull_begin(u->host, snap, &u->ps);
 	while ((b = sift_f2_pull_next(u->pull)) != NULL)
+	{
+		CHECK_FOR_INTERRUPTS();
 		sift_f2_unnest_batch(u, b);
+	}
 	sift_f2_unnest_pull_end(u);
 }
 
@@ -221,14 +367,25 @@ sift_agg_unnest_run_arms(SiftAggFuseCohort *cohort, const SiftAggScanArm *arms, 
 	const int	n = cohort->narms;
 	UnRun	   *u = sift_palloc0_aligned(UnRun, n);
 	ArmMap	   *m = palloc0(n * sizeof(ArmMap));
+	SiftAggMapPreagg **maps = palloc0_array(SiftAggMapPreagg *, n);
+	const uint64 **skip_gens = palloc0_array(const uint64 *, n);
+	int		   *nskip_gens = palloc0_array(int, n);
+	ArmGranSet *served = palloc0_array(ArmGranSet, n);
 	SharedSpec	sh = {0};
 	SiftF2Pull *pull;
 	const SiftF2ExtBatch *b;
 	SiftF2ExtBatch view;
+	bool		any_map = false;
+	bool		all_skip = true;
+	const struct SiftPlanSnapshot *shared_plan = NULL;
+	int			first_shared = -1;
+	ArmsPreaggCtx ctx = {.n = n,.alone = alone,.maps = maps,.skip_gens = skip_gens,.nskip_gens = nskip_gens,.served = served};
 
 	for (int i = 0; i < n; i++)
 	{
 		sift_f2_unnest_open(&u[i], arms[i].spec, arms[i].group, heap, index, NULL, 0, snap, arms[i].stats, arms[i].star);
+		sift_f2_unnest_xtest_open(&u[i]);
+		maps[i] = sift_agg_map_preagg_begin(&u[i]);
 		if (i == 0)
 		{
 			sh.ps.npred = u[0].ps.npred;
@@ -236,19 +393,76 @@ sift_agg_unnest_run_arms(SiftAggFuseCohort *cohort, const SiftAggScanArm *arms, 
 		}
 		alone[i] = !union_arm(&sh, &u[i], &m[i]);
 	}
+	for (int i = 0; i < n; i++)
+	{
+		if (alone[i])
+			continue;
+		if (first_shared < 0)
+			first_shared = i;
+		if (maps[i] != NULL)
+		{
+			const struct SiftPlanSnapshot *plan = sift_agg_map_preagg_cover(maps[i], snap, &skip_gens[i], &nskip_gens[i]);
+
+			any_map = true;
+			if (shared_plan == NULL && plan != NULL)
+				shared_plan = plan;
+			if (nskip_gens[i] == 0)
+				all_skip = false;
+		}
+		else
+			all_skip = false;
+	}
+	if (all_skip && first_shared >= 0 && shared_plan != NULL)
+	{
+		uint64	   *common = palloc_array(uint64, nskip_gens[first_shared]);
+		int			ncommon = 0;
+
+		for (int k = 0; k < nskip_gens[first_shared]; k++)
+		{
+			const uint64 gen = skip_gens[first_shared][k];
+			bool		ok = true;
+
+			for (int i = 0; i < n; i++)
+				if (!alone[i] && i != first_shared && !arm_gen_in_list(skip_gens[i], nskip_gens[i], gen))
+				{
+					ok = false;
+					break;
+				}
+			if (ok)
+				common[ncommon++] = gen;
+		}
+		if (ncommon > 0)
+		{
+			sh.ps.plan = shared_plan;
+			sh.ps.skip_gens = common;
+			sh.ps.nskip_gens = ncommon;
+		}
+	}
+	if (any_map)
+	{
+		sh.ps.gran_sink = arms_try_granule;
+		sh.ps.gran_arg = &ctx;
+	}
 	sh.ps.router = sift_agg_scope_router(arms[0].spec);
 	pull = sift_f2_pull_begin(index, snap, &sh.ps);
 	for (int i = 0; i < n; i++)
 		u[i].pull = pull;
 	while ((b = sift_f2_pull_next(pull)) != NULL)
+	{
+		CHECK_FOR_INTERRUPTS();
 		for (int i = 0; i < n; i++)
-			if (!alone[i])
+			if (!alone[i] && (!any_map || b->part == NULL || !arm_gran_served(&ctx, i, b->part->part_gen, b->granule)))
 				sift_f2_unnest_batch(&u[i], arm_batch(&u[i], &m[i], b, &view));
+	}
 	sift_f2_pull_end(pull);
 	for (int i = 0; i < n; i++)
 	{
 		if (alone[i])
-			run_own_pull(&u[i]);
+			run_own_pull(&u[i], maps[i], snap);
+		if (maps[i] != NULL)
+			sift_agg_map_preagg_end(maps[i]);
+		if (served[i].slots != NULL)
+			pfree(served[i].slots);
 		sift_f2_unnest_close(&u[i]);
 	}
 }

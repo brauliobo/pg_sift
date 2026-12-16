@@ -148,6 +148,29 @@ sift_preagg_cube_time_grain(const SiftPreaggCubeDesc *cd, const SiftColSchema *s
 	return finest;
 }
 
+static inline double
+sift_preagg_elem_cube_per_cell(const SiftPreaggCubeDesc *cd, bool has_dist)
+{
+	double		per_cell = 0.75 + 0.10 * Max((double) cd->ndims, 1.0);
+
+	if (has_dist)
+		per_cell += 0.10;
+	for (int d = 0; d < cd->ndims; d++)
+		if (cd->dim_kind[d] == SIFT_PDIM_DICT32 || cd->dim_kind[d] == SIFT_PDIM_IMAGE32)
+			per_cell += 0.05;
+	return per_cell;
+}
+
+static inline double
+sift_preagg_elem_raw_budget(uint64 base_rows, double match_frac, bool has_dist, bool two_level)
+{
+	const double rows = (double) base_rows;
+	const double frac = match_frac < 0.01 ? 0.01 : (match_frac > 1.0 ? 1.0 : match_frac);
+	const double per_matched = two_level ? 4.5 : (has_dist ? 4.0 : 3.0);
+
+	return rows * 0.25 + (rows * frac) * per_matched;
+}
+
 /*
  * Return true when folding ncells of element cube cd (aggregating total_elems
  * raw elements, or base_rows if unavailable) is cheaper than scanning raw.
@@ -158,16 +181,11 @@ sift_preagg_elem_cube_beats_raw(const SiftPreaggCubeDesc *cd, uint32 ncells,
 								bool has_dist, bool two_level)
 {
 	const double elems = (double) (total_elems > 0 ? total_elems : base_rows);
-	double		per_cell = 0.75 + 0.10 * Max((double) cd->ndims, 1.0);
+	const double per_cell = sift_preagg_elem_cube_per_cell(cd, has_dist);
 	const double raw_factor = two_level ? 2.0 : 1.6;
 
 	if (ncells < 64 || elems <= 0.0)
 		return true;
-	if (has_dist)
-		per_cell += 0.10;
-	for (int d = 0; d < cd->ndims; d++)
-		if (cd->dim_kind[d] == SIFT_PDIM_DICT32 || cd->dim_kind[d] == SIFT_PDIM_IMAGE32)
-			per_cell += 0.05;
 	return (double) ncells * per_cell < elems * raw_factor;
 }
 

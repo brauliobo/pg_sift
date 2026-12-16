@@ -12,6 +12,7 @@
 #include "agg/stats.h"
 #include "col/f2/f2.h"
 #include "col/f2/agg/colstat.h"
+#include "col/f2/agg/map_preagg_contract.h"
 #include "col/f2/agg/map_preagg_int.h"
 #include "col/f2/agg/preagg_lattice.h"
 #include "col/f2/preagg/delta.h"
@@ -28,10 +29,8 @@ sift_agg_map_preagg_begin(UnRun *u)
 	uint64		dims;
 	uint32		common_mask = ~UINT32_C(0);
 
-	if (u->x->elem.group_leaf < 0 || u->x->elem.image != 0 ||
-		(u->pipe->sink != NULL && u->pipe->sink != sift_f2_unnest_scope_sink) || u->pipe->rows != NULL ||
-		!sift_agg_elem_cells_ok_f2(spec, eev, &dims, true, true) || !sift_agg_preagg_fn_ok(u->x->elem.fn) ||
-		(u->x->where != NIL && !u->where_preds))
+	if ((u->pipe->sink != NULL && u->pipe->sink != sift_f2_unnest_scope_sink) || u->pipe->rows != NULL ||
+		!sift_agg_map_preagg_spec_ok(spec, eev, &dims) || (u->x->where != NIL && !u->where_preds))
 		return NULL;
 	for (int s = 0; s < spec->nsets; s++)
 		common_mask &= spec->set_mask[s];
@@ -821,7 +820,7 @@ map_try_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char **miss_r
 		return map_set_miss(miss_reason, miss_fixable, "pred_not_in_cube", true);
 	if (pruned)
 	{
-		m->u->stats->grans_preagg++;
+		sift_preagg_note_elem_hit(pb->stored, o, pb->cube, m->u->stats);
 		return true;
 	}
 	need_live = pb->stored != NULL && pb->stored->live &&
@@ -834,10 +833,19 @@ map_try_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char **miss_r
 	if (!need_live && pb->pp->wire_layout == SIFT_PAG_WIRE_SOA)
 	{
 		SiftPreaggReadSpec rspec;
+		bool		budget_exceeded = false;
 
 		sift_agg_map_build_read_spec(m, o, cd, &rspec);
+		rspec.budget_exceeded = &budget_exceeded;
 		sift_preagg_gran_read_projected(pb->stored != NULL ? pb->stored->index : o->rel, pb->pp, pb->cube,
 										sift_preagg_stored_slot(pb->record, o->g), &rspec, &gran);
+		if (budget_exceeded)
+		{
+			*miss_reason = "cube_cost_exceeds_raw";
+			*miss_fixable = false;
+			MemoryContextSwitchTo(old);
+			return false;
+		}
 	}
 	else
 		sift_preagg_gran_read_view(pb->stored != NULL ? pb->stored->index : o->rel, pb->pp, pb->cube,
@@ -982,9 +990,7 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		ok = map_try_bound(m, o, &miss_reason, &miss_fixable);
 	}
 	if (!ok)
-		sift_preagg_note_miss(&m->misses, o->rel,
-							  miss_reason != NULL ? miss_reason : (o->patch != NULL ? "col_delta_patch" : "no_matching_cube"),
-							  miss_reason != NULL ? miss_fixable : (o->patch == NULL));
+		sift_agg_map_note_miss(m, o, miss_reason, miss_fixable);
 	return ok;
 }
 
