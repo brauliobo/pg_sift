@@ -297,8 +297,8 @@ agg/group/fast.c	allocate	batch_room
 agg/group/fast.c	allocate loop*8	sift_wide_dict_upsert
 agg/group/fast.c	allocate*4 loop*2	sift_wide_batch_build
 agg/group/fast.c	allocate*5	sift_wide_batch_init
-agg/group/fast.c	loop	sift_pack_key sift_pack_plan sift_str_batch_upsert sift_wide_batch_upsert
-agg/group/fast.c	loop*2	sift_pack_batch
+agg/group/fast.c	loop	sift_pack_key sift_pack_plan sift_wide_batch_upsert
+agg/group/fast.c	loop*2	sift_pack_batch sift_str_batch_upsert
 agg/group/filter.c	allocate loop	group_filter_init
 agg/group/filter.c	loop	group_filter_take
 agg/group/gid_fold.c	loop	gid_best_f64 gid_best_i64 gid_sum_i128
