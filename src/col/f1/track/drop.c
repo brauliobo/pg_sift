@@ -397,11 +397,65 @@ still_orphan(Oid trigger, Oid funcoid)
 	return false;
 }
 
+/* Drop any orphaned track_changes triggers on heapoid whose index no longer exists, without waiting on busy locks. */
+void
+sift_col_track_clean_orphans(Oid heapoid)
+{
+	Oid			funcoid;
+	Relation	trel;
+	ScanKeyData key;
+	SysScanDesc scan;
+	HeapTuple	tp;
+	List	   *orphans = NIL;
+	bool		pushed = false;
+
+	if (RecoveryInProgress() || !OidIsValid(funcoid = sift_col_track_function(true)))
+		return;
+	trel = table_open(TriggerRelationId, AccessShareLock);
+	ScanKeyInit(&key, Anum_pg_trigger_tgrelid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(heapoid));
+	scan = systable_beginscan(trel, TriggerRelidNameIndexId, true, NULL, 1, &key);
+	while (HeapTupleIsValid(tp = systable_getnext(scan)))
+	{
+		Form_pg_trigger tg = (Form_pg_trigger) GETSTRUCT(tp);
+
+		if (tg->tgfoid == funcoid && !OidIsValid(sift_col_track_trigger_index(tg->oid)))
+			orphans = lappend_oid(orphans, tg->oid);
+	}
+	systable_endscan(scan);
+	table_close(trel, AccessShareLock);
+	if (orphans == NIL)
+		return;
+	if (!sift_catalog_write_ok() || !ConditionalLockRelationOid(heapoid, AccessExclusiveLock))
+	{
+		list_free(orphans);
+		sift_col_track_orphan_fired();
+		return;
+	}
+	if (!ActiveSnapshotSet())
+	{
+		PushActiveSnapshot(GetTransactionSnapshot());
+		pushed = true;
+	}
+	foreach_oid(toid, orphans)
+		if (still_orphan(toid, funcoid))
+			sift_col_track_delete_trigger(toid);
+	CommandCounterIncrement();
+	if (pushed)
+		PopActiveSnapshot();
+	list_free(orphans);
+}
+
 static void
 remove_orphans(Oid funcoid)
 {
 	bool		later = false;
 
+	if (!sift_catalog_write_ok())
+	{
+		if (orphan_triggers(funcoid) != NIL)
+			ask_orphans(GetTopTransactionId());
+		return;
+	}
 	foreach_ptr(TrackTrigger, t, orphan_triggers(funcoid))
 	{
 		if (!ConditionalLockRelationOid(t->relid, AccessExclusiveLock))

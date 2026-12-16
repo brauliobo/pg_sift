@@ -424,6 +424,31 @@ sift_col_swap_origin(Relation heap, Relation index, bool triggered)
 	return copied_from(heap, index, origin, triggered) ? origin : InvalidOid;
 }
 
+/* Origin's triggers can stay with the copy at REINDEX CONCURRENTLY swap only when origin has the same Format 1 per-event trigger shape (not Format 2's combined trigger). */
+static bool
+can_reuse_origin(Relation heap, Relation index, Oid origin)
+{
+	Relation	orig;
+	List	   *trigs;
+	Hear		h[2];
+	bool		ok = false;
+
+	if (!OidIsValid(origin) || (orig = try_relation_open(origin, AccessShareLock)) == NULL)
+		return false;
+	if (!out_of_service(orig) && !sift_col_ops(orig)->tracks_addresses &&
+		sift_col_track_ctid(orig) == sift_col_track_ctid(index))
+	{
+		trigs = sift_col_hear_find(orig, sift_col_track_ctid(index));
+		sift_col_hear_read(RelationGetRelid(heap), index, trigs, h);
+		ok = h[0].whole && h[1].whole;
+		foreach_ptr(HearTrig, t, trigs)
+			ok &= t->shape && (t->events == HEAR_EVENT(0) || t->events == HEAR_EVENT(1));
+		list_free_deep(trigs);
+	}
+	relation_close(orig, AccessShareLock);
+	return ok;
+}
+
 /*
  * Installs the two triggers and makes the log complete: unless all is in place already (a new baseline whenever a trigger is new or another row). A NOTICE says it. Triggers that are not what
  * the option makes and cannot be made under the lock the caller holds (may_make_triggers) are left, and the log stays incomplete: the reads check the heap.
@@ -449,9 +474,10 @@ sift_col_track_install(Relation heap, Relation index, bool concurrent)
 	channel_read(heap, index, present, ok, chan.witness);
 	/*
 	 * The triggers stay when they are what the option made, whatever log they come to: the log names their identities and its baseline is taken under the lock of the caller. The copy of a
-	 * concurrent swap has none of its own: dropping the old index would drop them with it, and DROP TRIGGER takes the lock that no writer gets past.
+	 * concurrent swap has none of its own when origin's triggers already match Format 1's per-event shape: dropping the old index would drop them with it, and DROP TRIGGER takes the lock that
+	 * no writer gets past. When origin has another format's trigger shape (Format 2 -> Format 1) or no valid triggers, the copy makes its own and keeps them across the swap.
 	 */
-	if (!(ok[0] && ok[1]) && (!concurrent || !OidIsValid(sift_col_swap_origin(heap, index, true))))
+	if (!(ok[0] && ok[1]) && (!concurrent || !can_reuse_origin(heap, index, sift_col_swap_origin(heap, index, true))))
 	{
 		bool		may = sift_col_hear_may_make(heap, index, concurrent);
 
@@ -471,6 +497,13 @@ sift_col_track_install(Relation heap, Relation index, bool concurrent)
 		sift_col_hear_drop_all(index);
 		sift_col_hear_create(heap, index);
 		CommandCounterIncrement();
+		if (concurrent)
+		{
+			Oid			ric_origin = sift_col_ric_origin(index);
+
+			if (OidIsValid(ric_origin))
+				sift_col_hear_defer_swap(ric_origin, index);
+		}
 	}
 	/* writers run beside a concurrent build: what they ended before the triggers is not known, so the log is not complete */
 	if (concurrent)
@@ -495,6 +528,13 @@ sift_col_track_install(Relation heap, Relation index, bool concurrent)
  * ALTER INDEX or REINDEX.
  */
 static bool
+log_needs_rebaseline(const SiftTombLog *log, const uint32 witness[2])
+{
+	return log->chan.flags != SIFT_TOMB_CURRENT || witness[0] != log->chan.witness[0] || witness[1] != log->chan.witness[1] ||
+		(TransactionIdIsNormal(log->chan.base_xid) && sift_xid_state(log->chan.base_xid) == SIFT_XID_ABORTED);
+}
+
+static bool
 rebaseline_due(Relation heap, Relation index, const SiftTombLog *log, uint32 witness[2])
 {
 	bool		present[2],
@@ -503,8 +543,38 @@ rebaseline_due(Relation heap, Relation index, const SiftTombLog *log, uint32 wit
 	channel_read(heap, index, present, ok, witness);
 	if (!ok[0] || !ok[1])
 		return false;
-	return log->chan.flags != SIFT_TOMB_CURRENT || witness[0] != log->chan.witness[0] || witness[1] != log->chan.witness[1] ||
-		(TransactionIdIsNormal(log->chan.base_xid) && sift_xid_state(log->chan.base_xid) == SIFT_XID_ABORTED);
+	return log_needs_rebaseline(log, witness);
+}
+
+static void
+request_track_rearm(Relation index)
+{
+	if (!sift_async_maintenance || !IsUnderPostmaster || IsParallelWorker() || RecoveryInProgress() ||
+		index->rd_rel->relpersistence == RELPERSISTENCE_TEMP || !sift_col_track_on(index))
+		return;
+	if (sift_maint_register_worker(index, SIFT_WK_COL_TRACK))
+		sift_stat_add(SIFT_STAT_MAINT_ASKS, 1);
+}
+
+/*
+ * Requests the maintenance worker to re-arm missing or wrong-shape triggers (e.g. after a concurrent build that could not take the lock, or a cross-format swap) found during VACUUM, without
+ * overriding user-disabled or origin-only triggers (ENABLE TRIGGER ALL stays with the worker or ALTER INDEX).
+ */
+static void
+request_rearm_if_missing(Relation index, Relation heap)
+{
+	List	   *trigs;
+	HearPlan	plan;
+	bool		needed;
+
+	if (!sift_index_ready(index) || !index->rd_index->indisvalid)
+		return;
+	trigs = sift_col_hear_find(index, sift_col_track_ctid(index));
+	plan = sift_col_hear_plan(heap, index, trigs);
+	needed = !plan.bad && plan.make != NIL && plan.enable == NIL;
+	list_free_deep(trigs);
+	if (needed)
+		request_track_rearm(index);
 }
 
 /*
@@ -515,16 +585,28 @@ rebaseline_due(Relation heap, Relation index, const SiftTombLog *log, uint32 wit
  * baseline would hide that row), keeps the triggers as they are (every change to one takes a stronger lock), and lets the writers go on: a version a writer ends meanwhile gets its tombstone
  * from the trigger, and the readers whose snapshot does not see this transaction check the heap (sift_col_track_ok). 71 ms (a vacuumed table) to 119 ms (30,000 rows each updated, deleted and
  * inserted since the VACUUM) for 600,000 rows, 3 kB to 14 MB of WAL. Not on a standby, which has the result by replication, and reads the heap until then.
- * Returns whether it ran: not for a log that is current, an index that does not track, or triggers that are not what the option made (the install or a REINDEX makes that one complete).
+ * Returns whether it ran: not for a log that is current, an index that does not track, or triggers that are not what the option made (missing or wrong-shape triggers are re-armed when the table
+ * lock is free; user-disabled or origin-only triggers wait for the worker or ALTER INDEX).
  */
 bool
 sift_col_track_rebaseline(Relation index, Relation heap)
 {
 	SiftTombLog *log;
 	SiftTombChan chan;
+	bool		present[2],
+				ok[2];
 
 	Assert(CheckRelationLockedByMe(heap, ShareUpdateExclusiveLock, true));
-	if (RecoveryInProgress() || !trackable(heap, index) || (log = sift_col_log(index)) == NULL || !rebaseline_due(heap, index, log, chan.witness))
+	if (RecoveryInProgress() || !trackable(heap, index) || (log = sift_col_log(index)) == NULL)
+		return false;
+	sift_col_track_clean_orphans(RelationGetRelid(heap));
+	channel_read(heap, index, present, ok, chan.witness);
+	if (!ok[0] || !ok[1])
+	{
+		request_rearm_if_missing(index, heap);
+		return false;
+	}
+	if (!log_needs_rebaseline(log, chan.witness))
 		return false;
 	baseline(index, heap, log);
 	chan.flags = SIFT_TOMB_CURRENT;
@@ -557,12 +639,16 @@ bool
 sift_col_track_rearm(Relation index, Relation heap)
 {
 	HearPlan	plan;
+	bool		ok;
 
 	Assert(CheckRelationLockedByMe(heap, ShareRowExclusiveLock, true));
 	if (RecoveryInProgress() || !trackable(heap, index) || !sift_col_track_rearmable(index, heap))
 		return false;
 	plan = sift_col_hear_plan(heap, index, sift_col_hear_find(index, sift_col_track_ctid(index)));
-	return sift_col_hear_apply(heap, index, &plan);
+	ok = sift_col_hear_apply(heap, index, &plan);
+	if (ok)
+		sift_col_track_clean_orphans(RelationGetRelid(heap));
+	return ok;
 }
 
 /*

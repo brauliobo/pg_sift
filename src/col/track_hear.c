@@ -6,6 +6,7 @@
 
 #include "access/genam.h"
 #include "access/htup_details.h"
+#include "access/relation.h"
 #include "access/skey.h"
 #include "access/stratnum.h"
 #include "access/table.h"
@@ -26,6 +27,7 @@
 
 #include "col/am.h"
 #include "col/track_hear.h"
+#include "core/cachebudget.h"
 #include "core/restrict.h"
 
 /* Every table above relid, through partitions and inheritance, appended to *parents */
@@ -468,4 +470,94 @@ sift_col_hear_remove(Relation index)
 							errdetail("A statement holds it, and this one holds the table of the index, which that statement may be waiting for."),
 							errhint("Run the statement again.")));
 	sift_col_hear_drop_all(index);
+}
+
+typedef struct HearSwap
+{
+	Oid			origin;
+	Oid			copy;
+	int			ntriggers;
+	Oid		   *triggers;
+} HearSwap;
+
+static List *hear_swaps;
+static MemoryContext hear_swap_cx;
+
+static void
+move_trigger_dependency(Oid from, Oid to, Oid trigger)
+{
+	ObjectAddress idx,
+				trg;
+
+	sift_undepend(RelationRelationId, from, DEPENDENCY_NORMAL, TriggerRelationId, trigger);
+	sift_undepend(TriggerRelationId, trigger, DEPENDENCY_AUTO, RelationRelationId, from);
+	ObjectAddressSet(idx, RelationRelationId, to);
+	ObjectAddressSet(trg, TriggerRelationId, trigger);
+	sift_depend(&idx, &trg, DEPENDENCY_NORMAL);
+}
+
+/* PostgreSQL exchanges the dependencies of both indexes at REINDEX CONCURRENTLY swap. Keep each trigger with the format it served during validation. */
+static void
+hear_swap_xact(XactEvent event, void *arg)
+{
+	if (event == XACT_EVENT_PRE_COMMIT && TransactionIdIsValid(GetTopTransactionIdIfAny()))
+	{
+		CommandCounterIncrement();
+		foreach_ptr(HearSwap, swap, hear_swaps)
+		{
+			if (!get_index_isvalid(swap->copy))
+				continue;
+			if (!get_index_isvalid(swap->origin))
+			{
+				Relation	copy = index_open(swap->copy, NoLock);
+				List	   *swapped = sift_col_hear_find(copy, false);
+
+				foreach_ptr(HearTrig, t, swapped)
+					move_trigger_dependency(swap->copy, swap->origin, t->oid);
+				list_free_deep(swapped);
+				for (int i = 0; i < swap->ntriggers; i++)
+					move_trigger_dependency(swap->origin, swap->copy, swap->triggers[i]);
+				index_close(copy, NoLock);
+			}
+			pfree(swap->triggers);
+			pfree(swap);
+			hear_swaps = foreach_delete_current(hear_swaps, swap);
+		}
+	}
+	if (event == XACT_EVENT_ABORT || hear_swaps == NIL)
+	{
+		UnregisterXactCallback(hear_swap_xact, NULL);
+		sift_cache_delete_context(hear_swap_cx);
+		hear_swap_cx = NULL;
+		hear_swaps = NIL;
+	}
+}
+
+void
+sift_col_hear_defer_swap(Oid origin, Relation copy)
+{
+	List	   *trigs = sift_col_hear_find(copy, false);
+	int			n = list_length(trigs);
+	MemoryContext old;
+	HearSwap   *swap;
+	int			i = 0;
+
+	if (n == 0)
+		return;
+	if (hear_swap_cx == NULL)
+	{
+		RegisterXactCallback(hear_swap_xact, NULL);
+		hear_swap_cx = sift_cache_create_context("sift concurrent track swaps");
+	}
+	old = MemoryContextSwitchTo(hear_swap_cx);
+	swap = palloc(sizeof(*swap));
+	swap->origin = origin;
+	swap->copy = RelationGetRelid(copy);
+	swap->ntriggers = n;
+	swap->triggers = palloc(sizeof(Oid) * n);
+	foreach_ptr(HearTrig, t, trigs)
+		swap->triggers[i++] = t->oid;
+	hear_swaps = lappend(hear_swaps, swap);
+	MemoryContextSwitchTo(old);
+	list_free_deep(trigs);
 }

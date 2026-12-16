@@ -256,7 +256,6 @@ src/col/f2/l0/slab.c	56
 src/col/f2/l0/stage_test.c	9
 src/col/f2/lookup/cache.c	10
 src/col/f2/marks.c	8
-src/col/f2/meta.c	24
 src/col/f2/part/dyn_part.c	12
 src/col/f2/part/pin_scan.c	11
 src/col/f2/part/read.c	11
@@ -290,7 +289,6 @@ src/col/f2/tid/offsets_test.c	9
 src/col/f2/tier/obj.c	8
 src/col/f2/tier/tier.c	8
 src/col/f2/track.c	9
-src/col/f2/write.c	24
 src/col/f2/zone_test.c	8
 src/col/granule/cfilt/simd_neon.c	18
 src/col/granule/cfilt/simd_x86.c	8

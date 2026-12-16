@@ -2869,7 +2869,7 @@ col/f1/tomblog.c	loop	log_inval sift_col_log_cache_stats trim_journal
 col/f1/tomblog.c	loop*3	log_changes
 col/f1/track/drop.c	allocate loop	our_triggers
 col/f1/track/drop.c	col.index.drop.cleanup.deferred.indexes	sift_col_track_dropping
-col/f1/track/drop.c	loop	depends_index legacy_index orphan_slot_find_locked orphan_slot_locked
+col/f1/track/drop.c	loop	depends_index legacy_index orphan_slot_find_locked orphan_slot_locked sift_col_track_clean_orphans
 col/f1/track/drop.c	loop*2	sift_col_track_orphans_main
 col/f1/track/drop.c	sql	sift_col_track_convert
 col/f1/track/dv.c	allocate	sift_col_dead_begin write_records
@@ -5570,7 +5570,6 @@ col/f2/view.c	loop	sparse_codes strs_view
 col/f2/view.c	loop*2	sift_f2_decode_keyp
 col/f2/view.c	loop*4	sparse_view
 col/f2/view.c	loop*5	sift_f2_decode_elem_view
-col/f2/write.c	allocate	defer_track_swap
 col/f2/write.c	allocate callback	sift_f2_ambulkdelete
 col/f2/write.c	allocate*2	record_dead
 col/f2/write.c	allocate*2 loop*2	apply_probe_dead probe_index_parts
@@ -5885,7 +5884,8 @@ col/suggest.c	loop*2	emit suggest_heap
 col/suggest.c	sql	sift_col_suggest_paths
 col/track_hear.c	allocate	read_trigger
 col/track_hear.c	allocate loop	sift_col_hear_plan
-col/track_hear.c	loop	add_parents sift_col_hear_create sift_col_hear_lock_briefly sift_col_hear_read
+col/track_hear.c	allocate*2	sift_col_hear_defer_swap
+col/track_hear.c	loop	add_parents hear_swap_xact sift_col_hear_create sift_col_hear_lock_briefly sift_col_hear_read
 col/track_hear.c	loop*2	sift_col_hear_find
 col/types.c	allocate	image_datum opaque_image sift_col_lanes_interval sift_col_numeric_exception sift_col_numeric_image text_datum
 col/types.c	loop	make_lanes numeric_exception sift_col_datum_values_att type_of_tag

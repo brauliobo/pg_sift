@@ -759,80 +759,6 @@ sift_f2_track_probe_heap(Relation rel, Relation heap)
 	PG_END_TRY();
 }
 
-typedef struct TrackSwap
-{
-	Oid			origin;
-	Oid			copy;
-	Oid			trigger;
-} TrackSwap;
-
-static List *track_swaps;
-static MemoryContext track_swap_cx;
-
-static void
-move_trigger_dependency(Oid from, Oid to, Oid trigger)
-{
-	ObjectAddress idx, trg;
-
-	sift_undepend(RelationRelationId, from, DEPENDENCY_NORMAL, TriggerRelationId, trigger);
-	sift_undepend(TriggerRelationId, trigger, DEPENDENCY_AUTO, RelationRelationId, from);
-	ObjectAddressSet(idx, RelationRelationId, to);
-	ObjectAddressSet(trg, TriggerRelationId, trigger);
-	sift_depend(&idx, &trg, DEPENDENCY_NORMAL);
-}
-
-/* PostgreSQL exchanges the dependencies of both indexes. Keep each trigger
- * with the format it served during validation, before the seal callback. */
-static void
-track_swap_xact(XactEvent event, void *arg)
-{
-	if (event == XACT_EVENT_PRE_COMMIT && TransactionIdIsValid(GetTopTransactionIdIfAny()))
-	{
-		CommandCounterIncrement();
-		foreach_ptr(TrackSwap, swap, track_swaps)
-		{
-			if (!get_index_isvalid(swap->copy))
-				continue;
-			if (!get_index_isvalid(swap->origin))
-			{
-				Relation	copy = index_open(swap->copy, NoLock);
-
-				foreach_ptr(HearTrig, t, sift_col_hear_find(copy, false))
-					move_trigger_dependency(swap->copy, swap->origin, t->oid);
-				move_trigger_dependency(swap->origin, swap->copy, swap->trigger);
-				index_close(copy, NoLock);
-			}
-			pfree(swap);
-			track_swaps = foreach_delete_current(track_swaps, swap);
-		}
-	}
-	if (event == XACT_EVENT_ABORT || track_swaps == NIL)
-	{
-		UnregisterXactCallback(track_swap_xact, NULL);
-		sift_cache_delete_context(track_swap_cx);
-		track_swap_cx = NULL;
-		track_swaps = NIL;
-	}
-}
-
-static void
-defer_track_swap(Oid origin, Relation copy, Oid trigger)
-{
-	MemoryContext old;
-	TrackSwap  *swap;
-
-	if (track_swap_cx == NULL)
-	{
-		RegisterXactCallback(track_swap_xact, NULL);
-		track_swap_cx = sift_cache_create_context("sift concurrent track swaps");
-	}
-	old = MemoryContextSwitchTo(track_swap_cx);
-	swap = palloc(sizeof(*swap));
-	*swap = (TrackSwap) {origin, RelationGetRelid(copy), trigger};
-	track_swaps = lappend(track_swaps, swap);
-	MemoryContextSwitchTo(old);
-}
-
 IndexBulkDeleteResult *
 sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexBulkDeleteCallback callback, void *callback_state)
 {
@@ -906,7 +832,7 @@ sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexB
 					sift_f2_track_defer_seal(rel, witness, OidIsValid(origin));
 				}
 				if (OidIsValid(origin) && OidIsValid(own_trigger))
-					defer_track_swap(origin, rel, own_trigger);
+					sift_col_hear_defer_swap(origin, rel);
 				if (sift_f2_journal_on(rel))
 				{
 					sift_f2_journal_raise_trim(rel, ReadNextTransactionId());

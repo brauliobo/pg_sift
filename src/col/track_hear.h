@@ -82,5 +82,6 @@ extern bool sift_col_hear_apply(Relation heap, Relation index, const HearPlan *p
 
 extern bool sift_col_hear_may_make(Relation heap, Relation index, bool concurrent);
 extern void sift_col_hear_remove(Relation index);
+extern void sift_col_hear_defer_swap(Oid origin, Relation copy);
 
 #endif

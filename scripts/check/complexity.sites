@@ -50,6 +50,11 @@ unclassified-walk	src/agg/plan/key_push.c	window_sub_quiet	3937712b156c80e4	Plan
 unclassified-walk	src/bm25/analyze/ts.c	slot_memo	6704966f4dec8636	One lookup per analyzer setup over resident configuration slots.
 unclassified-walk	src/bm25/estimate.c	sift_estimate_drop_file	a276cfba5285a5f5	One purge per file over resident estimates.
 unclassified-walk	src/col/dictcache.c	dict_evict_all	653db8903c2db7f3	Full eviction consumes each eligible dictionary once.
+unclassified-walk	src/col/f1/track/drop.c	sift_col_track_clean_orphans	838c1f41c24ff1a4	One pass over orphaned track_changes triggers on one table during cleanup.
+unclassified-walk	src/col/f1/track/track.c	can_reuse_origin	7eb45d416aacf2a2	One pass over the per-event track_changes triggers of one origin index.
+unclassified-walk	src/col/track_hear.c	hear_swap_xact	26cc3f3783a0d795	One pass over the track_changes triggers of one swapped index at REINDEX CONCURRENTLY commit.
+unclassified-walk	src/col/track_hear.c	hear_swap_xact	d046485d24db5a88	One pass over pending trigger swaps of one REINDEX CONCURRENTLY statement.
+unclassified-walk	src/col/track_hear.c	sift_col_hear_defer_swap	a0d0bc900509712b	One pass over the track_changes triggers of one newly built copy index.
 unclassified-walk	src/col/f2/tier/policy.c	opened_for	1208dc70f1e75f05	Reclaim retired locations and select a policy in one pass over open slots.
 unclassified-walk	src/col/f2/tier/policy.c	policies_evict_all	95d25b9a2a31c5e3	Closing the policy cache consumes each open slot once.
 unclassified-walk	src/col/f2/tier/policy.c	revalidate	2d387ac90f8cb4e8	One pass over open policies on a policy version change.

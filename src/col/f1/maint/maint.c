@@ -23,6 +23,7 @@
 #include "col/f1/gorder/gorder.h"
 #include "col/f1/wbuf.h"
 #include "col/f1/maint/int.h"
+#include "col/track_hear.h"
 
 /* The automatic promotion and merge (sift.col_auto_merge*, registered in col/am/am.c) */
 
@@ -277,7 +278,7 @@ rebaseline_step(Oid indexoid, MemoryContext cx, const char *volatile *name)
 	SetCurrentStatementStartTimestamp();
 	StartTransactionCommand();
 	heapoid = IndexGetRelation(indexoid, true);
-	if (OidIsValid(heapoid) && !RecoveryInProgress() && ConditionalLockRelationOid(heapoid, ShareUpdateExclusiveLock) &&
+	if (OidIsValid(heapoid) && !RecoveryInProgress() && sift_col_hear_lock_briefly(heapoid, ShareUpdateExclusiveLock) &&
 		(index = try_index_open(indexoid, RowExclusiveLock)) != NULL)
 	{
 		*name = MemoryContextStrdup(cx, RelationGetRelationName(index));
