@@ -554,19 +554,12 @@ sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const
 		if (has_lookup_refs)
 			meta->common.compat_flags |= SIFT_F21_LOOKUP_REFS;
 		if (has_slices)
-		{
-			meta->common.compat_flags |= SIFT_F24_DERIVED_PAYLOAD_SLICES;
-			if (meta->common.format_minor < SIFT_F2_FMT_2_4)
-				meta->common.format_minor = SIFT_F2_FMT_2_4;
-		}
+			meta->common.compat_flags |= SIFT_F24_DERIVED_PAYLOAD_SLICES, meta->common.format_minor = Max(meta->common.format_minor, SIFT_F2_FMT_2_4);
 		if (sift_format_write_ceiling >= SIFT_F2_FMT_2_4 && sift_format_version >= SIFT_F2_FMT_2_4 &&
 			meta->common.format_minor >= SIFT_F2_FMT_2_1 && meta->common.format_minor < SIFT_F2_FMT_2_4)
 			meta->common.format_minor = SIFT_F2_FMT_2_4;
 		if (ledger_has_flag(ledger, SIFT_DERIVED_CONTRIB_NODE))
-		{
-			meta->common.compat_flags |= SIFT_F24_CONTRIB_TREE;
-			if (meta->common.format_minor < SIFT_F2_FMT_2_4) meta->common.format_minor = SIFT_F2_FMT_2_4;
-		}
+			meta->common.compat_flags |= SIFT_F24_CONTRIB_TREE, meta->common.format_minor = Max(meta->common.format_minor, SIFT_F2_FMT_2_4);
 		meta->common.ro_compat_flags |= SIFT_ROCOMPAT_PREAGG_EXTREMA;
 		meta->derived_link_blk = blk;
 		meta->nderived_links = ledger->n;
