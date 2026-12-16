@@ -190,11 +190,19 @@ append_entries(Page page, const SiftExtent *ext, int n, uint64 fence)
 {
 	SiftFsmPageData *p = FSMP(page);
 	bool structural = p->size_class == SIFT_FSM_CLASS_STRUCT_Q;
+	uint32 head = sift_fsm_struct_head(p);
 
 	Assert(p->nentries + n <= SIFT_FSM_PAGE_CAP);
+	if (structural && head > 0 && head + p->nentries + n > SIFT_FSM_PAGE_CAP)
+	{
+		if (p->nentries > 0)
+			memmove(p->ext, p->ext + head, p->nentries * sizeof(SiftFsmExtent));
+		p->pad = 0;
+		head = 0;
+	}
 	for (int i = 0; i < n; i++)
 	{
-		SiftFsmExtent *entry = &p->ext[p->nentries++];
+		SiftFsmExtent *entry = &p->ext[head + p->nentries++];
 
 		*entry = (SiftFsmExtent) {.start = ext[i].start,.nblocks = ext[i].nblocks};
 		if (structural)
@@ -277,8 +285,8 @@ fence_batch(Relation rel, const SiftReleaseBatch *b, uint64 fence, BlockNumber *
 			p = FSMP(page);
 			if (p->nentries == 0 || p->nentries > left)
 				SIFT_CORRUPT(rel, "Invalid detached release page at block %u.", blk);
-			for (int i = 0; i < p->nentries; i++)
-				p->ext[i].retire_epoch = fence;
+			for (uint32 i = 0; i < p->nentries; i++)
+				p->ext[sift_fsm_struct_head(p) + i].retire_epoch = fence;
 			left -= p->nentries;
 			if ((left == 0) != (blk == b->tail && p->next_blk == InvalidBlockNumber))
 				SIFT_CORRUPT(rel, "Invalid detached release tail at block %u.", blk);
@@ -372,15 +380,16 @@ reclaim_entries(FsmCtx *c, SiftXlog *x, Page root, const SiftFsmPageData *p, uin
 {
 	Relation rel = c->rel;
 	SiftFsmExtent data[SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES];
+	const SiftFsmExtent *live = p->ext + sift_fsm_struct_head(p);
 	uint32 n = 0;
 	bool in_slab;
 
-	if (through == 0 || p->nentries == 0 || p->ext[0].retire_epoch > through)
+	if (through == 0 || p->nentries == 0 || live[0].retire_epoch > through)
 		return 0;
-	in_slab = sift_fsm_slab_contains_in(rel, root, x, p->ext[0].start);
-	for (; n < Min(p->nentries, limit) && n < lengthof(data) && p->ext[n].retire_epoch <= through; n++)
+	in_slab = sift_fsm_slab_contains_in(rel, root, x, live[0].start);
+	for (; n < Min(p->nentries, limit) && n < lengthof(data) && live[n].retire_epoch <= through; n++)
 	{
-		BlockNumber blk = p->ext[n].start;
+		BlockNumber blk = live[n].start;
 
 		if (sift_fsm_slab_contains_in(rel, root, x, blk) != in_slab)
 			break;
@@ -421,7 +430,8 @@ prepare_replay_fence(FsmCtx *c, SiftXlog *x)
 static bool
 record_replay_fence(Page root, const SiftFsmPageData *p, XLogRecPtr root_lsn, XLogRecPtr page_lsn, XLogRecPtr replayed)
 {
-	uint64		first = p->ext[0].retire_epoch;
+	const SiftFsmExtent *live = p->ext + sift_fsm_struct_head(p);
+	uint64		first = live[0].retire_epoch;
 	SiftFsmStructFence *fence = FSMFENCE(root);
 
 	if (sift_fsm_root_has_replay_fence(root) && first <= fence->epoch)
@@ -429,7 +439,7 @@ record_replay_fence(Page root, const SiftFsmPageData *p, XLogRecPtr root_lsn, XL
 	((PageHeader) root)->pd_upper = SIFT_PAGE_DATA_OFFSET + SIFT_FSM_STRUCT_FENCE_OFF;
 	/* Only the root covers detached pages until the record linking them to the manifest is replayed. */
 	if ((p->flags & SIFT_FSM_PAGE_STRUCT_BATCH) == 0 && root_lsn > replayed)
-		*fence = (SiftFsmStructFence) {.epoch = p->ext[p->nentries - 1].retire_epoch,.lsn = page_lsn};
+		*fence = (SiftFsmStructFence) {.epoch = live[p->nentries - 1].retire_epoch,.lsn = page_lsn};
 	else
 		*fence = (SiftFsmStructFence) {.epoch = FSMSTRUCT(root)->struct_epoch,.lsn = root_lsn};
 	return true;
@@ -459,7 +469,7 @@ reclaim_head(FsmCtx *c, SiftXlog *x, uint32 limit, uint64 oldest, XLogRecPtr rep
 	head = q->head;
 	page = sift_xlog_register(x, sift_fsm_lock_list_page(rel, head, SIFT_FSM_CLASS_STRUCT_Q), 0);
 	p = FSMP(page);
-	if (p->nentries > 0 && p->ext[0].retire_epoch > through)
+	if (p->nentries > 0 && p->ext[sift_fsm_struct_head(p)].retire_epoch > through)
 		sift_struct_epoch_stats.reader_blocked++;
 	else if (replayed != PG_UINT64_MAX && p->nentries > 0)
 	{
@@ -485,10 +495,12 @@ reclaim_head(FsmCtx *c, SiftXlog *x, uint32 limit, uint64 oldest, XLogRecPtr rep
 		sift_fsm_slab_put(rel, x, root, head);
 	}
 	if (n > 0)
-		sift_fsm_struct_reuse_log(rel, p->ext, n);
+		sift_fsm_struct_reuse_log(rel, p->ext + sift_fsm_struct_head(p), n);
 	p->nentries -= n;
-	memmove(p->ext, p->ext + n, p->nentries * sizeof(SiftFsmExtent));
-	memset(p->ext + p->nentries, 0, n * sizeof(SiftFsmExtent));
+	if (p->nentries == 0)
+		p->pad = 0;
+	else
+		p->pad += n;
 	q->blocks -= n;
 	q->extents -= n;
 	sift_fsm_list_seal(page);

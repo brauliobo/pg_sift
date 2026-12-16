@@ -418,9 +418,11 @@ sift_fsm_quarantine_peek(Relation rel)
 			Page		spage = BufferGetPage(sbuf);
 			const SiftFsmPageData *sp = FSMP(spage);
 
-			if (sp->nentries > 0)
+			uint32		head = sift_fsm_struct_head(sp);
+
+			if (sp->nentries > 0 && head < SIFT_FSM_PAGE_CAP)
 			{
-				first_epoch = sp->ext[0].retire_epoch;
+				first_epoch = sp->ext[head].retire_epoch;
 				page_lsn = PageGetLSN(spage);
 				pflags = sp->flags;
 			}

@@ -103,12 +103,12 @@ log_set(Relation rel, Buffer vmbuf, uint8 flags, TransactionId horizon, const ui
 
 	XLogBeginInsert();
 	XLogRegisterData((char *) &rec, sizeof(rec));
-	XLogRegisterData((char *) word_idx, nwords * sizeof(uint16));
-	XLogRegisterData((char *) bit_or, nwords * sizeof(uint64));
 	if (init)
 		XLogRegisterBuffer(0, vmbuf, REGBUF_WILL_INIT);
 	else
 		log_vm_buffer(vmbuf);
+	XLogRegisterBufData(0, (char *) word_idx, nwords * sizeof(uint16));
+	XLogRegisterBufData(0, (char *) bit_or, nwords * sizeof(uint64));
 	return XLogInsert(SIFT_RMGR_ID, SIFT_XLOG_VM_SET);
 }
 
@@ -230,15 +230,17 @@ static void
 redo_set(XLogReaderState *r)
 {
 	const SiftXlVmSet *rec = record_data(r, sizeof(SiftXlVmSet), false);
-	const uint16 *word_idx;
-	const char *packed;
+	Size		payload_len;
+	bool		legacy = XLogRecGetDataLen(r) != sizeof(SiftXlVmSet);
 	Buffer		buf;
 
 	if (rec->nwords > SIFT_VM_WORDS_PER_PAGE)
 		SIFT_DAMAGE_OTHER_DATA(errmsg("sift visibility map record with %u words", rec->nwords));
-	(void) record_data(r, sizeof(SiftXlVmSet) + (Size) rec->nwords * (sizeof(uint16) + sizeof(uint64)), true);
-	word_idx = (const uint16 *) (rec + 1);
-	packed = (const char *) (word_idx + rec->nwords);
+	payload_len = (Size) rec->nwords * (sizeof(uint16) + sizeof(uint64));
+	if (legacy)
+		(void) record_data(r, sizeof(SiftXlVmSet) + payload_len, true);
+	else if (!XLogRecHasBlockRef(r, 0))
+		SIFT_DAMAGE_OTHER_DATA(errmsg("sift visibility map record missing block reference"));
 
 	/* the bits tell a query that a row is there for it without asking the table: one whose snapshot is not past every transaction they stand for must go first */
 	if (InHotStandby && TransactionIdIsNormal(rec->snapshotConflictHorizon))
@@ -246,17 +248,32 @@ redo_set(XLogReaderState *r)
 	if (XLogReadBufferForRedoExtended(r, 0, builds_page(r) ? RBM_ZERO_AND_LOCK : RBM_ZERO_ON_ERROR, false, &buf) == BLK_NEEDS_REDO)
 	{
 		Page		page = BufferGetPage(buf);
+		const char *data;
+		const char *packed;
+		uint16		idx[SIFT_VM_WORDS_PER_PAGE];
 		uint64		bits[SIFT_VM_WORDS_PER_PAGE];
 
+		if (legacy)
+			data = (const char *) (rec + 1);
+		else
+		{
+			Size		blen = 0;
+
+			data = XLogRecGetBlockData(r, 0, &blen);
+			if (data == NULL || blen != payload_len)
+				SIFT_DAMAGE_OTHER_DATA(errmsg("sift visibility map block data of %zu bytes where %zu are expected", blen, payload_len));
+		}
+		packed = data + (Size) rec->nwords * sizeof(uint16);
 		for (int i = 0; i < rec->nwords; i++)
 		{
-			if (word_idx[i] >= SIFT_VM_WORDS_PER_PAGE)
-				elog(PANIC, "sift visibility map record with word %u", word_idx[i]);
-			memcpy(&bits[i], packed + i * sizeof(uint64), sizeof(uint64));
+			memcpy(&idx[i], data + (Size) i * sizeof(uint16), sizeof(uint16));
+			if (idx[i] >= SIFT_VM_WORDS_PER_PAGE)
+				elog(PANIC, "sift visibility map record with word %u", idx[i]);
+			memcpy(&bits[i], packed + (Size) i * sizeof(uint64), sizeof(uint64));
 		}
 		if (PageIsNew(page))
 			PageInit(page, BLCKSZ, 0);
-		page_or(page, word_idx, bits, rec->nwords);
+		page_or(page, idx, bits, rec->nwords);
 		PageSetLSN(page, r->EndRecPtr);
 		MarkBufferDirty(buf);
 	}

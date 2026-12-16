@@ -31,10 +31,16 @@ StaticAssertDecl(sizeof(SiftQueueDirectory) <= 3 * sizeof(SiftFsmExtent), "queue
 
 #define FSMQ(p) ((SiftQueueDirectory *) ((char *) (p) + offsetof(SiftFsmPageData, ext) + (p)->nentries * sizeof(SiftFsmExtent)))
 
+static inline uint32
+sift_fsm_struct_head(const SiftFsmPageData *p)
+{
+	return p->size_class == SIFT_FSM_CLASS_STRUCT_Q ? p->pad : 0;
+}
+
 static inline Size
 sift_fsm_list_bytes(const SiftFsmPageData *p)
 {
-	return offsetof(SiftFsmPageData, ext) + p->nentries * sizeof(SiftFsmExtent) +
+	return offsetof(SiftFsmPageData, ext) + (sift_fsm_struct_head(p) + p->nentries) * sizeof(SiftFsmExtent) +
 		((p->flags & SIFT_FSM_PAGE_DIRECTORY) ? sizeof(SiftQueueDirectory) : 0);
 }
 

@@ -92,8 +92,8 @@ sift_l0_xlog_append(Relation rel, Buffer buf, uint64 gen, uint32 part_id, BlockN
 	{
 		XLogBeginInsert();
 		XLogRegisterData((char *) &rec, sizeof(rec));
-		XLogRegisterData((char *) batch, rec.batch_bytes);
 		XLogRegisterBuffer(0, buf, is_new ? REGBUF_WILL_INIT : REGBUF_STANDARD);
+		XLogRegisterBufData(0, (char *) batch, rec.batch_bytes);
 		PageSetLSN(page, XLogInsert(SIFT_RMGR_ID, SIFT_XLOG_L0_APPEND));
 	}
 	END_CRIT_SECTION();
@@ -104,20 +104,37 @@ sift_l0_xlog_redo(XLogReaderState *r)
 {
 	const SiftXlL0Append *rec;
 	uint32		len = XLogRecGetDataLen(r);
+	bool		legacy;
 	Buffer		buf;
 	XLogRedoAction act;
 
 	if (len < sizeof(SiftXlL0Append))
 		SIFT_DAMAGE_OTHER_DATA(errmsg("sift L0 append record of %u bytes", len));
 	rec = (const SiftXlL0Append *) XLogRecGetData(r);
-	if (rec->batch_bytes < SIFT_L0_COMPACT_HDR || len != sizeof(SiftXlL0Append) + rec->batch_bytes)
+	if (rec->batch_bytes < SIFT_L0_COMPACT_HDR)
 		SIFT_DAMAGE_OTHER_DATA(errmsg("sift L0 append record length %u mismatches batch %u", len, rec->batch_bytes));
+	legacy = len != sizeof(SiftXlL0Append);
+	if (legacy && len != sizeof(SiftXlL0Append) + rec->batch_bytes)
+		SIFT_DAMAGE_OTHER_DATA(errmsg("sift L0 append record length %u mismatches batch %u", len, rec->batch_bytes));
+	if (!legacy && !XLogRecHasBlockRef(r, 0))
+		SIFT_DAMAGE_OTHER_DATA(errmsg("sift L0 append record missing block reference"));
 	act = rec->is_new ? XLogReadBufferForRedoExtended(r, 0, RBM_ZERO_AND_LOCK, false, &buf) : XLogReadBufferForRedo(r, 0, &buf);
 	if (act == BLK_NEEDS_REDO)
 	{
 		Page		page = BufferGetPage(buf);
+		const char *batch;
 
-		l0_apply(page, rec, (const char *) (rec + 1));
+		if (legacy)
+			batch = (const char *) (rec + 1);
+		else
+		{
+			Size		blen = 0;
+
+			batch = XLogRecGetBlockData(r, 0, &blen);
+			if (batch == NULL || blen != rec->batch_bytes)
+				SIFT_DAMAGE_OTHER_DATA(errmsg("sift L0 append block data length %zu mismatches batch %u", blen, rec->batch_bytes));
+		}
+		l0_apply(page, rec, batch);
 		PageSetLSN(page, r->EndRecPtr);
 		MarkBufferDirty(buf);
 	}

@@ -4178,7 +4178,7 @@ col/f2/del/pend_xlog.c	allocate loop*2	sift_pd_write_new_pages
 col/f2/del/pend_xlog.c	loop	run_pairs sift_pd_encode sift_pd_range_meta
 col/f2/del/pend_xlog.c	loop*2 write	sift_pd_xlog_redo
 col/f2/del/pend_xlog.c	loop*4 write	write_pd_batch
-col/f2/del/pend_xlog.c	loop*4 write*2	pd_xlog_append_batch
+col/f2/del/pend_xlog.c	loop*3 write*2	pd_xlog_append_batch
 col/f2/del/pend_xlog.c	write*2	sift_pd_xlog_append
 col/f2/del/route.c	loop	sift_del_route_finish
 col/f2/del/slab.c	allocate	slab_holds_deleted

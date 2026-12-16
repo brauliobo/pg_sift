@@ -19,8 +19,11 @@ bool
 sift_fsm_list_page_ok(Page page, uint16 size_class)
 {
 	const SiftFsmPageData *p = FSMP(page);
+	uint32		head = sift_fsm_struct_head(p);
 
-	return p->magic == SIFT_FSM_MAGIC && p->size_class == size_class && sift_page_sum_ok(page) && p->nentries <= SIFT_FSM_PAGE_CAP &&
+	return p->magic == SIFT_FSM_MAGIC && p->size_class == size_class && sift_page_sum_ok(page) &&
+		head <= SIFT_FSM_PAGE_CAP && p->nentries <= SIFT_FSM_PAGE_CAP - head &&
+		(p->nentries > 0 || head == 0) &&
 		SiftPageGetUsed(page) == sift_fsm_list_bytes(p) &&
 		(!(p->flags & SIFT_FSM_PAGE_DIRECTORY) ||
 		 (size_class == SIFT_FSM_CLASS_QUEUE && p->nentries <= SIFT_FSM_QUEUE_CAP && FSMQ(p)->rank < 32 &&
@@ -388,8 +391,13 @@ sift_fsm_walk_list(Relation rel, BlockNumber head, uint16 size_class, ExtVec *ou
 			SIFT_CORRUPT(rel, "An allocator list loops.");
 		buf = sift_fsm_share_list_page(rel, blk, size_class);
 		page = BufferGetPage(buf);
-		for (uint32 i = 0; i < FSMP(page)->nentries; i++)
-			sift_fsm_extvec_add(out, FSMP(page)->ext[i].start, FSMP(page)->ext[i].nblocks, FSMP(page)->ext[i].safexid);
+		{
+			const SiftFsmPageData *p = FSMP(page);
+			uint32		off = sift_fsm_struct_head(p);
+
+			for (uint32 i = 0; i < p->nentries; i++)
+				sift_fsm_extvec_add(out, p->ext[off + i].start, p->ext[off + i].nblocks, p->ext[off + i].safexid);
+		}
 		sift_fsm_extvec_add(pages, blk, 1, InvalidFullTransactionId);
 		tail = blk;
 		blk = FSMP(page)->next_blk;

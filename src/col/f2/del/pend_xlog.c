@@ -126,9 +126,9 @@ sift_pd_xlog_append(Relation rel, Buffer buf, const SiftXlPdAppend *rec, const S
 	{
 		XLogBeginInsert();
 		XLogRegisterData((char *) rec, sizeof(*rec));
-		if (rec->held > 0)
-			XLogRegisterData((char *) enc, (Size) rec->held * sizeof(SiftPendDelRec));
 		XLogRegisterBuffer(0, buf, rec->is_new ? REGBUF_WILL_INIT : REGBUF_STANDARD);
+		if (rec->held > 0)
+			XLogRegisterBufData(0, (char *) enc, (Size) rec->held * sizeof(SiftPendDelRec));
 		PageSetLSN(page, XLogInsert(SIFT_RMGR_ID, SIFT_XLOG_PD_APPEND));
 	}
 	END_CRIT_SECTION();
@@ -153,10 +153,11 @@ pd_xlog_append_batch(Relation rel, const Buffer *buffers, SiftXlPdAppend *recs, 
 		XLogBeginInsert();
 		XLogRegisterData((char *) recs, (Size) npages * sizeof(SiftXlPdAppend));
 		for (int i = 0; i < npages; i++)
-			if (recs[i].held > 0)
-				XLogRegisterData((char *) enc[i], (Size) recs[i].held * sizeof(SiftPendDelRec));
-		for (int i = 0; i < npages; i++)
+		{
 			XLogRegisterBuffer((uint8) i, buffers[i], REGBUF_WILL_INIT);
+			if (recs[i].held > 0)
+				XLogRegisterBufData((uint8) i, (char *) enc[i], (Size) recs[i].held * sizeof(SiftPendDelRec));
+		}
 		lsn = XLogInsert(SIFT_RMGR_ID, SIFT_XLOG_PD_APPEND);
 		for (int i = 0; i < npages; i++)
 			PageSetLSN(BufferGetPage(buffers[i]), lsn);
@@ -253,6 +254,7 @@ sift_pd_xlog_redo(XLogReaderState *r)
 	uint16		npages;
 	Size		hdr_bytes,
 				total_held = 0;
+	bool		legacy;
 	const SiftPendDelRec *enc;
 
 	if (len < sizeof(SiftXlPdAppend))
@@ -270,7 +272,8 @@ sift_pd_xlog_redo(XLogReaderState *r)
 			SIFT_DAMAGE_OTHER_DATA(errmsg("sift pend_del append held %u exceeds cap", recs[i].held));
 		total_held += recs[i].held;
 	}
-	if (len != hdr_bytes + total_held * sizeof(SiftPendDelRec))
+	legacy = total_held > 0 && len != hdr_bytes;
+	if (legacy ? len != hdr_bytes + total_held * sizeof(SiftPendDelRec) : len != hdr_bytes)
 		SIFT_DAMAGE_OTHER_DATA(errmsg("sift pend_del append record length %u mismatches held %zu", len, total_held));
 	enc = (const SiftPendDelRec *) ((const char *) recs + hdr_bytes);
 	for (uint16 i = 0; i < npages; i++)
@@ -278,13 +281,31 @@ sift_pd_xlog_redo(XLogReaderState *r)
 		Buffer		buf;
 		XLogRedoAction act;
 
+		if (!legacy && !XLogRecHasBlockRef(r, (uint8) i))
+			SIFT_DAMAGE_OTHER_DATA(errmsg("sift pend_del append record missing block %u", i));
 		act = recs[i].is_new ? XLogReadBufferForRedoExtended(r, (uint8) i, RBM_ZERO_AND_LOCK, false, &buf)
 			: XLogReadBufferForRedo(r, (uint8) i, &buf);
 		if (act == BLK_NEEDS_REDO)
 		{
 			Page		page = BufferGetPage(buf);
+			const SiftPendDelRec *page_enc = NULL;
 
-			sift_pd_apply(page, &recs[i], enc);
+			if (recs[i].held > 0)
+			{
+				if (legacy)
+					page_enc = enc;
+				else
+				{
+					Size		blen = 0;
+					const char *bdata = XLogRecGetBlockData(r, (uint8) i, &blen);
+
+					if (bdata == NULL || blen != (Size) recs[i].held * sizeof(SiftPendDelRec))
+						SIFT_DAMAGE_OTHER_DATA(errmsg("sift pend_del append block %u data length %zu mismatches held %u",
+													  i, blen, recs[i].held));
+					page_enc = (const SiftPendDelRec *) bdata;
+				}
+			}
+			sift_pd_apply(page, &recs[i], page_enc);
 			PageSetLSN(page, r->EndRecPtr);
 			MarkBufferDirty(buf);
 		}
