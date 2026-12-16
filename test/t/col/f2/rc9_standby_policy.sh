@@ -79,6 +79,15 @@ sess_open standby snap_s
 sess_say snap_s "BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM facts; \\echo held"
 wait_for "grep -q '^held$' '$S/snap_s.out'" 30 || bail "standby snapshot was not taken"
 feedback_xmin() { sql primary "SELECT coalesce(xmin::text, 'none') FROM pg_replication_slots WHERE slot_name = 'standby'"; }
+feedback_cleared() {
+	[[ $(feedback_xmin) == none && $(sql primary "SELECT count(*) FROM pg_stat_replication WHERE backend_xmin IS NOT NULL") == 0 ]]
+}
+primary_replay_caught_up() {
+	local lsn
+	lsn=$(sql primary "SELECT pg_current_wal_insert_lsn()")
+	catchup primary standby &&
+		wait_for "[[ \$(sql primary \"SELECT coalesce(bool_and(replay_lsn >= '$lsn'), false) FROM pg_stat_replication WHERE state = 'streaming'\") == t ]]" 30
+}
 pinned() { [[ $(feedback_xmin) != none ]]; }
 wait_for pinned 30 || bail "standby feedback xmin did not propagate"
 
@@ -94,7 +103,8 @@ check "with standby_conflicts=off and feedback pinned: tail_policy is standby_ho
 sess_say snap_s "COMMIT;"
 sess_close snap_s
 sql standby "ALTER SYSTEM SET hot_standby_feedback = off" "SELECT pg_reload_conf()" >/dev/null
-wait_for "[[ \$(feedback_xmin) == none ]]" 30 || bail "feedback xmin did not clear"
+standby_setting standby hot_standby_feedback off || bail "disable hot_standby_feedback reload failed"
+wait_for feedback_cleared 30 || bail "feedback xmin did not clear"
 for _ in 1 2 3 4 5; do
 	catchup primary standby || bail "drain catchup failed"
 	out=$(sql primary "SELECT reclaim_blocker FROM sift_internal.shrink_detail('facts_ix')")
@@ -146,15 +156,18 @@ check "pinned reader survives replay catchup and streaming vetoes OS truncation 
 sess_say snap_s2 "COMMIT;"
 sess_close snap_s2
 sql standby "ALTER SYSTEM SET hot_standby_feedback = off" "SELECT pg_reload_conf()" >/dev/null
-wait_for "[[ \$(feedback_xmin) == none ]]" 30 || bail "feedback xmin 2 did not clear"
-catchup primary standby || bail "catchup after feedback clear failed"
+standby_setting standby hot_standby_feedback off || bail "disable hot_standby_feedback 2 reload failed"
+wait_for feedback_cleared 30 || bail "feedback xmin 2 did not clear"
+primary_replay_caught_up || bail "catchup after feedback clear failed"
 sql primary "CREATE EXTENSION IF NOT EXISTS pg_sift_test" >/dev/null || bail "pg_sift_test setup failed"
-for _ in 1 2 3 4 5; do
-	catchup primary standby || bail "reclaim catchup failed"
-	sql primary "SET sift.standby_conflicts = off" "SELECT pg_current_xact_id()" "SELECT sift._test_f2_reclaim('facts_ix')" >/dev/null || bail "reclaim failed"
+primary_replay_caught_up || bail "reclaim catchup failed"
+reclaim_reusable() {
+	sql primary "SET sift.standby_conflicts = off" "SELECT pg_current_xact_id()" "SELECT sift._test_f2_reclaim('facts_ix')" >/dev/null || return 1
 	reusable=$(sql primary "SELECT reusable_blocks FROM sift.space('facts_ix')")
-	((reusable >= 4)) && break
-done
+	((reusable >= 4))
+}
+reusable=0
+wait_for reclaim_reusable 30
 sql primary "VACUUM facts" >/dev/null || bail "streaming vacuum after reclaim failed"
 check "online internal reuse reclaims blocks under streaming standby once horizons clear" \
 	test "$reusable" -ge 4
