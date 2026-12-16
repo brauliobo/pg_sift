@@ -27,6 +27,8 @@
 #include "agg/unnest/cells_int.h"
 #include "agg/unnest/jsonb.h"
 #include "agg/win/datebin.h"
+#include "col/am/preds.h"
+#include "core/steps.h"
 
 /* The aggregate counts the elements, counts unique rows of a map unnest, or reads a column of them as it is */
 static bool
@@ -534,6 +536,73 @@ sift_agg_cells_vqual_absent_leaf(const Node *clause)
 	return -1;
 }
 
+static bool
+vqual_param_array_ok(const Node *clause)
+{
+	const ScalarArrayOpExpr *sa = NULL;
+	const Node *lhs = NULL;
+	const Node *rhs = NULL;
+	const Var  *v = NULL;
+	const Param *p = NULL;
+	Oid			elem_type = InvalidOid;
+	Oid			family = InvalidOid;
+	bool		ok = clause != NULL && IsA(clause, ScalarArrayOpExpr);
+
+	if (ok)
+	{
+		sa = (const ScalarArrayOpExpr *) clause;
+		ok = sa->useOr && list_length(sa->args) == 2 &&
+			!contain_volatile_functions((Node *) clause) &&
+			!contain_subplans((Node *) clause) &&
+			!agg_node_may_raise((Node *) clause);
+	}
+	if (ok)
+	{
+		lhs = sift_agg_cells_strip_relabel((const Node *) linitial(sa->args));
+		rhs = sift_agg_cells_strip_relabel((const Node *) lsecond(sa->args));
+		ok = lhs != NULL && IsA(lhs, Var) && rhs != NULL && IsA(rhs, Param);
+	}
+	if (ok)
+	{
+		v = (const Var *) lhs;
+		p = (const Param *) rhs;
+		ok = v->varno == SIFT_AGG_BQ_RELID && v->varlevelsup == 0 && v->varattno > 0 &&
+			p->paramkind == PARAM_EXEC;
+	}
+	if (ok)
+	{
+		switch (v->vartype)
+		{
+			case INT2OID:
+			case INT4OID:
+			case INT8OID:
+			case DATEOID:
+			case TIMESTAMPOID:
+			case TIMESTAMPTZOID:
+			case BOOLOID:
+			case TEXTOID:
+			case VARCHAROID:
+				break;
+			default:
+				ok = false;
+				break;
+		}
+	}
+	if (ok)
+	{
+		elem_type = get_element_type(p->paramtype);
+		ok = OidIsValid(elem_type) &&
+			(elem_type == v->vartype || sift_int_pair(v->vartype, elem_type) ||
+			 (sift_agg_class(v->vartype) == SAGG_C_TEXT && sift_agg_class(elem_type) == SAGG_C_TEXT));
+	}
+	if (ok)
+	{
+		family = get_opclass_family(sift_default_btree_opclass(v->vartype));
+		ok = OidIsValid(family) && get_op_opfamily_strategy(sa->opno, family) == BTEqualStrategyNumber;
+	}
+	return ok;
+}
+
 bool
 sift_agg_cells_vqual_ok(const SiftAggSpec *spec, int rdim)
 {
@@ -543,11 +612,15 @@ sift_agg_cells_vqual_ok(const SiftAggSpec *spec, int rdim)
 
 	if (!ok || spec->vqual == NIL)
 		return ok;
+	SIFT_LINEAR_WALK(vqual_w, list_length(spec->vqual));
 	foreach_ptr(Node, clause, spec->vqual)
 	{
 		const BoolExpr *or_be = (const BoolExpr *) clause;
 
+		SIFT_WALK_STEP(vqual_w);
 		if (spec->naggs == 0 && sift_agg_cells_vqual_absent_leaf(clause) >= 0)
+			continue;
+		if (!spec->is_table && vqual_param_array_ok(clause))
 			continue;
 		ok = !contain_volatile_functions(clause) && !contain_subplans(clause) && !agg_node_may_raise(clause) &&
 			is_orclause(clause) && or_be->args != NIL;

@@ -280,3 +280,5 @@ installcheck-agg/unnest_or_disjunction installcheck-agg/unnest_initarray
 installcheck-agg/scalar_or_overlap
 # Format 2 derived sift_preagg catalog-level candidate pruning and sweep-resistant header cache tests.
 installcheck-agg/preagg_plan_candidate_io installcheck-agg/preagg_plan_header_cache_io
+# Format 2 derived sift_preagg binding for runtime PARAM_EXEC array predicates in map expansion.
+installcheck-agg/map_initarray_preagg

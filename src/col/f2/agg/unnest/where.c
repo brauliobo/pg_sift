@@ -106,6 +106,17 @@ where_var_attno(Relation host, const SiftF2Store *store, const Node *arg, bool b
 	return 0;
 }
 
+static bool
+vqual_array_bounded(Datum arr_datum)
+{
+	ArrayType  *arr = DatumGetArrayTypeP(arr_datum);
+	const int	nitems = ArrayGetNItems(ARR_NDIM(arr), ARR_DIMS(arr));
+	const Size	wm_cap = ((Size) work_mem * 1024 / 4) / sizeof(SiftColValue);
+	const int	limit = (int) Min((Size) sift_limit(point_values, SIFT_POINT_MAX_VALUES), wm_cap);
+
+	return nitems == 0 || nitems <= limit;
+}
+
 /* a qual of the table on a column of the index or sift_table (a comparison, an IN list or a null test with constants or params) as the key a scan has of it; false for a virtual column and an OR */
 static bool
 where_key(Relation host, const SiftF2Store *store, EState *estate, const Node *q, bool bq_vars, ScanKeyData *k)
@@ -183,6 +194,8 @@ where_key(Relation host, const SiftF2Store *store, EState *estate, const Node *q
 	k->sk_collation = exprInputCollation((const Node *) q);
 	k->sk_argument = rhsval;
 	k->sk_flags = (IsA(q, ScalarArrayOpExpr) ? SK_SEARCHARRAY : 0) | (rhsisnull ? SK_ISNULL : 0);
+	if (bq_vars && (k->sk_flags & SK_SEARCHARRAY) && !(k->sk_flags & SK_ISNULL) && !vqual_array_bounded(rhsval))
+		return false;
 	return strategy != 0;
 }
 
@@ -517,7 +530,7 @@ sift_f2_agg_or_zone_test(Relation host, const SiftF2Store *store, const SiftColS
 
 static SiftUnnestQualsState
 parse_quals_ctx(Relation host, EState *estate, const UnLeaves *r, const List *where, const List *vqual, int vqual_prune_n, ScanKey star, int nstar,
-				const SiftColPred **preds_out, int *npred_out)
+				const SiftColPred **preds_out, int *npred_out, List **vqual_exact_out)
 {
 	ColKeys		ck = {.defs = r->schema->cols,.ndefs = r->schema->ncols,.first = r->first,.idesc = RelationGetDescr(host)};
 	const int	natts = Max(IndexRelationGetNumberOfKeyAttributes(host), 1);
@@ -526,11 +539,15 @@ parse_quals_ctx(Relation host, EState *estate, const UnLeaves *r, const List *wh
 	ScanKeyData *keys = palloc(cap * sizeof(ScanKeyData));
 	SiftColPred *preds;
 	SiftColPred *jpreds = palloc(Max(list_length(where), 1) * sizeof(SiftColPred));
+	List	   *vq_cands = NIL;
 	bool		all_exact = true;
 	int			n = 0,
 				nj = 0,
 				kept = 0,
 				vq_i = 0;
+
+	if (vqual_exact_out != NULL)
+		*vqual_exact_out = NIL;
 
 	for (; n < nstar; n++)
 		keys[n] = star[n];
@@ -571,7 +588,10 @@ parse_quals_ctx(Relation host, EState *estate, const UnLeaves *r, const List *wh
 				break;
 			if (where_key(host, NULL, estate, q, true, &keys[n]))
 			{
-				all_exact = false;
+				if (IsA(q, ScalarArrayOpExpr) && keys[n].sk_strategy == BTEqualStrategyNumber)
+					vq_cands = lappend(vq_cands, (void *) q);
+				else
+					all_exact = false;
 				n++;
 			}
 			else if (IsA(q, BoolExpr) && ((const BoolExpr *) q)->boolop == OR_EXPR)
@@ -605,8 +625,13 @@ parse_quals_ctx(Relation host, EState *estate, const UnLeaves *r, const List *wh
 		preds[kept + i] = jpreds[i];
 	*npred_out = kept + nj;
 	*preds_out = preds;
-	if (all_exact && !ck.recheck && kept == n)
-		return SIFT_UNNEST_QUALS_EXACT;
+	if (!ck.recheck && kept == n)
+	{
+		if (vqual_exact_out != NULL)
+			*vqual_exact_out = vq_cands;
+		if (all_exact)
+			return SIFT_UNNEST_QUALS_EXACT;
+	}
 	return SIFT_UNNEST_QUALS_PARTIAL;
 }
 
@@ -614,7 +639,7 @@ SiftUnnestQualsState
 sift_f2_unnest_parse_quals(Relation host, const UnLeaves *r, const List *where, ScanKey star, int nstar,
 						   const SiftColPred **preds_out, int *npred_out)
 {
-	return parse_quals_ctx(host, NULL, r, where, NIL, 0, star, nstar, preds_out, npred_out);
+	return parse_quals_ctx(host, NULL, r, where, NIL, 0, star, nstar, preds_out, npred_out, NULL);
 }
 
 bool
@@ -636,7 +661,7 @@ sift_f2_unnest_where_preds(UnRun *u, const UnLeaves *r, ScanKey star, int nstar,
 	EState	   *estate = u->econtext != NULL ? u->econtext->ecxt_estate :
 		(u->spec->exec != NULL && u->spec->exec->ps != NULL ? u->spec->exec->ps->state : NULL);
 
-	return parse_quals_ctx(u->host, estate, r, u->x->where, u->spec->vqual, u->spec->vqual_prune_n, star, nstar, &ps->pred, &ps->npred);
+	return parse_quals_ctx(u->host, estate, r, u->x->where, u->spec->vqual, u->spec->vqual_prune_n, star, nstar, &ps->pred, &ps->npred, &u->vqual_exact);
 }
 
 void

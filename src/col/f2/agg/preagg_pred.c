@@ -26,6 +26,7 @@
 #include "col/f2/agg/preagg_internal.h"
 #include "col/f2/part/pin_scan.h"
 #include "col/f2/pred/pred.h"
+#include "core/steps.h"
 #include "table/f2/col_delta/col_delta.h"
 
 #define PREAGG_QUAL_MAX_LEAVES 32
@@ -788,22 +789,28 @@ vq_interval_verdict(const SiftPreaggVqual *vq, int64 lo, int64 hi, bool nonnull)
 
 bool
 sift_agg_preagg_map_vqual_bind(SiftPreaggElemBind *eb, const SiftAggSpec *spec, const SiftF2GranOffer *o,
-							   const struct SiftStarDim *rdim, int range_leaf, int npred, MemoryContext pcx)
+							   const struct SiftStarDim *rdim, int range_leaf, int npred,
+							   const List *vqual_exact, MemoryContext pcx)
 {
 	List	   *absent = NIL;
 	List	   *ranges = NIL;
 	SiftAggSpec *range_spec;
+	bool		skipped = false;
 	bool		ok;
 
-	if (spec->naggs != 0 || spec->vqual == NIL)
+	if (spec->vqual == NIL)
 		return sift_agg_preagg_elem_bind_init(eb, spec, o, rdim, range_leaf, npred);
 	if (spec->vqual_prune_n != list_length(spec->vqual))
 		return false;
+	SIFT_LINEAR_WALK(vqual_w, list_length(spec->vqual));
 	foreach_ptr(Node, clause, spec->vqual)
 	{
-		const int	logical = sift_agg_cells_vqual_absent_leaf(clause);
+		const int	logical = spec->naggs == 0 ? sift_agg_cells_vqual_absent_leaf(clause) : -1;
 
-		if (logical < 0)
+		SIFT_WALK_STEP(vqual_w);
+		if (list_member_ptr(vqual_exact, clause))
+			skipped = true;
+		else if (logical < 0)
 			ranges = lappend(ranges, clause);
 		else
 		{
@@ -814,7 +821,7 @@ sift_agg_preagg_map_vqual_bind(SiftPreaggElemBind *eb, const SiftAggSpec *spec, 
 			absent = lappend(absent, (void *) sift_agg_preagg_read_zones(o, pcx, leaf));
 		}
 	}
-	if (absent == NIL)
+	if (!skipped && absent == NIL)
 		return sift_agg_preagg_elem_bind_init(eb, spec, o, rdim, range_leaf, npred);
 	range_spec = palloc(sizeof(*range_spec));
 	*range_spec = *spec;
@@ -822,7 +829,7 @@ sift_agg_preagg_map_vqual_bind(SiftPreaggElemBind *eb, const SiftAggSpec *spec, 
 	range_spec->vqual_prune_n = list_length(ranges);
 	ok = sift_agg_preagg_elem_bind_init(eb, range_spec, o, rdim, range_leaf, npred);
 	pfree(range_spec);
-	if (ok)
+	if (ok && absent != NIL)
 		eb->vq->absent_zones = absent;
 	return ok;
 }

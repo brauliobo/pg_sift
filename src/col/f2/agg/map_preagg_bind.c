@@ -323,7 +323,7 @@ bind_cubes(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggPart *
 	double		best = DBL_MAX;
 	bool		schema_ok = false;
 
-	if (cubes == NULL || !sift_agg_preagg_map_vqual_bind(&eb, spec, o, rdim, m->range_leaf, m->u->ps.npred, m->bcx))
+	if (cubes == NULL || !sift_agg_preagg_map_vqual_bind(&eb, spec, o, rdim, m->range_leaf, m->u->ps.npred, m->u->vqual_exact, m->bcx))
 		return false;
 	for (int k = 0; cubes != NULL && k < cubes->hdr.ncubes; k++)
 	{

@@ -155,6 +155,7 @@ typedef struct UnRun
 	bool		where_flags;	/* the WHERE reads the flag of a test: a row whose array the leaves cannot hold has none, and is the heap's */
 	bool		where_preds;	/* every qual of the table is a predicate of the pull: a granule whose zones say every row passes them needs none */
 	bool		where_empty;	/* proven impossible: no fact row can satisfy the quals of the table and star keys */
+	List	   *vqual_exact;	/* vqual clauses exactly enforced by ps.pred (map_preagg skips re-compiling them into eb.vq) */
 	SiftVec   **wvecs;
 	int		   *wcol;			/* the column of each vector the WHERE clause reads */
 	SiftAggElemEval *eev;		/* the quals of the element of a lateral unnest */
