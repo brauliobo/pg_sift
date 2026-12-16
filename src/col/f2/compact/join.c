@@ -173,7 +173,7 @@ sift_compact_join_parts_at_level(Relation rel, uint64 part_id, const SiftPartDes
 	bool		joined = join_parts(rel, part_id, memcpy(palloc(n * sizeof(*at)), at, n * sizeof(*at)), n, spec, cut, bounds_hold, horizon, keep_level, rel_ext, nrel, res, out);
 
 	MemoryContextSwitchTo(old);
-	MemoryContextDelete(scratch);
+	sift_mem_delete_release(scratch);
 	return joined;
 }
 

@@ -666,7 +666,7 @@ sift_compact_hybrid_write(Relation rel, uint64 part_id, const SiftPartDesc *cons
 	if (!init_inputs(&hx, at, parts_in, deads) || (n_pass = classify_granules(&hx, &items, &total_g)) == 0 || (copy_only && n_pass != total_g))
 	{
 		MemoryContextSwitchTo(old);
-		MemoryContextDelete(hcx);
+		sift_mem_delete_release(hcx);
 		return false;
 	}
 	(void) n_pass;
@@ -701,7 +701,7 @@ sift_compact_hybrid_write(Relation rel, uint64 part_id, const SiftPartDesc *cons
 			if (he.items[e].rb != NULL)
 				sift_rowbuf_free(he.items[e].rb);
 		MemoryContextSwitchTo(old);
-		MemoryContextDelete(hcx);
+		sift_mem_delete_release(hcx);
 		return false;
 	}
 	hx.out_cx = old;
@@ -716,11 +716,16 @@ sift_compact_hybrid_write(Relation rel, uint64 part_id, const SiftPartDesc *cons
 			SiftHybridOutGran *grans = interleave_side(&hx, items, total_g, he.items[e].rb, he.items[e].epoch_id,
 													   he.items[e].cross_granule, &hres, &ng_s);
 
+			if (he.items[e].rb != NULL)
+			{
+				Size		rb_bytes = he.items[e].rb->mem_bytes;
+
+				sift_rowbuf_free(he.items[e].rb);
+				he.items[e].rb = NULL;
+				sift_mem_release_os(rb_bytes);
+			}
 			if (ng_s > 0)
 				sift_hybrid_emit_side(&hx, grans, ng_s, he.items[e].epoch_id, &hres, &made->parts, &made->n);
-			if (he.items[e].rb != NULL)
-				sift_rowbuf_free(he.items[e].rb);
-			he.items[e].rb = NULL;
 		}
 	}
 	PG_CATCH();

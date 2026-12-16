@@ -334,6 +334,14 @@ sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 lev
 			pmin = p->hdr.min_xid;
 		if (!FullTransactionIdIsValid(pmax) || FullTransactionIdFollows(p->hdr.max_xid, pmax))
 			pmax = p->hdr.max_xid;
+		pfree(ptix);
+		pfree(ptid_end);
+		pfree(pz);
+		if (pe != NULL)
+			pfree(pe);
+		if (pts != NULL)
+			pfree((void *) pts);
+		pfree((void *) pdir);
 		goff += pg;
 	}
 	schema = sift_part_read_section(rel, src[0], SEC_SCHEMA, &len);

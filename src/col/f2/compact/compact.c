@@ -705,11 +705,13 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 	for (int b = 0; b < sink.es.nbuckets; b++)
 	{
 		if (sink.es.items[b].rb != NULL && sink.es.items[b].rb->n > 0) sink_flush(&sink, b, true);
-		join_open(&sink, b);
 		if (sink.es.items[b].rb != NULL) sift_rowbuf_free(sink.es.items[b].rb);
+		sink.es.items[b].rb = NULL;
 	}
-	if (dominant >= 0) MemoryContextDelete(in[dominant].cx);
-	if (sink.adopt_cx != NULL) MemoryContextDelete(sink.adopt_cx);
+	if (dominant >= 0) sift_mem_delete_release(in[dominant].cx);
+	if (sink.adopt_cx != NULL) sift_mem_delete_release(sink.adopt_cx);
+	for (int b = 0; b < sink.es.nbuckets; b++)
+		join_open(&sink, b);
 	for (int i = 0; i < sink.nout; i++)
 		if (sink.out[i].nrows > 0) sink.out[live++] = sink.out[i];
 	*out = sink.out;
