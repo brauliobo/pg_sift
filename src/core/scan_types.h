@@ -47,6 +47,7 @@ typedef struct SiftF2Bound
 	bool		desc;
 	bool		nulls_first;
 	bool		ties;
+	bool		worst_null;
 	int64		value;
 } SiftF2Bound;
 

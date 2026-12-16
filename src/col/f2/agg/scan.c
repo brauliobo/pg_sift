@@ -400,7 +400,7 @@ sift_f2_agg_scan_setup(AggScan *s, const SiftColDef *defs, const int *first, Sif
 	s->defs = defs; s->star = star; s->grans0 = s->stats != NULL ? s->stats->grans : 0;
 	s->first = first;
 	s->cols = palloc0((spec->nkeys + nvec + (spec->scope_weights != NULL) + spec->nderive * (1 + SIFT_AGG_MAX_CASE) + sift_agg_spec_pg_inputs(spec) + (x != NULL ? x->ndims * SIFT_STAR_MAX_KEYS + x->nrcol : 0) + (spec->vqual != NIL ? SIFT_AGG_MAX_COLS : 0)) * SIFT_COL_MAX_LANES * sizeof(AggCol));
-	s->keyvec = palloc(Max(spec->nkeys, 1) * sizeof(SiftVec *));
+	s->keyvec = palloc0(Max(spec->nkeys, 1) * sizeof(SiftVec *));
 	s->argvec = palloc0(Max(nvec, 1) * sizeof(SiftVec *));
 	setup_spec(s, first);
 	if (spec->scope_weights != NULL)
@@ -691,10 +691,16 @@ sift_f2_agg_rows_bound_leaf(const AggScan *s)
 static void
 scan_set_rows_bound(const AggScan *s, IndexScanDesc scan)
 {
-	const int	leaf = sift_f2_agg_rows_bound_leaf(s);
+	const int	col = sift_f2_agg_rows_bound_leaf(s);
 
-	if (leaf >= 0)
-		sift_f2_scan_set_bound(scan, leaf, sift_agg_rows_bound(s->rows));
+	if (col >= 0)
+	{
+		int			sink_leaf = 0;
+
+		for (int i = 0; i < col; i++)
+			sink_leaf += s->cols[i].leaf >= 0;
+		sift_f2_scan_set_bound(scan, sink_leaf, sift_agg_rows_bound(s->rows));
+	}
 }
 
 /* Whether the rows of a part reach the threads as the scan reaches its own consumer: the part is all-visible, so that no row of it needs a look at the heap */

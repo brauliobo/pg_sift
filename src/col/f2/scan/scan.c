@@ -104,6 +104,8 @@ sift_f2_bound_excludes(const SiftF2Bound *b, const SiftZone *z, bool exceptions)
 {
 	if (!b->active || exceptions || !sift_f2_zone_has_ordered_int_range(z) || (b->nulls_first && z->nnull > 0))
 		return false;
+	if (b->worst_null)
+		return b->nulls_first;
 	if (b->ties)
 		return b->desc ? z->max < b->value : z->min > b->value;
 	return b->desc ? z->max <= b->value : z->min >= b->value;
@@ -616,8 +618,11 @@ scan_pinned(Relation rel, F2Scan *s, const SiftF2Rel *f, const SiftColSchema *sc
 		{
 			if (nspans > 1 && s->router != NULL && !s->survey && s->gran_sink == NULL)
 				(void) sift_f2_prefetch_spans(rel, pin->part, pin->gdir, (const uint32 (*)[2]) spans.items, Min(nspans, 32));
-			for (int i = 0; i < nspans; i++)
-				scan_span(rel, s, schema, pin, &cx.pp, spans.items[i][0], spans.items[i][1], px, snap);
+			if (sift_f2_frontier_ready(s) && s->preloaded == NULL)
+				sift_f2_scan_pinned_frontier(rel, s, schema, pin, &cx.pp, &spans, nspans, px, snap);
+			else
+				for (int i = 0; i < nspans; i++)
+					scan_span(rel, s, schema, pin, &cx.pp, spans.items[i][0], spans.items[i][1], px, snap);
 		}
 		else if (s->grans != NULL)
 			for (int i = 0; i < nspans; i++)
@@ -809,6 +814,7 @@ sift_f2_select_entry(const SiftPartitionEntry *e, const SiftPartTailView *tv, co
 void
 walk_units(Relation rel, F2Scan *s, const SiftPlanSnapshot *plan, Snapshot snap, const uint64 *staged, int nstaged, bool want_px, F2UnitFn fn, void *arg)
 {
+	if (want_px && sift_f2_frontier_ready(s)) { sift_f2_walk_units_frontier(rel, s, plan, snap, staged, nstaged, fn, arg); return; }
 	const uint8 *lo = s->keys.hull.has_lo ? s->keys.hull.lo : NULL,
 			   *hi = s->keys.hull.has_hi ? s->keys.hull.hi : NULL;
 	const SiftPendDelIndex *staged_px = want_px ? sift_f2_staged_index(staged, nstaged) : NULL;

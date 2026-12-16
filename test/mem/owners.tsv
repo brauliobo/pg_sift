@@ -3230,7 +3230,7 @@ col/f2/agg/scan.c	allocate*3 loop	sift_f2_agg_scan_setup
 col/f2/agg/scan.c	allocate*3 loop*12	setup_pipe
 col/f2/agg/scan.c	allocate*3 loop*8	setup_spec
 col/f2/agg/scan.c	callback	sift_agg_scan_begin sift_agg_scan_end sift_agg_scan_morsel sift_agg_scan_rows sift_agg_scan_run_ext sift_agg_scan_unmatched
-col/f2/agg/scan.c	loop	col_for lane_cols scan_run sift_f2_agg_bin_keys sift_f2_agg_flush_grans sift_f2_agg_rows_bound_leaf sift_f2_agg_sink zone_offer
+col/f2/agg/scan.c	loop	col_for lane_cols scan_run scan_set_rows_bound sift_f2_agg_bin_keys sift_f2_agg_flush_grans sift_f2_agg_rows_bound_leaf sift_f2_agg_sink zone_offer
 col/f2/agg/scan.c	loop*2	part_dict_offer
 col/f2/agg/scan_arms.c	allocate*2 loop*6	sift_agg_scan_run_arms
 col/f2/agg/scan_arms.c	callback loop	arms_mask
@@ -4837,6 +4837,9 @@ col/f2/scan/chunk_filter.c	allocate loop	gf_load_cols gf_load_whole
 col/f2/scan/chunk_filter.c	loop*2	sift_f2_cfilt_apply_res sift_f2_colview_decoded_bytes sift_f2_scan_decode_payload_views sift_f2_scan_decode_pred_views
 col/f2/scan/fetch.c	allocate	collected
 col/f2/scan/fetch.c	callback	sift_f2_amendscan sift_f2_amgetbitmap
+col/f2/scan/frontier.c	allocate loop*5	sift_f2_scan_pinned_frontier
+col/f2/scan/frontier.c	allocate loop*6	sift_f2_walk_units_frontier
+col/f2/scan/frontier.c	loop	part_zone_bound
 col/f2/scan/int.h	loop	sift_f2_batch_rows
 col/f2/scan/ord_cursor.c	allocate	slab_sort_init
 col/f2/scan/ord_cursor.c	allocate*2 callback loop*4	ord_sink

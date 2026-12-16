@@ -39,5 +39,13 @@ extern void compile_preds(F2Scan *s, const SiftColSchema *schema);
 /* The units of the plan the key ranges, the time window and the parts to skip leave; want_px: each carries the pending deletes of its partition and staged those of the transaction */
 extern bool sift_f2_part_wanted(F2Scan *s, const SiftPartTailView *tv, const SiftPartDesc *d);
 extern void walk_units(Relation rel, F2Scan *s, const SiftPlanSnapshot *plan, Snapshot snap, const uint64 *staged, int nstaged, bool want_px, F2UnitFn fn, void *arg);
+extern void sift_f2_walk_units_frontier(Relation rel, F2Scan *s, const SiftPlanSnapshot *plan, Snapshot snap, const uint64 *staged, int nstaged, F2UnitFn fn, void *arg);
+extern void sift_f2_scan_pinned_frontier(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPin *pin, const PartPreds *pp, const SiftF2Spans *spans, int nspans, const SiftPendDelIndex *px, Snapshot snap);
+
+static inline bool
+sift_f2_frontier_ready(const F2Scan *s)
+{
+	return s->bound != NULL && !s->survey && s->sink != NULL && s->sink_leaves != NULL && s->bound_sink_leaf >= 0 && s->bound_sink_leaf < s->nsink_leaves;
+}
 
 #endif

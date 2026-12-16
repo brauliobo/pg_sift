@@ -359,7 +359,7 @@ sift_agg_rows_new(MemoryContext cx, const SiftAggSpec *spec)
 		rows_sort_begin(r, desc);
 	else
 		r->run = sift_agg_topk_run_new(cx, spec, desc);
-	r->bounded = !spec->rows_unbounded && key0->derive == 0 && key0->src != SAGG_SRC_DIM && key0->jmember == 0 && bound_type(key0->typid);
+	r->bounded = !spec->rows_unbounded && key0->derive == 0 && key0->src == SAGG_SRC_ATTR && key0->jmember == 0 && bound_type(key0->typid);
 	r->by_code = by_code(spec);
 	r->simd_key0 = simd_key0_op(r->base_typid[spec->topk_item[0].pos], get_opcode(spec->topk_item[0].sortop), &r->desc);
 	if (r->bounded || r->by_code)
@@ -554,8 +554,9 @@ sift_agg_rows_update(SiftAggRows *r, const SiftBatchSel *bs, SiftVec *const *key
 		Datum		worst;
 		bool		worst_null;
 
-		r->bound.active = rows_worst(r, 0, &worst, &worst_null) && !worst_null;
-		if (r->bound.active)
+		r->bound.active = rows_worst(r, 0, &worst, &worst_null) && (!worst_null || r->bound.nulls_first);
+		r->bound.worst_null = worst_null;
+		if (r->bound.active && !worst_null)
 			r->bound.value = bound_value(spec->key[spec->topk_item[0].pos].typid, worst);
 	}
 }
