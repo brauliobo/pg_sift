@@ -410,7 +410,7 @@ SELECT (sift._test_f2_alloc('fs_idx', 1024)).start <= :run1 AS tail_reused;
 SELECT sift._test_f2_check('fs_idx');
              _test_f2_check              
 -----------------------------------------
- parts=0 quarantined=0/0 meta_free=14/16
+ parts=0 quarantined=0/0 meta_free=15/16
 (1 row)
 
 -- Block 0 keeps the summary of the partitions inline, and the check of the manifest compares it with the directory

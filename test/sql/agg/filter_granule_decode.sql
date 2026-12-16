@@ -124,3 +124,7 @@ ORDER BY a.label;
 
 ROLLBACK;
 DROP TABLE pg_temp.pulses;
+\if :needs_extension
+DROP EXTENSION pg_sift;
+\endif
+RESET client_min_messages;

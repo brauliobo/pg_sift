@@ -184,7 +184,7 @@ SELECT n, label, sift_helpers.agg_check_outcome(q) FROM qs ORDER BY n;
   96 | jw: array element, filter is not true         | scan same
   97 | jw: array element, case else 0                | scan same
   98 | jw: array element, case else value            | plain same
-  99 | jw: array element, case pivot                 | plain same
+  99 | jw: array element, case pivot                 | scan same
  100 | jw: array element, case pivot by group        | plain same
  101 | jw: array element, case in key                | plain same
  102 | jw: array element, case with filter           | plain same
@@ -558,7 +558,7 @@ SELECT n, label, sift_helpers.agg_check_outcome(q) FROM qs ORDER BY n;
  470 | jd: array element, filter is not true         | scan same
  471 | jd: array element, case else 0                | scan same
  472 | jd: array element, case else value            | plain same
- 473 | jd: array element, case pivot                 | plain same
+ 473 | jd: array element, case pivot                 | scan same
  474 | jd: array element, case pivot by group        | plain same
  475 | jd: array element, case in key                | plain same
  476 | jd: array element, case with filter           | plain same

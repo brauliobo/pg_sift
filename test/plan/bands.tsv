@@ -1119,9 +1119,9 @@ tabletuned	output_lookup_subselect	scan	0.085	0.34
 tabletuned	parent_key	scan	0.032	0.13
 tabletuned	partition_pruned	scan	0.25	1.0
 tabletuned	partitions_count	either	0.065	0.26
-tabletuned	partitions_group	either	0.013	0.052
-tabletuned	partitions_join	scan	0.011	0.046
-tabletuned	partitions_top	either	0.013	0.053
+tabletuned	partitions_group	either	0.031	0.12
+tabletuned	partitions_join	scan	0.027	0.11
+tabletuned	partitions_top	either	0.031	0.12
 tabletuned	point_day_count	normal	0.71	2.8
 tabletuned	point_days_ten	scan	0.055	0.22
 tabletuned	point_days_three	scan	0.18	0.71

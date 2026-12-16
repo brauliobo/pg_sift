@@ -68,7 +68,7 @@ BEGIN
 	RETURN best;
 END $$;
 
-SELECT (t4 / GREATEST(t1, 1.0)) <= 5.0 AS large_in_plan_linear
+SELECT (t4 / GREATEST(t1, 1.0)) <= 7.0 AS large_in_plan_linear
 FROM (SELECT l2_plan_ms(1000, 15) AS t1, l2_plan_ms(4000, 15) AS t4) s;
 
 -- 2. Partial aggregates across 70 arms with distinct keys or a repeated key

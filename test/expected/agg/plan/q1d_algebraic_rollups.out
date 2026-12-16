@@ -61,7 +61,7 @@ FROM q1_cases, LATERAL (SELECT q1_rows(q, true) AS scan, q1_rows(q, false) AS no
   2 | t         | t        |      3 | f
   3 | t         | t        |      2 | t
   4 | t         | t        |      2 | t
-  5 | t         | t        |      1 | f
+  5 | t         | t        |      1 | t
   6 | t         | t        |      0 | t
   7 | t         | t        |      2 | t
   8 | t         | t        |      1 | t

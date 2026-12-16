@@ -606,27 +606,35 @@ sift_agg_preagg_bind_part(SiftAggPreagg *pa, const SiftF2GranOffer *o, const Sif
 			best = pinned;
 	}
 	if (best < 0 && pb->pp != NULL)
-		for (int k = 0; k < pb->pp->hdr.ncubes; k++)
 	{
-		if (sift_preagg_part_cube_stats(pb->pp, k).bytes == 0)
-			continue;
-		const int	score = bind_cube(pa, o, &pb->pp->cube[k], pb->pp->sketches[k], allow_residual, pb);
+		bool		best_has_residual = true;
 
-		if (score >= 0)
+		for (int k = 0; k < pb->pp->hdr.ncubes; k++)
 		{
-			const SiftPreaggRouteInput rin = {
-				.selectivity = 1.0, .groups = 0.0, .uncovered_rows = 0.0,
-				.granule_grain = pb->family_meta.hdr.grain == SIFT_PREAGG_GRANULE,
-				.has_scope = pa->spec->scope_weights != NULL, .has_lookup = pa->spec->ext != NULL,
-				.uncovered_preds = score - pb->pp->cube[k].ndims
-			};
-			const double cost = k < pb->family_meta.hdr.ncubes ?
-				sift_preagg_cube_route_cost(&pb->family_meta.cube[k], &rin) : (double) score;
+			if (sift_preagg_part_cube_stats(pb->pp, k).bytes == 0)
+				continue;
+			const int	score = bind_cube(pa, o, &pb->pp->cube[k], pb->pp->sketches[k], allow_residual, pb);
 
-			if (cost < best_cost)
+			if (score >= 0)
 			{
-				best = k;
-				best_cost = cost;
+				const bool	has_residual = pb->residual_fclause_mask != 0;
+				const SiftPreaggRouteInput rin = {
+					.selectivity = 1.0, .groups = 0.0, .uncovered_rows = 0.0,
+					.granule_grain = pb->family_meta.hdr.grain == SIFT_PREAGG_GRANULE,
+					.has_scope = pa->spec->scope_weights != NULL, .has_lookup = pa->spec->ext != NULL,
+					.uncovered_preds = score - pb->pp->cube[k].ndims
+				};
+				const double cost = k < pb->family_meta.hdr.ncubes ?
+					sift_preagg_cube_route_cost(&pb->family_meta.cube[k], &rin) : (double) score;
+
+				if (best >= 0 && !best_has_residual && has_residual)
+					continue;
+				if (best < 0 || (best_has_residual && !has_residual) || cost < best_cost)
+				{
+					best = k;
+					best_cost = cost;
+					best_has_residual = has_residual;
+				}
 			}
 		}
 	}
