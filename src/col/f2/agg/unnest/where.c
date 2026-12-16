@@ -23,6 +23,7 @@
 #include "col/am/preds.h"
 #include "col/f2/agg/scan_int.h"
 #include "col/f2/point_dir.h"
+#include "col/f2/store/store.h"
 #include "col/f2/agg/unnest/int.h"
 #include "core/limits.h"
 #include "core/steps.h"
@@ -80,32 +81,40 @@ eval_where_rhs(EState *estate, const Node *rhs, Oid *typid_out, Datum *val_out, 
 }
 
 static AttrNumber
-where_var_attno(Relation index, const Node *arg, bool bq_vars)
+where_var_attno(Relation host, const SiftF2Store *store, const Node *arg, bool bq_vars)
 {
 	const Var  *v;
-	const int	natts = IndexRelationGetNumberOfKeyAttributes(index);
+	const int	natts = store != NULL ? RelationGetNumberOfAttributes(host) : IndexRelationGetNumberOfKeyAttributes(host);
 
 	if (arg == NULL || !IsA(arg, Var))
 		return 0;
 	v = (const Var *) arg;
+	if (store != NULL)
+	{
+		if (bq_vars && (v->varno != SIFT_AGG_BQ_RELID || v->varlevelsup != 0))
+			return 0;
+		return (v->varattno >= 1 && v->varattno <= natts &&
+				!TupleDescAttr(RelationGetDescr(host), v->varattno - 1)->attisdropped) ? v->varattno : 0;
+	}
 	if (!bq_vars)
 		return (v->varattno >= 1 && v->varattno <= natts) ? v->varattno : 0;
 	if (v->varno != SIFT_AGG_BQ_RELID || v->varlevelsup != 0 || v->varattno < 1)
 		return 0;
 	for (int i = 0; i < natts; i++)
-		if (index->rd_index->indkey.values[i] == v->varattno)
+		if (host->rd_index->indkey.values[i] == v->varattno)
 			return i + 1;
 	return 0;
 }
 
-/* a qual of the table on a column of the index (a comparison, an IN list or a null test with constants or params) as the key an index scan has of it; false for a virtual column and an OR */
+/* a qual of the table on a column of the index or sift_table (a comparison, an IN list or a null test with constants or params) as the key a scan has of it; false for a virtual column and an OR */
 static bool
-where_key(Relation index, EState *estate, const Node *q, bool bq_vars, ScanKeyData *k)
+where_key(Relation host, const SiftF2Store *store, EState *estate, const Node *q, bool bq_vars, ScanKeyData *k)
 {
 	const Node *arg;
 	const Node *rhs;
 	AttrNumber	att;
 	Oid			opno;
+	Oid			opfamily;
 	Oid			rhstype;
 	Datum		rhsval;
 	bool		rhsisnull;
@@ -121,7 +130,7 @@ where_key(Relation index, EState *estate, const Node *q, bool bq_vars, ScanKeyDa
 
 		if (nt->argisrow)
 			return false;
-		att = where_var_attno(index, strip_relabel((const Node *) nt->arg), bq_vars);
+		att = where_var_attno(host, store, strip_relabel((const Node *) nt->arg), bq_vars);
 		if (att == 0)
 			return false;
 		*k = (ScanKeyData) {.sk_attno = att,
@@ -147,7 +156,7 @@ where_key(Relation index, EState *estate, const Node *q, bool bq_vars, ScanKeyDa
 		opno = op->opno;
 		arg = strip_relabel((const Node *) linitial(op->args));
 		rhs = (const Node *) lsecond(op->args);
-		if (where_var_attno(index, arg, bq_vars) == 0 && where_var_attno(index, strip_relabel(rhs), bq_vars) != 0)
+		if (where_var_attno(host, store, arg, bq_vars) == 0 && where_var_attno(host, store, strip_relabel(rhs), bq_vars) != 0)
 		{
 			opno = get_commutator(opno);
 			if (!OidIsValid(opno))
@@ -156,16 +165,19 @@ where_key(Relation index, EState *estate, const Node *q, bool bq_vars, ScanKeyDa
 			arg = strip_relabel((const Node *) lsecond(op->args));
 		}
 	}
-	att = where_var_attno(index, arg, bq_vars);
+	att = where_var_attno(host, store, arg, bq_vars);
 	if (att == 0)
+		return false;
+	opfamily = store != NULL ? store->opfamily[att] : host->rd_opfamily[att - 1];
+	if (!OidIsValid(opfamily))
 		return false;
 	if (!eval_where_rhs(estate, rhs, &rhstype, &rhsval, &rhsisnull))
 		return false;
 	*k = (ScanKeyData) {.sk_attno = att};
-	if (get_op_opfamily_strategy(opno, index->rd_opfamily[att - 1]) == 0)
-		strategy = sift_agg_qual_private_strategy(opno, index->rd_opfamily[att - 1]);
+	if (get_op_opfamily_strategy(opno, opfamily) == 0)
+		strategy = sift_agg_qual_private_strategy(opno, opfamily);
 	else
-		get_op_opfamily_properties(opno, index->rd_opfamily[att - 1], false, &strategy, &lefttype, &righttype);
+		get_op_opfamily_properties(opno, opfamily, false, &strategy, &lefttype, &righttype);
 	k->sk_strategy = (StrategyNumber) strategy;
 	k->sk_subtype = rhstype;
 	k->sk_collation = exprInputCollation((const Node *) q);
@@ -262,7 +274,7 @@ or_cand_append(OrAttr *c, const Datum *vals, int nvals, int limit)
 
 /* Collect bounded equality/IN restrictions proven by one OR arm; marks empty if a conjunct is provably false. */
 static void
-or_arm_collect(Relation index, EState *estate, const Node *arm, bool bq_vars, int limit, OrAttr *att, bool *empty_out, bool *safe_out)
+or_arm_collect(Relation host, const SiftF2Store *store, EState *estate, const Node *arm, bool bq_vars, int limit, OrAttr *att, bool *empty_out, bool *safe_out)
 {
 	List	   *terms = NIL;
 	bool		empty = false;
@@ -295,7 +307,7 @@ or_arm_collect(Relation index, EState *estate, const Node *arm, bool bq_vars, in
 				empty = true;
 			continue;
 		}
-		if (!where_key(index, estate, tn, bq_vars, &k))
+		if (!where_key(host, store, estate, tn, bq_vars, &k))
 		{
 			safe = false;
 			continue;
@@ -352,9 +364,9 @@ or_arm_collect(Relation index, EState *estate, const Node *arm, bool bq_vars, in
 
 /* Bounded necessary per-key equality/IN restrictions implied by every satisfiable arm of an OR expression. */
 static int
-where_or_keys(Relation index, EState *estate, const BoolExpr *or_expr, bool bq_vars, ScanKeyData *out, bool *empty_out)
+where_or_keys(Relation host, const SiftF2Store *store, EState *estate, const BoolExpr *or_expr, bool bq_vars, ScanKeyData *out, bool *empty_out)
 {
-	const int	natts = IndexRelationGetNumberOfKeyAttributes(index);
+	const int	natts = store != NULL ? RelationGetNumberOfAttributes(host) : IndexRelationGetNumberOfKeyAttributes(host);
 	const int	limit = sift_limit(point_values, SIFT_POINT_MAX_VALUES);
 	List	   *arms = NIL;
 	OrAttr		cands[INDEX_MAX_KEYS];
@@ -377,7 +389,7 @@ where_or_keys(Relation index, EState *estate, const BoolExpr *or_expr, bool bq_v
 
 		SIFT_WALK_STEP(arm_w);
 		memset(arm_att, 0, sizeof(arm_att));
-		or_arm_collect(index, estate, arm, bq_vars, limit, arm_att, &arm_empty, &arm_safe);
+		or_arm_collect(host, store, estate, arm, bq_vars, limit, arm_att, &arm_empty, &arm_safe);
 		if (arm_empty)
 		{
 			all_empty_safe &= arm_safe;
@@ -449,6 +461,60 @@ where_or_keys(Relation index, EState *estate, const BoolExpr *or_expr, bool bq_v
 	return nout;
 }
 
+static bool
+or_empty_zone(const SiftColSchema *schema, SiftColPrune *out)
+{
+	SIFT_LINEAR_WALK(col_w, schema->ncols);
+	for (int i = 0; i < schema->ncols; i++)
+	{
+		const SiftColDef *d = &schema->cols[i];
+
+		SIFT_WALK_STEP(col_w);
+		if (d->parent < 0 && d->lane == 0 && d->store == SIFT_COLS_INT && !sift_col_def_is_wide(d))
+		{
+			SiftColPred *p = palloc_object(SiftColPred);
+
+			*p = (SiftColPred) {.col = i,.op = SIFT_COLOP_IN,.nvals = 0};
+			*out = (SiftColPrune) {.preds = p,.npreds = 1};
+			return true;
+		}
+	}
+	return false;
+}
+
+/* Bounded necessary per-key zone predicates implied by every satisfiable arm of an OR qual in scalar zone selection. */
+bool
+sift_f2_agg_or_zone_test(Relation host, const SiftF2Store *store, const SiftColSchema *schema,
+						 const int *first, EState *estate, const BoolExpr *or_expr, SiftColPrune *out)
+{
+	ScanKeyData keys[INDEX_MAX_KEYS];
+	bool		or_empty = false;
+	const int	n = where_or_keys(host, store, estate, or_expr, true, keys, &or_empty);
+	ColKeys		ck = {
+		.defs = schema->cols,
+		.ndefs = schema->ncols,
+		.first = first,
+		.idesc = RelationGetDescr(host),
+		.whole_jsonb = store != NULL,
+		.bare_bytea = store != NULL && store->headerless
+	};
+	SiftColPred *preds;
+	int			kept;
+
+	if (or_empty)
+		return or_empty_zone(schema, out);
+	if (n == 0)
+		return false;
+	preds = palloc(n * sizeof(SiftColPred));
+	if (!sift_col_key_preds(keys, n, &ck, preds))
+		return or_empty_zone(schema, out);
+	kept = sift_col_preds_keep(preds, n);
+	if (kept == 0)
+		return false;
+	*out = (SiftColPrune) {.preds = preds,.npreds = kept};
+	return true;
+}
+
 static SiftUnnestQualsState
 parse_quals_ctx(Relation host, EState *estate, const UnLeaves *r, const List *where, const List *vqual, int vqual_prune_n, ScanKey star, int nstar,
 				const SiftColPred **preds_out, int *npred_out)
@@ -473,7 +539,7 @@ parse_quals_ctx(Relation host, EState *estate, const UnLeaves *r, const List *wh
 		foreach_ptr(Node, q, where)
 		{
 			SIFT_WALK_STEP(where_w);
-			if (where_key(host, estate, q, false, &keys[n]))
+			if (where_key(host, NULL, estate, q, false, &keys[n]))
 				n++;
 			else if (where_jtext_key(r, estate, q, &jpreds[nj]))
 				nj++;
@@ -483,7 +549,7 @@ parse_quals_ctx(Relation host, EState *estate, const UnLeaves *r, const List *wh
 				if (IsA(q, BoolExpr) && ((const BoolExpr *) q)->boolop == OR_EXPR)
 				{
 					bool		or_empty = false;
-					const int	nor = where_or_keys(host, estate, (const BoolExpr *) q, false, &keys[n], &or_empty);
+					const int	nor = where_or_keys(host, NULL, estate, (const BoolExpr *) q, false, &keys[n], &or_empty);
 
 					if (or_empty)
 					{
@@ -503,7 +569,7 @@ parse_quals_ctx(Relation host, EState *estate, const UnLeaves *r, const List *wh
 			SIFT_WALK_STEP(vqual_w);
 			if (vq_i++ >= vq_lim)
 				break;
-			if (where_key(host, estate, q, true, &keys[n]))
+			if (where_key(host, NULL, estate, q, true, &keys[n]))
 			{
 				all_exact = false;
 				n++;
@@ -511,7 +577,7 @@ parse_quals_ctx(Relation host, EState *estate, const UnLeaves *r, const List *wh
 			else if (IsA(q, BoolExpr) && ((const BoolExpr *) q)->boolop == OR_EXPR)
 			{
 				bool		or_empty = false;
-				const int	nor = where_or_keys(host, estate, (const BoolExpr *) q, true, &keys[n], &or_empty);
+				const int	nor = where_or_keys(host, NULL, estate, (const BoolExpr *) q, true, &keys[n], &or_empty);
 
 				if (or_empty)
 				{

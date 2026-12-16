@@ -276,3 +276,5 @@ installcheck-agg/extrema_distinct_preagg
 installcheck-agg/plan_union_buckets
 # Format 2 map-expansion OR disjunction and PARAM_EXEC InitPlan key-restriction extraction.
 installcheck-agg/unnest_or_disjunction installcheck-agg/unnest_initarray
+# Format 2 scalar OR disjunction overlapping IN-list zone selection.
+installcheck-agg/scalar_or_overlap

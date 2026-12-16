@@ -201,33 +201,33 @@ sift_f2_agg_zone_tests(const SiftAggSpec *spec, Relation host, const SiftAggStar
 	ParamListInfo params = estate != NULL ? estate->es_param_list_info : NULL;
 	SiftAggInput in;
 
-	if (table)
-		sift_agg_input_init_table(&in, host);
-	else
-		sift_agg_input_init_rel(&in, host);
+	table ? sift_agg_input_init_table(&in, host) : sift_agg_input_init_rel(&in, host);
 	if (estate != NULL)
 		sift_agg_input_bind(&in, estate);
 	*n = 0;
-	for (int i = 0; i < spec->vqual_prune_n; i++)
+	for (int i = 0; i < spec->vqual_prune_n && *n < SIFT_AGG_MAX_SETS; i++)
 	{
 		Node	   *clause = list_nth(spec->vqual, i);
 		SiftAggRangeSet set;
-		SiftColPrune *kids;
-		bool		ok;
+		SiftColPrune z = {0};
+		bool		has_or, ok = false;
 
-		if (*n < SIFT_AGG_MAX_SETS && (sift_f2_agg_range_test(&in, schema, first, clause, &zones[*n]) || (!table && net_test(host, cr, &in, clause, &zones[*n]))))
+		if (sift_f2_agg_range_test(&in, schema, first, clause, &zones[*n]) || (!table && net_test(host, cr, &in, clause, &zones[*n])))
 		{
 			(*n)++;
 			continue;
 		}
-		if (*n == SIFT_AGG_MAX_SETS || !sift_agg_ranges_of(CurrentMemoryContext, clause, SIFT_AGG_BQ_RELID, params, &in, &set) || set.nranges == 0)
-			continue;
-		kids = palloc(set.nranges * sizeof(SiftColPrune));
-		ok = true;
-		for (int r = 0; r < set.nranges && ok; r++)
-			ok = range_test(&in, first, &set.range[r], &kids[r]);
-		if (ok)
-			zones[(*n)++] = (SiftColPrune) {.any = true,.nkids = set.nranges,.kids = kids};
+		has_or = is_orclause(clause) && sift_f2_agg_or_zone_test(host, store, schema, first, estate, (const BoolExpr *) clause, &z);
+		if (sift_agg_ranges_of(CurrentMemoryContext, clause, SIFT_AGG_BQ_RELID, params, &in, &set) && set.nranges > 0)
+		{
+			SiftColPrune *kids = palloc(set.nranges * sizeof(SiftColPrune));
+			for (int r = 0; r < set.nranges && (ok = range_test(&in, first, &set.range[r], &kids[r])); r++)
+				;
+			if (ok)
+				z.any = true, z.nkids = set.nranges, z.kids = kids;
+		}
+		if (has_or || ok)
+			zones[(*n)++] = z;
 		stats->src_filters += ok && set.periodic;
 	}
 	sift_f2_agg_time_bound_zones(spec, &in, schema, first, params, zones, n);
