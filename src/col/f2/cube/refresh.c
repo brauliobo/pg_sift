@@ -371,10 +371,7 @@ sift_scope_refresh_dirty(const SiftScopeMeta *old, const SiftScopeBuildSpec *spe
 	job.max_part_gen = old->hdr.max_part_gen;
 	job.npass = pass_list(job.plans, ndirty, job.total_granules, &pass);
 	job.pass = pass;
-	if (spec->defer_rebuild != NULL && pm->nkeys > 0 && ndirty >= pm->nkeys && job.npass >= job.total_granules)
-		*spec->defer_rebuild = true;
-	else
-		sift_refresh_run(&job, src, out, stats);
+	sift_refresh_run(&job, src, out, stats);
 	sift_spm_free(job.sub);
 	pfree(pass);
 	free_plans(job.plans, job.nplans);

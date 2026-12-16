@@ -334,11 +334,8 @@ refresh_object(const SiftScopeMeta *old, SiftScopeBuildSpec *spec, SiftScopePair
 	else
 	{
 		sift_scope_refresh_dirty(old, spec, pm, dirty, nd, src, out, SIFT_SCOPE_BUILD_STATS);
-		if (spec->defer_rebuild == NULL || !*spec->defer_rebuild)
-		{
-			sift_f2_scope_refreshes.dirty++;
-			SIFT_SCOPE_NOTE("dirty", true);
-		}
+		sift_f2_scope_refreshes.dirty++;
+		SIFT_SCOPE_NOTE("dirty", true);
 	}
 	if (parts)
 		SIFT_SCOPE_NOTE_REBUILT_PARTITIONS(sift_f2_scope_decoded_partition_count());
