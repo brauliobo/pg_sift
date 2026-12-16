@@ -3501,8 +3501,10 @@ col/f2/agg/unnest/par_gen.c	loop*2	build_probe_vec sift_f2_unnest_par_gen_fold
 col/f2/agg/unnest/par_gen.c	loop*4	sift_f2_unnest_par_build_plan
 col/f2/agg/unnest/path.c	allocate	collect_bound
 col/f2/agg/unnest/path.c	loop*4	sift_f2_unnest_path_recheck
+col/f2/agg/unnest/rows.c	allocate loop	sift_f2_unnest_pre_vet_add
 col/f2/agg/unnest/rows.c	allocate*2	ensure_parent_match
-col/f2/agg/unnest/rows.c	loop	count_active count_mask_bits fact_keys sift_f2_unnest_drop_failed sift_f2_unnest_star_parent_left
+col/f2/agg/unnest/rows.c	loop	count_active count_mask_bits fact_keys pre_vet_plain_col pre_vet_vec_slot sift_f2_unnest_drop_failed sift_f2_unnest_star_parent_left
+col/f2/agg/unnest/rows.c	loop*2	sift_f2_unnest_restrict_pre_vet
 col/f2/agg/unnest/rows.c	loop*3	sift_f2_unnest_restrict_quals sift_f2_unnest_star_filter
 col/f2/agg/unnest/run.c	allocate	batch_keep sift_f2_unnest_materialize_dict
 col/f2/agg/unnest/run.c	allocate loop	setup_pipe
@@ -3562,7 +3564,8 @@ col/f2/agg/unnest/two_stream_spine.c	loop*3	sift_two_stream_spine_probe
 col/f2/agg/unnest/where.c	allocate	sift_f2_agg_or_zone_test sift_f2_unnest_star_zones where_jtext_key
 col/f2/agg/unnest/where.c	allocate loop	or_arm_collect or_empty_zone
 col/f2/agg/unnest/where.c	allocate*2	or_cand_append
-col/f2/agg/unnest/where.c	allocate*3 loop*2	parse_quals_ctx sift_f2_unnest_elem_preds
+col/f2/agg/unnest/where.c	allocate*3 loop*2	sift_f2_unnest_elem_preds
+col/f2/agg/unnest/where.c	allocate*3 loop*3	parse_quals_ctx
 col/f2/agg/unnest/where.c	loop	sift_f2_unnest_bin_mask sift_f2_unnest_in_dim_keys strip_relabel where_var_attno
 col/f2/agg/unnest/where.c	loop*2	sift_f2_unnest_nn_elem
 col/f2/agg/unnest/where.c	loop*3	where_or_keys

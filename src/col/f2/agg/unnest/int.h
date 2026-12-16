@@ -156,6 +156,9 @@ typedef struct UnRun
 	bool		where_preds;	/* every qual of the table is a predicate of the pull: a granule whose zones say every row passes them needs none */
 	bool		where_empty;	/* proven impossible: no fact row can satisfy the quals of the table and star keys */
 	List	   *vqual_exact;	/* vqual clauses exactly enforced by ps.pred (map_preagg skips re-compiling them into eb.vq) */
+	SiftClause	pre_vet;		/* necessary non-raising restrictions derived from vqual before heap visibility vetting */
+	int			pv_col[SIFT_CLAUSE_MAX_PREDS];
+	int			npv_cols;
 	SiftVec   **wvecs;
 	int		   *wcol;			/* the column of each vector the WHERE clause reads */
 	SiftAggElemEval *eev;		/* the quals of the element of a lateral unnest */
@@ -246,6 +249,9 @@ extern void sift_f2_unnest_setup_cols(UnRun *u, const UnLeaves *r);
 extern bool sift_f2_unnest_nan_col(const UnCol *c);
 /* rows.c: the rows of the batch in the TID range whose heap row the snapshot sees; then those the batch quals keep (u->bq), on the columns as the statement reads them (u->fv) */
 extern uint16 sift_f2_unnest_vet_rows(UnRun *u, const SiftF2ExtBatch *b);
+/* necessary non-raising restrictions derived from vqual, applied before heap visibility vetting; false when none is left */
+extern void sift_f2_unnest_pre_vet_add(UnRun *u, const UnLeaves *r, const ScanKeyData *key, bool allow_null, int *next_group);
+extern bool sift_f2_unnest_restrict_pre_vet(UnRun *u, const SiftF2ExtBatch *b);
 /* the rows of the batch no inner or semi join on columns of the table matches leave it, so that no heap row of theirs is read: false when none is left */
 extern bool sift_f2_unnest_star_filter(UnRun *u, const SiftF2ExtBatch *b);
 /* pre-probe parent-only LEFT JOIN dimensions on surviving parents so post-expansion pipe probes are avoided */

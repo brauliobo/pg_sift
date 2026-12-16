@@ -244,6 +244,7 @@ typedef struct OrAttr
 	int			nvals;
 	int			cap;
 	bool		active;
+	bool		allow_null;
 } OrAttr;
 
 static bool
@@ -325,16 +326,32 @@ or_arm_collect(Relation host, const SiftF2Store *store, EState *estate, const No
 			safe = false;
 			continue;
 		}
-		if (k.sk_flags & (SK_SEARCHNULL | SK_SEARCHNOTNULL))
+		slot = &att[k.sk_attno - 1];
+		if (k.sk_flags & SK_SEARCHNULL)
+		{
+			if (slot->active && !slot->allow_null)
+				empty = true;
+			else if (!slot->active)
+				*slot = (OrAttr) {.active = true,.allow_null = true};
 			continue;
+		}
+		if (k.sk_flags & SK_SEARCHNOTNULL)
+		{
+			if (slot->active && slot->allow_null)
+				empty = true;
+			continue;
+		}
 		if (k.sk_flags & SK_ISNULL)
 		{
 			empty = true;
 			continue;
 		}
 		if (k.sk_strategy != BTEqualStrategyNumber)
+		{
+			if (slot->active && slot->allow_null)
+				empty = true;
 			continue;
-		slot = &att[k.sk_attno - 1];
+		}
 		if (k.sk_flags & SK_SEARCHARRAY)
 		{
 			ArrayType  *arr = DatumGetArrayTypeP(k.sk_argument);
@@ -358,11 +375,13 @@ or_arm_collect(Relation host, const SiftF2Store *store, EState *estate, const No
 						el[m++] = el[j];
 				}
 			}
-			if (m == 0)
+			if (m == 0 || (slot->active && slot->allow_null))
 				empty = true;
 			else if (m <= limit && (!slot->active || m < slot->nvals))
 				*slot = (OrAttr) {.elemtype = etype,.collid = k.sk_collation,.vals = el,.nvals = m,.cap = n,.active = true};
 		}
+		else if (slot->active && slot->allow_null)
+			empty = true;
 		else if (!slot->active || 1 < slot->nvals)
 		{
 			Datum	   *el = palloc_object(Datum);
@@ -375,9 +394,9 @@ or_arm_collect(Relation host, const SiftF2Store *store, EState *estate, const No
 	*safe_out = safe;
 }
 
-/* Bounded necessary per-key equality/IN restrictions implied by every satisfiable arm of an OR expression. */
+/* Bounded necessary per-key equality/IN/IS NULL restrictions implied by every satisfiable arm of an OR expression. */
 static int
-where_or_keys(Relation host, const SiftF2Store *store, EState *estate, const BoolExpr *or_expr, bool bq_vars, ScanKeyData *out, bool *empty_out)
+where_or_keys(Relation host, const SiftF2Store *store, EState *estate, const BoolExpr *or_expr, bool bq_vars, ScanKeyData *out, bool *allow_null_out, bool *empty_out)
 {
 	const int	natts = store != NULL ? RelationGetNumberOfAttributes(host) : IndexRelationGetNumberOfKeyAttributes(host);
 	const int	limit = sift_limit(point_values, SIFT_POINT_MAX_VALUES);
@@ -417,8 +436,9 @@ where_or_keys(Relation host, const SiftF2Store *store, EState *estate, const Boo
 				SIFT_WALK_STEP(att_w);
 				if (arm_att[i].active)
 				{
-					cands[i] = (OrAttr) {.elemtype = arm_att[i].elemtype,.collid = arm_att[i].collid,.active = true};
-					cands[i].active = or_cand_append(&cands[i], arm_att[i].vals, arm_att[i].nvals, limit);
+					cands[i] = (OrAttr) {.elemtype = arm_att[i].elemtype,.collid = arm_att[i].collid,.active = true,.allow_null = arm_att[i].allow_null};
+					if (arm_att[i].nvals > 0)
+						cands[i].active = or_cand_append(&cands[i], arm_att[i].vals, arm_att[i].nvals, limit);
 				}
 			}
 			have_arm = true;
@@ -433,11 +453,31 @@ where_or_keys(Relation host, const SiftF2Store *store, EState *estate, const Boo
 				SIFT_WALK_STEP(att_w);
 				if (!cands[i].active)
 					continue;
-				if (!arm_att[i].active || arm_att[i].elemtype != cands[i].elemtype || arm_att[i].collid != cands[i].collid ||
-					!or_cand_append(&cands[i], arm_att[i].vals, arm_att[i].nvals, limit))
+				if (!arm_att[i].active)
+				{
 					cands[i].active = false;
-				else
-					any_active = true;
+					continue;
+				}
+				cands[i].allow_null |= arm_att[i].allow_null;
+				if (arm_att[i].nvals > 0)
+				{
+					if (cands[i].nvals == 0)
+					{
+						cands[i].elemtype = arm_att[i].elemtype;
+						cands[i].collid = arm_att[i].collid;
+					}
+					else if (arm_att[i].elemtype != cands[i].elemtype || arm_att[i].collid != cands[i].collid)
+					{
+						cands[i].active = false;
+						continue;
+					}
+					if (!or_cand_append(&cands[i], arm_att[i].vals, arm_att[i].nvals, limit))
+					{
+						cands[i].active = false;
+						continue;
+					}
+				}
+				any_active = true;
 			}
 			if (!any_active)
 				return 0;
@@ -450,11 +490,26 @@ where_or_keys(Relation host, const SiftF2Store *store, EState *estate, const Boo
 	}
 	for (int i = 0; i < natts; i++)
 	{
-		if (!cands[i].active || cands[i].nvals == 0)
+		if (!cands[i].active)
+			continue;
+		if (cands[i].nvals == 0)
+		{
+			if (!cands[i].allow_null)
+				continue;
+			if (allow_null_out != NULL)
+				allow_null_out[nout] = false;
+			out[nout++] = (ScanKeyData) {.sk_attno = i + 1,.sk_flags = SK_ISNULL | SK_SEARCHNULL};
+			continue;
+		}
+		if (cands[i].allow_null && allow_null_out == NULL)
 			continue;
 		if (cands[i].nvals == 1)
+		{
+			if (allow_null_out != NULL)
+				allow_null_out[nout] = cands[i].allow_null;
 			out[nout++] = (ScanKeyData) {.sk_attno = i + 1,.sk_strategy = BTEqualStrategyNumber,
 				.sk_subtype = cands[i].elemtype,.sk_collation = cands[i].collid,.sk_argument = cands[i].vals[0]};
+		}
 		else
 		{
 			Oid			arrtype = get_array_type(cands[i].elemtype);
@@ -467,6 +522,8 @@ where_or_keys(Relation host, const SiftF2Store *store, EState *estate, const Boo
 				continue;
 			get_typlenbyvalalign(cands[i].elemtype, &typlen, &typbyval, &typalign);
 			arr = construct_array(cands[i].vals, cands[i].nvals, cands[i].elemtype, typlen, typbyval, typalign);
+			if (allow_null_out != NULL)
+				allow_null_out[nout] = cands[i].allow_null;
 			out[nout++] = (ScanKeyData) {.sk_attno = i + 1,.sk_strategy = BTEqualStrategyNumber,
 				.sk_subtype = arrtype,.sk_collation = cands[i].collid,.sk_argument = PointerGetDatum(arr),.sk_flags = SK_SEARCHARRAY};
 		}
@@ -502,7 +559,7 @@ sift_f2_agg_or_zone_test(Relation host, const SiftF2Store *store, const SiftColS
 {
 	ScanKeyData keys[INDEX_MAX_KEYS];
 	bool		or_empty = false;
-	const int	n = where_or_keys(host, store, estate, or_expr, true, keys, &or_empty);
+	const int	n = where_or_keys(host, store, estate, or_expr, true, keys, NULL, &or_empty);
 	ColKeys		ck = {
 		.defs = schema->cols,
 		.ndefs = schema->ncols,
@@ -529,7 +586,7 @@ sift_f2_agg_or_zone_test(Relation host, const SiftF2Store *store, const SiftColS
 }
 
 static SiftUnnestQualsState
-parse_quals_ctx(Relation host, EState *estate, const UnLeaves *r, const List *where, const List *vqual, int vqual_prune_n, ScanKey star, int nstar,
+parse_quals_ctx(Relation host, UnRun *u, EState *estate, const UnLeaves *r, const List *where, const List *vqual, int vqual_prune_n, ScanKey star, int nstar,
 				const SiftColPred **preds_out, int *npred_out, List **vqual_exact_out)
 {
 	ColKeys		ck = {.defs = r->schema->cols,.ndefs = r->schema->ncols,.first = r->first,.idesc = RelationGetDescr(host)};
@@ -544,7 +601,8 @@ parse_quals_ctx(Relation host, EState *estate, const UnLeaves *r, const List *wh
 	int			n = 0,
 				nj = 0,
 				kept = 0,
-				vq_i = 0;
+				vq_i = 0,
+				pv_group = 0;
 
 	if (vqual_exact_out != NULL)
 		*vqual_exact_out = NIL;
@@ -566,7 +624,7 @@ parse_quals_ctx(Relation host, EState *estate, const UnLeaves *r, const List *wh
 				if (IsA(q, BoolExpr) && ((const BoolExpr *) q)->boolop == OR_EXPR)
 				{
 					bool		or_empty = false;
-					const int	nor = where_or_keys(host, NULL, estate, (const BoolExpr *) q, false, &keys[n], &or_empty);
+					const int	nor = where_or_keys(host, NULL, estate, (const BoolExpr *) q, false, &keys[n], NULL, &or_empty);
 
 					if (or_empty)
 					{
@@ -588,6 +646,9 @@ parse_quals_ctx(Relation host, EState *estate, const UnLeaves *r, const List *wh
 				break;
 			if (where_key(host, NULL, estate, q, true, &keys[n]))
 			{
+				if (u != NULL && ((keys[n].sk_flags & SK_SEARCHNULL) ||
+								  (!(keys[n].sk_flags & (SK_ISNULL | SK_SEARCHNOTNULL)) && keys[n].sk_strategy == BTEqualStrategyNumber)))
+					sift_f2_unnest_pre_vet_add(u, r, &keys[n], false, &pv_group);
 				if (IsA(q, ScalarArrayOpExpr) && keys[n].sk_strategy == BTEqualStrategyNumber)
 					vq_cands = lappend(vq_cands, (void *) q);
 				else
@@ -597,7 +658,9 @@ parse_quals_ctx(Relation host, EState *estate, const UnLeaves *r, const List *wh
 			else if (IsA(q, BoolExpr) && ((const BoolExpr *) q)->boolop == OR_EXPR)
 			{
 				bool		or_empty = false;
-				const int	nor = where_or_keys(host, NULL, estate, (const BoolExpr *) q, true, &keys[n], &or_empty);
+				ScanKeyData or_keys[INDEX_MAX_KEYS];
+				bool		or_null[INDEX_MAX_KEYS];
+				const int	nor = where_or_keys(host, NULL, estate, (const BoolExpr *) q, true, or_keys, or_null, &or_empty);
 
 				if (or_empty)
 				{
@@ -605,10 +668,17 @@ parse_quals_ctx(Relation host, EState *estate, const UnLeaves *r, const List *wh
 					*preds_out = NULL;
 					return SIFT_UNNEST_QUALS_EMPTY;
 				}
-				if (nor > 0)
+				SIFT_FIXED_WALK(or_k_w, INDEX_MAX_KEYS);
+				for (int k = 0; k < nor; k++)
 				{
-					all_exact = false;
-					n += nor;
+					SIFT_WALK_STEP(or_k_w);
+					if (u != NULL)
+						sift_f2_unnest_pre_vet_add(u, r, &or_keys[k], or_null[k], &pv_group);
+					if (!or_null[k] && n < cap)
+					{
+						all_exact = false;
+						keys[n++] = or_keys[k];
+					}
 				}
 			}
 		}
@@ -639,7 +709,7 @@ SiftUnnestQualsState
 sift_f2_unnest_parse_quals(Relation host, const UnLeaves *r, const List *where, ScanKey star, int nstar,
 						   const SiftColPred **preds_out, int *npred_out)
 {
-	return parse_quals_ctx(host, NULL, r, where, NIL, 0, star, nstar, preds_out, npred_out, NULL);
+	return parse_quals_ctx(host, NULL, NULL, r, where, NIL, 0, star, nstar, preds_out, npred_out, NULL);
 }
 
 bool
@@ -661,7 +731,7 @@ sift_f2_unnest_where_preds(UnRun *u, const UnLeaves *r, ScanKey star, int nstar,
 	EState	   *estate = u->econtext != NULL ? u->econtext->ecxt_estate :
 		(u->spec->exec != NULL && u->spec->exec->ps != NULL ? u->spec->exec->ps->state : NULL);
 
-	return parse_quals_ctx(u->host, estate, r, u->x->where, u->spec->vqual, u->spec->vqual_prune_n, star, nstar, &ps->pred, &ps->npred, &u->vqual_exact);
+	return parse_quals_ctx(u->host, u, estate, r, u->x->where, u->spec->vqual, u->spec->vqual_prune_n, star, nstar, &ps->pred, &ps->npred, &u->vqual_exact);
 }
 
 void

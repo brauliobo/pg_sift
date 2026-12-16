@@ -4,9 +4,13 @@
  */
 #include "postgres.h"
 
+#include <math.h>
+
 #include "core/popcount.h"
+#include "core/steps.h"
 #include "agg/star/star.h"
 #include "agg/unnest/array_len.h"
+#include "col/am/preds.h"
 #include "col/f2/agg/unnest/int.h"
 
 /* the rows of the batch in the TID range of the statement whose row the snapshot sees (a table's live are those already) */
@@ -19,6 +23,155 @@ sift_f2_unnest_vet_rows(UnRun *u, const SiftF2ExtBatch *b)
 	if (s->tid_range && sift_agg_tid_mask(&u->vet, s->tid_lo, s->tid_hi, b->tid, 0, b->n, &u->bs) == 0)
 		return 0;
 	return sift_agg_vet_mask(&u->vet, b->tid, 0, sift_agg_vet_why(b->visible, b->part != NULL), b->n, &u->bs);
+}
+
+static int
+pre_vet_plain_col(const UnRun *u, int leaf)
+{
+	SIFT_LINEAR_WALK(col_w, u->ncols);
+	for (int i = 0; i < u->ncols; i++)
+	{
+		SIFT_WALK_STEP(col_w);
+		if (u->cols[i].leaf == leaf && !u->cols[i].member && u->cols[i].mask == 0 &&
+			!u->cols[i].month && !u->cols[i].json && !u->cols[i].jtype)
+			return i;
+	}
+	return -1;
+}
+
+static int
+pre_vet_vec_slot(UnRun *u, int ci)
+{
+	SIFT_FIXED_WALK(pv_w, SIFT_CLAUSE_MAX_PREDS);
+	for (int i = 0; i < u->npv_cols; i++)
+	{
+		SIFT_WALK_STEP(pv_w);
+		if (u->pv_col[i] == ci)
+			return i;
+	}
+	if (u->npv_cols >= SIFT_CLAUSE_MAX_PREDS)
+		return -1;
+	u->pv_col[u->npv_cols] = ci;
+	return u->npv_cols++;
+}
+
+static void
+pre_vet_add_isnull(UnRun *u, const UnLeaves *r, int leaf)
+{
+	int			ci;
+	int			vec;
+
+	if (leaf < 0 || leaf >= r->schema->ncols || u->pre_vet.npred + 1 > SIFT_CLAUSE_MAX_PREDS)
+		return;
+	ci = pre_vet_plain_col(u, leaf);
+	if (ci < 0)
+		return;
+	vec = pre_vet_vec_slot(u, ci);
+	if (vec < 0)
+		return;
+	u->pre_vet.pred[u->pre_vet.npred++] = (SiftPred) {.op = SPO_IS_NULL,.kind = SPK_INT,.group = 0,.vec = vec};
+}
+
+void
+sift_f2_unnest_pre_vet_add(UnRun *u, const UnLeaves *r, const ScanKeyData *key, bool allow_null, int *next_group)
+{
+	ColKeys		ck = {.defs = r->schema->cols,.ndefs = r->schema->ncols,.first = r->first,.idesc = RelationGetDescr(u->host)};
+	SiftColPred pred;
+	const SiftColDef *d;
+	SiftPredKind kind;
+	SiftPred	p;
+	int			ci;
+	int			vec;
+	int			grp;
+
+	if (key->sk_flags & SK_SEARCHNULL)
+	{
+		pre_vet_add_isnull(u, r, r->first[key->sk_attno]);
+		return;
+	}
+	if (!sift_col_key_preds(key, 1, &ck, &pred))
+	{
+		if (allow_null)
+			pre_vet_add_isnull(u, r, r->first[key->sk_attno]);
+		return;
+	}
+	if (pred.col < 0 || ck.recheck || (pred.op != SIFT_COLOP_EQ && pred.op != SIFT_COLOP_IN) || pred.nvals <= 0)
+		return;
+	ci = pre_vet_plain_col(u, pred.col);
+	if (ci < 0)
+		return;
+	d = &r->schema->cols[pred.col];
+	if (d->store == SIFT_COLS_INT && d->type != SIFT_COLT_NUMERIC &&
+		(u->cols[ci].cls == SAGG_C_I32 || u->cols[ci].cls == SAGG_C_I64 || u->cols[ci].cls == SAGG_C_BOOL))
+		kind = SPK_INT;
+	else if ((d->store == SIFT_COLS_F8 || d->store == SIFT_COLS_F4) && u->cols[ci].cls == SAGG_C_F64)
+		kind = SPK_F64;
+	else if (d->store == SIFT_COLS_STR && d->type == SIFT_COLT_TEXT && u->cols[ci].cls == SAGG_C_TEXT && sift_text_bytes_equal(pred.collid))
+		kind = SPK_STR;
+	else
+		return;
+	if (u->pre_vet.npred + (allow_null ? 2 : 1) > SIFT_CLAUSE_MAX_PREDS)
+		return;
+	vec = pre_vet_vec_slot(u, ci);
+	if (vec < 0)
+		return;
+	grp = allow_null ? ++(*next_group) : 0;
+	p = (SiftPred) {.kind = kind,.group = grp,.vec = vec};
+	if (pred.op == SIFT_COLOP_EQ || pred.nvals == 1)
+	{
+		p.op = SPO_EQ;
+		if (kind == SPK_INT)
+			p.i = pred.vals[0].v.i;
+		else if (kind == SPK_F64)
+			p.f = pred.vals[0].v.f;
+		else
+			p.s = (SiftPredStr) {(const uint8 *) pred.vals[0].v.s, pred.vals[0].len};
+	}
+	else
+	{
+		p.op = SPO_IN;
+		p.set.kind = kind;
+		p.set.n = (uint32) pred.nvals;
+		/* check-memory: allow pred.nvals is bounded by sift_limit(point_values, SIFT_POINT_MAX_VALUES) */
+		p.set.values = palloc(pred.nvals * sizeof(SiftPredValue));
+		SIFT_LINEAR_WALK(val_w, pred.nvals);
+		for (int j = 0; j < pred.nvals; j++)
+		{
+			SIFT_WALK_STEP(val_w);
+			if (kind == SPK_INT)
+				p.set.values[j].i = pred.vals[j].v.i;
+			else if (kind == SPK_F64)
+			{
+				p.set.values[j].f = pred.vals[j].v.f;
+				p.set.has_nan |= isnan(pred.vals[j].v.f);
+			}
+			else
+				p.set.values[j].s = (SiftPredStr) {(const uint8 *) pred.vals[j].v.s, pred.vals[j].len};
+		}
+		sift_in_set_build(&p.set, CurrentMemoryContext);
+	}
+	u->pre_vet.pred[u->pre_vet.npred++] = p;
+	if (allow_null)
+		u->pre_vet.pred[u->pre_vet.npred++] = (SiftPred) {.op = SPO_IS_NULL,.kind = kind,.group = grp,.vec = vec};
+}
+
+bool
+sift_f2_unnest_restrict_pre_vet(UnRun *u, const SiftF2ExtBatch *b)
+{
+	SiftVec    *vecs[SIFT_CLAUSE_MAX_PREDS];
+	uint64		keep[SIFT_VEC_WORDS];
+	uint64		any = 0;
+	const int	words = (b->n + 63) / 64;
+
+	for (int i = 0; i < u->npv_cols; i++)
+		vecs[i] = (SiftVec *) &b->col[u->pv_col[i]];
+	sift_clause_eval(&u->pre_vet, vecs, b->n, u->bs.mask, keep);
+	for (int w = 0; w < words; w++)
+	{
+		u->bs.mask[w] &= keep[w];
+		any |= u->bs.mask[w];
+	}
+	return any != 0;
 }
 
 static uint32 *
