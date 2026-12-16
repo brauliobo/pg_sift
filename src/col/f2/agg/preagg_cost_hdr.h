@@ -2,6 +2,7 @@
 #define SIFT_COL_F2_AGG_PREAGG_COST_HDR_H
 
 #include "col/f2/derived/derived.h"
+#include "col/f2/preagg/family_meta.h"
 #include "col/f2/preagg/v2.h"
 
 typedef struct PreaggCubeStatsCache
@@ -16,5 +17,7 @@ typedef struct PreaggCubeStatsCache
 
 extern bool sift_agg_preagg_cached_header(Relation index, const SiftColMetaPageData *meta,
 										  SiftDerivedLinkHeader *out, PreaggCubeStatsCache *stats_out);
+extern bool sift_agg_preagg_cached_family_meta(Relation index, const SiftColMetaPageData *meta,
+											   bool is_global, SiftPreaggFamilyMeta *out);
 
 #endif

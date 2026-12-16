@@ -381,47 +381,8 @@ read_cost_facts_cb(void *arg)
 		memset(&facts->family_meta, 0, sizeof(facts->family_meta));
 		if (facts->definition != NULL && (meta.common.compat_flags & SIFT_F24_CUBE_FAMILY_META) != 0 &&
 			(facts->definition->plan.ncubes > 1 || facts->definition->ncond_streams > 0))
-		{
-			const bool	is_global = facts->definition->granularity == SIFT_PREAGG_GLOBAL;
-			SiftDerivedLedger full_ledger;
-			uint32		total_parts = 0;
-			uint32		sampled = 0;
-
-			sift_derived_ledger_read(index, &meta, &full_ledger, false);
-			for (uint32 i = 0; full_ledger.records != NULL && i < meta.nderived_links; i++)
-			{
-				const SiftDerivedRecord *rec = &full_ledger.records[i];
-				SiftPart   *dpart;
-				SiftPreaggFamilyMeta pm;
-
-				if (rec->link.derived_gen == 0 || rec->part.header_blk == InvalidBlockNumber)
-					continue;
-				if (is_global && rec->link.src_gen != SIFT_DERIVED_GLOBAL_GEN)
-					continue;
-				total_parts++;
-				if (!is_global && sampled >= 4)
-					continue;
-				dpart = sift_part_open_desc(index, &rec->part, sift_derived_part_id(index));
-				if (dpart != NULL && sift_preagg_family_meta_read(index, dpart, &pm))
-				{
-					sift_preagg_family_meta_accum(&facts->family_meta, &pm);
-					facts->has_family_meta = true;
-					sampled++;
-				}
-			}
-			if (facts->has_family_meta && !is_global && sampled > 0 && total_parts > sampled)
-			{
-				const double scale = (double) total_parts / (double) sampled;
-
-				facts->family_meta.hdr.total_stream_bytes = (uint64) ((double) facts->family_meta.hdr.total_stream_bytes * scale);
-				for (uint16 k = 0; k < facts->family_meta.hdr.ncubes; k++)
-				{
-					facts->family_meta.cube[k].cell_count = (uint64) ((double) facts->family_meta.cube[k].cell_count * scale);
-					facts->family_meta.cube[k].stream_bytes = (uint64) ((double) facts->family_meta.cube[k].stream_bytes * scale);
-					facts->family_meta.cube[k].block_count = (uint32) ((double) facts->family_meta.cube[k].block_count * scale);
-				}
-			}
-		}
+			facts->has_family_meta = sift_agg_preagg_cached_family_meta(
+				index, &meta, facts->definition->granularity == SIFT_PREAGG_GLOBAL, &facts->family_meta);
 	}
 	else
 		sift_derived_note_unusable(index, &binding, &header, "sift_preagg");

@@ -7,6 +7,7 @@
 #include "col/f2/agg/preagg_lattice.h"
 #include "col/f2/derived/ledger_dir.h"
 #include "col/f2/preagg/v2_soa.h"
+#include "core/horizon.h"
 
 #define DERIVED_HDR_CACHE_SIZE	64
 
@@ -25,6 +26,10 @@ typedef struct DerivedHdrCacheEntry
 	uint64		link_gen;
 	SiftDerivedLinkHeader header;
 	PreaggCubeStatsCache cube_stats;
+	bool		family_meta_loaded;
+	bool		family_meta_global;
+	bool		has_family_meta;
+	SiftPreaggFamilyMeta family_meta;
 	int8		prev;
 	int8		next;
 	uint8		queue;
@@ -36,6 +41,11 @@ typedef struct DerivedHdrQueue
 	int8		head;
 	int8		tail;
 } DerivedHdrQueue;
+
+static DerivedHdrCacheEntry hdr_entries[DERIVED_HDR_CACHE_SIZE];
+static DerivedHdrQueue hdr_cold = {-1, -1};
+static DerivedHdrQueue hdr_hot = {-1, -1};
+static int	hdr_nused;
 
 static double
 hdr_sample_soa_cube_cells(Relation index, const SiftPreaggPart *pp, int k, double fallback)
@@ -197,28 +207,24 @@ bool
 sift_agg_preagg_cached_header(Relation index, const SiftColMetaPageData *meta,
 							  SiftDerivedLinkHeader *out, PreaggCubeStatsCache *stats_out)
 {
-	static DerivedHdrCacheEntry entries[DERIVED_HDR_CACHE_SIZE];
-	static DerivedHdrQueue cold = {-1, -1};
-	static DerivedHdrQueue hot = {-1, -1};
-	static int	nused;
 	SiftDerivedLedger ledger;
 	PreaggCubeStatsCache stats = {0};
 	int8		match_slot = -1;
 	int8		slot;
 
-	for (int i = 0; i < nused; i++)
+	for (int i = 0; i < hdr_nused; i++)
 	{
-		if (!entries[i].valid || !RelFileLocatorEquals(entries[i].locator, index->rd_locator))
+		if (!hdr_entries[i].valid || !RelFileLocatorEquals(hdr_entries[i].locator, index->rd_locator))
 			continue;
 		match_slot = (int8) i;
-		if (entries[i].link_blk == meta->derived_link_blk &&
-			entries[i].nlinks == meta->nderived_links &&
-			entries[i].link_gen == meta->derived_link_gen)
+		if (hdr_entries[i].link_blk == meta->derived_link_blk &&
+			hdr_entries[i].nlinks == meta->nderived_links &&
+			hdr_entries[i].link_gen == meta->derived_link_gen)
 		{
-			queue_unlink(entries, entries[i].queue == HDR_Q_COLD ? &cold : &hot, match_slot);
-			queue_push_front(entries, &hot, HDR_Q_HOT, match_slot);
-			*out = entries[i].header;
-			*stats_out = entries[i].cube_stats;
+			queue_unlink(hdr_entries, hdr_entries[i].queue == HDR_Q_COLD ? &hdr_cold : &hdr_hot, match_slot);
+			queue_push_front(hdr_entries, &hdr_hot, HDR_Q_HOT, match_slot);
+			*out = hdr_entries[i].header;
+			*stats_out = hdr_entries[i].cube_stats;
 			return true;
 		}
 		break;
@@ -230,21 +236,21 @@ sift_agg_preagg_cached_header(Relation index, const SiftColMetaPageData *meta,
 	if (match_slot >= 0)
 	{
 		slot = match_slot;
-		queue_unlink(entries, entries[slot].queue == HDR_Q_COLD ? &cold : &hot, slot);
+		queue_unlink(hdr_entries, hdr_entries[slot].queue == HDR_Q_COLD ? &hdr_cold : &hdr_hot, slot);
 	}
-	else if (nused < DERIVED_HDR_CACHE_SIZE)
-		slot = (int8) nused++;
-	else if (cold.head >= 0)
+	else if (hdr_nused < DERIVED_HDR_CACHE_SIZE)
+		slot = (int8) hdr_nused++;
+	else if (hdr_cold.head >= 0)
 	{
-		slot = cold.head;
-		queue_unlink(entries, &cold, slot);
+		slot = hdr_cold.head;
+		queue_unlink(hdr_entries, &hdr_cold, slot);
 	}
 	else
 	{
-		slot = hot.tail;
-		queue_unlink(entries, &hot, slot);
+		slot = hdr_hot.tail;
+		queue_unlink(hdr_entries, &hdr_hot, slot);
 	}
-	entries[slot] = (DerivedHdrCacheEntry) {
+	hdr_entries[slot] = (DerivedHdrCacheEntry) {
 		.locator = index->rd_locator,
 		.link_blk = meta->derived_link_blk,
 		.nlinks = meta->nderived_links,
@@ -257,8 +263,100 @@ sift_agg_preagg_cached_header(Relation index, const SiftColMetaPageData *meta,
 		.valid = true
 	};
 	if (match_slot >= 0)
-		queue_push_front(entries, &hot, HDR_Q_HOT, slot);
+		queue_push_front(hdr_entries, &hdr_hot, HDR_Q_HOT, slot);
 	else
-		queue_push_front(entries, &cold, HDR_Q_COLD, slot);
+		queue_push_front(hdr_entries, &hdr_cold, HDR_Q_COLD, slot);
 	return false;
+}
+
+static bool
+hdr_sample_family_meta(Relation index, const SiftColMetaPageData *meta, bool is_global,
+					   SiftPreaggFamilyMeta *out)
+{
+	const bool	guarded = sift_horizon_read_guard(index);
+	MemoryContext scratch = AllocSetContextCreate(CurrentMemoryContext, "sift preagg family meta sample", ALLOCSET_SMALL_SIZES);
+	MemoryContext old = MemoryContextSwitchTo(scratch);
+	SiftDerivedLedger full_ledger = {0};
+	uint32		total_parts = 0;
+	uint32		sampled = 0;
+	bool		has = false;
+
+	memset(out, 0, sizeof(*out));
+	sift_derived_ledger_read(index, meta, &full_ledger, false);
+	for (uint32 i = 0; full_ledger.records != NULL && i < meta->nderived_links; i++)
+	{
+		const SiftDerivedRecord *rec = &full_ledger.records[i];
+		SiftPart   *dpart;
+		SiftPreaggFamilyMeta pm;
+
+		if (rec->link.derived_gen == 0 || rec->part.header_blk == InvalidBlockNumber)
+			continue;
+		if (is_global && rec->link.src_gen != SIFT_DERIVED_GLOBAL_GEN)
+			continue;
+		total_parts++;
+		if (!is_global && sampled >= 4)
+			continue;
+		dpart = sift_part_open_desc(index, &rec->part, sift_derived_part_id(index));
+		if (dpart != NULL && sift_preagg_family_meta_read(index, dpart, &pm))
+		{
+			sift_preagg_family_meta_accum(out, &pm);
+			has = true;
+			sampled++;
+		}
+	}
+	if (has && !is_global && sampled > 0 && total_parts > sampled)
+	{
+		const double scale = (double) total_parts / (double) sampled;
+
+		out->hdr.total_stream_bytes = (uint64) ((double) out->hdr.total_stream_bytes * scale);
+		for (uint16 k = 0; k < out->hdr.ncubes; k++)
+		{
+			out->cube[k].cell_count = (uint64) ((double) out->cube[k].cell_count * scale);
+			out->cube[k].stream_bytes = (uint64) ((double) out->cube[k].stream_bytes * scale);
+			out->cube[k].block_count = (uint32) ((double) out->cube[k].block_count * scale);
+		}
+	}
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(scratch);
+	sift_horizon_read_unguard(index, guarded);
+	return has;
+}
+
+bool
+sift_agg_preagg_cached_family_meta(Relation index, const SiftColMetaPageData *meta,
+								   bool is_global, SiftPreaggFamilyMeta *out)
+{
+	SiftPreaggFamilyMeta fm;
+	int8		match_slot = -1;
+	bool		has;
+
+	for (int i = 0; i < hdr_nused; i++)
+	{
+		if (!hdr_entries[i].valid || !RelFileLocatorEquals(hdr_entries[i].locator, index->rd_locator))
+			continue;
+		if (hdr_entries[i].link_blk == meta->derived_link_blk &&
+			hdr_entries[i].nlinks == meta->nderived_links &&
+			hdr_entries[i].link_gen == meta->derived_link_gen)
+		{
+			match_slot = (int8) i;
+			if (hdr_entries[i].family_meta_loaded && hdr_entries[i].family_meta_global == is_global)
+			{
+				if (hdr_entries[i].has_family_meta)
+					*out = hdr_entries[i].family_meta;
+				return hdr_entries[i].has_family_meta;
+			}
+		}
+		break;
+	}
+	has = hdr_sample_family_meta(index, meta, is_global, &fm);
+	if (match_slot >= 0)
+	{
+		hdr_entries[match_slot].family_meta = fm;
+		hdr_entries[match_slot].has_family_meta = has;
+		hdr_entries[match_slot].family_meta_global = is_global;
+		hdr_entries[match_slot].family_meta_loaded = true;
+	}
+	if (has)
+		*out = fm;
+	return has;
 }
