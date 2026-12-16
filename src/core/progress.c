@@ -649,12 +649,15 @@ sift_progress_step(int64 done, uint64 bytes)
 }
 
 void
-sift_progress_end(bool began)
+sift_progress_end_more(bool began, bool more)
 {
 	SIFT_TEST_MUTANT(1, return);
-	if (began)
-		release(true);
+	if (!began) return;
+	if (active && !active->ordinal) active->row.step_more = more;
+	release(true);
 }
+
+void sift_progress_end(bool began) { sift_progress_end_more(began, false); }
 
 bool
 sift_progress_in_build(void)
@@ -682,6 +685,13 @@ sift_progress_build(Relation rel, Relation index, const char *phase)
 	f->name = index->rd_rel->relname;
 	f->row.am = index->rd_rel->relam;
 	sift_progress_build_phase(phase, 0);
+}
+
+void sift_progress_build_inputs(uint64 published, uint64 remaining)
+{
+	if (!sift_progress_in_build() || active->ordinal) return;
+	active->row.inputs_published = published; active->row.inputs_remaining = remaining; active->row.inputs_recorded = true;
+	sift_progress_checkpoint();
 }
 
 void
@@ -897,17 +907,8 @@ record_value(SiftResourceId id, uint64 value, SiftBoundValue reserved)
 	}
 }
 
-void
-sift_progress_value(SiftResourceId id, uint64 value)
-{
-	record_value(id, value, sift_bound_unknown());
-}
-
-void
-sift_progress_reservation(SiftResourceId id, uint64 current, uint64 reserved)
-{
-	record_value(id, current, sift_bound_value(reserved));
-}
+void sift_progress_value(SiftResourceId id, uint64 value) { record_value(id, value, sift_bound_unknown()); }
+void sift_progress_reservation(SiftResourceId id, uint64 current, uint64 reserved) { record_value(id, current, sift_bound_value(reserved)); }
 
 ProgressRow *
 sift_progress_finish(MemoryContext cx)
@@ -973,8 +974,7 @@ sift_test_progress_frames(PG_FUNCTION_ARGS)
 	sift_progress_build_rows(7);
 	uint64		before = active->sample->seq;
 
-	for (int page = 0; page < 63; page++)
-		sift_progress_page();
+	for (int page = 0; page < 63; page++) sift_progress_page();
 	rejected &= active->sample->seq == before;
 	sift_progress_page();
 	rejected &= active->sample->seq == before + 1;
@@ -982,8 +982,7 @@ sift_test_progress_frames(PG_FUNCTION_ARGS)
 	rejected &= active->sample->seq == before + 1;
 	sift_progress_inputs(SIFT_PHASE_COUNT, 1);
 	rejected &= active->sample->seq == before + 2;
-	for (int i = 0; i < count; i++)
-	{
+	for (int i = 0; i < count; i++) {
 		sift_progress_enter(rel, SIFT_PHASE_agg_group_hash_admit, &in);
 		sift_progress_reservation(id, 8000, i ? 8193 : 8192);
 		sift_progress_reservation(id, 0, 0);

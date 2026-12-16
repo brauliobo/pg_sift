@@ -21,6 +21,7 @@ extern bool sift_progress_begin(Relation index, SiftJob job);
 extern void sift_progress_phase(Relation index, const char *phase);
 extern void sift_progress_step(int64 done, uint64 bytes);
 extern void sift_progress_end(bool began);
+extern void sift_progress_end_more(bool began, bool more);
 
 extern bool sift_progress_notices;
 extern void sift_progress_build(Relation rel, Relation index, const char *phase);
@@ -30,6 +31,7 @@ extern void sift_progress_build_pages(uint32 pages);
 extern void sift_progress_build_unit(void);
 extern bool sift_progress_in_build(void);
 extern void sift_progress_build_rows(uint32 rows);
+extern void sift_progress_build_inputs(uint64 published, uint64 remaining);
 #define SIFT_DREBUILD_NEW_PART     (1U << 0)
 #define SIFT_DREBUILD_DV           (1U << 1)
 #define SIFT_DREBUILD_UNSETTLED_DV (1U << 2)

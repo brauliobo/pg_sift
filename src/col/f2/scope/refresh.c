@@ -37,6 +37,7 @@
 #include "core/maint/sched.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
+#include "core/progress.h"
 
 #include "col/f2/scope/bridge.h"
 #include "col/f2/scope/budget.h"
@@ -112,6 +113,7 @@ diff_partition_parts(Relation rel, const SiftScopeMeta *old, uint64 part_id, con
 		{
 			seen[at] = true;
 			d->kept_rows += nrows;
+			d->nkept++;
 		}
 	}
 }
@@ -639,7 +641,11 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 			if (nj > 2) memcpy(&handoff_old.hdr.stamps[2], &fresh_stamps[2], sizeof(SiftConnStamp));
 		}
 		if (sift_f2s_lineage_try_handoff(storage, rel, &handoff_old, &diff, ref, summary))
+		{
+			if (ref->flags & SIFT_SCOPEREF_ACTIVE)
+				sift_progress_build_inputs((uint64) diff.nkept + diff.nadded, 0);
 			return (free_pair_maps(pairs, edits), true);
+		}
 	}
 	if (diff.nretired > 0 && sift_f2s_lineage_compose_handoff(rel, old, &diff, &hplan, &handed_off))
 	{
@@ -671,6 +677,8 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 		SIFT_SCOPE_NOTE_FALLBACK_REASON("no_kept_rows");
 		return false;
 	}
+	const uint32 total_added = diff.nadded;
+
 	if (cap > 0 && sift_f2s_refresh_cap_diff(&diff, cap) && partial_out != NULL)
 		*partial_out = true;
 	if (!sift_f2s_refresh_write(storage, heap, store, &cfg, mr, snap, old, &diff, &changed, pairs, ref, summary))
@@ -679,6 +687,8 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 		SIFT_SCOPE_NOTE_FALLBACK_REASON("write_fallback");
 		return false;
 	}
+	if (ref->flags & SIFT_SCOPEREF_ACTIVE)
+		sift_progress_build_inputs((uint64) diff.nkept + diff.nadded, (uint64) (total_added - diff.nadded));
 	handoff_cleanup(composed, &hplan, &handed_off);
 #ifdef SIFT_TESTING
 	uint64 folded_rows = 0;

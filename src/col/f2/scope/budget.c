@@ -145,7 +145,7 @@ slice_append_part(SiftScopeInput *out, BufFile **file, const SiftScopeInputPart 
 
 SiftScopeInput *
 sift_f2s_input_slice_budget(Relation rel, const SiftScopeInput *full,
-							const SiftManifestRead *mr, uint64 cap, bool *partial_out)
+							const SiftManifestRead *mr, uint64 cap, bool *partial_out, uint32 *total_out)
 {
 	SiftScopeCursor tmp = {0};
 	const SiftScopeInput *src = full;
@@ -156,6 +156,8 @@ sift_f2s_input_slice_budget(Relation rel, const SiftScopeInput *full,
 	uint64		bytes = 0;
 
 	*partial_out = false;
+	if (total_out != NULL)
+		*total_out = 0;
 	if (cap == 0)
 		return NULL;
 	if (src == NULL)
@@ -168,6 +170,8 @@ sift_f2s_input_slice_budget(Relation rel, const SiftScopeInput *full,
 		MemoryContextDelete(tmp.cx);
 		src = tmp.input;
 	}
+	if (total_out != NULL)
+		*total_out = src->nparts;
 	if (src->nparts <= 1)
 		return NULL;
 	for (uint32 i = 0; i < src->nparts; i++)

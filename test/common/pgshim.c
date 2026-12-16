@@ -107,6 +107,16 @@ sift_progress_build_rows(uint32 rows pg_attribute_unused())
 }
 
 __attribute__((weak)) void
+sift_progress_build_inputs(uint64 published pg_attribute_unused(), uint64 remaining pg_attribute_unused())
+{
+}
+
+__attribute__((weak)) void
+sift_progress_end_more(bool began pg_attribute_unused(), bool more pg_attribute_unused())
+{
+}
+
+__attribute__((weak)) void
 sift_progress_build_pages(uint32 pages pg_attribute_unused())
 {
 }

@@ -981,17 +981,19 @@ sift_scope_build_on_granule(SiftScopeBuild *b, const SiftScopeGranSource *src, u
 	OUT_BUILD();
 }
 
-void
-sift_scope_build_pass2(SiftScopeBuild *b, const SiftScopeGranSource *src)
+#include "core/progress.h"
+void sift_scope_build_pass2(SiftScopeBuild *b, const SiftScopeGranSource *src)
 {
-	for (uint32 g = 0; g < b->total_granules; g++)
-		sift_scope_build_on_granule(b, src, g);
+	for (uint32 g = 0; g < b->total_granules; g++) {
+		SiftScopeGranHead h = {0}; src->head(src->arg, g, &h);
+		sift_scope_build_on_granule(b, src, g); sift_progress_build_rows(h.nrows);
+	}
 }
-void
-sift_scope_build_pass_list(SiftScopeBuild *b, const SiftScopeGranSource *src, const uint32 *gidx, uint32 n)
+void sift_scope_build_pass_list(SiftScopeBuild *b, const SiftScopeGranSource *src, const uint32 *gidx, uint32 n)
 {
 	for (uint32 i = 0; i < n; i++) {
 		SIFT_INVARIANT(gidx[i] < b->total_granules && (i == 0 || gidx[i - 1] < gidx[i]), "scope build: a granule list that is not ascending or out of the parts");
-		sift_scope_build_on_granule(b, src, gidx[i]);
+		SiftScopeGranHead h = {0}; src->head(src->arg, gidx[i], &h);
+		sift_scope_build_on_granule(b, src, gidx[i]); sift_progress_build_rows(h.nrows);
 	}
 }

@@ -102,6 +102,10 @@ typedef struct ProgressRow
 	uint64		prior_spills;
 	uint64		copied;
 	uint64		carried;
+	uint64		inputs_published;
+	uint64		inputs_remaining;
+	bool		inputs_recorded;
+	bool		step_more;
 	uint32		candidate_granules;
 	uint32		decoded_granules;
 	uint64		candidate_bytes;

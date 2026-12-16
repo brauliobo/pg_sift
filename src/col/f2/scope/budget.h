@@ -23,6 +23,6 @@ extern void sift_f2s_refresh_budget_attach(SiftScopeRefreshBudget *rb, ScopeObje
 extern bool sift_f2s_refresh_cap_diff(SiftF2PartDiff *diff, uint64 cap);
 extern SiftScopeInput *sift_f2s_input_slice_budget(Relation rel, const SiftScopeInput *full,
 												   const SiftManifestRead *mr, uint64 cap,
-												   bool *partial_out);
+												   bool *partial_out, uint32 *total_out);
 
 #endif							/* SIFT_F2_SCOPE_BUDGET_H */

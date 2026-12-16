@@ -740,7 +740,7 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 					sift_derived_ledger_write(index, &build->ledger, &previous, &build->guard);
 					if (has_superseded) sift_scope_am_release_superseded(index, &superseded, &build->ledger.records[0].part);
 					sift_progress_build_count(1, 1);
-					sift_progress_build_phase("publish", 0);
+					sift_progress_build_phase(step != NULL && *step == SIFT_MSTEP_MORE ? "checkpoint" : "publish", 0);
 				}
 				else
 					sift_uncommitted_guard_disarm(&build->guard);
@@ -960,7 +960,7 @@ derived_step(Oid indexoid, MaintainResult *res)
 
 		sift_progress_build_phase("scan", 0);
 		changed = sift_derived_refresh(heap, index, &base, true, NULL, &step);
-		sift_progress_end(began);
+		sift_progress_end_more(began, step == SIFT_MSTEP_MORE);
 		const bool spent = sift_maint_step_spent(sift_f2_step_budget());
 
 		if (changed && base.rel != NULL && index->rd_rel->relam == sift_catalog()->scope_am) sift_f2s_bridge_prune(base.rel);

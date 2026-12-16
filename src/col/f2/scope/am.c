@@ -22,6 +22,7 @@
 #include "core/catalog.h"
 #include "core/horizon.h"
 #include "core/maint/sched.h"
+#include "core/progress.h"
 #include "core/u64set.h"
 
 PG_FUNCTION_INFO_V1(sift_scope_handler);
@@ -456,8 +457,11 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		void	   *saved_state = build->am_state;
 		MemoryContext slice_cx = NULL;
 		bool		partial_build = false;
+		uint32		slice_nparts = 0;
+		uint32		total_parts = 0;
 
-		if (step_cap > 0 && (!building || old == NULL))
+		/* Only slice an initial build with no published summary; never demote a READY scope to BUILDING. */
+		if (step_cap > 0 && old == NULL)
 		{
 			const uint64 avail = step_cap > storage.publication_cost ? step_cap - storage.publication_cost : 1;
 			MemoryContext prev_cx;
@@ -465,10 +469,13 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 
 			slice_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope quantum slice");
 			prev_cx = MemoryContextSwitchTo(slice_cx);
-			sliced = sift_f2s_input_slice_budget(base->rel, saved_state, &parts, avail, &partial_build);
+			sliced = sift_f2s_input_slice_budget(base->rel, saved_state, &parts, avail, &partial_build, &total_parts);
 			MemoryContextSwitchTo(prev_cx);
 			if (sliced != NULL)
+			{
+				slice_nparts = sliced->nparts;
 				build->am_state = sliced;
+			}
 			else
 			{
 				MemoryContextDelete(slice_cx);
@@ -483,6 +490,12 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 			MemoryContextDelete(slice_cx);
 		if (ref.flags & SIFT_SCOPEREF_ACTIVE)
 		{
+			const uint64 total_in = total_parts > 0 ? total_parts
+				: (saved_state != NULL ? ((const SiftScopeInput *) saved_state)->nparts
+				   : (uint64) sift_f2s_parts_in_manifest(&parts));
+
+			sift_progress_build_inputs(partial_build ? (uint64) slice_nparts : total_in,
+									   partial_build && total_in > slice_nparts ? total_in - slice_nparts : 0);
 			result = partial_build ? SIFT_SCOPE_REFRESH_MORE : SIFT_SCOPE_REFRESH_READY;
 			if (partial_build)
 				build->ledger.header.derived_state = SIFT_DERIVED_BUILDING;

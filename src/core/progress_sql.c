@@ -441,6 +441,12 @@ sample_rows(Report *out, const ProgressRow *r, const ProgressSample *s, int ordi
 				pfree(rbuf.data);
 			}
 		}
+		if (ordinal < 0 && r->job == SIFT_JOB_ROLLUP && r->inputs_recorded &&
+			(strcmp(r->label, "checkpoint") == 0 || strcmp(r->label, "publish") == 0))
+		{
+			emit(out, r, s, ordinal, observation("inputs.published", "inputs", r->inputs_published));
+			emit(out, r, s, ordinal, observation("inputs.remaining", "inputs", r->inputs_remaining));
+		}
 		emit(out, r, s, ordinal, observation("bytes.written", "bytes", s->bytes));
 	}
 	for (int i = 0; i < r->ncells; i++)
@@ -707,7 +713,16 @@ sift_progress_notice(const ProgressRow *r, const char *name, TimestampTz since, 
 	now = GetCurrentTimestamp();
 	sum = sift_progress_sum(r);
 	snprintf(line, sizeof(line), "%s done (", r->label);
-	if (sum.done || strcmp(r->label, "scan") == 0)
+	if (r->inputs_recorded && (strcmp(r->label, "checkpoint") == 0 || strcmp(r->label, "publish") == 0))
+	{
+		char		total_buf[SIFT_UX_QUANTITY], rem_buf[SIFT_UX_QUANTITY];
+
+		snprintf(line + strlen(line), sizeof(line) - strlen(line), "%s/%s inputs, %s remaining, ",
+				 sift_fmt_count(amount, sizeof(amount), r->inputs_published),
+				 sift_fmt_count(total_buf, sizeof(total_buf), r->inputs_published + r->inputs_remaining),
+				 sift_fmt_count(rem_buf, sizeof(rem_buf), r->inputs_remaining));
+	}
+	else if (sum.done || strcmp(r->label, "scan") == 0)
 		snprintf(line + strlen(line), sizeof(line) - strlen(line), "%s %s, ",
 				 sift_fmt_count(amount, sizeof(amount), sum.done), strcmp(r->label, "scan") == 0 ? "rows" : sum.done == 1 ? "unit" : "units");
 	if (strcmp(r->label, "scan") == 0 && r->copied)
@@ -728,7 +743,8 @@ sift_progress_notice(const ProgressRow *r, const char *name, TimestampTz since, 
 	if (next)
 		ereport(NOTICE, (errmsg("sift: %s %s: %s); starting %s", name, job, line, next)));
 	else
-		ereport(NOTICE, (errmsg("sift: %s %s: %s); finished (%s written, %s total)", name, job, line,
+		ereport(NOTICE, (errmsg("sift: %s %s: %s); %s (%s written, %s total)", name, job, line,
+								r->step_more ? "more" : "finished",
 								sift_fmt_bytes(amount, sizeof(amount), sum.bytes + r->prior_bytes),
 								sift_fmt_duration(elapsed, sizeof(elapsed), now - r->started))));
 }
