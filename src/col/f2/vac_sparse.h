@@ -27,9 +27,10 @@ extern bool sift_vac_sparse_collect(const SiftVmDirtySet *vm, IndexBulkDeleteCal
 /* Sorted range [from, to) of tids within [lo, hi]. */
 extern void sift_vac_sparse_range(const uint64 *tids, int ntids, uint64 lo, uint64 hi, int *from, int *to);
 
-/* Check column-delta remapped TIDs for part d against sorted global sparse_tids. */
+/* Check column-delta remapped TIDs for part d against sorted global sparse_tids; lazily loads and returns part/dir/masks when a DV check is needed so the caller can reuse them. */
 extern void sift_vac_sparse_remaps(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *d,
 								   const SiftCdRemapMap *rm, const uint64 *sparse_tids, int sparse_ntids,
+								   SiftPart **part_p, SiftGranuleDesc **dir_p, const SiftDvMask **masks_p,
 								   SiftSparseRecordFn record, void *arg);
 
 /* Whether granule g's [tid_min, tid_max] + blk_bloom (or col_delta remaps) may hold any TID in part_tids[0..npart_tids). */

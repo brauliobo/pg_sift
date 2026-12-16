@@ -395,8 +395,8 @@ static uint64
 offer_part(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *d,
 		   IndexBulkDeleteCallback cb, void *state, DeadList *dead, uint32 batch_granules)
 {
-	SiftPart   *part;
-	SiftGranuleDesc *dir;
+	SiftPart   *part = NULL;
+	SiftGranuleDesc *dir = NULL;
 	const SiftTidIndexEntry *tix;
 	uint64		len;
 	int			c0 = 0,
@@ -422,7 +422,8 @@ offer_part(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *d,
 	if (dead->use_sparse)
 	{
 		if (dead->rm != NULL)
-			sift_vac_sparse_remaps(rel, e, d, dead->rm, dead->sparse_tids, dead->sparse_ntids, record_dead, dead);
+			sift_vac_sparse_remaps(rel, e, d, dead->rm, dead->sparse_tids, dead->sparse_ntids,
+								   &part, &dir, &offer.masks, record_dead, dead);
 		if (d->tid_max != 0)
 		{
 			sift_vac_sparse_range(dead->sparse_tids, dead->sparse_ntids, d->tid_min, d->tid_max, &c0, &c1);
@@ -435,11 +436,14 @@ offer_part(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *d,
 			}
 		}
 	}
-	part = sift_part_open_desc(rel, d, (uint32) e->part_id);
+	if (part == NULL)
+	{
+		part = sift_part_open_desc(rel, d, (uint32) e->part_id);
+		dir = sift_part_granule_dir(rel, part);
+	}
 	if (dead->probe == NULL)
 		part->io_mode = SIFT_IOS_MAINT_SEQ;
-	dir = sift_part_granule_dir(rel, part);
-	if (d->dv_blk != InvalidBlockNumber)
+	if (d->dv_blk != InvalidBlockNumber && offer.masks == NULL)
 		offer.masks = sift_dv_read_masks(rel, d, dir, part->hdr.ngranules);
 	if (dead->use_sparse && part->remote == NULL && d->tid_max != 0 && sift_part_section(part, SEC_TID_HASH) != NULL)
 	{

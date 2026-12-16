@@ -807,6 +807,7 @@ sift_col_delta_stage_add(SiftColDeltaStage *st, uint64 part_id, const uint8 *key
 	}
 	it = &st->items[st->n++];
 	it->part_id = part_id;
+	it->manifest_gen = 0;
 	it->anchor_tid = sift_col_delta_hdr_tid(&h);
 	memcpy(it->key_lo, key_lo, SIFT_BOUND_BYTES);
 	it->subxid = subxid;
@@ -978,7 +979,7 @@ sift_col_delta_stage_compact(SiftColDeltaStage *st)
 		SiftStageColDelta it = st->items[i];
 
 		if (it.rec)
-			sift_col_delta_stage_add(st, it.part_id, it.key_lo, it.subxid, it.rec)->anchor_tid = it.anchor_tid;
+		{ SiftStageColDelta *d = sift_col_delta_stage_add(st, it.part_id, it.key_lo, it.subxid, it.rec); d->anchor_tid = it.anchor_tid; d->manifest_gen = it.manifest_gen; }
 	}
 	MemoryContextDelete(records);
 }

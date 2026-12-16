@@ -578,6 +578,7 @@ sift_col_delta_plan(Relation rel, SiftF2Store *store, const SiftF2Loc *loc, Tupl
 	plan->nchanged = d.nchanged;
 	plan->summarizing = d.hits_summarized;
 	plan->part_id = loc->entry.part_id;
+	plan->manifest_gen = loc->entry.manifest_gen;
 	memcpy(plan->key_lo, loc->entry.key_lo, SIFT_BOUND_BYTES);
 	plan->target = target_of(loc, sift_tbl_tid_pack(&old->tts_tid));
 }
@@ -594,7 +595,7 @@ sift_col_delta_stage_plan(Relation rel, const SiftColDeltaPlan *plan, CommandId 
 	SIFT_INVARIANT(n > 0, "an admitted column delta does not fit a record");
 	if (st->host_stage && ((const SiftColDeltaStage *) st->host_stage)->bytes + n >= SIFT_COL_DELTA_TBL_STAGE_BYTES)
 		sift_delta_writer.flush(rel, st, false, false);
-	sift_delta_writer.stage(st, plan->part_id, plan->key_lo, rec, plan->target.tid);
+	sift_delta_writer.stage(st, plan->part_id, plan->key_lo, plan->manifest_gen, rec, plan->target.tid);
 }
 
 /* ---- writing the stage ---- */

@@ -190,6 +190,22 @@ write_deletes(Relation rel, SiftTxnStage *st, bool at_end)
 		SiftPendDelRec *recs;
 		BlockNumber blocked_slab;
 
+		run = delete_run(ds, i, route->key_lo, route->key_hi);
+		nrecs = run.to - run.from + run.nupdates;
+		if (nrecs >= SIFT_BULK_DEL_MIN)
+		{
+			recs = run_recs(ds.v, &run, &nrecs, at_end);
+			if (sift_del_route_range(rel, route->part_id, route->key_lo, route->key_hi, recs, nrecs, &st->spec))
+			{
+				pfree(recs);
+				sift_route_stats.deletes += run.to - i;
+				i = run.to;
+				continue;
+			}
+			pfree(recs);
+			sift_manifest_route_reset(&st->routing);
+			continue;
+		}
 		if (!sift_l0_lock_range(rel, route->part_id, route->key_lo, route->key_hi, &e))
 		{
 			uint64		id = route->part_id;

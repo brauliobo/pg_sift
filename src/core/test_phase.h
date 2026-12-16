@@ -97,7 +97,8 @@ extern void sift_test_phase_wait(int phase);
 	X(SIFT_TEST_PHASE_AGG_HANDOFF, 112) \
 	X(SIFT_TEST_PHASE_MEM_SLOTS, 113) \
 	X(SIFT_TEST_PHASE_DERIVED_WORKER, 114) \
-	X(SIFT_TEST_PHASE_DERIVED_PART, 115)
+	X(SIFT_TEST_PHASE_DERIVED_PART, 115) \
+	X(SIFT_F2_GATE_DEL_PREP, 116)	/* a lock-free bulk delete finished DV prep and has not taken the partition lock to validate and publish */
 
 /* a test holds one gate for a build of either format */
 #define SIFT_PHASE_ALIASES(X) \

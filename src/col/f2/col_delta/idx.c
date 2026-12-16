@@ -345,6 +345,14 @@ sift_cd_remap_cursor_init(SiftCdRemapCursor *cur, const SiftCdRemapMap *rm, uint
 	*cur = (SiftCdRemapCursor) {.rm = rm,.pos = s != NULL ? s->first : 0,.end = s != NULL ? s->first + s->n : 0};
 }
 
+void
+sift_cd_remap_part_cursor_init(SiftCdRemapCursor *cur, const SiftCdRemapMap *rm, uint64 part_gen)
+{
+	const SiftCdSummary *s = rm != NULL ? summary_find(rm->parts, rm->nparts, part_gen, 0) : NULL;
+
+	*cur = (SiftCdRemapCursor) {.rm = rm,.pos = s != NULL ? s->first : 0,.end = s != NULL ? s->first + s->n : 0};
+}
+
 uint64
 sift_cd_remap_cursor_new_tid(SiftCdRemapCursor *cur, uint16 row)
 {

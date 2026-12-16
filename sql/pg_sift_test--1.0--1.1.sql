@@ -313,6 +313,7 @@ CREATE FUNCTION sift._test_preagg_v2_check(index regclass, OUT parts int4, OUT w
 
 -- The runs of column deltas the backend encoded again since the last call: the parts they named left their partition between the encoding and the lock (src/table/f2/col_delta/flush.c)
 CREATE FUNCTION sift._test_col_delta_reencodes() RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_col_delta_reencodes' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_col_delta_partlist_reads() RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_col_delta_partlist_reads' LANGUAGE C STRICT;
 -- {TID index misses an UPDATE resolved through the remaps of the column delta chains, remaps built for them} since the last call (src/col/f2/col_delta/srv.c)
 CREATE FUNCTION sift._test_col_delta_remap_builds() RETURNS int8[] AS 'MODULE_PATHNAME', 'sift_test_col_delta_remap_builds' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_cd_reads() RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_f2_cd_reads' LANGUAGE C STRICT;
@@ -346,6 +347,7 @@ CREATE FUNCTION sift._test_f2_probe_stats(reset bool DEFAULT false, OUT vm_pages
 CREATE FUNCTION sift._test_f2_vac_stats(reset bool DEFAULT false, OUT parts_clean_skipped int8, OUT parts_sparse_probed int8, OUT parts_tid_scanned int8,
 										OUT granules_clean_skipped int8, OUT granules_tid_scanned int8, OUT sparse_hash_probes int8, OUT slab_rows_offered int8) RETURNS record
 	AS 'MODULE_PATHNAME', 'sift_test_f2_vac_stats' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_f2_vac_remap_stats() RETURNS int8[] AS 'MODULE_PATHNAME', 'sift_test_f2_vac_remap_stats' LANGUAGE C STRICT;
 -- src/col/f2/scope/stats_test.c: the scope summaries this backend built and refreshed since the last reset: the builder counters summed over serial builds and refreshes (peak_live: the
 -- most of one), refreshes by mode, the overlays that served without a rewrite, the validation passes of concurrent builds, and the mode of the last one
 CREATE FUNCTION sift._test_f2_scope_build_stats(reset bool DEFAULT false, OUT granules int8, OUT skipped int8, OUT pure int8, OUT impure int8, OUT cube_reads int8,

@@ -15,6 +15,7 @@ typedef struct SiftColDeltaPlan
 	SiftColDeltaReason reason;
 	SiftColDeltaTarget target;
 	uint64		part_id;
+	uint64		manifest_gen;
 	uint8		key_lo[SIFT_BOUND_BYTES];
 	int			nchanged;
 	bool		summarizing;	/* a changed attribute is one of a summarising index (BRIN), which takes the new values at the same address (TU_Summarizing) */

@@ -151,34 +151,48 @@ sift_vac_sparse_collect(const SiftVmDirtySet *vm, IndexBulkDeleteCallback callba
 	return true;
 }
 
+#ifdef SIFT_TESTING
+static uint64 sparse_remap_checks = 0;
+static uint64 sparse_remap_dv_reads = 0;
+#endif
+
 void
 sift_vac_sparse_remaps(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *d,
 					   const SiftCdRemapMap *rm, const uint64 *sparse_tids, int sparse_ntids,
+					   SiftPart **part_p, SiftGranuleDesc **dir_p, const SiftDvMask **masks_p,
 					   SiftSparseRecordFn record, void *arg)
 {
-	SiftPart *part = NULL;
-	const SiftGranuleDesc *dir;
-	const SiftDvMask *masks = NULL;
+	SiftCdRemapCursor cur;
 
 	if (rm == NULL || sparse_ntids == 0)
 		return;
-	for (int i = 0; i < rm->n; i++)
+	sift_cd_remap_part_cursor_init(&cur, rm, d->part_gen);
+	for (int i = cur.pos; i < cur.end; i++)
 	{
 		const SiftCdRemap *m = &rm->slot[i];
 
-		if (m->part_gen != d->part_gen || !sparse_has_tid(sparse_tids, sparse_ntids, m->new_tid))
+#ifdef SIFT_TESTING
+		sparse_remap_checks++;
+#endif
+		if (!sparse_has_tid(sparse_tids, sparse_ntids, m->new_tid))
 			continue;
 		if (d->dv_blk != InvalidBlockNumber)
 		{
-			if (masks == NULL)
+			if (*masks_p == NULL)
 			{
-				part = sift_part_open_desc(rel, d, (uint32) e->part_id);
-				dir = sift_part_granule_dir(rel, part);
-				masks = sift_dv_read_masks(rel, d, dir, part->hdr.ngranules);
+				if (*part_p == NULL)
+				{
+					*part_p = sift_part_open_desc(rel, d, (uint32) e->part_id);
+					*dir_p = sift_part_granule_dir(rel, *part_p);
+				}
+				*masks_p = sift_dv_read_masks(rel, d, *dir_p, (*part_p)->hdr.ngranules);
+#ifdef SIFT_TESTING
+				sparse_remap_dv_reads++;
+#endif
 			}
-			if (m->granule_id >= part->hdr.ngranules || m->row >= dir[m->granule_id].nrows)
+			if (m->granule_id >= (*part_p)->hdr.ngranules || m->row >= (*dir_p)[m->granule_id].nrows)
 				SIFT_DAMAGE_DATA(rel, errmsg("sift: a column delta names a row outside its part"));
-			if (sift_dv_mask_has(&masks[m->granule_id], m->row))
+			if (sift_dv_mask_has(&(*masks_p)[m->granule_id], m->row))
 				continue;
 		}
 		record(arg, (SiftPendDelRec) {.tid = m->new_tid,.xmax = InvalidTransactionId});
@@ -464,3 +478,21 @@ sift_vac_sparse_probe_hash(Relation rel, const SiftPart *part, const SiftPartDes
 		pfree(cands);
 	}
 }
+
+#ifdef SIFT_TESTING
+#include "catalog/pg_type.h"
+#include "fmgr.h"
+#include "utils/array.h"
+
+PG_FUNCTION_INFO_V1(sift_test_f2_vac_remap_stats);
+
+/* {remaps checked, DV mask reads in sparse remap scan} since the last call */
+Datum
+sift_test_f2_vac_remap_stats(PG_FUNCTION_ARGS)
+{
+	Datum		d[2] = {Int64GetDatum((int64) sparse_remap_checks), Int64GetDatum((int64) sparse_remap_dv_reads)};
+
+	sparse_remap_checks = sparse_remap_dv_reads = 0;
+	PG_RETURN_ARRAYTYPE_P(construct_array_builtin(d, 2, INT8OID));
+}
+#endif

@@ -843,7 +843,7 @@ stage_record(SiftTxnStage *st, CdCacheEntry *ent, const SiftPartitionEntry *e, u
 	SiftColDeltaEntryHdr h;
 
 	memcpy(&h, rec, sizeof(h));
-	sift_f2_delta_ops.writer->stage(st, e->part_id, e->key_lo, rec, anchor_tid);
+	sift_f2_delta_ops.writer->stage(st, e->part_id, e->key_lo, e->manifest_gen, rec, anchor_tid);
 	if (st->cd_cache->staged != NULL)
 		staged_move_add(st->cd_cache->staged, new_tid, anchor_tid);
 	ent->staged_bytes += h.rec_bytes;

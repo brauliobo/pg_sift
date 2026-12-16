@@ -103,6 +103,7 @@ extern const SiftCdRemap *sift_cd_remap_by_new(const SiftCdRemapMap *m, uint64 t
 extern uint64 sift_cd_remap_new_tid(const SiftCdRemapMap *m, uint64 part_gen, uint32 granule_id, uint16 row);
 
 extern void sift_cd_remap_cursor_init(SiftCdRemapCursor *cur, const SiftCdRemapMap *rm, uint64 part_gen, uint32 granule_id);
+extern void sift_cd_remap_part_cursor_init(SiftCdRemapCursor *cur, const SiftCdRemapMap *rm, uint64 part_gen);
 
 /* The address the row has now, 0 when the chain moved it never; rows are asked in ascending order */
 extern uint64 sift_cd_remap_cursor_new_tid(SiftCdRemapCursor *cur, uint16 row);

@@ -641,6 +641,7 @@ extern SiftColDeltaVerdict sift_col_delta_judge(const RelFileLocator *loc, uint6
 typedef struct SiftStageColDelta
 {
 	uint64		part_id;
+	uint64		manifest_gen;
 	uint64		anchor_tid;
 	uint8		key_lo[SIFT_BOUND_BYTES];
 	SubTransactionId subxid;

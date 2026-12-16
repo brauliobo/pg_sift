@@ -63,6 +63,7 @@ rehome(SiftColDeltaStage *cd, SiftStageColDelta *it, const SiftPartitionEntry *t
 {
 	sift_col_delta_stage_book(cd, it, -(int64) bytes, -1);
 	it->part_id = to->part_id;
+	it->manifest_gen = to->manifest_gen;
 	memcpy(it->key_lo, to->key_lo, SIFT_BOUND_BYTES);
 	sift_col_delta_stage_book(cd, it, bytes, 1);
 }
@@ -71,7 +72,7 @@ rehome(SiftColDeltaStage *cd, SiftStageColDelta *it, const SiftPartitionEntry *t
  * took is gone, and its record with it. The stage is the one being flushed and still holds the row: the lookup leaves it alone (a lookup that flushes a stage holding its address would flush this one
  * again). Returns the records that left for another partition: the run is not the run of the partition any more */
 static int
-relocate_stale(Relation rel, SiftF2Store *store, SiftTxnStage *st, SiftColDeltaStage *cd, const int *ord, int lo, int hi, const SiftPartDesc *parts, int nparts)
+relocate_stale(Relation rel, SiftF2Store *store, SiftTxnStage *st, SiftColDeltaStage *cd, const int *ord, int lo, int hi, const SiftPartDesc *parts, int nparts, uint64 manifest_gen)
 {
 	SiftU64Set	gens;
 	int			moved = 0;
@@ -87,7 +88,10 @@ relocate_stale(Relation rel, SiftF2Store *store, SiftTxnStage *st, SiftColDeltaS
 		CHECK_FOR_INTERRUPTS();
 		memcpy(&h, it->rec, sizeof(h));
 		if (sift_u64set_has(&gens, h.part_gen))
+		{
+			it->manifest_gen = manifest_gen;
 			continue;
+		}
 		found = rel->rd_rel->relkind == RELKIND_INDEX ?
 			sift_cdi_locate_published(rel, store, st, it->anchor_tid, &loc, NULL, NULL) :
 			sift_f2_locate_published(rel, store, sift_col_delta_hdr_tid(&h), &loc);
@@ -105,6 +109,8 @@ relocate_stale(Relation rel, SiftF2Store *store, SiftTxnStage *st, SiftColDeltaS
 			rehome(cd, it, &loc.entry, h.rec_bytes);
 			moved++;
 		}
+		else
+			it->manifest_gen = loc.entry.manifest_gen;
 		sift_f2_gbuf_unref(loc.gb);
 	}
 	sift_u64set_free(&gens);
@@ -411,6 +417,7 @@ release_run(SiftColDeltaStage *cd, const int *ord, int lo, int hi)
 
 #ifdef SIFT_TESTING
 static uint64 sift_col_delta_reencodes = 0;
+static uint64 sift_col_delta_partlist_reads = 0;
 #endif
 
 /* Every record of the run names a part the partition has under its lock: the run encoded on an older list of the partition is the run of this one */
@@ -422,6 +429,9 @@ run_still_placed(Relation rel, const SiftPartitionEntry *locked, const SiftColDe
 	SiftU64Set	gens;
 	bool		placed = true;
 
+#ifdef SIFT_TESTING
+	sift_col_delta_partlist_reads++;
+#endif
 	gens_of(&gens, parts, nparts);
 	for (int k = lo; k < hi && placed; k++)
 		placed = cd->items[ord[k]].rec == NULL || sift_u64set_has(&gens, rec_part_gen(cd->items[ord[k]].rec));
@@ -477,6 +487,9 @@ read_parts(Relation rel, uint64 part_id, const uint8 *key_lo, SiftPartitionEntry
 	SiftStructRead read;
 	SiftPartDesc *volatile parts = NULL;
 
+#ifdef SIFT_TESTING
+	sift_col_delta_partlist_reads++;
+#endif
 	sift_struct_read_begin(rel, &read);
 	PG_TRY();
 	{
@@ -509,21 +522,38 @@ flush_part(Relation rel, SiftF2Store *store, SiftTxnStage *st, SiftColDeltaStage
 	{
 		SiftPartitionEntry e,
 					locked;
-		int			nparts = 0;
-		SiftPartDesc *parts = read_parts(rel, part_id, key_lo, &e, &nparts);
 		SiftColDeltaBatch b = {0};
 		bool		stable;
 
-		moved = relocate_stale(rel, store, st, cd, ord, lo, hi, parts, nparts);
-		if (moved != 0 || parts == NULL)
-			break;
+		bool		placed_fast = false;
+
+		if (attempt == 0 && sift_manifest_find_entry(rel, part_id, key_lo, &e) && e.manifest_gen != 0)
+		{
+			placed_fast = true;
+			for (int k = lo; k < hi && placed_fast; k++)
+				if (cd->items[ord[k]].rec != NULL && cd->items[ord[k]].manifest_gen != e.manifest_gen)
+					placed_fast = false;
+		}
+		if (placed_fast)
+			moved = 0;
+		else
+		{
+			int			nparts = 0;
+			SiftPartDesc *parts = read_parts(rel, part_id, key_lo, &e, &nparts);
+			bool		have_parts = parts != NULL;
+
+			moved = relocate_stale(rel, store, st, cd, ord, lo, hi, parts, nparts, e.manifest_gen);
+			if (parts != NULL)
+				pfree(parts);
+			if (moved != 0 || !have_parts)
+				break;
+		}
 		b = run_batch(cd, ord, lo, hi, next);
 		SIFT_F2_GATE(SIFT_F2_GATE_COL_DELTA_RUN);
 		part_bytes = e.total_bytes;
 		if (append_shared(rel, cd, ord, lo, hi, &e, &b, next, &anchor, &stable))
 		{
 			sift_col_delta_batch_free(&b);
-			pfree(parts);
 			break;
 		}
 		if (stable)
@@ -545,7 +575,6 @@ flush_part(Relation rel, SiftF2Store *store, SiftTxnStage *st, SiftColDeltaStage
 					lo = split;
 					sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
 					sift_col_delta_batch_free(&b);
-					pfree(parts);
 					if (rel->rd_rel->relkind == RELKIND_INDEX)
 						sift_cdi_fallback(rel, cd, ord, lo, hi);
 					else
@@ -560,7 +589,6 @@ flush_part(Relation rel, SiftF2Store *store, SiftTxnStage *st, SiftColDeltaStage
 			sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
 		}
 		sift_col_delta_batch_free(&b);
-		pfree(parts);
 		if (stable)
 			break;
 #ifdef SIFT_TESTING
@@ -656,7 +684,7 @@ flush_stage(Relation rel, SiftTxnStage *st, SiftColDeltaStage *cd, bool pressure
 }
 
 static void
-delta_stage(void *txn, uint64 partition, const uint8 *key, const uint8 *record, uint64 anchor)
+delta_stage(void *txn, uint64 partition, const uint8 *key, uint64 manifest_gen, const uint8 *record, uint64 anchor)
 {
 	sift_phase_visit(sift_resource_id(col_preagg_overlay, stage_visits, count));
 	SiftTxnStage *st = txn;
@@ -669,6 +697,7 @@ delta_stage(void *txn, uint64 partition, const uint8 *key, const uint8 *record, 
 		st->host_holds_in = sift_col_delta_stage_holds_in;
 	}
 	item = sift_col_delta_stage_add(st->host_stage, partition, key, GetCurrentSubTransactionId(), record);
+	item->manifest_gen = manifest_gen;
 	item->anchor_tid = anchor;
 	st->host_pending++;
 	sift_stage_host_staged(st, ((const SiftColDeltaStage *) st->host_stage)->bytes);
@@ -757,6 +786,18 @@ sift_test_col_delta_reencodes(PG_FUNCTION_ARGS)
 	int64		n = (int64) sift_col_delta_reencodes;
 
 	sift_col_delta_reencodes = 0;
+	PG_RETURN_INT64(n);
+}
+
+PG_FUNCTION_INFO_V1(sift_test_col_delta_partlist_reads);
+
+/* The partition part-list reads this backend made while placing column deltas since the last call */
+Datum
+sift_test_col_delta_partlist_reads(PG_FUNCTION_ARGS)
+{
+	int64		n = (int64) sift_col_delta_partlist_reads;
+
+	sift_col_delta_partlist_reads = 0;
 	PG_RETURN_INT64(n);
 }
 #endif

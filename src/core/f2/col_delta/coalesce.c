@@ -164,6 +164,8 @@ fold_into(SiftColDeltaStage *st, int i, int j)
 	sift_col_delta_stage_book(st, &st->items[i], (int64) n - (int64) was.rec_bytes, 0);
 	pfree(st->items[i].rec);
 	st->items[i].rec = copy;
+	if (st->items[j].manifest_gen > st->items[i].manifest_gen)
+		st->items[i].manifest_gen = st->items[j].manifest_gen;
 	return true;
 }
 

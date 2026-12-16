@@ -32,7 +32,7 @@ sift_delta_stats_merge(SiftDeltaStats *total, const SiftDeltaStats *part)
 
 typedef struct SiftDeltaWriterOps
 {
-	void		(*stage) (void *txn, uint64 partition, const uint8 *key, const uint8 *record, uint64 anchor);
+	void		(*stage) (void *txn, uint64 partition, const uint8 *key, uint64 manifest_gen, const uint8 *record, uint64 anchor);
 	void		(*flush) (Relation rel, void *txn, bool pressure, bool at_end);
 	void		(*subxact) (void *txn, SubTransactionId sub, SubTransactionId parent, bool commit);
 	void		(*finish) (void *txn);

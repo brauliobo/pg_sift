@@ -11,12 +11,14 @@
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/del/slab.h"
+#include "col/f2/l0/shard_dir.h"
 #include "col/f2/part/idx.h"
 #include "col/f2/tid/hash.h"
 #include "col/f2/vacuum/run.h"
 #include "core/compat.h"
 #include "core/errctx.h"
 #include "core/f2/fsm/release_guard.h"
+#include "core/f2/gate.h"
 #include "core/hash.h"
 #include "core/horizon.h"
 #include "core/limits.h"
@@ -546,9 +548,9 @@ lockfree_view(Relation rel, uint64 part_id, const uint8 *key_lo, bool fold, Sift
 }
 
 static bool
-lockfree_run(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec *recs_in, int n_in,
-			 bool fold, const SiftPartSpec *spec, SiftMemTracker *mem, int *resolved_out, volatile LockfreeHold *hold,
-			 SiftUncommittedGuard *guard, volatile bool *committed)
+lockfree_run(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftPendDelRec *recs_in, int n_in,
+			 bool fold, const SiftPartSpec *spec, SiftMemTracker *mem, int *resolved_out, bool *range_changed,
+			 volatile LockfreeHold *hold, SiftUncommittedGuard *guard, volatile bool *committed)
 {
 	SiftPartitionEntry entry, now_entry;
 	SiftPartTailView tv, now_tv;
@@ -624,13 +626,15 @@ lockfree_run(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDe
 	uint16 wait = sift_pend_del_wait_reason(rel, false);
 
 	nwaiting = unresolved_waiting(recs, n, done, running, wait, false, &waiting);
-
+	SIFT_F2_GATE(SIFT_F2_GATE_DEL_PREP);
 	/* Microsecond validation + atomic DV-tail/manifest swap under the partition change lock: what was read without it is validated under it, so the reclaim is let back in first */
 	sift_horizon_vacuum_read_end(rel);
 	hold->reading = false;
 	sift_manifest_lock_pair(rel, part_id, part_id, true);
 	hold->part_locked = true;
-	if (!del_entry_tail(rel, part_id, key_lo, &now_entry, &now_tv) ||
+	if (key_hi != NULL && !sift_manifest_route_check(rel, part_id, key_lo, key_hi, &now_entry))
+		*range_changed = raced = true;
+	else if (!del_entry_tail(rel, part_id, key_lo, &now_entry, &now_tv) ||
 		now_entry.manifest_blk != entry.manifest_blk || now_entry.manifest_gen != entry.manifest_gen ||
 		now_tv.tail_blk != tv.tail_blk || now_tv.tail_seq != tv.tail_seq ||
 		now_tv.l0_head != InvalidBlockNumber || (fold && now_tv.pd_head != InvalidBlockNumber) ||
@@ -695,7 +699,7 @@ lockfree_run(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDe
 }
 
 static int
-del_bulk_locked(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec *recs_in, int n_in, bool fold, const SiftPartSpec *spec, SiftMemTracker *mem, BlockNumber *flush)
+del_bulk_locked(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftPendDelRec *recs_in, int n_in, bool fold, const SiftPartSpec *spec, SiftMemTracker *mem, BlockNumber *flush)
 {
 	SiftPartitionEntry entry, locked;
 	SiftPartTailView tv;
@@ -723,7 +727,13 @@ del_bulk_locked(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPen
 	SiftUncommittedGuard guard;
 
 	sift_uncommitted_guard_init(&guard, rel);
-	sift_manifest_lock_part(rel, &part_id, &key_lo, &locked);
+	if (key_hi != NULL)
+	{
+		if (!sift_l0_lock_range(rel, part_id, key_lo, key_hi, &locked))
+		{ MemoryContextDelete(part_cx); return -1; }
+	}
+	else
+		sift_manifest_lock_part(rel, &part_id, &key_lo, &locked);
 	PG_TRY();
 	{
 		entry = locked;
@@ -881,7 +891,7 @@ done:
  * to validate and swap. On an error the vectors it staged are noted for the sweep, and the guard or the part lock it still holds is let go
  */
 static bool
-lockfree_attempt(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec *recs_in, int n_in, bool fold, const SiftPartSpec *spec, SiftMemTracker *mem, int *resolved)
+lockfree_attempt(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftPendDelRec *recs_in, int n_in, bool fold, const SiftPartSpec *spec, SiftMemTracker *mem, int *resolved, bool *range_changed)
 {
 	volatile LockfreeHold hold = {.reading = true};
 	MemoryContext old_cx = CurrentMemoryContext;
@@ -893,7 +903,7 @@ lockfree_attempt(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPe
 	sift_horizon_vacuum_read_begin(rel);
 	PG_TRY();
 	{
-		ok = lockfree_run(rel, part_id, key_lo, recs_in, n_in, fold, spec, mem, resolved, &hold, &guard, &committed);
+		ok = lockfree_run(rel, part_id, key_lo, key_hi, recs_in, n_in, fold, spec, mem, resolved, range_changed, &hold, &guard, &committed);
 	}
 	PG_CATCH();
 	{
@@ -919,7 +929,7 @@ lockfree_attempt(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPe
 #define SIFT_DEL_LOCKFREE_RETRIES 4
 
 static int
-del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec *recs_in, int n_in, bool fold, const SiftPartSpec *spec, SiftMemTracker *mem)
+del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftPendDelRec *recs_in, int n_in, bool fold, const SiftPartSpec *spec, SiftMemTracker *mem)
 {
 	bool		nested = sift_part_lock_mode_held(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
 	const int	max_retries = (int) sift_limit(del_lockfree_retries, SIFT_DEL_LOCKFREE_RETRIES);
@@ -932,18 +942,19 @@ del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec
 			SiftPartTailView tv;
 			MemoryContext attempt_cx, prev_cx;
 			int			resolved = 0;
-			bool		ok;
+			bool		ok, range_changed = false;
 
-			if (!del_entry_tail(rel, part_id, key_lo, &probe, &tv) ||
-				tv.l0_head != InvalidBlockNumber || (fold && tv.pd_head != InvalidBlockNumber))
-				break;
+			if (key_hi != NULL && !sift_manifest_route_check(rel, part_id, key_lo, key_hi, &probe)) return -1;
+			if (!del_entry_tail(rel, part_id, key_lo, &probe, &tv)) return key_hi != NULL ? -1 : 0;
+			if (tv.l0_head != InvalidBlockNumber) { (void) sift_l0_slab_flush_at(rel, part_id, key_lo, spec, tv.l0_head); continue; }
+			if (fold && tv.pd_head != InvalidBlockNumber) break;
 			attempt_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift del bulk attempt");
 			prev_cx = MemoryContextSwitchTo(attempt_cx);
-			ok = lockfree_attempt(rel, part_id, key_lo, recs_in, n_in, fold, spec, mem, &resolved);
+			ok = lockfree_attempt(rel, part_id, key_lo, key_hi, recs_in, n_in, fold, spec, mem, &resolved, &range_changed);
 			MemoryContextSwitchTo(prev_cx);
 			MemoryContextDelete(attempt_cx);
-			if (ok)
-				return resolved;
+			if (range_changed) return -1;
+			if (ok) return resolved;
 		}
 	}
 	for (int tries = 0;; tries++)
@@ -951,20 +962,19 @@ del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec
 		MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift del bulk locked");
 		MemoryContext prev = MemoryContextSwitchTo(cx);
 		BlockNumber flush = InvalidBlockNumber;
-		int			resolved = del_bulk_locked(rel, part_id, key_lo, recs_in, n_in, fold, spec, mem,
+		int			resolved = del_bulk_locked(rel, part_id, key_lo, key_hi, recs_in, n_in, fold, spec, mem,
 												!nested && tries < max_retries ? &flush : NULL);
 
 		MemoryContextSwitchTo(prev);
 		MemoryContextDelete(cx);
-		if (flush == InvalidBlockNumber || (n_in == 0 && sift_maint_step_spent(sift_f2_step_budget())))
-			return resolved;
+		if (resolved < 0 || flush == InvalidBlockNumber || (n_in == 0 && sift_maint_step_spent(sift_f2_step_budget()))) return resolved;
 		(void) sift_l0_slab_flush_at(rel, part_id, key_lo, spec, flush);
 	}
 }
 
 /* The rows are located and the vectors made in a context of their own, under the maintenance budget: what a flush of a bulk delete allocates is gone with it, whatever context the caller is in */
 int
-sift_del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec *recs_in, int n_in, bool fold, const SiftPartSpec *spec)
+sift_del_bulk_range(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftPendDelRec *recs_in, int n_in, bool fold, const SiftPartSpec *spec)
 {
 	SiftMemTracker mem;
 	MemoryContext old;
@@ -972,16 +982,17 @@ sift_del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendD
 
 	if (n_in == 0)
 	{
-		SiftPartitionEntry entry;
-		SiftPartTailView tv;
-
-	if (del_entry_tail(rel, part_id, key_lo, &entry, &tv) && tv.pd_head == InvalidBlockNumber)
-			return 0;
+		SiftPartitionEntry entry; SiftPartTailView tv;
+		if (del_entry_tail(rel, part_id, key_lo, &entry, &tv) && tv.pd_head == InvalidBlockNumber) return 0;
 	}
 	sift_mem_init(&mem, "f2_bulkdelete", CurrentMemoryContext, true, SIFT_BUDGET_MAINT_MEM, 1, 1);
 	old = MemoryContextSwitchTo(mem.root_cx);
-	resolved = del_bulk(rel, part_id, key_lo, recs_in, n_in, fold, spec, &mem);
+	resolved = del_bulk(rel, part_id, key_lo, key_hi, recs_in, n_in, fold, spec, &mem);
 	MemoryContextSwitchTo(old);
 	sift_mem_end(&mem);
 	return resolved;
 }
+
+int
+sift_del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec *recs_in, int n_in, bool fold, const SiftPartSpec *spec)
+{ return sift_del_bulk_range(rel, part_id, key_lo, NULL, recs_in, n_in, fold, spec); }
