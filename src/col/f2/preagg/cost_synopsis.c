@@ -8,6 +8,7 @@
 
 #include "col/api/rel.h"
 #include "col/f2/agg/preagg_lattice.h"
+#include "col/f2/derived/ledger_dir.h"
 #include "col/f2/preagg/cost_synopsis.h"
 #include "col/f2/preagg/v2_soa.h"
 #include "core/catalog.h"
@@ -63,18 +64,54 @@ sift_preagg_sample_soa_cube_cells(Relation index, const SiftPreaggPart *pp, int 
 }
 
 static bool
-collect_sample_records(const SiftDerivedLedger *ledger, SiftDerivedRecord *samples,
+collect_sample_records(Relation index, const SiftDerivedLedger *ledger,
+					   BlockNumber root_blk, uint64 root_gen, uint64 dir_flags,
+					   SiftDerivedRecord *samples,
 					   int *nsamples_out, uint32 *total_parts_out, bool *is_global_out)
 {
-	SiftDerivedRecord item;
+	SiftDerivedRecord item = {0};
 	int			nsamples = 0;
 	uint32		total_parts = 0;
+	const bool	have_records = ledger->records != NULL ||
+		(ledger->output != NULL ? ledger->output->records != NULL : ledger->input != NULL);
 
 	*nsamples_out = 0;
 	*total_parts_out = 0;
 	*is_global_out = false;
 	if (ledger->n <= 0)
 		return false;
+
+	/*
+	 * When ledger->output streamed directly from its external block sort
+	 * (ledger->records == NULL && ledger->output->records == NULL), sift_derived_get()
+	 * cannot index into ledger->records; sample the first record from the just-written
+	 * directory root instead.
+	 */
+	if (!have_records)
+	{
+		if (root_blk != InvalidBlockNumber &&
+			(dir_flags & (SIFT_F23_DERIVED_DIR_V3 | SIFT_F21_PREAGG_GRANULE_DIR)) != 0)
+		{
+			SiftColMetaPageData tmp_meta = {0};
+			SiftDerivedLedger tmp_ledger = {0};
+
+			tmp_meta.common.compat_flags = dir_flags |
+				(ledger->header.link_mode == SIFT_DERIVED_GRANULE_LINKS ? SIFT_F21_PREAGG_GRANULE_RANGES : 0);
+			tmp_meta.derived_link_blk = root_blk;
+			tmp_meta.nderived_links = (uint32) ledger->n;
+			tmp_meta.derived_link_gen = root_gen;
+			sift_derived_dir_read(index, &tmp_meta, &tmp_ledger, true, &item);
+			if (item.link.derived_gen != 0 && item.part.header_blk != InvalidBlockNumber)
+			{
+				samples[0] = item;
+				*nsamples_out = 1;
+				*total_parts_out = (uint32) ledger->n;
+				*is_global_out = (item.link.src_gen == SIFT_DERIVED_GLOBAL_GEN);
+				return true;
+			}
+		}
+		return false;
+	}
 
 	/* SIFT_DERIVED_GLOBAL_GEN is UINT64_MAX and sorts last in the ledger. */
 	sift_derived_get(ledger, ledger->n - 1, &item);
@@ -122,7 +159,9 @@ collect_sample_records(const SiftDerivedLedger *ledger, SiftDerivedRecord *sampl
 }
 
 bool
-sift_preagg_cost_synopsis_build(Relation index, const SiftDerivedLedger *ledger, SiftPreaggCostSynopsis *out)
+sift_preagg_cost_synopsis_build(Relation index, const SiftDerivedLedger *ledger,
+								BlockNumber root_blk, uint64 root_gen, uint64 dir_flags,
+								SiftPreaggCostSynopsis *out)
 {
 	MemoryContext scratch;
 	MemoryContext old;
@@ -150,7 +189,7 @@ sift_preagg_cost_synopsis_build(Relation index, const SiftDerivedLedger *ledger,
 
 	scratch = AllocSetContextCreate(CurrentMemoryContext, "sift preagg cost synopsis", ALLOCSET_SMALL_SIZES);
 	old = MemoryContextSwitchTo(scratch);
-	if (collect_sample_records(ledger, samples, &nsamples, &total_parts, &is_global))
+	if (collect_sample_records(index, ledger, root_blk, root_gen, dir_flags, samples, &nsamples, &total_parts, &is_global))
 	{
 		const uint32 part_id = sift_derived_part_id(index);
 

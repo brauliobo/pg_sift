@@ -528,7 +528,8 @@ sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const
 			sift_derived_dir_write(index, ledger, previous, w.gen, guard, &blocks, &nblocks) :
 			sift_f2_chain_write(index, &(SiftChainSpec) {Max(ledger->n, 1), LINK_CAP, alloc_page, &w, fill_page, &w});
 		SiftPreaggCostSynopsis synopsis;
-		const bool has_synopsis = sift_preagg_cost_synopsis_build(index, ledger, &synopsis);
+		const bool has_synopsis = sift_preagg_cost_synopsis_build(index, ledger, blk, w.gen,
+			(v3 ? SIFT_F23_DERIVED_DIR_V3 : directory ? SIFT_F21_PREAGG_GRANULE_DIR : 0) | (has_slices ? SIFT_F24_DERIVED_PAYLOAD_SLICES : 0), &synopsis);
 		publish = sift_manifest_publish_lock(index, LW_EXCLUSIVE);
 		Buffer      buf = sift_col_meta_lock(index, BUFFER_LOCK_EXCLUSIVE);
 		FullTransactionId horizon = ReadNextFullTransactionId();

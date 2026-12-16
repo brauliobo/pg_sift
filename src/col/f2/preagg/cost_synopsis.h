@@ -84,7 +84,9 @@ sift_f24_cost_synopsis_write_allowed(void)
 }
 
 extern double sift_preagg_sample_soa_cube_cells(Relation index, const SiftPreaggPart *pp, int k, double fallback);
-extern bool sift_preagg_cost_synopsis_build(Relation index, const SiftDerivedLedger *ledger, SiftPreaggCostSynopsis *out);
+extern bool sift_preagg_cost_synopsis_build(Relation index, const SiftDerivedLedger *ledger,
+											BlockNumber root_blk, uint64 root_gen, uint64 dir_flags,
+											SiftPreaggCostSynopsis *out);
 extern void sift_preagg_cost_synopsis_apply(Page page, const SiftPreaggCostSynopsis *syn, bool has_syn);
 extern bool sift_preagg_cost_synopsis_decode(const SiftColMetaPageData *meta, const void *tail, Size tail_len,
 											 SiftPreaggCostSynopsis *out);
