@@ -34,11 +34,21 @@ env:
   CCACHE_MAXSIZE: 500M
 
 jobs:
-  # the unit tests of test/unit (scripts/ci.sh does not run them) under ASan+UBSan, then ThreadSanitizer: the pure-C engine with no backend, about five minutes
+  # the unit tests of test/unit (scripts/ci.sh does not run them) under ASan+UBSan and ThreadSanitizer in parallel: the pure-C engine with no backend
   unit-san:
-    name: Unit tests (ASan+UBSan, TSan)
+    name: Unit tests (${{ matrix.label }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - kind: asan
+            label: ASan+UBSan
+            target: run-asan
+          - kind: tsan
+            label: ThreadSanitizer
+            target: run-tsan
     steps:
       - uses: actions/checkout@v6
 
@@ -59,17 +69,14 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/.cache/ccache
-          key: ccache-unit-san-${{ runner.arch }}-${{ hashFiles('src/**', 'test/unit/**', 'test/common/**') }}
-          restore-keys: ccache-unit-san-${{ runner.arch }}-
-
-      - name: Unit tests under ASan+UBSan
-        run: make -C test/unit -j"$(nproc)" OUT="$RUNNER_TEMP/unit" run-asan
+          key: ccache-unit-${{ matrix.kind }}-${{ runner.arch }}-${{ hashFiles('src/**', 'test/unit/**', 'test/common/**') }}
+          restore-keys: ccache-unit-${{ matrix.kind }}-${{ runner.arch }}-
 
       # vm.mmap_rnd_bits: the runner's address randomization is too wide for TSan's shadow memory
-      - name: Unit tests under ThreadSanitizer
+      - name: Unit tests under ${{ matrix.label }}
         run: |
-          sudo sysctl -w vm.mmap_rnd_bits=28
-          make -C test/unit -j"$(nproc)" OUT="$RUNNER_TEMP/unit" run-tsan
+          [[ "${{ matrix.kind }}" != tsan ]] || sudo sysctl -w vm.mmap_rnd_bits=28
+          make -C test/unit -j"$(nproc)" OUT="$RUNNER_TEMP/unit" ${{ matrix.target }}
 
   # the ASan+UBSan flavor of the library (scripts/ci/build.sh), built once for the formats of `asan-ubsan`
   asan-build:
@@ -166,7 +173,7 @@ jobs:
       SIFT_FORMAT: ${{ matrix.format }}
       SIFT_CI_PG_MAJOR: 18
       SANITIZE: 1
-      SIFT_CI_JOBS: ^(asan-leaks|fuzz|difftest-fuzz|difftest-txn)$
+      SIFT_CI_JOBS: ^(asan-leaks-[1-4]|fuzz|difftest-fuzz|difftest-txn)$
       SIFT_CI_NO_HARNESS: 1
       SIFT_CI_STATS: 1
       CI_JOB_TIMEOUT: 1800

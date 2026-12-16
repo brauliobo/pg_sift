@@ -20,7 +20,7 @@ build_step() {
 	step "$name" "$name" "$@" || { cat "$LOG/$name.log"; failed=1; exit 1; }
 }
 build_step build env ${PREBUILT:+SIFT_PREBUILT_ROOT="$PREBUILT"} "$S/pgtest.sh" install
-if [[ " ${J_ID[*]-} " =~ " "(installcheck-|regress-batch|release-library-regress) ]]; then
+if (( SHARD == 1 )) && [[ -z ${PREBUILT:-} || ($FORMAT == 2 && -z ${SIFT_CI_ASSERT:-}) ]] && [[ " ${J_ID[*]-} " =~ " "(installcheck-|regress-batch|release-library-regress) ]]; then
 	build_step smoke env SIFT_FORMAT=2 "$S/pgtest.sh" smoke
 fi
 step simd-level simd-level "$S/build/simd-level.sh" || cat "$LOG/simd-level.log"

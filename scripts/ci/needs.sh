@@ -51,18 +51,26 @@ tap_uses() {
 	tap_file "$1" file
 	[[ -v files[$file] ]]
 }
-# old_lib_refs ID: the older libraries a shell TAP job builds by a ref its code names (build_old REF, build_old "${VAR:-REF}"), one a line. The workflow builds them
-# before the tests (scripts/ci.sh --old-libs), as it does the releases of old_lib_refusal: built in the test, a 6.0 tree took its lane past CI_JOB_TIMEOUT
+# old_lib_refs ID: the older libraries a shell TAP job builds by a ref its code names (build_old REF, ref=v..., OLD_REF=..., upgrade v..., or git tag -l 'v...'), one a line.
+# The workflow builds them before the tests (scripts/ci.sh --old-libs), as it does the releases of old_lib_refusal: built in the test, a cold cache took a lane past CI_JOB_TIMEOUT
 old_lib_refs() {
-	local file
+	local file code pat tag
 	[[ $1 == tap-shell-* ]] || return 0
 	tap_file "$1" file
-	grep -vE '^[[:space:]]*#' "$file" | grep -oE 'build_old ("\$\{[A-Za-z0-9_]+:-)?[0-9A-Za-z][0-9A-Za-z._+-]*' | sed -E 's/^build_old ("\$\{[A-Za-z0-9_]+:-)?//'
+	code=$(grep -vE '^[[:space:]]*#' "$file" || true)
+	grep -oE 'build_old ("\$\{[A-Za-z0-9_]+:-)?[0-9A-Za-z][0-9A-Za-z._+-]*' <<<"$code" | sed -E 's/^build_old ("\$\{[A-Za-z0-9_]+:-)?//' || true
+	grep -oE '\b(ref|OLD_REF)=("\$\{[A-Za-z0-9_]+:-|\$\{[A-Za-z0-9_]+:-)?v[0-9][0-9A-Za-z._+-]*' <<<"$code" | sed -E 's/^(ref|OLD_REF)=("\$\{[A-Za-z0-9_]+:-|\$\{[A-Za-z0-9_]+:-)?//' || true
+	grep -oE '\bupgrade v[0-9][0-9A-Za-z._+-]*' <<<"$code" | awk '{print $2}' || true
+	while IFS= read -r pat; do
+		[[ -n $pat ]] || continue
+		tag=$(git -C "$REPO" tag -l "$pat" --sort=-v:refname 2>/dev/null | head -n 1 || true)
+		[[ -z $tag ]] || echo "$tag"
+	done < <(grep -oE "tag -l 'v[^']*'" <<<"$code" | sed -E "s/^tag -l '(.*)'$/\1/" || true)
 }
 _needs_toolchain() {
 	case $1 in
 		fuzz) [[ -z ${FZ_PREBUILT:-} ]] ;;
-		lifecycle|static|scaling-c|valgrind*|assert|massif|asan-leaks) return 0 ;;
+		lifecycle|static|scaling-c|valgrind*|assert|massif|asan-leaks*) return 0 ;;
 		tap-*) tap_uses "$1" USES_TOOLCHAIN ;;
 		*) return 1 ;;
 	esac

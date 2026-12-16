@@ -13,7 +13,28 @@ source "$REPO/scripts/build/source-snapshot.sh"
 TMP=${SIFT_TMP:-/tmp/sift-leaks-asan-$$}
 WORK=$TMP/leaks-asan
 TESTS=("$@")
-(( ${#TESTS[@]} )) || mapfile -t TESTS < <(awk -F'\t' '!/^#/ && NF { print $1 }' "$REPO/scripts/mem/valgrind/leaks.tests" "$REPO/scripts/mem/leaks-asan.tests")
+if (( ! ${#TESTS[@]} )); then
+	mapfile -t TESTS < <(awk -F'\t' '!/^#/ && NF { print $1 }' "$REPO/scripts/mem/valgrind/leaks.tests" "$REPO/scripts/mem/leaks-asan.tests")
+	if [[ ${SIFT_LEAKS_SLICE:-} =~ ^([0-9]+)/([0-9]+)$ ]]; then
+		k=${BASH_REMATCH[1]} n=${BASH_REMATCH[2]}
+		mapfile -t TESTS < <(awk -F'\t' -v k="$k" -v n="$n" '
+			NR == FNR { if ($0 !~ /^#/ && NF >= 2) sec[$1] = $2 + 0; next }
+			{ t[FNR] = $1; w[FNR] = ($1 in sec ? sec[$1] : 1); m = FNR }
+			END {
+				for (i = 1; i <= m; i++) ord[i] = i
+				for (i = 1; i <= m; i++)
+					for (j = i + 1; j <= m; j++)
+						if (w[ord[j]] > w[ord[i]]) { tmp = ord[i]; ord[i] = ord[j]; ord[j] = tmp }
+				for (i = 1; i <= m; i++) {
+					idx = ord[i]; b = 1
+					for (s = 2; s <= n; s++) if (load[s] < load[b]) b = s
+					load[b] += w[idx]
+					if (b == k) print t[idx]
+				}
+			}
+		' "$REPO/scripts/ci/regress-times.tsv" <(printf '%s\n' ${TESTS[@]+"${TESTS[@]}"}))
+	fi
+fi
 export SANITIZE=1
 
 rm -rf "$WORK" && mkdir -p "$WORK/tree"

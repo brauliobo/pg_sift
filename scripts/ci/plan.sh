@@ -146,16 +146,16 @@ job soak-col soak-col 1 "$S/run/colsoak.sh" --duration 18 --clients 6
 tap_perl $(named $SLOW_PERL)
 tap_shell $(named $SLOW_SHELL)
 # The viability gate measures wall-clock scaling with two database lanes of its own.
-[[ ! -v 'J_SUITE[tap-shell-agg/viability_gate]' ]] || J_AFTER['tap-shell-agg/viability_gate']='3/6 3/5 3/4 1/3'
+[[ ! -v 'J_SUITE[tap-shell-agg/viability_gate]' ]] || J_AFTER['tap-shell-agg/viability_gate']='3/8 3/7 3/6 3/5 3/4 1/3'
 installcheck $(named $SLOW_REGRESS)
 tap_perl $(rest t .pl $SLOW_PERL)
 # The OLTP latency comparison needs the runner to itself while pgbench samples the tails.
 tap_shell col/auto_merge/oltp_isolation
-[[ ! -v 'J_SUITE[tap-shell-col/auto_merge/oltp_isolation]' ]] || J_AFTER['tap-shell-col/auto_merge/oltp_isolation']='5/6 4/5 1/4'
+[[ ! -v 'J_SUITE[tap-shell-col/auto_merge/oltp_isolation]' ]] || J_AFTER['tap-shell-col/auto_merge/oltp_isolation']='5/8 5/7 5/6 4/5 1/4'
 # the scaling gate (a build of the 8-page flavour of the library and 50 s of timings) is a job of the quick tier only when the run was asked for it by the diff: scripts/ci/areas.tsv names its files
 if [[ -n ${SIFT_CI_AFFECTED:-} && tap-shell-core/scaling_slope =~ $SIFT_CI_AFFECTED ]]; then tap_shell $(rest t .sh $SLOW_SHELL mem/slope mem/slope_legacy fault/matrix fault/matrix_standby compat/old_lib_refusal); else tap_shell $(rest t .sh $SLOW_SHELL mem/slope mem/slope_legacy fault/matrix fault/matrix_standby compat/old_lib_refusal core/scaling_slope); fi
 # The scaling gate checks wall-clock slopes across table sizes and needs the runner to itself.
-[[ ! -v 'J_SUITE[tap-shell-core/scaling_slope]' ]] || J_AFTER['tap-shell-core/scaling_slope']='2/6 2/5 2/4 2/3'
+[[ ! -v 'J_SUITE[tap-shell-core/scaling_slope]' ]] || J_AFTER['tap-shell-core/scaling_slope']='2/8 2/7 2/6 2/5 2/4 2/3'
 [[ ! -v 'J_SUITE[tap-shell-core/load_gate]' ]] || J_AFTER['tap-shell-core/load_gate']=last
 slope_shards
 old_lib_slices
@@ -172,6 +172,11 @@ job regress-batch regress-batch 0 "$S/test/regress-batch.sh"
 [[ ${SIFT_CI_JOBS:-} != *massif* ]] || job massif massif 0 "$S/mem/valgrind/run.sh" --massif
 # the leak gate: the curated tests under memcheck with leak checking and the reviewed allow-list, then the same tests on the ASan and UBSan build; SIFT_CI_LEAKS=1 adds it to quick
 [[ ${SIFT_CI_LEAKS:-} != 1 && ${SIFT_CI_JOBS:-} != *valgrind-leaks* ]] || job valgrind-leaks valgrind 0 "$S/mem/valgrind/run.sh" --leaks
-[[ ${SIFT_CI_LEAKS:-} != 1 && ${SIFT_CI_JOBS:-} != *asan-leaks* ]] || flavor_job asan-leaks asan "$S/mem/leaks-asan.sh"
+if [[ ${SIFT_CI_LEAKS:-} == 1 || ${SIFT_CI_JOBS:-} == *asan-leaks* ]]; then
+	for k in 1 2 3 4; do
+		W_PLAN["asan-leaks-$k"]=300
+		flavor_job "asan-leaks-$k" asan env "SIFT_LEAKS_SLICE=$k/4" "$S/mem/leaks-asan.sh"
+	done
+fi
 # the whole fault matrix, the operations and the standby of every family (hundreds of cases): queued only when SIFT_CI_JOBS names it
 [[ ${SIFT_CI_JOBS:-} != *fault/matrix* ]] || tap_shell fault/matrix fault/matrix_standby

@@ -193,7 +193,7 @@ if [[ $MODE == --selftest ]]; then
 		# the quick tier of every flavour (PostgreSQL 17, 18, 19, arm64) is cut by weight: every job once, the shards within 15% of each other (the jobs after the pool counted on their shard, times the lanes they idle), and each
 		# shard queues its jobs heaviest first
 		for fl in 17 18 19 arm; do
-		for ns in 3 4 $([[ $fl == 18 ]] && echo 5 6); do
+		for ns in 3 4 $([[ $fl == 18 ]] && echo 5 6 7 8); do
 			plan_of quick $fl; all=$(awk '{print $1}' <<<"$PLAN_OUT" | sort)
 			got= lo='' hi=0
 			for (( k = 1; k <= ns; k++ )); do
@@ -286,11 +286,11 @@ if [[ $MODE == --selftest ]]; then
 	if st_on shards-quick; then
 		# the weights of scripts/ci/times.py are the median of the runs, not the newest (one hosted run is noisy)
 		out=$(python3 -I "$REPO/scripts/ci/times.py" --selftest 2>&1) || { echo "FAIL: scripts/ci/times.py --selftest: $out"; bad=1; }
-		for ns in 4 5 6; do
+		for ns in 4 5 6 7 8; do
 			out=$(env SIFT_FORMAT=2 SIFT_CI_AFFECTED=. SIFT_CI_PG_MAJOR=18 FLAVOUR=18 SIFT_CI_SHARD=all/$ns "$0" --plan quick)
 			dup=$(awk '$4 == "after" { c[$1]++ } END { for (k in c) if (c[k] > 1) print k }' <<<"$out")
 			[[ -z $dup ]] || { echo "FAIL: shard(s) $dup stack multiple after-pool jobs in all/$ns"; bad=1; }
-			oltp_shard=$(( ns == 6 ? 5 : ns == 5 ? 4 : 1 ))
+			oltp_shard=$(( ns >= 6 ? 5 : ns == 5 ? 4 : 1 ))
 			for pair in "tap-shell-core/scaling_slope 2" "tap-shell-agg/viability_gate 3" "tap-shell-col/auto_merge/oltp_isolation $oltp_shard" "tap-shell-core/load_gate $ns"; do
 				read -r j want <<<"$pair"
 				got=$(awk -v j="$j" '$2 == j && $4 == "after" { print $1 }' <<<"$out")
@@ -534,7 +534,7 @@ if [[ $MODE == --selftest ]]; then
 			for (( k = 1; k <= $3; k++ )); do
 				l=0 n=0
 				while read -r _ j _ where rest; do
-					if [[ $j == installcheck-batch* && -n ${4:-} ]]; then
+					if [[ $j == installcheck-batch* && ( -n ${4:-} || $1 == 1 ) ]]; then
 						s=$(for t in ${rest#*regress }; do echo "${REGRESS_SECS[$t]:-$REGRESS_TEST_SECS}"; done | LC_ALL=C awk '{ s += $1 } END { printf "%.1f", s }')
 						batch_weight "$s"; WEIGHT=$BATCH_W
 					else
@@ -634,6 +634,35 @@ if [[ $MODE == --selftest ]]; then
 		for i in "${!hists[@]}"; do
 			[[ $(<"$ST/hist.$i") == "${hists[i]%%	*}" ]] || { echo "FAIL: formats: ${hists[i]#*	}"; bad=1; }
 		done
+		# --needs agrees with --toolchain and --history in a single pass
+		for k in 1/6 3/6; do
+			needs_out=$(env SIFT_CI_PG_MAJOR=18 FLAVOUR=18 SIFT_CI_SHARD="$k" "$0" --needs quick)
+			tc_want=$(env SIFT_CI_PG_MAJOR=18 FLAVOUR=18 SIFT_CI_SHARD="$k" "$0" --toolchain quick)
+			hist_want=$(env SIFT_CI_PG_MAJOR=18 FLAVOUR=18 SIFT_CI_SHARD="$k" "$0" --history quick)
+			[[ $needs_out == *"toolchain=$tc_want"* && $needs_out == *"history=$hist_want"* ]] ||
+				{ echo "FAIL: formats: --needs for $k disagrees with --toolchain/--history"; bad=1; }
+		done
+		# SIFT_LEAKS_SLICE=1/4..4/4 partitions leaks.tests + leaks-asan.tests with 0 drops and 0 duplicates
+		leaks_all=$(awk -F'\t' '!/^#/ && NF { print $1 }' "$REPO/scripts/mem/valgrind/leaks.tests" "$REPO/scripts/mem/leaks-asan.tests" | LC_ALL=C sort)
+		leaks_got=$(for k in 1 2 3 4; do
+			awk -F'\t' -v k="$k" -v n=4 '
+				NR == FNR { if ($0 !~ /^#/ && NF >= 2) sec[$1] = $2 + 0; next }
+				{ t[FNR] = $1; w[FNR] = ($1 in sec ? sec[$1] : 1); m = FNR }
+				END {
+					for (i = 1; i <= m; i++) ord[i] = i
+					for (i = 1; i <= m; i++)
+						for (j = i + 1; j <= m; j++)
+							if (w[ord[j]] > w[ord[i]]) { tmp = ord[i]; ord[i] = ord[j]; ord[j] = tmp }
+					for (i = 1; i <= m; i++) {
+						idx = ord[i]; b = 1
+						for (s = 2; s <= n; s++) if (load[s] < load[b]) b = s
+						load[b] += w[idx]
+						if (b == k) print t[idx]
+					}
+				}
+			' "$REPO/scripts/ci/regress-times.tsv" <(awk -F'\t' '!/^#/ && NF { print $1 }' "$REPO/scripts/mem/valgrind/leaks.tests" "$REPO/scripts/mem/leaks-asan.tests")
+		done | LC_ALL=C sort)
+		[[ $leaks_all == "$leaks_got" ]] || { echo "FAIL: formats: SIFT_LEAKS_SLICE=1/4..4/4 does not partition leaks-asan tests exactly once"; bad=1; }
 		out=$(SIFT_FORMAT=3 "$0" --plan quick 2>&1) && { echo "FAIL: formats: ci.sh accepts SIFT_FORMAT=3"; bad=1; }
 		[[ $out == *'SIFT_FORMAT is 2'* ]] || { echo "FAIL: formats: ci.sh does not say which formats SIFT_FORMAT takes: $out"; bad=1; }
 	fi

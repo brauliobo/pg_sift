@@ -1054,7 +1054,7 @@ col/f2/check_heapallindexed	0.55
 col/f2/check_payloads	7.50
 col/f2/cic_lifecycle	1.50
 col/f2/cic_probe_and_sparse_vac	1.00
-col/f2/compact	89.10
+col/f2/compact	150.00
 col/f2/connect_journal	1.02
 col/f2/cube/partial_twohop	0.36
 col/f2/cube/refresh_race	0.93

@@ -92,6 +92,33 @@ if [[ ${SIFT_CI_SHARD:-} =~ ^([0-9]+)/([0-9]+)$ ]]; then
 	done
 	J_ID=(${KEEP_IDS[@]+"${KEEP_IDS[@]}"})
 fi
+# --needs: emit all GITHUB_OUTPUT lines for ci-pg-test.yml in a single plan evaluation (replaces 4 separate scripts/ci.sh invocations)
+if [[ $PLAN == needs ]]; then
+	tc=no hist=no prev='' prev_testing='' slices=() hist_jobs=()
+	for id in ${J_ID[@]+"${J_ID[@]}"}; do
+		[[ $tc == yes ]] || ! needs_toolchain "$id" || tc=yes
+		if needs_git_history "$id"; then
+			hist=yes
+			hist_jobs+=("$id")
+		fi
+		if (( PG_MAJOR > 17 )) && [[ $id =~ ^tap-shell-(compat/pg_upgrade/[^[:space:]]+|col/f2/pg_upgrade|col/track/revouch)$ ]]; then
+			prev=$((PG_MAJOR - 1))
+		fi
+		if [[ $id == tap-shell-compat/pg_upgrade/basic || $id == tap-shell-col/f2/pg_upgrade ]]; then
+			prev_testing=yes
+		fi
+		if [[ $id =~ ^tap-shell-compat/old_lib_refusal-[0-9]+$ && ${J_CMD[$id]} =~ SIFT_OLD_LIB_SLICE=([0-9]+/[0-9]+) ]]; then
+			slices+=("${BASH_REMATCH[1]}")
+		fi
+	done
+	echo "toolchain=$tc"
+	echo "history=$hist"
+	[[ -z $prev ]] || echo "previous=$prev"
+	[[ -z $prev_testing ]] || echo "previous-testing=$prev_testing"
+	echo "old-lib=${slices[*]-}"
+	echo "history-jobs=$(printf '%s\n' ${hist_jobs[@]+"${hist_jobs[@]}"} | LC_ALL=C sort | "$REPO/scripts/build/sha256.sh" | cut -c1-12)"
+	exit 0
+fi
 # --toolchain: yes when a job of this shard compiles (the workflow installs the compiler and the headers only then), else no; --history: yes when a job of this shard reads a release tag
 # (the workflow fetches the history of the tags only then), else no
 if [[ $PLAN == toolchain || $PLAN == history ]]; then

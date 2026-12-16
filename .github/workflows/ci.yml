@@ -26,8 +26,8 @@ name: ci
 # Build once, test thin: each PostgreSQL major and architecture calls ci-pg-build.yml then ci-pg-test.yml (`pg17-build`/`pg17`, `pg18-build`/`pg18`+`pg18-upgrade`, `pg19-build`/`pg19`, `pg-arm-build`/`pg-arm`) so each entry builds and fails independently while pg18-upgrade/pg19 can reuse pg17/pg18 testing; each build stage compiles the flavors of the entry once (scripts/ci/build.sh: the test library and the release library,
 # each on a runner of its own, on every core, through ccache and lld) into one archive each, and whose test shards install them without compiling (a shallow checkout; the compiler, the tag history and the compiler
 # caches only where a job of the shard needs them, `scripts/ci.sh --toolchain`, `--history`). The shards of an entry wait for the build of that entry, not for the slowest one of the run.
-# A push and a dispatch run PostgreSQL 18 x86 in five shards of Format 2.0 and two of Format 1.0, and two shards each of the compatibility entries (17, 19, AArch64: high-signal compat SQL on push, full SQL on
-# workflow_dispatch scope=full; plus isolation, crash, standby, corpus, plan bands and pushdown differential; pg_upgrade only on 19, so that 17 and AArch64 compile and fetch nothing), staying under GitHub's 20-job cap.
+# A push and a dispatch run PostgreSQL 18 x86 in six shards of Format 2.0 and three of Format 1.0, and two shards each of the compatibility entries (17, 19, AArch64: high-signal compat SQL on push, full SQL on
+# workflow_dispatch scope=full; plus isolation, crash, standby, corpus, plan bands and pushdown differential; pg_upgrade only on 19, so that 17 and AArch64 compile and fetch nothing), staying within GitHub's 20-job cap.
 # The shards keep their scratch in RAM (/dev/shm) when the runner has the room for it, else on their disk.
 # No scheduled run is enabled in this repository: dispatch the workflow to run it.
 on:
@@ -74,13 +74,12 @@ env:
   CCACHE_COMPILERCHECK: content
   CCACHE_MAXSIZE: 500M
 
-# a pull request run is cancelled by the next push to the same pull request. A push to main or to an integration branch never cancels the run of the one before it: that run finishes, and of the
-# runs waiting behind it GitHub keeps the newest, which scopes its diff from the last green run (see `changes`), so every batch of merges gets one complete run and
-# the head of main is tested. A dispatch run has a group of its own, so a push never cancels it (main-verify.yml dispatches one when the head of main has none).
-# No dispatch is cancelled by another.
+# a pull request run or a push to a non-main branch (6.0, integration/**) is cancelled by the next push to the same ref: `changes` scopes each push from the last green run so no commit is skipped.
+# A push to main never cancels the run of the one before it: that run finishes, and of the runs waiting behind it GitHub keeps the newest. A dispatch run has a group of its own, so a push never cancels it
+# (main-verify.yml dispatches one when the head of main has none). No dispatch is cancelled by another.
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'ci-full' && format('-label-{0}', github.run_id) || '' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref != 'refs/heads/main') }}
 
 # `changes`, `lint` and `pg-includes` start independently; dependent jobs skip through `needs`. Any label other than `ci-full` starts a run of its own that skips
 # everything, in a group of its own, so it does not cancel the run of the pull request.
@@ -194,9 +193,9 @@ jobs:
           LABEL_ASSERTIONS: ${{ contains(github.event.pull_request.labels.*.name, 'assertions') }}
         run: |
           # The entries of `postgresql` (`tests`) and of `cassert`, one per runner. A pull request: one PostgreSQL 18 job, the regression tests of the areas the diff touches (`jobs`, narrower than the push's: scripts/ci/areas.tsv
-          # `fast:` rows) and the tests it touches (`only`, SIFT_CI_JOBS), and the same on Format 1.0 when the diff touches a format (`f1`). A push (or a dispatch): PostgreSQL 18 in five shards of Format 2.0 and two of Format 1.0,
+          # `fast:` rows) and the tests it touches (`only`, SIFT_CI_JOBS), and the same on Format 1.0 when the diff touches a format (`f1`). A push (or a dispatch): PostgreSQL 18 in six shards of Format 2.0 and three of Format 1.0,
           # two shards of each compatibility entry (17, 19, AArch64; high-signal compat SQL on push, 100% full SQL on workflow_dispatch with scope=full), and the assertions family in three shards
-          # of Format 2.0 and one of Format 1.0 (17 Linux test shards total, staying under GitHub's 20-job cap). Format 1.0 installs the build of Format 2.0.
+          # of Format 2.0 and two of Format 1.0 (18 x86_64 test shards + 2 asan-ubsan = 20 x86_64 test runners, staying within GitHub's 20-job cap). Format 1.0 installs the build of Format 2.0.
           set -o pipefail   # a jq error must fail the step: an empty matrix skips every test job and the gate passes
           m=$(jq -nc --arg compat "$COMPAT" --arg compat17 "$COMPAT17" --arg compatarm "$COMPATARM" --arg compatpush "$COMPATPUSH" --argjson n "${NSHARDS:-1}" --arg cipr "$CIPR" --arg cassert "$CASSERT" --arg cassertjobs "$CASSERTJOBS" --arg label "$LABEL_ASSERTIONS" --arg pg "$PG" --arg fastpg "$FASTPG" --arg f1 "${F1:-false}" --arg jobs "$JOBS" --arg fast "$FAST" --arg fastjobs "$FASTJOBS" --arg event "$EVENT" --arg scope "${SCOPE:-full}" --arg versions "$VERSIONS" --arg formats "${FORMATS:-2 1}" --arg only "$ONLY" --arg arm "${ARM:-true}" '
             def runs($pgs; $m; $rest): [range(1; $m + 1) as $s | ({pg: $pgs, shard: $s, n: $m, tier: "quick"} + $rest)];
@@ -210,14 +209,14 @@ jobs:
               ($event == "workflow_dispatch" and $scope == "full") as $full_dispatch |
               (if $full_dispatch then $jobs else $compatpush end) as $cjobs |
               {tests: (if $pg == "true" then
-                    runs(18; (if $n > 1 then 5 else $n end); {jobs: $jobs, format: 2})
-                    + (if $f1 == "true" then runs(18; (if $n > 1 then 2 else 1 end); {jobs: $jobs, format: 1}) else [] end)
+                    runs(18; (if $n > 1 then 6 else $n end); {jobs: $jobs, format: 2})
+                    + (if $f1 == "true" then runs(18; (if $n > 1 then 3 else 1 end); {jobs: $jobs, format: 1}) else [] end)
                     + (if $full_dispatch or $compatpush != "^$" then
                         runs(17; 2; {jobs: $cjobs, only: $compat17, format: 2})
                         + runs(19; 2; {jobs: $cjobs, only: $compat, format: 2})
                         + runs(18; 2; {jobs: $cjobs, only: $compatarm, arm: true, format: 2})
                       else [] end) else [] end),
-               cassert: (if $pg == "true" then runs(18; 3; {jobs: $cassertjobs, format: 2}) + (if $f1 == "true" then runs(18; 1; {jobs: $cassertjobs, format: 1}) else [] end) else [] end)}
+               cassert: (if $pg == "true" then runs(18; 3; {jobs: $cassertjobs, format: 2}) + (if $f1 == "true" then runs(18; 2; {jobs: $cassertjobs, format: 1}) else [] end) else [] end)}
             end)
             | def keep: select(($versions == "" or ((.pg | tostring) as $p | ($versions | split(" ") | index($p)) != null)) and ((.format | tostring) as $f | ($formats | split(" ") | index($f)) != null));
             .tests |= (map(keep | select($arm != "false" or (.arm | not))) | map(. + {bin: ("pg\(.pg)-\(if .arm then "arm64" else "x86_64" end)")}))
