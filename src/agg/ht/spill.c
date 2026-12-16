@@ -359,12 +359,14 @@ iter_open_bytes(const SiftGroupSpillIter *it)
 
 /* Size recursive per-partition BufFiles to stay inside the replay memory budget alongside open parent sets. */
 static uint32
-split_partitions(const SiftGroupSpillIter *it, uint64 open)
+split_partitions(const SiftGroupSpillIter *it, uint32 depth, uint64 open)
 {
 	const uint64 room = it->budget > open ? it->budget - open : 0;
-	const uint64 fit = room / 3 / SPILL_FILE_BYTES;
+	const uint64 fit = room / 2 / SPILL_FILE_BYTES;
 
-	return pg_prevpower2_32((uint32) Max(2, Min((uint64) 16, fit)));
+	if (depth == 0)
+		return 16;
+	return pg_prevpower2_32((uint32) Max(4, Min((uint64) 16, fit)));
 }
 
 static uint64
@@ -385,10 +387,9 @@ over_budget(const SiftGroupSpillIter *it, const SiftRecMerge *m)
 	const SiftRadixShape *sh = m->shape;
 	const uint64 ht_bytes = ht_peak_bytes(m->ht) + m->dist_bytes + (sh->held != NULL ? sh->held(sh) : 0);
 	const uint64 open = iter_open_bytes(it);
-	const uint64 sub_bytes = (uint64) split_partitions(it, open) * SPILL_FILE_BYTES;
-	const uint64 lim = it->budget > open + sub_bytes ? it->budget - open - sub_bytes : 0;
+	const uint64 lim = it->budget > open ? it->budget - open : 0;
 
-	return ht_bytes > Max(lim, (uint64) 32 * 1024);
+	return ht_bytes > Max(lim, (uint64) 128 * 1024);
 }
 
 static void
@@ -617,10 +618,10 @@ static void
 spill_table(SiftGroupSpillIter *it, uint32 depth, uint64 records, bool skew, SpillSet **sub, uint64 *bytes)
 {
 	const uint64 open = iter_open_bytes(it);
-	const uint32 nparts = split_partitions(it, open);
+	const uint32 nparts = split_partitions(it, depth, open);
 
 	if (depth < SIFT_SPILL_MAX_DEPTH && !skew &&
-		open + (uint64) nparts * SPILL_FILE_BYTES + 32 * 1024 <= it->budget)
+		(depth == 0 || open + (uint64) nparts * SPILL_FILE_BYTES <= Max(it->budget, (uint64) 256 * 1024)))
 		*sub = split_table(it, depth, nparts, records, bytes);
 	else
 		sort_begin(it);
