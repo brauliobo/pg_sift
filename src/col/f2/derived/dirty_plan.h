@@ -20,6 +20,7 @@ typedef struct SiftDerivedPartPlan
 	bool		covered;
 	bool		has_lineage;
 	bool		before_cursor;
+	bool		after_target;
 	uint32		ngranules;
 	uint32		dirty_granules;
 	uint32		lookup_dirty_granules;
@@ -51,6 +52,7 @@ typedef struct SiftDerivedDirtyPlan
 	uint16		defer_reasons;
 	bool		has_work_after;
 	SiftDerivedResumeCursor cursor;
+	uint64		target_gen;
 } SiftDerivedDirtyPlan;
 
 extern void sift_derived_dirty_plan_build(Relation heap, Relation index, const SiftDerivedBase *base,

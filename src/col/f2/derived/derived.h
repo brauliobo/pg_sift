@@ -192,6 +192,33 @@ typedef struct SiftDerivedResumeCursor
 	uint32		flags;
 } SiftDerivedResumeCursor;
 
+#define SIFT_DERIVED_RESUME_HAS_TARGET  (UINT32_C(1) << 31)
+#define SIFT_DERIVED_RESUME_TARGET_MASK UINT32_C(0x7FFFFFFF)
+
+static inline uint64
+sift_derived_cursor_target(const SiftDerivedResumeCursor *cursor)
+{
+	if (cursor->src_gen == 0 || (cursor->flags & SIFT_DERIVED_RESUME_HAS_TARGET) == 0)
+		return 0;
+	return cursor->src_gen + (uint64) (cursor->flags & SIFT_DERIVED_RESUME_TARGET_MASK);
+}
+
+static inline SiftDerivedResumeCursor
+sift_derived_cursor_with_target(uint64 src_gen, uint32 granule, uint64 target_gen)
+{
+	SiftDerivedResumeCursor c = {.src_gen = src_gen, .granule = granule, .flags = 0};
+
+	if (src_gen != 0 && target_gen >= src_gen && target_gen - src_gen <= SIFT_DERIVED_RESUME_TARGET_MASK)
+		c.flags = SIFT_DERIVED_RESUME_HAS_TARGET | (uint32) (target_gen - src_gen);
+	return c;
+}
+
+static inline bool
+sift_derived_cursor_after_target(uint64 target_gen, uint64 src_gen)
+{
+	return target_gen != 0 && src_gen > target_gen;
+}
+
 StaticAssertDecl(sizeof(SiftDerivedEpoch) == 32, "SiftDerivedEpoch must be 32 bytes");
 StaticAssertDecl(offsetof(SiftDerivedEpoch, src_gen) == 0, "SiftDerivedEpoch.src_gen at offset 0");
 StaticAssertDecl(offsetof(SiftDerivedEpoch, dv_gen) == 8, "SiftDerivedEpoch.dv_gen at offset 8");

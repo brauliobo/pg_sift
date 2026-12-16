@@ -188,7 +188,10 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		build->source_written_bytes = 0;
 		if (info == NULL) sift_maint_stage(phase, (uint64) parallel_n, (uint64) n);
 		more = parallel_n < n;
-		if (more) defer_reasons |= SIFT_DDEFER_BUDGET;
+		did_work = true;
+		remaining_after |= more;
+		if (more && info == NULL) { defer_reasons |= SIFT_DDEFER_BUDGET; next_cursor.src_gen = parts[parallel_n - 1].part.part_gen; }
+		else if (more) defer_reasons |= SIFT_DDEFER_BUDGET;
 	}
 	else if (par_ok && info == NULL && previous != NULL && previous->n > 0 && dplan.dirty_parts > 0 &&
 			 cursor.granule == 0 && n <= build->budget / 8 / sizeof(*parts) &&
@@ -218,8 +221,8 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 
 			CHECK_FOR_INTERRUPTS();
 			if ((busy = sift_maint_step_lock_waiter())) { defer_reasons |= SIFT_DDEFER_LOCK_WAITER; break; }
-			const bool before_cursor = !s->reuse && pp->before_cursor;
-			const bool deferred = !s->reuse && !pp->unsettled_carry && !before_cursor &&
+			const bool cursor_defer = !s->reuse && (pp->before_cursor || pp->after_target);
+			const bool deferred = !s->reuse && !pp->unsettled_carry && !cursor_defer &&
 				(yielded || (did_work && sift_derived_budget_hit(build)));
 
 			if (pp->unsettled_carry)
@@ -228,20 +231,20 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 				build->reused_batches++;
 				did_work = true;
 			}
-			else if (s->reuse || ((before_cursor || deferred) && old != NULL && covered))
+			else if (s->reuse || ((cursor_defer || deferred) && old != NULL && covered))
 			{
 				more |= !s->reuse;
 				remaining_after |= deferred;
-				defer_reasons |= (deferred ? SIFT_DDEFER_BUDGET : 0) | (before_cursor ? SIFT_DDEFER_CURSOR : 0);
+				defer_reasons |= (deferred ? SIFT_DDEFER_BUDGET : 0) | (cursor_defer ? SIFT_DDEFER_CURSOR : 0);
 				build->reused_batches += s->reuse;
 				SIFT_PREAGG_STAT_ADD(summary_granules_reused, (ops->kind == SIFT_AM_PREAGG && s->reuse) ? s->part.ngranules : 0);
 				sift_derived_carry_records(previous, s, &pos, build);
 			}
-			else if (before_cursor || deferred)
+			else if (cursor_defer || deferred)
 			{
 				more = true;
 				remaining_after |= deferred;
-				defer_reasons |= (deferred ? SIFT_DDEFER_BUDGET : 0) | (before_cursor ? SIFT_DDEFER_CURSOR : 0);
+				defer_reasons |= (deferred ? SIFT_DDEFER_BUDGET : 0) | (cursor_defer ? SIFT_DDEFER_CURSOR : 0);
 				if (ops->merge_part && previous && previous->n)
 				{
 					if (!pending)
@@ -255,8 +258,7 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 				bool		prefix_stale = false;
 				bool		merged;
 
-				if (!building)
-					sift_vacuum_delay_point();
+				if (!building) sift_vacuum_delay_point();
 				if (cursor.src_gen == s->part.part_gen && cursor.granule > 0 &&
 					build->ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS && old != NULL &&
 					sift_derived_copy_granule_prefix(index, ops, s, previous, cursor.granule, build, &prefix_stale))
@@ -286,16 +288,14 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 				if (!building) sift_f2_pace_pay();
 				if ((busy = sift_maint_step_lock_waiter())) { defer_reasons |= SIFT_DDEFER_LOCK_WAITER; break; }
 			}
-			if (info != NULL)
-				sift_f2_progress_part_done(index, s->part.nrows);
+			if (info != NULL) sift_f2_progress_part_done(index, s->part.nrows);
 		}
 		MemoryContextDelete(part_cx);
-		if (pending && !busy)
-			sift_derived_retain_superseded(base->rel, previous, build, pending);
-		if (pending)
-			sift_spool_close(pending);
+		if (pending && !busy) sift_derived_retain_superseded(base->rel, previous, build, pending);
+		if (pending) sift_spool_close(pending);
 	}
 	Assert(!build->yielded);
+	if (next_cursor.src_gen != 0 && dplan.target_gen != 0) next_cursor = sift_derived_cursor_with_target(next_cursor.src_gen, next_cursor.granule, dplan.target_gen);
 	build->ledger.resume = !more ? (SiftDerivedResumeCursor) {0} :
 		!did_work ? cursor :
 		(next_cursor.granule > 0 || remaining_after) ? next_cursor : (SiftDerivedResumeCursor) {0};
