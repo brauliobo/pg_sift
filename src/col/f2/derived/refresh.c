@@ -669,17 +669,18 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 				if (info == NULL)
 					sift_maint_stage(SIFT_PHASE_SCOPE_REFRESH, 0, 1);
 				scope = ops->build(heap, index, base, old, plan, build, info, cap);
-				if (scope == SIFT_MSTEP_DONE)
+				if (scope == SIFT_MSTEP_DONE || (scope == SIFT_MSTEP_MORE && build->ledger.n > 0))
 				{
 					build->rebuilt_batches++;
 					build->written_bytes += build->ledger.header.total_derived_bytes;
 					if (build->trigger == SIFT_DTRIG_NONE)
 						build->trigger = (ops->refresh_needed != NULL && ops->refresh_needed(index, &previous)) ? SIFT_DTRIG_SCOPE_PAIRS : SIFT_DTRIG_BASE_L0;
-					if (info == NULL)
+					if (info == NULL && scope == SIFT_MSTEP_DONE)
 						sift_maint_stage(SIFT_PHASE_SCOPE_REFRESH, 1, 1);
 				}
 			}
-			if (parts == SIFT_MSTEP_BUSY || parts == SIFT_MSTEP_DEFERRED || scope != SIFT_MSTEP_DONE)
+			const bool	scope_more = scope == SIFT_MSTEP_MORE && build->ledger.n > 0;
+			if (parts == SIFT_MSTEP_BUSY || parts == SIFT_MSTEP_DEFERRED || (scope != SIFT_MSTEP_DONE && !scope_more))
 			{
 				Assert(step != NULL);
 				*step = (parts == SIFT_MSTEP_BUSY || parts == SIFT_MSTEP_DEFERRED) ? parts : scope;
@@ -688,7 +689,7 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 			else
 			{
 				bool		records_same;
-				if (parts == SIFT_MSTEP_MORE)
+				if (parts == SIFT_MSTEP_MORE || scope_more)
 				{
 					*step = SIFT_MSTEP_MORE;
 					header->synced_base_manifest_version = 0;
@@ -717,7 +718,7 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 				if (changed)
 				{
 					if (info != NULL) { sift_f2_progress_phase(SIFT_F2_PHASE_WRITE); SIFT_TEST_GATE(sift_test_build_gate, 8); }
-					if (scope_snapshot) has_superseded = sift_scope_am_replay_lineage(heap, index, base, build, &superseded);
+					if (scope_snapshot && !scope_more) has_superseded = sift_scope_am_replay_lineage(heap, index, base, build, &superseded);
 					SIFT_CRASH_POINT_IF(ops->kind == SIFT_AM_PROJ && (previous.n > 0 || previous.header.derived_state == SIFT_DERIVED_BUILDING), f2_proj_refresh_post_p1_pre_p2);
 					sift_progress_build_phase("write", 1);
 					if (records_same && previous.keyed && previous.input != NULL)

@@ -32,6 +32,7 @@ typedef enum SiftScopeRefreshResult
 {
 	SIFT_SCOPE_REFRESH_REBUILD,
 	SIFT_SCOPE_REFRESH_READY,
+	SIFT_SCOPE_REFRESH_MORE,
 	SIFT_SCOPE_REFRESH_DEFERRED
 } SiftScopeRefreshResult;
 
@@ -42,7 +43,7 @@ extern SiftManifestScopeRef sift_scope_storage_build(const SiftScopeStorage *sto
 									 const SiftManifestRead *parts, SiftScopePairMap *pairs, Snapshot snap, SiftPartDesc *summary);
 
 extern SiftScopeRefreshResult sift_scope_storage_refresh(const SiftScopeStorage *storage, Relation heap, struct SiftF2Store *store, const struct SiftF2ScopeCfg *cfg,
-														 const SiftManifestRead *parts, Snapshot snap, SiftPartDesc *summary);
+														 const SiftManifestRead *parts, Snapshot snap, SiftPartDesc *summary, uint64 cap, bool building);
 
 extern Relation sift_scope_am_owner(const SiftScopeStorage *storage);
 extern void sift_scope_am_options(Relation index, SiftScopeOptions *options);

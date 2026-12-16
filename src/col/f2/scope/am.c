@@ -15,6 +15,7 @@
 #include "col/f2/cache.h"
 #include "col/f2/cube/pair_ckpt.h"
 #include "col/f2/derived/derived.h"
+#include "col/f2/scope/budget.h"
 #include "col/f2/scope/build_int.h"
 #include "col/f2/scope/chunk_cow.h"
 #include "col/f2/scope/mem.h"
@@ -443,25 +444,58 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		build->ledger.header.derived_state = SIFT_DERIVED_STALE;
 		return SIFT_MSTEP_DONE;
 	}
+	const bool	building = previous != NULL && previous->header.derived_state == SIFT_DERIVED_BUILDING;
+	const uint64 step_cap = info == NULL ? cap : 0;
+
 	if (old != NULL)
-		result = sift_scope_storage_refresh(&storage, heap, base->store, &cfg, &parts, snap, &record.part);
+		result = sift_scope_storage_refresh(&storage, heap, base->store, &cfg, &parts, snap, &record.part,
+											step_cap, building);
 	if (result == SIFT_SCOPE_REFRESH_REBUILD)
 	{
 		SiftManifestScopeRef ref;
+		void	   *saved_state = build->am_state;
+		MemoryContext slice_cx = NULL;
+		bool		partial_build = false;
 
+		if (step_cap > 0 && (!building || old == NULL))
+		{
+			const uint64 avail = step_cap > storage.publication_cost ? step_cap - storage.publication_cost : 1;
+			MemoryContext prev_cx;
+			SiftScopeInput *sliced;
+
+			slice_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope quantum slice");
+			prev_cx = MemoryContextSwitchTo(slice_cx);
+			sliced = sift_f2s_input_slice_budget(base->rel, saved_state, &parts, avail, &partial_build);
+			MemoryContextSwitchTo(prev_cx);
+			if (sliced != NULL)
+				build->am_state = sliced;
+			else
+			{
+				MemoryContextDelete(slice_cx);
+				slice_cx = NULL;
+			}
+		}
 		cfg.run = run.workers > 0 ? &run : NULL;
 		cfg.report_progress = info != NULL;
 		ref = sift_scope_storage_build(&storage, heap, base->store, &cfg, &parts, NULL, snap, &record.part);
-		result = ref.flags & SIFT_SCOPEREF_ACTIVE ? SIFT_SCOPE_REFRESH_READY : SIFT_SCOPE_REFRESH_DEFERRED;
-		if (result == SIFT_SCOPE_REFRESH_READY)
+		build->am_state = saved_state;
+		if (slice_cx != NULL)
+			MemoryContextDelete(slice_cx);
+		if (ref.flags & SIFT_SCOPEREF_ACTIVE)
 		{
-			SIFT_SCOPE_NOTE_FULL_BUILD(old == NULL ? "initial" : "fallback");
+			result = partial_build ? SIFT_SCOPE_REFRESH_MORE : SIFT_SCOPE_REFRESH_READY;
+			if (partial_build)
+				build->ledger.header.derived_state = SIFT_DERIVED_BUILDING;
+			else
+				SIFT_SCOPE_NOTE_FULL_BUILD(old == NULL ? "initial" : "fallback");
 #ifdef SIFT_TESTING
 			SIFT_SCOPE_NOTE_REBUILT_PARTITIONS(parts.n > 0 ? (uint64) parts.n : sift_f2_scope_decoded_partition_count());
 #endif
-			if (old != NULL)
+			if (old != NULL && !partial_build)
 				sift_f2_scope_refreshes.full++;
 		}
+		else
+			result = SIFT_SCOPE_REFRESH_DEFERRED;
 	}
 	UnregisterSnapshot(snap);
 	if (result == SIFT_SCOPE_REFRESH_DEFERRED)
@@ -475,7 +509,7 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	}
 	sift_derived_append(build, &record);
 	sift_scope_cow_link(index, &record.part, build);
-	return SIFT_MSTEP_DONE;
+	return result == SIFT_SCOPE_REFRESH_MORE ? SIFT_MSTEP_MORE : SIFT_MSTEP_DONE;
 }
 
 bool
@@ -507,7 +541,7 @@ sift_scope_am_replay_lineage(Relation heap, Relation index, const SiftDerivedBas
 	if (snap == NULL)
 		return false;
 	sift_f2s_storage_cfg(&storage, base->store, 0, &cfg);
-	res = sift_scope_storage_refresh(&storage, heap, base->store, &cfg, &parts, snap, &root.part);
+	res = sift_scope_storage_refresh(&storage, heap, base->store, &cfg, &parts, snap, &root.part, 0, false);
 	if (res == SIFT_SCOPE_REFRESH_REBUILD)
 	{
 		SiftManifestScopeRef ref = sift_scope_storage_build(&storage, heap, base->store, &cfg, &parts, NULL, snap, &root.part);

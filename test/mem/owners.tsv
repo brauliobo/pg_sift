@@ -4973,6 +4973,11 @@ col/f2/scope/bridge_skip.c	allocate*2	bridge_grow_buf
 col/f2/scope/bridge_skip.c	callback loop	skip_unlink
 col/f2/scope/bridge_skip.c	loop	bridge_hash_has sift_f2s_bridge_is_replacement sift_f2s_bridge_mark_replacements sift_f2s_bridge_unnamed sift_f2s_bridge_unpin skip_xact_cb
 col/f2/scope/bridge_skip.c	loop*2	skip_subxact_cb
+col/f2/scope/budget.c	allocate loop*2	sift_f2s_input_slice_budget
+col/f2/scope/budget.c	allocate write*2	slice_append_part
+col/f2/scope/budget.c	callback	slice_cleanup
+col/f2/scope/budget.c	loop	pair_edits sift_f2_scope_request_refresh sift_f2s_refresh_cap_diff
+col/f2/scope/budget.c	read	read_input_part
 col/f2/scope/build.c	allocate	build_serial
 col/f2/scope/build.c	allocate loop	build_all current_refs sift_f2s_clustering
 col/f2/scope/build.c	allocate loop*2	distinct_homes pick_rings
@@ -5017,7 +5022,8 @@ col/f2/scope/cfg.c	loop*3	cfg_auto
 col/f2/scope/chunk_cow.c	allocate	sift_scope_cow_encode write_payload
 col/f2/scope/chunk_cow.c	allocate loop	sift_scope_cow_open
 col/f2/scope/chunk_cow.c	allocate loop*3	sift_scope_cow_write
-col/f2/scope/chunk_cow.c	allocate*3 loop*4	sift_scope_cow_plan
+col/f2/scope/chunk_cow.c	allocate*2 loop*2	cow_prior_index_build
+col/f2/scope/chunk_cow.c	allocate*2 loop*4	sift_scope_cow_plan
 col/f2/scope/chunk_cow.c	callback loop*2	read_batch
 col/f2/scope/chunk_cow.c	loop	copy_local flush_batch same_payload sift_scope_cow_link span_crc
 col/f2/scope/chunk_em.c	allocate*2	emit_span
@@ -5222,7 +5228,6 @@ col/f2/scope/probe_cache.c	loop	probe_cache_inval
 col/f2/scope/refresh.c	allocate*2 loop	refresh_object
 col/f2/scope/refresh.c	allocate*3 loop*3	refresh_scopes
 col/f2/scope/refresh.c	callback loop	rebuild_smaller
-col/f2/scope/refresh.c	loop	pair_edits sift_f2_scope_request_refresh
 col/f2/scope/route.c	allocate	build_router route_open_chunked
 col/f2/scope/route.c	allocate loop	member_list_router
 col/f2/scope/route.c	allocate*2 loop	route_chunk_get

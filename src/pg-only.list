@@ -1102,6 +1102,8 @@ col/f2/scope/bridge.bounds.def
 col/f2/scope/bridge.c
 col/f2/scope/bridge.h
 col/f2/scope/bridge_skip.c
+col/f2/scope/budget.c
+col/f2/scope/budget.h
 col/f2/scope/build.c
 col/f2/scope/build_fused.c
 col/f2/scope/build_fused_int.h

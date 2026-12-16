@@ -34,6 +34,7 @@
 #include "core/tempfile.h"
 #include "table/f2/tbl.h"
 
+#include "col/f2/scope/budget.h"
 #include "col/f2/scope/build_int.h"
 #include "col/f2/scope/dims_int.h"
 #include "col/f2/scope/handoff.h"
@@ -507,12 +508,10 @@ build_summary_parts(const SiftScopeStorage *storage, SiftScopeCursor *scan, Sift
 	if (sift_maint_step_lock_waiter())
 		return (SiftManifestScopeRef) {0};
 	{
-		SiftScopePoolBudget pool_budget = {.limit = spec.mem_budget};
+		SiftScopeRefreshBudget rbudget;
 
-		spec.pool_budget = &pool_budget;
-		spec.pool_limit = Min(sift_f2s_obj_limit(), temp_file_limit == 0 ? spec.mem_budget : spec.mem_budget / 8);
-		sift_f2s_obj_init(&out, spec.pool_limit);
-		sift_scpool_attach_budget(&out.pool, &pool_budget);
+		sift_f2s_refresh_budget_init(&rbudget, CurrentMemoryContext, spec.mem_budget, &spec);
+		sift_f2s_refresh_budget_attach(&rbudget, &out);
 		spec.output = &output;
 		parallel = par != NULL && sift_f2s_par_build(par, cfg, excl_leaf, &spec, &dim_plan, NULL);
 		if (sift_maint_step_lock_waiter())
@@ -595,6 +594,7 @@ sift_scope_storage_build(const SiftScopeStorage *storage, Relation fact, SiftF2S
 {
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope summary");
 	MemoryContext old = MemoryContextSwitchTo(cx);
+	SiftMemTracker mem;
 	SiftF2ScopeCfg cfg = *base;
 	SiftManifestScopeRef ref;
 	const bool	prog = !sift_progress_in_build();
@@ -603,6 +603,7 @@ sift_scope_storage_build(const SiftScopeStorage *storage, Relation fact, SiftF2S
 	const WalUsage wal = pgWalUsage;
 #endif
 
+	sift_mem_init(&mem, "scope_build", cx, false, SIFT_BUDGET_MAINT_MEM, 1, 1);
 	if (prog)
 		sift_progress_build(storage->summaries, storage->summaries, "scan");
 	ref = build_storage_summary(storage, fact, store, &cfg, parts, pairs, snap, false, 0, summary);
@@ -617,8 +618,10 @@ sift_scope_storage_build(const SiftScopeStorage *storage, Relation fact, SiftF2S
 			 (pgBufferUsage.temp_blks_read - start.temp_blks_read) * BLCKSZ, (pgBufferUsage.temp_blks_written - start.temp_blks_written) * BLCKSZ,
 			 pgWalUsage.wal_bytes - wal.wal_bytes);
 #endif
+	(void) sift_mem_used(&mem);
+	sift_mem_end(&mem);
 	MemoryContextSwitchTo(old);
-	MemoryContextDelete(cx);
+	sift_mem_delete_release(cx);
 	return ref;
 }
 
