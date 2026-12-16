@@ -260,9 +260,9 @@ fs_sort_run_add(const SiftFusedSpill *fs, FsSortRun *run, const uint8 *gkey, uin
 		}
 	if (run->n == run->cap)
 	{
-		const uint32 cap = run->cap * 2;
+		const uint32 cap = Min(run->cap * 2, (uint32) (MaxAllocSize / sizeof(FsSortGroup)));
 
-		if (!AllocSizeIsValid((Size) cap * sizeof(FsSortGroup)))
+		if (cap <= run->cap || !AllocSizeIsValid((Size) cap * sizeof(FsSortGroup)))
 			ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY), errmsg("out of memory")));
 		run->groups = repalloc(run->groups, (Size) cap * sizeof(FsSortGroup));
 		run->cap = cap;

@@ -398,7 +398,7 @@ sift_str_batch_upsert(SiftSaltedHT *ht, const SiftVec *kv, const uint16 *sel, ui
 {
 	const SiftStrView *v = kv->data;
 	const uint64 *valid = kv->all_valid ? NULL : kv->valid;
-	sift_ht_reserve_batch(ht, n);
+	const uint32 gen = ht->gen;
 
 	sift_aggk_hash_str_batch(hash, v, valid, sel, n);
 	for (uint16 k = 0; k < n; k++)
@@ -417,4 +417,13 @@ sift_str_batch_upsert(SiftSaltedHT *ht, const SiftVec *kv, const uint16 *sel, ui
 		slots[k] = null ? sift_ht_upsert_wide_lazy(ht, hash[k], NULL, 0, 1, &found) :
 			sift_ht_upsert_lenpfx_lazy(ht, hash[k], sift_strview_bytes(&v[sel[k]]), v[sel[k]].len, &found);
 	}
+	if (ht->gen != gen)
+		for (uint16 k = 0; k < n; k++)
+		{
+			const bool	null = valid != NULL && !((valid[sel[k] >> 6] >> (sel[k] & 63)) & 1);
+			bool		found;
+
+			slots[k] = null ? sift_ht_upsert_wide_lazy(ht, hash[k], NULL, 0, 1, &found) :
+				sift_ht_upsert_lenpfx_lazy(ht, hash[k], sift_strview_bytes(&v[sel[k]]), v[sel[k]].len, &found);
+		}
 }

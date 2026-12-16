@@ -354,13 +354,15 @@ dist_groups_spread(const SiftDistinct *d)
 	return fullest * nparts < 2 * d->nent;
 }
 
-/* The partitions the keys of a set that outgrew its budget go to: their BufFiles + staging buffers take at most half the budget */
+/* The partitions the keys of a set that outgrew its budget go to: BufFiles take at most half the budget (for finish passes after staging is flushed), and BufFiles + staging stay within 3/4 during ingest */
 static uint32
 dist_nparts(const SiftDistinct *d)
 {
 	uint32		n = d->budget <= 64 * 1024 ? 2 : 4;
 
-	while (n < SIFT_SPILL_MAX_PARTS && ((uint64) n * 2 * 8192 + (uint64) Min(n * 2, 4U) * 8200) * 2 <= d->budget)
+	while (n < SIFT_SPILL_MAX_PARTS &&
+		   (uint64) n * 2 * 2 * 8192 <= d->budget &&
+		   (uint64) n * 2 * 8192 + (uint64) Min(n * 2, 4U) * 8200 <= d->budget * 3 / 4)
 		n <<= 1;
 	return n;
 }
