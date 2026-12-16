@@ -564,10 +564,9 @@ no_page(void *arg, const uint64 *bloom, int nwords)
 	return false;
 }
 
-void
-sift_wbuf_summary(Relation index, const SiftSegEntry *entry, uint64 *ndocs, uint64 *sum_dl, uint64 *npages)
+static void
+wbuf_walk_totals(Relation index, const SiftSegEntry *entry, uint64 *ndocs, uint64 *sum_dl)
 {
-	SiftWbufHeaderData hdr;
 	SiftWbufReader *r = sift_wbuf_open(index, entry, CurrentMemoryContext, no_page, NULL);
 	SiftWbufDoc	d;
 
@@ -575,6 +574,64 @@ sift_wbuf_summary(Relation index, const SiftSegEntry *entry, uint64 *ndocs, uint
 		;
 	sift_wbuf_totals(r, ndocs, sum_dl);
 	sift_wbuf_close(r);
-	sift_lane_read_header(index, entry, &hdr);
+}
+
+void
+sift_wbuf_stamp_summary(Relation index, const SiftSegEntry *entry)
+{
+	uint64		ndocs = 0,
+				sum_dl = 0;
+	Buffer		hb;
+	Page		hp;
+
+	wbuf_walk_totals(index, entry, &ndocs, &sum_dl);
+	hb = sift_lane_read_locked(index, entry->header_blk, BUFFER_LOCK_EXCLUSIVE);
+	hp = BufferGetPage(hb);
+	if (sift_page_layout_ok(hp) && SiftPageGetOpaque(hp)->type == SIFT_PT_WBUFHEADER &&
+		SiftPageGetOpaque(hp)->gen == entry->gen &&
+		SiftPageGetUsed(hp) == sizeof(SiftWbufHeaderData))
+	{
+		SiftWbufSummaryData sum = {
+			.magic = SIFT_WBUF_SUMMARY_MAGIC,
+			.reserved = 0,
+			.ndocs = ndocs,
+			.sum_dl = sum_dl,
+		};
+		SiftXlog	state = sift_xlog_start(index);
+
+		hp = sift_xlog_register(&state, hb, 0);
+		memcpy(SiftPageGetData(hp) + SIFT_WBUF_SUMMARY_OFF, &sum, sizeof(sum));
+		SiftPageSetUsed(hp, SIFT_WBUF_SUMMARY_OFF + sizeof(sum));
+		sift_xlog_finish(&state);
+	}
+	UnlockReleaseBuffer(hb);
+}
+
+void
+sift_wbuf_summary(Relation index, const SiftSegEntry *entry, uint64 *ndocs, uint64 *sum_dl, uint64 *npages)
+{
+	Buffer		buf = sift_lane_read_locked(index, entry->header_blk, BUFFER_LOCK_SHARE);
+	Page		page = BufferGetPage(buf);
+	SiftWbufHeaderData hdr;
+	bool		have_summary = false;
+
+	sift_store_check_page(index, buf, SIFT_PT_WBUFHEADER, entry->gen);
+	hdr = *SiftLaneHdr(page);
+	if (entry->kind == SIFT_SEG_WBUF_SEALED &&
+		SiftPageGetUsed(page) >= SIFT_WBUF_SUMMARY_OFF + sizeof(SiftWbufSummaryData))
+	{
+		SiftWbufSummaryData sum;
+
+		memcpy(&sum, SiftPageGetData(page) + SIFT_WBUF_SUMMARY_OFF, sizeof(sum));
+		if (sum.magic == SIFT_WBUF_SUMMARY_MAGIC)
+		{
+			*ndocs = sum.ndocs;
+			*sum_dl = sum.sum_dl;
+			have_summary = true;
+		}
+	}
+	UnlockReleaseBuffer(buf);
 	*npages = 1 + sift_lane_npages(&hdr);
+	if (!have_summary)
+		wbuf_walk_totals(index, entry, ndocs, sum_dl);
 }

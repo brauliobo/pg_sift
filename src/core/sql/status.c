@@ -220,6 +220,8 @@ put_format(StatusRow *row, const SiftApiRel *r, int64 size)
 		note = "empty";
 	else if (r->inspect->format_note[r->am] != NULL)
 		note = r->inspect->format_note[r->am];
+	else if (r->am == SIFT_API_BM25 && r->peek.major == SIFT_FORMAT_MAJOR && r->peek.minor >= SIFT_FORMAT_MINOR)
+		note = psprintf("Format %u.%u (current)", r->peek.major, r->peek.minor);
 	else
 		note = psprintf("Format %u.%u", r->peek.major, r->peek.minor);
 	if (row->nulls[ST_FORMAT_NOTE])

@@ -368,6 +368,7 @@ typedef struct SiftFreeStats
 	int64		records;
 	int64		blocks;
 	int64		reusable;		/* blocks whose releasing transactions are older than every snapshot */
+	int64		largest;		/* largest free extent in blocks */
 } SiftFreeStats;
 
 extern SiftFreeStats sift_store_free_stats(Relation index);

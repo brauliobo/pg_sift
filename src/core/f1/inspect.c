@@ -23,53 +23,25 @@ table_maintenance_busy(Relation rel)
 	return sift_inspect_lock_busy(&tag, ShareUpdateExclusiveLock);
 }
 
-typedef struct ExtentTally
-{
-	int64		used;
-	int64		reusable;
-	int64		pending;
-	int64		largest;
-	int64		extents;
-} ExtentTally;
-
-static void
-tally_extent(void *arg, const char *what, uint64 gen, BlockNumber start, uint64 nblocks, bool pending)
-{
-	ExtentTally *t = arg;
-
-	if (strcmp(what, "free extent") != 0)
-	{
-		t->used += nblocks;
-		return;
-	}
-	if (pending)
-		t->pending += nblocks;
-	else
-		t->reusable += nblocks;
-	t->extents++;
-	t->largest = Max(t->largest, (int64) nblocks);
-}
-
 /* sift and sift_col of Format 1: one directory, one free list */
 static void
 space_directory(const SiftApiRel *r, SiftApiSpace *s)
 {
 	SiftDirSnapshot *snap = sift_dir_read(r->rel);
-	ExtentTally t = {0};
+	SiftFreeStats fs = sift_store_free_stats(r->rel);
 	SiftIndexStats st = {0};
 
-	sift_store_extent_map(r->rel, tally_extent, &t);
 	if (r->am == SIFT_API_BM25)
 		sift_bm25_stats(r->rel, &st);
 	else
 		sift_col_stats(r->rel, &st);
 	s->high_water = snap->meta.high_water;
-	s->used_blocks = t.used;
-	s->free_blocks = t.reusable + t.pending;
-	s->reusable_blocks = t.reusable;
-	s->pending_blocks = t.pending;
-	s->free_extents = t.extents;
-	s->largest_free_extent = t.largest;
+	s->free_blocks = fs.blocks;
+	s->reusable_blocks = fs.reusable;
+	s->pending_blocks = fs.blocks - fs.reusable;
+	s->used_blocks = s->high_water > fs.blocks ? s->high_water - fs.blocks : 0;
+	s->free_extents = fs.records;
+	s->largest_free_extent = fs.largest;
 	s->has_largest = true;
 	s->parts = snap->nsegs;
 	s->rows = st.rows + st.buffered_rows;
@@ -369,7 +341,6 @@ const SiftInspectOps sift_directory_inspect_ops = {
 	.quarantine_flags = sift_store_meta_flags,
 	.long_words = long_words,
 	.format_note = {
-		[SIFT_API_BM25] = "Format 1.7 (current)",
 		[SIFT_API_COL] = "Format 1.x (fully supported; optional REINDEX INDEX CONCURRENTLY upgrades to Format 2.0)"
 	}
 };

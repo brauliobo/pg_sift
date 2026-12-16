@@ -1932,9 +1932,10 @@ bm25/wmemo.c	allocate*3	sift_wide_memo_warm
 bm25/wmemo.c	loop	memo_hash sift_wide_memo_drop_file
 bm25/wread.c	allocate*2	sift_wbuf_open
 bm25/wread.c	callback	page_ruled_out
-bm25/wread.c	loop	collect_docs read_varint_bounded sift_wbuf_skipped_fields sift_wbuf_summary
+bm25/wread.c	loop	collect_docs read_varint_bounded sift_wbuf_skipped_fields wbuf_walk_totals
 bm25/wread.c	loop*2	advance_page decode_pos_lens sift_wbuf_next
 bm25/wread.c	loop*5	verify_page
+bm25/wread.c	write	sift_wbuf_stamp_summary
 bm25/writer.c	allocate	begin_range sift_segw_fields
 bm25/writer.c	allocate loop	sift_segw_adopt_range
 bm25/writer.c	allocate*2 loop	reserve_slots
@@ -6284,7 +6285,7 @@ core/maint/inspect.c	sql	sift_maint_blocker sift_maint_pacer sift_maint_rss sift
 core/maint/jobs.c	loop	sift_maint_kind_of_name
 core/maint/maint.c	allocate*3 loop	sift_maint_inputs
 core/maint/maint.c	callback loop*3	sift_maint_switch_segments
-core/maint/maint.c	loop	make_room_locked open_index_table_first promote_sealed replace_n sift_mops_after_seal sift_mops_of sift_mops_rewrite_ex
+core/maint/maint.c	loop	make_room_locked open_index_table_first promote_sealed replace_n sift_mops_after_seal sift_mops_f1_step sift_mops_of sift_mops_rewrite_ex
 core/maint/maint.c	loop*3	sift_maint_worker_stay
 core/maint/pace.c	loop	sift_horizon_ring_lagged wal_reserve
 core/maint/pace.c	loop*2	ring_copy sift_f2_pace_pay
@@ -6331,7 +6332,7 @@ core/memtrack.c	allocate	sift_mem_alloc
 core/memtrack.c	callback	release_grant
 core/memtrack.c	loop*2	sift_mem_rss_anon_bytes
 core/meta_peek.c	allocate*2 loop*2	sift_maint_rescan_db
-core/meta_peek.c	loop	resolve_meta_version sift_meta_memo_inval
+core/meta_peek.c	loop	rescan_rel_cb resolve_meta_version sift_meta_memo_inval
 core/meta_peek.c	read	sift_meta_peek_format
 core/nan_probe.c	loop*2	sift_nan_init
 core/opclass.c	loop	sift_default_btree_opclass

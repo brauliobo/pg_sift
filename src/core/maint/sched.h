@@ -241,6 +241,7 @@ typedef struct SiftMaintReq
 	uint32		urgency;		/* points above the floor of the tier, the heat of the relation scales them in P1 */
 	uint64		part_id;		/* 0: the whole relation */
 	bool		wake_backoff;	/* watchdog: clear active backoff on a queued L0 drain slot and wake now */
+	TimestampTz not_before;		/* 0: immediate/debounced; >0: earliest time to run */
 	TransactionId prepared_xid;
 	SiftMaintPartKey part_key;
 } SiftMaintReq;

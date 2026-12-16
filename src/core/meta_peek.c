@@ -10,6 +10,7 @@
 #include "access/xact.h"
 #include "catalog/pg_class.h"
 #include "catalog/pg_index.h"
+#include "datatype/timestamp.h"
 #include "storage/bufmgr.h"
 #include "storage/lmgr.h"
 #include "utils/rel.h"
@@ -26,6 +27,8 @@
 #include "core/f2/meta.h"
 #include "core/f2/meta_prefix.h"
 #include "core/f1/page.h"
+#include "core/f1/store/store.h"
+#include "core/maint/int.h"
 #include "core/maint/maint.h"
 #include "core/maint/sched.h"
 #include "core/quarantine/flags.h"
@@ -167,7 +170,25 @@ rescan_rel_cb(void *arg)
 				(rel->rd_rel->relkind == RELKIND_RELATION && sift_tbl_is_table(rel) && peek.major == SIFT_FORMAT2_MAJOR))
 				sift_f2_rescan_rel(rel);
 			else if (peek.major == SIFT_FORMAT_MAJOR && sift_mops_of(rel) != NULL)
-				(void) sift_maint_enqueue_here(&(SiftMaintReq) {.db = MyDatabaseId,.rel = ctx->relid,.kind = SIFT_MK_BM25_MERGE,.tier = SIFT_MAINT_TIER_DEFAULT});
+			{
+				SiftDirSnapshot *snap = sift_dir_read(rel);
+				int			sealed = 0;
+				uint32		failures = snap->meta.flags & SIFT_META_FAILURES_MASK;
+
+				for (int i = 0; i < snap->nsegs; i++)
+					sealed += snap->segs[i].kind == SIFT_SEG_WBUF_SEALED;
+				if (sealed > 0 || failures > 0)
+				{
+					TimestampTz not_before = (failures > 0 && sift_maint_in_kind_backoff(&snap->meta, sealed > 0)) ?
+						snap->meta.maint_requested_at + sift_maint_kind_backoff_ms(&snap->meta, sealed > 0) * INT64CONST(1000) : 0;
+
+					(void) sift_maint_enqueue_here(&(SiftMaintReq) {
+						.db = MyDatabaseId, .rel = ctx->relid, .kind = SIFT_MK_BM25_MERGE,
+						.tier = SIFT_MAINT_TIER_DEFAULT, .not_before = not_before
+					});
+				}
+				sift_dir_free(snap);
+			}
 		}
 	}
 	PG_FINALLY();

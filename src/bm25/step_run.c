@@ -18,11 +18,18 @@
 #include "core/visibility/visibility.h"
 #include "core/worker.h"
 
+typedef struct FailureNote
+{
+	const ErrorData *err;
+	TimestampTz next_retry;
+} FailureNote;
+
 /* Counts the failure for the backoff and keeps what sift.workers shows of it */
 static bool
 stamp_failure(SiftMetaPageData *meta, void *arg)
 {
-	const ErrorData *err = arg;
+	FailureNote *fn = arg;
+	const ErrorData *err = fn->err;
 	uint32		failures = meta->flags & SIFT_META_FAILURES_MASK;
 	TimestampTz now = GetCurrentTimestamp();
 
@@ -32,6 +39,7 @@ stamp_failure(SiftMetaPageData *meta, void *arg)
 	meta->maint_errcode = err->sqlerrcode;
 	memset(meta->maint_errmsg, 0, sizeof(meta->maint_errmsg));
 	memcpy(meta->maint_errmsg, err->message, pg_mbcliplen(err->message, strlen(err->message), sizeof(meta->maint_errmsg) - 1));
+	fn->next_retry = now + sift_maint_kind_backoff_ms(meta, true) * INT64CONST(1000);
 	return true;
 }
 
@@ -80,7 +88,12 @@ sift_maint_record_failure(Oid indexoid, ErrorData *err)
 	if (index != NULL)
 	{
 		if (sift_meta_peek_format(index).major == SIFT_FORMAT_MAJOR)
-			sift_meta_update(index, stamp_failure, err);
+		{
+			FailureNote fn = {.err = err};
+
+			sift_meta_update(index, stamp_failure, &fn);
+			sift_maint_schedule_f1_retry(index, fn.next_retry);
+		}
 		index_close(index, RowExclusiveLock);
 	}
 	CommitTransactionCommand();
@@ -156,7 +169,12 @@ run_step(Relation index, bool propagate, StepFn fn, const void *arg)
 		return SIFT_STEP_FAILED;
 	}
 	sift_maint_warn_failure("sift", RelationGetRelationName(index), index, err);
-	sift_meta_update(index, stamp_failure, err);
+	{
+		FailureNote fn = {.err = err};
+
+		sift_meta_update(index, stamp_failure, &fn);
+		sift_maint_schedule_f1_retry(index, fn.next_retry);
+	}
 	FreeErrorData(err);
 	return SIFT_STEP_FAILED;
 }

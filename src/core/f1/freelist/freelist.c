@@ -66,6 +66,7 @@ count_free(BlockNumber blk, const SiftFreeListData *fl, void *arg)
 	{
 		c->fs.records++;
 		c->fs.blocks += fl->ext[i].nblocks;
+		c->fs.largest = Max(c->fs.largest, (int64) fl->ext[i].nblocks);
 		if (!FullTransactionIdIsValid(fl->ext[i].safexid) || sift_store_removable(c->index, fl->ext[i].safexid))
 			c->fs.reusable += fl->ext[i].nblocks;
 	}

@@ -4,7 +4,9 @@
 #ifndef SIFT_MAINT_INT_H
 #define SIFT_MAINT_INT_H
 
+#include "datatype/timestamp.h"
 #include "core/maint/maint.h"
+#include "core/maint/sched.h"
 #include "core/store/relocate.h"
 
 typedef struct SiftExtent SiftExtent;
@@ -49,7 +51,11 @@ typedef struct SpaceMove
 } SpaceMove;
 extern void sift_space_move(Relation rel, SiftWriteTarget *wt, const void *arg);
 extern int64 backoff_ms(const SiftMetaPageData *meta);
+extern int64 sift_maint_kind_backoff_ms(const SiftMetaPageData *meta, bool p0_drain);
 extern bool in_backoff(const SiftMetaPageData *meta);
+extern bool sift_maint_in_kind_backoff(const SiftMetaPageData *meta, bool p0_drain);
+extern void sift_maint_schedule_f1_retry(Relation index, TimestampTz not_before);
+extern SiftMaintStep sift_mops_f1_step(const SiftMaintOps *ops, Relation index);
 extern int promote_locked(const SiftMaintOps *ops, Relation index, bool seal_active, bool propagate);
 extern uint64 online_shrink(const SiftMaintOps *ops, Relation index, int elevel);
 extern void online_fallback(const SiftMaintOps *ops, Relation index, int elevel);

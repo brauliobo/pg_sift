@@ -463,7 +463,7 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 	s->score = score;
 	s->part_id = eff.part_id;
 	s->enqueued_at = now;
-	sift_maint_requeue(m, s, eff.wake_backoff ? 0 : sift_maint_debounce(m, s, now));
+	sift_maint_requeue(m, s, eff.wake_backoff ? 0 : Max(eff.not_before, sift_maint_debounce(m, s, now)));
 	m->stats.enqueued++;
 #ifdef SIFT_TESTING
 	if (s->db == m->test_watch.db && s->rel == m->test_watch.rel)

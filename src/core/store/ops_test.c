@@ -4,6 +4,7 @@
  */
 #include "core/f1/store/test_int.h"
 #include "core/maint/dir_maint.h"
+#include "core/maint/int.h"
 #include "core/spool_cases.h"
 #include "catalog/pg_class.h"
 #include "catalog/pg_namespace.h"
@@ -192,10 +193,25 @@ sift_test_meta_note(PG_FUNCTION_ARGS)
 		((SiftMetaPageData *) SiftPageGetData(page))->flags = (((SiftMetaPageData *) SiftPageGetData(page))->flags & ~SIFT_META_FAILURES_MASK) | 1;
 		SiftPageSetUsed(page, sizeof(SiftMetaPageData));
 	}
+	else if (strcmp(mode, "expired") == 0)
+	{
+		SiftMetaPageData *meta = (SiftMetaPageData *) SiftPageGetData(page);
+		TimestampTz past = GetCurrentTimestamp() - INT64CONST(3600) * USECS_PER_SEC;
+
+		meta->flags = (meta->flags & ~SIFT_META_FAILURES_MASK) | 1;
+		meta->failures_total = Min(meta->failures_total + 1, PG_UINT32_MAX - 1);
+		meta->maint_requested_at = meta->maint_failed_at = past;
+		meta->maint_errcode = ERRCODE_DISK_FULL;
+		memset(meta->maint_errmsg, 0, sizeof(meta->maint_errmsg));
+		strlcpy(meta->maint_errmsg, "injected failure", sizeof(meta->maint_errmsg));
+		SiftPageSetUsed(page, sizeof(SiftMetaPageData));
+	}
 	else
 		elog(ERROR, "sift test: unknown mode \"%s\"", mode);
 	sift_xlog_finish(&state);
 	UnlockReleaseBuffer(buf);
+	if (strcmp(mode, "expired") == 0)
+		sift_maint_schedule_f1_retry(index, 0);
 	relation_close(index, RowExclusiveLock);
 	PG_RETURN_VOID();
 }

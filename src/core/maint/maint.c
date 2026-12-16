@@ -280,8 +280,8 @@ sift_maint_replace(Relation index, SiftWriteTarget *wt, const uint64 *old, int n
 	sift_maint_replace_n(index, wt, old, nold, neu, neu ? 1 : 0, release, nrelease, what, start, docs);
 }
 
-static int64
-kind_backoff_ms(const SiftMetaPageData *meta, bool p0_drain)
+int64
+sift_maint_kind_backoff_ms(const SiftMetaPageData *meta, bool p0_drain)
 {
 	uint32		failures = meta->flags & SIFT_META_FAILURES_MASK;
 	int64		cap = p0_drain ? SIFT_MAINT_L0_BACKOFF_MAX_MS : sift_limit(maint_backoff_ms, BACKOFF_MAX_MS);
@@ -292,24 +292,25 @@ kind_backoff_ms(const SiftMetaPageData *meta, bool p0_drain)
 int64
 backoff_ms(const SiftMetaPageData *meta)
 {
-	return kind_backoff_ms(meta, false);
+	return sift_maint_kind_backoff_ms(meta, false);
 }
 
 /* Failed steps double the time before the next one is attempted in the background, up to an hour (30 s for P0 drain) */
-static bool
-in_kind_backoff(const SiftMetaPageData *meta, bool p0_drain)
+bool
+sift_maint_in_kind_backoff(const SiftMetaPageData *meta, bool p0_drain)
 {
 	return (meta->flags & SIFT_META_FAILURES_MASK) != 0 &&
-		GetCurrentTimestamp() - meta->maint_requested_at < kind_backoff_ms(meta, p0_drain) * INT64CONST(1000);
+		GetCurrentTimestamp() - meta->maint_requested_at < sift_maint_kind_backoff_ms(meta, p0_drain) * INT64CONST(1000);
 }
 
 bool
 in_backoff(const SiftMetaPageData *meta)
 {
-	return in_kind_backoff(meta, false);
+	return sift_maint_in_kind_backoff(meta, false);
 }
 
 static bool make_room_locked(const SiftMaintOps *ops, Relation index);
+static bool stay_alive(Oid indexoid, SiftWorkerKind kind);
 
 static int
 promote_sealed(const SiftMaintOps *ops, Relation index, bool propagate, int limit)
@@ -456,8 +457,9 @@ sift_mops_after_seal(const SiftMaintOps *ops, Relation index)
 		sift_dir_free(snap);
 		return;
 	}
-	if (sift_async_maintenance)
-		sift_maint_request_worker(index, ops->worker);
+	if (sift_async_maintenance && !sift_maint_request_worker(index, ops->worker) &&
+		!stay_alive(RelationGetRelid(index), ops->worker))
+		sift_maint_schedule_f1_retry(index, GetCurrentTimestamp() + (int64) sift_maintenance_naptime * INT64CONST(1000));
 	sift_dir_free(snap);
 	snap = sift_dir_read(index);
 	for (int i = 0; i < snap->nsegs; i++)
@@ -644,6 +646,77 @@ stay_alive(Oid indexoid, SiftWorkerKind kind)
 	return false;
 }
 
+SiftMaintStep
+sift_mops_f1_step(const SiftMaintOps *ops, Relation index)
+{
+	SiftDirSnapshot *snap = sift_dir_read(index);
+	int			sealed = 0;
+	uint32		failures;
+	TimestampTz began = GetCurrentTimestamp();
+
+	for (int i = 0; i < snap->nsegs; i++)
+		sealed += snap->segs[i].kind == SIFT_SEG_WBUF_SEALED;
+	failures = snap->meta.flags & SIFT_META_FAILURES_MASK;
+	if (failures > 0 && sift_maint_in_kind_backoff(&snap->meta, sealed > 0))
+	{
+		sift_dir_free(snap);
+		return SIFT_MSTEP_DEFERRED;
+	}
+	sift_dir_free(snap);
+	if (sealed > 0)
+	{
+		if (sift_maint_request_worker(index, ops->worker) ||
+			stay_alive(RelationGetRelid(index), ops->worker))
+			return SIFT_MSTEP_DONE;
+		if (sift_mops_promote(ops, index, false, 1) > 0)
+		{
+			sift_worker_ok(index, SIFT_JOB_PROMOTE, began);
+			return SIFT_MSTEP_MORE;
+		}
+		return SIFT_MSTEP_DONE;
+	}
+	if (failures > 0)
+	{
+		SiftWorkerKind mk = index->rd_rel->relam == sift_catalog()->am ? SIFT_WK_BM25_MAINT : SIFT_WK_COL_MAINT;
+
+		if (sift_maint_request_worker(index, mk) ||
+			stay_alive(RelationGetRelid(index), mk))
+			return SIFT_MSTEP_DONE;
+		if (sift_mops_merge_step(ops, index, false))
+		{
+			sift_worker_ok(index, SIFT_JOB_MERGE, began);
+			return SIFT_MSTEP_MORE;
+		}
+		return SIFT_MSTEP_DONE;
+	}
+	return sift_mops_promote(ops, index, false, 1) > 0 || sift_mops_merge_step(ops, index, false) ? SIFT_MSTEP_MORE : SIFT_MSTEP_DONE;
+}
+
+void
+sift_maint_schedule_f1_retry(Relation index, TimestampTz not_before)
+{
+	SiftMaintShmem *m;
+	SiftMaintReq req;
+
+	if (index->rd_rel->relpersistence == RELPERSISTENCE_TEMP || RecoveryInProgress() ||
+		!sift_maint_options(index)->enabled)
+		return;
+	if ((m = sift_maint_table()) == NULL)
+		return;
+	req = (SiftMaintReq) {
+		.db = MyDatabaseId,
+		.rel = RelationGetRelid(index),
+		.kind = SIFT_MK_BM25_MERGE,
+		.tier = SIFT_MAINT_TIER_DEFAULT,
+		.not_before = not_before,
+	};
+	if (sift_maint_enqueue(m, &sift_maint_server_host, &req) != SIFT_ENQ_UNAVAILABLE &&
+		(sift_maint_async_enabled() || pg_atomic_read_u32(&m->launcher_async) != 0))
+		sift_maint_dispatch(m, &sift_maint_server_host,
+							sift_maint_launcher_preloaded() ? SIFT_MAINT_MODE_LAUNCHER : SIFT_MAINT_MODE_DYNAMIC,
+							InvalidOid);
+}
+
 bool
 sift_maint_stay_begin(Oid indexoid, SiftWorkerKind kind)
 {
@@ -664,16 +737,26 @@ sift_maint_request_worker(Relation index, SiftWorkerKind kind)
 	TimestampTz now = GetCurrentTimestamp();
 	bool		stays = sift_worker_stays(kind);
 	bool		p0 = kind == SIFT_WK_COL_READ_PROMOTE || kind == SIFT_WK_BM25_READ_PROMOTE || kind == SIFT_WK_TBL_SETTLE;
-	bool		started;
+	bool		started,
+				backed_off = false;
+	TimestampTz retry_at = 0;
 
 	if (!sift_maint_options(index)->enabled || (stays && stay_alive(RelationGetRelid(index), kind)))
 		return false;
 	snap = sift_dir_read(index);
-	started = (stays || p0 ? !in_kind_backoff(&snap->meta, p0) : now - snap->meta.maint_requested_at >= backoff_ms(&snap->meta) * INT64CONST(1000)) &&
-		!sift_index_out(index, snap->meta.flags);
+	backed_off = stays || p0 ? sift_maint_in_kind_backoff(&snap->meta, p0) :
+		now - snap->meta.maint_requested_at < backoff_ms(&snap->meta) * INT64CONST(1000);
+	if (backed_off && !sift_index_out(index, snap->meta.flags))
+		retry_at = snap->meta.maint_requested_at +
+			sift_maint_kind_backoff_ms(&snap->meta, p0) * INT64CONST(1000);
+	started = !backed_off && !sift_index_out(index, snap->meta.flags);
 	sift_dir_free(snap);
 	if (!started)
+	{
+		if (retry_at > 0)
+			sift_maint_schedule_f1_retry(index, retry_at);
 		return false;
+	}
 	sift_meta_update(index, stamp_request, &now);
 	return sift_maint_register_worker(index, kind);
 }

@@ -25,6 +25,7 @@
 #include "core/maint/options.h"
 #include "core/compat.h"
 #include "core/derived.h"
+#include "core/maint/int.h"
 #include "core/maint/maint.h"
 #include "core/maint/pacer.h"
 #include "core/maint/pool.h"
@@ -215,7 +216,7 @@ bm25_step(Relation index)
 		ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE), errmsg("\"%s\" is not an index that is merged in the background", RelationGetRelationName(index))));
 	if (sift_meta_peek_format(index).major != SIFT_FORMAT_MAJOR)
 		return SIFT_MSTEP_DONE;
-	return sift_mops_promote(ops, index, false, 1) > 0 || sift_mops_merge_step(ops, index, false) ? SIFT_MSTEP_MORE : SIFT_MSTEP_DONE;
+	return sift_mops_f1_step(ops, index);
 }
 
 SiftMaintStep

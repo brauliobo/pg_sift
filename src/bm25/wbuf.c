@@ -26,6 +26,7 @@
 #include "bm25/doc.h"
 #include "core/dispatch.h"
 #include "core/f1/lane.h"
+#include "core/maint/int.h"
 #include "core/quarantine/quarantine.h"
 #include "core/maint/maint.h"
 #include "bm25/wbuf.h"
@@ -77,20 +78,35 @@ limit_pages(Relation index)
 	return Max(2 * SIFT_LANES, (uint64) sift_index_options(index)->write_buffer_limit * 1024 / BLCKSZ);
 }
 
+static void
+stamp_sealed_summary(Relation index, uint64 gen, const SiftSegEntry *entry)
+{
+	if (gen == 0 || !claim(index, gen, false))
+		return;
+	sift_wbuf_stamp_summary(index, entry);
+	unclaim(index, gen);
+}
+
 uint64
 sift_wbuf_seal(Relation index, bool force)
 {
 	uint16		format = new_format(index);
+	SiftSegEntry sealed = {0};
+	uint64		gen = sift_lane_seal_ex(index, force, hdr_size(format), format, 0, limit_pages(index), sift_wbuf_has_docs, &sealed);
 
-	return sift_lane_seal(index, force, hdr_size(format), format, 0, limit_pages(index), sift_wbuf_has_docs);
+	stamp_sealed_summary(index, gen, &sealed);
+	return gen;
 }
 
 uint64
 sift_wbuf_rotate(Relation index)
 {
 	uint16		format = new_format(index);
+	SiftSegEntry sealed = {0};
+	uint64		gen = sift_lane_rotate_ex(index, hdr_size(format), format, 0, &sealed);
 
-	return sift_lane_rotate(index, hdr_size(format), format, 0);
+	stamp_sealed_summary(index, gen, &sealed);
+	return gen;
 }
 
 /*
@@ -102,8 +118,11 @@ uint64
 sift_wbuf_seal_vacuum(Relation index)
 {
 	uint16		format = new_format(index);
+	SiftSegEntry sealed = {0};
+	uint64		gen = sift_lane_seal_ex(index, false, hdr_size(format), format, 0, WBUF_VACUUM_SEAL_PAGES, sift_wbuf_has_docs, &sealed);
 
-	return sift_lane_seal(index, false, hdr_size(format), format, 0, WBUF_VACUUM_SEAL_PAGES, sift_wbuf_has_docs);
+	stamp_sealed_summary(index, gen, &sealed);
+	return gen;
 }
 
 /* Cached per relation: the active segment and the lane tails last seen */

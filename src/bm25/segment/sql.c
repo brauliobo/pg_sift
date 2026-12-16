@@ -15,6 +15,7 @@
 #include "bm25/wbuf.h"
 #include "col/api/format.h"
 #include "col/pg.h"
+#include "core/f1/live/live.h"
 #include "core/maint/int.h"
 #include "core/check.h"
 #include "core/cmp.h"
@@ -103,23 +104,24 @@ sift_segments(PG_FUNCTION_ARGS)
 void
 sift_bm25_stats(Relation index, SiftIndexStats *st)
 {
-	SiftDirSnapshot *snap;
-	MemoryContext cxt = sift_mem_allocset_create(CurrentMemoryContext, "sift index stats");
-
-	snap = sift_dir_read(index);
+	SiftDirSnapshot *snap = sift_dir_read(index);
 	for (int i = 0; i < snap->nsegs; i++)
 	{
 		const SiftSegEntry *e = &snap->segs[i];
 
 		if (e->kind == SIFT_SEG_IMMUTABLE)
 		{
-			SiftSegment *seg = sift_seg_open(index, e, cxt);
-
 			st->segments++;
 			st->rows += e->ndocs;
-			st->dead_rows += e->ndocs - sift_seg_live_docs(seg);
-			sift_seg_close(seg);
-			MemoryContextReset(cxt);
+			if (e->flags & SIFT_SEG_DIRTY)
+			{
+				SiftSegHeaderData *hdr = sift_seg_read_header(index, e);
+				SiftLive	l = {index, e->gen, hdr->live_first, hdr->live_npages,
+								 hdr->sb_hi - hdr->sb_lo + 1, hdr->ndocs};
+
+				st->dead_rows += sift_live_ndead(&l);
+				pfree(hdr);
+			}
 		}
 		else if (e->kind == SIFT_SEG_WBUF_OPEN || e->kind == SIFT_SEG_WBUF_SEALED)
 		{
@@ -131,7 +133,7 @@ sift_bm25_stats(Relation index, SiftIndexStats *st)
 			st->buffered_rows += ndocs;
 		}
 	}
-	MemoryContextDelete(cxt);
+	sift_dir_free(snap);
 }
 
 /* Is the maintenance lock held (a promotion, merge, VACUUM or verify is running)? A momentary probe. */

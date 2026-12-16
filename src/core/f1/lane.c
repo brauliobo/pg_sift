@@ -291,7 +291,7 @@ sift_lane_flag_sealed_pages(Relation index, const SiftSegEntry *entry)
 }
 
 static uint64
-seal_open(Relation index, bool rotate, bool force, Size hdrsize, uint16 format, uint16 flags, uint32 limit, bool (*has_records) (Relation, const SiftSegEntry *))
+seal_open(Relation index, bool rotate, bool force, Size hdrsize, uint16 format, uint16 flags, uint32 limit, bool (*has_records) (Relation, const SiftSegEntry *), SiftSegEntry *sealed_out)
 {
 	SiftDirSnapshot *snap;
 	const SiftSegEntry *act;
@@ -331,7 +331,14 @@ seal_open(Relation index, bool rotate, bool force, Size hdrsize, uint16 format, 
 	}
 	UnlockPage(index, SIFT_ACTIVE_LOCK_BLKNO, ExclusiveLock);
 	if (arg.sealed)
+	{
 		sift_lane_flag_sealed(index, &sealed);
+		if (sealed_out != NULL)
+		{
+			*sealed_out = sealed;
+			sealed_out->kind = SIFT_SEG_WBUF_SEALED;
+		}
+	}
 	sift_dir_free(snap);
 	return arg.sealed;
 }
@@ -339,13 +346,25 @@ seal_open(Relation index, bool rotate, bool force, Size hdrsize, uint16 format, 
 uint64
 sift_lane_seal(Relation index, bool force, Size hdrsize, uint16 format, uint16 flags, uint32 limit, bool (*has_records) (Relation, const SiftSegEntry *))
 {
-	return seal_open(index, false, force, hdrsize, format, flags, limit, has_records);
+	return seal_open(index, false, force, hdrsize, format, flags, limit, has_records, NULL);
+}
+
+uint64
+sift_lane_seal_ex(Relation index, bool force, Size hdrsize, uint16 format, uint16 flags, uint32 limit, bool (*has_records) (Relation, const SiftSegEntry *), SiftSegEntry *sealed_out)
+{
+	return seal_open(index, false, force, hdrsize, format, flags, limit, has_records, sealed_out);
 }
 
 uint64
 sift_lane_rotate(Relation index, Size hdrsize, uint16 format, uint16 flags)
 {
-	return seal_open(index, true, true, hdrsize, format, flags, 0, NULL);
+	return seal_open(index, true, true, hdrsize, format, flags, 0, NULL, NULL);
+}
+
+uint64
+sift_lane_rotate_ex(Relation index, Size hdrsize, uint16 format, uint16 flags, SiftSegEntry *sealed_out)
+{
+	return seal_open(index, true, true, hdrsize, format, flags, 0, NULL, sealed_out);
 }
 
 void
