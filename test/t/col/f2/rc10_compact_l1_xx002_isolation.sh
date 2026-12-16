@@ -33,10 +33,19 @@ sql n "CREATE EXTENSION pg_sift_test CASCADE" \
 	"INSERT INTO telemetry_events SELECT g, (g % 8) + 1, (g % 50) + 1 FROM generate_series(1, 4096) g" \
 	"VACUUM (FREEZE, ANALYZE) telemetry_events" \
 	"CREATE INDEX telemetry_col ON telemetry_events USING sift_col (id, region, metric) WITH (key_order = 'id', preagg = 'off', track_changes = 'id')" \
-	"CREATE INDEX telemetry_pa_manual_broken ON telemetry_events USING sift_preagg (region) WITH (granularity = 'granule', measures = 'sum(metric)', refresh = 'manual')" \
-	"CREATE INDEX telemetry_pa_broken ON telemetry_events USING sift_preagg (region) WITH (granularity = 'granule', measures = 'sum(metric)', refresh = 'async')" \
-	"CREATE INDEX telemetry_pa_healthy ON telemetry_events USING sift_preagg (region) WITH (granularity = 'granule', measures = 'sum(metric)', refresh = 'async')" \
 	>/dev/null || bail "setup failed"
+
+# Build the broken children without the Format 2.4 block-0 cost synopsis so cold planning
+# inspects their derived ledger (cached_derived_header) while keeping telemetry_pa_healthy on latest 2.4.
+sql n "ALTER SYSTEM SET sift.format_24_compat = 'base'" "SELECT pg_reload_conf()" >/dev/null || bail "set format_24_compat=base"
+wait_until "SHOW sift.format_24_compat" "base" 60 || bail "format_24_compat did not reload to base"
+sql n "CREATE INDEX telemetry_pa_manual_broken ON telemetry_events USING sift_preagg (region) WITH (granularity = 'granule', measures = 'sum(metric)', refresh = 'manual')" \
+	"CREATE INDEX telemetry_pa_broken ON telemetry_events USING sift_preagg (region) WITH (granularity = 'granule', measures = 'sum(metric)', refresh = 'async')" \
+	>/dev/null || bail "broken preagg setup failed"
+sql n "ALTER SYSTEM RESET sift.format_24_compat" "SELECT pg_reload_conf()" >/dev/null || bail "reset format_24_compat"
+wait_until "SHOW sift.format_24_compat" "latest" 60 || bail "format_24_compat did not reload to latest"
+sql n "CREATE INDEX telemetry_pa_healthy ON telemetry_events USING sift_preagg (region) WITH (granularity = 'granule', measures = 'sum(metric)', refresh = 'async')" \
+	>/dev/null || bail "healthy preagg setup failed"
 
 # Wait for initial async builds to settle
 wait_until "SELECT count(*) FROM sift.status() WHERE relation IN ('telemetry_pa_broken'::regclass, 'telemetry_pa_healthy'::regclass) AND state = 'ready'" "2" 120 \

@@ -503,6 +503,16 @@ sift_agg_map_part_cache_at(SiftAggMapPreagg *m, SiftPreaggStored *stored, int id
 		ce->cx = sift_mem_allocset_create(m->pcx, "sift agg map stored part");
 		MemoryContextSwitchTo(old);
 	}
+	else if (ce->stored != stored)
+	{
+		MemoryContext cx = ce->cx;
+
+		MemoryContextReset(cx);
+		memset(ce, 0, sizeof(*ce));
+		ce->cx = cx;
+		ce->stored = stored;
+		ce->rej_cube = -1;
+	}
 	return ce;
 }
 

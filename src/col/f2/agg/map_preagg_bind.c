@@ -333,7 +333,7 @@ bind_cubes(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggPart *
 
 		if (st.bytes == 0)
 			continue;
-		MapBind		try = {.key_dim = -1,.pp = cubes,.cube = k,.stored = stored,
+		MapBind		try = {.key_dim = -1,.pp = cubes,.cube = k,.stored = stored,.stored_idx = pb->stored_idx,
 			.dist_zones = pb->dist_zones,.dist_zones_done = pb->dist_zones_done,
 			.pbind = {.implied = implied,.nf_dim = -1,.nf_want = 2,.pred_zones = pb->pbind.pred_zones,.pred_zones_done = pb->pbind.pred_zones_done,
 				.exc = pb->pbind.exc,.nexc = pb->pbind.nexc},

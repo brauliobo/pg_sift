@@ -19,7 +19,7 @@ HINT:  Queries and maintenance run without it. REINDEX INDEX public.mapped_broke
 maint_while_quar|t|t|t|t
 cte_recovered|t|t|t
 pa_cold_error_strict|t|t
-WARNING:  sift_preagg index "metrics_pa" could not be inspected during planning; skipping candidate
+WARNING:  sift_preagg index "metrics_pa" could not be opened during execution; skipping candidate
 DETAIL:  XX002: sift index "metrics_pa" is corrupted: Block 4 has an invalid Format 2.3 derived validation watermark.
 pa_cold_quar_1|t
 pa_cold_quar_2|t
