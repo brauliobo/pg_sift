@@ -5,14 +5,18 @@
 /* check-memory: allow-allocs bounded by SIFT_WIN_BATCH_CAP (256) rows per resettable batch context */
 #include "postgres.h"
 
+#include "access/heapam.h"
+#include "access/htup_details.h"
 #include "access/table.h"
 #include "access/tableam.h"
 #include "executor/executor.h"
 #include "executor/tuptable.h"
 #include "nodes/nodeFuncs.h"
+#include "storage/bufmgr.h"
 #include "utils/datum.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
+#include "utils/snapmgr.h"
 
 #include "agg/ext.h"
 #include "agg/topn/win_batch.h"
@@ -132,7 +136,6 @@ sift_topn_win_batch_next(SiftTopNWinBatch *b, SiftTournament *tourn, const SiftA
 typedef struct DimFetchState
 {
 	Relation	heap;
-	IndexFetchTableData *fetch;
 	TupleTableSlot *slot;
 	int			key_idx;		/* spec->key index carrying packed ctid */
 } DimFetchState;
@@ -198,7 +201,6 @@ sift_agg_row_batch_new(MemoryContext parent, const SiftAggSpec *spec, const List
 				const Oid	relid = exec_rt_fetch(v->varno, estate)->relid;
 
 				b->dims[d].heap = table_open(relid, AccessShareLock);
-				b->dims[d].fetch = sift_table_index_fetch_begin(b->dims[d].heap);
 				b->dims[d].slot = table_slot_create(b->dims[d].heap, NULL);
 				b->dims[d].key_idx = out->at;
 			}
@@ -218,8 +220,6 @@ sift_agg_row_batch_end(SiftAggRowBatch *b)
 	{
 		if (b->dims[d].slot != NULL)
 			ExecDropSingleTupleTableSlot(b->dims[d].slot);
-		if (b->dims[d].fetch != NULL)
-			table_index_fetch_end(b->dims[d].fetch);
 		if (b->dims[d].heap != NULL)
 			table_close(b->dims[d].heap, NoLock);
 	}
@@ -234,6 +234,11 @@ fill_dim_batch(SiftAggRowBatch *b, int d, int n, const uint64 *tids, const bool 
 	WinOrd		dord[SIFT_WIN_BATCH_CAP];
 	int			dn = 0;
 	uint64		last_tid = UINT64_MAX;
+	Relation	heap = b->dims[d].heap;
+	const bool	is_heap = heap->rd_tableam == GetHeapamTableAmRoutine();
+	Buffer		buf = InvalidBuffer;
+	BlockNumber cur_blk = InvalidBlockNumber;
+	HeapTupleData htup;
 
 	for (int p = 0; p < n; p++)
 		if (!nulls[p] && dn < SIFT_WIN_BATCH_CAP)
@@ -246,12 +251,46 @@ fill_dim_batch(SiftAggRowBatch *b, int d, int n, const uint64 *tids, const bool 
 		if (dord[k].tid != last_tid)
 		{
 			ItemPointerData tid;
-			bool		again = false,
-						dead = false;
 
 			sift_f2_tid_set(&tid, dord[k].tid);
-			SIFT_INVARIANT(table_index_fetch_tuple(b->dims[d].fetch, &tid, snap, b->dims[d].slot, &again, &dead),
-						   "a dimension row the scan kept is not in the heap");
+			if (is_heap)
+			{
+				const BlockNumber blk = ItemPointerGetBlockNumber(&tid);
+				const OffsetNumber off = ItemPointerGetOffsetNumber(&tid);
+				Page		page;
+				bool		valid = false;
+
+				/* Pin each heap block once across sorted winners; fetch exact ctid (including HOT child versions). */
+				if (blk != cur_blk)
+				{
+					ExecClearTuple(b->dims[d].slot);
+					buf = ReleaseAndReadBuffer(buf, heap, blk);
+					cur_blk = blk;
+				}
+				LockBuffer(buf, BUFFER_LOCK_SHARE);
+				page = BufferGetPage(buf);
+				if (off >= FirstOffsetNumber && off <= PageGetMaxOffsetNumber(page))
+				{
+					ItemId		lp = PageGetItemId(page, off);
+
+					if (ItemIdIsNormal(lp))
+					{
+						htup.t_self = tid;
+						htup.t_tableOid = RelationGetRelid(heap);
+						htup.t_data = (HeapTupleHeader) PageGetItem(page, lp);
+						htup.t_len = ItemIdGetLength(lp);
+						valid = HeapTupleSatisfiesVisibility(&htup, snap, buf);
+					}
+				}
+				LockBuffer(buf, BUFFER_LOCK_UNLOCK);
+				SIFT_INVARIANT(valid, "a dimension row the scan kept is not in the heap");
+				ExecStoreBufferHeapTuple(&htup, b->dims[d].slot, buf);
+			}
+			else
+			{
+				SIFT_INVARIANT(table_tuple_fetch_row_version(heap, &tid, snap, b->dims[d].slot),
+							   "a dimension row the scan kept is not in the heap");
+			}
 			last_tid = dord[k].tid;
 		}
 		for (int i = 0; i < b->nout; i++)
@@ -263,6 +302,11 @@ fill_dim_batch(SiftAggRowBatch *b, int d, int n, const uint64 *tids, const bool 
 				b->nulls[p][i] = isnull;
 				b->vals[p][i] = isnull ? (Datum) 0 : datumCopy(v, b->typbyval[i], b->typlen[i]);
 			}
+	}
+	if (BufferIsValid(buf))
+	{
+		ExecClearTuple(b->dims[d].slot);
+		ReleaseBuffer(buf);
 	}
 }
 

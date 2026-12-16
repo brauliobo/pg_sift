@@ -31,6 +31,18 @@ dispatch_one(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintMode mode, O
 {
 	SiftMaintKick kick = sift_maint_kick_but(m, host, skip);
 
+	if (mode == SIFT_MAINT_MODE_DYNAMIC && (kick == SIFT_KICK_WOKE || kick == SIFT_KICK_NOSLOT))
+	{
+		uint32		before = pg_atomic_read_u32(&m->active_workers);
+
+		/* Without a launcher, a recent reap throttle cannot leave dead worker slots blocking the only dispatch. */
+		if (before > 0)
+		{
+			(void) sift_maint_reap(m, host);
+			if (pg_atomic_read_u32(&m->active_workers) < before)
+				kick = sift_maint_kick_but(m, host, skip);
+		}
+	}
 	if (mode == SIFT_MAINT_MODE_DYNAMIC && (kick == SIFT_KICK_DEFERRED || kick == SIFT_KICK_NONE))
 		kick = kick_deferred(m, host, skip, kick);
 	return kick;

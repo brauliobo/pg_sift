@@ -265,7 +265,7 @@ sift_agg_dim_hash_bytes(const RelOptInfo *rel)
 
 /* Trace a single integer key Var through non-setop CTEs/subqueries to an underlying base relation Var. */
 static bool
-resolve_dim_key_span(PlannerInfo *root, const Var *dvar, int64 *lo, int64 *hi)
+resolve_dim_key_span(PlannerInfo *root, const Var *dvar, int64 *lo, int64 *hi, bool *direct_rel)
 {
 	PlannerInfo *cur = root;
 	const Var  *v = dvar;
@@ -283,7 +283,10 @@ resolve_dim_key_span(PlannerInfo *root, const Var *dvar, int64 *lo, int64 *hi)
 		if (rte == NULL)
 			return false;
 		if (rte->rtekind == RTE_RELATION)
+		{
+			*direct_rel = (depth == 0);
 			return sift_agg_stat_int_span(cur, v, true, lo, hi, NULL, NULL);
+		}
 		if (rte->rtekind == RTE_CTE && !rte->self_reference)
 			sub = sift_agg_cte_root(cur, rte);
 		else if (rte->rtekind == RTE_SUBQUERY && cur->simple_rel_array[v->varno] != NULL)
@@ -310,6 +313,7 @@ sift_agg_dim_dense_bytes(PlannerInfo *root, const RelOptInfo *rel, SiftAggJoinMo
 	const double hash_bytes = sift_agg_dim_hash_bytes(rel);
 	double		span = 0;
 	bool		sparse = false;
+	bool		direct_rel = false;
 	double		bytes = hash_bytes;
 
 	if (nkeys == 1 && !sift_star_period(mode) && !sift_star_preserves_dim(mode) &&
@@ -321,7 +325,7 @@ sift_agg_dim_dense_bytes(PlannerInfo *root, const RelOptInfo *rel, SiftAggJoinMo
 		int64		lo,
 					hi;
 
-		if (resolve_dim_key_span(root, dvar, &lo, &hi))
+		if (resolve_dim_key_span(root, dvar, &lo, &hi, &direct_rel))
 			span = Max((double) hi - (double) lo + 1, rel->rows);
 	}
 	if (span > 0)
@@ -336,7 +340,11 @@ sift_agg_dim_dense_bytes(PlannerInfo *root, const RelOptInfo *rel, SiftAggJoinMo
 		dense = sift_agg_star_dim_bytes(mode, dvar->vartype, ptypes, npay, rel->rows, rel->reltarget->width, span, budget);
 		sparse = dense < 0 || dense > hash_bytes * 2;
 		if (!sparse)
-			bytes = Min(hash_bytes, dense);
+		{
+			/* Only undercut hash_bytes for direct base relations; CTE/subquery spans guard against sparse growth. */
+			if (direct_rel)
+				bytes = Min(hash_bytes, dense);
+		}
 		else
 			span = 0;
 	}

@@ -21,6 +21,7 @@ typedef struct SharedSpec
 {
 	SiftF2PullSpec ps;
 	SiftColPred *preds;
+	SiftColPrune *zones;
 	int			col_cap;
 	int			mask_cap;
 	int			grp_cap;
@@ -206,6 +207,44 @@ intersect_preds(const SiftColSchema *sch, SharedSpec *sh, const SiftF2PullSpec *
 	sh->ps.npred = n;
 }
 
+static bool
+same_prune(const SiftColSchema *sch, const SiftColPrune *a, const SiftColPrune *b)
+{
+	if (a->npreds != b->npreds || a->any != b->any || a->nkids != b->nkids ||
+		a->range_head != b->range_head || a->range_type != b->range_type ||
+		a->sip != b->sip || a->nset != b->nset || a->key_col != b->key_col)
+		return false;
+	if (a->nset > 0 && a->set != b->set &&
+		(a->set == NULL || b->set == NULL || memcmp(a->set, b->set, a->nset * sizeof(int64)) != 0))
+		return false;
+	for (int i = 0; i < a->npreds; i++)
+		if (!same_pred(sch, &a->preds[i], &b->preds[i]))
+			return false;
+	for (int i = 0; i < a->nkids; i++)
+		if (!same_prune(sch, &a->kids[i], &b->kids[i]))
+			return false;
+	return true;
+}
+
+static void
+intersect_zones(const SiftColSchema *sch, SharedSpec *sh, const SiftF2PullSpec *arm)
+{
+	int			n = 0;
+
+	if (sh->ps.nzones == 0)
+		return;
+	for (int i = 0; i < sh->ps.nzones; i++)
+	{
+		bool		found = false;
+
+		for (int j = 0; j < arm->nzones && !found; j++)
+			found = same_prune(sch, &sh->ps.zones[i], &arm->zones[j]);
+		if (found)
+			sh->zones[n++] = sh->zones[i];
+	}
+	sh->ps.nzones = n;
+}
+
 /* the leaves of the run u added to the shared pull sh; false (sh unchanged) when a group's children do not fit */
 static bool
 union_arm(SharedSpec *sh, UnRun *u, ArmMap *m, const SiftColSchema *sch)
@@ -233,6 +272,7 @@ union_arm(SharedSpec *sh, UnRun *u, ArmMap *m, const SiftColSchema *sch)
 	for (int g = 0; g < u->ps.ngroups; g++)
 		union_group(sh, &u->ps.group[g], &m->group[g], m->child[g]);
 	intersect_preds(sch, sh, &u->ps);
+	intersect_zones(sch, sh, &u->ps);
 	return true;
 }
 
@@ -477,6 +517,13 @@ sift_agg_unnest_run_arms(SiftAggFuseCohort *cohort, const SiftAggScanArm *arms, 
 			sh.preds = palloc_array(SiftColPred, sh.ps.npred);
 			memcpy(sh.preds, u[i].ps.pred, sh.ps.npred * sizeof(SiftColPred));
 			sh.ps.pred = sh.preds;
+		}
+		if (first_shared < 0 && u[i].ps.nzones > 0)
+		{
+			sh.ps.nzones = u[i].ps.nzones;
+			sh.zones = palloc_array(SiftColPrune, sh.ps.nzones);
+			memcpy(sh.zones, u[i].ps.zones, sh.ps.nzones * sizeof(SiftColPrune));
+			sh.ps.zones = sh.zones;
 		}
 		alone[i] = !union_arm(&sh, &u[i], &m[i], sch);
 		if (!alone[i] && first_shared < 0)

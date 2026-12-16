@@ -55,6 +55,7 @@ node_start np || bail "start failed"
 sql np "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" "CREATE TABLE t (id int) USING sift_table" "INSERT INTO t SELECT g FROM generate_series(1, 1000) g" >/dev/null || bail "setup failed"
 stat() { sql np "SELECT $1 FROM sift._test_maint_stats()"; }
 wait_for "[[ \$(stat pending) == 0 ]]" 30
+wait_for "[[ \$(sql np 'SELECT queue FROM sift._test_maint_workers()') == 0 ]]" 30
 out=$(sql np "SELECT sift._test_maint_workers_hold(2)")
 [[ $out == 2 ]] || bail "two worker slots were not held: $out"
 sql np "SELECT sift._test_maint_enqueue('t'::regclass::oid, 3)" >/dev/null
