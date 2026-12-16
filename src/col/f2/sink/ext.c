@@ -258,7 +258,7 @@ head_chunks(const SiftF2Pull *p, int *chunks)
 	return nc;
 }
 
-/* the leaves of a granule that is not ruled out: the columns, the keys, and the elements when the granule has any */
+/* the parent leaves of a granule that is not ruled out: the columns and the keys; child chunks load after row masks narrow the surviving runs */
 static int
 body_chunks(const SiftF2Pull *p, int *chunks)
 {
@@ -267,9 +267,6 @@ body_chunks(const SiftF2Pull *p, int *chunks)
 		chunks[nc++] = p->spec.col[i].leaf + 1;
 	for (int m = 0; m < p->spec.nmasks; m++)
 		chunks[nc++] = p->spec.mask[m].leaf + 1;
-	for (int g = 0; g < p->spec.ngroups; g++)
-		for (int c = 0; p->grp[g].n_elems > 0 && !p->spec.group[g].image && c < p->spec.group[g].nchild; c++)
-			chunks[nc++] = p->spec.group[g].child[c].leaf + 1;
 	return nc;
 }
 
@@ -616,12 +613,9 @@ begin_granule(SiftF2Pull *p)
 	}
 	sift_lazy_granule_load(p->index, &p->lg, p->chunks, body_chunks(p, p->chunks));
 	if (p->spec.ngroups > 0)
-		elem_rows(p);
-	for (int g = 0; g < p->spec.ngroups; g++)
 	{
-		p->stats.child_chunks += p->grp[g].n_elems > 0 ? p->spec.group[g].nchild : 0;
-		if (p->grp[g].has_layout && !p->spec.group[g].image)
-			sift_f2_pull_decode_children(p, g);
+		elem_rows(p);
+		sift_f2_pull_decode_groups(p);
 	}
 	p->stats.granules_read++;
 	MemoryContextSwitchTo(old);

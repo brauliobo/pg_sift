@@ -130,8 +130,8 @@ net_test(Relation index, const SiftColRel *cr, const SiftAggInput *in, const Nod
 	return true;
 }
 
-static void
-star_zone_tests(const SiftAggStarRun *star, const SiftColSchema *schema, const int *first, bool table, SiftColPrune *zones, int *n)
+void
+sift_f2_agg_star_zone_tests(const SiftAggStarRun *star, const SiftColSchema *schema, const int *first, bool table, SiftColPrune *zones, int *n)
 {
 	int			att[SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS],
 				key[SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS];
@@ -230,7 +230,7 @@ sift_f2_agg_zone_tests(const SiftAggSpec *spec, Relation host, const SiftAggStar
 			zones[(*n)++] = (SiftColPrune) {.any = true,.nkids = set.nranges,.kids = kids};
 		stats->src_filters += ok && set.periodic;
 	}
-	star_zone_tests(star, schema, first, table, zones, n);
+	sift_f2_agg_star_zone_tests(star, schema, first, table, zones, n);
 	return zones;
 }
 

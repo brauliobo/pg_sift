@@ -252,3 +252,5 @@ installcheck-agg/rollup_partial_distinct installcheck-agg/rollup_scope_cond_dist
 installcheck-agg/rollup_lateral_gate installcheck-agg/rollup_membership_lateral
 # Uses Format 2 preagg='off' relopt.
 installcheck-agg/rollup_budget_growth
+# Format 2 raw pull disjoint SSP_RANGE_LIST pruning test.
+installcheck-agg/rollup_sparse_arms

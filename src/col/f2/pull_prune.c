@@ -14,6 +14,7 @@
 #include "col/f2/pull_prune.h"
 #include "col/f2/pred/pred.h"
 #include "col/f2/scope/route.h"
+#include "col/f2/store/scan.h"
 #include "col/f2/part/format.h"
 #include "core/f2/manifest/manifest.h"
 #include "table/f2/col_delta/col_delta.h"
@@ -21,7 +22,7 @@
 void
 sift_f2_pull_prune_begin(SiftF2PullPrune *pr, Relation index, const SiftF2PullSpec *spec)
 {
-	*pr = (SiftF2PullPrune) {.index = index,.npred = spec->npred,.pred = spec->pred,.nelem = spec->nelem_pred,.elem = spec->elem_pred,.possible = true,.router = spec->router};
+	*pr = (SiftF2PullPrune) {.index = index,.npred = spec->npred,.pred = spec->pred,.nzone_tests = spec->nzones,.zone_tests = spec->zones,.nelem = spec->nelem_pred,.elem = spec->elem_pred,.possible = true,.router = spec->router};
 	pr->psets = sift_f2_pred_sets_new(CurrentMemoryContext, pr->npred + pr->nelem);
 	if (pr->npred == 0)
 		return;
@@ -130,6 +131,8 @@ add_patch_exceptions(SiftF2PullPrune *pr, const SiftColDeltaPartMap *cd)
 
 	for (int k = 0; k < pr->npred + pr->nelem; k++)
 		pruned_leaf[(k < pr->npred ? pr->pred[k] : pr->elem[k - pr->npred]).col] = true;
+	if (pr->nzone_tests > 0)
+		sift_f2_prune_leaves(pr->zone_tests, pr->nzone_tests, pruned_leaf);
 	pr->patch = sift_cdi_exceptions(cd, NULL, 0, pruned_leaf, ncols, &pr->npatch);
 	pr->exc = sift_cdi_exceptions(cd, pr->exc, pr->nexc, pruned_leaf, ncols, &pr->nexc);
 }
@@ -158,12 +161,13 @@ sift_f2_pull_prune_open(SiftF2PullPrune *pr, Relation index, const SiftPart *par
 	uint32		kept = 0;
 
 	pr->part = part;
+	pr->zs = pr->nzone_tests > 0 ? sift_part_section(part, SEC_ZONES) : NULL;
 	pr->dir = dir;
 	pr->span = 0;
 	pr->next = 0;
 	pr->end = ng;
 	pr->zones = palloc0(Max(nleaf, 1) * sizeof(SiftZone *));
-	pr->exc = nleaf > 0 ? sift_part_read_section(index, part, SEC_VARIANT_EXC, &len) : NULL;
+	pr->exc = nleaf + pr->nzone_tests > 0 ? sift_part_read_section(index, part, SEC_VARIANT_EXC, &len) : NULL;
 	pr->nexc = pr->exc != NULL ? len / sizeof(SiftVariantExcSummary) : 0;
 	add_patch_exceptions(pr, cd);
 	for (int k = 0; k < nleaf; k++)
@@ -228,7 +232,10 @@ sift_f2_pull_prune_next(SiftF2PullPrune *pr, uint32 *g, SiftF2PullStats *st)
 		at = pr->next++;
 		if (pr->router != NULL && !sift_scope_router_wants(pr->router, pr->part->hdr.part_gen, at))
 			continue;
-		if (!zones_rule_out(pr, 0, pr->npred, at, pr->dir[at].nrows))
+		if (!zones_rule_out(pr, 0, pr->npred, at, pr->dir[at].nrows) &&
+			(pr->nzone_tests == 0 ||
+			 !sift_f2_prune_exclude_part(pr->index, pr->zone_tests, pr->nzone_tests, sift_col_rel(pr->index)->schema,
+										 pr->part, pr->zs, at, pr->dir[at].nrows, pr->exc, pr->nexc)))
 		{
 			*g = at;
 			return true;
@@ -236,6 +243,55 @@ sift_f2_pull_prune_next(SiftF2PullPrune *pr, uint32 *g, SiftF2PullStats *st)
 		st->granules_zone_skipped++;
 	}
 	return false;
+}
+
+/* Narrow rows by an OR-of-conjunctions zone test (such as SSP_RANGE_LIST) on loaded chunks; undecided leaves keep rows intact */
+static bool
+prune_rows_zone(const SiftF2PullPrune *pr, const SiftColPrune *z, const SiftLazyGranule *lg, const SiftGranuleView *v, uint32 g, uint64 *rows, uint32 nrows)
+{
+	const SiftColSchema *schema = sift_col_rel(pr->index)->schema;
+	const uint32 nw = (nrows + 63) / 64;
+	uint64		zmask[SIFT_CFILT_WORDS + 2];
+	uint64		kmask[SIFT_CFILT_WORDS + 2];
+	uint64		tmp[SIFT_CFILT_WORDS + 2];
+
+	if (z->npreds == 1 && z->preds[0].op == SIFT_COLOP_IN && z->preds[0].nvals == 0)
+	{
+		memset(rows, 0, SIFT_CFILT_WORDS * sizeof(uint64));
+		return false;
+	}
+	if (!z->any || z->nkids == 0 || z->npreds > 0 || z->sip != NULL || z->set != NULL || z->range_head > 0)
+		return true;
+	memset(zmask, 0, nw * sizeof(uint64));
+	for (int j = 0; j < z->nkids; j++)
+	{
+		const SiftColPrune *kid = &z->kids[j];
+
+		if (kid->nkids > 0 || kid->npreds == 0 || kid->sip != NULL || kid->set != NULL || kid->range_head > 0)
+			return true;
+		memcpy(kmask, rows, nw * sizeof(uint64));
+		for (int k = 0; k < kid->npreds; k++)
+		{
+			const SiftColPred *p = &kid->preds[k];
+			SiftCfiltPred cp;
+			SiftCfiltResult res;
+
+			if (p->col < 0 || p->col >= schema->ncols || !lg->loaded[p->col + 1] || has_exception(pr, g, p->col) ||
+				!sift_cfilt_compile(&cp, &schema->cols[p->col], p))
+				return true;
+			res = sift_granule_filter_compressed_live(v, &cp, kmask, tmp);
+			if (res == SIFT_CFILT_ALL_FALSE)
+			{
+				memset(kmask, 0, nw * sizeof(uint64));
+				break;
+			}
+			if (res == SIFT_CFILT_BITS && sift_aggk->mask_and_gran(kmask, kmask, tmp, (uint16) nrows) == 0)
+				break;
+		}
+		for (uint32 w = 0; w < nw; w++)
+			zmask[w] |= kmask[w];
+	}
+	return sift_aggk->mask_and_gran(rows, rows, zmask, (uint16) nrows) > 0;
 }
 
 void
@@ -266,6 +322,9 @@ sift_f2_pull_prune_rows(const SiftF2PullPrune *pr, const SiftLazyGranule *lg, co
 		if (res == SIFT_CFILT_BITS && sift_aggk->mask_and_gran(rows, rows, mask, (uint16) nrows) == 0)
 			return;
 	}
+	for (int z = 0; z < pr->nzone_tests; z++)
+		if (!prune_rows_zone(pr, &pr->zone_tests[z], lg, v, g, rows, nrows))
+			return;
 }
 
 bool
@@ -294,6 +353,8 @@ sift_f2_pull_elem_runs(const SiftArrayLayout *lay, const uint64 *rows, uint32 n,
 bool
 sift_f2_pull_prune_all(const SiftF2PullPrune *pr, uint32 g)
 {
+	if (pr->nzone_tests > 0)
+		return false;
 	for (int k = 0; k < pr->npred; k++)
 	{
 		const bool	exc = pr->pred[k].op == SIFT_COLOP_KEY_EXISTS ? names(pr->patch, pr->npatch, g, pr->pred[k].col) : has_exception(pr, g, pr->pred[k].col);

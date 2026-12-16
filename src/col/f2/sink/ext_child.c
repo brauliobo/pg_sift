@@ -183,3 +183,35 @@ sift_f2_pull_decode_children(SiftF2Pull *p, int g)
 		}
 	}
 }
+
+void
+sift_f2_pull_decode_groups(SiftF2Pull *p)
+{
+	int			nc = 0;
+
+	for (int g = 0; g < p->spec.ngroups; g++)
+		if (p->grp[g].has_layout && !p->spec.group[g].image && p->grp[g].n_elems > 0 && p->grp[g].nruns > 0)
+			for (int c = 0; c < p->spec.group[g].nchild; c++)
+				p->chunks[nc++] = p->spec.group[g].child[c].leaf + 1;
+	if (nc > 0)
+		sift_lazy_granule_load(p->index, &p->lg, p->chunks, nc);
+	for (int g = 0; g < p->spec.ngroups; g++)
+	{
+		PullGroup  *gr = &p->grp[g];
+		const SiftF2PullGroup *sg = &p->spec.group[g];
+
+		if (gr->has_layout && !sg->image && gr->n_elems > 0 && gr->nruns == 0 && sg->nchild > 0)
+		{
+			p->stats.child_streams_skipped++;
+			gr->lay = (SiftArrayLayout) {.n_parents = p->n,.offsets = palloc0((p->n + 1) * sizeof(uint32)),.n_elems = 0};
+			gr->n_elems = 0;
+			sift_f2_pull_empty_children(p, g);
+		}
+		else
+		{
+			p->stats.child_chunks += gr->n_elems > 0 ? sg->nchild : 0;
+			if (gr->has_layout && !sg->image)
+				sift_f2_pull_decode_children(p, g);
+		}
+	}
+}

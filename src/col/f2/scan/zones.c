@@ -147,10 +147,16 @@ tree_leaves(const SiftColPrune *z, bool *leaves)
 }
 
 void
+sift_f2_prune_leaves(const SiftColPrune *zones, int nzones, bool *leaves)
+{
+	for (int i = 0; i < nzones; i++)
+		tree_leaves(&zones[i], leaves);
+}
+
+void
 sift_f2_zones_leaves(const F2Scan *s, bool *leaves)
 {
-	for (int i = 0; i < s->nzones; i++)
-		tree_leaves(&s->zones[i], leaves);
+	sift_f2_prune_leaves(s->zones, s->nzones, leaves);
 }
 
 bool
@@ -165,15 +171,22 @@ sift_f2_zones_exclude(Relation rel, const F2Scan *s, const SiftColSchema *schema
 }
 
 bool
-sift_f2_zones_exclude_part(Relation rel, const F2Scan *s, const SiftColSchema *schema, const SiftPart *part, const SiftSecDirEntry *zs, uint32 g, uint32 nrows,
+sift_f2_prune_exclude_part(Relation rel, const SiftColPrune *zones, int nzones, const SiftColSchema *schema, const SiftPart *part, const SiftSecDirEntry *zs, uint32 g, uint32 nrows,
 						   const SiftVariantExcSummary *exc, int nexc)
 {
 	const ZoneSrc src = {.rel = rel,.part = part,.zs = zs};
 
-	for (int i = 0; i < s->nzones; i++)
-		if (!zone_admits(&src, schema, &s->zones[i], g, nrows, exc, nexc, NULL))
+	for (int i = 0; i < nzones; i++)
+		if (!zone_admits(&src, schema, &zones[i], g, nrows, exc, nexc, NULL))
 			return true;
 	return false;
+}
+
+bool
+sift_f2_zones_exclude_part(Relation rel, const F2Scan *s, const SiftColSchema *schema, const SiftPart *part, const SiftSecDirEntry *zs, uint32 g, uint32 nrows,
+						   const SiftVariantExcSummary *exc, int nexc)
+{
+	return sift_f2_prune_exclude_part(rel, s->zones, s->nzones, schema, part, zs, g, nrows, exc, nexc);
 }
 
 void

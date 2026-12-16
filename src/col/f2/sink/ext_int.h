@@ -146,6 +146,7 @@ sift_f2_pull_array_unheld(uint8 tag, bool absent_empty)
 }
 
 /* ext_child.c: the element columns of array group g of the granule, decoded into p->grp[g]; element column c read as the integers of its jsonb cast, its NULLs poison when they raise */
+extern void sift_f2_pull_decode_groups(SiftF2Pull *p);
 extern void sift_f2_pull_decode_children(SiftF2Pull *p, int g);
 extern void sift_f2_pull_empty_children(SiftF2Pull *p, int g);
 extern void sift_f2_pull_child_ints(SiftF2Pull *p, int g, int c);

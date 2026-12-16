@@ -55,7 +55,7 @@ fact_keys(const UnRun *u, int d, const SiftF2ExtBatch *b, bool allow_left, SiftS
 		if (mode != SAGG_J_LEFT_EQUI || !p->dim[d]->unique_keys || u->x->on[d] != NIL || p->dim[d]->lazy != NULL || p->dim[d]->nrows == 0)
 			return false;
 	}
-	else if (mode != SAGG_J_INNER_EQUI && mode != SAGG_J_SEMI_EQUI)
+	else if (!sift_star_emptied_by_dim(mode))
 		return false;
 	if (u->x->quals_first || p->found[d] != NULL || p->nparts[d] > 1 || xd->first_row || xd->probed || xd->nkeys == 0)
 		return false;
@@ -80,26 +80,28 @@ sift_f2_unnest_star_filter(UnRun *u, const SiftF2ExtBatch *b)
 	const int	nd = u->x->elem.semi ? p->ndims : u->x->td_after;
 
 	u->parent_match_mask = 0;
-	for (int d = 0; d < nd; d++)
-	{
-		SiftStarProbe pr = {.n = (uint16) b->n,.active = u->bs.mask};
-		uint16		nact;
-		bool		retain;
-		uint32	   *dst;
+	/* Apply period masks before hash-probing equi dimensions so selective period ranges drop non-matching rows first. */
+	for (int pass = 0; pass < 2; pass++)
+		for (int d = 0; d < nd; d++)
+		{
+			SiftStarProbe pr = {.n = (uint16) b->n,.active = u->bs.mask};
+			uint16		nact;
+			bool		retain;
+			uint32	   *dst;
 
-		if (!fact_keys(u, d, b, false, &pr))
-			continue;
-		nact = count_mask_bits(u->bs.mask, b->n);
-		if (nact == 0)
-			return false;
-		u->stats->dim_probes += nact;
-		retain = u->x->on[d] == NIL && (p->dim[d]->unique_keys || sift_star_filters(p->dim[d]->shape.mode));
-		dst = retain ? ensure_parent_match(u, d) : p->match;
-		sift_star_probe(p->dim[d], &pr, dst);
-		sift_star_apply(p->dim[d], dst, NULL, (uint16) b->n, u->bs.mask);
-		if (retain)
-			u->parent_match_mask |= UINT32_C(1) << d;
-	}
+			if (p->dim[d] == NULL || sift_star_period(p->dim[d]->shape.mode) != (pass == 0) || !fact_keys(u, d, b, false, &pr))
+				continue;
+			nact = count_mask_bits(u->bs.mask, b->n);
+			if (nact == 0)
+				return false;
+			u->stats->dim_probes += nact;
+			retain = u->x->on[d] == NIL && (p->dim[d]->unique_keys || sift_star_filters(p->dim[d]->shape.mode));
+			dst = retain ? ensure_parent_match(u, d) : p->match;
+			sift_star_probe(p->dim[d], &pr, dst);
+			sift_star_apply(p->dim[d], dst, NULL, (uint16) b->n, u->bs.mask);
+			if (retain)
+				u->parent_match_mask |= UINT32_C(1) << d;
+		}
 	for (int w = 0; w < (b->n + 63) / 64; w++)
 		any |= u->bs.mask[w];
 	return any != 0;

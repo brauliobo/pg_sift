@@ -430,15 +430,14 @@ sift_f2_unnest_batch(UnRun *u, const SiftF2ExtBatch *b)
 	memcpy(bs->mask, b->live, words * sizeof(uint64));
 	if (n & 63)
 		bs->mask[words - 1] &= (UINT64CONST(1) << (n & 63)) - 1;
-	if ((u->scope_col >= 0 && !sift_f2_unnest_scope_filter(u, b)) || !sift_f2_unnest_star_filter(u, b))
+	if (u->scope_col >= 0 && !sift_f2_unnest_scope_filter(u, b))
 		return;
-	if (!u->where_flags)
-	{
-		if (u->has_where)
-			restrict_where(u, b);
-		if (sift_f2_unnest_vet_rows(u, b) == 0)
-			return;
-	}
+	if (!u->where_flags && u->has_where)
+		restrict_where(u, b);
+	if (!sift_f2_unnest_star_filter(u, b))
+		return;
+	if (!u->where_flags && sift_f2_unnest_vet_rows(u, b) == 0)
+		return;
 	if (u->ntests > 0)
 	{
 		prep_test_cols(u, b);
@@ -937,6 +936,7 @@ sift_f2_unnest_open(UnRun *u, const SiftAggSpec *spec, SiftAggGroup *g, Relation
 	for (int i = 0; i < u->ncols; i++)
 		u->pcol[i] = i;
 	u->where_preds = !u->table && sift_f2_unnest_where_preds(u, &r, keys, nkeys, &u->ps);
+	sift_f2_unnest_star_zones(u, &r, &u->ps);
 	sift_f2_unnest_elem_preds(u, &r, star, &u->ps);
 }
 

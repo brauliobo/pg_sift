@@ -79,6 +79,8 @@ typedef struct SiftF2PullSpec
 	 */
 	int			npred;
 	const SiftColPred *pred;
+	int			nzones;
+	const SiftColPrune *zones;	/* multi-range / disjunctive zone tests (col/api/source.h), ANDed with pred */
 	int			nelem_pred;
 	const SiftColPred *elem_pred;
 	/* A sink offered each granule of a part the predicates leave, before a byte of it is read (f2_sink.h): when it answers the granule from what the part stores it returns true and the pull skips it */
@@ -139,6 +141,7 @@ typedef struct SiftF2PullStats
 	int64		granules_elem_elided;	/* the same, but a live row the layout cannot hold: its columns were read, and no element chunk */
 	int64		granules_read;
 	int64		child_chunks;			/* the chunks of element columns asked of the storage: none when the spec names the lengths and no element column, or the granule has no element */
+	int64		child_streams_skipped;	/* element streams skipped because row masks left no surviving elements */
 	int64		child_dict_granules;	/* element columns decoded as dictionary codes, and as strings in a granule whose chunk is no dictionary */
 	int64		child_str_granules;
 	int64		dirty_rows;

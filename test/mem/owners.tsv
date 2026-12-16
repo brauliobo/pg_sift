@@ -3470,8 +3470,7 @@ col/f2/agg/unnest/path.c	allocate	collect_bound
 col/f2/agg/unnest/path.c	loop*4	sift_f2_unnest_path_recheck
 col/f2/agg/unnest/rows.c	allocate*2	ensure_parent_match
 col/f2/agg/unnest/rows.c	loop	count_active count_mask_bits fact_keys sift_f2_unnest_drop_failed sift_f2_unnest_star_parent_left
-col/f2/agg/unnest/rows.c	loop*2	sift_f2_unnest_star_filter
-col/f2/agg/unnest/rows.c	loop*3	sift_f2_unnest_restrict_quals
+col/f2/agg/unnest/rows.c	loop*3	sift_f2_unnest_restrict_quals sift_f2_unnest_star_filter
 col/f2/agg/unnest/run.c	allocate	batch_keep sift_f2_unnest_materialize_dict
 col/f2/agg/unnest/run.c	allocate loop	setup_pipe
 col/f2/agg/unnest/run.c	allocate loop*5	sift_f2_unnest_batch
@@ -3527,7 +3526,7 @@ col/f2/agg/unnest/two_stream_spine.c	allocate*4 loop	sift_two_stream_outer_add_l
 col/f2/agg/unnest/two_stream_spine.c	allocate*6 loop*8	sift_two_stream_spine_build
 col/f2/agg/unnest/two_stream_spine.c	loop	spine_key_hash
 col/f2/agg/unnest/two_stream_spine.c	loop*3	sift_two_stream_spine_probe
-col/f2/agg/unnest/where.c	allocate	where_jtext_key
+col/f2/agg/unnest/where.c	allocate	sift_f2_unnest_star_zones where_jtext_key
 col/f2/agg/unnest/where.c	allocate*3 loop*2	parse_quals_ctx sift_f2_unnest_elem_preds
 col/f2/agg/unnest/where.c	loop	sift_f2_unnest_bin_mask sift_f2_unnest_in_dim_keys strip_relabel
 col/f2/agg/unnest/where.c	loop*2	sift_f2_unnest_nn_elem
@@ -3545,7 +3544,7 @@ col/f2/agg/zones.c	allocate loop	agg_ext_preds
 col/f2/agg/zones.c	allocate*2 loop	extract_json_leaf_pred range_test sift_f2_agg_dyn_preds
 col/f2/agg/zones.c	allocate*2 loop*2	net_ways sift_f2_agg_zone_tests
 col/f2/agg/zones.c	allocate*4 loop	extract_iin_pred
-col/f2/agg/zones.c	allocate*6 loop*2	star_zone_tests
+col/f2/agg/zones.c	allocate*6 loop*2	sift_f2_agg_star_zone_tests
 col/f2/agg/zones.c	loop	index_col str_has_upper_or_high strip_relabel_node
 col/f2/batch.c	allocate	chunk_alloc
 col/f2/batch.c	loop	sift_str_arena_free
@@ -4790,7 +4789,7 @@ col/f2/pull_prune.c	allocate loop	add_patch_exceptions elem_dicts sift_f2_pull_e
 col/f2/pull_prune.c	allocate loop*2	sift_f2_pull_prune_open
 col/f2/pull_prune.c	allocate*2 loop	sift_f2_pull_prune_begin
 col/f2/pull_prune.c	loop	names sift_f2_pull_prune_all sift_f2_pull_prune_elems sift_f2_pull_prune_next zones_rule_out
-col/f2/pull_prune.c	loop*2	sift_f2_pull_prune_rows
+col/f2/pull_prune.c	loop*3	prune_rows_zone sift_f2_pull_prune_rows
 col/f2/rdep.c	allocate*2	rdep_grow_recs
 col/f2/rdep.c	allocate*2 loop	rdep_buf_reserve
 col/f2/rdep.c	allocate*2 loop*2	sift_rdep_add_composite
@@ -4906,7 +4905,7 @@ col/f2/scan/stream.c	loop	sift_f2_stream_drain
 col/f2/scan/stride.c	loop	sift_f2_scan_stride_mask
 col/f2/scan/verdict.c	loop	sift_f2_heap_verdict sift_f2_row_verdict sift_f2_scan_few_rows sift_f2_scan_rows_to
 col/f2/scan/verdict.c	loop*2	nth_row sift_f2_scan_window
-col/f2/scan/zones.c	loop	sift_f2_zones_exclude sift_f2_zones_exclude_part sift_f2_zones_leaves table_range_admits
+col/f2/scan/zones.c	loop	sift_f2_prune_exclude_part sift_f2_prune_leaves sift_f2_zones_exclude table_range_admits
 col/f2/scan/zones.c	loop*2	tree_leaves zone_admits
 col/f2/scan/zones.c	loop*3	sift_f2_sparse_preload_zones
 col/f2/scope/added.c	allocate loop	slab_cells
@@ -5239,8 +5238,8 @@ col/f2/scope/twohop.c	allocate*2	probe_collect
 col/f2/scope/twohop.c	loop	probe_keys prober_cached prober_key read_predicate scan_pairs sift_f2s_read_members
 col/f2/scope/twohop.c	loop*2	sift_f2s_load_pairs
 col/f2/scope/unnamed.c	loop	unnamed_find unnamed_subxact_end unnamed_xact_end
-col/f2/sink/ext.c	allocate	granule_tags sift_f2_pull_no_layout zero_layout
-col/f2/sink/ext.c	allocate loop	begin_granule begin_layout begin_part begin_slab elem_rows finish_live
+col/f2/sink/ext.c	allocate	begin_granule granule_tags sift_f2_pull_no_layout zero_layout
+col/f2/sink/ext.c	allocate loop	begin_layout begin_part begin_slab elem_rows finish_live
 col/f2/sink/ext.c	allocate loop*2	poison_key_rows
 col/f2/sink/ext.c	allocate*19	pull_new
 col/f2/sink/ext.c	allocate*4 loop	begin_group
@@ -5248,12 +5247,12 @@ col/f2/sink/ext.c	allocate*5 loop*2	pull_vectors
 col/f2/sink/ext.c	callback loop	advance
 col/f2/sink/ext.c	callback loop*2	index_fill_slice
 col/f2/sink/ext.c	loop	decode_col empty_layout fill_elems fill_slab_col fill_slab_mask granule_nans head_chunks live_poison patch_col patch_mask pull_gen_skipped sift_f2_pull_reset_granule
-col/f2/sink/ext.c	loop*2	sift_f2_pull_next
+col/f2/sink/ext.c	loop*2	body_chunks sift_f2_pull_next
 col/f2/sink/ext.c	loop*3	close_cursors
-col/f2/sink/ext.c	loop*4	body_chunks
 col/f2/sink/ext_ahead.c	allocate loop*5	read_ahead
 col/f2/sink/ext_ahead.c	allocate*2 loop	granule_answered
 col/f2/sink/ext_ahead.c	loop	sift_f2_pull_next_granule
+col/f2/sink/ext_child.c	allocate loop*3	sift_f2_pull_decode_groups
 col/f2/sink/ext_child.c	allocate*2	empty_child
 col/f2/sink/ext_child.c	allocate*3 loop*2	decode_child_kinds
 col/f2/sink/ext_child.c	allocate*3 loop*3	decode_child_vec

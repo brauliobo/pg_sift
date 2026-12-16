@@ -350,7 +350,7 @@ sift_f2_pull_table_begin(SiftF2Pull *p)
 
 	SIFT_INVARIANT(p->spec.nmasks == 0, "the pull of a sift_table reads no mask");
 	t->o = (SiftStoreScanOpts) {.rel = p->index,.store = store,.snap = p->snap,.leaves = leaves,.nleaves = spec_leaves(&p->spec, leaves),.gran_sink = p->spec.gran_sink,
-	.gran_arg = p->spec.gran_arg,.gran_flush = p->spec.gran_flush,.nan_leaves = spec_nan_leaves(&p->spec, store->ncols),
+	.gran_arg = p->spec.gran_arg,.gran_flush = p->spec.gran_flush,.zones = p->spec.zones,.nzones = p->spec.nzones,.nan_leaves = spec_nan_leaves(&p->spec, store->ncols),
 	.skip_gens = p->spec.skip_gens,.nskip_gens = p->spec.nskip_gens,.plan = p->spec.plan};
 	t->scan = sift_f2_store_scan_open(&t->o);
 	p->tbl = t;

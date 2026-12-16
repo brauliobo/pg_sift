@@ -19,6 +19,8 @@ typedef struct SiftF2PullPrune
 	Relation	index;
 	int			npred;
 	const SiftColPred *pred;
+	int			nzone_tests;
+	const SiftColPrune *zone_tests;
 	int			nelem;
 	const SiftColPred *elem;
 	bool		possible;		/* false: the predicates contradict one another, no row passes them */
@@ -32,6 +34,7 @@ typedef struct SiftF2PullPrune
 
 	/* the part being read */
 	const SiftPart *part;
+	const SiftSecDirEntry *zs;
 	const SiftGranuleDesc *dir;
 	int			nspans;
 	int			span;

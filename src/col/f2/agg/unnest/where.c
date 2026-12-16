@@ -16,6 +16,7 @@
 #include "agg/unnest/jsonb.h"
 #include "agg/unnest/test.h"
 #include "col/am/preds.h"
+#include "col/f2/agg/scan_int.h"
 #include "col/f2/point_dir.h"
 #include "col/f2/agg/unnest/int.h"
 #include "core/limits.h"
@@ -232,6 +233,25 @@ bool
 sift_f2_unnest_where_preds(UnRun *u, const UnLeaves *r, ScanKey star, int nstar, SiftF2PullSpec *ps)
 {
 	return parse_quals_ctx(u->host, u->econtext, r, u->x->where, star, nstar, &ps->pred, &ps->npred);
+}
+
+void
+sift_f2_unnest_star_zones(UnRun *u, const UnLeaves *r, SiftF2PullSpec *ps)
+{
+	SiftColPrune *zones;
+	int			nzones = 0;
+
+	if (u->star == NULL)
+		return;
+	zones = palloc((SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS) * sizeof(SiftColPrune));
+	sift_f2_agg_star_zone_tests(u->star, r->schema, r->first, u->table, zones, &nzones);
+	if (nzones > 0)
+	{
+		ps->zones = zones;
+		ps->nzones = nzones;
+	}
+	else
+		pfree(zones);
 }
 
 /* value i of what the keys of column k of the table prove, as a constant of the leaf of the element */
