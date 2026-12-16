@@ -29,7 +29,7 @@ sift_agg_map_preagg_begin(UnRun *u)
 	uint64		dims;
 	uint32		common_mask = ~UINT32_C(0);
 
-	if ((u->pipe->sink != NULL && u->pipe->sink != sift_f2_unnest_scope_sink) || u->pipe->rows != NULL ||
+	if (u->where_empty || (u->pipe->sink != NULL && u->pipe->sink != sift_f2_unnest_scope_sink) || u->pipe->rows != NULL ||
 		!sift_agg_map_preagg_spec_ok(spec, eev, &dims) || (u->x->where != NIL && !u->where_preds))
 		return NULL;
 	for (int s = 0; s < spec->nsets; s++)

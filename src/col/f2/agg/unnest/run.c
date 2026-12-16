@@ -935,8 +935,15 @@ sift_f2_unnest_open(UnRun *u, const SiftAggSpec *spec, SiftAggGroup *g, Relation
 	u->ps = pull_spec(u);
 	for (int i = 0; i < u->ncols; i++)
 		u->pcol[i] = i;
-	u->where_preds = !u->table && sift_f2_unnest_where_preds(u, &r, keys, nkeys, &u->ps);
-	sift_f2_unnest_star_zones(u, &r, &u->ps);
+	if (!u->table)
+	{
+		const SiftUnnestQualsState qs = sift_f2_unnest_where_preds(u, &r, keys, nkeys, &u->ps);
+
+		u->where_preds = qs == SIFT_UNNEST_QUALS_EXACT;
+		u->where_empty = qs == SIFT_UNNEST_QUALS_EMPTY;
+	}
+	if (!u->where_empty)
+		sift_f2_unnest_star_zones(u, &r, &u->ps);
 	sift_f2_unnest_elem_preds(u, &r, star, &u->ps);
 }
 
@@ -957,7 +964,7 @@ sift_agg_unnest_run(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Rel
 	const SiftF2ExtBatch *b;
 
 	sift_f2_unnest_open(u, spec, g, heap, index, keys, nkeys, snap, stats, star);
-	if (star == NULL || !sift_agg_star_joins_none(star))
+	if (!u->where_empty && (star == NULL || !sift_agg_star_joins_none(star)))
 	{
 		u->ps.router = router;
 		sift_f2_unnest_xtest_open(u);

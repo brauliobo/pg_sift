@@ -77,3 +77,23 @@ sift_agg_exec_context(const SiftAggSpec *spec)
 {
 	return CreateExprContext(spec->exec->ps->state);
 }
+
+void
+sift_agg_exec_rebind_vqual(SiftAggSpec *spec, MemoryContext cx)
+{
+	SiftAggExec *x;
+	MemoryContext old;
+	List	   *uncast;
+
+	if (spec->exec == NULL)
+		return;
+	x = MemoryContextAlloc(cx, sizeof(SiftAggExec));
+	*x = *spec->exec;
+	old = MemoryContextSwitchTo(cx);
+	uncast = sift_agg_bq_uncast(spec->vqual);
+	x->qual = sift_agg_pgqual_prepare(cx, x->ps, spec->vqual, spec->vqual_ordered);
+	x->qual_uncast = sift_agg_pgqual_prepare(cx, x->ps, uncast, spec->vqual_ordered);
+	list_free(uncast);
+	MemoryContextSwitchTo(old);
+	spec->exec = x;
+}

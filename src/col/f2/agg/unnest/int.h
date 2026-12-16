@@ -154,6 +154,7 @@ typedef struct UnRun
 	bool		has_where;
 	bool		where_flags;	/* the WHERE reads the flag of a test: a row whose array the leaves cannot hold has none, and is the heap's */
 	bool		where_preds;	/* every qual of the table is a predicate of the pull: a granule whose zones say every row passes them needs none */
+	bool		where_empty;	/* proven impossible: no fact row can satisfy the quals of the table and star keys */
 	SiftVec   **wvecs;
 	int		   *wcol;			/* the column of each vector the WHERE clause reads */
 	SiftAggElemEval *eev;		/* the quals of the element of a lateral unnest */
@@ -269,14 +270,21 @@ extern void sift_f2_unnest_json_column(UnRun *u, int i, const SiftF2ExtBatch *b,
 /* PostgreSQL's error for the value of the key of a document of column i at row r of the batch that its leaf could not hold, when its cast raises (a row the quals of the statement keep) */
 extern void sift_f2_unnest_json_raise_col(UnRun *u, int i, uint32 r);
 extern void sift_f2_unnest_emit_test_heap_row(UnRun *u, uint64 tid, uint32 row);
+typedef enum SiftUnnestQualsState
+{
+	SIFT_UNNEST_QUALS_PARTIAL = 0,	/* some quals not covered or need recheck */
+	SIFT_UNNEST_QUALS_EXACT,		/* every qual is an exact predicate of the pull */
+	SIFT_UNNEST_QUALS_EMPTY			/* proven impossible: no fact row can satisfy the quals and star keys */
+} SiftUnnestQualsState;
+
 /*
  * the quals of the table on columns of an index, and the keys of the dimensions of a star join (star), as predicates of their leaves: the pull reads no granule whose zones they leave out (the
- * batches are filtered by the quals again) (where.c); true when every qual is one of them
+ * batches are filtered by the quals again) (where.c); distinguishes exact coverage, partial/unsupported quals, and proven-empty conjunctions
  */
-extern bool sift_f2_unnest_parse_quals(Relation host, const UnLeaves *r, const List *where, ScanKey star, int nstar, const SiftColPred **preds_out, int *npred_out);
+extern SiftUnnestQualsState sift_f2_unnest_parse_quals(Relation host, const UnLeaves *r, const List *where, ScanKey star, int nstar, const SiftColPred **preds_out, int *npred_out);
 /* Whether every value of an IN list of the dimension's key is among the keys of the exact push of the dimension (an empty list or push is not) */
 extern bool sift_f2_unnest_in_dim_keys(const SiftColPred *in, const SiftStarDim *dim);
-extern bool sift_f2_unnest_where_preds(UnRun *u, const UnLeaves *r, ScanKey star, int nstar, SiftF2PullSpec *ps);
+extern SiftUnnestQualsState sift_f2_unnest_where_preds(UnRun *u, const UnLeaves *r, ScanKey star, int nstar, SiftF2PullSpec *ps);
 /* multi-range / disjunctive star-join zone tests (SSP_RANGE_LIST, SSP_EXACT, empty) for raw F2 pull pruning (where.c) */
 extern void sift_f2_unnest_star_zones(UnRun *u, const UnLeaves *r, SiftF2PullSpec *ps);
 /* required element equalities and inner or semi join keys as predicates of the element leaves (where.c) */

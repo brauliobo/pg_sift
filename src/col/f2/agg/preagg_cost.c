@@ -227,6 +227,21 @@ bindable_quals(Relation index, Relation base, const SiftF2Store *store, const Si
 	int			npreds = 0;
 	Bitmapset  *param_atts = NULL;
 	const SiftAggSpec *match_spec = spec;
+	SiftAggSpec opt_spec;
+	List	   *opt_iq = NIL,
+			   *opt_vq = NIL;
+	int			opt_prune_n = 0;
+
+	if (!spec->is_table && !spec->derived_quals_implied &&
+		sift_agg_qual_plan_optional(spec, base, &opt_iq, &opt_vq, &opt_prune_n))
+	{
+		opt_spec = *spec;
+		opt_spec.indexqual = opt_iq;
+		opt_spec.vqual = opt_vq;
+		opt_spec.vqual_prune_n = opt_prune_n;
+		spec = &opt_spec;
+		match_spec = spec;
+	}
 
 	if (!spec->derived_quals_implied && (spec->indexqual != NIL || spec->jsonqual != NIL))
 	{

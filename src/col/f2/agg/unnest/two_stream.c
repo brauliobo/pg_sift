@@ -598,35 +598,38 @@ stream_scan(const StreamPlan *plan, TwoFold *fold, const TwoDirectInput *inputs,
 	if (st->star != NULL && src->index != NULL)
 		keys = sift_agg_star_scan_keys(st->star, src->index, keys, 0, src->ops->zone->in_keys_max, &nkeys);
 	sift_f2_unnest_open(u, spec, NULL, src->heap, src->index, keys, nkeys, st->css.ss.ps.state->es_snapshot, &st->stats, st->star);
-	stream_lookup_codes(u);
-	u->stream_rejected = &f.rejected;
-	u->pipe->sink = stream_batch;
-	u->pipe->sink_arg = &f;
-	u->ps.router = src->router;
-	sift_f2_unnest_xtest_open(u);
-	u->pull = sift_f2_pull_begin(u->host, u->snap, &u->ps);
-	/* Each ID belongs to one visible fact. Unfused arms and routed scans can revisit it. */
-	f.par = sift_two_stream_par_new(plan, f.codes, f.coded, stream_serial, finish_fact, stream_par_emit,
-									stream_par_emit_words, &f, &f.rejected, fold, inputs, spine, spine_keys,
-									complete && src->router == NULL);
-	PG_TRY();
+	if (!u->where_empty)
 	{
-		while (!f.rejected && (b = sift_f2_pull_next(u->pull)) != NULL)
+		stream_lookup_codes(u);
+		u->stream_rejected = &f.rejected;
+		u->pipe->sink = stream_batch;
+		u->pipe->sink_arg = &f;
+		u->ps.router = src->router;
+		sift_f2_unnest_xtest_open(u);
+		u->pull = sift_f2_pull_begin(u->host, u->snap, &u->ps);
+		/* Each ID belongs to one visible fact. Unfused arms and routed scans can revisit it. */
+		f.par = sift_two_stream_par_new(plan, f.codes, f.coded, stream_serial, finish_fact, stream_par_emit,
+										stream_par_emit_words, &f, &f.rejected, fold, inputs, spine, spine_keys,
+										complete && src->router == NULL);
+		PG_TRY();
 		{
-			CHECK_FOR_INTERRUPTS();
-			sift_f2_unnest_batch(u, b);
+			while (!f.rejected && (b = sift_f2_pull_next(u->pull)) != NULL)
+			{
+				CHECK_FOR_INTERRUPTS();
+				sift_f2_unnest_batch(u, b);
+			}
+			sift_two_stream_par_flush(f.par, true);
+			if (f.have_fact && !f.rejected)
+				finish_fact(&f);
 		}
-		sift_two_stream_par_flush(f.par, true);
-		if (f.have_fact && !f.rejected)
-			finish_fact(&f);
+		PG_FINALLY();
+		{
+			sift_two_stream_par_close(f.par);
+		}
+		PG_END_TRY();
+		sift_two_fold_set_stream_parallel_batches(fold, sift_two_stream_par_batches(f.par));
+		sift_f2_unnest_pull_end(u);
 	}
-	PG_FINALLY();
-	{
-		sift_two_stream_par_close(f.par);
-	}
-	PG_END_TRY();
-	sift_two_fold_set_stream_parallel_batches(fold, sift_two_stream_par_batches(f.par));
-	sift_f2_unnest_pull_end(u);
 	sift_f2_unnest_close(u);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(scan_cx);

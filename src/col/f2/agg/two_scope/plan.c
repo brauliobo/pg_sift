@@ -391,7 +391,7 @@ bind_quals_and_dims(TwoScopePlan *tp, Relation heap, ScanKey keys, int nkeys)
 
 	tp->base_spans[0] = (DaySpan) {PG_INT64_MIN, PG_INT64_MAX};
 	tp->n_base_spans = 1;
-	if (!sift_f2_unnest_parse_quals(tp->index, &r, list_fact_quals(tp, heap), keys, nkeys, &tp->preds, &tp->npred))
+	if (sift_f2_unnest_parse_quals(tp->index, &r, list_fact_quals(tp, heap), keys, nkeys, &tp->preds, &tp->npred) != SIFT_UNNEST_QUALS_EXACT)
 		return false;
 	for (int i = 0; i < tp->npred; i++)
 	{

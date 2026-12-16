@@ -34,6 +34,20 @@ extern void sift_agg_json_append_scankeys(List *jsonqual, Oid reloid, bool is_ta
 #define JQ_LENGTH	3
 
 struct SiftAggRel;
+struct SiftAggSpec;
+
+/*
+ * Specialize bound optional-parameter OR clauses (e.g. ($1 IS NULL OR col = ANY($1))) in the leading non-raising prefix of spec->vqual (before vqual_prune_n):
+ * drops clauses whose constant null-test guard is true, and promotes clauses whose guard is false into indexqual / ext->where when indexable. Returns true if spec->vqual changed.
+ */
+extern bool sift_agg_qual_specialize_optional(struct SiftAggSpec *spec, Relation index, bool allow_ext_where);
+
+/*
+ * Plan-time counterpart of sift_agg_qual_specialize_optional: projects unbound optional-parameter OR clauses
+ * (e.g. ($1 IS NULL OR col = ANY($1))) from spec->vqual (before vqual_prune_n) into *indexqual_out and *vqual_out
+ * so derived preagg costing can see the resulting index quals for generic plans.
+ */
+extern bool sift_agg_qual_plan_optional(const struct SiftAggSpec *spec, Relation index, List **indexqual_out, List **vqual_out, int *prune_n_out);
 
 /* jsonb_array_length of a declared list compared with an int4 constant, as an element of jsonqual (agg/qual/jsonb_len.c); NIL: the clause is no such comparison */
 extern List *sift_agg_json_length_qual(const struct SiftAggRel *rel, const Expr *clause);

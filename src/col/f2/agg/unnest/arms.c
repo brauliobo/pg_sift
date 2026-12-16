@@ -464,23 +464,28 @@ sift_agg_unnest_run_arms(SiftAggFuseCohort *cohort, const SiftAggScanArm *arms, 
 		if (arms[i].star != NULL && index != NULL)
 			keys = sift_agg_star_scan_keys(arms[i].star, index, NULL, 0, SIFT_POINT_MAX_VALUES, &nkeys);
 		sift_f2_unnest_open(&u[i], arms[i].spec, arms[i].group, heap, index, keys, nkeys, snap, arms[i].stats, arms[i].star);
+		if (u[i].where_empty)
+		{
+			alone[i] = true;
+			continue;
+		}
 		sift_f2_unnest_xtest_open(&u[i]);
 		maps[i] = sift_agg_map_preagg_begin(&u[i]);
-		if (i == 0 && u[0].ps.npred > 0)
+		if (first_shared < 0 && u[i].ps.npred > 0)
 		{
-			sh.ps.npred = u[0].ps.npred;
+			sh.ps.npred = u[i].ps.npred;
 			sh.preds = palloc_array(SiftColPred, sh.ps.npred);
-			memcpy(sh.preds, u[0].ps.pred, sh.ps.npred * sizeof(SiftColPred));
+			memcpy(sh.preds, u[i].ps.pred, sh.ps.npred * sizeof(SiftColPred));
 			sh.ps.pred = sh.preds;
 		}
 		alone[i] = !union_arm(&sh, &u[i], &m[i], sch);
+		if (!alone[i] && first_shared < 0)
+			first_shared = i;
 	}
 	for (int i = 0; i < n; i++)
 	{
 		if (alone[i])
 			continue;
-		if (first_shared < 0)
-			first_shared = i;
 		if (maps[i] != NULL)
 		{
 			const struct SiftPlanSnapshot *plan = sift_agg_map_preagg_cover(maps[i], snap, &skip_gens[i], &nskip_gens[i]);
@@ -520,29 +525,32 @@ sift_agg_unnest_run_arms(SiftAggFuseCohort *cohort, const SiftAggScanArm *arms, 
 			sh.ps.nskip_gens = ncommon;
 		}
 	}
-	if (any_map)
-	{
-		ctx.shared_preds = sh.ps.npred > 0;
-		sh.ps.gran_sink = arms_try_granule;
-		sh.ps.gran_arg = &ctx;
-	}
-	sh.ps.router = sift_agg_scope_router(arms[0].spec);
-	pull = sift_f2_pull_begin(index, snap, &sh.ps);
-	for (int i = 0; i < n; i++)
-		u[i].pull = pull;
-	while ((b = sift_f2_pull_next(pull)) != NULL)
-	{
-		CHECK_FOR_INTERRUPTS();
-		for (int i = 0; i < n; i++)
-			if (!alone[i] && (!any_map || b->part == NULL || !arm_gran_served(&ctx, i, b->part->part_gen, b->granule)))
-				sift_f2_unnest_batch(&u[i], arm_batch(&u[i], &m[i], b, &view));
-	}
 	if (first_shared >= 0)
+	{
+		if (any_map)
+		{
+			ctx.shared_preds = sh.ps.npred > 0;
+			sh.ps.gran_sink = arms_try_granule;
+			sh.ps.gran_arg = &ctx;
+		}
+		sh.ps.router = sift_agg_scope_router(arms[first_shared].spec);
+		pull = sift_f2_pull_begin(index, snap, &sh.ps);
+		for (int i = 0; i < n; i++)
+			if (!alone[i])
+				u[i].pull = pull;
+		while ((b = sift_f2_pull_next(pull)) != NULL)
+		{
+			CHECK_FOR_INTERRUPTS();
+			for (int i = 0; i < n; i++)
+				if (!alone[i] && (!any_map || b->part == NULL || !arm_gran_served(&ctx, i, b->part->part_gen, b->granule)))
+					sift_f2_unnest_batch(&u[i], arm_batch(&u[i], &m[i], b, &view));
+		}
 		sift_f2_unnest_count_grans(&u[first_shared], &(SiftF2PullStats) {0});
-	sift_f2_pull_end(pull);
+		sift_f2_pull_end(pull);
+	}
 	for (int i = 0; i < n; i++)
 	{
-		if (alone[i])
+		if (alone[i] && !u[i].where_empty)
 			run_own_pull(&u[i], maps[i], snap);
 		if (maps[i] != NULL)
 			sift_agg_map_preagg_end(maps[i]);

@@ -86,9 +86,13 @@ open_table(SiftAggScanSrc *src, Oid tableoid)
 static void
 begin_source(SiftAggState *st, CustomScanState *node, EState *estate, SiftAggScanSrc *src)
 {
+	SiftAggSpec *spec = unconstify(SiftAggSpec *, src->spec);
+
+	if (sift_agg_qual_specialize_optional(spec, src->index, src->spec == st->spec))
+		sift_agg_exec_rebind_vqual(spec, estate->es_query_cxt);
 	if (src->index != NULL)
 	{
-		sift_agg_qual_scankeys(&node->ss.ps, st->spec->jsonqual, src->index, st->spec->indexqual, 0, &src->keys, &src->nkeys, &src->rtkeys, &src->nrt);
+		sift_agg_qual_scankeys(&node->ss.ps, spec->jsonqual, src->index, spec->indexqual, 0, &src->keys, &src->nkeys, &src->rtkeys, &src->nrt);
 		src->router = sift_agg_scope_router(src->spec);
 	}
 	else if (src->ops->zone != NULL)

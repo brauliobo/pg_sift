@@ -177,7 +177,7 @@ where_jtext_key(const UnLeaves *r, ExprContext *econtext, const Node *q, SiftCol
 	return true;
 }
 
-static bool
+static SiftUnnestQualsState
 parse_quals_ctx(Relation host, ExprContext *econtext, const UnLeaves *r, const List *where, ScanKey star, int nstar,
 				const SiftColPred **preds_out, int *npred_out)
 {
@@ -200,16 +200,22 @@ parse_quals_ctx(Relation host, ExprContext *econtext, const UnLeaves *r, const L
 			nj++;
 	}
 	if (n > 0 && !sift_col_key_preds(keys, n, &ck, preds))
-		return false;
+	{
+		*npred_out = 0;
+		*preds_out = NULL;
+		return SIFT_UNNEST_QUALS_EMPTY;
+	}
 	kept = n > 0 ? sift_col_preds_keep(preds, n) : 0;
 	for (int i = 0; i < nj; i++)
 		preds[kept + i] = jpreds[i];
 	*npred_out = kept + nj;
 	*preds_out = preds;
-	return (n == 0 && nj == 0) ? (where == NIL) : (!ck.recheck && *npred_out == nstar + list_length(where));
+	if ((n == 0 && nj == 0) ? (where == NIL) : (!ck.recheck && *npred_out == nstar + list_length(where)))
+		return SIFT_UNNEST_QUALS_EXACT;
+	return SIFT_UNNEST_QUALS_PARTIAL;
 }
 
-bool
+SiftUnnestQualsState
 sift_f2_unnest_parse_quals(Relation host, const UnLeaves *r, const List *where, ScanKey star, int nstar,
 						   const SiftColPred **preds_out, int *npred_out)
 {
@@ -229,7 +235,7 @@ sift_f2_unnest_in_dim_keys(const SiftColPred *in, const SiftStarDim *dim)
 	return true;
 }
 
-bool
+SiftUnnestQualsState
 sift_f2_unnest_where_preds(UnRun *u, const UnLeaves *r, ScanKey star, int nstar, SiftF2PullSpec *ps)
 {
 	return parse_quals_ctx(u->host, u->econtext, r, u->x->where, star, nstar, &ps->pred, &ps->npred);

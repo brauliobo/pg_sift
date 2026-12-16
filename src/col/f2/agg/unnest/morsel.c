@@ -74,8 +74,12 @@ unnest_scan(UnPar *p, const struct SiftScopeRouter *router)
 static void
 par_plan_stream(struct SiftAggScan *scan, const struct SiftScopeRouter *router, Size bytes, SiftPlanEmit emit, void *arg)
 {
+	UnPar	   *p = (UnPar *) scan;
+
 	sift_phase_visit(sift_resource_id(col_unnest_schedule, par_plan_stream_visits, count));
-	IndexScanDesc is = unnest_scan((UnPar *) scan, router);
+	if (p->u.where_empty)
+		return;
+	IndexScanDesc is = unnest_scan(p, router);
 
 	sift_f2_par_plan_stream(is, bytes, emit, arg);
 	index_endscan(is);
@@ -84,10 +88,13 @@ par_plan_stream(struct SiftAggScan *scan, const struct SiftScopeRouter *router, 
 static void
 par_morsel_stream(struct SiftAggScan *scan, bool (*lookup) (void *, uint64), void *arg)
 {
-	sift_phase_visit(sift_resource_id(col_unnest_schedule, par_morsel_stream_visits, count));
-	UnPar *p = (UnPar *) scan;
-	MemoryContext old = MemoryContextSwitchTo(p->cx);
+	UnPar	   *p = (UnPar *) scan;
+	MemoryContext old;
 
+	sift_phase_visit(sift_resource_id(col_unnest_schedule, par_morsel_stream_visits, count));
+	if (p->u.where_empty)
+		return;
+	old = MemoryContextSwitchTo(p->cx);
 	p->u.pull = sift_f2_pull_begin_units(p->index, p->u.snap, &p->u.ps, sift_pdel_lookup(lookup, arg));
 	MemoryContextSwitchTo(old);
 }
@@ -95,8 +102,15 @@ par_morsel_stream(struct SiftAggScan *scan, bool (*lookup) (void *, uint64), voi
 static void
 par_plan(struct SiftAggScan *scan, const struct SiftScopeRouter *router, SiftParPlan *out)
 {
-	IndexScanDesc is = unnest_scan((UnPar *) scan, router);
+	UnPar	   *p = (UnPar *) scan;
+	IndexScanDesc is;
 
+	if (p->u.where_empty)
+	{
+		*out = (SiftParPlan) {.ref_bytes = sizeof(SiftParPartRef),.refs = palloc(sizeof(SiftParPartRef))};
+		return;
+	}
+	is = unnest_scan(p, router);
 	sift_f2_par_plan_build(is, out);
 	index_endscan(is);
 }
@@ -105,8 +119,11 @@ static void
 par_morsel_begin(struct SiftAggScan *scan, const uint64 *staged_dead, uint32 nstaged)
 {
 	UnPar	   *p = (UnPar *) scan;
-	MemoryContext old = MemoryContextSwitchTo(p->cx);
+	MemoryContext old;
 
+	if (p->u.where_empty)
+		return;
+	old = MemoryContextSwitchTo(p->cx);
 	p->u.pull = sift_f2_pull_begin_units(p->index, p->u.snap, &p->u.ps, sift_f2_staged_index(staged_dead, nstaged));
 	MemoryContextSwitchTo(old);
 }
@@ -115,8 +132,12 @@ static void
 par_morsel(struct SiftAggScan *scan, SiftAggGroup *into, const SiftParPartHdr *hdr, uint32 first, uint32 n)
 {
 	UnPar	   *p = (UnPar *) scan;
-	const SiftF2PullStats since = *sift_f2_pull_stats(p->u.pull);
+	SiftF2PullStats since;
 	const SiftF2ExtBatch *b;
+
+	if (p->u.where_empty)
+		return;
+	since = *sift_f2_pull_stats(p->u.pull);
 
 	p->u.pipe->group = into;
 	sift_f2_pull_unit(p->u.pull, (const SiftParPartRef *) hdr, first, n);
