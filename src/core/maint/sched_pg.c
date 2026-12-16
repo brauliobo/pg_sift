@@ -751,6 +751,8 @@ paced_step(const SiftMaintClaim *claim, void *arg)
 		sift_f2_pace_pay();
 	if (sift_maint_step_lock_yielded() && (r == SIFT_MSTEP_MORE || r == SIFT_MSTEP_DEFERRED))
 		r = SIFT_MSTEP_BUSY;
+	if (r == SIFT_MSTEP_FAILED && sift_maint_skip_is_transient(step_skip))
+		r = step_skip == SIFT_SKIP_LOCK_BUSY ? SIFT_MSTEP_BUSY : SIFT_MSTEP_DEFERRED;
 	step_progress(step_phase);
 	if (claim->kind != SIFT_MK_DERIVED_REFRESH && (r == SIFT_MSTEP_DONE || r == SIFT_MSTEP_MORE))
 		sift_maint_rel_obs_note_run(claim->db, claim->rel, step_written,
@@ -817,14 +819,7 @@ run_guarded(SiftMaintShmem *m, Oid db, bool *yielded)
 		err = CopyErrorData();
 		recover_from_error(cx);
 		sift_f2_pace_reset();
-		if (was_stepping)
-		{
-			const char *detail = err->detail && err->detail[0] ? err->detail : err->message;
-			sift_maint_note_skip(m, &step_claim, MyProcPid, SIFT_SKIP_ERROR, (uint32) err->sqlerrcode);
-			sift_maint_note_job_err(m, step_claim.db, step_claim.rel, step_claim.kind, (uint32) err->sqlerrcode, detail);
-		}
-		sift_maint_release_pid(m, &sift_maint_server_host, MyProcPid, true);
-		if (was_stepping && ERRCODE_TO_CATEGORY(err->sqlerrcode) != ERRCODE_OPERATOR_INTERVENTION && !sift_damage_caught(err))
+		if (sift_maint_handle_step_error(m, &sift_maint_server_host, &step_claim, MyProcPid, was_stepping, err))
 			note_step_failed(cx, err);
 		FreeErrorData(err);
 	}

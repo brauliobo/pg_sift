@@ -134,6 +134,25 @@ sift_try_open_listed(Oid relid, LOCKMODE lock, bool *busy)
 	return rel;
 }
 
+Relation
+sift_try_index_open_nowait(Oid relid, LOCKMODE lock, bool *busy)
+{
+	Relation	rel;
+
+	if (!ConditionalLockRelationOid(relid, lock))
+	{
+		if (busy != NULL)
+			*busy = true;
+		return NULL;
+	}
+	if (busy != NULL)
+		*busy = false;
+	rel = try_index_open(relid, NoLock);
+	if (rel == NULL)
+		UnlockRelationOid(relid, lock);
+	return rel;
+}
+
 void
 sift_require_writable(const char *fn)
 {

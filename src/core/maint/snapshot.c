@@ -264,7 +264,11 @@ sift_maint_skip_name(SiftMaintSkip why)
 		[SIFT_SKIP_NONE] = "none", [SIFT_SKIP_LOCK_BUSY] = "lock_busy", [SIFT_SKIP_PACER_OLTP] = "pacer_oltp", [SIFT_SKIP_UNSETTLED_DV] = "unsettled_dv",
 		[SIFT_SKIP_ERROR] = "error", [SIFT_SKIP_DB_CONNECT_BACKOFF] = "db_connect_backoff", [SIFT_SKIP_QUARANTINED] = "quarantined",
 		[SIFT_SKIP_PREPARED_XACT] = "prepared_xact", [SIFT_SKIP_STANDBY_STREAM] = "standby_stream", [SIFT_SKIP_STANDBY_LAG] = "standby_lag",
-		[SIFT_SKIP_STORAGE_BACKPRESSURE] = "storage_backpressure"
+		[SIFT_SKIP_STORAGE_BACKPRESSURE] = "storage_backpressure",
+		[SIFT_SKIP_INSUFFICIENT_RELOC_SPACE] = "insufficient_reloc_space",
+		[SIFT_SKIP_SNAPSHOT_HELD] = "snapshot_held",
+		[SIFT_SKIP_DEP_QUARANTINED] = "dep_quarantined",
+		[SIFT_SKIP_UNSUPPORTED_CAP] = "unsupported_cap"
 	};
 
 	return (unsigned) why < SIFT_SKIP_N ? names[why] : "unknown";

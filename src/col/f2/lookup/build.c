@@ -137,7 +137,7 @@ sift_derived_list_prepare_on(const SiftListLookupSource *source, bool defer_busy
 	if (view.status != SIFT_LOOKUP_OK)
 	{
 		sift_derived_list_view_end(&view);
-		if (!defer_busy || view.status != SIFT_LOOKUP_BUSY)
+		if (!defer_busy || (view.status != SIFT_LOOKUP_BUSY && view.status != SIFT_LOOKUP_SNAPSHOT))
 			lookup_unavailable(source, view.status);
 	}
 	return view;

@@ -7,6 +7,7 @@
 #include "utils/lsyscache.h"
 #include "core/depend.h"
 #include "core/catalog.h"
+#include "core/inspect.h"
 #include "core/maint/sched.h"
 #include "col/f2/lookup/build.h"
 #include "miscadmin.h"
@@ -353,7 +354,7 @@ sift_preagg_request_lookup(Relation journal)
 		if (edge.deptype != DEPENDENCY_NORMAL || edge.subid || edge.rel_subid ||
 			sift_derived_kind(sift_relid_relam(edge.rel)) != SIFT_AM_PREAGG)
 			continue;
-		Relation index = try_relation_open(edge.rel, AccessShareLock);
+		Relation index = sift_try_index_open_nowait(edge.rel, AccessShareLock, NULL);
 
 		if (index == NULL)
 			continue;

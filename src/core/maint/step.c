@@ -305,6 +305,82 @@ sift_maint_step(const SiftMaintClaim *claim, void *arg pg_attribute_unused())
 }
 
 /*
+ * Classify an ERROR caught from a maintenance step: transient operational outcomes
+ * (lock contention, snapshot hold, dependency quarantine, unsupported capability,
+ * insufficient relocation space, operator intervention) defer cleanly without
+ * incrementing failures or escalating backoff.
+ */
+bool
+sift_maint_classify_error(const ErrorData *err, SiftMaintSkip *skip_out, SiftMaintStep *step_out)
+{
+	SiftMaintSkip skip = SIFT_SKIP_ERROR;
+	SiftMaintStep step = SIFT_MSTEP_FAILED;
+
+	if (err == NULL)
+		return false;
+	if (err->sqlerrcode == ERRCODE_LOCK_NOT_AVAILABLE ||
+		err->sqlerrcode == ERRCODE_T_R_DEADLOCK_DETECTED ||
+		ERRCODE_TO_CATEGORY(err->sqlerrcode) == ERRCODE_OPERATOR_INTERVENTION)
+	{
+		skip = SIFT_SKIP_LOCK_BUSY;
+		step = SIFT_MSTEP_BUSY;
+	}
+#ifdef ERRCODE_SNAPSHOT_TOO_OLD
+	else if (err->sqlerrcode == ERRCODE_SNAPSHOT_TOO_OLD)
+	{
+		skip = SIFT_SKIP_SNAPSHOT_HELD;
+		step = SIFT_MSTEP_DEFERRED;
+	}
+#endif
+	else if (err->sqlerrcode == ERRCODE_FEATURE_NOT_SUPPORTED)
+	{
+		skip = SIFT_SKIP_UNSUPPORTED_CAP;
+		step = SIFT_MSTEP_DEFERRED;
+	}
+	else if (err->sqlerrcode == ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE &&
+			 err->message != NULL && strstr(err->message, "quarantined") != NULL)
+	{
+		skip = SIFT_SKIP_DEP_QUARANTINED;
+		step = SIFT_MSTEP_DEFERRED;
+	}
+	else if (err->sqlerrcode == ERRCODE_INSUFFICIENT_RESOURCES &&
+			 err->message != NULL && strstr(err->message, "relocation") != NULL)
+	{
+		skip = SIFT_SKIP_INSUFFICIENT_RELOC_SPACE;
+		step = SIFT_MSTEP_DEFERRED;
+	}
+	if (skip_out != NULL)
+		*skip_out = skip;
+	if (step_out != NULL)
+		*step_out = step;
+	return step != SIFT_MSTEP_FAILED;
+}
+
+bool
+sift_maint_handle_step_error(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMaintClaim *claim,
+							 int pid, bool was_stepping, const ErrorData *err)
+{
+	SiftMaintSkip skip;
+	SiftMaintStep step;
+
+	if (was_stepping && sift_maint_classify_error(err, &skip, &step))
+	{
+		sift_maint_note_skip(m, claim, pid, skip, 0);
+		(void) sift_maint_complete(m, host, claim, step);
+		return false;
+	}
+	if (was_stepping)
+	{
+		const char *detail = err->detail && err->detail[0] ? err->detail : err->message;
+
+		sift_maint_note_skip(m, claim, pid, SIFT_SKIP_ERROR, (uint32) err->sqlerrcode);
+		sift_maint_note_job_err(m, claim->db, claim->rel, claim->kind, (uint32) err->sqlerrcode, detail);
+	}
+	sift_maint_release_pid(m, host, pid, true);
+	return was_stepping && !sift_damage_caught(err);
+}
+
+/*
  * A step that failed with err (its transaction aborted): the failure is noted where sift.status and sift.worker_state find it, in a transaction of its own, unless the locks of the claim are
  * not free (the slot keeps the error) or the relation is gone
  */
@@ -313,7 +389,8 @@ sift_maint_step_failed(const SiftMaintClaim *claim, const ErrorData *err)
 {
 	Relation	rel;
 
-	if (claim->kind == SIFT_MK_QUARANTINE_MARK || claim->kind == SIFT_MK_BM25_MERGE)
+	if (claim->kind == SIFT_MK_QUARANTINE_MARK || claim->kind == SIFT_MK_BM25_MERGE ||
+		sift_maint_classify_error(err, NULL, NULL))
 		return;
 	StartTransactionCommand();
 	if (lock_claim_relations(claim))

@@ -136,6 +136,7 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		*view = sift_derived_list_prepare_on(&((const SiftPreaggIndexSpec *) spec)->lookup, info == NULL);
 		if (view->status == SIFT_LOOKUP_BUSY)
 			return SIFT_MSTEP_BUSY;
+		if (view->status == SIFT_LOOKUP_SNAPSHOT) { sift_maint_skip(SIFT_SKIP_SNAPSHOT_HELD); return SIFT_MSTEP_DEFERRED; }
 		view->cx = build->guard.cx;
 		build->lookup_view = view;
 	}
@@ -531,8 +532,7 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 	sift_phase_visit(sift_resource_id(col_derived_refresh, derived_refresh_visits, count));
 	if (populate && sift_vacuum_snapshot_blocked())
 	{
-		if (step != NULL)
-			*step = SIFT_MSTEP_MORE;
+		if (step != NULL) { sift_maint_skip(SIFT_SKIP_SNAPSHOT_HELD); *step = SIFT_MSTEP_DEFERRED; }
 		return false;
 	}
 	SiftColMetaPageData meta = sift_col_meta_read(index);
@@ -677,10 +677,10 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 						sift_maint_stage(SIFT_PHASE_SCOPE_REFRESH, 1, 1);
 				}
 			}
-			if (parts == SIFT_MSTEP_BUSY || scope != SIFT_MSTEP_DONE)
+			if (parts == SIFT_MSTEP_BUSY || parts == SIFT_MSTEP_DEFERRED || scope != SIFT_MSTEP_DONE)
 			{
 				Assert(step != NULL);
-				*step = parts == SIFT_MSTEP_BUSY ? parts : scope;
+				*step = (parts == SIFT_MSTEP_BUSY || parts == SIFT_MSTEP_DEFERRED) ? parts : scope;
 				sift_uncommitted_guard_abort_quiet(&build->guard);
 			}
 			else
@@ -787,7 +787,7 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 	sift_f2s_lineage_consumer_end(lineage_consumer);
 	sift_horizon_read_unguard(base->rel, guarded);
 	if (changed && base->rel != NULL && ops->kind == SIFT_AM_SCOPE) sift_f2s_bridge_prune(base->rel);
-	if (info == NULL && step != NULL && *step != SIFT_MSTEP_BUSY)
+	if (info == NULL && step != NULL && *step != SIFT_MSTEP_BUSY && *step != SIFT_MSTEP_DEFERRED)
 		sift_maint_rel_obs_note_run(MyDatabaseId, RelationGetRelid(index), build->written_bytes,
 			(uint64) Max(0, (GetCurrentTimestamp() - refresh_start) / 1000), build->reused_batches, build->rebuilt_batches,
 			!sift_maint_step_active() ? SIFT_DTRIG_MANUAL : build->trigger != SIFT_DTRIG_NONE ? build->trigger : SIFT_DTRIG_BASE_L0);
@@ -958,7 +958,8 @@ derived_step(Oid indexoid, MaintainResult *res)
 	base = sift_derived_bind(heap, index);
 	if (base.rel != NULL)
 		sift_maint_step_watch_rel(RelationGetRelid(base.rel));
-	if (!sift_index_quarantined(index))
+	if (base.rel == NULL && sift_derived_base_quarantined(heap, index)) { sift_maint_skip(SIFT_SKIP_DEP_QUARANTINED); step = SIFT_MSTEP_DEFERRED; }
+	else if (!sift_index_quarantined(index))
 	{
 		const bool began = sift_progress_begin(index, SIFT_JOB_ROLLUP);
 
@@ -967,13 +968,10 @@ derived_step(Oid indexoid, MaintainResult *res)
 		sift_progress_end(began);
 		const bool spent = sift_maint_step_spent(sift_f2_step_budget());
 
-		if (changed && base.rel != NULL && index->rd_rel->relam == sift_catalog()->scope_am)
-			sift_f2s_bridge_prune(base.rel);
-		if (changed && !spent && sift_fsm_tail_shrink(index, false).standby_skipped)
-			sift_fsm_reclaim_maintenance(index);
-		if (changed && res == NULL && step == SIFT_MSTEP_DONE && derived_reclaim_due(index))
-			step = SIFT_MSTEP_MORE;
-		if (changed || (step != SIFT_MSTEP_BUSY && !(step == SIFT_MSTEP_MORE && spent) && sift_col_meta_read(index).failures_consec > 0))
+		if (changed && base.rel != NULL && index->rd_rel->relam == sift_catalog()->scope_am) sift_f2s_bridge_prune(base.rel);
+		if (changed && !spent && sift_fsm_tail_shrink(index, false).standby_skipped) sift_fsm_reclaim_maintenance(index);
+		if (changed && res == NULL && step == SIFT_MSTEP_DONE && derived_reclaim_due(index)) step = SIFT_MSTEP_MORE;
+		if (changed || (step != SIFT_MSTEP_BUSY && step != SIFT_MSTEP_DEFERRED && !(step == SIFT_MSTEP_MORE && spent) && sift_col_meta_read(index).failures_consec > 0))
 			sift_col_meta_note_ok(index, SIFT_JOB_ROLLUP, start, false);
 	}
 	if (res != NULL) res->blocks_after = RelationGetNumberOfBlocks(index);

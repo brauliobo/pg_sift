@@ -20,6 +20,7 @@
 #include "core/catname.h"
 #include "core/compat.h"
 #include "core/horizon.h"
+#include "core/inspect.h"
 #include "core/maint/sched.h"
 #include "core/memtrack.h"
 #include "core/part_lock.h"
@@ -450,7 +451,7 @@ static void
 visit_derived_cb(void *arg)
 {
 	VisitDerivedCtx *ctx = arg;
-	Relation	index = try_index_open(ctx->oid, AccessShareLock);
+	Relation	index = sift_try_index_open_nowait(ctx->oid, AccessShareLock, NULL);
 
 	if (index == NULL)
 		return;
@@ -554,7 +555,7 @@ static void
 read_preagg_floor_cb(void *arg)
 {
 	PreaggFloorCtx *ctx = arg;
-	Relation	idx = try_index_open(ctx->oid, AccessShareLock);
+	Relation	idx = sift_try_index_open_nowait(ctx->oid, AccessShareLock, NULL);
 
 	if (idx == NULL)
 		return;
@@ -655,9 +656,13 @@ sift_f2s_lineage_prune(Relation rel)
 	SiftColMetaPageData meta;
 	SiftManifestScopeRef old_ref;
 	SiftLineageLog log = {0};
-	SiftU64Set	named;
+	SiftU64Set	named = {0};
 	bool	   *keep;
 	int			nkeep = 0;
+	uint64		min_ack = UINT64_MAX;
+	uint64		min_preagg_ver = UINT64_MAX;
+	bool		all_ok = false;
+	volatile bool locked = false;
 	MemoryContext cx,
 				old_cx;
 
@@ -666,27 +671,28 @@ sift_f2s_lineage_prune(Relation rel)
 	meta = sift_col_meta_read(rel);
 	if (!find_lineage_ref(rel, &meta, &old_ref))
 		return;
-	if (!ConditionalLockPage(rel, SIFT_F2_LINEAGE_LOCK_BLKNO, ExclusiveLock))
-		return;
 	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift lineage prune");
 	old_cx = MemoryContextSwitchTo(cx);
 	PG_TRY();
 	{
 		SiftTransformRootView rv = {0};
+		bool		is_xform = sift_transform_read_root(rel, &rv);
 
-		if (!sift_f2s_lineage_has_consumers(rel) && sift_transform_read_root(rel, &rv))
+		if (is_xform)
 		{
-			uint64		min_ack = UINT64_MAX;
-			uint64		min_preagg_ver = min_preagg_synced_version(rel, &min_ack);
-
 			sift_transform_root_free(&rv);
-			if (collect_named_gens_guarded(rel, &named))
-				sift_transform_prune(rel, &named, min_preagg_ver, min_ack);
-			sift_u64set_free(&named);
+			/* Probe derived children before acquiring SIFT_F2_LINEAGE_LOCK_BLKNO. */
+			min_preagg_ver = min_preagg_synced_version(rel, &min_ack);
 		}
-		else if (!sift_f2s_lineage_has_consumers(rel) && sift_f2s_lineage_read(rel, &log) && log.hdr.nevents > 0)
+		all_ok = collect_named_gens_guarded(rel, &named);
+		if (all_ok && (locked = ConditionalLockPage(rel, SIFT_F2_LINEAGE_LOCK_BLKNO, ExclusiveLock)))
 		{
-			if (collect_named_gens_guarded(rel, &named))
+			if (!sift_f2s_lineage_has_consumers(rel) && sift_transform_read_root(rel, &rv))
+			{
+				sift_transform_root_free(&rv);
+				sift_transform_prune(rel, &named, min_preagg_ver, min_ack);
+			}
+			else if (!sift_f2s_lineage_has_consumers(rel) && sift_f2s_lineage_read(rel, &log) && log.hdr.nevents > 0)
 			{
 				keep = palloc0(log.hdr.nevents * sizeof(bool));
 				for (uint16 i = 0; i < log.hdr.nevents; i++)
@@ -723,15 +729,16 @@ sift_f2s_lineage_prune(Relation rel)
 					sift_f2s_commit_lineage_cas(rel, &new_ref, &old_ref, rel_ext, nrel);
 				}
 			}
-			sift_u64set_free(&named);
 		}
 	}
 	PG_FINALLY();
 	{
 		sift_f2s_lineage_free(&log);
+		sift_u64set_free(&named);
 		MemoryContextSwitchTo(old_cx);
 		MemoryContextDelete(cx);
-		UnlockPage(rel, SIFT_F2_LINEAGE_LOCK_BLKNO, ExclusiveLock);
+		if (locked)
+			UnlockPage(rel, SIFT_F2_LINEAGE_LOCK_BLKNO, ExclusiveLock);
 	}
 	PG_END_TRY();
 }

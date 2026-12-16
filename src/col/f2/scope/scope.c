@@ -28,6 +28,7 @@
 #include "col/f2/part/vis.h"
 #include "col/scope/scope.h"
 #include "core/horizon.h"
+#include "core/inspect.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
 
@@ -977,9 +978,8 @@ sift_f2_scope_layout(Relation rel, int ord, SiftF2ScopeLayout *out)
 SiftKeyMap *
 sift_f2_scope_plan_keymap(Relation rel, Oid summary_oid, int ord)
 {
-	Relation	summary = OidIsValid(summary_oid) ? try_index_open(summary_oid, AccessShareLock) : rel;
+	Relation	summary = OidIsValid(summary_oid) ? sift_try_index_open_nowait(summary_oid, AccessShareLock, NULL) : rel;
 	SiftKeyMap *km = summary != NULL ? sift_f2_scope_keymap(summary, ord) : NULL;
-
 	if (summary != NULL && summary != rel)
 		index_close(summary, NoLock);
 	return km;
@@ -988,7 +988,7 @@ sift_f2_scope_plan_keymap(Relation rel, Oid summary_oid, int ord)
 SiftF2Scope *
 sift_f2_scope_open_plan(Relation rel, Oid summary_oid, uint64 summary_gen, int ord, Snapshot snap, int excl_col, const int64 *keys, uint32 nkeys, SiftKeyMap *km, uint32 measures, uint32 dim_mask, const List *maps, SiftScopeSpan span, bool distinct, bool complete_maps, bool dim_bins)
 {
-	Relation	summary = OidIsValid(summary_oid) ? try_index_open(summary_oid, AccessShareLock) : rel;
+	Relation	summary = OidIsValid(summary_oid) ? sift_try_index_open_nowait(summary_oid, AccessShareLock, NULL) : rel;
 	SiftF2Scope *sc = summary != NULL ? sift_f2_scope_open_storage(&(SiftScopeStorage) {rel, summary, summary_gen}, ord, snap, excl_col,
 																keys, nkeys, km, measures, dim_mask, maps, span, distinct, complete_maps, dim_bins) : NULL;
 

@@ -377,6 +377,7 @@ extern SiftDerivedBase sift_derived_base_of(Relation heap, Relation index, Relat
 extern void sift_derived_note_unusable(Relation index, const SiftDerivedBase *base,
 									  const SiftDerivedLinkHeader *header, const char *arm);
 extern SiftDerivedBase sift_derived_bind(Relation heap, Relation index);
+extern bool sift_derived_base_quarantined(Relation heap, Relation index);
 extern SiftDerivedBase sift_derived_bound(Relation heap, Relation index, Relation rel);
 extern Oid sift_derived_named_base(Relation heap, const char *name);
 extern Oid sift_derived_partition_base(Oid base, Relation heap);

@@ -559,6 +559,8 @@ sift_maint_complete(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMain
 	}
 	nwake = sift_maint_rel_hold_wakes(m, s->db, s->rel, wakes);
 	sift_maint_unclaim(m, s);
+	if (result == SIFT_MSTEP_FAILED && sift_maint_skip_is_transient((SiftMaintSkip) s->last_skip))
+		result = s->last_skip == SIFT_SKIP_LOCK_BUSY ? SIFT_MSTEP_BUSY : SIFT_MSTEP_DEFERRED;
 	s->backed_off = result == SIFT_MSTEP_BUSY || result == SIFT_MSTEP_DEFERRED;
 	switch (result)
 	{

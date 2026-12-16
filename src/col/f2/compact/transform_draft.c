@@ -6,6 +6,7 @@
 #include "core/bounds.h"
 #include "core/catalog.h"
 #include "core/catname.h"
+#include "core/inspect.h"
 #include "core/f2/col_delta/col_delta.h"
 #include "core/steps.h"
 
@@ -593,14 +594,19 @@ sift_transform_preagg_caps(Relation rel, bool *need_str_dicts, bool *granule_onl
 	{
 		Relation	idx;
 
+		bool		busy = false;
+
 		SIFT_WALK_STEP(walk);
 		if (sift_relid_relam(oid) != am)
 			continue;
 		if (rel->rd_index != NULL && sift_derived_base_oid(heap, oid) != baseoid)
 			continue;
-		idx = try_index_open(oid, AccessShareLock);
+		idx = sift_try_index_open_nowait(oid, AccessShareLock, &busy);
 		if (idx == NULL)
+		{
+			if (busy) { found = true; gonly = false; needs = true; }
 			continue;
+		}
 		found = true;
 		if (sift_preagg_index_granularity(idx) != SIFT_PREAGG_GRANULE)
 			gonly = false;

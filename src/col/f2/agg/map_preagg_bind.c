@@ -12,6 +12,7 @@
 #include "col/f2/f2.h"
 #include "col/f2/store/store.h"
 #include "core/catalog.h"
+#include "core/inspect.h"
 
 /* ---- the cube of a part ---- */
 
@@ -582,7 +583,11 @@ cached_map_preagg_spec(Relation heap, Relation base, Oid oid, const List *fact_q
 			*layout_out = ring[i].plan_layout;
 			return true;
 		}
-	derived = try_index_open(oid, AccessShareLock);
+	bool		busy = false;
+
+	derived = sift_try_index_open_nowait(oid, AccessShareLock, &busy);
+	if (busy)
+		return false;
 	if (derived != NULL)
 	{
 		List	   *indpred = RelationGetIndexPredicate(derived);

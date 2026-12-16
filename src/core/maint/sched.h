@@ -162,8 +162,24 @@ typedef enum SiftMaintSkip
 	SIFT_SKIP_STANDBY_STREAM,
 	SIFT_SKIP_STANDBY_LAG,
 	SIFT_SKIP_STORAGE_BACKPRESSURE,
+	SIFT_SKIP_INSUFFICIENT_RELOC_SPACE,
+	SIFT_SKIP_SNAPSHOT_HELD,
+	SIFT_SKIP_DEP_QUARANTINED,
+	SIFT_SKIP_UNSUPPORTED_CAP,
 	SIFT_SKIP_N
 } SiftMaintSkip;
+
+static inline bool
+sift_maint_skip_is_transient(SiftMaintSkip why)
+{
+	return why == SIFT_SKIP_LOCK_BUSY || why == SIFT_SKIP_PACER_OLTP ||
+		why == SIFT_SKIP_UNSETTLED_DV || why == SIFT_SKIP_PREPARED_XACT ||
+		why == SIFT_SKIP_STANDBY_STREAM || why == SIFT_SKIP_STANDBY_LAG ||
+		why == SIFT_SKIP_STORAGE_BACKPRESSURE ||
+		why == SIFT_SKIP_INSUFFICIENT_RELOC_SPACE ||
+		why == SIFT_SKIP_SNAPSHOT_HELD || why == SIFT_SKIP_DEP_QUARANTINED ||
+		why == SIFT_SKIP_UNSUPPORTED_CAP;
+}
 
 typedef enum SiftMaintMode
 {
@@ -889,6 +905,9 @@ extern SiftMaintStep sift_maint_storage_step(Relation rel, const SiftMaintClaim 
 extern void sift_maint_storage_failed(Relation rel, const ErrorData *err);
 /* A step that failed: its failure noted on the relation (core/maint/step.c) */
 extern void sift_maint_step_failed(const SiftMaintClaim *claim, const ErrorData *err);
+extern bool sift_maint_classify_error(const ErrorData *err, SiftMaintSkip *skip_out, SiftMaintStep *step_out);
+extern bool sift_maint_handle_step_error(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMaintClaim *claim,
+										 int pid, bool was_stepping, const ErrorData *err);
 /* Why the step that runs now ends as it does, when the result alone does not say it (a quarantined index, an unsettled deletion): the worker notes it in the slot of the claim */
 extern void sift_maint_skip(SiftMaintSkip why);
 extern void sift_maint_set_cursor(const SiftMaintClaim *claim, const SiftMaintCursor *cursor);

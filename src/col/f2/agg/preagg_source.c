@@ -13,6 +13,7 @@
 #include "utils/lsyscache.h"
 #include "utils/typcache.h"
 #include "core/horizon.h"
+#include "core/inspect.h"
 #include "table/f2/col_delta/col_delta.h"
 #include "core/maint/sched.h"
 
@@ -118,7 +119,7 @@ sift_preagg_stored_open(SiftPreaggStored *stored, Relation heap, Relation base, 
 	SiftDerivedBase binding = {0};
 	const SiftPreaggIndexSpec *spec = NULL;
 
-	derived = try_index_open(indexoid, AccessShareLock);
+	derived = sift_try_index_open_nowait(indexoid, AccessShareLock, NULL);
 	if (derived == NULL)
 		return false;
 	if (!derived->rd_index->indisvalid || sift_derived_kind(derived->rd_rel->relam) != SIFT_AM_PREAGG ||

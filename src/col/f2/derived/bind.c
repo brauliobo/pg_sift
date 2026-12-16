@@ -33,6 +33,7 @@
 #include "col/scope/scope.h"
 #include "core/catalog.h"
 #include "core/catname.h"
+#include "core/inspect.h"
 #include "core/meta_peek.h"
 #include "core/page_io.h"
 #include "core/quarantine/quarantine.h"
@@ -352,6 +353,23 @@ sift_derived_bind(Relation heap, Relation index)
 	if (base.rel == NULL && rel != NULL && rel != heap)
 		relation_close(rel, AccessShareLock);
 	return base;
+}
+
+bool
+sift_derived_base_quarantined(Relation heap, Relation index)
+{
+	Oid			oid = sift_derived_base_oid(heap, RelationGetRelid(index));
+	Relation	rel;
+	bool		quar;
+
+	if (!OidIsValid(oid) || oid == RelationGetRelid(heap))
+		return false;
+	rel = sift_try_index_open_nowait(oid, AccessShareLock, NULL);
+	if (rel == NULL)
+		return false;
+	quar = (sift_meta_peek_format(rel).flags & SIFT_META_QUARANTINED) != 0 || sift_index_quarantined(rel);
+	index_close(rel, AccessShareLock);
+	return quar;
 }
 
 void

@@ -34,6 +34,7 @@
 #include "core/catname.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/progress.h"
+#include "core/inspect.h"
 #include "core/progress.h"
 #include "core/maint/sched.h"
 #include "core/maint/vacuum.h"
@@ -345,11 +346,37 @@ derived_vacuum_check_cb(void *arg)
 	ctx->needed = sift_derived_needs_refresh(ctx->heap, ctx->index);
 }
 
+typedef struct DerivedVacuumStepCtx
+{
+	Oid			indexoid;
+} DerivedVacuumStepCtx;
+
+static void
+derived_vacuum_step_cb(void *arg)
+{
+	(void) sift_derived_step(((const DerivedVacuumStepCtx *) arg)->indexoid);
+}
+
+typedef struct DerivedMetaRowsCtx
+{
+	Relation	index;
+	uint64		total_rows;
+} DerivedMetaRowsCtx;
+
+static void
+derived_meta_rows_cb(void *arg)
+{
+	DerivedMetaRowsCtx *ctx = arg;
+
+	ctx->total_rows = sift_col_meta_read(ctx->index).total_rows;
+}
+
 static IndexBulkDeleteResult *
 amvacuumcleanup(IndexVacuumInfo *info, IndexBulkDeleteResult *stats)
 {
 	Relation    index = info->index;
-	bool        skipped;
+	bool		skipped;
+	DerivedMetaRowsCtx mctx = {.index = index, .total_rows = 0};
 
 	if (info->analyze_only)
 		return stats;
@@ -371,14 +398,28 @@ amvacuumcleanup(IndexVacuumInfo *info, IndexBulkDeleteResult *stats)
 			if (sift_derived_refresh_mode(index) == SIFT_DERIVED_ASYNC && sift_maint_here_available())
 				sift_derived_request(index);
 			else if (!sift_vacuum_defer(info, owed_refresh, NULL))
-				(void) sift_derived_step(RelationGetRelid(index));
+			{
+				DerivedVacuumStepCtx sctx = {.indexoid = RelationGetRelid(index)};
+				ErrorData  *se = sift_run_in_subxact(derived_vacuum_step_cb, &sctx, NULL, NULL, 0);
+
+				if (se != NULL)
+					sift_subxact_warn_free(se, "derived index \"%s\" could not be refreshed during vacuum cleanup",
+										   RelationGetRelationName(index));
+			}
 		}
 	}
 	if (stats == NULL)
 		stats = palloc0(sizeof(*stats));
-	stats->num_pages = RelationGetNumberOfBlocks(index);
 	if (!skipped && !sift_index_quarantined(index))
-		stats->num_index_tuples = sift_col_meta_read(index).total_rows;
+	{
+		ErrorData  *me = sift_run_in_subxact(derived_meta_rows_cb, &mctx, NULL, NULL, 0);
+
+		if (me != NULL)
+			sift_subxact_warn_free(me, "derived index \"%s\" metadata could not be read during vacuum cleanup",
+								   RelationGetRelationName(index));
+	}
+	stats->num_pages = RelationGetNumberOfBlocks(index);
+	stats->num_index_tuples = mctx.total_rows;
 	stats->estimated_count = true;
 	return stats;
 }
@@ -546,17 +587,39 @@ derived_uses_lookup(Relation index)
 	return kind == SIFT_AM_PREAGG && opt != NULL && opt->list_lookup != 0;
 }
 
+typedef struct DerivedBuildingCtx
+{
+	Relation	index;
+	bool		building;
+} DerivedBuildingCtx;
+
+static void
+derived_is_building_cb(void *arg)
+{
+	DerivedBuildingCtx *ctx = arg;
+	SiftDerivedLinkHeader header;
+	SiftColMetaPageData meta;
+	bool		guarded = sift_horizon_read_guard(ctx->index);
+
+	meta = sift_col_meta_read(ctx->index);
+	sift_derived_ledger_first(ctx->index, &meta, &header, NULL);
+	sift_horizon_read_unguard(ctx->index, guarded);
+	ctx->building = header.derived_state == 0 || header.derived_state == SIFT_DERIVED_BUILDING;
+}
+
 static bool
 derived_is_building(Relation index)
 {
-	SiftDerivedLinkHeader header;
-	SiftColMetaPageData meta;
-	bool		guarded = sift_horizon_read_guard(index);
+	DerivedBuildingCtx ctx = {.index = index, .building = false};
+	ErrorData  *e = sift_run_in_subxact(derived_is_building_cb, &ctx, NULL, NULL, 0);
 
-	meta = sift_col_meta_read(index);
-	sift_derived_ledger_first(index, &meta, &header, NULL);
-	sift_horizon_read_unguard(index, guarded);
-	return header.derived_state == 0 || header.derived_state == SIFT_DERIVED_BUILDING;
+	if (e != NULL)
+	{
+		sift_subxact_warn_free(e, "derived index \"%s\" could not be inspected while queueing refresh",
+							   RelationGetRelationName(index));
+		return false;
+	}
+	return ctx.building;
 }
 
 static void
@@ -579,7 +642,7 @@ request_for_base(Relation base, bool compressed, uint64 dirty)
 		SIFT_WALK_STEP(walk);
 		if (sift_am_oid_is_derived(sift_relid_relam(oid)) && sift_derived_base_oid(heap, oid) == baseoid)
 		{
-			Relation index = try_relation_open(oid, AccessShareLock);
+			Relation index = sift_try_index_open_nowait(oid, AccessShareLock, NULL);
 
 			if (index == NULL)
 				continue;

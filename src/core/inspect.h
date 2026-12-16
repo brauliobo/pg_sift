@@ -33,6 +33,8 @@ extern Relation sift_open_target(Oid relid, LOCKMODE lock, AclMode any_of);
  * lock is not waited for: NULL and *busy when another transaction holds one that conflicts.
  */
 extern Relation sift_try_open_listed(Oid relid, LOCKMODE lock, bool *busy);
+/* ConditionalLockRelationOid before try_index_open so optional child probes never block on DDL/REINDEX. */
+extern Relation sift_try_index_open_nowait(Oid relid, LOCKMODE lock, bool *busy);
 
 /* Errors in a read-only transaction and during recovery: the check of a function, named fn, that writes a relation */
 extern void sift_require_writable(const char *fn);
