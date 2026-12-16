@@ -64,8 +64,7 @@ check_header(Relation rel, Page page, BlockNumber blk)
 	return p;
 }
 
-static void
-decode_link_record(const SiftDerivedLinkPage *p, int i, SiftDerivedRecord *record)
+static void decode_link_record(const SiftDerivedLinkPage *p, int i, SiftDerivedRecord *record)
 {
 	*record = (SiftDerivedRecord) {0};
 	memcpy(record, p->records + i * LEGACY_RECORD_BYTES, LEGACY_RECORD_BYTES);
@@ -209,17 +208,8 @@ read_ledger(Relation index, const SiftColMetaPageData *meta, SiftDerivedLedger *
 		SIFT_CORRUPT(index, "The derived link ledger holds %d entries, the metapage says %u.", ledger->n, n);
 }
 
-void
-sift_derived_ledger_read(Relation index, const SiftColMetaPageData *meta, SiftDerivedLedger *ledger, bool header_only)
-{
-	read_ledger(index, meta, ledger, header_only, false);
-}
-
-void
-sift_derived_previous(Relation index, const SiftColMetaPageData *meta, SiftDerivedLedger *ledger)
-{
-	read_ledger(index, meta, ledger, false, index->rd_rel->relam != sift_catalog()->scope_am);
-}
+void sift_derived_ledger_read(Relation index, const SiftColMetaPageData *meta, SiftDerivedLedger *ledger, bool header_only) { read_ledger(index, meta, ledger, header_only, false); }
+void sift_derived_previous(Relation index, const SiftColMetaPageData *meta, SiftDerivedLedger *ledger) { read_ledger(index, meta, ledger, false, index->rd_rel->relam != sift_catalog()->scope_am); }
 
 SiftDerivedRecord *
 sift_derived_get(const SiftDerivedLedger *ledger, int i, SiftDerivedRecord *r)
@@ -282,11 +272,7 @@ record_at(const SiftDerivedLedger *ledger, int i, uint64 gen)
 	return copy;
 }
 
-const SiftDerivedRecord *
-sift_derived_record(const SiftDerivedLedger *ledger, uint64 src_gen)
-{
-	return record_at(ledger, sift_derived_lower(ledger, src_gen), src_gen);
-}
+const SiftDerivedRecord *sift_derived_record(const SiftDerivedLedger *ledger, uint64 src_gen) { return record_at(ledger, sift_derived_lower(ledger, src_gen), src_gen); }
 
 const SiftDerivedRecord *
 sift_derived_granule_record(const SiftDerivedLedger *ledger, uint64 src_gen, uint32 g)
@@ -318,13 +304,7 @@ typedef struct LedgerWrite
 	SiftUncommittedGuard *guard;
 } LedgerWrite;
 
-static BlockNumber
-alloc_page(Relation index, void *arg)
-{
-	LedgerWrite *w = arg;
-
-	return sift_uncommitted_guard_alloc_meta(w->guard, index);
-}
+static BlockNumber alloc_page(Relation index, void *arg) { return sift_uncommitted_guard_alloc_meta(((LedgerWrite *) arg)->guard, index); }
 
 static void
 fill_page(char *img, int from, int count, BlockNumber next, void *arg)
@@ -348,13 +328,40 @@ fill_page(char *img, int from, int count, BlockNumber next, void *arg)
 	sift_page_seal(img);
 }
 
-static int
-compare_block(const void *a, const void *b)
-{
-	const BlockNumber x = *(const BlockNumber *) a,
-					  y = *(const BlockNumber *) b;
+static int compare_block(const void *a, const void *b) { const BlockNumber x = *(const BlockNumber *) a, y = *(const BlockNumber *) b; return (x > y) - (x < y); }
+static int compare_extent(const void *a, const void *b) { const BlockNumber x = ((const SiftExtent *) a)->start, y = ((const SiftExtent *) b)->start; return (x > y) - (x < y); }
 
-	return (x > y) - (x < y);
+static int
+coalesce_extents(SiftExtent *ext, int n)
+{
+	int out = 0;
+
+	qsort(ext, n, sizeof(*ext), compare_extent);
+	for (int i = 0; i < n; i++)
+		if (out > 0 && ext[out - 1].start + ext[out - 1].nblocks == ext[i].start)
+			ext[out - 1].nblocks += ext[i].nblocks;
+		else
+			ext[out++] = ext[i];
+	return out;
+}
+
+static void
+retire_push(Relation index, SiftExtent *batch, int *nbatch, const SiftExtent *ext, int n, FullTransactionId horizon)
+{
+	for (int i = 0; i < n; i++)
+	{
+		if (*nbatch > 0 && batch[*nbatch - 1].start + batch[*nbatch - 1].nblocks == ext[i].start)
+		{
+			batch[*nbatch - 1].nblocks += ext[i].nblocks;
+			continue;
+		}
+		if (*nbatch == SIFT_FSM_QUEUE_CAP && (*nbatch = coalesce_extents(batch, *nbatch)) == SIFT_FSM_QUEUE_CAP)
+		{
+			sift_fsm_release(index, batch, *nbatch, horizon);
+			*nbatch = 0;
+		}
+		batch[(*nbatch)++] = ext[i];
+	}
 }
 
 static SiftBlockSort *
@@ -400,13 +407,7 @@ retirement_diff(const SiftDerivedLedger *ledger, const SiftDerivedLedger *previo
 }
 
 #ifdef SIFT_TESTING
-static void
-sift_test_retired_reset(void *arg)
-{
-	uint64 *live = arg;
-
-	(*live)--;
-}
+static void sift_test_retired_reset(void *arg) { (*(uint64 *) arg)--; }
 #endif
 
 static void
@@ -418,6 +419,8 @@ retire_records(Relation index, SiftBlockSort *sort, const SiftDerivedLedger *pre
 	const uint8 *data;
 	uint32 len;
 	uint64 seen = 0;
+	SiftExtent batch[SIFT_FSM_QUEUE_CAP];
+	int nbatch = 0;
 #ifdef SIFT_TESTING
 	uint64 *live = palloc0_object(uint64);
 #endif
@@ -427,16 +430,10 @@ retire_records(Relation index, SiftBlockSort *sort, const SiftDerivedLedger *pre
 		SiftPartDesc desc;
 		MemoryContext outer;
 		int n;
-		SiftExtent *ext;
 
-		if (len == sizeof(seen))
-		{
-			memcpy(&seen, data, len);
-			continue;
-		}
+		if (len == sizeof(seen)) { memcpy(&seen, data, len); continue; }
 		memcpy(&desc, data, sizeof(desc));
-		if (desc.part_gen == seen)
-			continue;
+		if (desc.part_gen == seen) continue;
 		seen = desc.part_gen;
 		outer = MemoryContextSwitchTo(part);
 #ifdef SIFT_TESTING
@@ -447,8 +444,9 @@ retire_records(Relation index, SiftBlockSort *sort, const SiftDerivedLedger *pre
 		(*live)++;
 		sift_retired_peak = Max(sift_retired_peak, *live);
 #endif
-		ext = sift_part_blocks(sift_part_open_desc(index, &desc, sift_derived_part_id(index)), &n);
-		sift_fsm_release(index, ext, n, horizon);
+		SiftExtent *ext = sift_part_blocks(sift_part_open_desc(index, &desc, sift_derived_part_id(index)), &n);
+
+		retire_push(index, batch, &nbatch, ext, n, horizon);
 		MemoryContextSwitchTo(outer);
 		MemoryContextReset(part);
 	}
@@ -462,8 +460,10 @@ retire_records(Relation index, SiftBlockSort *sort, const SiftDerivedLedger *pre
 		BlockNumber block = previous->blocks[i];
 
 		if (nblocks == 0 || bsearch(&block, blocks, nblocks, sizeof(*blocks), compare_block) == NULL)
-			sift_fsm_release(index, &(SiftExtent) {block, 1}, 1, horizon);
+			retire_push(index, batch, &nbatch, &(SiftExtent) {block, 1}, 1, horizon);
 	}
+	if (nbatch > 0)
+		sift_fsm_release(index, batch, coalesce_extents(batch, nbatch), horizon);
 }
 
 uint64

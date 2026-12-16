@@ -112,15 +112,17 @@ static void
 fill_epoch(char *image, int p, const BlockNumber *blocks, int nblocks, void *arg)
 {
 	const EpochWrite *w = arg;
+	const int start = p * (int) EPOCH_CAP;
+	const int n = Min((int) EPOCH_CAP, w->n - start);
 	EpochPage *page;
 
 	sift_page_init_part(image, SIFT_PT_DERIVED_LINK, w->gen, 0);
 	page = (EpochPage *) SiftPageGetData(image);
 	page->magic = EPOCH_MAGIC;
-	page->n = w->n;
-	page->next = w->next;
-	memcpy(page->items, w->items, w->n * sizeof(*w->items));
-	SiftPageSetUsed(image, offsetof(EpochPage, items) + w->n * sizeof(*w->items));
+	page->n = n;
+	page->next = p + 1 < nblocks ? blocks[p + 1] : w->next;
+	memcpy(page->items, w->items + start, n * sizeof(*w->items));
+	SiftPageSetUsed(image, offsetof(EpochPage, items) + n * sizeof(*w->items));
 	sift_page_seal(image);
 }
 
@@ -145,14 +147,14 @@ write_epochs(Relation index, const SiftDerivedLedger *ledger, const SiftDerivedL
 			pages[rewrite] = old->blocks[old->nblocks - count + rewrite];
 		}
 	}
-	for (int i = rewrite - 1; i >= 0; i--)
+	if (rewrite > 0)
 	{
-		const int start = i * EPOCH_CAP;
-		EpochWrite w = {ledger->epochs + start, gen, i + 1 < count ? pages[i + 1] : InvalidBlockNumber,
-			Min(EPOCH_CAP, ledger->validated.count - start)};
+		EpochWrite w = {ledger->epochs, gen, rewrite < count ? pages[rewrite] : InvalidBlockNumber,
+			(int) ledger->validated.count};
 
-		pages[i] = sift_uncommitted_guard_alloc_meta(guard, index);
-		sift_f2_pages_write(index, pages + i, 1, fill_epoch, &w);
+		for (int i = 0; i < rewrite; i++)
+			pages[i] = sift_uncommitted_guard_alloc_meta(guard, index);
+		sift_f2_pages_write(index, pages, rewrite, fill_epoch, &w);
 	}
 	return count ? pages[0] : InvalidBlockNumber;
 }
@@ -600,7 +602,7 @@ typedef struct DirWrite
 	DerivedBranchEntry *seps;
 	int level;
 	const int *ordinals;
-	const void *leaf;
+	const SiftDerivedRecord *leaf;
 	SiftDerivedWatermark validated;
 	uint64 gen;
 } DirWrite;
@@ -661,18 +663,7 @@ fill_node(char *image, int p, const BlockNumber *blocks, int nblocks, void *arg)
 		}
 	}
 	if (w->leaf != NULL)
-		memcpy(entries, w->leaf, bytes);
-	else if (w->level == 0 && w->ledger->output != NULL)
-		for (int i = 0; i < n; i++)
-		{
-			const uint8 *record;
-			uint32 len;
-			const bool found = sift_bsort_next_raw(w->ledger->output->sort, &record, &len);
-
-			SIFT_INVARIANT(found && len == sizeof(SiftDerivedRecord),
-						   "read a sorted granule directory record");
-			memcpy(entries + i * len, record, len);
-		}
+		memcpy(entries, w->leaf + (Size) p * LEAF_CAP, bytes);
 	else if (v3 && w->level > 0 && n != 0)
 		memcpy(entries, w->seps + w->shape->offset[w->level - 1] + at * w->shape->fan, bytes);
 	else if (n != 0)
@@ -800,8 +791,8 @@ sift_derived_dir_write(Relation index, const SiftDerivedLedger *ledger, const Si
 	DerivedBranchEntry *seps = shape.v3 ? palloc0_array(DerivedBranchEntry, shape.npages) : NULL;
 	DirWrite w = {.ledger = ledger,.shape = &shape,.blocks = pages,.seps = seps,.gen = gen};
 
-	SiftDerivedRecord *leaf = ledger->output != NULL && ledger->output->records != NULL ?
-		palloc_array(SiftDerivedRecord, LEAF_CAP) : NULL;
+	SiftDerivedRecord *leaf = ledger->output != NULL ?
+		palloc_array(SiftDerivedRecord, (Size) MAX_GENERIC_XLOG_PAGES * LEAF_CAP) : NULL;
 	SiftDerivedRecord *before = previous != NULL && previous->input != NULL ?
 		palloc_array(SiftDerivedRecord, LEAF_CAP) : NULL;
 
@@ -815,7 +806,7 @@ sift_derived_dir_write(Relation index, const SiftDerivedLedger *ledger, const Si
 	w.validated.head = InvalidBlockNumber;
 	if (w.validated.count > 0 && (top > 0 || root_bytes + inline_epochs(&w.validated) > SIFT_PAGE_PAYLOAD))
 		w.validated.head = write_epochs(index, ledger, previous, gen, guard, pages + shape.npages);
-	if (leaf != NULL)
+	if (leaf != NULL && ledger->output->records != NULL)
 		sift_spool_rewind(ledger->output->records);
 	if (validate)
 	{
@@ -831,8 +822,9 @@ sift_derived_dir_write(Relation index, const SiftDerivedLedger *ledger, const Si
 		int nwrites = 0;
 
 		const bool streaming = level == 0 && ledger->output != NULL;
+		const int batch_max = streaming ? MAX_GENERIC_XLOG_PAGES : (int) lengthof(pending);
 
-		w.leaf = level == 0 ? leaf : NULL;
+		w.leaf = streaming ? leaf : NULL;
 		w.level = level;
 		w.ordinals = ordinals;
 		for (int at = 0; at < shape.count[level]; at++)
@@ -841,9 +833,24 @@ sift_derived_dir_write(Relation index, const SiftDerivedLedger *ledger, const Si
 			const int n = entry_count(&shape, level, at);
 			const Size bytes = n * (level == 0 ? sizeof(SiftDerivedRecord) : sizeof(BlockNumber));
 			const int was = level == 0 && shape.prior ? shape.prior[at] : at;
+			SiftDerivedRecord *cur = w.leaf != NULL ? leaf + (Size) nwrites * LEAF_CAP : NULL;
 
-			if (w.leaf != NULL)
-				sift_spool_read(ledger->output->records, leaf, bytes);
+			if (cur != NULL)
+			{
+				if (ledger->output->records != NULL)
+					sift_spool_read(ledger->output->records, cur, bytes);
+				else
+					for (int i = 0; i < n; i++)
+					{
+						const uint8 *record;
+						uint32 len;
+						const bool found = sift_bsort_next_raw(ledger->output->sort, &record, &len);
+
+						SIFT_INVARIANT(found && len == sizeof(SiftDerivedRecord),
+									   "read a sorted granule directory record");
+						memcpy(cur + i, record, len);
+					}
+			}
 			if (level == 0)
 			{
 				DerivedPayloadSlice slice = {.start = leaf_start(&shape, at),.count = n,.prior_leaf = was};
@@ -851,7 +858,7 @@ sift_derived_dir_write(Relation index, const SiftDerivedLedger *ledger, const Si
 				if (shape.keyed && shape.v3 == old.v3 && level + 1 < Min(shape.levels, old.levels) &&
 					was >= 0 && was < old.count[0] && n == entry_count(&old, 0, was))
 				{
-					const void *items = w.leaf != NULL ? w.leaf : node_items(ledger, &shape, pages, 0, at);
+					const void *items = cur != NULL ? (const void *) cur : node_items(ledger, &shape, pages, 0, at);
 					const void *prior;
 
 					if (before != NULL)
@@ -920,8 +927,8 @@ sift_derived_dir_write(Relation index, const SiftDerivedLedger *ledger, const Si
 					seps + shape.offset[level - 1] + at * shape.fan, n, *out);
 			ordinals[nwrites] = at;
 			nwrites++;
-			/* The page writer fills a batch backwards. A streamed leaf consumes its input in ordinal order. */
-			if (streaming || nwrites == lengthof(pending))
+			/* Buffer up to MAX_GENERIC_XLOG_PAGES streamed leaves so each batch commits in one GenericXLog record. */
+			if (nwrites == batch_max)
 			{
 				sift_f2_pages_write(index, pending, nwrites, fill_node, &w);
 				nwrites = 0;

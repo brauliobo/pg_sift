@@ -287,22 +287,32 @@ static void
 write_chain(Relation index, const BlockNumber *blks, int k, const SiftFreeExtent *ext, int n,
 			BlockNumber tail)
 {
-	PGIOAlignedBlock tmp;
-	Page		page = tmp.data;
+	PGIOAlignedBlock tmp[MAX_GENERIC_XLOG_PAGES];
+	Buffer		bufs[MAX_GENERIC_XLOG_PAGES];
+	Page		pages[MAX_GENERIC_XLOG_PAGES];
 
-	for (int i = 0; i < k; i++)
+	for (int base = 0; base < k; base += MAX_GENERIC_XLOG_PAGES)
 	{
-		SiftFreeListData *fl = FL(page);
-		int			first = Min(n, i * (int) SIFT_FREELIST_CAP);
-		Buffer		buf = new_locked(index, blks[i]);
+		int			batch = Min(k - base, MAX_GENERIC_XLOG_PAGES);
 
-		sift_page_init(page, SIFT_PT_FREELIST, 0);
-		fl->next = i + 1 < k ? blks[i + 1] : tail;
-		fl->n = Min(n - first, (int) SIFT_FREELIST_CAP);
-		memcpy(fl->ext, ext + first, fl->n * sizeof(SiftFreeExtent));
-		SiftPageSetUsed(page, FL_USED(fl->n));
-		sift_log_pages(index, &buf, &page, 1);
-		UnlockReleaseBuffer(buf);
+		for (int j = 0; j < batch; j++)
+		{
+			int			i = base + j;
+			Page		page = tmp[j].data;
+			SiftFreeListData *fl = FL(page);
+			int			first = Min(n, i * (int) SIFT_FREELIST_CAP);
+
+			sift_page_init(page, SIFT_PT_FREELIST, 0);
+			fl->next = i + 1 < k ? blks[i + 1] : tail;
+			fl->n = Min(n - first, (int) SIFT_FREELIST_CAP);
+			memcpy(fl->ext, ext + first, fl->n * sizeof(SiftFreeExtent));
+			SiftPageSetUsed(page, FL_USED(fl->n));
+			bufs[j] = new_locked(index, blks[i]);
+			pages[j] = page;
+		}
+		sift_log_pages(index, bufs, pages, batch);
+		for (int j = 0; j < batch; j++)
+			UnlockReleaseBuffer(bufs[j]);
 	}
 }
 

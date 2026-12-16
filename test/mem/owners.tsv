@@ -4207,10 +4207,11 @@ col/f2/derived/ledger.c	allocate	track_payload_gen
 col/f2/derived/ledger.c	allocate write	sift_derived_ledger_write
 col/f2/derived/ledger.c	allocate*2 loop	append_record
 col/f2/derived/ledger.c	callback loop	read_page
-col/f2/derived/ledger.c	loop	fill_page ledger_has_flag sift_derived_granule_record sift_derived_ledger_write_cost
+col/f2/derived/ledger.c	loop	coalesce_extents fill_page ledger_has_flag retire_push sift_derived_granule_record sift_derived_ledger_write_cost
 col/f2/derived/ledger.c	read	sift_derived_ledger_first
+col/f2/derived/ledger_dir.c		fill_node
 col/f2/derived/ledger_dir.c	allocate*2 loop	sift_derived_dir_read
-col/f2/derived/ledger_dir.c	loop	fill_node shape_of sift_derived_output_end
+col/f2/derived/ledger_dir.c	loop	shape_of sift_derived_output_end
 col/f2/derived/par.c	allocate read	read_range
 col/f2/derived/par.c	allocate*2 write*3	sift_derived_build_worker
 col/f2/derived/par.c	allocate*3 loop*4	sift_derived_parallel_refresh
@@ -5872,7 +5873,8 @@ core/f1/dirpart.c	loop*2	sift_dir_part_inherit sift_dirpart_open
 core/f1/freelist/alloc.c	allocate loop	write_free_pages
 core/f1/freelist/alloc.c	allocate loop*2 write	rewrite_chain
 core/f1/freelist/alloc.c	allocate*2 loop*3	prepare_free
-core/f1/freelist/alloc.c	loop	coalesce collect_chain count_free_below drop_empty free_own_pages init_new_pages pick_free write_chain
+core/f1/freelist/alloc.c	loop	coalesce collect_chain count_free_below drop_empty free_own_pages init_new_pages pick_free
+core/f1/freelist/alloc.c	loop*3	write_chain
 core/f1/freelist/alloc.c	write	take_free
 core/f1/freelist/alloc.c	write*2	extend
 core/f1/freelist/freelist.c	allocate*2 loop	collect_profile
