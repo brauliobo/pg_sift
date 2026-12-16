@@ -27,6 +27,7 @@
 #include "agg/topn/rows.h"
 #include "agg/order/bsort.h"
 #include "agg/topn/topn.h"
+#include "agg/topn/win_batch.h"
 #include "core/errctx.h"
 #include "core/explain.h"
 #include "core/progress.h"
@@ -78,6 +79,7 @@ typedef struct TopNState
 	MemoryContext cx;
 	SiftAggTopNSource src;
 	SiftTournament *tourn;
+	SiftTopNWinBatch win_batch;
 	struct ProgressRow *resources;
 	SiftAggSource *sort_src;
 	TupleTableSlot *sort_in;
@@ -127,6 +129,7 @@ topn_release(TopNState *st)
 {
 	if (st->tourn != NULL)
 		sift_tourn_free(st->tourn);
+	sift_topn_win_batch_end(&st->win_batch);
 	if (st->keycx != NULL)
 	{
 		FreeExprContext(st->keycx, true);
@@ -427,7 +430,10 @@ topn_rewind(TopNState *st)
 	if (st->sort != NULL)
 		sift_bsort_skip(st->sort, st->skip);
 	else
+	{
+		sift_topn_win_batch_reset(&st->win_batch);
 		sift_tourn_rewind(st->tourn, (uint64) st->skip);
+	}
 }
 
 static void
@@ -472,6 +478,7 @@ topn_run(TopNState *st, EState *estate)
 	}
 	sift_agg_source_close(source, st->spec->is_table, NoLock);
 	st->tourn = topn_tournament(st->cx, st->spec, &st->src);
+	sift_topn_win_batch_init(&st->win_batch, st->cx);
 	if (report)
 	{
 		sift_progress_value(sift_resource_id(agg_topn_f2_expand, frontier_tokens, tokens), 0);
@@ -487,8 +494,6 @@ topn_next(ScanState *ss)
 	TopNState  *st = (TopNState *) ss;
 	TupleTableSlot *slot = ss->ss_ScanTupleSlot;
 	SiftErrCtx	ctx;
-	SiftTopNWinRow winner;
-	bool		fetched;
 
 	if (!st->ran)
 	{
@@ -499,11 +504,9 @@ topn_next(ScanState *ss)
 	ExecClearTuple(slot);
 	if (st->sort != NULL)
 		return topn_sorted_next(st, slot);
-	if (!sift_tourn_next(st->tourn, &winner))
+	if (!sift_topn_win_batch_next(&st->win_batch, st->tourn, &st->src, st->attnos, st->nattrs, st->spec->indexoid, slot))
 		return NULL;
-	fetched = st->src.fetch(st->src.src, &winner, st->attnos, st->nattrs, slot->tts_values, slot->tts_isnull);
-	SIFT_INVARIANT(fetched, "a winner of the Top-N scan of index %u has no row", st->spec->indexoid);
-	return ExecStoreVirtualTuple(slot);
+	return slot;
 }
 
 static bool

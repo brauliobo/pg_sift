@@ -435,6 +435,9 @@ sift_dimcache_try(PlanState *ps, const SiftAggXDim *xd, const SiftStarShape *sh,
 	SiftDimTry	t = {.mcx = mcx};
 	SiftDimTry *out;
 
+	for (int c = 0; c < xd->npay; c++)
+		if (xd->ptype[c] == TIDOID)
+			return NULL;
 	if (!sift_enable_dim_cache || (xd->nkeys == 0 && ps->plan->plan_rows <= 16.0) ||
 		!plain_scan(ps, &s) || unstable(s.filters) ||
 		unstable(ps->plan->targetlist) || unstable(s.scan->plan->targetlist) ||

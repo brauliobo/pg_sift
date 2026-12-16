@@ -301,7 +301,8 @@ typedef enum SiftAggRowFrom
 {
 	SAGG_OUT_HEAP,
 	SAGG_OUT_KEY,					/* at: the key */
-	SAGG_OUT_TOTAL				/* at: the aggregate */
+	SAGG_OUT_TOTAL,					/* at: the aggregate */
+	SAGG_OUT_DIM_HEAP				/* at: the key carrying the dimension's packed ctid */
 } SiftAggRowFrom;
 
 typedef struct SiftAggRowOut
@@ -437,6 +438,15 @@ sift_agg_spec_rows_fetch(const SiftAggSpec *s)
 {
 	for (int i = 0; i < s->nout; i++)
 		if (s->out[i].from == SAGG_OUT_HEAP)
+			return true;
+	return false;
+}
+
+static inline bool
+sift_agg_spec_rows_dim_fetch(const SiftAggSpec *s)
+{
+	for (int i = 0; i < s->nout; i++)
+		if (s->out[i].from == SAGG_OUT_DIM_HEAP)
 			return true;
 	return false;
 }

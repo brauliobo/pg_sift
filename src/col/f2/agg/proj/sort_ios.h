@@ -37,4 +37,24 @@ extern bool sift_agg_sort_ios_fill(TupleTableSlot *slot, const SortIosCols *cols
  */
 extern bool sift_agg_sort_ios_answers(SiftVisF2Guard *guard, Snapshot snap, Relation rel, uint64 addr, Buffer *vmbuf);
 
+#define SIFT_PROJ_VET_CACHE_SZ	64
+
+typedef struct SiftProjVetEnt
+{
+	uint64		tid;
+	MinimalTuple tup;
+	bool		valid;
+} SiftProjVetEnt;
+
+/* Bounded direct-mapped cache of vetted dirty-page tuples so winners are never fetched twice */
+typedef struct SiftProjVetCache
+{
+	SiftProjVetEnt *ents;
+	TupleTableSlot *slot;
+} SiftProjVetCache;
+
+extern void sift_proj_vet_cache_put(SiftProjVetCache *c, MemoryContext cx, uint64 tid, TupleTableSlot *src);
+extern bool sift_proj_vet_cache_take(SiftProjVetCache *c, uint64 tid, TupleTableSlot *dst);
+extern void sift_proj_vet_cache_end(SiftProjVetCache *c);
+
 #endif							/* SIFT_COL_F2_AGG_PROJ_SORT_IOS_H */

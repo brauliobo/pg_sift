@@ -318,6 +318,8 @@ sift_agg_scope_exprs(const ScopePlan *p)
 	}
 	if (p->spec.topk && p->spec.limit == 0)
 		l = lappend(l, p->root->parse->limitCount);
+	if (p->spec.topk && p->spec.offset < 0)
+		l = lappend(l, p->root->parse->limitOffset);
 	if (p->spec.scan)
 		sift_agg_spec_collect_params(&p->scan_spec, &l);
 	return l;

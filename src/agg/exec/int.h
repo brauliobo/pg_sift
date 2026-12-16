@@ -19,6 +19,7 @@
 #include "agg/sweep.h"
 #include "agg/topn/rows.h"
 #include "agg/topn/topk_run.h"
+#include "agg/topn/win_batch.h"
 
 typedef struct SiftAggState
 {
@@ -50,6 +51,7 @@ typedef struct SiftAggState
 	SiftAggOrder *order;		/* the groups sorted for the pathkeys of the path (agg/group/order.h) */
 	SiftAggSweep *sweep;		/* the groups read in the order of the zones of the first order key, a band at a time (agg/sweep.h) */
 	SiftAggRows *rows;
+	SiftAggRowBatch *row_batch;
 	Datum	   *totals;			/* a row Top-N with aggregates of the whole set: their values, which every row it gives carries */
 	bool	   *totals_null;
 	bool		ran;

@@ -180,7 +180,7 @@ src/col/f2/agg/preagg_injective.c	17
 src/col/f2/agg/preagg_pred.c	36
 src/col/f2/agg/proj/key.c	8
 src/col/f2/agg/proj/proj.c	13
-src/col/f2/agg/proj/sort_plan.c	12
+src/col/f2/agg/proj/sort_plan.c	9
 src/col/f2/agg/scan.c	17
 src/col/f2/agg/scope/dim_set.c	8
 src/col/f2/agg/scope/run_ext.c	26

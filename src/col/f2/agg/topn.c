@@ -505,10 +505,17 @@ drop_worse_than_theta(TopSrc *s, SiftTournament *t, const F2AggGran *g, uint64 *
 }
 
 static uint32
-vet_granule(F2AggCtx *c, const uint64 *tid, int n, uint64 *mask)
+vet_granule(F2AggCtx *c, const F2AggPart *p, const uint64 *tid, int n, uint64 *mask)
 {
+	const SiftVetWhy why = f2agg_part_why(c, p);
 	uint32		total = 0;
 
+	if (why == SIFT_VET_NONE)
+	{
+		for (int w = 0; w < (n + 63) / 64; w++)
+			total += sift_pc64(mask[w]);
+		return total;
+	}
 	for (int r0 = 0; r0 < n; r0 += SIFT_VEC_LEN)
 	{
 		const int	chunk = Min(SIFT_VEC_LEN, n - r0);
@@ -519,7 +526,7 @@ vet_granule(F2AggCtx *c, const uint64 *tid, int n, uint64 *mask)
 			any |= mask[r0 / 64 + w];
 		if (any == 0)
 			continue;
-		total += f2agg_vet(c, tid + r0, chunk, SIFT_VET_VM, mask + r0 / 64);
+		total += f2agg_vet(c, tid + r0, chunk, why, mask + r0 / 64);
 	}
 	return total;
 }
@@ -636,7 +643,7 @@ top_scan(void *src, SiftTournament *t, const SiftTopNSchedTok *tok)
 				if (sparse)
 					live_rows_collect(pass, st.gran.n, arows);
 				f2agg_granule_tids_rows(s->c, &st, sparse ? arows : NULL, sparse ? (int) npass : 0);
-				npass = vet_granule(s->c, st.gran.tid, st.gran.n, pass);
+				npass = vet_granule(s->c, s->current.part, st.gran.tid, st.gran.n, pass);
 			}
 			if (npass > 0)
 			{

@@ -556,23 +556,20 @@ compile_on(ScopePlan *p, const ScopePlan *like, GroupPathExtraData *extra, RelOp
 	return ok;
 }
 
-static bool
-topk_limit_param(Node *limit)
-{
-	Node	   *bare = limit == NULL ? NULL : strip_implicit_coercions(limit);
-
-	return bare != NULL && IsA(bare, Param) && ((const Param *) bare)->paramkind == PARAM_EXTERN;
-}
+static bool topk_limit_param(Node *limit) { Node *b = limit == NULL ? NULL : strip_implicit_coercions(limit); return b != NULL && IsA(b, Param) && ((const Param *) b)->paramkind == PARAM_EXTERN; }
 
 static bool
 topk_shape_ok(PlannerInfo *root, int nrels)
 {
 	const Query *q = root->parse;
 	const bool	plain = !q->hasAggs && q->groupClause == NIL && q->groupingSets == NIL && !q->hasWindowFuncs && !q->hasDistinctOn && q->distinctClause == NIL && !q->hasTargetSRFs;
-	const bool	fixed = q->limitCount != NULL && IsA(q->limitCount, Const) && (q->limitOffset == NULL || IsA(q->limitOffset, Const)) &&
-		root->limit_tuples >= 1 && root->limit_tuples <= SCOPE_TOPK_MAX;
-	const bool	parameter = topk_limit_param(q->limitCount) && q->limitOffset == NULL;
-	const bool	limited = (fixed || parameter) && q->limitOption == LIMIT_OPTION_COUNT && (list_length(q->sortClause) == 1 || list_length(q->sortClause) == 2);
+	const bool	lim_p = topk_limit_param(q->limitCount), off_p = topk_limit_param(q->limitOffset);
+	const bool	lim_c = q->limitCount != NULL && IsA(q->limitCount, Const) && !((const Const *) q->limitCount)->constisnull &&
+		DatumGetInt64(((const Const *) q->limitCount)->constvalue) >= 1 && DatumGetInt64(((const Const *) q->limitCount)->constvalue) <= SCOPE_TOPK_MAX;
+	const bool	off_c = q->limitOffset == NULL || (IsA(q->limitOffset, Const) && (((const Const *) q->limitOffset)->constisnull ||
+		(DatumGetInt64(((const Const *) q->limitOffset)->constvalue) >= 0 && DatumGetInt64(((const Const *) q->limitOffset)->constvalue) <= SCOPE_TOPK_MAX)));
+	const bool	limited = ((lim_c && off_c && root->limit_tuples >= 1 && root->limit_tuples <= SCOPE_TOPK_MAX) || ((lim_p || off_p) && (lim_c || lim_p) && (off_c || off_p))) &&
+		q->limitOption == LIMIT_OPTION_COUNT && (list_length(q->sortClause) == 1 || list_length(q->sortClause) == 2);
 
 	return sift_enable_agg && q->commandType == CMD_SELECT && plain && limited && !q->hasRowSecurity && root->qual_security_level == 0 && root->rowMarks == NIL &&
 		nrels >= 2 && list_length(root->join_info_list) < nrels;
@@ -718,7 +715,7 @@ compile_topk(ScopePlan *p, const PathTarget *target)
 		p->spec.topk = true;
 		p->fact_tlist = NIL;
 		ok = sift_agg_scope_matches(p, ord) && sift_agg_scope_key_filter(p) && sift_agg_scope_key_bound(p) &&
-			topk_why(p, topk_keys_ok(p) && (p->summary == NULL || p->root->limit_tuples <= p->layout.topk), "the newest rows are read from the ring of one scope key: a list of keys runs the join") &&
+			topk_why(p, topk_keys_ok(p) && (p->summary == NULL || p->layout.topk > 0), "the newest rows are read from the ring of one scope key: a list of keys runs the join") &&
 			topk_why(p, compile_fact_quals(p) && p->spec.ndim_filters == 0, "the newest rows of a key are read from its ring alone: a condition on the facts runs the join") &&
 			topk_why(p, topk_order(p, linitial_node(SortGroupClause, p->root->parse->sortClause)), "the ORDER BY is not a leaf the scope keeps a ring of, newest first") &&
 			topk_why(p, !p->spec.ranged || p->spec.ring_col == p->layout.time_col, "a window of the facts is read from the ring of their time leaf alone") &&
@@ -728,7 +725,9 @@ compile_topk(ScopePlan *p, const PathTarget *target)
 	}
 	sift_agg_scope_close(p);
 	p->spec.topk = ok;
-	p->spec.limit = topk_limit_param(p->root->parse->limitCount) ? 0 : (int) p->root->limit_tuples;
+	p->spec.limit = topk_limit_param(p->root->parse->limitCount) ? 0 : (int) DatumGetInt64(((const Const *) p->root->parse->limitCount)->constvalue);
+	p->spec.offset = p->root->parse->limitOffset == NULL ? 0 : topk_limit_param(p->root->parse->limitOffset) ? -1 :
+		((const Const *) p->root->parse->limitOffset)->constisnull ? 0 : (int) DatumGetInt64(((const Const *) p->root->parse->limitOffset)->constvalue);
 	p->spec.ncols = p->scan_spec.nkeys;
 	return ok;
 }
@@ -747,7 +746,7 @@ try_topk_path(ScopePlan *p, PlannerInfo *root, RelOptInfo *out, PathTarget *targ
 	if (!compile_topk(p, target) || (join = sift_agg_scope_take_child(out, root->limit_tuples)) == NULL)
 		return false;
 	cp = (CustomPath *) sift_agg_make_path(out, &sift_agg_scope_path_methods, 0, 0,
-		p->spec.limit > 0 ? p->spec.limit : join->rows, root->sort_pathkeys, NIL, list_make1(join));
+		p->spec.limit > 0 && p->spec.offset >= 0 ? p->spec.limit + p->spec.offset : join->rows, root->sort_pathkeys, NIL, list_make1(join));
 	cp->path.pathtarget = target;
 	sift_agg_scope_read_price(p, &cp->path);
 	sift_agg_scope_out_price(p, Min(cp->path.rows, SCOPE_TOPK_MAX), &cp->path);

@@ -152,6 +152,7 @@ typedef struct ScopeSpec
 	bool		nulls_first;
 	bool		leaf_not_null;	/* the ring leaf cannot be NULL: the ring (NULLS LAST) serves an order that puts NULLs first */
 	int			limit;
+	int			offset;			/* topk: constant OFFSET (>= 0), or -1 for a runtime parameter */
 	int			tie_col;		/* topk: the second ORDER BY leaf (never NULL, an integer or a time), 0: none */
 	bool		tie_desc;
 	int			ncols;

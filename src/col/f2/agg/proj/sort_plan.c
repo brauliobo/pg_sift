@@ -687,6 +687,7 @@ typedef struct ProjSortState
 	SiftAggSortScan *scan;
 	Tuplesortstate *sort;
 	TupleTableSlot *vet_slot;
+	SiftProjVetCache vet_cache;
 	IndexFetchTableData *fetch;	/* the relation's index fetch: on a sift_col the heap's, which follows a HOT chain from the root the projection holds; on a sift_table the lazy one, which decodes only the columns the statement reads */
 	TupleTableSlot *sort_slot;
 	Buffer		vmbuf;			/* ios: the page of the relation's visibility map in hand */
@@ -721,6 +722,11 @@ scan_slot_of_vet(ProjSortState *st)
 static bool
 fetch_row(ProjSortState *st, uint64 tid, TupleTableSlot *slot)
 {
+	if (sift_proj_vet_cache_take(&st->vet_cache, tid, slot))
+	{
+		st->nfetch += st->spec->ios;
+		return true;
+	}
 	if (!st->spec->ios)
 		return fetch_visible(st, tid, slot);
 	st->nfetch++;
@@ -736,17 +742,20 @@ vet_row(void *arg, SiftVisF2Guard *guard, uint64 tid, bool quals)
 {
 	ProjSortState  *st = arg;
 	ExprContext *econtext = st->css.ss.ps.ps_ExprContext;
-	bool		ok;
+	bool		ok = true;
 
 	if (!quals && st->index != NULL && sift_agg_sort_ios_answers(guard, st->css.ss.ps.state->es_snapshot, st->css.ss.ss_currentRelation, tid, &st->vmbuf))
 		return true;
 	if (!fetch_visible(st, tid, st->vet_slot))
 		return false;
-	if (!quals)
-		return true;
-	econtext->ecxt_scantuple = scan_slot_of_vet(st);
-	ok = ExecQual(st->css.ss.ps.qual, econtext);
-	ResetExprContext(econtext);
+	if (quals)
+	{
+		econtext->ecxt_scantuple = scan_slot_of_vet(st);
+		ok = ExecQual(st->css.ss.ps.qual, econtext);
+		ResetExprContext(econtext);
+	}
+	if (ok)
+		sift_proj_vet_cache_put(&st->vet_cache, st->cx, tid, st->vet_slot);
 	return ok;
 }
 
@@ -833,6 +842,7 @@ sort_end_scan(ProjSortState *st)
 		table_index_fetch_end(st->fetch);
 	if (BufferIsValid(st->vmbuf))
 		ReleaseBuffer(st->vmbuf);
+	sift_proj_vet_cache_end(&st->vet_cache);
 	if (st->vet_slot != NULL)
 		ExecDropSingleTupleTableSlot(st->vet_slot);
 	if (st->sort_slot != NULL)

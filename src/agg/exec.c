@@ -512,6 +512,8 @@ agg_run_rows(SiftAggState *st, EState *estate)
 	sift_agg_rows_skip(st->rows, skip - (int64) st->stats.rows_skipped);
 	if (st->group != NULL)
 		agg_totals(st);
+	if (sift_agg_spec_rows_fetch(st->spec) || sift_agg_spec_rows_dim_fetch(st->spec))
+		st->row_batch = sift_agg_row_batch_new(st->gcx, st->spec, ((CustomScan *) st->css.ss.ps.plan)->custom_scan_tlist, estate);
 }
 
 /* the next winner of a row Top-N: its columns from the heap row at its address, in the partition it came from (fetched when the node gives a column of it), or from what the heap of winners and the scan kept of it */
@@ -519,35 +521,27 @@ static bool
 agg_next_row(SiftAggState *st, TupleTableSlot *slot)
 {
 	const SiftAggSpec *spec = st->spec;
-	ItemPointerData tid;
-	bool		again = false,
-				dead = false;
 	uint32		source;
 	uint64		addr;
 	int			i = 0;
-	const SiftAggScanSrc *src;
 
+	if (st->row_batch != NULL)
+		return sift_agg_row_batch_next(st->row_batch, st->rows, spec, st->sources, st->totals, st->totals_null,
+									   ((CustomScan *) st->css.ss.ps.plan)->custom_scan_tlist,
+									   st->css.ss.ps.state->es_snapshot, &st->stats, slot);
 	if (!sift_agg_rows_next(st->rows, &source, &addr))
 		return false;
-	src = &st->sources[source];
-	sift_f2_tid_set(&tid, addr);
-	SIFT_INVARIANT(src->fetch == NULL || table_index_fetch_tuple(src->fetch, &tid, st->css.ss.ps.state->es_snapshot, src->fetch_slot, &again, &dead), "a row the scan kept is not in the heap");
-	st->stats.global_order_fetches += src->fetch != NULL && st->stats.global_order_reads > 0;
-	foreach_node(TargetEntry, te, ((CustomScan *) st->css.ss.ps.plan)->custom_scan_tlist)
+	for (i = 0; i < spec->nout; i++)
 	{
 		const SiftAggRowOut *out = &spec->out[i];
-		const AttrNumber attno = out->from != SAGG_OUT_HEAP ? 0 : sift_agg_spec_source_attno(spec, (int) source, ((Var *) te->expr)->varattno);
 
-		if (out->from == SAGG_OUT_HEAP)
-			slot->tts_values[i] = slot_getattr(src->fetch_slot, attno, &slot->tts_isnull[i]);
-		else if (out->from == SAGG_OUT_KEY)
+		if (out->from == SAGG_OUT_KEY)
 			slot->tts_values[i] = sift_agg_rows_key(st->rows, out->at, &slot->tts_isnull[i]);
 		else
 		{
 			slot->tts_values[i] = st->totals[out->at];
 			slot->tts_isnull[i] = st->totals_null[out->at];
 		}
-		i++;
 	}
 	return true;
 }
@@ -764,6 +758,11 @@ agg_run_end(SiftAggState *st)
 	if (st->par != NULL)
 		sift_agg_par_node_end(st->par);
 	agg_heaps_end(st);
+	if (st->row_batch != NULL)
+	{
+		sift_agg_row_batch_end(st->row_batch);
+		st->row_batch = NULL;
+	}
 	agg_fetch_end(st);
 	sift_agg_gpu_end(&st->gpu);
 	if (st->group != NULL)

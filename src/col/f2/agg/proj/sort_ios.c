@@ -65,3 +65,56 @@ sift_agg_sort_ios_answers(SiftVisF2Guard *guard, Snapshot snap, Relation rel, ui
 		return false;
 	return sift_vis_f2_current(guard);
 }
+
+static inline uint32
+vet_cache_idx(uint64 tid)
+{
+	return (uint32) ((tid ^ (tid >> 6) ^ (tid >> 16)) & (SIFT_PROJ_VET_CACHE_SZ - 1));
+}
+
+void
+sift_proj_vet_cache_put(SiftProjVetCache *c, MemoryContext cx, uint64 tid, TupleTableSlot *src)
+{
+	MemoryContext old = MemoryContextSwitchTo(cx);
+	SiftProjVetEnt *e;
+
+	if (c->ents == NULL)
+		c->ents = palloc0_array(SiftProjVetEnt, SIFT_PROJ_VET_CACHE_SZ);
+	if (c->slot == NULL)
+		c->slot = MakeSingleTupleTableSlot(src->tts_tupleDescriptor, &TTSOpsMinimalTuple);
+	e = &c->ents[vet_cache_idx(tid)];
+	if (e->tup != NULL)
+		pfree(e->tup);
+	e->tid = tid;
+	e->tup = ExecCopySlotMinimalTuple(src);
+	e->valid = true;
+	MemoryContextSwitchTo(old);
+}
+
+bool
+sift_proj_vet_cache_take(SiftProjVetCache *c, uint64 tid, TupleTableSlot *dst)
+{
+	SiftProjVetEnt *e;
+
+	if (c->ents == NULL)
+		return false;
+	e = &c->ents[vet_cache_idx(tid)];
+	if (!e->valid || e->tid != tid)
+		return false;
+	ExecStoreMinimalTuple(e->tup, c->slot, false);
+	ExecCopySlot(dst, c->slot);
+	ExecClearTuple(c->slot);
+	pfree(e->tup);
+	e->tup = NULL;
+	e->valid = false;
+	return true;
+}
+
+void
+sift_proj_vet_cache_end(SiftProjVetCache *c)
+{
+	if (c->slot != NULL)
+		ExecDropSingleTupleTableSlot(c->slot);
+	c->slot = NULL;
+	c->ents = NULL;
+}

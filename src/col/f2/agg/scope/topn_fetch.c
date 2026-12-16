@@ -75,17 +75,18 @@ fill_row(const SiftScopeFetch *f, TupleTableSlot *slot, Datum *vals, bool *nulls
 }
 
 bool
-sift_f2_scope_topk_fetch(SiftScopeFetch *f, const SiftF2ScopeCell *cells, int n, Datum **vals, bool **nulls, uint64 *fetches, const char **why)
+sift_f2_scope_topk_fetch(SiftScopeFetch *f, const SiftF2ScopeCell *cells, int start, int out_start, int n,
+						 Datum **vals, bool **nulls, uint64 *fetches, const char **why)
 {
 	const SiftColSchema *sch = f->sp->is_table ? sift_f2_store_open(f->rel)->schema : sift_col_rel(f->rel)->schema;
 	const int	key_at = f->nleaves - (f->sp->tie_col > 0 ? 3 : 2);
-	Relation	heap = f->sp->is_table ? f->rel : table_open(f->rel->rd_index->indrelid, AccessShareLock);
-	Relation	uix = index_open(f->sp->fetch_index, AccessShareLock);
-	const Oid	ktype = uix->rd_opcintype[0];
-	const Oid	eq = get_opcode(get_opfamily_member(uix->rd_opfamily[0], ktype, ktype, BTEqualStrategyNumber));
-	TupleTableSlot *slot = table_slot_create(heap, NULL);
-	IndexScanDesc scan = sift_index_beginscan(heap, uix, f->snap, 1);
-	bool		ok = OidIsValid(eq);
+	Relation	heap;
+	Relation	uix;
+	Oid			ktype;
+	Oid			eq;
+	TupleTableSlot *slot;
+	IndexScanDesc scan;
+	bool		ok;
 
 	for (int d = 0; d < f->sp->ntopk_dims; d++)
 		if (OidIsValid(f->sp->topk_dims[d].pk_index) && f->sp->topk_dims[d].fk_col == 0)
@@ -93,7 +94,16 @@ sift_f2_scope_topk_fetch(SiftScopeFetch *f, const SiftF2ScopeCell *cells, int n,
 			f->dims[d].vals = palloc(Max(n, 1) * sizeof(Datum));
 			f->dims[d].nulls = palloc0(Max(n, 1) * sizeof(bool));
 		}
-	for (int k = 0; k < n && ok; k++)
+	if (start >= n)
+		return true;
+	heap = f->sp->is_table ? f->rel : table_open(f->rel->rd_index->indrelid, AccessShareLock);
+	uix = index_open(f->sp->fetch_index, AccessShareLock);
+	ktype = uix->rd_opcintype[0];
+	eq = get_opcode(get_opfamily_member(uix->rd_opfamily[0], ktype, ktype, BTEqualStrategyNumber));
+	slot = table_slot_create(heap, NULL);
+	scan = sift_index_beginscan(heap, uix, f->snap, 1);
+	ok = OidIsValid(eq);
+	for (int k = start; k < n && ok; k++)
 	{
 		const SiftF2ScopeCell *c = &cells[k * f->nleaves + key_at];
 		ScanKeyData key;
@@ -108,9 +118,12 @@ sift_f2_scope_topk_fetch(SiftScopeFetch *f, const SiftF2ScopeCell *cells, int n,
 		(*fetches)++;
 		if (ok)
 		{
-			fill_row(f, slot, vals[k], nulls[k]);
+			if (k >= out_start)
+				fill_row(f, slot, vals[k], nulls[k]);
+			else
+				slot_getallattrs(slot);
 			for (int d = 0; d < f->sp->ntopk_dims; d++)
-				if (f->dims[d].vals != NULL)
+				if (f->dims[d].vals != NULL && (k >= out_start || !f->sp->topk_dims[d].left))
 				{
 					const AttrNumber att = f->sp->topk_dims[d].fk_att;
 					const Form_pg_attribute a = TupleDescAttr(slot->tts_tupleDescriptor, att - 1);
@@ -171,7 +184,7 @@ convert_int_fk(Oid from_type, Datum d, Oid to_type, Datum *out)
 
 bool
 sift_f2_scope_topk_enrich(CustomScanState *css, const ScopeSpec *sp, Relation rel, const SiftF2ScopeCell *cells,
-						  const int *leaves, int nleaves, int n, const SiftScopeFetch *f,
+						  const int *leaves, int nleaves, int out_start, int n, const SiftScopeFetch *f,
 						  Datum **vals, bool **nulls, const char **why)
 {
 	const SiftColSchema *sch = sp->is_table ? sift_f2_store_open(rel)->schema : sift_col_rel(rel)->schema;
@@ -182,6 +195,7 @@ sift_f2_scope_topk_enrich(CustomScanState *css, const ScopeSpec *sp, Relation re
 	for (int d = 0; d < sp->ntopk_dims && ok; d++)
 	{
 		Oid			uix_oid = sp->topk_dims[d].pk_index;
+		const int	r0 = sp->topk_dims[d].left ? out_start : 0;
 		Relation	uix,
 					dim_heap;
 		Oid			ktype,
@@ -196,7 +210,7 @@ sift_f2_scope_topk_enrich(CustomScanState *css, const ScopeSpec *sp, Relation re
 		bool		out_byval[SIFT_AGG_MAX_KEYS];
 		int			nout = 0;
 
-		if (!OidIsValid(uix_oid))
+		if (!OidIsValid(uix_oid) || r0 >= n)
 			continue;
 		uix = index_open(uix_oid, AccessShareLock);
 		dim_heap = table_open(uix->rd_index->indrelid, AccessShareLock);
@@ -230,7 +244,7 @@ sift_f2_scope_topk_enrich(CustomScanState *css, const ScopeSpec *sp, Relation re
 			nout++;
 		}
 		scan = sift_index_beginscan(dim_heap, uix, f->snap, 1);
-		for (int r = 0; r < n && ok; r++)
+		for (int r = r0; r < n && ok; r++)
 		{
 			Datum		fk_d = (Datum) 0;
 			bool		fk_null = true;
@@ -288,6 +302,8 @@ sift_f2_scope_topk_enrich(CustomScanState *css, const ScopeSpec *sp, Relation re
 				ok = false;
 				break;
 			}
+			if (r < out_start)
+				continue;
 			ec->ecxt_scantuple = matched ? dim_slot : null_slot;
 			for (int i = 0; i < nout; i++)
 			{
@@ -360,7 +376,7 @@ topk_leaf(const SiftF2Scope *sc, int leaf, bool *patched)
 
 bool
 sift_f2_scope_topk_run(CustomScanState *css, const ScopeSpec *sp_in, const SiftAggSpec *scan_spec,
-					   Relation rel, SiftF2Scope *sc, SiftKeyMap *km, ExprState *limit_expr,
+					   Relation rel, SiftF2Scope *sc, SiftKeyMap *km, ExprState *limit_expr, ExprState *offset_expr,
 					   const SiftScopeMonthWindow *w, const int64 *keys, uint32 nkeys,
 					   Datum ***vals_out, bool ***nulls_out, int *nrows_out, int *cap_out,
 					   uint64 *heap_fetches, const char **fallback)
@@ -371,7 +387,11 @@ sift_f2_scope_topk_run(CustomScanState *css, const ScopeSpec *sp_in, const SiftA
 	bool		patched = sp.tie_col > 0 && sc->patched_leaves != NULL && sc->patched_leaves[first[sp.tie_col]];
 	int		   *leaves = palloc_array(int, nk + sp.ntopk_dims + 3);
 	int			nleaves = 0,
-				n = 0;
+				n = 0,
+				out_start;
+	int64		limit = sp.limit,
+				offset = sp.offset;
+	bool		inner_heap_fk = false;
 	SiftF2ScopeCell *cells = NULL;
 	int64	   *row_keys = NULL;
 	SiftScopeFetch f = {.rel = rel,.sp = &sp,.out = scan_spec,.leaves = leaves,
@@ -386,23 +406,42 @@ sift_f2_scope_topk_run(CustomScanState *css, const ScopeSpec *sp_in, const SiftA
 	if (limit_expr != NULL)
 	{
 		bool		isnull;
-		const int64 limit = DatumGetInt64(ExecEvalExprSwitchContext(limit_expr, css->ss.ps.ps_ExprContext, &isnull));
 
+		limit = DatumGetInt64(ExecEvalExprSwitchContext(limit_expr, css->ss.ps.ps_ExprContext, &isnull));
 		if (isnull || limit < 1 || limit > SCOPE_TOPK_MAX)
 		{
 			*fallback = "the LIMIT is NULL or out of the range a ring keeps";
 			return false;
 		}
-		sp.limit = (int) limit;
 	}
+	if (offset_expr != NULL)
+	{
+		bool		isnull;
+
+		offset = DatumGetInt64(ExecEvalExprSwitchContext(offset_expr, css->ss.ps.ps_ExprContext, &isnull));
+		if (isnull)
+			offset = 0;
+	}
+	if (offset < 0 || limit < 1 || offset > SCOPE_TOPK_MAX - limit)
+	{
+		*fallback = "the LIMIT + OFFSET is out of the range a ring keeps";
+		return false;
+	}
+	sp.limit = (int) (limit + offset);
+	sp.offset = (int) offset;
 	for (int j = 0; j < nk; j++)
 		if (scan_spec->key[j].attno > 0)
 			leaves[nleaves++] = topk_leaf(sc, first[scan_spec->key[j].attno], &patched);
 	for (int d = 0; d < sp.ntopk_dims; d++)
-		if (OidIsValid(sp.topk_dims[d].pk_index) && sp.topk_dims[d].fk_col > 0)
+		if (OidIsValid(sp.topk_dims[d].pk_index))
 		{
-			f.dims[d].leaf_pos = nleaves;
-			leaves[nleaves++] = topk_leaf(sc, first[sp.topk_dims[d].fk_col], &patched);
+			if (sp.topk_dims[d].fk_col > 0)
+			{
+				f.dims[d].leaf_pos = nleaves;
+				leaves[nleaves++] = topk_leaf(sc, first[sp.topk_dims[d].fk_col], &patched);
+			}
+			else if (!sp.topk_dims[d].left)
+				inner_heap_fk = true;
 		}
 	if (OidIsValid(sp.fetch_index))
 		for (int j = 0; j < (sp.tie_col > 0 ? 3 : 2); j++)
@@ -416,7 +455,8 @@ sift_f2_scope_topk_run(CustomScanState *css, const ScopeSpec *sp_in, const SiftA
 	if (!sift_agg_scope_topn_multi(sc, &sp, w, keys, nkeys, sp.tie_col > 0 ? first[sp.tie_col] : 0, leaves, nleaves, &cells, &row_keys, &n, fallback) ||
 		!topk_tuples(&sp, scan_spec, rel, km, cells, row_keys, n, leaves, nleaves, vals_out, nulls_out, nrows_out, cap_out, fallback))
 		return false;
-	if (OidIsValid(sp.fetch_index) && !sift_f2_scope_topk_fetch(&f, cells, n, *vals_out, *nulls_out, heap_fetches, fallback))
+	out_start = Min(sp.offset, n);
+	if (OidIsValid(sp.fetch_index) && !sift_f2_scope_topk_fetch(&f, cells, inner_heap_fk ? 0 : out_start, out_start, n, *vals_out, *nulls_out, heap_fetches, fallback))
 		return false;
-	return sp.ntopk_dims == 0 || sift_f2_scope_topk_enrich(css, &sp, rel, cells, leaves, nleaves, n, &f, *vals_out, *nulls_out, fallback);
+	return sp.ntopk_dims == 0 || sift_f2_scope_topk_enrich(css, &sp, rel, cells, leaves, nleaves, out_start, n, &f, *vals_out, *nulls_out, fallback);
 }

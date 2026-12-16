@@ -151,7 +151,7 @@ sift_agg_scope_spec_pack(const ScopeSpec *s)
 	ints = list_concat(ints, list_make5_int(s->key_array, s->tie_col, s->tie_desc, s->once, s->month_utc));
 	ints = list_concat(ints, list_make2_int(s->month_zoned, s->key_rel));
 	ints = list_concat(ints, list_make4_int(s->nperiods, s->nlabels, (int) s->fetch_index, s->fetch_col));
-	ints = list_concat(ints, list_make3_int((int) s->summary_oid, (int) (s->summary_gen >> 32), (int) s->summary_gen));
+	ints = list_concat(ints, list_make4_int((int) s->summary_oid, (int) (s->summary_gen >> 32), (int) s->summary_gen, s->offset));
 	for (int i = 0; i < s->ncols; i++)
 		ints = lappend_int(ints, s->col != NULL ? s->col[i] : 0);
 	for (int i = 0; i < s->nlo + s->nhi; i++)
@@ -169,7 +169,7 @@ sift_agg_scope_spec_unpack(const List *packed)
 {
 	const List *ints = linitial(packed);
 	ScopeSpec  *s = palloc0(sizeof(ScopeSpec));
-	int			at = 37;
+	int			at = 38;
 
 	SIFT_INVARIANT(list_length(ints) >= at, "corrupt packed scope spec header");
 	s->map_meas = lsecond(packed);
@@ -184,6 +184,7 @@ sift_agg_scope_spec_unpack(const List *packed)
 	s->fetch_col = list_nth_int(ints, 33);
 	s->summary_oid = (Oid) list_nth_int(ints, 34);
 	s->summary_gen = ((uint64) (uint32) list_nth_int(ints, 35) << 32) | (uint32) list_nth_int(ints, 36);
+	s->offset = list_nth_int(ints, 37);
 	s->period_labels = lfourth(packed);
 	if (list_length(packed) >= 5)
 		extra_unpack(list_nth(packed, 4), s);

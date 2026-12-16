@@ -66,6 +66,7 @@ typedef struct ScopeState
 	ExprState **hi;
 	Oid		   *hi_type;
 	ExprState  *limit;
+	ExprState  *offset;
 	MemoryContext rcx;
 	MemoryContext row_cx;
 	Tuplestorestate *ts;
@@ -171,9 +172,11 @@ scope_begin(CustomScanState *node, EState *estate, int eflags)
 
 		init_bound_exprs(&node->ss.ps, cs->custom_exprs, periods * st->spec->nlo, &expr_at, &st->lo, &st->lo_type);
 		init_bound_exprs(&node->ss.ps, cs->custom_exprs, periods * st->spec->nhi, &expr_at, &st->hi, &st->hi_type);
+		if (st->spec->topk && st->spec->limit == 0)
+			st->limit = ExecInitExpr(list_nth(cs->custom_exprs, expr_at++), &node->ss.ps);
+		if (st->spec->topk && st->spec->offset < 0)
+			st->offset = ExecInitExpr(list_nth(cs->custom_exprs, expr_at++), &node->ss.ps);
 	}
-	if (st->spec->topk && st->spec->limit == 0)
-		st->limit = ExecInitExpr(llast(cs->custom_exprs), &node->ss.ps);
 	if (st->spec->topk)
 		st->scan_spec = sift_agg_spec_unpack(lsecond(cs->custom_private), estate->es_param_list_info);
 }
@@ -757,7 +760,7 @@ read_source(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 		ok = ok && !st->inexact;
 	}
 	else if (st->spec->topk)
-		ok = sift_f2_scope_topk_run(&st->css, st->spec, st->scan_spec, st->rel, sc, st->km, st->limit, w, keys, nkeys,
+		ok = sift_f2_scope_topk_run(&st->css, st->spec, st->scan_spec, st->rel, sc, st->km, st->limit, st->offset, w, keys, nkeys,
 									&st->vals, &st->nulls, &st->nrows, &st->cap_rows, &st->heap_fetches, &st->fallback);
 	else
 		ok = read_summary(st, sc, w, keys, nkeys);

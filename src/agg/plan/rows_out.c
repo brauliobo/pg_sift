@@ -5,7 +5,9 @@
  */
 #include "postgres.h"
 
+#include "access/sysattr.h"
 #include "catalog/pg_aggregate.h"
+#include "catalog/pg_class_d.h"
 #include "catalog/pg_type_d.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
@@ -114,15 +116,12 @@ total_out(AggPlan *p, const WindowFunc *wf, SiftAggRowOut *out)
 	return true;
 }
 
-/* a column of a dimension is a key the pipe fills for every pair (or the column of the index that probes it), which the heap of the winners carries (the one of a sort key too) */
+/* Register a dimension key slot (reusing an existing one if identical) and bind the row output */
 static bool
-dim_out(AggPlan *p, const Var *v, SiftAggRowOut *out)
+add_dim_key(AggPlan *p, SiftAggCol col, SiftAggRowFrom from, SiftAggRowOut *out)
 {
-	SiftAggCol	col;
 	int			k;
 
-	if (!sift_agg_star_column(p, (const Expr *) v, &col))
-		return false;
 	for (k = 0; k < p->spec.nkeys; k++)
 		if (p->spec.key[k].src == col.src && p->spec.key[k].dim == col.dim && p->spec.key[k].slot == col.slot && p->spec.key[k].attno == col.attno)
 			break;
@@ -132,8 +131,78 @@ dim_out(AggPlan *p, const Var *v, SiftAggRowOut *out)
 			return false;
 		p->spec.key[p->spec.nkeys++] = col;
 	}
-	*out = (SiftAggRowOut) {.from = SAGG_OUT_KEY,.at = k};
+	*out = (SiftAggRowOut) {.from = from,.at = k};
 	return true;
+}
+
+/* Keep a compact 8-byte dimension row ref (ctid) for output-only wide attributes on plain base table dimensions, resolving them only for final page winners */
+static bool
+dim_wide_ref(AggPlan *p, const Var *v, SiftAggRowOut *out)
+{
+	SiftAggExt *x = p->spec.ext;
+	RelOptInfo *drel = NULL;
+	SiftAggXDim *xd;
+	SiftAggCol	col;
+	int			d = -1,
+				c;
+
+	if (x == NULL || x->ndims == 0 || v->varattno <= 0 || get_typlen(v->vartype) != -1)
+		return false;
+	for (int i = 0; i < x->ndims; i++)
+	{
+		RelOptInfo *cand = list_nth(p->dim_rels, i);
+
+		if (cand->relid == v->varno)
+		{
+			d = i;
+			drel = cand;
+			break;
+		}
+	}
+	if (d < 0 || drel->reloptkind != RELOPT_BASEREL || !sift_agg_in_target(drel, v) ||
+		drel->cheapest_total_path == NULL || drel->cheapest_total_path->pathtype == T_IndexOnlyScan)
+		return false;
+	{
+		const RangeTblEntry *rte = planner_rt_fetch(drel->relid, p->root);
+
+		if (rte->rtekind != RTE_RELATION || rte->relkind != RELKIND_RELATION || rte->inh)
+			return false;
+	}
+	xd = &x->dim[d];
+	for (int j = 0; j < xd->nkeys; j++)
+		if (xd->kcol[j] == v->varattno && xd->kvarno[j] == 0)
+			return false;
+	for (c = 0; c < xd->npay; c++)
+		if (xd->pcol[c] == v->varattno && xd->pvarno[c] == 0)
+			return false;
+	for (c = 0; c < xd->npay && xd->ptype[c] != TIDOID; c++)
+		;
+	if (c == xd->npay)
+	{
+		if (c == SIFT_STAR_MAX_PAY)
+			return false;
+		p->dim_pexpr[d][c] = (Expr *) makeVar(drel->relid, SelfItemPointerAttributeNumber, TIDOID, -1, InvalidOid, 0);
+		xd->pcol[c] = InvalidAttrNumber;
+		xd->ptype[c] = TIDOID;
+		xd->pvarno[c] = 0;
+		xd->pres[c] = 0;
+		xd->npay++;
+	}
+	col = (SiftAggCol) {.typid = INT8OID,.scale = 0,.src = SAGG_SRC_DIM,.dim = d,.slot = c};
+	return add_dim_key(p, col, SAGG_OUT_DIM_HEAP, out);
+}
+
+/* a column of a dimension is a key the pipe fills for every pair (or the column of the index that probes it), which the heap of the winners carries (the one of a sort key too) */
+static bool
+dim_out(AggPlan *p, const Var *v, SiftAggRowOut *out)
+{
+	SiftAggCol	col;
+
+	if (dim_wide_ref(p, v, out))
+		return true;
+	if (!sift_agg_star_column(p, (const Expr *) v, &col))
+		return false;
+	return add_dim_key(p, col, SAGG_OUT_KEY, out);
 }
 
 /* the key that is the column itself: a binned key reads the same column but gives its bin; nkeys for none */

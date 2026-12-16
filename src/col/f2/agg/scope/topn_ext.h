@@ -40,15 +40,16 @@ typedef struct SiftScopeFetch
 	SiftScopeFetchDim *dims;
 } SiftScopeFetch;
 
-/* Each of the n rows fetched by its unique key, the one the ring names when its order values are the cells': its columns of the heap into vals and nulls; false: *why */
-extern bool sift_f2_scope_topk_fetch(SiftScopeFetch *f, const SiftF2ScopeCell *cells, int n, Datum **vals, bool **nulls, uint64 *fetches, const char **why);
-/* Post-ring dimension enrichment for Scope Top-K (topn_fetch.c): probes each dimension's unique index for the <= limit winning rows */
+/* Each of the rows in [start, n) fetched by its unique key, filling output columns only for rows >= out_start; false: *why */
+extern bool sift_f2_scope_topk_fetch(SiftScopeFetch *f, const SiftF2ScopeCell *cells, int start, int out_start, int n,
+									 Datum **vals, bool **nulls, uint64 *fetches, const char **why);
+/* Post-ring dimension enrichment for Scope Top-K (topn_fetch.c): validates inner-join eligibility over [0, n) and enriches output columns over [out_start, n) */
 extern bool sift_f2_scope_topk_enrich(CustomScanState *css, const ScopeSpec *sp, Relation rel, const SiftF2ScopeCell *cells,
-									  const int *leaves, int nleaves, int n, const SiftScopeFetch *f,
+									  const int *leaves, int nleaves, int out_start, int n, const SiftScopeFetch *f,
 									  Datum **vals, bool **nulls, const char **why);
 /* Full Scope Top-K execution (topn_fetch.c) */
 extern bool sift_f2_scope_topk_run(CustomScanState *css, const ScopeSpec *sp, const SiftAggSpec *scan_spec,
-								   Relation rel, SiftF2Scope *sc, SiftKeyMap *km, ExprState *limit_expr,
+								   Relation rel, SiftF2Scope *sc, SiftKeyMap *km, ExprState *limit_expr, ExprState *offset_expr,
 								   const SiftScopeMonthWindow *w, const int64 *keys, uint32 nkeys,
 								   Datum ***vals_out, bool ***nulls_out, int *nrows_out, int *cap_out,
 								   uint64 *heap_fetches, const char **fallback);

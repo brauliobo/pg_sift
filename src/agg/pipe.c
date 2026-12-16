@@ -169,7 +169,7 @@ sift_agg_pipe_new(MemoryContext cx, const SiftAggSpec *spec, SiftAggGroup *group
 
 			const int	s = p->pay_slot[d] + c;
 
-			p->type[s] = !sift_agg_type_native(typid) ? SVEC_DATUM : cls == SAGG_C_F64 ? SVEC_F64 : cls == SAGG_C_TEXT ? SVEC_STRVIEW : SVEC_I64;
+			p->type[s] = typid == TIDOID ? SVEC_I64 : !sift_agg_type_native(typid) ? SVEC_DATUM : cls == SAGG_C_F64 ? SVEC_F64 : cls == SAGG_C_TEXT ? SVEC_STRVIEW : SVEC_I64;
 			if (p->type[s] == SVEC_DATUM)
 				get_typlenbyval(typid, &p->typlen[s], &p->typbyval[s]);
 		}
