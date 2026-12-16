@@ -64,9 +64,10 @@ sift_agg_group_takes_cells(const SiftAggGroup *g)
 	return !g->frozen;
 }
 
-/* The cells of bs into the groups of set: the state of an aggregate with a FILTER (WHERE ..) only from the cells its clause keeps, when the clauses are the group's to evaluate */
+/* The cells of bs into the groups of set: per-aggregate provenance selects direct merge, cell-level FILTER, or skip */
 static void
-cells_into_set(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *const *keyvec, const AggAcc *acc, bool filters)
+cells_into_set(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *const *keyvec, const AggAcc *acc,
+			   bool filters, const uint8 *agg_mode)
 {
 	const int	naggs = g->spec->naggs;
 	const uint64 disjoint = g->dist_count_pieces;
@@ -80,12 +81,15 @@ cells_into_set(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *co
 		for (int j = 0; j < naggs; j++)
 		{
 			const SiftAggCall *a = &g->spec->agg[j];
+			const uint8 mode = agg_mode != NULL ? agg_mode[j] : SIFT_CELL_AGG_FILTER;
 			uint16		taken;
 			const uint64 *take;
 
+			if (mode == SIFT_CELL_AGG_SKIP)
+				continue;
 			if (sift_agg_kind_distinct(a->kind) && (j >= 64 || !((disjoint >> j) & 1)))
 				continue;
-			take = filters ? group_filter_take(g, a, bs, &taken) : bs->mask;
+			take = (filters && mode == SIFT_CELL_AGG_FILTER) ? group_filter_take(g, a, bs, &taken) : bs->mask;
 			for (uint16 k = 0; k < n; k++)
 			{
 				const uint16 r = g->sel[k];
@@ -115,12 +119,15 @@ cells_into_set(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *co
 		for (int j = 0; j < naggs; j++)
 		{
 			const SiftAggCall *a = &g->spec->agg[j];
+			const uint8 mode = agg_mode != NULL ? agg_mode[j] : SIFT_CELL_AGG_FILTER;
 			uint16		taken;
 			const uint64 *take;
 
+			if (mode == SIFT_CELL_AGG_SKIP)
+				continue;
 			if (sift_agg_kind_distinct(a->kind) && (j >= 64 || !((disjoint >> j) & 1)))
 				continue;
-			take = filters ? group_filter_take(g, a, bs, &taken) : bs->mask;
+			take = (filters && mode == SIFT_CELL_AGG_FILTER) ? group_filter_take(g, a, bs, &taken) : bs->mask;
 			for (uint16 k = 0; k < chunk; k++)
 			{
 				const uint16 r = g->sel[k];
@@ -137,9 +144,11 @@ cells_into_set(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *co
 
 /* The cells of bs into every set of keys, or into the one the others are summed from, as the rows of a batch go (group_update_set); argvec NULL: the states are those of the FILTER already */
 static void
-cells_update(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec, const AggAcc *acc)
+cells_update(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec,
+			 const AggAcc *acc, uint64 eval_fclause_mask, const uint8 *agg_mode)
 {
 	const uint16 chunk_cap = group_batch_chunk_cap(g);
+	const bool	eval_filters = argvec != NULL && eval_fclause_mask != 0;
 	MemoryContext old;
 	int			only = -1;
 
@@ -147,8 +156,13 @@ cells_update(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *keyvec, Si
 	if (bs->n_active == 0)
 		return;
 	old = MemoryContextSwitchTo(g->cx);
-	if (argvec != NULL)
-		group_filter_use(g, bs, argvec);
+	if (eval_filters)
+	{
+		if (eval_fclause_mask == UINT64_MAX)
+			group_filter_use(g, bs, argvec);
+		else
+			group_filter_use_mask(g, bs, argvec, eval_fclause_mask);
+	}
 	if (g->spec->nkeys > 0)
 		keyvec = cell_keys(g, keyvec, bs);
 	g->codes_in_flight = g->gkeys != NULL;
@@ -163,7 +177,7 @@ cells_update(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *keyvec, Si
 			const uint64 ht_bytes = g->set[s].nk > 0 ? sift_ht_bytes(&g->set[s].ht) : 0;
 			const bool	was_near = g->set[s].nk > 0 && g->set[s].ht.count + chunk_cap > g->set[s].ht.grow_at;
 
-			cells_into_set(g, &g->set[s], bs, keyvec, acc, argvec != NULL);
+			cells_into_set(g, &g->set[s], bs, keyvec, acc, eval_filters, agg_mode);
 			if (only < 0 && g->nsets > 1 && s + 1 < g->nsets && g->set[s].nk > 0 &&
 				group_set_needs_check(g, &g->set[s], ht_bytes, was_near, chunk_cap))
 				group_spill_if_over(g);
@@ -179,13 +193,20 @@ sift_agg_group_merge_cells(SiftAggGroup *g, SiftVec *const *keyvec, const AggAcc
 	SiftBatchSel bs;
 
 	all_rows(&bs, n);
-	cells_update(g, &bs, keyvec, NULL, acc);
+	cells_update(g, &bs, keyvec, NULL, acc, 0, NULL);
 }
 
 void
 sift_agg_group_update_cells(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec, const AggAcc *acc)
 {
-	cells_update(g, bs, keyvec, argvec, acc);
+	cells_update(g, bs, keyvec, argvec, acc, argvec != NULL ? UINT64_MAX : 0, NULL);
+}
+
+void
+sift_agg_group_update_cells_prov(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec,
+								 const AggAcc *acc, uint64 eval_fclause_mask, const uint8 *agg_mode)
+{
+	cells_update(g, bs, keyvec, argvec, acc, eval_fclause_mask, agg_mode);
 }
 
 /* The distinct values of n cells, as update_dist_cells takes them with no FILTER to evaluate */
@@ -219,16 +240,11 @@ dist_cell_arms(const SiftAggGroup *g, int f, const int *aggs, int naggs, int i)
 	return arms;
 }
 
-void
-sift_agg_group_update_dist_cells(SiftAggGroup *g, int agg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec, bool filters)
+static void
+dist_batch_update(SiftAggGroup *g, const int *aggs, int naggs, const SiftBatchSel *bs,
+				  SiftVec *const *keyvec, SiftVec *const *argvec, uint64 eval_fclause_mask)
 {
-	sift_agg_group_update_dist_batch(g, &agg, 1, bs, keyvec, argvec, filters);
-}
-
-void
-sift_agg_group_update_dist_batch(SiftAggGroup *g, const int *aggs, int naggs, const SiftBatchSel *bs,
-								SiftVec *const *keyvec, SiftVec *const *argvec, bool filters)
-{
+	const bool	filters = eval_fclause_mask != 0;
 	MemoryContext old;
 
 	SIFT_INVARIANT(!g->frozen, "distinct values of cells reached a table that sends the rows of its other groups away");
@@ -236,7 +252,12 @@ sift_agg_group_update_dist_batch(SiftAggGroup *g, const int *aggs, int naggs, co
 		return;
 	old = MemoryContextSwitchTo(g->cx);
 	if (filters)
-		group_filter_use(g, bs, argvec);
+	{
+		if (eval_fclause_mask == UINT64_MAX)
+			group_filter_use(g, bs, argvec);
+		else
+			group_filter_use_mask(g, bs, argvec, eval_fclause_mask);
+	}
 	g->filters_active = filters && g->nfilters > 0;
 	if (g->spec->nkeys > 0)
 		keyvec = cell_keys(g, keyvec, bs);
@@ -319,4 +340,23 @@ sift_agg_group_update_dist_batch(SiftAggGroup *g, const int *aggs, int naggs, co
 	g->codes_in_flight = false;
 	group_spill_if_over(g);
 	MemoryContextSwitchTo(old);
+}
+
+void
+sift_agg_group_update_dist_cells(SiftAggGroup *g, int agg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec, bool filters)
+{
+	dist_batch_update(g, &agg, 1, bs, keyvec, argvec, filters ? UINT64_MAX : 0);
+}
+
+void
+sift_agg_group_update_dist_cells_prov(SiftAggGroup *g, int agg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec, uint64 eval_fclause_mask)
+{
+	dist_batch_update(g, &agg, 1, bs, keyvec, argvec, eval_fclause_mask);
+}
+
+void
+sift_agg_group_update_dist_batch(SiftAggGroup *g, const int *aggs, int naggs, const SiftBatchSel *bs,
+								SiftVec *const *keyvec, SiftVec *const *argvec, bool filters)
+{
+	dist_batch_update(g, aggs, naggs, bs, keyvec, argvec, filters ? UINT64_MAX : 0);
 }

@@ -393,6 +393,8 @@ fold_derived(SiftAggPreagg *pa, const SiftDerivedRecord *record, const SiftF2Gra
 		note_preagg_fallback(pa, SIFT_PREAGG_FB_PREDS_UNANSWERABLE);
 		return false;
 	}
+	if (pb->residual_fclause_mask != 0 && !sift_agg_preagg_residual_empty(pa, pb, offer))
+		return false;
 	MemoryContextReset(pa->gcx);
 	old = MemoryContextSwitchTo(pa->gcx);
 	{

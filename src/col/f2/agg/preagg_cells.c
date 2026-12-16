@@ -172,6 +172,7 @@ cell_acc(const PartBind *pb, const SiftAggSpec *spec, const SiftPreaggCubeDesc *
 				}
 			case ASRC_DIST:
 			case ASRC_DIM_DIST:
+			case ASRC_RESIDUAL:
 			case ASRC_NONE:
 				break;
 		}
@@ -200,7 +201,7 @@ kb_reset(SiftAggPreagg *pa, const PartBind *pb)
 	KeyBatch   *kb = pa->kb;
 
 	kb->n = 0;
-	if (pa->fc != NULL && !pb->all_filters_cond)
+	if (pa->fc != NULL && pb->eval_fclause_mask != 0)
 		sift_agg_preagg_fcols_reset(pa->fc, pb);
 	memset(kb->valid, 0, sizeof(kb->valid));
 	memset(kb->any_null, 0, sizeof(kb->any_null));
@@ -245,7 +246,7 @@ kb_put(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggGroupHdr *grp)
 			kb->valid[i][r >> 6] |= UINT64CONST(1) << (r & 63);
 		kb->any_null[i] |= null;
 	}
-	if (pa->fc != NULL && !pb->all_filters_cond)
+	if (pa->fc != NULL && pb->eval_fclause_mask != 0)
 		sift_agg_preagg_fcols_put(pa->fc, pb, grp, r);
 }
 
@@ -328,7 +329,7 @@ dist_flush(SiftAggPreagg *pa, const PartBind *pb, int j)
 	v->all_valid = true;
 	v->valid = NULL;
 	v->dense = true;
-	sift_agg_preagg_dist_to(pa->group, pb->all_filters_cond ? NULL : pa->fc, j, keys, v, (uint16) pa->kb->n);
+	sift_agg_preagg_dist_to(pa->group, pb->eval_fclause_mask != 0 ? pa->fc : NULL, pb, j, keys, v, (uint16) pa->kb->n);
 	kb_reset(pa, pb);
 }
 
@@ -367,7 +368,7 @@ merge_dist(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggCubeDesc *cd, 
 static void
 cells_flush(SiftAggPreagg *pa, const PartBind *pb, const AggAcc *acc)
 {
-	sift_agg_preagg_cells_to(pa->group, pb->all_filters_cond ? NULL : pa->fc, kb_finish(pa, pb), acc, (uint16) pa->kb->n);
+	sift_agg_preagg_cells_to(pa->group, pb->eval_fclause_mask != 0 ? pa->fc : NULL, pb, kb_finish(pa, pb), acc, (uint16) pa->kb->n);
 	kb_reset(pa, pb);
 }
 
@@ -449,7 +450,7 @@ fold_star_stage(StarFoldCtx *ctx, int dim_idx, uint16 n, const int *cell_idx,
 									  (uint64 *) kb->data[i], kb->valid[i]);
 			kb->any_null[i] = true;
 		}
-		if (!pb->all_filters_cond)
+		if (pb->eval_fclause_mask != 0)
 			sift_agg_preagg_fcols_gather_star(pa->fc, pb, ctx->dims, dim_rows, n);
 		cells_flush(pa, pb, ctx->out_acc);
 		return;

@@ -472,6 +472,7 @@ extern void group_derive_init(SiftAggGroup *g);
 extern void group_filter_init(SiftAggGroup *g);
 /* The rows of the batch that pass each clause; the vectors of the clauses' columns are in argvec */
 extern void group_filter_use(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *argvec);
+extern void group_filter_use_mask(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *argvec, uint64 fclause_mask);
 extern void group_filter_eval(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *argvec);
 /* The rows aggregate a takes of the batch: its clause's rows, or the active rows; their number into *n */
 extern const uint64 *group_filter_take(const SiftAggGroup *g, const SiftAggCall *a, const SiftBatchSel *bs, uint16 *n);
@@ -595,15 +596,24 @@ extern void group_presize_set(SiftAggGroup *g, AggSet *set);
 extern uint64 group_presize_room(const SiftAggGroup *g, const AggSet *set, uint64 max_presize);
 extern void group_table_only(SiftAggGroup *g, AggSet *set);
 
+typedef enum SiftCellAggMode
+{
+	SIFT_CELL_AGG_FILTER = 0,	/* evaluate the aggregate's FILTER clause on cell keys */
+	SIFT_CELL_AGG_DIRECT = 1,	/* unfiltered or already filtered by stored conditional stream */
+	SIFT_CELL_AGG_SKIP = 2		/* residual FILTER proven empty on this granule */
+} SiftCellAggMode;
+
 /* group_cells.c: n cells of a granule (keyvec[i] is key i, one row for each; acc[c * naggs + j] the partial state of aggregate j of cell c) folded into the groups */
 extern bool sift_agg_group_takes_cells(const SiftAggGroup *g);
 extern void sift_agg_group_merge_cells(SiftAggGroup *g, SiftVec *const *keyvec, const AggAcc *acc, uint16 n);
 /* The cells bs keeps, each a row of the batch: keyvec its keys, argvec the columns of the FILTER clauses, which the group evaluates on the cells as on the rows of a batch, and the sets of keys */
 extern void sift_agg_group_update_cells(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec, const AggAcc *acc);
+extern void sift_agg_group_update_cells_prov(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec, const AggAcc *acc, uint64 eval_fclause_mask, const uint8 *agg_mode);
 /* n rows of the keys with a value of the COUNT(DISTINCT) aggregate agg each */
 extern void sift_agg_group_merge_dist(SiftAggGroup *g, int agg, SiftVec *const *keyvec, SiftVec *arg, uint16 n);
 /* The distinct values bs keeps for COUNT(DISTINCT) aggregate agg, optionally evaluating FILTER clauses from argvec across every grouping set */
 extern void sift_agg_group_update_dist_cells(SiftAggGroup *g, int agg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec, bool filters);
+extern void sift_agg_group_update_dist_cells_prov(SiftAggGroup *g, int agg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec, uint64 eval_fclause_mask);
 /* The listed aggregates read the same distinct values, with each aggregate applying its own FILTER. */
 extern void sift_agg_group_update_dist_batch(SiftAggGroup *g, const int *aggs, int naggs, const SiftBatchSel *bs,
 											 SiftVec *const *keyvec, SiftVec *const *argvec, bool filters);

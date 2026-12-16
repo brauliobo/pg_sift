@@ -498,7 +498,8 @@ sift_agg_preagg_live(SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftDvGr
 	for (int j = 0; j < pa->spec->naggs; j++)
 		if (pb->agg[j].src == ASRC_HLL)
 			reads.sketches = true;
-	if (!pa->stored.live || o->phys != NULL || cd->flags & (SIFT_PCUBE_ELEMENTS | SIFT_PCUBE_PER_FACT) ||
+	if (!pa->stored.live || o->phys != NULL || pb->has_cond_stream ||
+		cd->flags & (SIFT_PCUBE_ELEMENTS | SIFT_PCUBE_PER_FACT) ||
 		(cd->nsketches && reads.sketches))
 		return "unsupported_cube";
 	for (int d = 0; d < cd->ndims; d++)

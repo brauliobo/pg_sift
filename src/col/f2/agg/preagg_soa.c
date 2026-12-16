@@ -635,7 +635,7 @@ sift_agg_preagg_fold_soa(SiftAggPreagg *pa, const PartBind *pb, const SiftF2Gran
 		}
 		if (used_dict32)
 			SIFT_PREAGG_STAT_ADD(svec_dict32_batches, 1);
-		sift_agg_preagg_cells_to(pa->group, NULL, kb->vp, acc, nout);
+		sift_agg_preagg_cells_to(pa->group, NULL, pb, kb->vp, acc, nout);
 	}
 	return true;
 }

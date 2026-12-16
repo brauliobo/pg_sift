@@ -54,10 +54,10 @@ struct SiftPreaggCubeDesc;
 struct SiftPreaggCubeStats;
 struct SiftPreaggIndexSpec;
 struct SiftPreaggFamilyMeta;
-extern bool sift_agg_preagg_matches(const SiftAggSpec *spec, Relation base, const struct SiftF2Store *store,
+extern bool sift_agg_preagg_matches(const SiftAggSpec *spec, Relation heap, Relation base, const struct SiftF2Store *store,
 									const struct SiftPreaggIndexSpec *def, const struct SiftPreaggCubeStats *cube_stats,
 									const struct SiftPreaggFamilyMeta *family_meta, const SiftColPred *preds, int npreds,
-									bool hybrid_range, bool *hybrid_used, int *matched_cube);
+									bool hybrid_range, bool *hybrid_used, int *matched_cube, double *residual_frac);
 struct SiftPlanSnapshot;
 extern SiftStoreQuals sift_agg_preagg_scan_preds(Relation base, const ScanKeyData *keys, int nkeys);
 extern const struct SiftPlanSnapshot *sift_agg_preagg_cover(SiftAggPreagg *pa, Relation heap, Relation base, Snapshot snap,

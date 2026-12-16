@@ -26,6 +26,7 @@ typedef enum AggSrc
 	ASRC_HLL,
 	ASRC_DIM_DIST,				/* count(DISTINCT dimension): the key of each cell */
 	ASRC_COND_STREAM,			/* FILTER (WHERE ...): sparse conditional state stream */
+	ASRC_RESIDUAL,				/* FILTER (WHERE ...): uncovered measure answered only when granule zone proves filter empty */
 	ASRC_NONE					/* GROUPING(..): the set a group is of tells it, not the cells */
 } AggSrc;
 
@@ -93,7 +94,10 @@ typedef struct PartBind
 	const SiftPreaggCondStreamDesc *cond_streams;
 	int			ncond_streams;
 	SiftPreaggCondPart *cond;
-	bool		all_filters_cond;
+	uint64		eval_fclause_mask;		/* FILTER clauses (0-based bits) evaluated on cell keys via pa->fc */
+	uint64		residual_fclause_mask;	/* FILTER clauses (0-based bits) that must be zone-proven Z_NONE per granule */
+	uint8	   *agg_cell_mode;			/* [naggs]: SiftCellAggMode per aggregate */
+	bool		has_cond_stream;		/* true when any aggregate is bound to ASRC_COND_STREAM */
 	const SiftVariantExcSummary *exc;
 	int			nexc;
 } PartBind;
@@ -197,18 +201,34 @@ extern void sift_agg_preagg_close_stored(SiftAggPreagg *pa);
 /* Every column the clauses of spec read is a plain column a cube may hold */
 extern bool sift_agg_preagg_fcols_cubeable(const SiftAggSpec *spec);
 extern SiftPreaggFcols *sift_agg_preagg_fcols_begin(const SiftAggSpec *spec);
-/* Each column the clauses read is a dimension of the cube, into fcol_dim_of; false when one is not */
-extern bool sift_agg_preagg_fcols_bind(const SiftAggSpec *spec, const int *first, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, int *fcol_dim_of);
+/* Bind only the fcols read by 1-based FILTER clause fclause into fcol_dim_of; false when one is not a cube/star dim */
+extern bool sift_agg_preagg_fcols_bind_clause(const SiftPreaggFcols *f, const int *first, const SiftF2GranOffer *o,
+											  const SiftPreaggCubeDesc *cd, int fclause, int *fcol_dim_of);
+/* True when 1-based FILTER clause fclause has a zone-testable conjunct or complete OR group */
+extern bool sift_agg_preagg_clause_zone_provable(const SiftPreaggFcols *f, const int *first,
+												 const SiftColSchema *schema, int fclause);
+/* Bind a FILTER (WHERE ...) aggregate to a stored conditional stream when one matches */
+extern bool sift_agg_preagg_bind_cond_agg(const SiftAggPreagg *pa, const SiftF2GranOffer *o,
+										  const PartBind *pb, int j, AggBind *out);
+/* Resolve per-measure FILTER provenance for aggregate j into pb; false when the cube cannot answer aggregate j */
+extern bool sift_agg_preagg_bind_agg_filter(const SiftAggPreagg *pa, const SiftF2GranOffer *o,
+											const SiftPreaggCubeDesc *cd, PartBind *pb, int j,
+											bool bound, bool allow_residual);
+/* True when every residual FILTER clause in pb->residual_fclause_mask is zone-proven Z_NONE on granule o */
+extern bool sift_agg_preagg_residual_empty(const SiftAggPreagg *pa, const PartBind *pb, const SiftF2GranOffer *o);
+/* Fraction of sampled granules in base where at least one residual FILTER clause is not zone-proven Z_NONE */
+extern double sift_agg_preagg_residual_frac(const SiftAggPreagg *pa, Relation heap, Relation base,
+											const struct SiftF2Store *store, uint64 residual_fclause_mask);
 extern void sift_agg_preagg_fcols_reset(SiftPreaggFcols *f, const PartBind *pb);
 /* The keys of the cell grp as row r of the vectors */
 extern void sift_agg_preagg_fcols_put(SiftPreaggFcols *f, const PartBind *pb, const SiftPreaggGroupHdr *grp, int r);
 extern void sift_agg_preagg_fcols_gather_star(SiftPreaggFcols *f, const PartBind *pb,
 											  const SiftStarDim *const *dims,
 											  const uint32 (*dim_rows)[SIFT_VEC_LEN], uint16 n);
-/* n cells into the groups of g, whose FILTER clauses take the cells their columns pass */
-extern void sift_agg_preagg_cells_to(SiftAggGroup *g, SiftPreaggFcols *f, SiftVec *const *keys, const AggAcc *acc, uint16 n);
+/* n cells into the groups of g, using per-measure provenance from pb */
+extern void sift_agg_preagg_cells_to(SiftAggGroup *g, SiftPreaggFcols *f, const PartBind *pb, SiftVec *const *keys, const AggAcc *acc, uint16 n);
 /* n distinct values of aggregate agg, each of the cell of its row, into the groups of g */
-extern void sift_agg_preagg_dist_to(SiftAggGroup *g, SiftPreaggFcols *f, int agg, SiftVec *const *keys, SiftVec *v, uint16 n);
+extern void sift_agg_preagg_dist_to(SiftAggGroup *g, SiftPreaggFcols *f, const PartBind *pb, int agg, SiftVec *const *keys, SiftVec *v, uint16 n);
 /* The keys of v (the keys of cells) binned into out, which v then reads */
 extern void sift_agg_preagg_bin_key(const SiftAggBin *bin, bool truncated, SiftVec *v, int64 *out);
 extern void sift_agg_preagg_merge_cells(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggGran *gran, const int *cells, int ncells, const AggAcc *acc);
