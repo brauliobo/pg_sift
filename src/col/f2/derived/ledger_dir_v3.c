@@ -26,9 +26,24 @@ sift_derived_v3_decode_root(Relation index, BlockNumber blk, const GranuleDirPag
 		page->root.derived_state < SIFT_DERIVED_BUILDING || page->root.derived_state > SIFT_DERIVED_STALE)
 		SIFT_CORRUPT(index, "Block %u has an invalid Format 2.3 derived directory root.", blk);
 	memcpy(&root, page->entries, sizeof(root));
-	if ((root.flags & ~DERIVED_ROOT_V3_KNOWN_FLAGS) != 0 ||
-		root.reserved[0] != 0 || root.reserved[1] != 0)
+	if ((root.flags & ~DERIVED_ROOT_V3_KNOWN_FLAGS) != 0)
 		SIFT_CORRUPT(index, "Block %u has an invalid Format 2.3 derived root extension.", blk);
+	if (root.flags & DERIVED_ROOT_V3_HAS_DIAG)
+	{
+		if ((root.diag_version & UINT32_C(0xFFFF)) != DERIVED_ROOT_V3_DIAG_VERSION)
+			SIFT_CORRUPT(index, "Block %u has an invalid Format 2.3 derived diagnostic summary.", blk);
+		ledger->has_diag = true;
+		ledger->total_slack_bytes = root.total_slack_bytes;
+		ledger->diag_flags = (uint16) (root.diag_version >> 16);
+		ledger->diag_dirty_granules = root.diag_dirty_granules;
+	}
+	else
+	{
+		ledger->has_diag = false;
+		ledger->total_slack_bytes = 0;
+		ledger->diag_flags = 0;
+		ledger->diag_dirty_granules = 0;
+	}
 	ledger->header = page->root;
 	ledger->keyed = true;
 	ledger->v3 = true;
@@ -93,6 +108,13 @@ sift_derived_v3_encode_root(const SiftDerivedLedger *ledger, const SiftDerivedWa
 	{
 		out->corr_ack_seq = ledger->corr_ack_seq;
 		out->flags |= DERIVED_ROOT_V3_HAS_CORR_ACK;
+	}
+	if (ledger->has_diag)
+	{
+		out->total_slack_bytes = ledger->total_slack_bytes;
+		out->diag_version = DERIVED_ROOT_V3_DIAG_VERSION | ((uint32) ledger->diag_flags << 16);
+		out->diag_dirty_granules = ledger->diag_dirty_granules;
+		out->flags |= DERIVED_ROOT_V3_HAS_DIAG;
 	}
 }
 

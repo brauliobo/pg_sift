@@ -18,6 +18,7 @@
 #include "common/hashfn.h"
 #include "col/f2/meta.h"
 #include "core/damage.h"
+#include "core/derived.h"
 #include "col/f2/vacuum/run.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/maint/pace.h"
@@ -727,7 +728,9 @@ meta_pool_refill(Relation rel)
 		if (n < 0)
 		{
 			sift_fsm_note_orphans(&rel->rd_locator);
-			(void) sift_f2_maint_request(rel, SIFT_MK_TAIL_SHRINK, 0, NULL);
+			(void) sift_f2_maint_request(rel,
+				rel->rd_rel->relkind == RELKIND_INDEX && sift_am_oid_is_derived(rel->rd_rel->relam) ?
+				SIFT_MK_DERIVED_REFRESH : SIFT_MK_TAIL_SHRINK, 0, NULL);
 			n = 0;
 		}
 	}

@@ -450,6 +450,7 @@ sift_scope_am_replay_lineage(Relation heap, Relation index, const SiftDerivedBas
 	build->ledger.n = 0;
 	build->ledger.header.total_linked_rows = 0;
 	build->ledger.header.total_derived_bytes = 0;
+	build->ledger.total_slack_bytes = 0;
 	sift_derived_append(build, &root);
 	sift_scope_cow_link(index, &root.part, build);
 	return true;

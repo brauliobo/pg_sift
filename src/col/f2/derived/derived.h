@@ -18,6 +18,7 @@
 #ifdef SIFT_TESTING
 extern uint64 sift_derived_request_keys;
 extern uint64 sift_merge_width, sift_link_reused, sift_link_streamed, sift_retired_peak;
+extern uint64 sift_test_dirty_plan_builds, sift_test_full_ledger_walks, sift_test_epoch_pages_read;
 #endif
 
 typedef enum SiftDerivedRefresh
@@ -203,6 +204,8 @@ StaticAssertDecl(offsetof(SiftDerivedRecord, link) == 0, "SiftDerivedRecord.link
 StaticAssertDecl(offsetof(SiftDerivedRecord, part) == 32, "SiftDerivedRecord.part at offset 32");
 StaticAssertDecl(offsetof(SiftDerivedRecord, granule) == 344, "SiftDerivedRecord.granule at offset 344");
 
+#define SIFT_DERIVED_DIAG_HAS_DIRTY (UINT16_C(1) << 0)
+
 typedef struct SiftDerivedLedger
 {
 	SiftDerivedLinkHeader header;
@@ -217,6 +220,10 @@ typedef struct SiftDerivedLedger
 	bool v3;
 	bool has_dv;
 	bool lookup_certified;
+	bool has_diag;
+	uint16 diag_flags;
+	uint32 diag_dirty_granules;
+	uint64 total_slack_bytes;
 	BlockNumber root_blk;
 	SiftConnStamp certified_lookup[2];
 	SiftDerivedWatermark validated;

@@ -194,9 +194,11 @@ read_ledger(Relation index, const SiftColMetaPageData *meta, SiftDerivedLedger *
 	if (n > MaxAllocSize / sizeof(*ledger->records))
 		SIFT_CORRUPT(index, "The derived link ledger has too many entries (%u).", n);
 	/* check-memory: allow the link ledger by the size in its on-disk anchor */
-	if (!stream)
-		ledger->records = palloc_array(SiftDerivedRecord, Max(n, 1));
+	if (!stream) ledger->records = palloc_array(SiftDerivedRecord, Max(n, 1));
 	ledger->blocks = palloc_array(BlockNumber, Max(1, (n + LINK_CAP - 1) / LINK_CAP));
+#ifdef SIFT_TESTING
+	sift_test_full_ledger_walks++;
+#endif
 	sift_f2_chain_read(index, blk, &(SiftChainReadSpec) {
 		.what = "the derived link ledger",.type = SIFT_PT_DERIVED_LINK,.magic = SIFT_DERIVED_LINK_MAGIC,
 		.gen = gen,.on_page = read_page,.arg = &read
@@ -620,6 +622,13 @@ sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const
 	pfree(guard);
 }
 
+static inline uint64
+record_slack(const SiftDerivedRecord *r)
+{
+	return r->link.derived_gen != 0 && r->part.nbytes > 0 ?
+		(uint64) (SIFT_PAYLOAD_PAGES(r->part.nbytes) * BLCKSZ - r->part.nbytes) : 0;
+}
+
 static bool
 track_payload_gen(SiftDerivedBuild *build, uint64 gen)
 {
@@ -683,24 +692,19 @@ append_record(SiftDerivedBuild *build, const SiftDerivedRecord *record, bool car
 	{
 		const bool	unique_payload = track_payload_gen(build, record->link.derived_gen);
 
+		l->has_diag = true;
 		if (unique_payload)
+		{
 			l->header.total_derived_bytes += record->part.nbytes;
+			l->total_slack_bytes += record_slack(record);
+		}
 		if (!carried && unique_payload && record->link.derived_gen != 0)
 			build->source_written_bytes += record->part.nbytes;
 	}
 }
 
-void
-sift_derived_append(SiftDerivedBuild *build, const SiftDerivedRecord *record)
-{
-	append_record(build, record, false);
-}
-
-void
-sift_derived_append_carried(SiftDerivedBuild *build, const SiftDerivedRecord *record)
-{
-	append_record(build, record, true);
-}
+void sift_derived_append(SiftDerivedBuild *build, const SiftDerivedRecord *record) { append_record(build, record, false); }
+void sift_derived_append_carried(SiftDerivedBuild *build, const SiftDerivedRecord *record) { append_record(build, record, true); }
 
 bool
 sift_derived_same_records(const SiftDerivedLedger *a, const SiftDerivedLedger *b)
@@ -751,33 +755,25 @@ sift_derived_budget_yield(SiftDerivedBuild *build, uint32 next_granule)
 	return true;
 }
 
-void
-sift_derived_progress_rows(SiftDerivedBuild *build, uint64 rows)
+void sift_derived_progress_rows(SiftDerivedBuild *build, uint64 rows)
 {
-	if (!build->report_progress || !rows)
-		return;
+	if (!build->report_progress || !rows) return;
 	build->progress_rows += rows;
 	sift_progress_build_rows((uint32) Min(rows, PG_UINT32_MAX));
 }
 
-void
-sift_derived_progress_copied(SiftDerivedBuild *build, uint64 rows)
+void sift_derived_progress_copied(SiftDerivedBuild *build, uint64 rows)
 {
-	if (!rows)
-		return;
+	if (!rows) return;
 	build->copied_rows += rows;
-	if (build->report_progress)
-		sift_progress_build_reused(rows, 0);
+	if (build->report_progress) sift_progress_build_reused(rows, 0);
 }
 
-void
-sift_derived_progress_carried(SiftDerivedBuild *build, uint64 rows)
+void sift_derived_progress_carried(SiftDerivedBuild *build, uint64 rows)
 {
-	if (!rows)
-		return;
+	if (!rows) return;
 	build->carried_rows += rows;
-	if (build->report_progress)
-		sift_progress_build_reused(0, rows);
+	if (build->report_progress) sift_progress_build_reused(0, rows);
 }
 
 bool
@@ -986,7 +982,8 @@ sift_derived_retain_superseded(Relation base_rel, const SiftDerivedLedger *previ
 		else if (have_b)
 		{
 			sift_spool_write(merged, &b, sizeof(b));
-			if (track_payload_gen(build, b.link.derived_gen)) cur->header.total_derived_bytes += b.part.nbytes;
+			if (track_payload_gen(build, b.link.derived_gen))
+				cur->header.total_derived_bytes += b.part.nbytes, cur->total_slack_bytes += record_slack(&b);
 			cur->output->lookup_refs |= (b.link.flags & SIFT_DERIVED_LOOKUP_REFS) != 0;
 			cur->output->has_slices |= sift_derived_is_slice(&b);
 			have_b = false; out_n++;

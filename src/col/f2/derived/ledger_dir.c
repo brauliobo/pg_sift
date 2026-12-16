@@ -13,6 +13,8 @@
 
 static uint64 pages_read;
 static uint64 records_read;
+uint64		sift_test_full_ledger_walks = 0;
+uint64		sift_test_epoch_pages_read = 0;
 
 PG_FUNCTION_INFO_V1(sift_test_ledger_work);
 Datum
@@ -59,6 +61,9 @@ read_epochs(Relation index, const SiftDerivedWatermark *mark, const SiftDerivedE
 	for (uint32 at = 0; at < mark->count; at += EPOCH_CAP)
 	{
 		PGAlignedBlock image;
+#ifdef SIFT_TESTING
+		sift_test_epoch_pages_read++;
+#endif
 		Buffer buf = sift_blk_read(index, blk, BUFFER_LOCK_SHARE);
 		const EpochPage *page = (const EpochPage *) SiftPageGetData(image.data);
 		const uint32 n = Min(mark->count - at, EPOCH_CAP);
@@ -345,7 +350,7 @@ read_node(Relation index, BlockNumber blk, uint64 gen, DirShape *shape, SiftDeri
 	if (level > 0 && v3)
 		sift_derived_v3_check_branch(index, blk, (const DerivedBranchEntry *) entries, n, root, shape->nrecords);
 	if (root && v3 && !ledger->resume.src_gen && ledger->validated.count > (uint32) shape->nrecords &&
-		BlockNumberIsValid(ledger->validated.head) && (header_only || cursor != NULL))
+		BlockNumberIsValid(ledger->validated.head) && cursor != NULL)
 		(void) read_epochs(index, &ledger->validated, NULL, NULL);
 	if (level == 0 && keyed && !root && page->ordinal != (uint32) ((const SiftDerivedRecord *) entries)->link.src_gen)
 		SIFT_CORRUPT(index, "Block %u has an invalid derived directory generation.", blk);
@@ -501,6 +506,9 @@ sift_derived_dir_read(Relation index, const SiftColMetaPageData *meta, SiftDeriv
 	shape.v3 = (meta->common.compat_flags & SIFT_F23_DERIVED_DIR_V3) != 0;
 	if (!header_only)
 	{
+#ifdef SIFT_TESTING
+		sift_test_full_ledger_walks++;
+#endif
 		/* check-memory: allow the records and directory pages named by the anchor */
 		ledger->directory = true;
 		if (ledger->input == NULL)

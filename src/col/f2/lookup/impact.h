@@ -53,6 +53,5 @@ extern bool sift_lookup_plan_part(Relation index, const SiftDerivedBase *base,
 								  bool note_stats,
 								  uint64 *dirty_bits,
 								  SiftLookupPartImpact *impact);
-extern const char *sift_lookup_impact_label(uint32 kinds);
 
 #endif							/* SIFT_F2_LOOKUP_IMPACT_H */

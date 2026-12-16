@@ -16,7 +16,6 @@
 #include "col/f2/cache.h"
 #include "col/f2/check_int.h"
 #include "col/f2/del/delvec_delta.h"
-#include "col/f2/derived/dirty_plan.h"
 #include "col/f2/derived/proj.h"
 #include "col/f2/f2.h"
 #include "port/pg_bitutils.h"
@@ -26,7 +25,6 @@
 #include "col/f2/preagg/am.h"
 #include "col/f2/preagg/cd_stamp.h"
 #include "col/f2/proj/proj.h"
-#include "col/f2/scope/impact.h"
 #include "col/f2/scope/scope.h"
 #include "core/catalog.h"
 #include "core/check.h"
@@ -40,6 +38,9 @@
 #include "core/page_io.h"
 #include "core/quarantine/quarantine.h"
 #include "core/sql/inspect_ops.h"
+#ifdef SIFT_TESTING
+#include "core/sql/sql.h"
+#endif
 #include "core/subxact.h"
 #include "core/visibility/visibility.h"
 #include "table/f2/col_delta/col_delta.h"
@@ -138,133 +139,108 @@ sift_derived_ledger_gens(const SiftDerivedLedger *ledger)
 
 typedef struct SiftDerivedDirty
 {
-	int64		dirty_parts;
 	int64		dirty_granules;
-	int64		est_rewrite_bytes;
-	bool		metadata_only_handoff;
+	uint64		version_lag;
+	bool		dirty_known;
+	bool		base_behind;
+	bool		resume_pending;
+	bool		lookup_dirty;
+	bool		lookup_unknown;
 	bool		pairs_dirty;
-	bool		pairs_lock_busy;
-	uint32		lookup_kinds;
-	int64		lookup_dirty_parts;
-	int64		lookup_dirty_granules;
 } SiftDerivedDirty;
 
 static SiftDerivedDirty
 derived_dirty_summary(Relation heap, Relation index, const SiftDerivedBase *binding,
-					  const SiftDerivedLedger *ledger, SiftDerivedState state)
+					  const SiftDerivedLedger *ledger, const SiftDerivedRecord *scope_root,
+					  SiftDerivedState state)
 {
 	SiftDerivedDirty dirty = {0};
 	const SiftDerivedOps *ops = sift_derived_ops(index);
-	bool		base_guarded;
-	const SiftPlanSnapshot *plan;
 
 	if (binding->rel == NULL || ops == NULL || state == SIFT_DERIVED_DETACHED)
-		return dirty;
-	sift_phase_visit(sift_resource_id(col_derived_inspect, derived_dirty_summary_visits, count));
-	base_guarded = sift_horizon_read_guard(binding->rel);
-	if (ops->build != NULL)
 	{
-		SiftScopeImpactPlan splan;
+		dirty.dirty_known = true;
+		return dirty;
+	}
+	sift_phase_visit(sift_resource_id(col_derived_inspect, derived_dirty_summary_visits, count));
+	{
+		const uint64 bver = sift_col_meta_read(binding->rel).manifest_version;
+		const uint64 synced = ledger->header.synced_base_manifest_version;
 
-		plan = sift_plan_cache_get(binding->rel, CurrentMemoryContext);
-		if (state == SIFT_DERIVED_READY &&
-			sift_scope_am_plan_impact(heap, binding->rel, index, ledger, plan, &splan))
+		if (state != SIFT_DERIVED_READY)
 		{
-			dirty.dirty_parts = (int64) splan.dirty_parts;
-			dirty.dirty_granules = (int64) splan.dirty_granules;
-			dirty.est_rewrite_bytes = (int64) splan.est_rewrite_bytes;
-			dirty.metadata_only_handoff = splan.metadata_only_handoff;
-			dirty.pairs_dirty = splan.pairs_dirty;
-			dirty.pairs_lock_busy = splan.pairs_lock_busy;
-		}
-		else
-		{
-			uint64		bver = sift_col_meta_read(binding->rel).manifest_version;
-
-			if (state != SIFT_DERIVED_READY || bver > ledger->header.synced_base_manifest_version)
+			if (ledger->has_diag && (ledger->diag_flags & SIFT_DERIVED_DIAG_HAS_DIRTY) && bver == synced)
 			{
-				sift_plan_ensure_inputs(binding->rel, &plan, CurrentMemoryContext, 0);
-				for (int i = 0; i < plan->npartitions; i++)
-					for (int j = 0; j < plan->partlists[i].nparts; j++)
-					{
-						const SiftPartDesc *part = &plan->partlists[i].parts[j];
+				dirty.dirty_known = true;
+				dirty.dirty_granules = (int64) ledger->diag_dirty_granules;
+			}
+			return dirty;
+		}
+		dirty.base_behind = bver > synced;
+		dirty.version_lag = bver > synced ? bver - synced : 0;
+		dirty.resume_pending = ledger->resume.src_gen != 0;
+		if (ops->kind == SIFT_AM_SCOPE)
+		{
+			if (scope_root != NULL && scope_root->link.derived_gen != 0)
+			{
+				SiftDerivedLedger one = {.records = (SiftDerivedRecord *) scope_root,.n = 1};
 
-						dirty.dirty_parts++;
-						dirty.dirty_granules += Max(part->ngranules, 1);
-						dirty.est_rewrite_bytes += (int64) part->nbytes;
-					}
-				if (dirty.dirty_parts == 0 && bver > ledger->header.synced_base_manifest_version)
+				dirty.pairs_dirty = sift_scope_am_pairs_changed_nowait(index, &one);
+			}
+		}
+		else if (ops->kind == SIFT_AM_PREAGG)
+		{
+			const SiftPreaggIndexOptions *opt = (const SiftPreaggIndexOptions *) index->rd_options;
+
+			if (opt != NULL && opt->list_lookup != 0)
+			{
+				const SiftPreaggIndexSpec *spec = ops->prepare(heap, index, binding, false);
+				SiftLookupPlanner lplanner = {0};
+
+				if (spec != NULL && spec->lookup.decl != NULL)
 				{
-					dirty.dirty_parts = 1;
-					dirty.dirty_granules = 1;
+					sift_lookup_planner_open(index, &spec->lookup, true, &lplanner);
+					if (lplanner.ready)
+					{
+						dirty.lookup_dirty = !ledger->lookup_certified ||
+							memcmp(ledger->certified_lookup, lplanner.view.stamps.stamp,
+								   sizeof(ledger->certified_lookup)) != 0;
+						sift_lookup_planner_close(&lplanner);
+					}
+					else
+						dirty.lookup_unknown = true;
 				}
 			}
 		}
-		sift_horizon_read_unguard(binding->rel, base_guarded);
-		return dirty;
-	}
-	plan = sift_plan_cache_get(binding->rel, CurrentMemoryContext);
-	{
-		const SiftPreaggIndexSpec *spec = NULL;
-		SiftLookupPlanner lplanner = {0};
-		SiftDerivedDirtyPlan dplan;
-		const SiftDerivedLedger *prev = (state == SIFT_DERIVED_READY || state == SIFT_DERIVED_BUILDING) ? ledger : NULL;
-
-		if (sift_derived_track_col_delta(index, ops, &ledger->header))
+		if (!dirty.base_behind && !dirty.resume_pending && !dirty.lookup_dirty &&
+			!dirty.lookup_unknown && !dirty.pairs_dirty)
 		{
-			spec = ops->prepare(heap, index, binding, false);
-			if (spec != NULL && spec->lookup.decl != NULL && state == SIFT_DERIVED_READY)
-				sift_lookup_planner_open(index, &spec->lookup, true, &lplanner);
+			dirty.dirty_known = true;
+			dirty.dirty_granules = 0;
 		}
-		sift_derived_dirty_plan_build(heap, index, binding, ops, spec, prev, plan,
-									  lplanner.ready ? &lplanner.view : NULL,
-									  lplanner.ready ? lplanner.verdict : ledger->verdict,
-									  NULL, 0, state == SIFT_DERIVED_READY, true, false,
-									  (SiftDerivedResumeCursor) {0}, &dplan);
-		dirty.dirty_parts = (int64) dplan.dirty_parts;
-		dirty.dirty_granules = (int64) dplan.candidate_granules;
-		dirty.est_rewrite_bytes = (int64) dplan.est_rewrite_bytes;
-		dirty.lookup_kinds = dplan.lookup_kinds;
-		dirty.lookup_dirty_parts = (int64) dplan.lookup_dirty_parts;
-		dirty.lookup_dirty_granules = (int64) dplan.lookup_dirty_granules;
-		sift_derived_dirty_plan_free(&dplan);
-		if (lplanner.ready)
-			sift_lookup_planner_close(&lplanner);
+		else if (!dirty.base_behind && dirty.resume_pending && !dirty.lookup_dirty &&
+				 !dirty.lookup_unknown && !dirty.pairs_dirty &&
+				 ledger->has_diag && (ledger->diag_flags & SIFT_DERIVED_DIAG_HAS_DIRTY))
+		{
+			dirty.dirty_known = true;
+			dirty.dirty_granules = (int64) ledger->diag_dirty_granules;
+		}
 	}
-	sift_horizon_read_unguard(binding->rel, base_guarded);
 	return dirty;
 }
 
 static const char *
-derived_lag(Relation index, Relation heap, Relation base, const SiftDerivedLedger *ledger,
-			const SiftDerivedDirty *dirty, bool scope)
+derived_lag(const SiftDerivedDirty *dirty, bool scope)
 {
-	uint64		version = sift_col_meta_read(base).manifest_version;
-	uint64		synced = ledger->header.synced_base_manifest_version;
-
-	if (version > synced &&
-		(dirty->dirty_parts > 0 || dirty->dirty_granules > 0 || dirty->metadata_only_handoff ||
-		 (!scope && sift_derived_needs_refresh(heap, index))))
-	{
-		if (dirty->dirty_parts > 0 || dirty->dirty_granules > 0 || dirty->metadata_only_handoff)
-			return psprintf("Derived index is " UINT64_FORMAT " manifest version(s) behind its base ("
-							INT64_FORMAT " dirty part(s), " INT64_FORMAT " dirty granule(s), ~" INT64_FORMAT " bytes to rewrite)",
-							version - synced, dirty->dirty_parts, dirty->dirty_granules, dirty->est_rewrite_bytes);
-		return psprintf("Derived index is " UINT64_FORMAT " manifest version(s) behind its base", version - synced);
-	}
-	if (!scope && dirty->lookup_dirty_parts > 0)
-		return psprintf("Derived index is behind lookup changes (%s: " INT64_FORMAT " dirty part(s), "
-						INT64_FORMAT " dirty granule(s), ~" INT64_FORMAT " bytes to rewrite)",
-						sift_lookup_impact_label(dirty->lookup_kinds),
-						dirty->lookup_dirty_parts, dirty->lookup_dirty_granules, dirty->est_rewrite_bytes);
-	if (scope && (dirty->pairs_dirty || (!dirty->pairs_lock_busy && sift_scope_am_pairs_changed_nowait(index, ledger))))
-	{
-		if (dirty->dirty_granules > 0)
-			return psprintf("Derived index has " INT64_FORMAT " dirty granule(s) (~" INT64_FORMAT
-							" bytes to rewrite) behind changes to its pairs relation",
-							dirty->dirty_granules, dirty->est_rewrite_bytes);
+	if (dirty->base_behind)
+		return psprintf("Derived index is " UINT64_FORMAT " manifest version(s) behind its base",
+						dirty->version_lag);
+	if (dirty->resume_pending)
+		return "Derived index has a partial refresh in progress";
+	if (!scope && dirty->lookup_dirty)
+		return "Derived index is behind lookup changes";
+	if (scope && dirty->pairs_dirty)
 		return "Derived index is behind changes to its pairs relation";
-	}
 	return NULL;
 }
 
@@ -295,6 +271,7 @@ typedef struct DerivedStatusReadCtx
 	int64		live_rows;
 	int64		data_bytes;
 	int64		slack_bytes;
+	bool		has_slack;
 } DerivedStatusReadCtx;
 
 static void
@@ -302,47 +279,40 @@ derived_status_read_cb(void *arg)
 {
 	DerivedStatusReadCtx *ctx = arg;
 	bool		guarded = sift_horizon_read_guard(ctx->index);
-	SiftDerivedLedger ledger;
+	SiftDerivedLedger ledger = {0};
+	SiftDerivedRecord scope_root = {0};
+	bool		is_scope = ctx->index->rd_rel->relam == sift_catalog()->scope_am;
+	bool		has_scope_root = false;
 	SiftDerivedBase binding = sift_derived_bound(ctx->heap, ctx->index, ctx->base);
-	bool		scope = ctx->row->check_derived_lag && ctx->index->rd_rel->relam == sift_catalog()->scope_am;
 
-	sift_derived_ledger_read(ctx->index, ctx->meta, &ledger, false);
-	ctx->state = derived_state(ctx->index, &binding, &ledger.header);
-	ctx->dirty = derived_dirty_summary(ctx->heap, ctx->index, &binding, &ledger, ctx->state);
-	if (ctx->row->check_derived_lag && ctx->state == SIFT_DERIVED_READY)
-		ctx->row->derived_lag = derived_lag(ctx->index, ctx->heap, ctx->base, &ledger, &ctx->dirty, scope);
-	if (ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS && ledger.n > 1)
-	{
-		SiftU64Set	seen;
-
-		sift_u64set_init(&seen, Min(ledger.n, 64));
-		for (int i = 0; i < ledger.n; i++)
-		{
-			const SiftDerivedRecord *r = &ledger.records[i];
-
-			if (r->link.derived_gen != 0 && r->part.nbytes > 0 && sift_u64set_add(&seen, r->link.derived_gen))
-				ctx->slack_bytes += (int64) (SIFT_PAYLOAD_PAGES(r->part.nbytes) * BLCKSZ - r->part.nbytes);
-		}
-		sift_u64set_free(&seen);
-	}
+	if (is_scope)
+		has_scope_root = sift_derived_ledger_first(ctx->index, ctx->meta, &ledger.header, &scope_root);
 	else
+		sift_derived_ledger_read(ctx->index, ctx->meta, &ledger, true);
+	ctx->state = derived_state(ctx->index, &binding, &ledger.header);
+	ctx->dirty = derived_dirty_summary(ctx->heap, ctx->index, &binding, &ledger,
+									   has_scope_root ? &scope_root : NULL, ctx->state);
+	if (ctx->row->check_derived_lag && ctx->state == SIFT_DERIVED_READY)
+		ctx->row->derived_lag = derived_lag(&ctx->dirty, is_scope);
+	if (ledger.has_diag)
 	{
-		for (int i = 0; i < ledger.n; i++)
-		{
-			const SiftDerivedRecord *r = &ledger.records[i];
-
-			if (r->link.derived_gen != 0 && r->part.nbytes > 0)
-				ctx->slack_bytes += (int64) (SIFT_PAYLOAD_PAGES(r->part.nbytes) * BLCKSZ - r->part.nbytes);
-		}
+		ctx->has_slack = true;
+		ctx->slack_bytes = (int64) ledger.total_slack_bytes;
+	}
+	else if (ctx->meta->nderived_links == 0)
+	{
+		ctx->has_slack = true;
+		ctx->slack_bytes = 0;
+	}
+	else if (is_scope && ctx->meta->nderived_links == 1 && has_scope_root)
+	{
+		ctx->has_slack = true;
+		ctx->slack_bytes = scope_root.link.derived_gen != 0 && scope_root.part.nbytes > 0 ?
+			(int64) (SIFT_PAYLOAD_PAGES(scope_root.part.nbytes) * BLCKSZ - scope_root.part.nbytes) : 0;
 	}
 	ctx->live_rows = ledger.header.total_linked_rows;
 	ctx->data_bytes = (int64) ledger.header.total_derived_bytes;
 	sift_horizon_read_unguard(ctx->index, guarded);
-	if (ledger.records != NULL)
-	{
-		pfree(ledger.records);
-		pfree(ledger.blocks);
-	}
 }
 
 void
@@ -386,10 +356,12 @@ sift_derived_status(StatusRow *row, Relation heap, Relation base, Relation index
 	put_i64(row, ST_META_BYTES, Max(0, size - ctx.data_bytes - free_bytes - ctx.slack_bytes));
 	put_i64(row, ST_FREE_BYTES, free_bytes);
 	put_i64(row, ST_REUSABLE_BYTES, reusable_bytes);
-	put_i64(row, ST_SLACK_BYTES, ctx.slack_bytes);
+	if (ctx.has_slack)
+		put_i64(row, ST_SLACK_BYTES, ctx.slack_bytes);
 	put_i64(row, ST_DIRTY_ROWS, 0);
 	put_i64(row, ST_DEAD_ROWS, 0);
-	put_i64(row, ST_DIRTY_GRANULES, ctx.dirty.dirty_granules);
+	if (ctx.dirty.dirty_known)
+		put_i64(row, ST_DIRTY_GRANULES, ctx.dirty.dirty_granules);
 	put_i32(row, ST_MAINT_FAILURES, meta.failures_consec);
 	put_ts(row, ST_LAST_MAINT_AT, meta.maint_ok_at);
 	put_ts(row, ST_LAST_SHRINK_AT, meta.last_shrink_at);
@@ -504,6 +476,7 @@ check_storage(void *arg)
 	SiftProjPartSpec proj_layout;
 	uint64      rows = 0;
 	uint64      bytes = 0;
+	uint64      slack = 0;
 	SiftDerivedBase dv_base = {0};
 	bool        check_dv;
 	bool        dv_base_matches = false;
@@ -648,6 +621,8 @@ check_storage(void *arg)
 		if (!sift_derived_is_synthetic_gen(r->link.src_gen))
 			rows += r->part.nrows;
 		bytes += r->part.nbytes;
+		if (r->part.nbytes > 0)
+			slack += (uint64) (SIFT_PAYLOAD_PAGES(r->part.nbytes) * BLCKSZ - r->part.nbytes);
 		MemoryContextSwitchTo(saved);
 		MemoryContextReset(part_cx);
 	}
@@ -661,7 +636,8 @@ check_storage(void *arg)
 		sift_derived_base_close(&dv_base, ctx->heap);
 	}
 	if (rows != ledger.header.total_linked_rows || rows != meta.total_rows ||
-		bytes != ledger.header.total_derived_bytes || bytes != meta.total_bytes)
+		bytes != ledger.header.total_derived_bytes || bytes != meta.total_bytes ||
+		(ledger.has_diag && slack != ledger.total_slack_bytes))
 		SIFT_CORRUPT(index, "The derived link ledger totals do not agree with its parts.");
 	sift_horizon_read_unguard(index, guarded);
 }
@@ -780,3 +756,23 @@ sift_derived_sources(Relation base, const SiftPlanSnapshot *plan, uint64 att_blo
 	sift_bsort_finish(parts);
 	return parts;
 }
+
+#ifdef SIFT_TESTING
+PG_FUNCTION_INFO_V1(sift_test_derived_diag_work);
+
+Datum
+sift_test_derived_diag_work(PG_FUNCTION_ARGS)
+{
+	Datum		values[] = {
+		Int64GetDatum((int64) sift_test_dirty_plan_builds),
+		Int64GetDatum((int64) sift_test_full_ledger_walks),
+		Int64GetDatum((int64) sift_test_epoch_pages_read)
+	};
+	bool		nulls[lengthof(values)] = {0};
+
+	sift_test_dirty_plan_builds = 0;
+	sift_test_full_ledger_walks = 0;
+	sift_test_epoch_pages_read = 0;
+	return sift_result_row(fcinfo, values, nulls);
+}
+#endif

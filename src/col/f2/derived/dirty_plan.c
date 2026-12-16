@@ -22,6 +22,10 @@
 #include "core/visibility/visibility.h"
 #include "table/f2/col_delta/col_delta.h"
 
+#ifdef SIFT_TESTING
+uint64		sift_test_dirty_plan_builds = 0;
+#endif
+
 static inline void
 mark_bit(uint64 *bits, uint32 g)
 {
@@ -430,6 +434,9 @@ sift_derived_dirty_plan_build(Relation heap pg_attribute_unused(), Relation inde
 	int			matched_gens = 0;
 
 	memset(out, 0, sizeof(*out));
+#ifdef SIFT_TESTING
+	sift_test_dirty_plan_builds++;
+#endif
 	out->cx = cx;
 	out->cursor = cursor;
 	if (lookup_view != NULL)
