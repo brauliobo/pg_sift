@@ -266,3 +266,5 @@ installcheck-agg/filter_granule_decode
 installcheck-agg/rank_bounds_push
 # Inverse half-open time-expression bounds with Format 2 derived sift_preagg.
 installcheck-agg/time_expr_bounds
+# Proven-idempotent builtin integer MIN/MAX(DISTINCT) normalization against Format 2 derived sift_preagg.
+installcheck-agg/extrema_distinct_preagg

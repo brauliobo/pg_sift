@@ -54,6 +54,40 @@ sift_agg_float_factor_sum(const Aggref *a)
 		(float_special_factor(linitial(op->args)) || float_special_factor(lsecond(op->args)));
 }
 
+/* Builtin integer MIN/MAX(DISTINCT x) with builtin equality/order is idempotent: duplicates cannot change the extremum or its representation. */
+static bool
+distinct_int_extrema(const Aggref *a, SiftAggKind *kind)
+{
+	Oid			typid;
+	Oid			eq;
+	Oid			lt;
+	SiftAggKind k;
+	const TargetEntry *te;
+	const SortGroupClause *sgc;
+
+	if (a->aggstar || list_length(a->args) != 1 || list_length(a->aggargtypes) != 1 || list_length(a->aggdistinct) != 1)
+		return false;
+	switch (a->aggfnoid)
+	{
+		case F_MIN_INT2: typid = INT2OID; eq = F_INT2EQ; lt = F_INT2LT; k = SAGG_MIN; break;
+		case F_MIN_INT4: typid = INT4OID; eq = F_INT4EQ; lt = F_INT4LT; k = SAGG_MIN; break;
+		case F_MIN_INT8: typid = INT8OID; eq = F_INT8EQ; lt = F_INT8LT; k = SAGG_MIN; break;
+		case F_MAX_INT2: typid = INT2OID; eq = F_INT2EQ; lt = F_INT2LT; k = SAGG_MAX; break;
+		case F_MAX_INT4: typid = INT4OID; eq = F_INT4EQ; lt = F_INT4LT; k = SAGG_MAX; break;
+		case F_MAX_INT8: typid = INT8OID; eq = F_INT8EQ; lt = F_INT8LT; k = SAGG_MAX; break;
+		default: return false;
+	}
+	te = linitial_node(TargetEntry, a->args);
+	sgc = linitial_node(SortGroupClause, a->aggdistinct);
+	if (a->aggtype != typid || linitial_oid(a->aggargtypes) != typid || exprType((const Node *) te->expr) != typid ||
+		te->ressortgroupref == 0 || sgc->tleSortGroupRef != te->ressortgroupref ||
+		!OidIsValid(sgc->eqop) || get_opcode(sgc->eqop) != eq ||
+		(OidIsValid(sgc->sortop) && get_opcode(sgc->sortop) != lt))
+		return false;
+	*kind = k;
+	return true;
+}
+
 bool
 sift_agg_agg_kind(const Aggref *a, SiftAggKind *kind)
 {
@@ -75,7 +109,7 @@ sift_agg_agg_kind(const Aggref *a, SiftAggKind *kind)
 	else if (strcmp(name, "avg") == 0)
 		*kind = a->aggdistinct != NIL ? SAGG_AVG_DISTINCT : SAGG_AVG;
 	else if (a->aggdistinct != NIL)
-		return false;
+		return distinct_int_extrema(a, kind);
 	else if (strcmp(name, "min") == 0)
 		*kind = SAGG_MIN;
 	else if (strcmp(name, "max") == 0)
