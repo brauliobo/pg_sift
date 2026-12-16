@@ -264,6 +264,8 @@ installcheck-agg/conditional_agg_preagg
 installcheck-agg/filter_granule_decode
 # Bounded outer key-relation membership pushdown into grouped window queries (Format 2 derived sift_preagg).
 installcheck-agg/rank_bounds_push
+# HAVING-implied shared aggregate FILTER pushdown (Format 2 derived sift_preagg).
+installcheck-agg/having_filter_push
 # Inverse half-open time-expression bounds with Format 2 derived sift_preagg.
 installcheck-agg/time_expr_bounds
 # Proven-idempotent builtin integer MIN/MAX(DISTINCT) normalization against Format 2 derived sift_preagg.

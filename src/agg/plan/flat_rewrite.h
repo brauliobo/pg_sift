@@ -27,6 +27,7 @@ extern Node *sift_gset_strip_bounded_arith(Query *q, Node *n);
  * taken whenever it runs the aggregate scan (the rows form reads less in every shape measured, where the estimates may say otherwise) ...
  */
 extern bool sift_agg_having_to_where(Query *q);
+extern bool sift_agg_having_filter_push(Query *q);
 
 /* ... a one-row sub-select without FROM joined LATERAL, its columns made the expressions it computes, or the outputs that may raise of one with FROM computed by the query, taken the same way ... */
 extern bool sift_agg_inline_laterals(Query *q);

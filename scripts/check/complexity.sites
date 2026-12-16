@@ -29,6 +29,14 @@ unclassified-walk	src/agg/plan/cte_read_eval.c	sift_cte_quiet_own_raises_ok	3f98
 unclassified-walk	src/agg/plan/cte_read_eval.c	subq_has_lateral_jsonb_srf	ca37b504ba637874	Planner-time pass over subquery rtable entries detecting lateral JSONB SRFs.
 unclassified-walk	src/agg/plan/cte_read_eval.c	tlist_raising_ok	38c478f0fff41a7b	Planner-time pass over query targetList entries checking raising expressions.
 unclassified-walk	src/agg/plan/cte_read_props.c	sift_cte_series_query_safe	87cfff638a993e23	Planner-time pass over generate_series CTE targetList entries.
+unclassified-walk	src/agg/plan/having_filter.c	expr_null_on_empty	a71998442fc2942a	Planner-time pass over strict operator or function arguments checking NULL-on-empty aggregates.
+unclassified-walk	src/agg/plan/having_filter.c	having_rejects_empty	85561504b2b0dcf9	Planner-time pass over top-level HAVING conjuncts checking empty-group rejection.
+unclassified-walk	src/agg/plan/having_filter.c	push_having_filter	5cc0b4cb4d358eb1	Planner-time pass over one aggregate FILTER conjuncts removing pushed shared predicates.
+unclassified-walk	src/agg/plan/having_filter.c	push_having_filter	79cfe9c8b45f0de9	Planner-time pass over collected Aggrefs stripping pushed shared FILTER conjuncts.
+unclassified-walk	src/agg/plan/having_filter.c	push_having_filter	94743730a65f8db3	Planner-time pass over shared FILTER conjuncts appending non-duplicate WHERE quals.
+unclassified-walk	src/agg/plan/having_filter.c	query_quiet_for_filter_push	4ff11f278bcb654e	Planner-time pass over query rtable entries checking security quals and raising RTEs.
+unclassified-walk	src/agg/plan/having_filter.c	shared_filter_conjuncts	40e04b1021df7e9a	Planner-time pass over collected Aggrefs intersecting shared FILTER conjuncts.
+unclassified-walk	src/agg/plan/having_filter.c	shared_filter_conjuncts	b8daff3e69d07711	Planner-time pass over shared FILTER conjuncts intersecting with one Aggref filter.
 unclassified-walk	src/agg/plan/key_push.c	group_key_of	99c66db3a187ef2f	Planner-time pass over query groupClause entries matching an output key.
 unclassified-walk	src/agg/plan/key_push.c	keys_of	edf674a090b760c8	Planner-time pass over inner join quals finding a key equality for one relation pair.
 unclassified-walk	src/agg/plan/key_push.c	sift_agg_key_push	688582a0ec18d902	Planner-time pass over inner-joined relations pairing key tables with a grouped subquery.

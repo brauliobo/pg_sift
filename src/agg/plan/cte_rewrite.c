@@ -94,6 +94,7 @@ sift_cte_rewrite(Query *q, int inlined, int scope_keys, bool union_collapsed)
 	}			passes[] = {
 		{sift_agg_all_sublink_rewrite, PRICED, SUBLINK},
 		{sift_agg_having_to_where, ROWS, SUBLINK},
+		{sift_agg_having_filter_push, ROWS, 0},
 		{sift_agg_cte_lineage_rewrite, PRICED, CTE | SUBLINK},
 		{sift_agg_inline_laterals, ROWS, SUBQUERY},
 		{sift_agg_inline_mappings, PRICED, LATERAL | SUBQUERY | LEFT_JOIN},
