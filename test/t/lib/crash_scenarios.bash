@@ -79,13 +79,14 @@ answers_hold() {
 	[[ $out == "$plain" ]] || { diag "the answers through the indexes differ from the plain plan"; return 1; }
 	[[ $TWINS != t ]] || [[ $(sql cm "$QT tbl" "$QT tbl_h" | uniq | wc -l) -eq 1 ]] || { diag "the sift_table differs from its heap twin"; return 1; }
 }
-indexes_verify() { sql cm "$([[ ${name:-} == f2_* ]] && echo "$VERIFY_F2" || echo "$VERIFY")" >&2; }
+verify_sql() { [[ ${1:-} == f2_* ]] && echo "$VERIFY_F2" || echo "$VERIFY"; }
+indexes_verify() { sql cm "$(verify_sql "${name:-}")" >&2; }
 healthy() { indexes_verify && answers_hold; } # the indexes verify and the answers through them are the plain plan's and REF
 healthy_fresh() { indexes_verify && answers_hold "$REF"; } # healthy, right after REF was taken (by fresh)
 fresh() { # SETUP: statements split at @@ run in one session; a last one !crash stops the server immediately and starts it again
 	local setup=$1 crash=
 	[[ $setup != *'@@!crash' ]] || { setup=${setup%@@!crash}; crash=1; }
-	sql cm "DROP TABLE IF EXISTS docs, tbl, tbl_h, gp CASCADE" "$BASE" >/dev/null || return 1
+	sql cm "DROP TABLE IF EXISTS docs, tbl, tbl_h, gp CASCADE" "DROP FUNCTION IF EXISTS scope_missing()" "$BASE" >/dev/null || return 1
 	TWINS=f
 	[[ -z $setup ]] || { IFS=$'\x1f' read -ra stmts <<<"${setup//@@/$'\x1f'}"; TWINS=$(sql cm "${stmts[@]}" "SELECT to_regclass('tbl') IS NOT NULL" | tail -1); } || return 1
 	[[ -z $crash ]] || { pg_ctl -D "$D/data" -m immediate -w stop >/dev/null 2>&1; node_start cm || return 1; }

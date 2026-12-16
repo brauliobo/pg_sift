@@ -35,7 +35,7 @@ for row in "${SCENARIOS[@]}"; do IFS='~' read -r name setup op <<<"$row"; SETUP[
 
 on_standby() { # the checks of a healthy node on the standby: indexes verify, store check, answers equal REF through the indexes and without
 	local plain idx
-	sql sb "$([[ ${name:-} == f2_* ]] && echo "$VERIFY_F2" || echo "$VERIFY")" >&2 || return 1
+	sql sb "$(verify_sql "${name:-}")" >&2 || return 1
 	plain=$(sql sb "${PLAIN[@]}" "$QA" "$QB" 2>&1)
 	[[ $plain == "$REF" ]] || { diag "the plain answers of the standby are not the primary's: $plain"; return 1; }
 	idx=$(sql sb "${IDX[@]}" "$QA" "$QB" 2>&1)
@@ -53,18 +53,21 @@ drop_invalid() { # an INVALID index (a build that was stopped) is dropped as an 
 
 # the quick tier runs one diagonal of the (update, fault) square of a family: error in the middle and kill at the end, or kill in the middle and error at the end, by turns, so that
 # every update and every fault is run in each family and all four combinations in the matrix as a whole, and one of the two faults of each gate (cancel and an immediate stop by turns); the full tier runs them all
+last_name=
 fi=0
 for name in "${FAMILIES[@]}"; do
 	[[ -z ${SIFT_FAULT_ONLY:-} || $name =~ $SIFT_FAULT_ONLY ]] || continue
 	(( ++fi ))
 	mine || continue
 	fresh "${SETUP[$name]}" || bail "$name: setup"
+	last_name=$name
 	k=$(op_stmts "$name"; sql cm "${OPS[@]}" "SELECT sift._test_dir_updates()" | tail -1) || bail "$name: the operation failed in a clean state"
 	(( k > 0 )) || continue
 	for n in $(( (k + 1) / 2 )) "-$k"; do
 		for kind in 1 0; do
 			[[ $TIER == full ]] || (( (n > 0) == ((fi + (kind == 1)) % 2) )) || continue
 			fresh "${SETUP[$name]}" || bail "$name: setup"
+			last_name=$name
 			REF=$(sql cm "${PLAIN[@]}" "$QA" "$QB" 2>&1)
 			op_stmts "$name"
 			sql cm "SET sift.test_crash_dir = $n" "SET sift.test_crash_kind = $kind" "${OPS[@]}" >/dev/null 2>&1
@@ -94,6 +97,7 @@ for row in "${GATE_FAMILIES[@]}"; do
 	for fault in cancel immediate; do
 		[[ $TIER == full || $fault == $([[ $((gi % 2)) == 1 ]] && echo cancel || echo immediate) ]] || continue
 		fresh "${SETUP[$name]}" || bail "$name: setup"
+		last_name=$name
 		REF=$(sql cm "${PLAIN[@]}" "$QA" "$QB" 2>&1)
 		gate_spec "$gname"
 		[[ $name != f2_compact ]] || GATE_SET+=("SET sift.standby_conflicts = off")
@@ -126,6 +130,6 @@ done
 
 node_promote sb
 wait_for "[[ \$(sql sb \"SELECT pg_is_in_recovery()\") == f ]]" 60 || bail "the standby did not promote"
-if sql sb "$VERIFY" >&2; then ok "the promoted standby verifies every index"; else not_ok "the promoted standby does not verify"; fi
+if sql sb "$(verify_sql "$last_name")" >&2; then ok "the promoted standby verifies every index"; else not_ok "the promoted standby does not verify"; fi
 done_testing
 finish
