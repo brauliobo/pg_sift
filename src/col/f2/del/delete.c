@@ -502,47 +502,122 @@ write_merged_dv(Relation rel, uint32 part_id, const SiftPartDesc *d, const SiftD
 	sift_dv_write_streams(rel, part_id, &stream, &outp, 1, guard);
 }
 
-/* What an attempt holds while it runs: the guard of its reads without the part lock, then the part lock */
 typedef struct LockfreeHold
 {
-	bool		reading;
-	bool		part_locked;
+	bool		reading, part_locked;
+	BlockNumber settled, pend_head, pend_base, *settled_pages;
+	int			nsettled_pages;
 } LockfreeHold;
+
+typedef struct LockfreeView
+{
+	SiftPartitionEntry entry;
+	SiftPartTailView tv;
+	SiftPartDesc *parts;
+	SiftCdRemapMap *rm;
+	uint64		cd_appends;
+	SiftPendDelRec *pend, *recs, *keep;
+	BlockNumber *pend_pages, settled;
+	SiftPendDelSnap snap;
+	bool	   *running, fold_pd, nothing_to_do;
+	int			nparts, npend, npend_pages, n, nkeep;
+} LockfreeView;
+
+static void
+locate_part(Relation rel, uint32 part_id, const SiftPartDesc *d, const CandSet *cs, bool *done, int remaining,
+			const SiftCdRemapMap *rm, Marks *mk, const SiftDvImage **dead_rows, uint32 *ngranules, uint16 **grows, bool *unaborted)
+{
+	SiftPart   *part = sift_part_open_desc(rel, d, part_id);
+	SiftGranuleDesc *dir = sift_part_granule_dir(rel, part);
+
+	*ngranules = part->hdr.ngranules;
+	*grows = granule_rows(dir, *ngranules);
+	*dead_rows = d->dv_blk != InvalidBlockNumber ? sift_dv_image_read(rel, d, *grows, unaborted) : NULL;
+	locate_ordered(rel, part, dir, cs, done, remaining, mk, *dead_rows, rm);
+}
+
+static void
+apply_dv_delta(Relation rel, const SiftPartDesc *d, SiftDvAppend *append, SiftPartDesc *updated, int *nupdated)
+{
+	const uint32 sflags = SIFT_PART_DESC_DV_TAIL_KNOWN | SIFT_PART_DESC_HAS_DELTA_TAIL;
+
+	sift_dv_write_delta(rel, d, append);
+	if ((d->section_flags & sflags) != sflags || (d->section_flags & SIFT_PART_DESC_DV_META) != 0)
+	{
+		updated[*nupdated] = *d;
+		updated[(*nupdated)++].section_flags = (d->section_flags & ~SIFT_PART_DESC_DV_META) | sflags;
+	}
+}
+
+static void
+stage_fold_pend(Relation rel, uint64 part_id, const SiftPartTailView *tv, SiftManifestEdit *e, BlockNumber pend_base,
+				const SiftPendDelRec *keep, int nsettle, int nin_recs, const SiftPendDelRec *waiting, int nwaiting, uint16 wait,
+				const SiftPendDelRec *suffix, int nsuffix, uint16 suffix_wait, BlockNumber volatile *v_pend_head)
+{
+	e->new_pend_del_blk = sift_pend_del_settle(rel, part_id, pend_base, keep + nin_recs, nsettle - nin_recs);
+	*v_pend_head = e->new_pend_del_blk;
+	if (nwaiting > 0) *v_pend_head = e->new_pend_del_blk = sift_pend_del_chain(rel, part_id, e->new_pend_del_blk, waiting, nwaiting, wait);
+	if (nsuffix > 0) *v_pend_head = e->new_pend_del_blk = sift_pend_del_chain(rel, part_id, e->new_pend_del_blk, suffix, nsuffix, suffix_wait);
+	e->set_pend_del = e->new_pend_del_blk != tv->pd_head;
+	if (e->set_pend_del && e->new_pend_del_blk != InvalidBlockNumber)
+	{
+		SiftChainStamp pst = sift_pend_del_stamp(rel, part_id, e->new_pend_del_blk, SIFT_PD_CHAIN_ALL);
+		e->new_pend_del_pages = pst.pages; e->new_pend_del_recs = pst.count;
+	}
+}
 
 static bool
 del_entry_tail(Relation rel, uint64 part_id, const uint8 *key_lo, SiftPartitionEntry *e, SiftPartTailView *tv)
 {
-	if (!sift_manifest_find_entry(rel, part_id, key_lo, e))
-		return false;
+	if (!sift_manifest_find_entry(rel, part_id, key_lo, e)) return false;
 	sift_part_tail_read(rel, e, tv);
 	return true;
 }
 
+static int
+combine_recs(const SiftPendDelRec *pend, int npend, const SiftPendDelRec *recs_in, int n_in,
+			 SiftPendDelRec **recs, SiftPendDelRec **keep, int *nkeep, bool **running)
+{
+	if ((int64) n_in + npend >= INT_MAX)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sift: a bulk delete of %d rows meets %d pending deletes, more than %d", n_in, npend, INT_MAX - 1), errhint("Delete the rows in smaller batches.")));
+	*recs = del_array((Size) n_in + npend, sizeof(SiftPendDelRec), 0);
+	if (npend > 0) memcpy(*recs, pend, (Size) npend * sizeof(SiftPendDelRec));
+	if (n_in > 0) memcpy(*recs + npend, recs_in, (Size) n_in * sizeof(SiftPendDelRec));
+	return drop_aborted(*recs, sift_pend_del_unpair(*recs, npend + n_in, 0, keep, nkeep), running);
+}
+
 static bool
-lockfree_view(Relation rel, uint64 part_id, const uint8 *key_lo, bool fold, SiftPartitionEntry *entry, SiftPartTailView *tv,
-			  SiftPartDesc **parts, int *nparts, SiftCdRemapMap **rm, uint64 *cd_appends)
+lockfree_view(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec *recs_in, int n_in, bool fold, LockfreeView *v)
 {
 	SiftStructRead read;
 	uint64		ver;
 	bool volatile ok = false;
 
+	memset(v, 0, sizeof(*v));
+	v->settled = InvalidBlockNumber;
 	sift_struct_read_begin(rel, &read);
 	PG_TRY();
 	{
-		*cd_appends = sift_part_appends(&rel->rd_locator, (uint32) part_id);
-		if (sift_manifest_find_entry_ver(rel, part_id, key_lo, entry, &ver) &&
-			sift_part_tail_read_chain_at(&read, entry, ver, UINT64_MAX, tv) &&
-			tv->l0_head == InvalidBlockNumber && (!fold || tv->pd_head == InvalidBlockNumber))
+		v->cd_appends = sift_part_appends(&rel->rd_locator, (uint32) part_id);
+		if (sift_manifest_find_entry_ver(rel, part_id, key_lo, &v->entry, &ver) &&
+			sift_part_tail_read_chain_at(&read, &v->entry, ver, UINT64_MAX, &v->tv) && v->tv.l0_head == InvalidBlockNumber)
 		{
-			*rm = sift_cdi_remap_load(rel, entry, tv, ver);
-			*parts = sift_manifest_read_parts(rel, entry, nparts);
+			if (fold && v->tv.pd_head != InvalidBlockNumber)
+			{
+				if (!sift_pend_del_chain_ready(rel, &v->entry, 0, 0, false)) v->nothing_to_do = (n_in == 0);
+				else { v->fold_pd = true; v->pend = sift_pend_del_read_unsettled_ro(rel, part_id, v->tv.pd_head, &v->settled, &v->npend, &v->pend_pages, &v->npend_pages, &v->snap); }
+			}
+			else if (n_in == 0) v->nothing_to_do = true;
+			if (!v->nothing_to_do)
+			{
+				v->n = combine_recs(v->pend, v->npend, recs_in, n_in, &v->recs, &v->keep, &v->nkeep, &v->running);
+				v->rm = sift_cdi_remap_load(rel, &v->entry, &v->tv, ver);
+				v->parts = sift_manifest_read_parts(rel, &v->entry, &v->nparts);
+			}
 			ok = true;
 		}
 	}
-	PG_FINALLY();
-	{
-		sift_struct_read_end(&read);
-	}
+	PG_FINALLY(); { sift_struct_read_end(&read); }
 	PG_END_TRY();
 	return ok;
 }
@@ -552,148 +627,118 @@ lockfree_run(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key
 			 bool fold, const SiftPartSpec *spec, SiftMemTracker *mem, int *resolved_out, bool *range_changed,
 			 volatile LockfreeHold *hold, SiftUncommittedGuard *guard, volatile bool *committed)
 {
-	SiftPartitionEntry entry, now_entry;
-	SiftPartTailView tv, now_tv;
-	SiftPartDesc *parts, *updated;
-	int			nparts, n, nkeep, nwaiting, nupdated = 0, nrel = 0, resolved = 0, remaining = 0;
-	SiftPendDelRec *recs, *keep, *waiting = NULL;
-	bool	   *done, *running, raced = false;
+	LockfreeView v;
+	SiftPartitionEntry now_entry;
+	SiftPartTailView now_tv;
+	SiftPartDesc *updated;
+	int			nwaiting, nupdated = 0, nrel = 0, resolved = 0, remaining, nsettle = 0, npin = 0, nin_recs = 0, nsettled_pages = 0, nsuffix = 0;
+	const bool	budgeted = n_in == 0 && sift_maint_step_active();
+	const uint64 budget = budgeted ? sift_f2_step_budget() : 0;
+	SiftPendDelRec *waiting = NULL, *suffix = NULL;
+	BlockNumber *settled_pages = NULL;
+	bool	   *done, raced = false;
 	CandSet		cs;
 	SiftU64Set	remapped;
-	SiftCdRemapMap *rm;
 	LockfreePartWork *work;
-	uint64		gen = 0, gen_end = 0, cd_appends;
+	uint64		gen = 0, gen_end = 0;
 	SiftExtent *rel_ext;
 	SiftManifestEdit e = {.part_id = part_id,.key_lo = key_lo};
 	MemoryContext part_cx;
 
 	(void) spec;
-	recs = del_array(Max(n_in, 1), sizeof(SiftPendDelRec), 0);
-	if (n_in > 0) memcpy(recs, recs_in, n_in * sizeof(SiftPendDelRec));
-	n = drop_aborted(recs, sift_pend_del_unpair(recs, n_in, 0, &keep, &nkeep), &running);
-	if (!lockfree_view(rel, part_id, key_lo, fold, &entry, &tv, &parts, &nparts, &rm, &cd_appends))
-		return false;
-	done = del_array(Max(n, 1), sizeof(bool), MCXT_ALLOC_ZERO);
-	cs = cand_set(recs, n);
-	work = palloc0(Max(nparts, 1) * sizeof(LockfreePartWork));
+	if (!lockfree_view(rel, part_id, key_lo, recs_in, n_in, fold, &v)) return false;
+	if (v.nothing_to_do) { *resolved_out = 0; return true; }
+	done = del_array(Max(v.n, 1), sizeof(bool), MCXT_ALLOC_ZERO);
+	cs = cand_set(v.recs, v.n);
+	work = palloc0(Max(v.nparts, 1) * sizeof(LockfreePartWork));
 	part_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift del bulk lockfree part");
-	sift_u64_set_init(&remapped, rm != NULL ? rm->n : 0);
-	for (int i = 0; rm != NULL && i < rm->n; i++) sift_u64_set_add(&remapped, rm->slot[i].part_gen);
-	for (int i = 0; i < n; i++) remaining += !done[i];
-	for (int p = 0; p < nparts && remaining > 0; p++)
+	sift_u64_set_init(&remapped, v.rm != NULL ? v.rm->n : 0);
+	for (int i = 0; v.rm != NULL && i < v.rm->n; i++) sift_u64_set_add(&remapped, v.rm->slot[i].part_gen);
+	remaining = v.n;
+	for (int p = 0; p < v.nparts && remaining > 0 && (!budgeted || !sift_maint_step_spent(budget)); p++)
 	{
 		MemoryContext outer;
-		SiftPartDesc *d = &parts[p];
-		SiftPart   *part;
-		SiftGranuleDesc *dir;
+		SiftPartDesc *d = &v.parts[p];
 		Marks		mk = {.cx = part_cx};
 		const SiftDvImage *dead_rows = NULL;
+		uint32		ngranules;
 		uint16	   *grows;
 		bool		unaborted = false;
 
 		CHECK_FOR_INTERRUPTS();
-		if (!sift_u64_set_has(&remapped, d->part_gen) && !part_may_hold(&cs.order, d, done))
-			continue;
+		if (!sift_u64_set_has(&remapped, d->part_gen) && !part_may_hold(&cs.order, d, done)) continue;
 		outer = MemoryContextSwitchTo(part_cx);
-		part = sift_part_open_desc(rel, d, (uint32) part_id);
-		dir = sift_part_granule_dir(rel, part);
-		grows = granule_rows(dir, part->hdr.ngranules);
-		if (d->dv_blk != InvalidBlockNumber)
-			dead_rows = sift_dv_image_read(rel, d, grows, &unaborted);
-		locate_ordered(rel, part, dir, &cs, done, remaining, &mk, dead_rows, rm);
+		locate_part(rel, (uint32) part_id, d, &cs, done, remaining, v.rm, &mk, &dead_rows, &ngranules, &grows, &unaborted);
 		if (mk.n > 0)
 		{
 			LockfreePartWork *w = &work[p];
-
 			w->marks = mk.n;
-			if (dead_rows != NULL)
-				w->orig_stream_len = sift_dv_image_header(dead_rows)->stream_len;
-			if (!unaborted && sift_dvd_part_takes(d))
-				w->append = sift_dv_prepare_delta(rel, d, dead_rows, mk.v, mk.n, outer);
-			if (w->append == NULL)
-				write_merged_dv(rel, (uint32) part_id, d, dead_rows, &mk, part->hdr.ngranules, grows,
-								&gen, &gen_end, (uint64) (nparts - p), guard, &w->out);
-			resolved += mk.n;
-			remaining -= mk.n;
+			if (dead_rows != NULL) w->orig_stream_len = sift_dv_image_header(dead_rows)->stream_len;
+			if (!unaborted && sift_dvd_part_takes(d)) w->append = sift_dv_prepare_delta(rel, d, dead_rows, mk.v, mk.n, outer);
+			if (w->append == NULL) write_merged_dv(rel, (uint32) part_id, d, dead_rows, &mk, ngranules, grows, &gen, &gen_end, (uint64) (v.nparts - p), guard, &w->out);
+			resolved += mk.n; remaining -= mk.n;
 		}
-		MemoryContextSwitchTo(outer);
-		(void) sift_mem_used(mem);
-		MemoryContextReset(part_cx);
+		MemoryContextSwitchTo(outer); (void) sift_mem_used(mem); MemoryContextReset(part_cx);
 	}
-	MemoryContextDelete(part_cx);
-	sift_u64_set_free(&remapped);
-	sift_cd_remap_free(rm);
+	MemoryContextDelete(part_cx); sift_u64_set_free(&remapped); sift_cd_remap_free(v.rm);
+	if (v.fold_pd) SIFT_DEL_FOLD_GATE();
+	if (n_in > 0) SIFT_F2_GATE(SIFT_F2_GATE_DEL_PREP);
 	uint16 wait = sift_pend_del_wait_reason(rel, false);
-
-	nwaiting = unresolved_waiting(recs, n, done, running, wait, false, &waiting);
-	SIFT_F2_GATE(SIFT_F2_GATE_DEL_PREP);
+	nwaiting = unresolved_waiting(v.recs, v.n, done, v.running, wait, budgeted && sift_maint_step_spent(budget), &waiting);
 	/* Microsecond validation + atomic DV-tail/manifest swap under the partition change lock: what was read without it is validated under it, so the reclaim is let back in first */
-	sift_horizon_vacuum_read_end(rel);
-	hold->reading = false;
-	sift_manifest_lock_pair(rel, part_id, part_id, true);
-	hold->part_locked = true;
+	sift_horizon_vacuum_read_end(rel); hold->reading = false;
+	sift_manifest_lock_pair(rel, part_id, part_id, true); hold->part_locked = true;
 	if (key_hi != NULL && !sift_manifest_route_check(rel, part_id, key_lo, key_hi, &now_entry))
 		*range_changed = raced = true;
 	else if (!del_entry_tail(rel, part_id, key_lo, &now_entry, &now_tv) ||
-		now_entry.manifest_blk != entry.manifest_blk || now_entry.manifest_gen != entry.manifest_gen ||
-		now_tv.tail_blk != tv.tail_blk || now_tv.tail_seq != tv.tail_seq ||
-		now_tv.l0_head != InvalidBlockNumber || (fold && now_tv.pd_head != InvalidBlockNumber) ||
-		now_entry.flags != entry.flags || sift_part_appends(&rel->rd_locator, (uint32) part_id) != cd_appends)
+		now_entry.manifest_blk != v.entry.manifest_blk || now_entry.manifest_gen != v.entry.manifest_gen ||
+		now_tv.tail_blk != v.tv.tail_blk || now_tv.tail_seq != v.tv.tail_seq || now_tv.l0_head != InvalidBlockNumber ||
+		((v.fold_pd || fold) && now_tv.pd_head != v.tv.pd_head) ||
+		now_entry.flags != v.entry.flags || sift_part_appends(&rel->rd_locator, (uint32) part_id) != v.cd_appends)
 		raced = true;
-	for (int p = 0; !raced && p < nparts; p++)
-		if (work[p].orig_stream_len != 0 && sift_dv_stream_len(rel, parts[p].dv_blk) != work[p].orig_stream_len)
-			raced = true;
+	for (int p = 0; !raced && p < v.nparts; p++)
+		if (work[p].orig_stream_len != 0 && sift_dv_stream_len(rel, v.parts[p].dv_blk) != work[p].orig_stream_len) raced = true;
+	if (!raced && v.fold_pd && !sift_pend_del_tail_suffix(rel, part_id, &v.snap, v.pend, v.npend, &suffix, &nsuffix))
+		raced = true;
 	if (raced)
 	{
-		sift_manifest_lock_pair(rel, part_id, part_id, false);
-		hold->part_locked = false;
-		sift_uncommitted_guard_abort_quiet(guard);
-		return false;
+		sift_manifest_lock_pair(rel, part_id, part_id, false); hold->part_locked = false;
+		sift_uncommitted_guard_abort_quiet(guard); return false;
 	}
-	updated = palloc(Max(nparts, 1) * sizeof(*updated));
-	rel_ext = palloc((Size) (nparts + 1) * sizeof(*rel_ext));
-	for (int p = 0; p < nparts; p++)
+	if (v.fold_pd)
+	{
+		if (v.settled != InvalidBlockNumber) v.settled = sift_pend_del_trim_settled(rel, (uint32) part_id, v.settled, &settled_pages, &nsettled_pages);
+		hold->settled = v.settled; hold->settled_pages = settled_pages; hold->nsettled_pages = nsettled_pages;
+		nsettle = v.nkeep;
+		npin = sift_pend_del_settleable(rel, part_id, v.pend_pages, nsettled_pages == 0 && nsuffix == 0 ? v.npend_pages : 0, nsettle, &nin_recs);
+		hold->pend_base = npin > 0 ? v.pend_pages[npin - 1] : v.settled;
+	}
+	updated = palloc(Max(v.nparts, 1) * sizeof(*updated));
+	rel_ext = palloc((Size) (v.nparts + v.npend_pages + nsettled_pages + 1) * sizeof(*rel_ext));
+	for (int i = npin; v.fold_pd && i < v.npend_pages + nsettled_pages; i++)
+		rel_ext[nrel++] = (SiftExtent) {i < v.npend_pages ? v.pend_pages[i] : settled_pages[i - v.npend_pages], 1};
+	for (int p = 0; p < v.nparts; p++)
 	{
 		LockfreePartWork *w = &work[p];
-		SiftPartDesc *d = &parts[p];
-
-		if (w->marks == 0)
-			continue;
+		SiftPartDesc *d = &v.parts[p];
+		if (w->marks == 0) continue;
 		sift_derived_request_for_base_part(rel, part_id, d->level > 0, w->marks);
-		if (w->append != NULL)
-		{
-			const uint32 sflags = SIFT_PART_DESC_DV_TAIL_KNOWN | SIFT_PART_DESC_HAS_DELTA_TAIL;
-
-			sift_dv_write_delta(rel, d, w->append);
-			if ((d->section_flags & sflags) != sflags || (d->section_flags & SIFT_PART_DESC_DV_META) != 0)
-			{
-				updated[nupdated] = *d;
-				updated[nupdated].section_flags = (updated[nupdated].section_flags & ~SIFT_PART_DESC_DV_META) | sflags;
-				nupdated++;
-			}
-		}
-		else
-		{
-			updated[nupdated++] = w->out;
-			sift_dv_extents_push(rel, d, &rel_ext, &nrel);
-		}
+		if (w->append != NULL) apply_dv_delta(rel, d, w->append, updated, &nupdated);
+		else { updated[nupdated++] = w->out; sift_dv_extents_push(rel, d, &rel_ext, &nrel); }
 	}
-	e.update_parts = updated;
-	e.nupdate = nupdated;
-	e.release = rel_ext;
-	e.nrelease = nrel;
-	e.committed = committed;
-	if (e.nupdate > 0 || e.nrelease > 0)
-		sift_manifest_commit(rel, &e);
-	*committed = true;
-	sift_uncommitted_guard_disarm(guard);
-	if (nkeep > 0)
-		(void) sift_pend_del_append(rel, part_id, key_lo, keep, nkeep, 0);
-	if (nwaiting > 0)
-		(void) sift_pend_del_append(rel, part_id, key_lo, waiting, nwaiting, wait);
+	if (v.fold_pd)
+		stage_fold_pend(rel, part_id, &now_tv, &e, hold->pend_base, v.keep, nsettle, nin_recs, waiting, nwaiting, wait, suffix, nsuffix, v.snap.tail_wait, &hold->pend_head);
+	e.update_parts = updated; e.nupdate = nupdated; e.release = rel_ext; e.nrelease = nrel; e.committed = committed;
+	if (e.nupdate > 0 || e.nrelease > 0) sift_manifest_commit(rel, &e);
+	else if (e.set_pend_del) sift_part_tail_commit_heads(rel, &now_entry, &now_tv, &e);
+	*committed = true; sift_uncommitted_guard_disarm(guard);
+	if (!v.fold_pd)
+	{
+		if (v.nkeep > 0) (void) sift_pend_del_append(rel, part_id, key_lo, v.keep, v.nkeep, 0);
+		if (nwaiting > 0) (void) sift_pend_del_append(rel, part_id, key_lo, waiting, nwaiting, wait);
+	}
 	(void) sift_mem_used(mem);
-	sift_manifest_lock_pair(rel, part_id, part_id, false);
-	hold->part_locked = false;
+	sift_manifest_lock_pair(rel, part_id, part_id, false); hold->part_locked = false;
 	*resolved_out = resolved;
 	return true;
 }
@@ -706,55 +751,36 @@ del_bulk_locked(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *
 	SiftPartDesc *parts, *updated;
 	int			nparts, n = n_in, nupdated = 0, nrel = 0, npend = 0, npend_pages = 0, nsettled_pages = 0;
 	int			nkeep, nsettle, npin, nin_recs, nwaiting, remaining = 0;
-	int volatile resolved = 0;
+	int volatile resolved = 0, v_nsettled_pages = 0;
 	const bool budgeted = n_in == 0 && sift_maint_step_active();
 	const uint64 budget = budgeted ? sift_f2_step_budget() : 0;
 	BlockNumber settled = InvalidBlockNumber, *pend_pages = NULL, *settled_pages = NULL;
+	BlockNumber *volatile v_settled_pages = NULL;
+	BlockNumber volatile v_settled = InvalidBlockNumber, v_pend_head = InvalidBlockNumber, v_pend_base = InvalidBlockNumber;
 	SiftPendDelRec *recs, *keep, *waiting = NULL, *pend = NULL;
 	bool	   *done, *running, slab_busy = false;
+	bool volatile v_committed = false;
 	CandSet		cs;
 	SiftU64Set	remapped;
-	uint64		gen = 0,
-				gen_end = 0;
+	uint64		gen = 0, gen_end = 0;
 	SiftCdRemapMap *rm;
 	SiftExtent *rel_ext;
 	SiftManifestEdit e = {.part_id = part_id,.key_lo = key_lo};
 	MemoryContext outer_cx = CurrentMemoryContext, part_cx = sift_mem_allocset_create(outer_cx, "sift del bulk part");
-	BlockNumber *volatile v_settled_pages = NULL;
-	BlockNumber volatile v_settled = InvalidBlockNumber, v_pend_head = InvalidBlockNumber, v_pend_base = InvalidBlockNumber;
-	int volatile v_nsettled_pages = 0;
-	bool volatile v_committed = false;
 	SiftUncommittedGuard guard;
 
 	sift_uncommitted_guard_init(&guard, rel);
-	if (key_hi != NULL)
-	{
-		if (!sift_l0_lock_range(rel, part_id, key_lo, key_hi, &locked))
-		{ MemoryContextDelete(part_cx); return -1; }
-	}
-	else
-		sift_manifest_lock_part(rel, &part_id, &key_lo, &locked);
+	if (key_hi != NULL) { if (!sift_l0_lock_range(rel, part_id, key_lo, key_hi, &locked)) { MemoryContextDelete(part_cx); return -1; } }
+	else sift_manifest_lock_part(rel, &part_id, &key_lo, &locked);
 	PG_TRY();
 	{
-		entry = locked;
-		sift_part_tail_read(rel, &entry, &tv);
-		e.part_id = part_id;
-		e.key_lo = key_lo;
+		entry = locked; sift_part_tail_read(rel, &entry, &tv); e.part_id = part_id; e.key_lo = key_lo;
 		fold = fold && (tv.pd_head == InvalidBlockNumber || sift_pend_del_chain_ready(rel, &entry, 0, 0, flush != NULL));
-		if (n_in == 0 && (!fold || tv.pd_head == InvalidBlockNumber))
-			goto done;
+		if (n_in == 0 && (!fold || tv.pd_head == InvalidBlockNumber)) goto done;
 		if (fold && tv.pd_head != InvalidBlockNumber)
 			pend = sift_pend_del_read_unsettled(rel, part_id, tv.pd_head, &settled, &npend, &pend_pages, &npend_pages, &settled_pages, &nsettled_pages);
-		v_settled = settled;
-		v_settled_pages = settled_pages;
-		v_nsettled_pages = nsettled_pages;
-		v_pend_base = settled;
-		if ((int64) n_in + npend >= INT_MAX)
-			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sift: a bulk delete of %d rows meets %d pending deletes, more than %d", n_in, npend, INT_MAX - 1), errhint("Delete the rows in smaller batches.")));
-		recs = del_array((Size) n_in + npend, sizeof(SiftPendDelRec), 0);
-		if (npend > 0) memcpy(recs, pend, npend * sizeof(SiftPendDelRec));
-		if (n_in > 0) memcpy(recs + npend, recs_in, n_in * sizeof(SiftPendDelRec));
-		n = drop_aborted(recs, sift_pend_del_unpair(recs, npend + n_in, 0, &keep, &nkeep), &running);
+		v_settled = v_pend_base = settled; v_settled_pages = settled_pages; v_nsettled_pages = nsettled_pages;
+		n = combine_recs(pend, npend, recs_in, n_in, &recs, &keep, &nkeep, &running);
 		nsettle = fold ? nkeep : 0;
 		npin = sift_pend_del_settleable(rel, part_id, pend_pages, fold && nsettled_pages == 0 ? npend_pages : 0, nsettle, &nin_recs);
 		v_pend_base = npin > 0 ? pend_pages[npin - 1] : settled;
@@ -786,11 +812,10 @@ del_bulk_locked(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *
 		{
 			MemoryContext outer;
 			SiftPartDesc *d = &parts[p];
-			SiftPart   *part;
-			SiftGranuleDesc *dir;
 			Marks		mk = {.cx = part_cx};
 			const SiftDvImage *dead_rows = NULL;
 			SiftDvAppend *append = NULL;
+			uint32		ngranules;
 			uint16	   *grows;
 			bool		unaborted = false;
 
@@ -798,34 +823,17 @@ del_bulk_locked(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *
 			if (!sift_u64_set_has(&remapped, d->part_gen) && !part_may_hold(&cs.order, d, done))
 				continue;
 			outer = MemoryContextSwitchTo(part_cx);
-			part = sift_part_open_desc(rel, d, (uint32) part_id);
-			dir = sift_part_granule_dir(rel, part);
-			grows = granule_rows(dir, part->hdr.ngranules);
-			if (d->dv_blk != InvalidBlockNumber)
-				dead_rows = sift_dv_image_read(rel, d, grows, &unaborted);
-			locate_ordered(rel, part, dir, &cs, done, remaining, &mk, dead_rows, rm);
+			locate_part(rel, (uint32) part_id, d, &cs, done, remaining, rm, &mk, &dead_rows, &ngranules, &grows, &unaborted);
 			if (mk.n > 0 && !unaborted && sift_dvd_part_takes(d))
 				append = sift_dv_prepare_delta(rel, d, dead_rows, mk.v, mk.n, part_cx);
 			if (append != NULL)
-			{
-				const uint32 sflags = SIFT_PART_DESC_DV_TAIL_KNOWN | SIFT_PART_DESC_HAS_DELTA_TAIL;
-
-				sift_dv_write_delta(rel, d, append);
-				if ((d->section_flags & sflags) != sflags || (d->section_flags & SIFT_PART_DESC_DV_META) != 0)
-				{
-					updated[nupdated] = *d;
-					updated[nupdated].section_flags = (updated[nupdated].section_flags & ~SIFT_PART_DESC_DV_META) | sflags;
-					nupdated++;
-				}
-			}
+				apply_dv_delta(rel, d, append, updated, &nupdated);
 			else if (mk.n > 0)
 			{
-				write_merged_dv(rel, (uint32) part_id, d, dead_rows, &mk, part->hdr.ngranules, grows,
-								&gen, &gen_end, (uint64) (nparts - p), &guard, &updated[nupdated++]);
+				write_merged_dv(rel, (uint32) part_id, d, dead_rows, &mk, ngranules, grows, &gen, &gen_end, (uint64) (nparts - p), &guard, &updated[nupdated++]);
 				sift_dv_extents_push(rel, d, &rel_ext, &nrel);
 			}
-			if (mk.n > 0)
-				sift_derived_request_for_base_part(rel, part_id, d->level > 0, mk.n);
+			if (mk.n > 0) sift_derived_request_for_base_part(rel, part_id, d->level > 0, mk.n);
 			resolved += mk.n; remaining -= mk.n;
 			MemoryContextSwitchTo(outer); (void) sift_mem_used(mem); MemoryContextReset(part_cx);
 		}
@@ -836,18 +844,7 @@ del_bulk_locked(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *
 		nwaiting = unresolved_waiting(recs, n, done, running, wait, budgeted && sift_maint_step_spent(budget), &waiting);
 		e.update_parts = updated; e.nupdate = nupdated;
 		if (fold)
-		{
-			e.new_pend_del_blk = sift_pend_del_settle(rel, part_id, v_pend_base, keep + nin_recs, nsettle - nin_recs);
-			v_pend_head = e.new_pend_del_blk;
-			if (nwaiting > 0)
-				v_pend_head = e.new_pend_del_blk = sift_pend_del_chain(rel, part_id, e.new_pend_del_blk, waiting, nwaiting, wait);
-			e.set_pend_del = e.new_pend_del_blk != tv.pd_head;
-			if (e.set_pend_del && e.new_pend_del_blk != InvalidBlockNumber)
-			{
-				SiftChainStamp pst = sift_pend_del_stamp(rel, part_id, e.new_pend_del_blk, SIFT_PD_CHAIN_ALL);
-				e.new_pend_del_pages = pst.pages; e.new_pend_del_recs = pst.count;
-			}
-		}
+			stage_fold_pend(rel, part_id, &tv, &e, v_pend_base, keep, nsettle, nin_recs, waiting, nwaiting, wait, NULL, 0, 0, &v_pend_head);
 		e.release = rel_ext; e.nrelease = nrel; e.committed = &v_committed;
 		if (e.nupdate > 0 || e.nrelease > 0) sift_manifest_commit(rel, &e);
 		else if (e.set_pend_del) sift_part_tail_commit_heads(rel, &entry, &tv, &e);
@@ -893,35 +890,33 @@ done:
 static bool
 lockfree_attempt(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftPendDelRec *recs_in, int n_in, bool fold, const SiftPartSpec *spec, SiftMemTracker *mem, int *resolved, bool *range_changed)
 {
-	volatile LockfreeHold hold = {.reading = true};
+	volatile LockfreeHold hold = {.reading = true,.settled = InvalidBlockNumber,.pend_head = InvalidBlockNumber,.pend_base = InvalidBlockNumber};
 	MemoryContext old_cx = CurrentMemoryContext;
-	bool volatile ok = false;
-	volatile bool committed = false;
+	bool volatile ok = false, committed = false;
 	SiftUncommittedGuard guard;
 
 	sift_uncommitted_guard_init(&guard, rel);
 	sift_horizon_vacuum_read_begin(rel);
-	PG_TRY();
-	{
-		ok = lockfree_run(rel, part_id, key_lo, key_hi, recs_in, n_in, fold, spec, mem, resolved, range_changed, &hold, &guard, &committed);
-	}
+	PG_TRY(); { ok = lockfree_run(rel, part_id, key_lo, key_hi, recs_in, n_in, fold, spec, mem, resolved, range_changed, &hold, &guard, &committed); }
 	PG_CATCH();
 	{
 		ErrorData  *edata;
 
-		MemoryContextSwitchTo(old_cx);
-		edata = CopyErrorData();
-		FlushErrorState();
-		if (hold.reading)
-			sift_horizon_vacuum_read_end(rel);
-		if (hold.part_locked)
-			sift_manifest_lock_pair(rel, part_id, part_id, false);
+		MemoryContextSwitchTo(old_cx); edata = CopyErrorData(); FlushErrorState();
+		if (!committed && hold.part_locked)
+		{
+			HOLD_INTERRUPTS();
+			sift_pend_del_release_until(rel, part_id, hold.pend_head, hold.pend_base);
+			sift_pend_del_release_trimmed(rel, part_id, key_lo, hold.settled, hold.settled_pages, hold.nsettled_pages, true);
+			RESUME_INTERRUPTS();
+		}
+		if (hold.reading) sift_horizon_vacuum_read_end(rel);
+		if (hold.part_locked) sift_manifest_lock_pair(rel, part_id, part_id, false);
 		sift_uncommitted_guard_finish(&guard, committed);
 		sift_error_rethrow(edata);
 	}
 	PG_END_TRY();
-	if (hold.reading)
-		sift_horizon_vacuum_read_end(rel);
+	if (hold.reading) sift_horizon_vacuum_read_end(rel);
 	sift_uncommitted_guard_disarm(&guard);
 	return ok;
 }
@@ -934,8 +929,10 @@ del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi,
 	bool		nested = sift_part_lock_mode_held(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
 	const int	max_retries = (int) sift_limit(del_lockfree_retries, SIFT_DEL_LOCKFREE_RETRIES);
 
-	if (!nested && n_in > 0 && spec != NULL)
+	if (!nested && (n_in > 0 || fold) && spec != NULL)
 	{
+		bool		fell_back_l0 = false;
+
 		for (int attempt = 0; attempt < max_retries; attempt++)
 		{
 			SiftPartitionEntry probe;
@@ -944,28 +941,27 @@ del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi,
 			int			resolved = 0;
 			bool		ok, range_changed = false;
 
+			if (attempt > 0) { CHECK_FOR_INTERRUPTS(); if (n_in == 0 && sift_maint_step_active() && sift_maint_step_spent(sift_f2_step_budget())) return 0; }
 			if (key_hi != NULL && !sift_manifest_route_check(rel, part_id, key_lo, key_hi, &probe)) return -1;
 			if (!del_entry_tail(rel, part_id, key_lo, &probe, &tv)) return key_hi != NULL ? -1 : 0;
-			if (tv.l0_head != InvalidBlockNumber || (fold && tv.pd_head != InvalidBlockNumber)) break;
+			if (tv.l0_head != InvalidBlockNumber) { fell_back_l0 = true; break; }
+			if (n_in == 0 && tv.pd_head == InvalidBlockNumber) return 0;
 			attempt_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift del bulk attempt");
 			prev_cx = MemoryContextSwitchTo(attempt_cx);
 			ok = lockfree_attempt(rel, part_id, key_lo, key_hi, recs_in, n_in, fold, spec, mem, &resolved, &range_changed);
-			MemoryContextSwitchTo(prev_cx);
-			MemoryContextDelete(attempt_cx);
+			MemoryContextSwitchTo(prev_cx); MemoryContextDelete(attempt_cx);
 			if (range_changed) return -1;
 			if (ok) return resolved;
 		}
+		if (!fell_back_l0 && n_in == 0 && sift_maint_step_active()) return 0;
 	}
 	for (int tries = 0; tries <= max_retries; tries++)
 	{
-		MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift del bulk locked");
-		MemoryContext prev = MemoryContextSwitchTo(cx);
+		MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift del bulk locked"), prev = MemoryContextSwitchTo(cx);
 		BlockNumber flush = InvalidBlockNumber;
-		int			resolved = del_bulk_locked(rel, part_id, key_lo, key_hi, recs_in, n_in, fold, spec, mem,
-												!nested && key_hi == NULL && tries < max_retries ? &flush : NULL);
+		int			resolved = del_bulk_locked(rel, part_id, key_lo, key_hi, recs_in, n_in, fold, spec, mem, !nested && key_hi == NULL && tries < max_retries ? &flush : NULL);
 
-		MemoryContextSwitchTo(prev);
-		MemoryContextDelete(cx);
+		MemoryContextSwitchTo(prev); MemoryContextDelete(cx);
 		if (resolved < 0 || flush == InvalidBlockNumber || (n_in == 0 && sift_maint_step_spent(sift_f2_step_budget()))) return resolved;
 		(void) sift_l0_slab_flush_at(rel, part_id, key_lo, spec, flush);
 	}
@@ -980,16 +976,11 @@ sift_del_bulk_range(Relation rel, uint64 part_id, const uint8 *key_lo, const uin
 	MemoryContext old;
 	int			resolved;
 
-	if (n_in == 0)
-	{
-		SiftPartitionEntry entry; SiftPartTailView tv;
-		if (del_entry_tail(rel, part_id, key_lo, &entry, &tv) && tv.pd_head == InvalidBlockNumber) return 0;
-	}
+	if (n_in == 0) { SiftPartitionEntry entry; SiftPartTailView tv; if (del_entry_tail(rel, part_id, key_lo, &entry, &tv) && tv.pd_head == InvalidBlockNumber) return 0; }
 	sift_mem_init(&mem, "f2_bulkdelete", CurrentMemoryContext, true, SIFT_BUDGET_MAINT_MEM, 1, 1);
 	old = MemoryContextSwitchTo(mem.root_cx);
 	resolved = del_bulk(rel, part_id, key_lo, key_hi, recs_in, n_in, fold, spec, &mem);
-	MemoryContextSwitchTo(old);
-	sift_mem_end(&mem);
+	MemoryContextSwitchTo(old); sift_mem_end(&mem);
 	return resolved;
 }
 

@@ -241,7 +241,7 @@ src/col/f2/cube/test/truth.c	17
 src/col/f2/cube/topk.c	29
 src/col/f2/cube/wire.h	26
 src/col/f2/defaults.c	13
-src/col/f2/del/delete.c	26
+src/col/f2/del/delete.c	8
 src/col/f2/del/delvec.c	11
 src/col/f2/del/delvec_delta.c	10
 src/col/f2/del/pend.c	9

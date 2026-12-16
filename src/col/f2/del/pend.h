@@ -156,6 +156,25 @@ extern SiftPendDelRec *sift_pend_del_read_live(Relation rel, uint64 part_id, Blo
 extern SiftPendDelRec *sift_pend_del_read_unsettled(Relation rel, uint64 part_id, BlockNumber head, BlockNumber *settled, int *n, BlockNumber **pages, int *npages,
 														BlockNumber **released, int *nreleased);
 
+/* Snapshot of the newest unsettled page read lock-free, used under SIFT_PART_CHANGE to detect or preserve in-place appends. */
+typedef struct SiftPendDelSnap
+{
+	BlockNumber head_blk;
+	BlockNumber tail_blk;
+	BlockNumber tail_next_blk;
+	XLogRecPtr	tail_lsn;
+	uint16		tail_nrecs;
+	uint16		tail_held;
+	uint16		tail_wait;
+	bool		rev;
+} SiftPendDelSnap;
+
+extern SiftPendDelRec *sift_pend_del_read_unsettled_ro(Relation rel, uint64 part_id, BlockNumber head, BlockNumber *settled,
+													   int *n, BlockNumber **pages, int *npages, SiftPendDelSnap *snap);
+extern BlockNumber sift_pend_del_trim_settled(Relation rel, uint32 part_id, BlockNumber head, BlockNumber **released, int *nreleased);
+extern bool sift_pend_del_tail_suffix(Relation rel, uint64 part_id, const SiftPendDelSnap *snap,
+									  const SiftPendDelRec *prefix, int nprefix, SiftPendDelRec **suffix, int *nsuffix);
+
 /* Whether a fold of the chain of the partition would resolve a plain delete or drop a pair: false while every record is a pair whose deleter some snapshot may still wait for */
 extern uint16 sift_pend_del_wait_reason(Relation rel, bool slab_busy);
 extern bool sift_pend_del_chain_ready(Relation rel, const SiftPartitionEntry *e, int min_normal, int growing, bool may_flush_slab);

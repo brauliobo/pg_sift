@@ -197,7 +197,7 @@ uint64		sift_pend_del_reads = 0;
 
 /* The records of the chain from the oldest page: a chain made new (SIFT_PEND_DEL_REV) is walked from its newest page back, a forward one from its first; the pages are in the order of */
 static SiftPendDelRec *
-read_chain(Relation rel, uint64 part_id, BlockNumber head, BlockNumber *settled, int *n, BlockNumber **pages, int *npages)
+read_chain(Relation rel, uint64 part_id, BlockNumber head, BlockNumber *settled, int *n, BlockNumber **pages, int *npages, SiftPendDelSnap *snap, bool single_page)
 {
 	int			cap = 8,
 				np = 0;
@@ -215,6 +215,8 @@ read_chain(Relation rel, uint64 part_id, BlockNumber head, BlockNumber *settled,
 
 	if (settled != NULL)
 		*settled = InvalidBlockNumber;
+	if (snap != NULL)
+		*snap = (SiftPendDelSnap) {.head_blk = head,.tail_blk = InvalidBlockNumber,.tail_next_blk = InvalidBlockNumber};
 	for (BlockNumber blk = head; sift_walk_on(&w, blk);)
 	{
 		Buffer		buf;
@@ -236,6 +238,16 @@ read_chain(Relation rel, uint64 part_id, BlockNumber head, BlockNumber *settled,
 			nrecs = repalloc(nrecs, cap * sizeof(int));
 		}
 		rev = np == 0 ? (PD(page)->flags & SIFT_PEND_DEL_REV) != 0 : rev;
+		if (snap != NULL && (np == 0 || !rev))
+		{
+			snap->tail_blk = blk;
+			snap->tail_next_blk = PD(page)->next_blk;
+			snap->tail_lsn = PageGetLSN(page);
+			snap->tail_nrecs = PD(page)->nrecs;
+			snap->tail_held = (uint16) pd_held(page);
+			snap->tail_wait = PD(page)->flags & SIFT_PEND_DEL_WAIT_MASK;
+			snap->rev = rev;
+		}
 		blks[np] = blk;
 		nrecs[np] = PD(page)->nrecs;
 		chunk[np] = palloc(Max(nrecs[np], 1) * sizeof(SiftPendDelRec));
@@ -246,7 +258,7 @@ read_chain(Relation rel, uint64 part_id, BlockNumber head, BlockNumber *settled,
 		if (total > INT_MAX)
 			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("the pending deletes of partition %u hold more than %d records", (uint32) part_id, INT_MAX),
 							errhint("End the transactions that hold old snapshots, then VACUUM the table so that a fold drops the settled pairs.")));
-		blk = PD(page)->next_blk;
+		blk = single_page ? InvalidBlockNumber : PD(page)->next_blk;
 		UnlockReleaseBuffer(buf);
 	}
 	/* check-memory: allow the records of the pages of one chain: the fold at SIFT_PEND_DEL_FOLD_PAGES pages bounds the unsettled ones, the horizon the settled pairs, runs that decode past 1 GB */
@@ -282,7 +294,7 @@ read_chain(Relation rel, uint64 part_id, BlockNumber head, BlockNumber *settled,
 SiftPendDelRec *
 sift_pend_del_read(Relation rel, uint64 part_id, BlockNumber head, int *n, BlockNumber **pages, int *npages)
 {
-	return read_chain(rel, part_id, head, NULL, n, pages, npages);
+	return read_chain(rel, part_id, head, NULL, n, pages, npages, NULL, false);
 }
 
 SiftPendDelRec *
@@ -290,7 +302,7 @@ sift_pend_del_read_live(Relation rel, uint64 part_id, BlockNumber head, int *n)
 {
 	BlockNumber settled = InvalidBlockNumber;
 
-	return read_chain(rel, part_id, head, &settled, n, NULL, NULL);
+	return read_chain(rel, part_id, head, &settled, n, NULL, NULL, NULL, false);
 }
 
 static BlockNumber
@@ -345,11 +357,74 @@ SiftPendDelRec *
 sift_pend_del_read_unsettled(Relation rel, uint64 part_id, BlockNumber head, BlockNumber *settled,
 							int *n, BlockNumber **pages, int *npages, BlockNumber **released, int *nreleased)
 {
-	SiftPendDelRec *recs = read_chain(rel, part_id, head, settled, n, pages, npages);
+	SiftPendDelRec *recs = read_chain(rel, part_id, head, settled, n, pages, npages, NULL, false);
 
 	if (*settled != InvalidBlockNumber)
 		*settled = trim_settled(rel, (uint32) part_id, *settled, released, nreleased);
 	return recs;
+}
+
+SiftPendDelRec *
+sift_pend_del_read_unsettled_ro(Relation rel, uint64 part_id, BlockNumber head, BlockNumber *settled,
+								int *n, BlockNumber **pages, int *npages, SiftPendDelSnap *snap)
+{
+	return read_chain(rel, part_id, head, settled, n, pages, npages, snap, false);
+}
+
+BlockNumber
+sift_pend_del_trim_settled(Relation rel, uint32 part_id, BlockNumber head, BlockNumber **released, int *nreleased)
+{
+	return trim_settled(rel, part_id, head, released, nreleased);
+}
+
+bool
+sift_pend_del_tail_suffix(Relation rel, uint64 part_id, const SiftPendDelSnap *snap,
+						  const SiftPendDelRec *prefix, int nprefix, SiftPendDelRec **suffix, int *nsuffix)
+{
+	Buffer		buf;
+	Page		page;
+	const SiftPendDelPageData *pd;
+	uint16		nrecs, held, wait;
+	BlockNumber next_blk;
+	SiftPendDelRec *tmp;
+	int			decoded = 0;
+
+	*suffix = NULL;
+	*nsuffix = 0;
+	if (snap->tail_blk == InvalidBlockNumber)
+		return true;
+	buf = sift_pd_lock_page(rel, snap->tail_blk, (uint32) part_id, BUFFER_LOCK_SHARE);
+	page = BufferGetPage(buf);
+	pd = PD(page);
+	nrecs = pd->nrecs;
+	held = (uint16) pd_held(page);
+	wait = pd->flags & SIFT_PEND_DEL_WAIT_MASK;
+	next_blk = pd->next_blk;
+	if (PageGetLSN(page) == snap->tail_lsn && nrecs == snap->tail_nrecs &&
+		held == snap->tail_held && next_blk == snap->tail_next_blk && wait == snap->tail_wait)
+	{
+		UnlockReleaseBuffer(buf);
+		return true;
+	}
+	if ((pd->flags & SIFT_PEND_DEL_SETTLED) != 0 || wait != snap->tail_wait ||
+		next_blk != snap->tail_next_blk || nrecs < snap->tail_nrecs || held < snap->tail_held ||
+		nprefix < snap->tail_nrecs)
+	{
+		UnlockReleaseBuffer(buf);
+		return false;
+	}
+	UnlockReleaseBuffer(buf);
+	tmp = read_chain(rel, part_id, snap->tail_blk, NULL, &decoded, NULL, NULL, NULL, true);
+	if (decoded != nrecs ||
+		(snap->tail_nrecs > 0 &&
+		 memcmp(tmp, prefix + (nprefix - snap->tail_nrecs), (Size) snap->tail_nrecs * sizeof(SiftPendDelRec)) != 0))
+		return false;
+	if (nrecs > snap->tail_nrecs)
+	{
+		*suffix = tmp + snap->tail_nrecs;
+		*nsuffix = nrecs - snap->tail_nrecs;
+	}
+	return true;
 }
 
 SiftChainStamp
