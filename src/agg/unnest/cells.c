@@ -541,38 +541,13 @@ sift_agg_cells_vqual_absent_leaf(const Node *clause)
 }
 
 static bool
-vqual_param_array_ok(const Node *clause)
+vqual_array_var_ok(const Var *v, Oid arr_type, Oid eq_opno)
 {
-	const ScalarArrayOpExpr *sa = NULL;
-	const Node *lhs = NULL;
-	const Node *rhs = NULL;
-	const Var  *v = NULL;
-	const Param *p = NULL;
 	Oid			elem_type = InvalidOid;
 	Oid			family = InvalidOid;
-	bool		ok = clause != NULL && IsA(clause, ScalarArrayOpExpr);
+	bool		ok = v != NULL && v->varno == SIFT_AGG_BQ_RELID && v->varlevelsup == 0 && v->varattno > 0 &&
+		OidIsValid(eq_opno);
 
-	if (ok)
-	{
-		sa = (const ScalarArrayOpExpr *) clause;
-		ok = sa->useOr && list_length(sa->args) == 2 &&
-			!contain_volatile_functions((Node *) clause) &&
-			!contain_subplans((Node *) clause) &&
-			!agg_node_may_raise((Node *) clause);
-	}
-	if (ok)
-	{
-		lhs = sift_agg_cells_strip_relabel((const Node *) linitial(sa->args));
-		rhs = sift_agg_cells_strip_relabel((const Node *) lsecond(sa->args));
-		ok = lhs != NULL && IsA(lhs, Var) && rhs != NULL && IsA(rhs, Param);
-	}
-	if (ok)
-	{
-		v = (const Var *) lhs;
-		p = (const Param *) rhs;
-		ok = v->varno == SIFT_AGG_BQ_RELID && v->varlevelsup == 0 && v->varattno > 0 &&
-			p->paramkind == PARAM_EXEC;
-	}
 	if (ok)
 	{
 		switch (v->vartype)
@@ -594,15 +569,46 @@ vqual_param_array_ok(const Node *clause)
 	}
 	if (ok)
 	{
-		elem_type = get_element_type(p->paramtype);
+		elem_type = get_element_type(arr_type);
 		ok = OidIsValid(elem_type) &&
 			(elem_type == v->vartype || sift_int_pair(v->vartype, elem_type) ||
 			 (sift_agg_class(v->vartype) == SAGG_C_TEXT && sift_agg_class(elem_type) == SAGG_C_TEXT));
 	}
 	if (ok)
 	{
-		family = get_opclass_family(sift_default_btree_opclass(v->vartype));
-		ok = OidIsValid(family) && get_op_opfamily_strategy(sa->opno, family) == BTEqualStrategyNumber;
+		family = lookup_type_cache(v->vartype, TYPECACHE_BTREE_OPFAMILY)->btree_opf;
+		ok = OidIsValid(family) && get_op_opfamily_strategy(eq_opno, family) == BTEqualStrategyNumber;
+	}
+	return ok;
+}
+
+static bool
+vqual_param_array_ok(const Node *clause)
+{
+	const ScalarArrayOpExpr *sa = NULL;
+	const Node *lhs = NULL;
+	const Node *rhs = NULL;
+	const Param *p = NULL;
+	bool		ok = clause != NULL && IsA(clause, ScalarArrayOpExpr);
+
+	if (ok)
+	{
+		sa = (const ScalarArrayOpExpr *) clause;
+		ok = sa->useOr && list_length(sa->args) == 2 &&
+			!contain_volatile_functions((Node *) clause) &&
+			!contain_subplans((Node *) clause) &&
+			!agg_node_may_raise((Node *) clause);
+	}
+	if (ok)
+	{
+		lhs = sift_agg_cells_strip_relabel((const Node *) linitial(sa->args));
+		rhs = sift_agg_cells_strip_relabel((const Node *) lsecond(sa->args));
+		ok = lhs != NULL && IsA(lhs, Var) && rhs != NULL && IsA(rhs, Param);
+	}
+	if (ok)
+	{
+		p = (const Param *) rhs;
+		ok = p->paramkind == PARAM_EXEC && vqual_array_var_ok((const Var *) lhs, p->paramtype, sa->opno);
 	}
 	return ok;
 }
@@ -611,35 +617,13 @@ static bool
 vqual_excl_ok(const Node *clause)
 {
 	const ScalarArrayOpExpr *sa = IsA(clause, ScalarArrayOpExpr) ? (const ScalarArrayOpExpr *) clause : NULL;
-	const Node *lhs = sa != NULL && !sa->useOr && list_length(sa->args) == 2 ? (const Node *) linitial(sa->args) : NULL;
-	const Var  *v;
-	const Const *c;
-	Oid			elem_type = InvalidOid,
-				family = InvalidOid,
-				neg = InvalidOid;
-	bool		ok;
+	const Node *lhs = sa != NULL && !sa->useOr && list_length(sa->args) == 2 ?
+		sift_agg_cells_strip_relabel((const Node *) linitial(sa->args)) : NULL;
+	const Var  *v = lhs != NULL && IsA(lhs, Var) ? (const Var *) lhs : NULL;
+	const Const *c = sa != NULL && v != NULL ? (const Const *) lsecond(sa->args) : NULL;
+	bool		ok = c != NULL && IsA(c, Const) && !c->constisnull &&
+		vqual_array_var_ok(v, c->consttype, get_negator(sa->opno));
 
-	if (lhs != NULL && IsA(lhs, RelabelType))
-		lhs = (const Node *) ((const RelabelType *) lhs)->arg;
-	v = lhs != NULL && IsA(lhs, Var) ? (const Var *) lhs : NULL;
-	c = sa != NULL && v != NULL ? (const Const *) lsecond(sa->args) : NULL;
-	ok = v != NULL && v->varno == SIFT_AGG_BQ_RELID && v->varlevelsup == 0 && v->varattno > 0 &&
-		(v->vartype == INT2OID || v->vartype == INT4OID || v->vartype == INT8OID || v->vartype == DATEOID ||
-		 v->vartype == TIMESTAMPOID || v->vartype == TIMESTAMPTZOID || v->vartype == BOOLOID ||
-		 v->vartype == TEXTOID || v->vartype == VARCHAROID) &&
-		c != NULL && IsA(c, Const) && !c->constisnull;
-	if (ok)
-	{
-		elem_type = get_element_type(c->consttype);
-		ok = OidIsValid(elem_type) && (elem_type == v->vartype || sift_int_pair(v->vartype, elem_type) ||
-									   (sift_agg_class(v->vartype) == SAGG_C_TEXT && sift_agg_class(elem_type) == SAGG_C_TEXT));
-	}
-	if (ok)
-	{
-		family = lookup_type_cache(v->vartype, TYPECACHE_BTREE_OPFAMILY)->btree_opf;
-		neg = get_negator(sa->opno);
-		ok = OidIsValid(family) && OidIsValid(neg) && get_op_opfamily_strategy(neg, family) == BTEqualStrategyNumber;
-	}
 	if (ok)
 	{
 		const ArrayType *arr = DatumGetArrayTypeP(c->constvalue);
