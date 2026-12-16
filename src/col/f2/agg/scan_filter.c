@@ -111,19 +111,14 @@ sift_f2_agg_filter_proof_setup(AggScan *s)
 	}
 	for (int i = 0; i < spec->nkeys; i++)
 		mark_vec_non_filter(s, s->keyvec[i]);
+	for (int b = 0; b < s->nbins; b++)
+		mark_vec_non_filter(s, s->bins[b].src);
 	mark_vec_non_filter(s, s->scope_member);
 	for (int v = 0; v < fvec; v++)
 		mark_vec_non_filter(s, s->argvec[v]);
+	/* sift_f2_agg_derive_columns evaluates every derived vector unconditionally */
 	for (int k = 0; k < s->nderived; k++)
-	{
-		bool		only_fcol = false;
-
-		for (int i = 0; i < spec->nfcols; i++)
-			if (spec->fcol[i].derive == k + 1)
-				only_fcol = true;
-		if (!only_fcol)
-			mark_vec_non_filter(s, &s->derived[k].out.vec);
-	}
+		mark_vec_non_filter(s, &s->derived[k].out.vec);
 	if (s->gate_clause == NULL)
 	{
 		s->gate_clause = palloc(sizeof(SiftClause) * spec->nfilters);
