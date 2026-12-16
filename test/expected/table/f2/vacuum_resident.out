@@ -7,7 +7,7 @@ CREATE TABLE resident (id bigint PRIMARY KEY, payload bytea) USING sift_table WI
 CREATE PROCEDURE pg_temp.fill_resident() LANGUAGE plpgsql AS $$
 BEGIN
 	FOR i IN 0..31 LOOP
-		INSERT INTO resident SELECT i * 256 + g, int8send(g) FROM generate_series(1,256) g;
+		INSERT INTO resident SELECT i * 1024 + g, int8send(g) FROM generate_series(1,1024) g;
 		COMMIT;
 	END LOOP;
 END $$;

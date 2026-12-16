@@ -597,7 +597,7 @@ PG_FUNCTION_INFO_V1(sift_test_derived_deps_stats);
 Datum
 sift_test_derived_deps_stats(PG_FUNCTION_ARGS)
 {
-	char	   *res = psprintf("%" PRIu64 "|%" PRIu64, derived_deps_scans, derived_deps_hits);
+	char	   *res = psprintf(UINT64_FORMAT "|" UINT64_FORMAT, derived_deps_scans, derived_deps_hits);
 
 	if (PG_GETARG_BOOL(0))
 		derived_deps_scans = derived_deps_hits = 0;

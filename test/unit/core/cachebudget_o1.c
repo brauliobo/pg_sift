@@ -20,6 +20,7 @@
 typedef struct FakeCtx
 {
 	MemoryContextData hdr;
+	Size		live_chunks;
 } FakeCtx;
 
 static FakeCtx top_ctx = {.hdr = {.name = "TopMemoryContext"}};
@@ -110,6 +111,8 @@ fake_delete_ctx(MemoryContext cx)
 		cb->func(cb->arg);
 	}
 	fake_set_parent(cx, NULL);
+	if (cx == watched_tracking)
+		watched_tracking = NULL;
 	free(cx);
 }
 
@@ -143,6 +146,7 @@ fake_chunk_alloc(MemoryContext cx, Size sz)
 	ch->cx = cx;
 	ch->sz = sz;
 	cx->mem_allocated += sz;
+	((FakeCtx *) cx)->live_chunks++;
 	return ch + 1;
 }
 
@@ -158,7 +162,15 @@ fake_chunk_free(void *ptr)
 	FakeChunk  *ch = (FakeChunk *) ptr - 1;
 
 	ch->cx->mem_allocated = ch->cx->mem_allocated > ch->sz ? ch->cx->mem_allocated - ch->sz : 0;
+	if (((FakeCtx *) ch->cx)->live_chunks > 0)
+		((FakeCtx *) ch->cx)->live_chunks--;
 	free(ch);
+}
+
+static bool
+fake_is_empty(MemoryContext cx)
+{
+	return cx->firstchild == NULL && ((FakeCtx *) cx)->live_chunks == 0;
 }
 
 static void
@@ -216,6 +228,7 @@ fake_hash_destroy(HTAB *hash)
 #define hash_destroy fake_hash_destroy
 #define MemoryContextSetParent fake_set_parent
 #define MemoryContextDelete fake_delete_ctx
+#define MemoryContextIsEmpty fake_is_empty
 #define MemoryContextRegisterResetCallback fake_register_cb
 #define MemoryContextMemAllocated fake_mem_allocated
 #define MemoryContextAllocZero fake_mcxt_alloc_zero

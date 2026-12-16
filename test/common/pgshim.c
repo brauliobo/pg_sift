@@ -155,6 +155,13 @@ resetStringInfo(StringInfo s)
 }
 
 void
+destroyStringInfo(StringInfo s)
+{
+	pfree(s->data);
+	pfree(s);
+}
+
+void
 enlargeStringInfo(StringInfo s, int needed)
 {
 	if (needed < 0 || (Size) needed >= MaxAllocSize - (Size) s->len)

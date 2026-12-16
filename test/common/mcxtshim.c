@@ -590,6 +590,16 @@ MemoryContextReset(MemoryContext c)
 	cx_free_chunks(x);
 }
 
+__attribute__((weak)) bool
+MemoryContextIsEmpty(MemoryContext context)
+{
+	const ShimCx *x = shim_cx(context);
+
+	if (x == NULL)
+		return false;
+	return x->chunks == NULL && x->child == NULL;
+}
+
 __attribute__((weak)) void
 MemoryContextRegisterResetCallback(MemoryContext context, MemoryContextCallback *cb)
 {

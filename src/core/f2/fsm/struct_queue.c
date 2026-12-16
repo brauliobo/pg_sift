@@ -196,7 +196,11 @@ append_entries(Page page, const SiftExtent *ext, int n, uint64 fence)
 	if (structural && head > 0 && head + p->nentries + n > SIFT_FSM_PAGE_CAP)
 	{
 		if (p->nentries > 0)
-			memmove(p->ext, p->ext + head, p->nentries * sizeof(SiftFsmExtent));
+		{
+			char	   *base = (char *) p + offsetof(SiftFsmPageData, ext);
+
+			memmove(base, base + head * sizeof(SiftFsmExtent), p->nentries * sizeof(SiftFsmExtent));
+		}
 		p->pad = 0;
 		head = 0;
 	}

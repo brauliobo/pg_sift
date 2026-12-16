@@ -43,6 +43,13 @@ static int		mock_naborted = 0;
 
 static RelationData mock_rel = {0};
 static FormData_pg_class mock_pgc = {.relname = {"mock_jrnl"}};
+static SiftColRel mock_col_rel;
+
+SiftColRel *
+sift_col_rel(Relation index)
+{
+	return &mock_col_rel;
+}
 
 static void
 mock_reset(uint64 lineage)
@@ -57,6 +64,7 @@ mock_reset(uint64 lineage)
 	mock_next_xid = 1000;
 	mock_rel.rd_id = 100;
 	mock_rel.rd_rel = &mock_pgc;
+	memset(&mock_col_rel, 0, sizeof(mock_col_rel));
 	held.recs = NULL;
 	held.n = held.cap = held.flushed = 0;
 	held.flushing = false;

@@ -384,14 +384,7 @@ sift_l0_encode_batches(const SiftRowBuf *rb, StringInfo *recs, int *nrecs)
 			if (to - from < SIFT_L0_COMPACT_ROWS)
 			{
 				if (compact_bytes(rb, from, to) >= MaxAllocSize)
-				{
-					if (to - from > 1)
-					{
-						to = from + (to - from) / 2;
-						continue;
-					}
 					return false;
-				}
 				s = encode_compact(rb, from, to);
 			}
 			else
