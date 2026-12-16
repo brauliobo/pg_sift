@@ -463,7 +463,7 @@ sift_mops_after_seal(const SiftMaintOps *ops, Relation index)
 	for (int i = 0; i < snap->nsegs; i++)
 		nsealed += snap->segs[i].kind == SIFT_SEG_WBUF_SEALED;
 	if (nsealed >= SELF_PROMOTE_SEALED && !in_backoff(&snap->meta) && !sift_tbl_bulk_load_pending(index->rd_index->indrelid))
-		sift_mops_promote(ops, index, false, INT_MAX);
+		sift_mops_promote(ops, index, false, SELF_PROMOTE_BUDGET);
 	sift_dir_free(snap);
 }
 

@@ -191,4 +191,49 @@ already_changed(const SiftKeyJrnlPage *jp, int prior, const SiftKeyJrnlSummary *
 	return false;
 }
 
+typedef struct XidMemo
+{
+	TransactionId xid[64];
+	bool		aborted[64];
+} XidMemo;
+
+static bool
+xid_aborted(XidMemo *m, TransactionId xid)
+{
+	int			s = xid % lengthof(m->xid);
+
+	if (m->xid[s] != xid)
+	{
+		m->aborted[s] = !TransactionIdIsCurrentTransactionId(xid) && !TransactionIdIsInProgress(xid) && !TransactionIdDidCommit(xid);
+		m->xid[s] = xid;
+	}
+	return m->aborted[s];
+}
+
+static void
+summary_add(SiftKeyJrnlSummary *s, TransactionId xid, uint64 attrs)
+{
+	if (!TransactionIdIsNormal(s->min_xid) || TransactionIdPrecedes(xid, s->min_xid))
+		s->min_xid = xid;
+	s->max_xid = later(s->max_xid, xid);
+	s->attrs |= attrs;
+}
+
+#ifdef SIFT_TESTING
+static uint64 journal_test_slot_probes;
+
+PG_FUNCTION_INFO_V1(sift_test_journal_slot_probes);
+
+Datum
+sift_test_journal_slot_probes(PG_FUNCTION_ARGS)
+{
+	const bool	reset = PG_GETARG_BOOL(0);
+	const uint64 val = journal_test_slot_probes;
+
+	if (reset)
+		journal_test_slot_probes = 0;
+	PG_RETURN_INT64((int64) val);
+}
+#endif
+
 #endif

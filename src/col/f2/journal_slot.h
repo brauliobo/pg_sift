@@ -158,4 +158,43 @@ slot_valid(Page page)
 		(has || !(jp->version & SIFT_KJ_CLEAN));
 }
 
+static inline void
+header_seal(Page page)
+{
+	SiftPageSetUsed(page, sizeof(SiftKeyJrnlHeader));
+	sift_page_seal(page);
+}
+
+static inline void
+page_init(Page page, uint16 version, uint64 lineage)
+{
+	sift_page_init_part(page, SIFT_PT_KEYJRNL, KJ_GEN, 0);
+	JP(page)->magic = SIFT_KJ_MAGIC;
+	JP(page)->version = version;
+	JP(page)->lineage = lineage;
+}
+
+static inline TransactionId
+age_horizon(void)
+{
+	TransactionId h = ReadNextTransactionId() - SIFT_KJ_AGE_MAX;
+
+	return TransactionIdIsNormal(h) ? h : MaxTransactionId;
+}
+
+static inline TransactionId
+later(TransactionId a, TransactionId b)
+{
+	return !TransactionIdIsNormal(a) || (TransactionIdIsNormal(b) && TransactionIdFollows(b, a)) ? b : a;
+}
+
+static inline void
+journal_hint_update(Relation index, uint16 bit, bool full)
+{
+	if (full)
+		sift_col_rel(index)->journal_full_mask |= bit;
+	else
+		sift_col_rel(index)->journal_full_mask &= (uint16) ~bit;
+}
+
 #endif

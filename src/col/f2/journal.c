@@ -38,23 +38,7 @@
 #define JH(p)			((SiftKeyJrnlHeader *) SiftPageGetData(p))
 #define JP(p)			((SiftKeyJrnlPage *) SiftPageGetData(p))
 
-static void
-header_seal(Page page)
-{
-	SiftPageSetUsed(page, sizeof(SiftKeyJrnlHeader));
-	sift_page_seal(page);
-}
-
 #include "col/f2/journal_slot.h"
-
-static void
-page_init(Page page, uint16 version, uint64 lineage)
-{
-	sift_page_init_part(page, SIFT_PT_KEYJRNL, KJ_GEN, 0);
-	JP(page)->magic = SIFT_KJ_MAGIC;
-	JP(page)->version = version;
-	JP(page)->lineage = lineage;
-}
 
 /* The page of the journal, locked and checked (the header and the pages of records have the magic, the checksum and the type) */
 static Buffer
@@ -110,20 +94,6 @@ read_slot(Relation index, const SiftKeyJrnlHeader *h, int slot)
 		copy = memcpy(palloc(len), jp, len);
 	UnlockReleaseBuffer(buf);
 	return copy;
-}
-
-static inline TransactionId
-age_horizon(void)
-{
-	TransactionId h = ReadNextTransactionId() - SIFT_KJ_AGE_MAX;
-
-	return TransactionIdIsNormal(h) ? h : MaxTransactionId;
-}
-
-static inline TransactionId
-later(TransactionId a, TransactionId b)
-{
-	return !TransactionIdIsNormal(a) || (TransactionIdIsNormal(b) && TransactionIdFollows(b, a)) ? b : a;
 }
 
 /* The first transaction id the records are complete from: the header's, or a later one a full page was emptied at */
@@ -217,25 +187,6 @@ complete(Relation heap, Relation index, const SiftKeyJrnlHeader *h)
 
 #include "col/f2/journal_hold.h"
 
-typedef struct XidMemo
-{
-	TransactionId xid[64];
-	bool		aborted[64];
-} XidMemo;
-
-static bool
-xid_aborted(XidMemo *m, TransactionId xid)
-{
-	int			s = xid % lengthof(m->xid);
-
-	if (m->xid[s] != xid)
-	{
-		m->aborted[s] = !TransactionIdIsCurrentTransactionId(xid) && !TransactionIdIsInProgress(xid) && !TransactionIdDidCommit(xid);
-		m->xid[s] = xid;
-	}
-	return m->aborted[s];
-}
-
 static TransactionId
 slot_latest_xid(const SiftKeyJrnlPage *jp)
 {
@@ -246,17 +197,8 @@ slot_latest_xid(const SiftKeyJrnlPage *jp)
 	return last;
 }
 
-static void
-summary_add(SiftKeyJrnlSummary *s, TransactionId xid, uint64 attrs)
-{
-	if (!TransactionIdIsNormal(s->min_xid) || TransactionIdPrecedes(xid, s->min_xid))
-		s->min_xid = xid;
-	s->max_xid = later(s->max_xid, xid);
-	s->attrs |= attrs;
-}
-
 static int
-write_into_slot(Relation index, Buffer buf, const SiftKeyJrnlHeader *h, const Held *run, int n, bool compact, TransactionId horizon, XidMemo *memo, bool evict)
+write_into_slot(Relation index, Buffer buf, const SiftKeyJrnlHeader *h, const Held *run, int n, bool compact, TransactionId horizon, XidMemo *memo, bool evict, bool *slot_full)
 {
 	sift_phase_visit(sift_resource_id(col_journal_update, write_into_slot_visits, count));
 	SiftXlog	x = sift_xlog_start(index);
@@ -297,6 +239,8 @@ write_into_slot(Relation index, Buffer buf, const SiftKeyJrnlHeader *h, const He
 	{
 		if (!evict)
 		{
+			if (slot_full != NULL)
+				*slot_full = true;
 			sift_xlog_abort(&x);
 			UnlockReleaseBuffer(buf);
 			return 0;
@@ -341,36 +285,69 @@ write_into_slot(Relation index, Buffer buf, const SiftKeyJrnlHeader *h, const He
 		}
 		summary_add(&stats, run[i].xid, run[i].attrs);
 	}
+	if (slot_full != NULL)
+		*slot_full = jp->nrec >= cap;
 	slot_finish(pg, stats, false);
 	sift_xlog_done(&x);
 	return take;
 }
 
-/* Appends n records starting at start_slot and spilling across all SIFT_KJ_SLOTS pages before compacting dead/aged entries or evicting the oldest full slot */
+/* Appends n records starting at start_slot, using per-relcache full-slot hints to skip known-full pages before compacting dead/aged entries or evicting the oldest full slot */
 static void
 append_run(Relation index, const SiftKeyJrnlHeader *h, uint32 start_slot, const Held *run, int n)
 {
+	uint32		cur_start = start_slot;
+
+	if (sift_col_rel(index)->journal_hint_lineage != h->lineage)
+	{
+		sift_col_rel(index)->journal_hint_lineage = h->lineage;
+		sift_col_rel(index)->journal_full_mask = 0;
+	}
 	for (int done = 0; done < n;)
 	{
 		int			victim = -1,
 					take = 0;
 		TransactionId victim_last = InvalidTransactionId;
+		uint16		skipped = 0;
 
-		SIFT_FIXED_WALK(probes, SIFT_KJ_SLOTS);
-		for (int probe = 0; probe < SIFT_KJ_SLOTS; probe++)
+		SIFT_FIXED_WALK(probes, SIFT_KJ_SLOTS * 2);
+		for (int probe = 0; probe < SIFT_KJ_SLOTS * 2; probe++)
 		{
 			SIFT_WALK_STEP(probes);
-			uint32		s = (start_slot + (uint32) probe) % SIFT_KJ_SLOTS;
+			if (probe == SIFT_KJ_SLOTS && skipped == 0)
+				break;
+			uint32		s = (cur_start + (uint32) probe) % SIFT_KJ_SLOTS;
+			uint16		bit = (uint16) (1U << s);
+
+			if (probe < SIFT_KJ_SLOTS)
+			{
+				if (sift_col_rel(index)->journal_full_mask & bit)
+				{
+					skipped |= bit;
+					continue;
+				}
+			}
+			else if (!(skipped & bit))
+				continue;
 			Buffer		buf = lock_page(index, h->slot_blk[s], BUFFER_LOCK_EXCLUSIVE);
 			const SiftKeyJrnlPage *jp = JP(BufferGetPage(buf));
-
+#ifdef SIFT_TESTING
+			journal_test_slot_probes++;
+#endif
 			if (jp->lineage != h->lineage || jp->nrec < slot_cap(jp))
 			{
-				take = write_into_slot(index, buf, h, run + done, n - done, false, InvalidTransactionId, NULL, false);
+				bool		full = false;
+
+				take = write_into_slot(index, buf, h, run + done, n - done, false, InvalidTransactionId, NULL, false, &full);
+				journal_hint_update(index, bit, full);
 				if (take > 0)
+				{
+					cur_start = full ? (s + 1) % SIFT_KJ_SLOTS : s;
 					break;
+				}
 				continue;
 			}
+			journal_hint_update(index, bit, true);
 			TransactionId last = (jp->version & SIFT_KJ_SUMMARY) ? slot_summary(BufferGetPage(buf))->max_xid : slot_latest_xid(jp);
 
 			if (victim < 0 || TransactionIdPrecedes(last, victim_last))
@@ -386,10 +363,27 @@ append_run(Relation index, const SiftKeyJrnlHeader *h, uint32 start_slot, const 
 			XidMemo		memo = {{0}};
 
 			for (int probe = 0; probe < SIFT_KJ_SLOTS && take == 0; probe++)
-				take = write_into_slot(index, lock_page(index, h->slot_blk[(start_slot + (uint32) probe) % SIFT_KJ_SLOTS], BUFFER_LOCK_EXCLUSIVE), h, run + done, n - done, true, horizon, &memo, false);
+			{
+				uint32		s = (cur_start + (uint32) probe) % SIFT_KJ_SLOTS;
+				uint16		bit = (uint16) (1U << s);
+				bool		full = false;
+
+				take = write_into_slot(index, lock_page(index, h->slot_blk[s], BUFFER_LOCK_EXCLUSIVE), h, run + done, n - done, true, horizon, &memo, false, &full);
+				journal_hint_update(index, bit, full);
+				if (take > 0)
+					cur_start = full ? (s + 1) % SIFT_KJ_SLOTS : s;
+			}
 		}
 		if (take == 0)
-			take = write_into_slot(index, lock_page(index, h->slot_blk[victim >= 0 ? (uint32) victim : start_slot], BUFFER_LOCK_EXCLUSIVE), h, run + done, n - done, false, InvalidTransactionId, NULL, true);
+		{
+			uint32		vs = victim >= 0 ? (uint32) victim : cur_start;
+			uint16		bit = (uint16) (1U << vs);
+			bool		full = false;
+
+			take = write_into_slot(index, lock_page(index, h->slot_blk[vs], BUFFER_LOCK_EXCLUSIVE), h, run + done, n - done, false, InvalidTransactionId, NULL, true, &full);
+			journal_hint_update(index, bit, full);
+			cur_start = full ? (vs + 1) % SIFT_KJ_SLOTS : vs;
+		}
 		done += take;
 		held.flushed += take;
 	}
@@ -980,6 +974,8 @@ sift_f2_journal_trim(Relation index)
 		return false;
 	for (int s = 0; s < SIFT_KJ_SLOTS; s++)
 		changed |= trim_slot(index, &h, s, horizon);
+	if (changed)
+		sift_col_rel(index)->journal_full_mask = 0;
 	return changed;
 }
 

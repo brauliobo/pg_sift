@@ -48,6 +48,8 @@ typedef struct SiftColRel
 	int			rowkey_attno;
 	bool		journal_known;	/* the lineage of the index journal has been read */
 	uint64		journal_lineage;
+	uint64		journal_hint_lineage;
+	uint16		journal_full_mask;
 	struct SiftColF1Rel *f1;
 	struct SiftF2Rel *f2;		/* what an index of format major 2 derives from the leaves (col/f2/f2.h), made by its first use */
 	MemoryContext rowcxt;		/* made by the first aminsert of the backend (sift_col_rel_rowcxt), reset after each */

@@ -9,6 +9,9 @@
 #include "access/table.h"
 #include "utils/hsearch.h"
 #include "utils/snapmgr.h"
+#include "utils/syscache.h"
+#include "core/catmemo.h"
+#include "core/dispatch.h"
 #include "core/horizon.h"
 #include "core/maint/maint.h"
 #include "core/steps.h"
@@ -559,7 +562,25 @@ typedef struct DerivedRequest
 
 static HTAB *base_requests;
 
+#define DERIVED_DEPS_MEMO_N	16
+#define DERIVED_DEPS_MAX	16
+
+typedef struct DerivedDepsMemo
+{
+	Oid			base;
+	uint64		gen;
+	int			n;
+	Oid			deps[DERIVED_DEPS_MAX];
+} DerivedDepsMemo;
+
+static DerivedDepsMemo derived_deps_memo[DERIVED_DEPS_MEMO_N];
+static SiftCatMemo derived_deps_ring = {.syscache = true};
+static bool derived_deps_hooked;
+
 #ifdef SIFT_TESTING
+static uint64 derived_deps_scans;
+static uint64 derived_deps_hits;
+
 PG_FUNCTION_INFO_V1(sift_test_derived_touched);
 
 Datum
@@ -569,6 +590,18 @@ sift_test_derived_touched(PG_FUNCTION_ARGS)
 	DerivedRequest *req = base_requests ? hash_search(base_requests, &key, HASH_FIND, NULL) : NULL;
 
 	PG_RETURN_INT64(req ? hash_get_num_entries(req->parts) : 0);
+}
+
+PG_FUNCTION_INFO_V1(sift_test_derived_deps_stats);
+
+Datum
+sift_test_derived_deps_stats(PG_FUNCTION_ARGS)
+{
+	char	   *res = psprintf("%" PRIu64 "|%" PRIu64, derived_deps_scans, derived_deps_hits);
+
+	if (PG_GETARG_BOOL(0))
+		derived_deps_scans = derived_deps_hits = 0;
+	PG_RETURN_TEXT_P(cstring_to_text(res));
 }
 #endif
 
@@ -623,60 +656,38 @@ derived_is_building(Relation index)
 }
 
 static void
-request_for_base(Relation base, bool compressed, uint64 dirty)
+request_derived_index(Relation base, Oid oid, bool compressed, uint64 dirty, uint64 *live, bool *have_live)
 {
-	const bool is_index = base->rd_rel->relkind == RELKIND_INDEX;
-	const Oid baseoid = RelationGetRelid(base);
-	Relation heap;
-	uint64 live = 0;
-	bool have_live = false;
+	Relation	index = sift_try_index_open_nowait(oid, AccessShareLock, NULL);
 
-	if (is_index && (!base->rd_index->indisvalid || !base->rd_index->indisready))
+	if (index == NULL)
 		return;
-	heap = is_index ? table_open(base->rd_index->indrelid, AccessShareLock) : base;
-	List *indexes = RelationGetIndexList(heap);
-	SIFT_LINEAR_WALK(walk, list_length(indexes));
-
-	foreach_oid(oid, indexes)
+	if (index->rd_index->indisvalid && index->rd_index->indisready &&
+		(compressed || !derived_uses_lookup(index)))
 	{
-		SIFT_WALK_STEP(walk);
-		if (sift_am_oid_is_derived(sift_relid_relam(oid)) && sift_derived_base_oid(heap, oid) == baseoid)
+		if ((compressed || dirty) && sift_derived_refresh_mode(index) == SIFT_DERIVED_ASYNC)
 		{
-			Relation index = sift_try_index_open_nowait(oid, AccessShareLock, NULL);
-
-			if (index == NULL)
-				continue;
-			if (index->rd_index->indisvalid && index->rd_index->indisready &&
-				(compressed || !derived_uses_lookup(index)))
+			if (compressed && !*have_live)
 			{
-				if ((compressed || dirty) && sift_derived_refresh_mode(index) == SIFT_DERIVED_ASYNC)
-				{
-					if (compressed && !have_live)
-					{
-						SiftColMetaPageData meta = sift_col_meta_read(base);
+				SiftColMetaPageData meta = sift_col_meta_read(base);
 
-						live = meta.total_rows - meta.total_dead;
-						have_live = true;
-					}
-					SiftRefreshPolicy policy = sift_derived_policy(index, live, dirty);
-
-					if (!compressed)
-						policy.trigger = DBL_MAX;
-					sift_maint_rel_obs_note_trigger(MyDatabaseId, oid, compressed ? SIFT_DTRIG_BASE_DV : SIFT_DTRIG_BASE_L0);
-					sift_f2_queue_refresh(index, policy);
-				}
-				else if (sift_derived_async_build(index) && derived_is_building(index))
-				{
-					sift_maint_rel_obs_note_trigger(MyDatabaseId, oid, compressed ? SIFT_DTRIG_BASE_DV : SIFT_DTRIG_BASE_L0);
-					sift_derived_request(index);
-				}
+				*live = meta.total_rows - meta.total_dead;
+				*have_live = true;
 			}
-			relation_close(index, AccessShareLock);
+			SiftRefreshPolicy policy = sift_derived_policy(index, *live, dirty);
+
+			if (!compressed)
+				policy.trigger = DBL_MAX;
+			sift_maint_rel_obs_note_trigger(MyDatabaseId, oid, compressed ? SIFT_DTRIG_BASE_DV : SIFT_DTRIG_BASE_L0);
+			sift_f2_queue_refresh(index, policy);
+		}
+		else if (sift_derived_async_build(index) && derived_is_building(index))
+		{
+			sift_maint_rel_obs_note_trigger(MyDatabaseId, oid, compressed ? SIFT_DTRIG_BASE_DV : SIFT_DTRIG_BASE_L0);
+			sift_derived_request(index);
 		}
 	}
-	list_free(indexes);
-	if (is_index)
-		table_close(heap, AccessShareLock);
+	relation_close(index, AccessShareLock);
 }
 
 void
@@ -752,7 +763,77 @@ sift_derived_flush_requests(void)
 		if (req->journal)
 			sift_preagg_request_lookup(base);
 		if (req->classes)
-			request_for_base(base, (req->classes & CHANGE_COMPRESSED) != 0, req->dirty);
+		{
+			const bool	is_index = base->rd_rel->relkind == RELKIND_INDEX;
+			const Oid	baseoid = RelationGetRelid(base);
+			const bool	compressed = (req->classes & CHANGE_COMPRESSED) != 0;
+			uint64		live = 0;
+			bool		have_live = false;
+
+			if (!is_index || (base->rd_index->indisvalid && base->rd_index->indisready))
+			{
+				SiftCatMemoSnap snap;
+				Oid			deps[DERIVED_DEPS_MAX];
+				int			ndeps = 0;
+				bool		cached = false;
+
+				if (!derived_deps_hooked)
+				{
+					sift_syscache_register(RELOID, sift_catmemo_inval, PointerGetDatum(&derived_deps_ring));
+					sift_syscache_register(INDEXRELID, sift_catmemo_inval, PointerGetDatum(&derived_deps_ring));
+					derived_deps_hooked = true;
+				}
+				snap = sift_catmemo_begin(&derived_deps_ring);
+				for (int i = 0; snap.keep && i < DERIVED_DEPS_MEMO_N; i++)
+				{
+					if (derived_deps_memo[i].base == baseoid && derived_deps_memo[i].gen == snap.gen)
+					{
+#ifdef SIFT_TESTING
+						derived_deps_hits++;
+#endif
+						ndeps = derived_deps_memo[i].n;
+						if (ndeps > 0)
+							memcpy(deps, derived_deps_memo[i].deps, (size_t) ndeps * sizeof(*deps));
+						cached = true;
+						break;
+					}
+				}
+				if (!cached)
+				{
+#ifdef SIFT_TESTING
+					derived_deps_scans++;
+#endif
+					DerivedDepsMemo m = {.base = baseoid, .gen = snap.gen, .n = 0};
+					Relation	heap = is_index ? table_open(base->rd_index->indrelid, AccessShareLock) : base;
+					List	   *indexes = RelationGetIndexList(heap);
+					bool		overflow = false;
+					SIFT_LINEAR_WALK(walk, list_length(indexes));
+
+					foreach_oid(oid, indexes)
+					{
+						SIFT_WALK_STEP(walk);
+						if (sift_am_oid_is_derived(sift_relid_relam(oid)) && sift_derived_base_oid(heap, oid) == baseoid)
+						{
+							if (m.n < DERIVED_DEPS_MAX)
+								m.deps[m.n++] = oid;
+							else
+								overflow = true;
+							request_derived_index(base, oid, compressed, req->dirty, &live, &have_live);
+						}
+					}
+					list_free(indexes);
+					if (is_index)
+						table_close(heap, AccessShareLock);
+					if (!overflow && sift_catmemo_valid(&derived_deps_ring, snap))
+						derived_deps_memo[SIFT_CATMEMO_SLOT(derived_deps_ring, DERIVED_DEPS_MEMO_N)] = m;
+				}
+				else
+				{
+					for (int i = 0; i < ndeps; i++)
+						request_derived_index(base, deps[i], compressed, req->dirty, &live, &have_live);
+				}
+			}
+		}
 		relation_close(base, AccessShareLock);
 	}
 	PopActiveSnapshot();
