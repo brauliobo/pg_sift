@@ -77,12 +77,12 @@ WHERE phase_id = 'scope.read.overlay' AND unit = 'count' AND resource_id IN (
 	'decode_sel.visits', 'f2s_project_want.visits', 'load_partitions.visits', 'f2s_added_rows.visits',
 	'granule_excl_mode.visits', 'map_peak.visits', 'selected_rows.visits', 'replace_rows.visits',
 	'replace_part.visits', 'f2s_replacements.visits');
-UPDATE facts SET amount = -id WHERE id BETWEEN 521 AND 577;
+UPDATE facts SET amount = -id WHERE id BETWEEN 521 AND 578;
 SELECT * FROM pg_temp.check_scope('at limit', :'q');
 SET work_mem = '64kB';
 SELECT * FROM pg_temp.check_scope('memory', :'q');
 RESET work_mem;
-UPDATE facts SET amount = -id WHERE id = 578;
+UPDATE facts SET amount = -id WHERE id = 579;
 SELECT * FROM pg_temp.check_scope('cap', :'q');
 DROP TABLE facts, dim_pairs;
 DROP EXTENSION pg_sift_test, pg_sift;

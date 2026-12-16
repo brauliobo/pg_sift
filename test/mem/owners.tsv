@@ -4230,7 +4230,7 @@ col/f2/derived/ledger.c	allocate	track_payload_gen
 col/f2/derived/ledger.c	allocate write	sift_derived_ledger_write
 col/f2/derived/ledger.c	allocate*2 loop	append_record
 col/f2/derived/ledger.c	callback loop	read_page
-col/f2/derived/ledger.c	loop	coalesce_extents fill_page ledger_has_flag retire_push sift_derived_granule_record sift_derived_ledger_write_cost
+col/f2/derived/ledger.c	loop	fill_page ledger_has_flag retire_push sift_derived_granule_record sift_derived_ledger_write_cost
 col/f2/derived/ledger.c	read	sift_derived_ledger_first
 col/f2/derived/ledger_dir.c		fill_node
 col/f2/derived/ledger_dir.c	allocate*2 loop	sift_derived_dir_read

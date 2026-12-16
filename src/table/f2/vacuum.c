@@ -298,21 +298,21 @@ static FullTransactionId chain_oldest(Relation rel, uint64 part_id, BlockNumber 
 static FullTransactionId slab_oldest(Relation rel, uint64 part_id, BlockNumber head, FullTransactionId lowest);
 
 static bool
-slab_flush_due(Relation rel, const SiftPartitionEntry *cand, const SiftPartTailView *tv, FullTransactionId oldest_fx, FullTransactionId raw_oldest_fx, bool aggressive)
+slab_flush_due(Relation rel, const SiftPartitionEntry *cand, const SiftPartTailView *tv, FullTransactionId oldest_fx, FullTransactionId raw_oldest_fx, bool aggressive, bool explicit_maintain)
 {
 	if (tv->l0_head == InvalidBlockNumber)
 		return false;
-	if (aggressive)
+	if (aggressive || explicit_maintain)
 		return true;
 	if (tv->pd_head != InvalidBlockNumber)
 		return FullTransactionIdPrecedes(slab_oldest(rel, cand->part_id, tv->l0_head, oldest_fx), oldest_fx);
 	return FullTransactionIdPrecedes(slab_oldest(rel, cand->part_id, tv->l0_head, raw_oldest_fx), raw_oldest_fx) &&
-		sift_l0_slab_rows(rel, cand->part_id, tv->l0_head) >= SIFT_VAC_L0_FLUSH_ROWS;
+		(!AmAutoVacuumWorkerProcess() || sift_l0_slab_rows(rel, cand->part_id, tv->l0_head) >= SIFT_VAC_L0_FLUSH_ROWS);
 }
 
 /* First pass of a partition: what is written out and folded, and the addresses of the rows that are dead for everyone, queued for the indexes */
 static void
-collect_partition(VacCtx *vc, SiftF2Store *store, const SiftPartitionEntry *cand, FullTransactionId oldest_fx, FullTransactionId raw_oldest_fx, bool aggressive)
+collect_partition(VacCtx *vc, SiftF2Store *store, const SiftPartitionEntry *cand, FullTransactionId oldest_fx, FullTransactionId raw_oldest_fx, bool aggressive, bool explicit_maintain)
 {
 	sift_phase_visit(sift_resource_id(table_vacuum_rewrite, collect_partition_visits, count));
 	Relation	rel = vc->rel;
@@ -324,7 +324,7 @@ collect_partition(VacCtx *vc, SiftF2Store *store, const SiftPartitionEntry *cand
 
 	sift_part_tail_read(rel, cand, &tv);
 	/* STOR[STOR-TBL-03]: L0 slab + pend_del vacuum horizon (40B+96B+raw rows / 16B/del; oldest_fx vs freeze_fx) */
-	if (slab_flush_due(rel, cand, &tv, oldest_fx, raw_oldest_fx, aggressive))
+	if (slab_flush_due(rel, cand, &tv, oldest_fx, raw_oldest_fx, aggressive, explicit_maintain))
 		sift_l0_slab_flush(rel, cand->part_id, cand->key_lo, &store->spec);
 	if (!sift_maint_step_spent(budget) && tv.pd_head != InvalidBlockNumber &&
 		(aggressive || FullTransactionIdPrecedes(chain_oldest(rel, cand->part_id, tv.pd_head, SIFT_PT_PEND_DEL, oldest_fx), oldest_fx)))
@@ -348,7 +348,7 @@ collect_partition(VacCtx *vc, SiftF2Store *store, const SiftPartitionEntry *cand
 }
 
 static void
-collect_all(VacCtx *vc, SiftF2Store *store, const SiftManifestRead *mr, FullTransactionId oldest_fx, FullTransactionId raw_oldest_fx, bool aggressive)
+collect_all(VacCtx *vc, SiftF2Store *store, const SiftManifestRead *mr, FullTransactionId oldest_fx, FullTransactionId raw_oldest_fx, bool aggressive, bool explicit_maintain)
 {
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift table vacuum partition");
 	MemoryContext old = MemoryContextSwitchTo(cx);
@@ -357,7 +357,7 @@ collect_all(VacCtx *vc, SiftF2Store *store, const SiftManifestRead *mr, FullTran
 	for (int i = 0; i < mr->n && !sift_maint_step_spent(budget); i++)
 	{
 		sift_vacuum_delay_point();
-		collect_partition(vc, store, &mr->entries[i], oldest_fx, raw_oldest_fx, aggressive);
+		collect_partition(vc, store, &mr->entries[i], oldest_fx, raw_oldest_fx, aggressive, explicit_maintain);
 		MemoryContextReset(cx);
 		sift_f2_pace_pay();
 	}
@@ -919,7 +919,7 @@ sift_tbl_f2_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessStrategy bs
 			vc.nblocks = RelationGetNumberOfBlocks(rel);
 			for (int i = 0; i < mr.n; i++)
 				vc.parts_total += (int) mr.entries[i].nparts;
-			collect_all(&vc, store, &mr, oldest_fx, raw_oldest_fx, aggressive);
+			collect_all(&vc, store, &mr, oldest_fx, raw_oldest_fx, aggressive, explicit_maintain);
 			sift_f2_vacuum_progress_scanned(1, 1);
 			if (vc.ntids > 0 && !sift_maint_step_spent(sift_f2_step_budget()))
 			{

@@ -946,8 +946,7 @@ del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi,
 
 			if (key_hi != NULL && !sift_manifest_route_check(rel, part_id, key_lo, key_hi, &probe)) return -1;
 			if (!del_entry_tail(rel, part_id, key_lo, &probe, &tv)) return key_hi != NULL ? -1 : 0;
-			if (tv.l0_head != InvalidBlockNumber) { (void) sift_l0_slab_flush_at(rel, part_id, key_lo, spec, tv.l0_head); continue; }
-			if (fold && tv.pd_head != InvalidBlockNumber) break;
+			if (tv.l0_head != InvalidBlockNumber || (fold && tv.pd_head != InvalidBlockNumber)) break;
 			attempt_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift del bulk attempt");
 			prev_cx = MemoryContextSwitchTo(attempt_cx);
 			ok = lockfree_attempt(rel, part_id, key_lo, key_hi, recs_in, n_in, fold, spec, mem, &resolved, &range_changed);

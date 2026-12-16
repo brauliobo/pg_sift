@@ -329,33 +329,18 @@ fill_page(char *img, int from, int count, BlockNumber next, void *arg)
 }
 
 static int compare_block(const void *a, const void *b) { const BlockNumber x = *(const BlockNumber *) a, y = *(const BlockNumber *) b; return (x > y) - (x < y); }
-static int compare_extent(const void *a, const void *b) { const BlockNumber x = ((const SiftExtent *) a)->start, y = ((const SiftExtent *) b)->start; return (x > y) - (x < y); }
 
-static int
-coalesce_extents(SiftExtent *ext, int n)
-{
-	int out = 0;
-
-	qsort(ext, n, sizeof(*ext), compare_extent);
-	for (int i = 0; i < n; i++)
-		if (out > 0 && ext[out - 1].start + ext[out - 1].nblocks == ext[i].start)
-			ext[out - 1].nblocks += ext[i].nblocks;
-		else
-			ext[out++] = ext[i];
-	return out;
-}
-
+/*
+ * Batch extents without coalescing: part headers, extlist pages, and directory blocks
+ * live in metadata slabs while part payloads live in the general FSM, and FSM reclaim
+ * classifies each extent by its start block alone.
+ */
 static void
 retire_push(Relation index, SiftExtent *batch, int *nbatch, const SiftExtent *ext, int n, FullTransactionId horizon)
 {
 	for (int i = 0; i < n; i++)
 	{
-		if (*nbatch > 0 && batch[*nbatch - 1].start + batch[*nbatch - 1].nblocks == ext[i].start)
-		{
-			batch[*nbatch - 1].nblocks += ext[i].nblocks;
-			continue;
-		}
-		if (*nbatch == SIFT_FSM_QUEUE_CAP && (*nbatch = coalesce_extents(batch, *nbatch)) == SIFT_FSM_QUEUE_CAP)
+		if (*nbatch == SIFT_FSM_QUEUE_CAP)
 		{
 			sift_fsm_release(index, batch, *nbatch, horizon);
 			*nbatch = 0;
@@ -463,7 +448,7 @@ retire_records(Relation index, SiftBlockSort *sort, const SiftDerivedLedger *pre
 			retire_push(index, batch, &nbatch, &(SiftExtent) {block, 1}, 1, horizon);
 	}
 	if (nbatch > 0)
-		sift_fsm_release(index, batch, coalesce_extents(batch, nbatch), horizon);
+		sift_fsm_release(index, batch, nbatch, horizon);
 }
 
 uint64
