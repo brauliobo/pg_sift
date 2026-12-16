@@ -27,6 +27,7 @@
 #define SIFT_KJ_VER_MASK	0x3FFFU
 #define SIFT_KJ_SLOTS		16
 #define SIFT_KJ_AGE_MAX		(1U << 30)		/* a record of a transaction this many ids behind is dropped: ids compare modulo 2^32 */
+#define SIFT_KJ_HDR_EMPTY	UINT32_C(1)		/* no record has been appended for this lineage yet: all slots are logically empty */
 
 #define SIFT_KJ_OP_INSERT			1
 #define SIFT_KJ_OP_UPDATE			2

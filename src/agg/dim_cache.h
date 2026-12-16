@@ -29,6 +29,7 @@ extern void sift_dimcache_keyed_close(SiftKeyedDim *k);
 extern SiftDimTry *sift_dimcache_try(PlanState *ps, const SiftAggXDim *xd, const SiftStarShape *sh, MemoryContext mcx);
 /* The table kept for this one, pinned until mcx is reset, into *out; false when none is, or it is over budget bytes */
 extern bool sift_dimcache_find(SiftDimTry *t, uint64 budget, SiftStarDim *out);
+extern bool sift_dimcache_stamped(const SiftDimTry *t);
 /* The context to read the table into when it may be kept (a child of the statement's until it is) */
 extern MemoryContext sift_dimcache_read_cx(SiftDimTry *t);
 /* The table was read into sift_dimcache_read_cx(): keeps it when the table still is what the stamp says, true then (it is pinned until mcx is reset and the caller does not free it) */

@@ -215,7 +215,11 @@ find_kept(SiftAggStarRun *r, int d, uint64 budget)
 	sift_star_shape_of(r->x, d, budget, &sh);
 	r->dc[d] = sift_dimcache_try(r->ps[d], &r->x->dim[d], &sh, r->cx);
 	if (r->dc[d] == NULL || !sift_dimcache_find(r->dc[d], budget, &r->dim[d]))
+	{
+		if (!sift_dimcache_stamped(r->dc[d]))
+			r->dc[d] = NULL;
 		return false;
+	}
 	r->have[d] = r->kept[d] = true;
 	r->hits++;
 	return true;

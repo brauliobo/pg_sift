@@ -79,6 +79,7 @@ struct SiftDimTry
 	uint64		expr_epoch;
 	uint64		type_epoch;
 	bool		type_sensitive;
+	bool		stamped;
 };
 
 typedef struct DimPin
@@ -412,7 +413,6 @@ static bool
 journal_try(SiftDimTry *t, Relation heap, Snapshot snap)
 {
 	Relation	index;
-	bool		stamped;
 
 	if (agg_relid_has_rls(RelationGetRelid(heap)) || !OidIsValid(t->index = journal_index(heap)))
 		return false;
@@ -421,11 +421,30 @@ journal_try(SiftDimTry *t, Relation heap, Snapshot snap)
 	t->type_epoch = dim_type_epoch;
 	t->snap = snap;
 	t->heap = heap;
+	t->stamped = false;
 	index = index_open(t->index, NoLock);
 	t->index_loc = index->rd_locator;
-	stamped = sift_jrnl_take(heap, index, snap, &t->stamp) == SIFT_CONN_OK;
 	index_close(index, NoLock);
-	return stamped;
+	return true;
+}
+
+static bool
+journal_stamp(SiftDimTry *t)
+{
+	Relation	index;
+
+	if (t->stamped)
+		return true;
+	index = index_open(t->index, NoLock);
+	t->stamped = sift_jrnl_take(t->heap, index, t->snap, &t->stamp) == SIFT_CONN_OK;
+	index_close(index, NoLock);
+	return t->stamped;
+}
+
+bool
+sift_dimcache_stamped(const SiftDimTry *t)
+{
+	return t != NULL && t->stamped;
 }
 
 SiftDimTry *
@@ -470,11 +489,15 @@ sift_dimcache_find(SiftDimTry *t, uint64 budget, SiftStarDim *out)
 	DimPin	   *pin;
 
 	if (found == NULL || expr_changed(found, t) || found->dim->bytes > budget || !same_storage(found, t))
+	{
+		(void) journal_stamp(t);
 		return false;
+	}
 	pin = ent_pin(found, t->mcx);
 	if (!readable(t, &found->stamp) || found->dead || expr_changed(found, t))
 	{
 		pin_release(pin);
+		(void) journal_stamp(t);
 		return false;
 	}
 	*out = *found->dim;
@@ -535,7 +558,7 @@ sift_dimcache_keep(SiftDimTry *t, const SiftStarDim *dim)
 {
 	DimEnt	   *e;
 
-	if (!readable(t, &t->stamp))
+	if (!t->stamped || !readable(t, &t->stamp))
 		return false;
 	e = ent_new(t);
 	e->dim = MemoryContextAlloc(t->rcx, sizeof(SiftStarDim));
@@ -716,7 +739,7 @@ keyed_open(PlanState *ps, SiftKeyedDim *k)
 		HASHCTL		ctl = {.keysize = sizeof(MinimalTuple),.entrysize = sizeof(KeyedProbe),
 			.hash = probe_hash,.match = probe_cmp};
 
-		if (!readable(&k->t, &k->t.stamp))
+		if (!journal_stamp(&k->t) || !readable(&k->t, &k->t.stamp))
 			return false;
 		ctl.hcxt = sift_dimcache_read_cx(&k->t);
 		e = ent_new(&k->t);

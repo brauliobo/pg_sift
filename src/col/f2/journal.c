@@ -102,7 +102,7 @@ journal_trim(Relation index, const SiftKeyJrnlHeader *h)
 {
 	TransactionId trim = h->trim;
 
-	for (int s = 0; s < SIFT_KJ_SLOTS; s++)
+	for (int s = 0; (h->flags & SIFT_KJ_HDR_EMPTY) == 0 && s < SIFT_KJ_SLOTS; s++)
 	{
 		Buffer		buf = lock_page(index, h->slot_blk[s], BUFFER_LOCK_SHARE);
 		const SiftKeyJrnlPage *jp = JP(BufferGetPage(buf));
@@ -298,6 +298,8 @@ append_run(Relation index, const SiftKeyJrnlHeader *h, uint32 start_slot, const 
 {
 	uint32		cur_start = start_slot;
 
+	if ((h->flags & SIFT_KJ_HDR_EMPTY) != 0)
+		sift_f2_journal_raise_trim(index, InvalidTransactionId);
 	if (sift_col_rel(index)->journal_hint_lineage != h->lineage)
 	{
 		sift_col_rel(index)->journal_hint_lineage = h->lineage;
@@ -566,6 +568,7 @@ fill_header(Relation heap, Relation index, SiftKeyJrnlHeader *h, bool drained)
 	h->magic = SIFT_KJ_MAGIC;
 	h->version = sift_meta_resolve_minor(index) >= SIFT_F2_FMT_2_1 ? SIFT_KJ_VERSION_V2 : SIFT_KJ_VERSION_LEGACY;
 	h->nslots = SIFT_KJ_SLOTS;
+	h->flags = SIFT_KJ_HDR_EMPTY;
 	h->lineage = new_lineage();
 	h->baseline_xid = drained ? GetTopTransactionId() : InvalidTransactionId;
 	h->trim = drained ? GetLatestSnapshot()->xmin : ReadNextTransactionId();
@@ -689,11 +692,7 @@ vouch(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, 
 	if (h->lineage != stamp->lineage)
 		return SIFT_CONN_LINEAGE;
 	*from = TransactionIdPrecedes(snap->xmin, stamp->xmin) ? snap->xmin : stamp->xmin;
-	if (aged(*from))
-		return SIFT_CONN_AGED;
-	if (trimmed(journal_trim(index, h), *from))
-		return SIFT_CONN_TRIMMED;
-	return SIFT_CONN_OK;
+	return aged(*from) ? SIFT_CONN_AGED : trimmed(h->trim, *from) ? SIFT_CONN_TRIMMED : SIFT_CONN_OK;
 }
 
 bool
@@ -705,7 +704,7 @@ sift_f2_journal_unaffected(Relation heap, Relation index, const SiftConnStamp *s
 
 	if (journal_for(heap, index, snap, false, &h) != SIFT_CONN_OK || h.lineage != stamp->lineage || aged(from) || trimmed(h.trim, from))
 		return false;
-	for (int s = 0; s < SIFT_KJ_SLOTS; s++)
+	for (int s = 0; (h.flags & SIFT_KJ_HDR_EMPTY) == 0 && s < SIFT_KJ_SLOTS; s++)
 	{
 		Buffer		buf = lock_page(index, h.slot_blk[s], BUFFER_LOCK_SHARE);
 		Page		page = BufferGetPage(buf);
@@ -724,10 +723,10 @@ static SiftConnWhy
 f2_vouches(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap)
 {
 	SiftKeyJrnlHeader h;
-
 	TransactionId from;
+	SiftConnWhy why = vouch(heap, index, stamp, snap, &h, &from);
 
-	return vouch(heap, index, stamp, snap, &h, &from);
+	return why != SIFT_CONN_OK ? why : trimmed(journal_trim(index, &h), from) ? SIFT_CONN_TRIMMED : SIFT_CONN_OK;
 }
 
 /* Calls fn(edit) for each record of the pages of the journal of a transaction that is not before xmin (and, for a reader, did not abort) */
@@ -736,7 +735,7 @@ walk(Relation index, const SiftKeyJrnlHeader *h, TransactionId xmin, bool counte
 {
 	XidMemo		memo = {{0}};
 
-	for (int s = 0; s < SIFT_KJ_SLOTS; s++)
+	for (int s = 0; (h->flags & SIFT_KJ_HDR_EMPTY) == 0 && s < SIFT_KJ_SLOTS; s++)
 	{
 		SiftKeyJrnlPage *jp = read_slot(index, h, s);
 
@@ -884,7 +883,7 @@ f2_state(Relation index, uint64 *lineage, uint64 *records)
 		return false;
 	*lineage = h.lineage;
 	*records = 0;
-	for (int s = 0; s < SIFT_KJ_SLOTS; s++)
+	for (int s = 0; (h.flags & SIFT_KJ_HDR_EMPTY) == 0 && s < SIFT_KJ_SLOTS; s++)
 	{
 		SiftKeyJrnlPage *jp = read_slot(index, &h, s);
 		if (jp != NULL) { *records += jp->nrec; pfree(jp); }
@@ -958,7 +957,10 @@ sift_f2_journal_raise_trim(Relation index, TransactionId trim)
 	SiftXlog	x = sift_xlog_start(index);
 	Page		pg = sift_xlog_register(&x, lock_page(index, anchor(index), BUFFER_LOCK_EXCLUSIVE), 0);
 
-	JH(pg)->trim = later(JH(pg)->trim, trim);
+	if (TransactionIdIsNormal(trim))
+		JH(pg)->trim = later(JH(pg)->trim, trim);
+	else
+		JH(pg)->flags &= ~SIFT_KJ_HDR_EMPTY;
 	header_seal(pg);
 	sift_xlog_done(&x);
 }
@@ -970,7 +972,7 @@ sift_f2_journal_trim(Relation index)
 	TransactionId horizon = age_horizon();
 	bool		changed = false;
 
-	if (RecoveryInProgress() || !read_header(index, &h))
+	if (RecoveryInProgress() || !read_header(index, &h) || (h.flags & SIFT_KJ_HDR_EMPTY) != 0)
 		return false;
 	for (int s = 0; s < SIFT_KJ_SLOTS; s++)
 		changed |= trim_slot(index, &h, s, horizon);
