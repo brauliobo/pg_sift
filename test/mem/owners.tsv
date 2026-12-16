@@ -1232,7 +1232,7 @@ agg/two/spine.c	loop	is_unique_dim ops_parallel_safe sift_two_candidates sift_tw
 agg/two/spine.c	loop*2	dim_vars_mutator
 agg/unique_key.c	allocate	pinned_cols
 agg/unique_key.c	loop	key_among sift_agg_rel_unique_on
-agg/unique_key.c	loop*2	index_holds_keys
+agg/unique_key.c	loop*2	index_holds_keys sift_agg_rel_unique_in_bound
 agg/unnest/array_elem.c	loop	elems_type length_leaf sift_agg_unnest_cardinality
 agg/unnest/cells.c	loop	derive_f2_ok filter_dims_f2 sift_agg_cells_derive_inputs_ok sift_agg_cells_filter_dims sift_agg_cells_may_raise sift_agg_cells_range_dim
 agg/unnest/cells.c	loop*2	derive_dims filter_cols sift_agg_cells_vqual_ok spec_ok

@@ -51,4 +51,7 @@ extern bool sift_agg_rel_unique_on(const RelOptInfo *rel, int n, const SiftAggKe
  * that hold a whole unique key */
 extern bool sift_agg_query_one_row_at_most(const Query *q);
 
+/* base relation rel has a constant col = ANY(array) clause that, with any pinned equality columns, covers a usable unique index; when max_rows != NULL, sets it to the tightest non-NULL element count */
+extern bool sift_agg_rel_unique_in_bound(const RelOptInfo *rel, uint32 *max_rows);
+
 #endif							/* SIFT_AGG_UNIQUE_KEY_H */

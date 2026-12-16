@@ -406,14 +406,13 @@ outside(const SiftCardZone *z, int64 lo, int64 hi)
 	return hi < z->min || lo > z->max;
 }
 
-/* the distinct values of the leaf a zone holds: the leaf's own spread over its range, at most the integers of the zone and its rows that are not NULL; the integers of the zone without counts */
+/* the distinct values of the leaf across the table in the zone's range [z->min, z->max] */
 static double
-zone_ndv(const SiftColCardStats *cs, const SiftCardZone *z, uint32 nrows)
+range_ndv(const SiftColCardStats *cs, const SiftCardZone *z)
 {
-	const double width = (double) z->max - (double) z->min + 1.0,
-				rows = Max((double) nrows - (double) z->nnull, 1.0);
+	const double width = (double) z->max - (double) z->min + 1.0;
 	double		d = width,
-				cap = Min(width, rows);
+				cap = width;
 
 	if ((cs->flags & (SIFT_CSTAT_HAS_NDV | SIFT_CSTAT_HAS_RANGE)) == (SIFT_CSTAT_HAS_NDV | SIFT_CSTAT_HAS_RANGE))
 	{
@@ -430,6 +429,13 @@ zone_ndv(const SiftColCardStats *cs, const SiftCardZone *z, uint32 nrows)
 	if (cs->flags & SIFT_CSTAT_HAS_NDV)
 		cap = Min(cap, Max(cs->ndv_est, 1.0));
 	return Min(Max(d, 1.0), cap);
+}
+
+/* the distinct values of the leaf a zone holds: at most its range's distinct values and its non-NULL rows */
+static double
+zone_ndv(const SiftColCardStats *cs, const SiftCardZone *z, uint32 nrows)
+{
+	return Min(range_ndv(cs, z), Max((double) nrows - (double) z->nnull, 1.0));
 }
 
 /*
@@ -510,7 +516,7 @@ zone_sel(const SiftCardPred *p, const SiftColCardStats *cs, const PredVals *pv, 
 
 				if (at == pv->n || (int64) pv->vals[at] > z->max)
 					return 0;
-				return Max(single, nn_frac * Min(zone_vals(pv, at, z->max) / zone_ndv(cs, z, nrows), 1.0));
+				return Max(single, nn_frac * Min(zone_vals(pv, at, z->max) / range_ndv(cs, z), 1.0));
 			}
 			return single;
 		case SCP_RANGE:

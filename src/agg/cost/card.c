@@ -27,6 +27,7 @@
 #include "agg/join/join.h"
 #include "agg/qual/step.h"
 #include "agg/sip_scan.h"
+#include "agg/unique_key.h"
 #include "agg/vexpr.h"
 #include "core/compat.h"
 #include "core/float4.h"
@@ -529,19 +530,18 @@ static bool
 card_rel_apply(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view, const SiftAggCardQuery *cq)
 {
 	SiftCardEst est;
-	double		rest_sel = 1.0;
+	double		rest_sel = 1.0,
+				est_rows;
+	uint32		max_rows;
 
-	if (view == NULL || view->rows_from_pg)
-		return false;
+	if (view == NULL || view->rows_from_pg) return false;
 	sift_card_estimate(view, &cq->q, &est);
-	if (est.confidence < SIFT_AGG_CARD_TRUST || pg_counted(root, rel, cq, &est))
-		return false;
+	if (est.confidence < SIFT_AGG_CARD_TRUST || pg_counted(root, rel, cq, &est)) return false;
 	if (cq->rest != NIL) rest_sel = clauselist_selectivity(root, cq->rest, 0, JOIN_INNER, NULL);
-	{
-		const double est_rows = clamp_row_est(est.est_rows * rest_sel);
-		if (!est.exact_zero && rel->tuples > 0 && cq->q.npreds == 1 && rel->rows > 0 && est_rows >= rel->rows * 0.65 && est_rows <= rel->rows * 1.55) return false;
-		rel->rows = est_rows;
-	}
+	est_rows = clamp_row_est(est.est_rows * rest_sel);
+	if (sift_agg_rel_unique_in_bound(rel, &max_rows)) est_rows = Min(est_rows, clamp_row_est((double) max_rows));
+	if (!est.exact_zero && rel->tuples > 0 && cq->q.npreds == 1 && rel->rows > 0 && est_rows >= rel->rows * 0.65 && est_rows <= rel->rows * 1.55) return false;
+	rel->rows = est_rows;
 	return true;
 }
 
@@ -967,7 +967,8 @@ static void sift_agg_card_apply_rel(PlannerInfo *root, RelOptInfo *rel)
 {
 	const SiftCatalog *cat = sift_catalog();
 
-	if (rel->reloptkind != RELOPT_BASEREL || sift_rel_unique_bound(root, rel) || may_leak(root, rel)) return;
+	if ((!sift_enable_agg && !sift_enable_col_scan) || rel->reloptkind != RELOPT_BASEREL ||
+		sift_rel_unique_bound(root, rel) || (rel->tuples > 0 && sift_agg_rel_unique_in_bound(rel, NULL)) || may_leak(root, rel)) return;
 	foreach_ptr(IndexOptInfo, ix, rel->indexlist)
 	{
 		SiftAggCardQuery cq;

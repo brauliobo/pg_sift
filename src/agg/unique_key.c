@@ -14,6 +14,7 @@
 #include "optimizer/optimizer.h"
 #include "optimizer/restrictinfo.h"
 #include "rewrite/rewriteManip.h"
+#include "utils/array.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
 #include "utils/relcache.h"
@@ -284,4 +285,65 @@ sift_agg_query_one_row_at_most(const Query *q)
 		keys[n++] = (SiftAggKey) {.expr = l,.opno = op->opno,.collid = op->inputcollid};
 	}
 	return n > 0 && sift_agg_unique_key(t->relid, 1, n, 0, keys);
+}
+
+static uint32
+unique_in_array_len(const Const *c)
+{
+	Datum		raw;
+	ArrayType  *a;
+	uint32		n;
+
+	if (c->constisnull)
+		return 0;
+	raw = c->constvalue;
+	a = DatumGetArrayTypeP(raw);
+	n = (uint32) ArrayGetNItems(ARR_NDIM(a), ARR_DIMS(a));
+	if ((Pointer) a != DatumGetPointer(raw))
+		pfree(a);
+	return n;
+}
+
+bool
+sift_agg_rel_unique_in_bound(const RelOptInfo *rel, uint32 *max_rows)
+{
+	bool		has_unique = false,
+				found = false;
+	uint32		best = UINT32_MAX;
+
+	for (int i = 0; i < list_length(rel->indexlist); i++)
+	{
+		const IndexOptInfo *ix = list_nth_node(IndexOptInfo, rel->indexlist, i);
+
+		if (ix->unique && ix->immediate && !ix->hypothetical && ix->nkeycolumns > 0)
+		{
+			has_unique = true;
+			break;
+		}
+	}
+	if (!has_unique)
+		return false;
+	for (int i = 0; i < list_length(rel->baserestrictinfo); i++)
+	{
+		const RestrictInfo *ri = list_nth_node(RestrictInfo, rel->baserestrictinfo, i);
+		const ScalarArrayOpExpr *sa = IsA(ri->clause, ScalarArrayOpExpr) ? (const ScalarArrayOpExpr *) ri->clause : NULL;
+		const Node *arr;
+		SiftAggKey	key;
+
+		if (sa == NULL || !sa->useOr || list_length(sa->args) != 2)
+			continue;
+		arr = lsecond(sa->args);
+		if (!IsA(arr, Const))
+			continue;
+		key = (SiftAggKey) {.expr = linitial(sa->args),.opno = sa->opno,.collid = sa->inputcollid};
+		if (!sift_agg_rel_unique_on(rel, 1, &key))
+			continue;
+		if (max_rows == NULL)
+			return true;
+		best = Min(best, unique_in_array_len((const Const *) arr));
+		found = true;
+	}
+	if (found)
+		*max_rows = best;
+	return found;
 }
