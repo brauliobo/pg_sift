@@ -40,7 +40,7 @@ INSERT INTO facts_heap VALUES (101, 1, '{"v":1}', 'x');
 SELECT delta_bytes() AS before \gset
 UPDATE facts SET event_date = 2 WHERE entity_id = 101;
 UPDATE facts_heap SET event_date = 2 WHERE entity_id = 101;
-SELECT 'slab', delta_bytes() > :before, same_rows();
+SELECT 'slab', delta_bytes() = :before, l0_parts = 0, same_rows() FROM sift.status('facts_idx');
 BEGIN;
 SAVEPOINT undo;
 UPDATE facts SET event_date = -1;
@@ -49,7 +49,7 @@ ROLLBACK TO undo;
 UPDATE facts SET event_date = 3 WHERE entity_id = 101;
 COMMIT;
 UPDATE facts_heap SET event_date = 3 WHERE entity_id = 101;
-SELECT 'remap', same_rows(), dirty_rows = 0 AND dead_rows = 0 FROM sift.status('facts_idx');
+SELECT 'remap', same_rows(), dirty_rows > 0 AND dead_rows = 0 FROM sift.status('facts_idx');
 
 REINDEX INDEX facts_idx;
 UPDATE facts SET body = repeat('x', 3810) WHERE entity_id = 1;

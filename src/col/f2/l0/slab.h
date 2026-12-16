@@ -1,9 +1,9 @@
 /*
- * col/l0_slab.h - the OLTP micro-slab of a partition (format major 2): the rows of a transaction that are too few to be a part (fewer than SIFT_L0_MICRO_MIN in the partition)
- * are appended as one batch to a chain of SIFT_PT_L0_SLAB pages that hangs from the partition's entry, under the partition's lock. A batch of SIFT_L0_COMPACT_ROWS rows or more is a 96-byte record
+ * col/l0_slab.h - the OLTP micro-slab of a partition (format major 2): the rows of a transaction that are too few to be a direct L1 part (fewer than SIFT_L0_TO_L1_DIRECT_ROWS in the partition)
+ * are appended as one or more batches (each at most SIFT_L0_MICRO_MIN rows) to a chain of SIFT_PT_L0_SLAB pages that hangs from the partition's entry, under the partition's lock. A batch of SIFT_L0_COMPACT_ROWS rows or more is a 96-byte record
  * header and a granule record (col/granule.h) of its rows, so a reader decodes it with the kernels of a part. A smaller one is SIFT_L0_BATCH_ROW_COMPACT: a 16-byte header and its rows one
  * after the other (the address as the difference to the last, an integer as a varint, two bits for the state of each column), which a granule record's table of chunks would outweigh. A slab that reaches SIFT_L0_SLAB_MAX_PAGES pages or
- * SIFT_L0_SLAB_FLUSH_ROWS rows is sealed, and sift_l0_slab_flush turns it into a sorted L0 part and drops the chain.
+ * SIFT_L0_SLAB_FLUSH_ROWS rows is sealed, and sift_l0_slab_flush turns it into a sorted part and drops the chain.
  */
 #ifndef SIFT_L0_SLAB_H
 #define SIFT_L0_SLAB_H
@@ -51,6 +51,7 @@ typedef struct SiftL0SlabPageData
 } SiftL0SlabPageData;
 
 StaticAssertDecl(sizeof(SiftL0SlabPageData) == 40, "SiftL0SlabPageData must be 40 bytes");
+#define SIFT_L0_SLAB_ROOM		(SIFT_PAGE_PAYLOAD - sizeof(SiftL0SlabPageData))
 
 typedef struct SiftL0BatchHeader
 {

@@ -108,17 +108,6 @@ slab_tids(Relation rel, uint64 part_id, BlockNumber head, const SiftPartSpec *sp
 	return tids;
 }
 
-bool
-sift_slab_has_tid(Relation rel, uint64 part_id, BlockNumber head, const SiftPartSpec *spec, uint64 tid)
-{
-	uint32		n;
-	uint64	   *tids = slab_tids(rel, part_id, head, spec, &n);
-	bool		found = has_tid(tids, n, tid);
-
-	pfree(tids);
-	return found;
-}
-
 /* Some delete names a row of the slab: only then is the slab sorted into a part, so that the delete finds the row */
 static bool
 slab_holds_deleted(Relation rel, uint64 part_id, BlockNumber head, const SiftPartSpec *spec, const SiftPendDelRec *recs, int n)

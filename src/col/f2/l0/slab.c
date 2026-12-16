@@ -33,7 +33,7 @@
 #include "core/page_io.h"
 
 #define SL(p)	((SiftL0SlabPageData *) SiftPageGetData(p))
-#define SLAB_ROOM	(SIFT_PAGE_PAYLOAD - sizeof(SiftL0SlabPageData))
+#define SLAB_ROOM	SIFT_L0_SLAB_ROOM
 
 static void
 slab_seal(Page page, uint32 used)

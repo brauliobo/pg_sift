@@ -23,7 +23,6 @@
 
 #include "col/f2/f2.h"
 #include "col/f2/cache.h"
-#include "col/f2/del/slab.h"
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/gbuf/gbuf.h"
 #include "col/f2/meta.h"
@@ -786,20 +785,11 @@ locate_remapped(const SiftPlanSnapshot *view, const SiftStructRead *read, uint64
 		uint64		appends;
 
 		CHECK_FOR_INTERRUPTS();
-		if (sift_partentry_is_tail_backed(&entry) && sift_partentry_disk_tail_blk(&entry) == InvalidBlockNumber)
+		if (list->nparts == 0 || (sift_partentry_is_tail_backed(&entry) && sift_partentry_disk_tail_blk(&entry) == InvalidBlockNumber))
 			continue;
 		appends = sift_part_appends(&current->index->rd_locator, (uint32) entry.part_id);
 		sift_part_tail_read_captured(read->rel, &entry, view->manifest_version, &tv);
-		if (current->tail != NULL && !current->index->rd_index->indisunique && BlockNumberIsValid(tv.l0_head) &&
-			!sift_l0_slab_is_dir(current->index, entry.part_id, tv.l0_head) &&
-			sift_l0_slab_rows(current->index, entry.part_id, tv.l0_head) < SIFT_L0_MICRO_MIN &&
-			sift_slab_has_tid(current->index, entry.part_id, tv.l0_head, &current->store->spec, tid))
-		{
-			*current->tail = tv;
-			*loc = (SiftF2Loc) {.entry = entry};
-			return true;
-		}
-		if (!tv.has_col_delta || list->nparts == 0)
+		if (!tv.has_col_delta)
 			continue;
 		hit = published_remap(current->index, current->cache, &entry, &tv, view->manifest_version, appends, tid);
 		if (hit.part_gen == 0)
@@ -824,12 +814,7 @@ sift_cdi_locate_published(Relation index, SiftF2Store *store, SiftTxnStage *st, 
 
 	SIFT_INVARIANT(!RecoveryInProgress(), "sift: only a writer locates a published row by its column delta remaps, and the append counts it keys them by are not replayed");
 
-	if (!sift_f2_locate_published_if(index, store, tid, true, range, not_moved_on, locate_remapped, &current, loc))
-		return false;
-	if (loc->gb != NULL)
-		return true;
-	sift_l0_slab_flush_at(index, loc->entry.part_id, loc->entry.key_lo, &store->spec, tail->l0_head);
-	return sift_f2_locate_published_if(index, store, tid, true, range, not_moved_on, locate_remapped, &current, loc) && loc->gb != NULL;
+	return sift_f2_locate_published_if(index, store, tid, true, range, not_moved_on, locate_remapped, &current, loc);
 }
 
 static void
