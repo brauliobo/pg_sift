@@ -252,8 +252,8 @@ installcheck-agg/rollup_partial_distinct installcheck-agg/rollup_scope_cond_dist
 installcheck-agg/rollup_lateral_gate installcheck-agg/rollup_membership_lateral installcheck-agg/rollup_pair_intersection
 # Uses Format 2 preagg='off' relopt.
 installcheck-agg/rollup_budget_growth
-# Format 2 raw pull disjoint SSP_RANGE_LIST pruning test.
-installcheck-agg/rollup_sparse_arms
+# Format 2 raw pull disjoint SSP_RANGE_LIST pruning and sibling reader fusion tests.
+installcheck-agg/rollup_sparse_arms installcheck-agg/rollup_sparse_arms_readers
 # Format 2 proven-empty unnest intersection and derived sift_preagg parameter rebind tests.
 installcheck-agg/rollup_join_intersection installcheck-agg/params_rebind
 # Per-measure FILTER provenance and hybrid stored + residual preagg binding (Format 2 derived sift_preagg).

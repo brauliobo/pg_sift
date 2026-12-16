@@ -23,16 +23,17 @@ setup() {
 		bail "setup of $db failed"
 }
 pending() { dbsql live "SELECT pending FROM sift._test_maint_stats()"; }
+idle() { dbsql live "SELECT pending = 0 AND queue = 0 FROM sift._test_maint_stats(), sift._test_maint_workers()"; }
 gone_fatals() { grep -c "database $GONE does not exist" "$(dir du)/postgres.log"; }
 setup live
 setup gone
 GONE=$(sql du "SELECT oid FROM pg_database WHERE datname = 'gone'")
-wait_for "[[ \$(pending) == 0 ]]" 30 || bail "the maintenance of the setup did not end"
+wait_for "[[ \$(idle) == t ]]" 30 || bail "the maintenance of the setup did not end"
 
 sess_open du hold
 sess_say hold "\\c live"
 sess_say hold "SELECT 'held', sift._test_maint_workers_hold(2);"
-wait_for "grep -q held '$(dir du)/hold.out'" 10 || bail "the workers were not held"
+wait_for "grep -q '^held|2\$' '$(dir du)/hold.out'" 10 || bail "the workers were not held"
 out=$(dbsql gone "SELECT sift._test_maint_enqueue('t'::regclass::oid, 3)")
 [[ $out == queued ]] || bail "the request of gone was not queued: $out"
 sql du "DROP DATABASE gone WITH (FORCE)" >/dev/null || bail "the drop of gone failed"

@@ -114,7 +114,7 @@ GROUP BY GROUPING SETS ((1), (1, 2), ())
 $q$);
           case_name          | scan | route | expanded | rereads | same 
 -----------------------------+------+-------+----------+---------+------
- path filters beside periods | t    | t     | f        |     259 | t
+ path filters beside periods | t    | t     | f        |     202 | t
 (1 row)
 
 -- buckets the spine lacks: of p4 a member no float cast reads, of p5 two floats whose sum overflows
