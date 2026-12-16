@@ -558,8 +558,7 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 			current = checked_epochs(index, base->rel, ops, plan, &previous, meta.nderived_links, &build->ledger);
 		}
 	}
-	if (!current || derived_reclaim_due(index) ||
-		(plan != NULL && previous.header.synced_base_manifest_version != plan->manifest_version))
+	if (!current || derived_reclaim_due(index))
 		sift_derived_previous(index, &meta, &previous);
 	same = sift_derived_same_base(header, &previous.header);
 	scope_snapshot = base->rel != NULL && populate && ops->kind == SIFT_AM_SCOPE && (!same || previous.n == 0);
@@ -616,11 +615,11 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 		{
 			if (info == NULL)
 				sift_derived_report_telemetry(NULL, NULL, 0);
-			if (!previous.v3 || previous.resume.src_gen != 0 ||
-				previous.header.synced_base_manifest_version != header->synced_base_manifest_version ||
-				(!current && (previous.validated.count != build->ledger.validated.count ||
-				 (previous.validated.count &&
-				  memcmp(previous.epochs, build->ledger.epochs, previous.validated.count * sizeof(*previous.epochs))))))
+			if (!current && (!previous.v3 || previous.resume.src_gen != 0 ||
+				!previous.header.synced_base_manifest_version ||
+				previous.validated.count != build->ledger.validated.count ||
+				(previous.validated.count &&
+				 memcmp(previous.epochs, build->ledger.epochs, previous.validated.count * sizeof(*previous.epochs)))))
 			{
 				SiftDerivedLedger validated = previous;
 				SiftDerivedOutput output = {.records = previous.input,
@@ -700,7 +699,8 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 				changed = !records_same || cert_changed ||
 					build->ledger.corr_ack_seq != previous.corr_ack_seq ||
 					memcmp(&build->ledger.resume, &previous.resume, sizeof(previous.resume)) != 0 ||
-					header->synced_base_manifest_version != previous.header.synced_base_manifest_version;
+					(header->synced_base_manifest_version != previous.header.synced_base_manifest_version &&
+					 (ops->build != NULL || !populate || previous.header.derived_state != SIFT_DERIVED_READY));
 				sift_derived_preserve_validated(&build->ledger, &previous, same);
 				if (changed && build->publication_cost > 0 && !build->publication_admitted &&
 					!sift_maint_step_can_write_est(sift_f2_step_budget(), build->publication_cost, true))
@@ -822,12 +822,6 @@ derived_needs_refresh(Relation index, Relation heap, bool check_refresh_mode)
 		}
 		if (identity_ok && ops->build == NULL)
 		{
-			if (!same || ledger.resume.src_gen != 0)
-			{
-				sift_derived_base_close(&binding, heap);
-				if (binding.leaf != NULL) pfree(binding.leaf);
-				bms_free(binding.required); return true;
-			}
 			const bool base_guarded = sift_horizon_read_guard(binding.rel);
 			const SiftPlanSnapshot *plan = sift_plan_cache_get(binding.rel, CurrentMemoryContext);
 #ifdef SIFT_TESTING

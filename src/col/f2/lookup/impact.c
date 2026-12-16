@@ -309,3 +309,23 @@ sift_lookup_plan_part(Relation index, const SiftDerivedBase *base,
 	}
 	return false;
 }
+
+const char *
+sift_lookup_impact_label(uint32 kinds)
+{
+	const bool	ent = (kinds & SIFT_LOOKUP_IMPACT_ENTITY) != 0;
+	const bool	map = (kinds & SIFT_LOOKUP_IMPACT_MAPPING) != 0;
+	const bool	route = (kinds & SIFT_LOOKUP_IMPACT_ROUTE_ONLY) != 0;
+
+	if (ent && map)
+		return "entity+mapping";
+	if (ent)
+		return "entity";
+	if (map)
+		return "mapping";
+	if (route)
+		return "route-only";
+	if (kinds & SIFT_LOOKUP_IMPACT_UNUSED)
+		return "unused";
+	return "lookup";
+}

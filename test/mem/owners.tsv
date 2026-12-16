@@ -4201,7 +4201,8 @@ col/f2/derived/eval.c	loop	row_datum sift_derived_predicate_pass
 col/f2/derived/explain.h	loop	sift_derived_explain
 col/f2/derived/inspect.c		derived_dirty_summary sift_derived_status
 col/f2/derived/inspect.c	allocate loop	read_base_parts
-col/f2/derived/inspect.c	loop	collect_base_parts sift_derived_inspect_parts sift_derived_ledger_gens
+col/f2/derived/inspect.c	loop	collect_base_parts derived_status_read_cb sift_derived_inspect_parts sift_derived_ledger_gens
+col/f2/derived/inspect.c	loop*2	derived_dirty_exact
 col/f2/derived/inspect.c	loop*5	check_storage
 col/f2/derived/ledger.c	allocate	track_payload_gen
 col/f2/derived/ledger.c	allocate write	sift_derived_ledger_write
@@ -5042,7 +5043,9 @@ col/f2/scope/hot_cache.c	loop	dv_pick exact_find hot_victim sift_scope_live_cube
 col/f2/scope/hot_cache.c	loop*2	hot_bytes hot_evict_all hot_invalidate sift_scope_hot_cache_forget sub_ensure_init
 col/f2/scope/hot_cache_layout.h	loop*3	sift_delta_layout
 col/f2/scope/hot_cache_layout.h	loop*5	sift_delta_payload
+col/f2/scope/impact.c	allocate loop	plan_pairs_impact
 col/f2/scope/impact.c	loop	sift_f2s_chunk_has_dirty_key sift_f2s_sorted_members
+col/f2/scope/impact.c	loop*5	plan_base_impact
 col/f2/scope/lineage.c	allocate loop*5	sift_f2s_lineage_parse_bytes
 col/f2/scope/lineage.c	allocate*2	sift_f2s_lineage_fold_add
 col/f2/scope/lineage.c	allocate*2 loop*5	sift_f2s_lineage_prune

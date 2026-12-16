@@ -704,6 +704,7 @@ preagg_wire_op(Relation rel, bool inspect_only)
 		next = ledger;
 		next.records = palloc(Max(ledger.n, 1) * sizeof(SiftDerivedRecord));
 		next.header.total_derived_bytes = 0;
+		next.total_slack_bytes = 0;
 		for (int i = 0; i < ledger.n; i++)
 		{
 			SiftDerivedRecord rec;
@@ -743,6 +744,8 @@ preagg_wire_op(Relation rel, bool inspect_only)
 				rewritten++;
 			}
 			next.header.total_derived_bytes += rec.part.nbytes;
+			if (rec.part.nbytes > 0)
+				next.total_slack_bytes += (uint64) (SIFT_PAYLOAD_PAGES(rec.part.nbytes) * BLCKSZ - rec.part.nbytes);
 			next.records[i] = rec;
 		}
 		if (rewritten == 0)

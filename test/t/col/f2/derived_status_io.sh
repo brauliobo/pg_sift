@@ -145,7 +145,7 @@ sql n \
 	"CREATE INDEX lk_nodes_col ON lk_nodes USING sift_col (node_id, family) WITH (preagg = 'off')" \
 	"CREATE INDEX lk_labels_col ON lk_labels USING sift_col (rule_id, family, raw_key, label) WITH (preagg = 'off')" \
 	"CREATE TABLE s_lk (id int PRIMARY KEY, node_id int NOT NULL, payload jsonb NOT NULL)" \
-	"INSERT INTO s_lk SELECT g, g % 8, jsonb_build_object('items', jsonb_build_array(jsonb_build_object('key', 'k1', 'score', (g % 50) + 1))) FROM generate_series(0, 2047) g" \
+	"INSERT INTO s_lk SELECT g, g % 8, jsonb_build_object('items', jsonb_build_array(jsonb_build_object('key', 'k1', 'score', (g % 50) + 1))) FROM generate_series(0, 36863) g" \
 	"VACUUM (FREEZE, ANALYZE) s_lk, lk_nodes, lk_labels" \
 	"CREATE INDEX s_lk_col ON s_lk USING sift_col (id, node_id, payload) WITH (key_order = 'id', preagg = 'off', track_changes = 'id', paths = 'payload.items[]{key text, score int4}')" \
 	"CREATE INDEX s_lk_pa ON s_lk USING sift_preagg (node_id) WITH (granularity = 'granule', refresh = 'manual', unnest = 'payload.items', dims = 'label', measures = 'count(*), sum(score)', list_lookup = 'node_id -> lk_nodes(node_id, family) | lk_labels(family, raw_key=key) -> (label)')" \
