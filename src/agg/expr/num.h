@@ -48,8 +48,8 @@ extern void sift_vn_derive(const SiftAggDerive *d, SiftVec *const *cond, const S
 
 /* sum(x) FILTER (WHERE c) or count(x) FILTER (WHERE c) as sum(CASE WHEN c THEN x END): the aggregate of the argument that a scan computes as an expression when it decides no filter; NULL for any other aggregate */
 extern Aggref *sift_vn_filter_to_case(const Aggref *a);
-/* agg([DISTINCT] CASE WHEN c THEN x [ELSE NULL] END) [FILTER (WHERE f)] as agg([DISTINCT] x) FILTER (WHERE [f AND] c) for binding (keeps original Aggref in scan_tlist / sortgroupref); NULL otherwise */
-extern Aggref *sift_vn_case_agg_to_filter(const Aggref *a);
+/* Normalize a single Aggref for binding (CASE->FILTER, COUNT(*) IS NOT NULL->count(v), redundant IS NOT NULL elision, grouped sum(1)->count(*)); NULL if unchanged */
+extern Aggref *sift_vn_bind_agg(const Aggref *a, bool nonempty_groups);
 
 /* The expression of the statement as the planner and the plan of Sift Aggregate read it: CASE as FILTER, then the sums of an offset collapsed */
 extern Node *sift_vn_rewrite_aggs(Node *expr);

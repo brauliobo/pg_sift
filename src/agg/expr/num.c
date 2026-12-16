@@ -9,13 +9,17 @@
 #include "catalog/pg_namespace_d.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
+#include "optimizer/optimizer.h"
 #include "utils/builtins.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 #include "utils/numeric.h"
 
 #include "agg/expr/num.h"
+#include "agg/plan/ast.h"
+#include "agg/safety.h"
 #include "core/limits.h"
+#include "core/steps.h"
 
 #define MAX_RESULT_SCALE	30
 
@@ -581,7 +585,7 @@ filtered(const Aggref *a, const CaseAgg *ca, bool count_star)
 	return f;
 }
 
-Aggref *
+static Aggref *
 sift_vn_case_agg_to_filter(const Aggref *a)
 {
 	CaseAgg		ca;
@@ -706,10 +710,252 @@ sift_vn_case_to_filter(Node *expr)
 	return case_mutator(expr, NULL);
 }
 
+static void
+collect_and_conjuncts(const Expr *e, List **out)
+{
+	if (e == NULL)
+		return;
+	if (IsA(e, BoolExpr) && ((const BoolExpr *) e)->boolop == AND_EXPR)
+	{
+		const List *args = ((const BoolExpr *) e)->args;
+		SIFT_LINEAR_WALK(walk, (uint64) list_length(args));
+
+		foreach_ptr(Expr, arg, args)
+		{
+			SIFT_WALK_STEP(walk);
+			collect_and_conjuncts(arg, out);
+		}
+	}
+	else
+		*out = lappend(*out, (void *) e);
+}
+
+static Expr *
+and_of(List *conjuncts)
+{
+	return conjuncts == NIL ? NULL : list_length(conjuncts) == 1 ? (Expr *) copyObject(linitial(conjuncts)) : make_andclause(copyObject(conjuncts));
+}
+
+static const Expr *
+null_test_arg(const Expr *e, NullTestType kind)
+{
+	const NullTest *nt = (const NullTest *) e;
+
+	return IsA(e, NullTest) && nt->nulltesttype == kind && !nt->argisrow && !type_is_rowtype(exprType((Node *) nt->arg)) ? nt->arg : NULL;
+}
+
+static bool
+expr_safe(const Node *n)
+{
+	return !agg_node_may_raise((Node *) n) && !contain_volatile_functions((Node *) n);
+}
+
+static Aggref *
+count_arg_of(const Aggref *a, const Expr *arg, Expr *filter)
+{
+	Aggref	   *c = copyObject((Aggref *) a);
+	Expr	   *v = (Expr *) copyObject(arg);
+
+	c->aggfnoid = F_COUNT_ANY;
+	c->aggstar = false;
+	c->args = sift_agg_arg_list(v);
+	c->aggargtypes = list_make1_oid(exprType((Node *) v));
+	c->inputcollid = exprCollation((Node *) v);
+	c->aggtype = c->aggtranstype = INT8OID;
+	c->aggfilter = filter;
+	c->aggno = c->aggtransno = -1;
+	return c;
+}
+
+static bool
+is_plain_count_star(const Aggref *a)
+{
+	return a->aggfnoid == F_COUNT_ && a->aggstar && a->aggfilter != NULL &&
+		a->aggdistinct == NIL && a->aggorder == NIL && a->aggkind == AGGKIND_NORMAL && !a->aggvariadic;
+}
+
+static bool
+is_int_sum_one(const Aggref *a)
+{
+	return func_is(a->aggfnoid, "sum") && a->aggtype == INT8OID &&
+		a->aggdistinct == NIL && a->aggorder == NIL && a->aggkind == AGGKIND_NORMAL &&
+		!a->aggvariadic && !a->aggstar && list_length(a->args) == 1 &&
+		const_is(linitial_node(TargetEntry, a->args)->expr, 1);
+}
+
+/* Split a FILTER into matching NullTest conjunct(s) and remaining conjuncts; match_arg != NULL drops all matching IS_NOT_NULL(match_arg) */
+static const Expr *
+split_null_filter(const Expr *filter, NullTestType kind, const Expr *match_arg, bool var_only, List **rest_out)
+{
+	List	   *conj = NIL;
+	const Expr *chosen = NULL, *chosen_arg = NULL;
+
+	*rest_out = NIL;
+	collect_and_conjuncts(filter, &conj);
+	SIFT_LINEAR_WALK(pick_w, (uint64) list_length(conj));
+	foreach_ptr(Expr, c, conj)
+	{
+		const Expr *v = null_test_arg(c, kind);
+
+		SIFT_WALK_STEP(pick_w);
+		if (match_arg != NULL)
+		{
+			if (v != NULL && equal(v, match_arg))
+				chosen_arg = match_arg;
+			else
+				*rest_out = lappend(*rest_out, c);
+		}
+		else if (v != NULL && (!var_only || IsA(v, Var)) && (chosen == NULL || (!IsA(chosen_arg, Var) && IsA(v, Var))))
+		{
+			chosen = c;
+			chosen_arg = v;
+			if (var_only)
+				break;
+		}
+	}
+	if (chosen_arg == NULL)
+		return NULL;
+	if (match_arg == NULL)
+	{
+		SIFT_LINEAR_WALK(rest_w, (uint64) list_length(conj));
+		foreach_ptr(Expr, c, conj)
+		{
+			SIFT_WALK_STEP(rest_w);
+			if (c != chosen)
+				*rest_out = lappend(*rest_out, c);
+		}
+	}
+	return (*rest_out == NIL || (expr_safe((const Node *) chosen_arg) && expr_safe((const Node *) *rest_out))) ? chosen_arg : NULL;
+}
+
+/* COUNT(*) FILTER (WHERE v IS NOT NULL [AND P]) -> count(v) [FILTER (WHERE P)] */
+static Aggref *
+norm_count_not_null(const Aggref *a)
+{
+	List	   *rest;
+	const Expr *v = is_plain_count_star(a) ? split_null_filter(a->aggfilter, IS_NOT_NULL, NULL, false, &rest) : NULL;
+
+	return v != NULL ? count_arg_of(a, v, and_of(rest)) : NULL;
+}
+
+/* agg(v) FILTER (WHERE v IS NOT NULL [AND P]) -> agg(v) [FILTER (WHERE P)] for strict NULL-ignoring builtins */
+static Aggref *
+elide_same_arg_not_null(const Aggref *a)
+{
+	const Expr *arg;
+	List	   *rest;
+	Aggref	   *out;
+
+	if (a->aggfilter == NULL || a->aggstar || a->aggorder != NIL || a->aggkind != AGGKIND_NORMAL ||
+		a->aggvariadic || list_length(a->args) != 1 ||
+		!(func_is(a->aggfnoid, "sum") || func_is(a->aggfnoid, "avg") || func_is(a->aggfnoid, "min") ||
+		  func_is(a->aggfnoid, "max") || func_is(a->aggfnoid, "count")))
+		return NULL;
+	arg = linitial_node(TargetEntry, a->args)->expr;
+	if (!expr_safe((const Node *) arg) || split_null_filter(a->aggfilter, IS_NOT_NULL, arg, false, &rest) == NULL)
+		return NULL;
+	out = copyObject((Aggref *) a);
+	out->aggfilter = and_of(rest);
+	out->aggno = out->aggtransno = -1;
+	return out;
+}
+
+Aggref *
+sift_vn_bind_agg(const Aggref *a, bool nonempty_groups)
+{
+	Aggref	   *cur = sift_vn_case_agg_to_filter(a);
+	Aggref	   *next;
+
+	if ((next = norm_count_not_null(cur != NULL ? cur : a)) != NULL)
+		cur = next;
+	if ((next = elide_same_arg_not_null(cur != NULL ? cur : a)) != NULL)
+		cur = next;
+	if (nonempty_groups && (cur != NULL ? cur : a)->aggfilter == NULL && is_int_sum_one(cur != NULL ? cur : a))
+		cur = count_star_of(cur != NULL ? cur : a);
+	return cur;
+}
+
+/* COUNT(*) FILTER (WHERE v IS NULL [AND P]) -> count(*) [FILTER (WHERE P)] - count(v) [FILTER (WHERE P)] */
+static Node *
+rewrite_count_is_null(const Aggref *a)
+{
+	List	   *rest;
+	const Expr *v = is_plain_count_star(a) ? split_null_filter(a->aggfilter, IS_NULL, NULL, true, &rest) : NULL;
+	Aggref	   *all_cnt;
+	Oid			sub_op;
+	OpExpr	   *sub;
+
+	if (v == NULL)
+		return NULL;
+	all_cnt = count_star_of(a);
+	all_cnt->aggfilter = and_of(rest);
+	sub_op = OpernameGetOprid(list_make1(makeString("-")), INT8OID, INT8OID);
+	sub = (OpExpr *) make_opclause(sub_op, INT8OID, false, (Expr *) all_cnt,
+								   (Expr *) count_arg_of(a, v, and_of(rest)), InvalidOid, InvalidOid);
+	sub->opfuncid = get_opcode(sub_op);
+	return (Node *) sub;
+}
+
+/* Integer SUM(COALESCE(v, 0)) -> CASE WHEN count(*) = 0 THEN NULL ELSE coalesce(sum(v), 0) END */
+static Node *
+rewrite_sum_coalesce_zero(const Aggref *a)
+{
+	const CoalesceExpr *ce;
+	const Expr *v;
+	Oid			sum_fn = a->aggfnoid;
+	Aggref	   *sum_ref;
+	CoalesceExpr *coal;
+	Expr	   *zero;
+
+	if ((sum_fn != F_SUM_INT2 && sum_fn != F_SUM_INT4 && sum_fn != F_SUM_INT8) || a->aggdistinct != NIL ||
+		a->aggorder != NIL || a->aggkind != AGGKIND_NORMAL || a->aggvariadic || a->aggstar || list_length(a->args) != 1)
+		return NULL;
+	ce = (const CoalesceExpr *) linitial_node(TargetEntry, a->args)->expr;
+	if (!IsA(ce, CoalesceExpr) || list_length(ce->args) != 2 || !const_is(lsecond(ce->args), 0) || has_decimals(lsecond(ce->args)))
+		return NULL;
+	v = linitial(ce->args);
+	if (exprType((Node *) v) != ce->coalescetype)
+		return NULL;
+	if (sum_fn == F_SUM_INT4 && IsA(v, FuncExpr) && ((const FuncExpr *) v)->funcid == F_INT4_INT2 && list_length(((const FuncExpr *) v)->args) == 1)
+		v = linitial(((const FuncExpr *) v)->args), sum_fn = F_SUM_INT2;
+	if (!IsA(v, Var) || (a->aggfilter != NULL && contain_volatile_functions((Node *) a->aggfilter)))
+		return NULL;
+	sum_ref = copyObject((Aggref *) a);
+	sum_ref->aggfnoid = sum_fn;
+	sum_ref->args = sift_agg_arg_list((Expr *) copyObject(v));
+	sum_ref->aggargtypes = list_make1_oid(exprType((Node *) v));
+	sum_ref->aggno = sum_ref->aggtransno = -1;
+	zero = a->aggtype == INT8OID ? (Expr *) makeConst(INT8OID, -1, InvalidOid, sizeof(int64), Int64GetDatum(0), false, true) :
+		(Expr *) makeConst(NUMERICOID, -1, InvalidOid, -1, NumericGetDatum(int64_to_numeric(0)), false, false);
+	coal = makeNode(CoalesceExpr);
+	coal->coalescetype = a->aggtype;
+	coal->args = list_make2(sum_ref, zero);
+	return unless_none(count_star_of(a), (Expr *) makeNullConst(a->aggtype, -1, InvalidOid), (Expr *) coal);
+}
+
+static Node *
+null_agg_mutator(Node *n, void *context)
+{
+	Node	   *r;
+
+	if (n == NULL)
+		return NULL;
+	if (IsA(n, Aggref))
+	{
+		const Aggref *a = (const Aggref *) n;
+
+		if ((r = rewrite_count_is_null(a)) != NULL || (r = rewrite_sum_coalesce_zero(a)) != NULL)
+			return r;
+		if (is_int_sum_one(a) && (a->aggfilter == NULL || !contain_volatile_functions((Node *) a->aggfilter)))
+			return unless_none(count_star_of(a), (Expr *) makeNullConst(INT8OID, -1, InvalidOid), (Expr *) count_star_of(a));
+	}
+	return expression_tree_mutator(n, null_agg_mutator, context);
+}
+
 Node *
 sift_vn_rewrite_aggs(Node *expr)
 {
-	return sift_agg_collapse_offset_sums(sift_vn_case_to_filter(expr));
+	return sift_agg_collapse_offset_sums(null_agg_mutator(sift_vn_case_to_filter(expr), NULL));
 }
 
 /* an output as the scan computes it; a sorted one stays the expression of its pathkey, which the Sort above finds by equal() */

@@ -260,6 +260,8 @@ installcheck-agg/rollup_join_intersection installcheck-agg/params_rebind
 installcheck-agg/mixed_filters
 # Normalized conditional CASE aggregate binding against Format 2 derived sift_preagg.
 installcheck-agg/conditional_agg_preagg
+# Normalized nullable measure binding against Format 2 derived sift_preagg.
+installcheck-agg/null_measures_preagg
 # Per-granule proven-TRUE FILTER decode elision (Format 2 derived sift_preagg).
 installcheck-agg/filter_granule_decode
 # Bounded outer key-relation membership pushdown into grouped window queries (Format 2 derived sift_preagg).
