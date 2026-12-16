@@ -62,7 +62,12 @@ split_slabs(Relation rel, BlockNumber from)
 			s.top = Max(s.top, d.slab[k]->start);
 			s.boundary |= d.slab[k]->start == from;
 			if (d.slab[k]->start >= from)
-				s.used += sift_fsm_slab_used(d.slab[k]);
+			{
+				uint32		used = sift_fsm_slab_used(d.slab[k]);
+				uint32		host = d.on[k] > 0 && d.slab[k] == &SIFT_FSM_CHAINP(d.page[d.on[k]])->slabs.slab[0] ? 1 : 0;
+
+				s.used += used > host ? used - host : 0;
+			}
 			else
 			{
 				s.room += d.slab[k]->nblocks - sift_fsm_slab_used(d.slab[k]);
