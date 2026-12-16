@@ -294,6 +294,7 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		if (pending)
 			sift_spool_close(pending);
 	}
+	Assert(!build->yielded);
 	build->ledger.resume = !more ? (SiftDerivedResumeCursor) {0} :
 		!did_work ? cursor :
 		(next_cursor.granule > 0 || remaining_after) ? next_cursor : (SiftDerivedResumeCursor) {0};

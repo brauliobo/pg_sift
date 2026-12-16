@@ -102,8 +102,11 @@ build_parts(DerivedParallel *sh, const SiftDerivedSourcePart *parts, Relation he
 	const SiftDerivedOps *ops = sift_derived_ops(index);
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift derived parallel part");
 
+	const bool	saved_no_yield = build->no_yield;
+
 	build->budget = sh->budget;
 	build->report_progress = sh->report_progress;
+	build->no_yield = true;
 	for (;;)
 	{
 		uint32      at;
@@ -137,6 +140,7 @@ build_parts(DerivedParallel *sh, const SiftDerivedSourcePart *parts, Relation he
 				sift_derived_progress_rows(build, decoded - reported);
 		}
 	}
+	build->no_yield = saved_no_yield;
 	MemoryContextDelete(cx);
 }
 
@@ -843,47 +847,22 @@ sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBa
 		const SiftDerivedSourcePart *s = &pp->source;
 
 		parts[i] = *s;
-		if (pp->reuse)
-		{
-			state[i] = PART_CLEAN;
-			continue;
-		}
-		if (pp->unsettled_carry)
-		{
-			state[i] = PART_UNSETTLED_CARRY;
-			*defer_reasons |= SIFT_DDEFER_UNSETTLED_CARRY;
-			continue;
-		}
+		if (pp->reuse) { state[i] = PART_CLEAN; continue; }
+		if (pp->unsettled_carry) { state[i] = PART_UNSETTLED_CARRY; *defer_reasons |= SIFT_DDEFER_UNSETTLED_CARRY; continue; }
 		if (pp->before_cursor)
 		{
-			if (!pp->has_old || !pp->covered)
-				ok = false;
-			else
-			{
-				state[i] = PART_DEFERRED;
-				deferred_before = true;
-				*defer_reasons |= SIFT_DDEFER_CURSOR;
-			}
+			if (!pp->has_old || !pp->covered) ok = false;
+			else { state[i] = PART_DEFERRED; deferred_before = true; *defer_reasons |= SIFT_DDEFER_CURSOR; }
 			continue;
 		}
 		total_dirty++;
 		if (cap > 0 && dirty_bytes >= cap && ndirty_parts > 0)
 		{
-			if (!pp->has_old || !pp->covered)
-				ok = false;
-			else
-			{
-				state[i] = PART_DEFERRED;
-				deferred_after = true;
-				*defer_reasons |= SIFT_DDEFER_BUDGET;
-			}
+			if (!pp->has_old || !pp->covered) ok = false;
+			else { state[i] = PART_DEFERRED; deferred_after = true; *defer_reasons |= SIFT_DDEFER_BUDGET; }
 			continue;
 		}
-		if (pp->has_lineage)
-		{
-			state[i] = PART_LINEAGE;
-			continue;
-		}
+		if (pp->has_lineage) { state[i] = PART_LINEAGE; continue; }
 		has_patched |= s->patched;
 		if (by_granule)
 			sift_derived_split_dirty_part(pp, i, previous, &split);
@@ -926,8 +905,13 @@ sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBa
 	if (ran)
 	{
 		SiftDerivedLedger *l = &build->ledger;
+		SiftDerivedResumeCursor lineage_cursor = {0};
+		SiftSpool  *pending = NULL;
+		bool		lineage_yielded = false, lineage_more = false, lineage_deferred = false;
 
 		build->rebuilt_batches += can_range_split ? (uint64) l->n : (uint64) ndirty_parts;
+		build->written_bytes += build->source_written_bytes;
+		build->source_written_bytes = 0;
 		for (int i = 0; i < n; i++)
 		{
 			if (state[i] == PART_CLEAN || state[i] == PART_DEFERRED)
@@ -936,10 +920,7 @@ sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBa
 
 				sift_derived_carry_records(previous, &parts[i], &ppos, build);
 				if (state[i] == PART_CLEAN)
-				{
-					build->reused_batches++;
-					SIFT_PREAGG_STAT_ADD(summary_granules_reused, ops->kind == SIFT_AM_PREAGG ? parts[i].part.ngranules : 0);
-				}
+					build->reused_batches++, SIFT_PREAGG_STAT_ADD(summary_granules_reused, ops->kind == SIFT_AM_PREAGG ? parts[i].part.ngranules : 0);
 			}
 			else if (state[i] == PART_UNSETTLED_CARRY)
 			{
@@ -948,20 +929,25 @@ sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBa
 			}
 			else if (state[i] == PART_LINEAGE)
 			{
+				if (lineage_yielded)
+				{
+					lineage_deferred = true;
+					*defer_reasons |= SIFT_DDEFER_BUDGET;
+					if (ops->merge_part != NULL && previous->n > 0)
+					{
+						if (pending == NULL) pending = sift_spool_budget(build->budget / 16);
+						sift_spool_write(pending, &parts[i], sizeof(parts[i]));
+					}
+					continue;
+				}
+				const uint64 before_bytes = build->ledger.header.total_derived_bytes, before_scanned = build->scanned_bytes;
 				const bool	merged = ops->merge_part != NULL && ops->merge_part(heap, index, base, spec, &parts[i], previous, build);
 
-				if (!merged)
-				{
-					ops->build_part(heap, index, base, spec, &parts[i], build);
-					build->rebuilt_batches++;
-				}
-				else
-				{
-					sift_derived_progress_copied(build, parts[i].part.nrows);
-					SIFT_PREAGG_STAT_ADD(summary_only_compaction_merges, ops->kind == SIFT_AM_PREAGG);
-					SIFT_PREAGG_STAT_ADD(summary_granules_reused, ops->kind == SIFT_AM_PREAGG ? parts[i].part.ngranules : 0);
-					build->reused_batches++;
-				}
+				if (!merged) ops->build_part(heap, index, base, spec, &parts[i], build);
+				else sift_derived_progress_copied(build, parts[i].part.nrows);
+				sift_derived_finish_source(ops, &parts[i], previous, NULL, build, before_bytes, before_scanned,
+										   merged, &lineage_cursor, &lineage_yielded, &lineage_more);
+				if (lineage_yielded) *defer_reasons |= SIFT_DDEFER_BUDGET;
 			}
 		}
 		for (int k = 0; k < split.ncarried; k++)
@@ -971,8 +957,12 @@ sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBa
 			sift_derived_progress_carried(build, split.carried[k].part.nrows);
 			SIFT_PREAGG_STAT_ADD(summary_granules_reused, sift_derived_payload_range(&split.carried[k]).len);
 		}
-		build->written_bytes += build->source_written_bytes;
-		build->source_written_bytes = 0;
+		if (pending != NULL)
+		{
+			if (!sift_maint_step_lock_waiter())
+				sift_derived_retain_superseded(base->rel, previous, build, pending);
+			sift_spool_close(pending);
+		}
 		if (l->n > 0)
 			qsort_arg(l->records, l->n, sizeof(*l->records), record_cmp, l);
 		if (l->header.link_mode != SIFT_DERIVED_GRANULE_LINKS)
@@ -980,19 +970,17 @@ sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBa
 				if (l->records[i - 1].link.src_gen == l->records[i].link.src_gen)
 					l->header.link_mode = SIFT_DERIVED_MULTI_GEN;
 		sift_maint_stage(phase, (uint64) ndirty_parts, (uint64) total_dirty);
-		if (sift_maint_step_lock_waiter())
-			*defer_reasons |= SIFT_DDEFER_LOCK_WAITER;
+		if (sift_maint_step_lock_waiter()) *defer_reasons |= SIFT_DDEFER_LOCK_WAITER;
 		*did_work = true;
-		*more = deferred_before || deferred_after;
-		if (deferred_after)
-			*next_cursor = (SiftDerivedResumeCursor) {.src_gen = last_dirty_gen, .granule = 0};
+		*more = deferred_before || deferred_after || lineage_more || lineage_deferred;
+		if (lineage_more || lineage_deferred) *next_cursor = lineage_cursor;
+		else if (deferred_after) *next_cursor = (SiftDerivedResumeCursor) {.src_gen = last_dirty_gen, .granule = 0};
 	}
 	if (split.carried) pfree(split.carried);
 	if (split.deferred) pfree(split.deferred);
 	if (split.dirty) pfree(split.dirty);
 	if (split.priors) pfree(split.priors);
 	if (dirty_parts) pfree(dirty_parts);
-	pfree(state);
-	pfree(parts);
+	pfree(state); pfree(parts);
 	return ran;
 }

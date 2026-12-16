@@ -669,7 +669,7 @@ append_record(SiftDerivedBuild *build, const SiftDerivedRecord *record, bool car
 		l->records[l->n] = *record;
 	}
 	l->n++;
-	if (!sift_derived_is_synthetic_gen(record->link.src_gen))
+	if (!sift_derived_is_synthetic_gen(record->link.src_gen) && !(record->link.flags & SIFT_DERIVED_RETAINED))
 		l->header.total_linked_rows += record->part.nrows;
 	else if (record->link.src_gen == SIFT_DERIVED_GLOBAL_GEN)
 		for (int i = 0; i < lengthof(l->header.global_derived_bytes); i++)
@@ -947,6 +947,24 @@ sift_derived_retain_superseded(Relation base_rel, const SiftDerivedLedger *previ
 		MemoryContextDelete(tmp);
 	}
 	if (retain.n == 0) return;
+	if (cur->output == NULL)
+	{
+		SiftU64Set	have;
+
+		sift_u64set_init(&have, (uint64) Max(cur->n, 1));
+		for (int k = 0; k < cur->n; k++)
+			sift_u64set_add(&have, cur->records[k].link.src_gen);
+		for (int k = 0; k < previous->n; k++)
+		{
+			sift_derived_get(previous, k, &b);
+			if (!sift_derived_is_synthetic_gen(b.link.src_gen) && sift_u64set_has(&retain, b.link.src_gen) &&
+				!sift_u64set_has(&have, b.link.src_gen))
+				b.link.flags |= SIFT_DERIVED_RETAINED, sift_derived_append_carried(build, &b);
+		}
+		sift_u64set_free(&have);
+		sift_u64set_free(&retain);
+		return;
+	}
 	merged = sift_spool_budget(build->budget / 16);
 	sift_spool_rewind(cur->output->records);
 	while (i < cur->n || have_b || j < previous->n)
