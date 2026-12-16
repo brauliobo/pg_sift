@@ -20,6 +20,7 @@
  */
 typedef void (*SiftF2BatchLoadLeaves) (void *ctx, const int *leaves, int nleaves, const uint64 *mask, int n);
 typedef void (*SiftF2BatchLoadElems) (void *ctx, int leaf, const uint16 *elems, int nelems);
+typedef bool (*SiftF2BatchLeafZone) (void *ctx, int leaf, SiftZone *zone_out, uint32 *nrows_out);
 
 typedef struct SiftF2Batch
 {
@@ -32,6 +33,7 @@ typedef struct SiftF2Batch
 	int			n;
 	SiftF2BatchLoadLeaves load_leaves;	/* optional: demand-load deferred sink leaves for surviving rows */
 	SiftF2BatchLoadElems load_elems;	/* optional: demand-load element leaf for matching elements only */
+	SiftF2BatchLeafZone leaf_zone;		/* optional: per-granule unpatched, exception-free zone for leaf */
 	void	   *load_ctx;
 } SiftF2Batch;
 

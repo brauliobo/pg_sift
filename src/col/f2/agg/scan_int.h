@@ -100,6 +100,8 @@ typedef struct AggCol
 	uint32		member_code;	/* resolved dict code in member_dict, UINT32_MAX if absent */
 	uint64		gates;			/* bit f - 1: an aggregate with FILTER clause f takes the column (SiftAggCall.fclause) */
 	bool		ungated;		/* something else reads the column on every row the batch quals keep: a key, an aggregate with no FILTER, a clause, a derivation */
+	uint64		fclause_reads;	/* bit f: FILTER clause f reads this column directly */
+	bool		non_filter_use;	/* true when a non-FILTER consumer (WHERE/JOIN/GROUP/agg/derived) reads this column */
 } AggCol;
 
 static inline bool
@@ -188,6 +190,8 @@ struct SiftAggScan
 	SiftAggFoldCol *pub;
 	SiftClause *gate_clause;	/* the FILTER clauses of the statement when a column that can raise is read under them only: a row raises when one of its gates keeps it (NULL: none) */
 	bool		has_gated_args;	/* true when gate_clause can skip filling FILTER-only ARG columns */
+	uint64		fclause_provable;	/* bit f: FILTER clause f can be proven TRUE per granule from zones */
+	uint64		batch_filter_all_true;	/* bit f: FILTER clause f is proven TRUE for every row in cur_batch */
 	const SiftF2Batch *cur_batch;	/* active batch during sift_f2_agg_sink (provides deferred leaf/elem loaders) */
 	uint64		batch_gen;		/* monotonic per-granule generation invalidating pointer-keyed caches */
 	AggDocCacheEntry *doc_cache;	/* per-slice (tid, att) doc reread cache in batch_cx */
@@ -207,6 +211,16 @@ struct SiftAggScan
 
 typedef struct SiftAggScan AggScan;
 
+extern void sift_f2_agg_filter_proof_setup(AggScan *s);
+extern void sift_f2_agg_batch_prove_filters(AggScan *s, const SiftF2Batch *b);
+
+static inline bool
+sift_f2_agg_col_elided(const AggScan *s, const AggCol *c)
+{
+	return !c->non_filter_use && c->fclause_reads != 0 &&
+		(c->fclause_reads & ~s->batch_filter_all_true) == 0;
+}
+
 static inline void
 sift_f2_agg_batch_begin(AggScan *s, const SiftF2Batch *b)
 {
@@ -214,6 +228,7 @@ sift_f2_agg_batch_begin(AggScan *s, const SiftF2Batch *b)
 	s->batch_gen++;
 	s->map_lay_views = NULL;
 	s->map_lay_n = 0;
+	sift_f2_agg_batch_prove_filters(s, b);
 }
 
 /* the rows of a batch whose casts raise (sift_f2_agg_raise_kept): of each column the rows whose cast raises, the rows PostgreSQL casts them for, and the rows it meets an error in */

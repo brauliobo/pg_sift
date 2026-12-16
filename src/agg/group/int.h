@@ -204,6 +204,7 @@ struct SiftAggGroup
 	SiftClause *clause;
 	SiftFilterMasks *fmasks;	/* their bitmaps for the batch */
 	const SiftBatchSel *filtered_batch;
+	uint64		filter_all_true;	/* bit f: FILTER clause f is proven TRUE for every active row of the current batch */
 	bool		filters_active;	/* true when g->fmasks holds active clause bitmaps for the batch */
 	uint64		dclause[SIFT_AGG_MAX_DERIVE];	/* the clauses whose rows the derived column is computed for; 0: every active row (group_derive.c) */
 	uint16		sel[SIFT_VEC_LEN + SIFT_SEL_SLACK];

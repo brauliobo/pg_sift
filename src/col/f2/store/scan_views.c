@@ -8,6 +8,7 @@
 #include "utils/memutils.h"
 #include "utils/rel.h"
 
+#include "col/f2/part/pin_scan.h"
 #include "col/f2/store/scan_int.h"
 #include "col/f2/store/schema.h"
 #include "col/f2/view.h"
@@ -346,6 +347,37 @@ sift_store_deferred_load_elems(void *ctx, int leaf, const uint16 *elems, int nel
 	old = MemoryContextSwitchTo(p->r->gcx);
 	sift_f2_decode_elem_view(&s->store->schema->cols[leaf], &p->r->gb->view, phys, elems, nelems, &p->r->views[leaf]);
 	MemoryContextSwitchTo(old);
+}
+
+bool
+sift_store_deferred_leaf_zone(void *ctx, int leaf, SiftZone *zone_out, uint32 *nrows_out)
+{
+	const SiftStorePart *p = ctx;
+	const SiftStoreScan *s = p->s;
+	const SiftF2GranuleBuf *gb = p->r->gb;
+	const SiftF2ColMap *map;
+	int			phys;
+	int			nexc;
+	const SiftVariantExcSummary *exc;
+	const SiftZone *zones;
+
+	if (gb == NULL || p->pin == NULL || leaf < 0 || leaf >= s->store->ncols)
+		return false;
+	if (leaf_has_col_delta(p, leaf))
+		return false;
+	map = gb->pin->col_map;
+	phys = map != NULL ? sift_cmap_direct_col(map, leaf) : leaf;
+	if (phys < 0 || (uint32) phys >= p->pin->part->hdr.ncols)
+		return false;
+	exc = sift_f2_pin_exc(s->o->rel, p->pin, &nexc);
+	if (nexc > 0 && sift_f2_exc_has(exc, nexc, gb->granule_id, phys))
+		return false;
+	zones = sift_f2_pin_zones(s->o->rel, p->pin, phys);
+	if (zones == NULL)
+		return false;
+	*zone_out = zones[gb->granule_id];
+	*nrows_out = (uint32) gb->nrows;
+	return true;
 }
 
 void

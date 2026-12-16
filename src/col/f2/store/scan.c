@@ -170,7 +170,8 @@ granule_batch(SiftStorePart *p, SiftF2Batch *b)
 			sift_store_ensure_want_chunks(p, NULL, true);
 		r->tids = s->o->tids_unneeded ? NULL : sift_f2_gbuf_tids(r->gb);
 		*b = (SiftF2Batch) {.views = r->views,.tid = r->tids,.live = r->live,.scores = bscores,.maybe = r->maybe,.n = n,
-			.load_leaves = sift_store_deferred_load_leaves,.load_elems = sift_store_deferred_load_elems,.load_ctx = p};
+			.load_leaves = sift_store_deferred_load_leaves,.load_elems = sift_store_deferred_load_elems,
+			.leaf_zone = sift_store_deferred_leaf_zone,.load_ctx = p};
 		return true;
 	}
 	sift_store_ensure_want_chunks(p, s->out_want, !s->o->tids_unneeded);

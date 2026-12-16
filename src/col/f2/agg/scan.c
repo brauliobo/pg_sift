@@ -412,6 +412,7 @@ sift_f2_agg_scan_setup(AggScan *s, const SiftColDef *defs, const int *first, Sif
 	sift_f2_agg_cols_setup(s);
 	if (sift_agg_ext_piped(x))
 		setup_pipe(s, first, star);
+	sift_f2_agg_filter_proof_setup(s);
 	MemoryContextSwitchTo(old);
 }
 
@@ -610,6 +611,8 @@ sift_f2_agg_sink(void *arg, const SiftF2Batch *b)
 		return;
 	}
 	sift_f2_agg_batch_begin(s, b);
+	if (s->group != NULL && s->pipe == NULL && s->emit == NULL)
+		sift_agg_group_set_filter_all_true(s->group, s->batch_filter_all_true);
 	for (int off = 0; off < b->n; off += SIFT_VEC_LEN)
 	{
 		const int	n = Min(SIFT_VEC_LEN, b->n - off);
@@ -619,6 +622,9 @@ sift_f2_agg_sink(void *arg, const SiftF2Batch *b)
 			continue;
 		sift_f2_agg_fold_slice(s, b->views, b->scores, b->tid, b->part != NULL ? b->part->part_gen : 0, off, n);
 	}
+	if (s->group != NULL && s->pipe == NULL && s->emit == NULL)
+		sift_agg_group_set_filter_all_true(s->group, 0);
+	s->batch_filter_all_true = 0;
 	s->cur_batch = NULL;
 }
 

@@ -31,6 +31,7 @@ typedef struct EvalCtx
 	SiftVec *const *vecs;
 	uint16		n_raw;
 	uint64		mask;
+	uint64		all_true;
 } EvalCtx;
 
 static void
@@ -43,13 +44,25 @@ eval_clause(void *arg, int f, const uint64 *active, uint64 *out)
 		memset(out, 0, sizeof(uint64) * SIFT_VEC_WORDS);
 		return;
 	}
+	if ((e->all_true >> f) & 1)
+	{
+		memcpy(out, active, sizeof(uint64) * SIFT_VEC_WORDS);
+		return;
+	}
 	sift_clause_eval(&e->g->clause[f], e->vecs, e->n_raw, active, out);
+}
+
+void
+sift_agg_group_set_filter_all_true(SiftAggGroup *g, uint64 mask)
+{
+	if (g != NULL)
+		g->filter_all_true = mask;
 }
 
 void
 group_filter_eval(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *argvec)
 {
-	EvalCtx		e = {.g = g,.vecs = argvec + sift_agg_spec_fvec(g->spec),.n_raw = bs->n_raw,.mask = UINT64_MAX};
+	EvalCtx		e = {.g = g,.vecs = argvec + sift_agg_spec_fvec(g->spec),.n_raw = bs->n_raw,.mask = UINT64_MAX,.all_true = g->filter_all_true};
 
 	if (g->nfilters > 0)
 		sift_fmasks_eval(g->fmasks, bs, eval_clause, &e);
@@ -58,7 +71,7 @@ group_filter_eval(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *argve
 void
 group_filter_use_mask(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *argvec, uint64 fclause_mask)
 {
-	EvalCtx		e = {.g = g,.vecs = argvec + sift_agg_spec_fvec(g->spec),.n_raw = bs->n_raw,.mask = fclause_mask};
+	EvalCtx		e = {.g = g,.vecs = argvec + sift_agg_spec_fvec(g->spec),.n_raw = bs->n_raw,.mask = fclause_mask,.all_true = 0};
 
 	if (g->nfilters > 0)
 		sift_fmasks_eval(g->fmasks, bs, eval_clause, &e);

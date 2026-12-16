@@ -537,6 +537,7 @@ col/f2/agg/scan.c
 col/f2/agg/scan.h
 col/f2/agg/scan_arms.c
 col/f2/agg/scan_fill.c
+col/f2/agg/scan_filter.c
 col/f2/agg/scan_int.h
 col/f2/agg/scan_plan.c
 col/f2/agg/scan_schedule.bounds.def

@@ -252,6 +252,26 @@ extern bool sift_f2_pending_granule(const F2Scan *s, uint32 g, const SiftPendDel
 extern bool sift_f2_call_gran_sink(F2Scan *s, Relation rel, SiftF2PartPin *pin, const SiftColSchema *schema, uint32 g, uint32 g0, const SiftZone *const *zones,
 									const SiftVariantExcSummary *exc, int nexc, const SiftDvGran *dg, Snapshot snap, bool *decided, const SiftZone **offer_zones,
 									bool *offer_exc, bool pend_hit, const SiftPendDelIndex *px);
+extern bool sift_f2_batch_leaf_zone(Relation rel, const SiftPart *part, const PartPreds *pp, uint32 g, uint32 nrows, bool has_cdi,
+									int leaf, SiftZone *zone_out, uint32 *nrows_out);
+typedef struct F2DeferredLoadCtx
+{
+	Relation	rel;
+	F2Scan	   *s;
+	const SiftPart *part;
+	const PartPreds *pp;
+	const SiftColSchema *schema;
+	SiftLazyGranule *lg;
+	const SiftGranuleView *v;
+	uint32		g;
+	ColView	   *views;
+	int			n;
+	bool		has_cdi;
+	MemoryContext gcx;
+	MemoryContext outer_cx;
+} F2DeferredLoadCtx;
+extern void sift_f2_deferred_load_elems(void *ctx, int leaf, const uint16 *elems, int nelems);
+extern bool sift_f2_deferred_leaf_zone(void *ctx, int leaf, SiftZone *zone_out, uint32 *nrows_out);
 typedef struct GranuleWindow
 {
 	bool		skipped[SIFT_PF_WINDOW_GRANULES];

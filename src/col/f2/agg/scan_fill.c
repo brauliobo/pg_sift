@@ -415,6 +415,11 @@ gate_rows(AggScan *s, uint64 gates, uint64 *out)
 {
 	uint64		bits[SIFT_VEC_WORDS];
 
+	if ((gates & s->batch_filter_all_true) != 0)
+	{
+		memcpy(out, s->bs.mask, sizeof(uint64) * SIFT_VEC_WORDS);
+		return;
+	}
 	memset(out, 0, sizeof(uint64) * SIFT_VEC_WORDS);
 	for (; gates != 0; gates &= gates - 1)
 	{
@@ -795,7 +800,7 @@ ensure_stage_leaves(AggScan *s, uint8 stage, const uint64 *mask)
 	if (b == NULL || b->load_leaves == NULL)
 		return;
 	for (int i = 0; i < s->ncols; i++)
-		if (!s->cols[i].lane && s->cols[i].stage == stage)
+		if (!s->cols[i].lane && s->cols[i].stage == stage && !sift_f2_agg_col_elided(s, &s->cols[i]))
 			ensure_col_leaves(s, i, mask, stage == SAGG_STAGE_ARG);
 }
 
@@ -831,7 +836,7 @@ fill_stage_cols(AggScan *s, uint8 stage, const ColView *views, const uint64 *tid
 {
 	ensure_stage_leaves(s, stage, mask);
 	for (int i = 0; i < s->ncols; i++)
-		if (!s->cols[i].lane && s->cols[i].stage == stage)
+		if (!s->cols[i].lane && s->cols[i].stage == stage && !sift_f2_agg_col_elided(s, &s->cols[i]))
 			fill_one_col(s, i, views, tid, score, part_gen, off, n, mask, active, raises);
 }
 
@@ -987,6 +992,7 @@ void
 sift_f2_agg_refuse_nans(const AggScan *s)
 {
 	for (int i = 0; i < s->ncols; i++)
-		if (!s->cols[i].lane && s->cols[i].attno != SIFT_AGG_SCORE_ATTNO && !s->cols[i].jtype && s->cols[i].cls != SAGG_C_DATUM)
+		if (!s->cols[i].lane && s->cols[i].attno != SIFT_AGG_SCORE_ATTNO && !s->cols[i].jtype && s->cols[i].cls != SAGG_C_DATUM &&
+			!sift_f2_agg_col_elided(s, &s->cols[i]))
 			refuse_nan(&s->cols[i], &s->bs);
 }

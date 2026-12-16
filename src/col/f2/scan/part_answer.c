@@ -6,6 +6,7 @@
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/part/pin_scan.h"
 #include "col/f2/scan/int.h"
+#include "col/f2/view.h"
 #include "utils/memutils.h"
 
 void
@@ -55,6 +56,53 @@ sift_f2_call_gran_sink(F2Scan *s, Relation rel, SiftF2PartPin *pin, const SiftCo
 	if (s->caller_cx != NULL)
 		MemoryContextSwitchTo(old);
 	return ok;
+}
+
+bool
+sift_f2_batch_leaf_zone(Relation rel, const SiftPart *part, const PartPreds *pp, uint32 g, uint32 nrows, bool has_cdi,
+						int leaf, SiftZone *zone_out, uint32 *nrows_out)
+{
+	const SiftSecDirEntry *zs;
+
+	if (part == NULL || has_cdi || leaf < 0 || (uint32) leaf >= part->hdr.ncols)
+		return false;
+	if (pp != NULL && ((pp->nexc > 0 && sift_f2_exc_has(pp->exc, pp->nexc, g, leaf)) ||
+					   (pp->npatch > 0 && sift_f2_exc_has(pp->patch, pp->npatch, g, leaf))))
+		return false;
+	zs = sift_part_section(part, SEC_ZONES);
+	if (zs == NULL || zs->len != (uint64) part->hdr.ncols * part->hdr.ngranules * sizeof(SiftZone))
+		return false;
+	sift_part_read_section_bytes(rel, part, zs, ((uint64) leaf * part->hdr.ngranules + g) * sizeof(SiftZone),
+								 sizeof(SiftZone), zone_out);
+	*nrows_out = nrows;
+	return true;
+}
+
+bool
+sift_f2_deferred_leaf_zone(void *ctx, int leaf, SiftZone *zone_out, uint32 *nrows_out)
+{
+	const F2DeferredLoadCtx *d = ctx;
+
+	return sift_f2_batch_leaf_zone(d->rel, d->part, d->pp, d->g, (uint32) d->n, d->has_cdi, leaf, zone_out, nrows_out);
+}
+
+void
+sift_f2_deferred_load_elems(void *ctx, int leaf, const uint16 *elems, int nelems)
+{
+	F2DeferredLoadCtx *d = ctx;
+	MemoryContext old;
+
+	if (leaf < 0 || nelems <= 0)
+		return;
+	old = MemoryContextSwitchTo(d->gcx);
+	if (!d->lg->loaded[leaf + 1])
+	{
+		const int	chunk = leaf + 1;
+
+		sift_lazy_granule_load(d->rel, d->lg, &chunk, 1);
+	}
+	sift_f2_decode_elem_view(&d->schema->cols[leaf], d->v, leaf, elems, nelems, &d->views[leaf]);
+	MemoryContextSwitchTo(old);
 }
 
 /* Collect the column leaves the scan reads (predicates, returned columns, sink leaves, and parent group leaves). */

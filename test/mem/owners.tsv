@@ -3264,6 +3264,11 @@ col/f2/agg/scan_fill.c	loop*2	any_null derived_raising gate_raises gate_rows joi
 col/f2/agg/scan_fill.c	loop*3	groups_raising sift_f2_agg_pipe_raises text_views
 col/f2/agg/scan_fill.c	loop*4	promote_vec_stage
 col/f2/agg/scan_fill.c	loop*8	sift_f2_agg_fold_prepare
+col/f2/agg/scan_filter.c	allocate loop	pred_zone_all_true
+col/f2/agg/scan_filter.c	allocate loop*12	sift_f2_agg_filter_proof_setup
+col/f2/agg/scan_filter.c	loop	sift_f2_agg_batch_prove_filters
+col/f2/agg/scan_filter.c	loop*2	clause_zone_all_true
+col/f2/agg/scan_filter.c	loop*4	mark_vec_non_filter
 col/f2/agg/scan_plan.c	allocate callback	sift_agg_scan_plan
 col/f2/agg/scan_plan.c	callback	sift_agg_scan_morsel_begin sift_agg_scan_morsel_stream sift_agg_scan_plan_stream
 col/f2/agg/scan_table.c	allocate	sift_f2_agg_scan_table_morsels table_merge_ext
@@ -5345,7 +5350,7 @@ col/f2/store/scan_views.c	allocate loop	build_phys_bitmap sift_store_ensure_want
 col/f2/store/scan_views.c	allocate*3 loop	decoded_view widened_view
 col/f2/store/scan_views.c	allocate*4 loop	codes_view
 col/f2/store/scan_views.c	allocate*6 loop	constant_view
-col/f2/store/scan_views.c	callback	sift_store_deferred_load_elems
+col/f2/store/scan_views.c	callback	sift_store_deferred_leaf_zone sift_store_deferred_load_elems
 col/f2/store/scan_views.c	loop	sift_store_scan_init_phys sift_store_scan_load_views
 col/f2/store/scan_views.c	loop*2	sparse_decoded_view
 col/f2/store/scan_views.c	loop*4	sift_store_scan_refuse_unsure
