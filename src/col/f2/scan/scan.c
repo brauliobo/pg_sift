@@ -632,21 +632,6 @@ scan_pinned(Relation rel, F2Scan *s, const SiftF2Rel *f, const SiftColSchema *sc
 	s->cands = NULL;
 }
 
-void
-sift_f2_scan_set_zone_sink(IndexScanDesc scan, SiftF2ZoneSink zone_sink)
-{
-	((F2Scan *) scan->opaque)->zone_sink = zone_sink;
-}
-
-void
-sift_f2_scan_set_bound(IndexScanDesc scan, int sink_leaf, const SiftF2Bound *bound)
-{
-	F2Scan	   *s = (F2Scan *) scan->opaque;
-
-	s->bound = bound;
-	s->bound_sink_leaf = sink_leaf;
-}
-
 static void
 scan_part(Relation rel, F2Scan *s, const SiftF2Rel *f, const SiftColSchema *schema, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 snap_manifest_ver, const SiftPartDesc *d, const SiftPendDelIndex *px, Snapshot snap)
 {
@@ -950,7 +935,17 @@ sift_f2_scan_collect(IndexScanDesc scan, F2Scan *s)
 		staged = sift_stage_dead(rel, c.snap, &nstaged);
 		if (!s->compiled)
 			compile_preds(s, c.schema);
-		walk_units(rel, s, s->pinned_plan != NULL ? s->pinned_plan : sift_f2_scan_plan_get(rel, s), c.snap, staged, nstaged, true, collect_unit, &c);
+		const SiftPlanSnapshot *plan = s->pinned_plan != NULL ? s->pinned_plan : sift_f2_scan_plan_get(rel, s);
+
+		if (s->pinned_plan == NULL && scan->xs_snapshot != NULL && IsMVCCSnapshot(scan->xs_snapshot))
+		{
+			s->last_snap = scan->xs_snapshot;
+			s->last_curcid = scan->xs_snapshot->curcid;
+			s->last_cmdid = GetCurrentCommandId(false);
+			s->last_manifest_ver = plan->manifest_version;
+			s->has_rescan_snap = true;
+		}
+		walk_units(rel, s, plan, c.snap, staged, nstaged, true, collect_unit, &c);
 		if (s->tbm != NULL)
 			sink_flush(s->tbm);
 		else if (s->stream != NULL)
@@ -991,10 +986,12 @@ sift_f2_amrescan(IndexScanDesc scan, ScanKey scankey, int nscankeys, ScanKey ord
 {
 	F2Scan	   *s = scan->opaque;
 
+	if (sift_f2_rescan_replay(scan, s, scankey, nscankeys, norderbys))
+		return;
 	if (nscankeys > 0)
 		memcpy(scan->keyData, scankey, nscankeys * sizeof(ScanKeyData));
 	sift_f2_scan_sort_end(s);
 	MemoryContextReset(s->cx);
 	*s = (F2Scan) {.hdr = s->hdr,.cx = s->cx,.itupdesc = s->itupdesc,.want = s->want,.project = s->project,
-				   .rescans = s->rescans + 1,.rescan = s->rescan};
+				   .ord_off = s->ord_off,.rescans = s->rescans + 1,.rescan = s->rescan};
 }

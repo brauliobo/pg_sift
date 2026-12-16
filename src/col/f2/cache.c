@@ -683,16 +683,24 @@ sift_plan_cache_matches(Relation rel, const SiftShmIndexMeta *meta)
 }
 
 bool
-sift_plan_cache_nparts(Relation rel, uint64 version, uint64 *out)
+sift_plan_cache_nparts(Relation rel, uint64 version, SiftPlanPartStats *out)
 {
 	const SiftPlanSnapshot *s = cached(&rel->rd_locator);
-	uint64		count = 0;
+	SiftPlanPartStats stats = {0};
 
 	if (s == NULL || s->manifest_version != version)
 		return false;
 	for (int i = 0; i < s->npartitions; i++)
-		count += s->partitions[i].nparts;
-	*out = count;
+	{
+		const SiftPartitionEntry *e = &s->partitions[i];
+		uint64		uncomp = (uint64) e->l0_count + (sift_partentry_has_l1_count(e) ? (uint64) sift_partentry_l1_count(e) : 0);
+
+		stats.nparts += e->nparts;
+		stats.uncompacted += Min(uncomp, (uint64) e->nparts);
+		if (sift_partentry_is_tail_backed(e) ? sift_partentry_disk_tail_blk(e) != InvalidBlockNumber : e->l0_slab_blk != InvalidBlockNumber)
+			stats.tails++;
+	}
+	*out = stats;
 	return true;
 }
 

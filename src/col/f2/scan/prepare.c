@@ -144,11 +144,33 @@ sift_f2_scan_prepare(IndexScanDesc scan, F2Scan *s)
 				nrows = 0;
 	MemoryContext old;
 
+	bool		byval_ok = true;
+
 	for (int k = 0; k < nall; k++)
 		if ((all[k].sk_flags & SK_ROW_HEADER) && nrows < lengthof(rows))
+		{
 			rows[nrows++] = &all[k];
+			byval_ok = false;
+		}
 		else
+		{
 			plain[k - nrows] = all[k];
+			if (all[k].sk_flags & SK_SEARCHARRAY)
+				byval_ok = false;
+			else if (!(all[k].sk_flags & (SK_ISNULL | SK_SEARCHNULL | SK_SEARCHNOTNULL)))
+			{
+				if (all[k].sk_attno < 1 || all[k].sk_attno > s->itupdesc->natts)
+					byval_ok = false;
+				else
+				{
+					const Form_pg_attribute attr = TupleDescAttr(s->itupdesc, all[k].sk_attno - 1);
+
+					if (!attr->attbyval || (all[k].sk_subtype != InvalidOid && all[k].sk_subtype != attr->atttypid))
+						byval_ok = false;
+				}
+			}
+		}
+	s->rescan_keys_byval = byval_ok;
 	old = MemoryContextSwitchTo(s->cx);
 	scan->keyData = plain;
 	scan->numberOfKeys = nall - nrows;

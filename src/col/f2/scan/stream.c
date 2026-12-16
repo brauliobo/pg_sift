@@ -86,3 +86,13 @@ sift_f2_stream_next(F2Scan *s, ScanDirection dir, uint64 *key)
 	*key = st->key[ScanDirectionIsForward(dir) ? st->pos++ : st->pos--];
 	return true;
 }
+
+void
+sift_f2_stream_rewind(F2Scan *s)
+{
+	if (s->stream != NULL)
+	{
+		s->stream->pos = 0;
+		s->stream->started = false;
+	}
+}

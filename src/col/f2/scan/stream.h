@@ -19,4 +19,7 @@ extern void sift_f2_stream_finish(F2Scan *s);
 /* The next key in the direction, false past the last */
 extern bool sift_f2_stream_next(F2Scan *s, ScanDirection dir, uint64 *key);
 
+/* Reset the stream cursor to replay the collected keys from the start */
+extern void sift_f2_stream_rewind(F2Scan *s);
+
 #endif							/* SIFT_F2_SCAN_STREAM_H */

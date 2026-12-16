@@ -5,15 +5,44 @@
 
 #include "access/genam.h"
 #include "access/itup.h"
+#include "access/xact.h"
 #include "nodes/tidbitmap.h"
 #include "utils/memutils.h"
+#include "utils/snapmgr.h"
 
+#include "col/f2/cache.h"
+#include "col/f2/l0/stage.h"
 #include "col/f2/scope/route.h"
 #include "col/f2/scan/rescan_cache.h"
 #include "agg/stats.h"
 #include "col/f2/scan/int.h"
 #include "col/f2/scan/stream.h"
 #include "core/errctx.h"
+
+bool
+sift_f2_rescan_replay(IndexScanDesc scan, F2Scan *s, ScanKey scankey, int nscankeys, int norderbys)
+{
+	if (!s->has_rescan_snap || !s->rescan_keys_byval || !s->collected || !s->prepared || s->sink != NULL || s->tbm != NULL ||
+		s->sort != NULL || s->ord != NULL || s->nret != 0 || scan->xs_want_itup || s->pinned_plan != NULL ||
+		s->bridge != NULL || s->router != NULL || s->row_mask != NULL || s->survey || s->tid_range ||
+		s->n_ext_preds != 0 || s->nskip_gens != 0 || s->nzones != 0 || s->union_keys != NULL || s->nrowcmp != 0)
+		return false;
+	if (norderbys != 0 || scan->numberOfOrderBys != 0 || nscankeys != scan->numberOfKeys)
+		return false;
+	if (nscankeys > 0 && (scankey == NULL || memcmp(scan->keyData, scankey, nscankeys * sizeof(ScanKeyData)) != 0))
+		return false;
+	if (scan->xs_snapshot == NULL || scan->xs_snapshot != s->last_snap || !IsMVCCSnapshot(scan->xs_snapshot) ||
+		scan->xs_snapshot->curcid != s->last_curcid || GetCurrentCommandId(false) != s->last_cmdid)
+		return false;
+	if (sift_stage_has_pending(scan->indexRelation))
+		return false;
+	if (sift_f2_manifest_meta(scan->indexRelation).manifest_version != s->last_manifest_ver)
+		return false;
+	sift_f2_stream_rewind(s);
+	s->rescans++;
+	s->replayed = true;
+	return true;
+}
 
 static F2Scan *
 collected(IndexScanDesc scan, TIDBitmap *tbm)
@@ -22,6 +51,17 @@ collected(IndexScanDesc scan, TIDBitmap *tbm)
 	SiftErrCtx	ctx;
 
 	sift_errctx_push(&ctx, RelationGetRelid(scan->indexRelation));
+	if (s->replayed)
+	{
+		s->replayed = false;
+		if (tbm == NULL || s->ntids == 0)
+		{
+			sift_f2_scan_count(scan);
+			sift_errctx_pop(&ctx);
+			return s;
+		}
+		s->collected = false;
+	}
 	if (!s->prepared)
 		sift_f2_scan_prepare(scan, s);
 	if (!s->collected)
@@ -80,6 +120,21 @@ void
 sift_f2_scan_set_part_dict_sink(IndexScanDesc scan, SiftF2PartDictSink sink)
 {
 	((F2Scan *) scan->opaque)->part_dict_sink = sink;
+}
+
+void
+sift_f2_scan_set_zone_sink(IndexScanDesc scan, SiftF2ZoneSink zone_sink)
+{
+	((F2Scan *) scan->opaque)->zone_sink = zone_sink;
+}
+
+void
+sift_f2_scan_set_bound(IndexScanDesc scan, int sink_leaf, const SiftF2Bound *bound)
+{
+	F2Scan	   *s = (F2Scan *) scan->opaque;
+
+	s->bound = bound;
+	s->bound_sink_leaf = sink_leaf;
 }
 
 void

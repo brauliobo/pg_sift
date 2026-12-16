@@ -435,7 +435,13 @@ scattered_in_mark(PlannerInfo *root, const IndexPath *path, const SiftColSchema 
 static bool
 count_parts(Relation rel pg_attribute_unused(), const SiftPartitionEntry *entry, void *arg)
 {
-	*(uint64 *) arg += entry->nparts;
+	SiftPlanPartStats *stats = (SiftPlanPartStats *) arg;
+	uint64		uncomp = (uint64) entry->l0_count + (sift_partentry_has_l1_count(entry) ? (uint64) sift_partentry_l1_count(entry) : 0);
+
+	stats->nparts += entry->nparts;
+	stats->uncompacted += Min(uncomp, (uint64) entry->nparts);
+	if (sift_partentry_is_tail_backed(entry) ? sift_partentry_disk_tail_blk(entry) != InvalidBlockNumber : entry->l0_slab_blk != InvalidBlockNumber)
+		stats->tails++;
 	return false;
 }
 
@@ -445,32 +451,32 @@ typedef struct CostPartCacheEntry
 {
 	RelFileLocator locator;
 	uint64		manifest;
-	uint64		parts;
+	SiftPlanPartStats stats;
 	bool		valid;
 } CostPartCacheEntry;
 
-static uint64
+static SiftPlanPartStats
 cost_part_count(Relation rel, uint64 version)
 {
 	static CostPartCacheEntry ring[COST_PART_CACHE_SIZE];
 	static int	next_slot;
-	uint64		count = 0;
+	SiftPlanPartStats stats = {0};
 
 	for (int i = 0; i < COST_PART_CACHE_SIZE; i++)
 		if (ring[i].valid && ring[i].manifest == version && RelFileLocatorEquals(ring[i].locator, rel->rd_locator))
-			return ring[i].parts;
-	if (!sift_plan_cache_nparts(rel, version, &count))
-		(void) sift_manifest_any_partition(rel, count_parts, &count);
+			return ring[i].stats;
+	if (!sift_plan_cache_nparts(rel, version, &stats))
+		(void) sift_manifest_any_partition(rel, count_parts, &stats);
 	for (int i = 0; i < COST_PART_CACHE_SIZE; i++)
 		if (ring[i].valid && RelFileLocatorEquals(ring[i].locator, rel->rd_locator))
 		{
 			ring[i].manifest = version;
-			ring[i].parts = count;
-			return count;
+			ring[i].stats = stats;
+			return stats;
 		}
-	ring[next_slot] = (CostPartCacheEntry) {.locator = rel->rd_locator,.manifest = version,.parts = count,.valid = true};
+	ring[next_slot] = (CostPartCacheEntry) {.locator = rel->rd_locator,.manifest = version,.stats = stats,.valid = true};
 	next_slot = (next_slot + 1) % COST_PART_CACHE_SIZE;
-	return count;
+	return stats;
 }
 
 void
@@ -494,13 +500,20 @@ sift_f2_amcostestimate(PlannerInfo *root, IndexPath *path, double loop_count, Co
 		.cpu_operator_cost = cpu_operator_cost,.cpu_index_tuple_cost = cpu_index_tuple_cost,.block_size = BLCKSZ,.total_rows = rows,
 		.total_bytes = Max((double) meta.total_bytes, 1.0),.total_granules = Max(ceil(rows / SIFT_COST_GRANULE_ROWS), 1.0),.sel = sel,.io_reuse = 1.0,.index_only = index_only};
 	SiftScanCost c;
-	const double nparts = (double) cost_part_count(rel, meta.manifest_version);
+	const SiftPlanPartStats ps = cost_part_count(rel, meta.manifest_version);
+	const double nparts = (double) ps.nparts;
+	const double total_units = Max(nparts + (double) ps.tails, 1.0);
+	const double compacted = Max(nparts - (double) ps.uncompacted, 0.0);
+	const double disjoint_units = f->epoch_kind != SIFT_EPOCH_NONE ? compacted : 0.0;
+	const double overlap_units = (f->epoch_kind != SIFT_EPOCH_NONE ? (double) ps.uncompacted : nparts) + (double) ps.tails;
+	const double rows_per_unit = rows / total_units;
+	const double p_overlap = f_time >= 1.0 ? 1.0 : f_time <= 0.0 ? 0.0 : -expm1(rows_per_unit * log1p(-f_time));
 
 	sift_phase_visit(sift_resource_id(core_cache_point, amcostestimate_visits, count));
-	in.parts_surv = Max(1.0, ceil(nparts * f_time));
+	in.parts_surv = Max(1.0, ceil(disjoint_units * f_time + overlap_units * p_overlap));
 	if (f->nkey > 0)
 		f_mark = scattered_in_mark(root, path, r->schema, f->key_cols[0], f_mark, in.parts_surv, in.total_granules);
-	in.f_prune = sift_f_prune(rows * in.parts_surv / Max(nparts, 1), rows, f_mark, in.total_granules);
+	in.f_prune = sift_f_prune(rows * Min(f_time, in.parts_surv / total_units), rows, f_mark, in.total_granules);
 	const int	n_filt = filter_columns(root, path, index_only, &lead, &in.filt_ops, &lists);
 	in.n_rest = returned_columns(path);
 	in.filt_share = Min(1.0, Max(n_filt, in.n_rest > 0 ? 0 : 1) / (double) Max(index->ncolumns, 1));

@@ -146,6 +146,13 @@ typedef struct F2Scan
 	bool		ord_off;		/* the index is not ordered natively: its rows come as the addresses give them */
 	uint32		rescans;		/* the keys the scan was given: one given others again reads decoded granules */
 	struct SiftRescanScan *rescan;	/* what it keeps between the rescans (scan/rescan_cache.c) */
+	bool		has_rescan_snap;
+	bool		rescan_keys_byval;
+	bool		replayed;
+	Snapshot	last_snap;
+	CommandId	last_curcid;
+	CommandId	last_cmdid;
+	uint64		last_manifest_ver;
 
 	const SiftColPrune *zones;	/* the zone tests beyond the predicates (sift_f2_scan_set_zones): a granule one of them rules out is not read */
 	int			nzones;
@@ -246,6 +253,7 @@ extern int	sift_f2_scan_used_cols(const F2Scan *s, const SiftColSchema *schema, 
 
 extern ColKeys sift_f2_scan_col_keys(Relation index);
 extern void sift_f2_scan_prepare(IndexScanDesc scan, F2Scan *s);
+extern bool sift_f2_rescan_replay(IndexScanDesc scan, F2Scan *s, ScanKey scankey, int nscankeys, int norderbys);
 extern void sift_f2_call_sink(F2Scan *s, const SiftF2Batch *b);
 extern bool sift_f2_call_part_sink(F2Scan *s, const SiftPartDesc *d, bool clean, bool *tids_unneeded);
 extern bool sift_f2_pending_granule(const F2Scan *s, uint32 g, const SiftPendDelIndex *px, const SiftTidIndexEntry *tix);
