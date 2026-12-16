@@ -418,6 +418,7 @@ prepare_replay_fence(FsmCtx *c, SiftXlog *x, bool set_head_cap)
 
 	if (set_head_cap)
 	{
+		Assert(!c->shared && (x->n == 0 || x->buf[0] == c->buf0));
 		Page		p0 = sift_xlog_register(x, c->buf0, 0);
 		SiftColMetaPageData *m = SIFT_COL_META(p0);
 
@@ -576,6 +577,7 @@ sift_fsm_reclaim_struct_batch(FsmCtx *c, uint32 max_pages)
 			*x = sift_xlog_start(rel);
 			if (!prepare_replay_fence(c, x, false))
 			{
+				sift_fsm_ctx_exclusive(c);
 				sift_fsm_claim_slab(c);
 				*x = sift_xlog_start(rel);
 				SIFT_INVARIANT(prepare_replay_fence(c, x, false), "claiming a slab makes room for the structural replay fence");
@@ -591,6 +593,7 @@ sift_fsm_reclaim_struct_batch(FsmCtx *c, uint32 max_pages)
 							 max_pages == PG_UINT32_MAX, &need_cap);
 			if (need_cap)
 			{
+				sift_fsm_ctx_exclusive(c);
 				*x = sift_xlog_start(rel);
 				(void) prepare_replay_fence(c, x, true);
 				continue;

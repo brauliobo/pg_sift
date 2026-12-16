@@ -391,6 +391,16 @@ new_pages(void)
 	return p;
 }
 
+static void
+attach_packed(PairPages *p, const void *page)
+{
+	p->packed = true;
+	p->shared_keys = (const int64 *) page;
+	p->shared_members = p->shared_keys + p->ref.nkeys;
+	p->shared_offsets = (const uint64 *) (p->shared_members + p->ref.nmembers);
+	p->shared_ords = (const uint32 *) (p->shared_offsets + p->ref.nmembers + 1);
+}
+
 SiftScopePairMap
 sift_f2s_pair_attach(const SiftPairRef *ref, const void *page)
 {
@@ -401,11 +411,7 @@ sift_f2s_pair_attach(const SiftPairRef *ref, const void *page)
 	p->ref = *ref;
 	if (ref->packed)
 	{
-		p->packed = true;
-		p->shared_keys = (const int64 *) page;
-		p->shared_members = p->shared_keys + ref->nkeys;
-		p->shared_offsets = (const uint64 *) (p->shared_members + ref->nmembers);
-		p->shared_ords = (const uint32 *) (p->shared_offsets + ref->nmembers + 1);
+		attach_packed(p, page);
 		return view(p);
 	}
 	p->members.file = FileSetOpen(&p->ref.files, "members", O_RDONLY);

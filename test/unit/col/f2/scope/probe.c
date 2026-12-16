@@ -28,8 +28,8 @@ packed_run(uint32 n)
 	bytes = sift_f2s_pair_bytes(pm);
 	page = palloc(bytes);
 	p.ref = sift_f2s_pair_share(pm, page);
-	p.packed = page;
-	SIFT_CHECK(p.ref.packed <= bytes);
+	attach_packed(&p, page);
+	SIFT_CHECK(p.ref.packed);
 	SIFT_CHECK(p.ref.nmembers == n && p.ref.nkeys == n && p.ref.nsingle == n);
 	for (uint32 i = 0; i < n; i++)
 	{
