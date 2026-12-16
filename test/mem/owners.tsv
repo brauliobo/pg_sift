@@ -6248,7 +6248,7 @@ core/maint/snapshot.c	loop*2	sift_maint_rel_state
 core/maint/snapshot.c	loop*4	copy_rows
 core/maint/sql.c	loop	sift_mops_sql_merge
 core/maint/sql.c	sql	sift_merge sift_promote
-core/maint/standby.c	loop	sift_maint_standby_info
+core/maint/standby.c	loop	standby_scan
 core/maint/step.c	loop	rel_has_conflicting_waiter sift_maint_step_lock_waiter sift_maint_step_watch_rel
 core/maint/vacuum.c	allocate	sift_mops_bulkdelete sift_mops_vacuumcleanup
 core/maint/vacuum.c	allocate loop*2	bulkdelete_index
