@@ -63,6 +63,7 @@ static int	before_exit_generation;
 static bool shm_exiting;
 
 static void return_credits(int code, Datum arg);
+static void atomic_sub_sat(pg_atomic_uint64 *v, Size bytes);
 
 static void
 shm_before_exit_dispatch(int code, Datum arg)
@@ -139,6 +140,26 @@ sift_shm_register_dsa_exit(pg_on_exit_callback fn, Datum arg)
 		dsa_exit_cbs[ndsa_exit_cbs++] = (ShmExitCb) {.fn = fn, .arg = arg};
 }
 
+static void
+max_server_memory_assign(int newval, void *extra)
+{
+	Size		new_limit = newval > 0 ? (Size) newval * 1024 : 0;
+
+	if (local_backend_cache == 0)
+		return;
+	if (new_limit == 0)
+	{
+		if (ledger != NULL)
+			atomic_sub_sat(&ledger->committed, local_backend_cache);
+		local_backend_cache = 0;
+		return;
+	}
+	if ((local_backend_cache > new_limit ||
+		 (ledger != NULL && (Size) pg_atomic_read_u64(&ledger->committed) > new_limit)) &&
+		cache_reclaim != NULL)
+		cache_reclaim();
+}
+
 void
 sift_shm_budget_define_gucs(void)
 {
@@ -151,7 +172,7 @@ sift_shm_budget_define_gucs(void)
 							"Cluster-wide memory admission cap across per-backend caches and operators (0: unbounded).",
 							"Triggers spill/backpressure above 80% and refuses new cache growth at 100% before OOM.",
 							&sift_max_server_memory_usage, 0, 0, MAX_KILOBYTES,
-							PGC_SUSET, GUC_UNIT_KB, NULL, NULL, NULL);
+							PGC_SUSET, GUC_UNIT_KB, NULL, max_server_memory_assign, NULL);
 #ifdef SIFT_TESTING
 	DefineCustomBoolVariable("sift.enable_shared_cache",
 							 "Testing no-op (shared cache tier removed).",
@@ -241,7 +262,7 @@ budget_xact_end(XactEvent event, void *arg)
 {
 	if (event == XACT_EVENT_COMMIT || event == XACT_EVENT_ABORT ||
 		event == XACT_EVENT_PARALLEL_COMMIT || event == XACT_EVENT_PARALLEL_ABORT || event == XACT_EVENT_PREPARE)
-		return_credits(0, BoolGetDatum(false));
+		return_credits(0, BoolGetDatum(sift_shm_server_memory_limit() == 0));
 }
 
 static void
@@ -350,6 +371,12 @@ sift_shm_mem_admitted(void)
 {
 	return (Size) Max(local_admitted, 0);
 }
+
+Size
+sift_shm_backend_cache_reserved(void)
+{
+	return local_backend_cache;
+}
 #endif
 
 void
@@ -379,7 +406,7 @@ sift_shm_backend_cache_reserve(Size bytes)
 		bytes = 0;
 	if (bytes > local_backend_cache && !reserve_bytes(bytes - local_backend_cache, limit, true))
 		return false;
-	if (bytes < local_backend_cache)
+	if (bytes < local_backend_cache && ledger != NULL)
 		atomic_sub_sat(&ledger->committed, local_backend_cache - bytes);
 	local_backend_cache = bytes;
 	return true;

@@ -185,6 +185,12 @@ f2_gbuf_invalidate_pins(Oid relid)
 		hash_seq_init(&seq, pins.by_key);
 		while ((e = hash_seq_search(&seq)) != NULL)
 			pin_invalidate_entry(e);
+		if (hash_get_num_entries(pins.by_key) == 0)
+		{
+			sift_cache_destroy_hash(pins.by_key);
+			sift_cache_destroy_hash(pins.by_rel);
+			pins.by_key = pins.by_rel = NULL;
+		}
 	}
 	else
 	{
@@ -215,11 +221,7 @@ pin_invalidate_hits(uint32 hashvalue)
 		f2_gbuf_invalidate_pins(relid);
 }
 
-static void
-pin_evict_all(void *ctx pg_attribute_unused())
-{
-	f2_gbuf_invalidate_pins(InvalidOid);
-}
+static void pin_evict_all(void *ctx pg_attribute_unused()) { f2_gbuf_invalidate_pins(InvalidOid); }
 
 /* A pin a granule still holds is deleted by its last release: it is not in the cache any more, so no lookup finds it */
 static void
@@ -265,22 +267,22 @@ gbuf_invalidate(uint32 hashvalue)
 	f2_locate_invalidate_hits(hashvalue);
 }
 
-void
-f2_gbuf_register_invalidation(void)
-{
-	sift_f2_invalidator_register(gbuf_invalidate);
-}
+void f2_gbuf_register_invalidation(void) { sift_f2_invalidator_register(gbuf_invalidate); }
 
 static void
 pin_cache_init(void)
 {
-	HASHCTL		ctl = {.keysize = sizeof(PinKey),.entrysize = sizeof(PinEntry),.hcxt = sift_cache_create_context("sift cache f2 table part pins")};
-	pins.cx = ctl.hcxt;
+	HASHCTL		ctl = {.keysize = sizeof(PinKey),.entrysize = sizeof(PinEntry)};
+	if (pins.cx == NULL)
+	{
+		pins.cx = sift_cache_create_context("sift cache f2 table part pins");
+		sift_cache_register(&pin_kind);
+		f2_gbuf_register_invalidation();
+	}
+	ctl.hcxt = pins.cx;
 	/* MEM[MEM-IDLE-10]: cachebudget f2 part pins HTAB (32 init entries; grows under the backend cache budget) */
 	pins.by_key = hash_create("sift cache f2 table part pins", PIN_CACHE_INIT, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 	pins.by_rel = rel_lists_create("sift cache f2 table part pins by relation", pins.cx);
-	sift_cache_register(&pin_kind);
-	f2_gbuf_register_invalidation();
 }
 
 const SiftTidIndexEntry *

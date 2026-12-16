@@ -3,6 +3,7 @@
 #define SIFT_CACHEINDEX_H
 
 #include "lib/ilist.h"
+#include "port/pg_bitutils.h"
 #include "core/steps.h"
 #include "core/bounds.h"
 #include "utils/memutils.h"
@@ -106,12 +107,13 @@ container_link(CacheContainer *c)
 }
 
 static void
-container_reserve(MemoryContext parent)
+container_reserve(MemoryContext parent, Size target)
 {
 	sift_phase_visit(sift_resource_id(core_cache_eviction, container_reserve_visits, count));
-	if (container_count == container_capacity)
+	if (target == 0 && container_count != container_capacity)
+		return;
 	{
-		Size		n = Max(64, container_capacity * 2);
+		Size		n = target > 0 ? target : Max(64, container_capacity * 2);
 		CacheContainer **table = MemoryContextAllocZero(parent, n * sizeof(*table));
 
 		if (container_buckets)
@@ -122,6 +124,38 @@ container_reserve(MemoryContext parent)
 		for (CacheContainer *c = all_containers; c; c = c->next)
 			container_link(c);
 	}
+}
+
+static Size
+compact_tracking_tables(MemoryContext parent, MemoryContext *track_cx_p, Size *track_header_p)
+{
+	Size		shrink_entries = 0;
+
+	if (reserved_entry != NULL)
+	{
+		pfree(reserved_entry);
+		reserved_entry = NULL;
+	}
+	if (buckets != NULL)
+	{
+		if (ntracked == 0)
+		{
+			pfree(buckets);
+			buckets = NULL;
+			nbuckets = index_bytes = 0;
+		}
+		else if (nbuckets > 64 && ntracked <= nbuckets / 4)
+			shrink_entries = pg_nextpower2_size_t(Max((Size) 64, ntracked * 2));
+	}
+	if (container_buckets != NULL && container_capacity > 64 && container_count <= container_capacity / 4)
+		container_reserve(parent, pg_nextpower2_size_t(Max((Size) 64, container_count * 2)));
+	if (*track_cx_p != NULL && MemoryContextIsEmpty(*track_cx_p))
+	{
+		MemoryContextDelete(*track_cx_p);
+		*track_cx_p = NULL;
+		*track_header_p = 0;
+	}
+	return shrink_entries;
 }
 
 static void

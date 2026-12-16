@@ -3,7 +3,9 @@
  */
 #include "postgres.h"
 #ifdef SIFT_TESTING
+#include "catalog/pg_type.h"
 #include "fmgr.h"
+#include "utils/array.h"
 
 #include "core/cachebudget.h"
 #include "core/shm/budget.h"
@@ -12,6 +14,20 @@ PG_FUNCTION_INFO_V1(sift_test_cache_kinds_max);
 PG_FUNCTION_INFO_V1(sift_test_cache_register_dummies);
 PG_FUNCTION_INFO_V1(sift_test_cache_stress);
 PG_FUNCTION_INFO_V1(sift_test_cache_credit);
+PG_FUNCTION_INFO_V1(sift_test_cache_reservation);
+
+/* Returns [cache_total_bytes, local_backend_cache_reserved, shm_server_memory_used]. */
+Datum
+sift_test_cache_reservation(PG_FUNCTION_ARGS)
+{
+	Datum		elems[3] = {
+		Int64GetDatum((int64) sift_cache_total_bytes()),
+		Int64GetDatum((int64) sift_shm_backend_cache_reserved()),
+		Int64GetDatum((int64) sift_shm_server_memory_used()),
+	};
+
+	PG_RETURN_ARRAYTYPE_P(construct_array(elems, 3, INT8OID, 8, true, TYPALIGN_DOUBLE));
+}
 
 Datum
 sift_test_cache_credit(PG_FUNCTION_ARGS)

@@ -28,6 +28,7 @@ extern bool sift_shm_mem_admit(Size bytes);
 extern void sift_shm_mem_release(Size bytes);
 #ifdef SIFT_TESTING
 extern Size sift_shm_mem_admitted(void);
+extern Size sift_shm_backend_cache_reserved(void);
 #endif
 extern bool sift_shm_backend_cache_reserve(Size bytes);
 extern void sift_shm_register_cache_reclaim(void (*fn)(void));

@@ -131,6 +131,17 @@ sift_plan_cache_evict_all(void)
 {
 	for (SiftPlanSnapshot *s; (s = victim(true)) != NULL;)
 		retire(s);
+	if (cache != NULL && hash_get_num_entries(cache) == 0)
+	{
+		sift_cache_destroy_hash(cache);
+		cache = NULL;
+	}
+}
+
+static void
+plan_evict_all(void *ctx pg_attribute_unused())
+{
+	sift_plan_cache_evict_all();
 }
 
 /* The snapshot of a relation file whose generations start again */
@@ -140,17 +151,20 @@ static SiftCacheCounts plan_counts;
 
 static Size plan_bytes(void *ctx pg_attribute_unused()) { return sift_cache_cx_bytes(cache_cx); }
 
-static const SiftCacheKind plan_kind = {"col_f2_part_cache", plan_oldest, plan_evict_one, NULL, &plan_counts, plan_bytes};
+static const SiftCacheKind plan_kind = {"col_f2_part_cache", plan_oldest, plan_evict_one, plan_evict_all, &plan_counts, plan_bytes};
 
 static void
 cache_init(void)
 {
 	HASHCTL		ctl = {.keysize = sizeof(RelFileLocator),.entrysize = sizeof(PlanEntry)};
 
-	cache_cx = sift_cache_create_context("sift cache plan snapshots");
+	if (cache_cx == NULL)
+	{
+		cache_cx = sift_cache_create_context("sift cache plan snapshots");
+		sift_cache_register(&plan_kind);
+	}
 	ctl.hcxt = cache_cx;
 	cache = hash_create("sift cache plan snapshots", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
-	sift_cache_register(&plan_kind);
 }
 
 static void

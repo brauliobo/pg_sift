@@ -76,12 +76,12 @@ extra_bytes(void)
 }
 
 static void *
-tracking_slot(bool entry)
+tracking_slot(bool entry, Size shrink_to)
 {
 	sift_phase_visit(sift_resource_id(core_cache_snapshot, tracking_slot_visits, count));
 	Size		size = MAXALIGN(Max(sizeof(CacheContainer), sizeof(TrackedEntry)));
 
-	if (track_cx == NULL)
+	if (shrink_to == 0 && track_cx == NULL)
 	{
 		MemoryContextCounters stats = {0};
 
@@ -89,9 +89,9 @@ tracking_slot(bool entry)
 		MemoryContextMemConsumed(track_cx, &stats);
 		track_header = stats.totalspace - MemoryContextMemAllocated(track_cx, false);
 	}
-	if (entry && ntracked == nbuckets)
+	if (shrink_to > 0 || (entry && ntracked == nbuckets))
 	{
-		Size		count = Max(64, nbuckets * 2);
+		Size		count = shrink_to > 0 ? shrink_to : Max(64, nbuckets * 2);
 		TrackedEntry **next = MemoryContextAllocZero(TopMemoryContext, count * sizeof(*next));
 
 		for (Size i = 0; i < nbuckets; i++)
@@ -111,7 +111,7 @@ tracking_slot(bool entry)
 		nbuckets = count;
 		index_bytes = GetMemoryChunkSpace(buckets);
 	}
-	return MemoryContextAllocZero(track_cx, size);
+	return shrink_to > 0 ? NULL : MemoryContextAllocZero(track_cx, size);
 }
 
 static bool
@@ -340,14 +340,14 @@ register_container(MemoryContext cx)
 	RESOLVE_RESETS();
 	if ((slot = find_container_raw(cx)) != NULL)
 		return slot;
-	container_reserve(TopMemoryContext);
+	container_reserve(TopMemoryContext, 0);
 	self = MemoryContextMemAllocated(cx, false);
 	for (int i = 0; i < CACHE_MAX_CONTAINERS && slot == NULL; i++)
 		if (containers[i].cx == NULL && !containers[i].pending_reset)
 			slot = &containers[i];
 	if (slot == NULL)
 	{
-		slot = tracking_slot(false);
+		slot = tracking_slot(false, 0);
 		slot->is_overflow = true;
 	}
 	slot->cx = cx;
@@ -382,7 +382,7 @@ track_entry(MemoryContext cx, CacheContainer *owner)
 	}
 	else
 	{
-		te = reserved_entry ? reserved_entry : tracking_slot(true);
+		te = reserved_entry ? reserved_entry : tracking_slot(true, 0);
 		reserved_entry = NULL;
 		te->cx = cx;
 		link_entry(te, buckets, nbuckets);
@@ -600,7 +600,7 @@ sift_cache_adopt_in(MemoryContext cx, MemoryContext parent)
 	else if (self_c != NULL && containers[0].cx != NULL && containers[0].last_head == cx)
 		containers[0].last_head = cx->nextchild;
 	if (self_c == NULL && self_te == NULL && new_owner != NULL && !reserved_entry)	/* the entry that tracks cx is allocated before cx moves: past the move nothing fails */
-		reserved_entry = tracking_slot(true);
+		reserved_entry = tracking_slot(true, 0);
 	MemoryContextSetParent(cx, parent);
 	if (self_c != NULL && !in_budget(parent))
 	{
@@ -770,21 +770,9 @@ sift_cache_scan_bytes(void)
 uint64 sift_cache_tick(void) { sift_xact_touch(); return ++clock_now; }
 bool sift_cache_used_in_xact(uint64 tick) { return tick > xact_floor; }
 
-void
-sift_cache_register(const SiftCacheKind *kind)
-{
-	SIFT_INVARIANT(nkinds < SIFT_CACHE_MAX_KINDS, "sift: more caches than the %d of core/cachebudget.h", SIFT_CACHE_MAX_KINDS);
-	kinds[nkinds++] = kind;
-}
+void sift_cache_register(const SiftCacheKind *kind) { SIFT_INVARIANT(nkinds < SIFT_CACHE_MAX_KINDS, "sift: more caches than the %d of core/cachebudget.h", SIFT_CACHE_MAX_KINDS); kinds[nkinds++] = kind; }
 
-const SiftCacheKind *
-sift_cache_kind_at(int i, uint64 *evicted)
-{
-	if (i >= nkinds)
-		return NULL;
-	*evicted = evictions[i];
-	return kinds[i];
-}
+const SiftCacheKind *sift_cache_kind_at(int i, uint64 *evicted) { return i >= nkinds ? NULL : (*evicted = evictions[i], kinds[i]); }
 
 Size sift_cache_cx_bytes(MemoryContext cx) { return cx == NULL ? 0 : MemoryContextMemAllocated(cx, true); }
 
@@ -903,7 +891,14 @@ cache_xact_event(XactEvent event, void *arg)
 			cache_reconcile();
 		if (total_bytes > limit)
 			(void) evict_to(limit, UINT64_MAX);
+		if (!sift_shm_backend_cache_reserve(total_bytes) && total_bytes > 0)
+		{
+			(void) evict_to(0, UINT64_MAX);
+			(void) sift_shm_backend_cache_reserve(total_bytes);
+		}
 	}
+	else
+		(void) sift_shm_backend_cache_reserve(total_bytes);
 	reclaimed = 0;
 	if (sift_mem_idle_trim_due())
 	{
@@ -945,12 +940,15 @@ cache_reclaim_for_admit(void)
 	trim_reclaimed();
 }
 
+static void cache_compact_tracking(void) { RESOLVE_RESETS(); Size s = compact_tracking_tables(TopMemoryContext, &track_cx, &track_header); if (s > 0) (void) tracking_slot(false, s); }
+
 void
 sift_cache_discard_all(void)
 {
 	if (cache_root == NULL)
-		return;
+		return (void) sift_shm_backend_cache_reserve(0);
 	evict_all_kinds();
+	cache_compact_tracking();
 	sift_shm_backend_cache_reserve(sift_cache_total_bytes());
 	sift_mem_trim_os();
 	reclaimed = 0;
@@ -973,14 +971,12 @@ backend_cache_assign(int newval, void *extra)
 {
 	backend_cache_explicit = extra != NULL && *(const bool *) extra;
 	if (cache_root == NULL)
-		return;
+		return (void) sift_shm_backend_cache_reserve(0);
 	if (newval == 0)
-		evict_all_kinds();
+		evict_all_kinds(), cache_compact_tracking();
 	else
-	{
-		(void) cache_sync_fast();
-		(void) evict_to(effective_limit_bytes(newval), UINT64_MAX);
-	}
+		(void) cache_sync_fast(), (void) evict_to(effective_limit_bytes(newval), UINT64_MAX);
+	(void) sift_shm_backend_cache_reserve(sift_cache_total_bytes());
 	trim_reclaimed();
 }
 
