@@ -164,7 +164,7 @@ SELECT q.idea, q.name, c.* FROM q, LATERAL having_run(q.sql) c ORDER BY q.ord;
  distinct           | count distinct date               | t      | sift        | f             | t                | t         |  2
  distinct           | count distinct text               | t      | sift        | f             | t                | t         |  7
  distinct           | two distinct counts               | t      | sift        | f             | t                | t         |  2
- distinct           | distinct with FILTER              | t      | sift        | f             | t                | t         |  2
+ distinct           | distinct with FILTER              | t      | sift        | t             | t                | t         |  2
  distinct           | sum distinct                      | t      | sift        | f             | t                | t         |  1
  distinct           | avg distinct                      | t      | sift        | f             | t                | t         |  3
  ordered-set        | percentile_cont                   | t      | sift        | f             | t                | t         |  5
@@ -187,9 +187,9 @@ SELECT q.idea, q.name, c.* FROM q, LATERAL having_run(q.sql) c ORDER BY q.ord;
  statistics         | var_pop                           | t      | sift        | f             | t                | t         |  9
  statistics         | corr                              | t      | sift        | f             | t                | t         |  2
  statistics         | regr_slope                        | t      | sift        | f             | t                | t         |  5
- filter             | in the select list too            | t      | sift        | f             | t                | t         |  3
- filter             | not in the select list            | t      | sift        | f             | t                | t         |  8
- filter             | on a NULL test                    | t      | sift        | f             | t                | t         |  7
+ filter             | in the select list too            | t      | sift        | t             | t                | t         |  3
+ filter             | not in the select list            | t      | sift        | t             | t                | t         |  8
+ filter             | on a NULL test                    | t      | sift        | t             | t                | t         |  7
  filter             | a sub-select in the FILTER        | t      | sift        | f             | t                | t         |  7
  several aggregates | a ratio of two sums               | t      | sift        | f             | t                | t         | 11
  several aggregates | AND and OR                        | t      | sift        | f             | t                | t         |  3

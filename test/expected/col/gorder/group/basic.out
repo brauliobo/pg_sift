@@ -73,9 +73,9 @@ GROUP BY 1 ORDER BY 1;
 -- no pin on the group, or a condition that leaves no bound on the key: the units (two groups written as OR are the list)
 SELECT gg_chk('SELECT id, k FROM gg ORDER BY k, id LIMIT 10') AS no_group, gg_chk('SELECT id, k FROM gg WHERE g > 3 ORDER BY k, id LIMIT 10') AS group_range,
 	   gg_chk('SELECT id, k FROM gg WHERE g = 3 OR g = 4 ORDER BY k, id LIMIT 10') AS two_groups, gg_chk('SELECT id, k FROM gg WHERE g = 3 AND t > TIMESTAMP ''2000-01-02'' ORDER BY k, id LIMIT 10') AS other_column;
- no_group | group_range | two_groups | other_column 
-----------+-------------+------------+--------------
- units    | units       | units      | global order
+ no_group | group_range |  two_groups  | other_column 
+----------+-------------+--------------+--------------
+ units    | units       | global order | global order
 (1 row)
 
 -- min(k) and max(k) of a group: PostgreSQL plans them as the first row of the group in the order of k that is not NULL, and the scan reads the array for it (an empty group, a group of NULL

@@ -37,7 +37,7 @@ SELECT 'default' AS mode, q.name, having_workers(q.sql) AS workers, c.* FROM q, 
  default | max = min               |       0 | t      | sift    | f             | t                | t         | 4
  default | count distinct          |       0 | t      | sift    | f             | t                | t         | 7
  default | aggregates not selected |       0 | t      | sift    | f             | t                | t         | 5
- default | FILTER                  |       0 | t      | sift    | f             | t                | t         | 3
+ default | FILTER                  |       0 | t      | sift    | t             | t                | t         | 3
  default | percentile              |       0 | t      | sift    | f             | t                | t         | 5
  default | a key and an aggregate  |       0 | t      | sift    | t             | t                | t         | 3
  default | a WHERE and a HAVING    |       0 | t      | sift    | t             | t                | t         | 6
@@ -58,7 +58,7 @@ SELECT 'rows, no pre-aggregates' AS mode, q.name, having_workers(q.sql) AS worke
  rows, no pre-aggregates | max = min               |       0 | t      | sift    | f             | t                | t         | 4
  rows, no pre-aggregates | count distinct          |       0 | t      | sift    | f             | t                | t         | 7
  rows, no pre-aggregates | aggregates not selected |       0 | t      | sift    | f             | t                | t         | 5
- rows, no pre-aggregates | FILTER                  |       0 | t      | sift    | f             | t                | t         | 3
+ rows, no pre-aggregates | FILTER                  |       0 | t      | sift    | t             | t                | t         | 3
  rows, no pre-aggregates | percentile              |       0 | t      | sift    | f             | t                | t         | 5
  rows, no pre-aggregates | a key and an aggregate  |       0 | t      | sift    | t             | t                | t         | 3
  rows, no pre-aggregates | a WHERE and a HAVING    |       0 | t      | sift    | t             | t                | t         | 6
@@ -84,7 +84,7 @@ SELECT 'two workers' AS mode, q.name, having_workers(q.sql) AS workers, c.* FROM
  two workers | max = min               |       2 | t      | sift    | f             | t                | t         | 4
  two workers | count distinct          |       2 | t      | sift    | f             | t                | t         | 7
  two workers | aggregates not selected |       2 | t      | sift    | f             | t                | t         | 5
- two workers | FILTER                  |       2 | t      | sift    | f             | t                | t         | 3
+ two workers | FILTER                  |       2 | t      | sift    | t             | t                | t         | 3
  two workers | percentile              |       2 | t      | sift    | f             | t                | t         | 5
  two workers | a key and an aggregate  |       2 | t      | sift    | t             | t                | t         | 3
  two workers | a WHERE and a HAVING    |       2 | t      | sift    | t             | t                | t         | 6
@@ -114,7 +114,7 @@ SELECT 'after writes' AS mode, q.name, having_workers(q.sql) AS workers, c.* FRO
  after writes | max = min               |       0 | t      | sift    | f             | t                | t         | 3
  after writes | count distinct          |       0 | t      | sift    | f             | t                | t         | 7
  after writes | aggregates not selected |       0 | t      | sift    | f             | t                | t         | 5
- after writes | FILTER                  |       0 | t      | sift    | f             | t                | t         | 3
+ after writes | FILTER                  |       0 | t      | sift    | t             | t                | t         | 3
  after writes | percentile              |       0 | t      | sift    | f             | t                | t         | 5
  after writes | a key and an aggregate  |       0 | t      | sift    | t             | t                | t         | 3
  after writes | a WHERE and a HAVING    |       0 | t      | sift    | t             | t                | t         | 6
@@ -136,7 +136,7 @@ SELECT 'after writes, two workers, rows' AS mode, q.name, having_workers(q.sql) 
  after writes, two workers, rows | max = min               |       2 | t      | sift    | f             | t                | t         | 3
  after writes, two workers, rows | count distinct          |       2 | t      | sift    | f             | t                | t         | 7
  after writes, two workers, rows | aggregates not selected |       2 | t      | sift    | f             | t                | t         | 5
- after writes, two workers, rows | FILTER                  |       2 | t      | sift    | f             | t                | t         | 3
+ after writes, two workers, rows | FILTER                  |       2 | t      | sift    | t             | t                | t         | 3
  after writes, two workers, rows | percentile              |       2 | t      | sift    | f             | t                | t         | 5
  after writes, two workers, rows | a key and an aggregate  |       2 | t      | sift    | t             | t                | t         | 3
  after writes, two workers, rows | a WHERE and a HAVING    |       2 | t      | sift    | t             | t                | t         | 6
@@ -159,7 +159,7 @@ SELECT 'after VACUUM' AS mode, q.name, having_workers(q.sql) AS workers, c.* FRO
  after VACUUM | max = min               |       0 | t      | sift    | f             | t                | t         | 3
  after VACUUM | count distinct          |       0 | t      | sift    | f             | t                | t         | 7
  after VACUUM | aggregates not selected |       0 | t      | sift    | f             | t                | t         | 5
- after VACUUM | FILTER                  |       0 | t      | sift    | f             | t                | t         | 3
+ after VACUUM | FILTER                  |       0 | t      | sift    | t             | t                | t         | 3
  after VACUUM | percentile              |       0 | t      | sift    | f             | t                | t         | 5
  after VACUUM | a key and an aggregate  |       0 | t      | sift    | t             | t                | t         | 3
  after VACUUM | a WHERE and a HAVING    |       0 | t      | sift    | t             | t                | t         | 6

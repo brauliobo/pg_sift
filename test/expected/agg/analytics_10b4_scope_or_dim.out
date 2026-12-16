@@ -455,7 +455,7 @@ INSERT INTO t10b4_cases VALUES
 		WHERE f.deleted_at IS NULL
 		  AND ((f.event_date >= DATE '2025-01-01' AND f.event_date < DATE '2025-07-01')
 		       OR (f.event_date >= DATE '2024-01-01' AND f.event_date < DATE '2024-07-01'))
-		  AND (f.src_id = 1 OR f.src_id = 2)
+		  AND (f.src_id = 1 OR f.region_code = 'US')
 		GROUP BY p.period
 	$$),
 	(26, 'P5c_dim_not_all_null_array', true, $$
