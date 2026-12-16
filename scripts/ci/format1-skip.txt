@@ -286,3 +286,5 @@ installcheck-agg/map_initarray_preagg
 installcheck-agg/preagg_exclusions
 # Format 2 nullable map-disjunction pre-vetting visibility filtering.
 installcheck-agg/unnest_null_or_vis
+# Per-group non-NULL presence optimization for COUNT(DISTINCT group_key) against Format 2 sift_col.
+installcheck-agg/distinct_key_presence
