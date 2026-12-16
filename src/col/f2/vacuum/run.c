@@ -473,6 +473,7 @@ sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const Sift
 		*written += res.bytes_out;
 		sift_f2_trace_step(1, res.bytes_out);
 		MemoryContextReset(cx);
+		release_chunk();
 		sift_f2_pace_pay();
 	}
 	if (r == SIFT_MSTEP_DONE && paced != NULL)
@@ -687,6 +688,7 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 		return stats;
 	if (!sift_worker_paced())
 		VacuumUpdateCosts();
+	sift_mem_trim_os();
 	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift compaction");
 	prev_ring = sift_maint_ring;
 	sift_maint_ring_open();

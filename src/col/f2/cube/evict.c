@@ -412,7 +412,9 @@ sift_sbld_measure(SiftScopeBuild *b)
 	const Size	eff = sift_mem_shared_pressure(&b->mem) == SIFT_MEM_OK ? share : share / 2;
 
 	b->acc_limit = Max(eff, acc_limit_floor(b));
-	b->acc_room = acc > b->live ? (Size) ((double) b->acc_limit * b->live / acc) : b->acc_limit;
+	b->acc_room = b->live > 0 && acc > b->live && acc >= acc_limit_floor(b)
+		? Max((Size) ((double) b->acc_limit * b->live / acc), acc_limit_floor(b))
+		: b->acc_limit;
 	sift_progress_build_mem((uint64) used, (uint64) b->budget, b->stats.runs + b->stats.l2_spills);
 }
 

@@ -8,6 +8,7 @@
 #include "core/f2/bulk_io.h"
 #include "core/maint/pace.h"
 #include "core/maint/sched.h"
+#include "core/memtrack.h"
 #include "core/extlock.h"
 #include "core/f2/meta.h"
 #include "core/page_io.h"
@@ -26,8 +27,8 @@ sift_bulk_extend(Relation rel, const SiftExtent *ext, int next)
 void
 sift_bulk_begin(SiftPartBulkWriter *w, Relation rel)
 {
-	/* PostgreSQL retains expanded WAL record space for the lifetime of the worker. */
-	*w = (SiftPartBulkWriter) {.rel = rel,.limit = sift_maint_step_active() ? XLR_NORMAL_MAX_BLOCK_ID + 1 : SIFT_BULK_PAGES};
+	/* PostgreSQL retains expanded WAL record space for the lifetime of the backend. */
+	*w = (SiftPartBulkWriter) {.rel = rel,.limit = sift_maint_step_active() || sift_mem_maint_kb() <= 8192 ? XLR_NORMAL_MAX_BLOCK_ID + 1 : SIFT_BULK_PAGES};
 }
 
 Page
