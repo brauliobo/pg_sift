@@ -376,6 +376,7 @@ extern bool sift_sbld_over_budget(const SiftScopeBuild *b);
 extern void sift_sbld_enforce_budget(SiftScopeBuild *b);
 /* Brings the accumulators back under acc_room: flushes open nodes, then drops month cubes; true when what the keys hold still passes it */
 extern bool sift_sbld_evict_if_over(SiftScopeBuild *b);
+extern void sift_sbld_drop_l2_run(SiftScopeBuild *b, KeyAcc *k);
 /* MemoryContext reset callbacks closing the BufFiles and the entity months of a run, and the pools of the runs, on abort */
 extern void sift_scope_build_reset_cb(void *arg);
 extern void sift_scope_build_run_reset_cb(void *arg);

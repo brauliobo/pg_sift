@@ -336,6 +336,26 @@ drop_l2(SiftScopeBuild *b, KeyAcc *k)
 	sift_sbld_account(b, k);
 }
 
+/* Drop or compress L2 month/day tables right before run_write serializes a finished run key. */
+void
+sift_sbld_drop_l2_run(SiftScopeBuild *b, KeyAcc *k)
+{
+	const bool	spill = sift_sbld_l1_meas_only(b) &&
+		(sift_shape_needs_pcontrib(b->spec.shape) || k->spill.file >= 0);
+
+	if (spill)
+		(void) spill_l2_months(b, k);
+	else
+		k->l2_from_l1 = true;
+	sift_smonth_free(&k->l2_months);
+	sift_sday_free(&k->l2_days);
+	if (k->excl != NULL)
+	{
+		sift_smonth_free(&k->excl->months);
+		sift_sday_free(&k->excl->days);
+	}
+}
+
 static bool
 drop_largest_l2(SiftScopeBuild *b)
 {

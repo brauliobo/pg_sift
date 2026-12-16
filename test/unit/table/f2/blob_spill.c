@@ -47,6 +47,12 @@ sift_maint_step_active(void)
 	return false;
 }
 
+int
+sift_mem_maint_kb(void)
+{
+	return 65536;
+}
+
 uint64
 sift_manifest_new_gen(Relation rel, uint32 n)
 {

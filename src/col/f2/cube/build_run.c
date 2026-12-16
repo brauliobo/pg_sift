@@ -780,10 +780,15 @@ run_write(SiftScopeBuild *b)
 			sift_scpool_append(&b->l1pool, blk.data, blk.len);
 			sift_sbld_fold_l1_to_l2(b, k);
 			sift_sbld_release_open_l1(k);
+			k->first_arrival = k->narrivals;
 			has_extra = true;
 		}
 		if (sift_sbld_track_pcontrib(b) && k->open_part_id != 0)
 			sift_sbld_pcontrib_flush_key(b, k);
+		/* Drop/spill L2 months & days before serializing the run so days are rebuilt from L1 and months stay compressed. */
+		if (k->l2_months.n > 0 || k->l2_days.n > 0 ||
+			(k->excl != NULL && (k->excl->months.n > 0 || k->excl->days.n > 0)))
+			sift_sbld_drop_l2_run(b, k);
 		initStringInfo(&rec);
 		put_key(b, k, b->nodes + first, n - first, has_extra ? &extra : NULL, &rec);
 		h = (RawHead) {k->ord, rec.len};
