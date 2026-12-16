@@ -20,7 +20,7 @@
 #define PART_BITS	8
 StaticAssertDecl((1 << PART_BITS) == SIFT_SPILL_PARTS, "the partition bits match SIFT_SPILL_PARTS");
 
-#define SPILL_STAGE_MIN	(BLCKSZ / 4)
+#define SPILL_STAGE_MIN	(2 * BLCKSZ)
 
 typedef struct SpillChunk
 {
@@ -208,10 +208,10 @@ spill_partitions(uint64 budget)
 {
 	const uint64 stage_total = budget / 2;
 	const uint64 staged = stage_total / SPILL_STAGE_MIN;
-	/* Sequential partitions share the allowance for staging and one BufFile. */
-	const uint64 files = 1 + stage_total / SPILL_FILE_BYTES;
+	/* Sequential partitions fit within the spill I/O budget (<= 32 BufFiles). */
+	const uint64 files = Min((uint64) 32, budget / SPILL_FILE_BYTES);
 	/* A partition's chunk chain refills a whole BufFile buffer on a distant seek. */
-	const uint64 choices = staged < 64 ? files : Max(64, stage_total / Max(4096, SPILL_STAGE_MIN));
+	const uint64 choices = staged < 64 ? files : staged;
 
 	return pg_prevpower2_32((uint32) Max(1, Min((uint64) SIFT_SPILL_PARTS, choices)));
 }

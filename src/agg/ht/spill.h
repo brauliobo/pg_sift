@@ -16,7 +16,7 @@
 
 #define SIFT_SPILL_PARTS		256
 #define SIFT_SPILL_LOCAL_CAP	4096	/* minimum slots of the active combining cache table */
-#define SIFT_SPILL_STAGE_BYTES	(8 * 1024)	/* max per-bucket staging buffer before chunk write */
+#define SIFT_SPILL_STAGE_BYTES	(32 * 1024)	/* max per-bucket staging buffer before chunk write */
 #define SIFT_SPILL_MAX_DEPTH	8
 #define sift_spill_arena_limit() ((uint64) sift_limit(max_wide_alloc_bytes, MaxAllocSize) / 2)
 
