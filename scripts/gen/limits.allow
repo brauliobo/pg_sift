@@ -402,3 +402,6 @@ SIFT_TIER_PF_MAX_CONCURRENT	maximum concurrent background prefetch requests for 
 SIFT_TIER_PF_MAX_GET_BYTES	maximum bytes per coalesced tiered prefetch GET (2 MiB in col/f2/tier/prefetch.h): tuning bound for object-store reads
 SIFT_TIER_PF_MAX_OUTSTANDING	maximum total in-flight bytes across tiered prefetch requests (16 MiB in col/f2/tier/prefetch.h): tuning bound for prefetch memory
 SIFT_TIER_PF_MAX_GAP_BYTES	maximum byte gap coalesced into one tiered prefetch GET (64 KiB in col/f2/tier/prefetch.h): tuning bound for range merging
+SIFT_INTERSECT_MAX_HT_CAP	maximum hash table slots for star-join multi-column tuple intersection (262144 in agg/star/intersect.c): skips pre-projection intersection above cap without changing results
+SIFT_INTERSECT_MAX_BYTES	maximum byte budget for star-join multi-column tuple intersection (4 MiB in agg/star/intersect.c): skips pre-projection intersection above cap without changing results
+SIFT_INTERSECT_MAX_KEEP	maximum kept tuples tracked by star-join multi-column intersection (262144 in agg/star/intersect.c): skips pre-projection intersection above cap without changing results

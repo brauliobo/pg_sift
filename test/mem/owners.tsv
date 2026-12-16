@@ -255,7 +255,7 @@ agg/gpu/worker.c	loop	caps_read ensure_worker shm_init sift_gpu_conn_resident su
 agg/gpu/worker.c	loop*2	worker_loop
 agg/group/cells.c	allocate	sift_agg_group_merge_dist
 agg/group/cells.c	loop	all_rows cells_update dist_cell_arms dist_nan
-agg/group/cells.c	loop*4	sift_agg_group_update_dist_batch
+agg/group/cells.c	loop*4	dist_batch_update
 agg/group/cells.c	loop*5	cells_into_set
 agg/group/cmp.c	allocate	regrow
 agg/group/cmp.c	loop	cmp_grow cmp_intern_reserve cmp_reserve ht_cap_for intern_slot
@@ -783,6 +783,7 @@ agg/periodic.c	allocate	sift_agg_periodic_ranges
 agg/periodic.c	allocate*2 loop	clock_cuts
 agg/periodic.c	loop	bisect step_of
 agg/periodic.c	loop*2	to_char_window windows_ranges
+agg/pg_exec.c	allocate	sift_agg_exec_rebind_vqual
 agg/pg_exec.c	allocate*3 loop*2	sift_agg_exec_begin
 agg/pg_exec.c	loop*3	sift_agg_exec_reset
 agg/pipe.c	allocate	sift_agg_pipe_semi vec_buffer
@@ -930,6 +931,7 @@ agg/qual/pg.c	loop	add_column add_json_column input_pos open_expr
 agg/qual/pg.c	loop*3	sift_agg_pgqual_filter
 agg/qual/qual.c	allocate	sift_agg_qual_like_exact
 agg/qual/qual.c	allocate*2 loop	sift_agg_qual_scankeys
+agg/qual/qual.c	loop	index_key_att strip_relabel_node
 agg/qual/step.c	loop	bin_step column_of unit_of
 agg/qual/step.c	loop*2	cover sift_agg_step_runs
 agg/refuse.c	allocate	arm_of_candidate explain_note sift_agg_refuse watched
@@ -1065,6 +1067,12 @@ agg/star/exec.c	loop*4	hash_add
 agg/star/first_row.c	loop	read_first
 agg/star/flat.c	loop*2	each_array
 agg/star/int.h	loop	sift_star_hash_bytes64
+agg/star/intersect.c	allocate loop*3	build_overlap_ht
+agg/star/intersect.c	allocate loop*4	build_keep_bits
+agg/star/intersect.c	allocate*4 loop*5	project_hash_col
+agg/star/intersect.c	loop	collect_subsets init_ctx probe_all_subsets probe_overlap_ht tuple_hash tuples_equal
+agg/star/intersect.c	loop*2	find_dominated map_overlap map_subset probe_subset sift_star_intersect_pushes
+agg/star/intersect.c	loop*5	sift_star_intersect_empty
 agg/star/keys.c	allocate loop	in_key sift_agg_star_scan_keys
 agg/star/keys.c	allocate loop*2	fit_int_push
 agg/star/lazy.c	allocate*3 loop*2	sift_star_lazy_try
@@ -1103,8 +1111,8 @@ agg/star/radix.c	loop*5	sift_star_radix_spill_dim
 agg/star/row.c	loop	sift_star_dim_has_row_ref
 agg/star/row.c	loop*2	sift_star_read_of sift_star_shape_of sift_star_take_row
 agg/star/run.c	allocate loop	sift_agg_star_begin
-agg/star/run.c	loop	dim_budget filters_fact guard_mask guards_ok next_pass record_dim_bytes sift_agg_star_attach sift_agg_star_close sift_agg_star_flat_bytes sift_agg_star_flat_write sift_agg_star_immutable sift_agg_star_leaf_reads sift_agg_star_map sift_agg_star_one_pass sift_agg_star_reusable
-agg/star/run.c	loop*2	build_dim collect_pushes dim_none_empty sift_agg_star_joins_none sift_agg_star_scan_end
+agg/star/run.c	loop	dim_budget filters_fact guard_mask guards_ok intersect_in next_pass record_dim_bytes sift_agg_star_attach sift_agg_star_close sift_agg_star_flat_bytes sift_agg_star_flat_write sift_agg_star_immutable sift_agg_star_map sift_agg_star_one_pass sift_agg_star_reusable
+agg/star/run.c	loop*2	build_dim dim_none_empty sift_agg_star_joins_none sift_agg_star_scan_end
 agg/star/run.c	loop*6	star_open
 agg/star/star.h	loop	sift_star_row_null_key sift_star_rows_equal
 agg/stats.c	allocate loop sql	sift_col_rollup_misses
@@ -3088,14 +3096,14 @@ col/f2/agg/map_preagg_bind.c	allocate*5 loop	bind_cubes
 col/f2/agg/map_preagg_bind.c	loop	bin_aggs bind_aggs bind_payload_cb sort_map_stored
 col/f2/agg/map_preagg_bind.c	loop*2	cached_map_preagg_spec plan_cube_covers_preds
 col/f2/agg/map_preagg_bind.c	loop*3	bin_filters bind_dims lazy_cand_viable_granule
+col/f2/agg/map_preagg_contract.c	loop	cube_has_dist_leaf sift_agg_map_preagg_plan_match
+col/f2/agg/map_preagg_contract.c	loop*3	plan_cube_matches_map
 col/f2/agg/map_preagg_dim.c	allocate loop*10	init_jexpr
 col/f2/agg/map_preagg_dim.c	allocate*2	sift_agg_map_dim_part_init
 col/f2/agg/map_preagg_dim.c	allocate*2 loop	init_dim_vecs
 col/f2/agg/map_preagg_dim.c	allocate*2 loop*6	sift_agg_map_dim_init
 col/f2/agg/map_preagg_dim.c	loop	add_attr_slot_ex add_req_leaf_ex dim_ok gather_pay ldim_lookup rdim_intervals_finite sift_agg_map_dim_bind_cube sift_agg_map_dim_cell sift_agg_map_dim_gran_ok sift_agg_map_notnull_col
 col/f2/agg/map_preagg_dim.c	loop*2	sift_agg_map_dim_verify_shift
-col/f2/agg/map_preagg_contract.c	loop	cube_has_dist_leaf sift_agg_map_preagg_plan_match
-col/f2/agg/map_preagg_contract.c	loop*3	plan_cube_matches_map
 col/f2/agg/map_preagg_emit.c	loop	apply_time_spans sift_agg_map_dim_build_keys
 col/f2/agg/map_preagg_emit.c	loop*2	map_time_frac sift_agg_map_dim_eval_jexpr
 col/f2/agg/map_preagg_emit.c	loop*3	sift_agg_map_dim_batch_reset sift_agg_map_dim_emit_prep
@@ -3115,8 +3123,9 @@ col/f2/agg/member.c	allocate loop*5	fill_map_member
 col/f2/agg/member.c	allocate*2 loop	sift_f2_agg_doc_cache_get
 col/f2/agg/member.c	loop	leaves_cell members_before sift_f2_agg_dict_resolve_cached
 col/f2/agg/preagg.c	allocate loop	correct_cells
-col/f2/agg/preagg.c	allocate*4 loop*2	repatch_cells sift_agg_preagg_matches
-col/f2/agg/preagg.c	allocate*5 loop*2	sift_agg_preagg_bind_part
+col/f2/agg/preagg.c	allocate*4 loop*2	repatch_cells
+col/f2/agg/preagg.c	allocate*5 loop*2	sift_agg_preagg_matches
+col/f2/agg/preagg.c	allocate*6 loop*2	sift_agg_preagg_bind_part
 col/f2/agg/preagg.c	allocate*8 loop*3	sift_agg_preagg_begin
 col/f2/agg/preagg.c	loop	bind_agg find_dim find_meas has_dict_dist sift_agg_preagg_end sift_preagg_note_miss sift_preagg_report_misses
 col/f2/agg/preagg.c	loop*2	measure_patches
@@ -3146,9 +3155,12 @@ col/f2/agg/preagg_elem.c	loop	classify_pred sift_agg_preagg_bind_nullflag_preds 
 col/f2/agg/preagg_elem.c	loop*2	sift_agg_preagg_pred_on_dim sift_agg_preagg_preds_unusable_in_part sift_agg_preagg_range_set_period
 col/f2/agg/preagg_elem.c	loop*3	range_rows_distinct_ok
 col/f2/agg/preagg_elem.c	loop*6	sift_agg_preagg_dist_cells_ok
-col/f2/agg/preagg_filter.c	allocate*5 loop	sift_agg_preagg_fcols_begin
-col/f2/agg/preagg_filter.c	loop	all_rows sift_agg_preagg_cells_to sift_agg_preagg_dist_to sift_agg_preagg_fcols_cubeable sift_agg_preagg_fcols_gather_star sift_agg_preagg_fcols_put sift_agg_preagg_fcols_reset
-col/f2/agg/preagg_filter.c	loop*2	sift_agg_preagg_fcols_bind
+col/f2/agg/preagg_filter.c	allocate loop	pred_zone_empty
+col/f2/agg/preagg_filter.c	allocate*7 loop*2	sift_agg_preagg_fcols_begin
+col/f2/agg/preagg_filter.c	loop	all_rows bind_one_fcol sift_agg_preagg_cells_to sift_agg_preagg_dist_to sift_agg_preagg_fcols_cubeable sift_agg_preagg_fcols_gather_star sift_agg_preagg_fcols_put sift_agg_preagg_fcols_reset sift_agg_preagg_residual_empty
+col/f2/agg/preagg_filter.c	loop*2	sift_agg_preagg_fcols_bind_clause
+col/f2/agg/preagg_filter.c	loop*3	clause_zone_empty sift_agg_preagg_clause_zone_provable
+col/f2/agg/preagg_filter.c	loop*4	sift_agg_preagg_residual_frac
 col/f2/agg/preagg_injective.c	allocate*4 loop*13	sift_agg_preagg_map_injective
 col/f2/agg/preagg_injective.c	loop*2	col_only_slot0 mark_slot0_derives
 col/f2/agg/preagg_lattice.h	loop	sift_preagg_cube_time_grain sift_preagg_elem_cube_per_cell
@@ -3449,7 +3461,8 @@ col/f2/agg/unnest/json.c	loop*2	sift_f2_unnest_json_column
 col/f2/agg/unnest/member.c	allocate*2	sift_f2_unnest_grow_cols sift_f2_unnest_grow_maps
 col/f2/agg/unnest/member.c	loop	sift_f2_unnest_member_col
 col/f2/agg/unnest/member.c	loop*2	find map_of sift_f2_unnest_member_column
-col/f2/agg/unnest/morsel.c	callback	morsel_try_granule par_begin par_morsel_begin par_morsel_stream par_plan par_plan_stream
+col/f2/agg/unnest/morsel.c	allocate callback	par_plan
+col/f2/agg/unnest/morsel.c	callback	morsel_try_granule par_begin par_morsel_begin par_morsel_stream par_plan_stream
 col/f2/agg/unnest/morsel.c	callback loop	par_morsel
 col/f2/agg/unnest/par.c	allocate loop	own_strings
 col/f2/agg/unnest/par.c	allocate*2	mark_folded
@@ -4185,8 +4198,8 @@ col/f2/del/pend_ready.c	loop	chain_ready xid_resolved
 col/f2/del/pend_xlog.c	allocate loop*2	sift_pd_write_new_pages
 col/f2/del/pend_xlog.c	loop	run_pairs sift_pd_encode sift_pd_range_meta
 col/f2/del/pend_xlog.c	loop*2 write	sift_pd_xlog_redo
-col/f2/del/pend_xlog.c	loop*4 write	write_pd_batch
 col/f2/del/pend_xlog.c	loop*3 write*2	pd_xlog_append_batch
+col/f2/del/pend_xlog.c	loop*4 write	write_pd_batch
 col/f2/del/pend_xlog.c	write*2	sift_pd_xlog_append
 col/f2/del/route.c	loop	sift_del_route_finish
 col/f2/del/slab.c	allocate	slab_holds_deleted
