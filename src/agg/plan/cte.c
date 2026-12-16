@@ -33,6 +33,7 @@
 #include "agg/plan/flat_rewrite.h"
 #include "agg/plan/lateral_union.h"
 #include "agg/plan/lineage.h"
+#include "agg/plan/union_buckets.h"
 #include "agg/plan/union_collapse.h"
 #include "agg/join/batch_agg.h"
 #include "agg/order/order.h"
@@ -623,6 +624,73 @@ plan_lateral_share_alternative(SIFT_PLANNER_PARAMS, Query *lat, MemoryContext lc
 }
 
 static PlannedStmt *
+plan_union_buckets_alternative(SIFT_PLANNER_PARAMS, MemoryContext caller)
+{
+	MemoryContext bcx = sift_mem_allocset_create(caller, "sift union buckets plan"),
+				pcx;
+	Query	   *alt,
+			   *base_q;
+	PlannedStmt *rewritten,
+			   *plain;
+	void	   *saved;
+	int			max_arms = 0;
+
+	MemoryContextSwitchTo(bcx);
+	alt = copyObject(parse);
+	if (!sift_agg_union_buckets_rewrite(alt, &max_arms))
+	{
+		MemoryContextSwitchTo(caller);
+		MemoryContextDelete(bcx);
+		return NULL;
+	}
+	if (max_arms < 4)
+	{
+		pcx = sift_mem_allocset_create(caller, "sift union buckets base");
+		MemoryContextSwitchTo(pcx);
+		base_q = copyObject(parse);
+		plain = plan_query(SIFT_PLANNER_ARGS(base_q));
+		saved = sift_agg_arms_save();
+		MemoryContextSwitchTo(bcx);
+		rewritten = sift_hybrid_plan_base(SIFT_PLANNER_ARGS(alt));
+		MemoryContextSwitchTo(caller);
+		if (runs_agg_scan(rewritten) &&
+			(sift_agg_force || no_costlier(rewritten->planTree, plain->planTree, 1.0)))
+		{
+			MemoryContextDelete(pcx);
+			return rewritten;
+		}
+		sift_agg_arms_restore(saved, NULL, 0, rewritten->planTree->total_cost, plain->planTree->total_cost);
+		MemoryContextDelete(bcx);
+		return plain;
+	}
+	saved = sift_agg_arms_save();
+	rewritten = sift_hybrid_plan_base(SIFT_PLANNER_ARGS(alt));
+	MemoryContextSwitchTo(caller);
+	if (!runs_agg_scan(rewritten))
+	{
+		sift_agg_arms_restore(saved, NULL, 0, rewritten->planTree->total_cost, 0);
+		MemoryContextDelete(bcx);
+		return NULL;
+	}
+	if (sift_agg_force)
+		return rewritten;
+	pcx = sift_mem_allocset_create(caller, "sift union buckets base");
+	MemoryContextSwitchTo(pcx);
+	base_q = copyObject(parse);
+	plain = plan_postgres(SIFT_PLANNER_ARGS(base_q));
+	MemoryContextSwitchTo(caller);
+	if (no_costlier(rewritten->planTree, plain->planTree, 1.0))
+	{
+		MemoryContextDelete(pcx);
+		return rewritten;
+	}
+	sift_agg_arms_restore(saved, NULL, 0, rewritten->planTree->total_cost, plain->planTree->total_cost);
+	MemoryContextDelete(bcx);
+	MemoryContextDelete(pcx);
+	return NULL;
+}
+
+static PlannedStmt *
 plan_statement(SIFT_PLANNER_PARAMS)
 {
 	ScanMemo	memo = {0};
@@ -669,6 +737,17 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	}
 	if (parse->commandType == CMD_SELECT && sift_agg_prune_grouping_sets(parse))
 		sift_agg_plain_grouping_sets(parse);
+	if (parse->commandType == CMD_SELECT)
+	{
+		best = plan_union_buckets_alternative(SIFT_PLANNER_ARGS(parse), caller);
+		if (best != NULL)
+		{
+			hash_destroy(memo.rels);
+			if (w.join_origins != NULL)
+				sift_cte_restore_join_origins(best, w.join_origins);
+			return best;
+		}
+	}
 	dcx = sift_mem_allocset_create(caller, "sift inlined dimensions plan");
 	MemoryContextSwitchTo(dcx);
 	dimensions = copyObject(parse);

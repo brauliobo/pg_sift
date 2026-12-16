@@ -908,6 +908,12 @@ agg/plan/shared_reduce_build.c	loop*2	build_rewritten_arm
 agg/plan/topn_rows.c	allocate	rows_keys
 agg/plan/topn_rows.c	loop	rebind_path_parent rows_order_cost sorts_all
 agg/plan/topn_rows.c	loop*9	rows_scan_target
+agg/plan/union_buckets.c	allocate loop*3	rewrite_union_buckets
+agg/plan/union_buckets.c	allocate*2 loop*3	classify_columns
+agg/plan/union_buckets.c	allocate*3 loop*2	build_key_filter
+agg/plan/union_buckets.c	callback	const_datum_hash const_datum_match
+agg/plan/union_buckets.c	loop	matching_base_rel null_on_empty_agg
+agg/plan/union_buckets.c	loop*3	extract_key_quals
 agg/plan/union_collapse.c	allocate loop*2	shifted_column
 agg/plan/union_collapse.c	allocate*3 loop*6	collapse_union
 agg/plan/union_collapse.c	loop	matching_inputs merge_column values_column

@@ -272,3 +272,5 @@ installcheck-agg/having_filter_push
 installcheck-agg/time_expr_bounds
 # Proven-idempotent builtin integer MIN/MAX(DISTINCT) normalization against Format 2 derived sift_preagg.
 installcheck-agg/extrema_distinct_preagg
+# Wide UNION ALL scalar-aggregate bucket rewrite costed against Format 2 sift_col.
+installcheck-agg/plan_union_buckets
