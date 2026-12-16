@@ -66,10 +66,10 @@ INSERT INTO dim_mappings (id, etype, raw_k1, raw_k2, mapped_k1, mapped_k2)
 SELECT g + 1, 't0', 'k_g' || g, 's0', 'out_g' || (g % 8), 'sub_' || (g % 4)
 FROM generate_series(0, 31) g;
 INSERT INTO dim_mappings VALUES
-	(501, 't0', 'k_r1', 's0', 'out_r1_v1', 'sub_r1_v1'),
-	(502, 't0', 'k_r2', 's0', 'out_r2_v1', 'sub_r2_v1'),
-	(503, 't0', 'k_r3', 's0', 'out_r3_v1', 'sub_r3_v1'),
-	(504, 't1', 'k_g0', 's0', 'out_e1_v1', 'sub_e1_v1');
+	(501, 't0', 'k_r1', 's0', 'out_r1_a', 'sub_r1_a'),
+	(502, 't0', 'k_r2', 's0', 'out_r2_a', 'sub_r2_a'),
+	(503, 't0', 'k_r3', 's0', 'out_r3_a', 'sub_r3_a'),
+	(504, 't1', 'k_g0', 's0', 'out_e1_a', 'sub_e1_a');
 
 -- 32 granules (16 rows/granule = 512 rows) in 1 daily part.
 -- Granules 2, 11, 23 carry k_r1, k_r2, k_r3 respectively; granule 0 uses entity_id=4.
@@ -174,9 +174,9 @@ SQL
 	check_parity "$label"
 }
 
-run_round "round 1 (map k_r1)" "UPDATE dim_mappings SET mapped_k1 = 'out_r1_v2' WHERE id = 501"
-run_round "round 2 (map k_r2)" "UPDATE dim_mappings SET mapped_k1 = 'out_r2_v2' WHERE id = 502"
-run_round "round 3 (map k_r3)" "UPDATE dim_mappings SET mapped_k1 = 'out_r3_v2' WHERE id = 503"
+run_round "round 1 (map k_r1)" "UPDATE dim_mappings SET mapped_k1 = 'out_r1_b' WHERE id = 501"
+run_round "round 2 (map k_r2)" "UPDATE dim_mappings SET mapped_k1 = 'out_r2_b' WHERE id = 502"
+run_round "round 3 (map k_r3)" "UPDATE dim_mappings SET mapped_k1 = 'out_r3_b' WHERE id = 503"
 run_round "round 4 (entity 4)" "UPDATE dim_entities SET etype = 't1' WHERE entity_id = 4"
 
 chk=$(psql_fresh -c "SELECT count(*) FROM sift.check('facts_pa_part');")

@@ -15,6 +15,7 @@
 #include "utils/builtins.h"
 #include "utils/jsonb.h"
 #include "utils/memutils.h"
+#include "utils/timestamp.h"
 
 #include "col/f2/cube/native_v3.h"
 #include "col/f2/scope/bridge.h"

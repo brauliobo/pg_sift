@@ -12,6 +12,7 @@
 
 #ifdef SIFT_TESTING
 #include "access/relation.h"
+#include "core/catname.h"
 #include "utils/builtins.h"
 #endif
 #include "lib/ilist.h"
@@ -482,7 +483,7 @@ sift_test_transform_log_stats(PG_FUNCTION_ARGS)
 
 	if (OidIsValid(relid))
 	{
-		Relation	rel = relation_open(relid, AccessShareLock);
+		Relation	rel = relation_open(sift_rel_must_exist(relid), AccessShareLock);
 		SiftTransformRootView rv = {0};
 
 		ndir = sift_transform_read_root(rel, &rv) ? (int64) rv.dir_hdr.ndir : 0;

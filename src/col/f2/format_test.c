@@ -245,7 +245,7 @@ sift_test_f2_corrupt_cost_synopsis(PG_FUNCTION_ARGS)
 	if ((m->common.compat_flags & SIFT_F24_PLANNER_COST_SYNOPSIS) != 0 &&
 		off >= 0 && base_end + (Size) off < m->common.struct_size)
 	{
-		SiftPageGetData(page)[base_end + (Size) off] ^= 0xFF;
+		((uint8 *) m)[base_end + (Size) off] ^= 0xFF;
 		sift_meta_seal(page, m->common.struct_size);
 		done = true;
 	}

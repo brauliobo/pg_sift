@@ -1320,3 +1320,9 @@ src/col/f2/tier/tier.c	src/col/f2/tier/tier.c	verify_run=verify_run_ranges
 src/col/f2/rowbuf/cluster.c	src/col/f2/rowbuf/cluster.c	count_groups=sift_rowbuf_cluster
 src/col/f2/agg/scan.c	src/col/f2/agg/scan.c	join_reads=sift_f2_agg_scan_setup
 src/agg/hybrid/plan.c	src/agg/hybrid/plan.c	cheapest_total=sift_hybrid_agg_paths
+src/agg/expr/num.h	src/agg/expr/num.c	
+src/core/maint/sched_reap.c	src/core/maint/sched.c	
+src/col/f2/agg/map_preagg_emit.c	src/col/f2/agg/map_preagg.c	sift_agg_map_
+src/col/f2/agg/map_preagg_emit.c	src/col/f2/agg/map_preagg_bind.c	
+src/col/f2/compact/transform_root_cache.c	src/col/f2/compact/transform_log.c	
+src/col/f2/scope/budget.c	src/col/f2/scope/refresh.c	
