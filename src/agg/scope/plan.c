@@ -104,7 +104,7 @@ compile_agg_arg(ScopePlan *p, const Aggref *a, SiftAggCall *g)
 	return is_int(g->arg.typid) || g->arg.typid == NUMERICOID;
 }
 
-/* count(col) of a column of the facts that is never NULL, and count(DISTINCT pk) of a unique one when each output tuple reads one key, count the rows count(*) does */
+/* count(col) of a non-NULL column or the strictly joined scope member, and count(DISTINCT pk) of a unique one when each output tuple reads one key, count the rows count(*) does */
 static Aggref *
 rows_counted(const ScopePlan *p, Aggref *a, Aggref *star)
 {
@@ -113,7 +113,8 @@ rows_counted(const ScopePlan *p, Aggref *a, Aggref *star)
 	SiftAggKind kind;
 
 	plain.aggfilter = NULL;
-	if (v == NULL || !IsA(v, Var) || v->varno != p->fact->relid || v->varlevelsup != 0 || v->varattno <= 0 || !bms_is_member(v->varattno, p->fact->notnullattnums) ||
+	if (v == NULL || !IsA(v, Var) || v->varno != p->fact->relid || v->varlevelsup != 0 || v->varattno <= 0 ||
+		(!bms_is_member(v->varattno, p->fact->notnullattnums) && sift_agg_scope_index_col(p, v) != p->layout.member_col) ||
 		!sift_agg_agg_kind(&plain, &kind) || (kind != SAGG_COUNT && kind != SAGG_COUNT_DISTINCT) ||
 		(kind == SAGG_COUNT_DISTINCT && (!(p->spec.by_key || (p->spec.key_given && !p->spec.key_array) || p->once) || !sift_agg_distinct_key_of_row(a, p->fact))))
 		return a;

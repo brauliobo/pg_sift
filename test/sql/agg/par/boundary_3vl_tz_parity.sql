@@ -195,7 +195,7 @@ INSERT INTO pg_temp.cases (tag, expect_gather, expect_preagg, expect_proj, q) VA
 	           sum(small_val) FILTER (WHERE f_val >= 0.0) AS s_ge0
 	    FROM __REL__ GROUP BY entity_id$q$),
 	('not_in_3vl_clean', true, false, NULL,
-	 $q$SELECT entity_id, count(*) AS c, sum(small_val) AS s
+	 $q$SELECT entity_id, count(*) AS c, sum(small_val) AS s, sum(metric_b) AS sm
 	    FROM __REL__ WHERE dim_id NOT IN (1, 2) GROUP BY entity_id$q$),
 	('not_in_3vl_with_null', true, false, NULL,
 	 $q$SELECT entity_id, count(*) AS c
@@ -224,7 +224,10 @@ INSERT INTO pg_temp.cases (tag, expect_gather, expect_preagg, expect_proj, q) VA
 	    FROM __REL__ GROUP BY entity_id$q$),
 	('proj_agg_single_proc', false, false, 'by_ent_dim',
 	 $q$SELECT entity_id, dim_id, count(*) AS c, sum(small_val) AS ss, min(big_val) AS mnb, max(big_val) AS mxb
-	    FROM __REL__ GROUP BY entity_id, dim_id$q$);
+	    FROM __REL__ GROUP BY entity_id, dim_id$q$),
+	('not_in_3vl_proj', false, false, 'by_ent_dim',
+	 $q$SELECT entity_id, count(*) AS c, sum(small_val) AS s
+	    FROM __REL__ WHERE dim_id NOT IN (1, 2) GROUP BY entity_id$q$);
 
 SELECT c.n, c.tag,
        col.plan_ok AS col_plan_ok, col.diff = 0 AS col_same,

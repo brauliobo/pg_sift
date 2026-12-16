@@ -39,6 +39,7 @@ typedef struct SpillSet
 	bool		per_part;
 	BufFile    *file;
 	BufFile   **files;
+	uint32	   *open_files;
 	uint64		records[SIFT_SPILL_PARTS];
 	int32		tail_fn[SIFT_SPILL_PARTS];
 	off_t		tail_off[SIFT_SPILL_PARTS];
@@ -66,6 +67,7 @@ struct SiftGroupSpill
 	SiftRecBuf	rec;
 	uint64		bytes;
 	uint32		puts;
+	uint32		open_files;
 };
 
 /* Top 8 bits at depth 0 match SIFT_HASH_RADIX(hash, 8) and SiftTwoLevelHT buckets 0..255 */
@@ -81,9 +83,10 @@ part_of(uint64 hash, const SpillSet *ss)
 }
 
 static void
-set_init(SpillSet *ss, uint32 depth, uint32 nparts, uint32 stage_cap)
+set_init(SpillSet *ss, uint32 *open_files, uint32 depth, uint32 nparts, uint32 stage_cap)
 {
 	memset(ss, 0, sizeof(*ss));
+	ss->open_files = open_files;
 	ss->depth = (uint8) depth;
 	ss->nparts = nparts;
 	ss->stage_cap = stage_cap;
@@ -104,7 +107,10 @@ write_chunk(SpillSet *ss, uint32 p, const uint8 *data, uint32 len, uint64 *bytes
 	if (len == 0)
 		return;
 	if (ss->file == NULL)
+	{
 		ss->file = BufFileCreateTemp(false);
+		(*ss->open_files)++;
+	}
 	BufFileTell(ss->file, &fn, &off);
 	BufFileWrite(ss->file, &prev, sizeof(prev));
 	BufFileWrite(ss->file, data, len);
@@ -130,7 +136,10 @@ set_put_part(SpillSet *ss, uint32 p, const uint8 *rec, uint32 len, uint64 *bytes
 	if (ss->per_part)
 	{
 		if (ss->files[p] == NULL)
+		{
 			ss->files[p] = BufFileCreateTemp(false);
+			(*ss->open_files)++;
+		}
 		BufFileWrite(ss->files[p], rec, len);
 		*bytes += len;
 		return;
@@ -183,7 +192,10 @@ set_free(SpillSet *ss)
 	{
 		for (uint32 p = 0; p < ss->nparts; p++)
 			if (ss->files[p] != NULL)
+			{
 				BufFileClose(ss->files[p]);
+				(*ss->open_files)--;
+			}
 		pfree(ss->files);
 		ss->files = NULL;
 	}
@@ -196,6 +208,7 @@ set_free(SpillSet *ss)
 	if (ss->file != NULL)
 	{
 		BufFileClose(ss->file);
+		(*ss->open_files)--;
 		ss->file = NULL;
 	}
 }
@@ -242,7 +255,7 @@ sift_gspill_new(const SiftRadixShape *shape, uint64 buffer_budget)
 
 	sp->shape = shape;
 	sp->cxt = cxt;
-	set_init(&sp->top, 0, nparts, stage_cap);
+	set_init(&sp->top, &sp->open_files, 0, nparts, stage_cap);
 	MemoryContextSwitchTo(old);
 	return sp;
 }
@@ -338,12 +351,44 @@ struct SiftGroupSpillIter
 	bool		live;
 };
 
+static inline uint64
+iter_open_bytes(const SiftGroupSpillIter *it)
+{
+	return (uint64) it->sp->open_files * SPILL_FILE_BYTES;
+}
+
+/* Size recursive per-partition BufFiles to stay inside the replay memory budget alongside open parent sets. */
+static uint32
+split_partitions(const SiftGroupSpillIter *it, uint64 open)
+{
+	const uint64 room = it->budget > open ? it->budget - open : 0;
+	const uint64 fit = room / 3 / SPILL_FILE_BYTES;
+
+	return pg_prevpower2_32((uint32) Max(2, Min((uint64) 16, fit)));
+}
+
+static uint64
+ht_peak_bytes(const SiftSaltedHT *ht)
+{
+	uint64		bytes = sift_ht_bytes(ht);
+
+	if (ht->count + 64 > ht->grow_at)
+		bytes += 2 * (uint64) ht->capacity * (sizeof(SiftAggSlot64) + 1);
+	if (!ht->inline_ext && ht->count + 64 > ht->ext_cap)
+		bytes += 2 * (uint64) ht->ext_cap * ht->ext_stride;
+	return bytes;
+}
+
 static bool
 over_budget(const SiftGroupSpillIter *it, const SiftRecMerge *m)
 {
 	const SiftRadixShape *sh = m->shape;
+	const uint64 ht_bytes = ht_peak_bytes(m->ht) + m->dist_bytes + (sh->held != NULL ? sh->held(sh) : 0);
+	const uint64 open = iter_open_bytes(it);
+	const uint64 sub_bytes = (uint64) split_partitions(it, open) * SPILL_FILE_BYTES;
+	const uint64 lim = it->budget > open + sub_bytes ? it->budget - open - sub_bytes : 0;
 
-	return sift_ht_bytes(m->ht) + m->dist_bytes + (sh->held != NULL ? sh->held(sh) : 0) > it->budget;
+	return ht_bytes > Max(lim, (uint64) 32 * 1024);
 }
 
 static void
@@ -368,14 +413,14 @@ table_drop(SiftGroupSpillIter *it)
 	values_release(it->sp->shape);
 }
 
-/* Split an oversized bucket into a deeper SpillSet (16 sequential per-partition BufFiles) */
+/* Split an oversized bucket into a deeper SpillSet (budget-fitted sequential per-partition BufFiles) */
 static SpillSet *
-split_table(SiftGroupSpillIter *it, uint32 depth, uint64 records, uint64 *bytes)
+split_table(SiftGroupSpillIter *it, uint32 depth, uint32 nparts, uint64 records, uint64 *bytes)
 {
 	SpillSet   *sub = palloc(sizeof(SpillSet));
 	PutArg		a = {sub, bytes, -1};
 
-	set_init(sub, depth + 1, 16, 0);
+	set_init(sub, &it->sp->open_files, depth + 1, nparts, 0);
 	sub->parent_records = records;
 	it->sp->open[depth + 1] = sub;
 	sift_rec_flush_ht(&it->ht, it->sp->shape, &it->rec, put_cb, &a);
@@ -434,9 +479,12 @@ sort_begin(SiftGroupSpillIter *it)
 	SiftGroupSpill *sp = it->sp;
 	SortRun    *run = palloc0(sizeof(SortRun));
 
+	const uint64 open = iter_open_bytes(it);
+	const uint64 sort_budget = it->budget > open ? Max(it->budget - open, (uint64) 32 * 1024) : (uint64) 32 * 1024;
+
 	run->shape = sp->shape;
 	run->dist = sp->shape->ext_dist_off != SIFT_HT_NO_EXT;
-	run->sort = sift_bsort_begin_raw(sp->cxt, it->budget, -1, false, true, sort_run_cmp, run);
+	run->sort = sift_bsort_begin_raw(sp->cxt, sort_budget, -1, false, true, sort_run_cmp, run);
 	sp->run = run;
 	sift_rec_flush_ht(&it->ht, sp->shape, &it->rec, sort_put_cb, run);
 	table_drop(it);
@@ -568,8 +616,12 @@ sort_load(SiftGroupSpillIter *it)
 static void
 spill_table(SiftGroupSpillIter *it, uint32 depth, uint64 records, bool skew, SpillSet **sub, uint64 *bytes)
 {
-	if (depth < SIFT_SPILL_MAX_DEPTH && !skew)
-		*sub = split_table(it, depth, records, bytes);
+	const uint64 open = iter_open_bytes(it);
+	const uint32 nparts = split_partitions(it, open);
+
+	if (depth < SIFT_SPILL_MAX_DEPTH && !skew &&
+		open + (uint64) nparts * SPILL_FILE_BYTES + 32 * 1024 <= it->budget)
+		*sub = split_table(it, depth, nparts, records, bytes);
 	else
 		sort_begin(it);
 }
@@ -758,6 +810,7 @@ sift_gspill_iter_next(SiftGroupSpillIter *it)
 			else if (it->consume && set->file != NULL)
 			{
 				BufFileClose(set->file);
+				(*set->open_files)--;
 				set->file = NULL;
 			}
 			it->top--;
@@ -770,6 +823,7 @@ sift_gspill_iter_next(SiftGroupSpillIter *it)
 			if (set->per_part && set->files[p] != NULL)
 			{
 				BufFileClose(set->files[p]);
+				(*set->open_files)--;
 				set->files[p] = NULL;
 			}
 			else
