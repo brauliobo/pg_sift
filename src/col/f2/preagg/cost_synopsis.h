@@ -80,7 +80,7 @@ sift_preagg_cost_synopsis_bytes(uint16 ncubes)
 static inline bool
 sift_f24_cost_synopsis_write_allowed(void)
 {
-	return sift_format_write_ceiling >= SIFT_F2_FMT_2_4;
+	return sift_f24_ext_write_allowed();
 }
 
 extern double sift_preagg_sample_soa_cube_cells(Relation index, const SiftPreaggPart *pp, int k, double fallback);

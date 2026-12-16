@@ -183,6 +183,58 @@ psql -d mydb -c "REINDEX INDEX CONCURRENTLY orders_col;"
 psql -d mydb -c "SELECT sift.upgrade_table('events_col');"
 ```
 
+### Rolling Upgrades Within Format 2.4
+
+Clusters already running an earlier Format 2.4 binary (such as 6.0 RC10) share `sift.format_write_ceiling = '2.4'` with newer binaries, while newer binaries introduce additional intra-2.4 capability bits (bits `48`, `51`, `52`, and `53`).
+
+#### Recommended Default: Zero-Config Automatic Upgrade
+
+For clusters upgrading forward without needing to roll back to an earlier Format 2.4 binary, no configuration change, no `REINDEX`, and no SQL/extension migration is required:
+
+1. **Upgrade all physical standbys first, then the primary:** On each node, stop PostgreSQL, install the new `pg_sift` binary, and start PostgreSQL. Swapping the `pg_sift` binary loaded via `shared_preload_libraries` requires a PostgreSQL **restart**.
+2. **Keep the default settings** (`sift.format_write_ceiling = '2.4'` and `sift.format_24_compat = 'latest'`). Existing Format 2.4 indexes work immediately for reads, DML, `VACUUM`, and `sift.maintain(rel)` with full stored coverage and no `REINDEX`.
+3. **Catalog safety and progressive metadata adoption:**
+   - **Extension `6.0` SQL catalogs:** Existing `6.0` extension catalogs remain safe for normal reads, writes, background workers, and maintenance without `DROP EXTENSION` / `CREATE EXTENSION`; no C runtime path assumes newly added `6.0` diagnostic SQL views or `sift_internal.*` functions exist.
+   - **Progressive metadata adoption:** Ordinary writes, `VACUUM`, compaction, FSM drains, and derived refreshes progressively populate the new Format 2.4 metadata and stamp bits `48`, `51`, `52`, and `53` on newly written or refreshed roots and parts. Untouched existing parts continue to be read seamlessly alongside newer parts and only gain new part-level metadata when rewritten by compaction/refresh or an optional online `REINDEX INDEX CONCURRENTLY`.
+
+#### Optional: Rollback Window With `sift.format_24_compat = 'base'`
+
+If you want a rollback window back to an earlier Format 2.4 binary (such as RC10) during a rolling upgrade, use the cluster-wide `PGC_SIGHUP` setting `sift.format_24_compat` (`'base'` or `'latest'`, default `'latest'`):
+
+1. **Upgrade physical standbys first, staging `sift.format_24_compat = 'base'` during shutdown before the new binary starts.**
+   - Earlier 2.4 binaries (such as RC10) do not recognize `sift.format_24_compat`: if present while RC10 is running or starting, RC10 warns of an invalid setting name and removes it on load (`pg_file_settings.applied = false`, no `pg_settings` row, while `current_setting(...)` before `LOAD` can misleadingly return `'base'`). **Do not** run `ALTER SYSTEM SET sift.format_24_compat = 'base'` on RC10 or add it while RC10 is running.
+   - Instead, stop PostgreSQL on the node, install the new `pg_sift` binary, and stage both lines in `postgresql.conf` (or `postgresql.auto.conf` / `conf.d`) **during shutdown** right before starting PostgreSQL on the new binary:
+     ```ini
+     sift.format_write_ceiling = '2.4'
+     sift.format_24_compat = 'base'
+     ```
+   - Swapping the `pg_sift` binary loaded via `shared_preload_libraries` requires a PostgreSQL **restart** on each node (all physical standbys first, then the primary).
+   - After starting the new binary (with `pg_sift` loaded), verify both active settings in `pg_settings` **and** confirm `pg_file_settings` reports zero unapplied or errored `sift.*` entries:
+     ```sql
+     SELECT name, setting
+     FROM pg_settings
+     WHERE name IN ('sift.format_write_ceiling', 'sift.format_24_compat');
+
+     SELECT *
+     FROM pg_file_settings
+     WHERE name LIKE 'sift.%' AND (NOT applied OR error IS NOT NULL);
+     ```
+   - Keep `sift.format_24_compat = 'base'` active until the primary and **every** physical standby run the new binary.
+2. **Why `sift.format_24_compat = 'base'` instead of `sift.format_write_ceiling = '2.3'`:** Pinning `sift.format_write_ceiling = '2.3'` prevents newer bits, but also disables Format 2.4 features that earlier 2.4 binaries already support (`family_meta`, `SOA_PAG2`, etc.), causing conditional pre-aggregates to degrade from full stored coverage (for example `8/8 stored`) to `0 stored / N scanned` after maintenance. Pinning `sift.format_24_compat = 'base'` keeps the base Format 2.4 feature set (bits `37..47, 49, 50`) enabled so scalar, map, and conditional pre-aggregates preserve full stored coverage across `CREATE INDEX`, DML, `VACUUM`, compaction, and `sift.maintain(rel)` with no hidden `REINDEX`, while suppressing all post-base bits (`48`, `51`, `52`, `53`).
+3. **Rolling back while still pinned to `'base'`:** Before swapping back to an older Format 2.4 binary, run `sift.maintain(rel)` on each base relation and then on each derived relation so no dirty conditional summaries remain for the older binary to query:
+   ```sql
+   -- Run per base relation first, then per derived relation (sift_preagg / sift_proj / sift_scope):
+   SELECT * FROM sift.maintain('<base_idx>'::regclass);
+   SELECT * FROM sift.maintain('<derived_idx>'::regclass);
+   ```
+   Earlier 2.4 binaries (such as RC10) have a known bug where querying dirty conditional `SUM(...) FILTER (...)` pre-aggregates before maintenance can read stale stored summaries instead of scanning the dirty granule; **subsequent writes after rollback to RC10 can make RC10 conditional summaries stale again** until maintained or upgraded. Remove `sift.format_24_compat` from configuration before restarting PostgreSQL on the older binary.
+4. **Enable `'latest'` once all nodes are upgraded and rollback is no longer needed:** Flipping `sift.format_24_compat` (`PGC_SIGHUP`) requires only a configuration **reload** (`SELECT pg_reload_conf();`), not a PostgreSQL restart:
+   ```sql
+   ALTER SYSTEM SET sift.format_24_compat = 'latest';
+   SELECT pg_reload_conf();
+   ```
+5. **Exact rollback point of no return:** Once `sift.format_24_compat = 'latest'` is active (including on the default zero-config path) and any index receives writes, `VACUUM`, compaction, or `sift.maintain(rel)`, post-base Format 2.4 bits (`48`, `51`, `52`, `53`) may be stamped onto its metapage. Older Format 2.4 binaries cannot open those indexes and fail with SQLSTATE `0A000` (`feature_not_supported` — for example, map pre-aggregate queries fail with `0A000` even when scalar queries fall back). Past this point, rolling back requires restoring a backup taken before `'latest'` was enabled or rebuilding affected indexes under the older binary.
+
 ### Dump and Restore Instead of an In-Place Upgrade
 
 A logical dump of 5.x restored on 6.0 creates every `sift_table` and every `sift_col` index in Format Major 2 (except the ones that stay in Format Major 1, see Defaults of 6.0), so no `sift.upgrade_table()` or `REINDEX` is needed afterwards. The per-table options are dumped as data and may load after the rows; see [OPERATIONS.md](OPERATIONS.md#10-backup-pg_dump-and-pg_restore) for the restore order that applies them at once and for the `table_options_unapplied` check.
@@ -200,4 +252,5 @@ A logical dump of 5.x restored on 6.0 creates every `sift_table` and every `sift
 - **Format Major 2 (`sift_col`, `sift_table`):** A `pg_sift` 5.x binary cannot read Format Major 2 files. Only relations you upgraded to Format Major 2 (or created on 6.0) are affected: roll those back by dropping the `sift_col` indexes and converting the `sift_table` relations to `heap`, then downgrade the binary and extension and rebuild them under 5.1, or restore a pre-upgrade backup. `SELECT * FROM sift.upgrade_check('5.1');` lists every such relation as a `blocker` with the statement that makes it readable by 5.1 (`ALTER TABLE <t> SET ACCESS METHOD heap;` for a `sift_table`, drop and build again with that release for a `sift_col` index). Keep the upgrade to Format Major 2 for after you no longer need the 5.1 rollback.
 - **Format 2.2:** Derived indexes use Format 2.2. A base index can advance to 2.2 when it writes a copy-on-write scope summary. A binary that reads only through 2.1 cannot open a relation labeled 2.2. New base relations still default to 2.1.
 - **Format 1.9 / 1.10 / 1.11 (`sift` BM25):** New fielded indexes use Format 1.10 by default, with 64-bit segments, 128-doc BMW, FST dictionaries, and inline write-buffer positions; Format 1.11 adds pair-journal directory CRC32C headers and Format 11 BM25 segments. With `sift.format_version = '2.0'`, they use Format 1.9, which stores vacuumed field-length totals in fielded segments. Existing 1.9 indexes stay on 1.9 until explicitly upgraded. Open these indexes with a library that supports their format.
+- **Format 2.4 (intra-2.4 rolling upgrades):** Keep `sift.format_24_compat = 'base'` pinned until all replicas and the primary are upgraded; run `sift.maintain(rel)` per base relation and then per derived relation before rolling back to an earlier 2.4 binary so no dirty conditional pre-aggregates remain (note that subsequent writes after rollback to RC10 can make RC10 conditional summaries stale again). Once `'latest'` is enabled and writes or maintenance stamp bits `48`/`51`/`52`/`53`, older 2.4 binaries reject those indexes with `0A000` (see [Rolling Upgrades Within Format 2.4](#rolling-upgrades-within-format-24)).
 - **Patch releases (`6.0.x`):** Patch releases never change on-disk formats or SQL schemas and can be rolled back in place by swapping the `.so` binary.

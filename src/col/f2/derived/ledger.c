@@ -521,7 +521,7 @@ sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const
 
 		const bool	has_lookup_refs = ledger_has_flag(ledger, SIFT_DERIVED_LOOKUP_REFS);
 		const bool	has_slices = ledger_has_flag(ledger, SIFT_DERIVED_PAYLOAD_SLICE);
-		const bool	has_diag = v3 && ledger->has_diag && sift_format_write_ceiling >= SIFT_F2_FMT_2_4;
+		const bool	has_diag = v3 && ledger->has_diag && sift_f24_ext_write_allowed();
 
 		diff = retirement_diff(ledger, previous);
 		BlockNumber blk = directory ?

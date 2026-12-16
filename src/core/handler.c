@@ -156,6 +156,7 @@ int			sift_vacuum_rewrite_limit = 0;
 uint64		sift_xlog_pages_written;
 int			sift_format_version = SIFT_F2_FMT_2_4;
 int			sift_format_write_ceiling = SIFT_F2_FMT_2_4;
+int			sift_format_24_compat = SIFT_F24_COMPAT_LATEST;
 
 static const struct config_enum_entry format_version_options[] = {
 	{"2.0", SIFT_F2_FMT_2_0, false},
@@ -163,6 +164,12 @@ static const struct config_enum_entry format_version_options[] = {
 	{"2.2", SIFT_F2_FMT_2_2, false},
 	{"2.3", SIFT_F2_FMT_2_3, false},
 	{"2.4", SIFT_F2_FMT_2_4, false},
+	{NULL, 0, false}
+};
+
+static const struct config_enum_entry format_24_compat_options[] = {
+	{"base", SIFT_F24_COMPAT_BASE, false},
+	{"latest", SIFT_F24_COMPAT_LATEST, false},
 	{NULL, 0, false}
 };
 
@@ -269,16 +276,12 @@ define_gucs(void)
 							"into free blocks below it, which holds the table or index under an exclusive lock, copies at most this much.",
 							&sift_vacuum_rewrite_limit, 0, 0, INT_MAX,
 							PGC_SUSET, GUC_UNIT_MB, NULL, NULL, NULL);
-	DefineCustomEnumVariable("sift.format_version",
-							 "On-disk Format Major 2 version written for new relations (2.4, 2.3, 2.2, 2.1, or 2.0).",
-							 "Existing Format 2.0-2.3 relations preserve their minor on-disk until explicitly upgraded.",
-							 &sift_format_version, SIFT_F2_FMT_2_4, format_version_options,
-							 PGC_USERSET, 0, NULL, NULL, NULL);
-	DefineCustomEnumVariable("sift.format_write_ceiling",
-							 "Cluster-wide maximum Format Major 2 minor version writers may emit (2.4, 2.3, 2.2, 2.1, or 2.0).",
-							 "Caps new relations and progressive online upgrades during rolling cluster upgrades.",
-							 &sift_format_write_ceiling, SIFT_F2_FMT_2_4, format_version_options,
-							 PGC_SIGHUP, 0, NULL, NULL, NULL);
+	DefineCustomEnumVariable("sift.format_version", "On-disk Format Major 2 version written for new relations (2.4, 2.3, 2.2, 2.1, or 2.0).",
+							 "Existing Format 2.0-2.3 relations preserve their minor on-disk until explicitly upgraded.", &sift_format_version, SIFT_F2_FMT_2_4, format_version_options, PGC_USERSET, 0, NULL, NULL, NULL);
+	DefineCustomEnumVariable("sift.format_write_ceiling", "Cluster-wide maximum Format Major 2 minor version writers may emit (2.4, 2.3, 2.2, 2.1, or 2.0).",
+							 "Caps new relations and progressive online upgrades during rolling cluster upgrades.", &sift_format_write_ceiling, SIFT_F2_FMT_2_4, format_version_options, PGC_SIGHUP, 0, NULL, NULL, NULL);
+	DefineCustomEnumVariable("sift.format_24_compat", "Intra-Format 2.4 feature compatibility level (base or latest).",
+							 "Set to base during rolling upgrades from earlier Format 2.4 binaries to suppress post-base capability bits while preserving Format 2.4 pre-aggregate coverage.", &sift_format_24_compat, SIFT_F24_COMPAT_LATEST, format_24_compat_options, PGC_SIGHUP, 0, NULL, NULL, NULL);
 #ifdef SIFT_TESTING
 	sift_handler_test_gucs();
 #endif

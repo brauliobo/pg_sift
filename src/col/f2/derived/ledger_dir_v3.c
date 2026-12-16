@@ -109,7 +109,7 @@ sift_derived_v3_encode_root(const SiftDerivedLedger *ledger, const SiftDerivedWa
 		out->corr_ack_seq = ledger->corr_ack_seq;
 		out->flags |= DERIVED_ROOT_V3_HAS_CORR_ACK;
 	}
-	if (ledger->has_diag && sift_format_write_ceiling >= SIFT_F2_FMT_2_4)
+	if (ledger->has_diag && sift_f24_ext_write_allowed())
 	{
 		out->total_slack_bytes = ledger->total_slack_bytes;
 		out->diag_version = DERIVED_ROOT_V3_DIAG_VERSION | ((uint32) ledger->diag_flags << 16);
