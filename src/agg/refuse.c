@@ -41,6 +41,7 @@
 #include "core/dispatch.h"
 #include "core/limits.h"
 #include "core/sift.h"
+#include "core/steps.h"
 #include "core/sql/api.h"
 
 PG_FUNCTION_INFO_V1(sift_agg_explain_why);
@@ -574,6 +575,8 @@ static bool
 why_arms(const PlannedStmt *ps)
 {
 	List	   *top = NIL;
+	List	   *used_oids = NIL, *used_ams = NIL;
+	bool		derived_done = false;
 
 	flush_trial_refusals();
 	foreach_ptr(ArmPrice, a, arms)
@@ -591,27 +594,23 @@ why_arms(const PlannedStmt *ps)
 		if (lc == NULL)
 			top = lappend(top, a);
 	}
+	SIFT_LINEAR_WALK(top_w, list_length(top));
 	foreach_ptr(ArmPrice, a, top)
 	{
+		SIFT_WALK_STEP(top_w);
 		if (ps != NULL)
 		{
 			if (strcmp(a->name, "scope") == 0)
 				a->used = isinf(a->scan) ? sift_agg_scope_planned(ps) : sift_agg_scope_scan_planned(ps);
-			else if (OidIsValid(a->candidate_oid))
+			else if (OidIsValid(a->candidate_oid) || strncmp(a->name, "sift_", 5) == 0)
 			{
-				a->used = plan_has(ps->planTree, ps->subplans, sift_agg_plan_uses_derived_oid, a->candidate_oid);
-				foreach_ptr(Plan, sub, ps->subplans)
-					if (!a->used)
-						a->used = plan_has(sub, ps->subplans, sift_agg_plan_uses_derived_oid, a->candidate_oid);
-			}
-			else if (strncmp(a->name, "sift_", 5) == 0)
-			{
-				Oid		am = get_index_am_oid(a->name, true);
-
-				a->used = plan_has(ps->planTree, ps->subplans, sift_agg_plan_uses_derived, am);
-				foreach_ptr(Plan, sub, ps->subplans)
-					if (!a->used)
-						a->used = plan_has(sub, ps->subplans, sift_agg_plan_uses_derived, am);
+				if (!derived_done)
+				{
+					sift_agg_stmt_collect_derived(ps, &used_oids, &used_ams);
+					derived_done = true;
+				}
+				a->used = OidIsValid(a->candidate_oid) ? list_member_oid(used_oids, a->candidate_oid)
+					: list_member_oid(used_ams, get_index_am_oid(a->name, true));
 			}
 			else
 				for (int i = 0; i < lengthof(agg_arm_names); i++)
@@ -623,6 +622,8 @@ why_arms(const PlannedStmt *ps)
 
 		agg_report_arm(a->name, arm_why(a), arm_detail(a), a->used, priced ? a->scan : 0, priced ? a->normal : -1, a);
 	}
+	list_free(used_oids);
+	list_free(used_ams);
 	return top != NIL;
 }
 
@@ -782,7 +783,8 @@ plan_has(const Plan *p, const List *subplans, PlanTest test, Oid amoid)
 			kids = ((const BitmapOr *) p)->bitmapplans;
 			break;
 		case T_SubqueryScan:
-			kids = list_make1(((const SubqueryScan *) p)->subplan);
+			if (plan_has(((const SubqueryScan *) p)->subplan, subplans, test, amoid))
+				return true;
 			break;
 		case T_CustomScan:
 			kids = ((const CustomScan *) p)->custom_plans;

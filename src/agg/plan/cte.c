@@ -19,6 +19,7 @@
 #include "utils/rls.h"
 
 #include "core/dispatch.h"
+#include "core/steps.h"
 #include "agg/agg.h"
 #include "agg/hybrid/hybrid.h"
 #include "agg/plan_id.h"
@@ -124,11 +125,13 @@ shared_cte(const CommonTableExpr *cte, const Query *owner, const CteRead *read, 
 		return false;
 	const bool	union_body = w->union_collapsed || (body->setOperations != NULL && sift_cte_union_all(body->setOperations));
 	const SiftCteReaders proof = union_body ? SIFT_CTE_READERS_UNION : SIFT_CTE_READERS_TAKE_OR_EVALUATE;
+	MemoryContext old_cx = MemoryContextSwitchTo(w->proof_cx);
 
 	ok = sift_cte_readers_raise_alike(w->top, owner, cte, w->folded_cache, proof, max_copies, copies_out, eval_safe, force_where_raises,
-									 &need_serial,
-									 w->join_origins != NULL ? &w->full_join_order_needed : NULL,
-									 mat_barriers_out, fence_rtes_out, deferred_fence_rtes_out);
+									  &need_serial,
+									  w->join_origins != NULL ? &w->full_join_order_needed : NULL,
+									  mat_barriers_out, fence_rtes_out, deferred_fence_rtes_out);
+	MemoryContextSwitchTo(old_cx);
 	if (ok)
 		w->serial_append_needed |= need_serial;
 	list_free(eval_safe);
@@ -148,7 +151,15 @@ mark_cte(Query *q, CommonTableExpr *cte, CteRead *read, CteWalk *w)
 		return;
 
 	const bool	shared = !w->scope_only && shared_cte(cte, q, read, w, &copies, &barriers, &fence, &deferred);
-	const bool	scope_key = !shared && !read->scannable && sift_cte_scope_key(cte, q, w->top, w->safe_queries, w->folded_cache);
+	bool		scope_key = false;
+
+	if (!shared && !read->scannable)
+	{
+		MemoryContext old_cx = MemoryContextSwitchTo(w->proof_cx);
+
+		scope_key = sift_cte_scope_key(cte, q, w->top, w->safe_queries, w->folded_cache);
+		MemoryContextSwitchTo(old_cx);
+	}
 	const bool	materialize = !w->scope_only && !shared && !scope_key && share_not_materialized_agg_cte(cte, read);
 	const bool	check_lateral = !w->scope_only && !shared && !scope_key && !materialize &&
 		(w->share_lateral || !w->lateral_share_eligible);
@@ -202,14 +213,20 @@ mark_scope_dimensions(Query *q, CteWalk *w, bool mark)
 {
 	bool		found = false;
 
+	SIFT_LINEAR_WALK(cte_w, list_length(q->cteList));
 	foreach_node(CommonTableExpr, cte, q->cteList)
 	{
 		const CteKey key = {q, cte};
 		const CteRead *read = hash_search(w->memo->ctes, &key, HASH_FIND, NULL);
 
+		SIFT_WALK_STEP(cte_w);
+
 		if (read == NULL || list_member_ptr(w->keep_materialized, cte))
 			continue;
+		MemoryContext old_cx = MemoryContextSwitchTo(w->proof_cx);
 		const CteDimension kind = sift_cte_quiet_dimension(cte, w->top, q, w->safe_queries, w->folded_cache);
+
+		MemoryContextSwitchTo(old_cx);
 
 		if (kind == CTE_DIMENSION_NONE)
 			continue;
@@ -249,9 +266,14 @@ inline_ctes(Query *q, CteWalk *w, bool scope_only, bool mark_dimensions)
 {
 	ScanWalk	scan = {.memo = w->memo, .rewrite = w, .mark_cte = mark_cte};
 
+	MemoryContext old_cx = CurrentMemoryContext;
+
 	w->top = q;
 	w->scope_only = scope_only;
+	w->proof_cx = sift_mem_allocset_create(old_cx, "sift cte proof");
+	MemoryContextSwitchTo(w->proof_cx);
 	w->folded_cache = sift_cte_folded_cache();
+	MemoryContextSwitchTo(old_cx);
 	/* Collapsing an arm can copy a nested filter CTE. */
 	if (w->union_collapsed && w->keep_materialized != NIL)
 	{
@@ -268,7 +290,8 @@ inline_ctes(Query *q, CteWalk *w, bool scope_only, bool mark_dimensions)
 				if (!mark_dimensions)
 					break;
 			}
-	hash_destroy(w->folded_cache);
+	MemoryContextDelete(w->proof_cx);
+	w->proof_cx = NULL;
 	w->folded_cache = NULL;
 	list_free(w->memo->with_queries);
 	w->memo->with_queries = NIL;
@@ -425,12 +448,35 @@ alternative_order_ok(const CteWalk *w, const PlannedStmt *plain, const PlannedSt
 }
 
 static PlannedStmt *
+plan_plain_in(SIFT_PLANNER_PARAMS, MemoryContext caller, MemoryContext *plain_cx,
+			  CteWalk *w, Query *postgres, bool scope_inline)
+{
+	PlannedStmt *plain;
+
+	*plain_cx = sift_mem_allocset_create(caller, "sift plain plan");
+	MemoryContextSwitchTo(*plain_cx);
+	if (postgres != NULL)
+	{
+		postgres = copyObject(postgres);
+		sift_cte_tag_join_inputs(postgres, w->join_origins);
+		plain = plan_postgres(SIFT_PLANNER_ARGS(postgres));
+	}
+	else if (scope_inline)
+		plain = plan_scope_keys_inline(SIFT_PLANNER_ARGS(copyObject(parse)), w);
+	else
+		plain = plan_query(SIFT_PLANNER_ARGS(copyObject(parse)));
+	MemoryContextSwitchTo(caller);
+	return plain;
+}
+
+static PlannedStmt *
 plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryContext caller, MemoryContext cx,
-					 PlannedStmt **baseline, MemoryContext *best_cx, Query *postgres)
+					 PlannedStmt **plain_out, bool need_baseline, MemoryContext *plain_cx,
+					 MemoryContext *best_cx, Query *postgres)
 {
 	List	   *fences;
 	Query	   *alt = prepare_fences(alt_orig, w, &fences);
-	PlannedStmt *plain = baseline == NULL ? NULL : *baseline;
+	PlannedStmt *plain = *plain_out;
 	PlannedStmt *rewritten;
 	CteRewrites rewrites = sift_cte_rewrite(alt, w->found, w->scope_keys, w->union_collapsed);
 	const bool changed = (rewrites.rows || rewrites.priced) && !equal(alt, parse);
@@ -446,8 +492,8 @@ plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryCon
 		MemoryContextSwitchTo(caller);
 		if (runs_agg_scan(rewritten))
 		{
-			if (baseline != NULL && plain == NULL)
-				*baseline = plan_scope_keys_inline(SIFT_PLANNER_ARGS(parse), w);
+			if (need_baseline && plain == NULL)
+				*plain_out = plan_plain_in(SIFT_PLANNER_ARGS(parse), caller, plain_cx, w, NULL, true);
 			*best_cx = cx;
 			return rewritten;
 		}
@@ -456,21 +502,18 @@ plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryCon
 		MemoryContextDelete(cx);
 		*best_cx = NULL;
 		if (plain == NULL)
-			plain = plan_query(SIFT_PLANNER_ARGS(parse));
-		if (baseline != NULL)
-			*baseline = plain;
+		{
+			plain = plan_plain_in(SIFT_PLANNER_ARGS(parse), caller, plain_cx, w, NULL, false);
+			*plain_out = plain;
+		}
 		return plain;
 	}
 	MemoryContextSwitchTo(caller);
-	if (postgres != NULL)
-	{
-		postgres = copyObject(postgres);
-		sift_cte_tag_join_inputs(postgres, w->join_origins);
-	}
 	if (plain == NULL)
-		plain = postgres == NULL ? plan_scope_keys_inline(SIFT_PLANNER_ARGS(parse), w) : plan_postgres(SIFT_PLANNER_ARGS(postgres));
-	if (baseline != NULL)
-		*baseline = plain;
+	{
+		plain = plan_plain_in(SIFT_PLANNER_ARGS(parse), caller, plain_cx, w, postgres, postgres == NULL);
+		*plain_out = plain;
+	}
 	if (!rewrites.priced || !changed || !sift_agg_union_scans_safe(plain, w->union_raising_rels, true) ||
 		(rewrites.scoped && !rewrites.keyed && w->found == 0 && sift_agg_scope_planned(plain)))
 	{
@@ -757,13 +800,17 @@ plan_statement(SIFT_PLANNER_PARAMS)
 		dw.union_collapsed = sift_agg_union_cte_collapse(dimensions, &dw.union_raising_rels, &dw.union_exact_bounded);
 		inline_ctes(dimensions, &dw, false, sift_agg_scope);
 	}
-	if (!dw.scope_dimensions && dw.union_collapsed && !dw.plain_dimension &&
+	if (dw.union_collapsed && !dw.plain_dimension &&
 		dw.scope_keys == 0 && dw.union_raising_rels == NIL &&
 		!dw.full_join_order_needed && !sift_agg_force)
 	{
-		MemoryContextSwitchTo(caller);
+		MemoryContext pcx = sift_mem_allocset_create(caller, "sift plain plan");
+
+		MemoryContextSwitchTo(pcx);
 		plain = plan_postgres(SIFT_PLANNER_ARGS(copyObject(parse)));
+		MemoryContextSwitchTo(caller);
 		best = plan_dimension_alternative(SIFT_PLANNER_ARGS(dimensions), &dw, dcx, plain, plain);
+		MemoryContextDelete(pcx);
 		if (best != plain)
 		{
 			hash_destroy(memo.rels);
@@ -779,24 +826,6 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	{
 		w = dw;
 		alt = dimensions;
-	}
-	else if (dw.union_collapsed && !dw.plain_dimension &&
-			 dw.scope_keys == 0 && dw.union_raising_rels == NIL &&
-			 !dw.full_join_order_needed && !sift_agg_force)
-	{
-		MemoryContextSwitchTo(caller);
-		plain = plan_postgres(SIFT_PLANNER_ARGS(copyObject(parse)));
-		best = plan_dimension_alternative(SIFT_PLANNER_ARGS(dimensions), &dw, dcx, plain, plain);
-		if (best != plain)
-		{
-			hash_destroy(memo.rels);
-			if (dw.join_origins != NULL)
-				sift_cte_restore_join_origins(best, dw.join_origins);
-			return best;
-		}
-		plain = NULL;
-		dimensions = NULL;
-		dcx = NULL;
 	}
 	if (alt != NULL)
 	{
@@ -825,6 +854,7 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	const bool	try_lateral = has_cte && parse->commandType == CMD_SELECT && !sift_agg_force &&
 		w.lateral_share_eligible;
 	MemoryContext best_cx = NULL,
+				plain_cx = NULL,
 				lcx = NULL;
 	Query	   *lat = NULL;
 
@@ -837,7 +867,7 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	}
 	MemoryContextSwitchTo(cx);
 	best = plan_cte_alternative(SIFT_PLANNER_ARGS(parse), alt, &w, caller, cx,
-								dimensions != NULL || plain != NULL ? &plain : NULL, &best_cx, postgres);
+								&plain, dimensions != NULL || plain != NULL, &plain_cx, &best_cx, postgres);
 	if (dimensions != NULL)
 	{
 		PlannedStmt *chosen = plan_dimension_alternative(SIFT_PLANNER_ARGS(dimensions), &dw, dcx, best, plain);
@@ -858,6 +888,8 @@ plan_statement(SIFT_PLANNER_PARAMS)
 		else
 			MemoryContextDelete(lcx);
 	}
+	if (plain_cx != NULL && best != plain)
+		MemoryContextDelete(plain_cx);
 	hash_destroy(memo.rels);
 	if (w.join_origins != NULL)
 		sift_cte_restore_join_origins(best, w.join_origins);

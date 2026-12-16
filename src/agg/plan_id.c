@@ -1,5 +1,7 @@
 #include "postgres.h"
 
+#include "utils/memutils.h"
+
 #include "agg/engine.h"
 #include "agg/first/node.h"
 #include "agg/hybrid/int.h"
@@ -16,6 +18,8 @@
 #include "agg/two/two.h"
 #include "agg/win/window.h"
 #include "core/catalog.h"
+#include "core/memtrack.h"
+#include "core/steps.h"
 #include "core/store/ops.h"
 
 bool
@@ -137,52 +141,126 @@ sift_agg_plan_top_arm_used(const Plan *p, const char *arm)
 	return false;
 }
 
-bool
-sift_agg_plan_uses_derived(const Plan *plan, Oid am)
+static void
+collect_derived_scan(const CustomScan *scan, MemoryContext out_cx, List **oids, List **ams)
 {
-	const CustomScan *scan;
+	const SiftCatalog *cat = sift_catalog();
+	MemoryContext scratch = CurrentMemoryContext;
 
-	if (!OidIsValid(am) || !IsA(plan, CustomScan))
-		return false;
-	scan = (const CustomScan *) plan;
-	if (am == sift_catalog()->proj_am)
-		return sift_agg_proj_sort_uses_derived(scan);
-	if (am == sift_catalog()->scope_am && sift_is_scope_scan(scan))
-		foreach_ptr(List, scope, (List *) linitial(scan->custom_private))
-			if (OidIsValid(sift_agg_scope_spec_unpack(scope)->summary_oid))
-				return true;
+	if (OidIsValid(cat->proj_am) && sift_agg_proj_sort_uses_derived(scan))
+	{
+		MemoryContextSwitchTo(out_cx);
+		*ams = list_append_unique_oid(*ams, cat->proj_am);
+		MemoryContextSwitchTo(scratch);
+	}
+	if (sift_is_scope_scan(scan) && scan->custom_private != NIL)
+	{
+		const List *scopes = (const List *) linitial(scan->custom_private);
+
+		SIFT_LINEAR_WALK(scope_w, list_length(scopes));
+		foreach_ptr(List, scope, scopes)
+		{
+			const Oid	oid = sift_agg_scope_spec_unpack(scope)->summary_oid;
+
+			SIFT_WALK_STEP(scope_w);
+			if (OidIsValid(oid))
+			{
+				MemoryContextSwitchTo(out_cx);
+				*oids = list_append_unique_oid(*oids, oid);
+				if (OidIsValid(cat->scope_am))
+					*ams = list_append_unique_oid(*ams, cat->scope_am);
+				MemoryContextSwitchTo(scratch);
+			}
+		}
+	}
 	if (sift_has_agg_spec(scan))
 	{
 		const SiftAggSpec *spec = sift_agg_spec_unpack(scan->custom_private, NULL);
+		const Oid	scope_oid = spec->route != NULL ? spec->route->summary_oid : InvalidOid;
 
-		if (am == sift_catalog()->preagg_am)
-			return OidIsValid(spec->derived_preagg) || OidIsValid(spec->derived_list_preagg);
-		if (am == sift_catalog()->scope_am)
-			return spec->route != NULL && OidIsValid(spec->route->summary_oid);
+		if (OidIsValid(spec->derived_preagg) || OidIsValid(spec->derived_list_preagg) || OidIsValid(scope_oid))
+		{
+			MemoryContextSwitchTo(out_cx);
+			if (OidIsValid(spec->derived_preagg))
+				*oids = list_append_unique_oid(*oids, spec->derived_preagg);
+			if (OidIsValid(spec->derived_list_preagg))
+				*oids = list_append_unique_oid(*oids, spec->derived_list_preagg);
+			if ((OidIsValid(spec->derived_preagg) || OidIsValid(spec->derived_list_preagg)) &&
+				OidIsValid(cat->preagg_am))
+				*ams = list_append_unique_oid(*ams, cat->preagg_am);
+			if (OidIsValid(scope_oid))
+			{
+				*oids = list_append_unique_oid(*oids, scope_oid);
+				if (OidIsValid(cat->scope_am))
+					*ams = list_append_unique_oid(*ams, cat->scope_am);
+			}
+			MemoryContextSwitchTo(scratch);
+		}
 	}
-	return false;
 }
 
-bool
-sift_agg_plan_uses_derived_oid(const Plan *plan, Oid indexoid)
+static void
+collect_derived_node(const Plan *plan, const List *subplans, MemoryContext out_cx, MemoryContext scratch,
+					 List **oids, List **ams)
 {
-	const CustomScan *scan;
+	const List *kids = NIL;
 
-	if (!OidIsValid(indexoid) || !IsA(plan, CustomScan))
-		return false;
-	scan = (const CustomScan *) plan;
-	if (sift_is_scope_scan(scan))
-		foreach_ptr(List, scope, (List *) linitial(scan->custom_private))
-			if (sift_agg_scope_spec_unpack(scope)->summary_oid == indexoid)
-				return true;
-	if (sift_has_agg_spec(scan))
+	if (plan == NULL)
+		return;
+	if (IsA(plan, CustomScan))
 	{
-		const SiftAggSpec *spec = sift_agg_spec_unpack(scan->custom_private, NULL);
+		MemoryContext old = MemoryContextSwitchTo(scratch);
 
-		if (spec->derived_preagg == indexoid || spec->derived_list_preagg == indexoid)
-			return true;
-		if (spec->route != NULL && spec->route->summary_oid == indexoid)
-			return true;
+		collect_derived_scan((const CustomScan *) plan, out_cx, oids, ams);
+		MemoryContextSwitchTo(old);
+		MemoryContextReset(scratch);
+		kids = ((const CustomScan *) plan)->custom_plans;
 	}
-	return false;
+	else if (IsA(plan, SubqueryScan))
+		collect_derived_node(((const SubqueryScan *) plan)->subplan, subplans, out_cx, scratch, oids, ams);
+	else if (IsA(plan, Append))
+		kids = ((const Append *) plan)->appendplans;
+	else if (IsA(plan, MergeAppend))
+		kids = ((const MergeAppend *) plan)->mergeplans;
+	else if (IsA(plan, BitmapAnd))
+		kids = ((const BitmapAnd *) plan)->bitmapplans;
+	else if (IsA(plan, BitmapOr))
+		kids = ((const BitmapOr *) plan)->bitmapplans;
+	SIFT_LINEAR_WALK(kid_w, list_length(kids));
+	foreach_ptr(Plan, k, kids)
+	{
+		SIFT_WALK_STEP(kid_w);
+		collect_derived_node(k, subplans, out_cx, scratch, oids, ams);
+	}
+	SIFT_LINEAR_WALK(init_w, list_length(plan->initPlan));
+	foreach_node(SubPlan, sp, plan->initPlan)
+	{
+		SIFT_WALK_STEP(init_w);
+		collect_derived_node(list_nth(subplans, sp->plan_id - 1), subplans, out_cx, scratch, oids, ams);
+	}
+	collect_derived_node(plan->lefttree, subplans, out_cx, scratch, oids, ams);
+	collect_derived_node(plan->righttree, subplans, out_cx, scratch, oids, ams);
+}
+
+void
+sift_agg_stmt_collect_derived(const PlannedStmt *ps, List **oids, List **ams)
+{
+	MemoryContext out_cx = CurrentMemoryContext;
+	MemoryContext scratch = sift_mem_allocset_create(out_cx, "sift explain derived");
+
+	PG_TRY();
+	{
+		collect_derived_node(ps->planTree, ps->subplans, out_cx, scratch, oids, ams);
+		SIFT_LINEAR_WALK(sub_w, list_length(ps->subplans));
+		foreach_ptr(Plan, sub, ps->subplans)
+		{
+			SIFT_WALK_STEP(sub_w);
+			collect_derived_node(sub, ps->subplans, out_cx, scratch, oids, ams);
+		}
+	}
+	PG_FINALLY();
+	{
+		MemoryContextDelete(scratch);
+	}
+	PG_END_TRY();
 }

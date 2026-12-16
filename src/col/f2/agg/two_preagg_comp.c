@@ -163,12 +163,13 @@ two_preagg_bind_ext_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Sift
 
 		bind->dim = bind->zleaf = -1;
 		if (ctx->sp.lookup_leaf[d] >= 0 &&
-			!bind_attr_key(o, cd, ctx->sp.lookup_leaf[d], INT8OID, true, &bind->dim, &bind->zleaf, score_io))
+			!bind_attr_key(o, cd, ctx->sp.lookup_leaf[d], ctx->u->x->dim[d].ftype[0], true,
+						   &bind->dim, &bind->zleaf, score_io))
 			return false;
 	}
 	if (ext->mapping_entity_dim >= 0 && ctx->sp.entity_raw_leaf >= 0 &&
-		!bind_attr_key(o, cd, ctx->sp.entity_raw_leaf, INT8OID, ctx->sp.entity_star == NULL,
-					   &pb->entity_key.dim, &pb->entity_key.zleaf, score_io))
+		!bind_attr_key(o, cd, ctx->sp.entity_raw_leaf, ctx->u->x->dim[ext->mapping_entity_dim].ftype[0],
+					   ctx->sp.entity_star == NULL, &pb->entity_key.dim, &pb->entity_key.zleaf, score_io))
 		return false;
 	if (ext->filter_ecol >= 0)
 	{
@@ -572,12 +573,16 @@ two_preagg_lookup_distinct_ok(const SiftAggStarRun *star, const SiftTwoExtPlan *
 }
 
 static uint32
-lookup_head(const SiftStarDim *dim, const TwoLookupKey *bind, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp)
+lookup_head(const SiftStarDim *dim, const TwoLookupKey *bind, const SiftF2GranOffer *o,
+			const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp)
 {
 	const int	k = bind->dim;
 	const SiftZone *z = k < 0 ? &bind->zones[o->g] : NULL;
 	const bool valid = k >= 0 ? !((grp->dim_null_mask >> k) & 1) : z->nnull != o->gd->nrows;
-	const int64 key = valid ? (k >= 0 ? grp->keys[k] : z->min) : 0;
+	const int64 key = valid
+		? (k >= 0 ? (cd->dim_kind[k] == SIFT_PDIM_DATE_DAY
+					 ? (int64) sift_agg_preagg_cell_day(cd, grp, k) : grp->keys[k]) : z->min)
+		: 0;
 
 	return sift_star_probe_i64(dim, key, valid);
 }
@@ -592,19 +597,23 @@ two_preagg_entity_gran_ok(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 bool
 two_preagg_entity_present(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp)
 {
+	const SiftPreaggCubeDesc *cd = ctx->pb.entity_key.dim >= 0 ? &ctx->pb.pp->cube[ctx->pb.cube] : NULL;
+
 	return ctx->sp.entity_star == NULL || ctx->sp.entity_raw_leaf < 0 ||
-		lookup_head(ctx->sp.entity_star, &ctx->pb.entity_key, o, grp) != 0;
+		lookup_head(ctx->sp.entity_star, &ctx->pb.entity_key, o, cd, grp) != 0;
 }
 
 bool
 two_preagg_lookup_rows(const TwoPreaggCtx *ctx, const TwoPartBind *pb, const SiftF2GranOffer *o,
 						const SiftPreaggGroupHdr *grp, uint32 *first)
 {
+	const SiftPreaggCubeDesc *cd = pb->pp != NULL && pb->cube >= 0 ? &pb->pp->cube[pb->cube] : NULL;
+
 	for (uint32 m = ctx->ext != NULL ? ctx->ext->lookup_dims : 0; m != 0; m &= m - 1)
 	{
 		const int	d = pg_rightmost_one_pos32(m);
 
-		first[d] = ctx->sp.lookup_leaf[d] < 0 ? 1 : lookup_head(ctx->u->pipe->dim[d], &pb->lookup[d], o, grp);
+		first[d] = ctx->sp.lookup_leaf[d] < 0 ? 1 : lookup_head(ctx->u->pipe->dim[d], &pb->lookup[d], o, cd, grp);
 		if (first[d] == 0)
 			return false;
 	}

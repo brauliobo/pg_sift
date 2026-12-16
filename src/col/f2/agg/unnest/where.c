@@ -288,18 +288,22 @@ or_cand_append(OrAttr *c, const Datum *vals, int nvals, int limit)
 
 /* Collect bounded equality/IN restrictions proven by one OR arm; marks empty if a conjunct is provably false. */
 static void
-or_arm_collect(Relation host, const SiftF2Store *store, EState *estate, const Node *arm, bool bq_vars, int limit, OrAttr *att, bool *empty_out, bool *safe_out)
+or_arm_collect(Relation host, const SiftF2Store *store, EState *estate, const Node *arm, bool bq_vars, int limit,
+			   OrAttr *att, bool *empty_out, bool *safe_out, bool *exact_out)
 {
 	List	   *terms = NIL;
 	bool		empty = false;
 	bool		safe = true;
+	bool		exact;
 
 	if (!flatten_bool_args(arm, AND_EXPR, &terms, limit))
 	{
 		*empty_out = false;
 		*safe_out = false;
+		*exact_out = false;
 		return;
 	}
+	exact = list_length(terms) == 1;
 	SIFT_LINEAR_WALK(term_w, list_length(terms));
 	foreach_ptr(Node, t, terms)
 	{
@@ -311,6 +315,7 @@ or_arm_collect(Relation host, const SiftF2Store *store, EState *estate, const No
 		if (tn == NULL)
 		{
 			safe = false;
+			exact = false;
 			continue;
 		}
 		if (IsA(tn, Const))
@@ -319,11 +324,14 @@ or_arm_collect(Relation host, const SiftF2Store *store, EState *estate, const No
 
 			if (c->consttype == BOOLOID && (c->constisnull || !DatumGetBool(c->constvalue)))
 				empty = true;
+			else
+				exact = false;
 			continue;
 		}
 		if (!where_key(host, store, estate, tn, bq_vars, &k))
 		{
 			safe = false;
+			exact = false;
 			continue;
 		}
 		slot = &att[k.sk_attno - 1];
@@ -339,6 +347,7 @@ or_arm_collect(Relation host, const SiftF2Store *store, EState *estate, const No
 		{
 			if (slot->active && slot->allow_null)
 				empty = true;
+			exact = false;
 			continue;
 		}
 		if (k.sk_flags & SK_ISNULL)
@@ -350,6 +359,7 @@ or_arm_collect(Relation host, const SiftF2Store *store, EState *estate, const No
 		{
 			if (slot->active && slot->allow_null)
 				empty = true;
+			exact = false;
 			continue;
 		}
 		if (k.sk_flags & SK_SEARCHARRAY)
@@ -392,11 +402,13 @@ or_arm_collect(Relation host, const SiftF2Store *store, EState *estate, const No
 	}
 	*empty_out = empty;
 	*safe_out = safe;
+	*exact_out = exact;
 }
 
 /* Bounded necessary per-key equality/IN/IS NULL restrictions implied by every satisfiable arm of an OR expression. */
 static int
-where_or_keys(Relation host, const SiftF2Store *store, EState *estate, const BoolExpr *or_expr, bool bq_vars, ScanKeyData *out, bool *allow_null_out, bool *empty_out)
+where_or_keys(Relation host, const SiftF2Store *store, EState *estate, const BoolExpr *or_expr, bool bq_vars,
+			  ScanKeyData *out, bool *allow_null_out, bool *empty_out, bool *exact_out)
 {
 	const int	natts = store != NULL ? RelationGetNumberOfAttributes(host) : IndexRelationGetNumberOfKeyAttributes(host);
 	const int	limit = sift_limit(point_values, SIFT_POINT_MAX_VALUES);
@@ -404,9 +416,12 @@ where_or_keys(Relation host, const SiftF2Store *store, EState *estate, const Boo
 	OrAttr		cands[INDEX_MAX_KEYS];
 	bool		have_arm = false;
 	bool		all_empty_safe = true;
+	bool		all_exact = true;
 	int			nout = 0;
 
 	*empty_out = false;
+	if (exact_out != NULL)
+		*exact_out = false;
 	if (natts <= 0 || natts > INDEX_MAX_KEYS || or_expr->args == NIL || contain_volatile_functions((Node *) or_expr))
 		return 0;
 	if (!flatten_bool_args((const Node *) or_expr, OR_EXPR, &arms, limit))
@@ -418,16 +433,19 @@ where_or_keys(Relation host, const SiftF2Store *store, EState *estate, const Boo
 		OrAttr		arm_att[INDEX_MAX_KEYS];
 		bool		arm_empty = false;
 		bool		arm_safe = true;
+		bool		arm_exact = false;
 
 		SIFT_WALK_STEP(arm_w);
 		memset(arm_att, 0, sizeof(arm_att));
-		or_arm_collect(host, store, estate, arm, bq_vars, limit, arm_att, &arm_empty, &arm_safe);
+		or_arm_collect(host, store, estate, arm, bq_vars, limit, arm_att, &arm_empty, &arm_safe, &arm_exact);
 		if (arm_empty)
 		{
 			all_empty_safe &= arm_safe;
+			all_exact &= arm_safe;
 			continue;
 		}
 		all_empty_safe = false;
+		all_exact &= arm_exact;
 		if (!have_arm)
 		{
 			SIFT_FIXED_WALK(att_w, INDEX_MAX_KEYS);
@@ -528,6 +546,8 @@ where_or_keys(Relation host, const SiftF2Store *store, EState *estate, const Boo
 				.sk_subtype = arrtype,.sk_collation = cands[i].collid,.sk_argument = PointerGetDatum(arr),.sk_flags = SK_SEARCHARRAY};
 		}
 	}
+	if (exact_out != NULL)
+		*exact_out = all_exact && nout == 1;
 	return nout;
 }
 
@@ -559,7 +579,7 @@ sift_f2_agg_or_zone_test(Relation host, const SiftF2Store *store, const SiftColS
 {
 	ScanKeyData keys[INDEX_MAX_KEYS];
 	bool		or_empty = false;
-	const int	n = where_or_keys(host, store, estate, or_expr, true, keys, NULL, &or_empty);
+	const int	n = where_or_keys(host, store, estate, or_expr, true, keys, NULL, &or_empty, NULL);
 	ColKeys		ck = {
 		.defs = schema->cols,
 		.ndefs = schema->ncols,
@@ -618,23 +638,24 @@ parse_quals_ctx(Relation host, UnRun *u, EState *estate, const UnLeaves *r, cons
 				n++;
 			else if (where_jtext_key(r, estate, q, &jpreds[nj]))
 				nj++;
-			else
+			else if (IsA(q, BoolExpr) && ((const BoolExpr *) q)->boolop == OR_EXPR)
 			{
-				all_exact = false;
-				if (IsA(q, BoolExpr) && ((const BoolExpr *) q)->boolop == OR_EXPR)
-				{
-					bool		or_empty = false;
-					const int	nor = where_or_keys(host, NULL, estate, (const BoolExpr *) q, false, &keys[n], NULL, &or_empty);
+				bool		or_empty = false;
+				bool		or_exact = false;
+				const int	nor = where_or_keys(host, NULL, estate, (const BoolExpr *) q, false, &keys[n], NULL, &or_empty, &or_exact);
 
-					if (or_empty)
-					{
-						*npred_out = 0;
-						*preds_out = NULL;
-						return SIFT_UNNEST_QUALS_EMPTY;
-					}
-					n += nor;
+				if (or_empty)
+				{
+					*npred_out = 0;
+					*preds_out = NULL;
+					return SIFT_UNNEST_QUALS_EMPTY;
 				}
+				if (!or_exact)
+					all_exact = false;
+				n += nor;
 			}
+			else
+				all_exact = false;
 		}
 	}
 	{
@@ -658,9 +679,10 @@ parse_quals_ctx(Relation host, UnRun *u, EState *estate, const UnLeaves *r, cons
 			else if (IsA(q, BoolExpr) && ((const BoolExpr *) q)->boolop == OR_EXPR)
 			{
 				bool		or_empty = false;
+				bool		or_exact = false;
 				ScanKeyData or_keys[INDEX_MAX_KEYS];
 				bool		or_null[INDEX_MAX_KEYS];
-				const int	nor = where_or_keys(host, NULL, estate, (const BoolExpr *) q, true, or_keys, or_null, &or_empty);
+				const int	nor = where_or_keys(host, NULL, estate, (const BoolExpr *) q, true, or_keys, or_null, &or_empty, &or_exact);
 
 				if (or_empty)
 				{
@@ -676,7 +698,8 @@ parse_quals_ctx(Relation host, UnRun *u, EState *estate, const UnLeaves *r, cons
 						sift_f2_unnest_pre_vet_add(u, r, &or_keys[k], or_null[k], &pv_group);
 					if (!or_null[k] && n < cap)
 					{
-						all_exact = false;
+						if (!or_exact)
+							all_exact = false;
 						keys[n++] = or_keys[k];
 					}
 				}

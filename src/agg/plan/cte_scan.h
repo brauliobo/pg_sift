@@ -62,6 +62,7 @@ typedef struct CteWalk
 {
 	Query	   *top;
 	ScanMemo   *memo;
+	MemoryContext proof_cx;
 	HTAB	   *folded_cache;
 	List	   *safe_queries;
 	List	   *hoist_reads;
