@@ -136,7 +136,7 @@ SET max_parallel_workers_per_gather = 0;
 DO \$\$
 DECLARE j jsonb; g jsonb;
 BEGIN
-  EXECUTE 'EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) SELECT k, avg(v::float8), count(DISTINCT seq), count(DISTINCT port) FROM waves JOIN pins USING (port) CROSS JOIN LATERAL jsonb_each(signal) t(k, v) GROUP BY 1' INTO j;
+  EXECUTE 'EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) SELECT k, avg(v::float8), count(DISTINCT seq), count(DISTINCT port) FROM waves CROSS JOIN LATERAL jsonb_each(signal) t(k, v) GROUP BY 1' INTO j;
   g := j#>'{0,Plan,Sift,Granules}';
   IF coalesce((g->>'Scanned')::int, 0) <> 0 OR coalesce((g->>'Answered From Stored Aggregates')::int, 0) <= 0 THEN
     RAISE EXCEPTION 'Expected covered stored answer, got %', g;

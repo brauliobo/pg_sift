@@ -72,6 +72,12 @@ typedef struct MapDimCtx
 	int64		ldim_min;
 	int64		ldim_max;
 	uint32		ldim_nkeys;		/* count of non-null keys in ldim */
+	bool		has_mem_filter;	/* true when ldim or folded/IN integer membership prices cubes */
+	int			mem_leaf;		/* raw leaf of integer membership key, -1: none */
+	bool		mem_has_bounds;
+	int64		mem_min;
+	int64		mem_max;
+	uint32		mem_nkeys;		/* count of distinct/non-null keys in membership filter */
 	uint32		ldim_row;		/* current 1-based matched dim row */
 	uint32		ldim_pay_used;	/* bitmask of ldim payload cols gathered */
 	SiftVec		lvec[SIFT_STAR_MAX_PAY];
@@ -157,6 +163,7 @@ typedef struct MapStoredPartCache
 	uint64		rej_part_nbytes;
 	uint64		rej_wlen;
 	double		rej_work;
+	double		rej_time_frac;
 	uint16		rej_bound_mask;
 	bool		rej_all_blocks;
 	bool		rej_has_dist;
@@ -224,9 +231,9 @@ struct SiftAggMapPreagg
 	uint64		part_gen;
 	bool		part_bound;
 	bool		part_exc_loaded;
-	const SiftZone *ldim_zones;
-	int			ldim_zones_leaf;
-	bool		ldim_zones_loaded;
+	const SiftZone *zone_cache[2];
+	int			zone_cache_leaf[2];
+	bool		zone_cache_loaded[2];
 	bool		bound;
 	bool		emb_checked;
 	bool		emb_unusable;

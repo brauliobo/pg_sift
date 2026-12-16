@@ -3112,14 +3112,14 @@ col/f2/agg/map_preagg_contract.c	loop*3	plan_cube_matches_map
 col/f2/agg/map_preagg_dim.c	allocate loop*10	init_jexpr
 col/f2/agg/map_preagg_dim.c	allocate*2	sift_agg_map_dim_part_init
 col/f2/agg/map_preagg_dim.c	allocate*2 loop	init_dim_vecs
-col/f2/agg/map_preagg_dim.c	allocate*2 loop*6	sift_agg_map_dim_init
+col/f2/agg/map_preagg_dim.c	allocate*2 loop*8	sift_agg_map_dim_init
 col/f2/agg/map_preagg_dim.c	loop	add_attr_slot_ex add_req_leaf_ex dim_ok gather_pay ldim_lookup rdim_intervals_finite sift_agg_map_dim_bind_cube sift_agg_map_dim_cell sift_agg_map_dim_gran_ok sift_agg_map_notnull_col
 col/f2/agg/map_preagg_dim.c	loop*2	sift_agg_map_dim_verify_shift
-col/f2/agg/map_preagg_emit.c	allocate	sift_agg_map_bind_part
-col/f2/agg/map_preagg_emit.c	loop	apply_time_spans cube_dims_superset sift_agg_map_dim_build_keys sift_agg_map_sort_stored
-col/f2/agg/map_preagg_emit.c	loop*2	map_time_frac sift_agg_map_dim_eval_jexpr
-col/f2/agg/map_preagg_emit.c	loop*3	sift_agg_map_budget_dominated sift_agg_map_dim_batch_reset sift_agg_map_dim_emit_prep sift_agg_map_preopen_budget_rejects
-col/f2/agg/map_preagg_emit.c	loop*4	sift_agg_map_stored_plan_preds_ok
+col/f2/agg/map_preagg_emit.c	allocate loop	sift_agg_map_bind_part
+col/f2/agg/map_preagg_emit.c	loop	apply_time_spans cube_dims_superset offer_int_zone_at sift_agg_map_dim_build_keys sift_agg_map_sort_stored
+col/f2/agg/map_preagg_emit.c	loop*2	sift_agg_map_dim_eval_jexpr
+col/f2/agg/map_preagg_emit.c	loop*3	sift_agg_map_budget_dominated sift_agg_map_dim_batch_reset sift_agg_map_dim_emit_prep
+col/f2/agg/map_preagg_emit.c	loop*4	map_time_frac sift_agg_map_preopen_budget_rejects sift_agg_map_stored_plan_preds_ok
 col/f2/agg/map_preagg_emit.c	loop*8	sift_agg_map_build_read_spec
 col/f2/agg/map_preagg_kmap.c	allocate loop*4	inj_check_cell
 col/f2/agg/map_preagg_kmap.c	allocate*2 loop*4	chain_distinct_ok

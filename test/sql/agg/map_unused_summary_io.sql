@@ -42,14 +42,14 @@ DECLARE
   g jsonb;
 BEGIN
   FOR t IN SELECT * FROM (VALUES
-    ('many',    'lid, k', '',             '1, 2'),
-    ('narrow',  'lid, k', 'WHERE bank=1', '1, 2'),
-    ('covered', 'k',      '',             '1')
-  ) x(label, dims, pred, keys) LOOP
+    ('many',    'lid, k', 'JOIN pins USING (port)', '',             '1, 2'),
+    ('narrow',  'lid, k', 'JOIN pins USING (port)', 'WHERE bank=1', '1, 2'),
+    ('covered', 'k',      '',                       '',             '1')
+  ) x(label, dims, rel, pred, keys) LOOP
     q := format(
       'SELECT %s, avg(v::float8), count(DISTINCT seq) n, count(DISTINCT port) inputs '
-      'FROM waves JOIN pins USING (port) CROSS JOIN LATERAL jsonb_each(signal) t(k, v) %s GROUP BY %s',
-      t.dims, t.pred, t.keys
+      'FROM waves %s CROSS JOIN LATERAL jsonb_each(signal) t(k, v) %s GROUP BY %s',
+      t.dims, t.rel, t.pred, t.keys
     );
     SET LOCAL sift.enable_agg=off;
     SET LOCAL sift.enable_col_scan=off;

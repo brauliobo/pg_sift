@@ -69,7 +69,7 @@ sift_agg_map_cell_notnull(const MapBind *pb, const SiftPreaggCubeDesc *cd, const
 }
 
 static bool
-dim_ok(const UnRun *u, int d, int *ldim_out, int *kdim_out)
+dim_ok(const UnRun *u, int d, int *ldim_out, int *kdim_out, int *mdim_out)
 {
 	const SiftAggPipe *p = u->pipe;
 	const SiftStarDim *dim = p->dim[d];
@@ -98,7 +98,11 @@ dim_ok(const UnRun *u, int d, int *ldim_out, int *kdim_out)
 		return false;
 	for (int k = 0; k < u->ps.npred; k++)
 		if (u->ps.pred[k].col == u->cols[slot].leaf && u->ps.pred[k].op == SIFT_COLOP_IN && sift_f2_unnest_in_dim_keys(&u->ps.pred[k], dim))
+		{
+			if (*mdim_out < 0)
+				*mdim_out = d;
 			return true;
+		}
 	return false;
 }
 
@@ -388,9 +392,11 @@ sift_agg_map_dim_init(SiftAggMapPreagg *m)
 	UnRun	   *u = m->u;
 	const SiftAggSpec *spec = m->spec;
 	MapDimCtx  *dc = &m->dim_ctx;
+	int			mdim = -1;
 
 	dc->ldim = -1;
 	dc->ldim_req = -1;
+	dc->mem_leaf = -1;
 	dc->kdim = -1;
 	dc->kdim_elem_key = -1;
 	dc->kdim_attr_key = -1;
@@ -400,7 +406,7 @@ sift_agg_map_dim_init(SiftAggMapPreagg *m)
 	dc->month_date_slot = -1;
 	dc->month_iv_pay = -1;
 	for (int d = 0; d < u->x->ndims; d++)
-		if (!dim_ok(u, d, &dc->ldim, &dc->kdim))
+		if (!dim_ok(u, d, &dc->ldim, &dc->kdim, &mdim))
 			return false;
 	if (dc->kdim >= 0)
 	{
@@ -511,6 +517,63 @@ sift_agg_map_dim_init(SiftAggMapPreagg *m)
 		if (!sift_agg_map_ldim_distinct_ok(m))
 			return false;
 		init_dim_vecs(u, dc->ldim, dc->ldim_pay_used, dc->lvec, dc->lvalid);
+		dc->has_mem_filter = true;
+		dc->mem_leaf = dc->req[dc->ldim_req].raw_leaf;
+		dc->mem_has_bounds = dc->ldim_has_bounds;
+		dc->mem_min = dc->ldim_min;
+		dc->mem_max = dc->ldim_max;
+		dc->mem_nkeys = dc->ldim_nkeys;
+	}
+	else if (mdim >= 0)
+	{
+		const int	fslot = u->pipe->fslot[mdim][0];
+		const SiftStarDim *dim = u->pipe->dim[mdim];
+
+		dc->has_mem_filter = true;
+		dc->mem_leaf = u->cols[fslot].leaf;
+		if (dim != NULL && dim->nrows > 0 && dim->hull_min <= dim->hull_max)
+		{
+			dc->mem_has_bounds = true;
+			dc->mem_min = dim->hull_min;
+			dc->mem_max = dim->hull_max;
+			dc->mem_nkeys = dim->ndistinct > 0 ? dim->ndistinct : dim->nrows;
+		}
+	}
+	else if (u->host != NULL)
+	{
+		const SiftColSchema *schema = u->table ? sift_f2_store_open(u->host)->schema : sift_col_rel(u->host)->schema;
+		double		best_frac = 1.0;
+
+		for (int k = 0; schema != NULL && k < u->ps.npred; k++)
+		{
+			const SiftColPred *p = &u->ps.pred[k];
+
+			if (p->op == SIFT_COLOP_IN && p->nvals >= 2 && p->col >= 0 && p->col < schema->ncols &&
+				schema->cols[p->col].store == SIFT_COLS_INT &&
+				schema->cols[p->col].type >= SIFT_COLT_INT2 && schema->cols[p->col].type <= SIFT_COLT_INT8)
+			{
+				int64		lo = p->vals[0].v.i,
+							hi = lo;
+
+				for (int i = 1; i < p->nvals; i++)
+					lo = Min(lo, p->vals[i].v.i), hi = Max(hi, p->vals[i].v.i);
+				if (hi > lo && (uint64) (hi - lo) >= (uint64) p->nvals)
+				{
+					const double frac = (double) p->nvals / ((double) (hi - lo) + 1.0);
+
+					if (!dc->has_mem_filter || frac < best_frac)
+					{
+						best_frac = frac;
+						dc->has_mem_filter = true;
+						dc->mem_leaf = p->col;
+						dc->mem_has_bounds = true;
+						dc->mem_min = lo;
+						dc->mem_max = hi;
+						dc->mem_nkeys = (uint32) p->nvals;
+					}
+				}
+			}
+		}
 	}
 	if (dc->kdim >= 0)
 	{
