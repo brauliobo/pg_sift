@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Four 256-row value batches (1,024 rows total) must batch in the shared L0 slab rather than
-# emitting four tiny L0 parts, then publish as at most 1 direct-L1 part with exact heap parity
-# and clean sift.check().
+# Six 200-row value batches (1,200 rows total, each under SIFT_L0_MICRO_MIN=256) must batch
+# in the shared L0 slab rather than emitting tiny L0 parts, then publish as at most 1
+# direct-L1 part with exact heap parity and clean sift.check().
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 [[ -n ${SIFT_TESTING:-} ]] || { echo '1..0 # SKIP needs pg_sift_test'; exit 0; }
@@ -21,13 +21,13 @@ CREATE TABLE batch_heap (id int NOT NULL, grp int NOT NULL, body text NOT NULL);
 
 CREATE PROCEDURE load_batches() LANGUAGE plpgsql AS $$
 BEGIN
-  FOR b IN 0..3 LOOP
+  FOR b IN 0..5 LOOP
     INSERT INTO batch_tbl
-      SELECT b * 256 + i, (b * 256 + i) % 17, 'row-' || (b * 256 + i)
-      FROM generate_series(1, 256) i;
+      SELECT b * 200 + i, (b * 200 + i) % 17, 'row-' || (b * 200 + i)
+      FROM generate_series(1, 200) i;
     INSERT INTO batch_heap
-      SELECT b * 256 + i, (b * 256 + i) % 17, 'row-' || (b * 256 + i)
-      FROM generate_series(1, 256) i;
+      SELECT b * 200 + i, (b * 200 + i) % 17, 'row-' || (b * 200 + i)
+      FROM generate_series(1, 200) i;
     COMMIT;
   END LOOP;
 END $$;
@@ -38,8 +38,8 @@ SELECT l0_parts, l1_parts, l0_slabs FROM sift.status('batch_tbl');
 SQL
 ) || bail "batch load failed"
 IFS='|' read -r pre_l0 pre_l1 pre_slabs <<< "$out"
-check "four 256-row batches emit 0 tiny L0 parts before flush ($pre_l0)" test "$pre_l0" -eq 0
-check "four 256-row batches accumulate in the shared slab ($pre_slabs)" test "$pre_slabs" -eq 1
+check "six 200-row batches emit 0 tiny L0 parts before flush ($pre_l0)" test "$pre_l0" -eq 0
+check "six 200-row batches accumulate in the shared slab ($pre_slabs)" test "$pre_slabs" -eq 1
 
 out=$(sql l0_batch "SELECT * FROM sift._test_f2_l0_stats(true)" \
   "VACUUM (FREEZE) batch_tbl" \

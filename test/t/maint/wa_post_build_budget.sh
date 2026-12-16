@@ -118,6 +118,9 @@ node_clone wa standby 2
 node_start standby || bail "standby start failed"
 streaming() { [[ $(sql wa "SELECT EXISTS (SELECT FROM pg_stat_replication WHERE state = 'streaming')") == t ]]; }
 check "a physical standby is streaming" wait_for streaming 10
+sql wa "ALTER SYSTEM SET synchronous_standby_names = '*'" "SELECT pg_reload_conf()" >/dev/null || bail "sync standby enable failed"
+sync_streaming() { [[ $(sql wa "SELECT EXISTS (SELECT FROM pg_stat_replication WHERE state = 'streaming' AND sync_state = 'sync')") == t ]]; }
+wait_for sync_streaming 10 || bail "sync standby did not become sync"
 deferred_write() {
 	local index=$1 kind=$2 seed=$3
 
@@ -153,6 +156,7 @@ standby_clean() {
 		AND NOT EXISTS (SELECT FROM sift.check('wide_slab_idx', true)) FROM sift._test_f2_meta('wide_slab_idx')") == t ]]
 }
 check "standby replay and integrity after the deferred slab flush" standby_clean
+sql wa "ALTER SYSTEM RESET synchronous_standby_names" "SELECT pg_reload_conf()" >/dev/null || bail "sync standby reset failed"
 node_stop standby
 disconnected() { ! streaming; }
 check "the standby disconnects" wait_for disconnected 10

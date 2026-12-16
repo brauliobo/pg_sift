@@ -912,8 +912,9 @@ evict_all_kinds(void)
 {
 	Size		before = sift_cache_total_bytes();
 
-	for (int i = 0; i < nkinds; i++)
-		sift_cache_kind_evict_all(kinds[i]);
+	/* Two passes so caches that drop refs to another cache (e.g. granules -> part pins) let the second pass tear down now-empty containers. */
+	for (int i = 0; i < nkinds * 2; i++)
+		sift_cache_kind_evict_all(kinds[i % nkinds]);
 	note_reclaimed(before, sift_cache_total_bytes());
 }
 

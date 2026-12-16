@@ -1,5 +1,5 @@
 /*
- * col/l0_slab.h - the OLTP micro-slab of a partition (format major 2): the rows of a transaction that are too few to be a direct L1 part (fewer than SIFT_L0_TO_L1_DIRECT_ROWS in the partition)
+ * col/l0_slab.h - the OLTP micro-slab of a partition (format major 2): the rows of a transaction that are too few to be a part (fewer than SIFT_L0_MICRO_MIN in the partition)
  * are appended as one or more batches (each at most SIFT_L0_MICRO_MIN rows) to a chain of SIFT_PT_L0_SLAB pages that hangs from the partition's entry, under the partition's lock. A batch of SIFT_L0_COMPACT_ROWS rows or more is a 96-byte record
  * header and a granule record (col/granule.h) of its rows, so a reader decodes it with the kernels of a part. A smaller one is SIFT_L0_BATCH_ROW_COMPACT: a 16-byte header and its rows one
  * after the other (the address as the difference to the last, an integer as a varint, two bits for the state of each column), which a granule record's table of chunks would outweigh. A slab that reaches SIFT_L0_SLAB_MAX_PAGES pages or

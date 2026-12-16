@@ -604,17 +604,62 @@ href_row_time_slot(const SiftColRel *r, const SiftF2Rel *f, const Datum *values,
 	}
 }
 
-static void
-fill_href_row_bounds(const SiftColRel *r, const SiftF2Rel *f, SiftCell *cells, const ItemPointerData *heap_tid,
-					 const Datum *values, const bool *isnull, uint8 *key, SiftL0Bounds *row_b)
+void
+sift_f2_href_row_bounds(Relation index, const Datum *values, const bool *isnull, const uint8 *key, SiftL0Bounds *row_b)
 {
+	const SiftF2Rel *f = sift_f2_rel(index);
+
 	*row_b = (SiftL0Bounds) {{0}};
-	sift_f2_key_of(r, f, cells, heap_tid, values, isnull, key);
 	row_b->flags = SIFT_L0B_NONEMPTY;
 	if (f->spec.nsort > 0)
 		sift_l0_bounds_set_keys(row_b, sift_f2_spec_key_sig(&f->spec), key, key);
-	href_row_time_slot(r, f, values, isnull, row_b, 0, SIFT_L0B_HAS_TIME0);
-	href_row_time_slot(r, f, values, isnull, row_b, 1, SIFT_L0B_HAS_TIME1);
+	href_row_time_slot(sift_col_rel(index), f, values, isnull, row_b, 0, SIFT_L0B_HAS_TIME0);
+	href_row_time_slot(sift_col_rel(index), f, values, isnull, row_b, 1, SIFT_L0B_HAS_TIME1);
+}
+
+static inline void
+href_tuple_time_slot(Relation index, Relation heap, HeapTuple tup, Datum *values, bool *isnull, int s, bool *ok)
+{
+	const SiftF2Rel *f = sift_f2_rel(index);
+	const SiftColSchema *sch = sift_col_rel(index)->schema;
+	int			c = f->spec.time_cols[s] - 1;
+
+	if (!*ok || c < 0 || c >= sch->ncols || sch->cols[c].attno <= 0 || sift_col_rel(index)->json[sch->cols[c].attno])
+		return;
+	{
+		AttrNumber	ia = sch->cols[c].attno;
+		AttrNumber	ha = index->rd_index->indkey.values[ia - 1];
+
+		if (ha == InvalidAttrNumber)
+		{
+			*ok = false;
+			return;
+		}
+		values[ia - 1] = heap_getattr(tup, ha, RelationGetDescr(heap), &isnull[ia - 1]);
+	}
+}
+
+void
+sift_f2_href_tuple_bounds(Relation index, Relation heap, HeapTuple tup, const uint8 *key, SiftL0Bounds *row_b)
+{
+	Datum		values[INDEX_MAX_KEYS];
+	bool		isnull[INDEX_MAX_KEYS];
+	bool		ok = true;
+
+	href_tuple_time_slot(index, heap, tup, values, isnull, 0, &ok);
+	href_tuple_time_slot(index, heap, tup, values, isnull, 1, &ok);
+	if (!ok)
+		*row_b = (SiftL0Bounds) {{0}};
+	else
+		sift_f2_href_row_bounds(index, values, isnull, key, row_b);
+}
+
+static void
+fill_href_row_bounds(Relation index, const SiftF2Rel *f, SiftCell *cells, const ItemPointerData *heap_tid,
+					 const Datum *values, const bool *isnull, uint8 *key, SiftL0Bounds *row_b)
+{
+	sift_f2_key_of(sift_col_rel(index), f, cells, heap_tid, values, isnull, key);
+	sift_f2_href_row_bounds(index, values, isnull, key, row_b);
 }
 
 void
@@ -651,7 +696,7 @@ sift_f2_stage_row(Relation index, const Datum *values, const bool *isnull, ItemP
 		SiftL0Bounds row_b;
 		MemoryContext old = MemoryContextSwitchTo(rowcxt);
 
-		fill_href_row_bounds(sift_col_rel(index), f, stage_cells, heap_tid, values, isnull, key, &row_b);
+		fill_href_row_bounds(index, f, stage_cells, heap_tid, values, isnull, key, &row_b);
 		MemoryContextSwitchTo(old);
 		by.row_bounds = &row_b;
 		sift_stage_add(index, st, key, sift_f2_tid(heap_tid), by, NULL, NULL);

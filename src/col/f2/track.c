@@ -229,7 +229,7 @@ direct_key(TrackTarget *t, Relation index, Relation heap, HeapTuple old, const I
 }
 
 static bool
-read_key(TrackTarget *t, Relation index, HeapTuple old, const ItemPointerData *tid, uint8 *key)
+read_key(TrackTarget *t, Relation index, HeapTuple old, const ItemPointerData *tid, uint8 *key, SiftL0Bounds *row_b)
 {
 	const SiftF2Rel *f = sift_f2_rel(index);
 	ExprContext *econtext = GetPerTupleExprContext(t->estate);
@@ -243,6 +243,8 @@ read_key(TrackTarget *t, Relation index, HeapTuple old, const ItemPointerData *t
 	{
 		FormIndexDatum(t->info, t->slot, t->estate, values, isnull);
 		sift_f2_key_of(sift_col_rel(index), f, t->cells, tid, values, isnull, key);
+		if (row_b != NULL)
+			sift_f2_href_row_bounds(index, values, isnull, key, row_b);
 	}
 	ExecClearTuple(t->slot);
 	ResetExprContext(econtext);
@@ -364,11 +366,16 @@ staged_as_delta(TrackTarget *t, MemoryContext diff_cx, Relation index, TriggerDa
 	if (queued && !staged)
 	{
 		uint8		key[SIFT_BOUND_BYTES];
+		SiftL0Bounds row_b = {{0}};
 
 		if (t->direct)
+		{
 			direct_key(t, index, td->tg_relation, td->tg_newtuple, next, key);
+			sift_f2_href_tuple_bounds(index, td->tg_relation, td->tg_newtuple, key, &row_b);
+		}
 		else
-			SIFT_INVARIANT(read_key(t, index, td->tg_newtuple, next, key), "a queued replacement satisfies its index predicate");
+			SIFT_INVARIANT(read_key(t, index, td->tg_newtuple, next, key, &row_b), "a queued replacement satisfies its index predicate");
+		by.row_bounds = row_b.flags != 0 ? &row_b : NULL;
 		sift_stage_add(index, t->stage, key, sift_f2_tid(next), by, NULL, NULL);
 	}
 
@@ -404,7 +411,7 @@ stage_tombstone(TrackTarget *t, MemoryContext diff_cx, Relation index, TriggerDa
 	if (t->direct)
 		direct_key(t, index, td->tg_relation, td->tg_trigtuple, tid, key);
 	else
-		held = read_key(t, index, td->tg_trigtuple, tid, key);
+		held = read_key(t, index, td->tg_trigtuple, tid, key, NULL);
 	if ((TRIGGER_FIRED_BY_UPDATE(td->tg_event) && staged_as_delta(t, diff_cx, index, td, tid, held)) || !held)
 		return;
 	sift_cdi_flush_remapped_delete(index, t->stage, sift_f2_tid(tid));
