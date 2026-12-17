@@ -95,6 +95,10 @@ AUTOSTUB += col/f2/preagg/wire_compat
 XFLAGS_col/f2/preagg/wire_compat = $(XFLAGS_BASE)
 LIB_col/f2/preagg/wire_compat = col/f2/preagg/v2.c col/f2/preagg/v2_read.c $(PREAGG_SOA) col/f2/preagg/decl.c col/f2/preagg/distinct.c col/f2/preagg/engine.c $(PREAGG_SKETCH) col/f2/check_aux.c col/granule/part/vers_codec.c col/compress.c
 
+TESTS += col/f2/preagg/derived_list_veto
+AUTOSTUB += col/f2/preagg/derived_list_veto
+XFLAGS_col/f2/preagg/derived_list_veto = $(XFLAGS_BASE)
+
 TESTS += col/f2/build_regress
 AUTOSTUB += col/f2/build_regress
 XFLAGS_col/f2/build_regress = $(XFLAGS_BASE)

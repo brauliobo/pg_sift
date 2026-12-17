@@ -333,6 +333,14 @@ cand_htab_create(MemoryContext cx)
 	return hash_create("sift planning preagg candidates", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 }
 
+static bool
+preagg_index_has_list_lookup(Relation index)
+{
+	const SiftPreaggIndexOptions *options = (const SiftPreaggIndexOptions *) index->rd_options;
+
+	return options != NULL && GET_STRING_RELOPTION(options, list_lookup) != NULL;
+}
+
 static const PreaggPlanCand *
 preagg_plan_cand_get(PlannerInfo *root, Relation heap, Relation base, const IndexOptInfo *ix)
 {
@@ -388,13 +396,12 @@ preagg_plan_cand_get(PlannerInfo *root, Relation heap, Relation base, const Inde
 	if (entry->resolved_base_oid == key.base_oid)
 	{
 		Relation	index = index_open(ix->indexoid, AccessShareLock);
-		const SiftPreaggIndexOptions *options = (const SiftPreaggIndexOptions *) index->rd_options;
 		MemoryContext old_cx = MemoryContextSwitchTo(cx);
 
 		entry->relname = pstrdup(RelationGetRelationName(index));
 		if (ix->indpred != NIL)
 			entry->indpred = copyObject(RelationGetIndexPredicate(index));
-		entry->is_list_lookup = options != NULL && GET_STRING_RELOPTION(options, list_lookup) != NULL;
+		entry->is_list_lookup = preagg_index_has_list_lookup(index);
 		MemoryContextSwitchTo(old_cx);
 		if (entry->is_list_lookup)
 		{
@@ -461,8 +468,13 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 			SIFT_LINEAR_WALK(veto_w, list_length(indexes));
 			foreach_node(IndexOptInfo, ix, indexes)
 			{
+				Relation	index;
+
 				SIFT_WALK_STEP(veto_w);
-				spec->derived_list_veto = lappend_oid(spec->derived_list_veto, ix->indexoid);
+				index = index_open(ix->indexoid, AccessShareLock);
+				if (preagg_index_has_list_lookup(index))
+					spec->derived_list_veto = lappend_oid(spec->derived_list_veto, ix->indexoid);
+				index_close(index, AccessShareLock);
 			}
 		}
 		if (sift_agg_arms_noted())
