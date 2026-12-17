@@ -314,23 +314,11 @@ SELECT plan_of('EXECUTE th_generic(''(10,1)'', ''(300,1)'')');
 
 SET plan_cache_mode = force_custom_plan;
 PREPARE th_custom (tid, tid) AS SELECT g, count(*) AS n FROM th WHERE ctid >= $1 AND ctid < $2 GROUP BY g ORDER BY g;
-SELECT plan_of('EXECUTE th_custom(''(10,1)'', ''(300,1)'')');
- plan_of 
----------
- SiftAgg
+SELECT * FROM same('EXECUTE th_custom(''(10,1)'', ''(300,1)'')');
+  plan   | result_rows | vs_normal_plan 
+---------+-------------+----------------
+ SiftAgg |           7 |              0
 (1 row)
-
-EXECUTE th_custom('(10,1)', '(300,1)');
- g |  n  
----+-----
- 0 | 331
- 1 | 331
- 2 | 332
- 3 | 331
- 4 | 331
- 5 | 332
- 6 | 332
-(7 rows)
 
 RESET plan_cache_mode;
 DEALLOCATE th_generic;

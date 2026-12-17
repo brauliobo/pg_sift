@@ -154,8 +154,7 @@ PREPARE th_generic (tid, tid) AS SELECT g, count(*) AS n FROM th WHERE ctid >= $
 SELECT plan_of('EXECUTE th_generic(''(10,1)'', ''(300,1)'')');
 SET plan_cache_mode = force_custom_plan;
 PREPARE th_custom (tid, tid) AS SELECT g, count(*) AS n FROM th WHERE ctid >= $1 AND ctid < $2 GROUP BY g ORDER BY g;
-SELECT plan_of('EXECUTE th_custom(''(10,1)'', ''(300,1)'')');
-EXECUTE th_custom('(10,1)', '(300,1)');
+SELECT * FROM same('EXECUTE th_custom(''(10,1)'', ''(300,1)'')');
 RESET plan_cache_mode;
 DEALLOCATE th_generic;
 DEALLOCATE th_custom;
