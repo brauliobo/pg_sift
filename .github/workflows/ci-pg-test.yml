@@ -285,9 +285,9 @@ jobs:
       - name: Build the older releases
         if: ${{ steps.needs.outputs.history == 'yes' }}
         run: |
-          refs=$(scripts/ci.sh --old-libs | paste -sd ' ')
-          [[ -n "${{ steps.needs.outputs.old-lib }}$refs" ]] || exit 0
-          SIFT_MAKE_JOBS=$(nproc) scripts/compat/old-lib.sh warm ${{ steps.needs.outputs.old-lib }} $refs
+          read -r -a extra_refs <<< "$(scripts/ci.sh --old-libs | paste -sd ' ')" || true
+          [[ -n "${{ steps.needs.outputs.old-lib }}" || ${#extra_refs[@]} -gt 0 ]] || exit 0
+          SIFT_MAKE_JOBS=$(nproc) scripts/compat/old-lib.sh warm ${{ steps.needs.outputs.old-lib }} "${extra_refs[@]}"
 
       # the last stage of make check is the leak gate (scripts/mem/leakcheck.sh): leak warnings, crashes and sanitizer
       # reports in the server logs of every suite, and the cluster checks recorded at each shutdown
