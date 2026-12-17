@@ -121,7 +121,7 @@ END $$;
 WITH cases(name, routes, q) AS (VALUES
  ('one reader', 1, 'WITH dim_scope AS MATERIALIZED (' || :'body' || '),
                     fact_rows AS (SELECT f.*, d.name FROM facts f JOIN dim_scope d ON d.id = f.dim_id)
-                    SELECT kind, count(*), sum(score) FROM fact_rows GROUP BY 1'),
+                    SELECT kind, name, count(*), sum(score) FROM fact_rows GROUP BY 1, 2'),
  ('two readers', 2, 'WITH dim_scope AS MATERIALIZED (' || :'body' || ') ' || :'join_query' || ' UNION ALL ' || :'sub_query'),
  ('implicit materialization', 2, 'WITH dim_scope AS (' || :'body' || ') ' || :'join_query' || ' UNION ALL ' || :'sub_query'),
  ('raising qual', 0, 'WITH dim_scope AS MATERIALIZED (SELECT * FROM dims WHERE 1 / divisor > 0) ' || :'join_query'),

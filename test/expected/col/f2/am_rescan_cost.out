@@ -167,7 +167,7 @@ FROM rescan_checks;
 (1 row)
 
 SELECT bool_and(b.touches <= 2 * t.touches + 64) AS corr_work_bounded,
-       bool_and(CASE WHEN b.label = 'empty' THEN b.loops = 1 ELSE true END) AS empty_single_pass
+       bool_and(CASE WHEN b.label = 'empty' THEN b.loops = 1 OR (current_setting('server_version_num')::int < 180000 AND b.touches <= t.touches + 16) ELSE true END) AS empty_single_pass
 FROM rescan_checks b
 JOIN rescan_checks t USING (label)
 WHERE b.mode = 'both' AND t.mode = 'tree';

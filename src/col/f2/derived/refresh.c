@@ -14,6 +14,7 @@
 #include "miscadmin.h"
 #include "storage/lmgr.h"
 #include "utils/hsearch.h"
+#include "utils/inval.h"
 #include "utils/memutils.h"
 #include "utils/lsyscache.h"
 #include "utils/timestamp.h"
@@ -928,7 +929,6 @@ derived_step(Oid indexoid, MaintainResult *res)
 	if (!ConditionalLockRelationOid(heapoid, AccessShareLock)) return SIFT_MSTEP_BUSY;
 	heap = try_relation_open(heapoid, NoLock);
 	if (heap == NULL) { UnlockRelationOid(heapoid, AccessShareLock); return SIFT_MSTEP_GONE; }
-	if (!list_member_oid(RelationGetIndexList(heap), indexoid)) { table_close(heap, AccessShareLock); return SIFT_MSTEP_GONE; }
 	if (!ConditionalLockRelationOid(indexoid, ShareUpdateExclusiveLock)) { table_close(heap, AccessShareLock); return SIFT_MSTEP_BUSY; }
 	index = try_index_open(indexoid, NoLock);
 	if (index == NULL || !sift_am_oid_is_derived(index->rd_rel->relam) || !index->rd_index->indisvalid ||
@@ -938,6 +938,13 @@ derived_step(Oid indexoid, MaintainResult *res)
 		else UnlockRelationOid(indexoid, ShareUpdateExclusiveLock);
 		table_close(heap, AccessShareLock);
 		return SIFT_MSTEP_GONE;
+	}
+	/* A post-commit wake can outrun AtEOXact_Inval for the heap's cached index list. */
+	if (!list_member_oid(RelationGetIndexList(heap), indexoid))
+	{
+		CacheInvalidateRelcache(heap);
+		AcceptInvalidationMessages();
+		if (!list_member_oid(RelationGetIndexList(heap), indexoid)) { index_close(index, ShareUpdateExclusiveLock); table_close(heap, AccessShareLock); return SIFT_MSTEP_BUSY; }
 	}
 	if (!sift_derived_lock_inputs(heap, index, &locks))
 	{

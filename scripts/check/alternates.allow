@@ -46,6 +46,7 @@ test/expected/agg/explain_sift_1.out	df3ae642918652e8f74e9d4f55af3adc1b0215cd	17
 test/expected/agg/explain_sift_1.out	e70e54a335cde70ccc9def63921b30deb4e20cfa	17	sift_lines
 test/expected/agg/explain_sift_1.out	f7480ee6316af30a0e7029c5b8f0b129ab9339f6	17	t              | t
 test/expected/agg/explain_sift_telemetry_1.out	18d9ed51dfa24c1aa3f6c552dcd5f201bd208275	17	sift_lines
+test/expected/agg/explain_sift_telemetry_1.out	19df320443ed8bcbef87b5c3c198e402c0c0fb41	17	
 test/expected/agg/explain_sift_telemetry_1.out	244b7193d26ff09df9f681c33d05c667fec819d6	17	
 test/expected/agg/explain_sift_telemetry_1.out	26f0a5199c53b5145db3ed454b07cc4a6edac445	17	
 test/expected/agg/explain_sift_telemetry_1.out	4cc39a0ebeec01ba4d10f438a3870ff10d671694	17	sift_lines
@@ -55,7 +56,6 @@ test/expected/agg/explain_sift_telemetry_1.out	88688399a4a125fc8f86eb56ac429a79a
 test/expected/agg/explain_sift_telemetry_1.out	8b9dc4908733fdd63aafff9c8733bbcc1f73241d	17	
 test/expected/agg/explain_sift_telemetry_1.out	d2fdc6cef89bbbfd2bb26e60b11d91db219b2d11	17	
 test/expected/agg/explain_sift_telemetry_1.out	d6a35b8c065ed5f65d0c5ba236cdf8f5dc6cb72b	17	
-test/expected/agg/explain_sift_telemetry_1.out	ed6b80d0e8938bc3b890cf423661c24fe822a639	17	
 test/expected/agg/first_row_dup_1.out	a58f6662c4ab61b31097259e2c3489cdf00ad151	17	t      |           0 | t
 test/expected/agg/fuse/arms_1.out	e8bcc6d18e007b972769812b3c4da0722a579439	18	3 | t                  | t                    | t
 test/expected/agg/hybrid/or_direct_1.out	0ab1ea516d9b55d232dde0557d6e18b55c75f9dc	18	10 | da_col | Sift Hybrid Aggregate OR |    1 |    0
@@ -196,10 +196,10 @@ test/expected/agg/scope/param_keys_2.out	66855ffe4e27d81c2b4bab720c314364642f42b
 test/expected/agg/scope/param_keys_2.out	881ee112a34c4b391fc7e387fbc77fdd50af4471	17 18 18-arm64	CTE, $1                                           | force_custom_plan  | scope
 test/expected/agg/scope/refusals_1.out	bf058ddb00d60ee3be7efa7d189946e8d611bef2	17 18 18-arm64 19	CTE used twice                                          | join, a sub-select ov
 test/expected/agg/scope/refusals_2.out	d9c32841cc23581a067eb32b501be0c9d4075fdb	17	CTE used twice                                          | join, a sub-select ov
-test/expected/agg/scope/refusals_3.out	89376a7e46a2c6b9f06cedc08227d66180a77a04	18	MATERIALIZED CTE                                        | scope read
 test/expected/agg/scope/refusals_3.out	34244e1c87004b5e141f17678ab990d1b9f9bf4b	18	lateral sub-select with range                           | join, the scope relat
 test/expected/agg/scope/refusals_3.out	5cca99ee72c276414267a4779d1cb9694ccc3e0e	18	two IN over the scope relation                          | scope read
 test/expected/agg/scope/refusals_3.out	6331434bb0658854fc3aeb6bcc995e64a547aa91	18	nested IN, the scope relation inside the sub-select     | scope read
+test/expected/agg/scope/refusals_3.out	89376a7e46a2c6b9f06cedc08227d66180a77a04	18	MATERIALIZED CTE                                        | scope read
 test/expected/agg/scope/refusals_3.out	a55f8a2d3a066de7aabafc5ff813ea8d7b6ce2e6	18	a join and an IN over the scope relation                | scope read
 test/expected/agg/scope/refusals_3.out	ecfd7f0a3b97f98cbd8ed0605d9d0515c643ef8b	18	CTE used twice                                          | join, a sub-select ov
 test/expected/agg/scope/virtual_leaf_1.out	6953d6953f4e7eaf7ce941f82f670edae6bc8bcf	17	built | member of an object    | t    | scope read | read
