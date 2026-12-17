@@ -32,6 +32,7 @@ count_aged_score(uint32 score, SiftPacerTier tier, TimestampTz enqueued_at, Time
 #undef sift_maint_aged_score
 #include "core/maint/jobs.c"
 #include "core/maint/db.c"
+#include "core/maint/sched_purge.c"
 #include "core/maint/sched_reap.c"
 #include "core/maint/snapshot.c"
 

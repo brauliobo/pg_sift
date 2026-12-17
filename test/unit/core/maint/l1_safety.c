@@ -20,6 +20,7 @@
 #include "core/maint/sched_pick.c"
 #include "core/maint/jobs.c"
 #include "core/maint/db.c"
+#include "core/maint/sched_purge.c"
 #include "core/maint/sched_reap.c"
 #include "core/maint/snapshot.c"
 

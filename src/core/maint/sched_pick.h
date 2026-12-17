@@ -84,6 +84,9 @@ extern uint32 sift_maint_rel_bucket(Oid db, Oid rel);
 extern int sift_maint_db_dir_acquire(SiftMaintShmem *m, Oid db);
 extern void sift_maint_db_dir_release(SiftMaintShmem *m, int idx);
 extern int sift_maint_db_dir_find(const SiftMaintShmem *m, Oid db);
+extern void sift_maint_dequeue(SiftMaintShmem *m, SiftMaintSlot *s);
+extern void sift_maint_slot_free(SiftMaintShmem *m, int i);
+extern void sift_maint_requeue_refused(SiftMaintShmem *m);
 extern bool sift_maint_due_soon_idx(const SiftMaintShmem *m, Oid db, TimestampTz horizon);
 
 /* Whether any currently claimed slot runs at a lower priority tier than tier. */

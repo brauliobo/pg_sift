@@ -1640,6 +1640,7 @@ core/maint/sched_dispatch.c
 core/maint/sched_pg.c
 core/maint/sched_pick.c
 core/maint/sched_pick.h
+core/maint/sched_purge.c
 core/maint/sched_reap.c
 core/maint/sched_vacuum.c
 core/maint/snapshot.c

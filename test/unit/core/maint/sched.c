@@ -426,7 +426,7 @@ probe_while_freed(void *arg, int worker)
 		m->slot[i] = (SiftMaintSlot) {.db = r.db,.rel = r.rel,.kind = r.kind,.state = SIFT_SLOT_QUEUED};
 		sift_maint_end(m);
 		sift_maint_begin(m);
-		slot_free(m, i);
+		sift_maint_slot_free(m, i);
 		sift_maint_end(m);
 	}
 }
@@ -642,8 +642,8 @@ test_slots_65536_and_coalesce_75pct(void)
 	{
 		int			i = m->queued[m->nqueued - 1];
 
-		dequeue(m, &m->slot[i]);
-		slot_free(m, i);
+		sift_maint_dequeue(m, &m->slot[i]);
+		sift_maint_slot_free(m, i);
 	}
 	SIFT_CHECK(m->nqueued == 0 && m->nrefused == 0);
 	SIFT_CHECKF(!sift_maint_idle(m), "queue with rescan_needed still pending must not be idle");
