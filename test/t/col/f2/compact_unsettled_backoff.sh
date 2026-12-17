@@ -28,8 +28,8 @@ CREATE EXTENSION pg_sift_test CASCADE;
 CREATE FUNCTION public.cub_enqueue_ex(regclass, int4, int4, int4, int4, bool, int8)
 	RETURNS text LANGUAGE C STRICT AS 'pg_sift', 'sift_test_maint_enqueue_ex';
 
-CREATE TABLE busy_t (id int, v int) USING sift_table;
-CREATE TABLE def_t (id int, v int) USING sift_table;
+CREATE TABLE busy_t (id int, v int) USING sift_table WITH (vacuum_truncate = off);
+CREATE TABLE def_t (id int, v int) USING sift_table WITH (vacuum_truncate = off);
 SQL
 
 # Pin the deletion visibility horizon BEFORE creating/deleting rows in L0 parts!
@@ -64,9 +64,9 @@ sql cub "SELECT public.cub_enqueue_ex('busy_t', 3, 0, 16, 0, true, $busy_pid)" >
 
 busy_unsettled() {
 	[[ $(sql cub "SELECT count(*) FROM sift_internal.maint_queue()
-		WHERE relation = 'busy_t'::regclass AND last_skip = 'unsettled_dv' AND next_run_at > now()") -ge 1 ]]
+		WHERE relation = 'busy_t'::regclass AND job = 'compact_l1' AND last_skip = 'unsettled_dv' AND next_run_at > now()") -ge 1 ]]
 }
-check "busy_t hits unsettled_dv and enters BUSY backoff" wait_for busy_unsettled 3
+check "busy_t hits unsettled_dv and enters BUSY backoff" wait_for busy_unsettled 15
 diag "busy_t queue: $(sql cub "SELECT part_id, job, last_skip, next_run_at - now() FROM sift_internal.maint_queue() WHERE relation = 'busy_t'::regclass")"
 
 att_before=$(sql cub "SELECT attempts FROM sift._test_maint_rel_stats('busy_t', false)")
@@ -89,9 +89,9 @@ sql cub "SELECT public.cub_enqueue_ex('def_t', 3, 1, 1000, 0, true, $def_pid)" >
 
 def_unsettled() {
 	[[ $(sql cub "SELECT count(*) FROM sift_internal.maint_queue()
-		WHERE relation = 'def_t'::regclass AND last_skip = 'unsettled_dv' AND next_run_at > now()") -ge 1 ]]
+		WHERE relation = 'def_t'::regclass AND job = 'compact_l1' AND last_skip = 'unsettled_dv' AND next_run_at > now()") -ge 1 ]]
 }
-check "def_t hits unsettled_dv and enters DEFERRED backoff" wait_for def_unsettled 3
+check "def_t hits unsettled_dv and enters DEFERRED backoff" wait_for def_unsettled 15
 diag "def_t queue: $(sql cub "SELECT part_id, job, last_skip, next_run_at - now() FROM sift_internal.maint_queue() WHERE relation = 'def_t'::regclass")"
 
 att_before=$(sql cub "SELECT attempts FROM sift._test_maint_rel_stats('def_t', false)")

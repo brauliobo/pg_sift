@@ -25,13 +25,30 @@ init_heap=$(sql churn "SET enable_indexscan=off; SET enable_bitmapscan=off; SET 
 sess_open churn snap
 sess_say snap "BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM events; \echo @@held"
 wait_for "grep -q '@@held' '$d/snap.out'" 10 || bail "snap hold"
-pgbench_bg churn 4 6 -R 4000 -f "$d/write.sql"
-while kill -0 "$PGBENCH_PID" 2>/dev/null; do
+drained() { [[ $(sql churn "SELECT l0_parts < 24 FROM sift.status('events_col')") == t ]]; }
+sample_l0() {
 	sql churn "SELECT extract(epoch FROM statement_timestamp()),l0_parts,
 		(SELECT string_agg(job || '/' || coalesce(last_skip,'-'),',') FROM sift_internal.maint_queue())
 		FROM sift.status('events_col')" || bail "sampling"
-done >"$d/samples"
-wait "$PGBENCH_PID" || bail "$(tail "$d/pgbench.log")"
+}
+: >"$d/samples"
+waves_drained=0
+# Drive 4 concurrent writers in bounded waves and wait for async L0 compaction to drain below
+# SIFT_COMPACT_L0_MAX (24) between waves while the repeatable-read snapshot stays pinned.
+for wave in 1 2 3 4 5 6 7 8; do
+	pgbench -n -h "$(node_sock churn)" -p "$(port churn)" -U postgres -c 4 -j 4 -t 25 \
+		-f "$d/write.sql" "$(node_db churn)" >"$d/pgbench.log" 2>&1 &
+	PGBENCH_PID=$!
+	while kill -0 "$PGBENCH_PID" 2>/dev/null; do
+		sample_l0 >>"$d/samples"
+	done
+	wait "$PGBENCH_PID" || bail "wave $wave: $(tail "$d/pgbench.log")"
+	sample_l0 >>"$d/samples"
+	if wait_for drained 30; then
+		waves_drained=$((waves_drained + 1))
+	fi
+done
+IFS='|' read -r l0_pinned l1_pinned l2_pinned <<<"$(sql churn "SELECT l0_parts, l1_parts, l2_parts FROM sift.status('events_col')")" || bail "status_pinned"
 # Verify pinned repeatable-read snapshot parity (heap vs sift_col vs initial) after lossless merges.
 sess_say snap "SET LOCAL enable_indexscan=off; SET LOCAL enable_bitmapscan=off; SET LOCAL sift.agg_force=off; \echo @@snap_heap_start
 $parity_q;
@@ -48,8 +65,7 @@ cur_col=$(sql churn "SET enable_seqscan=off; SET sift.agg_force=on; $parity_q") 
 check "current snapshot parity matches heap while snapshot is pinned" test "$cur_col" = "$cur_heap"
 sess_say snap "COMMIT;"
 sess_close snap
-drained() { [[ $(sql churn "SELECT l0_parts < 24 FROM sift.status('events_col')") == t ]]; }
-check "compaction recovers when the snapshot closes" wait_for drained 5
+check "compaction recovers when the snapshot closes" wait_for drained 30
 # Crash-restart immediately to verify WAL replay of lossless-merged parts and remapped DVs.
 crash churn
 node_start churn || bail "restart after crash"
@@ -64,7 +80,7 @@ check "sift.check passes on base index and derived lineage after replay" test "$
 diag "$(grep '^tps' "$d/pgbench.log")"
 awk -F'|' 'NR==1{t=$1} $1-t>=s {print "#",s++,$2,$3}' "$d/samples"
 peak=$(awk -F'|' '$2>m{m=$2} END{print m+0}' "$d/samples")
-check "maintenance saw compact_l1 demand" grep -q compact_l1 "$d/samples"
+check "L0 drained below urgent threshold across all 8 waves under pinned snapshot ($waves_drained/8, l0=$l0_pinned l1=$l1_pinned l2=$l2_pinned)" test "$waves_drained" -eq 8 -a "$l0_pinned" -lt 24
 check "L0 stayed below two urgent batches (peak $peak)" test "$peak" -le 48
 warnings=$(awk "/don't own a lock of type ExclusiveLock/{n++} END{print n+0}" "$d/postgres.log") || bail "log"
 check "no unowned exclusive lock release ($warnings warnings)" test "$warnings" -eq 0

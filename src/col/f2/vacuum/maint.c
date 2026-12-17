@@ -423,7 +423,7 @@ compact_walk(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *claim
 						here = true;
 					}
 				}
-				else if (claim->tier < SIFT_TIER_P2 && sift_worker_paced() && e->l0_count < l0_threshold(rel) &&
+				else if (claim->tier == SIFT_TIER_P1 && sift_worker_paced() && e->l0_count < l0_threshold(rel) &&
 						 !(!keep_dead && single_dead_l0(rel, e)) && !(e->l0_count >= 2 && sift_f2_l0_crowded(rel)) && sift_pacer_defer(SIFT_TIER_P2, RelationGetRelid(rel)))
 				{
 					sift_maint_skip(SIFT_SKIP_PACER_OLTP);
