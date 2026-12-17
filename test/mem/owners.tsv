@@ -4558,13 +4558,15 @@ col/f2/lookup/probe.c	loop*2	eval_lookup_btree
 col/f2/lookup/probe.c	loop*4	cache_key_insert
 col/f2/lookup/probe.c	loop*5	scan_lookup_cb
 col/f2/lookup/raw_cube.c	allocate	sift_lookup_dict_create sift_lookup_dict_intern sift_lookup_raw_open
-col/f2/lookup/raw_cube.c	allocate loop*2	sift_lookup_dict_write sift_lookup_raw_begin
+col/f2/lookup/raw_cube.c	allocate loop*2	sift_lookup_dict_write
+col/f2/lookup/raw_cube.c	allocate loop*3	sift_lookup_raw_begin
 col/f2/lookup/raw_cube.c	allocate*6 loop*4	sift_lookup_raw_add
-col/f2/lookup/raw_cube.c	allocate*6 loop*7	sift_lookup_raw_remap_granule
+col/f2/lookup/raw_cube.c	allocate*9 loop*7	sift_lookup_raw_remap_granule
 col/f2/lookup/raw_cube.c	callback	lookup_dkey_hash
-col/f2/lookup/raw_cube.c	loop	raw_cell_cmp sift_lookup_dict_decode sift_lookup_raw_decode sift_lookup_raw_eligible
+col/f2/lookup/raw_cube.c	loop	raw_cell_cmp raw_cube_desc_same_payload raw_cube_dims_subset raw_cube_find_dim sift_lookup_dict_decode sift_lookup_raw_decode sift_lookup_raw_eligible
 col/f2/lookup/raw_cube.c	loop*2	build_cube_map sift_lookup_raw_finish
-col/f2/lookup/raw_cube.c	loop*4	raw_virtualize
+col/f2/lookup/raw_cube.c	loop*4	match_raw_cube raw_virtualize
+col/f2/lookup/raw_cube.c	loop*6	canonicalize_raw_dims
 col/f2/lookup/read.c	allocate	sift_lookup_rdep_dirty_granules
 col/f2/lookup/read.c	allocate*2	derived_list_open_impl
 col/f2/lookup/read.c	loop	decode_prefix rdep_mark_dirty_keys read_dependencies
