@@ -15,7 +15,9 @@
 #include "catalog/index.h"
 #include "catalog/pg_am_d.h"
 #include "executor/executor.h"
+#include "storage/bufmgr.h"
 #include "storage/lmgr.h"
+#include "storage/predicate.h"
 #include "storage/read_stream.h"
 #include "utils/combocid.h"
 #include "utils/snapmgr.h"
@@ -141,6 +143,8 @@ typedef struct HrefCursor
 	uint32		bpos;
 	ReadStream *stream;
 	Buffer		held;
+	bool		is_heap;
+	HeapTupleData htup;
 	SiftF2Rel  *f;
 	MemoryContext rowcxt;
 	SiftCell   *cells;
@@ -160,20 +164,25 @@ next_block(ReadStream *stream, void *arg, void *per_buffer)
 	return c->bpos < c->nblks ? c->blks[c->bpos++] : InvalidBlockNumber;
 }
 
-/* The block of the reference is in shared buffers and pinned: the stream's pin is moved to it when the references move on */
+/* The block of the reference is in shared buffers and pinned once per unique block across sorted refs */
 static void
-stream_to(HrefCursor *c, BlockNumber blk)
+pin_block(HrefCursor *c, BlockNumber blk)
 {
-	if (c->stream == NULL)
+	if (BufferIsValid(c->held) && BufferGetBlockNumber(c->held) == blk)
 		return;
-	while (!BufferIsValid(c->held) || BufferGetBlockNumber(c->held) != blk)
+	if (c->stream != NULL)
 	{
-		if (BufferIsValid(c->held))
-			ReleaseBuffer(c->held);
-		c->held = read_stream_next_buffer(c->stream, NULL);
-		if (!BufferIsValid(c->held))
-			SIFT_INVARIANT(false, "the read stream of the heap blocks ended before the references did");
+		while (!BufferIsValid(c->held) || BufferGetBlockNumber(c->held) != blk)
+		{
+			if (BufferIsValid(c->held))
+				ReleaseBuffer(c->held);
+			c->held = read_stream_next_buffer(c->stream, NULL);
+			if (!BufferIsValid(c->held))
+				SIFT_INVARIANT(false, "the read stream of the heap blocks ended before the references did");
+		}
 	}
+	else
+		c->held = ReleaseAndReadBuffer(c->held, c->heap, blk);
 }
 
 static bool
@@ -186,7 +195,29 @@ cursor_fetch(void *ctx, const SiftL0HeapRef *ref, SiftHrefTuple *out)
 				shouldFree;
 	HeapTuple	htup;
 
-	stream_to(c, ItemPointerGetBlockNumber(&tid));
+	if (c->is_heap)
+	{
+		bool		found;
+		TransactionId tup_xmin = InvalidTransactionId;
+
+		pin_block(c, ItemPointerGetBlockNumber(&tid));
+		LockBuffer(c->held, BUFFER_LOCK_SHARE);
+		found = heap_hot_search_buffer(&tid, c->heap, c->held, c->snap, &c->htup, &all_dead, true);
+		if (found)
+		{
+			out->frozen = HeapTupleHeaderXminFrozen(c->htup.t_data);
+			out->cmin = TransactionIdIsCurrentTransactionId(HeapTupleHeaderGetRawXmin(c->htup.t_data))
+				? HeapTupleHeaderGetCmin(c->htup.t_data) : 0;
+			tup_xmin = HeapTupleHeaderGetXmin(c->htup.t_data);
+		}
+		LockBuffer(c->held, BUFFER_LOCK_UNLOCK);
+		if (!found)
+			return false;
+		if (IsMVCCSnapshot(c->snap))
+			PredicateLockTID(c->heap, &c->htup.t_self, c->snap, tup_xmin);
+		ExecStoreBufferHeapTuple(&c->htup, c->slot, c->held);
+		return true;
+	}
 	if (!table_index_fetch_tuple(c->fetch, &tid, c->snap, c->slot, &call_again, &all_dead))
 		return false;
 	htup = ExecFetchSlotHeapTuple(c->slot, false, &shouldFree);
@@ -299,6 +330,7 @@ cursor_open(Relation index, Snapshot snap, const SiftL0HeapRef *refs, uint32 n, 
 	c->elem = palloc0(c->f->ncols * sizeof(SiftCell *));
 	c->rb = rb;
 	c->held = InvalidBuffer;
+	c->is_heap = c->heap->rd_rel->relam == HEAP_TABLE_AM_OID;
 	if (want_cols != NULL)
 	{
 		const SiftColSchema *schema = sift_col_rel(index)->schema;
@@ -323,12 +355,15 @@ cursor_open(Relation index, Snapshot snap, const SiftL0HeapRef *refs, uint32 n, 
 	}
 	if (refs != NULL)
 	{
-		c->fetch = sift_table_index_fetch_begin(c->heap);
-		c->blks = palloc(n * sizeof(BlockNumber));
-		c->nblks = sift_href_unique_blocks(refs, n, c->blks);
-		/* A sift_table address is a virtual block: the heap stream would read it as a page of MAIN. */
-		if (c->nblks >= SIFT_HREF_STREAM_MIN_BLOCKS && c->heap->rd_rel->relam == HEAP_TABLE_AM_OID)
-			c->stream = read_stream_begin_relation(READ_STREAM_DEFAULT, NULL, c->heap, MAIN_FORKNUM, next_block, c, 0);
+		if (c->is_heap)
+		{
+			c->blks = palloc(n * sizeof(BlockNumber));
+			c->nblks = sift_href_unique_blocks(refs, n, c->blks);
+			if (c->nblks >= SIFT_HREF_STREAM_MIN_BLOCKS)
+				c->stream = read_stream_begin_relation(READ_STREAM_DEFAULT, NULL, c->heap, MAIN_FORKNUM, next_block, c, 0);
+		}
+		else
+			c->fetch = sift_table_index_fetch_begin(c->heap);
 	}
 	return c;
 }
@@ -336,16 +371,15 @@ cursor_open(Relation index, Snapshot snap, const SiftL0HeapRef *refs, uint32 n, 
 static void
 cursor_close(HrefCursor *c)
 {
+	ExecDropSingleTupleTableSlot(c->slot);
 	if (BufferIsValid(c->held))
 		ReleaseBuffer(c->held);
 	if (c->stream != NULL)
 		read_stream_end(c->stream);
-	if (c->fetch != NULL)
-	{
-		table_index_fetch_end(c->fetch);
+	if (c->blks != NULL)
 		pfree(c->blks);
-	}
-	ExecDropSingleTupleTableSlot(c->slot);
+	if (c->fetch != NULL)
+		table_index_fetch_end(c->fetch);
 	FreeExecutorState(c->estate);
 	table_close(c->heap, AccessShareLock);
 	pfree(c);
