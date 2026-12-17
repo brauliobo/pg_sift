@@ -74,6 +74,7 @@ typedef struct MapDimCtx
 	uint32		ldim_nkeys;		/* count of non-null keys in ldim */
 	bool		has_mem_filter;	/* true when ldim or folded/IN integer membership prices cubes */
 	int			mem_leaf;		/* raw leaf of integer membership key, -1: none */
+	int			mem_in_pred;	/* index in u->ps.pred[] for SIFT_COLOP_IN, -1: none */
 	bool		mem_has_bounds;
 	int64		mem_min;
 	int64		mem_max;
@@ -290,6 +291,7 @@ extern void sift_agg_map_note_miss(SiftAggMapPreagg *m, const SiftF2GranOffer *o
 extern int sift_agg_map_notnull_col(const SiftAggSpec *spec);
 extern bool sift_agg_map_bind_notnull(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, MapBind *pb);
 extern bool sift_agg_map_cell_notnull(const MapBind *pb, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp);
+extern bool sift_agg_map_in_zone_bounds(const SiftColPred *p, const SiftZone *z, int64 *lo_out, int64 *hi_out);
 extern bool sift_agg_map_dim_init(SiftAggMapPreagg *m);
 extern void sift_agg_map_dim_part_init(const SiftAggMapPreagg *m, MapDimBind *db);
 extern bool sift_agg_map_dim_bind_cube(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,

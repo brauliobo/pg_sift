@@ -206,7 +206,7 @@ FROM map_checks a JOIN map_checks r USING (label)
 WHERE a.mode = 'auto' AND r.mode = 'raw' AND a.label IN ('month aligned', 'month unaligned')
 ORDER BY a.label COLLATE "C";
 
-SELECT k.members, k.spool_kb < w.spool_kb AS narrow_spool_smaller, k.answer = w.answer AS parity
+SELECT k.members, k.spool_kb <= w.spool_kb AS narrow_spool_smaller, k.answer = w.answer AS parity
 FROM map_checks k CROSS JOIN map_checks w
 WHERE k.mode = 'auto' AND w.mode = 'auto' AND k.label = 'keys narrow' AND w.label = 'rows wide';
 

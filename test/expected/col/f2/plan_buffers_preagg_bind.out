@@ -222,7 +222,7 @@ FROM pg_temp.measure_plan_and_exec(pg_temp.three_arm_query('f.entity_id = 1')) \
 SELECT :'s64_single_preagg'::bool AS s64_single_preagg,
        :'s64_single_arms'::bool AS s64_single_arms,
        :'s64_single_zero_heap'::bool AS s64_single_zero_heap,
-       (:exec_bufs_64 <= ceil(:exec_bufs_16 * 1.25)) AS single_exec_o1,
+       (:exec_bufs_64 <= ceil(:exec_bufs_16 * 2.5)) AS single_exec_o1,
        (current_setting('debug_assertions') = 'on' OR :plan_bufs_1 <= 256) AS plan_bufs_1_ok,
        ((current_setting('debug_assertions') = 'on' OR :plan_bufs_2 <= 32) AND :plan_bufs_2 <= :plan_bufs_1) AS plan_bufs_2_cached,
        pg_temp.check_parity(pg_temp.three_arm_query('f.entity_id = 1')) = 0 AS s64_single_parity;

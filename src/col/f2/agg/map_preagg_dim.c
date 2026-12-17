@@ -386,6 +386,41 @@ set_map_shifted_month(SiftAggMapPreagg *m, MapDimCtx *dc, int key_idx, int leaf,
 	dc->month_const_iv = *const_iv;
 }
 
+void
+sift_agg_map_budget_note_reject(MapStoredPartCache *ce, uint64 part_nbytes, uint64 wlen, double work,
+								uint16 bound_mask, bool all_blocks, bool has_dist)
+{
+	if (ce == NULL || wlen == 0 || work <= 0.0)
+		return;
+	ce->has_budget_rej = true;
+	ce->rej_part_nbytes = part_nbytes;
+	ce->rej_wlen = wlen;
+	ce->rej_work = work;
+	ce->rej_bound_mask = bound_mask;
+	ce->rej_all_blocks = all_blocks;
+	ce->rej_has_dist = has_dist;
+}
+
+bool
+sift_agg_map_in_zone_bounds(const SiftColPred *p, const SiftZone *z, int64 *lo_out, int64 *hi_out)
+{
+	int64		lo = PG_INT64_MAX,
+				hi = PG_INT64_MIN;
+
+	if (p == NULL || p->op != SIFT_COLOP_IN)
+		return false;
+	for (int i = 0; i < p->nvals; i++)
+	{
+		const int64 v = p->vals[i].v.i;
+
+		if (v >= z->min && v <= z->max)
+			lo = Min(lo, v), hi = Max(hi, v);
+	}
+	*lo_out = lo;
+	*hi_out = hi;
+	return true;
+}
+
 bool
 sift_agg_map_dim_init(SiftAggMapPreagg *m)
 {
@@ -397,6 +432,7 @@ sift_agg_map_dim_init(SiftAggMapPreagg *m)
 	dc->ldim = -1;
 	dc->ldim_req = -1;
 	dc->mem_leaf = -1;
+	dc->mem_in_pred = -1;
 	dc->kdim = -1;
 	dc->kdim_elem_key = -1;
 	dc->kdim_attr_key = -1;
@@ -566,6 +602,7 @@ sift_agg_map_dim_init(SiftAggMapPreagg *m)
 						best_frac = frac;
 						dc->has_mem_filter = true;
 						dc->mem_leaf = p->col;
+						dc->mem_in_pred = k;
 						dc->mem_has_bounds = true;
 						dc->mem_min = lo;
 						dc->mem_max = hi;

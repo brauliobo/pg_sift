@@ -3114,7 +3114,7 @@ col/f2/agg/map_preagg_dim.c	allocate loop*10	init_jexpr
 col/f2/agg/map_preagg_dim.c	allocate*2	sift_agg_map_dim_part_init
 col/f2/agg/map_preagg_dim.c	allocate*2 loop	init_dim_vecs
 col/f2/agg/map_preagg_dim.c	allocate*2 loop*8	sift_agg_map_dim_init
-col/f2/agg/map_preagg_dim.c	loop	add_attr_slot_ex add_req_leaf_ex dim_ok gather_pay ldim_lookup rdim_intervals_finite sift_agg_map_dim_bind_cube sift_agg_map_dim_cell sift_agg_map_dim_gran_ok sift_agg_map_notnull_col
+col/f2/agg/map_preagg_dim.c	loop	add_attr_slot_ex add_req_leaf_ex dim_ok gather_pay ldim_lookup rdim_intervals_finite sift_agg_map_dim_bind_cube sift_agg_map_dim_cell sift_agg_map_dim_gran_ok sift_agg_map_in_zone_bounds sift_agg_map_notnull_col
 col/f2/agg/map_preagg_dim.c	loop*2	sift_agg_map_dim_verify_shift
 col/f2/agg/map_preagg_emit.c	allocate loop	sift_agg_map_bind_part
 col/f2/agg/map_preagg_emit.c	loop	apply_time_spans cube_dims_superset offer_int_zone_at sift_agg_map_dim_build_keys sift_agg_map_sort_stored

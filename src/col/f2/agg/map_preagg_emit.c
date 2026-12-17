@@ -441,8 +441,12 @@ map_match_frac(const SiftAggMapPreagg *m, const MapBind *pb, const SiftF2GranOff
 	if (m->dim_ctx.has_mem_filter && m->dim_ctx.mem_has_bounds)
 	{
 		const double span = (double) (m->dim_ctx.mem_max - m->dim_ctx.mem_min) + 1.0;
-		const double key_frac = span > 0.0 ? Min((double) m->dim_ctx.mem_nkeys / span, 1.0) : 1.0;
+		double		key_frac = span > 0.0 ? Min((double) m->dim_ctx.mem_nkeys / span, 1.0) : 1.0;
+		const int	lphys = (o != NULL && m->dim_ctx.mem_leaf >= 0) ? sift_f2_offer_leaf(o, m->dim_ctx.mem_leaf) : -1;
+		SiftZone	z;
 
+		if (lphys >= 0 && offer_int_zone(unconstify(SiftAggMapPreagg *, m), o, lphys, &z) && z.max >= z.min)
+			key_frac = Max(key_frac, 1.0 / ((double) (z.max - z.min) + 1.0));
 		frac *= key_frac;
 	}
 	return frac < 0.01 ? 0.01 : (frac > 1.0 ? 1.0 : frac);
@@ -455,12 +459,8 @@ sift_agg_map_build_read_spec(const SiftAggMapPreagg *m_in, const SiftF2GranOffer
 	SiftAggMapPreagg *m = unconstify(SiftAggMapPreagg *, m_in);
 	const MapBind *pb = &m->pb;
 	const int	nb = cd->bin_meas != 0 ? SIFT_PAG_NBINS + 1 : 1;
-
-	const int	fixed_dims[] = {
-		pb->key_dim, pb->nn_dim, pb->eb.vq_month_dim, pb->eb.range_month_dim,
-		pb->eb.month_key_dim, pb->pbind.nf_dim,
-		pb->scope.mode != SIFT_PSCOPE_NONE ? pb->scope.scope_dim : -1
-	};
+	const int	fixed_dims[] = {pb->key_dim, pb->nn_dim, pb->eb.vq_month_dim, pb->eb.range_month_dim,
+		pb->eb.month_key_dim, pb->pbind.nf_dim, pb->scope.mode != SIFT_PSCOPE_NONE ? pb->scope.scope_dim : -1};
 
 	memset(spec, 0, sizeof(*spec));
 	for (int c = 0; c < m->u->nel; c++)
@@ -480,7 +480,16 @@ sift_agg_map_build_read_spec(const SiftAggMapPreagg *m_in, const SiftF2GranOffer
 		{
 			spec->dim_mask |= (uint16) (1u << d);
 			if (!o->rows_pass)
-				sift_agg_preagg_apply_pred_bound(cd, pb->dict, d, &m->u->ps.pred[k], spec);
+			{
+				const SiftColPred *p = &m->u->ps.pred[k];
+				SiftZone	z;
+				int64		lo, hi;
+
+				sift_agg_preagg_apply_pred_bound(cd, pb->dict, d, p, spec);
+				if (d == 0 && p->op == SIFT_COLOP_IN && cd->dim_kind[d] == SIFT_PDIM_INT64 &&
+					offer_int_zone(m, o, cd->dim_leaf[d], &z) && sift_agg_map_in_zone_bounds(p, &z, &lo, &hi))
+					tighten_i64_bound(spec, d, lo, hi);
+			}
 		}
 	}
 	if (pb->eb.vq != NULL)
@@ -755,11 +764,13 @@ sift_agg_map_preopen_budget_rejects(SiftAggMapPreagg *m, const SiftF2GranOffer *
 				bmask |= (uint16) (1u << ld);
 				if (m->dim_ctx.mem_has_bounds && offer_int_zone(m, o, lphys, &z))
 				{
-					const int64 ov_lo = Max(z.min, m->dim_ctx.mem_min),
-								ov_hi = Min(z.max, m->dim_ctx.mem_max);
+					int64		ov_lo = Max(z.min, m->dim_ctx.mem_min), ov_hi = Min(z.max, m->dim_ctx.mem_max);
 					const double gspan = (double) (z.max - z.min) + 1.0;
 
-					if (z.nnull == 0 && z.min >= m->dim_ctx.mem_min && z.max <= m->dim_ctx.mem_max)
+					if (ld == 0 && m->dim_ctx.mem_in_pred >= 0)
+						(void) sift_agg_map_in_zone_bounds(&m->u->ps.pred[m->dim_ctx.mem_in_pred], &z, &ov_lo, &ov_hi);
+					if (z.nnull == 0 && ((ld == 0 && ov_lo <= z.min && ov_hi >= z.max) ||
+										 (ld > 0 && z.min >= m->dim_ctx.mem_min && z.max <= m->dim_ctx.mem_max)))
 						zall |= (uint16) (1u << ld);
 					else if (ov_hi >= ov_lo && gspan > 0.0)
 						hull_frac = Min(((double) (ov_hi - ov_lo) + 1.0) / gspan, 1.0);
@@ -867,21 +878,6 @@ sift_agg_map_budget_dir_rejects(const MapStoredPartCache *ce, Relation rel,
 	wlen = sift_preagg_gran_wire_len(rel, pp, cube, slot);
 	return wlen >= ce->rej_wlen / 2 &&
 		(double) wlen * (ce->rej_work / (double) ce->rej_wlen) >= rspec->max_stored_work * 2.0;
-}
-
-void
-sift_agg_map_budget_note_reject(MapStoredPartCache *ce, uint64 part_nbytes, uint64 wlen, double work,
-								uint16 bound_mask, bool all_blocks, bool has_dist)
-{
-	if (ce == NULL || wlen == 0 || work <= 0.0)
-		return;
-	ce->has_budget_rej = true;
-	ce->rej_part_nbytes = part_nbytes;
-	ce->rej_wlen = wlen;
-	ce->rej_work = work;
-	ce->rej_bound_mask = bound_mask;
-	ce->rej_all_blocks = all_blocks;
-	ce->rej_has_dist = has_dist;
 }
 
 bool

@@ -513,7 +513,7 @@ sift_f2_amcostestimate(PlannerInfo *root, IndexPath *path, double loop_count, Co
 	in.parts_surv = Max(1.0, ceil(disjoint_units * f_time + overlap_units * p_overlap));
 	if (f->nkey > 0)
 		f_mark = scattered_in_mark(root, path, r->schema, f->key_cols[0], f_mark, in.parts_surv, in.total_granules);
-	in.f_prune = sift_f_prune(rows * Min(f_time, in.parts_surv / total_units), rows, f_mark, in.total_granules);
+	in.f_prune = sift_f_prune(rows * Min(Max(1.0, ceil(nparts * f_time)) / Max(nparts, 1.0), in.parts_surv / total_units), rows, f_mark, in.total_granules);
 	const int	n_filt = filter_columns(root, path, index_only, &lead, &in.filt_ops, &lists);
 	in.n_rest = returned_columns(path);
 	in.filt_share = Min(1.0, Max(n_filt, in.n_rest > 0 ? 0 : 1) / (double) Max(index->ncolumns, 1));

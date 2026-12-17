@@ -162,11 +162,11 @@ sift_preagg_elem_cube_per_cell(const SiftPreaggCubeDesc *cd, bool has_dist)
 }
 
 static inline double
-sift_preagg_elem_raw_budget(uint64 base_rows, double match_frac, bool has_dist, bool two_level)
+sift_preagg_elem_raw_budget(uint64 base_rows, double match_frac, bool has_dist pg_attribute_unused(), bool two_level)
 {
 	const double rows = (double) base_rows;
 	const double frac = match_frac < 0.01 ? 0.01 : (match_frac > 1.0 ? 1.0 : match_frac);
-	const double per_matched = two_level ? 4.5 : (has_dist ? 4.0 : 3.0);
+	const double per_matched = two_level ? 4.5 : 4.0;
 
 	return rows * 0.25 + (rows * frac) * per_matched;
 }
