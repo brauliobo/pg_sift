@@ -16,7 +16,7 @@ extra_pack(const ScopeSpec *s)
 	List	   *quals = NIL;
 
 	if (s->nkey_rel_groups == 0 && s->ntopk_dims == 0 && !s->month_shifted && !s->by_member && !s->map_each && !s->has_period_shift &&
-		!s->has_member_cover && !s->has_member_rel && s->nlookups == 0)
+		!s->has_member_cover && !s->has_member_rel && s->nlookups == 0 && s->nbin_bands == 0)
 		return NIL;
 	ints = list_make3_int(s->nkey_rel_groups, s->nkey_rel_key_groups, s->ntopk_dims);
 	for (int i = 0; i < s->nkey_rel_groups; i++)
@@ -27,14 +27,14 @@ extra_pack(const ScopeSpec *s)
 												(int) s->topk_dims[k].fk_att, (int) s->topk_dims[k].fk_type));
 		quals = lappend(quals, s->topk_dims[k].quals);
 	}
-	if (s->month_shifted || s->by_member || s->map_each || s->has_period_shift || s->has_member_cover || s->has_member_rel || s->nlookups > 0)
+	if (s->month_shifted || s->by_member || s->map_each || s->has_period_shift || s->has_member_cover || s->has_member_rel || s->nlookups > 0 || s->nbin_bands > 0)
 	{
 		ints = list_concat(ints, list_make5_int(s->month_shifted, s->shift_months, s->shift_days,
 												(int) (int32) ((uint64) s->shift_time >> 32),
 												(int) (int32) (uint32) s->shift_time));
 		ints = lappend_int(ints, s->by_member);
 	}
-	if (s->map_each || s->has_period_shift || s->has_member_cover || s->has_member_rel || s->nlookups > 0)
+	if (s->map_each || s->has_period_shift || s->has_member_cover || s->has_member_rel || s->nlookups > 0 || s->nbin_bands > 0)
 	{
 		const int	nslots = s->map_each ? Max(s->nmap_active, 1) : 0;
 
@@ -42,7 +42,7 @@ extra_pack(const ScopeSpec *s)
 		for (int i = 0; i < nslots; i++)
 			ints = lappend_int(ints, s->map_slots[i]);
 	}
-	if (s->has_period_shift || s->has_member_cover || s->has_member_rel || s->nlookups > 0)
+	if (s->has_period_shift || s->has_member_cover || s->has_member_rel || s->nlookups > 0 || s->nbin_bands > 0)
 	{
 		const int	np = s->has_period_shift ? s->nperiods : 0;
 
@@ -51,9 +51,9 @@ extra_pack(const ScopeSpec *s)
 			ints = list_concat(ints, list_make4_int(s->period_shift[i].month, s->period_shift[i].day,
 													(int) (int32) ((uint64) s->period_shift[i].time >> 32),
 													(int) (int32) (uint32) s->period_shift[i].time));
-		if (s->has_member_cover || s->has_member_rel || s->nlookups > 0)
+		if (s->has_member_cover || s->has_member_rel || s->nlookups > 0 || s->nbin_bands > 0)
 			ints = list_concat(ints, list_make2_int(s->has_member_cover ? 1 : 0, s->has_member_rel ? 1 : 0));
-		if (s->nlookups > 0)
+		if (s->nlookups > 0 || s->nbin_bands > 0)
 		{
 			ints = list_concat(ints, list_make3_int(s->nlookups, s->nlookup_groups, s->nlookup_key_groups));
 			for (int k = 0; k < s->nlookups; k++)
@@ -72,8 +72,16 @@ extra_pack(const ScopeSpec *s)
 				ints = list_concat(ints, list_make5_int((int) g->type, (int) g->coll, g->lookup, g->attr, g->is_key ? 1 : 0));
 			}
 		}
+		if (s->nbin_bands > 0)
+		{
+			ints = list_concat(ints, list_make2_int(s->nbin_bands, s->bin_band_meas));
+			for (int i = 0; i < s->nbin_bands; i++)
+				ints = lappend_int(ints, s->bin_band_masks[i]);
+		}
 	}
-	return list_make4(ints, quals, s->topk_dim_exprs, s->map_slot_vals);
+	return s->nbin_bands > 0 ?
+		list_make5(ints, quals, s->topk_dim_exprs, s->map_slot_vals, s->bin_band_vals) :
+		list_make4(ints, quals, s->topk_dim_exprs, s->map_slot_vals);
 }
 
 static void
@@ -90,6 +98,8 @@ extra_unpack(const List *extra, ScopeSpec *s)
 	s->topk_dim_exprs = lthird(extra);
 	if (list_length(extra) >= 4)
 		s->map_slot_vals = list_nth(extra, 3);
+	if (list_length(extra) >= 5)
+		s->bin_band_vals = list_nth(extra, 4);
 	s->nkey_rel_groups = list_nth_int(ints, 0);
 	s->nkey_rel_key_groups = list_nth_int(ints, 1);
 	s->ntopk_dims = list_nth_int(ints, 2);
@@ -209,6 +219,16 @@ extra_unpack(const List *extra, ScopeSpec *s)
 					.attr = list_nth_int(ints, at + 3),
 					.is_key = list_nth_int(ints, at + 4) != 0
 				};
+		}
+		if (at + 2 <= list_length(ints))
+		{
+			s->nbin_bands = list_nth_int(ints, at++);
+			s->bin_band_meas = list_nth_int(ints, at++);
+			SIFT_INVARIANT(s->nbin_bands >= 0 && s->nbin_bands <= SCOPE_MAX_BIN_BANDS &&
+						   at + s->nbin_bands <= list_length(ints),
+						   "corrupt packed scope spec bin_bands");
+			for (int i = 0; i < s->nbin_bands; i++)
+				s->bin_band_masks[i] = (uint8) list_nth_int(ints, at++);
 		}
 	}
 }

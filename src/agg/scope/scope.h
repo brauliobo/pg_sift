@@ -35,6 +35,7 @@ typedef enum ScopeColKind
 	SCOPE_COL_MAP_KEY,
 	SCOPE_COL_PERIOD,
 	SCOPE_COL_LOOKUP,
+	SCOPE_COL_BIN_BAND,
 	SCOPE_COL_KIND_COUNT
 } ScopeColKind;
 
@@ -54,6 +55,7 @@ scope_col_idx(int col, ScopeColKind kind)
 }
 
 #define SCOPE_TOPK_MAX	1000
+#define SCOPE_MAX_BIN_BANDS 6
 #define SCOPE_FCLAUSE_DIST_DIM 0x0400
 #define SCOPE_FCLAUSE_DIST_NOTNULL 0x0800
 #define SCOPE_FCLAUSE_ARR_FLAG 0x1000
@@ -200,6 +202,10 @@ typedef struct ScopeSpec
 	int			nlookup_groups;
 	int			nlookup_key_groups;
 	ScopeLookupGroup *lookup_groups;
+	int			nbin_bands;			/* GROUP BY CASE band histogram over bin_n[5] (0: none, 1..6) */
+	int			bin_band_meas;		/* measure slot for bin bands (-1 when map_each uses active slot) */
+	uint8		bin_band_masks[SCOPE_MAX_BIN_BANDS]; /* 6-bit mask per band: bits 0..4 = bin_n[0..4], bit 5 = nnull */
+	List	   *bin_band_vals;		/* nbin_bands Consts: output label per band */
 } ScopeSpec;
 
 typedef struct SiftScopeMemberWeight
@@ -325,6 +331,9 @@ typedef struct ScopePlan
 	List	   *lookup_null_exprs;
 	int			cap_lookup_groups;
 	bool		has_distinct_agg;
+	Expr	   *bin_band_expr;		/* GROUP BY CASE expression compiled into bin_band_* */
+	int			bin_qual_meas;		/* fact-level bin filter measure (-1: none) */
+	int			bin_qual_mask;		/* fact-level 6-bit bin filter mask */
 } ScopePlan;
 
 /* The statement binds the keys of the summary: by an expression, or by the relations it joins to the key (intersected with the keys it names) */

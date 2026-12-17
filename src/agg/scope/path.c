@@ -176,6 +176,7 @@ sift_agg_scope_alike(const ScopePlan *a, const ScopePlan *b)
 	x.summary_gen = y.summary_gen = 0;
 	x.is_table = y.is_table = false;
 	x.ord = y.ord = x.excl_col = y.excl_col = x.member_col = y.member_col = 0;
+	x.bin_band_meas = y.bin_band_meas = 0;
 	x.agg = palloc(Max(x.naggs, 1) * sizeof(*x.agg));
 	y.agg = palloc(Max(y.naggs, 1) * sizeof(*y.agg));
 	for (int i = 0; i < x.naggs; i++)

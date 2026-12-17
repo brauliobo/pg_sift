@@ -367,6 +367,7 @@ typedef struct VarsCtx
 	void	   *arg;
 	bool		presence;		/* only the presence of keys and the members of maps: the scan of an unnest reads no other virtual column of a document */
 	bool		guarded;		/* inside a conditional CASE/COALESCE branch: keep raising casts in the expression rather than eagerly shredding them */
+	Bitmapset  *unguarded_members;	/* member vatts already emitted unguarded in this expression */
 } VarsCtx;
 
 /* the column of whether the document doc has the key (SIFT_AGG_JPRES_VATT + its leaf), of a format that reads it; InvalidAttrNumber: none */
@@ -792,8 +793,9 @@ vars_mutator(Node *n, VarsCtx *ctx)
 	if ((!ctx->presence && (vatt = read_vatt(ctx->rel, n, ctx->values, &typid)) != InvalidAttrNumber &&
 		 (!ctx->guarded || !sift_agg_vatt_raises(vatt) || typid != BOOLOID)) ||
 		(ctx->values && ctx->member != NULL && (vatt = ctx->member(ctx->arg, (const Expr *) n, &typid)) != InvalidAttrNumber &&
-		 (!ctx->guarded || !sift_agg_vatt_is_member(vatt) || typid == TEXTOID || typid == JSONBOID)))
-		return (Node *) makeVar(ctx->rel->relid, vatt, typid, -1, exprCollation(n), 0);
+		 (!ctx->guarded || !sift_agg_vatt_is_member(vatt) || typid == TEXTOID || typid == JSONBOID ||
+		  bms_is_member(vatt - SIFT_AGG_JMEMBER_VATT, ctx->unguarded_members))))
+	{ if (!ctx->guarded && sift_agg_vatt_is_member(vatt)) ctx->unguarded_members = bms_add_member(ctx->unguarded_members, vatt - SIFT_AGG_JMEMBER_VATT); return (Node *) makeVar(ctx->rel->relid, vatt, typid, -1, exprCollation(n), 0); }
 	if (unhandled_map_cast(ctx->rel, n))
 		return copyObject(n);
 	if ((out = sift_agg_null_test_folded(ctx->rel, n)) != NULL)
@@ -817,13 +819,11 @@ vars_mutator(Node *n, VarsCtx *ctx)
 		CaseExpr   *c = copyObject((CaseExpr *) n);
 		const bool	was_guarded = ctx->guarded;
 		List	   *args = NIL;
-
 		ctx->truth = false;
 		if (c->arg != NULL) c->arg = (Expr *) vars_mutator((Node *) c->arg, ctx);
 		foreach_node(CaseWhen, w, c->args)
 		{
 			CaseWhen   *nw = palloc(sizeof(CaseWhen));
-
 			*nw = *w;
 			ctx->guarded = was_guarded || c->arg != NULL || foreach_current_index(w) > 0;
 			ctx->truth = c->arg == NULL;
@@ -843,7 +843,6 @@ vars_mutator(Node *n, VarsCtx *ctx)
 		CoalesceExpr *c = copyObject((CoalesceExpr *) n);
 		const bool	was_guarded = ctx->guarded;
 		List	   *args = NIL;
-
 		ctx->truth = false;
 		foreach_ptr(Node, arg, c->args)
 		{ ctx->guarded = was_guarded || foreach_current_index(arg) > 0; args = lappend(args, vars_mutator(arg, ctx)); }
@@ -861,8 +860,9 @@ Expr *
 sift_agg_json_vars(const SiftAggRel *rel, const Expr *e, bool values, bool truth, SiftAggMemberVatt member, void *arg)
 {
 	VarsCtx		ctx = {rel, values, truth, member, arg};
-
-	return (Expr *) vars_mutator((Node *) e, &ctx);
+	Expr	   *out = (Expr *) vars_mutator((Node *) e, &ctx);
+	bms_free(ctx.unguarded_members);
+	return out;
 }
 
 bool

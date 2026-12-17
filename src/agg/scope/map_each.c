@@ -636,8 +636,8 @@ sift_agg_scope_const_double(const Const *c, double *out)
 	}
 }
 
-static bool
-map_bin_filter(const ScopePlan *p, const Node *n, int *mask)
+bool
+sift_agg_scope_map_bin_filter(const ScopePlan *p, const Node *n, int *mask)
 {
 	Oid			typid = InvalidOid;
 
@@ -699,7 +699,7 @@ map_bin_filter(const ScopePlan *p, const Node *n, int *mask)
 		{
 			int			bm;
 
-			if (!map_bin_filter(p, arg, &bm))
+			if (!sift_agg_scope_map_bin_filter(p, arg, &bm))
 				return false;
 			acc = be->boolop == AND_EXPR ? (acc & bm) : (acc | bm);
 		}
@@ -742,7 +742,7 @@ sift_agg_scope_map_each_agg(ScopePlan *p, Aggref *written, Aggref *a, SiftAggCal
 			if (sift_agg_scope_compile_arr_filter(p, (const Node *) a->aggfilter, &g->fclause) ||
 				sift_agg_scope_compile_dim_filter(p, (const Node *) a->aggfilter, &g->fclause))
 				g->kind = SAGG_COUNT_STAR;
-			else if (map_bin_filter(p, (const Node *) a->aggfilter, &bmask))
+			else if (sift_agg_scope_map_bin_filter(p, (const Node *) a->aggfilter, &bmask))
 			{
 				g->kind = SAGG_COUNT;
 				g->fclause = (bmask & 31) + 1;
@@ -775,7 +775,7 @@ sift_agg_scope_map_each_agg(ScopePlan *p, Aggref *written, Aggref *a, SiftAggCal
 		return false;
 	if ((case_pred = sift_agg_scope_case_count(a, kind)) != NULL)
 	{
-		if (!map_bin_filter(p, case_pred, &bmask))
+		if (!sift_agg_scope_map_bin_filter(p, case_pred, &bmask))
 			return false;
 		g->kind = kind;
 		g->arg = (SiftAggCol) {.attno = rep,.typid = INT8OID};
@@ -794,7 +794,7 @@ sift_agg_scope_map_each_agg(ScopePlan *p, Aggref *written, Aggref *a, SiftAggCal
 		if (sift_agg_scope_compile_arr_filter(p, (const Node *) a->aggfilter, &g->fclause) ||
 			sift_agg_scope_compile_dim_filter(p, (const Node *) a->aggfilter, &g->fclause))
 			;
-		else if (kind == SAGG_COUNT && map_bin_filter(p, (const Node *) a->aggfilter, &bmask))
+		else if (kind == SAGG_COUNT && sift_agg_scope_map_bin_filter(p, (const Node *) a->aggfilter, &bmask))
 			g->fclause = (bmask & 31) + 1;
 		else
 			return false;

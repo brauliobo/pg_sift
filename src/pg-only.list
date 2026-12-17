@@ -149,6 +149,7 @@ agg/safety.c
 agg/safety.h
 agg/safety_rls.c
 agg/scan_src.h
+agg/scope/bin_band.c
 agg/scope/candidate.c
 agg/scope/cover.c
 agg/scope/dim_compose.c
@@ -549,6 +550,7 @@ col/f2/agg/scan_plan.c
 col/f2/agg/scan_schedule.bounds.def
 col/f2/agg/scan_table.c
 col/f2/agg/scope/acc.h
+col/f2/agg/scope/bin_band.c
 col/f2/agg/scope/buffer.bounds.def
 col/f2/agg/scope/cover.c
 col/f2/agg/scope/dim_ext.c

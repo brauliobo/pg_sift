@@ -242,6 +242,8 @@ compile_walk(Node *n, ScopePlan *p)
 		if (ls >= 0)
 			return add_col(p, (Expr *) n, scope_col_slot(SCOPE_COL_LOOKUP, ls)), false;
 	}
+	if (p->bin_band_expr != NULL && equal(n, p->bin_band_expr))
+		return add_col(p, (Expr *) n, scope_col_slot(SCOPE_COL_BIN_BAND, 0)), false;
 	if (IsA(n, Var))
 		return true;
 	return expression_tree_walker(n, compile_walk, p);
@@ -271,10 +273,12 @@ compile_fact_qual(ScopePlan *p, Expr *clause)
 		const NullTest *nt = (const NullTest *) clause;
 		const int	col = IsA(nt->arg, Var) && !nt->argisrow ? sift_agg_scope_index_col(p, (const Var *) nt->arg) : -1;
 
-		return (col > 0 && !sift_agg_scope_is_dim_col(p, col) && compile_soft_delete(p, (NullTest *) clause)) || sift_agg_scope_compile_dim_qual(p, clause);
+		return (col > 0 && !sift_agg_scope_is_dim_col(p, col) && compile_soft_delete(p, (NullTest *) clause)) ||
+			sift_agg_scope_compile_dim_qual(p, clause) || sift_agg_scope_compile_bin_qual(p, clause);
 	}
 	return (IsA(clause, OpExpr) && sift_agg_scope_compile_window_qual(p, (OpExpr *) clause)) ||
-		sift_agg_scope_compile_dim_qual(p, clause) || sift_agg_scope_compile_member_cover(p, clause);
+		sift_agg_scope_compile_dim_qual(p, clause) || sift_agg_scope_compile_member_cover(p, clause) ||
+		sift_agg_scope_compile_bin_qual(p, clause);
 }
 
 static bool
@@ -351,6 +355,8 @@ compile_groups(ScopePlan *p)
 			add_col(p, (Expr *) g, scope_col_slot(SCOPE_COL_MAP_KEY, p->spec.nmap_groups - 1));
 		else if (p->nlookup_rels > 0 && sift_agg_scope_compile_lookup_group(p, g, &kr_idx))
 			add_col(p, (Expr *) g, scope_col_slot(SCOPE_COL_LOOKUP, kr_idx));
+		else if (sift_agg_scope_compile_bin_band(p, g))
+			add_col(p, (Expr *) g, scope_col_slot(SCOPE_COL_BIN_BAND, 0));
 		else if (sift_agg_scope_runtime_stable_expr(g))
 			continue;
 		else
@@ -445,6 +451,7 @@ compile_target(ScopePlan *p, GroupPathExtraData *extra, RelOptInfo *out)
 		  compile_exprs(p, (Node *) out->reltarget->exprs) && (extra->havingQual == NULL || compile_exprs(p, extra->havingQual)) &&
 		  sift_agg_scope_finalize_dims(p) && (p->spec.nperiods == 0 || p->spec.ndim_joins == 0) &&
 		  (!p->spec.map_each || sift_agg_scope_map_each_finalize(p)) && sift_agg_scope_finalize_lookups(p) &&
+		  sift_agg_scope_finalize_bin_bands(p) &&
 		  (!p->spec.by_member || (p->layout.has_entity_month && p->layout.has_dsets && p->spec.key_given && !p->spec.key_array && !p->spec.has_dim_usage && p->spec.nkey_rel_groups == 0 && !p->spec.by_key)) &&
 		  (!p->spec.has_member_rel || (p->spec.key_given && !p->spec.key_array && !p->spec.by_key && !p->spec.by_member)) &&
 		  sift_agg_scope_key_count_ok(p, 1) && grain_distinct_ok(p)))
@@ -468,9 +475,10 @@ shape_ok(PlannerInfo *root)
 static void
 reset_spec(ScopePlan *p, int ord)
 {
-	p->spec = (ScopeSpec) {.relid = RelationGetRelid(p->irel),.summary_oid = p->summary != NULL ? RelationGetRelid(p->summary) : InvalidOid,.is_table = p->index == NULL,.ord = ord,.key_type = p->spec.key_type,.group_dim = -1,.use_rollup = -1};
+	p->spec = (ScopeSpec) {.relid = RelationGetRelid(p->irel),.summary_oid = p->summary != NULL ? RelationGetRelid(p->summary) : InvalidOid,.is_table = p->index == NULL,.ord = ord,.key_type = p->spec.key_type,.group_dim = -1,.use_rollup = -1,.bin_band_meas = -1};
 	p->cap_aggs = p->cap_cols = p->cap_groups = p->cap_filters = p->cap_lookup_groups = 0;
-	p->key_expr = p->month_expr = p->dim_group_expr = p->member_cover_expr = NULL; p->period_shift_var = NULL; p->member_cover_path = NULL; p->pairs_member_att = InvalidAttrNumber;
+	p->key_expr = p->month_expr = p->dim_group_expr = p->member_cover_expr = p->bin_band_expr = NULL; p->period_shift_var = NULL; p->member_cover_path = NULL; p->pairs_member_att = InvalidAttrNumber;
+	p->bin_qual_meas = -1; p->bin_qual_mask = 63;
 	if (p->ndim_rels > 0) p->spec.dim_joins = palloc0_array(ScopeDimJoin, p->ndim_rels);
 	if (p->nlookup_rels > 0) p->spec.lookups = palloc0_array(ScopeLookupJoin, p->nlookup_rels);
 	p->dim_null_exprs = p->lookup_null_exprs = p->lo_exprs = p->hi_exprs = p->lo_strats = p->hi_strats = p->dim_set_exprs = p->period_exprs = p->map_out_exprs = p->scan_tlist = NIL;

@@ -97,7 +97,12 @@ extern bool sift_agg_scope_map_each_prepare(ScopePlan *p);
 extern bool sift_agg_scope_map_each_group(ScopePlan *p, Node *g);
 extern int	sift_agg_scope_map_each_out_col(ScopePlan *p, Node *n);
 extern bool sift_agg_scope_map_each_agg(ScopePlan *p, Aggref *written, Aggref *a, SiftAggCall *g);
+extern bool sift_agg_scope_map_bin_filter(const ScopePlan *p, const Node *n, int *mask);
 extern bool sift_agg_scope_map_each_finalize(ScopePlan *p);
+/* bin_band.c: GROUP BY CASE score-band histogram over stored bin_n[5] */
+extern bool sift_agg_scope_compile_bin_qual(ScopePlan *p, const Expr *clause);
+extern bool sift_agg_scope_compile_bin_band(ScopePlan *p, Node *g);
+extern bool sift_agg_scope_finalize_bin_bands(ScopePlan *p);
 extern bool sift_agg_scope_map_rel_fn(PlannerInfo *root, const RelOptInfo *rel, const ScopePlan *p,
 									  bool allow_join, int *col_out, bool *is_text_out);
 extern bool sift_agg_scope_mentions_rel(Node *n, Index relid);

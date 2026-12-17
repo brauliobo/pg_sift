@@ -297,7 +297,7 @@ sift_f2_scope_map_each_emit(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScop
 							int64 merged_keys, Datum member_key_datum, TupleDesc tdesc,
 							SiftScopeEmitRow emit, void *arg, bool *inexact)
 {
-	const bool	grouped = sp->by_key || sp->by_member || sp->by_month || sp->grouped_const || sp->ngroup_dims > 0 || sp->nkey_rel_groups > 0 || sp->nmap_groups > 0;
+	const bool	grouped = sp->by_key || sp->by_member || sp->by_month || sp->grouped_const || sp->ngroup_dims > 0 || sp->nkey_rel_groups > 0 || sp->nmap_groups > 0 || sp->nbin_bands > 0;
 	int			slot_grp[SIFT_SCOPE_LAYOUT_MEAS];
 	int			grp_rep[SIFT_SCOPE_LAYOUT_MEAS];
 	uint64		grp_dist[SIFT_SCOPE_LAYOUT_MEAS];
@@ -370,6 +370,69 @@ sift_f2_scope_map_each_emit(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScop
 			syn.shape.float_meas = (syn.leaf[0].zflags & SIFT_SLA_FLOAT) ? 1U : 0U;
 			syn.shape.bin_meas = (syn.leaf[0].zflags & SIFT_SLA_BINS) ? 1U : 0U;
 			use_c = &syn;
+		}
+		if (sp->nbin_bands > 0)
+		{
+			const SiftScopeLeafAgg *l = &use_c->leaf[ngroups != sp->nmap_active ? 0 : use_attno];
+
+			if (!(l->zflags & SIFT_SLA_BINS))
+				return (void) (*inexact = true);
+			for (int b = 0; b < sp->nbin_bands; b++)
+			{
+				const uint8 bm = sp->bin_band_masks[b] & 31;
+				uint64		band_rows = 0;
+
+				for (int k = 0; k < 5; k++)
+					if ((bm >> k) & 1)
+						band_rows += l->bin_n[k];
+				if (band_rows == 0)
+					continue;
+				v = palloc0(Max(sp->ncols, 1) * sizeof(Datum));
+				n = palloc0(Max(sp->ncols, 1) * sizeof(bool));
+				for (int i = 0; i < sp->ncols; i++)
+				{
+					const int	ci = sp->col[i];
+					const int	mkidx = scope_col_idx(ci, SCOPE_COL_MAP_KEY);
+					const int	kridx = scope_col_idx(ci, SCOPE_COL_KEY_REL_GROUP);
+
+					if (scope_col_idx(ci, SCOPE_COL_BIN_BAND) == 0)
+					{
+						const Const *bv = list_nth_node(Const, sp->bin_band_vals, b);
+
+						n[i] = bv->constisnull;
+						v[i] = bv->constvalue;
+					}
+					else if (mkidx >= 0)
+						fill_map_key_col(sp, grp_rep[g], mkidx, &v[i], &n[i]);
+					else if (kridx >= 0 && kr_vals != NULL)
+					{
+						n[i] = kr_nulls[kridx];
+						v[i] = kr_vals[kridx];
+					}
+					else if (scope_col_idx(ci, SCOPE_COL_PERIOD) >= 0)
+						n[i] = false;
+					else if (ci >= 0)
+					{
+						const SiftAggCall *call = &sp->agg[ci];
+						const uint8 em = call->fclause > 0 ? (bm & (uint8) (call->fclause - 1)) : bm;
+						uint64		cnt = 0;
+
+						for (int k = 0; k < 5; k++)
+							if ((em >> k) & 1)
+								cnt += l->bin_n[k];
+						v[i] = Int64GetDatum((int64) cnt);
+					}
+					else if (ci == SCOPE_COL_KEY)
+						v[i] = sp->by_member ? member_key_datum : key;
+					else if (ci == SCOPE_COL_MEMBER)
+						v[i] = key;
+					else if (ci == SCOPE_COL_MONTH)
+						v[i] = sift_f2_scope_bucket_datum(sp, grain, month);
+				}
+				emit(arg, v, n);
+				emitted = true;
+			}
+			continue;
 		}
 		v = palloc0(Max(sp->ncols, 1) * sizeof(Datum));
 		n = palloc0(Max(sp->ncols, 1) * sizeof(bool));
@@ -792,7 +855,7 @@ sift_f2_scope_map_dim_emit(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScope
 						   SiftScopeEmitRow emit, void *arg, bool *inexact)
 {
 	sift_phase_visit(sift_resource_id(agg_scope_map, scope_map_dim_emit_visits, count));
-	const bool	grouped = sp->by_key || sp->by_member || sp->by_month || sp->grouped_const || sp->ngroup_dims > 0 || sp->nkey_rel_groups > 0 || sp->nmap_groups > 0;
+	const bool	grouped = sp->by_key || sp->by_member || sp->by_month || sp->grouped_const || sp->ngroup_dims > 0 || sp->nkey_rel_groups > 0 || sp->nmap_groups > 0 || sp->nbin_bands > 0;
 	const SiftScopeDim *sd;
 	int			dim_slot[SIFT_SCOPE_DIMS_CAP];
 	int			slot_grp[SIFT_SCOPE_LAYOUT_MEAS];
