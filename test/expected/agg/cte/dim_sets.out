@@ -136,32 +136,35 @@ END $$;
 \set sub_query 'SELECT f.kind, count(*), sum(f.score) FROM facts f WHERE f.dim_id IN (SELECT id FROM dim_scope) GROUP BY 1'
 \pset format unaligned
 -- Format 1 keeps the shared copy when the rewritten semi-join has no Sift aggregate path.
-WITH cases(name, routes, q) AS (VALUES
- ('one reader', 1, 'WITH dim_scope AS MATERIALIZED (' || :'body' || '),
+-- Single-level materialized dim_scope CTEs route conservatively without inlining; multi-level readers still inline when safe.
+WITH cases(name, keep_cte, routes, q) AS (VALUES
+ ('one reader', true, 1, 'WITH dim_scope AS MATERIALIZED (' || :'body' || '),
                     fact_rows AS (SELECT f.*, d.name FROM facts f JOIN dim_scope d ON d.id = f.dim_id)
                     SELECT kind, name, count(*), sum(score) FROM fact_rows GROUP BY 1, 2'),
- ('two readers', 2, 'WITH dim_scope AS MATERIALIZED (' || :'body' || ') ' || :'join_query' || ' UNION ALL ' || :'sub_query'),
- ('implicit materialization', 2, 'WITH dim_scope AS (' || :'body' || ') ' || :'join_query' || ' UNION ALL ' || :'sub_query'),
- ('raising qual', 0, 'WITH dim_scope AS MATERIALIZED (SELECT * FROM dims WHERE 1 / divisor > 0) ' || :'join_query'),
- ('raising IN', 0, 'WITH dim_scope AS MATERIALIZED (SELECT * FROM dims WHERE id IN (SELECT 1 / group_id FROM grp_dims WHERE 1 / (1 - group_id) > 0)) ' || :'join_query'),
- ('raising scalar', 0, 'WITH dim_scope AS MATERIALIZED (SELECT * FROM dims WHERE id = (' || :'members' || ')) ' || :'join_query'),
- ('outer error barrier', 0, 'WITH dim_scope AS MATERIALIZED (' || :'body' || ')
+ ('two readers', false, 2, 'WITH dim_scope AS MATERIALIZED (' || :'body' || ') ' || :'join_query' || ' UNION ALL ' || :'sub_query'),
+ ('implicit materialization', false, 2, 'WITH dim_scope AS (' || :'body' || ') ' || :'join_query' || ' UNION ALL ' || :'sub_query'),
+ ('raising qual', true, 0, 'WITH dim_scope AS MATERIALIZED (SELECT * FROM dims WHERE 1 / divisor > 0) ' || :'join_query'),
+ ('raising IN', true, 0, 'WITH dim_scope AS MATERIALIZED (SELECT * FROM dims WHERE id IN (SELECT 1 / group_id FROM grp_dims WHERE 1 / (1 - group_id) > 0)) ' || :'join_query'),
+ ('raising scalar', true, 0, 'WITH dim_scope AS MATERIALIZED (SELECT * FROM dims WHERE id = (' || :'members' || ')) ' || :'join_query'),
+ ('outer error barrier', true, 1, 'WITH dim_scope AS MATERIALIZED (' || :'body' || ')
                              SELECT f.kind, count(*) FROM facts f JOIN dim_scope d ON d.id = f.dim_id WHERE 1 / d.divisor > 0 GROUP BY 1'),
- ('raising fact reader', 0, 'WITH dim_scope AS MATERIALIZED (' || :'body' || '),
+ ('raising fact reader', true, 0, 'WITH dim_scope AS MATERIALIZED (' || :'body' || '),
    fact_rows AS MATERIALIZED (SELECT f.* FROM facts f JOIN dim_scope d ON d.id = f.dim_id WHERE 1 / d.divisor > 0)
    SELECT kind, count(*), sum(score) FROM fact_rows GROUP BY 1 UNION ALL ' || :'join_query'),
- ('volatile', 0, 'WITH dim_scope AS MATERIALIZED (' || :'body' || ' AND random() < 2) ' || :'join_query'),
- ('limited', 0, 'WITH dim_scope AS MATERIALIZED (' || :'body' || ' ORDER BY id LIMIT 1) ' || :'join_query'),
- ('unrelated', 0, 'WITH dim_scope AS MATERIALIZED (' || :'body' || ')
+ ('volatile', true, 1, 'WITH dim_scope AS MATERIALIZED (' || :'body' || ' AND random() < 2) ' || :'join_query'),
+ ('limited', true, 1, 'WITH dim_scope AS MATERIALIZED (' || :'body' || ' ORDER BY id LIMIT 1) ' || :'join_query'),
+ ('unrelated', true, 0, 'WITH dim_scope AS MATERIALIZED (' || :'body' || ')
                    SELECT count(*) FROM facts UNION ALL SELECT count(*) FROM dim_scope'),
- ('copy budget', 0, 'WITH dim_scope AS MATERIALIZED (' || :'body' || '),
+ ('copy budget', true, 0, 'WITH dim_scope AS MATERIALIZED (' || :'body' || '),
                      fact_rows AS NOT MATERIALIZED (SELECT f.* FROM facts f JOIN dim_scope d ON d.id = f.dim_id) ' ||
                     (SELECT string_agg('SELECT count(*) FROM fact_rows', ' UNION ALL ') FROM generate_series(1, 33)))
 )
-SELECT name, cte_scan = (expected_routes = 0) AND scope_routes = expected_routes
+SELECT name, cte_scan = expected_keep AND scope_routes = expected_routes
              AND (expected_routes = 0 OR aggregate_scan) AS plan_ok, same_result, result_state
 FROM cases,
-  LATERAL (SELECT CASE WHEN current_setting('sift.test_create_format1', true) = 'on' THEN 0 ELSE routes END) format(expected_routes),
+  LATERAL (SELECT current_setting('sift.test_create_format1', true) IS NOT DISTINCT FROM 'on' OR keep_cte,
+                  CASE WHEN current_setting('sift.test_create_format1', true) = 'on' THEN 0 ELSE routes END)
+          format(expected_keep, expected_routes),
   LATERAL pg_temp.checked(q) ORDER BY name;
 name|plan_ok|same_result|result_state
 copy budget|t|t|00000
@@ -219,13 +222,13 @@ t|00000
 (1 row)
 COMMENT ON INDEX grp_dims_dim_id_group_id_sift_journal IS 'user-managed scope journal';
 \set body 'SELECT d.id, jsonb_build_object(''id'', d.id, ''name'', d.name) AS info FROM dims d WHERE d.id IN (' :members ')'
-WITH cases(name, routes, q) AS (VALUES
- ('journaled dimension', 1, 'WITH dim_scope AS MATERIALIZED (' || :'body' || ')
+WITH cases(name, keep_cte, routes, q) AS (VALUES
+ ('journaled dimension', true, 1, 'WITH dim_scope AS MATERIALIZED (' || :'body' || ')
                              SELECT d.info, count(*), sum(f.score) FROM facts f JOIN dim_scope d ON d.id = f.dim_id GROUP BY 1'),
- ('journaled dimension, two readers', 1, 'WITH dim_scope AS MATERIALIZED (' || :'body' || '),
+ ('journaled dimension, two readers', false, 1, 'WITH dim_scope AS MATERIALIZED (' || :'body' || '),
                                           counts AS (SELECT f.dim_id, count(*) FROM facts f JOIN dim_scope d ON d.id = f.dim_id GROUP BY 1)
                                           SELECT counts.*, d.info FROM counts JOIN dim_scope d ON d.id = counts.dim_id'),
- ('dimension-dependent lateral reader', 0, 'WITH dim_scope AS MATERIALIZED (' || :'body' || '),
+ ('dimension-dependent lateral reader', true, 0, 'WITH dim_scope AS MATERIALIZED (' || :'body' || '),
    fact_rows AS MATERIALIZED (
      SELECT f.kind, f.score, j.item FROM facts f JOIN dim_scope d ON d.id = f.dim_id
      CROSS JOIN LATERAL (
@@ -233,19 +236,21 @@ WITH cases(name, routes, q) AS (VALUES
      ) j
    )
    SELECT kind, count(*), sum(item) FROM fact_rows GROUP BY 1 UNION ALL ' || :'join_query'),
- ('fact-only raising reader', 1, 'WITH dim_scope AS MATERIALIZED (' || :'body' || '),
+ ('fact-only raising reader', false, 1, 'WITH dim_scope AS MATERIALIZED (' || :'body' || '),
    fact_rows AS MATERIALIZED (
      SELECT f.kind, f.score, j.item FROM facts f JOIN dim_scope d ON d.id = f.dim_id
      CROSS JOIN LATERAL jsonb_to_recordset(jsonb_build_array(jsonb_build_object(''item'', f.score))) AS j(item int)
    )
    SELECT kind, count(*), sum(item) FROM fact_rows GROUP BY 1 UNION ALL ' || :'join_query'),
- ('same relation', 0, 'WITH dim_scope AS MATERIALIZED (' || :'body' || ')
+ ('same relation', true, 0, 'WITH dim_scope AS MATERIALIZED (' || :'body' || ')
                        SELECT count(*) FROM dims p JOIN dim_scope d ON d.id = p.id')
 )
-SELECT name, cte_scan = (expected_routes = 0) AND scope_routes = expected_routes
+SELECT name, cte_scan = expected_keep AND scope_routes = expected_routes
              AND (expected_routes = 0 OR aggregate_scan) AS plan_ok, same_result, result_state
 FROM cases,
-  LATERAL (SELECT CASE WHEN current_setting('sift.test_create_format1', true) = 'on' THEN 0 ELSE routes END) format(expected_routes),
+  LATERAL (SELECT current_setting('sift.test_create_format1', true) IS NOT DISTINCT FROM 'on' OR keep_cte,
+                  CASE WHEN current_setting('sift.test_create_format1', true) = 'on' THEN 0 ELSE routes END)
+          format(expected_keep, expected_routes),
   LATERAL pg_temp.checked(q) ORDER BY name;
 name|plan_ok|same_result|result_state
 dimension-dependent lateral reader|t|t|00000
