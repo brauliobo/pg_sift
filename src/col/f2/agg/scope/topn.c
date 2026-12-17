@@ -340,6 +340,9 @@ topn_collect_key(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeMonthWindo
 		return topn_refuse(why, "a row of the key may have a NULL order value, which sorts first");
 	if (ring != 0 && edited && sift_f2_scope_added_rank(sc, key, ring, sp->limit, NULL))
 		return topn_refuse(why, "rows the summary lacks rank among the newest of a ring the pair edits leave unchecked");
+	if (root != NULL && w->ranged && hi < PG_INT64_MAX && ring == 0 && !edited &&
+		!sift_f2_scope_meta_topk_in_reach(&sc->meta, &key, 1, hi, want))
+		return topn_refuse(why, "the rows of the key above the window are more than a read of its ring takes");
 	if (root != NULL)
 		n = window_rows(sc, root, ring, want, lo, hi, sp->tie_col > 0 ? &tie_at_cut : NULL, &rows, &complete);
 	if (!complete && n < want)

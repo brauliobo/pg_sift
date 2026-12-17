@@ -282,7 +282,8 @@ compile_fact_qual(ScopePlan *p, Expr *clause)
 
 		return (col > 0 && !sift_agg_scope_is_dim_col(p, col) && compile_soft_delete(p, (NullTest *) clause)) || sift_agg_scope_compile_dim_qual(p, clause);
 	}
-	return (IsA(clause, OpExpr) && sift_agg_scope_compile_window_qual(p, (OpExpr *) clause)) || sift_agg_scope_compile_dim_qual(p, clause);
+	return (IsA(clause, OpExpr) && sift_agg_scope_compile_window_qual(p, (OpExpr *) clause)) ||
+		sift_agg_scope_compile_dim_qual(p, clause) || sift_agg_scope_compile_member_cover(p, clause);
 }
 
 static bool
@@ -450,6 +451,7 @@ compile_target(ScopePlan *p, GroupPathExtraData *extra, RelOptInfo *out)
 		  sift_agg_scope_finalize_dims(p) && (p->spec.nperiods == 0 || p->spec.ndim_joins == 0) &&
 		  (!p->spec.map_each || sift_agg_scope_map_each_finalize(p)) &&
 		  (!p->spec.by_member || (p->layout.has_entity_month && p->layout.has_dsets && p->spec.key_given && !p->spec.key_array && !p->spec.has_dim_usage && p->spec.nkey_rel_groups == 0 && !p->spec.by_key)) &&
+		  (!p->spec.has_member_rel || (p->spec.key_given && !p->spec.key_array && !p->spec.by_key && !p->spec.by_member)) &&
 		  sift_agg_scope_key_count_ok(p, 1) && grain_distinct_ok(p)))
 		return false;
 	order_like_target(p, out->reltarget);
@@ -477,7 +479,7 @@ reset_spec(ScopePlan *p, int ord)
 {
 	p->spec = (ScopeSpec) {.relid = RelationGetRelid(p->irel),.summary_oid = p->summary != NULL ? RelationGetRelid(p->summary) : InvalidOid,.is_table = p->index == NULL,.ord = ord,.key_type = p->spec.key_type,.group_dim = -1,.use_rollup = -1};
 	p->cap_aggs = p->cap_cols = p->cap_groups = p->cap_filters = 0;
-	p->key_expr = p->month_expr = p->dim_group_expr = NULL; p->period_shift_var = NULL;
+	p->key_expr = p->month_expr = p->dim_group_expr = p->member_cover_expr = NULL; p->period_shift_var = NULL; p->member_cover_path = NULL; p->pairs_member_att = InvalidAttrNumber;
 	if (p->ndim_rels > 0)
 		p->spec.dim_joins = palloc0_array(ScopeDimJoin, p->ndim_rels);
 	p->dim_null_exprs = p->lo_exprs = p->hi_exprs = p->lo_strats = p->hi_strats = p->dim_set_exprs = p->period_exprs = p->map_out_exprs = p->scan_tlist = NIL;
@@ -545,7 +547,7 @@ compile_on(ScopePlan *p, const ScopePlan *like, GroupPathExtraData *extra, RelOp
 		if (mode != SCOPE_SCAN && p->scope->exec != NULL && compile_target(p, extra, out) && sift_agg_scope_semi_ok(p) &&
 			(like == NULL || sift_agg_scope_alike(like, p)))
 			ok = true;
-		else if (mode != SCOPE_SUMMARY && p->summary == NULL)
+		else if (mode != SCOPE_SUMMARY && p->summary == NULL && !p->spec.has_member_rel)
 		{
 			reset_spec(p, ord);
 			ok = compile_scan(p, extra, out) && sift_agg_scope_semi_ok(p) && (like == NULL || sift_agg_scope_alike(like, p));
@@ -744,7 +746,7 @@ try_topk_path(ScopePlan *p, PlannerInfo *root, RelOptInfo *out, PathTarget *targ
 	CustomPath *cp;
 	Path	   *join;
 
-	if (!compile_topk(p, target) || (join = sift_agg_scope_take_child(out, root->limit_tuples)) == NULL)
+	if (!compile_topk(p, target) || !sift_agg_scope_topk_in_reach(p) || (join = sift_agg_scope_take_child(out, root->limit_tuples)) == NULL)
 		return false;
 	cp = (CustomPath *) sift_agg_make_path(out, &sift_agg_scope_path_methods, 0, 0,
 		p->spec.limit > 0 && p->spec.offset >= 0 ? p->spec.limit + p->spec.offset : join->rows, root->sort_pathkeys, NIL, list_make1(join));
@@ -756,6 +758,7 @@ try_topk_path(ScopePlan *p, PlannerInfo *root, RelOptInfo *out, PathTarget *targ
 	sift_agg_force_price(&cp->path);
 	if (OidIsValid(p->spec.summary_oid))
 		sift_agg_arm_priced("sift_scope", cp->path.total_cost, join->total_cost);
+	if (cp->path.total_cost >= join->total_cost) { add_path(out, join); return false; }
 	add_path(out, &cp->path);
 	if (!list_member_ptr(out->pathlist, cp))
 		add_path(out, join);

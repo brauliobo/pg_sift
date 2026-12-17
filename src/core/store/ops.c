@@ -230,6 +230,9 @@ scope_intersect(const SiftScopeOps *a, const SiftScopeOps *b, MemoryContext cx)
 	o->topk_paths = BOTH(topk_paths);
 	o->route_key = BOTH(route_key);
 	o->key_rows = BOTH(key_rows);
+	o->topk_window_in_reach = BOTH(topk_window_in_reach);
+	o->members_covered = BOTH(members_covered);
+	o->key_summary_state = BOTH(key_summary_state);
 	o->build_router = BOTH(build_router);
 	o->router_nparts = BOTH(router_nparts);
 	o->router_counts = BOTH(router_counts);

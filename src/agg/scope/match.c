@@ -161,6 +161,7 @@ key_clause(const Node *c, int varno, AttrNumber attno, Expr **k)
 	*k = (Expr *) r;
 	return true;
 }
+bool sift_agg_scope_key_clause(const Node *c, int varno, AttrNumber attno, Expr **k) { return key_clause(c, varno, attno, k); }
 
 /* var(v1, a1) = var(v2, a2), in either order */
 static bool
@@ -406,70 +407,67 @@ one_path(const Query *a, const Cond *c, int varno, const SiftScopeLeg *leg)
 	return s;
 }
 
-/* The two arms of the UNION, the first path's first whichever order the statement wrote them in; why they are not two plain selects of the two paths (NULL: they are) */
 static const char *
-union_arms(const Query *q, const SiftScopeLeg legs[2], const Query **a, const Query **b, List **qa, List **qb, int *r, int *g, int *m)
+union_arms(const Query *q, const SiftScopeLeg legs[2], const Query **a, const Query **b, List **qa, List **qb, int *r, int *g, int *m, bool *nested)
 {
 	const SetOperationStmt *so = (const SetOperationStmt *) q->setOperations;
-	List	   *ra,
-			   *rb;
+	List	   *ra = NIL, *rb = NIL;
+	bool		pa, pb;
 
+	*nested = false;
 	*a = rt_fetch(((RangeTblRef *) so->larg)->rtindex, q->rtable)->subquery;
 	*b = rt_fetch(((RangeTblRef *) so->rarg)->rtindex, q->rtable)->subquery;
-	if (*a == NULL || *b == NULL || !plain_arm(*a, &ra, qa) || !plain_arm(*b, &rb, qb))
+	pa = *a != NULL && plain_arm(*a, &ra, qa);
+	pb = *b != NULL && plain_arm(*b, &rb, qb);
+	if (!pa && !pb)
 		return "an arm of the union is not a plain select: it has DISTINCT, GROUP BY, LIMIT, an aggregate, a sub-select or a join that is not an inner join";
-	if (!first_shape(*a, ra, &legs[0]))
+	if (!(pa && first_shape(*a, ra, &legs[0])))
 	{
-		const Query *t = *a;
-		List	   *tq = *qa,
-				   *tr = ra;
-
-		*a = *b;
-		*b = t;
-		*qa = *qb;
-		*qb = tq;
-		ra = rb;
-		rb = tr;
+		const Query *t = *a; List *tq = *qa, *tr = ra; bool tp = pa;
+		*a = *b; *b = t; *qa = *qb; *qb = tq; ra = rb; rb = tr; pa = pb; pb = tp;
 	}
-	if (!first_shape(*a, ra, &legs[0]) || !second_shape(*b, rb, &legs[1], g, m))
-		return "the union is not the two paths of a scope: one select reads only the pairs relation, the other its joined relation and the relation that lists the member of each group";
+	if (!pa || !first_shape(*a, ra, &legs[0]))
+		return !pa || !pb ? "an arm of the union is not a plain select: it has DISTINCT, GROUP BY, LIMIT, an aggregate, a sub-select or a join that is not an inner join" : "the union is not the two paths of a scope: one select reads only the pairs relation, the other its joined relation and the relation that lists the member of each group";
 	*r = linitial_int(ra);
+	if (!pb)
+		*nested = true;
+	else if (!second_shape(*b, rb, &legs[1], g, m))
+		return "the union is not the two paths of a scope: one select reads only the pairs relation, the other its joined relation and the relation that lists the member of each group";
 	return NULL;
 }
 
-/* The UNION of a select of each path; UNION ALL when the statement counts a member once (IN, EXISTS). *why: why it is not (NULL with a match) */
 static Query *
 match_union(const Query *q, const SiftScopeLeg legs[2], bool once, const char **why)
 {
 	const SetOperationStmt *so = (const SetOperationStmt *) q->setOperations;
-	const Query *a,
-			   *b;
-	List	   *qa,
-			   *qb;
-	int			r,
-				g,
-				m;
+	const Query *a, *b;
+	List	   *qa, *qb;
+	int			r, g = 0, m = 0;
+	bool		nested = false;
 	Cond		ca;
 	Expr	   *kb = NULL;
-	Roles		ra,
-				rb;
+	Roles		ra, rb;
 
 	if (!IsA(so, SetOperationStmt) || so->op != SETOP_UNION || !IsA(so->larg, RangeTblRef) || !IsA(so->rarg, RangeTblRef) || q->sortClause != NIL || q->limitCount != NULL ||
 		q->limitOffset != NULL || q->cteList != NIL || q->rowMarks != NIL)
 		*why = "the sub-select is not a union of two selects";
 	else if (so->all && !once)
 		*why = "a join to a UNION ALL of the two paths of the scope counts a member that both paths reach twice: the pairs are the distinct rows of a UNION";
-	else if ((*why = union_arms(q, legs, &a, &b, &qa, &qb, &r, &g, &m)) == NULL && (*why = first_path(a, r, qa, &legs[0], &ca, &ra)) == NULL &&
-			 (*why = second_path(b, g, m, qb, &legs[1], &kb, &rb)) == NULL)
+	else if ((*why = union_arms(q, legs, &a, &b, &qa, &qb, &r, &g, &m, &nested)) == NULL && (*why = first_path(a, r, qa, &legs[0], &ca, &ra)) == NULL)
 	{
-		if (!same_roles(&ra, &rb))
-			*why = why_columns;
-		else if ((ca.key == NULL) != (kb == NULL))
-			*why = "an arm of the union does not bind the scope key";
-		else if (ca.key != NULL && !equal(ca.key, kb))
-			*why = "the arms of the union bind different keys";
-		else if (ca.key == NULL && !returns_key(&ra))
-			*why = "the scope key is not bound by an equality or an IN list of constants or parameters";
+		if (nested)
+		{
+			if (!sift_agg_scope_nested_arm(b, &legs[1], &kb, why))
+				*why = "an arm of the union is not a plain select: it has DISTINCT, GROUP BY, LIMIT, an aggregate, a sub-select or a join that is not an inner join";
+			rb = (Roles) {1, {'m'}};
+		}
+		else
+			*why = second_path(b, g, m, qb, &legs[1], &kb, &rb);
+		if (*why == NULL)
+			*why = !same_roles(&ra, &rb) ? why_columns :
+				(ca.key == NULL) != (kb == NULL) ? "an arm of the union does not bind the scope key" :
+				ca.key != NULL && !equal(ca.key, kb) ? "the arms of the union bind different keys" :
+				ca.key == NULL && !returns_key(&ra) ? "the scope key is not bound by an equality or an IN list of constants or parameters" : NULL;
 	}
 	return *why == NULL ? one_path(a, &ca, r, &legs[0]) : NULL;
 }
@@ -563,8 +561,8 @@ match_left(const Query *q, const SiftScopeLeg legs[2])
 	}
 }
 
-static Query *
-sift_agg_match_two_paths(const Query *q, const SiftScopeLeg legs[2], bool once, const char **why)
+Query *
+sift_agg_scope_match_two_paths(const Query *q, const SiftScopeLeg legs[2], bool once, const char **why)
 {
 	*why = NULL;
 	return q->setOperations != NULL ? match_union(q, legs, once, why) : match_left(q, legs);
@@ -941,10 +939,10 @@ match_planned(ScopePlan *p, const SiftScopeLeg legs[2])
 	const Query *written = planner_rt_fetch(p->pairs->relid, p->root)->subquery;
 	const char *why,
 			   *ignored;
-	Query	   *q = sift_agg_match_two_paths(p->pairs_raw, legs, p->once, &why);
+	Query	   *q = sift_agg_scope_match_two_paths(p->pairs_raw, legs, p->once, &why);
 	Oid			rel = legs[0].rel;
 
-	if (q == NULL && written != NULL && written != p->pairs_raw && written->setOperations != NULL && sift_agg_match_two_paths(written, legs, p->once, &ignored) != NULL)
+	if (q == NULL && written != NULL && written != p->pairs_raw && written->setOperations != NULL && sift_agg_scope_match_two_paths(written, legs, p->once, &ignored) != NULL)
 		why = union_condition_why(p, written, &legs[0]);
 	if (p->why == NULL && reads_rel_walker((Node *) p->pairs_raw, &rel))
 		p->why = why;
@@ -967,11 +965,13 @@ sift_agg_scope_matches(ScopePlan *p, int ord)
 	AttrNumber	fk;
 
 	p->once = p->written_once;
-	if (p->pairs_raw != NULL)
-		p->pairs_query = nlegs == 2 ? match_planned(p, legs) : NULL;
-	/* the distinct members of two paths, without the key: a member of several keys is there once */
-	p->once = p->written_once || (p->pairs_query != NULL && p->pairs_raw != NULL && list_length(p->pairs_raw->targetList) == 1);
-	if (nlegs != (p->pairs_raw != NULL ? 2 : 1) || (p->pairs_raw != NULL && p->pairs_query == NULL) || legs[0].rel != pairs_table(p))
+	p->pairs_member_att = InvalidAttrNumber;
+	p->member_cover_path = NULL;
+	p->spec.has_member_rel = false;
+	if (p->pairs_raw != NULL && (p->pairs_query = nlegs == 2 ? match_planned(p, legs) : NULL) == NULL)
+		sift_agg_scope_match_mat_cte(p, legs, nlegs, &p->pairs_query);
+	p->once = p->once || (p->pairs_query != NULL && p->pairs_raw != NULL && list_length(p->pairs_raw->targetList) == 1);
+	if ((nlegs != (p->pairs_raw != NULL ? 2 : 1) && !p->spec.has_member_rel) || (p->pairs_raw != NULL && p->pairs_query == NULL) || legs[0].rel != pairs_table(p))
 	{
 		refuse_form(p, legs, nlegs);
 		return false;

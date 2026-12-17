@@ -173,44 +173,31 @@ scope_route_key(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, IndexOpt
 	return sift_agg_scope_route_key(&sift_f2_scope_ops, root, fact, pairs, ix, fact_att, pairs_att, ord, keys, summary);
 }
 
+typedef bool (*ScopeMetaVisitFn) (Relation owner, int ord, const SiftScopeMeta *meta, void *arg);
+
 static bool
-scope_key_rows(Oid base_oid, Oid summary_oid, int ord, const int64 *keys, int nkeys, uint64 *rows)
+with_scope_meta(Oid base_oid, Oid summary_oid, int ord, ScopeMetaVisitFn fn, void *arg)
 {
 	Relation	base = try_relation_open(base_oid, AccessShareLock);
-	Relation	summary = try_index_open(summary_oid, AccessShareLock);
+	Relation	summary = OidIsValid(summary_oid) ? try_index_open(summary_oid, AccessShareLock) : NULL;
+	Relation	owner = summary != NULL ? summary : base;
 	SiftScopeMeta meta;
 	bool		ok = false;
 
-	*rows = 0;
-	if (base != NULL && summary != NULL)
+	if (base != NULL && (!OidIsValid(summary_oid) || summary != NULL))
 	{
-		sift_horizon_vacuum_read_begin(summary);
+		sift_horizon_vacuum_read_begin(owner);
 		PG_TRY();
 		{
-			if (sift_scope_storage_open(&(SiftScopeStorage) {base, summary}, ord, &meta, SIFT_SMETA_OPEN_LAZY_TOPK))
+			if (sift_scope_storage_open(&(SiftScopeStorage) {base, owner}, ord, &meta, SIFT_SMETA_OPEN_LAZY_TOPK))
 			{
-				Snapshot	snap = sift_f2s_fresh_snapshot();
-
-				if (snap != NULL && sift_f2s_pairs_unchanged(summary, ord, &meta, snap))
-				{
-					for (int i = 0; i < nkeys; i++)
-					{
-						SiftScopeL2Root scratch;
-						const SiftScopeL2Root *r = sift_scope_l2_find(&meta, keys[i], &scratch);
-
-						if (r != NULL)
-							*rows += r->row_count;
-					}
-					ok = true;
-				}
-				if (snap != NULL)
-					UnregisterSnapshot(snap);
+				ok = fn(owner, ord, &meta, arg);
 				sift_scope_meta_close(&meta);
 			}
 		}
 		PG_FINALLY();
 		{
-			sift_horizon_vacuum_read_end(summary);
+			sift_horizon_vacuum_read_end(owner);
 		}
 		PG_END_TRY();
 	}
@@ -219,6 +206,126 @@ scope_key_rows(Oid base_oid, Oid summary_oid, int ord, const int64 *keys, int nk
 	if (base != NULL)
 		relation_close(base, NoLock);
 	return ok;
+}
+
+typedef struct KeyRowsCtx
+{
+	const int64 *keys;
+	int			nkeys;
+	uint64	   *rows;
+} KeyRowsCtx;
+
+static bool
+visit_key_rows(Relation owner, int ord, const SiftScopeMeta *meta, void *arg)
+{
+	KeyRowsCtx *ctx = arg;
+	Snapshot	snap = sift_f2s_fresh_snapshot();
+	bool		ok = false;
+
+	if (snap != NULL && sift_f2s_pairs_unchanged(owner, ord, meta, snap))
+	{
+		for (int i = 0; i < ctx->nkeys; i++)
+		{
+			SiftScopeL2Root scratch;
+			const SiftScopeL2Root *r = sift_scope_l2_find(meta, ctx->keys[i], &scratch);
+
+			if (r != NULL)
+				*ctx->rows += r->row_count;
+		}
+		ok = true;
+	}
+	if (snap != NULL)
+		UnregisterSnapshot(snap);
+	return ok;
+}
+
+static bool
+scope_key_rows(Oid base_oid, Oid summary_oid, int ord, const int64 *keys, int nkeys, uint64 *rows)
+{
+	KeyRowsCtx	ctx = {keys, nkeys, rows};
+
+	*rows = 0;
+	return OidIsValid(summary_oid) && with_scope_meta(base_oid, summary_oid, ord, visit_key_rows, &ctx);
+}
+
+typedef struct TopkReachCtx
+{
+	const int64 *keys;
+	int			nkeys;
+	int64		hi;
+	int			want;
+	bool		in_reach;
+} TopkReachCtx;
+
+static bool
+visit_topk_reach(Relation owner, int ord, const SiftScopeMeta *meta, void *arg)
+{
+	TopkReachCtx *ctx = arg;
+
+	ctx->in_reach = sift_f2_scope_meta_topk_in_reach(meta, ctx->keys, ctx->nkeys, ctx->hi, ctx->want);
+	return true;
+}
+
+static bool
+scope_topk_window_in_reach(Oid base_oid, Oid summary_oid, int ord, const int64 *keys, int nkeys, int64 hi, int want)
+{
+	TopkReachCtx ctx = {keys, nkeys, hi, want, true};
+
+	with_scope_meta(base_oid, summary_oid, ord, visit_topk_reach, &ctx);
+	return ctx.in_reach;
+}
+
+typedef struct KeyStateCtx
+{
+	const int64 *keys;
+	int			nkeys;
+	bool	   *published;
+	int		   *dirty_members;
+} KeyStateCtx;
+
+static bool
+visit_key_state(Relation owner, int ord, const SiftScopeMeta *meta, void *arg)
+{
+	KeyStateCtx *ctx = arg;
+	Snapshot	snap = sift_f2s_fresh_snapshot();
+
+	*ctx->published = false;
+	for (int i = 0; i < ctx->nkeys; i++)
+	{
+		SiftScopeL2Root scratch;
+
+		if (sift_scope_l2_find(meta, ctx->keys[i], &scratch) != NULL)
+		{
+			*ctx->published = true;
+			break;
+		}
+	}
+	*ctx->dirty_members = 0;
+	if (snap != NULL)
+	{
+		SiftKeyMap *km = sift_f2_scope_keymap(owner, ord);
+		int64	   *changed = NULL;
+		uint32		nchanged = 0;
+
+		if (!sift_f2s_pair_edits(owner, ord, meta, snap, ctx->keys, (uint32) ctx->nkeys, km, &changed, &nchanged))
+			*ctx->dirty_members = -1;
+		else
+		{
+			*ctx->dirty_members = (int) nchanged;
+			if (changed != NULL)
+				pfree(changed);
+		}
+		UnregisterSnapshot(snap);
+	}
+	return true;
+}
+
+static bool
+scope_key_summary_state(Oid base_oid, Oid summary_oid, int ord, const int64 *keys, int nkeys, bool *published, int *dirty_members)
+{
+	KeyStateCtx ctx = {keys, nkeys, published, dirty_members};
+
+	return with_scope_meta(base_oid, summary_oid, ord, visit_key_state, &ctx);
 }
 
 static const struct SiftScopeRouter *
@@ -255,6 +362,9 @@ const SiftScopeOps sift_f2_scope_ops = {
 	.topk_paths = scope_topk_paths,
 	.route_key = scope_route_key,
 	.key_rows = scope_key_rows,
+	.topk_window_in_reach = scope_topk_window_in_reach,
+	.members_covered = sift_f2_scope_members_covered,
+	.key_summary_state = scope_key_summary_state,
 	.build_router = scope_build_router,
 	.router_nparts = sift_scope_router_nparts,
 	.router_counts = scope_router_counts

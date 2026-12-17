@@ -955,6 +955,7 @@ agg/refuse_exec.c	loop*2	sift_agg_why_params
 agg/safety.c	loop	agg_index_col cte_raises outer_ref_walker user_call_raises
 agg/safety_rls.c	allocate loop	agg_query_has_rls
 agg/safety_rls.c	callback loop	rls_memo_gone
+agg/scope/cover.c	loop	sift_agg_scope_topk_in_reach
 agg/scope/dim_compose.c	allocate	sift_agg_scope_add_dim_filter sift_agg_scope_add_dim_group
 agg/scope/dim_compose.c	allocate*2 loop*4	sift_agg_scope_try_dim_compose
 agg/scope/dim_compose.c	allocate*3 loop*3	sift_agg_scope_dim_unpack
@@ -3295,6 +3296,11 @@ col/f2/agg/scan_table.c	callback	sift_agg_fold_cols sift_agg_scan_table table_pa
 col/f2/agg/scan_table.c	callback loop	sift_agg_fold_batch_scored
 col/f2/agg/scan_table.c	loop	sift_f2_agg_has_key sift_f2_agg_scan_table_run sift_f2_agg_unit_weights
 col/f2/agg/scan_table.c	loop*2	vet_maybe
+col/f2/agg/scope/cover.c	allocate loop	live_key_members
+col/f2/agg/scope/cover.c	allocate loop*3	sift_f2_scope_meta_topk_in_reach
+col/f2/agg/scope/cover.c	allocate*2 loop*2	sift_f2_scope_verify_member_cover
+col/f2/agg/scope/cover.c	callback	sift_f2_scope_members_covered
+col/f2/agg/scope/cover.c	loop	subset_sorted
 col/f2/agg/scope/dim_ext.c	allocate loop*4	collect_active_dim_fks
 col/f2/agg/scope/dim_ext.c	allocate*15 loop*13	prepare_one_dim_join
 col/f2/agg/scope/dim_ext.c	allocate*2 loop*4	derived_dims_prepare
@@ -5348,9 +5354,9 @@ col/f2/store/ops_ext.c	loop*4	cube_matches_unnest
 col/f2/store/ops_hybrid.c	allocate loop	folded_leaves hybrid_sink
 col/f2/store/ops_hybrid.c	callback	hybrid_scan hybrid_survey hybrid_table_has_preds vm_trusted
 col/f2/store/ops_scope.c	allocate loop	key_codes_of
-col/f2/store/ops_scope.c	callback	derived_layout scope_build_router scope_key_codes scope_layout scope_readable scope_route_key scope_topk_paths scope_upper_paths
-col/f2/store/ops_scope.c	callback loop	scope_key_members scope_key_rows
-col/f2/store/ops_scope.c	loop	scope_time_span
+col/f2/store/ops_scope.c	callback	derived_layout scope_build_router scope_key_codes scope_key_rows scope_key_summary_state scope_layout scope_readable scope_route_key scope_topk_paths scope_topk_window_in_reach scope_upper_paths
+col/f2/store/ops_scope.c	callback loop	scope_key_members
+col/f2/store/ops_scope.c	loop	scope_time_span visit_key_rows visit_key_state
 col/f2/store/ops_zone.c	allocate callback	zone_compile_quals
 col/f2/store/ops_zone.c	callback	zone_bind_quals zone_quals_keys
 col/f2/store/prefetch.c	loop	sift_store_prefetch_morsel sift_store_prefetch_was_offered

@@ -191,6 +191,8 @@ typedef struct ScopeSpec
 	uint8		map_slots[SIFT_SCOPE_LAYOUT_MEAS];
 	uint32		map_agg_mask;	/* bit j: agg[j] reads active map slot rather than fixed attno */
 	List	   *map_slot_vals;	/* nmap_active lists of nmap_groups pre-evaluated Consts */
+	bool		has_member_cover;	/* runtime proof: fact.member = ANY(array) covers all live members */
+	bool		has_member_rel;		/* runtime proof: materialized CTE child equals all live members */
 } ScopeSpec;
 
 typedef struct SiftScopeMemberWeight
@@ -308,6 +310,9 @@ typedef struct ScopePlan
 	double		map_cuts[2];
 	bool		has_map_distinct_id;
 	bool		has_map_distinct_ent;
+	Expr	   *member_cover_expr;	/* fact.member = ANY(array_expr) verified against live members */
+	Path	   *member_cover_path;	/* materialized CTE scan emitting member column for live proof */
+	AttrNumber	pairs_member_att;	/* resno of member column in materialized CTE targetList */
 } ScopePlan;
 
 /* The statement binds the keys of the summary: by an expression, or by the relations it joins to the key (intersected with the keys it names) */
@@ -463,5 +468,14 @@ extern const char *const sift_agg_scope_why_subselect;
 
 /* scan.c: the executor of the plans that scan the facts of the members of a key (ScopeSpec.scan), for every format */
 extern PGDLLIMPORT const CustomScanMethods sift_agg_scope_scan_methods;
+
+/* match.c / cover.c: two-path union matching, nested-IN indirect arm, equivalent member coverage, and Top-N window reach */
+extern bool sift_agg_scope_key_clause(const Node *c, int varno, AttrNumber attno, Expr **k);
+extern Query *sift_agg_scope_match_two_paths(const Query *q, const SiftScopeLeg legs[2], bool once, const char **why);
+extern bool sift_agg_scope_nested_arm(const Query *b, const SiftScopeLeg *leg, Expr **key, const char **why);
+extern bool sift_agg_scope_match_mat_cte(ScopePlan *p, const SiftScopeLeg *legs, int nlegs, Query **matched_out);
+extern bool sift_agg_scope_compile_member_cover(ScopePlan *p, Expr *clause);
+extern bool sift_agg_scope_topk_in_reach(const ScopePlan *p);
+extern bool sift_agg_scope_key_state(const ScopePlan *p, bool *published, int *dirty_members);
 
 #endif							/* SIFT_AGG_SCOPE_SCOPE_H */

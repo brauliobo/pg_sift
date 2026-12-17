@@ -43,6 +43,8 @@ sift_agg_scope_pairs_col(const ScopePlan *p, AttrNumber att)
 {
 	const TargetEntry *te;
 
+	if (p->pairs_member_att != InvalidAttrNumber)
+		return att == p->pairs_member_att ? p->leg.member : InvalidAttrNumber;
 	if (p->pairs_query == NULL)
 		return att;
 	te = att >= 1 && att <= list_length(p->pairs_query->targetList) ? list_nth(p->pairs_query->targetList, att - 1) : NULL;

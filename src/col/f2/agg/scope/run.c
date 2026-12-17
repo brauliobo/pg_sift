@@ -711,11 +711,11 @@ read_source(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 		ExecReScan(list_nth(st->css.custom_ps, 1 + st->spec->ndim_joins));
 		MemoryContextSwitchTo(old);
 	}
-	if (!key_list(st, &keys, &nkeys))
+	if (!key_list(st, &keys, &nkeys) || (sc = open_summary(st, estate, w, keys, nkeys)) == NULL)
 		return false;
-	sc = open_summary(st, estate, w, keys, nkeys);
-	if (sc == NULL)
-		return false;
+	if ((st->spec->has_member_cover || st->spec->has_member_rel) &&
+		!sift_f2_scope_verify_member_cover(&st->css, st->spec, st->rel, sc, st->km, estate->es_snapshot, st->period, keys, nkeys, &st->fallback))
+	{ sift_f2_scope_close(sc); return false; }
 	memset(&st->dim_ext, 0, sizeof(st->dim_ext));
 	st->dim_ext.w_cur = st->w_cur;
 	if (st->spec->has_dim_usage)

@@ -150,6 +150,7 @@ agg/safety.h
 agg/safety_rls.c
 agg/scan_src.h
 agg/scope/candidate.c
+agg/scope/cover.c
 agg/scope/dim_compose.c
 agg/scope/dim_expr.c
 agg/scope/dim_expr.h
@@ -547,6 +548,7 @@ col/f2/agg/scan_schedule.bounds.def
 col/f2/agg/scan_table.c
 col/f2/agg/scope/acc.h
 col/f2/agg/scope/buffer.bounds.def
+col/f2/agg/scope/cover.c
 col/f2/agg/scope/dim_ext.c
 col/f2/agg/scope/dim_set.c
 col/f2/agg/scope/int.h
@@ -791,8 +793,8 @@ col/f2/cube/overlay.c
 col/f2/cube/overlay.h
 col/f2/cube/pair_ckpt.bounds.def
 col/f2/cube/pair_ckpt.c
-col/f2/cube/pair_ckpt_cow.c
 col/f2/cube/pair_ckpt.h
+col/f2/cube/pair_ckpt_cow.c
 col/f2/cube/pairmap.c
 col/f2/cube/part_contrib.bounds.def
 col/f2/cube/part_contrib.c
@@ -928,9 +930,9 @@ col/f2/lookup/decl.h
 col/f2/lookup/depend.c
 col/f2/lookup/deps.bounds.def
 col/f2/lookup/deps.c
-col/f2/lookup/deps_write.c
 col/f2/lookup/deps.h
 col/f2/lookup/deps_v2.bounds.def
+col/f2/lookup/deps_write.c
 col/f2/lookup/impact.c
 col/f2/lookup/impact.h
 col/f2/lookup/probe.c
@@ -999,12 +1001,10 @@ col/f2/preagg/cond_stream_io.c
 col/f2/preagg/contrib_patch.c
 col/f2/preagg/contrib_tree.c
 col/f2/preagg/contrib_tree.h
+col/f2/preagg/corr_apply.c
 col/f2/preagg/cost_synopsis.c
 col/f2/preagg/cost_synopsis.h
-col/f2/preagg/corr_apply.c
 col/f2/preagg/decl.c
-col/f2/preagg/family_meta.c
-col/f2/preagg/family_meta.h
 col/f2/preagg/delta.c
 col/f2/preagg/delta.h
 col/f2/preagg/distinct.c
@@ -1013,6 +1013,8 @@ col/f2/preagg/elem.c
 col/f2/preagg/elem.h
 col/f2/preagg/engine.c
 col/f2/preagg/engine.h
+col/f2/preagg/family_meta.c
+col/f2/preagg/family_meta.h
 col/f2/preagg/granule_delta.bounds.def
 col/f2/preagg/image.c
 col/f2/preagg/image.h
@@ -1045,8 +1047,6 @@ col/f2/preagg/v2_soa.c
 col/f2/preagg/v2_soa.h
 col/f2/preagg/v2_soa_codec.c
 col/f2/preagg/v2_soa_pack.c
-col/f2/rdep.c
-col/f2/rdep.h
 col/f2/pred/membership.bounds.def
 col/f2/pred/pred.c
 col/f2/pred/pred.h
@@ -1064,6 +1064,8 @@ col/f2/prune.c
 col/f2/pull_prune.c
 col/f2/pull_prune.h
 col/f2/pull_prune_test.c
+col/f2/rdep.c
+col/f2/rdep.h
 col/f2/rehome.bounds.def
 col/f2/rel.c
 col/f2/rel_ops.c

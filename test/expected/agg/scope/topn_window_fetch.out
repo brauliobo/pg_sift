@@ -70,7 +70,7 @@ SELECT name, pg_temp.answer(q) AS answer, pg_temp.same(q) AS same FROM cases ORD
  star_window_key    | Stored Top-N, 7 heap fetches  | t
  ts_window_star     | Stored Top-N, 15 heap fetches | t
  window_after_rows  | Stored Top-N                  | t
- window_below_reach | Join                          | t
+ window_below_reach | no scope node                 | t
  window_newest      | Stored Top-N                  | t
  window_recent      | Stored Top-N                  | t
 (8 rows)
@@ -90,7 +90,7 @@ SELECT name, pg_temp.answer(q) AS answer, pg_temp.same(q) AS same FROM cases ORD
  star_window_key    | Stored Top-N, 7 heap fetches  | t
  ts_window_star     | Stored Top-N, 15 heap fetches | t
  window_after_rows  | Stored Top-N                  | t
- window_below_reach | Join                          | t
+ window_below_reach | no scope node                 | t
  window_newest      | Stored Top-N                  | t
  window_recent      | Stored Top-N                  | t
 (8 rows)
