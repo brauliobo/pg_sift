@@ -5318,8 +5318,9 @@ col/f2/scope/route.c	allocate loop	member_list_router
 col/f2/scope/route.c	allocate*2 loop	route_chunk_get
 col/f2/scope/route.c	allocate*2 loop*3	router_of
 col/f2/scope/route.c	callback loop	route_scope_read
-col/f2/scope/route.c	loop	route_chunk_index route_meta_acquire route_part sift_scope_router_equal sift_scope_router_filter_spans sift_scope_router_sparse
-col/f2/scope/route.c	loop*2	route_time_safe sift_f2_scope_member_router sift_scope_router_part_granules
+col/f2/scope/route.c	loop	route_chunk_index route_meta_acquire route_runs_cover sift_scope_router_equal sift_scope_router_filter_spans sift_scope_router_part_ngranules sift_scope_router_wants sift_scope_router_wants_any sift_scope_router_wants_part
+col/f2/scope/route.c	loop*2	route_part_runs route_time_safe sift_f2_scope_member_router sift_scope_router_sparse
+col/f2/scope/route.c	loop*3	sift_scope_router_part_granules
 col/f2/scope/route.c	loop*6	member_mask
 col/f2/scope/route_members.c	allocate*11 loop*5	sift_scope_route_members_keys
 col/f2/scope/scope.c	allocate loop*4	sift_f2s_named_parts

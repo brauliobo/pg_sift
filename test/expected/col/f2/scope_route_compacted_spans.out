@@ -1,0 +1,12 @@
+\set ECHO none
+split=3
+compacted=true
+handoff full_builds=0 swaps=1
+member_first_span routed=t diffs=0
+member_second_span routed=t diffs=0
+member_both_spans routed=t diffs=0
+key_first_span routed=t diffs=0
+key_second_span routed=t diffs=0
+key_both_spans routed=t diffs=0
+scan_second_span routed=f diffs=0
+check=0

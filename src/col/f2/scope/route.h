@@ -15,7 +15,8 @@
 typedef struct SiftScopeRoutePart
 {
 	uint64		part_gen;
-	uint32		base;			/* the global number of its granule 0 in the mask */
+	uint32		base;			/* the global number of this run's first granule in the mask */
+	uint32		phys_first;		/* physical granule index in part_gen where this run starts */
 	uint32		ngranules;
 	bool		wanted;
 } SiftScopeRoutePart;
@@ -25,7 +26,7 @@ typedef struct SiftScopeRouter
 	SiftScopeReadMask mask;
 	uint32		nparts;
 	uint32		parts_touched;
-	SiftScopeRoutePart *parts;	/* ascending by part_gen; a part the summary does not name (written since) is read whole, and so is every slab */
+	SiftScopeRoutePart *parts;	/* ascending by (part_gen, phys_first); a part the summary does not name (written since) is read whole, and so is every slab */
 } SiftScopeRouter;
 
 /*

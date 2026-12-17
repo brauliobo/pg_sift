@@ -234,6 +234,7 @@ TESTING_REGRESS += col/f2/scope_part_refresh
 TESTING_REGRESS += col/f2/scope_prebuilt
 TESTING_REGRESS += col/f2/scope_publish_progress
 TESTING_REGRESS += col/f2/scope_regress
+TESTING_REGRESS += col/f2/scope_route_compacted_spans
 TESTING_REGRESS += col/f2/scope_sparse_pack_parity
 TESTING_REGRESS += col/f2/scope_sparse_summary
 TESTING_REGRESS += col/f2/scope_spill_directory
