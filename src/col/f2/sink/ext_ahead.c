@@ -112,6 +112,8 @@ sift_f2_pull_next_granule(SiftF2Pull *p)
 		}
 		if (p->spec.gran_flush != NULL)
 			p->spec.gran_flush(p->spec.gran_arg);
+		if (p->spec.gran_bail != NULL && *p->spec.gran_bail)
+			return false;
 		if (p->ahead_n == 0)
 			return false;
 		read_ahead(p);

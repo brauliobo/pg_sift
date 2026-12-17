@@ -190,8 +190,6 @@ ensure_ledger_cb(void *arg)
 	}
 	stored->derived_bytes = stored->ledger.header.total_derived_bytes;
 	stored->guarded = guarded;
-	if (stored->granularity == SIFT_PREAGG_GRANULE)
-		stored->dv_cx = sift_mem_allocset_create(stored->open_cx, "sift packed preagg delete vector");
 	stored->cd_cx = sift_mem_allocset_create(stored->open_cx, "sift preagg cd stamps");
 	stored->ledger_ready = true;
 	SIFT_PREAGG_RSTAT(stored_opens);
@@ -617,7 +615,10 @@ stored_dv(SiftPreaggStored *stored, const SiftDerivedRecord *record, const SiftF
 	if (stored->dv_part_gen == record->link.derived_gen)
 		return stored->dv;
 	dir = sift_part_granule_dir(o->rel, o->part);
-	MemoryContextReset(stored->dv_cx);
+	if (stored->dv_cx == NULL)
+		stored->dv_cx = sift_mem_allocset_create(stored->open_cx, "sift packed preagg delete vector");
+	else
+		MemoryContextReset(stored->dv_cx);
 	old = MemoryContextSwitchTo(stored->dv_cx);
 	part = sift_part_open_desc(stored->index, &record->part, sift_derived_part_id(stored->index));
 	stored->dv = sift_preagg_packed_dv(stored->index, record, part,

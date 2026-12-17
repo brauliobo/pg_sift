@@ -800,7 +800,13 @@ two_preagg_batch_flush(void *arg)
 	TwoPreaggBatch *batch = ctx->batch;
 
 	if (batch->n == 0)
+	{
+		if (ctx->ext != NULL && ctx->ext->bail_no_cube &&
+			ctx->u->stats->grans_preagg == ctx->pull_grans0 &&
+			ctx->gran_data_rejected)
+			ctx->gran_bailed = true;
 		return;
+	}
 	const TwoPartBind bind = ctx->pb;
 	const TwoCompIndex comp = ctx->comp_ix;
 	const bool use_month_cells = ctx->use_month_cells, has_const_month = ctx->has_const_month;

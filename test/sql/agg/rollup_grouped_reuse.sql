@@ -176,8 +176,7 @@ SELECT count(*) AS cases, bool_and(rows_out > 0 AND diff = 0) AS exact,
            FILTER (WHERE scenario = 'merge banks') AS unproven_membership,
        bool_and(stored < 3 AND intermediate > 0)
            FILTER (WHERE scenario = 'merge taps') AS unproven_key,
-       bool_and(stored = 3 AND intermediate > 0 AND granules > 0
-                AND granules < (SELECT granules FROM checks WHERE scenario = 'overlap'))
+       bool_and(streamed = 3 AND stored = 0 AND granules = 0 AND intermediate > 0)
            FILTER (WHERE scenario = 'null collision') AS mixed
 FROM checks;
 

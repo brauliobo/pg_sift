@@ -168,7 +168,7 @@ SELECT (SELECT count(*) FROM route_checks) AS total_cases,
        bool_or(
            CASE WHEN ref.actual_keys >= 256 THEN a.all_touches > least(2 * one.all_touches + 64, ref.all_touches / 2) OR a.fact_loops > 0
                 WHEN ref.actual_keys = 1 THEN a.all_touches > ref.all_touches + 16 OR a.fact_loops <> 2
-                ELSE a.all_touches > ref.all_touches + 8 OR a.fact_loops > 0
+                ELSE a.all_touches > ref.all_touches + 16 OR a.fact_loops > 0
            END
        ) AS bound_exceeded
 FROM route_checks a

@@ -26,6 +26,7 @@
 #include "agg/plan_id.h"
 #include "agg/plan/adaptive_keys.h"
 #include "agg/plan/ast.h"
+#include "agg/plan/cte_read.h"
 #include "agg/plan/cte_scan.h"
 #include "agg/refuse.h"
 #include "agg/settings.h"
@@ -546,6 +547,13 @@ find_probe_cte_candidate(const Query *plain_q, const Query *alt_q,
 		contain_volatile_functions(plain_q->limitCount) ||
 		contain_volatile_functions(plain_q->limitOffset))
 		return false;
+	SIFT_LINEAR_WALK(rtable_w, list_length(plain_q->rtable));
+	foreach_node(RangeTblEntry, rte, plain_q->rtable)
+	{
+		SIFT_WALK_STEP(rtable_w);
+		if (rte->rtekind == RTE_FUNCTION && rte->lateral)
+			return false;
+	}
 
 	foreach_node(CommonTableExpr, cte, plain_q->cteList)
 	{
@@ -825,6 +833,7 @@ sift_agg_try_adaptive_key_plan(SIFT_PLANNER_PARAMS, const Query *alt_snap,
 		MemoryContextSwitchTo(caller);
 		return NULL;
 	}
+	sift_cte_prune_materialized_outputs(adaptive);
 	sift_cte_move_readers(adaptive);
 	routed = plan_adaptive_routed(SIFT_PLANNER_ARGS(adaptive), need_force);
 	MemoryContextSwitchTo(caller);
