@@ -231,7 +231,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `f6ca8c7cd1c6b457f29a475be5c9b8e7b9bb5025380ffa2d484cf43c8368965e`.
+Schema 1, `a0b1c2322f61d85950e9b6da3d72b22b4e5b9ed637f2049599b62c87b1c42521`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -635,8 +635,8 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `scope.refresh.part_local` | `merge_scope.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/build_fused.c@merge_scope` | `scope_refresh/part_local` |
 | `scope.refresh.part_local` | `write_owners.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/build_scan.c@write_owners` | `scope_refresh/part_local` |
 | `scope.refresh.part_local` | `seed_old_dict.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/dims.c@seed_old_dict` | `scope_refresh/part_local` |
-| `scope.refresh.part_local` | `diff_partition_parts.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/refresh.c@diff_partition_parts` | `scope_refresh/part_local` |
-| `scope.refresh.part_local` | `f2s_diff_parts.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/refresh.c@sift_f2s_diff_parts` | `scope_refresh/part_local` |
+| `scope.refresh.part_local` | `diff_partition_parts.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/refresh_diff.c@diff_partition_parts` | `scope_refresh/part_local` |
+| `scope.refresh.part_local` | `f2s_diff_parts.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/refresh_diff.c@sift_f2s_diff_parts` | `scope_refresh/part_local` |
 | `scope.build.windows` | `build_end_emit.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/build_end.c@build_end_emit` | `scope_build/windows` |
 | `scope.build.windows` | `emit_key_nodes_coalesced_pool.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/build_end.c@emit_key_nodes_coalesced_pool` | `scope_build/windows` |
 | `scope.build.windows` | `fold_key.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/build_run.c@fold_key` | `scope_build/windows` |

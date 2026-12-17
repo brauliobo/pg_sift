@@ -753,6 +753,7 @@ col/f2/cube/assemble.c
 col/f2/cube/build.c
 col/f2/cube/build_end.c
 col/f2/cube/build_int.h
+col/f2/cube/build_l1.c
 col/f2/cube/build_run.c
 col/f2/cube/build_time.c
 col/f2/cube/cube.c
@@ -1180,6 +1181,7 @@ col/f2/scope/lineage.c
 col/f2/scope/lineage.h
 col/f2/scope/lineage_handoff.c
 col/f2/scope/lineage_handoff_rewrite.c
+col/f2/scope/lineage_remap.c
 col/f2/scope/list_meas.c
 col/f2/scope/list_meas.h
 col/f2/scope/lz4file.c
@@ -1215,6 +1217,7 @@ col/f2/scope/probe.h
 col/f2/scope/probe_cache.c
 col/f2/scope/project.bounds.def
 col/f2/scope/refresh.c
+col/f2/scope/refresh_diff.c
 col/f2/scope/refresh_parts.c
 col/f2/scope/refresh_policy.h
 col/f2/scope/replace.c

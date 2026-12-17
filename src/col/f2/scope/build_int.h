@@ -135,7 +135,10 @@ typedef struct SiftF2PartDiff
 } SiftF2PartDiff;
 
 extern void sift_f2s_diff_parts(Relation rel, const SiftScopeMeta *old, const SiftManifestRead *mr, SiftF2PartDiff *d);
+extern void sift_f2s_diff_parts_with_mode(Relation rel, const SiftScopeMeta *old, const SiftManifestRead *mr, bool allow_v3_skip,
+										  SiftF2PartDiff *d);
 extern SiftScopeDue sift_f2s_due(const SiftF2PartDiff *d, uint32 changed_pairs);
+extern void sift_f2s_part_shape(Relation rel, const SiftPartDesc *d, uint32 part_id, uint32 *ngranules, uint64 *nrows);
 /*
  * old patched with diff and the members of changed, or of the pairs that differ from then when then is not NULL, in one pass, written to a new part (*ref); of_old: the config with the maps
  * and measures old keeps. false when the changed members cannot be coded: the caller builds the summary again

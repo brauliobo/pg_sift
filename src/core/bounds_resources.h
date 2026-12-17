@@ -397,8 +397,8 @@
 	X(scope_refresh_part_local_merge_scope_visits, scope_refresh_part_local, count, observed, sum, visit, "merge_scope.visits", NULL, "report", "col/f2/scope/build_fused.c@merge_scope", "") \
 	X(scope_refresh_part_local_write_owners_visits, scope_refresh_part_local, count, observed, sum, visit, "write_owners.visits", NULL, "report", "col/f2/scope/build_scan.c@write_owners", "") \
 	X(scope_refresh_part_local_seed_old_dict_visits, scope_refresh_part_local, count, observed, sum, visit, "seed_old_dict.visits", NULL, "report", "col/f2/scope/dims.c@seed_old_dict", "") \
-	X(scope_refresh_part_local_diff_partition_parts_visits, scope_refresh_part_local, count, observed, sum, visit, "diff_partition_parts.visits", NULL, "report", "col/f2/scope/refresh.c@diff_partition_parts", "") \
-	X(scope_refresh_part_local_f2s_diff_parts_visits, scope_refresh_part_local, count, observed, sum, visit, "f2s_diff_parts.visits", NULL, "report", "col/f2/scope/refresh.c@sift_f2s_diff_parts", "") \
+	X(scope_refresh_part_local_diff_partition_parts_visits, scope_refresh_part_local, count, observed, sum, visit, "diff_partition_parts.visits", NULL, "report", "col/f2/scope/refresh_diff.c@diff_partition_parts", "") \
+	X(scope_refresh_part_local_f2s_diff_parts_visits, scope_refresh_part_local, count, observed, sum, visit, "f2s_diff_parts.visits", NULL, "report", "col/f2/scope/refresh_diff.c@sift_f2s_diff_parts", "") \
 	X(scope_build_windows_build_end_emit_visits, scope_build_windows, count, observed, sum, visit, "build_end_emit.visits", NULL, "report", "col/f2/cube/build_end.c@build_end_emit", "") \
 	X(scope_build_windows_emit_key_nodes_coalesced_pool_visits, scope_build_windows, count, observed, sum, visit, "emit_key_nodes_coalesced_pool.visits", NULL, "report", "col/f2/cube/build_end.c@emit_key_nodes_coalesced_pool", "") \
 	X(scope_build_windows_fold_key_visits, scope_build_windows, count, observed, sum, visit, "fold_key.visits", NULL, "report", "col/f2/cube/build_run.c@fold_key", "") \

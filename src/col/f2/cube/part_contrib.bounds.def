@@ -35,8 +35,8 @@
     "col/f2/scope/build_fused.c@merge_scope",
     "col/f2/scope/build_scan.c@write_owners",
     "col/f2/scope/dims.c@seed_old_dict",
-    "col/f2/scope/refresh.c@diff_partition_parts",
-    "col/f2/scope/refresh.c@sift_f2s_diff_parts"
+    "col/f2/scope/refresh_diff.c@diff_partition_parts",
+    "col/f2/scope/refresh_diff.c@sift_f2s_diff_parts"
   ],
   "windows": 1,
   "inputs": {
@@ -71,8 +71,8 @@
     "merge_scope.visits": "col/f2/scope/build_fused.c@merge_scope",
     "write_owners.visits": "col/f2/scope/build_scan.c@write_owners",
     "seed_old_dict.visits": "col/f2/scope/dims.c@seed_old_dict",
-    "diff_partition_parts.visits": "col/f2/scope/refresh.c@diff_partition_parts",
-    "f2s_diff_parts.visits": "col/f2/scope/refresh.c@sift_f2s_diff_parts"
+    "diff_partition_parts.visits": "col/f2/scope/refresh_diff.c@diff_partition_parts",
+    "f2s_diff_parts.visits": "col/f2/scope/refresh_diff.c@sift_f2s_diff_parts"
   },
   "resources": [
     ["plan_drops_part_local.visits", "count", "observed", "sum", "visit", null, "report"],

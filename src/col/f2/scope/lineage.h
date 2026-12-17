@@ -184,6 +184,49 @@ typedef struct SiftScopeHandoffPlan
 	SiftScopePoolBudget *pool_budget;
 } SiftScopeHandoffPlan;
 
+typedef struct SiftHandoffExtra
+{
+	SiftScopeNewPart *parts;
+	uint64	   *bytes;
+	uint32		n;
+	uint32		min_added;
+	uint32		nprod;
+} SiftHandoffExtra;
+
+typedef struct SiftHandoffAffPart
+{
+	uint64		part_id;
+	uint64		pidx;
+	ScopePartitionV3 pdir;
+	uint32		r0;
+	uint32		rcnt;
+	uint32		local_off;
+	uint32		out_off;
+	uint32		out_cnt;
+} SiftHandoffAffPart;
+
+typedef struct SiftHandoffRemap
+{
+	SiftHandoffExtra ex;
+	SiftScopeGenSwap *gen_swaps;
+	uint32		ngen_swaps;
+	uint64		max_gen;
+	uint64	   *rem_retired;
+	uint32		nrem_retired;
+	ScopeGenerationRunV3 *runs;
+	uint32	   *run_counts;
+} SiftHandoffRemap;
+
+/*
+ * Remap the generation runs of the affected partitions through the exact granule maps of the lineage events: unchanged granules move to
+ * the compacted generation, stale intermediate hops revert to their retired one and the uncovered spans of the added parts become
+ * mandatory added work. False when no granule could be remapped.
+ */
+extern bool sift_f2s_lineage_plan_remap(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const SiftLineageLog *log,
+										SiftHandoffAffPart *aff, uint32 naff, uint32 naff_runs, ScopeGenerationRunV3 *runs,
+										const SiftGenMap *part_to_aff, const struct SiftU64Set *retired_set,
+										const struct SiftU64Set *added_set, SiftHandoffRemap *out);
+
 extern void sift_f2s_handoff_rewrite_ent_route(SiftScopeWrite *out, const SiftScopeSection *old_sec,
 											   const SiftScopeHandoffPlan *plan);
 extern void sift_f2s_handoff_rewrite_mpost(SiftScopeWrite *out, const SiftScopeMeta *old,

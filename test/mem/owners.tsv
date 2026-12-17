@@ -3932,7 +3932,7 @@ col/f2/cube/assemble.c	loop*3	rebuild_affected_em
 col/f2/cube/build.c	allocate	key_ensure_l1_excl
 col/f2/cube/build.c	allocate loop	sift_scope_dict_map
 col/f2/cube/build.c	allocate loop*2	sift_scope_build_begin
-col/f2/cube/build.c	allocate*2	member_note node_append
+col/f2/cube/build.c	allocate*2	member_note
 col/f2/cube/build.c	allocate*2 loop*15	granule_cut
 col/f2/cube/build.c	loop	key_takes member_rows part_gen_of sift_scope_build_pass2 sift_scope_build_pass_list sift_scope_build_seed_dict sift_scope_build_seed_strs tail_offer
 col/f2/cube/build.c	loop*2	granule_whole offer_run_topk
@@ -3940,6 +3940,7 @@ col/f2/cube/build_end.c	allocate	emit_key_nodes_coalesced_stream sift_sbld_emit
 col/f2/cube/build_end.c	allocate loop	decode_end_block
 col/f2/cube/build_end.c	callback	sift_scope_build_reset_cb sift_scope_build_run_reset_cb
 col/f2/cube/build_end.c	loop	coalesce_end_run decode_l1_refs end_next_key sift_sbld_l2_from_nodes
+col/f2/cube/build_l1.c	allocate*2	node_append
 col/f2/cube/build_run.c	allocate	sift_sbld_member_put sift_sbld_raw_open
 col/f2/cube/build_run.c	allocate loop*2	sift_sbld_member_sort
 col/f2/cube/build_run.c	allocate*2	sift_sbld_run_put
@@ -5224,6 +5225,7 @@ col/f2/scope/lineage_handoff_rewrite.c	allocate*3 loop*3	sift_f2s_handoff_rewrit
 col/f2/scope/lineage_handoff_rewrite.c	allocate*5 loop*5	sift_f2s_handoff_rewrite_ent_route
 col/f2/scope/lineage_handoff_rewrite.c	loop	copy_section_stream rewrite_l0_section
 col/f2/scope/lineage_handoff_rewrite.c	loop*2	handoff_resolve_gen
+col/f2/scope/lineage_remap.c	allocate*14 loop*20	sift_f2s_lineage_plan_remap
 col/f2/scope/list_meas.c	allocate	read_chunk_tags
 col/f2/scope/list_meas.c	allocate loop*2	collect_enum_granules
 col/f2/scope/list_meas.c	allocate*2	init_list_slot
@@ -5328,8 +5330,8 @@ col/f2/scope/probe_cache.c	allocate	probe_cache_init sift_f2s_probe_cache_put
 col/f2/scope/probe_cache.c	loop	probe_cache_inval
 col/f2/scope/refresh.c	allocate*2	refresh_object
 col/f2/scope/refresh.c	allocate*3 loop*3	refresh_scopes
-col/f2/scope/refresh.c	allocate*5 loop*3	diff_parts_with_mode
 col/f2/scope/refresh.c	callback	rebuild_smaller
+col/f2/scope/refresh_diff.c	allocate*5 loop*3	sift_f2s_diff_parts_with_mode
 col/f2/scope/refresh_parts.c	allocate loop*2	sift_f2s_v3_attach_lazy
 col/f2/scope/refresh_parts.c	allocate loop*3	sift_f2s_lazy_slot_load
 col/f2/scope/refresh_parts.c	allocate*2 loop	sift_f2s_v3_runs_build

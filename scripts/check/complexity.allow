@@ -55,6 +55,7 @@ qsort-in-loop	src/col/f2/compact/strays.h	1	Disjoint tier and epoch ranges parti
 qsort-in-loop	src/col/f2/rowbuf/cluster.c	1	one sort of a fresh temporary array per outer bucket
 qsort-in-loop	src/col/f2/cube/join.c	1	one sort of a fresh temporary array per outer bucket
 qsort-in-loop	src/col/f2/cube/topk.c	1	one sort of a fresh temporary array per outer bucket
+qsort-in-loop	src/col/f2/scope/lineage_remap.c	2	one sort of each lineage event's own granule map, at most SIFT_LINEAGE_MAX_EVENTS events
 qsort-in-loop	src/core/f1/space/space.c	1	one sort of a fresh temporary array per outer bucket
 repalloc-additive	sqlite/auxfn_facets.c	1	a bounded array or a sentinel slot; Spec 66 ON-RES tracks the growth sites
 repalloc-additive	src/agg/stream_exec.c	1	a bounded array or a sentinel slot; Spec 66 ON-RES tracks the growth sites
