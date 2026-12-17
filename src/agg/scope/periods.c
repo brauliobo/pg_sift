@@ -605,7 +605,7 @@ sift_agg_scope_try_periods(const SiftScopeOps *scope, PlannerInfo *root, RelOptI
 				n = 0,
 				r = -1;
 
-	if (folded == 0)
+	if (folded == 0 && scope->exec != NULL)
 		folded = sift_agg_scope_cover_semi(root, base, &folded_att);
 	rels = bms_del_member(bms_copy(base), folded);
 	if (list_length(root->join_info_list) > 1 + (folded != 0) || sift_agg_scope_outer_join(root) || bms_num_members(rels) != 3)

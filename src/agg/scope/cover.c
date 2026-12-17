@@ -718,6 +718,14 @@ sift_agg_scope_cover_semi(PlannerInfo *root, Relids rels, AttrNumber *member_att
 					other_ec = true;
 					break;
 				}
+			if (!other_ec)
+				foreach_node(SpecialJoinInfo, sj, root->join_info_list)
+					if (bms_is_member(v->varno, sj->min_righthand) &&
+						(sj->jointype != JOIN_SEMI || bms_num_members(sj->min_righthand) != 1))
+					{
+						other_ec = true;
+						break;
+					}
 			if (other_ec)
 			{
 				nother++;

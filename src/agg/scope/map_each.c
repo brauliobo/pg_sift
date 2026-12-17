@@ -147,7 +147,7 @@ sift_agg_scope_try_map_each(const SiftScopeOps *scope, PlannerInfo *root, RelOpt
 	int			nr = 0,
 				r = -1;
 
-	if (folded == 0)
+	if (folded == 0 && scope->exec != NULL)
 		folded = sift_agg_scope_cover_semi(root, rels, &folded_att);
 	rels = bms_del_member(bms_copy(rels), folded);
 	if (bms_num_members(rels) < 3)

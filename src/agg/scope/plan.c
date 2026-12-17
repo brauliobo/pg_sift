@@ -919,7 +919,7 @@ sift_agg_scope_upper_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptI
 	if (!sift_agg_scope || !shape_ok(root) || out->reltarget == NULL || input_rel->cheapest_total_path == NULL)
 		return;
 	folded = sift_agg_scope_folded_semi(root, rels);
-	if (folded == 0)
+	if (folded == 0 && scope->exec != NULL)
 		folded = sift_agg_scope_cover_semi(root, rels, &folded_att);
 	rels = bms_del_member(bms_copy(rels), folded);
 	if (list_length(root->join_info_list) > 1 + (folded != 0) || bms_num_members(rels) != 2)
