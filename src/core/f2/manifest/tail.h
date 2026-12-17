@@ -149,7 +149,7 @@ extern bool sift_part_tail_read_chain(Relation rel, const struct SiftPartitionEn
 typedef bool (*SiftPlanPartMatch) (const struct SiftPartitionEntry *entry, void *arg);
 extern SiftPartTailView *sift_plan_hydrate_tails_matching(Relation rel, const struct SiftPlanSnapshot **plan_p, MemoryContext mcxt, SiftPlanPartMatch match, void *arg);
 extern SiftPartTailView *sift_plan_hydrate_tails(Relation rel, const struct SiftPlanSnapshot **plan_p, MemoryContext mcxt);
-extern const struct SiftPlanSnapshot *sift_plan_hydrated_get_matching(Relation rel, MemoryContext mcxt, SiftPlanPartMatch match, void *arg, bool point);
+extern const struct SiftPlanSnapshot *sift_plan_hydrated_get_matching(Relation rel, MemoryContext mcxt, SiftPlanPartMatch match, void *arg);
 extern void sift_plan_ensure_inputs(Relation rel, const struct SiftPlanSnapshot **plan_p, MemoryContext mcxt, uint64 inputs);
 extern void sift_plan_ensure_hydrated(Relation rel, const struct SiftPlanSnapshot **plan_p, MemoryContext mcxt);
 #ifdef SIFT_TESTING
@@ -163,5 +163,7 @@ extern bool sift_l0_bounds_contains(const SiftL0Bounds *cur, const SiftL0Bounds 
 extern void sift_part_tail_widen_l0_bounds(Relation rel, const struct SiftPartitionEntry *entry, SiftPartTailView *tv, const SiftL0Bounds *add);
 extern void sift_part_tail_apply_xlog_l0_pd(Page tail_page, uint32 part_id, bool set_l0, BlockNumber l0_head, uint32 l0_pages, uint64 l0_rows,
 											bool set_pd, BlockNumber pd_head, uint32 pd_pages, uint64 pd_recs);
+
+extern void sift_f2_cddir_handle_error(Relation rel, const SiftColDeltaAnchor *cd, uint32 part_id, uint64 snap_ver, BlockNumber *dir_blks, const char *why);
 
 #endif							/* SIFT_CORE_F2_MANIFEST_TAIL_H */

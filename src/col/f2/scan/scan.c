@@ -908,7 +908,7 @@ f2_scan_part_match(const SiftPartitionEntry *e, void *arg)
 const SiftPlanSnapshot *
 sift_f2_scan_plan_get(Relation rel, const F2Scan *s)
 {
-	return sift_plan_hydrated_get_matching(rel, s->cx, f2_scan_part_match, (void *) s, sift_cdi_point_pred(rel, s) != NULL);
+	return sift_plan_hydrated_get_matching(rel, s->cx, f2_scan_part_match, (void *) s);
 }
 
 void

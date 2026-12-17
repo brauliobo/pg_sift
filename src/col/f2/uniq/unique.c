@@ -371,7 +371,7 @@ warm_published_plan(UniqueKey *k, const Row *row, Relation heap, const SiftUniqK
 	equality_keys(k, values, isnull, keys);
 	probe.range = sift_f2_scan_lead_range(row->index, keys, k->n);
 	MemoryContextSwitchTo(old);
-	plan = sift_plan_hydrated_get_matching(row->index, cx, partition_matches, &probe.range, false);
+	plan = sift_plan_hydrated_get_matching(row->index, cx, partition_matches, &probe.range);
 	probe.version = plan->manifest_version;
 	probe.scope_gen = plan->scope_dir_gen;
 	probe.parts = sift_uniq_parts_prune(row->index, heap, plan, &probe.range, rk->fp64, slab_key_fp, &sk, allow_cover, cx);

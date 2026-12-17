@@ -103,8 +103,8 @@
 ^src/table/f2/col_delta/(dir\.[ch]|dir_cov\.[ch]|cddir_dv_v2\.bounds\.def)$	fast:{tbl}|{cheap}|^installcheck-col/f2/(derived_delta_inputs|f23_cddir_dv_v2)$|{lifecycle}
 ^src/table/f2/col_delta/flush\.c$	^installcheck-col/(delta_parity|f2/(delta_admission|derived_preagg_live_delta))$
 ^src/table/f2/col_delta/flush\.c$	fast:{tbl}|{cheap}|^installcheck-col/(delta_parity|f2/(delta_admission|derived_preagg_live_delta))$|{lifecycle}
-^src/table/f2/col_delta/point\.c$	^tap-shell-col/f2/delta_point_cost$
-^src/table/f2/col_delta/point\.c$	fast:{tbl}|{cheap}|^tap-shell-col/f2/delta_point_cost$|{lifecycle}
+^src/table/f2/col_delta/point\.c$	^tap-shell-col/f2/(delta_point_cost|point_history|point_clients)$
+^src/table/f2/col_delta/point\.c$	fast:{tbl}|{cheap}|^tap-shell-col/f2/(delta_point_cost|point_history|point_clients)$|{lifecycle}
 ^src/table/f2/col_delta/(fold|fold_idx)\.c$	^installcheck-col/f2/f23_granule_state$
 ^src/table/f2/col_delta/(fold|fold_idx)\.c$	fast:{tbl}|{cheap}|^installcheck-col/f2/f23_granule_state$|{lifecycle}
 ^src/table/	fast:{tbl}|{cheap}|{lifecycle}

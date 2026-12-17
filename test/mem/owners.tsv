@@ -6775,7 +6775,8 @@ table/f2/col_delta/mapcache.c	allocate	collect_news mapcache_init slot_part_map_
 table/f2/col_delta/mapcache.c	allocate*2 loop	news_for_gen
 table/f2/col_delta/mapcache.c	loop	news_free_gens slot_build writers_merge
 table/f2/col_delta/mapcache.c	loop*2	settled_xid slot_settled_for
-table/f2/col_delta/point.c	allocate loop	sift_col_delta_index_pages sift_col_delta_point
+table/f2/col_delta/point.c	allocate loop	sift_col_delta_index_pages
+table/f2/col_delta/point.c	allocate*3 loop*3	sift_col_delta_point
 table/f2/col_delta/point.c	loop	visit_page
 table/f2/col_delta/point.c	loop*2	matches
 table/f2/col_delta/scan.c	allocate*2	scan_part_get sift_col_delta_scan_begin

@@ -347,6 +347,22 @@ snapshot_entries_match(const SiftStructRead *read, const SiftPlanSnapshot *plan)
 	return match;
 }
 
+void
+sift_f2_cddir_handle_error(Relation rel, const SiftColDeltaAnchor *cd, uint32 part_id, uint64 snap_ver,
+						   BlockNumber *dir_blks, const char *why)
+{
+	if (dir_blks != NULL)
+		pfree(dir_blks);
+	if (why != NULL)
+	{
+		if (sift_standby_recycled(rel, cd->delta_head_blkno, sift_col_delta_anchor_stamp(cd), snap_ver))
+			ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
+							errmsg("sift index \"%s\": a column delta directory page was recycled during the scan, retry",
+								   RelationGetRelationName(rel))));
+		SIFT_CORRUPT(rel, "%s (partition %u).", why, part_id);
+	}
+}
+
 static void
 load_cddir_for_view(Relation rel, uint32 part_id, uint64 snap_ver, SiftPartTailView *v, MemoryContext mcxt)
 {
@@ -367,15 +383,7 @@ load_cddir_for_view(Relation rel, uint32 part_id, uint64 snap_ver, SiftPartTailV
 	old = MemoryContextSwitchTo(mcxt);
 	why = sift_cddir_chain_entries_cov(&v->col_delta, &reader, &entries, &cov, &ncov, &cov_complete, &dir_blks, &ndir);
 	MemoryContextSwitchTo(old);
-	if (dir_blks != NULL)
-		pfree(dir_blks);
-	if (why != NULL)
-	{
-		if (sift_standby_recycled(rel, v->col_delta.delta_head_blkno, sift_col_delta_anchor_stamp(&v->col_delta), snap_ver))
-			ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
-							errmsg("sift index \"%s\": a column delta directory page was recycled during the scan, retry", RelationGetRelationName(rel))));
-		SIFT_CORRUPT(rel, "%s (partition %u).", why, part_id);
-	}
+	sift_f2_cddir_handle_error(rel, &v->col_delta, part_id, snap_ver, dir_blks, why);
 	v->cd_entries = entries;
 	v->ncd_entries = v->col_delta.npages;
 	v->cd_cov = cov;
@@ -405,8 +413,7 @@ typedef enum TailLoad
 {
 	TAIL_STATS,
 	TAIL_INPUTS,
-	TAIL_DIRECTORY,
-	TAIL_DATA_HEAD
+	TAIL_DIRECTORY
 } TailLoad;
 
 static void
@@ -440,16 +447,7 @@ read_plan_tails(Relation rel, const SiftPlanSnapshot *plan, MemoryContext mcxt, 
 				if ((tv->cd_mask & sift_cd_chain_mask(inputs)) == 0)
 					continue;
 			}
-			if (mode == TAIL_DATA_HEAD && (tv->col_delta.flags & SIFT_CDLA_INDEXED_DIR))
-			{
-				SiftColDeltaDiskReader d = {.rel = rel,.part_id = e->part_id,.snap_manifest_ver = plan->manifest_version};
-
-				/* The captured data chain also serves a scan that finds duplicate keys. */
-				tv->col_delta.delta_head_blkno = sift_col_delta_data_head(&d, tv);
-				tv->col_delta.flags &= ~SIFT_CDLA_INDEXED_DIR;
-			}
-			else
-				load_cddir_for_view(rel, (uint32) e->part_id, plan->manifest_version, tv, mcxt);
+			load_cddir_for_view(rel, (uint32) e->part_id, plan->manifest_version, tv, mcxt);
 		}
 	}
 }
@@ -591,10 +589,10 @@ sift_plan_has_l0(Relation rel, const SiftPlanSnapshot **plan_p, MemoryContext mc
 }
 
 const SiftPlanSnapshot *
-sift_plan_hydrated_get_matching(Relation rel, MemoryContext mcxt, SiftPlanPartMatch match, void *arg, bool point)
+sift_plan_hydrated_get_matching(Relation rel, MemoryContext mcxt, SiftPlanPartMatch match, void *arg)
 {
 	const SiftPlanSnapshot *plan = NULL;
-	SiftPartTailView *tails = plan_tails(rel, &plan, mcxt, point ? TAIL_DATA_HEAD : TAIL_DIRECTORY, match, arg);
+	SiftPartTailView *tails = plan_tails(rel, &plan, mcxt, TAIL_DIRECTORY, match, arg);
 	SiftPlanSnapshot *copy = MemoryContextAlloc(mcxt, sizeof(SiftPlanSnapshot));
 
 	*copy = *plan;
@@ -605,7 +603,7 @@ sift_plan_hydrated_get_matching(Relation rel, MemoryContext mcxt, SiftPlanPartMa
 const SiftPlanSnapshot *
 sift_plan_hydrated_get(Relation rel, MemoryContext mcxt)
 {
-	return sift_plan_hydrated_get_matching(rel, mcxt, NULL, NULL, false);
+	return sift_plan_hydrated_get_matching(rel, mcxt, NULL, NULL);
 }
 
 void

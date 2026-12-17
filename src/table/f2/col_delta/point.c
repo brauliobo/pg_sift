@@ -397,20 +397,99 @@ sift_col_delta_point(Relation rel, uint32 part_id, const SiftPartTailView *tv, u
 	PointRead	r = {.disk = {.rel = rel,.part_id = part_id,.snap_manifest_ver = ver}};
 	PointQuery	q = {.target = target,.ops = ops,.collector = collector,.reverse = target->part_gen == 0};
 	bool		indexed = tv->col_delta.npages > SIFT_CDDIR_FLAT_PAGES && sift_cache_limit_bytes() > 0;
+	BlockNumber head_blk = InvalidBlockNumber;
 	PointCursor cur;
 
-	if (target->part_gen != 0 && tv->cd_cov_complete &&
-		!sift_cddir_cov_granule_dirty(tv->cd_cov, tv->ncd_cov, target->part_gen, target->granule_id))
+	r.reader = sift_col_delta_disk_reader(&r.disk);
+	if (!q.reverse && tv->col_delta.npages > 0 &&
+		(tv->cd_entries != NULL || (tv->col_delta.flags & SIFT_CDLA_INDEXED_DIR) != 0))
 	{
+		const SiftColDeltaDirEntry *ent = tv->cd_entries;
+		const SiftCdCoverage *cov = tv->cd_cov;
+		uint32		ncov = tv->ncd_cov;
+		bool		cov_complete = tv->cd_cov_complete;
+		SiftColDeltaDirEntry *owned_ent = NULL;
+		SiftCdCoverage *owned_cov = NULL;
+		int			nent = tv->col_delta.npages;
+		bool		handled = false;
+
+		if (ent == NULL)
+		{
+			BlockNumber *dir_blks = NULL;
+			int			ndir = 0;
+			const char *why = sift_cddir_chain_entries_cov(&tv->col_delta, &r.reader, &owned_ent,
+														   &owned_cov, &ncov, &cov_complete, &dir_blks, &ndir);
+
+			sift_f2_cddir_handle_error(rel, &tv->col_delta, part_id, ver, dir_blks, why);
+			ent = owned_ent;
+			cov = owned_cov;
+		}
+		head_blk = ent[nent - 1].blkno;
+		if (cov_complete)
+		{
+			if (!sift_cddir_cov_granule_dirty(cov, ncov, target->part_gen, target->granule_id))
+			{
 #ifdef SIFT_TESTING
-		sift_test_cddir_v2_neg_hits++;
+				sift_test_cddir_v2_neg_hits++;
 #endif
-		return;
+				handled = true;
+			}
+			else
+			{
+				SiftColDeltaPrune prune = {
+					.part_gen = target->part_gen,
+					.by_granule = true,
+					.granule_lo = target->granule_id,
+					.granule_hi = target->granule_id,
+					.attnum_bloom = collector != NULL ? 0 : sift_cd_att_bit(SIFT_CD_ATT_TID_REMAP),
+				};
+				uint8	   *wanted = palloc0((Size) nent);
+				int			keep = 0;
+
+				(void) sift_cddir_cov_mark_pages(cov, ncov, target->part_gen, true,
+												 target->granule_id, target->granule_id, wanted, nent);
+				for (int i = 0; i < nent; i++)
+				{
+					if (wanted[i] && sift_cddir_entry_wanted(&ent[i], &prune))
+						keep++;
+					else
+						wanted[i] = 0;
+				}
+				if (keep == 0)
+				{
+#ifdef SIFT_TESTING
+					sift_test_cddir_v2_neg_hits++;
+#endif
+					handled = true;
+				}
+				else if (!indexed || keep <= SIFT_CDDIR_FLAT_PAGES || keep * 4 < nent)
+				{
+					r.page = palloc(BLCKSZ);
+					for (int i = nent - 1; i >= 0 && !answered(&q); i--)
+					{
+						if (!wanted[i])
+							continue;
+						CHECK_FOR_INTERRUPTS();
+						read_data(&r, ent[i].blkno, (uint32) (i + 1));
+						visit_page(&r, &q);
+					}
+					pfree(r.page);
+					r.page = NULL;
+					handled = true;
+				}
+				pfree(wanted);
+			}
+		}
+		if (owned_ent != NULL)
+			pfree(owned_ent);
+		if (owned_cov != NULL)
+			pfree(owned_cov);
+		if (handled)
+			return;
 	}
 	q.hash = q.reverse ? tid_hash(target->tid) : row_hash(target->part_gen, target->granule_id, target->row_ordinal);
-	r.reader = sift_col_delta_disk_reader(&r.disk);
 	r.page = palloc(BLCKSZ);
-	cur = read_data(&r, sift_col_delta_data_head(&r.disk, tv), tv->col_delta.npages);
+	cur = read_data(&r, head_blk != InvalidBlockNumber ? head_blk : sift_col_delta_data_head(&r.disk, tv), tv->col_delta.npages);
 	visit_page(&r, &q);
 	while (cur.left && !answered(&q))
 	{
