@@ -77,7 +77,9 @@ BEGIN
   SET LOCAL sift.enable_agg = on;
   SET LOCAL sift.enable_scan = on;
   SET LOCAL sift.enable_col_scan = on;
-  EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON, SIFT) CREATE TEMP TABLE dlb_got AS ' || q INTO j;
+  EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON' ||
+    CASE WHEN current_setting('server_version_num')::int >= 180000 THEN ', SIFT' ELSE '' END ||
+    ') CREATE TEMP TABLE dlb_got AS ' || q INTO j;
 
   SELECT count(*) INTO d FROM (
     (TABLE dlb_want EXCEPT ALL TABLE dlb_got)

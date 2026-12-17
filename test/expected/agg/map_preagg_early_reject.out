@@ -83,7 +83,7 @@ BEGIN
         UNION ALL
         SELECT 2 slot, seq, node, ch, zone, region, tier, vals
         FROM readings JOIN sel USING (node) WHERE stamp BETWEEN %3$L AND %4$L)
-      SELECT slot, %5$stag, avg(v::float8) mean, count(DISTINCT seq) n, count(DISTINCT node) inputs
+      SELECT slot, %5$stag, avg((v #>> '{}')::float8) mean, count(DISTINCT seq) n, count(DISTINCT node) inputs
       FROM win CROSS JOIN LATERAL jsonb_each(vals) m(k, v)
       LEFT JOIN labels d ON d.metric = k AND d.ch = win.ch
       GROUP BY 1, 2%6$s$q$,
@@ -99,7 +99,9 @@ BEGIN
     SET LOCAL sift.enable_agg=on;
     SET LOCAL sift.enable_scan=on;
     SET LOCAL sift.enable_col_scan=on;
-    EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON, SIFT) CREATE TEMP TABLE got AS ' || q INTO j;
+    EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON' ||
+      CASE WHEN current_setting('server_version_num')::int >= 180000 THEN ', SIFT' ELSE '' END ||
+      ') CREATE TEMP TABLE got AS ' || q INTO j;
 
     IF (SELECT count(DISTINCT slot) FROM wanted) <> 2 OR
        EXISTS ((TABLE wanted EXCEPT ALL TABLE got) UNION ALL (TABLE got EXCEPT ALL TABLE wanted)) THEN
@@ -180,6 +182,7 @@ SELECT probe_stage('covered');
 
 DO $$
 DECLARE
+  pg18 boolean := current_setting('server_version_num')::int >= 180000;
   bad text;
 BEGIN
   IF (SELECT count(*) FROM probe_res) <> 15 THEN
@@ -204,13 +207,13 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'Lost stored fast path or constant-zone retention';
   END IF;
-  IF NOT EXISTS (
+  IF pg18 AND NOT EXISTS (
     SELECT FROM probe_res
     WHERE stage = 'covered' AND axis = 'aligned' AND winner_msg = 2 AND dim_cov_distinguished = 1
   ) THEN
     RAISE EXCEPTION 'Expected winner-selected cost refusal and linked vs dim coverage distinction';
   END IF;
-  IF NOT EXISTS (
+  IF pg18 AND NOT EXISTS (
     SELECT FROM probe_res
     WHERE stage = 'covered' AND axis = 'missing' AND shape_refusals = 3
   ) THEN
@@ -221,29 +224,39 @@ SELECT stage, axis, plan_src, actual_src,
        raw > 0 AS scanned_raw,
        stored > 0 AS used_stored,
        misleading,
-       winner_msg,
-       shape_refusals,
-       dim_cov_distinguished
+       (current_setting('server_version_num')::int < 180000 OR
+        (winner_msg = CASE WHEN stage = 'mixed' AND axis = 'aligned' THEN 1
+                           WHEN stage = 'covered' AND axis = 'aligned' THEN 2
+                           WHEN stage = 'covered' AND axis IN ('partial', 'total', 'constant') THEN 1
+                           ELSE 0 END
+         AND shape_refusals = CASE WHEN stage = 'mixed' AND axis IN ('partial', 'total', 'constant') THEN 1
+                                   WHEN stage = 'mixed' AND axis = 'missing' THEN 2
+                                   WHEN stage = 'covered' AND axis IN ('partial', 'total', 'constant') THEN 1
+                                   WHEN stage = 'covered' AND axis = 'missing' THEN 3
+                                   ELSE 0 END
+         AND dim_cov_distinguished = CASE WHEN (stage = 'mixed' AND axis = 'aligned')
+                                            OR (stage = 'covered' AND axis IN ('aligned', 'partial')) THEN 1
+                                          ELSE 0 END)) AS refusals_ok
 FROM probe_res
 ORDER BY CASE stage WHEN 'base' THEN 1 WHEN 'mixed' THEN 2 ELSE 3 END,
          CASE axis WHEN 'aligned' THEN 1 WHEN 'partial' THEN 2 WHEN 'total' THEN 3 WHEN 'constant' THEN 4 ELSE 5 END;
-  stage  |   axis   |  plan_src  | actual_src | scanned_raw | used_stored | misleading | winner_msg | shape_refusals | dim_cov_distinguished 
----------+----------+------------+------------+-------------+-------------+------------+------------+----------------+-----------------------
- base    | aligned  | base       | base       | t           | f           |          0 |          0 |              0 |                     0
- base    | partial  | base       | base       | t           | f           |          0 |          0 |              0 |                     0
- base    | total    | base       | base       | t           | f           |          0 |          0 |              0 |                     0
- base    | constant | base       | base       | t           | f           |          0 |          0 |              0 |                     0
- base    | missing  | base       | base       | t           | f           |          0 |          0 |              0 |                     0
- mixed   | aligned  | month_zone | month_zone | f           | t           |          0 |          1 |              0 |                     1
- mixed   | partial  | daily      | base       | t           | f           |          0 |          0 |              1 |                     0
- mixed   | total    | daily      | daily      | f           | t           |          0 |          0 |              1 |                     0
- mixed   | constant | daily      | daily      | f           | t           |          0 |          0 |              1 |                     0
- mixed   | missing  | base       | base       | t           | f           |          0 |          0 |              2 |                     0
- covered | aligned  | month_zone | month_zone | f           | t           |          0 |          2 |              0 |                     1
- covered | partial  | daily_zone | daily_zone | f           | t           |          0 |          1 |              1 |                     1
- covered | total    | daily      | daily      | f           | t           |          0 |          1 |              1 |                     0
- covered | constant | daily      | daily      | f           | t           |          0 |          1 |              1 |                     0
- covered | missing  | base       | base       | t           | f           |          0 |          0 |              3 |                     0
+  stage  |   axis   |  plan_src  | actual_src | scanned_raw | used_stored | misleading | refusals_ok 
+---------+----------+------------+------------+-------------+-------------+------------+-------------
+ base    | aligned  | base       | base       | t           | f           |          0 | t
+ base    | partial  | base       | base       | t           | f           |          0 | t
+ base    | total    | base       | base       | t           | f           |          0 | t
+ base    | constant | base       | base       | t           | f           |          0 | t
+ base    | missing  | base       | base       | t           | f           |          0 | t
+ mixed   | aligned  | month_zone | month_zone | f           | t           |          0 | t
+ mixed   | partial  | daily      | base       | t           | f           |          0 | t
+ mixed   | total    | daily      | daily      | f           | t           |          0 | t
+ mixed   | constant | daily      | daily      | f           | t           |          0 | t
+ mixed   | missing  | base       | base       | t           | f           |          0 | t
+ covered | aligned  | month_zone | month_zone | f           | t           |          0 | t
+ covered | partial  | daily_zone | daily_zone | f           | t           |          0 | t
+ covered | total    | daily      | daily      | f           | t           |          0 | t
+ covered | constant | daily      | daily      | f           | t           |          0 | t
+ covered | missing  | base       | base       | t           | f           |          0 | t
 (15 rows)
 
 DROP TABLE probe_res;

@@ -143,7 +143,7 @@ BEGIN
   PERFORM set_config('sift.enable_agg', 'on', true),
           set_config('sift.enable_scan', 'on', true),
           set_config('sift.enable_col_scan', 'on', true);
-  EXECUTE 'EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON, SIFT) CREATE TEMP TABLE got AS ' || q INTO j;
+  EXECUTE 'EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) CREATE TEMP TABLE got AS ' || q INTO j;
 
   SELECT count(*) INTO d FROM (
     (TABLE wanted EXCEPT ALL TABLE got)

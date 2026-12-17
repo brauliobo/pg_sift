@@ -66,7 +66,7 @@ DECLARE
       FROM readings JOIN sel USING (node)
       WHERE stamp BETWEEN '2015-01-15' AND '2015-02-14'
     )
-    SELECT slot, zone, tag, avg(v::float8) mean, count(DISTINCT seq) n, count(DISTINCT node) inputs
+    SELECT slot, zone, tag, avg((v #>> '{}')::float8) mean, count(DISTINCT seq) n, count(DISTINCT node) inputs
     FROM win CROSS JOIN LATERAL jsonb_each(vals) m(k, v)
     LEFT JOIN labels d ON d.metric = k AND d.ch = win.ch
     GROUP BY 1, 2, 3$q$;
@@ -90,7 +90,9 @@ BEGIN
   IF m_oid IS NOT NULL THEN
     mf := pg_stat_get_xact_blocks_fetched(m_oid);
   END IF;
-  EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON, SIFT) CREATE TEMP TABLE got AS ' || q INTO j;
+  EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON' ||
+    CASE WHEN current_setting('server_version_num')::int >= 180000 THEN ', SIFT' ELSE '' END ||
+    ') CREATE TEMP TABLE got AS ' || q INTO j;
   IF m_oid IS NOT NULL THEN
     mf := pg_stat_get_xact_blocks_fetched(m_oid) - mf;
   END IF;
@@ -142,6 +144,7 @@ SELECT probe_stage('daily_only');
 
 DO $$
 DECLARE
+  pg18 boolean := current_setting('server_version_num')::int >= 180000;
   mo record;
   md record;
   do_rec record;
@@ -153,11 +156,11 @@ BEGIN
   SELECT * INTO md FROM probe_res WHERE stage = 'month_and_daily';
   SELECT * INTO do_rec FROM probe_res WHERE stage = 'daily_only';
 
-  IF mo.plan_src = 'month_zone' OR mo.actual_src <> 'base' OR mo.stored <> 0 OR mo.raw = 0 OR mo.month_fetches > 0 OR mo.shape_refusals < 1 THEN
+  IF mo.plan_src = 'month_zone' OR mo.actual_src <> 'base' OR mo.stored <> 0 OR mo.raw = 0 OR mo.month_fetches > 0 OR (pg18 AND mo.shape_refusals < 1) THEN
     RAISE EXCEPTION 'Unaligned month_zone must be refused without fetching blocks (plan=%, actual=%, stored=%, raw=%, fetches=%, shape=%)',
       mo.plan_src, mo.actual_src, mo.stored, mo.raw, mo.month_fetches, mo.shape_refusals;
   END IF;
-  IF md.plan_src <> 'daily_zone' OR md.actual_src <> 'daily_zone' OR md.stored <> 6 OR md.raw <> 0 OR md.month_fetches > 0 OR md.shape_refusals < 1 THEN
+  IF md.plan_src <> 'daily_zone' OR md.actual_src <> 'daily_zone' OR md.stored <> 6 OR md.raw <> 0 OR md.month_fetches > 0 OR (pg18 AND md.shape_refusals < 1) THEN
     RAISE EXCEPTION 'Partial window must plan and use daily_zone without fetching month_zone (plan=%, actual=%, stored=%, raw=%, fetches=%, shape=%)',
       md.plan_src, md.actual_src, md.stored, md.raw, md.month_fetches, md.shape_refusals;
   END IF;
@@ -167,7 +170,9 @@ BEGIN
   END IF;
 END $$;
 
-SELECT stage, plan_src, actual_src, raw, stored, month_fetches, shape_refusals
+SELECT stage, plan_src, actual_src, raw, stored, month_fetches,
+       (current_setting('server_version_num')::int < 180000 OR
+        shape_refusals = CASE WHEN stage IN ('month_only', 'month_and_daily') THEN 1 ELSE 0 END) AS shape_refusals_ok
 FROM probe_res
 ORDER BY CASE stage WHEN 'base' THEN 1 WHEN 'month_only' THEN 2 WHEN 'month_and_daily' THEN 3 ELSE 4 END;
 
