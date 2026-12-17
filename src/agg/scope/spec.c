@@ -16,7 +16,7 @@ extra_pack(const ScopeSpec *s)
 	List	   *quals = NIL;
 
 	if (s->nkey_rel_groups == 0 && s->ntopk_dims == 0 && !s->month_shifted && !s->by_member && !s->map_each && !s->has_period_shift &&
-		!s->has_member_cover && !s->has_member_rel)
+		!s->has_member_cover && !s->has_member_rel && s->nlookups == 0)
 		return NIL;
 	ints = list_make3_int(s->nkey_rel_groups, s->nkey_rel_key_groups, s->ntopk_dims);
 	for (int i = 0; i < s->nkey_rel_groups; i++)
@@ -27,14 +27,14 @@ extra_pack(const ScopeSpec *s)
 												(int) s->topk_dims[k].fk_att, (int) s->topk_dims[k].fk_type));
 		quals = lappend(quals, s->topk_dims[k].quals);
 	}
-	if (s->month_shifted || s->by_member || s->map_each || s->has_period_shift || s->has_member_cover || s->has_member_rel)
+	if (s->month_shifted || s->by_member || s->map_each || s->has_period_shift || s->has_member_cover || s->has_member_rel || s->nlookups > 0)
 	{
 		ints = list_concat(ints, list_make5_int(s->month_shifted, s->shift_months, s->shift_days,
 												(int) (int32) ((uint64) s->shift_time >> 32),
 												(int) (int32) (uint32) s->shift_time));
 		ints = lappend_int(ints, s->by_member);
 	}
-	if (s->map_each || s->has_period_shift || s->has_member_cover || s->has_member_rel)
+	if (s->map_each || s->has_period_shift || s->has_member_cover || s->has_member_rel || s->nlookups > 0)
 	{
 		const int	nslots = s->map_each ? Max(s->nmap_active, 1) : 0;
 
@@ -42,7 +42,7 @@ extra_pack(const ScopeSpec *s)
 		for (int i = 0; i < nslots; i++)
 			ints = lappend_int(ints, s->map_slots[i]);
 	}
-	if (s->has_period_shift || s->has_member_cover || s->has_member_rel)
+	if (s->has_period_shift || s->has_member_cover || s->has_member_rel || s->nlookups > 0)
 	{
 		const int	np = s->has_period_shift ? s->nperiods : 0;
 
@@ -51,8 +51,27 @@ extra_pack(const ScopeSpec *s)
 			ints = list_concat(ints, list_make4_int(s->period_shift[i].month, s->period_shift[i].day,
 													(int) (int32) ((uint64) s->period_shift[i].time >> 32),
 													(int) (int32) (uint32) s->period_shift[i].time));
-		if (s->has_member_cover || s->has_member_rel)
+		if (s->has_member_cover || s->has_member_rel || s->nlookups > 0)
 			ints = list_concat(ints, list_make2_int(s->has_member_cover ? 1 : 0, s->has_member_rel ? 1 : 0));
+		if (s->nlookups > 0)
+		{
+			ints = list_concat(ints, list_make3_int(s->nlookups, s->nlookup_groups, s->nlookup_key_groups));
+			for (int k = 0; k < s->nlookups; k++)
+			{
+				const ScopeLookupJoin *lk = &s->lookups[k];
+
+				ints = list_concat(ints, list_make3_int(lk->left ? 1 : 0, lk->nkeys, lk->nout));
+				for (int j = 0; j < lk->nkeys; j++)
+					ints = list_concat(ints, list_make4_int(lk->keys[j].kind, lk->keys[j].dim,
+															(int) lk->keys[j].type, (int) lk->keys[j].coll));
+			}
+			for (int i = 0; i < s->nlookup_groups; i++)
+			{
+				const ScopeLookupGroup *g = &s->lookup_groups[i];
+
+				ints = list_concat(ints, list_make5_int((int) g->type, (int) g->coll, g->lookup, g->attr, g->is_key ? 1 : 0));
+			}
+		}
 	}
 	return list_make4(ints, quals, s->topk_dim_exprs, s->map_slot_vals);
 }
@@ -148,6 +167,48 @@ extra_unpack(const List *extra, ScopeSpec *s)
 		{
 			s->has_member_cover = list_nth_int(ints, at++) != 0;
 			s->has_member_rel = list_nth_int(ints, at++) != 0;
+		}
+		if (at + 3 <= list_length(ints))
+		{
+			s->nlookups = list_nth_int(ints, at++);
+			s->nlookup_groups = list_nth_int(ints, at++);
+			s->nlookup_key_groups = list_nth_int(ints, at++);
+			SIFT_INVARIANT(s->nlookups >= 0 && s->nlookup_groups >= 0 &&
+						   s->nlookup_key_groups >= 0 && s->nlookup_key_groups <= s->nlookup_groups,
+						   "corrupt packed scope spec lookups");
+			if (s->nlookups > 0)
+				s->lookups = palloc0_array(ScopeLookupJoin, s->nlookups);
+			for (int k = 0; k < s->nlookups; k++)
+			{
+				ScopeLookupJoin *lk = &s->lookups[k];
+
+				SIFT_INVARIANT(at + 3 <= list_length(ints), "corrupt packed scope spec lookup");
+				lk->left = list_nth_int(ints, at++) != 0;
+				lk->nkeys = list_nth_int(ints, at++);
+				lk->nout = list_nth_int(ints, at++);
+				SIFT_INVARIANT(lk->nkeys >= 1 && lk->nkeys <= SCOPE_LOOKUP_MAX_KEYS && lk->nout >= 0 &&
+							   at + (int64) lk->nkeys * 4 <= list_length(ints),
+							   "corrupt packed scope spec lookup keys");
+				for (int j = 0; j < lk->nkeys; j++, at += 4)
+				{
+					lk->keys[j].kind = (uint8) list_nth_int(ints, at);
+					lk->keys[j].dim = list_nth_int(ints, at + 1);
+					lk->keys[j].type = (Oid) list_nth_int(ints, at + 2);
+					lk->keys[j].coll = (Oid) list_nth_int(ints, at + 3);
+				}
+			}
+			SIFT_INVARIANT(at + (int64) s->nlookup_groups * 5 <= list_length(ints),
+						   "corrupt packed scope spec lookup groups");
+			if (s->nlookup_groups > 0)
+				s->lookup_groups = palloc0_array(ScopeLookupGroup, s->nlookup_groups);
+			for (int i = 0; i < s->nlookup_groups; i++, at += 5)
+				s->lookup_groups[i] = (ScopeLookupGroup) {
+					.type = (Oid) list_nth_int(ints, at),
+					.coll = (Oid) list_nth_int(ints, at + 1),
+					.lookup = list_nth_int(ints, at + 2),
+					.attr = list_nth_int(ints, at + 3),
+					.is_key = list_nth_int(ints, at + 4) != 0
+				};
 		}
 	}
 }

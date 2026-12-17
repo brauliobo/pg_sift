@@ -15,6 +15,7 @@
 #include "nodes/pg_list.h"
 
 #include "agg/engine.h"
+#include "agg/scope/lookup.h"
 #include "col/scope/scope.h"
 #include "core/cmp.h"
 #include "core/store/ops.h"
@@ -33,6 +34,7 @@ typedef enum ScopeColKind
 	SCOPE_COL_TOPK_DIM,
 	SCOPE_COL_MAP_KEY,
 	SCOPE_COL_PERIOD,
+	SCOPE_COL_LOOKUP,
 	SCOPE_COL_KIND_COUNT
 } ScopeColKind;
 
@@ -193,6 +195,11 @@ typedef struct ScopeSpec
 	List	   *map_slot_vals;	/* nmap_active lists of nmap_groups pre-evaluated Consts */
 	bool		has_member_cover;	/* runtime proof: fact.member = ANY(array) covers all live members */
 	bool		has_member_rel;		/* runtime proof: materialized CTE child equals all live members */
+	int			nlookups;			/* deferred unique lookup joins over retained scope keys */
+	ScopeLookupJoin *lookups;
+	int			nlookup_groups;
+	int			nlookup_key_groups;
+	ScopeLookupGroup *lookup_groups;
 } ScopeSpec;
 
 typedef struct SiftScopeMemberWeight
@@ -313,6 +320,11 @@ typedef struct ScopePlan
 	Expr	   *member_cover_expr;	/* fact.member = ANY(array_expr) verified against live members */
 	Path	   *member_cover_path;	/* materialized CTE scan emitting member column for live proof */
 	AttrNumber	pairs_member_att;	/* resno of member column in materialized CTE targetList */
+	int			nlookup_rels;
+	ScopeLookupRel *lookup_rels;
+	List	   *lookup_null_exprs;
+	int			cap_lookup_groups;
+	bool		has_distinct_agg;
 } ScopePlan;
 
 /* The statement binds the keys of the summary: by an expression, or by the relations it joins to the key (intersected with the keys it names) */

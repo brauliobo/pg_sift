@@ -315,6 +315,7 @@ sift_agg_scope_exprs(const ScopePlan *p)
 	{
 		l = list_concat(l, p->dim_null_exprs);
 		l = list_concat(l, p->dim_flt_null_exprs);
+		l = list_concat(l, p->lookup_null_exprs);
 	}
 	if (p->spec.topk && p->spec.limit == 0)
 		l = lappend(l, p->root->parse->limitCount);
@@ -404,6 +405,13 @@ sift_agg_scope_out_price(const ScopePlan *p, double rows, Path *path)
 		path->startup_cost += p->dim_rels[k].rel->cheapest_total_path->total_cost;
 		path->total_cost += p->dim_rels[k].rel->cheapest_total_path->total_cost;
 	}
+	if (p->nlookup_rels > 0 && !p->spec.topk)
+	{
+		const Cost	lc = sift_agg_scope_lookup_cost(p, rows);
+
+		path->startup_cost += lc;
+		path->total_cost += lc;
+	}
 	if (p->key_path != NULL)
 	{
 		path->startup_cost += p->key_path->total_cost;
@@ -454,6 +462,8 @@ sift_agg_scope_summary_groups(const ScopePlan *p)
 				is_dim = true;
 				break;
 			}
+		if (!is_dim && p->nlookup_rels > 0)
+			is_dim = sift_agg_scope_lookup_group_rows(p, expr, &dim);
 		if (!is_dim)
 			others = lappend(others, expr);
 	}
@@ -560,7 +570,7 @@ sift_agg_scope_add_path(List *parts, RelOptInfo *input_rel, RelOptInfo *out, Gro
 		Path	   *fb = sift_agg_postgres_path(p->root, input_rel, out, make_pathtarget_from_tlist(p->spec.scan ? p->fact_tlist : p->scan_tlist), (List *) extra->havingQual, groups);
 
 		if (!p->spec.scan && !p->spec.has_dim_usage && p->spec.nperiods == 0 && p->spec.by_month && !p->spec.by_key &&
-			p->spec.nkey_rel_groups == 0 && sift_agg_scope_keys_bound(&p->spec) && !sift_agg_scope_keys_listed(&p->spec) &&
+			p->spec.nkey_rel_groups == 0 && p->spec.nlookups == 0 && sift_agg_scope_keys_bound(&p->spec) && !sift_agg_scope_keys_listed(&p->spec) &&
 			list_length(p->root->group_pathkeys) == 1 &&
 			pathkey_is_month_asc(p, linitial_node(PathKey, p->root->group_pathkeys)))
 		{
@@ -576,6 +586,8 @@ sift_agg_scope_add_path(List *parts, RelOptInfo *input_rel, RelOptInfo *out, Gro
 		cp->custom_paths = lappend(cp->custom_paths, p->key_path);
 	if (p->member_cover_path != NULL)
 		cp->custom_paths = lappend(cp->custom_paths, p->member_cover_path);
+	if (p->nlookup_rels > 0)
+		cp->custom_paths = list_concat(cp->custom_paths, sift_agg_scope_lookup_paths(p));
 	prune = scope_prune(parts);
 	foreach_ptr(ScopePlan, part, parts)
 	{

@@ -98,6 +98,9 @@ extern bool sift_agg_scope_map_each_group(ScopePlan *p, Node *g);
 extern int	sift_agg_scope_map_each_out_col(ScopePlan *p, Node *n);
 extern bool sift_agg_scope_map_each_agg(ScopePlan *p, Aggref *written, Aggref *a, SiftAggCall *g);
 extern bool sift_agg_scope_map_each_finalize(ScopePlan *p);
+extern bool sift_agg_scope_map_rel_fn(PlannerInfo *root, const RelOptInfo *rel, const ScopePlan *p,
+									  bool allow_join, int *col_out, bool *is_text_out);
+extern bool sift_agg_scope_mentions_rel(Node *n, Index relid);
 
 /* The value of a constant of float4, float8, int2, int4 or int8 as a double: false for a NULL, another type, or an int8 out of the exact range of a double */
 extern bool sift_agg_scope_const_double(const Const *c, double *out);

@@ -56,19 +56,8 @@ const CustomPathMethods sift_agg_scope_path_methods = {"Sift Scope Summary", sco
 
 static void scope_refuse(const char *why, bool of_shape);
 
-static bool
-is_int(Oid typid)
-{
-	return typid == INT2OID || typid == INT4OID || typid == INT8OID;
-}
-
-static bool
-member_var(const ScopePlan *p, const Node *n)
-{
-	const Node *bare = sift_agg_strip_relabel((Node *) n);
-
-	return bare != NULL && IsA(bare, Var) && sift_agg_scope_index_col(p, (const Var *) bare) == p->layout.member_col;
-}
+static bool is_int(Oid typid) { return typid == INT2OID || typid == INT4OID || typid == INT8OID; }
+static bool member_var(const ScopePlan *p, const Node *n) { const Node *bare = sift_agg_strip_relabel((Node *) n); return bare != NULL && IsA(bare, Var) && sift_agg_scope_index_col(p, (const Var *) bare) == p->layout.member_col; }
 
 /* The columns of the tuple the node leaves are those of its scan tlist, in the order the statement names them */
 static void
@@ -132,6 +121,8 @@ compile_agg(ScopePlan *p, Aggref *written)
 	Aggref	   *a = rows_counted(p, written, &star);
 	const Expr *arg;
 	int			m;
+
+	p->has_distinct_agg |= (written->aggdistinct != NIL);
 
 	if (sift_agg_scope_key_count(p, a))
 	{
@@ -242,21 +233,21 @@ compile_walk(Node *n, ScopePlan *p)
 		const int	ms = sift_agg_scope_map_each_out_col(p, n);
 
 		if (ms >= 0)
-		{
-			add_col(p, (Expr *) n, scope_col_slot(SCOPE_COL_MAP_KEY, ms));
-			return false;
-		}
+			return add_col(p, (Expr *) n, scope_col_slot(SCOPE_COL_MAP_KEY, ms)), false;
+	}
+	if (p->spec.nlookup_groups > 0)
+	{
+		const int	ls = sift_agg_scope_lookup_out_col(p, n);
+
+		if (ls >= 0)
+			return add_col(p, (Expr *) n, scope_col_slot(SCOPE_COL_LOOKUP, ls)), false;
 	}
 	if (IsA(n, Var))
 		return true;
 	return expression_tree_walker(n, compile_walk, p);
 }
 
-static bool
-compile_exprs(ScopePlan *p, Node *e)
-{
-	return !compile_walk(e, p);
-}
+static bool compile_exprs(ScopePlan *p, Node *e) { return !compile_walk(e, p); }
 
 /* `leaf IS NULL`: the soft-delete test. The rows it holds a value in are the entity side's to count out of the cubes */
 static bool
@@ -358,6 +349,8 @@ compile_groups(ScopePlan *p)
 			add_col(p, (Expr *) g, sift_agg_scope_period_col(p, g));
 		else if (p->spec.map_each && sift_agg_scope_map_each_group(p, g))
 			add_col(p, (Expr *) g, scope_col_slot(SCOPE_COL_MAP_KEY, p->spec.nmap_groups - 1));
+		else if (p->nlookup_rels > 0 && sift_agg_scope_compile_lookup_group(p, g, &kr_idx))
+			add_col(p, (Expr *) g, scope_col_slot(SCOPE_COL_LOOKUP, kr_idx));
 		else if (sift_agg_scope_runtime_stable_expr(g))
 			continue;
 		else
@@ -444,12 +437,14 @@ static bool
 compile_target(ScopePlan *p, GroupPathExtraData *extra, RelOptInfo *out)
 {
 	sift_agg_scope_periods_begin(p);
-	if (!((p->map_rel == NULL || sift_agg_scope_map_each_prepare(p)) && compile_groups(p) && sift_agg_scope_add_dim_out_exprs(p, out, extra) && sift_agg_scope_key_filter(p) && compile_fact_quals(p) && sift_agg_scope_compile_dim_joins(p) &&
+	if (!((p->map_rel == NULL || sift_agg_scope_map_each_prepare(p)) && compile_groups(p) && sift_agg_scope_add_dim_out_exprs(p, out, extra) &&
+		  sift_agg_scope_add_lookup_out_exprs(p, out, extra) && sift_agg_scope_key_filter(p) && compile_fact_quals(p) &&
+		  sift_agg_scope_compile_dim_joins(p) && sift_agg_scope_compile_lookups(p) &&
 		  (!p->spec.grouped_const || p->spec.key_given) &&
 		  ((p->spec.key_given && !p->spec.key_array) || p->spec.by_key || p->spec.nkey_rel_groups > 0 || !p->spec.by_month) &&
 		  compile_exprs(p, (Node *) out->reltarget->exprs) && (extra->havingQual == NULL || compile_exprs(p, extra->havingQual)) &&
 		  sift_agg_scope_finalize_dims(p) && (p->spec.nperiods == 0 || p->spec.ndim_joins == 0) &&
-		  (!p->spec.map_each || sift_agg_scope_map_each_finalize(p)) &&
+		  (!p->spec.map_each || sift_agg_scope_map_each_finalize(p)) && sift_agg_scope_finalize_lookups(p) &&
 		  (!p->spec.by_member || (p->layout.has_entity_month && p->layout.has_dsets && p->spec.key_given && !p->spec.key_array && !p->spec.has_dim_usage && p->spec.nkey_rel_groups == 0 && !p->spec.by_key)) &&
 		  (!p->spec.has_member_rel || (p->spec.key_given && !p->spec.key_array && !p->spec.by_key && !p->spec.by_member)) &&
 		  sift_agg_scope_key_count_ok(p, 1) && grain_distinct_ok(p)))
@@ -459,11 +454,7 @@ compile_target(ScopePlan *p, GroupPathExtraData *extra, RelOptInfo *out)
 }
 
 /* The tables a join reads, without the outer joins PostgreSQL numbers among its relids */
-static Relids
-base_relids(const PlannerInfo *root, const RelOptInfo *rel)
-{
-	return bms_intersect(rel->relids, root->all_baserels);
-}
+static Relids base_relids(const PlannerInfo *root, const RelOptInfo *rel) { return bms_intersect(rel->relids, root->all_baserels); }
 
 static bool
 shape_ok(PlannerInfo *root)
@@ -478,13 +469,12 @@ static void
 reset_spec(ScopePlan *p, int ord)
 {
 	p->spec = (ScopeSpec) {.relid = RelationGetRelid(p->irel),.summary_oid = p->summary != NULL ? RelationGetRelid(p->summary) : InvalidOid,.is_table = p->index == NULL,.ord = ord,.key_type = p->spec.key_type,.group_dim = -1,.use_rollup = -1};
-	p->cap_aggs = p->cap_cols = p->cap_groups = p->cap_filters = 0;
+	p->cap_aggs = p->cap_cols = p->cap_groups = p->cap_filters = p->cap_lookup_groups = 0;
 	p->key_expr = p->month_expr = p->dim_group_expr = p->member_cover_expr = NULL; p->period_shift_var = NULL; p->member_cover_path = NULL; p->pairs_member_att = InvalidAttrNumber;
-	if (p->ndim_rels > 0)
-		p->spec.dim_joins = palloc0_array(ScopeDimJoin, p->ndim_rels);
-	p->dim_null_exprs = p->lo_exprs = p->hi_exprs = p->lo_strats = p->hi_strats = p->dim_set_exprs = p->period_exprs = p->map_out_exprs = p->scan_tlist = NIL;
-	p->f8_aggs = NULL;
-	p->map_has_cuts = p->has_map_distinct_id = p->has_map_distinct_ent = p->period_shift_neg = false;
+	if (p->ndim_rels > 0) p->spec.dim_joins = palloc0_array(ScopeDimJoin, p->ndim_rels);
+	if (p->nlookup_rels > 0) p->spec.lookups = palloc0_array(ScopeLookupJoin, p->nlookup_rels);
+	p->dim_null_exprs = p->lookup_null_exprs = p->lo_exprs = p->hi_exprs = p->lo_strats = p->hi_strats = p->dim_set_exprs = p->period_exprs = p->map_out_exprs = p->scan_tlist = NIL;
+	p->f8_aggs = NULL; p->map_has_cuts = p->has_map_distinct_id = p->has_map_distinct_ent = p->period_shift_neg = p->has_distinct_agg = false;
 }
 
 /* What no cube tells (a qual on a leaf of the facts, a key of a document) is the scan of the facts that are the members of the key K of the pairs */
@@ -925,7 +915,8 @@ sift_agg_scope_upper_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptI
 	if (list_length(root->join_info_list) > 1 || bms_num_members(rels) != 2)
 	{
 		if (sift_agg_scope_try_periods(scope, root, input_rel, out, extra) || sift_agg_scope_try_dim_compose(scope, root, input_rel, out, extra) ||
-			sift_agg_scope_try_key_rels(scope, root, input_rel, out, extra) || sift_agg_scope_try_map_each(scope, root, input_rel, out, extra))
+			sift_agg_scope_try_key_rels(scope, root, input_rel, out, extra) || sift_agg_scope_try_map_each(scope, root, input_rel, out, extra) ||
+			sift_agg_scope_try_deferred_lookup(scope, root, input_rel, out, extra))
 			return;
 		return scope_refuse(sift_agg_scope_shape_why(root, base_relids(root, input_rel)), true);
 	}

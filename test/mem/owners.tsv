@@ -970,6 +970,10 @@ agg/scope/key_rels.c	allocate loop*4	side_is_tree
 agg/scope/key_rels.c	loop*2	sift_agg_scope_try_key_rels
 agg/scope/keys.c	loop	sift_agg_strip_relabel
 agg/scope/keys.c	loop*2	sift_agg_scope_key_count_ok
+agg/scope/lookup.c	allocate loop	register_lookup_out_expr try_lookup_for_pair
+agg/scope/lookup.c	allocate loop*3	sift_agg_scope_try_deferred_lookup
+agg/scope/lookup.c	loop	add_lookup_key add_lookup_out_walk find_lookup_for_expr lookup_map_isolated sift_agg_scope_compile_lookup_group sift_agg_scope_lookup_cost sift_agg_scope_lookup_group_rows sift_agg_scope_lookup_out_col
+agg/scope/lookup.c	loop*2	lookup_unique_covered sift_agg_scope_compile_lookups sift_agg_scope_finalize_lookups sift_agg_scope_lookup_paths
 agg/scope/map_each.c	allocate*2 loop*5	sift_agg_scope_try_map_each
 agg/scope/map_each.c	loop	map_rel_isolated
 agg/scope/map_each.c	loop*3	sift_agg_scope_map_each_prepare
@@ -987,10 +991,10 @@ agg/scope/periods.c	allocate*2 loop*4	sift_agg_scope_compile_periods
 agg/scope/periods.c	loop*2	sift_agg_scope_try_periods
 agg/scope/periods_case.c	allocate	derived_label_walk dup_span
 agg/scope/periods_case.c	loop*2	cast_text_to_date
-agg/scope/plan.c	allocate	add_col compile_fact_quals compile_partitions reset_spec
+agg/scope/plan.c	allocate	add_col compile_fact_quals compile_partitions
 agg/scope/plan.c	allocate loop	compile_groups
 agg/scope/plan.c	allocate loop*3	sift_agg_scope_topk_paths
-agg/scope/plan.c	allocate*2	compile_agg
+agg/scope/plan.c	allocate*2	compile_agg reset_spec
 agg/scope/plan.c	allocate*2 loop*3	order_like_target
 agg/scope/plan.c	allocate*3 loop	topk_output
 agg/scope/plan.c	loop	compile_on compile_topk compile_walk grain_distinct_ok route_matches scope_plan_path sift_agg_scope_upper_paths
@@ -1016,10 +1020,10 @@ agg/scope/scan.c	loop*2	decrement_weights scan_reset
 agg/scope/shape.c	allocate loop*3	scope_legs
 agg/scope/shape.c	loop	reads_volatile scope_rels
 agg/scope/show.c	loop*2	sift_agg_scope_const_keys
-agg/scope/spec.c	allocate*3 loop*4	extra_unpack
 agg/scope/spec.c	allocate*4 loop*3	sift_agg_scope_spec_unpack
+agg/scope/spec.c	allocate*5 loop*7	extra_unpack
 agg/scope/spec.c	loop*3	sift_agg_scope_spec_pack
-agg/scope/spec.c	loop*4	extra_pack
+agg/scope/spec.c	loop*7	extra_pack
 agg/scope/unread.c	loop	scans_scope
 agg/scope/unread.c	loop*2	holds_scope_relation scope_rels_of
 agg/scope/window.c	loop*3	sift_agg_scope_windows_whole_units
@@ -3318,6 +3322,14 @@ col/f2/agg/scope/keys.c	allocate loop	sift_f2_scope_key_list
 col/f2/agg/scope/keys.c	allocate*2 loop	named_keys
 col/f2/agg/scope/keys.c	allocate*7 loop*8	sift_f2_scope_group_kr
 col/f2/agg/scope/keys.c	allocate*9 loop*3	rel_keys
+col/f2/agg/scope/lookup.c	allocate*2 loop	emit_lookup_bucket emit_zero_lookup_row
+col/f2/agg/scope/lookup.c	allocate*4 loop*4	sift_f2_scope_lookup_prepare
+col/f2/agg/scope/lookup.c	allocate*5 loop*3	lookup_table_insert
+col/f2/agg/scope/lookup.c	allocate*6 loop*4	sift_f2_scope_lookup_emit
+col/f2/agg/scope/lookup.c	allocate*7 loop*8	find_or_add_bucket
+col/f2/agg/scope/lookup.c	allocate*9 loop*5	prepare_one_lookup
+col/f2/agg/scope/lookup.c	loop	lookup_tuple_eq lookup_tuple_hash map_key_is_active
+col/f2/agg/scope/lookup.c	loop*2	accumulate_cube_slot lookup_bucket_hash lookup_dim_slots_ok probe_lookup_table resolve_all_lookups
 col/f2/agg/scope/merge.c	allocate	merge_sort_put
 col/f2/agg/scope/merge.c	allocate loop	decode_sort_row
 col/f2/agg/scope/merge.c	allocate loop*2	sift_scope_merge_begin sift_scope_merge_emit_counted
@@ -3339,10 +3351,10 @@ col/f2/agg/scope/run_map_each.c	allocate*2 loop	emit_zero_map_row
 col/f2/agg/scope/run_map_each.c	allocate*2 loop*4	count_dim_distinct
 col/f2/agg/scope/run_map_each.c	allocate*2 loop*5	sift_f2_scope_map_each_emit
 col/f2/agg/scope/run_map_each.c	allocate*3 loop*3	find_map_dim_bucket_h
-col/f2/agg/scope/run_map_each.c	loop	map_dim_accumulate map_dim_vals_hash merge_slot_leaf
-col/f2/agg/scope/run_map_each.c	loop*2	build_slot_groups
+col/f2/agg/scope/run_map_each.c	loop	map_dim_vals_hash merge_slot_leaf sift_f2_scope_map_dim_acc
+col/f2/agg/scope/run_map_each.c	loop*2	sift_f2_scope_build_slot_groups
 col/f2/agg/scope/run_map_each.c	loop*4	compute_map_each_dist
-col/f2/agg/scope/run_map_each.c	loop*9	map_dim_setup
+col/f2/agg/scope/run_map_each.c	loop*9	sift_f2_scope_map_dim_setup
 col/f2/agg/scope/run_member.c	allocate loop	sift_f2_scope_dist_check
 col/f2/agg/scope/run_member.c	allocate*2 loop*3	dist_check_edges merge_member_months
 col/f2/agg/scope/run_member.c	allocate*3 loop*4	collect_added collect_gone

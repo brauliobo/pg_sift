@@ -158,6 +158,8 @@ agg/scope/dim_set.c
 agg/scope/ext.h
 agg/scope/key_rels.c
 agg/scope/keys.c
+agg/scope/lookup.c
+agg/scope/lookup.h
 agg/scope/map_each.c
 agg/scope/marker.c
 agg/scope/marker.h
@@ -553,6 +555,8 @@ col/f2/agg/scope/dim_ext.c
 col/f2/agg/scope/dim_set.c
 col/f2/agg/scope/int.h
 col/f2/agg/scope/keys.c
+col/f2/agg/scope/lookup.c
+col/f2/agg/scope/lookup.h
 col/f2/agg/scope/map.bounds.def
 col/f2/agg/scope/merge.c
 col/f2/agg/scope/run.c

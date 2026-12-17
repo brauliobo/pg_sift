@@ -37,6 +37,7 @@
 #include "agg/scan_src.h"
 #include "col/f2/agg/scan.h"
 #include "col/f2/agg/scope/int.h"
+#include "col/f2/agg/scope/lookup.h"
 #include "col/f2/agg/scope/topn_ext.h"
 #include "core/zoneoff.h"
 #include "col/am.h"
@@ -194,11 +195,7 @@ key_list(ScopeState *st, int64 **keys, uint32 *nkeys)
 	return false;
 }
 
-static Datum
-key_datum(const ScopeState *st, int64 key)
-{
-	return sift_scope_key_datum(st->spec->key_type, st->km, key);
-}
+static Datum key_datum(const ScopeState *st, int64 key) { return sift_scope_key_datum(st->spec->key_type, st->km, key); }
 
 static void
 push_row(void *arg, Datum *v, bool *n)
@@ -351,7 +348,9 @@ add_row(ScopeState *st, const SiftScopeCubeAcc *c, int64 key, int32 month)
 	}
 	old = MemoryContextSwitchTo(st->row_cx);
 	datum = st->spec->by_member ? Int64GetDatum(key) : st->emit_key ? key_datum(st, key) : (Datum) 0;
-	if (st->spec->has_dim_usage)
+	if (st->spec->nlookups > 0)
+		sift_f2_scope_lookup_emit(st->spec, st->sc, &st->dx, &st->dim_ext, c, datum, month, st->time_grain, dim_push_row, st, &st->inexact);
+	else if (st->spec->has_dim_usage)
 	{
 		if (st->dim_ext.use_ext)
 			sift_f2_scope_dim_ext_emit(st->spec, st->sc, &st->dx, &st->dim_ext, c, datum, month, st->time_grain, dim_push_row, st, &st->inexact);
@@ -445,7 +444,7 @@ read_key(ScopeState *st, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key
 		add_row(st, &cube, key, 0);
 		sift_scube_free(&cube);
 	}
-	else if (!st->spec->by_key && !st->spec->grouped_const && st->spec->nmap_groups == 0 && st->spec->ngroup_dims == 0 && st->spec->nkey_rel_groups == 0)
+	else if (!st->spec->by_key && !st->spec->grouped_const && st->spec->nmap_groups == 0 && st->spec->ngroup_dims == 0 && st->spec->nkey_rel_groups == 0 && st->spec->nlookup_key_groups == 0)
 		add_row(st, sift_scube_none(), 0, 0);
 }
 
@@ -608,7 +607,7 @@ read_summary(ScopeState *st, SiftF2Scope *sc, const SiftScopeMonthWindow *w, con
 	{
 		if (nkeys == 0)
 		{
-			if (!st->spec->by_month && !st->spec->by_key && !st->spec->grouped_const && st->spec->nmap_groups == 0 && st->spec->ngroup_dims == 0 && st->spec->nkey_rel_groups == 0)
+			if (!st->spec->by_month && !st->spec->by_key && !st->spec->grouped_const && st->spec->nmap_groups == 0 && st->spec->ngroup_dims == 0 && st->spec->nkey_rel_groups == 0 && st->spec->nlookup_key_groups == 0)
 				add_row(st, sift_scube_none(), 0, 0);
 			return !st->inexact;
 		}
@@ -718,7 +717,7 @@ read_source(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 	{ sift_f2_scope_close(sc); return false; }
 	memset(&st->dim_ext, 0, sizeof(st->dim_ext));
 	st->dim_ext.w_cur = st->w_cur;
-	if (st->spec->has_dim_usage)
+	if (st->spec->has_dim_usage || st->spec->nlookups > 0)
 	{
 		const bool	use_ext = sift_f2_scope_dim_ext_needed(&st->css, st->spec) || st->time_grain != SCOPE_GRAIN_MONTH;
 		const int	rc = use_ext ? sift_f2_scope_dim_ext_prepare(&st->css, &dim_sp, sc, &st->dx, &st->dim_ext, false) :

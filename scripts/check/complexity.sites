@@ -122,3 +122,5 @@ unclassified-walk	src/col/scope/journal.c	owner_scope_text	1dc19de92c4ca789	One 
 unclassified-walk	src/agg/plan/cte_projection.c	mat_cte_readers_walk	b29f6090db18a9c2	Planner-time pass over query rtable entries matching one materialized CTE.
 unclassified-walk	src/agg/plan/cte_projection.c	mat_cte_body_prunable	73291d8c4bc58f8c	Planner-time pass over CTE body rtable entries checking security barriers.
 nested-rescan	src/col/f2/preagg/contrib_tree.c	sift_preagg_contrib_tree_build	ad0866f5b8813946	Outer loop is bounded by SIFT_CONTRIB_MAX_LEVELS (5) and buckets partition cur into disjoint fanout-16 slices.
+unclassified-walk	src/agg/scope/path.c	sift_agg_scope_summary_groups	8b7201cda6981b5b	Planner-time pass over query GROUP BY clauses estimating scope summary output groups.
+unclassified-walk	src/agg/scope/plan.c	compile_groups	264d24f7d019e6da	Planner-time pass over query GROUP BY clauses compiling scope grouping columns.

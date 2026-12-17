@@ -36,8 +36,9 @@ is_int_oid(Oid t)
 	return t == INT2OID || t == INT4OID || t == INT8OID;
 }
 
-static bool
-map_rel_fn(PlannerInfo *root, const RelOptInfo *rel, const ScopePlan *p, int *col_out, bool *is_text_out)
+bool
+sift_agg_scope_map_rel_fn(PlannerInfo *root, const RelOptInfo *rel, const ScopePlan *p,
+						  bool allow_join, int *col_out, bool *is_text_out)
 {
 	const RangeTblEntry *rte;
 	const RangeTblFunction *rtf;
@@ -45,8 +46,8 @@ map_rel_fn(PlannerInfo *root, const RelOptInfo *rel, const ScopePlan *p, int *co
 	const Node *arg;
 	int			col = 0;
 
-	if (rel == NULL || rel->reloptkind != RELOPT_BASEREL || rel->joininfo != NIL ||
-		rel->has_eclass_joins || bms_is_empty(rel->lateral_relids) || bms_num_members(rel->lateral_relids) != 1)
+	if (rel == NULL || rel->reloptkind != RELOPT_BASEREL || (!allow_join && (rel->joininfo != NIL || rel->has_eclass_joins)) ||
+		bms_is_empty(rel->lateral_relids) || bms_num_members(rel->lateral_relids) != 1)
 		return false;
 	rte = planner_rt_fetch(rel->relid, root);
 	if (rte->rtekind != RTE_FUNCTION || rte->funcordinality ||
@@ -84,6 +85,12 @@ relids_mention_walker(Node *n, const Index *relid)
 	if (IsA(n, Var))
 		return ((const Var *) n)->varno == *relid && ((const Var *) n)->varlevelsup == 0;
 	return expression_tree_walker(n, relids_mention_walker, (void *) relid);
+}
+
+bool
+sift_agg_scope_mentions_rel(Node *n, Index relid)
+{
+	return relids_mention_walker(n, &relid);
 }
 
 static bool
@@ -146,7 +153,7 @@ sift_agg_scope_try_map_each(const SiftScopeOps *scope, PlannerInfo *root, RelOpt
 	{
 		RelOptInfo *rel = root->simple_rel_array[r];
 
-		if (map_rel_fn(root, rel, NULL, NULL, NULL))
+		if (sift_agg_scope_map_rel_fn(root, rel, NULL, false, NULL, NULL))
 		{
 			if (map_rel != NULL)
 				return false;
@@ -394,7 +401,7 @@ sift_agg_scope_map_each_prepare(ScopePlan *p)
 	bool		flt0 = false;
 	bool		all_bins = true;
 
-	if (p->map_rel == NULL || !map_rel_fn(p->root, p->map_rel, p, &p->map_col, &p->map_is_text))
+	if (p->map_rel == NULL || !sift_agg_scope_map_rel_fn(p->root, p->map_rel, p, p->nlookup_rels > 0, &p->map_col, &p->map_is_text))
 		return false;
 	for (int m = 0; m < p->layout.nmeas; m++)
 	{

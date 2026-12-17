@@ -19,6 +19,7 @@
 #include "utils/typcache.h"
 
 #include "agg/agg.h"
+#include "col/f2/agg/scope/lookup.h"
 #include "col/f2/agg/scope/topn_ext.h"
 #include "col/f2/scope/int.h"
 #include "core/cmp.h"
@@ -167,6 +168,8 @@ bool
 sift_f2_scope_dim_ext_needed(CustomScanState *css, const ScopeSpec *sp)
 {
 	(void) css;
+	if (sp->nlookups > 0)
+		return true;
 	if (!sp->has_dim_usage)
 		return false;
 	if (sp->map_each || sp->ndim_joins > 0 || sp->ngroup_dims > 1 || sp->nkey_rel_groups > 0)
@@ -471,6 +474,8 @@ dim_prepare_common(CustomScanState *css, const ScopeSpec *sp, SiftF2Scope *sc,
 			}
 		}
 		if (!derived_dims_prepare(css, sp, ext))
+			return 0;
+		if (sp->nlookups > 0 && !sift_f2_scope_lookup_prepare(css, sp, sc, ext))
 			return 0;
 	}
 	return 1;
