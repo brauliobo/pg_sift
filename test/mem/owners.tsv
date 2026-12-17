@@ -6493,7 +6493,7 @@ core/shm/struct_epoch.c	loop	init_epochs reader_index sift_struct_epoch_advance 
 core/shm/tid_dyn.c	loop*2	dyn_init
 core/shm/tid_dyn.c	loop*3	sift_tid_dyn_scan_floor
 core/shm/tid_dyn.c	loop*4	dyn_leave
-core/shm/tid_dyn.c	loop*5	sift_tid_dyn_acquire
+core/shm/tid_dyn.c	loop*4	sift_tid_dyn_acquire
 core/simd_kern.h	loop	sift_col_bits_any sift_colk_eq
 core/simd_kern_int.h	loop	sift_colk_zero_pad
 core/slice.h	allocate	sift_cstr_of

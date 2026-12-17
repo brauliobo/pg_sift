@@ -656,11 +656,104 @@ test_tid_dyn_64t(void)
 	printf("tid_dyn 64t: %d concurrent active leases verified (0 overflow, 0 floor=0 stall, fail-closed ok)\n", NTHREADS * TID_PER_THREAD);
 }
 
+/* ---------- 4. 64-thread single-shard dynamic TID lease grow contention (full 2,048-slot shard) ---------- */
+
+#define HOT_TID_PER_THREAD SIFT_TID_DYN_MAX_CHUNKS	/* 64 * 32 = 2,048 = exact single-shard capacity */
+#define HOT_TID_TOTAL (NTHREADS * HOT_TID_PER_THREAD)
+static uint32 hot_tid_sh;
+static pthread_barrier_t hot_tid_barrier;
+static pg_atomic_uint64 hot_tid_failures;
+static pg_atomic_uint64 hot_tid_dups;
+static pg_atomic_uint32 hot_tid_seen[HOT_TID_TOTAL];
+static int hot_tid_handles[NTHREADS][HOT_TID_PER_THREAD];
+static uint64 hot_tid_seqs[NTHREADS][HOT_TID_PER_THREAD];
+
+static void *
+hot_tid_worker(void *arg)
+{
+	int			tid = (int) (intptr_t) arg;
+	RelFileLocator loc = {.spcOid = 1663,.dbOid = 10,.relNumber = (Oid) (95000 + tid)};
+
+	tls_procno = tid + 1;
+	pthread_barrier_wait(&hot_tid_barrier);
+	for (int i = 0; i < HOT_TID_PER_THREAD; i++)
+	{
+		uint64		seq = 0;
+		int			slot = sift_tid_dyn_acquire(hot_tid_sh, &loc, &seq);
+
+		if (slot < SIFT_SHM_TID_LEASES)
+			pg_atomic_fetch_add_u64(&hot_tid_failures, 1);
+		else
+		{
+			uint32		local_idx = (uint32) (slot - SIFT_SHM_TID_LEASES) - hot_tid_sh * HOT_TID_TOTAL;
+			SiftShmTidLease *l = sift_tid_dyn_slot(slot);
+
+			if (local_idx >= HOT_TID_TOTAL || pg_atomic_fetch_add_u32(&hot_tid_seen[local_idx], 1) != 0)
+				pg_atomic_fetch_add_u64(&hot_tid_dups, 1);
+			SIFT_CHECK(l != NULL);
+			pg_atomic_write_u64(&l->lo, (uint64) (2000 + tid * 64 + i));
+		}
+		hot_tid_handles[tid][i] = slot;
+		hot_tid_seqs[tid][i] = seq;
+	}
+	return NULL;
+}
+
+static void
+test_tid_dyn_single_shard_64t(void)
+{
+	pthread_t	th[NTHREADS];
+
+	hot_tid_sh = SIFT_TID_DYN_SHARDS;
+	for (uint32 s = 0; s < SIFT_TID_DYN_SHARDS; s++)
+		if (pg_atomic_read_u32(&dyn_ctrl->shard[s].nchunks) == 0)
+		{
+			hot_tid_sh = s;
+			break;
+		}
+	SIFT_CHECK(hot_tid_sh < SIFT_TID_DYN_SHARDS);
+	pg_atomic_init_u64(&hot_tid_failures, 0);
+	pg_atomic_init_u64(&hot_tid_dups, 0);
+	for (uint32 i = 0; i < HOT_TID_TOTAL; i++)
+		pg_atomic_init_u32(&hot_tid_seen[i], 0);
+	SIFT_CHECK(pthread_barrier_init(&hot_tid_barrier, NULL, NTHREADS) == 0);
+	for (int i = 0; i < NTHREADS; i++)
+		SIFT_CHECK(pthread_create(&th[i], NULL, hot_tid_worker, (void *) (intptr_t) i) == 0);
+	for (int i = 0; i < NTHREADS; i++)
+		SIFT_CHECK(pthread_join(th[i], NULL) == 0);
+	pthread_barrier_destroy(&hot_tid_barrier);
+
+	SIFT_CHECKF(pg_atomic_read_u64(&hot_tid_failures) == 0,
+				"2,048 single-shard concurrent dynamic TID leases had %llu failures",
+				(unsigned long long) pg_atomic_read_u64(&hot_tid_failures));
+	SIFT_CHECKF(pg_atomic_read_u64(&hot_tid_dups) == 0,
+				"2,048 single-shard concurrent dynamic TID leases had %llu duplicate or out-of-range slots",
+				(unsigned long long) pg_atomic_read_u64(&hot_tid_dups));
+	SIFT_CHECKF(pg_atomic_read_u32(&dyn_ctrl->shard[hot_tid_sh].nchunks) == SIFT_TID_DYN_MAX_CHUNKS,
+				"single-shard 2,048 leases should allocate exactly %u chunks (got %u)",
+				(unsigned) SIFT_TID_DYN_MAX_CHUNKS,
+				(unsigned) pg_atomic_read_u32(&dyn_ctrl->shard[hot_tid_sh].nchunks));
+
+	for (int t = 0; t < NTHREADS; t++)
+		for (int i = 0; i < HOT_TID_PER_THREAD; i++)
+		{
+			if (hot_tid_handles[t][i] < SIFT_SHM_TID_LEASES)
+				continue;
+			SiftShmTidLease *l = sift_tid_dyn_slot(hot_tid_handles[t][i]);
+
+			if (l != NULL && pg_atomic_read_u64(&l->seq) == hot_tid_seqs[t][i])
+				pg_atomic_write_u32(&l->owner, 0);
+		}
+	printf("tid_dyn single-shard 64t: %d concurrent active leases in shard %u verified (0 failures, 0 duplicates)\n",
+		   HOT_TID_TOTAL, (unsigned) hot_tid_sh);
+}
+
 int
 main(void)
 {
 	test_dhash_64t();
 	test_dhash_concurrent_take_64t();
 	test_tid_dyn_64t();
+	test_tid_dyn_single_shard_64t();
 	return sift_check_summary();
 }

@@ -283,22 +283,17 @@ sift_tid_dyn_acquire(uint32 sh, const RelFileLocator *loc, uint64 *seq)
 				pg_atomic_init_u64(&chunk[i].lo, 0);
 				pg_atomic_init_u64(&chunk[i].seq, 0);
 			}
+			/* Claim slot 0 before publishing nchunks so other acquirers cannot fill the chunk first. */
+			chunk[0].locator = *loc;
+			pg_atomic_write_u64(&chunk[0].seq, 1);
+			pg_atomic_write_u32(&chunk[0].owner, (uint32) MyProcNumber + 1);
+			*seq = 1;
 			pg_atomic_write_u64(&shard->chunk_dp[nc], dp);
 			pg_write_barrier();
 			pg_atomic_write_u32(&shard->nchunks, nc + 1);
 			LWLockRelease(&shard->grow_lock);
 			sift_dsm_note_mapped_bytes(TID_DYN_NAME, dsa_get_total_size(a));
-			if (dyn_claim_entry(&chunk[0], 0, loc, seq))
-				return dyn_slot_handle(sh, nc, 0);
-			/* Rare race where another backend claimed slot 0 immediately: scan chunk */
-			for (uint32 i = 1; i < SIFT_TID_DYN_CHUNK_SLOTS; i++)
-			{
-				uint32		owner = pg_atomic_read_u32(&chunk[i].owner);
-
-				if ((owner == 0 || dyn_lease_is_idle(owner)) && dyn_claim_entry(&chunk[i], owner, loc, seq))
-					return dyn_slot_handle(sh, nc, i);
-			}
-			return -1;
+			return dyn_slot_handle(sh, nc, 0);
 		}
 	}
 	LWLockRelease(&shard->grow_lock);
