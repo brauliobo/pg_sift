@@ -956,7 +956,7 @@ agg/refuse.c	allocate	arm_of_candidate explain_note sift_agg_refuse watched
 agg/refuse.c	allocate*2	sift_agg_arms_save
 agg/refuse.c	callback	forget_cx
 agg/refuse.c	loop	candidate_label
-agg/refuse.c	loop*2	why_arms
+agg/refuse.c	loop	why_arms
 agg/refuse.c	sql	sift_agg_explain_why
 agg/refuse_exec.c	loop sql	sift_agg_refusal_slugs
 agg/refuse_exec.c	loop*2	sift_agg_why_params

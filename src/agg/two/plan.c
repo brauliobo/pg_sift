@@ -53,8 +53,6 @@
 #include "core/compat.h"
 #include "core/store/ops.h"
 
-#define TWO_ARM		"two_level"
-
 static Plan *two_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans);
 
 const CustomPathMethods sift_agg_two_path_methods = {"Sift Two-Level Aggregate", two_plan_path, NULL};
@@ -944,16 +942,16 @@ sift_agg_two_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo 
 	}
 	if (best != NULL)
 	{
-		sift_agg_arm_priced(TWO_ARM, best->path.total_cost, normal);
+		sift_agg_arm_priced(SIFT_AGG_ARM_TWO_LEVEL, best->path.total_cost, normal);
 		sift_agg_force_price(&best->path);
 		add_path(output_rel, &best->path);
 	}
 	else if (why != NULL)
 	{
 		if (why_arms)
-			sift_agg_refuse(TWO_ARM, AGG_REFUSE_TWO_ARMS, why, 0, -1);
+			sift_agg_refuse(SIFT_AGG_ARM_TWO_LEVEL, AGG_REFUSE_TWO_ARMS, why, 0, -1);
 		else
-			sift_agg_arm_refused_by(TWO_ARM, AGG_REFUSE_AGGREGATE, why);
+			sift_agg_arm_refused_by(SIFT_AGG_ARM_TWO_LEVEL, AGG_REFUSE_AGGREGATE, why);
 	}
 }
 
@@ -966,7 +964,7 @@ two_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist,
 	List	   *inputs = lfourth(best->custom_private);
 	const int	narms = list_length(custom_plans) - (dims != NIL ? list_length(linitial(dims)) : 0);
 
-	sift_agg_arm_used(root->query_level, TWO_ARM);
+	sift_agg_arm_used(root->query_level, SIFT_AGG_ARM_TWO_LEVEL);
 	dims = sift_two_pack_dims(dims, narms, custom_plans, &inputs);
 	cs->scan.plan.targetlist = tlist;
 	cs->scan.scanrelid = 0;

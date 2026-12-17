@@ -9,6 +9,7 @@
 
 #include "nodes/pathnodes.h"
 
+#include "agg/plan_id.h"
 #include "core/limits.h"
 
 /*

@@ -402,12 +402,12 @@ add_dims(Exists *x, SiftAggJoinShape *sh, List *lateral, const bool *left, int o
 
 		if (!sift_agg_join_add_dim(sh, bms_make_singleton(relid), left[rel->relid] ? SAGG_J_LEFT_EQUI : SAGG_J_INNER_EQUI))
 		{
-			sift_agg_arm_refused_cat("single", AGG_REFUSE_JOIN, SAGG_RCAT_BUDGET, "EXISTS lookup dimensions exceed max dimensions");
+			sift_agg_arm_refused_cat(SIFT_AGG_ARM_SINGLE, AGG_REFUSE_JOIN, SAGG_RCAT_BUDGET, "EXISTS lookup dimensions exceed max dimensions");
 			return false;
 		}
 		if (agg_rinfos_may_raise(rel->baserestrictinfo))
 		{
-			sift_agg_arm_refused_cat("single", AGG_REFUSE_JSON_ORDER, SAGG_RCAT_EVAL_ORDER, "EXISTS lookup filter may raise");
+			sift_agg_arm_refused_cat(SIFT_AGG_ARM_SINGLE, AGG_REFUSE_JSON_ORDER, SAGG_RCAT_EVAL_ORDER, "EXISTS lookup filter may raise");
 			return false;
 		}
 		if (rel->rtekind == RTE_RELATION)
@@ -421,22 +421,22 @@ add_dims(Exists *x, SiftAggJoinShape *sh, List *lateral, const bool *left, int o
 		}
 		if (rel->subroot != NULL && agg_planned_query_may_raise(rel->subroot))
 		{
-			sift_agg_arm_refused_cat("single", AGG_REFUSE_JSON_ORDER, SAGG_RCAT_EVAL_ORDER, "EXISTS lookup subquery may raise");
+			sift_agg_arm_refused_cat(SIFT_AGG_ARM_SINGLE, AGG_REFUSE_JSON_ORDER, SAGG_RCAT_EVAL_ORDER, "EXISTS lookup subquery may raise");
 			return false;
 		}
 		if (!sift_agg_lateral_join_exists_dim(x->root, x->sub, x->map, rel, relid, sh, sh->nd - 1, x->sp, outer_resid_len, ndims))
 		{
-			sift_agg_arm_refused_cat("single", AGG_REFUSE_JOIN, SAGG_RCAT_CHILD_UNAVAIL, "EXISTS lateral lookup child is unavailable");
+			sift_agg_arm_refused_cat(SIFT_AGG_ARM_SINGLE, AGG_REFUSE_JOIN, SAGG_RCAT_CHILD_UNAVAIL, "EXISTS lateral lookup child is unavailable");
 			return false;
 		}
 		if (!sh->dim[sh->nd - 1].probed && sh->dim[sh->nd - 1].rel->subroot != NULL && agg_planned_query_may_raise(sh->dim[sh->nd - 1].rel->subroot))
 		{
-			sift_agg_arm_refused_cat("single", AGG_REFUSE_JSON_ORDER, SAGG_RCAT_EVAL_ORDER, "EXISTS lookup dimension may raise");
+			sift_agg_arm_refused_cat(SIFT_AGG_ARM_SINGLE, AGG_REFUSE_JSON_ORDER, SAGG_RCAT_EVAL_ORDER, "EXISTS lookup dimension may raise");
 			return false;
 		}
 		if (!sift_agg_dim_rel_ok(x->root, sh->dim[sh->nd - 1].rel, ndims))
 		{
-			sift_agg_arm_refused_cat("single", AGG_REFUSE_JOIN, SAGG_RCAT_BUDGET, "EXISTS lookup dimension exceeds memory budget");
+			sift_agg_arm_refused_cat(SIFT_AGG_ARM_SINGLE, AGG_REFUSE_JOIN, SAGG_RCAT_BUDGET, "EXISTS lookup dimension exceeds memory budget");
 			return false;
 		}
 	}
@@ -469,7 +469,7 @@ extend_shape(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri)
 	outer_resid_len = list_length(sh->resid);
 	if (quals_of(&x, sh->elem, &sh->resid, elem, lateral, left) && add_dims(&x, sh, lateral, left, outer_resid_len, &sh->resid))
 		return true;
-	sift_agg_arm_refused_cat("single", AGG_REFUSE_WHERE, SAGG_RCAT_SHAPE, "EXISTS subquery over JSONB expansion could not be pushed into the aggregate scan");
+	sift_agg_arm_refused_cat(SIFT_AGG_ARM_SINGLE, AGG_REFUSE_WHERE, SAGG_RCAT_SHAPE, "EXISTS subquery over JSONB expansion could not be pushed into the aggregate scan");
 	return false;
 }
 
@@ -541,7 +541,7 @@ extend_test_dim(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri, const
 		return false;
 	if (sh->nd + nl > SIFT_STAR_MAX_DIMS)
 	{
-		sift_agg_arm_refused_cat("single", AGG_REFUSE_JOIN, SAGG_RCAT_BUDGET, "EXISTS lookup dimensions exceed max dimensions");
+		sift_agg_arm_refused_cat(SIFT_AGG_ARM_SINGLE, AGG_REFUSE_JOIN, SAGG_RCAT_BUDGET, "EXISTS lookup dimensions exceed max dimensions");
 		return false;
 	}
 	td = palloc0(sizeof(*td));

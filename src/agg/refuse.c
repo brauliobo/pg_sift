@@ -124,7 +124,7 @@ candidate_label(const char *arm)
 		const char *id;
 		const char *label;
 	} candidates[] = {
-		{"single", "Aggregate"}, {"scope", "Scope"}, {"topn", "Top-N"},
+		{SIFT_AGG_ARM_SINGLE, "Aggregate"}, {"scope", "Scope"}, {SIFT_AGG_ARM_TOPN, "Top-N"},
 		{"window", "Window"}, {"search", "Search"}, {"index", "Index scan"},
 		{"sift_proj", "Projection"}, {"sift_preagg", "Preaggregate"}, {"sift_scope", "Scope index"}
 	};
@@ -476,7 +476,7 @@ sift_agg_arms_restore(void *saved, const char *cost_arm, unsigned propagate_mask
 		const bool scope = strcmp(t->name, "scope") == 0;
 		const AggRefusal why = arm_why(t);
 		const bool cost = !isinf(t->scan) && why == AGG_REFUSE_COST &&
-			(scope ? propagate_mask & 2U : (propagate_mask & 1U) && strcmp(t->name, "single") == 0);
+			(scope ? propagate_mask & 2U : (propagate_mask & 1U) && strcmp(t->name, SIFT_AGG_ARM_SINGLE) == 0);
 		const bool shape = cost_arm == NULL && scope && !t->of_shape && why != AGG_REFUSE_NONE;
 		ArmPrice   *sa = NULL;
 
@@ -571,14 +571,11 @@ why_scope_arm(const PlannedStmt *ps)
 
 /* the rows of the arms that priced a path for the statement just planned; false: none did */
 static bool plan_has(const Plan *p, const List *subplans, bool (*test) (const Plan *, Oid), Oid amoid);
-static const char *const agg_arm_names[3] = {"single", "topn", "two"};
 
 static bool
-arm_match(const Plan *p, Oid arm_idx)
+arm_match(const Plan *p, Oid arm_id)
 {
-	const char *got = IsA(p, CustomScan) ? sift_agg_plan_arm((const CustomScan *) p) : NULL;
-
-	return got != NULL && strcmp(got, agg_arm_names[arm_idx]) == 0;
+	return IsA(p, CustomScan) && sift_agg_plan_arm((const CustomScan *) p) == (SiftAggPlanArm) arm_id;
 }
 
 static bool
@@ -630,10 +627,13 @@ why_arms(const PlannedStmt *ps)
 						winner = a;
 				}
 				else
-					for (int i = 0; i < lengthof(agg_arm_names); i++)
-						if (strcmp(a->name, agg_arm_names[i]) == 0)
-							a->used = a->level == 1 ? sift_agg_plan_top_arm_used(ps->planTree, a->name) :
-								plan_has(ps->planTree, ps->subplans, arm_match, (Oid) i);
+				{
+					const SiftAggPlanArm arm = sift_agg_plan_arm_from_name(a->name);
+
+					if (arm != SIFT_AGG_PLAN_ARM_NONE)
+						a->used = a->level == 1 ? sift_agg_plan_top_arm_used(ps->planTree, arm) :
+							plan_has(ps->planTree, ps->subplans, arm_match, (Oid) arm);
+				}
 			}
 		}
 		SIFT_LINEAR_WALK(rep_w, list_length(top));
@@ -867,7 +867,7 @@ why_index_arm(RawStmt *raw, const char *sql, const PlannedStmt *ps, const Oid *p
 	}
 	if (plan_has(ps->planTree, ps->subplans, aggregates, amoid))
 	{
-		agg_report("single", AGG_REFUSE_OTHER, NULL, false, 0, -1);
+		agg_report(SIFT_AGG_ARM_SINGLE, AGG_REFUSE_OTHER, NULL, false, 0, -1);
 		return;
 	}
 	nest = NewGUCNestLevel();

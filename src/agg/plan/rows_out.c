@@ -96,19 +96,19 @@ total_out(AggPlan *p, const WindowFunc *wf, SiftAggRowOut *out)
 
 	if (wc == NULL || !whole_set(wc))
 	{
-		sift_agg_arm_refused_by("topn", AGG_REFUSE_TOPN_SHAPE, "a window has PARTITION BY, ORDER BY or a frame that is not all the rows");
+		sift_agg_arm_refused_by(SIFT_AGG_ARM_TOPN, AGG_REFUSE_TOPN_SHAPE, "a window has PARTITION BY, ORDER BY or a frame that is not all the rows");
 		return false;
 	}
 	if (!wf->winagg)
 	{
-		sift_agg_arm_refused_by("topn", AGG_REFUSE_TOPN_SHAPE,
+		sift_agg_arm_refused_by(SIFT_AGG_ARM_TOPN, AGG_REFUSE_TOPN_SHAPE,
 								psprintf("%s() OVER is not an aggregate: only aggregates over the whole set are computed with the top-N", get_func_name(wf->winfnoid)));
 		return false;
 	}
 	a = window_aggref(wf);
 	if (!sift_agg_compile_agg_native(p, a))
 	{
-		sift_agg_arm_refused_by("topn", AGG_REFUSE_AGGREGATE, psprintf("%s OVER () is not an aggregate the scan computes over its arguments and filter", get_func_name(wf->winfnoid)));
+		sift_agg_arm_refused_by(SIFT_AGG_ARM_TOPN, AGG_REFUSE_AGGREGATE, psprintf("%s OVER () is not an aggregate the scan computes over its arguments and filter", get_func_name(wf->winfnoid)));
 		return false;
 	}
 	add_agg_desc(p, a);

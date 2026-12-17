@@ -555,8 +555,8 @@ topn_add_path(TopNPlan *p)
 	const double total = tournament ? index_total(p, k, limit) : rows_total(p, k, page);
 	const double emit = tournament ? Min(k, p->rel->rows) : page;
 
-	sift_agg_arm_priced("topn", total, sift_agg_normal_cost(p->out, k));
-	sift_agg_arm_refused_by("topn", AGG_REFUSE_COST, "the normal plan with the LIMIT reads fewer rows");
+	sift_agg_arm_priced(SIFT_AGG_ARM_TOPN, total, sift_agg_normal_cost(p->out, k));
+	sift_agg_arm_refused_by(SIFT_AGG_ARM_TOPN, AGG_REFUSE_COST, "the normal plan with the LIMIT reads fewer rows");
 	sift_agg_add_path(p->out, &sift_agg_topn_path_methods, sift_agg_forced(total - cpu_tuple_cost * emit),
 					 sift_agg_forced(total), Min(k, p->rel->rows), p->root->sort_pathkeys,
 					 list_make3(sift_agg_topn_spec_pack(&p->spec), p->scan_tlist, p->quals), NIL);
@@ -630,7 +630,7 @@ sift_agg_topn_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo
 	sift_agg_stage_target(root, stage, output_rel);
 	src = sift_agg_rel_sources_alloc(root, input_rel, &nsrc);
 	if (nsrc == 0)
-		sift_agg_refuse("topn", AGG_REFUSE_NO_SOURCE, NULL, 0, -1);
+		sift_agg_refuse(SIFT_AGG_ARM_TOPN, AGG_REFUSE_NO_SOURCE, NULL, 0, -1);
 	for (int i = 0; i < nsrc; i++)
 	{
 		TopNPlan	p = {.root = root,.rel = input_rel,.out = output_rel,.src = &src[i],.index = src[i].ix,.spec = shape,.in = src[i].input};
@@ -655,7 +655,7 @@ sift_agg_topn_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, Li
 {
 	const SiftAggTopNSpec *spec = sift_agg_topn_spec_unpack(linitial(best->custom_private));
 
-	sift_agg_arm_used(root->query_level, "topn");
+	sift_agg_arm_used(root->query_level, SIFT_AGG_ARM_TOPN);
 	return sift_agg_plan_scan(root, best, tlist, &sift_agg_topn_plan_methods, spec->indexoid, (Node *) list_make3(spec->limit, spec->offset, lthird(best->custom_private)));
 }
 

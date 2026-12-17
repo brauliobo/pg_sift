@@ -470,7 +470,7 @@ try_fact(PlannerInfo *root, RelOptInfo *input_rel, Relids base, RelOptInfo *outp
 		else if (!dim_fits(root, &dims[d], budget))
 		{
 			if (dims[d].limited)
-				sift_agg_arm_refused_by("single", AGG_REFUSE_JOIN, psprintf("a limited lookup table (%.0f rows) passes its share of work_mem", dims[d].rel->rows));
+				sift_agg_arm_refused_by(SIFT_AGG_ARM_SINGLE, AGG_REFUSE_JOIN, psprintf("a limited lookup table (%.0f rows) passes its share of work_mem", dims[d].rel->rows));
 			return;
 		}
 	plan_dims(root, fact, dims, nd);
@@ -540,7 +540,7 @@ sift_agg_star_upper_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *
 	if (!sift_agg_plan_query_ok(root, output_rel))
 		return;
 	if (nrels > 1 + SIFT_STAR_MAX_DIMS + root->hasLateralRTEs)
-		sift_agg_arm_refused_by("single", AGG_REFUSE_JOIN, psprintf("%d tables, the fact table and up to %d it looks up", nrels, SIFT_STAR_MAX_DIMS));
+		sift_agg_arm_refused_by(SIFT_AGG_ARM_SINGLE, AGG_REFUSE_JOIN, psprintf("%d tables, the fact table and up to %d it looks up", nrels, SIFT_STAR_MAX_DIMS));
 	try_facts(root, input_rel, output_rel, &goal);
 }
 

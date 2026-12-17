@@ -77,22 +77,34 @@ sift_is_agg_scan(const CustomScan *cs)
 	return cs->methods == &sift_hybrid_agg_plan_methods || sift_is_agg_family_scan(cs);
 }
 
-const char *
+SiftAggPlanArm
 sift_agg_plan_arm(const CustomScan *cs)
 {
 	const CustomScanMethods *m = cs->methods;
 
 	if (m == &sift_agg_plan_methods || m == &sift_agg_stream_plan_methods)
-		return "single";
+		return SIFT_AGG_PLAN_ARM_SINGLE;
 	if (m == &sift_agg_ordered_plan_methods || m == &sift_agg_topn_plan_methods)
-		return "topn";
+		return SIFT_AGG_PLAN_ARM_TOPN;
 	if (m == &sift_agg_two_plan_methods)
-		return "two";
-	return NULL;
+		return SIFT_AGG_PLAN_ARM_TWO_LEVEL;
+	return SIFT_AGG_PLAN_ARM_NONE;
+}
+
+SiftAggPlanArm
+sift_agg_plan_arm_from_name(const char *name)
+{
+	if (strcmp(name, SIFT_AGG_ARM_SINGLE) == 0)
+		return SIFT_AGG_PLAN_ARM_SINGLE;
+	if (strcmp(name, SIFT_AGG_ARM_TOPN) == 0)
+		return SIFT_AGG_PLAN_ARM_TOPN;
+	if (strcmp(name, SIFT_AGG_ARM_TWO_LEVEL) == 0)
+		return SIFT_AGG_PLAN_ARM_TWO_LEVEL;
+	return SIFT_AGG_PLAN_ARM_NONE;
 }
 
 bool
-sift_agg_plan_top_arm_used(const Plan *p, const char *arm)
+sift_agg_plan_top_arm_used(const Plan *p, SiftAggPlanArm arm)
 {
 	List	   *kids = NIL;
 
@@ -100,9 +112,7 @@ sift_agg_plan_top_arm_used(const Plan *p, const char *arm)
 		return false;
 	if (IsA(p, CustomScan))
 	{
-		const char *got = sift_agg_plan_arm((const CustomScan *) p);
-
-		if (got != NULL && strcmp(got, arm) == 0)
+		if (sift_agg_plan_arm((const CustomScan *) p) == arm)
 			return true;
 		if (((const CustomScan *) p)->methods == &sift_agg_rank_plan_methods)
 			return sift_agg_plan_top_arm_used(p->lefttree, arm);

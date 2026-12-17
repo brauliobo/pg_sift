@@ -680,7 +680,7 @@ sift_agg_add_rows_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *ou
 
 	if (q->sortClause != NIL && q->limitCount != NULL && ((q->distinctClause != NIL && !q->hasDistinctOn) || q->setOperations != NULL))
 	{
-		sift_agg_arm_refused_by("topn", AGG_REFUSE_TOPN_SHAPE, "the query has DISTINCT or a set operation");
+		sift_agg_arm_refused_by(SIFT_AGG_ARM_TOPN, AGG_REFUSE_TOPN_SHAPE, "the query has DISTINCT or a set operation");
 		return;
 	}
 	if (k == 0 || q->hasAggs || q->groupClause != NIL || q->groupingSets != NIL || q->hasTargetSRFs || q->hasDistinctOn || q->setOperations != NULL || q->rowMarks != NIL)

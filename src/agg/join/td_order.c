@@ -718,6 +718,6 @@ bool
 sift_agg_join_test_dims_reordered(AggPlan *p, const SiftAggJoinShape *sh)
 {
 	if (sh->td_bad)
-		sift_agg_arm_refused_cat("single", AGG_REFUSE_JSON_ORDER, SAGG_RCAT_EVAL_ORDER, "EXISTS test dimension error-order proof failed");
+		sift_agg_arm_refused_cat(SIFT_AGG_ARM_SINGLE, AGG_REFUSE_JSON_ORDER, SAGG_RCAT_EVAL_ORDER, "EXISTS test dimension error-order proof failed");
 	return sh->td_bad;
 }

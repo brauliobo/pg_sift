@@ -247,19 +247,19 @@ sift_agg_exists_plain_rel_dim(PlannerInfo *root, PlannerInfo *sub_home, RelOptIn
 	sub = sift_subquery_planner(root->glob, dq, root, rte->eref->aliasname);
 	if (sub == NULL)
 	{
-		sift_agg_arm_refused_cat("single", AGG_REFUSE_JOIN, SAGG_RCAT_CHILD_UNAVAIL, "plain relation lookup child has no plan");
+		sift_agg_arm_refused_cat(SIFT_AGG_ARM_SINGLE, AGG_REFUSE_JOIN, SAGG_RCAT_CHILD_UNAVAIL, "plain relation lookup child has no plan");
 		return false;
 	}
 	if (agg_planned_query_may_raise(sub))
 	{
-		sift_agg_arm_refused_cat("single", AGG_REFUSE_JSON_ORDER, SAGG_RCAT_EVAL_ORDER, "plain relation lookup subquery may raise");
+		sift_agg_arm_refused_cat(SIFT_AGG_ARM_SINGLE, AGG_REFUSE_JSON_ORDER, SAGG_RCAT_EVAL_ORDER, "plain relation lookup subquery may raise");
 		return false;
 	}
 	final = fetch_upper_rel(sub, UPPERREL_FINAL, NULL);
 	set_cheapest(final);
 	if ((subpath = final->cheapest_total_path) == NULL)
 	{
-		sift_agg_arm_refused_cat("single", AGG_REFUSE_JOIN, SAGG_RCAT_CHILD_UNAVAIL, "plain relation lookup child has no path");
+		sift_agg_arm_refused_cat(SIFT_AGG_ARM_SINGLE, AGG_REFUSE_JOIN, SAGG_RCAT_CHILD_UNAVAIL, "plain relation lookup child has no path");
 		return false;
 	}
 	dim = makeNode(RelOptInfo);
@@ -319,7 +319,7 @@ sift_agg_exists_plain_rel_dim(PlannerInfo *root, PlannerInfo *sub_home, RelOptIn
 	jd->lateral = false;
 	if (!sift_agg_dim_rel_ok(root, dim, ndims))
 	{
-		sift_agg_arm_refused_cat("single", AGG_REFUSE_JOIN, SAGG_RCAT_BUDGET, "plain relation lookup dimension exceeds memory budget");
+		sift_agg_arm_refused_cat(SIFT_AGG_ARM_SINGLE, AGG_REFUSE_JOIN, SAGG_RCAT_BUDGET, "plain relation lookup dimension exceeds memory budget");
 		return false;
 	}
 	return true;

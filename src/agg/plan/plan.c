@@ -773,7 +773,7 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	Path	   *pg_path;
 	if (lack != NULL)
 	{
-		sift_agg_arm_refused_rows("single", AGG_REFUSE_FORMAT, lack, p->rel->tuples);
+		sift_agg_arm_refused_rows(SIFT_AGG_ARM_SINGLE, AGG_REFUSE_FORMAT, lack, p->rel->tuples);
 		return;
 	}
 	if (postgres && (p->spec.nparts != 0 || p->text != NULL))
@@ -781,7 +781,7 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	held = Min(groups, estimate_num_groups(p->root, group_exprs, input_rows, NULL, NULL) * Max(p->spec.nsets, 1));
 	if (!sift_agg_gen_fits(&p->spec, held))
 	{
-		sift_agg_arm_refused_rows("single", AGG_REFUSE_AGGREGATE, "the states of a generic aggregate for the groups pass the hash memory limit", p->rel->tuples);
+		sift_agg_arm_refused_rows(SIFT_AGG_ARM_SINGLE, AGG_REFUSE_AGGREGATE, "the states of a generic aggregate for the groups pass the hash memory limit", p->rel->tuples);
 		return;
 	}
 	if (p->text != NULL && sift_agg_search_key_first(p->root, p->rel, p->rel->tuples * sift_agg_quals_sel(p->root, p->text_quals, p->rel->relid)))
@@ -828,8 +828,8 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	p->spec.derived_preagg_cube1 = 0;
 	p->spec.derived_list_preagg = InvalidOid; p->spec.derived_list_veto = NIL;
 	p->spec.derived_quals_implied = false;
-	sift_agg_arm_priced_spill("single", p->rel->tuples, cp->path.total_cost, sift_agg_normal_cost(p->out, -1), spill, spill > 0 && sift_agg_arms_noted() ? psprintf("%.0f groups need %.0f kB, a hash aggregate gets %zu kB", held, need / 1024, get_hash_memory_limit() / 1024) : NULL);
-	sift_agg_arm_plan_note("single", p, cp->path.total_cost, groups, input_rows);
+	sift_agg_arm_priced_spill(SIFT_AGG_ARM_SINGLE, p->rel->tuples, cp->path.total_cost, sift_agg_normal_cost(p->out, -1), spill, spill > 0 && sift_agg_arms_noted() ? psprintf("%.0f groups need %.0f kB, a hash aggregate gets %zu kB", held, need / 1024, get_hash_memory_limit() / 1024) : NULL);
+	sift_agg_arm_plan_note(SIFT_AGG_ARM_SINGLE, p, cp->path.total_cost, groups, input_rows);
 	sift_agg_force_price(&cp->path);
 	add_path(p->out, &cp->path);
 }
@@ -848,7 +848,7 @@ sift_agg_scan_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output
 	SiftAggRelSource *src = sift_agg_rel_sources_alloc(root, input_rel, &nsrc);
 
 	if (nsrc == 0)
-		sift_agg_refuse("single", AGG_REFUSE_NO_SOURCE, NULL, 0, -1);
+		sift_agg_refuse(SIFT_AGG_ARM_SINGLE, AGG_REFUSE_NO_SOURCE, NULL, 0, -1);
 	else if (extra != NULL && root->numOrderedAggs > 0)
 		sift_agg_price_distinct_sorts(root, output_rel);
 	for (int i = 0; i < nsrc; i++)
@@ -871,7 +871,7 @@ group_agg_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel
 	sift_agg_note_normal(output_rel);
 	if (IS_DUMMY_REL(input_rel))
 	{
-		sift_agg_arm_refused_rows("single", AGG_REFUSE_COST, "PostgreSQL proved the input holds no row", input_rel->tuples);
+		sift_agg_arm_refused_rows(SIFT_AGG_ARM_SINGLE, AGG_REFUSE_COST, "PostgreSQL proved the input holds no row", input_rel->tuples);
 		return;
 	}
 	if (input_rel->reloptkind == RELOPT_JOINREL)
@@ -964,7 +964,7 @@ sift_agg_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *t
 	CustomScan *cs = makeNode(CustomScan);
 	SiftAggSpec *spec = sift_agg_spec_unpack(linitial(best->custom_private), NULL);
 
-	sift_agg_arm_used(root->query_level, spec->rows ? "topn" : "single");
+	sift_agg_arm_used(root->query_level, spec->rows ? SIFT_AGG_ARM_TOPN : SIFT_AGG_ARM_SINGLE);
 	cs->scan.plan.targetlist = sift_vn_rewrite_tlist_opts(tlist, !best->path.parallel_aware);
 	if (spec->rows)
 		cs->scan.plan.targetlist = (List *) sift_agg_rows_window_aggs((Node *) cs->scan.plan.targetlist);

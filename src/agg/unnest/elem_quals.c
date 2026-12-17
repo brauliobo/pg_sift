@@ -322,7 +322,7 @@ static bool
 agg_refused_elem(const AggPlan *p, const char *detail)
 {
 	if (sift_agg_arms_noted())
-		sift_agg_arm_refused_rows("single", AGG_REFUSE_WHERE, detail, p->rel->tuples);
+		sift_agg_arm_refused_rows(SIFT_AGG_ARM_SINGLE, AGG_REFUSE_WHERE, detail, p->rel->tuples);
 	return false;
 }
 

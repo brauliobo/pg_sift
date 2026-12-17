@@ -882,7 +882,7 @@ sift_agg_join_raise_order_ok(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 		}
 	}
 	bms_free(param_rels);
-	return !raises || (sift_agg_arm_refused_rows("single", AGG_REFUSE_JOIN, NULL, p->rel->tuples), agg_refused_at(p, AGG_REFUSE_JOIN, NULL));
+	return !raises || (sift_agg_arm_refused_rows(SIFT_AGG_ARM_SINGLE, AGG_REFUSE_JOIN, NULL, p->rel->tuples), agg_refused_at(p, AGG_REFUSE_JOIN, NULL));
 }
 bool
 sift_agg_join_rows_quiet(AggPlan *p, const SiftAggJoinShape *sh)

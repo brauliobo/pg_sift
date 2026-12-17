@@ -217,7 +217,7 @@ mark_cte(Query *q, CommonTableExpr *cte, CteRead *read, CteWalk *w)
 	else if (sift_explain_refusals && !w->scope_only && read->scannable && !sift_cte_inlined(cte) &&
 			 cte->cterefcount > 1 && !body->hasAggs && body->groupClause == NIL &&
 			 body->groupingSets == NIL && body->havingQual == NULL)
-		sift_agg_refuse("single", AGG_REFUSE_JOIN, "multi-referenced CTE could not be inlined safely for aggregate pushdown", 0, -1);
+		sift_agg_refuse(SIFT_AGG_ARM_SINGLE, AGG_REFUSE_JOIN, "multi-referenced CTE could not be inlined safely for aggregate pushdown", 0, -1);
 	read->inlined = sift_cte_inlined(cte);
 	if (shared && read->inlined)
 		charge_cte_copies(read, copies);
@@ -611,7 +611,7 @@ plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryCon
 		}
 		{
 			const char *cost_arm = order_ok ? (sift_agg_scope_planned(rewritten) && !sift_agg_scope_planned(plain) ? "scope" :
-				 agg_ok && !runs_agg_scan(plain) && (!rewrites.scoped || sift_agg_scope_planned(rewritten)) ? "single" : NULL) : NULL;
+				 agg_ok && !runs_agg_scan(plain) && (!rewrites.scoped || sift_agg_scope_planned(rewritten)) ? SIFT_AGG_ARM_SINGLE : NULL) : NULL;
 			sift_agg_arms_restore(saved, cost_arm, order_ok ? ((!runs_agg_scan(plain) ? 1U : 0U) | (!sift_agg_scope_planned(plain) ? 2U : 0U)) : 0U, rewritten->planTree->total_cost, plain->planTree->total_cost);
 		}
 	}

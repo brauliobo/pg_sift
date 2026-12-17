@@ -624,7 +624,7 @@ sift_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_r
 		sift_agg_live_upper_paths(root, stage, input_rel, output_rel, extra);
 	}
 	else if (stage == UPPERREL_GROUP_AGG && input_rel->reloptkind == RELOPT_BASEREL && planner_rt_fetch(input_rel->relid, root)->rtekind == RTE_RELATION)
-		sift_agg_refuse("single", AGG_REFUSE_NO_SOURCE, NULL, 0, -1);
+		sift_agg_refuse(SIFT_AGG_ARM_SINGLE, AGG_REFUSE_NO_SOURCE, NULL, 0, -1);
 	if (stage == UPPERREL_GROUP_AGG)
 		sift_agg_live_outer_paths(root, stage, input_rel, output_rel, extra);
 	sift_agg_refuse_leave_level(prev_level);
