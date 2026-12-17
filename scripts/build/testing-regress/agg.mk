@@ -61,6 +61,7 @@ TESTING_REGRESS += agg/cte/materialized
 TESTING_REGRESS += agg/cte/multi_spine_projection
 TESTING_REGRESS += agg/cte/plan_fastpath
 TESTING_REGRESS += agg/cte/plan_lateral_memo
+TESTING_REGRESS += agg/cte/plan_single_pass_dims
 TESTING_REGRESS += agg/cte/qual_order
 TESTING_REGRESS += agg/cte/scope_lineage
 TESTING_REGRESS += agg/cte/siftbatch_subqueries

@@ -491,7 +491,7 @@ plan_plain_in(SIFT_PLANNER_PARAMS, MemoryContext caller, MemoryContext *plain_cx
 
 static PlannedStmt *
 plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryContext caller, MemoryContext cx,
-					 PlannedStmt **plain_out, bool need_baseline,
+					 PlannedStmt **plain_out,
 					 MemoryContext *plain_cx, MemoryContext *best_cx, Query *postgres)
 {
 	List	   *fences;
@@ -512,8 +512,6 @@ plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryCon
 		MemoryContextSwitchTo(caller);
 		if (runs_agg_scan(rewritten))
 		{
-			if (need_baseline && plain == NULL)
-				*plain_out = plan_plain_in(SIFT_PLANNER_ARGS(parse), caller, plain_cx, w, NULL, true, true);
 			*best_cx = cx;
 			return rewritten;
 		}
@@ -792,9 +790,9 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	ScanDiscovery discovery = {.memo = &memo};
 	CteWalk		w = {.memo = &memo}, dw = {.memo = &memo};
 	MemoryContext caller = CurrentMemoryContext;
-	MemoryContext cx, dcx = NULL;
+	MemoryContext cx = NULL, dcx = NULL;
 	Query	   *alt = NULL, *dimensions = NULL, *postgres = NULL;
-	PlannedStmt *best, *plain = NULL;
+	PlannedStmt *best = NULL, *plain = NULL;
 
 	if (!sift_enable_agg || parse->rowMarks != NIL || parse->hasModifyingCTE || parse->commandType == CMD_UTILITY)
 		return plan_query(SIFT_PLANNER_ARGS(parse));
@@ -878,33 +876,14 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	{
 		w = dw;
 		alt = dimensions;
-	}
-	if (alt != NULL)
-	{
 		cx = dcx;
 		dimensions = NULL;
 		dcx = NULL;
 		if (!w.full_join_order_needed)
 			postgres = NULL;
 	}
-	else
-	{
-		cx = sift_mem_allocset_create(caller, "sift rewritten plan");
-		MemoryContextSwitchTo(cx);
-		alt = copyObject(parse);
-		if (has_cte)
-		{
-			w.keep_materialized = sift_cte_prepare_filters(alt, true);
-			w.union_collapsed = sift_agg_union_cte_collapse(alt, &w.union_raising_rels, &w.union_exact_bounded);
-			inline_ctes(alt, &w, false, false);
-		}
-		if (w.full_join_order_needed || dw.full_join_order_needed)
-			w.full_join_order_needed = dw.full_join_order_needed = true;
-		else
-			postgres = NULL;
-	}
 	const bool	try_lateral = has_cte && parse->commandType == CMD_SELECT && !sift_agg_force &&
-		w.lateral_share_eligible;
+		dw.lateral_share_eligible;
 	MemoryContext best_cx = NULL,
 				plain_cx = NULL,
 				lcx = NULL;
@@ -917,25 +896,55 @@ plan_statement(SIFT_PLANNER_PARAMS)
 		SIFT_PLAN_COUNT(lateral_copies);
 		lat = copyObject(parse);
 	}
-	MemoryContextSwitchTo(cx);
-	best = plan_cte_alternative(SIFT_PLANNER_ARGS(parse), alt, &w, caller, cx,
-								&plain, dimensions != NULL || plain != NULL, &plain_cx, &best_cx, postgres);
+	MemoryContextSwitchTo(caller);
 	if (dimensions != NULL)
 	{
-		PlannedStmt *chosen = plan_dimension_alternative(SIFT_PLANNER_ARGS(dimensions), parse, &dw, dcx, best, plain);
-
-		if (chosen != best)
-		{
-			if (best_cx != NULL)
-				MemoryContextDelete(best_cx);
+		if (!dw.full_join_order_needed)
+			postgres = NULL;
+		plain = plan_plain_in(SIFT_PLANNER_ARGS(parse), caller, &plain_cx, &dw, postgres, postgres == NULL, true);
+		best = plan_dimension_alternative(SIFT_PLANNER_ARGS(dimensions), parse, &dw, dcx, plain, plain);
+		if (best != plain)
 			best_cx = dcx;
+		else
+		{
+			dimensions = NULL;
+			dcx = NULL;
 		}
-		best = chosen;
+	}
+	if (dimensions == NULL)
+	{
+		if (alt == NULL)
+		{
+			if (plain != NULL && !sift_agg_union_scans_safe(plain, dw.union_raising_rels, true))
+				best = plain;
+			else
+			{
+				cx = sift_mem_allocset_create(caller, "sift rewritten plan");
+				MemoryContextSwitchTo(cx);
+				alt = copyObject(parse);
+				if (has_cte)
+				{
+					w.keep_materialized = sift_cte_prepare_filters(alt, true);
+					w.union_collapsed = sift_agg_union_cte_collapse(alt, &w.union_raising_rels, &w.union_exact_bounded);
+					inline_ctes(alt, &w, false, false);
+				}
+				if (w.full_join_order_needed || dw.full_join_order_needed)
+					w.full_join_order_needed = dw.full_join_order_needed = true;
+				else
+					postgres = NULL;
+			}
+		}
+		if (alt != NULL)
+		{
+			MemoryContextSwitchTo(cx);
+			best = plan_cte_alternative(SIFT_PLANNER_ARGS(parse), alt, &w, caller, cx,
+										&plain, &plain_cx, &best_cx, postgres);
+		}
 	}
 	if (lat != NULL)
 	{
 		if (sift_cte_plan_has_repeated_lateral_work(best, &memo))
-			best = plan_lateral_share_alternative(SIFT_PLANNER_ARGS(parse), lat, lcx, &memo, w.join_origins,
+			best = plan_lateral_share_alternative(SIFT_PLANNER_ARGS(parse), lat, lcx, &memo, dw.join_origins,
 												  caller, best, best_cx, plain);
 		else
 			MemoryContextDelete(lcx);
@@ -943,8 +952,8 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	if (plain_cx != NULL && best != plain)
 		MemoryContextDelete(plain_cx);
 	hash_destroy(memo.rels);
-	if (w.join_origins != NULL)
-		sift_cte_restore_join_origins(best, w.join_origins);
+	if (dw.join_origins != NULL)
+		sift_cte_restore_join_origins(best, dw.join_origins);
 	return best;
 }
 

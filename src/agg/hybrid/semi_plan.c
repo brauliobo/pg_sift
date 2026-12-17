@@ -33,6 +33,7 @@
 #include "utils/rel.h"
 
 #include "agg/hybrid/int.h"
+#include "core/dispatch.h"
 #include "agg/safety.h"
 #include "agg/unique_key.h"
 #include "bm25/planner/planner.h"
@@ -323,6 +324,7 @@ is_hybrid_node(Plan *plan)
 PlannedStmt *
 sift_hybrid_plan_base(SIFT_PLANNER_PARAMS)
 {
+	SIFT_PLAN_COUNT(plan_passes);
 	return prev_planner_hook ? prev_planner_hook(SIFT_PLANNER_ARGS(parse)) : standard_planner(SIFT_PLANNER_ARGS(parse));
 }
 
