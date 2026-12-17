@@ -83,8 +83,8 @@ extern PGDLLIMPORT bool sift_agg_exact_float;
 #define PAR_MIN_GAIN		0.78	/* a parallel plan is added when it takes at most this share of the serial time: the model is not finer than that */
 #define PAR_UNNEST_NS		80.0	/* unnest pair expansion and element column decode per pair */
 #define PAR_REREAD_NS		2000.0	/* heap tuple fetch and JSONB extraction per reread fact row */
-#define PAR_JEXPR_NS		1000.0	/* post-join PG expression evaluation per pair per expression */
-#define PAR_GENKEY_NS		1500.0	/* generic key (e.g. jsonb) interning and hashing per pair */
+#define PAR_JEXPR_NS		60.0	/* post-join PG expression evaluation per pair per expression */
+#define PAR_GENKEY_NS		80.0	/* generic key (e.g. numeric, jsonb) interning and hashing per pair */
 #define PAR_DIM_PROBE_NS	25.0	/* single-key lookup table probe per pair */
 #define PAR_DIM_COMP_KEY_NS	40.0	/* each extra key of a composite-key lookup probe per pair */
 
