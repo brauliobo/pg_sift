@@ -11,6 +11,7 @@
 #include "col/f2/defaults.h"
 #include "col/f2/lookup/deps.h"
 #include "col/f2/lookup/raw_cube.h"
+#include "col/f2/lookup/route.h"
 #include "col/f2/lookup/sec.h"
 #include "col/f2/part/format.h"
 #include "col/f2/point_dir.h"
@@ -576,6 +577,13 @@ check_lookup_raw_cube(const SiftAuxPart *p, const uint8 *sec, uint64 len)
 	return err ? err : check_derived_preagg(p, sec, h.preagg_off, h.preagg_len, h.n_raw, dict);
 }
 
+static const char *
+check_lookup_route(const SiftAuxPart *p, const uint8 *sec, uint64 len)
+{
+	(void) p;
+	return sift_lookup_route_validate(sec, len);
+}
+
 static uint64
 align8(uint64 n)
 {
@@ -667,6 +675,7 @@ static const struct
 	{SEC_DERIVED_LIST, check_derived_list},
 	{SEC_LOOKUP_DEPS, check_lookup_deps},
 	{SEC_LOOKUP_RAW_CUBE, check_lookup_raw_cube},
+	{SEC_LOOKUP_ROUTE, check_lookup_route},
 	{SEC_GRANULE_TSTRIDE, check_tstride},
 	{SEC_RANGE_ZONES, check_range_zones},
 	{SEC_VARIANT_EXC, check_variant_exc},

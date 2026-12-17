@@ -939,6 +939,8 @@ col/f2/lookup/probe.c
 col/f2/lookup/raw_cube.c
 col/f2/lookup/raw_cube.h
 col/f2/lookup/read.c
+col/f2/lookup/route.c
+col/f2/lookup/route.h
 col/f2/lookup/sec.h
 col/f2/lookup/test.c
 col/f2/maint.c

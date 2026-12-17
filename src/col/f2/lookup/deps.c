@@ -487,16 +487,15 @@ sift_lookup_deps_has_map(const SiftDerivedListPart *dlp, uint32 g, int64 map_has
 	return false;
 }
 
-const char *
-sift_deps_sec_validate(const void *sec, uint64 len, uint32 ngranules)
+static const char *
+deps_sec_validate_hdr_impl(const void *sec, uint64 len, uint32 ngranules, uint64 expected_spec,
+						   SiftLookupDepsHdr *h_out, uint64 *dir_end_out, bool *bypass_only_out)
 {
-	sift_phase_visit(sift_resource_id(col_lookup_deps_v2, deps_sec_validate_visits, count));
-	SIFT_PREAGG_STAT_ADD(deps_sec_validations, 1);
 	SiftLookupDepsHdr h;
 	uint64		dir_bytes;
 	uint64		dir_end;
-	const SiftLookupDepsSlot *slots;
 
+	*bypass_only_out = false;
 	if (len < sizeof(h))
 		return "the lookup dependencies header is truncated";
 	memcpy(&h, sec, sizeof(h));
@@ -505,11 +504,16 @@ sift_deps_sec_validate(const void *sec, uint64 len, uint32 ngranules)
 		(h.flags & ~(SIFT_LDEP_HDR_BYPASS_ONLY | SIFT_LDEP_HDR_HAS_REFS | SIFT_LDEP_HDR_HAS_RDEP)) != 0 ||
 		h.ngranules != ngranules || !deps_spec_valid(h.spec))
 		return "the lookup dependencies header has invalid fields";
+	if (expected_spec != 0 && h.spec != expected_spec)
+		return "the lookup dependencies spec does not match the derived list";
 	if (h.version == SIFT_LOOKUP_DEPS_VERSION_V2 &&
 		(h.flags & SIFT_LDEP_HDR_BYPASS_ONLY) != 0 && h.directory_off == 0)
 	{
 		if ((h.flags & (SIFT_LDEP_HDR_HAS_REFS | SIFT_LDEP_HDR_HAS_RDEP)) != 0 || h.data_bytes != 0 || len != sizeof(h))
 			return "the all-bypass lookup dependencies header is inconsistent";
+		*h_out = h;
+		*dir_end_out = sizeof(h);
+		*bypass_only_out = true;
 		return NULL;
 	}
 	if (h.directory_off != sizeof(h))
@@ -518,6 +522,50 @@ sift_deps_sec_validate(const void *sec, uint64 len, uint32 ngranules)
 	dir_end = (uint64) h.directory_off + dir_bytes;
 	if (dir_end > len || h.data_bytes > len - dir_end)
 		return "the lookup dependencies directory lies outside the section";
+	if (!(h.flags & SIFT_LDEP_HDR_HAS_RDEP) && h.data_bytes != len - dir_end)
+		return "the lookup dependencies directory lies outside the section";
+	*h_out = h;
+	*dir_end_out = dir_end;
+	return NULL;
+}
+
+const char *
+sift_deps_sec_validate_header(const void *sec, uint64 len, uint32 ngranules, uint64 expected_spec)
+{
+	SiftLookupDepsHdr h;
+	uint64		dir_end;
+	bool		bypass_only;
+	const char *err;
+
+	SIFT_PREAGG_STAT_ADD(deps_sec_validations, 1);
+	err = deps_sec_validate_hdr_impl(sec, len, ngranules, expected_spec, &h, &dir_end, &bypass_only);
+	if (err != NULL || bypass_only)
+		return err;
+	if (h.flags & SIFT_LDEP_HDR_HAS_RDEP)
+	{
+		uint64		rdep_off = MAXALIGN(dir_end + h.data_bytes);
+
+		if (rdep_off > len)
+			return "the reverse dependency directory lies outside the section";
+		return sift_rdep_validate_header((const char *) sec + rdep_off, len - rdep_off);
+	}
+	return NULL;
+}
+
+const char *
+sift_deps_sec_validate(const void *sec, uint64 len, uint32 ngranules)
+{
+	SiftLookupDepsHdr h;
+	uint64		dir_end;
+	bool		bypass_only;
+	const SiftLookupDepsSlot *slots;
+	const char *err;
+
+	sift_phase_visit(sift_resource_id(col_lookup_deps_v2, deps_sec_validate_visits, count));
+	SIFT_PREAGG_STAT_ADD(deps_sec_validations, 1);
+	err = deps_sec_validate_hdr_impl(sec, len, ngranules, 0, &h, &dir_end, &bypass_only);
+	if (err != NULL || bypass_only)
+		return err;
 	if (h.flags & SIFT_LDEP_HDR_HAS_RDEP)
 	{
 		uint64		rdep_off = MAXALIGN(dir_end + h.data_bytes);
@@ -529,13 +577,10 @@ sift_deps_sec_validate(const void *sec, uint64 len, uint32 ngranules)
 		if (rerr != NULL)
 			return rerr;
 	}
-	else if (h.data_bytes != len - dir_end)
-		return "the lookup dependencies directory lies outside the section";
 	slots = (const SiftLookupDepsSlot *) ((const char *) sec + h.directory_off);
 	for (uint32 g = 0; g < ngranules; g++)
 	{
-		const char *err = deps_slot_validate(sec, &slots[g], h.version, h.flags, dir_end, len);
-
+		err = deps_slot_validate(sec, &slots[g], h.version, h.flags, dir_end, len);
 		if (err != NULL)
 			return err;
 	}

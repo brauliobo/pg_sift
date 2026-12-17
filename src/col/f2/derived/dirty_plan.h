@@ -52,6 +52,8 @@ typedef struct SiftDerivedDirtyPlan
 	uint16		rebuild_reasons;
 	uint16		defer_reasons;
 	bool		has_work_after;
+	bool		plan_budget_deferred;
+	uint64		last_planned_gen;
 	SiftDerivedResumeCursor cursor;
 	uint64		target_gen;
 } SiftDerivedDirtyPlan;

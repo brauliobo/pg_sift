@@ -10,6 +10,7 @@
 #include "col/f2/lookup/build.h"
 #include "col/f2/lookup/cache.h"
 #include "col/f2/lookup/deps.h"
+#include "col/f2/lookup/route.h"
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/am.h"
 #include "col/f2/preagg/cd_stamp.h"
@@ -898,8 +899,8 @@ sift_preagg_index_finish(Relation index, const void *opaque, const SiftDerivedLe
 	uint64		total_nrows = 0, largest = 0;
 	bool        incremental;
 
-	if (spec->lookup.decl != NULL || spec->granularity != SIFT_PREAGG_GLOBAL || current->n == 0)
-		return;
+	if (spec->lookup.decl != NULL) { sift_lookup_route_finish(index, spec, previous, build); return; }
+	if (spec->granularity != SIFT_PREAGG_GLOBAL || current->n == 0) return;
 	if (build->partial_step)
 	{
 		const bool	keep_root = !build->has_missing_prev && !build->global_member_invalidated &&

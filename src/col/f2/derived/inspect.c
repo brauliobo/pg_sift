@@ -22,6 +22,7 @@
 #include "col/f2/journal.h"
 #include "port/pg_bitutils.h"
 #include "col/f2/lookup/impact.h"
+#include "col/f2/lookup/route.h"
 #include "col/f2/lookup/sec.h"
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/am.h"
@@ -65,7 +66,8 @@ sift_derived_inspect_parts(Relation index, const SiftColMetaPageData *meta, Sift
 		const SiftDerivedRecord *r = &ledger.records[i];
 
 		CHECK_FOR_INTERRUPTS();
-		if (r->link.derived_gen == 0 || !sift_u64set_add(&seen, r->link.derived_gen))
+		if (r->link.derived_gen == 0 || r->link.src_gen == SIFT_LOOKUP_ROUTE_SRC_GEN ||
+			!sift_u64set_add(&seen, r->link.derived_gen))
 			continue;
 		n++;
 		if (visit != NULL)
@@ -723,6 +725,18 @@ check_storage(void *arg)
 			if (!sift_f2_scope_open_part(index, part, &scope, 0))
 				SIFT_CORRUPT(index, "The scope summary of the derived index is damaged.");
 			sift_scope_meta_close(&scope);
+		}
+		else if (r->link.src_gen == SIFT_LOOKUP_ROUTE_SRC_GEN)
+		{
+			const SiftSecDirEntry *rsec = sift_part_section(part, SEC_LOOKUP_ROUTE);
+			const char *rerr;
+
+			if (rsec == NULL)
+				SIFT_CORRUPT(index, "A lookup routing directory part has no routing section.");
+			rerr = sift_lookup_route_validate(sift_part_view_section(index, part, rsec),
+											  sift_part_section_length(index, part, rsec));
+			if (rerr != NULL)
+				SIFT_CORRUPT(index, "The lookup routing directory is damaged: %s.", rerr);
 		}
 		else if (kind == SIFT_AM_PREAGG)
 		{

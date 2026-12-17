@@ -4493,7 +4493,7 @@ col/f2/lookup/deps.h	loop	ldep_pack_bits ldep_unpack_bits
 col/f2/lookup/deps.h	loop*3	sift_i64_sets_intersect_impl
 col/f2/lookup/deps_write.c	allocate*2	sift_deps_writer_begin
 col/f2/lookup/deps_write.c	callback	deps_writer_fill
-col/f2/lookup/impact.c	loop	mark_range plan_payload_range
+col/f2/lookup/impact.c	loop	mark_range plan_payload_range range_has_rdep_hit verify_first_payload_identity
 col/f2/lookup/probe.c	allocate loop	lookup_entry_alloc
 col/f2/lookup/probe.c	allocate loop*2	pack_lookup_probe
 col/f2/lookup/probe.c	loop	lookup_add lookup_equal lookup_hash lookup_qual_fits probe_scan_cb probe_tuple_matches_keys sift_derived_cache_probe sift_derived_lookup_open_probe strip_relabel
@@ -4508,10 +4508,14 @@ col/f2/lookup/raw_cube.c	callback	lookup_dkey_hash
 col/f2/lookup/raw_cube.c	loop	raw_cell_cmp sift_lookup_dict_decode sift_lookup_raw_decode sift_lookup_raw_eligible
 col/f2/lookup/raw_cube.c	loop*2	build_cube_map sift_lookup_raw_finish
 col/f2/lookup/raw_cube.c	loop*4	raw_virtualize
-col/f2/lookup/read.c	allocate loop*2	sift_lookup_rdep_dirty_granules
+col/f2/lookup/read.c	allocate	sift_lookup_rdep_dirty_granules
 col/f2/lookup/read.c	allocate*2	derived_list_open_impl
-col/f2/lookup/read.c	loop	decode_prefix read_dependencies
+col/f2/lookup/read.c	loop	decode_prefix rdep_mark_dirty_keys read_dependencies
 col/f2/lookup/read.c	loop*2	sift_lookup_refs_current_rdep
+col/f2/lookup/route.c	allocate	sift_lookup_route_open
+col/f2/lookup/route.c	allocate*2 loop*2	sift_lookup_route_affected
+col/f2/lookup/route.c	allocate*5 loop*7	sift_lookup_route_finish
+col/f2/lookup/route.c	loop	route_find_payload sift_lookup_route_validate
 col/f2/maint.c	allocate loop*5	f2_leaves
 col/f2/maint.c	allocate*2 loop*3	sift_f2_part_chunk_refs
 col/f2/maint.c	callback	put_extent_row sift_f2_check
@@ -4848,7 +4852,7 @@ col/f2/rdep.c	allocate*2	rdep_grow_recs
 col/f2/rdep.c	allocate*2 loop	rdep_buf_reserve
 col/f2/rdep.c	allocate*2 loop*2	sift_rdep_add_composite
 col/f2/rdep.c	allocate*5 loop*2	sift_rdep_builder_finish
-col/f2/rdep.c	loop	rdep_lower_bound rdep_next_run sift_rdep_lookup_hash sift_rdep_validate varint_get varint_put varint_size
+col/f2/rdep.c	loop	rdep_lower_bound rdep_next_run sift_rdep_for_each sift_rdep_for_each_key sift_rdep_lookup_hash sift_rdep_validate varint_get varint_put varint_size
 col/f2/rdep.c	loop*2	sift_rdep_encode_composite
 col/f2/rdep.c	loop*5	rdep_decode_posting rdep_encode_posting
 col/f2/rel.c	allocate	copy_spec_option sift_f2_preagg_decl

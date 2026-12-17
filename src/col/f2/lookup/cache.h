@@ -100,7 +100,10 @@ struct SiftDerivedListCache
 	MemoryContext scratch_cx;
 	SiftListLookupResolved r;
 	SiftDerivedListHdr h;
+	MemoryContext dirty_cx;
 	HTAB	   *dirty_views;
+	uint32		dirty_view_count;
+	Size		dirty_view_bytes;
 	int			ncols;
 	Snapshot	snap;
 	Oid			owner;

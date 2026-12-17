@@ -283,6 +283,7 @@ extern const SiftLookupDirtyView *sift_derived_list_dirty_view(struct SiftDerive
 															   const SiftDerivedListHdr *h);
 
 /* SEC_LOOKUP_DEPS (0x021B) validation, serialization, lookup and route-safe slot copy. */
+extern const char *sift_deps_sec_validate_header(const void *sec, uint64 len, uint32 ngranules, uint64 expected_spec);
 extern const char *sift_deps_sec_validate(const void *sec, uint64 len, uint32 ngranules);
 extern const char *sift_deps_sec_validate_spec(const void *sec, uint64 len, uint32 ngranules, uint64 expected_spec);
 extern void *sift_deps_sec_serialize_ver(const SiftDerivedListHdr *h, const uint8 *dependent,

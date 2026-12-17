@@ -13,6 +13,7 @@
 #include "col/f2/preagg/stats_test.h"
 #include "col/f2/rdep.h"
 #include "core/span.h"
+#include "core/steps.h"
 #include "utils/memutils.h"
 
 #define RDEP_MAX_CANON_KEY	UINT16_MAX
@@ -592,15 +593,10 @@ rdep_decode_posting(const SiftRdepEntry *e, const uint8 *post_base, uint64 post_
 }
 
 const char *
-sift_rdep_validate(const void *data, uint64 len)
+sift_rdep_validate_header(const void *data, uint64 len)
 {
 	SiftRdepDirHdr h;
 	uint64		entries_end;
-	uint64		key_cap;
-	uint64		post_cap;
-	const SiftRdepEntry *entries;
-	const char *key_base;
-	const uint8 *post_base;
 
 	if (data == NULL || len < sizeof(h))
 		return "the reverse dependency directory header is truncated";
@@ -613,6 +609,23 @@ sift_rdep_validate(const void *data, uint64 len)
 	entries_end = (uint64) h.entries_off + (uint64) h.nentries * sizeof(SiftRdepEntry);
 	if (h.key_data_off != entries_end || h.post_data_off < h.key_data_off || h.post_data_off > h.total_bytes)
 		return "the reverse dependency offsets are invalid";
+	return NULL;
+}
+
+const char *
+sift_rdep_validate(const void *data, uint64 len)
+{
+	SiftRdepDirHdr h;
+	uint64		key_cap;
+	uint64		post_cap;
+	const SiftRdepEntry *entries;
+	const char *key_base;
+	const uint8 *post_base;
+	const char *herr = sift_rdep_validate_header(data, len);
+
+	if (herr != NULL)
+		return herr;
+	memcpy(&h, data, sizeof(h));
 	key_cap = h.post_data_off - h.key_data_off;
 	post_cap = h.total_bytes - h.post_data_off;
 	entries = (const SiftRdepEntry *) ((const char *) data + h.entries_off);
@@ -650,6 +663,73 @@ sift_rdep_validate(const void *data, uint64 len)
 	return NULL;
 }
 
+typedef struct RdepForEachCtx
+{
+	void		(*cb) (void *arg, uint8 domain, uint64 binding_id, uint64 key_hash, uint32 slice_id);
+	void	   *arg;
+	uint8		domain;
+	uint64		binding_id;
+	uint64		key_hash;
+} RdepForEachCtx;
+
+static void
+rdep_for_each_slice(void *arg, uint32 slice_id)
+{
+	RdepForEachCtx *c = (RdepForEachCtx *) arg;
+
+	c->cb(c->arg, c->domain, c->binding_id, c->key_hash, slice_id);
+}
+
+void
+sift_rdep_for_each(const void *data, uint64 len,
+				   void (*cb) (void *arg, uint8 domain, uint64 binding_id,
+							   uint64 key_hash, uint32 slice_id),
+				   void *arg)
+{
+	SiftRdepDirHdr h;
+	const SiftRdepEntry *entries;
+	const uint8 *post_base;
+	uint64		post_cap;
+
+	if (sift_rdep_validate_header(data, len) != NULL)
+		return;
+	memcpy(&h, data, sizeof(h));
+	entries = (const SiftRdepEntry *) ((const char *) data + h.entries_off);
+	post_base = (const uint8 *) data + h.post_data_off;
+	post_cap = h.total_bytes - h.post_data_off;
+	for (uint32 i = 0; i < h.nentries; i++)
+	{
+		const SiftRdepEntry *e = &entries[i];
+		RdepForEachCtx ctx = {
+			.cb = cb,
+			.arg = arg,
+			.domain = e->domain,
+			.binding_id = e->binding_id,
+			.key_hash = e->key_hash
+		};
+
+		if (e->enc > SIFT_RDEP_ENC_BITMAP)
+			continue;
+		(void) rdep_decode_posting(e, post_base, post_cap, rdep_for_each_slice, &ctx);
+	}
+}
+
+void
+sift_rdep_for_each_key(const void *data, uint64 len,
+					   void (*cb) (void *arg, uint8 domain, uint64 binding_id, uint64 key_hash),
+					   void *arg)
+{
+	SiftRdepDirHdr h;
+	const SiftRdepEntry *entries;
+
+	if (sift_rdep_validate_header(data, len) != NULL)
+		return;
+	memcpy(&h, data, sizeof(h));
+	entries = (const SiftRdepEntry *) ((const char *) data + h.entries_off);
+	for (uint32 i = 0; i < h.nentries; i++)
+		cb(arg, entries[i].domain, entries[i].binding_id, entries[i].key_hash);
+}
+
 static inline bool
 rdep_entry_lt(const SiftRdepEntry *e, uint8 domain, uint64 binding_id, uint64 key_hash)
 {
@@ -678,6 +758,23 @@ rdep_lower_bound(const SiftRdepEntry *entries, uint32 n, uint8 domain, uint64 bi
 	return lo;
 }
 
+void
+sift_rdep_mark_bm(void *arg, uint32 slice_id)
+{
+	SiftRdepBmCtx *c = (SiftRdepBmCtx *) arg;
+
+	if (slice_id < c->limit)
+	{
+		uint8		mask = (uint8) (1U << (slice_id & 7));
+
+		if ((c->bm[slice_id >> 3] & mask) == 0)
+		{
+			c->bm[slice_id >> 3] |= mask;
+			c->nset++;
+		}
+	}
+}
+
 bool
 sift_rdep_lookup_hash(const void *data, uint64 len, uint8 domain, uint64 binding_id,
 					  uint64 key_hash, const char *canon, uint32 canon_len,
@@ -687,32 +784,41 @@ sift_rdep_lookup_hash(const void *data, uint64 len, uint8 domain, uint64 binding
 	const SiftRdepEntry *entries;
 	const char *key_base;
 	const uint8 *post_base;
+	uint64		key_cap;
 	uint64		post_cap;
 	uint32		pos;
 	bool		hit = false;
 
-	if (data == NULL || len < sizeof(h))
+	if (sift_rdep_validate_header(data, len) != NULL)
 		return false;
 	memcpy(&h, data, sizeof(h));
-	if (h.magic != SIFT_RDEP_MAGIC || h.version != SIFT_RDEP_VERSION || h.total_bytes > len)
-		return false;
 	entries = (const SiftRdepEntry *) ((const char *) data + h.entries_off);
 	key_base = (const char *) data + h.key_data_off;
 	post_base = (const uint8 *) data + h.post_data_off;
+	key_cap = h.post_data_off - h.key_data_off;
 	post_cap = h.total_bytes - h.post_data_off;
 	pos = rdep_lower_bound(entries, h.nentries, domain, binding_id, key_hash);
-	for (uint32 i = pos; i < h.nentries; i++)
 	{
-		const SiftRdepEntry *e = &entries[i];
+		SIFT_LINEAR_WALK(rdep_w, h.nentries - pos);
 
-		if (e->domain != domain || e->binding_id != binding_id || e->key_hash != key_hash)
-			break;
-		if (canon != NULL &&
-			(e->key_len != canon_len || (canon_len > 0 && memcmp(key_base + e->key_off, canon, canon_len) != 0)))
-			continue;
-		SIFT_PREAGG_STAT_ADD(dep_postings_decoded, 1);
-		if (rdep_decode_posting(e, post_base, post_cap, cb, arg))
-			hit = true;
+		for (uint32 i = pos; i < h.nentries; i++)
+		{
+			const SiftRdepEntry *e = &entries[i];
+
+			SIFT_WALK_STEP(rdep_w);
+			if (e->domain != domain || e->binding_id != binding_id || e->key_hash != key_hash)
+				break;
+			if (e->enc > SIFT_RDEP_ENC_BITMAP)
+				continue;
+			if (e->key_len > 0 && !sift_range_within(e->key_off, e->key_len, key_cap))
+				continue;
+			if (canon != NULL &&
+				(e->key_len != canon_len || (canon_len > 0 && memcmp(key_base + e->key_off, canon, canon_len) != 0)))
+				continue;
+			SIFT_PREAGG_STAT_ADD(dep_postings_decoded, 1);
+			if (rdep_decode_posting(e, post_base, post_cap, cb, arg))
+				hit = true;
+		}
 	}
 	return hit;
 }

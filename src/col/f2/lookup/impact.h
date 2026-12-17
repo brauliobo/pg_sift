@@ -9,6 +9,7 @@
 
 #include "col/f2/derived/derived.h"
 #include "col/f2/lookup/build.h"
+#include "col/f2/lookup/route.h"
 #include "col/f2/preagg/am.h"
 
 typedef enum SiftLookupImpactKind
@@ -40,6 +41,26 @@ typedef struct SiftLookupPlanner
 	bool		owns_locks;
 } SiftLookupPlanner;
 
+typedef struct SiftLookupPlanCtx
+{
+	SiftLookupRouteView *route;
+	SiftPlanBudget *budget;
+	bool		cert_checked;
+	bool		cert_all_clean;
+	bool		cert_dirty_ready;
+	bool		cert_route_exact;
+	const uint8 *cert_affected_bm;
+	bool		cert_any_moved;
+} SiftLookupPlanCtx;
+
+extern void sift_lookup_plan_ctx_init(SiftLookupPlanCtx *lctx, Relation index,
+									  const SiftPreaggIndexSpec *spec,
+									  const SiftDerivedLedger *ledger,
+									  SiftDerivedListBuildView *view,
+									  struct SiftJournalVerdict *verdict,
+									  MemoryContext cx,
+									  SiftPlanBudget *budget);
+extern void sift_lookup_plan_ctx_end(SiftLookupPlanCtx *lctx);
 extern void sift_lookup_planner_open(Relation index, const SiftListLookupSource *source,
 									 bool read_only, SiftLookupPlanner *planner);
 extern void sift_lookup_planner_close(SiftLookupPlanner *planner);
@@ -49,6 +70,7 @@ extern bool sift_lookup_plan_part(Relation index, const SiftDerivedBase *base,
 								  const SiftDerivedLedger *ledger,
 								  SiftDerivedListBuildView *view,
 								  struct SiftJournalVerdict *verdict,
+								  SiftLookupPlanCtx *lctx,
 								  bool stop_on_first_dirty,
 								  bool note_stats,
 								  uint64 *dirty_bits,

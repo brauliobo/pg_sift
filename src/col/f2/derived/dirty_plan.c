@@ -268,10 +268,24 @@ part_has_batch_cd(const SiftDerivedLedger *previous, uint64 gen)
 }
 
 static void
+plan_set_full_part(SiftDerivedPartPlan *pp, const SiftDerivedSourcePart *source,
+				   const SiftDerivedRecord *old, uint32 ng, uint64 *dirty_bits)
+{
+	if (dirty_bits != NULL)
+		pfree(dirty_bits);
+	pp->dirty_granules = ng;
+	pp->candidate_rows = source->part.nrows;
+	pp->candidate_bytes = source->part.nbytes;
+	pp->est_rewrite_bytes = source->part.nbytes;
+	pp->rebuild_reasons |= old == NULL ? SIFT_DREBUILD_NEW_PART : SIFT_DREBUILD_FULL_PART;
+}
+
+static void
 plan_one_part(Relation index, const SiftDerivedBase *base, const SiftDerivedOps *ops,
 			  const SiftDerivedOps *base_ops, const SiftPreaggIndexSpec *preagg,
 			  const SiftDerivedLedger *previous, const SiftPlanSnapshot *plan,
 			  SiftDerivedListBuildView *lookup_view, struct SiftJournalVerdict *verdict,
+			  SiftLookupPlanCtx *lctx, SiftPlanBudget *budget,
 			  const SiftDerivedSourcePart *source, bool allow_reuse, bool for_health,
 			  bool note_stats, bool by_granule, SiftDerivedResumeCursor cursor,
 			  bool defer_by_cursor, SiftDerivedPartPlan *pp, int *matched_gens)
@@ -296,15 +310,30 @@ plan_one_part(Relation index, const SiftDerivedBase *base, const SiftDerivedOps 
 	pp->ngranules = ng;
 	if (old != NULL)
 		(*matched_gens)++;
+	(void) sift_plan_budget_charge(budget, sizeof(SiftDerivedRecord));
 	base_current = allow_reuse && old != NULL && covered &&
 		sift_derived_source_current(index, lookup_view != NULL ? NULL : base, base_ops,
 									previous, source, old, base, plan, preagg);
-	if (lookup_view != NULL && preagg != NULL && old != NULL && covered && allow_reuse &&
-		(!defer_by_cursor || base_current))
+	if (defer_by_cursor)
+	{
+		if (base_current && (lookup_view == NULL || (lctx != NULL && lctx->cert_all_clean)))
+		{
+			pp->reuse = true;
+			pp->source.reuse = true;
+			return;
+		}
+		pp->dirty_granules = ng;
+		pp->candidate_rows = source->part.nrows;
+		pp->candidate_bytes = source->part.nbytes;
+		pp->est_rewrite_bytes = source->part.nbytes;
+		pp->rebuild_reasons |= old == NULL ? SIFT_DREBUILD_NEW_PART : SIFT_DREBUILD_FULL_PART;
+		return;
+	}
+	if (lookup_view != NULL && preagg != NULL && old != NULL && covered && allow_reuse)
 	{
 		dirty_bits = palloc0_array(uint64, nwords);
 		lookup_current = sift_preagg_validate_lookup(index, base, preagg, source, previous,
-													 lookup_view, verdict, note_stats,
+													 lookup_view, verdict, lctx, note_stats,
 													 dirty_bits, &limpact);
 		pp->lookup_kinds = limpact.kinds;
 		if (!lookup_current)
@@ -331,13 +360,7 @@ plan_one_part(Relation index, const SiftDerivedBase *base, const SiftDerivedOps 
 	}
 	if (defer_by_cursor)
 	{
-		if (dirty_bits != NULL)
-			pfree(dirty_bits);
-		pp->dirty_granules = ng;
-		pp->candidate_rows = source->part.nrows;
-		pp->candidate_bytes = source->part.nbytes;
-		pp->est_rewrite_bytes = source->part.nbytes;
-		pp->rebuild_reasons |= old == NULL ? SIFT_DREBUILD_NEW_PART : SIFT_DREBUILD_FULL_PART;
+		plan_set_full_part(pp, source, old, ng, dirty_bits);
 		return;
 	}
 	if (ops->merge_part != NULL && old == NULL && check_part_lineage(base->rel, source, previous))
@@ -370,6 +393,7 @@ plan_one_part(Relation index, const SiftDerivedBase *base, const SiftDerivedOps 
 		MemoryContextSwitchTo(tmp);
 		bpart = sift_part_open_desc(base->rel, &source->part, source->part_id);
 		dir = sift_part_granule_dir(base->rel, bpart);
+		(void) sift_plan_budget_charge(budget, (uint64) ng * sizeof(SiftGranuleDesc) + BLCKSZ);
 		if (!base_current)
 		{
 			diff_preagg_dv_bits(index, base, preagg, source, previous, bpart, dir, ng,
@@ -417,13 +441,7 @@ plan_one_part(Relation index, const SiftDerivedBase *base, const SiftDerivedOps 
 		pp->est_rewrite_bytes = (payload_bytes * dg + ng - 1) / ng;
 		return;
 	}
-	if (dirty_bits != NULL)
-		pfree(dirty_bits);
-	pp->dirty_granules = ng;
-	pp->candidate_rows = source->part.nrows;
-	pp->candidate_bytes = source->part.nbytes;
-	pp->est_rewrite_bytes = source->part.nbytes;
-	pp->rebuild_reasons |= old == NULL ? SIFT_DREBUILD_NEW_PART : SIFT_DREBUILD_FULL_PART;
+	plan_set_full_part(pp, source, old, ng, dirty_bits);
 	if (source->patched)
 		pp->rebuild_reasons |= SIFT_DREBUILD_COL_DELTA;
 	if (has_dv)
@@ -467,11 +485,14 @@ plan_accum_part(SiftDerivedDirtyPlan *out, SiftDerivedPartPlan *pp,
 }
 
 static bool
-plan_budget_full(const SiftDerivedDirtyPlan *out, uint64 scan_cap, bool for_health)
+plan_budget_full(const SiftDerivedDirtyPlan *out, const SiftPlanBudget *budget,
+				 uint64 scan_cap, bool for_health, int in_window_done)
 {
-	if (for_health || !out->has_work_after)
+	if (for_health || in_window_done == 0)
 		return false;
-	if (scan_cap > 0 && scan_cap < UINT64_MAX && out->candidate_bytes >= scan_cap)
+	if (budget != NULL && budget->exhausted)
+		return true;
+	if (out->has_work_after && scan_cap > 0 && scan_cap < UINT64_MAX && out->candidate_bytes >= scan_cap)
 		return true;
 	return sift_maint_step_active() && sift_maint_step_spent(sift_f2_step_budget());
 }
@@ -497,6 +518,34 @@ plan_defer_budget_part(const SiftDerivedLedger *previous, const SiftDerivedSourc
 	out->defer_reasons |= SIFT_DDEFER_BUDGET;
 }
 
+static void
+plan_step_part(Relation index, const SiftDerivedBase *base, const SiftDerivedOps *ops,
+			   const SiftDerivedOps *base_ops, const SiftPreaggIndexSpec *preagg,
+			   const SiftDerivedLedger *previous, const SiftPlanSnapshot *plan,
+			   SiftDerivedListBuildView *lookup_view, struct SiftJournalVerdict *verdict,
+			   SiftLookupPlanCtx *lctx, SiftPlanBudget *budget,
+			   const SiftDerivedSourcePart *source, bool allow_reuse, bool for_health,
+			   bool note_stats, bool by_granule, SiftDerivedResumeCursor cursor,
+			   uint64 scan_cap, bool before, bool after, SiftDerivedPartPlan *pp,
+			   SiftDerivedDirtyPlan *out, int *matched_gens, int *in_window_done)
+{
+	if (!before && !after && plan_budget_full(out, budget, scan_cap, for_health, *in_window_done))
+	{
+		plan_defer_budget_part(previous, source, pp, out, matched_gens);
+		out->plan_budget_deferred = true;
+		return;
+	}
+	plan_one_part(index, base, ops, base_ops, preagg, previous, plan,
+				  lookup_view, verdict, lctx, budget, source, allow_reuse, for_health,
+				  note_stats, by_granule, cursor, before || after, pp, matched_gens);
+	if (!before && !after)
+	{
+		(*in_window_done)++;
+		out->last_planned_gen = source->part.part_gen;
+	}
+	plan_accum_part(out, pp, for_health, before, after);
+}
+
 void
 sift_derived_dirty_plan_build(Relation heap pg_attribute_unused(), Relation index, const SiftDerivedBase *base,
 							  const SiftDerivedOps *ops, const void *spec,
@@ -512,8 +561,12 @@ sift_derived_dirty_plan_build(Relation heap pg_attribute_unused(), Relation inde
 	const bool	by_granule = preagg != NULL && preagg->granularity == SIFT_PREAGG_GRANULE;
 	SiftDerivedOps base_ops = *ops;
 	SiftDerivedSourcePart *enum_sources = NULL;
+	SiftPlanBudget budget = {.cap = (!for_health && scan_cap > 0 && scan_cap < UINT64_MAX) ?
+		Max(scan_cap, UINT64CONST(256) * 1024) : 0};
+	SiftLookupPlanCtx lctx = {0};
 	int			n = nsources;
 	int			matched_gens = 0;
+	int			in_window_done = 0;
 
 	memset(out, 0, sizeof(*out));
 #ifdef SIFT_TESTING
@@ -568,32 +621,32 @@ sift_derived_dirty_plan_build(Relation heap pg_attribute_unused(), Relation inde
 		if (out->target_gen == 0)
 			out->target_gen = sources[n - 1].part.part_gen;
 	}
+	if (lookup_view != NULL && preagg != NULL && previous != NULL && allow_reuse)
+		sift_lookup_plan_ctx_init(&lctx, index, preagg, previous, lookup_view, verdict, cx, &budget);
 	for (int i = 0; i < n; i++)
 	{
 		SiftDerivedPartPlan *pp = &out->parts[i];
 		const bool	before = !for_health && sift_derived_cursor_before(&cursor, sources[i].part.part_gen);
 		const bool	after = !for_health && sift_derived_cursor_after_target(out->target_gen, sources[i].part.part_gen);
 
-		if (!before && !after && plan_budget_full(out, scan_cap, for_health))
-		{
-			plan_defer_budget_part(previous, &sources[i], pp, out, &matched_gens);
-			continue;
-		}
-		plan_one_part(index, base, ops, &base_ops, preagg, previous, plan,
-					  lookup_view, verdict, &sources[i], allow_reuse, for_health,
-					  note_stats, by_granule, cursor, before || after, pp, &matched_gens);
-		plan_accum_part(out, pp, for_health, before, after);
+		plan_step_part(index, base, ops, &base_ops, preagg, previous, plan,
+					   lookup_view, verdict, &lctx, &budget, &sources[i], allow_reuse, for_health,
+					   note_stats, by_granule, cursor, scan_cap, before, after, pp,
+					   out, &matched_gens, &in_window_done);
 	}
-	if (!for_health && !out->has_work_after && cursor.src_gen != 0)
+	if (!for_health && !out->has_work_after && !out->plan_budget_deferred && cursor.src_gen != 0)
 	{
 		cursor = (SiftDerivedResumeCursor) {0};
 		matched_gens = 0;
+		in_window_done = 0;
 		out->total_rows = out->dirty_parts = out->candidate_granules = 0;
 		out->candidate_rows = out->candidate_bytes = out->est_rewrite_bytes = 0;
 		out->lookup_dirty_parts = out->lookup_dirty_granules = 0;
 		out->lookup_kinds = 0;
 		out->rebuild_reasons = out->defer_reasons = 0;
 		out->has_work_after = false;
+		out->plan_budget_deferred = false;
+		out->last_planned_gen = 0;
 		out->cursor = cursor;
 		out->target_gen = n > 0 ? sources[n - 1].part.part_gen : 0;
 		for (int i = 0; i < n; i++)
@@ -609,17 +662,13 @@ sift_derived_dirty_plan_build(Relation heap pg_attribute_unused(), Relation inde
 			}
 			if (pp->dirty_bits != NULL)
 				pfree(pp->dirty_bits);
-			if (plan_budget_full(out, scan_cap, false))
-			{
-				plan_defer_budget_part(previous, &sources[i], pp, out, &matched_gens);
-				continue;
-			}
-			plan_one_part(index, base, ops, &base_ops, preagg, previous, plan,
-						  lookup_view, verdict, &sources[i], allow_reuse, for_health,
-						  note_stats, by_granule, cursor, false, pp, &matched_gens);
-			plan_accum_part(out, pp, for_health, false, false);
+			plan_step_part(index, base, ops, &base_ops, preagg, previous, plan,
+						   lookup_view, verdict, &lctx, &budget, &sources[i], allow_reuse, for_health,
+						   note_stats, by_granule, cursor, scan_cap, false, false, pp,
+						   out, &matched_gens, &in_window_done);
 		}
 	}
+	sift_lookup_plan_ctx_end(&lctx);
 	if (for_health && allow_reuse && previous != NULL && out->dirty_parts == 0)
 	{
 		const int	prev_gens = sift_derived_ledger_gens(previous);

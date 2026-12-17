@@ -111,11 +111,13 @@ extern struct SiftDv *sift_preagg_packed_dv(Relation index, const SiftDerivedRec
 extern bool sift_preagg_dv_slice(const struct SiftDv *dv, uint32 start, uint32 ng,
 								 struct SiftDv *out, struct SiftDvGran **grans_out);
 struct SiftLookupPartImpact;
+struct SiftLookupPlanCtx;
 struct SiftDerivedListBuildView;
 extern bool sift_preagg_validate_lookup(Relation index, const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec,
 										const SiftDerivedSourcePart *source, const SiftDerivedLedger *ledger,
 										struct SiftDerivedListBuildView *lookup_view, struct SiftJournalVerdict *verdict,
-										bool note_stats, uint64 *dirty_bits, struct SiftLookupPartImpact *impact);
+										struct SiftLookupPlanCtx *lctx, bool note_stats, uint64 *dirty_bits,
+										struct SiftLookupPartImpact *impact);
 extern void sift_preagg_request_lookup(Relation journal);
 extern struct SiftJournalVerdict *sift_preagg_verdict(Relation index);
 extern void sift_preagg_verdict_certify(struct SiftJournalVerdict *verdict, bool certified, const SiftConnStamp stamps[2]);

@@ -96,9 +96,106 @@ ensure_cache(const SiftPreaggIndexSpec *spec, SiftDerivedListBuildView *view)
 }
 
 static bool
+verify_first_payload_identity(Relation index, const SiftDerivedLedger *ledger,
+							  const SiftDerivedListBuildView *view,
+							  SiftPlanBudget *budget)
+{
+	SiftDerivedRecord item;
+	MemoryContext cx, saved;
+	bool		ok = false;
+
+	for (int i = 0; i < ledger->n; i++)
+	{
+		const SiftDerivedRecord *r = sift_derived_get(ledger, i, &item);
+
+		if (sift_derived_is_synthetic_gen(r->link.src_gen) || r->link.derived_gen == 0)
+			continue;
+		cx = sift_mem_allocset_create(CurrentMemoryContext, "sift lookup cert check");
+		saved = MemoryContextSwitchTo(cx);
+		{
+			SiftPart   *part = sift_part_open_desc(index, &r->part, SIFT_DERIVED_PART_ID);
+			SiftDerivedListPart *dlp = sift_derived_list_open_plan(index, part);
+
+			(void) sift_plan_budget_charge(budget, BLCKSZ);
+			if (dlp != NULL)
+				ok = sift_derived_list_matches_view(dlp, view) &&
+					RelFileLocatorEquals(dlp->hdr.entity_rel_loc, view->header.entity_rel_loc) &&
+					RelFileLocatorEquals(dlp->hdr.entity_jrnl_loc, view->header.entity_jrnl_loc) &&
+					RelFileLocatorEquals(dlp->hdr.lookup_rel_loc, view->header.lookup_rel_loc) &&
+					RelFileLocatorEquals(dlp->hdr.lookup_jrnl_loc, view->header.lookup_jrnl_loc);
+		}
+		MemoryContextSwitchTo(saved);
+		MemoryContextDelete(cx);
+		return ok;
+	}
+	return false;
+}
+
+void
+sift_lookup_plan_ctx_init(SiftLookupPlanCtx *lctx, Relation index,
+						  const SiftPreaggIndexSpec *spec,
+						  const SiftDerivedLedger *ledger,
+						  SiftDerivedListBuildView *view,
+						  struct SiftJournalVerdict *verdict,
+						  MemoryContext cx,
+						  SiftPlanBudget *budget)
+{
+	memset(lctx, 0, sizeof(*lctx));
+	lctx->budget = budget;
+	if (ledger == NULL || view == NULL || view->snapshot == NULL)
+		return;
+	lctx->route = sift_lookup_route_open(index, ledger, view, cx, budget);
+	if (!ledger->lookup_certified)
+		return;
+	if (lctx->route != NULL || verify_first_payload_identity(index, ledger, view, budget))
+	{
+		SiftDerivedListPart synth = {0};
+
+		synth.hdr = view->header;
+		synth.hdr.where_str_len = view->where != NULL ? (uint32) strlen(view->where) : 0;
+		synth.hdr.entity_stamp = ledger->certified_lookup[0];
+		synth.hdr.lookup_stamp = ledger->certified_lookup[1];
+		lctx->cert_checked = true;
+		if (verdict != NULL && sift_derived_list_stamps_current(verdict, &synth, view->snapshot))
+		{
+			lctx->cert_all_clean = true;
+			return;
+		}
+		if (lctx->route != NULL && spec != NULL && !view->cache_failed)
+		{
+			SiftDerivedListCache *cache = ensure_cache(spec, view);
+
+			if (cache != NULL)
+			{
+				const SiftLookupDirtyView *dirty = sift_derived_list_dirty_view(cache, &synth.hdr);
+
+				if (dirty != NULL)
+				{
+					(void) sift_plan_budget_charge(budget,
+												   (uint64) (dirty->entity_ids.n + dirty->map_hashes.n) * sizeof(int64) + 64);
+					lctx->cert_any_moved = !dirty->entity_unchanged || !dirty->lookup_unchanged;
+					lctx->cert_affected_bm = sift_lookup_route_affected(lctx->route, dirty, budget,
+																		&lctx->cert_route_exact);
+					lctx->cert_dirty_ready = true;
+				}
+			}
+		}
+	}
+}
+
+void
+sift_lookup_plan_ctx_end(SiftLookupPlanCtx *lctx)
+{
+	if (lctx == NULL)
+		return;
+	sift_lookup_route_close(lctx->route);
+	memset(lctx, 0, sizeof(*lctx));
+}
+
+static bool
 base_part_pruned(const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec,
 				 const SiftDerivedSourcePart *source, const SiftDerivedLedger *ledger,
-				 SiftDerivedListBuildView *view, bool *any_journal_moved)
+				 SiftDerivedListBuildView *view, SiftPlanBudget *budget, bool *any_journal_moved)
 {
 	MemoryContext pcx;
 	MemoryContext saved;
@@ -135,6 +232,7 @@ base_part_pruned(const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec,
 					remap = base->store->host->build_col_remap != NULL ?
 						base->store->host->build_col_remap(base->store, base->rel, bpart, CurrentMemoryContext) : NULL;
 					fk_phys = remap != NULL ? remap->phys[cache->r.fk] : cache->r.fk;
+					(void) sift_plan_budget_charge(budget, BLCKSZ);
 					pruned = sift_deps_base_part_pruned(base->rel, bpart, fk_phys, dirty);
 				}
 			}
@@ -145,55 +243,48 @@ base_part_pruned(const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec,
 	return pruned;
 }
 
-typedef struct PlanPayloadEntry
+typedef struct PlanPayloadSummary
 {
 	uint64		payload_id;
-	SiftPart   *part;
-	SiftDerivedListPart *dlp;
-	SiftConnStamp base_entity_stamp;
-	SiftConnStamp base_lookup_stamp;
+	uint32		phys_ng;
 	bool		view_ok;
+	bool		bypass_only;
 	bool		rdep_ready;
 	bool		rdep_ok;
+	SiftConnStamp base_entity_stamp;
+	SiftConnStamp base_lookup_stamp;
 	SiftConnStamp rdep_entity_stamp;
 	SiftConnStamp rdep_lookup_stamp;
 	uint8	   *rdep_dirty_bm;
 	uint32		rdep_nchanged;
-} PlanPayloadEntry;
+} PlanPayloadSummary;
 
-static PlanPayloadEntry *
-plan_payload_get(HTAB *payloads, MemoryContext plan_cx, Relation index,
-				 const SiftDerivedRecord *rec, uint64 payload_id,
-				 const SiftDerivedListBuildView *view)
+static bool
+range_has_rdep_hit(const PlanPayloadSummary *e, uint32 phys_start, uint32 check_len)
 {
-	bool		found = false;
-	PlanPayloadEntry *e = hash_search(payloads, &payload_id, HASH_ENTER, &found);
-
-	if (!found)
+	if (!e->rdep_ok)
+		return true;
+	if (e->rdep_nchanged == 0)
+		return false;
+	for (uint32 k = 0; k < check_len; k++)
 	{
-		MemoryContext saved = MemoryContextSwitchTo(plan_cx);
+		uint32		pslot = phys_start + k;
 
-		memset((char *) e + sizeof(e->payload_id), 0, sizeof(*e) - sizeof(e->payload_id));
-		e->part = sift_part_open_desc(index, &rec->part, SIFT_DERIVED_PART_ID);
-		e->dlp = sift_derived_list_open_plan(index, e->part);
-		if (e->dlp == NULL)
-			SIFT_CORRUPT(index, "A lookup preaggregate part has no list header.");
-		e->base_entity_stamp = e->dlp->hdr.entity_stamp;
-		e->base_lookup_stamp = e->dlp->hdr.lookup_stamp;
-		e->view_ok = sift_derived_list_matches_view(e->dlp, view);
-		MemoryContextSwitchTo(saved);
+		if ((e->rdep_dirty_bm[pslot >> 3] & (1U << (pslot & 7))) != 0)
+			return true;
 	}
-	return e;
+	return false;
 }
 
 static bool
-plan_payload_range(PlanPayloadEntry *e, MemoryContext plan_cx,
+plan_payload_range(PlanPayloadSummary *e, SiftDerivedListPart *dlp, MemoryContext plan_cx,
 				   const SiftDerivedPayloadRange *range, uint32 span,
-				   SiftDerivedListCache *cache, bool stop_on_first_dirty,
-				   bool note_stats, uint64 *dirty_bits, SiftLookupPartImpact *impact)
+				   SiftDerivedListCache *cache, SiftPlanBudget *budget,
+				   bool stop_on_first_dirty, bool note_stats,
+				   uint64 *dirty_bits, SiftLookupPartImpact *impact)
 {
 	const SiftLookupDirtyView *dirty;
-	const uint32 phys_ng = e->part->hdr.ngranules;
+	const uint32 phys_ng = e->phys_ng;
 	const uint32 check_len = range->len > 0 ? range->len : phys_ng;
 
 	if ((uint64) range->physical_start + check_len > phys_ng)
@@ -203,38 +294,55 @@ plan_payload_range(PlanPayloadEntry *e, MemoryContext plan_cx,
 		mark_range(dirty_bits, range->logical_start, span);
 		return stop_on_first_dirty;
 	}
-	sift_derived_list_load_deps(e->dlp);
-	if (e->dlp->deps_v2_hdr != NULL && (e->dlp->deps_v2_hdr->flags & SIFT_LDEP_HDR_BYPASS_ONLY))
-	{
-		if (note_stats)
-			SIFT_PREAGG_STAT_ADD(lookup_exact_matches, check_len);
-		return false;
-	}
-	dirty = sift_derived_list_dirty_view(cache, &e->dlp->hdr);
+	dirty = sift_derived_list_dirty_view(cache, &dlp->hdr);
 	if (!e->rdep_ready ||
-		memcmp(&e->rdep_entity_stamp, &e->dlp->hdr.entity_stamp, sizeof(SiftConnStamp)) != 0 ||
-		memcmp(&e->rdep_lookup_stamp, &e->dlp->hdr.lookup_stamp, sizeof(SiftConnStamp)) != 0)
+		memcmp(&e->rdep_entity_stamp, &dlp->hdr.entity_stamp, sizeof(SiftConnStamp)) != 0 ||
+		memcmp(&e->rdep_lookup_stamp, &dlp->hdr.lookup_stamp, sizeof(SiftConnStamp)) != 0)
 	{
-		MemoryContext saved = MemoryContextSwitchTo(plan_cx);
+		MemoryContext saved;
 
+		sift_derived_list_load_deps(dlp);
+		(void) sift_plan_budget_charge(budget, dlp->deps_v2_len > 0 ? dlp->deps_v2_len : BLCKSZ);
+		if (dlp->deps_v2_hdr != NULL && (dlp->deps_v2_hdr->flags & SIFT_LDEP_HDR_BYPASS_ONLY))
+		{
+			e->bypass_only = true;
+			e->rdep_ready = true;
+			e->rdep_ok = true;
+			e->rdep_nchanged = 0;
+			e->rdep_entity_stamp = dlp->hdr.entity_stamp;
+			e->rdep_lookup_stamp = dlp->hdr.lookup_stamp;
+			if (note_stats)
+				SIFT_PREAGG_STAT_ADD(lookup_exact_matches, check_len);
+			return false;
+		}
+		saved = MemoryContextSwitchTo(plan_cx);
 		if (e->rdep_dirty_bm != NULL)
 		{
 			pfree(e->rdep_dirty_bm);
 			e->rdep_dirty_bm = NULL;
 		}
 		e->rdep_nchanged = 0;
-		e->rdep_ok = sift_lookup_rdep_dirty_granules(e->dlp, phys_ng, dirty,
+		e->rdep_ok = sift_lookup_rdep_dirty_granules(dlp, phys_ng, dirty,
 													 &e->rdep_dirty_bm, &e->rdep_nchanged);
-		e->rdep_entity_stamp = e->dlp->hdr.entity_stamp;
-		e->rdep_lookup_stamp = e->dlp->hdr.lookup_stamp;
+		e->rdep_entity_stamp = dlp->hdr.entity_stamp;
+		e->rdep_lookup_stamp = dlp->hdr.lookup_stamp;
 		e->rdep_ready = true;
 		MemoryContextSwitchTo(saved);
+		if (dirty != NULL)
+			(void) sift_plan_budget_charge(budget,
+										   (uint64) (dirty->entity_ids.n + dirty->map_hashes.n) * 64 +
+										   (uint64) e->rdep_nchanged * 4);
 	}
-	if (e->rdep_ok && e->rdep_nchanged == 0)
+	if (e->bypass_only || (e->rdep_ok && !range_has_rdep_hit(e, range->physical_start, check_len)))
 	{
 		if (note_stats)
 			SIFT_PREAGG_STAT_ADD(lookup_exact_matches, check_len);
 		return false;
+	}
+	if (!dlp->deps_loaded)
+	{
+		sift_derived_list_load_deps(dlp);
+		(void) sift_plan_budget_charge(budget, dlp->deps_v2_len > 0 ? dlp->deps_v2_len : BLCKSZ);
 	}
 	for (uint32 k = 0; k < check_len; k++)
 	{
@@ -250,8 +358,12 @@ plan_payload_range(PlanPayloadEntry *e, MemoryContext plan_cx,
 				SIFT_PREAGG_STAT_ADD(lookup_exact_matches, 1);
 			continue;
 		}
-		dep = sift_derived_list_granule_dependent(e->dlp, pslot);
-		unchanged = !dep || sift_derived_list_refs_match(e->dlp, pslot, cache, &route_changed);
+		dep = sift_derived_list_granule_dependent(dlp, pslot);
+		unchanged = !dep || sift_derived_list_refs_match(dlp, pslot, cache, &route_changed);
+		if (dlp->deps_v2_slots != NULL)
+			(void) sift_plan_budget_charge(budget, dlp->deps_v2_slots[pslot].refs_len + 64);
+		else if (dlp->refs != NULL)
+			(void) sift_plan_budget_charge(budget, dlp->refs[pslot].len + 64);
 		MemoryContextReset(cache->scratch_cx);
 		if (unchanged && !route_changed)
 		{
@@ -283,6 +395,53 @@ plan_payload_range(PlanPayloadEntry *e, MemoryContext plan_cx,
 	return false;
 }
 
+static bool
+route_range_pruned(SiftLookupPlanCtx *lctx, const SiftDerivedLedger *ledger,
+				   const SiftDerivedRecord *rec, const SiftDerivedPayloadRange *range,
+				   const SiftPreaggIndexSpec *spec, SiftDerivedListBuildView *view,
+				   struct SiftJournalVerdict *verdict, bool *stamps_matched)
+{
+	*stamps_matched = false;
+	if (lctx == NULL || lctx->route == NULL)
+		return false;
+	if (ledger->lookup_certified)
+	{
+		if (lctx->cert_dirty_ready && lctx->cert_route_exact &&
+			sift_lookup_route_payload_clean(lctx->route, lctx->cert_affected_bm, range->payload_id))
+			return true;
+		return false;
+	}
+	if ((rec->link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_LOOKUP_STAMPS)) != 0)
+	{
+		SiftDerivedListPart synth = {0};
+
+		synth.hdr = view->header;
+		synth.hdr.where_str_len = view->where != NULL ? (uint32) strlen(view->where) : 0;
+		synth.hdr.entity_stamp = rec->lookup_stamp[0];
+		synth.hdr.lookup_stamp = rec->lookup_stamp[1];
+		if (verdict != NULL && sift_derived_list_stamps_current(verdict, &synth, view->snapshot))
+		{
+			*stamps_matched = true;
+			return true;
+		}
+		if (!view->cache_failed)
+		{
+			SiftDerivedListCache *cache = ensure_cache(spec, view);
+
+			if (cache != NULL)
+			{
+				const SiftLookupDirtyView *dirty = sift_derived_list_dirty_view(cache, &synth.hdr);
+				bool		exact = false;
+				const uint8 *bm = sift_lookup_route_affected(lctx->route, dirty, lctx->budget, &exact);
+
+				if (exact && sift_lookup_route_payload_clean(lctx->route, bm, range->payload_id))
+					return true;
+			}
+		}
+	}
+	return false;
+}
+
 bool
 sift_lookup_plan_part(Relation index, const SiftDerivedBase *base,
 					  const SiftPreaggIndexSpec *spec,
@@ -290,6 +449,7 @@ sift_lookup_plan_part(Relation index, const SiftDerivedBase *base,
 					  const SiftDerivedLedger *ledger,
 					  SiftDerivedListBuildView *view,
 					  struct SiftJournalVerdict *verdict,
+					  SiftLookupPlanCtx *lctx,
 					  bool stop_on_first_dirty,
 					  bool note_stats,
 					  uint64 *dirty_bits,
@@ -297,14 +457,17 @@ sift_lookup_plan_part(Relation index, const SiftDerivedBase *base,
 {
 	const uint64 gen = source->part.part_gen;
 	const uint32 ng_total = Max(source->part.ngranules, 1U);
+	const bool	cert_clean = lctx != NULL && lctx->cert_all_clean;
 	uint32		covered = 0;
 	SiftDerivedRangeIter it;
 	MemoryContext plan_cx = NULL;
+	MemoryContext payload_cx = NULL;
 	HTAB	   *payloads = NULL;
 	bool		any_moved = false;
 	bool		all_stamps_current = true;
-	bool		pruned;
+	bool		pruned = false;
 	bool		bail = false;
+	SiftPlanBudget *budget = lctx != NULL ? lctx->budget : NULL;
 
 	sift_phase_visit(sift_resource_id(col_lookup_deps, lookup_plan_part_visits, count));
 	memset(impact, 0, sizeof(*impact));
@@ -316,77 +479,153 @@ sift_lookup_plan_part(Relation index, const SiftDerivedBase *base,
 		mark_range(dirty_bits, 0, ng_total);
 		return false;
 	}
-	pruned = base_part_pruned(base, spec, source, ledger, view, &any_moved);
+	if (!cert_clean)
+	{
+		if (lctx != NULL && lctx->cert_dirty_ready)
+			any_moved = lctx->cert_any_moved;
+		if (lctx == NULL || !lctx->cert_dirty_ready || !lctx->cert_route_exact)
+			pruned = base_part_pruned(base, spec, source, ledger, view, budget, &any_moved);
+	}
 	sift_derived_range_iter_init(&it, ledger, gen);
 	{
 		SIFT_LINEAR_WALK(range_w, ng_total);
 
 		while (sift_derived_range_iter_next(&it))
 		{
+			const SiftDerivedRecord *rec = &it.record;
+			const SiftDerivedPayloadRange range = it.range;
+			const uint32 span = Max(range.len, 1U);
+			bool		stamps_matched = false;
+			PlanPayloadSummary *e;
+			bool		found = false;
+
 			SIFT_WALK_STEP(range_w);
-		const SiftDerivedRecord *rec = &it.record;
-		const SiftDerivedPayloadRange range = it.range;
-		const uint32 span = Max(range.len, 1U);
-		PlanPayloadEntry *e;
-
-		if (range.logical_start != covered || !range.payload_id)
-		{
-			impact->dirty_granules += ng_total - covered;
-			impact->kinds |= SIFT_LOOKUP_IMPACT_FULL;
-			mark_range(dirty_bits, covered, ng_total - covered);
-			bail = true;
-			break;
-		}
-		if (pruned)
-		{
-			if (note_stats)
-				SIFT_PREAGG_STAT_ADD(lookup_exact_matches, span);
-			covered += span;
-			continue;
-		}
-		if (plan_cx == NULL)
-		{
-			HASHCTL		ctl;
-
-			plan_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift lookup impact plan");
-			ctl = (HASHCTL) {.keysize = sizeof(uint64), .entrysize = sizeof(PlanPayloadEntry), .hcxt = plan_cx};
-			payloads = hash_create("sift lookup impact payloads", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
-		}
-		e = plan_payload_get(payloads, plan_cx, index, rec, range.payload_id, view);
-		e->dlp->hdr.entity_stamp = e->base_entity_stamp;
-		e->dlp->hdr.lookup_stamp = e->base_lookup_stamp;
-		sift_derived_apply_lookup_cert(ledger, rec, &e->dlp->hdr.entity_stamp, &e->dlp->hdr.lookup_stamp);
-		if (!e->view_ok)
-		{
-			all_stamps_current = false;
-			impact->dirty_granules += span;
-			impact->kinds |= SIFT_LOOKUP_IMPACT_FULL;
-			mark_range(dirty_bits, covered, span);
-			bail = stop_on_first_dirty;
-		}
-		else if (verdict != NULL && sift_derived_list_stamps_current(verdict, e->dlp, view->snapshot))
-		{
-			/* Stamps match: all granules in this record are clean. */
-		}
-		else
-		{
-			SiftDerivedListCache *cache = ensure_cache(spec, view);
-
-			all_stamps_current = false;
-			if (cache == NULL)
+			if (range.logical_start != covered || !range.payload_id)
 			{
-				impact->dirty_granules += span;
+				impact->dirty_granules += ng_total - covered;
 				impact->kinds |= SIFT_LOOKUP_IMPACT_FULL;
-				mark_range(dirty_bits, covered, span);
-				bail = stop_on_first_dirty;
+				mark_range(dirty_bits, covered, ng_total - covered);
+				bail = true;
+				break;
 			}
-			else
-				bail = plan_payload_range(e, plan_cx, &range, span, cache,
-										  stop_on_first_dirty, note_stats, dirty_bits, impact);
-		}
-		if (bail)
-			break;
-		covered += span;
+			if (cert_clean)
+			{
+				covered += span;
+				continue;
+			}
+			if (pruned)
+			{
+				if (note_stats)
+					SIFT_PREAGG_STAT_ADD(lookup_exact_matches, span);
+				covered += span;
+				continue;
+			}
+			if (route_range_pruned(lctx, ledger, rec, &range, spec, view, verdict, &stamps_matched))
+			{
+				if (!stamps_matched)
+				{
+					all_stamps_current = false;
+					if (note_stats)
+						SIFT_PREAGG_STAT_ADD(lookup_exact_matches, span);
+				}
+				covered += span;
+				continue;
+			}
+			if (lctx != NULL && lctx->cert_dirty_ready && lctx->cert_route_exact && !pruned)
+			{
+				pruned = base_part_pruned(base, spec, source, ledger, view, budget, &any_moved);
+				if (pruned)
+				{
+					if (note_stats)
+						SIFT_PREAGG_STAT_ADD(lookup_exact_matches, span);
+					covered += span;
+					continue;
+				}
+			}
+			if (plan_cx == NULL)
+			{
+				HASHCTL		ctl;
+
+				plan_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift lookup impact plan");
+				payload_cx = sift_mem_allocset_create(plan_cx, "sift lookup impact payload");
+				ctl = (HASHCTL) {.keysize = sizeof(uint64), .entrysize = sizeof(PlanPayloadSummary), .hcxt = plan_cx};
+				payloads = hash_create("sift lookup impact payloads", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+			}
+			e = hash_search(payloads, &range.payload_id, HASH_ENTER, &found);
+			if (!found)
+				memset((char *) e + sizeof(e->payload_id), 0, sizeof(*e) - sizeof(e->payload_id));
+			if (found && e->view_ok && e->rdep_ready)
+			{
+				SiftConnStamp es = e->base_entity_stamp;
+				SiftConnStamp ls = e->base_lookup_stamp;
+
+				sift_derived_apply_lookup_cert(ledger, rec, &es, &ls);
+				if (memcmp(&es, &e->rdep_entity_stamp, sizeof(es)) == 0 &&
+					memcmp(&ls, &e->rdep_lookup_stamp, sizeof(ls)) == 0)
+				{
+					const uint32 check_len = range.len > 0 ? range.len : e->phys_ng;
+
+					if ((uint64) range.physical_start + check_len <= e->phys_ng &&
+						(e->bypass_only || (e->rdep_ok && !range_has_rdep_hit(e, range.physical_start, check_len))))
+					{
+						all_stamps_current = false;
+						if (note_stats)
+							SIFT_PREAGG_STAT_ADD(lookup_exact_matches, check_len);
+						covered += span;
+						continue;
+					}
+				}
+			}
+			{
+				MemoryContext saved = MemoryContextSwitchTo(payload_cx);
+				SiftPart   *part = sift_part_open_desc(index, &rec->part, SIFT_DERIVED_PART_ID);
+				SiftDerivedListPart *dlp = sift_derived_list_open_plan(index, part);
+
+				(void) sift_plan_budget_charge(budget, BLCKSZ);
+				if (dlp == NULL)
+					SIFT_CORRUPT(index, "A lookup preaggregate part has no list header.");
+				if (!found)
+				{
+					e->phys_ng = part->hdr.ngranules;
+					e->base_entity_stamp = dlp->hdr.entity_stamp;
+					e->base_lookup_stamp = dlp->hdr.lookup_stamp;
+					e->view_ok = sift_derived_list_matches_view(dlp, view);
+				}
+				sift_derived_apply_lookup_cert(ledger, rec, &dlp->hdr.entity_stamp, &dlp->hdr.lookup_stamp);
+				if (!e->view_ok)
+				{
+					all_stamps_current = false;
+					impact->dirty_granules += span;
+					impact->kinds |= SIFT_LOOKUP_IMPACT_FULL;
+					mark_range(dirty_bits, covered, span);
+					bail = stop_on_first_dirty;
+				}
+				else if (verdict != NULL && sift_derived_list_stamps_current(verdict, dlp, view->snapshot))
+				{
+					/* Stamps match: all granules in this record are clean. */
+				}
+				else
+				{
+					SiftDerivedListCache *cache = ensure_cache(spec, view);
+
+					all_stamps_current = false;
+					if (cache == NULL)
+					{
+						impact->dirty_granules += span;
+						impact->kinds |= SIFT_LOOKUP_IMPACT_FULL;
+						mark_range(dirty_bits, covered, span);
+						bail = stop_on_first_dirty;
+					}
+					else
+						bail = plan_payload_range(e, dlp, plan_cx, &range, span, cache, budget,
+												  stop_on_first_dirty, note_stats, dirty_bits, impact);
+				}
+				MemoryContextSwitchTo(saved);
+				MemoryContextReset(payload_cx);
+			}
+			if (bail)
+				break;
+			covered += span;
 		}
 	}
 	if (plan_cx != NULL)

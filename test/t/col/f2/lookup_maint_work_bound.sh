@@ -180,8 +180,8 @@ SQL
 IFS='|' read -r rc1 val1 rdep1 post1 <<< "$plan1"
 diag "dirty health() #1: raw_cube_reads=$rc1 deps_sec_validations=$val1 rdep_payload_evals=$rdep1 dep_postings_decoded=$post1"
 check "dirty health #1: 0 raw_cube reads during planning (got $rc1)" test "$rc1" = "0"
-check "dirty health #1: 1 dep validation per physical payload (4 parts -> got $val1)" test "$val1" = "4"
-check "dirty health #1: 1 rdep eval per physical payload (4 parts -> got $rdep1)" test "$rdep1" = "4"
+check "dirty health #1: only affected physical payloads validated (2/4 parts -> got $val1)" test "$val1" = "2"
+check "dirty health #1: only affected physical payloads rdep-evaled (2/4 parts -> got $rdep1)" test "$rdep1" = "2"
 check "dirty health #1: rdep postings decoded > 0 (got $post1)" test "$post1" -gt 0
 
 # 3. Partial refresh splits part 1 (granule 5) and part 3 (granule 37), then plan again on k_t2 (granule 10 in split part 1)

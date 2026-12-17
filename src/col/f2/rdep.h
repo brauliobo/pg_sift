@@ -84,6 +84,15 @@ typedef struct SiftRdepBuilder
 
 typedef void (*SiftRdepSliceCb) (void *arg, uint32 slice_id);
 
+typedef struct SiftRdepBmCtx
+{
+	uint8	   *bm;
+	uint32		limit;
+	uint32		nset;
+} SiftRdepBmCtx;
+
+extern void sift_rdep_mark_bm(void *arg, uint32 slice_id);
+
 extern void sift_rdep_builder_init(SiftRdepBuilder *b, MemoryContext cx, uint64 max_bytes);
 extern void sift_rdep_builder_free(SiftRdepBuilder *b);
 extern void sift_rdep_add_i64(SiftRdepBuilder *b, uint8 domain, uint64 binding_id, int64 key, uint32 slice_id);
@@ -95,7 +104,16 @@ extern void sift_rdep_add_composite(SiftRdepBuilder *b, uint8 domain, uint64 bin
 									uint32 slice_id);
 extern void *sift_rdep_builder_finish(SiftRdepBuilder *b, uint32 max_slice, uint64 *len_out);
 
+extern const char *sift_rdep_validate_header(const void *data, uint64 len);
 extern const char *sift_rdep_validate(const void *data, uint64 len);
+extern void sift_rdep_for_each(const void *data, uint64 len,
+							   void (*cb) (void *arg, uint8 domain, uint64 binding_id,
+										   uint64 key_hash, uint32 slice_id),
+							   void *arg);
+extern void sift_rdep_for_each_key(const void *data, uint64 len,
+								   void (*cb) (void *arg, uint8 domain, uint64 binding_id,
+											   uint64 key_hash),
+								   void *arg);
 extern bool sift_rdep_lookup_i64(const void *data, uint64 len, uint8 domain, uint64 binding_id,
 								 int64 key, SiftRdepSliceCb cb, void *arg);
 extern bool sift_rdep_lookup_hash(const void *data, uint64 len, uint8 domain, uint64 binding_id,

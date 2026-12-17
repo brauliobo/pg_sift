@@ -327,6 +327,7 @@ extern bool sift_derived_parallel_refresh(Relation heap, Relation index, const S
 #define SIFT_DERIVED_CONTRIB_GEN_BASE (UINT64_C(1) << 62)
 #define SIFT_DERIVED_GLOBAL_GEN UINT64_MAX
 #define SIFT_SCOPE_STAGING_SRC_GEN (SIFT_DERIVED_GLOBAL_GEN - 1)
+#define SIFT_LOOKUP_ROUTE_SRC_GEN (SIFT_DERIVED_GLOBAL_GEN - 2)
 
 static inline bool
 sift_derived_is_synthetic_gen(uint64 gen)

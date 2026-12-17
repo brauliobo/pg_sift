@@ -17,6 +17,7 @@
 #include "core/memtrack.h"
 #include "core/page_io.h"
 #include "core/span.h"
+#include "core/steps.h"
 
 static bool
 span(uint32 off, uint32 len, uint64 limit)
@@ -116,17 +117,19 @@ read_dependencies(SiftDerivedListPart *dlp, const char *data, uint64 off, uint32
 }
 
 static void
-load_deps_v2(Relation rel, const SiftPart *part, SiftDerivedListPart *dlp)
+load_deps_v2(Relation rel, const SiftPart *part, SiftDerivedListPart *dlp, bool full_validate)
 {
 	const SiftSecDirEntry *deps_sec = sift_part_section(part, SEC_LOOKUP_DEPS);
 
 	if (deps_sec == NULL)
 		return;
 	{
-		uint64		dlen = 0;
-		char	   *ddata = sift_part_read_section(rel, part, SEC_LOOKUP_DEPS, &dlen);
-		uint64		spec64 = sift_kj_make_spec(dlp->hdr.lk_attr_attnum, dlp->hdr.lk_key_attnum[0], dlp->hdr.lk_key_attnum[1]);
-		const char *derr = sift_deps_sec_validate_spec(ddata, dlen, part->hdr.ngranules, spec64);
+		const uint64 dlen = sift_part_section_length(rel, part, deps_sec);
+		const char *ddata = (const char *) sift_part_view_section(rel, part, deps_sec);
+		const uint64 spec64 = sift_kj_make_spec(dlp->hdr.lk_attr_attnum, dlp->hdr.lk_key_attnum[0], dlp->hdr.lk_key_attnum[1]);
+		const char *derr = full_validate ?
+			sift_deps_sec_validate_spec(ddata, dlen, part->hdr.ngranules, spec64) :
+			sift_deps_sec_validate_header(ddata, dlen, part->hdr.ngranules, spec64);
 
 		if (derr != NULL)
 			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The lookup dependencies section is damaged: %s.", derr);
@@ -189,7 +192,7 @@ derived_list_open_impl(Relation rel, const SiftPart *part)
 		if (!read_dependencies(dlp, data, off, part->hdr.ngranules))
 			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The derived list has invalid granule dependencies.");
 	}
-	load_deps_v2(rel, part, dlp);
+	load_deps_v2(rel, part, dlp, true);
 	dlp->deps_loaded = true;
 	dlp->preagg = sift_preagg_part_open_embedded(rel, part, SEC_DERIVED_LIST, dlp->hdr.preagg_off, dlp->hdr.preagg_len, dlp->hdr.n_out);
 	MemoryContextSwitchTo(old);
@@ -266,7 +269,7 @@ sift_derived_list_load_deps(SiftDerivedListPart *dlp)
 	dlp->deps_loaded = true;
 	old = MemoryContextSwitchTo(dlp->cx);
 	if (sift_part_section(dlp->part, SEC_LOOKUP_DEPS) != NULL)
-		load_deps_v2(dlp->source, dlp->part, dlp);
+		load_deps_v2(dlp->source, dlp->part, dlp, false);
 	else
 	{
 		const SiftSecDirEntry *sec = sift_part_section(dlp->part, SEC_DERIVED_LIST);
@@ -411,19 +414,39 @@ sift_derived_list_dirty_view(SiftDerivedListCache *cache, const SiftDerivedListH
 		!RelFileLocatorEquals(h->lookup_rel_loc, r->heap[1]->rd_locator) ||
 		!RelFileLocatorEquals(h->lookup_jrnl_loc, r->journal[1]->rd_locator))
 		return NULL;
-	if (cache->dirty_views == NULL)
-	{
-		HASHCTL		ctl = {.keysize = sizeof(SiftLookupDirtyKey),.entrysize = sizeof(SiftLookupDirtyView),.hcxt = cache->cx};
-
-		cache->dirty_views = hash_create("sift lookup dirty views", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
-	}
+	if (cache->dirty_cx == NULL)
+		cache->dirty_cx = sift_mem_allocset_create(cache->cx, "sift lookup dirty views");
 	memset(&dkey, 0, sizeof(dkey));
 	dkey.entity_stamp = h->entity_stamp;
 	dkey.lookup_stamp = h->lookup_stamp;
+	if (cache->dirty_views != NULL)
+	{
+		entry = hash_search(cache->dirty_views, &dkey, HASH_FIND, &found);
+		if (found)
+			return entry;
+	}
+	{
+		const Size	budget = Min(Max((Size) (sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) / 8),
+									 (Size) (128 * 1024)), (Size) (8 * 1024 * 1024));
+
+		if (cache->dirty_views != NULL && (cache->dirty_view_count >= 16 || cache->dirty_view_bytes >= budget))
+		{
+			MemoryContextReset(cache->dirty_cx);
+			cache->dirty_views = NULL;
+			cache->dirty_view_count = 0;
+			cache->dirty_view_bytes = 0;
+		}
+	}
+	if (cache->dirty_views == NULL)
+	{
+		HASHCTL		ctl = {.keysize = sizeof(SiftLookupDirtyKey),.entrysize = sizeof(SiftLookupDirtyView),.hcxt = cache->dirty_cx};
+
+		cache->dirty_views = hash_create("sift lookup dirty views", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+	}
 	entry = hash_search(cache->dirty_views, &dkey, HASH_ENTER, &found);
 	if (found)
 		return entry;
-	old = MemoryContextSwitchTo(cache->cx);
+	old = MemoryContextSwitchTo(cache->dirty_cx);
 	memset((char *) entry + sizeof(dkey), 0, sizeof(*entry) - sizeof(dkey));
 	spec_sig = sift_lookup_spec_sig(h->lk_attr_attnum, h->lk_key_attnum[0], h->lk_key_attnum[1]);
 	const uint64 spec64 = sift_kj_make_spec(h->lk_attr_attnum, h->lk_key_attnum[0], h->lk_key_attnum[1]);
@@ -450,6 +473,9 @@ sift_derived_list_dirty_view(SiftDerivedListCache *cache, const SiftDerivedListH
 				entry->map_bloom_union |= sift_lookup_bloom_mask((uint64) entry->map_hashes.keys[i]);
 		sift_conn_keys_free(&lk.keys);
 	}
+	cache->dirty_view_count++;
+	cache->dirty_view_bytes += sizeof(*entry) +
+		(Size) (entry->entity_ids.n + entry->map_hashes.n) * sizeof(int64);
 	MemoryContextSwitchTo(old);
 	return entry;
 }
@@ -695,27 +721,22 @@ sift_derived_list_part_current(const SiftListLookupSource *source, int ncols, Si
 	return sift_derived_list_refs_current(src, first_slot, nslots, cache, true);
 }
 
-typedef struct RdepBmCtx
-{
-	uint8	   *bm;
-	uint32		ng;
-	uint32		nset;
-} RdepBmCtx;
-
 static void
-rdep_mark_slice(void *arg, uint32 slice_id)
+rdep_mark_dirty_keys(const SiftDerivedListPart *dlp, uint64 spec64, uint8 domain,
+					 const int64 *keys, uint32 n, SiftRdepBmCtx *ctx)
 {
-	RdepBmCtx  *c = (RdepBmCtx *) arg;
+	SIFT_LINEAR_WALK(key_w, n);
 
-	if (slice_id < c->ng)
+	for (uint32 i = 0; i < n; i++)
 	{
-		uint8		mask = (uint8) (1U << (slice_id & 7));
-
-		if ((c->bm[slice_id >> 3] & mask) == 0)
-		{
-			c->bm[slice_id >> 3] |= mask;
-			c->nset++;
-		}
+		SIFT_WALK_STEP(key_w);
+		if (domain == SIFT_RDEP_DOMAIN_LOOKUP_ENTITY)
+			(void) sift_rdep_lookup_i64(dlp->rdep_data, dlp->rdep_len, domain, spec64,
+										keys[i], sift_rdep_mark_bm, ctx);
+		else
+			(void) sift_rdep_lookup_hash(dlp->rdep_data, dlp->rdep_len, domain, spec64,
+										 (uint64) keys[i], NULL, 0,
+										 sift_rdep_mark_bm, ctx);
 	}
 }
 
@@ -725,7 +746,7 @@ sift_lookup_rdep_dirty_granules(const SiftDerivedListPart *dlp, uint32 ng,
 								uint8 **dirty_bm_out, uint32 *nchanged_out)
 {
 	uint64		spec64;
-	RdepBmCtx	ctx;
+	SiftRdepBmCtx ctx;
 
 	*dirty_bm_out = NULL;
 	*nchanged_out = 0;
@@ -737,21 +758,16 @@ sift_lookup_rdep_dirty_granules(const SiftDerivedListPart *dlp, uint32 ng,
 		return false;
 	spec64 = sift_kj_make_spec(dlp->hdr.lk_attr_attnum, dlp->hdr.lk_key_attnum[0], dlp->hdr.lk_key_attnum[1]);
 	SIFT_PREAGG_STAT_ADD(rdep_payload_evals, 1);
-	ctx = (RdepBmCtx) {.bm = palloc0((ng + 7) / 8), .ng = ng, .nset = 0};
+	ctx = (SiftRdepBmCtx) {.bm = palloc0((ng + 7) / 8), .limit = ng, .nset = 0};
 	(void) sift_rdep_lookup_i64(dlp->rdep_data, dlp->rdep_len,
 								SIFT_RDEP_DOMAIN_CANDIDATE_ONLY, 0, 0,
-								rdep_mark_slice, &ctx);
+								sift_rdep_mark_bm, &ctx);
 	if (!dirty->entity_unchanged)
-		for (uint32 i = 0; i < dirty->entity_ids.n; i++)
-			(void) sift_rdep_lookup_i64(dlp->rdep_data, dlp->rdep_len,
-										SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, spec64,
-										dirty->entity_ids.keys[i], rdep_mark_slice, &ctx);
+		rdep_mark_dirty_keys(dlp, spec64, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY,
+							 dirty->entity_ids.keys, dirty->entity_ids.n, &ctx);
 	if (!dirty->lookup_unchanged)
-		for (uint32 i = 0; i < dirty->map_hashes.n; i++)
-			(void) sift_rdep_lookup_hash(dlp->rdep_data, dlp->rdep_len,
-										 SIFT_RDEP_DOMAIN_LOOKUP_MAP, spec64,
-										 (uint64) dirty->map_hashes.keys[i], NULL, 0,
-										 rdep_mark_slice, &ctx);
+		rdep_mark_dirty_keys(dlp, spec64, SIFT_RDEP_DOMAIN_LOOKUP_MAP,
+							 dirty->map_hashes.keys, dirty->map_hashes.n, &ctx);
 	SIFT_PREAGG_STAT_ADD(logical_slices_changed, ctx.nset);
 	*dirty_bm_out = ctx.bm;
 	*nchanged_out = ctx.nset;

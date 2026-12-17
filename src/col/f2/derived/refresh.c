@@ -231,7 +231,7 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 			if (!yielded && sift_maint_step_cap_yield()) { if (!did_work) { busy = true; break; } yielded = true; }
 			const bool cursor_defer = !s->reuse && (pp->before_cursor || pp->after_target);
 			const bool deferred = !s->reuse && !pp->unsettled_carry && !cursor_defer &&
-				(yielded || (did_work && (pp->budget_deferred || sift_derived_budget_hit(build))));
+				(yielded || pp->budget_deferred || (did_work && sift_derived_budget_hit(build)));
 
 			if (pp->unsettled_carry)
 			{
@@ -306,15 +306,15 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		if (pending) sift_spool_close(pending);
 	}
 	Assert(!build->yielded);
+	if (!did_work && dplan.plan_budget_deferred && dplan.last_planned_gen != 0) next_cursor = (SiftDerivedResumeCursor) {.src_gen = dplan.last_planned_gen};
 	if (next_cursor.src_gen != 0 && dplan.target_gen != 0) next_cursor = sift_derived_cursor_with_target(next_cursor.src_gen, next_cursor.granule, dplan.target_gen);
 	build->ledger.resume = !more ? (SiftDerivedResumeCursor) {0} :
-		!did_work ? cursor :
+		(!did_work && !dplan.plan_budget_deferred) ? cursor :
 		(next_cursor.granule > 0 || remaining_after) ? next_cursor : (SiftDerivedResumeCursor) {0};
 	if (more) { uint64 rem = dplan.candidate_granules > build->granules_read ? dplan.candidate_granules - build->granules_read : 1; build->ledger.diag_flags |= SIFT_DERIVED_DIAG_HAS_DIRTY; build->ledger.diag_dirty_granules = (uint32) Min(rem, PG_UINT32_MAX); }
 	else { build->ledger.diag_flags &= (uint16) ~SIFT_DERIVED_DIAG_HAS_DIRTY; build->ledger.diag_dirty_granules = 0; }
 	if (info == NULL && !busy) sift_derived_report_telemetry(&dplan, build, defer_reasons);
-	sift_derived_dirty_plan_free(&dplan);
-	if (parts != NULL) pfree(parts);
+	sift_derived_dirty_plan_free(&dplan); if (parts != NULL) pfree(parts);
 	if (build->ledger.output != NULL) sift_spool_rewind(build->ledger.output->records);
 	if (busy) { sift_derived_list_view_end(build->lookup_view); build->lookup_view = NULL; return SIFT_MSTEP_BUSY; }
 	if (info == NULL) sift_maint_set_phase(SIFT_PHASE_FINISH);

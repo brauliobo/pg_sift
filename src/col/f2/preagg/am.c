@@ -324,21 +324,21 @@ static bool
 validate_part_records(Relation index, const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec,
 					  const SiftDerivedSourcePart *source, const SiftDerivedLedger *ledger,
 					  SiftDerivedListBuildView *lookup_view, SiftJournalVerdict *verdict,
-					  bool note_stats, uint64 *dirty_bits, SiftLookupPartImpact *impact)
+					  SiftLookupPlanCtx *lctx, bool note_stats, uint64 *dirty_bits, SiftLookupPartImpact *impact)
 {
 	sift_phase_visit(sift_resource_id(col_lookup_deps, validate_part_records_visits, count));
 	return sift_lookup_plan_part(index, base, spec, source, ledger, lookup_view,
-								 verdict, false, note_stats, dirty_bits, impact);
+								 verdict, lctx, false, note_stats, dirty_bits, impact);
 }
 
 bool
 sift_preagg_validate_lookup(Relation index, const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec,
 							const SiftDerivedSourcePart *source, const SiftDerivedLedger *ledger,
 							SiftDerivedListBuildView *lookup_view, SiftJournalVerdict *verdict,
-							bool note_stats, uint64 *dirty_bits, SiftLookupPartImpact *impact)
+							SiftLookupPlanCtx *lctx, bool note_stats, uint64 *dirty_bits, SiftLookupPartImpact *impact)
 {
 	sift_phase_visit(sift_resource_id(col_derived_lineage, preagg_validate_lookup_visits, count));
-	return validate_part_records(index, base, spec, source, ledger, lookup_view, verdict, note_stats, dirty_bits, impact);
+	return validate_part_records(index, base, spec, source, ledger, lookup_view, verdict, lctx, note_stats, dirty_bits, impact);
 }
 
 void
