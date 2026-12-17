@@ -34,6 +34,7 @@
 
 #include "agg/plan_id.h"
 #include "agg/plan/ast.h"
+#include "agg/plan/cte_hoist.h"
 #include "agg/plan/part.h"
 #include "agg/plan/rewrite.h"
 #include "agg/agg.h"
@@ -916,7 +917,9 @@ sift_agg_scope_upper_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptI
 				b;
 	const char *why = NULL;
 
-	if (!sift_agg_scope || !shape_ok(root) || out->reltarget == NULL || input_rel->cheapest_total_path == NULL)
+	/* A scope summary/scan embeds a native fallback child, which would reopen a deferred CTE fence. */
+	if (!sift_agg_scope || !shape_ok(root) || out->reltarget == NULL || input_rel->cheapest_total_path == NULL ||
+		sift_cte_join_needs_deferred_fence(root))
 		return;
 	folded = sift_agg_scope_folded_semi(root, rels);
 	if (folded == 0 && scope->exec != NULL)
