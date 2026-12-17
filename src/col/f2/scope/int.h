@@ -418,7 +418,8 @@ typedef struct SiftV3RunIndex
 extern bool sift_f2s_v3_plan_diff(const SiftScopeMeta *old, const SiftManifestRead *mr, bool allow_skip,
 								  SiftV3DiffPlan *plan, struct SiftF2PartDiff *d);
 extern void sift_f2s_v3_plan_diff_free(SiftV3DiffPlan *plan);
-extern void sift_f2s_v3_runs_build(const SiftScopeMeta *old, const SiftManifestRead *mr, bool allow_lazy,
+extern void sift_f2s_v3_runs_build(const SiftScopeMeta *old, const SiftManifestRead *mr,
+								   const uint64 *force_pids, uint32 nforce_pids, bool allow_lazy,
 								   SiftV3RunIndex *idx, bool **mr_dirty_out, uint64 *lazy_rows_out,
 								   uint32 *loaded_parts_out, uint32 *lazy_parts_out);
 extern void sift_f2s_v3_runs_free(SiftV3RunIndex *idx);

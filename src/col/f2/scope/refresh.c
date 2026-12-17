@@ -210,11 +210,19 @@ add_v3_existing_slots(SiftF2ScopeParts *p, const SiftV3RunIndex *v3_idx, const S
 	return visits;
 }
 
+typedef struct AddedSpanIndex
+{
+	const SiftScopeNewPart *added;
+	uint64	   *base;
+	uint32	   *next;
+	SiftGenMap	head;
+} AddedSpanIndex;
+
 static void
 refresh_manifest_partition(Relation rel, SiftF2ScopeParts *p, const SiftScopeMeta *old,
 						   const SiftManifestRead *mr, int k, const SiftGenMap *named,
-						   const SiftV3RunIndex *v3_idx, const SiftGenMap *allowed_added,
-						   uint64 *next, uint32 *desc_visits, uint32 *run_visits)
+						   const SiftV3RunIndex *v3_idx, const AddedSpanIndex *added_idx,
+						   uint32 *desc_visits, uint32 *run_visits)
 {
 	int			np;
 	SiftPartDesc *parts = sift_manifest_read_parts(rel, &mr->entries[k], &np);
@@ -223,7 +231,6 @@ refresh_manifest_partition(Relation rel, SiftF2ScopeParts *p, const SiftScopeMet
 	*desc_visits += (uint32) np;
 	for (int j = 0; j < np; j++)
 	{
-		uint64		base = *next;
 		uint32		ngranules,
 					at;
 		uint64		nrows;
@@ -236,23 +243,24 @@ refresh_manifest_partition(Relation rel, SiftF2ScopeParts *p, const SiftScopeMet
 		if (sift_f2s_gen_map_find(named, parts[j].part_gen, &at))
 		{
 			if (v3_idx != NULL)
-			{
 				*run_visits += add_v3_existing_slots(p, v3_idx, &parts[j], mr->entries[k].part_id, at);
-				continue;
+			else
+			{
+				const uint64 base = sift_scope_part_at(old, at, &(SiftScopePartMapEntry) {0})->base_granule_idx;
+
+				(void) sift_f2s_parts_add(p, &parts[j], mr->entries[k].part_id, (uint32) base, ngranules);
 			}
-			base = sift_scope_part_at(old, at, &(SiftScopePartMapEntry) {0})->base_granule_idx;
 		}
-		else
+		if (added_idx != NULL && sift_f2s_gen_map_find(&added_idx->head, parts[j].part_gen, &at))
 		{
-			if (allowed_added != NULL && !sift_f2s_gen_map_find(allowed_added, parts[j].part_gen, &at))
-				continue;
-			if (*next > (uint64) UINT32_MAX - ngranules)
-				ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-								errmsg("scope summary granule index exceeds %u limit", UINT32_MAX),
-								errhint("Rebuild the scope summary to compact granule indices.")));
-			*next += ngranules;
+			for (uint32 i = at; i != UINT32_MAX; i = added_idx->next[i])
+			{
+				SiftF2ScopeSlot *sl = sift_f2s_parts_add(p, &parts[j], mr->entries[k].part_id,
+														 (uint32) added_idx->base[i], added_idx->added[i].ngranules);
+
+				sl->phys_first = added_idx->added[i].phys_first;
+			}
 		}
-		(void) sift_f2s_parts_add(p, &parts[j], mr->entries[k].part_id, (uint32) base, ngranules);
 	}
 	pfree(parts);
 }
@@ -262,12 +270,12 @@ static SiftF2ScopeParts *
 refresh_parts(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *cfg, Snapshot snap,
 			  SiftScopePairMap *pm, const SiftManifestRead *mr, const SiftScopeMeta *old, const SiftF2PartDiff *diff)
 {
-	const int	slot_cap = sift_f2s_parts_in_manifest(mr) + (int) old->hdr.nparts;
+	const int	slot_cap = sift_f2s_parts_in_manifest(mr) + (int) old->hdr.nparts + (diff != NULL ? (int) diff->nadded : 0);
 	SiftF2ScopeParts *p = sift_f2s_parts_new(rel, store, heap, cfg, snap, pm, slot_cap);
 	uint64		next = old->hdr.total_granules;
-	SiftGenMap	named = {0},
-				allowed;
-	const SiftGenMap *allowed_ptr = NULL;
+	SiftGenMap	named = {0};
+	AddedSpanIndex added_idx = {0};
+	const AddedSpanIndex *added_ptr = NULL;
 	const bool	is_v3 = sift_scope_is_native_v3(old);
 	SiftV3RunIndex v3_idx = {0};
 	bool	   *mr_dirty = NULL;
@@ -275,16 +283,47 @@ refresh_parts(Relation heap, Relation rel, SiftF2Store *store, const SiftF2Scope
 	uint32		loaded_parts = (uint32) mr->n, lazy_parts = 0, desc_visits = 0, run_visits = 0;
 
 	if (is_v3)
-		sift_f2s_v3_runs_build(old, mr, diff == NULL || (!diff->partial && !diff->no_v3_skip),
+	{
+		uint64	   *force_pids = NULL;
+		uint32		nforce_pids = 0;
+
+		if (diff != NULL && diff->nadded > 0)
+		{
+			force_pids = palloc(sizeof(uint64) * diff->nadded);
+			for (uint32 i = 0; i < diff->nadded; i++)
+				force_pids[nforce_pids++] = diff->added[i].part_id;
+			nforce_pids = sift_u64_sort_dedup(force_pids, nforce_pids);
+		}
+		sift_f2s_v3_runs_build(old, mr, force_pids, nforce_pids, diff == NULL || (!diff->partial && !diff->no_v3_skip),
 							   &v3_idx, &mr_dirty, &lazy_rows, &loaded_parts, &lazy_parts);
+		if (force_pids != NULL)
+			pfree(force_pids);
+	}
 	else
 		sift_f2s_meta_map(old, &named);
-	if (diff != NULL && diff->partial)
+	if (diff != NULL && diff->nadded > 0)
 	{
-		sift_f2s_gen_map_init(&allowed, Max(diff->nadded, 1U));
+		added_idx.added = diff->added;
+		added_idx.base = palloc_array(uint64, diff->nadded);
+		added_idx.next = palloc_array(uint32, diff->nadded);
+		sift_f2s_gen_map_init(&added_idx.head, Max(diff->nadded, 1U));
 		for (uint32 i = 0; i < diff->nadded; i++)
-			sift_f2s_gen_map_put(&allowed, diff->added[i].part_gen, i);
-		allowed_ptr = &allowed;
+		{
+			if (next > (uint64) UINT32_MAX - diff->added[i].ngranules)
+				ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+								errmsg("scope summary granule index exceeds %u limit", UINT32_MAX),
+								errhint("Rebuild the scope summary to compact granule indices.")));
+			added_idx.base[i] = next;
+			next += diff->added[i].ngranules;
+		}
+		for (uint32 i = diff->nadded; i-- > 0;)
+		{
+			uint32		prev;
+
+			added_idx.next[i] = sift_f2s_gen_map_find(&added_idx.head, diff->added[i].part_gen, &prev) ? prev : UINT32_MAX;
+			sift_f2s_gen_map_put(&added_idx.head, diff->added[i].part_gen, i);
+		}
+		added_ptr = &added_idx;
 	}
 	sift_phase_visit(sift_resource_id(scope_native_v3, refresh_parts_visits, count));
 	for (int k = 0; k < mr->n; k++)
@@ -292,7 +331,7 @@ refresh_parts(Relation heap, Relation rel, SiftF2Store *store, const SiftF2Scope
 		if (mr_dirty != NULL && !mr_dirty[k])
 			continue;
 		refresh_manifest_partition(rel, p, old, mr, k, is_v3 ? &v3_idx.head : &named,
-								   is_v3 ? &v3_idx : NULL, allowed_ptr, &next, &desc_visits, &run_visits);
+								   is_v3 ? &v3_idx : NULL, added_ptr, &desc_visits, &run_visits);
 	}
 	qsort(p->s, p->n, sizeof(SiftF2ScopeSlot), slot_by_base);
 	if (lazy_parts > 0)
@@ -306,6 +345,13 @@ refresh_parts(Relation heap, Relation rel, SiftF2Store *store, const SiftF2Scope
 #else
 	(void) loaded_parts; (void) desc_visits; (void) run_visits;
 #endif
+	if (added_ptr != NULL)
+	{
+		pfree(added_idx.base);
+		pfree(added_idx.next);
+		pfree(added_idx.head.gen);
+		pfree(added_idx.head.val);
+	}
 	if (mr_dirty != NULL) pfree(mr_dirty);
 	if (is_v3) sift_f2s_v3_runs_free(&v3_idx);
 	return p;
@@ -404,7 +450,7 @@ note_fallback_reason(const char **out, const char *reason)
 static bool
 refresh_write_budgeted(const SiftScopeStorage *storage, Relation heap, SiftF2Store *store, const SiftF2ScopeCfg *of_old, const SiftManifestRead *mr, Snapshot snap,
 					   SiftScopeMeta *old, const SiftF2PartDiff *diff, SiftConnKeys *changed, SiftScopePairMap *pairs, SiftManifestScopeRef *ref, SiftPartDesc *summary,
-					   SiftScopeRefreshBudget *rb_in, const char **fallback_reason_out)
+					   SiftScopeRefreshBudget *rb_in, bool remapped_compaction, const char **fallback_reason_out)
 {
 	Relation	rel = storage->base;
 	Relation	owner = sift_scope_am_owner(storage);
@@ -495,6 +541,7 @@ refresh_write_budgeted(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 		SiftScopeRefreshBudget local_rb;
 		SiftScopeRefreshBudget *rbudget = rb_in != NULL ? rb_in : &local_rb;
 		bool		defer_rebuild = false;
+		const char *defer_reason = NULL;
 		bool	   *chunk_dirty;
 		const uint32 nkeys = pm->nkeys;
 
@@ -505,21 +552,21 @@ refresh_write_budgeted(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 		sift_f2s_refresh_budget_attach(rbudget, &rebuilt);
 		spec.output = &output;
 		spec.scratch = &scratch;
+		spec.remapped_compaction = remapped_compaction;
 		if (!diff->partial && (storage->base != storage->summaries || sift_f2s_par_defer_ok(storage, heap, old->map_meas.n)))
+		{
 			spec.defer_rebuild = &defer_rebuild;
+			spec.defer_rebuild_reason = &defer_reason;
+		}
 		chunk_dirty = refresh_object(old, &spec, pm, diff, changed, &src, NULL);
 		sift_f2s_obj_close(&rebuilt);
 		sift_spm_free(pm);
 		if (p->gcx != NULL) MemoryContextDelete(p->gcx);
 		if (defer_rebuild)
 		{
-			const char *dreason = "defer_rebuild";
+			const char *dreason = defer_reason != NULL ? defer_reason : "defer_rebuild";
 #ifdef SIFT_TESTING
-			if (sift_f2_scope_last_build.internal_rebuild_reason != NULL)
-			{
-				dreason = sift_f2_scope_last_build.internal_rebuild_reason;
-				sift_f2_scope_last_build.internal_rebuild_reason = NULL;
-			}
+			sift_f2_scope_last_build.internal_rebuild_reason = NULL;
 #endif
 			note_fallback_reason(fallback_reason_out, dreason);
 			sift_f2s_obj_close(&out);
@@ -543,7 +590,7 @@ bool
 sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation heap, SiftF2Store *store, const SiftF2ScopeCfg *of_old, const SiftManifestRead *mr, Snapshot snap,
 					   SiftScopeMeta *old, const SiftF2PartDiff *diff, SiftConnKeys *changed, SiftScopePairMap *pairs, SiftManifestScopeRef *ref, SiftPartDesc *summary)
 {
-	return refresh_write_budgeted(storage, heap, store, of_old, mr, snap, old, diff, changed, pairs, ref, summary, NULL, NULL);
+	return refresh_write_budgeted(storage, heap, store, of_old, mr, snap, old, diff, changed, pairs, ref, summary, NULL, false, NULL);
 }
 
 bool
@@ -711,7 +758,7 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 
 	if (cap > 0 && sift_f2s_refresh_cap_diff(&diff, cap) && partial_out != NULL)
 		*partial_out = true;
-	if (!refresh_write_budgeted(storage, heap, store, &cfg, mr, snap, old, &diff, &changed, pairs, ref, summary, &rbudget, fallback_reason_out))
+	if (!refresh_write_budgeted(storage, heap, store, &cfg, mr, snap, old, &diff, &changed, pairs, ref, summary, &rbudget, composed, fallback_reason_out))
 	{
 		handoff_cleanup(composed, &hplan, &handed_off);
 		note_fallback_reason(fallback_reason_out, "write_fallback");
@@ -719,13 +766,15 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 	}
 	if (ref->flags & SIFT_SCOPEREF_ACTIVE)
 		sift_progress_build_inputs((uint64) diff.nkept + diff.nadded, (uint64) (total_added - diff.nadded));
-	handoff_cleanup(composed, &hplan, &handed_off);
 #ifdef SIFT_TESTING
-	uint64 folded_rows = 0;
+	{
+		uint64		folded_rows = 0;
 
-	if (sift_f2s_lineage_has_folded(rel, diff.retired, diff.nretired, false, &folded_rows))
-		SIFT_SCOPE_NOTE_FOLDED_ROWS(folded_rows);
+		if (sift_f2s_lineage_has_folded(rel, diff.retired, diff.nretired, false, &folded_rows))
+			SIFT_SCOPE_NOTE_FOLDED_ROWS(folded_rows);
+	}
 #endif
+	handoff_cleanup(composed, &hplan, &handed_off);
 	return true;
 }
 

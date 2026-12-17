@@ -889,7 +889,10 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 	em.pairs = b->mask == NULL && !b->spec.partial ? b->pm : NULL;
 	em.dict_src = &b->dict;
 	if (b->has_part_ids && (b->spec.source == NULL || b->spec.source->write_owners == NULL))
+	{
 		em.part_owners = b->part_ids;
+		em.part_phys_first = b->part_phys_first;
+	}
 	if (out_pcw.inited)
 		sift_pcw_finish(&out_pcw, b->spec.shape, has_time, (b->spec.flags & SIFT_SMETA_DUAL_EXCL) != 0, true, &em.part_contrib);
 	SiftScopePool mp_pool = {0};

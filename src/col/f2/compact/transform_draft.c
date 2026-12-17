@@ -95,13 +95,18 @@ append_draft_dict(SiftPartBuf *dict_buf, SiftPartBuf *code_buf, uint32 src_idx, 
 
 static void
 coalesce_granule_runs(const struct SiftHybridOutGran *grans, uint32 ng, const SiftTransformPart *srcs,
-					  SiftTransformDraft *d)
+					  bool pass_only, SiftTransformDraft *d)
 {
 	sift_phase_visit(sift_resource_id(col_compact_transform_log, coalesce_granule_runs_visits, count));
 	SiftPartBuf rbuf = {0};
 
 	for (uint32 g = 0; g < ng;)
 	{
+		if (pass_only && !grans[g].is_pass)
+		{
+			g++;
+			continue;
+		}
 		const uint32 si = grans[g].src_part;
 		const uint32 sg = grans[g].src_g;
 		uint32		rflags = SIFT_XFORM_RUN_EXACT;
@@ -114,7 +119,8 @@ coalesce_granule_runs(const struct SiftHybridOutGran *grans, uint32 ng, const Si
 			if (srcs[si].flags & SIFT_XFORM_PART_FOLDED)
 				rflags |= SIFT_XFORM_RUN_DELTA_FOLDED;
 		}
-		while (g + cnt < ng && grans[g + cnt].src_part == si && grans[g + cnt].src_g == sg + cnt)
+		while (g + cnt < ng && (!pass_only || grans[g + cnt].is_pass) &&
+			   grans[g + cnt].src_part == si && grans[g + cnt].src_g == sg + cnt)
 		{
 			uint32		nf = SIFT_XFORM_RUN_EXACT;
 
@@ -264,11 +270,13 @@ sift_transform_draft_capture_hybrid(SiftTransformDraft *d, const SiftHybridCtx *
 		}
 	if (all_grans_mapped)
 	{
-		coalesce_granule_runs(grans, ng, d->srcs, d);
+		coalesce_granule_runs(grans, ng, d->srcs, false, d);
 		d->flags |= SIFT_XFORM_F_EXACT_RUNS;
 	}
 	else if (concat && (d->flags & SIFT_XFORM_F_WHOLE_UNION))
 		finalize_draft_concat_runs(d, (uint32) n);
+	else if (ng > 0)
+		coalesce_granule_runs(grans, ng, d->srcs, true, d);
 }
 
 static bool

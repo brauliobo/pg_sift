@@ -80,8 +80,10 @@ sift_scope_build_add_part_owned(SiftScopeBuild *b, uint64 part_gen, uint32 ngran
 		b->cap_parts = b->cap_parts == 0 ? 16 : b->cap_parts * 2;
 		b->parts = b->parts == NULL ? MemoryContextAlloc(b->mcxt, sizeof(*b->parts) * b->cap_parts) : repalloc(b->parts, sizeof(*b->parts) * b->cap_parts);
 		b->part_ids = b->part_ids == NULL ? MemoryContextAllocZero(b->mcxt, sizeof(*b->part_ids) * b->cap_parts) : repalloc(b->part_ids, sizeof(*b->part_ids) * b->cap_parts);
+		b->part_phys_first = b->part_phys_first == NULL ? MemoryContextAllocZero(b->mcxt, sizeof(*b->part_phys_first) * b->cap_parts) : repalloc(b->part_phys_first, sizeof(*b->part_phys_first) * b->cap_parts);
 	}
 	b->parts[b->nparts] = (SiftScopePartMapEntry) {part_gen, base, ngranules};
+	b->part_phys_first[b->nparts] = 0;
 	b->part_ids[b->nparts++] = part_id;
 	sift_sbld_note_part_id(b, part_id);
 	b->total_granules += ngranules;
@@ -93,6 +95,13 @@ uint32
 sift_scope_build_add_part(SiftScopeBuild *b, uint64 part_gen, uint32 ngranules)
 {
 	return sift_scope_build_add_part_owned(b, part_gen, ngranules, 0);
+}
+
+void
+sift_scope_build_set_last_phys_first(SiftScopeBuild *b, uint32 phys_first)
+{
+	if (b->nparts > 0 && b->part_phys_first != NULL)
+		b->part_phys_first[b->nparts - 1] = phys_first;
 }
 
 void

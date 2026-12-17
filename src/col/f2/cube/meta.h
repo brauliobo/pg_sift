@@ -670,6 +670,8 @@ typedef struct SiftScopeBuildSpec
 	bool		(*rebuild_cost) (void *arg, const int64 *keys, uint32 nkeys, uint64 reread, uint64 live);
 	void	   *rebuild_arg;
 	bool	   *defer_rebuild;		/* optional out: signal caller to run parallel full rebuild instead of serial compact_full_rebuild */
+	const char **defer_rebuild_reason;	/* optional out: reason when *defer_rebuild is set (available in release builds) */
+	bool		remapped_compaction;	/* true when lineage handoff remapped unchanged granules of a compacted part */
 	const struct SiftScopePartSource *source;
 } SiftScopeBuildSpec;
 
@@ -681,6 +683,7 @@ extern Size sift_scope_build_key_bytes(SiftScopeShape shape, bool timed);
 /* Registers the next entity part and returns the global index of its granule 0 */
 extern uint32 sift_scope_build_add_part(SiftScopeBuild *b, uint64 part_gen, uint32 ngranules);
 extern uint32 sift_scope_build_add_part_owned(SiftScopeBuild *b, uint64 part_gen, uint32 ngranules, uint64 part_id);
+extern void sift_scope_build_set_last_phys_first(SiftScopeBuild *b, uint32 phys_first);
 /* The canonical codes of the n strings of a part's dictionary, in the order of its local codes (the map of SiftScopeGranCube) */
 extern const uint32 *sift_scope_dict_map(SiftScopeBuild *b, uint32 n, const char *const *strs);
 /* Continues the canonical dictionary of an object: its codes stay valid */
@@ -966,7 +969,7 @@ extern bool sift_scope_cube_live(const SiftScopeMeta *m, const SiftScopeL2Root *
 extern uint32 sift_scope_months_live(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeEntity *e, int32 **months);
 
 typedef enum SiftScopePatch { SIFT_PATCH_OK, SIFT_PATCH_RESCAN } SiftScopePatch;
-typedef struct SiftScopeNewPart { uint64 part_gen; uint32 ngranules; uint64 part_id; } SiftScopeNewPart;
+typedef struct SiftScopeNewPart { uint64 part_gen; uint32 ngranules; uint64 part_id; uint32 phys_first; } SiftScopeNewPart;
 typedef struct SiftScopePartSwap { const uint64 *old_gens; uint32 nold; const SiftScopeNewPart *added; uint32 nadded; } SiftScopePartSwap;
 
 /* The cube of a key after pair edits: removed members taken out, added members put in (at most SIFT_SCOPE_PATCH_MEMBERS together) */

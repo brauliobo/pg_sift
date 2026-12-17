@@ -124,6 +124,7 @@ typedef struct SiftF2PartDiff
 	SiftScopeNewPart *added;
 	uint64	   *added_bytes;
 	uint32		nadded;
+	uint32		min_added;
 	uint32		nkept;
 	uint64		added_rows;
 	uint64		bridged_rows;

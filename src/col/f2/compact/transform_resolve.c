@@ -724,7 +724,6 @@ sift_transform_to_scope_log(Relation rel, SiftLineageLog *log)
 		dst->hdr.part_id = ev.hdr.part_id;
 		dst->hdr.nold = (uint16) Min(ev.hdr.nsrc, UINT16_MAX);
 		dst->hdr.nnew = (uint16) Min(ev.hdr.nout, UINT16_MAX);
-		dst->hdr.nmap = (uint16) Min(ev.hdr.nruns, UINT16_MAX);
 		if (ev.hdr.flags & SIFT_XFORM_F_EXACT_RUNS)
 			dst->hdr.flags |= SIFT_LINEAGE_F_GRANULE_MAP;
 		if (ev.hdr.flags & (SIFT_XFORM_F_DV_EXCISED | SIFT_XFORM_F_ABORTED_REMOVED))
@@ -738,18 +737,41 @@ sift_transform_to_scope_log(Relation rel, SiftLineageLog *log)
 		old_off = append_scope_part_refs(&raw_buf, ev.srcs, dst->hdr.nold);
 		new_off = append_scope_part_refs(&raw_buf, ev.outs, dst->hdr.nnew);
 		map_off = raw_buf.len;
-		for (uint32 j = 0; j < dst->hdr.nmap; j++)
 		{
-			const SiftTransformRun *r = &ev.runs[j];
-			SiftLineageGranMap gm = {
-				.old_gen = r->src_idx < ev.hdr.nsrc ? ev.srcs[r->src_idx].gen : 0,
-				.old_granule = r->src_first,
-				.ngranules = r->count,
-				.new_gen = r->dst_idx < ev.hdr.nout ? ev.outs[r->dst_idx].gen : 0,
-				.new_granule = r->dst_first
-			};
+			const bool	full_pure = (dst->hdr.flags & (SIFT_LINEAGE_F_PURE | SIFT_LINEAGE_F_GRANULE_MAP)) ==
+				(SIFT_LINEAGE_F_PURE | SIFT_LINEAGE_F_GRANULE_MAP);
+			const uint32 nruns = Min(ev.hdr.nruns, UINT16_MAX);
+			uint16		ncopied = 0;
 
-			sift_part_buf_append(&raw_buf, &gm, sizeof(gm));
+			for (uint32 j = 0; j < nruns; j++)
+			{
+				const SiftTransformRun *r = &ev.runs[j];
+				const uint32 pure_mask = SIFT_XFORM_RUN_EXACT | SIFT_XFORM_RUN_DV_EXCISED | SIFT_XFORM_RUN_DELTA_FOLDED;
+
+				if (!full_pure && (r->flags & pure_mask) != SIFT_XFORM_RUN_EXACT)
+					continue;
+				if (r->count == 0 || r->src_idx >= ev.hdr.nsrc || r->dst_idx >= ev.hdr.nout)
+					continue;
+				{
+					SiftLineageGranMap gm = {
+						.old_gen = ev.srcs[r->src_idx].gen,
+						.old_granule = r->src_first,
+						.ngranules = r->count,
+						.new_gen = ev.outs[r->dst_idx].gen,
+						.new_granule = r->dst_first
+					};
+
+					sift_part_buf_append(&raw_buf, &gm, sizeof(gm));
+					ncopied++;
+				}
+			}
+			dst->hdr.nmap = ncopied;
+			if (!full_pure)
+			{
+				dst->hdr.flags &= ~SIFT_LINEAGE_F_GRANULE_MAP;
+				if (ncopied > 0)
+					dst->hdr.flags |= SIFT_LINEAGE_F_PARTIAL_MAP;
+			}
 		}
 		fold_off = raw_buf.len;
 		for (uint32 j = 0; j < ev.hdr.ncorrections && ev.corrs != NULL; j++)

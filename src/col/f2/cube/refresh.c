@@ -562,12 +562,15 @@ needs_part_compaction(const SiftScopePartMapEntry *parts, uint32 nparts, uint64 
 
 static void
 compact_full_rebuild(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, SiftScopePairMap *pm,
-					 const SiftScopePartMapEntry *parts, const uint64 *part_ids, uint32 nparts,
-					 const SiftScopeGranSource *src, StringInfo out, SiftScopeBuildStats *stats, const char *reason)
+					 const SiftScopePartMapEntry *parts, const uint64 *part_ids, const uint32 *part_phys_first,
+					 uint32 nparts, const SiftScopeGranSource *src, StringInfo out, SiftScopeBuildStats *stats,
+					 const char *reason)
 {
 	if (spec->defer_rebuild != NULL)
 	{
 		*spec->defer_rebuild = true;
+		if (spec->defer_rebuild_reason != NULL)
+			*spec->defer_rebuild_reason = reason;
 #ifdef SIFT_TESTING
 		if (stats != NULL)
 			stats->internal_rebuild_reason = reason;
@@ -599,6 +602,8 @@ compact_full_rebuild(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, S
 			continue;
 		runs[rs.nruns++] = (RemapRun) {cur, parts[i].base_granule_idx, parts[i].ngranules};
 		sift_scope_build_add_part_owned(b, parts[i].part_gen, parts[i].ngranules, part_ids != NULL ? part_ids[i] : 0);
+		if (part_phys_first != NULL)
+			sift_scope_build_set_last_phys_first(b, part_phys_first[i]);
 		cur += parts[i].ngranules;
 	}
 	sift_scope_build_pass2(b, &rsrc);
@@ -657,6 +662,8 @@ prepare_part_swap(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, Sift
 			if (swap->added[i].part_id != 0)
 				job->dirty_part_ids[job->ndirty_part_ids++] = swap->added[i].part_id;
 		}
+		if (job->part_phys_first != NULL)
+			job->part_phys_first[job->nparts] = swap->added[i].phys_first;
 		job->parts[job->nparts++] = (SiftScopePartMapEntry) {swap->added[i].part_gen, (uint32) total64, swap->added[i].ngranules};
 		total64 += swap->added[i].ngranules;
 		job->max_part_gen = Max(job->max_part_gen, swap->added[i].part_gen);
@@ -665,7 +672,7 @@ prepare_part_swap(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, Sift
 		job->ndirty_part_ids = sift_u64_sort_dedup(job->dirty_part_ids, job->ndirty_part_ids);
 	if (needs_part_compaction(job->parts, job->nparts, total64))
 	{
-		compact_full_rebuild(old, spec, pm, job->parts, job->part_ids, job->nparts, src, out, stats, "part_compaction");
+		compact_full_rebuild(old, spec, pm, job->parts, job->part_ids, job->part_phys_first, job->nparts, src, out, stats, "part_compaction");
 		free_part_swap_arrays(job);
 		pfree(retired);
 		return false;
@@ -703,10 +710,15 @@ finish_part_swap_job(SiftRefreshJob *job, const SiftScopeMeta *old, const SiftSc
 	for (uint32 i = 0; i < job->nparts; i++)
 		if (job->parts[i].part_gen != 0)
 			live += job->parts[i].ngranules;
-	rebuild = sift_refresh_all_parts_dirty(job) && spec->rebuild_cost != NULL &&
-		spec->rebuild_cost(spec->rebuild_arg, keys, nkeys, npass, live);
+	{
+		const uint64 cost_granules = (job->nchanged == 0 && spec->remapped_compaction) ?
+			(uint64) (job->all_hi - job->all_lo) : (uint64) npass;
+
+		rebuild = sift_refresh_all_parts_dirty(job) && spec->rebuild_cost != NULL &&
+			spec->rebuild_cost(spec->rebuild_arg, keys, nkeys, cost_granules, live);
+	}
 	if (rebuild)
-		compact_full_rebuild(old, spec, pm, job->parts, job->part_ids, job->nparts, src, out, stats, "rebuild_cost");
+		compact_full_rebuild(old, spec, pm, job->parts, job->part_ids, job->part_phys_first, job->nparts, src, out, stats, "rebuild_cost");
 	else
 	{
 		sift_refresh_run(job, src, out, stats);

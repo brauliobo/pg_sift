@@ -24,6 +24,7 @@
 #define SIFT_LINEAGE_F_FOLDED_DEL	(UINT32_C(1) << 2)	/* dead/aborted rows dropped during compaction */
 #define SIFT_LINEAGE_F_FOLDED_DELTA	(UINT32_C(1) << 3)	/* column-delta updates folded during compaction */
 #define SIFT_LINEAGE_F_OVERFLOW		(UINT32_C(1) << 4)	/* folded row list exceeded SIFT_LINEAGE_MAX_FOLDED */
+#define SIFT_LINEAGE_F_PARTIAL_MAP	(UINT32_C(1) << 5)	/* gran_map[] holds exact pure pass-through runs (subset) */
 
 #define SIFT_LINEAGE_ROW_DEL		(UINT16_C(1) << 0)
 #define SIFT_LINEAGE_ROW_DELTA		(UINT16_C(1) << 1)
@@ -162,8 +163,11 @@ typedef struct SiftScopeHandoffPlan
 	uint64		new_max_gen;
 	uint32		nproduced_added;
 	uint32		nextra_added;
+	uint32		min_extra_added;
 	SiftScopeNewPart *extra_added;
 	uint64	   *extra_added_bytes;
+	uint64	   *rem_retired;
+	uint32		nrem_retired;
 	StringInfoData v3_part_dir;
 	SiftScopePartMapEntry *new_parts;
 	uint64	   *owners;

@@ -219,7 +219,8 @@ read_headers(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, uint32 hdrlen)
 {
 	const SiftGranuleDesc *dir = sift_f2s_slot_gdesc(p, s, g);
 	const SiftSecDirEntry *gs = sift_part_section(s->part, SEC_GRANULES);
-	const uint32 end = s->first + s->count;
+	const uint32 slot_end = s->phys_first + s->ng;
+	const uint32 end = Min(s->first + s->count, slot_end);
 	MemoryContext cx = sift_f2s_cx(p, &p->batch_cx, "sift scope batch headers");
 	SiftByteRange ranges[SLOT_BATCH_MAX_GRANS];
 	Size		room = SLOT_BATCH_MAX_BYTES;
@@ -235,7 +236,7 @@ read_headers(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, uint32 hdrlen)
 		room = sift_mem_shared_pressure(p->batch_mem) == SIFT_MEM_HARD ? 0 :
 			Min(room, budget - Min(held, budget));
 	}
-	Assert(g < end && end <= s->ng);
+	Assert(g >= s->phys_first && g < end && end <= slot_end);
 	while (n < SLOT_BATCH_MAX_GRANS && n < end - g)
 	{
 		const SiftGranuleDesc *gd = &dir[n];

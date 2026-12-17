@@ -113,13 +113,15 @@ sift_f2s_refresh_cap_diff(SiftF2PartDiff *diff, uint64 cap)
 	uint32		take = 0;
 	uint64		bytes = 0;
 
-	if (cap == 0 || diff->nadded <= 1 || diff->added_bytes == NULL)
+	const uint32 min_take = Max(diff->min_added, 1U);
+
+	if (cap == 0 || diff->nadded <= min_take || diff->added_bytes == NULL)
 		return false;
 	for (uint32 i = 0; i < diff->nadded; i++)
 	{
 		const uint64 pb = Max(diff->added_bytes[i], (uint64) BLCKSZ);
 
-		if (take > 0 && bytes + pb > cap)
+		if (take >= min_take && bytes + pb > cap)
 			break;
 		bytes += pb;
 		take++;

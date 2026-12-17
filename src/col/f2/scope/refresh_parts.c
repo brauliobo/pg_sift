@@ -75,7 +75,8 @@ typedef struct V3DirtyScan
 } V3DirtyScan;
 
 static void
-v3_collect_dirty_runs(const SiftScopeMeta *old, const SiftManifestRead *mr, V3DirtyScan *out)
+v3_collect_dirty_runs(const SiftScopeMeta *old, const SiftManifestRead *mr,
+					  const uint64 *force_pids, uint32 nforce_pids, V3DirtyScan *out)
 {
 	const uint64 nparts_dir = old->root_v3.npartitions;
 	ScopePartitionV3 *pdirs = palloc(sizeof(*pdirs) * nparts_dir);
@@ -87,11 +88,14 @@ v3_collect_dirty_runs(const SiftScopeMeta *old, const SiftManifestRead *mr, V3Di
 	for (int k = 0; k < mr->n; k++)
 	{
 		uint64		pidx;
+		const bool	forced = nforce_pids > 0 &&
+			sift_u64_in_sorted(force_pids, nforce_pids, mr->entries[k].part_id);
 
 		if (v3_part_dir_find_in(pdirs, nparts_dir, mr->entries[k].part_id, &pidx))
 		{
 			old_seen[pidx] = true;
-			if (v3_entry_all_at_watermark(&mr->entries[k], old->hdr.flags) &&
+			if (!forced &&
+				v3_entry_all_at_watermark(&mr->entries[k], old->hdr.flags) &&
 				mr->entries[k].manifest_gen <= old->hdr.max_part_gen &&
 				mr->entries[k].nparts <= pdirs[pidx].generation_runs_count &&
 				(mr->entries[k].nparts == 0) == (pdirs[pidx].generation_runs_count == 0))
@@ -151,7 +155,7 @@ sift_f2s_v3_plan_diff(const SiftScopeMeta *old, const SiftManifestRead *mr, bool
 	memset(plan, 0, sizeof(*plan));
 	if (!v3_can_skip_partitions(old, mr, allow_skip))
 		return false;
-	v3_collect_dirty_runs(old, mr, &scan);
+	v3_collect_dirty_runs(old, mr, NULL, 0, &scan);
 	d->kept_rows += scan.skipped_rows;
 	d->nkept += scan.skipped_nparts;
 	plan->mr_dirty = scan.mr_dirty;
@@ -181,7 +185,8 @@ sift_f2s_v3_plan_diff_free(SiftV3DiffPlan *plan)
 }
 
 void
-sift_f2s_v3_runs_build(const SiftScopeMeta *old, const SiftManifestRead *mr, bool allow_lazy,
+sift_f2s_v3_runs_build(const SiftScopeMeta *old, const SiftManifestRead *mr,
+					   const uint64 *force_pids, uint32 nforce_pids, bool allow_lazy,
 					   SiftV3RunIndex *idx, bool **mr_dirty_out, uint64 *lazy_rows_out,
 					   uint32 *loaded_parts_out, uint32 *lazy_parts_out)
 {
@@ -198,7 +203,7 @@ sift_f2s_v3_runs_build(const SiftScopeMeta *old, const SiftManifestRead *mr, boo
 	{
 		V3DirtyScan scan;
 
-		v3_collect_dirty_runs(old, mr, &scan);
+		v3_collect_dirty_runs(old, mr, force_pids, nforce_pids, &scan);
 		mr_dirty = scan.mr_dirty;
 		idx->runs = scan.runs;
 		idx->nruns = nruns = scan.nruns;
