@@ -795,6 +795,8 @@ agg/pipe.c	loop	count_active gather_payload gather_pre_match key_expr_vec_bs key
 agg/pipe.c	loop*2	expand pairs_of resid_levels semi_once sift_agg_gate_reads sift_agg_pipe_cells sift_agg_pipe_dist_cells update_groups
 agg/pipe.c	loop*3	sift_agg_pipe_unmatched
 agg/pipe.c	loop*6	reach_groups_rowwise
+agg/plan/adaptive_keys.c	loop	build_adaptive_query routed_arms_valid sift_agg_adaptive_branch unique_route_cte_name
+agg/plan/adaptive_keys.c	loop*3	cte_outputs_match
 agg/plan/all_rewrite.c	loop	expr_proven_notnull strip_key
 agg/plan/arm_note.c	allocate*2	sift_agg_note_normal
 agg/plan/arm_note.c	callback	normal_rels_reset

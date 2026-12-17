@@ -393,6 +393,7 @@ SIFT_CTE_REWRITE_MAX_ROUNDS	maximum fixed-point rewrite passes in sift_cte_rewri
 GSET_PRUNE_MAX_SETS	maximum grouping sets inspected by sift_agg_prune_grouping_sets (256 in agg/plan/gsets.c): skips pruning above cap without changing results
 GSET_ARITH_MAX_ABS	conservative magnitude ceiling for bounded float8/numeric arithmetic soundness proof (1e100 in agg/plan/gsets_safe.c): declines pruning if exceeded without changing results
 GSET_ARITH_MIN_NZ	conservative nonzero floor for bounded float8/numeric division soundness proof (1e-100 in agg/plan/gsets_safe.c): declines pruning if below floor without changing results
+ADAPTIVE_MAX_THRESHOLD	break-even key-count cap for adaptive key-cardinality routing (4096 in agg/plan/adaptive_keys.c): falls back to standard plan above cap without changing results
 SIFT_PREAGG_COND_MAX_TERMS	maximum predicate terms per conditional preagg stream (4 in col/f2/preagg/cond_stream.h): more complex predicates fall back to base scan without changing results
 SIFT_PREAGG_COND_MAX_STREAMS	maximum conditional preagg streams per part (16 in col/f2/preagg/cond_stream.h): additional predicates fall back to base scan without changing results
 SIFT_REMOTE_V2_MAX_LEVELS	maximum B-tree depth of a v2 tiered object index (3 in col/f2/tier/tier.h): on-disk layout bound and corruption check

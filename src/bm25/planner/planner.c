@@ -24,8 +24,10 @@
 #include "agg/join/join.h"
 #include "agg/plan/unnest.h"
 #include "agg/live.h"
+#include "agg/plan/adaptive_keys.h"
 #include "agg/plan/rewrite.h"
 #include "agg/refuse.h"
+#include "agg/settings.h"
 #include "core/catalog.h"
 #include "core/compat.h"
 #include "core/visibility/visibility.h"
@@ -582,6 +584,39 @@ sift_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_r
 	if (prev_upper_hook)
 		prev_upper_hook(root, stage, input_rel, output_rel, extra);
 	prev_level = sift_agg_refuse_enter_level(root->query_level);
+	{
+		const SiftAdaptiveBranch abranch = sift_agg_adaptive_branch(root);
+
+		if (abranch == SIFT_ADAPTIVE_SMALL)
+		{
+			sift_agg_refuse_leave_level(prev_level);
+			return;
+		}
+		if (abranch == SIFT_ADAPTIVE_LARGE)
+		{
+			const bool	save_force = sift_agg_force;
+
+			sift_agg_force = true;
+			PG_TRY();
+			{
+				if (sift_query_touches_sift(root))
+				{
+					count_upper_paths(root, stage, input_rel, output_rel);
+					sift_agg_upper_paths(root, stage, input_rel, output_rel, extra);
+					sift_agg_live_upper_paths(root, stage, input_rel, output_rel, extra);
+				}
+				if (stage == UPPERREL_GROUP_AGG)
+					sift_agg_live_outer_paths(root, stage, input_rel, output_rel, extra);
+			}
+			PG_FINALLY();
+			{
+				sift_agg_force = save_force;
+			}
+			PG_END_TRY();
+			sift_agg_refuse_leave_level(prev_level);
+			return;
+		}
+	}
 	if (sift_query_touches_sift(root))
 	{
 		count_upper_paths(root, stage, input_rel, output_rel);
