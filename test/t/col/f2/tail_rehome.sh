@@ -3,7 +3,7 @@
 
 [[ -n ${SIFT_TESTING:-} ]] || { echo '1..0 # SKIP needs pg_sift_test'; exit 0; }
 
-plan 23
+plan 24
 node_init tail 1 "shared_preload_libraries = 'pg_sift'
 autovacuum = off
 sift.async_maintenance = off
@@ -35,8 +35,11 @@ before=$(hw)
 scan="SET enable_seqscan = off; SET enable_indexscan = off; SET enable_indexonlyscan = off; SET sift.enable_agg = off"
 tap_tx_hold tail scan "BEGIN; $scan; SELECT * FROM events WHERE k = 1"
 out=$(sql tail "$relocate" "SELECT windows = 0 AND reason = 'busy' FROM sift._test_f2_rehome_stats()" | tail -1)
+step_busy=$(sql tail "CREATE FUNCTION pg_temp.budgeted_step(regclass, int, int, OUT more bool, OUT step_bytes bigint, OUT wal_bytes bigint, OUT busy bool) LANGUAGE C STRICT AS 'pg_sift', 'sift_test_maint_budgeted_step'" \
+	"SELECT busy FROM pg_temp.budgeted_step('events_col', 8, 0)" | tail -1)
 tap_tx_release scan
 check "an open reader prevents the first window" test "$out" = t
+check "tail shrink worker step reports busy instead of dropping when first rehome window is locked" test "$step_busy" = t
 
 G=47000
 RETRY=7303

@@ -545,7 +545,7 @@ sift_compact_foreground(Relation rel, const SiftPartSpec *spec, const SiftPartit
 static void
 relocate_tail(Relation rel, FullTransactionId horizon, int64 hot_cut, bool skip_scope)
 {
-	(void) sift_f2_tail_relocate_ex(rel, sift_f2_store_open(rel), horizon, hot_cut, skip_scope, false);
+	(void) sift_f2_tail_relocate_ex(rel, sift_f2_store_open(rel), horizon, hot_cut, skip_scope, false, NULL);
 	sift_derived_request_for_base(rel);
 }
 
@@ -553,16 +553,24 @@ relocate_tail(Relation rel, FullTransactionId horizon, int64 hot_cut, bool skip_
 SiftTailShrinkResult
 sift_f2_vac_shrink_tail(Relation rel, FullTransactionId horizon, int64 hot_cut, SiftMaintCursor *cursor)
 {
-	sift_maint_stage(SIFT_PHASE_TRUNCATE, 0, 2);
-	SiftTailShrinkResult shrink = sift_fsm_tail_shrink(rel, false);
+	bool		reloc_busy = false;
+	SiftTailShrinkResult shrink,
+				end;
 
+	sift_maint_stage(SIFT_PHASE_TRUNCATE, 0, 2);
+	shrink = sift_fsm_tail_shrink(rel, false);
 	if (shrink.standby_skipped)
 		return shrink;
 	sift_maint_stage(SIFT_PHASE_RELOCATE, 0, 0);
-	cursor->active = sift_f2_tail_relocate_ex(rel, sift_f2_store_open(rel), horizon, hot_cut, false, false);
+	cursor->active = sift_f2_tail_relocate_ex(rel, sift_f2_store_open(rel), horizon, hot_cut, false, false, &reloc_busy);
 	sift_derived_request_for_base(rel);
 	sift_maint_stage(SIFT_PHASE_TRUNCATE, 1, 2);
-	return sift_fsm_tail_shrink(rel, false);
+	end = sift_fsm_tail_shrink(rel, false);
+	if (end.standby_skipped)
+		return end;
+	if (reloc_busy)
+		end.lock_skipped = true;
+	return end;
 }
 
 /* Requests what the rewriting of the index needs; false when the queue is not there (nothing is left half asked: the caller does it) */
