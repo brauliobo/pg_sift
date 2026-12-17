@@ -917,7 +917,7 @@ two_preagg_pull(TwoPreaggCtx *ctx, Snapshot snap, bool *used_fallback)
 			{
 				if (ctx->ext != NULL && ctx->ext->bail_no_cube && u->stats->grans_preagg == grans0 &&
 					(ctx->permanent_no_cube || ctx->gran_data_rejected ||
-					 (ctx->ext->pair_ok_grans != NULL && ctx->stored != NIL && !two_preagg_has_viable_stored(ctx))))
+					 (ctx->ext->pair_ok_grans != NULL && ctx->derived_cubes == NULL && !two_preagg_has_viable_stored(ctx))))
 				{
 					if (ctx->gran_data_rejected && ctx->ext->data_bailed != NULL)
 						*ctx->ext->data_bailed = true;
