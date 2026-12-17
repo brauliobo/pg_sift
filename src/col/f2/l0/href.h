@@ -1,5 +1,5 @@
 /*
- * col/f2/l0/href.h - the heap-reference L0 slab of a sift_col index (SIFT_L0_SLAB_HEAPREF, spec 42 2): the row of a heap table is already
+ * col/f2/l0/href.h - the heap-reference L0 slab of a sift_col index (SIFT_L0_SLAB_HEAPREF): the row of a heap table is already
  * in the log in full, so the index writes 12 bytes of it, the address and the inserter, and the columns are read from the heap when a
  * reader or a flush needs them. 676 references fill the 8112 bytes after the 40-byte slab header of a SIFT_PT_L0_SLAB page.
  *
@@ -98,7 +98,7 @@ struct SiftL0GroupCommit;
 
 /*
  * Submits refs[0..n) to shard `shard` of the partition through the group commit: the writers of one shard that arrive together are one lock of the tail and one record
- * (spec 25 1.4). SIFT_L0_GC_STALE (a flush changed the anchor under the writer: read the manifest entry again) is returned with *applied the references placed before it: the caller
+ *. SIFT_L0_GC_STALE (a flush changed the anchor under the writer: read the manifest entry again) is returned with *applied the references placed before it: the caller
  * resubmits refs + *applied; so is SIFT_L0_GC_NO_PAGES (the apply had no pages for the successors of a full tail: the caller fills its spare pages first).
  */
 extern uint32 sift_l0_href_submit(struct SiftL0GroupCommit *gc, const struct SiftL0ShardCtx *ctx, const RelFileLocator *loc, uint64 part_id, uint32 shard,

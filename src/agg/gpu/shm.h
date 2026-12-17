@@ -1,5 +1,5 @@
 /*
- * agg/gpu/shm.h - the persistent GPU worker (agg/gpu/worker.c) and the segment of dynamic shared memory every backend talks to it through (Spec 39).
+ * agg/gpu/shm.h - the persistent GPU worker (agg/gpu/worker.c) and the segment of dynamic shared memory every backend talks to it through.
  *
  * One background worker owns the one device and its cache of decoded chunks for the whole server; it is registered by the first backend that needs it (never when sift.gpu = off: no
  * segment, no worker, no library of the driver is loaded) and ends after SIFT_GPU_IDLE_US without a job. A backend claims one of SIFT_GPU_SLOTS slots, writes its job (the chunks the device

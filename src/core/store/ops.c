@@ -1,5 +1,5 @@
 /*
- * core/store/ops.c - multi-format SiftStoreOps registry (Spec 86), and the capabilities two formats both serve (sift_store_caps_intersect): the entry points of a capability survive when
+ * core/store/ops.c - multi-format SiftStoreOps registry, and the capabilities two formats both serve (sift_store_caps_intersect): the entry points of a capability survive when
  * both formats have them, the functions that describe the planned relation (its leaves, its order, its paths) stay the first's.
  */
 #include "postgres.h"

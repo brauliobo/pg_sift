@@ -1,5 +1,5 @@
 /*
- * col/f2/l0/href_fetch.h - the heap side of the heap-reference L0 slab (spec 42 3): the references of a slab, sorted by heap block and resolved against the heap,
+ * col/f2/l0/href_fetch.h - the heap side of the heap-reference L0 slab: the references of a slab, sorted by heap block and resolved against the heap,
  * become the rows a reader scans and a flush writes as a part.
  *
  * A reader resolves with its own snapshot: a slot that VACUUM freed and a new tuple took after the snapshot was taken holds a tuple the snapshot cannot see, so the stale

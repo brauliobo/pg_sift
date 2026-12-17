@@ -1,6 +1,6 @@
 /*
  * l0_group_commit.h - SiftL0GroupCommit: up to 16 concurrent L0 flushes (with their fused PEND_DEL records) of one shard of one
- * partition become one page lock and one WAL record (spec 25 1.4). A stripe of the partition lock table (core/part_lock.h) is the
+ * partition become one page lock and one WAL record. A stripe of the partition lock table (core/part_lock.h) is the
  * shard's lock and the head of its wait list; the slots are one pool for the cluster. Nothing here knows a page: the caller's apply() does.
  */
 #ifndef SIFT_L0_GROUP_COMMIT_H

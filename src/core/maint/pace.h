@@ -1,5 +1,5 @@
 /*
- * core/maint/pace.h - what the maintenance of format major 2 asks of the system it shares (spec 49 7): the pages of its writes paced by sift.maintenance_cost_delay and
+ * core/maint/pace.h - what the maintenance of format major 2 asks of the system it shares: the pages of its writes paced by sift.maintenance_cost_delay and
  * sift.maintenance_wal_rate, and the horizon it strips transaction ids at, kept sift.standby_conflicts-safe seconds behind the primary's so that a standby's query is not cancelled by it.
  *
  * The horizon: a primary that strips an id the moment no snapshot of its own needs it sends a standby's snapshot a recovery conflict, and the standby (without hot_standby_feedback)

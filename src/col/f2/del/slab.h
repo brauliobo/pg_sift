@@ -1,5 +1,5 @@
 /*
- * col/f2/del/slab.h - the deletes of a partition that has a slab of heap references (spec 49 2): the slab is read before it is turned into a part, without a heap fetch, and a delete
+ * col/f2/del/slab.h - the deletes of a partition that has a slab of heap references: the slab is read before it is turned into a part, without a heap fetch, and a delete
  * that names none of its references leaves it where it is; one that does flushes it with the deletes whose deleter is settled left out of the part, so that no heap tuple is fetched and no
  * row is written for a version that is already dead, and no deletion vector or pending delete is made for it.
  *

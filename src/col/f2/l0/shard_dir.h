@@ -1,6 +1,6 @@
 /*
  * l0_shard_dir.h - the sharded active L0 slab of a hot partition: K lock-striped slab chains behind one directory page
- * (SIFT_L0_SLAB_SHARD_DIR, spec 25 1.2, 1.3, 1.5), with O(1) reverse-linked appends, a directory scan for readers and the
+ * (SIFT_L0_SLAB_SHARD_DIR), with O(1) reverse-linked appends, a directory scan for readers and the
  * two-phase copy-on-write flush that seals the active slabs while writers go on into a fresh directory.
  *
  * Pages are handled as BLCKSZ images through SiftL0PageIO, so the same code runs on buffers (generic WAL records) and on the

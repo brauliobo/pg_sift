@@ -1,6 +1,6 @@
 /*
  * agg/gpu/slot.h - the life of a slot of the GPU worker (agg/gpu/shm.h): its word is its generation and its state, so that a backend, a worker or a reaper that acts on a slot it read before acts
- * only on the generation it read; a slot that was freed and claimed again in between is someone else's (Spec 111 S111-06/07).
+ * only on the generation it read; a slot that was freed and claimed again in between is someone else's.
  *
  * A claim makes a new generation; the owner then writes its pid and, after it, the generation that pid is of (owner_gen), so that no other backend reads the pid of an earlier owner as the one of
  * the slot. The job goes into the slot before SUBMITTED, the answer before DONE: every move is a full barrier, and a waiter that sees DONE reads the answer after a read barrier. A backend that

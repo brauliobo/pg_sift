@@ -1,5 +1,5 @@
 /*
- * col/f2/dv_join.h - the deletion vectors of parts joined as they are (spec 49 6): parts with a few dead rows are concatenated granule by granule, and their vectors are carried over to
+ * col/f2/dv_join.h - the deletion vectors of parts joined as they are: parts with a few dead rows are concatenated granule by granule, and their vectors are carried over to
  * the joined part with the granule numbers moved by the granules of the parts before.
  */
 #ifndef SIFT_COL_F2_DV_JOIN_H

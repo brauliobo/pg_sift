@@ -1,5 +1,5 @@
 /*
- * agg/vk/vk.h - the Vulkan compute device of the aggregate scan (docs/GPU.md, Spec 39): one device, a cache of decoded column chunks that
+ * agg/vk/vk.h - the Vulkan compute device of the aggregate scan (docs/GPU.md): one device, a cache of decoded column chunks that
  * stays on it, the Format 2.0 chunk decoder (LZ4, constant, frame of reference, delta, run lengths, dictionary, decimal and split-bits
  * floats, scale, the nulls of a chunk), and three aggregation kernels (no key, dense keys, hashed keys) and a top-N kernel that read them.
  *

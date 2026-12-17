@@ -1,5 +1,5 @@
 /*
- * col/f2/vacuum/vm.h - the heap blocks VACUUM may still find dead tuples in, from the visibility map of the heap (spec 49 5): ambulkdelete skips the parts and granules whose rows lie
+ * col/f2/vacuum/vm.h - the heap blocks VACUUM may still find dead tuples in, from the visibility map of the heap: ambulkdelete skips the parts and granules whose rows lie
  * in blocks the map says all-visible.
  *
  * Soundness: VACUUM never sets all-visible on a block that holds a dead item before ambulkdelete returns, and a concurrent change only clears the bit, so a block all-visible when the

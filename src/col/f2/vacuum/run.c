@@ -1,5 +1,5 @@
 /*
- * col/f2/vacuum/run.c - the maintenance that VACUUM, autovacuum and sift.col_maintain() ask of a sift_col index (spec 49 7.1).
+ * col/f2/vacuum/run.c - the maintenance that VACUUM, autovacuum and sift.col_maintain() ask of a sift_col index.
  *
  * What a vacuum needs of the index before it can finish is metadata work: the stage is written, the matured extents are given back, the slabs that are due become parts, the parts
  * every inserter of which is settled are sealed. The rewriting of parts (compaction, a merge, the scope summaries, the tail of the file) is handed to the maintenance workers as

@@ -1,5 +1,5 @@
 /*
- * col/f2/col_delta/diff.h - what an UPDATE of a heap row changed of the entries of a sift_col index (spec 49 3, 4.2), found from the two versions of the row: the attributes of the index
+ * col/f2/col_delta/diff.h - what an UPDATE of a heap row changed of the entries of a sift_col index, found from the two versions of the row: the attributes of the index
  * whose value differs (a TOAST pointer is compared as the pointer, a document is not read), whether the row left or entered a partial index, which leaves of the changed attributes differ
  * (only those are shredded, old and new), and whether the change may be a patch of the column delta chain (SIFT_PT_COL_DELTA) instead of a tombstone and a new row.
  *
@@ -61,7 +61,7 @@ extern void sift_f2_leaf_diff(const SiftCellKind *kinds, const int16 *parent, co
 
 /* A cell the same as another: the same null and tag, and for a value the same integer, float bits or string bytes; a cell with a payload is the same only as one with the same payload */
 
-/* ---- admission (spec 49 4.2) ---- */
+/* ---- admission ---- */
 
 typedef enum SiftF2Admit
 {

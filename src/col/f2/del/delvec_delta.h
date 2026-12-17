@@ -1,5 +1,5 @@
 /*
- * col/f2/del/delvec_delta.h - the deletion vector with an in-place delta tail and a palette of deleters (spec 42 4), and the codec of the vector.
+ * col/f2/del/delvec_delta.h - the deletion vector with an in-place delta tail and a palette of deleters, and the codec of the vector.
  *
  * SIFT_DV_FLAG_DELTA_TAIL: a one-page vector whose deleters are not settled takes the rows of a later DELETE where it ends, as SiftDvDeltaChunkHdr chunks past its base, in a
  * record of generic WAL that carries the chunks and a few header words: no new extent, no manifest commit. h->pad is the length of the base; the checksum covers the base only, with

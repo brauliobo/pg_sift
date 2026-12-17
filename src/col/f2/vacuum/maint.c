@@ -1,5 +1,5 @@
 /*
- * col/f2/vacuum/maint.c - maintenance queue requests and background worker steps for a sift_col index or Format 2.0 sift_table (spec 49 7.1).
+ * col/f2/vacuum/maint.c - maintenance queue requests and background worker steps for a sift_col index or Format 2.0 sift_table.
  */
 #include "postgres.h"
 #include "core/bounds.h"

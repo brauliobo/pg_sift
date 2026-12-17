@@ -1,6 +1,6 @@
 /*
  * manifest_combiner.h - SiftManifestCommitCombiner: the manifest commits of up to 16 partitions of one relation become one
- * PARTDIR rewrite, one Block-0 exclusive lock, one WAL record and one registry publish, with no optimistic retry (spec 25 1.6). A batch holds up to SIFT_MC_MAX_BATCH partitions.
+ * PARTDIR rewrite, one Block-0 exclusive lock, one WAL record and one registry publish, with no optimistic retry. A batch holds up to SIFT_MC_MAX_BATCH partitions.
  *
  * Every writer holds its partition lock, has written its partition-private PARTLIST pages and hands in the partition's new
  * entry and the extents it releases. The batch of one relation never holds two deltas of a partition: a writer holds the

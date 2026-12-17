@@ -1,5 +1,5 @@
 /*
- * core/store/ops.h - format-agnostic storage seam for the unified SiftAgg engine (Spec 86).
+ * core/store/ops.h - format-agnostic storage seam for the unified SiftAgg engine.
  *
  * A multi-format registry with 6 mandatory core pointers and 11 independent optional capability sub-vtables (NULL = unsupported, skipped in one
  * branch). The engine (agg/) reaches a format only through these tables and the plain structs of core/scan_types.h: no col/f2, col/f1, table/f2 or table/f1 header is included here or in agg/.

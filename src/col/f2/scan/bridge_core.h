@@ -2,7 +2,7 @@
  * col/f2/scan/bridge_core.h - what a scan of an index of format major 2 decides from a TID bridge before it reads a column: whether a part, a granule or a slab holds a row of the bridge.
  * bridge.c binds it to the scan of f2_scan.c; the rules are here so that a program with no database can test them. Portable (core/host.h).
  *
- * The order of a scan with a bridge (Spec 33 section 3.3.3):
+ * The order of a scan with a bridge:
  *   1. a part whose key envelope misses the bridge is not opened (a remote part costs a round trip to open);
  *   2. the TID index of the part is loaded whenever there is a bridge, not only when a pending delete is (a part that no delete touched has the index too);
  *   3. a granule whose envelope, blocks or pages miss the bridge is not read;
