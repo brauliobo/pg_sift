@@ -29,6 +29,17 @@
 #include "col/f2/agg/two_keys.h"
 #include "core/float4.h"
 
+SiftVec
+two_preagg_scratch_vec(SiftVecType type)
+{
+	return (SiftVec) {
+		.data = MemoryContextAllocAligned(CurrentMemoryContext, SIFT_VEC_LEN * Max(sizeof(SiftStrView), sizeof(int64)) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0),
+		.valid = palloc0((SIFT_VEC_WORDS + 1) * sizeof(uint64)),
+		.dense = true,
+		.type = type
+	};
+}
+
 void
 two_preagg_alloc_key_vec(TwoPreaggCtx *ctx, int i, Oid typid)
 {
@@ -40,15 +51,10 @@ two_preagg_alloc_key_vec(TwoPreaggCtx *ctx, int i, Oid typid)
 
 	if (datum)
 		get_typlenbyval(base, &typlen, &typbyval);
-	ctx->kv_buf[i] = (SiftVec) {
-		.data = MemoryContextAllocAligned(CurrentMemoryContext, SIFT_VEC_LEN * Max(sizeof(SiftStrView), sizeof(int64)) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0),
-		.valid = palloc0((SIFT_VEC_WORDS + 1) * sizeof(uint64)),
-		.dense = true,
-		.type = vt,
-		.typid = datum ? base : InvalidOid,
-		.typlen = datum ? typlen : 0,
-		.typbyval = datum && typbyval
-	};
+	ctx->kv_buf[i] = two_preagg_scratch_vec(vt);
+	ctx->kv_buf[i].typid = datum ? base : InvalidOid;
+	ctx->kv_buf[i].typlen = datum ? typlen : 0;
+	ctx->kv_buf[i].typbyval = datum && typbyval;
 	ctx->keyvec[i] = &ctx->kv_buf[i];
 }
 

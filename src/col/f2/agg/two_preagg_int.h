@@ -439,6 +439,7 @@ two_preagg_cell_fcnt(const SiftPreaggCubeDesc *cd, const TwoPartBind *pb, const 
 	return pb->is_list ? *sift_pag_fact_count(cd, grp) : grp->row_count;
 }
 
+extern SiftVec two_preagg_scratch_vec(SiftVecType type);
 extern void two_preagg_alloc_key_vec(TwoPreaggCtx *ctx, int i, Oid typid);
 extern bool two_preagg_joins_ok(const UnRun *u, const SiftTwoCellsPlan *plan, const SiftTwoExtPlan *ext);
 extern bool two_preagg_spine_init(TwoPreaggCtx *ctx);

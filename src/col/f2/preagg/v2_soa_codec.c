@@ -5,7 +5,7 @@
 /* check-memory: allow-allocs bounded scratch buffers for per-block vector encoding */
 #include "core/host.h"
 
-#include "col/f2/preagg/v2_soa.h"
+#include "col/f2/preagg/v2_soa_int.h"
 #include "core/span.h"
 #include "core/varint.h"
 
@@ -551,4 +551,101 @@ sift_soa_decode_u64(uint8 codec, const uint8 *data, uint32 len,
 		default:
 			return false;
 	}
+}
+
+bool
+sift_soa_get_sub_vec(SiftSpan *sp, uint32 n, bool is_signed, uint64 *out)
+{
+	uint8		codec;
+	uint32		len = 0;
+
+	if (!sift_span_try_read_u8(sp, &codec))
+		return false;
+	if (codec == SIFT_SOA_CODEC_OMIT)
+	{
+		if (n > 0)
+			memset(out, 0, (size_t) n * sizeof(uint64));
+		return true;
+	}
+	if (!sift_span_try_read_varint32(sp, &len) || len > sp->len)
+		return false;
+	if (!sift_soa_decode_u64(codec, sp->ptr, len, n, is_signed, out))
+		return false;
+	sp->ptr += len;
+	sp->len -= len;
+	return true;
+}
+
+uint8 *
+sift_soa_get_present(SiftSpan *sp, uint32 n, uint32 *np_out)
+{
+	uint8	   *present = palloc_array(uint8, n);
+	uint32		np = 0;
+
+	if (!sift_soa_get_bitmap(sp, n, present))
+	{
+		pfree(present);
+		return NULL;
+	}
+	if (np_out != NULL)
+	{
+		for (uint32 i = 0; i < n; i++)
+			np += present[i];
+		*np_out = np;
+	}
+	return present;
+}
+
+void
+sift_soa_put_sub_vec(SiftPartBuf *out, const uint64 *vals, uint32 n,
+					 bool is_signed, bool prefer_delta, bool allow_exc)
+{
+	SiftPartBuf tmp = {0};
+	const uint8 codec = sift_soa_encode_u64(vals, n, is_signed, prefer_delta, allow_exc, &tmp);
+
+	sift_pag_put_u8(out, codec);
+	if (codec != SIFT_SOA_CODEC_OMIT)
+	{
+		sift_pag_put_varint(out, tmp.len);
+		sift_part_buf_append(out, tmp.data, tmp.len);
+	}
+	sift_part_buf_free(&tmp);
+}
+
+void
+sift_soa_put_meas_head(SiftPartBuf *out, uint8 mflags, const uint64 *cnt, const uint64 *flg, uint32 n,
+					   const uint64 *rows)
+{
+	const bool	alias = rows != NULL && sift_soa_vec_equal_u64(cnt, rows, n);
+
+	sift_pag_put_u8(out, mflags | (alias ? SIFT_SOA_MEAS_CNT_ALIAS_ROWS : 0));
+	if (!alias)
+		sift_soa_put_sub_vec(out, cnt, n, false, false, false);
+	sift_soa_put_sub_vec(out, flg, n, false, false, false);
+}
+
+bool
+sift_soa_get_meas_head(SiftSpan *sp, uint32 n, const uint64 *rows, uint8 *mflags, SiftPreaggMeasure *dst)
+{
+	uint64	   *cnt = palloc_array(uint64, n);
+	uint64	   *flg = palloc_array(uint64, n);
+	bool		ok = sift_span_try_read_u8(sp, mflags);
+
+	if (ok && (*mflags & SIFT_SOA_MEAS_CNT_ALIAS_ROWS))
+	{
+		ok = rows != NULL;
+		if (ok)
+			memcpy(cnt, rows, (size_t) n * sizeof(uint64));
+	}
+	else if (ok)
+		ok = sift_soa_get_sub_vec(sp, n, false, cnt);
+	ok = ok && sift_soa_get_sub_vec(sp, n, false, flg);
+	for (uint32 i = 0; ok && i < n; i++)
+	{
+		dst[i].count_nonnull = cnt[i];
+		dst[i].flags = (uint32) flg[i];
+	}
+	pfree(cnt);
+	pfree(flg);
+	return ok;
 }

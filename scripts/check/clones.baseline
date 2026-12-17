@@ -187,8 +187,7 @@ src/col/f2/agg/scope/run_map_each.c	24
 src/col/f2/agg/scope/run_member.c	25
 src/col/f2/agg/scope/topn_fetch.c	10
 src/col/f2/agg/source.c	9
-src/col/f2/agg/two_preagg.c	24
-src/col/f2/agg/two_preagg_spine.c	8
+src/col/f2/agg/two_preagg.c	16
 src/col/f2/agg/two_scope/collect.c	22
 src/col/f2/agg/unnest/cols.c	8
 src/col/f2/agg/unnest/emit.c	28

@@ -7,7 +7,8 @@ F2_TESTS = col/f2/check_blocks core/xid_cache core/f2/fsm_corrupt_pages core/f2/
 TESTS    += col/f2/preagg_join col/f2/preagg_buckets col/f2/prefetch_plan $(F2_TESTS)
 AUTOSTUB += $(F2_TESTS)
 PREAGG_SKETCH = col/f2/preagg/sketch.c col/hll.c col/kll.c
-PREAGG_SOA = col/f2/preagg/v2_soa.c col/f2/preagg/v2_soa_pack.c col/f2/preagg/v2_soa_codec.c
+PREAGG_SOA = col/f2/preagg/v2_soa.c col/f2/preagg/v2_soa_pack.c col/f2/preagg/v2_soa_codec.c col/f2/preagg/v2_soa_float.c \
+	col/f2/preagg/v2_soa_fact.c
 PREAGG_BUILD = col/f2/preagg/v2.c col/f2/preagg/engine.c col/f2/preagg/distinct.c $(PREAGG_SOA) $(PREAGG_SKETCH)
 
 LIB_col/f2/preagg_join = core/par/arena.c col/f2/preagg/v2_read.c $(PREAGG_SOA) col/f2/preagg/decl.c
@@ -94,6 +95,10 @@ TESTS += col/f2/preagg/wire_compat
 AUTOSTUB += col/f2/preagg/wire_compat
 XFLAGS_col/f2/preagg/wire_compat = $(XFLAGS_BASE)
 LIB_col/f2/preagg/wire_compat = col/f2/preagg/v2.c col/f2/preagg/v2_read.c $(PREAGG_SOA) col/f2/preagg/decl.c col/f2/preagg/distinct.c col/f2/preagg/engine.c $(PREAGG_SKETCH) col/f2/check_aux.c col/granule/part/vers_codec.c col/compress.c
+TESTS += col/f2/preagg/v2_soa_fact
+AUTOSTUB += col/f2/preagg/v2_soa_fact
+XFLAGS_col/f2/preagg/v2_soa_fact = $(XFLAGS_BASE)
+LIB_col/f2/preagg/v2_soa_fact = col/f2/preagg/v2.c col/f2/preagg/v2_read.c $(PREAGG_SOA) col/f2/preagg/decl.c col/f2/preagg/distinct.c col/f2/preagg/engine.c $(PREAGG_SKETCH) col/f2/check_aux.c col/granule/part/vers_codec.c col/compress.c
 
 TESTS += col/f2/preagg/derived_list_veto
 AUTOSTUB += col/f2/preagg/derived_list_veto
@@ -244,9 +249,9 @@ LIB_col/f2/scope/cow = col/f2/scope/storage.c col/f2/scope/unnamed.c
 TESTS += col/f2/f24_exact_validation
 AUTOSTUB += col/f2/f24_exact_validation
 XFLAGS_col/f2/f24_exact_validation = $(XFLAGS_BASE)
-LIB_col/f2/f24_exact_validation = col/f2/cube/mpost.c col/f2/cube/mpost_read.c col/f2/rdep.c col/f2/cube/part_contrib.c col/f2/cube/pool.c col/compress.c col/f2/cube/native_v3.c col/f2/cube/native_v3_read.c col/f2/cube/build.c col/f2/cube/build_end.c col/f2/cube/build_time.c col/f2/cube/evict.c col/f2/lookup/deps.c col/f2/scope/lineage.c col/f2/scope/storage.c col/f2/scope/unnamed.c
+LIB_col/f2/f24_exact_validation = col/f2/cube/mpost.c col/f2/cube/mpost_read.c col/f2/rdep.c col/f2/cube/part_contrib.c col/f2/cube/pool.c col/compress.c col/f2/cube/native_v3.c col/f2/cube/native_v3_read.c col/f2/cube/build.c col/f2/cube/build_end.c col/f2/cube/build_time.c col/f2/cube/evict.c col/f2/lookup/deps.c col/f2/lookup/deps_refs.c col/f2/scope/lineage.c col/f2/scope/storage.c col/f2/scope/unnamed.c
 
 TESTS += col/f2/f24_d_compact_encodings
 AUTOSTUB += col/f2/f24_d_compact_encodings
 XFLAGS_col/f2/f24_d_compact_encodings = $(XFLAGS_BASE)
-LIB_col/f2/f24_d_compact_encodings = col/granule/part/vers_codec.c col/f2/lookup/deps.c col/f2/cube/mpost.c col/f2/cube/mpost_read.c col/f2/rdep.c col/f2/cube/part_contrib.c col/f2/cube/pool.c col/f2/cube/build.c col/f2/cube/build_end.c col/f2/cube/build_time.c col/f2/cube/evict.c col/compress.c
+LIB_col/f2/f24_d_compact_encodings = col/granule/part/vers_codec.c col/f2/lookup/deps.c col/f2/lookup/deps_refs.c col/f2/cube/mpost.c col/f2/cube/mpost_read.c col/f2/rdep.c col/f2/cube/part_contrib.c col/f2/cube/pool.c col/f2/cube/build.c col/f2/cube/build_end.c col/f2/cube/build_time.c col/f2/cube/evict.c col/compress.c

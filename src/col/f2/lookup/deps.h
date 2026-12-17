@@ -340,6 +340,7 @@ extern void sift_deps_ref_iter_init(SiftDepsRefIter *it, const char *refs_ptr, u
 									bool pooled, uint16 n_out, uint32 pool_nstrings,
 									const uint32 *pool_offs, const char *pool_bytes);
 extern bool sift_deps_ref_iter_next(SiftDepsRefIter *it, SiftDepsRefRec *rec, bool *corrupt);
+extern const char *sift_deps_pooled_refs_validate(const char *refs_ptr, uint32 refs_len, uint32 pool_nstrings);
 
 static inline uint32
 ldep_put_uvarint(uint8 *dst, uint64 v)

@@ -513,6 +513,7 @@ col/f2/agg/preagg_scope.h
 col/f2/agg/preagg_soa.c
 col/f2/agg/preagg_source.c
 col/f2/agg/preagg_source.h
+col/f2/agg/preagg_source_pred.c
 col/f2/agg/preagg_stored.c
 col/f2/agg/preagg_time.c
 col/f2/agg/proj/ctx.c
@@ -585,8 +586,10 @@ col/f2/agg/two_keys.h
 col/f2/agg/two_preagg.c
 col/f2/agg/two_preagg.h
 col/f2/agg/two_preagg_comp.c
+col/f2/agg/two_preagg_ctx.c
 col/f2/agg/two_preagg_derived.c
 col/f2/agg/two_preagg_derived.h
+col/f2/agg/two_preagg_derived_keys.c
 col/f2/agg/two_preagg_int.h
 col/f2/agg/two_preagg_par.c
 col/f2/agg/two_preagg_l0.c
@@ -949,6 +952,7 @@ col/f2/lookup/depend.c
 col/f2/lookup/deps.bounds.def
 col/f2/lookup/deps.c
 col/f2/lookup/deps.h
+col/f2/lookup/deps_refs.c
 col/f2/lookup/deps_v2.bounds.def
 col/f2/lookup/deps_write.c
 col/f2/lookup/impact.c
@@ -956,6 +960,8 @@ col/f2/lookup/impact.h
 col/f2/lookup/probe.c
 col/f2/lookup/raw_cube.c
 col/f2/lookup/raw_cube.h
+col/f2/lookup/raw_cube_int.h
+col/f2/lookup/raw_cube_remap.c
 col/f2/lookup/read.c
 col/f2/lookup/route.c
 col/f2/lookup/route.h
@@ -1067,6 +1073,9 @@ col/f2/preagg/v2_read.c
 col/f2/preagg/v2_soa.c
 col/f2/preagg/v2_soa.h
 col/f2/preagg/v2_soa_codec.c
+col/f2/preagg/v2_soa_fact.c
+col/f2/preagg/v2_soa_float.c
+col/f2/preagg/v2_soa_int.h
 col/f2/preagg/v2_soa_pack.c
 col/f2/pred/membership.bounds.def
 col/f2/pred/pred.c

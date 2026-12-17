@@ -231,7 +231,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `5be066aec857f27514d3ef6862b89b93f00cfdaab63993229cb1eed2d7e5ec82`.
+Schema 1, `f6ca8c7cd1c6b457f29a475be5c9b8e7b9bb5025380ffa2d484cf43c8368965e`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -800,10 +800,10 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.lookup.deps_v2` | `deps_encode_refs.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/deps_write.c@deps_writer_encode_refs` | `col_lookup/deps_v2` |
 | `col.lookup.deps_v2` | `deps_sec_validate.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/deps.c@sift_deps_sec_validate` | `col_lookup/deps_v2` |
 | `col.lookup.deps_v2` | `sorted_i64_contains.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/deps.c@sorted_i64_contains` | `col_lookup/deps_v2` |
-| `col.lookup.deps_v2` | `deps_pool_parse.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/deps.c@sift_deps_pool_parse` | `col_lookup/deps_v2` |
-| `col.lookup.deps_v2` | `deps_ref_iter_next.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/deps.c@sift_deps_ref_iter_next` | `col_lookup/deps_v2` |
-| `col.lookup.deps_v2` | `deps_pooled_refs_validate.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/deps.c@deps_pooled_refs_validate` | `col_lookup/deps_v2` |
-| `col.lookup.deps_v2` | `deps_replay_refs.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/deps.c@sift_deps_replay_refs` | `col_lookup/deps_v2` |
+| `col.lookup.deps_v2` | `deps_pool_parse.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/deps_refs.c@sift_deps_pool_parse` | `col_lookup/deps_v2` |
+| `col.lookup.deps_v2` | `deps_ref_iter_next.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/deps_refs.c@sift_deps_ref_iter_next` | `col_lookup/deps_v2` |
+| `col.lookup.deps_v2` | `deps_pooled_refs_validate.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/deps_refs.c@sift_deps_pooled_refs_validate` | `col_lookup/deps_v2` |
+| `col.lookup.deps_v2` | `deps_replay_refs.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/deps_refs.c@sift_deps_replay_refs` | `col_lookup/deps_v2` |
 | `col.lookup.deps_v2` | `varint_put.visits` | `count` | `observed` | `—` | `report` | `col/f2/rdep.c@sift_varint_put` | `col_lookup/deps_v2` |
 | `col.lookup.deps_v2` | `varint_get.visits` | `count` | `observed` | `—` | `report` | `col/f2/rdep.c@sift_varint_get` | `col_lookup/deps_v2` |
 | `col.pack.publish` | `pack_batch.visits` | `count` | `observed` | `—` | `report` | `col/f2/pack.c@pack_batch` | `col_pack/publish` |
