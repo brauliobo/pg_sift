@@ -83,6 +83,16 @@ sift_colz_cctx_release(void)
 #endif
 }
 
+Size
+sift_colz_cctx_bytes(void)
+{
+#ifdef SIFT_HAVE_ZSTD
+	return (Size) zstd_cctx_size;
+#else
+	return 0;
+#endif
+}
+
 void
 sift_colz_thread_fini(void)
 {
@@ -130,8 +140,26 @@ sift_colz_compress(int alg, int level, const void *src, Size n, void *dst, Size 
 	if (alg == SIFT_CC_ALG_ZSTD)
 	{
 		const int	zl = level ? level : 3;
-		ZSTD_CCtx  *cx = zstd_cctx_for(ZSTD_estimateCCtxSize_usingCParams(ZSTD_getCParams(zl, n, 0)));
-		size_t		r = cx != NULL ? ZSTD_compressCCtx(cx, dst, cap, src, n, zl) : ZSTD_compress(dst, cap, src, n, zl);
+		const bool	capped = n > 65536 && zl > 3;
+		ZSTD_compressionParameters cp = ZSTD_getCParams(capped ? Min(zl, 12) : zl, n, 0);
+		ZSTD_CCtx  *cx;
+		size_t		r;
+
+		/* Bound hash/chain tables on large high-level frames so the static backend CCtx stays <= 1.75 MiB. */
+		if (capped)
+		{
+			if (cp.chainLog > 16)
+				cp.chainLog = 16;
+			if (cp.hashLog > 16)
+				cp.hashLog = 16;
+		}
+		cx = zstd_cctx_for(ZSTD_estimateCCtxSize_usingCParams(cp));
+		if (cx != NULL && capped &&
+			!ZSTD_isError(ZSTD_CCtx_reset(cx, ZSTD_reset_session_and_parameters)) &&
+			!ZSTD_isError(ZSTD_CCtx_setCParams(cx, cp)))
+			r = ZSTD_compress2(cx, dst, cap, src, n);
+		else
+			r = cx != NULL ? ZSTD_compressCCtx(cx, dst, cap, src, n, zl) : ZSTD_compress(dst, cap, src, n, zl);
 
 		return ZSTD_isError(r) ? 0 : r;
 	}

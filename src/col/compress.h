@@ -45,6 +45,7 @@ extern void sift_colz_thread_init(void);
 
 /* Frees the compression context of the calling thread: the backend gives its workspace back to the cache budget at the end of every transaction */
 extern void sift_colz_cctx_release(void);
+extern Size sift_colz_cctx_bytes(void);
 extern void sift_colz_thread_fini(void);
 
 #define SIFT_ZSTD_DICT_MIN_BYTES	1024u

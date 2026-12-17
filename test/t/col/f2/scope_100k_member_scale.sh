@@ -18,7 +18,7 @@
 if [[ ${SIFT_FORMAT:-2} == 1 ]]; then echo '1..0 # SKIP Format 2 only'; exit 0; fi
 [[ -n ${SIFT_TESTING:-} ]] || { echo '1..0 # SKIP needs pg_sift_test'; exit 0; }
 
-plan 24
+plan 25
 node_init s100k 0 "autovacuum = off
 sift.async_maintenance = off
 sift.test_create_format1 = off
@@ -369,10 +369,12 @@ diag "POST-REFRESH: N=25k ($q_post_n) N=100k ($q_post_4n) elapsed=$((SECONDS - t
 parse_field() { sed -n "s/.* $1=\([0-9][0-9]*\).*/\1/p" <<<" $2"; }
 ci_bytes_4n=$(parse_field bytes "$ci_info_4n")
 rf_bytes_4n=$(parse_field bytes "$rf_info_4n")
+ci_packed_4n=$(parse_field chunks_packed "$ci_info_4n")
+rf_packed_4n=$(parse_field chunks_packed "$rf_info_4n")
 rf_reread_n=$(parse_field reread_granules "$rf_info_n")
 rf_reread_4n=$(parse_field reread_granules "$rf_info_4n")
 
-# Assertions (24 total)
+# Assertions (25 total)
 check "CREATE INDEX exact mem_highwater bounded across 4x members: 100k ($ci_exact_4n) <= 1.5 * 25k ($ci_exact_n)" \
 	test "${ci_exact_n:-0}" -gt 0 -a "${ci_exact_4n:-0}" -gt 0 -a $((ci_exact_4n * 10)) -le $((ci_exact_n * 15))
 if (( NO_RSS )); then
@@ -434,5 +436,7 @@ sql s100k "DROP TABLE facts_25k, facts_100k, entity_groups_25k, entity_groups_10
 traps=$(grep -cE 'TRAP:|PANIC:|terminated by signal' <(node_log s100k) || true)
 check "server log has 0 TRAP/PANIC/signal crashes ($traps)" test "$traps" -eq 0
 check "total runtime under budget (elapsed=${SECONDS}s)" test "$SECONDS" -lt 20
+check "packed summary chunks stayed compact at 100k (build=${ci_packed_4n}B refresh=${rf_packed_4n}B <= 28000B)" \
+	test "${ci_packed_4n:-0}" -gt 0 -a "${rf_packed_4n:-0}" -gt 0 -a "$ci_packed_4n" -le 28000 -a "$rf_packed_4n" -le 28000
 
 finish

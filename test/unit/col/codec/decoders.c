@@ -93,6 +93,64 @@ test_lz4_sizes_beyond_int_are_refused(void)
 	SIFT_CHECK(!sift_colz_decompress(SIFT_CC_ALG_LZ4, src, sizeof(src), dst, huge));
 }
 
+static void
+test_zstd_large_high_level_density_and_cctx_bound(void)
+{
+	const Size	raw_len = 256u * 1024u;
+	Size		cap,
+				clen3,
+				clen19;
+	uint8	   *raw,
+			   *comp,
+			   *out;
+	uint64		st = UINT64_C(0x9e3779b97f4a7c15);
+
+	if (!sift_colz_available(SIFT_CC_ALG_ZSTD))
+		return;
+	cap = sift_colz_bound(SIFT_CC_ALG_ZSTD, raw_len);
+	raw = malloc(raw_len);
+	comp = malloc(cap);
+	out = malloc(raw_len);
+	SIFT_CHECK(raw != NULL && comp != NULL && out != NULL);
+	/* Build a 256 KiB structured payload with competing short/long matches like an opt-stream block. */
+	for (Size i = 0; i < raw_len; i += 16)
+	{
+		const Size	rec = i / 16;
+
+		for (Size j = 0; j < 16; j++)
+		{
+			if (j < 4)
+				raw[i + j] = (uint8) ((rec * 7 + j * 3) & 0x1f);
+			else if (j < 12)
+				raw[i + j] = (uint8) (((rec / 13) * 11 + j * 5 + (rec & 7)) & 0x3f);
+			else
+			{
+				st ^= st >> 12;
+				st ^= st << 25;
+				st ^= st >> 27;
+				raw[i + j] = (uint8) (((st * UINT64_C(0x2545f4914f6cdd1d)) >> 56) & 0x0f);
+			}
+		}
+	}
+	sift_colz_cctx_release();
+	clen3 = sift_colz_compress(SIFT_CC_ALG_ZSTD, 3, raw, raw_len, comp, cap);
+	SIFT_CHECK(clen3 > 0 && clen3 < raw_len);
+	SIFT_CHECK(sift_colz_decompress(SIFT_CC_ALG_ZSTD, comp, clen3, out, raw_len));
+	SIFT_CHECK(memcmp(raw, out, raw_len) == 0);
+
+	sift_colz_cctx_release();
+	clen19 = sift_colz_compress(SIFT_CC_ALG_ZSTD, 19, raw, raw_len, comp, cap);
+	SIFT_CHECK(clen19 > 0 && clen19 < clen3);
+	SIFT_CHECK(clen19 * 100 <= clen3 * 95);
+	SIFT_CHECK(sift_colz_cctx_bytes() > 0 && sift_colz_cctx_bytes() <= (Size) (1800u * 1024u));
+	SIFT_CHECK(sift_colz_decompress(SIFT_CC_ALG_ZSTD, comp, clen19, out, raw_len));
+	SIFT_CHECK(memcmp(raw, out, raw_len) == 0);
+	sift_colz_cctx_release();
+	free(raw);
+	free(comp);
+	free(out);
+}
+
 int
 main(void)
 {
@@ -101,6 +159,7 @@ main(void)
 	test_table_padding_must_fit();
 	test_table_padding_that_fits_is_the_size();
 	test_lz4_sizes_beyond_int_are_refused();
+	test_zstd_large_high_level_density_and_cctx_bound();
 	fprintf(stderr, "test_decoders: ok\n");
 	return 0;
 }
