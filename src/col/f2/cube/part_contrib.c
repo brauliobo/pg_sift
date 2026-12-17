@@ -12,11 +12,14 @@
 #include "col/f2/cube/native_v3.h"
 #include "col/f2/cube/part_contrib.h"
 
+#ifdef SIFT_TESTING
+bool		sift_test_scope_fail_cold_contrib = false;
+#endif
+
 static void
 pcontrib_ensure_excl(SiftKeyExcl **ex, SiftScopeShape shape)
 {
-	if (*ex != NULL)
-		return;
+	if (*ex != NULL) return;
 	*ex = palloc(sizeof(SiftKeyExcl));
 	sift_scube_init(&(*ex)->all, shape);
 	sift_smonth_init(&(*ex)->months);
@@ -26,13 +29,9 @@ pcontrib_ensure_excl(SiftKeyExcl **ex, SiftScopeShape shape)
 static void
 pcontrib_free_excl(SiftKeyExcl **ex)
 {
-	if (*ex == NULL)
-		return;
-	sift_scube_free(&(*ex)->all);
-	sift_smonth_free(&(*ex)->months);
-	sift_sday_free(&(*ex)->days);
-	pfree(*ex);
-	*ex = NULL;
+	if (*ex == NULL) return;
+	sift_scube_free(&(*ex)->all); sift_smonth_free(&(*ex)->months); sift_sday_free(&(*ex)->days);
+	pfree(*ex); *ex = NULL;
 }
 
 static uint64
@@ -936,25 +935,20 @@ sift_pcontrib_merge_sources(const SiftScopeMergeJob *job, SiftPartContribWriter 
 bool
 sift_refresh_all_parts_dirty(const SiftRefreshJob *job)
 {
-	if (job->part_ids == NULL)
-		return true;
+	if (job->part_ids == NULL) return true;
 	sift_phase_visit(sift_resource_id(scope_refresh_part_local, refresh_all_parts_dirty_visits, count));
 	for (uint32 i = 0; i < job->nparts; i++)
-		if (job->parts[i].part_gen != 0 &&
-			!sift_u64_in_sorted(job->dirty_part_ids, job->ndirty_part_ids, job->part_ids[i]))
+		if (job->parts[i].part_gen != 0 && !sift_u64_in_sorted(job->dirty_part_ids, job->ndirty_part_ids, job->part_ids[i]))
 			return false;
 	return true;
 }
 
 bool
-sift_plan_drops_part_local(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec,
-						   SiftKeyPlan *p, bool force_local)
+sift_plan_drops_part_local(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, SiftKeyPlan *p, bool force_local)
 {
 	uint64	   *node_pids, *dparts;
 	uint32		ndparts = 0, ncold = 0;
-
-	if (!sift_scope_is_part_aligned(old) || p->old == NULL || p->old->l1_count == 0)
-		return false;
+	if (!sift_scope_is_part_aligned(old) || p->old == NULL || p->old->l1_count == 0) return false;
 	sift_phase_visit(sift_resource_id(scope_refresh_part_local, plan_drops_part_local_visits, count));
 	node_pids = palloc(sizeof(uint64) * p->old->l1_count);
 	dparts = palloc(sizeof(uint64) * p->old->l1_count);
@@ -962,37 +956,42 @@ sift_plan_drops_part_local(const SiftScopeMeta *old, const SiftScopeBuildSpec *s
 	{
 		const SiftScopeL1Node *nd = sift_scope_node_at(old, p->old->l1_first + i, &(SiftScopeL1Node) {0});
 		const uint64 pid = sift_scope_node_part_id(old, nd);
-
-		if (pid == 0)
-			goto fail;
+		if (pid == 0) goto fail;
 		node_pids[i] = pid;
 		if (p->dirty_node[i] || (p->dirty_refs != NULL && p->dirty_refs[i] != 0))
 			dparts[ndparts++] = pid;
 	}
-	if (ndparts == 0)
-		goto fail;
+	if (ndparts == 0) goto fail;
 	ndparts = sift_u64_sort_dedup(dparts, ndparts);
 	for (uint32 i = 0; i < p->old->l1_count; i++)
 		ncold += !sift_u64_in_sorted(dparts, ndparts, node_pids[i]);
-	if (ncold == 0 && !force_local)
-		goto fail;
+	if (ncold == 0 && !force_local) goto fail;
+	if ((old->hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0 && ncold > 0)
+	{
+		SiftScopeCubeAcc *kc = NULL; SiftScopeMonthTable *km = NULL;
+		SiftScopeDayTable *kd = NULL; SiftKeyExcl *ke = NULL;
+
+#ifdef SIFT_TESTING
+		if (sift_test_scope_fail_cold_contrib) goto fail;
+#endif
+		if (!sift_pcontrib_load_cold(old, p->old, p->old_ord, dparts, ndparts, spec->shape, &kc, &km, &kd, &ke))
+		{
+			if (kc != NULL) { sift_scube_free(kc); pfree(kc); }
+			if (km != NULL) { sift_smonth_free(km); pfree(km); }
+			if (kd != NULL) { sift_sday_free(kd); pfree(kd); }
+			if (ke != NULL) pcontrib_free_excl(&ke);
+			goto fail;
+		}
+		p->kept_cube = kc; p->kept_months = km; p->kept_days = kd; p->kept_excl = ke;
+	}
 	for (uint32 i = 0; i < p->old->l1_count; i++)
 		if (sift_u64_in_sorted(dparts, ndparts, node_pids[i]))
 		{
 			p->dirty_node[i] = true;
-			if (p->dirty_refs != NULL)
-				p->dirty_refs[i] = 0;
+			if (p->dirty_refs != NULL) p->dirty_refs[i] = 0;
 		}
 	pfree(node_pids);
-	if ((old->hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0 && ncold > 0 &&
-		!sift_pcontrib_load_cold(old, p->old, p->old_ord, dparts, ndparts, spec->shape,
-								 &p->kept_cube, &p->kept_months, &p->kept_days, &p->kept_excl))
-	{
-		pfree(dparts);
-		return false;
-	}
-	p->rebuilt_parts = dparts;
-	p->nrebuilt_parts = ndparts;
+	p->rebuilt_parts = dparts; p->nrebuilt_parts = ndparts;
 	return true;
 fail:
 	pfree(node_pids); pfree(dparts); return false;

@@ -360,7 +360,9 @@ CREATE FUNCTION sift._test_f2_scope_build_stats(reset bool DEFAULT false, OUT gr
 CREATE FUNCTION sift._test_f2_scope_refresh_stats(reset bool DEFAULT false, OUT full_builds int8, OUT rebuild_reason text,
 												  OUT decoded_rows_by_partition jsonb, OUT metadata_swaps int8, OUT folded_rows_applied int8,
 												  OUT rebuilt_partitions int8, OUT dirty_keys int8, OUT dirty_members int8,
-												  OUT lineage_events_replayed int8, OUT parallel_workers_launched int8) RETURNS record
+												  OUT lineage_events_replayed int8, OUT parallel_workers_launched int8,
+												  OUT exact_posting_hit_granules int8, OUT granules_after_part_expand int8,
+												  OUT granules_after_key_expand int8, OUT em_repair_rows int8) RETURNS record
 	AS 'MODULE_PATHNAME', 'sift_test_f2_scope_refresh_stats' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_scope_drop_lineage(rel regclass, part_id int8) RETURNS int4
 	AS 'MODULE_PATHNAME', 'sift_test_f2_scope_drop_lineage' LANGUAGE C STRICT;

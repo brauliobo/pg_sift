@@ -616,7 +616,7 @@ typedef struct SiftScopeBuildStats
 	uint64		between_granules;	/* cuts between granules */
 	uint64		split_granules;	/* of runs, those cut between two keys of one granule */
 #ifdef SIFT_TESTING
-	uint64		before_evict;
+	uint64		before_evict, exact_posting_hit_granules, granules_after_part_expand, granules_after_key_expand, em_repair_rows;
 	uint64		internal_full_rebuilds;
 	const char *internal_rebuild_reason;
 #endif

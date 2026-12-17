@@ -803,6 +803,7 @@ col/f2/cube/pool.c
 col/f2/cube/probe.h
 col/f2/cube/record.h
 col/f2/cube/refresh.c
+col/f2/cube/repair_plan.c
 col/f2/cube/ring_io.c
 col/f2/cube/route.c
 col/f2/cube/route_parts.c

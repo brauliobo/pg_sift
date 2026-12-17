@@ -214,7 +214,7 @@ src/col/f2/cube/cube.c	38
 src/col/f2/cube/dayblock.c	11
 src/col/f2/cube/dayblock_emit.c	46
 src/col/f2/cube/dim.c	16
-src/col/f2/cube/dirty_sub.c	19
+src/col/f2/cube/dirty_sub.c	9
 src/col/f2/cube/emit.c	23
 src/col/f2/cube/emit_stream.c	47
 src/col/f2/cube/ent_month.c	10
@@ -229,7 +229,6 @@ src/col/f2/cube/merge_par.c	34
 src/col/f2/cube/object.c	37
 src/col/f2/cube/pairmap.c	16
 src/col/f2/cube/pool.c	10
-src/col/f2/cube/refresh.c	10
 src/col/f2/cube/ring_io.c	19
 src/col/f2/cube/route_parts.c	16
 src/col/f2/cube/test/edit.c	9

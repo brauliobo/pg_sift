@@ -578,6 +578,8 @@ extern void sift_put_refs(StringInfo out, const SiftScopeGranRef *refs, uint32 n
  * What is known of a key before the rebuild: which of its old nodes go, the granules those nodes held (ring entries on them go), the level-0
  * slices they named (dead now), and the granules the rebuild takes.
  */
+typedef struct SiftPatchedPartContrib { uint64 part_id; char *bytes; uint32 len; } SiftPatchedPartContrib;
+
 typedef struct SiftKeyPlan
 {
 	int64		key;
@@ -598,7 +600,8 @@ typedef struct SiftKeyPlan
 	SiftScopeDayTable *kept_days;
 	SiftKeyExcl *kept_excl;
 	uint64	   *rebuilt_parts;	/* sorted unique base partition ids dropped/rebuilt for this key */
-	uint32		nrebuilt_parts;
+	uint32		nrebuilt_parts, npatched_pcontrib;
+	SiftPatchedPartContrib *patched_pcontrib;
 } SiftKeyPlan;
 
 typedef struct SiftRefreshJob
@@ -626,6 +629,9 @@ typedef struct SiftRefreshJob
 	uint64	   *dirty_part_ids;	/* sorted unique base partition ids being rebuilt (NULL on legacy) */
 	uint32		ndirty_part_ids;
 	uint64		sub_granules;
+#ifdef SIFT_TESTING
+	uint64		exact_posting_hit_granules, granules_after_part_expand, granules_after_key_expand, em_repair_rows;
+#endif
 } SiftRefreshJob;
 
 extern void sift_refresh_job_changed(SiftRefreshJob *job, const SiftScopeDirty *dirty, uint32 ndirty);
@@ -684,11 +690,7 @@ extern void sift_l1_encode(StringInfo blk, SiftScopeL1Node *d, const SiftScopeGr
 						   const SiftScopeDayTable *excl_days);
 
 /* Decodes the nodes that go of a plan: fills drop and dead_slices */
-typedef struct SiftScopeGranRange
-{
-	uint32		lo;
-	uint32		hi;
-} SiftScopeGranRange;
+typedef struct SiftScopeGranRange { uint32 lo, hi; } SiftScopeGranRange;
 
 typedef struct SiftKeySubState
 {
@@ -723,7 +725,7 @@ extern bool sift_scope_subtract_key(const SiftScopeMeta *old, const SiftScopeBui
 extern void sift_plan_drops_ex(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec,
 							   const SiftScopePairMap *pm, const SiftScopeDirty *dirty,
 							   const SiftScopeGranSource *src, const SiftScopeGranRange *retired, uint32 nretired,
-							   SiftKeyPlan *p, uint64 *sub_granules);
+							   SiftKeyPlan *p, uint64 *sub_granules, SiftRefreshJob *job);
 extern void sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo out, SiftScopeBuildStats *stats);
 
 /* A max-heap over key ordinals 0..nkeys by size[ordinal] (the owner updates size, then calls set); top is UINT32_MAX when it is empty */

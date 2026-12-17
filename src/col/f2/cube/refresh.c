@@ -212,7 +212,7 @@ granules_hit(const SiftScopeMeta *old, const SiftScopePartMapEntry *parts, const
 static void
 plan_dirty_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, const SiftScopePairMap *pm,
 			   const SiftScopeDirty *d, const SiftScopeGranSource *src, const Hits *hits,
-			   SiftKeyPlan *p, uint64 *sub_granules)
+			   SiftKeyPlan *p, uint64 *sub_granules, SiftRefreshJob *job)
 {
 	const bool	meas_only = (old->hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
 
@@ -260,7 +260,7 @@ plan_dirty_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, const S
 			}
 		}
 	}
-	sift_plan_drops_ex(old, spec, pm, d, src, NULL, 0, p, sub_granules);
+	sift_plan_drops_ex(old, spec, pm, d, src, NULL, 0, p, sub_granules, job);
 	p->mask = palloc(sizeof(uint32) * Max(p->ndrop + hits->n, 1));
 	p->nmask = union_sorted(p->drop, p->ndrop, hits->g, hits->n, p->mask);
 }
@@ -323,6 +323,13 @@ free_plans(SiftKeyPlan *plans, uint32 nplans)
 		if (plans[i].dead_slices != NULL) pfree(plans[i].dead_slices);
 		if (plans[i].mask != NULL) pfree(plans[i].mask);
 		if (plans[i].rebuilt_parts != NULL) pfree(plans[i].rebuilt_parts);
+		if (plans[i].patched_pcontrib != NULL)
+		{
+			for (uint32 j = 0; j < plans[i].npatched_pcontrib; j++)
+				if (plans[i].patched_pcontrib[j].bytes != NULL)
+					pfree(plans[i].patched_pcontrib[j].bytes);
+			pfree(plans[i].patched_pcontrib);
+		}
 	}
 	if (plans != NULL) pfree(plans);
 }
@@ -357,7 +364,7 @@ sift_scope_refresh_dirty(const SiftScopeMeta *old, const SiftScopeBuildSpec *spe
 	for (uint32 k = 0; k < ndirty; k++)
 	{
 		keys[k] = dirty[k].key;
-		plan_dirty_key(old, spec, pm, &dirty[k], src, &hits[k], &job.plans[k], &job.sub_granules);
+		plan_dirty_key(old, spec, pm, &dirty[k], src, &hits[k], &job.plans[k], &job.sub_granules, &job);
 	}
 	free_hits(hits, ndirty);
 	job.nplans = ndirty;
@@ -372,6 +379,15 @@ sift_scope_refresh_dirty(const SiftScopeMeta *old, const SiftScopeBuildSpec *spe
 	job.npass = pass_list(job.plans, ndirty, job.total_granules, &pass);
 	job.pass = pass;
 	sift_refresh_run(&job, src, out, stats);
+#ifdef SIFT_TESTING
+	if (stats != NULL)
+	{
+		stats->exact_posting_hit_granules += job.exact_posting_hit_granules;
+		stats->granules_after_part_expand += job.granules_after_part_expand;
+		stats->granules_after_key_expand += job.granules_after_key_expand;
+		stats->em_repair_rows += job.em_repair_rows;
+	}
+#endif
 	sift_spm_free(job.sub);
 	pfree(pass);
 	free_plans(job.plans, job.nplans);
@@ -391,21 +407,10 @@ gran_range_cmp(const void *a, const void *b)
 	return x->lo < y->lo ? -1 : x->lo > y->lo;
 }
 
-static bool
+static inline bool
 in_ranges(const Range *r, uint32 n, uint32 g)
 {
-	uint32		lo = 0, hi = n;
-
-	while (lo < hi)
-	{
-		uint32		mid = lo + (hi - lo) / 2;
-
-		if (g >= r[mid].hi)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
-	return lo < n && g >= r[lo].lo;
+	return sift_gran_in_ranges(r, n, g);
 }
 
 static void
@@ -703,7 +708,18 @@ finish_part_swap_job(SiftRefreshJob *job, const SiftScopeMeta *old, const SiftSc
 	if (rebuild)
 		compact_full_rebuild(old, spec, pm, job->parts, job->part_ids, job->nparts, src, out, stats, "rebuild_cost");
 	else
+	{
 		sift_refresh_run(job, src, out, stats);
+#ifdef SIFT_TESTING
+		if (stats != NULL)
+		{
+			stats->exact_posting_hit_granules += job->exact_posting_hit_granules;
+			stats->granules_after_part_expand += job->granules_after_part_expand;
+			stats->granules_after_key_expand += job->granules_after_key_expand;
+			stats->em_repair_rows += job->em_repair_rows;
+		}
+#endif
+	}
 	sift_spm_free(job->sub);
 	pfree(pass);
 	free_plans(job->plans, job->nplans);
@@ -732,7 +748,7 @@ static bool
 plan_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, const SiftScopePairMap *pm,
 		 const SiftScopeL2Root *r, uint32 r_ord, int64 key, bool takes_new,
 		 const SiftScopeGranSource *src, const Range *retired, uint32 nretired,
-		 SiftKeyPlan *p, uint64 *sub_granules)
+		 SiftKeyPlan *p, uint64 *sub_granules, SiftRefreshJob *job)
 {
 	const bool	meas_only = (old->hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
 	bool		any = false;
@@ -769,7 +785,7 @@ plan_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, const SiftSco
 		*p = (SiftKeyPlan) {0};
 		return false;
 	}
-	sift_plan_drops_ex(old, spec, pm, NULL, src, retired, nretired, p, sub_granules);
+	sift_plan_drops_ex(old, spec, pm, NULL, src, retired, nretired, p, sub_granules, job);
 	p->mask = palloc(sizeof(uint32) * Max(p->ndrop, 1));
 	for (uint32 i = 0; i < p->ndrop; i++)
 		if (!in_ranges(retired, nretired, p->drop[i]))
@@ -838,7 +854,7 @@ sift_scope_refresh_parts(const SiftScopeMeta *old, const SiftScopeBuildSpec *spe
 
 		it += takes_new;
 		ik += r != NULL;
-		if (plan_key(old, spec, pm, r, r_ord, key, takes_new, src, retired, nretired, &job.plans[nkeys], &job.sub_granules))
+		if (plan_key(old, spec, pm, r, r_ord, key, takes_new, src, retired, nretired, &job.plans[nkeys], &job.sub_granules, &job))
 			keys[nkeys++] = key;
 	}
 	pfree(touched);
@@ -852,7 +868,8 @@ static bool
 plan_combined_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, const SiftScopePairMap *pm,
 				  const SiftScopeL2Root *r, uint32 r_ord, int64 key, bool takes_new,
 				  const SiftScopeDirty *d, const Hits *h, const SiftScopeGranSource *src,
-				  const Range *retired, uint32 nretired, SiftKeyPlan *p, uint64 *sub_granules)
+				  const Range *retired, uint32 nretired, SiftKeyPlan *p, uint64 *sub_granules,
+				  SiftRefreshJob *job)
 {
 	const bool	meas_only = (old->hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
 	bool		any = false;
@@ -895,7 +912,7 @@ plan_combined_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, cons
 		*p = (SiftKeyPlan) {0};
 		return false;
 	}
-	sift_plan_drops_ex(old, spec, pm, d, src, retired, nretired, p, sub_granules);
+	sift_plan_drops_ex(old, spec, pm, d, src, retired, nretired, p, sub_granules, job);
 	kept = palloc(sizeof(uint32) * Max(p->ndrop, 1));
 	for (uint32 i = 0; i < p->ndrop; i++)
 		if (!in_ranges(retired, nretired, p->drop[i]))
@@ -941,7 +958,7 @@ sift_scope_refresh_combined(const SiftScopeMeta *old, const SiftScopeBuildSpec *
 		takes_new = has_new && touched[it] == key;
 		it += takes_new;
 		d = has_dirty && dirty[id].key == key ? &dirty[id] : NULL;
-		if (plan_combined_key(old, spec, pm, r, r_ord, key, takes_new, d, d != NULL ? &hits[id] : NULL, src, retired, nretired, &job.plans[nkeys], &job.sub_granules))
+		if (plan_combined_key(old, spec, pm, r, r_ord, key, takes_new, d, d != NULL ? &hits[id] : NULL, src, retired, nretired, &job.plans[nkeys], &job.sub_granules, &job))
 			keys[nkeys++] = key;
 		id += d != NULL;
 	}

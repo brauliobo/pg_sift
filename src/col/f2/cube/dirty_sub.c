@@ -12,6 +12,7 @@
 #include "col/f2/cube/native_v3.h"
 #include "col/f2/cube/opt_stream.h"
 #include "col/f2/cube/l1_meas.h"
+#include "col/f2/cube/part_contrib.h"
 
 static void
 loss_or(SiftScopeSubLoss *dst, const SiftScopeSubLoss *src)
@@ -174,23 +175,6 @@ sub_month_table(SiftScopeMonthTable *dst, const SiftScopeMonthTable *src, SiftSc
 }
 
 static bool
-in_gran_ranges(const SiftScopeGranRange *r, uint32 n, uint32 g)
-{
-	uint32		lo = 0, hi = n;
-
-	while (lo < hi)
-	{
-		uint32		mid = lo + (hi - lo) / 2;
-
-		if (g >= r[mid].hi)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
-	return lo < n && g >= r[lo].lo;
-}
-
-static bool
 i64_sorted_has(const int64 *v, uint32 n, int64 x)
 {
 	uint32		lo = 0, hi = n;
@@ -292,7 +276,7 @@ collect_granule_contrib(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec
 						const SiftScopeGranRange *retired, uint32 nretired, SiftScopeGranRef ref, int64 key,
 						SiftKeySubState *out, uint64 *sub_granules)
 {
-	const bool	is_ret = nretired > 0 && in_gran_ranges(retired, nretired, ref.global_granule_idx);
+	const bool	is_ret = nretired > 0 && sift_gran_in_ranges(retired, nretired, ref.global_granule_idx);
 	const bool	sliced = SIFT_SCOPE_REF_SLICED(ref.slice_id);
 	bool		have_live = false;
 
@@ -468,41 +452,41 @@ load_l2_state(const SiftScopeMeta *old, const SiftScopeL2Root *r, uint32 ord, Si
 	return true;
 }
 
-static bool
-subtract_gran_into_l2(SiftKeySubState *l2, const SiftKeySubState *g,
-					  SiftScopeSubLoss *loss_all, bool *time_all,
-					  SiftScopeSubLoss *loss_mo, bool *time_mo,
-					  SiftScopeSubLoss *loss_day, bool *time_day,
-					  SiftScopeSubLoss *loss_ex, bool *time_ex)
+bool
+sift_scope_sub_gran_into(SiftKeySubState *l2, const SiftKeySubState *g,
+						 SiftScopeSubLoss *loss_all, bool *time_all,
+						 SiftScopeSubLoss *loss_mo, bool *time_mo,
+						 SiftScopeSubLoss *loss_day, bool *time_day,
+						 SiftScopeSubLoss *loss_ex, bool *time_ex, bool sub_days)
 {
-	if (l2->all.row_count < g->all.row_count)
-		return false;
+	if (l2->all.row_count < g->all.row_count) return false;
 	(void) sub_cube_proj(&l2->all, &g->all, loss_all, false);
-	if (loss_all->time_lost)
-		*time_all = true;
+	if (loss_all->time_lost) *time_all = true;
 	if (l2->has_time)
 	{
-		if (!sub_month_table(&l2->months, &g->months, loss_mo, time_mo, false))
-			return false;
-		if (!sub_day_table(&l2->days, &g->days, loss_day, time_day, false))
-			return false;
+		if (!sub_month_table(&l2->months, &g->months, loss_mo, time_mo, false)) return false;
+		if (sub_days && !sub_day_table(&l2->days, &g->days, loss_day, time_day, false)) return false;
 	}
 	if (l2->dual_excl && g->excl != NULL && g->excl->all.row_count > 0)
 	{
-		if (l2->excl == NULL || l2->excl->all.row_count < g->excl->all.row_count)
-			return false;
+		if (l2->excl == NULL || l2->excl->all.row_count < g->excl->all.row_count) return false;
 		(void) sub_cube_proj(&l2->excl->all, &g->excl->all, loss_ex, false);
-		if (loss_ex->time_lost)
-			*time_ex = true;
+		if (loss_ex->time_lost) *time_ex = true;
 		if (l2->has_time)
 		{
-			if (!sub_month_table(&l2->excl->months, &g->excl->months, loss_ex, time_ex, false))
-				return false;
-			if (!sub_day_table(&l2->excl->days, &g->excl->days, loss_ex, time_ex, false))
-				return false;
+			if (!sub_month_table(&l2->excl->months, &g->excl->months, loss_ex, time_ex, false)) return false;
+			if (sub_days && !sub_day_table(&l2->excl->days, &g->excl->days, loss_ex, time_ex, false)) return false;
 		}
 	}
 	return true;
+}
+
+static inline bool
+subtract_gran_into_l2(SiftKeySubState *l2, const SiftKeySubState *g,
+					  SiftScopeSubLoss *la, bool *ta, SiftScopeSubLoss *lm, bool *tm,
+					  SiftScopeSubLoss *ld, bool *td, SiftScopeSubLoss *le, bool *te)
+{
+	return sift_scope_sub_gran_into(l2, g, la, ta, lm, tm, ld, td, le, te, true);
 }
 
 static void
@@ -832,9 +816,11 @@ sift_scope_subtract_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec
 	SiftKeyNodeRec *patched = NULL;
 	bool	   *widened = NULL;
 	bool		any_patched = false;
+	struct SiftPartSubCtx *psub;
 
 	if (ord == UINT32_MAX || !load_l2_state(old, p->old, ord, &l2))
 		return false;
+	psub = sift_psub_begin(old, p, ord, &l2);
 	exact = true;
 	if (p->dirty_refs != NULL)
 	{
@@ -910,6 +896,9 @@ sift_scope_subtract_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec
 				}
 			}
 		}
+		if (exact && psub != NULL && ng > 0 &&
+			!sift_psub_sub_many(psub, sift_scope_node_part_id(old, node), grans, ng))
+			exact = false;
 		for (uint32 g = 0; g < ng; g++)
 		{
 			if (exact && !subtract_gran_into_l2(&l2, &grans[g], &loss_all, &time_all,
@@ -934,19 +923,24 @@ sift_scope_subtract_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec
 			pfree((void *) patched[i].block);
 			patched[i] = (SiftKeyNodeRec) {0};
 			sift_scope_node_refs(old, node, refs);
-			for (uint32 q = 0; q < node->nrefs && exact; q++)
 			{
-				SiftKeySubState g;
+				const uint64 node_pid = psub != NULL ? sift_scope_node_part_id(old, node) : 0;
 
-				if (mask & (UINT64_C(1) << q))
-					continue;
-				g.shape = l2.shape;
-				if (!collect_granule_contrib(old, spec, node, dirty, pm, src, retired, nretired,
-											 refs[q], p->key, &g, sub_granules) ||
-					!subtract_gran_into_l2(&l2, &g, &loss_all, &time_all, &loss_mo, &time_mo,
-										   &loss_day, &time_day, &loss_ex, &time_ex))
-					exact = false;
-				sift_scope_sub_state_free(&g);
+				for (uint32 q = 0; q < node->nrefs && exact; q++)
+				{
+					SiftKeySubState g;
+
+					if (mask & (UINT64_C(1) << q))
+						continue;
+					g.shape = l2.shape;
+					if (!collect_granule_contrib(old, spec, node, dirty, pm, src, retired, nretired,
+												 refs[q], p->key, &g, sub_granules) ||
+						!subtract_gran_into_l2(&l2, &g, &loss_all, &time_all, &loss_mo, &time_mo,
+											   &loss_day, &time_day, &loss_ex, &time_ex) ||
+						!sift_psub_sub(psub, node_pid, &g))
+						exact = false;
+					sift_scope_sub_state_free(&g);
+				}
 			}
 			if (exact)
 			{
@@ -955,6 +949,8 @@ sift_scope_subtract_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec
 			}
 		}
 	}
+	if (exact && nretired == 0 && dirty != NULL)
+		sift_scope_sub_dsets_exact(&l2, dirty, &loss_all, &loss_mo, &loss_ex);
 	if (exact)
 		exact = repair_l2_from_slices(old, p, &l2, &loss_all, &loss_mo);
 	if (exact)
@@ -962,26 +958,20 @@ sift_scope_subtract_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec
 											 &loss_all, time_all, &loss_mo, time_mo,
 											 &loss_day, time_day, &loss_ex, time_ex);
 	if (exact)
+		exact = sift_psub_finish(psub, dirty, nretired, &l2, p);
+	sift_psub_free(psub);
+	if (exact)
 	{
-		p->kept_cube = palloc(sizeof(*p->kept_cube));
-		*p->kept_cube = l2.all;
+		p->kept_cube = palloc(sizeof(*p->kept_cube)); *p->kept_cube = l2.all;
 		if (l2.has_time)
 		{
-			p->kept_months = palloc(sizeof(*p->kept_months));
-			*p->kept_months = l2.months;
-			p->kept_days = palloc(sizeof(*p->kept_days));
-			*p->kept_days = l2.days;
+			p->kept_months = palloc(sizeof(*p->kept_months)); *p->kept_months = l2.months;
+			p->kept_days = palloc(sizeof(*p->kept_days)); *p->kept_days = l2.days;
 		}
-		else
-		{
-			sift_smonth_free(&l2.months);
-			sift_sday_free(&l2.days);
-		}
+		else { sift_smonth_free(&l2.months); sift_sday_free(&l2.days); }
 		p->kept_excl = l2.excl;
-		if (any_patched)
-			p->patched_nodes = patched;
-		else if (patched != NULL)
-			pfree(patched);
+		if (any_patched) p->patched_nodes = patched;
+		else if (patched != NULL) pfree(patched);
 	}
 	else
 	{
@@ -989,12 +979,10 @@ sift_scope_subtract_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec
 		if (patched != NULL)
 		{
 			for (uint32 i = 0; i < p->old->l1_count; i++)
-				if (patched[i].block != NULL)
-					pfree((void *) patched[i].block);
+				if (patched[i].block != NULL) pfree((void *) patched[i].block);
 			pfree(patched);
 		}
 	}
-	if (widened != NULL)
-		pfree(widened);
+	if (widened != NULL) pfree(widened);
 	return exact;
 }

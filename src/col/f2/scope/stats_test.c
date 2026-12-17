@@ -51,6 +51,10 @@ typedef struct ScopeRefreshTelemetry
 	int64		dirty_members;
 	int64		lineage_events_replayed;
 	int64		parallel_workers_launched;
+	int64		exact_posting_hit_granules;
+	int64		granules_after_part_expand;
+	int64		granules_after_key_expand;
+	int64		em_repair_rows;
 } ScopeRefreshTelemetry;
 
 typedef struct ScopeTestStats
@@ -107,6 +111,10 @@ sift_f2_scope_note(const char *mode, bool built)
 			mode = "full";
 		}
 		add_build(&totals.build, &sift_f2_scope_last_build);
+		refresh_totals.exact_posting_hit_granules += (int64) sift_f2_scope_last_build.exact_posting_hit_granules;
+		refresh_totals.granules_after_part_expand += (int64) sift_f2_scope_last_build.granules_after_part_expand;
+		refresh_totals.granules_after_key_expand += (int64) sift_f2_scope_last_build.granules_after_key_expand;
+		refresh_totals.em_repair_rows += (int64) sift_f2_scope_last_build.em_repair_rows;
 	}
 	memset(&sift_f2_scope_last_build, 0, sizeof(sift_f2_scope_last_build));
 	if (strcmp(mode, "overlay_skipped") == 0)
@@ -324,8 +332,8 @@ Datum
 sift_test_f2_scope_refresh_stats(PG_FUNCTION_ARGS)
 {
 	TupleDesc	desc;
-	Datum		v[10];
-	bool		nulls[10] = {false};
+	Datum		v[14];
+	bool		nulls[14] = {false};
 	HeapTuple	tup;
 
 	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &desc) == TYPEFUNC_COMPOSITE, "return type must be a row type");
@@ -339,6 +347,10 @@ sift_test_f2_scope_refresh_stats(PG_FUNCTION_ARGS)
 	v[7] = Int64GetDatum(refresh_totals.dirty_members);
 	v[8] = Int64GetDatum(refresh_totals.lineage_events_replayed);
 	v[9] = Int64GetDatum(refresh_totals.parallel_workers_launched);
+	v[10] = Int64GetDatum(refresh_totals.exact_posting_hit_granules);
+	v[11] = Int64GetDatum(refresh_totals.granules_after_part_expand);
+	v[12] = Int64GetDatum(refresh_totals.granules_after_key_expand);
+	v[13] = Int64GetDatum(refresh_totals.em_repair_rows);
 	tup = heap_form_tuple(desc, v, nulls);
 	if (PG_GETARG_BOOL(0))
 		refresh_totals = (ScopeRefreshTelemetry) {.rebuild_reason = "none"};

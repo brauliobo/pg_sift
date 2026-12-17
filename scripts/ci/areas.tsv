@@ -62,6 +62,7 @@
 ^test/t/lib/load\.bash$	^tap-shell-core/load_(gate|workloads|repl|stress)$|{ci}
 ^test/t/lib/exec_late_fixture\.bash$	^tap-shell-col/f2/exec_(late_payload|nested_members)$|{ci}
 ^test/t/col/f2/scope_cic_fixture\.bash$	^tap-shell-col/f2/scope_cic_(memory|fanout|base_compact)$|{ci}
+^test/t/col/f2/scope_repair_fixture\.bash$	^tap-shell-col/f2/scope_(sparse_pair_partition|repair_plan_atomic|pair_noop|one_two_hop_delta)$|{ci}
 ^test/t/col/f2/exec_simd_fixture\.bash$	^tap-shell-col/f2/exec_(simd_predicates|live_mask)$|{ci}
 ^(test/t/col/f2/aux_reads_scale\.py)$	^tap-shell-(col/f2/aux_reads_scale)$|{ci}
 ^(test/t/table/f2/object_store_mock\.py)$	^tap-shell-(col/f2/tier_s3_faults|col/f2/tier_s3_multipart)$|{ci}
@@ -205,7 +206,7 @@
 ^(scripts/mem/slope(-legacy)?\.py|test/mem/(idle-series|slope-legacy|slope)\.tsv|scripts/check/mem-growth\.allow)$	^tap-shell-(mem/idle_series|mem/slope|mem/slope_legacy)$
 ^(scripts/compat/v510-fixture\.sh|test/t/SiftCompat\.pm|test/t/lib/SiftCompat\.pm)$	{compat}|gh:f1
 ^(test/common/sql/col/proj/.*)$	^installcheck-(col/proj/analytics_parity|col/proj/live_churn|col/proj/tail_reclaim)|{ci}
-^(src/col/f2/derived/|sql/6\.0/42-derived-index-ams\.sql$)	fast:^installcheck-(col/f2/(derived_.*|f23_release_gates|scope_am_refresh|scope_parallel_refresh|scope_publish_progress|scope_build_windows|scope_inc_refresh)|agg/(analytics_derived_list_(dims|lookup)|unnest/table_each_derived_filter))$|^tap-shell-col/f2/(derived_cic_and_dump|derived_global_append|derived_global_failed_tree|derived_preagg_inc_refresh|derived_preagg_restore|f23_crash_standby_gates|preagg_lineage_atomic|proj_am_refresh|proj_building_crash|scope_am_lifecycle|scope_cow_boundary_growth|scope_cow_sparse_month|scope_em_ownership|scope_inc_refresh|scope_journal_overflow_budget|scope_pair_journal_lifecycle|scope_rebuild_stays_ready|scope_refresh_spill_scale)$|^tap-compat/dump_restore_projections$|^isolation-[0-9]+$|{lifecycle}
+^(src/col/f2/derived/|sql/6\.0/42-derived-index-ams\.sql$)	fast:^installcheck-(col/f2/(derived_.*|f23_release_gates|scope_am_refresh|scope_parallel_refresh|scope_publish_progress|scope_build_windows|scope_inc_refresh)|agg/(analytics_derived_list_(dims|lookup)|unnest/table_each_derived_filter))$|^tap-shell-col/f2/(derived_cic_and_dump|derived_global_append|derived_global_failed_tree|derived_preagg_inc_refresh|derived_preagg_restore|f23_crash_standby_gates|preagg_lineage_atomic|proj_am_refresh|proj_building_crash|scope_am_lifecycle|scope_cow_boundary_growth|scope_cow_sparse_month|scope_em_ownership|scope_inc_refresh|scope_journal_overflow_budget|scope_one_two_hop_delta|scope_pair_journal_lifecycle|scope_pair_noop|scope_rebuild_stays_ready|scope_refresh_spill_scale|scope_repair_plan_atomic|scope_sparse_pair_partition)$|^tap-compat/dump_restore_projections$|^isolation-[0-9]+$|{lifecycle}
 ^test/t/lib/scope_cow_fixture\.bash$	^tap-shell-col/f2/(scope_cow_boundary_growth|scope_cow_sparse_month|scope_em_ownership|scope_refresh_spill_scale)$
 ^src/(col/(api|f1|f2|granule|skip)|table/(f1|f2)|core/(f2|f1)|agg)/	fast:{compat}|{cheap}|{lifecycle}
 ^src/(col/(api|f1|f2|granule|skip)|table/(f1|f2)|core/(f2|f1)|agg)/	{compat}|{any}|gh:f1

@@ -220,7 +220,45 @@ extern void sift_pcw_finish(SiftPartContribWriter *w, SiftScopeShape shape, bool
 extern void sift_pcontrib_merge_sources(const SiftScopeMergeJob *job, SiftPartContribWriter *pcw,
 										uint64 pool_limit, SiftScopeSection *out_sec);
 extern bool sift_refresh_all_parts_dirty(const SiftRefreshJob *job);
+static inline bool
+sift_gran_in_ranges(const SiftScopeGranRange *r, uint32 n, uint32 g)
+{
+	uint32		lo = 0, hi = n;
+
+	while (lo < hi)
+	{
+		uint32		mid = lo + (hi - lo) / 2;
+
+		if (g >= r[mid].hi) lo = mid + 1;
+		else hi = mid;
+	}
+	return lo < n && g >= r[lo].lo;
+}
+
+extern void sift_plan_key_repair(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec,
+								 const SiftScopePairMap *pm, const SiftScopeDirty *dirty,
+								 const SiftScopeGranSource *src, const SiftScopeGranRange *retired, uint32 nretired,
+								 SiftKeyPlan *p, uint64 *sub_granules,
+								 uint64 *exact_grans_out, uint64 *after_part_grans_out);
 extern bool sift_plan_drops_part_local(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec,
 									   SiftKeyPlan *p, bool force_local);
+extern bool sift_scope_sub_gran_into(SiftKeySubState *dst, const SiftKeySubState *g,
+									 SiftScopeSubLoss *loss_all, bool *time_all,
+									 SiftScopeSubLoss *loss_mo, bool *time_mo,
+									 SiftScopeSubLoss *loss_day, bool *time_day,
+									 SiftScopeSubLoss *loss_ex, bool *time_ex, bool sub_days);
+extern void sift_scope_sub_dsets_exact(SiftKeySubState *st, const SiftScopeDirty *dirty,
+									   SiftScopeSubLoss *loss_all, SiftScopeSubLoss *loss_mo,
+									   SiftScopeSubLoss *loss_ex);
+struct SiftPartSubCtx;
+extern struct SiftPartSubCtx *sift_psub_begin(const SiftScopeMeta *old, const SiftKeyPlan *p, uint32 ord, const SiftKeySubState *l2);
+extern bool sift_psub_sub(struct SiftPartSubCtx *ctx, uint64 pid, const SiftKeySubState *g);
+extern bool sift_psub_sub_many(struct SiftPartSubCtx *ctx, uint64 pid, const SiftKeySubState *grans, uint32 ng);
+extern bool sift_psub_finish(struct SiftPartSubCtx *ctx, const SiftScopeDirty *dirty, uint32 nretired,
+							 const SiftKeySubState *l2, SiftKeyPlan *p);
+extern void sift_psub_free(struct SiftPartSubCtx *ctx);
+#ifdef SIFT_TESTING
+extern bool sift_test_scope_fail_cold_contrib;
+#endif
 
 #endif							/* SIFT_COL_CUBE_PART_CONTRIB_H */

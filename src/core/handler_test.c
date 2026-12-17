@@ -24,6 +24,7 @@
 #include "core/parbuild.h"
 #include "col/am.h"
 #include "col/f2/compact/par.h"
+#include "col/f2/cube/part_contrib.h"
 #include "col/f2/preagg/contrib_tree.h"
 #include "table/f2/lock/esc.h"
 #include "table/f2/tbl.h"
@@ -70,6 +71,7 @@ static const SiftTestBoolGuc handler_bool_gucs[] = {
 	{"sift.test_intern_gate", "Testing: a session that interned strings into a shared value store waits for advisory lock (0x51F7, 12) before it merges the runs of the store.", &sift_test_intern_gate},
 	{"sift.test_ahead_cold", "Testing: a segment reader reads ahead from its first read, as one whose pages are not in shared buffers does.", &sift_test_ahead_cold},
 	{"sift.test_space_error", "Testing: error after publishing an open write buffer relocation.", &sift_test_space_error},
+	{"sift.test_scope_fail_cold_contrib", "Testing: fail loading cold partition contributions during scope refresh repair planning.", &sift_test_scope_fail_cold_contrib},
 };
 
 int			sift_test_tail_wait_gate = 0;

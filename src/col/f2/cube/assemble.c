@@ -32,55 +32,26 @@ u32_cmp(const void *a, const void *b)
 {
 	return sift_cmp_u32(a, b);
 }
+
 void
 sift_plan_drops_ex(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec,
 				   const SiftScopePairMap *pm, const SiftScopeDirty *dirty,
 				   const SiftScopeGranSource *src, const SiftScopeGranRange *retired, uint32 nretired,
-				   SiftKeyPlan *p, uint64 *sub_granules)
+				   SiftKeyPlan *p, uint64 *sub_granules, SiftRefreshJob *job)
 {
 	uint32		cap = 0;
+	uint64		exact_grans = 0, after_part_grans = 0;
 
-	p->drop = NULL;
-	p->dead_slices = NULL;
-	p->ndrop = p->ndead = 0;
-	if (p->old == NULL)
-		return;
-	if ((old->hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0 && p->dirty_node != NULL)
-	{
-		uint32		ndirty_nodes = 0;
-		bool		any_partial = false;
-
-		for (uint32 i = 0; i < p->old->l1_count; i++)
-		{
-			ndirty_nodes += p->dirty_node[i];
-			if (!p->dirty_node[i] && p->dirty_refs != NULL && p->dirty_refs[i] != 0)
-				any_partial = true;
-		}
-		if ((ndirty_nodes > 0 || any_partial) && ndirty_nodes < p->old->l1_count)
-		{
-			if (!sift_plan_drops_part_local(old, spec, p, nretired > 0) &&
-				!sift_scope_subtract_key(old, spec, pm, dirty, src, retired, nretired, p, sub_granules) &&
-				!sift_plan_drops_part_local(old, spec, p, true))
-			{
-				for (uint32 i = 0; i < p->old->l1_count; i++)
-				{
-					p->dirty_node[i] = true;
-					if (p->dirty_refs != NULL)
-						p->dirty_refs[i] = 0;
-				}
-			}
-		}
-		else if (ndirty_nodes == p->old->l1_count && ndirty_nodes > 0)
-			(void) sift_plan_drops_part_local(old, spec, p, true);
-	}
+	p->drop = NULL; p->dead_slices = NULL; p->ndrop = p->ndead = 0;
+	if (p->old == NULL) return;
+	sift_plan_key_repair(old, spec, pm, dirty, src, retired, nretired, p, sub_granules, &exact_grans, &after_part_grans);
 	for (uint32 i = 0; i < p->old->l1_count; i++)
 	{
 		const SiftScopeL1Node *nd = sift_scope_node_at(old, p->old->l1_first + i, &(SiftScopeL1Node) {0});
 		const uint64 mask = p->dirty_refs != NULL ? p->dirty_refs[i] : 0;
 		SiftScopeGranRef refs[SIFT_SCOPE_L1_CAP];
 
-		if (!p->dirty_node[i] && mask == 0)
-			continue;
+		if (!p->dirty_node[i] && mask == 0) continue;
 		sift_scope_node_refs(old, nd, refs);
 		if (p->ndrop + nd->nrefs > cap)
 		{
@@ -90,15 +61,23 @@ sift_plan_drops_ex(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec,
 		}
 		for (uint32 q = 0; q < nd->nrefs; q++)
 		{
-			if (!p->dirty_node[i] && !(mask & (UINT64_C(1) << q)))
-				continue;
+			if (!p->dirty_node[i] && !(mask & (UINT64_C(1) << q))) continue;
 			p->drop[p->ndrop++] = refs[q].global_granule_idx;
 			if (SIFT_SCOPE_REF_SLICED(refs[q].slice_id))
 				p->dead_slices[p->ndead++] = refs[q].slice_id;
 		}
 	}
-	if (p->ndrop > 0)
-		qsort(p->drop, p->ndrop, sizeof(uint32), u32_cmp);
+	if (p->ndrop > 0) qsort(p->drop, p->ndrop, sizeof(uint32), u32_cmp);
+#ifdef SIFT_TESTING
+	if (job != NULL)
+	{
+		job->exact_posting_hit_granules += exact_grans;
+		job->granules_after_part_expand += after_part_grans;
+		job->granules_after_key_expand += p->ndrop;
+	}
+#else
+	(void) job; (void) after_part_grans;
+#endif
 }
 
 static bool
@@ -523,7 +502,13 @@ rebuild_affected_em(const SiftRefreshJob *job, const SiftScopeGranSource *src,
 				if (single_mem && affected != NULL && !i64_in_sorted(affected, naffected, h.member.min))
 					handled = true;
 				else if (single_mem && !spec->row_filter && src->cube != NULL && (all_live || (dual && all_excl)))
+				{
 					handled = em_fold_whole(acc, src, g, &h, has_time, all_excl ? 1 : 0);
+#ifdef SIFT_TESTING
+					if (handled)
+						((SiftRefreshJob *) job)->em_repair_rows += h.nrows;
+#endif
+				}
 				if (!handled && (!all_excl || dual) && src->rows == NULL)
 				{
 					MemoryContextSwitchTo(prev_cx);
@@ -537,6 +522,9 @@ rebuild_affected_em(const SiftRefreshJob *job, const SiftScopeGranSource *src,
 					const SiftScopeDictMap *map = NULL;
 
 					src->rows(src->arg, g, &rows, &map);
+#ifdef SIFT_TESTING
+					((SiftRefreshJob *) job)->em_repair_rows += rows.n;
+#endif
 					for (uint32 r = 0; r < rows.n; r++)
 					{
 						bool		excl = rows.excluded != NULL && rows.excluded[r];
@@ -916,7 +904,12 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 				if (track_pcontrib)
 				{
 					if (same)
+					{
 						sift_pcw_copy_key_filtered(&pcw, out_ord, old, o, o_ord, pl->rebuilt_parts, pl->nrebuilt_parts);
+						for (uint32 pi = 0; pi < pl->npatched_pcontrib; pi++)
+							sift_pcw_add_bytes(&pcw, out_ord, pl->patched_pcontrib[pi].part_id,
+											   pl->patched_pcontrib[pi].bytes, pl->patched_pcontrib[pi].len);
+					}
 					if (f != NULL)
 						sift_pcw_copy_key_filtered(&pcw, out_ord, &fresh, f, sift_scope_root_ordinal(&fresh, f), NULL, 0);
 				}
