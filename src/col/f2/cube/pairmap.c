@@ -237,7 +237,7 @@ sift_spm_owners(const SiftScopePairMap *pm, int64 member)
 	if (pm->base != NULL && bsearch(&member, pm->tomb_members, pm->ntomb, sizeof(int64), sift_cmp_i64) == NULL)
 		return sift_spm_owners(pm->base, member);
 #ifdef SIFT_TESTING
-	if (pm->probe)
+	if (pm->probe && !pm->probe->quiet)
 		pm->probe->lookups++;
 #endif
 	if (pm->probe != NULL && pm->probe->lookup_member != NULL)

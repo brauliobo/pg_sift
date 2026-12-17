@@ -15,6 +15,7 @@ struct SiftScopePairProbe
 	void	   *arg;
 #ifdef SIFT_TESTING
 	uint64		lookups;
+	bool		quiet;
 #endif
 	uint32		(*lower_bound) (void *arg, int64 member);
 	SiftScopeMemberSpan (*member_at) (void *arg, uint32 pos);

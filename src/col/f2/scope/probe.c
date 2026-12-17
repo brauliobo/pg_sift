@@ -104,7 +104,8 @@ read_block(PairPages *p, Column *c, uint64 block, uint64 *last, PairBlock *data)
 {
 	sift_phase_visit(sift_resource_id(scope_pair_probe, read_block_visits, count));
 #ifdef SIFT_TESTING
-	p->requests++;
+	if (!p->probe.quiet)
+		p->requests++;
 #endif
 	if (*last == block)
 		return;
@@ -113,7 +114,8 @@ read_block(PairPages *p, Column *c, uint64 block, uint64 *last, PairBlock *data)
 		ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not read scope pair page: %m")));
 	*last = block;
 #ifdef SIFT_TESTING
-	p->reads++;
+	if (!p->probe.quiet)
+		p->reads++;
 #endif
 }
 
@@ -164,7 +166,8 @@ ordinal_at(void *arg, uint64 pos)
 
 	sift_phase_visit(sift_resource_id(scope_pair_probe, ordinal_at_visits, count));
 #ifdef SIFT_TESTING
-	p->ords++;
+	if (!p->probe.quiet)
+		p->ords++;
 #endif
 	if (p->packed)
 		return p->shared_ords[pos];
@@ -195,7 +198,8 @@ lower_bound(void *arg, int64 member)
 		else
 			page = read_col_block(p, &p->members, p->base[0] + first / FANOUT);
 #ifdef SIFT_TESTING
-		p->max_pages = Max(p->max_pages, p->requests - start);
+		if (!p->probe.quiet)
+			p->max_pages = Max(p->max_pages, p->requests - start);
 #endif
 		while (lo < hi)
 		{

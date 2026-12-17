@@ -13,6 +13,7 @@
 #include "utils/snapmgr.h"
 
 #include "col/f2/cube/int.h"
+#include "col/f2/cube/probe.h"
 #include "col/f2/del/delvec.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/l0/stage.h"
@@ -168,6 +169,38 @@ sift_f2s_project_want(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftF2Scope
 
 enum { DEC_BATCH = 1, DEC_MEMBER_FIRST = 2, DEC_REUSE_MEMBER = 4 };
 
+#ifdef SIFT_TESTING
+static bool
+probe_member_owned_quiet(const SiftF2ScopeParts *p, int64 member)
+{
+	SiftScopePairProbe *pr = p->pm != NULL ? p->pm->probe : NULL;
+	bool		saved = pr != NULL ? pr->quiet : false;
+	bool		owned;
+
+	if (pr != NULL)
+		pr->quiet = true;
+	owned = sift_f2s_member_owned(p, member);
+	if (pr != NULL)
+		pr->quiet = saved;
+	return owned;
+}
+
+static bool
+probe_members_any_owned_quiet(const SiftF2ScopeParts *p, const int64 *member, const uint8 *member_null, uint32 n)
+{
+	SiftScopePairProbe *pr = p->pm != NULL ? p->pm->probe : NULL;
+	bool		saved = pr != NULL ? pr->quiet : false;
+	bool		owned;
+
+	if (pr != NULL)
+		pr->quiet = true;
+	owned = sift_f2s_members_any_owned(p, member, member_null, n, NULL);
+	if (pr != NULL)
+		pr->quiet = saved;
+	return owned;
+}
+#endif
+
 static const int64 *
 decode_member_col(const SiftF2ScopeCfg *sc, const SiftF2ScopeSlot *s, uint32 g, const SiftGranuleView *v, RowSel sel, const uint8 **nulls)
 {
@@ -190,8 +223,10 @@ decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, 
 	const int	excl_phys = want_filter ? sift_f2s_slot_phys(p, s, p->excl_leaf) : -1;
 	const SiftScopeNeedMask mask = r->has_need ? r->need : p->need;
 	const bool	batch = (dflags & DEC_BATCH) != 0;
+	const bool	em_needed = sift_f2s_em_needed(p);
 	const bool	reuse = (dflags & DEC_REUSE_MEMBER) != 0 && at == NULL && (need & SIFT_F2S_NEED_MEMBER) != 0 && p->has_mem_gidx && p->mem_gidx == s->base + g;
-	const bool	member_first = batch && (dflags & DEC_MEMBER_FIRST) != 0 && at == NULL && (need & SIFT_F2S_NEED_MEMBER) != 0 && (sc->mem == NULL || reuse);
+	const bool	member_first = batch && (dflags & DEC_MEMBER_FIRST) != 0 && at == NULL && (need & SIFT_F2S_NEED_MEMBER) != 0 &&
+		p->pm != NULL && !em_needed && (sc->mem == NULL || reuse);
 	const uint8 dset_p1 = (need & SIFT_F2S_NEED_MEAS) && sc->shape.ndsets >= 2 && sc->dset_filter_meas >= 0 &&
 		(((mask.meas_mask | mask.map_mask) >> sc->dset_filter_meas) & 1) ? (uint8) (sc->dset_filter_meas + 1) : 0;
 	SiftF2sGranView gv;
@@ -245,7 +280,7 @@ decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, 
 		r->member = decode_member_col(sc, s, g, &gv.v, sel, &r->member_null);
 #ifdef SIFT_TESTING
 	if (batch && at == NULL && !member_first && (need & SIFT_F2S_NEED_MEMBER) && (need & ~SIFT_F2S_NEED_MEMBER) != 0 &&
-		p->pm != NULL && !sift_f2s_em_needed(p) && !sift_f2s_members_any_owned(p, r->member, r->member_null, sel.n, NULL))
+		p->pm != NULL && !em_needed && !probe_members_any_owned_quiet(p, r->member, r->member_null, sel.n))
 		sift_f2_scope_proj_em_stats.non_member_payload_decodes++;
 #endif
 	if (sc->time_leaf >= 0 && (need & SIFT_F2S_NEED_TIME))
@@ -346,7 +381,7 @@ src_cube(void *arg, uint32 gidx, SiftScopeGranCube *c)
 	{
 		const SiftZone mz = sift_f2s_slot_zone(p, s, p->sc->member_leaf, g);
 
-		if (!(mz.flags & SIFT_ZONE_NONE) && mz.nnull == 0 && mz.min == mz.max && !sift_f2s_member_owned(p, mz.min))
+		if (!(mz.flags & SIFT_ZONE_NONE) && mz.nnull == 0 && mz.min == mz.max && !probe_member_owned_quiet(p, mz.min))
 			sift_f2_scope_proj_em_stats.em_post_sparse_cube_reads++;
 	}
 #endif
@@ -403,9 +438,7 @@ src_rows(void *arg, uint32 gidx, SiftScopeRows *r, const SiftScopeDictMap **map)
 	uint32		g;
 	SiftF2ScopeSlot	   *s = sift_f2s_slot_of(p, gidx, &g);
 	MemoryContext old = MemoryContextSwitchTo(sift_f2s_gcx_reset(p));
-	const uint32 dflags = DEC_BATCH | DEC_REUSE_MEMBER | (p->pm != NULL && !sift_f2s_em_needed(p) ? DEC_MEMBER_FIRST : 0);
-
-	decode_sel(p, s, g, NULL, 0, SIFT_F2S_NEED_ALL, dflags, r);
+	decode_sel(p, s, g, NULL, 0, SIFT_F2S_NEED_ALL, DEC_BATCH | DEC_REUSE_MEMBER | DEC_MEMBER_FIRST, r);
 	MemoryContextSwitchTo(old);
 	*map = NULL;
 }

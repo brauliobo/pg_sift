@@ -673,6 +673,8 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 		if (!(b->spec.flags & SIFT_SMETA_MULTISET) && h->extra_topk[r - 1].has_min_max)
 			rows.want_extra |= 1U << (r - 1);
 	SRC_CALL(b, src->rows(src->arg, gidx, &rows, &map));
+	if (want_em && !sift_em_live(b->em))
+		want_em = false;
 	if (rows.n == 0)
 		return false;
 	b->stats.row_decodes++;
