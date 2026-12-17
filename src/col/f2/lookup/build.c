@@ -49,6 +49,7 @@ struct SiftDerivedListBuild
 	const SiftPreaggPlan *raw_plan;
 	uint32		raw_ng;
 	uint64		raw_cap;
+	uint64		base_bytes;
 	SiftSecInput *deps_sec_out;
 	SiftSecInput *raw_sec_out;
 	bool	   *deps_has_refs_out;
@@ -277,7 +278,13 @@ sift_derived_list_begin_on_view(const SiftListLookupSource *source, const SiftPr
 		b->h.flags |= SIFT_DERIVED_LIST_BYPASS_ONLY;
 		b->dependent = palloc0(sift_derived_list_dependency_bytes(ng));
 		sift_rdep_builder_init(&b->rdep, b->cx, Min(UINT64_C(8) << 20, cap / 4) * 2);
-		if (emit_raw_cube) { b->raw_plan = plan; b->raw_ng = ng; b->raw_cap = cap / 2; b->raw_cube = sift_lookup_raw_begin(b->cx, plan, &b->h, ng, cap / 2, false); }
+		if (emit_raw_cube)
+		{
+			b->raw_plan = plan;
+			b->raw_ng = ng;
+			b->raw_cap = Min(cap / 4, UINT64_C(4) << 20);
+			b->raw_cube = sift_lookup_raw_begin(b->cx, plan, &b->h, ng, b->raw_cap, false);
+		}
 	}
 	b->budget = (SiftPreaggBudget) {.slack = SIFT_PAG_BUDGET_SLACK,.cap = cap};
 	b->pa = sift_preagg_v2_begin(&definition, ng, &b->budget);
@@ -752,12 +759,17 @@ sift_derived_list_add(SiftDerivedListBuild *b, uint32 g, const SiftColIn *cols, 
 		const uint32 *off = cols[r->group].eoff;
 		const uint64 gbytes = Max(bytes, (uint64) (off[nrows] - off[0]) * DERIVED_ELEMENT_BYTES);
 
+		b->base_bytes += bytes;
 		sift_preagg_v2_grow(b->pa, g + 1);
 		complete = sift_preagg_v2_add_selected(b->pa, g, all, nrows, adict, selected, gbytes);
 		if (b->raw_cube != NULL)
 		{
 			if (complete)
+			{
 				(void) sift_lookup_raw_add(b->raw_cube, g, cols, adict, nrows, selected, gbytes);
+				if (sift_lookup_raw_used(b->raw_cube) > Max(b->base_bytes * 2, UINT64_C(256) << 10))
+					sift_lookup_raw_abort(b->raw_cube);
+			}
 			else
 				sift_lookup_raw_abort(b->raw_cube);
 		}
@@ -887,7 +899,18 @@ sift_derived_list_finish(SiftDerivedListBuild *b, uint32 ng, const SiftDictEnc *
 			{
 				uint64		rlen = 0;
 				void	   *rdata = sift_lookup_raw_finish(b->raw_cube, ng, images, &rlen);
-				if (rdata != NULL) *raw_sec = (SiftSecInput) {.tag = SEC_LOOKUP_RAW_CUBE, .data = rdata, .len = rlen};
+
+				if (rdata != NULL)
+				{
+					const uint64 raw_limit = Max(pa_len, UINT64_C(64) << 10);
+
+					if (b->base_bytes > 0 && rlen > Max(b->base_bytes * 2, UINT64_C(64) << 10))
+						pfree(rdata);
+					else if (rlen > raw_limit)
+						pfree(rdata);
+					else
+						*raw_sec = (SiftSecInput) {.tag = SEC_LOOKUP_RAW_CUBE, .data = rdata, .len = rlen};
+				}
 			}
 			if (b->dependent != NULL && b->ndependent > 0 && b->ndependent < ng)
 			{

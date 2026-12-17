@@ -506,6 +506,15 @@ sift_lookup_raw_abort(SiftLookupRawCubeBuild *rc)
 		rc->skip = true;
 }
 
+uint64
+sift_lookup_raw_used(const SiftLookupRawCubeBuild *rc)
+{
+	if (rc == NULL || rc->skip)
+		return 0;
+	return rc->budget.used_exempt + rc->budget.used[0] + rc->budget.used[1] +
+		rc->dict_bytes[0] + rc->dict_bytes[1];
+}
+
 typedef struct RawCopyCtx
 {
 	SiftLookupRawCubeBuild *dst;
