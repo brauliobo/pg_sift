@@ -35,12 +35,14 @@ if (( ! ${#TESTS[@]} )); then
 		' "$REPO/scripts/ci/regress-times.tsv" <(printf '%s\n' ${TESTS[@]+"${TESTS[@]}"}))
 	fi
 fi
+PREBUILT_ASAN=
+[[ ${SANITIZE:-} != 1 || -z ${SIFT_ROOT:-} || ! -d ${SIFT_ROOT} ]] || PREBUILT_ASAN=$SIFT_ROOT
 export SANITIZE=1
 
-if [[ -n ${SIFT_PREBUILT_ROOT:-} && -d ${SIFT_PREBUILT_ROOT} ]]; then
+if [[ -n $PREBUILT_ASAN ]]; then
 	rm -rf "$WORK" && mkdir -p "$WORK"
 	cd "$REPO"
-	export SIFT_TMP=$WORK/cluster SIFT_ROOT=$SIFT_PREBUILT_ROOT
+	export SIFT_TMP=$WORK/cluster SIFT_ROOT=$PREBUILT_ASAN
 else
 	rm -rf "$WORK" && mkdir -p "$WORK/tree"
 	copy_git_sources "$REPO" "$WORK/tree"
