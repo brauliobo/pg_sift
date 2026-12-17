@@ -719,22 +719,16 @@ sift_agg_shift_ts_safe(int64 ts, Interval iv, int64 *out)
 }
 
 static bool
-ts_is_unit_start(int64 t, ScopeTimeGrain grain)
+ts_is_month_start(int64 t)
 {
 	struct pg_tm tm;
 	fsec_t		fsec = 0;
 
 	if (t == PG_INT64_MIN)
 		return true;
-	if (t < MIN_TIMESTAMP || t >= END_TIMESTAMP || (t % USECS_PER_DAY) != 0 ||
-		timestamp2tm(t, NULL, &tm, &fsec, NULL, NULL) != 0 ||
-		tm.tm_mday != 1 || tm.tm_hour != 0 || tm.tm_min != 0 || tm.tm_sec != 0 || fsec != 0)
-		return false;
-	if (grain == SCOPE_GRAIN_YEAR)
-		return tm.tm_mon == 1;
-	if (grain == SCOPE_GRAIN_QUARTER)
-		return tm.tm_mon == 1 || tm.tm_mon == 4 || tm.tm_mon == 7 || tm.tm_mon == 10;
-	return true;
+	return t >= MIN_TIMESTAMP && t < END_TIMESTAMP && (t % USECS_PER_DAY) == 0 &&
+		timestamp2tm(t, NULL, &tm, &fsec, NULL, NULL) == 0 &&
+		tm.tm_mday == 1 && tm.tm_hour == 0 && tm.tm_min == 0 && tm.tm_sec == 0 && fsec == 0;
 }
 
 static bool
@@ -824,6 +818,8 @@ sift_agg_scope_windows_whole_units(const ScopePlan *p)
 
 	if (!p->spec.ranged)
 		return true;
+	if (grain != SCOPE_GRAIN_MONTH && grain != SCOPE_GRAIN_QUARTER && grain != SCOPE_GRAIN_YEAR)
+		return false;
 	for (int pi = 0; pi < np; pi++)
 	{
 		int64		lo = PG_INT64_MIN,
@@ -862,8 +858,8 @@ sift_agg_scope_windows_whole_units(const ScopePlan *p)
 		}
 		if (empty || (lo_known && hi_known && !hi_max && lo >= hi))
 			continue;
-		if ((lo_known && has_lo && !ts_is_unit_start(lo, grain)) ||
-			(hi_known && !hi_max && !ts_is_unit_start(hi, grain)))
+		if ((lo_known && has_lo && !ts_is_month_start(lo)) ||
+			(hi_known && !hi_max && !ts_is_month_start(hi)))
 			return false;
 	}
 	return true;
