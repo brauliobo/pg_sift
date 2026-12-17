@@ -389,10 +389,12 @@ arm_pair_disjoint_via_key(const TwoPlan *t, int a, int b, AttrNumber att, Oid co
 	const Const *ca = (sa != NULL && IsA(sa, Const)) ? (const Const *) sa : NULL;
 	const Const *cb = (sb != NULL && IsA(sb, Const)) ? (const Const *) sb : NULL;
 
+	/* Only arm a being NULL can collide with a null-extended spine-left row;
+	 * when arm b is NULL and arm a is proven non-null, arm a is disjoint from both. */
 	if (ca != NULL && ca->constisnull)
 		return allow_null_disjoint && expr_proven_notnull(t->arm[b].sub, eb);
 	if (cb != NULL && cb->constisnull)
-		return allow_null_disjoint && expr_proven_notnull(t->arm[a].sub, ea);
+		return expr_proven_notnull(t->arm[a].sub, ea);
 	if (ca != NULL && cb != NULL)
 		return const_bitwise_ok(ca, collid) && consts_differ(ca, cb, collid);
 	return false;
