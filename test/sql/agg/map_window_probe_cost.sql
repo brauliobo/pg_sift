@@ -100,7 +100,7 @@ DECLARE
   added int;
 BEGIN
   SET LOCAL sift.enable_agg=off;
-  EXECUTE 'CREATE TEMP TABLE wanted AS ' || q;
+  EXECUTE q;
   EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON' ||
     CASE WHEN current_setting('server_version_num')::int >= 180000 THEN ', SIFT' ELSE '' END ||
     ') ' || q INTO plan;
@@ -112,11 +112,16 @@ BEGIN
     FROM jsonb_path_query(pg, 'strict $.** ? (@."Index Name"=="by_key")') x;
 
   SET LOCAL sift.enable_agg=on;
-  EXECUTE 'CREATE TEMP TABLE got AS ' || q;
+  EXECUTE q;
   EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON' ||
     CASE WHEN current_setting('server_version_num')::int >= 180000 THEN ', SIFT' ELSE '' END ||
     ') ' || q INTO plan;
   actual := plan->0;
+
+  SET LOCAL sift.enable_agg=off;
+  EXECUTE 'CREATE TEMP TABLE wanted AS ' || q;
+  SET LOCAL sift.enable_agg=on;
+  EXECUTE 'CREATE TEMP TABLE got AS ' || q;
 
   SELECT count(*) INTO absent FROM (TABLE wanted EXCEPT ALL TABLE got) d;
   SELECT count(*) INTO added FROM (TABLE got EXCEPT ALL TABLE wanted) d;
@@ -144,6 +149,7 @@ BEGIN
     searches,
     native_path;
   DROP TABLE got, wanted;
+  COMMIT;
 END$$;
 
 CREATE PROCEDURE pg_temp.run_cases(stage text) LANGUAGE plpgsql AS $$
