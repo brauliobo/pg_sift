@@ -283,13 +283,14 @@ sift_agg_scan_cost(const SiftAggCostIn *in, Cost *startup, Cost *total)
 Cost
 sift_agg_two_shared_savings(const List *arm_paths)
 {
-	Cost		saved = 0;
+	Cost		sum_own = 0;
+	Cost		min_own = 0;
+	int			nsift = 0;
 
 	if (list_length(arm_paths) <= 1)
 		return 0;
-	for (int i = 1; i < list_length(arm_paths); i++)
+	foreach_ptr(Path, p, arm_paths)
 	{
-		const Path *p = (const Path *) list_nth(arm_paths, i);
 		const CustomPath *cp;
 		Cost		children = 0;
 		Cost		own;
@@ -304,9 +305,14 @@ sift_agg_two_shared_savings(const List *arm_paths)
 		foreach_ptr(Path, ch, cp->custom_paths)
 			children += ch->total_cost;
 		own = Max(cp->path.total_cost - children, 0.0);
-		saved += own * 0.45;
+		if (nsift == 0 || own < min_own)
+			min_own = own;
+		sum_own += own;
+		nsift++;
 	}
-	return saved;
+	if (nsift <= 1)
+		return 0;
+	return (sum_own - min_own) * 0.45;
 }
 
 static const Path *
@@ -373,11 +379,11 @@ sift_agg_two_dim_cost(const List *arm_paths)
 {
 	Cost		extra = 0;
 
-	for (int i = 0; i < list_length(arm_paths); i++)
+	foreach_ptr(Path, p, arm_paths)
 	{
-		const Path *p = (const Path *) list_nth(arm_paths, i);
 		const CustomPath *cp;
 		const SiftAggSpec *spec;
+		Cost		arm_extra = 0;
 
 		while (p != NULL && (IsA(p, SubqueryScanPath) || IsA(p, ProjectionPath)))
 			p = IsA(p, SubqueryScanPath) ? ((const SubqueryScanPath *) p)->subpath : ((const ProjectionPath *) p)->subpath;
@@ -399,16 +405,18 @@ sift_agg_two_dim_cost(const List *arm_paths)
 			if (xd->probed || xd->nkeys <= 0)
 				continue;
 			scan = unwrap_dim_scan(child);
-			if (scan == NULL || scan->parent == NULL || scan->parent->tuples <= 1000.0)
+			if (scan == NULL || scan->pathtype == T_Result || scan->parent == NULL ||
+				IS_DUMMY_REL(scan->parent) || scan->parent->tuples <= 1000.0)
 				continue;
 			if (dim_has_lazy_btree(scan->parent, xd))
 				continue;
 			floor_cost = Max((double) scan->parent->pages, 1.0) * seq_page_cost +
 				scan->parent->tuples * (cpu_tuple_cost + cpu_operator_cost * 2.0);
 			if (floor_cost > child->total_cost)
-				extra += floor_cost - child->total_cost;
+				arm_extra += floor_cost - child->total_cost;
 		}
-		break;					/* shared across streamed arms: price the unindexed build once */
+		if (arm_extra > extra)
+			extra = arm_extra;
 	}
 	return extra;
 }
