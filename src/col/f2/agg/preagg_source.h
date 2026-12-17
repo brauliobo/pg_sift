@@ -113,6 +113,12 @@ sift_preagg_dv_current(const SiftDerivedRecord *record, const SiftPartDesc *desc
 		record->link.src_ndead == desc->ndead;
 }
 
+static inline bool
+sift_preagg_dead_baked(const SiftPreaggStored *stored, const SiftDerivedRecord *record)
+{
+	return stored != NULL && record != NULL && (record->link.flags & SIFT_DERIVED_BATCH_DV) != 0;
+}
+
 typedef enum SiftPreaggFallbackReason
 {
 	SIFT_PREAGG_FB_NONE = 0,
