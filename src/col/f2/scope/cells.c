@@ -1,11 +1,12 @@
 /*
- * col/f2/scope/cells.c - the cells of the rows of a scope's ring, read from the granule of the entity part that holds them (f2_scope_ent.c orders the rows by granule).
+ * col/f2/scope/cells.c - the cells of the rows of a scope's ring, read from the granule of the entity part that holds them, after ordering the rows by granule.
  */
 #include "postgres.h"
 
 #include "utils/memutils.h"
 
 #include "col/f2/scope/int.h"
+#include "core/memtrack.h"
 
 /* The cells of the rows of one granule, decoded once for all of them */
 void
@@ -61,4 +62,41 @@ sift_f2s_granule_cells(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const 
 			}
 		}
 	}
+}
+
+static int
+by_granule(const void *a, const void *b)
+{
+	const SiftScopeNewest *x = *(const SiftScopeNewest *const *) a,
+			   *y = *(const SiftScopeNewest *const *) b;
+
+	return x->gidx < y->gidx ? -1 : x->gidx > y->gidx;
+}
+
+void
+sift_f2_scope_cells(SiftF2Scope *sc, const SiftScopeNewest *rows, int nrows, const int *leaves, int nleaves, SiftF2ScopeCell *cells)
+{
+	SiftF2ScopeParts *p = sc->entity.arg;
+	/* check-memory: allow the rows of one ring, at most its capacity */
+	const SiftScopeNewest **order = palloc(Max(nrows, 1) * sizeof(*order));
+	MemoryContext out = CurrentMemoryContext,
+				cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope row cells");
+
+	for (int k = 0; k < nrows; k++)
+		order[k] = &rows[k];
+	qsort(order, nrows, sizeof(*order), by_granule);
+	for (int k = 0, e; k < nrows; k = e)
+	{
+		MemoryContext old;
+		uint32		g;
+		SiftF2ScopeSlot *slot = sift_f2s_slot_of(p, order[k]->gidx, &g);
+
+		for (e = k; e < nrows && order[e]->gidx == order[k]->gidx; e++)
+			;
+		MemoryContextReset(cx);
+		old = MemoryContextSwitchTo(cx);
+		sift_f2s_granule_cells(p, slot, g, order + k, e - k, rows, leaves, nleaves, cells, out);
+		MemoryContextSwitchTo(old);
+	}
+	MemoryContextDelete(cx);
 }

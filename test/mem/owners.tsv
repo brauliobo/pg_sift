@@ -5082,6 +5082,7 @@ col/f2/scope/build_scan.c	callback	input_cleanup
 col/f2/scope/build_scan.c	loop	sift_f2s_cursor_find write_parts
 col/f2/scope/build_scan.c	loop*2	capture_entry sift_f2s_scan
 col/f2/scope/build_scan.c	read	input_at
+col/f2/scope/cells.c	allocate loop*3	sift_f2_scope_cells
 col/f2/scope/cells.c	allocate*7 loop*3	sift_f2s_granule_cells
 col/f2/scope/cfg.c	allocate loop	cfg_measures
 col/f2/scope/cfg.c	allocate*2	sift_f2s_predicate_init
@@ -5161,7 +5162,7 @@ col/f2/scope/dims_p1.c	loop*2	sift_f2s_dims_from_p1
 col/f2/scope/ent.c	allocate	ent_dead_rows
 col/f2/scope/ent.c	allocate loop	decode_flag_dead ent_strides
 col/f2/scope/ent.c	allocate loop*2	src_runs
-col/f2/scope/ent.c	allocate loop*3	sift_f2_scope_cells src_tail_ring
+col/f2/scope/ent.c	allocate loop*3	src_tail_ring
 col/f2/scope/ent.c	allocate*2	col_f8 col_ints
 col/f2/scope/ent.c	allocate*2 loop	sift_f2s_parts_new
 col/f2/scope/ent.c	allocate*2 loop*4	dead_rows_of
