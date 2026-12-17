@@ -378,7 +378,7 @@ read_key(ScopeState *st, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key
 		add_row(st, &cube, key, 0);
 		sift_scube_free(&cube);
 	}
-	else if (!st->spec->by_key && !st->spec->grouped_const && st->spec->nmap_groups == 0 && st->spec->ngroup_dims == 0 && st->spec->nkey_rel_groups == 0 && st->spec->nlookup_key_groups == 0 && st->spec->nbin_bands == 0)
+	else if (sift_f2_scope_is_scalar(st->spec))
 		add_row(st, sift_scube_none(), 0, 0);
 }
 
@@ -515,7 +515,7 @@ read_summary(ScopeState *st, SiftF2Scope *sc, const SiftScopeMonthWindow *w, con
 	{
 		if (nkeys == 0)
 		{
-			if (!st->spec->by_month && !st->spec->by_key && !st->spec->grouped_const && st->spec->nmap_groups == 0 && st->spec->ngroup_dims == 0 && st->spec->nkey_rel_groups == 0 && st->spec->nlookup_key_groups == 0 && st->spec->nbin_bands == 0)
+			if (sift_f2_scope_is_scalar(st->spec))
 				add_row(st, sift_scube_none(), 0, 0);
 			return !st->inexact;
 		}
@@ -734,7 +734,7 @@ read_open_sources(ScopeState *st, OpenSource *opened, int nopened, const SiftSco
 	{
 		st->dset1_meas = sift_scope_merge_dset1_meas(merge);
 		sift_scope_merge_emit(merge, emit_row, st);
-		if (!st->inexact && st->nrows == 0 && !st->spec->by_key && !st->spec->by_member && !st->spec->by_month && !st->spec->grouped_const && st->spec->nmap_groups == 0 && st->spec->nbin_bands == 0)
+		if (!st->inexact && st->nrows == 0 && sift_f2_scope_is_scalar(st->spec))
 			emit_row(st, 0, 0, sift_scube_none());
 	}
 	else if (merge != NULL)
@@ -849,6 +849,18 @@ scope_run(ScopeState *st, EState *estate)
 			st->kr_nulls = NULL;
 		}
 		PG_END_TRY();
+	}
+	else if (st->from_summary && nscopes == 0)
+	{
+		if (sift_f2_scope_is_scalar(st->spec))
+			emit_row(st, 0, 0, sift_scube_none());
+		else if (st->spec->member_rollup && st->spec->nperiods == 0)
+		{
+			st->member_is_null = true;
+			emit_row(st, 0, 0, sift_scube_none());
+			st->member_is_null = false;
+		}
+		st->from_summary = !st->inexact;
 	}
 	if (!st->from_summary && st->fallback == NULL)
 		st->fallback = sift_scope_xs.fallback != NULL ? sift_scope_xs.fallback :

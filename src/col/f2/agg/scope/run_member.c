@@ -893,3 +893,11 @@ sift_f2_scope_has_agg_kind(const ScopeSpec *sp, bool distinct)
 			return true;
 	return false;
 }
+
+/* An ungrouped statement: one row of aggregates, even over no scope */
+bool
+sift_f2_scope_is_scalar(const ScopeSpec *sp)
+{
+	return !sp->topk && !sp->by_key && !sp->by_member && !sp->by_month && !sp->grouped_const && sp->nmap_groups == 0 &&
+		sp->ngroup_dims == 0 && sp->nkey_rel_groups == 0 && sp->nlookup_key_groups == 0 && sp->nbin_bands == 0;
+}

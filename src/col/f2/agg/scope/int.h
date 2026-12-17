@@ -125,6 +125,7 @@ typedef void (*SiftScopeAddRowFn) (void *arg, const SiftScopeCubeAcc *c, int64 k
 /* run_member.c: filtered COUNT(DISTINCT member) Tier 2 fallback & perset=entity (by_member) reader */
 extern SiftScopeSpan sift_f2_scope_window_span(const SiftScopeMonthWindow *w);
 extern bool sift_f2_scope_has_agg_kind(const ScopeSpec *sp, bool distinct);
+extern bool sift_f2_scope_is_scalar(const ScopeSpec *sp);
 extern bool sift_f2_scope_col_check(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeMonthWindow *w,
 									ScopeTimeGrain grain, int32 month, const SiftAggCall *a,
 									const SiftScopeCubeAcc *c, int dset1_meas, uint64 *dval_out, bool *is_dist);
