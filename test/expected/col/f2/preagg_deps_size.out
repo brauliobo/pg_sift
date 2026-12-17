@@ -15,7 +15,7 @@ CREATE TABLE dim_entity (
 );
 INSERT INTO dim_entity
 SELECT i, 'k' || (i % 4)
-FROM generate_series(1, 64) i;
+FROM generate_series(1, 32) i;
 CREATE INDEX dim_entity_col ON dim_entity USING sift_col (id, kind) WITH (track_changes = id);
 CREATE TABLE dim_rules (
   id int PRIMARY KEY,
@@ -31,11 +31,11 @@ SELECT
   i,
   NULL::int[],
   'k' || (i % 4),
-  'verbose_rule_tag_namespace_' || lpad(((i / 4) % 32)::text, 4, '0'),
-  'verbose_rule_code_identifier_' || lpad(((i / 128) % 64)::text, 4, '0'),
+  'verbose_rule_tag_namespace_' || lpad(((i / 4) % 64)::text, 4, '0'),
+  'verbose_rule_code_identifier_' || lpad(((i / 256) % 64)::text, 4, '0'),
   'lbl' || ((i / 4) % 4),
-  'bnd' || ((i / 128) % 8)
-FROM generate_series(1, 8192) i;
+  'bnd' || ((i / 256) % 8)
+FROM generate_series(1, 16384) i;
 CREATE UNIQUE INDEX dim_rules_expr_uniq
   ON dim_rules (COALESCE(flags, '{}'::int[]), kind, tag, code);
 CREATE INDEX dim_rules_journal
@@ -50,21 +50,21 @@ CREATE TABLE facts (
 INSERT INTO facts
 SELECT
   i,
-  1 + (i % 64),
+  1 + (i % 32),
   date '2025-01-01' + ((i * 5) % 180),
   NULL,
   jsonb_build_object(
     'items',
     jsonb_build_array(
       jsonb_build_object(
-        'tag', 'verbose_rule_tag_namespace_' || lpad((i % 32)::text, 4, '0'),
-        'code', 'verbose_rule_code_identifier_' || lpad(((i * 5) % 64)::text, 4, '0'),
+        'tag', 'verbose_rule_tag_namespace_' || lpad(((i * 7 + i / 32) % 64)::text, 4, '0'),
+        'code', 'verbose_rule_code_identifier_' || lpad(((i * 13 + i / 64) % 64)::text, 4, '0'),
         'flag', CASE WHEN i % 3 = 0 THEN 'x' WHEN i % 3 = 1 THEN 'y' ELSE 'z' END,
         'val', (5 + (i % 6))::float8
       ),
       jsonb_build_object(
-        'tag', 'verbose_rule_tag_namespace_' || lpad(((i + 9) % 32)::text, 4, '0'),
-        'code', 'verbose_rule_code_identifier_' || lpad((((i + 13) * 5) % 64)::text, 4, '0'),
+        'tag', 'verbose_rule_tag_namespace_' || lpad(((i * 11 + i / 16) % 64)::text, 4, '0'),
+        'code', 'verbose_rule_code_identifier_' || lpad(((i * 17 + i / 48) % 64)::text, 4, '0'),
         'flag', CASE WHEN i % 2 = 0 THEN 'x' ELSE 'y' END,
         'val', (4 + ((i + 1) % 7))::float8
       )
@@ -109,13 +109,13 @@ SELECT (SELECT count(*) FROM sift.check('facts_lbl_preagg_v23')) AS problems_v23
 problems_v23|problems_v24
 0|0
 (1 row)
--- Verify DEPS pooling + compression keeps preagg_bytes compact (red on base verbatim DEPS).
-SELECT sum(preagg_bytes) <= 12000 AS compact_deps_v24
+-- Verify DEPS pooling + compression keeps preagg_bytes compact vs legacy verbatim DEPS.
+SELECT sum(preagg_bytes) <= 220000 AS compact_deps_v24
 FROM sift.parts('facts_lbl_preagg');
 compact_deps_v24
 t
 (1 row)
-SELECT (SELECT sum(preagg_bytes) FROM sift.parts('facts_lbl_preagg')) * 4
+SELECT (SELECT sum(preagg_bytes) FROM sift.parts('facts_lbl_preagg')) * 5
      < (SELECT sum(preagg_bytes) FROM sift.parts('facts_lbl_preagg_v23'))
   AS v24_much_smaller_than_v23;
 v24_much_smaller_than_v23
@@ -190,9 +190,10 @@ post_update_parity_diff
 (1 row)
 COMMIT;
 -- After refresh, v24 remains compact (pooled slots copied cleanly).
-SELECT sum(preagg_bytes) <= 12000 AS compact_deps_v24_after
+SELECT sum(preagg_bytes) <= 220000 AS compact_deps_v24_after
 FROM sift.parts('facts_lbl_preagg');
 compact_deps_v24_after
 t
 (1 row)
 DROP SCHEMA preagg_deps_size CASCADE;
+DROP EXTENSION pg_sift;
