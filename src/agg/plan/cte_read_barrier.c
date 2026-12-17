@@ -648,7 +648,7 @@ mark_from_rtis(const Node *n, uint8 keep_flags, uint8 *rt_flags, int nrtable)
 
 static void
 mat_barrier_from_walk(const Query *q, const List *stack, const Node *n, const Query *owner, const char *name,
-					  const Bitmapset *qvars, List *filters, uint8 keep_flags, uint8 *rt_flags, int nrtable,
+					  const Bitmapset *qvars, bool ec_direct, List *filters, uint8 keep_flags, uint8 *rt_flags, int nrtable,
 					  List **barriers_out)
 {
 	if (n == NULL)
@@ -661,7 +661,13 @@ mat_barrier_from_walk(const Query *q, const List *stack, const Node *n, const Qu
 
 		if (rte != NULL && (bms_is_empty(qvars) || (bms_num_members(qvars) == 1 && bms_is_member(rti, qvars))))
 		{
-			if ((cte = from_uncond_mat_barrier(q, stack, n, owner, name, NULL, 1, filters)) != NULL)
+			bool		inlined_wrap = rte->rtekind == RTE_SUBQUERY;
+
+			if (!inlined_wrap && rte->rtekind == RTE_CTE && !rte->self_reference && rte->ctelevelsup < (Index) list_length(stack))
+				foreach_node(CommonTableExpr, c, list_nth_node(Query, stack, rte->ctelevelsup)->cteList)
+					if (strcmp(c->ctename, rte->ctename) == 0) { inlined_wrap = sift_cte_inlined(c); break; }
+			if ((ec_direct || inlined_wrap) &&
+				(cte = from_uncond_mat_barrier(q, stack, n, owner, name, NULL, 1, filters)) != NULL)
 			{
 				rt_flags[rti] = keep_flags;
 				if (barriers_out != NULL)
@@ -670,7 +676,7 @@ mat_barrier_from_walk(const Query *q, const List *stack, const Node *n, const Qu
 		}
 	}
 	else if (IsA(n, FromExpr) && list_length(((const FromExpr *) n)->fromlist) == 1)
-		mat_barrier_from_walk(q, stack, linitial(((const FromExpr *) n)->fromlist), owner, name, qvars, filters, keep_flags, rt_flags, nrtable, barriers_out);
+		mat_barrier_from_walk(q, stack, linitial(((const FromExpr *) n)->fromlist), owner, name, qvars, ec_direct, filters, keep_flags, rt_flags, nrtable, barriers_out);
 	else if (IsA(n, JoinExpr))
 	{
 		const JoinExpr *j = (const JoinExpr *) n;
@@ -691,7 +697,7 @@ mat_barrier_from_walk(const Query *q, const List *stack, const Node *n, const Qu
 				Relids rels = get_relids_in_jointree(unconstify(Node *, other[i]), true, true);
 
 				if (!bms_overlap(qvars, rels))
-					mat_barrier_from_walk(q, stack, sides[i], owner, name, qvars, filters, keep_flags, rt_flags, nrtable, barriers_out);
+					mat_barrier_from_walk(q, stack, sides[i], owner, name, qvars, ec_direct, filters, keep_flags, rt_flags, nrtable, barriers_out);
 				bms_free(rels);
 			}
 	}
@@ -724,9 +730,11 @@ sift_cte_mat_barrier_props(const Query *q, const Query *f, const List *stack, co
 		q->rowMarks != NIL || q->hasTargetSRFs || quals == NULL ||
 		!barrier_outer_quals_ok(quals, &quals))
 		return;
+	const bool	ec_direct = !agg_node_may_raise(quals) && sift_cte_quals_ec_safe(quals, EC_ALLOW_IS_NULL);
+
 	filters = barrier_filters(quals);
 	qvars = pull_varnos(NULL, quals);
-	mat_barrier_from_walk(q, stack, (const Node *) f->jointree, owner, name, qvars, filters,
+	mat_barrier_from_walk(q, stack, (const Node *) f->jointree, owner, name, qvars, ec_direct, filters,
 						  RT_UNCOND | (whole ? RT_WHOLE : 0) |
 						  (!sift_cte_planner_replaces((Node *) q->targetList, NULL) ? (RT_UNCOND_W | RT_LOCAL_UNCOND_W) : 0),
 						  rt_flags, nrtable, barriers_out);

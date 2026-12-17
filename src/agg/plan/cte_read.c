@@ -438,7 +438,7 @@ walk_level(Query *q, ReaderOutputs outputs, bool whole, bool uncond, ReadWalk *r
 	const int	copies_before = rw->copies;
 	uint8	   *rt_flags, q_flags = 0;
 	bool		post_join_filter = false;
-	bool		uncovered = false, sub_raises = false, own_raises, union_sib_raises = false, sub_unexcused = false;
+	bool		uncovered = false, sub_raises = false, own_raises, union_sib_raises = false, sub_unexcused = false, cte_unexcused = false;
 	bool		reads = false, rtable_reads = false, all_bar = true, has_bar = false, all_qbar = true, has_qbar = false;
 	bool		uncond_reach = false, sub_excused = false;
 	const bool	is_union_all = q->setOperations != NULL && sift_cte_union_all(q->setOperations) &&
@@ -670,7 +670,7 @@ walk_level(Query *q, ReaderOutputs outputs, bool whole, bool uncond, ReadWalk *r
 				if (is_union_all && !sift_cte_ref_in_reading(q, cte->ctename, read_rtis, read_ctes))
 					union_sib_raises = true;
 				else
-					sub_unexcused = true;
+					cte_unexcused = true;
 			}
 			else
 				sub_raises |= child_raises == READER_RAISES;
@@ -750,6 +750,7 @@ walk_level(Query *q, ReaderOutputs outputs, bool whole, bool uncond, ReadWalk *r
 				sub_unexcused = false;
 			}
 		}
+		sub_unexcused |= cte_unexcused;
 		quiet_barrier = rw->quiet_body && ((!rtable_reads && !sw.reads) || (!direct && all_qbar && has_qbar));
 		rw->full_join_order_needed |= reads && post_join_filter;
 		own_raises = !(reads && post_join_filter) && !list_member_ptr(rw->safe_queries, q) &&
