@@ -38,198 +38,14 @@
 #include "agg/source_rel.h"
 #include "agg/expr/pg.h"
 #include "agg/unique_key.h"
-#include "utils/memutils.h"
-#ifdef SIFT_TESTING
-#include "access/htup_details.h"
-#include "funcapi.h"
-#include "agg/join/plan.h"
-
-static int64 lateral_dim_subq_plans;
-static int64 keyed_dim_subq_plans;
-static int64 lateral_dim_memo_hits;
-static int64 keyed_dim_memo_hits;
-#endif
-
-typedef struct LateralDimMemoEntry
-{
-	const PlannerInfo *home;
-	const RelOptInfo *lateral;
-	Index		relid;
-	Index	   *map;
-	int			map_len;
-	Bitmapset  *attrs;
-	bool		unread;
-	bool		ok;
-	SiftAggLateralDim dim;
-	struct LateralDimMemoEntry *next;
-} LateralDimMemoEntry;
-
-typedef struct KeyedDimMemoEntry
-{
-	const PlannerInfo *home;
-	const RelOptInfo *lateral;
-	Index		relid;
-	Index	   *map;
-	int			map_len;
-	Bitmapset  *attrs;
-	const RelOptInfo *fact;
-	bool		has_elem;
-	List	   *rels;
-	List	   *kquals;
-	bool		ok;
-	SiftAggLateralDim dim;
-	struct KeyedDimMemoEntry *next;
-} KeyedDimMemoEntry;
-
-typedef struct LateralPlanMemo
-{
-	MemoryContextCallback gone;
-	PlannerInfo *root;
-	LateralDimMemoEntry *dims;
-	KeyedDimMemoEntry *keyed;
-	struct LateralPlanMemo *prev;
-	struct LateralPlanMemo *next;
-} LateralPlanMemo;
-
-static LateralPlanMemo *lateral_memos;
-
-static void
-lateral_memo_gone(void *arg)
-{
-	LateralPlanMemo *m = (LateralPlanMemo *) arg;
-
-	if (m->prev != NULL)
-		m->prev->next = m->next;
-	else if (lateral_memos == m)
-		lateral_memos = m->next;
-	if (m->next != NULL)
-		m->next->prev = m->prev;
-	m->prev = m->next = NULL;
-}
-
-static LateralPlanMemo *
-lateral_memo_of(PlannerInfo *root)
-{
-	LateralPlanMemo *m;
-
-	for (m = lateral_memos; m != NULL; m = m->next)
-		if (m->root == root)
-			return m;
-	m = MemoryContextAllocZero(root->planner_cxt, sizeof(LateralPlanMemo));
-	m->root = root;
-	m->gone = (MemoryContextCallback) {.func = lateral_memo_gone,.arg = m};
-	MemoryContextRegisterResetCallback(root->planner_cxt, &m->gone);
-	m->next = lateral_memos;
-	if (lateral_memos != NULL)
-		lateral_memos->prev = m;
-	lateral_memos = m;
-	return m;
-}
-
-static bool
-memo_map_equal(const Index *a, int alen, const Index *b, int blen)
-{
-	if (a == NULL && b == NULL)
-		return true;
-	if (a == NULL || b == NULL || alen != blen)
-		return false;
-	return memcmp(a, b, (size_t) alen * sizeof(Index)) == 0;
-}
-
-static Index *
-memo_map_copy(MemoryContext cxt, const Index *map, int len)
-{
-	Index	   *copy;
-
-	if (map == NULL || len <= 0)
-		return NULL;
-	copy = MemoryContextAlloc(cxt, (size_t) len * sizeof(Index));
-	memcpy(copy, map, (size_t) len * sizeof(Index));
-	return copy;
-}
-
-static bool
-memo_ptr_list_equal(const List *a, const List *b)
-{
-	ListCell   *la,
-			   *lb;
-
-	if (list_length(a) != list_length(b))
-		return false;
-	forboth(la, a, lb, b)
-		if (lfirst(la) != lfirst(lb))
-			return false;
-	return true;
-}
+#include "agg/lateral_memo.h"
 #include "core/compat.h"
 
-/* the query levels above the sub-select that its expressions read: its own columns are level 0 */
-typedef struct Levels
-{
-	bool		local;
-	bool		up1;
-	bool		up2;
-	bool		deeper;
-} Levels;
-
-static bool
-levels_walker(Node *n, Levels *r)
-{
-	if (n == NULL)
-		return false;
-	if (IsA(n, Var))
-	{
-		const int	up = ((const Var *) n)->varlevelsup;
-
-		r->local |= up == 0;
-		r->up1 |= up == 1;
-		r->up2 |= up == 2;
-		r->deeper |= up > 2;
-		return false;
-	}
-	if (IsA(n, SubLink) || IsA(n, Aggref) || IsA(n, WindowFunc) || IsA(n, PlaceHolderVar))
-	{
-		r->deeper = true;
-		return false;
-	}
-	return expression_tree_walker(n, levels_walker, r);
-}
-
-static Levels
-levels_of(Node *n)
-{
-	Levels		r = {0};
-
-	levels_walker(n, &r);
-	return r;
-}
-
-/* the columns the sub-select reads outside itself, as columns of the planner of the node: those one level up are of home (map names their relation in root), those two up are of root */
-typedef struct Lift
-{
-	const Index *map;
-	bool		ok;
-} Lift;
-
-static Node *
-lift_columns(Node *n, Lift *l)
-{
-	Var		   *v;
-
-	if (n == NULL)
-		return NULL;
-	if (!IsA(n, Var))
-		return expression_tree_mutator(n, lift_columns, l);
-	v = copyObject((Var *) n);
-	if (l->map != NULL && v->varlevelsup == 1)
-	{
-		v->varno = v->varnosyn = l->map[v->varno];
-		l->ok &= v->varno != 0;
-	}
-	v->varlevelsup = 0;
-	v->varnullingrels = NULL;
-	return (Node *) v;
-}
+#define Levels			SiftAggLatLevels
+#define Lift			SiftAggLatLift
+#define levels_walker	sift_agg_lat_levels_walker
+#define levels_of		sift_agg_lat_levels_of
+#define lift_columns	sift_agg_lat_lift_columns
 
 /* the equalities that tie the sub-select's table to the relations before it, and the conditions of the table alone */
 typedef struct Ties
@@ -863,7 +679,7 @@ sift_agg_lateral_dim_plan(PlannerInfo *root, const RangeTblEntry *lrte, const Ra
 	if (dq == NULL || r.up1 || r.up2 || r.deeper)
 		return false;
 #ifdef SIFT_TESTING
-	lateral_dim_subq_plans++;
+	sift_agg_lateral_memo_note_dim_plan();
 #endif
 	sub = sift_subquery_planner(root->glob, dq, root, lrte->eref->aliasname);
 	out->gates = t->gates;
@@ -884,39 +700,13 @@ static bool
 sift_agg_lateral_dim(PlannerInfo *root, const PlannerInfo *home, const RangeTblEntry *lrte, const RangeTblEntry *rte, const Index *map,
 					 RelOptInfo *lateral, Index relid, bool unread, const Ties *t, const Bitmapset *attrs, SiftAggLateralDim *out)
 {
-	LateralPlanMemo *memo = lateral_memo_of(root);
 	const int	map_len = map != NULL ? home->simple_rel_array_size : 0;
-	LateralDimMemoEntry *e;
-	MemoryContext oldcxt;
 	bool		ok;
 
-	for (e = memo->dims; e != NULL; e = e->next)
-		if (e->home == home && e->lateral == lateral && e->relid == relid && e->unread == unread &&
-			memo_map_equal(e->map, e->map_len, map, map_len) && bms_equal(e->attrs, attrs))
-		{
-#ifdef SIFT_TESTING
-			lateral_dim_memo_hits++;
-#endif
-			if (e->ok)
-				*out = e->dim;
-			return e->ok;
-		}
+	if (sift_agg_lateral_memo_find_dim(root, home, lateral, relid, map, map_len, attrs, unread, out, &ok))
+		return ok;
 	ok = sift_agg_lateral_dim_plan(root, lrte, rte, map, lateral, relid, unread, t, attrs, out);
-	oldcxt = MemoryContextSwitchTo(root->planner_cxt);
-	e = palloc0(sizeof(LateralDimMemoEntry));
-	e->home = home;
-	e->lateral = lateral;
-	e->relid = relid;
-	e->map = memo_map_copy(root->planner_cxt, map, map_len);
-	e->map_len = map_len;
-	e->attrs = bms_copy(attrs);
-	e->unread = unread;
-	e->ok = ok;
-	if (ok)
-		e->dim = *out;
-	e->next = memo->dims;
-	memo->dims = e;
-	MemoryContextSwitchTo(oldcxt);
+	sift_agg_lateral_memo_put_dim(root, home, lateral, relid, map, map_len, attrs, unread, ok, out);
 	return ok;
 }
 
@@ -997,38 +787,23 @@ keyed_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *la
 		if (!ri->pseudoconstant && !agg_node_may_raise((Node *) ri->clause) && !contain_volatile_functions((Node *) ri->clause))
 			kquals = list_append_unique_ptr(kquals, ri->clause);
 	{
-		LateralPlanMemo *memo = lateral_memo_of(root);
 		const int	map_len = map != NULL ? home->simple_rel_array_size : 0;
 		const bool	has_elem = sh->elem != NULL;
-		KeyedDimMemoEntry *e;
-		MemoryContext oldcxt;
 		bool		ok = false;
 
-		for (e = memo->keyed; e != NULL; e = e->next)
-			if (e->home == home && e->lateral == lateral && e->relid == relid &&
-				e->fact == sh->fact && e->has_elem == has_elem &&
-				memo_map_equal(e->map, e->map_len, map, map_len) &&
-				bms_equal(e->attrs, attrs) &&
-				memo_ptr_list_equal(e->rels, rels) &&
-				equal(e->kquals, kquals))
-			{
-#ifdef SIFT_TESTING
-				keyed_dim_memo_hits++;
-#endif
-				if (e->ok)
-				{
-					*out = e->dim;
-					if (rels_out != NULL)
-						*rels_out = rels;
-				}
-				return e->ok;
-			}
+		if (sift_agg_lateral_memo_find_keyed(root, home, lateral, relid, map, map_len, attrs,
+											 sh->fact, has_elem, rels, kquals, out, &ok))
+		{
+			if (ok && rels_out != NULL)
+				*rels_out = rels;
+			return ok;
+		}
 		if ((keys = sift_agg_keys_query(root, rels, kquals, cols)) != NULL)
 		{
 			if (has_elem)
 				sift_agg_keys_order(keys, cols, t->keys, t->probes, scan_of(native_path(lateral)));
 #ifdef SIFT_TESTING
-			keyed_dim_subq_plans++;
+			sift_agg_lateral_memo_note_keyed_plan();
 #endif
 			planned = sift_subquery_planner(root->glob, keyed_query(attrs, sub, keys, t, cols), root, lrte->eref->aliasname);
 			out->rel = dimension_rel(root, lateral, relid, planned, t, attrs, out);
@@ -1048,24 +823,8 @@ keyed_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *la
 				}
 			}
 		}
-		oldcxt = MemoryContextSwitchTo(root->planner_cxt);
-		e = palloc0(sizeof(KeyedDimMemoEntry));
-		e->home = home;
-		e->lateral = lateral;
-		e->relid = relid;
-		e->map = memo_map_copy(root->planner_cxt, map, map_len);
-		e->map_len = map_len;
-		e->attrs = bms_copy(attrs);
-		e->fact = sh->fact;
-		e->has_elem = has_elem;
-		e->rels = list_copy(rels);
-		e->kquals = copyObject(kquals);
-		e->ok = ok;
-		if (ok)
-			e->dim = *out;
-		e->next = memo->keyed;
-		memo->keyed = e;
-		MemoryContextSwitchTo(oldcxt);
+		sift_agg_lateral_memo_put_keyed(root, home, lateral, relid, map, map_len, attrs,
+										sh->fact, has_elem, rels, kquals, ok, out);
 		if (ok && rels_out != NULL)
 			*rels_out = rels;
 		return ok;
@@ -1217,31 +976,3 @@ sift_agg_lateral_adopt(PlannerInfo *root, const List *dim_paths, const List *dim
 	forboth(pc, dim_paths, sc, dim_plans)
 		sift_agg_lateral_register(root, ((Path *) lfirst(pc))->parent, lfirst(sc));
 }
-
-#ifdef SIFT_TESTING
-PG_FUNCTION_INFO_V1(sift_test_lateral_plan_stats);
-Datum
-sift_test_lateral_plan_stats(PG_FUNCTION_ARGS)
-{
-	bool		reset = PG_GETARG_BOOL(0);
-	TupleDesc	tupdesc;
-	Datum		values[5];
-	bool		nulls[5] = {false, false, false, false, false};
-
-	if (get_call_result_type(fcinfo, NULL, &tupdesc) != TYPEFUNC_COMPOSITE)
-		elog(ERROR, "return type must be a row type");
-	values[0] = Int64GetDatum(lateral_dim_subq_plans);
-	values[1] = Int64GetDatum(keyed_dim_subq_plans);
-	values[2] = Int64GetDatum(sift_agg_join_test_try_fact_calls(reset));
-	values[3] = Int64GetDatum(lateral_dim_memo_hits);
-	values[4] = Int64GetDatum(keyed_dim_memo_hits);
-	if (reset)
-	{
-		lateral_dim_subq_plans = 0;
-		keyed_dim_subq_plans = 0;
-		lateral_dim_memo_hits = 0;
-		keyed_dim_memo_hits = 0;
-	}
-	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(tupdesc, values, nulls)));
-}
-#endif

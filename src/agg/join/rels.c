@@ -12,6 +12,7 @@
 #include "agg/join/batch_agg.h"
 #include "agg/join/join.h"
 #include "agg/join/pairs.h"
+#include "agg/join/plan.h"
 #include "agg/plan/ast.h"
 #include "agg/plan/int.h"
 #include "agg/plan_id.h"
@@ -353,4 +354,58 @@ sift_agg_batch_path_rows(const Path *path)
 		return Min(rows, path->rows);
 	}
 	return 0;
+}
+
+#ifdef SIFT_TESTING
+static int64 join_try_fact_calls;
+
+void sift_agg_join_note_try_fact(void) { join_try_fact_calls++; }
+
+int64
+sift_agg_join_test_try_fact_calls(bool reset)
+{
+	int64		n = join_try_fact_calls;
+
+	if (reset)
+		join_try_fact_calls = 0;
+	return n;
+}
+#endif
+
+void
+sift_agg_join_collect_lateral(PlannerInfo *root, Relids base, bool topk, Relids *lat_fns, Relids *lat_non_subq)
+{
+	int			r = -1;
+
+	*lat_fns = NULL;
+	*lat_non_subq = NULL;
+	if (!root->hasLateralRTEs)
+		return;
+	while ((r = bms_next_member(base, r)) >= 0)
+	{
+		const RelOptInfo *rel = root->simple_rel_array[r];
+
+		if (rel == NULL || rel->lateral_relids == NULL)
+			continue;
+		if (rel->rtekind != RTE_SUBQUERY)
+			*lat_non_subq = bms_add_member(*lat_non_subq, r);
+		if (!topk && rel->reloptkind == RELOPT_BASEREL && rel->rtekind == RTE_FUNCTION &&
+			bms_membership(rel->lateral_relids) == BMS_SINGLETON)
+			*lat_fns = bms_add_member(*lat_fns, r);
+	}
+}
+
+bool
+sift_agg_join_fact_needs_elem(PlannerInfo *root, Relids lat_non_subq, int fact_relid)
+{
+	int			e = -1;
+
+	while ((e = bms_next_member(lat_non_subq, e)) >= 0)
+	{
+		const RelOptInfo *erel = root->simple_rel_array[e];
+
+		if (e != fact_relid && erel != NULL && bms_is_member(fact_relid, erel->lateral_relids))
+			return true;
+	}
+	return false;
 }

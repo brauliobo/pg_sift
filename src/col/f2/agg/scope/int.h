@@ -142,9 +142,14 @@ extern void sift_f2_scope_map_each_emit(SiftF2Scope *sc, const ScopeSpec *sp, co
 										const SiftScopeCubeAcc *c, const Datum *kr_vals, const bool *kr_nulls,
 										int64 merged_keys, Datum member_key_datum, TupleDesc tdesc,
 										SiftScopeEmitRow emit, void *arg, bool *inexact);
+extern bool sift_f2_scope_fill_common_col(const ScopeSpec *sp, ScopeTimeGrain grain, Datum key, int32 month,
+										  Datum member_key_datum, int ci, Datum *v);
 extern void sift_f2_scope_bin_band_emit(const ScopeSpec *sp, ScopeTimeGrain grain, Datum key, int32 month,
 										const SiftScopeCubeAcc *c, const Datum *kr_vals, const bool *kr_nulls,
 										Datum member_key_datum, SiftScopeEmitRow emit, void *arg, bool *inexact);
+extern bool sift_f2_scope_bin_band_emit_leaf(const ScopeSpec *sp, ScopeTimeGrain grain, Datum key, int32 month,
+											 const SiftScopeLeafAgg *l, int map_slot_rep, const Datum *kr_vals,
+											 const bool *kr_nulls, Datum member_key_datum, SiftScopeEmitRow emit, void *arg);
 
 extern PGDLLIMPORT const CustomScanMethods sift_agg_scope_plan_methods;
 

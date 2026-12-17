@@ -129,9 +129,9 @@ INSERT INTO case_sql VALUES
     LEFT JOIN b5 USING (entity_id, origin)
   )
   SELECT w.entity_id, w.origin, w.v1,
-         round(g.avg_v1::numeric, 6) AS grp_avg
+         round(g.avg_s1::numeric, 6) AS grp_avg
   FROM blended w
-  LEFT JOIN (SELECT origin, avg(v1) AS avg_v1 FROM blended WHERE v4 > 0 GROUP BY 1) g
+  LEFT JOIN (SELECT origin, avg(v1) AS avg_s1 FROM blended WHERE v4 > 0 GROUP BY 1) g
     ON g.origin = w.origin
 $q$),
 (2, 'selfjoin_select_ratio', $q$
@@ -156,10 +156,10 @@ $q$),
     LEFT JOIN b5 USING (entity_id, origin)
   )
   SELECT w.entity_id, w.origin, w.v1,
-         round(g.avg_v1::numeric, 6) AS grp_avg,
-         round((w.v1 / NULLIF(g.avg_v1, 0))::numeric, 6) AS idx_ratio
+         round(g.avg_s1::numeric, 6) AS grp_avg,
+         round((w.v1 / NULLIF(g.avg_s1, 0))::numeric, 6) AS idx_ratio
   FROM blended w
-  LEFT JOIN (SELECT origin, avg(v1) AS avg_v1 FROM blended WHERE v4 > 0 GROUP BY 1) g
+  LEFT JOIN (SELECT origin, avg(v1) AS avg_s1 FROM blended WHERE v4 > 0 GROUP BY 1) g
     ON g.origin = w.origin
 $q$),
 (3, 'selfjoin_ratio_where', $q$
@@ -185,10 +185,10 @@ $q$),
   ),
   scored AS (
     SELECT w.entity_id, w.origin, w.v1,
-           round(g.avg_v1::numeric, 6) AS grp_avg,
-           round((w.v1 / NULLIF(g.avg_v1, 0))::numeric, 6) AS idx_ratio
+           round(g.avg_s1::numeric, 6) AS grp_avg,
+           round((w.v1 / NULLIF(g.avg_s1, 0))::numeric, 6) AS idx_ratio
     FROM blended w
-    LEFT JOIN (SELECT origin, avg(v1) AS avg_v1 FROM blended WHERE v4 > 0 GROUP BY 1) g
+    LEFT JOIN (SELECT origin, avg(v1) AS avg_s1 FROM blended WHERE v4 > 0 GROUP BY 1) g
       ON g.origin = w.origin
   )
   SELECT * FROM scored
@@ -254,9 +254,9 @@ $q$),
   ),
   scored AS (
     SELECT w.entity_id, w.origin, w.v1,
-           round(g.avg_v1::numeric, 6) AS grp_avg
+           round(g.avg_s1::numeric, 6) AS grp_avg
     FROM blended w
-    LEFT JOIN (SELECT origin, v3, avg(v1) AS avg_v1 FROM blended WHERE v4 > 0 GROUP BY 1, 2) g
+    LEFT JOIN (SELECT origin, v3, avg(v1) AS avg_s1 FROM blended WHERE v4 > 0 GROUP BY 1, 2) g
       ON g.origin = w.origin AND g.v3 = w.v3
   )
   SELECT * FROM scored
@@ -317,9 +317,9 @@ FROM (VALUES ($q$
   b1 AS (SELECT entity_id, origin, count(*) AS v1 FROM scoped_facts GROUP BY 1, 2),
   b2 AS (SELECT entity_id, origin, count(DISTINCT fact_id) AS v2 FROM scoped_facts GROUP BY 1, 2),
   blended AS (SELECT b1.entity_id, b1.origin, b1.v1, b2.v2 FROM b1 LEFT JOIN b2 USING (entity_id, origin))
-  SELECT w.entity_id, w.v1 / NULLIF(g.avg_v1, 0)
+  SELECT w.entity_id, w.v1 / NULLIF(g.avg_s1, 0)
   FROM blended w
-  LEFT JOIN (SELECT origin, avg(v1) AS avg_v1 FROM blended GROUP BY 1) g ON g.origin = w.origin
+  LEFT JOIN (SELECT origin, avg(v1) AS avg_s1 FROM blended GROUP BY 1) g ON g.origin = w.origin
   WHERE w.entity_id = 1 AND w.entity_id = 2
 $q$)) t(q);
  same_dummy |               outcome               

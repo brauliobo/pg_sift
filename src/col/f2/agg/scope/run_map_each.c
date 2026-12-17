@@ -377,61 +377,8 @@ sift_f2_scope_map_each_emit(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScop
 
 			if (!(l->zflags & SIFT_SLA_BINS))
 				return (void) (*inexact = true);
-			for (int b = 0; b < sp->nbin_bands; b++)
-			{
-				const uint8 bm = sp->bin_band_masks[b] & 31;
-				uint64		band_rows = 0;
-
-				for (int k = 0; k < 5; k++)
-					if ((bm >> k) & 1)
-						band_rows += l->bin_n[k];
-				if (band_rows == 0)
-					continue;
-				v = palloc0(Max(sp->ncols, 1) * sizeof(Datum));
-				n = palloc0(Max(sp->ncols, 1) * sizeof(bool));
-				for (int i = 0; i < sp->ncols; i++)
-				{
-					const int	ci = sp->col[i];
-					const int	mkidx = scope_col_idx(ci, SCOPE_COL_MAP_KEY);
-					const int	kridx = scope_col_idx(ci, SCOPE_COL_KEY_REL_GROUP);
-
-					if (scope_col_idx(ci, SCOPE_COL_BIN_BAND) == 0)
-					{
-						const Const *bv = list_nth_node(Const, sp->bin_band_vals, b);
-
-						n[i] = bv->constisnull;
-						v[i] = bv->constvalue;
-					}
-					else if (mkidx >= 0)
-						fill_map_key_col(sp, grp_rep[g], mkidx, &v[i], &n[i]);
-					else if (kridx >= 0 && kr_vals != NULL)
-					{
-						n[i] = kr_nulls[kridx];
-						v[i] = kr_vals[kridx];
-					}
-					else if (scope_col_idx(ci, SCOPE_COL_PERIOD) >= 0)
-						n[i] = false;
-					else if (ci >= 0)
-					{
-						const SiftAggCall *call = &sp->agg[ci];
-						const uint8 em = call->fclause > 0 ? (bm & (uint8) (call->fclause - 1)) : bm;
-						uint64		cnt = 0;
-
-						for (int k = 0; k < 5; k++)
-							if ((em >> k) & 1)
-								cnt += l->bin_n[k];
-						v[i] = Int64GetDatum((int64) cnt);
-					}
-					else if (ci == SCOPE_COL_KEY)
-						v[i] = sp->by_member ? member_key_datum : key;
-					else if (ci == SCOPE_COL_MEMBER)
-						v[i] = key;
-					else if (ci == SCOPE_COL_MONTH)
-						v[i] = sift_f2_scope_bucket_datum(sp, grain, month);
-				}
-				emit(arg, v, n);
-				emitted = true;
-			}
+			emitted |= sift_f2_scope_bin_band_emit_leaf(sp, grain, key, month, l, grp_rep[g],
+														kr_vals, kr_nulls, member_key_datum, emit, arg);
 			continue;
 		}
 		v = palloc0(Max(sp->ncols, 1) * sizeof(Datum));
@@ -482,12 +429,8 @@ sift_f2_scope_map_each_emit(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScop
 				}
 				v[i] = is_dist ? Int64GetDatum((int64) dval) : sift_f2_scope_agg_datum(&call, agg_c, &n[i]);
 			}
-			else if (ci == SCOPE_COL_KEY)
-				v[i] = sp->by_member ? member_key_datum : key;
-			else if (ci == SCOPE_COL_MEMBER)
-				v[i] = key;
-			else if (ci == SCOPE_COL_MONTH)
-				v[i] = sift_f2_scope_bucket_datum(sp, grain, month);
+			else if (sift_f2_scope_fill_common_col(sp, grain, key, month, member_key_datum, ci, &v[i]))
+				;
 			else if (ci == SCOPE_COL_KEYS)
 			{
 				if (c->leaf[use_attno].nnull > 0 || nslots_in_g > 1)

@@ -113,6 +113,8 @@ agg/jsonpath.h
 agg/kern/test.c
 agg/lateral_keys.c
 agg/lateral_keys.h
+agg/lateral_memo.c
+agg/lateral_memo.h
 agg/lateral_plan.c
 agg/lateral_plan.h
 agg/lateral_refs.c
