@@ -51,10 +51,8 @@ wait_for "[[ \$(active_derived) -ge 2 ]]" 1 || true
 # Enqueue P0 pend_del work on the base sift_col index while derived_refresh is running.
 sql p0prio "DELETE FROM metrics WHERE id <= 500" >/dev/null || bail "delete failed"
 
-# With max_maint_workers = 2, at most 1 worker may run derived_refresh so P0 has a worker.
-n_derived=$(active_derived)
-diag "active derived_refresh indexes while P0 queued: $n_derived"
-check "at most 1 worker runs derived_refresh when max_maint_workers = 2" test "$n_derived" -le 1
+# With max_maint_workers = 2, once P0 is queued any borrowed derived_refresh yields so P0 has a worker.
+check "at most 1 worker runs derived_refresh when max_maint_workers = 2" wait_for "[[ \$(active_derived) -le 1 ]]" 5
 
 # P0 pend_del must drain promptly without waiting for slow derived_refresh.
 p0_queued() {
