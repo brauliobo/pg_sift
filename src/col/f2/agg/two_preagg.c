@@ -829,9 +829,15 @@ two_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 			ctx->permanent_no_cube = true;
 		return false;
 	}
-	if (!ctx->bound || ctx->part_gen != o->desc->part_gen || ctx->stored != NIL || o->gd == NULL)
-		return two_preagg_bind_or_try_granule(ctx, o, two_preagg_try_bound);
-	return two_preagg_try_bound(ctx, o);
+	bool		ok = (!ctx->bound || ctx->part_gen != o->desc->part_gen || ctx->stored != NIL || o->gd == NULL)
+		? two_preagg_bind_or_try_granule(ctx, o, two_preagg_try_bound)
+		: two_preagg_try_bound(ctx, o);
+	if (!ok && o->gd != NULL && ctx->ext != NULL && ctx->ext->bail_no_cube &&
+		ctx->u->stats->grans_preagg == ctx->pull_grans0 &&
+		(ctx->permanent_no_cube || ctx->gran_data_rejected ||
+		 (ctx->ext->pair_ok_grans != NULL && !two_preagg_has_viable_stored(ctx))))
+		ctx->gran_bailed = true;
+	return ok;
 }
 
 bool
@@ -961,12 +967,11 @@ two_preagg_ctx_init(TwoPreaggCtx *ctx, UnRun *u, const SiftAggSpec *outer_spec, 
 		foreach_ptr(SiftPreaggStored, s, shared_stored)
 		{
 			SIFT_WALK_STEP(w);
-			if (!list_member_oid(ctx->inner_spec->derived_list_veto, RelationGetRelid(s->index)))
-			{
-				ctx->stored = lappend(ctx->stored, s);
-				ctx->stored_granules |= s->granularity == SIFT_PREAGG_GRANULE;
-				SIFT_PREAGG_RSTAT(stored_reuses);
-			}
+			if (list_member_oid(ctx->inner_spec->derived_list_veto, RelationGetRelid(s->index)))
+				continue;
+			ctx->stored = lappend(ctx->stored, s);
+			ctx->stored_granules |= s->granularity == SIFT_PREAGG_GRANULE;
+			SIFT_PREAGG_RSTAT(stored_reuses);
 		}
 		two_preagg_sort_stored(ctx);
 		ctx->stored_shared = true;

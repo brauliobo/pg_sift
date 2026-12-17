@@ -416,7 +416,7 @@ two_preagg_verify_ext_gran(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Si
 	{
 		sub_dim = pb->cdim[ext->pair_disjoint_ecol];
 		if (sub_dim < 0)
-			return false;
+			return (ctx->gran_data_rejected = true, false);
 	}
 	if (pb->nn_meas >= 0)
 	{
@@ -440,7 +440,7 @@ two_preagg_verify_ext_gran(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Si
 			const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, sel[si]);
 
 			if (sub_dim >= 0 && ((grp->dim_null_mask >> sub_dim) & 1))
-				return false;
+				return (ctx->gran_data_rejected = true, false);
 			if (need_nn_elems && sift_pag_measure(cd, grp, pb->nn_meas)->count_nonnull != grp->row_count)
 				return false;
 			if (check_shift)
@@ -903,6 +903,9 @@ two_preagg_pull(TwoPreaggCtx *ctx, Snapshot snap, bool *used_fallback)
 											 two_preagg_try_granule, ctx);
 		two_preagg_batch_flush(ctx);
 	}
+	ctx->pull_grans0 = grans0;
+	ctx->gran_bailed = false;
+	u->ps.gran_bail = ctx->ext != NULL && ctx->ext->bail_no_cube ? &ctx->gran_bailed : NULL;
 	do
 	{
 		SIFT_PREAGG_RSTAT(source_traversals);
@@ -913,8 +916,11 @@ two_preagg_pull(TwoPreaggCtx *ctx, Snapshot snap, bool *used_fallback)
 			if (!*used_fallback)
 			{
 				if (ctx->ext != NULL && ctx->ext->bail_no_cube && u->stats->grans_preagg == grans0 &&
-					(ctx->permanent_no_cube || (ctx->ext->pair_ok_grans != NULL && !two_preagg_has_viable_stored(ctx))))
+					(ctx->permanent_no_cube || ctx->gran_data_rejected ||
+					 (ctx->ext->pair_ok_grans != NULL && !two_preagg_has_viable_stored(ctx))))
 				{
+					if (ctx->gran_data_rejected && ctx->ext->data_bailed != NULL)
+						*ctx->ext->data_bailed = true;
 					sift_f2_unnest_pull_end(u);
 					return false;
 				}
@@ -927,6 +933,13 @@ two_preagg_pull(TwoPreaggCtx *ctx, Snapshot snap, bool *used_fallback)
 			}
 			sift_f2_unnest_batch(u, b);
 		}
+		if (ctx->gran_bailed)
+		{
+			if (ctx->gran_data_rejected && ctx->ext != NULL && ctx->ext->data_bailed != NULL)
+				*ctx->ext->data_bailed = true;
+			sift_f2_unnest_pull_end(u);
+			return false;
+		}
 		two_preagg_batch_flush(ctx);
 		sift_f2_unnest_pull_end(u);
 		if (!*used_fallback || u->star == NULL || !sift_agg_star_next_raw(u->star))
@@ -936,6 +949,7 @@ two_preagg_pull(TwoPreaggCtx *ctx, Snapshot snap, bool *used_fallback)
 		sift_f2_unnest_dict_open(u);
 		u->ps.gran_sink = two_preagg_gran_set_skip;
 		u->ps.gran_flush = NULL;
+		u->ps.gran_bail = NULL;
 		u->ps.gran_arg = ctx->served;
 	} while (true);
 	return true;

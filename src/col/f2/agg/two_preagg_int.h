@@ -415,6 +415,9 @@ typedef struct TwoPreaggCtx
 	bool		stored_shared;
 	uint64		stored_rejected_mask;
 	bool		permanent_no_cube;
+	bool		gran_data_rejected;
+	bool		gran_bailed;
+	uint64		pull_grans0;
 	bool		stored_granules;
 	List	   *static_quals_canon;
 	bool		static_quals_ready;

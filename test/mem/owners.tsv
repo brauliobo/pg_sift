@@ -1099,7 +1099,7 @@ agg/star/lazy.c	loop*5	init_probed_lazy
 agg/star/lazy_probe.c	allocate	arena_put_bytes
 agg/star/lazy_probe.c	allocate loop*2	ht_grow_slots
 agg/star/lazy_probe.c	allocate*2	memo_reset
-agg/star/lazy_probe.c	allocate*4 loop*7	sift_star_lazy_shared_bind
+agg/star/lazy_probe.c	allocate*4 loop*9	sift_star_lazy_shared_bind
 agg/star/lazy_probe.c	callback loop	lazy_shared_reg_gone
 agg/star/lazy_probe.c	loop	cmp_miss_slot extract_slot_keys fill_memo_key fill_row_keys finish_winner memo_key_eq range_prefix_eq shared_key_eq slot_better
 agg/star/lazy_probe.c	loop*2	probe_btree_one shared_lookup shared_store

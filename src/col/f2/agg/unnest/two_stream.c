@@ -664,6 +664,44 @@ close_stars(const StreamPlan *plan, uint32 opened)
 		sift_agg_star_close(plan->arm[__builtin_ctz(m)].state->star);
 }
 
+bool
+sift_two_stream_can_add(List *arms, List *id_attnos, PlanState *cand, int cand_id, MemoryContext cx)
+{
+	const int	n = list_length(arms);
+	TupleDesc	arm_desc;
+	MemoryContext probe_cx, old;
+	StreamArm	arm_buf[32] = {0};
+	StreamPlan	plan = {.arm = arm_buf, .narms = n + 1};
+	bool		ok = false;
+
+	if (n < 1 || n >= 32 || list_length(id_attnos) != n || cand == NULL || cand_id <= 0 || sift_agg_exact_float)
+		return false;
+	arm_desc = ExecGetResultType(linitial(arms));
+	if (arm_desc->natts > SIFT_AGG_MAX_KEYS + STREAM_MAX_AGGS || ExecGetResultType(cand)->natts != arm_desc->natts)
+		return false;
+	plan.nout = arm_desc->natts;
+	probe_cx = sift_mem_allocset_create(cx, "sift two stream probe");
+	old = MemoryContextSwitchTo(probe_cx);
+	foreach_ptr(PlanState, node, arms)
+	{
+		const int	a = foreach_current_index(node);
+
+		if (!sift_two_stream_arm(&plan.arm[a], node, list_nth_int(id_attnos, a), plan.nout))
+			goto done;
+		if (plan.base == NULL || base_rank(&plan.arm[a]) > base_rank(plan.base))
+			plan.base = &plan.arm[a];
+	}
+	if (!sift_two_stream_arm(&plan.arm[n], cand, cand_id, plan.nout))
+		goto done;
+	if (base_rank(&plan.arm[n]) > base_rank(plan.base))
+		plan.base = &plan.arm[n];
+	ok = sift_two_stream_match(&plan) && plan.narms == n + 1;
+done:
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(probe_cx);
+	return ok;
+}
+
 TwoFold *
 sift_two_stream(const SiftAggSpec *spec, List *inputs, List *arms, List *id_attnos, List *dim, PlanState *spine,
 				ExprContext *fold_cx, ExprContext *hash_cx, MemoryContext cx, TupleDesc desc, TwoHash *shared_hash, int *streamed)

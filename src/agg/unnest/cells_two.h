@@ -93,6 +93,7 @@ typedef struct SiftTwoExtPlan
 	uint32		lookup_group_pay[SIFT_STAR_MAX_DIMS];
 	uint32		lookup_common_pay[SIFT_STAR_MAX_DIMS];
 	bool		bail_no_cube;
+	bool	   *data_bailed;
 	Bitmapset  *jexpr_keys;
 	uint32		derive_mask;
 	struct TwoHash *spine_hash;

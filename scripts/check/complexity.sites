@@ -91,8 +91,7 @@ unclassified-walk	src/agg/plan/cte_read_body.c	sift_cte_from_covers_uncond	94dac
 lookup-walk	src/agg/star/lazy_probe.c	sift_star_lazy_probe	e86b3afa57bfa45d	Each growth doubles the memo capacity until this vector fits below the load limit.
 lookup-walk	src/agg/star/lazy_probe.c	sift_star_lazy_probe	9e2950b0686c14b9	Linear probing stops at the first empty slot in a table grown at 70 percent occupancy.
 lookup-walk	src/agg/star/lazy_probe.c	sift_star_lazy_probe	b11280c9dd5056cc	One pass over the current vector of at most SIFT_VEC_LEN rows or its distinct misses.
-lookup-walk	src/agg/star/lazy_probe.c	sift_star_lazy_probe	3788887c397ecca6	One pass over the current vector of at most SIFT_VEC_LEN rows or its distinct misses.
-lookup-walk	src/agg/star/lazy_probe.c	sift_star_lazy_probe	7029f01af2b2f35d	At most SIFT_STAR_MAX_KEYS columns per distinct lookup key.
+lookup-walk	src/agg/star/lazy_probe.c	shared_lookup	ff182d2fc6d0ec6b	At most SIFT_STAR_MAX_PAY payload columns per shared cache hit.
 unclassified-walk	src/col/f2/agg/preagg_cost.c	plan_scan_quals	3840842e0c13e7da	One pass over the query scan quals to detect parameter references.
 unclassified-walk	src/col/f2/agg/preagg_cost.c	plan_scan_quals	ecd3746966d09d53	One pass over the query scan quals to substitute dummy parameter constants.
 nested-rescan	src/col/f2/preagg/delta.c	sift_preagg_v2_subtract	baad1ccd2dbb798e	Each row initializes exactly SIFT_PREAGG_MAX_DIMS offsets.
@@ -110,6 +109,9 @@ lookup-walk	src/col/f2/agg/two_preagg_comp.c	lookup_common_distinct	ad59cb6c799e
 lookup-walk	src/col/f2/agg/two_preagg_comp.c	lookup_common_distinct	bc3aa66750b290d6	Checks duplicate keys within one hash collision chain at bind time.
 lookup-walk	src/col/f2/agg/two_preagg_shared.c	shared_probe_granule_cb	448e56bfea73be76	One pass over statement arms at initial granule probe.
 lookup-walk	src/col/f2/agg/unnest/two_stream.c	find_cell	1138847b1dee2c59	One-time hash table populate when cell count reaches STREAM_HASH_MIN (16).
+unclassified-walk	src/col/f2/agg/unnest/two_stream.c	sift_two_stream_can_add	3ad311f3fedb371d	Bounded by at most 32 UNION ALL arms in a Two-Level Aggregate.
+unbounded-loop	src/col/f2/agg/two_preagg_comp.c	two_preagg_pull	f392c7e70264e9d6	Iterates once per raw star partition returned by sift_agg_star_next_raw.
+unbounded-retry	src/col/f2/sink/ext.c	advance	248a4b80321cf55d	Advances monotonically over partitions, parts, slabs, and granules of the plan snapshot.
 nested-rescan	src/col/f2/agg/unnest/two_stream_outer.c	emit_table	e81198c07e57527c	One pass over nvalues <= STREAM_VALUES, flushing in SIFT_VEC_LEN batches.
 nested-rescan	src/col/f2/agg/unnest/two_stream_outer.c	emit_table	c746f604f99b3647	Converts one flushed batch of at most SIFT_VEC_LEN distinct values.
 lookup-walk	src/col/f2/agg/unnest/two_stream_par_fold.c	par_find_cell	81974632af17ef60	Linear scan only while count < STREAM_HASH_MIN (16).

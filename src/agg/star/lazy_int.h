@@ -101,6 +101,8 @@ struct SiftStarLazy
 	char	   *memo_arena;
 	uint64		memo_arena_used, memo_arena_cap, orig_budget;
 	LazyShared *shared;
+	int8		shared_pay_map[SIFT_STAR_MAX_PAY];
+	bool		shared_can_store;
 };
 
 extern void sift_star_lazy_shared_bind(SiftStarLazy *lz, const EState *estate, uint64 budget);

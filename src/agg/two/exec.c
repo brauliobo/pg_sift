@@ -478,14 +478,14 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 		return false;
 	}
 	order = palloc_array(int, narms);
-	for (int a = 0; a < narms; a++)
-		if (!has_pair || (a != pair_a0 && a != pair_a1))
-			order[nord++] = a;
 	if (has_pair)
 	{
 		order[nord++] = pair_a0;
 		order[nord++] = pair_a1;
 	}
+	for (int a = 0; a < narms; a++)
+		if (!has_pair || (a != pair_a0 && a != pair_a1))
+			order[nord++] = a;
 	MemoryContextSwitchTo(old);
 	PG_TRY();
 	{
@@ -533,6 +533,7 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 		{
 			Bitmapset  *shared_done = NULL;
 			Bitmapset  *shared_bailed = NULL;
+			bool		data_bailed = false;
 
 			if (has_pair)
 			{
@@ -653,6 +654,15 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 
 				if (bms_is_member(a, shared_done))
 					continue;
+				if (run_preagg && defer && data_bailed && rem_arms != NIL)
+				{
+					PlanState  *arm = (PlanState *) list_nth(st->arms, a);
+
+					if (!sift_two_fold_arm_projection_raises(arm) &&
+						sift_two_stream_can_add(rem_arms, rem_ids, arm, list_nth_int(st->arm_id_attnos, a), st->gcx))
+						run_preagg = false;
+				}
+				plans[a].data_bailed = &data_bailed;
 
 				if (run_preagg)
 				{

@@ -78,19 +78,41 @@ sift_star_lazy_shared_bind(SiftStarLazy *lz, const EState *estate, uint64 budget
 	{
 		bool		same = c->heap_relid == lz->heap_relid && c->index_relid == lz->index_relid &&
 			c->snapshot == lz->snapshot && c->dir == lz->dir &&
-			c->nkeys == lz->nkeys && c->npay == lz->npay && c->ntb == lz->ntb;
+			c->nkeys == lz->nkeys && c->npay >= lz->npay && c->ntb == lz->ntb;
+		int8		pay_map[SIFT_STAR_MAX_PAY];
+		uint32		used_sp = 0;
 
 		for (int k = 0; same && k < lz->nkeys; k++)
 			same &= c->key_attnum[k] == lz->key_attnum[k] && c->key_typid[k] == lz->key_typid[k] &&
 				c->key_coll[k] == lz->key_coll[k] && c->key_cls[k] == lz->rd.key[k].cls;
 		for (int p = 0; same && p < lz->npay; p++)
-			same &= c->pay_attnum[p] == lz->pay_attnum[p] && c->pay_cls[p] == lz->rd.pay[p].cls;
+		{
+			int			sp = -1;
+
+			for (int q = 0; q < c->npay; q++)
+				if (!((used_sp >> q) & 1) && c->pay_attnum[q] == lz->pay_attnum[p] &&
+					c->pay_cls[q] == lz->rd.pay[p].cls)
+				{
+					sp = q;
+					break;
+				}
+			if (sp < 0)
+				same = false;
+			else
+			{
+				used_sp |= UINT32_C(1) << sp;
+				pay_map[p] = (int8) sp;
+			}
+		}
 		for (int i = 0; same && i < lz->ntb; i++)
 			same &= c->tb_attnum[i] == lz->tb_attnum[i] && c->tb_op[i] == lz->tb_op[i] &&
 				c->tb_coll[i] == lz->tb_coll[i] && c->tb_nulls_first[i] == lz->tb_nulls_first[i];
 		if (same && equal(c->qual_nodes, lz->qual_nodes))
 		{
 			sh = c;
+			for (int p = 0; p < lz->npay; p++)
+				lz->shared_pay_map[p] = pay_map[p];
+			lz->shared_can_store = c->npay == lz->npay;
 			break;
 		}
 	}
@@ -114,7 +136,11 @@ sift_star_lazy_shared_bind(SiftStarLazy *lz, const EState *estate, uint64 budget
 			sh->key_cls[k] = lz->rd.key[k].cls;
 		memcpy(sh->pay_attnum, lz->pay_attnum, lz->npay * sizeof(*sh->pay_attnum));
 		for (int p = 0; p < lz->npay; p++)
+		{
 			sh->pay_cls[p] = lz->rd.pay[p].cls;
+			lz->shared_pay_map[p] = (int8) p;
+		}
+		lz->shared_can_store = true;
 		memcpy(sh->tb_attnum, lz->tb_attnum, lz->ntb * sizeof(*sh->tb_attnum));
 		memcpy(sh->tb_op, lz->tb_op, lz->ntb * sizeof(*sh->tb_op));
 		memcpy(sh->tb_coll, lz->tb_coll, lz->ntb * sizeof(*sh->tb_coll));
@@ -459,16 +485,18 @@ shared_lookup(SiftStarLazy *lz, SiftStarDim *d, uint64 hash, const int64 *ivals,
 		fill_row_keys(lz, ivals, svals, &row);
 		for (int p = 0; p < lz->npay; p++)
 		{
-			row.pay_null[p] = ent->pay_null[p];
-			if (ent->pay_null[p])
+			const int	sp = lz->shared_pay_map[p];
+
+			row.pay_null[p] = ent->pay_null[sp];
+			if (ent->pay_null[sp])
 				continue;
 			if (lz->rd.pay[p].cls == SSC_STR)
 			{
-				row.pay_p[p] = ent->pay_len[p] > 0 ? sh->arena + ent->pay_off[p] : "";
-				row.pay_len[p] = ent->pay_len[p];
+				row.pay_p[p] = ent->pay_len[sp] > 0 ? sh->arena + ent->pay_off[sp] : "";
+				row.pay_len[p] = ent->pay_len[sp];
 			}
 			else
-				row.pay_i[p] = ent->pay_i[p];
+				row.pay_i[p] = ent->pay_i[sp];
 		}
 		*row_out = add_star_row(lz, d, &row);
 		return true;
@@ -482,7 +510,7 @@ shared_store(SiftStarLazy *lz, uint64 hash, const int64 *ivals, const SiftStrVie
 	LazyShared *sh = lz->shared;
 	uint32		at;
 
-	if (sh == NULL || sh->arena_cap + (uint64) sh->cap * sizeof(LazySharedEnt) >= sh->budget)
+	if (sh == NULL || !lz->shared_can_store || sh->arena_cap + (uint64) sh->cap * sizeof(LazySharedEnt) >= sh->budget)
 		return;
 	if (sh->used * 10 >= sh->cap * 7)
 	{
@@ -501,16 +529,18 @@ shared_store(SiftStarLazy *lz, uint64 hash, const int64 *ivals, const SiftStrVie
 	{
 		for (int p = 0; p < lz->npay; p++)
 		{
-			sh->ht[at].pay_null[p] = row->pay_null[p];
+			const int	sp = lz->shared_pay_map[p];
+
+			sh->ht[at].pay_null[sp] = row->pay_null[p];
 			if (row->pay_null[p])
 				continue;
 			if (lz->rd.pay[p].cls == SSC_STR)
 			{
-				sh->ht[at].pay_off[p] = shared_arena_put(sh, row->pay_p[p], row->pay_len[p]);
-				sh->ht[at].pay_len[p] = row->pay_len[p];
+				sh->ht[at].pay_off[sp] = shared_arena_put(sh, row->pay_p[p], row->pay_len[p]);
+				sh->ht[at].pay_len[sp] = row->pay_len[p];
 			}
 			else
-				sh->ht[at].pay_i[p] = row->pay_i[p];
+				sh->ht[at].pay_i[sp] = row->pay_i[p];
 		}
 	}
 	sh->used++;

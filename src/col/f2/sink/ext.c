@@ -679,6 +679,8 @@ advance(SiftF2Pull *p)
 				return true;
 			continue;
 		}
+		if (p->spec.gran_bail != NULL && *p->spec.gran_bail)
+			return false;
 		p->part = NULL;
 		if (p->slab_pending)
 		{
