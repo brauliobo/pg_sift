@@ -33,6 +33,8 @@ agg/dictseen.c
 agg/dictseen.h
 agg/dim_cache.c
 agg/dim_cache.h
+agg/dim_cache_int.h
+agg/dim_cache_keyed.c
 agg/dim_keys.c
 agg/dim_keys.h
 agg/distinct/
