@@ -296,5 +296,6 @@ installcheck-agg/map_preagg_cell_counts
 installcheck-agg/map_preagg_early_reject
 installcheck-agg/map_preagg_partial_window
 installcheck-agg/map_preagg_partial_cost
+installcheck-agg/map_window_probe_cost
 # Dirty conditional derived sift_preagg parity before and after sift.maintain() (Format 2 derived sift_preagg).
 installcheck-agg/conditional_preagg_dirty_parity

@@ -562,6 +562,8 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 				? sift_agg_derived_map_preagg_cost(heap, index, base, &probe, groups, rows, Min(rel->rows / Max(rel->tuples, 1.0), 1.0))
 				: sift_agg_derived_preagg_cost(heap, index, base, &probe, groups, rows, Min(rel->rows / Max(rel->tuples, 1.0), 1.0));
 			MemoryContextSwitchTo(old_cx);
+			if (elem_unnest && cost.cost_veto && !sift_agg_force)
+				spec->derived_list_veto = lappend_oid(spec->derived_list_veto, ix->indexoid);
 			if (sift_agg_force && cost.cube >= 0 && cost.rows >= rows)
 				cost.rows = rows * 0.99;
 			if (cost.rows < rows)

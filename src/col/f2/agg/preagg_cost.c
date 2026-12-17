@@ -874,22 +874,24 @@ sift_agg_derived_map_preagg_cost(Relation heap, Relation index, Relation base, c
 			scale_cube_stats(facts, definition, selectivity, false, w.scaled);
 		if (map_has_lookup_dim(spec))
 		{
+			const double gran_share = (spec->key_share > 0.0 && spec->key_share < 1.0) ? spec->key_share : 1.0;
 			const double kept_cells = facts->has_family_meta && matched_cube < facts->family_meta.hdr.ncubes
-				? (double) facts->family_meta.cube[matched_cube].cell_count * (can_prune ? selectivity : 1.0)
-				: (double) w.scaled[matched_cube].est_cells;
-			const double match_frac = selectivity * ((spec->key_share > 0.0 && spec->key_share < 1.0) ? spec->key_share : 1.0);
+				? (double) facts->family_meta.cube[matched_cube].cell_count * (can_prune ? selectivity : 1.0) * gran_share
+				: (double) w.scaled[matched_cube].est_cells * gran_share;
+			const double match_frac = selectivity * gran_share;
 			bool		has_dist = false;
+			SiftMapPreaggWorkEst est;
 
 			for (int j = 0; j < spec->naggs; j++)
 				has_dist |= spec->agg[j].kind == SAGG_COUNT_DISTINCT;
-			if (kept_cells >= 64.0 &&
-				kept_cells * sift_preagg_elem_cube_per_cell(cube, has_dist) >=
-				sift_preagg_elem_raw_budget((uint64) Max(rows, 1.0), match_frac, has_dist, false))
+			est = sift_preagg_elem_work_est(cube, (uint64) Max(rows, 1.0), match_frac, kept_cells, has_dist, false);
+			if (est.exceeds_raw)
 			{
 				w.cost.cube_ordinal = w.cand.cube_ordinal = matched_cube;
 				w.cost.linked_ratio = w.cand.linked_ratio = linked_ratio;
 				w.cost.coverage = w.cand.coverage = cov_frac;
 				w.cost.cube = matched_cube;
+				w.cost.cost_veto = !can_prune;
 				sift_agg_arm_candidate_refused("sift_preagg", &w.cand, AGG_REFUSE_COST, RelationGetRelationName(index), false);
 				return w.cost;
 			}

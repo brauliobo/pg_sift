@@ -11,6 +11,7 @@ typedef struct SiftDerivedPreaggCost
 	int			cube_ordinal;
 	double		coverage;
 	double		linked_ratio;
+	bool		cost_veto;		/* provably exceeds raw budget without leading pruning */
 } SiftDerivedPreaggCost;
 
 struct SiftPreaggIndexSpec;

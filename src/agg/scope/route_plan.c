@@ -7,6 +7,7 @@
 
 #include <math.h>
 
+#include "access/genam.h"
 #include "catalog/pg_type_d.h"
 #include "common/int.h"
 #include "lib/qunique.h"
@@ -14,6 +15,8 @@
 #include "nodes/nodeFuncs.h"
 #include "utils/array.h"
 #include "utils/lsyscache.h"
+#include "utils/memutils.h"
+#include "utils/snapmgr.h"
 
 #include "agg/cost/card.h"
 #include "agg/ext.h"
@@ -28,6 +31,7 @@
 #include "agg/vexpr.h"
 #include "col/scope/scope.h"
 #include "core/compat.h"
+#include "core/memtrack.h"
 #include "optimizer/pathnode.h"
 
 /* Matches ROUTE_MAX_SHARE_PCT in the scope router: above this share, routing does not activate and every granule is read. */
@@ -144,6 +148,34 @@ sift_agg_scope_route_share_summary(const SiftStoreOps *ops, Oid indexoid, Oid su
 			share = card_route_share(v, indexoid, member_col, join_share);
 		else
 			route_refused(true, n == 0 ? "no_keys" : ord != 0 ? "ord != 0" : "no_card_stats");
+		if (share >= 1.0 && n > 0 && OidIsValid(summary_oid) && ActiveSnapshotSet())
+		{
+			Relation	index = index_open(indexoid, AccessShareLock);
+			Relation	summary = index_open(summary_oid, AccessShareLock);
+			MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift route share");
+			const struct SiftScopeRouter *r = ops->scope->build_router(index, summary, ord, GetActiveSnapshot(), k, n, cx);
+
+			if (r != NULL)
+			{
+				int64		kept = 0,
+							total = 0;
+
+				ops->scope->router_counts(r, &kept, &total);
+				if (total > 0 && kept < total)
+				{
+					const double exact = (double) kept / (double) total;
+
+					if (exact <= ROUTE_SHARE_MAX)
+					{
+						share = exact;
+						route_why = NULL;
+					}
+				}
+			}
+			MemoryContextDelete(cx);
+			index_close(summary, AccessShareLock);
+			index_close(index, AccessShareLock);
+		}
 		if (k != stk)
 			pfree(k);
 		return share;

@@ -142,6 +142,9 @@ extern Cost sift_agg_scope_join_cost(const Path *child, Index fact_relid);
 /* What one run of the inner side of a nested loop costs when it probes an index for the row of its outer side (a sub-select run for each row: its plan started again as well); -1 when it does not */
 extern Cost sift_agg_probe_run_cost(const Path *inner);
 
+/* Equivalent native work of a PostgreSQL PlannedStmt when compared against a Sift rewritten plan: cached B-tree probe costing for parameterized NestLoop probes and measured unnest fanout */
+extern Cost sift_agg_plan_equiv_cost(const PlannedStmt *plain, const PlannedStmt *rewritten);
+
 /*
  * How many times more rows the key of a row owns than the mean, for column att of rel: nd * sum(freq^2) over its values, the frequencies of its most common values by PostgreSQL's
  * statistics and the other rows spread evenly; 1 for a flat column or one without statistics. PostgreSQL prices a probe of a key for the mean, and the keys a lookup passes are ones with rows.

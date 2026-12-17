@@ -21,6 +21,7 @@
 #include "core/dispatch.h"
 #include "core/steps.h"
 #include "agg/agg.h"
+#include "agg/cost/card.h"
 #include "agg/hybrid/hybrid.h"
 #include "agg/plan_id.h"
 #include "agg/plan/adaptive_keys.h"
@@ -347,6 +348,21 @@ no_costlier(const Plan *a, const Plan *b, double fuzz)
 	return da != db ? da < db : ca <= cb * fuzz;
 }
 
+static bool
+no_costlier_plain(const PlannedStmt *rewritten, const PlannedStmt *plain, double fuzz)
+{
+	double		ca,
+				cb;
+	const int	da = sift_plan_disabled(rewritten->planTree, &ca),
+				db = sift_plan_disabled(plain->planTree, &cb);
+
+	if (da != db)
+		return da < db;
+	if (db == 0)
+		cb = Min(cb, sift_agg_plan_equiv_cost(plain, rewritten));
+	return ca <= cb * fuzz;
+}
+
 static PlannedStmt *
 plan_query(SIFT_PLANNER_PARAMS)
 {
@@ -594,7 +610,7 @@ plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryCon
 		if (order_ok &&
 			(agg_ok ? (!rewrites.scoped || sift_agg_scope_planned(rewritten)) &&
 			 (forced || (!w->union_collapsed && !rewrites.priced) ||
-			  no_costlier(rewritten->planTree, plain->planTree, (w->union_collapsed || w->materialized_agg) ? 1.0 : CTE_COST_FUZZ)) :
+			  no_costlier_plain(rewritten, plain, (w->union_collapsed || w->materialized_agg) ? 1.0 : CTE_COST_FUZZ)) :
 			 !w->union_collapsed && rewrites.keyed && !sift_agg_force &&
 			 !no_costlier(plain->planTree, rewritten->planTree, CTE_COST_FUZZ)))
 		{
@@ -643,7 +659,7 @@ plan_dimension_alternative(SIFT_PLANNER_PARAMS, const Query *orig_parse, CteWalk
 
 	if (safe &&
 		(new_scope || ((w->union_collapsed || cheaper_union || !runs_agg_scan(best)) && runs_agg_scan(rewritten))) &&
-		no_costlier(rewritten->planTree, plain->planTree, w->union_collapsed ? 1.0 : CTE_COST_FUZZ) &&
+		no_costlier_plain(rewritten, plain, w->union_collapsed ? 1.0 : CTE_COST_FUZZ) &&
 		no_costlier(rewritten->planTree, best->planTree, new_scope ? 1.05 : CTE_COST_FUZZ))
 		return rewritten;
 	if (safe && best == plain && alt_snap != NULL)
@@ -747,7 +763,7 @@ plan_union_buckets_alternative(SIFT_PLANNER_PARAMS, MemoryContext caller)
 		rewritten = sift_hybrid_plan_base(SIFT_PLANNER_ARGS(alt));
 		MemoryContextSwitchTo(caller);
 		if (runs_agg_scan(rewritten) &&
-			(sift_agg_force || no_costlier(rewritten->planTree, plain->planTree, 1.0)))
+			(sift_agg_force || no_costlier_plain(rewritten, plain, 1.0)))
 		{
 			MemoryContextDelete(pcx);
 			return rewritten;
@@ -772,7 +788,7 @@ plan_union_buckets_alternative(SIFT_PLANNER_PARAMS, MemoryContext caller)
 	base_q = copyObject(parse);
 	plain = plan_postgres(SIFT_PLANNER_ARGS(base_q));
 	MemoryContextSwitchTo(caller);
-	if (no_costlier(rewritten->planTree, plain->planTree, 1.0))
+	if (no_costlier_plain(rewritten, plain, 1.0))
 	{
 		MemoryContextDelete(pcx);
 		return rewritten;

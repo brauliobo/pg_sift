@@ -706,7 +706,8 @@ sift_agg_map_preopen_budget_rejects(SiftAggMapPreagg *m, const SiftF2GranOffer *
 		}
 	base_rows = o->gd != NULL ? o->gd->nrows : o->desc->nrows;
 	time_frac = map_time_frac(m, NULL, o, true, &time_covers_gran);
-	budget = sift_preagg_elem_raw_budget(base_rows, map_match_frac(m, NULL, o), has_dist, false);
+	const double match_frac = map_match_frac(m, NULL, o);
+	budget = sift_preagg_elem_raw_budget(base_rows, match_frac, has_dist, false);
 	if (budget <= 0.0)
 		return false;
 	for (int k = 0; k < stored->plan_layout.ncubes; k++)
@@ -718,12 +719,13 @@ sift_agg_map_preopen_budget_rejects(SiftAggMapPreagg *m, const SiftF2GranOffer *
 					eff_prunable;
 		int			rd = -1,
 					ld = -1;
-		double		cell_work,
+		double		est_cells,
 					work,
 					hull_frac = 0.0,
 					cube_tf = 0.0;
 		bool		over,
 					all_blocks;
+		SiftMapPreaggWorkEst est;
 
 		if ((cd->flags & SIFT_PCUBE_KIND) != want_kind)
 			continue;
@@ -786,7 +788,7 @@ sift_agg_map_preopen_budget_rejects(SiftAggMapPreagg *m, const SiftF2GranOffer *
 			const uint32 est_blocks = gc.min_block_cells > 0 ? Max(gc.ncells / gc.min_block_cells, 1u) : 1u;
 
 			if (offer_int_zone(m, o, cd->dim_leaf[0], &z0) &&
-				(uint64) (z0.max - z0.min) >= (uint64) est_blocks * 2u)
+				(uint64) (z0.max - z0.min) >= (uint64) Max(est_blocks / 2u, 1u))
 			{
 				const bool	d0_ov = offer_dim_zones_overlap(m, o, cd->dim_leaf[0]);
 
@@ -796,30 +798,34 @@ sift_agg_map_preopen_budget_rejects(SiftAggMapPreagg *m, const SiftF2GranOffer *
 						eff_prunable &= (uint16) ~(1u << d);
 			}
 		}
-		cell_work = sift_preagg_elem_cube_per_cell(cd, has_dist);
 		if (eff_prunable == 0)
 		{
-			work = (double) gc.ncells * cell_work;
-			over = gc.ncells >= 64 && work >= budget;
+			est_cells = (double) gc.ncells;
 			all_blocks = true;
 		}
 		else if (eff_prunable == 1u &&
 				 ((rd == 0 && time_frac > 0.0 && time_frac < 1.0) || (ld == 0 && hull_frac > 0.0)))
 		{
 			const double frac = rd == 0 ? time_frac : hull_frac;
-			const double est_cells = Max((double) gc.min_block_cells, (double) gc.ncells * frac);
 
-			work = est_cells * cell_work;
-			over = est_cells >= 64.0 && work >= budget;
+			est_cells = Max((double) gc.min_block_cells, (double) gc.ncells * frac);
 			all_blocks = ld == 0 && hull_frac >= 0.9;
 			cube_tf = rd == 0 ? time_frac : 0.0;
 		}
+		else if ((eff_prunable & 1u) == 0 && rd > 0 && time_frac > 0.0 && time_frac < 1.0)
+		{
+			est_cells = Max((double) gc.min_block_cells, (double) gc.ncells * time_frac);
+			all_blocks = false;
+			cube_tf = time_frac;
+		}
 		else
 		{
-			work = (double) gc.min_block_cells * cell_work;
-			over = gc.min_block_cells >= 64 && work >= budget;
+			est_cells = (double) gc.min_block_cells;
 			all_blocks = false;
 		}
+		est = sift_preagg_elem_work_est(cd, base_rows, match_frac, est_cells, has_dist, false);
+		work = est.cell_work;
+		over = est.exceeds_raw;
 		if (!over)
 			return false;
 		any_viable = true;

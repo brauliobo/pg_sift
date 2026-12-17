@@ -171,6 +171,30 @@ sift_preagg_elem_raw_budget(uint64 base_rows, double match_frac, bool has_dist p
 	return rows * 0.25 + (rows * frac) * per_matched;
 }
 
+typedef struct SiftMapPreaggWorkEst
+{
+	double		visited_rows;
+	double		kept_cells;
+	double		cell_work;
+	double		raw_budget;
+	bool		exceeds_raw;
+} SiftMapPreaggWorkEst;
+
+static inline SiftMapPreaggWorkEst
+sift_preagg_elem_work_est(const SiftPreaggCubeDesc *cd, uint64 base_rows,
+						  double match_frac, double kept_cells,
+						  bool has_dist, bool two_level)
+{
+	SiftMapPreaggWorkEst est;
+
+	est.visited_rows = (double) base_rows;
+	est.kept_cells = kept_cells;
+	est.cell_work = kept_cells * sift_preagg_elem_cube_per_cell(cd, has_dist);
+	est.raw_budget = sift_preagg_elem_raw_budget(base_rows, match_frac, has_dist, two_level);
+	est.exceeds_raw = kept_cells >= 64.0 && est.raw_budget > 0.0 && est.cell_work >= est.raw_budget;
+	return est;
+}
+
 /*
  * Return true when folding ncells of element cube cd (aggregating total_elems
  * raw elements, or base_rows if unavailable) is cheaper than scanning raw.
