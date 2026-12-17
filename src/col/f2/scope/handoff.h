@@ -38,6 +38,9 @@ typedef struct SiftHandoffReader
 	const char *shm;
 	BufFile    *file;
 	SiftLz4Reader lz4;
+#ifdef SIFT_TESTING
+	char		name[64];
+#endif
 } SiftHandoffReader;
 
 extern void sift_handoff_writer_init(SiftHandoffWriter *w, char *shm, uint64 cap, SharedFileSet *fs, const char *name, MemoryContext mcxt);

@@ -74,6 +74,7 @@ typedef struct ParShared
 	uint64		handoff_slot;
 	Size		merge_handoff_off;
 	uint64		merge_handoff_bytes;
+	Size		merge_share;
 	pg_atomic_uint64 next_map_part;
 	pg_atomic_uint64 granule_visits;
 	uint8		em_hll[EM_HLL_M];
@@ -103,6 +104,7 @@ struct SiftF2ScopePar
 	uint64		handoff_bytes;
 	uint64		merge_handoff_bytes;
 	Size		share;
+	Size		merge_share;
 	ParPool    *pool;
 };
 
@@ -147,15 +149,17 @@ sift_f2s_par_begin(const SiftScopeStorage *storage, Relation heap, const SiftF2S
 			continue;
 		par.handoff_bytes = Min(sift_f2s_obj_limit(), shared_cap - shared);
 		shared += par.handoff_bytes;
-		{
-			const Size	need = add_size(add_size(shared, held), mul_size(key_min, np));
-			const Size	avail = budget > need ? budget - need : 0;
-			par.merge_handoff_bytes = Min(sift_f2s_obj_limit(), Min(budget / 8, avail));
-			shared += par.merge_handoff_bytes;
-		}
 		par.share = Min(fold / np, Min((budget - shared - held) / np, budget / np - held));
 		if (par.share < key_min)
 			continue;
+		{
+			const Size	need = add_size(add_size(shared, held), mul_size(key_min, np));
+			const Size	avail = budget > need ? budget - need : 0;
+			const Size	merge_shared = add_size(shared, Min(sift_f2s_obj_limit(), Min(budget / 8, avail)));
+
+			par.merge_handoff_bytes = merge_shared - shared;
+			par.merge_share = Min(fold / np, Min((budget - merge_shared - held) / np, budget / np - held));
+		}
 		result = palloc_object(SiftF2ScopePar);
 		*result = par;
 		return result;
@@ -305,7 +309,7 @@ par_worker_exit_cb(int code, Datum arg)
 	par_worker_active = NULL;
 	ConditionVariableCancelSleep();
 	if (wc->mr != NULL) { ParMergeReaders *mr = wc->mr; wc->mr = NULL; close_merge_readers(mr); }
-	if (wc->out != NULL) sift_buffile_close(&wc->out->file);
+	if (wc->out != NULL) sift_buffile_close_unwind(&wc->out->file);
 	wc->out = NULL;
 	if (wc->cx != NULL)
 	{
@@ -345,7 +349,9 @@ handoff_open(ParShared *sh, int who, int mode, SiftHandoffLen len, SiftHandoffRe
 	sift_handoff_reader_open(r, handoff_slot(sh, who), len, &sh->fileset, name);
 	if (r->file != NULL)
 	{
-		const Size slots = sh->spec.mem_budget / 4 / sh->nparticipants / r->lz4.blk;
+		const Size	budget = mode == MODE_BUILD && sh->merge_share > 0 ? sh->merge_share : sh->spec.mem_budget;
+		const Size	slots = budget / 4 / sh->nparticipants / r->lz4.blk;
+
 		r->lz4.nslots = Min(r->lz4.nslots, Max(slots, 1));
 	}
 }
@@ -526,15 +532,18 @@ range_done(void)
 static void
 merge_worker_phase2(ParShared *sh, const SiftHandoffLen *out_len, ParWorkerCleanup *wc)
 {
+	const Size	merge_budget = sh->merge_share > 0 ? sh->merge_share : sh->spec.mem_budget;
 	MemoryContext old = CurrentMemoryContext;
 	MemoryContext mcx = sift_mem_allocset_exact_create(old, "sift scope parallel merge worker");
 	SiftMemTracker mem;
-	SiftScopePoolBudget pb = {.limit = sh->spec.mem_budget, .live_cx = mcx};
+	SiftScopePoolBudget pb = {.limit = merge_budget, .live_cx = mcx};
 	SiftScopeBuildSpec wspec = sh->spec;
 	SiftScopePairMap pm;
 	ParMergeReaders mr = {0};
 	SiftScopeMergeJob job;
-	sift_mem_init_sub(&mem, "scope_par_merge", mcx, false, sh->spec.mem_budget);
+	sift_mem_init_sub(&mem, "scope_par_merge", mcx, false, merge_budget);
+	wspec.mem_budget = merge_budget;
+	wspec.pool_limit = Min(sift_f2s_obj_limit(), merge_budget / 8);
 	wspec.pool_budget = &pb;
 	wc->parent = old;
 	wc->cx = mcx;
@@ -647,6 +656,7 @@ fill(const SiftF2ScopePar *par, ParShared *sh, const ParShared *hdr)
 {
 	*sh = *hdr;
 	sh->input = *par->input;
+	sh->merge_share = par->merge_share;
 	sh->em_dropped = 0;
 	pg_atomic_init_u64(&sh->next_map_part, 0);
 	sh->nparticipants = 0;
@@ -843,17 +853,19 @@ collect_objects(const BuildOut *bo, SiftParLeader *ldr, SiftParMember *phase, Pa
 	if (sh->report_progress)
 		sift_f2_progress_phase(SIFT_F2_PHASE_SCOPE);
 
+	const Size	merge_budget = bo->par->merge_share > 0 ? bo->par->merge_share : bo->par->share;
+
 	mcx = sift_mem_allocset_exact_create(CurrentMemoryContext, "sift scope parallel merge");
-	sift_mem_init_sub(&mem, "scope_par_merge", mcx, false, bo->par->share);
-	pb = (SiftScopePoolBudget) {.limit = bo->par->share, .live_cx = mcx};
+	sift_mem_init_sub(&mem, "scope_par_merge", mcx, false, merge_budget);
+	pb = (SiftScopePoolBudget) {.limit = merge_budget, .live_cx = mcx};
 	old = MemoryContextSwitchTo(mcx);
 	PG_TRY();
 	{
 		open_merge_readers(sh, out_len, np, &mr);
 
 		lspec = *bo->spec;
-		lspec.mem_budget = bo->par->share;
-		lspec.pool_limit = sh->spec.pool_limit;
+		lspec.mem_budget = merge_budget;
+		lspec.pool_limit = Min(sift_f2s_obj_limit(), merge_budget / 8);
 		lspec.pool_budget = &pb;
 		if (lspec.output == NULL && bo->out != NULL)
 		{

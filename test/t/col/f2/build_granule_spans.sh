@@ -350,7 +350,7 @@ spill_directory() {
 	trace=$(sed -n 's/^.*scope handoff //p' <<<"$out")
 	diag "$trace"
 	read -r files reads consumed largest capacity total < <(awk -v b="$block" '
-		$1 == "consumed" && $2 > 0 && $4 > 0 {used++}
+		$1 == "consumed" && $2 ~ /^scope\.[012]$/ && $3 > 0 && $5 > 0 {used++}
 		$2 ~ /^scope\.[012]$/ && $4 == b && $6 > 0 {
 			if ($1 == "write") {w[$2] = $6; n += $6}
 			if ($1 == "read") {r[$2] = $6; opened++}

@@ -130,6 +130,7 @@ sift_handoff_reader_open(SiftHandoffReader *r, char *shm, SiftHandoffLen len, Sh
 	r->lz4.prefix = shm;
 	r->lz4.prefix_cap = len.shm_len;
 #ifdef SIFT_TESTING
+	strlcpy(r->name, name, sizeof(r->name));
 	elog(DEBUG1, "scope handoff read %s block %u blocks %u capacity %zu", name, r->lz4.blk, r->lz4.nblks, lengthof(r->lz4.blk_off) - 1);
 #endif
 	SIFT_INVARIANT(r->lz4.raw_len == len.raw_len, "scope handoff: %s holds %llu bytes including the %llu of its slot, not %llu",
@@ -151,8 +152,8 @@ sift_handoff_reader_close(SiftHandoffReader *r)
 {
 #ifdef SIFT_TESTING
 	if (r->file != NULL)
-		elog(DEBUG1, "scope handoff consumed " UINT64_FORMAT " blocks, " UINT64_FORMAT " refills",
-			 r->lz4.blks_decompressed, r->lz4.refills);
+		elog(DEBUG1, "scope handoff consumed %s " UINT64_FORMAT " blocks, " UINT64_FORMAT " refills",
+			 r->name, r->lz4.blks_decompressed, r->lz4.refills);
 #endif
 	sift_lz4r_close(&r->lz4);
 	sift_buffile_close(&r->file);

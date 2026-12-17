@@ -319,5 +319,5 @@ void
 sift_sbld_key_reset_cb(void *arg)
 {
 	sift_phase_visit(sift_resource_id(scope_build_windows, sbld_key_reset_cb_visits, count));
-	sift_sbld_end_close(&((SiftScopeBuild *) arg)->end_work, NULL, sift_buffile_close);
+	sift_sbld_end_close(&((SiftScopeBuild *) arg)->end_work, NULL, sift_buffile_close_unwind);
 }

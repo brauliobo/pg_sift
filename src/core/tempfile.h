@@ -11,6 +11,7 @@
 #include "core/errctx.h"
 #include "core/sift.h"
 #include "access/xact.h"
+#include "storage/ipc.h"
 
 static inline void
 sift_buffile_close(BufFile *volatile *f)
@@ -18,7 +19,7 @@ sift_buffile_close(BufFile *volatile *f)
 	BufFile    *bf = *f;
 
 	*f = NULL;
-	if (bf != NULL && IsTransactionState())
+	if (bf != NULL && IsTransactionState() && !proc_exit_inprogress)
 		BufFileClose(bf);
 }
 

@@ -984,11 +984,11 @@ sift_scope_build_abort(SiftScopeBuild *b)
 void
 sift_scope_build_reset_cb(void *arg)
 {
-	build_close_files(arg, sift_buffile_close, sift_em_drop);
+	build_close_files(arg, sift_buffile_close_unwind, sift_em_drop_unwind);
 }
 void
 sift_scope_build_run_reset_cb(void *arg)
 {
 	SiftScopeBuild *b = arg;
-	if (!b->closed) run_close_files(b, sift_buffile_close, sift_em_drop);
+	if (!b->closed) run_close_files(b, sift_buffile_close_unwind, sift_em_drop_unwind);
 }

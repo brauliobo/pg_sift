@@ -243,8 +243,8 @@ emit_stream_reset_cb(void *arg)
 	if (st->closed)
 		return;
 	st->closed = true;
-	close_all_pools(st, sift_scpool_close);
-	if (st->opt != NULL) sift_opt_writers_close(st->opt, false);
+	close_all_pools(st, sift_scpool_close_unwind);
+	if (st->opt != NULL) sift_opt_writers_close(st->opt, true);
 }
 static void stream_close(SiftEmitStream *st, void (*close_pool) (SiftScopePool *))
 {

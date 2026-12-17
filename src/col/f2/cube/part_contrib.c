@@ -521,7 +521,7 @@ static void pcw_pools_close_files(SiftPcwPools *p, void (*fn) (BufFile *volatile
 	pcw_close_pool(&p->blob_pool, fn); pcw_close_pool(&p->dir_pool, fn);
 	pcw_close_pool(&p->entry_sort.pool[0], fn); pcw_close_pool(&p->entry_sort.pool[1], fn);
 }
-static void pcw_pools_reset_cb(void *arg) { pcw_pools_close_files(arg, sift_buffile_close); }
+static void pcw_pools_reset_cb(void *arg) { pcw_pools_close_files(arg, sift_buffile_close_unwind); }
 
 void
 sift_pcw_init_budget(SiftPartContribWriter *w, MemoryContext cx, uint64 pool_inline, SiftScopePoolBudget *budget)
