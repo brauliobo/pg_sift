@@ -3198,8 +3198,12 @@ col/f2/agg/preagg_live.c	allocate*2 loop*4	sift_preagg_elem_live_subtract
 col/f2/agg/preagg_live.c	loop	live_dict_code row_patch_changed
 col/f2/agg/preagg_map.c	allocate*2 loop*2	sift_agg_preagg_fold_map
 col/f2/agg/preagg_map.c	loop	map_counts map_key sift_agg_preagg_bind_map
-col/f2/agg/preagg_plan.c	loop	lookup_relations sift_preagg_probe_first_granule
-col/f2/agg/preagg_plan.c	loop*2	matches_lookup
+col/f2/agg/preagg_plan.c	allocate	cand_htab_create
+col/f2/agg/preagg_plan.c	allocate loop	lookup_plan_cache_of
+col/f2/agg/preagg_plan.c	allocate*3	lookup_level_get
+col/f2/agg/preagg_plan.c	callback loop	lookup_plan_cache_gone
+col/f2/agg/preagg_plan.c	loop	preagg_plan_cand_get sift_preagg_probe_first_granule
+col/f2/agg/preagg_plan.c	loop*2	lookup_rels_match
 col/f2/agg/preagg_pred.c	allocate	compile_node sift_agg_preagg_map_vqual_bind sift_agg_preagg_vqual_compile
 col/f2/agg/preagg_pred.c	allocate*2 loop	in_list_qual
 col/f2/agg/preagg_pred.c	loop	bind_qual_node pred_dim qual_exact_node qual_patched_node sift_agg_preagg_preds_answerable sift_agg_preagg_qual_col sift_agg_preagg_quals_exact sift_agg_preagg_quals_patched unwrap_var vq_arm_span vq_interval_verdict vq_merge_spans

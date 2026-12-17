@@ -4,12 +4,19 @@
 
 #include "access/genam.h"
 #include "access/table.h"
+#include "access/xact.h"
 #include "catalog/namespace.h"
+#include "miscadmin.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/restrictinfo.h"
 #include "parser/parsetree.h"
+#include "utils/hsearch.h"
+#include "utils/inval.h"
 #include "utils/lsyscache.h"
+#ifdef SIFT_TESTING
+#include "funcapi.h"
+#endif
 
 #include "agg/cost/card.h"
 #include "agg/cost/cost.h"
@@ -21,6 +28,7 @@
 #include "agg/settings.h"
 #include "agg/cost/derived_preagg.h"
 #include "agg/source_rel.h"
+#include "col/api/rel.h"
 #include "col/f2/agg/preagg_source.h"
 #include "col/f2/agg/proj/host.h"
 #include "col/f2/f2.h"
@@ -50,57 +58,376 @@ base_scan_rows(PlannerInfo *root, RelOptInfo *rel, Oid baserel, const SiftAggSpe
 	return Max(rel->tuples, rows);
 }
 
-typedef struct LookupRelations
+#ifdef SIFT_TESTING
+typedef struct PreaggLookupPlanStats
 {
-	Oid relid[2];
-	bool found[2];
-} LookupRelations;
+	int64		lookup_rel_walks;
+	int64		lookup_rel_nodes;
+	int64		lookup_rel_hits;
+	int64		cand_loads;
+	int64		cand_hits;
+} PreaggLookupPlanStats;
+
+static PreaggLookupPlanStats preagg_lookup_plan_stats;
+#endif
+
+typedef struct LookupLevelEntry
+{
+	const PlannerInfo *level;
+	const Query *parse;
+	int			rtable_len;
+	HTAB	   *relids;
+} LookupLevelEntry;
+
+typedef struct LookupCoveredEntry
+{
+	const Query *q;
+	int			rtable_len;
+} LookupCoveredEntry;
+
+typedef struct PreaggPlanCandKey
+{
+	Oid			heap_oid;
+	Oid			base_oid;
+	Oid			index_oid;
+} PreaggPlanCandKey;
+
+typedef struct PreaggPlanCand
+{
+	PreaggPlanCandKey key;
+	uint64		inval;
+	CommandId	cid;
+	Oid			resolved_base_oid;
+	bool		is_list_lookup;
+	bool		lookup_ready;
+	int			group_leaf;
+	Oid			lookup_relid[2];
+	List	   *indpred;
+	char	   *relname;
+} PreaggPlanCand;
+
+typedef struct LookupPlanCache
+{
+	MemoryContextCallback gone;
+	const PlannerGlobal *glob;
+	MemoryContext cx;
+	HTAB	   *levels;
+	HTAB	   *covered;
+	HTAB	   *cands;			/* fallback candidate cache when sift_col_plan_memo() is NULL */
+} LookupPlanCache;
+
+static LookupPlanCache *lookup_plan_caches[4];
+static unsigned int lookup_plan_cache_next;
+
+static void
+lookup_plan_cache_gone(void *arg)
+{
+	for (int i = 0; i < lengthof(lookup_plan_caches); i++)
+		if (lookup_plan_caches[i] == arg)
+			lookup_plan_caches[i] = NULL;
+}
+
+static LookupPlanCache *
+lookup_plan_cache_of(PlannerInfo *root)
+{
+	const PlannerGlobal *glob = root->glob;
+	MemoryContext cx;
+	LookupPlanCache *c;
+
+	for (int i = 0; i < lengthof(lookup_plan_caches); i++)
+		if (lookup_plan_caches[i] != NULL && lookup_plan_caches[i]->glob == glob)
+			return lookup_plan_caches[i];
+	cx = GetMemoryChunkContext(unconstify(PlannerGlobal *, glob));
+	c = MemoryContextAllocZero(cx, sizeof(LookupPlanCache));
+	c->glob = glob;
+	c->cx = cx;
+	c->gone = (MemoryContextCallback) {.func = lookup_plan_cache_gone, .arg = c};
+	MemoryContextRegisterResetCallback(cx, &c->gone);
+	lookup_plan_caches[lookup_plan_cache_next++ & (lengthof(lookup_plan_caches) - 1)] = c;
+	return c;
+}
+
+typedef struct CollectRelCtx
+{
+	HTAB	   *relids;
+	HTAB	   *covered;
+} CollectRelCtx;
+
+static void collect_query_rels(const Query *q, CollectRelCtx *ctx);
 
 static bool
-lookup_relations(Node *node, void *arg)
+collect_sublink_rels(Node *node, void *arg)
 {
-	LookupRelations *r = arg;
+	CollectRelCtx *ctx = arg;
 
-	if (node != NULL && IsA(node, Query))
-		return query_tree_walker(castNode(Query, node), lookup_relations, r, QTW_EXAMINE_RTES_BEFORE);
-	if (node != NULL && IsA(node, RangeTblEntry))
+	if (node == NULL)
+		return false;
+#ifdef SIFT_TESTING
+	preagg_lookup_plan_stats.lookup_rel_nodes++;
+#endif
+	if (IsA(node, SubLink))
 	{
-		const RangeTblEntry *rte = castNode(RangeTblEntry, node);
+		const SubLink *sl = (const SubLink *) node;
 
-		if (rte->rtekind == RTE_RELATION)
-			for (int i = 0; i < 2; i++)
-				r->found[i] |= rte->relid == r->relid[i];
-		return r->found[0] && r->found[1];
+		if (sl->subselect != NULL && IsA(sl->subselect, Query))
+			collect_query_rels((const Query *) sl->subselect, ctx);
+		return expression_tree_walker(sl->testexpr, collect_sublink_rels, ctx);
 	}
-	return node != NULL && expression_tree_walker(node, lookup_relations, r);
+	if (IsA(node, Query))
+	{
+		collect_query_rels((const Query *) node, ctx);
+		return false;
+	}
+	return expression_tree_walker(node, collect_sublink_rels, ctx);
+}
+
+static void
+collect_query_rels(const Query *q, CollectRelCtx *ctx)
+{
+	if (q == NULL)
+		return;
+	check_stack_depth();
+	if (ctx->covered != NULL)
+	{
+		LookupCoveredEntry *cov = hash_search(ctx->covered, &q, HASH_ENTER, NULL);
+
+		cov->rtable_len = list_length(q->rtable);
+	}
+	foreach_node(RangeTblEntry, rte, q->rtable)
+	{
+#ifdef SIFT_TESTING
+		preagg_lookup_plan_stats.lookup_rel_nodes++;
+#endif
+		if (rte->rtekind == RTE_RELATION && OidIsValid(rte->relid))
+		{
+			Oid			relid = rte->relid;
+
+			hash_search(ctx->relids, &relid, HASH_ENTER, NULL);
+		}
+		else if (rte->rtekind == RTE_SUBQUERY && rte->subquery != NULL)
+			collect_query_rels(rte->subquery, ctx);
+	}
+	foreach_node(CommonTableExpr, cte, q->cteList)
+	{
+#ifdef SIFT_TESTING
+		preagg_lookup_plan_stats.lookup_rel_nodes++;
+#endif
+		if (cte->ctequery != NULL && IsA(cte->ctequery, Query))
+			collect_query_rels((const Query *) cte->ctequery, ctx);
+	}
+	if (q->hasSubLinks)
+		query_tree_walker(unconstify(Query *, q), collect_sublink_rels, ctx,
+						  QTW_IGNORE_RT_SUBQUERIES | QTW_IGNORE_CTE_SUBQUERIES | QTW_IGNORE_JOINALIASES);
+}
+
+static const LookupLevelEntry *
+lookup_level_get(LookupPlanCache *c, const PlannerInfo *level, bool record_covered)
+{
+	const Query *parse = level->parse;
+	const int	rtable_len = parse != NULL ? list_length(parse->rtable) : 0;
+	LookupLevelEntry *entry;
+	bool		found = false;
+
+	if (c->levels == NULL)
+	{
+		HASHCTL		ctl = {.keysize = sizeof(const PlannerInfo *), .entrysize = sizeof(LookupLevelEntry), .hcxt = c->cx};
+
+		c->levels = hash_create("sift preagg lookup levels", 8, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+	}
+	entry = hash_search(c->levels, &level, HASH_ENTER, &found);
+	if (found && entry->parse == parse && entry->rtable_len == rtable_len)
+	{
+#ifdef SIFT_TESTING
+		preagg_lookup_plan_stats.lookup_rel_hits++;
+#endif
+		return entry;
+	}
+	entry->parse = parse;
+	entry->rtable_len = rtable_len;
+	if (found && entry->relids != NULL)
+		hash_destroy(entry->relids);
+	{
+		HASHCTL		rctl = {.keysize = sizeof(Oid), .entrysize = sizeof(Oid), .hcxt = c->cx};
+
+		entry->relids = hash_create("sift preagg lookup relids", 16, &rctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+	}
+	if (record_covered && c->covered == NULL)
+	{
+		HASHCTL		cctl = {.keysize = sizeof(const Query *), .entrysize = sizeof(LookupCoveredEntry), .hcxt = c->cx};
+
+		c->covered = hash_create("sift preagg lookup covered", 16, &cctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+	}
+	if (parse != NULL)
+	{
+		CollectRelCtx ctx = {.relids = entry->relids, .covered = record_covered ? c->covered : NULL};
+
+#ifdef SIFT_TESTING
+		preagg_lookup_plan_stats.lookup_rel_walks++;
+#endif
+		collect_query_rels(parse, &ctx);
+	}
+	return entry;
 }
 
 static bool
-matches_lookup(PlannerInfo *root, Relation heap, Relation base, Relation index, const SiftAggSpec *spec)
+lookup_oids_has(HTAB *relids, Oid relid)
 {
-	const SiftPreaggIndexOptions *options = (const SiftPreaggIndexOptions *) index->rd_options;
-	const char *lookup = options != NULL ? GET_STRING_RELOPTION(options, list_lookup) : NULL;
-	const SiftPreaggIndexSpec *definition = NULL;
-	LookupRelations relations = {0};
+	return relids != NULL && hash_search(relids, &relid, HASH_FIND, NULL) != NULL;
+}
 
-	if (lookup == NULL)
+static bool
+lookup_rels_match(PlannerInfo *root, Oid relid0, Oid relid1)
+{
+	LookupPlanCache *c;
+	const PlannerInfo *top = root;
+	const LookupLevelEntry *te;
+	bool		found[2] = {false, false};
+
+	if (!OidIsValid(relid0) || !OidIsValid(relid1))
 		return false;
-	if (!sift_agg_derived_preagg_lookup_ready(heap, index, base, &definition))
-		return false;
-	if (definition->lookup.decl == NULL || definition->group_leaf != spec->ext->elem.group_leaf)
-		return false;
-	for (int i = 0; i < 2; i++)
+	c = lookup_plan_cache_of(root);
+	while (top->parent_root != NULL)
+		top = top->parent_root;
+	te = lookup_level_get(c, top, true);
+	found[0] = lookup_oids_has(te->relids, relid0);
+	found[1] = lookup_oids_has(te->relids, relid1);
+	if (found[0] && found[1])
+		return true;
+	for (const PlannerInfo *level = root; level != top; level = level->parent_root)
 	{
-		const SiftListLookupDecl *decl = definition->lookup.decl;
-		const char *schema = decl->schema[i];
+		const Query *q = level->parse;
+		const LookupLevelEntry *le;
 
-		relations.relid[i] = schema != NULL ? get_relname_relid(decl->relation[i], get_namespace_oid(schema, true)) :
-			RelnameGetRelid(decl->relation[i]);
+		if (q == NULL)
+			continue;
+		if (c->covered != NULL)
+		{
+			const LookupCoveredEntry *cov = hash_search(c->covered, &q, HASH_FIND, NULL);
+
+			if (cov != NULL && cov->rtable_len == list_length(q->rtable))
+			{
+#ifdef SIFT_TESTING
+				preagg_lookup_plan_stats.lookup_rel_hits++;
+#endif
+				continue;
+			}
+		}
+		le = lookup_level_get(c, level, false);
+		found[0] |= lookup_oids_has(le->relids, relid0);
+		found[1] |= lookup_oids_has(le->relids, relid1);
+		if (found[0] && found[1])
+			return true;
 	}
-	for (PlannerInfo *level = root; level != NULL; level = level->parent_root)
-		if (lookup_relations((Node *) level->parse, &relations))
-			break;
-	return relations.found[0] && relations.found[1];
+	return false;
+}
+
+static HTAB *
+cand_htab_create(MemoryContext cx)
+{
+	HASHCTL		ctl = {
+		.keysize = sizeof(PreaggPlanCandKey),
+		.entrysize = sizeof(PreaggPlanCand),
+		.hcxt = cx
+	};
+
+	return hash_create("sift planning preagg candidates", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+}
+
+static const PreaggPlanCand *
+preagg_plan_cand_get(PlannerInfo *root, Relation heap, Relation base, const IndexOptInfo *ix)
+{
+	static HTAB *plan_cands;
+	static uint64 plan_cands_epoch;
+	uint64		plan;
+	MemoryContext cx = sift_col_plan_memo(&plan);
+	HTAB	   *htab;
+	const PreaggPlanCandKey key = {
+		.heap_oid = RelationGetRelid(heap),
+		.base_oid = RelationGetRelid(base),
+		.index_oid = ix->indexoid
+	};
+	const uint64 inval = SharedInvalidMessageCounter;
+	const CommandId cid = GetCurrentCommandId(false);
+	PreaggPlanCand *entry;
+	bool		found = false;
+
+	if (cx != NULL)
+	{
+		if (plan_cands_epoch != plan)
+		{
+			plan_cands = cand_htab_create(cx);
+			plan_cands_epoch = plan;
+		}
+		htab = plan_cands;
+	}
+	else
+	{
+		LookupPlanCache *c = lookup_plan_cache_of(root);
+
+		cx = c->cx;
+		if (c->cands == NULL)
+			c->cands = cand_htab_create(cx);
+		htab = c->cands;
+	}
+	entry = hash_search(htab, &key, HASH_ENTER, &found);
+	if (found && entry->inval == inval && entry->cid == cid)
+	{
+#ifdef SIFT_TESTING
+		if (entry->is_list_lookup)
+			preagg_lookup_plan_stats.cand_hits++;
+#endif
+		return entry;
+	}
+	*entry = (PreaggPlanCand) {
+		.key = key,
+		.inval = inval,
+		.cid = cid,
+		.resolved_base_oid = sift_derived_plan_base_oid(heap, ix->indexoid),
+		.group_leaf = -1
+	};
+	if (entry->resolved_base_oid == key.base_oid)
+	{
+		Relation	index = index_open(ix->indexoid, AccessShareLock);
+		const SiftPreaggIndexOptions *options = (const SiftPreaggIndexOptions *) index->rd_options;
+		MemoryContext old_cx = MemoryContextSwitchTo(cx);
+
+		entry->relname = pstrdup(RelationGetRelationName(index));
+		if (ix->indpred != NIL)
+			entry->indpred = copyObject(RelationGetIndexPredicate(index));
+		entry->is_list_lookup = options != NULL && GET_STRING_RELOPTION(options, list_lookup) != NULL;
+		MemoryContextSwitchTo(old_cx);
+		if (entry->is_list_lookup)
+		{
+			const SiftPreaggIndexSpec *definition = NULL;
+
+#ifdef SIFT_TESTING
+			preagg_lookup_plan_stats.cand_loads++;
+#endif
+			if (sift_agg_derived_preagg_lookup_ready(heap, index, base, &definition) &&
+				definition != NULL && definition->lookup.decl != NULL)
+			{
+				const SiftListLookupDecl *decl = definition->lookup.decl;
+
+				entry->lookup_ready = true;
+				entry->group_leaf = definition->group_leaf;
+				for (int i = 0; i < 2; i++)
+				{
+					const char *schema = decl->schema[i];
+
+					if (schema != NULL)
+					{
+						Oid			ns = get_namespace_oid(schema, true);
+
+						entry->lookup_relid[i] = OidIsValid(ns) ? get_relname_relid(decl->relation[i], ns) : InvalidOid;
+					}
+					else
+						entry->lookup_relid[i] = RelnameGetRelid(decl->relation[i]);
+				}
+			}
+		}
+		index_close(index, AccessShareLock);
+	}
+	return entry;
 }
 
 static double
@@ -161,29 +488,28 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 		SIFT_LINEAR_WALK(ix_w, list_length(indexes));
 		foreach_node(IndexOptInfo, ix, indexes)
 		{
+			const PreaggPlanCand *pc;
 			Relation	index;
 			SiftDerivedPreaggCost cost;
 			SiftAggSpec probe = *spec;
-			Oid			base_oid;
 			SiftRefusalCandidate cand = {.indexoid = ix->indexoid,.amoid = am,.cube_ordinal = -1,.coverage = -1.0,.linked_ratio = -1.0};
 
 			SIFT_WALK_STEP(ix_w);
-			base_oid = sift_derived_plan_base_oid(heap, ix->indexoid);
-			if (!OidIsValid(base_oid))
+			pc = preagg_plan_cand_get(root, heap, base, ix);
+			if (!OidIsValid(pc->resolved_base_oid))
 			{
 				if (sift_agg_arms_noted())
 					sift_agg_arm_candidate_refused("sift_preagg", &cand, AGG_REFUSE_DETACHED, get_rel_name(ix->indexoid), false);
 				continue;
 			}
-			if (base_oid != baserel)
+			if (pc->resolved_base_oid != baserel)
 				continue;
 			if (!elem_unnest && ix->indpred != NIL && !ix->predOK)
 			{
 				if (sift_agg_arms_noted())
-					sift_agg_arm_candidate_refused("sift_preagg", &cand, AGG_REFUSE_PREDICATE, get_rel_name(ix->indexoid), false);
+					sift_agg_arm_candidate_refused("sift_preagg", &cand, AGG_REFUSE_PREDICATE, pc->relname, false);
 				continue;
 			}
-			index = index_open(ix->indexoid, AccessShareLock);
 			if (scratch == NULL)
 				scratch = sift_mem_allocset_create(old_cx, "sift preagg plan");
 			else
@@ -191,16 +517,20 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 			MemoryContextSwitchTo(scratch);
 			if (elem_unnest)
 			{
-				const SiftPreaggIndexOptions *options = (const SiftPreaggIndexOptions *) index->rd_options;
-				const bool	is_list_lookup = options != NULL && GET_STRING_RELOPTION(options, list_lookup) != NULL;
-
-				if (is_list_lookup)
+				if (pc->is_list_lookup)
 				{
 					double		lcost;
+					bool		matched = false;
 
-					if ((ix->indpred == NIL || ix->predOK || predicate_implied_by(RelationGetIndexPredicate(index), clauses, false)) &&
-						matches_lookup(root, heap, base, index, spec) &&
-						sift_agg_derived_preagg_lookup_cost(heap, index, base, rows, &lcost))
+					if ((ix->indpred == NIL || ix->predOK || predicate_implied_by(pc->indpred, clauses, false)) &&
+						pc->lookup_ready && pc->group_leaf == spec->ext->elem.group_leaf &&
+						lookup_rels_match(root, pc->lookup_relid[0], pc->lookup_relid[1]))
+					{
+						index = index_open(ix->indexoid, AccessShareLock);
+						matched = sift_agg_derived_preagg_lookup_cost(heap, index, base, rows, &lcost);
+						index_close(index, AccessShareLock);
+					}
+					if (matched)
 					{
 						if (lcost < best_lookup_cost)
 						{
@@ -210,26 +540,24 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 						MemoryContextSwitchTo(old_cx);
 						root->glob->relationOids = list_append_unique_oid(root->glob->relationOids, ix->indexoid);
 						sift_agg_arm_candidate_priced("sift_preagg", &cand, normal, normal);
-						index_close(index, AccessShareLock);
 						continue;
 					}
 					MemoryContextSwitchTo(old_cx);
 					spec->derived_list_veto = lappend_oid(spec->derived_list_veto, ix->indexoid);
-					sift_agg_arm_candidate_refused("sift_preagg", &cand, AGG_REFUSE_DERIVED_SHAPE, RelationGetRelationName(index), true);
-					index_close(index, AccessShareLock);
+					sift_agg_arm_candidate_refused("sift_preagg", &cand, AGG_REFUSE_DERIVED_SHAPE, pc->relname, true);
 					continue;
 				}
-				if (ix->indpred != NIL && !ix->predOK && !predicate_implied_by(RelationGetIndexPredicate(index), clauses, false))
+				if (ix->indpred != NIL && !ix->predOK && !predicate_implied_by(pc->indpred, clauses, false))
 				{
 					MemoryContextSwitchTo(old_cx);
 					if (sift_agg_arms_noted())
-						sift_agg_arm_candidate_refused("sift_preagg", &cand, AGG_REFUSE_PREDICATE, RelationGetRelationName(index), false);
-					index_close(index, AccessShareLock);
+						sift_agg_arm_candidate_refused("sift_preagg", &cand, AGG_REFUSE_PREDICATE, pc->relname, false);
 					continue;
 				}
 			}
+			index = index_open(ix->indexoid, AccessShareLock);
 			probe.derived_preagg = ix->indexoid;
-			probe.derived_quals_implied = ix->indpred != NIL && predicate_implied_by(clauses, RelationGetIndexPredicate(index), false);
+			probe.derived_quals_implied = ix->indpred != NIL && predicate_implied_by(clauses, pc->indpred, false);
 			cost = elem_unnest
 				? sift_agg_derived_map_preagg_cost(heap, index, base, &probe, groups, rows, Min(rel->rows / Max(rel->tuples, 1.0), 1.0))
 				: sift_agg_derived_preagg_cost(heap, index, base, &probe, groups, rows, Min(rel->rows / Max(rel->tuples, 1.0), 1.0));
@@ -376,3 +704,27 @@ sift_agg_preagg_has_elem_distinct(RelOptInfo *rel)
 	}
 	return false;
 }
+
+#ifdef SIFT_TESTING
+PG_FUNCTION_INFO_V1(sift_test_preagg_lookup_plan_stats);
+
+Datum
+sift_test_preagg_lookup_plan_stats(PG_FUNCTION_ARGS)
+{
+	const bool	reset = PG_GETARG_BOOL(0);
+	Datum		vals[5];
+	bool		isnull[5] = {false};
+	TupleDesc	tupdesc;
+
+	vals[0] = Int64GetDatum(preagg_lookup_plan_stats.lookup_rel_walks);
+	vals[1] = Int64GetDatum(preagg_lookup_plan_stats.lookup_rel_nodes);
+	vals[2] = Int64GetDatum(preagg_lookup_plan_stats.lookup_rel_hits);
+	vals[3] = Int64GetDatum(preagg_lookup_plan_stats.cand_loads);
+	vals[4] = Int64GetDatum(preagg_lookup_plan_stats.cand_hits);
+	if (reset)
+		memset(&preagg_lookup_plan_stats, 0, sizeof(preagg_lookup_plan_stats));
+	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &tupdesc) == TYPEFUNC_COMPOSITE,
+				   "return type must be a row type");
+	return HeapTupleGetDatum(heap_form_tuple(BlessTupleDesc(tupdesc), vals, isnull));
+}
+#endif
