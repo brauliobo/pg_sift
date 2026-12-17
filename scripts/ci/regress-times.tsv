@@ -1,16 +1,16 @@
 # Seconds per SQL test. Hosted PG 18 VM-normalized medians from runs 46969238576, 46964766684 (uncontended ci: slow-sql and solo installcheck timings); sub-5s tests kept from prior local PG 18.7 measurements or initialized at 1.50s-2.50s.
 # TEST	SECONDS. scripts/ci/regress-times.sh reads the underlying pg_regress logs.
 agg/adaptive_star	0.93
-agg/analytics_10b3_cube_periods	7.20
-agg/analytics_10c1_map_preagg	6.90
-agg/analytics_10c2_two_preagg	10.05
-agg/analytics_10f_two_preagg_mapped_arms	16.90
-agg/analytics_10g_scope_derived_dims	0.40
-agg/analytics_8b3_cte_hoist	8.60
+agg/preagg_cube_periods	7.20
+agg/map_preagg_yoy_perset	6.90
+agg/two_preagg_rollups	10.05
+agg/two_preagg_mapped_arms	16.90
+agg/scope_derived_dim_exprs	0.40
+agg/topn_sublink_cte_hoist	8.60
 agg/analytics_derived_list_dims	1.50
 agg/analytics_derived_list_lookup	23.30
-agg/analytics_micro_ef_gsets	13.60
-agg/analytics_r4_preagg_exec	7.80
+agg/sublink_copy_gsets_float_avg	13.60
+agg/preagg_dict_injectivity_exec	7.80
 agg/analytics_raising_filters	14.60
 agg/append_children	0.42
 agg/array/image_cost	7.70
@@ -443,7 +443,7 @@ agg/partitions	1.03
 agg/partitions_many	14.10
 agg/path_exists_leaves	1.00
 agg/period_unnest	0.55
-agg/plan/63d_parity	0.67
+agg/plan/large_in_union_wide_parity	0.67
 agg/plan/invalidation	0.42
 agg/plan/key_subquery_join	0.37
 agg/plan/lateral_parallel	0.20
@@ -451,7 +451,7 @@ agg/plan/left_partials_groups	5.80
 agg/plan/quals_estimated	0.21
 agg/plan/search_scale	0.18
 agg/plan/tables	0.50
-agg/plan/track4_filters	8.80
+agg/plan/json_check_lateral_filters	8.80
 agg/plan/union_rows_partials	1.18
 agg/plan/validate_once	0.14
 agg/plan_buffer_cache_and_probe	1.00
@@ -570,7 +570,7 @@ agg/scope/union_group	1.06
 agg/scope/unread	0.26
 agg/scope/virtual_leaf	0.29
 agg/scope/walk_kept	0.65
-agg/scope/wave_h3_compose	1.00
+agg/scope/multicol_dim_compose	1.00
 agg/scope/wide_weight_part	1.00
 agg/scope/window_buffers_key_order	0.59
 agg/scope/window_date_cast_bounds	1.00
@@ -602,17 +602,17 @@ agg/share_lookups	1.33
 agg/sip_cost_planner	5.60
 agg/sip_window_expr	6.50
 agg/skip_empty_unit	0.34
-agg/sota_cost_calibration	0.60
-agg/sota_joins_sip	0.53
-agg/sota_norm_decorr_dag	0.67
-agg/sota_partitions_stress	0.72
-agg/sota_rollups_scope_jsonb	0.57
-agg/sota_vexpr_parallel_spill	0.59
+agg/e2e_cost_calibration	0.60
+agg/e2e_joins_sip	0.53
+agg/e2e_norm_decorr_dag	0.67
+agg/e2e_partitions_report	0.72
+agg/e2e_rollups_scope_jsonb	0.57
+agg/e2e_vexpr_parallel_spill	0.59
 agg/sparse_keys	1.88
 agg/sparse_text	0.29
 agg/spill/contexts	6.90
 agg/spill/group	2.37
-agg/spill/r92_distinct_recycle	7.55
+agg/spill/distinct_state_recycle	7.55
 agg/spill/tight_work_mem	8.00
 agg/spill/wide_string	1.00
 agg/spill_context	1.28
@@ -679,10 +679,10 @@ agg/unique_key_in_list	0.60
 agg/unkeyed_json_cost	0.46
 agg/unnest/all_null_granule_uaf	0.50
 agg/unnest/array_reread_hygiene	0.60
-agg/unnest/audit_wave_b	1.10
+agg/unnest/map_list_compute_threads	1.10
 agg/unnest/dict_map_and_par_each	1.00
 agg/unnest/exists_lookup	1.00
-agg/unnest/r91_mem_safety	5.20
+agg/unnest/dict_map_mem_safety	5.20
 agg/unnest/table_each_derived_filter	9.80
 agg/unnest/wide_and_xtest_per_granule	1.00
 agg/unnest_col_delta	0.70
@@ -714,8 +714,8 @@ agg/vk/topn	10.00
 agg/vleaf_overflow	0.41
 agg/vleaf_overflow_f1	0.42
 agg/vnum	0.27
-agg/w9_t3a_two_stream	5.60
-agg/wave_i2_subqueries	7.20
+agg/dynamic_perfact_two_stream	5.60
+agg/antijoin_3vl_scalar_subq	7.20
 agg/wbuf_empty	0.16
 agg/wide/batch_cols	0.62
 agg/wide/forms	1.15
@@ -1037,7 +1037,7 @@ col/f2/2d_prune_aio	2.17
 col/f2/agg_bridge_topn_mem	1.00
 col/f2/agg_live	5.00
 col/f2/am	0.68
-col/f2/analytics_r3_preagg_build	9.20
+col/f2/preagg_bucket_dist_build	9.20
 col/f2/array_root_key	0.15
 col/f2/arrays	19.00
 col/f2/arrlen_intexact	1.00
@@ -1118,7 +1118,7 @@ col/f2/meta_marks_suite	5.00
 col/f2/mutation	0.26
 col/f2/mvcc_churn	0.30
 col/f2/nan_key_scan	55.90
-col/f2/on63c_parity	0.65
+col/f2/stage_delta_pin_addr_parity	0.65
 col/f2/opclasses_choices	0.57
 col/f2/ord_rescan_proj	2.48
 col/f2/ordered_scan	5.30
@@ -1154,7 +1154,7 @@ col/f2/prune	1.25
 col/f2/pull_prune	1.84
 col/f2/quarantine	0.20
 col/f2/query_regress	2.50
-col/f2/r10_3_boundary	0.50
+col/f2/stored_agg_extreme_bounds	0.50
 col/f2/relcache_scan_delta	0.19
 col/f2/relcache_uaf_closure	0.37
 col/f2/reloptions_deprecated	0.30
@@ -1472,7 +1472,7 @@ col/scope/precheck	0.48
 col/scope/preconditions	0.12
 col/scope/price_terms	1.33
 col/scope/privileges	0.12
-col/scope/rc9_bs_f_map_infer	6.60
+col/scope/build_map_infer_reduce	6.60
 col/scope/read	1.45
 col/scope/refresh_price	1.79
 col/scope/reindex_btree	0.56

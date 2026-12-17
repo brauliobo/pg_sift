@@ -112,7 +112,7 @@ tap-shell-compat/pg_upgrade/* tap-shell-compat/upgrade/* tap-shell-agg/viability
 tap-shell-col/tier_pg_upgrade tap-shell-col/scope/oracle
 installcheck-col/scope/am
 # Standalone sift_scope parallel disjoint-span scheduling test is Format 2 only.
-installcheck-col/scope/rc9_bs_a_disjoint_span
+installcheck-col/scope/par_build_disjoint_span
 tap-shell-col/meta_lease_manifest tap-shell-col/par_build_vacuum_scan
 tap-shell-col/sharded_slab_cd_penddel tap-shell-maint/bgw_multidb_fairness tap-shell-maint/shm_mem_bgworker_scale
 tap-shell-table/rowlock_uniq_conc
@@ -156,8 +156,8 @@ installcheck-agg/kll/nonfinite_temporal_part
 # Shredded paths, scope summaries, native table options and shared Format 2 dictionaries.
 installcheck-agg/preagg/shredded_path_dims_and_maps installcheck-agg/scope/shredded_path_float4_numeric
 installcheck-agg/scope/shredded_path_preagg_summary installcheck-agg/scope/router_time_window installcheck-agg/scope/member_router installcheck-agg/scope/join_unnest_cost
-installcheck-agg/unnest/dict_map_and_par_each installcheck-agg/unnest/each_null_and_number_guards installcheck-agg/unnest/joined_map_preagg_and_jsonqual installcheck-agg/unnest/audit_wave_b
-installcheck-agg/scope/array_path_exists installcheck-agg/scope/dim_summary_compose installcheck-agg/scope/layer_b_coverage installcheck-agg/scope/low_io_sparse_scan installcheck-agg/scope/topn_l0_and_dated installcheck-agg/scope/summary_io_hygiene installcheck-agg/scope/wave_h3_compose
+installcheck-agg/unnest/dict_map_and_par_each installcheck-agg/unnest/each_null_and_number_guards installcheck-agg/unnest/joined_map_preagg_and_jsonqual installcheck-agg/unnest/map_list_compute_threads
+installcheck-agg/scope/array_path_exists installcheck-agg/scope/dim_summary_compose installcheck-agg/scope/layer_b_coverage installcheck-agg/scope/low_io_sparse_scan installcheck-agg/scope/topn_l0_and_dated installcheck-agg/scope/summary_io_hygiene installcheck-agg/scope/multicol_dim_compose
 installcheck-agg/path_exists_leaves
 installcheck-agg/fuse/where installcheck-col/keystore_prepared_drop
 installcheck-table/nonsuper_ddl installcheck-table/partitions
@@ -201,51 +201,51 @@ installcheck-agg/scope/window_buffers_key_order
 installcheck-agg/scope/wide_weight_part
 installcheck-agg/scope/chained_dims_and_values installcheck-agg/scope/route_member_equality installcheck-agg/unnest/map_preagg_dim_keys
 installcheck-col/scope/groupkey installcheck-col/text/tsig
-installcheck-col/scope/rc9_bs_f_map_infer
+installcheck-col/scope/build_map_infer_reduce
 tap-shell-table/vacuum_unsettled_deleter tap-shell-table/vm
 # The held errors of a read of a row of tests (SiftJsonbOps.tests_raise_in_groups) and the shredded recordset mappings are Format 2 capabilities.
 installcheck-agg/planner_jsonb_cte
 # Format 1 prices the equality-and-bounds join above the stock plan; the parity is the same, the scan it asserts is Format 2
-installcheck-agg/plan/track_a_complex_joins
-# The SOTA end-to-end suite builds a scope, a BM25 index and native tables on one fixture, and asserts the Format 2 plans of each phase.
-installcheck-agg/sota_* tap-shell-agg/sota_plan_latency
+installcheck-agg/plan/snowflake_range_cte_joins
+# The end-to-end OLAP suite builds a scope, a BM25 index and native tables on one fixture, and asserts the Format 2 plans of each phase.
+installcheck-agg/e2e_cost_calibration installcheck-agg/e2e_joins_sip installcheck-agg/e2e_norm_decorr_dag installcheck-agg/e2e_partitions_report installcheck-agg/e2e_rollups_scope_jsonb installcheck-agg/e2e_vexpr_parallel_spill tap-shell-agg/planner_warm_latency
 # SEC_PREAGG cubes answering FILTER, date_trunc and grouping sets are a Format 2 capability.
-installcheck-agg/plan/q1d_algebraic_rollups
+installcheck-agg/plan/algebraic_rollups
 # Template costing and 0-open partition pruning test Format 2 plans.
-installcheck-agg/plan/q1c_partition_planning
+installcheck-agg/plan/partition_sampled_costing
 # Two-level lateral CTE suite asserts Format 2 Scope Route plans.
 installcheck-agg/two_level_optional_lateral_cte
-# Wave 8 derived sift_preagg / sift_proj and Format 2 cross-arm fusion tests.
-installcheck-agg/perf_wave8_01_hybrid_preagg installcheck-agg/perf_wave8_02_post_preagg_rollup installcheck-agg/perf_wave8_03_cross_arm_fusion installcheck-agg/perf_wave8_05_plan_cache
-installcheck-agg/perf_wave8_10_par_preagg_lookup installcheck-agg/perf_wave8_11_two_level_preagg_shared installcheck-agg/perf_wave8_12_preagg_dims_and_grains installcheck-agg/perf_wave8_13_preagg_leanest_select
-# Wave 9-10 Format 2 derived sift_preagg, Sift Window, streamed-arm and columnar scan-prune tests.
-installcheck-agg/w10_a1_*
-installcheck-agg/w9_p0_part_preagg_and_stream3 installcheck-agg/w9_t1a_* installcheck-agg/w9_t1b_* installcheck-agg/w9_t1c_*
-installcheck-agg/w9_t2b_window_prefix_pushdown installcheck-agg/w9_t3a_* installcheck-agg/w9_t3b_* installcheck-agg/w9_t4b_*
-# Wave 10 Lane w10-b2 Format 2 shared parallel preagg, spine probe reuse and companion payload tests.
-installcheck-agg/w10_b2_*
-# Wave 10 Format 2 cohort deferral, paired shared scan, arm eligibility, and multi-cohort tests.
-installcheck-agg/w10_b1_*
-# Wave 10 Format 2 derived sift_preagg tests.
-installcheck-agg/w10_a2_*
-# Wave 10 Format 2 streamed multi-arm tests.
-installcheck-agg/w10_b3_*
-# RC9 Build-Speed Lane C Format 2 scope fan-out and run-based membership test.
-installcheck-col/scope/rc9_bs_c_fanout_runs
-# RC9 Build-Speed Lanes B + E Format 2 scope projection and entity-month efficiency gates.
-installcheck-col/scope/rc9_bs_be_proj_em
-# Wave 10 benchmark regression tests (Format 2 only).
-installcheck-agg/w10_bench_regressions
-# RC9 Storage Consolidation Lanes S1 + S2 Format 2 distinct rewrite & day->month calendar refinement.
-installcheck-agg/rc9_agg_cost_selection
-installcheck-agg/rc9_agg_cube_binding_coverage
-installcheck-agg/rc9_agg_miss_hit_overhead
-installcheck-agg/rc9_st_s12_dist_and_cal
+# Derived sift_preagg / sift_proj and Format 2 cross-arm fusion tests.
+installcheck-agg/hybrid_interior_preagg installcheck-agg/post_preagg_entity_rollup installcheck-agg/cross_arm_expansion_fusion installcheck-agg/manifest_ledger_plan_cache
+installcheck-agg/par_preagg_list_lookup_build installcheck-agg/twolevel_shared_preagg_arms installcheck-agg/preagg_scalar_dims_and_grains installcheck-agg/preagg_leanest_candidate_select
+# Format 2 derived sift_preagg, Sift Window, streamed-arm and columnar scan-prune tests.
+installcheck-agg/preagg_core_paths
+installcheck-agg/part_preagg_stream3_arms installcheck-agg/multi_arm_overlap_groups installcheck-agg/preagg_binding_reuse installcheck-agg/preagg_partial_granule_coverage installcheck-agg/preagg_zero_copy_cells installcheck-agg/shared_scan_compatible_arms installcheck-agg/whole_part_preagg_summaries installcheck-agg/calendar_grains_tz_preagg installcheck-agg/generic_plan_param_preagg installcheck-agg/hybrid_numeric_range_preagg installcheck-agg/multi_dim_star_preagg installcheck-agg/partial_index_pred_subtraction installcheck-agg/preagg_candidate_cost_rank installcheck-agg/preagg_filter_clause_cells installcheck-agg/preagg_distinct_reuse_l0 installcheck-agg/preagg_exact_aggs_global installcheck-agg/preagg_live_delta_scattered installcheck-agg/preagg_perfact_wide_levels
+installcheck-agg/window_prefix_pushdown installcheck-agg/dynamic_perfact_two_stream installcheck-agg/unnest_slice_dict_mat installcheck-agg/dict_hash_cache_sip_batch installcheck-agg/star_lazy_lookup_parallel installcheck-agg/bitmap_filter_prune_bridge installcheck-agg/vec_zerocopy_preagg_morsel
+# Format 2 shared parallel preagg, spine probe reuse and companion payload tests.
+installcheck-agg/shared_par_preagg_arms installcheck-agg/spine_probe_whole_part_reuse
+# Format 2 cohort deferral, paired shared scan, arm eligibility, and multi-cohort tests.
+installcheck-agg/arm_eligibility_cohorts installcheck-agg/cohort_paired_distinct
+# Format 2 derived sift_preagg tests.
+installcheck-agg/distinct_set_sharing_bins installcheck-agg/preagg_pred_classify_cache installcheck-agg/scope_weights_and_calendar
+# Format 2 streamed multi-arm tests.
+installcheck-agg/streamed_multiarm_rollups
+# Format 2 scope fan-out and run-based membership test.
+installcheck-col/scope/build_ordered_fanout_runs
+# Format 2 scope projection and entity-month efficiency gates.
+installcheck-col/scope/build_member_proj_em
+# Benchmark regression tests (Format 2 only).
+installcheck-agg/twolevel_union_preagg_regress
+# Format 2 distinct rewrite & day->month calendar refinement.
+installcheck-agg/cost_selection_paths
+installcheck-agg/cube_binding_coverage
+installcheck-agg/preagg_miss_hit_overhead
+installcheck-agg/distinct_rewrite_and_cal_cubes
 # Synthetic rollup qualification suite (Format 2 derived sift_preagg).
 installcheck-agg/rollup_access installcheck-agg/rollup_calendar installcheck-agg/rollup_compact_maplist installcheck-agg/rollup_cte_exists_topk installcheck-agg/rollup_cte_lateral_share installcheck-agg/rollup_daily_maplist_refine installcheck-agg/rollup_dist_spill_gset installcheck-agg/rollup_distinct_spill installcheck-agg/rollup_fanout installcheck-agg/rollup_grouped_reuse installcheck-agg/rollup_layout
 installcheck-agg/rollup_arrays installcheck-agg/rollup_gset_prune installcheck-agg/rollup_measure installcheck-agg/rollup_selective_crossover installcheck-agg/rollup_telemetry installcheck-agg/shared_axes_gsets_map
 # Format 2 derived sift_preagg refresh MVCC digest reuse test.
-installcheck-agg/rc9_agg_refresh_mvcc
+installcheck-agg/preagg_refresh_mvcc
 # Format 2 derived sift_scope partial-window conditional COUNT(DISTINCT) tests.
 installcheck-agg/rollup_partial_distinct installcheck-agg/rollup_scope_cond_dist installcheck-agg/rollup_map_multicube
 # Format 1 has different scope-eval counts in rollup_lateral_gate expected output.

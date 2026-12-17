@@ -74,7 +74,7 @@ agg/par/window	28.15
 agg/part/open_cost	5.21
 agg/part/parity	6.20
 agg/part/placeholder	1.18
-agg/plan/63d_parity	7.73
+agg/plan/large_in_union_wide_parity	7.73
 agg/plan/invalidation	9.45
 agg/plan/key_subquery_join	1.41
 agg/plan/lateral_parallel	3.71

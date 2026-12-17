@@ -74,7 +74,7 @@ sql	agg/parent_exists_shapes.sql	1	predates the budget of test/README.md
 sql	agg/part/open_cost.sql	1	predates the budget of test/README.md
 sql	agg/part/presence.sql	1	predates the budget of test/README.md
 sql	agg/partition_narrow.sql	1	predates the budget of test/README.md
-sql	agg/plan/63d_parity.sql	1	predates the budget of test/README.md
+sql	agg/plan/large_in_union_wide_parity.sql	1	predates the budget of test/README.md
 sql	agg/preagg/exceptions.sql	1	predates the budget of test/README.md
 sql	agg/probe/pricing_suite.sql	1	predates the budget of test/README.md
 sql	agg/scope/choice.sql	1	predates the budget of test/README.md
