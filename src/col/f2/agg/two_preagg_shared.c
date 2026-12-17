@@ -1196,6 +1196,20 @@ sift_agg_unnest_two_level_multi(SiftTwoSharedArm *arms, int narms,
 			ctxs[i].allow_partial_month = arms[i].allow_partial;
 			n_init = i + 1;
 		}
+		if (ok)
+		{
+			bool		any_viable = false;
+
+			for (int i = 0; i < narms; i++)
+			{
+				if (!two_preagg_prune_stored_static(&ctxs[i], index) && arms[i].allow_bail)
+					arms[i].bailed = true;
+				else
+					any_viable = true;
+			}
+			if (!any_viable)
+				ok = false;
+		}
 		if (ok && !shared_rollup_worth_stored(&sh, heap, index))
 		{
 			for (int i = 0; i < narms; i++)

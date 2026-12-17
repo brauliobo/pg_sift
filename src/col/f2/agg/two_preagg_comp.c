@@ -887,11 +887,21 @@ two_preagg_pull(TwoPreaggCtx *ctx, Snapshot snap, bool *used_fallback)
 	const uint64 grans0 = u->stats->grans_preagg;
 	const SiftF2ExtBatch *b;
 
+	if (!two_preagg_prune_stored_static(ctx, u->host) && ctx->ext != NULL && ctx->ext->bail_no_cube)
+	{
+		if (ctx->ext->data_bailed != NULL)
+			*ctx->ext->data_bailed = true;
+		return false;
+	}
 	if (ctx->ext != NULL && ctx->ext->bail_no_cube)
 	{
 		sift_preagg_probe_first_granule(u->vet.heap, u->host, snap, solo_probe_cb, ctx);
 		if (ctx->permanent_no_cube)
+		{
+			if (ctx->gran_data_rejected && ctx->ext->data_bailed != NULL)
+				*ctx->ext->data_bailed = true;
 			return false;
+		}
 	}
 
 	if (ctx->ext != NULL && ctx->ext->dead_left_dim >= 0)

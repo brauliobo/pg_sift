@@ -825,3 +825,151 @@ two_preagg_bind_or_try_granule(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, TwoP
 	return try_fn != NULL ? try_fn(ctx, o) : (ctx->pb.usable || ctx->derived_cubes != NULL);
 }
 void two_preagg_bind_granule(TwoPreaggCtx *ctx, const SiftF2GranOffer *o) { (void) two_preagg_bind_or_try_granule(ctx, o, NULL); }
+
+static bool
+date_range_has_full_month(int64 lo, int64 hi)
+{
+	int32		m;
+	int64		m_end;
+
+	if (lo > hi)
+		return false;
+	m = sift_pag_date_month((int32) lo);
+	if ((int64) sift_pag_month_first_day(m) < lo)
+		m++;
+	m_end = (int64) sift_pag_month_first_day(m + 1) - 1;
+	return m_end <= hi;
+}
+
+static bool
+date_bounds_viable_for_month(const TwoPreaggCtx *ctx, int date_leaf, bool *decided)
+{
+	const UnRun *u = ctx->u;
+
+	*decided = false;
+	if (ctx->range_dim >= 0 && ctx->range_leaf == date_leaf &&
+		u->pipe != NULL && u->pipe->dim[ctx->range_dim] != NULL)
+	{
+		const SiftStarDim *dim = u->pipe->dim[ctx->range_dim];
+		bool		any_full = false;
+
+		*decided = true;
+		if (sift_agg_preagg_range_month_aligned(dim))
+			return true;
+		if (!ctx->allow_partial_month)
+			return false;
+		for (uint32 r = 0; r < dim->nrng; r++)
+		{
+			int64		lo,
+						hi;
+
+			if (sift_star_dim_range(dim, r, &lo, &hi) && date_range_has_full_month(lo, hi))
+			{
+				any_full = true;
+				break;
+			}
+		}
+		return any_full;
+	}
+	if (u->ps.npred > 0)
+	{
+		bool		has_lo = false,
+					has_hi = false,
+					lo_aligned = false,
+					hi_aligned = false;
+		int64		lo = 0,
+					hi = 0;
+
+		for (int p = 0; p < u->ps.npred; p++)
+		{
+			const SiftColPred *pr = &u->ps.pred[p];
+
+			if (pr->col != date_leaf || pr->nvals != 1 || pr->vals[0].isnull || pr->vals[0].overflow)
+				continue;
+			if (pr->op == SIFT_COLOP_GE || pr->op == SIFT_COLOP_GT)
+			{
+				const int64 d = pr->vals[0].v.i + (pr->op == SIFT_COLOP_GT ? 1 : 0);
+
+				if (!has_lo || d > lo)
+				{
+					lo = d;
+					has_lo = true;
+					lo_aligned = (int64) sift_pag_month_first_day(sift_pag_date_month((int32) d)) == d;
+				}
+			}
+			else if (pr->op == SIFT_COLOP_LE || pr->op == SIFT_COLOP_LT)
+			{
+				const int64 d = pr->vals[0].v.i - (pr->op == SIFT_COLOP_LT ? 1 : 0);
+
+				if (!has_hi || d < hi)
+				{
+					hi = d;
+					has_hi = true;
+					hi_aligned = (int64) sift_pag_month_first_day(sift_pag_date_month((int32) d) + 1) - 1 == d;
+				}
+			}
+		}
+		if (has_lo && has_hi)
+		{
+			*decided = true;
+			if (lo_aligned && hi_aligned)
+				return true;
+			return ctx->allow_partial_month && date_range_has_full_month(lo, hi);
+		}
+	}
+	return true;
+}
+
+static bool
+stored_plan_layout_calendar_viable(const TwoPreaggCtx *ctx, const SiftPreaggStored *st)
+{
+	if (st->granularity != SIFT_PREAGG_PART || st->plan_layout.ncubes <= 0)
+		return true;
+	for (int c = 0; c < st->plan_layout.ncubes; c++)
+	{
+		const SiftPreaggCubeDesc *cd = &st->plan_layout.cube[c];
+		bool		cube_ok = true;
+
+		for (int d = 0; d < cd->ndims; d++)
+		{
+			bool		decided = false;
+
+			if (cd->dim_kind[d] != SIFT_PDIM_DATE_MONTH && cd->dim_kind[d] != SIFT_PDIM_TS_MONTH)
+				continue;
+			if (!date_bounds_viable_for_month(ctx, cd->dim_leaf[d], &decided) && decided)
+			{
+				cube_ok = false;
+				break;
+			}
+		}
+		if (cube_ok)
+			return true;
+	}
+	return false;
+}
+
+/*
+ * Static calendar pre-check against stored->plan_layout before any ledger, part, or lookup
+ * journal I/O. Returns false when every stored candidate is pruned and no embedded preagg exists.
+ */
+bool
+two_preagg_prune_stored_static(TwoPreaggCtx *ctx, Relation host)
+{
+	const bool	no_emb = host != NULL && host->rd_rel->relkind == RELKIND_INDEX && !sift_f2_rel(host)->spec.preagg;
+	int			idx = 0;
+
+	if (ctx->stored == NIL)
+		return true;
+	foreach_ptr(SiftPreaggStored, st, ctx->stored)
+	{
+		if (idx < 64 && !((ctx->stored_rejected_mask >> idx) & 1) && !stored_plan_layout_calendar_viable(ctx, st))
+			ctx->stored_rejected_mask |= UINT64_C(1) << idx;
+		idx++;
+	}
+	if (no_emb && !two_preagg_has_viable_stored(ctx))
+	{
+		ctx->permanent_no_cube = true;
+		return false;
+	}
+	return true;
+}

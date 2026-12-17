@@ -36,5 +36,6 @@ extern void two_preagg_add_derived_cube(TwoPreaggCtx *ctx, const TwoPartBind *cu
 extern int two_preagg_elem_leaf(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const TwoPartBind *pb, int col);
 extern bool two_preagg_derived_gran_ok(const TwoPartBind *pb, const SiftF2GranOffer *o);
 extern bool two_preagg_derived_keys_match(const UnRun *u, const SiftTwoExtPlan *ext, const SiftF2GranOffer *o, const SiftDerivedListHdr *h);
+extern bool two_preagg_prune_stored_static(TwoPreaggCtx *ctx, Relation host);
 
 #endif
