@@ -58,7 +58,7 @@ WITH l0 AS (SELECT array_agg(part_gen) AS ids FROM sift._test_f2_parts('fact_sco
 SELECT new_gen AS l1_gen FROM l0, sift._test_f2_compact('fact_scope', 1, NULL, l0.ids) \gset
 SELECT done AS compacted FROM sift._test_f2_compact('fact_scope', 1, NULL, ARRAY[:l1_gen]::bigint[]);
 SELECT sift._test_f2_scope_refresh('fact_scope', true) = 1 AS refreshed;
-SELECT sift._test_f2_scope_info('fact_scope', 0) ~ 'refreshes=0/0/0 combined=1 ' AS incremental;
+SELECT sift._test_f2_scope_info('fact_scope', 0) ~ 'refreshes=1/0/0 combined=0 ' AS in_place_rebuild;
 SELECT check_scope(:'whole', 'stored') AS refreshed_whole, check_scope(:'monthly', 'stored') AS refreshed_monthly;
 SELECT check_scope('SELECT sum((meta->>''a0'')::float8)' || :'from', 'scan') AS bindings_preserved;
 DROP INDEX fact_scope;

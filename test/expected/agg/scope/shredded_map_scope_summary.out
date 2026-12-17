@@ -76,8 +76,8 @@ SELECT sift._test_f2_scope_refresh('fact_scope', true) = 1 AS refreshed;
 refreshed
 t
 (1 row)
-SELECT sift._test_f2_scope_info('fact_scope', 0) ~ 'refreshes=0/0/0 combined=1 ' AS incremental;
-incremental
+SELECT sift._test_f2_scope_info('fact_scope', 0) ~ 'refreshes=1/0/0 combined=0 ' AS in_place_rebuild;
+in_place_rebuild
 t
 (1 row)
 SELECT check_scope(:'whole', 'stored') AS refreshed_whole, check_scope(:'monthly', 'stored') AS refreshed_monthly;
