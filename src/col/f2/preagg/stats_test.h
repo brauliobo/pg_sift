@@ -28,6 +28,7 @@ typedef struct SiftPreaggRefreshStats
 	int64		logical_slices_changed;
 	int64		intermediate_cube_remaps;
 	int64		contrib_children_merged;
+	int64		contrib_tree_fallbacks;
 	int64		unchanged_payload_bytes_rewritten;
 	int64		blocks_read;
 	int64		blocks_pruned;

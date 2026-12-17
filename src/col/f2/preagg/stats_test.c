@@ -12,6 +12,7 @@
 
 #include "col/f2/derived/derived.h"
 #include "col/f2/part/format.h"
+#include "col/f2/preagg/contrib_tree.h"
 #include "col/f2/preagg/engine.h"
 #include "col/f2/preagg/stats_test.h"
 #include "col/f2/preagg/v2.h"
@@ -30,6 +31,8 @@ PG_FUNCTION_INFO_V1(sift_test_f2_preagg_storage_breakdown);
 PG_FUNCTION_INFO_V1(sift_test_f2_preagg_soa_stats);
 PG_FUNCTION_INFO_V1(sift_test_f2_preagg_soa_info);
 PG_FUNCTION_INFO_V1(sift_test_f2_lookup_plan_stats);
+PG_FUNCTION_INFO_V1(sift_test_f2_preagg_contrib_tree_state);
+PG_FUNCTION_INFO_V1(sift_test_f2_derived_granule_coverage);
 
 Datum
 sift_test_return_i64_row(FunctionCallInfo fcinfo, const int64 *vals, int n)
@@ -429,6 +432,109 @@ sift_test_f2_preagg_soa_info(PG_FUNCTION_ARGS)
 	PreaggSoaInfoAgg agg[2] = {{0}};
 
 	return run_preagg_section_srf(fcinfo, visit_soa_part, emit_soa_row, agg);
+}
+
+Datum
+sift_test_f2_preagg_contrib_tree_state(PG_FUNCTION_ARGS)
+{
+	Relation	rel = f2t_open_index(fcinfo, AccessShareLock);
+	const SiftColMetaPageData meta = sift_col_meta_read(rel);
+	SiftDerivedLedger ledger = {0};
+	int64		vals[7] = {0};
+
+	sift_derived_ledger_read(rel, &meta, &ledger, false);
+	for (int i = 0; i < ledger.n; i++)
+	{
+		const SiftDerivedRecord *r = &ledger.records[i];
+
+		if (r->link.src_gen == SIFT_DERIVED_GLOBAL_GEN)
+		{
+			vals[0] = 1;
+			if (sift_derived_is_contrib_node(r))
+			{
+				vals[1] = 1;
+				vals[2] = (int64) sift_contrib_node_level(r);
+			}
+		}
+		if (sift_derived_is_contrib_node(r))
+		{
+			vals[3]++;
+			vals[5] = Max(vals[5], (int64) sift_contrib_node_nchildren(r));
+		}
+		else if (!sift_derived_is_synthetic_gen(r->link.src_gen))
+			vals[4]++;
+	}
+	vals[6] = sift_preagg_refresh_stats.contrib_tree_fallbacks;
+	if (ledger.records != NULL)
+	{
+		pfree(ledger.records);
+		pfree(ledger.blocks);
+	}
+	index_close(rel, AccessShareLock);
+	return sift_test_return_i64_row(fcinfo, vals, 7);
+}
+
+Datum
+sift_test_f2_derived_granule_coverage(PG_FUNCTION_ARGS)
+{
+	Relation	rel = f2t_open_index(fcinfo, AccessShareLock);
+	const uint64 target_gen = (uint64) PG_GETARG_INT64(1);
+	const SiftColMetaPageData meta = sift_col_meta_read(rel);
+	SiftDerivedLedger ledger = {0};
+	uint32		max_end = 0;
+	int64		vals[6] = {0};
+
+	sift_derived_ledger_read(rel, &meta, &ledger, false);
+	for (int i = 0; i < ledger.n; i++)
+	{
+		const SiftDerivedRecord *r = &ledger.records[i];
+
+		if (r->link.src_gen != target_gen)
+			continue;
+		vals[0]++;
+		{
+			const SiftDerivedPayloadRange rng = sift_derived_payload_range(r);
+
+			max_end = Max(max_end, rng.logical_start + rng.len);
+		}
+	}
+	if (max_end > 0)
+	{
+		uint32	   *cov = palloc0_array(uint32, max_end);
+
+		for (int i = 0; i < ledger.n; i++)
+		{
+			const SiftDerivedRecord *r = &ledger.records[i];
+
+			if (r->link.src_gen != target_gen)
+				continue;
+			{
+				const SiftDerivedPayloadRange rng = sift_derived_payload_range(r);
+
+				for (uint32 g = rng.logical_start; g < rng.logical_start + rng.len; g++)
+					cov[g]++;
+			}
+		}
+		vals[1] = (int64) max_end;
+		vals[5] = (int64) cov[0];
+		for (uint32 g = 0; g < max_end; g++)
+		{
+			if (cov[g] > 1)
+				vals[2]++;
+			else if (cov[g] == 0)
+				vals[3]++;
+			vals[4] = Max(vals[4], (int64) cov[g]);
+			vals[5] = Min(vals[5], (int64) cov[g]);
+		}
+		pfree(cov);
+	}
+	if (ledger.records != NULL)
+	{
+		pfree(ledger.records);
+		pfree(ledger.blocks);
+	}
+	index_close(rel, AccessShareLock);
+	return sift_test_return_i64_row(fcinfo, vals, 6);
 }
 
 #endif							/* SIFT_TESTING */

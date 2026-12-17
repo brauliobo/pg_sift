@@ -23,6 +23,10 @@
 #include "core/spool.h"
 #include "col/f2/derived/ledger_dir.h"
 
+#ifdef SIFT_TESTING
+int			sift_test_fail_relink_rewrite = 0;
+#endif
+
 typedef struct PreaggMergeInput { const SiftPart *part; const uint32 **codes; const uint32 *derived_codes[2]; } PreaggMergeInput;
 
 static uint32
@@ -261,6 +265,7 @@ cleanup:
 typedef struct GranRun
 {
 	SiftDerivedRecord rec;
+	SiftDerivedRecord out_rec;
 	uint64		src_gen;
 	uint32		src_idx, src_gran, out_gran, slot_off, span;
 	bool		needs_rewrite, needs_corr, apply_dv, apply_cd, route_changed, dirty;
@@ -270,7 +275,8 @@ static bool
 rewrite_granule_run(Relation index, const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec,
 					const SiftPartDesc *desc, const SiftPart *base_part, const SiftGranuleDesc *dir,
 					const SiftCompactLineageView *lin, const SiftDerivedLedger *previous,
-					const SiftTransformPreaggCorrs *corrs, const GranRun *run, SiftDerivedBuild *build)
+					const SiftTransformPreaggCorrs *corrs, const GranRun *run, SiftDerivedBuild *build,
+					SiftUncommittedGuard *guard, SiftDerivedRecord *out_rec)
 {
 	sift_phase_visit(sift_resource_id(col_preagg_compact_merge, rewrite_granule_run_visits, count));
 	const int	ncols = spec->plan.ncols;
@@ -298,6 +304,10 @@ rewrite_granule_run(Relation index, const SiftDerivedBase *base, const SiftPreag
 
 	if (pp == NULL || (uint64) run->slot_off + run->span > pp->hdr.ngranules)
 		goto cleanup;
+#ifdef SIFT_TESTING
+	if (sift_test_fail_relink_rewrite > 0 && run->out_gran + 1 >= (uint32) sift_test_fail_relink_rewrite)
+		goto cleanup;
+#endif
 	for (uint32 k = 0; k < run->span; k++)
 		rows += dir[run->out_gran + k].nrows;
 	in.nrows = rows;
@@ -424,14 +434,12 @@ rewrite_granule_run(Relation index, const SiftDerivedBase *base, const SiftPreag
 	out.part = sift_part_write(index, &in);
 	if (dw != NULL)
 		sift_lookup_deps_note_written(index, sift_deps_writer_has_rdep(dw));
-	sift_uncommitted_guard_track_part(&build->guard, &out.part, SIFT_DERIVED_PART_ID);
-	sift_derived_append(build, &out);
+	sift_uncommitted_guard_track_part(guard, &out.part, SIFT_DERIVED_PART_ID);
+	*out_rec = out;
 	ok = true;
 cleanup:
-	if (dw != NULL)
-		sift_deps_writer_close(dw);
-	if (dlp != NULL)
-		sift_derived_list_close(dlp);
+	if (dw != NULL) sift_deps_writer_close(dw);
+	if (dlp != NULL) sift_derived_list_close(dlp);
 	return ok;
 }
 
@@ -580,34 +588,46 @@ relink_granules(Relation heap, Relation index, const SiftDerivedBase *base, cons
 	}
 	sift_merge_lookup_plan_end(&lplan);
 	if (any_rewrite)
+	{
+		SiftUncommittedGuard stage_guard;
+		volatile bool stage_ok = true;
+
 		dir = sift_part_granule_dir(base->rel, base_part);
+		sift_uncommitted_guard_init(&stage_guard, index);
+		PG_TRY();
+		{
+			for (int i = 0; i < nruns; i++)
+				if (!runs[i].dirty && runs[i].needs_rewrite &&
+					!rewrite_granule_run(index, base, spec, desc, base_part, dir, lin, previous, corrs,
+										 &runs[i], build, &stage_guard, &runs[i].out_rec))
+				{
+					if (!runs[i].needs_corr) { stage_ok = false; break; }
+					runs[i].dirty = true;
+				}
+			if (stage_ok)
+				sift_uncommitted_guard_transfer(&build->guard, &stage_guard);
+		}
+		PG_CATCH(); { sift_uncommitted_guard_rethrow(&stage_guard, false); }
+		PG_END_TRY();
+		if (!stage_ok) { sift_uncommitted_guard_finish(&stage_guard, false); return false; }
+	}
 	for (int i = 0; i < nruns; i++)
 	{
-		if (!runs[i].dirty && runs[i].needs_rewrite &&
-			!rewrite_granule_run(index, base, spec, desc, base_part, dir, lin, previous, corrs, &runs[i], build))
-		{
-			if (!runs[i].needs_corr)
-				return false;
-			runs[i].dirty = true;
-		}
 		if (runs[i].dirty)
 		{
 			const uint64 saved_cap = build->scan_cap;
-
 			build->scan_cap = 0;
 			sift_preagg_build_range(heap, index, base, src_part, spec,
 									runs[i].out_gran, runs[i].out_gran + runs[i].span, build, NULL);
 			build->scan_cap = saved_cap;
 		}
-		else if (!runs[i].needs_rewrite)
+		else if (runs[i].needs_rewrite)
+			sift_derived_append(build, &runs[i].out_rec);
+		else
 		{
 			SiftDerivedRecord r = runs[i].rec;
-
-			r.link.src_gen = desc->part_gen;
-			r.link.src_dv_gen = 0;
-			r.link.src_ndead = 0;
-			r.link.flags &= ~SIFT_DERIVED_RETAINED;
-			r.granule = runs[i].out_gran;
+			r.link.src_gen = desc->part_gen; r.link.src_dv_gen = 0; r.link.src_ndead = 0;
+			r.link.flags &= ~SIFT_DERIVED_RETAINED; r.granule = runs[i].out_gran;
 			sift_derived_append_carried(build, &r);
 		}
 	}

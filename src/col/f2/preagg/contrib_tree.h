@@ -117,4 +117,9 @@ extern void *sift_preagg_contrib_patch_parts(Relation index, const SiftPart *pri
 											 const SiftPart *const *added_parts, int nadded,
 											 uint64 *out_len);
 
+#ifdef SIFT_TESTING
+extern int	sift_test_fail_contrib_level;
+extern int	sift_test_fail_relink_rewrite;
+#endif
+
 #endif							/* SIFT_PREAGG_CONTRIB_TREE_H */

@@ -6124,7 +6124,7 @@ core/f2/fsm/release.c	allocate loop	check_owner
 core/f2/fsm/release.c	loop	release_owned
 core/f2/fsm/release.c	loop*3 write	release_batch
 core/f2/fsm/release_guard.c	allocate loop*2	check_batch
-core/f2/fsm/release_guard.c	allocate*2	reserve_extents sift_uncommitted_guard_track_part
+core/f2/fsm/release_guard.c	allocate*2	reserve_extents reserve_parts
 core/f2/fsm/release_guard.c	loop	sift_uncommitted_guard_abort_quiet sift_uncommitted_guard_track_blocks
 core/f2/fsm/release_guard.c	loop*3	check_unheld
 core/f2/fsm/shrink.c	loop	try_lock_truncate

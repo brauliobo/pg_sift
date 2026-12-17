@@ -121,3 +121,4 @@ unclassified-walk	src/col/am/conn_route.c	sift_conn_route_format1	608f280ab066be
 unclassified-walk	src/col/scope/journal.c	owner_scope_text	1dc19de92c4ca789	One DDL-time pass over reloptions of a single owner index.
 unclassified-walk	src/agg/plan/cte_projection.c	mat_cte_readers_walk	b29f6090db18a9c2	Planner-time pass over query rtable entries matching one materialized CTE.
 unclassified-walk	src/agg/plan/cte_projection.c	mat_cte_body_prunable	73291d8c4bc58f8c	Planner-time pass over CTE body rtable entries checking security barriers.
+nested-rescan	src/col/f2/preagg/contrib_tree.c	sift_preagg_contrib_tree_build	ad0866f5b8813946	Outer loop is bounded by SIFT_CONTRIB_MAX_LEVELS (5) and buckets partition cur into disjoint fanout-16 slices.

@@ -207,27 +207,60 @@ sift_uncommitted_guard_track_blocks(SiftUncommittedGuard *g, const BlockNumber *
 		}
 }
 
+static void
+reserve_parts(SiftUncommittedGuard *g, int n)
+{
+	if (g->nparts + n > g->cap_parts)
+	{
+		MemoryContext old = MemoryContextSwitchTo(g->cx);
+		int			ncap = Max(g->cap_parts * 2, g->nparts + n);
+		SiftUncommittedPart *nv = g->parts == g->part_inline
+			? memcpy(palloc((Size) ncap * sizeof(SiftUncommittedPart)), g->parts, (Size) g->nparts * sizeof(SiftUncommittedPart))
+			: repalloc(g->parts, (Size) ncap * sizeof(SiftUncommittedPart));
+
+		g->parts = nv;
+		g->cap_parts = ncap;
+		MemoryContextSwitchTo(old);
+	}
+}
+
 void
 sift_uncommitted_guard_track_part(SiftUncommittedGuard *g, const SiftPartDesc *d, uint32 part_id)
 {
 	if (g == NULL || !g->armed || d == NULL || d->header_blk == InvalidBlockNumber || (d->ext_flags & SIFT_PART_EXT_REMOTE) != 0)
 		return;
-	if (g->nparts == g->cap_parts)
-	{
-		MemoryContext old = MemoryContextSwitchTo(g->cx);
-		int			ncap = g->cap_parts * 2;
-		SiftUncommittedPart *nv;
-
-		g->may_orphan = true;
-		nv = g->parts == g->part_inline
-			? memcpy(palloc((Size) ncap * sizeof(SiftUncommittedPart)), g->parts, (Size) g->nparts * sizeof(SiftUncommittedPart))
-			: repalloc(g->parts, (Size) ncap * sizeof(SiftUncommittedPart));
-		g->parts = nv;
-		g->cap_parts = ncap;
-		g->may_orphan = false;
-		MemoryContextSwitchTo(old);
-	}
+	g->may_orphan = true;
+	reserve_parts(g, 1);
+	g->may_orphan = false;
 	g->parts[g->nparts++] = (SiftUncommittedPart) {.desc = *d,.part_id = part_id};
+}
+
+void
+sift_uncommitted_guard_transfer(SiftUncommittedGuard *dst, SiftUncommittedGuard *src)
+{
+	if (src == NULL || !src->armed)
+		return;
+	if (dst == NULL || !dst->armed)
+	{
+		sift_uncommitted_guard_disarm(src);
+		return;
+	}
+	if (src->next > 0)
+		reserve_extents(dst, src->next);
+	if (src->nparts > 0)
+		reserve_parts(dst, src->nparts);
+	if (src->next > 0)
+	{
+		memcpy(dst->ext + dst->next, src->ext, (Size) src->next * sizeof(SiftExtent));
+		dst->next += src->next;
+	}
+	if (src->nparts > 0)
+	{
+		memcpy(dst->parts + dst->nparts, src->parts, (Size) src->nparts * sizeof(SiftUncommittedPart));
+		dst->nparts += src->nparts;
+	}
+	dst->may_orphan |= src->may_orphan;
+	sift_uncommitted_guard_disarm(src);
 }
 
 void

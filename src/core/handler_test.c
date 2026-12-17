@@ -24,6 +24,7 @@
 #include "core/parbuild.h"
 #include "col/am.h"
 #include "col/f2/compact/par.h"
+#include "col/f2/preagg/contrib_tree.h"
 #include "table/f2/lock/esc.h"
 #include "table/f2/tbl.h"
 #include "table/f1/table.h"
@@ -110,6 +111,8 @@ static const SiftTestIntGuc handler_int_gucs[] = {
 	{"sift.test_dead_windows", "Testing: windows of superblocks the dead postings of the segments of this session were counted in (set 0 before).", &sift_test_dead_windows},
 	{"sift.test_build_peak", "Testing: kB of memory the CREATE INDEX of this session allocated at most (set 0 before).", &sift_test_build_peak, 0, 0, INT_MAX, GUC_UNIT_KB},
 	{"sift.test_esc_buckets", "Testing: coarse row-lock directory entries per stripe before heavyweight fallback (0 = dynamic size).", &sift_test_esc_buckets},
+	{"sift.test_fail_contrib_level", "Testing: fail contribution-tree node construction at or above this level (0 = never).", &sift_test_fail_contrib_level, 0, 0, SIFT_CONTRIB_MAX_LEVELS + 1},
+	{"sift.test_fail_relink_rewrite", "Testing: fail granule-relink rewrite for runs with out_gran + 1 >= this value (0 = never).", &sift_test_fail_relink_rewrite},
 };
 
 void

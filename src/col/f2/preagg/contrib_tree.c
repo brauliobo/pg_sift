@@ -19,6 +19,10 @@
 #include "core/memtrack.h"
 #include "core/spool.h"
 
+#ifdef SIFT_TESTING
+int			sift_test_fail_contrib_level = 0;
+#endif
+
 typedef struct ContribNodeRef
 {
 	SiftDerivedRecord rec;
@@ -194,7 +198,7 @@ union_contrib_dict(Relation index, int leaf, ContribDictInput *inputs, int n, bo
 
 static bool
 build_contrib_node(Relation index, const SiftPreaggIndexSpec *spec, const SiftDerivedLedger *previous,
-				   SiftDerivedBuild *build, uint32 level, uint32 ordinal, bool is_root,
+				   SiftDerivedBuild *build, SiftUncommittedGuard *guard, uint32 level, uint32 ordinal, bool is_root,
 				   const ContribNodeRef *children, int nchildren, const SiftDerivedRecord *prev_match,
 				   ContribNodeRef *out_node)
 {
@@ -210,7 +214,13 @@ build_contrib_node(Relation index, const SiftPreaggIndexSpec *spec, const SiftDe
 				key_hi = {0};
 	bool		patched = false;
 	MemoryContext outer = CurrentMemoryContext;
-	MemoryContext cx = sift_mem_allocset_create(outer, "sift contrib node build");
+	MemoryContext cx;
+
+#ifdef SIFT_TESTING
+	if (sift_test_fail_contrib_level > 0 && level >= (uint32) sift_test_fail_contrib_level)
+		return false;
+#endif
+	cx = sift_mem_allocset_create(outer, "sift contrib node build");
 
 	sift_phase_visit(sift_resource_id(col_derived_stream, merge_opened_parts_visits, count));
 	MemoryContextSwitchTo(cx);
@@ -397,7 +407,7 @@ build_contrib_node(Relation index, const SiftPreaggIndexSpec *spec, const SiftDe
 		sec[in.nsections++] = (SiftSecInput) {.tag = SEC_PREAGG_CONTRIB, .data = contrib_data, .len = contrib_len};
 		rec.part = sift_part_write(index, &in);
 		SIFT_PREAGG_STAT_ADD(payload_bytes_written, rec.part.nbytes);
-		sift_uncommitted_guard_track_part(&build->guard, &rec.part, SIFT_DERIVED_PART_ID);
+		sift_uncommitted_guard_track_part(guard, &rec.part, SIFT_DERIVED_PART_ID);
 		rec.link.src_gen = logical_id;
 		rec.link.src_dv_gen = chash;
 		rec.link.src_ndead = (level << 16) | (uint32) nchildren;
@@ -467,7 +477,7 @@ sift_preagg_contrib_tree_build(Relation index, const SiftPreaggIndexSpec *spec,
 							   SiftContribTreeOut *out)
 {
 	MemoryContext outer = CurrentMemoryContext;
-	MemoryContext cx = sift_mem_allocset_create(outer, "sift contrib tree");
+	SiftUncommittedGuard tree_guard;
 	SiftDerivedRecord *prev_lvl[SIFT_CONTRIB_MAX_LEVELS + 1] = {0};
 	int			prev_cnt[SIFT_CONTRIB_MAX_LEVELS + 1] = {0};
 	int			prev_cap[SIFT_CONTRIB_MAX_LEVELS + 1] = {0};
@@ -475,166 +485,191 @@ sift_preagg_contrib_tree_build(Relation index, const SiftPreaggIndexSpec *spec,
 	bool		has_prev_root = false;
 	ContribNodeRef *cur;
 	int			ncur = nleaves;
-	bool		ok = false;
+	volatile bool ok = false;
 
 	memset(out, 0, sizeof(*out));
 	if (nleaves <= 1)
 		return false;
 	sift_phase_visit(sift_resource_id(col_derived_stream, global_merge_visits, count));
 
-	MemoryContextSwitchTo(cx);
-	if (previous != NULL)
+	sift_uncommitted_guard_init(&tree_guard, index);
+	PG_TRY();
 	{
-		for (int i = sift_derived_lower(previous, SIFT_DERIVED_CONTRIB_GEN_BASE); i < previous->n; i++)
+		MemoryContext cx = sift_mem_allocset_create(outer, "sift contrib tree");
+
+		MemoryContextSwitchTo(cx);
+		if (previous != NULL)
 		{
-			SiftDerivedRecord item;
-			const SiftDerivedRecord *r = sift_derived_get(previous, i, &item);
-
-			if (!sift_derived_is_contrib_node(r))
-				continue;
-			if (r->link.src_gen == SIFT_DERIVED_GLOBAL_GEN)
+			for (int i = sift_derived_lower(previous, SIFT_DERIVED_CONTRIB_GEN_BASE); i < previous->n; i++)
 			{
-				const uint32 rlvl = sift_contrib_node_level(r);
+				SiftDerivedRecord item;
+				const SiftDerivedRecord *r = sift_derived_get(previous, i, &item);
 
-				prev_root = *r;
-				has_prev_root = true;
-				if (rlvl >= 1 && rlvl <= SIFT_CONTRIB_MAX_LEVELS && prev_cnt[rlvl] == 0)
+				if (!sift_derived_is_contrib_node(r))
+					continue;
+				if (r->link.src_gen == SIFT_DERIVED_GLOBAL_GEN)
 				{
-					prev_cap[rlvl] = 4;
-					prev_lvl[rlvl] = palloc_array(SiftDerivedRecord, prev_cap[rlvl]);
-					prev_lvl[rlvl][prev_cnt[rlvl]++] = *r;
-				}
-			}
-			else
-			{
-				const uint32 lvl = sift_contrib_node_level(r);
+					const uint32 rlvl = sift_contrib_node_level(r);
 
-				if (lvl >= 1 && lvl <= SIFT_CONTRIB_MAX_LEVELS)
-				{
-					if (prev_cnt[lvl] == prev_cap[lvl])
+					prev_root = *r;
+					has_prev_root = true;
+					if (rlvl >= 1 && rlvl <= SIFT_CONTRIB_MAX_LEVELS && prev_cnt[rlvl] == 0)
 					{
-						prev_cap[lvl] = Max(prev_cap[lvl] * 2, 16);
-						prev_lvl[lvl] = prev_lvl[lvl] != NULL ?
-							repalloc_array(prev_lvl[lvl], SiftDerivedRecord, prev_cap[lvl]) :
-							palloc_array(SiftDerivedRecord, prev_cap[lvl]);
+						prev_cap[rlvl] = 4;
+						prev_lvl[rlvl] = palloc_array(SiftDerivedRecord, prev_cap[rlvl]);
+						prev_lvl[rlvl][prev_cnt[rlvl]++] = *r;
 					}
-					prev_lvl[lvl][prev_cnt[lvl]++] = *r;
-				}
-			}
-		}
-	}
-
-	cur = palloc0_array(ContribNodeRef, nleaves);
-	for (int i = 0; i < nleaves; i++)
-		cur[i] = (ContribNodeRef) {
-			.rec = leaves[i],
-			.src_gen_lo = leaves[i].link.src_gen,
-			.src_gen_hi = leaves[i].link.src_gen,
-			.stream_caps = spec->stream_caps.summary_flags | SIFT_PSTREAM_ADDITIVE
-		};
-
-	for (uint32 lvl = 1; lvl <= SIFT_CONTRIB_MAX_LEVELS; lvl++)
-	{
-		int			max_buckets = (ncur + SIFT_CONTRIB_FANOUT - 1) / SIFT_CONTRIB_FANOUT + prev_cnt[lvl] + 1;
-		int		   *b_start = palloc_array(int, max_buckets);
-		int		   *b_len = palloc_array(int, max_buckets);
-		const SiftDerivedRecord **b_prev = palloc0_array(const SiftDerivedRecord *, max_buckets);
-		int			nbuckets = 0;
-		int			ci = 0,
-					pi = 0;
-		ContribNodeRef *next;
-
-		if (ncur <= SIFT_CONTRIB_FANOUT)
-		{
-			b_start[0] = 0;
-			b_len[0] = ncur;
-			b_prev[0] = (has_prev_root && sift_contrib_node_level(&prev_root) == lvl) ? &prev_root : NULL;
-			nbuckets = 1;
-		}
-		else while (ci < ncur)
-		{
-			const SiftDerivedRecord *pm = NULL;
-			int			len = 0;
-
-			while (pi < prev_cnt[lvl] && prev_lvl[lvl][pi].lookup_stamp[1].lineage < cur[ci].src_gen_lo)
-				pi++;
-			if (pi < prev_cnt[lvl] && cur[ci].src_gen_lo <= prev_lvl[lvl][pi].lookup_stamp[1].lineage)
-			{
-				const uint64 fence_hi = prev_lvl[lvl][pi].lookup_stamp[1].lineage;
-
-				while (ci + len < ncur && len < SIFT_CONTRIB_FANOUT && cur[ci + len].src_gen_hi <= fence_hi)
-					len++;
-				if (len > 0)
-				{
-					pm = &prev_lvl[lvl][pi];
-					pi++;
 				}
 				else
 				{
-					len = Min(SIFT_CONTRIB_FANOUT, ncur - ci);
-					pi++;
+					const uint32 lvl = sift_contrib_node_level(r);
+
+					if (lvl >= 1 && lvl <= SIFT_CONTRIB_MAX_LEVELS)
+					{
+						if (prev_cnt[lvl] == prev_cap[lvl])
+						{
+							prev_cap[lvl] = Max(prev_cap[lvl] * 2, 16);
+							prev_lvl[lvl] = prev_lvl[lvl] != NULL ?
+								repalloc_array(prev_lvl[lvl], SiftDerivedRecord, prev_cap[lvl]) :
+								palloc_array(SiftDerivedRecord, prev_cap[lvl]);
+						}
+						prev_lvl[lvl][prev_cnt[lvl]++] = *r;
+					}
 				}
 			}
-			else
-				len = Min(SIFT_CONTRIB_FANOUT, ncur - ci);
-
-			b_start[nbuckets] = ci;
-			b_len[nbuckets] = len;
-			b_prev[nbuckets] = pm;
-			nbuckets++;
-			ci += len;
 		}
 
-		if (nbuckets == 1 && has_prev_root && sift_contrib_node_level(&prev_root) == lvl)
-			b_prev[0] = &prev_root;
+		cur = palloc0_array(ContribNodeRef, nleaves);
+		for (int i = 0; i < nleaves; i++)
+			cur[i] = (ContribNodeRef) {
+				.rec = leaves[i],
+				.src_gen_lo = leaves[i].link.src_gen,
+				.src_gen_hi = leaves[i].link.src_gen,
+				.stream_caps = spec->stream_caps.summary_flags | SIFT_PSTREAM_ADDITIVE
+			};
 
-		next = palloc0_array(ContribNodeRef, nbuckets);
-		for (int b = 0; b < nbuckets; b++)
+		for (uint32 lvl = 1; lvl <= SIFT_CONTRIB_MAX_LEVELS; lvl++)
 		{
-			const bool	is_root = nbuckets == 1;
-			const ContribNodeRef *children = cur + b_start[b];
-			const int	nch = b_len[b];
-			const SiftDerivedRecord *pm = b_prev[b];
+			int			max_buckets = (ncur + SIFT_CONTRIB_FANOUT - 1) / SIFT_CONTRIB_FANOUT + prev_cnt[lvl] + 1;
+			int		   *b_start = palloc_array(int, max_buckets);
+			int		   *b_len = palloc_array(int, max_buckets);
+			const SiftDerivedRecord **b_prev = palloc0_array(const SiftDerivedRecord *, max_buckets);
+			int			nbuckets = 0;
+			int			ci = 0,
+						pi = 0;
+			ContribNodeRef *next;
 
-			CHECK_FOR_INTERRUPTS();
-			if (prev_node_matches_bucket(pm, children, nch))
+			if (ncur <= SIFT_CONTRIB_FANOUT)
 			{
-				SiftDerivedRecord kept = *pm;
+				b_start[0] = 0;
+				b_len[0] = ncur;
+				b_prev[0] = (has_prev_root && sift_contrib_node_level(&prev_root) == lvl) ? &prev_root : NULL;
+				nbuckets = 1;
+			}
+			else while (ci < ncur)
+			{
+				const SiftDerivedRecord *pm = NULL;
+				int			len = 0;
 
-				kept.link.src_gen = is_root ? SIFT_DERIVED_GLOBAL_GEN : sift_contrib_node_gen(lvl, (uint32) b);
-				next[b] = (ContribNodeRef) {
-					.rec = kept,
-					.src_gen_lo = children[0].src_gen_lo,
-					.src_gen_hi = children[nch - 1].src_gen_hi,
-					.stream_caps = kept.granule
-				};
-				MemoryContextSwitchTo(outer);
-				tree_out_push(out, &kept, true);
-				MemoryContextSwitchTo(cx);
+				while (pi < prev_cnt[lvl] && prev_lvl[lvl][pi].lookup_stamp[1].lineage < cur[ci].src_gen_lo)
+					pi++;
+				if (pi < prev_cnt[lvl] && cur[ci].src_gen_lo <= prev_lvl[lvl][pi].lookup_stamp[1].lineage)
+				{
+					const uint64 fence_hi = prev_lvl[lvl][pi].lookup_stamp[1].lineage;
+					const bool	is_last_prev = (pi + 1 == prev_cnt[lvl]);
+
+					/* Rightmost bucket absorbs appended children up to fanout so repeated appends stay balanced. */
+					while (ci + len < ncur && len < SIFT_CONTRIB_FANOUT &&
+						   (is_last_prev || cur[ci + len].src_gen_hi <= fence_hi))
+						len++;
+					if (len > 0)
+					{
+						pm = &prev_lvl[lvl][pi];
+						pi++;
+					}
+					else
+					{
+						len = Min(SIFT_CONTRIB_FANOUT, ncur - ci);
+						pi++;
+					}
+				}
+				else
+					len = Min(SIFT_CONTRIB_FANOUT, ncur - ci);
+
+				b_start[nbuckets] = ci;
+				b_len[nbuckets] = len;
+				b_prev[nbuckets] = pm;
+				nbuckets++;
+				ci += len;
 			}
-			else
+
+			if (nbuckets == 1 && has_prev_root && sift_contrib_node_level(&prev_root) == lvl)
+				b_prev[0] = &prev_root;
+
+			next = palloc0_array(ContribNodeRef, nbuckets);
+			for (int b = 0; b < nbuckets; b++)
 			{
-				if (!build_contrib_node(index, spec, previous, build, lvl, (uint32) b, is_root,
-										children, nch, pm, &next[b]))
-					goto done;
-				MemoryContextSwitchTo(outer);
-				tree_out_push(out, &next[b].rec, false);
-				MemoryContextSwitchTo(cx);
+				const bool	is_root = nbuckets == 1;
+				const ContribNodeRef *children = cur + b_start[b];
+				const int	nch = b_len[b];
+				const SiftDerivedRecord *pm = b_prev[b];
+
+				CHECK_FOR_INTERRUPTS();
+				if (prev_node_matches_bucket(pm, children, nch))
+				{
+					SiftDerivedRecord kept = *pm;
+
+					kept.link.src_gen = is_root ? SIFT_DERIVED_GLOBAL_GEN : sift_contrib_node_gen(lvl, (uint32) b);
+					next[b] = (ContribNodeRef) {
+						.rec = kept,
+						.src_gen_lo = children[0].src_gen_lo,
+						.src_gen_hi = children[nch - 1].src_gen_hi,
+						.stream_caps = kept.granule
+					};
+					MemoryContextSwitchTo(outer);
+					tree_out_push(out, &kept, true);
+					MemoryContextSwitchTo(cx);
+				}
+				else
+				{
+					if (!build_contrib_node(index, spec, previous, build, &tree_guard, lvl, (uint32) b, is_root,
+											children, nch, pm, &next[b]))
+						goto done_try;
+					MemoryContextSwitchTo(outer);
+					tree_out_push(out, &next[b].rec, false);
+					MemoryContextSwitchTo(cx);
+				}
 			}
+
+			if (nbuckets == 1)
+			{
+				ok = true;
+				break;
+			}
+			cur = next;
+			ncur = nbuckets;
 		}
 
-		if (nbuckets == 1)
-		{
-			ok = true;
-			break;
-		}
-		cur = next;
-		ncur = nbuckets;
+done_try:
+		MemoryContextSwitchTo(outer);
+		MemoryContextDelete(cx);
+		if (ok)
+			sift_uncommitted_guard_transfer(&build->guard, &tree_guard);
 	}
-
-done:
-	MemoryContextSwitchTo(outer);
-	MemoryContextDelete(cx);
+	PG_CATCH();
+	{
+		sift_uncommitted_guard_rethrow(&tree_guard, false);
+	}
+	PG_END_TRY();
+	if (!ok)
+	{
+		sift_uncommitted_guard_finish(&tree_guard, false);
+		if (out->nodes != NULL)
+			pfree(out->nodes);
+		if (out->carried != NULL)
+			pfree(out->carried);
+		memset(out, 0, sizeof(*out));
+	}
 	return ok;
 }
 
@@ -711,6 +746,8 @@ sift_preagg_contrib_tree_finish(Relation index, const SiftPreaggIndexSpec *spec,
 				sift_spool_rewind(current->output->records);
 			done = true;
 		}
+		else
+			SIFT_PREAGG_STAT_ADD(contrib_tree_fallbacks, 1);
 	}
 	pfree(leaves);
 	return done;
