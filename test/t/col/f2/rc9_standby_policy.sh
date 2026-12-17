@@ -122,9 +122,11 @@ check "standby query parity after policy transitions" \
 # Grow facts and drain any pre-existing tail so reusable_blocks=0 before testing pinned quarantine + streaming veto.
 sql primary "INSERT INTO facts SELECT g, g % 16, g % 100 FROM generate_series(100001, 220000) g" >/dev/null || bail "grow facts for reuse test failed"
 for _ in 1 2 3 4 5; do
+	primary_replay_caught_up || bail "drain catchup before snap_s2 failed"
 	sql primary "SELECT pg_current_xact_id()" "VACUUM facts" >/dev/null || bail "drain before snap_s2 failed"
 	[[ $(sql primary "SELECT reusable_blocks = 0 AND pending_blocks = 0 AND relation_blocks = high_water FROM sift.space('facts_ix')") == t ]] && break
 done
+sql primary "CREATE EXTENSION IF NOT EXISTS pg_sift_test" >/dev/null || bail "pg_sift_test setup failed"
 # Re-enable standby_conflicts before deleting and opening snap_s2 so background tail_shrink cannot race AccessExclusiveLock while snap_s2 is open.
 sql primary "ALTER SYSTEM SET sift.standby_conflicts = on" "SELECT pg_reload_conf()" >/dev/null || bail "re-enable standby_conflicts failed"
 wait_for "[[ \$(sql primary \"SHOW sift.standby_conflicts\") == on ]]" 15 || bail "standby_conflicts on reload failed"
@@ -137,9 +139,12 @@ sess_say snap_s2 "BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM fa
 wait_for "grep -q '^held2$' '$S/snap_s2.out'" 30 || bail "standby snapshot 2 was not taken"
 wait_for pinned 30 || bail "standby feedback xmin 2 did not propagate"
 
-# Compact while snap_s2 holds feedback_xmin (quarantining >64 blocks); standby_conflicts=on is already active so streaming vetoes OS truncation.
-sql primary "VACUUM (TRUNCATE off) facts" >/dev/null || bail "compact into pinned quarantine failed"
-wait_for "(( \$(sql primary \"SELECT pending_blocks FROM sift.space('facts_ix')\") >= 4 ))" 30 || bail "pinned quarantine did not populate"
+# Compact while snap_s2 holds feedback_xmin (quarantining data blocks); global standby_conflicts=on stays active so streaming vetoes OS truncation.
+compact_pinned() {
+	sql primary "SET sift.standby_conflicts = off" "SELECT sift._test_f2_compact_step('facts_ix', 0, 2)" >/dev/null || return 1
+	[[ $(sql primary "SELECT dead_rows = 0 AND pending_blocks >= 4 FROM sift.space('facts_ix')") == t ]]
+}
+wait_for compact_pinned 30 || bail "pinned quarantine did not populate"
 sql standby "SELECT pg_wal_replay_pause()" >/dev/null || bail "replay pause failed"
 size_pinned=$(sql primary "SELECT relation_blocks FROM sift.space('facts_ix')")
 sql primary "VACUUM (TRUNCATE off) facts" >/dev/null || bail "vacuum while pinned failed"
@@ -159,8 +164,6 @@ sql standby "ALTER SYSTEM SET hot_standby_feedback = off" "SELECT pg_reload_conf
 standby_setting standby hot_standby_feedback off || bail "disable hot_standby_feedback 2 reload failed"
 wait_for feedback_cleared 30 || bail "feedback xmin 2 did not clear"
 primary_replay_caught_up || bail "catchup after feedback clear failed"
-sql primary "CREATE EXTENSION IF NOT EXISTS pg_sift_test" >/dev/null || bail "pg_sift_test setup failed"
-primary_replay_caught_up || bail "reclaim catchup failed"
 reclaim_reusable() {
 	sql primary "SET sift.standby_conflicts = off" "SELECT pg_current_xact_id()" "SELECT sift._test_f2_reclaim('facts_ix')" >/dev/null || return 1
 	reusable=$(sql primary "SELECT reusable_blocks FROM sift.space('facts_ix')")
