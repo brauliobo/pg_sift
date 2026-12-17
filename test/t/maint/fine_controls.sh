@@ -63,8 +63,11 @@ ddl=$!
 tap_tx_wait_blocked fine 1 relation || bail "pause did not meet the active worker"
 tap_tx_release worker
 check "active worker yields to ALTER INDEX" wait "$ddl"
-check "pause retires the claim without a failure" test "$(sql fine "SELECT maint_failures = 0 AND NOT EXISTS
-	(SELECT FROM sift_internal.maint_queue() WHERE relation = 'by_grp'::regclass) FROM sift.status('by_grp')")" = t
+pause_retired() {
+	sql fine "SELECT maint_failures = 0 AND NOT EXISTS
+		(SELECT FROM sift_internal.maint_queue() WHERE relation = 'by_grp'::regclass) FROM sift.status('by_grp')"
+}
+check "pause retires the claim without a failure" wait_for '[[ $(pause_retired) == t ]]' 10
 check "foreground memory is independent" test "$(sql fine "SELECT current_setting('maintenance_work_mem') = '32MB'")" = t
 sql fine "ALTER INDEX by_grp RESET (maintenance_enabled, maintenance_cost_delay, maintenance_wal_rate, refresh_delay)" \
 	"ALTER INDEX base_idx RESET (maintenance_cost_delay, maintenance_wal_rate, compact_l0_threshold, dead_scale_factor)" \

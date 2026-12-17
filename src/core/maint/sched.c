@@ -381,7 +381,7 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 		s = &m->slot[i];
 		if (eff.kind == SIFT_MK_DERIVED_REFRESH)
 		{
-			eff.part_key.refresh.dirty += m->part_key[i].refresh.dirty;
+			eff.part_key.refresh = sift_maint_refresh_merge(m->part_key[i].refresh, eff.part_key.refresh);
 			m->part_key[i] = eff.part_key;
 			eff.wake_backoff |= eff.part_key.refresh.dirty >= eff.part_key.refresh.trigger;
 			score = s->quanta == 0 ? sift_maint_request_score(m, &eff, tier) : sift_maint_score(tier, 0);
@@ -582,7 +582,7 @@ claim_next(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allow_cold
 	s->gen = ++m->next_gen;
 	s->claimed_at = now;
 	if (s->kind == SIFT_MK_DERIVED_REFRESH)
-		m->part_key[i].refresh.dirty = 0;
+		m->part_key[i].refresh = sift_maint_refresh_claimed(m->part_key[i].refresh);
 	s->phase = SIFT_PHASE_SCAN;
 	s->last_skip = SIFT_SKIP_NONE;
 	dequeue(m, s);

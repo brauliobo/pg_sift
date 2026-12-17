@@ -63,12 +63,7 @@ sift_maint_req_merge(SiftMaintReq *prev, const SiftMaintReq *req)
 {
 	prev->wake_backoff |= req->wake_backoff;
 	if (req->kind == SIFT_MK_DERIVED_REFRESH)
-	{
-		uint64		dirty = prev->part_key.refresh.dirty;
-
-		prev->part_key = req->part_key;
-		prev->part_key.refresh.dirty += dirty;
-	}
+		prev->part_key.refresh = sift_maint_refresh_merge(prev->part_key.refresh, req->part_key.refresh);
 	prev->urgency = Max(prev->urgency, req->urgency);
 	prev->horizon = Max(prev->horizon, req->horizon);
 	prev->tier = (int) Min(sift_maint_request_tier(prev), sift_maint_request_tier(req));

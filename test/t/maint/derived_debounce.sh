@@ -11,6 +11,7 @@ sift.test_create_format1 = off
 sift.async_maintenance = on"
 node_start deb || bail "start failed"
 sql deb "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "setup failed"
+sql deb "SELECT sift._test_pacer_reset()" >/dev/null || bail "pacer reset failed"
 
 sql deb \
 	"SET sift.async_maintenance = off" \
@@ -45,10 +46,12 @@ diff1=$(sql deb "SET sift.enable_agg = off;
 check "explicit sift.maintain refreshes immediately with parity" test "$diff1" == "0"
 
 before_burst=$(sql deb "SELECT last_ok FROM sift.worker_history('events_preagg')") || bail "read refresh history"
-# A large dirty burst (>= 8 manifest versions) bypasses debounce and wakes promptly.
+# A large compressed dirty burst (>= SIFT_L0_TO_L1_DIRECT_ROWS per batch, crossing
+# refresh_threshold + scale * live) bypasses debounce and wakes promptly without
+# depending on background slab-flush batching or L0 compaction timing.
 sql deb "DO \$\$ BEGIN
-	FOR b IN 1 .. 10 LOOP
-		INSERT INTO events SELECT 20000 + b * 1000 + i, i % 10, i % 50 FROM generate_series(1, 500) i;
+	FOR b IN 1 .. 4 LOOP
+		INSERT INTO events SELECT 20000 + b * 2000 + i, i % 10, i % 50 FROM generate_series(1, 1200) i;
 		COMMIT;
 	END LOOP;
 END \$\$" >/dev/null || bail "burst insert failed"

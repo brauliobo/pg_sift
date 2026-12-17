@@ -15,6 +15,7 @@ plan 10
 node_init sr 2 "autovacuum = off
 shared_preload_libraries = 'pg_sift'
 sift.test_create_format1 = off
+sift.test_phase_gate = 9300
 sift.async_maintenance = on
 sift.max_maint_workers = 0
 sift.max_derived_workers = 2
@@ -48,30 +49,43 @@ check "a new request wakes the launcher" test "$(sql sr "SELECT sift._test_maint
 check "one worker drains backlog cleanly" wait_for "[[ \$(stat spawned) -ge 1 && \$(stat pending) == 0 ]]" 10
 
 # Part 2: Positive downsizing under continuous work (4 -> 2 -> 1 -> 0 -> 2).
-# Pace workers slightly so 4 workers stay continuously active across multiple quanta.
-sql sr "ALTER DATABASE $(node_db sr) SET sift.maintenance_cost_delay = 50" >/dev/null || bail "cost_delay failed"
-reload_guc sift.max_maint_workers 4 || bail "reload to 4 failed"
+# Park P0 slab_flush workers at SIFT_TEST_PHASE_MAINT_SLAB_SNAPSHOT so worker
+# counts are observed deterministically without racing fast step completion.
+sql sr <<'SQL' >/dev/null || bail "part 2 tables failed"
+CREATE TABLE t1 (id int) USING sift_table;
+CREATE TABLE t2 (id int) USING sift_table;
+CREATE TABLE t3 (id int) USING sift_table;
+CREATE TABLE t4 (id int) USING sift_table;
+SQL
+gate=$((9300 + $(phase SIFT_TEST_PHASE_MAINT_SLAB_SNAPSHOT)))
 
-# Seed 120 distinct P0 work items so all 4 workers spawn and stay busy.
-sql sr "SELECT sift._test_maint_enqueue((4000001000 - i)::oid::regclass, 1) FROM generate_series(1, 120) i" >/dev/null
+tap_tx_hold sr gate4 "SELECT pg_advisory_lock($gate)"
+reload_guc sift.max_maint_workers 4 || bail "reload to 4 failed"
+sql sr "SELECT sift._test_maint_enqueue(r::regclass::oid, 1) FROM unnest(ARRAY['t1','t2','t3','t4']) r" >/dev/null
 check "4 workers become active under continuous work" wait_for "[[ \$(active_workers) -eq 4 ]]" 10
 
-# Downsize 4 -> 2 while work is continuously queued.
+# Downsize 4 -> 2 while work is in flight.
 reload_guc sift.max_maint_workers 2 || bail "reload to 2 failed"
+tap_tx_release gate4
 check "4 -> 2 downsizing retires excess workers to <= 2" wait_for "[[ \$(active_workers) -le 2 ]]" 10
 
 # Refill work and downsize 2 -> 1.
-sql sr "SELECT sift._test_maint_enqueue((4000002000 - i)::oid::regclass, 1) FROM generate_series(1, 80) i" >/dev/null
+tap_tx_hold sr gate2 "SELECT pg_advisory_lock($gate)"
+sql sr "SELECT sift._test_maint_enqueue(r::regclass::oid, 1) FROM unnest(ARRAY['t1','t2']) r" >/dev/null
+wait_for "[[ \$(active_workers) -eq 2 ]]" 10 || bail "2 workers did not park at gate"
 reload_guc sift.max_maint_workers 1 || bail "reload to 1 failed"
+tap_tx_release gate2
 check "2 -> 1 downsizing retires excess workers to <= 1" wait_for "[[ \$(active_workers) -le 1 ]]" 10
 
-# Downsize 1 -> 0 while work remains queued.
-sql sr "SELECT sift._test_maint_enqueue((4000003000 - i)::oid::regclass, 1) FROM generate_series(1, 40) i" >/dev/null
+# Downsize 1 -> 0 while work remains queued (t2 stays queued for 0 -> 2).
+tap_tx_hold sr gate1 "SELECT pg_advisory_lock($gate)"
+sql sr "SELECT sift._test_maint_enqueue(r::regclass::oid, 1) FROM unnest(ARRAY['t1','t2']) r" >/dev/null
+wait_for "[[ \$(active_workers) -eq 1 ]]" 10 || bail "worker did not park at gate"
 reload_guc sift.max_maint_workers 0 || bail "reload to 0 failed"
+tap_tx_release gate1
 check "1 -> 0 downsizing retires all workers to 0" wait_for "[[ \$(active_workers) -eq 0 ]]" 10
 
-# Restore 0 -> 2 and fast pacing: stranded queued work must drain cleanly.
-sql sr "ALTER DATABASE $(node_db sr) SET sift.maintenance_cost_delay = 0" >/dev/null
+# Restore 0 -> 2: stranded queued work must drain cleanly.
 reload_guc sift.max_maint_workers 2 || bail "reload 0 -> 2 failed"
 check "0 -> 2 reload resumes and drains stranded work" wait_for "[[ \$(stat pending) == 0 ]]" 15
 

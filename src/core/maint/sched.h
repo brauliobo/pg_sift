@@ -27,6 +27,7 @@
 #include "postgres.h"
 
 #include "datatype/timestamp.h"
+#include "core/maint/refresh.h"
 #include "core/range.h"
 #include "core/ring.h"
 #include "port/atomics.h"
@@ -218,13 +219,6 @@ typedef enum SiftMaintKick
 } SiftMaintKick;
 
 extern int sift_max_derived_workers;
-
-typedef struct SiftRefreshPolicy
-{
-	uint64		dirty;
-	double		trigger;
-	int			delay_ms;
-} SiftRefreshPolicy;
 
 typedef union SiftMaintPartKey
 {
