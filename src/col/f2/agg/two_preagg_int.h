@@ -418,6 +418,11 @@ typedef struct TwoPreaggCtx
 	bool		gran_data_rejected;
 	bool		gran_bailed;
 	bool		pull_used_fallback;
+	bool		allow_partial_month;
+	bool		gran_partial;
+	bool		gran_no_months;
+	bool		derived_shared;
+	SiftPreaggMonthPlan mplan;
 	uint64		pull_grans0;
 	bool		stored_granules;
 	List	   *static_quals_canon;
@@ -487,6 +492,10 @@ extern bool two_preagg_ctx_init(TwoPreaggCtx *ctx, UnRun *u, const SiftAggSpec *
 extern void two_preagg_ctx_finish(TwoPreaggCtx *ctx);
 extern void two_preagg_shared_read_gran(TwoSharedScan *shared, Relation rel, uint64 part_gen,
 										const SiftPreaggPart *pp, int cube, uint32 slot, SiftPreaggGran *out);
+extern bool two_preagg_shared_open_part(TwoSharedScan *shared, Relation rel, Snapshot snap,
+										const SiftPreaggStored *stored, const SiftDerivedRecord *record,
+										const SiftPart **part_out, struct SiftDerivedListPart **derived_out,
+										const SiftPreaggPart **pp_out);
 extern void two_preagg_shared_flush(TwoSharedScan *shared);
 extern TwoSharedSel *two_preagg_shared_sel_get(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
 											   const SiftPreaggGran *gran, Relation read_rel, uint64 read_gen, uint32 read_slot);

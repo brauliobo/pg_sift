@@ -465,7 +465,20 @@ sift_agg_preagg_elem_bind_cube(const SiftF2GranOffer *o, const SiftPreaggCubeDes
 				}
 		}
 		if (eb->pred_dim[k] < 0)
-			*score_io += (preds[k].op == SIFT_COLOP_ISNULL || preds[k].op == SIFT_COLOP_NOTNULL) ? 200 : 1000;
+		{
+			bool		partial_month = false;
+			const int	leaf = sift_f2_offer_leaf(o, preds[k].col);
+
+			for (int d = 0; leaf >= 0 && d < cd->ndims; d++)
+				if (cd->dim_leaf[d] == leaf &&
+					sift_agg_preagg_pred_partial_month_dim(&o->schema->cols[preds[k].col], &preds[k], cd->dim_kind[d]))
+				{
+					partial_month = true;
+					break;
+				}
+			*score_io += partial_month ? 50 :
+				(preds[k].op == SIFT_COLOP_ISNULL || preds[k].op == SIFT_COLOP_NOTNULL) ? 200 : 1000;
+		}
 	}
 	eb->range_month_dim = range_leaf >= 0 ?
 		sift_agg_preagg_find_cal_dim(o, cd, range_leaf, sift_f2_offer_leaf(o, range_leaf),

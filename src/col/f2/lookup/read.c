@@ -453,6 +453,8 @@ mvcc_lock(const SiftDerivedListPart *dlp, Snapshot snap, bool dependent)
 bool
 sift_derived_list_granule_dependent(const SiftDerivedListPart *dlp, uint32 g)
 {
+	if (dlp != NULL && !dlp->deps_loaded)
+		sift_derived_list_load_deps(unconstify(SiftDerivedListPart *, dlp));
 	if (dlp->deps_v2_hdr != NULL && (dlp->deps_v2_hdr->flags & SIFT_LDEP_HDR_BYPASS_ONLY))
 		return false;
 	if (dlp->deps_v2_slots != NULL)
@@ -672,6 +674,8 @@ sift_derived_list_slots_current(SiftDerivedListPart *lookup, uint32 count, Relat
 	const char *list = sift_list_lookup_option(index);
 	SiftMemTracker validation;
 
+	if (!lookup->deps_loaded)
+		sift_derived_list_load_deps(lookup);
 	if ((lookup->deps_v2_hdr != NULL && (lookup->deps_v2_hdr->flags & SIFT_LDEP_HDR_BYPASS_ONLY)) ||
 		(lookup->dependent != NULL && pg_popcount((const char *) lookup->dependent, sift_derived_list_dependency_bytes(count)) == 0))
 		return true;

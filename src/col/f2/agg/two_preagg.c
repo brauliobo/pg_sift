@@ -59,10 +59,38 @@ elem_where_passes(TwoPreaggCtx *ctx, const SiftPreaggGroupHdr *grp)
 	return (keep[0] & 1) != 0;
 }
 
+static bool
+month_in_plan(const SiftPreaggMonthPlan *mp, int32 m)
+{
+	int			lo = 0,
+				hi = mp->nmonths - 1;
+
+	while (lo <= hi)
+	{
+		const int	mid = lo + ((hi - lo) >> 1);
+
+		if (mp->months[mid] == m)
+			return true;
+		if (mp->months[mid] < m)
+			lo = mid + 1;
+		else
+			hi = mid - 1;
+	}
+	return false;
+}
+
 bool
 two_preagg_cell_passes(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp)
 {
 	SIFT_PREAGG_RSTAT(cell_pass_evals);
+	if (ctx->mplan.partial)
+	{
+		const int	md = ctx->mplan.month_dim;
+
+		if (md < 0 || ((grp->dim_null_mask >> md) & 1) ||
+			!month_in_plan(&ctx->mplan, sift_agg_preagg_cell_month(cd, grp, md)))
+			return false;
+	}
 	if (!sift_agg_preagg_elem_cell_passes(o, ctx->u->ps.pred, ctx->u->ps.npred, cd, ctx->pb.dict, grp,
 										  &ctx->pb.pbind, &ctx->pb.eb, ctx->psets, ctx->pb.key_dim,
 										  ctx->pb.is_list, ctx->use_vq_cells))
@@ -668,8 +696,19 @@ two_preagg_try_cube(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 				done = false,
 				queued = false;
 
+	const bool	allow_partial = ctx->allow_partial_month &&
+		!(pb->derived != NULL && pb->derived->lookup_stale);
+	int			pm_dim = -1,
+				pm_leaf = -1;
+	SiftPreaggPredPass ppass;
+
+	ctx->mplan = (SiftPreaggMonthPlan) {.month_dim = -1,.date_leaf = -1};
+	ctx->gran_partial = false;
+	ctx->gran_no_months = false;
 	cd = &pb->pp->cube[pb->cube];
-	if (!sift_agg_preagg_preds_pass_dims(o, ctx->pcx, ctx->u->ps.pred, ctx->u->ps.npred, ctx->psets, pb->eb.pred_dim, cd, &pb->pbind))
+	ppass = sift_agg_preagg_preds_pass_or_partial(o, ctx->pcx, ctx->u->ps.pred, ctx->u->ps.npred, ctx->psets,
+												  pb->eb.pred_dim, cd, &pb->pbind, allow_partial, &pm_dim, &pm_leaf);
+	if (ppass == SIFT_PPASS_NONE)
 		return false;
 	if (!sift_agg_preagg_rows_known(&ctx->u->vet, &ctx->u->vis, o))
 		return false;
@@ -677,14 +716,53 @@ two_preagg_try_cube(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 		 (pb->stored->granularity != SIFT_PREAGG_GRANULE && !sift_preagg_dead_baked(pb->stored, pb->record))) &&
 		sift_preagg_dead_rows(o, dead) != 0)
 		return false;
-	if (!sift_agg_preagg_elem_post_vis_ok(o, ctx->pcx, cd,
-										  ctx->range_dim >= 0 ? ctx->u->pipe->dim[ctx->range_dim] : NULL,
-										  ctx->range_leaf, ctx->month_leaf, true, ctx->rpay,
-										  ctx->outer_spec->nkeys, &pb->pbind, &pb->eb,
-										  &ctx->use_vq_cells, &ctx->use_month_cells,
-										  &ctx->has_const_month, &ctx->const_month, &pruned,
-										  &ctx->match_rows, &ctx->match_cap, &nmatch))
-		return false;
+	if (ppass == SIFT_PPASS_FULL)
+	{
+		if (!sift_agg_preagg_elem_post_vis_ok(o, ctx->pcx, cd,
+											  ctx->range_dim >= 0 ? ctx->u->pipe->dim[ctx->range_dim] : NULL,
+											  ctx->range_leaf, ctx->month_leaf, true, ctx->rpay,
+											  ctx->outer_spec->nkeys, &pb->pbind, &pb->eb,
+											  &ctx->use_vq_cells, &ctx->use_month_cells,
+											  &ctx->has_const_month, &ctx->const_month, &pruned,
+											  &ctx->match_rows, &ctx->match_cap, &nmatch))
+		{
+			if (!allow_partial || ctx->range_dim < 0 || pb->eb.range_month_dim < 0 ||
+				!sift_agg_preagg_elem_cal_ok(o, ctx->pcx, ctx->month_leaf, &pb->pbind, &pb->eb,
+											 &ctx->has_const_month, &ctx->const_month))
+				return false;
+			if (!sift_agg_preagg_partial_months(o, ctx->pcx, cd, ctx->u->ps.pred, ctx->u->ps.npred,
+												pb->eb.pred_dim, ctx->u->pipe->dim[ctx->range_dim],
+												ctx->range_leaf, true, ctx->rpay, ctx->outer_spec->nkeys,
+												&pb->pbind, &pb->eb, pb->eb.range_month_dim, ctx->range_leaf,
+												&ctx->match_rows, &ctx->match_cap, &ctx->mplan))
+			{
+				ctx->gran_no_months = true;
+				return false;
+			}
+			ctx->use_vq_cells = false;
+			ctx->use_month_cells = true;
+			nmatch = 0;
+		}
+	}
+	else
+	{
+		if (!sift_agg_preagg_elem_cal_ok(o, ctx->pcx, ctx->month_leaf, &pb->pbind, &pb->eb,
+										 &ctx->has_const_month, &ctx->const_month))
+			return false;
+		if (!sift_agg_preagg_partial_months(o, ctx->pcx, cd, ctx->u->ps.pred, ctx->u->ps.npred,
+											pb->eb.pred_dim,
+											ctx->range_dim >= 0 ? ctx->u->pipe->dim[ctx->range_dim] : NULL,
+											ctx->range_leaf, true, ctx->rpay, ctx->outer_spec->nkeys,
+											&pb->pbind, &pb->eb, pm_dim, pm_leaf,
+											&ctx->match_rows, &ctx->match_cap, &ctx->mplan))
+		{
+			ctx->gran_no_months = true;
+			return false;
+		}
+		ctx->use_vq_cells = false;
+		ctx->use_month_cells = ctx->range_dim >= 0;
+		nmatch = ctx->range_dim >= 0 ? 0 : 1;
+	}
 	if (pruned)
 	{
 		two_preagg_pair_note_gran(ctx, o);
@@ -784,6 +862,7 @@ two_preagg_try_cube(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 		MemoryContextSwitchTo(old);
 		if (done)
 		{
+			ctx->gran_partial = ctx->mplan.partial && ctx->mplan.any_boundary;
 			two_preagg_pair_note_gran(ctx, o);
 			sift_preagg_note_elem_hit(pb->stored, o, pb->cube, ctx->u->stats);
 		}

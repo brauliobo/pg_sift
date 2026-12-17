@@ -78,8 +78,26 @@ extern bool sift_agg_preagg_cal_value(const SiftPreaggCubeDesc *cd, const SiftPr
 struct SiftPredSet;
 struct SiftStarDim;
 
+typedef enum SiftPreaggPredPass
+{
+	SIFT_PPASS_NONE = 0,
+	SIFT_PPASS_FULL,
+	SIFT_PPASS_PARTIAL_MONTH
+} SiftPreaggPredPass;
+
+typedef struct SiftPreaggMonthPlan
+{
+	bool		partial;
+	bool		any_boundary;
+	int			month_dim;
+	int			date_leaf;
+	int			nmonths;
+	int32	   *months;
+} SiftPreaggMonthPlan;
+
 /* preagg_elem.c: predicate binding & per-cell evaluation on cube dimensions (including SIFT_PDIM_MONTH) */
 extern bool sift_agg_preagg_pred_on_dim(const SiftColDef *d, const SiftColPred *p, SiftPreaggDimKind kind);
+extern bool sift_agg_preagg_pred_partial_month_dim(const SiftColDef *d, const SiftColPred *p, SiftPreaggDimKind kind);
 extern ZoneVerdict sift_agg_preagg_month_pred_verdict(const SiftColPred *p, int32 month_id);
 extern bool sift_agg_preagg_dim_passes(const SiftPreaggCubeDesc *cd, const SiftKeyDict *dicts,
 									   const SiftPreaggGroupHdr *grp, int d,
@@ -88,10 +106,28 @@ extern bool sift_agg_preagg_preds_pass_dims(const SiftF2GranOffer *o, MemoryCont
 											const SiftColPred *preds, int npred,
 											struct SiftPredSet *psets, const int *pred_dim,
 											const SiftPreaggCubeDesc *cd, SiftPreaggPredBind *pb);
+extern SiftPreaggPredPass sift_agg_preagg_preds_pass_or_partial(const SiftF2GranOffer *o, MemoryContext pcx,
+																const SiftColPred *preds, int npred,
+																struct SiftPredSet *psets, const int *pred_dim,
+																const SiftPreaggCubeDesc *cd, SiftPreaggPredBind *pb,
+																bool allow_partial, int *month_dim_out, int *date_leaf_out);
 extern bool sift_agg_preagg_preds_unusable_in_part(const SiftF2GranOffer *o, MemoryContext pcx,
 												   const SiftColPred *preds, int npred,
 												   struct SiftPredSet *psets, const int *pred_dim,
 												   const SiftPreaggCubeDesc *cd, SiftPreaggPredBind *pb);
+extern bool sift_agg_preagg_preds_unusable_in_part_ex(const SiftF2GranOffer *o, MemoryContext pcx,
+													  const SiftColPred *preds, int npred,
+													  struct SiftPredSet *psets, const int *pred_dim,
+													  const SiftPreaggCubeDesc *cd, SiftPreaggPredBind *pb,
+													  bool allow_partial);
+extern bool sift_agg_preagg_partial_months(const SiftF2GranOffer *o, MemoryContext pcx,
+										   const SiftPreaggCubeDesc *cd, const SiftColPred *preds, int npred,
+										   const int *pred_dim, const struct SiftStarDim *rdim, int range_leaf,
+										   bool distinct_pay, const int *rpay, int nkeys,
+										   SiftPreaggPredBind *pb, const SiftPreaggElemBind *eb,
+										   int month_dim, int date_leaf,
+										   uint32 **match_rows, uint32 *match_cap,
+										   SiftPreaggMonthPlan *out);
 extern bool sift_agg_preagg_cell_preds_pass(const SiftF2GranOffer *o, const SiftColPred *preds, int npred,
 											const SiftPreaggCubeDesc *cd, const SiftKeyDict *dicts,
 											const SiftPreaggGroupHdr *grp, const int *pred_dim,

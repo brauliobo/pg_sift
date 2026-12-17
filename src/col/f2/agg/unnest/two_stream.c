@@ -629,8 +629,16 @@ stable_spine_keys(const StreamPlan *plan, const List *spine_keys, uint32 coded)
 }
 
 static bool
+stream_cov_gran_skip(void *arg, const SiftF2GranOffer *o)
+{
+	const SiftTwoGranCov *e = sift_two_cov_find((const SiftTwoCoverage *) arg, o->desc->part_gen, o->g);
+
+	return e != NULL && e->whole_granule;
+}
+
+static bool
 stream_scan(const StreamPlan *plan, TwoFold *fold, const TwoDirectInput *inputs, TwoHash *spine, TupleTableSlot *probe,
-			const List *spine_keys, bool complete, MemoryContext cx)
+			const List *spine_keys, const SiftTwoCoverage *cov, bool complete, MemoryContext cx)
 {
 	SiftAggState *st = plan->base->state;
 	const SiftAggScanSrc *src = st->sources;
@@ -668,7 +676,34 @@ stream_scan(const StreamPlan *plan, TwoFold *fold, const TwoDirectInput *inputs,
 	if (st->star != NULL && src->index != NULL)
 		keys = sift_agg_star_scan_keys(st->star, src->index, keys, 0, src->ops->zone->in_keys_max, &nkeys);
 	sift_f2_unnest_open(u, spec, NULL, src->heap, src->index, keys, nkeys, st->css.ss.ps.state->es_snapshot, &st->stats, st->star);
-	if (!u->where_empty)
+	if (cov != NULL)
+	{
+		bool		need_date = false;
+
+		u->two_cov = cov;
+		u->cov_date_col = -1;
+		for (int i = 0; i < cov->nentries; i++)
+			if (!cov->entries[i].whole_granule && cov->entries[i].nmonths > 0)
+			{
+				need_date = true;
+				break;
+			}
+		if (need_date)
+		{
+			for (int i = 0; i < u->ncols; i++)
+				if (u->cols[i].leaf == cov->date_leaf && !u->cols[i].month &&
+					!u->cols[i].json && u->cols[i].mask == 0)
+				{
+					u->cov_date_col = i;
+					break;
+				}
+			if (u->cov_date_col < 0)
+				f.rejected = true;
+		}
+		u->ps.gran_sink = stream_cov_gran_skip;
+		u->ps.gran_arg = unconstify(SiftTwoCoverage *, cov);
+	}
+	if (!f.rejected && !u->where_empty)
 	{
 		stream_lookup_codes(u);
 		u->stream_rejected = &f.rejected;
@@ -790,8 +825,9 @@ done:
 }
 
 TwoFold *
-sift_two_stream(const SiftAggSpec *spec, List *inputs, List *arms, List *id_attnos, List *dim, PlanState *spine,
-				ExprContext *fold_cx, ExprContext *hash_cx, MemoryContext cx, TupleDesc desc, TwoHash *shared_hash, int *streamed)
+sift_two_stream_cov(const SiftAggSpec *spec, List *inputs, List *arms, List *id_attnos, List *dim, PlanState *spine,
+					ExprContext *fold_cx, ExprContext *hash_cx, MemoryContext cx, TupleDesc desc, TwoHash *shared_hash,
+					TwoFold *existing_fold, const SiftTwoCoverage *cov, int *streamed)
 {
 	const int n = list_length(arms);
 	TupleDesc arm_desc = ExecGetResultType(linitial(arms));
@@ -801,7 +837,7 @@ sift_two_stream(const SiftAggSpec *spec, List *inputs, List *arms, List *id_attn
 	volatile uint32 opened = 0;
 	TwoHash *volatile hash = shared_hash;
 	TupleTableSlot *volatile probe = NULL;
-	TwoFold *volatile fold = NULL;
+	TwoFold *volatile fold = existing_fold;
 	volatile bool ok = false;
 
 	if (n < 2 || n > 32 || list_length(id_attnos) != n || sift_agg_exact_float ||
@@ -827,6 +863,8 @@ sift_two_stream(const SiftAggSpec *spec, List *inputs, List *arms, List *id_attn
 			plan->base = &plan->arm[a];
 	}
 	if (plan->narms < 2 || !sift_two_stream_match(plan) || (in = sift_two_fold_direct_inputs(inputs, plan->nout)) == NULL)
+		goto done;
+	if (cov != NULL && plan->narms != n)
 		goto done;
 	PG_TRY();
 	{
@@ -860,7 +898,8 @@ sift_two_stream(const SiftAggSpec *spec, List *inputs, List *arms, List *id_attn
 					plan->narms = a;
 			}
 		}
-		if (plan->narms >= 2 && plan->base < plan->arm + plan->narms && sift_two_stream_bind(plan))
+		if (plan->narms >= 2 && (cov == NULL || plan->narms == n) &&
+			plan->base < plan->arm + plan->narms && sift_two_stream_bind(plan))
 		{
 			if (hash == NULL && spine != NULL)
 				hash = sift_two_hash_new(dim, spine, hash_cx, plan_cx, true);
@@ -868,8 +907,10 @@ sift_two_stream(const SiftAggSpec *spec, List *inputs, List *arms, List *id_attn
 				probe = ExecStoreAllNullTuple(MakeSingleTupleTableSlot(arm_desc, &TTSOpsVirtual));
 			if (hash == NULL || !sift_two_hash_spilled(hash))
 			{
-				fold = sift_two_fold_new(spec, inputs, fold_cx, plan_cx, desc);
-				if (stream_scan(plan, fold, in, hash, probe, dim == NIL ? NIL : lsecond(dim), plan->narms == n, plan_cx))
+				if (fold == NULL)
+					fold = sift_two_fold_new(spec, inputs, fold_cx, plan_cx, desc);
+				if (stream_scan(plan, fold, in, hash, probe, dim == NIL ? NIL : lsecond(dim), cov,
+								existing_fold == NULL && plan->narms == n, plan_cx))
 				{
 					close_stars(plan, opened);
 					opened = 0;
@@ -892,7 +933,7 @@ sift_two_stream(const SiftAggSpec *spec, List *inputs, List *arms, List *id_attn
 		if (probe != NULL)
 			ExecDropSingleTupleTableSlot(probe);
 		close_stars(plan, opened);
-		if (!ok && fold != NULL)
+		if (!ok && existing_fold == NULL && fold != NULL)
 			sift_agg_group_free(sift_two_fold_group(fold));
 	}
 	PG_END_TRY();
@@ -905,6 +946,13 @@ done:
 	if (!ok)
 		MemoryContextDelete(plan_cx);
 	return ok ? fold : NULL;
+}
+
+TwoFold *
+sift_two_stream(const SiftAggSpec *spec, List *inputs, List *arms, List *id_attnos, List *dim, PlanState *spine,
+				ExprContext *fold_cx, ExprContext *hash_cx, MemoryContext cx, TupleDesc desc, TwoHash *shared_hash, int *streamed)
+{
+	return sift_two_stream_cov(spec, inputs, arms, id_attnos, dim, spine, fold_cx, hash_cx, cx, desc, shared_hash, NULL, NULL, streamed);
 }
 
 void

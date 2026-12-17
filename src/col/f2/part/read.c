@@ -117,17 +117,43 @@ read_in_page(Relation rel, const SiftPart *part, uint64 page, uint64 in_page, ui
 static void
 read_streamed(Relation rel, const SiftPart *part, uint64 off, uint64 len, char *out)
 {
+	SiftPartReadPage *saved = part->read_page;
 	SiftExtentReadStream ios;
 	Buffer		buf;
 
+	if (saved != NULL && saved->part == part &&
+		saved->block == sift_part_page_block(part, SIFT_PAYLOAD_PAGE(off)))
+	{
+		uint64		in_page = SIFT_PAYLOAD_OFF(off),
+					n = Min(len, SIFT_PAGE_PAYLOAD - in_page);
+
+		memcpy(out, saved->data + in_page, n);
+		out += n;
+		off += n;
+		len -= n;
+		if (len == 0)
+			return;
+		if (SIFT_PAYLOAD_PAGE(off) == SIFT_PAYLOAD_PAGE(off + len - 1))
+		{
+			read_in_page(rel, part, SIFT_PAYLOAD_PAGE(off), SIFT_PAYLOAD_OFF(off), len, out);
+			return;
+		}
+	}
 	sift_ios_begin_range(&ios, rel, part->extents, part->pagestart, part->hdr.total_extents, SIFT_PAYLOAD_PAGE(off),
 						 SIFT_PAYLOAD_PAGE(off + len - 1) + 1, SIFT_PT_DATA, part->hdr.part_gen, part->hdr.part_id, part->io_mode);
 	while (BufferIsValid(buf = sift_ios_next(&ios, NULL)))
 	{
 		uint64		in_page = SIFT_PAYLOAD_OFF(off),
 					n = Min(len, SIFT_PAGE_PAYLOAD - in_page);
+		const char *data = SiftPageGetData(BufferGetPage(buf));
 
-		memcpy(out, SiftPageGetData(BufferGetPage(buf)) + in_page, n);
+		memcpy(out, data + in_page, n);
+		if (saved != NULL && n == len)
+		{
+			saved->part = part;
+			saved->block = BufferGetBlockNumber(buf);
+			memcpy(saved->data, data, SIFT_PAGE_PAYLOAD);
+		}
 		UnlockReleaseBuffer(buf);
 		out += n;
 		off += n;

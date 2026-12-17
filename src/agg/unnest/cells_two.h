@@ -18,7 +18,72 @@ struct TwoHash;
 struct SiftAggGroup;
 struct SiftAggPgExpr;
 struct SiftAggScanSrc;
+struct SiftAggStarRun;
 struct TwoGranSet;
+
+/* Per-(source generation, granule slot) coverage recorded by stored preagg for a complementary boundary stream. */
+typedef struct SiftTwoGranCov
+{
+	uint64		part_gen;
+	uint32		granule;		/* UINT32_MAX for whole-part coverage */
+	bool		whole_granule;	/* true: skip entire granule in boundary stream */
+	uint32		nmonths;		/* covered complete months when !whole_granule */
+	int32	   *day_lo;			/* [nmonths] inclusive first DateADT of each covered month */
+	int32	   *day_hi;			/* [nmonths] inclusive last DateADT of each covered month */
+} SiftTwoGranCov;
+
+typedef struct SiftTwoCoverage
+{
+	MemoryContext cx;
+	int			date_leaf;		/* logical leaf of the date column in base schema, -1 if none */
+	bool		any_covered;	/* at least one granule/month was folded from stored preagg */
+	bool		any_uncovered;	/* at least one granule/month still needs raw streaming */
+	SiftTwoGranCov *entries;
+	int			nentries;
+	int			cap;
+	uint32	   *ht;
+	uint32		hmask;
+} SiftTwoCoverage;
+
+static inline uint32
+sift_two_cov_hash(uint64 part_gen, uint32 granule)
+{
+	uint64		x = part_gen ^ ((uint64) granule * UINT64CONST(0x9e3779b97f4a7c15));
+
+	x ^= x >> 30;
+	x *= UINT64CONST(0xbf58476d1ce4e5b9);
+	x ^= x >> 27;
+	x *= UINT64CONST(0x94d049bb133111eb);
+	x ^= x >> 31;
+	return (uint32) x;
+}
+
+static inline const SiftTwoGranCov *
+sift_two_cov_find_exact(const SiftTwoCoverage *cov, uint64 part_gen, uint32 granule)
+{
+	uint32		pos;
+
+	if (cov == NULL || cov->nentries == 0 || cov->ht == NULL)
+		return NULL;
+	pos = sift_two_cov_hash(part_gen, granule) & cov->hmask;
+	while (cov->ht[pos] != 0)
+	{
+		const SiftTwoGranCov *e = &cov->entries[cov->ht[pos] - 1];
+
+		if (e->part_gen == part_gen && e->granule == granule)
+			return e;
+		pos = (pos + 1) & cov->hmask;
+	}
+	return NULL;
+}
+
+static inline const SiftTwoGranCov *
+sift_two_cov_find(const SiftTwoCoverage *cov, uint64 part_gen, uint32 granule)
+{
+	const SiftTwoGranCov *e = sift_two_cov_find_exact(cov, part_gen, granule);
+
+	return e != NULL ? e : sift_two_cov_find_exact(cov, part_gen, UINT32_MAX);
+}
 
 typedef enum SiftTwoKeyKind
 {
@@ -122,9 +187,13 @@ typedef struct SiftTwoSharedArm
 	const struct SiftAggSpec *inner_spec;
 	struct SiftAggGroup *inner_group;
 	struct SiftAggScanStats *stats;
+	struct SiftAggStarRun *star;
+	SiftTwoCoverage *cov;
 	bool		allow_bail;
+	bool		allow_partial;
 	bool		bailed;
 	bool		used_fallback;
+	bool		needs_stream;
 	bool		handled;
 } SiftTwoSharedArm;
 

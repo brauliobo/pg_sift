@@ -4,6 +4,7 @@
 #include "executor/executor.h"
 #include "executor/nodeIndexscan.h"
 #include "miscadmin.h"
+#include "parser/parsetree.h"
 #include "utils/datum.h"
 #include "utils/lsyscache.h"
 
@@ -443,14 +444,294 @@ scan_keys_equal(const ScanKeyData *a, int na, const ScanKeyData *b, int nb)
 }
 
 static bool
+same_plan_expr(const Node *a, Index ra, const Node *b, Index rb)
+{
+	if (a == b)
+		return true;
+	if (a == NULL || b == NULL || nodeTag(a) != nodeTag(b))
+		return false;
+	switch (nodeTag(a))
+	{
+		case T_List:
+			{
+				const List *la = (const List *) a,
+						   *lb = (const List *) b;
+
+				if (list_length(la) != list_length(lb))
+					return false;
+				for (int i = 0; i < list_length(la); i++)
+					if (!same_plan_expr(list_nth(la, i), ra, list_nth(lb, i), rb))
+						return false;
+				return true;
+			}
+		case T_Var:
+			{
+				const Var  *va = (const Var *) a,
+						   *vb = (const Var *) b;
+
+				return va->varattno == vb->varattno && va->vartype == vb->vartype &&
+					va->vartypmod == vb->vartypmod && va->varcollid == vb->varcollid &&
+					va->varlevelsup == vb->varlevelsup &&
+					(va->varno == ra ? vb->varno == rb : va->varno == vb->varno);
+			}
+		case T_OpExpr:
+			{
+				const OpExpr *oa = (const OpExpr *) a,
+						   *ob = (const OpExpr *) b;
+
+				return oa->opno == ob->opno && oa->opcollid == ob->opcollid &&
+					oa->inputcollid == ob->inputcollid &&
+					same_plan_expr((const Node *) oa->args, ra, (const Node *) ob->args, rb);
+			}
+		case T_ScalarArrayOpExpr:
+			{
+				const ScalarArrayOpExpr *sa = (const ScalarArrayOpExpr *) a,
+						   *sb = (const ScalarArrayOpExpr *) b;
+
+				return sa->opno == sb->opno && sa->useOr == sb->useOr &&
+					sa->inputcollid == sb->inputcollid &&
+					same_plan_expr((const Node *) sa->args, ra, (const Node *) sb->args, rb);
+			}
+		case T_BoolExpr:
+			{
+				const BoolExpr *ba = (const BoolExpr *) a,
+						   *bb = (const BoolExpr *) b;
+
+				return ba->boolop == bb->boolop &&
+					same_plan_expr((const Node *) ba->args, ra, (const Node *) bb->args, rb);
+			}
+		case T_NullTest:
+			{
+				const NullTest *na = (const NullTest *) a,
+						   *nb = (const NullTest *) b;
+
+				return na->nulltesttype == nb->nulltesttype && na->argisrow == nb->argisrow &&
+					same_plan_expr((const Node *) na->arg, ra, (const Node *) nb->arg, rb);
+			}
+		case T_RelabelType:
+			{
+				const RelabelType *ta = (const RelabelType *) a,
+						   *tb = (const RelabelType *) b;
+
+				return ta->resulttype == tb->resulttype && ta->resulttypmod == tb->resulttypmod &&
+					ta->resultcollid == tb->resultcollid &&
+					same_plan_expr((const Node *) ta->arg, ra, (const Node *) tb->arg, rb);
+			}
+		case T_FuncExpr:
+			{
+				const FuncExpr *fa = (const FuncExpr *) a,
+						   *fb = (const FuncExpr *) b;
+
+				return fa->funcid == fb->funcid && fa->funccollid == fb->funccollid &&
+					fa->inputcollid == fb->inputcollid &&
+					same_plan_expr((const Node *) fa->args, ra, (const Node *) fb->args, rb);
+			}
+		case T_Const:
+		case T_Param:
+			return equal(a, b);
+		default:
+			return equal(a, b);
+	}
+}
+
+static bool
+same_star_dim_plan(EState *estate, const Plan *a, const Plan *b)
+{
+	if (a == b)
+		return true;
+	if (a == NULL || b == NULL || nodeTag(a) != nodeTag(b))
+		return false;
+	switch (nodeTag(a))
+	{
+		case T_CteScan:
+			{
+				const CteScan *ca = (const CteScan *) a,
+						   *cb = (const CteScan *) b;
+
+				return ca->ctePlanId == cb->ctePlanId &&
+					same_plan_expr((const Node *) a->qual, ca->scan.scanrelid, (const Node *) b->qual, cb->scan.scanrelid);
+			}
+		case T_SeqScan:
+			{
+				const Scan *sa = (const Scan *) a,
+						   *sb = (const Scan *) b;
+
+				return rt_fetch(sa->scanrelid, estate->es_range_table)->relid ==
+					rt_fetch(sb->scanrelid, estate->es_range_table)->relid &&
+					same_plan_expr((const Node *) a->qual, sa->scanrelid, (const Node *) b->qual, sb->scanrelid);
+			}
+		case T_IndexScan:
+			{
+				const IndexScan *ia = (const IndexScan *) a,
+						   *ib = (const IndexScan *) b;
+
+				return ia->indexid == ib->indexid &&
+					rt_fetch(ia->scan.scanrelid, estate->es_range_table)->relid ==
+					rt_fetch(ib->scan.scanrelid, estate->es_range_table)->relid &&
+					same_plan_expr((const Node *) ia->indexqual, ia->scan.scanrelid, (const Node *) ib->indexqual, ib->scan.scanrelid) &&
+					same_plan_expr((const Node *) a->qual, ia->scan.scanrelid, (const Node *) b->qual, ib->scan.scanrelid);
+			}
+		case T_IndexOnlyScan:
+			{
+				const IndexOnlyScan *ia = (const IndexOnlyScan *) a,
+						   *ib = (const IndexOnlyScan *) b;
+
+				return ia->indexid == ib->indexid &&
+					rt_fetch(ia->scan.scanrelid, estate->es_range_table)->relid ==
+					rt_fetch(ib->scan.scanrelid, estate->es_range_table)->relid &&
+					same_plan_expr((const Node *) ia->indexqual, ia->scan.scanrelid, (const Node *) ib->indexqual, ib->scan.scanrelid) &&
+					same_plan_expr((const Node *) a->qual, ia->scan.scanrelid, (const Node *) b->qual, ib->scan.scanrelid);
+			}
+		case T_BitmapHeapScan:
+			{
+				const BitmapHeapScan *ba = (const BitmapHeapScan *) a,
+						   *bb = (const BitmapHeapScan *) b;
+
+				return rt_fetch(ba->scan.scanrelid, estate->es_range_table)->relid ==
+					rt_fetch(bb->scan.scanrelid, estate->es_range_table)->relid &&
+					same_plan_expr((const Node *) ba->bitmapqualorig, ba->scan.scanrelid, (const Node *) bb->bitmapqualorig, bb->scan.scanrelid) &&
+					same_plan_expr((const Node *) a->qual, ba->scan.scanrelid, (const Node *) b->qual, bb->scan.scanrelid) &&
+					same_star_dim_plan(estate, a->lefttree, b->lefttree);
+			}
+		case T_BitmapIndexScan:
+			{
+				const BitmapIndexScan *ia = (const BitmapIndexScan *) a,
+						   *ib = (const BitmapIndexScan *) b;
+
+				return ia->indexid == ib->indexid &&
+					rt_fetch(ia->scan.scanrelid, estate->es_range_table)->relid ==
+					rt_fetch(ib->scan.scanrelid, estate->es_range_table)->relid &&
+					same_plan_expr((const Node *) ia->indexqual, ia->scan.scanrelid, (const Node *) ib->indexqual, ib->scan.scanrelid);
+			}
+		case T_SubqueryScan:
+			{
+				const SubqueryScan *sa = (const SubqueryScan *) a,
+						   *sb = (const SubqueryScan *) b;
+
+				return same_plan_expr((const Node *) a->qual, sa->scan.scanrelid, (const Node *) b->qual, sb->scan.scanrelid) &&
+					same_star_dim_plan(estate, sa->subplan, sb->subplan);
+			}
+		case T_ValuesScan:
+			{
+				const ValuesScan *va = (const ValuesScan *) a,
+						   *vb = (const ValuesScan *) b;
+
+				return same_plan_expr((const Node *) va->values_lists, va->scan.scanrelid, (const Node *) vb->values_lists, vb->scan.scanrelid) &&
+					same_plan_expr((const Node *) a->qual, va->scan.scanrelid, (const Node *) b->qual, vb->scan.scanrelid);
+			}
+		case T_Result:
+			{
+				const Result *ra = (const Result *) a,
+						   *rb = (const Result *) b;
+
+				return a->qual == NIL && b->qual == NIL &&
+					equal(ra->resconstantqual, rb->resconstantqual) &&
+					same_star_dim_plan(estate, a->lefttree, b->lefttree);
+			}
+		case T_Agg:
+		case T_Sort:
+		case T_Unique:
+		case T_Material:
+		case T_Limit:
+		case T_Hash:
+			return a->qual == NIL && b->qual == NIL &&
+				same_star_dim_plan(estate, a->lefttree, b->lefttree);
+		case T_HashJoin:
+		case T_NestLoop:
+		case T_MergeJoin:
+			return a->qual == NIL && b->qual == NIL &&
+				same_star_dim_plan(estate, a->lefttree, b->lefttree) &&
+				same_star_dim_plan(estate, a->righttree, b->righttree);
+		case T_Append:
+			{
+				const Append *aa = (const Append *) a,
+						   *ab = (const Append *) b;
+
+				if (a->qual != NIL || b->qual != NIL ||
+					list_length(aa->appendplans) != list_length(ab->appendplans))
+					return false;
+				for (int i = 0; i < list_length(aa->appendplans); i++)
+					if (!same_star_dim_plan(estate, list_nth(aa->appendplans, i), list_nth(ab->appendplans, i)))
+						return false;
+				return true;
+			}
+		default:
+			return false;
+	}
+}
+
+static bool
+star_filter_dims_compatible(const SiftAggState *a, const SiftAggState *b)
+{
+	const SiftAggExt *x = a->spec->ext,
+			   *y = b->spec->ext;
+	const List *pa = ((const CustomScan *) a->css.ss.ps.plan)->custom_plans;
+	const List *pb = ((const CustomScan *) b->css.ss.ps.plan)->custom_plans;
+	EState	   *estate = a->css.ss.ps.state;
+	uint32		matched = 0;
+
+	if (list_length(pa) < x->ndims || list_length(pb) < y->ndims)
+		return false;
+	for (int d = 0; d < x->ndims; d++)
+		if (sift_star_preserves_dim(x->dim[d].mode))
+			return false;
+	for (int j = 0; j < y->ndims; j++)
+		if (sift_star_preserves_dim(y->dim[j].mode))
+			return false;
+	for (int d = 0; d < x->ndims; d++)
+	{
+		const SiftAggXDim *xd = &x->dim[d];
+		bool		found = false;
+
+		if (sift_star_keeps_fact(xd->mode))
+			continue;
+		if (x->on[d] != NIL)
+			return false;
+		for (int j = 0; j < y->ndims; j++)
+		{
+			const SiftAggXDim *yd = &y->dim[j];
+			bool		same = true;
+
+			if (((matched >> j) & 1) || yd->mode != xd->mode || yd->nkeys != xd->nkeys ||
+				yd->null_safe != xd->null_safe || y->on[j] != NIL ||
+				!same_star_dim_plan(estate, list_nth(pa, d), list_nth(pb, j)))
+				continue;
+			for (int k = 0; k < xd->nkeys; k++)
+				if (xd->kx[k] != 0 || yd->kx[k] != 0 ||
+					xd->fsrc[k] != SAGG_SRC_ATTR || yd->fsrc[k] != SAGG_SRC_ATTR ||
+					xd->fatt[k] != yd->fatt[k] || xd->ftype[k] != yd->ftype[k])
+				{
+					same = false;
+					break;
+				}
+			if (same)
+			{
+				matched |= UINT32_C(1) << j;
+				found = true;
+				break;
+			}
+		}
+		if (!found)
+			return false;
+	}
+	for (int j = 0; j < y->ndims; j++)
+		if (!sift_star_keeps_fact(y->dim[j].mode) && !((matched >> j) & 1))
+			return false;
+	return true;
+}
+
+static bool
 arms_scan_compatible(const SiftAggState *a, const SiftAggState *b)
 {
 	const SiftAggScanSrc *sa,
 			   *sb;
 
-	if (a->nsources != 1 || b->nsources != 1 || a->star != NULL || b->star != NULL ||
+	if (a->nsources != 1 || b->nsources != 1 ||
+		(a->star == NULL) != (b->star == NULL) ||
 		a->spec->marker != NULL || b->spec->marker != NULL ||
 		(a->spec->route == NULL) != (b->spec->route == NULL))
+		return false;
+	if (a->star != NULL && !star_filter_dims_compatible(a, b))
 		return false;
 	if (a->spec->route != NULL &&
 		(a->spec->route->keys == NULL || b->spec->route->keys == NULL ||
@@ -490,7 +771,7 @@ sift_two_partition_cohorts(const int *order, int nord, int narms, const Bitmapse
 		SiftAggScanSrc *src;
 		int			found = -1;
 
-		if (!bms_is_member(a, eligible) || ists[a]->nsources != 1 || ists[a]->star != NULL)
+		if (!bms_is_member(a, eligible) || ists[a]->nsources != 1)
 			continue;
 		src = &ists[a]->sources[0];
 		if (src->ops->jsonb->unnest_two_level_multi == NULL)

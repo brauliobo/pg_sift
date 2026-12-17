@@ -28,6 +28,7 @@
 #include "agg/pipe.h"
 #include "agg/qual/bqual.h"
 #include "agg/unnest/cells.h"
+#include "agg/unnest/cells_two.h"
 #include "agg/unnest/late.h"
 #include "agg/star/run.h"
 #include "agg/unnest/unnest.h"
@@ -219,6 +220,12 @@ typedef struct UnRun
 	int			doc_cache_cap;
 	uint64		doc_cache_last_tid;
 	bool		doc_cache_has_tid;
+	const struct SiftTwoCoverage *two_cov;
+	int			cov_date_col;
+	uint64		cov_cache_gen;
+	uint32		cov_cache_g;
+	bool		cov_cache_valid;
+	const struct SiftTwoGranCov *cov_cache_entry;
 } UnRun;
 
 /* the attribute of the heap a column of the host is: of the index, or the table's own */

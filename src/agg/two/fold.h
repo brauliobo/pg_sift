@@ -37,9 +37,13 @@ extern bool sift_two_fold_eval_spine(TwoFold *f, const TwoDirectInput *inputs, i
 extern void sift_two_fold_partials(TwoFold *f, uint32 disjoint);
 extern void sift_two_fold_merge_vecs(TwoFold *f, SiftVec *const *keyvec, const AggAcc *acc, uint16 n, int distinct,
 									 SiftVec *dist_arg, uint64 cells);
+struct SiftTwoCoverage;
 extern bool sift_two_stream_can_add(List *arms, List *id_attnos, PlanState *cand, int cand_id, MemoryContext cx);
 extern TwoFold *sift_two_stream(const SiftAggSpec *spec, List *inputs, List *arms, List *id_attnos, List *dim, PlanState *spine,
                                ExprContext *fold_cx, ExprContext *hash_cx, MemoryContext cx, TupleDesc desc, struct TwoHash *shared_hash, int *streamed);
+extern TwoFold *sift_two_stream_cov(const SiftAggSpec *spec, List *inputs, List *arms, List *id_attnos, List *dim, PlanState *spine,
+                                   ExprContext *fold_cx, ExprContext *hash_cx, MemoryContext cx, TupleDesc desc, struct TwoHash *shared_hash,
+                                   TwoFold *existing_fold, const struct SiftTwoCoverage *cov, int *streamed);
 extern bool sift_two_fold_arm_projection_raises(PlanState *arm);
 extern void sift_two_fold_arm(TwoFold *fold, PlanState *arm, struct TwoHash *hash);
 
