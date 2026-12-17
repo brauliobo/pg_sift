@@ -162,17 +162,31 @@ col_tomb_hides(ColScanOpaque *so, Snapshot snap, const ItemPointerData *tid)
 	return false;
 }
 
-/* The addresses of tids that the log does not hide, in place; the count */
+/* The addresses of tids that the log does not hide, in place (or, when unit is given, hides bits directly in sel); the count */
 static uint32
-col_tomb_keep(ColScanOpaque *so, Snapshot snap, ItemPointerData *tids, uint32 n)
+col_tomb_keep(ColScanOpaque *so, Snapshot snap, ItemPointerData *tids, uint32 n, const SiftColUnit *unit, SiftColSel *sel)
 {
 	uint32		m = 0;
 
 	if (so->log == NULL)
 		return n;
 	for (uint32 i = 0; i < n; i++)
-		if (!col_tomb_hides(so, snap, &tids[i]))
+	{
+		if (unit != NULL)
+		{
+			ItemPointerData tid;
+
+			if (!(sel->bits[i >> 6] >> (i & 63) & 1))
+				continue;
+			sift_col_row_tids(unit, &i, 1, &tid);
+			if (col_tomb_hides(so, snap, &tid))
+				sel->bits[i >> 6] &= ~(UINT64CONST(1) << (i & 63));
+			else
+				m++;
+		}
+		else if (!col_tomb_hides(so, snap, &tids[i]))
 			tids[m++] = tids[i];
+	}
 	return m;
 }
 
@@ -261,7 +275,7 @@ col_scan_begin(IndexScanDesc scan, bool lazy)
 
 /* The next unit with a row that passes the predicates, and those rows */
 static bool
-col_scan_unit(ColScanOpaque *so, SiftColUnit *unit, SiftColSel *sel)
+col_scan_unit(ColScanOpaque *so, Snapshot snap, SiftColUnit *unit, SiftColSel *sel, bool vet)
 {
 	bool		used;
 
@@ -274,6 +288,19 @@ col_scan_unit(ColScanOpaque *so, SiftColUnit *unit, SiftColSel *sel)
 		/* the rows of a point directory are the fingerprint's: the heap checks the condition again */
 		if (!sift_col_filter_points(unit, so->preds, so->npreds, sel, &used) || sift_col_sel_count(sel) == 0)
 			continue;
+		/*
+		 * An index-only scan buffers a unit's TIDs without a pin that blocks VACUUM: a concurrent VACUUM (or a merge
+		 * followed by VACUUM) can remove a dead row and mark its heap page all-visible before IndexOnlyNext checks the
+		 * visibility map. Hide tombstones first (preserving tombstone-log accounting), then vet using the unit's
+		 * VM-before-liveness order (and the heap for non-all-visible, uncurrent or write-buffer pages).
+		 */
+		if (vet)
+		{
+			if (so->log != NULL && (sel->count = col_tomb_keep(so, snap, NULL, sel->n, unit, sel)) == 0)
+				continue;
+			if (!sift_col_vet(unit, sel))
+				continue;
+		}
 		so->recheck |= used;
 		return true;
 	}
@@ -290,13 +317,13 @@ col_getbitmap(IndexScanDesc scan, TIDBitmap *tbm)
 	int64		ntids = 0;
 
 	col_scan_begin(scan, false);
-	so->ndtids = col_tomb_keep(so, scan->xs_snapshot, so->dtids, so->ndtids);
+	so->ndtids = col_tomb_keep(so, scan->xs_snapshot, so->dtids, so->ndtids, NULL, NULL);
 	if (so->ndtids > 0)
 	{
 		tbm_add_tuples(tbm, so->dtids, so->ndtids, true);
 		ntids += so->ndtids;
 	}
-	while (col_scan_unit(so, &unit, &sel))
+	while (col_scan_unit(so, scan->xs_snapshot, &unit, &sel, false))
 	{
 		if (sel.count > so->cap)
 		{
@@ -304,7 +331,7 @@ col_getbitmap(IndexScanDesc scan, TIDBitmap *tbm)
 			SIFT_REGROW(so->tids, so->cap * sizeof(ItemPointerData));
 		}
 		sift_col_tids(&unit, &sel, so->tids);
-		sel.count = col_tomb_keep(so, scan->xs_snapshot, so->tids, sel.count);
+		sel.count = col_tomb_keep(so, scan->xs_snapshot, so->tids, sel.count, NULL, NULL);
 		if (sel.count == 0)
 			continue;
 		/* the stored values are the heap's (HOT keeps the indexed columns), and a row the snapshot cannot see is dropped by the heap scan: no recheck but for a key the leaf cannot test */
@@ -602,7 +629,7 @@ col_fill_batch(IndexScanDesc scan)
 	SiftColSel	sel;
 	MemoryContext old;
 
-	if (!col_scan_unit(so, &unit, &sel))
+	if (!col_scan_unit(so, scan->xs_snapshot, &unit, &sel, scan->xs_want_itup))
 		return false;
 	MemoryContextReset(so->batch);
 	old = MemoryContextSwitchTo(so->batch);

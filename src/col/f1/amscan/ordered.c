@@ -231,8 +231,9 @@ ord_open(IndexScanDesc scan, ColScanOpaque *so, ScanDirection dir)
 
 /* The key of the row at tid for the snapshot and whether it has one, read from the heap; false if no version is visible (a pair: or the group of that version is not the one being read) */
 static bool
-ord_heap_key(IndexScanDesc scan, ColScanOpaque *so, ItemPointer tid, int64 *key, bool *isnull)
+ord_heap_key(IndexScanDesc scan, ColScanOpaque *so, const ItemPointerData *tid, int64 *key, bool *isnull)
 {
+	ItemPointerData fetch_tid = *tid;
 	bool		call_again = false,
 				all_dead = false;
 	Datum		v;
@@ -247,7 +248,8 @@ ord_heap_key(IndexScanDesc scan, ColScanOpaque *so, ItemPointer tid, int64 *key,
 		so->slot = table_slot_create(so->heap, NULL);
 		MemoryContextSwitchTo(old);
 	}
-	if (!table_index_fetch_tuple(so->fetch, tid, scan->xs_snapshot, so->slot, &call_again, &all_dead))
+	/* keep caller's root TID intact: table_index_fetch_tuple updates fetch_tid to the visible HOT member, which IndexOnlyNext would reject as a heap-only tuple */
+	if (!table_index_fetch_tuple(so->fetch, &fetch_tid, scan->xs_snapshot, so->slot, &call_again, &all_dead))
 		return false;
 	if (o->pair)
 	{
@@ -743,8 +745,10 @@ sift_col_ordered_next(IndexScanDesc scan, ScanDirection dir)
 				o->a_st = sift_ordm_state(o->g, &o->a_tid);
 			if (!sift_ordm_repeated(o->g))
 				continue;
+			if (scan->xs_want_itup)
+				st = SIFT_GORD_UNKNOWN;
 		}
-		else if (st == SIFT_GORD_UNKNOWN)
+		if (st == SIFT_GORD_UNKNOWN || (scan->xs_want_itup && st == SIFT_GORD_CHECK))
 		{
 			int64		hkey;
 			bool		hnull;
