@@ -146,6 +146,7 @@ typedef struct SiftF2PullStats
 	int64		child_chunks;			/* the chunks of element columns asked of the storage: none when the spec names the lengths and no element column, or the granule has no element */
 	int64		child_streams_skipped;	/* element streams skipped because row masks left no surviving elements */
 	int64		child_dict_granules;	/* element columns decoded as dictionary codes, and as strings in a granule whose chunk is no dictionary */
+	int64		child_dict_sparse;		/* element dictionary columns decoded only across surviving runs */
 	int64		child_str_granules;
 	int64		dirty_rows;
 	int64		aio_batches;			/* the read-ahead batches asked of the storage for the granules about to be read, and their blocks */

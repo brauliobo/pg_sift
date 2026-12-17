@@ -796,6 +796,7 @@ typedef struct SiftAggScanStats
 	uint64		grans_pruned_bloom;
 	uint64		grans_pruned_skip;
 	uint64		grans_pruned_dict;	/* granules a dictionary of the part said no row of passes, ruled out unread */
+	uint64		sparse_decodes;		/* element dictionary columns decoded only across surviving runs */
 	uint64		grans_pruned_tid;
 	uint64		grans_pruned_router;
 	uint64		l0_slabs_read;

@@ -47,4 +47,5 @@ sift_agg_explain_scan_stats(const SiftAggScanStats *s, SiftAggExplainStats *ex)
 	ex->dict_mat_elems = s->dict_mat_elems;
 	ex->xtest_elems_tested = s->xtest_elems_tested;
 	ex->dim_probes = s->dim_probes;
+	ex->sparse_decodes = s->sparse_decodes;
 }

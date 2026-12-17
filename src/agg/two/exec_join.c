@@ -381,6 +381,7 @@ sift_two_explain_arms(const TwoState *st, ExplainState *es)
 		ex.grans_preagg_net += ist->stats.grans_preagg_net;
 		ex.grans_except_read += ist->stats.grans_except_read;
 		ex.grans_reread += ist->stats.grans_reread;
+		ex.sparse_decodes += ist->stats.sparse_decodes;
 		two_add_group_stats(ist->group, &ex, false);
 	}
 	if (es->format == EXPLAIN_FORMAT_TEXT)

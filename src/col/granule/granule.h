@@ -553,6 +553,9 @@ extern uint32 sift_granule_dict_code(int64 v, const SiftGranuleDict *d);
 extern bool sift_granule_str_codes(const SiftGranuleView *v, int col, uint32 *codes, bool *isnull, SiftGranuleDict *dict);
 /* Same as sift_granule_str_codes, decoding in-place with zero temporary buffer when cap >= SIFT_CC_CAP32(nnonnull) */
 extern bool sift_granule_str_codes_cap(const SiftGranuleView *v, int col, uint32 *codes, uint32 cap, bool *isnull, SiftGranuleDict *dict);
+/* Same as sift_granule_str_codes, decoding only the ascending element runs [runs[k][0], runs[k][1]) and setting their bits in valid */
+extern bool sift_granule_str_codes_runs(const SiftGranuleView *v, int col, const uint32 (*runs)[2], int nruns,
+										uint32 *codes, uint64 *valid, SiftGranuleDict *dict);
 
 /*
  * The codes of a string column of a part that has a dictionary for it, each sent through map (nmap entries: the code of the dictionary of the part to a code of another one) into out

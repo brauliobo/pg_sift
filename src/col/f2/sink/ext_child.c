@@ -38,9 +38,28 @@ decode_child_codes(SiftF2Pull *p, int g, int c)
 		if (sift_col_delta_patch_next(&it) != NULL)
 			return false;
 	}
+	uint32		run_elems = 0;
+
+	if (!gr->every_elem)
+		for (int k = 0; k < gr->nruns; k++)
+			run_elems += gr->runs[k][1] - gr->runs[k][0];
 	codes = MemoryContextAllocAligned(p->gcx, Max((Size) n * sizeof(uint32), 1) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
-	isnull = palloc(Max(n, 1));
 	dict = palloc(sizeof(SiftGranuleDict));
+	if (!gr->every_elem && run_elems * 2 < n)
+	{
+		uint64	   *valid = palloc0(((n + 63) / 64 + 1) * sizeof(uint64));
+
+		if (!sift_granule_str_codes_runs(&p->gv, leaf, gr->runs, gr->nruns, codes, valid, dict))
+			return false;
+		dict->gcx_gen = p->gcx_gen;
+		gr->child_valid[c] = valid;
+		gr->child_data[c] = codes;
+		gr->child_dict[c] = dict;
+		gr->child_type[c] = SVEC_DICT32;
+		p->stats.child_dict_sparse++;
+		return true;
+	}
+	isnull = palloc(Max(n, 1));
 	if (!sift_granule_str_codes(&p->gv, leaf, codes, isnull, dict))
 		return false;
 	dict->gcx_gen = p->gcx_gen;

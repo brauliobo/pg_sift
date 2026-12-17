@@ -873,6 +873,7 @@ sift_f2_unnest_count_grans(const UnRun *u, const SiftF2PullStats *since)
 	u->stats->dirty_rows += (uint64) (now->dirty_rows - since->dirty_rows);
 	u->stats->aio_batches += (uint64) (now->aio_batches - since->aio_batches);
 	u->stats->aio_blocks += (uint64) (now->aio_blocks - since->aio_blocks);
+	u->stats->sparse_decodes += (uint64) (now->child_dict_sparse - since->child_dict_sparse);
 }
 
 void

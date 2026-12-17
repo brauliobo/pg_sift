@@ -140,3 +140,87 @@ sift_granule_str_codes(const SiftGranuleView *v, int col, uint32 *codes, bool *i
 {
 	return sift_granule_str_codes_cap(v, col, codes, 0, isnull, dict);
 }
+
+static inline void
+put_dict_code(SiftCc *cc, SiftChunk *c, uint32 dict_n, uint32 pos, int64 val, uint32 *codes, uint64 *valid)
+{
+	if (val < 0 || val >= (int64) dict_n)
+	{
+		sift_cc_close(cc);
+		sift_chunk_close(c);
+		SIFT_FAIL_CORRUPT("sift: a dictionary code is past its dictionary");
+	}
+	codes[pos] = (uint32) val;
+	valid[pos >> 6] |= UINT64CONST(1) << (pos & 63);
+}
+
+bool
+sift_granule_str_codes_runs(const SiftGranuleView *v, int col, const uint32 (*runs)[2], int nruns,
+							uint32 *codes, uint64 *valid, SiftGranuleDict *dict)
+{
+	SiftChunk	c;
+	const char *blob;
+	uint32		blob_len;
+	SiftCc	   *cc;
+	int64		tmp[1024 + 16];
+	int			cur_word = 0;
+	int			cur_rank = 0;
+
+	if (!sift_chunk_open_dict_codes(v, col, &c, dict, &blob, &blob_len))
+		return false;
+	if (c.nnonnull == 0 || nruns <= 0)
+	{
+		sift_chunk_close(&c);
+		return true;
+	}
+	cc = sift_cc_blob_open(blob, blob_len, c.nnonnull, NULL);
+	if (sift_cc_min(cc) < 0 || sift_cc_max(cc) >= (int64) dict->n)
+	{
+		sift_cc_close(cc);
+		sift_chunk_close(&c);
+		SIFT_FAIL_CORRUPT("sift: a dictionary code is past its dictionary");
+	}
+	for (int r = 0; r < nruns; r++)
+	{
+		const uint32 start = runs[r][0];
+		const uint32 end = runs[r][1];
+
+		if (start >= end)
+			continue;
+		if (end > (uint32) c.nrows)
+		{
+			sift_cc_close(cc);
+			sift_chunk_close(&c);
+			SIFT_FAIL_CORRUPT("sift: element run is past its chunk");
+		}
+		for (uint32 at = start; at < end; at += 1024)
+		{
+			const uint32 cnt = Min((uint32) 1024, end - at);
+
+			if (c.nnonnull == c.nrows)
+			{
+				sift_cc_decode_range(cc, at, cnt, tmp);
+				for (uint32 i = 0; i < cnt; i++)
+					put_dict_code(cc, &c, dict->n, at + i, tmp[i], codes, valid);
+			}
+			else
+			{
+				const int	k0 = sift_chunk_rank_advance(&c, &cur_word, &cur_rank, (int) at);
+				const int	k1 = sift_chunk_rank_advance(&c, &cur_word, &cur_rank, (int) (at + cnt));
+
+				if (k1 > k0)
+				{
+					uint32		j = 0;
+
+					sift_cc_decode_range(cc, (uint32) k0, (uint32) (k1 - k0), tmp);
+					for (uint32 i = 0; i < cnt; i++)
+						if (sift_chunk_row_valid(&c, (int) (at + i)))
+							put_dict_code(cc, &c, dict->n, at + i, tmp[j++], codes, valid);
+				}
+			}
+		}
+	}
+	sift_cc_close(cc);
+	sift_chunk_close(&c);
+	return true;
+}
