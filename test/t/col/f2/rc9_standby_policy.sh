@@ -66,13 +66,14 @@ check "safety-window lag reports reclaim_blocker=safety_window without misattrib
 # Disable standby_conflicts on primary and drain the safety-window quarantine before testing feedback_xmin.
 sql primary "ALTER SYSTEM SET sift.standby_conflicts = off" "SELECT pg_reload_conf()" >/dev/null || bail "disable standby_conflicts failed"
 wait_for "[[ \$(sql primary \"SHOW sift.standby_conflicts\") == off ]]" 15 || bail "standby_conflicts reload failed"
-sql primary "SELECT pg_current_xact_id()" "VACUUM facts" >/dev/null || bail "drain safety_window failed"
+for _ in 1 2 3 4 5; do
+	catchup primary standby || bail "drain safety_window catchup failed"
+	sql primary "SELECT pg_current_xact_id()" "VACUUM facts" >/dev/null || bail "drain safety_window failed"
+	[[ $(sql primary "SELECT quarantine_blocks = 0 FROM sift_internal.shrink_detail('facts_ix')") == t ]] && break
+done
 
-# Delete rows first so snap_s has xmin > delete_xid; VACUUM then removes them and quarantines blocks pinned by feedback_xmin.
-sql primary "DELETE FROM facts WHERE id BETWEEN 12001 AND 20000" >/dev/null || bail "feedback delete failed"
-catchup primary standby || bail "catchup before feedback snap failed"
-
-# Enable hot_standby_feedback on standby and hold a standby REPEATABLE READ snapshot.
+# Enable hot_standby_feedback on standby and hold a standby REPEATABLE READ snapshot before deleting,
+# so DELETE/VACUUM retire blocks with safexid strictly newer than feedback_xmin (never pre-dating snap_s).
 sql standby "ALTER SYSTEM SET hot_standby_feedback = on" "SELECT pg_reload_conf()" >/dev/null || bail "enable hot_standby_feedback failed"
 S=$(dir standby)
 sess_open standby snap_s
@@ -91,7 +92,7 @@ primary_replay_caught_up() {
 pinned() { [[ $(feedback_xmin) != none ]]; }
 wait_for pinned 30 || bail "standby feedback xmin did not propagate"
 
-sql primary "VACUUM facts" >/dev/null || bail "feedback vacuum failed"
+sql primary "DELETE FROM facts WHERE id BETWEEN 12001 AND 20000" "VACUUM (TRUNCATE off) facts" >/dev/null || bail "feedback delete+vacuum failed"
 out=$(sql primary "SELECT reclaim_blocker, coalesce((SELECT what FROM sift_internal.shrink_blocker('facts_ix') LIMIT 1), '') FROM sift_internal.shrink_detail('facts_ix')")
 check "standby hot_standby_feedback xmin reports reclaim_blocker=feedback_xmin" \
 	bash -c '[[ "$1" == "feedback_xmin|"* && "$1" == *"hot_standby_feedback"* ]]' _ "$out"
@@ -119,8 +120,9 @@ catchup primary standby || bail "final catchup failed"
 check "standby query parity after policy transitions" \
 	test "$(sql standby "SET enable_seqscan = off" "SELECT count(*), sum(val) FROM facts WHERE id > 0")" == "$(sql primary "SET enable_seqscan = off" "SELECT count(*), sum(val) FROM facts WHERE id > 0")"
 
-# Grow facts and drain any pre-existing tail so reusable_blocks=0 before testing pinned quarantine + streaming veto.
-sql primary "INSERT INTO facts SELECT g, g % 16, g % 100 FROM generate_series(100001, 220000) g" >/dev/null || bail "grow facts for reuse test failed"
+# Grow facts with high-entropy val so the 120k-row part spans tens of data blocks regardless of
+# granule size, and drain any pre-existing tail so reusable_blocks=0 before testing pinned quarantine + streaming veto.
+sql primary "INSERT INTO facts SELECT g, g % 16, hashtext(g::text) & 2147483647 FROM generate_series(100001, 220000) g" >/dev/null || bail "grow facts for reuse test failed"
 for _ in 1 2 3 4 5; do
 	primary_replay_caught_up || bail "drain catchup before snap_s2 failed"
 	sql primary "SELECT pg_current_xact_id()" "VACUUM facts" >/dev/null || bail "drain before snap_s2 failed"
