@@ -285,6 +285,8 @@ sift_f2_scope_verify_member_cover(CustomScanState *css, const ScopeSpec *sp, Rel
 			d = slot_getattr(slot, 1, &isnull);
 			if (isnull)
 			{
+				if (sp->has_member_subset)
+					continue;
 				bad = true;
 				break;
 			}
@@ -297,7 +299,13 @@ sift_f2_scope_verify_member_cover(CustomScanState *css, const ScopeSpec *sp, Rel
 			vals[nvals++] = sift_int_key(typid, d);
 		}
 		MemoryContextSwitchTo(old_cx);
-		if (!bad && nvals == nlive)
+		if (sp->has_member_subset)
+		{
+			if (nvals > 1)
+				qsort(vals, nvals, sizeof(int64), sift_cmp_i64);
+			ok = subset_sorted(live, nlive, vals, nvals);
+		}
+		else if (!bad && nvals == nlive)
 		{
 			if (nvals > 1)
 				qsort(vals, nvals, sizeof(int64), sift_cmp_i64);
@@ -311,7 +319,8 @@ sift_f2_scope_verify_member_cover(CustomScanState *css, const ScopeSpec *sp, Rel
 				ok = true;
 		}
 		if (!ok)
-			*fallback = "materialized scope does not match all live members of the scope key";
+			*fallback = sp->has_member_subset ? "covering scope does not contain all live members of the scope key" :
+				"materialized scope does not match all live members of the scope key";
 		if (vals != NULL)
 			pfree(vals);
 	}

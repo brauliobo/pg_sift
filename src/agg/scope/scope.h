@@ -198,6 +198,7 @@ typedef struct ScopeSpec
 	List	   *map_slot_vals;	/* nmap_active lists of nmap_groups pre-evaluated Consts */
 	bool		has_member_cover;	/* runtime proof: fact.member = ANY(array) covers all live members */
 	bool		has_member_rel;		/* runtime proof: materialized CTE child equals all live members */
+	bool		has_member_subset;	/* with has_member_rel: prove M(K) subset D (covering semi-join) */
 	int			nlookups;			/* deferred unique lookup joins over retained scope keys */
 	ScopeLookupJoin *lookups;
 	int			nlookup_groups;
@@ -303,6 +304,7 @@ typedef struct ScopePlan
 	bool		once;			/* a fact counts once: written_once, or the scope ord matched pairs of distinct members */
 	bool		route;			/* the pairs only route the facts a dimension of the join keeps by them: the join runs as written, so no proof of it is asked */
 	Index		folded;			/* the right side of a semi join the pairs make redundant (sift_agg_scope_folded_semi), 0: none */
+	AttrNumber	folded_member_att;	/* > 0 when folded needs runtime subset proof M(K) subset D(folded) */
 	Expr	   *dim_group_expr;
 	List	   *dim_null_exprs;
 	List	   *dim_flt_null_exprs;
@@ -384,6 +386,7 @@ extern bool sift_agg_scope_pairs_ok(ScopePlan *p);
 extern bool sift_agg_scope_pairs_joined(ScopePlan *p);
 extern bool sift_agg_scope_outer_join(const PlannerInfo *root);
 extern Index sift_agg_scope_folded_semi(PlannerInfo *root, Relids rels);
+extern Index sift_agg_scope_cover_semi(PlannerInfo *root, Relids rels, AttrNumber *member_att_out);
 extern bool sift_agg_scope_semi_ok(ScopePlan *p);
 extern bool sift_agg_scope_table_usable(ScopePlan *p);
 extern bool sift_agg_scope_index_usable(ScopePlan *p, const IndexOptInfo *ix);

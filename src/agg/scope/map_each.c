@@ -139,6 +139,7 @@ sift_agg_scope_try_map_each(const SiftScopeOps *scope, PlannerInfo *root, RelOpt
 {
 	Relids		rels = bms_intersect(input_rel->relids, root->all_baserels);
 	Index		folded = sift_agg_scope_folded_semi(root, rels);
+	AttrNumber	folded_att = InvalidAttrNumber;
 	RelOptInfo *map_rel = NULL;
 	RelOptInfo *period_rel = NULL;
 	Relids		no_mp;
@@ -146,6 +147,8 @@ sift_agg_scope_try_map_each(const SiftScopeOps *scope, PlannerInfo *root, RelOpt
 	int			nr = 0,
 				r = -1;
 
+	if (folded == 0)
+		folded = sift_agg_scope_cover_semi(root, rels, &folded_att);
 	rels = bms_del_member(bms_copy(rels), folded);
 	if (bms_num_members(rels) < 3)
 		return false;
@@ -176,7 +179,7 @@ sift_agg_scope_try_map_each(const SiftScopeOps *scope, PlannerInfo *root, RelOpt
 		return false;
 	if (period_rel != NULL && (bms_num_members(no_mp) != 2 || sift_agg_scope_outer_join(root)))
 		return false;
-	if (list_length(root->join_info_list) >= bms_num_members(no_mp))
+	if (list_length(root->join_info_list) >= bms_num_members(no_mp) + (folded != 0))
 		return false;
 	rtis = palloc_array(int, bms_num_members(no_mp));
 	r = -1;
@@ -193,7 +196,7 @@ sift_agg_scope_try_map_each(const SiftScopeOps *scope, PlannerInfo *root, RelOpt
 		{
 			ScopePlan	p = {.scope = scope,.root = root,.fact = fact,.pairs = root->simple_rel_array[rtis[pi]],
 				.outer = nr == 2 ? sift_agg_scope_outer_join(root) : false,
-				.folded = folded,.period_rel = period_rel,.map_rel = map_rel};
+				.folded = folded,.folded_member_att = folded_att,.period_rel = period_rel,.map_rel = map_rel};
 			bool		dims_ok = true;
 			Relids		dim_relids = NULL;
 

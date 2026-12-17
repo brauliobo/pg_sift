@@ -958,6 +958,7 @@ sift_agg_scope_upper_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptI
 {
 	Relids		rels = base_relids(root, input_rel);
 	Index		folded;
+	AttrNumber	folded_att = InvalidAttrNumber;
 	int			a = -1,
 				b;
 	const char *why = NULL;
@@ -965,8 +966,10 @@ sift_agg_scope_upper_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptI
 	if (!sift_agg_scope || !shape_ok(root) || out->reltarget == NULL || input_rel->cheapest_total_path == NULL)
 		return;
 	folded = sift_agg_scope_folded_semi(root, rels);
+	if (folded == 0)
+		folded = sift_agg_scope_cover_semi(root, rels, &folded_att);
 	rels = bms_del_member(bms_copy(rels), folded);
-	if (list_length(root->join_info_list) > 1 || bms_num_members(rels) != 2)
+	if (list_length(root->join_info_list) > 1 + (folded != 0) || bms_num_members(rels) != 2)
 	{
 		if (sift_agg_scope_try_periods(scope, root, input_rel, out, extra) || sift_agg_scope_try_dim_compose(scope, root, input_rel, out, extra) ||
 			sift_agg_scope_try_key_rels(scope, root, input_rel, out, extra) || sift_agg_scope_try_map_each(scope, root, input_rel, out, extra) ||
@@ -979,7 +982,7 @@ sift_agg_scope_upper_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptI
 	for (int swap = 0; swap < 2; swap++)
 	{
 		ScopePlan p = {.scope = scope,.root = root,.fact = root->simple_rel_array[swap ? b : a],.pairs = root->simple_rel_array[swap ? a : b],.outer = sift_agg_scope_outer_join(root),
-		.folded = folded};
+		.folded = folded,.folded_member_att = folded_att};
 		const bool partitioned = p.fact != NULL && sift_agg_partitioned_rel_ok(root, p.fact);
 
 		if (p.fact == NULL || p.pairs == NULL || (!partitioned && !sift_agg_scope_fact_ok(root, p.fact)) || !sift_agg_scope_pairs_ok(&p) || !sift_agg_scope_pairs_joined(&p))
