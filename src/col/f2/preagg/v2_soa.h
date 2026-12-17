@@ -151,5 +151,8 @@ extern bool sift_preagg_soa_parse_block_dir(const SiftPreaggCubeDesc *cd,
 											const uint8 *dir_buf, uint32 dir_len,
 											uint32 nblocks, uint32 payload_len,
 											SiftPreaggSoaBlockMeta *metas);
+extern void sift_preagg_ensure_granule_dir(Relation rel, const SiftPreaggPart *pp, const SiftPreaggCubeDesc *cd, SiftPreaggRead *r);
+extern bool sift_preagg_gran_exceeds_budget(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g,
+											const SiftPreaggReadSpec *spec);
 
 #endif							/* SIFT_PREAGG_V2_SOA_H */

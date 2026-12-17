@@ -16,6 +16,7 @@
 #include "agg/unnest/cells_int.h"
 #include "col/f2/agg/map_preagg_contract.h"
 #include "col/f2/agg/map_preagg_int.h"
+#include "col/f2/preagg/v2_soa.h"
 #include "col/f2/agg/preagg_dist.h"
 #include "col/f2/agg/preagg_internal.h"
 #include "col/f2/store/store.h"
@@ -556,5 +557,72 @@ sift_agg_map_preagg_plan_match(const SiftAggSpec *spec, Relation base,
 		*matched_cube = best;
 	if (cov_out != NULL)
 		*cov_out = best_cov;
+	return true;
+}
+
+bool
+sift_agg_map_read_soa_gran(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
+						   const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran)
+{
+	const MapBind *pb = &m->pb;
+	Relation	rel = pb->stored != NULL ? pb->stored->index : o->rel;
+	const uint32 slot = sift_preagg_stored_slot(pb->record, o->g);
+	SiftPreaggReadSpec rspec;
+	bool		budget_exceeded = false,
+				all_blocks = false;
+	uint64		wlen = 0;
+	double		work = 0.0;
+
+	sift_agg_map_build_read_spec(m, o, cd, &rspec);
+	if (sift_agg_map_budget_dir_rejects(m->cur_cache, rel, pb->pp, pb->cube, slot, &rspec))
+		return false;
+	rspec.budget_exceeded = &budget_exceeded;
+	rspec.slice_wlen = &wlen;
+	rspec.budget_work = &work;
+	rspec.budget_all_blocks = &all_blocks;
+	sift_preagg_gran_read_projected(rel, pb->pp, pb->cube, slot, &rspec, gran);
+	if (budget_exceeded)
+	{
+		sift_agg_map_budget_note_reject(m->cur_cache, pb->record != NULL ? pb->record->part.nbytes : 0,
+										wlen, work, rspec.bound_mask, all_blocks, pb->has_dist);
+		return false;
+	}
+	return true;
+}
+
+bool
+sift_agg_map_live_budget_rejects(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
+								 const SiftPreaggCubeDesc *cd)
+{
+	const MapBind *pb = &m->pb;
+	Relation	rel = pb->stored != NULL ? pb->stored->index : o->rel;
+	const uint32 slot = sift_preagg_stored_slot(pb->record, o->g);
+	const uint64 base_rows = o->gd != NULL ? o->gd->nrows : o->desc->nrows;
+	const double live_probe = sift_preagg_elem_live_probe_work(base_rows, o->dead != NULL || o->pend_hit);
+	SiftPreaggReadSpec rspec, lspec;
+	uint64		wlen = 0;
+	double		work = 0.0;
+	bool		all_blocks = false;
+
+	sift_agg_map_build_read_spec(m, o, cd, &rspec);
+	if (rspec.max_stored_work <= 0.0)
+		return false;
+	if (sift_agg_map_budget_dir_rejects(m->cur_cache, rel, pb->pp, pb->cube, slot, &rspec))
+		return true;
+	/*
+	 * need_live reads the full unpruned granule view and runs live
+	 * subtraction, so price all stored cells plus live-probe overhead.
+	 */
+	lspec = rspec;
+	lspec.bound_mask = 0;
+	lspec.max_stored_work = Max(rspec.max_stored_work - live_probe, 0.001);
+	lspec.slice_wlen = &wlen;
+	lspec.budget_work = &work;
+	lspec.budget_all_blocks = &all_blocks;
+	if (!sift_preagg_gran_exceeds_budget(rel, pb->pp, pb->cube, slot, &lspec))
+		return false;
+	if (work >= rspec.max_stored_work && rspec.bound_mask == 0)
+		sift_agg_map_budget_note_reject(m->cur_cache, pb->record != NULL ? pb->record->part.nbytes : 0,
+										wlen, work, 0, true, pb->has_dist);
 	return true;
 }

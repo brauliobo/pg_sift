@@ -101,7 +101,9 @@ DECLARE
 BEGIN
   SET LOCAL sift.enable_agg=off;
   EXECUTE 'CREATE TEMP TABLE wanted AS ' || q;
-  EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON, SIFT) ' || q INTO plan;
+  EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON' ||
+    CASE WHEN current_setting('server_version_num')::int >= 180000 THEN ', SIFT' ELSE '' END ||
+    ') ' || q INTO plan;
   pg := plan#>'{0,Plan}';
   IF jsonb_path_exists(pg, 'strict $.** ? (exists(@."Custom Plan Provider") || @."Index Name"=="events_col")') THEN
     RAISE EXCEPTION '% reference accelerated', p_tag;
@@ -111,7 +113,9 @@ BEGIN
 
   SET LOCAL sift.enable_agg=on;
   EXECUTE 'CREATE TEMP TABLE got AS ' || q;
-  EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON, SIFT) ' || q INTO plan;
+  EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON' ||
+    CASE WHEN current_setting('server_version_num')::int >= 180000 THEN ', SIFT' ELSE '' END ||
+    ') ' || q INTO plan;
   actual := plan->0;
 
   SELECT count(*) INTO absent FROM (TABLE wanted EXCEPT ALL TABLE got) d;
@@ -171,7 +175,7 @@ BEGIN
       UNION ALL
       SELECT id, unit_id, src, metrics, 2 slot FROM events JOIN chosen USING(unit_id)
       WHERE event_date BETWEEN %L AND %L)
-    SELECT slot, label, avg(v::float8), count(DISTINCT id) n, count(DISTINCT unit_id) ne
+    SELECT slot, label, avg((v #>> '{}')::float8), count(DISTINCT id) n, count(DISTINCT unit_id) ne
     FROM active CROSS JOIN LATERAL jsonb_each(metrics) m(k, v)
     LEFT JOIN label_map d ON d.k = m.k AND d.src = active.src
     GROUP BY 1, 2$q$,
@@ -228,13 +232,19 @@ BEGIN
   IF failures IS NOT NULL THEN
     RAISE EXCEPTION 'Work gate failed for %', failures;
   END IF;
+  IF current_setting('server_version_num')::int >= 180000 AND EXISTS (
+    SELECT FROM samples
+    WHERE (tag IN ('compact_group_cal', 'group_cal', 'group_roll', 'panel_cal', 'panel_roll') AND refused <= 0)
+       OR (tag IN ('compact_group_roll', 'panel_ids', 'raw_group_cal', 'raw_group_roll', 'raw_panel_roll') AND refused <> 0)
+  ) THEN
+    RAISE EXCEPTION 'Unexpected planner refusal flags';
+  END IF;
 END$$;
 
 SELECT tag, n, missing, extra, misses,
        coalesce(raw, 0) AS raw,
        coalesce(stored, 0) AS stored,
-       probes, native_path,
-       refused > 0 AS has_planner_refusal
+       native_path
 FROM samples ORDER BY tag;
 
 DROP PROCEDURE pg_temp.run_cases(text), pg_temp.measure(text, text);

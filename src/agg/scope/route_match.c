@@ -1,0 +1,381 @@
+/*
+ * agg/scope/route_match.c - conservative scope-route matching through materialized CTEs,
+ * subqueries, and dimension member joins.
+ */
+/* check-memory: allow-allocs planner-context lists of one statement */
+#include "postgres.h"
+
+#include "access/stratnum.h"
+#include "catalog/pg_class_d.h"
+#include "catalog/pg_inherits.h"
+#include "catalog/pg_type_d.h"
+#include "nodes/nodeFuncs.h"
+#include "optimizer/clauses.h"
+#include "optimizer/optimizer.h"
+#include "parser/parsetree.h"
+#include "rewrite/rewriteManip.h"
+#include "utils/lsyscache.h"
+#include "utils/typcache.h"
+
+#include "agg/plan/ast.h"
+#include "agg/plan/int.h"
+#include "agg/safety.h"
+#include "agg/scope/ext.h"
+#include "agg/scope/route.h"
+#include "agg/scope/scope.h"
+
+static bool
+is_int_type(Oid t)
+{
+	return t == INT2OID || t == INT4OID || t == INT8OID;
+}
+
+static List *
+quals_list(const Node *quals)
+{
+	return quals == NULL ? NIL : IsA(quals, List) ? (List *) quals : make_ands_implicit((Expr *) quals);
+}
+
+static bool
+is_int_eq_op(const OpExpr *op)
+{
+	const Oid	l = list_length(op->args) == 2 ? exprType(linitial(op->args)) : InvalidOid;
+	const Oid	r = list_length(op->args) == 2 ? exprType(lsecond(op->args)) : InvalidOid;
+	const TypeCacheEntry *tc;
+
+	if (!is_int_type(l) || !is_int_type(r))
+		return false;
+	tc = lookup_type_cache(l, TYPECACHE_BTREE_OPFAMILY);
+	return OidIsValid(tc->btree_opf) && get_op_opfamily_strategy(op->opno, tc->btree_opf) == BTEqualStrategyNumber;
+}
+
+static bool
+plain_rel_rte(const Query *q, int rtindex, Oid expected_rel)
+{
+	const RangeTblEntry *rte = rt_fetch(rtindex, q->rtable);
+
+	return rte->rtekind == RTE_RELATION && rte->relkind == RELKIND_RELATION &&
+		(!OidIsValid(expected_rel) || rte->relid == expected_rel) &&
+		rte->tablesample == NULL && rte->securityQuals == NIL &&
+		!(rte->inh && has_subclass(rte->relid)) && !agg_relid_has_rls(rte->relid);
+}
+
+typedef struct RouteVarRef
+{
+	int			rti;
+	AttrNumber	att;
+} RouteVarRef;
+
+static const Var *
+resolve_join_var(const Query *d, const Node *n)
+{
+	for (int hops = 0; hops < 8; hops++)
+	{
+		const Var  *v;
+		const RangeTblEntry *rte;
+
+		n = sift_agg_strip_relabel((Node *) n);
+		if (n == NULL || !IsA(n, Var))
+			return NULL;
+		v = (const Var *) n;
+		if (v->varlevelsup != 0 || v->varattno <= 0 || v->varno < 1 || v->varno > list_length(d->rtable))
+			return NULL;
+		rte = rt_fetch(v->varno, d->rtable);
+		if (rte->rtekind != RTE_JOIN)
+			return v;
+		if (rte->jointype != JOIN_INNER || v->varattno > list_length(rte->joinaliasvars))
+			return NULL;
+		n = (const Node *) list_nth(rte->joinaliasvars, v->varattno - 1);
+	}
+	return NULL;
+}
+
+static bool
+route_flatten_spine(Node *n, List **rtis, List **quals)
+{
+	if (n == NULL)
+		return false;
+	if (IsA(n, RangeTblRef))
+	{
+		*rtis = lappend_int(*rtis, ((RangeTblRef *) n)->rtindex);
+		return true;
+	}
+	if (IsA(n, FromExpr))
+	{
+		const FromExpr *f = (const FromExpr *) n;
+
+		if (f->quals != NULL)
+			*quals = list_concat(*quals, quals_list(f->quals));
+		foreach_ptr(Node, c, f->fromlist)
+			if (!route_flatten_spine(c, rtis, quals))
+				return false;
+		return true;
+	}
+	if (IsA(n, JoinExpr))
+	{
+		const JoinExpr *j = (const JoinExpr *) n;
+
+		if (j->jointype == JOIN_INNER || j->jointype == JOIN_SEMI)
+		{
+			if (j->quals != NULL)
+				*quals = list_concat(*quals, quals_list(j->quals));
+			return route_flatten_spine(j->larg, rtis, quals) &&
+				route_flatten_spine(j->rarg, rtis, quals);
+		}
+		if (j->jointype == JOIN_LEFT || j->jointype == JOIN_ANTI)
+			return route_flatten_spine(j->larg, rtis, quals);
+	}
+	return false;
+}
+
+static bool
+route_var_in(const RouteVarRef *eq, int neq, int rti, AttrNumber att)
+{
+	for (int i = 0; i < neq; i++)
+		if (eq[i].rti == rti && eq[i].att == att)
+			return true;
+	return false;
+}
+
+static bool
+route_int_keys(const Expr *keys)
+{
+	const Oid	t = exprType((const Node *) keys);
+
+	return is_int_type(type_is_array(t) ? get_element_type(t) : t);
+}
+
+static bool
+route_pred_covers(const List *pred, const List *quals, int rti)
+{
+	if (pred == NIL)
+		return true;
+	foreach_ptr(Node, w, pred)
+	{
+		Node	   *c = copyObject(w);
+		bool		found = false;
+
+		ChangeVarNodes(c, 1, rti, 0);
+		foreach_ptr(Node, q, quals)
+			if (equal(q, c))
+			{
+				found = true;
+				break;
+			}
+		if (!found)
+			return false;
+	}
+	return true;
+}
+
+static bool
+route_query_key(const Query *d, AttrNumber out_att, const SiftScopeLeg *legs, int nlegs, int depth, Expr **keys_out)
+{
+	const TargetEntry *te = NULL;
+	const Var  *tv;
+	List	   *rtis = NIL,
+			   *quals = NIL;
+	RouteVarRef eq[32];
+	int			neq = 0;
+	bool		changed = true;
+
+	if (depth >= 4 || d == NULL || d->commandType != CMD_SELECT || d->hasRowSecurity ||
+		agg_query_reads_rls(d) || d->setOperations != NULL || d->jointree == NULL)
+		return false;
+	foreach_node(TargetEntry, t, d->targetList)
+		if (!t->resjunk && t->resno == out_att)
+		{
+			te = t;
+			break;
+		}
+	if (te == NULL || (tv = resolve_join_var(d, (const Node *) te->expr)) == NULL)
+		return false;
+	if (!route_flatten_spine((Node *) d->jointree, &rtis, &quals) || !list_member_int(rtis, tv->varno))
+		return false;
+	eq[neq++] = (RouteVarRef) {tv->varno, tv->varattno};
+	while (changed)
+	{
+		changed = false;
+		foreach_ptr(Node, q, quals)
+		{
+			const OpExpr *op;
+			const Var  *lv,
+					   *rv;
+
+			if (!IsA(q, OpExpr) || !is_int_eq_op((op = (const OpExpr *) q)))
+				continue;
+			lv = resolve_join_var(d, linitial(op->args));
+			rv = resolve_join_var(d, lsecond(op->args));
+			if (lv == NULL || rv == NULL || !list_member_int(rtis, lv->varno) || !list_member_int(rtis, rv->varno))
+				continue;
+			if (route_var_in(eq, neq, lv->varno, lv->varattno) && !route_var_in(eq, neq, rv->varno, rv->varattno) && neq < (int) lengthof(eq))
+			{
+				eq[neq++] = (RouteVarRef) {rv->varno, rv->varattno};
+				changed = true;
+			}
+			else if (route_var_in(eq, neq, rv->varno, rv->varattno) && !route_var_in(eq, neq, lv->varno, lv->varattno) && neq < (int) lengthof(eq))
+			{
+				eq[neq++] = (RouteVarRef) {lv->varno, lv->varattno};
+				changed = true;
+			}
+		}
+	}
+	if (nlegs == 1)
+	{
+		for (int i = 0; i < neq; i++)
+		{
+			if (!plain_rel_rte(d, eq[i].rti, legs[0].rel) || eq[i].att != legs[0].member ||
+				!route_pred_covers(legs[0].pred, quals, eq[i].rti))
+				continue;
+			foreach_ptr(Node, q, quals)
+			{
+				Expr	   *k = NULL;
+
+				if (sift_agg_scope_key_clause(q, eq[i].rti, legs[0].key, &k) && k != NULL &&
+					!contain_var_clause((Node *) k) && !contain_volatile_functions((Node *) k) &&
+					!contain_subplans((Node *) k) && route_int_keys(k))
+				{
+					*keys_out = k;
+					return true;
+				}
+			}
+		}
+	}
+	foreach_ptr(Node, q, quals)
+	{
+		const SubLink *sl;
+		const OpExpr *op;
+		const Node *l,
+				   *r;
+		const Var  *v = NULL;
+		const Query *sub;
+
+		if (!IsA(q, SubLink))
+			continue;
+		sl = (const SubLink *) q;
+		if (sl->subLinkType != ANY_SUBLINK || sl->subselect == NULL || !IsA(sl->subselect, Query) ||
+			sl->testexpr == NULL || !IsA(sl->testexpr, OpExpr))
+			continue;
+		op = (const OpExpr *) sl->testexpr;
+		if (!is_int_eq_op(op))
+			continue;
+		l = sift_agg_strip_relabel(linitial(op->args));
+		r = sift_agg_strip_relabel(lsecond(op->args));
+		if (r != NULL && IsA(r, Param) && ((const Param *) r)->paramkind == PARAM_SUBLINK)
+			v = resolve_join_var(d, l);
+		else if (l != NULL && IsA(l, Param) && ((const Param *) l)->paramkind == PARAM_SUBLINK)
+			v = resolve_join_var(d, r);
+		if (v == NULL || !route_var_in(eq, neq, v->varno, v->varattno))
+			continue;
+		sub = (const Query *) sl->subselect;
+		if (contain_vars_of_level((Node *) sub, 1) || sub->hasRowSecurity || agg_query_reads_rls(sub))
+			continue;
+		if (nlegs == 1 && route_query_key(sub, 1, legs, nlegs, depth + 1, keys_out))
+			return true;
+		if (nlegs == 2)
+		{
+			const char *why = NULL;
+			Query	   *matched = sift_agg_scope_match_two_paths(sub, legs, true, &why);
+
+			if (matched != NULL && route_query_key(matched, 1, &legs[0], 1, depth + 1, keys_out))
+				return true;
+		}
+	}
+	return false;
+}
+
+bool
+sift_agg_scope_route_match_query(ScopePlan *p, int ord, AttrNumber fact_att, AttrNumber pairs_att, Expr **keys_out)
+{
+	SiftScopeLeg legs[2];
+	Relation	owner = p->summary != NULL ? p->summary : p->irel;
+	const int	nlegs = sift_scope_legs(owner, ord, legs);
+	const RangeTblEntry *rte;
+	Oid			key_type;
+
+	if (!p->route || p->pairs == NULL || p->pairs_raw == NULL || nlegs <= 0)
+		return false;
+	rte = planner_rt_fetch(p->pairs->relid, p->root);
+	if (!((rte->rtekind == RTE_CTE && !rte->self_reference && rte->ctelevelsup == 0) ||
+		  rte->rtekind == RTE_SUBQUERY))
+		return false;
+	if (sift_scope_pairs_multiset(owner, sift_scope_specs(owner)->s[ord]) ||
+		!(p->summary != NULL ? p->scope->derived_layout(p->irel, p->summary, &p->layout) : p->scope->layout(p->irel, ord, &p->layout)))
+		return false;
+	if (sift_agg_scope_fact_attno(p, p->layout.member_col) != fact_att)
+		return false;
+	key_type = get_atttype(legs[0].rel, legs[0].key);
+	if (!is_int_type(key_type) || !p->scope->key_codes(key_type, key_type))
+		return false;
+	return route_query_key(p->pairs_raw, pairs_att, legs, nlegs, 0, keys_out);
+}
+
+static bool
+dim_has_rel(PlannerInfo *root, const RelOptInfo *dim, Oid relid)
+{
+	int			r = -1;
+
+	if (dim == NULL || !OidIsValid(relid))
+		return false;
+	while ((r = bms_next_member(dim->relids, r)) >= 0)
+	{
+		const RangeTblEntry *rte = planner_rt_fetch(r, root);
+
+		if (rte->rtekind == RTE_RELATION && rte->relid == relid)
+			return true;
+	}
+	return false;
+}
+
+static bool
+route_member_matches(ScopePlan *p, const RelOptInfo *dim, AttrNumber fact_att, int *ord)
+{
+	bool		ok = false;
+
+	sift_agg_scope_open(p);
+	for (int o = 0; o < sift_agg_scope_count(p) && !ok; o++)
+	{
+		Relation	owner = p->summary != NULL ? p->summary : p->irel;
+		SiftScopeLeg legs[2];
+		int			nlegs;
+
+		if (sift_scope_pairs_multiset(owner, sift_scope_specs(owner)->s[o]))
+			continue;
+		nlegs = sift_scope_legs(owner, o, legs);
+		if (nlegs > 0 && dim_has_rel(p->root, dim, legs[0].rel))
+			continue;
+		if (!(p->summary != NULL ? p->scope->derived_layout(p->irel, p->summary, &p->layout) : p->scope->layout(p->irel, o, &p->layout)))
+			continue;
+		if (sift_agg_scope_fact_attno(p, p->layout.member_col) == fact_att)
+		{
+			*ord = o;
+			ok = true;
+		}
+	}
+	sift_agg_scope_close(p);
+	return ok;
+}
+
+bool
+sift_agg_scope_route_member(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *fact, RelOptInfo *dim, IndexOptInfo *ix, AttrNumber fact_att, int *ord, Oid *summary)
+{
+	ScopePlan	p = {.scope = scope,.root = root,.fact = fact,.index = ix,.route = true};
+
+	if (!sift_agg_scope || fact->reloptkind != RELOPT_BASEREL || !sift_agg_plain_table(planner_rt_fetch(fact->relid, root)))
+		return false;
+	if (sift_agg_scope_index_usable(&p, ix) && route_member_matches(&p, dim, fact_att, ord))
+	{
+		if (summary != NULL)
+			*summary = InvalidOid;
+		return true;
+	}
+	if (summary != NULL)
+		foreach_node(IndexOptInfo, candidate, fact->indexlist)
+			if (candidate->relam == sift_catalog()->scope_am && sift_agg_scope_candidate(&p, fact, candidate) &&
+				p.index == ix && route_member_matches(&p, dim, fact_att, ord))
+			{
+				*summary = candidate->indexoid;
+				return true;
+			}
+	return false;
+}

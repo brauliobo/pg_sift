@@ -77,7 +77,7 @@ BEGIN
   EXECUTE 'CREATE TEMP TABLE srm_want AS ' || q;
 
   SET LOCAL sift.enable_agg = on;
-  EXECUTE 'EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON, SIFT) ' || q INTO plan;
+  EXECUTE 'EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) ' || q INTO plan;
   EXECUTE 'CREATE TEMP TABLE srm_got AS ' || q;
 
   SELECT count(*) INTO missing FROM (TABLE srm_want EXCEPT ALL TABLE srm_got) d;

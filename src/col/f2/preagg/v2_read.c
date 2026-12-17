@@ -255,8 +255,8 @@ unpack_cells_into(const SiftPreaggPart *pp, const SiftPreaggCubeDesc *cd, SiftPr
 	return true;
 }
 
-static void
-ensure_granule_dir(Relation rel, const SiftPreaggPart *pp, const SiftPreaggCubeDesc *cd, SiftPreaggRead *r)
+void
+sift_preagg_ensure_granule_dir(Relation rel, const SiftPreaggPart *pp, const SiftPreaggCubeDesc *cd, SiftPreaggRead *r)
 {
 	if (r->dir != NULL)
 		return;
@@ -283,7 +283,7 @@ preagg_gran_read_impl(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g
 	if (g >= pp->hdr.ngranules)
 		CORRUPT(rel, pp->part, "a granule number");
 	*out = (SiftPreaggGran) {.granule = g,.rel = rel,.pp = pp,.cx = CurrentMemoryContext};
-	ensure_granule_dir(rel, pp, cd, r);
+	sift_preagg_ensure_granule_dir(rel, pp, cd, r);
 	sift_pag_layout_gran_wire_range(cd, layout, r->dir, g, &from, &to);
 	wlen = to - from;
 	out->ncells = !byte_dir ? r->dir[g + 1] - r->dir[g] : 0;
@@ -350,7 +350,7 @@ sift_preagg_gran_wire_len(Relation rel, const SiftPreaggPart *pp, int cube, uint
 {
 	const SiftPreaggCubeDesc *cd = &pp->cube[cube]; SiftPreaggRead *r = &pp->read[cube]; uint64 from, to;
 	if (g >= pp->hdr.ngranules) return 0;
-	ensure_granule_dir(rel, pp, cd, r);
+	sift_preagg_ensure_granule_dir(rel, pp, cd, r);
 	sift_pag_layout_gran_wire_range(cd, pp->wire_layout, r->dir, g, &from, &to);
 	return to - from;
 }
@@ -359,7 +359,7 @@ uint32
 sift_preagg_cube_skipped_grans(Relation rel, const SiftPreaggPart *pp, int cube)
 {
 	const SiftPreaggCubeDesc *cd = &pp->cube[cube]; SiftPreaggRead *r = &pp->read[cube]; uint32 skipped = 0;
-	ensure_granule_dir(rel, pp, cd, r);
+	sift_preagg_ensure_granule_dir(rel, pp, cd, r);
 	for (uint32 g = 0; g < pp->hdr.ngranules; g++) if (r->dir[g + 1] == r->dir[g]) skipped++;
 	return skipped;
 }
@@ -367,72 +367,6 @@ sift_preagg_cube_skipped_grans(Relation rel, const SiftPreaggPart *pp, int cube)
 void sift_preagg_gran_read(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, SiftPreaggGran *out) { preagg_gran_read_impl(rel, pp, cube, g, false, NULL, out); }
 void sift_preagg_gran_read_view(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, SiftPreaggGran *out) { preagg_gran_read_impl(rel, pp, cube, g, true, NULL, out); }
 void sift_preagg_gran_read_projected(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, const SiftPreaggReadSpec *spec, SiftPreaggGran *out) { preagg_gran_read_impl(rel, pp, cube, g, true, spec, out); }
-
-bool
-sift_preagg_gran_exceeds_budget(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g,
-								const SiftPreaggReadSpec *spec)
-{
-	const SiftPreaggCubeDesc *cd;
-	SiftPreaggRead *r;
-	const SiftPreaggWireLayout layout = pp->wire_layout;
-	const bool	byte_dir = sift_pag_layout_is_byte_dir(layout);
-	uint64		from, to, wlen;
-
-	SIFT_INVARIANT(cube >= 0 && cube < pp->hdr.ncubes, "preagg cube %d of %d", cube, pp->hdr.ncubes);
-	if (spec == NULL || spec->max_stored_work <= 0.0)
-		return false;
-	cd = &pp->cube[cube];
-	r = &pp->read[cube];
-	if (g >= pp->hdr.ngranules)
-		CORRUPT(rel, pp->part, "a granule number");
-	ensure_granule_dir(rel, pp, cd, r);
-	sift_pag_layout_gran_wire_range(cd, layout, r->dir, g, &from, &to);
-	wlen = to - from;
-	if (wlen == 0)
-		return false;
-	if (spec->slice_wlen != NULL)
-		*spec->slice_wlen = wlen;
-	if (!byte_dir)
-	{
-		const uint32 ncells = r->dir[g + 1] - r->dir[g];
-		const double work = (double) ncells * spec->cell_work;
-
-		if (ncells >= 64 && work >= spec->max_stored_work)
-		{
-			if (spec->budget_work != NULL)
-				*spec->budget_work = work;
-			if (spec->budget_all_blocks != NULL)
-				*spec->budget_all_blocks = true;
-			return true;
-		}
-		return false;
-	}
-	if (layout == SIFT_PAG_WIRE_SOA)
-	{
-		uint8		peek[256];
-		uint32		need = 0;
-		bool		pruned = false,
-					exceeded = false;
-		const uint8 *hdr = peek;
-		size_t		hdr_len;
-
-		SIFT_INVARIANT(spec->bound_mask == 0, "budget check expects unpruned full-granule spec");
-		if (r->span != NULL && from >= r->from && to <= r->to)
-		{
-			hdr = (const uint8 *) (r->span->data + (from - r->from));
-			hdr_len = (size_t) wlen;
-		}
-		else
-		{
-			hdr_len = (size_t) Min(wlen, sizeof(peek));
-			preagg_read(rel, pp, from, hdr_len, peek);
-		}
-		if (!sift_preagg_soa_try_skip(cd, hdr, hdr_len, wlen, spec, &need, &pruned, &exceeded))
-			CORRUPT(rel, pp->part, "the cells of a granule");
-		return exceeded;
-	}
-	return false;
-}
 
 uint8 *
 sift_preagg_dist_span_read(Relation rel, const SiftPreaggPart *pp, uint64 off, uint64 len)

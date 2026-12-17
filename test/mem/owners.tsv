@@ -1014,8 +1014,11 @@ agg/scope/rewrite.c	allocate	sift_agg_scope_rewrite
 agg/scope/rewrite.c	loop	key_column
 agg/scope/rewrite.c	loop*2	add_scopes
 agg/scope/route.c	allocate loop	sift_agg_route_keys
+agg/scope/route.c	loop	sift_agg_scope_route_clear_star
+agg/scope/route_match.c	loop	dim_has_rel resolve_join_var route_member_matches route_var_in
+agg/scope/route_match.c	loop*2	route_query_key
 agg/scope/route_plan.c	allocate	sift_agg_scope_route_unpack
-agg/scope/route_plan.c	allocate loop*2	sift_agg_scope_route_attach
+agg/scope/route_plan.c	allocate*2 loop*3	sift_agg_scope_route_attach
 agg/scope/route_plan.c	loop	const_int_keys route_by
 agg/scope/scan.c	allocate callback	scan_begin
 agg/scope/scan.c	allocate loop*2	run_keys
@@ -1220,9 +1223,8 @@ agg/two/exec.c	loop	arm_star_open preagg_arm_plan run_preagg_arm two_next two_re
 agg/two/exec.c	loop*2	drain_inner_group
 agg/two/exec_join.c	allocate loop*3	sift_two_partition_cohorts
 agg/two/exec_join.c	allocate loop*4	sift_two_fold_arms
-agg/two/exec_join.c	loop	fold_dim_arms probe_dims scan_keys_equal sift_two_fold_unmatched store_dim
-agg/two/exec_join.c	loop*2	sift_two_explain_arms
-agg/two/exec_join.c	loop*3	sift_two_fold_hashed
+agg/two/exec_join.c	loop	fold_dim_arms probe_dims scan_keys_equal sift_two_explain_arms sift_two_fold_unmatched store_dim two_arm_agg_state
+agg/two/exec_join.c	loop*3	sift_two_explain_routes sift_two_fold_hashed
 agg/two/fold.c	allocate	input_init sift_two_fold_direct_inputs
 agg/two/fold.c	allocate*2 loop	sift_two_fold_outer_spec
 agg/two/fold.c	allocate*6 loop*2	sift_two_fold_new
@@ -3449,6 +3451,9 @@ col/f2/agg/two_preagg_derived.c	loop	append_pair_matches bind_aggs bind_payload_
 col/f2/agg/two_preagg_derived.c	loop*2	bind_dims bind_payload const_entity_matches outputs_match
 col/f2/agg/two_preagg_int.h	loop	two_bin_count_sum
 col/f2/agg/two_preagg_int.h	loop*3	two_preagg_sort_stored
+col/f2/agg/two_preagg_l0.c	allocate*6 loop*4	two_preagg_prepare_slab_fanout
+col/f2/agg/two_preagg_l0.c	loop	slab_add_col slab_add_mask
+col/f2/agg/two_preagg_l0.c	loop*3	two_preagg_fanout_slab_batch
 col/f2/agg/two_preagg_par.c	allocate loop*4	two_preagg_batch_init
 col/f2/agg/two_preagg_par.c	allocate*17 loop*3	two_preagg_batch_add
 col/f2/agg/two_preagg_par.c	allocate*2	two_preagg_batch_sel_scratch
@@ -3458,9 +3463,6 @@ col/f2/agg/two_preagg_par.c	loop	batch_worker native_keys project_native reduce_
 col/f2/agg/two_preagg_par.c	loop*2	can_worker_reduce prep_gran release_gran
 col/f2/agg/two_preagg_par.c	loop*4	worker_reduce_gran
 col/f2/agg/two_preagg_par.c	loop*5	run_batch
-col/f2/agg/two_preagg_l0.c	allocate*6 loop*4	two_preagg_prepare_slab_fanout
-col/f2/agg/two_preagg_l0.c	loop	slab_add_col slab_add_mask
-col/f2/agg/two_preagg_l0.c	loop*3	two_preagg_fanout_slab_batch
 col/f2/agg/two_preagg_shared.c	allocate loop	two_preagg_shared_comp_get two_preagg_shared_read_gran
 col/f2/agg/two_preagg_shared.c	allocate*12 callback loop*8	sift_agg_unnest_two_level_multi
 col/f2/agg/two_preagg_shared.c	allocate*3 loop*2	two_preagg_shared_dim_get two_preagg_shared_sel_get
@@ -3483,6 +3485,7 @@ col/f2/agg/two_scope/collect.c	loop*3	dim_filters_match hash_out_dim_keys
 col/f2/agg/two_scope/collect.c	loop*5	select_dim_level
 col/f2/agg/two_scope/emit.c	loop	build_probe_slot
 col/f2/agg/two_scope/emit.c	loop*2	build_group_acc replicate_key_row0
+col/f2/agg/two_scope/plan.c	callback	sift_agg_two_scope_eligible
 col/f2/agg/two_scope/plan.c	loop	bind_aggs_plan check_inner_joins check_key_plan eval_route_keys find_list_enum find_list_measure find_scope_dim_for_leaf list_fact_quals parse_time_pred two_scope_merge_day_spans
 col/f2/agg/two_scope/plan.c	loop*2	bind_quals_and_dims two_scope_intersect_day_spans
 col/f2/agg/two_scope/plan.c	loop*4	rdim_rows_distinct_ok scope_members_match
@@ -4828,7 +4831,7 @@ col/f2/preagg/v2_compact.h	loop*2	sift_pag_fact_flags sift_pag_pack_bins sift_pa
 col/f2/preagg/v2_compact.h	loop*4	sift_preagg_cell_unpack_compact
 col/f2/preagg/v2_compact.h	loop*7	sift_preagg_cell_pack
 col/f2/preagg/v2_compat.h	loop	sift_preagg_layout_cells_unpack sift_preagg_wire_layout_buf
-col/f2/preagg/v2_read.c	allocate	borrow_cell_span ensure_granule_dir sift_preagg_dist_span_read unpack_byte_gran unpack_cells_into
+col/f2/preagg/v2_read.c	allocate	borrow_cell_span sift_preagg_dist_span_read sift_preagg_ensure_granule_dir unpack_byte_gran unpack_cells_into
 col/f2/preagg/v2_read.c	allocate loop*9	sift_preagg_v2_join
 col/f2/preagg/v2_read.c	allocate*2 loop*3	sift_preagg_part_open_embedded
 col/f2/preagg/v2_read.c	allocate*4 loop	preagg_gran_read_impl
@@ -4895,7 +4898,7 @@ col/f2/prune.c	loop	first_true key_bound_image lead_in_pred lead_narrow sift_f2_
 col/f2/prune.c	loop*2	lead_in_values
 col/f2/pull_prune.c	allocate	read_zones
 col/f2/pull_prune.c	allocate loop	add_patch_exceptions elem_dicts sift_f2_pull_elem_runs
-col/f2/pull_prune.c	allocate loop*2	sift_f2_pull_prune_open
+col/f2/pull_prune.c	allocate loop*3	sift_f2_pull_prune_open
 col/f2/pull_prune.c	allocate*2 loop	sift_f2_pull_prune_begin
 col/f2/pull_prune.c	loop	names sift_f2_pull_prune_all sift_f2_pull_prune_elems sift_f2_pull_prune_next zones_rule_out
 col/f2/pull_prune.c	loop*3	prune_rows_zone sift_f2_pull_prune_rows
@@ -5314,10 +5317,12 @@ col/f2/scope/route.c	allocate	build_router route_open_chunked
 col/f2/scope/route.c	allocate loop	member_list_router
 col/f2/scope/route.c	allocate*2 loop	route_chunk_get
 col/f2/scope/route.c	allocate*2 loop*3	router_of
-col/f2/scope/route.c	allocate*3 loop*5	members_keys
 col/f2/scope/route.c	callback loop	route_scope_read
-col/f2/scope/route.c	loop	route_chunk_index route_meta_acquire route_part sift_scope_router_filter_spans sift_scope_router_sparse
+col/f2/scope/route.c	loop	route_chunk_index route_meta_acquire route_part sift_scope_router_equal sift_scope_router_filter_spans sift_scope_router_sparse
 col/f2/scope/route.c	loop*2	route_time_safe sift_f2_scope_member_router sift_scope_router_part_granules
+col/f2/scope/route.c	loop*6	member_mask
+col/f2/scope/route_members.c	allocate*11 loop*5	sift_scope_route_members_keys
+col/f2/scope/route_members.c	loop	sift_scope_i64_contains
 col/f2/scope/scope.c	allocate loop*4	sift_f2s_named_parts
 col/f2/scope/scope.c	allocate*2 loop*8	scope_open
 col/f2/scope/scope.c	callback	sift_f2_nscopes sift_f2_scope_excl_ok sift_f2_scope_ring_eligible
@@ -5426,7 +5431,7 @@ col/f2/store/ops_ext.c	loop*4	cube_matches_unnest
 col/f2/store/ops_hybrid.c	allocate loop	folded_leaves hybrid_sink
 col/f2/store/ops_hybrid.c	callback	hybrid_scan hybrid_survey hybrid_table_has_preds vm_trusted
 col/f2/store/ops_scope.c	allocate loop	key_codes_of
-col/f2/store/ops_scope.c	callback	derived_layout scope_build_router scope_key_codes scope_key_rows scope_key_summary_state scope_layout scope_readable scope_route_key scope_topk_paths scope_topk_window_in_reach scope_upper_paths
+col/f2/store/ops_scope.c	callback	derived_layout scope_build_member_router scope_build_router scope_key_codes scope_key_rows scope_key_summary_state scope_layout scope_readable scope_route_key scope_route_member scope_router_counts scope_topk_paths scope_topk_window_in_reach scope_upper_paths
 col/f2/store/ops_scope.c	callback loop	scope_key_members
 col/f2/store/ops_scope.c	loop	scope_time_span visit_key_rows visit_key_state
 col/f2/store/ops_zone.c	allocate callback	zone_compile_quals

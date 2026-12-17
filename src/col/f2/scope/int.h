@@ -689,4 +689,19 @@ extern bool sift_f2s_checkpoint_diff_pairs(const SiftScopeStorage *storage, Rela
 										   const struct SiftScopeRefreshBudget *rb, SiftConnKeys *changed,
 										   SiftScopePairMap **pairs_out);
 
+typedef struct SiftScopeMultiKeyList
+{
+	int64	   *keys;
+	uint32	   *offs;
+	uint32	   *cnts;
+	uint32		nmulti;
+	uint32		nkeys;
+	uint32		cap_keys;
+} SiftScopeMultiKeyList;
+
+extern bool sift_scope_i64_contains(const int64 *v, uint32 n, int64 x);
+extern void sift_scope_route_members_keys(const SiftScopeMeta *m, const int64 *members, uint32 nmembers,
+										  int64 **keys, uint32 *nkeys, SiftScopeMultiKeyList *multi,
+										  int64 **keyless, uint32 *nkeyless);
+
 #endif							/* SIFT_F2_SCOPE_INT_H */

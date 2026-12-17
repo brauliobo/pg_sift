@@ -17,6 +17,7 @@
 #include "utils/syscache.h"
 
 #include "agg/cost/card.h"
+#include "core/compat_plan.h"
 #include "agg/cost/card_est.h"
 #include "agg/cost/model.h"
 #include "agg/engine.h"
@@ -558,4 +559,19 @@ sift_agg_plan_equiv_cost(const PlannedStmt *plain, const PlannedStmt *rewritten)
 	if (plain == NULL || plain->planTree == NULL)
 		return 0.0;
 	return plan_equiv_cost(plain, plain->planTree, fanout, &scale, &eff_rows);
+}
+
+bool
+sift_agg_plan_no_costlier_plain(const PlannedStmt *rewritten, const PlannedStmt *plain, double fuzz)
+{
+	double		ca,
+				cb;
+	const int	da = sift_plan_disabled(rewritten->planTree, &ca),
+				db = sift_plan_disabled(plain->planTree, &cb);
+
+	if (da != db)
+		return da < db;
+	if (db == 0)
+		cb = Min(cb, sift_agg_plan_equiv_cost(plain, rewritten));
+	return ca <= cb * fuzz;
 }
