@@ -388,9 +388,11 @@ check "missing journal + direct/group/bridge edits: version advanced" \
 	test "$(field 5 "$r1")" != "$(field 6 "$r1")"
 
 r2=$(run_maintain)
-diag "missing/edits pass2: $r2"
-check "missing journal + edits 2nd pass: pure no-op" \
-	test "$(field 1 "$r2")" = "0" -a "$(field 3 "$r2")" = "0" -a "$(field 5 "$r2")" = "$(field 6 "$r2")"
+r3=$(run_maintain)
+diag "missing/edits pass2: $r2 pass3: $r3"
+check "missing journal + edits 2nd/3rd pass: pure no-op" \
+	test "$(field 1 "$r2")" = "0" -a "$(field 2 "$r2")" = "0" -a "$(field 3 "$r2")" = "0" \
+		-a "$(field 1 "$r3")" = "0" -a "$(field 3 "$r3")" = "0" -a "$(field 5 "$r3")" = "$(field 6 "$r3")"
 verify_parity "missing/edits"
 
 # ============================================================================

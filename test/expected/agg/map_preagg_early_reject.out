@@ -248,3 +248,6 @@ ORDER BY CASE stage WHEN 'base' THEN 1 WHEN 'mixed' THEN 2 ELSE 3 END,
 
 DROP TABLE probe_res;
 DROP SCHEMA map_early_reject_reg CASCADE;
+\if :install_sift
+DROP EXTENSION pg_sift;
+\endif

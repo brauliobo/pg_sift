@@ -380,7 +380,7 @@ checkpoint_pairs_changed(Relation index, const SiftScopeMeta *old, Snapshot snap
 }
 
 static bool
-scope_refresh_needed(Relation index, const SiftDerivedLedger *previous)
+scope_pairs_refresh_needed(Relation index, const SiftDerivedLedger *previous)
 {
 	SiftScopeMeta meta;
 	SiftManifestScopeRef ref;
@@ -404,16 +404,22 @@ scope_refresh_needed(Relation index, const SiftDerivedLedger *previous)
 	}
 	sift_scope_meta_close(&meta);
 	UnregisterSnapshot(snap);
-	if (!changed && sift_scope_cow_needs_repack(index, &previous->records[0].part))
-		changed = true;
 	return changed;
+}
+
+static bool
+scope_refresh_needed(Relation index, const SiftDerivedLedger *previous)
+{
+	if (scope_pairs_refresh_needed(index, previous))
+		return true;
+	return previous->n > 0 && sift_scope_cow_needs_repack(index, &previous->records[0].part);
 }
 
 bool
 sift_scope_am_pairs_changed_nowait(Relation index, const SiftDerivedLedger *ledger)
 {
 	List *locks = NIL;
-	bool changed = sift_f2s_scope_tables_lock_nowait(index, 0, &locks) && scope_refresh_needed(index, ledger);
+	bool changed = sift_f2s_scope_tables_lock_nowait(index, 0, &locks) && scope_pairs_refresh_needed(index, ledger);
 
 	sift_f2s_scope_tables_unlock(locks);
 	return changed;

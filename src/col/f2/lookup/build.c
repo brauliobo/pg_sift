@@ -625,6 +625,7 @@ remap_note_ref_cb(void *arg, uint32 slot, int64 fk,
 				  const char *o0, uint32 olen0, const char *o1, uint32 olen1)
 {
 	RemapRefCtx *c = (RemapRefCtx *) arg;
+	MemoryContext old = MemoryContextSwitchTo(c->b->granule);
 	SiftDerivedLookupKey key = {.p = {p0, p1, p2}, .len = {len0, len1, len2}};
 	SiftDerivedLookupEntry ent = {0};
 	SiftDerivedStr *s0 = NULL, *s1 = NULL;
@@ -633,6 +634,7 @@ remap_note_ref_cb(void *arg, uint32 slot, int64 fk,
 	if (o1 != NULL) { s1 = palloc(sift_derived_str_size(olen1)); s1->len = olen1; memcpy(s1->data, o1, olen1); s1->data[olen1] = '\0'; ent.out[1] = s1; }
 	if (c->refs->complete)
 		remember_ref(c->b, slot, c->refs, fk, &key, (s0 != NULL || s1 != NULL) ? &ent : NULL);
+	MemoryContextSwitchTo(old);
 }
 
 bool

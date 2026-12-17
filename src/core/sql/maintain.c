@@ -118,10 +118,13 @@ sift_maintain_f2(Oid relid, const char *what, bool force, int32 *promoted, int32
 static bool
 maintain_fg_pace_enter(Oid relid)
 {
-	Relation	rel = try_relation_open(relid, AccessShareLock);
+	Relation	rel;
 	int			rel_rate = -1;
 	int			eff_rate;
 
+	if (!sift_may_inspect_rel(relid))
+		return false;
+	rel = try_relation_open(relid, AccessShareLock);
 	if (rel != NULL)
 	{
 		rel_rate = sift_maint_options(rel)->wal_rate;

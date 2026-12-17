@@ -784,10 +784,9 @@ sift_scope_preserve_stream(const SiftScopeSection *obj, const ScopeChunkReader *
 			const uint64 dst = ref->off + (src - from) - obj->off;
 			const uint64 packed = hot ? was->hot_off : was->cold_off;
 			const uint32 packed_len = hot ? was->hot_len : was->cold_len;
-			const bool	reusable = old->nextents > 0
-				? (packed & SIFT_SCOPE_EXTENT_BIT) != 0
-				: (old->cow != NULL && packed_len > 0 &&
-				   sift_scope_cow_has_range(old->cow, packed, packed_len, SEC_SCOPE_COW_CHUNK));
+			const bool	reusable = (packed & SIFT_SCOPE_EXTENT_BIT) != 0 ||
+				(old->cow != NULL && packed_len > 0 &&
+				 sift_scope_cow_has_range(old->cow, packed, packed_len, SEC_SCOPE_COW_CHUNK));
 
 			if (selected[k] || !reusable || dst < cursor ||
 				dst + len > segs[nsegs - 1].off + segs[nsegs - 1].len)

@@ -85,14 +85,21 @@ wait_for queue_empty 30 || bail "initial queue did not drain"
 
 # Phase 1: 2 workers, 1 delayed P0 (15s in future), 4 dirty derived parts.
 # Derived refresh must finish all 4 parts in 1 run with 0 cap_reached yields and 0 duplicates.
+# Pause background maintenance on facts_pa while dirtying/vacuuming so DELETE/VACUUM
+# auto-enqueues cannot race with the explicit enqueue below under heavy CI load.
+sql ddp <<'SQL' >/dev/null || bail "phase 1 dirtying failed"
+ALTER INDEX facts_pa SET (maintenance_enabled = off);
+DELETE FROM facts WHERE (id % 1000) IN (1, 65, 129, 193);
+VACUUM (FREEZE, ANALYZE) facts;
+SQL
+wait_for pa_idle 10 || bail "phase 1 paused queue did not drain"
+
 runs_before=$(sql ddp "SELECT (sift_internal.rel_observability('facts_pa')).runs")
 rebuilt_before=$(sql ddp "SELECT (sift_internal.rel_observability('facts_pa')).rebuilt_batches")
 
 sql ddp <<'SQL' >/dev/null || bail "phase 1 setup failed"
 SELECT public.ddp_enqueue_ex('urgent_col', 1, 0, 0, 15000, false);
-DELETE FROM facts WHERE (id % 1000) IN (1, 65, 129, 193);
-VACUUM (FREEZE, ANALYZE) facts;
-SELECT sift._test_maint_enqueue('facts_pa', 10);
+ALTER INDEX facts_pa SET (maintenance_enabled = on);
 SQL
 
 check "facts_pa finishes all 4 dirty parts while P0 is delayed" wait_for pa_idle 10
