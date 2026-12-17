@@ -70,7 +70,19 @@ split_slabs(Relation rel, BlockNumber from)
 			}
 			else
 			{
-				s.room += d.slab[k]->nblocks - sift_fsm_slab_used(d.slab[k]);
+				const SiftFsmSlab *sl = d.slab[k];
+				uint32		limit = sl->start + sl->nblocks <= from ? sl->nblocks : from - sl->start;
+
+				if (limit == sl->nblocks)
+					s.room += sl->nblocks - sift_fsm_slab_used(sl);
+				else
+					for (uint32 w = 0; w * 64 < limit; w++)
+					{
+						uint32		rem = limit - w * 64;
+						uint64		mask = rem >= 64 ? ~UINT64CONST(0) : (UINT64CONST(1) << rem) - 1;
+
+						s.room += pg_popcount64(sl->free[w] & mask);
+					}
 				s.below++;
 			}
 		}

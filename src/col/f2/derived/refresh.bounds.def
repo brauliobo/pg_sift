@@ -2,14 +2,14 @@
   "operation": "col.derived",
   "feature": "col derived refresh",
   "variant": "refresh",
-  "entry": "col/f2/derived/refresh.c@live_tail_part",
+  "entry": "col/f2/derived/idle_tail.c@live_tail_part",
   "budget": "MAINT",
   "source": "maintenance_work_mem",
   "lifecycle": "refresh",
   "phase": "refresh",
   "participants": "per backend",
   "owners": [
-    "col/f2/derived/refresh.c@move_idle_tail",
+    "col/f2/derived/idle_tail.c@sift_derived_move_idle_tail",
     "col/f2/derived/refresh.c@sift_derived_refresh"
   ],
   "windows": 1,
@@ -17,9 +17,9 @@
     "rows": "rows"
   },
   "measured": {},
-  "site": "col/f2/derived/refresh.c@live_tail_part",
+  "site": "col/f2/derived/idle_tail.c@live_tail_part",
   "sites": {
-    "move_idle_tail.visits": "col/f2/derived/refresh.c@move_idle_tail",
+    "move_idle_tail.visits": "col/f2/derived/idle_tail.c@sift_derived_move_idle_tail",
     "derived_refresh.visits": "col/f2/derived/refresh.c@sift_derived_refresh"
   },
   "resources": [

@@ -231,7 +231,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `e713a52b662722f7d6ea07a6bc48a0d0ba4858c67a1ef222b3d23c7ddf82ecfb`.
+Schema 1, `c424df4379734ea996f1fe7de0f044453a9273e1a0bce404113b963ec9215913`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -682,8 +682,8 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.derived.lineage` | `relink_granules.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/merge_index.c@relink_granules` | `col_derived/lineage` |
 | `col.derived.lineage` | `source_granules_match.visits` | `count` | `observed` | `—` | `report` | `col/granule/part/write.c@source_granules_match` | `col_derived/lineage` |
 | `col.derived.lineage` | `write_rows.visits` | `count` | `observed` | `—` | `report` | `col/granule/part/write.c@write_rows` | `col_derived/lineage` |
-| `col.derived.refresh` | `live_tail_part.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/refresh.c@live_tail_part` | `col_derived/refresh` |
-| `col.derived.refresh` | `move_idle_tail.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/refresh.c@move_idle_tail` | `col_derived/refresh` |
+| `col.derived.refresh` | `live_tail_part.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/idle_tail.c@live_tail_part` | `col_derived/refresh` |
+| `col.derived.refresh` | `move_idle_tail.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/idle_tail.c@sift_derived_move_idle_tail` | `col_derived/refresh` |
 | `col.derived.refresh` | `derived_refresh.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/refresh.c@sift_derived_refresh` | `col_derived/refresh` |
 | `col.derived.schedule` | `fill_node.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger_dir.c@fill_node` | `col_derived/schedule` |
 | `col.derived.schedule` | `derived_output_end.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger_dir.c@sift_derived_output_end` | `col_derived/schedule` |

@@ -2,6 +2,7 @@
 #include <float.h>
 #include "core/worker.h"
 #include "core/bounds.h"
+#include "core/u64set.h"
 
 #include "access/genam.h"
 #include "access/relation.h"
@@ -43,6 +44,7 @@
 #include "core/crash_point.h"
 #include "core/errctx.h"
 #include "core/compat.h"
+#include "core/f2/extent.h"
 #include "core/f2/inspect.h"
 #include "core/f2/progress.h"
 #include "core/horizon.h"
@@ -449,91 +451,6 @@ derived_reclaim_due(Relation index)
 		blocks * 100 >= (uint64) RelationGetNumberOfBlocks(index) * SIFT_TAIL_SHRINK_FREE_PCT;
 }
 
-static const SiftPart *
-live_tail_part(Relation index, const SiftDerivedLedger *previous, BlockNumber hw)
-{
-	sift_phase_visit(sift_resource_id(col_derived_refresh, live_tail_part_visits, count));
-	Buffer buf = sift_blk_read(index, hw - 1, BUFFER_LOCK_SHARE);
-	Page page = BufferGetPage(buf);
-	uint64 gen = sift_page_layout_ok(page) && SiftPageGetOpaque(page)->type == SIFT_PT_DATA ? SiftPageGetOpaque(page)->gen : 0;
-
-	UnlockReleaseBuffer(buf);
-	if (gen == 0)
-		return NULL;
-	SiftDerivedRecord item;
-
-	for (int i = 0; i < previous->n; i++)
-		if (sift_derived_get(previous, i, &item)->link.derived_gen == gen)
-		{
-			const SiftPart *part = sift_part_open_desc(index, &item.part, sift_derived_part_id(index));
-			SiftTailPart tail = {.stream = part->extents,.nstream = part->hdr.total_extents};
-
-			return !part->is_packed && !part->remote && sift_tail_stream_hi(&tail) == hw ? part : NULL;
-		}
-	return NULL;
-}
-
-static bool
-move_idle_tail(Relation index, const SiftDerivedLedger *previous, SiftUncommittedGuard *guard)
-{
-	sift_phase_visit(sift_resource_id(col_derived_refresh, move_idle_tail_visits, count));
-	const SiftF2Free space = sift_f2_inspect_free(index);
-	const uint64 available = space.reusable_blocks + space.quarantine_blocks;
-	uint64 reusable = space.reusable_blocks;
-	const BlockNumber hw = sift_col_meta_read(index).high_water;
-	BlockNumber cut;
-	SiftDerivedLedger next = *previous;
-	const SiftPart *part;
-	SiftPartMove move;
-	SiftExtent *to;
-	uint64 want;
-	int nto;
-
-	if (previous->nblocks > SIFT_TAIL_LIST_PAGES || available < SIFT_TAIL_SHRINK_MIN_BLOCKS ||
-		available * 100 < (uint64) hw * SIFT_TAIL_PIECES_PCT || hw > RelationGetNumberOfBlocks(index) ||
-		sift_maint_standby_blocks_tail() || sift_xid_unassignable())
-		return false;
-	part = live_tail_part(index, previous, hw);
-	if (!part)
-		return false;
-	if (space.quarantine_blocks)
-	{
-		if (!sift_maint_standby_streams() && !sift_fsm_scanned_here(index) &&
-			ConditionalLockRelation(index, AccessExclusiveLock))
-		{
-			if (!sift_horizon_vacuum_reading(index) && !sift_maint_standby_streams())
-				(void) sift_fsm_reclaim_exclusive(index, true);
-			UnlockRelation(index, AccessExclusiveLock);
-		}
-		else
-			sift_fsm_reclaim_maintenance(index);
-		reusable = sift_fsm_reusable_blocks(index);
-	}
-	if (reusable < SIFT_TAIL_SHRINK_MIN_BLOCKS || reusable * 100 < (uint64) hw * SIFT_TAIL_PIECES_PCT)
-		return false;
-	cut = hw - Min(reusable, SIFT_TAIL_MOVE_BLOCKS);
-	want = sift_tail_blocks_from(part->extents, part->hdr.total_extents, cut);
-	if (!sift_maint_step_can_write_est(sift_f2_step_budget(),
-				sift_maint_page_write_cost(index, want + 5 + 6 * previous->nblocks), false))
-		return false;
-	const int max = Min(want, SIFT_TAIL_MAX_PIECES);
-
-	to = palloc_array(SiftExtent, max);
-	nto = sift_fsm_alloc_below(index, want, cut, false, to, max);
-	if (!nto)
-		return false;
-	sift_uncommitted_guard_track_extents(guard, to, nto);
-	move = sift_part_move_tail_guarded(index, part, cut, to, nto, guard);
-	next.records = palloc_array(SiftDerivedRecord, previous->n);
-	next.input = NULL;
-	for (int i = 0; i < next.n; i++)
-		if (sift_derived_get(previous, i, &next.records[i])->link.derived_gen == part->hdr.part_gen)
-			next.records[i].part.header_blk = move.header_blk;
-	sift_derived_ledger_write(index, &next, previous, guard);
-	sift_fsm_release(index, move.freed, move.nfreed, ReadNextFullTransactionId());
-	return true;
-}
-
 bool
 sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base, bool populate, const IndexInfo *info, SiftMaintStep *step)
 {
@@ -761,8 +678,16 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 				!shrink.lock_skipped && !shrink.standby_skipped && !sift_maint_step_spent(sift_f2_step_budget()))
 			{
 				sift_uncommitted_guard_init(&build->guard, index);
-				if (move_idle_tail(index, &previous, &build->guard)) (void) sift_fsm_tail_shrink(index, true);
-				else sift_uncommitted_guard_disarm(&build->guard);
+				if (sift_derived_move_idle_tail(index, &previous, &build->guard))
+				{
+					SiftTailShrinkResult after = sift_fsm_tail_shrink(index, true);
+
+					if (after.blocks_truncated > 0 && sift_maint_step_active() &&
+						!sift_maint_step_spent(sift_f2_step_budget()) && derived_reclaim_due(index))
+						*step = SIFT_MSTEP_MORE;
+				}
+				else
+					sift_uncommitted_guard_disarm(&build->guard);
 			}
 		}
 	}

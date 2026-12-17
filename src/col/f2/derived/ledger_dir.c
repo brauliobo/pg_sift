@@ -128,7 +128,7 @@ fill_epoch(char *image, int p, const BlockNumber *blocks, int nblocks, void *arg
 
 static BlockNumber
 write_epochs(Relation index, const SiftDerivedLedger *ledger, const SiftDerivedLedger *old,
-			 uint64 gen, SiftUncommittedGuard *guard, BlockNumber *pages)
+			 uint64 gen, SiftUncommittedGuard *guard, BlockNumber *pages, BlockNumber below)
 {
 	sift_phase_visit(sift_resource_id(col_derived_stream, write_epochs_visits, count));
 	const int count = epoch_pages(ledger->validated.count);
@@ -140,11 +140,14 @@ write_epochs(Relation index, const SiftDerivedLedger *ledger, const SiftDerivedL
 		{
 			const int start = (rewrite - 1) * EPOCH_CAP;
 			const int n = Min(EPOCH_CAP, ledger->validated.count - start);
+			const int blk_idx = old->nblocks - count + rewrite - 1;
+			const BlockNumber blk = old->blocks[blk_idx];
 
-			if (memcmp(ledger->epochs + start, old->epochs + start, n * sizeof(SiftDerivedEpoch)))
+			if ((below != InvalidBlockNumber && blk >= below) ||
+				memcmp(ledger->epochs + start, old->epochs + start, n * sizeof(SiftDerivedEpoch)))
 				break;
 			rewrite--;
-			pages[rewrite] = old->blocks[old->nblocks - count + rewrite];
+			pages[rewrite] = blk;
 		}
 	}
 	if (rewrite > 0)
@@ -772,7 +775,7 @@ layout(const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous, const
 
 BlockNumber
 sift_derived_dir_write(Relation index, const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous, uint64 gen,
-					   SiftUncommittedGuard *guard, BlockNumber **blocks, int *nblocks)
+					   SiftUncommittedGuard *guard, BlockNumber **blocks, int *nblocks, BlockNumber below)
 {
 	sift_phase_visit(sift_resource_id(col_derived_stream, derived_dir_write_visits, count));
 #ifdef SIFT_TESTING
@@ -782,7 +785,7 @@ sift_derived_dir_write(Relation index, const SiftDerivedLedger *ledger, const Si
 #endif
 	const DirShape old = previous != NULL && previous->keyed ?
 		shape_of(previous->n, previous->nleaves, previous->leaf_end, true, previous->lookup_certified, previous->v3) : (DirShape) {0};
-	const bool validate = old.levels && old.v3 == v3 && ledger->input && ledger->input == previous->input &&
+	const bool validate = below == InvalidBlockNumber && old.levels && old.v3 == v3 && ledger->input && ledger->input == previous->input &&
 		(v3 || ((ledger->lookup_certified == previous->lookup_certified || previous->nleaves <= (int) CERT_BRANCH_CAP) &&
 		 !(ledger->lookup_certified && old.levels == 1 && ledger->n > (int) CERT_ROOT_LEAF_CAP)));
 	const DirShape shape = validate ? old : layout(ledger, previous, &old, v3);
@@ -805,7 +808,7 @@ sift_derived_dir_write(Relation index, const SiftDerivedLedger *ledger, const Si
 
 	w.validated.head = InvalidBlockNumber;
 	if (w.validated.count > 0 && (top > 0 || root_bytes + inline_epochs(&w.validated) > SIFT_PAGE_PAYLOAD))
-		w.validated.head = write_epochs(index, ledger, previous, gen, guard, pages + shape.npages);
+		w.validated.head = write_epochs(index, ledger, previous, gen, guard, pages + shape.npages, below);
 	if (leaf != NULL && ledger->output->records != NULL)
 		sift_spool_rewind(ledger->output->records);
 	if (validate)
@@ -869,7 +872,8 @@ sift_derived_dir_write(Relation index, const SiftDerivedLedger *ledger, const Si
 					}
 					else
 						prior = node_items(previous, &old, previous->blocks, 0, was);
-					if (memcmp(items, prior, bytes) == 0)
+					if (memcmp(items, prior, bytes) == 0 &&
+						(below == InvalidBlockNumber || previous->blocks[old.offset[0] + was] < below))
 					{
 						slice.block = previous->blocks[old.offset[0] + was];
 						slice.reused = true;
@@ -895,7 +899,8 @@ sift_derived_dir_write(Relation index, const SiftDerivedLedger *ledger, const Si
 			}
 			else if (shape.v3)
 			{
-				if (sift_derived_v3_branch_reusable(&shape, &old, pages, previous->blocks, level, at, n))
+				if (sift_derived_v3_branch_reusable(&shape, &old, pages, previous->blocks, level, at, n) &&
+					(below == InvalidBlockNumber || previous->blocks[old.offset[level] + at] < below))
 				{
 #ifdef SIFT_TESTING
 					sift_link_reused++;
@@ -912,7 +917,8 @@ sift_derived_dir_write(Relation index, const SiftDerivedLedger *ledger, const Si
 				const void *items = node_items(ledger, &shape, pages, level, at);
 				const void *prior = node_items(previous, &old, previous->blocks, level, was);
 
-				if (memcmp(items, prior, bytes) == 0)
+				if (memcmp(items, prior, bytes) == 0 &&
+					(below == InvalidBlockNumber || previous->blocks[old.offset[level] + was] < below))
 				{
 #ifdef SIFT_TESTING
 					sift_link_reused++;

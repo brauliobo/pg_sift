@@ -56,7 +56,6 @@ static const SiftDerivedLinkPage *
 check_header(Relation rel, Page page, BlockNumber blk)
 {
 	const SiftDerivedLinkPage *p = (const SiftDerivedLinkPage *) SiftPageGetData(page);
-
 	if (SiftPageGetUsed(page) < LINK_HEADER_SIZE || p->n > LINK_CAP ||
 		SiftPageGetUsed(page) != LINK_HEADER_SIZE + p->n * LEGACY_RECORD_BYTES ||
 		p->header.derived_state < SIFT_DERIVED_BUILDING || p->header.derived_state > SIFT_DERIVED_STALE ||
@@ -80,14 +79,12 @@ sift_derived_ledger_first(Relation index, const SiftColMetaPageData *meta, SiftD
 	Page        page;
 	const SiftDerivedLinkPage *p;
 	bool        found;
-
 	*header = (SiftDerivedLinkHeader) {0};
 	if (blk == InvalidBlockNumber)
 		return false;
 	if (sift_derived_meta_has_dir(meta))
 	{
 		SiftDerivedLedger ledger = {0};
-
 		sift_derived_dir_read(index, meta, &ledger, true, first);
 		*header = ledger.header;
 		return meta->nderived_links > 0;
@@ -123,7 +120,6 @@ read_page(Relation index, BlockNumber blk, Page page, void *arg)
 	LedgerRead *r = arg;
 	SiftDerivedLedger *l = r->ledger;
 	const SiftDerivedLinkPage *p = check_header(index, page, blk);
-
 	if (l->nblocks == 0)
 		l->header = p->header;
 	if (l->nblocks >= Max(1, (r->count + LINK_CAP - 1) / LINK_CAP) || l->n + p->n > r->count ||
@@ -134,7 +130,6 @@ read_page(Relation index, BlockNumber blk, Page page, void *arg)
 		const SiftDerivedRecord *prev = l->n > 0 ? &r->last : NULL;
 		SiftDerivedRecord item;
 		SiftDerivedRecord *d = &item;
-
 		decode_link_record(p, i, d);
 		if (d->link.src_gen == 0 || d->link.derived_gen != d->part.part_gen ||
 			(prev != NULL && (sift_derived_record_cmp(l, prev, d) >= 0 ||
@@ -171,7 +166,6 @@ read_ledger(Relation index, const SiftColMetaPageData *meta, SiftDerivedLedger *
 	BlockNumber blk = meta->derived_link_blk;
 	uint64      gen = meta->derived_link_gen;
 	LedgerRead  read = {.ledger = ledger,.count = n};
-
 	*ledger = (SiftDerivedLedger) {0};
 	if (blk == InvalidBlockNumber)
 		return;
@@ -216,7 +210,6 @@ SiftDerivedRecord *
 sift_derived_get(const SiftDerivedLedger *ledger, int i, SiftDerivedRecord *r)
 {
 	SiftSpool *sp = ledger->output != NULL ? ledger->output->records : ledger->input;
-
 	Assert(i >= 0 && i < ledger->n);
 	if (sp == NULL)
 		*r = ledger->records[i];
@@ -235,7 +228,6 @@ sift_derived_lower(const SiftDerivedLedger *ledger, uint64 gen)
 	int lo = 0;
 	int hi = ledger->n;
 	SiftDerivedRecord item;
-
 	while (lo < hi)
 	{
 		int mid = lo + (hi - lo) / 2;
@@ -494,7 +486,7 @@ sift_derived_cert_changed(const SiftDerivedLedger *next, const SiftDerivedLedger
 }
 
 void
-sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous, SiftUncommittedGuard *parts)
+sift_derived_ledger_write_below(Relation index, const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous, SiftUncommittedGuard *parts, BlockNumber below)
 {
 	SiftUncommittedGuard *guard = palloc(sizeof(*guard));
 	LedgerWrite w = {ledger, 0, guard};
@@ -525,7 +517,7 @@ sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const
 
 		diff = retirement_diff(ledger, previous);
 		BlockNumber blk = directory ?
-			sift_derived_dir_write(index, ledger, previous, w.gen, guard, &blocks, &nblocks) :
+			sift_derived_dir_write(index, ledger, previous, w.gen, guard, &blocks, &nblocks, below) :
 			sift_f2_chain_write(index, &(SiftChainSpec) {Max(ledger->n, 1), LINK_CAP, alloc_page, &w, fill_page, &w});
 		SiftPreaggCostSynopsis synopsis;
 		const bool has_synopsis = sift_preagg_cost_synopsis_build(index, ledger, blk, w.gen,
@@ -606,6 +598,12 @@ sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const
 	PG_END_TRY();
 	(void) sift_f2_track_metadata(old_track);
 	pfree(guard);
+}
+
+void
+sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous, SiftUncommittedGuard *parts)
+{
+	sift_derived_ledger_write_below(index, ledger, previous, parts, InvalidBlockNumber);
 }
 
 static inline uint64
