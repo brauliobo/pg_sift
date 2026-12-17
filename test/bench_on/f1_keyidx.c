@@ -1,5 +1,5 @@
 /*
- * bench_on_f1_a4.c - KeyIdx (table/f1/keyidx.h), the index of the segment lists of a sift_table, against the scan it replaces: the same positions, and the cost of S lookups in S entries
+ * bench_on/f1_keyidx.c - KeyIdx (table/f1/keyidx.h), the index of the segment lists of a sift_table, against the scan it replaces: the same positions, and the cost of S lookups in S entries
  * grows with S. Standalone: test/bench_on/run.sh builds it with the calls of the server in test/bench_on/host.c, with ASan and UBSan.
  */
 #include "postgres.h"

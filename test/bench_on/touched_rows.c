@@ -1,5 +1,5 @@
 /*
- * bench_on_tbl_a3.c - the touched rows of a transaction (table/f2/lock/touched.c) against a model: random adds, removals by position (as release_tier1 walks them) and forgets keep the
+ * bench_on/touched_rows.c - the touched rows of a transaction (table/f2/lock/touched.c) against a model: random adds, removals by position (as release_tier1 walks them) and forgets keep the
  * list of the subtransaction, the dense array and the hash of it in step, and the cost per operation does not grow with the rows held. Standalone: the file is included, with the transaction
  * calls of the server it makes provided here and the rest in test/bench_on/host.c; test/bench_on/run.sh builds it with ASan and UBSan.
  */

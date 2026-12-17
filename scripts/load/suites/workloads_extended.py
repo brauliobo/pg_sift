@@ -1,4 +1,4 @@
-"""The next wave of the load gate (Spec 111): the operators of the aggregate executor under a tight work_mem, the rewrites and the splits and merges of a sift_table under its writers,
+"""Extended load gate suite: the operators of the aggregate executor under a tight work_mem, the rewrites and the splits and merges of a sift_table under its writers,
 upserts against foreign keys and unique sift_col and BM25 indexes, a storm of evictions of the tier cache, workers on the high process numbers of a full pool, and a hot standby
 whose queries the recovery cancels (scripts/load/suites: WORKLOADS on test/t/core/load_workloads.sh, REPL on test/t/core/load_repl.sh).
 """
