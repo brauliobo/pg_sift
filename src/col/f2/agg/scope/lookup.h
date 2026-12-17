@@ -34,11 +34,46 @@ typedef struct SiftScopeLookupState
 	SiftScopeLookupTable *tables;
 	SiftScopeDimGroupExec *groups;
 	Datum	   *map_key_datums;
+	Datum	  **map_null_vals;
+	bool	  **map_null_nulls;
 } SiftScopeLookupState;
+
+struct LookupBucket;
+
+typedef struct SiftScopeLookupAccum
+{
+	Datum		key;
+	ScopeTimeGrain grain;
+	int			slot_grp[SIFT_SCOPE_LAYOUT_MEAS];
+	int			grp_rep[SIFT_SCOPE_LAYOUT_MEAS];
+	uint32		ht_cap;
+	uint32		nb;
+	uint32	   *ht;
+	struct LookupBucket *buckets;
+	Size		entry;
+	Size		budget;
+	Datum	   *dvals;
+	bool	   *dnulls;
+	Datum	   *lvals;
+	bool	   *lnulls;
+	uint64		float_meas;
+	bool		has_float_meas;
+	bool		has_dist;
+	int32		member_seq;
+} SiftScopeLookupAccum;
 
 extern bool sift_f2_scope_lookup_prepare(CustomScanState *css, const ScopeSpec *sp,
 										 const SiftF2Scope *sc, SiftScopeDimExt *ext);
 extern void sift_f2_scope_lookup_free(SiftScopeDimExt *ext);
+extern bool sift_f2_scope_lookup_accum_init(SiftScopeLookupAccum *acc, const ScopeSpec *sp,
+											const SiftScopeDimExt *ext, Datum key,
+											ScopeTimeGrain grain, bool *inexact);
+extern void sift_f2_scope_lookup_accum_add(SiftScopeLookupAccum *acc, const ScopeSpec *sp,
+										   SiftF2Scope *sc, const SiftScopeDimExec *dx,
+										   const SiftScopeDimExt *ext, const SiftScopeCubeAcc *cube,
+										   int64 member_id, int32 bucket, bool is_member, bool *inexact);
+extern void sift_f2_scope_lookup_accum_emit(const SiftScopeLookupAccum *acc, const ScopeSpec *sp,
+											const SiftScopeDimExt *ext, SiftScopeEmitRow emit, void *arg);
 extern void sift_f2_scope_lookup_emit(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeDimExec *dx,
 									  const SiftScopeDimExt *ext, const SiftScopeCubeAcc *cube,
 									  Datum key, int32 bucket, ScopeTimeGrain grain,

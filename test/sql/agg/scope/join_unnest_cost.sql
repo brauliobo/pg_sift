@@ -125,14 +125,14 @@ WITH cases(ord, label, expected, q) AS (VALUES
 		JOIN scope_pairs sp ON sp.entity_id = f.entity_id
 		CROSS JOIN LATERAL jsonb_each(f.metrics) e
 		LEFT JOIN key_mappings km ON km.raw_key = e.key
-		WHERE sp.scope_id = 1 AND f.event_date >= date '2025-01-01' AND f.event_date < date '2025-01-11'
+		WHERE sp.scope_id = 1 AND f.amount >= 10 AND f.event_date >= date '2025-01-01' AND f.event_date < date '2025-01-11'
 		GROUP BY 1 ORDER BY 1$$),
 	(2, 'ent_recordset', 'Sift Aggregate', $$
 		SELECT it.kind, count(*) AS n, round(sum(it.val)::numeric, 2) AS total
 		FROM facts_ent f
 		JOIN scope_pairs sp ON sp.entity_id = f.entity_id
 		CROSS JOIN LATERAL jsonb_to_recordset(f.items) AS it(kind text, val float8)
-		WHERE sp.scope_id = 1
+		WHERE sp.scope_id = 1 AND f.amount >= 10
 		GROUP BY 1 ORDER BY 1$$),
 	(3, 'date_each_keymap', 'Sift Aggregate', $$
 		SELECT coalesce(km.group_key, e.key) AS grp, count(*) AS n, round(sum((e.value #>> '{}')::float8)::numeric, 2) AS total
@@ -140,14 +140,14 @@ WITH cases(ord, label, expected, q) AS (VALUES
 		JOIN scope_pairs sp ON sp.entity_id = f.entity_id
 		CROSS JOIN LATERAL jsonb_each(f.metrics) e
 		LEFT JOIN key_mappings km ON km.raw_key = e.key
-		WHERE sp.scope_id = 1
+		WHERE sp.scope_id = 1 AND f.amount >= 10
 		GROUP BY 1 ORDER BY 1$$),
 	(4, 'date_recordset', 'Sift Aggregate', $$
 		SELECT it.kind, count(*) AS n, round(sum(it.val)::numeric, 2) AS total
 		FROM facts_date f
 		JOIN scope_pairs sp ON sp.entity_id = f.entity_id
 		CROSS JOIN LATERAL jsonb_to_recordset(f.items) AS it(kind text, val float8)
-		WHERE sp.scope_id = 1
+		WHERE sp.scope_id = 1 AND f.amount >= 10
 		GROUP BY 1 ORDER BY 1$$),
 	(5, 'date_nonlead_scope_scan', 'Sift Scope Scan', $$
 		SELECT f.status, count(*) AS n, sum(f.amount) AS total

@@ -19,7 +19,8 @@ typedef enum ScopeLookupKeyKind
 {
 	SCOPE_LKEY_DIM_INT = 0,
 	SCOPE_LKEY_DIM_DICT = 1,
-	SCOPE_LKEY_MAP_KEY = 2
+	SCOPE_LKEY_MAP_KEY = 2,
+	SCOPE_LKEY_MEMBER = 3
 } ScopeLookupKeyKind;
 
 typedef struct ScopeLookupKey
@@ -51,6 +52,7 @@ typedef struct ScopeLookupGroup
 	int			lookup;
 	int			attr;
 	bool		is_key;
+	bool		has_map_key;
 } ScopeLookupGroup;
 
 typedef struct ScopeLookupRel

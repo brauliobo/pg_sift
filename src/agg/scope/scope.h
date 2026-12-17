@@ -353,6 +353,16 @@ sift_agg_scope_keys_listed(const ScopeSpec *s)
 	return s->key_array || (s->key_rel && !s->key_given);
 }
 
+static inline bool
+sift_agg_scope_has_member_lookup(const ScopeSpec *s)
+{
+	for (int k = 0; k < s->nlookups; k++)
+		for (int j = 0; j < s->lookups[k].nkeys; j++)
+			if (s->lookups[k].keys[j].kind == SCOPE_LKEY_MEMBER)
+				return true;
+	return false;
+}
+
 /* key_rels.c: `facts JOIN pairs ON member JOIN keys ON keys.id = pairs.key [JOIN ...]` read from the summary of the keys the relations joined to the key give */
 extern bool sift_agg_scope_try_key_rels(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *out, GroupPathExtraData *extra);
 

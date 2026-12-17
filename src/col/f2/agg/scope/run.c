@@ -468,6 +468,27 @@ read_kr_groups(ScopeState *st, SiftF2Scope *sc, const int64 *keys, uint32 nkeys,
 	return ok && !st->inexact;
 }
 
+typedef struct MemberLookupCb
+{
+	ScopeState *st;
+	SiftScopeLookupAccum *acc;
+} MemberLookupCb;
+
+static void
+member_lookup_cb(void *arg, const SiftScopeCubeAcc *c, int64 eid, int32 bucket)
+{
+	MemberLookupCb *cb = (MemberLookupCb *) arg;
+	ScopeState *st = cb->st;
+
+	if (st->spec->by_month && !sift_f2_scope_bucket_ok(st->spec, st->time_grain, bucket))
+	{
+		st->fallback = "a bucket of the dates from 294277-01-01 on, which date_trunc raises on";
+		st->inexact = true;
+		return;
+	}
+	sift_f2_scope_lookup_accum_add(cb->acc, st->spec, st->sc, &st->dx, &st->dim_ext, c, eid, bucket, true, &st->inexact);
+}
+
 static bool
 read_summary(ScopeState *st, SiftF2Scope *sc, const SiftScopeMonthWindow *w, const int64 *keys, uint32 nkeys)
 {
@@ -488,30 +509,49 @@ read_summary(ScopeState *st, SiftF2Scope *sc, const SiftScopeMonthWindow *w, con
 		st->fallback = "the exclusion overlay exceeds its row limit";
 		return false;
 	}
-	if (st->spec->by_member)
+	if (st->spec->by_member || sift_agg_scope_has_member_lookup(st->spec))
 	{
-		SiftScopeCubeAcc rollup;
-		bool		has_rollup = false;
-
-		ok = nkeys == 0 ? true : sift_f2_scope_read_member(sc, st->spec, st->time_grain, w, keys[0], emit_bucket_cb, st,
-														   st->spec->member_rollup ? &rollup : NULL,
-														   st->spec->member_rollup ? &has_rollup : NULL,
-														   &st->keys_read, &st->inexact, &st->fallback);
-		if (ok && st->spec->member_rollup)
+		if (st->spec->nlookups > 0)
 		{
-			st->member_is_null = true;
-			if (has_rollup)
-			{
-				add_row(st, &rollup, 0, 0);
-				sift_scube_free(&rollup);
-			}
-			else if (st->spec->nperiods == 0)
-				add_row(st, sift_scube_none(), 0, 0);
-			st->member_is_null = false;
+			SiftScopeLookupAccum acc;
+			MemberLookupCb cb = {.st = st,.acc = &acc};
+			const Datum kdatum = st->emit_key && nkeys > 0 ? key_datum(st, keys[0]) : (Datum) 0;
+
+			if (!sift_f2_scope_lookup_accum_init(&acc, st->spec, &st->dim_ext, kdatum, st->time_grain, &st->inexact))
+				return false;
+			if (nkeys > 0 && !sift_f2_scope_read_member(sc, st->spec, st->time_grain, w, keys[0], member_lookup_cb, &cb,
+														NULL, NULL, &st->keys_read, &st->inexact, &st->fallback))
+				return false;
+			if (st->inexact)
+				return false;
+			sift_f2_scope_lookup_accum_emit(&acc, st->spec, &st->dim_ext, dim_push_row, st);
+			return !st->inexact;
 		}
-		else if (has_rollup)
-			sift_scube_free(&rollup);
-		return ok && !st->inexact;
+		else
+		{
+			SiftScopeCubeAcc rollup;
+			bool		has_rollup = false;
+
+			ok = nkeys == 0 ? true : sift_f2_scope_read_member(sc, st->spec, st->time_grain, w, keys[0], emit_bucket_cb, st,
+															   st->spec->member_rollup ? &rollup : NULL,
+															   st->spec->member_rollup ? &has_rollup : NULL,
+															   &st->keys_read, &st->inexact, &st->fallback);
+			if (ok && st->spec->member_rollup)
+			{
+				st->member_is_null = true;
+				if (has_rollup)
+				{
+					add_row(st, &rollup, 0, 0);
+					sift_scube_free(&rollup);
+				}
+				else if (st->spec->nperiods == 0)
+					add_row(st, sift_scube_none(), 0, 0);
+				st->member_is_null = false;
+			}
+			else if (has_rollup)
+				sift_scube_free(&rollup);
+			return ok && !st->inexact;
+		}
 	}
 	if (st->spec->nkey_rel_groups > 0 && !st->spec->by_key)
 		return read_kr_groups(st, sc, keys, nkeys, &q, w);
@@ -638,6 +678,16 @@ read_open_source(ScopeState *st, const SiftScopeMonthWindow *w, OpenSource *os)
 	st->keys_read = 0;
 	if (dim_sp.nperiods > 1)
 		dim_sp.nlo *= dim_sp.nperiods, dim_sp.nhi *= dim_sp.nperiods; /* dim_set_exprs follow all period bounds */
+	if (st->period > 0 && st->spec->nlookups > 0)
+	{
+		const int	ps_base = 1 + st->spec->ndim_joins + (st->spec->key_rel ? 1 : 0) + (st->spec->has_member_rel ? 1 : 0);
+		MemoryContext old = MemoryContextSwitchTo(st->css.ss.ps.state->es_query_cxt);
+
+		for (int k = 0; k < st->spec->nlookups; k++)
+			if (ps_base + k < list_length(st->css.custom_ps))
+				ExecReScan((PlanState *) list_nth(st->css.custom_ps, ps_base + k));
+		MemoryContextSwitchTo(old);
+	}
 	memset(&st->dim_ext, 0, sizeof(st->dim_ext));
 	st->dim_ext.w_cur = st->w_cur;
 	if (st->spec->has_dim_usage || st->spec->nlookups > 0)

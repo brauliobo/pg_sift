@@ -192,10 +192,10 @@ map_dim_dist_months(const ScopeSpec *sp, const SiftScopeMonthWindow *w, ScopeTim
 	return true;
 }
 
-static bool
-can_ent_month_dist(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeMonthWindow *w,
-				   ScopeTimeGrain grain, int32 bucket, const SiftScopeCubeAcc *cube,
-				   int32 *mo_lo, int32 *mo_hi, const int64 **ids_out, uint32 *nent_out)
+bool
+sift_f2_scope_can_ent_month_dist(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeMonthWindow *w,
+								 ScopeTimeGrain grain, int32 bucket, const SiftScopeCubeAcc *cube,
+								 int32 *mo_lo, int32 *mo_hi, const int64 **ids_out, uint32 *nent_out)
 {
 	const SiftF2ScopeParts *p = sc != NULL ? (const SiftF2ScopeParts *) sc->entity.arg : NULL;
 
@@ -270,7 +270,7 @@ compute_map_each_dist(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeMonth
 	}
 	if (ngrps == 0)
 		return true;
-	if (!can_ent_month_dist(sp, sc, w, grain, month, c, &mo_lo, &mo_hi, &ids, &nent))
+	if (!sift_f2_scope_can_ent_month_dist(sp, sc, w, grain, month, c, &mo_lo, &mo_hi, &ids, &nent))
 		return !(*inexact = true);
 	for (uint32 ei = 0; ei < nent; ei++)
 	{
@@ -581,9 +581,9 @@ sift_f2_scope_map_dim_acc(const ScopeSpec *sp, const SiftF2Scope *sc, const Sift
 	}
 }
 
-static void
-read_map_entity_cube(SiftF2Scope *sc, const ScopeSpec *sp, int64 id,
-					 int32 mo_lo, int32 mo_hi, SiftScopeSpan span, const SiftScopeCubeAcc *cube, SiftScopeCubeAcc *ec)
+void
+sift_f2_scope_read_ent_cube(SiftF2Scope *sc, const ScopeSpec *sp, int64 id,
+							int32 mo_lo, int32 mo_hi, SiftScopeSpan span, const SiftScopeCubeAcc *cube, SiftScopeCubeAcc *ec)
 {
 	const SiftF2ScopeParts *p = sc->entity.arg;
 	SiftScopeShape shape = cube->shape;
@@ -606,6 +606,16 @@ read_map_entity_cube(SiftF2Scope *sc, const ScopeSpec *sp, int64 id,
 		&(SiftF2sSink) {.shape = ec->shape,.bin_cut = p->sc->bin_cut,.one = ec});
 }
 
+const SiftScopeDim *
+sift_f2_scope_ent_dim_view(const ScopeSpec *sp, const SiftScopeCubeAcc *ec)
+{
+	const SiftScopeDim *esd = sp->use_rollup >= 0 ?
+		((uint32) sp->use_rollup < ec->shape.nrollups ? &ec->rollup[sp->use_rollup] : NULL) :
+		((uint32) pg_rightmost_one_pos32(sp->dim_mask) < ec->shape.ndims ? &ec->dim[pg_rightmost_one_pos32(sp->dim_mask)] : NULL);
+
+	return (esd != NULL && !esd->overflow) ? esd : NULL;
+}
+
 static bool
 count_dim_distinct(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeDimExec *dx,
 				   const SiftScopeDimExt *ext, const SiftScopeCubeAcc *cube, int32 bucket, ScopeTimeGrain grain,
@@ -622,7 +632,7 @@ count_dim_distinct(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeDimExec 
 	Datum	   *rvals = palloc_array(Datum, sp->ngroup_dims);
 	bool	   *rnulls = palloc_array(bool, sp->ngroup_dims);
 
-	if (!can_ent_month_dist(sp, sc, ext->w_cur, grain, bucket, cube, &mo_lo, &mo_hi, &ids, &nent))
+	if (!sift_f2_scope_can_ent_month_dist(sp, sc, ext->w_cur, grain, bucket, cube, &mo_lo, &mo_hi, &ids, &nent))
 		return !(*inexact = true);
 	span = mo_lo == SIFT_SCOPE_NO_MONTH ? SIFT_SPAN_ALL : sift_scope_span_months(mo_lo, mo_hi);
 	if (!sift_f2s_prepare_gone(sc->entity.arg, span))
@@ -638,16 +648,14 @@ count_dim_distinct(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeDimExec 
 
 		CHECK_FOR_INTERRUPTS();
 		MemoryContextReset(scratch);
-		read_map_entity_cube(sc, sp, (int64) ids[ei], mo_lo, mo_hi, span, cube, &ec);
+		sift_f2_scope_read_ent_cube(sc, sp, (int64) ids[ei], mo_lo, mo_hi, span, cube, &ec);
 		if (ec.row_count == 0)
 		{
 			sift_scube_free(&ec);
 			continue;
 		}
-		esd = sp->use_rollup >= 0 ?
-			((uint32) sp->use_rollup < ec.shape.nrollups ? &ec.rollup[sp->use_rollup] : NULL) :
-			((uint32) pg_rightmost_one_pos32(sp->dim_mask) < ec.shape.ndims ? &ec.dim[pg_rightmost_one_pos32(sp->dim_mask)] : NULL);
-		if (esd == NULL || esd->overflow)
+		esd = sift_f2_scope_ent_dim_view(sp, &ec);
+		if (esd == NULL)
 		{
 			*inexact = true;
 			sift_scube_free(&ec);

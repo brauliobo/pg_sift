@@ -70,7 +70,8 @@ extra_pack(const ScopeSpec *s)
 			{
 				const ScopeLookupGroup *g = &s->lookup_groups[i];
 
-				ints = list_concat(ints, list_make5_int((int) g->type, (int) g->coll, g->lookup, g->attr, g->is_key ? 1 : 0));
+				ints = list_concat(ints, list_make5_int((int) g->type, (int) g->coll, g->lookup, g->attr,
+														(g->is_key ? 1 : 0) | (g->has_map_key ? 2 : 0)));
 			}
 		}
 		if (s->nbin_bands > 0)
@@ -218,13 +219,18 @@ extra_unpack(const List *extra, ScopeSpec *s)
 			if (s->nlookup_groups > 0)
 				s->lookup_groups = palloc0_array(ScopeLookupGroup, s->nlookup_groups);
 			for (int i = 0; i < s->nlookup_groups; i++, at += 5)
+			{
+				const int	flags = list_nth_int(ints, at + 4);
+
 				s->lookup_groups[i] = (ScopeLookupGroup) {
 					.type = (Oid) list_nth_int(ints, at),
 					.coll = (Oid) list_nth_int(ints, at + 1),
 					.lookup = list_nth_int(ints, at + 2),
 					.attr = list_nth_int(ints, at + 3),
-					.is_key = list_nth_int(ints, at + 4) != 0
+					.is_key = (flags & 1) != 0,
+					.has_map_key = (flags & 2) != 0
 				};
+			}
 		}
 		if (at + 2 <= list_length(ints))
 		{

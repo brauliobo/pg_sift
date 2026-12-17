@@ -605,11 +605,21 @@ joined_by_member(const ScopePlan *p, AttrNumber fk)
 					is_vars = true,
 					has_folded_att = (p->folded_member_att == InvalidAttrNumber);
 		Oid			pairs = InvalidOid;
-		int			folded = 0;
+		int			extra = 0;
 
 		foreach_node(EquivalenceMember, em, members)
-			folded += p->folded != 0 && bms_is_member(p->folded, em->em_relids);
-		if (!ec->ec_has_const && !ec->ec_has_volatile && (p->route || list_length(members) - folded == 2))
+		{
+			if (p->folded != 0 && bms_is_member(p->folded, em->em_relids))
+				extra++;
+			else
+				for (int k = 0; k < p->nlookup_rels; k++)
+					if (bms_is_member(p->lookup_rels[k].rel->relid, em->em_relids))
+					{
+						extra++;
+						break;
+					}
+		}
+		if (!ec->ec_has_const && !ec->ec_has_volatile && (p->route || list_length(members) - extra == 2))
 		{
 			foreach_node(EquivalenceMember, em, members)
 			{

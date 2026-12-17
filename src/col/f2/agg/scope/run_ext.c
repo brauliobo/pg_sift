@@ -950,5 +950,5 @@ sift_f2_scope_open_summary(Relation rel, const ScopeSpec *sp, SiftKeyMap *km, Sn
 		if (sp->has_dim_usage && sp->agg[j].fclause >= 1 && sp->agg[j].fclause <= 63)
 			want_dim_bins = true;
 	}
-	return sift_f2_scope_open_plan(rel, sp->summary_oid, sp->summary_gen, sp->ord, snap, sp->excl_col, keys, nkeys, km, measures, sp->dim_mask, sp->map_meas, span, sift_f2_scope_has_agg_kind(sp, true) || sp->by_member, sp->map_each, want_dim_bins);
+	return sift_f2_scope_open_plan(rel, sp->summary_oid, sp->summary_gen, sp->ord, snap, sp->excl_col, keys, nkeys, km, measures, sp->dim_mask, sp->map_meas, span, sift_f2_scope_has_agg_kind(sp, true) || sp->by_member || sift_agg_scope_has_member_lookup(sp), sp->map_each, want_dim_bins);
 }

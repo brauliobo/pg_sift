@@ -151,6 +151,13 @@ extern void sift_f2_scope_map_dim_acc(const ScopeSpec *sp, const SiftF2Scope *sc
 									  const int64 *keys, const int *dim_slot, uint64 cnt, const SiftScopeGroupM *gm,
 									  const SiftScopeGroupExt *ge, const SiftScopeGroupBins *gb, int attno,
 									  struct ScopeAggAcc *aggs, bool *has_rows, bool *inexact);
+extern bool sift_f2_scope_can_ent_month_dist(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeMonthWindow *w,
+											 ScopeTimeGrain grain, int32 bucket, const SiftScopeCubeAcc *cube,
+											 int32 *mo_lo, int32 *mo_hi, const int64 **ids_out, uint32 *nent_out);
+extern void sift_f2_scope_read_ent_cube(SiftF2Scope *sc, const ScopeSpec *sp, int64 id,
+										int32 mo_lo, int32 mo_hi, SiftScopeSpan span,
+										const SiftScopeCubeAcc *cube, SiftScopeCubeAcc *ec);
+extern const SiftScopeDim *sift_f2_scope_ent_dim_view(const ScopeSpec *sp, const SiftScopeCubeAcc *ec);
 
 extern bool sift_f2_scope_dim_ext_needed(CustomScanState *css, const ScopeSpec *sp);
 extern int	sift_f2_scope_dim_ext_prepare(CustomScanState *css, const ScopeSpec *sp, SiftF2Scope *sc,

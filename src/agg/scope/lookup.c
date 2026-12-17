@@ -16,6 +16,7 @@
 #include "optimizer/pathnode.h"
 #include "optimizer/tlist.h"
 #include "parser/parsetree.h"
+#include "utils/builtins.h"
 #include "utils/lsyscache.h"
 #include "utils/selfuncs.h"
 #include "utils/typcache.h"
@@ -229,6 +230,8 @@ extract_ec_key(const ScopePlan *p, const RelOptInfo *lrel, const RelOptInfo *map
 			dv = v;
 		else if ((v->varno == p->fact->relid || (map_rel != NULL && v->varno == map_rel->relid)) && rv == NULL)
 			rv = v;
+		else if (v->varno == p->pairs->relid || (p->folded != 0 && v->varno == p->folded))
+			continue;
 		else
 			return false;
 	}
@@ -251,6 +254,30 @@ extract_ec_key(const ScopePlan *p, const RelOptInfo *lrel, const RelOptInfo *map
 }
 
 static bool
+rel_has_placeholder(PlannerInfo *root, Index relid)
+{
+	foreach_node(PlaceHolderInfo, ph, root->placeholder_list)
+		if (bms_is_member(relid, ph->ph_eval_at) || bms_is_member(relid, ph->ph_var->phrels))
+			return true;
+	return false;
+}
+
+static bool
+rel_joininfo_subset(PlannerInfo *root, const RelOptInfo *rel, Relids allowed)
+{
+	foreach_node(RestrictInfo, ri, rel->joininfo)
+	{
+		Relids		req = bms_intersect(ri->required_relids, root->all_baserels);
+		const bool	ok = bms_is_subset(req, allowed);
+
+		bms_free(req);
+		if (!ok)
+			return false;
+	}
+	return true;
+}
+
+static bool
 add_lookup_rel(ScopePlan *p, RelOptInfo *lrel, RelOptInfo *map_rel, Relids *lookup_relids)
 {
 	PlannerInfo *root = p->root;
@@ -260,14 +287,11 @@ add_lookup_rel(ScopePlan *p, RelOptInfo *lrel, RelOptInfo *map_rel, Relids *look
 	if (lrel == NULL || lrel->reloptkind != RELOPT_BASEREL ||
 		lrel->lateral_relids != NULL || lrel->cheapest_total_path == NULL ||
 		!sift_agg_plain_table(planner_rt_fetch(lrel->relid, root)) ||
-		!agg_rel_security_ok(root, lrel))
+		!agg_rel_security_ok(root, lrel) || rel_has_placeholder(root, lrel->relid))
 		return false;
 	foreach_node(RestrictInfo, ri, lrel->baserestrictinfo)
 		if (ri->pseudoconstant || !agg_node_alone((Node *) ri->clause) ||
 			agg_planned_dim_may_raise(root, (Node *) ri->clause))
-			return false;
-	foreach_node(PlaceHolderInfo, ph, root->placeholder_list)
-		if (bms_is_member(lrel->relid, ph->ph_eval_at) || bms_is_member(lrel->relid, ph->ph_var->phrels))
 			return false;
 	foreach_node(SpecialJoinInfo, sj, root->join_info_list)
 	{
@@ -279,7 +303,8 @@ add_lookup_rel(ScopePlan *p, RelOptInfo *lrel, RelOptInfo *map_rel, Relids *look
 				return false;
 			left_sj = sj;
 		}
-		else if (bms_is_member(lrel->relid, sj->min_lefthand) || bms_is_member(lrel->relid, sj->syn_lefthand))
+		else if (sj->jointype != JOIN_SEMI && sj->jointype != JOIN_LEFT &&
+				 (bms_is_member(lrel->relid, sj->min_lefthand) || bms_is_member(lrel->relid, sj->syn_lefthand)))
 			return false;
 	}
 	if (left_sj != NULL)
@@ -288,10 +313,14 @@ add_lookup_rel(ScopePlan *p, RelOptInfo *lrel, RelOptInfo *map_rel, Relids *look
 		foreach_node(EquivalenceClass, ec, root->eq_classes)
 		{
 			Relids		ec_base = bms_intersect(ec->ec_relids, root->all_baserels);
-			const bool	multi = bms_num_members(ec_base) > 1;
+			bool		other;
 
+			ec_base = bms_del_member(ec_base, lrel->relid);
+			if (map_rel != NULL)
+				ec_base = bms_del_member(ec_base, map_rel->relid);
+			other = !bms_is_empty(ec_base);
 			bms_free(ec_base);
-			if (bms_is_member(lrel->relid, ec->ec_relids) && (multi || list_length(ec->ec_members) > 1))
+			if (bms_is_member(lrel->relid, ec->ec_relids) && (other || list_length(ec->ec_members) > 1))
 				return false;
 		}
 		if (lrel->joininfo == NIL)
@@ -323,9 +352,8 @@ lookup_map_isolated(PlannerInfo *root, const RelOptInfo *map_rel, Index fact_rel
 	Relids		allowed = bms_add_member(bms_copy(lookup_relids), fact_relid);
 	int			r = -1;
 
-	foreach_node(PlaceHolderInfo, ph, root->placeholder_list)
-		if (bms_is_member(mid, ph->ph_eval_at) || bms_is_member(mid, ph->ph_var->phrels))
-			return bms_free(allowed), false;
+	if (rel_has_placeholder(root, mid))
+		return bms_free(allowed), false;
 	foreach_node(SpecialJoinInfo, sj, root->join_info_list)
 	{
 		if (bms_is_member(mid, sj->min_righthand) || bms_is_member(mid, sj->syn_righthand))
@@ -389,41 +417,60 @@ lookup_map_isolated(PlannerInfo *root, const RelOptInfo *map_rel, Index fact_rel
 
 static bool
 fact_joininfo_ok_lookup(PlannerInfo *root, const RelOptInfo *fact, const RelOptInfo *pairs,
-						const RelOptInfo *map_rel, Relids lookup_relids)
+						const RelOptInfo *map_rel, const RelOptInfo *period_rel, Relids lookup_relids)
 {
 	Relids		allowed = bms_add_member(bms_add_member(bms_copy(lookup_relids), fact->relid), pairs->relid);
-	bool		ok = true;
+	bool		ok;
 
 	if (map_rel != NULL)
 		allowed = bms_add_member(allowed, map_rel->relid);
-	foreach_node(RestrictInfo, ri, fact->joininfo)
-	{
-		Relids		req = bms_intersect(ri->required_relids, root->all_baserels);
-
-		if (!bms_is_subset(req, allowed))
-			ok = false;
-		bms_free(req);
-		if (!ok)
-			break;
-	}
+	if (period_rel != NULL)
+		allowed = bms_add_member(allowed, period_rel->relid);
+	ok = rel_joininfo_subset(root, fact, allowed);
 	bms_free(allowed);
+	return ok;
+}
+
+static bool
+period_rel_ok_lookup(PlannerInfo *root, const RelOptInfo *period_rel, Index fact_relid)
+{
+	Relids		two;
+	bool		ok;
+
+	if (period_rel->baserestrictinfo != NIL || period_rel->has_eclass_joins ||
+		period_rel->lateral_relids != NULL || period_rel->joininfo == NIL ||
+		rel_has_placeholder(root, period_rel->relid))
+		return false;
+	foreach_node(SpecialJoinInfo, sj, root->join_info_list)
+	{
+		if (bms_is_member(period_rel->relid, sj->min_righthand) || bms_is_member(period_rel->relid, sj->syn_righthand))
+			return false;
+		if (sj->jointype != JOIN_SEMI && sj->jointype != JOIN_LEFT &&
+			(bms_is_member(period_rel->relid, sj->min_lefthand) || bms_is_member(period_rel->relid, sj->syn_lefthand)))
+			return false;
+	}
+	two = bms_add_member(bms_make_singleton(period_rel->relid), fact_relid);
+	ok = rel_joininfo_subset(root, period_rel, two);
+	bms_free(two);
 	return ok;
 }
 
 static bool
 try_lookup_for_pair(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel,
 					RelOptInfo *out, GroupPathExtraData *extra, Relids rels, Index folded,
-					RelOptInfo *map_rel, const int *rtis, int nr, int fi, int pi)
+					RelOptInfo *map_rel, RelOptInfo *period_rel, const int *rtis, int nr, int fi, int pi)
 {
 	RelOptInfo *fact = root->simple_rel_array[rtis[fi]];
 	ScopePlan	p = {.scope = scope,.root = root,.fact = fact,
 		.pairs = root->simple_rel_array[rtis[pi]],
-		.folded = folded,.map_rel = map_rel};
+		.folded = folded,.period_rel = period_rel,.map_rel = map_rel};
 	Relids		lookup_relids = NULL;
 	bool		ok = true;
 
 	if (pi == fi || fact == NULL || p.pairs == NULL || p.pairs->joininfo != NIL ||
 		!sift_agg_scope_pairs_ok(&p) || !sift_agg_scope_pairs_joined(&p) || p.outer)
+		return false;
+	if (period_rel != NULL && !period_rel_ok_lookup(root, period_rel, fact->relid))
 		return false;
 	p.lookup_rels = palloc0_array(ScopeLookupRel, nr - 2);
 	for (int li = 0; li < nr && ok; li++)
@@ -431,7 +478,7 @@ try_lookup_for_pair(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *in
 			ok = add_lookup_rel(&p, root->simple_rel_array[rtis[li]], map_rel, &lookup_relids);
 	if (!ok || p.nlookup_rels == 0 ||
 		(map_rel != NULL && !lookup_map_isolated(root, map_rel, fact->relid, rels, lookup_relids)) ||
-		!fact_joininfo_ok_lookup(root, fact, p.pairs, map_rel, lookup_relids))
+		!fact_joininfo_ok_lookup(root, fact, p.pairs, map_rel, period_rel, lookup_relids))
 		return bms_free(lookup_relids), false;
 	bms_free(lookup_relids);
 	if (!sift_agg_scope_compile_summary_rel(&p, extra, out))
@@ -447,6 +494,7 @@ sift_agg_scope_try_deferred_lookup(const SiftScopeOps *scope, PlannerInfo *root,
 	Relids		rels = bms_intersect(input_rel->relids, root->all_baserels);
 	Index		folded = sift_agg_scope_folded_semi(root, rels);
 	RelOptInfo *map_rel = NULL;
+	RelOptInfo *period_rel = NULL;
 	int		   *rtis;
 	int			nr = 0,
 				r = -1;
@@ -465,10 +513,16 @@ sift_agg_scope_try_deferred_lookup(const SiftScopeOps *scope, PlannerInfo *root,
 				return false;
 			map_rel = rel;
 		}
+		else if (rel != NULL && sift_agg_scope_period_rel_rows(root, rel) != NIL)
+		{
+			if (period_rel != NULL)
+				return false;
+			period_rel = rel;
+		}
 		else
 			rtis[nr++] = r;
 	}
-	if (nr < 3 || list_length(root->join_info_list) >= nr)
+	if (nr < 3 || list_length(root->join_info_list) >= nr + (folded != 0 ? 1 : 0))
 		return false;
 	for (int fi = 0; fi < nr; fi++)
 	{
@@ -479,14 +533,59 @@ sift_agg_scope_try_deferred_lookup(const SiftScopeOps *scope, PlannerInfo *root,
 		if (map_rel != NULL && !bms_is_member(fact->relid, map_rel->lateral_relids))
 			continue;
 		for (int pi = 0; pi < nr; pi++)
-			if (try_lookup_for_pair(scope, root, input_rel, out, extra, rels, folded, map_rel, rtis, nr, fi, pi))
+			if (try_lookup_for_pair(scope, root, input_rel, out, extra, rels, folded, map_rel, period_rel, rtis, nr, fi, pi))
 				return true;
 	}
 	return false;
 }
 
+typedef struct MapKeySubLookup
+{
+	Index		map_relid;
+	bool		to_const;
+	Datum		key_datum;
+	Index		lrelid;
+	AttrNumber	pk_att;
+	Oid			pk_type;
+	Oid			pk_coll;
+} MapKeySubLookup;
+
+static Node *
+map_key_sub_mutator(Node *n, MapKeySubLookup *ctx)
+{
+	if (n == NULL)
+		return NULL;
+	if (IsA(n, Var))
+	{
+		const Var  *v = (const Var *) n;
+
+		if (v->varno == ctx->map_relid && v->varattno == 1 && v->varlevelsup == 0)
+		{
+			if (ctx->to_const)
+				return (Node *) makeConst(v->vartype, v->vartypmod, v->varcollid, -1, ctx->key_datum, false, false);
+			{
+				Var		   *dv = makeVar(ctx->lrelid, ctx->pk_att, ctx->pk_type, -1, ctx->pk_coll, 0);
+
+				if (ctx->pk_type != v->vartype || ctx->pk_coll != v->varcollid)
+					return (Node *) makeRelabelType((Expr *) dv, v->vartype, v->vartypmod, v->varcollid, COERCE_IMPLICIT_CAST);
+				return (Node *) dv;
+			}
+		}
+	}
+	return expression_tree_mutator(n, map_key_sub_mutator, ctx);
+}
+
 static int
-register_lookup_out_expr(ScopePlan *p, int k, Expr *e, bool is_key)
+lookup_map_key_idx(const ScopeLookupRel *lr)
+{
+	for (int j = 0; j < lr->nkeys; j++)
+		if (lr->keys[j].kind == SCOPE_LKEY_MAP_KEY)
+			return j;
+	return -1;
+}
+
+static int
+register_lookup_out_expr(ScopePlan *p, int k, Expr *e, bool is_key, bool has_map_key)
 {
 	ScopeLookupJoin *lk = &p->spec.lookups[k];
 	int			slot;
@@ -501,8 +600,27 @@ register_lookup_out_expr(ScopePlan *p, int k, Expr *e, bool is_key)
 	}
 	lk->out_exprs = lappend(lk->out_exprs, e);
 	if (p->lookup_rels[k].left)
-		p->lookup_null_exprs = lappend(p->lookup_null_exprs,
-									   sift_agg_scope_null_expr(p->root, p->lookup_rels[k].rel->relid, e));
+	{
+		Expr	   *ne = sift_agg_scope_null_expr(p->root, p->lookup_rels[k].rel->relid, e);
+
+		if (has_map_key)
+		{
+			for (int s = 0; s < p->spec.nmap_active; s++)
+			{
+				const char *ks = p->layout.meas_key[p->spec.map_slots[s]];
+				MapKeySubLookup sub = {
+					.map_relid = p->map_rel->relid,
+					.to_const = true,
+					.key_datum = CStringGetTextDatum(ks)
+				};
+
+				p->lookup_null_exprs = lappend(p->lookup_null_exprs,
+											   map_key_sub_mutator((Node *) copyObject(ne), &sub));
+			}
+		}
+		else
+			p->lookup_null_exprs = lappend(p->lookup_null_exprs, ne);
+	}
 	slot = p->spec.nlookup_groups++;
 	if (is_key)
 		p->spec.nlookup_key_groups++;
@@ -512,27 +630,45 @@ register_lookup_out_expr(ScopePlan *p, int k, Expr *e, bool is_key)
 		.coll = exprCollation((Node *) e),
 		.lookup = k,
 		.attr = list_length(lk->out_exprs) - 1,
-		.is_key = is_key
+		.is_key = is_key,
+		.has_map_key = has_map_key
 	};
 	return slot;
 }
 
 static int
-find_lookup_for_expr(const ScopePlan *p, Node *n)
+find_lookup_for_expr(const ScopePlan *p, Node *n, bool *has_map_key_out)
 {
 	Relids		vnos;
 	Index		rid;
+	bool		has_map = false;
 
+	*has_map_key_out = false;
 	if (p->nlookup_rels == 0 || n == NULL || IsA(n, List) || IsA(n, TargetEntry))
 		return -1;
 	vnos = base_expr_relids(p->root, n);
+	if (p->map_rel != NULL && p->spec.map_each && bms_is_member(p->map_rel->relid, vnos) &&
+		bms_num_members(vnos) == 2)
+	{
+		MapValCheck mv = {.map_relid = p->map_rel->relid};
+
+		if (map_val_var_walk(n, &mv))
+			return bms_free(vnos), -1;
+		vnos = bms_del_member(vnos, p->map_rel->relid);
+		has_map = true;
+	}
 	if (bms_num_members(vnos) != 1)
 		return bms_free(vnos), -1;
 	rid = bms_singleton_member(vnos);
 	bms_free(vnos);
 	for (int k = 0; k < p->nlookup_rels; k++)
 		if (p->lookup_rels[k].rel->relid == rid)
+		{
+			if (has_map && lookup_map_key_idx(&p->lookup_rels[k]) < 0)
+				return -1;
+			*has_map_key_out = has_map;
 			return k;
+		}
 	return -1;
 }
 
@@ -541,16 +677,17 @@ sift_agg_scope_compile_lookup_group(ScopePlan *p, Node *g, int *slot_out)
 {
 	int			k,
 				slot;
+	bool		has_map_key = false;
 
 	if (p->nlookup_rels == 0 || g == NULL)
 		return false;
 	for (int i = 0; i < p->spec.nlookup_groups; i++)
 		if (equal(p->spec.lookup_groups[i].expr, g))
 			return (*slot_out = i), true;
-	k = find_lookup_for_expr(p, g);
+	k = find_lookup_for_expr(p, g, &has_map_key);
 	if (k < 0 || !agg_node_quiet(g) || !sift_agg_scope_expr_hashable_det(g))
 		return false;
-	slot = register_lookup_out_expr(p, k, (Expr *) g, true);
+	slot = register_lookup_out_expr(p, k, (Expr *) g, true, has_map_key);
 	if (slot < 0)
 		return false;
 	*slot_out = slot;
@@ -576,16 +713,17 @@ static bool
 add_lookup_out_walk(Node *n, AddLookupOutCtx *ctx)
 {
 	int			k;
+	bool		has_map_key = false;
 
 	if (n == NULL || !ctx->ok || IsA(n, Aggref))
 		return false;
 	for (int i = 0; i < ctx->p->spec.nlookup_groups; i++)
 		if (equal(ctx->p->spec.lookup_groups[i].expr, n))
 			return false;
-	k = find_lookup_for_expr(ctx->p, n);
+	k = find_lookup_for_expr(ctx->p, n, &has_map_key);
 	if (k >= 0)
 	{
-		if (!agg_node_quiet(n) || register_lookup_out_expr(ctx->p, k, (Expr *) n, false) < 0)
+		if (!agg_node_quiet(n) || register_lookup_out_expr(ctx->p, k, (Expr *) n, false, has_map_key) < 0)
 			ctx->ok = false;
 		return false;
 	}
@@ -631,13 +769,24 @@ sift_agg_scope_compile_lookups(ScopePlan *p)
 			{
 				Var			fv = {.xpr.type = T_Var,.varno = p->fact->relid,.varattno = lr->keys[j].fk_att};
 				const int	col = sift_agg_scope_index_col(p, &fv);
-				const SiftScopeLayoutDimKind dk = lr->keys[j].kind == SCOPE_LKEY_DIM_DICT ? SIFT_SLDIM_DICT : SIFT_SLDIM_INT;
-				const int	d = col > 0 ? sift_agg_scope_find_layout_dim(p, col, 0, dk) : -1;
 
-				if (d < 0)
-					return false;
-				lk->keys[j].dim = d;
-				p->spec.dim_mask |= UINT32_C(1) << d;
+				if (col > 0 && col == p->layout.member_col && lr->keys[j].kind == SCOPE_LKEY_DIM_INT)
+				{
+					if (!p->layout.has_entity_month || !p->layout.has_dsets)
+						return false;
+					lk->keys[j].kind = SCOPE_LKEY_MEMBER;
+					lk->keys[j].dim = -1;
+				}
+				else
+				{
+					const SiftScopeLayoutDimKind dk = lr->keys[j].kind == SCOPE_LKEY_DIM_DICT ? SIFT_SLDIM_DICT : SIFT_SLDIM_INT;
+					const int	d = col > 0 ? sift_agg_scope_find_layout_dim(p, col, 0, dk) : -1;
+
+					if (d < 0)
+						return false;
+					lk->keys[j].dim = d;
+					p->spec.dim_mask |= UINT32_C(1) << d;
+				}
 			}
 		}
 	}
@@ -648,13 +797,30 @@ sift_agg_scope_compile_lookups(ScopePlan *p)
 bool
 sift_agg_scope_finalize_lookups(ScopePlan *p)
 {
+	bool		has_member;
+
 	if (p->spec.nlookups == 0)
 		return true;
-	if (p->leaf != NULL || p->spec.nperiods > 0 || p->spec.by_member || p->has_distinct_agg)
+	if (p->leaf != NULL)
 		return false;
+	has_member = sift_agg_scope_has_member_lookup(&p->spec);
+	if (has_member || p->spec.by_member)
+	{
+		if (!p->layout.has_entity_month || !p->layout.has_dsets ||
+			!p->spec.key_given || p->spec.key_array || p->spec.by_key || p->spec.nkey_rel_groups > 0)
+			return false;
+		if (p->spec.by_month && sift_agg_scope_expr_grain((const Node *) p->month_expr) != SCOPE_GRAIN_MONTH)
+			return false;
+	}
 	for (int j = 0; j < p->spec.naggs; j++)
 		if (p->spec.agg[j].kind == SAGG_COUNT_DISTINCT)
-			return false;
+		{
+			if (p->spec.agg[j].fclause == SCOPE_FCLAUSE_DIST_DIM ||
+				!p->layout.has_entity_month || !p->layout.has_dsets)
+				return false;
+			if (!has_member && !p->spec.by_member && !sift_agg_scope_windows_whole_units(p))
+				return false;
+		}
 	for (int i = 0; i < p->spec.ncols; i++)
 		if (p->spec.col[i] == SCOPE_COL_KEYS)
 			return false;
@@ -671,6 +837,7 @@ sift_agg_scope_lookup_paths(ScopePlan *p)
 		const ScopeLookupRel *lr = &p->lookup_rels[k];
 		RelOptInfo *lrel = lr->rel;
 		PathTarget *pt = create_empty_pathtarget();
+		const int	mk_idx = lookup_map_key_idx(lr);
 		Path	   *proj;
 
 		for (int j = 0; j < lr->nkeys; j++)
@@ -680,7 +847,24 @@ sift_agg_scope_lookup_paths(ScopePlan *p)
 			add_column_to_pathtarget(pt, (Expr *) v, 0);
 		}
 		foreach_ptr(Expr, oe, p->spec.lookups[k].out_exprs)
-			add_column_to_pathtarget(pt, (Expr *) sift_agg_scope_strip_nullingrels((Node *) oe), 0);
+		{
+			Node	   *proj_expr = sift_agg_scope_strip_nullingrels((Node *) oe);
+
+			if (p->map_rel != NULL && mk_idx >= 0 && sift_agg_scope_mentions_rel(proj_expr, p->map_rel->relid))
+			{
+				MapKeySubLookup sub = {
+					.map_relid = p->map_rel->relid,
+					.to_const = false,
+					.lrelid = lrel->relid,
+					.pk_att = lr->keys[mk_idx].pk_att,
+					.pk_type = lr->keys[mk_idx].type,
+					.pk_coll = lr->keys[mk_idx].coll
+				};
+
+				proj_expr = map_key_sub_mutator(proj_expr, &sub);
+			}
+			add_column_to_pathtarget(pt, (Expr *) proj_expr, 0);
+		}
 		set_pathtarget_cost_width(p->root, pt);
 		proj = (Path *) create_projection_path(p->root, lrel, lrel->cheapest_total_path, pt);
 		paths = lappend(paths, proj);

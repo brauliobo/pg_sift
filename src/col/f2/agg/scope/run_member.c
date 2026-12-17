@@ -639,7 +639,7 @@ member_qn(SiftF2Scope *sc, const ScopeSpec *sp)
 		.need = sift_f2_scope_need(sc)
 	};
 
-	qn.need.dim_mask = 0;
+	qn.need.dim_mask = sp->has_dim_usage ? sp->dim_mask : 0;
 	qn.need.distinct = false;
 	for (int j = 0; j < sp->naggs; j++)
 		if (sp->agg[j].kind == SAGG_MIN || sp->agg[j].kind == SAGG_MAX)
