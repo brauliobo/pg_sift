@@ -134,3 +134,9 @@ unbounded-retry	src/col/f2/cube/merge_par.c	sift_scope_par_merge_worker	9af197f8
 nested-rescan	src/col/f2/cube/merge_par.c	stitch_l1_nodes	b5d4231bfc417005	Consumes disjoint fixed-size chunks (take <= SHARD_L1_BATCH) advancing done += take.
 nested-rescan	src/col/f2/cube/merge_par.c	stitch_roots_and_topk	94009e8d18dd98a4	Consumes disjoint fixed-size chunks (take <= SHARD_ROOT_BATCH) advancing done += take.
 nested-rescan	src/col/f2/cube/dayblock_sparse.c	sift_dayblock_sparse_write_day	a8bbd2fa82a00e15	Inner loop iterates at most 5 fixed histogram bins per measure (nmeas <= SIFT_SCOPE_MEAS_CAP).
+unclassified-walk	src/col/f2/vacuum/plan.c	index_delta_fold	f792a4d8233132b3	One pass over the options of the VACUUM statement, once per partition plan.
+nested-rescan	src/col/f2/vacuum/plan.c	sift_f2_vac_plan_partition	e282eef54452f400	Light plans only: each single-part group finds its part once among the parts of one partition, groups bounded by the plan budget.
+unclassified-walk	src/col/f2/vacuum/request.c	ask_queue	5cbf77afef2dacb3	One pass at transaction end over the requests it coalesced, one per relation, kind and partition.
+unclassified-walk	src/col/f2/vacuum/request.c	sift_f2_vac_clear_asked_rel	027e2ee1209d4b62	One pass over the coalesced requests of the transaction when the requests of one relation are dropped.
+unclassified-walk	src/col/f2/vacuum/request.c	maint_request_opts	e3c09da825201147	Only on a hash hit: one pass over the coalesced requests of the transaction to merge the repeated request into its twin.
+unclassified-walk	src/col/f2/vacuum/request.c	sift_f2_vac_asked	dbfed6ebde1812d2	Test-only count over the coalesced requests of the transaction.

@@ -714,6 +714,7 @@ col/f2/compact/hybrid_lookup.c
 col/f2/compact/hybrid_point.c
 col/f2/compact/hybrid_splice.c
 col/f2/compact/hybrid_write.c
+col/f2/compact/inputs.c
 col/f2/compact/join.c
 col/f2/compact/lineage.c
 col/f2/compact/lineage.h
@@ -1328,6 +1329,8 @@ col/f2/vacuum/int.h
 col/f2/vacuum/maint.c
 col/f2/vacuum/parallel.c
 col/f2/vacuum/parallel.h
+col/f2/vacuum/plan.c
+col/f2/vacuum/request.c
 col/f2/vacuum/run.c
 col/f2/vacuum/run.h
 col/f2/vacuum/seal.c

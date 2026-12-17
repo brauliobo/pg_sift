@@ -1326,3 +1326,9 @@ src/col/f2/agg/map_preagg_emit.c	src/col/f2/agg/map_preagg.c	sift_agg_map_
 src/col/f2/agg/map_preagg_emit.c	src/col/f2/agg/map_preagg_bind.c	
 src/col/f2/compact/transform_root_cache.c	src/col/f2/compact/transform_log.c	
 src/col/f2/scope/budget.c	src/col/f2/scope/refresh.c	
+src/col/f2/compact/inputs.c	src/col/f2/compact/compact.c	sift_compact_
+src/col/f2/vacuum/plan.c	src/col/f2/vacuum/run.c	sift_f2_vac_
+src/col/f2/vacuum/plan.c	src/col/f2/vacuum/run.c	compact_plan_budget=sift_f2_vac_plan_budget
+src/col/f2/vacuum/request.c	src/col/f2/vacuum/maint.c	sift_f2_vac_
+src/col/f2/vacuum/request.c	src/col/f2/vacuum/maint.c	maint_request_parts=sift_f2_vac_request_parts
+src/col/f2/vacuum/request.c	src/col/f2/vacuum/run.c	sift_f2_vac_

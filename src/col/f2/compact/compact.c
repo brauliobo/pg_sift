@@ -387,23 +387,8 @@ add_slice(Sink *sink, const SiftGranuleView *v, const SiftRowVer *vers, int r0, 
 	sink_take(sink, one);
 }
 
-typedef struct CompactIn
-{
-	SiftPartDesc d;
-	SiftPart   *part;
-	MemoryContext cx;
-	const SiftGranuleDesc *dir;
-	uint32		ngranules;
-	uint32		g_lo;			/* the granules [g_lo, g_hi) are the ones this compaction reads of the part: all, but for a slice of a compaction of several participants */
-	uint32		g_hi;
-	uint16	   *grows;
-	SiftCompactDead dead;
-	const SiftColRemap *remap;
-	bool		share;			/* a share of a parallel compaction: the leader releases the blocks of the part */
-} CompactIn;
-
 static bool
-add_part_rows(Relation rel, CompactIn *in, Sink *sink, const SiftCodeMap *code_map, SiftXidHorizonCache *hc, void *fold,
+add_part_rows(Relation rel, SiftCompactIn *in, Sink *sink, const SiftCodeMap *code_map, SiftXidHorizonCache *hc, void *fold,
 			  SiftCompactMerge *merge, int input, SiftExtent **rel_ext, int *nrel, MemoryContext granule_cx)
 {
 	SiftPart   *part = in->part;
@@ -497,49 +482,6 @@ write_side(Sink *s, SiftEpochSinkSlot *slot, uint32 flags)
 	sift_maint_objects(d.nbytes); return d;
 }
 
-static CompactIn *
-read_inputs(Relation rel, uint64 part_id, const SiftPartDesc *parts, int nparts, const uint64 *gens, int ngens, SiftXidHorizonCache *hc, SiftSpool *source)
-{
-	CompactIn  *in;
-	const SiftF2Store *store = sift_f2_store_open(rel);
-	SiftPartGenIndex by_gen = {0};
-
-	if (ngens < 1)
-		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("sift: a compaction of partition %llu needs at least one part generation", (unsigned long long) part_id)));
-	in = palloc0(ngens * sizeof(CompactIn));
-	if (gens != NULL)
-		sift_part_gen_idx_init(&by_gen, parts, nparts);
-	for (int i = 0; i < ngens; i++)
-	{
-		const SiftPartDesc *found = &in[i].d;
-		MemoryContext icx;
-		SiftPart   *part;
-		SiftGranuleDesc *dir;
-
-		if (source)
-			sift_spool_read(source, &in[i].d, sizeof(in[i].d));
-		else
-			found = sift_part_gen_idx_find(&by_gen, gens[i]);
-		if (found == NULL)
-			ereport(ERROR, (errcode(ERRCODE_NO_DATA_FOUND), errmsg("sift: partition %llu has no part of generation %llu", (unsigned long long) part_id, (unsigned long long) gens[i])));
-		part = sift_compact_open_input(rel, found, (uint32) part_id, &icx);
-		dir = sift_part_granule_dir(rel, part);
-		in[i].d = *found;
-		in[i].ngranules = in[i].g_hi = part->hdr.ngranules;
-		in[i].grows = palloc(Max(in[i].ngranules, 1) * sizeof(uint16));
-		for (uint32 g = 0; g < in[i].ngranules; g++)
-			in[i].grows[g] = dir[g].nrows;
-		pfree(dir);
-		if (store->host->build_col_remap != NULL)
-			in[i].remap = store->host->build_col_remap(store, rel, part, CurrentMemoryContext);
-		MemoryContextDelete(icx);
-		in[i].dead = sift_compact_bits_of(rel, found, in[i].ngranules, in[i].grows, hc);
-	}
-	if (gens != NULL)
-		sift_part_gen_idx_free(&by_gen);
-	return in;
-}
-
 static bool
 folds_any(void *fold, const SiftPartDesc **at, int n)
 {
@@ -550,7 +492,7 @@ folds_any(void *fold, const SiftPartDesc **at, int n)
 }
 
 static SiftCompactParResult
-par_written(Relation rel, uint64 part_id, const CompactIn *in, const int *order, int ngens, const SiftCompactCut *cut, bool bounds_hold, SiftXidHorizonCache *hc, SiftCompactResult *res, SiftExtent **rel_ext, int *nrel,
+par_written(Relation rel, uint64 part_id, const SiftCompactIn *in, const int *order, int ngens, const SiftCompactCut *cut, bool bounds_hold, SiftXidHorizonCache *hc, SiftCompactResult *res, SiftExtent **rel_ext, int *nrel,
 			SiftPartDesc **out, int *nout)
 {
 	SiftPartDesc *descs = palloc(Max(ngens, 1) * sizeof(SiftPartDesc));
@@ -566,7 +508,7 @@ par_written(Relation rel, uint64 part_id, const CompactIn *in, const int *order,
 }
 
 static bool
-write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold, SiftCompactAction action, bool slice, bool keep_level,
+write_outputs(Relation rel, uint64 part_id, SiftCompactIn *in, int ngens, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold, SiftCompactAction action, bool slice, bool keep_level,
 			  bool keep_dead, bool lossless, SiftXidHorizonCache *hc, void *fold, uint64 slack, SiftDerivedListBuildView *derived, SiftCompactResult *res, SiftExtent **rel_ext, int *nrel, SiftMemTracker *mem, SiftPartDesc **out, int *nout,
 			  bool *did_join, SiftLineageFoldBuf *fold_buf, bool *granules_preserved, bool *did_fold, SiftTransformDraft *draft)
 {
@@ -671,7 +613,7 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 	granule_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift compact granule");
 	for (int i; (i = sift_compact_merge_next(merge)) >= 0;)
 	{
-		CompactIn  *c = &in[i];
+		SiftCompactIn  *c = &in[i];
 
 		if (c->part == NULL)
 			c->part = sift_compact_open_input(rel, at[i], (uint32) part_id, &c->cx);
@@ -733,7 +675,7 @@ sift_compact_write_slice(Relation rel, uint64 part_id, const SiftPartSpec *spec,
 	SiftXidHorizonCache hc;
 	SiftExtent *rel_ext;
 	SiftPartDesc *written = NULL;
-	CompactIn  *ci;
+	SiftCompactIn  *ci;
 	int			nrel = 0;
 	SiftCompactParResult result;
 
@@ -743,12 +685,12 @@ sift_compact_write_slice(Relation rel, uint64 part_id, const SiftPartSpec *spec,
 	memset(res, 0, sizeof(*res));
 	sift_xid_horizon_init(&hc, horizon);
 	rel_ext = palloc(sizeof(SiftExtent));
-	ci = palloc0(nin * sizeof(CompactIn));
+	ci = palloc0(nin * sizeof(SiftCompactIn));
 	for (int i = 0; i < nin; i++)
 	{
 		const SiftCompactSlice *slice = &in[i];
 
-		ci[i] = (CompactIn) {.d = *slice->part,.dir = slice->dir,.ngranules = slice->count,.g_lo = slice->lo,.g_hi = slice->hi,.share = true};
+		ci[i] = (SiftCompactIn) {.d = *slice->part,.dir = slice->dir,.ngranules = slice->count,.g_lo = slice->lo,.g_hi = slice->hi,.share = true};
 		ci[i].dead = sift_compact_bits_of(rel, slice->part, slice->count, slice->rows, &hc);
 	}
 	result = write_outputs(rel, part_id, ci, nin, spec, cut, bounds_hold, SIFT_COMPACT_TRY_JOIN, true, false, false, false, &hc, NULL, SIFT_PAG_BUDGET_SLACK, NULL, res, &rel_ext, &nrel, &mem, &written, nout, NULL, NULL, NULL, NULL, NULL) ? SIFT_COMPACT_PAR_DONE : SIFT_COMPACT_PAR_UNSETTLED;
@@ -765,16 +707,6 @@ sift_compact_write_slice(Relation rel, uint64 part_id, const SiftPartSpec *spec,
 		sift_ext_vec_add(wide, &rel_ext[i]);
 	sift_mem_end(&mem);
 	return result;
-}
-
-/* A packed page is shared by the slots of parts of other partitions: whether a page is still referenced is decided, and its release committed, under the relation-wide lock of the splits */
-static bool
-any_packed_slot(const CompactIn *in, int ngens)
-{
-	for (int i = 0; i < ngens; i++)
-		if (in[i].d.flags & SIFT_PART_FLAG_PACKED_SLOT)
-			return true;
-	return false;
 }
 
 typedef struct CompactRun
@@ -807,7 +739,7 @@ sift_compact_batch_write(SiftCompactBatch *b, SiftSpool *source, int n, SiftMemT
 	SiftTransformDraft draft = {0};
 	SiftLineageFoldBuf fbuf = {.cx = CurrentMemoryContext};
 	sift_xid_horizon_init(&hc, b->horizon);
-	CompactIn  *in = read_inputs(rel, id, NULL, 0, NULL, n, &hc, source);
+	SiftCompactIn  *in = sift_compact_read_inputs(rel, id, NULL, 0, NULL, n, &hc, source);
 	draft.inline_ok = need_xform && sift_transform_inline_ok(rel, need_bridge, (const char *) &in[0].d, sizeof(in[0]), n);
 	for (int i = 0; i < n; i++) rows += in[i].d.nrows - Min(in[i].d.nrows, in[i].d.ndead);
 	uint64		slack = total ? SIFT_PAG_BUDGET_SLACK * rows / total : SIFT_PAG_BUDGET_SLACK;
@@ -830,7 +762,7 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 	sift_phase_visit(sift_resource_id(col_compact_publish, compact_online_visits, count));
 	SiftPartitionEntry entry;
 	SiftPartDesc *parts;
-	CompactIn  *in;
+	SiftCompactIn  *in;
 	int			nparts, nrel = 0;
 	SiftExtent *rel_ext = palloc(sizeof(SiftExtent));
 	SiftManifestEdit e = {.part_id = part_id,.key_lo = key_lo,.drop_gens = gens,.ndrop = ngens,.key_sig = sift_f2_spec_key_sig(spec)};
@@ -848,14 +780,14 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 		ereport(ERROR, (errcode(ERRCODE_NO_DATA_FOUND), errmsg("sift: partition %llu is not in the manifest", (unsigned long long) part_id)));
 	const bool bounds_hold = (entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 || sift_epoch_bounds_hold(cut, sift_manifest_read_col_delta(rel, &entry).flags);
 	parts = sift_manifest_read_parts(rel, &entry, &nparts);
-	in = read_inputs(rel, part_id, parts, nparts, gens, ngens, &hc, NULL);
+	in = sift_compact_read_inputs(rel, part_id, parts, nparts, gens, ngens, &hc, NULL);
 	bool		any_unsettled = false;
 	const bool	lossless = action != SIFT_COMPACT_DROP_DEAD && action != SIFT_COMPACT_JOIN_ONLY && ngens >= 2;
 
 	for (int i = 0; i < ngens; i++)
 		any_unsettled |= in[i].dead.unsettled;
 	run->draft.inline_ok = need_lineage && !any_unsettled && sift_transform_inline_ok(rel, need_bridge, (const char *) &in[0].d, sizeof(in[0]), ngens);
-	if (any_packed_slot(in, ngens)) sift_manifest_require_owners(rel);
+	if (sift_compact_any_packed_slot(in, ngens)) sift_manifest_require_owners(rel);
 	void	   *fold = run->fold = sift_compact_fold != NULL ? sift_compact_fold->open(rel, &entry, parts, nparts, gens, ngens, horizon) : NULL;
 	const uint64 slack = sift_compact_preagg_slack(parts, nparts, gens, ngens);
 	pfree(parts);
@@ -899,7 +831,7 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 #endif
 	SIFT_TEST_GATE(sift_test_release_gate, 6);
 	const bool	bg = sift_maint_step_active();
-	if (any_packed_slot(in, ngens) && !(run->split_locked = ConditionalLockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock))) { res->fail_reason = SIFT_COMPACT_FAIL_LOCK_BUSY; goto abandon; }
+	if (sift_compact_any_packed_slot(in, ngens) && !(run->split_locked = ConditionalLockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock))) { res->fail_reason = SIFT_COMPACT_FAIL_LOCK_BUSY; goto abandon; }
 	if (need_lineage && !run->draft.embedded && (need_bridge || run->draft.populated || did_join || any_unsettled) &&
 		!(run->lineage_locked = bg ? ConditionalLockPage(rel, SIFT_F2_LINEAGE_LOCK_BLKNO, ExclusiveLock) : (LockPage(rel, SIFT_F2_LINEAGE_LOCK_BLKNO, ExclusiveLock), true))) { res->fail_reason = SIFT_COMPACT_FAIL_LOCK_BUSY; goto abandon; }
 	if (!(run->part_locked = sift_part_lock_acquire(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock, bg))) { res->fail_reason = SIFT_COMPACT_FAIL_LOCK_BUSY; goto abandon; }

@@ -3805,8 +3805,7 @@ col/f2/compact/compact.c	allocate loop*2	add_part_rows sift_compact_batch_write
 col/f2/compact/compact.c	allocate loop*5	compact_online
 col/f2/compact/compact.c	allocate*2	sink_output
 col/f2/compact/compact.c	allocate*2 loop	par_written
-col/f2/compact/compact.c	allocate*2 loop*2	read_inputs
-col/f2/compact/compact.c	loop	any_packed_slot folds_any row_fits_elems sink_any_at_cap sink_take
+col/f2/compact/compact.c	loop	folds_any row_fits_elems sink_any_at_cap sink_take
 col/f2/compact/compact.c	loop*2	sink_flush_due
 col/f2/compact/corr_row.c	allocate*13 loop*2	sift_corr_row_snapshot_before_fold
 col/f2/compact/corr_row.c	allocate*4 loop	reserve_corr sift_corr_row_attach_draft
@@ -3873,6 +3872,8 @@ col/f2/compact/hybrid_write.c	callback loop*2	hyb_fill_cb
 col/f2/compact/hybrid_write.c	loop	sift_hybrid_emit_side
 col/f2/compact/hybrid_write.c	loop*2	part_key_bounds
 col/f2/compact/hybrid_write.c	loop*5	choose_subrange_splits
+col/f2/compact/inputs.c	allocate*2 loop*2	sift_compact_read_inputs
+col/f2/compact/inputs.c	loop	sift_compact_any_packed_slot
 col/f2/compact/join.c	allocate	sift_compact_join_parts_at_level
 col/f2/compact/join.c	allocate*2 loop*2	carry_deletes
 col/f2/compact/join.c	allocate*4 loop*3	join_parts
@@ -5635,13 +5636,15 @@ col/f2/vac_sparse.c	allocate*3 loop*2	sift_vac_sparse_collect
 col/f2/vac_sparse.c	loop	read_sec_ranges sift_vac_sparse_granule_hits sift_vac_sparse_remaps sparse_has_tid
 col/f2/vac_sparse.c	loop*2	sift_vac_sparse_range
 col/f2/vacuum/maint.c	allocate	maint_read_claim
-col/f2/vacuum/maint.c	allocate*2	maint_request_opts
-col/f2/vacuum/maint.c	loop	backpressure_fold_due sift_f2_maint_note_flushes sift_f2_maint_note_parts sift_f2_rescan_rel sift_f2_vac_clear_asked_rel single_dead_l0
+col/f2/vacuum/maint.c	loop	backpressure_fold_due sift_f2_maint_note_flushes sift_f2_maint_note_parts sift_f2_rescan_rel single_dead_l0
 col/f2/vacuum/maint.c	loop*2	sift_f2_maint_step
+col/f2/vacuum/plan.c	allocate loop*2	sift_f2_vac_plan_partition
+col/f2/vacuum/plan.c	allocate*2 loop*3	select_settled_l0
+col/f2/vacuum/plan.c	loop	sift_f2_vac_planned_groups
+col/f2/vacuum/request.c	allocate*2	maint_request_opts
+col/f2/vacuum/request.c	loop	sift_f2_vac_clear_asked_rel
 col/f2/vacuum/run.c	allocate loop	sift_f2_vac_fold_high_cd
-col/f2/vacuum/run.c	allocate loop*2	plan_partition
-col/f2/vacuum/run.c	allocate*2 loop*3	select_settled_l0
-col/f2/vacuum/run.c	loop	hand_off owed_lookup_compact settle_due sift_f2_vac_compact_partition sift_f2_vac_planned_groups
+col/f2/vacuum/run.c	loop	hand_off owed_lookup_compact settle_due sift_f2_vac_compact_partition
 col/f2/vacuum/run.c	loop*2	has_sub_l2_parts
 col/f2/vacuum/seal.c	allocate loop	has_unsealed
 col/f2/vacuum/seal.c	allocate*2 loop*2	sift_f2_vac_settle_or_seal_parts

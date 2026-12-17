@@ -90,158 +90,7 @@ sift_f2_l0_crowded(Relation rel)
 	return sift_compact_l0_crowded_count(l0, n);
 }
 
-/* PREPARE publishes its requests with the transaction ID so a worker can wait for the outcome across sessions. */
-static List *asked;
-static HTAB *asked_set;
-static MemoryContext asked_cx;
-
-typedef struct AskedKey
-{
-	Oid			rel;
-	int32		kind;
-	uint64		part_id;
-} AskedKey;
-
-static AskedKey
-asked_key(const SiftMaintReq *req)
-{
-	return (AskedKey) {req->rel, req->kind, req->part_id};
-}
-
-static void
-ask_queue(XactEvent event, void *arg pg_attribute_unused())
-{
-	if (asked == NIL || (event != XACT_EVENT_COMMIT && event != XACT_EVENT_ABORT && event != XACT_EVENT_PREPARE))
-		return;
-	if (event != XACT_EVENT_ABORT)
-		foreach_ptr(SiftMaintReq, req, asked)
-		{
-			SiftMaintEnq res;
-
-			if (req->kind == SIFT_MK_TAIL_SHRINK && sift_maint_standby_blocks_tail())
-			{
-				sift_maint_note_tail_deferred(req->db);
-				continue;
-			}
-			if (event == XACT_EVENT_PREPARE)
-				req->prepared_xid = GetTopTransactionIdIfAny();
-			res = sift_maint_enqueue_here(req);
-
-			if (res == SIFT_ENQ_QUEUED || res == SIFT_ENQ_UPGRADED || res == SIFT_ENQ_EVICTED)
-				sift_stat_add(SIFT_STAT_MAINT_ASKS, 1);
-		}
-	MemoryContextReset(asked_cx);
-	asked = NIL;
-	asked_set = NULL;
-}
-
-void
-sift_f2_vac_clear_asked_rel(Oid relid)
-{
-	ListCell   *lc;
-
-	if (asked == NIL)
-		return;
-	foreach(lc, asked)
-	{
-		SiftMaintReq *req = (SiftMaintReq *) lfirst(lc);
-
-		if (req->rel == relid && req->kind != SIFT_MK_SCOPE_REFRESH)
-		{
-			AskedKey	key = asked_key(req);
-
-			if (asked_set != NULL)
-				(void) hash_search(asked_set, &key, HASH_REMOVE, NULL);
-			asked = foreach_delete_current(asked, lc);
-		}
-	}
-}
-
-static bool
-maint_request_opts(Relation rel, SiftMaintReq req)
-{
-	static bool registered;
-	SiftMaintKind kind = req.kind;
-	AskedKey	key = asked_key(&req);
-	MemoryContext old;
-	SiftMaintReq *queued;
-	bool		found;
-
-	if (!sift_maint_options(rel)->enabled)
-		return true;
-	if (rel->rd_rel->relpersistence == RELPERSISTENCE_TEMP || RecoveryInProgress() || IsParallelWorker() || !sift_maint_here_available())
-		return false;
-	if (kind == SIFT_MK_TAIL_SHRINK && sift_maint_standby_blocks_tail())
-	{
-		sift_maint_note_tail_deferred(req.db);
-		return true;
-	}
-	sift_xact_touch();
-	if (!registered)
-	{
-		sift_xact_callback(ask_queue, NULL);
-		registered = true;
-	}
-	if (asked_cx == NULL)
-		asked_cx = sift_cache_create_context("sift cache maintenance requests");
-	if (asked_set == NULL)
-		asked_set = hash_create("sift maintenance requests asked", 16, &(HASHCTL) {.keysize = sizeof(AskedKey),.entrysize = sizeof(AskedKey),.hcxt = asked_cx},
-								HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
-	(void) hash_search(asked_set, &key, HASH_ENTER, &found);
-	if (found)
-	{
-		foreach_ptr(SiftMaintReq, prev, asked)
-			if (prev->rel == req.rel && prev->kind == kind && asked_key(prev).part_id == key.part_id)
-			{
-				sift_maint_req_merge(prev, &req);
-				break;
-			}
-		return true;
-	}
-	old = MemoryContextSwitchTo(asked_cx);
-	queued = memcpy(palloc(sizeof(req)), &req, sizeof(req));
-	asked = lappend(asked, queued);
-	MemoryContextSwitchTo(old);
-	return true;
-}
-
-static bool
-maint_request_parts(Relation rel, SiftMaintKind kind, int tier, uint32 urgency, uint64 part_id, const uint8 *key_lo, bool wake_backoff, uint64 horizon)
-{
-	SiftMaintReq req = {.db = MyDatabaseId,.rel = RelationGetRelid(rel),.kind = kind,.tier = tier,.urgency = urgency,.part_id = part_id,.wake_backoff = wake_backoff,.horizon = horizon};
-
-	Assert((part_id == 0) == (key_lo == NULL));
-	if (part_id != 0)
-		memcpy(req.part_key.lo, key_lo, sizeof(req.part_key.lo));
-	return maint_request_opts(rel, req);
-}
-
-void
-sift_f2_queue_refresh(Relation index, SiftRefreshPolicy policy)
-{
-	(void) maint_request_opts(index, (SiftMaintReq) {.db = MyDatabaseId, .rel = RelationGetRelid(index),
-						.kind = SIFT_MK_DERIVED_REFRESH, .tier = SIFT_MAINT_TIER_DEFAULT, .part_key.refresh = policy});
-}
-
-bool
-sift_f2_maint_request_tier(Relation rel, SiftMaintKind kind, int tier, uint64 part_id, const uint8 *key_lo)
-{
-	return maint_request_parts(rel, kind, tier, 0, part_id, key_lo, false, 0);
-}
-
 #include "col/f2/vacuum/tail.h"
-
-bool
-sift_f2_maint_request(Relation rel, SiftMaintKind kind, uint64 part_id, const uint8 *key_lo)
-{
-	return maint_request_parts(rel, kind, SIFT_MAINT_TIER_DEFAULT, 0, part_id, key_lo, false, 0);
-}
-
-bool
-sift_f2_maint_wake(Relation rel, SiftMaintKind kind, uint64 part_id, const uint8 *key_lo)
-{
-	return maint_request_parts(rel, kind, SIFT_MAINT_TIER_DEFAULT, 1000, part_id, key_lo, true, 0);
-}
 
 /* A sift_table with indexes keeps its dead rows for their VACUUM: only an index drops them when it compacts */
 static bool
@@ -310,13 +159,13 @@ sift_f2_vac_request_compact(Relation rel, const SiftPartitionEntry *e, bool plan
 	uint32		cdpages = sift_f2_fold_pages(rel, e);
 
 	if (e->l0_count >= SIFT_COMPACT_L0_MAX)
-		return maint_request_parts(rel, SIFT_MK_COMPACT_PART, SIFT_TIER_P0, e->l0_count, e->part_id, e->key_lo, true, 0);
+		return sift_f2_vac_request_parts(rel, SIFT_MK_COMPACT_PART, SIFT_TIER_P0, e->l0_count, e->part_id, e->key_lo, true, 0);
 	if (e->l0_count >= l0_threshold(rel))
-		return maint_request_parts(rel, SIFT_MK_COMPACT_PART, SIFT_TIER_P1, e->l0_count, e->part_id, e->key_lo, true, 0);
+		return sift_f2_vac_request_parts(rel, SIFT_MK_COMPACT_PART, SIFT_TIER_P1, e->l0_count, e->part_id, e->key_lo, true, 0);
 	if ((!keep_dead && single_dead_l0(rel, e)) || cdpages >= SIFT_COL_DELTA_FOLD_MAX_PAGES)
-		return maint_request_parts(rel, SIFT_MK_COMPACT_PART, SIFT_TIER_P1, 0, e->part_id, e->key_lo, false, 0);
+		return sift_f2_vac_request_parts(rel, SIFT_MK_COMPACT_PART, SIFT_TIER_P1, 0, e->part_id, e->key_lo, false, 0);
 	if (planned || (!keep_dead && partition_dead_due(rel, e)) || cdpages > 0)
-		return maint_request_parts(rel, SIFT_MK_COMPACT_L2, SIFT_TIER_P2, 0, e->part_id, e->key_lo, false, 0);
+		return sift_f2_vac_request_parts(rel, SIFT_MK_COMPACT_L2, SIFT_TIER_P2, 0, e->part_id, e->key_lo, false, 0);
 	return true;
 }
 
@@ -378,7 +227,7 @@ sift_f2_maint_note_flushes(Relation rel, const SiftPartitionEntry *entries, int 
 		{
 			SiftPacerTier tier = entries[i].l0_count >= SIFT_COMPACT_L0_MAX ? SIFT_TIER_P0 : SIFT_MAINT_TIER_DEFAULT;
 
-			(void) maint_request_parts(rel, kind, tier, 1000 + entries[i].l0_count, entries[i].part_id, entries[i].key_lo, true, horizon.value);
+			(void) sift_f2_vac_request_parts(rel, kind, tier, 1000 + entries[i].l0_count, entries[i].part_id, entries[i].key_lo, true, horizon.value);
 		}
 		else
 			(void) sift_f2_maint_request(rel, kind, entries[i].part_id, entries[i].key_lo);
@@ -477,7 +326,7 @@ sift_f2_request_tail_if_due(Relation rel)
 	int			tier = tail_tier(rel);
 	bool		urgent = tier == SIFT_TIER_P1;
 
-	return tier < 0 || maint_request_parts(rel, SIFT_MK_TAIL_SHRINK, tier, urgent ? 5000 : 0, 0, NULL, urgent, 0);
+	return tier < 0 || sift_f2_vac_request_parts(rel, SIFT_MK_TAIL_SHRINK, tier, urgent ? 5000 : 0, 0, NULL, urgent, 0);
 }
 
 bool
@@ -946,9 +795,7 @@ sift_test_f2_policy(PG_FUNCTION_ARGS)
 	{
 		if (PG_GETARG_BOOL(2))
 			sift_f2_rescan_rel(rel);
-		foreach_ptr(SiftMaintReq, req, asked)
-			if (req->rel == RelationGetRelid(rel) && req->kind == kind)
-				n += req->part_id ? 1 : -1;
+		n = sift_f2_vac_asked(RelationGetRelid(rel), kind);
 	}
 	relation_close(rel, AccessShareLock);
 	PG_RETURN_INT32(n);
