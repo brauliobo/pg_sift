@@ -103,6 +103,7 @@ extern bool sift_agg_scope_map_each_finalize(ScopePlan *p);
 extern bool sift_agg_scope_compile_bin_qual(ScopePlan *p, const Expr *clause);
 extern bool sift_agg_scope_compile_bin_band(ScopePlan *p, Node *g);
 extern bool sift_agg_scope_finalize_bin_bands(ScopePlan *p);
+extern bool sift_agg_scope_compile_member_rollup(ScopePlan *p, List *tlist);
 extern bool sift_agg_scope_map_rel_fn(PlannerInfo *root, const RelOptInfo *rel, const ScopePlan *p,
 									  bool allow_join, int *col_out, bool *is_text_out);
 extern bool sift_agg_scope_mentions_rel(Node *n, Index relid);

@@ -37,10 +37,12 @@
 #include "utils/typcache.h"
 
 #include "agg/plan/ast.h"
+#include "agg/plan/int.h"
 #include "agg/safety.h"
 #include "agg/scope/ext.h"
 #include "agg/scope/route.h"
 #include "agg/scope/scope.h"
+#include "core/compat.h"
 #include "core/int_key.h"
 
 static bool
@@ -662,4 +664,124 @@ sift_agg_scope_key_state(const ScopePlan *p, bool *published, int *dirty_members
 	if (keys != stack)
 		pfree(keys);
 	return ok;
+}
+
+/*
+ * When two scope semi-joins (or unique-reduced semi-joins) constrain the same integer member column of the fact table and neither is referenced outside its own filter and the member
+ * equality, pick the wider one to verify at runtime (M(K) subset D) so the narrower scope can serve from its precomputed summary.
+ */
+Index
+sift_agg_scope_cover_semi(PlannerInfo *root, Relids rels, AttrNumber *member_att_out)
+{
+	Relids		used = bms_union(pull_varnos(root, (Node *) root->parse->targetList),
+								 pull_varnos(root, root->parse->havingQual));
+	Index		best = 0;
+	AttrNumber	best_att = InvalidAttrNumber;
+	double		best_rows = -1.0;
+
+	*member_att_out = InvalidAttrNumber;
+	foreach_node(EquivalenceClass, ec, root->eq_classes)
+	{
+		List	   *members = sift_ec_parent_members(ec);
+		int			ncand = 0,
+					nother = 0;
+		Index		ec_best = 0;
+		AttrNumber	ec_att = InvalidAttrNumber;
+		double		ec_rows = -1.0;
+
+		if (ec->ec_broken || ec->ec_has_const || ec->ec_has_volatile || list_length(members) < 3)
+			continue;
+		foreach_node(EquivalenceMember, em, members)
+		{
+			const Var  *v = sift_agg_plain_var((const Node *) em->em_expr);
+			RelOptInfo *rel;
+			bool		other_ec = false;
+
+			if (v == NULL || !bms_is_empty(v->varnullingrels) || !bms_is_member(v->varno, rels))
+			{
+				ncand = 0;
+				break;
+			}
+			rel = root->simple_rel_array[v->varno];
+			if (rel == NULL || !sift_agg_scope_plain_relation(root, rel) || !agg_rel_security_ok(root, rel) ||
+				rel->cheapest_total_path == NULL || bms_is_member(v->varno, used) ||
+				!sift_agg_scope_rel_is_semi(root, v->varno) ||
+				(v->vartype != INT2OID && v->vartype != INT4OID && v->vartype != INT8OID) ||
+				!sift_agg_scope_member_equality(ec, v->vartype))
+			{
+				nother++;
+				continue;
+			}
+			foreach_node(EquivalenceClass, oec, root->eq_classes)
+				if (oec != ec && !(oec->ec_has_const && !oec->ec_broken) && bms_overlap(oec->ec_relids, rel->relids))
+				{
+					other_ec = true;
+					break;
+				}
+			if (other_ec)
+			{
+				nother++;
+				continue;
+			}
+			ncand++;
+			if (rel->rows > ec_rows || (rel->rows == ec_rows && v->varno < ec_best))
+			{
+				ec_rows = rel->rows;
+				ec_best = v->varno;
+				ec_att = v->varattno;
+			}
+		}
+		if (ncand >= 2 && nother >= 1 && ec_best != 0 && ec_rows > best_rows)
+		{
+			best_rows = ec_rows;
+			best = ec_best;
+			best_att = ec_att;
+		}
+	}
+	bms_free(used);
+	*member_att_out = best_att;
+	return best;
+}
+
+bool
+sift_agg_scope_attach_cover_semi(ScopePlan *p)
+{
+	if (p->folded != 0 && p->folded_member_att != InvalidAttrNumber)
+	{
+		RelOptInfo *crel = p->root->simple_rel_array[p->folded];
+		Oid			mtype;
+		int32		mtypmod;
+		Oid			mcollid;
+		Var		   *mv;
+		PathTarget *pt;
+
+		if (p->spec.has_member_rel || crel == NULL || crel->cheapest_total_path == NULL)
+			return false;
+		get_atttypetypmodcoll(planner_rt_fetch(p->folded, p->root)->relid, p->folded_member_att, &mtype, &mtypmod, &mcollid);
+		mv = makeVar(p->folded, p->folded_member_att, mtype, mtypmod, mcollid, 0);
+		pt = create_empty_pathtarget();
+		add_column_to_pathtarget(pt, (Expr *) mv, 0);
+		set_pathtarget_cost_width(p->root, pt);
+		p->member_cover_path = (Path *) create_projection_path(p->root, crel, crel->cheapest_total_path, pt);
+		p->spec.has_member_rel = true;
+		p->spec.has_member_subset = true;
+	}
+	return true;
+}
+
+/* The statement joins its two relations by an outer or an anti join (LEFT JOIN, NOT EXISTS): the scope that matches the pairs refuses it, and says so */
+bool
+sift_agg_scope_outer_join(const PlannerInfo *root)
+{
+	foreach_node(SpecialJoinInfo, sj, root->join_info_list)
+		if (sj->jointype != JOIN_SEMI && sj->jointype != JOIN_INNER)
+			return true;
+	return false;
+}
+
+/* A semi join names no key of the pairs and counts a member once: one key, or the keys of an array that the scan of their members reads once (the cubes of the keys add up) */
+bool
+sift_agg_scope_semi_ok(ScopePlan *p)
+{
+	return !(p->semi || p->once) || (sift_agg_scope_key_bound(p) && (!p->spec.key_array || p->spec.scan || p->spec.topk) && !p->spec.by_key);
 }

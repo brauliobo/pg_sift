@@ -379,62 +379,8 @@ emit_bucket_cb(void *arg, const SiftScopeCubeAcc *c, int64 key, int32 bucket)
 static bool
 read_months(ScopeState *st, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key, SiftScopeQueryNeeds q, const SiftScopeMonthWindow *w)
 {
-	int32	   *months = NULL;
-	uint32		nm;
-	uint64		in_months = 0;
-	SiftScopeCubeAcc all;
-	bool		exact;
-
-	if (w->empty)
-		return true;
-	st->keys_read++;
-	if (st->time_grain != SCOPE_GRAIN_MONTH)
-	{
-		typedef bool (*ReadGrainFn)(SiftF2Scope *, const ScopeSpec *, const SiftScopeL2Root *, int64, SiftScopeQueryNeeds, const SiftScopeMonthWindow *, SiftScopeEmitBucket, void *, bool *);
-		extern bool sift_f2_scope_read_weeks(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2Root *root, int64 key, SiftScopeQueryNeeds q, const SiftScopeMonthWindow *w, SiftScopeEmitBucket emit, void *arg, bool *inexact);
-		const ReadGrainFn fn = st->time_grain == SCOPE_GRAIN_YEAR ? sift_f2_scope_read_years : st->time_grain == SCOPE_GRAIN_QUARTER ? sift_f2_scope_read_quarters : st->time_grain == SCOPE_GRAIN_WEEK ? sift_f2_scope_read_weeks : sift_f2_scope_read_days;
-
-		if (st->time_grain == SCOPE_GRAIN_DAY && st->merge != NULL && st->spec->month_shifted && st->spec->shift_months != 0)
-			return false;
-		return fn(sc, st->spec, root, key, q, w, emit_bucket_cb, st, &st->inexact);
-	}
-	nm = sift_f2_scope_key_months(sc, root, key, &q, w, &months, &st->inexact);
-	if (st->inexact)
-		return false;
-	for (uint32 i = 0; i < nm; i++)
-	{
-		SiftScopeCubeAcc c;
-
-		CHECK_FOR_INTERRUPTS();
-		if (w->ranged && (months[i] < w->first || months[i] > w->last))
-			continue;
-		if (st->spec->time_type == DATEOID && st->spec->month_utc && !sift_f2_scope_date_utc_bucket_safe(SCOPE_GRAIN_MONTH, months[i]))
-		{
-			pfree(months);
-			st->fallback = "the months of the summary are those of UTC, not of the session time zone";
-			st->inexact = true;
-			return false;
-		}
-		if (!sift_f2_scope_window_month_cube(sc, key, q, w, months[i], &c, &st->inexact))
-			continue;
-		in_months += c.row_count;
-		add_row(st, &c, key, months[i]);
-		sift_scube_free(&c);
-	}
-	if (months != NULL)
-		pfree(months);
-	if (w->ranged)
-		return true;
-	q.month = SIFT_SCOPE_NO_MONTH;
-	if (!sift_f2_scope_key_cube(sc, key, &q, &all, &exact))
-	{
-		st->inexact |= !exact;
-		return in_months == 0;
-	}
-	st->inexact |= !exact;
-	in_months = all.row_count == in_months;
-	sift_scube_free(&all);
-	return in_months;
+	return sift_f2_scope_read_months(sc, st->spec, st->time_grain, st->merge != NULL, root, key, q, w,
+									 emit_bucket_cb, st, &st->keys_read, &st->inexact, &st->fallback);
 }
 
 static void
@@ -456,64 +402,8 @@ read_key(ScopeState *st, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key
 static bool
 read_merged(ScopeState *st, SiftF2Scope *sc, const int64 *keys, uint32 nkeys, const SiftScopeQueryNeeds *q, const SiftScopeMonthWindow *w)
 {
-	SiftScopeCubeAcc all;
-	bool		any = false;
-	int64	   *ak = NULL;
-	uint32		na = keys == NULL ? sift_f2_scope_added_keys(sc, &ak) : 0;
-
-	st->merged_keys = 0;
-	for (uint32 i = 0, j = 0; i < nkeys || j < na;)
-	{
-		SiftScopeL2Root scratch;
-		const SiftScopeL2Root *r = keys == NULL ? (i < nkeys ? sift_scope_root_at(&sc->meta, i, &scratch) : NULL) :
-			sift_scope_l2_find(&sc->meta, keys[i], &scratch);
-		int64		key;
-		const SiftScopeL2Root *root;
-		SiftScopeCubeAcc c;
-
-		if (keys != NULL)
-		{
-			key = keys[i++];
-			root = r;
-		}
-		else if (r != NULL && (j == na || r->scope_key <= ak[j]))
-		{
-			key = r->scope_key;
-			root = r;
-			i++;
-			if (j < na && ak[j] == key)
-				j++;
-		}
-		else
-		{
-			key = ak[j++];
-			root = NULL;
-		}
-		st->keys_read++;
-		if (!sift_f2_scope_read_cube(sc, root, key, *q, w, &c, &st->inexact))
-			continue;
-		st->merged_keys += c.row_count > 0;
-		if (sift_f2_scope_flat_need(q))
-			sift_scube_flatten_leaves(&c);
-		if (any)
-		{
-			sift_scube_merge(&all, &c, NULL);
-			sift_scube_free(&c);
-		}
-		else
-			all = c;
-		any = true;
-	}
-	if (ak != NULL)
-		pfree(ak);
-	if (any)
-	{
-		add_row(st, &all, 0, 0);
-		sift_scube_free(&all);
-	}
-	else if (!st->spec->grouped_const && st->spec->nmap_groups == 0 && st->spec->ngroup_dims == 0 && st->spec->nkey_rel_groups == 0 && st->spec->nbin_bands == 0)
-		add_row(st, sift_scube_none(), 0, 0);
-	return !st->inexact;
+	return sift_f2_scope_read_merged(sc, st->spec, keys, nkeys, q, w, emit_bucket_cb, st,
+									 &st->keys_read, &st->merged_keys, &st->inexact);
 }
 
 static void
@@ -695,16 +585,6 @@ months_exact(const ScopeState *st)
 	return !st->spec->by_month || st->spec->month_utc || sift_scope_monthmap_tz_safe(st->spec->month_zoned, zone_is_utc(session_timezone));
 }
 
-static SiftScopeSpan
-union_window_spans(const SiftScopeMonthWindow *wins, int np)
-{
-	SiftScopeSpan u = {0};
-
-	for (int i = 0; i < np; i++)
-		u = sift_scope_span_union(u, sift_f2_scope_window_span(&wins[i]));
-	return u;
-}
-
 typedef struct OpenSource
 {
 	ScopeSpec  *spec;
@@ -718,30 +598,6 @@ typedef struct OpenSource
 	uint64		keys_read;
 } OpenSource;
 
-static SiftF2Scope *
-open_summary(ScopeState *st, EState *estate, SiftScopeSpan span, const int64 *keys, uint32 nkeys)
-{
-	const ScopeSpec *sp = st->spec;
-	uint32		measures = 0;
-	bool		want_dim_bins = false;
-
-	if (sp->topk)
-		span = SIFT_SPAN_ALL;
-	if (sp->map_each)
-		for (int i = 0; i < Max(sp->nmap_active, 1); i++)
-			measures |= UINT32_C(1) << sp->map_slots[i];
-	else if (sp->nbin_bands > 0 && sp->bin_band_meas >= 0) measures |= UINT32_C(1) << sp->bin_band_meas;
-	for (int j = 0; j < sp->naggs; j++)
-	{
-		if (!(j < 32 && ((sp->map_agg_mask >> j) & 1U)) &&
-			((sp->agg[j].kind != SAGG_COUNT_STAR && sp->agg[j].kind != SAGG_COUNT_DISTINCT) || sp->agg[j].fclause == SCOPE_FCLAUSE_DIST_NOTNULL))
-			measures |= UINT32_C(1) << sp->agg[j].arg.attno;
-		if (sp->has_dim_usage && sp->agg[j].fclause >= 1 && sp->agg[j].fclause <= 63)
-			want_dim_bins = true;
-	}
-	return sift_f2_scope_open_plan(st->rel, sp->summary_oid, sp->summary_gen, sp->ord, estate->es_snapshot, sp->excl_col, keys, nkeys, st->km, measures, sp->dim_mask, sp->map_meas, span, sift_f2_scope_has_agg_kind(sp, true) || sp->by_member, sp->map_each, want_dim_bins);
-}
-
 static bool
 open_source(ScopeState *st, EState *estate, SiftScopeSpan span, OpenSource *os)
 {
@@ -750,7 +606,8 @@ open_source(ScopeState *st, EState *estate, SiftScopeSpan span, OpenSource *os)
 	os->km = st->km;
 	st->kr_vals = NULL;
 	st->kr_nulls = NULL;
-	if (!key_list(st, &os->keys, &os->nkeys) || (os->sc = open_summary(st, estate, span, os->keys, os->nkeys)) == NULL)
+	if (!key_list(st, &os->keys, &os->nkeys) ||
+		(os->sc = sift_f2_scope_open_summary(st->rel, st->spec, st->km, estate->es_snapshot, span, os->keys, os->nkeys)) == NULL)
 		return false;
 	os->kr_vals = st->kr_vals;
 	os->kr_nulls = st->kr_nulls;
@@ -897,7 +754,7 @@ scope_run(ScopeState *st, EState *estate)
 	SiftScopeMonthWindow *wins = np <= (int) lengthof(wins_stack) ? wins_stack : palloc_array(SiftScopeMonthWindow, np);
 	OpenSource	open_stack[4];
 	OpenSource *opened = nscopes <= (int) lengthof(open_stack) ? open_stack : palloc0_array(OpenSource, nscopes);
-	int			nopened = 0;
+	volatile int nopened = 0;
 
 	if (nscopes <= (int) lengthof(open_stack))
 		memset(open_stack, 0, sizeof(open_stack));
@@ -926,7 +783,7 @@ scope_run(ScopeState *st, EState *estate)
 	}
 	if (st->from_summary && nscopes > 0)
 	{
-		const SiftScopeSpan span = union_window_spans(wins, np);
+		const SiftScopeSpan span = sift_f2_scope_union_window_spans(wins, np);
 		Relation	first = st->rel;
 		ScopeSpec  *spec0 = st->spec;
 		SiftKeyMap *km = st->km;

@@ -136,6 +136,17 @@ extern bool sift_f2_scope_read_member(SiftF2Scope *sc, const ScopeSpec *sp, Scop
 									  SiftScopeAddRowFn add_row, void *add_arg,
 									  SiftScopeCubeAcc *rollup_out, bool *has_rollup,
 									  uint64 *keys_read, bool *inexact, const char **fallback);
+extern bool sift_f2_scope_read_months(SiftF2Scope *sc, const ScopeSpec *sp, ScopeTimeGrain grain, bool merging,
+									  const SiftScopeL2Root *root, int64 key, SiftScopeQueryNeeds q,
+									  const SiftScopeMonthWindow *w, SiftScopeAddRowFn add_row, void *add_arg,
+									  uint64 *keys_read, bool *inexact, const char **fallback);
+extern bool sift_f2_scope_read_merged(SiftF2Scope *sc, const ScopeSpec *sp, const int64 *keys, uint32 nkeys,
+									  const SiftScopeQueryNeeds *q, const SiftScopeMonthWindow *w,
+									  SiftScopeAddRowFn add_row, void *add_arg, uint64 *keys_read,
+									  int64 *merged_keys, bool *inexact);
+extern SiftScopeSpan sift_f2_scope_union_window_spans(const SiftScopeMonthWindow *wins, int np);
+extern SiftF2Scope *sift_f2_scope_open_summary(Relation rel, const ScopeSpec *sp, SiftKeyMap *km, Snapshot snap,
+											   SiftScopeSpan span, const int64 *keys, uint32 nkeys);
 
 /* run_map_each.c: CROSS JOIN LATERAL jsonb_each(map) O(1) emission over complete map slots */
 extern void sift_f2_scope_map_each_emit(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeMonthWindow *w,

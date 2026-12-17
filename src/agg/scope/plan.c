@@ -50,10 +50,6 @@
 #include "agg/vexpr.h"
 #include "col/api/rel.h"
 
-static Plan *scope_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans);
-
-const CustomPathMethods sift_agg_scope_path_methods = {"Sift Scope Summary", scope_plan_path, NULL};
-
 static void scope_refuse(const char *why, bool of_shape);
 
 static bool is_int(Oid typid) { return typid == INT2OID || typid == INT4OID || typid == INT8OID; }
@@ -373,51 +369,8 @@ compile_groups(ScopePlan *p)
 		p->spec.key_rel_groups[idx] = (ScopeKeyGroup) {.type = exprType((Node *) ke),.coll = exprCollation((Node *) ke)};
 	}
 	p->spec.grouped_const = !grouped && p->root->parse->groupClause != NIL;
-	if (p->root->parse->groupingSets != NIL)
-	{
-		Index		member_ref = 0;
-		Bitmapset  *period_refs = NULL;
-		bool		has_member_set = false,
-					has_total_set = false;
-
-		if (!p->spec.by_member || p->spec.by_key || p->spec.by_month || p->spec.ngroup_dims > 0 ||
-			p->spec.nkey_rel_groups > 0 || p->spec.map_each || p->spec.nlookups > 0 || p->spec.grouped_const ||
-			p->leaf != NULL || list_length(p->root->parse->groupingSets) != 2)
-			return false;
-		foreach_node(SortGroupClause, sgc, p->root->processed_groupClause)
-		{
-			Node	   *g = get_sortgroupclause_expr(sgc, tlist);
-
-			if (member_var(p, g))
-				member_ref = sgc->tleSortGroupRef;
-			else if (sift_agg_scope_period_col(p, g) != 0)
-				period_refs = bms_add_member(period_refs, (int) sgc->tleSortGroupRef);
-			else
-				return false;
-		}
-		if (member_ref == 0)
-			return false;
-		foreach_ptr(List, set, p->root->parse->groupingSets)
-		{
-			Bitmapset  *refs = NULL;
-
-			foreach_int(ref, set)
-				refs = bms_add_member(refs, ref);
-			if (bms_equal(refs, period_refs))
-				has_total_set = true;
-			else if (bms_is_member((int) member_ref, refs))
-			{
-				refs = bms_del_member(refs, (int) member_ref);
-				if (bms_equal(refs, period_refs))
-					has_member_set = true;
-			}
-			bms_free(refs);
-		}
-		bms_free(period_refs);
-		if (!has_member_set || !has_total_set)
-			return false;
-		p->spec.member_rollup = true;
-	}
+	if (p->root->parse->groupingSets != NIL && !sift_agg_scope_compile_member_rollup(p, tlist))
+		return false;
 	return true;
 }
 
@@ -1009,40 +962,4 @@ sift_agg_scope_upper_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptI
 		why = why != NULL ? why : p.why;
 	}
 	scope_refuse(why, false);
-}
-
-static Plan *
-scope_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans)
-{
-	CustomScan *cs = makeNode(CustomScan);
-	List	   *scopes = linitial(best->custom_private);
-	const ScopeSpec *spec = sift_agg_scope_spec_unpack(linitial(scopes));
-
-	cs->scan.plan.targetlist = spec->scan ? sift_vn_rewrite_tlist(tlist) : tlist;
-	cs->scan.scanrelid = 0;
-	cs->flags = best->flags;
-	cs->scan.plan.parallel_safe = best->path.parallel_safe;
-	cs->custom_plans = custom_plans;
-	cs->custom_private = list_concat(list_make1(linitial(best->custom_private)), list_copy_tail(best->custom_private, 4));
-	cs->custom_scan_tlist = lsecond(best->custom_private);
-	cs->scan.plan.qual = (List *) (spec->scan ? sift_vn_rewrite_aggs((Node *) lthird(best->custom_private)) : lthird(best->custom_private));
-	cs->custom_exprs = lfourth(best->custom_private);
-	cs->methods = spec->scan ? &sift_agg_scope_scan_methods : sift_store_ops_require(spec->relid, spec->is_table)->scope->exec;
-	foreach_ptr(List, scope, scopes)
-	{
-		const List *ints = linitial(scope);
-		const Oid	fetch_idx = (Oid) list_nth_int(ints, 32);
-		const Oid	summary = (Oid) list_nth_int(ints, 34);
-
-		root->glob->relationOids = lappend_oid(root->glob->relationOids, (Oid) linitial_int(ints));
-		if (OidIsValid(summary))
-			root->glob->relationOids = lappend_oid(root->glob->relationOids, summary);
-		if (OidIsValid(fetch_idx))
-			root->glob->relationOids = lappend_oid(root->glob->relationOids, fetch_idx);
-	}
-	for (int k = 0; k < spec->ntopk_dims; k++)
-		if (OidIsValid(spec->topk_dims[k].pk_index))
-			root->glob->relationOids = lappend_oid(lappend_oid(root->glob->relationOids, spec->topk_dims[k].pk_index),
-												   IndexGetRelation(spec->topk_dims[k].pk_index, false));
-	return &cs->scan.plan;
 }

@@ -16,6 +16,7 @@
 #include "agg/cost/card.h"
 #include "agg/cost/cost.h"
 #include "agg/cost/model.h"
+#include "agg/expr/num.h"
 #include "agg/expr/pg.h"
 #include "agg/part_prune.h"
 #include "agg/plan/ast.h"
@@ -29,6 +30,9 @@
 #include "agg/settings.h"
 #include "agg/source_rel.h"
 #include "agg/unnest/exists.h"
+#include "agg/vexpr.h"
+#include "catalog/index.h"
+#include "col/api/rel.h"
 #include "core/compat.h"
 #include "core/opclass.h"
 
@@ -637,3 +641,41 @@ sift_agg_scope_add_path(List *parts, RelOptInfo *input_rel, RelOptInfo *out, Gro
 	sift_agg_arm_priced("scope", cp->path.total_cost, sift_agg_normal_cost(out, -1));
 	add_path(out, &cp->path);
 }
+
+static Plan *
+scope_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans)
+{
+	CustomScan *cs = makeNode(CustomScan);
+	List	   *scopes = linitial(best->custom_private);
+	const ScopeSpec *spec = sift_agg_scope_spec_unpack(linitial(scopes));
+
+	cs->scan.plan.targetlist = spec->scan ? sift_vn_rewrite_tlist(tlist) : tlist;
+	cs->scan.scanrelid = 0;
+	cs->flags = best->flags;
+	cs->scan.plan.parallel_safe = best->path.parallel_safe;
+	cs->custom_plans = custom_plans;
+	cs->custom_private = list_concat(list_make1(linitial(best->custom_private)), list_copy_tail(best->custom_private, 4));
+	cs->custom_scan_tlist = lsecond(best->custom_private);
+	cs->scan.plan.qual = (List *) (spec->scan ? sift_vn_rewrite_aggs((Node *) lthird(best->custom_private)) : lthird(best->custom_private));
+	cs->custom_exprs = lfourth(best->custom_private);
+	cs->methods = spec->scan ? &sift_agg_scope_scan_methods : sift_store_ops_require(spec->relid, spec->is_table)->scope->exec;
+	foreach_ptr(List, scope, scopes)
+	{
+		const List *ints = linitial(scope);
+		const Oid	fetch_idx = (Oid) list_nth_int(ints, 32);
+		const Oid	summary = (Oid) list_nth_int(ints, 34);
+
+		root->glob->relationOids = lappend_oid(root->glob->relationOids, (Oid) linitial_int(ints));
+		if (OidIsValid(summary))
+			root->glob->relationOids = lappend_oid(root->glob->relationOids, summary);
+		if (OidIsValid(fetch_idx))
+			root->glob->relationOids = lappend_oid(root->glob->relationOids, fetch_idx);
+	}
+	for (int k = 0; k < spec->ntopk_dims; k++)
+		if (OidIsValid(spec->topk_dims[k].pk_index))
+			root->glob->relationOids = lappend_oid(lappend_oid(root->glob->relationOids, spec->topk_dims[k].pk_index),
+												   IndexGetRelation(spec->topk_dims[k].pk_index, false));
+	return &cs->scan.plan;
+}
+
+const CustomPathMethods sift_agg_scope_path_methods = {"Sift Scope Summary", scope_plan_path, NULL};

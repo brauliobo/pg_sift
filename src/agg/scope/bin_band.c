@@ -6,6 +6,7 @@
 
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
+#include "optimizer/optimizer.h"
 
 #include "agg/scope/ext.h"
 #include "agg/scope/scope.h"
@@ -147,5 +148,54 @@ sift_agg_scope_finalize_bin_bands(ScopePlan *p)
 		else if (a->kind == SAGG_COUNT && a->arg.attno != p->spec.bin_band_meas)
 			return false;
 	}
+	return true;
+}
+
+bool
+sift_agg_scope_compile_member_rollup(ScopePlan *p, List *tlist)
+{
+	Index		member_ref = 0;
+	Bitmapset  *period_refs = NULL;
+	bool		has_member_set = false,
+				has_total_set = false;
+
+	if (!p->spec.by_member || p->spec.by_key || p->spec.by_month || p->spec.ngroup_dims > 0 ||
+		p->spec.nkey_rel_groups > 0 || p->spec.map_each || p->spec.nlookups > 0 || p->spec.grouped_const ||
+		p->leaf != NULL || list_length(p->root->parse->groupingSets) != 2)
+		return false;
+	foreach_node(SortGroupClause, sgc, p->root->processed_groupClause)
+	{
+		Node	   *g = get_sortgroupclause_expr(sgc, tlist);
+		const Node *bare = sift_agg_strip_relabel(g);
+
+		if (bare != NULL && IsA(bare, Var) && sift_agg_scope_index_col(p, (const Var *) bare) == p->layout.member_col)
+			member_ref = sgc->tleSortGroupRef;
+		else if (sift_agg_scope_period_col(p, g) != 0)
+			period_refs = bms_add_member(period_refs, (int) sgc->tleSortGroupRef);
+		else
+			return false;
+	}
+	if (member_ref == 0)
+		return false;
+	foreach_ptr(List, set, p->root->parse->groupingSets)
+	{
+		Bitmapset  *refs = NULL;
+
+		foreach_int(ref, set)
+			refs = bms_add_member(refs, ref);
+		if (bms_equal(refs, period_refs))
+			has_total_set = true;
+		else if (bms_is_member((int) member_ref, refs))
+		{
+			refs = bms_del_member(refs, (int) member_ref);
+			if (bms_equal(refs, period_refs))
+				has_member_set = true;
+		}
+		bms_free(refs);
+	}
+	bms_free(period_refs);
+	if (!has_member_set || !has_total_set)
+		return false;
+	p->spec.member_rollup = true;
 	return true;
 }
