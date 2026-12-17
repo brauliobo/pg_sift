@@ -18,6 +18,7 @@
 #include "core/meta_peek.h"
 #include "core/quarantine/quarantine.h"
 #include "core/sift.h"
+#include "core/steps.h"
 
 SiftScanCacheStats *sift_active_cache_stats = NULL;
 
@@ -129,8 +130,10 @@ print_refusal_text(ExplainState *es, const SiftRefusalNote *n)
 			appendStringInfo(&b, "%scube=%d", n->candidate_am != NULL ? ", " : "", n->cube_ordinal);
 		if (n->coverage >= 0.0)
 			appendStringInfo(&b, "%scoverage=%.1f%%", (n->candidate_am != NULL || n->cube_ordinal >= 0) ? ", " : "", n->coverage * 100.0);
+		if (n->linked_ratio >= 0.0)
+			appendStringInfo(&b, "%slinked=%.1f%%", (n->candidate_am != NULL || n->cube_ordinal >= 0 || n->coverage >= 0.0) ? ", " : "", n->linked_ratio * 100.0);
 		if (n->scan_cost > 0.0)
-			appendStringInfo(&b, "%scost=%.2f", (n->candidate_am != NULL || n->cube_ordinal >= 0 || n->coverage >= 0.0) ? ", " : "", n->scan_cost);
+			appendStringInfo(&b, "%scost=%.2f", (n->candidate_am != NULL || n->cube_ordinal >= 0 || n->coverage >= 0.0 || n->linked_ratio >= 0.0) ? ", " : "", n->scan_cost);
 		appendStringInfo(&b, ") [%s] — %s", n->slug, n->reason);
 		ExplainPropertyText("Sift Refusal", b.data, es);
 		pfree(b.data);
@@ -148,8 +151,10 @@ print_refusals(ExplainState *es)
 	else if (notes != NIL)
 	{
 		ExplainOpenGroup("Sift Refusals", "Sift Refusals", false, es);
+		SIFT_LINEAR_WALK(note_w, list_length(notes));
 		foreach_ptr(SiftRefusalNote, n, notes)
 		{
+			SIFT_WALK_STEP(note_w);
 			ExplainOpenGroup("Sift Refusal", NULL, true, es);
 			ExplainPropertyText("Arm", n->arm, es);
 			ExplainPropertyText("Slug", n->slug, es);
@@ -166,6 +171,8 @@ print_refusals(ExplainState *es)
 					ExplainPropertyInteger("Cube", NULL, n->cube_ordinal, es);
 				if (n->coverage >= 0.0)
 					ExplainPropertyFloat("Coverage", "%", n->coverage * 100.0, 1, es);
+				if (n->linked_ratio >= 0.0)
+					ExplainPropertyFloat("Linked Row Ratio", "%", n->linked_ratio * 100.0, 1, es);
 				if (n->scan_cost > 0.0)
 					ExplainPropertyFloat("Scan Cost", NULL, n->scan_cost, 2, es);
 				if (n->normal_cost >= 0.0)

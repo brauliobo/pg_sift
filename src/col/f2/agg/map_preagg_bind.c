@@ -633,10 +633,11 @@ sift_agg_map_open_stored(SiftAggMapPreagg *m)
 	Relation base = m->u->host;
 	const Oid am = sift_catalog()->preagg_am;
 	const int	group_leaf = m->u->x->elem.group_leaf;
-	const SiftColSchema *schema = m->u->ps.npred > 0
-		? (m->u->table ? sift_f2_store_open(base)->schema : sift_col_rel(base)->schema) : NULL;
+	const SiftColSchema *schema = m->u->table ? sift_f2_store_open(base)->schema : sift_col_rel(base)->schema;
+	List	   *oids = sift_preagg_stored_indexes(heap, sift_agg_map_preagg_preferred(m->spec));
 
-	foreach_oid(oid, sift_preagg_stored_indexes(heap, sift_agg_map_preagg_preferred(m->spec)))
+	SIFT_LINEAR_WALK(oid_w, list_length(oids));
+	foreach_oid(oid, oids)
 	{
 		int			cand_group_leaf = -1;
 		SiftPreaggGranularity gran = SIFT_PREAGG_PART;
@@ -644,13 +645,16 @@ sift_agg_map_open_stored(SiftAggMapPreagg *m)
 		Bitmapset  *implied = NULL;
 		SiftPreaggStored *stored;
 
+		SIFT_WALK_STEP(oid_w);
+
 		if (sift_relid_relam(oid) != am)
 			continue;
 		if (!cached_map_preagg_spec(heap, base, oid, m->spec->fact_quals,
 									schema, m->u->ps.pred, m->u->ps.npred,
 									&cand_group_leaf, &gran, &layout, &implied))
 			continue;
-		if (group_leaf >= 0 && cand_group_leaf != group_leaf)
+		if ((group_leaf >= 0 && cand_group_leaf != group_leaf) ||
+			!sift_agg_map_layout_req_dims_ok(m->spec, base, schema, &layout))
 		{
 			bms_free(implied);
 			continue;

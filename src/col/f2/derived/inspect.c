@@ -410,7 +410,7 @@ sift_derived_note_unusable(Relation index, const SiftDerivedBase *base, const Si
 {
 	SiftDerivedState state;
 	AggRefusal	why;
-	SiftRefusalCandidate cand = {.indexoid = RelationGetRelid(index), .amoid = index->rd_rel->relam, .cube_ordinal = -1, .coverage = -1.0};
+	SiftRefusalCandidate cand = {.indexoid = RelationGetRelid(index), .amoid = index->rd_rel->relam, .cube_ordinal = -1, .coverage = -1.0, .linked_ratio = -1.0};
 
 	if (!sift_agg_arms_noted())
 		return;

@@ -107,7 +107,7 @@ static double
 choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec, double groups, double rows, Cost normal, Cost emit)
 {
 	const Oid   am = sift_catalog()->preagg_am;
-	SiftDerivedPreaggCost best = {.rows = rows, .cube = -1, .cube_ordinal = -1, .coverage = -1.0};
+	SiftDerivedPreaggCost best = {.rows = rows, .cube = -1, .cube_ordinal = -1, .coverage = -1.0, .linked_ratio = -1.0};
 	double      best_lookup_cost = DBL_MAX;
 	Relation    heap;
 	Relation    base;
@@ -129,12 +129,16 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 		extract_actual_clauses(rel->baserestrictinfo, true) != NIL)))
 	{
 		if (sift_agg_arms_noted())
+		{
+			SIFT_LINEAR_WALK(ref_w, list_length(indexes));
 			foreach_node(IndexOptInfo, ix, indexes)
 			{
-				SiftRefusalCandidate cand = {.indexoid = ix->indexoid, .amoid = am, .cube_ordinal = -1, .coverage = -1.0};
+				SiftRefusalCandidate cand = {.indexoid = ix->indexoid, .amoid = am, .cube_ordinal = -1, .coverage = -1.0, .linked_ratio = -1.0};
 
+				SIFT_WALK_STEP(ref_w);
 				sift_agg_arm_candidate_refused("sift_preagg", &cand, AGG_REFUSE_DERIVED_SHAPE, get_rel_name(ix->indexoid), true);
 			}
+		}
 		return rows;
 	}
 	clauses = spec->fact_quals;
@@ -151,7 +155,7 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 			SiftDerivedPreaggCost cost;
 			SiftAggSpec probe = *spec;
 			Oid			base_oid;
-			SiftRefusalCandidate cand = {.indexoid = ix->indexoid,.amoid = am,.cube_ordinal = -1,.coverage = -1.0};
+			SiftRefusalCandidate cand = {.indexoid = ix->indexoid,.amoid = am,.cube_ordinal = -1,.coverage = -1.0,.linked_ratio = -1.0};
 
 			SIFT_WALK_STEP(ix_w);
 			base_oid = sift_derived_plan_base_oid(heap, ix->indexoid);
@@ -228,6 +232,7 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 
 				cand.cube_ordinal = cost.cube_ordinal;
 				cand.coverage = cost.coverage;
+				cand.linked_ratio = cost.linked_ratio;
 				sift_agg_arm_candidate_priced("sift_preagg", &cand, cand_cost, normal);
 			}
 			if (cost.rows < rows && (best.rows == rows || cost.rank < best.rank ||

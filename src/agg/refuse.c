@@ -78,7 +78,8 @@ typedef struct ArmPrice
 	Oid			candidate_oid;	/* InvalidOid for generic arms; candidate index OID for competing derived/preagg arms */
 	Oid			candidate_am;	/* access method OID of candidate_oid */
 	int			cube_ordinal;	/* matched cube ordinal (-1 if unset) */
-	double		coverage;		/* estimated coverage fraction in [0, 1] (< 0 if unset) */
+	double		coverage;		/* estimated effective coverage fraction in [0, 1] (< 0 if unset) */
+	double		linked_ratio;	/* linked_rows / rows ratio in [0, 1] (< 0 if unset) */
 } ArmPrice;
 
 static List *arms;
@@ -155,33 +156,48 @@ explain_note(const char *arm, const char *slug, const char *reason, const ArmPri
 		.cube_ordinal = a != NULL ? a->cube_ordinal : -1,
 		.scan_cost = scan,
 		.normal_cost = normal,
-		.coverage = a != NULL ? a->coverage : -1.0
+		.coverage = a != NULL ? a->coverage : -1.0,
+		.linked_ratio = a != NULL ? a->linked_ratio : -1.0
 	};
 	if (OidIsValid(coid))
 	{
-		char	   *rname = get_rel_name(coid);
-
-		if (rname != NULL)
-			n->candidate_name = pstrdup(rname);
+		char *rname = get_rel_name(coid);
+		if (rname != NULL) n->candidate_name = pstrdup(rname);
 	}
 	if (OidIsValid(cam))
 	{
-		char	   *amname = get_am_name(cam);
-
-		if (amname != NULL)
-			n->candidate_am = pstrdup(amname);
+		char *amname = get_am_name(cam);
+		if (amname != NULL) n->candidate_am = pstrdup(amname);
 	}
 	explained = lappend(explained, n);
 	MemoryContextSwitchTo(old);
 }
 
 static void
-emit_arm(const char *name, AggRefusal why, const char *detail, bool used, double scan, double normal, const ArmPrice *a)
+emit_arm(const char *name, AggRefusal why, const char *detail, bool used, double scan, double normal, const ArmPrice *a, const ArmPrice *winner)
 {
 	const bool	has_why = why > AGG_REFUSE_NONE && why < AGG_REFUSE_COUNT;
 	const char *slug = has_why ? refusals[why].slug : NULL;
 	const char *action = has_why ? refusals[why].action : NULL;
-	const char *reason = !has_why ? NULL : detail ? psprintf("%s (%s)", refusals[why].text, detail) : refusals[why].text;
+	const char *base_text = has_why ? refusals[why].text : NULL;
+	const char *reason;
+
+	if (why == AGG_REFUSE_COST && a != NULL && OidIsValid(a->candidate_oid) && why != a->why)
+	{
+		if (winner != NULL)
+		{
+			char *wname = get_rel_name(winner->candidate_oid);
+			base_text = "another summary candidate was selected";
+			detail = explaining ? psprintf("winner=%s, scan_cost=%.2f vs winner_cost=%.2f, normal_cost=%.2f",
+										   wname ? wname : "summary", a->scan, winner->scan, a->normal) : NULL;
+		}
+		else if (a->normal >= 0 && a->scan * PG_COST_FUZZ < a->normal)
+		{
+			base_text = "another plan was chosen";
+			detail = explaining ? psprintf("scan_cost=%.2f vs base_cost=%.2f", a->scan, a->normal) : NULL;
+		}
+	}
+	reason = !has_why ? NULL : detail ? psprintf("%s (%s)", base_text, detail) : base_text;
 
 	if (why_store != NULL)
 	{
@@ -208,20 +224,17 @@ emit_arm(const char *name, AggRefusal why, const char *detail, bool used, double
 
 /* a decision about the plan of the statement as a whole */
 static void
-agg_report_arm(const char *name, AggRefusal why, const char *detail, bool used, double scan, double normal, const ArmPrice *a)
+agg_report_arm(const char *name, AggRefusal why, const char *detail, bool used, double scan, double normal, const ArmPrice *a, const ArmPrice *winner)
 {
 	if (!sift_explain_refusals)
 		return;
 	if (!used && why != AGG_REFUSE_NONE)
 		sift_stats_refusal(why, -1);
-	emit_arm(name, why, detail, used, scan, normal, a);
+	emit_arm(name, why, detail, used, scan, normal, a, winner);
 }
 
 static void
-agg_report(const char *name, AggRefusal why, const char *detail, bool used, double scan, double normal)
-{
-	agg_report_arm(name, why, detail, used, scan, normal, NULL);
-}
+agg_report(const char *name, AggRefusal why, const char *detail, bool used, double scan, double normal) { agg_report_arm(name, why, detail, used, scan, normal, NULL, NULL); }
 
 /* the arms of the statement being planned are kept: for sift.explain_why, or for the report of EXPLAIN (SIFT) */
 static bool
@@ -283,7 +296,7 @@ arm_of_candidate(const char *name, Oid candidate_oid)
 	sift_xact_touch();
 	old = MemoryContextSwitchTo(arms_cx);
 	a = palloc(sizeof(ArmPrice));
-	*a = (ArmPrice) {name, get_float8_infinity(), -1, false, AGG_REFUSE_NONE, NULL, 0, NULL, false, false, NULL, 0, 0, cur_query_level, candidate_oid, InvalidOid, -1, -1.0};
+	*a = (ArmPrice) {name, get_float8_infinity(), -1, false, AGG_REFUSE_NONE, NULL, 0, NULL, false, false, NULL, 0, 0, cur_query_level, candidate_oid, InvalidOid, -1, -1.0, -1.0};
 	arms = lappend(arms, a);
 	MemoryContextSwitchTo(old);
 	return a;
@@ -298,14 +311,11 @@ arm_of(const char *name)
 static void
 apply_candidate(ArmPrice *a, const SiftRefusalCandidate *cand)
 {
-	if (cand == NULL)
-		return;
-	if (OidIsValid(cand->amoid))
-		a->candidate_am = cand->amoid;
-	if (cand->cube_ordinal >= 0)
-		a->cube_ordinal = cand->cube_ordinal;
-	if (cand->coverage >= 0.0)
-		a->coverage = cand->coverage;
+	if (cand == NULL) return;
+	if (OidIsValid(cand->amoid)) a->candidate_am = cand->amoid;
+	if (cand->cube_ordinal >= 0) a->cube_ordinal = cand->cube_ordinal;
+	if (cand->coverage >= 0.0) a->coverage = cand->coverage;
+	if (cand->linked_ratio >= 0.0) a->linked_ratio = cand->linked_ratio;
 }
 
 void
@@ -488,7 +498,7 @@ sift_agg_arms_restore(void *saved, const char *cost_arm, unsigned propagate_mask
 	if (cost_arm == NULL)
 		return;
 	a = arm_of(cost_arm);
-	*a = (ArmPrice) {cost_arm, scan_cost, normal_cost, false, AGG_REFUSE_COST, NULL, 0, NULL, false, false, NULL, a->scan_rows, a->scan_rows, a->level, a->candidate_oid, a->candidate_am, a->cube_ordinal, a->coverage};
+	*a = (ArmPrice) {cost_arm, scan_cost, normal_cost, false, AGG_REFUSE_COST, NULL, 0, NULL, false, false, NULL, a->scan_rows, a->scan_rows, a->level, a->candidate_oid, a->candidate_am, a->cube_ordinal, a->coverage, a->linked_ratio};
 }
 
 /* sift.explain_why is planning the statement: the rows of its arms are kept */
@@ -579,10 +589,12 @@ why_arms(const PlannedStmt *ps)
 	bool		derived_done = false;
 
 	flush_trial_refusals();
+	SIFT_LINEAR_WALK(arm_w, list_length(arms));
 	foreach_ptr(ArmPrice, a, arms)
 	{
 		ListCell   *lc = NULL;
 
+		SIFT_WALK_STEP(arm_w);
 		foreach(lc, top)
 			if (((ArmPrice *) lfirst(lc))->candidate_oid == a->candidate_oid &&
 				strcmp(((ArmPrice *) lfirst(lc))->name, a->name) == 0)
@@ -594,33 +606,46 @@ why_arms(const PlannedStmt *ps)
 		if (lc == NULL)
 			top = lappend(top, a);
 	}
-	SIFT_LINEAR_WALK(top_w, list_length(top));
-	foreach_ptr(ArmPrice, a, top)
 	{
-		SIFT_WALK_STEP(top_w);
-		if (ps != NULL)
-		{
-			if (strcmp(a->name, "scope") == 0)
-				a->used = isinf(a->scan) ? sift_agg_scope_planned(ps) : sift_agg_scope_scan_planned(ps);
-			else if (OidIsValid(a->candidate_oid) || strncmp(a->name, "sift_", 5) == 0)
-			{
-				if (!derived_done)
-				{
-					sift_agg_stmt_collect_derived(ps, &used_oids, &used_ams);
-					derived_done = true;
-				}
-				a->used = OidIsValid(a->candidate_oid) ? list_member_oid(used_oids, a->candidate_oid)
-					: list_member_oid(used_ams, get_index_am_oid(a->name, true));
-			}
-			else
-				for (int i = 0; i < lengthof(agg_arm_names); i++)
-					if (strcmp(a->name, agg_arm_names[i]) == 0)
-						a->used = a->level == 1 ? sift_agg_plan_top_arm_used(ps->planTree, a->name) :
-							plan_has(ps->planTree, ps->subplans, arm_match, (Oid) i);
-		}
-		const bool	priced = !isinf(a->scan) && !refused_larger(a);
+		const ArmPrice *winner = NULL;
 
-		agg_report_arm(a->name, arm_why(a), arm_detail(a), a->used, priced ? a->scan : 0, priced ? a->normal : -1, a);
+		SIFT_LINEAR_WALK(top_w, list_length(top));
+		foreach_ptr(ArmPrice, a, top)
+		{
+			SIFT_WALK_STEP(top_w);
+			if (ps != NULL)
+			{
+				if (strcmp(a->name, "scope") == 0)
+					a->used = isinf(a->scan) ? sift_agg_scope_planned(ps) : sift_agg_scope_scan_planned(ps);
+				else if (OidIsValid(a->candidate_oid) || strncmp(a->name, "sift_", 5) == 0)
+				{
+					if (!derived_done)
+					{
+						sift_agg_stmt_collect_derived(ps, &used_oids, &used_ams);
+						derived_done = true;
+					}
+					a->used = OidIsValid(a->candidate_oid) ? list_member_oid(used_oids, a->candidate_oid)
+						: list_member_oid(used_ams, get_index_am_oid(a->name, true));
+					if (a->used && OidIsValid(a->candidate_oid) && winner == NULL)
+						winner = a;
+				}
+				else
+					for (int i = 0; i < lengthof(agg_arm_names); i++)
+						if (strcmp(a->name, agg_arm_names[i]) == 0)
+							a->used = a->level == 1 ? sift_agg_plan_top_arm_used(ps->planTree, a->name) :
+								plan_has(ps->planTree, ps->subplans, arm_match, (Oid) i);
+			}
+		}
+		SIFT_LINEAR_WALK(rep_w, list_length(top));
+		foreach_ptr(ArmPrice, a, top)
+		{
+			const bool	priced = !isinf(a->scan) && !refused_larger(a);
+			const ArmPrice *w = (!a->used && winner != NULL && OidIsValid(a->candidate_oid) &&
+								 strcmp(winner->name, a->name) == 0) ? winner : NULL;
+
+			SIFT_WALK_STEP(rep_w);
+			agg_report_arm(a->name, arm_why(a), arm_detail(a), a->used, priced ? a->scan : 0, priced ? a->normal : -1, a, w);
+		}
 	}
 	list_free(used_oids);
 	list_free(used_ams);
@@ -712,18 +737,10 @@ forget_arms(void)
 }
 
 static void
-forget_arms_xact(XactEvent event, void *arg)
-{
-	if (event == XACT_EVENT_ABORT)
-		forget_arms();
-}
+forget_arms_xact(XactEvent event, void *arg) { if (event == XACT_EVENT_ABORT) forget_arms(); }
 
 static void
-forget_arms_subxact(SubXactEvent event, SubTransactionId my_subid, SubTransactionId parent_subid, void *arg)
-{
-	if (event == SUBXACT_EVENT_ABORT_SUB)
-		forget_arms();
-}
+forget_arms_subxact(SubXactEvent event, SubTransactionId my_subid, SubTransactionId parent_subid, void *arg) { if (event == SUBXACT_EVENT_ABORT_SUB) forget_arms(); }
 
 typedef bool (*PlanTest) (const Plan *p, Oid amoid);
 

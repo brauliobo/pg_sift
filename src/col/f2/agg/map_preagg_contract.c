@@ -3,11 +3,23 @@
  */
 #include "postgres.h"
 
+#include "catalog/pg_type_d.h"
+#include "datatype/timestamp.h"
+#include "nodes/nodeFuncs.h"
+#include "utils/date.h"
+#include "utils/datetime.h"
+#include "utils/fmgroids.h"
+#include "utils/lsyscache.h"
+
+#include "agg/pg_exec.h"
 #include "agg/unnest/cells.h"
+#include "agg/unnest/cells_int.h"
 #include "col/f2/agg/map_preagg_contract.h"
 #include "col/f2/agg/map_preagg_int.h"
+#include "col/f2/agg/preagg_dist.h"
 #include "col/f2/agg/preagg_internal.h"
 #include "col/f2/store/store.h"
+#include "core/steps.h"
 
 bool
 sift_agg_map_preagg_spec_ok(const SiftAggSpec *spec, const SiftAggElemEval *eev, uint64 *dims_out)
@@ -63,16 +75,343 @@ cube_has_dist_leaf(const SiftPreaggCubeDesc *cd, int leaf)
 }
 
 static bool
+schema_zone_const_col_ok(const SiftColSchema *schema, int leaf)
+{
+	const SiftColDef *d;
+
+	if (schema == NULL || leaf < 0 || leaf >= schema->ncols)
+		return false;
+	d = &schema->cols[leaf];
+	return d->parent < 0 && d->lane == 0 && !sift_col_def_is_wide(d) &&
+		!(d->flags & SIFT_COLD_LOSSY) && (d->path == NULL || d->path[0] == '\0') &&
+		d->store == SIFT_COLS_INT;
+}
+
+static bool
+cube_req_leaf_ok(const SiftPreaggCubeDesc *cd, const SiftColSchema *schema,
+				 int leaf, bool is_str, bool month_inv, bool *direct_out)
+{
+	const SiftPreaggDimKind want = is_str ? SIFT_PDIM_DICT32 : SIFT_PDIM_INT64;
+
+	if (leaf < 0 || schema == NULL || leaf >= schema->ncols)
+		return false;
+	if (sift_agg_preagg_find_dim_kind(cd, leaf, want) >= 0)
+		return true;
+	if (!is_str && schema->cols[leaf].type == SIFT_COLT_DATE &&
+		sift_agg_preagg_find_dim_kind(cd, leaf, SIFT_PDIM_DATE_DAY) >= 0)
+		return true;
+	if (month_inv &&
+		(sift_agg_preagg_find_dim_kind(cd, leaf, SIFT_PDIM_MONTH) >= 0 ||
+		 sift_agg_preagg_find_dim_kind(cd, leaf, SIFT_PDIM_DATE_MONTH) >= 0))
+		return true;
+	if (!is_str && schema_zone_const_col_ok(schema, leaf))
+	{
+		if (direct_out != NULL)
+			*direct_out = false;
+		return true;
+	}
+	return false;
+}
+
+static int
+attno_leaf(const SiftColSchema *schema, const int *first, AttrNumber attno)
+{
+	if (sift_agg_vatt_is_json(attno))
+		return sift_agg_vatt_leaf(attno);
+	if (attno > 0 && first != NULL)
+	{
+		const int	leaf = first[attno];
+
+		if (leaf >= 0 && leaf < schema->ncols)
+			return leaf;
+	}
+	return -1;
+}
+
+bool
+sift_agg_map_cube_req_dims_ok(const SiftAggSpec *spec, Relation base,
+							  const SiftColSchema *schema, const int *first,
+							  const SiftPreaggCubeDesc *cd, bool *dim_direct_out)
+{
+	bool		direct = true;
+	int			range_dim = -1;
+	int			shift_derive = -1;
+	int			shift_jexpr = -1;
+
+	if (dim_direct_out != NULL)
+		*dim_direct_out = true;
+	if (spec == NULL || schema == NULL || cd == NULL)
+		return true;
+	if (spec->ext != NULL)
+	{
+		for (int d = 0; d < spec->ext->ndims; d++)
+			if (spec->ext->dim[d].mode == SAGG_J_RANGE_SMALL)
+			{
+				range_dim = d;
+				break;
+			}
+		for (int d = 0; d < spec->ext->ndims; d++)
+		{
+			const SiftAggXDim *xd = &spec->ext->dim[d];
+
+			if (xd->mode == SAGG_J_LEFT_EQUI && xd->npay > 0 && !xd->first_row && !xd->probed)
+			{
+				for (int k = 0; k < xd->nkeys; k++)
+					if (xd->fsrc[k] == SAGG_SRC_ATTR)
+					{
+						const int	leaf = attno_leaf(schema, first, xd->fatt[k]);
+						const bool	is_str = sift_agg_class(xd->ftype[k]) == SAGG_C_TEXT;
+
+						if (!cube_req_leaf_ok(cd, schema, leaf, is_str, false, &direct))
+							return false;
+					}
+			}
+		}
+	}
+	for (int i = 0; i < spec->nkeys; i++)
+	{
+		const SiftAggCol *k = &spec->key[i];
+		SiftAggCol	date_col;
+		int			iv_pay,
+					date_rcol;
+		Interval	const_iv;
+		SiftMonthUnit unit;
+
+		if (sift_agg_key_bin(spec, i) != NULL)
+			break;
+		if (k->derive > 0 &&
+			sift_agg_month_expr_derive(spec, k->derive - 1, range_dim, &unit, &date_col, &iv_pay, &const_iv))
+		{
+			shift_derive = k->derive - 1;
+			break;
+		}
+		if (k->derive == 0 && k->src == SAGG_SRC_DIM && k->dim == SIFT_AGG_JOINED_DIM &&
+			sift_agg_month_expr_jexpr(spec, k->slot, range_dim, true, &unit, &date_rcol, &iv_pay, &const_iv))
+		{
+			shift_jexpr = k->slot;
+			break;
+		}
+	}
+	for (int i = 0; i < spec->nkeys; i++)
+	{
+		const SiftAggCol *k = &spec->key[i];
+
+		if (k->derive == 0 && k->src == SAGG_SRC_ATTR && !sift_agg_cells_month_key_ok(spec, i))
+		{
+			const int	leaf = spec_col_leaf(spec, base, schema, first, k);
+			const bool	is_str = sift_agg_class(k->typid) == SAGG_C_TEXT;
+
+			if (!cube_req_leaf_ok(cd, schema, leaf, is_str, false, &direct))
+				return false;
+		}
+	}
+	if (spec->ext != NULL)
+	{
+		SIFT_LINEAR_WALK(je_w, list_length(spec->ext->jexpr));
+		foreach_ptr(Expr, je, spec->ext->jexpr)
+		{
+			const int	ji = foreach_current_index(je);
+			List	   *vars = NIL;
+
+			SIFT_WALK_STEP(je_w);
+			if (ji == shift_jexpr)
+				continue;
+			if (!sift_agg_pgexpr_vars(je, SIFT_AGG_PGX_RELID, 0, &vars))
+				continue;
+			SIFT_LINEAR_WALK(v_w, list_length(vars));
+			foreach_ptr(Var, v, vars)
+			{
+				const int	ridx = v->varattno - 1;
+
+				SIFT_WALK_STEP(v_w);
+
+				if (ridx >= 0 && ridx < spec->ext->nrcol &&
+					sift_agg_cells_attr_input_ok(&spec->ext->rcol[ridx]))
+				{
+					const SiftAggCol *rc = &spec->ext->rcol[ridx];
+					const int	leaf = spec_col_leaf(spec, base, schema, first, rc);
+					const bool	is_str = sift_agg_class(rc->typid) == SAGG_C_TEXT;
+
+					if (!cube_req_leaf_ok(cd, schema, leaf, is_str, false, &direct))
+					{
+						list_free(vars);
+						return false;
+					}
+				}
+			}
+			list_free(vars);
+		}
+	}
+	for (int k = 0; k < spec->nderive; k++)
+	{
+		SiftAggPgItem it;
+		bool		minv;
+
+		if (spec->derive[k].kind != SVD_PG_EXPR || k == shift_derive)
+			continue;
+		sift_agg_pgexpr_item(spec, &spec->derive[k], &it);
+		minv = sift_agg_month_invariant_derive(spec, k);
+		for (int c = 0; c < it.nin; c++)
+			if (sift_agg_cells_attr_input_ok(&it.col[c]))
+			{
+				const int	leaf = spec_col_leaf(spec, base, schema, first, &it.col[c]);
+				const bool	is_str = sift_agg_class(it.col[c].typid) == SAGG_C_TEXT;
+
+				if (!cube_req_leaf_ok(cd, schema, leaf, is_str, minv && it.col[c].typid == DATEOID, &direct))
+					return false;
+			}
+	}
+	if (dim_direct_out != NULL)
+		*dim_direct_out = direct;
+	return true;
+}
+
+bool
+sift_agg_map_layout_req_dims_ok(const SiftAggSpec *spec, Relation base,
+								const SiftColSchema *schema,
+								const SiftPreaggBindLayout *layout)
+{
+	const int  *first;
+
+	if (spec == NULL || schema == NULL || layout == NULL || layout->ncubes <= 0)
+		return true;
+	first = spec->is_table ? sift_f2_store_open(base)->att_first : sift_col_rel(base)->first;
+	for (int c = 0; c < layout->ncubes; c++)
+		if (sift_agg_map_cube_req_dims_ok(spec, base, schema, first, &layout->cube[c], NULL))
+			return true;
+	return false;
+}
+
+typedef struct MonthAlignCtx
+{
+	const int  *first;
+	int			ncols;
+	int			target_leaf;
+	bool		unaligned;
+} MonthAlignCtx;
+
+static const Node *
+strip_relabel_node(const Node *n)
+{
+	while (n != NULL && IsA(n, RelabelType))
+		n = (const Node *) ((const RelabelType *) n)->arg;
+	return n;
+}
+
+static bool
+date_bound_month_aligned(Oid funcid, DateADT dt)
+{
+	int			y,
+				m,
+				d;
+
+	j2date(dt + POSTGRES_EPOCH_JDATE, &y, &m, &d);
+	if (funcid == F_DATE_GE || funcid == F_DATE_LT)
+		return d == 1;
+	if (funcid == F_DATE_LE || funcid == F_DATE_GT)
+	{
+		j2date(dt + 1 + POSTGRES_EPOCH_JDATE, &y, &m, &d);
+		return d == 1;
+	}
+	if (funcid == F_DATE_EQ)
+		return false;
+	return true;
+}
+
+static bool
+month_align_walker(Node *node, void *arg)
+{
+	MonthAlignCtx *ctx = arg;
+
+	if (node == NULL)
+		return false;
+	if (IsA(node, OpExpr))
+	{
+		const OpExpr *op = (const OpExpr *) node;
+
+		if (list_length(op->args) == 2)
+		{
+			const Node *a = strip_relabel_node((const Node *) linitial(op->args));
+			const Node *b = strip_relabel_node((const Node *) lsecond(op->args));
+			const Var  *v = NULL;
+			const Const *c = NULL;
+			Oid			funcid = get_opcode(op->opno);
+
+			if (IsA(a, Var) && IsA(b, Const))
+				v = (const Var *) a, c = (const Const *) b;
+			else if (IsA(b, Var) && IsA(a, Const))
+			{
+				v = (const Var *) b;
+				c = (const Const *) a;
+				funcid = funcid == F_DATE_GE ? F_DATE_LE :
+					funcid == F_DATE_LE ? F_DATE_GE :
+					funcid == F_DATE_GT ? F_DATE_LT :
+					funcid == F_DATE_LT ? F_DATE_GT : funcid;
+			}
+			if (v != NULL && c != NULL && !c->constisnull && c->consttype == DATEOID &&
+				v->varattno > 0 && ctx->first != NULL && ctx->first[v->varattno] == ctx->target_leaf)
+			{
+				if (!date_bound_month_aligned(funcid, DatumGetDateADT(c->constvalue)))
+				{
+					ctx->unaligned = true;
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+	return expression_tree_walker(node, month_align_walker, ctx);
+}
+
+static bool
+plan_cube_cal_aligned(const SiftAggSpec *spec, const SiftColSchema *schema,
+					  const int *first, const SiftPreaggCubeDesc *cd)
+{
+	int			range_leaf = -1;
+	const List *quals;
+	MonthAlignCtx ctx;
+
+	if (spec == NULL || spec->ext == NULL || schema == NULL || cd == NULL)
+		return true;
+	for (int d = 0; d < spec->ext->ndims; d++)
+	{
+		const SiftAggXDim *xd = &spec->ext->dim[d];
+
+		if (xd->mode == SAGG_J_RANGE_SMALL && xd->nkeys > 0 && xd->fsrc[0] == SAGG_SRC_ATTR)
+		{
+			range_leaf = attno_leaf(schema, first, xd->fatt[0]);
+			break;
+		}
+	}
+	if (range_leaf < 0 || range_leaf >= schema->ncols || schema->cols[range_leaf].type != SIFT_COLT_DATE)
+		return true;
+	if (sift_agg_preagg_find_dim_kind(cd, range_leaf, SIFT_PDIM_DATE_DAY) >= 0 ||
+		sift_agg_preagg_find_dim_kind(cd, range_leaf, SIFT_PDIM_INT64) >= 0)
+		return true;
+	if (sift_agg_preagg_find_dim_kind(cd, range_leaf, SIFT_PDIM_MONTH) < 0 &&
+		sift_agg_preagg_find_dim_kind(cd, range_leaf, SIFT_PDIM_DATE_MONTH) < 0)
+		return true;
+	quals = spec->fact_quals != NIL ? spec->fact_quals : spec->indexqual;
+	ctx = (MonthAlignCtx) {.first = first,.ncols = schema->ncols,.target_leaf = range_leaf,.unaligned = false};
+	(void) expression_tree_walker((Node *) quals, month_align_walker, &ctx);
+	return !ctx.unaligned;
+}
+
+static bool
 plan_cube_matches_map(const SiftAggSpec *spec, Relation base, const SiftColSchema *schema, const int *first,
-					  const SiftPreaggCubeDesc *cd, uint64 dims, uint64 fonly, int nn_col)
+					  const SiftPreaggCubeDesc *cd, uint64 dims, uint64 fonly, int nn_col,
+					  SiftMapCubeCoverage *cov_out)
 {
 	const SiftAggXElem *e = &spec->ext->elem;
 	const uint8 want_kind = sift_agg_preagg_fn_map(e->fn) ? SIFT_PCUBE_ELEMENTS : SIFT_PCUBE_KIND;
 	const bool	is_map = want_kind == SIFT_PCUBE_ELEMENTS;
 	bool		has_count_rows = false;
+	bool		dim_direct = true;
 	int			bcol = -1;
 
 	if ((cd->flags & SIFT_PCUBE_KIND) != want_kind || (is_map && cd->ndims < 1))
+		return false;
+	if (!sift_agg_map_cube_req_dims_ok(spec, base, schema, first, cd, &dim_direct))
 		return false;
 	for (int c = 0; c < e->ncols; c++)
 	{
@@ -132,6 +471,11 @@ plan_cube_matches_map(const SiftAggSpec *spec, Relation base, const SiftColSchem
 				return false;
 		}
 	}
+	if (cov_out != NULL)
+	{
+		cov_out->dim_direct = dim_direct;
+		cov_out->cal_aligned = plan_cube_cal_aligned(spec, schema, first, cd);
+	}
 	return true;
 }
 
@@ -139,7 +483,8 @@ bool
 sift_agg_map_preagg_plan_match(const SiftAggSpec *spec, Relation base,
 							   const SiftPreaggIndexSpec *definition,
 							   const SiftPreaggCubeStats *cube_stats,
-							   int *matched_cube)
+							   int *matched_cube,
+							   SiftMapCubeCoverage *cov_out)
 {
 	const SiftColSchema *schema;
 	const int  *first;
@@ -150,6 +495,7 @@ sift_agg_map_preagg_plan_match(const SiftAggSpec *spec, Relation base,
 	int			best = -1;
 	uint8		best_grain = 255;
 	double		best_cost = DBL_MAX;
+	SiftMapCubeCoverage best_cov = {true, true};
 
 	if (spec == NULL || spec->ext == NULL || definition == NULL || definition->lookup.decl != NULL)
 		return false;
@@ -179,10 +525,11 @@ sift_agg_map_preagg_plan_match(const SiftAggSpec *spec, Relation base,
 	for (int k = 0; k < definition->plan.ncubes; k++)
 	{
 		const SiftPreaggCubeDesc *cd = &definition->plan.cube[k];
+		SiftMapCubeCoverage cov = {true, true};
 		uint8		grain;
 		double		ccost;
 
-		if (!plan_cube_matches_map(spec, base, schema, first, cd, dims, fonly, nn_col))
+		if (!plan_cube_matches_map(spec, base, schema, first, cd, dims, fonly, nn_col, &cov))
 			continue;
 		grain = sift_preagg_cube_time_grain(cd, schema);
 		ccost = cube_stats != NULL
@@ -198,11 +545,14 @@ sift_agg_map_preagg_plan_match(const SiftAggSpec *spec, Relation base,
 			best = k;
 			best_grain = grain;
 			best_cost = ccost;
+			best_cov = cov;
 		}
 	}
 	if (best < 0)
 		return false;
 	if (matched_cube != NULL)
 		*matched_cube = best;
+	if (cov_out != NULL)
+		*cov_out = best_cov;
 	return true;
 }

@@ -60,7 +60,8 @@ typedef struct SiftRefusalCandidate
 	Oid			indexoid;
 	Oid			amoid;
 	int			cube_ordinal;	/* -1 when not applicable */
-	double		coverage;		/* < 0 when not applicable, else [0.0, 1.0] */
+	double		coverage;		/* < 0 when not applicable, else [0.0, 1.0] (effective dim/calendar coverage) */
+	double		linked_ratio;	/* < 0 when not applicable, else [0.0, 1.0] (linked_rows / rows) */
 } SiftRefusalCandidate;
 
 /* a refusal of the plan EXPLAIN (SIFT) reports: the arm, the slug of the registry and the reason */
@@ -77,6 +78,7 @@ typedef struct SiftRefusalNote
 	double		scan_cost;
 	double		normal_cost;
 	double		coverage;
+	double		linked_ratio;
 } SiftRefusalNote;
 
 /* a planner of the aggregate leaves its path out for the refusal why of the registry: a row of sift.explain_why for the arm, a notice, a count of sift.stats() (scan 0 and normal < 0: no costs) */
