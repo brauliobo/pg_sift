@@ -19,11 +19,13 @@ d=$(dir derived)
 sql derived <<'SQL' >/dev/null || bail "create fixture"
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
-CREATE TABLE facts (id int, vendor_id int, amount int) WITH (parallel_workers = 2);
-INSERT INTO facts SELECT i, i % 8, i % 97 FROM generate_series(1, 32000) i;
+CREATE TABLE facts (day date, id int, vendor_id int, amount int) WITH (parallel_workers = 2);
+INSERT INTO facts SELECT DATE '2025-01-01' + (i - 1) / 8000, i, i % 8, i % 97 FROM generate_series(1, 32000) i;
 VACUUM (FREEZE, ANALYZE) facts;
-CREATE INDEX facts_col ON facts USING sift_col (id, vendor_id, amount)
-	WITH (key_order = 'id', preagg = 'off');
+SET max_parallel_maintenance_workers = 0;
+CREATE INDEX facts_col ON facts USING sift_col (day, id, vendor_id, amount)
+	WITH (key_order = 'day, id', time_slice = '1 day', preagg = 'off');
+RESET max_parallel_maintenance_workers;
 SQL
 
 out=$(sql derived "CREATE INDEX facts_first ON facts USING sift_preagg (vendor_id) INCLUDE (amount) WITH (populate = 'async')" 2>&1) ||
@@ -49,7 +51,8 @@ for index in first second; do
 		wait_for "grep -qx built:ready '$d/$index.out'" 10
 	sess_close "$index"
 done
-check "initial population uses two parallel workers" test "$(grep -lx workers:2 "$d/first.out" "$d/second.out" | wc -l)" -eq 2
+out=$(grep -h '^workers:' "$d/first.out" "$d/second.out" || true)
+check "initial population uses two parallel workers" test "$out" = $'workers:2\nworkers:2'
 sess_close lock
 
 out=$(sql derived <<'SQL'
