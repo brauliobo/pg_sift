@@ -56,7 +56,7 @@ S30="WITH
 		LEFT JOIN p_scope ps ON ps.region_id = r.id)
 	SELECT * FROM report"
 
-# Expected work per warm plan: join candidates, scope specs, pair legs, recorded btrees.
+# Expected work per warm plan: join candidates, scope specs, pair legs, recorded btrees, lateral copies, planner passes.
 latency() {
 	local out ms read work
 	out=$(sql spl "SET search_path = sota, public" "SELECT min(ms), max(shared_read), string_agg(DISTINCT work, ';') FROM warm_plan(\$q\$$2\$q\$)")
@@ -68,11 +68,11 @@ latency() {
 
 case $major in
 	17|18|19)
-		latency S01 "$S01" 0,1,0,0,0
-		latency S17 "$S17" 1220,15,2,0,0
-		latency S23 "$S23" 0,0,0,0,0
-		latency S24 "$S24" 0,1,0,0,0
-		latency S30 "$S30" 48,68,4,0,0
+		latency S01 "$S01" 0,1,0,0,0,1
+		latency S17 "$S17" 1220,15,2,0,0,1
+		latency S23 "$S23" 0,0,0,0,0,1
+		latency S24 "$S24" 0,1,0,0,0,1
+		latency S30 "$S30" 48,68,4,0,0,1
 		;;
 	*) bail "no planner work baseline for PG$major" ;;
 esac
