@@ -1,7 +1,6 @@
 /*
- * col/f2/prefetch/pg.c - the read ahead of the granules a scan reaches in a cold part (col/f2/prefetch/prefetch.h): the blocks of the plan go to one ReadStream (core/f2/io_stream.h), which
- * PostgreSQL 18 gives to io_uring or the I/O workers and PostgreSQL 17 to fadvise and vectored reads; each buffer it delivers is released at once, so that the reads of the scan find the pages in
- * shared buffers.
+ * col/f2/prefetch/pg.c - advise-only read ahead of the granules a scan reaches in a cold part (col/f2/prefetch/prefetch.h): PrefetchBuffer advises the OS kernel without pinning or
+ * reading pages into shared_buffers, so the granule consumer's ReadStream (core/f2/io_stream.h) pins and validates each cold page once.
  */
 #include "postgres.h"
 
@@ -52,29 +51,10 @@ page_span_cmp(const void *av, const void *bv)
 static uint64
 issue_prefetch_pages(Relation rel, const SiftPart *part, const uint64 *pages, uint32 n)
 {
-	SiftBlockReq reqs[SIFT_PF_BATCH_PAGES];
-	SiftExtentReadStream ios;
-	SiftIoBufMeta meta;
-	Buffer		buf;
-	uint32		ncold = 0;
-
 	if (n == 0)
 		return 0;
 	for (uint32 i = 0; i < n; i++)
-	{
-		BlockNumber blkno = sift_part_page_block(part, pages[i]);
-		PrefetchBufferResult pr = PrefetchBuffer(rel, MAIN_FORKNUM, blkno);
-
-		if (!BufferIsValid(pr.recent_buffer) && ncold < SIFT_PF_BATCH_PAGES)
-			reqs[ncold++] = (SiftBlockReq) {.blkno = blkno,.logical_page = (uint32) pages[i]};
-	}
-	if (ncold > 0)
-	{
-		sift_ios_begin_reqs(&ios, rel, reqs, ncold, SIFT_PT_DATA, part->hdr.part_gen, part->hdr.part_id, SIFT_IOS_SELECTIVE);
-		while ((buf = sift_ios_next(&ios, &meta)) != InvalidBuffer)
-			UnlockReleaseBuffer(buf);
-		sift_ios_end(&ios);
-	}
+		(void) PrefetchBuffer(rel, MAIN_FORKNUM, sift_part_page_block(part, pages[i]));
 	return n;
 }
 

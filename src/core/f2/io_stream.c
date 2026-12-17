@@ -66,7 +66,6 @@ strategy_of(SiftIoMode mode, bool ring)
 	switch (mode)
 	{
 		case SIFT_IOS_FULL_SEQ:
-		case SIFT_IOS_SELECTIVE:
 			return ring ? GetAccessStrategyWithSize(BAS_BULKREAD, SIFT_IOS_RING_KB) : NULL;
 		case SIFT_IOS_MAINT_SEQ:
 			return GetAccessStrategy(BAS_VACUUM);
@@ -96,7 +95,7 @@ begin(SiftExtentReadStream *ios, SiftIoMode mode, uint64 nblocks)
 			flags = READ_STREAM_DEFAULT;
 			break;
 	}
-	ios->bas = strategy_of(mode, nblocks > 0 && nblocks >= Min((uint64) NBuffers / 4, SIFT_IOS_RING_MIN_BLOCKS));
+	ios->bas = strategy_of(mode, nblocks > 0 && nblocks >= Max((uint64) NBuffers / 4, SIFT_IOS_RING_MIN_BLOCKS));
 	ios->stream = NULL;
 	if (IO_STREAM_ON)
 		ios->stream = read_stream_begin_relation(flags | SIFT_READ_STREAM_BATCHING, ios->bas, ios->rel, MAIN_FORKNUM, stream_cb, ios, sizeof(SiftIoBufMeta));
