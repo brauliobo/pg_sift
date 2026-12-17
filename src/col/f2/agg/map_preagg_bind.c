@@ -647,7 +647,7 @@ sift_agg_map_open_stored(SiftAggMapPreagg *m)
 
 		SIFT_WALK_STEP(oid_w);
 
-		if (sift_relid_relam(oid) != am)
+		if (sift_relid_relam(oid) != am || list_member_oid(m->spec->derived_list_veto, oid))
 			continue;
 		if (!cached_map_preagg_spec(heap, base, oid, m->spec->fact_quals,
 									schema, m->u->ps.pred, m->u->ps.npred,

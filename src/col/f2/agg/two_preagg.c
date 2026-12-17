@@ -25,6 +25,7 @@
 #include "col/f2/agg/unnest/int.h"
 #include "col/f2/preagg/delta.h"
 #include "col/f2/pred/pred.h"
+#include "core/steps.h"
 
 static bool
 dist_gran_ok(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran)
@@ -956,14 +957,19 @@ two_preagg_ctx_init(TwoPreaggCtx *ctx, UnRun *u, const SiftAggSpec *outer_spec, 
 	sift_mem_init(&ctx->validation_mem, "sift lookup validation", CurrentMemoryContext, true, SIFT_BUDGET_WORK_MEM, 1, 1);
 	if (shared_stored != NIL)
 	{
-		ctx->stored = list_copy(shared_stored);
-		two_preagg_sort_stored(ctx);
-		ctx->stored_shared = true;
+		SIFT_LINEAR_WALK(w, list_length(shared_stored));
 		foreach_ptr(SiftPreaggStored, s, shared_stored)
 		{
-			ctx->stored_granules |= s->granularity == SIFT_PREAGG_GRANULE;
-			SIFT_PREAGG_RSTAT(stored_reuses);
+			SIFT_WALK_STEP(w);
+			if (!list_member_oid(ctx->inner_spec->derived_list_veto, RelationGetRelid(s->index)))
+			{
+				ctx->stored = lappend(ctx->stored, s);
+				ctx->stored_granules |= s->granularity == SIFT_PREAGG_GRANULE;
+				SIFT_PREAGG_RSTAT(stored_reuses);
+			}
 		}
+		two_preagg_sort_stored(ctx);
+		ctx->stored_shared = true;
 	}
 	else
 		two_preagg_open_stored(ctx);

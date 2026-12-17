@@ -115,6 +115,7 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 	const bool  elem_unnest = spec->ext != NULL && spec->ext->unnest && spec->ext->elem.group_leaf >= 0;
 	List       *indexes = NIL;
 
+	spec->derived_list_veto = NIL;
 	if (!sift_enable_scan || !OidIsValid(am))
 		return rows;
 	foreach_node(IndexOptInfo, ix, rel->indexlist)
@@ -128,6 +129,15 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 		(!star_ok && (spec->ext != NULL || !bms_equal(root->all_baserels, rel->reloptkind == RELOPT_OTHER_MEMBER_REL ? rel->top_parent_relids : rel->relids))) ||
 		extract_actual_clauses(rel->baserestrictinfo, true) != NIL)))
 	{
+		if (elem_unnest)
+		{
+			SIFT_LINEAR_WALK(veto_w, list_length(indexes));
+			foreach_node(IndexOptInfo, ix, indexes)
+			{
+				SIFT_WALK_STEP(veto_w);
+				spec->derived_list_veto = lappend_oid(spec->derived_list_veto, ix->indexoid);
+			}
+		}
 		if (sift_agg_arms_noted())
 		{
 			SIFT_LINEAR_WALK(ref_w, list_length(indexes));
@@ -204,6 +214,7 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 						continue;
 					}
 					MemoryContextSwitchTo(old_cx);
+					spec->derived_list_veto = lappend_oid(spec->derived_list_veto, ix->indexoid);
 					sift_agg_arm_candidate_refused("sift_preagg", &cand, AGG_REFUSE_DERIVED_SHAPE, RelationGetRelationName(index), true);
 					index_close(index, AccessShareLock);
 					continue;
