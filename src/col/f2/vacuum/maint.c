@@ -311,8 +311,9 @@ sift_f2_vac_request_compact(Relation rel, const SiftPartitionEntry *e, bool plan
 
 	if (e->l0_count >= SIFT_COMPACT_L0_MAX)
 		return maint_request_parts(rel, SIFT_MK_COMPACT_PART, SIFT_TIER_P0, e->l0_count, e->part_id, e->key_lo, true, 0);
-	if (e->l0_count >= l0_threshold(rel) || (!keep_dead && single_dead_l0(rel, e)) ||
-		cdpages >= SIFT_COL_DELTA_FOLD_MAX_PAGES)
+	if (e->l0_count >= l0_threshold(rel))
+		return maint_request_parts(rel, SIFT_MK_COMPACT_PART, SIFT_TIER_P1, e->l0_count, e->part_id, e->key_lo, true, 0);
+	if ((!keep_dead && single_dead_l0(rel, e)) || cdpages >= SIFT_COL_DELTA_FOLD_MAX_PAGES)
 		return maint_request_parts(rel, SIFT_MK_COMPACT_PART, SIFT_TIER_P1, 0, e->part_id, e->key_lo, false, 0);
 	if (planned || (!keep_dead && partition_dead_due(rel, e)) || cdpages > 0)
 		return maint_request_parts(rel, SIFT_MK_COMPACT_L2, SIFT_TIER_P2, 0, e->part_id, e->key_lo, false, 0);
@@ -374,7 +375,11 @@ sift_f2_maint_note_flushes(Relation rel, const SiftPartitionEntry *entries, int 
 		if (!partition_compact_due(rel, store, &entries[i], horizon, cut, keep_dead, &kind))
 			continue;
 		if (urgent && kind == SIFT_MK_COMPACT_PART)
-			(void) maint_request_parts(rel, kind, SIFT_MAINT_TIER_DEFAULT, 1000 + entries[i].l0_count, entries[i].part_id, entries[i].key_lo, true, horizon.value);
+		{
+			SiftPacerTier tier = entries[i].l0_count >= SIFT_COMPACT_L0_MAX ? SIFT_TIER_P0 : SIFT_MAINT_TIER_DEFAULT;
+
+			(void) maint_request_parts(rel, kind, tier, 1000 + entries[i].l0_count, entries[i].part_id, entries[i].key_lo, true, horizon.value);
+		}
 		else
 			(void) sift_f2_maint_request(rel, kind, entries[i].part_id, entries[i].key_lo);
 	}

@@ -24,6 +24,14 @@ extern void sift_compact_collect_settled_dead(Relation rel, uint64 part_id, cons
 											  uint64 *const *settled, void (*row_tids) (void *fold, uint64 part_gen, uint32 granule_id, uint64 *tids, uint32 n),
 											  void *fold, SiftCompactDeletes *del);
 /*
+ * The rows of input d whose deletion was unsettled (committed after horizon or still running) when the compaction read it: their addresses in the outputs and original (xmax, cmax)
+ * metadata so a lossless merge can keep those versions and remap their deletion vectors without discarding anything.
+ */
+extern void sift_compact_collect_unsettled_dead(Relation rel, uint64 part_id, const SiftPartDesc *d, uint32 ngranules, const uint16 *grows,
+												const DeadBits all, const DeadBits settled, SiftXidHorizonCache *hc,
+												void (*row_tids) (void *fold, uint64 part_gen, uint32 granule_id, uint64 *tids, uint32 n),
+												void *fold, SiftCompactDeletes *del);
+/*
  * The rows the vector now of the input d holds dead that were not committed dead when the compaction read it (committed) and whose deleter did not abort: their addresses in the outputs
  * and their deleters
  */

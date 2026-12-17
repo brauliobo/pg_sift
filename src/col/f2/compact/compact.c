@@ -83,7 +83,7 @@ typedef struct Sink
 	const SiftPartDicts *adopt;
 	SiftMemTracker *mem;
 	Size		flush_bytes, row_bytes;
-	bool		defer_preagg, cut_deferred, split, single_out, bounds_hold, folding, keep_dead, reordered, mapped;
+	bool		defer_preagg, cut_deferred, split, single_out, bounds_hold, folding, keep_dead, reordered, mapped, any_unsettled;
 	const SiftCompactCut *cut;
 	FullTransactionId horizon;
 	void	   *fold;
@@ -483,14 +483,14 @@ write_side(Sink *s, SiftEpochSinkSlot *slot, uint32 flags)
 	r.bulk_tail = true;
 	if ((uint64) rb->n == s->source_rows)
 	{ r.sources = s->sources; r.nsource_gens = s->nsources; s->granules_preserved = r.source_order = !s->reordered && !moved; }
-	if ((s->single_out || (s->source_rows > 0 && (uint64) rb->n == s->source_rows)) && !s->mapped && s->nout == 0 && s->src_ngens > 0 && s->src_descs != NULL)
+	if (!s->any_unsettled && (s->single_out || (s->source_rows > 0 && (uint64) rb->n == s->source_rows)) && !s->mapped && s->nout == 0 && s->src_ngens > 0 && s->src_descs != NULL)
 	{
 		if (s->draft == NULL) r.compact_lineage = sift_compact_lineage_build_full(s->rel, s->spec, s->src_descs, s->src_ngranules, s->src_ngens, s->dm, s->fold, s->res->aborted_dropped == 0, false, (uint64) rb->n, &r.compact_lineage_len);
 		else if (s->draft->inline_ok) r.transform_event = sift_transform_capture_inline_full(s->draft, s->cx, s->rel, s->spec, s->src_descs, s->src_ngranules, s->src_ngens, s->dm, s->fold, s->res->aborted_dropped == 0, s->granules_preserved, gen, (uint64) rb->n, &r.transform_event_len);
 		r.granule_state = s->draft != NULL || r.compact_lineage != NULL ? sift_compact_granule_state_build(s->rel, s->src_descs, s->src_ngranules, s->src_ngens, s->fold, &r.granule_state_len) : NULL;
 	}
 	d = sift_part_write_rows(s->rel, s->part_id, gen, s->out_level, out_tier, &r);
-	if ((s->single_out || (s->source_rows > 0 && (uint64) rb->n == s->source_rows)) && !s->mapped && s->nout == 0 && s->src_ngens > 0 && s->src_descs != NULL && s->draft != NULL && !s->draft->populated)
+	if (!s->any_unsettled && (s->single_out || (s->source_rows > 0 && (uint64) rb->n == s->source_rows)) && !s->mapped && s->nout == 0 && s->src_ngens > 0 && s->src_descs != NULL && s->draft != NULL && !s->draft->populated)
 	{ MemoryContext prev = MemoryContextSwitchTo(s->cx); sift_transform_draft_capture_full(s->draft, s->rel, s->spec, s->src_descs, s->src_ngranules, s->src_ngens, s->dm, s->fold, s->res->aborted_dropped == 0, s->granules_preserved, &d, (uint64) rb->n); sift_corr_row_attach_draft(s->draft, s->corr_buf); MemoryContextSwitchTo(prev); }
 	s->res->new_gen = s->res->new_gen == 0 ? gen : s->res->new_gen;
 	s->res->granules_written += d.ngranules; s->res->bytes_out += d.nbytes;
@@ -567,7 +567,7 @@ par_written(Relation rel, uint64 part_id, const CompactIn *in, const int *order,
 
 static bool
 write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold, SiftCompactAction action, bool slice, bool keep_level,
-			  bool keep_dead, SiftXidHorizonCache *hc, void *fold, uint64 slack, SiftDerivedListBuildView *derived, SiftCompactResult *res, SiftExtent **rel_ext, int *nrel, SiftMemTracker *mem, SiftPartDesc **out, int *nout,
+			  bool keep_dead, bool lossless, SiftXidHorizonCache *hc, void *fold, uint64 slack, SiftDerivedListBuildView *derived, SiftCompactResult *res, SiftExtent **rel_ext, int *nrel, SiftMemTracker *mem, SiftPartDesc **out, int *nout,
 			  bool *did_join, SiftLineageFoldBuf *fold_buf, bool *granules_preserved, bool *did_fold, SiftTransformDraft *draft)
 {
 	sift_phase_visit(sift_resource_id(col_derived_lineage, write_outputs_visits, count));
@@ -618,10 +618,13 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 		if (granules_preserved != NULL) *granules_preserved = true;
 		return true;
 	}
+	bool		any_unsettled = false;
+
 	for (int i = 0; i < ngens; i++)
-		if (in[i].dead.unsettled)
-			return false;
-	if (!carry_lookup && !keep_dead && !reorder && !slice && !mapped && !folding && out_level >= SIFT_MAX_PART_LEVEL &&
+		any_unsettled |= in[i].dead.unsettled;
+	if (any_unsettled && !lossless)
+		return false;
+	if (!any_unsettled && !carry_lookup && !keep_dead && !reorder && !slice && !mapped && !folding && out_level >= SIFT_MAX_PART_LEVEL &&
 		(spec->nsort == 0 || sift_compact_hybrid_parts_disjoint(at, ngens)) &&
 		(par = par_written(rel, part_id, in, sift_compact_key_order(at, ngens), ngens, cut, bounds_hold, hc, res, rel_ext, nrel, out, nout)) != SIFT_COMPACT_PAR_OFF)
 		return par == SIFT_COMPACT_PAR_DONE;
@@ -629,7 +632,7 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 	deads = palloc(Max(ngens, 1) * sizeof(SiftCompactDead));
 	for (int i = 0; i < ngens; i++)
 		deads[i] = in[i].dead;
-	if (!keep_dead && !slice && !mapped && out_level >= SIFT_MAX_PART_LEVEL &&
+	if (!any_unsettled && !keep_dead && !slice && !mapped && out_level >= SIFT_MAX_PART_LEVEL &&
 		sift_compact_hybrid_write(rel, part_id, at, opened, remap, deads, ngens, spec, cut, bounds_hold, hc, slack, mem, folding ? fold : NULL, carry_lookup ? derived : NULL, join_only, draft, res, rel_ext, nrel, out, nout))
 		return true;
 	if (join_only)
@@ -653,7 +656,7 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 	for (int i = 0; i < ngens; i++)
 		if (remap[i] != NULL && remap[i]->incomplete)
 			mspec.col_ids = sift_f2_unnamed_path_ids(sift_f2_store_open(rel));
-	sink = (Sink) {.rel = rel,.part_id = (uint32) part_id,.level = level,.out_level = out_level,.spec = &mspec,.orig_spec = spec,.dm = dm,.adopt = adopt,.mem = mem,.flush_bytes = mem->budget / SIFT_COMPACT_FLUSH_SHARE,.split = split,.cut = cut,.bounds_hold = bounds_hold,.horizon = hc->horizon,.folding = folding,.keep_dead = keep_dead,.mapped = mapped,.fold = fold,.src_descs = at,.src_ngranules = palloc_array(uint32, Max(ngens, 1)),.src_ngens = ngens,
+	sink = (Sink) {.rel = rel,.part_id = (uint32) part_id,.level = level,.out_level = out_level,.spec = &mspec,.orig_spec = spec,.dm = dm,.adopt = adopt,.mem = mem,.flush_bytes = mem->budget / SIFT_COMPACT_FLUSH_SHARE,.split = split,.cut = cut,.bounds_hold = bounds_hold,.horizon = hc->horizon,.folding = folding,.keep_dead = keep_dead,.mapped = mapped,.any_unsettled = any_unsettled,.fold = fold,.src_descs = at,.src_ngranules = palloc_array(uint32, Max(ngens, 1)),.src_ngens = ngens,
 		.out_track = out,.nout_track = nout,.res = res,.cx = CurrentMemoryContext,.draft = draft,.derived = derived,.defer_preagg = level == 0 && input_bytes < 128 * 1024,
 		.sources = palloc_array(SiftGranuleSource, ngens),.reordered = reorder,.fold_buf = fold_buf,.corr_buf = &corr_buf,
 		.source_rows = !slice && !mapped && !folding ? total_rows : 0};
@@ -748,7 +751,7 @@ sift_compact_write_slice(Relation rel, uint64 part_id, const SiftPartSpec *spec,
 		ci[i] = (CompactIn) {.d = *slice->part,.dir = slice->dir,.ngranules = slice->count,.g_lo = slice->lo,.g_hi = slice->hi,.share = true};
 		ci[i].dead = sift_compact_bits_of(rel, slice->part, slice->count, slice->rows, &hc);
 	}
-	result = write_outputs(rel, part_id, ci, nin, spec, cut, bounds_hold, SIFT_COMPACT_TRY_JOIN, true, false, false, &hc, NULL, SIFT_PAG_BUDGET_SLACK, NULL, res, &rel_ext, &nrel, &mem, &written, nout, NULL, NULL, NULL, NULL, NULL) ? SIFT_COMPACT_PAR_DONE : SIFT_COMPACT_PAR_UNSETTLED;
+	result = write_outputs(rel, part_id, ci, nin, spec, cut, bounds_hold, SIFT_COMPACT_TRY_JOIN, true, false, false, false, &hc, NULL, SIFT_PAG_BUDGET_SLACK, NULL, res, &rel_ext, &nrel, &mem, &written, nout, NULL, NULL, NULL, NULL, NULL) ? SIFT_COMPACT_PAR_DONE : SIFT_COMPACT_PAR_UNSETTLED;
 	if (*nout > out_cap)
 	{
 		sift_compact_release_outputs(rel, part_id, written, *nout);
@@ -809,7 +812,7 @@ sift_compact_batch_write(SiftCompactBatch *b, SiftSpool *source, int n, SiftMemT
 	for (int i = 0; i < n; i++) rows += in[i].d.nrows - Min(in[i].d.nrows, in[i].d.ndead);
 	uint64		slack = total ? SIFT_PAG_BUDGET_SLACK * rows / total : SIFT_PAG_BUDGET_SLACK;
 	run->derived = sift_derived_list_prepare(rel);
-	done = write_outputs(rel, id, in, n, b->spec, &b->cut, true, SIFT_COMPACT_TRY_JOIN, false, false, false, &hc,
+	done = write_outputs(rel, id, in, n, b->spec, &b->cut, true, SIFT_COMPACT_TRY_JOIN, false, false, false, false, &hc,
 						 NULL, slack, &run->derived, res, &ext, &next, mem, &run->out, &run->nout, NULL, need_bridge ? &fbuf : NULL, &granules_preserved, NULL, need_xform ? &draft : NULL);
 	if (done && need_xform && !draft.embedded && (need_bridge || draft.populated))
 		sift_compact_batch_record_xform(b, &draft, (const char *) &in[0].d, sizeof(in[0]), n, run->out, run->nout, granules_preserved, res->dead_dropped, res->aborted_dropped, need_bridge ? &fbuf : NULL);
@@ -846,14 +849,19 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 	const bool bounds_hold = (entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 || sift_epoch_bounds_hold(cut, sift_manifest_read_col_delta(rel, &entry).flags);
 	parts = sift_manifest_read_parts(rel, &entry, &nparts);
 	in = read_inputs(rel, part_id, parts, nparts, gens, ngens, &hc, NULL);
-	run->draft.inline_ok = need_lineage && sift_transform_inline_ok(rel, need_bridge, (const char *) &in[0].d, sizeof(in[0]), ngens);
+	bool		any_unsettled = false;
+	const bool	lossless = action != SIFT_COMPACT_DROP_DEAD && action != SIFT_COMPACT_JOIN_ONLY && ngens >= 2;
+
+	for (int i = 0; i < ngens; i++)
+		any_unsettled |= in[i].dead.unsettled;
+	run->draft.inline_ok = need_lineage && !any_unsettled && sift_transform_inline_ok(rel, need_bridge, (const char *) &in[0].d, sizeof(in[0]), ngens);
 	if (any_packed_slot(in, ngens)) sift_manifest_require_owners(rel);
 	void	   *fold = run->fold = sift_compact_fold != NULL ? sift_compact_fold->open(rel, &entry, parts, nparts, gens, ngens, horizon) : NULL;
 	const uint64 slack = sift_compact_preagg_slack(parts, nparts, gens, ngens);
 	pfree(parts);
 	run->derived = sift_derived_list_prepare(rel);
 	run->fold_buf.cx = CurrentMemoryContext;
-	if (!write_outputs(rel, part_id, in, ngens, spec, cut, bounds_hold, action, false, keep_level, keep_dead, &hc,
+	if (!write_outputs(rel, part_id, in, ngens, spec, cut, bounds_hold, action, false, keep_level, keep_dead, lossless, &hc,
 					   fold, slack, &run->derived, res, &rel_ext, &nrel, mem, &run->out, &run->nout, &did_join,
 					   need_bridge ? &run->fold_buf : NULL, &granules_preserved, &did_fold, need_lineage ? &run->draft : NULL))
 	{
@@ -865,6 +873,26 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 	int			nout = run->nout;
 	if (action == SIFT_COMPACT_JOIN_ONLY && nout == 0) return true;
 	if (fold != NULL) sift_compact_fold->prepare(fold, part_id, key_lo, out, nout);
+	/* Lossless merge: remap unsettled DVs onto the new outputs with original (xmax, cmax) before locking the partition. */
+	if (any_unsettled && !did_join && nout > 0)
+	{
+		SiftCompactDeletes unsettled = {0};
+
+		for (int i = 0; i < ngens; i++)
+			if (in[i].dead.unsettled)
+				sift_compact_collect_unsettled_dead(rel, part_id, &in[i].d, in[i].ngranules, in[i].grows,
+													in[i].dead.all, in[i].dead.settled, &hc,
+													fold != NULL ? sift_compact_fold->row_tids : NULL, fold, &unsettled);
+		if (unsettled.n > 0 && !sift_compact_adopt_deletes(rel, part_id, &unsettled, out, nout))
+		{
+			if (unsettled.recs != NULL)
+				pfree(unsettled.recs);
+			res->fail_reason = SIFT_COMPACT_FAIL_DELETE_RACE;
+			goto abandon;
+		}
+		if (unsettled.recs != NULL)
+			pfree(unsettled.recs);
+	}
 	SIFT_F2_GATE(SIFT_F2_GATE_COMPACT);
 #ifdef SIFT_TESTING
 	if (sift_test_compact_delete > 0) sift_compact_test_delete_meanwhile(rel, part_id, key_lo, &in[0].d, spec);
@@ -872,7 +900,7 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 	SIFT_TEST_GATE(sift_test_release_gate, 6);
 	const bool	bg = sift_maint_step_active();
 	if (any_packed_slot(in, ngens) && !(run->split_locked = ConditionalLockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock))) { res->fail_reason = SIFT_COMPACT_FAIL_LOCK_BUSY; goto abandon; }
-	if (need_lineage && !run->draft.embedded && (need_bridge || run->draft.populated || did_join) &&
+	if (need_lineage && !run->draft.embedded && (need_bridge || run->draft.populated || did_join || any_unsettled) &&
 		!(run->lineage_locked = bg ? ConditionalLockPage(rel, SIFT_F2_LINEAGE_LOCK_BLKNO, ExclusiveLock) : (LockPage(rel, SIFT_F2_LINEAGE_LOCK_BLKNO, ExclusiveLock), true))) { res->fail_reason = SIFT_COMPACT_FAIL_LOCK_BUSY; goto abandon; }
 	if (!(run->part_locked = sift_part_lock_acquire(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock, bg))) { res->fail_reason = SIFT_COMPACT_FAIL_LOCK_BUSY; goto abandon; }
 	parts = sift_manifest_find_entry(rel, part_id, key_lo, &entry) ? sift_manifest_read_parts(rel, &entry, &nparts) : NULL;
@@ -913,7 +941,7 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 	e.nadd = nout; e.add_parts = out; e.release = rel_ext; e.nrelease = nrel; e.committed = &run->committed;
 	res->nparts_out = nout;
 	(void) sift_wal_snapshot_conflict(rel, InvalidBlockNumber, res->stripped);
-	if (need_lineage && !run->draft.embedded && (need_bridge || run->draft.populated || did_join))
+	if (need_lineage && !run->draft.embedded && (need_bridge || run->draft.populated || did_join || any_unsettled))
 	{
 		sift_f2s_lineage_attach_run(rel, part_id, &run->draft, (const char *) &in[0].d, sizeof(in[0]), ngens, out, nout,
 									granules_preserved, res->dead_dropped, res->aborted_dropped, did_fold, need_bridge ? &run->fold_buf : NULL,

@@ -185,6 +185,58 @@ pressure_target(Relation rel, const SiftPartitionEntry *e, bool selected)
 	return target == e->part_id;
 }
 
+static bool
+part_l0_settled(Relation rel, const SiftPartDesc *part, FullTransactionId horizon)
+{
+	SiftPartDesc d = *part;
+
+	if (d.dv_blk == InvalidBlockNumber)
+		return true;
+	(void) sift_dv_refresh_desc(rel, &d);
+	return d.dv_blk == InvalidBlockNumber ||
+		(FullTransactionIdIsValid(d.dv_max_xid) ? FullTransactionIdPrecedes(d.dv_max_xid, horizon) : (d.flags & SIFT_PART_FLAG_DV_SETTLED) != 0);
+}
+
+/*
+ * Pick settled L0 candidates across the whole partition before forming groups.
+ * When both settled and unsettled L0 parts exist and enough settled L0 parts are available to form a clean batch,
+ * hide the unsettled L0 parts from this plan so the settled subset compacts cleanly without DV remapping.
+ */
+static bool
+select_settled_l0(Relation rel, const SiftPartDesc *parts, int np, FullTransactionId horizon,
+				  SiftPartDesc **filtered, int *nfiltered, bool *crowded)
+{
+	int			n_l0 = 0,
+				n_settled = 0,
+				out_n = 0;
+	bool	   *settled_flags;
+
+	for (int i = 0; i < np; i++)
+		n_l0 += parts[i].level == 0;
+	if (n_l0 < SIFT_COMPACT_L0_FANOUT)
+		return false;
+	settled_flags = palloc0(Max(np, 1) * sizeof(bool));
+	for (int i = 0; i < np; i++)
+		if (parts[i].level == 0 && part_l0_settled(rel, &parts[i], horizon))
+		{
+			settled_flags[i] = true;
+			n_settled++;
+		}
+	if (n_settled == n_l0 || n_settled < SIFT_COMPACT_L0_FANOUT)
+	{
+		pfree(settled_flags);
+		return false;
+	}
+	*filtered = palloc(Max(np, 1) * sizeof(SiftPartDesc));
+	for (int i = 0; i < np; i++)
+		if (parts[i].level != 0 || settled_flags[i])
+			(*filtered)[out_n++] = parts[i];
+	pfree(settled_flags);
+	*nfiltered = out_n;
+	*crowded = n_l0 >= (int) sift_limit(compact_l0_max, SIFT_COMPACT_L0_MAX);
+	return true;
+}
+
 static SiftCompactGroup *
 plan_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *e, const SiftPartDesc *parts, int np,
 			   FullTransactionId horizon, SiftCompactCut cut, bool keep_dead, SiftCompactMode mode,
@@ -195,6 +247,10 @@ plan_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry 
 	SiftCompactChain chain = {.policy = sift_f2_compact_policy(rel),.fold_gens = folds,.l0_crowded = pressure_target(rel, e, selected),.keep_dead = keep_dead,
 		.rewrite_dead = (compact & SIFT_COMPACT_REWRITE_DEAD) != 0,.mode = mode};
 	SiftCompactGroup *groups;
+	SiftPartDesc *settled_parts = NULL;
+	int			nsettled_parts = 0;
+	bool		settled_crowded = false;
+	bool		orig_crowded = chain.l0_crowded;
 
 	*settle_deltas = false;
 	if (sift_worker_paced() || AmAutoVacuumWorkerProcess())
@@ -217,9 +273,52 @@ plan_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry 
 			chain.nfold = sift_col_delta_fold_gens(rel, e, parts, np, horizon, fold != INDEX_DELTA_BATCH || (compact & SIFT_COMPACT_FOLD_DELTA) != 0, folds, 0);
 		chain.dirty_time = anchor.flags & (SIFT_CDLA_DIRTY_TIME0 | SIFT_CDLA_DIRTY_TIME1);
 	}
-	chain.ranges = sift_compact_ranges_begin(rel, (uint32) e->part_id, spec, parts, np);
-	groups = sift_compact_plan_chained_cut(parts, np, budget, &cut, &chain, ngroups);
-	sift_compact_ranges_end(chain.ranges);
+	if (select_settled_l0(rel, parts, np, horizon, &settled_parts, &nsettled_parts, &settled_crowded))
+	{
+		chain.l0_crowded |= settled_crowded;
+		chain.ranges = sift_compact_ranges_begin(rel, (uint32) e->part_id, spec, settled_parts, nsettled_parts);
+		groups = sift_compact_plan_chained_cut(settled_parts, nsettled_parts, budget, &cut, &chain, ngroups);
+		sift_compact_ranges_end(chain.ranges);
+		pfree(settled_parts);
+		if (*ngroups == 0)
+		{
+			pfree(groups);
+			chain.l0_crowded = orig_crowded;
+			chain.ranges = sift_compact_ranges_begin(rel, (uint32) e->part_id, spec, parts, np);
+			groups = sift_compact_plan_chained_cut(parts, np, budget, &cut, &chain, ngroups);
+			sift_compact_ranges_end(chain.ranges);
+		}
+	}
+	else
+	{
+		chain.ranges = sift_compact_ranges_begin(rel, (uint32) e->part_id, spec, parts, np);
+		groups = sift_compact_plan_chained_cut(parts, np, budget, &cut, &chain, ngroups);
+		sift_compact_ranges_end(chain.ranges);
+	}
+	if (mode == SIFT_COMPACT_LIGHT && (compact & SIFT_COMPACT_REWRITE_DEAD) == 0 && *ngroups > 0)
+	{
+		int			keep = 0;
+
+		for (int k = 0; k < *ngroups; k++)
+		{
+			bool		hopeless = false;
+
+			if (!groups[k].join && groups[k].n == 1)
+			{
+				for (int j = 0; j < np; j++)
+					if (parts[j].part_gen == groups[k].gens[0])
+					{
+						hopeless = !part_l0_settled(rel, &parts[j], horizon);
+						break;
+					}
+			}
+			if (hopeless)
+				pfree(groups[k].gens);
+			else
+				groups[keep++] = groups[k];
+		}
+		*ngroups = keep;
+	}
 	pfree(folds);
 	return groups;
 }
@@ -254,30 +353,6 @@ sift_f2_vac_planned_groups(Relation rel, const SiftPartSpec *spec, const SiftPar
 	if (l2_groups != NULL)
 		*l2_groups = ngroups - runs;
 	return runs;
-}
-
-static int
-group_clean_l0(Relation rel, const SiftPartDesc *parts, int np, const uint64 *gens, int ngens, FullTransactionId horizon, uint64 *out)
-{
-	int			n = 0;
-
-	for (int i = 0; i < ngens; i++)
-		for (int j = 0; j < np; j++)
-			if (parts[j].part_gen == gens[i])
-			{
-				if (parts[j].level == 0)
-				{
-					SiftPartDesc d = parts[j];
-
-					if (d.dv_blk != InvalidBlockNumber)
-						(void) sift_dv_refresh_desc(rel, &d);
-					if (d.dv_blk == InvalidBlockNumber ||
-						(FullTransactionIdIsValid(d.dv_max_xid) ? FullTransactionIdPrecedes(d.dv_max_xid, horizon) : (d.flags & SIFT_PART_FLAG_DV_SETTLED) != 0))
-						out[n++] = gens[i];
-				}
-				break;
-			}
-	return n;
 }
 
 static void
@@ -417,6 +492,8 @@ sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const Sift
 		return SIFT_MSTEP_MORE;
 	if (ngroups == 0 && settle_deltas && !l0_only && !sift_maint_step_spent(sift_f2_step_budget()))
 		(void) sift_col_delta_gc(rel, e->part_id, e->key_lo, horizon);
+	bool		saw_unsettled = false,
+				saw_lock_busy = false;
 	for (int k = 0; k < ngroups; k++)
 	{
 		SiftCompactResult res = {0};
@@ -438,42 +515,40 @@ sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const Sift
 		sift_vacuum_delay_point();
 		sift_maint_stage(SIFT_PHASE_WRITE, k, ngroups);
 		bool ok = sift_f2_vac_compact_group(rel, spec, e, groups[k].gens, groups[k].n, action, groups[k].keep_level, keep_dead, scoped, horizon, cut, cx, &res, progress);
-		/* When one young L0 part holds an unsettled delete, still drain the clean settled L0 subset so burst writes do not starve */
-		if (!ok && res.fail_reason == SIFT_COMPACT_FAIL_UNSETTLED_DV && paced != NULL && !groups[k].join && groups[k].n > SIFT_COMPACT_L0_FANOUT)
-		{
-			SiftPartitionEntry fresh;
-
-			if (sift_manifest_find_entry(rel, e->part_id, e->key_lo, &fresh))
-			{
-				int			fnp;
-				SiftPartDesc *fparts = sift_manifest_read_parts(rel, &fresh, &fnp);
-				uint64	   *clean = palloc((Size) groups[k].n * sizeof(uint64));
-				int			nclean = group_clean_l0(rel, fparts, fnp, groups[k].gens, groups[k].n, horizon, clean);
-
-				if (nclean >= SIFT_COMPACT_L0_FANOUT && nclean < groups[k].n)
-					ok = sift_f2_vac_compact_group(rel, spec, &fresh, clean, nclean, rewrite, false, keep_dead, scoped, horizon, cut, cx, &res, progress);
-			}
-		}
+		/* When L0 fanout is due under a pinned snapshot and dead-row rewrite hit unsettled deletes, fall back to lossless merge so L0 stays bounded. */
+		if (!ok && res.fail_reason == SIFT_COMPACT_FAIL_UNSETTLED_DV && action == SIFT_COMPACT_DROP_DEAD && !groups[k].join &&
+			groups[k].n >= SIFT_COMPACT_L0_FANOUT && sift_compact_group_l0(parts, np, &groups[k], false, 0))
+			ok = sift_f2_vac_compact_group(rel, spec, e, groups[k].gens, groups[k].n, SIFT_COMPACT_TRY_JOIN, groups[k].keep_level, keep_dead, scoped, horizon, cut, cx, &res, progress);
 		if (!ok)
 		{
 			if (res.fail_reason == SIFT_COMPACT_FAIL_UNSETTLED_DV)
-			{
-				if (paced != NULL)
-					sift_maint_skip_unsettled(horizon.value);
-				r = e->l0_count >= SIFT_COMPACT_L0_FANOUT ? SIFT_MSTEP_BUSY : SIFT_MSTEP_DEFERRED;
-			}
+				saw_unsettled = true;
 			else
-			{
-				if (paced != NULL)
-					sift_maint_skip(SIFT_SKIP_LOCK_BUSY);
-				r = SIFT_MSTEP_BUSY;
-			}
+				saw_lock_busy = true;
 		}
 		*written += res.bytes_out;
 		sift_f2_trace_step(1, res.bytes_out);
 		MemoryContextReset(cx);
 		release_chunk();
 		sift_f2_pace_pay();
+	}
+	if (*progress)
+	{
+		if (paced != NULL)
+			sift_maint_skip(SIFT_SKIP_NONE);
+		r = SIFT_MSTEP_DONE;
+	}
+	else if (saw_lock_busy)
+	{
+		if (paced != NULL)
+			sift_maint_skip(SIFT_SKIP_LOCK_BUSY);
+		r = SIFT_MSTEP_BUSY;
+	}
+	else if (saw_unsettled)
+	{
+		if (paced != NULL)
+			sift_maint_skip_unsettled(horizon.value);
+		r = e->l0_count >= SIFT_COMPACT_L0_FANOUT ? SIFT_MSTEP_BUSY : SIFT_MSTEP_DEFERRED;
 	}
 	if (r == SIFT_MSTEP_DONE && paced != NULL)
 	{

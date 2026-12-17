@@ -134,6 +134,39 @@ sift_compact_deletes_reserve(SiftCompactDeletes *del, int64 more)
 	del->recs = del->recs ? repalloc_extended(del->recs, bytes, MCXT_ALLOC_HUGE) : palloc_extended(bytes, MCXT_ALLOC_HUGE);
 }
 
+static uint64 *
+read_input_tids(Relation rel, uint64 part_id, const SiftPartDesc *d, uint32 gid, uint16 nrows,
+				SiftPart **part, SiftGranuleDesc **dir, MemoryContext *icx,
+				void (*row_tids) (void *fold, uint64 part_gen, uint32 granule_id, uint64 *tids, uint32 n),
+				void *fold)
+{
+	uint64	   *tids;
+
+	if (*part == NULL)
+	{
+		*part = sift_compact_open_input(rel, d, (uint32) part_id, icx);
+		*dir = sift_part_granule_dir(rel, *part);
+	}
+	tids = sift_part_read_tids(rel, *part, *dir, gid);
+	if (row_tids != NULL)
+		row_tids(fold, d->part_gen, gid, tids, nrows);
+	return tids;
+}
+
+static inline bool
+unsettled_entry_keep(const DeadBits all, const DeadBits settled, uint32 gid, const SiftDvGran *g, int k, SiftXidHorizonCache *hc, TransactionId *xout)
+{
+	TransactionId x = g->xmax ? g->xmax[k].xmax : InvalidTransactionId;
+
+	if (!sift_compact_bits_dead(all, gid, g->rows[k]) ||
+		sift_compact_bits_dead(settled, gid, g->rows[k]) ||
+		!TransactionIdIsValid(x) ||
+		sift_xid_horizon_status(hc, x) == SIFT_H_ABORTED)
+		return false;
+	*xout = x;
+	return true;
+}
+
 void
 sift_compact_collect_settled_dead(Relation rel, uint64 part_id, const SiftPartDesc *d, uint32 ngranules, const uint16 *grows,
 								  uint64 *const *settled, void (*row_tids) (void *fold, uint64 part_gen, uint32 granule_id, uint64 *tids, uint32 n),
@@ -157,20 +190,66 @@ sift_compact_collect_settled_dead(Relation rel, uint64 part_id, const SiftPartDe
 			cnt += (bits[r >> 6] >> (r & 63)) & 1;
 		if (cnt == 0)
 			continue;
-		if (part == NULL)
-		{
-			part = sift_compact_open_input(rel, d, (uint32) part_id, &icx);
-			dir = sift_part_granule_dir(rel, part);
-		}
-		tids = sift_part_read_tids(rel, part, dir, g);
-		if (row_tids != NULL)
-			row_tids(fold, d->part_gen, g, tids, grows[g]);
+		tids = read_input_tids(rel, part_id, d, g, grows[g], &part, &dir, &icx, row_tids, fold);
 		sift_compact_deletes_reserve(del, cnt);
 		for (uint16 r = 0; r < grows[g]; r++)
 			if ((bits[r >> 6] >> (r & 63)) & 1)
 				del->recs[del->n++] = (SiftPendDelRec) {.tid = tids[r],.xmax = InvalidTransactionId,.cmax = 0};
 		pfree(tids);
 	}
+	if (icx != NULL)
+		MemoryContextDelete(icx);
+}
+
+void
+sift_compact_collect_unsettled_dead(Relation rel, uint64 part_id, const SiftPartDesc *d, uint32 ngranules, const uint16 *grows,
+									const DeadBits all, const DeadBits settled, SiftXidHorizonCache *hc,
+									void (*row_tids) (void *fold, uint64 part_gen, uint32 granule_id, uint64 *tids, uint32 n),
+									void *fold, SiftCompactDeletes *del)
+{
+	MemoryContext caller_cx = CurrentMemoryContext;
+	MemoryContext walk_cx;
+	MemoryContext icx = NULL;
+	SiftPart   *part = NULL;
+	SiftGranuleDesc *dir = NULL;
+	SiftDvWalk	w;
+	SiftDvGran	g;
+
+	if (d->dv_blk == InvalidBlockNumber || all == NULL)
+		return;
+	walk_cx = sift_mem_allocset_create(caller_cx, "sift compact unsettled dv");
+	MemoryContextSwitchTo(walk_cx);
+	sift_dv_walk_begin(&w, rel, d, grows);
+	while (sift_dv_walk_next(&w, &g))
+	{
+		uint32		gid = g.granule_id;
+		int64		cnt = 0;
+		TransactionId x;
+
+		if (gid < ngranules && all[gid] != NULL)
+			for (int k = 0; k < g.ndead; k++)
+			{
+				CHECK_FOR_INTERRUPTS();
+				cnt += unsettled_entry_keep(all, settled, gid, &g, k, hc, &x);
+			}
+		if (cnt > 0)
+		{
+			uint64	   *tids;
+
+			MemoryContextSwitchTo(caller_cx);
+			tids = read_input_tids(rel, part_id, d, gid, grows[gid], &part, &dir, &icx, row_tids, fold);
+			sift_compact_deletes_reserve(del, cnt);
+			for (int k = 0; k < g.ndead; k++)
+				if (unsettled_entry_keep(all, settled, gid, &g, k, hc, &x))
+					del->recs[del->n++] = (SiftPendDelRec) {.tid = tids[g.rows[k]],.xmax = x,.cmax = g.xmax[k].cmax};
+			pfree(tids);
+			MemoryContextSwitchTo(walk_cx);
+		}
+		sift_dv_gran_free(&g);
+	}
+	sift_dv_walk_end(&w);
+	MemoryContextSwitchTo(caller_cx);
+	sift_mem_delete_release(walk_cx);
 	if (icx != NULL)
 		MemoryContextDelete(icx);
 }

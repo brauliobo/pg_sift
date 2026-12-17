@@ -3796,13 +3796,13 @@ col/f2/compact/adopt.c	allocate*2	sift_compact_deletes_reserve
 col/f2/compact/adopt.c	allocate*2 loop	locate_deletes
 col/f2/compact/adopt.c	allocate*3 loop*3	sift_compact_adopt_deletes
 col/f2/compact/adopt.c	loop	sift_compact_test_delete_aborted
-col/f2/compact/adopt.c	loop*3	sift_compact_collect_settled_dead
+col/f2/compact/adopt.c	loop*3	sift_compact_collect_settled_dead sift_compact_collect_unsettled_dead
 col/f2/compact/adopt.c	loop*4	sift_compact_collect_meanwhile
 col/f2/compact/batch.c	allocate	sift_compact_batch_stage
 col/f2/compact/batch.c	loop	sift_compact_batch_end stage_outputs
 col/f2/compact/compact.c	allocate	sift_partition_compact_opts
 col/f2/compact/compact.c	allocate loop*2	add_part_rows sift_compact_batch_write
-col/f2/compact/compact.c	allocate loop*3	compact_online
+col/f2/compact/compact.c	allocate loop*5	compact_online
 col/f2/compact/compact.c	allocate*2	sink_output
 col/f2/compact/compact.c	allocate*2 loop	par_written
 col/f2/compact/compact.c	allocate*2 loop*2	read_inputs
@@ -5638,10 +5638,11 @@ col/f2/vacuum/maint.c	allocate	maint_read_claim
 col/f2/vacuum/maint.c	allocate*2	maint_request_opts
 col/f2/vacuum/maint.c	loop	backpressure_fold_due sift_f2_maint_note_flushes sift_f2_maint_note_parts sift_f2_rescan_rel sift_f2_vac_clear_asked_rel single_dead_l0
 col/f2/vacuum/maint.c	loop*2	sift_f2_maint_step
-col/f2/vacuum/run.c	allocate	plan_partition
-col/f2/vacuum/run.c	allocate loop	sift_f2_vac_compact_partition sift_f2_vac_fold_high_cd
-col/f2/vacuum/run.c	loop	hand_off owed_lookup_compact settle_due sift_f2_vac_planned_groups
-col/f2/vacuum/run.c	loop*2	group_clean_l0 has_sub_l2_parts
+col/f2/vacuum/run.c	allocate loop	sift_f2_vac_fold_high_cd
+col/f2/vacuum/run.c	allocate loop*2	plan_partition
+col/f2/vacuum/run.c	allocate*2 loop*3	select_settled_l0
+col/f2/vacuum/run.c	loop	hand_off owed_lookup_compact settle_due sift_f2_vac_compact_partition sift_f2_vac_planned_groups
+col/f2/vacuum/run.c	loop*2	has_sub_l2_parts
 col/f2/vacuum/seal.c	allocate loop	has_unsealed
 col/f2/vacuum/seal.c	allocate*2 loop*2	sift_f2_vac_settle_or_seal_parts
 col/f2/vacuum/seal.c	loop	noted_sealable sift_f2_vac_seal_parts

@@ -165,7 +165,7 @@ sift_compact_group_l0(const SiftPartDesc *parts, int nparts, const SiftCompactGr
 bool
 sift_compact_drains_l0(const SiftPartDesc *parts, int nparts, const SiftCompactGroup *group, int l0_count, bool keep_dead, double scale)
 {
-	const bool	dead_only = l0_count < SIFT_COMPACT_L0_MAX;
+	const bool	dead_only = l0_count < SIFT_COMPACT_L0_FANOUT;
 
 	return !(dead_only && (l0_count != 1 || keep_dead)) && sift_compact_group_l0(parts, nparts, group, dead_only, scale);
 }
