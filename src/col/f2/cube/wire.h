@@ -128,6 +128,8 @@ wire_get_var128(WireCur *c)
 static inline void
 wire_get_bytes(WireCur *c, void *dst, Size n)
 {
+	if (n == 0)
+		return;
 	if ((Size) (c->end - c->p) < n)
 	{
 		c->bad = true;

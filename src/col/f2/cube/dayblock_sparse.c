@@ -283,18 +283,28 @@ sift_dayblock_sparse_read_day(WireCur *c, const SiftScopeShape *sh, uint8 vf, in
 				return false;
 			}
 	}
-	if (want)
 	{
-		int64		ts = sift_scope_day_start(day_id) + (int64) toff;
+		const int64 dstart = sift_scope_day_start(day_id);
+		const int64 dend = sift_scope_day_end(day_id);
 
-		sift_scube_init(cube_out, *sh);
-		cube_out->row_count = 1;
-		cube_out->has_time = true;
-		cube_out->time_min = ts;
-		cube_out->time_max = ts;
-		cube_out->time_nn = 1;
-		cube_out->time_min_cnt = 1;
-		cube_out->time_max_cnt = 1;
+		if (dstart >= dend || toff >= (uint64) (dend - dstart))
+		{
+			c->bad = true;
+			return false;
+		}
+		if (want)
+		{
+			int64		ts = dstart + (int64) toff;
+
+			sift_scube_init(cube_out, *sh);
+			cube_out->row_count = 1;
+			cube_out->has_time = true;
+			cube_out->time_min = ts;
+			cube_out->time_max = ts;
+			cube_out->time_nn = 1;
+			cube_out->time_min_cnt = 1;
+			cube_out->time_max_cnt = 1;
+		}
 	}
 	for (uint32 m = 0; m < sh->nmeas; m++)
 	{
@@ -553,7 +563,7 @@ sift_dayblock_sparse_key_walk(const char *bytes, const SiftScopeDayBlockEntry *e
 				else
 				{
 					const bool	want = day_id >= lo_day && day_id <= hi_day;
-					const int32 at = per_day ? day_id - lo_day : 0;
+					const int32 at = (per_day && want) ? day_id - lo_day : 0;
 					SiftScopeCubeAcc day_cube;
 
 					if (!sift_dayblock_sparse_read_day(&c, &sh, vf, day_id, want, &day_cube))
