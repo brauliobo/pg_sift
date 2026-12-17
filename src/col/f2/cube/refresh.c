@@ -762,6 +762,7 @@ plan_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, const SiftSco
 	{
 		if (p->dirty_refs != NULL) pfree(p->dirty_refs);
 		pfree(p->dirty_node);
+		*p = (SiftKeyPlan) {0};
 		return false;
 	}
 	sift_plan_drops_ex(old, spec, pm, NULL, src, retired, nretired, p, sub_granules);
@@ -887,6 +888,7 @@ plan_combined_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, cons
 	{
 		if (p->dirty_refs != NULL) pfree(p->dirty_refs);
 		pfree(p->dirty_node);
+		*p = (SiftKeyPlan) {0};
 		return false;
 	}
 	sift_plan_drops_ex(old, spec, pm, d, src, retired, nretired, p, sub_granules);

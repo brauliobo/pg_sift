@@ -68,6 +68,14 @@ agg_node_has_extern_param(const Node *node)
 	return false;
 }
 
+bool
+sift_agg_rel_unique_in_bound(const RelOptInfo *rel, uint32 *max_rows)
+{
+	(void) rel;
+	(void) max_rows;
+	return false;
+}
+
 void
 sift_agg_array_elems(ArrayType *arr, Datum **elems, bool **nulls, int *n)
 {

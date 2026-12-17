@@ -80,7 +80,7 @@ BEGIN
 	INTO u
 	FROM sift.resource_usage()
 	WHERE source = 'last' AND scope = 'aggregate';
-	EXECUTE 'EXPLAIN (ANALYZE, SIFT, FORMAT JSON, TIMING OFF) CREATE TEMP TABLE observed AS ' || q INTO plan;
+	EXECUTE 'EXPLAIN (ANALYZE, FORMAT JSON, TIMING OFF) CREATE TEMP TABLE observed AS ' || q INTO plan;
 	INSERT INTO steps
 	SELECT n, m.busy, m.status, s.state, s.data_bytes,
 		(SELECT count(*) FROM sift.scope_stats('by_team_async')),
@@ -177,7 +177,7 @@ BEGIN
 		SET LOCAL sift.enable_agg = on;
 		SET LOCAL sift.enable_scan = on;
 		SET LOCAL sift.enable_col_scan = on;
-		EXECUTE 'EXPLAIN (ANALYZE, FORMAT JSON, TIMING OFF, SIFT) CREATE TEMP TABLE observed AS ' || q INTO j;
+		EXECUTE 'EXPLAIN (ANALYZE, FORMAT JSON, TIMING OFF) CREATE TEMP TABLE observed AS ' || q INTO j;
 		SELECT count(*) INTO delta FROM ((TABLE observed EXCEPT ALL TABLE oracle) UNION ALL (TABLE oracle EXCEPT ALL TABLE observed)) d;
 		SELECT sum(o.n) INTO n FROM observed o;
 		INSERT INTO obs VALUES (stage, target,

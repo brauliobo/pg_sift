@@ -665,7 +665,7 @@ trimmed(TransactionId trim, TransactionId xmin)
 SiftConnWhy
 sift_f2_journal_take(Relation heap, Relation index, Snapshot snap, bool latest, SiftConnStamp *stamp)
 {
-	SiftKeyJrnlHeader h;
+	SiftKeyJrnlHeader h = {0};
 	SiftConnWhy why = journal_for(heap, index, snap, latest, &h);
 
 	if (why != SIFT_CONN_OK)
@@ -722,8 +722,8 @@ sift_f2_journal_unaffected(Relation heap, Relation index, const SiftConnStamp *s
 static SiftConnWhy
 f2_vouches(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap)
 {
-	SiftKeyJrnlHeader h;
-	TransactionId from;
+	SiftKeyJrnlHeader h = {0};
+	TransactionId from = InvalidTransactionId;
 	SiftConnWhy why = vouch(heap, index, stamp, snap, &h, &from);
 
 	return why != SIFT_CONN_OK ? why : trimmed(journal_trim(index, &h), from) ? SIFT_CONN_TRIMMED : SIFT_CONN_OK;
