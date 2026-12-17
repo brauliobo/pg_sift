@@ -112,11 +112,20 @@ diff_cnt=$(sql n "
 	) d;" | tail -n 1)
 check "derived preagg query matches heap via EXCEPT ALL (diff=$diff_cnt)" test "$diff_cnt" = "0"
 
-# Second maintain is a no-op with minimal WAL
+# Let bounded idle tail shrink settle after the full refresh retired all 300 old parts,
+# then verify the subsequent no-op maintain writes minimal WAL.
+for ((pass = 1; pass <= 4; pass++)); do
+	IFS='|' read -r before after < <(sql n "SELECT blocks_before, blocks_after FROM sift.maintain('items_pa')") \
+		|| bail "idle shrink pass $pass failed"
+	diag "idle shrink pass $pass: ${before} -> ${after} blocks"
+	[[ $after -lt $before ]] || break
+done
+
 lsn4=$(sql n "SELECT pg_current_wal_lsn()")
 sql n "SELECT * FROM sift.maintain('items_pa')" >/dev/null || bail "noop maintain failed"
 lsn5=$(sql n "SELECT pg_current_wal_lsn()")
 noop_bytes=$(sql n "SELECT pg_wal_lsn_diff('$lsn5'::pg_lsn, '$lsn4'::pg_lsn)")
+diag "noop maintain WAL: ${noop_bytes} bytes"
 check "noop maintain writes minimal WAL ($noop_bytes <= 16384)" test "$noop_bytes" -le 16384
 
 finish

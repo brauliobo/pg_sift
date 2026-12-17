@@ -180,18 +180,12 @@ sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, S
 			nparts = kept;
 		}
 	}
-	{
-		bool dir_above = false;
+	BlockNumber max_dir = 0;
 
-		for (int i = 0; i < previous->nblocks; i++)
-			if (previous->blocks[i] >= cut)
-			{
-				dir_above = true;
-				break;
-			}
-		if (nparts == 0 && !dir_above)
-			return false;
-	}
+	for (int i = 0; i < previous->nblocks; i++)
+		max_dir = Max(max_dir, previous->blocks[i] + 1);
+	if (nparts == 0 && max_dir <= cut)
+		return false;
 	if (!sift_maint_step_can_write_est(sift_f2_step_budget(),
 			sift_maint_page_write_cost(index, want_data + (uint64) nparts + 5 + 6 * dir_meta), false))
 		return false;
@@ -249,7 +243,8 @@ sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, S
 					want_meta += 1 + p->nextlist_pages;
 				}
 				nparts = kept;
-				room = want_meta <= SIFT_FSM_META_SLAB && sift_fsm_move_meta_below(index, cut, want_meta);
+				room = (nparts > 0 || max_dir > cut) &&
+					want_meta <= SIFT_FSM_META_SLAB && sift_fsm_move_meta_below(index, cut, want_meta);
 			}
 			if (room)
 			{
