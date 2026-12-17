@@ -33,10 +33,11 @@
 static inline void
 sift_pag_put_varint(SiftPartBuf *out, uint64 v)
 {
-	uint8		buf[10];
-	uint8	   *end = sift_put_varint(buf, v);
+	uint8	   *at;
 
-	sift_part_buf_append(out, buf, (uint64) (end - buf));
+	sift_part_buf_reserve(out, 10);
+	at = (uint8 *) out->data + out->len;
+	out->len += (uint64) (sift_put_varint(at, v) - at);
 }
 
 static inline void

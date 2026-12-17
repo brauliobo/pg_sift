@@ -101,6 +101,211 @@ unpack_stream_present(SiftSpan *sp, uint32 n, uint32 *np_out)
 }
 
 static bool
+unpack_f8_vec(SiftSpan *sp, uint32 n, double *out)
+{
+	uint8		tag;
+
+	if (!sift_span_try_read_u8(sp, &tag))
+		return false;
+	if (tag == SIFT_SOA_F8_OMIT)
+	{
+		memset(out, 0, (size_t) n * sizeof(double));
+		return true;
+	}
+	if (tag == SIFT_SOA_F8_CONST)
+	{
+		double		v;
+
+		if (!sift_span_try_read_bytes(sp, &v, sizeof(double)))
+			return false;
+		for (uint32 i = 0; i < n; i++)
+			out[i] = v;
+		return true;
+	}
+	if (tag == SIFT_SOA_F8_INT64)
+	{
+		uint64	   *iv = palloc_array(uint64, n);
+
+		if (!get_sub_vec(sp, n, true, iv))
+		{
+			pfree(iv);
+			return false;
+		}
+		for (uint32 i = 0; i < n; i++)
+			out[i] = (double) (int64) iv[i];
+		pfree(iv);
+		return true;
+	}
+	if (tag == SIFT_SOA_F8_RAW)
+		return sift_span_try_read_bytes(sp, out, (size_t) n * sizeof(double));
+	return false;
+}
+
+static bool
+unpack_float_meas_payload(SiftSpan *sp, uint32 n, SiftPreaggMeasure *dst)
+{
+	uint8		fflags;
+	uint8	   *present = NULL;
+	uint32		np = 0;
+	double	   *sum_hi = NULL;
+	uint8	   *lo_bm = NULL;
+	double	   *lo_vals = NULL;
+	uint8	   *ns_bm = NULL;
+	double	   *mins = NULL;
+	double	   *maxs = NULL;
+	uint32		n_lo = 0;
+	uint32		n_ns = 0;
+	bool		ok = false;
+
+	if (!sift_span_try_read_u8(sp, &fflags) || (fflags & ~SIFT_SOA_FMEAS_VALID_MASK) != 0)
+		return false;
+	if (!(fflags & SIFT_SOA_FMEAS_HAS_EXTREMA) &&
+		(fflags & (SIFT_SOA_FMEAS_ALL_NON_SING | SIFT_SOA_FMEAS_MIN_IS_MAX)) != 0)
+		return false;
+	if (fflags & SIFT_SOA_FMEAS_ALL_PRESENT)
+		np = n;
+	else
+	{
+		present = unpack_stream_present(sp, n, &np);
+		if (present == NULL)
+			return false;
+	}
+	if (np == 0)
+	{
+		if ((fflags & (SIFT_SOA_FMEAS_HAS_SUM_LO | SIFT_SOA_FMEAS_HAS_EXTREMA)) != 0)
+			goto fail;
+		ok = true;
+		goto fail;
+	}
+	sum_hi = palloc_array(double, np);
+	if (!unpack_f8_vec(sp, np, sum_hi))
+		goto fail;
+	if (fflags & SIFT_SOA_FMEAS_HAS_SUM_LO)
+	{
+		lo_bm = unpack_stream_present(sp, np, &n_lo);
+		if (lo_bm == NULL || n_lo == 0)
+			goto fail;
+		lo_vals = palloc_array(double, n_lo);
+		if (!unpack_f8_vec(sp, n_lo, lo_vals))
+			goto fail;
+	}
+	if (fflags & SIFT_SOA_FMEAS_HAS_EXTREMA)
+	{
+		if (fflags & SIFT_SOA_FMEAS_ALL_NON_SING)
+			n_ns = np;
+		else
+		{
+			ns_bm = unpack_stream_present(sp, np, &n_ns);
+			if (ns_bm == NULL || n_ns == 0)
+				goto fail;
+		}
+		mins = palloc_array(double, n_ns);
+		if (!unpack_f8_vec(sp, n_ns, mins))
+			goto fail;
+		if (!(fflags & SIFT_SOA_FMEAS_MIN_IS_MAX))
+		{
+			maxs = palloc_array(double, n_ns);
+			if (!unpack_f8_vec(sp, n_ns, maxs))
+				goto fail;
+		}
+	}
+	{
+		const bool	has_lo = (fflags & SIFT_SOA_FMEAS_HAS_SUM_LO) != 0;
+		const bool	has_ext = (fflags & SIFT_SOA_FMEAS_HAS_EXTREMA) != 0;
+		const bool	all_ns = (fflags & SIFT_SOA_FMEAS_ALL_NON_SING) != 0;
+		const bool	max_eq_min = (fflags & SIFT_SOA_FMEAS_MIN_IS_MAX) != 0;
+		uint32		p = 0;
+		uint32		lp = 0;
+		uint32		nsp = 0;
+
+		for (uint32 i = 0; i < n; i++)
+		{
+			if (present != NULL && !present[i])
+				continue;
+			dst[i].u.f.sum_hi = sum_hi[p];
+			dst[i].u.f.sum_lo = (has_lo && lo_bm[p]) ? lo_vals[lp++] : 0.0;
+			if (has_ext && (all_ns || ns_bm[p]))
+			{
+				dst[i].u.f.min_f = mins[nsp];
+				dst[i].u.f.max_f = max_eq_min ? mins[nsp] : maxs[nsp];
+				nsp++;
+			}
+			else
+			{
+				dst[i].u.f.min_f = sum_hi[p];
+				dst[i].u.f.max_f = sum_hi[p];
+			}
+			p++;
+		}
+	}
+	ok = true;
+fail:
+	if (maxs != NULL)
+		pfree(maxs);
+	if (mins != NULL)
+		pfree(mins);
+	if (ns_bm != NULL)
+		pfree(ns_bm);
+	if (lo_vals != NULL)
+		pfree(lo_vals);
+	if (lo_bm != NULL)
+		pfree(lo_bm);
+	if (sum_hi != NULL)
+		pfree(sum_hi);
+	if (present != NULL)
+		pfree(present);
+	return ok;
+}
+
+static bool
+unpack_float_meas_full(SiftSpan *sp, uint32 n, const uint64 *rows, SiftPreaggMeasure *dst)
+{
+	uint8		mflags;
+	uint64	   *cnt = palloc_array(uint64, n);
+	uint64	   *flg = palloc_array(uint64, n);
+	bool		ok = false;
+
+	memset(dst, 0, (size_t) n * sizeof(SiftPreaggMeasure));
+	if (!sift_span_try_read_u8(sp, &mflags))
+		goto fail;
+	if (!(mflags & SIFT_SOA_MEAS_IS_FLOAT) || !(mflags & SIFT_SOA_MEAS_FLOAT_SOA))
+		goto fail;
+	if (mflags & SIFT_SOA_MEAS_CNT_ALIAS_ROWS)
+	{
+		if (rows == NULL)
+			goto fail;
+		memcpy(cnt, rows, (size_t) n * sizeof(uint64));
+	}
+	else if (!get_sub_vec(sp, n, false, cnt))
+		goto fail;
+	if (!get_sub_vec(sp, n, false, flg))
+		goto fail;
+	for (uint32 i = 0; i < n; i++)
+	{
+		dst[i].count_nonnull = cnt[i];
+		dst[i].flags = (uint32) flg[i];
+	}
+	if (mflags & SIFT_SOA_MEAS_HAS_SPECIAL)
+	{
+		uint64	   *spv = palloc_array(uint64, n);
+
+		if (!get_sub_vec(sp, n, false, spv))
+		{
+			pfree(spv);
+			goto fail;
+		}
+		for (uint32 i = 0; i < n; i++)
+			dst[i].special = (uint32) spv[i];
+		pfree(spv);
+	}
+	ok = unpack_float_meas_payload(sp, n, dst);
+fail:
+	pfree(cnt);
+	pfree(flg);
+	return ok;
+}
+
+static bool
 unpack_meas_stream(const SiftPreaggCubeDesc *cd, const uint8 *data, uint32 len,
 				   uint32 n, int m, const uint64 *rows, SiftPreaggMeasure *dst)
 {
@@ -174,8 +379,6 @@ unpack_meas_stream(const SiftPreaggCubeDesc *cd, const uint8 *data, uint32 len,
 	}
 	else
 	{
-		uint8	   *present = palloc_array(uint8, n);
-
 		if (mflags & SIFT_SOA_MEAS_HAS_SPECIAL)
 		{
 			uint64	   *spv = palloc_array(uint64, n);
@@ -183,43 +386,52 @@ unpack_meas_stream(const SiftPreaggCubeDesc *cd, const uint8 *data, uint32 len,
 			if (!get_sub_vec(&sp, n, false, spv))
 			{
 				pfree(spv);
-				pfree(present);
 				goto fail;
 			}
 			for (uint32 i = 0; i < n; i++)
 				dst[i].special = (uint32) spv[i];
 			pfree(spv);
 		}
-		if (!sift_soa_get_bitmap(&sp, n, present))
+		if (mflags & SIFT_SOA_MEAS_FLOAT_SOA)
 		{
-			pfree(present);
-			goto fail;
+			if (!unpack_float_meas_payload(&sp, n, dst))
+				goto fail;
 		}
-		for (uint32 i = 0; i < n; i++)
+		else
 		{
-			if (!present[i])
-				continue;
-			if (mflags & SIFT_SOA_MEAS_SINGLETON)
-			{
-				double		v;
+			uint8	   *present = palloc_array(uint8, n);
 
-				if (!sift_span_try_read_bytes(&sp, &v, sizeof(v)))
-				{
-					pfree(present);
-					goto fail;
-				}
-				dst[i].u.f.sum_hi = v;
-				dst[i].u.f.sum_lo = 0.0;
-				dst[i].u.f.min_f = v;
-				dst[i].u.f.max_f = v;
-			}
-			else if (!sift_span_try_read_bytes(&sp, &dst[i].u.f, sizeof(dst[i].u.f)))
+			if (!sift_soa_get_bitmap(&sp, n, present))
 			{
 				pfree(present);
 				goto fail;
 			}
+			for (uint32 i = 0; i < n; i++)
+			{
+				if (!present[i])
+					continue;
+				if (mflags & SIFT_SOA_MEAS_SINGLETON)
+				{
+					double		v;
+
+					if (!sift_span_try_read_bytes(&sp, &v, sizeof(v)))
+					{
+						pfree(present);
+						goto fail;
+					}
+					dst[i].u.f.sum_hi = v;
+					dst[i].u.f.sum_lo = 0.0;
+					dst[i].u.f.min_f = v;
+					dst[i].u.f.max_f = v;
+				}
+				else if (!sift_span_try_read_bytes(&sp, &dst[i].u.f, sizeof(dst[i].u.f)))
+				{
+					pfree(present);
+					goto fail;
+				}
+			}
+			pfree(present);
 		}
-		pfree(present);
 	}
 	ok = sift_span_empty(sp);
 fail:
@@ -368,6 +580,363 @@ unpack_present_cells(const SiftPreaggCubeDesc *cd, const uint8 *data, uint32 len
 		}
 	pfree(present);
 	return sift_span_empty(sp);
+}
+
+static bool
+soa_resolve_stream(const SoaStreamEntry *ent, uint32 nent, const uint8 *payload,
+				   uint8 id, const SoaStreamEntry **out, bool *verified);
+
+static bool
+soa_ensure_aos_meas(const SiftPreaggCubeDesc *cd, const SoaStreamEntry *ent, uint32 nent,
+					const uint8 *payload, bool *verified, uint32 n, int m,
+					const uint64 *rows, char *aos_dst, uint32 *decoded_meas_mask)
+{
+	const uint32 csize = sift_pag_cell_size(cd);
+	const SoaStreamEntry *se = NULL;
+	SiftPreaggMeasure *marr;
+
+	if ((*decoded_meas_mask & (1u << m)) != 0)
+		return true;
+	if (!soa_resolve_stream(ent, nent, payload, (uint8) SIFT_SOA_STR_MEAS(m), &se, verified))
+		return false;
+	marr = palloc_array(SiftPreaggMeasure, n);
+	if (!unpack_meas_stream(cd, se != NULL ? payload + se->off : NULL,
+							se != NULL ? se->len : 0, n, m, rows, marr))
+	{
+		pfree(marr);
+		return false;
+	}
+	for (uint32 i = 0; i < n; i++)
+	{
+		SiftPreaggGroupHdr *grp = (SiftPreaggGroupHdr *) (aos_dst + (uint64) i * csize);
+
+		memcpy((SiftPreaggMeasure *) sift_pag_measure(cd, grp, m), &marr[i], sizeof(SiftPreaggMeasure));
+	}
+	pfree(marr);
+	*decoded_meas_mask |= (1u << m);
+	return true;
+}
+
+static bool
+soa_ensure_aos_bins(const SiftPreaggCubeDesc *cd, const SoaStreamEntry *ent, uint32 nent,
+					const uint8 *payload, bool *verified, uint32 n,
+					char *aos_dst, bool *decoded_bins)
+{
+	const SoaStreamEntry *se = NULL;
+
+	if (*decoded_bins)
+		return true;
+	if (!soa_resolve_stream(ent, nent, payload, SIFT_SOA_STR_BINS, &se, verified))
+		return false;
+	if (se != NULL && !unpack_bins_stream(cd, payload + se->off, se->len, n, aos_dst))
+		return false;
+	*decoded_bins = true;
+	return true;
+}
+
+static bool
+unpack_fact_stream_soa(const SiftPreaggCubeDesc *cd, const uint8 *data, uint32 len,
+					   uint32 n, const uint64 *rows, const SoaStreamEntry *ent, uint32 nent,
+					   const uint8 *payload, bool *verified, char *aos_base,
+					   uint32 *decoded_meas_mask, bool *decoded_bins)
+{
+	const uint32 csize = sift_pag_cell_size(cd);
+	const bool	has_enum = (cd->flags & SIFT_PCUBE_ELEM_ENUM) != 0;
+	const bool	has_enum_nn = (cd->flags & SIFT_PCUBE_ELEM_ENUM_NN) != 0;
+	SiftSpan	sp = sift_span_make(data, len);
+	uint8		fact_flags;
+	uint64	   *fcnt = NULL;
+	bool		ok = false;
+
+	if (len == 0)
+		return true;
+	if (!sift_span_try_read_u8(&sp, &fact_flags) || (fact_flags & ~SIFT_SOA_FACT_VALID_MASK) != 0)
+		return false;
+	if ((fact_flags & SIFT_SOA_FACT_HAS_BINS) && cd->bin_meas == 0)
+		return false;
+	if ((fact_flags & SIFT_SOA_FACT_HAS_ENUM) && !has_enum)
+		return false;
+
+	fcnt = palloc_array(uint64, n);
+	if (fact_flags & SIFT_SOA_FACT_CNT_ALIAS_ROWS)
+		memcpy(fcnt, rows, (size_t) n * sizeof(uint64));
+	else if (!get_sub_vec(&sp, n, false, fcnt))
+		goto fail;
+	for (uint32 i = 0; i < n; i++)
+	{
+		SiftPreaggGroupHdr *grp = (SiftPreaggGroupHdr *) (aos_base + (uint64) i * csize);
+
+		*(uint64 *) sift_pag_fact_count(cd, grp) = fcnt[i];
+	}
+
+	if (fact_flags & SIFT_SOA_FACT_HAS_MEAS)
+	{
+		uint8		fmeas_mode[SIFT_PREAGG_MAX_MEAS];
+
+		for (int m = 0; m < cd->nmeasures; m++)
+		{
+			if (!sift_span_try_read_u8(&sp, &fmeas_mode[m]) || fmeas_mode[m] > SIFT_SOA_FACT_MODE_FULL)
+				goto fail;
+			if ((fmeas_mode[m] == SIFT_SOA_FACT_MODE_ALIAS_ELEM || fmeas_mode[m] == SIFT_SOA_FACT_MODE_MIXED) &&
+				cd->meas_kind[m] < SIFT_PMEAS_F4)
+				goto fail;
+		}
+		for (int m = 0; m < cd->nmeasures; m++)
+		{
+			if (fmeas_mode[m] == SIFT_SOA_FACT_MODE_OMIT)
+				continue;
+			if (fmeas_mode[m] == SIFT_SOA_FACT_MODE_ALIAS_ELEM)
+			{
+				if (!soa_ensure_aos_meas(cd, ent, nent, payload, verified, n, m, rows, aos_base, decoded_meas_mask))
+					goto fail;
+				for (uint32 i = 0; i < n; i++)
+				{
+					SiftPreaggGroupHdr *grp = (SiftPreaggGroupHdr *) (aos_base + (uint64) i * csize);
+
+					memcpy((SiftPreaggMeasure *) sift_pag_fact_meas(cd, grp, m),
+						   sift_pag_measure(cd, grp, m), sizeof(SiftPreaggMeasure));
+				}
+			}
+			else if (fmeas_mode[m] == SIFT_SOA_FACT_MODE_MIXED)
+			{
+				uint32		neq = 0;
+				uint8	   *eq_bm = unpack_stream_present(&sp, n, &neq);
+				uint32		ndiff;
+				SiftPreaggMeasure *pms;
+
+				if (eq_bm == NULL || neq == 0 || neq >= n)
+				{
+					if (eq_bm != NULL)
+						pfree(eq_bm);
+					goto fail;
+				}
+				if (!soa_ensure_aos_meas(cd, ent, nent, payload, verified, n, m, rows, aos_base, decoded_meas_mask))
+				{
+					pfree(eq_bm);
+					goto fail;
+				}
+				ndiff = n - neq;
+				pms = palloc_array(SiftPreaggMeasure, ndiff);
+				if (!unpack_float_meas_full(&sp, ndiff, NULL, pms))
+				{
+					pfree(pms);
+					pfree(eq_bm);
+					goto fail;
+				}
+				{
+					uint32		p = 0;
+
+					for (uint32 i = 0; i < n; i++)
+					{
+						SiftPreaggGroupHdr *grp = (SiftPreaggGroupHdr *) (aos_base + (uint64) i * csize);
+						SiftPreaggMeasure *dst = (SiftPreaggMeasure *) sift_pag_fact_meas(cd, grp, m);
+
+						if (eq_bm[i])
+							memcpy(dst, sift_pag_measure(cd, grp, m), sizeof(SiftPreaggMeasure));
+						else
+							memcpy(dst, &pms[p++], sizeof(SiftPreaggMeasure));
+					}
+				}
+				pfree(pms);
+				pfree(eq_bm);
+			}
+			else
+			{
+				SiftPreaggMeasure *pms = palloc_array(SiftPreaggMeasure, n);
+
+				if (!unpack_float_meas_full(&sp, n, fcnt, pms))
+				{
+					pfree(pms);
+					goto fail;
+				}
+				for (uint32 i = 0; i < n; i++)
+				{
+					SiftPreaggGroupHdr *grp = (SiftPreaggGroupHdr *) (aos_base + (uint64) i * csize);
+
+					memcpy((SiftPreaggMeasure *) sift_pag_fact_meas(cd, grp, m), &pms[i], sizeof(SiftPreaggMeasure));
+				}
+				pfree(pms);
+			}
+		}
+	}
+
+	if (fact_flags & SIFT_SOA_FACT_HAS_BINS)
+	{
+		uint8		fbins_mode;
+
+		if (!sift_span_try_read_u8(&sp, &fbins_mode) || fbins_mode > SIFT_SOA_FACT_MODE_FULL ||
+			fbins_mode == SIFT_SOA_FACT_MODE_OMIT)
+			goto fail;
+		if (fbins_mode == SIFT_SOA_FACT_MODE_ALIAS_ELEM)
+		{
+			if (!soa_ensure_aos_bins(cd, ent, nent, payload, verified, n, aos_base, decoded_bins))
+				goto fail;
+			for (uint32 i = 0; i < n; i++)
+			{
+				SiftPreaggGroupHdr *grp = (SiftPreaggGroupHdr *) (aos_base + (uint64) i * csize);
+
+				memcpy((SiftPreaggBins *) sift_pag_fact_bins(cd, grp),
+					   sift_pag_bins(cd, grp), sizeof(SiftPreaggBins));
+			}
+		}
+		else if (fbins_mode == SIFT_SOA_FACT_MODE_MIXED)
+		{
+			uint32		neq = 0;
+			uint8	   *eq_bm = unpack_stream_present(&sp, n, &neq);
+			uint32		ndiff;
+			uint64	   *bv;
+
+			if (eq_bm == NULL || neq == 0 || neq >= n)
+			{
+				if (eq_bm != NULL)
+					pfree(eq_bm);
+				goto fail;
+			}
+			if (!soa_ensure_aos_bins(cd, ent, nent, payload, verified, n, aos_base, decoded_bins))
+			{
+				pfree(eq_bm);
+				goto fail;
+			}
+			for (uint32 i = 0; i < n; i++)
+				if (eq_bm[i])
+				{
+					SiftPreaggGroupHdr *grp = (SiftPreaggGroupHdr *) (aos_base + (uint64) i * csize);
+
+					memcpy((SiftPreaggBins *) sift_pag_fact_bins(cd, grp),
+						   sift_pag_bins(cd, grp), sizeof(SiftPreaggBins));
+				}
+			ndiff = n - neq;
+			bv = palloc_array(uint64, ndiff);
+			for (int b = 0; b < SIFT_PAG_NBINS; b++)
+			{
+				uint32		p = 0;
+
+				if (!get_sub_vec(&sp, ndiff, false, bv))
+				{
+					pfree(bv);
+					pfree(eq_bm);
+					goto fail;
+				}
+				for (uint32 i = 0; i < n; i++)
+					if (!eq_bm[i])
+					{
+						SiftPreaggGroupHdr *grp = (SiftPreaggGroupHdr *) (aos_base + (uint64) i * csize);
+
+						((SiftPreaggBins *) sift_pag_fact_bins(cd, grp))->n[b] = (uint32) bv[p++];
+					}
+			}
+			pfree(bv);
+			pfree(eq_bm);
+		}
+		else
+		{
+			uint64	   *bv = palloc_array(uint64, n);
+
+			for (int b = 0; b < SIFT_PAG_NBINS; b++)
+			{
+				if (!get_sub_vec(&sp, n, false, bv))
+				{
+					pfree(bv);
+					goto fail;
+				}
+				for (uint32 i = 0; i < n; i++)
+				{
+					SiftPreaggGroupHdr *grp = (SiftPreaggGroupHdr *) (aos_base + (uint64) i * csize);
+
+					((SiftPreaggBins *) sift_pag_fact_bins(cd, grp))->n[b] = (uint32) bv[i];
+				}
+			}
+			pfree(bv);
+		}
+	}
+
+	if (fact_flags & SIFT_SOA_FACT_HAS_ENUM)
+	{
+		uint8		slot_mask;
+		uint8		nn_eq_cnt_mask = 0;
+		uint32		dict_n = 0;
+		uint64	   *dict = NULL;
+		uint64	   *codes = NULL;
+		uint64	   *cnts = NULL;
+		uint64	   *nns = NULL;
+
+		if (!sift_span_try_read_u8(&sp, &slot_mask) || slot_mask == 0 || (slot_mask >> SIFT_PAG_ENUM_SLOTS) != 0)
+			goto fail;
+		if (has_enum_nn && (!sift_span_try_read_u8(&sp, &nn_eq_cnt_mask) || (nn_eq_cnt_mask & ~slot_mask) != 0))
+			goto fail;
+		if (!sift_span_try_read_varint32(&sp, &dict_n) ||
+			(uint64) dict_n > (uint64) n * SIFT_PAG_ENUM_SLOTS ||
+			(uint64) dict_n > sp.len / sizeof(uint64))
+			goto fail;
+		if (dict_n > 0)
+		{
+			dict = palloc_array(uint64, dict_n);
+			if (!sift_span_try_read_bytes(&sp, dict, (size_t) dict_n * sizeof(uint64)))
+			{
+				pfree(dict);
+				goto fail;
+			}
+		}
+		codes = palloc_array(uint64, n);
+		cnts = palloc_array(uint64, n);
+		if (has_enum_nn)
+			nns = palloc_array(uint64, n);
+		for (int s = 0; s < SIFT_PAG_ENUM_SLOTS; s++)
+		{
+			if (!(slot_mask & (1u << s)))
+				continue;
+			if (!get_sub_vec(&sp, n, false, codes) || !get_sub_vec(&sp, n, false, cnts))
+			{
+				if (nns != NULL)
+					pfree(nns);
+				pfree(cnts);
+				pfree(codes);
+				if (dict != NULL)
+					pfree(dict);
+				goto fail;
+			}
+			if (has_enum_nn && !(nn_eq_cnt_mask & (1u << s)) && !get_sub_vec(&sp, n, false, nns))
+			{
+				pfree(nns);
+				pfree(cnts);
+				pfree(codes);
+				if (dict != NULL)
+					pfree(dict);
+				goto fail;
+			}
+			for (uint32 i = 0; i < n; i++)
+			{
+				SiftPreaggGroupHdr *grp = (SiftPreaggGroupHdr *) (aos_base + (uint64) i * csize);
+				SiftPreaggElemEnum *ee = (SiftPreaggElemEnum *) sift_pag_fact_enum(cd, grp);
+
+				if (codes[i] > dict_n)
+				{
+					if (nns != NULL)
+						pfree(nns);
+					pfree(cnts);
+					pfree(codes);
+					if (dict != NULL)
+						pfree(dict);
+					goto fail;
+				}
+				ee->hash[s] = codes[i] > 0 ? dict[codes[i] - 1u] : 0;
+				ee->cnt[s] = (uint32) cnts[i];
+				if (has_enum_nn)
+					((uint32 *) sift_pag_fact_enum_nn(cd, grp))[s] =
+						(nn_eq_cnt_mask & (1u << s)) ? (uint32) cnts[i] : (uint32) nns[i];
+			}
+		}
+		if (nns != NULL)
+			pfree(nns);
+		pfree(cnts);
+		pfree(codes);
+		if (dict != NULL)
+			pfree(dict);
+	}
+	ok = sift_span_empty(sp);
+fail:
+	pfree(fcnt);
+	return ok;
 }
 
 static bool
@@ -670,66 +1239,84 @@ soa_decode_block(const SiftPreaggCubeDesc *cd, const uint8 *blk, uint32 blen, ui
 		}
 	}
 
-	for (int m = 0; m < cd->nmeasures; m++)
 	{
-		SiftPreaggMeasure *marr;
+		uint32		decoded_meas_mask = 0;
+		bool		decoded_bins = false;
 
-		if (spec != NULL && !(spec->meas_mask & (1u << m)))
-			continue;
-		if (!soa_resolve_stream(ent, nent, payload, (uint8) SIFT_SOA_STR_MEAS(m), &se, verified))
-			goto fail;
-		marr = soa_dst != NULL ? (soa_dst->meas[m] + cell_base) : palloc_array(SiftPreaggMeasure, n);
-		if (!unpack_meas_stream(cd, se != NULL ? payload + se->off : NULL,
-								se != NULL ? se->len : 0, n, m, rows, marr))
+		for (int m = 0; m < cd->nmeasures; m++)
 		{
+			SiftPreaggMeasure *marr;
+
+			if (spec != NULL && !(spec->meas_mask & (1u << m)))
+				continue;
+			if (!soa_resolve_stream(ent, nent, payload, (uint8) SIFT_SOA_STR_MEAS(m), &se, verified))
+				goto fail;
+			marr = soa_dst != NULL ? (soa_dst->meas[m] + cell_base) : palloc_array(SiftPreaggMeasure, n);
+			if (!unpack_meas_stream(cd, se != NULL ? payload + se->off : NULL,
+									se != NULL ? se->len : 0, n, m, rows, marr))
+			{
+				if (soa_dst == NULL)
+					pfree(marr);
+				goto fail;
+			}
+			if (aos_dst != NULL)
+			{
+				for (uint32 i = 0; i < n; i++)
+				{
+					SiftPreaggGroupHdr *grp = (SiftPreaggGroupHdr *) (aos_dst + (uint64) i * csize);
+
+					memcpy((SiftPreaggMeasure *) sift_pag_measure(cd, grp, m), &marr[i], sizeof(SiftPreaggMeasure));
+				}
+				decoded_meas_mask |= (1u << m);
+			}
 			if (soa_dst == NULL)
 				pfree(marr);
-			goto fail;
 		}
+
 		if (aos_dst != NULL)
 		{
-			for (uint32 i = 0; i < n; i++)
+			if (cd->bin_meas != 0 && (spec == NULL || spec->need_bins))
 			{
-				SiftPreaggGroupHdr *grp = (SiftPreaggGroupHdr *) (aos_dst + (uint64) i * csize);
-
-				memcpy((SiftPreaggMeasure *) sift_pag_measure(cd, grp, m), &marr[i], sizeof(SiftPreaggMeasure));
+				if (!soa_ensure_aos_bins(cd, ent, nent, payload, verified, n, aos_dst, &decoded_bins))
+					goto fail;
 			}
-		}
-		if (soa_dst == NULL)
-			pfree(marr);
-	}
-
-	if (aos_dst != NULL)
-	{
-		if (cd->bin_meas != 0 && (spec == NULL || spec->need_bins))
-		{
-			if (!soa_resolve_stream(ent, nent, payload, SIFT_SOA_STR_BINS, &se, verified))
-				goto fail;
-			if (se != NULL && !unpack_bins_stream(cd, payload + se->off, se->len, n, aos_dst))
-				goto fail;
-		}
-		if ((cd->flags & SIFT_PCUBE_PER_FACT) && (spec == NULL || spec->need_fact))
-		{
-			if (!soa_resolve_stream(ent, nent, payload, SIFT_SOA_STR_FACT, &se, verified))
-				goto fail;
-			if (se != NULL && !unpack_fact_stream(cd, payload + se->off, se->len, n, aos_dst))
-				goto fail;
-		}
-		if (cd->nsketches > 0 && (spec == NULL || spec->sketch_mask != 0))
-		{
-			if (!soa_resolve_stream(ent, nent, payload, SIFT_SOA_STR_SKETCH, &se, verified))
-				goto fail;
-			if (se != NULL && !unpack_sketch_stream(cd, payload + se->off, se->len, n, aos_dst))
-				goto fail;
-		}
-		for (uint32 slot = 0; slot < nd; slot++)
-		{
-			if (spec != NULL && !(spec->dist_mask & (UINT64_C(1) << slot)))
-				continue;
-			if (!soa_resolve_stream(ent, nent, payload, (uint8) SIFT_SOA_STR_DIST(slot), &se, verified))
-				goto fail;
-			if (se != NULL && !unpack_dist_stream(cd, payload + se->off, se->len, n, (int) slot, aos_dst))
-				goto fail;
+			if ((cd->flags & SIFT_PCUBE_PER_FACT) && (spec == NULL || spec->need_fact))
+			{
+				if (!soa_resolve_stream(ent, nent, payload, SIFT_SOA_STR_FACT, &se, verified))
+					goto fail;
+				if (se != NULL)
+				{
+					if (se->codec == SIFT_SOA_CODEC_FACT_SOA)
+					{
+						if (!unpack_fact_stream_soa(cd, payload + se->off, se->len, n, rows, ent, nent,
+													payload, verified, aos_dst, &decoded_meas_mask, &decoded_bins))
+							goto fail;
+					}
+					else if (se->codec == SIFT_SOA_CODEC_RAW)
+					{
+						if (!unpack_fact_stream(cd, payload + se->off, se->len, n, aos_dst))
+							goto fail;
+					}
+					else
+						goto fail;
+				}
+			}
+			if (cd->nsketches > 0 && (spec == NULL || spec->sketch_mask != 0))
+			{
+				if (!soa_resolve_stream(ent, nent, payload, SIFT_SOA_STR_SKETCH, &se, verified))
+					goto fail;
+				if (se != NULL && !unpack_sketch_stream(cd, payload + se->off, se->len, n, aos_dst))
+					goto fail;
+			}
+			for (uint32 slot = 0; slot < nd; slot++)
+			{
+				if (spec != NULL && !(spec->dist_mask & (UINT64_C(1) << slot)))
+					continue;
+				if (!soa_resolve_stream(ent, nent, payload, (uint8) SIFT_SOA_STR_DIST(slot), &se, verified))
+					goto fail;
+				if (se != NULL && !unpack_dist_stream(cd, payload + se->off, se->len, n, (int) slot, aos_dst))
+					goto fail;
+			}
 		}
 	}
 
