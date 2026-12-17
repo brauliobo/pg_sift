@@ -28,26 +28,101 @@ sift_f2s_sorted_members(int64 *v, uint32 n)
 	return u;
 }
 
-bool
-sift_f2s_chunk_has_dirty_key(const ScopeKeyRangeChunk *chunk, const int64 *part_keys,
-							 const SiftScopeDirty *edits, uint32 nkeys)
+uint32
+sift_f2s_mark_dirty_chunks(const ScopeChunkReader *ocr, const int64 *part_keys,
+						   const SiftScopeDirty *edits, uint32 nkeys,
+						   bool *chunk_dirty, uint64 *est_bytes_out)
 {
-	uint32		lo = 0,
-				hi = nkeys;
+	const uint16 nchunks = ocr->hdr.nchunks;
+	uint32		dirty = 0;
+	uint32		visits = 0;
 
-	if (chunk->key_count == 0)
-		return false;
-	while (lo < hi)
+	if (nchunks == 0 || nkeys == 0)
 	{
-		uint32		mid = lo + (hi - lo) / 2;
-		int64		key = part_keys != NULL ? part_keys[mid] : edits[mid].key;
-
-		if (key < chunk->key_lo)
-			lo = mid + 1;
-		else
-			hi = mid;
+#ifdef SIFT_TESTING
+		elog(DEBUG1, "scope dirty chunks: total=%u dirty=0 visits=0", nchunks);
+#endif
+		return 0;
 	}
-	return lo < nkeys && (part_keys != NULL ? part_keys[lo] : edits[lo].key) <= chunk->key_hi;
+	if (nkeys < nchunks)
+	{
+		uint16		c_lo = 0;
+
+		for (uint32 k = 0; k < nkeys && c_lo < nchunks; k++)
+		{
+			const int64 key = part_keys != NULL ? part_keys[k] : edits[k].key;
+			uint16		lo = c_lo,
+						hi = nchunks;
+
+			while (lo < hi)
+			{
+				uint16		mid = lo + (hi - lo) / 2;
+
+				visits++;
+				if (ocr->chunks[mid].key_hi < key)
+					lo = mid + 1;
+				else
+					hi = mid;
+			}
+			if (lo >= nchunks)
+				break;
+			c_lo = lo;
+			if (ocr->chunks[lo].key_count > 0 && ocr->chunks[lo].key_lo <= key)
+			{
+				if (chunk_dirty == NULL || !chunk_dirty[lo])
+				{
+					if (chunk_dirty != NULL)
+						chunk_dirty[lo] = true;
+					dirty++;
+					if (est_bytes_out != NULL)
+						*est_bytes_out += (uint64) ocr->chunks[lo].hot_len + ocr->chunks[lo].cold_len;
+				}
+				while (k + 1 < nkeys && (part_keys != NULL ? part_keys[k + 1] : edits[k + 1].key) <= ocr->chunks[lo].key_hi)
+					k++;
+				c_lo = lo + 1;
+			}
+		}
+	}
+	else
+	{
+		uint32		k_lo = 0;
+
+		for (uint16 c = 0; c < nchunks && k_lo < nkeys; c++)
+		{
+			const ScopeKeyRangeChunk *ch = &ocr->chunks[c];
+			uint32		lo = k_lo,
+						hi = nkeys;
+
+			visits++;
+			if (ch->key_count == 0)
+				continue;
+			while (lo < hi)
+			{
+				uint32		mid = lo + (hi - lo) / 2;
+				const int64 key = part_keys != NULL ? part_keys[mid] : edits[mid].key;
+
+				if (key < ch->key_lo)
+					lo = mid + 1;
+				else
+					hi = mid;
+			}
+			k_lo = lo;
+			if (lo < nkeys && (part_keys != NULL ? part_keys[lo] : edits[lo].key) <= ch->key_hi)
+			{
+				if (chunk_dirty != NULL)
+					chunk_dirty[c] = true;
+				dirty++;
+				if (est_bytes_out != NULL)
+					*est_bytes_out += (uint64) ch->hot_len + ch->cold_len;
+			}
+		}
+	}
+#ifdef SIFT_TESTING
+	elog(DEBUG1, "scope dirty chunks: total=%u dirty=%u visits=%u", nchunks, dirty, visits);
+#else
+	(void) visits;
+#endif
+	return dirty;
 }
 
 static void
@@ -59,6 +134,7 @@ plan_base_impact(Relation base, Relation index, const SiftDerivedLedger *ledger,
 	SiftScopeHandoffPlan hplan = {0};
 	SiftU64Set	dirty_added;
 	SiftU64Set	all_added;
+	SiftU64Set	dirty_part_ids;
 	bool		have_handoff = false;
 
 	if (sift_f2s_delta_only(base, index, meta, plan))
@@ -80,8 +156,12 @@ plan_base_impact(Relation base, Relation index, const SiftDerivedLedger *ledger,
 	}
 	sift_u64set_init(&dirty_added, Max(diff.nadded, 4U));
 	sift_u64set_init(&all_added, Max(diff.nadded, 4U));
+	sift_u64set_init(&dirty_part_ids, Max(diff.nadded, 4U));
 	for (uint32 i = 0; i < diff.nadded; i++)
+	{
 		(void) sift_u64set_add(&all_added, diff.added[i].part_gen);
+		(void) sift_u64set_add(&dirty_part_ids, diff.added[i].part_id);
+	}
 	if (have_handoff)
 	{
 		for (uint32 i = 0; i < hplan.nextra_added; i++)
@@ -94,6 +174,10 @@ plan_base_impact(Relation base, Relation index, const SiftDerivedLedger *ledger,
 	}
 	for (int i = 0; i < plan->npartitions; i++)
 	{
+		if (plan->partitions[i].total_dead == 0 &&
+			plan->partitions[i].manifest_gen <= meta->hdr.max_part_gen &&
+			!sift_u64set_has(&dirty_part_ids, plan->partitions[i].part_id))
+			continue;
 		for (int j = 0; j < plan->partlists[i].nparts; j++)
 		{
 			SiftPartDesc pd = plan->partlists[i].parts[j];
@@ -143,6 +227,7 @@ plan_base_impact(Relation base, Relation index, const SiftDerivedLedger *ledger,
 		}
 		out->est_rewrite_bytes += ledger->n > 0 ? ledger->records[0].part.nbytes : 0;
 	}
+	sift_u64set_free(&dirty_part_ids);
 	sift_u64set_free(&all_added);
 	sift_u64set_free(&dirty_added);
 	if (have_handoff)
@@ -173,7 +258,7 @@ plan_pairs_impact(Relation index, const SiftDerivedLedger *ledger, const SiftSco
 		sift_f2s_scope_tables_unlock(locks);
 		return;
 	}
-	if (!sift_f2s_refresh_edits(index, 0, meta, snap, SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS, &changed, &edits))
+	if (!sift_f2s_refresh_edits(index, 0, meta, snap, SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS, &changed, &edits, false, NULL))
 	{
 		out->pairs_dirty = true;
 		out->metadata_only_handoff = false;
@@ -200,14 +285,7 @@ plan_pairs_impact(Relation index, const SiftDerivedLedger *ledger, const SiftSco
 			if (ocr != NULL)
 			{
 				out->total_chunks = ocr->hdr.nchunks;
-				for (uint16 c = 0; c < ocr->hdr.nchunks; c++)
-				{
-					if (sift_f2s_chunk_has_dirty_key(&ocr->chunks[c], NULL, dirty, nd))
-					{
-						out->dirty_chunks++;
-						out->est_rewrite_bytes += (uint64) ocr->chunks[c].hot_len + ocr->chunks[c].cold_len;
-					}
-				}
+				out->dirty_chunks = sift_f2s_mark_dirty_chunks(ocr, NULL, dirty, nd, NULL, &out->est_rewrite_bytes);
 			}
 			else
 			{

@@ -130,6 +130,7 @@ typedef struct SiftF2PartDiff
 	uint64		kept_rows;
 	uint64		unmerged_rows;
 	bool		partial;
+	bool		no_v3_skip;
 } SiftF2PartDiff;
 
 extern void sift_f2s_diff_parts(Relation rel, const SiftScopeMeta *old, const SiftManifestRead *mr, SiftF2PartDiff *d);

@@ -362,7 +362,7 @@ sift_f2s_buildable(Relation heap, Relation rel, SiftF2Store *store, const SiftF2
 uint64
 sift_f2s_parts_rows(const SiftF2ScopeParts *p)
 {
-	uint64		n = 0;
+	uint64		n = p->lazy_extra_rows;
 
 	for (int i = 0; i < p->n; i++)
 		n += p->s[i].d.nrows;

@@ -4088,7 +4088,8 @@ col/f2/cube/pair_ckpt_cow.c	allocate*2	cow_node_ent_cb cow_push_block
 col/f2/cube/pair_ckpt_cow.c	allocate*2 loop	cow_emit_edited_member cow_stage_emit_member sift_pck2_keys_touched
 col/f2/cube/pair_ckpt_cow.c	allocate*3 loop	sift_pck2_overlay_pairmap
 col/f2/cube/pair_ckpt_cow.c	allocate*4 loop*2	cow_decode_block
-col/f2/cube/pair_ckpt_cow.c	callback	cow_close cow_key_at cow_materialize cow_ordinal_at
+col/f2/cube/pair_ckpt_cow.c	callback	cow_key_at cow_materialize cow_ordinal_at
+col/f2/cube/pair_ckpt_cow.c	callback loop	cow_close
 col/f2/cube/pair_ckpt_cow.c	callback loop*2	cow_range_hits
 col/f2/cube/pair_ckpt_cow.c	callback loop*3	cow_write_pck2
 col/f2/cube/pair_ckpt_cow.c	callback loop*4	cow_lookup_member
@@ -4100,7 +4101,7 @@ col/f2/cube/pairmap.c	allocate*2 loop	sift_spm_diff sift_spm_probed_subset
 col/f2/cube/pairmap.c	allocate*6 loop*3	sift_spm_patched
 col/f2/cube/pairmap.c	allocate*6 loop*5	sift_spm_build
 col/f2/cube/pairmap.c	loop	sift_spm_first_multi sift_spm_key_ordinal sift_spm_member_lower_bound sift_spm_next sift_spm_single_pct
-col/f2/cube/pairmap.c	loop*2	diff_pairs pairs_repeat sift_spm_owns_key
+col/f2/cube/pairmap.c	loop*2	diff_pairs sift_spm_has_repeat sift_spm_owns_key
 col/f2/cube/pairmap.c	loop*3	diff_member
 col/f2/cube/part_contrib.c	allocate	pcontrib_ensure_excl
 col/f2/cube/part_contrib.c	loop	pcw_key_span
@@ -5075,6 +5076,7 @@ col/f2/scope/cow.c	callback	fill_root fill_slice packed_read scope_write_spent s
 col/f2/scope/cow.c	callback write	packed_write_at
 col/f2/scope/cow.c	callback write*2	packed_append
 col/f2/scope/cow.c	loop	extent_retained note_written_part
+col/f2/scope/cur.c	allocate	sift_f2s_changed_pairs_open
 col/f2/scope/cur.c	callback	sift_f2s_readiness
 col/f2/scope/cur.c	loop	delta_chain_overlaps object_flagged pair_changes sift_f2s_meta_map sift_f2s_pair_edits sift_f2s_scope_tables_lock_nowait
 col/f2/scope/cur.c	loop*2	read_bloom
@@ -5117,17 +5119,19 @@ col/f2/scope/hot_cache.c	loop	dv_pick exact_find hot_victim sift_scope_live_cube
 col/f2/scope/hot_cache.c	loop*2	hot_bytes hot_evict_all hot_invalidate sift_scope_hot_cache_forget sub_ensure_init
 col/f2/scope/hot_cache_layout.h	loop*3	sift_delta_layout
 col/f2/scope/hot_cache_layout.h	loop*5	sift_delta_payload
-col/f2/scope/impact.c	allocate loop	plan_pairs_impact
-col/f2/scope/impact.c	loop	sift_f2s_chunk_has_dirty_key sift_f2s_sorted_members
-col/f2/scope/impact.c	loop*5	plan_base_impact
+col/f2/scope/impact.c	allocate	plan_pairs_impact
+col/f2/scope/impact.c	loop	sift_f2s_sorted_members
+col/f2/scope/impact.c	loop*5	plan_base_impact sift_f2s_mark_dirty_chunks
 col/f2/scope/lineage.c	allocate loop*5	sift_f2s_lineage_parse_bytes
 col/f2/scope/lineage.c	allocate*2	sift_f2s_lineage_fold_add
 col/f2/scope/lineage.c	allocate*2 loop*5	sift_f2s_lineage_prune
 col/f2/scope/lineage.c	loop	collect_summary_gens sift_f2s_foreach_summary write_lineage_log
 col/f2/scope/lineage.c	loop*3	sift_f2s_lineage_has_folded
 col/f2/scope/lineage_handoff.c	allocate	sift_f2s_lineage_try_handoff
+col/f2/scope/lineage_handoff.c	allocate loop*4	reloc_apply
+col/f2/scope/lineage_handoff.c	allocate*2	reloc_push
 col/f2/scope/lineage_handoff.c	allocate*2 loop	handoff_push_gen_swaps
-col/f2/scope/lineage_handoff.c	loop	sift_f2s_lineage_plan_free
+col/f2/scope/lineage_handoff.c	loop	sift_f2s_lineage_plan_free v3_part_dir_find_idx
 col/f2/scope/lineage_handoff_rewrite.c	allocate loop	sift_f2s_handoff_build_object
 col/f2/scope/lineage_handoff_rewrite.c	allocate*2 loop*3	rewrite_l1_section
 col/f2/scope/lineage_handoff_rewrite.c	allocate*2 loop*4	rewrite_topk_section
@@ -5237,9 +5241,16 @@ col/f2/scope/probe.c	read	read_block
 col/f2/scope/probe.c	write	write_block
 col/f2/scope/probe_cache.c	allocate	probe_cache_init sift_f2s_probe_cache_put
 col/f2/scope/probe_cache.c	loop	probe_cache_inval
-col/f2/scope/refresh.c	allocate*2 loop	refresh_object
+col/f2/scope/refresh.c	allocate*2	refresh_object
 col/f2/scope/refresh.c	allocate*3 loop*3	refresh_scopes
-col/f2/scope/refresh.c	callback loop	rebuild_smaller
+col/f2/scope/refresh.c	allocate*5 loop*3	diff_parts_with_mode
+col/f2/scope/refresh.c	callback	rebuild_smaller
+col/f2/scope/refresh_parts.c	allocate loop*2	sift_f2s_v3_attach_lazy
+col/f2/scope/refresh_parts.c	allocate loop*3	sift_f2s_lazy_slot_load
+col/f2/scope/refresh_parts.c	allocate*4 loop*4	sift_f2s_v3_plan_diff
+col/f2/scope/refresh_parts.c	allocate*5 loop*2	sift_f2s_v3_runs_build
+col/f2/scope/refresh_parts.c	loop	v3_part_dir_find_in v3_read_dirty_runs
+col/f2/scope/refresh_parts.c	loop*2	v3_find_owner_for_gidx
 col/f2/scope/route.c	allocate	build_router route_open_chunked
 col/f2/scope/route.c	allocate loop	member_list_router
 col/f2/scope/route.c	allocate*2 loop	route_chunk_get
@@ -5262,8 +5273,8 @@ col/f2/scope/slot.c	allocate scope.cic.fold.batch.bytes scope.cic.fold.batch.gra
 col/f2/scope/slot.c	allocate*2	sift_f2s_parts_visibility_begin sift_f2s_view_open slot_col_zones
 col/f2/scope/slot.c	allocate*2 loop	sift_f2s_gen_map_init
 col/f2/scope/slot.c	allocate*2 loop*3	sift_f2s_project
-col/f2/scope/slot.c	loop	nonnull_rows sift_f2s_build_view sift_f2s_gen_map_find sift_f2s_gen_map_put sift_f2s_members_any_owned sift_f2s_parts_in_manifest sift_f2s_plan_part_map sift_f2s_slot_of sift_f2s_slot_of_gen sift_f2s_stored_visibility
-col/f2/scope/slot.c	loop*2	read_headers sift_f2s_parts_of_manifest sift_f2s_slot_leaf_exact
+col/f2/scope/slot.c	loop	nonnull_rows sift_f2s_build_view sift_f2s_gen_map_find sift_f2s_gen_map_put sift_f2s_members_any_owned sift_f2s_parts_in_manifest sift_f2s_plan_part_map sift_f2s_slot_of_gen sift_f2s_stored_visibility
+col/f2/scope/slot.c	loop*2	read_headers sift_f2s_parts_of_manifest sift_f2s_slot_leaf_exact sift_f2s_slot_of
 col/f2/scope/slot.c	loop*5	sift_f2s_preagg_single_day
 col/f2/scope/spill_impl.h	allocate	sift_scope_spill_flush
 col/f2/scope/spill_impl.h	allocate loop	sift_scope_spill_append sift_scope_spill_fetch
@@ -5292,7 +5303,7 @@ col/f2/scope/tid_memo.c	allocate*2 loop*3	sift_f2s_tid_granules
 col/f2/scope/tid_memo.c	loop	memo_find pair_at
 col/f2/scope/twohop.c	allocate	sift_f2s_pairs_array
 col/f2/scope/twohop.c	allocate*2	probe_collect
-col/f2/scope/twohop.c	loop	probe_keys prober_cached prober_key read_predicate scan_pairs sift_f2s_read_members
+col/f2/scope/twohop.c	loop	joined_journal_pairs probe_keys prober_cached prober_key read_predicate scan_pairs sift_f2s_read_members
 col/f2/scope/twohop.c	loop*2	sift_f2s_load_pairs
 col/f2/scope/unnamed.c	loop	unnamed_find unnamed_subxact_end unnamed_xact_end
 col/f2/sink/ext.c	allocate	begin_granule granule_tags sift_f2_pull_no_layout zero_layout

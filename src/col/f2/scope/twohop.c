@@ -23,6 +23,7 @@
 #include "col/api/journal.h"
 #include "col/api/predicate.h"
 #include "col/ixscan.h"
+#include "col/f2/scope/impact.h"
 #include "col/f2/scope/int.h"
 #include "col/f2/cube/probe.h"
 #include "col/f2/scope/mem.h"
@@ -474,6 +475,7 @@ typedef struct Prober
 	ScanKeyData sk;
 	int64	   *collected;
 	uint32		cap;
+	uint64		visits;
 } Prober;
 
 typedef void (*ProbeSink) (void *arg, int64 b, int64 a);
@@ -514,6 +516,7 @@ prober_cached(Prober *pr, int64 key, ProbeSink sink, void *arg)
 		return false;
 	for (uint32 i = 0; i < nhit; i++)
 		sink(arg, key, hit[i]);
+	pr->visits += nhit;
 	sift_pin_cache_unpin(pin);
 	return true;
 }
@@ -538,6 +541,7 @@ prober_key(Prober *pr, int64 key, ProbeSink sink, void *arg)
 		int64		code;
 
 		CHECK_FOR_INTERRUPTS();
+		pr->visits++;
 		if (na || nb || sift_scope_key_code(pr->b->atttypid, pr->mb, y) != key)
 			continue;
 		code = sift_scope_key_code(pr->a->atttypid, pr->ma, x);
@@ -585,7 +589,7 @@ emit_group(void *arg, int64 group pg_attribute_unused(), int64 code)
 		emit_keys(&e->keys, e->pairs, code, e->reverse);
 }
 
-static void
+static uint64
 probe_keys(Relation rel, Relation ix, Form_pg_attribute a, Form_pg_attribute b, SiftKeyMap *ma, SiftKeyMap *mb, Snapshot snap,
 		   const int64 *keys, uint32 nkeys, SiftScopeSpool *pairs, const int64 *filter, uint32 nfilter, bool reverse, SiftMemTracker *mem)
 {
@@ -598,10 +602,11 @@ probe_keys(Relation rel, Relation ix, Form_pg_attribute a, Form_pg_attribute b, 
 	if (mem != NULL)
 		(void) sift_mem_used(mem);
 	prober_end(&pr);
+	return pr.visits;
 }
 
 /* The members of the groups of the (group, key) rows, paired with the keys of their group */
-static void
+static uint64
 probe_via(Relation via, Relation ix, Form_pg_attribute group, Form_pg_attribute member, SiftKeyMap *mm, Snapshot snap, SiftScopeSpool *groups,
 		  SiftScopeSpool *pairs, const int64 *filter, uint32 nfilter, bool reverse)
 {
@@ -619,6 +624,7 @@ probe_via(Relation via, Relation ix, Form_pg_attribute group, Form_pg_attribute 
 		prober_key(&pr, g, emit_group, &e);
 	}
 	prober_end(&pr);
+	return pr.visits;
 }
 
 static bool
@@ -690,76 +696,145 @@ sift_f2s_probe_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Sn
 	return spool_map(pairs, &mem, sift_scope_pairs_multiset(index, sc->spec), "scope pair map");
 }
 
-typedef struct JournalGroups
+typedef struct JournalProbeCtx
 {
 	SiftConnPred pred;
-	AttrNumber	group,
-				member;
+	AttrNumber	att_a,
+				att_b;
+	SiftKeyMap *ma,
+			   *mb;
+	const int64 *filter;
+	uint32		nfilter;
+	bool		reverse;
 	SiftScopeSpool *out;
-} JournalGroups;
+	uint64		visits;
+} JournalProbeCtx;
 
 static bool
 journal_row(void *arg, TupleTableSlot *slot)
 {
-	JournalGroups *j = arg;
-	int64		g,
-				m;
+	JournalProbeCtx *j = arg;
+	bool		na,
+				nb;
+	Datum		da,
+				db;
+	int64		a,
+				b;
 
-	if (sift_conn_pred_test(&j->pred, slot) && sift_conn_slot_code(slot, j->group, NULL, &g) && sift_conn_slot_code(slot, j->member, NULL, &m))
-		sift_scope_spool_put(j->out, g, m);
+	if (!sift_conn_pred_test(&j->pred, slot))
+		return true;
+	da = slot_getattr(slot, j->att_a, &na);
+	db = slot_getattr(slot, j->att_b, &nb);
+	if (na || nb)
+		return true;
+	a = sift_scope_key_code(TupleDescAttr(slot->tts_tupleDescriptor, j->att_a - 1)->atttypid, j->ma, da);
+	b = sift_scope_key_code(TupleDescAttr(slot->tts_tupleDescriptor, j->att_b - 1)->atttypid, j->mb, db);
+	j->visits++;
+	if (j->filter != NULL && bsearch(&b, j->filter, j->nfilter, sizeof(int64), sift_cmp_i64) == NULL)
+		return true;
+	sift_scope_spool_put(j->out, j->reverse ? b : a, j->reverse ? a : b);
 	return true;
 }
 
-/* The (group, member) rows of the integer members, asked of the journal of the via relation, which every scope of two paths has and which the member leads */
-static void
-journal_groups(Relation via, Oid journal, Oid btree, AttrNumber group, AttrNumber member, Snapshot snap, const int64 *members, uint32 n, SiftScopeSpool *out)
+static uint64
+journal_probe(Relation rel, Oid journal, Oid btree, AttrNumber att_a, AttrNumber att_b, AttrNumber probe_att,
+			  SiftKeyMap *ma, SiftKeyMap *mb, Snapshot snap, const int64 *keys, uint32 n,
+			  const int64 *filter, uint32 nfilter, bool reverse, SiftScopeSpool *out)
 {
-	SiftConnProbe *probe = sift_conn_probe_begin_on(CurrentMemoryContext, via, journal, member, snap);
+	SiftConnProbe *probe = sift_conn_probe_begin_on(CurrentMemoryContext, rel, journal, probe_att, snap);
 	SiftConnProbeScan s;
-	JournalGroups j = {.group = group,.member = member,.out = out};
+	JournalProbeCtx j = {.att_a = att_a,.att_b = att_b,.ma = ma,.mb = mb,
+						 .filter = filter,.nfilter = nfilter,.reverse = reverse,.out = out};
 
+	if (ma != NULL)
+		sift_keymap_hold(ma);
+	if (mb != NULL)
+		sift_keymap_hold(mb);
+	if (probe_att == att_a && ma != NULL)
+		sift_conn_probe_codec(probe, ma);
+	else if (probe_att == att_b && mb != NULL)
+		sift_conn_probe_codec(probe, mb);
 	sift_conn_pred_begin(&j.pred, btree);
 	sift_conn_probe_open(probe, &s);
-	sift_conn_probe_keys(probe, &s, members, n, journal_row, &j);
+	sift_conn_probe_keys(probe, &s, keys, n, journal_row, &j);
 	sift_conn_probe_close(&s);
 	sift_conn_pred_end(&j.pred);
+	if (mb != NULL)
+		sift_keymap_release(mb);
+	if (ma != NULL)
+		sift_keymap_release(ma);
+	return j.visits;
 }
 
-/* The direct pairs of the edited members: by member, else by the keys of the read */
+/* The direct pairs of the edited members: by member btree, by read keys, else via the member-led journal index */
 static bool
-edited_direct(SiftF2ScopeParts *p, Relation direct, Oid b0, AttrNumber member, AttrNumber key, SiftKeyMap *mm, SiftScopeSpool *pairs)
+edited_direct(SiftF2ScopeParts *p, Relation direct, Oid b0, AttrNumber member, AttrNumber key, SiftKeyMap *mm, SiftScopeSpool *pairs, uint64 *visits)
 {
 	Form_pg_attribute fm = TupleDescAttr(direct->rd_att, member - 1),
 				fk = TupleDescAttr(direct->rd_att, key - 1);
 	Relation	ix = key_index(direct, b0, fm, key);
+	Oid			journal;
 
 	if (ix != NULL)
-		probe_keys(direct, ix, fk, fm, p->km, mm, p->snap, p->pair_changed, p->npair_changed, pairs, p->fkeys, p->nfkeys, true, NULL);
+		*visits += probe_keys(direct, ix, fk, fm, p->km, mm, p->snap, p->pair_changed, p->npair_changed, pairs, p->fkeys, p->nfkeys, true, NULL);
 	else if (p->nfkeys > 0 && (ix = key_index(direct, b0, fk, member)) != NULL)
-		probe_keys(direct, ix, fm, fk, mm, p->km, p->snap, p->fkeys, p->nfkeys, pairs, p->pair_changed, p->npair_changed, false, NULL);
-	if (ix == NULL)
+		*visits += probe_keys(direct, ix, fm, fk, mm, p->km, p->snap, p->fkeys, p->nfkeys, pairs, p->pair_changed, p->npair_changed, false, NULL);
+	if (ix != NULL)
+	{
+		index_close(ix, NoLock);
+		return true;
+	}
+	journal = p->sc->spec->joined != NULL ? sift_scope_hop_journal(direct, 0, member, key, b0) : sift_scope_journal_index(direct, member, key, b0);
+	if (!OidIsValid(journal))
 		return false;
-	index_close(ix, NoLock);
+	*visits += journal_probe(direct, journal, b0, member, key, member, mm, p->km, p->snap, p->pair_changed, p->npair_changed, p->fkeys, p->nfkeys, false, pairs);
 	return true;
 }
 
 /* The groups of the edited members: by member in a btree of the via relation, else in its journal */
 static bool
-edited_groups(SiftF2ScopeParts *p, Relation via, Oid b2, AttrNumber g2, AttrNumber m2, SiftKeyMap *mm, SiftScopeSpool *groups)
+edited_groups(SiftF2ScopeParts *p, Relation via, Oid b2, AttrNumber g2, AttrNumber m2, SiftKeyMap *mm, SiftScopeSpool *groups, uint64 *visits)
 {
 	Relation	ix = key_index(via, b2, TupleDescAttr(via->rd_att, m2 - 1), g2);
 	Oid			journal;
 
 	if (ix != NULL)
 	{
-		probe_keys(via, ix, TupleDescAttr(via->rd_att, g2 - 1), TupleDescAttr(via->rd_att, m2 - 1), NULL, mm, p->snap, p->pair_changed, p->npair_changed, groups, NULL, 0, false, NULL);
+		*visits += probe_keys(via, ix, TupleDescAttr(via->rd_att, g2 - 1), TupleDescAttr(via->rd_att, m2 - 1), NULL, mm, p->snap, p->pair_changed, p->npair_changed, groups, NULL, 0, false, NULL);
 		index_close(ix, NoLock);
 		return true;
 	}
-	if (mm != NULL || !OidIsValid(journal = sift_scope_hop_journal(via, 2, g2, m2, b2)))
+	if (!OidIsValid(journal = sift_scope_hop_journal(via, 2, g2, m2, b2)))
 		return false;
-	journal_groups(via, journal, b2, g2, m2, p->snap, p->pair_changed, p->npair_changed, groups);
+	*visits += journal_probe(via, journal, b2, g2, m2, m2, NULL, mm, p->snap, p->pair_changed, p->npair_changed, NULL, 0, false, groups);
 	return true;
+}
+
+static uint64
+joined_journal_pairs(SiftF2ScopeParts *p, Relation joined, Oid jjournal, Oid b1, AttrNumber g1, AttrNumber k1,
+					 SiftMemTracker *mem, SiftScopeSpool *groups, SiftScopeSpool *pairs)
+{
+	SiftScopeSpool *gkeys = sift_scope_spool_new(mem, SIFT_RUN_READ);
+	int64	   *gids = NULL;
+	uint32		ng = 0,
+				cap = 0;
+	int64		g, m;
+	uint64		visits = 0;
+
+	sift_scope_spool_sort(groups);
+	while (sift_scope_spool_next(groups, &g, &m))
+	{
+		if (ng == 0 || gids[ng - 1] != g)
+			probe_collect(&gids, &cap, &ng, g);
+	}
+	if (ng > 0)
+	{
+		visits = journal_probe(joined, jjournal, b1, g1, k1, g1, NULL, p->km, p->snap, gids, ng, p->fkeys, p->nfkeys, false, gkeys);
+		join_via(gkeys, groups, pairs);
+		pfree(gids);
+	}
+	sift_scope_spool_free(gkeys);
+	return visits;
 }
 
 SiftScopePairMap *
@@ -769,18 +844,20 @@ sift_f2s_probe_edited(SiftF2ScopeParts *p)
 	AttrNumber	member, key, g1, k1, g2, m2;
 	const SiftScopeSpec *spec = p->sc->spec;
 	Relation	owner = p->sc->owner != NULL ? p->sc->owner : p->rel;
+	const bool	multiset = sift_scope_pairs_multiset(owner, spec);
 	Oid			b0 = sift_scope_relation_index(p->heap, owner, spec, &direct, &member, &key);
-	Oid			b1, b2;
+	Oid			b1, b2, jjournal = InvalidOid;
 	Relation	jix;
 	SiftKeyMap *mm = sift_f2s_mem_map(p->sc->mem);
 	SiftScopePairMap *map = NULL;
 	SiftMemTracker mem;
 	SiftScopeSpool *pairs,
 			   *groups;
+	uint64		visits = 0;
 
 	sift_mem_init(&mem, "scope pair edits", CurrentMemoryContext, true, SIFT_BUDGET_MAINT_MEM, 1, 1);
 	pairs = sift_scope_spool_new(&mem, SIFT_RUN_READ_INDEXED);
-	bool		ok = edited_direct(p, direct, b0, member, key, mm, pairs);
+	bool		ok = edited_direct(p, direct, b0, member, key, mm, pairs, &visits);
 
 	table_close(direct, NoLock);
 	if (!ok)
@@ -790,17 +867,33 @@ sift_f2s_probe_edited(SiftF2ScopeParts *p)
 		return NULL;
 	}
 	if (spec->joined == NULL)
-		return spool_map(pairs, &mem, false, "scope pair edit map");
+	{
+		map = spool_map(pairs, &mem, multiset, "scope pair edit map");
+#ifdef SIFT_TESTING
+		elog(DEBUG1, "scope pair edit probe: changed=%u visits=" UINT64_FORMAT " pairs=" UINT64_FORMAT " multiset=%d coded=%d",
+			 p->npair_changed, visits, map->npairs, (int) multiset, (int) (mm != NULL));
+#endif
+		return map;
+	}
 	b1 = sift_scope_hop_index(p->heap, owner, spec, 1, &joined, &g1, &k1);
 	b2 = sift_scope_hop_index(p->heap, owner, spec, 2, &via, &g2, &m2);
 	jix = key_index(joined, b1, TupleDescAttr(joined->rd_att, g1 - 1), k1);
+	if (jix == NULL)
+		jjournal = sift_scope_hop_journal(joined, 1, g1, k1, b1);
 	groups = sift_scope_spool_new(&mem, SIFT_RUN_READ);
-	if (jix != NULL && edited_groups(p, via, b2, g2, m2, mm, groups))
+	if ((jix != NULL || OidIsValid(jjournal)) && edited_groups(p, via, b2, g2, m2, mm, groups, &visits))
 	{
-		probe_via(joined, jix, TupleDescAttr(joined->rd_att, g1 - 1), TupleDescAttr(joined->rd_att, k1 - 1),
-				  p->km, p->snap, groups, pairs, p->fkeys, p->nfkeys, true);
+		if (jix != NULL)
+			visits += probe_via(joined, jix, TupleDescAttr(joined->rd_att, g1 - 1), TupleDescAttr(joined->rd_att, k1 - 1),
+								p->km, p->snap, groups, pairs, p->fkeys, p->nfkeys, true);
+		else
+			visits += joined_journal_pairs(p, joined, jjournal, b1, g1, k1, &mem, groups, pairs);
 		sift_scope_spool_free(groups);
-		map = spool_map(pairs, &mem, false, "scope pair edit map");
+		map = spool_map(pairs, &mem, multiset, "scope pair edit map");
+#ifdef SIFT_TESTING
+		elog(DEBUG1, "scope pair edit probe: changed=%u visits=" UINT64_FORMAT " pairs=" UINT64_FORMAT " multiset=%d coded=%d",
+			 p->npair_changed, visits, map->npairs, (int) multiset, (int) (mm != NULL));
+#endif
 	}
 	else
 	{
@@ -854,30 +947,7 @@ sift_f2s_read_members(SiftF2MemberRead *r, Relation heap, Relation index, const 
 }
 
 SiftScopePairMap *
-sift_f2s_changed_pairs(Relation owner, int ord, const SiftScopeMeta *old, Snapshot snap, SiftConnKeys *changed)
-{
-	const SiftScopeSpec *spec = sift_scope_specs(owner)->s[ord];
-	SiftF2ScopeCfg cfg = {.owner = owner,.spec = spec};
-	SiftF2ScopeParts p = {.sc = &cfg,.snap = snap,.pair_changed = changed->keys,.npair_changed = changed->n};
-	SiftScopePairMap *edits;
-
-	if (changed->n == 0 || (old->pair_ckpt_v2.len == 0 && old->member_keys.len == 0) || (old->hdr.flags & (SIFT_SMETA_CODED_MEM | SIFT_SMETA_MULTISET)))
-		return NULL;
-	p.heap = table_open(sift_scope_fact_oid(owner), AccessShareLock);
-	edits = sift_f2s_key_map(p.heap, owner, spec, false) == NULL ? sift_f2s_probe_edited(&p) : NULL;
-	table_close(p.heap, NoLock);
-	if (edits != NULL)
-	{
-		SiftScopeDirty *dirty;
-
-		if (sift_scope_dirty_fast(old, edits, changed->keys, changed->n, &dirty) == 0)
-			changed->n = 0;
-	}
-	return edits;
-}
-
-SiftScopePairMap *
-sift_f2s_merge_pairs(SiftScopePairMap *base, const SiftScopePairMap *edits, const SiftConnKeys *changed)
+sift_f2s_merge_pairs(SiftScopePairMap *base, const SiftScopePairMap *edits, const SiftConnKeys *changed, bool multiset)
 {
 	SiftMemTracker mem;
 	SiftScopeSpool *pairs;
@@ -901,5 +971,23 @@ sift_f2s_merge_pairs(SiftScopePairMap *base, const SiftScopePairMap *edits, cons
 		}
 	}
 	sift_spm_free(base);
-	return spool_map(pairs, &mem, false, "scope pair merge map");
+	return spool_map(pairs, &mem, multiset, "scope pair merge map");
+}
+
+SiftScopePairMap *
+sift_f2s_changed_pairs(Relation owner, int ord, const SiftScopeMeta *old, Snapshot snap,
+					   SiftConnKeys *changed, bool allow_write, const char **fallback_out)
+{
+	Relation	heap;
+	SiftScopePairMap *edits;
+
+	if (changed->n == 0)
+	{
+		if (fallback_out != NULL) *fallback_out = NULL;
+		return NULL;
+	}
+	heap = table_open(sift_scope_fact_oid(owner), AccessShareLock);
+	edits = sift_f2s_changed_pairs_open(owner, heap, ord, old, snap, changed, allow_write, fallback_out);
+	table_close(heap, NoLock);
+	return edits;
 }

@@ -576,16 +576,13 @@ cow_close(void *arg)
 		sift_scpool_close(&p->mat_pool);
 	if (p->edits != NULL)
 		sift_spm_free(p->edits);
-	if (p->changed != NULL)
-		pfree(p->changed);
-	if (p->cblk.keys != NULL)
-		pfree(p->cblk.keys);
-	if (p->cblk.mults != NULL)
-		pfree(p->cblk.mults);
-	if (p->raw_buf != NULL)
-		pfree(p->raw_buf);
-	if (p->cur_keys != NULL)
-		pfree(p->cur_keys);
+	{
+		void	   *ptrs[] = {p->changed, p->cblk.keys, p->cblk.mults, p->raw_buf, p->cur_keys};
+
+		for (int i = 0; i < (int) lengthof(ptrs); i++)
+			if (ptrs[i] != NULL)
+				pfree(ptrs[i]);
+	}
 	pfree(p);
 }
 
@@ -627,7 +624,7 @@ sift_pck2_overlay_pairmap(const SiftScopeSection *s, SiftScopePairMap *edits,
 		.write_pck2 = cow_write_pck2,
 		.materialize = cow_materialize,
 		.scan_range = cow_scan_range,
-		.repeat = (h.flags & SIFT_PCK2_MULT) != 0,
+		.repeat = (h.flags & SIFT_PCK2_MULT) != 0 || (edits != NULL && sift_spm_has_repeat(edits)),
 		.lazy_keys = true
 	};
 	pm = palloc0(sizeof(*pm));

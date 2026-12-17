@@ -101,6 +101,9 @@ sift_scope_dirty_fast(const SiftScopeMeta *old, SiftScopePairMap *pm, const int6
 	}
 	else
 	{
+#ifdef SIFT_TESTING
+		elog(DEBUG1, "scope dirty fallback: reason=missing_pair_checkpoint nkeys=%u nm=%u", old->hdr.nkeys, nm);
+#endif
 		for (uint32 k = 0; k < old->hdr.nkeys; k++)
 		{
 			const SiftScopeL2Root *root = sift_scope_root_at(old, k, &(SiftScopeL2Root) {0});

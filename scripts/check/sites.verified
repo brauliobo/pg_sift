@@ -17,11 +17,8 @@ src/col/f1/conn/probe.c	sift_conn_probe_open	guarded	the relations were locked b
 src/col/f1/keycols/keycols.c	write_options	unreachable	the OID is the constant of a system catalog, which cannot be dropped
 src/col/f2/scope/probe.c	member_leads	guarded	path_index resolves the btree of the locked scope relation and raises if its recorded index is missing
 src/col/f2/scope/twohop.c	scan_pairs	guarded	path_index resolves the btree of the locked scope relation and raises if its recorded index is missing
-src/col/keystore/rel.c	init_store	guarded	the store is the relation this transaction just created or found depending on the open heap (the callers in this file): it cannot be dropped before the heap lock is released
 src/col/keystore/rel.c	keystore_find_oid	guarded	the table is the heap the caller holds open (sift_keystore_find takes a Relation) and the attribute number one of its columns: DROP TABLE and ALTER TABLE DROP COLUMN wait for its lock
-src/col/keystore/rel.c	make_unpopulated_view	guarded	the store is the relation sift_keystore_ensure created in this transaction, under the lock of the open heap: it cannot be dropped before the transaction ends
 src/col/keystore/rel.c	sift_col_value_store_drop_unused	unreachable	the OID is the constant of a system catalog, which cannot be dropped
-src/col/keystore/rel.c	sift_keystore_ensure	guarded	the table is the heap the caller holds open and the attribute number one of its columns: DROP TABLE and ALTER TABLE DROP COLUMN wait for its lock
 src/col/f1/maint/funcs.c	sift_col_f1_maintenance_status	guarded	the heap of an index this function holds open with a lock: DROP TABLE needs AccessExclusiveLock on the table and its indexes, so it waits for the lock held
 src/col/names.c	follow_attribute	guarded	the index OID comes from RelationGetIndexList of the renamed table, which the ALTER TABLE holds with AccessExclusiveLock, or from referring_indexes() (a catalog scan whose indexes are locked here); an index dropped in between does not exist for the locked table
 src/col/names.c	follow_column	guarded	heapoid is the table being altered (event trigger of ALTER TABLE .. RENAME COLUMN) or a partition of it, under the lock of the command; its index list is read from the open relation
@@ -89,7 +86,6 @@ src/col/f2/kll/sql.c	resolve_target	guarded	the relation argument goes through s
 src/col/f2/kll/sql.c	exact_answer	fixed	sift_rel_must_exist(t->heap) before the names are read: a table dropped after resolve_target is the error 42P01 of the user
 src/col/f2/kll/sql.c	index_sketch	guarded	the OID is t->index, which f2_index_with_column checked with sift_col_is_index_oid and whose table resolve_target looked up in the same call
 src/col/f2/lookup/read.c	unchanged	guarded	the conditional OID lock protects the journal and validation rejects a missing journal before reading its locator
-src/col/f2/scope/refresh.c	refresh_scopes	guarded	the fact table is the heap of the index the caller holds open and locked: DROP TABLE waits for that lock
 src/col/f2/tier/sql.c	check_ttl_column	fixed	the attribute number is tested against InvalidAttrNumber before it is used; the relation argument goes through sift_rel_must_exist in open_f2_rel (surface_null_args)
 src/col/f2/l0/href_fetch.c	cursor_open	guarded	the table is the heap of the index the caller holds open: DROP TABLE and DROP INDEX wait for the lock of the index, and the index cannot be dropped before its table is locked
 src/col/f2/l0/stage.c	flush_deletes_chunk	guarded	st->relid is the relation of the transaction stage, which holds a lock on it since the first row it staged: DROP TABLE waits for the transaction

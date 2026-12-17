@@ -271,6 +271,11 @@ typedef struct SiftF2ScopeParts
 	uint64		live_dv_sig;
 	bool		live_all_settled;
 	FullTransactionId live_settled_after;
+	bool		lazy_v3;
+	const SiftScopeMeta *lazy_old;
+	bool	   *lazy_loaded;
+	int		   *slot_order;
+	uint64		lazy_extra_rows;
 } SiftF2ScopeParts;
 
 #define SIFT_F2S_SRC_PART 0x80000000U
@@ -378,8 +383,9 @@ extern bool sift_f2s_int_type(Oid type);
 extern void *sift_f2s_pairs_array(uint64 n, Size width);
 /* km: the map of the codes of the scope key (NULL: an integer key), the statement's own for a read; intern: km is a writer's (the build, the refresh), which gives the keys the store lacks a code */
 extern SiftScopePairMap *sift_f2s_build_pairs(Relation heap, Relation rel, const SiftF2ScopeCfg *sc, Snapshot snap, SiftKeyMap *km);
-extern SiftScopePairMap *sift_f2s_changed_pairs(Relation owner, int ord, const SiftScopeMeta *old, Snapshot snap, SiftConnKeys *changed);
-extern SiftScopePairMap *sift_f2s_merge_pairs(SiftScopePairMap *base, const SiftScopePairMap *edits, const SiftConnKeys *changed);
+extern SiftScopePairMap *sift_f2s_changed_pairs(Relation owner, int ord, const SiftScopeMeta *old, Snapshot snap, SiftConnKeys *changed, bool allow_write, const char **fallback_out);
+extern SiftScopePairMap *sift_f2s_changed_pairs_open(Relation owner, Relation heap, int ord, const SiftScopeMeta *old, Snapshot snap, SiftConnKeys *changed, bool allow_write, const char **fallback_out);
+extern SiftScopePairMap *sift_f2s_merge_pairs(SiftScopePairMap *base, const SiftScopePairMap *edits, const SiftConnKeys *changed, bool multiset);
 extern SiftScopePairMap *sift_f2s_probe_edited(SiftF2ScopeParts *p);
 extern SiftScopePairMap *sift_f2s_probe_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Snapshot snap, SiftKeyMap *km, const int64 *keys, uint32 nkeys);
 /* The members are pinned to the current context until sift_pin_cache_unpin(*pin) */
@@ -388,6 +394,38 @@ extern void sift_f2s_probe_cache_put(Relation rel, Relation ix, AttrNumber a_att
 extern SiftScopePairMap *sift_f2s_load_pairs(Relation heap, Relation rel, const SiftF2ScopeCfg *sc, Snapshot snap, SiftKeyMap *km, bool intern);
 /* The map of the codes of the key of the scope: NULL for an integer key */
 extern SiftKeyMap *sift_f2s_key_map(Relation heap, Relation index, const SiftScopeSpec *spec, bool write);
+struct SiftF2PartDiff;
+
+typedef struct SiftV3DiffPlan
+{
+	bool	   *mr_dirty;
+	ScopeGenerationRunV3 *runs;
+	uint32		nruns;
+	SiftGenMap	named;
+	uint32		dirty_parts;
+	uint32		skipped_parts;
+	uint32		dirty_nman;
+} SiftV3DiffPlan;
+
+typedef struct SiftV3RunIndex
+{
+	ScopeGenerationRunV3 *runs;
+	uint32		nruns;
+	uint32	   *next;
+	SiftGenMap	head;
+} SiftV3RunIndex;
+
+extern bool sift_f2s_v3_plan_diff(const SiftScopeMeta *old, const SiftManifestRead *mr, bool allow_skip,
+								  SiftV3DiffPlan *plan, struct SiftF2PartDiff *d);
+extern void sift_f2s_v3_plan_diff_free(SiftV3DiffPlan *plan);
+extern void sift_f2s_v3_runs_build(const SiftScopeMeta *old, const SiftManifestRead *mr, bool allow_lazy,
+								   SiftV3RunIndex *idx, bool **mr_dirty_out, uint64 *lazy_rows_out,
+								   uint32 *loaded_parts_out, uint32 *lazy_parts_out);
+extern void sift_f2s_v3_runs_free(SiftV3RunIndex *idx);
+extern SiftF2ScopeSlot *sift_f2s_lazy_slot_load(SiftF2ScopeParts *p, uint32 gidx, uint32 *g);
+extern void sift_f2s_v3_attach_lazy(SiftF2ScopeParts *p, const SiftScopeMeta *old, const SiftManifestRead *mr,
+									bool *mr_dirty, uint64 lazy_rows, int slot_cap);
+
 extern SiftF2ScopeParts *sift_f2s_parts_new(Relation rel, SiftF2Store *store, Relation heap, const SiftF2ScopeCfg *sc, Snapshot snap, SiftScopePairMap *pm, int nparts);
 extern SiftF2ScopeSlot *sift_f2s_parts_add(SiftF2ScopeParts *p, const SiftPartDesc *d, uint64 part_id, uint32 base, uint32 ng);
 /* The parts of an entry as the commit of edit (NULL: none) leaves them: the generations it drops out, the parts it replaces and adds in; the entity parts of a manifest read are those of its entries */
@@ -519,7 +557,7 @@ extern bool sift_f2s_prebuilt(Relation rel, int ord, SiftScopeMeta *m);
 extern void sift_f2s_meta_map(const SiftScopeMeta *m, SiftGenMap *gm);
 extern bool sift_f2s_pairs_unchanged(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap);
 extern bool sift_f2s_refresh_edits(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap, uint32 cap,
-								   SiftConnKeys *changed, SiftScopePairMap **edits);
+								   SiftConnKeys *changed, SiftScopePairMap **edits, bool allow_write, const char **fallback_out);
 extern bool sift_f2s_pair_journals_current(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap);
 extern bool sift_derived_lock_inputs(Relation heap, Relation index, List **locks);
 extern bool sift_f2s_scope_tables_lock_nowait(Relation rel, int ord, List **locks);

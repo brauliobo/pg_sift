@@ -30,7 +30,9 @@
 #include "col/scope/scope.h"
 #include "table/f2/col_delta/io.h"
 
+#include "col/f2/scope/impact.h"
 #include "col/f2/scope/int.h"
+#include "core/memtrack.h"
 #include "col/f2/scope/chunk_tree.h"
 #include "col/f2/scope/mem.h"
 #include "col/f2/scope/list_meas.h"
@@ -325,15 +327,106 @@ sift_f2s_pairs_unchanged(Relation rel, int ord, const SiftScopeMeta *m, Snapshot
 	return sift_f2s_pair_edits(rel, ord, m, snap, NULL, 0, NULL, &none, &n) && n == 0;
 }
 
+static SiftScopePairMap *
+changed_pairs_fallback(const char **fallback_out, const char *reason, uint32 nchanged)
+{
+	if (fallback_out != NULL)
+		*fallback_out = reason;
+#ifdef SIFT_TESTING
+	elog(DEBUG1, "scope pair edit fallback: reason=%s changed=%u", reason, nchanged);
+#else
+	(void) nchanged;
+#endif
+	return NULL;
+}
+
+SiftScopePairMap *
+sift_f2s_changed_pairs_open(Relation owner, Relation heap, int ord, const SiftScopeMeta *old, Snapshot snap,
+							SiftConnKeys *changed, bool allow_write, const char **fallback_out)
+{
+	const SiftScopeSpec *spec = sift_scope_specs(owner)->s[ord];
+	SiftF2ScopeCfg cfg = {.owner = owner,.spec = spec};
+	SiftF2ScopeParts p = {.sc = &cfg,.snap = snap,.heap = heap};
+	SiftScopePairMap *edits;
+	int64	   *codes = NULL;
+	uint32		ncodes = 0;
+
+	if (fallback_out != NULL)
+		*fallback_out = NULL;
+	if (changed->n == 0)
+		return NULL;
+	if (old->pair_ckpt_v2.len == 0 && old->member_keys.len == 0)
+		return changed_pairs_fallback(fallback_out, "missing_pair_checkpoint", changed->n);
+	if ((old->hdr.flags & SIFT_SMETA_MULTISET) && !sift_scope_member_keys_exact(old))
+		return changed_pairs_fallback(fallback_out, "multiset_inexact_ckpt", changed->n);
+	p.km = sift_f2s_key_map(p.heap, owner, spec, allow_write);
+	if (old->hdr.flags & SIFT_SMETA_CODED_MEM)
+	{
+		int64	   *words = memcpy(palloc((Size) changed->n * sizeof(int64)), changed->keys, (Size) changed->n * sizeof(int64));
+		uint32		nwords = sift_f2s_sorted_members(words, changed->n);
+		uint32		member_cap = Min(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 64), MaxAllocSize / 64);
+		bool		all_stored = false;
+
+		cfg.mem = sift_f2s_mem_open(p.heap, owner, NULL, &cfg, false);
+		if (cfg.mem == NULL || sift_f2s_mem_map(cfg.mem) == NULL)
+		{
+			pfree(words);
+			return changed_pairs_fallback(fallback_out, "coded_member_no_store", changed->n);
+		}
+		if (!sift_f2s_mem_translate_stored(&cfg, words, nwords, &codes, &ncodes, member_cap, &all_stored))
+		{
+			pfree(words);
+			return changed_pairs_fallback(fallback_out, "coded_member_limit", changed->n);
+		}
+		pfree(words);
+		if (!all_stored)
+		{
+			if (codes != NULL)
+				pfree(codes);
+			return changed_pairs_fallback(fallback_out, "coded_member_unmapped", changed->n);
+		}
+		p.pair_changed = codes;
+		p.npair_changed = ncodes;
+	}
+	else
+	{
+		changed->n = sift_f2s_sorted_members(changed->keys, changed->n);
+		p.pair_changed = changed->keys;
+		p.npair_changed = changed->n;
+	}
+	edits = sift_f2s_probe_edited(&p);
+	if (edits == NULL)
+	{
+		if (codes != NULL)
+			pfree(codes);
+		return changed_pairs_fallback(fallback_out, "no_probe_index", changed->n);
+	}
+	if (codes != NULL)
+	{
+		pfree(changed->keys);
+		changed->keys = codes;
+		changed->n = ncodes;
+	}
+	{
+		SiftScopeDirty *dirty;
+
+		if (sift_scope_dirty_fast(old, edits, changed->keys, changed->n, &dirty) == 0)
+			changed->n = 0;
+	}
+	return edits;
+}
+
 bool
 sift_f2s_refresh_edits(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap, uint32 cap,
-					   SiftConnKeys *changed, SiftScopePairMap **edits)
+					   SiftConnKeys *changed, SiftScopePairMap **edits, bool allow_write, const char **fallback_out)
 {
 	const ScopeChunkReader *reader = m->chunk_reader;
 
+	if (fallback_out != NULL)
+		*fallback_out = NULL;
 	if (pair_changes(rel, ord, m, snap, cap, NULL, 0, NULL, changed) != SIFT_CONN_OK)
 		return false;
-	*edits = rel->rd_rel->relam == sift_catalog()->scope_am ? sift_f2s_changed_pairs(rel, ord, m, snap, changed) : NULL;
+	*edits = rel->rd_rel->relam == sift_catalog()->scope_am ? sift_f2s_changed_pairs(rel, ord, m, snap, changed, allow_write, fallback_out) : NULL;
 	if (*edits != NULL && changed->n == 0 && reader != NULL && !TransactionIdIsValid(GetTopTransactionIdIfAny()))
 	{
 		ScopeWatermark next = {.locator = rel->rd_locator,.gen = reader->part->hdr.part_gen};
@@ -349,7 +442,7 @@ sift_f2s_pair_journals_current(Relation rel, int ord, const SiftScopeMeta *m, Sn
 {
 	SiftConnKeys changed = {0};
 	SiftScopePairMap *edits = NULL;
-	bool		current = sift_f2s_refresh_edits(rel, ord, m, snap, SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS, &changed, &edits) && changed.n == 0;
+	bool		current = sift_f2s_refresh_edits(rel, ord, m, snap, SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS, &changed, &edits, false, NULL) && changed.n == 0;
 
 	if (edits != NULL)
 		sift_spm_free(edits);

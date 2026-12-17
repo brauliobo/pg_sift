@@ -1185,6 +1185,7 @@ col/f2/scope/probe.h
 col/f2/scope/probe_cache.c
 col/f2/scope/project.bounds.def
 col/f2/scope/refresh.c
+col/f2/scope/refresh_parts.c
 col/f2/scope/refresh_policy.h
 col/f2/scope/replace.c
 col/f2/scope/route.c

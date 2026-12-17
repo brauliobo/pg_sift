@@ -374,8 +374,8 @@ sift_spm_cluster_flags(const SiftScopePairMap *pm)
 }
 
 /* A member of the pairs has a key twice: they were built as a multiset */
-static bool
-pairs_repeat(const SiftScopePairMap *pm)
+bool
+sift_spm_has_repeat(const SiftScopePairMap *pm)
 {
 	if (pm->probe != NULL)
 		return pm->probe->repeat;
@@ -389,7 +389,7 @@ pairs_repeat(const SiftScopePairMap *pm)
 uint32
 sift_spm_cluster_auto(const SiftScopePairMap *pm)
 {
-	return pm->nmembers > 0 && sift_spm_single_pct(pm) >= SIFT_SCOPE_PP_AUTO_PCT && !pairs_repeat(pm) ? sift_spm_cluster_flags(pm) : 0;
+	return pm->nmembers > 0 && sift_spm_single_pct(pm) >= SIFT_SCOPE_PP_AUTO_PCT && !sift_spm_has_repeat(pm) ? sift_spm_cluster_flags(pm) : 0;
 }
 
 static void

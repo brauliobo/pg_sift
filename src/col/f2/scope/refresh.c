@@ -64,7 +64,6 @@ sift_f2s_due(const SiftF2PartDiff *d, uint32 changed_pairs)
 	return sift_scope_refresh_tier(d->nretired, d->nbridged, changed_pairs, added, covered, sift_f2s_overlay_rows(covered));
 }
 
-/* The granules and the rows of a part, read from its header in a context that goes at once: the parts of a relation are not kept open together */
 static void
 part_shape(Relation rel, const SiftPartDesc *d, uint32 part_id, uint32 *ngranules, uint64 *nrows)
 {
@@ -75,7 +74,6 @@ part_shape(Relation rel, const SiftPartDesc *d, uint32 part_id, uint32 *ngranule
 	MemoryContext scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift scope part shape");
 	MemoryContext old = MemoryContextSwitchTo(scratch);
 	const SiftPart *part = sift_part_open_desc(rel, d, part_id);
-
 	*ngranules = part->hdr.ngranules;
 	*nrows = part->hdr.nrows;
 	MemoryContextSwitchTo(old);
@@ -89,8 +87,7 @@ diff_partition_parts(Relation rel, const SiftScopeMeta *old, uint64 part_id, con
 	sift_phase_visit(sift_resource_id(scope_refresh_part_local, diff_partition_parts_visits, count));
 	for (int j = 0; j < np; j++)
 	{
-		uint32		ngranules,
-					at;
+		uint32		ngranules, at;
 		uint64		nrows;
 
 		sift_f2s_gen_map_put(live, parts[j].part_gen, 0);
@@ -118,42 +115,49 @@ diff_partition_parts(Relation rel, const SiftScopeMeta *old, uint64 part_id, con
 	}
 }
 
-void
-sift_f2s_diff_parts(Relation rel, const SiftScopeMeta *old, const SiftManifestRead *mr, SiftF2PartDiff *d)
+static void
+diff_parts_with_mode(Relation rel, const SiftScopeMeta *old, const SiftManifestRead *mr, bool allow_v3_skip, SiftF2PartDiff *d)
 {
-	uint32		nman = (uint32) sift_f2s_parts_in_manifest(mr);
-	bool	   *seen = palloc0(Max(old->hdr.nparts, 1));
-	SiftGenMap	named, live, covered;
-	uint64	   *added_rows = palloc(Max(nman, 1) * sizeof(uint64));
+	SiftV3DiffPlan v3p;
+	const bool	v3_fast = sift_f2s_v3_plan_diff(old, mr, allow_v3_skip, &v3p, d);
+	const uint32 nman = v3_fast ? v3p.dirty_nman : (uint32) sift_f2s_parts_in_manifest(mr);
+	const uint32 nold = v3_fast ? v3p.nruns : old->hdr.nparts;
+	bool	   *seen = palloc0(Max(nold, 1U));
+	SiftGenMap	named = {0}, live, covered;
+	const SiftGenMap *named_ptr = v3_fast ? &v3p.named : &named;
+	uint64	   *added_rows = palloc(Max(nman, 1U) * sizeof(uint64));
 	uint64		bridged_unnamed_rows = 0;
+	uint32		desc_visits = 0;
 
-	sift_f2s_meta_map(old, &named);
-	sift_phase_visit(sift_resource_id(scope_refresh_part_local, f2s_diff_parts_visits, count));
-	sift_f2s_gen_map_init(&live, nman);
-	sift_f2s_gen_map_init(&covered, nman);
-	*d = (SiftF2PartDiff) {
-		.retired = palloc(Max(old->hdr.nparts, 1) * sizeof(uint64)),
-		.added = palloc(Max(nman, 1) * sizeof(SiftScopeNewPart)),
-		.added_bytes = palloc(Max(nman, 1) * sizeof(uint64))
-	};
+	if (!v3_fast)
+		sift_f2s_meta_map(old, &named);
+	sift_f2s_gen_map_init(&live, Max(nman, 1U));
+	sift_f2s_gen_map_init(&covered, Max(nman, 1U));
+	d->retired = palloc(Max(nold, 1U) * sizeof(uint64));
+	d->added = palloc(Max(nman, 1U) * sizeof(SiftScopeNewPart));
+	d->added_bytes = palloc(Max(nman, 1U) * sizeof(uint64));
 	for (int k = 0; k < mr->n; k++)
 	{
 		int			np;
-		SiftPartDesc *parts = sift_manifest_read_parts(rel, &mr->entries[k], &np);
+		SiftPartDesc *parts;
 
-		diff_partition_parts(rel, old, mr->entries[k].part_id, parts, np, &live, &named, seen, added_rows, d);
+		if (v3_fast && !v3p.mr_dirty[k])
+			continue;
+		parts = sift_manifest_read_parts(rel, &mr->entries[k], &np);
+		desc_visits += (uint32) np;
+		diff_partition_parts(rel, old, mr->entries[k].part_id, parts, np, &live, named_ptr, seen, added_rows, d);
 		pfree(parts);
 	}
-	for (uint32 e = 0; e < old->hdr.nparts; e++)
+	for (uint32 e = 0; e < nold; e++)
 	{
-		uint64		gen = sift_scope_part_at(old, e, &(SiftScopePartMapEntry) {0})->part_gen;
+		uint64		gen = v3_fast ? v3p.runs[e].part_gen : sift_scope_part_at(old, e, &(SiftScopePartMapEntry) {0})->part_gen;
 		uint32		at;
 
 		if (gen != 0 && !seen[e] && !sift_f2s_gen_map_find(&live, gen, &at))
 			d->retired[d->nretired++] = gen;
 	}
 	d->nretired = sift_u64_sort_dedup(d->retired, d->nretired);
-	if (d->nretired > 0 && sift_f2s_bridge_coverage(rel, d->retired, d->nretired, &live, &named, &covered, &bridged_unnamed_rows))
+	if (d->nretired > 0 && sift_f2s_bridge_coverage(rel, d->retired, d->nretired, &live, named_ptr, &covered, &bridged_unnamed_rows))
 	{
 		d->nbridged = d->nretired;
 		for (uint32 i = 0, at; i < d->nadded; i++)
@@ -161,8 +165,23 @@ sift_f2s_diff_parts(Relation rel, const SiftScopeMeta *old, const SiftManifestRe
 				d->bridged_rows += added_rows[i];
 		d->bridged_rows -= Min(d->bridged_rows, bridged_unnamed_rows);
 	}
+#ifdef SIFT_TESTING
+	elog(DEBUG1, "scope diff parts: partitions=%d dirty=%u skipped=%u descriptors=%u runs=%u",
+		 mr->n, v3_fast ? v3p.dirty_parts : (uint32) mr->n, v3_fast ? v3p.skipped_parts : 0U, desc_visits, nold);
+#else
+	(void) desc_visits;
+#endif
+	if (v3_fast) sift_f2s_v3_plan_diff_free(&v3p);
 	pfree(added_rows);
 	pfree(seen);
+}
+
+void
+sift_f2s_diff_parts(Relation rel, const SiftScopeMeta *old, const SiftManifestRead *mr, SiftF2PartDiff *d)
+{
+	*d = (SiftF2PartDiff) {0};
+	sift_phase_visit(sift_resource_id(scope_refresh_part_local, f2s_diff_parts_visits, count));
+	diff_parts_with_mode(rel, old, mr, true, d);
 }
 
 static int
@@ -174,43 +193,34 @@ slot_by_base(const void *a, const void *b)
 	return x->base < y->base ? -1 : x->base > y->base;
 }
 
-static void
-add_v3_existing_slots(SiftF2ScopeParts *p, const SiftScopeMeta *old, const SiftPartDesc *pd, uint64 part_id, uint32 first_at)
+static uint32
+add_v3_existing_slots(SiftF2ScopeParts *p, const SiftV3RunIndex *v3_idx, const SiftPartDesc *pd, uint64 part_id, uint32 first_at)
 {
-	ScopePartitionV3 pdir;
-	const uint64 runs_off0 = sizeof(ScopeRootV3) + old->root_v3.npartitions * sizeof(ScopePartitionV3);
-	const uint64 owner = sift_v3_part_owner_at(old, first_at);
+	uint32		visits = 0;
 
-	/* Small parts from fused builds live under partition_id 0 in old; resolve via the stored owner. */
-	if (!sift_v3_part_dir_find(old, owner, &pdir))
-		return;
 	sift_phase_visit(sift_resource_id(scope_native_v3, add_v3_slots_visits, count));
-	const uint32 r0 = (uint32) ((pdir.generation_runs_off - runs_off0) / sizeof(ScopeGenerationRunV3));
-
-	for (uint32 r = 0; r < (uint32) pdir.generation_runs_count; r++)
+	for (uint32 r = first_at; r != UINT32_MAX; r = v3_idx->next[r])
 	{
-		SiftScopePartMapEntry pe;
+		const ScopeGenerationRunV3 *run = &v3_idx->runs[r];
+		SiftF2ScopeSlot *sl = sift_f2s_parts_add(p, pd, part_id, (uint32) run->local_base, run->granule_count);
 
-		sift_v3_part_at(old, r0 + r, &pe);
-		if (pe.part_gen == pd->part_gen)
-		{
-			SiftF2ScopeSlot *sl = sift_f2s_parts_add(p, pd, part_id, pe.base_granule_idx, pe.ngranules);
-
-			sl->phys_first = sift_v3_part_phys_first_at(old, r0 + r);
-		}
+		sl->phys_first = run->physical_first;
+		visits++;
 	}
+	return visits;
 }
 
 static void
 refresh_manifest_partition(Relation rel, SiftF2ScopeParts *p, const SiftScopeMeta *old,
 						   const SiftManifestRead *mr, int k, const SiftGenMap *named,
-						   const SiftGenMap *allowed_added, uint64 *next)
+						   const SiftV3RunIndex *v3_idx, const SiftGenMap *allowed_added,
+						   uint64 *next, uint32 *desc_visits, uint32 *run_visits)
 {
 	int			np;
 	SiftPartDesc *parts = sift_manifest_read_parts(rel, &mr->entries[k], &np);
 
 	sift_phase_visit(sift_resource_id(scope_native_v3, refresh_manifest_part_visits, count));
-
+	*desc_visits += (uint32) np;
 	for (int j = 0; j < np; j++)
 	{
 		uint64		base = *next;
@@ -225,9 +235,9 @@ refresh_manifest_partition(Relation rel, SiftF2ScopeParts *p, const SiftScopeMet
 			continue;
 		if (sift_f2s_gen_map_find(named, parts[j].part_gen, &at))
 		{
-			if (sift_scope_is_native_v3(old))
+			if (v3_idx != NULL)
 			{
-				add_v3_existing_slots(p, old, &parts[j], mr->entries[k].part_id, at);
+				*run_visits += add_v3_existing_slots(p, v3_idx, &parts[j], mr->entries[k].part_id, at);
 				continue;
 			}
 			base = sift_scope_part_at(old, at, &(SiftScopePartMapEntry) {0})->base_granule_idx;
@@ -252,14 +262,23 @@ static SiftF2ScopeParts *
 refresh_parts(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *cfg, Snapshot snap,
 			  SiftScopePairMap *pm, const SiftManifestRead *mr, const SiftScopeMeta *old, const SiftF2PartDiff *diff)
 {
-	SiftF2ScopeParts *p = sift_f2s_parts_new(rel, store, heap, cfg, snap, pm,
-											 sift_f2s_parts_in_manifest(mr) + (int) old->hdr.nparts);
+	const int	slot_cap = sift_f2s_parts_in_manifest(mr) + (int) old->hdr.nparts;
+	SiftF2ScopeParts *p = sift_f2s_parts_new(rel, store, heap, cfg, snap, pm, slot_cap);
 	uint64		next = old->hdr.total_granules;
-	SiftGenMap	named;
-	SiftGenMap	allowed;
+	SiftGenMap	named = {0},
+				allowed;
 	const SiftGenMap *allowed_ptr = NULL;
+	const bool	is_v3 = sift_scope_is_native_v3(old);
+	SiftV3RunIndex v3_idx = {0};
+	bool	   *mr_dirty = NULL;
+	uint64		lazy_rows = 0;
+	uint32		loaded_parts = (uint32) mr->n, lazy_parts = 0, desc_visits = 0, run_visits = 0;
 
-	sift_f2s_meta_map(old, &named);
+	if (is_v3)
+		sift_f2s_v3_runs_build(old, mr, diff == NULL || (!diff->partial && !diff->no_v3_skip),
+							   &v3_idx, &mr_dirty, &lazy_rows, &loaded_parts, &lazy_parts);
+	else
+		sift_f2s_meta_map(old, &named);
 	if (diff != NULL && diff->partial)
 	{
 		sift_f2s_gen_map_init(&allowed, Max(diff->nadded, 1U));
@@ -269,8 +288,26 @@ refresh_parts(Relation heap, Relation rel, SiftF2Store *store, const SiftF2Scope
 	}
 	sift_phase_visit(sift_resource_id(scope_native_v3, refresh_parts_visits, count));
 	for (int k = 0; k < mr->n; k++)
-		refresh_manifest_partition(rel, p, old, mr, k, &named, allowed_ptr, &next);
+	{
+		if (mr_dirty != NULL && !mr_dirty[k])
+			continue;
+		refresh_manifest_partition(rel, p, old, mr, k, is_v3 ? &v3_idx.head : &named,
+								   is_v3 ? &v3_idx : NULL, allowed_ptr, &next, &desc_visits, &run_visits);
+	}
 	qsort(p->s, p->n, sizeof(SiftF2ScopeSlot), slot_by_base);
+	if (lazy_parts > 0)
+	{
+		sift_f2s_v3_attach_lazy(p, old, mr, mr_dirty, lazy_rows, slot_cap);
+		mr_dirty = NULL;
+	}
+#ifdef SIFT_TESTING
+	elog(DEBUG1, "scope refresh parts: partitions=%d loaded=%u lazy=%u descriptors=%u v3_run_visits=%u",
+		 mr->n, loaded_parts, lazy_parts, desc_visits, run_visits);
+#else
+	(void) loaded_parts; (void) desc_visits; (void) run_visits;
+#endif
+	if (mr_dirty != NULL) pfree(mr_dirty);
+	if (is_v3) sift_f2s_v3_runs_free(&v3_idx);
 	return p;
 }
 
@@ -278,12 +315,11 @@ static bool
 rebuild_smaller(void *arg, const int64 *keys, uint32 nkeys, uint64 reread, uint64 live)
 {
 	const ScopeChunkReader *r = arg;
-	uint32		dirty = 0;
+	uint32		dirty;
 
 	if (4 * reread <= 3 * live)
 		return false;
-	for (uint16 c = 0; c < r->hdr.nchunks; c++)
-		dirty += sift_f2s_chunk_has_dirty_key(&r->chunks[c], keys, NULL, nkeys);
+	dirty = sift_f2s_mark_dirty_chunks(r, keys, NULL, nkeys, NULL, NULL);
 	return sift_scope_rebuild_cost(reread, live, dirty, r->hdr.nchunks);
 }
 
@@ -348,8 +384,7 @@ refresh_object(const SiftScopeMeta *old, SiftScopeBuildSpec *spec, SiftScopePair
 		const uint32 nkeys = parts ? npart_keys : nd;
 
 		chunk_dirty = palloc0(sizeof(bool) * Max(ocr->hdr.nchunks, 1));
-		for (uint16 c = 0; c < ocr->hdr.nchunks; c++)
-			chunk_dirty[c] = sift_f2s_chunk_has_dirty_key(&ocr->chunks[c], part_keys, dirty, nkeys);
+		(void) sift_f2s_mark_dirty_chunks(ocr, part_keys, dirty, nkeys, chunk_dirty, NULL);
 	}
 	if (part_keys != NULL)
 		pfree(part_keys);
@@ -404,6 +439,9 @@ sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 			sift_scope_member_pairmap(old);
 	if (pm == NULL)
 	{
+#ifdef SIFT_TESTING
+		elog(DEBUG1, "scope pair full rebuild: changed=%u exact=%d", changed->n, (int) sift_scope_member_keys_exact(old));
+#endif
 		cfg.mem = sift_f2s_mem_open(heap, owner, store, &cfg, true);
 		pm = sift_f2s_build_pairs(heap, owner, &cfg, snap, sift_f2s_key_map(heap, owner, cfg.spec, true));
 	}
@@ -496,13 +534,7 @@ rebuild_full(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeC
 	return ref;
 }
 
-typedef struct CkptDiffAcc
-{
-	int64	   *members;
-	uint32		n;
-	uint32		cap;
-	uint64		diff_pairs;
-} CkptDiffAcc;
+typedef struct CkptDiffAcc { int64 *members; uint32 n, cap; uint64 diff_pairs; } CkptDiffAcc;
 
 static void
 ckpt_diff_cb(void *arg, int64 member, int64 key, uint64 old_mult, uint64 new_mult)
@@ -531,12 +563,10 @@ checkpoint_diff_pairs(const SiftScopeStorage *storage, Relation heap, SiftF2Stor
 					  Snapshot snap, const SiftScopeMeta *old, SiftConnKeys *changed, SiftScopePairMap **pairs_out)
 {
 	Relation	owner = sift_scope_am_owner(storage);
-	SiftPairIter *old_it;
-	SiftPairIter *new_it;
+	SiftPairIter *old_it, *new_it;
 	SiftScopePairMap *now_pm;
 	CkptDiffAcc acc = {0};
-	uint64		old_pairs = 0;
-	uint64		new_pairs = 0;
+	uint64		old_pairs = 0, new_pairs = 0;
 
 	if (old->hdr.nkeys > 0 && !sift_scope_member_keys_exact(old))
 		return false;
@@ -563,46 +593,38 @@ checkpoint_diff_pairs(const SiftScopeStorage *storage, Relation heap, SiftF2Stor
 	return true;
 }
 
-static void
-free_pair_maps(SiftScopePairMap *pairs, SiftScopePairMap *edits)
+static void free_pair_maps(SiftScopePairMap *pairs, SiftScopePairMap *edits)
 {
 	if (pairs != NULL) sift_spm_free(pairs);
 	if (edits != NULL) sift_spm_free(edits);
 }
 
-static void
-handoff_cleanup(bool composed, SiftScopeHandoffPlan *hplan, SiftScopeMeta *handed_off)
+static void handoff_cleanup(bool composed, SiftScopeHandoffPlan *hplan, SiftScopeMeta *handed_off)
 {
 	if (!composed) return;
 	if (hplan->has_remapped_meta) sift_scope_meta_close(handed_off);
 	sift_f2s_lineage_plan_free(hplan);
 }
 
-typedef enum ScopeRefreshMode
-{
-	SCOPE_REFRESH_DUE,
-	SCOPE_REFRESH_FORCED,
-	SCOPE_REFRESH_MERGED
-} ScopeRefreshMode;
+typedef enum ScopeRefreshMode { SCOPE_REFRESH_DUE, SCOPE_REFRESH_FORCED, SCOPE_REFRESH_MERGED } ScopeRefreshMode;
 
 static bool
 refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store *store, const SiftF2ScopeCfg *base,
 					const SiftManifestRead *mr, Snapshot snap, SiftScopeMeta *old, ScopeRefreshMode mode,
-					uint64 cap, bool *partial_out, SiftManifestScopeRef *ref, SiftPartDesc *summary)
+					uint64 cap, bool allow_v3_skip, bool *partial_out, SiftManifestScopeRef *ref, SiftPartDesc *summary)
 {
 	Relation	rel = storage->base;
 	Relation	owner = sift_scope_am_owner(storage);
-	SiftScopePairMap *edits = NULL,
-			   *pairs = NULL;
+	SiftScopePairMap *edits = NULL, *pairs = NULL;
 	SiftConnKeys changed = {0};
 	SiftF2PartDiff diff;
 	SiftF2ScopeCfg cfg = *base;
 	uint32		member_cap = Min(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 64), MaxAllocSize / 64);
 	SiftConnStamp fresh_stamps[SIFT_SCOPE_JOURNALS] = {0};
-	bool		can_restamp = false;
-	bool		composed = false;
+	bool		can_restamp = false, composed = false;
 	SiftScopeHandoffPlan hplan = {0};
 	SiftScopeMeta handed_off;
+	const char *pair_fallback = NULL;
 
 	if (old->hdr.schema_hash != store->schema->hash || !sift_f2s_base_bins_match(base, old) ||
 		!sift_f2s_maps_of(&cfg, store, old) ||
@@ -615,8 +637,14 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 		SIFT_SCOPE_NOTE_FALLBACK_REASON("schema_mismatch");
 		return false;
 	}
-	sift_f2s_diff_parts(rel, old, mr, &diff);
-	if (!sift_f2s_refresh_edits(owner, base->ord, old, snap, member_cap, &changed, &edits))
+	if (allow_v3_skip)
+		sift_f2s_diff_parts(rel, old, mr, &diff);
+	else
+	{
+		diff = (SiftF2PartDiff) {.no_v3_skip = true};
+		diff_parts_with_mode(rel, old, mr, false, &diff);
+	}
+	if (!sift_f2s_refresh_edits(owner, base->ord, old, snap, member_cap, &changed, &edits, true, &pair_fallback))
 	{
 		if (!checkpoint_diff_pairs(storage, heap, store, &cfg, snap, old, &changed, &pairs))
 		{
@@ -668,7 +696,15 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 			edits = NULL;
 		}
 		else
-			pairs = sift_f2s_merge_pairs(sift_scope_member_pairmap(old), edits, &changed);
+			pairs = sift_f2s_merge_pairs(sift_scope_member_pairmap(old), edits, &changed,
+										 (old->hdr.flags & SIFT_SMETA_MULTISET) != 0);
+	}
+	if (pairs == NULL && changed.n > 0 && pair_fallback != NULL)
+	{
+		SIFT_SCOPE_NOTE_FALLBACK_REASON(pair_fallback);
+#ifdef SIFT_TESTING
+		elog(DEBUG1, "scope pair refresh fallback: reason=%s changed=%u", pair_fallback, changed.n);
+#endif
 	}
 	if (!(summary != NULL || diff.kept_rows > 0 || diff.nadded == 0))
 	{
@@ -718,7 +754,7 @@ sift_scope_storage_refresh(const SiftScopeStorage *storage, Relation heap, SiftF
 	patched = !sift_maint_step_lock_waiter() &&
 		refresh_incremental(storage, heap, store, cfg, mr, snap, &old, mode,
 							cap > storage->publication_cost ? cap - storage->publication_cost : (cap > 0 ? 1 : 0),
-							&partial, &ref, summary);
+							!building, &partial, &ref, summary);
 	sift_scope_meta_close(&old);
 	(void) sift_mem_used(&mem);
 	sift_mem_end(&mem);
@@ -747,7 +783,7 @@ refresh_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCf
 		SIFT_SCOPE_NOTE_FALLBACK_REASON("no_previous");
 		return rebuild_full(heap, rel, store, base, mr, snap);
 	}
-	patched = refresh_incremental(&storage, heap, store, base, mr, snap, &old, mode, 0, NULL, &ref, NULL);
+	patched = refresh_incremental(&storage, heap, store, base, mr, snap, &old, mode, 0, true, NULL, &ref, NULL);
 	if (!patched && old.hdr.schema_hash == store->schema->hash && !cfg.explicit_rings)
 	{
 		sift_f2s_cfg_rings_of(&cfg, store, &old);
@@ -940,22 +976,8 @@ refresh_scopes(Relation rel, ScopeBuilder build)
 }
 
 
-int
-sift_f2_scope_refresh(Relation rel)
-{
-	return refresh_scopes(rel, refresh_due);
-}
-
-int
-sift_f2_scope_refresh_merged(Relation rel)
-{
-	return refresh_scopes(rel, refresh_merged);
-}
-
+int sift_f2_scope_refresh(Relation rel) { return refresh_scopes(rel, refresh_due); }
+int sift_f2_scope_refresh_merged(Relation rel) { return refresh_scopes(rel, refresh_merged); }
 #ifdef SIFT_TESTING
-int
-sift_f2_scope_refresh_stale(Relation rel)
-{
-	return refresh_scopes(rel, refresh_stale_for_test);
-}
+int sift_f2_scope_refresh_stale(Relation rel) { return refresh_scopes(rel, refresh_stale_for_test); }
 #endif

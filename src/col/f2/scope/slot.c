@@ -27,6 +27,31 @@ sift_f2s_slot_of(SiftF2ScopeParts *p, uint32 gidx, uint32 *g)
 	int			lo = 0,
 				hi = p->n - 1;
 
+	if (p->lazy_v3)
+	{
+		if (p->n > 0)
+		{
+			while (lo < hi)
+			{
+				int			mid = (lo + hi + 1) / 2;
+
+				if (p->s[p->slot_order[mid]].base <= gidx)
+					lo = mid;
+				else
+					hi = mid - 1;
+			}
+			{
+				SiftF2ScopeSlot *sl = &p->s[p->slot_order[lo]];
+
+				if (sl->base <= gidx && gidx < sl->base + sl->ng)
+				{
+					*g = sl->phys_first + (gidx - sl->base);
+					return sl;
+				}
+			}
+		}
+		return sift_f2s_lazy_slot_load(p, gidx, g);
+	}
 	while (lo < hi)
 	{
 		int			mid = (lo + hi + 1) / 2;

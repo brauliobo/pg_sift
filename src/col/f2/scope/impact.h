@@ -30,8 +30,9 @@ typedef struct SiftScopeImpactPlan
 } SiftScopeImpactPlan;
 
 extern uint32 sift_f2s_sorted_members(int64 *v, uint32 n);
-extern bool sift_f2s_chunk_has_dirty_key(const ScopeKeyRangeChunk *chunk, const int64 *part_keys,
-										 const SiftScopeDirty *edits, uint32 nkeys);
+extern uint32 sift_f2s_mark_dirty_chunks(const ScopeChunkReader *ocr, const int64 *part_keys,
+										 const SiftScopeDirty *edits, uint32 nkeys,
+										 bool *chunk_dirty, uint64 *est_bytes_out);
 extern bool sift_scope_am_plan_impact(Relation heap, Relation base, Relation index,
 									  const SiftDerivedLedger *ledger, const SiftPlanSnapshot *plan,
 									  SiftScopeImpactPlan *out);
