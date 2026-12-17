@@ -307,21 +307,11 @@ unique_in_array_len(const Const *c)
 bool
 sift_agg_rel_unique_in_bound(const RelOptInfo *rel, uint32 *max_rows)
 {
-	bool		has_unique = false,
-				found = false;
+	int			unique_state = 0;	/* 0 = unchecked, 1 = has unique, -1 = none */
+	bool		found = false;
 	uint32		best = UINT32_MAX;
 
-	for (int i = 0; i < list_length(rel->indexlist); i++)
-	{
-		const IndexOptInfo *ix = list_nth_node(IndexOptInfo, rel->indexlist, i);
-
-		if (ix->unique && ix->immediate && !ix->hypothetical && ix->nkeycolumns > 0)
-		{
-			has_unique = true;
-			break;
-		}
-	}
-	if (!has_unique)
+	if (rel->baserestrictinfo == NIL || rel->indexlist == NIL)
 		return false;
 	for (int i = 0; i < list_length(rel->baserestrictinfo); i++)
 	{
@@ -335,6 +325,22 @@ sift_agg_rel_unique_in_bound(const RelOptInfo *rel, uint32 *max_rows)
 		arr = lsecond(sa->args);
 		if (!IsA(arr, Const))
 			continue;
+		if (unique_state == 0)
+		{
+			unique_state = -1;
+			for (int j = 0; j < list_length(rel->indexlist); j++)
+			{
+				const IndexOptInfo *ix = list_nth_node(IndexOptInfo, rel->indexlist, j);
+
+				if (ix->unique && ix->immediate && !ix->hypothetical && ix->nkeycolumns > 0)
+				{
+					unique_state = 1;
+					break;
+				}
+			}
+			if (unique_state < 0)
+				return false;
+		}
 		key = (SiftAggKey) {.expr = linitial(sa->args),.opno = sa->opno,.collid = sa->inputcollid};
 		if (!sift_agg_rel_unique_on(rel, 1, &key))
 			continue;

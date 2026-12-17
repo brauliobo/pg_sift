@@ -142,7 +142,7 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 	base = spec->is_table ? heap : index_open(baserel, NoLock);
 	{
 		MemoryContext old_cx = CurrentMemoryContext;
-		MemoryContext scratch = sift_mem_allocset_create(old_cx, "sift preagg plan");
+		MemoryContext scratch = NULL;
 
 		SIFT_LINEAR_WALK(ix_w, list_length(indexes));
 		foreach_node(IndexOptInfo, ix, indexes)
@@ -154,7 +154,6 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 			SiftRefusalCandidate cand = {.indexoid = ix->indexoid,.amoid = am,.cube_ordinal = -1,.coverage = -1.0};
 
 			SIFT_WALK_STEP(ix_w);
-			MemoryContextReset(scratch);
 			base_oid = sift_derived_plan_base_oid(heap, ix->indexoid);
 			if (!OidIsValid(base_oid))
 			{
@@ -171,6 +170,10 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 				continue;
 			}
 			index = index_open(ix->indexoid, AccessShareLock);
+			if (scratch == NULL)
+				scratch = sift_mem_allocset_create(old_cx, "sift preagg plan");
+			else
+				MemoryContextReset(scratch);
 			MemoryContextSwitchTo(scratch);
 			if (elem_unnest)
 			{
@@ -239,7 +242,8 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 			}
 			index_close(index, AccessShareLock);
 		}
-		MemoryContextDelete(scratch);
+		if (scratch != NULL)
+			MemoryContextDelete(scratch);
 	}
 	if (base != heap)
 		index_close(base, NoLock);

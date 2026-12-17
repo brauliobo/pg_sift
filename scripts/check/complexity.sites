@@ -121,5 +121,3 @@ unclassified-walk	src/col/am/conn_route.c	sift_conn_route_format1	608f280ab066be
 unclassified-walk	src/col/scope/journal.c	owner_scope_text	1dc19de92c4ca789	One DDL-time pass over reloptions of a single owner index.
 unclassified-walk	src/agg/plan/cte_projection.c	mat_cte_readers_walk	b29f6090db18a9c2	Planner-time pass over query rtable entries matching one materialized CTE.
 unclassified-walk	src/agg/plan/cte_projection.c	mat_cte_body_prunable	73291d8c4bc58f8c	Planner-time pass over CTE body rtable entries checking security barriers.
-unclassified-walk	src/agg/plan/cte_projection.c	prune_materialized_ctes_walk	5ece34ea6d3a8efd	Planner-time pass over owner cteList entries pruning unread outputs.
-unclassified-walk	src/agg/plan/cte_projection.c	prune_materialized_ctes_walk	88fa51cb808e95c1	Planner-time pass over CTE targetList entries pruning unread quiet outputs.

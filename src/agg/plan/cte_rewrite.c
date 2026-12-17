@@ -98,7 +98,6 @@ sift_cte_rewrite(Query *q, int inlined, int scope_keys, bool union_collapsed)
 		{sift_agg_having_filter_push, ROWS, 0},
 		{sift_agg_distinct_key_presence, ROWS, 0},
 		{sift_agg_cte_lineage_rewrite, PRICED, CTE | SUBLINK},
-		{sift_cte_prune_materialized_outputs, PRICED, CTE},
 		{sift_agg_inline_laterals, ROWS, SUBQUERY},
 		{sift_agg_inline_mappings, PRICED, LATERAL | SUBQUERY | LEFT_JOIN},
 		{sift_agg_place_dimension_unnests, PRICED, LATERAL | LEFT_JOIN},
@@ -155,6 +154,8 @@ sift_cte_rewrite(Query *q, int inlined, int scope_keys, bool union_collapsed)
 		if (!round_changed)
 			break;
 	}
+	if ((dirty || (features & CTE) != 0) && sift_cte_prune_materialized_outputs(q))
+		r.priced = true;
 	r.priced |= r.scoped | r.keyed;
 	return r;
 }

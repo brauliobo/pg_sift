@@ -18,6 +18,7 @@
 #include "agg/plan/cte_read.h"
 #include "agg/plan/cte_read_int.h"
 #include "agg/safety.h"
+#include "core/steps.h"
 
 typedef struct ProjectionScope
 {
@@ -608,7 +609,35 @@ mat_cte_readers_walk(Node *n, MatCteReadersWalk *w)
 			}
 		}
 		w->scope = &scope;
-		query_tree_walker(q, mat_cte_readers_walk, w, QTW_IGNORE_JOINALIASES);
+		if (q->hasSubLinks)
+			query_tree_walker(q, mat_cte_readers_walk, w, QTW_IGNORE_JOINALIASES);
+		else
+		{
+			bool		seen_self = q != w->owner;
+
+			SIFT_LINEAR_WALK(cte_w, list_length(q->cteList));
+			foreach_node(CommonTableExpr, cte, q->cteList)
+			{
+				SIFT_WALK_STEP(cte_w);
+				if (!seen_self)
+				{
+					seen_self = cte == w->cte;
+					continue;
+				}
+				if (mat_cte_readers_walk(cte->ctequery, w))
+					break;
+			}
+			if (!w->all)
+			{
+				SIFT_LINEAR_WALK(rte_w, list_length(q->rtable));
+				foreach_node(RangeTblEntry, rte, q->rtable)
+				{
+					SIFT_WALK_STEP(rte_w);
+					if (rte->rtekind == RTE_SUBQUERY && mat_cte_readers_walk((Node *) rte->subquery, w))
+						break;
+				}
+			}
+		}
 		w->scope = scope.parent;
 		return w->all;
 	}
@@ -619,8 +648,7 @@ static bool
 mat_cte_body_prunable(const Query *body)
 {
 	if (body->commandType != CMD_SELECT || body->setOperations != NULL || body->distinctClause != NIL ||
-		body->rowMarks != NIL || body->hasTargetSRFs || body->hasModifyingCTE || body->hasRowSecurity ||
-		agg_query_reads_rls(body))
+		body->rowMarks != NIL || body->hasTargetSRFs || body->hasModifyingCTE || body->hasRowSecurity)
 		return false;
 	foreach_node(RangeTblEntry, rte, body->rtable)
 		if (rte->security_barrier || rte->securityQuals != NIL)
@@ -628,11 +656,18 @@ mat_cte_body_prunable(const Query *body)
 	return true;
 }
 
-static bool
-prune_materialized_ctes_walk(Node *n, bool *pruned)
+typedef struct PruneMatCtesWalk
 {
-	if (n == NULL)
-		return false;
+	const Query *root;
+	int			rls_state;		/* 0 = unchecked, 1 = no rls, -1 = has rls */
+	bool		pruned;
+} PruneMatCtesWalk;
+
+static bool
+prune_materialized_ctes_walk(Node *n, PruneMatCtesWalk *pw)
+{
+	if (n == NULL || pw->rls_state < 0)
+		return pw->rls_state < 0;
 	CHECK_FOR_INTERRUPTS();
 	SIFT_SKIP_CONST_LIST(n, false);
 	if (IsA(n, Query))
@@ -640,11 +675,14 @@ prune_materialized_ctes_walk(Node *n, bool *pruned)
 		Query	   *owner = (Query *) n;
 
 		check_stack_depth();
+		SIFT_LINEAR_WALK(cte_w, list_length(owner->cteList));
 		foreach_node(CommonTableExpr, cte, owner->cteList)
 		{
 			Query	   *body;
 			MatCteReadersWalk rw = {.owner = owner, .cte = cte};
+			bool		has_candidate = false;
 
+			SIFT_WALK_STEP(cte_w);
 			if (cte->cterecursive || !IsA(cte->ctequery, Query) ||
 				cte->ctematerialized == CTEMaterializeNever ||
 				(cte->ctematerialized != CTEMaterializeAlways && cte->cterefcount <= 1))
@@ -652,11 +690,25 @@ prune_materialized_ctes_walk(Node *n, bool *pruned)
 			body = castNode(Query, cte->ctequery);
 			if (!mat_cte_body_prunable(body))
 				continue;
+			SIFT_LINEAR_WALK(cand_w, list_length(body->targetList));
+			foreach_node(TargetEntry, te, body->targetList)
+			{
+				SIFT_WALK_STEP(cand_w);
+				if (!te->resjunk && te->ressortgroupref == 0 && !IsA(te->expr, Const))
+				{
+					has_candidate = true;
+					break;
+				}
+			}
+			if (!has_candidate)
+				continue;
 			mat_cte_readers_walk((Node *) owner, &rw);
 			if (rw.readers > 0 && !rw.all)
 			{
+				SIFT_LINEAR_WALK(te_w, list_length(body->targetList));
 				foreach_node(TargetEntry, te, body->targetList)
 				{
+					SIFT_WALK_STEP(te_w);
 					if (te->resjunk || te->ressortgroupref != 0 || bms_is_member(te->resno, rw.read) ||
 						IsA(te->expr, Const) ||
 						!agg_node_quiet((Node *) te->expr) ||
@@ -666,26 +718,48 @@ prune_materialized_ctes_walk(Node *n, bool *pruned)
 						contain_agg_clause((Node *) te->expr) ||
 						contain_window_function((Node *) te->expr))
 						continue;
+					if (pw->rls_state == 0)
+						pw->rls_state = agg_query_reads_rls(pw->root) ? -1 : 1;
+					if (pw->rls_state < 0)
+						break;
 					te->expr = (Expr *) makeNullConst(exprType((Node *) te->expr),
 													  exprTypmod((Node *) te->expr),
 													  exprCollation((Node *) te->expr));
-					*pruned = true;
+					pw->pruned = true;
 				}
 			}
 			bms_free(rw.read);
+			if (pw->rls_state < 0)
+				return true;
 		}
-		return query_tree_walker(owner, prune_materialized_ctes_walk, pruned, QTW_IGNORE_JOINALIASES);
+		if (owner->hasSubLinks)
+			return query_tree_walker(owner, prune_materialized_ctes_walk, pw, QTW_IGNORE_JOINALIASES);
+		SIFT_LINEAR_WALK(sub_cte_w, list_length(owner->cteList));
+		foreach_node(CommonTableExpr, cte, owner->cteList)
+		{
+			SIFT_WALK_STEP(sub_cte_w);
+			if (prune_materialized_ctes_walk(cte->ctequery, pw))
+				return true;
+		}
+		SIFT_LINEAR_WALK(sub_rte_w, list_length(owner->rtable));
+		foreach_node(RangeTblEntry, rte, owner->rtable)
+		{
+			SIFT_WALK_STEP(sub_rte_w);
+			if (rte->rtekind == RTE_SUBQUERY && prune_materialized_ctes_walk((Node *) rte->subquery, pw))
+				return true;
+		}
+		return false;
 	}
-	return expression_tree_walker(n, prune_materialized_ctes_walk, pruned);
+	return expression_tree_walker(n, prune_materialized_ctes_walk, pw);
 }
 
 bool
 sift_cte_prune_materialized_outputs(Query *q)
 {
-	bool		pruned = false;
+	PruneMatCtesWalk pw = {.root = q};
 
-	if (q == NULL || agg_query_reads_rls(q))
+	if (q == NULL)
 		return false;
-	prune_materialized_ctes_walk((Node *) q, &pruned);
-	return pruned;
+	prune_materialized_ctes_walk((Node *) q, &pw);
+	return pw.pruned;
 }
