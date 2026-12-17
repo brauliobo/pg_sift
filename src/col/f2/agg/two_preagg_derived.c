@@ -852,7 +852,7 @@ bind_payload(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, SiftPreaggStored *stor
 	if (schema_incompat != NULL)
 		*schema_incompat = false;
 	if (ctx->bound && (pb->record ? pb->record->link.derived_gen : 0) == gen && pb->stored == stored)
-		return pb->usable && lookup_granule_current(ctx, pb->derived, o, record);
+		return pb->usable;
 	if (ctx->shared != NULL)
 		two_preagg_shared_flush(ctx->shared);
 	else
@@ -944,7 +944,7 @@ bind_payload(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, SiftPreaggStored *stor
 	pb->pp = pp;
 	pb->record = record;
 	ctx->bound = true;
-	return pb->usable && lookup_granule_current(ctx, pb->derived, o, record);
+	return pb->usable;
 }
 
 typedef struct TwoTryArg { TwoPreaggCtx *ctx; TwoPreaggTryFn try_fn; } TwoTryArg;
@@ -965,7 +965,12 @@ bind_payload_cb(void *arg, const SiftF2GranOffer *o, SiftPreaggStored *stored, c
 		if (sift_agg_preagg_preds_pass_dims(o, ctx->pcx, ctx->u->ps.pred, ctx->u->ps.npred, ctx->psets,
 											cand->eb.pred_dim, &cand->pp->cube[cand->cube], &cand->pbind) &&
 			sift_agg_preagg_elem_cal_ok(o, ctx->pcx, ctx->month_leaf, &cand->pbind, &cand->eb, NULL, NULL))
-			return ta->try_fn == NULL || ta->try_fn(ctx, o);
+		{
+			if (ta->try_fn == NULL) return true;
+			if (!lookup_granule_current(ctx, ctx->pb.derived, o, rec))
+				return (ctx->gran_data_rejected = true), false;
+			return ta->try_fn(ctx, o);
+		}
 		all_unusable &= sift_agg_preagg_preds_unusable_in_part(o, ctx->pcx, ctx->u->ps.pred, ctx->u->ps.npred,
 															   ctx->psets, cand->eb.pred_dim, &cand->pp->cube[cand->cube], &cand->pbind);
 	}
@@ -978,22 +983,17 @@ two_preagg_bind_or_try_granule(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, TwoP
 {
 	const bool	whole_part = o->gd == NULL;
 	TwoTryArg	ta = {.ctx = ctx,.try_fn = try_fn};
+	bool		emb_incompat = false;
+	const bool	no_emb = o->desc->level > 0 || (o->rel->rd_rel->relkind == RELKIND_INDEX && !sift_f2_rel(o->rel)->spec.preagg);
 
 	if (!ctx->bound || ctx->part_gen != o->desc->part_gen) two_preagg_bind_part(ctx, o);
-	if (o->phys == NULL &&
-		sift_preagg_try_stored_elem(ctx->bound, ctx->pb.usable, ctx->pb.stored, ctx->stored,
-									&ctx->stored_rejected_mask, o, bind_payload_cb, &ta))
+	if (o->phys == NULL && sift_preagg_try_stored_elem(ctx->bound, ctx->pb.usable, ctx->pb.stored, ctx->stored, &ctx->stored_rejected_mask, o, bind_payload_cb, &ta))
 		return true;
 	if (whole_part) return (ctx->pb.usable = false);
-	{
-		bool		emb_incompat = false;
-		const bool	no_emb = o->desc->level > 0 ||
-			(o->rel->rd_rel->relkind == RELKIND_INDEX && !sift_f2_rel(o->rel)->spec.preagg);
-		bind_payload(ctx, o, NULL, NULL, &emb_incompat);
-		if (o->gd != NULL && o->phys == NULL && !ctx->pb.usable && ctx->derived_cubes == NULL &&
-			!two_preagg_has_viable_stored(ctx) && (emb_incompat || (ctx->pb.pp == NULL && no_emb)))
-			ctx->permanent_no_cube = true;
-		return try_fn != NULL ? try_fn(ctx, o) : (ctx->pb.usable || ctx->derived_cubes != NULL);
-	}
+	bind_payload(ctx, o, NULL, NULL, &emb_incompat);
+	if (o->gd != NULL && o->phys == NULL && !ctx->pb.usable && ctx->derived_cubes == NULL &&
+		!two_preagg_has_viable_stored(ctx) && (emb_incompat || (ctx->pb.pp == NULL && no_emb)))
+		ctx->permanent_no_cube = true;
+	return try_fn != NULL ? try_fn(ctx, o) : (ctx->pb.usable || ctx->derived_cubes != NULL);
 }
 void two_preagg_bind_granule(TwoPreaggCtx *ctx, const SiftF2GranOffer *o) { (void) two_preagg_bind_or_try_granule(ctx, o, NULL); }
