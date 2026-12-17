@@ -108,6 +108,7 @@ extern bool sift_pacer_should_yield(SiftPacerTier tier, Oid db, TimestampTz now)
 /* Must a step of a worker of this tier wait for a quieter moment? True for P2 and P3 under THROTTLED, and then they ask again after the backoff */
 extern bool sift_pacer_defer(SiftPacerTier tier, Oid rel);
 extern bool sift_pacer_defer_db(Oid db, SiftPacerTier tier, Oid rel);
+extern bool sift_pacer_throttled(Oid db);
 
 /* A worker paid for 16 pages of I/O: sleeps what the load asks, under the wait event SiftMaintenancePace */
 extern void sift_pacer_reset_options(void);

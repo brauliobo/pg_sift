@@ -4,6 +4,11 @@
  */
 #include "core/maint/sched.h"
 
+#ifdef __linux__
+#include <sched.h>
+#endif
+#include <sys/resource.h>
+
 #include "access/xact.h"
 #include "access/xlogrecord.h"
 #include "datatype/timestamp.h"
@@ -170,7 +175,9 @@ host_should_yield(SiftPacerTier tier, TimestampTz now)
 {
 	reload_config();
 	if (!sift_maint_async_enabled() ||
-		(table != NULL && pg_atomic_read_u32(&table->active_workers) > pg_atomic_read_u32(&table->max_workers)))
+		(table != NULL && pg_atomic_read_u32(&table->active_workers) > pg_atomic_read_u32(&table->max_workers)) ||
+		(table != NULL && worker_ticket.worker > 0 && sift_pacer_throttled(MyDatabaseId) &&
+		 sift_maint_worker_has_earlier(table, worker_ticket.worker, MyDatabaseId)))
 		return true;
 	return sift_pacer_should_yield(tier, InvalidOid, now);
 }
@@ -856,6 +863,18 @@ check_worker_build(void)
 	proc_exit(0);
 }
 
+static void
+lower_worker_priority(void)
+{
+	/* Keep background maintenance from preempting foreground OLTP backends on wakeup. */
+#ifdef SCHED_BATCH
+	struct sched_param sp = {0};
+
+	(void) sched_setscheduler(0, SCHED_BATCH, &sp);
+#endif
+	(void) setpriority(PRIO_PROCESS, 0, 10);
+}
+
 /* A dynamic worker can retire after its database no longer needs it to wake deferred work. */
 void
 sift_maint_sched_worker_main(Datum main_arg)
@@ -867,6 +886,7 @@ sift_maint_sched_worker_main(Datum main_arg)
 
 	memcpy(&worker_ticket, MyBgworkerEntry->bgw_extra, sizeof(worker_ticket));
 	worker_db = db;
+	lower_worker_priority();
 	pqsignal(SIGTERM, worker_term);
 	pqsignal(SIGHUP, SignalHandlerForConfigReload);
 	BackgroundWorkerUnblockSignals();
@@ -890,11 +910,13 @@ sift_maint_sched_worker_main(Datum main_arg)
 
 		ResetLatch(MyLatch);
 		reload_config();
-		if (!sift_maint_async_enabled() || sift_maint_worker_retire_excess(m, worker_ticket.worker, MyProcPid))
+		if (!sift_maint_async_enabled() || sift_maint_worker_retire_excess(m, worker_ticket.worker, MyProcPid) ||
+			(sift_pacer_throttled(db) && sift_maint_worker_retire_throttled(m, worker_ticket.worker, MyProcPid)))
 			break;
 		ran = run_guarded(m, db, &yielded);
 		reload_config();
-		if (!sift_maint_async_enabled() || sift_maint_worker_retire_excess(m, worker_ticket.worker, MyProcPid))
+		if (!sift_maint_async_enabled() || sift_maint_worker_retire_excess(m, worker_ticket.worker, MyProcPid) ||
+			(sift_pacer_throttled(db) && sift_maint_worker_retire_throttled(m, worker_ticket.worker, MyProcPid)))
 			break;
 		if (m->tail_deferred && !sift_maint_standby_blocks_tail())
 			sift_maint_db_promote_tail_deferred(m);

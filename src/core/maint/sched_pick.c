@@ -984,6 +984,8 @@ sift_maint_needs_worker(const SiftMaintShmem *m, Oid db, bool allow_cold, Timest
 	}
 	for (int w = 0; w < SIFT_MAINT_MAX_WORKERS; w++)
 		workers += m->worker[w].state != 0 && m->worker[w].db == db;
+	if (!allow_cold && workers > 0)
+		return false;
 	mask = index_claims(m, claims, now, &dcap);
 	for (uint32 k = 0; k < m->nclaimed; k++)
 		workers -= m->slot[m->claimed[k]].db == db;

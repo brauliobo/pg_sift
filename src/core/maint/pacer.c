@@ -661,6 +661,14 @@ sift_pacer_defer(SiftPacerTier tier, Oid rel)
 	return sift_pacer_defer_db(MyDatabaseId, tier, rel);
 }
 
+bool
+sift_pacer_throttled(Oid db)
+{
+	if (!OidIsValid(db) || MyBEEntry == NULL)
+		return false;
+	return current_for_db(telemetry(), db, false).mode >= SIFT_PACE_THROTTLED;
+}
+
 static int worker_delay = -1;
 static int worker_rate = -1;
 static Oid worker_bucket_rel;

@@ -879,6 +879,8 @@ sift_maint_kick_but(SiftMaintShmem *m, const SiftMaintHost *host, Oid skip)
 	sift_shm_unlock(&m->lock);
 	if (rescan || j >= 0)
 	{
+		bool		db_deferred = !rescan && (sift_maint_defer_has(&defer, db) || (busy && host->defer_cold != NULL && host->defer_cold(db)));
+
 		cap = effective_max_of(m, host);
 		sift_maint_begin(m);
 		lower_claimed = sift_maint_has_lower_claim(m, tier);
@@ -887,8 +889,8 @@ sift_maint_kick_but(SiftMaintShmem *m, const SiftMaintHost *host, Oid skip)
 		else
 		{
 			SiftMaintPool pool = sift_maint_kick_pool(m, tier, chosen_incr, cap, now);
-			bool		need = sift_maint_needs_worker(m, db, !sift_maint_defer_has(&defer, db), now) ||
-				(pool == SIFT_MPOOL_FAST && tier == SIFT_TIER_P0 && !sift_maint_defer_has(&defer, db) && sift_maint_pool_needs_fast(m, db, now));
+			bool		need = sift_maint_needs_worker(m, db, !db_deferred, now) ||
+				(pool == SIFT_MPOOL_FAST && tier == SIFT_TIER_P0 && !db_deferred && sift_maint_pool_needs_fast(m, db, now));
 
 			res = !need ? SIFT_KICK_WOKE : (t = reserve_locked(m, db, tier, now, cap, pool)).worker >= 0 ? SIFT_KICK_SPAWNED : SIFT_KICK_NOSLOT;
 		}

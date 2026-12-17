@@ -565,6 +565,43 @@ test_starved_cleared_on_tier_drain(void)
 	SIFT_CHECK(sift_maint_complete(m, &host, &c2, SIFT_MSTEP_DONE));
 }
 
+/* A throttled/deferred DB caps concurrent maintenance workers at 1: no 2nd spawn while throttled, and excess workers retire cleanly. */
+static void
+test_throttled_db_single_worker_cap(void)
+{
+	SiftMaintTicket t0,
+				t1;
+	SiftMaintClaim c;
+
+	/* 1. Throttled DB 5 with 1 active worker must not spawn a 2nd worker for more P0/P1 work, while quiet DB 6 still spawns. */
+	fresh(3);
+	deferred_db = 5;
+	t0 = sift_maint_worker_reserve(m, &host, 5, SIFT_TIER_P0);
+	SIFT_CHECK(t0.worker >= 0 && sift_maint_worker_started(m, t0, 5, 5100, 1));
+	SIFT_CHECK(enq(5, 1, SIFT_MK_SLAB_FLUSH) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(enq(5, 2, SIFT_MK_COMPACT_PART) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c));
+	SIFT_CHECKF(sift_maint_kick(m, &host) != SIFT_KICK_SPAWNED && spawns == 0,
+				"throttled DB 5 with 1 worker must not spawn a 2nd worker (spawns=%d)", spawns);
+	SIFT_CHECK(enq(6, 3, SIFT_MK_COMPACT_PART) == SIFT_ENQ_QUEUED);
+	SIFT_CHECKF(sift_maint_kick(m, &host) == SIFT_KICK_SPAWNED && spawns == 1,
+				"quiet DB 6 must still spawn while DB 5 is throttled (spawns=%d)", spawns);
+
+	/* 2. Excess worker on a throttled DB retires atomically while the earliest worker stays alive. */
+	fresh(2);
+	t0 = sift_maint_worker_reserve(m, &host, 5, SIFT_TIER_P0);
+	t1 = sift_maint_worker_reserve(m, &host, 5, SIFT_TIER_P1);
+	SIFT_CHECK(t0.worker == 0 && t1.worker == 1);
+	SIFT_CHECK(sift_maint_worker_started(m, t0, 5, 5200, 1));
+	SIFT_CHECK(sift_maint_worker_started(m, t1, 5, 5201, 2));
+	SIFT_CHECK(!sift_maint_worker_has_earlier(m, t0.worker, 5));
+	SIFT_CHECK(sift_maint_worker_has_earlier(m, t1.worker, 5));
+	SIFT_CHECK(!sift_maint_worker_retire_throttled(m, t0.worker, 5200));
+	SIFT_CHECK(sift_maint_worker_retire_throttled(m, t1.worker, 5201));
+	SIFT_CHECK(sift_maint_db_workers(m, 5) == 1);
+	SIFT_CHECK(!sift_maint_worker_retire_throttled(m, t0.worker, 5200));
+}
+
 int
 main(void)
 {
@@ -585,6 +622,7 @@ main(void)
 	test_defer_dbs_cap_and_starvation();
 	test_rel_hold_bounds();
 	test_worker_modes();
+	test_throttled_db_single_worker_cap();
 	free(m);
 	return sift_check_summary();
 }

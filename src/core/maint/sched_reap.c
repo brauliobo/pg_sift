@@ -50,6 +50,46 @@ sift_maint_worker_started(SiftMaintShmem *m, SiftMaintTicket t, Oid db, int pid,
 	return ok;
 }
 
+static bool
+has_earlier_db_worker_locked(const SiftMaintShmem *m, int worker, Oid db)
+{
+	for (int j = 0; j < worker; j++)
+		if (m->worker[j].state != 0 && m->worker[j].db == db)
+			return true;
+	return false;
+}
+
+bool
+sift_maint_worker_has_earlier(SiftMaintShmem *m, int worker, Oid db)
+{
+	bool		earlier;
+
+	if (worker <= 0 || !OidIsValid(db))
+		return false;
+	sift_shm_lock(&m->lock);
+	earlier = has_earlier_db_worker_locked(m, worker, db);
+	sift_shm_unlock(&m->lock);
+	return earlier;
+}
+
+bool
+sift_maint_worker_retire_throttled(SiftMaintShmem *m, int worker, int pid)
+{
+	SiftMaintWorkerSlot *ws = &m->worker[worker];
+	bool		retire = false;
+
+	if (worker <= 0)
+		return false;
+	sift_maint_begin(m);
+	if (ws->state == 2 && ws->pid == pid && has_earlier_db_worker_locked(m, worker, ws->db))
+	{
+		sift_maint_worker_free(m, worker);
+		retire = true;
+	}
+	sift_maint_end(m);
+	return retire;
+}
+
 bool
 sift_maint_worker_retire_excess(SiftMaintShmem *m, int worker, int pid)
 {

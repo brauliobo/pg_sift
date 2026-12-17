@@ -760,6 +760,8 @@ extern bool sift_maint_worker_starts_blocked(SiftMaintShmem *m);
 extern bool sift_maint_worker_started(SiftMaintShmem *m, SiftMaintTicket t, Oid db, int pid, int procno);
 extern void sift_maint_worker_exit(SiftMaintShmem *m, int worker, int pid);
 extern bool sift_maint_worker_retire_excess(SiftMaintShmem *m, int worker, int pid);
+extern bool sift_maint_worker_has_earlier(SiftMaintShmem *m, int worker, Oid db);
+extern bool sift_maint_worker_retire_throttled(SiftMaintShmem *m, int worker, int pid);
 extern bool sift_maint_worker_handoff(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintTicket *ticket, Oid db, int pid, int procno, bool yielded);
 /*
  * A worker that left before connecting returns its slot and kicks the queue. A gone database loses its requests. Other connection failures delay retries for the database.

@@ -6394,7 +6394,7 @@ core/maint/sched_pick.h	loop	sift_maint_cold_claims sift_maint_defer_has sift_ma
 core/maint/sched_pick.h	loop*2	sift_maint_p0_blocked_by_lower
 core/maint/sched_purge.c	loop*4	purge
 core/maint/sched_reap.c	allocate	pids_new
-core/maint/sched_reap.c	loop	pids_has release_pid_locked sift_maint_heat_decay_due sift_maint_reap sift_maint_release_pid sift_maint_worker_exit sift_maint_worker_starts_blocked
+core/maint/sched_reap.c	loop	has_earlier_db_worker_locked pids_has release_pid_locked sift_maint_heat_decay_due sift_maint_reap sift_maint_release_pid sift_maint_worker_exit sift_maint_worker_starts_blocked
 core/maint/sched_reap.c	loop*4	owner_pids reap_dead
 core/maint/sched_vacuum.c	loop	held_relation rel_hold_release_all_quiet sift_maint_rel_vacuum_begin sift_maint_rel_vacuum_end
 core/maint/sched_vacuum.c	loop*3	rel_hold_subxact_cb
