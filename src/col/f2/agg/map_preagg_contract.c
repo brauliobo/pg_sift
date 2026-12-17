@@ -413,6 +413,8 @@ plan_cube_matches_map(const SiftAggSpec *spec, Relation base, const SiftColSchem
 		return false;
 	if (!sift_agg_map_cube_req_dims_ok(spec, base, schema, first, cd, &dim_direct))
 		return false;
+	if (!plan_cube_cal_aligned(spec, schema, first, cd))
+		return false;
 	for (int c = 0; c < e->ncols; c++)
 	{
 		if (!((dims >> c) & 1))
@@ -474,7 +476,7 @@ plan_cube_matches_map(const SiftAggSpec *spec, Relation base, const SiftColSchem
 	if (cov_out != NULL)
 	{
 		cov_out->dim_direct = dim_direct;
-		cov_out->cal_aligned = plan_cube_cal_aligned(spec, schema, first, cd);
+		cov_out->cal_aligned = true;
 	}
 	return true;
 }

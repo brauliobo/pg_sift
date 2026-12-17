@@ -986,7 +986,7 @@ sift_agg_map_note_miss(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char
 	const char *why = miss_reason != NULL ? miss_reason : (o->patch != NULL ? "col_delta_patch" : "no_matching_cube");
 
 	sift_preagg_note_miss(&m->misses, o->rel, why, miss_reason != NULL ? miss_fixable : (o->patch == NULL));
-	if (m->stored != NIL || OidIsValid(m->spec->derived_preagg))
+	if (m->stored != NIL || m->lazy_stored != NIL || OidIsValid(m->spec->derived_preagg))
 	{
 		m->u->stats->coverage.residual++;
 		if (m->u->stats->coverage.reason[0] == '\0')

@@ -246,15 +246,24 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 				cand.linked_ratio = cost.linked_ratio;
 				sift_agg_arm_candidate_priced("sift_preagg", &cand, cand_cost, normal);
 			}
-			if (cost.rows < rows && (best.rows == rows || cost.rank < best.rank ||
-									 (cost.rank == best.rank &&
-									  (cost.rows < best.rows ||
-									   (cost.rows == best.rows && ix->indexoid < spec->derived_preagg)))))
 			{
-				best = cost;
-				spec->derived_preagg = ix->indexoid;
-				spec->derived_preagg_cube1 = cost.cube >= 0 ? cost.cube + 1 : 0;
-				spec->derived_quals_implied = probe.derived_quals_implied;
+				const bool	cand_cov = cost.coverage > 0.0;
+				const bool	best_cov = best.coverage > 0.0;
+
+				if (cost.rows < rows &&
+					(best.rows == rows ||
+					 (cand_cov && !best_cov) ||
+					 (cand_cov == best_cov &&
+					  (cost.rank < best.rank ||
+					   (cost.rank == best.rank &&
+						(cost.rows < best.rows ||
+						 (cost.rows == best.rows && ix->indexoid < spec->derived_preagg)))))))
+				{
+					best = cost;
+					spec->derived_preagg = ix->indexoid;
+					spec->derived_preagg_cube1 = cost.cube >= 0 ? cost.cube + 1 : 0;
+					spec->derived_quals_implied = probe.derived_quals_implied;
+				}
 			}
 			index_close(index, AccessShareLock);
 		}

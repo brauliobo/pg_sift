@@ -294,6 +294,7 @@ installcheck-agg/map_unused_summary_io
 installcheck-agg/map_preagg_cell_counts
 # Format 2.4 preagg partial-date and folded sparse membership pre-open cost rejection.
 installcheck-agg/map_preagg_early_reject
+installcheck-agg/map_preagg_partial_window
 installcheck-agg/map_preagg_partial_cost
 # Dirty conditional derived sift_preagg parity before and after sift.maintain() (Format 2 derived sift_preagg).
 installcheck-agg/conditional_preagg_dirty_parity

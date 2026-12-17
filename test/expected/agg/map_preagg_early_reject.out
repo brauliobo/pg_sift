@@ -235,14 +235,14 @@ ORDER BY CASE stage WHEN 'base' THEN 1 WHEN 'mixed' THEN 2 ELSE 3 END,
  base    | constant | base       | base       | t           | f           |          0 |          0 |              0 |                     0
  base    | missing  | base       | base       | t           | f           |          0 |          0 |              0 |                     0
  mixed   | aligned  | month_zone | month_zone | f           | t           |          0 |          1 |              0 |                     1
- mixed   | partial  | month_zone | base       | t           | f           |          0 |          1 |              0 |                     1
- mixed   | total    | month_zone | daily      | f           | t           |          0 |          1 |              0 |                     0
- mixed   | constant | month_zone | daily      | f           | t           |          0 |          1 |              0 |                     1
+ mixed   | partial  | daily      | base       | t           | f           |          0 |          0 |              1 |                     0
+ mixed   | total    | daily      | daily      | f           | t           |          0 |          0 |              1 |                     0
+ mixed   | constant | daily      | daily      | f           | t           |          0 |          0 |              1 |                     0
  mixed   | missing  | base       | base       | t           | f           |          0 |          0 |              2 |                     0
  covered | aligned  | month_zone | month_zone | f           | t           |          0 |          2 |              0 |                     1
- covered | partial  | month_zone | daily_zone | f           | t           |          0 |          2 |              0 |                     1
- covered | total    | month_zone | daily      | f           | t           |          0 |          2 |              0 |                     0
- covered | constant | month_zone | daily      | f           | t           |          0 |          2 |              0 |                     1
+ covered | partial  | daily_zone | daily_zone | f           | t           |          0 |          1 |              1 |                     1
+ covered | total    | daily      | daily      | f           | t           |          0 |          1 |              1 |                     0
+ covered | constant | daily      | daily      | f           | t           |          0 |          1 |              1 |                     0
  covered | missing  | base       | base       | t           | f           |          0 |          0 |              3 |                     0
 (15 rows)
 
