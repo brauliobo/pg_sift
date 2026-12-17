@@ -990,12 +990,10 @@ sift_maint_needs_worker(const SiftMaintShmem *m, Oid db, bool allow_cold, Timest
 	for (uint32 k = 0; k < m->nclaimed; k++)
 		workers -= m->slot[m->claimed[k]].db == db;
 	if (d >= 0)
-	{
 		for (int i = m->db_dir[d].head; i >= 0 && runnable <= workers; i = m->slot[i].db_next)
 			runnable += worker_candidate(m, &m->slot[i], claims, mask, db, allow_cold, now, &dcap);
-		return runnable > workers;
-	}
-	for (uint32 at = 0; at < m->nqueued && runnable <= workers; at++)
-		runnable += worker_candidate(m, &m->slot[m->queued[at]], claims, mask, db, allow_cold, now, &dcap);
+	else
+		for (uint32 at = 0; at < m->nqueued && runnable <= workers; at++)
+			runnable += worker_candidate(m, &m->slot[m->queued[at]], claims, mask, db, allow_cold, now, &dcap);
 	return runnable > workers;
 }

@@ -6384,7 +6384,7 @@ core/maint/sched.c	loop	collapse_parallel find first_free reserve_locked sift_ma
 core/maint/sched.c	loop*2	collapse_compact_l2_rel enqueue_locked hash_remove refuse sift_maint_complete sift_maint_shmem_init
 core/maint/sched_dispatch.c	loop	sift_maint_dispatch
 core/maint/sched_pg.c	callback	host_clear_starved host_defer_cold host_note_starved host_other_workers host_pace host_should_yield host_spawn server_effective_max
-core/maint/sched_pg.c	loop	sift_maint_sched_worker_main tail_slot
+core/maint/sched_pg.c	loop	sift_maint_sched_worker_main
 core/maint/sched_pg.c	loop*2	sift_maint_sched_launcher_main
 core/maint/sched_pick.c	loop	claim_index db_index frontier_pop frontier_push heap_sift_down heap_sift_up index_claims pick_bucket_aged pick_scan_db_chain pick_scan_delay pick_scan_fallback sift_maint_idx_init sift_maint_pick
 core/maint/sched_pick.c	loop*2	index_databases pick_bucket_best sift_maint_due_soon_idx
@@ -6398,6 +6398,7 @@ core/maint/sched_reap.c	loop	has_earlier_db_worker_locked pids_has release_pid_l
 core/maint/sched_reap.c	loop*4	owner_pids reap_dead
 core/maint/sched_vacuum.c	loop	held_relation rel_hold_release_all_quiet sift_maint_rel_vacuum_begin sift_maint_rel_vacuum_end
 core/maint/sched_vacuum.c	loop*3	rel_hold_subxact_cb
+core/maint/sched_tail.c	loop	tail_slot
 core/maint/snapshot.c	loop	clear_job_err_locked sift_maint_clear_job_err sift_maint_note_job_err sift_maint_snapshot
 core/maint/snapshot.c	loop*2	sift_maint_rel_state
 core/maint/snapshot.c	loop*4	copy_rows
