@@ -126,7 +126,6 @@ sift_f2s_par_begin(const SiftScopeStorage *storage, Relation heap, const SiftF2S
 	const Size fold = budget - budget / 8;
 	const Size slice_min = sift_limit(scope_build_mem_min, SIFT_SCOPE_BUILD_MEM_MIN);
 	SiftF2ScopePar par = {.heap = heap,.storage = *storage,.snap = snap,.pm = pm,.input = input};
-
 	sift_phase_visit(sift_resource_id(scope_build_merge, f2s_par_begin_visits, count));
 	if (input->nparts == 0 || input->granules == 0 || cfg->run == NULL || pm->base != NULL ||
 		RelationUsesLocalBuffers(storage->base) || IsInParallelMode() || temp_file_limit == 0)
@@ -138,7 +137,6 @@ sift_f2s_par_begin(const SiftScopeStorage *storage, Relation heap, const SiftF2S
 		ParShared header = {0};
 		SiftF2ScopePar *result;
 		Size		shared;
-
 		if (budget / np < slice_min)
 			continue;
 		par.nworkers = np - 1;
@@ -152,7 +150,6 @@ sift_f2s_par_begin(const SiftScopeStorage *storage, Relation heap, const SiftF2S
 		{
 			const Size	need = add_size(add_size(shared, held), mul_size(key_min, np));
 			const Size	avail = budget > need ? budget - need : 0;
-
 			par.merge_handoff_bytes = Min(sift_f2s_obj_limit(), Min(budget / 8, avail));
 			shared += par.merge_handoff_bytes;
 		}
@@ -178,7 +175,6 @@ claim(ParShared *sh, uint32 *part)
 {
 	if (sift_maint_step_lock_waiter()) return (pg_atomic_write_u64(&sh->next_map_part, sh->input.nparts), false);
 	const uint64 next = pg_atomic_fetch_add_u64(&sh->next_map_part, 1);
-
 	if (next >= sh->input.nparts) return false;
 	*part = (uint32) next;
 	return true;
@@ -188,12 +184,10 @@ static void
 count_maps(SiftScopeCursor *scan, ParShared *sh, SiftHandoffWriter *w, SiftMemTracker *mem)
 {
 	uint32		i;
-
 	while (claim(sh, &i))
 	{
 		SiftF2ScopeParts *p = sift_f2s_cursor_part(scan, i);
 		MemoryContext old = MemoryContextSwitchTo(scan->cx);
-
 #ifdef SIFT_TESTING
 		elog(DEBUG2, "scope span discover %d " UINT64_FORMAT, MyProcPid, p->s->part_gen);
 #endif
@@ -207,7 +201,6 @@ static void
 build_budget(SiftScopeBuildSpec *spec, SiftMemTracker *mem)
 {
 	const Size	held = sift_mem_used(mem) + Max(mem->budget / 4, 2 * SIFT_SCOPE_SPILL_BLK);
-
 	spec->mem_budget = (mem->budget - Min(held, mem->budget / 2)) / BUILDER_PART;
 	spec->pool_limit = Min(sift_f2s_obj_limit(), spec->mem_budget / 8);
 }
@@ -223,7 +216,6 @@ write_object(void *arg, const void *bytes, uint64 len)
 {
 	ParOutput  *out = arg;
 	const uint64 before = out->writer->raw_len;
-
 	sift_phase_visit(sift_resource_id(scope_build_merge, write_object_visits, count));
 	sift_handoff_write(out->writer, bytes, len);
 	if (before / BLCKSZ != out->writer->raw_len / BLCKSZ)
@@ -241,7 +233,6 @@ build_claimed(SiftScopeCursor *scan, ParShared *sh, SiftHandoffWriter *w, SiftMe
 	SiftScopeBuild *volatile b = NULL;
 	MemoryContext cx = CurrentMemoryContext;
 	SiftBuildSpan quota = {0, sh->input.granules};
-
 	sift_f2s_cursor_source(scan);
 	spec.source = &scan->source;
 	build_budget(&spec, mem);
@@ -263,7 +254,6 @@ build_claimed(SiftScopeCursor *scan, ParShared *sh, SiftHandoffWriter *w, SiftMe
 		sift_f2s_scan(scan, b, sh->excl_leaf, dim_plan, quota.first, quota.end, mem);
 #ifdef SIFT_TESTING
 		SiftScopeBuildStats stats;
-
 		pg_atomic_fetch_add_u64(&sh->granule_visits, scan->granule_visits);
 		sift_scope_build_end(b, NULL, &stats);
 		elog(DEBUG1, "sift scope participant=%d pre_evict=" UINT64_FORMAT " runs=" UINT64_FORMAT " spills=" UINT64_FORMAT,
@@ -280,7 +270,6 @@ build_claimed(SiftScopeCursor *scan, ParShared *sh, SiftHandoffWriter *w, SiftMe
 	PG_CATCH();
 	{
 		ErrorData  *e = sift_error_take(cx);
-
 		sift_scope_build_abort(b);
 		sift_error_rethrow(e);
 	}
@@ -311,7 +300,6 @@ static void
 par_worker_exit_cb(int code, Datum arg)
 {
 	ParWorkerCleanup *wc = par_worker_active;
-
 	(void) code; (void) arg;
 	if (wc == NULL) return;
 	par_worker_active = NULL;
@@ -322,7 +310,6 @@ par_worker_exit_cb(int code, Datum arg)
 	if (wc->cx != NULL)
 	{
 		MemoryContext cx = wc->cx;
-
 		wc->cx = NULL;
 		if (wc->parent != NULL) MemoryContextSwitchTo(wc->parent);
 		sift_mem_delete_release(cx);
@@ -359,7 +346,6 @@ handoff_open(ParShared *sh, int who, int mode, SiftHandoffLen len, SiftHandoffRe
 	if (r->file != NULL)
 	{
 		const Size slots = sh->spec.mem_budget / 4 / sh->nparticipants / r->lz4.blk;
-
 		r->lz4.nslots = Min(r->lz4.nslots, Max(slots, 1));
 	}
 }
@@ -375,7 +361,6 @@ participate(const SiftScopeStorage *storage, Relation heap, Snapshot snap, ParSh
 	SiftF2ScopeCfg cfg;
 	char		name[MAXPGPATH];
 	SiftScopeDimPlan dim_plan = {0};
-
 	if (wc != NULL)
 	{
 		wc->parent = old;
@@ -384,22 +369,18 @@ participate(const SiftScopeStorage *storage, Relation heap, Snapshot snap, ParSh
 	MemoryContextSwitchTo(cx);
 	SiftHandoffWriter *const out = palloc0_object(SiftHandoffWriter);
 	SiftMemTracker *const mem = palloc0_object(SiftMemTracker);
-
 	sift_mem_init_sub(mem, "scope_par_build", cx, false, sh->spec.mem_budget);
 #ifdef SIFT_TESTING
 	const BufferUsage start = pgBufferUsage;
 	const uint64 wal = pgWalUsage.wal_bytes;
-
 	sift_test_granule_dir_loads = 0;
 #endif
 	store = sift_f2_store_open(storage->base);
 	pm = sift_f2s_pair_attach(&sh->pairs, AT(sh, sh->pairs_off));
-
 	sift_f2s_storage_cfg(storage, store, sh->ord, &cfg);
 	if (sh->mode == MODE_BUILD)
 	{
 		Relation owner = sift_scope_am_owner(storage);
-
 		cfg.mem = sift_f2s_mem_open(heap, owner, store, &cfg, false);
 		SIFT_F2_GATE(SIFT_F2_GATE_BUILD_SCAN);
 		cfg.report_progress = sh->report_progress;
@@ -422,7 +403,6 @@ participate(const SiftScopeStorage *storage, Relation heap, Snapshot snap, ParSh
 			const uint32 *lens = AT(sh, sh->dict_lens_off);
 			char	   *data = AT(sh, sh->dict_data_off);
 			Size		off = 0;
-
 			dim_plan.ndict = sh->dict_n;
 			dim_plan.dict_str = palloc(sh->dict_n * sizeof(char *));
 			dim_plan.dict_len = palloc(sh->dict_n * sizeof(uint32));
@@ -436,7 +416,6 @@ participate(const SiftScopeStorage *storage, Relation heap, Snapshot snap, ParSh
 	}
 	SiftScopeCursor scan = {.cx = sift_mem_allocset_create(cx, "sift scope scan part"),.rel = storage->base,.heap = heap,
 		.store = store,.cfg = &cfg,.snap = snap,.pm = &pm,.input = &sh->input};
-
 	SiftScopePoolBudget hpb = {.limit = mem->budget, .live_cx = cx};
 	file_name(name, sh->mode, who);
 	sift_handoff_writer_init(out, handoff_slot(sh, who), sh->handoff_slot, &sh->fileset, name, cx);
@@ -462,7 +441,6 @@ participate(const SiftScopeStorage *storage, Relation heap, Snapshot snap, ParSh
 	PG_CATCH();
 	{
 		ErrorData  *e = sift_error_take(old);
-
 		participant_end(wc);
 		sift_buffile_close_unwind(&out->file);
 		sift_mem_end(mem);
@@ -481,7 +459,6 @@ par_barrier_event(void)
 {
 	static uint32 ev = 0;
 	uint32		e = __atomic_load_n(&ev, __ATOMIC_RELAXED);
-
 	if (e == 0)
 	{
 		e = WaitEventExtensionNew("SiftScopeParBarrier");
@@ -510,7 +487,6 @@ open_merge_readers(ParShared *sh, const SiftHandoffLen *out_len, int np, ParMerg
 	{
 		char		name[MAXPGPATH];
 		SiftScopeSection sec;
-
 		handoff_open(sh, who, MODE_BUILD, out_len[who], &mr->readers[who], name);
 		sec = (SiftScopeSection) {.len = out_len[who].raw_len,.read = sift_handoff_read,.arg = &mr->readers[who]};
 		SIFT_INVARIANT(sift_scope_meta_open_range(&mr->metas[who], &sec, 0),
@@ -534,12 +510,17 @@ close_merge_readers(ParMergeReaders *mr)
 	memset(mr, 0, sizeof(*mr));
 }
 
+static bool range_done_pgstat = false;
+
 static void
 range_done(void)
 {
 	sift_phase_visit(sift_resource_id(scope_build_merge, range_done_visits, count));
 	sift_progress_build_unit();
-	pgstat_progress_parallel_incr_param(PROGRESS_CREATEIDX_PARTITIONS_DONE, 1);
+	if (sift_progress_in_build())
+		sift_progress_checkpoint();
+	if (range_done_pgstat)
+		pgstat_progress_parallel_incr_param(PROGRESS_CREATEIDX_PARTITIONS_DONE, 1);
 }
 
 static void
@@ -553,7 +534,6 @@ merge_worker_phase2(ParShared *sh, const SiftHandoffLen *out_len, ParWorkerClean
 	SiftScopePairMap pm;
 	ParMergeReaders mr = {0};
 	SiftScopeMergeJob job;
-
 	sift_mem_init_sub(&mem, "scope_par_merge", mcx, false, sh->spec.mem_budget);
 	wspec.pool_budget = &pb;
 	wc->parent = old;
@@ -564,8 +544,9 @@ merge_worker_phase2(ParShared *sh, const SiftHandoffLen *out_len, ParWorkerClean
 	{
 		pm = sift_f2s_pair_attach(&sh->pairs, AT(sh, sh->pairs_off));
 		open_merge_readers(sh, out_len, sh->nparticipants, &mr);
+		range_done_pgstat = sh->merge_plan.report_ranges;
 		job = (SiftScopeMergeJob) {
-			.spec = &wspec,.pm = &pm,.range_done = sh->merge_plan.report_ranges ? range_done : sift_progress_build_unit,
+			.spec = &wspec,.pm = &pm,.range_done = range_done,
 			.src = mr.src,.nsrc = (uint32) sh->nparticipants
 		};
 		sift_scope_par_merge_worker(&job, &sh->merge_plan, &sh->fileset, "mshard", merge_handoff_shm(sh));
@@ -890,13 +871,13 @@ collect_objects(const BuildOut *bo, SiftParLeader *ldr, SiftParMember *phase, Pa
 			if (sh->merge_handoff_bytes > 0)
 				sift_scope_par_merge_set_handoff(&sh->merge_plan, sh->merge_handoff_bytes);
 			sift_progress_build_phase("spill_merge", sh->merge_plan.active_items);
-			job.range_done = sift_progress_build_unit;
+			range_done_pgstat = false;
+			job.range_done = range_done;
 		}
 		if (sh->report_progress && !bo->par->heap->rd_rel->relispartition)
 		{
 			sh->merge_plan.report_ranges = true;
-			if (sh->merge_active)
-				job.range_done = range_done;
+			range_done_pgstat = true;
 			pgstat_progress_update_multi_param(2, (const int[]) {
 				PROGRESS_CREATEIDX_PARTITIONS_TOTAL, PROGRESS_CREATEIDX_PARTITIONS_DONE
 			}, (const int64[]) {2 * sh->merge_plan.active_items + 1, 0});
