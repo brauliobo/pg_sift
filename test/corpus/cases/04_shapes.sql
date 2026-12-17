@@ -354,7 +354,7 @@ execute su(1 + @K@ % 50);
 select status, count(*), sum(amount) from scope_events where dim_a_id in (select o.dim_a_id from scope_events o where o.dim_a_id in (select dim_a_id from scope_pairs where tenant_id = 1 + @K@ % 50)) group by 1;
 -- @case scope_refused_not_in | join | NOT IN over the pairs is a plan of its own
 select status, count(*), sum(amount) from scope_events where dim_a_id not in (select dim_a_id from scope_pairs where tenant_id = 1 + @K@ % 50) group by 1;
--- @case scope_refused_two_in | scope | two IN over the pairs: one is read from the units, the other stays a join
+-- @case scope_refused_two_in | scope | two IN over the pairs: the narrower scope reads its summary after verifying runtime member coverage against the wider IN
 select status, count(*), sum(amount) from scope_events where dim_a_id in (select dim_a_id from scope_pairs where tenant_id = 1 + @K@ % 50) and dim_a_id in (select dim_a_id from scope_pairs where tenant_id in (1 + @K@ % 50, 1 + @K2@ % 50)) group by 1;
 -- @case scope_array_any | scope | the members as = ANY (ARRAY(SELECT ..)) are planned also as IN (SELECT ..), which the scope read takes
 select status, count(*), sum(amount) from scope_events where dim_a_id = any (array(select dim_a_id from scope_pairs where tenant_id = 1 + @K@ % 50)) group by 1;

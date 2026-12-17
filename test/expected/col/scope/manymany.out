@@ -190,7 +190,7 @@ SELECT r.same, r.route FROM scope_run(
 	'SELECT count(*), sum(v) FROM facts2 f WHERE f.dim_a_id IN (SELECT dim_a_id FROM membership WHERE group_id = 3) AND f.dim_a_id IN (SELECT dim_a_id FROM region_scope WHERE region_id = 2)') r;
  same | route 
 ------+-------
- t    | none
+ t    | Join
 (1 row)
 
 SELECT r.same, r.route FROM scope_run(

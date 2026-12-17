@@ -439,7 +439,7 @@ scope_union_missing	Sift Aggregate	scope:f:scope,single:t
 scope_union_param	-	n/a(prepared)
 scope_refused_nested_in	Sift Aggregate	scope:t,single:t
 scope_refused_not_in	Sift Aggregate	scope:f:scope,single:t
-scope_refused_two_in	Sift Aggregate	scope:t,single:t
+scope_refused_two_in	Sift Scope Summary	scope:t,single:f:cost
 scope_array_any	Sift Scope Summary	scope:t,single:f:cost
 scope_array_any_keys	Sift Scope Scan	scope:t,single:f:cost
 scope_array_any_union	Sift Scope Summary	scope:t,single:f:cost
