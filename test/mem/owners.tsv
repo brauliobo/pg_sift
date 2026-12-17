@@ -65,11 +65,12 @@ agg/dictseen.c	allocate*2	run_room
 agg/dictseen.c	allocate*2 loop	seen_add
 agg/dictseen.c	loop	seen_emit sift_dictseen_part
 agg/dictseen.c	loop*2	fold_part sift_dictseen_batch
-agg/dim_cache.c	allocate	ent_new ent_pin keyed_open sift_dimcache_find sift_dimcache_keep sift_dimcache_keyed_open sift_dimcache_try
+agg/dim_cache.c	allocate	ent_new ent_pin keyed_open keyed_probe sift_dimcache_find sift_dimcache_keep sift_dimcache_keyed_open sift_dimcache_try
 agg/dim_cache.c	allocate loop	flat_tuple
-agg/dim_cache.c	allocate*2	keep_probe
-agg/dim_cache.c	callback	probe_hash
-agg/dim_cache.c	loop	keyed_next keyed_outer keyed_shape
+agg/dim_cache.c	allocate*2	keep_probe keep_probe_local
+agg/dim_cache.c	allocate loop*3	keyed_shm_open
+agg/dim_cache.c	callback	probe_cmp probe_hash
+agg/dim_cache.c	loop	keyed_is_type_sensitive keyed_next keyed_outer keyed_scope_key keyed_shape keyed_shm_publish
 agg/dim_cache.c	loop*2	identity
 agg/dim_keys.c	loop	keys_shape keys_source sift_agg_dim_keys_join sift_agg_dim_path
 agg/dim_keys.c	loop*2	sample_entries

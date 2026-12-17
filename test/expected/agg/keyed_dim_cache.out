@@ -128,7 +128,8 @@ budget_zero
 t
 (1 row)
 RESET sift.backend_cache_kb;
-SELECT pg_temp.probes(:'q') > 0 AS budget_restored;
+-- Shared keyed entries survive a per-session backend_cache_kb = 0 toggle.
+SELECT pg_temp.probes(:'q') = 0 AS budget_restored;
 budget_restored
 t
 (1 row)

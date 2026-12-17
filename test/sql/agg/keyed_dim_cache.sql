@@ -113,7 +113,8 @@ SELECT pg_temp.probes(:'wider') = 0 AND pg_temp.parity(:'wider') AS warm_wider;
 SET sift.backend_cache_kb = 0;
 SELECT pg_temp.probes(:'q') > 0 AND pg_temp.parity(:'q') AS budget_zero;
 RESET sift.backend_cache_kb;
-SELECT pg_temp.probes(:'q') > 0 AS budget_restored;
+-- Shared keyed entries survive a per-session backend_cache_kb = 0 toggle.
+SELECT pg_temp.probes(:'q') = 0 AS budget_restored;
 SELECT pg_temp.probes(:'q') = 0 AS warm_restored;
 
 SET sift.enable_dim_cache = off;

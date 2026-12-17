@@ -34,6 +34,10 @@
 #include "core/cache_lru.h"
 #include "core/compat.h"
 #include "core/dispatch.h"
+#include "core/hash.h"
+#include "core/shm/budget.h"
+#include "core/shm/dhash.h"
+#include "core/shm/dsmreg.h"
 
 /* what a scan reads of a table: the table, the index it reads by (none: the heap), and the filters it applies to the rows it finds */
 typedef struct DimScan
@@ -88,11 +92,70 @@ typedef struct DimPin
 	DimEnt	   *ent;
 } DimPin;
 
+#define KEYED_DIM_DSM_NAME		"sift_keyed_dim_1"
+#define KEYED_DIM_TRANCHE		"SiftKeyedDim"
+#define KEYED_SCOPE_SETS		64U
+#define KEYED_SCOPE_WAYS		8U
+#define KEYED_PROBE_SHARD_CAP	512U	/* 64 shards: 32 768 cached probes (~19 MB max) */
+#define KEYED_INLINE_CAP		512U
+
+typedef struct ShmKeyedScopeKey
+{
+	uint64		sig_h1;
+	uint64		sig_h2;
+	RelFileLocator heap_loc;
+	RelFileLocator btree_loc;
+	RelFileLocator index_loc;
+} ShmKeyedScopeKey;
+
+typedef struct ShmKeyedScope
+{
+	bool		used;
+	ShmKeyedScopeKey key;
+	uint64		gen;
+	uint64		expr_epoch;
+	uint64		type_epoch;
+	SiftConnStamp stamp;
+	uint64		last_used;
+} ShmKeyedScope;
+
+typedef struct ShmKeyedProbeKey
+{
+	uint64		gen;
+	uint64		key_h1;
+	uint64		key_h2;
+	uint32		key_len;
+} ShmKeyedProbeKey;
+
+typedef struct ShmKeyedProbeVal
+{
+	uint16		key_len;
+	uint16		row_len;
+	uint8		has_row;
+	uint8		pad[3];
+	char		data[KEYED_INLINE_CAP];
+} ShmKeyedProbeVal;
+
+typedef struct KeyedDimShm
+{
+	dsa_handle	area_handle;	/* mirror of probes.dsa.handle at offset 0 for DIR_WARM_DSA reaping */
+	int			tranche;
+	pg_atomic_uint64 next_gen;
+	pg_atomic_uint64 expr_epoch;
+	pg_atomic_uint64 type_epoch;
+	pg_atomic_uint64 scope_tick;
+	LWLock		scope_lock;
+	ShmKeyedScope scopes[KEYED_SCOPE_SETS][KEYED_SCOPE_WAYS];
+	SiftShmDHashCtrl probes;
+} KeyedDimShm;
+
 static MemoryContext cache_cx;
 static SiftPinLru eviction;
 static dlist_head entries = DLIST_STATIC_INIT(entries);
 static uint64 keyed_expr_epoch;
 static uint64 dim_type_epoch;
+static KeyedDimShm *keyed_shm_ctrl;
+static SiftShmDHashLocal keyed_probes_loc;
 
 static void
 ent_drop(DimEnt *e)
@@ -146,12 +209,16 @@ static void
 keyed_expr_inval(Datum arg, int cacheid, uint32 hash)
 {
 	keyed_expr_epoch++;
+	if (keyed_shm_ctrl != NULL)
+		pg_atomic_fetch_add_u64(&keyed_shm_ctrl->expr_epoch, 1);
 }
 
 static void
 dim_type_inval(Datum arg, int cacheid, uint32 hash)
 {
 	dim_type_epoch++;
+	if (keyed_shm_ctrl != NULL)
+		pg_atomic_fetch_add_u64(&keyed_shm_ctrl->type_epoch, 1);
 }
 
 static bool
@@ -573,6 +640,7 @@ typedef struct KeyedProbe
 {
 	MinimalTuple key;
 	MinimalTuple row;
+	bool		is_new;
 } KeyedProbe;
 
 struct SiftKeyedDim
@@ -583,12 +651,359 @@ struct SiftKeyedDim
 	PlanState  *inner;
 	DimEnt	   *ent;
 	DimPin	   *pin;
+	HTAB	   *local_probes;
 	MemoryContext scratch;
 	TupleTableSlot *key_slot;
 	TupleTableSlot *hit_slot;
 	MemoryContextCallback abort;
+	uint64		shm_gen;
+	uint64		shm_expr_epoch;
+	uint64		shm_type_epoch;
+	SiftConnStamp shm_stamp;
+	uint32		new_probes;
+	bool		shm_active;
 	bool		dirty;
 };
+
+static KeyedDimShm *
+keyed_shm_base(void *raw)
+{
+	return (KeyedDimShm *) TYPEALIGN(PG_CACHE_LINE_SIZE, raw);
+}
+
+static void
+keyed_shm_init(SIFT_DSM_INIT_ARGS)
+{
+	KeyedDimShm *s = keyed_shm_base(ptr);
+
+	memset(s, 0, sizeof(*s));
+	s->area_handle = DSA_HANDLE_INVALID;
+	s->tranche = sift_tranche_new(KEYED_DIM_TRANCHE);
+	pg_atomic_init_u64(&s->next_gen, 0);
+	pg_atomic_init_u64(&s->expr_epoch, 1);
+	pg_atomic_init_u64(&s->type_epoch, 1);
+	pg_atomic_init_u64(&s->scope_tick, 0);
+	LWLockInitialize(&s->scope_lock, s->tranche);
+	sift_shm_dhash_ctrl_init(&s->probes, s->tranche, sizeof(ShmKeyedProbeKey), sizeof(ShmKeyedProbeVal));
+}
+
+static bool
+keyed_shm_attach(bool create)
+{
+	bool		was_null;
+
+	if (keyed_shm_ctrl == NULL)
+	{
+		/* MEM[MEM-SHM-29]: DSM/DSA shared keyed dimension probe cache sift_keyed_dim_1 */
+		void	   *raw = sift_dsm_try_warm(KEYED_DIM_DSM_NAME, sizeof(KeyedDimShm) + PG_CACHE_LINE_SIZE,
+											keyed_shm_init, true);
+
+		if (raw == NULL)
+			return false;
+		keyed_shm_ctrl = keyed_shm_base(raw);
+		sift_tranche_register(keyed_shm_ctrl->tranche, KEYED_DIM_TRANCHE);
+	}
+	was_null = keyed_probes_loc.area == NULL;
+	if (!sift_shm_dhash_attach(&keyed_probes_loc, &keyed_shm_ctrl->probes, create, "sift cache keyed dim probes"))
+		return false;
+	if (was_null)
+	{
+		LWLockAcquire(&keyed_shm_ctrl->probes.dsa.lock, LW_EXCLUSIVE);
+		if (keyed_shm_ctrl->area_handle == DSA_HANDLE_INVALID)
+			keyed_shm_ctrl->area_handle = keyed_shm_ctrl->probes.dsa.handle;
+		LWLockRelease(&keyed_shm_ctrl->probes.dsa.lock);
+	}
+	return true;
+}
+
+static void
+keyed_scope_key(const char *sig, Relation heap, Relation btree, RelFileLocator index_loc, ShmKeyedScopeKey *out)
+{
+	TupleDesc	desc = RelationGetDescr(heap);
+	size_t		slen = strlen(sig);
+	uint64		h1 = hash_bytes_extended((const unsigned char *) sig, slen, 0);
+	uint64		h2 = hash_bytes_extended((const unsigned char *) sig, slen, SIFT_FIB64);
+
+	h1 = sift_fold64(h1, ((uint64) desc->natts << 32) | (uint32) desc->tdtypeid);
+	h2 = sift_fold64(h2, ((uint64) (uint32) desc->tdtypmod << 32) | (uint32) (desc->constr != NULL ? desc->constr->num_defval : 0));
+	for (int i = 0; i < desc->natts; i++)
+	{
+		Form_pg_attribute a = TupleDescAttr(desc, i);
+		uint64		w1 = ((uint64) a->atttypid << 32) | (uint32) a->atttypmod;
+		uint64		w2 = ((uint64) a->attcollation << 16) |
+			((uint64) (a->attnotnull ? 1 : 0)) |
+			((uint64) (a->attisdropped ? 2 : 0)) |
+			((uint64) (a->atthasdef ? 4 : 0)) |
+			((uint64) (a->atthasmissing ? 8 : 0)) |
+			((uint64) (unsigned char) a->attgenerated << 4) |
+			((uint64) (unsigned char) a->attidentity << 12);
+
+		h1 = sift_fold64(h1, w1);
+		h2 = sift_fold64(h2, w2);
+	}
+	memset(out, 0, sizeof(*out));
+	out->sig_h1 = sift_fmix64(h1);
+	out->sig_h2 = sift_fmix64(h2);
+	out->heap_loc = heap->rd_locator;
+	out->btree_loc = btree->rd_locator;
+	out->index_loc = index_loc;
+}
+
+static inline uint32
+keyed_scope_set(const ShmKeyedScopeKey *k)
+{
+	uint64		h = sift_fold64(k->sig_h1, k->sig_h2);
+
+	h = sift_fold64(h, ((uint64) k->btree_loc.dbOid << 32) | k->btree_loc.relNumber);
+	h = sift_fold64(h, ((uint64) k->heap_loc.spcOid << 32) | k->heap_loc.relNumber);
+	return (uint32) (sift_fmix64(h) & (KEYED_SCOPE_SETS - 1));
+}
+
+static inline bool
+keyed_scope_eq(const ShmKeyedScopeKey *a, const ShmKeyedScopeKey *b)
+{
+	return a->sig_h1 == b->sig_h1 && a->sig_h2 == b->sig_h2 &&
+		RelFileLocatorEquals(a->heap_loc, b->heap_loc) &&
+		RelFileLocatorEquals(a->btree_loc, b->btree_loc) &&
+		RelFileLocatorEquals(a->index_loc, b->index_loc);
+}
+
+static inline void
+keyed_probe_key(uint64 gen, MinimalTuple key, ShmKeyedProbeKey *out, uint64 *hash_out)
+{
+	uint64		h1 = hash_bytes_extended((const unsigned char *) key, key->t_len, 0);
+	uint64		h2 = hash_bytes_extended((const unsigned char *) key, key->t_len, SIFT_FIB64);
+
+	memset(out, 0, sizeof(*out));
+	out->gen = gen;
+	out->key_h1 = h1;
+	out->key_h2 = h2;
+	out->key_len = key->t_len;
+	*hash_out = sift_fmix64(sift_fold64(sift_fold64(gen, h1), h2));
+}
+
+static void
+keyed_probe_store(void *val, bool created, void *arg)
+{
+	const ShmKeyedProbeVal *src = (const ShmKeyedProbeVal *) arg;
+
+	if (!created)
+		return;
+	memcpy(val, src, offsetof(ShmKeyedProbeVal, data) + src->key_len + src->row_len);
+}
+
+static uint32 probe_hash(const void *key, Size size);
+static int probe_cmp(const void *a, const void *b, Size size);
+
+static bool
+custom_type_oid(Oid type)
+{
+	return type >= FirstNormalObjectId || type == RECORDOID || type == RECORDARRAYOID;
+}
+
+static bool
+custom_type_walker(Node *n, void *ctx)
+{
+	if (n == NULL)
+		return false;
+	switch (nodeTag(n))
+	{
+		case T_List:
+		case T_TargetEntry:
+		case T_BoolExpr:
+		case T_NullTest:
+		case T_BooleanTest:
+		case T_CoalesceExpr:
+		case T_CaseExpr:
+		case T_CaseWhen:
+		case T_ArrayExpr:
+		case T_RelabelType:
+		case T_FuncExpr:
+		case T_OpExpr:
+		case T_ScalarArrayOpExpr:
+		case T_Var:
+		case T_Const:
+		case T_Param:
+			break;
+		default:
+			return true;
+	}
+	if (!IsA(n, List) && !IsA(n, TargetEntry) && !IsA(n, CaseWhen) && custom_type_oid(exprType(n)))
+		return true;
+	return expression_tree_walker(n, custom_type_walker, ctx);
+}
+
+static bool
+keyed_is_type_sensitive(const SiftKeyedDim *k, Relation heap, Relation btree)
+{
+	const Plan *scan = outerPlanState(k->inner)->plan;
+	TupleDesc	desc = RelationGetDescr(heap);
+
+	for (int i = 0; i < desc->natts; i++)
+		if (!TupleDescAttr(desc, i)->attisdropped && custom_type_oid(TupleDescAttr(desc, i)->atttypid))
+			return true;
+	if (custom_type_walker((Node *) scan->targetlist, NULL) ||
+		custom_type_walker((Node *) scan->qual, NULL) ||
+		custom_type_walker((Node *) RelationGetIndexPredicate(btree), NULL))
+		return true;
+	if (IsA(scan, IndexScan))
+	{
+		const IndexScan *ix = (const IndexScan *) scan;
+
+		return custom_type_walker((Node *) ix->indexqual, NULL) ||
+			custom_type_walker((Node *) ix->indexorderby, NULL);
+	}
+	if (IsA(scan, IndexOnlyScan))
+	{
+		const IndexOnlyScan *ix = (const IndexOnlyScan *) scan;
+
+		return custom_type_walker((Node *) ix->indexqual, NULL) ||
+			custom_type_walker((Node *) ix->recheckqual, NULL) ||
+			custom_type_walker((Node *) ix->indexorderby, NULL) ||
+			custom_type_walker((Node *) ix->indextlist, NULL);
+	}
+	return true;
+}
+
+static bool
+keyed_shm_open(SiftKeyedDim *k, const char *sig, Relation heap, Relation btree, bool *shm_ready)
+{
+	ShmKeyedScopeKey skey;
+	uint32		set;
+	uint64		cur_expr;
+	uint64		cur_type;
+	uint64		found_gen = 0;
+	uint64		stale_gen = 0;
+	SiftConnStamp found_stamp = {0};
+	bool		found = false;
+	HASHCTL		ctl = {.keysize = sizeof(MinimalTuple),.entrysize = sizeof(KeyedProbe),
+		.hash = probe_hash,.match = probe_cmp,.hcxt = k->t.mcx};
+
+	*shm_ready = false;
+	if (!keyed_shm_attach(true))
+		return false;
+	*shm_ready = true;
+	k->t.type_sensitive = keyed_is_type_sensitive(k, heap, btree);
+	keyed_scope_key(sig, heap, btree, k->t.index_loc, &skey);
+	set = keyed_scope_set(&skey);
+	cur_expr = pg_atomic_read_u64(&keyed_shm_ctrl->expr_epoch);
+	cur_type = pg_atomic_read_u64(&keyed_shm_ctrl->type_epoch);
+
+	LWLockAcquire(&keyed_shm_ctrl->scope_lock, LW_SHARED);
+	for (uint32 w = 0; w < KEYED_SCOPE_WAYS; w++)
+	{
+		ShmKeyedScope *sc = &keyed_shm_ctrl->scopes[set][w];
+
+		if (sc->used && keyed_scope_eq(&sc->key, &skey))
+		{
+			if (sc->expr_epoch == cur_expr && (!k->t.type_sensitive || sc->type_epoch == cur_type))
+			{
+				found = true;
+				found_gen = sc->gen;
+				found_stamp = sc->stamp;
+			}
+			break;
+		}
+	}
+	LWLockRelease(&keyed_shm_ctrl->scope_lock);
+
+	if (!(found && readable(&k->t, &found_stamp)))
+	{
+		stale_gen = found_gen;
+
+		/* Not found or stale: take a fresh stamp and ensure our snapshot is clean. */
+		if (!journal_stamp(&k->t) || !readable(&k->t, &k->t.stamp))
+			return false;
+
+		for (;;)
+		{
+			uint32		victim = 0;
+			uint64		oldest = UINT64_MAX;
+			int			match = -1;
+			uint64		raced_gen = 0;
+			SiftConnStamp raced_stamp = {0};
+			bool		check_raced = false;
+
+			LWLockAcquire(&keyed_shm_ctrl->scope_lock, LW_EXCLUSIVE);
+			for (uint32 w = 0; w < KEYED_SCOPE_WAYS; w++)
+			{
+				ShmKeyedScope *sc = &keyed_shm_ctrl->scopes[set][w];
+
+				if (sc->used && keyed_scope_eq(&sc->key, &skey))
+				{
+					match = (int) w;
+					break;
+				}
+				if (!sc->used)
+				{
+					victim = w;
+					oldest = 0;
+				}
+				else if (sc->last_used < oldest)
+				{
+					victim = w;
+					oldest = sc->last_used;
+				}
+			}
+			if (match >= 0)
+			{
+				ShmKeyedScope *sc = &keyed_shm_ctrl->scopes[set][match];
+
+				if (sc->expr_epoch == cur_expr && (!k->t.type_sensitive || sc->type_epoch == cur_type) &&
+					sc->gen != stale_gen)
+				{
+					raced_gen = sc->gen;
+					raced_stamp = sc->stamp;
+					check_raced = true;
+				}
+				else
+				{
+					sc->gen = pg_atomic_add_fetch_u64(&keyed_shm_ctrl->next_gen, 1);
+					sc->expr_epoch = cur_expr;
+					sc->type_epoch = cur_type;
+					sc->stamp = k->t.stamp;
+					sc->last_used = pg_atomic_add_fetch_u64(&keyed_shm_ctrl->scope_tick, 1);
+					found_gen = sc->gen;
+					found_stamp = sc->stamp;
+				}
+			}
+			else
+			{
+				ShmKeyedScope *sc = &keyed_shm_ctrl->scopes[set][victim];
+
+				sc->used = true;
+				sc->key = skey;
+				sc->gen = pg_atomic_add_fetch_u64(&keyed_shm_ctrl->next_gen, 1);
+				sc->expr_epoch = cur_expr;
+				sc->type_epoch = cur_type;
+				sc->stamp = k->t.stamp;
+				sc->last_used = pg_atomic_add_fetch_u64(&keyed_shm_ctrl->scope_tick, 1);
+				found_gen = sc->gen;
+				found_stamp = sc->stamp;
+			}
+			LWLockRelease(&keyed_shm_ctrl->scope_lock);
+
+			if (!check_raced)
+				break;
+			if (readable(&k->t, &raced_stamp))
+			{
+				found_gen = raced_gen;
+				found_stamp = raced_stamp;
+				break;
+			}
+			stale_gen = raced_gen;
+		}
+	}
+
+	k->shm_active = true;
+	k->shm_gen = found_gen;
+	k->shm_stamp = found_stamp;
+	k->shm_expr_epoch = cur_expr;
+	k->shm_type_epoch = cur_type;
+	k->local_probes = hash_create("sift keyed dimension local probes", 32, &ctl,
+								  HASH_ELEM | HASH_FUNCTION | HASH_COMPARE | HASH_CONTEXT);
+	return true;
+}
 
 static uint32
 probe_hash(const void *key, Size size)
@@ -711,11 +1126,20 @@ keyed_open(PlanState *ps, SiftKeyedDim *k)
 	Relation	btree;
 	DimEnt	   *e;
 	char	   *sig;
+	bool		shm_ready = false;
 
 	if (!keyed_shape(ps, k, &heap, &btree) || !journal_try(&k->t, heap, ps->state->es_snapshot))
 		return false;
 	sig = sift_dimcache_keyed_identity(outerPlanState(k->inner), ((const NestLoop *) k->loop->js.ps.plan)->nestParams);
 	if (sig == NULL)
+		return false;
+	if (keyed_shm_open(k, sig, heap, btree, &shm_ready))
+	{
+		k->scratch = AllocSetContextCreate(k->t.mcx, "sift keyed dimension tuple", ALLOCSET_SMALL_SIZES);
+		keyed_slots(k);
+		return true;
+	}
+	if (shm_ready)
 		return false;
 	k->t.key = psprintf("%s:%u:%u:%u", sig, btree->rd_locator.spcOid, btree->rd_locator.dbOid, btree->rd_locator.relNumber);
 	e = ent_find(&k->t);
@@ -791,31 +1215,58 @@ flat_tuple(TupleTableSlot *slot)
 }
 
 static void
+keep_probe_local(SiftKeyedDim *k, MinimalTuple key, MinimalTuple row, bool is_new)
+{
+	const Size	limit = sift_cache_limit_bytes();
+	const Size	used = MemoryContextMemAllocated(k->t.mcx, true);
+	KeyedProbe *probe;
+
+	if (key->t_len + (row == NULL ? 0 : row->t_len) > limit || used > limit)
+		return;
+	probe = hash_search(k->local_probes, &key, HASH_ENTER, NULL);
+	probe->key = memcpy(MemoryContextAlloc(k->t.mcx, key->t_len), key, key->t_len);
+	probe->row = row == NULL ? NULL : memcpy(MemoryContextAlloc(k->t.mcx, row->t_len), row, row->t_len);
+	probe->is_new = is_new;
+	if (is_new)
+		k->new_probes++;
+}
+
+static void
 keep_probe(SiftKeyedDim *k, MinimalTuple key, TupleTableSlot *slot)
 {
-	DimEnt	   *e = k->ent;
-	const Size	before = MemoryContextMemAllocated(e->cx, true);
-	const Size	limit = sift_cache_limit_bytes();
 	MemoryContext old = MemoryContextSwitchTo(k->scratch);
 	MinimalTuple row = NULL;
-	KeyedProbe *probe;
 
 	if (!TupIsNull(slot))
 	{
 		slot_getallattrs(slot);
 		row = flat_tuple(slot);
 	}
-	if (key->t_len + (row == NULL ? 0 : row->t_len) <= limit && before <= limit)
+	if (k->shm_active)
 	{
-		k->dirty = true;
-		probe = hash_search(e->probes, &key, HASH_ENTER, NULL);
-		probe->key = memcpy(MemoryContextAlloc(e->cx, key->t_len), key, key->t_len);
-		probe->row = row == NULL ? NULL : memcpy(MemoryContextAlloc(e->cx, row->t_len), row, row->t_len);
-		if (before != MemoryContextMemAllocated(e->cx, true))
+		keep_probe_local(k, key, row, true);
+		MemoryContextSwitchTo(old);
+		return;
+	}
+	{
+		DimEnt	   *e = k->ent;
+		const Size	before = MemoryContextMemAllocated(e->cx, true);
+		const Size	limit = sift_cache_limit_bytes();
+		KeyedProbe *probe;
+
+		if (key->t_len + (row == NULL ? 0 : row->t_len) <= limit && before <= limit)
 		{
-			if (k->pin != NULL)
-				sift_cache_resync_context(e->cx);
-			e->dead = k->pin != NULL ? !sift_cache_commit() : MemoryContextMemAllocated(e->cx, true) > limit;
+			k->dirty = true;
+			probe = hash_search(e->probes, &key, HASH_ENTER, NULL);
+			probe->key = memcpy(MemoryContextAlloc(e->cx, key->t_len), key, key->t_len);
+			probe->row = row == NULL ? NULL : memcpy(MemoryContextAlloc(e->cx, row->t_len), row, row->t_len);
+			probe->is_new = false;
+			if (before != MemoryContextMemAllocated(e->cx, true))
+			{
+				if (k->pin != NULL)
+					sift_cache_resync_context(e->cx);
+				e->dead = k->pin != NULL ? !sift_cache_commit() : MemoryContextMemAllocated(e->cx, true) > limit;
+			}
 		}
 	}
 	MemoryContextSwitchTo(old);
@@ -839,7 +1290,7 @@ keyed_probe(SiftKeyedDim *k, TupleTableSlot *outer)
 	}
 	old = MemoryContextSwitchTo(k->scratch);
 	key = flat_tuple(k->key_slot);
-	probe = hash_search(k->ent->probes, &key, HASH_FIND, NULL);
+	probe = hash_search(k->shm_active ? k->local_probes : k->ent->probes, &key, HASH_FIND, NULL);
 	MemoryContextSwitchTo(old);
 	if (probe != NULL)
 	{
@@ -847,6 +1298,30 @@ keyed_probe(SiftKeyedDim *k, TupleTableSlot *outer)
 			return NULL;
 		ExecForceStoreMinimalTuple(probe->row, k->hit_slot, false);
 		return k->hit_slot;
+	}
+	if (k->shm_active && key->t_len <= KEYED_INLINE_CAP)
+	{
+		ShmKeyedProbeKey pkey;
+		ShmKeyedProbeVal pval;
+		uint64		phash;
+
+		keyed_probe_key(k->shm_gen, key, &pkey, &phash);
+		if (sift_shm_dhash_lookup_copy(&keyed_probes_loc, &pkey, phash, &pval) &&
+			pval.key_len == key->t_len &&
+			pval.key_len + pval.row_len <= KEYED_INLINE_CAP &&
+			memcmp(pval.data, key, key->t_len) == 0)
+		{
+			MinimalTuple row = NULL;
+
+			if (pval.has_row && pval.row_len > 0)
+				row = memcpy(MemoryContextAlloc(k->scratch, pval.row_len),
+							 pval.data + pval.key_len, pval.row_len);
+			keep_probe_local(k, key, row, false);
+			if (row == NULL)
+				return NULL;
+			ExecForceStoreMinimalTuple(row, k->hit_slot, false);
+			return k->hit_slot;
+		}
 	}
 	foreach_node(NestLoopParam, p, params)
 	{
@@ -859,7 +1334,7 @@ keyed_probe(SiftKeyedDim *k, TupleTableSlot *outer)
 	}
 	ExecReScan(k->inner);
 	slot = ExecProcNode(k->inner);
-	if (!k->ent->dead)
+	if (k->shm_active || !k->ent->dead)
 		keep_probe(k, key, slot);
 	return slot;
 }
@@ -921,6 +1396,50 @@ sift_dimcache_keyed_next(SiftKeyedDim *k)
 	return slot;
 }
 
+static void
+keyed_shm_publish(SiftKeyedDim *k)
+{
+	HASH_SEQ_STATUS status;
+	KeyedProbe *probe;
+
+	if (k->new_probes == 0 || keyed_shm_ctrl == NULL || keyed_probes_loc.area == NULL)
+		return;
+	if (pg_atomic_read_u64(&keyed_shm_ctrl->expr_epoch) != k->shm_expr_epoch ||
+		(k->t.type_sensitive && pg_atomic_read_u64(&keyed_shm_ctrl->type_epoch) != k->shm_type_epoch) ||
+		k->t.expr_epoch != keyed_expr_epoch ||
+		(k->t.type_sensitive && k->t.type_epoch != dim_type_epoch) ||
+		!readable(&k->t, &k->shm_stamp) ||
+		sift_shm_mem_pressure(0) == SIFT_ADMIT_DENY)
+		return;
+	hash_seq_init(&status, k->local_probes);
+	while ((probe = (KeyedProbe *) hash_seq_search(&status)) != NULL)
+	{
+		uint32		klen;
+		uint32		rlen;
+		ShmKeyedProbeKey pkey;
+		ShmKeyedProbeVal pval;
+		uint64		phash;
+
+		if (!probe->is_new)
+			continue;
+		klen = probe->key->t_len;
+		rlen = probe->row != NULL ? probe->row->t_len : 0;
+		if (klen + rlen > KEYED_INLINE_CAP)
+			continue;
+		keyed_probe_key(k->shm_gen, probe->key, &pkey, &phash);
+		pval.key_len = (uint16) klen;
+		pval.row_len = (uint16) rlen;
+		pval.has_row = probe->row != NULL ? 1 : 0;
+		pval.pad[0] = pval.pad[1] = pval.pad[2] = 0;
+		memcpy(pval.data, probe->key, klen);
+		if (rlen > 0)
+			memcpy(pval.data + klen, probe->row, rlen);
+		(void) sift_shm_dhash_insert_capped(&keyed_probes_loc, &pkey, phash,
+											KEYED_PROBE_SHARD_CAP, keyed_probe_store, &pval);
+	}
+	sift_dsm_note_mapped_bytes(KEYED_DIM_DSM_NAME, dsa_get_total_size(keyed_probes_loc.area));
+}
+
 void
 sift_dimcache_keyed_close(SiftKeyedDim *k)
 {
@@ -928,6 +1447,12 @@ sift_dimcache_keyed_close(SiftKeyedDim *k)
 
 	ExecDropSingleTupleTableSlot(k->hit_slot);
 	ExecDropSingleTupleTableSlot(k->key_slot);
+	if (k->shm_active)
+	{
+		keyed_shm_publish(k);
+		sift_cache_delete_context(k->t.mcx);
+		return;
+	}
 	if (k->dirty && !e->dead)
 	{
 		if (expr_changed(e, &k->t) || !readable(&k->t, &e->stamp))
