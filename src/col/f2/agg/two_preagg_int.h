@@ -597,4 +597,17 @@ two_preagg_sort_stored(TwoPreaggCtx *ctx)
 							});
 }
 
+typedef struct TwoSlabArmMap
+{
+	int		   *col_idx;
+	int		   *mask_idx;
+	SiftVec	   *col;
+	SiftVexprMaskIn *masks;
+} TwoSlabArmMap;
+
+extern void two_preagg_prepare_slab_fanout(const TwoPreaggCtx *ctxs, const bool *active, int narms, int lead_idx,
+										   MemoryContext cx, SiftF2PullSpec *lead_ps, TwoSlabArmMap *smap, bool *slab_shared);
+extern void two_preagg_fanout_slab_batch(TwoPreaggCtx *ctxs, int narms, int lead_idx, SiftTwoSharedArm *arms,
+										 const TwoSlabArmMap *smap, const bool *slab_shared, const SiftF2ExtBatch *b);
+
 #endif							/* SIFT_COL_F2_AGG_TWO_PREAGG_INT_H */

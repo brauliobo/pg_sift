@@ -8,6 +8,7 @@
 #include "utils/memutils.h"
 
 #include "col/f2/col_delta/idx.h"
+#include "col/f2/l0/slab.h"
 #include "col/f2/sink/ext_int.h"
 #include "col/granule/granule.h"
 #include "table/f2/col_delta/col_delta.h"
@@ -214,4 +215,17 @@ sift_f2_pull_decode_groups(SiftF2Pull *p)
 				sift_f2_pull_decode_children(p, g);
 		}
 	}
+}
+
+void
+sift_f2_pull_read_slab(SiftF2Pull *p, const SiftF2Rel *f, BlockNumber **pages, int *npages)
+{
+	bool	   *want = palloc0(Max(f->ncols, 1) * sizeof(bool));
+
+	for (int i = 0; i < p->spec.ncols; i++)
+		want[p->spec.col[i].leaf] = true;
+	for (int m = 0; m < p->spec.nmasks; m++)
+		want[p->spec.mask[m].leaf] = true;
+	sift_l0_slab_read_cols(p->index, p->e->part_id, p->l0_head, p->rb, &f->spec, p->snap, want, pages, npages);
+	pfree(want);
 }

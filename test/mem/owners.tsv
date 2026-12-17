@@ -3458,16 +3458,17 @@ col/f2/agg/two_preagg_par.c	loop	batch_worker native_keys project_native reduce_
 col/f2/agg/two_preagg_par.c	loop*2	can_worker_reduce prep_gran release_gran
 col/f2/agg/two_preagg_par.c	loop*4	worker_reduce_gran
 col/f2/agg/two_preagg_par.c	loop*5	run_batch
+col/f2/agg/two_preagg_l0.c	allocate*6 loop*4	two_preagg_prepare_slab_fanout
+col/f2/agg/two_preagg_l0.c	loop	slab_add_col slab_add_mask
+col/f2/agg/two_preagg_l0.c	loop*3	two_preagg_fanout_slab_batch
 col/f2/agg/two_preagg_shared.c	allocate loop	two_preagg_shared_comp_get two_preagg_shared_read_gran
 col/f2/agg/two_preagg_shared.c	allocate*12 callback loop*8	sift_agg_unnest_two_level_multi
 col/f2/agg/two_preagg_shared.c	allocate*3 loop*2	two_preagg_shared_dim_get two_preagg_shared_sel_get
 col/f2/agg/two_preagg_shared.c	allocate*3 loop*3	arm_whole_add two_preagg_shared_dist_get
-col/f2/agg/two_preagg_shared.c	allocate*6 loop*4	shared_prepare_slab_fanout
 col/f2/agg/two_preagg_shared.c	callback	sift_agg_unnest_two_level
 col/f2/agg/two_preagg_shared.c	callback loop	shared_flush_all shared_try_granule
-col/f2/agg/two_preagg_shared.c	loop	arm_whole_done shared_probe_cohort shared_try_whole_part slab_add_col slab_add_mask two_preagg_shared_attach_dims
+col/f2/agg/two_preagg_shared.c	loop	arm_whole_done shared_probe_cohort shared_try_whole_part two_preagg_shared_attach_dims
 col/f2/agg/two_preagg_shared.c	loop*2	two_preagg_init_dist two_preagg_read_dist
-col/f2/agg/two_preagg_shared.c	loop*3	shared_fanout_slab_batch
 col/f2/agg/two_preagg_shared.c	loop*4	shared_probe_granule_cb
 col/f2/agg/two_preagg_shared.c	loop*5	shared_reset_cache
 col/f2/agg/two_preagg_spine.c	allocate loop*8	two_preagg_spine_init
@@ -5365,8 +5366,7 @@ col/f2/scope/twohop.c	loop	joined_journal_pairs probe_keys prober_cached prober_
 col/f2/scope/twohop.c	loop*2	sift_f2s_load_pairs
 col/f2/scope/unnamed.c	loop	unnamed_find unnamed_subxact_end unnamed_xact_end
 col/f2/sink/ext.c	allocate	begin_granule granule_tags sift_f2_pull_no_layout zero_layout
-col/f2/sink/ext.c	allocate loop	begin_layout begin_part elem_rows finish_live
-col/f2/sink/ext.c	allocate*2 loop*3	begin_slab
+col/f2/sink/ext.c	allocate loop	begin_layout begin_part begin_slab elem_rows finish_live
 col/f2/sink/ext.c	allocate loop*2	poison_key_rows
 col/f2/sink/ext.c	allocate*19	pull_new
 col/f2/sink/ext.c	allocate*4 loop	begin_group
@@ -5379,6 +5379,7 @@ col/f2/sink/ext.c	loop*3	close_cursors
 col/f2/sink/ext_ahead.c	allocate loop*5	read_ahead
 col/f2/sink/ext_ahead.c	allocate*2 loop	granule_answered
 col/f2/sink/ext_ahead.c	loop	sift_f2_pull_next_granule
+col/f2/sink/ext_child.c	allocate loop*2	sift_f2_pull_read_slab
 col/f2/sink/ext_child.c	allocate loop*3	sift_f2_pull_decode_groups
 col/f2/sink/ext_child.c	allocate*2	empty_child
 col/f2/sink/ext_child.c	allocate*3 loop*2	decode_child_kinds
