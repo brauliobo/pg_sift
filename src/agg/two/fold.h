@@ -34,6 +34,7 @@ extern bool sift_two_fold_direct_value(const TwoDirectInput *inputs, int input, 
 extern bool sift_two_fold_direct_spine(const TwoDirectInput *inputs, int input);
 extern const Const *sift_two_fold_direct_const(const TwoDirectInput *inputs, int input);
 extern bool sift_two_fold_eval_spine(TwoFold *f, const TwoDirectInput *inputs, int input, TupleTableSlot *spine, Datum *out);
+extern bool sift_two_fold_empty(const TwoFold *f);
 extern void sift_two_fold_partials(TwoFold *f, uint32 disjoint);
 extern void sift_two_fold_merge_vecs(TwoFold *f, SiftVec *const *keyvec, const AggAcc *acc, uint16 n, int distinct,
 									 SiftVec *dist_arg, uint64 cells);

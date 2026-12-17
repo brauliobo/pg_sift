@@ -73,7 +73,8 @@ sift_two_stream_outer_plan(StreamOuterPlan *out, const StreamPlan *plan, const T
 	const SiftAggSpec *base = plan->base->state->spec;
 	bool		mixed_nonfixed_const = false;
 
-	if (spec->nkeys == 0 || spec->nsets != 0 || spec->naggs > STREAM_OUTER_AGGS || spec->nfilters != 0)
+	if (spec->nkeys == 0 || spec->nsets != 0 || spec->naggs > STREAM_OUTER_AGGS || spec->nfilters != 0 ||
+		!sift_two_fold_empty(fold))
 		return false;
 	for (int k = 0; k < spec->nkeys; k++)
 	{

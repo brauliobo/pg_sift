@@ -398,10 +398,39 @@ advance(TwoFold *f, MemoryContext old)
 		flush(f);
 }
 
+bool
+sift_two_fold_empty(const TwoFold *f)
+{
+	const SiftAggGroup *g;
+
+	if (f == NULL || f->cells != 0 || f->n != 0)
+		return false;
+	g = f->group;
+	if (g->dist_count_pieces != 0 || g->merge_cells || g->spilled || g->frozen ||
+		g->dist_done || g->bulk != NULL || g->rows != NULL)
+		return false;
+	for (int s = 0; s < g->nsets; s++)
+	{
+		const AggSet *set = &g->set[s];
+
+		if (set->nk == 0)
+		{
+			if (set->plain_row && g->spec->constant_groups)
+				return false;
+		}
+		else if (set->ht.count != 0 || set->cmp != NULL || set->tlht != NULL || set->spill != NULL)
+			return false;
+		if (set->dstate.dist != NULL || set->dstate.gflat != NULL || set->dstate.tiered != NULL ||
+			set->dstate.fused != NULL || set->dstate.dpairs != NULL)
+			return false;
+	}
+	return true;
+}
+
 void
 sift_two_fold_partials(TwoFold *f, uint32 disjoint)
 {
-	Assert(f->cells == 0 && f->group->spec->nsets == 0 && f->group->spec->nkeys > 0);
+	Assert(sift_two_fold_empty(f) && f->group->spec->nsets == 0 && f->group->spec->nkeys > 0);
 	f->group->merge_cells = true;
 	f->group->dist_count_pieces = disjoint;
 }
