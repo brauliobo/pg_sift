@@ -29,6 +29,8 @@
 #include "core/catalog.h"
 #include "core/catname.h"
 #include "core/inspect.h"
+#include "core/maint/options.h"
+#include "core/maint/pace.h"
 #include "core/maint/sched.h"
 #include "core/meta_peek.h"
 #include "core/ops.h"
@@ -113,6 +115,22 @@ sift_maintain_f2(Oid relid, const char *what, bool force, int32 *promoted, int32
 	return true;
 }
 
+static bool
+maintain_fg_pace_enter(Oid relid)
+{
+	Relation	rel = try_relation_open(relid, AccessShareLock);
+	int			rel_rate = -1;
+	int			eff_rate;
+
+	if (rel != NULL)
+	{
+		rel_rate = sift_maint_options(rel)->wal_rate;
+		relation_close(rel, AccessShareLock);
+	}
+	eff_rate = rel_rate < 0 ? sift_maintenance_wal_rate : rel_rate;
+	return eff_rate > 0 && sift_f2_pace_fg_enter(eff_rate, rel_rate > 0 ? relid : InvalidOid);
+}
+
 Datum
 sift_maintain(PG_FUNCTION_ARGS)
 {
@@ -121,28 +139,41 @@ sift_maintain(PG_FUNCTION_ARGS)
 	Oid         relid = PG_GETARG_OID(0);
 	Datum		v[MT_NCOLS];
 	bool		nulls[MT_NCOLS] = {false};
+	bool		fg_paced;
 
 	PreventCommandIfReadOnly("sift.maintain()");
 	PreventCommandDuringRecovery("sift.maintain()");
 	InitMaterializedSRF(fcinfo, 0);
 	sift_api_check_desc(rsi->setDesc, maintain_types, MT_STATUS, MT_NCOLS);
-	if (sift_am_oid_is_derived(sift_relid_relam(relid)))
-		sift_derived_maintain(relid, &res);
-	else
+	fg_paced = maintain_fg_pace_enter(relid);
+	PG_TRY();
 	{
-		SiftApiRel r = sift_api_open(relid, AccessShareLock);
-		TimestampTz start = GetCurrentTimestamp();
-		uint64		wal_before = pgWalUsage.wal_bytes;
+		if (sift_am_oid_is_derived(sift_relid_relam(relid)))
+			sift_derived_maintain(relid, &res);
+		else
+		{
+			SiftApiRel r = sift_api_open(relid, AccessShareLock);
+			TimestampTz start = GetCurrentTimestamp();
+			uint64		wal_before = pgWalUsage.wal_bytes;
 
-		if (r.inspect != NULL)
-			r.inspect->maintain(&r, &res, false);
-		sift_api_close(&r, AccessShareLock);
-		if (!res.busy)
-			sift_maint_rel_obs_note_run(MyDatabaseId, relid,
-										pgWalUsage.wal_bytes >= wal_before ? pgWalUsage.wal_bytes - wal_before : 0,
-										(uint64) Max(0, (GetCurrentTimestamp() - start) / 1000),
-										0, 0, SIFT_DTRIG_NONE);
+			if (r.inspect != NULL)
+				r.inspect->maintain(&r, &res, false);
+			sift_api_close(&r, AccessShareLock);
+			if (!res.busy)
+				sift_maint_rel_obs_note_run(MyDatabaseId, relid,
+											pgWalUsage.wal_bytes >= wal_before ? pgWalUsage.wal_bytes - wal_before : 0,
+											(uint64) Max(0, (GetCurrentTimestamp() - start) / 1000),
+											0, 0, SIFT_DTRIG_NONE);
+		}
+		if (fg_paced)
+			sift_f2_pace_pay();
 	}
+	PG_FINALLY();
+	{
+		if (fg_paced)
+			sift_f2_pace_fg_leave();
+	}
+	PG_END_TRY();
 	v[MT_BUSY] = BoolGetDatum(res.busy);
 	v[MT_DEAD_ROWS] = Int64GetDatum(res.dead_rows);
 	v[MT_PROMOTED] = Int32GetDatum(res.promoted);

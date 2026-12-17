@@ -225,11 +225,123 @@ sift_f2_step_budget(void)
 
 static uint64 wal_base;
 static bool wal_started;
+static bool par_paced;
+static bool fg_wal_only;
+static bool par_wal_only;
+static int	par_tier;
+static int	explicit_wal_rate;
+static Oid	explicit_bucket_rel;
 
 static bool
 pace_active(void)
 {
-	return sift_worker_paced() || AmAutoVacuumWorkerProcess();
+	return sift_worker_paced() || AmAutoVacuumWorkerProcess() || par_paced || fg_wal_only;
+}
+
+static bool
+pace_wal_only(void)
+{
+	return fg_wal_only || par_wal_only;
+}
+
+bool
+sift_f2_pace_active(void)
+{
+	return pace_active();
+}
+
+bool
+sift_f2_pace_capture(SiftParPace *out)
+{
+	memset(out, 0, sizeof(*out));
+	if (!pace_active())
+		return false;
+	out->paced = true;
+	if (pace_wal_only())
+	{
+		out->wal_only = true;
+		out->tier = SIFT_TIER_P2;
+		out->delay = -1;
+		out->wal_rate = explicit_wal_rate;
+		out->bucket_rel = explicit_bucket_rel;
+		out->queue_rel = InvalidOid;
+	}
+	else
+	{
+		out->wal_only = false;
+		out->tier = sift_worker_paced() ? sift_worker_tier() : (par_paced ? par_tier : SIFT_TIER_P2);
+		sift_pacer_get_worker_state(&out->delay, &out->wal_rate, &out->bucket_rel, &out->queue_rel);
+	}
+	return true;
+}
+
+void
+sift_f2_pace_attach_parallel(const SiftParPace *p)
+{
+	if (p == NULL || !p->paced)
+		return;
+	par_paced = true;
+	par_wal_only = p->wal_only;
+	par_tier = p->tier;
+	if (p->wal_only)
+	{
+		explicit_wal_rate = p->wal_rate;
+		explicit_bucket_rel = p->bucket_rel;
+	}
+	else
+		sift_pacer_set_worker_state(p->delay, p->wal_rate, p->bucket_rel, p->queue_rel);
+	sift_f2_pace_reset();
+	sift_f2_pace_begin();
+}
+
+void
+sift_f2_pace_detach_parallel(void)
+{
+	if (!par_paced)
+		return;
+	sift_f2_pace_pay();
+	if (!par_wal_only)
+	{
+		sift_pacer_reset_options();
+		sift_pacer_queue_relation(InvalidOid);
+	}
+	par_paced = false;
+	par_wal_only = false;
+	par_tier = SIFT_TIER_P2;
+	explicit_wal_rate = 0;
+	explicit_bucket_rel = InvalidOid;
+	sift_f2_pace_reset();
+}
+
+void
+sift_f2_pace_advance_wal(uint64 bytes)
+{
+	if (wal_started)
+		wal_base += bytes;
+}
+
+bool
+sift_f2_pace_fg_enter(int wal_rate_kbps, Oid bucket_rel)
+{
+	if (wal_rate_kbps <= 0 || pace_active())
+		return false;
+	fg_wal_only = true;
+	explicit_wal_rate = wal_rate_kbps;
+	explicit_bucket_rel = bucket_rel;
+	sift_f2_pace_reset();
+	sift_f2_pace_begin();
+	return true;
+}
+
+void
+sift_f2_pace_fg_leave(void)
+{
+	if (!fg_wal_only)
+		return;
+	fg_wal_only = false;
+	explicit_wal_rate = 0;
+	explicit_bucket_rel = InvalidOid;
+	sift_f2_pace_reset();
 }
 
 static void
@@ -288,7 +400,7 @@ sift_f2_pace_pay(void)
 		return;
 	}
 	sift_f2_pace_begin();
-	wal_bytes = pgWalUsage.wal_bytes - wal_base;
+	wal_bytes = pgWalUsage.wal_bytes >= wal_base ? pgWalUsage.wal_bytes - wal_base : 0;
 	wal_base = pgWalUsage.wal_bytes;
 	units = owed;
 	owed = 0;
@@ -297,10 +409,17 @@ sift_f2_pace_pay(void)
 	INSTR_TIME_SET_CURRENT(now);
 	now_us = INSTR_TIME_GET_MICROSEC(now);
 	if (wal_bytes > 0 && (m = sift_maint_table()) != NULL)
-		wal_due = wal_reserve(sift_pacer_wal_bucket(m), now_us, wal_bytes, sift_pacer_wal_rate_kbps());
-	if (units > 0)
 	{
-		SiftPacerTier tier = sift_worker_paced() ? (SiftPacerTier) sift_worker_tier() : SIFT_TIER_P2;
+		pg_atomic_uint64 *bucket = pace_wal_only() ?
+			sift_pacer_rel_wal_bucket(m, explicit_bucket_rel) : sift_pacer_wal_bucket(m);
+		int			kbps = pace_wal_only() ? explicit_wal_rate : sift_pacer_wal_rate_kbps();
+
+		wal_due = wal_reserve(bucket, now_us, wal_bytes, kbps);
+	}
+	if (units > 0 && !pace_wal_only())
+	{
+		SiftPacerTier tier = sift_worker_paced() ? (SiftPacerTier) sift_worker_tier() :
+			(par_paced ? (SiftPacerTier) par_tier : SIFT_TIER_P2);
 
 		delay_ms = sift_pacer_pause_ms(tier, InvalidOid);
 #ifdef SIFT_TESTING

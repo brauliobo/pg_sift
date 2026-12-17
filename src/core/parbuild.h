@@ -16,6 +16,8 @@
 #include "storage/condition_variable.h"
 #include "utils/rel.h"
 
+#include "core/maint/pace.h"
+
 typedef struct SiftParCommon
 {
 	Oid			heaprelid;		/* InvalidOid: the merge of the segments of the index (bm25/merge/ranges.c), whose workers open no table */
@@ -23,12 +25,14 @@ typedef struct SiftParCommon
 	bool		isconcurrent;
 	LOCKMODE	heaplock;		/* NoLock: derive from isconcurrent; else maintenance-compatible lock mode */
 	LOCKMODE	indexlock;		/* NoLock: derive from isconcurrent; else maintenance-compatible lock mode */
+	SiftParPace pace;			/* populated in sift_par_launch_workers from leader's pacing context */
 } SiftParCommon;
 
 typedef struct SiftParLeader
 {
 	ParallelContext *pcxt;
 	int			aux_workers;
+	bool		paced;
 	Snapshot	snapshot;
 	void	   *shared;			/* shared_size bytes, for the build to initialize before sift_par_launch */
 	void	   *parts;			/* parts_size bytes */

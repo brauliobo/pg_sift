@@ -68,13 +68,37 @@ extern bool sift_standby_horizon_streaming(void);
 extern bool sift_standby_horizon_watchable(void);
 extern void sift_standby_horizon_heartbeat(void);
 
+typedef struct SiftParPace
+{
+	bool		paced;
+	bool		wal_only;		/* foreground sift.maintain() explicit WAL cap: bucket only, no OLTP page delay */
+	int			tier;			/* SiftPacerTier */
+	int			delay;			/* worker_delay reloption (-1 = GUC) */
+	int			wal_rate;		/* > 0 explicit rate (KiB/s), 0 default, -1 GUC */
+	Oid			bucket_rel;		/* InvalidOid: cluster-wide wal_next; valid: per-relation bucket */
+	Oid			queue_rel;		/* relation for yield / boost checks */
+} SiftParPace;
+
 /* Charge pages and cluster-wide WAL after releasing partition and buffer locks. */
+extern bool sift_f2_pace_active(void);
+extern bool sift_f2_pace_capture(SiftParPace *out);
+extern void sift_f2_pace_attach_parallel(const SiftParPace *p);
+extern void sift_f2_pace_detach_parallel(void);
+extern void sift_f2_pace_advance_wal(uint64 bytes);
+extern bool sift_f2_pace_fg_enter(int wal_rate_kbps, Oid bucket_rel);
+extern void sift_f2_pace_fg_leave(void);
 extern void sift_f2_pace_pages(uint64 npages);
 extern void sift_f2_pace_pay(void);
 extern void sift_f2_pace_begin(void);
 extern void sift_f2_pace_reset(void);
 extern uint64 sift_f2_step_budget(void);
 #else
+static inline bool
+sift_f2_pace_active(void)
+{
+	return false;
+}
+
 static inline void
 sift_f2_pace_pages(uint64 npages)
 {

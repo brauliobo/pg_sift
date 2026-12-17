@@ -28,7 +28,7 @@ void
 sift_bulk_begin(SiftPartBulkWriter *w, Relation rel)
 {
 	/* PostgreSQL retains expanded WAL record space for the lifetime of the backend. */
-	*w = (SiftPartBulkWriter) {.rel = rel,.limit = sift_maint_step_active() || sift_mem_maint_kb() <= 8192 ? XLR_NORMAL_MAX_BLOCK_ID + 1 : SIFT_BULK_PAGES};
+	*w = (SiftPartBulkWriter) {.rel = rel,.limit = sift_maint_step_active() || sift_f2_pace_active() || sift_mem_maint_kb() <= 8192 ? XLR_NORMAL_MAX_BLOCK_ID + 1 : SIFT_BULK_PAGES};
 }
 
 Page

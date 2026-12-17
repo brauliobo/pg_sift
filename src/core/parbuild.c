@@ -119,6 +119,9 @@ sift_par_divisor(int nworkers)
 int
 sift_par_launch_workers(SiftParLeader *ldr)
 {
+	SiftParCommon *common = ldr->shared;
+
+	ldr->paced = sift_f2_pace_capture(&common->pace);
 	LaunchParallelWorkers(ldr->pcxt);
 	sift_progress_launched(ldr->pcxt->nworkers_launched);
 #ifdef SIFT_TESTING
@@ -184,9 +187,16 @@ sift_par_wait(SiftParLeader *ldr)
 	sift_progress_wait(0);
 	sift_maint_aux_workers(-ldr->aux_workers);
 	ldr->aux_workers = 0;
+	uint64		worker_wal = 0;
+
 	sift_progress_pause();
 	for (int w = 0; w < ldr->pcxt->nworkers_launched; w++)
+	{
 		InstrAccumParallelQuery(&ldr->bufferusage[w], &ldr->walusage[w]);
+		worker_wal += ldr->walusage[w].wal_bytes;
+	}
+	if (ldr->paced && worker_wal > 0)
+		sift_f2_pace_advance_wal(worker_wal);
 	sift_progress_resume();
 }
 
@@ -279,6 +289,7 @@ sift_par_worker_begin(SiftParWorker *w, shm_toc *toc)
 	w->restored = snap != NULL;
 	w->snapshot = snap ? RegisterSnapshot(RestoreSnapshot(snap)) : SnapshotAny;
 	InstrStartParallelQuery();
+	sift_f2_pace_attach_parallel(&common->pace);
 	SiftProgressHandle *key = shm_toc_lookup(toc, KEY_PROGRESS, true);
 
 	if (key)
@@ -288,6 +299,7 @@ sift_par_worker_begin(SiftParWorker *w, shm_toc *toc)
 void
 sift_par_worker_end(SiftParWorker *w)
 {
+	sift_f2_pace_detach_parallel();
 	sift_progress_detach();
 	InstrEndParallelQuery(&((BufferUsage *) shm_toc_lookup(w->toc, KEY_BUFFER_USAGE, false))[ParallelWorkerNumber],
 						  &((WalUsage *) shm_toc_lookup(w->toc, KEY_WAL_USAGE, false))[ParallelWorkerNumber]);

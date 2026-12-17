@@ -642,6 +642,7 @@ sift_pacer_defer(SiftPacerTier tier, Oid rel)
 
 static int worker_delay = -1;
 static int worker_rate = -1;
+static Oid worker_bucket_rel;
 static pg_atomic_uint64 *worker_bucket;
 
 pg_atomic_uint64 *
@@ -650,6 +651,30 @@ sift_pacer_wal_bucket(SiftMaintShmem *m)
 	return worker_bucket ? worker_bucket : &m->wal_next;
 }
 
+pg_atomic_uint64 *
+sift_pacer_rel_wal_bucket(SiftMaintShmem *m, Oid rel)
+{
+	return OidIsValid(rel) ? &rel_write_slot(telemetry(), rel)->next : &m->wal_next;
+}
+
+void
+sift_pacer_get_worker_state(int *delay, int *rate, Oid *bucket_rel, Oid *qrel)
+{
+	*delay = worker_delay;
+	*rate = worker_rate;
+	*bucket_rel = worker_bucket_rel;
+	*qrel = queue_rel;
+}
+
+void
+sift_pacer_set_worker_state(int delay, int rate, Oid bucket_rel, Oid qrel)
+{
+	worker_delay = delay;
+	worker_rate = rate;
+	worker_bucket_rel = OidIsValid(bucket_rel) ? bucket_rel : InvalidOid;
+	worker_bucket = OidIsValid(worker_bucket_rel) ? &rel_write_slot(telemetry(), worker_bucket_rel)->next : NULL;
+	queue_rel = qrel;
+}
 
 bool
 sift_maint_worker_options(Relation rel)
@@ -658,7 +683,8 @@ sift_maint_worker_options(Relation rel)
 
 	worker_delay = opts->delay;
 	worker_rate = opts->wal_rate;
-	worker_bucket = worker_rate < 0 ? NULL : &rel_write_slot(telemetry(), RelationGetRelid(rel))->next;
+	worker_bucket_rel = worker_rate < 0 ? InvalidOid : RelationGetRelid(rel);
+	worker_bucket = OidIsValid(worker_bucket_rel) ? &rel_write_slot(telemetry(), worker_bucket_rel)->next : NULL;
 #ifdef SIFT_TESTING
 	if (sift_test_phase_gate && opts->enabled && sift_am_oid_is_derived(rel->rd_rel->relam))
 	{
@@ -673,6 +699,7 @@ void
 sift_pacer_reset_options(void)
 {
 	worker_delay = worker_rate = -1;
+	worker_bucket_rel = InvalidOid;
 	worker_bucket = NULL;
 }
 
