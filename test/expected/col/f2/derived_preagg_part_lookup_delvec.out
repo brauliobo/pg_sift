@@ -1,0 +1,5 @@
+\set ECHO none
+clean|t|t|t|t
+after_vacuum|t|t|t|t
+after_maintain|t|t|t|t
+after_vac_maintain|t|t|t|t

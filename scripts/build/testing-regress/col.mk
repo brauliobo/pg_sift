@@ -400,6 +400,7 @@ TESTING_REGRESS += col/f2/derived_preagg_lookup
 TESTING_REGRESS += col/f2/derived_preagg_lookup_deps
 TESTING_REGRESS += col/f2/derived_preagg_merge
 TESTING_REGRESS += col/f2/derived_preagg_part_lookup_delta
+TESTING_REGRESS += col/f2/derived_preagg_part_lookup_delvec
 TESTING_REGRESS += col/f2/derived_preagg_plan_memo
 TESTING_REGRESS += col/f2/derived_preagg_review
 TESTING_REGRESS += col/f2/derived_preagg_unnest
