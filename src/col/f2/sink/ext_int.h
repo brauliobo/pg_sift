@@ -95,6 +95,7 @@ struct SiftF2Pull
 	uint32		n;				/* the rows of the granule or slab being sliced, and the next slice's first */
 	uint32		off;
 	bool		is_slab;
+	bool		slab_visible;	/* href slab already resolved against p->snap */
 	SiftLazyGranule lg;
 	SiftGranuleView gv;
 	SiftRowBuf *rb;

@@ -17,6 +17,7 @@
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/pull_prune.h"
 #include "col/f2/sink/ext_int.h"
+#include "col/f2/l0/href_fetch.h"
 #include "col/f2/l0/slab.h"
 #include "col/f2/l0/stage.h"
 #include "col/f2/part/format.h"
@@ -169,7 +170,7 @@ begin_entry(SiftF2Pull *p)
 	p->manifest_ver = p->plan->manifest_version;
 	p->list = &p->plan->partlists[p->ent];
 	p->pi = 0;
-	p->slab_pending = (p->l0_head = p->tv->l0_head) != InvalidBlockNumber;
+	p->slab_pending = !p->spec.skip_slabs && (p->l0_head = p->tv->l0_head) != InvalidBlockNumber;
 	p->px = NULL;
 	{
 		MemoryContext old = MemoryContextSwitchTo(p->ecx);
@@ -578,6 +579,7 @@ begin_granule(SiftF2Pull *p)
 	sift_f2_pull_reset_granule(p);
 	old = MemoryContextSwitchTo(p->gcx);
 	p->is_slab = false;
+	p->slab_visible = false;
 	sift_lazy_granule_open(p->index, p->part, p->g, &p->lg);
 	sift_lazy_granule_load(p->index, &p->lg, p->chunks, head_chunks(p, p->chunks));
 	p->gv = sift_granule_open_part(p->index, p->part, p->lg.rec, p->lg.gd.data_len, &p->lg.gd);
@@ -646,6 +648,7 @@ begin_slab(SiftF2Pull *p)
 		pfree(want);
 	}
 	p->is_slab = true;
+	p->slab_visible = p->snap != NULL && sift_l0_slab_is_href(p->index, p->e->part_id, p->l0_head);
 	p->gm = NULL;
 	p->n = p->rb->n;
 	p->off = 0;
@@ -991,7 +994,7 @@ sift_f2_pull_next(SiftF2Pull *p)
 	p->off += cnt;
 	p->slice_off = off;
 	p->host->fill_slice(p, off, cnt);
-	p->out = (SiftF2ExtBatch) {.n = cnt,.col = p->vec,.masks = p->masks,.tid = p->tids + off,.live = p->live + off / 64,.visible = p->host->visible,.part = p->part != NULL ? p->pd : NULL,.granule = p->g};
+	p->out = (SiftF2ExtBatch) {.n = cnt,.col = p->vec,.masks = p->masks,.tid = p->tids + off,.live = p->live + off / 64,.visible = p->host->visible || (p->is_slab && p->slab_visible),.part = p->part != NULL ? p->pd : NULL,.granule = p->g};
 	if (p->spec.ngroups > 0)
 	{
 		for (int g = 0; g < p->spec.ngroups; g++)

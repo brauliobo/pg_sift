@@ -832,6 +832,133 @@ shared_probe_cohort(TwoSharedScan *sh, SiftTwoSharedArm *arms, Snapshot snap)
 	sift_preagg_probe_first_granule(lead->vet.heap, lead->host, snap, shared_probe_granule_cb, &pa);
 }
 
+typedef struct SlabArmMap
+{
+	int		   *col_idx;
+	int		   *mask_idx;
+	SiftVec	   *col;
+	SiftVexprMaskIn *masks;
+} SlabArmMap;
+
+static bool
+same_pull_col(const SiftF2PullCol *a, const SiftF2PullCol *b)
+{
+	return a->leaf == b->leaf && a->type == b->type && a->scale == b->scale &&
+		a->kind == b->kind && a->jtype == b->jtype && a->jbase == b->jbase &&
+		a->int_bits == b->int_bits && a->null_raises == b->null_raises && a->nan == b->nan;
+}
+
+static int
+slab_add_col(SiftF2PullSpec *ps, const SiftF2PullCol *col)
+{
+	for (int c = 0; c < ps->ncols; c++)
+		if (same_pull_col(&ps->col[c], col))
+			return c;
+	ps->col[ps->ncols] = *col;
+	return ps->ncols++;
+}
+
+static int
+slab_add_mask(SiftF2PullSpec *ps, const SiftF2PullMask *mask)
+{
+	for (int m = 0; m < ps->nmasks; m++)
+		if (ps->mask[m].leaf == mask->leaf)
+			return m;
+	ps->mask[ps->nmasks] = *mask;
+	return ps->nmasks++;
+}
+
+static void
+shared_prepare_slab_fanout(const TwoSharedScan *sh, MemoryContext cx, SiftF2PullSpec *lead_ps, SlabArmMap *smap, bool *slab_shared)
+{
+	MemoryContext old = MemoryContextSwitchTo(cx);
+	const UnRun *lead = sh->ctxs[sh->lead_idx].u;
+	int			max_cols = lead_ps->ncols;
+	int			max_masks = lead_ps->nmasks;
+
+	for (int i = 0; i < sh->narms; i++)
+		if (sh->active[i] && i != sh->lead_idx && sh->ctxs[i].u->ps.ngroups == lead->ps.ngroups)
+		{
+			max_cols += sh->ctxs[i].u->ps.ncols;
+			max_masks += sh->ctxs[i].u->ps.nmasks;
+		}
+	if (max_cols > 0)
+	{
+		SiftF2PullCol *cols = palloc_array(SiftF2PullCol, max_cols);
+
+		if (lead_ps->ncols > 0)
+			memcpy(cols, lead_ps->col, lead_ps->ncols * sizeof(SiftF2PullCol));
+		lead_ps->col = cols;
+	}
+	if (max_masks > 0)
+	{
+		SiftF2PullMask *masks = palloc_array(SiftF2PullMask, max_masks);
+
+		if (lead_ps->nmasks > 0)
+			memcpy(masks, lead_ps->mask, lead_ps->nmasks * sizeof(SiftF2PullMask));
+		lead_ps->mask = masks;
+	}
+	for (int i = 0; i < sh->narms; i++)
+	{
+		const UnRun *u;
+
+		if (!sh->active[i] || i == sh->lead_idx)
+			continue;
+		u = sh->ctxs[i].u;
+		if (u->ps.ngroups != lead->ps.ngroups)
+			continue;
+		if (u->ps.ncols > 0)
+		{
+			smap[i].col_idx = palloc_array(int, u->ps.ncols);
+			smap[i].col = palloc0_array(SiftVec, u->ps.ncols);
+			for (int j = 0; j < u->ps.ncols; j++)
+				smap[i].col_idx[j] = slab_add_col(lead_ps, &u->ps.col[j]);
+		}
+		if (u->ps.nmasks > 0)
+		{
+			smap[i].mask_idx = palloc_array(int, u->ps.nmasks);
+			smap[i].masks = palloc0_array(SiftVexprMaskIn, u->ps.nmasks);
+			for (int k = 0; k < u->ps.nmasks; k++)
+				smap[i].mask_idx[k] = slab_add_mask(lead_ps, &u->ps.mask[k]);
+		}
+		slab_shared[i] = true;
+	}
+	MemoryContextSwitchTo(old);
+}
+
+static void
+shared_fanout_slab_batch(const TwoSharedScan *sh, SiftTwoSharedArm *arms, const SlabArmMap *smap,
+						 const bool *slab_shared, const SiftF2ExtBatch *b)
+{
+	UnRun	   *lead = sh->ctxs[sh->lead_idx].u;
+
+	for (int i = 0; i < sh->narms; i++)
+	{
+		UnRun	   *u;
+		int		   *saved_pcol;
+		SiftF2ExtBatch view;
+
+		if (!slab_shared[i])
+			continue;
+		u = sh->ctxs[i].u;
+		two_preagg_batch_flush(&sh->ctxs[i]);
+		view = *b;
+		for (int j = 0; j < u->ps.ncols; j++)
+			smap[i].col[j] = b->col[smap[i].col_idx[j]];
+		for (int k = 0; k < u->ps.nmasks; k++)
+			smap[i].masks[k] = b->masks[smap[i].mask_idx[k]];
+		view.col = smap[i].col;
+		view.masks = smap[i].masks;
+		arms[i].used_fallback = true;
+		saved_pcol = u->pcol;
+		u->pull = lead->pull;
+		u->pcol = smap[i].col_idx;
+		sift_f2_unnest_batch(u, &view);
+		u->pcol = saved_pcol;
+		u->pull = NULL;
+	}
+}
+
 bool
 sift_agg_unnest_two_level_multi(SiftTwoSharedArm *arms, int narms,
 								Relation heap, Relation index, ScanKey keys, int nkeys,
@@ -892,6 +1019,9 @@ sift_agg_unnest_two_level_multi(SiftTwoSharedArm *arms, int narms,
 		{
 			UnRun	   *lead = ctxs[sh.lead_idx].u;
 			const SiftF2ExtBatch *b;
+			SiftF2PullSpec lead_ps;
+			SlabArmMap *smap = MemoryContextAllocZero(sh_cx, (Size) narms * sizeof(SlabArmMap));
+			bool	   *slab_shared = MemoryContextAllocZero(sh_cx, (Size) narms * sizeof(bool));
 
 			if (ctxs[sh.lead_idx].stored != NIL)
 				lead->ps.plan = sift_preagg_cover_parts(lead->vet.heap, lead->host, snap, lead->ps.router, ctxs[sh.lead_idx].stored,
@@ -900,8 +1030,10 @@ sift_agg_unnest_two_level_multi(SiftTwoSharedArm *arms, int narms,
 			lead->ps.gran_sink = shared_try_granule;
 			lead->ps.gran_flush = shared_flush_all;
 			lead->ps.gran_arg = &sh;
+			lead_ps = lead->ps;
+			shared_prepare_slab_fanout(&sh, sh_cx, &lead_ps, smap, slab_shared);
 			SIFT_PREAGG_RSTAT(source_traversals);
-			lead->pull = sift_f2_pull_begin(lead->host, snap, &lead->ps);
+			lead->pull = sift_f2_pull_begin(lead->host, snap, &lead_ps);
 			while ((b = sift_f2_pull_next(lead->pull)) != NULL)
 			{
 				two_preagg_batch_flush(&ctxs[sh.lead_idx]);
@@ -925,6 +1057,8 @@ sift_agg_unnest_two_level_multi(SiftTwoSharedArm *arms, int narms,
 				}
 				arms[sh.lead_idx].used_fallback = true;
 				sift_f2_unnest_batch(lead, b);
+				if (b->part == NULL)
+					shared_fanout_slab_batch(&sh, arms, smap, slab_shared, b);
 			}
 			if (ok)
 			{
@@ -947,6 +1081,7 @@ sift_agg_unnest_two_level_multi(SiftTwoSharedArm *arms, int narms,
 					u->ps.gran_sink = two_preagg_gran_set_skip;
 					u->ps.gran_flush = NULL;
 					u->ps.gran_arg = sh.served[i];
+					u->ps.skip_slabs = slab_shared[i];
 					u->pull = sift_f2_pull_begin(u->host, snap, &u->ps);
 					while ((b = sift_f2_pull_next(u->pull)) != NULL)
 					{

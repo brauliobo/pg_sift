@@ -94,6 +94,7 @@ typedef struct SiftF2PullSpec
 	const uint64 *skip_gens;
 	int			nskip_gens;
 	const struct SiftPlanSnapshot *plan;
+	bool		skip_slabs;		/* skip L0 slabs already resolved and fanned out by a lead shared scan */
 } SiftF2PullSpec;
 
 /*
