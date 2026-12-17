@@ -722,7 +722,6 @@ read_source(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 		const bool	use_ext = sift_f2_scope_dim_ext_needed(&st->css, st->spec) || st->time_grain != SCOPE_GRAIN_MONTH;
 		const int	rc = use_ext ? sift_f2_scope_dim_ext_prepare(&st->css, &dim_sp, sc, &st->dx, &st->dim_ext, false) :
 			sift_f2_scope_dim_prepare(&st->css, &dim_sp, sc, &st->dx);
-
 		if (rc == 0)
 		{
 			st->fallback = "dimension values cannot be resolved";
@@ -738,6 +737,7 @@ read_source(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 	if (overflow && st->spec->nkey_rel_groups > 0 && !st->spec->by_key)
 	{
 		st->fallback = "dimension groups exceed the scope limit";
+		sift_f2_scope_lookup_free(&st->dim_ext);
 		sift_f2_scope_close(sc);
 		return false;
 	}
@@ -764,6 +764,7 @@ read_source(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 	else
 		ok = read_summary(st, sc, w, keys, nkeys);
 	st->sc = NULL;
+	sift_f2_scope_lookup_free(&st->dim_ext);
 	if (ok && sc->summary != NULL)
 		pgstat_count_index_scan(sc->summary);
 	sift_f2_scope_close(sc);
@@ -804,6 +805,7 @@ read_sources(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 	}
 	PG_FINALLY();
 	{
+		sift_f2_scope_lookup_free(&st->dim_ext);
 		if (st->rel != first)
 			relation_close(st->rel, NoLock);
 		st->spec = spec0;

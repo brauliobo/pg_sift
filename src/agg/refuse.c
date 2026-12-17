@@ -182,9 +182,9 @@ emit_arm(const char *name, AggRefusal why, const char *detail, bool used, double
 	const char *base_text = has_why ? refusals[why].text : NULL;
 	const char *reason;
 
-	if (why == AGG_REFUSE_COST && a != NULL && OidIsValid(a->candidate_oid) && why != a->why)
+	if (why == AGG_REFUSE_COST && a != NULL && why != a->why)
 	{
-		if (winner != NULL)
+		if (winner != NULL && OidIsValid(a->candidate_oid))
 		{
 			char *wname = get_rel_name(winner->candidate_oid);
 			base_text = "another summary candidate was selected";
@@ -194,7 +194,7 @@ emit_arm(const char *name, AggRefusal why, const char *detail, bool used, double
 		else if (a->normal >= 0 && a->scan * PG_COST_FUZZ < a->normal)
 		{
 			base_text = "another plan was chosen";
-			detail = explaining ? psprintf("scan_cost=%.2f vs base_cost=%.2f", a->scan, a->normal) : NULL;
+			detail = !OidIsValid(a->candidate_oid) ? detail : explaining ? psprintf("scan_cost=%.2f vs base_cost=%.2f", a->scan, a->normal) : NULL;
 		}
 	}
 	reason = !has_why ? NULL : detail ? psprintf("%s (%s)", base_text, detail) : base_text;

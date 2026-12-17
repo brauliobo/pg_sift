@@ -3,6 +3,8 @@
 #include <math.h>
 
 #include "nodes/pathnodes.h"
+#include "optimizer/cost.h"
+#include "optimizer/optimizer.h"
 
 #include "agg/cost/card.h"
 #include "agg/star/cost.h"
@@ -59,8 +61,8 @@ sift_agg_star_dim_bytes(SiftAggJoinMode mode, Oid ktype, const Oid *ptypes, int 
 	return sift_star_dense_est(&sh, rows, span, str_bytes(&sh, width));
 }
 
-double
-sift_agg_star_reads(const SiftAggExt *x, int d, double rows, double width, double *passes)
+static double
+star_dim_bytes_and_reads(const SiftAggExt *x, int d, double rows, double width, double *passes, double *bytes_out)
 {
 	const uint64 budget = sift_agg_star_budget(x->ndims);
 	SiftStarShape sh;
@@ -72,10 +74,18 @@ sift_agg_star_reads(const SiftAggExt *x, int d, double rows, double width, doubl
 	bytes = x->dim[d].span > 0 ? sift_star_dense_est(&sh, rows, x->dim[d].span, strs) : -1;
 	if (bytes < 0)
 		bytes = sift_star_table_est(&sh, rows, strs);
+	if (bytes_out != NULL)
+		*bytes_out = bytes;
 	*passes = 1;
 	if (bytes <= budget)
 		return 1;
 	return sift_agg_star_spill_reads(&sh, rows, strs, bytes, (uint32) sift_limit(star_join_parts, STAR_MAX_PARTS), passes);
+}
+
+double
+sift_agg_star_reads(const SiftAggExt *x, int d, double rows, double width, double *passes)
+{
+	return star_dim_bytes_and_reads(x, d, rows, width, passes, NULL);
 }
 
 /* PG17 embeds disable_cost in child->total_cost; the initial read pays it once, so re-reads do not multiply it. */
@@ -95,11 +105,14 @@ sift_agg_star_pass_cost(const SiftAggExt *x, List *children, Cost scan, double *
 	{
 		const Path *child = list_nth(children, d);
 		double parts;
-		const double reads = sift_agg_star_reads(x, d, child->rows, child->pathtarget->width, &parts);
+		double bytes = 0;
+		const double reads = star_dim_bytes_and_reads(x, d, child->rows, child->pathtarget->width, &parts, &bytes);
 
 		if (*passes > 1 && parts > 1)
 			return -1;
 		cost += (reads * *passes - 1) * dim_reread_cost(child);
+		if (parts > 1 && bytes > 0)
+			cost += 2.0 * ceil(bytes / BLCKSZ) * seq_page_cost;
 		*passes *= parts;
 	}
 	return cost + (*passes - 1) * scan;

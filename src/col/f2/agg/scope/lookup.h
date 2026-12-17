@@ -30,6 +30,7 @@ typedef struct SiftScopeLookupTable
 
 typedef struct SiftScopeLookupState
 {
+	MemoryContext cx;
 	SiftScopeLookupTable *tables;
 	SiftScopeDimGroupExec *groups;
 	Datum	   *map_key_datums;
@@ -37,6 +38,7 @@ typedef struct SiftScopeLookupState
 
 extern bool sift_f2_scope_lookup_prepare(CustomScanState *css, const ScopeSpec *sp,
 										 const SiftF2Scope *sc, SiftScopeDimExt *ext);
+extern void sift_f2_scope_lookup_free(SiftScopeDimExt *ext);
 extern void sift_f2_scope_lookup_emit(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeDimExec *dx,
 									  const SiftScopeDimExt *ext, const SiftScopeCubeAcc *cube,
 									  Datum key, int32 bucket, ScopeTimeGrain grain,

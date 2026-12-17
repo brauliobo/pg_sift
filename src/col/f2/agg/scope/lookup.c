@@ -81,8 +81,15 @@ lookup_tuple_eq(const SiftScopeLookupTable *tbl, uint32 slot, const int64 *ik, c
 	return true;
 }
 
+static Size
+lookup_table_array_bytes(uint32 cap, int nk, int no)
+{
+	return (Size) cap * (sizeof(uint8) + (Size) nk * (sizeof(int64) + sizeof(Datum)) +
+						 (Size) no * (sizeof(Datum) + sizeof(bool)));
+}
+
 static bool
-lookup_table_insert(SiftScopeLookupTable *tbl, uint32 *nrows, uint32 *cap,
+lookup_table_insert(SiftScopeLookupTable *tbl, uint32 *nrows, uint32 *cap, Size *used_bytes, Size budget,
 					const int64 *ik, const Datum *tk, const Datum *vals, const bool *nulls)
 {
 	const int	nk = tbl->nkeys;
@@ -92,11 +99,21 @@ lookup_table_insert(SiftScopeLookupTable *tbl, uint32 *nrows, uint32 *cap,
 	{
 		const uint32 old_cap = *cap;
 		const uint32 new_cap = old_cap * 2;
-		uint8	   *nused = palloc0_array(uint8, new_cap);
-		int64	   *nik = palloc0_array(int64, (Size) new_cap * nk);
-		Datum	   *ntk = palloc0_array(Datum, (Size) new_cap * nk);
-		Datum	   *nv = no > 0 ? palloc0_array(Datum, (Size) new_cap * no) : NULL;
-		bool	   *nn = no > 0 ? palloc0_array(bool, (Size) new_cap * no) : NULL;
+		const Size	old_bytes = lookup_table_array_bytes(old_cap, nk, no);
+		const Size	new_bytes = lookup_table_array_bytes(new_cap, nk, no);
+		uint8	   *nused;
+		int64	   *nik;
+		Datum	   *ntk;
+		Datum	   *nv;
+		bool	   *nn;
+
+		if (*used_bytes + new_bytes > budget)
+			return false;
+		nused = palloc0_array(uint8, new_cap);
+		nik = palloc0_array(int64, (Size) new_cap * nk);
+		ntk = palloc0_array(Datum, (Size) new_cap * nk);
+		nv = no > 0 ? palloc0_array(Datum, (Size) new_cap * no) : NULL;
+		nn = no > 0 ? palloc0_array(bool, (Size) new_cap * no) : NULL;
 
 		for (uint32 i = 0; i < old_cap; i++)
 		{
@@ -128,6 +145,7 @@ lookup_table_insert(SiftScopeLookupTable *tbl, uint32 *nrows, uint32 *cap,
 		tbl->nulls = nn;
 		tbl->mask = new_cap - 1;
 		*cap = new_cap;
+		*used_bytes += new_bytes - old_bytes;
 	}
 	{
 		uint32		h = lookup_tuple_hash(tbl, ik, tk) & tbl->mask;
@@ -164,7 +182,7 @@ map_key_is_active(const SiftScopeLookupKeyExec *ke, Datum d, const Datum *active
 
 static bool
 prepare_one_lookup(PlanState *lps, const ScopeLookupJoin *lk, const ScopeSpec *sp,
-				   const Datum *map_keys, SiftScopeLookupTable *tbl)
+				   const Datum *map_keys, SiftScopeLookupTable *tbl, Size *used_bytes, Size budget)
 {
 	TupleDesc	td = ExecGetResultType(lps);
 	const int	nk = lk->nkeys;
@@ -177,9 +195,14 @@ prepare_one_lookup(PlanState *lps, const ScopeLookupJoin *lk, const ScopeSpec *s
 	Datum		tk[SCOPE_LOOKUP_MAX_KEYS];
 	Datum	   *ov = no > 0 ? palloc_array(Datum, no) : NULL;
 	bool	   *on = no > 0 ? palloc_array(bool, no) : NULL;
+	Size		init_bytes;
 
 	if (td == NULL || td->natts < nk + no)
 		return false;
+	init_bytes = lookup_table_array_bytes(cap, nk, no);
+	if (*used_bytes + init_bytes > budget)
+		return false;
+	*used_bytes += init_bytes;
 	tbl->nkeys = nk;
 	tbl->nout = no;
 	for (int j = 0; j < nk; j++)
@@ -238,12 +261,18 @@ prepare_one_lookup(PlanState *lps, const ScopeLookupJoin *lk, const ScopeSpec *s
 			}
 			else
 			{
+				Size		ksz;
+
 				if (lk->keys[j].kind == SCOPE_LKEY_MAP_KEY && sp->map_each &&
 					!map_key_is_active(&tbl->keys[j], d, map_keys, sp->nmap_active))
 				{
 					skip = true;
 					break;
 				}
+				ksz = datumGetSize(d, false, -1) + MAXIMUM_ALIGNOF;
+				if (*used_bytes + ksz > budget)
+					return false;
+				*used_bytes += ksz;
 				tk[j] = datumCopy(d, false, -1);
 			}
 		}
@@ -257,12 +286,38 @@ prepare_one_lookup(PlanState *lps, const ScopeLookupJoin *lk, const ScopeSpec *s
 			Datum		od = slot_getattr(slot, 1 + nk + c, &onull);
 
 			on[c] = onull;
-			ov[c] = onull ? (Datum) 0 : datumCopy(od, out_byval[c], out_len[c]);
+			if (onull)
+				ov[c] = (Datum) 0;
+			else
+			{
+				if (!out_byval[c])
+				{
+					const Size	osz = datumGetSize(od, false, out_len[c]) + MAXIMUM_ALIGNOF;
+
+					if (*used_bytes + osz > budget)
+						return false;
+					*used_bytes += osz;
+				}
+				ov[c] = datumCopy(od, out_byval[c], out_len[c]);
+			}
 		}
-		if (!lookup_table_insert(tbl, &nrows, &cap, ik, tk, ov, on))
+		if (!lookup_table_insert(tbl, &nrows, &cap, used_bytes, budget, ik, tk, ov, on))
 			return false;
 	}
 	return true;
+}
+
+void
+sift_f2_scope_lookup_free(SiftScopeDimExt *ext)
+{
+	if (ext != NULL && ext->lookup != NULL)
+	{
+		MemoryContext cx = ext->lookup->cx;
+
+		ext->lookup = NULL;
+		if (cx != NULL)
+			MemoryContextDelete(cx);
+	}
 }
 
 bool
@@ -271,17 +326,31 @@ sift_f2_scope_lookup_prepare(CustomScanState *css, const ScopeSpec *sp,
 {
 	const List *exprs = ((CustomScan *) css->ss.ps.plan)->custom_exprs;
 	const int	ps_base = 1 + sp->ndim_joins + (sp->key_rel ? 1 : 0) + (sp->has_member_rel ? 1 : 0);
-	SiftScopeLookupState *ls = palloc0(sizeof(*ls));
+	const Size	budget = sift_mem_budget_bytes(SIFT_BUDGET_WORK_MEM, 1, 2);
+	MemoryContext lcx;
+	MemoryContext old;
+	SiftScopeLookupState *ls;
+	Size		used_bytes;
 	int			n_nulls = 0;
 	int			expr_at;
 
 	(void) sc;
+	sift_f2_scope_lookup_free(ext);
+	lcx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg scope lookup");
+	old = MemoryContextSwitchTo(lcx);
+	ls = palloc0(sizeof(*ls));
+	ls->cx = lcx;
 	ls->tables = palloc0_array(SiftScopeLookupTable, sp->nlookups);
+	used_bytes = sizeof(*ls) + (Size) sp->nlookups * sizeof(SiftScopeLookupTable);
 	if (sp->nlookup_groups > 0)
+	{
 		ls->groups = palloc0_array(SiftScopeDimGroupExec, sp->nlookup_groups);
+		used_bytes += (Size) sp->nlookup_groups * sizeof(SiftScopeDimGroupExec);
+	}
 	if (sp->map_each && sp->nmap_active > 0)
 	{
 		ls->map_key_datums = palloc_array(Datum, sp->nmap_active);
+		used_bytes += (Size) sp->nmap_active * sizeof(Datum);
 		for (int s = 0; s < sp->nmap_active; s++)
 		{
 			const List *entry = list_nth(sp->map_meas, s);
@@ -292,11 +361,14 @@ sift_f2_scope_lookup_prepare(CustomScanState *css, const ScopeSpec *sp,
 	}
 	for (int k = 0; k < sp->nlookups; k++)
 	{
-		if (ps_base + k >= list_length(css->custom_ps))
+		if (ps_base + k >= list_length(css->custom_ps) ||
+			!prepare_one_lookup((PlanState *) list_nth(css->custom_ps, ps_base + k),
+								&sp->lookups[k], sp, ls->map_key_datums, &ls->tables[k], &used_bytes, budget))
+		{
+			MemoryContextSwitchTo(old);
+			MemoryContextDelete(lcx);
 			return false;
-		if (!prepare_one_lookup((PlanState *) list_nth(css->custom_ps, ps_base + k),
-								&sp->lookups[k], sp, ls->map_key_datums, &ls->tables[k]))
-			return false;
+		}
 	}
 	for (int s = 0; s < sp->nlookup_groups; s++)
 	{
@@ -304,7 +376,11 @@ sift_f2_scope_lookup_prepare(CustomScanState *css, const ScopeSpec *sp,
 		TypeCacheEntry *tc = lookup_type_cache(lg->type, TYPECACHE_EQ_OPR_FINFO | TYPECACHE_HASH_PROC_FINFO);
 
 		if (lg->is_key && (!OidIsValid(tc->eq_opr_finfo.fn_oid) || !OidIsValid(tc->hash_proc_finfo.fn_oid)))
+		{
+			MemoryContextSwitchTo(old);
+			MemoryContextDelete(lcx);
 			return false;
+		}
 		ls->groups[s].coll = lg->coll;
 		get_typlenbyval(lg->type, &ls->groups[s].typlen, &ls->groups[s].typbyval);
 		ls->groups[s].eq = &tc->eq_opr_finfo;
@@ -314,7 +390,11 @@ sift_f2_scope_lookup_prepare(CustomScanState *css, const ScopeSpec *sp,
 	}
 	expr_at = list_length(exprs) - (sp->has_member_cover ? 1 : 0) - n_nulls;
 	if (expr_at < 0)
+	{
+		MemoryContextSwitchTo(old);
+		MemoryContextDelete(lcx);
 		return false;
+	}
 	for (int s = 0; s < sp->nlookup_groups; s++)
 	{
 		const ScopeLookupGroup *lg = &sp->lookup_groups[s];
@@ -329,6 +409,7 @@ sift_f2_scope_lookup_prepare(CustomScanState *css, const ScopeSpec *sp,
 		ls->groups[s].null_val = ls->groups[s].null_isnull ? (Datum) 0 :
 			datumCopy(val, ls->groups[s].typbyval, ls->groups[s].typlen);
 	}
+	MemoryContextSwitchTo(old);
 	ext->lookup = ls;
 	return true;
 }

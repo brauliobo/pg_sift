@@ -21,6 +21,7 @@
 #include "utils/typcache.h"
 
 #include "agg/agg.h"
+#include "agg/cost/card.h"
 #include "agg/safety.h"
 #include "agg/scope/ext.h"
 #include "agg/scope/lookup.h"
@@ -696,7 +697,7 @@ sift_agg_scope_lookup_cost(const ScopePlan *p, double out_rows)
 	{
 		const RelOptInfo *lrel = p->lookup_rels[k].rel;
 
-		total += lrel->cheapest_total_path->total_cost;
+		total += sift_agg_dim_cost(p->root, lrel->cheapest_total_path, p->fact);
 		total += (lrel->rows + out_rows) * cpu_operator_cost * (double) Max(p->lookup_rels[k].nkeys, 1);
 	}
 	return total;
