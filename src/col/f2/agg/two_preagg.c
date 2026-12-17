@@ -922,9 +922,8 @@ two_preagg_ctx_init(TwoPreaggCtx *ctx, UnRun *u, const SiftAggSpec *outer_spec, 
 		const uint8 kind = ext != NULL ? ext->keys[i].kind : STWO_KEY_NONE;
 
 		ctx->rpay[i] = -1;
-		if (ext != NULL && kind != STWO_KEY_NONE && kind != STWO_KEY_ELEM && kind != STWO_KEY_RDIM_PAY)
-			two_preagg_alloc_key_vec(ctx, i, outer_spec->key[i].typid);
-		else if (i == plan->month_key_idx)
+		if (i == plan->month_key_idx ||
+			(ext != NULL && kind != STWO_KEY_NONE && kind != STWO_KEY_ELEM && kind != STWO_KEY_RDIM_PAY))
 			two_preagg_alloc_key_vec(ctx, i, outer_spec->key[i].typid);
 		else if (c < 0)
 		{
