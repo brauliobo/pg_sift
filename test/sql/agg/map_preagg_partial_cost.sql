@@ -15,7 +15,7 @@ CREATE SCHEMA partial_cost_reg;
 SET search_path=partial_cost_reg, public;
 
 -- Part 1: (port, stamp, bank) daily summary with partial date windows + sparse key join
--- (spread rejects pre-open including folded no-payload join; compact stays stored).
+-- (spread vetoes at plan time including folded no-payload join; compact stays stored).
 CREATE UNLOGGED TABLE waves(seq int PRIMARY KEY, port int, bank int, retired int, stamp date, signal jsonb);
 INSERT INTO waves
 SELECT i, i / 4, i % 8, NULL,
@@ -29,7 +29,7 @@ CREATE INDEX waves_col ON waves USING sift_col(seq, port, bank, retired, stamp, 
 WITH (key_order='port', paths='signal.* float8', preagg='off');
 
 CREATE TEMP TABLE partial_checks(
-  label text, variant text, touched int, raw int, stored int, reason text,
+  label text, variant text, touched int, raw int, stored int, reason text, refused bool,
   PRIMARY KEY (label, variant)
 );
 
@@ -73,7 +73,7 @@ BEGIN
       RAISE EXCEPTION 'Partial parity mismatch %/%', t.label, variant;
     END IF;
     DROP TABLE got, wanted;
-    EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) ' || q INTO j;
+    EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON, SIFT) ' || q INTO j;
     p := j#>'{0,Plan}';
     IF (p->>'Custom Plan Provider') IS DISTINCT FROM 'Sift Aggregate' OR (p->>'Actual Loops')::int <> 1 THEN
       RAISE EXCEPTION 'Expected Sift Aggregate %/%', t.label, variant;
@@ -84,7 +84,8 @@ BEGIN
       (p->>'Shared Hit Blocks')::int + (p->>'Shared Read Blocks')::int,
       coalesce((g->>'Scanned')::int, 0),
       coalesce((g->>'Answered From Stored Aggregates')::int, 0),
-      p#>>'{Sift,Derived Coverage,Fallback Reason}'
+      p#>>'{Sift,Derived Coverage,Fallback Reason}',
+      jsonb_path_exists(j, '$[0]."Sift Refusals"[*] ? (@."Slug" == "cost" && @."Candidate Index" == "daily")')
     );
   END LOOP;
 END $$;
@@ -123,7 +124,7 @@ BEGIN
     SELECT FROM partial_checks WHERE raw + stored = 0 OR
       (variant IN ('spread_raw', 'compact_raw') AND (stored <> 0 OR raw = 0)) OR
       (variant = 'compact_daily' AND (stored = 0 OR raw <> 0)) OR
-      (variant = 'spread_daily' AND (stored <> 0 OR raw = 0 OR reason IS DISTINCT FROM 'cube_cost_exceeds_raw'))
+      (variant = 'spread_daily' AND (stored <> 0 OR raw = 0 OR reason IS NOT NULL OR NOT refused))
   ) THEN
     RAISE EXCEPTION 'Unexpected routing/fallback in partial_checks';
   END IF;
@@ -138,7 +139,7 @@ BEGIN
 END $$;
 
 SELECT count(*) AS partial_matched,
-       count(*) FILTER (WHERE variant = 'spread_daily' AND stored = 0 AND raw > 0 AND reason = 'cube_cost_exceeds_raw') AS partial_rejected,
+       count(*) FILTER (WHERE variant = 'spread_daily' AND stored = 0 AND raw > 0 AND reason IS NULL AND refused) AS partial_rejected,
        count(*) FILTER (WHERE variant = 'compact_daily' AND stored > 0 AND raw = 0) AS compact_stored
 FROM partial_checks;
 

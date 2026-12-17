@@ -45,10 +45,10 @@ CREATE INDEX readings_col ON readings USING sift_col(id, station_id, day, zone, 
           paths = 'payload.direct astext, payload.items[]{tag astext, code astext, flag astext, val float8}',
           preagg = 'off');
 
-CREATE TEMP TABLE metrics(stage text PRIMARY KEY, n int, arms int, streamed int, stored_arms int,
+CREATE TEMP TABLE metrics(stage text PRIMARY KEY, provider text, n int, arms int, streamed int, stored_arms int,
     raw int, stored int, probes bigint, rule_rows bigint, touches bigint);
 
-CREATE PROCEDURE pg_temp.run_check(stage text, days int) LANGUAGE plpgsql AS $$
+CREATE PROCEDURE pg_temp.run_check(stage text, days int, expect_sift bool) LANGUAGE plpgsql AS $$
 DECLARE
     q text := format($q$
 WITH chosen AS MATERIALIZED (
@@ -125,9 +125,13 @@ BEGIN
     p := j #> '{0,Plan}';
     g := p #> '{Sift,Granules}';
 
-    IF p->>'Custom Plan Provider' IS DISTINCT FROM 'Sift Two-Level Aggregate'
-       OR (p->>'Input Aggregate Count')::int IS DISTINCT FROM 3 OR g IS NULL THEN
-        RAISE EXCEPTION 'Expected 3-arm Sift Two-Level Aggregate for %', stage;
+    IF expect_sift THEN
+        IF p->>'Custom Plan Provider' IS DISTINCT FROM 'Sift Two-Level Aggregate'
+           OR (p->>'Input Aggregate Count')::int IS DISTINCT FROM 3 OR g IS NULL THEN
+            RAISE EXCEPTION 'Expected 3-arm Sift Two-Level Aggregate for %', stage;
+        END IF;
+    ELSIF p->>'Custom Plan Provider' IS NOT NULL THEN
+        RAISE EXCEPTION 'Expected native plan for %', stage;
     END IF;
     IF EXISTS ((TABLE wanted EXCEPT ALL TABLE got) UNION ALL (TABLE got EXCEPT ALL TABLE wanted)) THEN
         RAISE EXCEPTION 'Parity mismatch for %', stage;
@@ -135,12 +139,13 @@ BEGIN
 
     INSERT INTO metrics VALUES (
         stage,
+        coalesce(p->>'Custom Plan Provider', p->>'Node Type'),
         (SELECT count(*) FROM wanted),
         (p->>'Input Aggregate Count')::int,
         coalesce((p->>'Streamed Arms')::int, 0),
         coalesce((p->>'Stored Preaggregate Arms')::int, 0),
-        (g->>'Scanned')::int,
-        (g->>'Answered From Stored Aggregates')::int,
+        coalesce((g->>'Scanned')::int, 0),
+        coalesce((g->>'Answered From Stored Aggregates')::int, 0),
         probes,
         rule_rows,
         (p->>'Shared Hit Blocks')::bigint + (p->>'Shared Read Blocks')::bigint +
@@ -149,8 +154,9 @@ BEGIN
     DROP TABLE wanted, got;
 END $$;
 
-CALL pg_temp.run_check('base', 1);
-CALL pg_temp.run_check('base_wide', 31);
+-- 1-day readings_by_day probe is cheaper on native PG; 31-day window uses 3-arm Sift Two-Level Aggregate.
+CALL pg_temp.run_check('base', 1, false);
+CALL pg_temp.run_check('base_wide', 31, true);
 
 SELECT $$station_id -> stations(id, kind) | catalog_rules(kind, tag=tag, code=code) -> (cat_a, cat_b) $$ ||
        $$where COALESCE(scope_ids, '{}'::integer[]) = '{}'::integer[] AND cat_a IS NOT NULL bypass payload.direct$$ lookup \gset
@@ -164,10 +170,17 @@ CREATE INDEX readings_daily ON readings USING sift_preagg(station_id, day)
           measures = 'avg(val), count(val), buckets(val, 6.0, 8.0), per_fact',
           element_enum = flag, list_lookup = :'lookup', granularity = granule) WHERE retired IS NULL;
 
-CALL pg_temp.run_check('indexed', 1);
-CALL pg_temp.run_check('wide', 31);
+CALL pg_temp.run_check('indexed', 1, false);
+CALL pg_temp.run_check('wide', 31, true);
 
--- Verify NULL second label falls back cleanly to 3-arm streaming with shared probes and bounded touches.
+-- Verify 1-day stays on cheaper native plan and 31-day NULL second label streams all 3 arms with shared probes and bounded touches.
+SELECT c.stage,
+       c.provider = 'Aggregate' AS native_ok,
+       c.touches <= b.touches AS touches_ok
+FROM metrics c
+JOIN metrics b ON b.stage = 'base'
+WHERE c.stage = 'indexed';
+
 SELECT c.stage,
        c.arms = 3 AS arms_ok,
        c.streamed = 3 AS streamed_ok,
@@ -177,14 +190,14 @@ SELECT c.stage,
        c.rule_rows = 0 AS rule_rows_ok,
        c.touches <= 2 * b.touches AS touches_ok
 FROM metrics c
-JOIN metrics b ON b.stage = CASE WHEN c.stage = 'wide' THEN 'base_wide' ELSE 'base' END
-WHERE c.stage IN ('indexed', 'wide')
-ORDER BY c.stage;
+JOIN metrics b ON b.stage = 'base_wide'
+WHERE c.stage = 'wide';
 
--- Verify fully-covered stored fast path when second label is never NULL.
+-- Verify fully-covered stored fast path when second label is never NULL (31-day Sift regime; 1-day stays native).
 UPDATE catalog_rules SET cat_b = 'b0' WHERE cat_b IS NULL;
 DO $$ BEGIN PERFORM sift.maintain('readings_monthly'); PERFORM sift.maintain('readings_daily'); END $$;
-CALL pg_temp.run_check('nonnull_covered', 1);
+CALL pg_temp.run_check('nonnull_covered_1d', 1, false);
+CALL pg_temp.run_check('nonnull_covered', 31, true);
 
 SELECT stage,
        arms = 3 AS arms_ok,
@@ -196,5 +209,5 @@ SELECT stage,
 FROM metrics
 WHERE stage = 'nonnull_covered';
 
-DROP PROCEDURE pg_temp.run_check(text, int);
+DROP PROCEDURE pg_temp.run_check(text, int, bool);
 DROP TABLE metrics, readings, catalog_rules, station_groups, stations;
