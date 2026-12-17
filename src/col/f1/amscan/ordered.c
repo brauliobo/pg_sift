@@ -743,8 +743,10 @@ sift_col_ordered_next(IndexScanDesc scan, ScanDirection dir)
 				o->a_st = sift_ordm_state(o->g, &o->a_tid);
 			if (!sift_ordm_repeated(o->g))
 				continue;
+			if (scan->xs_want_itup)
+				st = SIFT_GORD_UNKNOWN;
 		}
-		else if (st == SIFT_GORD_UNKNOWN)
+		if (st == SIFT_GORD_UNKNOWN || (scan->xs_want_itup && st == SIFT_GORD_CHECK))
 		{
 			int64		hkey;
 			bool		hnull;

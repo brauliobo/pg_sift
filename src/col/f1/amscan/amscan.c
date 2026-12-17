@@ -261,7 +261,7 @@ col_scan_begin(IndexScanDesc scan, bool lazy)
 
 /* The next unit with a row that passes the predicates, and those rows */
 static bool
-col_scan_unit(ColScanOpaque *so, SiftColUnit *unit, SiftColSel *sel)
+col_scan_unit(ColScanOpaque *so, SiftColUnit *unit, SiftColSel *sel, bool vet)
 {
 	bool		used;
 
@@ -273,6 +273,14 @@ col_scan_unit(ColScanOpaque *so, SiftColUnit *unit, SiftColSel *sel)
 		sift_col_sel_all(unit, sel);
 		/* the rows of a point directory are the fingerprint's: the heap checks the condition again */
 		if (!sift_col_filter_points(unit, so->preds, so->npreds, sel, &used) || sift_col_sel_count(sel) == 0)
+			continue;
+		/*
+		 * An index-only scan buffers a unit's TIDs without a pin that blocks VACUUM: a concurrent VACUUM (or a merge
+		 * followed by VACUUM) can remove a dead row and mark its heap page all-visible before IndexOnlyNext checks the
+		 * visibility map. Vet using the unit's VM-before-liveness order (and the heap for non-all-visible, uncurrent or
+		 * write-buffer pages) before buffering the TIDs.
+		 */
+		if (vet && !sift_col_vet(unit, sel))
 			continue;
 		so->recheck |= used;
 		return true;
@@ -296,7 +304,7 @@ col_getbitmap(IndexScanDesc scan, TIDBitmap *tbm)
 		tbm_add_tuples(tbm, so->dtids, so->ndtids, true);
 		ntids += so->ndtids;
 	}
-	while (col_scan_unit(so, &unit, &sel))
+	while (col_scan_unit(so, &unit, &sel, false))
 	{
 		if (sel.count > so->cap)
 		{
@@ -602,7 +610,7 @@ col_fill_batch(IndexScanDesc scan)
 	SiftColSel	sel;
 	MemoryContext old;
 
-	if (!col_scan_unit(so, &unit, &sel))
+	if (!col_scan_unit(so, &unit, &sel, scan->xs_want_itup))
 		return false;
 	MemoryContextReset(so->batch);
 	old = MemoryContextSwitchTo(so->batch);
