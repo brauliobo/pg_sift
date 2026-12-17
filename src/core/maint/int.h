@@ -52,6 +52,8 @@ typedef struct SpaceMove
 extern void sift_space_move(Relation rel, SiftWriteTarget *wt, const void *arg);
 extern int64 backoff_ms(const SiftMetaPageData *meta);
 extern int64 sift_maint_kind_backoff_ms(const SiftMetaPageData *meta, bool p0_drain);
+extern TimestampTz sift_maint_f1_retry_at(const SiftMetaPageData *meta, bool p0_drain);
+extern bool sift_maint_f1_has_sealed(Relation index);
 extern bool in_backoff(const SiftMetaPageData *meta);
 extern bool sift_maint_in_kind_backoff(const SiftMetaPageData *meta, bool p0_drain);
 extern void sift_maint_schedule_f1_retry(Relation index, TimestampTz not_before);

@@ -163,7 +163,7 @@ src/col/f1/test/cube_damage.c	16
 src/col/f1/test/scope.c	37
 src/col/f1/test/set_damage.c	86
 src/col/f1/test/tomblog.c	22
-src/col/f1/track/track.c	17
+src/col/f1/track/track.c	8
 src/col/f1/wbuf/read.c	18
 src/col/f1/wbuf_test.c	9
 src/col/f1_engine/store_ops_heap.c	8
@@ -288,7 +288,6 @@ src/col/f2/store/store.c	8
 src/col/f2/tid/offsets_test.c	9
 src/col/f2/tier/obj.c	8
 src/col/f2/tier/tier.c	8
-src/col/f2/track.c	9
 src/col/f2/zone_test.c	8
 src/col/granule/cfilt/simd_neon.c	18
 src/col/granule/cfilt/simd_x86.c	8

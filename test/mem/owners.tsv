@@ -1862,7 +1862,7 @@ bm25/segment/segment.c	loop*3	sift_seg_attr_page_mask
 bm25/segment/segment.h	allocate	sift_seg_cache_get
 bm25/segment/sql.c	allocate loop	bm25_verify seen_entry
 bm25/segment/sql.c	allocate*2 loop*3	shared_ranges
-bm25/segment/sql.c	loop	disjoint_from_earlier dump_docs dump_postings heap_check_cb seen_find sift_bm25_stats sift_worker_state_dir verify_heap
+bm25/segment/sql.c	loop	disjoint_from_earlier dump_docs dump_postings heap_check_cb seen_find sift_bm25_stats_snap sift_worker_state_dir verify_heap
 bm25/segment/sql.c	loop*2	add_wbuf
 bm25/segment/sql.c	loop*2 sql	sift_segment_postings sift_segments
 bm25/segment/sql.c	loop*3	verify_disjoint
@@ -1926,6 +1926,7 @@ bm25/wbuf.c	loop	add_fields fit flush_all lock_open_tail stage_append stage_for 
 bm25/wbuf.c	loop*2	append_recs put_piece write_doc
 bm25/wbuf.c	loop*3	wide_bloom
 bm25/wbuf.c	read	stageable
+bm25/wbuf.c	write	wbuf_add_summary
 bm25/wbuf.h	loop*2	sift_sum_u8
 bm25/wmemo.c	allocate loop	memo_name
 bm25/wmemo.c	allocate*2	sift_wide_memo_store
@@ -5961,11 +5962,11 @@ core/f1/lane.c	allocate*2 loop*2	sift_lane_blocks
 core/f1/lane.c	allocate*2 loop*3 write	sift_lane_bulkdelete
 core/f1/lane.c	callback	open_first swap_active
 core/f1/lane.c	loop	chain_end find_kind links_to sift_lane_init_header sift_lane_iter_init sift_lane_iter_next sift_lane_npages sift_lane_swap_active
-core/f1/lane.c	loop*2	sift_lane_refresh
+core/f1/lane.c	loop write	lane_init_batch
+core/f1/lane.c	loop*2	new_segment sift_lane_refresh
 core/f1/lane.c	loop*2 read	sift_lane_lock_tail
 core/f1/lane.c	loop*2 write	count_tails flag_chains
 core/f1/lane.c	loop*3	edit_delta
-core/f1/lane.c	loop*3 write	new_segment
 core/f1/lane.c	loop*6 write*2	sift_page_edit_end
 core/f1/lane.c	read	sift_lane_read_locked
 core/f1/lane.c	read write*3	sift_lane_link
@@ -6291,7 +6292,7 @@ core/maint/inspect.c	sql	sift_maint_blocker sift_maint_pacer sift_maint_rss sift
 core/maint/jobs.c	loop	sift_maint_kind_of_name
 core/maint/maint.c	allocate*3 loop	sift_maint_inputs
 core/maint/maint.c	callback loop*3	sift_maint_switch_segments
-core/maint/maint.c	loop	make_room_locked open_index_table_first promote_sealed replace_n sift_mops_after_seal sift_mops_f1_step sift_mops_of sift_mops_rewrite_ex
+core/maint/maint.c	loop	make_room_locked open_index_table_first promote_sealed replace_n sift_maint_f1_has_sealed sift_mops_after_seal sift_mops_f1_step sift_mops_of sift_mops_rewrite_ex
 core/maint/maint.c	loop*3	sift_maint_worker_stay
 core/maint/pace.c	loop	sift_horizon_ring_lagged wal_reserve
 core/maint/pace.c	loop*2	ring_copy sift_f2_pace_pay

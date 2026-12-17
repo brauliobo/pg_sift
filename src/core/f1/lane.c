@@ -78,6 +78,36 @@ find_kind(const SiftDirSnapshot *snap, SiftSegKind kind)
 	return NULL;
 }
 
+static void
+lane_init_new_header(Page page, uint64 gen, BlockNumber first, uint16 flags)
+{
+	sift_lane_init_header(page, gen, first, SIFT_LANES);
+	if (flags == 0)
+	{
+		SiftWbufSummaryData sum = {.magic = SIFT_WBUF_SUMMARY_MAGIC};
+
+		memcpy(SiftPageGetData(page) + SIFT_WBUF_SUMMARY_OFF, &sum, sizeof(sum));
+		SiftPageSetUsed(page, SIFT_WBUF_SUMMARY_OFF + sizeof(sum));
+	}
+}
+
+static void
+lane_init_batch(Relation index, Buffer *bufs, int start, int n, uint64 gen, BlockNumber first, Size hdrsize, uint16 flags)
+{
+	SiftXlog	state = sift_xlog_start(index);
+
+	for (int j = 0; j < n; j++)
+	{
+		Page		page = sift_xlog_register(&state, bufs[start + j], 0);
+
+		if (start + j == 0)
+			lane_init_new_header(page, gen, first, flags);
+		else
+			sift_lane_init_page(page, hdrsize);
+	}
+	sift_xlog_finish(&state);
+}
+
 /* Allocates and initializes (logged) the pages of an empty active segment; not yet reachable */
 static SiftSegEntry
 new_segment(Relation index, Size hdrsize, uint16 format, uint16 flags)
@@ -91,21 +121,7 @@ new_segment(Relation index, Size hdrsize, uint16 format, uint16 flags)
 	first = sift_alloc_extent(index, SIFT_LANES, SIFT_PT_WBUFDATA, gen, bufs + 1);
 	e.header_blk = BufferGetBlockNumber(bufs[0]);
 	for (int i = 0; i <= SIFT_LANES; i += MAX_GENERIC_XLOG_PAGES)
-	{
-		int			n = Min(MAX_GENERIC_XLOG_PAGES, SIFT_LANES + 1 - i);
-		SiftXlog state = sift_xlog_start(index);
-
-		for (int j = 0; j < n; j++)
-		{
-			Page		page = sift_xlog_register(&state, bufs[i + j], 0);
-
-			if (i + j == 0)
-				sift_lane_init_header(page, gen, first, SIFT_LANES);
-			else
-				sift_lane_init_page(page, hdrsize);
-		}
-		sift_xlog_finish(&state);
-	}
+		lane_init_batch(index, bufs, i, Min(MAX_GENERIC_XLOG_PAGES, SIFT_LANES + 1 - i), gen, first, hdrsize, flags);
 	for (int i = 0; i <= SIFT_LANES; i++)
 		UnlockReleaseBuffer(bufs[i]);
 	return e;
@@ -221,23 +237,43 @@ count_tails(Relation index, const SiftSegEntry *entry)
 	uint32		more[SIFT_LANES],
 				lag = 0;
 	Buffer		hb;
+	Page		hp;
 	SiftXlog	state;
 	SiftWbufHeaderData *hd;
+	bool		seal_sum = false;
+	SiftWbufSummaryData sum = {0};
 
 	sift_lane_read_header(index, entry, &hdr);
 	for (int l = 0; l < SIFT_LANES; l++)
 		lag += more[l] = BlockNumberIsValid(hdr.lanes[l].tail) ? links_to(index, entry->gen, hdr.lanes[l].tail, InvalidBlockNumber, &last[l]) : 0;
-	if (lag == 0)
-		return;
 	hb = sift_lane_read_locked(index, entry->header_blk, BUFFER_LOCK_EXCLUSIVE);
+	hp = BufferGetPage(hb);
+	if (sift_page_layout_ok(hp) && SiftPageGetOpaque(hp)->type == SIFT_PT_WBUFHEADER &&
+		SiftPageGetOpaque(hp)->gen == entry->gen &&
+		SiftPageGetUsed(hp) >= SIFT_WBUF_SUMMARY_OFF + sizeof(SiftWbufSummaryData))
+	{
+		memcpy(&sum, SiftPageGetData(hp) + SIFT_WBUF_SUMMARY_OFF, sizeof(sum));
+		seal_sum = sum.magic == SIFT_WBUF_SUMMARY_MAGIC && !(sum.flags & SIFT_WBUF_SUMMARY_SEALED);
+	}
+	if (lag == 0 && !seal_sum)
+	{
+		UnlockReleaseBuffer(hb);
+		return;
+	}
 	state = sift_xlog_start(index);
-	hd = SiftLaneHdr(sift_xlog_register(&state, hb, 0));
+	hp = sift_xlog_register(&state, hb, 0);
+	hd = SiftLaneHdr(hp);
 	for (int l = 0; l < SIFT_LANES; l++)
 		if (more[l] > 0 && hd->lanes[l].tail == hdr.lanes[l].tail)
 		{
 			hd->lanes[l].tail = last[l];
 			hd->lanes[l].npages += more[l];
 		}
+	if (seal_sum)
+	{
+		sum.flags |= SIFT_WBUF_SUMMARY_SEALED;
+		memcpy(SiftPageGetData(hp) + SIFT_WBUF_SUMMARY_OFF, &sum, sizeof(sum));
+	}
 	sift_xlog_finish(&state);
 	UnlockReleaseBuffer(hb);
 }

@@ -102,9 +102,8 @@ sift_segments(PG_FUNCTION_ARGS)
 
 /* The directory of the index as EXPLAIN (SIFT) reports it: no privilege is asked, a plan that reads the index has the right to the table */
 void
-sift_bm25_stats(Relation index, SiftIndexStats *st)
+sift_bm25_stats_snap(Relation index, const SiftDirSnapshot *snap, SiftIndexStats *st)
 {
-	SiftDirSnapshot *snap = sift_dir_read(index);
 	for (int i = 0; i < snap->nsegs; i++)
 	{
 		const SiftSegEntry *e = &snap->segs[i];
@@ -133,6 +132,14 @@ sift_bm25_stats(Relation index, SiftIndexStats *st)
 			st->buffered_rows += ndocs;
 		}
 	}
+}
+
+void
+sift_bm25_stats(Relation index, SiftIndexStats *st)
+{
+	SiftDirSnapshot *snap = sift_dir_read(index);
+
+	sift_bm25_stats_snap(index, snap, st);
 	sift_dir_free(snap);
 }
 
@@ -854,3 +861,52 @@ sift_verify(PG_FUNCTION_ARGS)
 		return sift_col_verify(fcinfo);
 	return bm25_verify_sql(fcinfo);
 }
+
+#ifdef SIFT_TESTING
+/* Clear SIFT_WBUF_SUMMARY_SEALED on one sealed wbuf header to simulate a legacy RC12 summary (flags == 0). */
+PG_FUNCTION_INFO_V1(sift_test_wbuf_legacy_summary);
+Datum
+sift_test_wbuf_legacy_summary(PG_FUNCTION_ARGS)
+{
+	Relation	index = open_sift(PG_GETARG_OID(0), "test_wbuf_legacy_summary");
+	SiftDirSnapshot *snap = sift_dir_read(index);
+	int32		rewritten = 0;
+
+	for (int i = 0; i < snap->nsegs; i++)
+	{
+		const SiftSegEntry *e = &snap->segs[i];
+
+		if (e->kind != SIFT_SEG_WBUF_SEALED)
+			continue;
+		{
+			Buffer		hb = ReadBuffer(index, e->header_blk);
+			Page		hp;
+			SiftWbufSummaryData sum;
+
+			LockBuffer(hb, BUFFER_LOCK_EXCLUSIVE);
+			hp = BufferGetPage(hb);
+			if (sift_page_layout_ok(hp) && SiftPageGetOpaque(hp)->type == SIFT_PT_WBUFHEADER &&
+				SiftPageGetOpaque(hp)->gen == e->gen &&
+				SiftPageGetUsed(hp) >= SIFT_WBUF_SUMMARY_OFF + sizeof(SiftWbufSummaryData))
+			{
+				memcpy(&sum, SiftPageGetData(hp) + SIFT_WBUF_SUMMARY_OFF, sizeof(sum));
+				if (sum.magic == SIFT_WBUF_SUMMARY_MAGIC)
+				{
+					SiftXlog	state = sift_xlog_start(index);
+
+					sum.flags = 0;
+					hp = sift_xlog_register(&state, hb, 0);
+					memcpy(SiftPageGetData(hp) + SIFT_WBUF_SUMMARY_OFF, &sum, sizeof(sum));
+					sift_xlog_finish(&state);
+					rewritten++;
+				}
+			}
+			UnlockReleaseBuffer(hb);
+		}
+		break;
+	}
+	sift_dir_free(snap);
+	index_close(index, AccessShareLock);
+	PG_RETURN_INT32(rewritten);
+}
+#endif

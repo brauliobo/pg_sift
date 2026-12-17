@@ -21,6 +21,7 @@
 typedef struct FailureNote
 {
 	const ErrorData *err;
+	bool		p0_drain;
 	TimestampTz next_retry;
 } FailureNote;
 
@@ -39,7 +40,7 @@ stamp_failure(SiftMetaPageData *meta, void *arg)
 	meta->maint_errcode = err->sqlerrcode;
 	memset(meta->maint_errmsg, 0, sizeof(meta->maint_errmsg));
 	memcpy(meta->maint_errmsg, err->message, pg_mbcliplen(err->message, strlen(err->message), sizeof(meta->maint_errmsg) - 1));
-	fn->next_retry = now + sift_maint_kind_backoff_ms(meta, true) * INT64CONST(1000);
+	fn->next_retry = sift_maint_f1_retry_at(meta, fn->p0_drain);
 	return true;
 }
 
@@ -89,7 +90,7 @@ sift_maint_record_failure(Oid indexoid, ErrorData *err)
 	{
 		if (sift_meta_peek_format(index).major == SIFT_FORMAT_MAJOR)
 		{
-			FailureNote fn = {.err = err};
+			FailureNote fn = {.err = err, .p0_drain = sift_maint_f1_has_sealed(index)};
 
 			sift_meta_update(index, stamp_failure, &fn);
 			if (err->sqlerrcode != ERRCODE_CONFIGURATION_LIMIT_EXCEEDED)
@@ -171,7 +172,7 @@ run_step(Relation index, bool propagate, StepFn fn, const void *arg)
 	}
 	sift_maint_warn_failure("sift", RelationGetRelationName(index), index, err);
 	{
-		FailureNote fn = {.err = err};
+		FailureNote fn = {.err = err, .p0_drain = sift_maint_f1_has_sealed(index)};
 
 		sift_meta_update(index, stamp_failure, &fn);
 		if (err->sqlerrcode != ERRCODE_CONFIGURATION_LIMIT_EXCEEDED)

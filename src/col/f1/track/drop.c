@@ -398,7 +398,7 @@ still_orphan(Oid trigger, Oid funcoid)
 }
 
 /* Drop any orphaned track_changes triggers on heapoid whose index no longer exists, without waiting on busy locks. */
-void
+bool
 sift_col_track_clean_orphans(Oid heapoid)
 {
 	Oid			funcoid;
@@ -410,7 +410,7 @@ sift_col_track_clean_orphans(Oid heapoid)
 	bool		pushed = false;
 
 	if (RecoveryInProgress() || !OidIsValid(funcoid = sift_col_track_function(true)))
-		return;
+		return true;
 	trel = table_open(TriggerRelationId, AccessShareLock);
 	ScanKeyInit(&key, Anum_pg_trigger_tgrelid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(heapoid));
 	scan = systable_beginscan(trel, TriggerRelidNameIndexId, true, NULL, 1, &key);
@@ -424,12 +424,12 @@ sift_col_track_clean_orphans(Oid heapoid)
 	systable_endscan(scan);
 	table_close(trel, AccessShareLock);
 	if (orphans == NIL)
-		return;
+		return true;
 	if (!sift_catalog_write_ok() || !ConditionalLockRelationOid(heapoid, AccessExclusiveLock))
 	{
 		list_free(orphans);
 		sift_col_track_orphan_fired();
-		return;
+		return false;
 	}
 	if (!ActiveSnapshotSet())
 	{
@@ -443,6 +443,7 @@ sift_col_track_clean_orphans(Oid heapoid)
 	if (pushed)
 		PopActiveSnapshot();
 	list_free(orphans);
+	return true;
 }
 
 static void

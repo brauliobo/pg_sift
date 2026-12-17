@@ -97,24 +97,6 @@ bloom_add(uint64 *bloom, int nwords, uint32 h)
 	bloom[b >> 6] |= UINT64CONST(1) << (b & 63);
 }
 
-/*
- * Optional summary trailer appended after SiftWbufHeaderData on a sealed BM25
- * write-buffer header page so sift_wbuf_summary() reads O(1) header metadata.
- */
-#define SIFT_WBUF_SUMMARY_MAGIC	0x53574253U
-#define SIFT_WBUF_SUMMARY_OFF	MAXALIGN(sizeof(SiftWbufHeaderData))
-
-typedef struct SiftWbufSummaryData
-{
-	uint32		magic;
-	uint32		reserved;
-	uint64		ndocs;
-	uint64		sum_dl;
-} SiftWbufSummaryData;
-
-StaticAssertDecl(SIFT_WBUF_SUMMARY_OFF + sizeof(SiftWbufSummaryData) <= SIFT_PAGE_PAYLOAD,
-				 "SiftWbufSummaryData must fit on WBUFHEADER page");
-
 extern bool sift_wbuf_has_docs(Relation index, const SiftSegEntry *entry);
 extern void sift_wbuf_stamp_summary(Relation index, const SiftSegEntry *entry);
 

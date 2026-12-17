@@ -93,6 +93,13 @@ typedef struct SiftApiSpace
 	const char *shrink_blocked_by;
 	bool		has_vblocks;
 	int64		vblocks_left;
+	bool		has_dir_summary;
+	int32		l0_open;
+	int32		l0_sealed;
+	int32		l1_parts;
+	int64		granules;
+	uint32		maint_failures;
+	TimestampTz last_maint_at;
 } SiftApiSpace;
 
 extern SiftApiSpace sift_api_space(const SiftApiRel *r);

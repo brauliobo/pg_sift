@@ -4,6 +4,9 @@
 #include "postgres.h"
 
 #include "miscadmin.h"
+#ifdef SIFT_TESTING
+#include "fmgr.h"
+#endif
 #include "storage/bufmgr.h"
 #include "utils/rel.h"
 
@@ -564,16 +567,37 @@ no_page(void *arg, const uint64 *bloom, int nwords)
 	return false;
 }
 
+#ifdef SIFT_TESTING
+static uint64 sift_test_wbuf_walks = 0;
+#endif
+
 static void
 wbuf_walk_totals(Relation index, const SiftSegEntry *entry, uint64 *ndocs, uint64 *sum_dl)
 {
 	SiftWbufReader *r = sift_wbuf_open(index, entry, CurrentMemoryContext, no_page, NULL);
 	SiftWbufDoc	d;
 
+#ifdef SIFT_TESTING
+	sift_test_wbuf_walks++;
+#endif
 	while (sift_wbuf_next(r, &d))
 		;
 	sift_wbuf_totals(r, ndocs, sum_dl);
 	sift_wbuf_close(r);
+}
+
+static bool
+wbuf_read_summary_page(Page page, SiftWbufSummaryData *out)
+{
+	SiftWbufSummaryData sum;
+
+	if (SiftPageGetUsed(page) < SIFT_WBUF_SUMMARY_OFF + sizeof(SiftWbufSummaryData))
+		return false;
+	memcpy(&sum, SiftPageGetData(page) + SIFT_WBUF_SUMMARY_OFF, sizeof(sum));
+	if (sum.magic != SIFT_WBUF_SUMMARY_MAGIC)
+		return false;
+	*out = sum;
+	return true;
 }
 
 void
@@ -583,26 +607,42 @@ sift_wbuf_stamp_summary(Relation index, const SiftSegEntry *entry)
 				sum_dl = 0;
 	Buffer		hb;
 	Page		hp;
+	SiftWbufSummaryData existing;
+	bool		already = false;
 
-	wbuf_walk_totals(index, entry, &ndocs, &sum_dl);
+	hb = sift_lane_read_locked(index, entry->header_blk, BUFFER_LOCK_SHARE);
+	hp = BufferGetPage(hb);
+	if (sift_page_layout_ok(hp) && SiftPageGetOpaque(hp)->type == SIFT_PT_WBUFHEADER &&
+		SiftPageGetOpaque(hp)->gen == entry->gen)
+		already = wbuf_read_summary_page(hp, &existing);
+	UnlockReleaseBuffer(hb);
+	if (already && (existing.flags & SIFT_WBUF_SUMMARY_SEALED))
+		return;
+	if (!already)
+		wbuf_walk_totals(index, entry, &ndocs, &sum_dl);
 	hb = sift_lane_read_locked(index, entry->header_blk, BUFFER_LOCK_EXCLUSIVE);
 	hp = BufferGetPage(hb);
 	if (sift_page_layout_ok(hp) && SiftPageGetOpaque(hp)->type == SIFT_PT_WBUFHEADER &&
-		SiftPageGetOpaque(hp)->gen == entry->gen &&
-		SiftPageGetUsed(hp) == sizeof(SiftWbufHeaderData))
+		SiftPageGetOpaque(hp)->gen == entry->gen)
 	{
-		SiftWbufSummaryData sum = {
-			.magic = SIFT_WBUF_SUMMARY_MAGIC,
-			.reserved = 0,
-			.ndocs = ndocs,
-			.sum_dl = sum_dl,
-		};
-		SiftXlog	state = sift_xlog_start(index);
+		SiftWbufSummaryData sum;
+		bool		have = wbuf_read_summary_page(hp, &sum);
+		bool		update = have && !(sum.flags & SIFT_WBUF_SUMMARY_SEALED);
+		bool		append = !have && SiftPageGetUsed(hp) == sizeof(SiftWbufHeaderData);
 
-		hp = sift_xlog_register(&state, hb, 0);
-		memcpy(SiftPageGetData(hp) + SIFT_WBUF_SUMMARY_OFF, &sum, sizeof(sum));
-		SiftPageSetUsed(hp, SIFT_WBUF_SUMMARY_OFF + sizeof(sum));
-		sift_xlog_finish(&state);
+		if (update || append)
+		{
+			SiftXlog	state = sift_xlog_start(index);
+
+			if (append)
+				sum = (SiftWbufSummaryData) {.magic = SIFT_WBUF_SUMMARY_MAGIC, .ndocs = ndocs, .sum_dl = sum_dl};
+			sum.flags |= SIFT_WBUF_SUMMARY_SEALED;
+			hp = sift_xlog_register(&state, hb, 0);
+			memcpy(SiftPageGetData(hp) + SIFT_WBUF_SUMMARY_OFF, &sum, sizeof(sum));
+			if (append)
+				SiftPageSetUsed(hp, SIFT_WBUF_SUMMARY_OFF + sizeof(sum));
+			sift_xlog_finish(&state);
+		}
 	}
 	UnlockReleaseBuffer(hb);
 }
@@ -613,25 +653,32 @@ sift_wbuf_summary(Relation index, const SiftSegEntry *entry, uint64 *ndocs, uint
 	Buffer		buf = sift_lane_read_locked(index, entry->header_blk, BUFFER_LOCK_SHARE);
 	Page		page = BufferGetPage(buf);
 	SiftWbufHeaderData hdr;
-	bool		have_summary = false;
+	SiftWbufSummaryData sum;
+	bool		have_summary;
 
 	sift_store_check_page(index, buf, SIFT_PT_WBUFHEADER, entry->gen);
 	hdr = *SiftLaneHdr(page);
-	if (entry->kind == SIFT_SEG_WBUF_SEALED &&
-		SiftPageGetUsed(page) >= SIFT_WBUF_SUMMARY_OFF + sizeof(SiftWbufSummaryData))
-	{
-		SiftWbufSummaryData sum;
-
-		memcpy(&sum, SiftPageGetData(page) + SIFT_WBUF_SUMMARY_OFF, sizeof(sum));
-		if (sum.magic == SIFT_WBUF_SUMMARY_MAGIC)
-		{
-			*ndocs = sum.ndocs;
-			*sum_dl = sum.sum_dl;
-			have_summary = true;
-		}
-	}
+	have_summary = wbuf_read_summary_page(page, &sum);
 	UnlockReleaseBuffer(buf);
 	*npages = 1 + sift_lane_npages(&hdr);
-	if (!have_summary)
-		wbuf_walk_totals(index, entry, ndocs, sum_dl);
+	if (have_summary)
+	{
+		*ndocs = sum.ndocs;
+		*sum_dl = sum.sum_dl;
+		return;
+	}
+	wbuf_walk_totals(index, entry, ndocs, sum_dl);
 }
+
+#ifdef SIFT_TESTING
+PG_FUNCTION_INFO_V1(sift_test_wbuf_walk_calls);
+Datum
+sift_test_wbuf_walk_calls(PG_FUNCTION_ARGS)
+{
+	uint64		val = sift_test_wbuf_walks;
+
+	if (PG_GETARG_BOOL(0))
+		sift_test_wbuf_walks = 0;
+	PG_RETURN_INT64((int64) val);
+}
+#endif

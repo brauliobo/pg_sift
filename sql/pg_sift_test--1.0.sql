@@ -767,3 +767,9 @@ CREATE FUNCTION sift._test_sorts(kind text, n int8, mem_kb int4) RETURNS int8
 -- src/agg/star/probe.c: dictionary string bytes hashed during star probes
 CREATE FUNCTION sift._test_star_dict_hash_bytes(reset bool DEFAULT false) RETURNS int8
 	AS 'MODULE_PATHNAME', 'sift_test_star_dict_hash_bytes' LANGUAGE C STRICT;
+
+-- src/bm25/wread.c: count of wbuf_walk_totals fallback document-walk calls in this backend
+CREATE FUNCTION sift._test_wbuf_walk_calls(reset bool DEFAULT false) RETURNS int8
+	AS 'MODULE_PATHNAME', 'sift_test_wbuf_walk_calls' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_wbuf_legacy_summary(idx regclass) RETURNS int4
+	AS 'MODULE_PATHNAME', 'sift_test_wbuf_legacy_summary' LANGUAGE C STRICT;

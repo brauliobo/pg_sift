@@ -955,6 +955,7 @@ extern LOCKMODE sift_maint_step_lock(SiftMaintKind kind, uint64 part_id);
 extern SiftMaintStep sift_maint_step(const SiftMaintClaim *claim, void *arg);
 extern SiftMaintStep sift_maint_relation_step(Relation rel, const SiftMaintClaim *claim);
 extern SiftMaintStep sift_maint_storage_step(Relation rel, const SiftMaintClaim *claim);
+extern SiftMaintStep sift_col_f1_track_step(Relation index);
 /* The failure of a step of a relation of format major 2, noted on its metapage */
 extern void sift_maint_storage_failed(Relation rel, const ErrorData *err);
 /* A step that failed: its failure noted on the relation (core/maint/step.c) */

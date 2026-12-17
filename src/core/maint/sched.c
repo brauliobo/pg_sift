@@ -393,7 +393,7 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 			score <= s->score && s->part_id == eff.part_id &&
 			(eff.horizon == 0 || m->unsettled_horizon[i] == 0 || eff.horizon <= m->unsettled_horizon[i]);
 		res = tier_up ? SIFT_ENQ_UPGRADED : SIFT_ENQ_COALESCED;
-		reidx = s->state == SIFT_SLOT_QUEUED && (score > s->score || s->not_before > 0);
+		reidx = s->state == SIFT_SLOT_QUEUED && (score > s->score || s->not_before > 0 || eff.not_before > 0);
 		if (reidx)
 			sift_maint_idx_remove(m, i);
 		if (score > s->score)
@@ -434,6 +434,9 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 			s->not_before = 0;
 			s->backoff_hits = 0;
 		}
+		if (eff.not_before > s->not_before && !tier_up && !eff.wake_backoff &&
+			(s->state == SIFT_SLOT_CLAIMED || s->state == SIFT_SLOT_QUEUED))
+			s->not_before = eff.not_before;
 		if (reidx)
 			sift_maint_idx_insert(m, i);
 		s->rerun = s->state == SIFT_SLOT_CLAIMED;
@@ -507,6 +510,7 @@ covered(SiftMaintShmem *m, const SiftMaintReq *r, uint32 score, TimestampTz now)
 
 		hit = !m->cursor[i].active && (s->state == SIFT_SLOT_QUEUED || (s->state == SIFT_SLOT_CLAIMED && s->rerun)) &&
 			s->score >= score && (s->part_id == 0 || s->part_id == r->part_id) &&
+			r->not_before <= s->not_before &&
 			(((!r->wake_backoff || unsettled_wait) && !sift_maint_is_l0_drain(r->kind)) || s->not_before <= now);
 	}
 	pg_read_barrier();

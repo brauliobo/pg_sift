@@ -10,6 +10,7 @@
 #include "utils/snapmgr.h"
 #include "core/maint/options.h"
 #include "core/maint/dir_maint.h"
+#include "core/maint/sched.h"
 #include "core/limits.h"
 #include "core/maint/vacuum.h"
 #include "core/memtrack.h"
@@ -282,7 +283,8 @@ rebaseline_step(Oid indexoid, MemoryContext cx, const char *volatile *name)
 		(index = try_index_open(indexoid, RowExclusiveLock)) != NULL)
 	{
 		*name = MemoryContextStrdup(cx, RelationGetRelationName(index));
-		if (col_f1_worker_ready(index))
+		if (col_f1_worker_ready(index) && sift_index_ready(index) && index->rd_index->indisvalid &&
+			index->rd_index->indrelid == heapoid)
 		{
 			TimestampTz start = GetCurrentTimestamp();
 
@@ -306,6 +308,57 @@ rebaseline_step(Oid indexoid, MemoryContext cx, const char *volatile *name)
 	}
 	CommitTransactionCommand();
 	return rearmed;
+}
+
+/* Durable queued repair step (SIFT_MK_TRACK_SEAL) for an F1 sift_col index: re-arms missing/wrong-shape triggers, rebaselines, and cleans orphans under the unified scheduler. */
+SiftMaintStep
+sift_col_f1_track_step(Relation index)
+{
+	Oid			heapoid;
+	Relation	heap;
+	TimestampTz start = GetCurrentTimestamp();
+	bool		done;
+	bool		orphans_clean;
+
+	if (RecoveryInProgress() || !col_f1_worker_ready(index) ||
+		!sift_index_ready(index) || !index->rd_index->indisvalid)
+		return SIFT_MSTEP_DONE;
+	heapoid = index->rd_index->indrelid;
+	if (!OidIsValid(heapoid))
+		return SIFT_MSTEP_DONE;
+	heap = table_open(heapoid, AccessShareLock);
+	if (!sift_col_track_on(index))
+	{
+		orphans_clean = sift_col_track_clean_orphans(heapoid);
+		table_close(heap, NoLock);
+		return orphans_clean ? SIFT_MSTEP_DONE : SIFT_MSTEP_BUSY;
+	}
+	if (sift_col_track_rearmable(index, heap))
+	{
+		bool		rearmed;
+
+		if (!ConditionalLockRelationOid(heapoid, ShareRowExclusiveLock))
+		{
+			table_close(heap, NoLock);
+			return SIFT_MSTEP_BUSY;
+		}
+		rearmed = sift_col_track_rearm(index, heap);
+		table_close(heap, NoLock);
+		if (!rearmed)
+			return SIFT_MSTEP_BUSY;
+		sift_log_maint(index, "column track triggers enabled again", start, -1, -1);
+		sift_worker_ok(index, SIFT_JOB_TRACK, start);
+		return SIFT_MSTEP_MORE;
+	}
+	done = sift_col_track_rebaseline(index, heap);
+	if (done)
+	{
+		sift_log_maint(index, "column track re-baseline finished", start, -1, -1);
+		sift_worker_ok(index, SIFT_JOB_TRACK, start);
+	}
+	orphans_clean = sift_col_track_clean_orphans(heapoid);
+	table_close(heap, NoLock);
+	return orphans_clean ? SIFT_MSTEP_DONE : SIFT_MSTEP_BUSY;
 }
 
 /*

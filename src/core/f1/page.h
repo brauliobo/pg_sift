@@ -359,6 +359,26 @@ typedef struct SiftWbufHeaderData
 } SiftWbufHeaderData;
 
 /*
+ * Summary trailer appended after SiftWbufHeaderData on a BM25 write-buffer
+ * header page, maintained during append and published atomically on seal so
+ * sift_wbuf_summary() reads O(1) totals without walking data pages.
+ */
+#define SIFT_WBUF_SUMMARY_MAGIC		0x53574253U
+#define SIFT_WBUF_SUMMARY_OFF		MAXALIGN(sizeof(SiftWbufHeaderData))
+#define SIFT_WBUF_SUMMARY_SEALED	1U
+
+typedef struct SiftWbufSummaryData
+{
+	uint32		magic;
+	uint32		flags;
+	uint64		ndocs;
+	uint64		sum_dl;
+} SiftWbufSummaryData;
+
+StaticAssertDecl(SIFT_WBUF_SUMMARY_OFF + sizeof(SiftWbufSummaryData) <= SIFT_PAGE_PAYLOAD,
+				 "SiftWbufSummaryData must fit on WBUFHEADER page");
+
+/*
  * Write buffer data page: header, then doc records packed back to back. The
  * SEALED flag is set under the page lock on the tail of every lane when the
  * segment is sealed; appenders re-check it under that lock. SPANS marks a

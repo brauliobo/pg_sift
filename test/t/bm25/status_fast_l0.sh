@@ -4,7 +4,7 @@
 # and dynamic Format 1.11 format_note (not hardcoded 1.7).
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 7
+plan 10
 
 node_init f1st 71 "autovacuum = off
 sift.async_maintenance = off"
@@ -21,26 +21,39 @@ sql f1st "CREATE TABLE docs (id serial, body text) WITH (autovacuum_enabled = of
 	"SELECT sift.merge('docs_idx', true)" \
 	"SET sift.test_fail_pages = 1" \
 	"SET client_min_messages = error" \
-	"DO \$\$ BEGIN FOR i IN 1..70 LOOP INSERT INTO docs (body) SELECT 'l0 ' || big(i); END LOOP; END \$\$" \
-	"RESET sift.test_fail_pages" >/dev/null || bail "sealing 70 L0 buffers failed"
+	"DO \$\$ BEGIN FOR i IN 1..132 LOOP INSERT INTO docs (body) SELECT 'l0 ' || big(i); END LOOP; END \$\$" \
+	"RESET sift.test_fail_pages" >/dev/null || bail "sealing 132 L0 buffers failed"
 
-st=$(sql f1st "CREATE FUNCTION pg_temp.measure_status() RETURNS text LANGUAGE plpgsql AS \$\$
+# Raise write_buffer_limit and populate a large open buffer without sealing it, plus rewrite one sealed header to legacy summary (flags = 0).
+legacy_n=$(sql f1st \
+	"ALTER INDEX docs_idx SET (write_buffer_limit = 16384)" \
+	"INSERT INTO docs (body) SELECT 'openbuf ' || big(1000 + g) FROM generate_series(1, 20) g" \
+	"SELECT sift._test_wbuf_legacy_summary('docs_idx')")
+check "legacy summary rewrite touched 1 sealed buffer" test "${legacy_n}" == "1"
+
+st=$(sql f1st "SELECT sift._test_wbuf_walk_calls(true)" \
+	"CREATE FUNCTION pg_temp.measure_status() RETURNS text LANGUAGE plpgsql AS \$\$
 DECLARE
 	t0 timestamptz;
 	t1 timestamptz;
 	r record;
+	walks bigint;
 BEGIN
 	t0 := clock_timestamp();
-	SELECT format_major, format_minor, format_note, l0_parts, free_bytes, reusable_bytes, dirty_rows
+	SELECT format_major, format_minor, format_note, l0_slabs, l0_parts, free_bytes, reusable_bytes, dirty_rows
 		INTO r FROM sift.status('docs_idx');
 	t1 := clock_timestamp();
+	PERFORM count(*) FROM sift.health();
+	PERFORM count(*) FROM sift.segments('docs_idx');
+	SELECT sift._test_wbuf_walk_calls(false) INTO walks;
 	RETURN round(extract(epoch FROM (t1 - t0)) * 1000, 2) || '|' ||
 		r.format_major || '|' || r.format_minor || '|' || r.format_note || '|' ||
-		r.l0_parts || '|' || r.free_bytes || '|' || r.reusable_bytes || '|' || r.dirty_rows;
+		r.l0_slabs || '|' || r.l0_parts || '|' || r.free_bytes || '|' || r.reusable_bytes || '|' || r.dirty_rows || '|' || walks;
 END \$\$" "SELECT pg_temp.measure_status()")
 
-IFS='|' read -r st_ms fmt_maj fmt_min fmt_note l0_parts free_b reuse_b dirty_rows <<<"$st"
-diag "sift.status('docs_idx'): ${st_ms} ms, format=${fmt_maj}.${fmt_min} (${fmt_note}), l0_parts=${l0_parts}, free=${free_b}, reusable=${reuse_b}, dirty_rows=${dirty_rows}"
+st=$(printf '%s\n' "$st" | tail -n 1)
+IFS='|' read -r st_ms fmt_maj fmt_min fmt_note l0_slabs l0_parts free_b reuse_b dirty_rows walks <<<"$st"
+diag "sift.status('docs_idx'): ${st_ms} ms, format=${fmt_maj}.${fmt_min} (${fmt_note}), l0_slabs=${l0_slabs}, l0_parts=${l0_parts}, free=${free_b}, reusable=${reuse_b}, dirty_rows=${dirty_rows}, walks=${walks}"
 
 hl_ms=$(sql f1st "CREATE FUNCTION pg_temp.measure_health() RETURNS numeric LANGUAGE plpgsql AS \$\$
 DECLARE
@@ -58,12 +71,14 @@ diag "sift.health(): ${hl_ms} ms"
 want=$(sql f1st "SELECT (SELECT count(*) FROM sift.segments('docs_idx') WHERE kind = 'sealed buffer') || '|' || (free_blocks * 8192) || '|' || (reusable_blocks * 8192) FROM sift.index_info('docs_idx')")
 IFS='|' read -r want_l0 want_free want_reuse <<<"$want"
 
-check "sealed at least 64 L0 buffers" test "${l0_parts:-0}" -ge 64
+check "sealed at least 128 L0 buffers with open buffer present" test "${l0_parts:-0}" -ge 128 -a "${l0_slabs:-0}" -eq 1
+check "zero wbuf document-walk calls across status(), health(), and segments()" test "${walks:-999}" == "0"
 check "sift.status() completes in under 200 ms (${st_ms} ms)" awk "BEGIN { exit !(${st_ms:-9999} < 200) }"
 check "sift.health() completes in under 200 ms (${hl_ms} ms)" awk "BEGIN { exit !(${hl_ms:-9999} < 200) }"
 check "l0_parts matches sealed segments (${l0_parts} == ${want_l0})" test "${l0_parts}" == "${want_l0}"
 check "free_bytes and reusable_bytes match index_info" test "${free_b}|${reuse_b}" == "${want_free}|${want_reuse}"
 check "format_note reports Format 1.11 (current)" test "${fmt_maj}.${fmt_min}|${fmt_note}" == "1.11|Format 1.11 (current)"
-check "dirty_rows reflects buffered documents" test "${dirty_rows:-0}" -ge 64
+check "dirty_rows reflects sealed + open buffered documents (${dirty_rows} >= 152)" test "${dirty_rows:-0}" -ge 152
+check "open buffer doc count matches 20 inserted open docs" test "$(sql f1st "SELECT ndocs FROM sift.segments('docs_idx') WHERE kind = 'buffer'")" -ge 20
 
 finish

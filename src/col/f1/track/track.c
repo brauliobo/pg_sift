@@ -57,6 +57,7 @@
 
 #include "agg/stats.h"
 #include "core/maint/maint.h"
+#include "core/maint/sched.h"
 #include "core/meta_peek.h"
 #include "core/quarantine/quarantine.h"
 #include "col/am/conn_route.h"
@@ -449,6 +450,8 @@ can_reuse_origin(Relation heap, Relation index, Oid origin)
 	return ok;
 }
 
+static void request_track_rearm(Relation index);
+
 /*
  * Installs the two triggers and makes the log complete: unless all is in place already (a new baseline whenever a trigger is new or another row). A NOTICE says it. Triggers that are not what
  * the option makes and cannot be made under the lock the caller holds (may_make_triggers) are left, and the log stays incomplete: the reads check the heap.
@@ -489,6 +492,7 @@ sift_col_track_install(Relation heap, Relation index, bool concurrent)
 			ereport(NOTICE, (errmsg("sift_col index \"%s\": its track_changes triggers were not made, so its log is not complete", sift_col_final_name(index)),
 							 errdetail("Another statement holds the table, or a table above it, and a REINDEX does not wait for it. The maintenance worker makes missing triggers; ALTER INDEX makes any other."),
 							 errhint("ALTER INDEX %s SET (track_changes = 'off'), then SET (track_changes = %s)", sift_col_index_ref(index), quote_literal_cstr(sift_col_options_row_key(index)))));
+			request_track_rearm(index);
 			return;
 		}
 		if (concurrent)
@@ -549,9 +553,25 @@ rebaseline_due(Relation heap, Relation index, const SiftTombLog *log, uint32 wit
 static void
 request_track_rearm(Relation index)
 {
+	SiftMaintReq req;
+	SiftMaintEnq enq;
+
 	if (!sift_async_maintenance || !IsUnderPostmaster || IsParallelWorker() || RecoveryInProgress() ||
 		index->rd_rel->relpersistence == RELPERSISTENCE_TEMP || !sift_col_track_on(index))
 		return;
+	req = (SiftMaintReq) {
+		.db = MyDatabaseId,
+		.rel = RelationGetRelid(index),
+		.kind = SIFT_MK_TRACK_SEAL,
+		.tier = SIFT_MAINT_TIER_DEFAULT,
+	};
+	enq = sift_maint_enqueue_here(&req);
+	if (enq != SIFT_ENQ_UNAVAILABLE)
+	{
+		if (enq != SIFT_ENQ_COALESCED)
+			sift_stat_add(SIFT_STAT_MAINT_ASKS, 1);
+		return;
+	}
 	if (sift_maint_register_worker(index, SIFT_WK_COL_TRACK))
 		sift_stat_add(SIFT_STAT_MAINT_ASKS, 1);
 }
@@ -595,17 +615,24 @@ sift_col_track_rebaseline(Relation index, Relation heap)
 	SiftTombChan chan;
 	bool		present[2],
 				ok[2];
+	bool		orphans_clean;
 
 	Assert(CheckRelationLockedByMe(heap, ShareUpdateExclusiveLock, true));
-	if (RecoveryInProgress() || !trackable(heap, index) || (log = sift_col_log(index)) == NULL)
+	if (RecoveryInProgress() || !sift_index_ready(index) || !index->rd_index->indisvalid ||
+		index->rd_index->indrelid != RelationGetRelid(heap) ||
+		!trackable(heap, index) || (log = sift_col_log(index)) == NULL)
 		return false;
-	sift_col_track_clean_orphans(RelationGetRelid(heap));
+	orphans_clean = sift_col_track_clean_orphans(RelationGetRelid(heap));
 	channel_read(heap, index, present, ok, chan.witness);
 	if (!ok[0] || !ok[1])
 	{
 		request_rearm_if_missing(index, heap);
+		if (!orphans_clean)
+			request_track_rearm(index);
 		return false;
 	}
+	if (!orphans_clean)
+		request_track_rearm(index);
 	if (!log_needs_rebaseline(log, chan.witness))
 		return false;
 	baseline(index, heap, log);
@@ -672,9 +699,8 @@ sift_col_track_ask(Relation index, Relation heap)
 		return;
 	asked = RelationGetRelid(index);
 	asked_at = now;
-	if ((log = sift_col_log(index)) != NULL && (rebaseline_due(heap, index, log, witness) || sift_col_track_rearmable(index, heap)) &&
-		sift_maint_request_worker(index, SIFT_WK_COL_TRACK))
-		sift_stat_add(SIFT_STAT_MAINT_ASKS, 1);
+	if ((log = sift_col_log(index)) != NULL && (rebaseline_due(heap, index, log, witness) || sift_col_track_rearmable(index, heap)))
+		request_track_rearm(index);
 }
 
 /*

@@ -295,12 +295,34 @@ backoff_ms(const SiftMetaPageData *meta)
 	return sift_maint_kind_backoff_ms(meta, false);
 }
 
+TimestampTz
+sift_maint_f1_retry_at(const SiftMetaPageData *meta, bool p0_drain)
+{
+	return meta->maint_requested_at + sift_maint_kind_backoff_ms(meta, p0_drain) * INT64CONST(1000);
+}
+
+bool
+sift_maint_f1_has_sealed(Relation index)
+{
+	SiftDirSnapshot *snap = sift_dir_read(index);
+	bool		has = false;
+
+	for (int i = 0; i < snap->nsegs; i++)
+		if (snap->segs[i].kind == SIFT_SEG_WBUF_SEALED)
+		{
+			has = true;
+			break;
+		}
+	sift_dir_free(snap);
+	return has;
+}
+
 /* Failed steps double the time before the next one is attempted in the background, up to an hour (30 s for P0 drain) */
 bool
 sift_maint_in_kind_backoff(const SiftMetaPageData *meta, bool p0_drain)
 {
 	return (meta->flags & SIFT_META_FAILURES_MASK) != 0 &&
-		GetCurrentTimestamp() - meta->maint_requested_at < sift_maint_kind_backoff_ms(meta, p0_drain) * INT64CONST(1000);
+		GetCurrentTimestamp() < sift_maint_f1_retry_at(meta, p0_drain);
 }
 
 bool
@@ -657,7 +679,10 @@ sift_mops_f1_step(const SiftMaintOps *ops, Relation index)
 	failures = snap->meta.flags & SIFT_META_FAILURES_MASK;
 	if (failures > 0 && sift_maint_in_kind_backoff(&snap->meta, sealed > 0))
 	{
+		TimestampTz retry_at = sift_maint_f1_retry_at(&snap->meta, sealed > 0);
+
 		sift_dir_free(snap);
+		sift_maint_schedule_f1_retry(index, retry_at);
 		return SIFT_MSTEP_DEFERRED;
 	}
 	sift_dir_free(snap);

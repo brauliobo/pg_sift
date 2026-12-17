@@ -93,7 +93,7 @@ extern SiftColTrackEntry *sift_col_track_entry(Oid trigger);
 extern Oid sift_col_track_trigger_index(Oid trigger);
 extern bool sift_col_track_index_live(Oid indexoid);
 extern void sift_col_track_orphan_fired(void);
-extern void sift_col_track_clean_orphans(Oid heapoid);
+extern bool sift_col_track_clean_orphans(Oid heapoid);
 extern void sift_col_track_orphans_main(Datum main_arg);
 extern void sift_col_track_delete_trigger(Oid trigger);
 extern const char *sift_col_row_key_why(Relation heap, Relation index, AttrNumber *pk);

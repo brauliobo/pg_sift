@@ -2,11 +2,15 @@
 # F2 -> F1 and F1 -> F1 REINDEX INDEX CONCURRENTLY with track_changes = 'ctid', plus VACUUM self-healing of missing/orphaned triggers.
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
-plan 19
+plan 33
 
 node_init n 40 "autovacuum = off
+shared_preload_libraries = 'pg_sift'
+max_worker_processes = 4
+max_parallel_workers = 2
 sift.async_maintenance = off
-sift.maintenance_naptime = 200"
+sift.maintenance_naptime = 200
+sift.max_maint_workers = 2"
 node_start n || bail "start failed"
 sql n "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" >/dev/null || bail "extension setup failed"
 
@@ -121,5 +125,83 @@ sql n \
 	"DELETE FROM pairs WHERE member_id = 80" >/dev/null || bail "DML after wrong-shape self-heal failed"
 rec_after=$(conn_records)
 check "DML after wrong-shape self-heal appends records to the pair journal" test "$rec_after" -gt "$rec_before"
+
+# 5. Lock contention gate during VACUUM + idle recovery (no new VACUUM or DML after lock release).
+sql n "DELETE FROM pg_depend WHERE classid = 'pg_class'::regclass AND objid = 'pairs_idx'::regclass AND refclassid = 'pg_trigger'::regclass" >/dev/null || bail "simulate lock-gate orphan failed"
+check "lock-gate setup has 0 owned triggers and orphans present" test "$(owned_trigs)" == 0 -a "$(orphan_trigs)" -gt 0
+
+sql n "BEGIN; LOCK TABLE pairs IN ROW EXCLUSIVE MODE; SELECT pg_sleep(30); COMMIT;" >/dev/null 2>&1 &
+lock_holder=$!
+has_row_excl() { [[ $(sql n "SELECT count(*) FROM pg_locks WHERE relation = 'pairs'::regclass AND mode = 'RowExclusiveLock' AND granted") -ge 1 ]]; }
+check "lock holder holds RowExclusiveLock on pairs" wait_for has_row_excl 50
+
+sql n "VACUUM pairs" >/dev/null || bail "VACUUM under RowExclusiveLock failed"
+sleep 0.6
+check "triggers remain unarmed while RowExclusiveLock is held" test "$(owned_trigs)" == 0
+
+sql n "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query LIKE '%LOCK TABLE pairs IN ROW EXCLUSIVE MODE%' AND pid <> pg_backend_pid()" >/dev/null
+wait "$lock_holder" 2>/dev/null || true
+
+# Idle recovery: no new VACUUM, no new DML.
+check "idle recovery after lock contention: 2 owned triggers and 0 orphans" wait_for 'test "$(owned_trigs)" == 2 -a "$(arg_trigs "$oid_f1_b")" == 2 -a "$(orphan_trigs)" == 0' 100
+check "idle recovery after lock contention: connection state is ok" wait_for 'test "$(conn_stamp)" == "ok"' 100
+
+rec_before=$(conn_records)
+sql n "INSERT INTO pairs VALUES (505, 5)" "DELETE FROM pairs WHERE member_id = 505" >/dev/null || bail "DML after lock-gate recovery failed"
+rec_after=$(conn_records)
+check "DML after lock-gate recovery appends to pair journal" test "$rec_after" -gt "$rec_before"
+
+# 6. Worker exhaustion during VACUUM + idle recovery (parallel workers occupy remaining bgworker slots).
+sql n \
+	"CREATE TABLE slot_hog (id int, pad text) WITH (parallel_workers = 2, fillfactor = 10)" \
+	"ALTER TABLE slot_hog ALTER COLUMN pad SET STORAGE PLAIN" \
+	"INSERT INTO slot_hog SELECT g, repeat('x', 700) FROM generate_series(1, 6) g" >/dev/null || bail "slot_hog setup failed"
+# Wait for any idle maintenance worker from step 5 to retire so parallel workers take both remaining bgworker slots.
+no_maint_worker() { [[ $(sql n "SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'sift maintenance'") -eq 0 ]]; }
+wait_for no_maint_worker 100 || bail "idle maintenance worker did not retire"
+sql n "DELETE FROM pg_depend WHERE classid = 'pg_class'::regclass AND objid = 'pairs_idx'::regclass AND refclassid = 'pg_trigger'::regclass" >/dev/null || bail "simulate worker-exhaustion orphan failed"
+
+sql n "SET parallel_setup_cost = 0" "SET parallel_tuple_cost = 0" "SET min_parallel_table_scan_size = 0" "SET parallel_leader_participation = off" \
+	"SET max_parallel_workers_per_gather = 2" "SELECT count(*) FROM slot_hog WHERE pg_sleep(60) IS NOT NULL" >/dev/null 2>&1 &
+hog_pid=$!
+two_par() { [[ $(sql n "SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'parallel worker'") -ge 2 ]]; }
+check "parallel workers exhaust remaining bgworker slots" wait_for two_par 60
+
+sql n "VACUUM pairs" >/dev/null || bail "VACUUM under worker exhaustion failed"
+sleep 0.5
+check "triggers remain unarmed while bgworker slots are exhausted" test "$(owned_trigs)" == 0
+
+sql n "SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE query LIKE '%pg_sleep(60)%' AND pid <> pg_backend_pid()" >/dev/null
+wait "$hog_pid" 2>/dev/null || true
+
+# Idle recovery: launcher drains the durably queued SIFT_MK_TRACK_SEAL without new VACUUM or DML.
+check "idle recovery after worker exhaustion: 2 owned triggers and 0 orphans" wait_for 'test "$(owned_trigs)" == 2 -a "$(arg_trigs "$oid_f1_b")" == 2 -a "$(orphan_trigs)" == 0' 100
+check "idle recovery after worker exhaustion: connection state is ok" wait_for 'test "$(conn_stamp)" == "ok"' 100
+
+rec_before=$(conn_records)
+sql n "INSERT INTO pairs VALUES (506, 6)" "DELETE FROM pairs WHERE member_id = 506" >/dev/null || bail "DML after worker-exhaustion recovery failed"
+rec_after=$(conn_records)
+check "DML after worker-exhaustion recovery appends to pair journal" test "$rec_after" -gt "$rec_before"
+
+# 7. Concurrent ALTER INDEX during queued repair: revalidates ownership/options before rebaselining.
+sql n "DELETE FROM pg_depend WHERE classid = 'pg_class'::regclass AND objid = 'pairs_idx'::regclass AND refclassid = 'pg_trigger'::regclass" >/dev/null || bail "simulate alter-race orphan failed"
+sql n "BEGIN; LOCK TABLE pairs IN ROW EXCLUSIVE MODE; SELECT pg_sleep(30); COMMIT;" >/dev/null 2>&1 &
+lock_holder=$!
+wait_for has_row_excl 50 || bail "second lock holder failed"
+
+sql n "VACUUM pairs" >/dev/null || bail "VACUUM before ALTER INDEX failed"
+sql n "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query LIKE '%LOCK TABLE pairs IN ROW EXCLUSIVE MODE%' AND pid <> pg_backend_pid()" >/dev/null
+wait "$lock_holder" 2>/dev/null || true
+sql n "ALTER INDEX pairs_idx SET (write_buffer_limit = 128)" >/dev/null || bail "ALTER INDEX during queued repair failed"
+
+check "queued repair after concurrent ALTER INDEX leaves 2 owned triggers and 0 orphans" \
+	wait_for 'test "$(owned_trigs)" == 2 -a "$(arg_trigs "$oid_f1_b")" == 2 -a "$(orphan_trigs)" == 0' 100
+check "queued repair after concurrent ALTER INDEX transitions connection state to ok" \
+	wait_for 'test "$(conn_stamp)" == "ok"' 100
+
+rec_before=$(conn_records)
+sql n "INSERT INTO pairs VALUES (507, 7)" "DELETE FROM pairs WHERE member_id = 507" >/dev/null || bail "DML after ALTER INDEX recovery failed"
+rec_after=$(conn_records)
+check "DML after concurrent ALTER INDEX recovery appends to pair journal" test "$rec_after" -gt "$rec_before"
 
 finish

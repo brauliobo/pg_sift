@@ -18,6 +18,7 @@
 #include "utils/syscache.h"
 
 #include "core/maint/options.h"
+#include "col/api/rel.h"
 #include "core/shm/dsmreg.h"
 #include "col/f2/meta.h"
 #include "col/f2/derived/derived.h"
@@ -127,6 +128,12 @@ sift_maint_storage_failed(Relation rel, const ErrorData *err)
 SiftMaintStep
 sift_maint_storage_step(Relation rel, const SiftMaintClaim *claim)
 {
+	if (claim->kind == SIFT_MK_TRACK_SEAL && !is_f2_storage(rel))
+	{
+		if (sift_col_is_index(rel) && sift_meta_peek_format(rel).major == SIFT_FORMAT_MAJOR)
+			return sift_col_f1_track_step(rel);
+		return SIFT_MSTEP_DONE;
+	}
 	if (!is_f2_storage(rel))
 		ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE), errmsg("\"%s\" is not an index of format major 2 or a sift_table of format major 2", RelationGetRelationName(rel))));
 	return sift_f2_maint_step(rel, claim);
@@ -180,7 +187,7 @@ rescan_rel_cb(void *arg)
 				if (sealed > 0 || failures > 0)
 				{
 					TimestampTz not_before = (failures > 0 && sift_maint_in_kind_backoff(&snap->meta, sealed > 0)) ?
-						snap->meta.maint_requested_at + sift_maint_kind_backoff_ms(&snap->meta, sealed > 0) * INT64CONST(1000) : 0;
+						sift_maint_f1_retry_at(&snap->meta, sealed > 0) : 0;
 
 					(void) sift_maint_enqueue_here(&(SiftMaintReq) {
 						.db = MyDatabaseId, .rel = ctx->relid, .kind = SIFT_MK_BM25_MERGE,

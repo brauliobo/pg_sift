@@ -2,6 +2,7 @@
 
 #include "access/genam.h"
 #include "access/xlog.h"
+#include "datatype/timestamp.h"
 #include "miscadmin.h"
 #include "storage/lmgr.h"
 
@@ -32,7 +33,7 @@ space_directory(const SiftApiRel *r, SiftApiSpace *s)
 	SiftIndexStats st = {0};
 
 	if (r->am == SIFT_API_BM25)
-		sift_bm25_stats(r->rel, &st);
+		sift_bm25_stats_snap(r->rel, snap, &st);
 	else
 		sift_col_stats(r->rel, &st);
 	s->high_water = snap->meta.high_water;
@@ -48,11 +49,28 @@ space_directory(const SiftApiRel *r, SiftApiSpace *s)
 	s->dead_rows = st.dead_rows;
 	s->has_buffered = true;
 	s->buffered_rows = st.buffered_rows;
+	s->has_dir_summary = true;
+	s->maint_failures = snap->meta.flags & SIFT_META_FAILURES_MASK;
+	s->last_maint_at = snap->meta.maint_ok_at;
 	for (int i = 0; i < snap->nsegs; i++)
-		if (snap->segs[i].kind == SIFT_SEG_IMMUTABLE)
-			s->bytes += snap->segs[i].bytes;
+	{
+		const SiftSegEntry *e = &snap->segs[i];
+
+		if (e->kind == SIFT_SEG_IMMUTABLE)
+		{
+			s->bytes += e->bytes;
+			s->l1_parts++;
+		}
+		else if (e->kind == SIFT_SEG_WBUF_SEALED)
+			s->l0_sealed++;
+		else if (e->kind == SIFT_SEG_WBUF_OPEN)
+			s->l0_open++;
+	}
+	if (r->am == SIFT_API_COL)
+		s->granules = (int64) sift_cseg_dir_units(snap);
 	s->last_shrink = snap->meta.last_shrink;
 	s->shrink_blocked_by = sift_api_shrink_blocked_by(snap->meta.shrink_blocked);
+	sift_dir_free(snap);
 	sift_inspect_set_busy(s, sift_maintenance_busy(r->rel));
 }
 
@@ -200,23 +218,44 @@ static void
 fill_f1(StatusRow *row, const SiftApiRel *r, const SiftApiSpace *sp)
 {
 	bool		table = r->am == SIFT_API_TABLE;
-	const SiftDirSnapshot *dir = table ? sift_tbl_rel(r->rel)->dir : sift_dir_read(r->rel);
 	int32		open = 0,
 				sealed = 0,
 				immutable = 0;
 	int64		size = sp->relation_blocks * BLCKSZ;
 	int64		free_bytes = sp->free_blocks * BLCKSZ;
-	uint32		failures = table ? 0 : dir->meta.flags & SIFT_META_FAILURES_MASK;
+	uint32		failures = 0;
+	int64		granules = 0;
+	TimestampTz last_maint_at = 0;
 
-	for (int i = 0; i < dir->nsegs; i++)
+	if (!table && sp->has_dir_summary)
 	{
-		const SiftSegEntry *e = &dir->segs[i];
+		open = sp->l0_open;
+		sealed = sp->l0_sealed;
+		immutable = sp->l1_parts;
+		granules = sp->granules;
+		failures = sp->maint_failures;
+		last_maint_at = sp->last_maint_at;
+	}
+	else
+	{
+		SiftDirSnapshot *dir = table ? sift_tbl_rel(r->rel)->dir : sift_dir_read(r->rel);
 
-		if (table && (e->flags & SIFT_TBL_SEG_TOMB))
-			continue;
-		immutable += e->kind == SIFT_SEG_IMMUTABLE;
-		sealed += e->kind == SIFT_SEG_WBUF_SEALED;
-		open += e->kind == SIFT_SEG_WBUF_OPEN;
+		failures = table ? 0 : dir->meta.flags & SIFT_META_FAILURES_MASK;
+		last_maint_at = table ? 0 : dir->meta.maint_ok_at;
+		for (int i = 0; i < dir->nsegs; i++)
+		{
+			const SiftSegEntry *e = &dir->segs[i];
+
+			if (table && (e->flags & SIFT_TBL_SEG_TOMB))
+				continue;
+			immutable += e->kind == SIFT_SEG_IMMUTABLE;
+			sealed += e->kind == SIFT_SEG_WBUF_SEALED;
+			open += e->kind == SIFT_SEG_WBUF_OPEN;
+		}
+		if (r->am == SIFT_API_COL)
+			granules = (int64) sift_cseg_dir_units(dir);
+		if (!table)
+			sift_dir_free(dir);
 	}
 	put_i64(row, ST_DATA_BYTES, sp->bytes);
 	put_i64(row, ST_META_BYTES, Max(0, size - sp->bytes - free_bytes));
@@ -225,12 +264,12 @@ fill_f1(StatusRow *row, const SiftApiRel *r, const SiftApiSpace *sp)
 	put_i32(row, ST_L0_PARTS, sealed);
 	put_i32(row, ST_L1_PARTS, immutable);
 	if (r->am == SIFT_API_COL)
-		put_i64(row, ST_GRANULES, (int64) sift_cseg_dir_units(dir));
+		put_i64(row, ST_GRANULES, granules);
 	if (sealed > 0)
 		put_text(row, ST_MAINT_DUE, "slab_flush");
 	put_i32(row, ST_MAINT_FAILURES, (int32) failures);
 	if (!table)
-		put_ts(row, ST_LAST_MAINT_AT, dir->meta.maint_ok_at);
+		put_ts(row, ST_LAST_MAINT_AT, last_maint_at);
 }
 
 /* sift and sift_col of Format 1: seal and promote the buffers, merge what the policy picks, cut the free end of the file */

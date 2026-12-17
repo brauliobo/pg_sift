@@ -363,6 +363,38 @@ fill_piece(Page cp, Page np, void *arg)
 	}
 }
 
+/* Maintain open write-buffer document totals on WBUFHEADER while holding a lane tail lock (canonical tail -> header order). */
+static void
+wbuf_add_summary(Relation index, BlockNumber hdr_blk, uint64 gen, uint64 ndocs, uint64 sum_dl)
+{
+	Buffer		hb;
+	Page		hp;
+
+	if (ndocs == 0 && sum_dl == 0)
+		return;
+	hb = sift_lane_read_locked(index, hdr_blk, BUFFER_LOCK_EXCLUSIVE);
+	hp = BufferGetPage(hb);
+	if (sift_page_layout_ok(hp) && SiftPageGetOpaque(hp)->type == SIFT_PT_WBUFHEADER &&
+		SiftPageGetOpaque(hp)->gen == gen &&
+		SiftPageGetUsed(hp) >= SIFT_WBUF_SUMMARY_OFF + sizeof(SiftWbufSummaryData))
+	{
+		SiftWbufSummaryData sum;
+
+		memcpy(&sum, SiftPageGetData(hp) + SIFT_WBUF_SUMMARY_OFF, sizeof(sum));
+		if (sum.magic == SIFT_WBUF_SUMMARY_MAGIC)
+		{
+			SiftXlog	state = sift_xlog_start(index);
+
+			sum.ndocs += ndocs;
+			sum.sum_dl += sum_dl;
+			hp = sift_xlog_register(&state, hb, 0);
+			memcpy(SiftPageGetData(hp) + SIFT_WBUF_SUMMARY_OFF, &sum, sizeof(sum));
+			sift_xlog_finish(&state);
+		}
+	}
+	UnlockReleaseBuffer(hb);
+}
+
 /*
  * Writes the doc starting at the locked tail cur; returns whether the segment
  * reached write_buffer_limit. Leaves the final tail block in *tail.
@@ -427,6 +459,7 @@ write_doc(Relation index, WbufHint *h, int lane, Buffer cur, ItemPointer tid, co
 			i += n;
 		}
 	}
+	wbuf_add_summary(index, h->hdr, h->gen, 1, dl);
 	*tail = BufferGetBlockNumber(cur);
 	UnlockReleaseBuffer(cur);
 	return crossed;
@@ -614,6 +647,7 @@ flush_stage(Relation index, WbufStage *s)
 		edit_fields(&ed, hint.format);
 		append_recs(ed.page, hint.format, &c);
 		sift_page_edit_end(index, &ed, 1);
+		wbuf_add_summary(index, hint.hdr, hint.gen, c.ndocs, c.sum_dl);
 		/* Drop the already WAL-logged prefix before linking so a savepoint rollback or error cannot double-flush it */
 		if (rem > 0)
 		{
@@ -633,6 +667,7 @@ flush_stage(Relation index, WbufStage *s)
 		if (hint.format >= SIFT_WBUF_FORMAT_WIDE)
 			wide_bloom(BufferGetPage(buf), hint.format, NULL, 0, f.wide);
 		buf = sift_lane_link(index, hint.gen, hint.hdr, lane, buf, hdr_size(hint.format), limit_pages(index), fill_stage, &f, &crossed);
+		wbuf_add_summary(index, hint.hdr, hint.gen, f.copy.ndocs, f.copy.sum_dl);
 		stage_clear(s);
 	}
 	hint.tail[lane] = BufferGetBlockNumber(buf);

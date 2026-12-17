@@ -890,6 +890,53 @@ test_rel_hold(void)
 	SIFT_CHECK(m->rel_holds_active == 0);
 }
 
+/* F1 BM25 retry deadline set while claimed or coalesced is preserved across complete/defer, with 0 claims before deadline. */
+static void
+test_f1_retry_deadline_preserved(void)
+{
+	SiftMaintClaim c;
+	SiftMaintReq r = req(1, 77, SIFT_MK_BM25_MERGE);
+	SiftMaintReq retry_req = r;
+	TimestampTz deadline;
+
+	fresh(2);
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_claim(m, &host, 1, true, &c));
+
+	/* While claimed, run_step schedules a 1-hour merge retry deadline and returns DONE. */
+	deadline = clock_now + INT64CONST(3600) * USECS_PER_SEC;
+	retry_req.not_before = deadline;
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &retry_req) == SIFT_ENQ_COALESCED);
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+
+	/* Coalescing a normal request must not clear the retry deadline. */
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_COALESCED);
+
+	/* Deterministic clock checks: 0 claims at +5s, +30s, +3599s; 1 claim at +3600s. */
+	clock_now = deadline - INT64CONST(3595) * USECS_PER_SEC;
+	SIFT_CHECK(!sift_maint_claim(m, &host, 1, true, &c));
+	clock_now = deadline - INT64CONST(3570) * USECS_PER_SEC;
+	SIFT_CHECK(!sift_maint_claim(m, &host, 1, true, &c));
+	clock_now = deadline - USECS_PER_SEC;
+	SIFT_CHECK(!sift_maint_claim(m, &host, 1, true, &c));
+	clock_now = deadline;
+	SIFT_CHECK(sift_maint_claim(m, &host, 1, true, &c));
+
+	/* Deferral with an explicit retry deadline also preserves the deadline instead of collapsing to 5s. */
+	deadline = clock_now + INT64CONST(1800) * USECS_PER_SEC;
+	retry_req.not_before = deadline;
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &retry_req) == SIFT_ENQ_COALESCED);
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DEFERRED));
+
+	clock_now = deadline - INT64CONST(1790) * USECS_PER_SEC;
+	SIFT_CHECK(!sift_maint_claim(m, &host, 1, true, &c));
+	clock_now = deadline - USECS_PER_SEC;
+	SIFT_CHECK(!sift_maint_claim(m, &host, 1, true, &c));
+	clock_now = deadline;
+	SIFT_CHECK(sift_maint_claim(m, &host, 1, true, &c));
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+}
+
 int
 main(void)
 {
@@ -919,6 +966,7 @@ main(void)
 	test_l0_backoff_and_watchdog();
 	test_defer_wake_and_covered();
 	test_rel_hold();
+	test_f1_retry_deadline_preserved();
 #ifndef __SANITIZE_THREAD__
 	/* the read of covered() races the writer by design (a seqlock): ThreadSanitizer reports every one */
 	test_probe_while_freed();
