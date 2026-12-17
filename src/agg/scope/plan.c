@@ -831,29 +831,32 @@ route_matches(ScopePlan *p, AttrNumber fact_att, AttrNumber pairs_att, int *ord,
 	return ok;
 }
 
+typedef struct KeyRoute
+{
+	AttrNumber	fact_att;
+	AttrNumber	pairs_att;
+	int		   *ord;
+	Expr	  **keys;
+} KeyRoute;
+
+static bool
+key_route_match(ScopePlan *p, void *arg)
+{
+	const KeyRoute *k = arg;
+
+	return route_matches(p, k->fact_att, k->pairs_att, k->ord, k->keys);
+}
+
 bool
 sift_agg_scope_route_key(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, IndexOptInfo *ix, AttrNumber fact_att,
 						 AttrNumber pairs_att, int *ord, Expr **keys, Oid *summary)
 {
 	ScopePlan p = {.scope = scope,.root = root,.fact = fact,.pairs = pairs,.index = ix,.route = true};
+	KeyRoute	k = {fact_att, pairs_att, ord, keys};
 
 	if (!sift_agg_scope || fact->reloptkind != RELOPT_BASEREL || !sift_agg_plain_table(planner_rt_fetch(fact->relid, root)) || !sift_agg_scope_pairs_ok(&p))
 		return false;
-	if (sift_agg_scope_index_usable(&p, ix) && route_matches(&p, fact_att, pairs_att, ord, keys))
-	{
-		if (summary != NULL)
-			*summary = InvalidOid;
-		return true;
-	}
-	if (summary != NULL)
-		foreach_node(IndexOptInfo, candidate, fact->indexlist)
-			if (candidate->relam == sift_catalog()->scope_am && sift_agg_scope_candidate(&p, fact, candidate) &&
-				p.index == ix && route_matches(&p, fact_att, pairs_att, ord, keys))
-			{
-				*summary = candidate->indexoid;
-				return true;
-			}
-	return false;
+	return sift_agg_scope_route_find(&p, ix, summary, key_route_match, &k);
 }
 
 static void

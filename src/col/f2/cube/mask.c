@@ -2,6 +2,7 @@
  * col/f2/cube/mask.c - the granule mask of a scan for some keys of a summary (col/f2/cube/mask.h).
  */
 /* check-memory: allow-allocs the arrays follow the granules and the keys of one summary */
+#include "core/cmp.h"
 #include "core/host.h"
 
 #include "col/f2/cube/mask.h"
@@ -97,18 +98,8 @@ mark_key(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeSpan *
 static bool
 members_hit(const int64 *v, uint32 n, int64 lo, int64 hi)
 {
-	uint32		a = 0,
-				b = n;
+	const uint32 a = sift_i64_lower_bound(v, n, lo);
 
-	while (a < b)
-	{
-		const uint32 mid = a + (b - a) / 2;
-
-		if (v[mid] < lo)
-			a = mid + 1;
-		else
-			b = mid;
-	}
 	return a < n && v[a] <= hi;
 }
 

@@ -17,18 +17,8 @@ mroute_pad8(uint64 n)
 bool
 sift_scope_i64_contains(const int64 *v, uint32 n, int64 x)
 {
-	uint32		lo = 0,
-				hi = n;
+	const uint32 lo = sift_i64_lower_bound(v, n, x);
 
-	while (lo < hi)
-	{
-		const uint32 mid = lo + (hi - lo) / 2;
-
-		if (v[mid] < x)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
 	return lo < n && v[lo] == x;
 }
 

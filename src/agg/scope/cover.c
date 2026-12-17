@@ -51,12 +51,6 @@ is_int_type(Oid t)
 	return t == INT2OID || t == INT4OID || t == INT8OID;
 }
 
-static List *
-quals_list(const Node *quals)
-{
-	return quals == NULL ? NIL : IsA(quals, List) ? (List *) quals : make_ands_implicit((Expr *) quals);
-}
-
 static bool
 is_var_att(const Node *n, int varno, AttrNumber attno)
 {
@@ -108,52 +102,45 @@ plain_select_shape(const Query *q)
 		q->distinctClause == NIL && q->setOperations == NULL;
 }
 
+typedef struct CoverFlatten
+{
+	bool		allow_semi;
+	int		   *semi_rhs;
+} CoverFlatten;
+
+static bool flatten_tree(Node *n, bool allow_semi, List **rtis, List **quals, int *semi_rhs);
+
+static bool
+cover_join(const JoinExpr *j, List **rtis, List **quals, void *arg)
+{
+	const CoverFlatten *c = arg;
+	List	   *rhs_rtis = NIL;
+
+	if (j->alias != NULL)
+		return false;
+	if (j->jointype == JOIN_INNER)
+	{
+		*quals = list_concat(*quals, sift_agg_scope_quals(j->quals));
+		return flatten_tree(j->larg, c->allow_semi, rtis, quals, c->semi_rhs) &&
+			flatten_tree(j->rarg, c->allow_semi, rtis, quals, c->semi_rhs);
+	}
+	if (!c->allow_semi || j->jointype != JOIN_SEMI || *c->semi_rhs != 0)
+		return false;
+	*quals = list_concat(*quals, sift_agg_scope_quals(j->quals));
+	if (!flatten_tree(j->larg, false, rtis, quals, c->semi_rhs) ||
+		!flatten_tree(j->rarg, false, &rhs_rtis, quals, c->semi_rhs) || list_length(rhs_rtis) != 1)
+		return false;
+	*c->semi_rhs = linitial_int(rhs_rtis);
+	*rtis = list_concat(*rtis, rhs_rtis);
+	return true;
+}
+
 static bool
 flatten_tree(Node *n, bool allow_semi, List **rtis, List **quals, int *semi_rhs)
 {
-	if (IsA(n, RangeTblRef))
-	{
-		*rtis = lappend_int(*rtis, ((RangeTblRef *) n)->rtindex);
-		return true;
-	}
-	if (IsA(n, FromExpr))
-	{
-		const FromExpr *f = (const FromExpr *) n;
+	CoverFlatten c = {allow_semi, semi_rhs};
 
-		if (f->quals != NULL)
-			*quals = list_concat(*quals, quals_list(f->quals));
-		foreach_ptr(Node, c, f->fromlist)
-			if (!flatten_tree(c, allow_semi, rtis, quals, semi_rhs))
-				return false;
-		return true;
-	}
-	if (IsA(n, JoinExpr) && ((JoinExpr *) n)->alias == NULL)
-	{
-		const JoinExpr *j = (const JoinExpr *) n;
-
-		if (j->jointype == JOIN_INNER)
-		{
-			if (j->quals != NULL)
-				*quals = list_concat(*quals, quals_list(j->quals));
-			return flatten_tree(j->larg, allow_semi, rtis, quals, semi_rhs) &&
-				flatten_tree(j->rarg, allow_semi, rtis, quals, semi_rhs);
-		}
-		if (allow_semi && j->jointype == JOIN_SEMI && *semi_rhs == 0)
-		{
-			List	   *rhs_rtis = NIL;
-
-			if (j->quals != NULL)
-				*quals = list_concat(*quals, quals_list(j->quals));
-			if (!flatten_tree(j->larg, false, rtis, quals, semi_rhs) ||
-				!flatten_tree(j->rarg, false, &rhs_rtis, quals, semi_rhs) ||
-				list_length(rhs_rtis) != 1)
-				return false;
-			*semi_rhs = linitial_int(rhs_rtis);
-			*rtis = list_concat(*rtis, rhs_rtis);
-			return true;
-		}
-	}
-	return false;
+	return sift_agg_scope_flatten(n, rtis, quals, cover_join, &c);
 }
 
 static bool

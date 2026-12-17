@@ -30,12 +30,6 @@ is_int_type(Oid t)
 	return t == INT2OID || t == INT4OID || t == INT8OID;
 }
 
-static List *
-quals_list(const Node *quals)
-{
-	return quals == NULL ? NIL : IsA(quals, List) ? (List *) quals : make_ands_implicit((Expr *) quals);
-}
-
 static bool
 is_int_eq_op(const OpExpr *op)
 {
@@ -91,41 +85,14 @@ resolve_join_var(const Query *d, const Node *n)
 }
 
 static bool
-route_flatten_spine(Node *n, List **rtis, List **quals)
+route_join(const JoinExpr *j, List **rtis, List **quals, void *arg)
 {
-	if (n == NULL)
+	if (j->jointype == JOIN_LEFT || j->jointype == JOIN_ANTI)
+		return sift_agg_scope_flatten(j->larg, rtis, quals, route_join, arg);
+	if (j->jointype != JOIN_INNER && j->jointype != JOIN_SEMI)
 		return false;
-	if (IsA(n, RangeTblRef))
-	{
-		*rtis = lappend_int(*rtis, ((RangeTblRef *) n)->rtindex);
-		return true;
-	}
-	if (IsA(n, FromExpr))
-	{
-		const FromExpr *f = (const FromExpr *) n;
-
-		if (f->quals != NULL)
-			*quals = list_concat(*quals, quals_list(f->quals));
-		foreach_ptr(Node, c, f->fromlist)
-			if (!route_flatten_spine(c, rtis, quals))
-				return false;
-		return true;
-	}
-	if (IsA(n, JoinExpr))
-	{
-		const JoinExpr *j = (const JoinExpr *) n;
-
-		if (j->jointype == JOIN_INNER || j->jointype == JOIN_SEMI)
-		{
-			if (j->quals != NULL)
-				*quals = list_concat(*quals, quals_list(j->quals));
-			return route_flatten_spine(j->larg, rtis, quals) &&
-				route_flatten_spine(j->rarg, rtis, quals);
-		}
-		if (j->jointype == JOIN_LEFT || j->jointype == JOIN_ANTI)
-			return route_flatten_spine(j->larg, rtis, quals);
-	}
-	return false;
+	*quals = list_concat(*quals, sift_agg_scope_quals(j->quals));
+	return sift_agg_scope_flatten(j->larg, rtis, quals, route_join, arg) && sift_agg_scope_flatten(j->rarg, rtis, quals, route_join, arg);
 }
 
 static bool
@@ -190,7 +157,7 @@ route_query_key(const Query *d, AttrNumber out_att, const SiftScopeLeg *legs, in
 		}
 	if (te == NULL || (tv = resolve_join_var(d, (const Node *) te->expr)) == NULL)
 		return false;
-	if (!route_flatten_spine((Node *) d->jointree, &rtis, &quals) || !list_member_int(rtis, tv->varno))
+	if (!sift_agg_scope_flatten((Node *) d->jointree, &rtis, &quals, route_join, NULL) || !list_member_int(rtis, tv->varno))
 		return false;
 	eq[neq++] = (RouteVarRef) {tv->varno, tv->varattno};
 	while (changed)
@@ -356,26 +323,49 @@ route_member_matches(ScopePlan *p, const RelOptInfo *dim, AttrNumber fact_att, i
 	return ok;
 }
 
+/* The scope index ix routes the fact itself, or through a scope summary of the fact built on it (summary: its oid) */
 bool
-sift_agg_scope_route_member(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *fact, RelOptInfo *dim, IndexOptInfo *ix, AttrNumber fact_att, int *ord, Oid *summary)
+sift_agg_scope_route_find(ScopePlan *p, IndexOptInfo *ix, Oid *summary, ScopeRouteMatch match, void *arg)
 {
-	ScopePlan	p = {.scope = scope,.root = root,.fact = fact,.index = ix,.route = true};
-
-	if (!sift_agg_scope || fact->reloptkind != RELOPT_BASEREL || !sift_agg_plain_table(planner_rt_fetch(fact->relid, root)))
-		return false;
-	if (sift_agg_scope_index_usable(&p, ix) && route_member_matches(&p, dim, fact_att, ord))
+	if (sift_agg_scope_index_usable(p, ix) && match(p, arg))
 	{
 		if (summary != NULL)
 			*summary = InvalidOid;
 		return true;
 	}
 	if (summary != NULL)
-		foreach_node(IndexOptInfo, candidate, fact->indexlist)
-			if (candidate->relam == sift_catalog()->scope_am && sift_agg_scope_candidate(&p, fact, candidate) &&
-				p.index == ix && route_member_matches(&p, dim, fact_att, ord))
+		foreach_node(IndexOptInfo, candidate, p->fact->indexlist)
+			if (candidate->relam == sift_catalog()->scope_am && sift_agg_scope_candidate(p, p->fact, candidate) &&
+				p->index == ix && match(p, arg))
 			{
 				*summary = candidate->indexoid;
 				return true;
 			}
 	return false;
+}
+
+typedef struct MemberRoute
+{
+	const RelOptInfo *dim;
+	AttrNumber	fact_att;
+	int		   *ord;
+} MemberRoute;
+
+static bool
+member_route_match(ScopePlan *p, void *arg)
+{
+	const MemberRoute *m = arg;
+
+	return route_member_matches(p, m->dim, m->fact_att, m->ord);
+}
+
+bool
+sift_agg_scope_route_member(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *fact, RelOptInfo *dim, IndexOptInfo *ix, AttrNumber fact_att, int *ord, Oid *summary)
+{
+	ScopePlan	p = {.scope = scope,.root = root,.fact = fact,.index = ix,.route = true};
+	MemberRoute m = {dim, fact_att, ord};
+
+	if (!sift_agg_scope || fact->reloptkind != RELOPT_BASEREL || !sift_agg_plain_table(planner_rt_fetch(fact->relid, root)))
+		return false;
+	return sift_agg_scope_route_find(&p, ix, summary, member_route_match, &m);
 }

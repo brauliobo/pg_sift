@@ -40,8 +40,8 @@
 #include "core/compat.h"
 
 /* The conditions of a query as its clauses: the parser keeps them as one expression, the planner as a list (the query of a sub-select it has planned) */
-static List *
-quals_of(const Node *quals)
+List *
+sift_agg_scope_quals(const Node *quals)
 {
 	return quals == NULL ? NIL : IsA(quals, List) ? (List *) quals : make_ands_implicit((Expr *) quals);
 }
@@ -193,10 +193,12 @@ holds_predicate(List *pred, List *clauses, int varno)
 	return predicate_implied_by(p, clauses, false) && predicate_implied_by(clauses, p, false);
 }
 
-/* The relations a join tree of inner joins reads, and the conditions it puts on them */
-static bool
-flatten(Node *n, List **rtis, List **quals)
+/* The relations a join tree reads and the conditions it puts on them; join decides how a JoinExpr flattens */
+bool
+sift_agg_scope_flatten(Node *n, List **rtis, List **quals, ScopeJoinFlatten join, void *arg)
 {
+	if (n == NULL)
+		return false;
 	if (IsA(n, RangeTblRef))
 	{
 		*rtis = lappend_int(*rtis, ((RangeTblRef *) n)->rtindex);
@@ -204,24 +206,22 @@ flatten(Node *n, List **rtis, List **quals)
 	}
 	if (IsA(n, FromExpr))
 	{
-		const FromExpr *f = (FromExpr *) n;
-
-		if (f->quals != NULL)
-			*quals = list_concat(*quals, quals_of(f->quals));
-		foreach_ptr(Node, c, f->fromlist)
-			if (!flatten(c, rtis, quals))
+		*quals = list_concat(*quals, sift_agg_scope_quals(((FromExpr *) n)->quals));
+		foreach_ptr(Node, c, ((FromExpr *) n)->fromlist)
+			if (!sift_agg_scope_flatten(c, rtis, quals, join, arg))
 				return false;
 		return true;
 	}
-	if (IsA(n, JoinExpr) && ((JoinExpr *) n)->jointype == JOIN_INNER && ((JoinExpr *) n)->alias == NULL)
-	{
-		const JoinExpr *j = (JoinExpr *) n;
+	return IsA(n, JoinExpr) && join((const JoinExpr *) n, rtis, quals, arg);
+}
 
-		if (j->quals != NULL)
-			*quals = list_concat(*quals, quals_of(j->quals));
-		return flatten(j->larg, rtis, quals) && flatten(j->rarg, rtis, quals);
-	}
-	return false;
+static bool
+inner_join(const JoinExpr *j, List **rtis, List **quals, void *arg)
+{
+	if (j->jointype != JOIN_INNER || j->alias != NULL)
+		return false;
+	*quals = list_concat(*quals, sift_agg_scope_quals(j->quals));
+	return sift_agg_scope_flatten(j->larg, rtis, quals, inner_join, arg) && sift_agg_scope_flatten(j->rarg, rtis, quals, inner_join, arg);
 }
 
 static const RangeTblEntry *
@@ -319,7 +319,7 @@ static bool
 plain_arm(const Query *a, List **rtis, List **quals)
 {
 	*rtis = *quals = NIL;
-	return select_only(a) && a->distinctClause == NIL && a->setOperations == NULL && flatten((Node *) a->jointree, rtis, quals);
+	return select_only(a) && a->distinctClause == NIL && a->setOperations == NULL && sift_agg_scope_flatten((Node *) a->jointree, rtis, quals, inner_join, NULL);
 }
 
 /* The first path reads the pairs relation alone; the second its joined relation (g) and the relation that lists the member of each group (m), in either order */
@@ -511,7 +511,7 @@ member_quals(const Query *q, const Node *member)
 {
 	List	   *where = NIL;
 
-	foreach_ptr(Node, x, quals_of(q->jointree->quals))
+	foreach_ptr(Node, x, sift_agg_scope_quals(q->jointree->quals))
 		if (!(IsA(x, NullTest) && ((NullTest *) x)->nulltesttype == IS_NOT_NULL && !((NullTest *) x)->argisrow && equal(((NullTest *) x)->arg, member)))
 			where = lappend(where, x);
 	return where;
@@ -541,7 +541,7 @@ match_left(const Query *q, const SiftScopeLeg legs[2])
 	m = ((RangeTblRef *) j->rarg)->rtindex;
 	if (plain_rte(q, g, legs[0].rel) == NULL || plain_rte(q, m, legs[1].via_rel) == NULL || !is_var(linitial(co->args), g, legs[0].member) || !is_var(lsecond(co->args), m, legs[1].via_member))
 		return NULL;
-	foreach_ptr(Node, x, quals_of(j->quals))
+	foreach_ptr(Node, x, sift_agg_scope_quals(j->quals))
 	{
 		if (join_clause(x, g, legs[1].member, m, legs[1].via_join))
 			joined = true;
@@ -921,7 +921,7 @@ union_condition_why(const ScopePlan *p, const Query *written, const SiftScopeLeg
 	const AttrNumber key = union_key_col(written, leg);
 	Expr	   *k;
 
-	foreach_ptr(Node, c, quals_of(p->root->parse->jointree->quals))
+	foreach_ptr(Node, c, sift_agg_scope_quals(p->root->parse->jointree->quals))
 		if (bms_equal(pull_varnos(p->root, c), bms_make_singleton(p->pairs->relid)) && !key_clause(c, p->pairs->relid, key, &k))
 			return psprintf("the union of the two paths of the scope has another condition: %s", sift_agg_deparse_planning(p->root, c, true));
 	return NULL;
