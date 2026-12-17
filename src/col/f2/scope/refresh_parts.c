@@ -62,48 +62,28 @@ v3_can_skip_partitions(const SiftScopeMeta *old, const SiftManifestRead *mr, boo
 	return true;
 }
 
-static uint32
-v3_read_dirty_runs(const SiftScopeMeta *old, const ScopePartitionV3 *pdirs, uint64 nparts_dir,
-				   const SiftManifestRead *mr, const bool *mr_dirty, ScopeGenerationRunV3 *out)
+typedef struct V3DirtyScan
 {
-	uint32		off = 0;
+	bool	   *mr_dirty;
+	ScopeGenerationRunV3 *runs;
+	uint32		nruns;
+	uint32		dirty_parts;
+	uint32		skipped_parts;
+	uint32		dirty_nman;
+	uint64		skipped_rows;
+	uint64		skipped_nparts;
+} V3DirtyScan;
 
-	for (int k = 0; k < mr->n; k++)
-	{
-		uint64		pidx;
-
-		if (!mr_dirty[k] || !v3_part_dir_find_in(pdirs, nparts_dir, mr->entries[k].part_id, &pidx))
-			continue;
-		if (pdirs[pidx].generation_runs_count > 0)
-		{
-			sift_scope_bytes_read(&old->part_dir, pdirs[pidx].generation_runs_off,
-								  pdirs[pidx].generation_runs_count * sizeof(*out), out + off);
-			off += (uint32) pdirs[pidx].generation_runs_count;
-		}
-	}
-	return off;
-}
-
-bool
-sift_f2s_v3_plan_diff(const SiftScopeMeta *old, const SiftManifestRead *mr, bool allow_skip,
-					  SiftV3DiffPlan *plan, SiftF2PartDiff *d)
+static void
+v3_collect_dirty_runs(const SiftScopeMeta *old, const SiftManifestRead *mr, V3DirtyScan *out)
 {
 	const uint64 nparts_dir = old->root_v3.npartitions;
-	ScopePartitionV3 *pdirs;
-	bool	   *old_seen;
-	uint32		ndirty_runs = 0,
-				dirty_parts = 0,
-				skipped_parts = 0,
-				dirty_nman = 0;
+	ScopePartitionV3 *pdirs = palloc(sizeof(*pdirs) * nparts_dir);
+	bool	   *old_seen = palloc0(nparts_dir);
 
-	memset(plan, 0, sizeof(*plan));
-	if (!v3_can_skip_partitions(old, mr, allow_skip))
-		return false;
-	pdirs = palloc(sizeof(*pdirs) * nparts_dir);
+	memset(out, 0, sizeof(*out));
 	sift_scope_bytes_read(&old->part_dir, old->root_v3.directory_off, sizeof(*pdirs) * nparts_dir, pdirs);
-	plan->mr_dirty = palloc0(Max(mr->n, 1));
-	old_seen = palloc0(nparts_dir);
-
+	out->mr_dirty = palloc0(Max(mr->n, 1));
 	for (int k = 0; k < mr->n; k++)
 	{
 		uint64		pidx;
@@ -116,49 +96,78 @@ sift_f2s_v3_plan_diff(const SiftScopeMeta *old, const SiftManifestRead *mr, bool
 				mr->entries[k].nparts <= pdirs[pidx].generation_runs_count &&
 				(mr->entries[k].nparts == 0) == (pdirs[pidx].generation_runs_count == 0))
 			{
-				d->kept_rows += mr->entries[k].total_rows;
-				d->nkept += mr->entries[k].nparts;
-				skipped_parts++;
+				out->skipped_rows += mr->entries[k].total_rows;
+				out->skipped_nparts += mr->entries[k].nparts;
+				out->skipped_parts++;
 				continue;
 			}
-			ndirty_runs += (uint32) pdirs[pidx].generation_runs_count;
+			out->nruns += (uint32) pdirs[pidx].generation_runs_count;
 		}
-		plan->mr_dirty[k] = true;
-		dirty_parts++;
-		dirty_nman += mr->entries[k].nparts;
+		out->mr_dirty[k] = true;
+		out->dirty_parts++;
+		out->dirty_nman += mr->entries[k].nparts;
 	}
+	/* Runs from partitions that merged/disappeared from mr may still belong to surviving part_gens. */
 	for (uint64 p = 0; p < nparts_dir; p++)
 		if (!old_seen[p])
-			ndirty_runs += (uint32) pdirs[p].generation_runs_count;
-
-	plan->runs = ndirty_runs > 0 ? palloc(sizeof(*plan->runs) * ndirty_runs) : NULL;
-	plan->nruns = ndirty_runs;
-	plan->dirty_parts = dirty_parts;
-	plan->skipped_parts = skipped_parts;
-	plan->dirty_nman = dirty_nman;
-	if (ndirty_runs > 0)
+			out->nruns += (uint32) pdirs[p].generation_runs_count;
+	out->runs = out->nruns > 0 ? palloc(sizeof(*out->runs) * out->nruns) : NULL;
+	if (out->nruns > 0)
 	{
-		uint32		off = v3_read_dirty_runs(old, pdirs, nparts_dir, mr, plan->mr_dirty, plan->runs);
+		uint32		off = 0;
 
+		for (int k = 0; k < mr->n; k++)
+		{
+			uint64		pidx;
+
+			if (!out->mr_dirty[k] || !v3_part_dir_find_in(pdirs, nparts_dir, mr->entries[k].part_id, &pidx))
+				continue;
+			if (pdirs[pidx].generation_runs_count > 0)
+			{
+				sift_scope_bytes_read(&old->part_dir, pdirs[pidx].generation_runs_off,
+									  pdirs[pidx].generation_runs_count * sizeof(*out->runs), out->runs + off);
+				off += (uint32) pdirs[pidx].generation_runs_count;
+			}
+		}
 		for (uint64 p = 0; p < nparts_dir; p++)
 		{
 			if (old_seen[p] || pdirs[p].generation_runs_count == 0)
 				continue;
 			sift_scope_bytes_read(&old->part_dir, pdirs[p].generation_runs_off,
-								  pdirs[p].generation_runs_count * sizeof(*plan->runs), plan->runs + off);
+								  pdirs[p].generation_runs_count * sizeof(*out->runs), out->runs + off);
 			off += (uint32) pdirs[p].generation_runs_count;
 		}
 	}
-	sift_f2s_gen_map_init(&plan->named, Max(ndirty_runs, 1U));
-	for (uint32 r = 0; r < ndirty_runs; r++)
+	pfree(old_seen);
+	pfree(pdirs);
+}
+
+bool
+sift_f2s_v3_plan_diff(const SiftScopeMeta *old, const SiftManifestRead *mr, bool allow_skip,
+					  SiftV3DiffPlan *plan, SiftF2PartDiff *d)
+{
+	V3DirtyScan scan;
+
+	memset(plan, 0, sizeof(*plan));
+	if (!v3_can_skip_partitions(old, mr, allow_skip))
+		return false;
+	v3_collect_dirty_runs(old, mr, &scan);
+	d->kept_rows += scan.skipped_rows;
+	d->nkept += scan.skipped_nparts;
+	plan->mr_dirty = scan.mr_dirty;
+	plan->runs = scan.runs;
+	plan->nruns = scan.nruns;
+	plan->dirty_parts = scan.dirty_parts;
+	plan->skipped_parts = scan.skipped_parts;
+	plan->dirty_nman = scan.dirty_nman;
+	sift_f2s_gen_map_init(&plan->named, Max(scan.nruns, 1U));
+	for (uint32 r = 0; r < scan.nruns; r++)
 	{
 		uint32		have;
 
 		if (plan->runs[r].part_gen != 0 && !sift_f2s_gen_map_find(&plan->named, plan->runs[r].part_gen, &have))
 			sift_f2s_gen_map_put(&plan->named, plan->runs[r].part_gen, r);
 	}
-	pfree(old_seen);
-	pfree(pdirs);
 	return true;
 }
 
@@ -178,7 +187,6 @@ sift_f2s_v3_runs_build(const SiftScopeMeta *old, const SiftManifestRead *mr, boo
 {
 	const uint64 nparts_dir = old->root_v3.npartitions;
 	const bool	can_lazy = v3_can_skip_partitions(old, mr, allow_lazy);
-	ScopePartitionV3 *pdirs = NULL;
 	bool	   *mr_dirty = NULL;
 	uint32		nruns = 0,
 				loaded = 0,
@@ -188,33 +196,15 @@ sift_f2s_v3_runs_build(const SiftScopeMeta *old, const SiftManifestRead *mr, boo
 	memset(idx, 0, sizeof(*idx));
 	if (can_lazy)
 	{
-		pdirs = palloc(sizeof(*pdirs) * nparts_dir);
-		sift_scope_bytes_read(&old->part_dir, old->root_v3.directory_off, sizeof(*pdirs) * nparts_dir, pdirs);
-		mr_dirty = palloc0(Max(mr->n, 1));
-		for (int k = 0; k < mr->n; k++)
-		{
-			uint64		pidx;
+		V3DirtyScan scan;
 
-			if (v3_part_dir_find_in(pdirs, nparts_dir, mr->entries[k].part_id, &pidx) &&
-				v3_entry_all_at_watermark(&mr->entries[k], old->hdr.flags) &&
-				mr->entries[k].manifest_gen <= old->hdr.max_part_gen &&
-				mr->entries[k].nparts <= pdirs[pidx].generation_runs_count &&
-				(mr->entries[k].nparts == 0) == (pdirs[pidx].generation_runs_count == 0))
-			{
-				lazy++;
-				lazy_rows += mr->entries[k].total_rows;
-				continue;
-			}
-			mr_dirty[k] = true;
-			loaded++;
-			if (v3_part_dir_find_in(pdirs, nparts_dir, mr->entries[k].part_id, &pidx))
-				nruns += (uint32) pdirs[pidx].generation_runs_count;
-		}
-		idx->runs = nruns > 0 ? palloc(sizeof(*idx->runs) * nruns) : NULL;
-		idx->nruns = nruns;
-		if (nruns > 0)
-			(void) v3_read_dirty_runs(old, pdirs, nparts_dir, mr, mr_dirty, idx->runs);
-		pfree(pdirs);
+		v3_collect_dirty_runs(old, mr, &scan);
+		mr_dirty = scan.mr_dirty;
+		idx->runs = scan.runs;
+		idx->nruns = nruns = scan.nruns;
+		loaded = scan.dirty_parts;
+		lazy = scan.skipped_parts;
+		lazy_rows = scan.skipped_rows;
 	}
 	else
 	{

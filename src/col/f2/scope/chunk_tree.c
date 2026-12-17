@@ -922,10 +922,30 @@ sift_scope_ctree_open(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint
 		return false;
 	r->hot_start = palloc0((hdr.nchunks + 1) * sizeof(uint64));
 	r->cold_start = palloc0((hdr.nchunks + 1) * sizeof(uint64));
+	r->key_chunks = palloc(hdr.nchunks * sizeof(uint16));
+	r->key_chunk_max_hi = palloc(hdr.nchunks * sizeof(int64));
+	r->nkey_chunks = 0;
 	for (uint16 c = 0; c < hdr.nchunks; c++)
 	{
 		r->hot_start[c + 1] = r->hot_start[c] + r->chunks[c].hot_raw_len;
 		r->cold_start[c + 1] = r->cold_start[c] + r->chunks[c].cold_raw_len;
+		if (r->chunks[c].key_count > 0)
+		{
+			uint16		pos = r->nkey_chunks++;
+
+			while (pos > 0 && r->chunks[r->key_chunks[pos - 1]].key_lo > r->chunks[c].key_lo)
+			{
+				r->key_chunks[pos] = r->key_chunks[pos - 1];
+				pos--;
+			}
+			r->key_chunks[pos] = c;
+		}
+	}
+	for (uint16 i = 0; i < r->nkey_chunks; i++)
+	{
+		const int64 hi = r->chunks[r->key_chunks[i]].key_hi;
+
+		r->key_chunk_max_hi[i] = i == 0 ? hi : Max(r->key_chunk_max_hi[i - 1], hi);
 	}
 	if (r->hot_start[hdr.nchunks] != r->hot_hdr_start - r->cold_end || r->cold_start[hdr.nchunks] != r->cold_end)
 		return false;

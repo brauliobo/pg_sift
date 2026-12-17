@@ -33,69 +33,69 @@ sift_f2s_mark_dirty_chunks(const ScopeChunkReader *ocr, const int64 *part_keys,
 						   const SiftScopeDirty *edits, uint32 nkeys,
 						   bool *chunk_dirty, uint64 *est_bytes_out)
 {
-	const uint16 nchunks = ocr->hdr.nchunks;
+	const uint16 nkey_chunks = ocr->nkey_chunks;
 	uint32		dirty = 0;
 	uint32		visits = 0;
 
-	if (nchunks == 0 || nkeys == 0)
+	if (nkey_chunks == 0 || nkeys == 0)
 	{
 #ifdef SIFT_TESTING
-		elog(DEBUG1, "scope dirty chunks: total=%u dirty=0 visits=0", nchunks);
+		elog(DEBUG1, "scope dirty chunks: total=%u dirty=0 visits=0", ocr->hdr.nchunks);
 #endif
 		return 0;
 	}
-	if (nkeys < nchunks)
+	if (nkeys < nkey_chunks)
 	{
+		bool		seen[SIFT_SCOPE_CTREE_MAX_CHUNKS] = {0};
+		bool	   *marked = chunk_dirty != NULL ? chunk_dirty : seen;
 		uint16		c_lo = 0;
 
-		for (uint32 k = 0; k < nkeys && c_lo < nchunks; k++)
+		for (uint32 k = 0; k < nkeys && c_lo < nkey_chunks; k++)
 		{
 			const int64 key = part_keys != NULL ? part_keys[k] : edits[k].key;
 			uint16		lo = c_lo,
-						hi = nchunks;
+						hi = nkey_chunks;
 
 			while (lo < hi)
 			{
 				uint16		mid = lo + (hi - lo) / 2;
 
 				visits++;
-				if (ocr->chunks[mid].key_hi < key)
+				if (ocr->key_chunk_max_hi[mid] < key)
 					lo = mid + 1;
 				else
 					hi = mid;
 			}
-			if (lo >= nchunks)
+			if (lo >= nkey_chunks)
 				break;
 			c_lo = lo;
-			if (ocr->chunks[lo].key_count > 0 && ocr->chunks[lo].key_lo <= key)
+			for (uint16 i = lo; i < nkey_chunks; i++)
 			{
-				if (chunk_dirty == NULL || !chunk_dirty[lo])
+				const uint16 c = ocr->key_chunks[i];
+				const ScopeKeyRangeChunk *ch = &ocr->chunks[c];
+
+				if (ch->key_lo > key)
+					break;
+				if (ch->key_hi >= key && !marked[c])
 				{
-					if (chunk_dirty != NULL)
-						chunk_dirty[lo] = true;
+					marked[c] = true;
 					dirty++;
 					if (est_bytes_out != NULL)
-						*est_bytes_out += (uint64) ocr->chunks[lo].hot_len + ocr->chunks[lo].cold_len;
+						*est_bytes_out += (uint64) ch->hot_len + ch->cold_len;
 				}
-				while (k + 1 < nkeys && (part_keys != NULL ? part_keys[k + 1] : edits[k + 1].key) <= ocr->chunks[lo].key_hi)
-					k++;
-				c_lo = lo + 1;
 			}
 		}
 	}
 	else
 	{
-		uint32		k_lo = 0;
-
-		for (uint16 c = 0; c < nchunks && k_lo < nkeys; c++)
+		for (uint16 i = 0; i < nkey_chunks; i++)
 		{
+			const uint16 c = ocr->key_chunks[i];
 			const ScopeKeyRangeChunk *ch = &ocr->chunks[c];
-			uint32		lo = k_lo,
+			uint32		lo = 0,
 						hi = nkeys;
 
 			visits++;
-			if (ch->key_count == 0)
-				continue;
 			while (lo < hi)
 			{
 				uint32		mid = lo + (hi - lo) / 2;
@@ -106,7 +106,6 @@ sift_f2s_mark_dirty_chunks(const ScopeChunkReader *ocr, const int64 *part_keys,
 				else
 					hi = mid;
 			}
-			k_lo = lo;
 			if (lo < nkeys && (part_keys != NULL ? part_keys[lo] : edits[lo].key) <= ch->key_hi)
 			{
 				if (chunk_dirty != NULL)
@@ -118,7 +117,7 @@ sift_f2s_mark_dirty_chunks(const ScopeChunkReader *ocr, const int64 *part_keys,
 		}
 	}
 #ifdef SIFT_TESTING
-	elog(DEBUG1, "scope dirty chunks: total=%u dirty=%u visits=%u", nchunks, dirty, visits);
+	elog(DEBUG1, "scope dirty chunks: total=%u dirty=%u visits=%u", ocr->hdr.nchunks, dirty, visits);
 #else
 	(void) visits;
 #endif

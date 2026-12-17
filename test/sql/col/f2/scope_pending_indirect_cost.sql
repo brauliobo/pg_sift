@@ -89,12 +89,12 @@ BEGIN
 	SET LOCAL sift.enable_agg = on;
 	SET LOCAL sift.enable_scan = on;
 	SET LOCAL sift.enable_col_scan = on;
-	EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON, TIMING OFF, SIFT) CREATE TEMP TABLE _ctrl AS ' || ctrl_q INTO j;
+	EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON, TIMING OFF) CREATE TEMP TABLE _ctrl AS ' || ctrl_q INTO j;
 	p := j#>'{0,Plan}';
 	ctrl_touches := (p->>'Shared Hit Blocks')::int + (p->>'Shared Read Blocks')::int
 	              + (p->>'Local Hit Blocks')::int + (p->>'Local Read Blocks')::int;
 
-	EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON, TIMING OFF, SIFT) CREATE TEMP TABLE _got AS ' || q INTO j;
+	EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON, TIMING OFF) CREATE TEMP TABLE _got AS ' || q INTO j;
 	p := j#>'{0,Plan}';
 	n := jsonb_path_query_first(p, 'strict $.** ? (exists(@."Custom Plan Provider") && @."Actual Loops" > 0)');
 	got_touches := (p->>'Shared Hit Blocks')::int + (p->>'Shared Read Blocks')::int

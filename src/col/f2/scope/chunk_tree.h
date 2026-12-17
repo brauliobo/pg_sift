@@ -271,6 +271,9 @@ struct ScopeChunkReader
 	MemoryContext cx;
 	ScopeChunkTreeHdr hdr;
 	ScopeKeyRangeChunk *chunks;
+	uint16	   *key_chunks;
+	int64	   *key_chunk_max_hi;
+	uint16		nkey_chunks;
 	uint64	   *hot_start;
 	uint64	   *cold_start;
 	ScopePlaneSpan spans[SIFT_SCOPE_SECTIONS_CAP];
