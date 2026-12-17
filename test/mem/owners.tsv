@@ -4310,7 +4310,7 @@ col/f2/derived/idle_tail.c	allocate*6 loop*12	sift_derived_move_idle_tail
 col/f2/derived/idle_tail.c	loop*3 read	live_tail_part
 col/f2/derived/inspect.c		derived_dirty_summary sift_derived_status
 col/f2/derived/inspect.c	allocate loop	read_base_parts
-col/f2/derived/inspect.c	loop	collect_base_parts derived_status_read_cb sift_derived_inspect_parts sift_derived_ledger_gens
+col/f2/derived/inspect.c	loop	base_has_col_delta collect_base_parts derived_status_read_cb sift_derived_inspect_parts sift_derived_ledger_gens
 col/f2/derived/inspect.c	loop*2	derived_dirty_exact
 col/f2/derived/inspect.c	loop*5	check_storage
 col/f2/derived/ledger.c	allocate	track_payload_gen

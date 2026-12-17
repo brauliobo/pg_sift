@@ -212,8 +212,7 @@ plan_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry 
 		SiftColDeltaAnchor anchor = sift_manifest_read_col_delta(rel, e);
 
 		*settle_deltas = fold != INDEX_DELTA_FOLD_ALL && rel->rd_rel->relkind == RELKIND_INDEX &&
-			spec->preagg_decl == NULL && spec->kll == NULL && !sift_f2_fold_due(rel, anchor, e->total_bytes) &&
-			!(fold == INDEX_DELTA_FOLD_AGG && sift_derived_has_preagg(rel));
+			spec->preagg_decl == NULL && spec->kll == NULL && !sift_f2_fold_due(rel, anchor, e->total_bytes);
 		if (!*settle_deltas)
 			chain.nfold = sift_col_delta_fold_gens(rel, e, parts, np, horizon, fold != INDEX_DELTA_BATCH || (compact & SIFT_COMPACT_FOLD_DELTA) != 0, folds, 0);
 		chain.dirty_time = anchor.flags & (SIFT_CDLA_DIRTY_TIME0 | SIFT_CDLA_DIRTY_TIME1);

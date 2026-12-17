@@ -280,6 +280,7 @@ TESTING_REGRESS += col/f2/update_fanout
 TESTING_REGRESS += col/f2/ux_progress
 TESTING_REGRESS += col/f2/vacuum_aborted_deleter
 TESTING_REGRESS += col/f2/vacuum_horizon
+TESTING_REGRESS += col/f2/vacuum_small_coldelta_no_l2_fold
 TESTING_REGRESS += col/f2/wal_conflict_horizons
 TESTING_REGRESS += col/f2/wide_parts_scale
 TESTING_REGRESS += col/f2/zero_unsupported

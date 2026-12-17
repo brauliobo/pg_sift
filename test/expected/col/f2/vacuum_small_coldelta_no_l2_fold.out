@@ -1,0 +1,11 @@
+\set ECHO none
+l2_before_present|t
+before_vac_scope_parity|t
+before_vac_preagg_parity|t
+plain_vac_no_l2_rewrite|t
+plain_vac_derived_fresh|t
+after_vac_scope_parity|t
+after_vac_preagg_parity|t
+freeze_vac_folds_l2|t
+after_freeze_scope_parity|t
+after_freeze_preagg_parity|t

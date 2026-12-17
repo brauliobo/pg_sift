@@ -240,6 +240,23 @@ derived_dirty_exact(Relation heap, Relation index, const SiftDerivedBase *bindin
 	sift_horizon_read_unguard(binding->rel, base_guarded);
 }
 
+static bool
+base_has_col_delta(Relation base)
+{
+	bool		guarded = sift_horizon_read_guard(base);
+	const SiftPlanSnapshot *plan = sift_plan_cache_get(base, CurrentMemoryContext);
+	bool		has = false;
+
+	for (int i = 0; i < plan->npartitions; i++)
+		if ((plan->partitions[i].flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
+		{
+			has = true;
+			break;
+		}
+	sift_horizon_read_unguard(base, guarded);
+	return has;
+}
+
 static SiftDerivedDirty
 derived_dirty_summary(Relation heap, Relation index, const SiftColMetaPageData *meta,
 					  const SiftDerivedBase *binding, const SiftDerivedLedger *ledger,
@@ -316,7 +333,9 @@ derived_dirty_summary(Relation heap, Relation index, const SiftColMetaPageData *
 				}
 			}
 			if (!dirty.base_behind && !dirty.resume_pending && !dirty.lookup_dirty &&
-				!dirty.lookup_unknown && !dirty.pairs_dirty)
+				!dirty.lookup_unknown && !dirty.pairs_dirty &&
+				!(sift_derived_track_col_delta(index, ops, &ledger->header) &&
+				  base_has_col_delta(binding->rel)))
 			{
 				if (lplanner.ready)
 					sift_lookup_planner_close(&lplanner);

@@ -59,10 +59,10 @@ else
 	skip 1 "pg_walinspect not installed"
 fi
 
-# Dirty all 300 partitions, flush and compact L0->L1 so full refresh + retirement executes
+# Dirty all 300 partitions and fold them so full refresh + retirement executes
 sql n \
 	"UPDATE items SET val = val + 1 WHERE (id % 256) = 11" \
-	"VACUUM items" \
+	"VACUUM (FREEZE) items" \
 	"SELECT count(*) FROM sift._test_f2_partitions('items_col') p
 		WHERE p.has_slab AND sift._test_f2_slab_flush('items_col', p.part_id, p.key_lo)" \
 	"SELECT count(*) FROM sift._test_f2_partitions('items_col') p
