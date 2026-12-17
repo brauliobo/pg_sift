@@ -447,6 +447,7 @@ walk_level(Query *q, ReaderOutputs outputs, bool whole, bool uncond, ReadWalk *r
 	List	   *local_mat_deps = NIL;
 	List	   *lat_raising_rtis = NIL;
 	List	   *read_ctes = NIL;
+	List	   *mat_bar_ctes = NIL;
 	Bitmapset  *uncond_reach_rtis = NULL,
 			   *child_uncond_rtis = NULL,
 			   *read_reach_rtis = NULL,
@@ -675,10 +676,19 @@ walk_level(Query *q, ReaderOutputs outputs, bool whole, bool uncond, ReadWalk *r
 				sub_raises |= child_raises == READER_RAISES;
 			sub_excused |= child_raises == READER_RAISES_EXCUSED;
 			if (child_reads)
+			{
+				const bool	mat_bar = cte_uncond && child_bar;
+				const bool	mat_qbar = cte_uncond && child_qbar;
+
 				read_ctes = lappend(read_ctes, cte);
+				if (mat_bar)
+					mat_bar_ctes = lappend(mat_bar_ctes, cte);
+				all_bar &= mat_bar;
+				has_bar |= mat_bar;
+				all_qbar &= mat_qbar;
+				has_qbar |= mat_qbar;
+			}
 			reads |= child_reads;
-			all_bar &= !child_reads;
-			all_qbar &= !child_reads;
 			if (rw->where_raises && child_reads && cte_uncond)
 				rw->materialized_readers = list_append_unique_ptr(rw->materialized_readers, cte);
 			if (child_uncond_reach)
@@ -702,6 +712,7 @@ walk_level(Query *q, ReaderOutputs outputs, bool whole, bool uncond, ReadWalk *r
 		const bool	skip_tlist = !direct && !uncovered && all_bar && has_bar;
 		bool		pre_scan_raises = true;
 		bool		own_unexcused = false, quiet_barrier;
+		CommonTableExpr *post_mat_barrier = NULL;
 
 		foreach_int(lrti, lat_raising_rtis)
 		{
@@ -728,11 +739,24 @@ walk_level(Query *q, ReaderOutputs outputs, bool whole, bool uncond, ReadWalk *r
 		reads |= sw.reads;
 		all_bar &= !sw.reads;
 		all_qbar &= !sw.reads;
+		if (reads && skip_tlist && !sw.reads && sw.raises == READER_QUIET && mat_bar_ctes != NIL)
+		{
+			CommonTableExpr *mbar = sift_cte_query_mat_barrier(q, f, rw->stack, rw->owner, rw->name);
+
+			if (mbar != NULL && list_member_ptr(mat_bar_ctes, mbar))
+			{
+				post_mat_barrier = mbar;
+				rw->mat_barriers = list_append_unique_ptr(rw->mat_barriers, mbar);
+				sub_unexcused = false;
+			}
+		}
 		quiet_barrier = rw->quiet_body && ((!rtable_reads && !sw.reads) || (!direct && all_qbar && has_qbar));
 		rw->full_join_order_needed |= reads && post_join_filter;
 		own_raises = !(reads && post_join_filter) && !list_member_ptr(rw->safe_queries, q) &&
 			query_own_raises(f, direct, (direct && !uncovered && rw->rest_raises) || rw->quiet_body,
 							 skip_tlist && !sw.reads, &pre_scan_raises, rw);
+		if (skip_tlist && !sw.reads && mat_bar_ctes != NIL && !own_raises)
+			rw->mat_barriers = list_concat_unique_ptr(rw->mat_barriers, mat_bar_ctes);
 		if (own_raises)
 		{
 			List	   *outer = list_copy_tail(rw->stack, 1);
@@ -769,9 +793,9 @@ walk_level(Query *q, ReaderOutputs outputs, bool whole, bool uncond, ReadWalk *r
 				else if (where_float_fold && plain_mat_reader && !exact_fold)
 					rw->fold_inputs = list_append_unique_ptr(rw->fold_inputs, linitial(local_mat_deps));
 			}
-			else if (reads && quiet_barrier)
+			else if (reads && (quiet_barrier || post_mat_barrier != NULL))
 			{
-				/* Quiet body is isolated behind materialized CTEs or query-level barriers. */
+				/* Body is isolated behind a materialized CTE barrier or quiet-body barrier. */
 			}
 			else if (rw->only_hoist_where && !pre_scan_raises &&
 					 ((q->limitCount == NULL && q->limitOffset == NULL) || grouped_bounds) &&
@@ -849,6 +873,7 @@ walk_level(Query *q, ReaderOutputs outputs, bool whole, bool uncond, ReadWalk *r
 	bms_free(full_join_leaves); bms_free(excused_readers); bms_free(independent_rtis);
 	list_free(lat_raising_rtis);
 	list_free(read_ctes);
+	list_free(mat_bar_ctes);
 	list_free(rconds);
 	rw->stack = list_delete_first(rw->stack);
 	pfree(rt_flags);
@@ -888,7 +913,7 @@ try_readers(Query *top, const CommonTableExpr *cte, ReadWalk rw, bool *serial_ap
 		(rw.quiet_body ||
 		 (rw.readers == cte->cterefcount &&
 		  (!rw.where_raises || rw.where_covered || rw.used_exact_where) &&
-		  (!rw.rest_raises || (rw.rest_whole && rw.rest_uncond)) &&
+		  (!rw.rest_raises || rw.rest_uncond) &&
 		  (!rw.union_sibling_raises || (rw.all_covered && rw.rest_whole && rw.all_uncond)) &&
 		  (rw.all_covered || bms_is_subset(rw.raising, rw.covered)) &&
 		  sift_cte_resolve_uncond_reach_ctes(rw.uncond_reach_ctes, rw.mat_edge_ctes, rw.mat_edge_deps, rw.need_uncond_groups, &rw.mat_barriers)));

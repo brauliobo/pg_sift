@@ -918,7 +918,7 @@ FROM cte_fix_cases
 WHERE label = 'microd neg: outer raising WHERE div0';
                 label                 | target_cte_scans | same_ok 
 --------------------------------------+------------------+---------
- microd neg: outer raising WHERE div0 |                1 | t
+ microd neg: outer raising WHERE div0 |                0 | t
 (1 row)
 
 INSERT INTO ev_win VALUES (99999, 2, 'b2', '2025-01-15', '[{"k":"k0","v":"bad"}]'::jsonb);
@@ -936,7 +936,7 @@ ORDER BY label COLLATE "C";
  microd neg: outer EC-contradictory WHERE    |                2 | t        | 22P02
  microd neg: outer LIMIT 1                   |                1 | t        | 22P02
  microd neg: outer WHERE false               |                1 | t        | <empt
- microd neg: outer raising WHERE div0        |                1 | t        | 22P02
+ microd neg: outer raising WHERE div0        |                0 | t        | 22P02
  microd pos: mat CTE barrier outer WHERE     |                0 | t        | 22P02
 (9 rows)
 

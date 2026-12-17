@@ -184,6 +184,8 @@ extern void sift_cte_mat_barrier_props(const Query *q, const Query *f, const Lis
 									   const Query *owner, const char *name,
 									   bool whole, uint8 *rt_flags, int nrtable,
 									   List **barriers_out);
+extern CommonTableExpr *sift_cte_query_mat_barrier(const Query *q, const Query *f, const List *stack,
+												   const Query *owner, const char *name);
 extern bool sift_cte_lateral_subq_after_body_ok(const Query *q, Index lat_rti, const Bitmapset *uncond_reach_rtis,
 												struct HTAB *folded_cache, const List *stack,
 												const List *parents_top_first, const Query *owner,
