@@ -51,6 +51,7 @@ static bool notice_refusals = false;
 static bool count_refusals = false;
 static bool explaining = false;			/* EXPLAIN (SIFT): the statement being explained is planned, its refusals are kept for the plan's report */
 static List *explained;
+static List *executed_preagg_oids;		/* stored preagg OIDs executed during EXPLAIN (ANALYZE, SIFT), reconciled in agg_explain_take() */
 static MemoryContext explain_cx;			/* the context of the EXPLAIN statement: it holds explained until the plan is printed */
 static Tuplestorestate *why_store;
 static TupleDesc why_desc;
@@ -665,7 +666,7 @@ reset_arms_state(void) { arms = trial_refusals = NIL; trial_depth = 0; cur_query
 static void
 forget_cx(void *arg)
 {
-	if (arg == explain_cx) { explain_cx = NULL; explained = NIL; explaining = false; }
+	if (arg == explain_cx) { explain_cx = NULL; explained = NIL; executed_preagg_oids = NIL; explaining = false; }
 	if (arg == arms_cx) { arms_cx = NULL; reset_arms_state(); noticing = false; }
 	if (arg == watched_cx) watched_cx = NULL;
 	set_explain_refusals();
@@ -690,9 +691,21 @@ watched(void)
 void
 agg_explain_begin(void)
 {
-	explaining = true; explained = NIL; reset_arms_state();
+	explaining = true; explained = NIL; executed_preagg_oids = NIL; reset_arms_state();
 	explain_cx = arms_cx = watched();
 	set_explain_refusals();
+}
+
+void
+sift_agg_note_preagg_used(Oid index_oid)
+{
+	MemoryContext old;
+
+	if (explain_cx == NULL || !OidIsValid(index_oid))
+		return;
+	old = MemoryContextSwitchTo(explain_cx);
+	executed_preagg_oids = list_append_unique_oid(executed_preagg_oids, index_oid);
+	MemoryContextSwitchTo(old);
 }
 
 void
@@ -721,8 +734,22 @@ agg_explain_take(void)
 	List	   *notes;
 
 	agg_explain_planned(NULL);
-	notes = explained;
+	if (executed_preagg_oids != NIL && explained != NIL && explain_cx != NULL)
+	{
+		MemoryContext old = MemoryContextSwitchTo(explain_cx);
+		List	   *kept = NIL;
+
+		foreach_ptr(SiftRefusalNote, n, explained)
+			if (!(n->slug != NULL && strcmp(n->slug, "cost") == 0 &&
+				  OidIsValid(n->candidate_oid) && list_member_oid(executed_preagg_oids, n->candidate_oid)))
+				kept = lappend(kept, n);
+		MemoryContextSwitchTo(old);
+		notes = kept;
+	}
+	else
+		notes = explained;
 	explained = NIL;
+	executed_preagg_oids = NIL;
 	explain_cx = NULL;
 	return notes;
 }
@@ -731,7 +758,7 @@ agg_explain_take(void)
 static void
 forget_arms(void)
 {
-	explained = NIL; explaining = noticing = false; reset_arms_state();
+	explained = NIL; executed_preagg_oids = NIL; explaining = noticing = false; reset_arms_state();
 	explain_cx = arms_cx = NULL;
 	set_explain_refusals();
 }

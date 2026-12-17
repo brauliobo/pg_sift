@@ -16,6 +16,7 @@
 #include "table/f2/col_delta/col_delta.h"
 #include "core/maint/sched.h"
 
+#include "agg/refuse.h"
 #include "col/f2/agg/preagg_elem.h"
 #include "col/f2/agg/preagg_lattice.h"
 #include "col/f2/agg/preagg_source.h"
@@ -700,6 +701,7 @@ sift_preagg_stored_scan(SiftPreaggStored *stored)
 	if (!stored->scanned)
 	{
 		pgstat_count_index_scan(stored->index);
+		sift_agg_note_preagg_used(RelationGetRelid(stored->index));
 		sift_maint_rel_obs_note_preagg(MyDatabaseId, RelationGetRelid(stored->index), 1, 0, 0);
 		stored->scanned = true;
 	}

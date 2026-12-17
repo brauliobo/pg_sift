@@ -141,6 +141,7 @@ typedef void (*SiftAggWhySelectFn) (RawStmt *raw, const char *sql, const struct 
 extern void sift_agg_why_execute(const ExecuteStmt *es, const char *sql, SiftAggWhySelectFn on_select);
 extern void agg_explain_planned(const struct PlannedStmt *ps);
 extern List *agg_explain_take(void);
+extern void sift_agg_note_preagg_used(Oid index_oid);
 extern bool sift_agg_refusal_row(int i, const char **slug, const char **text, const char **action, bool *limit);
 
 extern void sift_agg_refuse_init(void);

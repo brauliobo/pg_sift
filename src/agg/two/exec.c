@@ -153,6 +153,30 @@ sort_groups(TwoState *st)
 }
 
 static bool
+cohort_star_shareable(const SiftAggState *lead, const SiftAggState *cand)
+{
+	const SiftAggExt *x = lead->spec->ext,
+			   *y = cand->spec->ext;
+
+	if (lead->star == NULL || cand->star == NULL || x == NULL || y == NULL || x->ndims != y->ndims)
+		return false;
+	for (int d = 0; d < x->ndims; d++)
+	{
+		const SiftAggXDim *xd = &x->dim[d],
+				   *yd = &y->dim[d];
+
+		if (xd->mode != yd->mode || xd->nkeys != yd->nkeys || xd->null_safe != yd->null_safe)
+			return false;
+		if (sift_star_keeps_fact(xd->mode))
+			continue;
+		for (int k = 0; k < xd->nkeys; k++)
+			if (xd->fsrc[k] != yd->fsrc[k] || xd->fatt[k] != yd->fatt[k] || xd->ftype[k] != yd->ftype[k])
+				return false;
+	}
+	return true;
+}
+
+static bool
 arm_star_open(SiftAggState *ist, const SiftTwoExtPlan *plan)
 {
 	const SiftAggExt *x = ist->spec->ext;
@@ -582,15 +606,34 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 					int			nkeys = src0->nkeys;
 					volatile bool ok_multi = false;
 
-					for (int i = 0; i < ncohort; i++)
-					{
-						const int	a = cohort[i];
+					bool		share_star = ists[cohort[0]]->star != NULL;
 
-						n_opened = i + 1;
-						if (!arm_star_open(ists[a], &plans[a]))
+					for (int i = 1; i < ncohort && share_star; i++)
+						share_star = cohort_star_shareable(ists[cohort[0]], ists[cohort[i]]);
+					if (share_star)
+					{
+						n_opened = 1;
+						stars_ok = arm_star_open(ists[cohort[0]], &plans[cohort[0]]);
+						for (int i = 1; i < ncohort && stars_ok; i++)
 						{
-							stars_ok = false;
-							break;
+							const int	a = cohort[i];
+
+							if (!ists[a]->sources[0].ops->jsonb->two_lookup_distinct_ok(ists[cohort[0]]->star, &plans[a]))
+								stars_ok = false;
+						}
+					}
+					else
+					{
+						for (int i = 0; i < ncohort; i++)
+						{
+							const int	a = cohort[i];
+
+							n_opened = i + 1;
+							if (!arm_star_open(ists[a], &plans[a]))
+							{
+								stars_ok = false;
+								break;
+							}
 						}
 					}
 					if (!stars_ok)
@@ -669,7 +712,7 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 							.inner_group = sift_agg_group_new(ists[a]->sources[0].spec, icxs[i],
 															  csss[a]->ss.ss_ScanTupleSlot->tts_tupleDescriptor),
 							.stats = &ists[a]->stats,
-							.star = ists[a]->star,
+							.star = share_star ? ists[cohort[0]]->star : ists[a]->star,
 							.cov = cov,
 							.allow_bail = fold_was_null,
 							.allow_partial = cohort_stream_ok

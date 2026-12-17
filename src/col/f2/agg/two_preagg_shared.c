@@ -4,8 +4,11 @@
  */
 #include "postgres.h"
 
+#include "catalog/pg_statistic.h"
 #include "port/pg_bitutils.h"
+#include "storage/bufmgr.h"
 #include "utils/memutils.h"
+#include "utils/syscache.h"
 
 #include "agg/vexpr/str.h"
 #include "col/f2/agg/preagg_source.h"
@@ -1051,6 +1054,70 @@ shared_probe_granule_cb(void *arg, const SiftF2GranOffer *o)
 		}
 }
 
+/*
+ * Cost one shared selective raw stream against whole-part stored cubes before opening any
+ * stored payload. When a star filter is highly selective on a calendar-aligned window, reading
+ * and decompressing a whole-part cube across all entities costs more I/O and CPU than one
+ * shared stream of the surviving rows.
+ */
+static bool
+shared_rollup_worth_stored(const TwoSharedScan *sh, Relation heap, Relation index)
+{
+	const TwoPreaggCtx *ctx = &sh->ctxs[0];
+	const UnRun *lead = ctx->u;
+	const SiftAggExt *x = lead->x;
+	double		base_rows,
+				base_pages,
+				star_sel = 1.0,
+				stream_cost,
+				stored_cost;
+	uint64		joint_cube_pages = 0;
+
+	if (sift_agg_force || sh->cov == NULL || !sh->allow_bail_all ||
+		ctx->stored == NIL || lead->star == NULL || lead->pipe == NULL || x == NULL)
+		return true;
+	if (ctx->range_dim >= 0 && !sift_agg_preagg_range_month_aligned(lead->pipe->dim[ctx->range_dim]))
+		return true;
+	base_rows = Max((double) heap->rd_rel->reltuples, 1.0);
+	for (int d = 0; d < x->ndims; d++)
+	{
+		const SiftAggXDim *xd = &x->dim[d];
+		const SiftStarDim *dim = lead->pipe->dim[d];
+		HeapTuple	tp;
+
+		if (d == ctx->range_dim || sift_star_keeps_fact(xd->mode) ||
+			xd->nkeys != 1 || xd->fsrc[0] != SAGG_SRC_ATTR || dim == NULL || dim->nrng > 0)
+			continue;
+		tp = SearchSysCache3(STATRELATTINH,
+							 ObjectIdGetDatum(RelationGetRelid(heap)),
+							 Int16GetDatum(xd->fatt[0]),
+							 BoolGetDatum(false));
+		if (HeapTupleIsValid(tp))
+		{
+			const float4 sd = ((Form_pg_statistic) GETSTRUCT(tp))->stadistinct;
+			const double ndv = sd > 0.0f ? (double) sd : (sd < 0.0f ? -(double) sd * base_rows : 0.0);
+
+			if (ndv > 0.0)
+				star_sel = Min(star_sel, Min(1.0, (double) dim->nrows / ndv));
+			ReleaseSysCache(tp);
+		}
+	}
+	if (star_sel >= 0.15)
+		return true;
+	foreach_ptr(SiftPreaggStored, st, ctx->stored)
+	{
+		if (st->granularity != SIFT_PREAGG_PART)
+			return true;
+		joint_cube_pages += RelationGetNumberOfBlocks(st->index);
+	}
+	if (joint_cube_pages == 0)
+		return true;
+	base_pages = Max((double) RelationGetNumberOfBlocks(index), 1.0);
+	stream_cost = base_pages * (0.08 + 0.92 * star_sel) + (star_sel * base_rows) / 32.0;
+	stored_cost = (double) joint_cube_pages * 2.5;
+	return stored_cost <= stream_cost;
+}
+
 static void
 shared_probe_cohort(TwoSharedScan *sh, SiftTwoSharedArm *arms, Snapshot snap)
 {
@@ -1128,6 +1195,12 @@ sift_agg_unnest_two_level_multi(SiftTwoSharedArm *arms, int narms,
 			}
 			ctxs[i].allow_partial_month = arms[i].allow_partial;
 			n_init = i + 1;
+		}
+		if (ok && !shared_rollup_worth_stored(&sh, heap, index))
+		{
+			for (int i = 0; i < narms; i++)
+				arms[i].bailed = true;
+			ok = false;
 		}
 		if (ok)
 			shared_probe_cohort(&sh, arms, snap);
