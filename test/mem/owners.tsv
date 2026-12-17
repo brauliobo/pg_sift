@@ -791,7 +791,7 @@ agg/pipe.c	allocate*14 loop*7	sift_agg_pipe_new
 agg/pipe.c	allocate*2 loop	keep_unmatched
 agg/pipe.c	allocate*2 loop*5	expand_on
 agg/pipe.c	allocate*5 loop	batch_new
-agg/pipe.c	loop	count_active gather_payload key_expr_vec_bs keys_computed mark_kept pairs_pass pairs_reach probe_dim reach_groups_bs restrict_part series_stage sift_agg_pipe_clone sift_agg_pipe_finish sift_agg_pipe_run sift_agg_vec_col sift_agg_vec_fclause stage
+agg/pipe.c	loop	count_active gather_payload gather_pre_match key_expr_vec_bs keys_computed mark_kept pairs_pass pairs_reach probe_dim reach_groups_bs restrict_part series_stage sift_agg_pipe_clone sift_agg_pipe_finish sift_agg_pipe_run sift_agg_vec_col sift_agg_vec_fclause stage
 agg/pipe.c	loop*2	expand pairs_of resid_levels semi_once sift_agg_gate_reads sift_agg_pipe_cells sift_agg_pipe_dist_cells update_groups
 agg/pipe.c	loop*3	sift_agg_pipe_unmatched
 agg/pipe.c	loop*6	reach_groups_rowwise

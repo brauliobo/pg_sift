@@ -223,5 +223,83 @@ SELECT * FROM verify_each('par_dirty_after_dml', $q$
 	GROUP BY 1, 2
 $q$, 2);
 
+-- 5. Expanding (non-unique) lookup joins before a dict-mapped LEFT JOIN (pre_mask across pipe expand levels)
+CREATE TABLE entity_bands (
+	entity_id int NOT NULL,
+	band_id int NOT NULL
+) WITH (autovacuum_enabled = false);
+INSERT INTO entity_bands VALUES (0, 1), (1, 1), (2, 1), (2, 2), (3, 2), (4, 2);
+ANALYZE entity_bands;
+
+CREATE TABLE entity_permits (
+	entity_id int,
+	band_id int,
+	owner_id int NOT NULL
+) WITH (autovacuum_enabled = false);
+INSERT INTO entity_permits VALUES (0, NULL, 9), (0, NULL, 9), (5, NULL, 9), (NULL, 1, 9), (NULL, 2, 9), (NULL, 1, 10);
+ANALYZE entity_permits;
+
+CREATE VIEW entity_audiences AS
+	SELECT entity_id, band_id AS audience FROM entity_bands
+	UNION ALL
+	SELECT entity_id, owner_id FROM (
+		SELECT entity_id, owner_id FROM entity_permits WHERE entity_id IS NOT NULL
+		UNION
+		SELECT eb.entity_id, ep.owner_id FROM entity_permits ep JOIN entity_bands eb ON eb.band_id = ep.band_id
+	) u;
+
+CREATE TABLE dim1_groups (
+	dim1_id int NOT NULL,
+	grp_id int NOT NULL
+) WITH (autovacuum_enabled = false);
+INSERT INTO dim1_groups VALUES (0, 10), (0, 11), (1, 10), (2, 11), (2, 12), (3, 12);
+ANALYZE dim1_groups;
+
+CREATE TABLE key_labels (
+	wire text PRIMARY KEY,
+	label text
+) WITH (autovacuum_enabled = false);
+INSERT INTO key_labels VALUES ('alpha_10', 'grp_a'), ('beta_20', 'grp_a'), ('shared_1', NULL);
+ANALYZE key_labels;
+
+SELECT * FROM verify_each('serial_expand_before_dict_left', $q$
+	SELECT d.audience, kl.label,
+		round(avg((kv.value)::float8)::numeric, 4),
+		count(DISTINCT f.id),
+		count(DISTINCT f.id) FILTER (WHERE (kv.value)::float8 >= 8),
+		count(DISTINCT f.entity_id)
+	FROM facts f
+	JOIN (SELECT * FROM entity_audiences) d USING (entity_id)
+	CROSS JOIN LATERAL jsonb_each(f.metrics) kv
+	LEFT JOIN key_labels kl ON kl.wire = kv.key
+	WHERE f.id <= 4000
+	GROUP BY d.audience, kl.label
+$q$, 0);
+
+SELECT * FROM verify_each('par_expand_before_dict_left', $q$
+	SELECT d.audience, kl.label,
+		count(*),
+		round(sum((kv.value)::float8)::numeric, 2)
+	FROM facts f
+	JOIN (SELECT * FROM entity_audiences) d USING (entity_id)
+	CROSS JOIN LATERAL jsonb_each(f.metrics) kv
+	LEFT JOIN key_labels kl ON kl.wire = kv.key
+	GROUP BY d.audience, kl.label
+$q$, 2);
+
+SELECT * FROM verify_each('serial_two_expands_before_dict_left', $q$
+	SELECT d.audience, g.grp_id, kl.label,
+		count(*),
+		round(sum((kv.value)::float8)::numeric, 2)
+	FROM facts f
+	JOIN (SELECT * FROM entity_audiences) d USING (entity_id)
+	JOIN dim1_groups g USING (dim1_id)
+	CROSS JOIN LATERAL jsonb_each(f.metrics) kv
+	LEFT JOIN key_labels kl ON kl.wire = kv.key
+	WHERE f.id <= 4000
+	GROUP BY d.audience, g.grp_id, kl.label
+$q$, 0);
+
+DROP VIEW entity_audiences;
 DROP FUNCTION verify_each(text, text, int), query_rows(text, bool), plan_text(text);
-DROP TABLE facts, key_mappings_uniq, key_mappings, key_mappings_2d;
+DROP TABLE facts, key_mappings_uniq, key_mappings, key_mappings_2d, entity_bands, entity_permits, dim1_groups, key_labels;

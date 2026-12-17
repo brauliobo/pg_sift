@@ -37,6 +37,7 @@ struct SiftAggPipeBatch
 	uint64	   *valid;			/* [nslots * SIFT_VEC_WORDS] */
 	uint64	   *nan;			/* [nslots * SIFT_VEC_WORDS] the NaN rows of the numeric slots that have any */
 	char	  **data;			/* [nslots] the values of the slots this batch owns */
+	uint16		root_idx[SIFT_VEC_LEN]; /* row of lvl[0] each row came from, when pre_mask != 0 */
 	SiftBatchSel own;
 	SiftBatchSel *bs;
 };
@@ -66,12 +67,7 @@ sift_agg_key_expr_new(MemoryContext cx, PlanState *ps, const SiftAggExt *x, Expr
 	return ke;
 }
 
-void
-sift_agg_key_expr_reset(SiftAggKeyExpr *ke)
-{
-	if (ke != NULL)
-		sift_agg_pgexpr_reset_cache(ke->x);
-}
+void sift_agg_key_expr_reset(SiftAggKeyExpr *ke) { if (ke != NULL) sift_agg_pgexpr_reset_cache(ke->x); }
 
 /* expression j of the joined rows: the one the node opened when it runs a sub-plan (agg/pg_exec.h), else one of the pipe */
 static SiftAggKeyExpr *
@@ -100,11 +96,7 @@ cond_dims(const SiftAggExt *x, const Expr *e)
 }
 
 /* main dimensions traversed by stage()/finish(): test_dims (>= nmain) are probed per element in unnest/test.c, not by the pipe */
-static inline int
-pipe_stop_dim(const SiftAggPipe *p)
-{
-	return p->spec->ext != NULL && !p->spec->ext->elem.semi ? p->spec->ext->nmain : p->ndims;
-}
+static inline int pipe_stop_dim(const SiftAggPipe *p) { return p->spec->ext != NULL && !p->spec->ext->elem.semi ? p->spec->ext->nmain : p->ndims; }
 
 /* SiftAggPipe.resid_below: the conditions of the join run in the order of the joins PostgreSQL tests them at (sift_agg_join_seed_resid) */
 static void
@@ -224,11 +216,7 @@ sift_agg_vec_col(const SiftAggSpec *spec, int v)
 	return NULL;
 }
 
-bool
-sift_agg_key_takes_nan(const SiftAggSpec *spec, int i)
-{
-	return spec->rows || getBaseType(spec->key[i].typid) == NUMERICOID;
-}
+bool sift_agg_key_takes_nan(const SiftAggSpec *spec, int i) { return spec->rows || getBaseType(spec->key[i].typid) == NUMERICOID; }
 
 int
 sift_agg_vec_fclause(const SiftAggSpec *spec, int v)
@@ -243,11 +231,7 @@ sift_agg_vec_fclause(const SiftAggSpec *spec, int v)
 	return 0;
 }
 
-int
-sift_agg_pipe_dim_slot(const SiftAggPipe *p, int dim, int pay)
-{
-	return p->pay_slot[dim] + pay;
-}
+int sift_agg_pipe_dim_slot(const SiftAggPipe *p, int dim, int pay) { return p->pay_slot[dim] + pay; }
 
 static void *
 vec_buffer(MemoryContext cx, SiftVecType t)
@@ -429,15 +413,11 @@ key_expr_vec_bs(SiftAggPipe *p, SiftAggKeyExpr *ke, SiftAggPipeBatch *b, const S
 	return &ke->out.vec;
 }
 
-static const SiftVec *
-key_expr_vec(SiftAggPipe *p, SiftAggKeyExpr *ke, SiftAggPipeBatch *b)
-{
-	return key_expr_vec_bs(p, ke, b, b->bs);
-}
+static const SiftVec *key_expr_vec(SiftAggPipe *p, SiftAggKeyExpr *ke, SiftAggPipeBatch *b) { return key_expr_vec_bs(p, ke, b, b->bs); }
 
 /* nb holds the m pairs of the rows idx[i] of b: the slots before own follow their row, the mask has them all */
 static void
-pairs_of(SiftAggPipeBatch *nb, const SiftAggPipeBatch *b, int own, const uint32 *idx, uint32 m)
+pairs_of(const SiftAggPipe *p, SiftAggPipeBatch *nb, const SiftAggPipeBatch *b, int own, const uint32 *idx, uint32 m)
 {
 	for (int s = 0; s < own; s++)
 		if (b->vec[s].data != NULL)
@@ -447,7 +427,11 @@ pairs_of(SiftAggPipeBatch *nb, const SiftAggPipeBatch *b, int own, const uint32 
 		}
 	memset(nb->own.mask, 0, sizeof(nb->own.mask));
 	for (uint32 i = 0; i < m; i++)
+	{
 		nb->own.mask[i >> 6] |= UINT64CONST(1) << (i & 63);
+		if (p->pre_mask != 0)
+			nb->root_idx[i] = b == p->lvl[0] ? (uint16) idx[i] : b->root_idx[idx[i]];
+	}
 	nb->own.n_raw = nb->own.n_active = (uint16) m;
 	nb->own.all_active = true;
 	nb->own.has_sel = false;
@@ -459,7 +443,7 @@ pairs_batch(SiftAggPipe *p, int d, const SiftAggPipeBatch *b, const uint32 *idx,
 {
 	SiftAggPipeBatch *nb = level_of(p, d + 1);
 
-	pairs_of(nb, b, p->pay_slot[d], idx, m);
+	pairs_of(p, nb, b, p->pay_slot[d], idx, m);
 	gather_payload(p, d, p->dim[d], nb, dim_row, m);
 	return nb;
 }
@@ -647,6 +631,17 @@ keys_computed(const SiftAggPipe *p, int d)
 	return any;
 }
 
+/* gather pre-probed matches of dimension d from lvl[0] into p->match for an expanded batch b */
+static const uint32 *
+gather_pre_match(SiftAggPipe *p, int d, const SiftAggPipeBatch *b)
+{
+	if (b == p->lvl[0])
+		return p->pre_match[d];
+	for (uint32 i = 0; i < b->bs->n_raw; i++)
+		p->match[i] = ((b->bs->mask[i >> 6] >> (i & 63)) & 1) ? p->pre_match[d][b->root_idx[i]] : 0;
+	return p->match;
+}
+
 /* the rows of dimension d for the rows of b, or NULL when the dimension sent its pairs on itself (or kept no row) */
 static const uint32 *
 probe_dim(SiftAggPipe *p, int d, SiftAggPipeBatch *b)
@@ -654,8 +649,8 @@ probe_dim(SiftAggPipe *p, int d, SiftAggPipeBatch *b)
 	const SiftStarDim *dim = p->dim[d];
 	SiftStarProbe pr = {.n = b->bs->n_raw,.active = b->bs->mask};
 
-	if (b == p->lvl[0] && ((p->pre_mask >> d) & 1))
-		return p->pre_match[d];
+	if ((p->pre_mask >> d) & 1)
+		return gather_pre_match(p, d, b);
 	for (int k = 0; k < dim->shape.nkeys; k++)
 		pr.key[k] = p->kexpr[d][k] != NULL ? key_expr_vec(p, p->kexpr[d][k], b) : &b->vec[p->fslot[d][k]];
 	if (p->nparts[d] > 1)
@@ -848,7 +843,7 @@ series_stage(SiftAggPipe *p, SiftAggPipeBatch *b)
 	while ((m = sift_series_expand(&in, &cur, p->series_row, (int64 *) nb->data[s], nb->valid + (size_t) s * SIFT_VEC_WORDS, SIFT_VEC_LEN)) > 0)
 	{
 		CHECK_FOR_INTERRUPTS();
-		pairs_of(nb, b, p->nfact, p->series_row, m);
+		pairs_of(p, nb, b, p->nfact, p->series_row, m);
 		nb->vec[s] = (SiftVec) {.data = nb->data[s],.valid = nb->valid + (size_t) s * SIFT_VEC_WORDS,.len = (uint16) m,.dense = true,.type = SVEC_I64};
 		stage(p, 0, nb);
 	}
