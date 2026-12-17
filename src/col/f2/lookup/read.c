@@ -139,6 +139,17 @@ load_deps_v2(Relation rel, const SiftPart *part, SiftDerivedListPart *dlp, bool 
 			(const SiftLookupDepsSlot *) (ddata + dlp->deps_v2_hdr->directory_off) : NULL;
 		dlp->deps_v2_data = ddata;
 		dlp->deps_v2_len = dlen;
+		if ((dlp->deps_v2_hdr->flags & SIFT_LDEP_HDR_REFS_POOLED) != 0)
+		{
+			const uint64 dir_end = (uint64) dlp->deps_v2_hdr->directory_off +
+				(uint64) part->hdr.ngranules * sizeof(SiftLookupDepsSlot);
+			const char *perr = sift_deps_pool_parse(ddata, dir_end, dlp->deps_v2_hdr->data_bytes,
+													false, NULL, &dlp->deps_pool_nstrings,
+													&dlp->deps_pool_offs, &dlp->deps_pool_bytes);
+
+			if (perr != NULL)
+				SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The lookup dependencies section is damaged: %s.", perr);
+		}
 		if (dlp->deps_v2_hdr->flags & SIFT_LDEP_HDR_HAS_RDEP)
 		{
 			uint64		rdep_off = MAXALIGN((uint64) dlp->deps_v2_hdr->directory_off +
@@ -542,7 +553,8 @@ bool
 sift_derived_list_refs_match(const SiftDerivedListPart *dlp, uint32 g, SiftDerivedListCache *cache, bool *route_changed)
 {
 	sift_phase_visit(sift_resource_id(col_derived_lineage, derived_list_refs_match_visits, count));
-	SiftSpan	refs;
+	SiftDepsRefIter it;
+	SiftDepsRefRec rec;
 	const SiftLookupDirtyView *dirty;
 	uint64		refs_off = 0;
 	bool		corrupt = false;
@@ -571,41 +583,38 @@ sift_derived_list_refs_match(const SiftDerivedListPart *dlp, uint32 g, SiftDeriv
 	if (route_changed != NULL || skip_unlisted_map)
 		spec_sig = sift_lookup_spec_sig(dlp->hdr.lk_attr_attnum, dlp->hdr.lk_key_attnum[0], dlp->hdr.lk_key_attnum[1]);
 	if (dlp->deps_v2_slots != NULL)
-		refs = sift_span_make(dlp->deps_v2_data + dlp->deps_v2_slots[g].refs_off, dlp->deps_v2_slots[g].refs_len);
-	else
-		refs = sift_span_make(dlp->ref_data + dlp->refs[g].off + refs_off, dlp->refs[g].len - refs_off);
-	while (sift_span_remaining(refs) != 0)
 	{
-		SiftDerivedListRef ref;
+		const bool	pooled = dlp->deps_v2_hdr != NULL &&
+			(dlp->deps_v2_hdr->flags & SIFT_LDEP_HDR_REFS_POOLED) != 0;
+
+		sift_deps_ref_iter_init(&it, dlp->deps_v2_data + dlp->deps_v2_slots[g].refs_off,
+								dlp->deps_v2_slots[g].refs_len, pooled, dlp->hdr.n_out,
+								dlp->deps_pool_nstrings, dlp->deps_pool_offs, dlp->deps_pool_bytes);
+	}
+	else
+		sift_deps_ref_iter_init(&it, dlp->ref_data + dlp->refs[g].off + refs_off,
+								(uint32) (dlp->refs[g].len - refs_off), false, dlp->hdr.n_out,
+								0, NULL, NULL);
+	while (sift_deps_ref_iter_next(&it, &rec, &corrupt))
+	{
 		SiftDerivedLookupKey key = {0};
 		SiftDerivedLookupEntry scratch;
 		SiftDerivedLookupEntry *entry = NULL;
 		const SiftDerivedStr *attr;
-		SiftSpan	bytes;
 
-		if (!sift_span_try_take(&refs, sizeof(ref), &bytes))
-			goto damaged;
-		memcpy(&ref, sift_span_ptr(bytes), sizeof(ref));
-		if (ref.key_len[0] == PG_UINT32_MAX || ((ref.key_len[1] == PG_UINT32_MAX) != (dlp->hdr.lk_key_attnum[1] == 0)))
+		if (rec.key_len[0] == PG_UINT32_MAX || ((rec.key_len[1] == PG_UINT32_MAX) != (dlp->hdr.lk_key_attnum[1] == 0)))
 			goto damaged;
 		for (int i = 0; i < 2; i++)
-			if (ref.key_len[i] != PG_UINT32_MAX)
+			if (rec.key_len[i] != PG_UINT32_MAX)
 			{
-				if (!sift_span_try_take(&refs, ref.key_len[i], &bytes))
-					goto damaged;
-				key.p[i + 1] = (const char *) sift_span_ptr(bytes);
-				key.len[i + 1] = ref.key_len[i];
+				key.p[i + 1] = rec.key[i];
+				key.len[i + 1] = rec.key_len[i];
 			}
 		/* An unkeyed insert can fill a missing lookup, but cannot replace an existing unique entity. */
-		if (skip_unlisted_fk && (!dirty->entity_unkeyed_add || ref.out_len[0] != PG_UINT32_MAX) &&
-			!sift_conn_has(&dirty->entity_ids, ref.fk))
-		{
-			for (int i = 0; i < dlp->hdr.n_out; i++)
-				if (ref.out_len[i] != PG_UINT32_MAX && !sift_span_try_take(&refs, ref.out_len[i], &bytes))
-					goto damaged;
+		if (skip_unlisted_fk && (!dirty->entity_unkeyed_add || rec.out_len[0] != PG_UINT32_MAX) &&
+			!sift_conn_has(&dirty->entity_ids, rec.fk))
 			continue;
-		}
-		if (!sift_derived_cache_entity(cache, ref.fk, &attr))
+		if (!sift_derived_cache_entity(cache, rec.fk, &attr))
 			return false;
 		if (attr)
 		{
@@ -617,12 +626,7 @@ sift_derived_list_refs_match(const SiftDerivedListPart *dlp, uint32 g, SiftDeriv
 															  key.p[1], key.len[1], key.p[2], key.len[2]);
 
 				if (!sift_conn_has(&dirty->map_hashes, h_ref))
-				{
-					for (int i = 0; i < dlp->hdr.n_out; i++)
-						if (ref.out_len[i] != PG_UINT32_MAX && !sift_span_try_take(&refs, ref.out_len[i], &bytes))
-							goto damaged;
 					continue;
-				}
 			}
 			entry = sift_derived_cache_probe(cache, &key, &scratch);
 			if (entry != NULL && entry->invalid)
@@ -632,16 +636,14 @@ sift_derived_list_refs_match(const SiftDerivedListPart *dlp, uint32 g, SiftDeriv
 		{
 			const SiftDerivedStr *out = entry != NULL ? entry->out[i] : NULL;
 
-			if (ref.out_len[i] == PG_UINT32_MAX)
+			if (rec.out_len[i] == PG_UINT32_MAX)
 			{
 				if (out != NULL)
 					return false;
 			}
 			else
 			{
-				if (!sift_span_try_take(&refs, ref.out_len[i], &bytes))
-					goto damaged;
-				if (out == NULL || out->len != ref.out_len[i] || memcmp(out->data, sift_span_ptr(bytes), out->len) != 0)
+				if (out == NULL || out->len != rec.out_len[i] || memcmp(out->data, rec.out[i], out->len) != 0)
 					return false;
 			}
 		}
@@ -654,6 +656,8 @@ sift_derived_list_refs_match(const SiftDerivedListPart *dlp, uint32 g, SiftDeriv
 				*route_changed = true;
 		}
 	}
+	if (corrupt)
+		goto damaged;
 	return true;
 
 damaged:

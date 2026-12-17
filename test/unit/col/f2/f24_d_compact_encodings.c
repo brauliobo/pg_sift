@@ -274,6 +274,109 @@ test_ldep_v2(void)
 		SIFT_CHECK(sift_deps_sec_validate(v2_sec, v2_len, ng) != NULL);
 	}
 
+	/* Pooled refs v2: round-trip iterator + validation + fault injection */
+	{
+		const char *strs[3] = {"verbose_tag_0001", "verbose_code_0002", "lbl_a"};
+		const uint32 lens[3] = {16, 17, 5};
+		uint32		offs[4] = {0, 16, 33, 38};
+		uint8		ref_stream[64];
+		uint32		rlen = 0;
+		const uint64 dir_end = sizeof(SiftLookupDepsHdr) + sizeof(SiftLookupDepsSlot);
+		uint64		pad4;
+		uint64		pool_off;
+		uint64		pool_len;
+		uint64		sec_len;
+		char	   *psec;
+		SiftLookupDepsHdr hdr = {0};
+		SiftLookupDepsSlot slot = {0};
+		SiftLookupDepsPoolTrailer tr;
+		uint32		nstr = 3;
+		SiftDepsRefIter it;
+		SiftDepsRefRec rec;
+		bool		corrupt = false;
+		const uint32 *poffs = NULL;
+		const char *pbytes = NULL;
+		uint32		pnstr = 0;
+
+		/* Ref 0: fk=42, key=("verbose_tag_0001", "verbose_code_0002"), out=("lbl_a", NULL) */
+		rlen += ldep_put_svarint(ref_stream + rlen, 42);
+		rlen += ldep_put_uvarint(ref_stream + rlen, 1);
+		rlen += ldep_put_uvarint(ref_stream + rlen, 2);
+		rlen += ldep_put_uvarint(ref_stream + rlen, 3);
+		rlen += ldep_put_uvarint(ref_stream + rlen, 0);
+		/* Ref 1: fk=17 (negative delta -25), key=("verbose_tag_0001", NULL), out=(NULL, NULL) */
+		rlen += ldep_put_svarint(ref_stream + rlen, (int64) ((uint64) 17 - (uint64) 42));
+		rlen += ldep_put_uvarint(ref_stream + rlen, 1);
+		rlen += ldep_put_uvarint(ref_stream + rlen, 0);
+		rlen += ldep_put_uvarint(ref_stream + rlen, 0);
+		rlen += ldep_put_uvarint(ref_stream + rlen, 0);
+
+		pad4 = (4 - ((dir_end + rlen) & 3)) & 3;
+		pool_off = dir_end + rlen + pad4;
+		pool_len = sizeof(uint32) + 4 * sizeof(uint32) + 38;
+		sec_len = pool_off + pool_len + sizeof(tr);
+		psec = palloc0(sec_len);
+
+		hdr = (SiftLookupDepsHdr) {
+			.magic = SIFT_LOOKUP_DEPS_MAGIC,
+			.version = SIFT_LOOKUP_DEPS_VERSION_V2,
+			.flags = SIFT_LDEP_HDR_HAS_REFS | SIFT_LDEP_HDR_REFS_POOLED,
+			.ngranules = 1,
+			.directory_off = sizeof(SiftLookupDepsHdr),
+			.spec = ((const SiftLookupDepsHdr *) v2_sec)->spec,
+			.data_bytes = sec_len - dir_end
+		};
+		slot = (SiftLookupDepsSlot) {
+			.refs_off = (uint32) dir_end,
+			.refs_len = rlen,
+			.flags = SIFT_LDEP_SLOT_FK_COMPLETE | SIFT_LDEP_SLOT_MAP_COMPLETE | SIFT_LDEP_SLOT_HAS_REFS
+		};
+		tr = (SiftLookupDepsPoolTrailer) {.pool_off = pool_off, .pool_len = pool_len};
+
+		memcpy(psec, &hdr, sizeof(hdr));
+		memcpy(psec + sizeof(hdr), &slot, sizeof(slot));
+		memcpy(psec + dir_end, ref_stream, rlen);
+		memcpy(psec + pool_off, &nstr, sizeof(nstr));
+		memcpy(psec + pool_off + sizeof(uint32), offs, sizeof(offs));
+		for (int i = 0; i < 3; i++)
+			memcpy(psec + pool_off + sizeof(uint32) + sizeof(offs) + offs[i], strs[i], lens[i]);
+		memcpy(psec + pool_off + pool_len, &tr, sizeof(tr));
+
+		SIFT_CHECK(sift_deps_sec_validate(psec, sec_len, 1) == NULL);
+		SIFT_CHECK(sift_deps_pool_parse(psec, dir_end, hdr.data_bytes, true, NULL, &pnstr, &poffs, &pbytes) == NULL);
+		SIFT_CHECK(pnstr == 3);
+
+		sift_deps_ref_iter_init(&it, psec + slot.refs_off, slot.refs_len, true, 1, pnstr, poffs, pbytes);
+		SIFT_CHECK(sift_deps_ref_iter_next(&it, &rec, &corrupt) && !corrupt);
+		SIFT_CHECK(rec.fk == 42 && rec.key_len[0] == 16 && memcmp(rec.key[0], strs[0], 16) == 0);
+		SIFT_CHECK(rec.key_len[1] == 17 && memcmp(rec.key[1], strs[1], 17) == 0);
+		SIFT_CHECK(rec.out_len[0] == 5 && memcmp(rec.out[0], strs[2], 5) == 0 && rec.out_len[1] == PG_UINT32_MAX);
+		SIFT_CHECK(sift_deps_ref_iter_next(&it, &rec, &corrupt) && !corrupt);
+		SIFT_CHECK(rec.fk == 17 && rec.key_len[0] == 16 && rec.key_len[1] == PG_UINT32_MAX && rec.out_len[0] == PG_UINT32_MAX);
+		SIFT_CHECK(!sift_deps_ref_iter_next(&it, &rec, &corrupt) && !corrupt);
+
+		/* Fault injection: out-of-range string ID -> rejected */
+		((uint8 *) psec)[dir_end + 1] = 9;
+		SIFT_CHECK(sift_deps_sec_validate(psec, sec_len, 1) != NULL);
+		((uint8 *) psec)[dir_end + 1] = 1;
+		SIFT_CHECK(sift_deps_sec_validate(psec, sec_len, 1) == NULL);
+
+		/* Fault injection: non-monotonic pool offset -> rejected */
+		offs[1] = 35;
+		memcpy(psec + pool_off + sizeof(uint32), offs, sizeof(offs));
+		SIFT_CHECK(sift_deps_sec_validate(psec, sec_len, 1) != NULL);
+		offs[1] = 16;
+		memcpy(psec + pool_off + sizeof(uint32), offs, sizeof(offs));
+		SIFT_CHECK(sift_deps_sec_validate(psec, sec_len, 1) == NULL);
+
+		/* Fault injection: v1 header with REFS_POOLED flag -> rejected */
+		hdr.version = SIFT_LOOKUP_DEPS_VERSION;
+		memcpy(psec, &hdr, sizeof(hdr));
+		SIFT_CHECK(sift_deps_sec_validate(psec, sec_len, 1) != NULL);
+
+		pfree(psec);
+	}
+
 	pfree(base_sec);
 	pfree(v2_sec);
 	pfree(bp_base);

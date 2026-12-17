@@ -131,6 +131,190 @@ deps_range_ok(uint32 off, uint64 bytes, uint64 dir_end, uint64 len)
 	return bytes == 0 || (off >= dir_end && sift_range_within(off, bytes, len));
 }
 
+const char *
+sift_deps_pool_parse(const void *sec, uint64 dir_end, uint64 data_bytes,
+					 bool check_monotonic, uint64 *pool_off_out,
+					 uint32 *nstrings_out, const uint32 **offs_out,
+					 const char **bytes_out)
+{
+	const char *base = (const char *) sec;
+	SiftLookupDepsPoolTrailer tr;
+	uint64		trailer_off;
+	uint32		nstrings;
+	uint64		hdr_bytes;
+	uint64		str_bytes;
+	const uint32 *offs;
+
+	if (data_bytes < sizeof(tr))
+		return "the lookup dependencies string pool trailer is truncated";
+	trailer_off = dir_end + data_bytes - sizeof(tr);
+	memcpy(&tr, base + trailer_off, sizeof(tr));
+	if (tr.pool_off < dir_end || (tr.pool_off & 3) != 0 ||
+		tr.pool_len < sizeof(uint32) * 2 ||
+		!sift_range_within(tr.pool_off, tr.pool_len, trailer_off) ||
+		tr.pool_off + tr.pool_len != trailer_off)
+		return "the lookup dependencies string pool bounds are invalid";
+	memcpy(&nstrings, base + tr.pool_off, sizeof(nstrings));
+	if ((uint64) nstrings > (tr.pool_len - sizeof(uint32)) / sizeof(uint32) - 1)
+		return "the lookup dependencies string pool offset table is truncated";
+	hdr_bytes = sizeof(uint32) + ((uint64) nstrings + 1) * sizeof(uint32);
+	str_bytes = tr.pool_len - hdr_bytes;
+	offs = (const uint32 *) (base + tr.pool_off + sizeof(uint32));
+	if (offs[0] != 0 || (uint64) offs[nstrings] != str_bytes)
+		return "the lookup dependencies string pool offsets are inconsistent";
+	if (check_monotonic)
+	{
+		for (uint32 i = 0; i < nstrings; i++)
+			if (offs[i] > offs[i + 1])
+				return "the lookup dependencies string pool offsets are not monotonic";
+	}
+	if (pool_off_out != NULL)
+		*pool_off_out = tr.pool_off;
+	if (nstrings_out != NULL)
+		*nstrings_out = nstrings;
+	if (offs_out != NULL)
+		*offs_out = offs;
+	if (bytes_out != NULL)
+		*bytes_out = base + tr.pool_off + hdr_bytes;
+	return NULL;
+}
+
+static bool
+deps_pool_lookup(uint64 code, uint32 nstrings, const uint32 *offs, const char *bytes,
+				 const char **p_out, uint32 *len_out)
+{
+	if (code == 0)
+	{
+		*p_out = NULL;
+		*len_out = PG_UINT32_MAX;
+		return true;
+	}
+	if (code - 1 >= nstrings)
+		return false;
+	{
+		const uint32 id = (uint32) (code - 1);
+		const uint32 start = offs[id];
+		const uint32 end = offs[id + 1];
+
+		if (end < start)
+			return false;
+		*p_out = bytes + start;
+		*len_out = end - start;
+		return true;
+	}
+}
+
+void
+sift_deps_ref_iter_init(SiftDepsRefIter *it, const char *refs_ptr, uint32 refs_len,
+						bool pooled, uint16 n_out, uint32 pool_nstrings,
+						const uint32 *pool_offs, const char *pool_bytes)
+{
+	*it = (SiftDepsRefIter) {
+		.ptr = (const uint8 *) refs_ptr,
+		.end = (const uint8 *) refs_ptr + refs_len,
+		.pooled = pooled,
+		.n_out = n_out,
+		.prev_fk = 0,
+		.pool_nstrings = pool_nstrings,
+		.pool_offs = pool_offs,
+		.pool_bytes = pool_bytes
+	};
+}
+
+bool
+sift_deps_ref_iter_next(SiftDepsRefIter *it, SiftDepsRefRec *rec, bool *corrupt)
+{
+	*corrupt = false;
+	if (it->ptr >= it->end)
+		return false;
+	*rec = (SiftDepsRefRec) {
+		.key_len = {PG_UINT32_MAX, PG_UINT32_MAX},
+		.out_len = {PG_UINT32_MAX, PG_UINT32_MAX}
+	};
+	if (it->pooled)
+	{
+		int64		delta;
+		uint64		codes[4];
+
+		if (!ldep_get_svarint(&it->ptr, it->end, &delta))
+			goto damaged;
+		rec->fk = (int64) ((uint64) it->prev_fk + (uint64) delta);
+		it->prev_fk = rec->fk;
+		for (int i = 0; i < 4; i++)
+			if (!ldep_get_uvarint(&it->ptr, it->end, &codes[i]))
+				goto damaged;
+		for (int i = 0; i < 2; i++)
+			if (!deps_pool_lookup(codes[i], it->pool_nstrings, it->pool_offs, it->pool_bytes,
+								  &rec->key[i], &rec->key_len[i]))
+				goto damaged;
+		for (int i = 0; i < 2; i++)
+			if (!deps_pool_lookup(codes[2 + i], it->pool_nstrings, it->pool_offs, it->pool_bytes,
+								  &rec->out[i], &rec->out_len[i]))
+				goto damaged;
+		return true;
+	}
+	else
+	{
+		SiftDerivedListRef ref;
+
+		if ((uint64) (it->end - it->ptr) < sizeof(ref))
+			goto damaged;
+		memcpy(&ref, it->ptr, sizeof(ref));
+		it->ptr += sizeof(ref);
+		rec->fk = ref.fk;
+		for (int i = 0; i < 2; i++)
+		{
+			if (ref.key_len[i] != PG_UINT32_MAX)
+			{
+				if ((uint64) (it->end - it->ptr) < ref.key_len[i])
+					goto damaged;
+				rec->key[i] = (const char *) it->ptr;
+				rec->key_len[i] = ref.key_len[i];
+				it->ptr += ref.key_len[i];
+			}
+		}
+		for (int i = 0; i < it->n_out && i < 2; i++)
+		{
+			if (ref.out_len[i] != PG_UINT32_MAX)
+			{
+				if ((uint64) (it->end - it->ptr) < ref.out_len[i])
+					goto damaged;
+				rec->out[i] = (const char *) it->ptr;
+				rec->out_len[i] = ref.out_len[i];
+				it->ptr += ref.out_len[i];
+			}
+		}
+		return true;
+	}
+damaged:
+	*corrupt = true;
+	return false;
+}
+
+static const char *
+deps_pooled_refs_validate(const char *refs_ptr, uint32 refs_len, uint32 pool_nstrings)
+{
+	const uint8 *p = (const uint8 *) refs_ptr;
+	const uint8 *end = p + refs_len;
+
+	while (p < end)
+	{
+		int64		delta;
+		uint64		code;
+
+		if (!ldep_get_svarint(&p, end, &delta))
+			return "a pooled lookup dependencies ref record is truncated";
+		for (int i = 0; i < 4; i++)
+		{
+			if (!ldep_get_uvarint(&p, end, &code))
+				return "a pooled lookup dependencies ref record is truncated";
+			if (code > pool_nstrings)
+				return "a pooled lookup dependencies ref string id is out of range";
+		}
+	}
+	return NULL;
+}
+
 static const char *
 deps_slot_validate(const void *sec, const SiftLookupDepsSlot *s, uint16 version, uint16 hdr_flags, uint64 dir_end, uint64 len)
 {
@@ -220,7 +404,7 @@ sift_lookup_deps_pruned(const SiftDerivedListPart *dlp, uint32 g,
 
 		if (dh == NULL || dh->magic != SIFT_LOOKUP_DEPS_MAGIC ||
 			(dh->version != SIFT_LOOKUP_DEPS_VERSION && dh->version != SIFT_LOOKUP_DEPS_VERSION_V2) ||
-			(dh->flags & ~(SIFT_LDEP_HDR_BYPASS_ONLY | SIFT_LDEP_HDR_HAS_REFS | SIFT_LDEP_HDR_HAS_RDEP)) != 0 ||
+			(dh->flags & ~(SIFT_LDEP_HDR_BYPASS_ONLY | SIFT_LDEP_HDR_HAS_REFS | SIFT_LDEP_HDR_HAS_RDEP | SIFT_LDEP_HDR_REFS_POOLED)) != 0 ||
 			dh->directory_off != sizeof(*dh) || g >= dh->ngranules ||
 			!deps_spec_valid(dh->spec) || dh->spec != expected_spec)
 		{
@@ -235,11 +419,26 @@ sift_lookup_deps_pruned(const SiftDerivedListPart *dlp, uint32 g,
 			*corrupt = true;
 			return false;
 		}
-		s = &dlp->deps_v2_slots[g];
-		if (deps_slot_validate(dlp->deps_v2_data, s, dh->version, dh->flags, dir_end, dlp->deps_v2_len) != NULL)
 		{
-			*corrupt = true;
-			return false;
+			uint64		payload_end = dir_end + dh->data_bytes;
+
+			if ((dh->flags & SIFT_LDEP_HDR_REFS_POOLED) != 0)
+			{
+				if (dh->version < SIFT_LOOKUP_DEPS_VERSION_V2 ||
+					(dh->flags & SIFT_LDEP_HDR_HAS_REFS) == 0 ||
+					sift_deps_pool_parse(dlp->deps_v2_data, dir_end, dh->data_bytes, false,
+										 &payload_end, NULL, NULL, NULL) != NULL)
+				{
+					*corrupt = true;
+					return false;
+				}
+			}
+			s = &dlp->deps_v2_slots[g];
+			if (deps_slot_validate(dlp->deps_v2_data, s, dh->version, dh->flags, dir_end, payload_end) != NULL)
+			{
+				*corrupt = true;
+				return false;
+			}
 		}
 		if ((s->flags & SIFT_LDEP_SLOT_BYPASS) != 0)
 		{
@@ -489,19 +688,26 @@ sift_lookup_deps_has_map(const SiftDerivedListPart *dlp, uint32 g, int64 map_has
 
 static const char *
 deps_sec_validate_hdr_impl(const void *sec, uint64 len, uint32 ngranules, uint64 expected_spec,
-						   SiftLookupDepsHdr *h_out, uint64 *dir_end_out, bool *bypass_only_out)
+						   bool check_pool_monotonic,
+						   SiftLookupDepsHdr *h_out, uint64 *dir_end_out, uint64 *payload_end_out,
+						   uint32 *pool_nstrings_out, bool *bypass_only_out)
 {
 	SiftLookupDepsHdr h;
 	uint64		dir_bytes;
 	uint64		dir_end;
+	uint64		payload_end;
 
 	*bypass_only_out = false;
+	if (payload_end_out != NULL)
+		*payload_end_out = 0;
+	if (pool_nstrings_out != NULL)
+		*pool_nstrings_out = 0;
 	if (len < sizeof(h))
 		return "the lookup dependencies header is truncated";
 	memcpy(&h, sec, sizeof(h));
 	if (h.magic != SIFT_LOOKUP_DEPS_MAGIC ||
 		(h.version != SIFT_LOOKUP_DEPS_VERSION && h.version != SIFT_LOOKUP_DEPS_VERSION_V2) ||
-		(h.flags & ~(SIFT_LDEP_HDR_BYPASS_ONLY | SIFT_LDEP_HDR_HAS_REFS | SIFT_LDEP_HDR_HAS_RDEP)) != 0 ||
+		(h.flags & ~(SIFT_LDEP_HDR_BYPASS_ONLY | SIFT_LDEP_HDR_HAS_REFS | SIFT_LDEP_HDR_HAS_RDEP | SIFT_LDEP_HDR_REFS_POOLED)) != 0 ||
 		h.ngranules != ngranules || !deps_spec_valid(h.spec))
 		return "the lookup dependencies header has invalid fields";
 	if (expected_spec != 0 && h.spec != expected_spec)
@@ -509,10 +715,13 @@ deps_sec_validate_hdr_impl(const void *sec, uint64 len, uint32 ngranules, uint64
 	if (h.version == SIFT_LOOKUP_DEPS_VERSION_V2 &&
 		(h.flags & SIFT_LDEP_HDR_BYPASS_ONLY) != 0 && h.directory_off == 0)
 	{
-		if ((h.flags & (SIFT_LDEP_HDR_HAS_REFS | SIFT_LDEP_HDR_HAS_RDEP)) != 0 || h.data_bytes != 0 || len != sizeof(h))
+		if ((h.flags & (SIFT_LDEP_HDR_HAS_REFS | SIFT_LDEP_HDR_HAS_RDEP | SIFT_LDEP_HDR_REFS_POOLED)) != 0 ||
+			h.data_bytes != 0 || len != sizeof(h))
 			return "the all-bypass lookup dependencies header is inconsistent";
 		*h_out = h;
 		*dir_end_out = sizeof(h);
+		if (payload_end_out != NULL)
+			*payload_end_out = sizeof(h);
 		*bypass_only_out = true;
 		return NULL;
 	}
@@ -524,8 +733,24 @@ deps_sec_validate_hdr_impl(const void *sec, uint64 len, uint32 ngranules, uint64
 		return "the lookup dependencies directory lies outside the section";
 	if (!(h.flags & SIFT_LDEP_HDR_HAS_RDEP) && h.data_bytes != len - dir_end)
 		return "the lookup dependencies directory lies outside the section";
+	payload_end = dir_end + h.data_bytes;
+	if ((h.flags & SIFT_LDEP_HDR_REFS_POOLED) != 0)
+	{
+		const char *perr;
+
+		if (h.version < SIFT_LOOKUP_DEPS_VERSION_V2 ||
+			(h.flags & SIFT_LDEP_HDR_HAS_REFS) == 0 ||
+			(h.flags & SIFT_LDEP_HDR_BYPASS_ONLY) != 0)
+			return "the lookup dependencies pooled refs flag is invalid";
+		perr = sift_deps_pool_parse(sec, dir_end, h.data_bytes, check_pool_monotonic,
+									&payload_end, pool_nstrings_out, NULL, NULL);
+		if (perr != NULL)
+			return perr;
+	}
 	*h_out = h;
 	*dir_end_out = dir_end;
+	if (payload_end_out != NULL)
+		*payload_end_out = payload_end;
 	return NULL;
 }
 
@@ -538,7 +763,8 @@ sift_deps_sec_validate_header(const void *sec, uint64 len, uint32 ngranules, uin
 	const char *err;
 
 	SIFT_PREAGG_STAT_ADD(deps_sec_validations, 1);
-	err = deps_sec_validate_hdr_impl(sec, len, ngranules, expected_spec, &h, &dir_end, &bypass_only);
+	err = deps_sec_validate_hdr_impl(sec, len, ngranules, expected_spec, false,
+									 &h, &dir_end, NULL, NULL, &bypass_only);
 	if (err != NULL || bypass_only)
 		return err;
 	if (h.flags & SIFT_LDEP_HDR_HAS_RDEP)
@@ -557,13 +783,16 @@ sift_deps_sec_validate(const void *sec, uint64 len, uint32 ngranules)
 {
 	SiftLookupDepsHdr h;
 	uint64		dir_end;
+	uint64		payload_end;
+	uint32		pool_nstrings;
 	bool		bypass_only;
 	const SiftLookupDepsSlot *slots;
 	const char *err;
 
 	sift_phase_visit(sift_resource_id(col_lookup_deps_v2, deps_sec_validate_visits, count));
 	SIFT_PREAGG_STAT_ADD(deps_sec_validations, 1);
-	err = deps_sec_validate_hdr_impl(sec, len, ngranules, 0, &h, &dir_end, &bypass_only);
+	err = deps_sec_validate_hdr_impl(sec, len, ngranules, 0, true,
+									 &h, &dir_end, &payload_end, &pool_nstrings, &bypass_only);
 	if (err != NULL || bypass_only)
 		return err;
 	if (h.flags & SIFT_LDEP_HDR_HAS_RDEP)
@@ -580,9 +809,16 @@ sift_deps_sec_validate(const void *sec, uint64 len, uint32 ngranules)
 	slots = (const SiftLookupDepsSlot *) ((const char *) sec + h.directory_off);
 	for (uint32 g = 0; g < ngranules; g++)
 	{
-		err = deps_slot_validate(sec, &slots[g], h.version, h.flags, dir_end, len);
+		err = deps_slot_validate(sec, &slots[g], h.version, h.flags, dir_end, payload_end);
 		if (err != NULL)
 			return err;
+		if ((h.flags & SIFT_LDEP_HDR_REFS_POOLED) != 0 && slots[g].refs_len > 0)
+		{
+			err = deps_pooled_refs_validate((const char *) sec + slots[g].refs_off,
+											slots[g].refs_len, pool_nstrings);
+			if (err != NULL)
+				return err;
+		}
 	}
 	return NULL;
 }
@@ -821,60 +1057,36 @@ sift_deps_replay_refs(const SiftDerivedListPart *src, const char *refs_ptr, uint
 					  SiftDerivedListCache *cache, uint32 spec_sig,
 					  SiftRdepBuilder *rdep, uint32 dst_slot, SiftGranDepsBuf *gbuf)
 {
-	SiftSpan	span = sift_span_make(refs_ptr, refs_len);
+	const bool	pooled = src->deps_v2_hdr != NULL &&
+		(src->deps_v2_hdr->flags & SIFT_LDEP_HDR_REFS_POOLED) != 0;
 	const uint64 spec64 = rdep != NULL ? sift_kj_make_spec(src->hdr.lk_attr_attnum, src->hdr.lk_key_attnum[0], src->hdr.lk_key_attnum[1]) : 0;
+	SiftDepsRefIter it;
+	SiftDepsRefRec rec;
+	bool		corrupt = false;
 
-	while (sift_span_remaining(span) != 0)
+	sift_deps_ref_iter_init(&it, refs_ptr, refs_len, pooled, src->hdr.n_out,
+							src->deps_pool_nstrings, src->deps_pool_offs, src->deps_pool_bytes);
+	while (sift_deps_ref_iter_next(&it, &rec, &corrupt))
 	{
-		SiftDerivedListRef ref;
-		SiftSpan	bytes;
-		const char *k[2] = {NULL, NULL};
-		uint32		kl[2] = {0, 0};
 		const SiftDerivedStr *attr = NULL;
 
-		if (!sift_span_try_take(&span, sizeof(ref), &bytes))
-			return false;
-		memcpy(&ref, sift_span_ptr(bytes), sizeof(ref));
-		{
-			SIFT_FIXED_WALK(key_w, 2);
-
-			for (int i = 0; i < 2; i++)
-			{
-				SIFT_WALK_STEP(key_w);
-				if (ref.key_len[i] != PG_UINT32_MAX)
-				{
-					if (!sift_span_try_take(&span, ref.key_len[i], &bytes))
-						return false;
-					k[i] = (const char *) sift_span_ptr(bytes);
-					kl[i] = ref.key_len[i];
-				}
-			}
-		}
-		{
-			SIFT_FIXED_WALK(out_w, 2);
-
-			for (int i = 0; i < src->hdr.n_out && i < 2; i++)
-			{
-				SIFT_WALK_STEP(out_w);
-				if (ref.out_len[i] != PG_UINT32_MAX && !sift_span_try_take(&span, ref.out_len[i], &bytes))
-					return false;
-			}
-		}
-		sift_gran_deps_add_fk(gbuf, ref.fk);
+		sift_gran_deps_add_fk(gbuf, rec.fk);
 		if (rdep != NULL)
-			sift_rdep_add_i64(rdep, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, spec64, ref.fk, dst_slot);
-		if (cache != NULL && sift_derived_cache_entity(cache, ref.fk, &attr) && attr != NULL)
+			sift_rdep_add_i64(rdep, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, spec64, rec.fk, dst_slot);
+		if (cache != NULL && sift_derived_cache_entity(cache, rec.fk, &attr) && attr != NULL)
 		{
+			const uint32 kl0 = rec.key[0] != NULL ? rec.key_len[0] : 0;
+			const uint32 kl1 = rec.key[1] != NULL ? rec.key_len[1] : 0;
 			uint64		mh = sift_map_key_hash(spec_sig, attr->data, attr->len,
-											   k[0], kl[0], k[1], kl[1]);
+											   rec.key[0], kl0, rec.key[1], kl1);
 
 			sift_gran_deps_add_map(gbuf, (int64) mh);
 			if (rdep != NULL)
 				sift_rdep_add_composite(rdep, SIFT_RDEP_DOMAIN_LOOKUP_MAP, spec64, mh,
-										attr->data, attr->len, k[0], kl[0], k[1], kl[1], dst_slot);
+										attr->data, attr->len, rec.key[0], kl0, rec.key[1], kl1, dst_slot);
 		}
 	}
-	return true;
+	return !corrupt;
 }
 
 bool

@@ -14,6 +14,7 @@
 #define SIFT_LDEP_HDR_BYPASS_ONLY	UINT16_C(1)
 #define SIFT_LDEP_HDR_HAS_REFS		UINT16_C(2)
 #define SIFT_LDEP_HDR_HAS_RDEP		UINT16_C(4)
+#define SIFT_LDEP_HDR_REFS_POOLED	UINT16_C(8)
 
 #define SIFT_LDEP_CODEC_NONE		UINT16_C(0)
 #define SIFT_LDEP_CODEC_FIXED64		UINT16_C(1)
@@ -61,6 +62,21 @@ StaticAssertDecl(offsetof(SiftLookupDepsHdr, directory_off) == 12, "SiftLookupDe
 StaticAssertDecl(sizeof(SiftLookupDepsSlot) == 64, "SiftLookupDepsSlot must be 64 bytes");
 StaticAssertDecl(offsetof(SiftLookupDepsSlot, fk_bloom) == 16, "SiftLookupDepsSlot.fk_bloom at offset 16");
 StaticAssertDecl(offsetof(SiftLookupDepsSlot, flags) == 60, "SiftLookupDepsSlot.flags at offset 60");
+
+/*
+ * Trailer placed at the end of data_bytes when SIFT_LDEP_HDR_REFS_POOLED is set.
+ * Points to the 4-byte-aligned part-level string pool:
+ *   uint32 nstrings
+ *   uint32 offs[nstrings + 1]
+ *   char   bytes[offs[nstrings]]
+ */
+typedef struct SiftLookupDepsPoolTrailer
+{
+	uint64		pool_off;
+	uint64		pool_len;
+} SiftLookupDepsPoolTrailer;
+
+StaticAssertDecl(sizeof(SiftLookupDepsPoolTrailer) == 16, "SiftLookupDepsPoolTrailer must be 16 bytes");
 
 /*
  * Compact per-granule dependency header stored at the front of each granule's
@@ -294,6 +310,98 @@ extern void *sift_deps_sec_serialize(const SiftDerivedListHdr *h, const uint8 *d
 									 uint32 ng, SiftRdepBuilder *rdep,
 									 uint64 *len_out, bool *has_refs_out);
 extern bool sift_lookup_deps_has_map(const SiftDerivedListPart *dlp, uint32 g, int64 map_hash);
+
+typedef struct SiftDepsRefRec
+{
+	int64		fk;
+	const char *key[2];
+	uint32		key_len[2];		/* PG_UINT32_MAX when NULL */
+	const char *out[2];
+	uint32		out_len[2];		/* PG_UINT32_MAX when NULL */
+} SiftDepsRefRec;
+
+typedef struct SiftDepsRefIter
+{
+	const uint8 *ptr;
+	const uint8 *end;
+	bool		pooled;
+	uint16		n_out;
+	int64		prev_fk;
+	uint32		pool_nstrings;
+	const uint32 *pool_offs;
+	const char *pool_bytes;
+} SiftDepsRefIter;
+
+extern const char *sift_deps_pool_parse(const void *sec, uint64 dir_end, uint64 data_bytes,
+										bool check_monotonic, uint64 *pool_off_out,
+										uint32 *nstrings_out, const uint32 **offs_out,
+										const char **bytes_out);
+extern void sift_deps_ref_iter_init(SiftDepsRefIter *it, const char *refs_ptr, uint32 refs_len,
+									bool pooled, uint16 n_out, uint32 pool_nstrings,
+									const uint32 *pool_offs, const char *pool_bytes);
+extern bool sift_deps_ref_iter_next(SiftDepsRefIter *it, SiftDepsRefRec *rec, bool *corrupt);
+
+static inline uint32
+ldep_put_uvarint(uint8 *dst, uint64 v)
+{
+	uint32		n = 0;
+
+	while (v >= 0x80)
+	{
+		dst[n++] = (uint8) ((v & 0x7FU) | 0x80U);
+		v >>= 7;
+	}
+	dst[n++] = (uint8) v;
+	return n;
+}
+
+static inline uint32
+ldep_put_svarint(uint8 *dst, int64 v)
+{
+	uint64		uv = (uint64) v;
+	uint64		zz = (uv << 1) ^ (uint64) (v >> 63);
+
+	return ldep_put_uvarint(dst, zz);
+}
+
+static inline bool
+ldep_get_uvarint(const uint8 **pp, const uint8 *end, uint64 *val_out)
+{
+	const uint8 *p = *pp;
+	uint64		v = 0;
+	uint32		shift = 0;
+
+	while (p < end)
+	{
+		uint8		b = *p++;
+
+		if (shift == 63 && b > 1)
+			return false;
+		v |= (uint64) (b & 0x7FU) << shift;
+		if ((b & 0x80U) == 0)
+		{
+			*pp = p;
+			*val_out = v;
+			return true;
+		}
+		shift += 7;
+		if (shift > 63)
+			return false;
+	}
+	return false;
+}
+
+static inline bool
+ldep_get_svarint(const uint8 **pp, const uint8 *end, int64 *val_out)
+{
+	uint64		zz;
+
+	if (!ldep_get_uvarint(pp, end, &zz))
+		return false;
+	*val_out = (int64) ((zz >> 1) ^ (uint64) -(int64) (zz & 1));
+	return true;
+}
+
 extern bool sift_deps_replay_refs(const SiftDerivedListPart *src, const char *refs_ptr, uint32 refs_len,
 								  struct SiftDerivedListCache *cache, uint32 spec_sig,
 								  SiftRdepBuilder *rdep, uint32 dst_slot, SiftGranDepsBuf *gbuf);

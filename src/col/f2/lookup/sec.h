@@ -84,6 +84,9 @@ typedef struct SiftDerivedListPart
 	const struct SiftLookupDepsSlot *deps_v2_slots;
 	const char *deps_v2_data;
 	uint64		deps_v2_len;
+	uint32		deps_pool_nstrings;
+	const uint32 *deps_pool_offs;
+	const char *deps_pool_bytes;
 	const char *rdep_data;
 	uint64		rdep_len;
 	uint8	   *rdep_dirty_bm;
