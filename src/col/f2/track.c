@@ -688,7 +688,7 @@ sift_f2_track_seal_step(Relation index, bool allow_rearm, bool allow_probe, Time
 		}
 		CommandCounterIncrement();
 		if (sift_f2_journal_on(index) && trigger_whole(heap, index, &witness))
-			sift_f2_journal_enable(heap, index);
+			sift_f2_journal_enable(heap, index, InvalidAttrNumber);
 		if (sift_col_meta_read(index).state_flags & (SIFT_META_FLAG_DELETES_HEARD | SIFT_META_FLAG_TRACK_PROBED))
 			sift_col_meta_set_heard(index, false, 0, InvalidTransactionId);
 		table_close(heap, NoLock);

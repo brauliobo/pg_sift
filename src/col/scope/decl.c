@@ -7,6 +7,7 @@
  * Resolving finds the btree of the scope relation on exactly (member, scope_key) and makes the index depend on it.
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include <ctype.h>
 
@@ -509,22 +510,20 @@ sift_scope_is_journal(Oid oid)
 	return ctid;
 }
 
-/* pg_restore must build the primary key before a child can resolve an automatically tracked parent. */
+/* pg_restore must build the parent key's unique index before a child can resolve a Format 2 parent. */
 static List *
-keep_parent_key(List *keep, Oid edge)
+keep_parent_key(List *keep, Relation rel, Oid edge)
 {
+	sift_phase_visit(sift_resource_id(col_journal_connect, keep_parent_key_visits, count));
 	Relation	idx = index_open(edge, AccessShareLock);
 
-	if (!sift_col_row_key_on(idx))
+	if (!sift_col_row_key_on(idx) && sift_meta_peek_format(idx).major == SIFT_FORMAT2_MAJOR)
 	{
-		Relation	parent = table_open(idx->rd_index->indrelid, AccessShareLock);
-		AttrNumber	key;
-		Oid			pk = sift_col_primary_key(parent, &key);
+		Oid			parent_oid = idx->rd_index->indrelid;
+		Relation	parent = table_open(parent_oid, AccessShareLock);
+		SiftJournalIdentity id = sift_f2_journal_bind_lock(parent, idx, sift_conn_parent_key(rel, parent_oid), "connect");
 
-		LockRelationOid(pk, AccessShareLock);
-		if (sift_col_primary_key(parent, &key) != pk)
-			ereport(ERROR, (errcode(ERRCODE_INVALID_OBJECT_DEFINITION), errmsg("connect: parent primary key changed during binding")));
-		keep = list_append_unique_oid(keep, pk);
+		keep = list_append_unique_oid(keep, id.unique_oid);
 		table_close(parent, NoLock);
 	}
 	index_close(idx, AccessShareLock);
@@ -545,7 +544,7 @@ static void sync_edges(Relation rel, List *keep)
 			(rel->rd_rel->relam == sift_catalog()->scope_am && IndexGetRelation(edge, true) == rel->rd_index->indrelid)))
 		{
 			if (sift_col_is_index(rel))
-				keep = keep_parent_key(keep, edge);
+				keep = keep_parent_key(keep, rel, edge);
 			continue;
 		}
 		present = lappend_oid(present, edge);

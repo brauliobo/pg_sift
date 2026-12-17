@@ -28,6 +28,20 @@
 #define SIFT_KJ_SLOTS		16
 #define SIFT_KJ_AGE_MAX		(1U << 30)		/* a record of a transaction this many ids behind is dropped: ids compare modulo 2^32 */
 #define SIFT_KJ_HDR_EMPTY	UINT32_C(1)		/* no record has been appended for this lineage yet: all slots are logically empty */
+#define SIFT_KJ_HDR_KEY_SHIFT	16
+#define SIFT_KJ_HDR_KEY_MASK	UINT32_C(0xFFFF)
+
+static inline AttrNumber
+sift_kj_hdr_key_att(uint32 flags)
+{
+	return (AttrNumber) ((flags >> SIFT_KJ_HDR_KEY_SHIFT) & SIFT_KJ_HDR_KEY_MASK);
+}
+
+static inline uint32
+sift_kj_hdr_key_flags(AttrNumber att)
+{
+	return att > 0 ? ((uint32) (uint16) att << SIFT_KJ_HDR_KEY_SHIFT) : 0;
+}
 
 #define SIFT_KJ_OP_INSERT			1
 #define SIFT_KJ_OP_UPDATE			2
@@ -183,11 +197,13 @@ extern bool sift_f2_journal_on(Relation index);
  */
 extern void sift_f2_journal_create(Relation index, SiftKeyJrnlHeader *h);
 extern void sift_f2_journal_init_page(Page page, const SiftKeyJrnlHeader *h, bool header);
-extern uint64 sift_f2_journal_make(Relation heap, Relation index, bool drained);
+extern uint64 sift_f2_journal_make(Relation heap, Relation index, bool drained, AttrNumber referenced_key);
 /* Whether the index has the journal its table's triggers feed: a connection to it needs no lock of the table */
 extern bool sift_f2_journal_ready(Relation heap, Relation index);
 /* ... made for a connection when it is not ready: the caller locked the table in ShareLock before the index (col/f2/connect.c) */
-extern void sift_f2_journal_enable(Relation heap, Relation index);
+extern void sift_f2_journal_enable(Relation heap, Relation index, AttrNumber referenced_key);
+extern AttrNumber sift_f2_journal_bound_att(Relation index);
+extern AttrNumber sift_f2_journal_consumer_key(Oid journal_oid, Relation heap);
 
 /* The writes of the transaction: old is a version of a row of the table that a statement ended, att the column of the table that is the key of the index (sift_f2_journal_key); a row was inserted. Held until sift_f2_journal_flush */
 extern Oid sift_f2_journal_key(Relation heap, Relation index, AttrNumber *key);

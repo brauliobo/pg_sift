@@ -121,6 +121,7 @@ static struct TrackMemo
 {
 	Oid			heap;
 	Oid			index;
+	AttrNumber	key_att;
 	uint64		gen;
 	bool		trackable;
 	bool		ok[2];
@@ -129,29 +130,28 @@ static struct TrackMemo
 static SiftCatMemo track_memo_ring;
 
 static bool
-trackable(Relation heap, Relation index)
+trackable(Relation heap, Relation index, AttrNumber key_att)
 {
-	AttrNumber	key;
-
-	return OidIsValid(sift_f2_journal_key(heap, index, &key)) && sift_col_track_deaf(heap) == NULL;
+	return sift_f2_journal_resolve(heap, index, key_att, true).status == SIFT_JID_OK && sift_col_track_deaf(heap) == NULL;
 }
 
 /* The table can be tracked and the triggers are as the option made them: asked of the catalogs once for each invalidation message seen, and not at all in a transaction that has an id (its own DDL is not counted yet) */
 static bool
-track_state(Relation heap, Relation index, bool ok[2], uint32 witness[2])
+track_state(Relation heap, Relation index, AttrNumber key_att, bool ok[2], uint32 witness[2])
 {
 	const SiftCatMemoSnap snap = sift_catmemo_begin(&track_memo_ring);
-	struct TrackMemo m = {RelationGetRelid(heap), RelationGetRelid(index), snap.gen};
+	struct TrackMemo m = {RelationGetRelid(heap), RelationGetRelid(index), key_att, snap.gen};
 	Hear		h[2];
 
 	for (int i = 0; snap.keep && i < TRACK_MEMO_N; i++)
-		if (track_memo[i].heap == m.heap && track_memo[i].index == m.index && track_memo[i].gen == m.gen)
+		if (track_memo[i].heap == m.heap && track_memo[i].index == m.index &&
+			track_memo[i].key_att == m.key_att && track_memo[i].gen == m.gen)
 		{
 			memcpy(ok, track_memo[i].ok, sizeof(m.ok));
 			memcpy(witness, track_memo[i].witness, sizeof(m.witness));
 			return track_memo[i].trackable;
 		}
-	if ((m.trackable = trackable(heap, index)))
+	if ((m.trackable = trackable(heap, index, key_att)))
 	{
 		sift_col_hear_read(m.heap, index, sift_col_hear_find(index, true), h);
 		for (int i = 0; i < 2; i++)
@@ -173,7 +173,7 @@ triggers_match(Relation heap, Relation index, const SiftKeyJrnlHeader *h)
 	bool		ok[2];
 	uint32		witness[2];
 
-	return track_state(heap, index, ok, witness) && ok[0] && ok[1] && witness[0] == h->witness[0] && witness[1] == h->witness[1];
+	return track_state(heap, index, sift_kj_hdr_key_att(h->flags), ok, witness) && ok[0] && ok[1] && witness[0] == h->witness[0] && witness[1] == h->witness[1];
 }
 
 /* Every change of the table is in the journal: the triggers are the ones it was made under and none of this transaction's statements has ended a version they have not heard yet */
@@ -458,9 +458,12 @@ lineage_of(Relation index)
 
 	if (!sift_col_rel(index)->journal_known)
 	{
-		uint64		lineage = read_header(index, &h) ? h.lineage : 0;
+		bool		have = read_header(index, &h);
+		uint64		lineage = have ? h.lineage : 0;
+		AttrNumber	key_att = have ? sift_kj_hdr_key_att(h.flags) : InvalidAttrNumber;
 
 		sift_col_rel(index)->journal_lineage = lineage;
+		sift_col_rel(index)->journal_key_att = key_att;
 		sift_col_rel(index)->journal_known = true;
 	}
 	return sift_col_rel(index)->journal_lineage;
@@ -472,13 +475,10 @@ sift_f2_journal_on(Relation index)
 	return sift_col_track_on(index) && lineage_of(index) != 0;
 }
 
-Oid
-sift_f2_journal_key(Relation heap, Relation index, AttrNumber *key)
+AttrNumber
+sift_f2_journal_bound_att(Relation index)
 {
-	if (!sift_col_row_key_on(index))
-		return sift_col_primary_key(heap, key);
-	*key = index->rd_index->indkey.values[sift_col_rel(index)->rowkey_attno - 1];
-	return sift_col_row_key_unique(heap, *key);
+	return lineage_of(index) != 0 ? sift_col_rel(index)->journal_key_att : InvalidAttrNumber;
 }
 
 static uint64
@@ -520,17 +520,15 @@ sift_f2_journal_hold_edit(Oid index, uint32 kind, uint8 op, uint8 domain, uint16
 
 /* ---- making the journal ---- */
 
-static void
-check_key(Relation heap, Relation index)
+static SiftJournalIdentity
+check_key(Relation heap, Relation index, AttrNumber referenced_key)
 {
-	AttrNumber	key;
-
-	if (!sift_col_track_on(index) || !OidIsValid(sift_f2_journal_key(heap, index, &key)))
-		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("index \"%s\" cannot be connected: it does not track a key column", RelationGetRelationName(index)),
-						errhint("Use a table with a single integer primary key.")));
-	if (!sift_conn_integer_type(TupleDescAttr(RelationGetDescr(heap), key - 1)->atttypid))
-		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("index \"%s\" cannot be connected: its key column is not an integer", RelationGetRelationName(index)),
-						errhint("The key of the parent index is an int2, int4 or int8 column.")));
+	if (!sift_col_track_on(index))
+		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+						errmsg("index \"%s\" cannot be connected: it does not track a key column",
+							   RelationGetRelationName(index)),
+						errhint("Use a table with an integer primary key or a sole non-null integer unique column, or set track_changes.")));
+	return sift_f2_journal_bind_lock(heap, index, referenced_key, "journal");
 }
 
 void
@@ -561,30 +559,29 @@ new_lineage(void)
 }
 
 static void
-fill_header(Relation heap, Relation index, SiftKeyJrnlHeader *h, bool drained)
+fill_header(Relation heap, Relation index, SiftKeyJrnlHeader *h, bool drained, AttrNumber key_att)
 {
 	bool		ok[2];
 
 	h->magic = SIFT_KJ_MAGIC;
 	h->version = sift_meta_resolve_minor(index) >= SIFT_F2_FMT_2_1 ? SIFT_KJ_VERSION_V2 : SIFT_KJ_VERSION_LEGACY;
 	h->nslots = SIFT_KJ_SLOTS;
-	h->flags = SIFT_KJ_HDR_EMPTY;
+	h->flags = SIFT_KJ_HDR_EMPTY | sift_kj_hdr_key_flags(key_att);
 	h->lineage = new_lineage();
 	h->baseline_xid = drained ? GetTopTransactionId() : InvalidTransactionId;
 	h->trim = drained ? GetLatestSnapshot()->xmin : ReadNextTransactionId();
-	if (!track_state(heap, index, ok, h->witness) || (!(ok[0] && ok[1]) && !sift_f2_track_swap_witness(heap, index, h->witness)))
+	if (!track_state(heap, index, key_att, ok, h->witness) || (!(ok[0] && ok[1]) && !sift_f2_track_swap_witness(heap, index, h->witness)))
 		memset(h->witness, 0, sizeof(h->witness));
 }
 
 uint64
-sift_f2_journal_make(Relation heap, Relation index, bool drained)
+sift_f2_journal_make(Relation heap, Relation index, bool drained, AttrNumber referenced_key)
 {
 	SiftKeyJrnlHeader h = {0};
-	bool		have;
+	SiftJournalIdentity id = check_key(heap, index, referenced_key);
+	bool		have = read_header(index, &h);
 
-	check_key(heap, index);
-	have = read_header(index, &h);
-	fill_header(heap, index, &h, drained);
+	fill_header(heap, index, &h, drained, id.attnum);
 	if (have)
 	{
 		SiftXlog	x = sift_xlog_start(index);
@@ -612,15 +609,15 @@ sift_f2_journal_ready(Relation heap, Relation index)
 }
 
 void
-sift_f2_journal_enable(Relation heap, Relation index)
+sift_f2_journal_enable(Relation heap, Relation index, AttrNumber referenced_key)
 {
-	check_key(heap, index);
+	(void) check_key(heap, index, referenced_key);
 	if (sift_f2_journal_ready(heap, index))
 		return;
 	Assert(CheckRelationLockedByMe(heap, ShareLock, true));
 	PG_TRY();
 	{
-		(void) sift_f2_journal_make(heap, index, true);
+		(void) sift_f2_journal_make(heap, index, true, referenced_key);
 	}
 	PG_FINALLY();
 	{

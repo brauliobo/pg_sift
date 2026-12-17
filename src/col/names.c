@@ -28,6 +28,7 @@
 #include "catalog/pg_inherits.h"
 #include "catalog/pg_type.h"
 #include "commands/event_trigger.h"
+#include "commands/tablecmds.h"
 #include "executor/spi.h"
 #include "fmgr.h"
 #include "nodes/nodeFuncs.h"
@@ -81,6 +82,12 @@ sift_col_names_before(PG_FUNCTION_ARGS)
 	if (!CALLED_AS_EVENT_TRIGGER(fcinfo))
 		ereport(ERROR, (errcode(ERRCODE_E_R_I_E_EVENT_TRIGGER_PROTOCOL_VIOLATED), errmsg("not fired by the event trigger manager")));
 	stmt = ((EventTriggerData *) fcinfo->context)->parsetree;
+	if (IsA(stmt, AlterTableStmt) && castNode(AlterTableStmt, stmt)->objtype == OBJECT_TABLE)
+	{
+		AlterTableStmt *at = castNode(AlterTableStmt, stmt);
+
+		sift_check_alter_table_deps(stmt, RangeVarGetRelid(at->relation, NoLock, true), AlterTableGetLockLevel(at->cmds));
+	}
 	if (IsA(stmt, AlterObjectSchemaStmt) && (((AlterObjectSchemaStmt *) stmt)->objectType == OBJECT_TABLE || ((AlterObjectSchemaStmt *) stmt)->objectType == OBJECT_MATVIEW))
 		rv = ((AlterObjectSchemaStmt *) stmt)->relation;
 	before_clear();

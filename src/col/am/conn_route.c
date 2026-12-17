@@ -160,7 +160,6 @@ tracks_key(Relation idx, AttrNumber key)
 static uint16
 serving_major(Relation parent, Relation idx, AttrNumber key, bool *untracked)
 {
-	AttrNumber	pk;
 	const char *rk;
 	bool		automatic;
 	uint16		major;
@@ -170,19 +169,20 @@ serving_major(Relation parent, Relation idx, AttrNumber key, bool *untracked)
 	rk = sift_col_options_row_key(idx);
 	automatic = strcmp(rk, "auto") == 0 || strcmp(rk, "ctid") == 0;
 	*untracked = strcmp(rk, "off") == 0;
-	if (automatic)
+	if (automatic || *untracked)
 	{
-		if (!OidIsValid(sift_col_primary_key(parent, &pk)) || pk != key || sift_col_track_deaf(parent) != NULL)
+		if (sift_col_track_deaf(parent) != NULL)
 			return 0;
-	}
-	else if (*untracked)
-	{
-		if (sift_col_row_key_why(parent, idx, &pk) != NULL || pk != key)
+		if (*untracked && sift_conn_index_column(idx, key) == InvalidAttrNumber)
+			return 0;
+		if (sift_f2_journal_resolve(parent, idx, key, false).status != SIFT_JID_OK)
 			return 0;
 	}
 	else if (!tracks_key(idx, key))
 		return 0;
 	if ((major = in_service_major(idx)) == 0)
+		return 0;
+	if (major == SIFT_FORMAT2_MAJOR && sift_f2_journal_resolve(parent, idx, key, true).status != SIFT_JID_OK)
 		return 0;
 	return !(automatic || *untracked) || sift_col_ops_of_major(major)->journal->accepts_auto_key ? major : 0;
 }

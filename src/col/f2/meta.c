@@ -433,7 +433,7 @@ journal_after_swap(Relation heap, Relation index)
 	PushActiveSnapshot(GetTransactionSnapshot());
 	sift_f2_track_install(heap, index, true);
 	if (sift_f2_track_trigger_witness(heap, index, &witness))
-		sift_f2_journal_enable(heap, index);
+		sift_f2_journal_enable(heap, index, InvalidAttrNumber);
 	PopActiveSnapshot();
 }
 

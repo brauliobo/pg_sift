@@ -8,6 +8,7 @@ from pathlib import Path
 from lib import read, strip_comments
 
 VERSION = 1
+UNKNOWN = 'sift_bound_unknown()'
 UNITS = ('bytes', 'granules', 'tokens', 'rows', 'segments', 'count', 'pages', 'comparisons', 'keys', 'windows')
 KINDS = ('hard', 'model', 'observed', 'unbounded')
 REDUCTIONS = ('sum', 'gauge', 'peak')
@@ -98,7 +99,7 @@ def compile_phase(p, limits, sources, fixture):
                 'only admission may be hard')
         require((expr is None) == (kind in ('observed', 'unbounded')), 'observation must have no bound')
         require(symbol(name) not in dims, 'self prediction ' + name)
-        used, code, tree = set(), 'sift_bound_unknown()', None
+        used, code, tree = set(), UNKNOWN, None
         if expr is not None:
             inputs = p['inputs'] if kind == 'hard' else dims
             actual, _, code, tree = expression(ast.parse(expr, mode='eval').body, inputs, limits, used)
@@ -233,10 +234,10 @@ def render(phases, limits):
             '\treturn (SiftPhaseInputs) {']
     for k in sorted(used):
         body.append('\t\t.lim_%s = sift_bound_value(sift_limit(%s, %s)),' % (k, k, limits[k]['macro']))
-    cases = [line for code, labels in exprs.items() for line in [*labels, '\t\t\treturn ' + code + ';']]
+    cases = [line for code, labels in exprs.items() if code != UNKNOWN for line in [*labels, '\t\t\treturn ' + code + ';']]
     body += ['\t};', '}', '', 'SiftBoundValue', 'sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)',
-             '{', '\tswitch (id)', '\t{', *cases, '\t\tcase SIFT_RESOURCE_COUNT:', '\t\t\tbreak;', '\t}',
-             '\treturn sift_bound_unknown();', '}', '']
+             '{', '\tswitch (id)', '\t{', *cases, '\t\tdefault:', '\t\t\tbreak;', '\t}',
+             '\treturn ' + UNKNOWN + ';', '}', '']
     return doc, {'src/core/bounds_resources.h': '\n'.join(resource_header),
                  'src/core/bounds_gen.h': '\n'.join(header), 'src/core/bounds_eval.h': '\n'.join(body)}
 

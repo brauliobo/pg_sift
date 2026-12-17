@@ -700,7 +700,12 @@ col.index.retire|new_drops.visits|count|observed|col_index/retire
 col.index.retire|object_access.visits|count|observed|col_index/retire
 col.index.retire|read_page.visits|count|observed|col_index/retire
 col.index.retire|write_page.visits|count|observed|col_index/retire
+col.journal.connect|explicit_key_att.visits|count|observed|col_journal/connect
+col.journal.connect|journal_check_drop_notnull.visits|count|observed|col_journal/connect
+col.journal.connect|journal_consumer_key.visits|count|observed|col_journal/connect
+col.journal.connect|keep_parent_key.visits|count|observed|col_journal/connect
 col.journal.connect|needs_journal.visits|count|observed|col_journal/connect
+col.journal.connect|peek_bound_att.visits|count|observed|col_journal/connect
 col.journal.dir|journal_dir_sync.visits|count|observed|col_journal/dir
 col.journal.dir|relocate_pjdir_page.visits|count|observed|col_journal/dir
 col.journal.dir|rewrite_dir_push.visits|count|observed|col_journal/dir
@@ -1329,7 +1334,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|observed|table_vacuum/rewrite
 table.visibility.pending|pending_dead.visits|count|observed|table_visibility/pending
 table.visibility.probe|pd_next.visits|count|observed|table_visibility/probe
 table.visibility.probe|pd_pages.visits|count|observed|table_visibility/probe
-(956 rows)
+(961 rows)
 SELECT count(*) AS mismatches FROM sift._test_phases()
 WHERE explanation->0 IS DISTINCT FROM jsonb_build_object(
 	'Schema Version', 1, 'Schema Digest', schema_digest, 'Operation ID', regexp_replace(phase_id, '[.][^.]+$', ''),
@@ -1673,7 +1678,12 @@ col.index.retire|new_drops.visits|count|
 col.index.retire|object_access.visits|count|
 col.index.retire|read_page.visits|count|
 col.index.retire|write_page.visits|count|
+col.journal.connect|explicit_key_att.visits|count|
+col.journal.connect|journal_check_drop_notnull.visits|count|
+col.journal.connect|journal_consumer_key.visits|count|
+col.journal.connect|keep_parent_key.visits|count|
 col.journal.connect|needs_journal.visits|count|
+col.journal.connect|peek_bound_att.visits|count|
 col.journal.dir|journal_dir_sync.visits|count|
 col.journal.dir|relocate_pjdir_page.visits|count|
 col.journal.dir|rewrite_dir_push.visits|count|
@@ -2302,7 +2312,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|
 table.visibility.pending|pending_dead.visits|count|
 table.visibility.probe|pd_next.visits|count|
 table.visibility.probe|pd_pages.visits|count|
-(956 rows)
+(961 rows)
 SET sift.test_limits = 'scope_batch_granules=2,scope_batch_bytes=4,scope_pool_inline=8,tourn_k=3,topn_frontier=2,bm25_merge_inputs=3';
 SELECT resource_id, bound FROM sift._test_phases('{
 	"claim_end":3,"cursor":0,"batch_grant":5,"pool_grant":9,

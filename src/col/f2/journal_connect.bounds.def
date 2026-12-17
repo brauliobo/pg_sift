@@ -9,7 +9,12 @@
   "phase": "connect",
   "participants": "per backend",
   "owners": [
-    "col/f2/connect.c@needs_journal"
+    "col/f2/connect.c@needs_journal",
+    "col/f2/journal_identity.c@explicit_key_att",
+    "col/f2/journal_identity.c@peek_bound_att",
+    "col/f2/journal_identity.c@sift_f2_journal_check_drop_notnull",
+    "col/f2/journal_identity.c@sift_f2_journal_consumer_key",
+    "col/scope/decl.c@keep_parent_key"
   ],
   "windows": 1,
   "inputs": {
@@ -17,9 +22,20 @@
   },
   "measured": {},
   "site": "col/f2/connect.c@needs_journal",
-  "sites": {},
+  "sites": {
+    "explicit_key_att.visits": "col/f2/journal_identity.c@explicit_key_att",
+    "peek_bound_att.visits": "col/f2/journal_identity.c@peek_bound_att",
+    "journal_check_drop_notnull.visits": "col/f2/journal_identity.c@sift_f2_journal_check_drop_notnull",
+    "journal_consumer_key.visits": "col/f2/journal_identity.c@sift_f2_journal_consumer_key",
+    "keep_parent_key.visits": "col/scope/decl.c@keep_parent_key"
+  },
   "resources": [
-    ["needs_journal.visits", "count", "observed", "sum", "visit", null, "report"]
+    ["needs_journal.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["explicit_key_att.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["peek_bound_att.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["journal_check_drop_notnull.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["journal_consumer_key.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["keep_parent_key.visits", "count", "observed", "sum", "visit", null, "report"]
   ],
   "case": "col_journal/connect",
   "fixture": "test/sql/col/f2/connect_journal.sql",

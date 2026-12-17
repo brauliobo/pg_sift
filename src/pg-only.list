@@ -899,6 +899,7 @@ col/f2/journal.c
 col/f2/journal.h
 col/f2/journal_connect.bounds.def
 col/f2/journal_create.c
+col/f2/journal_identity.c
 col/f2/journal_hold.h
 col/f2/journal_lookup.c
 col/f2/journal_slot.h

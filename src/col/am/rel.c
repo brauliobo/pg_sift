@@ -342,6 +342,12 @@ sift_col_rel(Relation index)
 	return index->rd_amcache;
 }
 
+const SiftColRel *
+sift_col_rel_built(Relation index)
+{
+	return index->rd_amcache;
+}
+
 /* The table of the format of the relation: that of its relcache state, read from block 0 until the state is made */
 const SiftColFormatOps *
 sift_col_ops(Relation index)

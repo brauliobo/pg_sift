@@ -494,6 +494,11 @@
 	X(col_derived_v3_v3_cursor_find_visits, col_derived_v3, count, observed, sum, visit, "v3_cursor_find.visits", NULL, "report", "col/f2/derived/ledger_dir_v3.c@sift_derived_v3_cursor_find", "") \
 	X(col_derived_v3_v3_read_root_branches_visits, col_derived_v3, count, observed, sum, visit, "v3_read_root_branches.visits", NULL, "report", "col/f2/derived/ledger_dir_v3.c@sift_derived_v3_read_root_branches", "") \
 	X(col_journal_connect_needs_journal_visits, col_journal_connect, count, observed, sum, visit, "needs_journal.visits", NULL, "report", "col/f2/connect.c@needs_journal", "") \
+	X(col_journal_connect_explicit_key_att_visits, col_journal_connect, count, observed, sum, visit, "explicit_key_att.visits", NULL, "report", "col/f2/journal_identity.c@explicit_key_att", "") \
+	X(col_journal_connect_peek_bound_att_visits, col_journal_connect, count, observed, sum, visit, "peek_bound_att.visits", NULL, "report", "col/f2/journal_identity.c@peek_bound_att", "") \
+	X(col_journal_connect_journal_check_drop_notnull_visits, col_journal_connect, count, observed, sum, visit, "journal_check_drop_notnull.visits", NULL, "report", "col/f2/journal_identity.c@sift_f2_journal_check_drop_notnull", "") \
+	X(col_journal_connect_journal_consumer_key_visits, col_journal_connect, count, observed, sum, visit, "journal_consumer_key.visits", NULL, "report", "col/f2/journal_identity.c@sift_f2_journal_consumer_key", "") \
+	X(col_journal_connect_keep_parent_key_visits, col_journal_connect, count, observed, sum, visit, "keep_parent_key.visits", NULL, "report", "col/scope/decl.c@keep_parent_key", "") \
 	X(col_journal_update_changed_attrs_visits, col_journal_update, count, observed, sum, visit, "changed_attrs.visits", NULL, "report", "col/f2/journal.c@changed_attrs", "") \
 	X(col_journal_update_f2_journal_unaffected_visits, col_journal_update, count, observed, sum, visit, "f2_journal_unaffected.visits", NULL, "report", "col/f2/journal.c@sift_f2_journal_unaffected", "") \
 	X(col_journal_update_trim_slot_visits, col_journal_update, count, observed, sum, visit, "trim_slot.visits", NULL, "report", "col/f2/journal.c@trim_slot", "") \

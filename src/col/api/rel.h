@@ -48,6 +48,7 @@ typedef struct SiftColRel
 	int			rowkey_attno;
 	bool		journal_known;	/* the lineage of the index journal has been read */
 	uint64		journal_lineage;
+	AttrNumber	journal_key_att;	/* persisted key attribute from the journal header (InvalidAttrNumber: legacy/none) */
 	uint64		journal_hint_lineage;
 	uint16		journal_full_mask;
 	struct SiftColF1Rel *f1;
@@ -65,6 +66,7 @@ extern void sift_col_row_key_prepare(Relation heap, Relation index);
 extern bool sift_col_row_key_notnull(Relation heap, AttrNumber att);
 extern Oid sift_col_primary_key(Relation heap, AttrNumber *pk);
 extern Oid sift_col_row_key_unique(Relation heap, AttrNumber att);
+extern AttrNumber sift_col_unique_key_att(Oid index, bool *primary);
 extern AttrNumber sift_col_row_key_attno(Relation index, Relation rel);
 extern AttrNumber sift_col_index_attno_in(Relation index, int att, Relation rel);
 extern void sift_list_lookup_check_type(Oid heap, const char *col);
@@ -308,6 +310,8 @@ extern Datum sift_col_values_datum(const SiftColDef *def, Oid typid, int16 typle
 
 /* Built on first use from the index definition (ERROR for an unsupported type or a jsonb attribute without paths) */
 extern SiftColRel *sift_col_rel(Relation index);
+/* The cached state of the index when the relcache entry has it built, else NULL: read without building it */
+extern const SiftColRel *sift_col_rel_built(Relation index);
 /* The format major of a sift_col index (the table of its relcache entry), and of the index of an oid: 0 for one that is not a sift_col index */
 extern uint16 sift_col_format_major(Relation index);
 extern uint16 sift_col_index_oid_format(Oid indexoid);

@@ -231,7 +231,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `c424df4379734ea996f1fe7de0f044453a9273e1a0bce404113b963ec9215913`.
+Schema 1, `88d3cb434a3371705a7d7758c122cffaae68edc2d20bf27508f035e73f534f84`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -732,6 +732,11 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.derived.v3` | `v3_cursor_find.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger_dir_v3.c@sift_derived_v3_cursor_find` | `col_derived/v3` |
 | `col.derived.v3` | `v3_read_root_branches.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger_dir_v3.c@sift_derived_v3_read_root_branches` | `col_derived/v3` |
 | `col.journal.connect` | `needs_journal.visits` | `count` | `observed` | `—` | `report` | `col/f2/connect.c@needs_journal` | `col_journal/connect` |
+| `col.journal.connect` | `explicit_key_att.visits` | `count` | `observed` | `—` | `report` | `col/f2/journal_identity.c@explicit_key_att` | `col_journal/connect` |
+| `col.journal.connect` | `peek_bound_att.visits` | `count` | `observed` | `—` | `report` | `col/f2/journal_identity.c@peek_bound_att` | `col_journal/connect` |
+| `col.journal.connect` | `journal_check_drop_notnull.visits` | `count` | `observed` | `—` | `report` | `col/f2/journal_identity.c@sift_f2_journal_check_drop_notnull` | `col_journal/connect` |
+| `col.journal.connect` | `journal_consumer_key.visits` | `count` | `observed` | `—` | `report` | `col/f2/journal_identity.c@sift_f2_journal_consumer_key` | `col_journal/connect` |
+| `col.journal.connect` | `keep_parent_key.visits` | `count` | `observed` | `—` | `report` | `col/scope/decl.c@keep_parent_key` | `col_journal/connect` |
 | `col.journal.update` | `changed_attrs.visits` | `count` | `observed` | `—` | `report` | `col/f2/journal.c@changed_attrs` | `col_journal/update` |
 | `col.journal.update` | `f2_journal_unaffected.visits` | `count` | `observed` | `—` | `report` | `col/f2/journal.c@sift_f2_journal_unaffected` | `col_journal/update` |
 | `col.journal.update` | `trim_slot.visits` | `count` | `observed` | `—` | `report` | `col/f2/journal.c@trim_slot` | `col_journal/update` |

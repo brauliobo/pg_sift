@@ -114,8 +114,10 @@ require_journal(Relation parent, Relation pindex)
 static void
 enable_journal(Relation parent, Relation pindex, const SiftConnSpec *s)
 {
+	AttrNumber	key = get_attnum(RelationGetRelid(parent), s->parent_key);
+
 	sift_f2_track_install(parent, pindex, false);
-	sift_f2_journal_enable(parent, pindex);
+	sift_f2_journal_enable(parent, pindex, key);
 }
 
 static const ParentPass reserve_journals = {journal_missing, reserve_for_journal, NULL};
@@ -171,7 +173,23 @@ sift_f2_connect_build(Relation heap, Relation index)
 	if (!wanted && (origin = sift_col_swap_origin(heap, index, false)) != InvalidOid)
 		wanted = needs_journal(origin, RelationGetRelid(heap));
 	if (wanted && sift_col_track_on(index))
-		(void) sift_f2_journal_make(heap, index, false);
+	{
+		AttrNumber	bound_att = InvalidAttrNumber;
+
+		if (origin != RelationGetRelid(index))
+		{
+			Relation	orig = try_index_open(origin, AccessShareLock);
+
+			if (orig != NULL)
+			{
+				bound_att = sift_f2_journal_bound_att(orig);
+				index_close(orig, AccessShareLock);
+			}
+		}
+		if (bound_att == InvalidAttrNumber)
+			bound_att = sift_f2_journal_consumer_key(origin, heap);
+		(void) sift_f2_journal_make(heap, index, false, bound_att);
+	}
 	if (OidIsValid(sift_col_ric_origin(index)))
 		each_parent(heap, index, &require_journals);
 	else

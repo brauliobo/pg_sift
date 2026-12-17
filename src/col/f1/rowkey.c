@@ -29,6 +29,7 @@
 #include "core/compat.h"
 #include "core/dispatch.h"
 #include "core/quarantine/quarantine.h"
+#include "core/steps.h"
 #include "core/f1/tomb/tomb.h"
 #include "core/catname.h"
 
@@ -46,30 +47,46 @@ sift_col_track_on(Relation index)
 	return sift_col_row_key_on(index) || sift_col_track_ctid(index);
 }
 
-/* A valid, immediate unique index of the table on exactly this column, not partial, not on an expression: its oid, InvalidOid when none */
+/* The column of a valid, immediate unique index on exactly one column, not partial, not on an expression; InvalidAttrNumber for any other index */
+AttrNumber
+sift_col_unique_key_att(Oid index, bool *primary)
+{
+	HeapTuple	tp = SearchSysCache1(INDEXRELID, ObjectIdGetDatum(index));
+	Form_pg_index ix;
+	AttrNumber	att = InvalidAttrNumber;
+
+	if (!HeapTupleIsValid(tp))
+		return InvalidAttrNumber;
+	ix = (Form_pg_index) GETSTRUCT(tp);
+	if (ix->indisvalid && ix->indisunique && ix->indimmediate && ix->indnkeyatts == 1 && ix->indnatts == 1 && ix->indkey.values[0] > 0 &&
+		heap_attisnull(tp, Anum_pg_index_indpred, NULL))
+		att = ix->indkey.values[0];
+	if (primary != NULL)
+		*primary = ix->indisprimary;
+	ReleaseSysCache(tp);
+	return att;
+}
+
+/* Such a unique index of the table on this column (any column: InvalidAttrNumber), a primary key when asked: its oid, InvalidOid when none */
 static Oid
 unique_on(Relation heap, AttrNumber att, bool primary_only, AttrNumber *pk)
 {
 	List	   *oids = RelationGetIndexList(heap);
 	Oid			found = InvalidOid;
 
+	SIFT_LINEAR_WALK(walk, list_length(oids));
 	foreach_oid(ioid, oids)
 	{
-		HeapTuple	tp = SearchSysCache1(INDEXRELID, ObjectIdGetDatum(ioid));
-		Form_pg_index ix;
+		bool		primary;
+		AttrNumber	key = sift_col_unique_key_att(ioid, &primary);
 
-		if (!HeapTupleIsValid(tp))
+		SIFT_WALK_STEP(walk);
+		if (key == InvalidAttrNumber || (primary_only && !primary))
 			continue;
-		ix = (Form_pg_index) GETSTRUCT(tp);
-		if (ix->indisvalid && ix->indisunique && ix->indimmediate && ix->indnkeyatts == 1 && ix->indnatts == 1 && ix->indkey.values[0] != 0 &&
-			heap_attisnull(tp, Anum_pg_index_indpred, NULL) && (!primary_only || ix->indisprimary))
-		{
-			if (pk != NULL && ix->indisprimary)
-				*pk = ix->indkey.values[0];
-			if (!OidIsValid(found) && (att == InvalidAttrNumber || ix->indkey.values[0] == att))
-				found = ioid;
-		}
-		ReleaseSysCache(tp);
+		if (pk != NULL && primary)
+			*pk = key;
+		if (!OidIsValid(found) && (att == InvalidAttrNumber || key == att))
+			found = ioid;
 	}
 	list_free(oids);
 	return found;

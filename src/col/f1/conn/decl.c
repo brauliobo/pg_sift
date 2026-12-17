@@ -216,6 +216,21 @@ sift_conn_specs(Relation child_index)
 	return s;
 }
 
+/* The key column of the parent table that a connection of the child index names: InvalidAttrNumber when none names that table */
+AttrNumber
+sift_conn_parent_key(Relation child_index, Oid parent)
+{
+	SiftConnSpecs *specs = sift_conn_specs(child_index);
+	AttrNumber	key = InvalidAttrNumber;
+
+	for (int i = 0; specs != NULL && i < specs->n && key == InvalidAttrNumber; i++)
+		if (sift_conn_relation_oid(child_index->rd_index->indrelid, specs->c[i]->parent_schema, specs->c[i]->parent_table, NoLock, true) == parent)
+			key = get_attnum(parent, specs->c[i]->parent_key);
+	if (specs != NULL)
+		sift_conn_specs_free(specs);
+	return key;
+}
+
 AttrNumber
 sift_conn_index_column(Relation index, AttrNumber heap_att)
 {

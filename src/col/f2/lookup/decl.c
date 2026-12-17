@@ -481,12 +481,15 @@ sift_list_lookup_open_index(Oid oid, bool ddl, Relation *index)
 }
 
 static Relation
-find_journal(Relation heap, bool ddl, SiftLookupStatus *status)
+find_journal(Relation heap, AttrNumber referenced_key, bool ddl, SiftLookupStatus *status)
 {
 	const Oid heap_oid = RelationGetRelid(heap);
 	List	   *oids = RelationGetIndexList(heap);
 	Oid			candidate = InvalidOid;
 	Relation	found = NULL;
+	bool		ambiguous = false;
+	char	   *conflict_index = NULL;
+	AttrNumber	conflict_att = InvalidAttrNumber;
 
 	foreach_oid(oid, oids)
 	{
@@ -501,25 +504,42 @@ find_journal(Relation heap, bool ddl, SiftLookupStatus *status)
 			continue;
 		if (journal_index(j, heap_oid) && !sift_index_quarantined(j))
 		{
+			SiftJournalIdentity id = sift_f2_journal_resolve(heap, j, referenced_key, true);
+
 			if (sift_f2_journal_ready(heap, j))
 			{
-				if (ddl && !ConditionalLockRelation(j, ShareUpdateExclusiveLock))
-					ereport(ERROR, (errcode(ERRCODE_LOCK_NOT_AVAILABLE),
-									errmsg("could not lock list_lookup journal \"%s\"", RelationGetRelationName(j))));
-				if (ddl && (!journal_index(j, heap_oid) || !sift_f2_journal_ready(heap, j)))
-					ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-									errmsg("list_lookup journal \"%s\" changed during binding", RelationGetRelationName(j)),
-									errhint("Verify track_changes on the journal and recreate the lookup index.")));
-				found = j;
-				break;
+				if (id.status == SIFT_JID_OK)
+				{
+					if (ddl && !ConditionalLockRelation(j, ShareUpdateExclusiveLock))
+						ereport(ERROR, (errcode(ERRCODE_LOCK_NOT_AVAILABLE),
+										errmsg("could not lock list_lookup journal \"%s\"", RelationGetRelationName(j))));
+					if (ddl && (!journal_index(j, heap_oid) || !sift_f2_journal_ready(heap, j) ||
+								sift_f2_journal_resolve(heap, j, referenced_key, true).status != SIFT_JID_OK))
+						ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+										errmsg("list_lookup journal \"%s\" changed during binding", RelationGetRelationName(j)),
+										errhint("Verify track_changes on the journal and recreate the lookup index.")));
+					found = j;
+					break;
+				}
+				if (ddl && id.status == SIFT_JID_CONFLICT && conflict_index == NULL)
+				{
+					conflict_index = pstrdup(RelationGetRelationName(j));
+					conflict_att = id.bound_attnum;
+				}
+				else if (ddl && id.status == SIFT_JID_AMBIGUOUS)
+					ambiguous = true;
 			}
-			if (ddl && !OidIsValid(candidate))
+			else if (ddl && !OidIsValid(candidate))
 			{
-				AttrNumber	key;
-
-				if (OidIsValid(sift_f2_journal_key(heap, j, &key)) &&
-					sift_conn_integer_type(TupleDescAttr(RelationGetDescr(heap), key - 1)->atttypid))
+				if (id.status == SIFT_JID_OK)
 					candidate = oid;
+				else if (id.status == SIFT_JID_AMBIGUOUS)
+					ambiguous = true;
+				else if (id.status == SIFT_JID_CONFLICT && conflict_index == NULL)
+				{
+					conflict_index = pstrdup(RelationGetRelationName(j));
+					conflict_att = id.bound_attnum;
+				}
 			}
 		}
 		index_close(j, AccessShareLock);
@@ -534,7 +554,7 @@ find_journal(Relation heap, bool ddl, SiftLookupStatus *status)
 		if (found && journal_index(found, heap_oid) && !sift_index_quarantined(found))
 		{
 			sift_f2_track_install(heap, found, false);
-			sift_f2_journal_enable(heap, found);
+			sift_f2_journal_enable(heap, found, referenced_key);
 		}
 		else if (found)
 		{
@@ -543,6 +563,20 @@ find_journal(Relation heap, bool ddl, SiftLookupStatus *status)
 		}
 		UnlockRelationOid(heap_oid, ShareLock);
 	}
+	if (!found && ddl && !OidIsValid(candidate))
+	{
+		if (ambiguous)
+			ereport(ERROR, (errcode(ERRCODE_AMBIGUOUS_COLUMN),
+							errmsg("list_lookup: %s has ambiguous journal key", RelationGetRelationName(heap)),
+							errhint("Set track_changes on the sift_col index to the unique integer key column or add a primary key.")));
+		if (conflict_index != NULL)
+			ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+							errmsg("list_lookup: journal on \"%s\" is already bound to column \"%s\"",
+								   conflict_index, get_attname(heap_oid, conflict_att, false)),
+							errhint("Create another sift_col index on %s or use a matching key.", RelationGetRelationName(heap))));
+	}
+	if (conflict_index != NULL)
+		pfree(conflict_index);
 	return found;
 }
 
@@ -752,7 +786,7 @@ sift_list_lookup_resolve(const SiftListLookupSource *source, SiftListLookupResol
 				return SIFT_LOOKUP_BUSY;
 		}
 		else
-			journal = find_journal(r->heap[i], ddl, &status);
+			journal = find_journal(r->heap[i], i == 0 ? r->entity_pk : InvalidAttrNumber, ddl, &status);
 		if (!journal)
 		{
 			if (!ddl)

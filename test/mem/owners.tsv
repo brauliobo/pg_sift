@@ -2211,7 +2211,7 @@ col/f1/conn/conn.c	loop	horizon_of inserted_since journal_keys journal_make key_
 col/f1/conn/decl.c	allocate	parse_one
 col/f1/conn/decl.c	allocate loop	auto_one
 col/f1/conn/decl.c	allocate loop*2	sift_conn_parse
-col/f1/conn/decl.c	loop	connect_each drop_stale_edges sift_conn_index_column sift_conn_leaves sift_conn_skip_ws sift_conn_specs_free
+col/f1/conn/decl.c	loop	connect_each drop_stale_edges sift_conn_index_column sift_conn_leaves sift_conn_parent_key sift_conn_skip_ws sift_conn_specs_free
 col/f1/conn/decl.c	loop*2	sift_conn_find sift_conn_read_name
 col/f1/conn/fill.c	allocate loop	sift_conn_stale_begin
 col/f1/conn/fill.c	allocate loop*2	sift_conn_fill_begin
@@ -4410,6 +4410,9 @@ col/f2/journal.c	read	lock_page
 col/f2/journal.c	write	sift_f2_journal_make sift_f2_journal_raise_trim
 col/f2/journal_create.c	allocate*2 loop	sift_f2_journal_create
 col/f2/journal_create.c	write	sift_f2_journal_set_anchor
+col/f2/journal_identity.c	loop	explicit_key_att sift_f2_journal_check_drop_notnull
+col/f2/journal_identity.c	loop*2	sift_f2_journal_consumer_key
+col/f2/journal_identity.c	read*2	peek_bound_att
 col/f2/key/enc.c	allocate*2	sift_key_val_cmp
 col/f2/key/enc.c	loop	enc_text put_be sift_key_enc_tuple sift_key_enc_val sift_key_spec_valid sift_key_tuple_cmp
 col/f2/key/enc.c	loop*2	numeric_spans
@@ -4541,7 +4544,7 @@ col/f2/lookup/decl.c	allocate loop	sift_list_lookup_parse
 col/f2/lookup/decl.c	loop	bypass_suffix leaf read_where sift_list_lookup_resolved_close where_value_atts_walker
 col/f2/lookup/decl.c	loop*4	sift_list_lookup_resolve
 col/f2/lookup/depend.c	loop	clear_lookup_columns old_lookup_dependency sift_list_lookup_check_type sift_list_lookup_journal_alter sift_list_lookup_reset
-col/f2/lookup/depend.c	loop*5	depend_on_lookup
+col/f2/lookup/depend.c	loop*4	depend_on_lookup
 col/f2/lookup/deps.c	allocate*2 loop*3	deps_sec_serialize_impl
 col/f2/lookup/deps.c	loop*3	sift_deps_replay_refs
 col/f2/lookup/deps.h	loop	ldep_pack_bits ldep_unpack_bits
@@ -5857,6 +5860,7 @@ col/schema.c	allocate*2 loop*2	sift_cschema_parse
 col/schema.c	allocate*3 loop*3	schema_index_children
 col/schema.c	loop	schema_hash sift_cschema_nconn sift_cschema_nscope sift_cschema_serialize
 col/schema.c	loop*2	schema_check
+col/scope/decl.c		keep_parent_key
 col/scope/decl.c	allocate	require_journal
 col/scope/decl.c	allocate loop	index_attr_map
 col/scope/decl.c	loop	btree_memo_inval check_predicate dependent_indexes pair_index record_limits recorded_btree sift_scope_coded sift_scope_stamp_key sift_scope_time_leaf
@@ -6996,11 +7000,12 @@ table/f2/vm/vm.c	allocate*2 loop*3	sweep_clean
 table/f2/vm/vm.c	loop	plan_partition spans_coalesce sweep_orphans vm_plan_start
 table/f2/vm/vm.c	loop*2	count_part mark_live_part plan_relation publish_page publish_partial sweep_disjoint sweep_next_base
 table/f2/vm/vm.c	loop*5	set_page
-table/utility.c	allocate callback loop	read_rebuilt
 table/utility.c	callback	tbl_utility
-table/utility.c	loop	check_new_partitions ddl_indexes rebind_rebuilt
+table/utility.c	loop	check_new_partitions ddl_indexes
 table/utility.c	sql	sift_derived_ddl
 table/utility/build.c	loop	reindex_ready_indexes
+table/utility/rebind.c	allocate callback loop	read_rebuilt
+table/utility/rebind.c	loop	sift_tbl_rebind_rebuilt
 table/utility/validate.c	allocate	builds_context sift_concurrent_validation_remember
 table/utility/validate.c	callback	forget_build forget_builds restore_heapam validate_scan
 table/wal.c	allocate loop	identity_of_values sift_tbl_slot_values

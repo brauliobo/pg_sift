@@ -94,21 +94,17 @@ depend_on_lookup(Relation index, const SiftListLookupResolved *r)
 	List	   *columns = r->where_columns;
 	RangeTblEntry *rte = makeNode(RangeTblEntry);
 	List	   *unique = list_make1_oid(r->unique);
-	Oid			journal_keys[lengthof(r->journal)];
-	AttrNumber	key;
 
-	for (int i = 0; i < lengthof(r->journal); i++)
-	{
-		journal_keys[i] = sift_f2_journal_key(r->heap[i], r->journal[i], &key);
-		unique = list_append_unique_oid(unique, journal_keys[i]);
-	}
-	foreach_oid(oid, unique)
-		LockRelationOid(oid, AccessShareLock);
+	LockRelationOid(r->unique, AccessShareLock);
 	if (sift_col_row_key_unique(r->heap[0], r->entity_pk) != r->unique)
 		ereport(ERROR, (errcode(ERRCODE_INVALID_OBJECT_DEFINITION), errmsg("list_lookup entity key must be unique")));
 	for (int i = 0; i < lengthof(r->journal); i++)
-		if (sift_f2_journal_key(r->heap[i], r->journal[i], &key) != journal_keys[i])
-			ereport(ERROR, (errcode(ERRCODE_INVALID_OBJECT_DEFINITION), errmsg("list_lookup journal key changed during binding")));
+	{
+		AttrNumber	ref_key = i == 0 ? r->entity_pk : InvalidAttrNumber;
+		SiftJournalIdentity id = sift_f2_journal_bind_lock(r->heap[i], r->journal[i], ref_key, "list_lookup");
+
+		unique = list_append_unique_oid(unique, id.unique_oid);
+	}
 
 	ObjectAddressSet(from, RelationRelationId, RelationGetRelid(index));
 	foreach_oid(oid, unique)

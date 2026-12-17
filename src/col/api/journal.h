@@ -77,9 +77,33 @@ extern AttrNumber sift_conn_index_column(Relation index, AttrNumber heap_att);
 extern AttrNumber sift_conn_journal_tagatt(Relation index);
 extern bool sift_conn_integer_type(Oid typid);
 extern Oid	sift_conn_relation_oid(Oid index_table, const char *schema, const char *name, LOCKMODE lock, bool missing_ok);
+
+typedef enum SiftJournalIdentityStatus
+{
+	SIFT_JID_OK = 0,
+	SIFT_JID_NONE,
+	SIFT_JID_NOT_INTEGER,
+	SIFT_JID_AMBIGUOUS,
+	SIFT_JID_CONFLICT
+} SiftJournalIdentityStatus;
+
+typedef struct SiftJournalIdentity
+{
+	SiftJournalIdentityStatus status;
+	AttrNumber	attnum;
+	Oid			unique_oid;
+	AttrNumber	bound_attnum;
+} SiftJournalIdentity;
+
+/* Binding-time Format 2 journal identity resolver (explicit -> referenced -> PK -> sole unique NOT NULL integer) */
+extern SiftJournalIdentity sift_f2_journal_resolve(Relation heap, Relation index, AttrNumber referenced_key, bool inspect_header);
+extern SiftJournalIdentity sift_f2_journal_bind_lock(Relation heap, Relation index, AttrNumber referenced_key, const char *context);
+extern void sift_f2_journal_check_drop_notnull(Oid heap, AttrNumber att);
+extern void sift_check_alter_table_deps(Node *parse, Oid named, LOCKMODE lock);
 /* The connections a child index declares (ERROR for text that does not parse), NULL when it declares none */
 extern SiftConnSpecs *sift_conn_specs(Relation child_index);
 extern void sift_conn_specs_free(SiftConnSpecs *all);
+extern AttrNumber sift_conn_parent_key(Relation child_index, Oid parent);
 /* The text of one connection, as the option writes it */
 extern char *sift_conn_text(const SiftConnSpec *s);
 /* The indexes connected to or journaling from the parent index (sift_col, sift_scope, sift_preagg on other tables) */

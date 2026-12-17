@@ -15,6 +15,7 @@
 #include "catalog/pg_namespace.h"
 #include "catalog/namespace.h"
 #include "catalog/pg_am_d.h"
+#include "catalog/pg_constraint.h"
 #include "catalog/pg_inherits.h"
 #include "catalog/pg_type_d.h"
 #include "commands/defrem.h"
@@ -35,6 +36,7 @@
 #include "utils/snapmgr.h"
 #include "utils/portal.h"
 
+#include "col/api/journal.h"
 #include "col/api/rel.h"
 #include "core/cachebudget.h"
 #include "core/catalog.h"
@@ -45,6 +47,7 @@
 #include "core/owner_sql.h"
 #include "table/dispatch.h"
 #include "table/utility/build.h"
+#include "table/utility/rebind.h"
 #include "table/wal.h"
 
 static ProcessUtility_hook_type prev_utility;
@@ -314,30 +317,6 @@ vacuum_full(Node *parse)
 	return false;
 }
 
-/* An index that a catalog of the extension names by OID (sift.tier_policies), as it was before REINDEX CONCURRENTLY built it again */
-typedef struct Rebuilt
-{
-	Oid			relid;
-	Oid			table;
-	Oid			nsp;
-	NameData	name;
-} Rebuilt;
-
-typedef struct RebuiltRead
-{
-	MemoryContext cx;
-	List	   *out;
-} RebuiltRead;
-
-/* The two catalogs read with the policies: a database without the extension, or with the SQL of a version before them, has none */
-static Oid
-rebind_catalog(void)
-{
-	Oid			nsp = get_namespace_oid("sift", true);
-
-	return OidIsValid(nsp) ? get_relname_relid("tier_policies", nsp) : InvalidOid;
-}
-
 static bool
 reindex_concurrently(Node *parse)
 {
@@ -348,81 +327,6 @@ reindex_concurrently(Node *parse)
 			if (strcmp(opt->defname, "concurrently") == 0)
 				concurrent = defGetBoolean(opt);
 	return concurrent;
-}
-
-static void
-read_rebuilt(void *arg)
-{
-	RebuiltRead *r = arg;
-	MemoryContext old = MemoryContextSwitchTo(r->cx);
-
-	for (uint64 i = 0; i < SPI_processed; i++)
-	{
-		bool		isnull;
-		Oid			relid = DatumGetObjectId(SPI_getbinval(SPI_tuptable->vals[i], SPI_tuptable->tupdesc, 1, &isnull));
-		HeapTuple	tp = SearchSysCache1(RELOID, ObjectIdGetDatum(relid));
-		Oid			table = IndexGetRelation(relid, true);
-		Rebuilt    *b;
-
-		if (!HeapTupleIsValid(tp))
-			continue;
-		if (((Form_pg_class) GETSTRUCT(tp))->relkind == RELKIND_INDEX && OidIsValid(table))
-		{
-			b = palloc(sizeof(Rebuilt));
-			*b = (Rebuilt) {relid, table, ((Form_pg_class) GETSTRUCT(tp))->relnamespace, ((Form_pg_class) GETSTRUCT(tp))->relname};
-			r->out = lappend(r->out, b);
-		}
-		ReleaseSysCache(tp);
-	}
-	MemoryContextSwitchTo(old);
-}
-
-/*
- * The indexes the catalogs of the extension name, read before REINDEX CONCURRENTLY: it builds each index it rebuilds under a new OID, gives it the name of the old one and drops that one without
- * the event triggers of a DROP, so only the name and the table tie the two
- */
-static List *
-named_indexes(bool concurrent)
-{
-	Oid			catalog = concurrent ? rebind_catalog() : InvalidOid;
-	RebuiltRead r = {CurrentMemoryContext, NIL};
-
-	if (OidIsValid(catalog))
-		sift_owner_sql(catalog, &(SiftOwnerSql) {.sql = "SELECT relid::pg_catalog.oid FROM sift.tier_policies",
-					   .read_only = true,.expect = SPI_OK_SELECT,.rows = read_rebuilt,.out = &r});
-	return r.out;
-}
-
-/* The index REINDEX CONCURRENTLY built in place of b: once b is gone, the index of its table that has its name */
-static Oid
-rebuilt_as(const Rebuilt *b)
-{
-	Oid			relid = SearchSysCacheExists1(RELOID, ObjectIdGetDatum(b->relid)) ? InvalidOid : get_relname_relid(NameStr(b->name), b->nsp);
-
-	return OidIsValid(relid) && get_rel_relkind(relid) == RELKIND_INDEX && IndexGetRelation(relid, true) == b->table ? relid : InvalidOid;
-}
-
-static const char *const rebind_sql[] = {
-	"UPDATE sift.tier_policies SET relid = $2 WHERE relid::pg_catalog.oid = $1",
-};
-
-/*
- * The rows of each rebuilt index name the new one: its policy keeps its scope, so the sweep of the new index finds the objects of the
- * old one (another relfilenumber) unnamed and deletes them as it deletes those of a REINDEX
- */
-static void
-rebind_rebuilt(List *named)
-{
-	foreach_ptr(Rebuilt, b, named)
-	{
-		Oid			to = rebuilt_as(b);
-		Oid			types[] = {OIDOID, OIDOID};
-		Datum		values[] = {ObjectIdGetDatum(b->relid), ObjectIdGetDatum(to)};
-
-		if (OidIsValid(to))
-			for (int i = 0; i < (int) lengthof(rebind_sql); i++)
-				sift_owner_sql(rebind_catalog(), &(SiftOwnerSql) {.sql = rebind_sql[i],.nargs = 2,.types = types,.values = values,.expect = SPI_OK_UPDATE});
-	}
 }
 
 /* The format of each table as the statement finds it: a table the statement takes off sift_table is still told to the callbacks of the format it left */
@@ -476,26 +380,80 @@ call_after(Relation rel, const SiftTableFormatOps *before, Node *stmt)
 }
 
 static void
-check_lookup_types(Node *parse, Oid named, LOCKMODE lock)
+check_drop_constraint_notnull(Oid heap, const char *conname)
+{
+#ifdef CONSTRAINT_NOTNULL
+	Oid			conoid = conname != NULL ? get_relation_constraint_oid(heap, conname, true) : InvalidOid;
+	HeapTuple	tp;
+	Form_pg_constraint con;
+	Datum		val;
+	bool		isnull;
+	AttrNumber	att = InvalidAttrNumber;
+
+	if (!OidIsValid(conoid))
+		return;
+	tp = SearchSysCache1(CONSTROID, ObjectIdGetDatum(conoid));
+	if (!HeapTupleIsValid(tp))
+		return;
+	con = (Form_pg_constraint) GETSTRUCT(tp);
+	if (con->contype == CONSTRAINT_NOTNULL)
+	{
+		val = SysCacheGetAttr(CONSTROID, tp, Anum_pg_constraint_conkey, &isnull);
+		if (!isnull)
+		{
+			ArrayType  *arr = DatumGetArrayTypeP(val);
+
+			if (ARR_NDIM(arr) == 1 && ARR_DIMS(arr)[0] == 1)
+				att = ((int16 *) ARR_DATA_PTR(arr))[0];
+		}
+	}
+	ReleaseSysCache(tp);
+	if (AttributeNumberIsValid(att))
+		sift_f2_journal_check_drop_notnull(heap, att);
+#else
+	(void) heap;
+	(void) conname;
+#endif
+}
+
+void
+sift_check_alter_table_deps(Node *parse, Oid named, LOCKMODE lock)
 {
 	AlterTableStmt *stmt;
 	List	   *columns = NIL;
+	List	   *drop_notnull = NIL;
+	List	   *drop_constraints = NIL;
 	List	   *tables;
 
 	if (!OidIsValid(named) || !IsA(parse, AlterTableStmt))
 		return;
 	stmt = castNode(AlterTableStmt, parse);
 	foreach_node(AlterTableCmd, cmd, stmt->cmds)
+	{
 		if (cmd->subtype == AT_AlterColumnType)
 			columns = lappend(columns, cmd->name);
-	if (columns == NIL || !OidIsValid(named = lock_owned(stmt->relation, lock)))
+		else if (cmd->subtype == AT_DropNotNull)
+			drop_notnull = lappend(drop_notnull, cmd->name);
+		else if (cmd->subtype == AT_DropConstraint)
+			drop_constraints = lappend(drop_constraints, cmd->name);
+	}
+	if ((columns == NIL && drop_notnull == NIL && drop_constraints == NIL) ||
+		!OidIsValid(named = lock_owned(stmt->relation, lock)))
 		return;
 	tables = stmt->relation->inh ? find_all_inheritors(named, lock, NULL) : list_make1_oid(named);
 	foreach_oid(heap, tables)
+	{
 		foreach_ptr(char, col, columns)
 			sift_list_lookup_check_type(heap, col);
+		foreach_ptr(char, col, drop_notnull)
+			sift_f2_journal_check_drop_notnull(heap, get_attnum(heap, col));
+		foreach_ptr(char, conname, drop_constraints)
+			check_drop_constraint_notnull(heap, conname);
+	}
 	list_free(tables);
 	list_free(columns);
+	list_free(drop_notnull);
+	list_free(drop_constraints);
 }
 
 static bool
@@ -835,13 +793,13 @@ tbl_utility_run(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUti
 	bool		wake_reindex;
 	DropStmt   *drop = IsA(parse, DropStmt) ? castNode(DropStmt, parse) : NULL;
 	List	   *formats = formats_of(relids);
-	List	   *rebuilt = named_indexes(reindex);
+	List	   *rebuilt = sift_tbl_rebind_read(reindex);
 	const DropStmt *previous_drop = prepared_drop;
 
 	if (reindex || (drop != NULL && drop->concurrent && drop->removeType == OBJECT_INDEX))
 		sift_index_retirement_begin();
 	check_brin_guard(parse);
-	check_lookup_types(parse, named, lock);
+	sift_check_alter_table_deps(parse, named, lock);
 	sift_col_prepare_connect(parse);
 	each_table(relids, formats, named, parse, call_before);
 	if (drop != NULL && !drop->concurrent)
@@ -866,7 +824,7 @@ tbl_utility_run(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUti
 	}
 	PG_END_TRY();
 	check_new_partitions(parse);
-	rebind_rebuilt(rebuilt);
+	sift_tbl_rebind_rebuilt(rebuilt);
 	if (IsA(parse, DiscardStmt) && castNode(DiscardStmt, parse)->target == DISCARD_ALL)
 		sift_cache_discard_all();
 	each_table(relids, formats, named, parse, call_after);
