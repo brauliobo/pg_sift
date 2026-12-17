@@ -792,15 +792,15 @@ agg/pg_exec.c	allocate	sift_agg_exec_rebind_vqual
 agg/pg_exec.c	allocate*3 loop*2	sift_agg_exec_begin
 agg/pg_exec.c	loop*3	sift_agg_exec_reset
 agg/pipe.c	allocate	sift_agg_pipe_semi vec_buffer
-agg/pipe.c	allocate loop	sift_agg_key_expr_new
+agg/pipe.c	allocate loop	pipe_filter_clauses sift_agg_key_expr_new
 agg/pipe.c	allocate*14 loop*7	sift_agg_pipe_new
 agg/pipe.c	allocate*2 loop	keep_unmatched
 agg/pipe.c	allocate*2 loop*5	expand_on
 agg/pipe.c	allocate*5 loop	batch_new
-agg/pipe.c	loop	count_active gather_payload gather_pre_match key_expr_vec_bs keys_computed mark_kept pairs_pass pairs_reach probe_dim reach_groups_bs restrict_part series_stage sift_agg_pipe_clone sift_agg_pipe_finish sift_agg_pipe_run sift_agg_vec_col sift_agg_vec_fclause stage
+agg/pipe.c	loop	count_active gather_payload gather_pre_match key_expr_vec_bs keys_computed mark_kept mask_any_active pairs_pass pairs_reach probe_dim reach_groups_bs restrict_part series_stage sift_agg_pipe_clone sift_agg_pipe_finish sift_agg_pipe_run sift_agg_vec_col sift_agg_vec_fclause stage
 agg/pipe.c	loop*2	expand pairs_of resid_levels semi_once sift_agg_gate_reads sift_agg_pipe_cells sift_agg_pipe_dist_cells update_groups
 agg/pipe.c	loop*3	sift_agg_pipe_unmatched
-agg/pipe.c	loop*6	reach_groups_rowwise
+agg/pipe.c	loop*6	check_filter_raises reach_groups_rowwise
 agg/plan/adaptive_keys.c	loop	build_adaptive_query routed_arms_valid sift_agg_adaptive_branch unique_route_cte_name
 agg/plan/adaptive_keys.c	loop*3	cte_outputs_match
 agg/plan/all_rewrite.c	loop	expr_proven_notnull strip_key
@@ -924,8 +924,8 @@ agg/plan/union_buckets.c	loop	matching_base_rel null_on_empty_agg
 agg/plan/union_buckets.c	loop*3	extract_key_quals
 agg/plan/union_collapse.c	allocate loop*2	shifted_column
 agg/plan/union_collapse.c	allocate*3 loop*6	collapse_union
-agg/plan/union_collapse.c	loop	matching_inputs merge_column values_column
-agg/plan/union_collapse.c	loop*2	branch_case common_quals
+agg/plan/union_collapse.c	loop	matching_inputs values_column
+agg/plan/union_collapse.c	loop*2	branch_case common_quals merge_column
 agg/plan/union_partial.c	allocate	discriminates
 agg/plan/union_partial.c	callback	const_hash
 agg/plan/union_partial.c	loop	columns_alike
@@ -955,8 +955,7 @@ agg/qual/time_bounds.c	loop*2	parse_year_const
 agg/refuse.c	allocate	arm_of_candidate explain_note sift_agg_refuse watched
 agg/refuse.c	allocate*2	sift_agg_arms_save
 agg/refuse.c	callback	forget_cx
-agg/refuse.c	loop	candidate_label
-agg/refuse.c	loop	why_arms
+agg/refuse.c	loop	candidate_label why_arms
 agg/refuse.c	sql	sift_agg_explain_why
 agg/refuse_exec.c	loop sql	sift_agg_refusal_slugs
 agg/refuse_exec.c	loop*2	sift_agg_why_params
@@ -1283,13 +1282,14 @@ agg/unnest/month_shift.c	loop	sift_agg_month_invariant_derive
 agg/unnest/month_shift.c	loop*3	sift_agg_ldim_keys_unique
 agg/unnest/pairs.c	allocate	sift_un_late_fn_gate
 agg/unnest/pairs.c	allocate loop	emit_late_pair sift_un_pair_buf_push
+agg/unnest/pairs.c	allocate loop*2	filter_raising
 agg/unnest/pairs.c	allocate*2 loop	pair_buf_init
 agg/unnest/pairs.c	allocate*3 loop	sift_un_pairs_new
 agg/unnest/pairs.c	callback	raise_read reach_late
 agg/unnest/pairs.c	loop	bs_set_all gather_dict_as_strview join_exprs key_raising sift_un_derive_clear sift_un_emit_chunk sift_un_emit_chunk_batched sift_un_emit_derive_ins sift_un_emit_derive_pairs sift_un_emit_gather_fact sift_un_emit_pg_pairs sift_un_emit_row_numbers sift_un_fn_late slot_raising
 agg/unnest/pairs.c	loop*2	join_reads sift_un_emit_pairs sift_un_late_pair_gate sift_un_pair_buf_flush sift_un_pairs_emit
 agg/unnest/pairs.c	loop*3	emit_cells_common groups_raising sift_un_emit_arith_pairs
-agg/unnest/pairs.c	loop*4	join_on
+agg/unnest/pairs.c	loop*5	join_on
 agg/unnest/path.c	loop	contains_parts exists_keys object_clauses pattern_scalars sift_agg_unnest_path_members
 agg/unnest/plan.c	loop	rows_from_heap sift_agg_quals_in_order sift_agg_unnest_apply_rel sift_agg_unnest_floor_groups try_fact unheld_rows
 agg/unnest/plan.c	loop*10	any_col
@@ -3301,12 +3301,14 @@ col/f2/agg/scan_arms.c	callback loop	arms_mask
 col/f2/agg/scan_arms.c	loop*3	arms_sink
 col/f2/agg/scan_fill.c	allocate	sift_f2_agg_fill_one_col
 col/f2/agg/scan_fill.c	allocate loop	sift_f2_agg_dict_leaves sift_f2_agg_fill_exceptions
-col/f2/agg/scan_fill.c	allocate loop*4	derive_joined sift_f2_agg_cols_setup
+col/f2/agg/scan_fill.c	allocate loop*2	pipe_filter_raising
+col/f2/agg/scan_fill.c	allocate loop*4	sift_f2_agg_cols_setup
+col/f2/agg/scan_fill.c	allocate loop*5	derive_joined
 col/f2/agg/scan_fill.c	callback	raise_late_row
 col/f2/agg/scan_fill.c	loop	bool_texts count_rereads ensure_stage_leaves fill_held fill_presence fill_stage_cols join_derive key_raising mask_count sift_f2_agg_ensure_col_leaves sift_f2_agg_fill_cols sift_f2_agg_fill_score sift_f2_agg_fill_type sift_f2_agg_raise_kept sift_f2_agg_refuse_nans
 col/f2/agg/scan_fill.c	loop*2	any_null derived_raising gate_raises gate_rows join_raising sift_f2_agg_raise_at sift_f2_agg_raises vec_raising
 col/f2/agg/scan_fill.c	loop*3	groups_raising sift_f2_agg_fill_col sift_f2_agg_pipe_raises text_views
-col/f2/agg/scan_fill.c	loop*4	promote_vec_stage
+col/f2/agg/scan_fill.c	loop*4	fcol_gate_rows promote_vec_stage
 col/f2/agg/scan_fill.c	loop*8	sift_f2_agg_fold_prepare
 col/f2/agg/scan_filter.c	allocate loop*12	sift_f2_agg_filter_proof_setup
 col/f2/agg/scan_filter.c	loop	sift_f2_agg_batch_prove_filters sift_f2_agg_fill_elided_slice
@@ -3580,8 +3582,8 @@ col/f2/agg/unnest/two_stream.c	allocate*2 loop*4	sift_two_stream
 col/f2/agg/unnest/two_stream.c	allocate*4 loop*3	stream_scan
 col/f2/agg/unnest/two_stream.c	callback	stream_batch
 col/f2/agg/unnest/two_stream.c	loop	cell_keys_match close_stars emit_par_row fold_cell fold_output hash_cell_key stable_spine_keys stream_lookup_codes
+col/f2/agg/unnest/two_stream.c	loop*13	finish_fact
 col/f2/agg/unnest/two_stream.c	loop*6	stream_serial
-col/f2/agg/unnest/two_stream.c	loop*7	finish_fact
 col/f2/agg/unnest/two_stream.h	loop	sift_two_stream_ht_put sift_two_stream_words_eq
 col/f2/agg/unnest/two_stream_dates.c	loop	bounded_shift
 col/f2/agg/unnest/two_stream_dates.c	loop*2	sift_two_stream_date_key
@@ -3611,7 +3613,7 @@ col/f2/agg/unnest/two_stream_plan.c	loop*3	bind_dim
 col/f2/agg/unnest/two_stream_plan.c	loop*4	bind_columns build_rollup_dag sift_two_stream_arm
 col/f2/agg/unnest/two_stream_plan.c	loop*7	bind_dims
 col/f2/agg/unnest/two_stream_spine.c	allocate*4 loop	sift_two_stream_outer_add_lit
-col/f2/agg/unnest/two_stream_spine.c	allocate*6 loop*8	sift_two_stream_spine_build
+col/f2/agg/unnest/two_stream_spine.c	allocate*6 loop*9	sift_two_stream_spine_build
 col/f2/agg/unnest/two_stream_spine.c	loop	spine_key_hash
 col/f2/agg/unnest/two_stream_spine.c	loop*3	sift_two_stream_spine_probe
 col/f2/agg/unnest/where.c	allocate	sift_f2_agg_or_zone_test sift_f2_unnest_star_zones where_jtext_key
@@ -5414,7 +5416,7 @@ col/f2/sink/ext_child.c	allocate loop*3	sift_f2_pull_decode_groups
 col/f2/sink/ext_child.c	allocate*2	empty_child
 col/f2/sink/ext_child.c	allocate*3 loop*2	decode_child_kinds
 col/f2/sink/ext_child.c	allocate*3 loop*3	decode_child_vec
-col/f2/sink/ext_child.c	allocate*4 loop	decode_child_codes
+col/f2/sink/ext_child.c	allocate*5 loop*2	decode_child_codes
 col/f2/sink/ext_child.c	loop	sift_f2_pull_decode_children sift_f2_pull_empty_children
 col/f2/sink/ext_child.c	loop*3	poison_parents
 col/f2/sink/ext_image.c	allocate loop	patch_images
@@ -5714,6 +5716,7 @@ col/granule/cfilt/str_simd.c	loop*5	src_bits
 col/granule/cfilt/str_simd.c	loop*6	fsst_live
 col/granule/codes.c	loop	sift_cc_blob_u32 sift_part_dict_find
 col/granule/codes.c	loop*2	sift_granule_str_codes_cap
+col/granule/codes.c	loop*4	sift_granule_str_codes_runs
 col/granule/dec.c	loop	check_row_list rows_of_bitmap sift_chunk_exc_mask sift_chunk_f8_sel sift_chunk_ints_sel sift_chunk_open sift_chunk_open_str_inline sift_chunk_open_str_view sift_chunk_rank_advance sift_str_own_free
 col/granule/dec.c	loop*2	exc_check exc_unpack sift_chunk_f8 sift_chunk_fixed16_sel sift_chunk_nonnull_rows
 col/granule/dec.c	loop*3	sift_chunk_ints
@@ -6420,9 +6423,9 @@ core/maint/sched_purge.c	loop*4	purge
 core/maint/sched_reap.c	allocate	pids_new
 core/maint/sched_reap.c	loop	has_earlier_db_worker_locked pids_has release_pid_locked sift_maint_heat_decay_due sift_maint_reap sift_maint_release_pid sift_maint_worker_exit sift_maint_worker_starts_blocked
 core/maint/sched_reap.c	loop*4	owner_pids reap_dead
+core/maint/sched_tail.c	loop	tail_slot
 core/maint/sched_vacuum.c	loop	held_relation rel_hold_release_all_quiet sift_maint_rel_vacuum_begin sift_maint_rel_vacuum_end
 core/maint/sched_vacuum.c	loop*3	rel_hold_subxact_cb
-core/maint/sched_tail.c	loop	tail_slot
 core/maint/snapshot.c	loop	clear_job_err_locked sift_maint_clear_job_err sift_maint_note_job_err sift_maint_snapshot
 core/maint/snapshot.c	loop*2	sift_maint_rel_state
 core/maint/snapshot.c	loop*4	copy_rows

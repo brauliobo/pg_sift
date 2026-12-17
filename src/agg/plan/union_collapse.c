@@ -473,8 +473,72 @@ column_type(const Expr *e, const SetOperationStmt *set, int col)
 		exprCollation((const Node *) e) == list_nth_oid(set->colCollations, col);
 }
 
+typedef struct OuterQualCtx
+{
+	const char *ctename;
+	int			attno;
+	int			depth;
+	Index		rti;
+	bool		in_qual;
+	bool		found;
+} OuterQualCtx;
+
+static bool
+cte_col_in_outer_quals_walk(Node *n, OuterQualCtx *ctx)
+{
+	if (n == NULL || ctx->found)
+		return ctx->found;
+	if (IsA(n, Query))
+	{
+		const Query *q = (const Query *) n;
+		OuterQualCtx sub = *ctx;
+
+		check_stack_depth();
+		sub.depth++;
+		sub.rti = 0;
+		sub.in_qual = false;
+		foreach_node(RangeTblEntry, rte, q->rtable)
+			if (rte->rtekind == RTE_CTE && !rte->self_reference &&
+				(int) rte->ctelevelsup == sub.depth && strcmp(rte->ctename, ctx->ctename) == 0)
+			{
+				sub.rti = foreach_current_index(rte) + 1;
+				if (q->jointree != NULL)
+				{
+					sub.in_qual = true;
+					(void) expression_tree_walker((Node *) q->jointree, cte_col_in_outer_quals_walk, &sub);
+					sub.in_qual = false;
+				}
+				if (sub.found)
+					return (ctx->found = true);
+			}
+		(void) query_tree_walker(unconstify(Query *, q), cte_col_in_outer_quals_walk, &sub, QTW_IGNORE_JOINALIASES);
+		return (ctx->found = sub.found);
+	}
+	if (IsA(n, Var))
+	{
+		const Var  *v = (const Var *) n;
+
+		if (ctx->in_qual && ctx->rti > 0 && v->varno == ctx->rti && v->varattno == ctx->attno && v->varlevelsup == 0)
+			return (ctx->found = true);
+		return false;
+	}
+	return expression_tree_walker(n, cte_col_in_outer_quals_walk, ctx);
+}
+
+/* True when any reference to column col (0-based) of CTE ctename appears in a WHERE or JOIN qual of owner. */
+static bool
+cte_col_in_outer_quals(const Query *owner, const char *ctename, int col)
+{
+	OuterQualCtx ctx = {.ctename = ctename,.attno = col + 1,.depth = -1};
+
+	if (owner == NULL || ctename == NULL)
+		return true;
+	(void) cte_col_in_outer_quals_walk((Node *) owner, &ctx);
+	return ctx.found;
+}
+
 static Expr *
-merge_column(UnionCollapse *u, const SetOperationStmt *set, int col, Node *guard, const List *parents)
+merge_column(UnionCollapse *u, const SetOperationStmt *set, int col, Node *guard, const List *parents, const Query *owner, const char *ctename)
 {
 	Expr	  **exprs = u->exprs;
 	Expr	  **constants = u->column;
@@ -487,7 +551,7 @@ merge_column(UnionCollapse *u, const SetOperationStmt *set, int col, Node *guard
 		TargetEntry *te = list_nth_node(TargetEntry, q->targetList, col);
 		Expr	   *e = te->expr;
 
-		if (te->resjunk || !column_type(e, set, col) || agg_cte_body_expr_may_raise_stack(parents, q, (Node *) e, NIL, true))
+		if (te->resjunk || !column_type(e, set, col))
 			return NULL;
 		exprs[i] = e;
 		identical &= equal(e, exprs[0]);
@@ -501,10 +565,14 @@ merge_column(UnionCollapse *u, const SetOperationStmt *set, int col, Node *guard
 	if (identical)
 	{
 		/* A pulled-up outer filter can evaluate this before the join or its WHERE. */
-		if (agg_cte_body_expr_may_raise_stack(parents, u->arms[0].query, (Node *) exprs[0], NIL, false))
+		if (agg_cte_body_expr_may_raise_stack(parents, u->arms[0].query, (Node *) exprs[0], NIL, false) &&
+			cte_col_in_outer_quals(owner, ctename, col))
 			return (Expr *) sift_agg_case_when(guard, (Node *) exprs[0]);
 		return exprs[0];
 	}
+	for (int i = 0; i < u->narms; i++)
+		if (agg_cte_body_expr_may_raise_stack(parents, u->arms[i].query, (Node *) exprs[i], NIL, true))
+			return NULL;
 	snprintf(name, sizeof(name), "_out%d", col + 1);
 	if (uniform_values)
 		return (Expr *) values_column(u, name, constants);
@@ -627,7 +695,7 @@ typedef struct UnionWalk
 static bool raising_filter_safe(UnionWalk *w, Oid raising_rel, const UnionCollapse *u, bool need_exact, bool *exact_safe);
 
 static Query *
-collapse_union(Query *q, const List *parents, Oid *raising_rel, UnionWalk *w)
+collapse_union(Query *q, const List *parents, const char *ctename, Oid *raising_rel, UnionWalk *w)
 {
 	UnionCollapse u = {0};
 	const SetOperationStmt *set;
@@ -758,7 +826,7 @@ collapse_union(Query *q, const List *parents, Oid *raising_rel, UnionWalk *w)
 
 		if (te->resjunk || col < 0 || col >= ncols)
 			return NULL;
-		te->expr = merge_column(&u, set, col, guard, stack);
+		te->expr = merge_column(&u, set, col, guard, stack, parents != NIL ? llast_node(Query, parents) : NULL, ctename);
 		if (te->expr == NULL || !column_type(te->expr, set, col))
 			return NULL;
 		outputs = lappend(outputs, te);
@@ -865,7 +933,7 @@ walk_union_ctes(Node *n, UnionWalk *w)
 
 				if (cte->cterecursive || cte->cterefcount == 0 || !IsA(cte->ctequery, Query))
 					continue;
-				body = collapse_union(castNode(Query, cte->ctequery), w->parents, &raising_rel, w);
+				body = collapse_union(castNode(Query, cte->ctequery), w->parents, cte->ctename, &raising_rel, w);
 				if (body == NULL)
 					continue;
 
