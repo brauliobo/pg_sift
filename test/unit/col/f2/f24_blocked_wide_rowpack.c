@@ -179,6 +179,14 @@ expect_error_rpack_read(Relation rel, const SiftPart *part, uint32 blk)
 }
 
 static void
+fill_pattern_cb(void *arg, uint64 off, uint64 len, char *out)
+{
+	const char *base = arg;
+
+	memcpy(out, base + off, (Size) len);
+}
+
+static void
 test_blocked_sections(void)
 {
 	const uint64 raw_len = 300 * 1024;	/* 5 blocks of 64 KiB */
@@ -305,6 +313,59 @@ test_blocked_sections(void)
 		sift_part_read_section_bytes(&reld, &part, &sdir, 12345, 512, slice);
 		SIFT_CHECK(memcmp(slice, raw + 12345, 512) == 0);
 		MemoryContextDelete(cx);
+	}
+
+	/* Streaming .fill SEC_LOOKUP_DEPS > 4 MiB compresses via blocked Zstd/LZ4 */
+	{
+		const uint64 big_len = (UINT64CONST(4) << 20) + 12345;
+		char	   *big = palloc(big_len);
+		SiftSecInput sec_in = {
+			.tag = SEC_LOOKUP_DEPS,
+			.len = big_len,
+			.fill = fill_pattern_cb,
+			.fill_arg = big
+		};
+		MemoryContext cx;
+		SiftPart	part = {0};
+		SiftSecDirEntry sdir = {0};
+		SiftExtent	ext = {0, 1};
+		uint64		full_len = 0;
+		char	   *full;
+
+		for (uint64 i = 0; i < big_len; i++)
+			big[i] = (char) (((i / 128) + (i % 31) * 7) & 0xFF);
+
+		cx = sift_part_compress_sections(&sec_in, 1, true);
+		SIFT_CHECK(cx != NULL);
+		SIFT_CHECK((sec_in.flags & SIFT_SEC_FLAG_BLOCKED) != 0);
+		SIFT_CHECK((sec_in.flags & SIFT_SEC_FLAG_COMPRESSED) == 0);
+		SIFT_CHECK(sec_in.fill == NULL);
+		SIFT_CHECK(sec_in.len < sizeof(fake_stream));
+		SIFT_CHECK(sec_in.len * 4 < big_len);
+
+		memcpy(fake_stream, sec_in.data, sec_in.len);
+		sdir = (SiftSecDirEntry) {
+			.tag = SEC_LOOKUP_DEPS,
+			.flags = sec_in.flags,
+			.crc32c = sift_crc32c(sec_in.data, sec_in.len),
+			.off = 0,
+			.len = sec_in.len
+		};
+		part.hdr.nsec = 1;
+		part.hdr.stream_bytes = sec_in.len;
+		part.secdir = &sdir;
+		part.extents = &ext;
+		part.remote = (struct SiftTierRemote *) 1;
+
+		SIFT_CHECK(sift_part_section_length(&reld, &part, &sdir) == big_len);
+		sift_part_read_section_bytes(&reld, &part, &sdir, (UINT64CONST(4) << 20) - 64, 256, slice);
+		SIFT_CHECK(memcmp(slice, big + (UINT64CONST(4) << 20) - 64, 256) == 0);
+		sift_part_check_blocked_section(&reld, &part, &sdir);
+		full = sift_part_read_section(&reld, &part, SEC_LOOKUP_DEPS, &full_len);
+		SIFT_CHECK(full_len == big_len && memcmp(full, big, big_len) == 0);
+		pfree(full);
+		MemoryContextDelete(cx);
+		pfree(big);
 	}
 
 	pfree(raw);

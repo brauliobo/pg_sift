@@ -56,6 +56,7 @@ compress_section_blocked(SiftSecInput *sec, int alg, MemoryContext *cxp)
 	const Size	comp_bound = sift_colz_bound(alg, blk_sz);
 	char	   *out;
 	char	   *comp_buf;
+	char	   *fill_buf = NULL;
 	SiftSecBlockDesc *descs;
 	SiftSecBlockHdr hdr;
 	pg_crc32c	dcrc;
@@ -68,15 +69,27 @@ compress_section_blocked(SiftSecInput *sec, int alg, MemoryContext *cxp)
 	out = MemoryContextAlloc(*cxp, max_out);
 	descs = (SiftSecBlockDesc *) (out + sizeof(SiftSecBlockHdr));
 	comp_buf = palloc(comp_bound);
+	if (sec->fill != NULL)
+		fill_buf = palloc(blk_sz);
 
 	for (uint32 b = 0; b < nblocks; b++)
 	{
 		const uint64 raw_off = (uint64) b * blk_sz;
 		const uint32 raw_len = (uint32) Min((uint64) blk_sz, sec->len - raw_off);
-		const char *src = (const char *) sec->data + raw_off;
-		const Size	clen = sift_colz_compress(alg, 0, src, raw_len, comp_buf, comp_bound);
+		const char *src;
+		Size		clen;
 		uint32		store_len;
 		uint16		store_alg;
+
+		if (fill_buf != NULL)
+		{
+			CHECK_FOR_INTERRUPTS();
+			sec->fill(sec->fill_arg, raw_off, raw_len, fill_buf);
+			src = fill_buf;
+		}
+		else
+			src = (const char *) sec->data + raw_off;
+		clen = sift_colz_compress(alg, 0, src, raw_len, comp_buf, comp_bound);
 
 		if (clen > 0 && clen < raw_len)
 		{
@@ -100,6 +113,8 @@ compress_section_blocked(SiftSecInput *sec, int alg, MemoryContext *cxp)
 		};
 		pos += store_len;
 	}
+	if (fill_buf != NULL)
+		pfree(fill_buf);
 	pfree(comp_buf);
 
 	hdr = (SiftSecBlockHdr) {
@@ -121,6 +136,8 @@ compress_section_blocked(SiftSecInput *sec, int alg, MemoryContext *cxp)
 
 	sec->data = out;
 	sec->len = pos;
+	sec->fill = NULL;
+	sec->fill_arg = NULL;
 	sec->flags = (sec->flags & ~(SIFT_SEC_FLAG_NO_CRC | SIFT_SEC_FLAG_COMPRESSED)) | SIFT_SEC_FLAG_BLOCKED;
 	return true;
 }
@@ -142,7 +159,6 @@ compress_sections_impl(SiftSecInput *secs, int nsec, bool allow_blocked, bool al
 
 		if (!sift_section_allows_compress(sec->tag) ||
 			(!allow_f24_comp && sec->tag == SEC_LOOKUP_DEPS) ||
-			sec->fill != NULL ||
 			(sec->flags & (SIFT_SEC_FLAG_COMPRESSED | SIFT_SEC_FLAG_BLOCKED)) ||
 			sec->len <= sizeof(SiftSecCompression) ||
 			!AllocSizeIsValid(sec->len) || sec->len > SIFT_SEC_DECOMP_MAX)
@@ -152,6 +168,8 @@ compress_sections_impl(SiftSecInput *secs, int nsec, bool allow_blocked, bool al
 			if (compress_section_blocked(sec, alg, &cx))
 				continue;
 		}
+		if (sec->fill != NULL)
+			continue;
 		bound = sift_colz_bound(alg, sec->len);
 		if (bound == 0 || !AllocSizeIsValid(bound + sizeof(SiftSecCompression)))
 			continue;
