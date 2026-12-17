@@ -3280,7 +3280,7 @@ col/f2/agg/read.c	allocate loop	f2agg_zones
 col/f2/agg/read.c	allocate loop*2	granule_views
 col/f2/agg/read.c	allocate*2	f2agg_granule_begin
 col/f2/agg/read.c	allocate*2 loop	f2agg_part_open
-col/f2/agg/read.c	allocate*3 loop*2	f2agg_slab
+col/f2/agg/read.c	allocate*4 loop*4	f2agg_slab
 col/f2/agg/read.c	allocate*7 loop	view_of
 col/f2/agg/read.c	loop	f2agg_fetch
 col/f2/agg/read.c	loop*3	live_rows
@@ -3459,13 +3459,15 @@ col/f2/agg/two_preagg_par.c	loop*2	can_worker_reduce prep_gran release_gran
 col/f2/agg/two_preagg_par.c	loop*4	worker_reduce_gran
 col/f2/agg/two_preagg_par.c	loop*5	run_batch
 col/f2/agg/two_preagg_shared.c	allocate loop	two_preagg_shared_comp_get two_preagg_shared_read_gran
-col/f2/agg/two_preagg_shared.c	allocate*10 callback loop*8	sift_agg_unnest_two_level_multi
+col/f2/agg/two_preagg_shared.c	allocate*12 callback loop*8	sift_agg_unnest_two_level_multi
 col/f2/agg/two_preagg_shared.c	allocate*3 loop*2	two_preagg_shared_dim_get two_preagg_shared_sel_get
 col/f2/agg/two_preagg_shared.c	allocate*3 loop*3	arm_whole_add two_preagg_shared_dist_get
+col/f2/agg/two_preagg_shared.c	allocate*6 loop*4	shared_prepare_slab_fanout
 col/f2/agg/two_preagg_shared.c	callback	sift_agg_unnest_two_level
 col/f2/agg/two_preagg_shared.c	callback loop	shared_flush_all shared_try_granule
-col/f2/agg/two_preagg_shared.c	loop	arm_whole_done shared_probe_cohort shared_try_whole_part two_preagg_shared_attach_dims
+col/f2/agg/two_preagg_shared.c	loop	arm_whole_done shared_probe_cohort shared_try_whole_part slab_add_col slab_add_mask two_preagg_shared_attach_dims
 col/f2/agg/two_preagg_shared.c	loop*2	two_preagg_init_dist two_preagg_read_dist
+col/f2/agg/two_preagg_shared.c	loop*3	shared_fanout_slab_batch
 col/f2/agg/two_preagg_shared.c	loop*4	shared_probe_granule_cb
 col/f2/agg/two_preagg_shared.c	loop*5	shared_reset_cache
 col/f2/agg/two_preagg_spine.c	allocate loop*8	two_preagg_spine_init
@@ -4453,10 +4455,10 @@ col/f2/l0/href.c	loop*2	href_return_pages
 col/f2/l0/href.c	loop*3	sift_href_io_spare_fill sift_l0_href_chain_append
 col/f2/l0/href.c	read	chain_takes href_place_room
 col/f2/l0/href.c	read*2 write	seal_if_full
-col/f2/l0/href_fetch.c	allocate*6	cursor_open
+col/f2/l0/href_fetch.c	allocate*6 loop*2	cursor_open
 col/f2/l0/href_fetch.c	callback	cursor_fetch cursor_is_current vis_status
-col/f2/l0/href_fetch.c	loop	sift_href_prefilter sift_href_resolve sift_href_sort_dedup sift_href_stage_values sift_href_unique_blocks
-col/f2/l0/href_fetch.c	loop read	stream_to
+col/f2/l0/href_fetch.c	loop	cursor_form_datum sift_href_prefilter sift_href_resolve sift_href_sort_dedup sift_href_stage_values sift_href_unique_blocks
+col/f2/l0/href_fetch.c	loop read	pin_block
 col/f2/l0/href_fetch.c	read	sift_l0_href_chain_rows sift_l0_slab_is_href
 col/f2/l0/shard_dir.c	loop	alloc_shards count_successors dir_fresh fits_round place_pages place_round scan_batches scan_dir scan_pd_chain scan_slab_chain seal_targets set_results shm_install sift_l0_dir_promote sift_l0_hot_claim sift_l0_hot_find sift_l0_pd_add sift_l0_scan sift_l0_shard_apply
 col/f2/l0/shard_dir.c	loop*2	format_slabs note_flush seal_all sift_l0_hot_init
@@ -5363,7 +5365,8 @@ col/f2/scope/twohop.c	loop	joined_journal_pairs probe_keys prober_cached prober_
 col/f2/scope/twohop.c	loop*2	sift_f2s_load_pairs
 col/f2/scope/unnamed.c	loop	unnamed_find unnamed_subxact_end unnamed_xact_end
 col/f2/sink/ext.c	allocate	begin_granule granule_tags sift_f2_pull_no_layout zero_layout
-col/f2/sink/ext.c	allocate loop	begin_layout begin_part begin_slab elem_rows finish_live
+col/f2/sink/ext.c	allocate loop	begin_layout begin_part elem_rows finish_live
+col/f2/sink/ext.c	allocate*2 loop*3	begin_slab
 col/f2/sink/ext.c	allocate loop*2	poison_key_rows
 col/f2/sink/ext.c	allocate*19	pull_new
 col/f2/sink/ext.c	allocate*4 loop	begin_group

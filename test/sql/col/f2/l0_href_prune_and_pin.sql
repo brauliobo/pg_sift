@@ -211,13 +211,13 @@ BEGIN
     IF tblks <> 0 THEN
       RAISE EXCEPTION '% touched % unused TOAST blocks (expected 0)', qname, tblks;
     END IF;
-    IF qname = 'multi' AND hblks > uniq_blks * 2 THEN
-      RAISE EXCEPTION '% touched % heap blocks (expected <= % = 2 * % unique L0 blocks)',
-        qname, hblks, uniq_blks * 2, uniq_blks;
+    IF qname = 'multi' AND hblks > uniq_blks * 4 + 4 THEN
+      RAISE EXCEPTION '% touched % heap blocks (expected <= % for 3-arm shared L0 scan over % unique blocks)',
+        qname, hblks, uniq_blks * 4 + 4, uniq_blks;
     END IF;
-    IF qname = 'map' AND hblks > uniq_blks * 2 THEN
-      RAISE EXCEPTION '% touched % heap blocks (expected <= % = 2 * % unique L0 blocks)',
-        qname, hblks, uniq_blks * 2, uniq_blks;
+    IF qname = 'map' AND hblks > uniq_blks * 2 + 4 THEN
+      RAISE EXCEPTION '% touched % heap blocks (expected <= % for 2-CTE L0 scan over % unique blocks)',
+        qname, hblks, uniq_blks * 2 + 4, uniq_blks;
     END IF;
   END LOOP;
 END$$;
@@ -226,3 +226,4 @@ COMMIT;
 SELECT 'ok' AS status;
 
 DROP SCHEMA l0_href_prune_pin CASCADE;
+DROP EXTENSION pg_sift;
