@@ -7,7 +7,7 @@ cte_prep_before|t
 cte_error_strict|t|t
 check_strict_no_quar|t|t|t
 WARNING:  sift_preagg index "mapped_broken" could not be opened during execution; skipping candidate
-DETAIL:  XX002: sift index "mapped_broken" is corrupted: Block 4 has an invalid Format 2.3 derived validation watermark.
+DETAIL:  XX002: sift index "mapped_broken" is corrupted: Block 5 has an invalid Format 2.3 derived validation watermark.
 cte_same_tx_1|t
 cte_same_tx_2|t
 cte_quar_row|mapped_broken|XX002|t|1
