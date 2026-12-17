@@ -67,39 +67,41 @@ sift_agg_adaptive_branch(const PlannerInfo *root)
 typedef bool (*PlanVisitFn) (const Plan *p, void *ctx);
 
 static bool
-walk_plan_tree(const Plan *p, PlanVisitFn visit, void *ctx)
+walk_plan_tree(const Plan *p, PlanVisitFn visit, void *ctx, bool postorder)
 {
 	if (p == NULL)
 		return false;
 	check_stack_depth();
-	if (visit(p, ctx))
+	if (!postorder && visit(p, ctx))
 		return true;
-	if (walk_plan_tree(p->lefttree, visit, ctx) ||
-		walk_plan_tree(p->righttree, visit, ctx))
+	if (walk_plan_tree(p->lefttree, visit, ctx, postorder) ||
+		walk_plan_tree(p->righttree, visit, ctx, postorder))
 		return true;
 	switch (nodeTag(p))
 	{
 		case T_Append:
 			foreach_ptr(const Plan, sub, ((const Append *) p)->appendplans)
-				if (walk_plan_tree(sub, visit, ctx))
+				if (walk_plan_tree(sub, visit, ctx, postorder))
 					return true;
 			break;
 		case T_MergeAppend:
 			foreach_ptr(const Plan, sub, ((const MergeAppend *) p)->mergeplans)
-				if (walk_plan_tree(sub, visit, ctx))
+				if (walk_plan_tree(sub, visit, ctx, postorder))
 					return true;
 			break;
 		case T_SubqueryScan:
-			return walk_plan_tree(((const SubqueryScan *) p)->subplan, visit, ctx);
+			if (walk_plan_tree(((const SubqueryScan *) p)->subplan, visit, ctx, postorder))
+				return true;
+			break;
 		case T_CustomScan:
 			foreach_ptr(const Plan, sub, ((const CustomScan *) p)->custom_plans)
-				if (walk_plan_tree(sub, visit, ctx))
+				if (walk_plan_tree(sub, visit, ctx, postorder))
 					return true;
 			break;
 		default:
 			break;
 	}
-	return false;
+	return postorder && visit(p, ctx);
 }
 
 typedef struct CteSubplanSearch
@@ -130,16 +132,22 @@ visit_cte_subplan(const Plan *p, void *ctx)
 }
 
 static Plan *
-find_cte_subplan(const PlannedStmt *stmt, const char *ctename, int *plan_id_out)
+find_cte_subplan_in(const PlannedStmt *stmt, const Plan *root, const char *ctename, int *plan_id_out)
 {
 	char	   *plan_name = psprintf("CTE %s", ctename);
 	CteSubplanSearch s = {.stmt = stmt, .plan_name = plan_name};
 
-	walk_plan_tree(stmt->planTree, visit_cte_subplan, &s);
+	walk_plan_tree(root, visit_cte_subplan, &s, false);
 	pfree(plan_name);
 	if (plan_id_out != NULL)
 		*plan_id_out = s.plan_id;
 	return s.found;
+}
+
+static Plan *
+find_cte_subplan(const PlannedStmt *stmt, const char *ctename, int *plan_id_out)
+{
+	return find_cte_subplan_in(stmt, stmt->planTree, ctename, plan_id_out);
 }
 
 static bool
@@ -160,7 +168,8 @@ find_agg_scan_node(const Plan *p)
 {
 	const Plan *hit = NULL;
 
-	walk_plan_tree(p, visit_agg_scan, &hit);
+	/* Post-order so a CustomScan wrapper (e.g. Sift Distinct On) yields its inner agg scan. */
+	walk_plan_tree(p, visit_agg_scan, &hit, true);
 	return hit;
 }
 
@@ -225,7 +234,7 @@ sum_cte_probe_work(const Plan *p, int cte_plan_id, int *probe_arms, double *per_
 {
 	ProbeWorkCtx w = {.cte_plan_id = cte_plan_id};
 
-	walk_plan_tree(p, visit_cte_probe_work, &w);
+	walk_plan_tree(p, visit_cte_probe_work, &w, false);
 	*probe_arms = w.probe_arms;
 	*per_key_cost = w.per_key_cost;
 }
@@ -641,12 +650,16 @@ build_adaptive_query(const Query *plain_q, const Query *alt_q, int key_idx, int6
 	large_q->cteList = list_copy_tail(large_q->cteList, key_idx + 1);
 	small_q->sortClause = NIL;
 	small_q->distinctClause = NIL;
+	small_q->hasDistinctOn = false;
 	small_q->limitCount = NULL;
 	small_q->limitOffset = NULL;
+	small_q->limitOption = LIMIT_OPTION_COUNT;
 	large_q->sortClause = NIL;
 	large_q->distinctClause = NIL;
+	large_q->hasDistinctOn = false;
 	large_q->limitCount = NULL;
 	large_q->limitOffset = NULL;
+	large_q->limitOption = LIMIT_OPTION_COUNT;
 
 	shift_ctx.lifted_names = lifted_names;
 	shift_ctx.depth = -1;
@@ -698,6 +711,7 @@ build_adaptive_query(const Query *plain_q, const Query *alt_q, int key_idx, int6
 	}
 	adaptive->sortClause = copyObject(plain_q->sortClause);
 	adaptive->distinctClause = copyObject(plain_q->distinctClause);
+	adaptive->hasDistinctOn = plain_q->hasDistinctOn;
 	adaptive->limitCount = copyObject(plain_q->limitCount);
 	adaptive->limitOffset = copyObject(plain_q->limitOffset);
 	adaptive->limitOption = plain_q->limitOption;
@@ -749,21 +763,37 @@ static bool
 routed_arms_valid(const PlannedStmt *routed)
 {
 	const Plan *p = routed->planTree;
-	const Append *app;
+	const List *arms;
 
 	SIFT_FIXED_WALK(top_w, 64);
-	for (int depth = 0; depth < 64 && p != NULL && !IsA(p, Append); depth++)
+	for (int depth = 0; depth < 64 && p != NULL && !IsA(p, Append) && !IsA(p, MergeAppend); depth++)
 	{
 		SIFT_WALK_STEP(top_w);
-		p = p->lefttree;
+		if (IsA(p, CustomScan))
+		{
+			const CustomScan *cs = (const CustomScan *) p;
+
+			if (list_length(cs->custom_plans) != 1)
+				return false;
+			p = (const Plan *) linitial(cs->custom_plans);
+		}
+		else if (IsA(p, SubqueryScan))
+			p = ((const SubqueryScan *) p)->subplan;
+		else
+			p = p->lefttree;
 	}
-	if (p == NULL || !IsA(p, Append))
+	if (p == NULL)
 		return false;
-	app = (const Append *) p;
-	if (list_length(app->appendplans) != 2)
+	if (IsA(p, Append))
+		arms = ((const Append *) p)->appendplans;
+	else if (IsA(p, MergeAppend))
+		arms = ((const MergeAppend *) p)->mergeplans;
+	else
 		return false;
-	return find_agg_scan_node((const Plan *) linitial(app->appendplans)) == NULL &&
-		find_agg_scan_node((const Plan *) lsecond(app->appendplans)) != NULL;
+	if (list_length(arms) != 2)
+		return false;
+	return find_agg_scan_node((const Plan *) linitial(arms)) == NULL &&
+		find_agg_scan_node((const Plan *) lsecond(arms)) != NULL;
 }
 
 PlannedStmt *
@@ -812,8 +842,21 @@ sift_agg_try_adaptive_key_plan(SIFT_PLANNER_PARAMS, const Query *alt_snap,
 		agg_node = find_agg_scan_node(forced_rew->planTree);
 		if (rew_cte_plan == NULL || agg_node == NULL)
 			return NULL;
-		/* plan_forced_agg scaled the Sift Aggregate cost by 1e-6 while InitPlan CTE cost is unscaled. */
-		scan_work = Max(0.0, agg_node->total_cost - rew_cte_plan->total_cost) * 1e6;
+		/*
+		 * plan_forced_agg scaled the Sift Aggregate cost by 1e-6 while InitPlan CTE
+		 * cost is unscaled. When a top-level wrapper (Limit/Sort/Unique/Distinct On)
+		 * sits above agg_node, PostgreSQL attaches the CTE InitPlan to the wrapper
+		 * rather than agg_node, so subtract rew_cte_plan->total_cost from agg_node
+		 * only when the InitPlan lives inside agg_node's subtree and include any
+		 * unscaled wrapper overhead symmetrically against fixed_plain.
+		 */
+		if (find_cte_subplan_in(forced_rew, agg_node, cand.ctename, NULL) != NULL)
+			scan_work = Max(0.0, agg_node->total_cost - rew_cte_plan->total_cost) * 1e6 +
+				Max(0.0, forced_rew->planTree->total_cost - agg_node->total_cost);
+		else
+			scan_work = agg_node->total_cost * 1e6 +
+				Max(0.0, forced_rew->planTree->total_cost - agg_node->total_cost -
+					rew_cte_plan->total_cost);
 		need_force = true;
 	}
 
