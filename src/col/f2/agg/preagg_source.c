@@ -723,54 +723,53 @@ sift_preagg_stored_granule_why(SiftPreaggStored *stored, const SiftF2GranOffer *
 	uint64 mask[SIFT_DV_MASK_WORDS];
 	const uint32 dead = o->dead != NULL ? sift_dv_mask64(o->dead, o->snap, mask) : 0;
 
-	if (why != NULL)
-		*why = SIFT_PREAGG_FB_NONE;
+	if (why != NULL) *why = SIFT_PREAGG_FB_NONE;
 	if (o->pend_hit)
 	{
-		if (why != NULL)
-			*why = SIFT_PREAGG_FB_PENDING_DELETE;
+		if (why != NULL) *why = SIFT_PREAGG_FB_PENDING_DELETE;
 		return NULL;
 	}
 	if (o->patch != NULL && o->px != NULL && (o->patch->attnum_bloom & stored->att_bloom) != 0)
 	{
-		if (why != NULL)
-			*why = SIFT_PREAGG_FB_COL_DELTA_PENDING_DELETE;
+		if (why != NULL) *why = SIFT_PREAGG_FB_COL_DELTA_PENDING_DELETE;
 		return NULL;
 	}
 	if (!sift_preagg_stored_ensure_ledger(stored))
 	{
-		if (why != NULL)
-			*why = SIFT_PREAGG_FB_OPEN_FAILED;
+		if (why != NULL) *why = SIFT_PREAGG_FB_OPEN_FAILED;
 		return NULL;
 	}
 	if (stored->granularity != SIFT_PREAGG_GRANULE)
 	{
-		if (o->patch != NULL && (o->patch->attnum_bloom & stored->att_bloom) != 0)
+		record = stored_record(stored, o->desc->part_gen, 0, false);
+		if (record == NULL || record->link.derived_gen == 0)
 		{
-			if (why != NULL)
-				*why = SIFT_PREAGG_FB_COL_DELTA_UNAPPLIED;
-			return NULL;
-		}
-		record = sift_preagg_stored_part(stored, o->desc);
-		if (record == NULL)
-		{
-			if (why != NULL)
-				*why = SIFT_PREAGG_FB_PART_NOT_STORED;
+			if (why != NULL) *why = SIFT_PREAGG_FB_PART_NOT_STORED;
 			return NULL;
 		}
 		if (!sift_preagg_record_covers_offer(stored, record, o))
 		{
-			if (why != NULL)
-				*why = SIFT_PREAGG_FB_RECORD_UNCOVERED;
+			if (why != NULL) *why = SIFT_PREAGG_FB_RECORD_UNCOVERED;
 			return NULL;
 		}
-		return record;
+		if (o->gd == NULL || !(record->link.flags & SIFT_DERIVED_BATCH_DV))
+		{
+			if (o->patch != NULL && (o->patch->attnum_bloom & stored->att_bloom) != 0)
+			{
+				if (why != NULL) *why = SIFT_PREAGG_FB_COL_DELTA_UNAPPLIED;
+				return NULL;
+			}
+			if ((record->link.flags & SIFT_DERIVED_BATCH_CD) || !sift_preagg_dv_current(record, o->desc))
+			{
+				if (why != NULL) *why = SIFT_PREAGG_FB_PART_NOT_STORED;
+				return NULL;
+			}
+			return record;
+		}
 	}
-	record = stored_record(stored, o->desc->part_gen, o->g, false);
-	if (record == NULL || record->link.derived_gen == 0)
+	else if ((record = stored_record(stored, o->desc->part_gen, o->g, false)) == NULL || record->link.derived_gen == 0)
 	{
-		if (why != NULL)
-			*why = SIFT_PREAGG_FB_GRANULE_NOT_STORED;
+		if (why != NULL) *why = SIFT_PREAGG_FB_GRANULE_NOT_STORED;
 		return NULL;
 	}
 	if ((record->link.flags & SIFT_DERIVED_BATCH_CD) ||

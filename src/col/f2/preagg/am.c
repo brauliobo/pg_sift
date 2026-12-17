@@ -103,7 +103,7 @@ preagg_reuse(Relation index, const SiftDerivedSourcePart *source, const SiftDeri
 	if (old == NULL)
 		return false;
 	if ((old->link.flags & SIFT_DERIVED_SRC_PATCHED) != 0)
-		return source->patched && sift_preagg_index_granularity(index) != SIFT_PREAGG_GRANULE;
+		return source->patched && sift_preagg_index_granularity(index) == SIFT_PREAGG_GLOBAL;
 	if (!source->patched && (old->link.flags & SIFT_DERIVED_BATCH_CD) != 0)
 		return false;
 	if (old->link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_LOOKUP_STAMPS))
@@ -284,7 +284,10 @@ sift_preagg_index_source_current(Relation index, const SiftDerivedBase *base, co
 	if (!snap)
 		return false;
 	if (old->link.derived_gen == 0)
-		return (old->link.flags & SIFT_DERIVED_SRC_PATCHED) != 0;
+		return (old->link.flags & SIFT_DERIVED_SRC_PATCHED) != 0 &&
+			base != NULL && base->store != NULL &&
+			base->store->host->host_kind == SIFT_F2_HOST_TABLE &&
+			sift_preagg_index_granularity(index) == SIFT_PREAGG_GLOBAL;
 	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift preagg lookup stamp");
 	saved = MemoryContextSwitchTo(cx);
 	part = sift_part_open_desc(index, &old->part, sift_derived_part_id(index));

@@ -1,0 +1,6 @@
+\set ECHO none
+clean|ready|1088|0|t|t
+after_update1|t|t
+patched1|ready|1088|0|t|t
+after_update2|t|t
+patched2|ready|1088|0|t|t

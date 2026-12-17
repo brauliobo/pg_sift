@@ -897,7 +897,10 @@ sift_derived_source_current(Relation index, const SiftDerivedBase *base, const S
 	has_cd |= (old->link.flags & SIFT_DERIVED_BATCH_CD) != 0;
 	if (ledger->header.link_mode != SIFT_DERIVED_GRANULE_LINKS)
 		return !has_cd || ops->kind != SIFT_AM_PREAGG ||
-			((old->link.flags & SIFT_DERIVED_SRC_PATCHED) != 0 && source->patched) ||
+			((old->link.flags & SIFT_DERIVED_SRC_PATCHED) != 0 && source->patched &&
+			 cd_base != NULL && cd_base->store != NULL &&
+			 cd_base->store->host->host_kind == SIFT_F2_HOST_TABLE &&
+			 sift_preagg_index_granularity(index) == SIFT_PREAGG_GLOBAL) ||
 			sift_preagg_cd_source_current(index, cd_base, spec, plan, ledger, source);
 	covered = sift_derived_granule_span(old);
 	for (int i = sift_derived_lower(ledger, old->link.src_gen) + 1; i < ledger->n; i++)
