@@ -7,15 +7,16 @@
 #      an error during sift_lane_link rolls back to the savepoint without double-flushing already-logged docs;
 #      remaining docs commit cleanly with exact BM25 parity, 0 duplicate postings, and clean sift.check.
 #   3. Burst-write L0 compaction drain under an unsettled delete: while an open snapshot pins a young L0
-#      part's delete above horizon, bursting > SIFT_COMPACT_L0_FANOUT clean L0 flushes drains the clean
-#      L0 subset without starvation or premature compaction, with exact SeqScan parity after commit.
+#      part's delete above horizon, bursting > SIFT_COMPACT_L0_FANOUT clean L0 flushes drains L0 without
+#      starvation while preserving the unsettled DV (either at L0 via settled selection or losslessly
+#      remapped onto L1+), with exact MVCC parity for pinned and current snapshots and after commit.
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 if [[ ${SIFT_FORMAT:-2} == 1 ]]; then echo '1..0 # SKIP Format 2 only'; exit 0; fi
 [[ -n ${SIFT_TESTING:-} ]] || { echo '1..0 # SKIP needs pg_sift_test'; exit 0; }
 
-plan 13
+plan 15
 node_init b2 1 "shared_preload_libraries = 'pg_sift'
 autovacuum = off
 sift.test_create_format1 = off
@@ -258,13 +259,38 @@ wait_for "[[ \$(sql b2 \"SELECT l0_parts <= 6 AND nparts > l0_parts FROM sift._t
 
 drain_state=$(sql b2 "
 	SELECT (SELECT l0_parts FROM sift._test_f2_partitions('facts_drain_idx'::regclass))
-		|| '|' || (SELECT count(*) FROM sift._test_f2_parts('facts_drain_idx'::regclass, 1::int8, NULL::int8) WHERE level = 0 AND has_dv)
+		|| '|' || (SELECT count(*) FROM sift._test_f2_parts('facts_drain_idx'::regclass, 1::int8, NULL::int8) WHERE has_dv)
+		|| '|' || (SELECT coalesce(sum(ndead), 0) FROM sift._test_f2_parts('facts_drain_idx'::regclass, 1::int8, NULL::int8) WHERE has_dv)
 		|| '|' || (SELECT count(*) FROM sift._test_f2_parts('facts_drain_idx'::regclass, 1::int8, NULL::int8) WHERE level > 0)
 		|| '|' || (SELECT maint_failures FROM sift.status('facts_drain_idx'))")
-diag "L0 drain under unsettled delete: l0|dv_l0|l1_plus|fails = $drain_state"
-IFS='|' read -r l0_cnt dv_l0 l1_cnt drain_fails <<<"$drain_state"
+diag "L0 drain under unsettled delete: l0|dv_parts|dv_dead|l1_plus|fails = $drain_state"
+IFS='|' read -r l0_cnt dv_parts dv_dead l1_cnt drain_fails <<<"$drain_state"
 check "L0 burst drain: bounded L0 count ($l0_cnt <= 6) and L1+ parts created ($l1_cnt >= 1)" test "$l0_cnt" -le 6 -a "$l1_cnt" -ge 1
-check "L0 burst drain: unsettled-delete L0 part preserved ($dv_l0 == 1) with 0 maint failures ($drain_fails)" test "$dv_l0" -eq 1 -a "$drain_fails" -eq 0
+check "L0 burst drain: unsettled DV preserved ($dv_parts == 1, $dv_dead == 100 dead) with 0 maint failures ($drain_fails)" test "$dv_parts" -eq 1 -a "$dv_dead" -eq 100 -a "$drain_fails" -eq 0
+
+# Pinned REPEATABLE READ snapshot must still see all 300 initial rows (deleted rows not dropped or settled early).
+sess_say holder "SET LOCAL enable_seqscan = off; SELECT 'holder_col=' || count(*) FROM facts_drain WHERE entity_id >= 1; SET LOCAL enable_seqscan = on; SET LOCAL sift.enable_col_scan = off; SELECT 'holder_seq=' || count(*) FROM facts_drain WHERE entity_id >= 1; SELECT 'holder_checked';"
+wait_for "grep -q holder_checked $(dir b2)/holder.out" 20 || bail "holder parity query did not finish"
+holder_col=$(grep -m1 '^holder_col=' "$(dir b2)/holder.out" | cut -d= -f2)
+holder_seq=$(grep -m1 '^holder_seq=' "$(dir b2)/holder.out" | cut -d= -f2)
+check "L0 burst drain: pinned snapshot sees all 300 rows on sift_col ($holder_col) and SeqScan ($holder_seq)" test "$holder_col" = "300" -a "$holder_seq" = "300"
+
+# Current snapshot while holder is pinned must exclude the 100 deleted rows with exact EXCEPT ALL parity.
+pinned_cur=$(sql b2 "
+	SET enable_seqscan = off;
+	CREATE TEMP TABLE _p_on AS
+		SELECT id, entity_id, event_date, val FROM facts_drain WHERE entity_id >= 1;
+	SET enable_seqscan = on;
+	SET sift.enable_col_scan = off;
+	CREATE TEMP TABLE _p_off AS
+		SELECT id, entity_id, event_date, val FROM facts_drain WHERE entity_id >= 1;
+	SELECT (SELECT count(*) FROM _p_on)
+		|| '|' || (SELECT count(*) FROM (
+			(SELECT * FROM _p_on EXCEPT ALL SELECT * FROM _p_off)
+			UNION ALL
+			(SELECT * FROM _p_off EXCEPT ALL SELECT * FROM _p_on)
+		) d)" | tail -n 1)
+check "L0 burst drain: current snapshot parity while pinned ($pinned_cur == 2200|0)" test "$pinned_cur" = "2200|0"
 
 sess_say holder "COMMIT; SELECT 'released';"
 wait_for "grep -q released $(dir b2)/holder.out" 20 || bail "holder did not release"
