@@ -1,14 +1,14 @@
--- SOTA S29-S30 (partitions and a long report): UNION ALL of two arms over the 64 partitions (one of them prunes every partition) with a LEFT JOIN LATERAL
+-- End-to-end OLAP (partitions and a long report): UNION ALL of two arms over the 64 partitions (one of them prunes every partition) with a LEFT JOIN LATERAL
 -- LIMIT 1, and a twelve-CTE report over facts_part, facts and three dimensions. Default cost mode (sift.agg_force = off). Every query returns the same rows
--- with sift.enable_agg on and off; the plan checks are the ratchet of the SOTA planning phases (-- PHASE(Qn) EXPECT_PLAN: the plan that phase locks).
-\ir test/common/sql/agg/sota_base.sql
-\set ECHO none
+-- with sift.enable_agg on and off; the plan checks are the ratchet of the OLAP planning phases (-- PHASE(Qn) EXPECT_PLAN: the plan that phase locks).
+\ir test/common/sql/agg/e2e_suite_base.sql
+
 CREATE TEMP TABLE cases (id text PRIMARY KEY, q text NOT NULL);
 INSERT INTO cases VALUES
-	('S29', $$SELECT u.arm, u.region_id, u.n, l.top_id, l.amount FROM (SELECT 'part' AS arm, region_id, count(*) AS n FROM facts_part WHERE occurred_at >= '2024-03-01' GROUP BY 2
+	('union_64_parts_lateral', $$SELECT u.arm, u.region_id, u.n, l.top_id, l.amount FROM (SELECT 'part' AS arm, region_id, count(*) AS n FROM facts_part WHERE occurred_at >= '2024-03-01' GROUP BY 2
 		UNION ALL SELECT 'none', region_id, count(*) FROM facts_part WHERE id > 5000 GROUP BY 2) u
 		LEFT JOIN LATERAL (SELECT f.id AS top_id, f.amount FROM facts f WHERE f.region_id = u.region_id ORDER BY f.amount DESC, f.id LIMIT 1) l ON true$$),
-	('S30', $$WITH
+	('twelve_cte_64_parts', $$WITH
 		p_month AS (SELECT date_trunc('month', occurred_at) AS m, region_id, sum(amount) AS s, count(*) AS n FROM facts_part GROUP BY 1, 2),
 		p_scope AS (SELECT f.region_id, count(*) AS n FROM facts_part f JOIN scope_pairs p ON p.member_id = f.entity_id WHERE p.scope_key = 4 GROUP BY 1),
 		f_month AS (SELECT date_trunc('month', occurred_at) AS m, region_id, sum(amount) AS s FROM facts GROUP BY 1, 2),
@@ -24,45 +24,21 @@ INSERT INTO cases VALUES
 			LEFT JOIN share s ON s.region_id = r.id LEFT JOIN f_brand b ON b.region_id = r.id LEFT JOIN acc_hi h ON h.region_id = r.id
 			LEFT JOIN p_scope ps ON ps.region_id = r.id)
 		SELECT * FROM report$$);
+
 -- 1. exact parity, every query
 SELECT id, nrows(q) AS n, parity(q), parity(q, true) AS forced FROM cases ORDER BY id;
- id  | n | parity | forced 
------+---+--------+--------
- S29 | 8 | same   | same
- S30 | 8 | same   | same
-(2 rows)
 
 -- 2. plans
--- PHASE(Q0) EXPECT_PLAN: S30 explain_why reports each scoped arm of the report on its own
--- PHASE(Q1) EXPECT_PLAN: S29-S30 one statement-scoped PartSignature (three-part template costing, parts_none for the arm of S29 that prunes every partition)
--- PHASE(Q2) EXPECT_PLAN: S29 the lateral LIMIT 1 as a SIP join
+-- PHASE(Q0) EXPECT_PLAN: twelve_cte_64_parts explain_why reports each scoped arm of the report on its own
+-- PHASE(Q1) EXPECT_PLAN: union_64_parts_lateral-twelve_cte_64_parts one statement-scoped PartSignature (three-part template costing, parts_none for the arm of union_64_parts_lateral that prunes every partition)
+-- PHASE(Q2) EXPECT_PLAN: union_64_parts_lateral the lateral LIMIT 1 as a SIP join
 SELECT id, pushed(q) FROM cases ORDER BY id;
- id  | pushed 
------+--------
- S29 | t
- S30 | t
-(2 rows)
-
-SELECT sift_helpers.plan_text(q) ~ 'One-Time Filter: false' AS s29_none_pruned FROM cases WHERE id = 'S29';
- s29_none_pruned 
------------------
- t
-(1 row)
+SELECT sift_helpers.plan_text(q) ~ 'One-Time Filter: false' AS s29_none_pruned FROM cases WHERE id = 'union_64_parts_lateral';
 
 -- 3. diagnostics
 SELECT id, why(q) FROM cases ORDER BY id;
- id  |    why     
------+------------
- S29 | no_source
- S30 | cost,scope
-(2 rows)
+SELECT count(*) > 1 AS report_arms FROM sift.explain_why((SELECT q FROM cases WHERE id = 'twelve_cte_64_parts'));
 
-SELECT count(*) > 1 AS s30_arms FROM sift.explain_why((SELECT q FROM cases WHERE id = 'S30'));
- s30_arms 
-----------
- t
-(1 row)
-
-DROP SCHEMA sota CASCADE;
+DROP SCHEMA e2e_agg CASCADE;
 RESET search_path;
 DROP EXTENSION pg_sift_helpers;

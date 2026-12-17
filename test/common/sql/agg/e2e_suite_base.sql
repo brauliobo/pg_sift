@@ -1,7 +1,7 @@
 \set ECHO none
--- Shared by the agg/sota_* tests (\ir test/common/sql/agg/sota_base.sql): the compact synthetic schema of the S01-S30 end-to-end suite and its checks.
+-- Shared by the agg/e2e_* tests (\ir test/common/sql/agg/e2e_suite_base.sql): the compact synthetic schema of the end-to-end OLAP suite and its checks.
 -- facts (2000 rows, a sift_col index with a scope and a BM25 index), facts_part (64 range partitions of 20 rows with a sift_col index each), the dimensions,
--- bridge_links and events (sift_col) and wide_hits (a 64-column sift_table), all in the schema sota (a test ends with DROP SCHEMA sota CASCADE). Default cost mode
+-- bridge_links and events (sift_col) and wide_hits (a 64-column sift_table), all in the schema e2e_agg (a test ends with DROP SCHEMA e2e_agg CASCADE). Default cost mode
 -- (sift.agg_force = off): every check runs the planner's own choice.
 -- parity(q, force): 'same' when the rows of q with sift.enable_agg on (sift.agg_force on with force, off without: the Sift paths the cost model leaves out at this
 -- size run only forced) and off agree as multisets (EXCEPT ALL both ways), else the count of rows that differ. Both settings return to the caller's after the call.
@@ -11,8 +11,8 @@
 -- nrows(q): the number of rows of q (a parity of no rows proves nothing). pushed(q): the plan of q with sift.enable_agg on has a Sift aggregate, hybrid or BM25 node.
 -- why(q): the sorted distinct refusal slugs of sift.explain_why.
 CREATE EXTENSION pg_sift_helpers;
-CREATE SCHEMA sota;
-SET search_path = sota, public;
+CREATE SCHEMA e2e_agg;
+SET search_path = e2e_agg, public;
 SET client_min_messages = warning;
 SET sift.async_maintenance = off;
 SET sift.agg_force = off;
