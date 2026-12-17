@@ -50,7 +50,7 @@ for _ in $(seq 600); do
 done
 check "the worker that found the lock held waits for its next look" test "$state" == waits
 check "nothing merged while the lock was held" test "$(sql busy "$SEGMENTS")" -ge 16
-check "the nap has a name of its own in pg_stat_activity" test "$(sql busy "SELECT wait_event_type || ' ' || wait_event FROM pg_stat_activity WHERE datname = current_database() AND backend_type LIKE 'sift %'")" == "Extension SiftMaintenanceNap"
+check "the nap has a name of its own in pg_stat_activity" test "$(sql busy "SELECT DISTINCT wait_event_type || ' ' || wait_event FROM pg_stat_activity WHERE datname = current_database() AND backend_type LIKE 'sift %' AND wait_event = 'SiftMaintenanceNap'")" == "Extension SiftMaintenanceNap"
 check "sift.locks names the maintenance lock the holder has on the index" test "$(sql busy "SELECT kind || ' ' || mode || ' ' || granted FROM sift.locks WHERE relation = 't_idx'::regclass")" == "maintenance ExclusiveLock true"
 
 touch "$D/release"

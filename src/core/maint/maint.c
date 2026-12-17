@@ -310,7 +310,6 @@ in_backoff(const SiftMetaPageData *meta)
 }
 
 static bool make_room_locked(const SiftMaintOps *ops, Relation index);
-static bool stay_alive(Oid indexoid, SiftWorkerKind kind);
 
 static int
 promote_sealed(const SiftMaintOps *ops, Relation index, bool propagate, int limit)
@@ -457,9 +456,8 @@ sift_mops_after_seal(const SiftMaintOps *ops, Relation index)
 		sift_dir_free(snap);
 		return;
 	}
-	if (sift_async_maintenance && !sift_maint_request_worker(index, ops->worker) &&
-		!stay_alive(RelationGetRelid(index), ops->worker))
-		sift_maint_schedule_f1_retry(index, GetCurrentTimestamp() + (int64) sift_maintenance_naptime * INT64CONST(1000));
+	if (sift_async_maintenance)
+		sift_maint_request_worker(index, ops->worker);
 	sift_dir_free(snap);
 	snap = sift_dir_read(index);
 	for (int i = 0; i < snap->nsegs; i++)
@@ -663,33 +661,17 @@ sift_mops_f1_step(const SiftMaintOps *ops, Relation index)
 		return SIFT_MSTEP_DEFERRED;
 	}
 	sift_dir_free(snap);
-	if (sealed > 0)
+	if (sift_mops_promote(ops, index, false, 1) > 0)
 	{
-		if (sift_maint_request_worker(index, ops->worker) ||
-			stay_alive(RelationGetRelid(index), ops->worker))
-			return SIFT_MSTEP_DONE;
-		if (sift_mops_promote(ops, index, false, 1) > 0)
-		{
-			sift_worker_ok(index, SIFT_JOB_PROMOTE, began);
-			return SIFT_MSTEP_MORE;
-		}
-		return SIFT_MSTEP_DONE;
+		sift_worker_ok(index, SIFT_JOB_PROMOTE, began);
+		return SIFT_MSTEP_MORE;
 	}
-	if (failures > 0)
+	if (sift_mops_merge_step(ops, index, false))
 	{
-		SiftWorkerKind mk = index->rd_rel->relam == sift_catalog()->am ? SIFT_WK_BM25_MAINT : SIFT_WK_COL_MAINT;
-
-		if (sift_maint_request_worker(index, mk) ||
-			stay_alive(RelationGetRelid(index), mk))
-			return SIFT_MSTEP_DONE;
-		if (sift_mops_merge_step(ops, index, false))
-		{
-			sift_worker_ok(index, SIFT_JOB_MERGE, began);
-			return SIFT_MSTEP_MORE;
-		}
-		return SIFT_MSTEP_DONE;
+		sift_worker_ok(index, SIFT_JOB_MERGE, began);
+		return SIFT_MSTEP_MORE;
 	}
-	return sift_mops_promote(ops, index, false, 1) > 0 || sift_mops_merge_step(ops, index, false) ? SIFT_MSTEP_MORE : SIFT_MSTEP_DONE;
+	return SIFT_MSTEP_DONE;
 }
 
 void
@@ -699,7 +681,7 @@ sift_maint_schedule_f1_retry(Relation index, TimestampTz not_before)
 	SiftMaintReq req;
 
 	if (index->rd_rel->relpersistence == RELPERSISTENCE_TEMP || RecoveryInProgress() ||
-		!sift_maint_options(index)->enabled)
+		sift_mops_of(index) == NULL || !sift_maint_options(index)->enabled)
 		return;
 	if ((m = sift_maint_table()) == NULL)
 		return;
@@ -746,7 +728,8 @@ sift_maint_request_worker(Relation index, SiftWorkerKind kind)
 	snap = sift_dir_read(index);
 	backed_off = stays || p0 ? sift_maint_in_kind_backoff(&snap->meta, p0) :
 		now - snap->meta.maint_requested_at < backoff_ms(&snap->meta) * INT64CONST(1000);
-	if (backed_off && !sift_index_out(index, snap->meta.flags))
+	if (backed_off && (snap->meta.flags & SIFT_META_FAILURES_MASK) != 0 &&
+		!sift_index_out(index, snap->meta.flags))
 		retry_at = snap->meta.maint_requested_at +
 			sift_maint_kind_backoff_ms(&snap->meta, p0) * INT64CONST(1000);
 	started = !backed_off && !sift_index_out(index, snap->meta.flags);

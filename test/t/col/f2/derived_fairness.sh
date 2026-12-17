@@ -120,7 +120,7 @@ sift.test_create_format1 = off
 sift.async_maintenance = on
 sift.max_maint_workers = 1
 sift.max_derived_workers = 1
-sift.maintenance_naptime = 100
+sift.maintenance_naptime = 200
 sift.vacuum_rewrite_limit = 1
 maintenance_work_mem = '1MB'
 max_parallel_maintenance_workers = 0
@@ -194,6 +194,11 @@ global_runs_before=$(sql df1 "SELECT (sift_internal.rel_observability('items_glo
 
 # Gate items_global after its first completed dirty part, enqueue all 7 siblings behind it,
 # then release so the single heavy worker must round-robin without fast-slot borrowing.
+# Hold siblings with maintenance_enabled = off across DELETE+VACUUM so VACUUM cannot run a sibling
+# onto the single heavy slot ahead of items_global and block it on the shared derived part gate.
+for i in $(seq 1 7); do
+	sql df1 "ALTER INDEX sib_$i SET (maintenance_enabled = off)" >/dev/null || bail "sib_$i maint off failed"
+done
 part_gate2_id=$((GATE2 + $(phase SIFT_TEST_PHASE_DERIVED_PART)))
 tap_tx_hold df1 g2_hold "SELECT pg_advisory_lock($part_gate2_id)"
 
@@ -212,6 +217,9 @@ df1_global_gated() {
 check "single-slot multi-quantum global preagg reaches derived part gate" wait_for df1_global_gated 20
 
 # Enqueue 7 sibling derived jobs while items_global holds the single heavy slot.
+for i in $(seq 1 7); do
+	sql df1 "ALTER INDEX sib_$i SET (maintenance_enabled = on)" >/dev/null || bail "sib_$i maint on failed"
+done
 sql df1 "SELECT sift._test_maint_enqueue(r, 10)
 	FROM unnest(ARRAY['sib_1'::regclass,'sib_2'::regclass,'sib_3'::regclass,'sib_4'::regclass,
 	                  'sib_5'::regclass,'sib_6'::regclass,'sib_7'::regclass]) r" >/dev/null || bail "enqueue 7 siblings failed"

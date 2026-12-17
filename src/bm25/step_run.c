@@ -92,7 +92,8 @@ sift_maint_record_failure(Oid indexoid, ErrorData *err)
 			FailureNote fn = {.err = err};
 
 			sift_meta_update(index, stamp_failure, &fn);
-			sift_maint_schedule_f1_retry(index, fn.next_retry);
+			if (err->sqlerrcode != ERRCODE_CONFIGURATION_LIMIT_EXCEEDED)
+				sift_maint_schedule_f1_retry(index, fn.next_retry);
 		}
 		index_close(index, RowExclusiveLock);
 	}
@@ -173,7 +174,8 @@ run_step(Relation index, bool propagate, StepFn fn, const void *arg)
 		FailureNote fn = {.err = err};
 
 		sift_meta_update(index, stamp_failure, &fn);
-		sift_maint_schedule_f1_retry(index, fn.next_retry);
+		if (err->sqlerrcode != ERRCODE_CONFIGURATION_LIMIT_EXCEEDED)
+			sift_maint_schedule_f1_retry(index, fn.next_retry);
 	}
 	FreeErrorData(err);
 	return SIFT_STEP_FAILED;
