@@ -24,26 +24,36 @@ typedef struct CoveredSpanV3
 	uint32		count;
 } CoveredSpanV3;
 
-static int
-gm_by_old_cmp(const void *a, const void *b)
+typedef struct EventGranMap
 {
-	const SiftLineageGranMap *x = a,
+	uint32		ev_idx;
+	SiftLineageGranMap gm;
+} EventGranMap;
+
+static int
+ev_gm_by_old_cmp(const void *a, const void *b)
+{
+	const EventGranMap *x = a,
 			   *y = b;
 
-	if (x->old_gen != y->old_gen)
-		return x->old_gen < y->old_gen ? -1 : 1;
-	return x->old_granule < y->old_granule ? -1 : x->old_granule > y->old_granule;
+	if (x->ev_idx != y->ev_idx)
+		return x->ev_idx < y->ev_idx ? -1 : 1;
+	if (x->gm.old_gen != y->gm.old_gen)
+		return x->gm.old_gen < y->gm.old_gen ? -1 : 1;
+	return x->gm.old_granule < y->gm.old_granule ? -1 : x->gm.old_granule > y->gm.old_granule;
 }
 
 static int
-gm_by_new_cmp(const void *a, const void *b)
+ev_gm_by_new_cmp(const void *a, const void *b)
 {
-	const SiftLineageGranMap *x = a,
+	const EventGranMap *x = a,
 			   *y = b;
 
-	if (x->new_gen != y->new_gen)
-		return x->new_gen < y->new_gen ? -1 : 1;
-	return x->new_granule < y->new_granule ? -1 : x->new_granule > y->new_granule;
+	if (x->ev_idx != y->ev_idx)
+		return x->ev_idx < y->ev_idx ? -1 : 1;
+	if (x->gm.new_gen != y->gm.new_gen)
+		return x->gm.new_gen < y->gm.new_gen ? -1 : 1;
+	return x->gm.new_granule < y->gm.new_granule ? -1 : x->gm.new_granule > y->gm.new_granule;
 }
 
 static int
@@ -55,6 +65,36 @@ cov_span_cmp(const void *a, const void *b)
 	if (x->part_gen != y->part_gen)
 		return x->part_gen < y->part_gen ? -1 : 1;
 	return x->phys_first < y->phys_first ? -1 : x->phys_first > y->phys_first;
+}
+
+static int
+gen_swap_cmp(const void *a, const void *b)
+{
+	const SiftScopeGenSwap *x = a,
+			   *y = b;
+
+	if (x->old_gen != y->old_gen)
+		return x->old_gen < y->old_gen ? -1 : 1;
+	return x->new_gen < y->new_gen ? -1 : x->new_gen > y->new_gen;
+}
+
+static uint32
+find_first_gm(const EventGranMap *gms, uint32 nm, uint64 old_gen, uint32 cur)
+{
+	uint32		lo = 0,
+				hi = nm;
+
+	while (lo < hi)
+	{
+		const uint32 mid = lo + (hi - lo) / 2;
+		const SiftLineageGranMap *gm = &gms[mid].gm;
+
+		if (gm->old_gen < old_gen || (gm->old_gen == old_gen && gm->old_granule + gm->ngranules <= cur))
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	return lo;
 }
 
 #define TRACK_PUSH(arr, n, cap, tr) do { \
@@ -87,6 +127,11 @@ sift_f2s_lineage_plan_remap(const SiftScopeMeta *old, const SiftF2PartDiff *diff
 	TrackRunV3 **ptruns = palloc0_array(TrackRunV3 *, naff);
 	uint32	   *pntruns = palloc0_array(uint32, naff);
 	uint32	   *pcap = palloc0_array(uint32, naff);
+	uint32	   *ev_aidx = log->nevents ? palloc_array(uint32, log->nevents) : NULL;
+	uint32	   *ev_off = log->nevents ? palloc0_array(uint32, log->nevents) : NULL;
+	uint32	   *ev_cnt = log->nevents ? palloc0_array(uint32, log->nevents) : NULL;
+	EventGranMap *by_old = NULL;
+	uint32		total_gm = 0;
 	CoveredSpanV3 *cov = NULL;
 	uint32		ncov = 0,
 				cov_cap = 0;
@@ -111,9 +156,8 @@ sift_f2s_lineage_plan_remap(const SiftScopeMeta *old, const SiftF2PartDiff *diff
 	uint32		nrem_retired = 0;
 	ScopeGenerationRunV3 *emit_runs = NULL;
 	uint32	   *emit_cnts = NULL;
-	bool		ok;
+	bool		ok = true;
 
-	ok = true;
 	sift_u64set_init(&aff_orig_gens, Max(naff_runs, 4U));
 	sift_u64set_init(&still_retired, Max(diff->nretired, 4U));
 	for (uint32 a = 0; a < naff; a++)
@@ -139,6 +183,8 @@ sift_f2s_lineage_plan_remap(const SiftScopeMeta *old, const SiftF2PartDiff *diff
 				(void) sift_u64set_add(&aff_orig_gens, sr->part_gen);
 		}
 	}
+
+	/* Collect, sort once and validate all eligible events' granule maps up front. */
 	for (uint32 e = 0; e < log->nevents; e++)
 	{
 		const SiftLineageEvent *ev = &log->events[e];
@@ -147,14 +193,9 @@ sift_f2s_lineage_plan_remap(const SiftScopeMeta *old, const SiftF2PartDiff *diff
 		const bool	is_partial_pure = (ev->hdr.flags & SIFT_LINEAGE_F_PARTIAL_MAP) != 0;
 		const uint32 nm = ev->hdr.nmap;
 		uint32		aidx = naff;
-		SiftLineageGranMap *gms = NULL,
-				   *by_new = NULL;
-		TrackRunV3 *next_tr = NULL;
-		uint32		nnext = 0,
-					next_cap = 0;
-		bool		ev_valid = nm > 0 && ev->gran_map != NULL,
-					any_match = false;
+		bool		ev_valid = nm > 0 && ev->gran_map != NULL;
 
+		ev_aidx[e] = naff;
 		if (!(is_full_pure || is_partial_pure) || !ev_valid ||
 			!sift_f2s_gen_map_find(part_to_aff, ev->hdr.part_id + 1, &aidx))
 			continue;
@@ -169,65 +210,93 @@ sift_f2s_lineage_plan_remap(const SiftScopeMeta *old, const SiftF2PartDiff *diff
 		}
 		if (!ev_valid)
 			continue;
-		gms = palloc(sizeof(*gms) * nm);
-		by_new = palloc(sizeof(*by_new) * nm);
-		memcpy(gms, ev->gran_map, sizeof(*gms) * nm);
-		memcpy(by_new, ev->gran_map, sizeof(*by_new) * nm);
-		if (nm > 1)
+		ev_aidx[e] = aidx;
+		ev_off[e] = total_gm;
+		ev_cnt[e] = nm;
+		total_gm += nm;
+	}
+	if (total_gm > 0)
+	{
+		EventGranMap *by_new = palloc_array(EventGranMap, total_gm);
+
+		by_old = palloc_array(EventGranMap, total_gm);
+		for (uint32 e = 0, pos = 0; e < log->nevents; e++)
 		{
-			qsort(gms, nm, sizeof(*gms), gm_by_old_cmp);
-			qsort(by_new, nm, sizeof(*by_new), gm_by_new_cmp);
-			for (uint32 i = 1; i < nm; i++)
-				if ((gms[i].old_gen == gms[i - 1].old_gen &&
-					 gms[i].old_granule < gms[i - 1].old_granule + gms[i - 1].ngranules) ||
-					(by_new[i].new_gen == by_new[i - 1].new_gen &&
-					 by_new[i].new_granule < by_new[i - 1].new_granule + by_new[i - 1].ngranules))
-					ev_valid = false;
+			const SiftLineageEvent *ev = &log->events[e];
+
+			if (ev_aidx[e] >= naff)
+				continue;
+			for (uint32 i = 0; i < ev_cnt[e]; i++, pos++)
+			{
+				by_old[pos] = (EventGranMap) {.ev_idx = e, .gm = ev->gran_map[i]};
+				by_new[pos] = by_old[pos];
+			}
+		}
+		if (total_gm > 1)
+		{
+			qsort(by_old, total_gm, sizeof(*by_old), ev_gm_by_old_cmp);
+			qsort(by_new, total_gm, sizeof(*by_new), ev_gm_by_new_cmp);
+			for (uint32 i = 1; i < total_gm; i++)
+			{
+				if (by_old[i].ev_idx == by_old[i - 1].ev_idx &&
+					by_old[i].gm.old_gen == by_old[i - 1].gm.old_gen &&
+					by_old[i].gm.old_granule < by_old[i - 1].gm.old_granule + by_old[i - 1].gm.ngranules)
+					ev_aidx[by_old[i].ev_idx] = naff;
+				if (by_new[i].ev_idx == by_new[i - 1].ev_idx &&
+					by_new[i].gm.new_gen == by_new[i - 1].gm.new_gen &&
+					by_new[i].gm.new_granule < by_new[i - 1].gm.new_granule + by_new[i - 1].gm.ngranules)
+					ev_aidx[by_new[i].ev_idx] = naff;
+			}
 		}
 		pfree(by_new);
-		if (!ev_valid)
-		{
-			pfree(gms);
+	}
+
+	for (uint32 e = 0; e < log->nevents; e++)
+	{
+		const uint32 aidx = ev_aidx[e];
+		const EventGranMap *gms;
+		uint32		nm;
+		TrackRunV3 *next_tr = NULL;
+		uint32		nnext = 0,
+					next_cap = 0;
+		bool		any_match = false;
+
+		if (aidx >= naff)
 			continue;
-		}
+		gms = by_old + ev_off[e];
+		nm = ev_cnt[e];
 		for (uint32 r = 0; r < pntruns[aidx] && !any_match; r++)
 		{
 			const uint64 pg = ptruns[aidx][r].part_gen;
+			uint32		m;
 
 			if (pg == 0)
 				continue;
-			for (uint32 m = 0; m < nm; m++)
-				if (gms[m].old_gen == pg)
-				{
-					any_match = true;
-					break;
-				}
+			m = find_first_gm(gms, nm, pg, 0);
+			if (m < nm && gms[m].gm.old_gen == pg)
+				any_match = true;
 		}
 		if (!any_match)
-		{
-			pfree(gms);
 			continue;
-		}
 		for (uint32 r = 0; r < pntruns[aidx]; r++)
 		{
 			const TrackRunV3 tr = ptruns[aidx][r];
 			uint32		cur = tr.physical_first;
 			const uint32 end = tr.physical_first + tr.granule_count;
+			uint32		m;
 
 			if (tr.part_gen == 0)
 			{
 				TRACK_PUSH(next_tr, nnext, next_cap, tr);
 				continue;
 			}
-			for (uint32 m = 0; m < nm && cur < end; m++)
+			for (m = find_first_gm(gms, nm, tr.part_gen, cur); m < nm && cur < end; m++)
 			{
-				const SiftLineageGranMap *gm = &gms[m];
+				const SiftLineageGranMap *gm = &gms[m].gm;
 				uint32		lo,
 							hi;
 
-				if (gm->old_gen != tr.part_gen || gm->old_granule + gm->ngranules <= cur)
-					continue;
-				if (gm->old_granule >= end)
+				if (gm->old_gen != tr.part_gen || gm->old_granule >= end)
 					break;
 				lo = Max(cur, gm->old_granule);
 				hi = Min(end, gm->old_granule + gm->ngranules);
@@ -260,7 +329,6 @@ sift_f2s_lineage_plan_remap(const SiftScopeMeta *old, const SiftF2PartDiff *diff
 					.orig_phys = tr.orig_phys + (cur - tr.physical_first)
 				}));
 		}
-		pfree(gms);
 		pfree(ptruns[aidx]);
 		ptruns[aidx] = next_tr;
 		pntruns[aidx] = nnext;
@@ -283,25 +351,14 @@ sift_f2s_lineage_plan_remap(const SiftScopeMeta *old, const SiftF2PartDiff *diff
 				}
 				else
 				{
-					bool		seen_swap = false;
-
 					nremapped_g += tr->granule_count;
-					for (uint32 si = 0; si < ngen_swaps; si++)
-						if (gen_swaps[si].old_gen == tr->orig_gen && gen_swaps[si].new_gen == tr->part_gen)
-						{
-							seen_swap = true;
-							break;
-						}
-					if (!seen_swap)
+					if (ngen_swaps == gen_swaps_cap)
 					{
-						if (ngen_swaps == gen_swaps_cap)
-						{
-							gen_swaps_cap = Max(gen_swaps_cap * 2, 16U);
-							gen_swaps = gen_swaps == NULL ? palloc_array(SiftScopeGenSwap, gen_swaps_cap) :
-								repalloc_array(gen_swaps, SiftScopeGenSwap, gen_swaps_cap);
-						}
-						gen_swaps[ngen_swaps++] = (SiftScopeGenSwap) {tr->orig_gen, tr->part_gen};
+						gen_swaps_cap = Max(gen_swaps_cap * 2, 16U);
+						gen_swaps = gen_swaps == NULL ? palloc_array(SiftScopeGenSwap, gen_swaps_cap) :
+							repalloc_array(gen_swaps, SiftScopeGenSwap, gen_swaps_cap);
 					}
+					gen_swaps[ngen_swaps++] = (SiftScopeGenSwap) {tr->orig_gen, tr->part_gen};
 					if (ncov == cov_cap)
 					{
 						cov_cap = Max(cov_cap * 2, 16U);
@@ -313,6 +370,17 @@ sift_f2s_lineage_plan_remap(const SiftScopeMeta *old, const SiftF2PartDiff *diff
 			if (tr->part_gen != 0 && sift_u64set_has(retired_set, tr->part_gen))
 				(void) sift_u64set_add(&still_retired, tr->part_gen);
 		}
+	}
+	if (ngen_swaps > 1)
+	{
+		uint32		w = 1;
+
+		qsort(gen_swaps, ngen_swaps, sizeof(*gen_swaps), gen_swap_cmp);
+		for (uint32 i = 1; i < ngen_swaps; i++)
+			if (gen_swaps[i].old_gen != gen_swaps[w - 1].old_gen ||
+				gen_swaps[i].new_gen != gen_swaps[w - 1].new_gen)
+				gen_swaps[w++] = gen_swaps[i];
+		ngen_swaps = w;
 	}
 	if (nremapped_g == 0)
 		ok = false;
@@ -447,6 +515,10 @@ sift_f2s_lineage_plan_remap(const SiftScopeMeta *old, const SiftF2PartDiff *diff
 	pfree(ptruns);
 	if (pntruns != NULL) pfree(pntruns);
 	pfree(pcap);
+	if (ev_aidx != NULL) pfree(ev_aidx);
+	if (ev_off != NULL) pfree(ev_off);
+	if (ev_cnt != NULL) pfree(ev_cnt);
+	if (by_old != NULL) pfree(by_old);
 	if (cov != NULL) pfree(cov);
 	if (mand_parts != NULL) pfree(mand_parts);
 	if (mand_bytes != NULL) pfree(mand_bytes);

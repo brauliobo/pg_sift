@@ -125,7 +125,9 @@ sift_f2s_slot_of_gen(SiftF2ScopeParts *p, uint64 gen)
 		{
 			uint32		have;
 
-			if (p->s[i].part_gen != 0 && !sift_f2s_gen_map_find(&p->gen_map, p->s[i].part_gen, &have))
+			if (p->s[i].part_gen != 0 &&
+				(!sift_f2s_gen_map_find(&p->gen_map, p->s[i].part_gen, &have) ||
+				 (!sift_f2s_slot_dirty(p, &p->s[have]) && sift_f2s_slot_dirty(p, &p->s[i]))))
 				sift_f2s_gen_map_put(&p->gen_map, p->s[i].part_gen, (uint32) i);
 		}
 		p->gen_map_n = p->n;

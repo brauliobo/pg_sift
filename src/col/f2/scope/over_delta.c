@@ -23,6 +23,7 @@
 #include "col/f2/scope/mem.h"
 #include "col/f2/store/jsonb_path.h"
 #include "col/f2/cube/span.h"
+#include "core/u64set.h"
 
 #define SIFT_DV_PART_CACHE_MAX_ROWS		16384U
 #define SIFT_SLAB_CACHE_MAX_ROWS		16384U
@@ -759,6 +760,9 @@ sift_f2s_dv_delta_sink(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span,
 			return false;
 		}
 	}
+	SiftU64Set	seen_gens;
+
+	sift_u64set_init(&seen_gens, Max((uint32) p->n, 4U));
 	for (int i = 0; i < p->n; i++)
 	{
 		SiftF2ScopeSlot *s = &p->s[i];
@@ -769,6 +773,8 @@ sift_f2s_dv_delta_sink(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span,
 		bool		exact;
 
 		if (s->part_gen == 0 || !sift_rmask_want_span(&mask, s->base, s->ng) || !sift_f2s_slot_dirty(p, s))
+			continue;
+		if (!sift_u64set_add(&seen_gens, s->part_gen))
 			continue;
 		if (sift_f2s_dv_meta_excludes(p, s, &span))
 			continue;
@@ -812,6 +818,7 @@ sift_f2s_dv_delta_sink(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span,
 			if (!built_ok)
 			{
 				MemoryContextDelete(cx);
+				sift_u64set_free(&seen_gens);
 				if (mask.want != NULL)
 					pfree(mask.want);
 				return false;
@@ -823,6 +830,7 @@ sift_f2s_dv_delta_sink(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span,
 			MemoryContextDelete(cx);
 		}
 	}
+	sift_u64set_free(&seen_gens);
 	if (mask.want != NULL)
 		pfree(mask.want);
 	return true;

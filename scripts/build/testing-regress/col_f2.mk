@@ -241,6 +241,7 @@ TESTING_REGRESS += col/f2/scope_route_compacted_spans
 TESTING_REGRESS += col/f2/scope_sparse_pack_parity
 TESTING_REGRESS += col/f2/scope_sparse_summary
 TESTING_REGRESS += col/f2/scope_spill_directory
+TESTING_REGRESS += col/f2/scope_split_slot_delta_parity
 TESTING_REGRESS += col/f2/scope_subchunk_cache
 TESTING_REGRESS += col/f2/scope_two_level_costing
 TESTING_REGRESS += col/f2/shrink_preflight

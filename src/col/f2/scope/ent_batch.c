@@ -101,8 +101,8 @@ fold_part(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftF2Rel *f, const Sif
 	if (leaf < 0)
 		return;
 	spans.items = spans.local;
-	spans.local[0][0] = 0;
-	spans.local[0][1] = s->ng;
+	spans.local[0][0] = s->phys_first;
+	spans.local[0][1] = s->phys_first + s->ng;
 	if (s->map == NULL)
 		ns = sift_f2_granule_spans(p->rel, part, f, keys, plan, &spans, CurrentMemoryContext);
 	if (ns == 0)
@@ -121,7 +121,11 @@ fold_part(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftF2Rel *f, const Sif
 	skip = sift_skip_open(p->rel, part);
 	query = sift_skip_query(skip, def, &pred, dc, ps);
 	for (int j = 0; j < ns; j++)
-		for (uint32 g = spans.items[j][0]; g < spans.items[j][1]; g++)
+	{
+		const uint32 lo = Max(spans.items[j][0], s->phys_first);
+		const uint32 hi = Min(spans.items[j][1], s->phys_first + s->ng);
+
+		for (uint32 g = lo; g < hi; g++)
 		{
 			const SiftZone z = sift_f2s_slot_zone(p, s, p->sc->member_leaf, g);
 
@@ -133,6 +137,7 @@ fold_part(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftF2Rel *f, const Sif
 				continue;
 			fold_granule(p, s, g, members, ht, span, out, out_cx);
 		}
+	}
 	sift_f2_spans_release(&spans);
 }
 
@@ -151,7 +156,7 @@ sift_f2s_member_mask(void *arg, const int64 *members, uint32 n, uint32 first, ui
 	const SiftPartDict *dict = leaf >= 0 ? sift_part_dict_load(p->rel, part, leaf, SIFT_DICT_KIND_STR) : NULL;
 	SiftSkipReader *skip = leaf >= 0 ? sift_skip_open(p->rel, part) : NULL;
 
-	Assert(local == 0);
+	Assert(local == s->phys_first);
 	if (leaf < 0)
 	{
 		memset(keep, true, ng);
@@ -178,7 +183,7 @@ sift_f2s_member_mask(void *arg, const int64 *members, uint32 n, uint32 first, ui
 			query = sift_skip_query(skip, def, &pred, dc, &ps);
 			for (uint32 g = 0; g < ng; g++)
 				if (!keep[g])
-					keep[g] = query == NULL || sift_skip_probe(p->rel, part, skip, query, g, false) != SIFT_SKIP_PRUNE;
+					keep[g] = query == NULL || sift_skip_probe(p->rel, part, skip, query, local + g, false) != SIFT_SKIP_PRUNE;
 		}
 		at += pred.nvals;
 		MemoryContextSwitchTo(cx);

@@ -581,8 +581,9 @@ sift_f2s_leaf_shape(SiftF2ScopeParts *p, int leaf, SiftF2LeafShape *sh)
 
 	*sh = (SiftF2LeafShape) {0};
 	for (int i = 0; i < p->n; i++)
-		for (uint32 g = 0; g < p->s[i].ng; g++)
+		for (uint32 off = 0; off < p->s[i].ng; off++)
 		{
+			const uint32 g = p->s[i].phys_first + off;
 			const SiftZone z = sift_f2s_slot_zone(p, &p->s[i], leaf, g);
 
 			sh->nrows += sift_f2s_slot_gdir(p, &p->s[i])[g].nrows;

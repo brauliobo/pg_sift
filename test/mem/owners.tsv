@@ -5225,7 +5225,8 @@ col/f2/scope/lineage_handoff_rewrite.c	allocate*3 loop*3	sift_f2s_handoff_rewrit
 col/f2/scope/lineage_handoff_rewrite.c	allocate*5 loop*5	sift_f2s_handoff_rewrite_ent_route
 col/f2/scope/lineage_handoff_rewrite.c	loop	copy_section_stream rewrite_l0_section
 col/f2/scope/lineage_handoff_rewrite.c	loop*2	handoff_resolve_gen
-col/f2/scope/lineage_remap.c	allocate*14 loop*20	sift_f2s_lineage_plan_remap
+col/f2/scope/lineage_remap.c	allocate*17 loop*22	sift_f2s_lineage_plan_remap
+col/f2/scope/lineage_remap.c	loop	find_first_gm
 col/f2/scope/list_meas.c	allocate	read_chunk_tags
 col/f2/scope/list_meas.c	allocate loop*2	collect_enum_granules
 col/f2/scope/list_meas.c	allocate*2	init_list_slot

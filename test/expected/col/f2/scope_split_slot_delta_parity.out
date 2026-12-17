@@ -1,0 +1,9 @@
+\set ECHO none
+split=1
+compacted=true
+handoff full_builds=0 swaps=1
+after_dv_delete agg_diffs=0 top_diffs=0
+after_dv_delete_cached agg_diffs=0 top_diffs=0
+after_update agg_diffs=0 top_diffs=0
+after_heavy_pair_edit agg_diffs=0 top_diffs=0
+check_errors=0

@@ -633,8 +633,10 @@ unsettled_part_rows(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, FullTransactionId x
 	SiftPart   *part = sift_f2s_slot_part(p, s);
 	uint64		unseen = 0;
 
-	for (uint32 g = 0; g < s->ng && unseen <= budget; g++)
+	for (uint32 off = 0; off < s->ng && unseen <= budget; off++)
 	{
+		const uint32 g = s->phys_first + off;
+
 		if (sift_vis_granule_inserts_settled(&s->d, &dir[g], xmin))
 			continue;
 		MemoryContext old = MemoryContextSwitchTo(sift_f2s_gcx_reset(p));

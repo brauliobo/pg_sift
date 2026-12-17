@@ -167,6 +167,8 @@ replace_part(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, SiftMemTracker *mt, uint64
 	s->replaced = MemoryContextAlloc(owner, Min(map->npatches, *remaining) * sizeof(uint64));
 	while ((gm = sift_f2_delta_ops.next(&reader)) != NULL)
 	{
+		if (gm->granule_id < s->phys_first || gm->granule_id >= s->phys_first + s->ng)
+			continue;
 		const SiftGranuleDesc *gd = sift_f2s_slot_gdesc(p, s, gm->granule_id);
 		MemoryContext old = MemoryContextSwitchTo(sift_f2s_gcx_reset(p));
 		uint16		rows[SIFT_GRANULE_ROWS];

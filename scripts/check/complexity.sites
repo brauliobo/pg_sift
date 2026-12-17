@@ -140,8 +140,3 @@ unclassified-walk	src/col/f2/vacuum/request.c	ask_queue	5cbf77afef2dacb3	One pas
 unclassified-walk	src/col/f2/vacuum/request.c	sift_f2_vac_clear_asked_rel	027e2ee1209d4b62	One pass over the coalesced requests of the transaction when the requests of one relation are dropped.
 unclassified-walk	src/col/f2/vacuum/request.c	maint_request_opts	e3c09da825201147	Only on a hash hit: one pass over the coalesced requests of the transaction to merge the repeated request into its twin.
 unclassified-walk	src/col/f2/vacuum/request.c	sift_f2_vac_asked	dbfed6ebde1812d2	Test-only count over the coalesced requests of the transaction.
-nested-rescan	src/col/f2/scope/lineage_remap.c	sift_f2s_lineage_plan_remap	9d7dbeb8ce14140a	Runs of one affected partition against one event's map, at most SIFT_LINEAGE_MAX_EVENTS events, stopping at the first match.
-nested-rescan	src/col/f2/scope/lineage_remap.c	sift_f2s_lineage_plan_remap	fb26b9fbe0a766ff	Runs of one affected partition against one event's map sorted by old granule, leaving at the first map entry past the run.
-nested-rescan	src/col/f2/scope/lineage_remap.c	sift_f2s_lineage_plan_remap	7074f831aebbc1c6	Distinct generation swaps, at most SIFT_LINEAGE_MAX_EVENTS * SIFT_LINEAGE_MAX_OLD, once per remapped run.
-bulk-copy-per-probe	src/col/f2/scope/lineage_remap.c	sift_f2s_lineage_plan_remap	68267af47ddf8181	Copies each lineage event's own granule map once to sort it, at most SIFT_LINEAGE_MAX_EVENTS events.
-bulk-copy-per-probe	src/col/f2/scope/lineage_remap.c	sift_f2s_lineage_plan_remap	8f1fd0f6d7af3958	Copies each lineage event's own granule map once to sort it, at most SIFT_LINEAGE_MAX_EVENTS events.
