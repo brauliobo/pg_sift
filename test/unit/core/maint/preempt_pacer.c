@@ -14,6 +14,7 @@
 
 #include "core/maint/sched.c"
 #include "core/maint/sched_dispatch.c"
+#include "core/maint/sched_index.c"
 #include "core/maint/sched_pick.c"
 #include "core/maint/jobs.c"
 #include "core/maint/db.c"
@@ -602,6 +603,56 @@ test_throttled_db_single_worker_cap(void)
 	SIFT_CHECK(!sift_maint_worker_retire_throttled(m, t0.worker, 5200));
 }
 
+/*
+ * 1. When a lower-scored step (compact_l2) holds the only worker for a database, a higher-scored
+ *    derived_refresh queued in the same database triggers sift_maint_higher_priority_waiting();
+ *    equal/lower scores or an idle worker on the database do not.
+ * 2. When heavy slots are full (e.g. a starting P1 worker) and P0 is absent, dynamic dispatch
+ *    still borrows the idle fast slot for a queued incremental derived_refresh.
+ */
+static void
+test_higher_priority_waiting_and_fast_borrow_dispatch(void)
+{
+	SiftMaintTicket t1;
+	SiftMaintClaim c;
+
+	sift_max_derived_workers = 1;
+	fresh(1);
+	t1 = sift_maint_worker_reserve(m, &host, 5, SIFT_TIER_P2);
+	SIFT_CHECK(t1.worker >= 0 && sift_maint_worker_started(m, t1, 5, 4242, 1));
+	SIFT_CHECK(enq(5, 100, SIFT_MK_COMPACT_L2) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.rel == 100);
+	/* No other work queued: must not yield. */
+	SIFT_CHECK(!sift_maint_higher_priority_waiting(m, 5, c.score, clock_now));
+	/* Equal-scored compact_l2 on sibling rel: must not yield. */
+	SIFT_CHECK(enq(5, 101, SIFT_MK_COMPACT_L2) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(!sift_maint_higher_priority_waiting(m, 5, c.score, clock_now));
+	/* Higher-scored derived_refresh (score > compact_l2) with no idle DB worker: must yield. */
+	SIFT_CHECK(enq(5, 200, SIFT_MK_DERIVED_REFRESH) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_higher_priority_waiting(m, 5, c.score, clock_now));
+	/* Reverse direction: derived_refresh running does not yield to lower-scored compact_l2. */
+	SIFT_CHECK(!sift_maint_higher_priority_waiting(m, 5, sift_maint_score(SIFT_TIER_P2, 799), clock_now));
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+
+	/* Dynamic dispatch with max_workers=2: P1 queued ahead of derived_incr spawns both heavy + borrowed fast workers. */
+	fresh(2);
+	SIFT_CHECK(enq(5, 100, SIFT_MK_COMPACT_PART) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(enq(5, 200, SIFT_MK_DERIVED_REFRESH) == SIFT_ENQ_QUEUED);
+	sift_maint_dispatch(m, &host, SIFT_MAINT_MODE_DYNAMIC, InvalidOid);
+	SIFT_CHECKF(spawns == 2,
+				"dynamic dispatch must borrow idle fast slot for derived_incr when heavy P1 is queued (spawns=%d)",
+				spawns);
+
+	/* Cross-DB: DB 5 holds heavy slot with P1 queued, unserved DB 6 has derived_incr -> borrows fast slot for DB 6. */
+	fresh(2);
+	SIFT_CHECK(enq(5, 100, SIFT_MK_COMPACT_PART) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(enq(6, 200, SIFT_MK_DERIVED_REFRESH) == SIFT_ENQ_QUEUED);
+	sift_maint_dispatch(m, &host, SIFT_MAINT_MODE_DYNAMIC, InvalidOid);
+	SIFT_CHECKF(spawns == 2,
+				"cross-DB dynamic dispatch must borrow idle fast slot for unserved derived_incr (spawns=%d)",
+				spawns);
+}
+
 int
 main(void)
 {
@@ -612,6 +663,7 @@ main(void)
 	test_dynamic_starved_retire_and_handoff();
 	test_p0_signals_yield_when_db_busy();
 	test_starved_cleared_on_tier_drain();
+	test_higher_priority_waiting_and_fast_borrow_dispatch();
 	test_pacer_deferral_rechecks_before_storage_deferral();
 	test_fast_lane_reserved_for_p0_p1();
 	test_derived_fair_quanta_and_fast_borrow();

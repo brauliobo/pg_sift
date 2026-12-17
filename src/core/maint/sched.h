@@ -776,6 +776,8 @@ extern void sift_maint_db_connected(SiftMaintShmem *m, Oid db);
 extern bool sift_maint_db_hold(SiftMaintShmem *m, Oid db);
 extern void sift_maint_db_release(SiftMaintShmem *m, Oid db);
 extern int	sift_maint_db_workers(SiftMaintShmem *m, Oid db);
+/* The workers of db, under the lock of the table */
+extern int	sift_maint_db_worker_count(const SiftMaintShmem *m, Oid db);
 /* The requests of db that are still queued are dropped: the database is gone */
 extern void sift_maint_db_purge(SiftMaintShmem *m, Oid db);
 /* A completed VACUUM covers requests queued when its sweep began. */
@@ -862,6 +864,7 @@ extern void sift_maint_note_skip(SiftMaintShmem *m, const SiftMaintClaim *claim,
 extern void sift_maint_note_unsettled(SiftMaintShmem *m, const SiftMaintClaim *claim, int pid, uint64 horizon);
 extern void sift_maint_note_job_err(SiftMaintShmem *m, Oid db, Oid rel, SiftMaintKind kind, uint32 sqlstate, const char *detail);
 extern void sift_maint_clear_job_err(SiftMaintShmem *m, Oid db, Oid rel, SiftMaintKind kind);
+extern bool sift_maint_higher_priority_waiting(const SiftMaintShmem *m, Oid db, uint32 my_score, TimestampTz now);
 
 #ifndef SIFT_SHM_STANDALONE
 #include "storage/lockdefs.h"
@@ -906,6 +909,7 @@ extern void sift_maint_step_lock_reset(void);
 extern bool sift_maint_step_lock_yielded(void);
 extern bool sift_maint_step_cap_yield(void);
 extern bool sift_maint_step_cap_yielded(void);
+extern uint32 sift_maint_step_score(void);
 extern bool sift_maint_step_spent(uint64 budget);
 extern bool sift_maint_step_active(void);
 extern uint64 sift_maint_step_bytes(void);

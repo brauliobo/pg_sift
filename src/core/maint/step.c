@@ -128,9 +128,10 @@ rel_has_conflicting_waiter(Oid db, Oid relid)
 }
 
 static bool
-p0_starving(void)
+higher_work_starving(void)
 {
 	SiftMaintShmem *m;
+	TimestampTz now;
 	bool		need;
 
 	if (sift_worker_tier() <= SIFT_TIER_P0)
@@ -138,8 +139,11 @@ p0_starving(void)
 	m = sift_maint_table();
 	if (m == NULL)
 		return false;
+	now = GetCurrentTimestamp();
 	sift_shm_lock_shared(&m->lock);
-	need = sift_maint_p0_starving(m, GetCurrentTimestamp());
+	need = sift_maint_p0_starving(m, now) ||
+		(sift_worker_in_queue() &&
+		 sift_maint_higher_priority_waiting(m, MyDatabaseId, sift_maint_step_score(), now));
 	sift_shm_unlock(&m->lock);
 	return need;
 }
@@ -188,7 +192,7 @@ sift_maint_step_cap_yield(void)
 		return false;
 	if (step_cap_yielded)
 		return true;
-	if (p0_starving())
+	if (higher_work_starving())
 	{
 		if (!step_lock_yielded)
 			sift_maint_skip(SIFT_SKIP_CAP_REACHED);

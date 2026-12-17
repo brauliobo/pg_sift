@@ -875,6 +875,24 @@ sift_maint_kick_but(SiftMaintShmem *m, const SiftMaintHost *host, Oid skip)
 			db = m->slot[chosen].db; tier = (SiftPacerTier) m->slot[chosen].tier;
 			chosen_incr = sift_maint_slot_is_derived_incr(m, &m->slot[chosen]);
 		}
+		if ((chosen < 0 || (tier > SIFT_TIER_P0 && !chosen_incr)) &&
+			!sift_maint_pool_has_slot(m, mw, SIFT_MPOOL_HEAVY) &&
+			sift_maint_can_borrow_fast(m, mw, now) &&
+			sift_maint_pool_has_slot(m, mw, SIFT_MPOOL_FAST))
+		{
+			int			di = sift_maint_pick_derived_incr(m, now, &defer);
+
+			if (di >= 0 && (worker_for(m, m->slot[di].db) < 0 ||
+							sift_maint_needs_worker(m, m->slot[di].db, !sift_maint_defer_has(&defer, m->slot[di].db), now)))
+			{
+				chosen = di;
+				j = di;
+				db = m->slot[di].db;
+				tier = (SiftPacerTier) m->slot[di].tier;
+				chosen_incr = true;
+				busy = worker_for(m, db) >= 0;
+			}
+		}
 	}
 	sift_shm_unlock(&m->lock);
 	if (rescan || j >= 0)

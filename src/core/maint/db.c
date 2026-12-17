@@ -322,13 +322,22 @@ sift_maint_rel_hold_wakes(const SiftMaintShmem *m, Oid db, Oid rel, int *procnos
 }
 
 int
-sift_maint_db_workers(SiftMaintShmem *m, Oid db)
+sift_maint_db_worker_count(const SiftMaintShmem *m, Oid db)
 {
 	int			n = 0;
 
-	sift_shm_lock(&m->lock);
 	for (int w = 0; w < SIFT_MAINT_MAX_WORKERS; w++)
 		n += m->worker[w].state != 0 && m->worker[w].db == db;
+	return n;
+}
+
+int
+sift_maint_db_workers(SiftMaintShmem *m, Oid db)
+{
+	int			n;
+
+	sift_shm_lock(&m->lock);
+	n = sift_maint_db_worker_count(m, db);
 	sift_shm_unlock(&m->lock);
 	return n;
 }

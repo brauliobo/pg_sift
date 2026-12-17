@@ -15,6 +15,36 @@ typedef enum PickMode
 	PICK_STARVED
 } PickMode;
 
+typedef enum HeapKind
+{
+	HK_EVICT,
+	HK_READY_MAX,
+	HK_READY_AGE,
+	HK_DELAY
+} HeapKind;
+
+static inline bool
+heap_cmp(const SiftMaintShmem *m, HeapKind kind, uint16 a, uint16 b)
+{
+	const SiftMaintSlot *sa = &m->slot[a];
+	const SiftMaintSlot *sb = &m->slot[b];
+
+	switch (kind)
+	{
+		case HK_EVICT:
+			return sa->score != sb->score ? sa->score < sb->score :
+				(sa->enqueued_at != sb->enqueued_at ? sa->enqueued_at > sb->enqueued_at : a < b);
+		case HK_READY_MAX:
+			return sa->score != sb->score ? sa->score > sb->score :
+				(sa->enqueued_at != sb->enqueued_at ? sa->enqueued_at < sb->enqueued_at : a < b);
+		case HK_READY_AGE:
+			return sa->enqueued_at != sb->enqueued_at ? sa->enqueued_at < sb->enqueued_at : a < b;
+		case HK_DELAY:
+			return sa->not_before != sb->not_before ? sa->not_before < sb->not_before : a < b;
+	}
+	return false;
+}
+
 #define SIFT_MAINT_DEFER_DBS_MAX 64
 
 typedef struct SiftMaintDeferDbs
@@ -75,6 +105,7 @@ sift_maint_defer_add(SiftMaintDeferDbs *d, Oid db)
 extern bool sift_maint_spawn_reserved(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, SiftMaintTicket t);
 extern bool sift_maint_runnable(const SiftMaintSlot *s, Oid db, bool allow_cold, TimestampTz now);
 extern int sift_maint_pick(const SiftMaintShmem *m, Oid db, bool allow_cold, bool borrow_incr, TimestampTz now, PickMode mode, const SiftMaintDeferDbs *defer);
+extern int sift_maint_pick_derived_incr(const SiftMaintShmem *m, TimestampTz now, const SiftMaintDeferDbs *defer);
 extern bool sift_maint_needs_worker(const SiftMaintShmem *m, Oid db, bool allow_cold, TimestampTz now);
 extern void sift_maint_idx_init(SiftMaintShmem *m);
 extern void sift_maint_idx_insert(SiftMaintShmem *m, int i);

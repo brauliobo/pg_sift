@@ -1,0 +1,55 @@
+-- Background derived_refresh must not be starved by a slow throttled compaction on its base index,
+-- catching up cleanly with exact GROUP BY answer parity against stock PostgreSQL.
+CREATE EXTENSION pg_sift_test CASCADE;
+SET client_min_messages = warning;
+SET sift.test_create_format1 = off;
+
+CREATE FUNCTION wait_caught_up(idx regclass, seconds int) RETURNS bool LANGUAGE plpgsql AS $$
+DECLARE
+	stop timestamptz := clock_timestamp() + make_interval(secs => seconds);
+BEGIN
+	WHILE clock_timestamp() < stop LOOP
+		IF (SELECT maint_due IS NULL FROM sift.status(idx)) THEN RETURN true; END IF;
+		PERFORM pg_sleep(0.02);
+	END LOOP;
+	RETURN false;
+END $$;
+
+SET sift.async_maintenance = off;
+CREATE TABLE dyc_items (id bigint, grp int, val int);
+CREATE INDEX dyc_base ON dyc_items USING sift_col (id, grp, val) WITH (key_order = 'id', preagg = 'off');
+CREATE INDEX dyc_preagg ON dyc_items USING sift_preagg (grp) INCLUDE (val) WITH (granularity = 'part', refresh = 'async');
+
+DO $$ BEGIN
+	FOR b IN 0 .. 11 LOOP
+		INSERT INTO dyc_items SELECT b * 1000 + i, i % 500, i % 97 FROM generate_series(1, 1000) i;
+		COMMIT;
+	END LOOP;
+END $$;
+
+-- Slow base-index compaction pacing (per-index WAL bucket) so compact_l2 would nap if it did not yield.
+ALTER INDEX dyc_base SET (maintenance_cost_delay = 100, maintenance_wal_rate = 64);
+
+SET sift.async_maintenance = on;
+-- Start compact_l2 (SIFT_MK_COMPACT_L2 = 11) on dyc_base, then immediately trigger derived_refresh on dyc_preagg.
+SELECT sift._test_maint_enqueue('dyc_base'::regclass, 11) IN ('queued', 'coalesced', 'upgraded') AS compact_enqueued;
+INSERT INTO dyc_items SELECT 12 * 1000 + i, i % 500, i % 97 FROM generate_series(1, 1000) i;
+
+SELECT wait_caught_up('dyc_preagg'::regclass, 15) AS derived_caught_up;
+SELECT state, maint_failures FROM sift.status('dyc_preagg');
+
+-- End-to-end SQL answer parity against stock PostgreSQL.
+SET sift.enable_agg = off;
+CREATE TEMP TABLE dyc_exp AS SELECT grp, sum(val) AS s, count(*) AS c FROM dyc_items GROUP BY grp;
+SET sift.enable_agg = on;
+SET sift.agg_force = on;
+SELECT count(*) AS diff_rows FROM (
+	(SELECT grp, sum(val) AS s, count(*) AS c FROM dyc_items GROUP BY grp)
+	EXCEPT ALL TABLE dyc_exp
+) d;
+SELECT count(*) AS check_issues FROM sift.check('dyc_preagg');
+
+ALTER INDEX dyc_base RESET (maintenance_cost_delay, maintenance_wal_rate);
+DROP TABLE dyc_exp, dyc_items;
+DROP FUNCTION wait_caught_up(regclass, int);
+DROP EXTENSION pg_sift_test, pg_sift CASCADE;

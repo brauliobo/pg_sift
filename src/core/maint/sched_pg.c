@@ -180,13 +180,18 @@ host_should_yield(SiftPacerTier tier, TimestampTz now)
 	return sift_pacer_should_yield(tier, InvalidOid, now);
 }
 
+static bool step_last_yielded;
+
 /* A step is one unit of the pace of its tier, whatever it wrote: the steps that a stream of triggers asks for do not take the CPU of the clients */
 static void
 host_pace(SiftPacerTier tier pg_attribute_unused())
 {
 	reload_config();
-	if (!sift_maint_async_enabled())
+	if (!sift_maint_async_enabled() || step_last_yielded)
+	{
+		step_last_yielded = false;
 		return;
+	}
 	sift_f2_pace_pages(SIFT_F2_PACE_UNIT_PAGES);
 	sift_f2_pace_pay();
 }
@@ -603,6 +608,7 @@ sift_maint_step_end(void)
 }
 
 bool sift_maint_step_active(void) { return step_accounting; }
+uint32 sift_maint_step_score(void) { return stepping ? step_claim.score : 0; }
 uint64 sift_maint_step_bytes(void) { return step_written + (pgWalUsage.wal_bytes - step_wal_at); }
 
 /* WAL uses the byte budget, but lock records alone do not count as progress. */
@@ -696,11 +702,15 @@ paced_step(const SiftMaintClaim *claim, void *arg)
 	step_claim = *claim;
 	step_skip = SIFT_SKIP_NONE;
 	step_unsettled_horizon = 0;
+	step_last_yielded = false;
 	stepping = true;
 	sift_maint_stage(SIFT_PHASE_SCAN, 0, 0);
 	r = stepper(claim, arg);
 	if (!sift_maint_step_lock_yielded() && !sift_maint_step_cap_yielded())
 		sift_f2_pace_pay();
+	else
+		sift_f2_pace_reset();
+	step_last_yielded = sift_maint_step_lock_yielded() || sift_maint_step_cap_yielded();
 	if (sift_maint_step_lock_yielded() && (r == SIFT_MSTEP_MORE || r == SIFT_MSTEP_DEFERRED))
 		r = SIFT_MSTEP_BUSY;
 	if (r == SIFT_MSTEP_FAILED && sift_maint_skip_is_transient(step_skip))
