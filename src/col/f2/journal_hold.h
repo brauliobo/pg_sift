@@ -33,6 +33,8 @@ held_order(const Held *x, const Held *y, bool match_tid)
 		return SIFT_CMP3(x->xid, y->xid);
 	if (match_tid && x->tid != y->tid)
 		return SIFT_CMP3(x->tid, y->tid);
+	if (match_tid && (sift_kj_base_kind(x->kind) == SIFT_KJ_CHG) != (sift_kj_base_kind(y->kind) == SIFT_KJ_CHG))
+		return sift_kj_base_kind(x->kind) == SIFT_KJ_CHG ? -1 : 1;
 	if (match_tid && sift_kj_base_kind(x->kind) != sift_kj_base_kind(y->kind))
 		return SIFT_CMP3(sift_kj_base_kind(x->kind), sift_kj_base_kind(y->kind));
 	if (x->domain != y->domain)
@@ -138,7 +140,8 @@ resolve_changes(Held *v, int n)
 		const uint32 vk = sift_kj_base_kind(v[i].kind);
 		const uint32 pk = prev ? sift_kj_base_kind(prev->kind) : 0;
 
-		if (prev && (vk == SIFT_KJ_ADD || vk == SIFT_KJ_INS) && pk == SIFT_KJ_CHG && v[i].tid &&
+		if (prev && (vk == SIFT_KJ_ADD || vk == SIFT_KJ_INS || v[i].operation == SIFT_KJ_OP_INSERT) &&
+			pk == SIFT_KJ_CHG && v[i].tid &&
 			v[i].tid == prev->tid && v[i].index == prev->index && v[i].xid == prev->xid)
 			continue;
 		v[kept++] = v[i];

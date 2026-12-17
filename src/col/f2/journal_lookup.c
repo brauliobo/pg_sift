@@ -390,7 +390,7 @@ sift_f2_journal_added(Relation index, Relation heap, const Datum *values, const 
 	}
 	nspecs = map_specs(heap, index_oid, specs, &overflow);
 	if (overflow)
-		sift_f2_journal_hold_edit(index_oid, 0, SIFT_KJ_OP_INSERT, SIFT_KJ_DOM_MAPPING, 0, 0, 0, 0, 0, UINT64_MAX);
+		sift_f2_journal_hold_edit(index_oid, 0, SIFT_KJ_OP_INSERT, SIFT_KJ_DOM_MAPPING, 0, 0, 0, 0, tid, UINT64_MAX);
 	else if (nspecs > 0)
 	{
 		TupleDesc	desc = RelationGetDescr(heap);
@@ -419,7 +419,7 @@ sift_f2_journal_added(Relation index, Relation heap, const Datum *values, const 
 				}
 				if (!fetch_ok)
 				{
-					sift_f2_journal_hold_edit(index_oid, 0, SIFT_KJ_OP_INSERT, SIFT_KJ_DOM_MAPPING, 0, 0, 0, 0, 0, UINT64_MAX);
+					sift_f2_journal_hold_edit(index_oid, 0, SIFT_KJ_OP_INSERT, SIFT_KJ_DOM_MAPPING, 0, 0, 0, 0, tid, UINT64_MAX);
 					all_ok = false;
 					break;
 				}
@@ -431,7 +431,7 @@ sift_f2_journal_added(Relation index, Relation heap, const Datum *values, const 
 				sift_kj_make_kind(SIFT_KJ_MAP_COV, specs[i].sig);
 
 			sift_f2_journal_hold_edit(index_oid, kind, SIFT_KJ_OP_INSERT, SIFT_KJ_DOM_MAPPING, eflags,
-									  specs[i].spec64, 0, has_map ? h : 0, 0, UINT64_MAX);
+									  specs[i].spec64, 0, has_map ? h : 0, tid, UINT64_MAX);
 		}
 		if (BufferIsValid(buf))
 			ReleaseBuffer(buf);

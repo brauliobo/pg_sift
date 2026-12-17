@@ -271,7 +271,7 @@ sift_preagg_index_source_current(Relation index, const SiftDerivedBase *base, co
 {
 	sift_phase_visit(sift_resource_id(col_derived_inputs, source_current_visits, count));
 	const SiftPreaggIndexOptions *opt = (const SiftPreaggIndexOptions *) index->rd_options;
-	SiftDerivedListPart lookup;
+	SiftDerivedListPart lookup = {0};
 	MemoryContext cx, saved;
 	SiftPart *part;
 	const SiftSecDirEntry *sec;

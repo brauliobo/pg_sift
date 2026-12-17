@@ -834,7 +834,7 @@ lookup_granule_current(TwoPreaggCtx *ctx, SiftDerivedListPart *lookup, const Sif
 	if (!cache || !sift_derived_list_matches_view(lookup,
 		&(SiftDerivedListBuildView) {.snapshot = cache->snap,.header = cache->h,.where = (char *) cache->r.where}))
 		return false;
-	ok = sift_derived_list_refs_match(lookup, slot, cache, NULL);
+	ok = sift_lookup_granule_current_rdep(lookup, slot, cache);
 	MemoryContextReset(cache->scratch_cx);
 	return ok;
 }
