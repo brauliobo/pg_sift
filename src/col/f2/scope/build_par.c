@@ -72,6 +72,8 @@ typedef struct ParShared
 	Size		dict_data_off;
 	Size		handoff_off;
 	uint64		handoff_slot;
+	Size		merge_handoff_off;
+	uint64		merge_handoff_bytes;
 	pg_atomic_uint64 next_map_part;
 	pg_atomic_uint64 granule_visits;
 	uint8		em_hll[EM_HLL_M];
@@ -99,6 +101,7 @@ struct SiftF2ScopePar
 	SiftScopeInput *input;
 	int			nworkers;
 	uint64		handoff_bytes;
+	uint64		merge_handoff_bytes;
 	Size		share;
 	ParPool    *pool;
 };
@@ -140,11 +143,19 @@ sift_f2s_par_begin(const SiftScopeStorage *storage, Relation heap, const SiftF2S
 			continue;
 		par.nworkers = np - 1;
 		par.handoff_bytes = 0;
+		par.merge_handoff_bytes = 0;
 		shared = layout(&par, &header) + MAXALIGN(np * sizeof(SiftHandoffLen));
 		if (shared > shared_cap || held + Max(key_min, sort_bytes) > budget / np)
 			continue;
 		par.handoff_bytes = Min(sift_f2s_obj_limit(), shared_cap - shared);
 		shared += par.handoff_bytes;
+		{
+			const Size	need = add_size(add_size(shared, held), mul_size(key_min, np));
+			const Size	avail = budget > need ? budget - need : 0;
+
+			par.merge_handoff_bytes = Min(sift_f2s_obj_limit(), Min(budget / 8, avail));
+			shared += par.merge_handoff_bytes;
+		}
 		par.share = Min(fold / np, Min((budget - shared - held) / np, budget / np - held));
 		if (par.share < key_min)
 			continue;
@@ -332,6 +343,12 @@ static char *
 handoff_slot(ParShared *sh, int who)
 {
 	return (char *) AT(sh, sh->handoff_off) + sh->handoff_slot * who;
+}
+
+static char *
+merge_handoff_shm(ParShared *sh)
+{
+	return sh->merge_handoff_bytes > 0 ? (char *) AT(sh, sh->merge_handoff_off) : NULL;
 }
 
 static void
@@ -551,7 +568,7 @@ merge_worker_phase2(ParShared *sh, const SiftHandoffLen *out_len, ParWorkerClean
 			.spec = &wspec,.pm = &pm,.range_done = sh->merge_plan.report_ranges ? range_done : sift_progress_build_unit,
 			.src = mr.src,.nsrc = (uint32) sh->nparticipants
 		};
-		sift_scope_par_merge_worker(&job, &sh->merge_plan, &sh->fileset, "mshard");
+		sift_scope_par_merge_worker(&job, &sh->merge_plan, &sh->fileset, "mshard", merge_handoff_shm(sh));
 		(void) sift_mem_used(&mem);
 		pm.probe->close(pm.probe->arg);
 	}
@@ -638,7 +655,10 @@ layout(const SiftF2ScopePar *par, ParShared *sh)
 	at = add_size(at, MAXALIGN(SIFT_F2S_DIM_DICT_BUDGET * SIFT_F2S_DIM_STR_MAX));
 	sh->handoff_off = at;
 	sh->handoff_slot = TYPEALIGN_DOWN(MAXIMUM_ALIGNOF, par->handoff_bytes / (par->nworkers + 1));
-	return add_size(at, mul_size(sh->handoff_slot, par->nworkers + 1));
+	at = add_size(at, mul_size(sh->handoff_slot, par->nworkers + 1));
+	sh->merge_handoff_off = at;
+	sh->merge_handoff_bytes = TYPEALIGN_DOWN(MAXIMUM_ALIGNOF, par->merge_handoff_bytes);
+	return add_size(at, sh->merge_handoff_bytes);
 }
 
 static void
@@ -819,7 +839,7 @@ finish_ranges(const SiftScopeMergeJob *job, void *arg)
 	ParShared  *sh = ldr->shared;
 
 	sift_phase_visit(sift_resource_id(scope_build_merge, finish_ranges_visits, count));
-	sift_scope_par_merge_worker(job, &sh->merge_plan, &sh->fileset, "mshard");
+	sift_scope_par_merge_worker(job, &sh->merge_plan, &sh->fileset, "mshard", merge_handoff_shm(sh));
 	sift_par_wait(ldr);
 	sift_progress_build_phase("summaries", sh->merge_plan.active_items);
 }
@@ -867,6 +887,8 @@ collect_objects(const BuildOut *bo, SiftParLeader *ldr, SiftParMember *phase, Pa
 		sh->merge_active = sift_scope_par_merge_plan(&job, np, &sh->merge_plan);
 		if (sh->merge_active)
 		{
+			if (sh->merge_handoff_bytes > 0)
+				sift_scope_par_merge_set_handoff(&sh->merge_plan, sh->merge_handoff_bytes);
 			sift_progress_build_phase("spill_merge", sh->merge_plan.active_items);
 			job.range_done = sift_progress_build_unit;
 		}
@@ -886,7 +908,7 @@ collect_objects(const BuildOut *bo, SiftParLeader *ldr, SiftParMember *phase, Pa
 		{
 			job.await_ranges = finish_ranges;
 			job.range_arg = ldr;
-			sift_scope_par_merge_finish(&job, &sh->merge_plan, &sh->fileset, "mshard");
+			sift_scope_par_merge_finish(&job, &sh->merge_plan, &sh->fileset, "mshard", merge_handoff_shm(sh));
 		}
 		else
 		{

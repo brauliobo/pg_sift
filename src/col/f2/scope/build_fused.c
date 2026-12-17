@@ -802,7 +802,7 @@ merge_objects(SiftF2ScopeFuse *fz, int s, const SiftScopePartMapEntry *parts, co
 		char		prefix[32];
 
 		sift_f2s_fuse_shard_prefix(prefix, sizeof(prefix), fs->ord);
-		sift_scope_par_merge_finish(&job, &fs->merge_plan, fz->sfs, prefix);
+		sift_scope_par_merge_finish(&job, &fs->merge_plan, fz->sfs, prefix, NULL);
 		peak = Max(peak, pg_atomic_read_u64(&fs->merge_peak_bytes));
 	}
 	else

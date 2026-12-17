@@ -23,7 +23,7 @@
 #include "col/f2/cube/ent_month_int.h"
 #include "col/f2/cube/merge_par.h"
 #include "col/f2/cube/opt_stream.h"
-#include "col/f2/scope/lz4file.h"
+#include "col/f2/scope/handoff.h"
 #include "core/errctx.h"
 #include "core/memtrack.h"
 #include "core/tempfile.h"
@@ -32,6 +32,7 @@
 #define SHARD_DESC_BATCH	256
 #define SHARD_ROOT_BATCH	64
 #define SHARD_POOL_CAP		SIFT_EMIT_STREAM_POOL_CAP
+#define SHARD_MIN_SLOT		(64 * 1024)
 
 #ifdef SIFT_TESTING
 void		(*sift_scope_par_merge_stitch_hook) (uint32 shard_idx,
@@ -44,15 +45,40 @@ shard_name(char *buf, const char *prefix, uint32 idx)
 	snprintf(buf, MAXPGPATH, "%s.%u", prefix, idx);
 }
 
+static int32
+shard_slot_acquire(SiftScopeParMergePlan *plan)
+{
+	int32		slot = -1;
+	if (plan->pool_nslots == 0)
+		return -1;
+	SpinLockAcquire(&plan->pool_lock);
+	if (plan->pool_free_n > 0)
+		slot = (int32) plan->pool_free[--plan->pool_free_n];
+	else if (plan->pool_next < plan->pool_nslots)
+		slot = (int32) plan->pool_next++;
+	SpinLockRelease(&plan->pool_lock);
+	return slot;
+}
+
 static void
-shard_copy_to_write(SiftLz4Reader *lr, uint64 off, uint64 len, SiftScopeWrite *dst, char *buf, uint32 cap)
+shard_slot_release(SiftScopeParMergePlan *plan, int32 slot)
+{
+	if (slot < 0 || (uint32) slot >= plan->pool_nslots)
+		return;
+	SpinLockAcquire(&plan->pool_lock);
+	Assert(plan->pool_free_n < plan->pool_nslots);
+	plan->pool_free[plan->pool_free_n++] = (uint32) slot;
+	SpinLockRelease(&plan->pool_lock);
+}
+
+static void
+shard_copy_to_write(SiftHandoffReader *hr, uint64 off, uint64 len, SiftScopeWrite *dst, char *buf, uint32 cap)
 {
 	while (len > 0)
 	{
 		uint32		take = (uint32) Min((uint64) cap, len);
-
 		CHECK_FOR_INTERRUPTS();
-		sift_lz4r_read(lr, off, take, buf);
+		sift_handoff_read(hr, off, take, buf);
 		sift_scope_write(dst, buf, take);
 		off += take;
 		len -= take;
@@ -72,7 +98,6 @@ order_desc_cmp(const void *a, const void *b, void *arg)
 	uint32		ib = *(const uint32 *) b;
 	uint64		wa = ctx->items[ia].weight;
 	uint64		wb = ctx->items[ib].weight;
-
 	if (wa != wb)
 		return wa > wb ? -1 : 1;
 	return ia < ib ? -1 : (ia > ib ? 1 : 0);
@@ -85,12 +110,10 @@ key_weight(const SiftScopeMergeJob *job, uint32 o, uint32 *cursor, SiftScopeL2Ro
 	const int64 key = sift_spm_key_of(job->pm, o);
 	uint64		w = 0;
 	uint32		nhave = 0;
-
 	for (uint32 s = 0; s < job->nsrc; s++)
 	{
 		const SiftScopeMeta *m = job->src[s].meta;
 		const SiftScopeL2Root *r = cursor[s] < m->hdr.nkeys ? sift_scope_root_at(m, cursor[s], &rbuf[s]) : NULL;
-
 		if (r != NULL && r->scope_key == key)
 		{
 			w += (uint64) Max(r->l1_count, 1) + r->nmonths;
@@ -119,23 +142,19 @@ sift_scope_par_merge_plan(const SiftScopeMergeJob *job, int np, SiftScopeParMerg
 	uint32		active_items = 0;
 	uint32		cur_lo = 0;
 	uint64		cur_w = 0;
-
 	memset(plan, 0, sizeof(*plan));
 	if (np < 2 || job == NULL || job->pm == NULL || job->spec == NULL ||
 		job->nsrc == 0 || job->nsrc > SIFT_SCOPE_PAR_MERGE_MAX_SRC)
 		return false;
-
 	for (uint32 s = 0; s < job->nsrc; s++)
 	{
 		const SiftScopeMeta *m = job->src[s].meta;
-
 		plan->slice_base[s] = (uint32) total_l0;
 		total_l0 += m->hdr.nl0_slices;
 		total_l1 += m->hdr.nl1_nodes;
 	}
 	if (total_l0 >= SIFT_SCOPE_INLINE_SCAN)
 		return false;
-
 	m0 = job->src[0].meta;
 	total_grans = sift_scope_merge_granules(job);
 	plan->nsrc = job->nsrc;
@@ -144,7 +163,6 @@ sift_scope_par_merge_plan(const SiftScopeMergeJob *job, int np, SiftScopeParMerg
 	plan->wide = total_grans > SIFT_TOPK_COMPACT_GRANS;
 	for (uint32 r = 0; r < plan->nrings; r++)
 		plan->depth[r] = sift_scope_ring_depth(job->spec, job->pm->nkeys, r);
-
 	max_items = Min((uint32) SIFT_SCOPE_PAR_MERGE_MAX_ITEMS, job->pm->nkeys);
 	target_items = Min(max_items, (uint32) (12 * np));
 	pg_atomic_init_u32(&plan->next_order, 0);
@@ -159,17 +177,14 @@ sift_scope_par_merge_plan(const SiftScopeMergeJob *job, int np, SiftScopeParMerg
 	memset(cursor, 0, sizeof(cursor));
 	heavy_thresh = Max((uint64) 1, total_w / (uint64) (2 * np));
 	rem_w = total_w;
-
 	for (uint32 o = 0; o < job->pm->nkeys; o++)
 	{
 		uint32		rem_slots = nitems < target_items ? target_items - nitems : 1;
 		uint64		target_w = Max((uint64) 1, (rem_w + rem_slots - 1) / rem_slots);
 		uint64		w;
-
 		CHECK_FOR_INTERRUPTS();
 		w = key_weight(job, o, cursor, rbuf);
 		rem_w = w < rem_w ? rem_w - w : 0;
-
 		if (w > heavy_thresh)
 		{
 			if (o > cur_lo && (nitems + 2 < max_items || (nitems + 2 == max_items && o + 1 == job->pm->nkeys)))
@@ -208,23 +223,42 @@ sift_scope_par_merge_plan(const SiftScopeMergeJob *job, int np, SiftScopeParMerg
 	Assert(cur_lo == job->pm->nkeys || nitems < max_items);
 	if (cur_lo < job->pm->nkeys)
 		plan->items[nitems++] = (SiftScopeParMergeItem) {cur_lo, job->pm->nkeys, cur_w};
-
 	for (uint32 i = 0; i < nitems; i++)
 		if (plan->items[i].weight > 0)
 			active_items++;
 	if (active_items < 2)
 		return plan->em_ranges > 0;
-
 	plan->nitems = nitems;
 	plan->active_items = active_items;
 	for (uint32 i = 0; i < nitems; i++)
 		plan->order[i] = i;
 	{
 		OrderSortCtx sctx = {.items = plan->items};
-
 		qsort_arg(plan->order, nitems, sizeof(uint32), order_desc_cmp, &sctx);
 	}
 	return true;
+}
+
+void
+sift_scope_par_merge_set_handoff(SiftScopeParMergePlan *plan, uint64 shm_cap)
+{
+	const uint32 max_shards = SIFT_SCOPE_PAR_MERGE_MAX_ITEMS + SIFT_SCOPE_PAR_MERGE_MAX_SRC;
+	const uint32 total_shards = plan->active_items + plan->em_ranges;
+	uint32		nslots;
+	plan->pool_nslots = 0;
+	plan->pool_next = 0;
+	plan->pool_free_n = 0;
+	plan->pool_slot_cap = 0;
+	if (total_shards == 0 || shm_cap < 4096)
+		return;
+	nslots = (uint32) Min((uint64) total_shards, Max((uint64) 1, shm_cap / SHARD_MIN_SLOT));
+	if (nslots > max_shards)
+		nslots = max_shards;
+	plan->pool_slot_cap = TYPEALIGN_DOWN(MAXIMUM_ALIGNOF, shm_cap / nslots);
+	if (plan->pool_slot_cap == 0)
+		return;
+	SpinLockInit(&plan->pool_lock);
+	plan->pool_nslots = nslots;
 }
 
 static void
@@ -234,7 +268,6 @@ merge_members(const SiftScopeMergeJob *job, const SiftScopeParMergePlan *plan, u
 	SiftScopeSection secs[SIFT_SCOPE_PAR_MERGE_MAX_SRC];
 	const int64 *lo = range == 0 ? NULL : &plan->em_cuts[range];
 	const int64 *hi = range + 1 == plan->em_ranges ? NULL : &plan->em_cuts[range + 1];
-
 	sift_phase_visit(sift_resource_id(scope_build_members, merge_members_visits, count));
 	for (uint32 s = 0; s < job->nsrc; s++)
 		secs[s] = job->src[s].meta->entity_month;
@@ -243,7 +276,7 @@ merge_members(const SiftScopeMergeJob *job, const SiftScopeParMergePlan *plan, u
 
 void
 sift_scope_par_merge_worker(const SiftScopeMergeJob *job, SiftScopeParMergePlan *plan,
-							SharedFileSet *fs, const char *prefix)
+							SharedFileSet *fs, const char *prefix, char *shm)
 {
 	const SiftScopeMeta *m0 = job->src[0].meta;
 	const bool	has_time = m0->hdr.time_leaf >= 0;
@@ -256,19 +289,18 @@ sift_scope_par_merge_worker(const SiftScopeMergeJob *job, SiftScopeParMergePlan 
 	MemoryContext wcx = sift_mem_allocset_exact_create(CurrentMemoryContext, "scope par merge worker");
 	SiftScopePoolBudget local_budget = {.limit = part_budget, .live_cx = wcx};
 	SiftScopePoolBudget *pb = job->spec->pool_budget != NULL ? job->spec->pool_budget : &local_budget;
-
 	for (;;)
 	{
 		uint32		ord = pg_atomic_fetch_add_u32(&plan->next_order, 1);
 		uint32		idx;
 		const SiftScopeParMergeItem *it;
 		char		name[MAXPGPATH];
-		BufFile    *volatile f = NULL;
+		SiftHandoffWriter hw = {0};
+		volatile int32 slot = -1;
 		SiftEmitStream *volatile st = NULL;
 		SiftScopeWrite wr;
 		SiftParShardFooter ft;
 		MemoryContext old;
-
 		if (ord >= plan->nitems + plan->em_ranges)
 			break;
 		CHECK_FOR_INTERRUPTS();
@@ -276,19 +308,21 @@ sift_scope_par_merge_worker(const SiftScopeMergeJob *job, SiftScopeParMergePlan 
 		it = idx < plan->nitems ? &plan->items[idx] : NULL;
 		if (it != NULL && it->weight == 0)
 		{
-			plan->shard_len[idx] = 0;
+			plan->shard_len[idx] = (SiftHandoffLen) {0};
+			plan->shard_slot[idx] = 0;
 			continue;
 		}
-
 		old = MemoryContextSwitchTo(wcx);
 		shard_name(name, prefix, idx);
+		if (shm != NULL && plan->pool_nslots > 0)
+			slot = shard_slot_acquire(plan);
 		PG_TRY();
 		{
-			SiftLz4Writer lz4w;
-
-			f = BufFileCreateFileSet(&fs->fs, name);
-			sift_lz4w_init(&lz4w, f, wcx);
-			wr = (SiftScopeWrite) {.append = sift_lz4w_write, .arg = &lz4w, .len = 0};
+			char	   *slot_shm = slot >= 0 ? shm + (uint64) slot * plan->pool_slot_cap : NULL;
+			uint64		slot_cap = slot >= 0 ? plan->pool_slot_cap : 0;
+			SiftHandoffLen len;
+			sift_handoff_writer_init(&hw, slot_shm, slot_cap, fs, name, wcx);
+			wr = (SiftScopeWrite) {.append = sift_handoff_write, .arg = &hw, .len = 0};
 			if (it == NULL)
 				merge_members(job, plan, idx - plan->nitems, &wr, shard_lim, pb);
 			else
@@ -301,15 +335,23 @@ sift_scope_par_merge_worker(const SiftScopeMergeJob *job, SiftScopeParMergePlan 
 				sift_emit_stream_shard_finish(st, &wr, &ft);
 				st = NULL;
 			}
-			plan->shard_len[idx] = sift_lz4w_finish(&lz4w);
-			sift_buffile_close(&f);
+			len = sift_handoff_finish(&hw);
+			if (slot >= 0 && len.shm_len == 0)
+			{
+				shard_slot_release(plan, slot);
+				slot = -1;
+			}
+			plan->shard_slot[idx] = slot >= 0 ? (uint16) (slot + 1) : 0;
+			plan->shard_len[idx] = len;
+			slot = -1;
 		}
 		PG_CATCH();
 		{
 			ErrorData  *e = sift_error_take(old);
-
 			sift_emit_stream_abort(st);
-			sift_buffile_close_unwind(&f);
+			sift_buffile_close_unwind(&hw.file);
+			if (slot >= 0)
+				shard_slot_release(plan, slot);
 			sift_error_rethrow(e);
 		}
 		PG_END_TRY();
@@ -322,32 +364,29 @@ sift_scope_par_merge_worker(const SiftScopeMergeJob *job, SiftScopeParMergePlan 
 }
 
 static void
-stitch_l1_nodes(SiftLz4Reader *lr, const SiftParShardFooter *ft, SiftEmitStream *st,
+stitch_l1_nodes(SiftHandoffReader *hr, const SiftParShardFooter *ft, SiftEmitStream *st,
 				const SiftEmitStreamStitch *info, uint32 key_ord_base, uint32 l1_node_base,
 				char *io_buf)
 {
 	const bool	shard_off64 = (ft->flags & SIFT_PAR_SHARD_L1_OFF64) != 0;
 	uint64		l1_byte_base;
 	uint32		done = 0;
-
 	if (ft->nnodes == 0)
 		return;
 	sift_scope_write_pad(info->out);
 	l1_byte_base = info->out->len - info->l1_start;
-	shard_copy_to_write(lr, ft->l1_off, ft->l1_len, info->out, io_buf, SHARD_IO_BUF);
-
+	shard_copy_to_write(hr, ft->l1_off, ft->l1_len, info->out, io_buf, SHARD_IO_BUF);
 	while (done < ft->nnodes)
 	{
 		SiftScopeL1Node nodes[SHARD_DESC_BATCH];
 		uint32		his[SHARD_DESC_BATCH];
 		uint32		take = Min(ft->nnodes - done, (uint32) SHARD_DESC_BATCH);
-
 		CHECK_FOR_INTERRUPTS();
-		sift_lz4r_read(lr, ft->l1_desc_off + (uint64) done * sizeof(SiftScopeL1Node),
-					   (uint64) take * sizeof(SiftScopeL1Node), nodes);
+		sift_handoff_read(hr, ft->l1_desc_off + (uint64) done * sizeof(SiftScopeL1Node),
+						  (uint64) take * sizeof(SiftScopeL1Node), nodes);
 		if (shard_off64)
-			sift_lz4r_read(lr, ft->l1_hi_off + (uint64) done * sizeof(uint32),
-						   (uint64) take * sizeof(uint32), his);
+			sift_handoff_read(hr, ft->l1_hi_off + (uint64) done * sizeof(uint32),
+							  (uint64) take * sizeof(uint32), his);
 		for (uint32 i = 0; i < take; i++)
 		{
 			SiftScopeL1Node d = nodes[i];
@@ -358,7 +397,6 @@ stitch_l1_nodes(SiftLz4Reader *lr, const SiftParShardFooter *ft, SiftEmitStream 
 			const uint64 new_at = l1_byte_base + local_at;
 			uint32		new_hi = 0;
 			bool		need_off64 = false;
-
 			d.node_id += l1_node_base;
 			d.key_ordinal += key_ord_base;
 			if (new_at + blen <= UINT32_MAX)
@@ -398,14 +436,13 @@ stitch_l1_nodes(SiftLz4Reader *lr, const SiftParShardFooter *ft, SiftEmitStream 
 }
 
 static void
-stitch_roots_and_topk(SiftLz4Reader *lr, const SiftParShardFooter *ft, SiftEmitStream *st,
+stitch_roots_and_topk(SiftHandoffReader *hr, const SiftParShardFooter *ft, SiftEmitStream *st,
 					  const SiftEmitStreamStitch *info, uint32 l1_node_base,
 					  uint64 mm_byte_base, uint64 l2_byte_base,
 					  char **topk_buf, uint32 *topk_cap)
 {
 	uint64		topk_pos = 0;
 	uint32		done = 0;
-
 	while (done < ft->nkeys)
 	{
 		SiftScopeL2Root roots[SHARD_ROOT_BATCH];
@@ -413,10 +450,9 @@ stitch_roots_and_topk(SiftLz4Reader *lr, const SiftParShardFooter *ft, SiftEmitS
 		uint32		take = Min(ft->nkeys - done, (uint32) SHARD_ROOT_BATCH);
 		uint32		batch_topk = 0;
 		uint32		toff = 0;
-
 		CHECK_FOR_INTERRUPTS();
-		sift_lz4r_read(lr, ft->root_off + (uint64) done * sizeof(SiftScopeL2Root),
-					   (uint64) take * sizeof(SiftScopeL2Root), roots);
+		sift_handoff_read(hr, ft->root_off + (uint64) done * sizeof(SiftScopeL2Root),
+						  (uint64) take * sizeof(SiftScopeL2Root), roots);
 		for (uint32 i = 0; i < take; i++)
 		{
 			tlens[i] = (roots[i].flags & SIFT_L2_HAS_TOPK) ?
@@ -430,20 +466,18 @@ stitch_roots_and_topk(SiftLz4Reader *lr, const SiftParShardFooter *ft, SiftEmitS
 				*topk_cap = batch_topk;
 				*topk_buf = *topk_buf == NULL ? palloc(*topk_cap) : repalloc(*topk_buf, *topk_cap);
 			}
-			sift_lz4r_read(lr, ft->topk_off + topk_pos, batch_topk, *topk_buf);
+			sift_handoff_read(hr, ft->topk_off + topk_pos, batch_topk, *topk_buf);
 			topk_pos += batch_topk;
 		}
 		for (uint32 i = 0; i < take; i++)
 		{
 			SiftScopeL2Root r = roots[i];
 			bool		need_off64 = false;
-
 			r.l1_first += l1_node_base;
 			if (r.flags & SIFT_L2_HAS_MONTHMAP)
 			{
 				uint64		local_mm = ((uint64) ((uint32) r.reserved1[1]) << 32) | r.monthmap_off;
 				uint64		new_mm = mm_byte_base + local_mm;
-
 				r.monthmap_off = (uint32) new_mm;
 				r.reserved1[1] = (r.reserved1[1] & ~UINT64CONST(0xFFFFFFFF)) | (new_mm >> 32);
 				if (new_mm > UINT32_MAX)
@@ -486,7 +520,7 @@ stitch_roots_and_topk(SiftLz4Reader *lr, const SiftParShardFooter *ft, SiftEmitS
 
 /* The descriptors of a shard appended to dst_pool: each an elem-byte record that starts with a uint32 key ordinal and holds a uint64 byte offset at off_at */
 static void
-stitch_descs(SiftLz4Reader *lr, uint64 desc_off, uint32 n, Size elem, Size off_at,
+stitch_descs(SiftHandoffReader *hr, uint64 desc_off, uint32 n, Size elem, Size off_at,
 			 SiftScopePool *dst_pool, uint32 *dst_count, uint32 key_ord_base, uint64 byte_base)
 {
 	uint64		buf[SHARD_DESC_BATCH * 4];
@@ -496,7 +530,7 @@ stitch_descs(SiftLz4Reader *lr, uint64 desc_off, uint32 n, Size elem, Size off_a
 	{
 		take = Min(n - done, (uint32) SHARD_DESC_BATCH);
 		CHECK_FOR_INTERRUPTS();
-		sift_lz4r_read(lr, desc_off + (uint64) done * elem, (uint64) take * elem, buf);
+		sift_handoff_read(hr, desc_off + (uint64) done * elem, (uint64) take * elem, buf);
 		for (uint32 i = 0; i < take; i++)
 		{
 			char	   *e = (char *) buf + i * elem;
@@ -510,7 +544,7 @@ stitch_descs(SiftLz4Reader *lr, uint64 desc_off, uint32 n, Size elem, Size off_a
 }
 
 static void
-stitch_excl(SiftLz4Reader *lr, const SiftParShardFooter *ft, const SiftEmitStreamStitch *info,
+stitch_excl(SiftHandoffReader *hr, const SiftParShardFooter *ft, const SiftEmitStreamStitch *info,
 			uint32 key_ord_base, char *io_buf)
 {
 	uint64		excl_base = info->excl_wr->len;
@@ -518,7 +552,7 @@ stitch_excl(SiftLz4Reader *lr, const SiftParShardFooter *ft, const SiftEmitStrea
 	uint32		month_base = *info->nexcl_months;
 	uint32		done = 0;
 
-	shard_copy_to_write(lr, ft->excl_off, ft->excl_len, info->excl_wr, io_buf, SHARD_IO_BUF);
+	shard_copy_to_write(hr, ft->excl_off, ft->excl_len, info->excl_wr, io_buf, SHARD_IO_BUF);
 	if (ft->nexcl_keys > 0)
 	{
 		while (done < ft->nexcl_keys)
@@ -527,8 +561,8 @@ stitch_excl(SiftLz4Reader *lr, const SiftParShardFooter *ft, const SiftEmitStrea
 			uint32		take = Min(ft->nexcl_keys - done, (uint32) SHARD_DESC_BATCH);
 
 			CHECK_FOR_INTERRUPTS();
-			sift_lz4r_read(lr, ft->excl_key_off + (uint64) done * sizeof(SiftScopeExclKey),
-						   (uint64) take * sizeof(SiftScopeExclKey), keys);
+			sift_handoff_read(hr, ft->excl_key_off + (uint64) done * sizeof(SiftScopeExclKey),
+							  (uint64) take * sizeof(SiftScopeExclKey), keys);
 			for (uint32 i = 0; i < take; i++)
 			{
 				keys[i].key_ord += key_ord_base;
@@ -541,7 +575,7 @@ stitch_excl(SiftLz4Reader *lr, const SiftParShardFooter *ft, const SiftEmitStrea
 		}
 		*info->nexcl_keys += ft->nexcl_keys;
 	}
-	stitch_descs(lr, ft->excl_year_off, ft->nexcl_years, sizeof(SiftScopeYearCell), offsetof(SiftScopeYearCell, cube_off),
+	stitch_descs(hr, ft->excl_year_off, ft->nexcl_years, sizeof(SiftScopeYearCell), offsetof(SiftScopeYearCell, cube_off),
 				 info->excl_year_pool, info->nexcl_years, key_ord_base, excl_base);
 	if (ft->nexcl_months > 0)
 	{
@@ -552,8 +586,8 @@ stitch_excl(SiftLz4Reader *lr, const SiftParShardFooter *ft, const SiftEmitStrea
 			uint32		take = Min(ft->nexcl_months - done, (uint32) SHARD_DESC_BATCH);
 
 			CHECK_FOR_INTERRUPTS();
-			sift_lz4r_read(lr, ft->excl_month_off + (uint64) done * sizeof(SiftScopeExclMonthCell),
-						   (uint64) take * sizeof(SiftScopeExclMonthCell), cells);
+			sift_handoff_read(hr, ft->excl_month_off + (uint64) done * sizeof(SiftScopeExclMonthCell),
+							  (uint64) take * sizeof(SiftScopeExclMonthCell), cells);
 			for (uint32 i = 0; i < take; i++)
 				cells[i].cube_off += excl_base;
 			sift_scpool_append(info->excl_month_pool, cells, (uint64) take * sizeof(SiftScopeExclMonthCell));
@@ -561,14 +595,8 @@ stitch_excl(SiftLz4Reader *lr, const SiftParShardFooter *ft, const SiftEmitStrea
 		}
 		*info->nexcl_months += ft->nexcl_months;
 	}
-	stitch_descs(lr, ft->excl_db_off, ft->nexcl_dbs, sizeof(SiftScopeDayBlockEntry), offsetof(SiftScopeDayBlockEntry, off),
+	stitch_descs(hr, ft->excl_db_off, ft->nexcl_dbs, sizeof(SiftScopeDayBlockEntry), offsetof(SiftScopeDayBlockEntry, off),
 				 info->excl_db_pool, info->nexcl_dbs, key_ord_base, excl_base);
-}
-
-static void
-lz4_sec_read(void *arg, uint64 off, uint64 len, void *dst)
-{
-	sift_lz4r_read((SiftLz4Reader *) arg, off, len, dst);
 }
 
 static uint32
@@ -631,8 +659,8 @@ rebind_l2_root(const SiftScopeSection *lr_sec, uint64 l2_sec_off, SiftScopeL2Roo
 
 typedef struct OptCellCursor
 {
-	SiftLz4Reader *lr;
-	const SiftScopeSection *lr_sec;
+	SiftHandoffReader *hr;
+	const SiftScopeSection *hr_sec;
 	uint64		desc_off;
 	uint64		data_off;
 	uint32		total;
@@ -650,14 +678,14 @@ opt_drain_year_cells(OptCellCursor *c, uint32 key_ord_base, uint32 want_k, uint3
 	{
 		SiftScopeYearCell cell;
 
-		sift_lz4r_read(c->lr, c->desc_off + (uint64) c->pos * sizeof(cell), sizeof(cell), &cell);
+		sift_handoff_read(c->hr, c->desc_off + (uint64) c->pos * sizeof(cell), sizeof(cell), &cell);
 		if (by_key && cell.key_ord != want_k)
 			break;
 		const uint64 orig_off = cell.cube_off;
 
 		cell.key_ord += key_ord_base;
 		cell.cube_off = c->dst_wr->len;
-		cell.cube_len = rebind_one_cube(c->lr_sec, c->data_off + orig_off, cell.cube_len, c->dst_wr, c->opt);
+		cell.cube_len = rebind_one_cube(c->hr_sec, c->data_off + orig_off, cell.cube_len, c->dst_wr, c->opt);
 		sift_scpool_append(c->dst_pool, &cell, sizeof(cell));
 		(*c->dst_cnt)++;
 		c->pos++;
@@ -665,7 +693,7 @@ opt_drain_year_cells(OptCellCursor *c, uint32 key_ord_base, uint32 want_k, uint3
 }
 
 static void
-stitch_opt_excl_dbs(SiftLz4Reader *lr, const SiftParShardFooter *ft, const SiftEmitStreamStitch *info,
+stitch_opt_excl_dbs(SiftHandoffReader *hr, const SiftParShardFooter *ft, const SiftEmitStreamStitch *info,
 					uint32 key_ord_base, char *io_buf)
 {
 	for (uint32 i = 0; i < ft->nexcl_dbs; i++)
@@ -673,9 +701,9 @@ stitch_opt_excl_dbs(SiftLz4Reader *lr, const SiftParShardFooter *ft, const SiftE
 		SiftScopeDayBlockEntry db;
 		uint64		new_off;
 
-		sift_lz4r_read(lr, ft->excl_db_off + (uint64) i * sizeof(db), sizeof(db), &db);
+		sift_handoff_read(hr, ft->excl_db_off + (uint64) i * sizeof(db), sizeof(db), &db);
 		new_off = info->excl_wr->len;
-		shard_copy_to_write(lr, ft->excl_off + db.off, db.len, info->excl_wr, io_buf, SHARD_IO_BUF);
+		shard_copy_to_write(hr, ft->excl_off + db.off, db.len, info->excl_wr, io_buf, SHARD_IO_BUF);
 		db.key_ord += key_ord_base;
 		db.off = new_off;
 		sift_scpool_append(info->excl_db_pool, &db, sizeof(db));
@@ -684,17 +712,17 @@ stitch_opt_excl_dbs(SiftLz4Reader *lr, const SiftParShardFooter *ft, const SiftE
 }
 
 static void
-stitch_opt_shard(SiftLz4Reader *lr, const SiftParShardFooter *ft, SiftEmitStream *st,
+stitch_opt_shard(SiftHandoffReader *hr, uint64 raw_len, const SiftParShardFooter *ft, SiftEmitStream *st,
 				 const SiftEmitStreamStitch *info, SiftOptWriters *opt,
 				 uint32 key_ord_base, uint32 l1_node_base, uint64 mm_byte_base,
 				 char **topk_buf, uint32 *topk_cap, char *io_buf)
 {
-	const SiftScopeSection lr_sec = {.len = lr->raw_len, .read = lz4_sec_read, .arg = lr};
+	const SiftScopeSection hr_sec = {.len = raw_len, .read = sift_handoff_read, .arg = hr};
 	uint64		topk_pos = 0;
 	uint32		ek_pos = 0, em_pos = 0;
-	OptCellCursor y_cur = {lr, &lr_sec, ft->year_desc_off, ft->year_off, info->has_time ? ft->nyears : 0, 0,
+	OptCellCursor y_cur = {hr, &hr_sec, ft->year_desc_off, ft->year_off, info->has_time ? ft->nyears : 0, 0,
 						   info->year_wr, info->year_desc_pool, info->nyears, opt};
-	OptCellCursor ey_cur = {lr, &lr_sec, ft->excl_year_off, ft->excl_off, info->has_excl ? ft->nexcl_years : 0, 0,
+	OptCellCursor ey_cur = {hr, &hr_sec, ft->excl_year_off, ft->excl_off, info->has_excl ? ft->nexcl_years : 0, 0,
 							info->excl_wr, info->excl_year_pool, info->nexcl_years, opt};
 
 	for (uint32 k = 0; k < ft->nkeys; k++)
@@ -704,7 +732,7 @@ stitch_opt_shard(SiftLz4Reader *lr, const SiftParShardFooter *ft, SiftEmitStream
 		bool		need_off64 = false;
 
 		CHECK_FOR_INTERRUPTS();
-		sift_lz4r_read(lr, ft->root_off + (uint64) k * sizeof(r), sizeof(r), &r);
+		sift_handoff_read(hr, ft->root_off + (uint64) k * sizeof(r), sizeof(r), &r);
 		tlen = (r.flags & SIFT_L2_HAS_TOPK) ? sift_rings_bytes(&r, info->nrings, info->wide) : 0;
 		if (tlen > *topk_cap)
 		{
@@ -712,7 +740,7 @@ stitch_opt_shard(SiftLz4Reader *lr, const SiftParShardFooter *ft, SiftEmitStream
 			*topk_buf = *topk_buf == NULL ? palloc(*topk_cap) : repalloc(*topk_buf, *topk_cap);
 		}
 		if (tlen > 0)
-			sift_lz4r_read(lr, ft->topk_off + topk_pos, tlen, *topk_buf);
+			sift_handoff_read(hr, ft->topk_off + topk_pos, tlen, *topk_buf);
 		topk_pos += tlen;
 		r.l1_first += l1_node_base;
 		if (r.flags & SIFT_L2_HAS_MONTHMAP)
@@ -725,14 +753,14 @@ stitch_opt_shard(SiftLz4Reader *lr, const SiftParShardFooter *ft, SiftEmitStream
 				need_off64 = true;
 		}
 		if ((r.all_cube_len > 0 || r.nmonths > 0) && !(r.flags & SIFT_L2_PART_LOCAL))
-			rebind_l2_root(&lr_sec, ft->l2_off, &r, info->l2_wr, opt, &need_off64);
+			rebind_l2_root(&hr_sec, ft->l2_off, &r, info->l2_wr, opt, &need_off64);
 		sift_emit_stream_stitch_root(st, &r, tlen > 0 ? *topk_buf : NULL, tlen, need_off64);
 		opt_drain_year_cells(&y_cur, key_ord_base, k, 0, true);
 		if (info->has_excl && ek_pos < ft->nexcl_keys)
 		{
 			SiftScopeExclKey ek;
 
-			sift_lz4r_read(lr, ft->excl_key_off + (uint64) ek_pos * sizeof(ek), sizeof(ek), &ek);
+			sift_handoff_read(hr, ft->excl_key_off + (uint64) ek_pos * sizeof(ek), sizeof(ek), &ek);
 			if (ek.key_ord == k)
 			{
 				const uint32 old_y_end = ek.year_dir_off + ek.nyears;
@@ -742,7 +770,7 @@ stitch_opt_shard(SiftLz4Reader *lr, const SiftParShardFooter *ft, SiftEmitStream
 
 				ek.key_ord += key_ord_base;
 				ek.all_off = info->excl_wr->len;
-				ek.all_len = rebind_one_cube(&lr_sec, ft->excl_off + orig_all_off, ek.all_len, info->excl_wr, opt);
+				ek.all_len = rebind_one_cube(&hr_sec, ft->excl_off + orig_all_off, ek.all_len, info->excl_wr, opt);
 				ek.year_dir_off = *info->nexcl_years;
 				ek.month_dir_off = *info->nexcl_months;
 				opt_drain_year_cells(&ey_cur, key_ord_base, k, old_y_end, false);
@@ -750,11 +778,11 @@ stitch_opt_shard(SiftLz4Reader *lr, const SiftParShardFooter *ft, SiftEmitStream
 				{
 					SiftScopeExclMonthCell em;
 
-					sift_lz4r_read(lr, ft->excl_month_off + (uint64) em_pos * sizeof(em), sizeof(em), &em);
+					sift_handoff_read(hr, ft->excl_month_off + (uint64) em_pos * sizeof(em), sizeof(em), &em);
 					const uint64 orig_em_off = em.cube_off;
 
 					em.cube_off = info->excl_wr->len;
-					em.cube_len = rebind_one_cube(&lr_sec, ft->excl_off + orig_em_off, em.cube_len, info->excl_wr, opt);
+					em.cube_len = rebind_one_cube(&hr_sec, ft->excl_off + orig_em_off, em.cube_len, info->excl_wr, opt);
 					sift_scpool_append(info->excl_month_pool, &em, sizeof(em));
 					(*info->nexcl_months)++;
 					em_pos++;
@@ -770,19 +798,20 @@ stitch_opt_shard(SiftLz4Reader *lr, const SiftParShardFooter *ft, SiftEmitStream
 	{
 		const uint64 day_base = info->day_wr->len;
 
-		shard_copy_to_write(lr, ft->day_off, ft->day_len, info->day_wr, io_buf, SHARD_IO_BUF);
-		stitch_descs(lr, ft->day_desc_off, ft->ndays, sizeof(SiftScopeDayBlockEntry), offsetof(SiftScopeDayBlockEntry, off),
+		shard_copy_to_write(hr, ft->day_off, ft->day_len, info->day_wr, io_buf, SHARD_IO_BUF);
+		stitch_descs(hr, ft->day_desc_off, ft->ndays, sizeof(SiftScopeDayBlockEntry), offsetof(SiftScopeDayBlockEntry, off),
 					 info->day_desc_pool, info->ndays, key_ord_base, day_base);
 	}
 	if (info->has_excl && ft->nexcl_dbs > 0)
-		stitch_opt_excl_dbs(lr, ft, info, key_ord_base, io_buf);
+		stitch_opt_excl_dbs(hr, ft, info, key_ord_base, io_buf);
 }
 
 typedef struct ParStitchCtx
 {
-	const SiftScopeParMergePlan *plan;
+	SiftScopeParMergePlan *plan;
 	SharedFileSet *fs;
 	const char *prefix;
+	char	   *shm;
 } ParStitchCtx;
 
 static void
@@ -790,7 +819,7 @@ stitch_shards_cb(const SiftScopeMergeJob *job, const uint32 *slice_base,
 				 bool wide, SiftEmitStream *st, MemoryContext root_cx, void *arg)
 {
 	ParStitchCtx *ctx = arg;
-	const SiftScopeParMergePlan *plan = ctx->plan;
+	SiftScopeParMergePlan *plan = ctx->plan;
 	SiftEmitStreamStitch info;
 	char	   *io_buf = palloc(SHARD_IO_BUF);
 	char	   *topk_buf = NULL;
@@ -805,9 +834,10 @@ stitch_shards_cb(const SiftScopeMergeJob *job, const uint32 *slice_base,
 	for (uint32 idx = 0; idx < plan->nitems; idx++)
 	{
 		char		name[MAXPGPATH];
-		BufFile    *volatile f = NULL;
-		SiftLz4Reader lr = {0};
-		volatile bool lr_open = false;
+		SiftHandoffReader hr = {0};
+		SiftHandoffLen slen = plan->shard_len[idx];
+		volatile int32 slot = (int32) plan->shard_slot[idx] - 1;
+		char	   *slot_shm = (slot >= 0 && ctx->shm != NULL) ? ctx->shm + (uint64) slot * plan->pool_slot_cap : NULL;
 		SiftParShardFooter ft;
 		uint32		key_ord_base;
 		uint32		l1_node_base;
@@ -815,18 +845,16 @@ stitch_shards_cb(const SiftScopeMergeJob *job, const uint32 *slice_base,
 		uint64		l2_byte_base;
 
 		CHECK_FOR_INTERRUPTS();
-		if (plan->shard_len[idx] == 0)
+		if (slen.raw_len == 0)
 			continue;
 		shard_name(name, ctx->prefix, idx);
 		PG_TRY();
 		{
-			f = BufFileOpenFileSet(&ctx->fs->fs, name, O_RDONLY, false);
-			sift_lz4r_open(&lr, f, plan->shard_len[idx]);
-			lr_open = true;
-			SIFT_INVARIANT(lr.raw_len >= sizeof(ft),
+			sift_handoff_reader_open(&hr, slot_shm, slen, ctx->fs, name);
+			SIFT_INVARIANT(slen.raw_len >= sizeof(ft),
 						   "scope parallel merge: truncated shard %u (%llu bytes)",
-						   idx, (unsigned long long) lr.raw_len);
-			sift_lz4r_read(&lr, lr.raw_len - sizeof(ft), sizeof(ft), &ft);
+						   idx, (unsigned long long) slen.raw_len);
+			sift_handoff_read(&hr, slen.raw_len - sizeof(ft), sizeof(ft), &ft);
 			SIFT_INVARIANT(ft.magic == SIFT_PAR_SHARD_MAGIC, "scope parallel merge: bad shard %u magic", idx);
 
 			if (ft.nkeys > 0)
@@ -838,13 +866,13 @@ stitch_shards_cb(const SiftScopeMergeJob *job, const uint32 *slice_base,
 				if (sift_scope_par_merge_stitch_hook != NULL)
 					sift_scope_par_merge_stitch_hook(idx, &info);
 #endif
-				stitch_l1_nodes(&lr, &ft, st, &info, key_ord_base, l1_node_base, io_buf);
+				stitch_l1_nodes(&hr, &ft, st, &info, key_ord_base, l1_node_base, io_buf);
 
 				mm_byte_base = info.mm_wr->len;
-				shard_copy_to_write(&lr, ft.mm_off, ft.mm_len, info.mm_wr, io_buf, SHARD_IO_BUF);
+				shard_copy_to_write(&hr, ft.mm_off, ft.mm_len, info.mm_wr, io_buf, SHARD_IO_BUF);
 
 				if (sift_emit_stream_opt(st) != NULL)
-					stitch_opt_shard(&lr, &ft, st, &info, sift_emit_stream_opt(st),
+					stitch_opt_shard(&hr, slen.raw_len, &ft, st, &info, sift_emit_stream_opt(st),
 									 key_ord_base, l1_node_base, mm_byte_base, &topk_buf, &topk_cap, io_buf);
 				else
 				{
@@ -852,12 +880,12 @@ stitch_shards_cb(const SiftScopeMergeJob *job, const uint32 *slice_base,
 					{
 						sift_scope_write_pad(info.l2_wr);
 						l2_byte_base = info.l2_wr->len;
-						shard_copy_to_write(&lr, ft.l2_off, ft.l2_len, info.l2_wr, io_buf, SHARD_IO_BUF);
+						shard_copy_to_write(&hr, ft.l2_off, ft.l2_len, info.l2_wr, io_buf, SHARD_IO_BUF);
 					}
 					else
 						l2_byte_base = info.l2_wr->len;
 
-					stitch_roots_and_topk(&lr, &ft, st, &info, l1_node_base, mm_byte_base, l2_byte_base,
+					stitch_roots_and_topk(&hr, &ft, st, &info, l1_node_base, mm_byte_base, l2_byte_base,
 										  &topk_buf, &topk_cap);
 
 					if (info.has_time)
@@ -865,28 +893,31 @@ stitch_shards_cb(const SiftScopeMergeJob *job, const uint32 *slice_base,
 						uint64		year_base = info.year_wr->len;
 						uint64		day_base = info.day_wr->len;
 
-						shard_copy_to_write(&lr, ft.year_off, ft.year_len, info.year_wr, io_buf, SHARD_IO_BUF);
-						stitch_descs(&lr, ft.year_desc_off, ft.nyears, sizeof(SiftScopeYearCell), offsetof(SiftScopeYearCell, cube_off),
+						shard_copy_to_write(&hr, ft.year_off, ft.year_len, info.year_wr, io_buf, SHARD_IO_BUF);
+						stitch_descs(&hr, ft.year_desc_off, ft.nyears, sizeof(SiftScopeYearCell), offsetof(SiftScopeYearCell, cube_off),
 									 info.year_desc_pool, info.nyears, key_ord_base, year_base);
 
-						shard_copy_to_write(&lr, ft.day_off, ft.day_len, info.day_wr, io_buf, SHARD_IO_BUF);
-						stitch_descs(&lr, ft.day_desc_off, ft.ndays, sizeof(SiftScopeDayBlockEntry), offsetof(SiftScopeDayBlockEntry, off),
+						shard_copy_to_write(&hr, ft.day_off, ft.day_len, info.day_wr, io_buf, SHARD_IO_BUF);
+						stitch_descs(&hr, ft.day_desc_off, ft.ndays, sizeof(SiftScopeDayBlockEntry), offsetof(SiftScopeDayBlockEntry, off),
 									 info.day_desc_pool, info.ndays, key_ord_base, day_base);
 					}
 					if (info.has_excl)
-						stitch_excl(&lr, &ft, &info, key_ord_base, io_buf);
+						stitch_excl(&hr, &ft, &info, key_ord_base, io_buf);
 				}
 			}
-			sift_lz4r_close(&lr);
-			lr_open = false;
-			sift_buffile_close(&f);
-			BufFileDeleteFileSet(&ctx->fs->fs, name, true);
+			sift_handoff_reader_close(&hr);
+			if (slen.disk_len > 0)
+				BufFileDeleteFileSet(&ctx->fs->fs, name, true);
 		}
 		PG_FINALLY();
 		{
-			if (lr_open)
-				sift_lz4r_close(&lr);
-			sift_buffile_close(&f);
+			sift_handoff_reader_close(&hr);
+			if (slot >= 0)
+			{
+				plan->shard_slot[idx] = 0;
+				shard_slot_release(plan, slot);
+				slot = -1;
+			}
 		}
 		PG_END_TRY();
 		if (job->range_done != NULL)
@@ -909,7 +940,7 @@ static void
 stitch_members(SiftScopeWrite *out, void *arg)
 {
 	ParStitchCtx *ctx = arg;
-	const SiftScopeParMergePlan *plan = ctx->plan;
+	SiftScopeParMergePlan *plan = ctx->plan;
 	EmOut		eo;
 	MemoryContext cx = CurrentMemoryContext;
 
@@ -919,38 +950,49 @@ stitch_members(SiftScopeWrite *out, void *arg)
 	{
 		uint32		idx = plan->nitems + i;
 		char		name[MAXPGPATH];
-		BufFile    *volatile f = NULL;
+		SiftHandoffReader hr = {0};
+		SiftHandoffLen slen = plan->shard_len[idx];
+		volatile int32 slot = (int32) plan->shard_slot[idx] - 1;
+		char	   *slot_shm = (slot >= 0 && ctx->shm != NULL) ? ctx->shm + (uint64) slot * plan->pool_slot_cap : NULL;
 
 		shard_name(name, ctx->prefix, idx);
 		PG_TRY();
 		{
-			SiftLz4Reader lr = {0};
-
-			f = BufFileOpenFileSet(&ctx->fs->fs, name, O_RDONLY, false);
-			sift_lz4r_open(&lr, f, plan->shard_len[idx]);
-			sift_em_stitch(&eo, &(SiftScopeSection) {.len = lr.raw_len, .read = sift_lz4r_read, .arg = &lr});
-			sift_lz4r_close(&lr);
-			sift_buffile_close(&f);
-			BufFileDeleteFileSet(&ctx->fs->fs, name, true);
+			sift_handoff_reader_open(&hr, slot_shm, slen, ctx->fs, name);
+			sift_em_stitch(&eo, &(SiftScopeSection) {.len = slen.raw_len, .read = sift_handoff_read, .arg = &hr});
+			sift_handoff_reader_close(&hr);
+			if (slen.disk_len > 0)
+				BufFileDeleteFileSet(&ctx->fs->fs, name, true);
 		}
 		PG_CATCH();
 		{
 			ErrorData  *e = sift_error_take(cx);
 
-			sift_buffile_close_unwind(&f);
+			sift_handoff_reader_close(&hr);
+			if (slot >= 0)
+			{
+				plan->shard_slot[idx] = 0;
+				shard_slot_release(plan, slot);
+				slot = -1;
+			}
 			sift_error_rethrow(e);
 		}
 		PG_END_TRY();
+		if (slot >= 0)
+		{
+			plan->shard_slot[idx] = 0;
+			shard_slot_release(plan, slot);
+		}
 	}
 	sift_em_out_finish(&eo);
 	sift_em_out_free(&eo);
 }
 
 void
-sift_scope_par_merge_finish(const SiftScopeMergeJob *job, const SiftScopeParMergePlan *plan,
-							SharedFileSet *fs, const char *prefix)
+sift_scope_par_merge_finish(const SiftScopeMergeJob *job, SiftScopeParMergePlan *plan,
+							SharedFileSet *fs, const char *prefix, char *shm)
 {
-	ParStitchCtx ctx = {.plan = plan, .fs = fs, .prefix = prefix};
+	ParStitchCtx ctx = {.plan = plan, .fs = fs, .prefix = prefix, .shm = shm};
 
 	sift_scope_merge_with(job, NULL, stitch_shards_cb, plan->em_ranges > 0 ? stitch_members : NULL, &ctx);
 }

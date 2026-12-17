@@ -11,8 +11,10 @@
 
 #include "port/atomics.h"
 #include "storage/sharedfileset.h"
+#include "storage/spin.h"
 
 #include "col/f2/cube/meta.h"
+#include "col/f2/scope/handoff.h"
 
 #define SIFT_SCOPE_PAR_MERGE_MAX_ITEMS	256
 #define SIFT_SCOPE_PAR_MERGE_MAX_SRC	64
@@ -38,7 +40,14 @@ typedef struct SiftScopeParMergePlan
 	SiftScopeParMergeItem items[SIFT_SCOPE_PAR_MERGE_MAX_ITEMS];
 	uint32		order[SIFT_SCOPE_PAR_MERGE_MAX_ITEMS];	/* descending weight */
 	pg_atomic_uint32 next_order;
-	uint64		shard_len[SIFT_SCOPE_PAR_MERGE_MAX_ITEMS + SIFT_SCOPE_PAR_MERGE_MAX_SRC];
+	SiftHandoffLen shard_len[SIFT_SCOPE_PAR_MERGE_MAX_ITEMS + SIFT_SCOPE_PAR_MERGE_MAX_SRC];
+	uint16		shard_slot[SIFT_SCOPE_PAR_MERGE_MAX_ITEMS + SIFT_SCOPE_PAR_MERGE_MAX_SRC];	/* 0 = none, else slot + 1 */
+	slock_t		pool_lock;
+	uint32		pool_nslots;
+	uint32		pool_next;
+	uint32		pool_free_n;
+	uint64		pool_slot_cap;
+	uint32		pool_free[SIFT_SCOPE_PAR_MERGE_MAX_ITEMS + SIFT_SCOPE_PAR_MERGE_MAX_SRC];
 	uint32		em_ranges;
 	int64		em_cuts[SIFT_SCOPE_PAR_MERGE_MAX_SRC];
 } SiftScopeParMergePlan;
@@ -48,19 +57,25 @@ typedef struct SiftScopeParMergePlan
 extern bool sift_scope_par_merge_plan(const SiftScopeMergeJob *job, int np,
 									  SiftScopeParMergePlan *plan);
 
+/* Leader: bind a bounded shared-memory handoff pool of shm_cap bytes to plan.
+ * Shards claim slots without blocking, recycle them on ordered stitch, and spill only excess. */
+extern void sift_scope_par_merge_set_handoff(SiftScopeParMergePlan *plan, uint64 shm_cap);
+
 /* All participants (leader + workers): atomically steal items in descending weight order,
- * stream-merge [key_lo, key_hi) using O(1) L1 memory, and write per-item shard files
- * named "<prefix>.<item_idx>" into SharedFileSet fs. */
+ * stream-merge [key_lo, key_hi) using O(1) L1 memory, and write per-item shards into the
+ * shared handoff pool (when shm != NULL) or SharedFileSet files named "<prefix>.<item_idx>". */
 extern void sift_scope_par_merge_worker(const SiftScopeMergeJob *job,
 										SiftScopeParMergePlan *plan,
-										SharedFileSet *fs, const char *prefix);
+										SharedFileSet *fs, const char *prefix,
+										char *shm);
 
 /* Leader (after barrier): stitch shards 0..plan->nitems-1 in ascending key-ordinal order
  * into final SiftScopeWrite output (including L0, DICT, ENT_ROUTE, ENTITY_MONTH, MEMKEYS),
- * producing byte-for-byte identical output to sift_scope_merge(). */
+ * recycling each shard's handoff slot as it is consumed. */
 extern void sift_scope_par_merge_finish(const SiftScopeMergeJob *job,
-										const SiftScopeParMergePlan *plan,
-										SharedFileSet *fs, const char *prefix);
+										SiftScopeParMergePlan *plan,
+										SharedFileSet *fs, const char *prefix,
+										char *shm);
 
 #ifdef SIFT_TESTING
 struct SiftEmitStreamStitch;

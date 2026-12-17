@@ -386,7 +386,7 @@ par_run_scopes(FuseHdr *h, SharedFileSet *sfs, dsa_area *dsa)
 				.peak_bytes = &peak
 			};
 			sift_f2s_fuse_shard_prefix(prefix, sizeof(prefix), fs->ord);
-			sift_scope_par_merge_worker(&job, &fs->merge_plan, sfs, prefix);
+			sift_scope_par_merge_worker(&job, &fs->merge_plan, sfs, prefix, NULL);
 			pm.probe->close(pm.probe->arg);
 			peak = Max(peak, (uint64) sift_mem_used(&mem));
 			sift_mem_end(&mem);

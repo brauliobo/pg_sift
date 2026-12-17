@@ -80,7 +80,6 @@ static BufFile *
 mock_bf_alloc(MemShard *slot, bool wr)
 {
 	MemBf	   *bf = calloc(1, sizeof(*bf));
-
 	SIFT_CHECK(bf != NULL);
 	bf->ent = slot;
 	bf->wr = wr;
@@ -91,7 +90,6 @@ static BufFile *
 mock_bf_create(FileSet *fs, const char *name)
 {
 	MemShard   *slot = NULL;
-
 	(void) fs;
 	SIFT_CHECK(mem_shard_find(name) == NULL);
 	for (uint32 i = 0; i < MOCK_MAX_SHARDS && slot == NULL; i++)
@@ -107,7 +105,6 @@ static BufFile *
 mock_bf_open(FileSet *fs, const char *name, int mode, bool missing_ok)
 {
 	MemShard   *slot = mem_shard_find(name);
-
 	(void) fs; (void) mode;
 	if (slot == NULL) { SIFT_CHECK(missing_ok); return NULL; }
 	return mock_bf_alloc(slot, false);
@@ -117,7 +114,6 @@ static bool
 mock_bf_delete(FileSet *fs, const char *name, bool missing_ok)
 {
 	MemShard   *slot = mem_shard_find(name);
-
 	(void) fs;
 	if (slot == NULL) { SIFT_CHECK(missing_ok); return false; }
 	rawbuf_free(&slot->buf);
@@ -129,7 +125,6 @@ static void
 mock_bf_write(BufFile *file, const void *ptr, size_t size)
 {
 	MemBf	   *bf = (MemBf *) file;
-
 	SIFT_CHECK(bf->wr);
 	if (size == 0) return;
 	rawbuf_reserve(&bf->ent->buf, bf->pos + size);
@@ -142,7 +137,6 @@ static void
 mock_bf_read(BufFile *file, void *ptr, size_t size)
 {
 	MemBf	   *bf = (MemBf *) file;
-
 	SIFT_CHECK(bf->pos + size <= bf->ent->buf.len);
 	if (size > 0) memcpy(ptr, bf->ent->buf.data + bf->pos, size);
 	bf->pos += size;
@@ -152,7 +146,6 @@ static int mock_bf_seek_blk(BufFile *f, int64 blk) { if (blk < 0) return -1; ((M
 static int mock_bf_seek(BufFile *f, int fn, off_t off, int w)
 {
 	MemBf	   *bf = (MemBf *) f;
-
 	if (fn != 0 || (w != SEEK_SET && w != SEEK_CUR)) return -1;
 	bf->pos = w == SEEK_SET ? (uint64) off : (uint64) ((int64) bf->pos + (int64) off);
 	return 0;
@@ -168,7 +161,10 @@ void sift_f2_scope_file_seek(BufFile *f, uint64 off) { ((MemBf *) f)->pos = off;
 #define BufFileSeek				mock_bf_seek
 #define BufFileSeekBlock		mock_bf_seek_blk
 #define BufFileClose			mock_bf_close
+void sift_test_phase_wait(int phase pg_attribute_unused()) {}
+
 #include "col/f2/scope/lz4file.c"
+#include "col/f2/scope/handoff.c"
 #include "col/f2/cube/merge_par.c"
 #undef BufFileCreateFileSet
 #undef BufFileOpenFileSet
@@ -197,13 +193,11 @@ static void
 virt_read(void *arg, uint64 off, uint64 len, void *dst)
 {
 	const VirtSection *vs = arg;
-
 	memset(dst, 0, (size_t) len);
 	for (uint32 i = 0; i < vs->nregs; i++)
 	{
 		const VirtRegion *r = &vs->regs[i];
 		uint64		a = Max(off, r->off), b = Min(off + len, r->off + r->len);
-
 		if (a < b) memcpy((char *) dst + (a - off), r->data + (a - r->off), (size_t) (b - a));
 	}
 }
@@ -226,7 +220,6 @@ static void
 off64_write_split(Off64Sink *s, const char *bytes, uint64 n, const Off64Split *sp, uint32 nsp)
 {
 	uint64		pos = 0, cur = s->out->len, tot = 0;
-
 	for (uint32 i = 0; i < nsp; i++)
 	{
 		SIFT_CHECK(sp[i].real_off >= pos && sp[i].real_off <= n);
@@ -247,7 +240,6 @@ static void
 off64_sink_write(void *arg, const void *bytes, uint64 n)
 {
 	Off64Sink  *s = arg;
-
 	if (n == 0) return;
 	if (s->mm_pool != NULL && s->nmm_splits > 0 && bytes == s->mm_pool->bytes.data && n == s->mm_pool->len)
 	{ off64_write_split(s, (const char *) bytes, n, s->mm_splits, s->nmm_splits); s->mm_pool = NULL; return; }
@@ -287,7 +279,6 @@ synth_head(void *arg, uint32 gidx, SiftScopeGranHead *h)
 {
 	SynthSrc   *st = arg;
 	uint32		nnull = 0;
-
 	st->fill(st, gidx);
 	memset(h, 0, sizeof(*h));
 	h->nrows = st->n;
@@ -303,7 +294,6 @@ static void
 synth_rows(void *arg, uint32 gidx, SiftScopeRows *r, const SiftScopeDictMap **map)
 {
 	SynthSrc   *st = arg;
-
 	st->fill(st, gidx);
 	r->n = st->n; r->member = st->member; r->time = st->time;
 	r->extra[0] = st->extra; r->meas[0] = st->meas; r->excluded = st->excl;
@@ -316,7 +306,6 @@ make_spec(SiftScopeWrite *out_wr, uint32 flags, uint64 nrows)
 	SiftScopeBuildSpec spec = {.shape = {.nmeas = 1}, .flags = flags, .member_leaf = 0, .time_leaf = 1,
 		.null_filter_leaf = 2, .ntopk_rings = 2, .schema_hash = 0x520ULL, .meta_epoch = 7,
 		.mem_budget = 8U << 20, .pool_limit = 256U << 10, .nrows = nrows, .output = out_wr};
-
 	memset(spec.extra_leaf, 0xFF, sizeof(spec.extra_leaf));
 	spec.extra_leaf[0] = 3;
 	return spec;
@@ -333,7 +322,6 @@ build_synth_src(uint32 s, int32 base_mo, void (*fill) (SynthSrc *, uint32),
 	SiftScopeBuildSpec sspec = make_spec(&swr, flags, nrows);
 	SiftScopeGranSource gs = {&st, synth_head, NULL, NULL, synth_rows, runs, NULL};
 	SiftScopeBuild *b = sift_scope_build_begin(&sspec, pm);
-
 	(void) sift_scope_build_add_part(b, part_gen, ngrans);
 	for (uint32 g = 0; g < ngrans; g++) sift_scope_build_on_granule(b, &gs, g);
 	sift_scope_build_end(b, NULL, NULL);
@@ -346,7 +334,6 @@ verify_decoded_parity(const SiftScopeMeta *a, const SiftScopeMeta *b, int32 base
 {
 	const int32 base_yr = sift_scope_year_of(base_mo);
 	int32		d0 = sift_scope_day_of(sift_scope_month_start(base_mo));
-
 	SIFT_CHECKF(a->hdr.nkeys == b->hdr.nkeys && a->hdr.nl1_nodes == b->hdr.nl1_nodes &&
 				a->hdr.nl0_slices == b->hdr.nl0_slices && a->hdr.nparts == b->hdr.nparts &&
 				a->hdr.total_granules == b->hdr.total_granules && a->ntopk_rings == b->ntopk_rings,
@@ -354,7 +341,6 @@ verify_decoded_parity(const SiftScopeMeta *a, const SiftScopeMeta *b, int32 base
 	for (uint32 sl = 0; sl < a->hdr.nl0_slices; sl++)
 	{
 		SiftScopeCubeAcc c1, c2;
-
 		check_cube_eq(sift_scope_slice_cube(a, sl, &c1), &c1, sift_scope_slice_cube(b, sl, &c2), &c2, label, "L0", sl);
 	}
 	for (uint32 k = 0; k < a->hdr.nkeys; k++)
@@ -362,7 +348,6 @@ verify_decoded_parity(const SiftScopeMeta *a, const SiftScopeMeta *b, int32 base
 		SiftScopeL2Root ra = {0}, rb = {0}, rf = {0};
 		const SiftScopeL2Root *r1 = sift_scope_root_at(a, k, &ra), *r2 = sift_scope_root_at(b, k, &rb);
 		SiftScopeCubeAcc c1, c2;
-
 		SIFT_CHECKF(sift_scope_l2_find(b, r1->scope_key, &rf) != NULL && rf.scope_key == r1->scope_key &&
 					r1->scope_key == r2->scope_key && r1->row_count == r2->row_count &&
 					r1->l1_first == r2->l1_first && r1->l1_count == r2->l1_count && r1->nmonths == r2->nmonths,
@@ -375,7 +360,6 @@ verify_decoded_parity(const SiftScopeMeta *a, const SiftScopeMeta *b, int32 base
 			SiftScopeQueryNeeds qg = {.month = SIFT_SCOPE_NO_MONTH, .unfiltered_excl = true};
 			SiftScopeQueryNeeds qgm = {.month = base_mo, .unfiltered_excl = true};
 			uint32		nr1, nr2;
-
 			if (r1->l1_count > 16 && ni > 2 && ni + 2 < r1->l1_count && (ni % 17) != 0) continue;
 			n1 = sift_scope_node_at(a, r1->l1_first + ni, &na);
 			n2 = sift_scope_node_at(b, r2->l1_first + ni, &nb);
@@ -398,7 +382,6 @@ verify_decoded_parity(const SiftScopeMeta *a, const SiftScopeMeta *b, int32 base
 		{
 			SiftScopeNewest e1[SIFT_SCOPE_TOPK_CAP], e2[SIFT_SCOPE_TOPK_CAP];
 			uint32		n1 = sift_scope_topk_get_ring(a, r1, ring, e1), n2 = sift_scope_topk_get_ring(b, r2, ring, e2);
-
 			SIFT_CHECKF(n1 == n2 && memcmp(e1, e2, sizeof(*e1) * n1) == 0 &&
 						sift_scope_ring_excl_mask(a, r1, ring) == sift_scope_ring_excl_mask(b, r2, ring), "%s: TopK r=%u ord=%u", label, ring, k);
 		}
@@ -406,18 +389,15 @@ verify_decoded_parity(const SiftScopeMeta *a, const SiftScopeMeta *b, int32 base
 			uint32		nm1 = sift_scope_monthmap_nmonths(a, r1), nm2 = sift_scope_monthmap_nmonths(b, r2);
 			SiftScopeMonthBucket bk1[32], bk2[32];
 			uint32		gr1[64], gr2[64];
-
 			SIFT_CHECKF(nm1 == nm2 && sift_scope_monthmap_ngranules(a, r1) == sift_scope_monthmap_ngranules(b, r2), "%s: MM hdr ord=%u", label, k);
 			if (nm1 > 0 && nm1 <= 32)
 			{
 				uint32		nb1 = sift_scope_monthmap_buckets(a, r1, bk1, 32), nb2 = sift_scope_monthmap_buckets(b, r2, bk2, 32);
-
 				SIFT_CHECKF(nb1 == nb2 && memcmp(bk1, bk2, sizeof(*bk1) * nb1) == 0, "%s: MM bkt ord=%u", label, k);
 				if (nb1 > 0)
 				{
 					uint32		ng1 = sift_scope_monthmap_granules(a, r1, bk1[0].month_id, gr1, 64);
 					uint32		ng2 = sift_scope_monthmap_granules(b, r2, bk2[0].month_id, gr2, 64);
-
 					SIFT_CHECKF(ng1 == ng2 && memcmp(gr1, gr2, sizeof(*gr1) * ng1) == 0, "%s: MM gr ord=%u", label, k);
 				}
 			}
@@ -456,12 +436,10 @@ static void
 p520_fill(SynthSrc *st, uint32 gidx)
 {
 	uint32		n = 0;
-
 	if (gidx < P_MEGA_GRANS)
 		for (uint32 j = 0; j < 2; j++, n++)
 		{
 			int32		mo = st->base_mo + (int32) ((gidx + st->s * 3 + j) % 16);
-
 			st->member[n] = 1 + (int64) j;
 			st->time[n] = sift_scope_month_start(mo) + (int64) ((gidx + j) % 25) * DAY_USEC + (int64) (st->s * 1000 + gidx * 7 + j);
 			st->extra[n] = (int64) (st->s * 100000 + gidx * 13 + j * 5);
@@ -475,7 +453,6 @@ p520_fill(SynthSrc *st, uint32 gidx)
 				for (uint32 j = 0; j < 4; j++, n++)
 				{
 					int32		mo = st->base_mo + (int32) ((k + st->s * 3 + j * 5) % 18);
-
 					st->member[n] = (j == 3 && k >= 10 && k < 26) ? (int64) k : (int64) (100 + k);
 					st->time[n] = sift_scope_month_start(mo) + (int64) ((k + j * 4) % 26) * DAY_USEC + (int64) (st->s * 500 + k * 3 + j);
 					st->extra[n] = (int64) (st->s * 50000 + k * 19 + j * 11);
@@ -493,12 +470,10 @@ p520_fill(SynthSrc *st, uint32 gidx)
 	{
 		uint32		sg = gidx - P_MEGA_GRANS - P_NORM_GRANS;
 		uint32		k0 = 6 + st->s * 12 + sg * 6, k1 = 300 + st->s * 12 + sg * 6;
-
 		for (uint32 r = 0; r < 80; r++, n++)
 		{
 			uint32		k = r < 40 ? k0 : k1;
 			int32		mo = st->base_mo + (int32) ((r + st->s) % 14);
-
 			st->member[n] = (int64) (100 + k);
 			st->time[n] = sift_scope_month_start(mo) + (int64) (r % 24) * DAY_USEC + (int64) (st->s * 100 + r);
 			st->extra[n] = (int64) (st->s * 70000 + r * 31 + k);
@@ -514,13 +489,11 @@ p520_runs(void *arg, uint32 gidx, SiftEntHome *out)
 {
 	SynthSrc   *st = arg;
 	uint32		nr = 0;
-
 	st->fill(st, gidx);
 	for (uint32 i = 0; i < st->n; i++)
 	{
 		int64		e = st->member[i];
 		int64		home = (e <= 2) ? (1000 + P_MEGA_ORD) : (e < 100) ? (1000 + e) : (1000 + (e - 100));
-
 		if (nr == 0 || out[nr - 1].entity_id != e) out[nr++] = (SiftEntHome) {e, home};
 	}
 	return nr;
@@ -531,7 +504,6 @@ p520_pairs(void)
 {
 	SiftScopeMemberKey *p = palloc(sizeof(*p) * (P_NKEYS + 64));
 	uint64		n = 0;
-
 	p[n++] = (SiftScopeMemberKey) {1, 1000 + P_MEGA_ORD};
 	p[n++] = (SiftScopeMemberKey) {2, 1000 + P_MEGA_ORD};
 	for (uint32 k = 0; k < P_NKEYS; k++)
@@ -565,13 +537,11 @@ test_520_key_parity(void)
 	bool		mega_isolated = false, cross_256 = false, cross_512 = false;
 	uint32		out_ord = 0;
 	double		t0 = now_ms();
-
 	SIFT_CHECK(pm->nkeys == P_NKEYS);
 	parts[0] = (SiftScopePartMapEntry) {0, 0, SIFT_TOPK_COMPACT_GRANS};
 	for (uint32 s = 0; s < P_NSRC; s++)
 	{
 		SiftScopeL2Root mr = {0};
-
 		build_synth_src(s, base_mo, p520_fill, p520_runs, pm, flags, 4000000ULL,
 						100 + s, P_PART_GRANS, &src_bufs[s], &src_secs[s], &src_metas[s]);
 		SIFT_CHECKF(src_metas[s].hdr.nl0_slices > 0 && (src_metas[s].hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0,
@@ -584,7 +554,6 @@ test_520_key_parity(void)
 	}
 	SIFT_CHECKF(mega_in_l1 * 5 > total_in_l1, "mega-key L1=%llu/%llu (need >20%%)",
 				(unsigned long long) mega_in_l1, (unsigned long long) total_in_l1);
-
 	ser_job = (SiftScopeMergeJob) {.spec = &ser_spec, .pm = pm, .parts = parts, .nparts = P_NSRC + 1, .src = msrc, .nsrc = P_NSRC};
 	par_job = (SiftScopeMergeJob) {.spec = &par_spec, .pm = pm, .parts = parts, .nparts = P_NSRC + 1, .src = msrc, .nsrc = P_NSRC, .peak_bytes = &par_peak};
 
@@ -610,14 +579,41 @@ test_520_key_parity(void)
 				"plan geometry mega=%d c256=%d c512=%d active=%u", mega_isolated, cross_256, cross_512, out_ord);
 
 	mem_shard_reset();
-	sift_scope_par_merge_worker(&par_job, &plan, &dummy_fs, "par520");
+	sift_scope_par_merge_worker(&par_job, &plan, &dummy_fs, "par520", NULL);
 	SIFT_CHECKF(mem_shard_live() > 0, "worker wrote 0 shards");
-	sift_scope_par_merge_finish(&par_job, &plan, &dummy_fs, "par520");
+	sift_scope_par_merge_finish(&par_job, &plan, &dummy_fs, "par520", NULL);
 	SIFT_CHECKF(mem_shard_live() == 0, "leaked %u shards", mem_shard_live());
 	sift_scope_merge(&ser_job, NULL);
 
 	SIFT_CHECKF(par_buf.len == ser_buf.len && memcmp(par_buf.data, ser_buf.data, (size_t) ser_buf.len) == 0,
 				"520-key memcmp mismatch (par=%llu ser=%llu)", (unsigned long long) par_buf.len, (unsigned long long) ser_buf.len);
+
+	/* Bounded shared handoff: fewer slots than shards, excess spills, all slots recycle on stitch */
+	{
+		const uint64 shm_cap = 512 * 1024;
+		char	   *shm = malloc(shm_cap);
+		RawBuf		shm_buf = {0};
+		SiftScopeWrite shm_out = {.append = rawbuf_append, .arg = &shm_buf};
+		SiftScopeBuildSpec shm_spec = make_spec(&shm_out, flags, 4000000ULL);
+		SiftScopeMergeJob shm_job = {.spec = &shm_spec, .pm = pm, .parts = parts, .nparts = P_NSRC + 1, .src = msrc, .nsrc = P_NSRC};
+
+		SIFT_CHECK(shm != NULL);
+		SIFT_CHECK(sift_scope_par_merge_plan(&shm_job, 3, &plan));
+		sift_scope_par_merge_set_handoff(&plan, shm_cap);
+		SIFT_CHECKF(plan.pool_nslots > 0 && plan.pool_nslots < plan.active_items,
+					"expected bounded slot pool: nslots=%u active=%u", plan.pool_nslots, plan.active_items);
+		mem_shard_reset();
+		sift_scope_par_merge_worker(&shm_job, &plan, &dummy_fs, "par520shm", shm);
+		sift_scope_par_merge_finish(&shm_job, &plan, &dummy_fs, "par520shm", shm);
+		SIFT_CHECKF(mem_shard_live() == 0, "leaked %u shm-handoff shards", mem_shard_live());
+		SIFT_CHECKF(plan.pool_free_n == plan.pool_next,
+					"slot recycle mismatch: free=%u next=%u", plan.pool_free_n, plan.pool_next);
+		SIFT_CHECKF(shm_buf.len == ser_buf.len && memcmp(shm_buf.data, ser_buf.data, (size_t) ser_buf.len) == 0,
+					"520-key shm-handoff memcmp mismatch (shm=%llu ser=%llu)",
+					(unsigned long long) shm_buf.len, (unsigned long long) ser_buf.len);
+		rawbuf_free(&shm_buf);
+		free(shm);
+	}
 	{
 		SiftScopeSection sa = {.len = ser_buf.len, .read = rawbuf_read, .arg = &ser_buf};
 		SiftScopeSection sb = {.len = par_buf.len, .read = rawbuf_read, .arg = &par_buf};
@@ -698,7 +694,7 @@ o64_pairs(void)
 }
 
 static void
-shard_convert_l1_off64(const char *name, uint64 *shard_len, uint32 local_hi_val)
+shard_convert_l1_off64(const char *name, SiftHandoffLen *shard_len, uint32 local_hi_val)
 {
 	MemShard   *ent = mem_shard_find(name);
 	SiftLz4Reader lr;
@@ -709,9 +705,9 @@ shard_convert_l1_off64(const char *name, uint64 *shard_len, uint32 local_hi_val)
 	uint32	   *his;
 	uint64		hi_off;
 
-	SIFT_CHECK(ent != NULL && *shard_len == ent->buf.len);
+	SIFT_CHECK(ent != NULL && shard_len->disk_len == ent->buf.len);
 	f = mock_bf_alloc(ent, false);
-	sift_lz4r_open(&lr, f, *shard_len);
+	sift_lz4r_open(&lr, f, shard_len->disk_len);
 	rawbuf_reserve(&raw, lr.raw_len);
 	sift_lz4r_read(&lr, 0, lr.raw_len, raw.data);
 	raw.len = lr.raw_len;
@@ -749,7 +745,8 @@ shard_convert_l1_off64(const char *name, uint64 *shard_len, uint32 local_hi_val)
 	f = mock_bf_alloc(ent, true);
 	sift_lz4w_init(&lw, f, CurrentMemoryContext);
 	sift_lz4w_write(&lw, raw.data, raw.len);
-	*shard_len = sift_lz4w_finish(&lw);
+	shard_len->disk_len = sift_lz4w_finish(&lw);
+	shard_len->raw_len = raw.len;
 	mock_bf_close(f);
 	free(his);
 	rawbuf_free(&raw);
@@ -834,7 +831,8 @@ run_off64_case(int mode, const SiftScopeParMergePlan *base_plan, const RawBuf ba
 		f = mock_bf_create(NULL, name);
 		mock_bf_write(f, bak[i].data, (size_t) bak[i].len);
 		mock_bf_close(f);
-		plan.shard_len[i] = bak[i].len;
+		plan.shard_len[i] = (SiftHandoffLen) {.raw_len = base_plan->shard_len[i].raw_len, .disk_len = bak[i].len};
+		plan.shard_slot[i] = 0;
 	}
 	if (mode == 0) shard_convert_l1_off64("o64.3", &plan.shard_len[3], 0);
 	else if (mode == 2) shard_convert_l1_off64("o64.1", &plan.shard_len[1], 1);
@@ -844,7 +842,7 @@ run_off64_case(int mode, const SiftScopeParMergePlan *base_plan, const RawBuf ba
 	g_st.mode = mode;
 	g_st.sink = &sink;
 	sift_scope_par_merge_stitch_hook = off64_stitch_hook;
-	sift_scope_par_merge_finish(&job, &plan, &dummy_fs, "o64");
+	sift_scope_par_merge_finish(&job, &plan, &dummy_fs, "o64", NULL);
 	sift_scope_par_merge_stitch_hook = NULL;
 	SIFT_CHECK(mem_shard_live() == 0);
 
@@ -965,7 +963,7 @@ test_synthetic_off64_stitch(void)
 	pg_atomic_init_u32(&base_plan.next_order, 0);
 
 	mem_shard_reset();
-	sift_scope_par_merge_worker(&ser_job, &base_plan, &dummy_fs, "o64");
+	sift_scope_par_merge_worker(&ser_job, &base_plan, &dummy_fs, "o64", NULL);
 	for (uint32 i = 0; i < O_SHARDS; i++)
 	{
 		char		name[MAXPGPATH];
@@ -973,7 +971,7 @@ test_synthetic_off64_stitch(void)
 
 		snprintf(name, sizeof(name), "o64.%u", i);
 		ent = mem_shard_find(name);
-		SIFT_CHECK(ent != NULL && ent->buf.len == base_plan.shard_len[i]);
+		SIFT_CHECK(ent != NULL && ent->buf.len == base_plan.shard_len[i].disk_len);
 		rawbuf_append(&bak[i], ent->buf.data, ent->buf.len);
 	}
 	for (int mode = 0; mode < 3; mode++)

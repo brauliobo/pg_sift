@@ -4070,7 +4070,6 @@ col/f2/cube/merge.c	loop*3	merge_slices
 col/f2/cube/merge_par.c	allocate loop	stitch_shards_cb
 col/f2/cube/merge_par.c	allocate*2 loop*2	stitch_opt_shard
 col/f2/cube/merge_par.c	allocate*2 loop*3	stitch_roots_and_topk
-col/f2/cube/merge_par.c	callback	lz4_sec_read
 col/f2/cube/merge_par.c	loop	key_weight opt_drain_year_cells shard_copy_to_write sift_scope_par_merge_worker stitch_opt_excl_dbs
 col/f2/cube/merge_par.c	loop*2	stitch_descs stitch_l1_nodes
 col/f2/cube/merge_par.c	loop*4	stitch_excl
@@ -5144,7 +5143,7 @@ col/f2/scope/ent_batch.c	loop	member_at sift_f2s_members_cubes
 col/f2/scope/ent_batch.c	loop*2	fold_part
 col/f2/scope/ent_batch.c	loop*3	sift_f2s_member_mask
 col/f2/scope/ent_batch.c	loop*5	members_cubes_batch
-col/f2/scope/handoff.c	callback	sift_handoff_read
+col/f2/scope/handoff.c	callback	sift_handoff_read sift_handoff_write
 col/f2/scope/hot_cache.c	allocate	hot_vis sift_scope_dv_delta_put sift_scope_hot_sub_put sift_scope_live_cube_put sift_scope_slab_cache_put
 col/f2/scope/hot_cache.c	loop	dv_pick exact_find hot_victim sift_scope_live_cube_get sift_scope_slab_cache_get sub_find
 col/f2/scope/hot_cache.c	loop*2	hot_bytes hot_evict_all hot_invalidate sift_scope_hot_cache_forget sub_ensure_init
