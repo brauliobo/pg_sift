@@ -324,11 +324,11 @@ sift_f2_agg_raise_at(AggScan *s, const ColView *views, const uint64 *tid, const 
 		}
 }
 
-/* a column that can raise and that only the aggregates of some FILTER clauses take */
+/* a column that can raise and that only FILTER clauses or aggregates with a FILTER take */
 static bool
 only_gated(const AggCol *c)
 {
-	return c->gates != 0 && !c->ungated && (c->jmember > 0 || (c->json && !c->jtype));
+	return (c->gates != 0 || c->fcol_used) && !c->ungated && (c->jmember > 0 || (c->json && !c->jtype));
 }
 
 bool *
@@ -430,9 +430,51 @@ gate_rows(AggScan *s, uint64 gates, uint64 *out)
 	}
 }
 
+/* union into out the rows of s->bs.mask where a FILTER clause prefix reaches column c */
+static void
+fcol_gate_rows(AggScan *s, const AggCol *c, uint64 *out)
+{
+	const SiftAggSpec *spec = s->spec;
+	const int	fvec = sift_agg_spec_fvec(spec);
+	uint64		bits[SIFT_VEC_WORDS];
+
+	for (int f = 0; f < spec->nfilters; f++)
+	{
+		const SiftClause *cl = &s->gate_clause[f];
+		int			first = -1;
+
+		for (int p = 0; p < cl->npred; p++)
+			if (cl->pred[p].vec >= 0 && cl->pred[p].vec < spec->nfcols && s->argvec[fvec + cl->pred[p].vec] == &c->vec)
+			{
+				first = p;
+				break;
+			}
+		if (first < 0)
+			continue;
+		if (cl->pred[first].group != 0)
+			while (first > 0 && cl->pred[first - 1].group == cl->pred[first].group)
+				first--;
+		if (first == 0)
+		{
+			memcpy(out, s->bs.mask, sizeof(uint64) * SIFT_VEC_WORDS);
+			return;
+		}
+		else
+		{
+			SiftClause	prefix = *cl;
+
+			prefix.npred = first;
+			memset(bits, 0, sizeof(bits));
+			sift_clause_eval(&prefix, s->argvec + fvec, s->bs.n_raw, NULL, bits);
+			for (int w = 0; w < SIFT_VEC_WORDS; w++)
+				out[w] |= bits[w] & s->bs.mask[w];
+		}
+	}
+}
+
 /*
- * PostgreSQL casts a column that only aggregates with a FILTER take for the rows one of their clauses keeps: those of the rows the quals keep are the rows of the column that raise. The clauses read
- * the derived columns of the rows the quals keep
+ * PostgreSQL casts a column that only FILTER clauses or aggregates with a FILTER take for the rows where a FILTER prefix or full FILTER reaches it: those of the rows the quals keep are the rows
+ * of the column that raise. The clauses read the derived columns of the rows the quals keep
  */
 static void
 gate_raises(AggScan *s, uint64 *const *raises)
@@ -446,7 +488,12 @@ gate_raises(AggScan *s, uint64 *const *raises)
 	for (int k = 0; k < s->ncols; k++)
 		if (raises[k] != NULL && only_gated(&s->cols[k]))
 		{
-			gate_rows(s, s->cols[k].gates, keep);
+			if (s->cols[k].gates != 0)
+				gate_rows(s, s->cols[k].gates, keep);
+			else
+				memset(keep, 0, sizeof(keep));
+			if (s->cols[k].fcol_used)
+				fcol_gate_rows(s, &s->cols[k], keep);
 			for (int w = 0; w < SIFT_VEC_WORDS; w++)
 				raises[k][w] &= keep[w];
 		}
@@ -589,15 +636,48 @@ static int
 groups_raising(const AggScan *s, const AggRaises *r, int i)
 {
 	const SiftAggPipe *p = s->pipe;
+	const int	fvec = sift_agg_spec_fvec(s->spec);
 	int			k = conds_raising(s, r, s->spec->ext->jexpr, i);
 
 	for (int j = 0; k < 0 && j < s->spec->nkeys; j++)
 		k = slot_raising(s, r, p->key_slot[j], i);
-	for (int j = 0; k < 0 && j < sift_agg_spec_nvec(s->spec); j++)
-		k = p->arg_slot[j] >= 0 ? slot_raising(s, r, p->arg_slot[j], i) : -1;
+	for (int j = 0; k < 0 && j < fvec; j++)
+		if (sift_agg_vec_fclause(s->spec, j) == 0 && p->arg_slot[j] >= 0)
+			k = slot_raising(s, r, p->arg_slot[j], i);
 	for (int c = 0; k < 0 && s->rows != NULL && c < s->ncols; c++)
 		k = col_raises(s, r, c, i) ? c : -1;
 	return k;
+}
+
+static int *
+pipe_filter_raising(const AggScan *s, const AggRaises *r, int i)
+{
+	const SiftAggSpec *spec = s->spec;
+	const SiftAggPipe *p = s->pipe;
+	const int	fvec = sift_agg_spec_fvec(spec);
+	const int	nvec = sift_agg_spec_nvec(spec);
+	int		   *fcol = NULL;
+
+	if (spec->nfilters == 0)
+		return NULL;
+	for (int j = 0; j < nvec; j++)
+	{
+		int			col;
+
+		if ((j < fvec && sift_agg_vec_fclause(spec, j) == 0) || p->arg_slot[j] < 0)
+			continue;
+		col = slot_raising(s, r, p->arg_slot[j], i);
+		if (col < 0)
+			continue;
+		if (fcol == NULL)
+		{
+			fcol = palloc(nvec * sizeof(int));
+			for (int k = 0; k < nvec; k++)
+				fcol[k] = -1;
+		}
+		fcol[j] = col;
+	}
+	return fcol;
 }
 
 static void
@@ -624,6 +704,9 @@ derive_joined(AggScan *s, const AggRaises *r, int i)
 				join_derive(s, joined, s->pipe->fslot[d][k]);
 	for (int c = 0; c < x->nrcol; c++)
 		join_derive(s, joined, s->pipe->rslot[c]);
+	for (int c = 0; c < s->spec->nfcols; c++)
+		if (s->pipe->arg_slot[sift_agg_spec_fvec(s->spec) + c] >= 0)
+			join_derive(s, joined, s->pipe->arg_slot[sift_agg_spec_fvec(s->spec) + c]);
 	for (int k = 0; k < s->nderived; k++)
 		sift_agg_derived_eval(&s->derived[k], joined[k] && derived_raising(s, r, &s->derived[k], i) < 0 ? &s->bs : &none);
 	sift_f2_agg_bin_keys(s, &none);
@@ -656,11 +739,19 @@ sift_f2_agg_pipe_raises(AggScan *s, const ColView *views, const uint64 *tid, con
 			if ((k = series_raising(s, r, lr.i)) >= 0)
 				raise_late_row(&lr, k);
 			join_raising(s, r, lr.i, &g);
+			int		   *fcol = NULL;
+
 			g.groups_col = groups_raising(s, r, lr.i);
 			g.raise_groups = g.groups_col >= 0;
+			if (!g.raise_groups)
+				g.filter_col = (fcol = pipe_filter_raising(s, r, lr.i));
 			gone[w] |= (uint64) g.raise_groups << (lr.i & 63);
 			if (!sift_agg_gate_reads(&g))
+			{
+				if (fcol != NULL)
+					pfree(fcol);
 				continue;
+			}
 			memset(s->bs.mask, 0, sizeof(s->bs.mask));
 			s->bs.mask[w] = UINT64CONST(1) << (lr.i & 63);
 			s->bs.n_active = 1;
@@ -668,6 +759,8 @@ sift_f2_agg_pipe_raises(AggScan *s, const ColView *views, const uint64 *tid, con
 			s->bs.has_sel = false;
 			derive_joined(s, r, lr.i);
 			sift_agg_pipe_run_gated(s->pipe, s->fact, &s->bs, &g);
+			if (fcol != NULL)
+				pfree(fcol);
 		}
 	s->bs = all;
 	for (int w = 0; w < (n + 63) / 64; w++)
@@ -941,7 +1034,11 @@ sift_f2_agg_fold_prepare(AggScan *s, const ColView *views, const float4 *score, 
 		fill_stage_cols(s, SAGG_STAGE_ARG, views, tid, score, part_gen, off, n, s->bs.mask, s->bs.n_active, &raises);
 	if (raises != NULL)
 	{
-		AggRaises	r = {.cols = raises,.kept = s->bs,.uncast = uncast_bs};
+		AggRaises	r;
+
+		if ((s->pipe == NULL || s->emit != NULL) && s->gate_clause != NULL)
+			gate_raises(s, raises);
+		r = (AggRaises) {.cols = raises,.kept = s->bs,.uncast = uncast_bs};
 
 		for (int k = 0; k < s->ncols; k++)
 			for (int w = 0; raises[k] != NULL && w < (n + 63) / 64; w++)

@@ -182,7 +182,7 @@ FROM tbls, shapes, LATERAL (SELECT sift_helpers.agg_check_outcome(replace(q, '@'
  kr        | 31 | jsonb cast                 | error
  kr        | 32 | jsonb cast good rows       | same
  kr        | 33 | compare and key test       | scan same
- kr        | 34 | compare and other key      | plain same
+ kr        | 34 | compare and other key      | scan same
  kr        | 35 | IN list and key test       | scan same
  kr        | 36 | compare, key test and null | plain same
  kr        | 37 | guard in a filter          | plain same
@@ -397,7 +397,7 @@ FROM tbls, shapes, LATERAL (SELECT sift_helpers.agg_check_outcome(replace(q, '@'
  kb_range  | 31 | jsonb cast                 | error
  kb_range  | 32 | jsonb cast good rows       | same
  kb_range  | 33 | compare and key test       | scan same
- kb_range  | 34 | compare and other key      | plain same
+ kb_range  | 34 | compare and other key      | scan same
  kb_range  | 35 | IN list and key test       | error: value "3000000000" is out of range for type integer
  kb_range  | 36 | compare, key test and null | error: value "3000000000" is out of range for type integer
  kb_range  | 37 | guard in a filter          | plain same
@@ -440,7 +440,7 @@ FROM tbls, shapes, LATERAL (SELECT sift_helpers.agg_check_outcome(replace(q, '@'
  ko        | 31 | jsonb cast                 | error
  ko        | 32 | jsonb cast good rows       | same
  ko        | 33 | compare and key test       | scan same
- ko        | 34 | compare and other key      | plain same
+ ko        | 34 | compare and other key      | scan same
  ko        | 35 | IN list and key test       | scan same
  ko        | 36 | compare, key test and null | plain same
  ko        | 37 | guard in a filter          | plain same
@@ -511,8 +511,8 @@ FROM (VALUES ('kr'), ('kb_text'), ('ko')) t(tbl), shapes, LATERAL (SELECT sift_h
     stage     |   tbl   | shapes | different | scans 
 --------------+---------+--------+-----------+-------
  after writes | kb_text |     43 |         0 |     6
- after writes | ko      |     43 |         0 |    29
- after writes | kr      |     43 |         0 |    29
+ after writes | ko      |     43 |         0 |    30
+ after writes | kr      |     43 |         0 |    30
 (3 rows)
 
 VACUUM kr, kb_text, ko;
@@ -521,8 +521,8 @@ FROM (VALUES ('kr'), ('kb_text'), ('ko')) t(tbl), shapes, LATERAL (SELECT sift_h
     stage     |   tbl   | shapes | different | scans 
 --------------+---------+--------+-----------+-------
  after vacuum | kb_text |     43 |         0 |     6
- after vacuum | ko      |     43 |         0 |    29
- after vacuum | kr      |     43 |         0 |    29
+ after vacuum | ko      |     43 |         0 |    30
+ after vacuum | kr      |     43 |         0 |    30
 (3 rows)
 
 -- two workers (the rows read again are the leader's and the workers' alike), on a table whose rows are good and one whose group 4 holds the text that is no number,
@@ -557,7 +557,7 @@ SELECT 'two workers' AS stage, tbl, count(*) AS shapes, count(*) FILTER (WHERE r
 FROM (VALUES ('kp'), ('kq')) t(tbl), shapes, LATERAL (SELECT sift_helpers.agg_check_outcome(replace(q, '@', tbl)) AS res) x GROUP BY tbl ORDER BY tbl;
     stage    | tbl | shapes | different | scans 
 -------------+-----+--------+-----------+-------
- two workers | kp  |     43 |         0 |    29
+ two workers | kp  |     43 |         0 |    30
  two workers | kq  |     43 |         0 |    10
 (2 rows)
 

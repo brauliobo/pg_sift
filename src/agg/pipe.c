@@ -11,6 +11,7 @@
 #include "utils/lsyscache.h"
 
 #include "agg/datum.h"
+#include "agg/filter/pg.h"
 #include "agg/gather.h"
 #include "agg/group/int.h"
 #include "agg/expr/pg.h"
@@ -743,12 +744,101 @@ reach_groups_rowwise(SiftAggPipe *p, SiftAggPipeBatch *b, SiftBatchSel *bs)
 	update_groups(p, b, bs);
 }
 
+static const SiftClause *
+pipe_filter_clauses(SiftAggPipe *p)
+{
+	const SiftAggSpec *spec = p->spec;
+
+	if (p->group != NULL)
+		return p->group->clause;
+	if (p->fclause == NULL && spec->nfilters > 0)
+	{
+		p->fclause = MemoryContextAlloc(p->cx, sizeof(SiftClause) * spec->nfilters);
+		for (int f = 0; f < spec->nfilters; f++)
+			if (!sift_agg_clause_bind(p->cx, list_nth(spec->filter, f), spec, &p->fclause[f]))
+				SIFT_INVARIANT(false, "the FILTER clause %d of the aggregate pipe of relation %u is not compiled", f, spec->relid);
+	}
+	return p->fclause;
+}
+
+static bool
+mask_any_active(const uint64 *bits, const SiftBatchSel *bs)
+{
+	const int	nw = (bs->n_raw + 63) / 64;
+
+	for (int w = 0; w < nw; w++)
+		if ((bits[w] & bs->mask[w]) != 0)
+			return true;
+	return false;
+}
+
+/*
+ * A raising row whose only group-stage reads are inside FILTER clauses or filtered aggregate arguments: evaluate each FILTER prefix in PostgreSQL's conjunct order on the joined pairs of the row,
+ * raising as soon as any active pair reaches a raising read.
+ */
+static void
+check_filter_raises(SiftAggPipe *p, SiftAggPipeBatch *b)
+{
+	const SiftAggSpec *spec = p->spec;
+	const SiftClause *clauses = pipe_filter_clauses(p);
+	const int	fvec = sift_agg_spec_fvec(spec);
+	SiftVec    *fvecs[SIFT_AGG_MAX_FCOLS];
+	uint64		bits[SIFT_VEC_WORDS];
+
+	if (clauses == NULL || spec->nfilters == 0)
+		return;
+	for (int j = 0; j < p->njoined; j++)
+		if (p->gate->joined_off == NULL || !p->gate->joined_off[j])
+			b->vec[p->pay_slot[SIFT_AGG_JOINED_DIM] + j] = *key_expr_vec_bs(p, p->joined[j], b, b->bs);
+	for (int i = 0; i < spec->nfcols; i++)
+		fvecs[i] = p->arg_slot[fvec + i] >= 0 ? &b->vec[p->arg_slot[fvec + i]] : NULL;
+	for (int f = 0; f < spec->nfilters; f++)
+	{
+		const SiftClause *cl = &clauses[f];
+
+		for (int idx = 0; idx < cl->npred; idx++)
+		{
+			const int	vec = cl->pred[idx].vec;
+			const int	col = vec >= 0 && vec < spec->nfcols ? p->gate->filter_col[fvec + vec] : -1;
+			int			prefix_n = idx;
+
+			if (col < 0)
+				continue;
+			if (cl->pred[idx].group != 0)
+				while (prefix_n > 0 && cl->pred[prefix_n - 1].group == cl->pred[idx].group)
+					prefix_n--;
+			if (prefix_n == 0)
+				p->gate->raise(p->gate->raise_arg, col);
+			else
+			{
+				SiftClause	prefix = *cl;
+
+				prefix.npred = prefix_n;
+				memset(bits, 0, sizeof(bits));
+				sift_clause_eval(&prefix, fvecs, b->bs->n_raw, b->bs->mask, bits);
+				if (mask_any_active(bits, b->bs))
+					p->gate->raise(p->gate->raise_arg, col);
+			}
+		}
+		for (int v = 0; v < fvec; v++)
+			if (sift_agg_vec_fclause(spec, v) == f + 1 && p->gate->filter_col[v] >= 0)
+			{
+				memset(bits, 0, sizeof(bits));
+				sift_clause_eval(cl, fvecs, b->bs->n_raw, b->bs->mask, bits);
+				if (mask_any_active(bits, b->bs))
+					p->gate->raise(p->gate->raise_arg, p->gate->filter_col[v]);
+			}
+	}
+}
+
 /* the expressions of the joined rows, NULL those the gate turns off; a raising row computes none, and raises when the groups read its value */
 static void
 reach_groups(SiftAggPipe *p, SiftAggPipeBatch *b)
 {
 	if (p->gate->raise_groups)
 		p->gate->raise(p->gate->raise_arg, p->gate->groups_col);
+	if (p->gate->filter_col != NULL)
+		check_filter_raises(p, b);
 	if (p->gate->raise != NULL && p->gate->reach == NULL)
 		return;
 	if (p->row_jexpr && b->bs->n_active > 1)
@@ -873,7 +963,7 @@ sift_agg_pipe_run(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel *bs)
 bool
 sift_agg_gate_reads(const SiftAggPipeGate *g)
 {
-	bool		reads = g->raise_groups || g->exists_err != NULL;
+	bool		reads = g->raise_groups || g->filter_col != NULL || g->exists_err != NULL;
 
 	for (int i = 0; i <= SIFT_STAR_MAX_DIMS; i++)
 		reads |= g->first[i] != 0;

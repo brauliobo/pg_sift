@@ -218,15 +218,47 @@ static int
 groups_raising(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *const *read)
 {
 	const SiftAggSpec *spec = pipe->spec;
+	const int	fvec = sift_agg_spec_fvec(spec);
 	int			col = vars_raising(pipe, di, spec->ext->jexpr, read);
 
 	for (int k = 0; col < 0 && k < spec->nkeys; k++)
 		col = slot_raising(di, pipe->key_slot[k], read);
-	for (int j = 0; col < 0 && j < sift_agg_spec_nvec(spec); j++)
-		col = pipe->arg_slot[j] >= 0 ? slot_raising(di, pipe->arg_slot[j], read) : -1;
+	for (int j = 0; col < 0 && j < fvec; j++)
+		if (sift_agg_vec_fclause(spec, j) == 0 && pipe->arg_slot[j] >= 0)
+			col = slot_raising(di, pipe->arg_slot[j], read);
 	for (int c = 0; col < 0 && pipe->rows != NULL && c < di->ncols; c++)
 		col = read[c] != NULL ? c : -1;
 	return col;
+}
+
+static const int *
+filter_raising(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *const *read)
+{
+	const SiftAggSpec *spec = pipe->spec;
+	const int	fvec = sift_agg_spec_fvec(spec);
+	const int	nvec = sift_agg_spec_nvec(spec);
+	int		   *fcol = NULL;
+
+	if (spec->nfilters == 0)
+		return NULL;
+	for (int j = 0; j < nvec; j++)
+	{
+		int			col;
+
+		if ((j < fvec && sift_agg_vec_fclause(spec, j) == 0) || pipe->arg_slot[j] < 0)
+			continue;
+		col = slot_raising(di, pipe->arg_slot[j], read);
+		if (col < 0)
+			continue;
+		if (fcol == NULL)
+		{
+			fcol = palloc(nvec * sizeof(int));
+			for (int k = 0; k < nvec; k++)
+				fcol[k] = -1;
+		}
+		fcol[j] = col;
+	}
+	return fcol;
 }
 
 void
@@ -249,6 +281,9 @@ join_on(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, bool *on)
 				mark_slot(di, on, pipe->fslot[d][k]);
 	foreach_node(Var, v, vars_of(join_exprs(x)))
 		mark_slot(di, on, pipe->rslot[v->varattno - 1]);
+	for (int i = 0; i < pipe->spec->nfcols; i++)
+		if (pipe->arg_slot[sift_agg_spec_fvec(pipe->spec) + i] >= 0)
+			mark_slot(di, on, pipe->arg_slot[sift_agg_spec_fvec(pipe->spec) + i]);
 	for (int k = di->nderive - 1; k >= 0; k--)
 		for (int c = 0; on[k] && c < di->nin[k]; c++)
 			mark_slot(di, on, di->in[k][c]);
@@ -290,6 +325,8 @@ sift_un_late_row_gate(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorD
 	sift_un_derive_clear(di, read, on);
 	g.groups_col = groups_raising(pipe, di, read);
 	g.raise_groups = g.groups_col >= 0;
+	if (!g.raise_groups)
+		g.filter_col = filter_raising(pipe, di, read);
 	return g;
 }
 

@@ -5,6 +5,7 @@
 #include "postgres.h"
 
 #include "catalog/pg_operator_d.h"
+#include "catalog/pg_proc.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
@@ -55,7 +56,7 @@ filter_qual(AggPlan *p, Expr *c)
 
 	if (q != NULL || on_elem)
 		return q;
-	return (q = presence_qual(p, c)) != NULL ? q : sift_agg_index_qual(p, sift_agg_plan_json_test(p, c, false));
+	return (q = presence_qual(p, c)) != NULL ? q : sift_agg_index_qual(p, sift_agg_plan_json_test(p, c, true));
 }
 
 /* a boolean column, or NOT of one, as its comparison with true or false: the forms the quals of a scan take (a NULL passes neither) */
@@ -169,11 +170,67 @@ members_qual(AggPlan *p, Expr *c)
 	return make_ands_explicit(quals);
 }
 
+/* (CASE WHEN cond THEN c_then ELSE c_else END) op k -> cond when op is strict/immutable/leakproof, c_then op k is true and c_else op k is not true */
+static Expr *
+case_const_compare(Expr *c)
+{
+	const OpExpr *op = IsA(c, OpExpr) ? (const OpExpr *) c : NULL;
+	const CaseExpr *ce;
+	const CaseWhen *cw;
+	const Const *k,
+			   *cthen,
+			   *celse;
+	bool		swapped = false;
+	Oid			funcid;
+	Datum		dthen,
+				delse;
+
+	if (op == NULL || list_length(op->args) != 2 || op->opresulttype != BOOLOID || !op_strict(op->opno))
+		return c;
+	if (IsA(linitial(op->args), CaseExpr) && IsA(lsecond(op->args), Const))
+	{
+		ce = (const CaseExpr *) linitial(op->args);
+		k = (const Const *) lsecond(op->args);
+	}
+	else if (IsA(linitial(op->args), Const) && IsA(lsecond(op->args), CaseExpr))
+	{
+		ce = (const CaseExpr *) lsecond(op->args);
+		k = (const Const *) linitial(op->args);
+		swapped = true;
+	}
+	else
+		return c;
+	if (k->constisnull || ce->arg != NULL || list_length(ce->args) != 1)
+		return c;
+	cw = linitial_node(CaseWhen, ce->args);
+	if (!IsA(cw->result, Const) || ((const Const *) cw->result)->constisnull)
+		return c;
+	cthen = (const Const *) cw->result;
+	if (ce->defresult != NULL && !IsA(ce->defresult, Const))
+		return c;
+	celse = (const Const *) ce->defresult;
+	funcid = OidIsValid(op->opfuncid) ? op->opfuncid : get_opcode(op->opno);
+	if (!OidIsValid(funcid) || func_volatile(funcid) != PROVOLATILE_IMMUTABLE || !get_func_leakproof(funcid))
+		return c;
+	dthen = swapped ? OidFunctionCall2Coll(funcid, op->inputcollid, k->constvalue, cthen->constvalue)
+		: OidFunctionCall2Coll(funcid, op->inputcollid, cthen->constvalue, k->constvalue);
+	if (!DatumGetBool(dthen))
+		return c;
+	if (celse != NULL && !celse->constisnull)
+	{
+		delse = swapped ? OidFunctionCall2Coll(funcid, op->inputcollid, k->constvalue, celse->constvalue)
+			: OidFunctionCall2Coll(funcid, op->inputcollid, celse->constvalue, k->constvalue);
+		if (DatumGetBool(delse))
+			return c;
+	}
+	return cw->expr;
+}
+
 /* a conjunct of a FILTER as a qual the scan decides on the stored values: a test of the elements of the row, a qual of its columns, or an OR of those (NULL: none) */
 static Expr *
 conjunct_qual(AggPlan *p, Expr *conjunct)
 {
-	Expr	   *c = truth_compare(bool_compare(p, conjunct));
+	Expr	   *c = case_const_compare(truth_compare(bool_compare(p, conjunct)));
 	Expr	   *q = sift_agg_unnest_test_qual(p, (Node *) c);
 
 	if (q != NULL || (q = members_qual(p, c)) != NULL)

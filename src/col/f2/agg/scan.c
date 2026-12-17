@@ -348,7 +348,11 @@ setup_spec(AggScan *s, const int *first)
 		}
 	for (int v = 0; v < nvec; v++)
 		if (sift_agg_vec_col(spec, v) != NULL && reads_fact(sift_agg_vec_col(spec, v)) && !sourceless(s, sift_agg_vec_col(spec, v)))
-			s->argvec[v] = &col_for(s, first, *sift_agg_vec_col(spec, v), false, vec_dict_cap(spec, v), sift_agg_vec_takes_nan(spec, v), sift_agg_vec_fclause(spec, v))->vec;
+		{
+			const int	gate = v >= sift_agg_spec_fvec(spec) ? -1 : sift_agg_vec_fclause(spec, v);
+
+			s->argvec[v] = &col_for(s, first, *sift_agg_vec_col(spec, v), false, vec_dict_cap(spec, v), sift_agg_vec_takes_nan(spec, v), gate)->vec;
+		}
 	for (int d = 0; x != NULL && d < x->ndims; d++)
 		for (int k = 0; k < x->dim[d].nkeys; k++)
 			if (sift_agg_xdim_key_is_col(&x->dim[d], k) && x->dim[d].fsrc[k] == SAGG_SRC_ATTR)

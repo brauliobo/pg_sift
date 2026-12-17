@@ -99,7 +99,8 @@ typedef struct AggCol
 	uint64		member_dict_gen;	/* AggScan.batch_gen when member_dict was resolved */
 	uint32		member_code;	/* resolved dict code in member_dict, UINT32_MAX if absent */
 	uint64		gates;			/* bit f - 1: an aggregate with FILTER clause f takes the column (SiftAggCall.fclause) */
-	bool		ungated;		/* something else reads the column on every row the batch quals keep: a key, an aggregate with no FILTER, a clause, a derivation */
+	bool		fcol_used;		/* a FILTER clause reads this column (gated by preceding conjuncts in gate_raises) */
+	bool		ungated;		/* something else reads the column on every row the batch quals keep: a key, an aggregate with no FILTER, a derivation */
 	uint64		fclause_reads;	/* bit f: FILTER clause f reads this column directly */
 	bool		non_filter_use;	/* true when a non-FILTER consumer (WHERE/JOIN/GROUP/agg/derived) reads this column */
 } AggCol;
@@ -116,6 +117,7 @@ static inline AggCol *
 col_gate(AggCol *c, int gate)
 {
 	c->gates |= gate > 0 ? UINT64CONST(1) << (gate - 1) : 0;
+	c->fcol_used |= gate < 0;
 	c->ungated |= gate == 0;
 	return c;
 }

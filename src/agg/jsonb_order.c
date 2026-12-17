@@ -306,9 +306,49 @@ expr_leaves(const AggPlan *p, const SiftAggSpec *s, const Expr *e)
 	return r.leaves;
 }
 
+static bool filter_quiet(const SiftAggSpec *s, int f);
+
+/* format can raise a FILTER-guarded aggregate argument error only for rows that pass its FILTER */
+static bool
+filter_arg_raise_ok(const AggPlan *p)
+{
+	if (!p->ops->jsonb->raise_after_filter)
+		return false;
+	if (p->xseed == NULL)
+		return true;
+	return !p->xseed->unnest ? p->ops->jsonb->raise_in_groups :
+		p->xseed->row_tests ? p->ops->jsonb->tests_raise_in_groups : p->ops->jsonb->unnest_raise_rows;
+}
+
+/* format can gate a raising JSONB cast in a later FILTER conjunct on the preceding conjuncts (Format 2) */
+static bool
+filter_conjunct_raise_ok(const AggPlan *p)
+{
+	return filter_arg_raise_ok(p) && p->ops->jsonb->raise_in_groups;
+}
+
+/* every raising read of quals is evaluated unconditionally within its own top-level conjunct (not inside a later OR arm or CASE) */
+static bool
+filter_conjuncts_always(const AggPlan *p, const SiftAggSpec *s, const List *quals, bool *guarded)
+{
+	foreach_ptr(Node, q, quals)
+	{
+		Bitmapset  *qreads = expr_leaves(p, s, (const Expr *) q);
+		Reads		qalways = {p, s};
+
+		if (qreads == NULL)
+			continue;
+		(void) always_reads(q, &qalways);
+		if (!bms_is_subset(qreads, qalways.leaves))
+			return false;
+		*guarded |= qalways.guarded;
+	}
+	return true;
+}
+
 /*
  * The reads that raise of the FILTER clauses: PostgreSQL evaluates the conjuncts of a FILTER in their order and stops at the first that is false, so the scan, which converts a value on every row it
- * keeps, raises as PostgreSQL does only for a read the first conjunct makes on every row (filtered: a clause reads another)
+ * keeps, raises as PostgreSQL does only for a read the first conjunct makes on every row — or when Format 2 gates later top-level conjuncts on the preceding quiet conjuncts (filtered: a clause reads another)
  */
 static Bitmapset *
 filter_leaves(const AggPlan *p, const SiftAggSpec *s, bool *filtered, bool *guarded)
@@ -321,7 +361,13 @@ filter_leaves(const AggPlan *p, const SiftAggSpec *s, bool *filtered, bool *guar
 		Bitmapset  *reads = expr_leaves(p, s, (const Expr *) quals);
 
 		always_conjuncts(quals, &always);
-		*filtered |= !bms_is_subset(reads, always.leaves);
+		if (!bms_is_subset(reads, always.leaves))
+		{
+			const int	f = foreach_current_index(quals) + 1;
+
+			if (!(filter_conjunct_raise_ok(p) && filter_quiet(s, f) && filter_conjuncts_always(p, s, quals, guarded)))
+				*filtered = true;
+		}
 		*guarded |= always.guarded;
 		leaves = bms_union(leaves, reads);
 	}
@@ -368,6 +414,8 @@ filter_quiet(const SiftAggSpec *s, int f)
 {
 	if (contain_leaked_vars(list_nth(s->filter, f - 1)))
 		return false;
+	if (s->ext != NULL && s->ext->jexpr != NIL && contain_leaked_vars((Node *) s->ext->jexpr))
+		return false;
 	foreach_ptr(List, item, s->pgexpr)
 	{
 		const Node *expr = linitial(item);
@@ -397,7 +445,7 @@ filter_misses_raise(const AggPlan *p, const SiftAggCall *a, const Bitmapset *own
 
 	if (bms_is_subset(own, always) && bms_is_subset(derived, always))
 		return false;
-	return derived != NULL || !(filter_is_presence(&p->spec, a->fclause, own) || (p->ops->jsonb->raise_after_filter && p->xseed == NULL && filter_quiet(&p->spec, a->fclause)));
+	return derived != NULL || !(filter_is_presence(&p->spec, a->fclause, own) || (filter_arg_raise_ok(p) && filter_quiet(&p->spec, a->fclause)));
 }
 
 /* made, pairs of a read and a type, holds read as type: an expression converts it so on every row, and PostgreSQL meets that error in the row whatever another expression skips */

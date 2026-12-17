@@ -35,6 +35,7 @@ typedef struct SiftAggPipeGate
 	int			key_col[SIFT_STAR_MAX_DIMS];	/* 1 + the value of the row that raised the keys of dimension d read first, which a pair raises when it reaches the dimension (0: none) */
 	bool		raise_groups;	/* the groups read a value of the row that raised, groups_col the first (else they drop the pairs) */
 	int			groups_col;
+	const int  *filter_col;		/* [nvec] for a raising row with FILTER-guarded reads, the raising col for spec vec v (-1: none); NULL: none */
 	uint32		first[1 + SIFT_STAR_MAX_DIMS];	/* [0] the conditions of the join, [d + 1] the ON clause of dimension d: the place, from 1, of the first of them in the order they run that reads a value of the row that raised (0: none); a pair reaches it when it passes those before, which read none */
 	int			first_col[1 + SIFT_STAR_MAX_DIMS];	/* the value that condition reads first, whose error the pair raises */
 	ErrorData  *late_row;		/* the data exception of the function of the row (agg/unnest/pairs.h): raised when the pair passed the conditions of the join */
@@ -98,6 +99,7 @@ typedef struct SiftAggPipe
 	uint32		pre_mask;		/* bit d set: pre_match[d] names the matched row of dimension d for lvl[0] (sift_agg_pipe_run_matched) */
 	const uint32 *pre_match[SIFT_STAR_MAX_DIMS];
 	SiftAggPipeBatch *lvl[SIFT_STAR_MAX_DIMS + 1];
+	struct SiftClause *fclause;	/* lazily bound FILTER clauses when group == NULL and a raising row reaches FILTER checks */
 	MemoryContext cx;
 	uint64		rows_out;
 	uint64		dim_probes;		/* total active rows probed via sift_star_probe */

@@ -28,6 +28,7 @@
 typedef struct Build
 {
 	MemoryContext cx;
+	const SiftAggSpec *spec;
 	SiftAggCol  *fcol;
 	int		   *nfcols;
 	bool		add;
@@ -50,14 +51,16 @@ canon_put(Build *b, const void *p, uint32 n)
 static int
 fcol_index(Build *b, const Var *v)
 {
+	SiftAggCol	col = sift_agg_vatt_is_json(v->varattno) ? sift_agg_spec_vatt_col(b->spec, v->varattno, v->vartype, 0) : sift_agg_elem_vatt_col(v->varattno, v->vartype);
+
+	if (v->vartype == NUMERICOID)
+		col.scale = sift_agg_numeric_typmod_scale(v->vartypmod);
 	for (int i = 0; i < *b->nfcols; i++)
-		if (b->fcol[i].derive == 0 && b->fcol[i].attno == v->varattno)
+		if (sift_agg_col_same(&b->fcol[i], &col))
 			return i;
 	if (!b->add || *b->nfcols == SIFT_AGG_MAX_FCOLS)
 		return -1;
-	b->fcol[*b->nfcols] = sift_agg_vatt_is_json(v->varattno) ? sift_agg_vatt_col(v->varattno, v->varattno, v->vartype, 0) : sift_agg_elem_vatt_col(v->varattno, v->vartype);
-	if (v->vartype == NUMERICOID)
-		b->fcol[*b->nfcols].scale = sift_agg_numeric_typmod_scale(v->vartypmod);
+	b->fcol[*b->nfcols] = col;
 	return (*b->nfcols)++;
 }
 
@@ -615,7 +618,7 @@ build(Build *b, const List *quals, SiftClause *out)
 bool
 sift_agg_clause_make(MemoryContext cx, const List *quals, SiftAggSpec *spec, SiftClause *out, SiftBytes *canon)
 {
-	Build		b = {.cx = cx,.fcol = spec->fcol,.nfcols = &spec->nfcols,.add = true,.canon = canon};
+	Build		b = {.cx = cx,.spec = spec,.fcol = spec->fcol,.nfcols = &spec->nfcols,.add = true,.canon = canon};
 
 	return build(&b, quals, out);
 }
@@ -623,7 +626,7 @@ sift_agg_clause_make(MemoryContext cx, const List *quals, SiftAggSpec *spec, Sif
 bool
 sift_agg_clause_make_params(MemoryContext cx, const List *quals, SiftAggSpec *spec, SiftClause *out, SiftBytes *canon)
 {
-	Build		b = {.cx = cx,.fcol = spec->fcol,.nfcols = &spec->nfcols,.add = true,.params = true,.canon = canon};
+	Build		b = {.cx = cx,.spec = spec,.fcol = spec->fcol,.nfcols = &spec->nfcols,.add = true,.params = true,.canon = canon};
 
 	return build(&b, quals, out);
 }
@@ -631,7 +634,7 @@ sift_agg_clause_make_params(MemoryContext cx, const List *quals, SiftAggSpec *sp
 bool
 sift_agg_clause_make_exec(MemoryContext cx, const List *quals, SiftAggSpec *spec, ParamListInfo params, EState *estate, bool allow_unbound, SiftClause *out)
 {
-	Build		b = {.cx = cx,.fcol = spec->fcol,.nfcols = &spec->nfcols,.add = true,.exec_params = true,.allow_unbound = allow_unbound,.param_list = params,.estate = estate};
+	Build		b = {.cx = cx,.spec = spec,.fcol = spec->fcol,.nfcols = &spec->nfcols,.add = true,.exec_params = true,.allow_unbound = allow_unbound,.param_list = params,.estate = estate};
 
 	return build(&b, quals, out);
 }
@@ -641,7 +644,7 @@ sift_agg_clause_bind(MemoryContext cx, const List *quals, const SiftAggSpec *spe
 {
 	SiftAggCol	fcol[SIFT_AGG_MAX_FCOLS];
 	int			nfcols = spec->nfcols;
-	Build		b = {.cx = cx,.fcol = fcol,.nfcols = &nfcols,.add = false};
+	Build		b = {.cx = cx,.spec = spec,.fcol = fcol,.nfcols = &nfcols,.add = false};
 
 	memcpy(fcol, spec->fcol, sizeof(SiftAggCol) * nfcols);
 	return build(&b, quals, out);

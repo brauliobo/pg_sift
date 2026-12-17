@@ -145,7 +145,7 @@ compare_strategy(const AggPlan *p, const OpExpr *q, const SiftAggCol *col, const
 static bool
 key_column(AggPlan *p, const Expr *e, bool numeric_ok, SiftAggCol *col)
 {
-	return (sift_agg_plan_column(p, e, numeric_ok, col) && col->jmember == 0) ||
+	return (sift_agg_plan_column(p, e, numeric_ok, col) && (col->jmember == 0 || p->in_filter)) ||
 		(p->in_filter && exprType((const Node *) e) == BOOLOID && sift_agg_plan_expr_column(p, e, col));
 }
 
