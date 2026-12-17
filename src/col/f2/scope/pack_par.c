@@ -945,12 +945,14 @@ sift_scope_pack_opt_subs(const SiftScopeSection *raw_obj, uint64 start, uint64 r
 			const Size	bound = Max(sift_colz_bound(SIFT_CC_ALG_ZSTD, rlen), (Size) rlen);
 			Size		clen;
 
+			const int	sub_level = rlen > SIFT_SCOPE_CHUNK_BYTES && level > SIFT_SCOPE_BULK_LEVEL ? SIFT_SCOPE_BULK_LEVEL : level;
+
 			if (bound > comp_cap)
 			{
 				comp_cap = bound;
 				comp_buf = comp_buf == NULL ? palloc(comp_cap) : repalloc(comp_buf, comp_cap);
 			}
-			clen = sift_colz_compress(SIFT_CC_ALG_ZSTD, level, raw_buf, rlen, comp_buf, bound);
+			clen = sift_colz_compress(SIFT_CC_ALG_ZSTD, sub_level, raw_buf, rlen, comp_buf, bound);
 			if (clen > 0 && clen < (Size) rlen)
 			{
 				sift_scope_write(out, comp_buf, clen);
