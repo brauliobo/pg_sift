@@ -146,6 +146,8 @@ typedef struct HrefCursor
 	SiftCell   *cells;
 	SiftCell  **elem;
 	SiftRowBuf *rb;
+	bool		want_att[INDEX_MAX_KEYS];
+	bool		pruned;
 } HrefCursor;
 
 #define SIFT_HREF_STREAM_MIN_BLOCKS	4
@@ -202,13 +204,57 @@ cursor_is_current(void *ctx, TransactionId xid)
 }
 
 static void
+cursor_form_datum(HrefCursor *c)
+{
+	IndexInfo  *indexInfo = c->iinfo;
+	TupleTableSlot *slot = c->slot;
+	EState	   *estate = c->estate;
+	ExprContext *econtext = GetPerTupleExprContext(estate);
+	ListCell   *indexpr_item;
+
+	if (!c->pruned)
+	{
+		FormIndexDatum(indexInfo, slot, estate, c->values, c->isnull);
+		return;
+	}
+	if (indexInfo->ii_Expressions != NIL && indexInfo->ii_ExpressionsState == NIL)
+		indexInfo->ii_ExpressionsState = ExecPrepareExprList(indexInfo->ii_Expressions, estate);
+	indexpr_item = list_head(indexInfo->ii_ExpressionsState);
+	for (int i = 0; i < indexInfo->ii_NumIndexAttrs; i++)
+	{
+		int			keycol = indexInfo->ii_IndexAttrNumbers[i];
+
+		if (keycol == 0)
+		{
+			ExprState  *exprstate = (ExprState *) lfirst(indexpr_item);
+
+			indexpr_item = lnext(indexInfo->ii_ExpressionsState, indexpr_item);
+			if (!c->want_att[i])
+			{
+				c->values[i] = (Datum) 0;
+				c->isnull[i] = true;
+				continue;
+			}
+			c->values[i] = ExecEvalExpr(exprstate, econtext, &c->isnull[i]);
+		}
+		else if (!c->want_att[i])
+		{
+			c->values[i] = (Datum) 0;
+			c->isnull[i] = true;
+		}
+		else
+			c->values[i] = slot_getattr(slot, keycol, &c->isnull[i]);
+	}
+}
+
+static void
 cursor_project(HrefCursor *c, const ItemPointerData *tid, TransactionId xmin, uint32 cmin, SubTransactionId sub, const uint8 *staged_key)
 {
 	uint8		key[SIFT_BOUND_BYTES];
 	MemoryContext old;
 
 	GetPerTupleExprContext(c->estate)->ecxt_scantuple = c->slot;
-	FormIndexDatum(c->iinfo, c->slot, c->estate, c->values, c->isnull);
+	cursor_form_datum(c);
 	memset(c->cells, 0, c->f->ncols * sizeof(SiftCell));
 	memset(c->elem, 0, c->f->ncols * sizeof(SiftCell *));
 	if (staged_key != NULL)
@@ -229,7 +275,7 @@ cursor_hit(void *ctx, const SiftL0HeapRef *ref, TransactionId xmin, uint32 cmin)
 }
 
 static HrefCursor *
-cursor_open(Relation index, Snapshot snap, const SiftL0HeapRef *refs, uint32 n, SiftRowBuf *rb)
+cursor_open(Relation index, Snapshot snap, const SiftL0HeapRef *refs, uint32 n, SiftRowBuf *rb, const bool *want_cols)
 {
 	HrefCursor *c = palloc0(sizeof(HrefCursor));
 
@@ -253,6 +299,28 @@ cursor_open(Relation index, Snapshot snap, const SiftL0HeapRef *refs, uint32 n, 
 	c->elem = palloc0(c->f->ncols * sizeof(SiftCell *));
 	c->rb = rb;
 	c->held = InvalidBuffer;
+	if (want_cols != NULL)
+	{
+		const SiftColSchema *schema = sift_col_rel(index)->schema;
+		const int	natts = index->rd_index->indnatts;
+		bool		all = true;
+
+		for (int col = 0; col < c->f->ncols; col++)
+			if (want_cols[col])
+			{
+				const int	attno = schema->cols[col].attno;
+
+				if (attno >= 1 && attno <= natts)
+					c->want_att[attno - 1] = true;
+			}
+		for (int a = 0; a < natts; a++)
+			if (!c->want_att[a])
+			{
+				all = false;
+				break;
+			}
+		c->pruned = !all;
+	}
 	if (refs != NULL)
 	{
 		c->fetch = sift_table_index_fetch_begin(c->heap);
@@ -303,7 +371,7 @@ cursor_stage_tuple(HrefCursor *c, ItemPointer tid)
 void
 sift_href_stage_values(Relation index, SiftRowBuf *rb, const SiftRowBuf *staged, int *next, uint64 budget)
 {
-	HrefCursor *c = cursor_open(index, SnapshotAny, NULL, 0, rb);
+	HrefCursor *c = cursor_open(index, SnapshotAny, NULL, 0, rb, NULL);
 	bool		pushed = !ActiveSnapshotSet();
 
 	if (pushed)
@@ -352,7 +420,7 @@ vis_pend_deleted(void *ctx, const SiftL0HeapRef *ref)
 }
 
 void
-sift_href_rows(Relation index, Snapshot snap, const SiftPendDelIndex *px, SiftL0HeapRef *refs, uint32 n, SiftRowBuf *rb)
+sift_href_rows(Relation index, Snapshot snap, const SiftPendDelIndex *px, SiftL0HeapRef *refs, uint32 n, SiftRowBuf *rb, const bool *want_cols)
 {
 	bool		mvcc = snap != NULL && snap->snapshot_type == SNAPSHOT_MVCC;	/* a dirty snapshot sees the rows of a running transaction: only an aborted one's are dropped, as for a flush */
 	VisCtx		vc = {.snapshot = mvcc,.px = px};
@@ -376,7 +444,7 @@ sift_href_rows(Relation index, Snapshot snap, const SiftPendDelIndex *px, SiftL0
 	pushed = !ActiveSnapshotSet() && (!IsInParallelMode() || FirstSnapshotSet);
 	if (pushed)
 		PushActiveSnapshot(GetTransactionSnapshot());
-	c = cursor_open(index, snap, refs, n, rb);
+	c = cursor_open(index, snap, refs, n, rb, want_cols);
 	heap = (SiftHrefHeap) {.ctx = c,.fetch = cursor_fetch,.is_current = cursor_is_current,.hit = cursor_hit};
 	if (sift_href_resolve(refs, n, &heap) < n && snap == NULL)
 		rb->dropped_refs = true;
@@ -438,7 +506,7 @@ sift_l0_href_chain_rows(Relation rel, uint64 part_id, BlockNumber tail)
 
 void
 sift_l0_href_read(Relation rel, uint64 part_id, BlockNumber tail, SiftRowBuf *rb, const SiftPartSpec *spec, Snapshot snap, const SiftPendDelIndex *px,
-				  BlockNumber **pages, int *npages)
+				  const bool *want_cols, BlockNumber **pages, int *npages)
 {
 	uint32		n,
 				np;
@@ -449,7 +517,7 @@ sift_l0_href_read(Relation rel, uint64 part_id, BlockNumber tail, SiftRowBuf *rb
 	refs = read_chain(rel, part_id, tail, &n, pages, &np);
 	if (npages != NULL)
 		*npages = np;
-	sift_href_rows(rel, snap, px, refs, n, rb);
+	sift_href_rows(rel, snap, px, refs, n, rb, want_cols);
 	pfree(refs);
 }
 

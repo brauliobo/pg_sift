@@ -89,13 +89,13 @@ extern void sift_href_io_spare_abort(SiftHrefIo *h, uint32 holdoff);
  * The rows of the references: dropped as above, sorted by heap block, fetched through a read stream of the blocks, the columns of each tuple formed as the index's and added to rb
  * with the inserter and the command. snap NULL: a flush's resolution (every tuple a vacuum would keep). px: the pending deletes the snapshot sees (NULL: none). refs is consumed.
  */
-extern void sift_href_rows(Relation index, Snapshot snap, const SiftPendDelIndex *px, SiftL0HeapRef *refs, uint32 n, SiftRowBuf *rb);
+extern void sift_href_rows(Relation index, Snapshot snap, const SiftPendDelIndex *px, SiftL0HeapRef *refs, uint32 n, SiftRowBuf *rb, const bool *want_cols);
 
 extern void sift_href_stage_values(Relation index, SiftRowBuf *rb, const SiftRowBuf *staged, int *next, uint64 budget);
 
 /* The rows of the chain at tail into rb, as sift_l0_slab_read does for a chain of batches; the pages of the chain are returned when asked */
 extern void sift_l0_href_read(Relation rel, uint64 part_id, BlockNumber tail, SiftRowBuf *rb, const SiftPartSpec *spec, Snapshot snap, const SiftPendDelIndex *px,
-							  BlockNumber **pages, int *npages);
+							  const bool *want_cols, BlockNumber **pages, int *npages);
 
 /* The rows of the chain at tail, from the header of its open tail page: no page of the chain is walked */
 extern uint32 sift_l0_href_chain_rows(Relation rel, uint64 part_id, BlockNumber tail);

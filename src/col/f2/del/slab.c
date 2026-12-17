@@ -182,7 +182,7 @@ sift_del_slab_flush(Relation rel, uint64 part_id, const uint8 *key_lo, const Sif
 		px = settled_deletes(recs, n, hit, settled, &nsettled);
 		/* check-memory: allow bounded to one micro-slab: SIFT_L0_SLAB_MAX_PAGES pages */
 		rb = sift_rowbuf_new(spec);
-		sift_href_rows(rel, NULL, px, refs, nrefs, rb);
+		sift_href_rows(rel, NULL, px, refs, nrefs, rb, NULL);
 		sift_l0_slab_publish(rel, part_id, key_lo, spec, rb, pages, (int) npages, NULL);
 		for (int i = 0; i < n; i++)
 			done[i] |= settled[i];

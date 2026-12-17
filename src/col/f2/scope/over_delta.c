@@ -618,7 +618,7 @@ sift_f2s_cached_slab_cells(SiftF2ScopeParts *p, const SiftF2CachedSlabRef *ref, 
 			sift_f2_tid_set(&refs[q].ctid, tid);
 			refs[q].xmin = InvalidTransactionId;
 		}
-		sift_href_rows(p->rel, p->snap, NULL, refs, (uint32) count, rb);
+		sift_href_rows(p->rel, p->snap, NULL, refs, (uint32) count, rb, NULL);
 		pfree(refs);
 		for (int q = 0; q < count; q++)
 		{

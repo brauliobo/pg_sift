@@ -635,7 +635,16 @@ begin_slab(SiftF2Pull *p)
 	p->slab_pending = false;
 /* check-memory: allow bounded to one micro-slab: SIFT_L0_SLAB_MAX_PAGES pages */
 	p->rb = sift_rowbuf_new(&f->spec);
-	sift_l0_slab_read(p->index, p->e->part_id, p->l0_head, p->rb, &f->spec, p->snap, &pages, &npages);
+	{
+		bool	   *want = palloc0(Max(f->ncols, 1) * sizeof(bool));
+
+		for (int i = 0; i < p->spec.ncols; i++)
+			want[p->spec.col[i].leaf] = true;
+		for (int m = 0; m < p->spec.nmasks; m++)
+			want[p->spec.mask[m].leaf] = true;
+		sift_l0_slab_read_cols(p->index, p->e->part_id, p->l0_head, p->rb, &f->spec, p->snap, want, &pages, &npages);
+		pfree(want);
+	}
 	p->is_slab = true;
 	p->gm = NULL;
 	p->n = p->rb->n;

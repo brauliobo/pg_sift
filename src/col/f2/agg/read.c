@@ -360,9 +360,17 @@ f2agg_slab(F2AggCtx *c, const SiftPartitionEntry *e, BlockNumber l0_head, const 
 	BlockNumber *pages;
 	int			npages;
 
+	bool	   *want = palloc0(Max(c->f->ncols, 1) * sizeof(bool));
+
+	for (int i = 0; i < nleaves; i++)
+		want[leaves[i]] = true;
+	if (sorted)
+		for (int k = 0; k < c->f->spec.nsort; k++)
+			want[c->f->spec.sort_cols[k]] = true;
 	if (l0_head == InvalidBlockNumber)
 		l0_head = sift_part_l0_head(c->index, e);
-	sift_l0_slab_read(c->index, e->part_id, l0_head, rb, &c->f->spec, c->snap, &pages, &npages);
+	sift_l0_slab_read_cols(c->index, e->part_id, l0_head, rb, &c->f->spec, c->snap, want, &pages, &npages);
+	pfree(want);
 	if (sorted)
 		sift_rowbuf_sort(rb, &c->f->spec);
 	out->n = rb->n;
