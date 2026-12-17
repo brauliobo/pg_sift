@@ -373,6 +373,51 @@ compile_groups(ScopePlan *p)
 		p->spec.key_rel_groups[idx] = (ScopeKeyGroup) {.type = exprType((Node *) ke),.coll = exprCollation((Node *) ke)};
 	}
 	p->spec.grouped_const = !grouped && p->root->parse->groupClause != NIL;
+	if (p->root->parse->groupingSets != NIL)
+	{
+		Index		member_ref = 0;
+		Bitmapset  *period_refs = NULL;
+		bool		has_member_set = false,
+					has_total_set = false;
+
+		if (!p->spec.by_member || p->spec.by_key || p->spec.by_month || p->spec.ngroup_dims > 0 ||
+			p->spec.nkey_rel_groups > 0 || p->spec.map_each || p->spec.nlookups > 0 || p->spec.grouped_const ||
+			p->leaf != NULL || list_length(p->root->parse->groupingSets) != 2)
+			return false;
+		foreach_node(SortGroupClause, sgc, p->root->processed_groupClause)
+		{
+			Node	   *g = get_sortgroupclause_expr(sgc, tlist);
+
+			if (member_var(p, g))
+				member_ref = sgc->tleSortGroupRef;
+			else if (sift_agg_scope_period_col(p, g) != 0)
+				period_refs = bms_add_member(period_refs, (int) sgc->tleSortGroupRef);
+			else
+				return false;
+		}
+		if (member_ref == 0)
+			return false;
+		foreach_ptr(List, set, p->root->parse->groupingSets)
+		{
+			Bitmapset  *refs = NULL;
+
+			foreach_int(ref, set)
+				refs = bms_add_member(refs, ref);
+			if (bms_equal(refs, period_refs))
+				has_total_set = true;
+			else if (bms_is_member((int) member_ref, refs))
+			{
+				refs = bms_del_member(refs, (int) member_ref);
+				if (bms_equal(refs, period_refs))
+					has_member_set = true;
+			}
+			bms_free(refs);
+		}
+		bms_free(period_refs);
+		if (!has_member_set || !has_total_set)
+			return false;
+		p->spec.member_rollup = true;
+	}
 	return true;
 }
 
@@ -453,6 +498,7 @@ compile_target(ScopePlan *p, GroupPathExtraData *extra, RelOptInfo *out)
 		  (!p->spec.map_each || sift_agg_scope_map_each_finalize(p)) && sift_agg_scope_finalize_lookups(p) &&
 		  sift_agg_scope_finalize_bin_bands(p) &&
 		  (!p->spec.by_member || (p->layout.has_entity_month && p->layout.has_dsets && p->spec.key_given && !p->spec.key_array && !p->spec.has_dim_usage && p->spec.nkey_rel_groups == 0 && !p->spec.by_key)) &&
+		  (!p->spec.member_rollup || (!p->has_distinct_agg && !p->spec.by_month && !p->spec.map_each && p->spec.nlookups == 0 && p->leaf == NULL)) &&
 		  (!p->spec.has_member_rel || (p->spec.key_given && !p->spec.key_array && !p->spec.by_key && !p->spec.by_member)) &&
 		  sift_agg_scope_key_count_ok(p, 1) && grain_distinct_ok(p)))
 		return false;
@@ -469,7 +515,7 @@ shape_ok(PlannerInfo *root)
 	Query	   *parse = root->parse;
 
 	return sift_enable_agg && parse->hasAggs && !parse->hasRowSecurity && root->qual_security_level == 0 && !parse->hasDistinctOn && !parse->hasTargetSRFs &&
-		parse->groupingSets == NIL;
+		(parse->groupingSets == NIL || list_length(parse->groupingSets) == 2);
 }
 
 static void
@@ -492,7 +538,7 @@ compile_scan(ScopePlan *p, GroupPathExtraData *extra, RelOptInfo *out)
 	bool		by_key = false;
 	Var		   *key_var = NULL;
 
-	if (!sift_agg_scope_key_filter(p) || !sift_agg_scope_key_bound(p))
+	if (p->root->parse->groupingSets != NIL || !sift_agg_scope_key_filter(p) || !sift_agg_scope_key_bound(p))
 		return false;
 	if (!sift_agg_scope_scan_by_key_ok(p, out, extra, &by_key, &key_var))
 		return false;

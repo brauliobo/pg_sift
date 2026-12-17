@@ -133,6 +133,7 @@ typedef struct ScopeSpec
 	bool		grouped_const;	/* GROUP BY of columns that are constants: no tuple when there is no row */
 	bool		once;			/* a semi join (IN, EXISTS): a fact counts once, not once for each pair of its member with the keys */
 	bool		by_member;		/* GROUP BY member_col */
+	bool		member_rollup;	/* GROUPING SETS ((member_col), ()) or period-scoped equivalent */
 	bool		by_month;		/* GROUP BY date_trunc('month', time leaf) */
 	bool		month_utc;
 	bool		month_zoned;	/* true when date_trunc('month', ...) depends on session_timezone */

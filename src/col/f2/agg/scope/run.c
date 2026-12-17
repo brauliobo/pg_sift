@@ -109,6 +109,7 @@ typedef struct ScopeState
 	const SiftScopeMonthWindow *w_cur;
 	int			dset1_meas;
 	Datum		member_key_datum;
+	bool		member_is_null;
 	SiftScopeExecStats xs;		/* EXPLAIN (ANALYZE): what the reads of the summary did */
 } ScopeState;
 
@@ -291,12 +292,16 @@ emit_row(void *arg, Datum key, int32 month, const SiftScopeCubeAcc *c)
 			n[i] = st->cur_kr_nulls[kridx];
 			v[i] = st->cur_kr_vals[kridx];
 		}
+		else if (sp->col[i] == SCOPE_COL_MEMBER)
+		{
+			n[i] = st->member_is_null;
+			v[i] = st->member_is_null ? (Datum) 0 : member_col_datum(st, i, DatumGetInt64(key));
+		}
 		else
 		{
 			n[i] = label != NULL && label->constisnull;
 			v[i] = label != NULL ? label->constvalue : is_dist ? Int64GetDatum((int64) dval) :
 				sp->col[i] == SCOPE_COL_KEY ? (sp->by_member ? st->member_key_datum : key) :
-				sp->col[i] == SCOPE_COL_MEMBER ? member_col_datum(st, i, DatumGetInt64(key)) :
 				sp->col[i] == SCOPE_COL_MONTH ? sift_f2_scope_bucket_datum(sp, st->time_grain, month) :
 				sp->col[i] == SCOPE_COL_KEYS ? Int64GetDatum(row_keys(st, c)) : sift_f2_scope_agg_datum(&sp->agg[sp->col[i]], c, &n[i]);
 		}
@@ -594,8 +599,30 @@ read_summary(ScopeState *st, SiftF2Scope *sc, const SiftScopeMonthWindow *w, con
 		return false;
 	}
 	if (st->spec->by_member)
-		return nkeys == 0 ? true : sift_f2_scope_read_member(sc, st->spec, st->time_grain, w, keys[0], emit_bucket_cb, st,
-															 &st->keys_read, &st->inexact, &st->fallback);
+	{
+		SiftScopeCubeAcc rollup;
+		bool		has_rollup = false;
+
+		ok = nkeys == 0 ? true : sift_f2_scope_read_member(sc, st->spec, st->time_grain, w, keys[0], emit_bucket_cb, st,
+														   st->spec->member_rollup ? &rollup : NULL,
+														   st->spec->member_rollup ? &has_rollup : NULL,
+														   &st->keys_read, &st->inexact, &st->fallback);
+		if (ok && st->spec->member_rollup)
+		{
+			st->member_is_null = true;
+			if (has_rollup)
+			{
+				add_row(st, &rollup, 0, 0);
+				sift_scube_free(&rollup);
+			}
+			else if (st->spec->nperiods == 0)
+				add_row(st, sift_scube_none(), 0, 0);
+			st->member_is_null = false;
+		}
+		else if (has_rollup)
+			sift_scube_free(&rollup);
+		return ok && !st->inexact;
+	}
 	if (st->spec->nkey_rel_groups > 0 && !st->spec->by_key)
 		return read_kr_groups(st, sc, keys, nkeys, &q, w);
 	if (!sift_agg_scope_keys_bound(st->spec) && !st->spec->by_key)

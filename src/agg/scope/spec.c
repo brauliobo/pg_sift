@@ -32,7 +32,7 @@ extra_pack(const ScopeSpec *s)
 		ints = list_concat(ints, list_make5_int(s->month_shifted, s->shift_months, s->shift_days,
 												(int) (int32) ((uint64) s->shift_time >> 32),
 												(int) (int32) (uint32) s->shift_time));
-		ints = lappend_int(ints, s->by_member);
+		ints = lappend_int(ints, (s->by_member ? 1 : 0) | (s->member_rollup ? 2 : 0));
 	}
 	if (s->map_each || s->has_period_shift || s->has_member_cover || s->has_member_rel || s->nlookups > 0 || s->nbin_bands > 0)
 	{
@@ -133,7 +133,8 @@ extra_unpack(const List *extra, ScopeSpec *s)
 		s->shift_months = list_nth_int(ints, at + 1);
 		s->shift_days = list_nth_int(ints, at + 2);
 		s->shift_time = (int64) (((uint64) hi << 32) | lo);
-		s->by_member = list_nth_int(ints, at + 5) != 0;
+		s->by_member = (list_nth_int(ints, at + 5) & 1) != 0;
+		s->member_rollup = (list_nth_int(ints, at + 5) & 2) != 0;
 		at += 6;
 	}
 	if (at + 4 <= list_length(ints))

@@ -134,6 +134,7 @@ extern bool sift_f2_scope_dist_check(SiftF2Scope *sc, const ScopeSpec *sp, const
 extern bool sift_f2_scope_read_member(SiftF2Scope *sc, const ScopeSpec *sp, ScopeTimeGrain grain,
 									  const SiftScopeMonthWindow *w, int64 key,
 									  SiftScopeAddRowFn add_row, void *add_arg,
+									  SiftScopeCubeAcc *rollup_out, bool *has_rollup,
 									  uint64 *keys_read, bool *inexact, const char **fallback);
 
 /* run_map_each.c: CROSS JOIN LATERAL jsonb_each(map) O(1) emission over complete map slots */

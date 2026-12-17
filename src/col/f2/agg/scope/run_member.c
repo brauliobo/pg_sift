@@ -683,6 +683,7 @@ bool
 sift_f2_scope_read_member(SiftF2Scope *sc, const ScopeSpec *sp, ScopeTimeGrain grain,
 						  const SiftScopeMonthWindow *w, int64 key,
 						  SiftScopeAddRowFn add_row, void *add_arg,
+						  SiftScopeCubeAcc *rollup_out, bool *has_rollup,
 						  uint64 *keys_read, bool *inexact, const char **fallback)
 {
 	SiftF2ScopeParts *p = (SiftF2ScopeParts *) sc->entity.arg;
@@ -694,6 +695,8 @@ sift_f2_scope_read_member(SiftF2Scope *sc, const ScopeSpec *sp, ScopeTimeGrain g
 	SiftScopeQueryNeeds qn;
 	const bool	incl_excl = (sp->excl_col == 0);
 
+	if (has_rollup != NULL)
+		*has_rollup = false;
 	if (w->empty)
 		return true;
 	if (!sp->key_given || sp->key_array || p->need_summary_excl ||
@@ -759,7 +762,19 @@ sift_f2_scope_read_member(SiftF2Scope *sc, const ScopeSpec *sp, ScopeTimeGrain g
 			if (ov.added_all != NULL && ov.added_all[mi].row_count > 0)
 				sift_scube_merge(&acc, &ov.added_all[mi], NULL);
 			if (acc.row_count > 0)
+			{
 				add_row(add_arg, &acc, eid, 0);
+				if (sp->member_rollup && rollup_out != NULL && has_rollup != NULL)
+				{
+					if (*has_rollup)
+						sift_scube_merge(rollup_out, &acc, NULL);
+					else
+					{
+						sift_scube_copy(rollup_out, &acc);
+						*has_rollup = true;
+					}
+				}
+			}
 			sift_scube_free(&acc);
 		}
 		else
@@ -830,6 +845,11 @@ sift_f2_scope_read_member(SiftF2Scope *sc, const ScopeSpec *sp, ScopeTimeGrain g
 		}
 	}
 	member_overlay_free(&ov);
+	if (*inexact && has_rollup != NULL && *has_rollup)
+	{
+		sift_scube_free(rollup_out);
+		*has_rollup = false;
+	}
 	return !*inexact;
 }
 
