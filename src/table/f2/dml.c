@@ -667,21 +667,32 @@ update_row(Relation rel, ItemPointer otid, TupleTableSlot *slot, CommandId cid, 
 	uint8		old_key[SIFT_BOUND_BYTES];
 	SiftColDeltaPlan patch;
 
-	if (!sift_f2_locate_cached_read(rel, store, old_packed, &loc))
-		return TM_Deleted;
-	loc.gb = sift_f2_gbuf_hold(loc.gb);
 	old = MakeSingleTupleTableSlot(RelationGetDescr(rel), sift_f2_slot_ops());
-	/* A change to an index key always makes a new TID; the key is compared as the row reads now, through a column delta written before its index */
-	if (!sift_tbl_f2_store_locked_row(rel, store, &loc, old))
+	if (!bms_is_empty(sift_tbl_extra(store)->key_attrs))
 	{
-		sift_f2_gbuf_unhold(loc.gb);
-		ExecDropSingleTupleTableSlot(old);
-		return TM_Deleted;
+		if (!sift_f2_locate_cached_read(rel, store, old_packed, &loc))
+		{
+			ExecDropSingleTupleTableSlot(old);
+			return TM_Deleted;
+		}
+		loc.gb = sift_f2_gbuf_hold(loc.gb);
+		/* A change to an index key always makes a new TID; the key is compared as the row reads now, through a column delta written before its index */
+		if (!sift_tbl_f2_store_locked_row(rel, store, &loc, old))
+		{
+			sift_f2_gbuf_unhold(loc.gb);
+			ExecDropSingleTupleTableSlot(old);
+			return TM_Deleted;
+		}
+		init_gb = loc.gb;
+		*lockmode = key_intact(rel, store, old, slot) ? LockTupleNoKeyExclusive : LockTupleExclusive;
+		res = sift_tbl_f2_lock_for_modify(rel, old_packed, *lockmode, wait, snapshot, cid, tmfd, &loc, &waited, &loc);
+		sift_f2_gbuf_unhold(init_gb);
 	}
-	init_gb = loc.gb;
-	*lockmode = key_intact(rel, store, old, slot) ? LockTupleNoKeyExclusive : LockTupleExclusive;
-	res = sift_tbl_f2_lock_for_modify(rel, old_packed, *lockmode, wait, snapshot, cid, tmfd, &loc, &waited, &loc);
-	sift_f2_gbuf_unhold(init_gb);
+	else
+	{
+		*lockmode = LockTupleNoKeyExclusive;
+		res = sift_tbl_f2_lock_for_modify(rel, old_packed, *lockmode, wait, snapshot, cid, tmfd, NULL, &waited, &loc);
+	}
 	if (res != TM_Ok)
 	{
 		ExecDropSingleTupleTableSlot(old);

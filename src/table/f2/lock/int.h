@@ -79,5 +79,7 @@ extern void sift_tbl_rowlock_drop_idle(int si, SiftRowLockEntry *e, uint8 *tag, 
 
 /* The MultiXactId of the entry of the row names no running holder: it goes, and the entry with it when nothing else keeps it (the entry may have changed since the caller read the members) */
 extern void sift_tbl_rowlock_clear_overflow(const SiftRowLockKey *k, MultiXactId mx);
+extern uint64 sift_rowlock_range_bounds(uint64 lo, uint64 hi);
+extern bool sift_rowlock_stage_range(SiftRowLockEntry *e, FullTransactionId xid, uint64 bounds);
 
 #endif

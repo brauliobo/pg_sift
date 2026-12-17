@@ -202,3 +202,24 @@ sift_tbl_rowlock_probe_staged(Relation rel, uint64 tid, TransactionId *xmin, uin
 
 	return result == SIFT_SPEC_NONE ? probe_staged(rel, sift_spec_range_key(tid), (OffsetNumber) tid, xmin, token) : result;
 }
+
+uint64
+sift_rowlock_range_bounds(uint64 lo, uint64 hi)
+{
+	return (lo & PG_UINT16_MAX) << 16 | (hi & PG_UINT16_MAX);
+}
+
+/* Widens the staged-insert range of e by bounds, false when e holds another transaction's stage or a range it does not extend */
+bool
+sift_rowlock_stage_range(SiftRowLockEntry *e, FullTransactionId xid, uint64 bounds)
+{
+	uint16		lo = (uint16) (bounds >> 16), hi = (uint16) (bounds & PG_UINT16_MAX);
+	uint16		old_lo = (uint16) (e->updated_tid >> 16), old_hi = (uint16) (e->updated_tid & PG_UINT16_MAX);
+
+	if ((e->flags & SIFT_ROWLOCK_STAGED_INSERT) == 0)
+		return (e->updated_tid = bounds), true;
+	if (!FullTransactionIdEquals(e->updater_fxid, xid) || (e->flags & SIFT_ROWLOCK_NEED_FLUSH) != 0 || lo < old_lo || lo > old_hi + 1)
+		return false;
+	e->updated_tid = sift_rowlock_range_bounds(old_lo, Max(old_hi, hi));
+	return true;
+}

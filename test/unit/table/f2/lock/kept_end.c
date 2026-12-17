@@ -228,7 +228,7 @@ test_last_locker_stripe(void)
 	{
 		SiftTouched t = {.key = kof(999),.xid = 901};
 
-		settle_locked(&t, si, false, false, &ov);
+		settle_locked(&t, si, false, false, &ov, &(TransactionId) {InvalidTransactionId});
 		SIFT_CHECK(sift_rowlock_find(rows, si, &t.key) == NULL);
 		SIFT_CHECK(find_id(si, 1) != NULL);
 	}
@@ -243,7 +243,7 @@ test_last_locker_stripe(void)
 	{
 		SiftTouched t = {.key = k,.xid = 900};
 
-		settle_locked(&t, si, true, false, &ov);
+		settle_locked(&t, si, true, false, &ov, &(TransactionId) {InvalidTransactionId});
 		e = sift_rowlock_find_tagged(rows, si, &k, &tag);
 		SIFT_CHECKF(e != NULL && in_table(si, e) && e->flags == SIFT_ROWLOCK_LAST_LOCKER && rows->hdr[si].table_n == SIFT_ROWLOCK_BUCKETS,
 					"settle_locked promotes into open primary slot (table_n < 64) when overflow exists");
@@ -291,8 +291,8 @@ test_last_locker_stripe(void)
 		sib_prep->nholders = 1;
 		sib_prep->holders[0] = (SiftRowLockHolder) {914, 1};
 
-		settle_locked(&t_rb, si, false, false, &ov);
-		settle_locked(&t_cm, si, true, false, &ov);
+		settle_locked(&t_rb, si, false, false, &ov, &(TransactionId) {InvalidTransactionId});
+		settle_locked(&t_cm, si, true, false, &ov, &(TransactionId) {InvalidTransactionId});
 		e = find_id(si, 29003);
 		SIFT_CHECKF(e != NULL && e->flags == SIFT_ROWLOCK_STAGED_INSERT && XidFromFullTransactionId(e->updater_fxid) == 913,
 					"chunk sibling STAGED_INSERT stays intact after overflow settle_locked");

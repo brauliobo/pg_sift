@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Measure memory, spill, disk and statement work at 8k, 16k and 32k rows. A 128MB build writes one
 # compressed part, and a 2MB vacuum must stream it. Hit + read counts measure buffer accesses
-# independently of the cache tier. Backend CPU covers the first UPDATE, DELETE and both manual VACUUM paths. A bulk delete runs
-# for about 0.1 s and host load can double one run: its CPU is the least of BULK_RUNS runs per size, the sizes interleaved.
+# independently of the cache tier. Backend CPU covers the first UPDATE, DELETE and both manual VACUUM paths. Bulk delete and table DML
+# runs take ~0.02-0.5 s and host load can double one run: their CPU is the least of BULK_RUNS runs per size, the sizes interleaved.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 REPO=${SIFT_REPO:?}
 
@@ -168,9 +168,10 @@ SQL
 done
 
 # The DO statements include COMMIT so the work counters see the writes that flush at transaction end.
-for n in "${SCALES[@]}"; do
-	load d$n "$n" "USING sift_table" "$PAD"
-	measured tbl_update "$n" <<SQL
+for ((r = 1; r <= BULK_RUNS; r++)); do
+	for n in "${SCALES[@]}"; do
+		load d$n "$n" "USING sift_table" "$PAD"
+		measured tbl_update "$n" <<SQL
 SET work_mem = '1MB';
 SET maintenance_work_mem = '4MB';
 DO \$\$ BEGIN
@@ -178,15 +179,17 @@ DO \$\$ BEGIN
 	COMMIT;
 END \$\$;
 SQL
-	check "tbl_update at $n rows: the first update reaches every row" test "$(sql fb \
-		"SELECT count(*) = $n AND count(DISTINCT id) = $n AND bool_and(grp = id % 64 + 1) FROM d$n" \
-		"DROP TABLE d$n")" = t
+		check "tbl_update at $n rows, run $r: the first update reaches every row" test "$(sql fb \
+			"SELECT count(*) = $n AND count(DISTINCT id) = $n AND bool_and(grp = id % 64 + 1) FROM d$n" \
+			"DROP TABLE d$n")" = t
+	done
 done
 
 # At 64 kB of work_mem every scale uses the same 4096-row delete batches.
-for n in "${SCALES[@]}"; do
-	load g$n "$n" "USING sift_table" "$PAD"
-	measured tbl_delete $n <<SQL
+for ((r = 1; r <= BULK_RUNS; r++)); do
+	for n in "${SCALES[@]}"; do
+		load g$n "$n" "USING sift_table" "$PAD"
+		measured tbl_delete $n <<SQL
 SET work_mem = '64kB';
 SET maintenance_work_mem = '4MB';
 DO \$\$ BEGIN
@@ -194,8 +197,9 @@ DO \$\$ BEGIN
 	COMMIT;
 END \$\$;
 SQL
-	check "tbl_delete at $n rows: the odd ids are left" test "$(sql fb "SELECT count(*) = $n / 2 AND bool_and(id % 2 = 1) FROM g$n" \
-		"DROP TABLE g$n")" == t
+		check "tbl_delete at $n rows, run $r: the odd ids are left" test "$(sql fb "SELECT count(*) = $n / 2 AND bool_and(id % 2 = 1) FROM g$n" \
+			"DROP TABLE g$n")" == t
+	done
 done
 
 load u "$UNIQUE_ROWS" "" "$PAD"
@@ -221,7 +225,7 @@ for line in open(path):
                               size=None if f[5] == "-" else int(f[5]), live=None if f[6] == "-" else int(f[6]), exact=int(f[7]),
                               buffers=int(f[8]), wal=int(f[9]), compact_rss=int(f[10]), cpu=int(f[11])))
 # repeated runs keep the least CPU, which host load can only raise, and the largest of every other counter
-rows = {case: {n: {k: (min if k == "cpu" else max)(r[k] for r in rs) for k in rs[0]} for n, rs in by.items()} for case, by in runs.items()}
+rows = {case: {n: {k: None if rs[0][k] is None else (min if k == "cpu" else max)(r[k] for r in rs) for k in rs[0]} for n, rs in by.items()} for case, by in runs.items()}
 out = ["TABLE case | peak_1x | peak_2x | peak_4x | alpha_mem | beta_exact | beta_rss | temp_bytes | alpha_disk | alpha_buffers | alpha_wal | alpha_cpu | verdict"]
 for case, by in rows.items():
     if case == "unique_build":
@@ -259,7 +263,7 @@ for case, by in rows.items():
         alpha_work = None
         if case != "col_autovacuum":
             assert all(by[n][metric] > 0 for n in ns), (case, metric)
-            larger = ns[-1:] if metric == "cpu" and case != "tbl_update" else ns[1:]
+            larger = ns[-1:] if metric == "cpu" else ns[1:]
             alpha_work = max(by[n][metric] / a[metric] * 4 * ns[0] / n for n in larger)
             k = len(runs[case][ns[0]])
             src = f"{'least' if metric == 'cpu' else 'largest'} of {k} runs" if k > 1 else "one run"

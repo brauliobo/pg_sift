@@ -328,9 +328,24 @@ retire_overflow(const SiftRowLockKey *k, MultiXactId mx)
 	sift_mx_free(&members);
 }
 
+/* The oldest idle table slot of stripe si for a commit of xid; *floor remembers the xid it found none older than, so the next settles of that xid skip the scan */
+static SiftRowLockEntry *
+settle_idle_slot(int si, TransactionId xid, TransactionId *floor)
+{
+	SiftRowLockEntry *dst = *floor == xid ? NULL : table_idle_slot(si);
+	TransactionId dx = dst != NULL ? XidFromFullTransactionId(dst->updater_fxid) : InvalidTransactionId;
+
+	if (dst == NULL || (TransactionIdIsValid(dx) && !TransactionIdPrecedes(dx, xid)))
+	{
+		*floor = xid;
+		return NULL;
+	}
+	return dst;
+}
+
 /* Gives the row back, the stripe locked: our holders go, our update is the commit's (kept for EvalPlanQual) or the abort's (forgotten); false for an entry that stays because an insert is staged or in flight (keep_staged). *overflow: the MultiXactId to retire once the lock is let go */
 static bool
-settle_locked(const SiftTouched *t, int si, bool commit, bool keep_staged, MultiXactId *overflow)
+settle_locked(const SiftTouched *t, int si, bool commit, bool keep_staged, MultiXactId *overflow, TransactionId *idle_floor)
 {
 	uint8	   *tag = NULL;
 	SiftRowLockEntry *e = sift_rowlock_find_tagged(rows, si, &t->key, &tag);
@@ -364,10 +379,12 @@ settle_locked(const SiftTouched *t, int si, bool commit, bool keep_staged, Multi
 					sift_rowlock_remove_tagged(rows, si, e, tag);
 					dst = sift_rowlock_add(rows, si, &k);
 				}
-				else if (commit && (dst = table_idle_slot(si)) != NULL)
+				else if (commit)
 				{
+					dst = settle_idle_slot(si, t->xid, idle_floor);
 					sift_rowlock_remove_tagged(rows, si, e, tag);
-					sift_rowlock_reset(rows, si, dst, &k);
+					if (dst != NULL)
+						sift_rowlock_reset(rows, si, dst, &k);
 				}
 				else
 					sift_rowlock_remove_tagged(rows, si, e, tag);
@@ -391,10 +408,11 @@ settle(const SiftTouched *t, bool commit, bool keep_staged)
 {
 	int			si = sift_rowlock_stripe_of(&t->key);
 	MultiXactId overflow = InvalidMultiXactId;
+	TransactionId idle_floor = InvalidTransactionId;
 	bool		settled;
 
 	sift_rowlock_stripe_acquire(rows, si, LW_EXCLUSIVE);
-	settled = settle_locked(t, si, commit, keep_staged, &overflow);
+	settled = settle_locked(t, si, commit, keep_staged, &overflow, &idle_floor);
 	stripe_unlock(si);
 	if (commit && MultiXactIdIsValid(overflow))
 		retire_overflow(&t->key, overflow);
@@ -437,6 +455,7 @@ settle_batch(const SiftTouched *recs, uint32 n, bool commit, bool keep_staged, b
 	for (uint32 lo = 0, hi; lo < n; lo = hi)
 	{
 		int			si = stripe[lo];
+		TransactionId idle_floor = InvalidTransactionId;
 
 		sift_rowlock_stripe_acquire(rows, si, LW_EXCLUSIVE);
 		for (hi = lo; hi < n && stripe[hi] == si; hi++)
@@ -445,7 +464,7 @@ settle_batch(const SiftTouched *recs, uint32 n, bool commit, bool keep_staged, b
 			bool		done;
 
 			overflow[hi] = InvalidMultiXactId;
-			done = settle_locked(t, si, commit, keep_staged, &overflow[hi]);
+			done = settle_locked(t, si, commit, keep_staged, &overflow[hi], &idle_floor);
 			if (settled != NULL)
 				settled[order[hi]] = done;
 			if (done && esc_loc != NULL)
@@ -877,26 +896,6 @@ sift_tbl_rowlock_mark_col_delta(Relation rel, uint64 tid, CommandId cid)
 	stripe_unlock(si);
 }
 
-static uint64
-range_bounds(uint64 lo, uint64 hi)
-{
-	return (lo & PG_UINT16_MAX) << 16 | (hi & PG_UINT16_MAX);
-}
-
-static bool
-stage_range(SiftRowLockEntry *e, FullTransactionId xid, uint64 bounds)
-{
-	uint16		lo = (uint16) (bounds >> 16), hi = (uint16) (bounds & PG_UINT16_MAX);
-	uint16		old_lo = (uint16) (e->updated_tid >> 16), old_hi = (uint16) (e->updated_tid & PG_UINT16_MAX);
-
-	if ((e->flags & SIFT_ROWLOCK_STAGED_INSERT) == 0)
-		return (e->updated_tid = bounds), true;
-	if (!FullTransactionIdEquals(e->updater_fxid, xid) || (e->flags & SIFT_ROWLOCK_NEED_FLUSH) != 0 || lo < old_lo || lo > old_hi + 1)
-		return false;
-	e->updated_tid = range_bounds(old_lo, Max(old_hi, hi));
-	return true;
-}
-
 static bool
 set_staged(Relation rel, uint64 tid, uint32 token, uint64 bounds, FullTransactionId xid, SubTransactionId sub)
 {
@@ -914,7 +913,7 @@ set_staged(Relation rel, uint64 tid, uint32 token, uint64 bounds, FullTransactio
 		e = sift_rowlock_find(rows, si, &k);
 		if (e == NULL && sift_touched_staged_count() < (uint32) sift_limit(rowlock_staged, SIFT_ROWLOCK_STAGED_CAP))
 			e = slot_for_write(si, &k, &out, bounds != 0);
-		if (e != NULL && (bounds == 0 || stage_range(e, xid, bounds)))
+		if (e != NULL && (bounds == 0 || sift_rowlock_stage_range(e, xid, bounds)))
 		{
 			sift_xact_touch();
 			sift_spec_stage(e, xid, token);
@@ -934,7 +933,7 @@ set_staged(Relation rel, uint64 tid, uint32 token, uint64 bounds, FullTransactio
 }
 
 bool sift_tbl_rowlock_set_staged(Relation rel, uint64 tid, uint32 token) { return set_staged(rel, tid, token, 0, GetCurrentFullTransactionId(), GetCurrentSubTransactionId()); }
-bool sift_tbl_rowlock_set_staged_range(Relation rel, uint64 lo, uint64 hi, TransactionId xid, SubTransactionId sub) { return set_staged(rel, sift_spec_range_key(lo), 0, range_bounds(lo, hi), sift_xid_fxid_at(GetTopFullTransactionId(), xid), sub); }
+bool sift_tbl_rowlock_set_staged_range(Relation rel, uint64 lo, uint64 hi, TransactionId xid, SubTransactionId sub) { return set_staged(rel, sift_spec_range_key(lo), 0, sift_rowlock_range_bounds(lo, hi), sift_xid_fxid_at(GetTopFullTransactionId(), xid), sub); }
 
 SiftRowLockEntry *
 sift_tbl_rowlock_find_locked(Relation rel, uint64 tid, LWLockMode mode, int *si, uint8 **tag)
