@@ -553,7 +553,7 @@ append_run(const StreamPar *p, StreamParBatch *b, const uint16 *rows, uint16 r0,
 StreamPar *
 sift_two_stream_par_new(const StreamPlan *plan, SiftAggGenKeys *codes, uint32 coded, StreamParSerial serial, void (*finish_fact)(void *),
 						StreamParEmit emit, StreamParEmitWords emit_words, void *arg, bool *rejected, TwoFold *fold,
-						const TwoDirectInput *inputs, TwoHash *spine, const List *spine_keys, bool disjoint)
+						const StreamOuterPlan *outer_plan)
 {
 	const SiftAggSpec *spec = plan->base->state->spec;
 	const SiftAggSpec *outer = plan->outer;
@@ -570,10 +570,7 @@ sift_two_stream_par_new(const StreamPlan *plan, SiftAggGenKeys *codes, uint32 co
 
 	if (available < 2 || sift_agg_exact_float || mem < sizeof(StreamPar) + 3 * per_batch + 2 * worker_bytes)
 		return NULL;
-	StreamOuterPlan partial = {0};
-	const Size	partial_bytes = fold != NULL &&
-		sift_two_stream_outer_plan(&partial, plan, inputs, fold, spine, spine_keys, codes, coded, disjoint) ?
-		sift_two_stream_outer_size(&partial) : 0;
+	const Size	partial_bytes = outer_plan != NULL ? sift_two_stream_outer_size(outer_plan) : 0;
 	const bool	use_partial = partial_bytes > 0 && mem >= sizeof(StreamPar) + 3 * (per_batch + partial_bytes) + 2 * worker_bytes;
 
 	if (use_partial)
@@ -601,7 +598,8 @@ sift_two_stream_par_new(const StreamPlan *plan, SiftAggGenKeys *codes, uint32 co
 
 	p->plan = plan;
 	p->fold = fold;
-	p->outer = partial;
+	if (use_partial)
+		p->outer = *outer_plan;
 	p->spec = spec;
 	p->codes = codes;
 	p->coded = coded;
@@ -615,7 +613,7 @@ sift_two_stream_par_new(const StreamPlan *plan, SiftAggGenKeys *codes, uint32 co
 	sift_two_stream_par_cont_init(&p->cont, plan->narms, cont_budget);
 	p->pool = palloc0((Size) (slots + 1) * sizeof(*p->pool));
 	if (use_partial)
-		sift_two_fold_partials(fold, partial.disjoint);
+		sift_two_fold_partials(fold, outer_plan->disjoint);
 	for (int i = 0; i <= slots; i++)
 		init_batch_bufs(p, &p->pool[i], results, use_partial, outer_budget);
 	p->stage = &p->pool[slots];

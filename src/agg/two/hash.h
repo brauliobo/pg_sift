@@ -24,6 +24,7 @@ extern int sift_two_hash_nkeys(const TwoHash *h);
 extern bool sift_two_hash_has_match(const TwoHash *h);
 extern bool sift_two_hash_null_safe(const TwoHash *h, int k);
 extern Oid sift_two_hash_spine_typid(const TwoHash *h, int k);
+extern Oid sift_two_hash_collid(const TwoHash *h, int k);
 extern TupleTableSlot *sift_two_hash_row_at(TwoHash *h, int64 idx, const Datum **keys_out, const bool **nulls_out);
 extern void sift_two_hash_mark_matched(TwoHash *h, int64 idx);
 extern void sift_two_hash_put_cell(TwoHash *h, TupleTableSlot *cell);

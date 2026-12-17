@@ -768,6 +768,12 @@ sift_two_hash_spine_typid(const TwoHash *h, int k)
 	return h->spine_typid[k];
 }
 
+Oid
+sift_two_hash_collid(const TwoHash *h, int k)
+{
+	return h->coll[k];
+}
+
 TupleTableSlot *
 sift_two_hash_row_at(TwoHash *h, int64 idx, const Datum **keys_out, const bool **nulls_out)
 {

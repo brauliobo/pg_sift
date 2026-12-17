@@ -4,6 +4,7 @@
 #include "utils/datum.h"
 #include "utils/memutils.h"
 
+#include "agg/safety.h"
 #include "col/f2/agg/unnest/two_stream_outer.h"
 #include "core/hash.h"
 
@@ -100,12 +101,14 @@ spine_key_hash(int nskeys, const int64 *vals, uint32 valid)
 
 bool
 sift_two_stream_spine_build(StreamOuterPlan *out, const StreamPlan *plan, const TwoDirectInput *inputs,
-							TwoFold *fold, TwoHash *spine, const List *spine_keys)
+							TwoFold *fold, TwoHash *spine, const List *spine_keys,
+							SiftAggGenKeys *codes, uint32 coded)
 {
 	const SiftAggSpec *spec = plan->outer;
 	const SiftAggSpec *base = plan->base->state->spec;
 	const int	nskeys = list_length(spine_keys);
 	const int64 nrows64 = sift_two_hash_nrows(spine);
+	int			var_key[SIFT_AGG_MAX_KEYS];
 
 	if (sift_two_hash_spilled(spine) || !sift_two_hash_unique_keys(spine) || sift_two_hash_has_match(spine) ||
 		nskeys <= 0 || nskeys > SIFT_AGG_MAX_KEYS || nskeys != sift_two_hash_nkeys(spine) || nrows64 > UINT32_MAX / 2)
@@ -121,9 +124,13 @@ sift_two_stream_spine_build(StreamOuterPlan *out, const StreamPlan *plan, const 
 		const int	att = v->varattno - 1;
 		const Oid	ct = v->vartype;
 		const Oid	st = sift_two_hash_spine_typid(spine, s);
+		const bool	fixed = sift_two_stream_outer_fixed_type(ct) && sift_two_stream_outer_fixed_type(st) &&
+			(ct == st || (sift_two_stream_outer_int_type(ct) && sift_two_stream_outer_int_type(st)));
+		const bool	str = !fixed && (ct == TEXTOID || ct == VARCHAROID) && st == ct &&
+			agg_coll_det(sift_two_hash_collid(spine, s));
 
-		if (!sift_two_stream_outer_fixed_type(ct) || !sift_two_stream_outer_fixed_type(st) ||
-			(ct != st && !(sift_two_stream_outer_int_type(ct) && sift_two_stream_outer_int_type(st))))
+		var_key[s] = -1;
+		if (!fixed && !str)
 			return false;
 		if (sift_two_hash_null_safe(spine, s))
 			sm->null_safe |= UINT32_C(1) << s;
@@ -139,19 +146,43 @@ sift_two_stream_spine_build(StreamOuterPlan *out, const StreamPlan *plan, const 
 				else
 				{
 					sm->src[a][s] = STREAM_OUTER_KEY_CONST;
-					sm->src_const[a][s] = sift_two_stream_outer_datum_word(ct, o->constant->constvalue);
+					if (fixed)
+						sm->src_const[a][s] = sift_two_stream_outer_datum_word(ct, o->constant->constvalue);
 				}
 			}
 			else if (o->slot >= 0 && o->slot < arm->state->spec->nkeys)
 			{
 				const int	j = arm->key[o->slot];
 
-				if (!sift_two_stream_outer_fixed_type(base->key[j].typid))
-					return false;
+				if (fixed)
+				{
+					if (!sift_two_stream_outer_fixed_type(base->key[j].typid))
+						return false;
+				}
+				else
+				{
+					if (base->key[j].typid != ct || codes == NULL || ((coded >> j) & 1) == 0 ||
+						!agg_coll_det(base->key[j].collid) || (var_key[s] >= 0 && var_key[s] != j))
+						return false;
+					var_key[s] = j;
+					sm->coded_keys |= UINT32_C(1) << s;
+				}
 				sm->src[a][s] = (int8) j;
 			}
 			else
 				return false;
+		}
+		if (str)
+		{
+			for (int a = 0; a < plan->narms; a++)
+			{
+				const StreamOutput *o = &plan->arm[a].out[att];
+
+				if (sm->src[a][s] == STREAM_OUTER_KEY_CONST)
+					sm->src_const[a][s] = var_key[s] >= 0 ?
+						sift_agg_genkeys_intern(codes, var_key[s], o->constant->constvalue) :
+						sift_two_stream_outer_add_lit(out, ct, o->constant->constvalue);
+			}
 		}
 	}
 	sm->nproj = 0;
@@ -192,7 +223,12 @@ sift_two_stream_spine_build(StreamOuterPlan *out, const StreamPlan *plan, const 
 				}
 				else
 				{
-					jk[s] = sift_two_stream_outer_datum_word(sift_two_hash_spine_typid(spine, s), rkeys[s]);
+					const Oid	st = sift_two_hash_spine_typid(spine, s);
+
+					jk[s] = sift_two_stream_outer_fixed_type(st) ?
+						sift_two_stream_outer_datum_word(st, rkeys[s]) :
+						var_key[s] >= 0 ? sift_agg_genkeys_intern(codes, var_key[s], rkeys[s]) :
+						sift_two_stream_outer_add_lit(out, st, rkeys[s]);
 					jv |= UINT32_C(1) << s;
 				}
 			}
@@ -262,8 +298,10 @@ sift_two_stream_spine_probe(const StreamOuterPlan *p, uint8 arm, SiftVec *const 
 		}
 		else
 		{
+			const Oid	t = ((sm->coded_keys >> s) & 1) ? INT8OID : base->key[src].typid;
+
 			svals[s] = direct_words != NULL ? direct_words[src] :
-				sift_two_stream_word(words[src], base->key[src].typid, row);
+				sift_two_stream_word(words[src], t, row);
 			svalid |= UINT32_C(1) << s;
 		}
 	}

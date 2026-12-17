@@ -651,6 +651,12 @@ sift_agg_genkeys_datum(const SiftAggGenKeys *g, int k, int64 code)
 	return sift_genkey_datum(g->gen[k], (uint32) code);
 }
 
+int64
+sift_agg_genkeys_intern(SiftAggGenKeys *g, int k, Datum d)
+{
+	return sift_genkey_intern(g->gen[k], d);
+}
+
 void
 sift_agg_genkeys_resolve(const SiftAggGenKeys *g, Datum *values, const bool *isnull, uint32 want)
 {

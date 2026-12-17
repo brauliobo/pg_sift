@@ -14,7 +14,7 @@
 #include "agg/settings.h"
 #include "agg/unnest/cells_int.h"
 #include "col/f2/agg/unnest/int.h"
-#include "col/f2/agg/unnest/two_stream_par.h"
+#include "col/f2/agg/unnest/two_stream_outer.h"
 #include "core/compat.h"
 #include "core/limits.h"
 
@@ -39,6 +39,9 @@ typedef struct StreamFold
 {
 	const StreamPlan *plan;
 	StreamPar *par;
+	StreamOuterPlan outer_plan;
+	StreamOuterBatch *outer;
+	uint16 outer_fact;
 	TwoFold *fold;
 	const TwoDirectInput *inputs;
 	TwoHash *spine;
@@ -181,6 +184,72 @@ finish_fact(void *arg)
 					return;
 				}
 			}
+		}
+	}
+	if (f->outer != NULL)
+	{
+		uint32		total_cells = 0;
+
+		for (int a = 0; a < p->narms; a++)
+			total_cells += f->arm[a].count;
+		if (total_cells > 0)
+		{
+			if (f->outer_fact == UINT16_MAX || !sift_two_stream_outer_can_fit(f->outer, total_cells))
+			{
+				sift_two_stream_outer_emit(f->fold, f->outer, f->codes, f->coded);
+				sift_two_stream_outer_reset(f->outer);
+				f->outer_fact = 0;
+			}
+			const uint16 fact = ++f->outer_fact;
+
+			for (int a = 0; a < p->narms && !sift_two_stream_outer_full(f->outer); a++)
+			{
+				const StreamArmCells *ac = &f->arm[a];
+
+				for (uint32 c = 0; c < ac->count && !sift_two_stream_outer_full(f->outer); c++)
+				{
+					const StreamCell *cell = &ac->cells[c];
+					StreamParContResult row;
+
+					row.arm = (uint8) a;
+					row.key_valid = cell->valid;
+					for (uint32 m = cell->valid; m != 0; m &= m - 1)
+					{
+						const int k = __builtin_ctz(m);
+
+						row.key[k] = ((f->coded >> k) & 1) ? DatumGetInt64(cell->key[k]) :
+							sift_two_stream_outer_datum_word(spec->key[k].typid, cell->key[k]);
+					}
+					row.agg_valid = 0;
+					for (int j = 0; j < spec->naggs; j++)
+					{
+						const AggAcc *acc = &cell->acc[j];
+						const bool avg = spec->agg[j].kind == SAGG_AVG;
+						const int64 n = avg ? fsum_count(acc) : acc->n;
+
+						if (avg)
+							row.agg[j].avg = n > 0 ? (fsum_value(acc) + 0.0) / (double) n : 0.0;
+						else
+							row.agg[j].count = n;
+						row.agg_valid |= (uint32) (!avg || n > 0) << j;
+					}
+					sift_two_stream_outer_add_words(f->outer, &row, fact);
+				}
+			}
+			if (!sift_two_stream_outer_full(f->outer))
+			{
+				for (int a = 0; a < p->narms; a++)
+				{
+					StreamArmCells *ac = &f->arm[a];
+
+					sift_two_stream_ht_reset(ac->ht, ac->ht_mask, &ac->count, &ac->ht_dirty);
+				}
+				f->have_fact = false;
+				return;
+			}
+			/* Single fact overflowed an empty outer batch: reset and fold this fact directly. */
+			sift_two_stream_outer_reset(f->outer);
+			f->outer_fact = 0;
 		}
 	}
 	for (int a = 0; a < p->narms; a++)
@@ -609,9 +678,23 @@ stream_scan(const StreamPlan *plan, TwoFold *fold, const TwoDirectInput *inputs,
 		sift_f2_unnest_xtest_open(u);
 		u->pull = sift_f2_pull_begin(u->host, u->snap, &u->ps);
 		/* Each ID belongs to one visible fact. Unfused arms and routed scans can revisit it. */
+		const bool	has_outer = fold != NULL &&
+			sift_two_stream_outer_plan(&f.outer_plan, plan, inputs, fold, spine, spine_keys,
+									   f.codes, f.coded, complete && src->router == NULL);
+
 		f.par = sift_two_stream_par_new(plan, f.codes, f.coded, stream_serial, finish_fact, stream_par_emit,
-										stream_par_emit_words, &f, &f.rejected, fold, inputs, spine, spine_keys,
-										complete && src->router == NULL);
+										stream_par_emit_words, &f, &f.rejected, fold, has_outer ? &f.outer_plan : NULL);
+		if (f.par == NULL && has_outer)
+		{
+			const Size	outer_bytes = sift_two_stream_outer_size(&f.outer_plan);
+
+			if (f.cell_bytes + outer_bytes <= f.budget)
+			{
+				f.outer = sift_two_stream_outer_new(&f.outer_plan, 0);
+				f.cell_bytes += outer_bytes;
+				sift_two_fold_partials(fold, f.outer_plan.disjoint);
+			}
+		}
 		PG_TRY();
 		{
 			while (!f.rejected && (b = sift_f2_pull_next(u->pull)) != NULL)
@@ -622,9 +705,12 @@ stream_scan(const StreamPlan *plan, TwoFold *fold, const TwoDirectInput *inputs,
 			sift_two_stream_par_flush(f.par, true);
 			if (f.have_fact && !f.rejected)
 				finish_fact(&f);
+			if (f.outer != NULL && !f.rejected)
+				sift_two_stream_outer_emit(f.fold, f.outer, f.codes, f.coded);
 		}
 		PG_FINALLY();
 		{
+			sift_two_stream_outer_free(f.outer);
 			sift_two_stream_par_close(f.par);
 		}
 		PG_END_TRY();

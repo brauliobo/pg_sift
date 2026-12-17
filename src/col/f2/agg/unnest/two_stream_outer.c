@@ -15,12 +15,14 @@
 #define STREAM_GROUPS SIFT_VEC_LEN
 #define STREAM_VALUES (2 * SIFT_VEC_LEN)
 
+enum { STREAM_OUTER_AGGS = 32 };	/* matches the 32-bit agg masks in StreamOuterPlan */
+
 typedef struct StreamOuterGroup
 {
 	int64		key[SIFT_AGG_MAX_KEYS];
 	uint32		key_valid;
 	uint64		hash;
-	uint16		last[STREAM_MAX_AGGS];
+	uint16		last[STREAM_OUTER_AGGS];
 } StreamOuterGroup;
 
 typedef struct StreamOuterDistinct
@@ -71,9 +73,7 @@ sift_two_stream_outer_plan(StreamOuterPlan *out, const StreamPlan *plan, const T
 	const SiftAggSpec *base = plan->base->state->spec;
 	bool		mixed_nonfixed_const = false;
 
-	(void) codes;
-	(void) coded;
-	if (spec->nkeys == 0 || spec->nsets != 0 || spec->naggs > STREAM_MAX_AGGS || spec->nfilters != 0)
+	if (spec->nkeys == 0 || spec->nsets != 0 || spec->naggs > STREAM_OUTER_AGGS || spec->nfilters != 0)
 		return false;
 	for (int k = 0; k < spec->nkeys; k++)
 	{
@@ -156,7 +156,7 @@ sift_two_stream_outer_plan(StreamOuterPlan *out, const StreamPlan *plan, const T
 		if (has_var && has_const && !sift_two_stream_outer_fixed_type(t))
 			mixed_nonfixed_const = true;
 	}
-	if (spine != NULL && !sift_two_stream_spine_build(out, plan, inputs, fold, spine, spine_keys))
+	if (spine != NULL && !sift_two_stream_spine_build(out, plan, inputs, fold, spine, spine_keys, codes, coded))
 		return false;
 	for (int j = 0; j < spec->naggs; j++)
 	{
@@ -224,7 +224,7 @@ sift_two_stream_outer_new(const StreamOuterPlan *p, uint64 seg_budget)
 	if (p->distinct != 0)
 	{
 		b->values = palloc(STREAM_VALUES * sizeof(*b->values));
-		b->value_at = palloc(2 * STREAM_VALUES * sizeof(*b->value_at));
+		b->value_at = palloc0(2 * STREAM_VALUES * sizeof(*b->value_at));
 	}
 	if (p->spine != NULL && p->spine->nrows > 0)
 	{
@@ -283,6 +283,25 @@ sift_two_stream_outer_reset(StreamOuterBatch *b)
 	b->full = false;
 	if (b->spine_words > 0)
 		memset(b->spine_matched, 0, (Size) b->spine_words * sizeof(uint64));
+}
+
+bool
+sift_two_stream_outer_can_fit(const StreamOuterBatch *b, uint32 est_cells)
+{
+	if (b->ngroups == 0)
+		return true;
+	if ((uint32) b->ngroups + est_cells > STREAM_GROUPS)
+		return false;
+	if (b->p->distinct != 0 &&
+		(uint64) b->nvalues + (uint64) est_cells * (uint64) b->p->plan->outer->naggs > STREAM_VALUES)
+		return false;
+	return true;
+}
+
+bool
+sift_two_stream_outer_full(const StreamOuterBatch *b)
+{
+	return b->full;
 }
 
 static bool
@@ -384,7 +403,7 @@ static bool
 save_distinct(StreamOuterBatch *b, int group, int agg, Datum value)
 {
 	const uint32 mask = 2 * STREAM_VALUES - 1;
-	uint32		at = (uint32) sift_fmix64(sift_fold64(group * STREAM_MAX_AGGS + agg, value)) & mask;
+	uint32		at = (uint32) sift_fmix64(sift_fold64(group * STREAM_OUTER_AGGS + agg, value)) & mask;
 
 	while (b->value_at[at] != 0)
 	{

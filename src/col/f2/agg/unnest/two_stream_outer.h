@@ -15,6 +15,7 @@ typedef struct StreamSpineMap
 	int8		src[32][SIFT_AGG_MAX_KEYS];
 	int64		src_const[32][SIFT_AGG_MAX_KEYS];
 	uint32		null_safe;
+	uint32		coded_keys;
 	uint32		nrows;
 	uint32		ht_mask;
 	uint32	   *ht;
@@ -55,7 +56,8 @@ extern bool sift_two_stream_outer_fixed_type(Oid t);
 extern int64 sift_two_stream_outer_datum_word(Oid t, Datum d);
 extern int64 sift_two_stream_outer_add_lit(StreamOuterPlan *out, Oid t, Datum d);
 extern bool sift_two_stream_spine_build(StreamOuterPlan *out, const StreamPlan *plan, const TwoDirectInput *inputs,
-										TwoFold *fold, TwoHash *spine, const List *spine_keys);
+										TwoFold *fold, TwoHash *spine, const List *spine_keys,
+										SiftAggGenKeys *codes, uint32 coded);
 extern int64 sift_two_stream_spine_probe(const StreamOuterPlan *p, uint8 arm, SiftVec *const *words, uint16 row,
 										 const int64 *direct_words, uint32 key_valid);
 
@@ -66,6 +68,8 @@ extern Size sift_two_stream_outer_size(const StreamOuterPlan *p);
 extern StreamOuterBatch *sift_two_stream_outer_new(const StreamOuterPlan *p, uint64 seg_budget);
 extern void sift_two_stream_outer_free(StreamOuterBatch *b);
 extern void sift_two_stream_outer_reset(StreamOuterBatch *b);
+extern bool sift_two_stream_outer_can_fit(const StreamOuterBatch *b, uint32 est_cells);
+extern bool sift_two_stream_outer_full(const StreamOuterBatch *b);
 extern void sift_two_stream_outer_begin_fact(StreamOuterBatch *b, uint32 est_cells);
 extern void sift_two_stream_outer_add(StreamOuterBatch *b, SiftVec *const *words, const StreamParResult *row, uint16 fact);
 extern void sift_two_stream_outer_add_words(StreamOuterBatch *b, const StreamParContResult *row, uint16 fact);

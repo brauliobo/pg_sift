@@ -69,6 +69,7 @@ extern uint32 sift_agg_genkeys_vec_hash(SiftAggGenKeys *g, int k, const SiftVec 
 extern bool sift_agg_genkeys_slice(const SiftAggGenKeys *g, const SiftBatchSel *bs, SiftVec *const *keyvec, uint64 cap, struct SiftBatchIter *it, SiftBatchSel *out);
 /* values[k] of a key that is generic and not NULL: the value of the code the table holds there (only the keys whose bit of want is set) */
 extern Datum sift_agg_genkeys_datum(const SiftAggGenKeys *g, int k, int64 code);
+extern int64 sift_agg_genkeys_intern(SiftAggGenKeys *g, int k, Datum d);
 extern void sift_agg_genkeys_resolve(const SiftAggGenKeys *g, Datum *values, const bool *isnull, uint32 want);
 extern uint64 sift_agg_genkeys_bytes(const SiftAggGenKeys *g);
 /*

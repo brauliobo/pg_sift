@@ -12,6 +12,7 @@
 #define STREAM_PAR_OVERFLOW UINT32_MAX
 
 typedef struct StreamPar StreamPar;
+typedef struct StreamOuterPlan StreamOuterPlan;
 typedef union StreamParValue
 {
 	int64 count;
@@ -43,7 +44,7 @@ typedef void (*StreamParSerial) (void *arg, const SiftBatchSel *bs, SiftVec *con
 
 extern StreamPar *sift_two_stream_par_new(const StreamPlan *plan, SiftAggGenKeys *codes, uint32 coded, StreamParSerial serial, void (*finish_fact)(void *),
 										 StreamParEmit emit, StreamParEmitWords emit_words, void *arg, bool *rejected, TwoFold *fold,
-										 const TwoDirectInput *inputs, TwoHash *spine, const List *spine_keys, bool disjoint);
+										 const StreamOuterPlan *outer_plan);
 extern uint64 sift_two_stream_par_batches(const StreamPar *par);
 extern bool sift_two_stream_par_batch(StreamPar *par, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *const *args);
 extern void sift_two_stream_par_flush(StreamPar *par, bool finish);
