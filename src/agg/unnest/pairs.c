@@ -553,6 +553,8 @@ sift_un_emit_pairs(const SiftUnEmit *em, const SiftVec *fact, const SiftVec *ele
 	sift_un_emit_derive_pairs(em, m);
 	if (em->row_slot >= 0)
 		sift_un_emit_row_numbers(em, m);
+	if (em->tid_slot >= 0)
+		sift_vec_gather(em->out[em->tid_slot], em->out_valid[em->tid_slot], em->out_data[em->tid_slot], em->tidv, em->pidx, m);
 	if (em->obs->n_active > 0)
 		sift_agg_pipe_run(em->pipe, em->out, em->obs);
 }

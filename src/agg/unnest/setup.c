@@ -219,13 +219,14 @@ sift_un_setup(SiftUnEmit *em, const SiftUnLayout *layout, SiftAggGroup *group, c
 	const SiftAggExt *x = spec->ext;
 	const int	derived = em->ncols + x->elem.ncols;
 	const int	flags = derived + spec->nderive;
-	const int	nslots = flags + x->ntests + (x->elem.semi ? 1 : 0);
+	const int	nslots = flags + x->ntests + (x->elem.semi ? 1 : 0) + (em->rows != NULL ? 1 : 0);
 	SiftVecType *type = palloc(nslots * sizeof(SiftVecType));
 
 	em->x = x;
 	em->nel = x->elem.ncols;
 	em->ntests = x->ntests;
-	em->row_slot = x->elem.semi ? nslots - 1 : -1;
+	em->row_slot = x->elem.semi ? flags + x->ntests : -1;
+	em->tid_slot = em->rows != NULL ? nslots - 1 : -1;
 	em->nan_refused = palloc(em->ncols * sizeof(bool));
 	em->out_nan = palloc(em->ncols * sizeof(uint64 *));
 	for (int i = 0; i < em->ncols; i++)
@@ -241,7 +242,7 @@ sift_un_setup(SiftUnEmit *em, const SiftUnLayout *layout, SiftAggGroup *group, c
 		type[derived + k] = spec->derive[k].kind == SVD_PG_EXPR ? sift_agg_pgexpr_vec_type(spec, &spec->derive[k]) : SVEC_F64;
 	for (int s = flags; s < nslots; s++)
 		type[s] = SVEC_I64;
-	em->pipe = sift_agg_pipe_new(CurrentMemoryContext, spec, group, NULL, nslots, type);
+	em->pipe = sift_agg_pipe_new(CurrentMemoryContext, spec, group, em->rows, nslots, type);
 	if (em->row_slot >= 0)
 		sift_agg_pipe_semi(em->pipe, em->row_slot);
 	if (star != NULL)

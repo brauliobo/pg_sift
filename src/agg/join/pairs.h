@@ -95,7 +95,8 @@ sift_agg_join_merge_sorts_outer(const MergePath *m)
 	return m->outersortkeys != NIL && sift_merge_outer_presorted(m) == 0;
 }
 /* Fact reads for a star with raising quals, including relations that must be physically empty to skip fact. */
-extern SiftAggEmptyReads sift_agg_join_fact_empty_reads(PlannerInfo *root, RelOptInfo *out, Relids cut, const RelOptInfo *fact, Relids *none_rels);
+extern SiftAggEmptyReads sift_agg_join_fact_empty_reads(PlannerInfo *root, RelOptInfo *out, Relids cut, const RelOptInfo *fact,
+														const struct SiftAggJoinShape *sh, Relids *none_rels, bool *cut_equi_only);
 /* A condition of a relation of rels, or what its sub-select, VALUES, function or CTE computes, may raise: the node reads a dimension before the first fact row, where PostgreSQL may never read it */
 extern bool sift_agg_join_dim_quals_raise(PlannerInfo *root, Relids rels);
 extern bool sift_agg_join_eclasses_raise(PlannerInfo *root, Relids rels);

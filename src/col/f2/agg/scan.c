@@ -30,6 +30,7 @@
 #include "agg/test_gucs.h"
 #include "agg/cube.h"
 #include "col/f2/agg/preagg.h"
+#include "col/f2/agg/unnest/run.h"
 #include "agg/scope/scope.h"
 #include "agg/star/run.h"
 #include "agg/vet.h"
@@ -993,6 +994,11 @@ sift_agg_scan_rows(const SiftAggSpec *spec, SiftAggRows *rows, SiftAggGroup *tot
 {
 	AggScan		s = {.spec = spec,.rows = rows,.group = totals,.stats = stats,.router = router};
 
+	if (spec->ext != NULL && spec->ext->unnest)
+	{
+		sift_agg_unnest_scan_rows(spec, rows, totals, star, heap, index, keys, nkeys, snap, router, stats);
+		return;
+	}
 	if (index == NULL)
 		sift_f2_agg_scan_table_run(&s, heap, quals, snap, NULL, 0, star, next_chunk, chunk_arg);
 	else

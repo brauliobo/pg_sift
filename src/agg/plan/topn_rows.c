@@ -31,6 +31,8 @@
 #include "agg/plan/part.h"
 #include "agg/plan/qual.h"
 #include "agg/plan/rows.h"
+#include "agg/plan/unnest.h"
+#include "agg/unnest/exists.h"
 #include "agg/group/topk.h"
 #include "agg/jsonb_check.h"
 #include "agg/engine.h"
@@ -117,6 +119,14 @@ sift_agg_rows_explain(ExplainState *es, const SiftAggSpec *spec)
 /* the format keeps the best rows of the relation, and what the spec asks beyond them (the aggregates of the whole set, the keys computed from columns, the dimensions of a join, a text match) when it serves that;
  * a key computed from columns, and a column the node gives from its scan, is the value of the column in the heap row, which only a store that reads its values exactly gives */
 static bool
+rows_tests_ok(const AggPlan *p)
+{
+	return !p->is_table && p->ops != NULL && p->ops->order != NULL &&
+		(p->ops->order->rows_serves & SIFT_ROWS_MORSELS) != 0 &&
+		p->ops->jsonb != NULL && p->ops->jsonb->unnest_raise_rows;
+}
+
+static bool
 rows_served(const AggPlan *p)
 {
 	const SiftOrderOps *order = p->ops->order;
@@ -124,6 +134,8 @@ rows_served(const AggPlan *p)
 	const uint8 asks = (p->spec.naggs > 0 ? SIFT_ROWS_TOTALS : 0) | (p->spec.nderive > 0 ? SIFT_ROWS_DERIVED : 0) | (p->spec.ext != NULL ? SIFT_ROWS_STAR : 0) |
 		(OidIsValid(p->spec.text_indexoid) ? SIFT_ROWS_TEXT : 0);
 
+	if (p->spec.ext != NULL && p->spec.ext->unnest && (!p->spec.ext->row_tests || !rows_tests_ok(p) || OidIsValid(p->spec.text_indexoid)))
+		return false;
 	return order != NULL && order->scan_rows != NULL && (order->rows_serves & asks) == asks && ((p->spec.nderive == 0 && !p->rows_from_store) || sift_agg_values_exact(&rel));
 }
 
@@ -131,8 +143,14 @@ rows_served(const AggPlan *p)
 static bool
 rows_quals(AggPlan *p)
 {
-	const bool	ok = sift_agg_compile_quals(p);
+	const bool	seeded = p->xseed == NULL && rows_tests_ok(p) && sift_agg_unnest_exists_seed(p, NULL);
+	bool		ok;
 
+	if (seeded)
+		p->spec.ext = p->xseed;
+	ok = sift_agg_compile_quals(p);
+	if (ok && seeded)
+		ok = sift_agg_unnest_ready(p);
 	if (!ok)
 		sift_agg_single_refused(p);
 	return ok;
@@ -433,13 +451,16 @@ rows_path(AggPlan *p, uint32 k, double offered, Cost scan, double fed, List *dim
 	CustomPath *path;
 
 	p->spec.topn_desc = sift_agg_topn_desc(root, p->spec.ntopk);
+	if (p->tests != NIL && dims == NIL)
+		scan += sift_agg_unnest_exists_cost(p) * (p->spec.key_share > 0.0 ? p->spec.key_share : 1.0);
 	scan += rows_order_cost(p, bound, kept, fed, page) + sort_exprs_cost(root, fed) +
 		sift_agg_fetch_cost(p->is_table) * (kept - bound) + target.startup;
 	price = (Path) {.startup_cost = scan + dims_startup,
 		.total_cost = scan + (cpu_tuple_cost + target.per_tuple) * kept + fetch_cost(p, Max(kept - offset_rows(root->parse), 0.0)) + dims_total};
 	path = (CustomPath *) sift_agg_make_path(p->out, sift_agg_group_methods(), price.startup_cost, price.total_cost, kept, order,
 												 NIL, dims);
-	if (k != SIFT_AGG_ROWS_ALL && (p->ops->order->rows_serves & SIFT_ROWS_MORSELS) && order == root->sort_pathkeys)
+	if (k != SIFT_AGG_ROWS_ALL && (p->ops->order->rows_serves & SIFT_ROWS_MORSELS) && order == root->sort_pathkeys &&
+		(p->spec.ext == NULL || !p->spec.ext->unnest))
 		p->spec.serial_because = sift_agg_par_add_rows(root, p->rel, &p->spec, path, p->scan_tlist, scan, dims_startup);
 	else
 		p->spec.serial_because = sift_agg_par_rows_serial_why(root, p->rel, dims != NIL);

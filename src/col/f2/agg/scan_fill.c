@@ -11,6 +11,7 @@
 
 #include "agg/datum.h"
 #include "agg/engine.h"
+#include "agg/ext.h"
 #include "agg/filter/eval.h"
 #include "agg/filter/pg.h"
 #include "agg/win/datebin_pg.h"
@@ -951,12 +952,50 @@ count_rereads(AggScan *s, int n)
 		s->stats->heap_reread_rows += pg_popcount64(s->read_again[w]);
 }
 
+/* Pre-filter batch rows by equi/semi dimensions ahead of raising WHERE casts when cut_equi_only holds. */
+static bool
+cut_equi_filter(AggScan *s, int n)
+{
+	SiftAggPipe *p = s->pipe;
+	const SiftAggExt *x = s->spec->ext;
+	const int	nd = x->elem.semi ? p->ndims : x->td_after;
+	uint32		active = 0;
+
+	for (int d = 0; d < nd; d++)
+	{
+		const SiftAggXDim *xd = &x->dim[d];
+		SiftStarProbe pr = {.n = (uint16) n,.active = s->bs.mask};
+
+		if (p->dim[d] == NULL || p->found[d] != NULL ||
+			(xd->mode != SAGG_J_INNER_EQUI && xd->mode != SAGG_J_SEMI_EQUI) ||
+			xd->first_row || xd->probed || xd->nkeys == 0)
+			continue;
+		for (int k = 0; k < xd->nkeys; k++)
+		{
+			const int	slot = p->fslot[d][k];
+
+			if (!sift_agg_xdim_key_is_col(xd, k) || xd->fsrc[k] != SAGG_SRC_ATTR || slot < 0 || slot >= s->ncols)
+				return true;
+			pr.key[k] = s->fact[slot];
+		}
+		sift_star_probe(p->dim[d], &pr, p->match);
+		sift_star_apply(p->dim[d], p->match, NULL, (uint16) n, s->bs.mask);
+	}
+	for (int w = 0; w < (n + 63) / 64; w++)
+		active += pg_popcount64(s->bs.mask[w]);
+	s->bs.n_active = (uint16) active;
+	s->bs.all_active = active == (uint32) n;
+	s->bs.has_sel = false;
+	return active > 0;
+}
+
 /* Qual-first staged materialization: uncast WHERE -> WHERE -> join -> group/FILTER -> surviving args (skipping empty FILTER gates), preserving PG error order. */
 bool
 sift_f2_agg_fold_prepare(AggScan *s, const ColView *views, const float4 *score, const uint64 *tid, uint64 part_gen, int off, int n)
 {
 	uint64	  **raises = NULL;
 	SiftBatchSel uncast_bs = s->bs;
+	bool		join_filled = false;
 
 	reset_slice_state(s);
 	if (s->bq_uncast != NULL)
@@ -970,6 +1009,20 @@ sift_f2_agg_fold_prepare(AggScan *s, const ColView *views, const float4 *score, 
 			count_rereads(s, n);
 			return false;
 		}
+	}
+	if (s->bq != NULL && s->pipe != NULL && s->spec->ext != NULL && s->spec->ext->cut_equi_only)
+	{
+		if (s->bq_uncast == NULL)
+			fill_stage_cols(s, SAGG_STAGE_UNCAST_WHERE, views, tid, score, part_gen, off, n, s->bs.mask, s->bs.n_active, &raises);
+		fill_stage_cols(s, SAGG_STAGE_JOIN, views, tid, score, part_gen, off, n, s->bs.mask, s->bs.n_active, &raises);
+		join_filled = true;
+		if (!cut_equi_filter(s, n))
+		{
+			SIFT_EL_ADD(SIFT_EL_REJECTED_GRANULES_SKIPPED, 1);
+			count_rereads(s, n);
+			return false;
+		}
+		uncast_bs = s->bs;
 	}
 	if (s->bq != NULL)
 	{
@@ -994,7 +1047,8 @@ sift_f2_agg_fold_prepare(AggScan *s, const ColView *views, const float4 *score, 
 			return false;
 		}
 	}
-	fill_stage_cols(s, SAGG_STAGE_JOIN, views, tid, score, part_gen, off, n, s->bs.mask, s->bs.n_active, &raises);
+	if (!join_filled)
+		fill_stage_cols(s, SAGG_STAGE_JOIN, views, tid, score, part_gen, off, n, s->bs.mask, s->bs.n_active, &raises);
 	fill_stage_cols(s, SAGG_STAGE_GROUP_FILTER, views, tid, score, part_gen, off, n, s->bs.mask, s->bs.n_active, &raises);
 	if (s->has_gated_args && s->gate_clause != NULL)
 	{

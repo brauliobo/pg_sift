@@ -453,9 +453,10 @@ agg_run_fused(SiftAggState *st, SiftAggFuseCohort *c, EState *estate)
 static void
 scan_rows_with_text(SiftAggState *st, SiftAggScanSrc *src, Snapshot snap, SiftAggStarRun *star)
 {
+	const bool	unnest = src->spec->ext != NULL && src->spec->ext->unnest;
 	SiftAggText *text = exec_text_begin(st);
 	ScanKey		keys = src->keys;
-	int			nkeys = src->nkeys;
+	int			nkeys = unnest ? 0 : src->nkeys;
 
 	if (star != NULL && src->index != NULL)
 		keys = sift_agg_star_scan_keys(star, src->index, keys, nkeys, src->ops->zone->in_keys_max, &nkeys);

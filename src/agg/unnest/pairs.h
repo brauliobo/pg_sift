@@ -72,11 +72,14 @@ typedef struct SiftUnEmit
 	const SiftAggSpec *spec;
 	const SiftAggExt *x;
 	SiftAggPipe *pipe;
+	struct SiftAggRows *rows;
 	SiftBatchSel *obs;
 	int			ncols;
 	int			nel;
 	int			row_slot;
+	int			tid_slot;
 	int			ntests;
+	const SiftVec *tidv;
 	bool	   *eused;
 	bool	   *flag_used;
 	const SiftVec *flagv;

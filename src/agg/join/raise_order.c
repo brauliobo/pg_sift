@@ -397,7 +397,7 @@ star_filter_covers_cut(const AggPlan *p, const SiftAggJoinShape *sh, Relids *sf_
 
 	if (sf_rels != NULL)
 		*sf_rels = NULL;
-	if (x == NULL || !x->unnest || x->row_tests || x->elem.semi || sh->splits != NIL)
+	if (x == NULL || x->elem.semi || sh->splits != NIL)
 		return false;
 	if (x->resid != NIL)
 		foreach_node(RestrictInfo, ri, sh->resid)
@@ -513,6 +513,38 @@ sorted_beaten(PlannerInfo *root, RelOptInfo *out, Path *s, List *winners)
 	return false;
 }
 
+/* True when path p sorts all of its input before emitting a row (Sort under Projection/GatherMerge). */
+static bool
+path_sorts_all(const Path *p)
+{
+	while (IsA(p, ProjectionPath) || IsA(p, GatherMergePath))
+		p = IsA(p, ProjectionPath) ? ((const ProjectionPath *) p)->subpath : ((const GatherMergePath *) p)->subpath;
+	return IsA(p, SortPath);
+}
+
+/* True when LIMIT / tuple_fraction cannot make PostgreSQL pick any path in `paths` on startup cost:
+ * the query has an ORDER BY with no window/distinct/group above it, and every path in `paths` either
+ * already has a full Sort above the join (in UPPERREL_ORDERED) or has zero presorted prefix for
+ * sort_pathkeys (so PostgreSQL must place a full Sort above it before Limit). */
+static bool
+limit_sorts_all(PlannerInfo *root, const List *paths)
+{
+	if (root->parse->sortClause == NIL || root->sort_pathkeys == NIL ||
+		root->window_pathkeys != NIL || root->distinct_pathkeys != NIL ||
+		root->group_pathkeys != NIL || root->parent_root != NULL)
+		return false;
+	foreach_ptr(Path, p, paths)
+	{
+		int			presorted = 0;
+
+		if (path_sorts_all(p))
+			continue;
+		if (pathkeys_count_contained_in(root->sort_pathkeys, p->pathkeys, &presorted) || presorted > 0)
+			return false;
+	}
+	return true;
+}
+
 static bool
 cut_param_rels_match(PlannerInfo *root, RelOptInfo *out, const SiftAggJoinShape *sh, Relids sf_rels)
 {
@@ -531,7 +563,8 @@ cut_param_rels_match(PlannerInfo *root, RelOptInfo *out, const SiftAggJoinShape 
 		else if (p)
 			param = lappend(param, path);
 	}
-	if (unparam != NIL && (root->parse->limitCount != NULL || root->tuple_fraction > 0.0))
+	if (unparam != NIL && (root->parse->limitCount != NULL || root->tuple_fraction > 0.0) &&
+		!limit_sorts_all(root, unparam))
 		return false;
 	if (root->window_pathkeys != NIL || root->distinct_pathkeys != NIL || root->sort_pathkeys != NIL || root->group_pathkeys != NIL || root->query_pathkeys != NIL)
 		foreach_ptr(Path, s, unparam)
@@ -543,20 +576,26 @@ cut_param_rels_match(PlannerInfo *root, RelOptInfo *out, const SiftAggJoinShape 
 static bool
 unparam_cut_safe(PlannerInfo *root, RelOptInfo *out, Index fact_relid, Relids elem_rels, SiftAggEmptyReads *reads_out, Relids *none_rels_out)
 {
-	List	   *paths = sift_agg_join_own_paths(root, out), *unparam = NIL, *par_u = NIL;
+	List	   *paths = sift_agg_join_own_paths(root, out), *unparam = NIL, *cut_paths = NIL, *par_u = NIL;
 	Path	   *cheapest_par = NULL;
+	const bool	has_limit = root->parse->limitCount != NULL || root->tuple_fraction > 0.0;
 
-	if (paths == NIL || root->parse->limitCount != NULL || root->tuple_fraction > 0.0 ||
-		bms_is_member(fact_relid, cut_rels(root, (Path *) linitial(paths))))
+	if (paths == NIL || bms_is_member(fact_relid, cut_rels(root, (Path *) linitial(paths))))
 		return false;
 	foreach_ptr(Path, p, paths)
 		if (!bms_is_member(fact_relid, cut_rels(root, p)))
 			unparam = lappend(unparam, p);
-	foreach_ptr(Path, p, paths)
-		if (bms_is_member(fact_relid, cut_rels(root, p)) && !sorted_beaten(root, out, p, unparam))
+		else
+			cut_paths = lappend(cut_paths, p);
+	if (has_limit && !limit_sorts_all(root, cut_paths))
+		return false;
+	foreach_ptr(Path, p, cut_paths)
+		if (!sorted_beaten(root, out, p, unparam))
 			return false;
 	if (out->consider_parallel && out->partial_pathlist != NIL)
 	{
+		List	   *par_cut = NIL;
+
 		foreach_ptr(Path, p, out->partial_pathlist)
 			if (!sift_agg_join_has_opaque_custom_path(p))
 			{
@@ -564,11 +603,15 @@ unparam_cut_safe(PlannerInfo *root, RelOptInfo *out, Index fact_relid, Relids el
 					cheapest_par = p;
 				if (!bms_is_member(fact_relid, cut_rels(root, p)))
 					par_u = lappend(par_u, p);
+				else
+					par_cut = lappend(par_cut, p);
 			}
 		if (cheapest_par != NULL && bms_is_member(fact_relid, cut_rels(root, cheapest_par)))
 			return false;
-		foreach_ptr(Path, p, out->partial_pathlist)
-			if (!sift_agg_join_has_opaque_custom_path(p) && p->pathkeys != NIL && bms_is_member(fact_relid, cut_rels(root, p)) && !sorted_beaten(root, out, p, par_u))
+		if (has_limit && !limit_sorts_all(root, par_cut))
+			return false;
+		foreach_ptr(Path, p, par_cut)
+			if (p->pathkeys != NIL && !sorted_beaten(root, out, p, par_u))
 				return false;
 	}
 	*reads_out = sift_agg_join_empty_reads_paths_dims(root, unparam, cheapest_par, fact_relid, elem_rels, none_rels_out);
@@ -667,13 +710,39 @@ fact_probed_raises(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 	return false;
 }
 SiftAggEmptyReads
-sift_agg_join_fact_empty_reads(PlannerInfo *root, RelOptInfo *out, Relids cut, const RelOptInfo *fact, Relids *none_rels)
+sift_agg_join_fact_empty_reads(PlannerInfo *root, RelOptInfo *out, Relids cut, const RelOptInfo *fact,
+							   const SiftAggJoinShape *sh, Relids *none_rels, bool *cut_equi_only)
 {
 	*none_rels = NULL;
+	*cut_equi_only = false;
 	if (!agg_planned_rinfos_may_raise(root, fact->baserestrictinfo))
 		return SAGG_EMPTY_NONE;
 	if (bms_is_member(fact->relid, cut))
-		return SAGG_EMPTY_UNKNOWN;
+	{
+		SiftAggEmptyReads reads;
+		Relids		sf_rels = NULL;
+		bool		guarded = false;
+
+		foreach_node(RestrictInfo, ri, fact->baserestrictinfo)
+			guarded |= sift_agg_guarded_qual(root, fact, ri) != ri->clause;
+		if (!guarded && sh != NULL)
+		{
+			for (int d = 0; d < sh->nd; d++)
+				if (sh->dim[d].mode == SAGG_J_INNER_EQUI || sh->dim[d].mode == SAGG_J_SEMI_EQUI)
+					sf_rels = bms_add_members(sf_rels, sh->dim[d].rels);
+			if (!bms_is_empty(sf_rels) && cut_param_rels_match(root, out, sh, sf_rels))
+			{
+				bms_free(sf_rels);
+				*cut_equi_only = true;
+				return SAGG_EMPTY_NONE;
+			}
+			bms_free(sf_rels);
+		}
+		if (!unparam_cut_safe(root, out, fact->relid, NULL, &reads, none_rels))
+			return SAGG_EMPTY_UNKNOWN;
+		return reads == SAGG_EMPTY_FIRST && alternative_subplan((Node *) sift_agg_join_first_quals(root, fact), NULL) ?
+			SAGG_EMPTY_UNKNOWN : reads;
+	}
 	const SiftAggEmptyReads reads = sift_agg_join_empty_reads_dims(root, out, fact->relid, NULL, none_rels);
 	return reads == SAGG_EMPTY_FIRST && alternative_subplan((Node *) sift_agg_join_first_quals(root, fact), NULL) ?
 		SAGG_EMPTY_UNKNOWN : reads;

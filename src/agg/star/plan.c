@@ -47,6 +47,8 @@
 #include "agg/join/pairs.h"
 #include "agg/join/push.h"
 #include "agg/join/series_plan.h"
+#include "agg/join/shape.h"
+#include "agg/jsonb_check.h"
 #include "agg/safety.h"
 #include "agg/scope/route.h"
 #include "agg/settings.h"
@@ -287,6 +289,7 @@ typedef struct StarStmt
 	double		lift_rows;		/* AggPlan.lift_rows */
 	SiftAggEmptyReads empty_reads;
 	uint32		dim_empty_none;
+	bool		cut_equi_only;
 } StarStmt;
 
 /* the tests of the elements of the fact's arrays among its quals and FILTERs make each row of it one pair of the scan of an unnest, which probes the dimensions (not a sift_table's pipe of rows) */
@@ -294,15 +297,26 @@ static bool
 star_compile_fn(AggPlan *p, const void *arg)
 {
 	const StarStmt *s = arg;
-	const bool	tests = s->goal->topk == 0 && !p->is_table && sift_agg_unnest_exists_seed(p, s->goal->extra);
+	const bool	allow_tests = s->goal->topk == 0 || (p->ops->order != NULL &&
+		(p->ops->order->rows_serves & SIFT_ROWS_MORSELS) != 0 && p->ops->jsonb != NULL && p->ops->jsonb->unnest_raise_rows);
+	const bool	tests = allow_tests && !p->is_table && sift_agg_unnest_exists_seed(p, s->goal->extra);
 	bool		compiled;
 
+	if (s->cut_equi_only && (p->ops->jsonb == NULL || !p->ops->jsonb->unnest_raise_rows))
+		return false;
 	p->pg_input = s->input_rel;
 	p->check_path_avg = p->ops->zone != NULL && p->ops->jsonb != NULL && p->ops->jsonb->float8_paths_bounded != NULL;
 	compiled = seed_dims(p, s->dims, s->nd) &&
-		(tests ? sift_agg_unnest_exists_compile(p, s->goal->extra, s->goal->group_exprs) : star_compile(p, s->goal));
+		(tests && s->goal->topk == 0 ? sift_agg_unnest_exists_compile(p, s->goal->extra, s->goal->group_exprs) :
+		 star_compile(p, s->goal) && (!tests || sift_agg_unnest_ready(p)));
+	if (compiled && s->cut_equi_only && p->spec.indexqual != NIL &&
+		agg_planned_qual_may_raise(p->root, sift_agg_strip_safe_json_casts(p, (Node *) p->spec.indexqual)))
+		return false;
 	if (compiled)
 	{
+		p->xseed->cut_equi_only = s->cut_equi_only;
+		if (s->cut_equi_only)
+			p->xseed->quals_first = false;
 		p->xseed->empty_reads = s->empty_reads;
 		p->xseed->dim_empty_none = s->dim_empty_none;
 		p->xseed->first_quals = s->empty_reads == SAGG_EMPTY_FIRST ? sift_agg_join_first_quals(p->root, p->rel) : NIL;
@@ -344,7 +358,8 @@ star_add_fn(AggPlan *p, const void *arg)
 	key_prune(p, s->dims, s->nd);
 	if (s->goal->topk == 0)
 		sift_agg_scope_route_price(p, s->input_rows);
-	star_add(p, s->goal, s->input_rows, children, xs, xt + (p->xseed->row_tests ? sift_agg_unnest_exists_cost(p) : 0));
+	star_add(p, s->goal, s->input_rows, children, xs,
+			 xt + (p->xseed->row_tests ? sift_agg_unnest_exists_cost(p) * (p->spec.key_share > 0.0 ? p->spec.key_share : 1.0) : 0));
 }
 
 /* the plan each dimension is read with: its cheapest, or the one that probes it by the constant keys of the fact table's filter */
@@ -439,7 +454,25 @@ try_fact(PlannerInfo *root, RelOptInfo *input_rel, Relids base, RelOptInfo *outp
 	}
 	if (!joins_ok(root, dims, nd) || !equivalence_keys(root, base, fact->relid, dims, nd) || !join_clause_keys(root, base, fact->relid, dims, nd))
 		return;
-	stmt.empty_reads = sift_agg_join_fact_empty_reads(root, output_rel, goal->cut, fact, &none_rels);
+	{
+		SiftAggJoinShape sh = {.fact = fact,.nd = nd};
+
+		for (int d = 0; d < nd; d++)
+		{
+			sh.dim[d].rel = dims[d].rel;
+			sh.dim[d].rels = dims[d].rel->relids;
+			sh.dim[d].mode = dims[d].left ? SAGG_J_LEFT_EQUI : SAGG_J_INNER_EQUI;
+			sh.dim[d].nkeys = dims[d].nkeys;
+			for (int k = 0; k < dims[d].nkeys; k++)
+			{
+				sh.dim[d].key[k] = dims[d].dvar[k];
+				sh.dim[d].probe[k] = (const Node *) dims[d].fvar[k];
+				sh.dim[d].kopno[k] = dims[d].kopno[k];
+				sh.dim[d].kcoll[k] = dims[d].kcoll[k];
+			}
+		}
+		stmt.empty_reads = sift_agg_join_fact_empty_reads(root, output_rel, goal->cut, fact, &sh, &none_rels, &stmt.cut_equi_only);
+	}
 	if (stmt.empty_reads == SAGG_EMPTY_UNKNOWN)
 		return;
 	for (int rti = -1; (rti = bms_next_member(none_rels, rti)) >= 0;)
