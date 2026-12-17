@@ -563,6 +563,10 @@ compact_full_rebuild(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, S
 	if (spec->defer_rebuild != NULL)
 	{
 		*spec->defer_rebuild = true;
+#ifdef SIFT_TESTING
+		if (stats != NULL)
+			stats->internal_rebuild_reason = reason;
+#endif
 		return;
 	}
 	SiftScopeBuildSpec bs = *spec;

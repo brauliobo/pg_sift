@@ -163,6 +163,7 @@ typedef struct SiftScopeHandoffPlan
 	uint32		nproduced_added;
 	uint32		nextra_added;
 	SiftScopeNewPart *extra_added;
+	uint64	   *extra_added_bytes;
 	StringInfoData v3_part_dir;
 	SiftScopePartMapEntry *new_parts;
 	uint64	   *owners;
@@ -176,6 +177,7 @@ typedef struct SiftScopeHandoffPlan
 	SiftScopePool remap_pool;
 	bool		has_remap_pool;
 	bool		has_remapped_meta;
+	SiftScopePoolBudget *pool_budget;
 } SiftScopeHandoffPlan;
 
 extern void sift_f2s_handoff_rewrite_ent_route(SiftScopeWrite *out, const SiftScopeSection *old_sec,

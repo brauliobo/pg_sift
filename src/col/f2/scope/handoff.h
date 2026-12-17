@@ -7,6 +7,7 @@
 
 #include "storage/sharedfileset.h"
 
+#include "col/f2/cube/meta.h"
 #include "col/f2/scope/lz4file.h"
 
 /* What a participant wrote, in the shared memory of the build */
@@ -28,6 +29,8 @@ typedef struct SiftHandoffWriter
 	MemoryContext mcxt;		/* the participant's: the file and its writer are made on the first byte past the slot, under any caller */
 	BufFile    *file;
 	SiftLz4Writer lz4;
+	SiftScopePoolBudget *budget;
+	uint64		budget_held;
 } SiftHandoffWriter;
 
 typedef struct SiftHandoffReader
@@ -38,6 +41,7 @@ typedef struct SiftHandoffReader
 } SiftHandoffReader;
 
 extern void sift_handoff_writer_init(SiftHandoffWriter *w, char *shm, uint64 cap, SharedFileSet *fs, const char *name, MemoryContext mcxt);
+extern void sift_handoff_writer_set_budget(SiftHandoffWriter *w, SiftScopePoolBudget *budget);
 extern void sift_handoff_write(void *arg, const void *bytes, uint64 len);
 /* The tail compressed and its file closed: what a reader needs */
 extern SiftHandoffLen sift_handoff_finish(SiftHandoffWriter *w);

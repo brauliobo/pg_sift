@@ -231,7 +231,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `91ba6c1ebf79635a1516eb483ee8e7f0980d99e4c137e8d286c308ff123eb857`.
+Schema 1, `e713a52b662722f7d6ea07a6bc48a0d0ba4858c67a1ef222b3d23c7ddf82ecfb`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -607,7 +607,7 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `scope.pair.ckpt_v2` | `stage_flush.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@sift_pck2_stage_flush` | `scope_pair/ckpt_v2` |
 | `scope.pair.ckpt_v2` | `granules_hit.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/refresh.c@granules_hit` | `scope_pair/ckpt_v2` |
 | `scope.pair.ckpt_v2` | `mpost_hit_cb.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/refresh.c@mpost_hit_cb` | `scope_pair/ckpt_v2` |
-| `scope.pair.ckpt_v2` | `ckpt_diff_cb.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/refresh.c@ckpt_diff_cb` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `ckpt_diff_cb.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/refresh_parts.c@ckpt_diff_cb` | `scope_pair/ckpt_v2` |
 | `scope.refresh.part_local` | `plan_drops_part_local.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/part_contrib.c@sift_plan_drops_part_local` | `scope_refresh/part_local` |
 | `scope.refresh.part_local` | `add_part_owned.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/build.c@sift_scope_build_add_part_owned` | `scope_refresh/part_local` |
 | `scope.refresh.part_local` | `fold_months_blob.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/part_contrib.c@fold_months_blob` | `scope_refresh/part_local` |

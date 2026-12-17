@@ -17,8 +17,13 @@ typedef struct SiftScopeRefreshBudget
 	SiftScopePoolBudget pool_budget;
 } SiftScopeRefreshBudget;
 
+extern void sift_f2s_refresh_budget_prepare(SiftScopeRefreshBudget *rb, MemoryContext root_cx,
+											uint64 total_budget);
+extern void sift_f2s_refresh_budget_bind(SiftScopeRefreshBudget *rb, SiftScopeBuildSpec *spec);
 extern void sift_f2s_refresh_budget_init(SiftScopeRefreshBudget *rb, MemoryContext root_cx,
 										 uint64 total_budget, SiftScopeBuildSpec *spec);
+extern uint32 sift_f2s_refresh_member_cap(const SiftScopeRefreshBudget *rb);
+extern uint64 sift_f2s_refresh_pair_cap(const SiftScopeRefreshBudget *rb);
 extern void sift_f2s_refresh_budget_attach(SiftScopeRefreshBudget *rb, ScopeObjectOutput *obj);
 extern bool sift_f2s_refresh_cap_diff(SiftF2PartDiff *diff, uint64 cap);
 extern SiftScopeInput *sift_f2s_input_slice_budget(Relation rel, const SiftScopeInput *full,

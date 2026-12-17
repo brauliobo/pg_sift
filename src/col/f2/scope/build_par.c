@@ -420,19 +420,15 @@ participate(const SiftScopeStorage *storage, Relation heap, Snapshot snap, ParSh
 	SiftScopeCursor scan = {.cx = sift_mem_allocset_create(cx, "sift scope scan part"),.rel = storage->base,.heap = heap,
 		.store = store,.cfg = &cfg,.snap = snap,.pm = &pm,.input = &sh->input};
 
+	SiftScopePoolBudget hpb = {.limit = mem->budget, .live_cx = cx};
 	file_name(name, sh->mode, who);
 	sift_handoff_writer_init(out, handoff_slot(sh, who), sh->handoff_slot, &sh->fileset, name, cx);
-	if (wc != NULL)
-		wc->out = out;
+	sift_handoff_writer_set_budget(out, &hpb);
+	if (wc != NULL) wc->out = out;
 	PG_TRY();
 	{
-		if (sh->mode == MODE_MAPS)
-		{
-			count_maps(&scan, sh, out, mem);
-			sift_f2s_cursor_close(&scan);
-		}
-		else
-			build_claimed(&scan, sh, out, mem, who, &dim_plan);
+		if (sh->mode == MODE_MAPS) { count_maps(&scan, sh, out, mem); sift_f2s_cursor_close(&scan); }
+		else build_claimed(&scan, sh, out, mem, who, &dim_plan);
 		out_len[who] = sift_handoff_finish(out);
 #ifdef SIFT_TESTING
 		if (sh->mode == MODE_BUILD)

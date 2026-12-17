@@ -576,20 +576,33 @@ link_compare(const void *a, const void *b)
 }
 
 void
-sift_scope_cow_link(Relation rel, const SiftPartDesc *root, SiftDerivedBuild *build)
+sift_scope_cow_link(Relation rel, const SiftPartDesc *root, const SiftPartDesc *staging, SiftDerivedBuild *build)
 {
-	SiftPart   *part = sift_part_open_desc(rel, root, 0);
-	ScopeCowDir *dir = (ScopeCowDir *) sift_scope_cow_open(rel, part, sift_part_section(part, SEC_SCOPE_HDR));
+	SiftPart   *p1 = sift_part_open_desc(rel, root, 0);
+	ScopeCowDir *d1 = (ScopeCowDir *) sift_scope_cow_open(rel, p1, sift_part_section(p1, SEC_SCOPE_HDR));
+	SiftPart   *p2 = staging != NULL ? sift_part_open_desc(rel, staging, 0) : NULL;
+	ScopeCowDir *d2 = p2 != NULL ? (ScopeCowDir *) sift_scope_cow_open(rel, p2, sift_part_section(p2, SEC_SCOPE_HDR)) : NULL;
+	const uint32 n1 = d1 != NULL ? d1->n : 0;
+	const uint32 n2 = d2 != NULL ? d2->n : 0;
+	uint32		i1 = 0,
+				i2 = 0;
+	uint64		last_gen = 0;
 
-	if (dir == NULL)
-		return;
-	qsort(dir->spans, dir->n, sizeof(*dir->spans), link_compare);
-	for (uint32 i = 0; i < dir->n; i++)
+	if (n1 > 1)
+		qsort(d1->spans, n1, sizeof(*d1->spans), link_compare);
+	if (n2 > 1)
+		qsort(d2->spans, n2, sizeof(*d2->spans), link_compare);
+	while (i1 < n1 || i2 < n2)
 	{
-		const ScopeCowSpan *s = &dir->spans[i];
+		const ScopeCowSpan *s;
 
-		if (i > 0 && s->part_gen == dir->spans[i - 1].part_gen)
+		if (i2 >= n2 || (i1 < n1 && d1->spans[i1].part_gen <= d2->spans[i2].part_gen))
+			s = &d1->spans[i1++];
+		else
+			s = &d2->spans[i2++];
+		if (s->part_gen == last_gen)
 			continue;
+		last_gen = s->part_gen;
 		const FullTransactionId frozen = sift_xid_to_fxid(FrozenTransactionId);
 		SiftDerivedRecord record = {.link = {.src_gen = s->part_gen + 1,.derived_gen = s->part_gen},
 			.part = {.part_gen = s->part_gen,.header_blk = s->header_blk,.nbytes = s->part_bytes,

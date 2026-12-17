@@ -282,7 +282,8 @@ sift_scope_am_delta_only(Relation base, Relation index, const SiftDerivedLedger 
 	SiftManifestScopeRef ref;
 	bool current;
 
-	if (ledger->n == 0 || ledger->header.derived_state != SIFT_DERIVED_READY)
+	if (ledger->n == 0 || ledger->header.derived_state != SIFT_DERIVED_READY ||
+		sift_derived_record(ledger, SIFT_SCOPE_STAGING_SRC_GEN) != NULL)
 		return false;
 	ref = summary_ref(&ledger->records[0]);
 	sift_f2_scope_open_ref(index, &ref, &meta, SIFT_SMETA_OPEN_LAZY_TOPK);
@@ -385,7 +386,7 @@ scope_refresh_needed(Relation index, const SiftDerivedLedger *previous)
 	Snapshot	snap;
 	bool		changed;
 
-	if (previous->n == 0)
+	if (previous->n == 0 || sift_derived_record(previous, SIFT_SCOPE_STAGING_SRC_GEN) != NULL)
 		return true;
 	ref = summary_ref(&previous->records[0]);
 	snap = sift_f2s_fresh_snapshot();
@@ -415,6 +416,31 @@ sift_scope_am_pairs_changed_nowait(Relation index, const SiftDerivedLedger *ledg
 	return changed;
 }
 
+static void
+note_scope_full_build(const char *kind, uint64 rebuilt_parts, bool count_full)
+{
+	SIFT_SCOPE_NOTE_FULL_BUILD(kind);
+#ifdef SIFT_TESTING
+	SIFT_SCOPE_NOTE_REBUILT_PARTITIONS(rebuilt_parts > 0 ? rebuilt_parts : sift_f2_scope_decoded_partition_count());
+#else
+	(void) rebuilt_parts;
+#endif
+	if (count_full)
+		sift_f2_scope_refreshes.full++;
+}
+
+static void
+track_scope_record(Relation index, SiftDerivedBuild *build, SiftDerivedRecord *rec)
+{
+	if (rec->part.part_gen != rec->link.derived_gen)
+	{
+		build->publication_admitted = true;
+		rec->link.derived_gen = rec->part.part_gen;
+		sift_uncommitted_guard_track_part(&build->guard, &rec->part, 0);
+		sift_f2s_unnamed_named(index);
+	}
+}
+
 static SiftMaintStep
 scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const SiftDerivedLedger *previous,
 			const SiftPlanSnapshot *plan, SiftDerivedBuild *build, const IndexInfo *info, uint64 cap)
@@ -428,7 +454,11 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 						  .concurrent = true,.maintenance = true};
 	SiftF2ScopeCfg cfg;
 	const SiftDerivedRecord *old = previous != NULL ? sift_derived_record(previous, 1) : NULL;
+	const SiftDerivedRecord *prev_staging = previous != NULL ? sift_derived_record(previous, SIFT_SCOPE_STAGING_SRC_GEN) : NULL;
+	const bool keep_ready = old != NULL && previous->header.derived_state == SIFT_DERIVED_READY;
 	SiftDerivedRecord record = old != NULL ? *old : (SiftDerivedRecord) {.link = {.src_gen = 1}};
+	SiftDerivedRecord staging = prev_staging != NULL ? *prev_staging : (SiftDerivedRecord) {.link = {.src_gen = SIFT_SCOPE_STAGING_SRC_GEN}};
+	bool		has_staging = false;
 	Snapshot snap;
 	SiftScopeRefreshResult result = SIFT_SCOPE_REFRESH_REBUILD;
 
@@ -448,7 +478,21 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	const bool	building = previous != NULL && previous->header.derived_state == SIFT_DERIVED_BUILDING;
 	const uint64 step_cap = info == NULL ? cap : 0;
 
-	if (old != NULL)
+	if (prev_staging != NULL)
+	{
+		result = sift_scope_storage_refresh(&storage, heap, base->store, &cfg, &parts, snap, &staging.part,
+											step_cap, true);
+		if (result == SIFT_SCOPE_REFRESH_MORE)
+			has_staging = true;
+		else if (result == SIFT_SCOPE_REFRESH_READY)
+		{
+			record.part = staging.part;
+			if (staging.part.part_gen == prev_staging->part.part_gen)
+				record.link.derived_gen = staging.part.part_gen;
+			note_scope_full_build("fallback", (uint64) parts.n, true);
+		}
+	}
+	else if (old != NULL)
 		result = sift_scope_storage_refresh(&storage, heap, base->store, &cfg, &parts, snap, &record.part,
 											step_cap, building);
 	if (result == SIFT_SCOPE_REFRESH_REBUILD)
@@ -459,9 +503,9 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		bool		partial_build = false;
 		uint32		slice_nparts = 0;
 		uint32		total_parts = 0;
+		SiftPartDesc *target_part;
 
-		/* Only slice an initial build with no published summary; never demote a READY scope to BUILDING. */
-		if (step_cap > 0 && old == NULL)
+		if (step_cap > 0 && (old == NULL || keep_ready))
 		{
 			const uint64 avail = step_cap > storage.publication_cost ? step_cap - storage.publication_cost : 1;
 			MemoryContext prev_cx;
@@ -482,9 +526,10 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 				slice_cx = NULL;
 			}
 		}
+		target_part = (partial_build && keep_ready) ? &staging.part : &record.part;
 		cfg.run = run.workers > 0 ? &run : NULL;
 		cfg.report_progress = info != NULL;
-		ref = sift_scope_storage_build(&storage, heap, base->store, &cfg, &parts, NULL, snap, &record.part);
+		ref = sift_scope_storage_build(&storage, heap, base->store, &cfg, &parts, NULL, snap, target_part);
 		build->am_state = saved_state;
 		if (slice_cx != NULL)
 			MemoryContextDelete(slice_cx);
@@ -497,15 +542,12 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 			sift_progress_build_inputs(partial_build ? (uint64) slice_nparts : total_in,
 									   partial_build && total_in > slice_nparts ? total_in - slice_nparts : 0);
 			result = partial_build ? SIFT_SCOPE_REFRESH_MORE : SIFT_SCOPE_REFRESH_READY;
-			if (partial_build)
+			if (partial_build && keep_ready)
+				has_staging = true;
+			else if (partial_build)
 				build->ledger.header.derived_state = SIFT_DERIVED_BUILDING;
 			else
-				SIFT_SCOPE_NOTE_FULL_BUILD(old == NULL ? "initial" : "fallback");
-#ifdef SIFT_TESTING
-			SIFT_SCOPE_NOTE_REBUILT_PARTITIONS(parts.n > 0 ? (uint64) parts.n : sift_f2_scope_decoded_partition_count());
-#endif
-			if (old != NULL && !partial_build)
-				sift_f2_scope_refreshes.full++;
+				note_scope_full_build(old == NULL ? "initial" : "fallback", (uint64) parts.n, old != NULL);
 		}
 		else
 			result = SIFT_SCOPE_REFRESH_DEFERRED;
@@ -513,15 +555,17 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	UnregisterSnapshot(snap);
 	if (result == SIFT_SCOPE_REFRESH_DEFERRED)
 		return sift_maint_step_lock_waiter() ? SIFT_MSTEP_BUSY : SIFT_MSTEP_MORE;
-	if (record.part.part_gen != record.link.derived_gen)
+	if (has_staging)
 	{
-		build->publication_admitted = true;
-		record.link.derived_gen = record.part.part_gen;
-		sift_uncommitted_guard_track_part(&build->guard, &record.part, 0);
-		sift_f2s_unnamed_named(index);
+		track_scope_record(index, build, &staging);
+		sift_derived_append(build, &record);
+		sift_scope_cow_link(index, &record.part, &staging.part, build);
+		sift_derived_append(build, &staging);
+		return SIFT_MSTEP_MORE;
 	}
+	track_scope_record(index, build, &record);
 	sift_derived_append(build, &record);
-	sift_scope_cow_link(index, &record.part, build);
+	sift_scope_cow_link(index, &record.part, NULL, build);
 	return result == SIFT_SCOPE_REFRESH_MORE ? SIFT_MSTEP_MORE : SIFT_MSTEP_DONE;
 }
 
@@ -559,11 +603,20 @@ sift_scope_am_replay_lineage(Relation heap, Relation index, const SiftDerivedBas
 	{
 		const SiftF2ScopeRun run = {.workers = sift_f2s_par_bg_workers(&storage, heap),
 									.concurrent = true,.maintenance = true};
+		void	   *saved_state = build->am_state;
 		SiftManifestScopeRef ref;
 
 		cfg.run = run.workers > 0 ? &run : NULL;
+		build->am_state = NULL;
 		ref = sift_scope_storage_build(&storage, heap, base->store, &cfg, &parts, NULL, snap, &root.part);
-		res = (ref.flags & SIFT_SCOPEREF_ACTIVE) ? SIFT_SCOPE_REFRESH_READY : SIFT_SCOPE_REFRESH_DEFERRED;
+		build->am_state = saved_state;
+		if (ref.flags & SIFT_SCOPEREF_ACTIVE)
+		{
+			note_scope_full_build("fallback", (uint64) parts.n, true);
+			res = SIFT_SCOPE_REFRESH_READY;
+		}
+		else
+			res = SIFT_SCOPE_REFRESH_DEFERRED;
 	}
 	UnregisterSnapshot(snap);
 	if (res != SIFT_SCOPE_REFRESH_READY)
@@ -580,7 +633,7 @@ sift_scope_am_replay_lineage(Relation heap, Relation index, const SiftDerivedBas
 	build->ledger.header.total_derived_bytes = 0;
 	build->ledger.total_slack_bytes = 0;
 	sift_derived_append(build, &root);
-	sift_scope_cow_link(index, &root.part, build);
+	sift_scope_cow_link(index, &root.part, NULL, build);
 	return true;
 }
 

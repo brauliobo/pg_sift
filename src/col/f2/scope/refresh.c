@@ -391,9 +391,10 @@ refresh_object(const SiftScopeMeta *old, SiftScopeBuildSpec *spec, SiftScopePair
 	return chunk_dirty;
 }
 
-bool
-sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation heap, SiftF2Store *store, const SiftF2ScopeCfg *of_old, const SiftManifestRead *mr, Snapshot snap,
-					   SiftScopeMeta *old, const SiftF2PartDiff *diff, SiftConnKeys *changed, SiftScopePairMap *pairs, SiftManifestScopeRef *ref, SiftPartDesc *summary)
+static bool
+refresh_write_budgeted(const SiftScopeStorage *storage, Relation heap, SiftF2Store *store, const SiftF2ScopeCfg *of_old, const SiftManifestRead *mr, Snapshot snap,
+					   SiftScopeMeta *old, const SiftF2PartDiff *diff, SiftConnKeys *changed, SiftScopePairMap *pairs, SiftManifestScopeRef *ref, SiftPartDesc *summary,
+					   SiftScopeRefreshBudget *rb_in)
 {
 	Relation	rel = storage->base;
 	Relation	owner = sift_scope_am_owner(storage);
@@ -408,7 +409,7 @@ sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 	ScopeObjectOutput rebuilt;
 	SiftScopeWrite scratch = {.append = sift_f2s_obj_append, .arg = &rebuilt, .read = sift_f2s_obj_read};
 	const uint64 gen = 0;
-	uint32		member_cap = Min(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 64), MaxAllocSize / 64);
+	uint32		member_cap = sift_f2s_refresh_member_cap(rb_in);
 
 	const uint64 started = sift_maint_step_bytes();
 
@@ -469,18 +470,20 @@ sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 		p->excl_leaf = spec.null_filter_leaf;
 	src = sift_f2s_source(p);
 	{
-		SiftScopeRefreshBudget rbudget;
+		SiftScopeRefreshBudget local_rb;
+		SiftScopeRefreshBudget *rbudget = rb_in != NULL ? rb_in : &local_rb;
 		bool		defer_rebuild = false;
 		bool	   *chunk_dirty;
 		const uint32 nkeys = pm->nkeys;
 
-		sift_f2s_refresh_budget_init(&rbudget, CurrentMemoryContext, spec.mem_budget, &spec);
-		sift_f2s_refresh_budget_attach(&rbudget, &out);
+		if (rb_in != NULL) sift_f2s_refresh_budget_bind(rbudget, &spec);
+		else sift_f2s_refresh_budget_init(rbudget, CurrentMemoryContext, spec.mem_budget, &spec);
+		sift_f2s_refresh_budget_attach(rbudget, &out);
 		out.pool.borrow_source = output.borrow_source;
-		sift_f2s_refresh_budget_attach(&rbudget, &rebuilt);
+		sift_f2s_refresh_budget_attach(rbudget, &rebuilt);
 		spec.output = &output;
 		spec.scratch = &scratch;
-		if (!diff->partial && sift_f2s_par_defer_ok(storage, heap, old->map_meas.n))
+		if (!diff->partial && (storage->base != storage->summaries || sift_f2s_par_defer_ok(storage, heap, old->map_meas.n)))
 			spec.defer_rebuild = &defer_rebuild;
 		chunk_dirty = refresh_object(old, &spec, pm, diff, changed, &src, NULL);
 		sift_f2s_obj_close(&rebuilt);
@@ -488,6 +491,13 @@ sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 		if (p->gcx != NULL) MemoryContextDelete(p->gcx);
 		if (defer_rebuild)
 		{
+#ifdef SIFT_TESTING
+			if (sift_f2_scope_last_build.internal_rebuild_reason != NULL)
+			{
+				SIFT_SCOPE_NOTE_FALLBACK_REASON(sift_f2_scope_last_build.internal_rebuild_reason);
+				sift_f2_scope_last_build.internal_rebuild_reason = NULL;
+			}
+#endif
 			sift_f2s_obj_close(&out);
 			if (chunk_dirty != NULL) pfree(chunk_dirty);
 			return false;
@@ -503,6 +513,13 @@ sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 		if (chunk_dirty != NULL) pfree(chunk_dirty);
 	}
 	return true;
+}
+
+bool
+sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation heap, SiftF2Store *store, const SiftF2ScopeCfg *of_old, const SiftManifestRead *mr, Snapshot snap,
+					   SiftScopeMeta *old, const SiftF2PartDiff *diff, SiftConnKeys *changed, SiftScopePairMap *pairs, SiftManifestScopeRef *ref, SiftPartDesc *summary)
+{
+	return refresh_write_budgeted(storage, heap, store, of_old, mr, snap, old, diff, changed, pairs, ref, summary, NULL);
 }
 
 bool
@@ -534,65 +551,6 @@ rebuild_full(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeC
 	return ref;
 }
 
-typedef struct CkptDiffAcc { int64 *members; uint32 n, cap; uint64 diff_pairs; } CkptDiffAcc;
-
-static void
-ckpt_diff_cb(void *arg, int64 member, int64 key, uint64 old_mult, uint64 new_mult)
-{
-	sift_phase_visit(sift_resource_id(scope_pair_ckpt_v2, ckpt_diff_cb_visits, count));
-	CkptDiffAcc *acc = arg;
-
-	(void) key; (void) old_mult; (void) new_mult;
-	acc->diff_pairs++;
-	if (acc->n > 0 && acc->members[acc->n - 1] == member)
-		return;
-	if (acc->n >= acc->cap)
-	{
-		uint32		ncap = acc->cap ? acc->cap * 2 : 32;
-
-		/* check-memory: allow dirty member list holds only changed members of one refresh */
-		acc->members = acc->members ? repalloc(acc->members, (Size) ncap * sizeof(int64)) : palloc((Size) ncap * sizeof(int64));
-		acc->cap = ncap;
-	}
-	acc->members[acc->n++] = member;
-}
-
-/* Stream-diff persisted pair checkpoint against the live pair relation in O(1) RAM when the journal overflowed or trimmed. */
-static bool
-checkpoint_diff_pairs(const SiftScopeStorage *storage, Relation heap, SiftF2Store *store, SiftF2ScopeCfg *cfg,
-					  Snapshot snap, const SiftScopeMeta *old, SiftConnKeys *changed, SiftScopePairMap **pairs_out)
-{
-	Relation	owner = sift_scope_am_owner(storage);
-	SiftPairIter *old_it, *new_it;
-	SiftScopePairMap *now_pm;
-	CkptDiffAcc acc = {0};
-	uint64		old_pairs = 0, new_pairs = 0;
-
-	if (old->hdr.nkeys > 0 && !sift_scope_member_keys_exact(old))
-		return false;
-	old_it = sift_scope_member_iter_open(old);
-	if (old_it == NULL && old->hdr.nkeys > 0)
-		return false;
-	cfg->mem = sift_f2s_mem_open(heap, owner, store, cfg, true);
-	now_pm = sift_f2s_build_pairs(heap, owner, cfg, snap, sift_f2s_key_map(heap, owner, cfg->spec, true));
-	new_it = sift_spm_iter_open(now_pm);
-	sift_pair_iter_diff(old_it, new_it, ckpt_diff_cb, &acc, &old_pairs, &new_pairs);
-	if (old_it != NULL) sift_pair_iter_close(old_it);
-	sift_pair_iter_close(new_it);
-	/* Full disjoint pair replacement falls back to a full rebuild; keep empty transitions incremental. */
-	if (old_pairs > 0 && new_pairs > 0 && acc.diff_pairs == old_pairs + new_pairs)
-	{
-		if (acc.members != NULL)
-			pfree(acc.members);
-		sift_spm_free(now_pm);
-		return false;
-	}
-	changed->keys = acc.members;
-	changed->n = acc.n;
-	*pairs_out = now_pm;
-	return true;
-}
-
 static void free_pair_maps(SiftScopePairMap *pairs, SiftScopePairMap *edits)
 {
 	if (pairs != NULL) sift_spm_free(pairs);
@@ -619,13 +577,16 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 	SiftConnKeys changed = {0};
 	SiftF2PartDiff diff;
 	SiftF2ScopeCfg cfg = *base;
-	uint32		member_cap = Min(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 64), MaxAllocSize / 64);
+	SiftScopeRefreshBudget rbudget;
+	uint32		member_cap;
 	SiftConnStamp fresh_stamps[SIFT_SCOPE_JOURNALS] = {0};
 	bool		can_restamp = false, composed = false;
 	SiftScopeHandoffPlan hplan = {0};
 	SiftScopeMeta handed_off;
 	const char *pair_fallback = NULL;
 
+	sift_f2s_refresh_budget_prepare(&rbudget, CurrentMemoryContext, sift_f2s_build_mem(&cfg));
+	member_cap = sift_f2s_refresh_member_cap(&rbudget);
 	if (old->hdr.schema_hash != store->schema->hash || !sift_f2s_base_bins_match(base, old) ||
 		!sift_f2s_maps_of(&cfg, store, old) ||
 		!sift_f2s_lists_of(&cfg, store, old) ||
@@ -646,12 +607,19 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 	}
 	if (!sift_f2s_refresh_edits(owner, base->ord, old, snap, member_cap, &changed, &edits, true, &pair_fallback))
 	{
-		if (!checkpoint_diff_pairs(storage, heap, store, &cfg, snap, old, &changed, &pairs))
+		if (!sift_f2s_checkpoint_diff_pairs(storage, heap, store, &cfg, snap, old, &rbudget, &changed, &pairs))
 		{
 			SIFT_SCOPE_NOTE_FALLBACK_REASON("journal_unavailable");
 			return false;
 		}
 		can_restamp = sift_scope_take(owner, base->ord, snap, fresh_stamps) == SIFT_CONN_OK;
+	}
+	else if (edits != NULL && edits->npairs > sift_f2s_refresh_pair_cap(&rbudget))
+	{
+		free_pair_maps(NULL, edits);
+		sift_conn_keys_free(&changed);
+		SIFT_SCOPE_NOTE_FALLBACK_REASON("journal_unavailable");
+		return false;
 	}
 	if (summary != NULL && diff.nretired == 0 && diff.nadded == 0 && changed.n == 0 && !can_restamp)
 		return (free_pair_maps(pairs, edits), true);
@@ -675,6 +643,7 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 			return (free_pair_maps(pairs, edits), true);
 		}
 	}
+	hplan.pool_budget = &rbudget.pool_budget;
 	if (diff.nretired > 0 && sift_f2s_lineage_compose_handoff(rel, old, &diff, &hplan, &handed_off))
 	{
 		old = &handed_off;
@@ -717,7 +686,7 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 
 	if (cap > 0 && sift_f2s_refresh_cap_diff(&diff, cap) && partial_out != NULL)
 		*partial_out = true;
-	if (!sift_f2s_refresh_write(storage, heap, store, &cfg, mr, snap, old, &diff, &changed, pairs, ref, summary))
+	if (!refresh_write_budgeted(storage, heap, store, &cfg, mr, snap, old, &diff, &changed, pairs, ref, summary, &rbudget))
 	{
 		handoff_cleanup(composed, &hplan, &handed_off);
 		SIFT_SCOPE_NOTE_FALLBACK_REASON("write_fallback");

@@ -5,9 +5,16 @@
 #include "postgres.h"
 
 #include "col/f2/cube/native_v3.h"
+#include "col/f2/cube/pair_ckpt.h"
+#include "col/f2/cube/probe.h"
+#include "col/f2/scope/budget.h"
 #include "col/f2/scope/build_int.h"
 #include "col/f2/scope/int.h"
+#include "col/f2/scope/mem.h"
+#include "col/f2/scope/scope.h"
+#include "col/f2/scope/storage.h"
 #include "core/f2/manifest/manifest.h"
+#include "core/phase.h"
 
 static bool
 v3_part_dir_find_in(const ScopePartitionV3 *pdirs, uint64 n, uint64 part_id, uint64 *idx_out)
@@ -352,4 +359,80 @@ sift_f2s_v3_attach_lazy(SiftF2ScopeParts *p, const SiftScopeMeta *old, const Sif
 	sift_f2s_gen_map_init(&p->part_id_map, Max((uint32) mr->n, 1U));
 	for (int k = 0; k < mr->n; k++)
 		sift_f2s_gen_map_put(&p->part_id_map, mr->entries[k].part_id + 1, (uint32) k);
+}
+
+typedef struct CkptDiffAcc
+{
+	int64	   *members;
+	uint32		n, cap, member_cap;
+	uint64		pair_cap, diff_pairs;
+	bool		overflow;
+} CkptDiffAcc;
+
+static void
+ckpt_diff_cb(void *arg, int64 member, int64 key, uint64 old_mult, uint64 new_mult)
+{
+	sift_phase_visit(sift_resource_id(scope_pair_ckpt_v2, ckpt_diff_cb_visits, count));
+	CkptDiffAcc *acc = arg;
+
+	(void) key; (void) old_mult; (void) new_mult;
+	acc->diff_pairs++;
+	if (acc->overflow)
+		return;
+	if ((acc->pair_cap > 0 && acc->diff_pairs > acc->pair_cap) ||
+		(acc->n > 0 && acc->members[acc->n - 1] != member && acc->member_cap > 0 && acc->n >= acc->member_cap))
+	{
+		if (acc->members != NULL) { pfree(acc->members); acc->members = NULL; }
+		acc->n = acc->cap = 0;
+		acc->overflow = true;
+		return;
+	}
+	if (acc->n > 0 && acc->members[acc->n - 1] == member)
+		return;
+	if (acc->n >= acc->cap)
+	{
+		uint32		ncap = acc->cap ? acc->cap * 2 : 32;
+
+		if (acc->member_cap > 0 && ncap > acc->member_cap) ncap = acc->member_cap;
+		/* check-memory: allow dirty member list capped by member_cap */
+		acc->members = acc->members ? repalloc(acc->members, (Size) ncap * sizeof(int64)) : palloc((Size) ncap * sizeof(int64));
+		acc->cap = ncap;
+	}
+	acc->members[acc->n++] = member;
+}
+
+/* Stream-diff persisted pair checkpoint against the live pair relation in bounded RAM when the journal overflowed or trimmed. */
+bool
+sift_f2s_checkpoint_diff_pairs(const SiftScopeStorage *storage, Relation heap, SiftF2Store *store, SiftF2ScopeCfg *cfg,
+							   Snapshot snap, const SiftScopeMeta *old, const SiftScopeRefreshBudget *rb,
+							   SiftConnKeys *changed, SiftScopePairMap **pairs_out)
+{
+	Relation	owner = sift_scope_am_owner(storage);
+	SiftPairIter *old_it, *new_it;
+	SiftScopePairMap *now_pm;
+	CkptDiffAcc acc = {.member_cap = sift_f2s_refresh_member_cap(rb), .pair_cap = sift_f2s_refresh_pair_cap(rb)};
+	uint64		old_pairs = 0, new_pairs = 0;
+
+	if (old->hdr.nkeys > 0 && !sift_scope_member_keys_exact(old))
+		return false;
+	old_it = sift_scope_member_iter_open(old);
+	if (old_it == NULL && old->hdr.nkeys > 0)
+		return false;
+	cfg->mem = sift_f2s_mem_open(heap, owner, store, cfg, true);
+	now_pm = sift_f2s_build_pairs(heap, owner, cfg, snap, sift_f2s_key_map(heap, owner, cfg->spec, true));
+	new_it = sift_spm_iter_open(now_pm);
+	sift_pair_iter_diff(old_it, new_it, ckpt_diff_cb, &acc, &old_pairs, &new_pairs);
+	if (old_it != NULL) sift_pair_iter_close(old_it);
+	sift_pair_iter_close(new_it);
+	/* Overflow or full disjoint pair replacement falls back to a full rebuild; keep empty transitions incremental. */
+	if (acc.overflow || (old_pairs > 0 && new_pairs > 0 && acc.diff_pairs == old_pairs + new_pairs))
+	{
+		if (acc.members != NULL) pfree(acc.members);
+		sift_spm_free(now_pm);
+		return false;
+	}
+	changed->keys = acc.members;
+	changed->n = acc.n;
+	*pairs_out = now_pm;
+	return true;
 }

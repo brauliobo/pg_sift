@@ -32,7 +32,7 @@ extern const ScopeCowDir *sift_scope_cow_open(Relation rel, const SiftPart *root
 extern ScopeCowDir *sift_scope_cow_plan(Relation rel, const SiftScopeWrite *packed, ScopeChunkReader *old,
 										const ScopeCowSpan *spans, int nspans, SiftScopeWrite *local, uint64 *cost);
 extern void sift_scope_cow_write(Relation rel, struct SiftDerivedBuild *build, const SiftScopeWrite *packed, ScopeCowDir *dir);
-extern void sift_scope_cow_link(Relation rel, const SiftPartDesc *root, struct SiftDerivedBuild *build);
+extern void sift_scope_cow_link(Relation rel, const SiftPartDesc *root, const SiftPartDesc *staging, struct SiftDerivedBuild *build);
 extern uint64 sift_scope_cow_size(uint32 n);
 extern void *sift_scope_cow_encode(const ScopeCowDir *dir, uint64 *len);
 

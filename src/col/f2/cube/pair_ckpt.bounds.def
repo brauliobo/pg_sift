@@ -50,7 +50,7 @@
     "col/f2/cube/pair_ckpt.c@sift_pck2_stage_flush",
     "col/f2/cube/refresh.c@granules_hit",
     "col/f2/cube/refresh.c@mpost_hit_cb",
-    "col/f2/scope/refresh.c@ckpt_diff_cb"
+    "col/f2/scope/refresh_parts.c@ckpt_diff_cb"
   ],
   "windows": 1,
   "inputs": {
@@ -100,7 +100,7 @@
     "stage_flush.visits": "col/f2/cube/pair_ckpt.c@sift_pck2_stage_flush",
     "granules_hit.visits": "col/f2/cube/refresh.c@granules_hit",
     "mpost_hit_cb.visits": "col/f2/cube/refresh.c@mpost_hit_cb",
-    "ckpt_diff_cb.visits": "col/f2/scope/refresh.c@ckpt_diff_cb"
+    "ckpt_diff_cb.visits": "col/f2/scope/refresh_parts.c@ckpt_diff_cb"
   },
   "resources": [
     ["pair_iter_diff.visits", "count", "observed", "sum", "visit", null, "report"],

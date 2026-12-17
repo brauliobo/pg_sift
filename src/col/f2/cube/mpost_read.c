@@ -645,7 +645,7 @@ mw_copy_part_verbatim(SiftMpostWriter *w, const SiftScopeSection *src, const Sif
 
 	dst.part_gen_hash = new_gen_hash;
 	dst.base_granule = new_base;
-	dst.block_first = w->nblocks;
+	dst.block_first = (sp->flags & SIFT_MPOST_PART_COARSE) ? 0 : w->nblocks;
 	if (!(sp->flags & SIFT_MPOST_PART_COARSE) && sp->block_count > 0)
 	{
 		for (uint32 b = 0; b < sp->block_count; b++)
@@ -661,7 +661,7 @@ mw_copy_part_verbatim(SiftMpostWriter *w, const SiftScopeSection *src, const Sif
 				pfree(owned);
 		}
 	}
-	dst.block_count = w->nblocks - dst.block_first;
+	dst.block_count = (sp->flags & SIFT_MPOST_PART_COARSE) ? 0 : w->nblocks - dst.block_first;
 	if (w->nparts == w->pcap)
 		w->parts = sift_scope_grow_array(w->parts, &w->pcap, sizeof(*w->parts), "member posting partitions");
 	w->parts[w->nparts++] = dst;

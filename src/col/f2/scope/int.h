@@ -683,4 +683,10 @@ sift_f2s_gcx_reset(SiftF2ScopeParts *p)
 	return cx;
 }
 
+struct SiftScopeRefreshBudget;
+extern bool sift_f2s_checkpoint_diff_pairs(const SiftScopeStorage *storage, Relation heap, SiftF2Store *store,
+										   SiftF2ScopeCfg *cfg, Snapshot snap, const SiftScopeMeta *old,
+										   const struct SiftScopeRefreshBudget *rb, SiftConnKeys *changed,
+										   SiftScopePairMap **pairs_out);
+
 #endif							/* SIFT_F2_SCOPE_INT_H */

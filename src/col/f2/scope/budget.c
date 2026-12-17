@@ -18,8 +18,7 @@
 #include "core/tempfile.h"
 
 void
-sift_f2s_refresh_budget_init(SiftScopeRefreshBudget *rb, MemoryContext root_cx,
-							 uint64 total_budget, SiftScopeBuildSpec *spec)
+sift_f2s_refresh_budget_prepare(SiftScopeRefreshBudget *rb, MemoryContext root_cx, uint64 total_budget)
 {
 	const uint64 soft_total = temp_file_limit == 0 ? total_budget :
 		(total_budget * SIFT_MEM_SOFT_PCT) / 100;
@@ -38,6 +37,23 @@ sift_f2s_refresh_budget_init(SiftScopeRefreshBudget *rb, MemoryContext root_cx,
 		.pool_limit = Min(obj_cap, share),
 		.pool_budget = {.limit = soft_total, .live_cx = root_cx}
 	};
+}
+
+void
+sift_f2s_refresh_budget_bind(SiftScopeRefreshBudget *rb, SiftScopeBuildSpec *spec)
+{
+	const uint64 total_budget = rb->total_budget;
+	const uint64 cx_live = (uint64) MemoryContextMemAllocated(rb->root_cx, true);
+	const uint64 resident = Max(rb->pool_budget.used, cx_live);
+	const uint64 remaining = total_budget > resident ? total_budget - resident : 0;
+	const uint64 min_work = Min(total_budget, Max(total_budget / 8, (uint64) BLCKSZ * 16));
+	const uint64 work = remaining > min_work ? remaining : min_work;
+	const uint64 obj_cap = sift_f2s_obj_limit();
+	const uint64 share = temp_file_limit == 0 ? work : Max(work / 8, (uint64) BLCKSZ * 2);
+
+	rb->resident_bytes = resident;
+	rb->remaining_bytes = remaining;
+	rb->pool_limit = Min(obj_cap, share);
 	spec->mem_budget = work;
 	spec->pool_budget = &rb->pool_budget;
 	spec->pool_limit = rb->pool_limit;
@@ -47,6 +63,41 @@ sift_f2s_refresh_budget_init(SiftScopeRefreshBudget *rb, MemoryContext root_cx,
 			 " work=" UINT64_FORMAT " pool_limit=" UINT64_FORMAT,
 			 total_budget, resident, work, rb->pool_limit);
 #endif
+}
+
+void
+sift_f2s_refresh_budget_init(SiftScopeRefreshBudget *rb, MemoryContext root_cx,
+							 uint64 total_budget, SiftScopeBuildSpec *spec)
+{
+	sift_f2s_refresh_budget_prepare(rb, root_cx, total_budget);
+	sift_f2s_refresh_budget_bind(rb, spec);
+}
+
+uint32
+sift_f2s_refresh_member_cap(const SiftScopeRefreshBudget *rb)
+{
+	const uint64 base_cap = Min(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 64), MaxAllocSize / 64);
+	uint64		avail;
+
+	if (rb == NULL || rb->root_cx == NULL || rb->total_budget == 0)
+		return (uint32) base_cap;
+	avail = Max(rb->pool_budget.used, (uint64) MemoryContextMemAllocated(rb->root_cx, true));
+	avail = rb->total_budget > avail ? rb->total_budget - avail : 0;
+	return (uint32) Min(base_cap, Max(avail / 64, (uint64) 64));
+}
+
+uint64
+sift_f2s_refresh_pair_cap(const SiftScopeRefreshBudget *rb)
+{
+	const uint64 base_cap = Max((uint64) sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 32), (uint64) 256);
+	uint64		live;
+	uint64		avail;
+
+	if (rb == NULL || rb->root_cx == NULL || rb->total_budget == 0)
+		return base_cap;
+	live = Max(rb->pool_budget.used, (uint64) MemoryContextMemAllocated(rb->root_cx, true));
+	avail = rb->total_budget > live ? rb->total_budget - live : 0;
+	return Min(base_cap, Max(avail / 64, (uint64) 256));
 }
 
 void
@@ -62,7 +113,7 @@ sift_f2s_refresh_cap_diff(SiftF2PartDiff *diff, uint64 cap)
 	uint32		take = 0;
 	uint64		bytes = 0;
 
-	if (cap == 0 || diff->nadded <= 1 || diff->nbridged > 0 || diff->added_bytes == NULL)
+	if (cap == 0 || diff->nadded <= 1 || diff->added_bytes == NULL)
 		return false;
 	for (uint32 i = 0; i < diff->nadded; i++)
 	{
@@ -76,6 +127,8 @@ sift_f2s_refresh_cap_diff(SiftF2PartDiff *diff, uint64 cap)
 	if (take >= diff->nadded)
 		return false;
 	diff->nadded = take;
+	diff->nbridged = 0;
+	diff->bridged_rows = 0;
 	diff->partial = true;
 #ifdef SIFT_TESTING
 	if (client_min_messages <= DEBUG1)

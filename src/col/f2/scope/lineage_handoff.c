@@ -9,6 +9,7 @@
 #include "core/bounds.h"
 #include "col/f2/cube/native_v3.h"
 #include "col/f2/scope/build_int.h"
+#include "col/f2/scope/budget.h"
 #include "col/f2/scope/lineage.h"
 #include "col/f2/scope/scope.h"
 #include "core/maint/sched.h"
@@ -27,37 +28,52 @@ handoff_push_gen_swaps(SiftScopeGenSwap **swaps, uint32 *n, uint32 *cap, const S
 		(*swaps)[(*n)++] = (SiftScopeGenSwap) {ev->old_parts[i].part_gen, ev->new_parts[0].part_gen};
 }
 
-static bool
-handoff_split_added(const SiftF2PartDiff *diff, const SiftU64Set *produced_set, bool allow_extra,
-					SiftScopeNewPart **out_extra, uint32 *out_nextra, uint32 *out_nproduced)
+typedef struct HandoffExtra
 {
-	SiftScopeNewPart *extra = NULL;
-	uint32		nextra = 0;
-	uint32		nprod = 0;
+	SiftScopeNewPart *parts;
+	uint64	   *bytes;
+	uint32		n;
+	uint32		nprod;
+} HandoffExtra;
+
+static void
+handoff_extra_free(HandoffExtra *ex)
+{
+	if (ex->parts != NULL) pfree(ex->parts);
+	if (ex->bytes != NULL) pfree(ex->bytes);
+}
+
+static bool
+handoff_split_added(const SiftF2PartDiff *diff, const SiftU64Set *produced_set, bool allow_extra, HandoffExtra *out)
+{
+	HandoffExtra ex = {0};
 
 	sift_phase_visit(sift_resource_id(scope_native_v3, handoff_produced_visits, count));
 	for (uint32 i = 0; i < diff->nadded; i++)
 	{
 		if (sift_u64set_has(produced_set, diff->added[i].part_gen))
-			nprod++;
+			ex.nprod++;
 		else if (!allow_extra)
 			return false;
 		else
 		{
-			if (extra == NULL)
-				extra = palloc_array(SiftScopeNewPart, diff->nadded);
-			extra[nextra++] = diff->added[i];
+			if (ex.parts == NULL)
+			{
+				ex.parts = palloc_array(SiftScopeNewPart, diff->nadded);
+				if (diff->added_bytes != NULL)
+					ex.bytes = palloc_array(uint64, diff->nadded);
+			}
+			if (ex.bytes != NULL)
+				ex.bytes[ex.n] = diff->added_bytes[i];
+			ex.parts[ex.n++] = diff->added[i];
 		}
 	}
-	if (nprod == 0)
+	if (ex.nprod == 0)
 	{
-		if (extra != NULL)
-			pfree(extra);
+		handoff_extra_free(&ex);
 		return false;
 	}
-	*out_extra = extra;
-	*out_nextra = nextra;
-	*out_nproduced = nprod;
+	*out = ex;
 	return true;
 }
 
@@ -150,15 +166,16 @@ handoff_gen_stale(const SiftU64Set *retired_set, const SiftU64Set *produced_set,
 
 static void
 handoff_plan_set_common(SiftScopeHandoffPlan *plan, uint32 nparts, uint64 total_g, uint64 max_gen, bool remapped,
-						SiftScopeNewPart *extra, uint32 nextra, uint32 nprod, SiftScopeGenSwap *gen_swaps, uint32 ngen_swaps)
+						const HandoffExtra *ex, SiftScopeGenSwap *gen_swaps, uint32 ngen_swaps)
 {
 	plan->new_nparts = nparts;
 	plan->new_total_g = total_g;
 	plan->new_max_gen = max_gen;
 	plan->any_remapped = remapped;
-	plan->extra_added = extra;
-	plan->nextra_added = nextra;
-	plan->nproduced_added = nprod;
+	plan->extra_added = ex->parts;
+	plan->extra_added_bytes = ex->bytes;
+	plan->nextra_added = ex->n;
+	plan->nproduced_added = ex->nprod;
 	plan->gen_swaps = gen_swaps;
 	plan->ngen_swaps = ngen_swaps;
 }
@@ -177,9 +194,7 @@ plan_handoff_map(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const Sif
 	RelocSpan  *spans = NULL;
 	uint32		nspans = 0,
 				spans_cap = 0;
-	SiftScopeNewPart *extra = NULL;
-	uint32		nextra = 0;
-	uint32		nprod = 0;
+	HandoffExtra ex = {0};
 	SiftScopeGenSwap *gen_swaps = NULL;
 	uint32		ngen_swaps = 0,
 				gen_swaps_cap = 0;
@@ -315,7 +330,7 @@ plan_handoff_map(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const Sif
 	/* Verify every retired part was replaced and every surviving produced part is live in diff->added. */
 	if (ok)
 	{
-		ok = handoff_split_added(diff, &produced_set, allow_extra, &extra, &nextra, &nprod);
+		ok = handoff_split_added(diff, &produced_set, allow_extra, &ex);
 		for (uint32 p = 0; p < nparts && ok; p++)
 			if (handoff_gen_stale(&retired_set, &produced_set, &added_set, parts[p].part_gen))
 				ok = false;
@@ -330,8 +345,7 @@ plan_handoff_map(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const Sif
 		pfree(spans);
 	if (!ok)
 	{
-		if (extra != NULL)
-			pfree(extra);
+		handoff_extra_free(&ex);
 		if (gen_swaps != NULL)
 			pfree(gen_swaps);
 		pfree(parts);
@@ -342,7 +356,7 @@ plan_handoff_map(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const Sif
 	plan->new_parts = parts;
 	plan->owners = owners;
 	plan->remap = remap;
-	handoff_plan_set_common(plan, nparts, total_g, max_gen, remapped, extra, nextra, nprod, gen_swaps, ngen_swaps);
+	handoff_plan_set_common(plan, nparts, total_g, max_gen, remapped, &ex, gen_swaps, ngen_swaps);
 	return true;
 }
 
@@ -444,9 +458,7 @@ plan_handoff_v3(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const Sift
 	uint32	   *next = NULL;
 	uint64		max_gen = old->hdr.max_part_gen;
 	uint64		old_aff_live = 0;
-	SiftScopeNewPart *extra = NULL;
-	uint32		nextra = 0,
-				nprod = 0;
+	HandoffExtra ex = {0};
 	SiftScopeGenSwap *gen_swaps = NULL;
 	uint32		ngen_swaps = 0,
 				gen_swaps_cap = 0;
@@ -597,7 +609,7 @@ plan_handoff_v3(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const Sift
 
 	if (ok)
 	{
-		ok = handoff_split_added(diff, &produced_set, allow_extra, &extra, &nextra, &nprod);
+		ok = handoff_split_added(diff, &produced_set, allow_extra, &ex);
 		for (uint32 i = 0; i < diff->nretired && ok; i++)
 			if (!sift_u64set_has(&consumed_retired, diff->retired[i]))
 				ok = false;
@@ -660,14 +672,13 @@ plan_handoff_v3(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const Sift
 		root.crc32c = sift_v3_part_dir_crc(plan->v3_part_dir.data, (uint64) plan->v3_part_dir.len);
 		memcpy(plan->v3_part_dir.data, &root, sizeof(root));
 		handoff_plan_set_common(plan, (uint32) ((int64) nruns_total + run_delta), old->hdr.total_granules, max_gen,
-								false, extra, nextra, nprod, gen_swaps, ngen_swaps);
+								false, &ex, gen_swaps, ngen_swaps);
 		if (pdirs != NULL)
 			pfree(pdirs);
 	}
 	else
 	{
-		if (extra != NULL)
-			pfree(extra);
+		handoff_extra_free(&ex);
 		if (gen_swaps != NULL)
 			pfree(gen_swaps);
 	}
@@ -701,7 +712,7 @@ sift_f2s_lineage_plan_free(SiftScopeHandoffPlan *plan)
 	if (plan->has_remap_pool)
 		sift_scpool_close(&plan->remap_pool);
 	{
-		void	   *ptrs[] = {plan->gen_swaps, plan->extra_added, plan->v3_part_dir.data,
+		void	   *ptrs[] = {plan->gen_swaps, plan->extra_added, plan->extra_added_bytes, plan->v3_part_dir.data,
 							  plan->owners, plan->new_parts, plan->remap};
 
 		for (int i = 0; i < (int) lengthof(ptrs); i++)
@@ -716,9 +727,11 @@ sift_f2s_lineage_plan_handoff(Relation rel, const SiftScopeMeta *old, const Sift
 							  bool allow_extra_added, SiftScopeHandoffPlan *plan)
 {
 	SiftLineageLog log = {0};
+	SiftScopePoolBudget *saved_pb = plan->pool_budget;
 	bool		ok;
 
 	memset(plan, 0, sizeof(*plan));
+	plan->pool_budget = saved_pb;
 	if (diff->nretired == 0 || !sift_f2s_lineage_read(rel, &log))
 		return false;
 	plan->is_v3 = sift_scope_is_native_v3(old);
@@ -729,17 +742,24 @@ sift_f2s_lineage_plan_handoff(Relation rel, const SiftScopeMeta *old, const Sift
 	return ok;
 }
 
+static SiftScopeWrite
+handoff_pool_open(SiftScopePool *pool, bool *has_pool, uint64 limit, SiftScopePoolBudget *pb)
+{
+	sift_scpool_init(pool, CurrentMemoryContext, limit);
+	if (pb != NULL)
+		sift_scpool_attach_budget(pool, pb);
+	*has_pool = true;
+	return (SiftScopeWrite) {.append = sift_scpool_write_cb, .arg = pool};
+}
+
 bool
 sift_f2s_lineage_apply_meta(const SiftScopeMeta *old, SiftScopeHandoffPlan *plan, SiftScopeMeta *out)
 {
 	if (!plan->is_v3 && plan->any_remapped)
 	{
-		SiftScopeWrite sw;
+		SiftScopeWrite sw = handoff_pool_open(&plan->remap_pool, &plan->has_remap_pool, sift_f2s_obj_limit(), plan->pool_budget);
 		SiftScopeSection remapped_sec;
 
-		sift_scpool_init(&plan->remap_pool, CurrentMemoryContext, sift_f2s_obj_limit());
-		plan->has_remap_pool = true;
-		sw = (SiftScopeWrite) {.append = sift_scpool_write_cb, .arg = &plan->remap_pool};
 		sift_f2s_handoff_build_object(old, plan, NULL, &sw, NULL, NULL);
 		remapped_sec = sift_scpool_section(&plan->remap_pool);
 		if (!sift_scope_meta_open_range(out, &remapped_sec, 0))
@@ -766,21 +786,15 @@ sift_f2s_lineage_apply_meta(const SiftScopeMeta *old, SiftScopeHandoffPlan *plan
 	}
 	if (old->member_postings.len > 0)
 	{
-		SiftScopeWrite mpw;
+		SiftScopeWrite mpw = handoff_pool_open(&plan->mpost_pool, &plan->has_mpost_pool, SIFT_SCOPE_POOL_INLINE, plan->pool_budget);
 
-		sift_scpool_init(&plan->mpost_pool, CurrentMemoryContext, SIFT_SCOPE_POOL_INLINE);
-		plan->has_mpost_pool = true;
-		mpw = (SiftScopeWrite) {.append = sift_scpool_write_cb, .arg = &plan->mpost_pool};
 		sift_f2s_handoff_rewrite_mpost(&mpw, old, plan);
 		out->member_postings = sift_scpool_section(&plan->mpost_pool);
 	}
 	if (old->ent_route.len > 0)
 	{
-		SiftScopeWrite erw;
+		SiftScopeWrite erw = handoff_pool_open(&plan->ent_route_pool, &plan->has_ent_route_pool, SIFT_SCOPE_POOL_INLINE, plan->pool_budget);
 
-		sift_scpool_init(&plan->ent_route_pool, CurrentMemoryContext, SIFT_SCOPE_POOL_INLINE);
-		plan->has_ent_route_pool = true;
-		erw = (SiftScopeWrite) {.append = sift_scpool_write_cb, .arg = &plan->ent_route_pool};
 		sift_f2s_handoff_rewrite_ent_route(&erw, &old->ent_route, plan);
 		out->ent_route = sift_scpool_section(&plan->ent_route_pool);
 	}
@@ -800,6 +814,7 @@ sift_f2s_lineage_compose_handoff(Relation rel, const SiftScopeMeta *old, SiftF2P
 	}
 	diff->nretired = 0;
 	diff->added = plan->extra_added;
+	diff->added_bytes = plan->extra_added_bytes;
 	diff->nadded = plan->nextra_added;
 	diff->nbridged = 0;
 	diff->bridged_rows = 0;
@@ -831,7 +846,11 @@ sift_f2s_lineage_try_handoff(const SiftScopeStorage *storage, Relation rel,
 		return true;
 	}
 
-	sift_f2s_obj_init(&out, sift_f2s_obj_limit());
+	SiftScopeRefreshBudget rbudget;
+
+	sift_f2s_refresh_budget_prepare(&rbudget, CurrentMemoryContext,
+									sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1));
+	sift_f2s_refresh_budget_attach(&rbudget, &out);
 	out.pool.borrow_source = old->chunk_reader;
 	sw = (SiftScopeWrite) {
 		.append = sift_scpool_write_cb,

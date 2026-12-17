@@ -99,6 +99,12 @@ sift_f2_scope_note(const char *mode, bool built)
 			refresh_totals.full_builds += (int64) sift_f2_scope_last_build.internal_full_rebuilds;
 			if (sift_f2_scope_last_build.internal_rebuild_reason != NULL)
 				refresh_totals.rebuild_reason = sift_f2_scope_last_build.internal_rebuild_reason;
+			sift_f2_scope_refreshes.full++;
+			if (strcmp(mode, "parts") == 0 && sift_f2_scope_refreshes.parts > 0)
+				sift_f2_scope_refreshes.parts--;
+			else if (strcmp(mode, "combined") == 0 && sift_f2_scope_refreshes.combined > 0)
+				sift_f2_scope_refreshes.combined--;
+			mode = "full";
 		}
 		add_build(&totals.build, &sift_f2_scope_last_build);
 	}
@@ -123,6 +129,8 @@ sift_f2_scope_note_qual(void)
 void
 sift_f2_scope_note_fallback_reason(const char *reason)
 {
+	if (reason != NULL && strcmp(reason, "write_fallback") == 0 && refresh_totals.pending_reason != NULL)
+		return;
 	refresh_totals.pending_reason = reason;
 }
 

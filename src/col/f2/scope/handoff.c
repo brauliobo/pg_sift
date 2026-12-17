@@ -16,13 +16,59 @@ sift_handoff_writer_init(SiftHandoffWriter *w, char *shm, uint64 cap, SharedFile
 }
 
 void
+sift_handoff_writer_set_budget(SiftHandoffWriter *w, SiftScopePoolBudget *budget)
+{
+	if (w->budget != NULL && w->budget_held > 0)
+	{
+		w->budget->used -= Min(w->budget->used, w->budget_held);
+		w->budget_held = 0;
+	}
+	w->budget = budget;
+	if (budget != NULL && w->shm_len > 0)
+	{
+		w->budget_held = w->shm_len;
+		budget->used += w->shm_len;
+		if (budget->used > budget->peak)
+			budget->peak = budget->used;
+	}
+}
+
+static uint64
+handoff_shm_take(SiftHandoffWriter *w, uint64 len)
+{
+	uint64		avail = w->cap > w->shm_len ? w->cap - w->shm_len : 0;
+	uint64		take = Min(len, avail);
+
+	if (take == 0 || w->file != NULL)
+		return 0;
+	if (w->budget != NULL)
+	{
+		const uint64 live = w->budget->live_cx != NULL
+			? Max(w->budget->used, (uint64) MemoryContextMemAllocated((MemoryContext) w->budget->live_cx, true))
+			: w->budget->used;
+
+		if (live >= w->budget->limit)
+			return 0;
+		take = Min(take, w->budget->limit - live);
+		w->budget->used += take;
+		w->budget_held += take;
+		if (live + take > w->budget->peak)
+			w->budget->peak = live + take;
+	}
+	return take;
+}
+
+void
 sift_handoff_write(void *arg, const void *bytes, uint64 len)
 {
 	SiftHandoffWriter *w = arg;
-	const uint64 take = Min(len, w->cap - w->shm_len);
+	const uint64 take = handoff_shm_take(w, len);
 
-	memcpy(w->shm + w->shm_len, bytes, take);
-	w->shm_len += take;
+	if (take > 0)
+	{
+		memcpy(w->shm + w->shm_len, bytes, take);
+		w->shm_len += take;
+	}
 	w->raw_len += len;
 	if (take == len)
 		return;
@@ -36,9 +82,12 @@ sift_handoff_write(void *arg, const void *bytes, uint64 len)
 		w->file = BufFileCreateFileSet(&w->fs->fs, w->name);
 		MemoryContextSwitchTo(old);
 		sift_lz4w_init(&w->lz4, w->file, w->mcxt);
-		w->lz4.prefix = w->shm;
-		w->lz4.prefix_cap = w->shm_len;
-		sift_lz4w_write(&w->lz4, w->shm, w->shm_len);
+		if (w->shm_len > 0)
+		{
+			w->lz4.prefix = w->shm;
+			w->lz4.prefix_cap = w->shm_len;
+			sift_lz4w_write(&w->lz4, w->shm, w->shm_len);
+		}
 	}
 	sift_lz4w_write(&w->lz4, (const char *) bytes + take, len - take);
 #ifdef SIFT_TESTING
@@ -60,6 +109,11 @@ sift_handoff_finish(SiftHandoffWriter *w)
 #endif
 		out.disk_len = sift_lz4w_finish(&w->lz4);
 		SIFT_F2_GATE(SIFT_F2_GATE_SCOPE_HANDOFF_END);
+	}
+	if (w->budget != NULL && w->budget_held > 0)
+	{
+		w->budget->used -= Min(w->budget->used, w->budget_held);
+		w->budget_held = 0;
 	}
 	sift_buffile_close(&w->file);
 	return out;
