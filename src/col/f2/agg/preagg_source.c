@@ -22,6 +22,7 @@
 #include "col/f2/agg/preagg_source.h"
 #include "col/f2/scope/route.h"
 #include "col/f2/preagg/cd_stamp.h"
+#include "col/f2/preagg/delta.h"
 #include "col/f2/derived/coverage.h"
 #include "col/f2/derived/ledger_dir.h"
 #include "col/f2/agg/proj/host.h"
@@ -725,7 +726,7 @@ sift_preagg_stored_granule_why(SiftPreaggStored *stored, const SiftF2GranOffer *
 	const uint32 dead = o->dead != NULL ? sift_dv_mask64(o->dead, o->snap, mask) : 0;
 
 	if (why != NULL) *why = SIFT_PREAGG_FB_NONE;
-	if (o->pend_hit)
+	if (sift_preagg_has_pending_row(o))
 	{
 		if (why != NULL) *why = SIFT_PREAGG_FB_PENDING_DELETE;
 		return NULL;

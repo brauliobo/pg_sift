@@ -16,9 +16,9 @@
 #include "core/int128.h"
 #include "core/memtrack.h"
 
-/* The rows of the granule a pending delete names: their number, or SIFT_PREAGG_DEAD_MAX + 1 when they are more */
+/* The rows of the granule a pending delete names: their number, or cap + 1 when they are more */
 static uint16
-pending_rows(const SiftF2GranOffer *o, uint16 *rows)
+pending_rows(const SiftF2GranOffer *o, uint16 *rows, uint16 cap)
 {
 	uint64	   *tids;
 	uint16		n = 0;
@@ -28,10 +28,10 @@ pending_rows(const SiftF2GranOffer *o, uint16 *rows)
 	if (o->px == NULL || (!o->pend_hit && !sift_cdi_gran_remaps(gm)))
 		return 0;
 	tids = sift_cdi_read_tids(o->rel, o->part, o->gd - o->g, o->g, gm);
-	for (uint16 r = 0; r < o->gd->nrows && n <= SIFT_PREAGG_DEAD_MAX; r++)
+	for (uint16 r = 0; r < o->gd->nrows && n <= cap; r++)
 		if (sift_pdel_idx_has(o->px, tids[r]))
 		{
-			if (n < SIFT_PREAGG_DEAD_MAX)
+			if (n < cap)
 				rows[n] = r;
 			n++;
 		}
@@ -40,10 +40,22 @@ pending_rows(const SiftF2GranOffer *o, uint16 *rows)
 }
 
 bool
+sift_preagg_has_pending_row(const SiftF2GranOffer *o)
+{
+	const SiftColDeltaGranMap *gm = o->vis == SIFT_GVIS_HEAP ? o->patch : NULL;
+
+	if (!o->pend_hit && !(o->px != NULL && sift_cdi_gran_remaps(gm)))
+		return false;
+	if (o->gd == NULL || o->px == NULL)
+		return true;
+	return pending_rows(o, NULL, 0) != 0;
+}
+
+bool
 sift_preagg_pending_mask(const SiftF2GranOffer *o, uint64 *dead)
 {
 	uint16 rows[SIFT_PREAGG_DEAD_MAX];
-	const uint16 n = pending_rows(o, rows);
+	const uint16 n = pending_rows(o, rows, SIFT_PREAGG_DEAD_MAX);
 
 	sift_phase_visit(sift_resource_id(col_preagg_overlay, pending_mask_visits, count));
 	if (n > SIFT_PREAGG_DEAD_MAX)
@@ -65,7 +77,7 @@ sift_preagg_dead_rows(const SiftF2GranOffer *o, uint16 *dead)
 	if (o->gd == NULL)
 		return 0;
 	ndv = o->dead != NULL ? sift_dv_visible_rows(o->dead, o->snap, dv, SIFT_PREAGG_DEAD_MAX) : 0;
-	npend = ndv > SIFT_PREAGG_DEAD_MAX ? 0 : pending_rows(o, pend);
+	npend = ndv > SIFT_PREAGG_DEAD_MAX ? 0 : pending_rows(o, pend, SIFT_PREAGG_DEAD_MAX);
 
 	if (ndv > SIFT_PREAGG_DEAD_MAX || npend > SIFT_PREAGG_DEAD_MAX)
 		return -1;

@@ -49,6 +49,7 @@ sift_preagg_part_delta_ok(uint64 nrows, uint64 ndead)
 }
 
 
+extern bool sift_preagg_has_pending_row(const SiftF2GranOffer *o);
 extern bool sift_preagg_pending_mask(const SiftF2GranOffer *o, uint64 *dead);
 
 /*
