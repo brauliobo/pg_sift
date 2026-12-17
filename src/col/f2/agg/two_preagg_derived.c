@@ -823,7 +823,10 @@ lookup_granule_current(TwoPreaggCtx *ctx, SiftDerivedListPart *lookup, const Sif
 	SiftDerivedListCache *cache;
 	bool		ok;
 
-	if (lookup == NULL || !lookup->lookup_stale || !sift_derived_list_granule_dependent(lookup, slot))
+	if (lookup == NULL || !lookup->lookup_stale)
+		return true;
+	sift_derived_list_load_deps(lookup);
+	if (!sift_derived_list_granule_dependent(lookup, slot))
 		return true;
 	if (!record || !sift_lookup_deps_has_slot_refs(lookup, slot))
 		return false;

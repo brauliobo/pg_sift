@@ -154,7 +154,7 @@ load_deps_v2(Relation rel, const SiftPart *part, SiftDerivedListPart *dlp, bool 
 }
 
 static SiftDerivedListPart *
-derived_list_open_impl(Relation rel, const SiftPart *part)
+derived_list_open_impl(Relation rel, const SiftPart *part, bool load_deps)
 {
 	const SiftSecDirEntry *sec = sift_part_section(part, SEC_DERIVED_LIST);
 	MemoryContext cx, old;
@@ -192,8 +192,13 @@ derived_list_open_impl(Relation rel, const SiftPart *part)
 		if (!read_dependencies(dlp, data, off, part->hdr.ngranules))
 			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The derived list has invalid granule dependencies.");
 	}
-	load_deps_v2(rel, part, dlp, true);
-	dlp->deps_loaded = true;
+	if (load_deps)
+	{
+		load_deps_v2(rel, part, dlp, true);
+		dlp->deps_loaded = true;
+	}
+	else if (sift_part_section(part, SEC_LOOKUP_DEPS) == NULL)
+		dlp->deps_loaded = true;
 	dlp->preagg = sift_preagg_part_open_embedded(rel, part, SEC_DERIVED_LIST, dlp->hdr.preagg_off, dlp->hdr.preagg_len, dlp->hdr.n_out);
 	MemoryContextSwitchTo(old);
 	return dlp;
@@ -202,13 +207,13 @@ derived_list_open_impl(Relation rel, const SiftPart *part)
 SiftDerivedListPart *
 sift_derived_list_open(Relation rel, const SiftPart *part)
 {
-	return derived_list_open_impl(rel, part);
+	return derived_list_open_impl(rel, part, true);
 }
 
 SiftDerivedListPart *
 sift_derived_list_open_query(Relation rel, const SiftPart *part)
 {
-	return derived_list_open_impl(rel, part);
+	return derived_list_open_impl(rel, part, false);
 }
 
 SiftDerivedListPart *
@@ -626,7 +631,10 @@ sift_derived_list_mvcc_ok(const SiftDerivedListPart *dlp, Snapshot snap)
 bool
 sift_derived_list_mvcc_bypass(const SiftDerivedListPart *dlp, Snapshot snap)
 {
-	return (dlp->dependent != NULL || dlp->deps_v2_slots != NULL) && mvcc_lock(&dlp->hdr, snap, false);
+	const bool	has_v2 = dlp->deps_loaded ? dlp->deps_v2_slots != NULL :
+		(!(dlp->hdr.flags & SIFT_DERIVED_LIST_BYPASS_ONLY) && sift_part_section(dlp->part, SEC_LOOKUP_DEPS) != NULL);
+
+	return (dlp->dependent != NULL || has_v2) && mvcc_lock(&dlp->hdr, snap, false);
 }
 
 bool
