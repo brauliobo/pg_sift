@@ -125,11 +125,90 @@ raw_dict_intern(SiftLookupRawCubeBuild *rc, int i, const char *p, uint32 len, ui
 }
 
 static bool
+raw_cube_desc_same_payload(const SiftPreaggCubeDesc *a, const SiftPreaggCubeDesc *b)
+{
+	if (a->nmeasures != b->nmeasures || a->ndistinct != b->ndistinct || a->nsketches != b->nsketches ||
+		(a->flags & ~SIFT_PCUBE_NULL_GROUPS) != (b->flags & ~SIFT_PCUBE_NULL_GROUPS) ||
+		a->bin_meas != b->bin_meas || a->enum_leaf != b->enum_leaf)
+		return false;
+	if (a->bin_meas != 0 && (a->bin_cut[0] != b->bin_cut[0] || a->bin_cut[1] != b->bin_cut[1]))
+		return false;
+	for (int i = 0; i < a->nmeasures; i++)
+		if (a->meas_kind[i] != b->meas_kind[i] || a->meas_leaf[i] != b->meas_leaf[i])
+			return false;
+	return true;
+}
+
+static int
+raw_cube_find_dim(const SiftPreaggCubeDesc *cd, uint16 leaf, uint8 kind)
+{
+	for (int i = 0; i < cd->ndims; i++)
+		if (cd->dim_leaf[i] == leaf && cd->dim_kind[i] == kind)
+			return i;
+	return -1;
+}
+
+static bool
+raw_cube_dims_subset(const SiftPreaggCubeDesc *sub, const SiftPreaggCubeDesc *sup)
+{
+	if (sub->ndims > sup->ndims)
+		return false;
+	for (int i = 0; i < sub->ndims; i++)
+		if (raw_cube_find_dim(sup, sub->dim_leaf[i], sub->dim_kind[i]) < 0)
+			return false;
+	return true;
+}
+
+static void
+canonicalize_raw_dims(SiftPreaggCubeDesc *raw_cd, RawCubeMap *m, uint8 n_prefix, uint8 out_ndims)
+{
+	uint8		perm[SIFT_PREAGG_MAX_DIMS];
+	uint8		inv[SIFT_PREAGG_MAX_DIMS];
+	uint16		leaf_tmp[SIFT_PREAGG_MAX_DIMS];
+	uint8		kind_tmp[SIFT_PREAGG_MAX_DIMS];
+
+	for (uint8 i = 0; i < n_prefix; i++)
+		perm[i] = i;
+	for (uint8 i = 1; i < n_prefix; i++)
+	{
+		uint8		cur = perm[i];
+		uint8		j = i;
+
+		while (j > 0 &&
+			   (raw_cd->dim_leaf[perm[j - 1]] > raw_cd->dim_leaf[cur] ||
+				(raw_cd->dim_leaf[perm[j - 1]] == raw_cd->dim_leaf[cur] &&
+				 raw_cd->dim_kind[perm[j - 1]] > raw_cd->dim_kind[cur])))
+		{
+			perm[j] = perm[j - 1];
+			j--;
+		}
+		perm[j] = cur;
+	}
+	for (uint8 i = 0; i < n_prefix; i++)
+	{
+		leaf_tmp[i] = raw_cd->dim_leaf[perm[i]];
+		kind_tmp[i] = raw_cd->dim_kind[perm[i]];
+		inv[perm[i]] = i;
+	}
+	for (uint8 i = 0; i < n_prefix; i++)
+	{
+		raw_cd->dim_leaf[i] = leaf_tmp[i];
+		raw_cd->dim_kind[i] = kind_tmp[i];
+	}
+	if (m->fk_dim >= 0 && m->fk_dim < (int8) n_prefix)
+		m->fk_dim = (int8) inv[m->fk_dim];
+	for (uint8 d = 0; d < out_ndims; d++)
+		if (m->out_to_raw[d] >= 0 && m->out_to_raw[d] < (int8) n_prefix)
+			m->out_to_raw[d] = (int8) inv[m->out_to_raw[d]];
+}
+
+static bool
 build_cube_map(const SiftPreaggCubeDesc *out_cd, const SiftDerivedListHdr *h,
 			   int base_ncols, SiftPreaggCubeDesc *raw_cd, RawCubeMap *m)
 {
 	int			n_raw = h->raw_key_leaf[1] >= 0 ? 2 : 1;
 	uint8		rd = 0;
+	uint8		n_prefix;
 
 	memset(m, -1, sizeof(*m));
 	*raw_cd = *out_cd;
@@ -168,6 +247,8 @@ build_cube_map(const SiftPreaggCubeDesc *out_cd, const SiftDerivedListHdr *h,
 		raw_cd->dim_kind[rd] = SIFT_PDIM_INT64;
 		m->fk_dim = (int8) rd++;
 	}
+	n_prefix = rd;
+	canonicalize_raw_dims(raw_cd, m, n_prefix, out_cd->ndims);
 	for (int i = 0; i < n_raw; i++)
 	{
 		if (rd >= SIFT_PREAGG_MAX_DIMS)
@@ -229,8 +310,53 @@ sift_lookup_raw_begin(MemoryContext cx, const SiftPreaggPlan *out_plan,
 	rc->n_raw = n_raw;
 	rc->raw_plan = *out_plan;
 	rc->raw_plan.ncols = out_plan->ncols + n_raw;
+	rc->raw_plan.ncubes = 0;
+	rc->raw_plan.exempt = 0;
 	for (int k = 0; k < out_plan->ncubes; k++)
-		(void) build_cube_map(&out_plan->cube[k], h, out_plan->ncols, &rc->raw_plan.cube[k], &rc->map[k]);
+	{
+		SiftPreaggCubeDesc cand;
+		RawCubeMap	m;
+		const bool	is_exempt = (out_plan->exempt & (UINT64_C(1) << k)) != 0;
+		int			matched = -1;
+
+		(void) build_cube_map(&out_plan->cube[k], h, out_plan->ncols, &cand, &m);
+		rc->map[k] = m;
+		for (int j = 0; j < rc->raw_plan.ncubes; j++)
+		{
+			SiftPreaggCubeDesc *ex = &rc->raw_plan.cube[j];
+			const bool	per_fact = (cand.flags & SIFT_PCUBE_PER_FACT) != 0;
+
+			if (!raw_cube_desc_same_payload(&cand, ex))
+				continue;
+			if ((!per_fact || cand.ndims == ex->ndims) && raw_cube_dims_subset(&cand, ex))
+			{
+				if (cand.max_groups_per_gran > ex->max_groups_per_gran)
+					ex->max_groups_per_gran = cand.max_groups_per_gran;
+				if (is_exempt)
+					rc->raw_plan.exempt |= UINT64_C(1) << j;
+				matched = j;
+				break;
+			}
+			if (!per_fact && raw_cube_dims_subset(ex, &cand))
+			{
+				if (ex->max_groups_per_gran > cand.max_groups_per_gran)
+					cand.max_groups_per_gran = ex->max_groups_per_gran;
+				*ex = cand;
+				if (is_exempt)
+					rc->raw_plan.exempt |= UINT64_C(1) << j;
+				matched = j;
+				break;
+			}
+		}
+		if (matched < 0)
+		{
+			int			j = rc->raw_plan.ncubes++;
+
+			rc->raw_plan.cube[j] = cand;
+			if (is_exempt)
+				rc->raw_plan.exempt |= UINT64_C(1) << j;
+		}
+	}
 	{
 		SIFT_FIXED_WALK(raw_w, (uint64) n_raw);
 
@@ -718,6 +844,59 @@ sort_raw_cells(char *cells, uint32 nc, uint32 csize)
 		qsort(cells, nc, csize, raw_cell_cmp);
 }
 
+static int
+match_raw_cube(const SiftPreaggCubeDesc *out_cd, const SiftDerivedListHdr *h,
+			   int base_ncols, const SiftPreaggPart *rpa, RawCubeMap *m_out)
+{
+	SiftPreaggCubeDesc expected;
+	RawCubeMap	em;
+	int			best = -1;
+	int			n_raw = h->raw_key_leaf[1] >= 0 ? 2 : 1;
+
+	if (!build_cube_map(out_cd, h, base_ncols, &expected, &em))
+		return -1;
+	for (int d = 0; d < expected.ndims; d++)
+	{
+		int			i = (int) expected.dim_leaf[d] - base_ncols;
+
+		if (i >= 0 && i < n_raw)
+			expected.dim_leaf[d] = SIFT_DERIVED_LEAF(i);
+	}
+	for (int rk = 0; rk < rpa->hdr.ncubes; rk++)
+	{
+		const SiftPreaggCubeDesc *rcd = &rpa->cube[rk];
+
+		if (sift_pag_cell_size(out_cd) != sift_pag_cell_size(rcd))
+			continue;
+		if (!raw_cube_desc_same_payload(&expected, rcd) ||
+			((out_cd->flags & SIFT_PCUBE_PER_FACT) && rcd->ndims != expected.ndims) ||
+			!raw_cube_dims_subset(&expected, rcd))
+			continue;
+		if (best < 0 || rcd->ndims < rpa->cube[best].ndims)
+			best = rk;
+	}
+	if (best < 0)
+		return -1;
+	{
+		const SiftPreaggCubeDesc *rcd = &rpa->cube[best];
+
+		memset(m_out, -1, sizeof(*m_out));
+		m_out->fk_dim = (int8) raw_cube_find_dim(rcd, (uint16) h->fk_leaf, SIFT_PDIM_INT64);
+		for (int i = 0; i < n_raw; i++)
+			m_out->raw_dim[i] = (int8) raw_cube_find_dim(rcd, SIFT_DERIVED_LEAF(i), SIFT_PDIM_DICT32);
+		if (h->bypass_leaf >= 0)
+			m_out->bypass_dim = (int8) raw_cube_find_dim(rcd, (uint16) h->bypass_leaf, SIFT_PDIM_NULLFLAG);
+		for (int d = 0; d < out_cd->ndims; d++)
+		{
+			if (em.out_to_raw[d] < 0)
+				m_out->out_to_raw[d] = em.out_to_raw[d];
+			else
+				m_out->out_to_raw[d] = (int8) raw_cube_find_dim(rcd, out_cd->dim_leaf[d], out_cd->dim_kind[d]);
+		}
+	}
+	return best;
+}
+
 bool
 sift_lookup_raw_remap_granule(SiftPreaggBuild *out_pa,
 							  SiftLookupRawCubeBuild *dst_raw,
@@ -732,11 +911,15 @@ sift_lookup_raw_remap_granule(SiftPreaggBuild *out_pa,
 	const SiftLookupRawCubePart *rcp;
 	const SiftPreaggPart *rpa;
 	int			ncubes;
+	int			nrcubes;
 	MemoryContext scratch;
 	MemoryContext old;
 	char	  **out_cells;
 	uint32	   *out_ncells;
 	uint8	   *out_flags;
+	void	  **cached_cells;
+	uint32	   *cached_ncells;
+	bool	   *cached_loaded;
 	bool		any_dep = false;
 	bool		ok = true;
 
@@ -747,16 +930,20 @@ sift_lookup_raw_remap_granule(SiftPreaggBuild *out_pa,
 		return false;
 	rpa = rcp->preagg;
 	ncubes = out_pa->plan.ncubes;
-	if (rpa == NULL || rpa->hdr.ncubes != ncubes || g >= rpa->hdr.ngranules)
+	nrcubes = rpa != NULL ? rpa->hdr.ncubes : 0;
+	if (rpa == NULL || nrcubes <= 0 || g >= rpa->hdr.ngranules)
 		return false;
-	if (dst_raw != NULL && !sift_lookup_raw_copy_granule(dst_raw, src, g, slot, gd))
-		return false;
+	if (dst_raw != NULL)
+		(void) sift_lookup_raw_copy_granule(dst_raw, src, g, slot, gd);
 
 	scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift raw remap scratch");
 	old = MemoryContextSwitchTo(scratch);
 	out_cells = palloc0_array(char *, ncubes);
 	out_ncells = palloc0_array(uint32, ncubes);
 	out_flags = palloc0_array(uint8, ncubes);
+	cached_cells = palloc0_array(void *, nrcubes);
+	cached_ncells = palloc0_array(uint32, nrcubes);
+	cached_loaded = palloc0_array(bool, nrcubes);
 
 	{
 		SIFT_FIXED_WALK(cubes, ncubes);
@@ -765,60 +952,77 @@ sift_lookup_raw_remap_granule(SiftPreaggBuild *out_pa,
 		{
 			SIFT_WALK_STEP(cubes);
 		const SiftPreaggCubeDesc *out_cd = &out_pa->plan.cube[k];
-		const SiftPreaggCubeDesc *raw_cd = &rpa->cube[k];
-		const uint32 *dir = (const uint32 *) (rcp->pa_sec + raw_cd->gran_dir_off);
+		const SiftPreaggCubeDesc *raw_cd;
 		const uint32 csize = sift_pag_cell_size(out_cd);
-		const uint32 rsize = sift_pag_cell_size(raw_cd);
-		uint64		wfrom = 0,
-					wto = 0;
+		uint32		rsize;
 		void	   *raw_cells = NULL;
 		uint32		raw_ncells = 0;
 		RawCubeMap	m;
-		SiftPreaggCubeDesc expected_raw;
+		int			rk;
 		HASHCTL		ctl = {.keysize = sizeof(RemapGroupKey), .entrysize = sizeof(RemapGroupEnt), .hcxt = scratch};
 		HTAB	   *ht;
 		char	   *cells;
 		uint32		nc = 0;
 
-		if (csize != rsize || out_cd->ndistinct > 0 || out_cd->nsketches > 0 ||
-			!build_cube_map(out_cd, &src->hdr, out_pa->plan.ncols - src->hdr.n_out, &expected_raw, &m))
+		if (out_cd->ndistinct > 0 || out_cd->nsketches > 0)
 		{
 			ok = false;
 			break;
 		}
-		if (!sift_pag_layout_gran_wire_ok(raw_cd, rpa->wire_layout, dir, g, rcp->hdr.preagg_len))
+		rk = match_raw_cube(out_cd, &src->hdr, out_pa->plan.ncols - src->hdr.n_out, rpa, &m);
+		if (rk < 0)
 		{
 			ok = false;
 			break;
 		}
-		sift_pag_layout_gran_wire_range(raw_cd, rpa->wire_layout, dir, g, &wfrom, &wto);
-		if (wfrom == wto)
-			continue;
-		if (rpa->wire_layout == SIFT_PAG_WIRE_SOA)
+		raw_cd = &rpa->cube[rk];
+		rsize = sift_pag_cell_size(raw_cd);
+		if (!cached_loaded[rk])
 		{
-			bool		pruned_all = false;
+			const uint32 *dir = (const uint32 *) (rcp->pa_sec + raw_cd->gran_dir_off);
+			uint64		wfrom = 0,
+						wto = 0;
 
-			if (!sift_preagg_soa_gran_unpack_projected(raw_cd, rcp->pa_sec + wfrom, wto - wfrom, NULL,
-													   &raw_cells, NULL, &raw_ncells, &pruned_all))
+			if (!sift_pag_layout_gran_wire_ok(raw_cd, rpa->wire_layout, dir, g, rcp->hdr.preagg_len))
 			{
 				ok = false;
 				break;
 			}
-		}
-		else if (rpa->wire_layout == SIFT_PAG_WIRE_COMPACT)
-		{
-			if (!sift_preagg_gran_unpack(raw_cd, rcp->pa_sec + wfrom, wto - wfrom, &raw_cells, &raw_ncells))
+			sift_pag_layout_gran_wire_range(raw_cd, rpa->wire_layout, dir, g, &wfrom, &wto);
+			if (wfrom != wto)
 			{
-				ok = false;
-				break;
+				if (rpa->wire_layout == SIFT_PAG_WIRE_SOA)
+				{
+					bool		pruned_all = false;
+
+					if (!sift_preagg_soa_gran_unpack_projected(raw_cd, rcp->pa_sec + wfrom, wto - wfrom, NULL,
+															   &cached_cells[rk], NULL, &cached_ncells[rk], &pruned_all))
+					{
+						ok = false;
+						break;
+					}
+				}
+				else if (rpa->wire_layout == SIFT_PAG_WIRE_COMPACT)
+				{
+					if (!sift_preagg_gran_unpack(raw_cd, rcp->pa_sec + wfrom, wto - wfrom,
+												 &cached_cells[rk], &cached_ncells[rk]))
+					{
+						ok = false;
+						break;
+					}
+				}
+				else
+				{
+					cached_ncells[rk] = dir[g + 1] - dir[g];
+					cached_cells[rk] = palloc((Size) cached_ncells[rk] * rsize);
+					sift_preagg_layout_cells_unpack(raw_cd, rpa->wire_layout, rcp->pa_sec + wfrom,
+													cached_cells[rk], cached_ncells[rk]);
+				}
 			}
+			cached_loaded[rk] = true;
 		}
-		else
-		{
-			raw_ncells = dir[g + 1] - dir[g];
-			raw_cells = palloc((Size) raw_ncells * rsize);
-			sift_preagg_layout_cells_unpack(raw_cd, rpa->wire_layout, rcp->pa_sec + wfrom, raw_cells, raw_ncells);
-		}
+		raw_cells = cached_cells[rk];
+		raw_ncells = cached_ncells[rk];
 		if (raw_ncells == 0)
 			continue;
 		ht = hash_create("sift remap groups", Max(16, (int) raw_ncells), &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
