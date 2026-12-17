@@ -37,11 +37,17 @@ if (( ! ${#TESTS[@]} )); then
 fi
 export SANITIZE=1
 
-rm -rf "$WORK" && mkdir -p "$WORK/tree"
-copy_git_sources "$REPO" "$WORK/tree"
-cd "$WORK/tree"
-export SIFT_TMP=$WORK/cluster SIFT_ROOT=$WORK/root
-scripts/pgtest.sh install
+if [[ -n ${SIFT_PREBUILT_ROOT:-} && -d ${SIFT_PREBUILT_ROOT} ]]; then
+	rm -rf "$WORK" && mkdir -p "$WORK"
+	cd "$REPO"
+	export SIFT_TMP=$WORK/cluster SIFT_ROOT=$SIFT_PREBUILT_ROOT
+else
+	rm -rf "$WORK" && mkdir -p "$WORK/tree"
+	copy_git_sources "$REPO" "$WORK/tree"
+	cd "$WORK/tree"
+	export SIFT_TMP=$WORK/cluster SIFT_ROOT=$WORK/root
+	scripts/pgtest.sh install
+fi
 trap 'scripts/pgtest.sh stop >/dev/null 2>&1 || true; [[ -n ${KEEP:-} ]] || rm -rf "$WORK"' EXIT
 scripts/pgtest.sh start
 scripts/pgtest.sh regress ${TESTS[@]+"${TESTS[@]}"}
