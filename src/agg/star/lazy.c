@@ -777,3 +777,162 @@ sift_star_lazy_same_pay(const SiftStarLazy *a, int pa, const SiftStarLazy *b, in
 	return a != NULL && b != NULL && pa >= 0 && pa < a->npay && pb >= 0 && pb < b->npay &&
 		a->pay_attnum[pa] == b->pay_attnum[pb];
 }
+
+typedef struct LazySharedReg
+{
+	struct LazySharedReg *next;
+	const EState *estate;
+	MemoryContext cx;
+	LazyShared *caches;
+	MemoryContextCallback cb;
+} LazySharedReg;
+
+static LazySharedReg *lazy_shared_regs;
+
+static void
+lazy_shared_reg_gone(void *arg)
+{
+	LazySharedReg **pp = &lazy_shared_regs;
+
+	for (; *pp != NULL; pp = &(*pp)->next)
+		if (*pp == (LazySharedReg *) arg)
+		{
+			*pp = (*pp)->next;
+			return;
+		}
+}
+
+void
+sift_star_lazy_shared_bind(SiftStarLazy *lz, const EState *estate, uint64 budget)
+{
+	LazySharedReg *reg = NULL;
+	LazyShared *sh = NULL;
+
+	if (estate == NULL || estate->es_query_cxt == NULL)
+		return;
+	for (LazySharedReg *r = lazy_shared_regs; r != NULL; r = r->next)
+		if (r->estate == estate)
+		{
+			reg = r;
+			break;
+		}
+	if (reg == NULL)
+	{
+		reg = MemoryContextAllocZero(estate->es_query_cxt, sizeof(LazySharedReg));
+		reg->estate = estate;
+		reg->cx = estate->es_query_cxt;
+		reg->cb = (MemoryContextCallback) {.func = lazy_shared_reg_gone, .arg = reg};
+		reg->next = lazy_shared_regs;
+		lazy_shared_regs = reg;
+		MemoryContextRegisterResetCallback(estate->es_query_cxt, &reg->cb);
+	}
+	for (LazyShared *c = reg->caches; c != NULL; c = c->next)
+	{
+		bool		same = c->heap_relid == lz->heap_relid && c->index_relid == lz->index_relid &&
+			c->snapshot == lz->snapshot && c->dir == lz->dir &&
+			c->nkeys == lz->nkeys && c->ntb == lz->ntb;
+		int8		pay_map[SIFT_STAR_MAX_PAY];
+		AttrNumber	add_att[SIFT_STAR_MAX_PAY];
+		uint8		add_cls[SIFT_STAR_MAX_PAY];
+		int			new_npay = c->npay;
+		int			nadd = 0;
+
+		for (int k = 0; same && k < lz->nkeys; k++)
+			same &= c->key_attnum[k] == lz->key_attnum[k] && c->key_typid[k] == lz->key_typid[k] &&
+				c->key_coll[k] == lz->key_coll[k] && c->key_cls[k] == lz->rd.key[k].cls;
+		for (int p = 0; same && p < lz->npay; p++)
+		{
+			int			sp = -1;
+
+			for (int q = 0; q < c->npay; q++)
+				if (c->pay_attnum[q] == lz->pay_attnum[p] && c->pay_cls[q] == lz->rd.pay[p].cls)
+				{
+					sp = q;
+					break;
+				}
+			for (int q = 0; sp < 0 && q < nadd; q++)
+				if (add_att[q] == lz->pay_attnum[p] && add_cls[q] == lz->rd.pay[p].cls)
+				{
+					sp = c->npay + q;
+					break;
+				}
+			if (sp < 0)
+			{
+				if (new_npay >= SIFT_STAR_MAX_PAY)
+					same = false;
+				else
+				{
+					sp = new_npay++;
+					add_att[nadd] = lz->pay_attnum[p];
+					add_cls[nadd] = lz->rd.pay[p].cls;
+					nadd++;
+				}
+			}
+			pay_map[p] = (int8) sp;
+		}
+		for (int i = 0; same && i < lz->ntb; i++)
+			same &= c->tb_attnum[i] == lz->tb_attnum[i] && c->tb_op[i] == lz->tb_op[i] &&
+				c->tb_coll[i] == lz->tb_coll[i] && c->tb_nulls_first[i] == lz->tb_nulls_first[i];
+		if (same && equal(c->qual_nodes, lz->qual_nodes))
+		{
+			uint32		mask = 0;
+
+			for (int q = 0; q < nadd; q++)
+			{
+				c->pay_attnum[c->npay] = add_att[q];
+				c->pay_cls[c->npay] = add_cls[q];
+				c->npay++;
+			}
+			sh = c;
+			for (int p = 0; p < lz->npay; p++)
+			{
+				lz->shared_pay_map[p] = pay_map[p];
+				mask |= UINT32_C(1) << pay_map[p];
+			}
+			lz->shared_pay_mask = mask;
+			break;
+		}
+	}
+	if (sh == NULL)
+	{
+		MemoryContext sh_old = MemoryContextSwitchTo(reg->cx);
+		uint32		mask = 0;
+
+		sh = palloc0(sizeof(LazyShared));
+		sh->cx = reg->cx;
+		sh->heap_relid = lz->heap_relid;
+		sh->index_relid = lz->index_relid;
+		sh->snapshot = lz->snapshot;
+		sh->dir = lz->dir;
+		sh->nkeys = lz->nkeys;
+		sh->npay = lz->npay;
+		sh->ntb = lz->ntb;
+		memcpy(sh->key_attnum, lz->key_attnum, lz->nkeys * sizeof(*sh->key_attnum));
+		memcpy(sh->key_typid, lz->key_typid, lz->nkeys * sizeof(*sh->key_typid));
+		memcpy(sh->key_coll, lz->key_coll, lz->nkeys * sizeof(*sh->key_coll));
+		for (int k = 0; k < lz->nkeys; k++)
+			sh->key_cls[k] = lz->rd.key[k].cls;
+		memcpy(sh->pay_attnum, lz->pay_attnum, lz->npay * sizeof(*sh->pay_attnum));
+		for (int p = 0; p < lz->npay; p++)
+		{
+			sh->pay_cls[p] = lz->rd.pay[p].cls;
+			lz->shared_pay_map[p] = (int8) p;
+			mask |= UINT32_C(1) << p;
+		}
+		lz->shared_pay_mask = mask;
+		memcpy(sh->tb_attnum, lz->tb_attnum, lz->ntb * sizeof(*sh->tb_attnum));
+		memcpy(sh->tb_op, lz->tb_op, lz->ntb * sizeof(*sh->tb_op));
+		memcpy(sh->tb_coll, lz->tb_coll, lz->ntb * sizeof(*sh->tb_coll));
+		memcpy(sh->tb_nulls_first, lz->tb_nulls_first, lz->ntb * sizeof(*sh->tb_nulls_first));
+		sh->qual_nodes = copyObject(lz->qual_nodes);
+		sh->cap = LAZY_MEMO_INIT;
+		sh->ht = palloc0(sh->cap * sizeof(LazySharedEnt));
+		sh->arena_cap = 1024;
+		sh->arena = palloc(sh->arena_cap);
+		sh->budget = Max(budget, (uint64) 65536);
+		sh->next = reg->caches;
+		reg->caches = sh;
+		MemoryContextSwitchTo(sh_old);
+	}
+	lz->shared = sh;
+}

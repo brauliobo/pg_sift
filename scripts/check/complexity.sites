@@ -91,12 +91,16 @@ unclassified-walk	src/agg/plan/cte_read_body.c	sift_cte_from_covers_uncond	94dac
 lookup-walk	src/agg/star/lazy_probe.c	sift_star_lazy_probe	e86b3afa57bfa45d	Each growth doubles the memo capacity until this vector fits below the load limit.
 lookup-walk	src/agg/star/lazy_probe.c	sift_star_lazy_probe	9e2950b0686c14b9	Linear probing stops at the first empty slot in a table grown at 70 percent occupancy.
 lookup-walk	src/agg/star/lazy_probe.c	sift_star_lazy_probe	b11280c9dd5056cc	One pass over the current vector of at most SIFT_VEC_LEN rows or its distinct misses.
-lookup-walk	src/agg/star/lazy_probe.c	shared_lookup	ff182d2fc6d0ec6b	At most SIFT_STAR_MAX_PAY payload columns per shared cache hit.
+lookup-walk	src/agg/star/lazy_probe.c	shared_lookup	5dc1c6a94b38895f	At most SIFT_STAR_MAX_PAY payload columns per shared cache hit.
+lookup-walk	src/agg/star/lazy_probe.c	shared_lookup	06cadd3866cae330	At most SIFT_STAR_MAX_PAY payload columns populated from the fetched heap tuple on cache upgrade.
+nested-rescan	src/agg/star/lazy_probe.c	sift_star_lazy_shared_bind	7e9d123b33a29579	At most SIFT_STAR_MAX_PAY (16) payload columns matched against existing cache columns.
+nested-rescan	src/agg/star/lazy_probe.c	sift_star_lazy_shared_bind	51400ce16f52efdd	At most SIFT_STAR_MAX_PAY (16) payload columns appended to the shared cache schema.
 unclassified-walk	src/col/f2/agg/preagg_cost.c	plan_scan_quals	3840842e0c13e7da	One pass over the query scan quals to detect parameter references.
 unclassified-walk	src/col/f2/agg/preagg_cost.c	plan_scan_quals	ecd3746966d09d53	One pass over the query scan quals to substitute dummy parameter constants.
 nested-rescan	src/col/f2/preagg/delta.c	sift_preagg_v2_subtract	baad1ccd2dbb798e	Each row initializes exactly SIFT_PREAGG_MAX_DIMS offsets.
 lookup-walk	src/agg/star/lazy_probe.c	probe_btree_one	397b947531fa39e2	At most SIFT_STAR_MAX_KEYS columns per distinct lookup key.
-lookup-walk	src/agg/star/lazy_probe.c	probe_btree_one	b256e6da53308d9f	Only the B-tree equality range for this distinct key is scanned to select a qualifying winner.
+lookup-walk	src/agg/star/lazy_probe.c	probe_btree_one	b53a380989450d4e	Only the B-tree equality range for this distinct key is scanned to select a qualifying winner.
+lookup-walk	src/agg/star/lazy_probe.c	probe_btree_range	f7b0be986fe748e7	Only the B-tree range covering the current sorted miss batch is scanned to select qualifying winners.
 nested-rescan	src/agg/filter/eval.c	sift_clause_eval	cec9aef1489aa1c5	One pass over at most SIFT_VEC_LEN / 64 bitmask words per predicate in the filter clause.
 nested-rescan	src/agg/group/gid_fold.c	group_compact_gid_fold	eb5937abeda12422	One pass over at most ng <= SIFT_VEC_LEN distinct groups in the current vector.
 nested-rescan	src/agg/group/gid_fold.c	group_gid_fold_slice	4f555237d4ea4edd	One pass over at most ng <= SIFT_VEC_LEN distinct groups in the current vector.

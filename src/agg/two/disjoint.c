@@ -380,40 +380,22 @@ spine_join_keys_in_common(const TwoPlan *t, const TwoDim *d, uint32 common_mask)
 }
 
 static bool
-arm_disjoint_via_key(const TwoPlan *t, int arm_idx, AttrNumber att, Oid collid, bool allow_null_disjoint)
+arm_pair_disjoint_via_key(const TwoPlan *t, int a, int b, AttrNumber att, Oid collid, bool allow_null_disjoint)
 {
-	const Node *sa = strip_relabel((const Node *) list_nth(t->arm[arm_idx].cols, att - 1));
-	const Const *ca;
+	Node	   *ea = (Node *) list_nth(t->arm[a].cols, att - 1);
+	Node	   *eb = (Node *) list_nth(t->arm[b].cols, att - 1);
+	const Node *sa = strip_relabel(ea);
+	const Node *sb = strip_relabel(eb);
+	const Const *ca = (sa != NULL && IsA(sa, Const)) ? (const Const *) sa : NULL;
+	const Const *cb = (sb != NULL && IsA(sb, Const)) ? (const Const *) sb : NULL;
 
-	if (sa == NULL || !IsA(sa, Const))
-		return false;
-	ca = (const Const *) sa;
-	if (ca->constisnull)
-	{
-		if (!allow_null_disjoint)
-			return false;
-		for (int b = 0; b < t->narms; b++)
-			if (b != arm_idx && !expr_proven_notnull(t->arm[b].sub, (Node *) list_nth(t->arm[b].cols, att - 1)))
-				return false;
-		return true;
-	}
-	if (!const_bitwise_ok(ca, collid))
-		return false;
-	for (int b = 0; b < t->narms; b++)
-	{
-		const Node *sb;
-		const Const *cb;
-
-		if (b == arm_idx)
-			continue;
-		sb = strip_relabel((const Node *) list_nth(t->arm[b].cols, att - 1));
-		if (sb == NULL || !IsA(sb, Const))
-			return false;
-		cb = (const Const *) sb;
-		if (!cb->constisnull && !consts_differ(ca, cb, collid))
-			return false;
-	}
-	return true;
+	if (ca != NULL && ca->constisnull)
+		return allow_null_disjoint && expr_proven_notnull(t->arm[b].sub, eb);
+	if (cb != NULL && cb->constisnull)
+		return allow_null_disjoint && expr_proven_notnull(t->arm[a].sub, ea);
+	if (ca != NULL && cb != NULL)
+		return const_bitwise_ok(ca, collid) && consts_differ(ca, cb, collid);
+	return false;
 }
 
 int
@@ -482,24 +464,48 @@ sift_two_disjoint_arms(const TwoPlan *t, List **arm_id_attnos)
 			has_spine_left = true;
 			allow_null_disjoint &= spine_join_keys_in_common(t, &t->dim[d], common_mask);
 		}
-	for (int k = 0; k < t->spec->nkeys; k++)
 	{
-		const SiftAggCol *ok = &t->spec->key[k];
-		const Node *ke;
-		const Var  *kv;
+		AttrNumber	key_att[SIFT_AGG_MAX_KEYS];
+		Oid			key_coll[SIFT_AGG_MAX_KEYS];
+		int			nvalid = 0;
 
-		if (!((common_mask >> k) & 1) || ok->attno < 1 || ok->attno > list_length(t->inputs))
-			continue;
-		ke = strip_relabel((const Node *) list_nth(t->inputs, ok->attno - 1));
-		if (ke == NULL || !IsA(ke, Var))
-			continue;
-		kv = (const Var *) ke;
-		if (kv->varlevelsup != 0 || kv->varno != t->srti || kv->varattno < 1 || kv->varattno > t->ncols ||
-			bms_num_members(kv->varnullingrels) > (has_spine_left ? 1 : 0))
-			continue;
-		for (int a = 0; a < t->narms; a++)
-			if (!bms_is_member(a, disjoint) && arm_disjoint_via_key(t, a, kv->varattno, ok->collid, allow_null_disjoint))
+		for (int k = 0; k < t->spec->nkeys; k++)
+		{
+			const SiftAggCol *ok = &t->spec->key[k];
+			const Node *ke;
+			const Var  *kv;
+
+			if (!((common_mask >> k) & 1) || ok->attno < 1 || ok->attno > list_length(t->inputs))
+				continue;
+			ke = strip_relabel((const Node *) list_nth(t->inputs, ok->attno - 1));
+			if (ke == NULL || !IsA(ke, Var))
+				continue;
+			kv = (const Var *) ke;
+			if (kv->varlevelsup != 0 || kv->varno != t->srti || kv->varattno < 1 || kv->varattno > t->ncols ||
+				bms_num_members(kv->varnullingrels) > (has_spine_left ? 1 : 0))
+				continue;
+			key_att[nvalid] = kv->varattno;
+			key_coll[nvalid] = ok->collid;
+			nvalid++;
+		}
+		for (int a = 0; a < t->narms && nvalid > 0; a++)
+		{
+			bool		all_sep = true;
+
+			for (int b = 0; b < t->narms && all_sep; b++)
+			{
+				bool		pair_sep = false;
+
+				if (b == a)
+					continue;
+				for (int i = 0; i < nvalid && !pair_sep; i++)
+					pair_sep = arm_pair_disjoint_via_key(t, a, b, key_att[i], key_coll[i], allow_null_disjoint);
+				if (!pair_sep)
+					all_sep = false;
+			}
+			if (all_sep)
 				disjoint = bms_add_member(disjoint, a);
+		}
 	}
 	return disjoint;
 }

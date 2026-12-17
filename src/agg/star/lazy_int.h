@@ -36,6 +36,8 @@ typedef struct LazySharedEnt
 	uint64		hash;
 	bool		used;
 	bool		found;
+	ItemPointerData tid;
+	uint32		pay_valid;
 	LazyMemoKey key;
 	bool		pay_null[SIFT_STAR_MAX_PAY];
 	int64		pay_i[SIFT_STAR_MAX_PAY];
@@ -102,7 +104,7 @@ struct SiftStarLazy
 	uint64		memo_arena_used, memo_arena_cap, orig_budget;
 	LazyShared *shared;
 	int8		shared_pay_map[SIFT_STAR_MAX_PAY];
-	bool		shared_can_store;
+	uint32		shared_pay_mask;
 };
 
 extern void sift_star_lazy_shared_bind(SiftStarLazy *lz, const EState *estate, uint64 budget);

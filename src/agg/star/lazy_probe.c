@@ -8,6 +8,7 @@
 #include "access/genam.h"
 #include "access/nbtree.h"
 #include "access/skey.h"
+#include "access/tableam.h"
 #include "catalog/pg_type_d.h"
 #include "executor/executor.h"
 #include "executor/instrument.h"
@@ -25,138 +26,6 @@
 #include "core/compat.h"
 #include "core/float4.h"
 #include "core/int_key.h"
-
-typedef struct LazySharedReg
-{
-	struct LazySharedReg *next;
-	const EState *estate;
-	MemoryContext cx;
-	LazyShared *caches;
-	MemoryContextCallback cb;
-} LazySharedReg;
-
-static LazySharedReg *lazy_shared_regs;
-
-static void
-lazy_shared_reg_gone(void *arg)
-{
-	LazySharedReg **pp = &lazy_shared_regs;
-
-	for (; *pp != NULL; pp = &(*pp)->next)
-		if (*pp == (LazySharedReg *) arg)
-		{
-			*pp = (*pp)->next;
-			return;
-		}
-}
-
-void
-sift_star_lazy_shared_bind(SiftStarLazy *lz, const EState *estate, uint64 budget)
-{
-	LazySharedReg *reg = NULL;
-	LazyShared *sh = NULL;
-
-	if (estate == NULL || estate->es_query_cxt == NULL)
-		return;
-	for (LazySharedReg *r = lazy_shared_regs; r != NULL; r = r->next)
-		if (r->estate == estate)
-		{
-			reg = r;
-			break;
-		}
-	if (reg == NULL)
-	{
-		reg = MemoryContextAllocZero(estate->es_query_cxt, sizeof(LazySharedReg));
-		reg->estate = estate;
-		reg->cx = estate->es_query_cxt;
-		reg->cb = (MemoryContextCallback) {.func = lazy_shared_reg_gone, .arg = reg};
-		reg->next = lazy_shared_regs;
-		lazy_shared_regs = reg;
-		MemoryContextRegisterResetCallback(estate->es_query_cxt, &reg->cb);
-	}
-	for (LazyShared *c = reg->caches; c != NULL; c = c->next)
-	{
-		bool		same = c->heap_relid == lz->heap_relid && c->index_relid == lz->index_relid &&
-			c->snapshot == lz->snapshot && c->dir == lz->dir &&
-			c->nkeys == lz->nkeys && c->npay >= lz->npay && c->ntb == lz->ntb;
-		int8		pay_map[SIFT_STAR_MAX_PAY];
-		uint32		used_sp = 0;
-
-		for (int k = 0; same && k < lz->nkeys; k++)
-			same &= c->key_attnum[k] == lz->key_attnum[k] && c->key_typid[k] == lz->key_typid[k] &&
-				c->key_coll[k] == lz->key_coll[k] && c->key_cls[k] == lz->rd.key[k].cls;
-		for (int p = 0; same && p < lz->npay; p++)
-		{
-			int			sp = -1;
-
-			for (int q = 0; q < c->npay; q++)
-				if (!((used_sp >> q) & 1) && c->pay_attnum[q] == lz->pay_attnum[p] &&
-					c->pay_cls[q] == lz->rd.pay[p].cls)
-				{
-					sp = q;
-					break;
-				}
-			if (sp < 0)
-				same = false;
-			else
-			{
-				used_sp |= UINT32_C(1) << sp;
-				pay_map[p] = (int8) sp;
-			}
-		}
-		for (int i = 0; same && i < lz->ntb; i++)
-			same &= c->tb_attnum[i] == lz->tb_attnum[i] && c->tb_op[i] == lz->tb_op[i] &&
-				c->tb_coll[i] == lz->tb_coll[i] && c->tb_nulls_first[i] == lz->tb_nulls_first[i];
-		if (same && equal(c->qual_nodes, lz->qual_nodes))
-		{
-			sh = c;
-			for (int p = 0; p < lz->npay; p++)
-				lz->shared_pay_map[p] = pay_map[p];
-			lz->shared_can_store = c->npay == lz->npay;
-			break;
-		}
-	}
-	if (sh == NULL)
-	{
-		MemoryContext sh_old = MemoryContextSwitchTo(reg->cx);
-
-		sh = palloc0(sizeof(LazyShared));
-		sh->cx = reg->cx;
-		sh->heap_relid = lz->heap_relid;
-		sh->index_relid = lz->index_relid;
-		sh->snapshot = lz->snapshot;
-		sh->dir = lz->dir;
-		sh->nkeys = lz->nkeys;
-		sh->npay = lz->npay;
-		sh->ntb = lz->ntb;
-		memcpy(sh->key_attnum, lz->key_attnum, lz->nkeys * sizeof(*sh->key_attnum));
-		memcpy(sh->key_typid, lz->key_typid, lz->nkeys * sizeof(*sh->key_typid));
-		memcpy(sh->key_coll, lz->key_coll, lz->nkeys * sizeof(*sh->key_coll));
-		for (int k = 0; k < lz->nkeys; k++)
-			sh->key_cls[k] = lz->rd.key[k].cls;
-		memcpy(sh->pay_attnum, lz->pay_attnum, lz->npay * sizeof(*sh->pay_attnum));
-		for (int p = 0; p < lz->npay; p++)
-		{
-			sh->pay_cls[p] = lz->rd.pay[p].cls;
-			lz->shared_pay_map[p] = (int8) p;
-		}
-		lz->shared_can_store = true;
-		memcpy(sh->tb_attnum, lz->tb_attnum, lz->ntb * sizeof(*sh->tb_attnum));
-		memcpy(sh->tb_op, lz->tb_op, lz->ntb * sizeof(*sh->tb_op));
-		memcpy(sh->tb_coll, lz->tb_coll, lz->ntb * sizeof(*sh->tb_coll));
-		memcpy(sh->tb_nulls_first, lz->tb_nulls_first, lz->ntb * sizeof(*sh->tb_nulls_first));
-		sh->qual_nodes = copyObject(lz->qual_nodes);
-		sh->cap = LAZY_MEMO_INIT;
-		sh->ht = palloc0(sh->cap * sizeof(LazySharedEnt));
-		sh->arena_cap = 1024;
-		sh->arena = palloc(sh->arena_cap);
-		sh->budget = Max(budget, (uint64) 65536);
-		sh->next = reg->caches;
-		reg->caches = sh;
-		MemoryContextSwitchTo(sh_old);
-	}
-	lz->shared = sh;
-}
 
 static uint32
 arena_put_bytes(MemoryContext cx, char **arena, uint64 *used, uint64 *cap, const char *s, uint32 len)
@@ -479,14 +348,59 @@ shared_lookup(SiftStarLazy *lz, SiftStarDim *d, uint64 hash, const int64 *ivals,
 		return true;
 	}
 	{
-		const LazySharedEnt *ent = &sh->ht[at];
+		LazySharedEnt *ent = &sh->ht[at];
 		SiftStarRow row = {0};
+		uint32		filled = 0;
+		MemoryContext old = NULL;
 
+		if ((ent->pay_valid & lz->shared_pay_mask) != lz->shared_pay_mask)
+		{
+			const bool	can_cache = sh->arena_cap + (uint64) sh->cap * sizeof(LazySharedEnt) < sh->budget;
+
+			if (!ItemPointerIsValid(&ent->tid))
+				return false;
+			MemoryContextReset(lz->probe_cx);
+			old = MemoryContextSwitchTo(lz->probe_cx);
+			if (!table_tuple_fetch_row_version(lz->heap, &ent->tid, lz->snapshot, lz->slot))
+			{
+				MemoryContextSwitchTo(old);
+				return false;
+			}
+			for (int p = 0; p < lz->npay; p++)
+			{
+				const int	sp = lz->shared_pay_map[p];
+				bool		isnull;
+				Datum		v;
+
+				if ((ent->pay_valid >> sp) & 1)
+					continue;
+				v = slot_getattr(lz->slot, lz->pay_attnum[p], &isnull);
+				fill_star_cell(&lz->rd.pay[p], v, isnull, &row.pay_i[p], &row.pay_p[p], &row.pay_len[p], &row.pay_null[p]);
+				filled |= UINT32_C(1) << p;
+				if (can_cache)
+				{
+					ent->pay_null[sp] = row.pay_null[p];
+					if (!row.pay_null[p])
+					{
+						if (lz->rd.pay[p].cls == SSC_STR)
+						{
+							ent->pay_off[sp] = shared_arena_put(sh, row.pay_p[p], row.pay_len[p]);
+							ent->pay_len[sp] = row.pay_len[p];
+						}
+						else
+							ent->pay_i[sp] = row.pay_i[p];
+					}
+					ent->pay_valid |= UINT32_C(1) << sp;
+				}
+			}
+		}
 		fill_row_keys(lz, ivals, svals, &row);
 		for (int p = 0; p < lz->npay; p++)
 		{
 			const int	sp = lz->shared_pay_map[p];
 
+			if ((filled >> p) & 1)
+				continue;
 			row.pay_null[p] = ent->pay_null[sp];
 			if (ent->pay_null[sp])
 				continue;
@@ -499,18 +413,21 @@ shared_lookup(SiftStarLazy *lz, SiftStarDim *d, uint64 hash, const int64 *ivals,
 				row.pay_i[p] = ent->pay_i[sp];
 		}
 		*row_out = add_star_row(lz, d, &row);
+		if (old != NULL)
+			MemoryContextSwitchTo(old);
 		return true;
 	}
 }
 
 static void
 shared_store(SiftStarLazy *lz, uint64 hash, const int64 *ivals, const SiftStrView *svals,
-			 bool found, const SiftStarRow *row)
+			 bool found, const SiftStarRow *row, const ItemPointerData *tid)
 {
 	LazyShared *sh = lz->shared;
 	uint32		at;
+	bool		exists;
 
-	if (sh == NULL || !lz->shared_can_store || sh->arena_cap + (uint64) sh->cap * sizeof(LazySharedEnt) >= sh->budget)
+	if (sh == NULL || sh->arena_cap + (uint64) sh->cap * sizeof(LazySharedEnt) >= sh->budget)
 		return;
 	if (sh->used * 10 >= sh->cap * 7)
 	{
@@ -519,31 +436,44 @@ shared_store(SiftStarLazy *lz, uint64 hash, const int64 *ivals, const SiftStrVie
 		shared_grow(sh);
 	}
 	at = (uint32) (hash & (sh->cap - 1));
-	while (sh->ht[at].used)
+	while (sh->ht[at].used &&
+		   (sh->ht[at].hash != hash || !shared_key_eq(sh, &sh->ht[at].key, ivals, svals)))
 		at = (at + 1) & (sh->cap - 1);
-	sh->ht[at].used = true;
-	sh->ht[at].hash = hash;
-	sh->ht[at].found = found;
-	fill_memo_key(lz, sh->cx, &sh->arena, &sh->arena_used, &sh->arena_cap, &sh->ht[at].key, ivals, svals);
+	exists = sh->ht[at].used;
+	if (!exists)
+	{
+		sh->ht[at].used = true;
+		sh->ht[at].hash = hash;
+		sh->ht[at].found = found;
+		sh->ht[at].pay_valid = 0;
+		ItemPointerSetInvalid(&sh->ht[at].tid);
+		fill_memo_key(lz, sh->cx, &sh->arena, &sh->arena_used, &sh->arena_cap, &sh->ht[at].key, ivals, svals);
+		sh->used++;
+	}
 	if (found)
 	{
+		if (tid != NULL && ItemPointerIsValid(tid))
+			sh->ht[at].tid = *tid;
 		for (int p = 0; p < lz->npay; p++)
 		{
 			const int	sp = lz->shared_pay_map[p];
 
-			sh->ht[at].pay_null[sp] = row->pay_null[p];
-			if (row->pay_null[p])
+			if ((sh->ht[at].pay_valid >> sp) & 1)
 				continue;
-			if (lz->rd.pay[p].cls == SSC_STR)
+			sh->ht[at].pay_null[sp] = row->pay_null[p];
+			if (!row->pay_null[p])
 			{
-				sh->ht[at].pay_off[sp] = shared_arena_put(sh, row->pay_p[p], row->pay_len[p]);
-				sh->ht[at].pay_len[sp] = row->pay_len[p];
+				if (lz->rd.pay[p].cls == SSC_STR)
+				{
+					sh->ht[at].pay_off[sp] = shared_arena_put(sh, row->pay_p[p], row->pay_len[p]);
+					sh->ht[at].pay_len[sp] = row->pay_len[p];
+				}
+				else
+					sh->ht[at].pay_i[sp] = row->pay_i[p];
 			}
-			else
-				sh->ht[at].pay_i[sp] = row->pay_i[p];
+			sh->ht[at].pay_valid |= UINT32_C(1) << sp;
 		}
 	}
-	sh->used++;
 }
 
 static uint32
@@ -564,7 +494,7 @@ finish_winner(SiftStarLazy *lz, SiftStarDim *d, uint64 hash, const int64 *ivals,
 		}
 		row_id = add_star_row(lz, d, &row);
 	}
-	shared_store(lz, hash, ivals, svals, winner != NULL, &row);
+	shared_store(lz, hash, ivals, svals, winner != NULL, &row, winner != NULL ? &winner->tts_tid : NULL);
 	return row_id;
 }
 
@@ -617,6 +547,7 @@ probe_btree_one(SiftStarLazy *lz, SiftStarDim *d, uint64 hash, const int64 *ival
 		if (winner == NULL || slot_better(lz, lz->slot, lz->best_slot))
 		{
 			ExecCopySlot(lz->best_slot, lz->slot);
+			lz->best_slot->tts_tid = lz->slot->tts_tid;
 			winner = lz->best_slot;
 		}
 	}
@@ -733,6 +664,7 @@ probe_btree_range(SiftStarLazy *lz, SiftStarDim *d, const uint32 *slots, uint32 
 		else if (!cur_has_winner || slot_better(lz, lz->slot, lz->best_slot))
 		{
 			ExecCopySlot(lz->best_slot, lz->slot);
+			lz->best_slot->tts_tid = lz->slot->tts_tid;
 			cur_has_winner = true;
 		}
 	}

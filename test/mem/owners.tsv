@@ -1099,10 +1099,11 @@ agg/star/lazy.c	loop*5	init_probed_lazy
 agg/star/lazy_probe.c	allocate	arena_put_bytes
 agg/star/lazy_probe.c	allocate loop*2	ht_grow_slots
 agg/star/lazy_probe.c	allocate*2	memo_reset
-agg/star/lazy_probe.c	allocate*4 loop*9	sift_star_lazy_shared_bind
-agg/star/lazy_probe.c	callback loop	lazy_shared_reg_gone
+agg/star/lazy.c	allocate*4 loop*11	sift_star_lazy_shared_bind
+agg/star/lazy.c	callback loop	lazy_shared_reg_gone
 agg/star/lazy_probe.c	loop	cmp_miss_slot extract_slot_keys fill_memo_key fill_row_keys finish_winner memo_key_eq range_prefix_eq shared_key_eq slot_better
-agg/star/lazy_probe.c	loop*2	probe_btree_one shared_lookup shared_store
+agg/star/lazy_probe.c	loop*2	probe_btree_one shared_store
+agg/star/lazy_probe.c	loop*3	shared_lookup
 agg/star/lazy_probe.c	loop*4	probe_btree_range
 agg/star/lazy_probe.c	loop*9	sift_star_lazy_probe
 agg/star/leaves.c	allocate	sift_agg_dim_leaves
@@ -1198,8 +1199,8 @@ agg/topn/win_batch.c	loop*2	sift_topn_win_batch_next
 agg/topn/win_batch.c	loop*3	fill_dim_batch
 agg/tseries_fast.c	loop	bin_run calendar_run
 agg/two/disjoint.c	loop	index_id row_column sift_two_row_id strip_relabel
-agg/two/disjoint.c	loop*2	arm_disjoint_via_key exec_spine_keys_in_common sift_two_find_per_gran_pair spine_join_keys_in_common
-agg/two/disjoint.c	loop*5	sift_two_disjoint_arms
+agg/two/disjoint.c	loop*2	exec_spine_keys_in_common sift_two_find_per_gran_pair spine_join_keys_in_common
+agg/two/disjoint.c	loop*7	sift_two_disjoint_arms
 agg/two/exec.c	allocate	two_run
 agg/two/exec.c	allocate*14 loop*10	two_run_preagg
 agg/two/exec.c	allocate*4 callback loop*3	two_begin
