@@ -807,6 +807,13 @@ stage(SiftAggPipe *p, int d, SiftAggPipeBatch *b)
 		stage(p, d + 1, b);
 		return;
 	}
+	if (p->dim[d] != NULL && p->dim[d]->shape.nkeys == 0 && !sift_agg_resid_has(p->resid, d) &&
+		sift_star_filters(p->dim[d]->shape.mode))
+	{
+		if ((p->dim[d]->nrows > 0) != sift_star_anti(p->dim[d]->shape.mode))
+			stage(p, d + 1, b);
+		return;
+	}
 	if ((match = probe_dim(p, d, b)) == NULL)
 		return;
 	dim = p->dim[d];

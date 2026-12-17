@@ -711,7 +711,7 @@ preserved_ok(PlannerInfo *root, const SiftAggJoinShape *sh)
 	return true;
 }
 
-/* a dimension no key joins, or a period with a condition on its pairs, or a semi/anti join with no key, is refused */
+/* a period without a key or with a condition on its pairs is refused; 0-key SEMI/ANTI is an existence filter */
 static bool
 pairs_ok(const SiftAggJoinShape *sh)
 {
@@ -720,7 +720,7 @@ pairs_ok(const SiftAggJoinShape *sh)
 		const SiftAggJoinDim *d = &sh->dim[i];
 
 		Assert(!sift_star_period(d->mode) || d->nkeys == 1);
-		if ((d->nkeys == 0 && (sift_star_filters(d->mode) || sift_star_period(d->mode))) || (d->on != NIL && sift_star_period(d->mode))) return false;
+		if ((d->nkeys == 0 && sift_star_period(d->mode)) || (d->on != NIL && sift_star_period(d->mode))) return false;
 	}
 	return true;
 }

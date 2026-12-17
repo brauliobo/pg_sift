@@ -476,6 +476,8 @@ build_dim(SiftAggStarRun *r, int d, uint32 pass)
 			r->part[d] = 0;
 			spilled = true;
 		}
+		else if (dedup_keys && rd.shape.nkeys == 0)
+			break;
 	}
 
 	if (r->keyed_read != NULL)
@@ -649,9 +651,12 @@ sift_agg_star_joins_none(const SiftAggStarRun *r)
 		const uint32 any_row = d < n ? r->x->dim_empty_none : r->x->td_empty_any_row;
 
 		if ((d < n || (r->x->td_empty_none & bit)) &&
-			r->found[d] == NULL && r->dim[d].nrows == 0 &&
-			(!(any_row & bit) || r->dim[d].nnull == 0) &&
-			sift_star_emptied_by_dim(r->x->dim[d].mode))
+			r->found[d] == NULL &&
+			((r->dim[d].nrows == 0 &&
+			  (!(any_row & bit) || r->dim[d].nnull == 0) &&
+			  sift_star_emptied_by_dim(r->x->dim[d].mode)) ||
+			 (r->x->dim[d].mode == SAGG_J_ANTI_EQUI && r->x->dim[d].nkeys == 0 &&
+			  r->x->on[d] == NIL && r->dim[d].nrows > 0)))
 			return true;
 	}
 	return false;

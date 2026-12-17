@@ -554,7 +554,11 @@ target_exprs_of(const List *tlist, const AttrNumber *col, int n)
 static bool
 keys_equal(const SiftAggSharedDim *e, const SiftStarShape *sh, const List *key)
 {
-	if (sift_star_period(e->shape.mode) != sift_star_period(sh->mode) || e->shape.nkeys != sh->nkeys || e->shape.null_safe != sh->null_safe ||
+	const bool	e_dedup = sift_star_filters(e->shape.mode) && !e->shape.on && !sift_star_period(e->shape.mode) && e->shape.npay == 0;
+	const bool	sh_dedup = sift_star_filters(sh->mode) && !sh->on && !sift_star_period(sh->mode) && sh->npay == 0;
+
+	if ((e_dedup && !sh_dedup) ||
+		sift_star_period(e->shape.mode) != sift_star_period(sh->mode) || e->shape.nkeys != sh->nkeys || e->shape.null_safe != sh->null_safe ||
 		e->shape.date_to_ts_mask != sh->date_to_ts_mask || e->shape.dim_date_to_ts_mask != sh->dim_date_to_ts_mask ||
 		e->dim.bytes > sh->budget || !equal(e->key, key))
 		return false;

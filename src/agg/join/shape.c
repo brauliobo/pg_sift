@@ -637,13 +637,22 @@ read_path(const SiftAggJoinDim *d)
 	return d->path != NULL ? d->path : d->rel->cheapest_total_path;
 }
 
+/* a 0-key SEMI/ANTI dimension with no ON clause is a 1-bit existence gate, not a Cartesian cross */
+static inline bool
+existence_dim(const SiftAggJoinDim *d)
+{
+	return d->nkeys == 0 && d->on == NIL && (d->mode == SAGG_J_SEMI_EQUI || d->mode == SAGG_J_ANTI_EQUI);
+}
+
 /* the load of the dimension read with path at the price read: its rows put in the table, and the crossing of every fact row with them when it has no key */
 static Cost
 load_at(const SiftAggJoinShape *sh, const SiftAggJoinDim *d, const Path *path, Cost read)
 {
-	const Cost	cross = d->nkeys == 0 ? sh->fact->rows * path->rows * cpu_operator_cost * 2.0 : 0;
+	const bool	exist = existence_dim(d);
+	const Cost	cross = d->nkeys == 0 && !exist ? sh->fact->rows * path->rows * cpu_operator_cost * 2.0 : 0;
+	const double load_rows = exist ? Min(path->rows, 1.0) : path->rows;
 
-	return read + path->rows * cpu_operator_cost * 2.0 + cross;
+	return read + load_rows * cpu_operator_cost * 2.0 + cross;
 }
 
 static Cost
@@ -678,11 +687,12 @@ sift_agg_join_lookup_cost(PlannerInfo *root, const SiftAggJoinShape *sh, const R
 	*startup = 0;
 	for (int d = 0; d < sh->nd; d++)
 	{
+		const bool	exist = existence_dim(&sh->dim[d]);
 		const double probes = sift_star_only_marks(sh->dim[d].mode) ? sh->fact->rows : kept;
-		const double pairs = sh->dim[d].nkeys == 0 ? sh->fact->rows * sh->dim[d].path->rows : sift_agg_join_key_pairs(root, sh, probes);
+		const double pairs = sh->dim[d].nkeys == 0 ? (exist ? probes : sh->fact->rows * sh->dim[d].path->rows) : sift_agg_join_key_pairs(root, sh, probes);
 
 		*startup += sift_agg_dim_cost(root, sh->dim[d].path, sh->fact);
-		total += sift_agg_join_dim_load(root, sh, &sh->dim[d], sh->dim[d].path) + probes * cpu_operator_cost;
+		total += sift_agg_join_dim_load(root, sh, &sh->dim[d], sh->dim[d].path) + (exist ? 0.0 : probes * cpu_operator_cost);
 		if (sh->dim[d].on != NIL || sh->resid != NIL || sh->splits != NIL)
 			total += pairs * check_cost(root, sh, d);
 	}

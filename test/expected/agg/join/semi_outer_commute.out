@@ -124,8 +124,9 @@ INSERT INTO h2_semi_cases VALUES
 	-- NULL join keys
 	(11, true, $$SELECT count(*) FROM h2_f f WHERE f.k IS NULL AND EXISTS (SELECT 1 FROM h2_d d WHERE d.k = f.k AND d.score > f.threshold)$$ ),
 	(12, true, $$SELECT count(*) FROM h2_f f WHERE f.k IS NULL AND NOT EXISTS (SELECT 1 FROM h2_d d WHERE d.k = f.k AND d.score > f.threshold)$$ ),
-	-- raising residual: unmatched key (k=99, threshold=0), short-circuited row (k=5: score=10 matches before score=0), and genuine error
-	(13, false, $$SELECT count(*) FROM h2_f f WHERE f.k = 99 AND EXISTS (SELECT 1 FROM h2_d d WHERE d.k = f.k AND 10 / f.threshold > 0)$$ ),
+	-- raising quals: const-EC 0-key SEMI with fact-pushed raising filter (k=99, threshold=0: Sift serves and raises like PG),
+	-- plus dim-side raising residuals (k=5, k=4: must fall back to preserve error order)
+	(13, true,  $$SELECT count(*) FROM h2_f f WHERE f.k = 99 AND EXISTS (SELECT 1 FROM h2_d d WHERE d.k = f.k AND 10 / f.threshold > 0)$$ ),
 	(14, false, $$SELECT count(*) FROM h2_f f WHERE f.k = 5 AND EXISTS (SELECT 1 FROM h2_d d WHERE d.k = f.k AND 10 / d.score > 0)$$ ),
 	(15, false, $$SELECT count(*) FROM h2_f f WHERE f.k = 4 AND EXISTS (SELECT 1 FROM h2_d d WHERE d.k = f.k AND 10 / d.score > 0)$$ ),
 	(16, false, $$SELECT count(*) FROM h2_f f WHERE f.k = 5 AND NOT EXISTS (SELECT 1 FROM h2_d d WHERE d.k = f.k AND 10 / d.score > 0)$$ ),

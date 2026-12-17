@@ -208,7 +208,7 @@ sift_agg_preagg_star_ok(const SiftAggSpec *spec)
 			return false;
 		if (xd->mode != SAGG_J_INNER_EQUI && xd->mode != SAGG_J_LEFT_EQUI && xd->mode != SAGG_J_SEMI_EQUI)
 			return false;
-		if (xd->null_safe != 0 || xd->guard_dims != 0 || xd->nkeys < 1 || xd->nkeys > SIFT_STAR_MAX_KEYS)
+		if (xd->null_safe != 0 || xd->guard_dims != 0 || (xd->nkeys < 1 && xd->mode != SAGG_J_SEMI_EQUI) || xd->nkeys > SIFT_STAR_MAX_KEYS)
 			return false;
 		for (int k = 0; k < xd->nkeys; k++)
 			if (xd->fsrc[k] != SAGG_SRC_ATTR || xd->kx[k] != 0 || xd->fatt[k] <= 0)
