@@ -371,16 +371,18 @@ decode_node_block(const SiftScopeBuildSpec *spec, const SiftScopeMeta *meta, con
 		}
 	}
 
-	if (nd->day_len > 0 && (days != NULL || c_days != NULL))
+	if (nd->day_len > 0 && (days != NULL || c_days != NULL ||
+							((nd->flags & SIFT_L1_MONTHS_FROM_DAYS) && (months != NULL || c_months != NULL))))
 	{
+		const bool	need_mo = (nd->flags & SIFT_L1_MONTHS_FROM_DAYS) && (months != NULL || c_months != NULL);
 		const char *dbytes;
 
 		SIFT_INVARIANT(block_fits(base, blk_len, nd->day_off, nd->day_len),
 					   "scope join: level-1 day block outside block");
 		dbytes = blk + (nd->day_off - base);
-		if (days != NULL && c_days == NULL)
+		if (!need_mo && days != NULL && c_days == NULL)
 			SIFT_INVARIANT(sift_l1_days_read(dbytes, nd->day_len, days), "scope join: damaged L1 day block");
-		else if (c_days != NULL && days == NULL)
+		else if (!need_mo && c_days != NULL && days == NULL)
 			SIFT_INVARIANT(sift_l1_days_read(dbytes, nd->day_len, c_days), "scope join: damaged L1 day block");
 		else
 		{
@@ -388,8 +390,17 @@ decode_node_block(const SiftScopeBuildSpec *spec, const SiftScopeMeta *meta, con
 
 			sift_sday_init(&td);
 			SIFT_INVARIANT(sift_l1_days_read(dbytes, nd->day_len, &td), "scope join: damaged L1 day block");
-			sift_sday_merge(days, spec->shape, &td, NULL);
-			sift_sday_merge(c_days, c_shape, &td, NULL);
+			if (need_mo)
+			{
+				if (months != NULL)
+					sift_smonth_from_days(months, spec->shape, &td);
+				if (c_months != NULL)
+					sift_smonth_from_days(c_months, c_shape, &td);
+			}
+			if (days != NULL)
+				sift_sday_merge(days, spec->shape, &td, NULL);
+			if (c_days != NULL)
+				sift_sday_merge(c_days, c_shape, &td, NULL);
 			sift_sday_free(&td);
 		}
 	}

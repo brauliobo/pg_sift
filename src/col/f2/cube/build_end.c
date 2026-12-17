@@ -34,7 +34,6 @@ sift_sbld_key_ord_cmp(const void *a, const void *b)
 {
 	const KeyAcc *x = *(KeyAcc *const *) a,
 			   *y = *(KeyAcc *const *) b;
-
 	return x->ord < y->ord ? -1 : x->ord > y->ord;
 }
 
@@ -43,7 +42,6 @@ sift_sbld_node_arrival_cmp(const void *a, const void *b)
 {
 	const NodeRec *x = a,
 			   *y = b;
-
 	if (x->pm_ord != y->pm_ord)
 		return x->pm_ord < y->pm_ord ? -1 : 1;
 	return x->first_arrival < y->first_arrival ? -1 : x->first_arrival > y->first_arrival;
@@ -78,7 +76,6 @@ coalesced_cmp(const void *a, const void *b)
 {
 	const CoalescedRec *x = a,
 			   *y = b;
-
 	if (x->node.member_lo != y->node.member_lo)
 		return x->node.member_lo < y->node.member_lo ? -1 : 1;
 	return x->first_arrival < y->first_arrival ? -1 : x->first_arrival > y->first_arrival;
@@ -95,13 +92,11 @@ decode_l1_refs(const char *blk, uint32 ref_len, uint32 nrefs, SiftScopeGranRef *
 {
 	WireCur		c;
 	int64		prev = 0;
-
 	wire_cur(&c, blk, ref_len);
 	for (uint32 i = 0; i < nrefs; i++)
 	{
 		uint64		g = wire_get_var(&c);
 		uint32		slice = (uint32) wire_get_var(&c) - 1;
-
 		prev = i == 0 ? wire_unzig(g) : prev + wire_unzig(g);
 		out[i] = (SiftScopeGranRef) {(uint32) prev, slice};
 	}
@@ -112,7 +107,6 @@ static SiftScopeSection
 end_node_section(const SiftScopeSection *l1_sec, const NodeRec *nd)
 {
 	SiftScopeSection block = *l1_sec;
-
 	SIFT_INVARIANT(sift_scope_bytes_fit(l1_sec, nd->block_off, nd->block_len), "scope build: L1 block outside pool");
 	if (block.p != NULL)
 		block.p += nd->block_off;
@@ -135,7 +129,6 @@ load_end_node_at(EndNode *end, const SiftScopeSection *l1_sec, const SiftScopeSe
 	const NodeRec *nd = &node;
 	const char *bytes;
 	char	   *owned;
-
 	end->block = idx == ev_n ? (SiftScopeSection) {.p = final_blk->data, .len = final_blk->len} :
 		end_node_section(l1_sec, nd);
 	bytes = sift_scope_bytes_view(&end->block, nd->d.ref_off, nd->d.ref_len, &owned);
@@ -150,7 +143,6 @@ static inline void
 swap_end_nodes(EndNode *a, EndNode *b)
 {
 	EndNode		tmp = *a;
-
 	*a = *b;
 	*b = tmp;
 }
@@ -163,7 +155,6 @@ decode_end_block(const SiftScopeBuild *b, const SiftScopeL1Node *nd, const SiftS
 	SiftScopeCubeAcc c;
 	const char *bytes;
 	char	   *owned;
-
 	if (c_all != NULL)
 	{
 		bytes = sift_scope_bytes_view(block, nd->all_cube_off, nd->all_cube_len, &owned);
@@ -174,11 +165,9 @@ decode_end_block(const SiftScopeBuild *b, const SiftScopeL1Node *nd, const SiftS
 		sift_scube_merge(c_all, &c, NULL);
 		sift_scube_free(&c);
 	}
-
 	for (uint32 j = 0; j < nd->nmonths; j++)
 	{
 		SiftScopeMonthCell cell;
-
 		sift_scope_bytes_read(block, nd->month_dir_off + (uint64) j * sizeof(cell), sizeof(cell), &cell);
 		bytes = sift_scope_bytes_view(block, cell.cube_off, cell.cube_len, &owned);
 		SIFT_INVARIANT(sift_scube_read(bytes, cell.cube_len, &c),
@@ -188,20 +177,32 @@ decode_end_block(const SiftScopeBuild *b, const SiftScopeL1Node *nd, const SiftS
 		sift_smonth_merge_cube(c_months, l1_sh, cell.month_id, &c, NULL);
 		sift_scube_free(&c);
 	}
-
 	if (nd->day_len > 0)
 	{
+		SiftScopeDayTable tmp_days;
+		SiftScopeDayTable *dtgt = c_days;
+		if (nd->flags & SIFT_L1_MONTHS_FROM_DAYS)
+		{
+			sift_sday_init(&tmp_days);
+			dtgt = &tmp_days;
+		}
 		bytes = sift_scope_bytes_view(block, nd->day_off, nd->day_len, &owned);
-		SIFT_INVARIANT(sift_l1_days_read(bytes, nd->day_len, c_days),
+		SIFT_INVARIANT(sift_l1_days_read(bytes, nd->day_len, dtgt),
 					   "scope build: damaged L1 day block during coalesce");
 		if (owned != NULL)
 			pfree(owned);
+		if (nd->flags & SIFT_L1_MONTHS_FROM_DAYS)
+		{
+			if (c_months != NULL)
+				sift_smonth_from_days(c_months, l1_sh, &tmp_days);
+			if (c_days != NULL)
+				sift_sday_merge(c_days, l1_sh, &tmp_days, NULL);
+			sift_sday_free(&tmp_days);
+		}
 	}
-
 	if ((b->spec.flags & SIFT_SMETA_DUAL_EXCL) && nd->excl_len > 0)
 	{
 		SiftScopeCubeAcc ea;
-
 		if (*c_excl == NULL)
 		{
 			*c_excl = palloc0(sizeof(KeyExclAcc));
@@ -228,7 +229,6 @@ sift_sbld_l2_from_nodes(SiftScopeBuild *b, KeyAcc *k, const SiftScopeSection *l1
 	{
 		const NodeRec node = sift_sbld_node_at(nodes, j);
 		const SiftScopeSection block = end_node_section(l1_sec, &node);
-
 		CHECK_FOR_INTERRUPTS();
 		decode_end_block(b, &node.d, &block, NULL, &k->l2_months, &k->l2_days, &k->excl);
 		sift_sbld_time_cut(b, k, false);
@@ -258,7 +258,6 @@ coalesce_end_run(const SiftScopeBuild *b, const SiftScopeSection *l1_sec,
 	SiftScopeMonthTable c_months;
 	SiftScopeDayTable c_days;
 	KeyExclAcc *c_excl = NULL;
-
 	memset(d, 0, sizeof(*d));
 	sift_scube_init(&c_all, sift_sbld_l1_shape(b));
 	sift_smonth_init(&c_months);
@@ -266,7 +265,6 @@ coalesce_end_run(const SiftScopeBuild *b, const SiftScopeSection *l1_sec,
 	d->flags = SIFT_L1_ALL_PURE;
 	d->member_lo = first_nd.d.member_lo;
 	d->member_hi = first_nd.d.member_hi;
-
 	while (j < raw_n)
 	{
 		const NodeRec node = raw_node_at(ev_nodes, ev_n, final_node, j);
@@ -274,7 +272,6 @@ coalesce_end_run(const SiftScopeBuild *b, const SiftScopeSection *l1_sec,
 		const uint32 member_end = nd->bloom_off + nd->bloom_len;
 		char	   *owned;
 		const char *members = sift_scope_bytes_view(&cur->block, 0, member_end, &owned);
-
 		memcpy(refs + nrefs, cur->refs, sizeof(SiftScopeGranRef) * cur->nrefs);
 		nrefs += cur->nrefs;
 		if (nd->flags & SIFT_L1_HAS_IMPURE)
@@ -288,7 +285,6 @@ coalesce_end_run(const SiftScopeBuild *b, const SiftScopeSection *l1_sec,
 		if (owned != NULL)
 			pfree(owned);
 		decode_end_block(b, nd, &cur->block, &c_all, &c_months, &c_days, &c_excl);
-
 		if (j == start)
 		{
 			swap_end_nodes(cur, next);
@@ -312,7 +308,6 @@ coalesce_end_run(const SiftScopeBuild *b, const SiftScopeSection *l1_sec,
 		j++;
 		break;
 	}
-
 	sift_smonth_sort(&c_months);
 	d->member_count = (uint32) Min(mcount_sum, (uint64) UINT32_MAX);
 	initStringInfo(blk);
@@ -327,7 +322,6 @@ coalesce_end_run(const SiftScopeBuild *b, const SiftScopeSection *l1_sec,
 						c_excl != NULL && c_excl->all.row_count > 0 ? &c_excl->all : NULL,
 						c_excl != NULL ? &c_excl->months : NULL,
 						c_excl != NULL ? &c_excl->days : NULL);
-
 	if (cmembers != NULL)
 		pfree(cmembers);
 	if (bloom != NULL)

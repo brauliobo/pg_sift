@@ -7,11 +7,12 @@
 
 #include "core/cmp.h"
 #include "col/compress.h"
-#include "col/f2/cube/int.h"
-#include "col/f2/cube/wire.h"
+#include "col/f2/cube/dayblock_int.h"
 
-#define SIFT_AGG_USECS_PER_DAY	INT64CONST(86400000000)
 #define SDAY_SORTED_MAX			16
+
+
+bool		sift_test_scope_force_dense = false;
 
 static inline int64
 floor_div64(int64 a, int64 b)
@@ -394,6 +395,27 @@ sift_syear_free(SiftScopeYearTable *y)
  * ------------------------------------------------------------------------- */
 
 void
+sift_dayblock_compress_buf(const StringInfoData *raw, char **packed_out, Size *clen_out)
+{
+	*packed_out = NULL;
+	*clen_out = 0;
+	if (raw->len >= 128 && sift_scope_inner_lz4())
+	{
+		Size		cap = sift_colz_bound(SIFT_CC_ALG_LZ4, raw->len);
+		char	   *p = palloc(cap);
+		Size		cl = sift_colz_compress(SIFT_CC_ALG_LZ4, 0, raw->data, raw->len, p, cap);
+
+		if (cl > 0 && cl < (Size) raw->len)
+		{
+			*packed_out = p;
+			*clen_out = cl;
+			return;
+		}
+		pfree(p);
+	}
+}
+
+void
 sift_sday_write_cube(const SiftScopeDayTable *t, uint32 idx, StringInfo out)
 {
 	const SiftScopeDayEntry *de = &t->e[idx];
@@ -413,18 +435,24 @@ sift_sday_write_cube(const SiftScopeDayTable *t, uint32 idx, StringInfo out)
 	sift_scube_write(out, &acc);
 }
 
-/* Pack all days in [start, start + nentries) belonging to (key_ord, month_id) into 1 LZ4 DayBlock */
+/* Pack all days in [start, start + nentries) belonging to (key_ord, month_id) into 1 DayBlock (costed sparse vs dense) */
 void
 sift_dayblock_pack_month(uint32 key_ord, int32 month_id, const SiftScopeDayTable *dt, uint32 start, uint32 nentries,
 						 SiftScopeWrite *out, uint64 base, SiftScopeDayBlockEntry *entry)
 {
 	const int32 mstart_day = sift_scope_day_of(sift_scope_month_start(month_id));
-	StringInfoData raw;
+	StringInfoData dense_raw;
 	uint32		mask = 0;
-	Size		clen = 0;
-	char	   *packed = NULL;
+	Size		dense_clen = 0;
+	char	   *dense_packed = NULL;
+	Size		dense_stored;
+	bool		use_sparse = false;
+	StringInfoData sp_raw = {0};
+	Size		sp_clen = 0;
+	char	   *sp_packed = NULL;
+	Size		sp_stored = 0;
 
-	initStringInfo(&raw);
+	initStringInfo(&dense_raw);
 	for (uint32 i = 0; i < nentries; i++)
 	{
 		const SiftScopeDayEntry *de = &dt->e[start + i];
@@ -435,46 +463,60 @@ sift_dayblock_pack_month(uint32 key_ord, int32 month_id, const SiftScopeDayTable
 		mask |= UINT32_C(1) << d;
 		initStringInfo(&cb);
 		sift_sday_write_cube(dt, start + i, &cb);
-		wire_put_var(&raw, cb.len);
-		appendBinaryStringInfo(&raw, cb.data, cb.len);
+		wire_put_var(&dense_raw, cb.len);
+		appendBinaryStringInfo(&dense_raw, cb.data, cb.len);
 		pfree(cb.data);
 	}
+	sift_dayblock_compress_buf(&dense_raw, &dense_packed, &dense_clen);
+	dense_stored = dense_packed != NULL ? dense_clen : (Size) dense_raw.len;
+
+	if (!sift_test_scope_force_dense && nentries > 0)
+	{
+		uint8		vf = sift_dayblock_sparse_analyze(dt, start, nentries);
+
+		initStringInfo(&sp_raw);
+		sift_dayblock_sparse_write_header(&sp_raw, &dt->shape, vf);
+		for (uint32 i = 0; i < nentries; i++)
+			sift_dayblock_sparse_write_day(&sp_raw, dt, start + i, vf);
+		sift_dayblock_compress_buf(&sp_raw, &sp_packed, &sp_clen);
+		sp_stored = sp_packed != NULL ? sp_clen : (Size) sp_raw.len;
+		if (sp_stored < dense_stored)
+			use_sparse = true;
+	}
+
 	*entry = (SiftScopeDayBlockEntry) {
 		.key_ord = key_ord,
 		.month_id = month_id,
 		.day_mask = mask,
-		.off = out->len - base,
-		.raw_len = (uint32) raw.len
+		.off = out->len - base
 	};
-	if (raw.len >= 128 && sift_scope_inner_lz4())
+	if (use_sparse)
 	{
-		Size		cap = sift_colz_bound(SIFT_CC_ALG_LZ4, raw.len);
-
-		packed = palloc(cap);
-		clen = sift_colz_compress(SIFT_CC_ALG_LZ4, 0, raw.data, raw.len, packed, cap);
-	}
-	if (clen > 0 && clen < (Size) raw.len)
-	{
-		entry->flags = SIFT_DAYBLOCK_LZ4;
-		entry->len = (uint32) clen;
-		sift_scope_write(out, packed, (uint64) clen);
+		entry->raw_len = (uint32) sp_raw.len;
+		entry->flags = SIFT_DAYBLOCK_SPARSE | (sp_packed != NULL ? SIFT_DAYBLOCK_LZ4 : 0);
+		entry->len = (uint32) sp_stored;
+		sift_scope_write(out, sp_packed != NULL ? sp_packed : sp_raw.data, (uint64) sp_stored);
 	}
 	else
 	{
-		entry->len = (uint32) raw.len;
-		sift_scope_write(out, raw.data, (uint64) raw.len);
+		entry->raw_len = (uint32) dense_raw.len;
+		entry->flags = dense_packed != NULL ? SIFT_DAYBLOCK_LZ4 : 0;
+		entry->len = (uint32) dense_stored;
+		sift_scope_write(out, dense_packed != NULL ? dense_packed : dense_raw.data, (uint64) dense_stored);
 	}
-	if (packed != NULL)
-		pfree(packed);
-	pfree(raw.data);
+	if (dense_packed != NULL)
+		pfree(dense_packed);
+	pfree(dense_raw.data);
+	if (sp_packed != NULL)
+		pfree(sp_packed);
+	if (sp_raw.data != NULL)
+		pfree(sp_raw.data);
 }
 
-/* LZ4 expands a byte to at most 255 (a run): a block that claims more holds a damaged length, not a bigger allocation */
-#define DAYBLOCK_LZ4_MAX_RATIO	255
-
+/* Pack all occupied months of a sorted SiftScopeDayTable into 1 compact key-packed DayBlock; false if ineligible */
 /* The raw bytes of a block: as stored (raw_len is then its length), or decompressed into *raw_buf; false for a damaged entry */
-static bool
-day_raw(const char *bytes, const SiftScopeDayBlockEntry *entry, char **raw_buf)
+bool
+sift_dayblock_raw(const char *bytes, const SiftScopeDayBlockEntry *entry, char **raw_buf)
 {
 	if (!(entry->flags & SIFT_DAYBLOCK_LZ4))
 		return entry->raw_len == entry->len;
@@ -490,8 +532,8 @@ day_raw(const char *bytes, const SiftScopeDayBlockEntry *entry, char **raw_buf)
 }
 
 /* The day cube c into out: the first one taken, the next merged (false when its shape differs) */
-static bool
-day_put(SiftScopeCubeAcc *out, bool *any, SiftScopeCubeAcc *c)
+bool
+sift_dayblock_put(SiftScopeCubeAcc *out, bool *any, SiftScopeCubeAcc *c)
 {
 	if (*any && !sift_scope_shape_equal(&out->shape, &c->shape))
 	{
@@ -511,38 +553,87 @@ day_put(SiftScopeCubeAcc *out, bool *any, SiftScopeCubeAcc *c)
 	return true;
 }
 
-/* The days of want_mask the block holds, decompressed once: into out[0] when per_day is false, else day d into out[shift + d] */
+static void wire_day_merge(WireCur *c, SiftScopeDayTable *dst, int32 day);
+
+/* The days of want_mask the block holds, decompressed once: into dst when non-NULL, else out[0] or out[shift + d] */
 static bool
-day_walk(const char *bytes, const SiftScopeDayBlockEntry *entry, uint32 want_mask, SiftScopeCubeAcc *out, bool *any, bool per_day, int32 shift)
+day_walk(const char *bytes, const SiftScopeDayBlockEntry *entry, uint32 want_mask, SiftScopeCubeAcc *out, bool *any, bool per_day, int32 shift, SiftScopeDayTable *dst)
 {
 	char	   *raw_buf = NULL;
 	WireCur		c;
 
-	if ((entry->day_mask & want_mask) == 0)
+	if ((entry->flags & ~SIFT_DAYBLOCK_KNOWN) != 0 || (entry->flags & SIFT_DAYBLOCK_KEY_PACK) != 0)
+		return false;
+	if (dst == NULL && (entry->day_mask & want_mask) == 0)
 		return true;
-	if (!day_raw(bytes, entry, &raw_buf))
+	if (!sift_dayblock_raw(bytes, entry, &raw_buf))
 		return false;
 	wire_cur(&c, raw_buf != NULL ? raw_buf : bytes, entry->raw_len);
-	for (uint32 d = 0; d < 31; d++)
+	if (entry->flags & SIFT_DAYBLOCK_SPARSE)
 	{
-		const int32 at = per_day ? shift + (int32) d : 0;
-		uint64		clen;
-		SiftScopeCubeAcc day_cube;
+		const int32 mstart = sift_scope_day_of(sift_scope_month_start(entry->month_id));
+		SiftScopeShape sh;
+		uint8		vf;
 
-		if (!((entry->day_mask >> d) & 1))
-			continue;
-		clen = wire_get_var(&c);
-		if (c.bad || clen > (uint64) (c.end - c.p))
+		if (sift_dayblock_sparse_read_header(&c, &sh, &vf))
 		{
-			c.bad = true;
-			break;
+			for (uint32 d = 0; d < 31 && !c.bad; d++)
+			{
+				if (!((entry->day_mask >> d) & 1))
+					continue;
+				if (dst != NULL)
+				{
+					if (!sift_dayblock_sparse_merge_day(&c, &sh, vf, mstart + (int32) d, dst))
+						break;
+				}
+				else
+				{
+					const int32 at = per_day ? shift + (int32) d : 0;
+					const bool	want = ((want_mask >> d) & 1) != 0;
+					SiftScopeCubeAcc day_cube;
+
+					if (!sift_dayblock_sparse_read_day(&c, &sh, vf, mstart + (int32) d, want, &day_cube))
+						break;
+					if (want && !sift_dayblock_put(&out[at], &any[at], &day_cube))
+					{
+						c.bad = true;
+						break;
+					}
+				}
+			}
 		}
-		if ((want_mask >> d) & 1 && (!sift_scube_read(c.p, (uint32) clen, &day_cube) || !day_put(&out[at], &any[at], &day_cube)))
+	}
+	else if (dst != NULL)
+	{
+		const int32 mstart_day = sift_scope_day_of(sift_scope_month_start(entry->month_id));
+
+		for (uint32 d = 0; d < 31 && !c.bad; d++)
+			if ((entry->day_mask >> d) & 1)
+				wire_day_merge(&c, dst, mstart_day + (int32) d);
+	}
+	else
+	{
+		for (uint32 d = 0; d < 31; d++)
 		{
-			c.bad = true;
-			break;
+			const int32 at = per_day ? shift + (int32) d : 0;
+			uint64		clen;
+			SiftScopeCubeAcc day_cube;
+
+			if (!((entry->day_mask >> d) & 1))
+				continue;
+			clen = wire_get_var(&c);
+			if (c.bad || clen > (uint64) (c.end - c.p))
+			{
+				c.bad = true;
+				break;
+			}
+			if ((want_mask >> d) & 1 && (!sift_scube_read(c.p, (uint32) clen, &day_cube) || !sift_dayblock_put(&out[at], &any[at], &day_cube)))
+			{
+				c.bad = true;
+				break;
+			}
+			c.p += clen;
 		}
-		c.p += clen;
 	}
 	if (raw_buf != NULL)
 		pfree(raw_buf);
@@ -553,14 +644,14 @@ bool
 sift_dayblock_unpack_mask(const char *bytes, const SiftScopeDayBlockEntry *entry, uint32 want_mask,
 						  SiftScopeCubeAcc *out, bool *any)
 {
-	return day_walk(bytes, entry, want_mask, out, any, false, 0);
+	return day_walk(bytes, entry, want_mask, out, any, false, 0, NULL);
 }
 
 bool
 sift_dayblock_unpack_days(const char *bytes, const SiftScopeDayBlockEntry *entry, uint32 want_mask, int32 shift,
 						  SiftScopeCubeAcc *day, bool *has)
 {
-	return day_walk(bytes, entry, want_mask, day, has, true, shift);
+	return day_walk(bytes, entry, want_mask, day, has, true, shift, NULL);
 }
 
 /* ---------------------------------------------------------------------------
@@ -570,33 +661,7 @@ sift_dayblock_unpack_days(const char *bytes, const SiftScopeDayBlockEntry *entry
 static void
 lz4_wrap_write(const StringInfoData *raw, StringInfo out)
 {
-	Size		clen = 0;
-	char	   *packed = NULL;
-	uint8		alg = 0;
-
-	if (raw->len >= 128 && sift_scope_inner_lz4())
-	{
-		Size		cap = sift_colz_bound(SIFT_CC_ALG_LZ4, raw->len);
-
-		packed = palloc(cap);
-		clen = sift_colz_compress(SIFT_CC_ALG_LZ4, 0, raw->data, raw->len, packed, cap);
-	}
-	if (clen > 0 && clen < (Size) raw->len)
-	{
-		uint32		rlen = raw->len;
-
-		alg = 1;
-		wire_put_u8(out, alg);
-		appendBinaryStringInfo(out, (char *) &rlen, sizeof(rlen));
-		appendBinaryStringInfo(out, packed, (int) clen);
-	}
-	else
-	{
-		wire_put_u8(out, alg);
-		appendBinaryStringInfo(out, raw->data, raw->len);
-	}
-	if (packed != NULL)
-		pfree(packed);
+	sift_dayblock_lz4_wrap_write_alg(raw, 0, out);
 }
 
 /* The cube of day day at c (its length, then its bytes) merged into dst; c turns bad on damage */
@@ -629,61 +694,66 @@ wire_days_merge(WireCur *c, SiftScopeDayTable *dst)
 static bool
 lz4_wrap_read(const char *bytes, uint32 len, char **raw_out, uint32 *raw_len, bool *owned)
 {
-	uint8		alg;
-	uint32		rlen;
-	char	   *raw;
-
-	*owned = false;
-	if (len < 1)
-		return false;
-	alg = (uint8) bytes[0];
-	if (alg == 0)
-	{
-		*raw_out = (char *) bytes + 1;
-		*raw_len = len - 1;
-		return true;
-	}
-	if (alg != 1 || len < 5)
-		return false;
-	sift_colz_require(SIFT_CC_ALG_LZ4, "cube dayblock");
-	memcpy(&rlen, bytes + 1, sizeof(rlen));
-	if (rlen == 0 || rlen / 255 > len - 5 || !AllocSizeIsValid(rlen))
-		return false;
-	raw = palloc(rlen);
-	if (!sift_colz_decompress(SIFT_CC_ALG_LZ4, bytes + 5, len - 5, raw, rlen))
-	{
-		pfree(raw);
-		return false;
-	}
-	*raw_out = raw;
-	*raw_len = rlen;
-	*owned = true;
-	return true;
+	return sift_dayblock_lz4_wrap_read_ex(bytes, len, raw_out, raw_len, owned, NULL);
 }
 
 void
 sift_l1_days_write(const SiftScopeDayTable *days, StringInfo out)
 {
-	StringInfoData raw;
+	StringInfoData dense_raw,
+				dense_out;
 
 	if (days == NULL || days->n == 0)
 		return;
 	sift_sday_sort(days);
-	initStringInfo(&raw);
-	wire_put_var(&raw, days->n);
+	initStringInfo(&dense_raw);
+	wire_put_var(&dense_raw, days->n);
 	for (uint32 i = 0; i < days->n; i++)
 	{
 		StringInfoData cb;
 
 		initStringInfo(&cb);
 		sift_sday_write_cube(days, i, &cb);
-		wire_put_var(&raw, wire_zig(days->e[i].day_id));
-		wire_put_var(&raw, cb.len);
-		appendBinaryStringInfo(&raw, cb.data, cb.len);
+		wire_put_var(&dense_raw, wire_zig(days->e[i].day_id));
+		wire_put_var(&dense_raw, cb.len);
+		appendBinaryStringInfo(&dense_raw, cb.data, cb.len);
 		pfree(cb.data);
 	}
-	lz4_wrap_write(&raw, out);
-	pfree(raw.data);
+	initStringInfo(&dense_out);
+	sift_dayblock_lz4_wrap_write_alg(&dense_raw, 0, &dense_out);
+	pfree(dense_raw.data);
+
+	if (!sift_test_scope_force_dense)
+	{
+		StringInfoData sp_raw,
+					sp_out;
+		uint8		vf = sift_dayblock_sparse_analyze(days, 0, days->n);
+
+		initStringInfo(&sp_raw);
+		sift_dayblock_sparse_write_header(&sp_raw, &days->shape, vf);
+		wire_put_var(&sp_raw, days->n);
+		for (uint32 i = 0; i < days->n; i++)
+		{
+			if (i == 0)
+				wire_put_var(&sp_raw, wire_zig(days->e[i].day_id));
+			else
+				wire_put_var(&sp_raw, (uint64) ((int64) days->e[i].day_id - (int64) days->e[i - 1].day_id - 1));
+			sift_dayblock_sparse_write_day(&sp_raw, days, i, vf);
+		}
+		initStringInfo(&sp_out);
+		sift_dayblock_lz4_wrap_write_alg(&sp_raw, 2, &sp_out);
+		pfree(sp_raw.data);
+		if (sp_out.len < dense_out.len)
+		{
+			appendBinaryStringInfo(out, sp_out.data, sp_out.len);
+			pfree(sp_out.data);
+			pfree(dense_out.data);
+			return;
+		}
+		pfree(sp_out.data);
+	}
+	appendBinaryStringInfo(out, dense_out.data, dense_out.len);
+	pfree(dense_out.data);
 }
 
 bool
@@ -691,15 +761,52 @@ sift_l1_days_read(const char *bytes, uint32 len, SiftScopeDayTable *dst)
 {
 	char	   *raw = NULL;
 	uint32		rlen = 0;
-	bool		owned = false;
+	bool		owned = false,
+				is_sparse = false;
 	WireCur		c;
 
 	if (len == 0)
 		return true;
-	if (!lz4_wrap_read(bytes, len, &raw, &rlen, &owned))
+	if (!sift_dayblock_lz4_wrap_read_ex(bytes, len, &raw, &rlen, &owned, &is_sparse))
 		return false;
 	wire_cur(&c, raw, rlen);
-	wire_days_merge(&c, dst);
+	if (is_sparse)
+	{
+		SiftScopeShape sh;
+		uint8		vf;
+
+		if (sift_dayblock_sparse_read_header(&c, &sh, &vf))
+		{
+			uint64		n = wire_get_var(&c);
+			int64		day_id = 0;
+
+			for (uint64 i = 0; i < n && !c.bad; i++)
+			{
+				if (i == 0)
+					day_id = wire_unzig(wire_get_var(&c));
+				else
+				{
+					uint64		dd = wire_get_var(&c);
+
+					if (c.bad || dd > (uint64) INT32_MAX || day_id + 1 + (int64) dd > INT32_MAX)
+					{
+						c.bad = true;
+						break;
+					}
+					day_id += 1 + (int64) dd;
+				}
+				if (c.bad || day_id < INT32_MIN || day_id > INT32_MAX)
+				{
+					c.bad = true;
+					break;
+				}
+				if (!sift_dayblock_sparse_merge_day(&c, &sh, vf, (int32) day_id, dst))
+					break;
+			}
+		}
+	}
+	else
+		wire_days_merge(&c, dst);
 	if (owned)
 		pfree(raw);
 	return !c.bad && c.p == c.end;
@@ -825,19 +932,9 @@ sift_l1_excl_read(const char *bytes, uint32 len, SiftScopeCubeAcc *all, SiftScop
 bool
 sift_dayblock_unpack_to_table(const char *bytes, const SiftScopeDayBlockEntry *entry, SiftScopeDayTable *dst)
 {
-	const int32 mstart_day = sift_scope_day_of(sift_scope_month_start(entry->month_id));
-	char	   *raw_buf = NULL;
-	WireCur		c;
-
-	if (!day_raw(bytes, entry, &raw_buf))
-		return false;
-	wire_cur(&c, raw_buf != NULL ? raw_buf : bytes, entry->raw_len);
-	for (uint32 d = 0; d < 31 && !c.bad; d++)
-		if ((entry->day_mask >> d) & 1)
-			wire_day_merge(&c, dst, mstart_day + (int32) d);
-	if (raw_buf != NULL)
-		pfree(raw_buf);
-	return !c.bad && c.p == c.end;
+	if (entry->flags & SIFT_DAYBLOCK_KEY_PACK)
+		return sift_dayblock_sparse_key_walk(bytes, entry, 0, 0, NULL, NULL, false, dst);
+	return day_walk(bytes, entry, UINT32_MAX, NULL, NULL, false, 0, dst);
 }
 
 void

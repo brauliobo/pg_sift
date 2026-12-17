@@ -204,6 +204,9 @@ typedef struct SiftScopeBaseBinsHdr
 } SiftScopeBaseBinsHdr;
 
 #define SIFT_DAYBLOCK_LZ4		(UINT8_C(1) << 0)
+#define SIFT_DAYBLOCK_SPARSE	(UINT8_C(1) << 1)	/* single-month block with compact singleton/mixed day encoding */
+#define SIFT_DAYBLOCK_KEY_PACK	(UINT8_C(1) << 2)	/* multi-month key-packed block: month_id=first_mo, day_mask=last_mo-first_mo */
+#define SIFT_DAYBLOCK_KNOWN		(SIFT_DAYBLOCK_LZ4 | SIFT_DAYBLOCK_SPARSE | SIFT_DAYBLOCK_KEY_PACK)
 
 /* Section footer f[1] & per-node/root offset layout flags (backwards-compatible with 32-bit legacy objects) */
 #define SIFT_SEC_FOOTER_OFF64	(UINT32_C(1) << 0)	/* uint32 hi[count] precedes 16-byte section footer */

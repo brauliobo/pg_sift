@@ -410,3 +410,4 @@ SIFT_INTERSECT_MAX_BYTES	maximum byte budget for star-join multi-column tuple in
 SIFT_INTERSECT_MAX_KEEP	maximum kept tuples tracked by star-join multi-column intersection (262144 in agg/star/intersect.c): skips pre-projection intersection above cap without changing results
 SIFT_TB_MAX_DEPTH	maximum expression nesting depth peeled when deriving inverse half-open time bounds (6 in agg/qual/time_bounds.c): deeper expressions keep the original clause without pruning or preagg binding
 MAP_LDIM_ZONES_MAX_BYTES	maximum bytes read for an external base SEC_ZONES slice per part in offer_ldim_int_zone (64 KiB in col/f2/agg/map_preagg_emit.c): larger slices skip the pre-open join-hull proof without changing results
+SIFT_DAYBLOCK_KEY_PACK_MAX_RAW	maximum raw payload bytes packed into a single multi-month key-packed dayblock (4 KiB in col/f2/cube/dayblock_int.h): larger keys fall back to per-month dayblocks without changing results

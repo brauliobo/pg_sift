@@ -24,6 +24,7 @@
 #include "core/parbuild.h"
 #include "col/am.h"
 #include "col/f2/compact/par.h"
+#include "col/f2/cube/int.h"
 #include "col/f2/cube/part_contrib.h"
 #include "col/f2/preagg/contrib_tree.h"
 #include "table/f2/lock/esc.h"
@@ -72,6 +73,7 @@ static const SiftTestBoolGuc handler_bool_gucs[] = {
 	{"sift.test_ahead_cold", "Testing: a segment reader reads ahead from its first read, as one whose pages are not in shared buffers does.", &sift_test_ahead_cold},
 	{"sift.test_space_error", "Testing: error after publishing an open write buffer relocation.", &sift_test_space_error},
 	{"sift.test_scope_fail_cold_contrib", "Testing: fail loading cold partition contributions during scope refresh repair planning.", &sift_test_scope_fail_cold_contrib},
+	{"sift.test_scope_force_dense", "Testing: force legacy dense dayblock and L1 day/month encoding instead of sparse packing.", &sift_test_scope_force_dense},
 };
 
 int			sift_test_tail_wait_gate = 0;

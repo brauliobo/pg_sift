@@ -133,3 +133,4 @@ unclassified-walk	src/agg/scope/plan.c	compile_groups	264d24f7d019e6da	Planner-t
 unbounded-retry	src/col/f2/cube/merge_par.c	sift_scope_par_merge_worker	9af197f825192d6d	Monotonic atomic work-queue pop bounded by plan->nitems + plan->em_ranges.
 nested-rescan	src/col/f2/cube/merge_par.c	stitch_l1_nodes	b5d4231bfc417005	Consumes disjoint fixed-size chunks (take <= SHARD_L1_BATCH) advancing done += take.
 nested-rescan	src/col/f2/cube/merge_par.c	stitch_roots_and_topk	94009e8d18dd98a4	Consumes disjoint fixed-size chunks (take <= SHARD_ROOT_BATCH) advancing done += take.
+nested-rescan	src/col/f2/cube/dayblock_sparse.c	sift_dayblock_sparse_write_day	a8bbd2fa82a00e15	Inner loop iterates at most 5 fixed histogram bins per measure (nmeas <= SIFT_SCOPE_MEAS_CAP).

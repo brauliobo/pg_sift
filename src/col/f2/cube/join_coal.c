@@ -89,11 +89,46 @@ sift_l1_encode_full(StringInfo blk, SiftScopeL1Node *d, const SiftScopeGranRef *
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
 						errmsg("scope level-1 month count %u exceeds %u limit", months->n, UINT16_MAX),
 						errhint("Narrow the timestamp range per scope key.")));
-	d->nmonths = (uint16) months->n;
-	if (d->nmonths > 0)
 	{
-		d->flags |= SIFT_L1_HAS_MONTHS;
-		d->month_dir_off = sift_scope_write_months(blk, months, d->all_cube_off, d->all_cube_len, NULL);
+		bool		months_from_days = false;
+
+		if (!sift_test_scope_force_dense && days != NULL && days->n > 0 && months->n > 0 &&
+			all->shape.ndims == 0 && all->shape.nrollups == 0 && all->shape.ndsets == 0 &&
+			days->shape.float_meas == 0 && all->row_count <= UINT32_MAX &&
+			sift_scope_shape_equal(&days->shape, &months->e[0].cube.shape))
+		{
+			uint64		drows = 0,
+						mrows = 0;
+			bool		shape_ok = true;
+
+			for (uint32 i = 0; i < days->n; i++)
+				drows += days->e[i].row_count;
+			for (uint32 i = 0; i < months->n; i++)
+			{
+				if (!sift_scope_shape_equal(&days->shape, &months->e[i].cube.shape))
+				{
+					shape_ok = false;
+					break;
+				}
+				mrows += months->e[i].cube.row_count;
+			}
+			months_from_days = shape_ok && drows == mrows;
+		}
+		if (months_from_days)
+		{
+			d->nmonths = 0;
+			d->month_dir_off = 0;
+			d->flags |= SIFT_L1_MONTHS_FROM_DAYS;
+		}
+		else
+		{
+			d->nmonths = (uint16) months->n;
+			if (d->nmonths > 0)
+			{
+				d->flags |= SIFT_L1_HAS_MONTHS;
+				d->month_dir_off = sift_scope_write_months(blk, months, d->all_cube_off, d->all_cube_len, NULL);
+			}
+		}
 	}
 	if (days != NULL && days->n > 0)
 	{

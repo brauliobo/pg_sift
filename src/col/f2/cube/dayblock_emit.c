@@ -225,6 +225,70 @@ pack_day_table(uint32 key_ord, const SiftScopeDayTable *dt, SiftScopeWrite *out,
 	if (dt == NULL || dt->n == 0)
 		return;
 	sift_sday_sort(dt);
+	if (!sift_test_scope_force_dense)
+	{
+		StringInfoData kp_buf;
+		SiftScopeDayBlockEntry kp_entry;
+
+		initStringInfo(&kp_buf);
+		if (sift_dayblock_pack_key(key_ord, dt, &kp_buf, &kp_entry))
+		{
+			StringInfoData pm_buf;
+			SiftScopeWrite pm_wr = {.append = sift_scope_write_flat, .arg = &pm_buf};
+			SiftScopeDayBlockEntry *pm_entries = NULL;
+			uint32		pm_n = 0,
+						pm_cap = 0,
+						k = 0;
+			uint64		kp_cost,
+						pm_cost;
+
+			initStringInfo(&pm_buf);
+			while (k < dt->n)
+			{
+				int32		mid = sift_scope_month_of(sift_scope_day_start(dt->e[k].day_id));
+				uint32		j = k + 1;
+				SiftScopeDayBlockEntry e;
+
+				while (j < dt->n && sift_scope_month_of(sift_scope_day_start(dt->e[j].day_id)) == mid)
+					j++;
+				if (pm_n == pm_cap)
+					pm_entries = dir_grow_huge(CurrentMemoryContext, pm_entries, &pm_cap, sizeof(*pm_entries), 16);
+				sift_dayblock_pack_month(key_ord, mid, dt, k, j - k, &pm_wr, 0, &e);
+				pm_entries[pm_n++] = e;
+				k = j;
+			}
+			kp_cost = sizeof(SiftScopeDayBlockEntry) + (uint64) kp_buf.len;
+			pm_cost = (uint64) pm_n * sizeof(SiftScopeDayBlockEntry) + (uint64) pm_buf.len;
+			if (kp_cost < pm_cost)
+			{
+				if (*ne == *cap)
+					*entries = dir_grow_huge(dir_mcxt, *entries, cap, sizeof(**entries), 64);
+				kp_entry.off = out->len - base;
+				sift_scope_write(out, kp_buf.data, (uint64) kp_buf.len);
+				(*entries)[(*ne)++] = kp_entry;
+			}
+			else
+			{
+				const uint64 at = out->len - base;
+
+				if (pm_buf.len > 0)
+					sift_scope_write(out, pm_buf.data, (uint64) pm_buf.len);
+				for (uint32 m = 0; m < pm_n; m++)
+				{
+					if (*ne == *cap)
+						*entries = dir_grow_huge(dir_mcxt, *entries, cap, sizeof(**entries), 64);
+					pm_entries[m].off += at;
+					(*entries)[(*ne)++] = pm_entries[m];
+				}
+			}
+			if (pm_entries != NULL)
+				pfree(pm_entries);
+			pfree(pm_buf.data);
+			pfree(kp_buf.data);
+			return;
+		}
+		pfree(kp_buf.data);
+	}
 	while (i < dt->n)
 	{
 		int32		mid = sift_scope_month_of(sift_scope_day_start(dt->e[i].day_id));

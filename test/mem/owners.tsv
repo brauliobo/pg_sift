@@ -3939,15 +3939,21 @@ col/f2/cube/cubewire.c	loop	get_dsets get_leaf get_leaf_nn put_dsets put_null_le
 col/f2/cube/cubewire.c	loop*2	get_columns sift_scube_dump
 col/f2/cube/cubewire.c	loop*3	put_payload
 col/f2/cube/cubewire.c	loop*4	get_dim
-col/f2/cube/dayblock.c	allocate	day_raw lz4_wrap_read lz4_wrap_write
-col/f2/cube/dayblock.c	allocate loop	sift_dayblock_pack_month
+col/f2/cube/dayblock.c	allocate	sift_dayblock_compress_buf sift_dayblock_raw
 col/f2/cube/dayblock.c	allocate*2 loop	sift_syear_from_months
 col/f2/cube/dayblock.c	allocate*4 loop	sday_slot
-col/f2/cube/dayblock.c	loop	day_walk sday_add_leaf_row sift_dayblock_unpack_to_table sift_l1_days_write sift_l1_excl_fold sift_sday_add_rows sift_sday_merge sift_smonth_from_days sift_syear_free wire_days_merge
-col/f2/cube/dayblock.c	loop*2	sift_l1_excl_write
+col/f2/cube/dayblock.c	loop	sday_add_leaf_row sift_l1_days_read sift_l1_excl_fold sift_sday_add_rows sift_sday_merge sift_smonth_from_days sift_syear_free wire_days_merge
+col/f2/cube/dayblock.c	loop*2	sift_dayblock_pack_month sift_l1_days_write sift_l1_excl_write
+col/f2/cube/dayblock.c	loop*3	day_walk
 col/f2/cube/dayblock_emit.c	allocate*2	dir_grow_huge
 col/f2/cube/dayblock_emit.c	loop	copy_dayblock_run copy_year_from_meta sift_emit_dayblocks sift_emit_excl sift_emit_years sift_emit_years_key
-col/f2/cube/dayblock_emit.c	loop*2	copy_excl_from_meta pack_day_table sift_emit_excl_key
+col/f2/cube/dayblock_emit.c	loop*2	copy_excl_from_meta sift_emit_excl_key
+col/f2/cube/dayblock_emit.c	loop*5	pack_day_table
+col/f2/cube/dayblock_sparse.c	allocate	sift_dayblock_lz4_wrap_read_ex sift_dayblock_lz4_wrap_write_alg
+col/f2/cube/dayblock_sparse.c	loop	day_is_singleton sift_dayblock_sparse_analyze
+col/f2/cube/dayblock_sparse.c	loop*2	sift_dayblock_sparse_key_walk sift_dayblock_sparse_read_day
+col/f2/cube/dayblock_sparse.c	loop*3	sift_dayblock_sparse_write_day
+col/f2/cube/dayblock_sparse.c	loop*5	sift_dayblock_pack_key
 col/f2/cube/delta.c	allocate*2 loop*4	sift_scope_months_live
 col/f2/cube/delta.c	allocate*3 loop	two_lists_cubes
 col/f2/cube/delta.c	allocate*4 loop*4	sift_scope_cube_dedupe
@@ -4044,7 +4050,7 @@ col/f2/cube/join.c	allocate*2 loop*3	join_ring
 col/f2/cube/join.c	allocate*5 loop*7	join_monthmap
 col/f2/cube/join.c	loop	coalesce_run decode_node_block decode_refs_buf ensure_refs finish_node_refs sift_join_rec_copy_stream
 col/f2/cube/join.c	loop*2	join_rings
-col/f2/cube/join_coal.c	allocate loop	sift_l1_encode_full
+col/f2/cube/join_coal.c	allocate loop*3	sift_l1_encode_full
 col/f2/cube/join_coal.c	allocate*4 loop*4	sift_join_coal_fold_members
 col/f2/cube/join_coal.c	loop	sift_join_key_has_coalescible
 col/f2/cube/join_coal.c	loop*2	dayblocks_unpack_sec
@@ -4081,7 +4087,7 @@ col/f2/cube/mpost_read.c	loop	mpost_rdep_part_cb mpost_validate_block mpost_vali
 col/f2/cube/native_v3_read.c	loop	sift_v3_key_months v3_key_months_cb
 col/f2/cube/object.c	allocate	topk_unpack
 col/f2/cube/object.c	allocate loop	sift_scope_excl_months
-col/f2/cube/object.c	loop	excl_find_cell excl_find_key month_cell rings_valid section_find sift_bloom_add sift_bloom_block_has sift_scope_gidx_part sift_scope_key_refs sift_scope_key_year_cube_mask sift_scope_meta_open_range sift_scope_node_refs sorted_list_has
+col/f2/cube/object.c	loop	excl_find_cell excl_find_key month_cell rings_valid section_find sift_bloom_add sift_bloom_block_has sift_scope_gidx_part sift_scope_key_refs sift_scope_key_year_cube_mask sift_scope_meta_open_range sift_scope_node_cube_needs sift_scope_node_refs sorted_list_has
 col/f2/cube/object.c	loop*2	sift_scope_l2_find sift_scope_node_hits_any sift_scope_root_ordinal
 col/f2/cube/object.c	loop*3	dayblocks_range_read
 col/f2/cube/opt_stream.c	allocate loop	sift_opt_get_dim_sparse sift_opt_get_one_dset sift_opt_rebind_months sift_opt_stream_read_frame

@@ -348,6 +348,8 @@ sift_scope_load_l1_node_state(const SiftScopeMeta *old, const SiftScopeL1Node *n
 		ok = load_node_months(blk, cbase, nd->month_dir_off - base, nd->nmonths, l1_sh, months);
 	if (ok && nd->day_len > 0)
 		ok = sift_l1_days_read(blk + (nd->day_off - base), nd->day_len, days);
+	if (ok && (nd->flags & SIFT_L1_MONTHS_FROM_DAYS) && days->n > 0)
+		sift_smonth_from_days(months, l1_sh, days);
 	if (ok && dual_excl && nd->excl_len > 0)
 	{
 		sift_scope_sub_state_ensure_excl(excl);
@@ -481,6 +483,8 @@ sift_scope_repair_l2_from_l1(const SiftScopeMeta *old, const SiftKeyPlan *p, con
 				ok = load_node_months(blk, 0, nd->month_dir_off, nd->nmonths, l2->l1_sh, &n_mo);
 			if (ok && nd->day_len > 0)
 				ok = sift_l1_days_read(blk + nd->day_off, nd->day_len, &n_day);
+			if (ok && (nd->flags & SIFT_L1_MONTHS_FROM_DAYS) && n_day.n > 0)
+				sift_smonth_from_days(&n_mo, l2->l1_sh, &n_day);
 			if (ok && l2->dual_excl && nd->excl_len > 0)
 			{
 				sift_scope_sub_state_ensure_excl(&n_ex);

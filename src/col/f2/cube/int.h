@@ -4,18 +4,14 @@
  */
 #ifndef SIFT_COL_SCOPE_INT_H
 #define SIFT_COL_SCOPE_INT_H
-
 #include "col/f2/scope/spill.h"
 #include <math.h>
 #include "storage/buffile.h"
-
 #include "core/cmp.h"
 #include "col/f2/cube/meta.h"
 #include "col/f2/cube/extrema.h"
 #include "col/f2/cube/leaf_f8.h"
-
 extern bool sift_scube_read_needs(const SiftScopeSection *s, uint64 off, uint32 len, bool distinct, bool dim_bins, SiftScopeCubeAcc *out);
-
 static inline int64
 sift_scube_dim_key(const SiftScopeDictMap *map, uint32 d, int64 v)
 {
@@ -24,7 +20,6 @@ sift_scube_dim_key(const SiftScopeDictMap *map, uint32 d, int64 v)
 	SIFT_INVARIANT(v >= 0 && (uint64) v < map->nmap[d], "scope cube: dictionary code %lld outside its part dictionary", (long long) v);
 	return map->map[d][v];
 }
-
 static inline int
 sift_scube_bin_idx(const SiftScopeShape *sh, const double (*bin_cut)[2], uint32 m, int64 v)
 {
@@ -32,7 +27,6 @@ sift_scube_bin_idx(const SiftScopeShape *sh, const double (*bin_cut)[2], uint32 
 	if ((sh->float_meas >> m) & 1)
 	{
 		double		d;
-
 		memcpy(&d, &v, sizeof(d));
 		return isnan(d) || d > cut[1] ? 4 : d == cut[1] ? 3 : d > cut[0] ? 2 : d == cut[0] ? 1 : 0;
 	}
@@ -40,11 +34,9 @@ sift_scube_bin_idx(const SiftScopeShape *sh, const double (*bin_cut)[2], uint32 
 	{
 		const int64 c0 = (int64) cut[0],
 					c1 = (int64) cut[1];
-
 		return v > c1 ? 4 : v == c1 ? 3 : v > c0 ? 2 : v == c0 ? 1 : 0;
 	}
 }
-
 static inline void
 sift_scube_shape_bin_add(const SiftScopeShape *sh, const double (*bin_cut)[2], SiftScopeLeafAgg *l, uint32 m, int64 v)
 {
@@ -58,7 +50,6 @@ sift_scube_shape_bin_add(const SiftScopeShape *sh, const double (*bin_cut)[2], S
 	l->zflags |= SIFT_SLA_BINS;
 	l->bin_n[sift_scube_bin_idx(sh, bin_cut, m, v)]++;
 }
-
 static inline void
 sift_scube_leaf_bin_merge(SiftScopeLeafAgg *l, const SiftScopeLeafAgg *o)
 {
@@ -70,10 +61,8 @@ sift_scube_leaf_bin_merge(SiftScopeLeafAgg *l, const SiftScopeLeafAgg *o)
 	for (int b = 0; b < 5; b++)
 		l->bin_n[b] += o->bin_n[b];
 }
-
 extern void sift_scube_init_group(SiftScopeCubeAcc *a, SiftScopeShape shape);
 extern void sift_scube_fold_leaves(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src);
-
 static inline uint16
 sift_scube_leaf_flags(const SiftScopeShape *s, uint32 m)
 {
@@ -782,9 +771,14 @@ extern uint32 sift_sdict_intern(SiftScopeDict *d, const char *s, uint32 len);
 extern void sift_sdict_write(const SiftScopeDict *d, StringInfo out);
 extern void sift_sdict_write_stream(SiftScopeWrite *out, const SiftScopeDict *d, bool *wide);
 
+/* cubewire.c */
+extern bool sift_scube_read_header(const SiftScopeSection *s, uint64 off, uint32 len, SiftScopeCubeHeader *h, uint32 *hdr_len);
+
 /* dayblock.c */
+extern bool sift_test_scope_force_dense;
 extern void sift_dayblock_pack_month(uint32 key_ord, int32 month_id, const SiftScopeDayTable *dt, uint32 start, uint32 nentries,
 									 SiftScopeWrite *out, uint64 base, SiftScopeDayBlockEntry *entry);
+extern bool sift_dayblock_pack_key(uint32 key_ord, const SiftScopeDayTable *dt, StringInfo out_buf, SiftScopeDayBlockEntry *entry);
 extern void sift_smonth_from_days(SiftScopeMonthTable *months, SiftScopeShape shape, const SiftScopeDayTable *days);
 extern bool sift_day_time_ok(int64 ts);
 extern bool sift_dayblock_unpack_mask(const char *bytes, const SiftScopeDayBlockEntry *entry, uint32 want_mask,
@@ -792,6 +786,8 @@ extern bool sift_dayblock_unpack_mask(const char *bytes, const SiftScopeDayBlock
 /* Each day d of want_mask the block holds into day[shift + d] (merged into it when has[shift + d]), the block decompressed once */
 extern bool sift_dayblock_unpack_days(const char *bytes, const SiftScopeDayBlockEntry *entry, uint32 want_mask, int32 shift,
 									  SiftScopeCubeAcc *day, bool *has);
+extern bool sift_dayblock_unpack_key_range(const char *bytes, const SiftScopeDayBlockEntry *entry, int32 lo_day, int32 hi_day,
+										   SiftScopeCubeAcc *out, bool *any, bool per_day);
 extern bool sift_dayblock_unpack_to_table(const char *bytes, const SiftScopeDayBlockEntry *entry, SiftScopeDayTable *dst);
 extern void sift_l1_days_write(const SiftScopeDayTable *days, StringInfo out);
 extern bool sift_l1_days_read(const char *bytes, uint32 len, SiftScopeDayTable *dst);

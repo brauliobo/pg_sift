@@ -747,6 +747,8 @@ col/f2/cube/cubewire.c
 col/f2/cube/cut.bounds.def
 col/f2/cube/dayblock.c
 col/f2/cube/dayblock_emit.c
+col/f2/cube/dayblock_int.h
+col/f2/cube/dayblock_sparse.c
 col/f2/cube/delta.c
 col/f2/cube/dim.c
 col/f2/cube/dirty.c

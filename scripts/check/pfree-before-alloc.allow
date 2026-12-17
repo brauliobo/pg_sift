@@ -104,7 +104,6 @@ src/col/f2/compact/epoch.c	sift_hyb_epochs_ensure	he->cap
 src/col/f2/cube/cube.c	sift_scube_dset_append	s->cap
 src/col/f2/cube/cube.c	sift_smonth_get	t->cap
 src/col/f2/cube/dayblock.c	sday_slot	t->cap
-src/col/f2/cube/dayblock.c	sift_dayblock_pack_month	cb.data
 src/col/f2/cube/dayblock.c	sift_syear_from_months	y->cap
 src/col/f2/cube/dim.c	dim_grow	d->cap
 src/col/f2/cube/dim.c	ht_build	d->ht

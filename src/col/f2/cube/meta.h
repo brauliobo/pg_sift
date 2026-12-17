@@ -12,26 +12,20 @@
  */
 #ifndef SIFT_COL_SCOPE_META_H
 #define SIFT_COL_SCOPE_META_H
-
 #include "core/host.h"
 #include "core/f2/col_delta/ordinals.h"
 #include "core/popcount.h"
-
 #include "col/f2/part/tags.h"
 #include "col/f2/cube/list_meas.h"
 #include "col/f2/cube/map_meas.h"
 #include "col/codec/codec.h"
 #include "col/compress.h"
 #include "col/granule/tstride.h"
-
 typedef __int128 SiftCI128 __attribute__((aligned(8)));
-
 typedef struct SiftScopeMeta SiftScopeMeta;
-
 #define SIFT_SCOPE_META_MAGIC		0x53434D36U
 #define SIFT_SCOPE_META_VER			2
 #define SIFT_SCOPE_META_VER_V3		3
-
 /* bit 0 is retired and never written */
 #define SIFT_SMETA_CODED_MEM		(1U << 1)
 #define SIFT_SMETA_TWO_HOP			(1U << 2)
@@ -58,14 +52,12 @@ typedef struct SiftScopeMeta SiftScopeMeta;
 #define SIFT_SMETA_PART_ALIGNED		(1U << 23)	/* L1 nodes do not cross base partition boundaries; SEC_SCOPE_PART_OWNER present */
 #define SIFT_SMETA_NATIVE_V3		(1U << 24)	/* Format 2.3 native partition-local ScopeRootV3 (0x041C/0x041D/0x0422) */
 #define SIFT_SMETA_CLUSTERED		(SIFT_SMETA_CLUSTERED_11 | SIFT_SMETA_CLUSTERED_PP)
-
 /* A scope that is not asked to cluster is clustered by primary key when at least this share of its members has one key */
 #define SIFT_SCOPE_PP_AUTO_PCT		75
 #define SIFT_SCOPE_TOPK_RINGS_CAP	4			/* ring 0 is the time leaf, rings 1..3 the extra order leaves */
 #define SIFT_SCOPE_RING_NONNULL_PCT	50			/* an order leaf is a ring candidate when at least this share of its rows is not NULL */
 #define SIFT_SCOPE_RING_RISING_PCT	80			/* an integer leaf is a ring candidate when at least this share of its granule zones start above the zone before */
 #define SIFT_SCOPE_SECTIONS_CAP		32
-
 /* SiftScopeGranRef.slice_id: a level-0 slice below SIFT_SCOPE_INLINE_SCAN; PURE_GRANULE: the key owns the whole granule; INLINE_SCAN: it owns fewer than SIFT_SCOPE_MIN_SLICE_ROWS rows, no slice is stored and a read of them decodes the rows */
 #define SIFT_SCOPE_PURE_GRANULE		UINT32_MAX
 #define SIFT_SCOPE_INLINE_SCAN		(UINT32_MAX - 1U)
@@ -108,7 +100,8 @@ sift_scope_min_slice_rows(uint32 nrows)
 #define SIFT_SCUBE_EXTERNAL_GROUPS	(1U << 10)
 #define SIFT_SCUBE_EXTREMA_COUNTS	(1U << 11)
 #define SIFT_SCUBE_FLOAT_BITS		(1U << 12)
-#define SIFT_SCUBE_KNOWN			(SIFT_SCUBE_LZ4 | SIFT_SCUBE_HAS_DSETS | SIFT_SCUBE_HAS_ROLLUP | SIFT_SCUBE_MINMAX | SIFT_SCUBE_SPARSE_DIM | SIFT_SCUBE_DIM_BINS | SIFT_SCUBE_NULL_LEAVES | SIFT_SCUBE_COLUMNS | SIFT_SCUBE_DSET_FRAME | SIFT_SCUBE_EXTERNAL_DSETS | SIFT_SCUBE_EXTERNAL_GROUPS | SIFT_SCUBE_FLOAT_BITS | SIFT_SCUBE_EXTREMA_COUNTS)
+#define SIFT_SCUBE_COMPACT			(1U << 13)	/* varint cube header + compact day-aligned timestamps */
+#define SIFT_SCUBE_KNOWN			(SIFT_SCUBE_LZ4 | SIFT_SCUBE_HAS_DSETS | SIFT_SCUBE_HAS_ROLLUP | SIFT_SCUBE_MINMAX | SIFT_SCUBE_SPARSE_DIM | SIFT_SCUBE_DIM_BINS | SIFT_SCUBE_NULL_LEAVES | SIFT_SCUBE_COLUMNS | SIFT_SCUBE_DSET_FRAME | SIFT_SCUBE_EXTERNAL_DSETS | SIFT_SCUBE_EXTERNAL_GROUPS | SIFT_SCUBE_FLOAT_BITS | SIFT_SCUBE_EXTREMA_COUNTS | SIFT_SCUBE_COMPACT)
 #define SIFT_SCUBE_LZ4_MIN			256
 /* what sift_scube_sub could not keep exact */
 #define SIFT_SUB_BOUNDS				1		/* a minimum, maximum or time bound may have been one of the subtracted rows' */
@@ -120,6 +113,7 @@ sift_scope_min_slice_rows(uint32 nrows)
 #define SIFT_L1_ALL_PURE			(1U << 2)
 #define SIFT_L1_HAS_MONTHS			(1U << 3)
 /* bit 4 is retired and never written */
+#define SIFT_L1_MONTHS_FROM_DAYS	(1U << 7)	/* measure-only L1 months are derived from L1 days; month_dir_off/nmonths omitted */
 
 #define SIFT_L2_SINGLE_L1			(1U << 0)
 #define SIFT_L2_HAS_TOPK			(1U << 1)

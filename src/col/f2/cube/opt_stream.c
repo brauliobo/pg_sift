@@ -842,14 +842,14 @@ sift_opt_rebind_cube(StringInfo out, const SiftScopeMeta *src, const SiftScopeSe
 					 uint64 off, uint32 len, SiftOptWriters *dst_opt)
 {
 	SiftScopeCubeHeader h;
+	uint32		hlen;
 	char	   *owned = NULL;
 	const char *bytes;
 	const bool	src_ext = src != NULL && (src->dset_streams.len > 0 || src->lazy_groups.len > 0);
 
-	if (len < sizeof(h))
-		SIFT_INVARIANT(false, "scope opt rebind: truncated cube (%u bytes)", len);
+	if (!sift_scube_read_header(sec, off, len, &h, &hlen))
+		SIFT_INVARIANT(false, "scope opt rebind: truncated or invalid cube (%u bytes)", len);
 	bytes = sift_scope_bytes_view(sec, off, len, &owned);
-	memcpy(&h, bytes, sizeof(h));
 	if (!(h.flags & (SIFT_SCUBE_EXTERNAL_DSETS | SIFT_SCUBE_EXTERNAL_GROUPS)))
 	{
 		if (dst_opt == NULL)
@@ -880,7 +880,7 @@ sift_opt_rebind_cube(StringInfo out, const SiftScopeMeta *src, const SiftScopeSe
 		uint16		gmask = 0;
 		uint64		dord = 0,
 					gord = 0;
-		const uint32 body_end = (uint32) sizeof(h) + h.comp_len;
+		const uint32 body_end = hlen + h.comp_len;
 
 		SIFT_INVARIANT(src_ext && body_end <= len, "scope opt rebind: invalid external cube framing");
 		wire_cur(&c, bytes + body_end, len - body_end);
