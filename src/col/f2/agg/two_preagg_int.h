@@ -417,6 +417,7 @@ typedef struct TwoPreaggCtx
 	bool		permanent_no_cube;
 	bool		gran_data_rejected;
 	bool		gran_bailed;
+	bool		pull_used_fallback;
 	uint64		pull_grans0;
 	bool		stored_granules;
 	List	   *static_quals_canon;

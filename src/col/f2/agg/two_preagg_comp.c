@@ -905,6 +905,7 @@ two_preagg_pull(TwoPreaggCtx *ctx, Snapshot snap, bool *used_fallback)
 	}
 	ctx->pull_grans0 = grans0;
 	ctx->gran_bailed = false;
+	ctx->pull_used_fallback = false;
 	u->ps.gran_bail = ctx->ext != NULL && ctx->ext->bail_no_cube ? &ctx->gran_bailed : NULL;
 	do
 	{
@@ -931,11 +932,13 @@ two_preagg_pull(TwoPreaggCtx *ctx, Snapshot snap, bool *used_fallback)
 					sift_agg_star_attach(u->star, u->pipe);
 				}
 				*used_fallback = true;
+				ctx->pull_used_fallback = true;
 			}
 			sift_f2_unnest_batch(u, b);
 		}
 		if (ctx->gran_bailed)
 		{
+			Assert(!*used_fallback);
 			if (ctx->gran_data_rejected && ctx->ext != NULL && ctx->ext->data_bailed != NULL)
 				*ctx->ext->data_bailed = true;
 			sift_f2_unnest_pull_end(u);

@@ -328,7 +328,7 @@ SELECT * FROM pg_temp.check_two('gran_lookup_dirty_fallback',
     pg_temp.rollup_sql('2011-12-20', '2012-04-30', 'date_trunc(''day'', f.stamp::timestamp)::date'), 0, false);
             tag             | parity | arms | streamed | scanned | stored 
 ----------------------------+--------+------+----------+---------+--------
- gran_lookup_dirty_fallback | t      |    0 |        0 |       6 |      0
+ gran_lookup_dirty_fallback | t      |    0 |        3 |       2 |      0
 (1 row)
 
 SELECT busy FROM sift.maintain('cube_day_gran'::regclass);
