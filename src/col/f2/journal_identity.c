@@ -19,6 +19,7 @@
 #include "core/depend.h"
 #include "core/f2/meta.h"
 #include "core/page_io.h"
+#include "core/quarantine/quarantine.h"
 #include "core/steps.h"
 
 /* Non-quarantining peek of the persisted journal key attribute (for binding/routing over possibly damaged siblings). */
@@ -33,8 +34,11 @@ peek_bound_att(Relation index)
 	Page		page;
 	const SiftKeyJrnlHeader *jh;
 	AttrNumber	key_att = InvalidAttrNumber;
-	const SiftColRel *r = sift_col_rel_built(index);
+	const SiftColRel *r;
 
+	if (sift_index_quarantined(index))
+		return InvalidAttrNumber;
+	r = sift_col_rel_built(index);
 	if (r != NULL && r->journal_known)
 		return r->journal_lineage != 0 ? r->journal_key_att : InvalidAttrNumber;
 	nblocks = RelationGetNumberOfBlocks(index);
@@ -78,6 +82,12 @@ peek_bound_att(Relation index)
 	return key_att;
 }
 
+AttrNumber
+sift_f2_journal_bound_att(Relation index)
+{
+	return peek_bound_att(index);
+}
+
 static AttrNumber
 explicit_key_att(Relation index)
 {
@@ -93,7 +103,7 @@ explicit_key_att(Relation index)
 }
 
 static SiftJournalIdentityStatus
-check_eligible_att(Relation heap, AttrNumber att, Oid *unique_out)
+check_eligible_att(Relation heap, AttrNumber att, bool require_notnull, Oid *unique_out)
 {
 	TupleDesc	desc = RelationGetDescr(heap);
 	Form_pg_attribute a;
@@ -107,7 +117,7 @@ check_eligible_att(Relation heap, AttrNumber att, Oid *unique_out)
 		return SIFT_JID_NONE;
 	if (!sift_conn_integer_type(a->atttypid))
 		return SIFT_JID_NOT_INTEGER;
-	if (!sift_col_row_key_notnull(heap, att))
+	if (require_notnull && !sift_col_row_key_notnull(heap, att))
 		return SIFT_JID_NONE;
 	uoid = sift_col_row_key_unique(heap, att);
 	if (!OidIsValid(uoid))
@@ -162,7 +172,7 @@ identity_on(Relation heap, AttrNumber att, AttrNumber explicit_att, AttrNumber r
 
 	if ((explicit_att != InvalidAttrNumber && explicit_att != att) || (referenced_key != InvalidAttrNumber && referenced_key != att))
 		return (SiftJournalIdentity) {.status = SIFT_JID_CONFLICT, .bound_attnum = att};
-	res.status = check_eligible_att(heap, att, &res.unique_oid);
+	res.status = check_eligible_att(heap, att, explicit_att == InvalidAttrNumber, &res.unique_oid);
 	if (res.status == SIFT_JID_OK)
 		res.attnum = att;
 	return res;
@@ -189,7 +199,7 @@ sift_f2_journal_resolve(Relation heap, Relation index, AttrNumber referenced_key
 	{
 		Oid			uoid;
 
-		pk_status = check_eligible_att(heap, pk_att, &uoid);
+		pk_status = check_eligible_att(heap, pk_att, true, &uoid);
 		if (pk_status == SIFT_JID_OK)
 		{
 			res.status = SIFT_JID_OK;

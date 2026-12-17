@@ -475,12 +475,6 @@ sift_f2_journal_on(Relation index)
 	return sift_col_track_on(index) && lineage_of(index) != 0;
 }
 
-AttrNumber
-sift_f2_journal_bound_att(Relation index)
-{
-	return lineage_of(index) != 0 ? sift_col_rel(index)->journal_key_att : InvalidAttrNumber;
-}
-
 static uint64
 changed_attrs(TupleDesc desc, HeapTuple old, HeapTuple replacement)
 {
