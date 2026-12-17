@@ -663,10 +663,17 @@ sift_agg_map_preopen_budget_rejects(SiftAggMapPreagg *m, const SiftF2GranOffer *
 	bool		has_dist = false,
 				any_viable = false,
 				best_all_blocks = true,
+				clean_all_over = true,
 				time_covers_gran = false;
+	const bool	is_dirty = o->dead != NULL || o->pend_hit ||
+		(o->patch != NULL && stored != NULL && (o->patch->attnum_bloom & stored->att_bloom) != 0) ||
+		(rec != NULL && (rec->link.src_ndead > 0 || (rec->link.flags & SIFT_DERIVED_BATCH_CD) != 0));
+	const bool	need_live = stored != NULL && stored->live &&
+		stored->granularity == SIFT_PREAGG_GRANULE && is_dirty;
 	int			best_cube = -1;
 	uint16		best_bmask = 0;
 	double		budget,
+				live_probe,
 				time_frac,
 				best_time_frac = 0.0,
 				best_work = 0.0;
@@ -674,9 +681,7 @@ sift_agg_map_preopen_budget_rejects(SiftAggMapPreagg *m, const SiftF2GranOffer *
 	if (sift_agg_force || !m->dim_ctx.has_mem_filter || stored == NULL || ce == NULL || rec == NULL ||
 		gen == 0 || stored->plan_layout.ncubes <= 0 || !sift_preagg_record_covers_offer(stored, rec, o))
 		return false;
-	if (o->vis == SIFT_GVIS_PER_ROW || o->dead != NULL || o->pend_hit ||
-		(o->patch != NULL && (o->patch->attnum_bloom & stored->att_bloom) != 0) ||
-		rec->link.src_ndead > 0 || (rec->link.flags & SIFT_DERIVED_BATCH_CD) != 0)
+	if (o->vis == SIFT_GVIS_PER_ROW)
 		return false;
 	if (ce->derived_gen == gen && ce->part_gen_cached != gen)
 		return false;
@@ -708,6 +713,7 @@ sift_agg_map_preopen_budget_rejects(SiftAggMapPreagg *m, const SiftF2GranOffer *
 	time_frac = map_time_frac(m, NULL, o, true, &time_covers_gran);
 	const double match_frac = map_match_frac(m, NULL, o);
 	budget = sift_preagg_elem_raw_budget(base_rows, match_frac, has_dist, false);
+	live_probe = need_live ? sift_preagg_elem_live_probe_work(base_rows, o->dead != NULL || o->pend_hit) : 0.0;
 	if (budget <= 0.0)
 		return false;
 	for (int k = 0; k < stored->plan_layout.ncubes; k++)
@@ -826,8 +832,15 @@ sift_agg_map_preopen_budget_rejects(SiftAggMapPreagg *m, const SiftF2GranOffer *
 		est = sift_preagg_elem_work_est(cd, base_rows, match_frac, est_cells, has_dist, false);
 		work = est.cell_work;
 		over = est.exceeds_raw;
+		if (!over && need_live && gc.ncells >= 64)
+		{
+			const double live_work = (double) gc.ncells * sift_preagg_elem_cube_per_cell(cd, has_dist) + live_probe;
+
+			over = live_work >= budget;
+		}
 		if (!over)
 			return false;
+		clean_all_over &= est.exceeds_raw;
 		any_viable = true;
 		if (best_cube < 0 || work > best_work)
 		{
@@ -840,14 +853,17 @@ sift_agg_map_preopen_budget_rejects(SiftAggMapPreagg *m, const SiftF2GranOffer *
 	}
 	if (!any_viable)
 		return false;
-	ce->has_budget_rej = true;
-	ce->rej_cube = best_cube;
-	ce->rej_part_nbytes = rec->part.nbytes;
-	ce->rej_work = best_work;
-	ce->rej_time_frac = best_time_frac;
-	ce->rej_bound_mask = best_bmask;
-	ce->rej_all_blocks = best_all_blocks;
-	ce->rej_has_dist = has_dist;
+	if (clean_all_over)
+	{
+		ce->has_budget_rej = true;
+		ce->rej_cube = best_cube;
+		ce->rej_part_nbytes = rec->part.nbytes;
+		ce->rej_work = best_work;
+		ce->rej_time_frac = best_time_frac;
+		ce->rej_bound_mask = best_bmask;
+		ce->rej_all_blocks = best_all_blocks;
+		ce->rej_has_dist = has_dist;
+	}
 	return true;
 }
 
@@ -913,6 +929,43 @@ sift_agg_map_read_soa_gran(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 										wlen, work, rspec.bound_mask, all_blocks, pb->has_dist);
 		return false;
 	}
+	return true;
+}
+
+bool
+sift_agg_map_live_budget_rejects(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
+								 const SiftPreaggCubeDesc *cd)
+{
+	const MapBind *pb = &m->pb;
+	Relation	rel = pb->stored != NULL ? pb->stored->index : o->rel;
+	const uint32 slot = sift_preagg_stored_slot(pb->record, o->g);
+	const uint64 base_rows = o->gd != NULL ? o->gd->nrows : o->desc->nrows;
+	const double live_probe = sift_preagg_elem_live_probe_work(base_rows, o->dead != NULL || o->pend_hit);
+	SiftPreaggReadSpec rspec, lspec;
+	uint64		wlen = 0;
+	double		work = 0.0;
+	bool		all_blocks = false;
+
+	sift_agg_map_build_read_spec(m, o, cd, &rspec);
+	if (rspec.max_stored_work <= 0.0)
+		return false;
+	if (sift_agg_map_budget_dir_rejects(m->cur_cache, rel, pb->pp, pb->cube, slot, &rspec))
+		return true;
+	/*
+	 * need_live reads the full unpruned granule view and runs live
+	 * subtraction, so price all stored cells plus live-probe overhead.
+	 */
+	lspec = rspec;
+	lspec.bound_mask = 0;
+	lspec.max_stored_work = Max(rspec.max_stored_work - live_probe, 0.001);
+	lspec.slice_wlen = &wlen;
+	lspec.budget_work = &work;
+	lspec.budget_all_blocks = &all_blocks;
+	if (!sift_preagg_gran_exceeds_budget(rel, pb->pp, pb->cube, slot, &lspec))
+		return false;
+	if (work >= rspec.max_stored_work && rspec.bound_mask == 0)
+		sift_agg_map_budget_note_reject(m->cur_cache, pb->record != NULL ? pb->record->part.nbytes : 0,
+										wlen, work, 0, true, pb->has_dist);
 	return true;
 }
 

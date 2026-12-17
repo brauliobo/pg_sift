@@ -171,6 +171,12 @@ sift_preagg_elem_raw_budget(uint64 base_rows, double match_frac, bool has_dist p
 	return rows * 0.25 + (rows * frac) * per_matched;
 }
 
+static inline double
+sift_preagg_elem_live_probe_work(uint64 base_rows, bool has_live_rows)
+{
+	return has_live_rows ? (double) base_rows * 0.25 : 0.0;
+}
+
 typedef struct SiftMapPreaggWorkEst
 {
 	double		visited_rows;

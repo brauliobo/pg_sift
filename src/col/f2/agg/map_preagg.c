@@ -839,8 +839,15 @@ map_try_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char **miss_r
 		}
 	}
 	else
+	{
+		if (need_live && sift_agg_map_live_budget_rejects(m, o, cd))
+		{
+			MemoryContextSwitchTo(old);
+			return map_set_miss(miss_reason, miss_fixable, "cube_cost_exceeds_raw", false);
+		}
 		sift_preagg_gran_read_view(pb->stored != NULL ? pb->stored->index : o->rel, pb->pp, pb->cube,
 								   sift_preagg_stored_slot(pb->record, o->g), &gran);
+	}
 	if (gran.pruned_all)
 		done = true;
 	else if (gran.ncells > 0 && need_live)
