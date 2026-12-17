@@ -176,7 +176,8 @@ typedef struct ScopeEmSpan
 
 typedef struct ScopeChunkReader ScopeChunkReader;
 
-extern uint64 sift_scope_em_pack(const SiftScopeSection *raw, uint64 start, uint64 len, uint64 section_len, uint64 pair_data, SiftScopeWrite *out);
+extern uint64 sift_scope_em_pack(const SiftScopeSection *raw, uint64 start, uint64 len, uint64 section_len, uint64 pair_data,
+								 ScopeChunkReader *old_ctree, SiftScopeWrite *out);
 extern bool sift_scope_em_decode(const ScopeEmSpan *s, const char *encoded, SiftScopeEntityMonthEntry *entries);
 
 /* Pack flat v2 object bytes/BufFile into chunked Hot/Cold SEC_SCOPE_HDR stream */
@@ -467,6 +468,14 @@ typedef struct SiftScopeChunkStats
 	int64		dict_packed_bytes;
 	int64		monthmap_packed_bytes;
 	int64		scope_chunks_rewritten;
+	int64		clean_payload_bytes_reencoded;
+	int64		cow_spans_reused_early;
+	int64		cow_spans_deduped_late;
+	int64		em_spans_reused_early;
+	int64		em_spans_rebuilt;
+	int64		em_cubes_reencoded;
+	int64		packed_temp_bytes;
+	int64		cow_bytes_written;
 } SiftScopeChunkStats;
 
 extern SiftScopeChunkStats sift_f2_scope_chunk_stats;

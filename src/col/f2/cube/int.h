@@ -444,6 +444,7 @@ extern void sift_scpool_append(SiftScopePool *p, const void *data, uint64 len);
 extern bool sift_scpool_copy_blocks(SiftScopePool *p, SiftScopeSpill *src, uint64 off, uint64 len);
 extern void sift_scpool_write_cb(void *arg, const void *bytes, uint64 len);
 extern bool sift_scpool_borrow(void *arg, const SiftScopeSection *s, uint64 off, uint64 len);
+extern bool sift_scpool_find_source(const SiftScopeSection *s, uint64 off, uint64 len, const void *source, uint64 *source_off);
 extern bool sift_scpool_same_source(const SiftScopeSection *s, uint64 off, uint64 len, const void *source, uint64 source_off);
 extern void sift_scpool_append_section(SiftScopePool *p, const SiftScopeSection *s, uint64 off, uint64 len);
 extern void sift_scpool_read(void *arg, uint64 off, uint64 len, void *dst);

@@ -23,10 +23,36 @@ typedef struct PackedObjectOutput
 	BufFile    *file;
 	MemoryContext mcxt;
 	uint64		limit;
+	uint64		phys_len;
+	uint64		borrowed_total;
+	bool		file_at_end;
+	const ScopeCowDir *prior;
 	ScopeCowSpan *spans;
+	uint64	   *span_borrowed;
 	uint32		nspans;
 	uint32		cap;
 } PackedObjectOutput;
+
+static uint64
+logical_to_phys(const PackedObjectOutput *obj, uint64 off)
+{
+	uint32		lo = 0,
+				hi = obj->nspans;
+
+	if (obj->borrowed_total == 0)
+		return off;
+	while (lo < hi)
+	{
+		const uint32 mid = lo + (hi - lo) / 2;
+
+		if (obj->spans[mid].off + obj->spans[mid].len <= off)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	Assert(lo == obj->nspans || off < obj->spans[lo].off || obj->spans[lo].part_gen == 0);
+	return off - (lo > 0 ? obj->span_borrowed[lo - 1] : 0);
+}
 
 static void
 packed_mark(void *arg, uint64 off, uint64 len, uint16 tag)
@@ -43,12 +69,29 @@ packed_mark(void *arg, uint64 off, uint64 len, uint16 tag)
 											   "scope chunk directory") / sizeof(*obj->spans);
 
 			obj->spans = obj->spans == NULL ? MemoryContextAlloc(obj->mcxt, cap * sizeof(*obj->spans)) : repalloc_array(obj->spans, ScopeCowSpan, cap);
+			obj->span_borrowed = obj->span_borrowed == NULL ? MemoryContextAlloc(obj->mcxt, cap * sizeof(*obj->span_borrowed)) :
+				repalloc_array(obj->span_borrowed, uint64, cap);
 			obj->cap = cap;
 		}
-		obj->spans[obj->nspans++] = (ScopeCowSpan) {.off = off,.len = take,.tag = tag};
+		obj->spans[obj->nspans] = (ScopeCowSpan) {.off = off,.len = take,.tag = tag};
+		obj->span_borrowed[obj->nspans] = obj->borrowed_total;
+		obj->nspans++;
 		off += take;
 		len -= take;
 	}
+}
+
+static bool
+packed_mark_reused(void *arg, uint64 old_off, uint64 len, uint16 tag)
+{
+	PackedObjectOutput *obj = arg;
+	const uint64 new_off = obj->phys_len + obj->borrowed_total;
+
+	if (obj->prior == NULL || len == 0)
+		return false;
+	return sift_scope_cow_copy_spans(obj->prior, old_off, len, tag, new_off,
+									 &obj->spans, &obj->span_borrowed, &obj->nspans, &obj->cap,
+									 &obj->borrowed_total, obj->mcxt);
 }
 
 static void
@@ -65,36 +108,51 @@ packed_append(void *arg, const void *bytes, uint64 len)
 		BufFileWrite(obj->file, obj->bytes.data, obj->bytes.len);
 		pfree(obj->bytes.data);
 		obj->bytes = (StringInfoData) {0};
+		obj->file_at_end = true;
 	}
 	if (obj->file != NULL)
+	{
+		if (!obj->file_at_end)
+		{
+			sift_f2_scope_file_seek(obj->file, obj->phys_len);
+			obj->file_at_end = true;
+		}
 		BufFileWrite(obj->file, bytes, len);
+	}
 	else
 		appendBinaryStringInfo(&obj->bytes, bytes, len);
+	obj->phys_len += len;
 }
 
 static void
 packed_read(void *arg, uint64 off, uint64 len, void *dst)
 {
 	PackedObjectOutput *obj = arg;
+	const uint64 phys = logical_to_phys(obj, off);
 
 	if (obj->file != NULL)
-		sift_f2_scope_file_read(obj->file, off, len, dst);
+	{
+		obj->file_at_end = false;
+		sift_f2_scope_file_read(obj->file, phys, len, dst);
+	}
 	else
-		memcpy(dst, obj->bytes.data + off, len);
+		memcpy(dst, obj->bytes.data + phys, len);
 }
 
 static void
 packed_write_at(void *arg, uint64 off, const void *bytes, uint64 n)
 {
 	PackedObjectOutput *obj = arg;
+	const uint64 phys = logical_to_phys(obj, off);
 
 	if (obj->file != NULL)
 	{
-		sift_f2_scope_file_seek(obj->file, off);
+		obj->file_at_end = false;
+		sift_f2_scope_file_seek(obj->file, phys);
 		BufFileWrite(obj->file, bytes, (Size) n);
 	}
 	else
-		memcpy(obj->bytes.data + off, bytes, n);
+		memcpy(obj->bytes.data + phys, bytes, n);
 }
 
 void
@@ -225,7 +283,33 @@ write_derived_root(const SiftScopeStorage *storage, int ord, SiftScopeWrite *pac
 		gen = sift_manifest_new_gen(rel, 1);
 	sift_scope_cow_write(rel, storage->build, packed, dir);
 	sections[1].data = sift_scope_cow_encode(dir, &sections[1].len);
-	return sift_f2s_write_sections(rel, ord, sections, lengthof(sections), gen, nkeys, part);
+	{
+		SiftPartDesc root_desc = {0};
+		SiftManifestScopeRef out_ref = sift_f2s_write_sections(rel, ord, sections, lengthof(sections), gen, nkeys, &root_desc);
+
+		if (part != NULL)
+			*part = root_desc;
+#ifdef SIFT_TESTING
+		sift_f2_scope_chunk_stats.packed_temp_bytes = (int64) obj->phys_len;
+		sift_f2_scope_chunk_stats.cow_bytes_written += (int64) root_desc.nbytes;
+		elog(DEBUG1,
+			 "scope derived cow: clean_reencoded=%lld early_spans=%lld late_spans=%lld "
+			 "em_reused=%lld em_rebuilt=%lld em_cubes_reencoded=%lld "
+			 "packed_temp=%lld written=%lld reused_chunks=%lld total_chunks=%lld rewritten_chunks=%lld",
+			 (long long) sift_f2_scope_chunk_stats.clean_payload_bytes_reencoded,
+			 (long long) sift_f2_scope_chunk_stats.cow_spans_reused_early,
+			 (long long) sift_f2_scope_chunk_stats.cow_spans_deduped_late,
+			 (long long) sift_f2_scope_chunk_stats.em_spans_reused_early,
+			 (long long) sift_f2_scope_chunk_stats.em_spans_rebuilt,
+			 (long long) sift_f2_scope_chunk_stats.em_cubes_reencoded,
+			 (long long) sift_f2_scope_chunk_stats.packed_temp_bytes,
+			 (long long) sift_f2_scope_chunk_stats.cow_bytes_written,
+			 (long long) sift_f2_scope_chunk_stats.last_reused_chunks,
+			 (long long) sift_f2_scope_chunk_stats.last_total_chunks,
+			 (long long) sift_f2_scope_chunk_stats.scope_chunks_rewritten);
+#endif
+		return out_ref;
+	}
 }
 
 bool
@@ -249,7 +333,8 @@ sift_f2s_write_object(const SiftScopeStorage *storage, int ord, ScopeObjectOutpu
 	PackedObjectOutput *packed;
 	SiftScopeSection raw = sift_scpool_section(&obj->pool);
 	SiftScopeWrite pw = {.append = packed_append, .read = packed_read, .write_at = packed_write_at, .stop = scope_write_spent,
-		.mark = build != NULL ? packed_mark : NULL};
+		.mark = build != NULL ? packed_mark : NULL,
+		.mark_reused = (build != NULL && old_ctree != NULL && old_ctree->cow != NULL) ? packed_mark_reused : NULL};
 	SiftManifestScopeRef ref = {0};
 	MemoryContext cx = CurrentMemoryContext;
 
@@ -267,6 +352,7 @@ sift_f2s_write_object(const SiftScopeStorage *storage, int ord, ScopeObjectOutpu
 	pw.reference_reused = cow;
 	packed->limit = obj->limit;
 	packed->mcxt = cx;
+	packed->prior = old_ctree != NULL ? old_ctree->cow : NULL;
 	initStringInfo(&packed->bytes);
 	PG_TRY();
 	{

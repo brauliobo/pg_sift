@@ -5038,16 +5038,20 @@ col/f2/scope/cfg.c	loop*2	measure_name scope_index_reads_leaf
 col/f2/scope/cfg.c	loop*3	cfg_auto
 col/f2/scope/chunk_cow.c	allocate	sift_scope_cow_encode write_payload
 col/f2/scope/chunk_cow.c	allocate loop	sift_scope_cow_open
-col/f2/scope/chunk_cow.c	allocate loop*3	sift_scope_cow_write
+col/f2/scope/chunk_cow.c	allocate loop*3	cow_dir_mark_sparse write_batches
 col/f2/scope/chunk_cow.c	allocate*2 loop*2	cow_prior_index_build
-col/f2/scope/chunk_cow.c	allocate*3 loop*6	sift_scope_cow_plan
+col/f2/scope/chunk_cow.c	allocate*2 loop*5	sift_scope_cow_plan
+col/f2/scope/chunk_cow.c	allocate*3 loop*2	sift_scope_cow_repack
+col/f2/scope/chunk_cow.c	allocate*4 loop	sift_scope_cow_copy_spans
+col/f2/scope/chunk_cow.c	callback	fill_old_hdr
 col/f2/scope/chunk_cow.c	callback loop*2	read_batch
-col/f2/scope/chunk_cow.c	loop	copy_local flush_batch same_payload sift_scope_cow_link span_crc
-col/f2/scope/chunk_em.c	allocate*2	emit_span
-col/f2/scope/chunk_em.c	loop	emit_raw sift_scope_em_decode sift_scope_em_pack
-col/f2/scope/chunk_em.c	loop*2	emit_entries
+col/f2/scope/chunk_cow.c	loop	copy_local flush_batch same_payload sift_scope_cow_has_range sift_scope_cow_link span_crc
+col/f2/scope/chunk_em.c	allocate*2	push_span
+col/f2/scope/chunk_em.c	loop	emit_raw sift_scope_em_decode
+col/f2/scope/chunk_em.c	loop*2	emit_entries try_reuse_whole_em
+col/f2/scope/chunk_em.c	loop*3	sift_scope_em_pack
 col/f2/scope/chunk_pack.c	allocate loop	raw_range_crc
-col/f2/scope/chunk_pack.c	allocate*2 loop*9	ctree_pack_impl
+col/f2/scope/chunk_pack.c	allocate*2 loop*7	ctree_pack_impl
 col/f2/scope/chunk_pack.c	allocate*4	pack_single_blob
 col/f2/scope/chunk_pack.c	callback	read_cold
 col/f2/scope/chunk_pack.c	loop	collect_clipped_spans estimate_packed sift_scope_chunk_planes sift_scope_spans_valid
@@ -5073,13 +5077,13 @@ col/f2/scope/chunk_tree.c	loop	chunk_index_for_off reader_sub_entry
 col/f2/scope/cow.c	allocate	read_root store_extent
 col/f2/scope/cow.c	allocate loop*5	sift_scope_part_blocks
 col/f2/scope/cow.c	allocate*2	sift_f2s_write_object
-col/f2/scope/cow.c	allocate*2 loop	packed_mark
 col/f2/scope/cow.c	allocate*2 loop*4	sift_f2_scope_move_chunk
 col/f2/scope/cow.c	allocate*2 loop*7	write_root
+col/f2/scope/cow.c	allocate*4 loop	packed_mark
 col/f2/scope/cow.c	callback	fill_root fill_slice packed_read scope_write_spent sift_f2s_obj_append
 col/f2/scope/cow.c	callback write	packed_write_at
 col/f2/scope/cow.c	callback write*2	packed_append
-col/f2/scope/cow.c	loop	extent_retained note_written_part
+col/f2/scope/cow.c	loop	extent_retained logical_to_phys note_written_part
 col/f2/scope/cur.c	allocate	sift_f2s_changed_pairs_open
 col/f2/scope/cur.c	callback	sift_f2s_readiness
 col/f2/scope/cur.c	loop	delta_chain_overlaps object_flagged pair_changes sift_f2s_meta_map sift_f2s_pair_edits sift_f2s_scope_tables_lock_nowait

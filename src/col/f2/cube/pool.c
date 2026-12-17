@@ -377,13 +377,13 @@ sift_scpool_borrow(void *arg, const SiftScopeSection *s, uint64 off, uint64 len)
 }
 
 bool
-sift_scpool_same_source(const SiftScopeSection *s, uint64 off, uint64 len, const void *source, uint64 source_off)
+sift_scpool_find_source(const SiftScopeSection *s, uint64 off, uint64 len, const void *source, uint64 *source_off)
 {
 	const SiftScopePool *p;
 	const SiftScopePoolRef *r;
 	uint32		i;
 
-	if (s->read != sift_scpool_read)
+	if (s->read != sift_scpool_read || len == 0)
 		return false;
 	p = s->arg;
 	if (p->borrow_source != source)
@@ -393,7 +393,18 @@ sift_scpool_same_source(const SiftScopeSection *s, uint64 off, uint64 len, const
 	if (i == p->nrefs)
 		return false;
 	r = &p->refs[i];
-	return off >= r->off && len <= r->off + r->len - off && r->source.off + (off - r->off) == source_off;
+	if (off < r->off || len > r->off + r->len - off)
+		return false;
+	*source_off = r->source.off + (off - r->off);
+	return true;
+}
+
+bool
+sift_scpool_same_source(const SiftScopeSection *s, uint64 off, uint64 len, const void *source, uint64 source_off)
+{
+	uint64		found;
+
+	return sift_scpool_find_source(s, off, len, source, &found) && found == source_off;
 }
 
 void

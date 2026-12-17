@@ -21,6 +21,7 @@
 #include "col/f2/scope/mem.h"
 #include "core/catalog.h"
 #include "core/horizon.h"
+#include "core/maint/pace.h"
 #include "core/maint/sched.h"
 #include "core/progress.h"
 #include "core/u64set.h"
@@ -403,6 +404,8 @@ scope_refresh_needed(Relation index, const SiftDerivedLedger *previous)
 	}
 	sift_scope_meta_close(&meta);
 	UnregisterSnapshot(snap);
+	if (!changed && sift_scope_cow_needs_repack(index, &previous->records[0].part))
+		changed = true;
 	return changed;
 }
 
@@ -493,8 +496,18 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		}
 	}
 	else if (old != NULL)
+	{
+		const uint64 started = sift_maint_step_bytes();
+
 		result = sift_scope_storage_refresh(&storage, heap, base->store, &cfg, &parts, snap, &record.part,
 											step_cap, building);
+		if (result == SIFT_SCOPE_REFRESH_READY && record.part.part_gen == old->part.part_gen &&
+			!building && sift_scope_cow_needs_repack(index, &record.part))
+		{
+			if (!sift_scope_cow_repack(index, build, &record.part, storage.publication_cost, started))
+				result = SIFT_SCOPE_REFRESH_DEFERRED;
+		}
+	}
 	if (result == SIFT_SCOPE_REFRESH_REBUILD)
 	{
 		SiftManifestScopeRef ref;

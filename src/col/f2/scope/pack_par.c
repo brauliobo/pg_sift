@@ -288,8 +288,7 @@ pack_subs_core(const SiftScopeSection *raw_obj, uint64 start, uint64 raw_len, co
 	elog(DEBUG1, "scope publication live=%zu", MemoryContextMemAllocated(CurrentMemoryContext, true));
 #endif
 	pfree(subs);
-	if (planes != NULL)
-		pfree(planes);
+	if (planes != NULL) pfree(planes);
 	pfree(slots);
 	pfree(raw);
 	if (wr_out != NULL)
@@ -339,8 +338,15 @@ sift_scope_copy_reused_chunk(SiftScopeWrite *out, ScopeChunkReader *old, uint64 
 
 	if (out->reference_reused && (old_off & SIFT_SCOPE_EXTENT_BIT))
 		return old_off;
+	if (out->mark_reused != NULL && old != NULL && old->cow != NULL &&
+		out->mark_reused(out->arg, old_off, old_len, SEC_SCOPE_COW_CHUNK))
+	{
+		off = out->len; out->len += old_len;
+		return off;
+	}
 #ifdef SIFT_TESTING
 	sift_f2_scope_chunk_stats.reused_bytes_written += old_len;
+	sift_f2_scope_chunk_stats.clean_payload_bytes_reencoded += old_len;
 #endif
 	if (align_page && old_len <= SIFT_PAGE_PAYLOAD)
 	{
@@ -368,6 +374,8 @@ sift_scope_copy_reused_chunk(SiftScopeWrite *out, ScopeChunkReader *old, uint64 
 		}
 		pfree(buf);
 	}
+	if (out->mark != NULL && old_len > 0)
+		out->mark(out->arg, off, old_len, SEC_SCOPE_COW_CHUNK);
 	return off;
 }
 
@@ -623,6 +631,8 @@ sift_scope_pack_small_run(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 				sift_scope_write(out, compressed ? jb->slot : jb->raw, take);
 				chunk_len = blen;
 				chunk_crc = jb->crc;
+				if (out->mark != NULL)
+					out->mark(out->arg, chunk_off, chunk_len, SEC_SCOPE_COW_CHUNK);
 			}
 			if (is_hot)
 			{
@@ -801,8 +811,7 @@ sift_scope_pack_or_reuse_subs(const SiftScopeSection *raw_obj, uint64 start, uin
 		}
 	}
 	pfree(subs);
-	if (planes != NULL)
-		pfree(planes);
+	if (planes != NULL) pfree(planes);
 	pfree(slots);
 	pfree(raw);
 	pfree(old_idx);
@@ -914,6 +923,19 @@ sift_scope_pack_opt_subs(const SiftScopeSection *raw_obj, uint64 start, uint64 r
 		bool		reused = false;
 
 		CHECK_FOR_INTERRUPTS();
+		if (out->mark_reused != NULL && i < old_cnt && old_ents[i].raw_len == rlen &&
+			sift_scpool_same_source(raw_obj, start + ents[i].raw_off, rlen, old_ctree, old_raw_off + old_ents[i].raw_off))
+		{
+			const uint32 clen = old_ents[i].comp_len & ~SIFT_SCOPE_OPT_RAW_BIT;
+
+			if (old_ents[i].blob_off + clen <= old_blob_len &&
+				out->mark_reused(out->arg, old_blob_off + old_ents[i].blob_off, clen, SEC_SCOPE_COW_CHUNK))
+			{
+				ents[i].crc = old_ents[i].crc; ents[i].blob_off = out->len - base_off;
+				ents[i].comp_len = old_ents[i].comp_len; out->len += clen;
+				continue;
+			}
+		}
 		if (rlen > raw_cap)
 		{
 			raw_cap = rlen;
@@ -968,12 +990,9 @@ sift_scope_pack_opt_subs(const SiftScopeSection *raw_obj, uint64 start, uint64 r
 	}
 	sift_scope_write(out, ents, (uint64) cnt * sizeof(ScopeOptSubEntry));
 	sift_scope_write(out, &cnt, sizeof(cnt));
-	if (raw_buf != NULL)
-		pfree(raw_buf);
-	if (comp_buf != NULL)
-		pfree(comp_buf);
-	if (old_ents != NULL)
-		pfree(old_ents);
+	if (raw_buf != NULL) pfree(raw_buf);
+	if (comp_buf != NULL) pfree(comp_buf);
+	if (old_ents != NULL) pfree(old_ents);
 	pfree(ents);
 	return out->len - base_off;
 }

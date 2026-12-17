@@ -597,7 +597,8 @@ refresh_part_local_em(const SiftRefreshJob *job, const SiftScopeMeta *fresh, con
 	if (added_grans > 0 && fresh->entity_month.len > 0 && nextras < 2)
 		extras[nextras++] = fresh->entity_month;
 	sift_scpool_init(out_pool, CurrentMemoryContext, pool_inline);
-	em_wr = (SiftScopeWrite) {.append = sift_scpool_write_cb, .arg = out_pool, .read = sift_scpool_read};
+	out_pool->borrow_source = job->spec.output != NULL ? job->spec.output->borrow_source : NULL;
+	em_wr = (SiftScopeWrite) {.append = sift_scpool_write_cb, .arg = out_pool, .read = sift_scpool_read, .borrow = sift_scpool_borrow};
 	if (repair_all)
 		sift_em_merge_sections(extras, nextras, &em_wr);
 	else
@@ -657,7 +658,8 @@ refresh_partial_em(const SiftRefreshJob *job, const SiftScopeMeta *fresh, const 
 	if (added_grans > 0 && fresh->entity_month.len > 0 && nextras < 2)
 		extras[nextras++] = fresh->entity_month;
 	sift_scpool_init(out_pool, CurrentMemoryContext, pool_inline);
-	em_wr = (SiftScopeWrite) {.append = sift_scpool_write_cb, .arg = out_pool, .read = sift_scpool_read};
+	out_pool->borrow_source = job->spec.output != NULL ? job->spec.output->borrow_source : NULL;
+	em_wr = (SiftScopeWrite) {.append = sift_scpool_write_cb, .arg = out_pool, .read = sift_scpool_read, .borrow = sift_scpool_borrow};
 	sift_em_merge_filtered(&old->entity_month, affected, naffected, extras, nextras, &em_wr);
 	if (have_rebuilt)
 		sift_scpool_close(&rebuilt_pool);
@@ -955,8 +957,9 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 					SiftScopeWrite em_wr;
 
 					sift_scpool_init(&em_pool, CurrentMemoryContext, pool_inline);
+					em_pool.borrow_source = job->spec.output != NULL ? job->spec.output->borrow_source : NULL;
 					have_em_pool = true;
-					em_wr = (SiftScopeWrite) {.append = sift_scpool_write_cb, .arg = &em_pool, .read = sift_scpool_read};
+					em_wr = (SiftScopeWrite) {.append = sift_scpool_write_cb, .arg = &em_pool, .read = sift_scpool_read, .borrow = sift_scpool_borrow};
 					sift_em_merge_sections(em_secs, 2, &em_wr);
 					em.entity_month = sift_scpool_section(&em_pool);
 				}

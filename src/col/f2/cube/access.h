@@ -83,6 +83,7 @@ typedef struct SiftScopeWrite
 	void		(*read) (void *arg, uint64 off, uint64 n, void *dst);
 	void		(*write_at) (void *arg, uint64 off, const void *bytes, uint64 n);
 	void		(*mark) (void *arg, uint64 off, uint64 len, uint16 tag);
+	bool		(*mark_reused) (void *arg, uint64 old_off, uint64 len, uint16 tag);
 	bool		reference_reused;
 	bool		(*borrow) (void *arg, const SiftScopeSection *section, uint64 off, uint64 len);
 	const void *borrow_source;
