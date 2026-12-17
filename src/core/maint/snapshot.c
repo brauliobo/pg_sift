@@ -315,6 +315,17 @@ sift_maint_note_skip(SiftMaintShmem *m, const SiftMaintClaim *claim, int pid, Si
 }
 
 void
+sift_maint_note_unsettled(SiftMaintShmem *m, const SiftMaintClaim *claim, int pid, uint64 horizon)
+{
+	SiftMaintSlot *s = &m->slot[claim->slot];
+
+	sift_maint_begin(m);
+	if (s->state == SIFT_SLOT_CLAIMED && s->gen == claim->gen && s->pid == pid)
+		m->unsettled_horizon[claim->slot] = horizon;
+	sift_maint_end(m);
+}
+
+void
 sift_maint_progress(SiftMaintShmem *m, const SiftMaintClaim *claim, SiftMaintPhase phase, uint64 done, uint64 total, uint64 bytes, const SiftMaintLive *live)
 {
 	SiftMaintSlot *s = &m->slot[claim->slot];

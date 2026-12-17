@@ -129,7 +129,7 @@ test_partition_claims(void)
 	for (int w = 1; w <= 2; w++)
 	{
 		t = sift_maint_worker_reserve(m, &host, 5, SIFT_TIER_P0);
-		SIFT_CHECK(sift_maint_worker_started(m, t, 5, 4240 + w, w));
+		SIFT_CHECK(sift_maint_worker_started(m, t, 5, 5000 + w, w));
 	}
 	r.part_id = 1;
 	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);

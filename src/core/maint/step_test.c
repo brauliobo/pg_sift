@@ -46,7 +46,9 @@ sift_test_maint_snapshot_gate(SiftMaintKind kind)
 }
 
 PG_FUNCTION_INFO_V1(sift_test_maint_enqueue);
+PG_FUNCTION_INFO_V1(sift_test_maint_enqueue_ex);
 PG_FUNCTION_INFO_V1(sift_test_maint_enqueue_part);
+PG_FUNCTION_INFO_V1(sift_test_maint_idle_diag);
 PG_FUNCTION_INFO_V1(sift_test_maint_stats);
 PG_FUNCTION_INFO_V1(sift_test_maint_rel_stats);
 PG_FUNCTION_INFO_V1(sift_test_maint_can_write);
@@ -375,6 +377,50 @@ sift_test_maint_rescan(PG_FUNCTION_ARGS)
 	sift_maint_db_mark_rescan(m, MyDatabaseId);
 	sift_maint_end(m);
 	PG_RETURN_VOID();
+}
+
+Datum
+sift_test_maint_enqueue_ex(PG_FUNCTION_ARGS)
+{
+	SiftMaintReq req = {
+		.db = MyDatabaseId,
+		.rel = PG_GETARG_OID(0),
+		.kind = PG_GETARG_INT32(1),
+		.tier = PG_GETARG_INT32(2),
+		.urgency = (uint32) Max(0, PG_GETARG_INT32(3)),
+		.wake_backoff = PG_GETARG_BOOL(5),
+		.part_id = PG_NARGS() > 6 ? (uint64) PG_GETARG_INT64(6) : 0
+	};
+	int32		delay_ms = PG_GETARG_INT32(4);
+
+	if (req.kind < 0 || req.kind >= SIFT_MK_N)
+		elog(ERROR, "invalid kind of maintenance");
+	if (delay_ms > 0)
+		req.not_before = GetCurrentTimestamp() + (TimestampTz) delay_ms * 1000;
+	PG_RETURN_TEXT_P(cstring_to_text(sift_maint_enq_name(sift_maint_enqueue_here(&req))));
+}
+
+Datum
+sift_test_maint_idle_diag(PG_FUNCTION_ARGS)
+{
+	SiftMaintShmem *m = sift_maint_table();
+	bool		reset = PG_GETARG_BOOL(0);
+	Datum		v[3] = {0};
+	bool		n[3] = {0};
+
+	if (m != NULL)
+	{
+		if (reset)
+		{
+			pg_atomic_write_u64(&m->test_watch.self_wakes, 0);
+			pg_atomic_write_u64(&m->test_watch.peer_wakes, 0);
+			pg_atomic_write_u64(&m->test_watch.idle_rounds, 0);
+		}
+		v[0] = Int64GetDatum((int64) pg_atomic_read_u64(&m->test_watch.self_wakes));
+		v[1] = Int64GetDatum((int64) pg_atomic_read_u64(&m->test_watch.peer_wakes));
+		v[2] = Int64GetDatum((int64) pg_atomic_read_u64(&m->test_watch.idle_rounds));
+	}
+	return sift_result_row(fcinfo, v, n);
 }
 
 #endif							/* SIFT_TESTING */

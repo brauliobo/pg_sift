@@ -145,7 +145,7 @@ sift_maint_pick_paced(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool
 		int			reserve = sift_maint_fast_reserve(maxw);
 		bool		cold_cap_hit = check_cold_cap && maxw >= 2 && sift_maint_cold_claims(m) >= (uint32) (maxw - reserve);
 		bool		cold = allow_cold && !cold_cap_hit;
-		bool		borrow_incr = allow_cold && cold_cap_hit && sift_max_derived_workers > 0 && sift_maint_can_borrow_fast(m, maxw);
+		bool		borrow_incr = allow_cold && cold_cap_hit && sift_max_derived_workers > 0 && sift_maint_can_borrow_fast(m, maxw, now);
 		bool		fair = fair_out != NULL && (m->claim_seq + 1) % SIFT_MAINT_FAIR_EVERY == 0;
 		int			i = sift_maint_pick(m, db, cold, borrow_incr, now, fair ? PICK_FAIR : mode, defer);
 
@@ -167,7 +167,7 @@ sift_maint_pick_paced(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool
 				reserve = sift_maint_fast_reserve(maxw);
 				cold_cap_hit = check_cold_cap && maxw >= 2 && sift_maint_cold_claims(m) >= (uint32) (maxw - reserve);
 				cold = allow_cold && !cold_cap_hit;
-				borrow_incr = allow_cold && cold_cap_hit && sift_max_derived_workers > 0 && sift_maint_can_borrow_fast(m, maxw);
+				borrow_incr = allow_cold && cold_cap_hit && sift_max_derived_workers > 0 && sift_maint_can_borrow_fast(m, maxw, now);
 				fair = fair_out != NULL && (m->claim_seq + 1) % SIFT_MAINT_FAIR_EVERY == 0;
 				if (fair_out != NULL)
 					*fair_out = fair;

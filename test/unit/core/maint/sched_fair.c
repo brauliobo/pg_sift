@@ -215,6 +215,146 @@ test_committed_progress_and_phases(void)
 	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
 }
 
+/*
+ * P0-1: Delayed P0 (not_before > now) and idle worker slots must NOT trigger p0_starving()
+ * or disable fast-slot borrowing; once P0 is genuinely due and all slots are busy, p0_starving()
+ * triggers immediately and borrowing stops.
+ */
+static void
+test_delayed_p0_and_borrowing(void)
+{
+	SiftMaintClaim c1, c2;
+	SiftMaintTicket t1, t2;
+	SiftMaintReq r;
+
+	fresh(2);
+	clock_now = 1000000;
+	t1 = sift_maint_worker_reserve(m, &host, 5, SIFT_TIER_P2);
+	SIFT_CHECK(sift_maint_worker_started(m, t1, 5, 5001, 1));
+	t2 = sift_maint_worker_reserve(m, &host, 5, SIFT_TIER_P0);
+	SIFT_CHECK(sift_maint_worker_started(m, t2, 5, 5002, 2));
+
+	/* Enqueue delayed P0 (not_before = now + 5s), 1 heavy derived rebuild, and 1 fast-incr derived job. */
+	r = req(5, 10, SIFT_MK_SLAB_FLUSH);
+	r.not_before = clock_now + 5 * USECS_PER_SEC;
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+	r = derived_req(5, 100, 100, 10);
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+
+	/* Delayed P0 must not count as due P0 demand or disable fast-slot borrowing. */
+	SIFT_CHECK(!sift_maint_has_due_p0(m, InvalidOid, clock_now));
+	SIFT_CHECK(sift_maint_can_borrow_fast(m, 2, clock_now));
+	SIFT_CHECK(!sift_maint_p0_starving(m, clock_now));
+
+	/* Claim heavy derived rebuild on worker 1 (total > 1 -> rebuild class); worker 2 is idle -> borrowing still allowed, p0_starving false. */
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c1) && c1.rel == 100);
+	{
+		SiftMaintLive live = {.wal_bytes = 64, .object_bytes = 128};
+
+		sift_maint_progress(m, &c1, SIFT_PHASE_PREAGG, 1, 4, 2048, &live);
+	}
+	SIFT_CHECK(!sift_maint_p0_starving(m, clock_now));
+
+	/* Enqueue fast-incremental sibling derived job -> must be able to borrow fast slot while P0 is delayed. */
+	r = derived_req(5, 101, 100, 10);
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c2) && c2.rel == 101);
+	SIFT_CHECK(!sift_maint_p0_starving(m, clock_now));
+
+	/* Advance to P0 deadline: now P0 is genuinely due and both slots are busy (nclaimed == 2). */
+	clock_now += 5 * USECS_PER_SEC;
+	SIFT_CHECK(sift_maint_has_due_p0(m, InvalidOid, clock_now));
+	SIFT_CHECK(!sift_maint_can_borrow_fast(m, 2, clock_now));
+	SIFT_CHECK(sift_maint_p0_starving(m, clock_now));
+
+	/* Completing one claim frees a slot (nclaimed == 1 < 2, worker 2 idle): no longer starving! */
+	SIFT_CHECK(sift_maint_complete(m, &host, &c2, SIFT_MSTEP_DONE));
+	SIFT_CHECK(!sift_maint_p0_starving(m, clock_now));
+	SIFT_CHECK(sift_maint_complete(m, &host, &c1, SIFT_MSTEP_DONE));
+}
+
+/*
+ * P0-2: Equivalent urgent (wake_backoff=true) compaction requests must preserve an unsettled_dv
+ * backoff deadline; only genuine input or visibility horizon change allows early retry.
+ */
+static void
+test_unsettled_dv_backoff_preserved(void)
+{
+	SiftMaintClaim c;
+	SiftMaintReq r = req(5, 50, SIFT_MK_COMPACT_PART);
+
+	fresh(2);
+	clock_now = 1000000;
+	r.tier = SIFT_TIER_P0;
+	r.urgency = 16;
+	r.wake_backoff = true;
+	r.horizon = 100;
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c));
+	sift_maint_note_skip(m, &c, host_pid(), SIFT_SKIP_UNSETTLED_DV, 0);
+	sift_maint_note_unsettled(m, &c, host_pid(), 100);
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_BUSY));
+
+	/* 1,000 equivalent urgent requests must all coalesce and leave not_before intact. */
+	for (int k = 0; k < 1000; k++)
+		SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_COALESCED);
+	SIFT_CHECK(!sift_maint_claim(m, &host, 5, true, &c));
+
+	/* Advancing visibility horizon allows immediate early retry. */
+	r.horizon = 101;
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_UPGRADED);
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c));
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+}
+
+/*
+ * P0-3 & P0-4: Blocked cold dispatch produces 0 self/peer wakes; positive downsizing
+ * rejects excess starts, blocks excess claims, and deterministically retires excess workers.
+ */
+static void
+test_dynamic_no_spin_and_downsize(void)
+{
+	SiftMaintTicket t[4];
+	SiftMaintClaim c;
+
+	fresh(2);
+	clock_now = 1000000;
+	t[0] = sift_maint_worker_reserve(m, &host, 5, SIFT_TIER_P2);
+	SIFT_CHECK(sift_maint_worker_started(m, t[0], 5, 6001, 1));
+	t[1] = sift_maint_worker_reserve(m, &host, 5, SIFT_TIER_P0);
+	SIFT_CHECK(sift_maint_worker_started(m, t[1], 5, 6002, 2));
+	SIFT_CHECK(enq(5, 1, SIFT_MK_COMPACT_L2) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(enq(5, 2, SIFT_MK_COMPACT_L2) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c));
+
+	/* With 1 cold slot occupied (maxw=2, reserve=1), dispatch on db 5 must not wake anyone. */
+	woken = 0;
+	SIFT_CHECK(sift_maint_kick_but(m, &host, 5) == SIFT_KICK_NONE);
+	SIFT_CHECK(woken == 0);
+	SIFT_CHECK(sift_maint_kick(m, &host) == SIFT_KICK_NONE);
+	SIFT_CHECK(woken == 0);
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+
+	/* Positive downsizing 4 -> 2: excess reservation rejected, excess workers retire deterministically. */
+	fresh(4);
+	for (int i = 0; i < 4; i++)
+	{
+		t[i] = sift_maint_worker_reserve(m, &host, 5, SIFT_TIER_P0);
+		SIFT_CHECK(t[i].worker >= 0);
+	}
+	for (int i = 0; i < 3; i++)
+		SIFT_CHECK(sift_maint_worker_started(m, t[i], 5, 7000 + i, i + 1));
+	sift_maint_set_limits(m, 2, m->naptime_ms);
+	/* 4th starting worker sees taken (4) > maxw (2) -> rejected & slot freed (active becomes 3). */
+	SIFT_CHECK(!sift_maint_worker_started(m, t[3], 5, 7003, 4));
+	SIFT_CHECK(pg_atomic_read_u32(&m->active_workers) == 3);
+	/* One of the 3 running workers retires -> active becomes 2; remaining 2 stay. */
+	SIFT_CHECK(sift_maint_worker_retire_excess(m, t[2].worker, 7002));
+	SIFT_CHECK(pg_atomic_read_u32(&m->active_workers) == 2);
+	SIFT_CHECK(!sift_maint_worker_retire_excess(m, t[1].worker, 7001));
+	SIFT_CHECK(!sift_maint_worker_retire_excess(m, t[0].worker, 7000));
+}
+
 int
 main(void)
 {
@@ -222,6 +362,9 @@ main(void)
 	test_hot_db_bounded_wait();
 	test_derived_continuation_yield_fairness();
 	test_committed_progress_and_phases();
+	test_delayed_p0_and_borrowing();
+	test_unsettled_dv_backoff_preserved();
+	test_dynamic_no_spin_and_downsize();
 	free(m);
 	return sift_check_summary();
 }

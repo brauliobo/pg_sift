@@ -26,4 +26,6 @@ table/defrag_scans_durable.sh	4
 table/vm_standby.sh	1
 bm25/vacuum/standby_cut.sh	2
 col/f2/compact_pressure_progress.sh	1
+col/f2/compact_unsettled_backoff.sh	2
 col/f2/fsm_slab_chain.sh	1
+maint/dynamic_idle_cpu.sh	1

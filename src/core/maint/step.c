@@ -138,9 +138,8 @@ p0_starving(void)
 	m = sift_maint_table();
 	if (m == NULL)
 		return false;
-	sift_shm_lock(&m->lock);
-	need = m->queued_tier[SIFT_TIER_P0] > 0 &&
-		sift_maint_workers_taken(m) >= (int) pg_atomic_read_u32(&m->max_workers);
+	sift_shm_lock_shared(&m->lock);
+	need = sift_maint_p0_starving(m, GetCurrentTimestamp());
 	sift_shm_unlock(&m->lock);
 	return need;
 }

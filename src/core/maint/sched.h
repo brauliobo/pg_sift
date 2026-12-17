@@ -243,6 +243,7 @@ typedef struct SiftMaintReq
 	bool		wake_backoff;	/* watchdog: clear active backoff on a queued L0 drain slot and wake now */
 	TimestampTz not_before;		/* 0: immediate/debounced; >0: earliest time to run */
 	TransactionId prepared_xid;
+	uint64		horizon;		/* optional visibility horizon (0: unknown) for unsettled_dv wake check */
 	SiftMaintPartKey part_key;
 } SiftMaintReq;
 
@@ -469,6 +470,9 @@ typedef struct SiftMaintTestWatch
 	Oid			rel;
 	uint64		enqueued;
 	uint64		attempts;
+	pg_atomic_uint64 self_wakes;
+	pg_atomic_uint64 peer_wakes;
+	pg_atomic_uint64 idle_rounds;
 } SiftMaintTestWatch;
 #endif
 
@@ -532,6 +536,7 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftMaintShmem
 	TransactionId prepared_xid[SIFT_MAINT_SLOTS];
 	SiftMaintCursor cursor[SIFT_MAINT_SLOTS];
 	SiftMaintPartKey part_key[SIFT_MAINT_SLOTS];
+	uint64		unsettled_horizon[SIFT_MAINT_SLOTS];
 	pg_atomic_uint64 bgw_sample_ts_us;	/* when the host last counted the bgworkers that are not ours, 0 until then (the host reads it, a count is good for a second) */
 	pg_atomic_uint32 bgw_other_cached;
 	uint32		bgw_pad;
@@ -731,6 +736,7 @@ extern TimestampTz sift_maint_debounce(SiftMaintShmem *m, const SiftMaintSlot *s
 extern int	sift_maint_run(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, int max_steps, SiftMaintStepFn step, void *arg, bool *yielded);
 extern bool sift_maint_has_work(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allow_cold);
 extern bool sift_maint_due_soon(SiftMaintShmem *m, const SiftMaintHost *host, Oid db);
+extern bool sift_maint_has_due_p0(const SiftMaintShmem *m, Oid db, TimestampTz now);
 /* True when (db, rel) has another queued or claimed compaction/slab-flush request (for a different part when skip_part_id != 0) */
 extern bool sift_maint_rel_has_other(SiftMaintShmem *m, Oid db, Oid rel, SiftMaintKind kind, uint64 skip_part_id);
 
@@ -758,6 +764,7 @@ extern bool sift_maint_worker_starts_blocked(SiftMaintShmem *m);
 /* False when the slot was given up (its lease lapsed) and reserved again since: the worker must exit; a slot no one took again runs the worker for db */
 extern bool sift_maint_worker_started(SiftMaintShmem *m, SiftMaintTicket t, Oid db, int pid, int procno);
 extern void sift_maint_worker_exit(SiftMaintShmem *m, int worker, int pid);
+extern bool sift_maint_worker_retire_excess(SiftMaintShmem *m, int worker, int pid);
 extern bool sift_maint_worker_handoff(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintTicket *ticket, Oid db, int pid, int procno, bool yielded);
 /*
  * A worker that left before connecting returns its slot and kicks the queue. A gone database loses its requests. Other connection failures delay retries for the database.
@@ -855,6 +862,7 @@ extern void sift_maint_rel_obs_note_trigger(Oid db, Oid rel, SiftDerivedTrigger 
 extern void sift_maint_rel_obs_note_preagg(Oid db, Oid rel, uint64 scans, uint64 delta_rows, uint64 fallbacks);
 /* The reason (and the SQLSTATE of an ERROR, 0 keeps the one noted) the step of a claim ended as it did; nothing when the claim is no longer the caller's */
 extern void sift_maint_note_skip(SiftMaintShmem *m, const SiftMaintClaim *claim, int pid, SiftMaintSkip why, uint32 sqlstate);
+extern void sift_maint_note_unsettled(SiftMaintShmem *m, const SiftMaintClaim *claim, int pid, uint64 horizon);
 extern void sift_maint_note_job_err(SiftMaintShmem *m, Oid db, Oid rel, SiftMaintKind kind, uint32 sqlstate, const char *detail);
 extern void sift_maint_clear_job_err(SiftMaintShmem *m, Oid db, Oid rel, SiftMaintKind kind);
 
@@ -956,6 +964,7 @@ extern bool sift_maint_handle_step_error(SiftMaintShmem *m, const SiftMaintHost 
 										 int pid, bool was_stepping, const ErrorData *err);
 /* Why the step that runs now ends as it does, when the result alone does not say it (a quarantined index, an unsettled deletion): the worker notes it in the slot of the claim */
 extern void sift_maint_skip(SiftMaintSkip why);
+extern void sift_maint_skip_unsettled(uint64 horizon);
 extern void sift_maint_set_cursor(const SiftMaintClaim *claim, const SiftMaintCursor *cursor);
 /* The tail cursor of a relation of this database, shared by the backends that step its maintenance; a cursor with no key and no cycle frees the slot */
 extern SiftTailCursor sift_maint_tail_cursor(Oid rel);

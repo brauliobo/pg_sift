@@ -7,6 +7,7 @@
 #define SIFT_MAINT_POOL_H
 
 #include "core/maint/sched.h"
+#include "datatype/timestamp.h"
 
 typedef enum SiftMaintPool
 {
@@ -56,6 +57,38 @@ sift_maint_workers_taken(const SiftMaintShmem *m)
 	return fast + heavy;
 }
 
+static inline bool
+sift_maint_worker_busy(const SiftMaintShmem *m, int pid)
+{
+	for (uint32 k = 0; k < m->nclaimed; k++)
+		if (m->slot[m->claimed[k]].pid == pid)
+			return true;
+	return false;
+}
+
+static inline int
+sift_maint_worker_by_pid(const SiftMaintShmem *m, int pid)
+{
+	for (int w = 0; w < SIFT_MAINT_MAX_WORKERS; w++)
+		if (m->worker[w].state == 2 && m->worker[w].pid == pid)
+			return w;
+	return -1;
+}
+
+static inline int
+sift_maint_collect_wakes(const SiftMaintShmem *m, Oid db, Oid skip, int self_pid, int *wake)
+{
+	int			n = 0;
+
+	if (db == skip)
+		return 0;
+	for (int w = 0; w < SIFT_MAINT_MAX_WORKERS; w++)
+		if (m->worker[w].state == 2 && m->worker[w].db == db &&
+			m->worker[w].pid != self_pid && !sift_maint_worker_busy(m, m->worker[w].pid))
+			wake[n++] = m->worker[w].procno;
+	return n;
+}
+
 /*
  * Pool-aware slot admission:
  *   - Heavy jobs cannot consume the fast pool's reserved slots (heavy < limit - fast_reserve).
@@ -79,11 +112,11 @@ sift_maint_pool_has_slot(const SiftMaintShmem *m, int limit, SiftMaintPool pool)
 	return heavy < limit - reserve;
 }
 
-/* True when db has P0 fast work waiting and no fast-pool worker is currently serving db. */
+/* True when db has due, eligible P0 fast work waiting and no fast-pool worker is currently serving db. */
 static inline bool
-sift_maint_pool_needs_fast(const SiftMaintShmem *m, Oid db)
+sift_maint_pool_needs_fast(const SiftMaintShmem *m, Oid db, TimestampTz now)
 {
-	if (m->queued_tier[SIFT_TIER_P0] == 0)
+	if (!sift_maint_has_due_p0(m, db, now))
 		return false;
 	for (int w = 0; w < SIFT_MAINT_MAX_WORKERS; w++)
 		if (m->worker[w].state != 0 && m->worker[w].pool == SIFT_MPOOL_FAST &&
@@ -127,30 +160,39 @@ sift_maint_slot_is_derived_incr(const SiftMaintShmem *m, const SiftMaintSlot *s)
  * heavy derived rebuild cannot starve sibling derived indexes.
  */
 static inline bool
-sift_maint_can_borrow_fast(const SiftMaintShmem *m, int limit)
+sift_maint_can_borrow_fast(const SiftMaintShmem *m, int limit, TimestampTz now)
 {
-	return limit >= 2 && m->queued_tier[SIFT_TIER_P0] == 0 &&
-		sift_maint_fast_reserve(limit) > 0;
+	return limit >= 2 && sift_maint_fast_reserve(limit) > 0 &&
+		!sift_maint_has_due_p0(m, InvalidOid, now);
+}
+
+/* True when due, eligible P0 work is waiting and all worker slots are actively busy. */
+static inline bool
+sift_maint_p0_starving(const SiftMaintShmem *m, TimestampTz now)
+{
+	int			maxw = (int) pg_atomic_read_u32(unconstify(pg_atomic_uint32 *, &m->max_workers));
+
+	return maxw > 0 && m->nclaimed >= (uint32) maxw && sift_maint_has_due_p0(m, InvalidOid, now);
 }
 
 static inline SiftMaintPool
-sift_maint_kick_pool(const SiftMaintShmem *m, SiftPacerTier tier, bool is_derived_incr, int limit)
+sift_maint_kick_pool(const SiftMaintShmem *m, SiftPacerTier tier, bool is_derived_incr, int limit, TimestampTz now)
 {
 	SiftMaintPool pool = sift_maint_pool_of_tier(tier);
 	bool		heavy_blocked = !sift_maint_pool_has_slot(m, limit, SIFT_MPOOL_HEAVY) ||
 		(tier > SIFT_TIER_P1 && limit >= 2 && sift_maint_workers_taken(m) >= limit - 1);
 
 	if (pool == SIFT_MPOOL_HEAVY && is_derived_incr && heavy_blocked &&
-		sift_maint_can_borrow_fast(m, limit) &&
+		sift_maint_can_borrow_fast(m, limit, now) &&
 		sift_maint_pool_has_slot(m, limit, SIFT_MPOOL_FAST))
 		return SIFT_MPOOL_FAST;
 	return pool;
 }
 
 static inline SiftMaintPool
-sift_maint_pool_for_slot(const SiftMaintShmem *m, const SiftMaintSlot *s, int limit)
+sift_maint_pool_for_slot(const SiftMaintShmem *m, const SiftMaintSlot *s, int limit, TimestampTz now)
 {
-	return sift_maint_kick_pool(m, (SiftPacerTier) s->tier, sift_maint_slot_is_derived_incr(m, s), limit);
+	return sift_maint_kick_pool(m, (SiftPacerTier) s->tier, sift_maint_slot_is_derived_incr(m, s), limit, now);
 }
 
 typedef struct SiftDerivedCap
@@ -160,7 +202,7 @@ typedef struct SiftDerivedCap
 } SiftDerivedCap;
 
 static inline void
-sift_maint_derived_cap(const SiftMaintShmem *m, int rebuild_claimed, int incr_claimed, SiftDerivedCap *dcap)
+sift_maint_derived_cap(const SiftMaintShmem *m, int rebuild_claimed, int incr_claimed, TimestampTz now, SiftDerivedCap *dcap)
 {
 	int			maxw = (int) pg_atomic_read_u32(unconstify(pg_atomic_uint32 *, &m->max_workers));
 	int			base_avail;
@@ -174,7 +216,7 @@ sift_maint_derived_cap(const SiftMaintShmem *m, int rebuild_claimed, int incr_cl
 	}
 	base_avail = sift_max_derived_workers - (rebuild_claimed + incr_claimed);
 	dcap->rebuild_avail = Min(sift_max_derived_workers - rebuild_claimed, base_avail);
-	if (sift_maint_can_borrow_fast(m, maxw))
+	if (sift_maint_can_borrow_fast(m, maxw, now))
 	{
 		int			reserve = sift_maint_fast_reserve(maxw);
 

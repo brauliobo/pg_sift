@@ -70,6 +70,7 @@ sift_maint_req_merge(SiftMaintReq *prev, const SiftMaintReq *req)
 		prev->part_key.refresh.dirty += dirty;
 	}
 	prev->urgency = Max(prev->urgency, req->urgency);
+	prev->horizon = Max(prev->horizon, req->horizon);
 	prev->tier = (int) Min(sift_maint_request_tier(prev), sift_maint_request_tier(req));
 }
 

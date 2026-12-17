@@ -460,7 +460,7 @@ sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const Sift
 			if (res.fail_reason == SIFT_COMPACT_FAIL_UNSETTLED_DV)
 			{
 				if (paced != NULL)
-					sift_maint_skip(SIFT_SKIP_UNSETTLED_DV);
+					sift_maint_skip_unsettled(horizon.value);
 				r = e->l0_count >= SIFT_COMPACT_L0_FANOUT ? SIFT_MSTEP_BUSY : SIFT_MSTEP_DEFERRED;
 			}
 			else

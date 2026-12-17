@@ -2,6 +2,7 @@
  * core/maint/sched_reap.c - what keeps the queue of sched.h honest while nobody is looking: the claims and worker slots of processes that are gone, the heat of the relations that fades, and
  * the test that says the table has nothing in it for a launcher to look at.
  */
+#include "core/maint/pool.h"
 #include "core/maint/sched.h"
 
 #include "datatype/timestamp.h"
@@ -30,16 +31,40 @@ bool
 sift_maint_worker_started(SiftMaintShmem *m, SiftMaintTicket t, Oid db, int pid, int procno)
 {
 	SiftMaintWorkerSlot *ws = &m->worker[t.worker];
+	int			maxw = (int) pg_atomic_read_u32(&m->max_workers);
 	bool		ok;
 
 	sift_maint_begin(m);
 	ok = !pg_atomic_read_u32(&m->incompatible) && ws->gen == t.gen && ws->state != 2;
+	if (ok && sift_maint_workers_taken(m) + (ws->state == 0 ? 1 : 0) > maxw)
+	{
+		if (ws->state == 1)
+			sift_maint_worker_free(m, t.worker);
+		ok = false;
+	}
 	if (ok && ws->state == 0)
 		pg_atomic_fetch_add_u32(&m->active_workers, 1);
 	if (ok)
 		*ws = (SiftMaintWorkerSlot) {.state = 2, .pool = t.pool, .gen = t.gen, .pid = pid, .procno = procno, .db = db};
 	sift_maint_end(m);
 	return ok;
+}
+
+bool
+sift_maint_worker_retire_excess(SiftMaintShmem *m, int worker, int pid)
+{
+	SiftMaintWorkerSlot *ws = &m->worker[worker];
+	int			maxw = (int) pg_atomic_read_u32(&m->max_workers);
+	bool		retire = false;
+
+	sift_maint_begin(m);
+	if (ws->state == 2 && ws->pid == pid && sift_maint_workers_taken(m) > maxw)
+	{
+		sift_maint_worker_free(m, worker);
+		retire = true;
+	}
+	sift_maint_end(m);
+	return retire;
 }
 
 void

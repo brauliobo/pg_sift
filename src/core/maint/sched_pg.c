@@ -76,9 +76,14 @@ sift_maint_table(void)
 		/* MEM[MEM-SHM-06]: DSM maintenance queue sift_maint (fixed; 65536x128 B slots) */
 		if ((table = sift_dsm_try(TABLE_NAME, sift_maint_shmem_size(), table_init)) != NULL)
 		{
+			uint32		prev = pg_atomic_read_u32(&table->max_workers);
+
 			sift_tranche_register(table->tranche, "SiftMaintShmem");
 			sift_maint_set_limits(table, cfg.max_workers, cfg.naptime_ms);
 			sift_standby_horizon_attach(&table->horizon);
+			if (prev == 0 && cfg.max_workers > 0 && cfg.async && !launcher_registered &&
+				IsUnderPostmaster && MyProc != NULL && MyBackendType == B_BACKEND && !sift_maint_idle(table))
+				sift_maint_dispatch(table, &sift_maint_server_host, SIFT_MAINT_MODE_DYNAMIC, InvalidOid);
 		}
 	}
 	return table;
@@ -87,63 +92,37 @@ sift_maint_table(void)
 static void
 sift_maint_configure(bool async_maintenance, int max_workers, int naptime_ms)
 {
+	uint32		prev = table != NULL ? pg_atomic_read_u32(&table->max_workers) : (uint32) cfg.max_workers;
+
 	cfg.async = async_maintenance;
 	cfg.max_workers = max_workers;
 	cfg.naptime_ms = naptime_ms;
 	table_tried = false;
 	if (table != NULL)
 		sift_maint_set_limits(table, max_workers, naptime_ms);
+	if (prev == 0 && max_workers > 0 && async_maintenance && !launcher_registered &&
+		IsUnderPostmaster && MyProc != NULL && MyBackendType == B_BACKEND)
+	{
+		SiftMaintShmem *m = sift_maint_table();
+
+		if (m != NULL && !sift_maint_idle(m))
+			sift_maint_dispatch(m, &sift_maint_server_host, SIFT_MAINT_MODE_DYNAMIC, InvalidOid);
+	}
 }
 
-void
-sift_maint_assign_async(bool newval, void *extra pg_attribute_unused())
+void sift_maint_assign_async(bool newval, void *extra pg_attribute_unused())
 {
-	if (sift_worker_in_queue() && cfg.async && !newval)
-		worker_retiring = true;
+	if (sift_worker_in_queue() && cfg.async && !newval) worker_retiring = true;
 	sift_maint_configure(newval, cfg.max_workers, cfg.naptime_ms);
 }
+void sift_maint_assign_max_workers(int newval, void *extra pg_attribute_unused()) { sift_maint_configure(cfg.async, newval, cfg.naptime_ms); }
+void sift_maint_assign_naptime(int newval, void *extra pg_attribute_unused()) { sift_maint_configure(cfg.async, cfg.max_workers, newval); }
+void sift_maint_set_stepper(SiftMaintStepFn step) { stepper = step; }
 
-void
-sift_maint_assign_max_workers(int newval, void *extra pg_attribute_unused())
-{
-	sift_maint_configure(cfg.async, newval, cfg.naptime_ms);
-}
-
-void
-sift_maint_assign_naptime(int newval, void *extra pg_attribute_unused())
-{
-	sift_maint_configure(cfg.async, cfg.max_workers, newval);
-}
-
-void
-sift_maint_set_stepper(SiftMaintStepFn step)
-{
-	stepper = step;
-}
-
-static TimestampTz
-host_now(void)
-{
-	return GetCurrentTimestamp();
-}
-
-static int
-host_self_pid(void)
-{
-	return MyProcPid;
-}
-
-static bool
-host_pid_alive(int pid)
-{
-	return BackendPidGetProc(pid) != NULL;
-}
-
-static void
-host_wake(int procno)
-{
-	sift_shm_wake(procno);
-}
+static TimestampTz host_now(void) { return GetCurrentTimestamp(); }
+static int host_self_pid(void) { return MyProcPid; }
+static bool host_pid_alive(int pid) { return BackendPidGetProc(pid) != NULL; }
+static void host_wake(int procno) { sift_shm_wake(procno); }
 
 static bool
 host_spawn(Oid db, SiftMaintTicket t)
@@ -184,7 +163,8 @@ static bool
 host_should_yield(SiftPacerTier tier, TimestampTz now)
 {
 	reload_config();
-	if (!sift_maint_async_enabled())
+	if (!sift_maint_async_enabled() ||
+		(table != NULL && pg_atomic_read_u32(&table->active_workers) > pg_atomic_read_u32(&table->max_workers)))
 		return true;
 	return sift_pacer_should_yield(tier, InvalidOid, now);
 }
@@ -505,6 +485,7 @@ static bool step_write_deferred;
 static bool step_oversize_admitted;
 static bool step_budget_exhausted;
 static SiftMaintSkip step_skip;
+static uint64 step_unsettled_horizon;
 static SiftMaintPhase step_phase;
 static uint64 step_done;
 static uint64 step_total;
@@ -713,11 +694,8 @@ sift_maint_tail_cursor_set(Oid rel, const SiftTailCursor *cursor)
 	sift_maint_end(table);
 }
 
-void
-sift_maint_skip(SiftMaintSkip why)
-{
-	step_skip = why;
-}
+void sift_maint_skip(SiftMaintSkip why) { step_skip = why; }
+void sift_maint_skip_unsettled(uint64 horizon) { step_skip = SIFT_SKIP_UNSETTLED_DV; step_unsettled_horizon = horizon; }
 
 static SiftMaintSkip
 skip_of(SiftMaintStep r)
@@ -746,6 +724,7 @@ paced_step(const SiftMaintClaim *claim, void *arg)
 	(void) sift_maint_step_begin();
 	step_claim = *claim;
 	step_skip = SIFT_SKIP_NONE;
+	step_unsettled_horizon = 0;
 	stepping = true;
 	sift_maint_stage(SIFT_PHASE_SCAN, 0, 0);
 	r = stepper(claim, arg);
@@ -763,6 +742,8 @@ paced_step(const SiftMaintClaim *claim, void *arg)
 	sift_maint_step_end();
 	stepping = false;
 	sift_maint_note_skip(table, claim, MyProcPid, skip_of(r), 0);
+	if (skip_of(r) == SIFT_SKIP_UNSETTLED_DV && step_unsettled_horizon != 0)
+		sift_maint_note_unsettled(table, claim, MyProcPid, step_unsettled_horizon);
 	(void) sift_maint_worker_rss_check(table, NULL);
 	return r;
 }
@@ -897,17 +878,17 @@ sift_maint_sched_worker_main(Datum main_arg)
 	if (!sift_maint_worker_started(m, worker_ticket, db, MyProcPid, MyProcNumber))
 		proc_exit(0);
 	Assert(stepper != NULL);
-	for (int idle = 0;;)
+	for (int idle = 0; !worker_retiring;)
 	{
 		int			ran;
 
 		ResetLatch(MyLatch);
 		reload_config();
-		if (!sift_maint_async_enabled())
+		if (!sift_maint_async_enabled() || sift_maint_worker_retire_excess(m, worker_ticket.worker, MyProcPid))
 			break;
 		ran = run_guarded(m, db, &yielded);
 		reload_config();
-		if (!sift_maint_async_enabled())
+		if (!sift_maint_async_enabled() || sift_maint_worker_retire_excess(m, worker_ticket.worker, MyProcPid))
 			break;
 		if (m->tail_deferred && !sift_maint_standby_blocks_tail())
 			sift_maint_db_promote_tail_deferred(m);
@@ -930,6 +911,10 @@ sift_maint_sched_worker_main(Datum main_arg)
 		}
 		if (!launcher_registered && !sift_maint_idle(m))
 			sift_maint_dispatch(m, &sift_maint_server_host, SIFT_MAINT_MODE_DYNAMIC, db);
+#ifdef SIFT_TESTING
+		if (ran == 0)
+			pg_atomic_fetch_add_u64(&m->test_watch.idle_rounds, 1);
+#endif
 		if (ran == 0 && nap(m->naptime_ms))
 		{
 			sift_f2_pace_reset();

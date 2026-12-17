@@ -393,7 +393,7 @@ claim_index(const SiftMaintShmem *m, const uint32 *claims, uint32 mask, const Si
 }
 
 static uint32
-index_claims(const SiftMaintShmem *m, uint32 *claims, SiftDerivedCap *dcap)
+index_claims(const SiftMaintShmem *m, uint32 *claims, TimestampTz now, SiftDerivedCap *dcap)
 {
 	uint32		size;
 	uint32		mask;
@@ -425,7 +425,7 @@ index_claims(const SiftMaintShmem *m, uint32 *claims, SiftDerivedCap *dcap)
 		if (m->live[k].pool == SIFT_MPOOL_HEAVY)
 			claims[claim_index(m, claims, mask, s, 0, CLAIM_HEAVY)] = (i + 1) | CLAIM_HEAVY;
 	}
-	sift_maint_derived_cap(m, rebuild_claimed, incr_claimed, dcap);
+	sift_maint_derived_cap(m, rebuild_claimed, incr_claimed, now, dcap);
 	return mask;
 }
 
@@ -792,7 +792,7 @@ sift_maint_pick(const SiftMaintShmem *m, Oid db, bool allow_cold, bool borrow_in
 	ctx.claims = claims;
 	ctx.dbs = dbs;
 	ctx.defer = defer;
-	ctx.mask = index_claims(m, claims, &dcap);
+	ctx.mask = index_claims(m, claims, now, &dcap);
 	ctx.db = db;
 	ctx.allow_cold = allow_cold;
 	ctx.allow_derived_rebuild = dcap.rebuild_avail > 0;
@@ -880,6 +880,44 @@ derived_cap_allows(const SiftMaintShmem *m, const SiftMaintSlot *s, const SiftDe
 		(sift_maint_slot_is_derived_rebuild(m, s) ? dcap->rebuild_avail > 0 : dcap->incr_avail > 0);
 }
 
+static inline bool
+p0_due_slot(const SiftMaintShmem *m, const SiftMaintSlot *s, Oid db, TimestampTz now)
+{
+	return s->tier == SIFT_TIER_P0 && sift_maint_runnable(s, db, true, now) &&
+		!sift_maint_rel_held(m, s->db, s->rel) && !sift_maint_db_held(m, s->db, now);
+}
+
+bool
+sift_maint_has_due_p0(const SiftMaintShmem *m, Oid db, TimestampTz now)
+{
+	HeapFrontier f;
+	int			i;
+	bool		ovf = false;
+
+	if (m->queued_tier[SIFT_TIER_P0] == 0)
+		return false;
+	if (m->nready_max[0] > 0 && m->slot[m->ready_max[0][0]].tier == SIFT_TIER_P0)
+	{
+		if (!OidIsValid(db) && m->rel_holds_active == 0 && m->dbstate_active == 0)
+			return true;
+		frontier_init(&f, m, m->ready_max[0], m->nready_max[0], HK_READY_MAX);
+		while ((i = frontier_pop(&f)) >= 0 && m->slot[i].tier == SIFT_TIER_P0)
+			if (p0_due_slot(m, &m->slot[i], db, now)) return true;
+		ovf |= f.overflowed;
+	}
+	if (m->ndelay > 0 && m->slot[m->delay_heap[0]].not_before <= now)
+	{
+		frontier_init(&f, m, m->delay_heap, m->ndelay, HK_DELAY);
+		while ((i = frontier_pop(&f)) >= 0 && m->slot[i].not_before <= now)
+			if (p0_due_slot(m, &m->slot[i], db, now)) return true;
+		ovf |= f.overflowed;
+	}
+	if (ovf)
+		for (uint32 at = 0; at < m->nqueued; at++)
+			if (p0_due_slot(m, &m->slot[m->queued[at]], db, now)) return true;
+	return false;
+}
+
 bool
 sift_maint_due_soon_idx(const SiftMaintShmem *m, Oid db, TimestampTz horizon)
 {
@@ -888,22 +926,11 @@ sift_maint_due_soon_idx(const SiftMaintShmem *m, Oid db, TimestampTz horizon)
 
 	if (m->nqueued == 0)
 		return false;
-	(void) index_claims(m, NULL, &dcap);
+	(void) index_claims(m, NULL, horizon, &dcap);
 	all_derived = dcap.rebuild_avail > 0 && dcap.incr_avail > 0;
-	if (!OidIsValid(db))
-	{
-		if (all_derived && m->rel_holds_active == 0)
-			return m->nready_max[0] + m->nready_max[1] > 0 || (m->ndelay > 0 && m->slot[m->delay_heap[0]].not_before <= horizon);
-		for (uint32 at = 0; at < m->nqueued; at++)
-		{
-			const SiftMaintSlot *s = &m->slot[m->queued[at]];
-
-			if (derived_cap_allows(m, s, &dcap) && sift_maint_runnable(s, db, true, horizon) && !sift_maint_rel_held(m, s->db, s->rel))
-				return true;
-		}
-		return false;
-	}
-	if (m->db_dir_overflow == 0)
+	if (!OidIsValid(db) && all_derived && m->rel_holds_active == 0)
+		return m->nready_max[0] + m->nready_max[1] > 0 || (m->ndelay > 0 && m->slot[m->delay_heap[0]].not_before <= horizon);
+	if (OidIsValid(db) && m->db_dir_overflow == 0)
 	{
 		int			d = sift_maint_db_dir_find(m, db);
 
@@ -912,21 +939,14 @@ sift_maint_due_soon_idx(const SiftMaintShmem *m, Oid db, TimestampTz horizon)
 		if (all_derived && m->rel_holds_active == 0 && m->db_dir[d].count == m->nqueued)
 			return m->nready_max[0] + m->nready_max[1] > 0 || (m->ndelay > 0 && m->slot[m->delay_heap[0]].not_before <= horizon);
 		for (int i = m->db_dir[d].head; i >= 0; i = m->slot[i].db_next)
-		{
-			const SiftMaintSlot *s = &m->slot[i];
-
-			if (derived_cap_allows(m, s, &dcap) && sift_maint_runnable(s, db, true, horizon) && !sift_maint_rel_held(m, s->db, s->rel))
+			if (derived_cap_allows(m, &m->slot[i], &dcap) && sift_maint_runnable(&m->slot[i], db, true, horizon) && !sift_maint_rel_held(m, m->slot[i].db, m->slot[i].rel))
 				return true;
-		}
 		return false;
 	}
 	for (uint32 at = 0; at < m->nqueued; at++)
-	{
-		const SiftMaintSlot *s = &m->slot[m->queued[at]];
-
-		if (derived_cap_allows(m, s, &dcap) && sift_maint_runnable(s, db, true, horizon) && !sift_maint_rel_held(m, s->db, s->rel))
+		if (derived_cap_allows(m, &m->slot[m->queued[at]], &dcap) && sift_maint_runnable(&m->slot[m->queued[at]], db, true, horizon) &&
+			!sift_maint_rel_held(m, m->slot[m->queued[at]].db, m->slot[m->queued[at]].rel))
 			return true;
-	}
 	return false;
 }
 
@@ -964,7 +984,7 @@ sift_maint_needs_worker(const SiftMaintShmem *m, Oid db, bool allow_cold, Timest
 	}
 	for (int w = 0; w < SIFT_MAINT_MAX_WORKERS; w++)
 		workers += m->worker[w].state != 0 && m->worker[w].db == db;
-	mask = index_claims(m, claims, &dcap);
+	mask = index_claims(m, claims, now, &dcap);
 	for (uint32 k = 0; k < m->nclaimed; k++)
 		workers -= m->slot[m->claimed[k]].db == db;
 	if (d >= 0)

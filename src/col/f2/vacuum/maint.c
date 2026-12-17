@@ -206,9 +206,9 @@ maint_request_opts(Relation rel, SiftMaintReq req)
 }
 
 static bool
-maint_request_parts(Relation rel, SiftMaintKind kind, int tier, uint32 urgency, uint64 part_id, const uint8 *key_lo, bool wake_backoff)
+maint_request_parts(Relation rel, SiftMaintKind kind, int tier, uint32 urgency, uint64 part_id, const uint8 *key_lo, bool wake_backoff, uint64 horizon)
 {
-	SiftMaintReq req = {.db = MyDatabaseId,.rel = RelationGetRelid(rel),.kind = kind,.tier = tier,.urgency = urgency,.part_id = part_id,.wake_backoff = wake_backoff};
+	SiftMaintReq req = {.db = MyDatabaseId,.rel = RelationGetRelid(rel),.kind = kind,.tier = tier,.urgency = urgency,.part_id = part_id,.wake_backoff = wake_backoff,.horizon = horizon};
 
 	Assert((part_id == 0) == (key_lo == NULL));
 	if (part_id != 0)
@@ -226,7 +226,7 @@ sift_f2_queue_refresh(Relation index, SiftRefreshPolicy policy)
 bool
 sift_f2_maint_request_tier(Relation rel, SiftMaintKind kind, int tier, uint64 part_id, const uint8 *key_lo)
 {
-	return maint_request_parts(rel, kind, tier, 0, part_id, key_lo, false);
+	return maint_request_parts(rel, kind, tier, 0, part_id, key_lo, false, 0);
 }
 
 #include "col/f2/vacuum/tail.h"
@@ -234,13 +234,13 @@ sift_f2_maint_request_tier(Relation rel, SiftMaintKind kind, int tier, uint64 pa
 bool
 sift_f2_maint_request(Relation rel, SiftMaintKind kind, uint64 part_id, const uint8 *key_lo)
 {
-	return maint_request_parts(rel, kind, SIFT_MAINT_TIER_DEFAULT, 0, part_id, key_lo, false);
+	return maint_request_parts(rel, kind, SIFT_MAINT_TIER_DEFAULT, 0, part_id, key_lo, false, 0);
 }
 
 bool
 sift_f2_maint_wake(Relation rel, SiftMaintKind kind, uint64 part_id, const uint8 *key_lo)
 {
-	return maint_request_parts(rel, kind, SIFT_MAINT_TIER_DEFAULT, 1000, part_id, key_lo, true);
+	return maint_request_parts(rel, kind, SIFT_MAINT_TIER_DEFAULT, 1000, part_id, key_lo, true, 0);
 }
 
 /* A sift_table with indexes keeps its dead rows for their VACUUM: only an index drops them when it compacts */
@@ -310,12 +310,12 @@ sift_f2_vac_request_compact(Relation rel, const SiftPartitionEntry *e, bool plan
 	uint32		cdpages = sift_f2_fold_pages(rel, e);
 
 	if (e->l0_count >= SIFT_COMPACT_L0_MAX)
-		return maint_request_parts(rel, SIFT_MK_COMPACT_PART, SIFT_TIER_P0, e->l0_count, e->part_id, e->key_lo, true);
+		return maint_request_parts(rel, SIFT_MK_COMPACT_PART, SIFT_TIER_P0, e->l0_count, e->part_id, e->key_lo, true, 0);
 	if (e->l0_count >= l0_threshold(rel) || (!keep_dead && single_dead_l0(rel, e)) ||
 		cdpages >= SIFT_COL_DELTA_FOLD_MAX_PAGES)
-		return maint_request_parts(rel, SIFT_MK_COMPACT_PART, SIFT_TIER_P1, 0, e->part_id, e->key_lo, false);
+		return maint_request_parts(rel, SIFT_MK_COMPACT_PART, SIFT_TIER_P1, 0, e->part_id, e->key_lo, false, 0);
 	if (planned || (!keep_dead && partition_dead_due(rel, e)) || cdpages > 0)
-		return maint_request_parts(rel, SIFT_MK_COMPACT_L2, SIFT_TIER_P2, 0, e->part_id, e->key_lo, false);
+		return maint_request_parts(rel, SIFT_MK_COMPACT_L2, SIFT_TIER_P2, 0, e->part_id, e->key_lo, false, 0);
 	return true;
 }
 
@@ -374,7 +374,7 @@ sift_f2_maint_note_flushes(Relation rel, const SiftPartitionEntry *entries, int 
 		if (!partition_compact_due(rel, store, &entries[i], horizon, cut, keep_dead, &kind))
 			continue;
 		if (urgent && kind == SIFT_MK_COMPACT_PART)
-			(void) sift_f2_maint_wake(rel, kind, entries[i].part_id, entries[i].key_lo);
+			(void) maint_request_parts(rel, kind, SIFT_MAINT_TIER_DEFAULT, 1000 + entries[i].l0_count, entries[i].part_id, entries[i].key_lo, true, horizon.value);
 		else
 			(void) sift_f2_maint_request(rel, kind, entries[i].part_id, entries[i].key_lo);
 	}
@@ -472,7 +472,7 @@ sift_f2_request_tail_if_due(Relation rel)
 	int			tier = tail_tier(rel);
 	bool		urgent = tier == SIFT_TIER_P1;
 
-	return tier < 0 || maint_request_parts(rel, SIFT_MK_TAIL_SHRINK, tier, urgent ? 5000 : 0, 0, NULL, urgent);
+	return tier < 0 || maint_request_parts(rel, SIFT_MK_TAIL_SHRINK, tier, urgent ? 5000 : 0, 0, NULL, urgent, 0);
 }
 
 bool
