@@ -200,6 +200,7 @@ TESTING_REGRESS += agg/live_suites
 TESTING_REGRESS += agg/ljoin_pushdown_and_range_cost
 TESTING_REGRESS += agg/lookup/chain
 TESTING_REGRESS += agg/lookup/columns
+TESTING_REGRESS += agg/lookup/cte_self_join_push
 TESTING_REGRESS += agg/lookup/dense
 TESTING_REGRESS += agg/lookup/dense_kept
 TESTING_REGRESS += agg/lookup/dense_types_suite

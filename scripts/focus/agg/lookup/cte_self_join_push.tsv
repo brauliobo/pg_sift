@@ -1,0 +1,1 @@
+agg/lookup/cte_self_join_push	src/agg/cost/read.c:cte_scan_source_att src/agg/cost/read.c:plan_equiv_cost src/agg/cost/read.c:same_cte_self_join src/agg/cost/read.c:sift_agg_plan_equiv_cost src/agg/cost/read.c:sift_agg_plan_no_costlier_plain

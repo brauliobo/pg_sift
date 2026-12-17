@@ -452,11 +452,93 @@ rewritten_unnest_fanout(const Plan *plan)
 	return -1.0;
 }
 
+static bool
+cte_scan_source_att(const Plan *node, AttrNumber attno, int depth, int *cte_id_out, AttrNumber *cte_att_out)
+{
+	const TargetEntry *te;
+
+	if (node == NULL || depth >= 16 || node->qual != NIL || attno <= 0 || attno > list_length(node->targetlist))
+		return false;
+	te = list_nth_node(TargetEntry, node->targetlist, attno - 1);
+	if (te->expr == NULL || !IsA(te->expr, Var))
+		return false;
+	if (IsA(node, CteScan))
+	{
+		*cte_id_out = ((const CteScan *) node)->ctePlanId;
+		*cte_att_out = ((const Var *) te->expr)->varattno;
+		return true;
+	}
+	if (IsA(node, Hash) || IsA(node, Sort) || IsA(node, Unique) ||
+		IsA(node, Material) || IsA(node, Memoize) || IsA(node, Agg))
+		return cte_scan_source_att(node->lefttree, ((const Var *) te->expr)->varattno, depth + 1, cte_id_out, cte_att_out);
+	return false;
+}
+
+/*
+ * PostgreSQL treats two scans of the same materialized CTE (e.g. a scope CTE joined and also referenced in IN (SELECT id FROM s)) as independent inputs, severely underestimating
+ * the self-join cardinality and causing cached-probe equivalence pricing to underprice an outer NestLoop over it.
+ */
+static bool
+same_cte_self_join(const Plan *node)
+{
+	const Join *j;
+	const List *clauses;
+	int			cte_id = -1;
+
+	if (!IsA(node, HashJoin) && !IsA(node, MergeJoin))
+		return false;
+	j = (const Join *) node;
+	if ((j->jointype != JOIN_INNER && j->jointype != JOIN_SEMI) || j->joinqual != NIL || node->qual != NIL)
+		return false;
+	clauses = IsA(node, HashJoin) ? ((const HashJoin *) node)->hashclauses : ((const MergeJoin *) node)->mergeclauses;
+	if (clauses == NIL)
+		return false;
+	foreach_ptr(Node, c, clauses)
+	{
+		const OpExpr *op;
+		const Var  *lv,
+				   *rv;
+		AttrNumber	out_att,
+					in_att,
+					l_att = InvalidAttrNumber,
+					r_att = InvalidAttrNumber;
+		int			l_cte = -1,
+					r_cte = -1;
+
+		if (!IsA(c, OpExpr))
+			return false;
+		op = (const OpExpr *) c;
+		if (list_length(op->args) != 2 || !IsA(linitial(op->args), Var) || !IsA(lsecond(op->args), Var))
+			return false;
+		lv = (const Var *) linitial(op->args);
+		rv = (const Var *) lsecond(op->args);
+		if (lv->varno == OUTER_VAR && rv->varno == INNER_VAR)
+		{
+			out_att = lv->varattno;
+			in_att = rv->varattno;
+		}
+		else if (lv->varno == INNER_VAR && rv->varno == OUTER_VAR)
+		{
+			out_att = rv->varattno;
+			in_att = lv->varattno;
+		}
+		else
+			return false;
+		if (!cte_scan_source_att(node->lefttree, out_att, 0, &l_cte, &l_att) ||
+			!cte_scan_source_att(node->righttree, in_att, 0, &r_cte, &r_att) ||
+			l_cte != r_cte || l_att != r_att || (cte_id >= 0 && l_cte != cte_id))
+			return false;
+		cte_id = l_cte;
+	}
+	return cte_id >= 0;
+}
+
 static Cost
-plan_equiv_cost(const PlannedStmt *stmt, const Plan *node, double unnest_fanout, double *row_scale, double *eff_rows)
+plan_equiv_cost(const PlannedStmt *stmt, const Plan *node, double unnest_fanout, double *row_scale, double *eff_rows, bool *has_probe)
 {
 	*row_scale = 1.0;
 	*eff_rows = node != NULL ? node->plan_rows : 0.0;
+	*has_probe = false;
 	if (node == NULL)
 		return 0.0;
 	if (IsA(node, NestLoop))
@@ -473,12 +555,14 @@ plan_equiv_cost(const PlannedStmt *stmt, const Plan *node, double unnest_fanout,
 			{
 				double		os = 1.0,
 							orows = 0.0;
-				const Cost	oc = plan_equiv_cost(stmt, outer, unnest_fanout, &os, &orows);
+				bool		op = false;
+				const Cost	oc = plan_equiv_cost(stmt, outer, unnest_fanout, &os, &orows, &op);
 				const double probe_rows = Max(node->plan_rows * os, orows * inner->plan_rows);
 				const Cost	equiv = oc + orows * run + probe_rows * cpu_tuple_cost;
 
 				*row_scale = os;
 				*eff_rows = probe_rows;
+				*has_probe = true;
 				return Min(equiv, node->total_cost);
 			}
 		}
@@ -487,13 +571,19 @@ plan_equiv_cost(const PlannedStmt *stmt, const Plan *node, double unnest_fanout,
 		{
 			double		os = 1.0,
 						orows = 0.0;
-			const Cost	oc = plan_equiv_cost(stmt, outer, unnest_fanout, &os, &orows);
-			const double eff_pairs = orows * unnest_fanout;
-			const Cost	call_cost = orows * inner->total_cost + eff_pairs * cpu_tuple_cost;
+			bool		op = false;
+			const Cost	oc = plan_equiv_cost(stmt, outer, unnest_fanout, &os, &orows, &op);
 
-			*eff_rows = eff_pairs;
-			*row_scale = Min(eff_pairs / Max(node->plan_rows, 1.0), 1.0);
-			return Min(oc + call_cost, node->total_cost);
+			if (op)
+			{
+				const double eff_pairs = orows * unnest_fanout;
+				const Cost	call_cost = orows * inner->total_cost + eff_pairs * cpu_tuple_cost;
+
+				*eff_rows = eff_pairs;
+				*row_scale = Min(eff_pairs / Max(node->plan_rows, 1.0), 1.0);
+				*has_probe = true;
+				return Min(oc + call_cost, node->total_cost);
+			}
 		}
 	}
 	if (IsA(node, SubqueryScan))
@@ -501,11 +591,13 @@ plan_equiv_cost(const PlannedStmt *stmt, const Plan *node, double unnest_fanout,
 		const Plan *sub = ((const SubqueryScan *) node)->subplan;
 		double		ss = 1.0,
 					srows = 0.0;
-		const Cost	sc = plan_equiv_cost(stmt, sub, unnest_fanout, &ss, &srows);
+		bool		sp = false;
+		const Cost	sc = plan_equiv_cost(stmt, sub, unnest_fanout, &ss, &srows, &sp);
 		const Cost	own = Max(node->total_cost - (sub != NULL ? sub->total_cost : 0.0), 0.0);
 
 		*row_scale = ss;
 		*eff_rows = srows;
+		*has_probe = sp;
 		return Min(sc + own * ss, node->total_cost);
 	}
 	if (IsA(node, Append) || IsA(node, MergeAppend))
@@ -516,20 +608,24 @@ plan_equiv_cost(const PlannedStmt *stmt, const Plan *node, double unnest_fanout,
 		double		w_rows = 0.0,
 					s_rows = 0.0,
 					e_rows = 0.0;
+		bool		any_probe = false;
 
 		foreach_ptr(Plan, child, plans)
 		{
 			double		cs = 1.0,
 						crows = 0.0;
+			bool		cp = false;
 
-			sum += plan_equiv_cost(stmt, child, unnest_fanout, &cs, &crows);
+			sum += plan_equiv_cost(stmt, child, unnest_fanout, &cs, &crows, &cp);
 			raw += child->total_cost;
 			w_rows += child->plan_rows;
 			s_rows += child->plan_rows * cs;
 			e_rows += crows;
+			any_probe = any_probe || cp;
 		}
 		*row_scale = w_rows > 0.0 ? s_rows / w_rows : 1.0;
 		*eff_rows = e_rows;
+		*has_probe = any_probe;
 		return Min(sum + Max(node->total_cost - raw, 0.0) * (*row_scale), node->total_cost);
 	}
 	{
@@ -537,14 +633,19 @@ plan_equiv_cost(const PlannedStmt *stmt, const Plan *node, double unnest_fanout,
 					rs = 1.0,
 					lrows = 0.0,
 					rrows = 0.0;
-		const Cost	lc = plan_equiv_cost(stmt, node->lefttree, unnest_fanout, &ls, &lrows);
-		const Cost	rc = plan_equiv_cost(stmt, node->righttree, unnest_fanout, &rs, &rrows);
+		bool		lp = false,
+					rp = false;
+		const Cost	lc = plan_equiv_cost(stmt, node->lefttree, unnest_fanout, &ls, &lrows, &lp);
+		const Cost	rc = plan_equiv_cost(stmt, node->righttree, unnest_fanout, &rs, &rrows, &rp);
 		const Cost	raw = (node->lefttree != NULL ? node->lefttree->total_cost : 0.0) +
 			(node->righttree != NULL ? node->righttree->total_cost : 0.0);
 		const Cost	own = Max(node->total_cost - raw, 0.0);
 
 		*row_scale = ls * rs;
 		*eff_rows = node->plan_rows * (*row_scale);
+		if (same_cte_self_join(node))
+			*eff_rows = Max(*eff_rows, Min(lrows, rrows));
+		*has_probe = lp || rp;
 		return Min(lc + rc + own * (*row_scale), node->total_cost);
 	}
 }
@@ -554,11 +655,12 @@ sift_agg_plan_equiv_cost(const PlannedStmt *plain, const PlannedStmt *rewritten)
 {
 	double		scale = 1.0,
 				eff_rows = 0.0;
+	bool		has_probe = false;
 	const double fanout = rewritten != NULL ? rewritten_unnest_fanout(rewritten->planTree) : -1.0;
 
 	if (plain == NULL || plain->planTree == NULL)
 		return 0.0;
-	return plan_equiv_cost(plain, plain->planTree, fanout, &scale, &eff_rows);
+	return plan_equiv_cost(plain, plain->planTree, fanout, &scale, &eff_rows, &has_probe);
 }
 
 bool

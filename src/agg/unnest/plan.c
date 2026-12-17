@@ -577,13 +577,36 @@ sift_agg_unnest_read_share(const AggPlan *p, double join_rows)
  * columns keep are decoded; the pairs of the statement stand for no fewer rows of the table than PostgreSQL clamps its estimate to (one row). The rows read take the guess of a generic plan for a
  * qual of $n, as the rows of the normal plan do: priced for every row against a normal plan priced for the guess, the scan lost to a plan it runs in half the time (col/agg/generic)
  */
+static Cost
+residual_qual_per_tuple(const AggPlan *p, const List *quals)
+{
+	Cost		total = 0.0;
+
+	foreach_node(RestrictInfo, r, quals)
+	{
+		QualCost	qc;
+
+		if (!list_member_ptr(p->key_quals, r) && IsA(r->clause, ScalarArrayOpExpr) &&
+			!((const ScalarArrayOpExpr *) r->clause)->useOr)
+		{
+			cost_qual_eval_node(&qc, (Node *) r->clause, p->root);
+			total += qc.per_tuple;
+		}
+	}
+	return total;
+}
+
 Cost
 sift_agg_unnest_pairs_cost(const AggPlan *p, const RelOptInfo *input_rel)
 {
 	const List *quals = p->rel->baserestrictinfo;
+	const double fact_kept = p->elem_rel != NULL && p->elem_rel->tuples > 0 ? input_rel->rows / p->elem_rel->tuples : input_rel->rows;
+	const double dim_sel = p->xseed != NULL && p->xseed->ndims > 0 ? Min(Max(fact_kept / Max(p->rel->rows, 1.0), 0.0), 1.0) : 1.0;
 	const double guess = clauselist_selectivity(p->root, quals_of(quals, true), 0, JOIN_INNER, NULL),
 				unnest_rows = sift_agg_unnest_rows(p, input_rel->rows),
 				read = sift_agg_unnest_read_share(p, input_rel->rows);
+	const double pull_share = dim_sel < 1.0 ? Min(read, read * dim_sel + 1.75 * read / PULL_ROW_OPS) : read;
+	const Cost	res_qual = residual_qual_per_tuple(p, quals);
 	int			heavy = 0;
 	int			fused_cols = 0;
 
@@ -606,7 +629,7 @@ sift_agg_unnest_pairs_cost(const AggPlan *p, const RelOptInfo *input_rel)
 			heavy += sift_agg_kind_distinct(a->kind) || a->kind == SAGG_OSA;
 	}
 	heavy += fused_cols;
-	return (unnest_rows * (1 + HEAVY_AGG_PAIR_FACTOR * heavy) + read * guess * p->rel->tuples * PULL_ROW_OPS) * cpu_operator_cost + reread_cost(p);
+	return (unnest_rows * (1 + HEAVY_AGG_PAIR_FACTOR * heavy) + pull_share * guess * p->rel->tuples * PULL_ROW_OPS) * cpu_operator_cost + pull_share * guess * p->rel->tuples * res_qual + reread_cost(p);
 }
 
 static void

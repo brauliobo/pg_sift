@@ -306,18 +306,17 @@ route_member_matches(ScopePlan *p, const RelOptInfo *dim, AttrNumber fact_att, i
 		SiftScopeLeg legs[2];
 		int			nlegs;
 
+		if (!(p->summary != NULL ? p->scope->derived_layout(p->irel, p->summary, &p->layout) : p->scope->layout(p->irel, o, &p->layout)))
+			continue;
+		if (sift_agg_scope_fact_attno(p, p->layout.member_col) != fact_att)
+			continue;
 		if (sift_scope_pairs_multiset(owner, sift_scope_specs(owner)->s[o]))
 			continue;
 		nlegs = sift_scope_legs(owner, o, legs);
 		if (nlegs > 0 && dim_has_rel(p->root, dim, legs[0].rel))
 			continue;
-		if (!(p->summary != NULL ? p->scope->derived_layout(p->irel, p->summary, &p->layout) : p->scope->layout(p->irel, o, &p->layout)))
-			continue;
-		if (sift_agg_scope_fact_attno(p, p->layout.member_col) == fact_att)
-		{
-			*ord = o;
-			ok = true;
-		}
+		*ord = o;
+		ok = true;
 	}
 	sift_agg_scope_close(p);
 	return ok;
@@ -325,7 +324,7 @@ route_member_matches(ScopePlan *p, const RelOptInfo *dim, AttrNumber fact_att, i
 
 /* The scope index ix routes the fact itself, or through a scope summary of the fact built on it (summary: its oid) */
 bool
-sift_agg_scope_route_find(ScopePlan *p, IndexOptInfo *ix, Oid *summary, ScopeRouteMatch match, void *arg)
+sift_agg_scope_route_find(ScopePlan *p, IndexOptInfo *ix, AttrNumber fact_att, Oid *summary, ScopeRouteMatch match, void *arg)
 {
 	if (sift_agg_scope_index_usable(p, ix) && match(p, arg))
 	{
@@ -335,7 +334,9 @@ sift_agg_scope_route_find(ScopePlan *p, IndexOptInfo *ix, Oid *summary, ScopeRou
 	}
 	if (summary != NULL)
 		foreach_node(IndexOptInfo, candidate, p->fact->indexlist)
-			if (candidate->relam == sift_catalog()->scope_am && sift_agg_scope_candidate(p, p->fact, candidate) &&
+			if (candidate->relam == sift_catalog()->scope_am &&
+				(candidate->nkeycolumns < 1 || candidate->indexkeys[0] == 0 || candidate->indexkeys[0] == fact_att) &&
+				sift_agg_scope_candidate(p, p->fact, candidate) &&
 				p->index == ix && match(p, arg))
 			{
 				*summary = candidate->indexoid;
@@ -365,7 +366,9 @@ sift_agg_scope_route_member(const SiftScopeOps *scope, PlannerInfo *root, RelOpt
 	ScopePlan	p = {.scope = scope,.root = root,.fact = fact,.index = ix,.route = true};
 	MemberRoute m = {dim, fact_att, ord};
 
-	if (!sift_agg_scope || fact->reloptkind != RELOPT_BASEREL || !sift_agg_plain_table(planner_rt_fetch(fact->relid, root)))
+	if (!sift_agg_scope || fact->reloptkind != RELOPT_BASEREL || !sift_agg_plain_table(planner_rt_fetch(fact->relid, root)) ||
+		(dim != NULL && dim->reloptkind == RELOPT_BASEREL && dim->baserestrictinfo == NIL &&
+		 planner_rt_fetch(dim->relid, root)->rtekind == RTE_RELATION))
 		return false;
-	return sift_agg_scope_route_find(&p, ix, summary, member_route_match, &m);
+	return sift_agg_scope_route_find(&p, ix, fact_att, summary, member_route_match, &m);
 }

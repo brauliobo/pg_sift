@@ -856,7 +856,7 @@ sift_agg_scope_route_key(const SiftScopeOps *scope, PlannerInfo *root, RelOptInf
 
 	if (!sift_agg_scope || fact->reloptkind != RELOPT_BASEREL || !sift_agg_plain_table(planner_rt_fetch(fact->relid, root)) || !sift_agg_scope_pairs_ok(&p))
 		return false;
-	return sift_agg_scope_route_find(&p, ix, summary, key_route_match, &k);
+	return sift_agg_scope_route_find(&p, ix, fact_att, summary, key_route_match, &k);
 }
 
 static void

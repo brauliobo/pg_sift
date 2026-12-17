@@ -517,7 +517,7 @@ typedef bool (*ScopeJoinFlatten) (const JoinExpr *j, List **rtis, List **quals, 
 extern List *sift_agg_scope_quals(const Node *quals);
 extern bool sift_agg_scope_flatten(Node *n, List **rtis, List **quals, ScopeJoinFlatten join, void *arg);
 typedef bool (*ScopeRouteMatch) (ScopePlan *p, void *arg);
-extern bool sift_agg_scope_route_find(ScopePlan *p, IndexOptInfo *ix, Oid *summary, ScopeRouteMatch match, void *arg);
+extern bool sift_agg_scope_route_find(ScopePlan *p, IndexOptInfo *ix, AttrNumber fact_att, Oid *summary, ScopeRouteMatch match, void *arg);
 extern bool sift_agg_scope_route_match_query(ScopePlan *p, int ord, AttrNumber fact_att, AttrNumber pairs_att, Expr **keys_out);
 extern bool sift_agg_scope_compile_member_cover(ScopePlan *p, Expr *clause);
 extern bool sift_agg_scope_topk_in_reach(const ScopePlan *p);
