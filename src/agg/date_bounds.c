@@ -395,6 +395,23 @@ date_in_range_depth(Node *n, int32 lo, int32 hi, bool allow_inf, Node *quals, Li
 		bool		has_nb,
 					has_ne;
 
+		if (depth < 4 && is_orclause(c) && ((BoolExpr *) c)->args != NIL)
+		{
+			bool		all_in = true;
+
+			foreach_ptr(Node, arm, ((BoolExpr *) c)->args)
+				if (!date_in_range_depth(n, lo, hi, allow_inf, arm, rtable, depth + 1))
+				{
+					all_in = false;
+					break;
+				}
+			if (all_in)
+			{
+				list_free(qlist);
+				return true;
+			}
+			continue;
+		}
 		if (!date_cmp_bound(c, (const Var *) n, rtable, &strat, &blo, &bhi, &has_nb, &has_ne))
 			continue;
 		if (strat == BTEqualStrategyNumber)
@@ -794,8 +811,8 @@ date_arg_bounds(const Node *e, Node *quals, List *rtable, List *queries, int32 *
 	return has_lo && has_hi && dlo <= dhi;
 }
 
-bool
-agg_ts_arg_safe_in_quals(const Node *ts_arg, Node *quals, List *rtable, List *queries, bool check_hi)
+static bool
+ts_arg_safe_in_quals_depth(const Node *ts_arg, Node *quals, List *rtable, List *queries, bool check_hi, int depth)
 {
 	const Var  *v;
 	List	   *qlist;
@@ -840,6 +857,24 @@ agg_ts_arg_safe_in_quals(const Node *ts_arg, Node *quals, List *rtable, List *qu
 		int32		dlo, dhi;
 		Const	   *k;
 		Datum		lo, hi;
+
+		if (depth < 4 && is_orclause(c) && ((BoolExpr *) c)->args != NIL)
+		{
+			bool		all_safe = true;
+
+			foreach_ptr(Node, arm, ((BoolExpr *) c)->args)
+				if (!ts_arg_safe_in_quals_depth((const Node *) v, arm, rtable, queries, check_hi, depth + 1))
+				{
+					all_safe = false;
+					break;
+				}
+			if (all_safe)
+			{
+				safe = true;
+				break;
+			}
+			continue;
+		}
 		if (IsA(c, OpExpr) && list_length(((const OpExpr *) c)->args) == 2 &&
 			get_opcode(((const OpExpr *) c)->opno) == F_ELEM_CONTAINED_BY_RANGE &&
 			same_date_var(linitial(((const OpExpr *) c)->args), v))
@@ -872,6 +907,12 @@ agg_ts_arg_safe_in_quals(const Node *ts_arg, Node *quals, List *rtable, List *qu
 	}
 	list_free(qlist);
 	return safe;
+}
+
+bool
+agg_ts_arg_safe_in_quals(const Node *ts_arg, Node *quals, List *rtable, List *queries, bool check_hi)
+{
+	return ts_arg_safe_in_quals_depth(ts_arg, quals, rtable, queries, check_hi, 0);
 }
 
 bool

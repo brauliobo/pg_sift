@@ -765,6 +765,27 @@ bind_payload(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, SiftPreaggStored *stor
 typedef struct TwoTryArg { TwoPreaggCtx *ctx; TwoPreaggTryFn try_fn; } TwoTryArg;
 
 static bool
+cal_grain_unusable(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, int month_leaf,
+				   const SiftPreaggElemBind *eb)
+{
+	const int	phys = month_leaf >= 0 ? sift_f2_offer_leaf(o, month_leaf) : -1;
+
+	if (month_leaf < 0 || eb->month_key_dim >= 0)
+		return false;
+	if (o->gd == NULL)
+		return true;
+	for (int d = 0; phys >= 0 && d < cd->ndims; d++)
+	{
+		const SiftPreaggDimKind kind = cd->dim_kind[d];
+
+		if (cd->dim_leaf[d] == phys &&
+			(kind == SIFT_PDIM_MONTH || sift_preagg_trunc_stride(kind) != 0))
+			return true;
+	}
+	return false;
+}
+
+static bool
 bind_payload_cb(void *arg, const SiftF2GranOffer *o, SiftPreaggStored *stored, const SiftDerivedRecord *rec, bool *incompat)
 {
 	TwoTryArg  *ta = (TwoTryArg *) arg;
@@ -785,7 +806,6 @@ bind_payload_cb(void *arg, const SiftF2GranOffer *o, SiftPreaggStored *stored, c
 			o, ctx->pcx, ctx->u->ps.pred, ctx->u->ps.npred, ctx->psets,
 			cand->eb.pred_dim, &cand->pp->cube[cand->cube], &cand->pbind,
 			allow_partial, NULL, NULL);
-
 		if (ppass != SIFT_PPASS_NONE &&
 			sift_agg_preagg_elem_cal_ok(o, ctx->pcx, ctx->month_leaf, &cand->pbind, &cand->eb, NULL, NULL))
 		{
@@ -794,10 +814,12 @@ bind_payload_cb(void *arg, const SiftF2GranOffer *o, SiftPreaggStored *stored, c
 				return (ctx->gran_data_rejected = true), false;
 			return ta->try_fn(ctx, o);
 		}
-		all_unusable &= sift_agg_preagg_preds_unusable_in_part_ex(
-			o, ctx->pcx, ctx->u->ps.pred, ctx->u->ps.npred,
-			ctx->psets, cand->eb.pred_dim, &cand->pp->cube[cand->cube], &cand->pbind,
-			allow_partial);
+		all_unusable &= ((o->gd == NULL || ppass != SIFT_PPASS_NONE) &&
+						 cal_grain_unusable(o, &cand->pp->cube[cand->cube], ctx->month_leaf, &cand->eb)) ||
+			sift_agg_preagg_preds_unusable_in_part_ex(
+				o, ctx->pcx, ctx->u->ps.pred, ctx->u->ps.npred,
+				ctx->psets, cand->eb.pred_dim, &cand->pp->cube[cand->cube], &cand->pbind,
+				allow_partial);
 	}
 	if (all_unusable) *incompat = true;
 	return false;
@@ -921,8 +943,29 @@ date_bounds_viable_for_month(const TwoPreaggCtx *ctx, int date_leaf, bool *decid
 }
 
 static bool
+plan_cube_refines_cal(const SiftPreaggCubeDesc *cd, int leaf, int64 target_stride, bool date_source)
+{
+	for (int d = 0; d < cd->ndims; d++)
+	{
+		const SiftPreaggDimKind kind = cd->dim_kind[d];
+		const int64 stride = sift_preagg_trunc_stride(kind);
+
+		if (cd->dim_leaf[d] == leaf &&
+			(kind == SIFT_PDIM_INT64 ||
+			 (kind == SIFT_PDIM_MONTH && date_source && sift_preagg_trunc_refines(SIFT_DATEBIN_MONTH, target_stride)) ||
+			 (stride != 0 && sift_preagg_trunc_is_date(kind) == date_source &&
+			  sift_preagg_trunc_refines(stride, target_stride))))
+			return true;
+	}
+	return false;
+}
+
+static bool
 stored_plan_layout_calendar_viable(const TwoPreaggCtx *ctx, const SiftPreaggStored *st)
 {
+	const int64 target_stride = ctx->cal_stride != 0 ? ctx->cal_stride : SIFT_DATEBIN_MONTH;
+	const bool	date_source = ctx->cal_stride != 0 ? ctx->cal_date_source : true;
+
 	if (st->granularity != SIFT_PREAGG_PART || st->plan_layout.ncubes <= 0)
 		return true;
 	for (int c = 0; c < st->plan_layout.ncubes; c++)
@@ -930,6 +973,8 @@ stored_plan_layout_calendar_viable(const TwoPreaggCtx *ctx, const SiftPreaggStor
 		const SiftPreaggCubeDesc *cd = &st->plan_layout.cube[c];
 		bool		cube_ok = true;
 
+		if (ctx->month_leaf >= 0 && !plan_cube_refines_cal(cd, ctx->month_leaf, target_stride, date_source))
+			continue;
 		for (int d = 0; d < cd->ndims; d++)
 		{
 			bool		decided = false;

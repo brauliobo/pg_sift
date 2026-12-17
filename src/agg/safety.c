@@ -446,7 +446,7 @@ planned_constant(const RaiseCall *c, const RaiseWalk *w)
 static bool
 raising_call(const RaiseCall *c, RaiseWalk *w)
 {
-	Node	   *quals = w->depth == 0 && w->quals != NULL && (list_length(w->queries) == Max(w->base_queries, 1)) ? w->quals : NULL;
+	Node	   *quals = w->depth == 0 && w->quals != NULL && list_length(w->queries) == w->base_queries ? w->quals : NULL;
 	List	   *queries = (w->virtual_top && list_length(w->queries) == 1) ? NIL : w->queries;
 	Query	   *cur_query = queries != NIL ? (Query *) llast(queries) : NULL;
 	List	   *rtable = cur_query != NULL ? cur_query->rtable : NIL;
@@ -737,6 +737,36 @@ raising_walker(Node *n, RaiseWalk *w)
 		return true;
 	if (IsA(n, SubLink) && ((row_sublink(((SubLink *) n)->subLinkType) && !agg_query_one_row(castNode(Query, ((SubLink *) n)->subselect))) || sublink_raises((SubLink *) n, w)))
 		return true;
+	if (IsA(n, CaseExpr))
+	{
+		CaseExpr   *ce = (CaseExpr *) n;
+		Node	   *saved_quals = w->quals;
+		const int	saved_base = w->base_queries;
+		const int	cur_len = list_length(w->queries);
+
+		if (raising_walker((Node *) ce->arg, w))
+			return true;
+		foreach_node(CaseWhen, cw, ce->args)
+		{
+			bool		r;
+
+			if (raising_walker((Node *) cw->expr, w))
+				return true;
+			if (ce->arg == NULL && cw->expr != NULL)
+			{
+				w->quals = (saved_quals != NULL && cur_len == saved_base) ?
+					(Node *) make_andclause(list_make2(saved_quals, cw->expr)) :
+					(Node *) cw->expr;
+				w->base_queries = cur_len;
+			}
+			r = raising_walker((Node *) cw->result, w);
+			w->quals = saved_quals;
+			w->base_queries = saved_base;
+			if (r)
+				return true;
+		}
+		return raising_walker((Node *) ce->defresult, w);
+	}
 	if ((IsA(n, RowCompareExpr) && row_compare_raises((RowCompareExpr *) n, w)) ||
 		(IsA(n, MinMaxExpr) && support_call_raises(lookup_type_cache(((MinMaxExpr *) n)->minmaxtype, TYPECACHE_CMP_PROC)->cmp_proc, ((MinMaxExpr *) n)->args, INT4OID,
 												   ((MinMaxExpr *) n)->inputcollid, w)))

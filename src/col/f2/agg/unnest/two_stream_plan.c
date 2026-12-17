@@ -212,13 +212,36 @@ map_resid_vars(Node *n, MapVars *ctx)
 	return expression_tree_mutator(n, map_resid_vars, ctx);
 }
 
+static Node *
+canon_base_vars(Node *n, const SiftAggExt *bx)
+{
+	if (n == NULL)
+		return NULL;
+	if (IsA(n, Var))
+	{
+		Var *v = castNode(Var, n);
+
+		if (v->varattno > 0 && v->varattno <= bx->nrcol)
+			for (int i = 0; i < v->varattno - 1; i++)
+				if (sift_agg_col_same(&bx->rcol[v->varattno - 1], &bx->rcol[i]))
+				{
+					Var *out = copyObject(v);
+
+					out->varattno = i + 1;
+					return (Node *) out;
+				}
+		return n;
+	}
+	return expression_tree_mutator(n, canon_base_vars, (void *) bx);
+}
+
 static bool
 same_resid(const StreamArm *a, const SiftAggSpec *b, Node *l, Node *r)
 {
 	MapVars ctx = {.arm = a,.base = b,.ok = true};
 	Node *mapped = map_resid_vars(l, &ctx);
 
-	return ctx.ok && same_expr(a, mapped, r);
+	return ctx.ok && same_expr(a, mapped, canon_base_vars(r, b->ext));
 }
 
 static bool
