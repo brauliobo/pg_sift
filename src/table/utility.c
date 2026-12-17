@@ -790,7 +790,7 @@ tbl_utility_run(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUti
 	bool		outer = rewriting;
 	bool		outer_full = vacuum_full_rewrite;
 	bool		reindex = reindex_concurrently(parse);
-	bool		wake_reindex;
+	bool		wake_reindex = false;
 	DropStmt   *drop = IsA(parse, DropStmt) ? castNode(DropStmt, parse) : NULL;
 	List	   *formats = formats_of(relids);
 	List	   *rebuilt = sift_tbl_rebind_read(reindex);
