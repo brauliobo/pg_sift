@@ -14,6 +14,8 @@
 #include "agg/engine.h"
 
 struct AggPlan;
+struct SiftAggScanSrc;
+struct SiftAggStarRun;
 struct SiftScopeRouter;
 struct SiftStoreOps;
 
@@ -47,6 +49,10 @@ extern int sift_agg_route_keys(Oid type, Datum value, int64 *stack, int capacity
 extern const struct SiftScopeRouter *sift_agg_scope_route_build(const struct SiftStoreOps *ops, Relation index, Oid summary_oid, int ord, ExprState *keys, ExprContext *econtext, Snapshot snap,
 															  MemoryContext cx);
 extern void sift_agg_scope_route_begin(SiftAggSpec *spec, PlanState *ps, int eflags);
+extern void sift_agg_scope_route_bind_star(SiftAggSpec *spec, struct SiftAggScanSrc *sources, int nsources,
+										   struct SiftAggStarRun *star, Snapshot snap, MemoryContext cx);
+extern void sift_agg_scope_route_clear_star(SiftAggSpec *spec, struct SiftAggScanSrc *sources, int nsources);
+extern bool sift_agg_scope_routers_equal(const struct SiftAggScanSrc *a, const struct SiftAggScanSrc *b);
 /* the router of the scan of spec: of its scope conjunct (agg/scope/marker.h), else of its route; NULL: every granule */
 extern const struct SiftScopeRouter *sift_agg_scope_router(const SiftAggSpec *spec);
 extern void sift_agg_scope_route_explain(const SiftAggScopeRoute *r, Oid indexoid, ExplainState *es);

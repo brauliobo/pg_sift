@@ -17,9 +17,12 @@
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
 
+#include "agg/exec/int.h"
 #include "agg/scalar.h"
 #include "agg/scope/marker.h"
 #include "agg/scope/route.h"
+#include "agg/star/run.h"
+#include "agg/star/star.h"
 #include "col/scope/scope.h"
 #include "core/store/ops.h"
 
@@ -98,7 +101,7 @@ sift_agg_scope_route_begin(SiftAggSpec *spec, PlanState *ps, int eflags)
 	const SiftStoreOps *ops;
 	Relation	index;
 
-	if (r == NULL || (eflags & EXEC_FLAG_EXPLAIN_ONLY))
+	if (r == NULL || r->keys == NULL || (eflags & EXEC_FLAG_EXPLAIN_ONLY))
 		return;
 	ops = sift_store_ops_require(spec->relid, false);
 	index = index_open(spec->relid, AccessShareLock);
@@ -106,6 +109,68 @@ sift_agg_scope_route_begin(SiftAggSpec *spec, PlanState *ps, int eflags)
 	if (r->router != NULL)
 		ops->scope->router_counts(r->router, &r->kept, &r->total);
 	index_close(index, NoLock);
+}
+
+void
+sift_agg_scope_route_clear_star(SiftAggSpec *spec, SiftAggScanSrc *sources, int nsources)
+{
+	SiftAggScopeRoute *r = spec != NULL ? spec->route : NULL;
+
+	if (r == NULL || r->keys != NULL)
+		return;
+	r->router = NULL;
+	r->kept = 0;
+	r->total = 0;
+	for (int k = 0; k < nsources; k++)
+		sources[k].router = sift_agg_scope_router(spec);
+}
+
+void
+sift_agg_scope_route_bind_star(SiftAggSpec *spec, SiftAggScanSrc *sources, int nsources,
+							   SiftAggStarRun *star, Snapshot snap, MemoryContext cx)
+{
+	SiftAggScopeRoute *r = spec != NULL ? spec->route : NULL;
+	const SiftStarDim *dim;
+	Relation	summary;
+
+	if (r == NULL || r->keys != NULL)
+		return;
+	sift_agg_scope_route_clear_star(spec, sources, nsources);
+	if (star == NULL || nsources != 1 || sources[0].index == NULL ||
+		sources[0].ops == NULL || sources[0].ops->scope == NULL ||
+		sources[0].ops->scope->build_member_router == NULL ||
+		sources[0].ops->scope->router_counts == NULL)
+		return;
+	dim = sift_agg_star_dim_try(star, r->dim);
+	if (dim == NULL || dim->shape.kcls[0] != SSC_INT || dim->shape.null_safe ||
+		dim->shape.date_to_ts_mask || dim->shape.dim_date_to_ts_mask || dim->exact == NULL)
+		return;
+	summary = OidIsValid(r->summary_oid) ? try_index_open(r->summary_oid, AccessShareLock) : sources[0].index;
+	if (summary == NULL)
+		return;
+	r->router = sources[0].ops->scope->build_member_router(sources[0].index, summary, r->ord, snap, dim->exact, (int) dim->nexact, cx);
+	if (summary != sources[0].index)
+	{
+		if (r->router != NULL)
+			pgstat_count_index_scan(summary);
+		index_close(summary, NoLock);
+	}
+	if (r->router != NULL)
+	{
+		sources[0].ops->scope->router_counts(r->router, &r->kept, &r->total);
+		sources[0].router = sift_agg_scope_router(spec);
+	}
+}
+
+bool
+sift_agg_scope_routers_equal(const SiftAggScanSrc *a, const SiftAggScanSrc *b)
+{
+	if (a->router == b->router)
+		return true;
+	if (a->router == NULL || b->router == NULL || a->ops == NULL || a->ops->scope == NULL ||
+		a->ops->scope->router_equal == NULL)
+		return false;
+	return a->ops->scope->router_equal(a->router, b->router);
 }
 
 const struct SiftScopeRouter *
@@ -121,7 +186,7 @@ sift_agg_scope_route_explain(const SiftAggScopeRoute *r, Oid indexoid, ExplainSt
 {
 	Relation	index;
 
-	if (r == NULL)
+	if (r == NULL || (r->keys == NULL && (!es->analyze || r->router == NULL)))
 		return;
 	index = index_open(OidIsValid(r->summary_oid) ? r->summary_oid : indexoid, AccessShareLock);
 	ExplainPropertyText("Scope Route", psprintf("%s (%s)", RelationGetRelationName(index), sift_scope_specs(index)->s[r->ord]->key_name), es);

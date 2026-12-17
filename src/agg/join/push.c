@@ -635,7 +635,7 @@ push_begin(CustomScanState *node, EState *estate, int eflags)
 	st->resno = intVal(lsecond(join));
 	st->elemtype = (Oid) intVal(lthird(join));
 	st->semi = boolVal(lthird(cs->custom_private));
-	if (st->spec->route != NULL)
+	if (st->spec->route != NULL && st->spec->route->keys != NULL)
 		st->scope_key = ExecInitExpr(st->spec->route->keys, &node->ss.ps);
 	st->ops = sift_store_ops_require(st->spec->relid, st->spec->is_table);
 	st->index = st->spec->is_table ? NULL : index_open(st->spec->relid, AccessShareLock);
@@ -721,7 +721,7 @@ push_route(PushState *st, EState *estate)
 {
 	SiftAggScopeRoute *route = st->spec->route;
 
-	if (route == NULL)
+	if (route == NULL || route->keys == NULL || st->scope_key == NULL)
 		return;
 	route->router = sift_agg_scope_route_build(st->ops, st->index, route->summary_oid, route->ord, st->scope_key,
 											  st->css.ss.ps.ps_ExprContext, estate->es_snapshot, st->gcx);

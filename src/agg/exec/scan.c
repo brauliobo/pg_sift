@@ -11,6 +11,7 @@
 #include "agg/exec/int.h"
 #include "agg/open_scan.h"
 #include "agg/qual/qual.h"
+#include "agg/scope/route.h"
 #include "core/memtrack.h"
 
 /* The hits of the text query of the plan, NULL without one: opened for one scan of the index and closed with it (each pass of a star join reads them again) */
@@ -254,6 +255,10 @@ exec_agg_scan(SiftAggState *st, Snapshot snap)
 	if (spec->ext != NULL && st->star != NULL)
 	{
 		pass0 = sift_agg_star_open(st->star, 0, st->nsources);
+		if (pass0 == SSO_SCAN && sift_agg_star_one_pass(st->star))
+			sift_agg_scope_route_bind_star(st->spec, st->sources, st->nsources, st->star, snap, st->css.ss.ps.state->es_query_cxt);
+		else
+			sift_agg_scope_route_clear_star(st->spec, st->sources, st->nsources);
 		if (pass0 != SSO_DONE && !sift_agg_star_one_pass(st->star))
 		{
 			st->star_multipass = true;

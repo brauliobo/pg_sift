@@ -607,9 +607,37 @@ mroute_pad8(uint64 n)
 	return (n + 7) & ~UINT64CONST(7);
 }
 
+typedef struct MultiKeyList
+{
+	int64	   *keys;
+	uint32	   *offs;
+	uint32	   *cnts;
+	uint32		nmulti;
+	uint32		nkeys;
+	uint32		cap_keys;
+} MultiKeyList;
+
+static bool
+i64_contains(const int64 *v, uint32 n, int64 x)
+{
+	uint32		lo = 0,
+				hi = n;
+
+	while (lo < hi)
+	{
+		const uint32 mid = lo + (hi - lo) / 2;
+
+		if (v[mid] < x)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	return lo < n && v[lo] == x;
+}
+
 /* Batch sorted SEC_SCOPE_MEMBER_KEYS lookups over one open header, monotonic fence cursor, and cached 256-id block */
 static void
-members_keys(const SiftScopeMeta *m, const MemberAsk *a, int64 **keys, uint32 *nkeys, int64 **keyless, uint32 *nkeyless)
+members_keys(const SiftScopeMeta *m, const MemberAsk *a, int64 **keys, uint32 *nkeys, MultiKeyList *multi, int64 **keyless, uint32 *nkeyless)
 {
 	const SiftScopeSection *s = &m->member_keys;
 	const bool	use_pck2 = m->pair_ckpt_v2.len > 0;
@@ -618,12 +646,16 @@ members_keys(const SiftScopeMeta *m, const MemberAsk *a, int64 **keys, uint32 *n
 	uint32		cap = Max(a->n, 16);
 	uint32		cur_f = 0, blk_f = UINT32_MAX, blk_cnt = 0;
 	int64		blk_ids[SIFT_ENT_ROUTE_FENCE];
+	int64		tmp_stk[16];
+	int64	   *tmp = tmp_stk;
+	uint32		tmp_cap = lengthof(tmp_stk);
 
 	/* check-memory: allow the members of one IN list of the statement and the keys the summary gives them */
 	*keys = palloc(cap * sizeof(int64));
 	/* check-memory: allow the members of one IN list of the statement */
 	*keyless = palloc(Max(a->n, 1) * sizeof(int64));
 	*nkeys = *nkeyless = 0;
+	*multi = (MultiKeyList) {0};
 	if (a->n == 0)
 		return;
 	if (!use_pck2)
@@ -652,18 +684,18 @@ members_keys(const SiftScopeMeta *m, const MemberAsk *a, int64 **keys, uint32 *n
 		CHECK_FOR_INTERRUPTS();
 		if (use_pck2)
 		{
-			const uint32 avail = cap - *nkeys;
-
-			cnt = sift_scope_member_keys(m, mem, *keys + *nkeys, avail);
+			cnt = sift_scope_member_keys(m, mem, tmp, tmp_cap);
 			if (cnt == 0)
 			{
 				(*keyless)[(*nkeyless)++] = mem;
 				continue;
 			}
-			if (cnt <= avail)
+			if (cnt > tmp_cap)
 			{
-				*nkeys += cnt;
-				continue;
+				tmp_cap = cnt;
+				/* check-memory: allow the keys the summary gives one member */
+				tmp = tmp == tmp_stk ? palloc(tmp_cap * sizeof(int64)) : repalloc(tmp, tmp_cap * sizeof(int64));
+				(void) sift_scope_member_keys(m, mem, tmp, cnt);
 			}
 		}
 		else
@@ -720,20 +752,12 @@ members_keys(const SiftScopeMeta *m, const MemberAsk *a, int64 **keys, uint32 *n
 			}
 			else if (ref >= h.nhome_keys)
 				goto all_keyless;
-		}
-		if (*nkeys + cnt > cap)
-		{
-			cap = 2 * cap + cnt;
-			/* check-memory: allow the keys the summary gives the members of one IN list */
-			*keys = repalloc(*keys, cap * sizeof(int64));
-		}
-		if (use_pck2)
-		{
-			(void) sift_scope_member_keys(m, mem, *keys + *nkeys, cnt);
-			*nkeys += cnt;
-		}
-		else
-		{
+			if (cnt > tmp_cap)
+			{
+				tmp_cap = cnt;
+				/* check-memory: allow the keys the summary gives one member */
+				tmp = tmp == tmp_stk ? palloc(tmp_cap * sizeof(int64)) : repalloc(tmp, tmp_cap * sizeof(int64));
+			}
 			for (uint32 q = 0; q < cnt; q++)
 			{
 				uint32		k = ref;
@@ -744,8 +768,43 @@ members_keys(const SiftScopeMeta *m, const MemberAsk *a, int64 **keys, uint32 *n
 					if (k >= h.nhome_keys)
 						goto all_keyless;
 				}
-				sift_scope_bytes_read(s, keys_off + (uint64) k * 8, 8, &(*keys)[(*nkeys)++]);
+				sift_scope_bytes_read(s, keys_off + (uint64) k * 8, 8, &tmp[q]);
 			}
+		}
+		cnt = sift_i64_sort_unique(tmp, cnt);
+		if (cnt == 1)
+		{
+			if (*nkeys + 1 > cap)
+			{
+				cap = 2 * cap + 1;
+				/* check-memory: allow the keys the summary gives the members of one IN list */
+				*keys = repalloc(*keys, cap * sizeof(int64));
+			}
+			(*keys)[(*nkeys)++] = tmp[0];
+		}
+		else
+		{
+			if (multi->offs == NULL)
+			{
+				/* check-memory: allow the multi-key members of one IN list */
+				multi->offs = palloc(a->n * sizeof(uint32));
+				/* check-memory: allow the multi-key members of one IN list */
+				multi->cnts = palloc(a->n * sizeof(uint32));
+				multi->cap_keys = Max(cnt * 2, 16);
+				/* check-memory: allow the keys of multi-key members of one IN list */
+				multi->keys = palloc(multi->cap_keys * sizeof(int64));
+			}
+			if (multi->nkeys + cnt > multi->cap_keys)
+			{
+				multi->cap_keys = 2 * multi->cap_keys + cnt;
+				/* check-memory: allow the keys of multi-key members of one IN list */
+				multi->keys = repalloc(multi->keys, multi->cap_keys * sizeof(int64));
+			}
+			multi->offs[multi->nmulti] = multi->nkeys;
+			multi->cnts[multi->nmulti] = cnt;
+			memcpy(multi->keys + multi->nkeys, tmp, cnt * sizeof(int64));
+			multi->nkeys += cnt;
+			multi->nmulti++;
 		}
 	}
 	*nkeys = sift_i64_sort_unique(*keys, *nkeys);
@@ -753,13 +812,15 @@ members_keys(const SiftScopeMeta *m, const MemberAsk *a, int64 **keys, uint32 *n
 
 all_keyless:
 	*nkeys = *nkeyless = 0;
+	multi->nmulti = 0;
 	for (uint32 i = 0; i < a->n; i++)
 		(*keyless)[(*nkeyless)++] = a->members[i];
 }
 
 /*
- * The granules that may hold a row of the members: those of their keys (a granule holds a row of a member of a key only where the summary names it for the key), and for a member of no key every
- * granule whose member zone holds it. Only for an integer member, every row in the summary (no null filter) and the pairs kept with it.
+ * The granules that may hold a row of the members: those of their keys (a granule holds a row of a member of a key only where the summary names it for the key; a member in several keys
+ * only where every one of its keys names it), and for a member of no key every granule whose member zone holds it. Only for an integer member, every row in the summary (no null filter) and
+ * the pairs kept with it.
  */
 static bool
 member_mask(const SiftScopeStorage *storage, SiftF2Store *store, const SiftPlanSnapshot *plan, const SiftScopeMeta *m, int ord, Snapshot snap, const void *arg, SiftScopeReadMask *mask)
@@ -768,12 +829,13 @@ member_mask(const SiftScopeStorage *storage, SiftF2Store *store, const SiftPlanS
 	SiftF2ScopeCfg cfg;
 	int64	   *keys, *keyless;
 	uint32		nkeys, nkeyless;
+	MultiKeyList multi;
 
-	sift_f2s_cfg(rel, store, ord, &cfg);
+	sift_f2s_storage_cfg(storage, store, ord, &cfg);
 	if ((m->pair_ckpt_v2.len == 0 && m->member_keys.len == 0) || (m->hdr.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_CODED_MEM)) || store->schema->cols[cfg.member_leaf].store != SIFT_COLS_INT ||
-		!sift_f2s_deltas_clear(rel, store, ord, plan->manifest_version))
+		!(storage->summaries == rel ? sift_f2s_deltas_clear(rel, store, ord, plan->manifest_version) : sift_f2s_cfg_deltas_clear(rel, store, &cfg, NULL, plan->manifest_version)))
 		return false;
-	members_keys(m, arg, &keys, &nkeys, &keyless, &nkeyless);
+	members_keys(m, arg, &keys, &nkeys, &multi, &keyless, &nkeyless);
 	if (nkeyless == 0)
 		sift_scope_rmask_members(m, keys, nkeys, NULL, 0, NULL, mask);
 	else
@@ -786,7 +848,57 @@ member_mask(const SiftScopeStorage *storage, SiftF2Store *store, const SiftPlanS
 		sift_scope_rmask_members(m, keys, nkeys, keyless, nkeyless, &(SiftScopeGranSource) {.arg = p,.head = member_head}, mask);
 		named_parts_close(rel, heap);
 	}
+	if (multi.nmulti > 0)
+	{
+		const uint32 words = (uint32) ((mask->n + 63) / 64);
+		bool		added = false;
+
+		for (uint32 j = 0; j < multi.nmulti; j++)
+		{
+			const int64 *mk = multi.keys + multi.offs[j];
+			const uint32 cnt = multi.cnts[j];
+			bool		covered = false;
+			SiftScopeReadMask inter;
+
+			for (uint32 q = 0; q < cnt; q++)
+				if (i64_contains(keys, nkeys, mk[q]))
+				{
+					covered = true;
+					break;
+				}
+			if (covered)
+				continue;
+			sift_scope_rmask_members(m, &mk[0], 1, NULL, 0, NULL, &inter);
+			for (uint32 q = 1; q < cnt; q++)
+			{
+				SiftScopeReadMask km;
+
+				sift_scope_rmask_members(m, &mk[q], 1, NULL, 0, NULL, &km);
+				for (uint32 w = 0; w < words; w++)
+					inter.want[w] &= km.want[w];
+				pfree(km.want);
+			}
+			for (uint32 w = 0; w < words; w++)
+				mask->want[w] |= inter.want[w];
+			pfree(inter.want);
+			added = true;
+		}
+		if (added)
+		{
+			mask->kept = 0;
+			for (uint32 w = 0; w < words; w++)
+				mask->kept += (uint64) sift_pc64(mask->want[w]);
+		}
+	}
 	return mask_worth(mask);
+}
+
+SiftScopeRouter *
+sift_f2_scope_build_member_router_storage(const SiftScopeStorage *storage, int ord, Snapshot snap, const int64 *members, uint32 nmembers, MemoryContext mcxt)
+{
+	const MemberAsk ask = {members, nmembers};
+
+	return build_router(storage, ord, snap, member_mask, &ask, mcxt);
 }
 
 /* The router of scope ord for the members of an IN list (pred) of its member leaf; NULL when it is another leaf's or the scope does not route it */
@@ -850,6 +962,33 @@ route_part(const SiftScopeRouter *r, uint64 part_gen)
 
 uint32
 sift_scope_router_nparts(const SiftScopeRouter *r) { return r->parts_touched; }
+
+uint32
+sift_scope_router_part_ngranules(const SiftScopeRouter *r, uint64 part_gen)
+{
+	const SiftScopeRoutePart *p = route_part(r, part_gen);
+
+	return p != NULL ? p->ngranules : 0;
+}
+
+bool
+sift_scope_router_equal(const SiftScopeRouter *a, const SiftScopeRouter *b)
+{
+	uint32		words;
+
+	if (a == b)
+		return true;
+	if (a == NULL || b == NULL || a->mask.n != b->mask.n || a->mask.kept != b->mask.kept || a->nparts != b->nparts)
+		return false;
+	words = (uint32) ((a->mask.n + 63) / 64);
+	if (words > 0 && memcmp(a->mask.want, b->mask.want, (Size) words * sizeof(uint64)) != 0)
+		return false;
+	for (uint32 i = 0; i < a->nparts; i++)
+		if (a->parts[i].part_gen != b->parts[i].part_gen || a->parts[i].base != b->parts[i].base ||
+			a->parts[i].ngranules != b->parts[i].ngranules || a->parts[i].wanted != b->parts[i].wanted)
+			return false;
+	return true;
+}
 
 bool
 sift_scope_router_wants_part(const SiftScopeRouter *r, uint64 part_gen)

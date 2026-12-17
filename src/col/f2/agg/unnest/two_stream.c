@@ -10,6 +10,7 @@
 #include "agg/acc.h"
 #include "agg/batch.h"
 #include "agg/datum.h"
+#include "agg/scope/route.h"
 #include "agg/settings.h"
 #include "agg/unnest/cells_int.h"
 #include "col/f2/agg/unnest/int.h"
@@ -752,6 +753,9 @@ sift_two_stream(const SiftAggSpec *spec, List *inputs, List *arms, List *id_attn
 			opened |= UINT32_C(1) << base_idx;
 			if (sift_agg_star_open(bst->star, 0, bst->nsources) != SSO_SCAN || !sift_agg_star_one_pass(bst->star))
 				plan->narms = 0;
+			else
+				sift_agg_scope_route_bind_star(bst->spec, bst->sources, bst->nsources, bst->star,
+											   bst->css.ss.ps.state->es_snapshot, bst->css.ss.ps.state->es_query_cxt);
 		}
 		for (int a = 0; a < plan->narms; a++)
 		{
@@ -762,6 +766,13 @@ sift_two_stream(const SiftAggSpec *spec, List *inputs, List *arms, List *id_attn
 			opened |= UINT32_C(1) << a;
 			if (sift_agg_star_open(st->star, 0, st->nsources) != SSO_SCAN || !sift_agg_star_one_pass(st->star))
 				plan->narms = a;
+			else
+			{
+				sift_agg_scope_route_bind_star(st->spec, st->sources, st->nsources, st->star,
+											   st->css.ss.ps.state->es_snapshot, st->css.ss.ps.state->es_query_cxt);
+				if (!sift_agg_scope_routers_equal(&plan->base->state->sources[0], &st->sources[0]))
+					plan->narms = a;
+			}
 		}
 		if (plan->narms >= 2 && plan->base < plan->arm + plan->narms && sift_two_stream_bind(plan))
 		{

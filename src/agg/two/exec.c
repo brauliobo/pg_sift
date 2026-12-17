@@ -21,6 +21,7 @@
 #include "agg/explain.h"
 #include "agg/qual/qual.h"
 #include "agg/safety.h"
+#include "agg/scope/route.h"
 #include "agg/star/run.h"
 #include "agg/two/exec_int.h"
 #include "agg/unnest/cells.h"
@@ -165,9 +166,13 @@ arm_star_open(SiftAggState *ist, const SiftTwoExtPlan *plan)
 	if (d >= 0 && !OidIsValid(plan->dead_lookup.plan.lookup_relid) &&
 		agg_lookup_skip_unsafe(list_nth(ist->css.custom_ps, d), x->dim[d].probed, NULL))
 		d = -1;
-	return sift_agg_star_open_deferred(ist->star, ist->nsources, d) == SSO_SCAN &&
-		sift_agg_star_one_pass(ist->star) &&
-		ist->sources[0].ops->jsonb->two_lookup_distinct_ok(ist->star, plan);
+	if (sift_agg_star_open_deferred(ist->star, ist->nsources, d) != SSO_SCAN ||
+		!sift_agg_star_one_pass(ist->star) ||
+		!ist->sources[0].ops->jsonb->two_lookup_distinct_ok(ist->star, plan))
+		return false;
+	sift_agg_scope_route_bind_star(ist->spec, ist->sources, ist->nsources, ist->star,
+								   ist->css.ss.ps.state->es_snapshot, ist->css.ss.ps.state->es_query_cxt);
+	return true;
 }
 
 static void
@@ -957,6 +962,7 @@ two_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 		aggs = lappend(aggs, strVal(agg));
 	if (aggs != NIL)
 		ExplainPropertyList("Aggregates", aggs, es);
+	sift_two_explain_routes(st, es);
 	if (es->analyze)
 	{
 		if (st->scope_served)

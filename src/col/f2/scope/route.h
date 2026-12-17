@@ -35,6 +35,7 @@ typedef struct SiftScopeRouter
 extern SiftScopeRouter *sift_f2_scope_build_router_storage(const SiftScopeStorage *storage, int ord, Snapshot snap, const int64 *keys, uint32 nkeys, SiftKeyMap *km,
 														const SiftScopeSpan *span, MemoryContext mcxt);
 extern SiftScopeRouter *sift_f2_scope_build_router(Relation rel, int ord, Snapshot snap, const int64 *keys, uint32 nkeys, SiftKeyMap *km, const SiftScopeSpan *span, MemoryContext mcxt);
+extern SiftScopeRouter *sift_f2_scope_build_member_router_storage(const SiftScopeStorage *storage, int ord, Snapshot snap, const int64 *members, uint32 nmembers, MemoryContext mcxt);
 
 /*
  * The router of a scan that keeps the rows of some members of a scope (an IN list of its member column among preds: ascending codes of an integer member, NULLs no member): the granules the summary
@@ -44,6 +45,8 @@ extern SiftScopeRouter *sift_f2_scope_build_router(Relation rel, int ord, Snapsh
 extern SiftScopeRouter *sift_f2_scope_member_router(Relation rel, Snapshot snap, const SiftColPred *preds, int npreds, MemoryContext mcxt);
 
 extern uint32 sift_scope_router_nparts(const SiftScopeRouter *r);
+extern uint32 sift_scope_router_part_ngranules(const SiftScopeRouter *r, uint64 part_gen);
+extern bool sift_scope_router_equal(const SiftScopeRouter *a, const SiftScopeRouter *b);
 extern bool sift_scope_router_wants_part(const SiftScopeRouter *r, uint64 part_gen);
 extern int sift_scope_router_filter_spans(const SiftScopeRouter *r, uint64 part_gen, uint32 spans[][2], int nspans);
 extern bool sift_scope_router_sparse(const SiftScopeRouter *r, uint64 part_gen, uint32 ngranules);

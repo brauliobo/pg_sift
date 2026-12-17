@@ -25,6 +25,7 @@
 #include "agg/group/int.h"
 #include "agg/par/dist.h"
 #include "agg/par/pg.h"
+#include "agg/scope/route.h"
 #include "agg/star/run.h"
 #include "agg/topn/rows.h"
 
@@ -126,10 +127,13 @@ lookup_read(SiftAggParNode *pn)
 	pn->alone = sift_agg_star_open(pn->star, 0, (uint32) pn->nsources) != SSO_SCAN || !sift_agg_star_one_pass(pn->star);
 	if (pn->alone)
 	{
+		sift_agg_scope_route_clear_star(unconstify(SiftAggSpec *, pn->spec), pn->sources, pn->nsources);
 		for (int k = 0; k < pn->nsources; k++)
 			keys_reset(pn, k);
 		return 0;
 	}
+	sift_agg_scope_route_bind_star(unconstify(SiftAggSpec *, pn->spec), pn->sources, pn->nsources,
+								   pn->star, pn->snap, pn->mcx);
 	lookup_keys(pn);
 	return sift_agg_star_flat_bytes(pn->star);
 }

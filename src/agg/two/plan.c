@@ -794,9 +794,10 @@ two_arm_cost(const Path *arm_path, bool has_row_id, double *fold_cells)
 		return Max(cp->path.total_cost - cp->path.rows * cpu_tuple_cost * 0.5, 0.0);
 	ispec = sift_agg_spec_unpack(linitial(cp->custom_private), NULL);
 	ops = sift_store_ops_for_oid(ispec->relid, ispec->is_table);
-	if (ispec->route != NULL && OidIsValid(ispec->route->summary_oid) &&
+	if (ispec->route != NULL && ispec->route->keys != NULL && OidIsValid(ispec->route->summary_oid) &&
 		ispec->ext != NULL && ispec->ext->unnest &&
-		ops != NULL && ops->jsonb != NULL && ops->jsonb->two_scope_level != NULL)
+		ops != NULL && ops->jsonb != NULL && ops->jsonb->two_scope_level != NULL &&
+		ops->jsonb->two_scope_eligible != NULL && ops->jsonb->two_scope_eligible(ispec))
 	{
 		*fold_cells = 1.0;
 		return (SIFT_OPEN_F2_PART_OPS + 2.0 * SIFT_SCOPE_PAGE_OPS) * cpu_operator_cost;

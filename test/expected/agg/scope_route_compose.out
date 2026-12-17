@@ -167,7 +167,7 @@ SELECT * FROM pg_temp.check_route('two_level_avg', $q$
 $q$);
    case_name   |         provider         | routed | pruned | parity | refused 
 ---------------+--------------------------+--------+--------+--------+---------
- two_level_avg | Sift Two-Level Aggregate | f      |        | t      | -
+ two_level_avg | Sift Two-Level Aggregate | t      | t      | t      | -
 (1 row)
 
 -- jsonb_each LEFT JOIN key_mappings inside a LATERAL sub-select, beside the scoped join and a dimension

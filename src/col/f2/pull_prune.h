@@ -57,7 +57,7 @@ extern SiftF2TimeWin sift_f2_time_window_clean(Relation index, const SiftPartiti
 
 /* Whether the partition (its slab and its parts) or a part of it cannot hold a row the predicates leave, or (a part) the router wants none of it */
 extern bool sift_f2_pull_prune_entry(const SiftF2PullPrune *pr, const SiftPartitionEntry *e);
-extern bool sift_f2_pull_prune_part(const SiftF2PullPrune *pr, const SiftPartitionEntry *e, const SiftPartDesc *d);
+extern bool sift_f2_pull_prune_part(const SiftF2PullPrune *pr, const SiftPartitionEntry *e, const SiftPartDesc *d, SiftF2PullStats *st);
 
 /*
  * The part to read next: the granules its key marks and the router leave, and the zones of the leaves of the predicates, kept in the current memory context until the next part is opened. Counts the granules outside

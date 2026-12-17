@@ -18,6 +18,7 @@ struct SiftAggStarRun;
 struct SiftTwoExtPlan;
 struct TwoHash;
 
+extern bool sift_agg_two_scope_eligible(const struct SiftAggSpec *inner_spec);
 extern bool sift_agg_two_scope_level(const struct SiftAggSpec *outer_spec, struct SiftAggGroup *outer_group,
 									 const struct SiftTwoExtPlan *ext, const struct SiftAggSpec *inner_spec,
 									 PlanState *inner_ps, Relation heap, Relation index, ScanKey keys, int nkeys,

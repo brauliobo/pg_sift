@@ -821,9 +821,85 @@ route_matches(ScopePlan *p, AttrNumber fact_att, AttrNumber pairs_att, int *ord,
 			*ord = o;
 			*keys = p->key_expr;
 		}
+		else if (p->pairs_raw != NULL && sift_agg_scope_route_match_query(p, o, fact_att, pairs_att, keys))
+		{
+			*ord = o;
+			ok = true;
+		}
 	}
 	sift_agg_scope_close(p);
 	return ok;
+}
+
+static bool
+dim_has_rel(PlannerInfo *root, const RelOptInfo *dim, Oid relid)
+{
+	int			r = -1;
+
+	if (dim == NULL || !OidIsValid(relid))
+		return false;
+	while ((r = bms_next_member(dim->relids, r)) >= 0)
+	{
+		const RangeTblEntry *rte = planner_rt_fetch(r, root);
+
+		if (rte->rtekind == RTE_RELATION && rte->relid == relid)
+			return true;
+	}
+	return false;
+}
+
+static bool
+route_member_matches(ScopePlan *p, const RelOptInfo *dim, AttrNumber fact_att, int *ord)
+{
+	bool		ok = false;
+
+	sift_agg_scope_open(p);
+	for (int o = 0; o < sift_agg_scope_count(p) && !ok; o++)
+	{
+		Relation	owner = p->summary != NULL ? p->summary : p->irel;
+		SiftScopeLeg legs[2];
+		int			nlegs;
+
+		reset_spec(p, o);
+		if (sift_scope_pairs_multiset(owner, sift_scope_specs(owner)->s[o]))
+			continue;
+		nlegs = sift_scope_legs(owner, o, legs);
+		if (nlegs > 0 && dim_has_rel(p->root, dim, legs[0].rel))
+			continue;
+		if (!(p->summary != NULL ? p->scope->derived_layout(p->irel, p->summary, &p->layout) : p->scope->layout(p->irel, o, &p->layout)))
+			continue;
+		if (sift_agg_scope_fact_attno(p, p->layout.member_col) == fact_att)
+		{
+			*ord = o;
+			ok = true;
+		}
+	}
+	sift_agg_scope_close(p);
+	return ok;
+}
+
+bool
+sift_agg_scope_route_member(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *fact, RelOptInfo *dim, IndexOptInfo *ix, AttrNumber fact_att, int *ord, Oid *summary)
+{
+	ScopePlan	p = {.scope = scope,.root = root,.fact = fact,.index = ix,.route = true};
+
+	if (!sift_agg_scope || fact->reloptkind != RELOPT_BASEREL || !sift_agg_plain_table(planner_rt_fetch(fact->relid, root)))
+		return false;
+	if (sift_agg_scope_index_usable(&p, ix) && route_member_matches(&p, dim, fact_att, ord))
+	{
+		if (summary != NULL)
+			*summary = InvalidOid;
+		return true;
+	}
+	if (summary != NULL)
+		foreach_node(IndexOptInfo, candidate, fact->indexlist)
+			if (candidate->relam == sift_catalog()->scope_am && sift_agg_scope_candidate(&p, fact, candidate) &&
+				p.index == ix && route_member_matches(&p, dim, fact_att, ord))
+			{
+				*summary = candidate->indexoid;
+				return true;
+			}
+	return false;
 }
 
 bool

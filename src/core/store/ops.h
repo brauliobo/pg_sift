@@ -248,14 +248,17 @@ typedef struct SiftScopeOps
 	void		(*upper_paths) (PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
 	void		(*topk_paths) (PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel);
 	bool		(*route_key) (PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, IndexOptInfo *ix, AttrNumber fact_att, AttrNumber pairs_att, int *ord, Expr **keys, Oid *summary);
+	bool		(*route_member) (PlannerInfo *root, RelOptInfo *fact, RelOptInfo *dim, IndexOptInfo *ix, AttrNumber fact_att, int *ord, Oid *summary);
 	bool		(*key_rows) (Oid base_oid, Oid summary_oid, int ord, const int64 *keys, int nkeys, uint64 *rows);
 	bool		(*topk_window_in_reach) (Oid base_oid, Oid summary_oid, int ord, const int64 *keys, int nkeys, int64 hi, int want);
 	bool		(*members_covered) (Oid base_oid, Oid summary_oid, int ord, int64 key, const int64 *vals, int nvals);
 	bool		(*key_summary_state) (Oid base_oid, Oid summary_oid, int ord, const int64 *keys, int nkeys,
 									  bool *published, int *dirty_members, double *dirty_lookup_pages);
 	const struct SiftScopeRouter *(*build_router) (Relation index, Relation summary, int ord, Snapshot snap, const int64 *keys, int nkeys, MemoryContext cx);
+	const struct SiftScopeRouter *(*build_member_router) (Relation index, Relation summary, int ord, Snapshot snap, const int64 *members, int nmembers, MemoryContext cx);
 	uint32		(*router_nparts) (const struct SiftScopeRouter *r);
 	void		(*router_counts) (const struct SiftScopeRouter *r, int64 *kept, int64 *total);
+	bool		(*router_equal) (const struct SiftScopeRouter *a, const struct SiftScopeRouter *b);
 } SiftScopeOps;
 
 /*
@@ -429,6 +432,7 @@ typedef struct SiftJsonbOps
 										   Snapshot snap, const struct SiftScopeRouter *router);
 	bool		(*two_lookup_distinct_ok) (const struct SiftAggStarRun *star, const struct SiftTwoExtPlan *ext);
 	struct TwoGranSet *(*two_gran_set_new) (MemoryContext cx);
+	bool		(*two_scope_eligible) (const struct SiftAggSpec *inner_spec);
 	bool		(*two_scope_level) (const struct SiftAggSpec *outer_spec, struct SiftAggGroup *outer_group,
 									const struct SiftTwoExtPlan *ext, const struct SiftAggSpec *inner_spec,
 									PlanState *inner_ps, Relation heap, Relation index, ScanKey keys, int nkeys,

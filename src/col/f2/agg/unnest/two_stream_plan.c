@@ -480,7 +480,10 @@ same_source(const SiftAggState *st, const SiftAggState *base)
 		!equal(x->where, y->where) || !same_scan_exprs(x->heap_where, y->heap_where) || !equal(x->elem_where, y->elem_where) ||
 		!equal(x->late_probe, y->late_probe) ||
 		(s->router != NULL) != (b->router != NULL) ||
-		(s->router != NULL && (r == NULL || br == NULL || r->ord != br->ord || !equal(r->keys, br->keys))))
+		(s->router != NULL && (r == NULL || br == NULL || r->summary_oid != br->summary_oid || r->ord != br->ord ||
+							   (r->keys == NULL) != (br->keys == NULL) || !equal(r->keys, br->keys))) ||
+		((r != NULL && r->keys == NULL) != (br != NULL && br->keys == NULL)) ||
+		(r != NULL && r->keys == NULL && (r->summary_oid != br->summary_oid || r->ord != br->ord)))
 		return false;
 	return true;
 }

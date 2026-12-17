@@ -695,7 +695,7 @@ advance(SiftF2Pull *p)
 		if (p->e != NULL && p->pi < p->list->nparts)
 		{
 			if (pull_gen_skipped(p->spec.skip_gens, p->spec.nskip_gens, p->list->parts[p->pi].part_gen) ||
-				sift_f2_pull_prune_part(&p->prune, p->e, &p->list->parts[p->pi]))
+				sift_f2_pull_prune_part(&p->prune, p->e, &p->list->parts[p->pi], &p->stats))
 			{
 				p->pi++;
 				p->stats.parts_skipped++;

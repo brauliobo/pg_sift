@@ -176,6 +176,12 @@ scope_route_key(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, IndexOpt
 	return sift_agg_scope_route_key(&sift_f2_scope_ops, root, fact, pairs, ix, fact_att, pairs_att, ord, keys, summary);
 }
 
+static bool
+scope_route_member(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *dim, IndexOptInfo *ix, AttrNumber fact_att, int *ord, Oid *summary)
+{
+	return sift_agg_scope_route_member(&sift_f2_scope_ops, root, fact, dim, ix, fact_att, ord, summary);
+}
+
 typedef bool (*ScopeMetaVisitFn) (Relation owner, int ord, const SiftScopeMeta *meta, void *arg);
 
 static bool
@@ -401,6 +407,18 @@ scope_build_router(Relation index, Relation summary, int ord, Snapshot snap, con
 	return r;
 }
 
+static const struct SiftScopeRouter *
+scope_build_member_router(Relation index, Relation summary, int ord, Snapshot snap, const int64 *members, int nmembers, MemoryContext cx)
+{
+	SiftErrCtx	ctx;
+	const struct SiftScopeRouter *r;
+
+	sift_errctx_push(&ctx, RelationGetRelid(index));
+	r = sift_f2_scope_build_member_router_storage(&(SiftScopeStorage) {index, summary}, ord, snap, members, (uint32) nmembers, cx);
+	sift_errctx_pop(&ctx);
+	return r;
+}
+
 static void
 scope_router_counts(const struct SiftScopeRouter *r, int64 *kept, int64 *total)
 {
@@ -422,11 +440,14 @@ const SiftScopeOps sift_f2_scope_ops = {
 	.upper_paths = scope_upper_paths,
 	.topk_paths = scope_topk_paths,
 	.route_key = scope_route_key,
+	.route_member = scope_route_member,
 	.key_rows = scope_key_rows,
 	.topk_window_in_reach = scope_topk_window_in_reach,
 	.members_covered = sift_f2_scope_members_covered,
 	.key_summary_state = scope_key_summary_state,
 	.build_router = scope_build_router,
+	.build_member_router = scope_build_member_router,
 	.router_nparts = sift_scope_router_nparts,
-	.router_counts = scope_router_counts
+	.router_counts = scope_router_counts,
+	.router_equal = sift_scope_router_equal
 };

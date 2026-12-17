@@ -278,6 +278,29 @@ sift_agg_scope_route_attach(AggPlan *p)
 				member = xd->kcol[k];
 			}
 		}
+	if (p->index != NULL && p->ops->scope->route_member != NULL && p->ops->scope->build_member_router != NULL)
+		for (int d = 0; d < x->ndims; d++)
+		{
+			const SiftAggXDim *xd = &x->dim[d];
+			int			ord;
+			Oid			summary = InvalidOid;
+			AttrNumber	fatt;
+			Oid			ftyp;
+			RelOptInfo *dim;
+
+			if (xd->nkeys <= 0 || !routing_key(xd, 0) || xd->fatt[0] > p->index->ncolumns)
+				continue;
+			fatt = p->index->indexkeys[xd->fatt[0] - 1];
+			ftyp = xd->ftype[0];
+			if (ftyp != INT2OID && ftyp != INT4OID && ftyp != INT8OID)
+				continue;
+			dim = list_nth(p->dim_rels, d);
+			if (!p->ops->scope->route_member(p->root, p->rel, dim, p->index, fatt, &ord, &summary))
+				continue;
+			p->spec.route = palloc0(sizeof(SiftAggScopeRoute));
+			*p->spec.route = (SiftAggScopeRoute) {.summary_oid = summary,.ord = ord,.keys = NULL,.dim = d,.joined = dim->reloptkind != RELOPT_BASEREL,.once = xd->mode == SAGG_J_SEMI_EQUI,.member_col = xd->fatt[0],.share = -1.0};
+			return;
+		}
 	if (candidate != NULL)
 		sift_agg_scope_index_advice(p, candidate, fact, member);
 }

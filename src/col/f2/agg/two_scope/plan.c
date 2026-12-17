@@ -8,6 +8,7 @@
 #include <stdlib.h>
 
 #include "access/attmap.h"
+#include "access/genam.h"
 #include "access/stratnum.h"
 #include "catalog/pg_type_d.h"
 #include "executor/executor.h"
@@ -33,6 +34,7 @@
 #include "col/f2/agg/unnest/int.h"
 #include "col/f2/cube/span.h"
 #include "col/f2/scope/dims_int.h"
+#include "col/f2/scope/list_meas.h"
 #include "col/f2/scope/map_meas.h"
 #include "core/horizon.h"
 #include "core/bounds.h"
@@ -633,6 +635,57 @@ load_scope_plan(TwoScopePlan *tp, SiftScopeStorage *storage)
 	return ok;
 }
 
+static bool
+two_scope_spec_ok(const SiftAggSpec *inner_spec)
+{
+	return inner_spec != NULL && inner_spec->route != NULL && inner_spec->route->keys != NULL &&
+		inner_spec->ext != NULL && inner_spec->ext->unnest &&
+		inner_spec->par_strategy == 0 && !inner_spec->rows && inner_spec->topk == 0 && !inner_spec->tid_range &&
+		!inner_spec->affine && !inner_spec->constant_groups && inner_spec->lock_k == 0 && inner_spec->nsets == 0 &&
+		inner_spec->nfuncs == 0 && inner_spec->nbins <= 1 && inner_spec->nderive == 0 && inner_spec->genref == NIL &&
+		inner_spec->text_queries == NIL && inner_spec->jsonqual == NIL && inner_spec->indexqual == NIL &&
+		inner_spec->marker == NULL && inner_spec->ext->nstreams == 0 && !inner_spec->ext->quals_first &&
+		inner_spec->ext->ntests == 0 && inner_spec->ext->nrcol == 0 && inner_spec->ext->jexpr == NIL &&
+		inner_spec->ext->kexpr == NIL && inner_spec->ext->resid == NIL && inner_spec->ext->late_probe == NIL &&
+		inner_spec->ext->elem.group_leaf >= 0 && inner_spec->ext->late_where == NIL && inner_spec->ext->test_quals == NIL &&
+		inner_spec->ext->first_quals == NIL &&
+		inner_spec->ext->series.lo == 0 && !inner_spec->ext->late_joined &&
+		!inner_spec->ext->elem.left && !inner_spec->ext->elem.semi &&
+		sift_agg_preagg_fn_ok(inner_spec->ext->elem.fn) && !sift_agg_preagg_fn_map(inner_spec->ext->elem.fn);
+}
+
+bool
+sift_agg_two_scope_eligible(const SiftAggSpec *inner_spec)
+{
+	Relation	index;
+	Relation	summary;
+	SiftF2Store *store;
+	SiftScopeStorage storage;
+	SiftF2ScopeCfg cfg;
+	bool		ok = false;
+
+	if (!two_scope_spec_ok(inner_spec) || inner_spec->is_table || !OidIsValid(inner_spec->relid) ||
+		!OidIsValid(inner_spec->route->summary_oid) || list_length(inner_spec->ext->elem_where) != 1)
+		return false;
+	index = try_index_open(inner_spec->relid, AccessShareLock);
+	if (index == NULL)
+		return false;
+	summary = try_index_open(inner_spec->route->summary_oid, AccessShareLock);
+	if (summary != NULL)
+	{
+		store = sift_f2_store_open(index);
+		if (store != NULL)
+		{
+			storage = (SiftScopeStorage) {index, summary};
+			sift_f2s_storage_cfg(&storage, store, inner_spec->route->ord, &cfg);
+			ok = sift_f2s_lists_possible(store, &cfg);
+		}
+		index_close(summary, AccessShareLock);
+	}
+	index_close(index, AccessShareLock);
+	return ok;
+}
+
 bool
 sift_agg_two_scope_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_group,
 						 const SiftTwoExtPlan *ext, const SiftAggSpec *inner_spec,
@@ -655,20 +708,7 @@ sift_agg_two_scope_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_grou
 	sift_phase_visit(sift_resource_id(agg_summary_stage, agg_two_scope_level_visits, count));
 	*delta_mode_out = false;
 	if (index == NULL || ext == NULL || ext->magic != SIFT_TWO_EXT_MAGIC || ext->base.inner_elem_dims != 0 ||
-		inner_spec == NULL || inner_spec->route == NULL || inner_spec->ext == NULL || !inner_spec->ext->unnest ||
-		!sift_agg_group_takes_cells(outer_group) ||
-		inner_spec->par_strategy != 0 || inner_spec->rows || inner_spec->topk != 0 || inner_spec->tid_range ||
-		inner_spec->affine || inner_spec->constant_groups || inner_spec->lock_k != 0 || inner_spec->nsets != 0 ||
-		inner_spec->nfuncs != 0 || inner_spec->nbins > 1 || inner_spec->nderive != 0 || inner_spec->genref != NIL ||
-		inner_spec->text_queries != NIL || inner_spec->jsonqual != NIL || inner_spec->indexqual != NIL ||
-		inner_spec->marker != NULL || inner_spec->ext->nstreams != 0 || inner_spec->ext->quals_first ||
-		inner_spec->ext->ntests != 0 || inner_spec->ext->nrcol != 0 || inner_spec->ext->jexpr != NIL ||
-		inner_spec->ext->kexpr != NIL || inner_spec->ext->resid != NIL || inner_spec->ext->late_probe != NIL ||
-		inner_spec->ext->elem.group_leaf < 0 || inner_spec->ext->late_where != NIL || inner_spec->ext->test_quals != NIL ||
-		inner_spec->ext->first_quals != NIL ||
-		inner_spec->ext->series.lo != 0 || inner_spec->ext->late_joined ||
-		inner_spec->ext->elem.left || inner_spec->ext->elem.semi ||
-		!sift_agg_preagg_fn_ok(inner_spec->ext->elem.fn) || sift_agg_preagg_fn_map(inner_spec->ext->elem.fn))
+		!two_scope_spec_ok(inner_spec) || !sift_agg_group_takes_cells(outer_group))
 		return false;
 
 	tp.store = sift_f2_store_open(index);

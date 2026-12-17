@@ -10,6 +10,7 @@
 #include "agg/exec/int.h"
 #include "agg/explain.h"
 #include "agg/scope/route.h"
+#include "agg/scope/route.h"
 #include "agg/two/exec_int.h"
 #include "core/cpu.h"
 
@@ -250,6 +251,103 @@ two_add_group_stats(const SiftAggGroup *g, SiftAggExplainStats *ex, bool sum_pea
 	ex->budget_mem_bytes = Max(ex->budget_mem_bytes, sift_agg_group_budget(g));
 }
 
+static const SiftAggState *
+two_arm_agg_state(PlanState *arm)
+{
+	PlanState  *p = arm;
+	CustomScanState *css;
+
+	while (p != NULL)
+	{
+		if (IsA(p, SubqueryScanState))
+			p = ((SubqueryScanState *) p)->subplan;
+		else if (IsA(p, LimitState) || IsA(p, SortState) || IsA(p, IncrementalSortState))
+			p = outerPlanState(p);
+		else
+			break;
+	}
+	if (p == NULL || !IsA(p, CustomScanState))
+		return NULL;
+	css = (CustomScanState *) p;
+	if (css->methods == NULL || css->methods->CustomName == NULL ||
+		strcmp(css->methods->CustomName, "Sift Aggregate") != 0)
+		return NULL;
+	return (const SiftAggState *) css;
+}
+
+static bool
+same_explain_route(const SiftAggScopeRoute *a, Oid a_rel, const SiftAggScopeRoute *b, Oid b_rel, bool analyze)
+{
+	const Oid	a_oid = OidIsValid(a->summary_oid) ? a->summary_oid : a_rel;
+	const Oid	b_oid = OidIsValid(b->summary_oid) ? b->summary_oid : b_rel;
+
+	if (a_oid != b_oid || a->ord != b->ord || a->once != b->once)
+		return false;
+	if (!analyze)
+		return true;
+	return (a->router != NULL) == (b->router != NULL) && a->kept == b->kept && a->total == b->total;
+}
+
+void
+sift_two_explain_routes(const TwoState *st, ExplainState *es)
+{
+	const SiftAggScopeRoute *routes[16];
+	Oid			relids[16];
+	int			nroutes = 0;
+
+	foreach_ptr(PlanState, arm, st->arms)
+	{
+		const SiftAggState *ist = two_arm_agg_state(arm);
+		const SiftAggScopeRoute *r;
+		bool		dup = false;
+
+		if (ist == NULL || ist->spec == NULL || ist->spec->route == NULL)
+			continue;
+		r = ist->spec->route;
+		if (r->keys == NULL && (!es->analyze || r->router == NULL))
+			continue;
+		for (int i = 0; i < nroutes; i++)
+			if (same_explain_route(routes[i], relids[i], r, ist->spec->relid, es->analyze))
+			{
+				dup = true;
+				break;
+			}
+		if (!dup && nroutes < (int) lengthof(routes))
+		{
+			routes[nroutes] = r;
+			relids[nroutes] = ist->spec->relid;
+			nroutes++;
+		}
+	}
+	if (nroutes == 0)
+		return;
+	if (es->analyze && routes[0]->router == NULL)
+		for (int i = 1; i < nroutes; i++)
+			if (routes[i]->router != NULL)
+			{
+				const SiftAggScopeRoute *tr = routes[0];
+				Oid			to = relids[0];
+
+				routes[0] = routes[i];
+				relids[0] = relids[i];
+				routes[i] = tr;
+				relids[i] = to;
+				break;
+			}
+	sift_agg_scope_route_explain(routes[0], relids[0], es);
+	if (nroutes > 1)
+	{
+		ExplainOpenGroup("Scope Routes", "Scope Routes", false, es);
+		for (int i = 0; i < nroutes; i++)
+		{
+			ExplainOpenGroup("Route", NULL, true, es);
+			sift_agg_scope_route_explain(routes[i], relids[i], es);
+			ExplainCloseGroup("Route", NULL, true, es);
+		}
+		ExplainCloseGroup("Scope Routes", "Scope Routes", false, es);
+	}
+}
+
 void
 sift_two_explain_arms(const TwoState *st, ExplainState *es)
 {
@@ -265,27 +363,10 @@ sift_two_explain_arms(const TwoState *st, ExplainState *es)
 	ex.budget_mem_bytes = Max(ex.budget_mem_bytes, st->inner_budget_bytes);
 	foreach_ptr(PlanState, arm, st->arms)
 	{
-		PlanState  *p = arm;
+		const SiftAggState *ist = two_arm_agg_state(arm);
 
-		while (p != NULL)
-		{
-			if (IsA(p, SubqueryScanState))
-				p = ((SubqueryScanState *) p)->subplan;
-			else if (IsA(p, LimitState) || IsA(p, SortState) || IsA(p, IncrementalSortState))
-				p = outerPlanState(p);
-			else
-				break;
-		}
-		CustomScanState *css;
-		SiftAggState *ist;
-
-		if (p == NULL || !IsA(p, CustomScanState))
+		if (ist == NULL)
 			continue;
-		css = (CustomScanState *) p;
-		if (css->methods == NULL || css->methods->CustomName == NULL ||
-			strcmp(css->methods->CustomName, "Sift Aggregate") != 0)
-			continue;
-		ist = (SiftAggState *) css;
 		ex.grans_scanned += ist->stats.grans;
 		ex.grans_threaded += ist->stats.grans_threaded;
 		ex.grans_replayed += ist->stats.grans_replayed;
@@ -293,6 +374,7 @@ sift_two_explain_arms(const TwoState *st, ExplainState *es)
 		ex.grans_pruned_skip += ist->stats.grans_pruned_skip;
 		ex.grans_pruned_dict += ist->stats.grans_pruned_dict;
 		ex.grans_pruned_search += ist->stats.grans_pruned_search;
+		ex.grans_pruned_router += ist->stats.grans_pruned_router;
 		ex.grans_preagg += ist->stats.grans_preagg;
 		ex.grans_preagg_delta += ist->stats.grans_preagg_delta;
 		ex.grans_preagg_super += ist->stats.grans_preagg_super;
@@ -322,7 +404,7 @@ sift_two_explain_arms(const TwoState *st, ExplainState *es)
 		return;
 	}
 	if (ex.grans_scanned + ex.grans_pruned_zone + ex.grans_pruned_skip + ex.grans_pruned_search +
-		ex.grans_pruned_dict + ex.grans_preagg + ex.spill_count + ex.peak_mem_bytes + ex.budget_mem_bytes > 0)
+		ex.grans_pruned_dict + ex.grans_pruned_router + ex.grans_preagg + ex.spill_count + ex.peak_mem_bytes + ex.budget_mem_bytes > 0)
 		sift_agg_explain(es, &ex, sift_simd_level_name(sift_cpu.active), 0, 0);
 }
 
@@ -370,7 +452,8 @@ arms_scan_compatible(const SiftAggState *a, const SiftAggState *b)
 		(a->spec->route == NULL) != (b->spec->route == NULL))
 		return false;
 	if (a->spec->route != NULL &&
-		(a->spec->route->summary_oid != b->spec->route->summary_oid ||
+		(a->spec->route->keys == NULL || b->spec->route->keys == NULL ||
+		 a->spec->route->summary_oid != b->spec->route->summary_oid ||
 		 a->spec->route->ord != b->spec->route->ord ||
 		 a->spec->route->once != b->spec->route->once ||
 		 !equal(a->spec->route->keys, b->spec->route->keys)))

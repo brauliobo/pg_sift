@@ -57,6 +57,7 @@ extern void sift_two_fold_pair(TwoState *st, TwoFold *fold, TupleTableSlot *cell
 extern void sift_two_fold_unmatched(TwoState *st, TwoFold *fold, TwoHash *hash);
 extern void sift_two_fold_hashed(TwoState *st, TwoFold *fold, TwoHash *hash);
 extern void sift_two_fold_arms(TwoState *st, TwoFold *fold);
+extern void sift_two_explain_routes(const TwoState *st, ExplainState *es);
 extern void sift_two_explain_arms(const TwoState *st, ExplainState *es);
 extern int	sift_two_partition_cohorts(const int *order, int nord, int narms, const Bitmapset *eligible,
 									   CustomScanState **csss, struct SiftAggState **ists,

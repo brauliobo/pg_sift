@@ -277,12 +277,17 @@ arm_groups(SiftAggState *st, EState *estate, uint64 arm_budget, SiftAggBudget *s
 
 /* The dimensions of a star join of an arm, read for the pass: false when they need more than one pass or join no fact row (the arm then scans alone) */
 static bool
-star_fits_pass(SiftAggState *owner)
+star_fits_pass(SiftAggState *owner, EState *estate)
 {
 	if (owner->star == NULL)
 		return true;
 	if (sift_agg_star_open(owner->star, 0, 1) == SSO_SCAN && sift_agg_star_one_pass(owner->star))
+	{
+		sift_agg_scope_route_bind_star(owner->spec, owner->sources, owner->nsources, owner->star,
+									   estate->es_snapshot, estate->es_query_cxt);
 		return true;
+	}
+	sift_agg_scope_route_clear_star(owner->spec, owner->sources, owner->nsources);
 	sift_agg_star_close(owner->star);
 	return false;
 }
@@ -379,13 +384,25 @@ agg_run_fused(SiftAggState *st, SiftAggFuseCohort *c, EState *estate)
 		}
 		order[j] = i;
 	}
+	SiftAggState *lead_kept = NULL;
+
 	for (int k = 0; k < c->narms; k++)
 	{
 		const int	i = order[k];
 		SiftAggState *owner = c->arms[i]->owner;
 
-		if (star_fits_pass(owner) && sift_agg_fuse_same_parts(st->spec, st->nsources, owner->spec, owner->nsources))
+		if (star_fits_pass(owner, estate) && sift_agg_fuse_same_parts(st->spec, st->nsources, owner->spec, owner->nsources) &&
+			(lead_kept == NULL || sift_agg_scope_routers_equal(&lead_kept->sources[0], &owner->sources[0])))
+		{
+			if (lead_kept == NULL)
+				lead_kept = owner;
 			keep = bms_add_member(keep, i);
+		}
+		else if (owner->star != NULL)
+		{
+			sift_agg_scope_route_clear_star(owner->spec, owner->sources, owner->nsources);
+			sift_agg_star_close(owner->star);
+		}
 	}
 	pfree(order);
 	if (bms_membership(keep) != BMS_MULTIPLE)
@@ -465,7 +482,13 @@ agg_scan_rows(SiftAggState *st, SiftAggScanSrc *src, Snapshot snap)
 		MemoryContext old = MemoryContextSwitchTo(pass_cx);
 
 		if (open == SSO_SCAN)
+		{
+			if (pass == 1 && sift_agg_star_one_pass(st->star))
+				sift_agg_scope_route_bind_star(st->spec, st->sources, st->nsources, st->star, snap, st->css.ss.ps.state->es_query_cxt);
+			else
+				sift_agg_scope_route_clear_star(st->spec, st->sources, st->nsources);
 			scan_rows_with_text(st, src, snap, st->star);
+		}
 		MemoryContextSwitchTo(old);
 		MemoryContextDelete(pass_cx);
 	}

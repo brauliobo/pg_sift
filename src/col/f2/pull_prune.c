@@ -71,16 +71,23 @@ sift_f2_pull_prune_entry(const SiftF2PullPrune *pr, const SiftPartitionEntry *e)
 }
 
 bool
-sift_f2_pull_prune_part(const SiftF2PullPrune *pr, const SiftPartitionEntry *e, const SiftPartDesc *d)
+sift_f2_pull_prune_part(const SiftF2PullPrune *pr, const SiftPartitionEntry *e, const SiftPartDesc *d, SiftF2PullStats *st)
 {
 	SiftF2TimeWin win;
 
+	if (pr->npred != 0)
+	{
+		win = sift_f2_time_window_clean(pr->index, e, &pr->win);
+		if (!pr->possible || !sift_f2_part_overlaps(d, &pr->keys) || !sift_f2_part_meets_time(d, &win))
+			return true;
+	}
 	if (pr->router != NULL && !sift_scope_router_wants_part(pr->router, d->part_gen))
+	{
+		if (st != NULL)
+			st->granules_router_skipped += sift_scope_router_part_ngranules(pr->router, d->part_gen);
 		return true;
-	if (pr->npred == 0)
-		return false;
-	win = sift_f2_time_window_clean(pr->index, e, &pr->win);
-	return !pr->possible || !sift_f2_part_overlaps(d, &pr->keys) || !sift_f2_part_meets_time(d, &win);
+	}
+	return false;
 }
 
 /* exc (n of them, ascending by granule and leaf) names the leaf of granule g */
@@ -186,7 +193,14 @@ sift_f2_pull_prune_open(SiftF2PullPrune *pr, Relation index, const SiftPart *par
 		kept += pr->spans.items[i][1] - pr->spans.items[i][0];
 	st->granules_key_skipped += ng - kept;
 	if (pr->router != NULL)
+	{
+		uint32		after = 0;
+
 		pr->nspans = sift_scope_router_filter_spans(pr->router, part->hdr.part_gen, pr->spans.items, pr->nspans);
+		for (int i = 0; i < pr->nspans; i++)
+			after += pr->spans.items[i][1] - pr->spans.items[i][0];
+		st->granules_router_skipped += kept - after;
+	}
 }
 
 void
@@ -231,7 +245,10 @@ sift_f2_pull_prune_next(SiftF2PullPrune *pr, uint32 *g, SiftF2PullStats *st)
 			break;
 		at = pr->next++;
 		if (pr->router != NULL && !sift_scope_router_wants(pr->router, pr->part->hdr.part_gen, at))
+		{
+			st->granules_router_skipped++;
 			continue;
+		}
 		if (!zones_rule_out(pr, 0, pr->npred, at, pr->dir[at].nrows) &&
 			(pr->nzone_tests == 0 ||
 			 !sift_f2_prune_exclude_part(pr->index, pr->zone_tests, pr->nzone_tests, sift_col_rel(pr->index)->schema,
