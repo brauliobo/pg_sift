@@ -34,6 +34,50 @@ append_pair_matches(PlanState **plans, int nplans, AttrNumber kslot, AttrNumber 
 	return nplans > 0;
 }
 
+static bool entity_scan_pk_eq(PlanState *ps, AttrNumber pslot, const SiftDerivedListHdr *h, int paramno, int64 *val);
+
+static bool
+join_clause_equiv_slot(List *clauses, Index kvarno, AttrNumber kattno, Index pvarno, AttrNumber *eq_slot_out)
+{
+	foreach_ptr(Node, q, clauses)
+	{
+		const OpExpr *op = (const OpExpr *) q;
+		const Node *a, *b;
+		const Var  *va, *vb;
+		Oid			family;
+
+		if (!IsA(op, OpExpr) || list_length(op->args) != 2)
+			continue;
+		a = linitial(op->args);
+		b = lsecond(op->args);
+		if (IsA(a, RelabelType))
+			a = (const Node *) ((const RelabelType *) a)->arg;
+		if (IsA(b, RelabelType))
+			b = (const Node *) ((const RelabelType *) b)->arg;
+		if (!IsA(a, Var) || !IsA(b, Var))
+			continue;
+		va = (const Var *) a;
+		vb = (const Var *) b;
+		if (va->varlevelsup != 0 || vb->varlevelsup != 0 ||
+			!bms_is_empty(va->varnullingrels) || !bms_is_empty(vb->varnullingrels))
+			continue;
+		family = sift_default_btree_opfamily(va->vartype);
+		if (!OidIsValid(family) || get_op_opfamily_strategy(op->opno, family) != BTEqualStrategyNumber)
+			continue;
+		if (va->varno == kvarno && va->varattno == kattno && vb->varno == pvarno)
+		{
+			*eq_slot_out = vb->varattno;
+			return true;
+		}
+		if (vb->varno == kvarno && vb->varattno == kattno && va->varno == pvarno)
+		{
+			*eq_slot_out = va->varattno;
+			return true;
+		}
+	}
+	return false;
+}
+
 static bool
 base_pair_matches(PlanState *ps, AttrNumber kslot, AttrNumber pslot, const SiftDerivedListHdr *h)
 {
@@ -55,8 +99,39 @@ base_pair_matches(PlanState *ps, AttrNumber kslot, AttrNumber pslot, const SiftD
 	}
 	k = base_var(ps->plan->targetlist, kslot);
 	p = base_var(ps->plan->targetlist, pslot);
-	if (k == NULL || p == NULL || k->varno != p->varno)
+	if (k == NULL || p == NULL)
 		return false;
+	if (k->varno != p->varno)
+	{
+		if (IsA(ps->plan, NestLoop) && k->varno == OUTER_VAR && p->varno == INNER_VAR &&
+			innerPlanState(ps) != NULL)
+		{
+			const NestLoop *nl = (const NestLoop *) ps->plan;
+
+			if (nl->join.jointype == JOIN_INNER || nl->join.jointype == JOIN_SEMI)
+				foreach_node(NestLoopParam, nlp, nl->nestParams)
+					if (nlp->paramval != NULL && nlp->paramval->varno == OUTER_VAR &&
+						nlp->paramval->varattno == k->varattno &&
+						entity_scan_pk_eq(innerPlanState(ps), p->varattno, h, nlp->paramno, NULL))
+						return true;
+		}
+		if ((k->varno == OUTER_VAR && p->varno == INNER_VAR) ||
+			(k->varno == INNER_VAR && p->varno == OUTER_VAR))
+		{
+			PlanState  *p_child = p->varno == OUTER_VAR ? outerPlanState(ps) : innerPlanState(ps);
+			List	   *clauses = NIL;
+			AttrNumber	eq_slot = InvalidAttrNumber;
+
+			if (IsA(ps->plan, HashJoin))
+				clauses = ((const HashJoin *) ps->plan)->hashclauses;
+			else if (IsA(ps->plan, MergeJoin))
+				clauses = ((const MergeJoin *) ps->plan)->mergeclauses;
+			if (p_child != NULL && clauses != NIL &&
+				join_clause_equiv_slot(clauses, k->varno, k->varattno, p->varno, &eq_slot))
+				return base_pair_matches(p_child, eq_slot, p->varattno, h);
+		}
+		return false;
+	}
 	if (IsA(ps, SubqueryScanState))
 	{
 		const SubqueryScanState *s = (SubqueryScanState *) ps;
@@ -136,7 +211,8 @@ int_const_val(const Node *n, EState *estate, int64 *val)
 }
 
 static bool
-op_matches_pk_side(const OpExpr *op, const Node *lhs, const Node *rhs, Index relid, AttrNumber pk_attnum, PlanState *ps, int64 *val)
+op_matches_pk_side(const OpExpr *op, const Node *lhs, const Node *rhs, Index relid, AttrNumber pk_attnum,
+				   PlanState *ps, int paramno, int64 *val)
 {
 	const Var *v;
 	Oid family;
@@ -152,12 +228,21 @@ op_matches_pk_side(const OpExpr *op, const Node *lhs, const Node *rhs, Index rel
 		!bms_is_empty(v->varnullingrels))
 		return false;
 	family = sift_default_btree_opfamily(v->vartype);
-	return OidIsValid(family) && get_op_opfamily_strategy(op->opno, family) == BTEqualStrategyNumber &&
-		int_const_val(rhs, ps->state, val);
+	if (!OidIsValid(family) || get_op_opfamily_strategy(op->opno, family) != BTEqualStrategyNumber)
+		return false;
+	if (paramno >= 0)
+	{
+		if (rhs != NULL && IsA(rhs, RelabelType))
+			rhs = (const Node *) ((const RelabelType *) rhs)->arg;
+		return rhs != NULL && IsA(rhs, Param) &&
+			((const Param *) rhs)->paramkind == PARAM_EXEC &&
+			((const Param *) rhs)->paramid == paramno;
+	}
+	return int_const_val(rhs, ps->state, val);
 }
 
 static bool
-quals_have_pk_eq(List *quals, Index relid, AttrNumber pk_attnum, PlanState *ps, int64 *val)
+quals_have_pk_eq(List *quals, Index relid, AttrNumber pk_attnum, PlanState *ps, int paramno, int64 *val)
 {
 	for (int i = 0; i < list_length(quals); i++)
 	{
@@ -165,20 +250,18 @@ quals_have_pk_eq(List *quals, Index relid, AttrNumber pk_attnum, PlanState *ps, 
 
 		if (!IsA(op, OpExpr) || list_length(op->args) != 2)
 			continue;
-		if (op_matches_pk_side(op, linitial(op->args), lsecond(op->args), relid, pk_attnum, ps, val) ||
-			op_matches_pk_side(op, lsecond(op->args), linitial(op->args), relid, pk_attnum, ps, val))
+		if (op_matches_pk_side(op, linitial(op->args), lsecond(op->args), relid, pk_attnum, ps, paramno, val) ||
+			op_matches_pk_side(op, lsecond(op->args), linitial(op->args), relid, pk_attnum, ps, paramno, val))
 			return true;
 	}
 	return false;
 }
 
 static bool
-const_entity_matches(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftDerivedListHdr *h,
-					 PlanState *ps, AttrNumber pslot)
+entity_scan_pk_eq(PlanState *ps, AttrNumber pslot, const SiftDerivedListHdr *h, int paramno, int64 *val)
 {
 	const Var *p = NULL;
 	const RangeTblEntry *rte;
-	int64		pk_val;
 	bool		found = false;
 
 	for (int depth = 0; depth < 16; depth++)
@@ -224,23 +307,32 @@ const_entity_matches(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Si
 	rte = exec_rt_fetch(p->varno, ps->state);
 	if (rte->rtekind != RTE_RELATION || rte->relid != h->entity_relid || rte->inh)
 		return false;
-	found = quals_have_pk_eq(ps->plan->qual, p->varno, h->entity_pk_attnum, ps, &pk_val);
+	found = quals_have_pk_eq(ps->plan->qual, p->varno, h->entity_pk_attnum, ps, paramno, val);
 	if (!found && IsA(ps->plan, IndexScan))
-		found = quals_have_pk_eq(((const IndexScan *) ps->plan)->indexqualorig, p->varno, h->entity_pk_attnum, ps, &pk_val);
+		found = quals_have_pk_eq(((const IndexScan *) ps->plan)->indexqualorig, p->varno, h->entity_pk_attnum, ps, paramno, val);
 	else if (!found && IsA(ps->plan, IndexOnlyScan))
 	{
 		const IndexOnlyScan *scan = (const IndexOnlyScan *) ps->plan;
 
-		found = quals_have_pk_eq(scan->indexqual, p->varno, h->entity_pk_attnum, ps, &pk_val) ||
-			quals_have_pk_eq(scan->recheckqual, p->varno, h->entity_pk_attnum, ps, &pk_val);
+		found = quals_have_pk_eq(scan->indexqual, p->varno, h->entity_pk_attnum, ps, paramno, val) ||
+			quals_have_pk_eq(scan->recheckqual, p->varno, h->entity_pk_attnum, ps, paramno, val);
 	}
 	else if (!found && IsA(ps->plan, BitmapHeapScan))
-		found = quals_have_pk_eq(((const BitmapHeapScan *) ps->plan)->bitmapqualorig, p->varno, h->entity_pk_attnum, ps, &pk_val);
-	if (!found)
+		found = quals_have_pk_eq(((const BitmapHeapScan *) ps->plan)->bitmapqualorig, p->varno, h->entity_pk_attnum, ps, paramno, val);
+	return found;
+}
+
+static bool
+const_entity_matches(const UnRun *u, const SiftF2GranOffer *o, const SiftDerivedListHdr *h,
+					 PlanState *ps, AttrNumber pslot)
+{
+	int64		pk_val;
+
+	if (!entity_scan_pk_eq(ps, pslot, h, -1, &pk_val))
 		return false;
-	for (int k = 0; k < ctx->u->ps.npred; k++)
+	for (int k = 0; k < u->ps.npred; k++)
 	{
-		const SiftColPred *pred = &ctx->u->ps.pred[k];
+		const SiftColPred *pred = &u->ps.pred[k];
 
 		if (pred->op == SIFT_COLOP_EQ && pred->nvals == 1 &&
 			!pred->vals[0].isnull && !pred->vals[0].overflow &&
@@ -251,23 +343,24 @@ const_entity_matches(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Si
 }
 
 static bool
-entity_key_matches(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftDerivedListHdr *h, const SiftAggCol *key)
+entity_key_matches(const UnRun *u, const SiftTwoExtPlan *ext, const SiftF2GranOffer *o,
+				   const SiftDerivedListHdr *h, const SiftAggCol *key)
 {
 	const SiftAggXDim *dim;
 	PlanState *ps;
 	const UnCol *fk;
-	const uint32 entity_dims = ctx->ext->mapping_entity_dim >= 0
-		? UINT32_C(1) << ctx->ext->mapping_entity_dim : ctx->ext->lookup_dims;
+	const uint32 entity_dims = ext->mapping_entity_dim >= 0
+		? UINT32_C(1) << ext->mapping_entity_dim : ext->lookup_dims;
 
 	if (key->src != SAGG_SRC_DIM || !((entity_dims >> key->dim) & 1))
 		return false;
-	dim = &ctx->u->x->dim[key->dim];
-	ps = list_nth(ctx->ext->dead_lookup.dim_states, key->dim);
+	dim = &u->x->dim[key->dim];
+	ps = list_nth(ext->dead_lookup.dim_states, key->dim);
 	if (dim->mode != SAGG_J_INNER_EQUI || dim->null_safe != 0)
 		return false;
 	if (dim->nkeys == 0)
-		return const_entity_matches(ctx, o, h, ps, dim->pcol[key->slot]);
-	fk = &ctx->u->cols[ctx->u->pipe->fslot[key->dim][0]];
+		return const_entity_matches(u, o, h, ps, dim->pcol[key->slot]);
+	fk = &u->cols[u->pipe->fslot[key->dim][0]];
 	if (fk->leaf < 0 || sift_f2_offer_leaf(o, fk->leaf) != h->fk_leaf)
 		return false;
 	for (int k = 0; k < dim->nkeys; k++)
@@ -277,11 +370,11 @@ entity_key_matches(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Sift
 }
 
 bool
-two_preagg_derived_keys_match(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftDerivedListHdr *h)
+two_preagg_derived_keys_match(const UnRun *u, const SiftTwoExtPlan *ext, const SiftF2GranOffer *o, const SiftDerivedListHdr *h)
 {
-	const SiftTwoDeadLookup *dl = &ctx->ext->dead_lookup;
-	const SiftAggXElem *e = &ctx->u->x->elem;
-	const SiftAggXDim *dim = &ctx->u->x->dim[ctx->ext->dead_left_dim];
+	const SiftTwoDeadLookup *dl = &ext->dead_lookup;
+	const SiftAggXElem *e = &u->x->elem;
+	const SiftAggXDim *dim = &u->x->dim[ext->dead_left_dim];
 	unsigned seen = 0;
 
 	if (dim->null_safe != 0)
@@ -292,7 +385,7 @@ two_preagg_derived_keys_match(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o,
 		const AttrNumber att = dl->plan.key_attnum[k];
 		int bit;
 
-		if (att == h->lk_attr_attnum && entity_key_matches(ctx, o, h, key))
+		if (att == h->lk_attr_attnum && entity_key_matches(u, ext, o, h, key))
 			bit = 0;
 		else if (key->src == SAGG_SRC_ELEM && key->typid == TEXTOID && e->col_leaf[key->slot] >= 0)
 		{

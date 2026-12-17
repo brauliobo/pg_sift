@@ -43,6 +43,8 @@ extern SiftStarOpen sift_agg_star_open(SiftAggStarRun *r, uint32 pass, uint32 sc
 extern SiftStarOpen sift_agg_star_open_deferred(SiftAggStarRun *r, uint32 scans, int d);
 extern void sift_agg_star_open_raw(SiftAggStarRun *r);
 extern bool sift_agg_star_next_raw(SiftAggStarRun *r);
+extern PlanState *sift_agg_star_dim_ps(const SiftAggStarRun *r, int d);
+extern const List *sift_agg_star_dim_states(const SiftAggStarRun *r);
 /* No fact row of the pass gets past the dimensions before the first one whose rows the join keeps: one of them is an inner or semi join with no row; a scan then reads no fact row, unless
  * PostgreSQL's plan reads every one (SAGG_EMPTY_ALL) */
 extern bool sift_agg_star_joins_none(const SiftAggStarRun *r);

@@ -35,8 +35,8 @@
 #include "core/steps.h"
 
 /* The aggregate counts the elements, counts unique rows of a map unnest, or reads a column of them as it is */
-static bool
-agg_ok(const SiftAggSpec *spec, const SiftAggCall *a, bool allow_f2)
+bool
+sift_agg_cells_agg_ok(const SiftAggSpec *spec, const SiftAggCall *a, bool allow_f2)
 {
 	const SiftAggClass cls = sift_agg_class(a->arg.typid);
 
@@ -723,7 +723,7 @@ spec_ok(const SiftAggSpec *spec, bool allow_vqual, bool allow_month, int *ldim_o
 		if (x->elem.col_leaf[c] == SIFT_AGG_ORD_LEAF || x->elem.col_kind[c] || sift_agg_elem_int_bits(&x->elem, c) > 0)
 			return false;
 	for (int j = 0; j < spec->naggs; j++)
-		if (!agg_ok(spec, &spec->agg[j], allow_month))
+		if (!sift_agg_cells_agg_ok(spec, &spec->agg[j], allow_month))
 			return false;
 	return true;
 }

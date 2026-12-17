@@ -155,6 +155,29 @@ sift_agg_two_dead_left_ok(const SiftAggExt *x, int d, int *mapped_rcol_io)
 }
 
 int
+sift_agg_two_dead_left_dim(const SiftAggExt *x)
+{
+	if (x == NULL || !x->unnest)
+		return -1;
+	for (int d = 0; d < x->ndims; d++)
+	{
+		int			mapped_rcol = -1;
+
+		if (sift_agg_two_dead_left_ok(x, d, &mapped_rcol) && mapped_rcol >= 0)
+		{
+			bool		guarded = false;
+
+			for (int g = 0; g < x->ndims; g++)
+				if ((x->dim[g].guard_dims >> d) & 1)
+					guarded = true;
+			if (!guarded)
+				return d;
+		}
+	}
+	return -1;
+}
+
+int
 sift_two_unused_left_dim(const SiftAggExt *x, const List *states)
 {
 	uint32 guards = 0;

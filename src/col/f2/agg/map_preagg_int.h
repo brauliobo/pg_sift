@@ -14,6 +14,7 @@
 #include "col/f2/agg/preagg_source.h"
 #include "col/f2/agg/preagg_dist.h"
 #include "col/f2/agg/preagg_elem.h"
+#include "col/f2/agg/two_preagg_derived.h"
 #include "col/f2/agg/unnest/int.h"
 #include "col/f2/preagg/cell_counts.h"
 #include "col/f2/pred/pred.h"
@@ -127,6 +128,7 @@ typedef struct MapBind
 	bool		has_dist;
 	bool		is_per_fact;
 	const SiftPreaggPart *pp;
+	struct SiftDerivedListPart *derived;
 	SiftPreaggStored *stored;
 	int			stored_idx;
 	const SiftDerivedRecord *record;
@@ -170,6 +172,7 @@ typedef struct MapStoredPartCache
 	bool		rej_has_dist;
 	uint64		part_gen_cached;
 	const SiftPart *part;
+	struct SiftDerivedListPart *derived;
 	SiftPreaggCellCounts *counts;
 	int			rej_cube;
 } MapStoredPartCache;
@@ -191,6 +194,13 @@ struct SiftAggMapPreagg
 	uint64		dims;			/* bit c: element column c is a dimension the statement reads */
 	uint64		fonly;			/* bit c: element column c is read by FILTER clauses alone (sift_agg_elem_filter_only) */
 	SiftAggElemEval *eev;
+	bool		own_eev;
+	SiftTwoExtPlan *list_ext;
+	SiftDerivedListBindCtx list_bind;
+	SiftMemTracker validation_mem;
+	struct SiftDerivedListPart *cur_derived;
+	bool		layout_mapped;
+	AttrNumber	layout_outputs[2];
 	int			nn_col;
 	bool		has_count_rows;
 	uint64		rows_tag;
@@ -262,6 +272,8 @@ struct SiftAggMapPreagg
 };
 
 typedef bool (*MapPreaggTryFn) (SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char **miss_reason, bool *miss_fixable);
+extern bool sift_agg_map_list_lookup_init(UnRun *u, const SiftAggSpec *spec, const SiftAggElemEval *eev,
+										  uint64 *dims_out, SiftTwoExtPlan *ext_out);
 extern void sift_agg_map_open_stored(SiftAggMapPreagg *m);
 extern bool sift_agg_map_bind_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 									  MapPreaggTryFn try_fn, const char **miss_reason, bool *miss_fixable);

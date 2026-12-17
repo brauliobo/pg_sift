@@ -767,6 +767,18 @@ sift_agg_star_next_raw(SiftAggStarRun *r)
 	return true;
 }
 
+PlanState *
+sift_agg_star_dim_ps(const SiftAggStarRun *r, int d)
+{
+	return (r != NULL && d >= 0 && d < r->x->ndims) ? r->ps[d] : NULL;
+}
+
+const List *
+sift_agg_star_dim_states(const SiftAggStarRun *r)
+{
+	return (r != NULL && r->css != NULL) ? r->css->custom_ps : NIL;
+}
+
 static void emit_nulls(void *ctx, int d, const SiftStarDim *batch) { sift_agg_pipe_unmatched(ctx, d, batch); }
 
 static void

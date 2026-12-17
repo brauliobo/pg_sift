@@ -26,17 +26,35 @@ sift_agg_map_preagg_begin(UnRun *u)
 	SiftAggMapPreagg *m;
 	const int	nn_col = sift_agg_map_notnull_col(spec);
 	SiftAggElemEval *eev = nn_col < 0 ? u->eev : NULL;
+	SiftTwoExtPlan list_ext = {0};
+	bool		is_list_lookup = false;
 	uint64		dims;
 	uint32		common_mask = ~UINT32_C(0);
 
 	if (u->where_empty || (u->pipe->sink != NULL && u->pipe->sink != sift_f2_unnest_scope_sink) || u->pipe->rows != NULL ||
-		!sift_agg_map_preagg_spec_ok(spec, eev, &dims) || (u->x->where != NIL && !u->where_preds))
+		(u->x->where != NIL && !u->where_preds))
 		return NULL;
+	if (!sift_agg_map_preagg_spec_ok(spec, eev, &dims))
+	{
+		if (!sift_agg_map_list_lookup_init(u, spec, eev, &dims, &list_ext))
+			return NULL;
+		is_list_lookup = true;
+	}
 	for (int s = 0; s < spec->nsets; s++)
 		common_mask &= spec->set_mask[s];
 	m = palloc0(sizeof(SiftAggMapPreagg));
-	*m = (SiftAggMapPreagg) {.u = u,.spec = spec,.dims = dims,.fonly = sift_agg_elem_filter_only(spec, eev),.eev = eev,.nn_col = nn_col,
+	*m = (SiftAggMapPreagg) {.u = u,.spec = spec,.dims = dims,.fonly = is_list_lookup ? 0 : sift_agg_elem_filter_only(spec, eev),.eev = eev,.nn_col = nn_col,
 		.range_dim = -1,.range_leaf = -1,.month_key_idx = -1,.month_leaf = -1};
+	if (is_list_lookup)
+	{
+		m->list_ext = palloc(sizeof(SiftTwoExtPlan));
+		*m->list_ext = list_ext;
+		sift_mem_init(&m->validation_mem, "sift map lookup validation", CurrentMemoryContext, true, SIFT_BUDGET_WORK_MEM, 1, 1);
+		m->list_bind = (SiftDerivedListBindCtx) {
+			.u = u, .ext = m->list_ext, .cache_cx = CurrentMemoryContext,
+			.validation_mem = &m->validation_mem
+		};
+	}
 	for (int j = 0; j < spec->naggs; j++)
 		m->has_count_rows |= spec->agg[j].kind == SAGG_COUNT_ROWS;
 	for (int d = 0; d < u->x->ndims; d++)
@@ -58,6 +76,8 @@ sift_agg_map_preagg_begin(UnRun *u)
 	}
 	if (!sift_agg_map_dim_init(m))
 	{
+		if (m->list_ext != NULL)
+			sift_mem_end(&m->validation_mem);
 		sift_agg_map_dim_close(m);
 		pfree(m);
 		return NULL;
@@ -85,9 +105,9 @@ sift_agg_map_preagg_begin(UnRun *u)
 		.valid = palloc0((SIFT_VEC_WORDS + 1) * sizeof(uint64)),.dense = true,.type = u->st[0].etype[c]};
 	m->dv = (SiftVec) {.data = MemoryContextAllocAligned(CurrentMemoryContext, SIFT_VEC_LEN * Max(sizeof(SiftStrView), sizeof(int64)) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0),
 		.all_valid = true,.dense = true};
-	m->acc = palloc(SIFT_VEC_LEN * spec->naggs * sizeof(AggAcc));
-	m->dist_aggs = palloc(spec->naggs * sizeof(int));
-	m->dist_seen = palloc(spec->naggs * sizeof(bool));
+	m->acc = palloc(SIFT_VEC_LEN * Max(spec->naggs, 1) * sizeof(AggAcc));
+	m->dist_aggs = palloc(Max(spec->naggs, 1) * sizeof(int));
+	m->dist_seen = palloc(Max(spec->naggs, 1) * sizeof(bool));
 	m->pcx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg map preagg part");
 	m->bcx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg map preagg binding");
 	m->payload_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg map preagg payload");
@@ -100,6 +120,24 @@ void
 sift_agg_map_preagg_end(SiftAggMapPreagg *m)
 {
 	sift_preagg_report_misses(&m->misses);
+	if (m->cur_derived != NULL)
+	{
+		sift_derived_list_unlock(m->cur_derived);
+		sift_derived_list_close(m->cur_derived);
+		m->cur_derived = NULL;
+	}
+	for (int i = 0; i < m->part_cache_n; i++)
+		if (m->part_cache[i].derived != NULL)
+		{
+			sift_derived_list_unlock(m->part_cache[i].derived);
+			sift_derived_list_close(m->part_cache[i].derived);
+			m->part_cache[i].derived = NULL;
+		}
+	if (m->list_ext != NULL)
+	{
+		sift_derived_list_close_validations(m->list_bind.validations);
+		sift_mem_end(&m->validation_mem);
+	}
 	foreach_ptr(SiftPreaggStored, stored, m->stored)
 		sift_preagg_stored_close(stored);
 	sift_agg_map_dim_close(m);
@@ -333,6 +371,15 @@ dist_gran_ok(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCube
 static bool
 cell_passes(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp)
 {
+	if (m->list_ext != NULL)
+		for (uint64 mask = m->list_ext->mapped_notnull_elem_mask; mask != 0; mask &= mask - 1)
+		{
+			const int	c = pg_rightmost_one_pos64(mask);
+			const int	d = m->pb.cdim[c];
+
+			if (d < 0 || ((grp->dim_null_mask >> d) & 1))
+				return false;
+		}
 	return sift_agg_map_cell_notnull(&m->pb, cd, grp) &&
 		(m->pb.scope.mode == SIFT_PSCOPE_NONE ||
 		 sift_agg_preagg_scope_cell_mult(&m->pb.scope, cd, m->pb.dict, grp) > 0) &&
@@ -796,6 +843,10 @@ map_try_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char **miss_r
 		return map_set_miss(miss_reason, miss_fixable, "col_delta_patch", false);
 	if (!pb->usable || (pb->stored != NULL && o->vis == SIFT_GVIS_PER_ROW))
 		return false;
+	if (pb->derived != NULL && !sift_derived_list_gran_ok(pb->derived, &pb->pbind, o))
+		return map_set_miss(miss_reason, miss_fixable, "variant_exception", true);
+	if (pb->derived != NULL && !sift_derived_list_granule_current(&m->list_bind, pb->derived, o, pb->record))
+		return map_set_miss(miss_reason, miss_fixable, "lookup_stale", true);
 	cd = &pb->pp->cube[pb->cube];
 	if (!m->preds_checked &&
 		!sift_agg_preagg_preds_pass_dims(o, m->bcx, m->u->ps.pred, m->u->ps.npred, m->psets, pb->eb.pred_dim, cd, &pb->pbind))

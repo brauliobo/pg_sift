@@ -37,12 +37,25 @@ sift_agg_map_notnull_col(const SiftAggSpec *spec)
 
 	if (q == NULL || !IsA(q, NullTest) || test->argisrow || test->nulltesttype != IS_NOT_NULL || !IsA(test->arg, Var))
 		return -1;
-	for (int j = 0; j < spec->naggs; j++)
-		if (spec->agg[j].kind != SAGG_COUNT_STAR || spec->nfilters != 0)
-			return -1;
 	v = (const Var *) test->arg;
 	col = v->varattno - SIFT_AGG_ELEM_VATT;
-	return v->varno == INDEX_VAR && col >= 0 && col < spec->ext->elem.ncols && spec->ext->elem.col_leaf[col] >= 0 ? col : -1;
+	if (v->varno != INDEX_VAR || col < 0 || col >= spec->ext->elem.ncols || spec->ext->elem.col_leaf[col] < 0)
+		return -1;
+	if (spec->nfilters != 0)
+		return -1;
+	for (int j = 0; j < spec->naggs; j++)
+	{
+		const SiftAggCall *a = &spec->agg[j];
+
+		if (a->kind == SAGG_COUNT_STAR)
+			continue;
+		if (a->arg.src == SAGG_SRC_ELEM && a->arg.derive == 0 && a->arg.slot == col &&
+			(a->kind == SAGG_COUNT || a->kind == SAGG_SUM || a->kind == SAGG_AVG ||
+			 a->kind == SAGG_MIN || a->kind == SAGG_MAX))
+			continue;
+		return -1;
+	}
+	return col;
 }
 
 bool
@@ -69,7 +82,7 @@ sift_agg_map_cell_notnull(const MapBind *pb, const SiftPreaggCubeDesc *cd, const
 }
 
 static bool
-dim_ok(const UnRun *u, int d, int *ldim_out, int *kdim_out, int *mdim_out)
+dim_ok(const SiftAggMapPreagg *m, const UnRun *u, int d, int *ldim_out, int *kdim_out, int *mdim_out)
 {
 	const SiftAggPipe *p = u->pipe;
 	const SiftStarDim *dim = p->dim[d];
@@ -80,6 +93,9 @@ dim_ok(const UnRun *u, int d, int *ldim_out, int *kdim_out, int *mdim_out)
 		!sift_agg_on_const_true(u->x->on[d]) || dim->shape.null_safe != 0 ||
 		dim->shape.date_to_ts_mask != 0 || dim->shape.dim_date_to_ts_mask != 0)
 		return false;
+	if (m->list_ext != NULL && d == m->list_ext->mapping_entity_dim &&
+		xd->mode == SAGG_J_INNER_EQUI && dim->shape.nkeys == 0 && dim->nrows == 1)
+		return true;
 	if (xd->mode == SAGG_J_LEFT_EQUI && xd->npay > 0 && !xd->first_row && !xd->probed)
 		return sift_agg_map_dim_kdim_ok(u, d, kdim_out);
 	if (dim->shape.nkeys != 1 || dim->shape.kcls[0] != SSC_INT ||
@@ -236,6 +252,8 @@ init_jexpr(SiftAggMapPreagg *m)
 		SiftAggPgIn pin[SIFT_AGG_MAX_COLS];
 
 		if (dc->month_shifted && dc->month_in_jexpr && ji == dc->month_jexpr_idx)
+			continue;
+		if (m->list_ext != NULL && ji < m->list_ext->njexpr && m->list_ext->jexpr_elem_slot[ji] >= 0)
 			continue;
 		if (dc->njexpr >= SIFT_AGG_MAX_KEYS || (need_exec && (ps == NULL || spec->exec == NULL)))
 			return false;
@@ -442,7 +460,9 @@ sift_agg_map_dim_init(SiftAggMapPreagg *m)
 	dc->month_date_slot = -1;
 	dc->month_iv_pay = -1;
 	for (int d = 0; d < u->x->ndims; d++)
-		if (!dim_ok(u, d, &dc->ldim, &dc->kdim, &mdim))
+		if (m->list_ext != NULL && d == m->list_ext->dead_left_dim)
+			continue;
+		else if (!dim_ok(m, u, d, &dc->ldim, &dc->kdim, &mdim))
 			return false;
 	if (dc->kdim >= 0)
 	{

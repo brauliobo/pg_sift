@@ -5,6 +5,29 @@
 #include "col/f2/lookup/sec.h"
 #include "col/f2/agg/preagg_source.h"
 
+typedef struct SiftDerivedListBindCtx
+{
+	const UnRun *u;
+	const SiftTwoExtPlan *ext;
+	MemoryContext cache_cx;
+	List	   *qual_cache;
+	bool		static_quals_ready;
+	List	   *static_quals_canon;
+	List	   *validations;
+	SiftMemTracker *validation_mem;
+} SiftDerivedListBindCtx;
+
+extern SiftDerivedListPart *sift_derived_list_bind_part(SiftDerivedListBindCtx *lctx, const SiftF2GranOffer *o,
+														Relation source, const SiftPart *part,
+														const SiftPreaggStored *stored, const SiftDerivedRecord *record);
+extern int	sift_derived_list_elem_leaf(const UnRun *u, const SiftTwoExtPlan *ext, const SiftF2GranOffer *o,
+										const SiftDerivedListPart *derived, int col);
+extern bool sift_derived_list_gran_ok(const SiftDerivedListPart *derived, const SiftPreaggPredBind *pbind,
+									  const SiftF2GranOffer *o);
+extern bool sift_derived_list_granule_current(SiftDerivedListBindCtx *lctx, SiftDerivedListPart *lookup,
+											  const SiftF2GranOffer *o, const SiftDerivedRecord *record);
+extern void sift_derived_list_close_validations(List *validations);
+
 extern void two_preagg_bind_granule(TwoPreaggCtx *ctx, const SiftF2GranOffer *o);
 extern bool two_preagg_bind_or_try_granule(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, TwoPreaggTryFn try_fn);
 extern void two_preagg_open_stored(TwoPreaggCtx *ctx);
@@ -12,6 +35,6 @@ extern void two_preagg_close_stored(TwoPreaggCtx *ctx);
 extern void two_preagg_add_derived_cube(TwoPreaggCtx *ctx, const TwoPartBind *cube);
 extern int two_preagg_elem_leaf(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const TwoPartBind *pb, int col);
 extern bool two_preagg_derived_gran_ok(const TwoPartBind *pb, const SiftF2GranOffer *o);
-extern bool two_preagg_derived_keys_match(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftDerivedListHdr *h);
+extern bool two_preagg_derived_keys_match(const UnRun *u, const SiftTwoExtPlan *ext, const SiftF2GranOffer *o, const SiftDerivedListHdr *h);
 
 #endif

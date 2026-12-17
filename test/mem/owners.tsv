@@ -1263,7 +1263,7 @@ agg/unnest/cells_two.c	loop	cover_add spine_key_in_outer two_bin_op_of two_elem_
 agg/unnest/cells_two.c	loop*4	two_inner_ok
 agg/unnest/cells_two_dead.c	allocate loop	build_dead_lookup
 agg/unnest/cells_two_dead.c	loop	lookup_attnum lookup_var mapping_entity_dim sift_agg_two_fact_probe sift_agg_two_filter_dims_ok strip_bool_is_true
-agg/unnest/cells_two_dead.c	loop*2	collect_key_qual inspect_dead_dim_plan sift_agg_two_dead_left_ok sift_two_bind_dead_lookup_plan sift_two_unused_left_dim
+agg/unnest/cells_two_dead.c	loop*2	collect_key_qual inspect_dead_dim_plan sift_agg_two_dead_left_dim sift_agg_two_dead_left_ok sift_two_bind_dead_lookup_plan sift_two_unused_left_dim
 agg/unnest/elem_quals.c	allocate loop	elem_native_step
 agg/unnest/elem_quals.c	loop	input_of_joins sift_agg_unnest_elem_clause_exec
 agg/unnest/exists.c	allocate	build_tests cand_of
@@ -3110,10 +3110,10 @@ col/f2/agg/datum.c	allocate	json_member_datum sift_f2_table_datum
 col/f2/agg/datum.c	loop	sift_f2_index_datum
 col/f2/agg/datum.c	loop*2	fill_native_key sift_f2_agg_fill_datum
 col/f2/agg/late_stats.c	loop	exec_late_dsm_init
-col/f2/agg/map_preagg.c	allocate*11 loop*6	sift_agg_map_preagg_begin
+col/f2/agg/map_preagg.c	allocate*12 loop*6	sift_agg_map_preagg_begin
 col/f2/agg/map_preagg.c	allocate*3 loop*10	fold_dist_cells
 col/f2/agg/map_preagg.c	allocate*6 loop	build_cell_plan
-col/f2/agg/map_preagg.c	loop	cell_dims
+col/f2/agg/map_preagg.c	loop	cell_dims cell_passes sift_agg_map_preagg_end
 col/f2/agg/map_preagg.c	loop*2	batch_reset emit_cells fold_cells fold_dist_one push_bins
 col/f2/agg/map_preagg.c	loop*3	map_try_bound
 col/f2/agg/map_preagg.c	loop*4	push_dist_bin
@@ -3121,6 +3121,7 @@ col/f2/agg/map_preagg.c	loop*5	fold_cell_one
 col/f2/agg/map_preagg.c	loop*6	prep_batch
 col/f2/agg/map_preagg_bind.c	allocate	materialize_lazy_stored
 col/f2/agg/map_preagg_bind.c	allocate loop*2	bind_bins
+col/f2/agg/map_preagg_bind.c	allocate loop*3	sift_agg_map_list_lookup_init
 col/f2/agg/map_preagg_bind.c	allocate*2 loop	sift_agg_map_open_stored
 col/f2/agg/map_preagg_bind.c	allocate*2 loop*3	bind_payload
 col/f2/agg/map_preagg_bind.c	allocate*5 loop	bind_cubes
@@ -3208,8 +3209,8 @@ col/f2/agg/preagg_plan.c	allocate	cand_htab_create
 col/f2/agg/preagg_plan.c	allocate loop	lookup_plan_cache_of
 col/f2/agg/preagg_plan.c	allocate*3	lookup_level_get
 col/f2/agg/preagg_plan.c	callback loop	lookup_plan_cache_gone
-col/f2/agg/preagg_plan.c	loop	preagg_plan_cand_get sift_preagg_probe_first_granule
-col/f2/agg/preagg_plan.c	loop*2	lookup_rels_match
+col/f2/agg/preagg_plan.c	loop	find_lookup_raw_leaf lookup_dims_cover sift_preagg_probe_first_granule
+col/f2/agg/preagg_plan.c	loop*2	lookup_col_covered lookup_elem_leaf_covered lookup_rels_match preagg_plan_cand_get
 col/f2/agg/preagg_pred.c	allocate	compile_node sift_agg_preagg_map_vqual_bind sift_agg_preagg_vqual_compile
 col/f2/agg/preagg_pred.c	allocate*2 loop	in_list_qual
 col/f2/agg/preagg_pred.c	loop	bind_qual_node pred_dim qual_exact_node qual_patched_node sift_agg_preagg_preds_answerable sift_agg_preagg_qual_col sift_agg_preagg_quals_exact sift_agg_preagg_quals_patched unwrap_var vq_arm_span vq_interval_verdict vq_merge_spans
@@ -3449,10 +3450,10 @@ col/f2/agg/two_preagg_ctx.c	allocate*5 loop*5	two_preagg_ctx_init
 col/f2/agg/two_preagg_derived.c	allocate	quals_match two_preagg_open_stored
 col/f2/agg/two_preagg_derived.c	allocate loop	two_preagg_add_derived_cube
 col/f2/agg/two_preagg_derived.c	allocate loop*2	bind_cubes
-col/f2/agg/two_preagg_derived.c	loop	bind_aggs bind_payload_cb output_for_col output_for_pay two_preagg_derived_gran_ok
+col/f2/agg/two_preagg_derived.c	loop	bind_aggs bind_payload_cb output_for_col output_for_pay
 col/f2/agg/two_preagg_derived.c	loop*2	bind_dims bind_payload outputs_match
-col/f2/agg/two_preagg_derived_keys.c	loop	append_pair_matches entity_key_matches quals_have_pk_eq two_preagg_derived_keys_match
-col/f2/agg/two_preagg_derived_keys.c	loop*2	const_entity_matches
+col/f2/agg/two_preagg_derived.c	loop*3	sift_derived_list_gran_ok
+col/f2/agg/two_preagg_derived_keys.c	loop	append_pair_matches const_entity_matches entity_key_matches entity_scan_pk_eq join_clause_equiv_slot quals_have_pk_eq two_preagg_derived_keys_match
 col/f2/agg/two_preagg_int.h	loop	two_bin_count_sum
 col/f2/agg/two_preagg_int.h	loop*3	two_preagg_sort_stored
 col/f2/agg/two_preagg_l0.c	allocate*6 loop*4	two_preagg_prepare_slab_fanout

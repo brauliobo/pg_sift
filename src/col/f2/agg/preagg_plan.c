@@ -27,6 +27,7 @@
 #include "agg/refuse.h"
 #include "agg/settings.h"
 #include "agg/cost/derived_preagg.h"
+#include "agg/expr/pg.h"
 #include "agg/source_rel.h"
 #include "col/api/rel.h"
 #include "col/f2/agg/preagg_source.h"
@@ -100,7 +101,12 @@ typedef struct PreaggPlanCand
 	Oid			resolved_base_oid;
 	bool		is_list_lookup;
 	bool		lookup_ready;
+	bool		has_lookup_cube;
+	uint8		lookup_out_mask;
 	int			group_leaf;
+	int			lookup_raw_leaf[2];
+	int			lookup_ncols;
+	SiftPreaggCubeDesc lookup_cube;
 	Oid			lookup_relid[2];
 	List	   *indpred;
 	char	   *relname;
@@ -341,6 +347,132 @@ preagg_index_has_list_lookup(Relation index)
 	return options != NULL && GET_STRING_RELOPTION(options, list_lookup) != NULL;
 }
 
+static int
+find_lookup_raw_leaf(const SiftColSchema *schema, int group_leaf, const char *name)
+{
+	const char *group;
+	size_t		glen;
+
+	if (schema == NULL || group_leaf < 0 || group_leaf >= schema->ncols || name == NULL || *name == '\0')
+		return -1;
+	group = schema->cols[group_leaf].path;
+	if (group == NULL || *group == '\0')
+		return -1;
+	glen = strlen(group);
+	for (int i = 0; i < schema->ncols; i++)
+	{
+		const SiftColDef *col = &schema->cols[i];
+
+		if (col->parent != group_leaf || col->kind != SIFT_COLK_SCALAR || col->lane != 0 ||
+			(col->flags & SIFT_COLD_DERIVED) || col->path == NULL)
+			continue;
+		if (strcmp(col->path, name) == 0 ||
+			(strncmp(col->path, group, glen) == 0 && col->path[glen] == '.' && strcmp(col->path + glen + 1, name) == 0))
+			return i;
+	}
+	return -1;
+}
+
+static bool
+lookup_elem_leaf_covered(const PreaggPlanCand *pc, int leaf)
+{
+	if (leaf < 0)
+		return false;
+	for (int out = 0; out < 2; out++)
+		if (pc->lookup_raw_leaf[out] == leaf)
+			return (pc->lookup_out_mask & (1U << out)) != 0;
+	if (!pc->has_lookup_cube)
+		return false;
+	if (pc->lookup_cube.enum_leaf == leaf)
+		return true;
+	for (int d = 0; d < pc->lookup_cube.ndims; d++)
+		if (pc->lookup_cube.dim_leaf[d] == leaf)
+			return true;
+	return false;
+}
+
+static bool
+lookup_col_covered(const SiftAggSpec *spec, const PreaggPlanCand *pc, const SiftAggCol *c)
+{
+	if (c->derive > 0)
+	{
+		const SiftAggDerive *d = &spec->derive[c->derive - 1];
+
+		if (d->kind == SVD_PG_EXPR)
+		{
+			SiftAggPgItem it;
+
+			sift_agg_pgexpr_item(spec, d, &it);
+			for (int j = 0; j < it.nin; j++)
+				if (!lookup_col_covered(spec, pc, &it.col[j]))
+					return false;
+			return true;
+		}
+		for (int j = 0; j < d->ncond; j++)
+			if (!lookup_col_covered(spec, pc, &d->cond[j]))
+				return false;
+		return lookup_col_covered(spec, pc, &d->src);
+	}
+	if (c->src == SAGG_SRC_ELEM)
+	{
+		const SiftAggXElem *e = &spec->ext->elem;
+		const int	leaf = (c->slot >= 0 && c->slot < e->ncols) ? e->col_leaf[c->slot] : -1;
+
+		return lookup_elem_leaf_covered(pc, leaf);
+	}
+	return true;
+}
+
+static bool
+lookup_expr_covered(const SiftAggSpec *spec, const PreaggPlanCand *pc, const Node *expr)
+{
+	const SiftAggExt *x = spec->ext;
+	List	   *vars = NIL;
+	bool		ok = true;
+
+	if (expr == NULL || !sift_agg_pgexpr_vars((const Expr *) expr, SIFT_AGG_PGX_RELID, 0, &vars))
+		return true;
+	foreach_ptr(Var, v, vars)
+	{
+		const int	ridx = v->varattno - 1;
+
+		if (ridx >= 0 && ridx < x->nrcol && x->rcol[ridx].src == SAGG_SRC_ELEM &&
+			!lookup_col_covered(spec, pc, &x->rcol[ridx]))
+		{
+			ok = false;
+			break;
+		}
+	}
+	list_free(vars);
+	return ok;
+}
+
+static bool
+lookup_dims_cover(const SiftAggSpec *spec, const PreaggPlanCand *pc)
+{
+	const SiftAggExt *x = spec->ext;
+
+	if (x == NULL)
+		return true;
+	for (int i = 0; i < spec->nkeys; i++)
+	{
+		const SiftAggCol *k = &spec->key[i];
+
+		if (k->derive == 0 && k->src == SAGG_SRC_DIM && k->dim == SIFT_AGG_JOINED_DIM)
+		{
+			if (k->slot >= 0 && k->slot < list_length(x->jexpr) &&
+				!lookup_expr_covered(spec, pc, list_nth(x->jexpr, k->slot)))
+				return false;
+		}
+		else if (!lookup_col_covered(spec, pc, k))
+			return false;
+	}
+	foreach_ptr(Node, q, x->resid)
+		if (!lookup_expr_covered(spec, pc, q))
+			return false;
+	return true;
+}
+
 static const PreaggPlanCand *
 preagg_plan_cand_get(PlannerInfo *root, Relation heap, Relation base, const IndexOptInfo *ix)
 {
@@ -391,7 +523,8 @@ preagg_plan_cand_get(PlannerInfo *root, Relation heap, Relation base, const Inde
 		.inval = inval,
 		.cid = cid,
 		.resolved_base_oid = sift_derived_plan_base_oid(heap, ix->indexoid),
-		.group_leaf = -1
+		.group_leaf = -1,
+		.lookup_raw_leaf = {-1, -1}
 	};
 	if (entry->resolved_base_oid == key.base_oid)
 	{
@@ -414,16 +547,32 @@ preagg_plan_cand_get(PlannerInfo *root, Relation heap, Relation base, const Inde
 				definition != NULL && definition->lookup.decl != NULL)
 			{
 				const SiftListLookupDecl *decl = definition->lookup.decl;
+				const SiftColSchema *schema = base == heap ? sift_f2_store_open(base)->schema : sift_col_rel(base)->schema;
 
 				entry->lookup_ready = true;
 				entry->group_leaf = definition->group_leaf;
+				entry->lookup_ncols = definition->plan.ncols;
+				if (definition->plan.ncubes > 0)
+				{
+					entry->has_lookup_cube = true;
+					entry->lookup_cube = definition->plan.cube[0];
+					for (int d = 0; d < entry->lookup_cube.ndims; d++)
+						if (entry->lookup_cube.dim_leaf[d] >= entry->lookup_ncols)
+						{
+							const int	out_idx = entry->lookup_cube.dim_leaf[d] - entry->lookup_ncols;
+
+							if (out_idx >= 0 && out_idx < 2)
+								entry->lookup_out_mask |= (uint8) (1U << out_idx);
+						}
+				}
 				for (int i = 0; i < 2; i++)
 				{
-					const char *schema = decl->schema[i];
+					const char *schema_name = decl->schema[i];
 
-					if (schema != NULL)
+					entry->lookup_raw_leaf[i] = find_lookup_raw_leaf(schema, definition->group_leaf, decl->raw[i]);
+					if (schema_name != NULL)
 					{
-						Oid			ns = get_namespace_oid(schema, true);
+						Oid			ns = get_namespace_oid(schema_name, true);
 
 						entry->lookup_relid[i] = OidIsValid(ns) ? get_relname_relid(decl->relation[i], ns) : InvalidOid;
 					}
@@ -536,7 +685,8 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 
 					if ((ix->indpred == NIL || ix->predOK || predicate_implied_by(pc->indpred, clauses, false)) &&
 						pc->lookup_ready && pc->group_leaf == spec->ext->elem.group_leaf &&
-						lookup_rels_match(root, pc->lookup_relid[0], pc->lookup_relid[1]))
+						lookup_rels_match(root, pc->lookup_relid[0], pc->lookup_relid[1]) &&
+						lookup_dims_cover(spec, pc))
 					{
 						index = index_open(ix->indexoid, AccessShareLock);
 						matched = sift_agg_derived_preagg_lookup_cost(heap, index, base, rows, &lcost);

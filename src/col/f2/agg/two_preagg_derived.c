@@ -55,10 +55,9 @@ output_for_col(const SiftTwoExtPlan *ext, const SiftDerivedListHdr *h, int col)
 }
 
 static bool
-outputs_match(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftDerivedListHdr *h)
+outputs_match(const UnRun *u, const SiftTwoExtPlan *ext, const SiftF2GranOffer *o, const SiftDerivedListHdr *h)
 {
-	const SiftTwoExtPlan *ext = ctx->ext;
-	const SiftAggXElem *e = &ctx->u->x->elem;
+	const SiftAggXElem *e = &u->x->elem;
 
 	for (int j = 0; j < ext->njexpr; j++)
 		if (ext->jexpr_elem_slot[j] >= 0)
@@ -86,7 +85,7 @@ outputs_match(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftDeriv
 }
 
 static bool
-quals_match(TwoPreaggCtx *ctx, Relation index, const SiftDerivedListPart *dlp, List *actual)
+quals_match(SiftDerivedListBindCtx *lctx, Relation index, const SiftDerivedListPart *dlp, List *actual)
 {
 	const Oid	index_oid = RelationGetRelid(index), lookup_oid = dlp->hdr.lookup_relid;
 	const char *where_str = dlp->where != NULL ? dlp->where : "";
@@ -96,7 +95,7 @@ quals_match(TwoPreaggCtx *ctx, Relation index, const SiftDerivedListPart *dlp, L
 	MemoryContext old;
 	TwoQualCacheEntry *ent;
 
-	foreach_ptr(TwoQualCacheEntry, e, ctx->qual_cache)
+	foreach_ptr(TwoQualCacheEntry, e, lctx->qual_cache)
 		if (e->index_oid == index_oid && e->lookup_relid == lookup_oid && strcmp(e->where_str, where_str) == 0)
 			return SIFT_PREAGG_RSTAT(lookup_qual_hits), e->matched;
 	SIFT_PREAGG_RSTAT(lookup_qual_parses);
@@ -106,41 +105,42 @@ quals_match(TwoPreaggCtx *ctx, Relation index, const SiftDerivedListPart *dlp, L
 	if (matched)
 	{
 		fix_opfuncids((Node *) expected);
-		if (!ctx->static_quals_ready)
+		if (!lctx->static_quals_ready)
 		{
-			old = MemoryContextSwitchTo(ctx->gcx);
-			ctx->static_quals_canon = make_ands_implicit(canonicalize_qual(
+			old = MemoryContextSwitchTo(lctx->cache_cx);
+			lctx->static_quals_canon = make_ands_implicit(canonicalize_qual(
 				(Expr *) eval_const_expressions(NULL, (Node *) make_ands_explicit(actual)), true));
-			ctx->static_quals_ready = true;
+			lctx->static_quals_ready = true;
 			MemoryContextSwitchTo(old);
 		}
 		foreach_ptr(Node, clause, expected)
-			if (!list_member(ctx->static_quals_canon, clause))
+			if (!list_member(lctx->static_quals_canon, clause))
 				matched = false;
-		foreach_ptr(Node, clause, ctx->static_quals_canon)
+		foreach_ptr(Node, clause, lctx->static_quals_canon)
 			if (matched && !list_member(expected, clause))
 				matched = false;
 	}
-	old = MemoryContextSwitchTo(ctx->gcx);
+	old = MemoryContextSwitchTo(lctx->cache_cx);
 	ent = palloc(sizeof(*ent));
 	*ent = (TwoQualCacheEntry) {.index_oid = index_oid,.lookup_relid = lookup_oid,.where_str = pstrdup(where_str),.matched = matched};
-	ctx->qual_cache = lappend(ctx->qual_cache, ent);
+	lctx->qual_cache = lappend(lctx->qual_cache, ent);
 	MemoryContextSwitchTo(old);
 	return matched;
 }
 
-static SiftDerivedListPart *
-two_preagg_derived_bind_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, Relation source,
+SiftDerivedListPart *
+sift_derived_list_bind_part(SiftDerivedListBindCtx *lctx, const SiftF2GranOffer *o, Relation source,
 							const SiftPart *part, const SiftPreaggStored *stored, const SiftDerivedRecord *record)
 {
-	const SiftTwoExtPlan *ext = ctx->ext;
+	const SiftTwoExtPlan *ext = lctx->ext;
+	const UnRun *u = lctx->u;
 	SiftDerivedListPart *dlp;
 	const SiftDerivedListHdr *h;
 	int bypass;
 
 	const bool mapped = ext != NULL && ext->dead_left_dim >= 0 && OidIsValid(ext->dead_lookup.plan.lookup_relid);
 
-	if ((!mapped && record == NULL) || ctx->u->x->elem.group_leaf < 0)
+	if ((!mapped && record == NULL) || u->x->elem.group_leaf < 0)
 		return NULL;
 	dlp = sift_derived_list_open_query(source, part);
 	if (dlp == NULL)
@@ -150,9 +150,9 @@ two_preagg_derived_bind_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, Relati
 	bypass = !mapped || ext->mapped_raw_leaf < 0 ? -1 : sift_f2_offer_leaf(o, ext->mapped_raw_leaf);
 	h = &dlp->hdr;
 	/* The builder omits the section if any probed key has more than one match. */
-	if (h->list_group1 == sift_f2_offer_leaf(o, ctx->u->x->elem.group_leaf) + 1 &&
+	if (h->list_group1 == sift_f2_offer_leaf(o, u->x->elem.group_leaf) + 1 &&
 		(!mapped || (h->lookup_relid == ext->dead_lookup.plan.lookup_relid && h->bypass_leaf == bypass &&
-					 two_preagg_derived_keys_match(ctx, o, h) && outputs_match(ctx, o, h))))
+					 two_preagg_derived_keys_match(u, ext, o, h) && outputs_match(u, ext, o, h))))
 	{
 		dlp->lookup_stale = !sift_derived_list_mvcc_ok(dlp, o->snap);
 		if (dlp->lookup_stale && !sift_derived_list_mvcc_bypass(dlp, o->snap))
@@ -160,12 +160,29 @@ two_preagg_derived_bind_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, Relati
 			sift_derived_list_close(dlp);
 			return NULL;
 		}
-		if (!mapped || quals_match(ctx, source, dlp, ext->dead_lookup.plan.static_quals))
+		if (!mapped || quals_match(lctx, source, dlp, ext->dead_lookup.plan.static_quals))
 			return dlp;
 		sift_derived_list_unlock(dlp);
 	}
 	sift_derived_list_close(dlp);
 	return NULL;
+}
+
+static SiftDerivedListPart *
+two_preagg_derived_bind_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, Relation source,
+							const SiftPart *part, const SiftPreaggStored *stored, const SiftDerivedRecord *record)
+{
+	SiftDerivedListBindCtx lctx = {
+		.u = ctx->u, .ext = ctx->ext, .cache_cx = ctx->gcx,
+		.qual_cache = ctx->qual_cache, .static_quals_ready = ctx->static_quals_ready,
+		.static_quals_canon = ctx->static_quals_canon
+	};
+	SiftDerivedListPart *dlp = sift_derived_list_bind_part(&lctx, o, source, part, stored, record);
+
+	ctx->qual_cache = lctx.qual_cache;
+	ctx->static_quals_ready = lctx.static_quals_ready;
+	ctx->static_quals_canon = lctx.static_quals_canon;
+	return dlp;
 }
 
 void
@@ -198,10 +215,16 @@ typedef struct LookupValidation
 } LookupValidation;
 
 void
+sift_derived_list_close_validations(List *validations)
+{
+	foreach_ptr(LookupValidation, v, validations)
+		sift_derived_cache_close(v->cache, AccessShareLock);
+}
+
+void
 two_preagg_close_stored(TwoPreaggCtx *ctx)
 {
-	foreach_ptr(LookupValidation, v, ctx->validations)
-		sift_derived_cache_close(v->cache, AccessShareLock);
+	sift_derived_list_close_validations(ctx->validations);
 	if (ctx->derived_cubes != NULL)
 	{
 		if (ctx->derived_cubes->derived != NULL)
@@ -217,26 +240,48 @@ two_preagg_close_stored(TwoPreaggCtx *ctx)
 }
 
 int
-two_preagg_elem_leaf(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const TwoPartBind *pb, int col)
+sift_derived_list_elem_leaf(const UnRun *u, const SiftTwoExtPlan *ext, const SiftF2GranOffer *o,
+							const SiftDerivedListPart *derived, int col)
 {
-	const int raw = ctx->u->x->elem.col_leaf[col];
-	const int out = pb->derived != NULL && ctx->ext != NULL && ctx->ext->dead_left_dim >= 0 &&
-		OidIsValid(ctx->ext->dead_lookup.plan.lookup_relid) ? output_for_col(ctx->ext, &pb->derived->hdr, col) : -1;
+	const int raw = u->x->elem.col_leaf[col];
+	const int out = derived != NULL && ext != NULL && ext->dead_left_dim >= 0 &&
+		OidIsValid(ext->dead_lookup.plan.lookup_relid) ? output_for_col(ext, &derived->hdr, col) : -1;
 
 	return out >= 0 ? SIFT_DERIVED_LEAF(out) : raw >= 0 ? sift_f2_offer_leaf(o, raw) : -1;
+}
+
+int
+two_preagg_elem_leaf(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const TwoPartBind *pb, int col)
+{
+	return sift_derived_list_elem_leaf(ctx->u, ctx->ext, o, pb->derived, col);
+}
+
+bool
+sift_derived_list_gran_ok(const SiftDerivedListPart *derived, const SiftPreaggPredBind *pbind,
+						  const SiftF2GranOffer *o)
+{
+	const SiftDerivedListHdr *h = &derived->hdr;
+	/* The builder uses the key-presence tag even when the bypass value has a variant. */
+	const int leaves[] = {h->fk_leaf, h->list_group1 - 1};
+
+	if (o->gd == NULL)
+	{
+		for (int i = 0; i < lengthof(leaves); i++)
+			for (uint32 g = 0; g < o->desc->ngranules; g++)
+				if (sift_f2_exc_has(pbind->exc, pbind->nexc, g, leaves[i]))
+					return false;
+		return true;
+	}
+	for (int i = 0; i < lengthof(leaves); i++)
+		if (sift_f2_exc_has(pbind->exc, pbind->nexc, o->g, leaves[i]))
+			return false;
+	return true;
 }
 
 bool
 two_preagg_derived_gran_ok(const TwoPartBind *pb, const SiftF2GranOffer *o)
 {
-	const SiftDerivedListHdr *h = &pb->derived->hdr;
-	/* The builder uses the key-presence tag even when the bypass value has a variant. */
-	const int leaves[] = {h->fk_leaf, h->list_group1 - 1};
-
-	for (int i = 0; i < lengthof(leaves); i++)
-		if (sift_f2_exc_has(pb->pbind.exc, pb->pbind.nexc, o->g, leaves[i]))
-			return false;
-	return true;
+	return sift_derived_list_gran_ok(pb->derived, &pb->pbind, o);
 }
 
 void
@@ -489,36 +534,37 @@ bind_cubes(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftF2GranOffer *d
 }
 
 static SiftDerivedListCache *
-validation_cache(TwoPreaggCtx *ctx, Relation index, const SiftF2GranOffer *o)
+validation_cache(SiftDerivedListBindCtx *lctx, Relation index, const SiftF2GranOffer *o)
 {
 	sift_phase_visit(sift_resource_id(col_lookup_validation, validation_cache_visits, count));
 	const Oid	oid = RelationGetRelid(index);
 	const SiftPreaggIndexOptions *options = (const SiftPreaggIndexOptions *) index->rd_options;
 	const char *list = sift_list_lookup_option(index);
-	MemoryContext cx = ctx->validation_mem.root_cx;
+	MemoryContext cx = lctx->validation_mem->root_cx;
 	MemoryContext old;
 	LookupValidation *v;
 
-	foreach_ptr(LookupValidation, entry, ctx->validations)
+	foreach_ptr(LookupValidation, entry, lctx->validations)
 		if (entry->index == oid && entry->snapshot == o->snap)
 			return entry->cache;
-	if (!list || sift_mem_would_exceed(&ctx->validation_mem, SIFT_MEM_MAX_BLOCK))
+	if (!list || sift_mem_would_exceed(lctx->validation_mem, SIFT_MEM_MAX_BLOCK))
 		return NULL;
 	old = MemoryContextSwitchTo(cx);
 	v = palloc0(sizeof(*v));
 	v->index = oid;
 	v->snapshot = o->snap;
-	ctx->validations = lappend(ctx->validations, v);
+	lctx->validations = lappend(lctx->validations, v);
 	const SiftListLookupSource source = {.index = index,.base = o->rel,.schema = o->schema,
 		.decl = sift_list_lookup_parse(list, GET_STRING_RELOPTION(options, unnest))};
 
-	v->cache = sift_derived_cache_open(&source, o->schema->ncols, NULL, o->snap, cx, &ctx->validation_mem);
+	v->cache = sift_derived_cache_open(&source, o->schema->ncols, NULL, o->snap, cx, lctx->validation_mem);
 	MemoryContextSwitchTo(old);
 	return v->cache;
 }
 
-static bool
-lookup_granule_current(TwoPreaggCtx *ctx, SiftDerivedListPart *lookup, const SiftF2GranOffer *o, const SiftDerivedRecord *record)
+bool
+sift_derived_list_granule_current(SiftDerivedListBindCtx *lctx, SiftDerivedListPart *lookup,
+								  const SiftF2GranOffer *o, const SiftDerivedRecord *record)
 {
 	const uint32 slot = sift_preagg_stored_slot(record, o->g);
 	SiftDerivedListCache *cache;
@@ -531,12 +577,25 @@ lookup_granule_current(TwoPreaggCtx *ctx, SiftDerivedListPart *lookup, const Sif
 		return true;
 	if (!record || !sift_lookup_deps_has_slot_refs(lookup, slot))
 		return false;
-	cache = validation_cache(ctx, lookup->source, o);
+	cache = validation_cache(lctx, lookup->source, o);
 	if (!cache || !sift_derived_list_matches_view(lookup,
 		&(SiftDerivedListBuildView) {.snapshot = cache->snap,.header = cache->h,.where = (char *) cache->r.where}))
 		return false;
 	ok = sift_lookup_granule_current_rdep(lookup, slot, cache);
 	MemoryContextReset(cache->scratch_cx);
+	return ok;
+}
+
+static bool
+lookup_granule_current(TwoPreaggCtx *ctx, SiftDerivedListPart *lookup, const SiftF2GranOffer *o, const SiftDerivedRecord *record)
+{
+	SiftDerivedListBindCtx lctx = {
+		.u = ctx->u, .ext = ctx->ext, .cache_cx = ctx->gcx,
+		.validations = ctx->validations, .validation_mem = &ctx->validation_mem
+	};
+	const bool	ok = sift_derived_list_granule_current(&lctx, lookup, o, record);
+
+	ctx->validations = lctx.validations;
 	return ok;
 }
 

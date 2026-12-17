@@ -989,10 +989,20 @@ sift_agg_unnest_run(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Rel
 		u->ps.gran_sink = map != NULL ? sift_agg_map_preagg_try_granule : NULL;
 		u->ps.gran_arg = map;
 		u->pull = sift_f2_pull_begin(u->host, snap, &u->ps);
+		if (map == NULL && star != NULL)
+		{
+			sift_agg_star_open_raw(star);
+			sift_agg_star_attach(star, u->pipe);
+		}
 		if (map != NULL || !unnest_par(u, g))
 			while ((b = sift_f2_pull_next(u->pull)) != NULL)
 			{
 				CHECK_FOR_INTERRUPTS();
+				if (star != NULL)
+				{
+					sift_agg_star_open_raw(star);
+					sift_agg_star_attach(star, u->pipe);
+				}
 				sift_f2_unnest_batch(u, b);
 			}
 		sift_f2_unnest_pull_end(u);

@@ -72,6 +72,10 @@ sift_agg_map_dim_build_keys(SiftAggMapPreagg *m, uint32 n)
 			m->keyvec[i] = unconstify(SiftVec *, &dc->shift_vec);
 		else if (dc->key_jexpr[i] >= 0)
 			m->keyvec[i] = unconstify(SiftVec *, &dc->jexpr[dc->key_jexpr[i]].out.vec);
+		else if (k->derive == 0 && k->src == SAGG_SRC_DIM && k->dim == SIFT_AGG_JOINED_DIM &&
+				 m->list_ext != NULL && k->slot >= 0 && k->slot < m->list_ext->njexpr &&
+				 m->list_ext->jexpr_elem_slot[k->slot] >= 0)
+			m->keyvec[i] = &m->ev[m->list_ext->jexpr_elem_slot[k->slot]];
 		else if (dc->ldim >= 0 && k->derive == 0 && k->src == SAGG_SRC_DIM && k->dim == dc->ldim)
 			m->keyvec[i] = unconstify(SiftVec *, &dc->lvec[k->slot]);
 		else if (dc->kdim >= 0 && k->derive == 0 && k->src == SAGG_SRC_DIM && k->dim == dc->kdim)
