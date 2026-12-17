@@ -924,6 +924,20 @@ join_add(AggPlan *p, const void *arg)
 	sift_agg_join_add_result(p, js->topk, js->extra, js->group_exprs, children, xs, xt, js->input_rel->rows);
 }
 
+#ifdef SIFT_TESTING
+static int64 join_try_fact_calls;
+
+int64
+sift_agg_join_test_try_fact_calls(bool reset)
+{
+	int64		n = join_try_fact_calls;
+
+	if (reset)
+		join_try_fact_calls = 0;
+	return n;
+}
+#endif
+
 static void
 try_fact(PlannerInfo *root, RelOptInfo *output_rel, RelOptInfo *fact, RelOptInfo *elem, const JoinStmt *stmt)
 {
@@ -931,9 +945,13 @@ try_fact(PlannerInfo *root, RelOptInfo *output_rel, RelOptInfo *fact, RelOptInfo
 	JoinStmt	js = *stmt;
 	const Relids base = sift_agg_plan_base_relids(root, js.input_rel);
 	bool		need_split = false;
+
+#ifdef SIFT_TESTING
+	join_try_fact_calls++;
+#endif
 	js.sh = &sh;
-	if (!(elem != NULL ? sift_agg_plan_fact_ok(root, fact) && (sift_agg_unnest_rte_joined(root, fact, elem, &sh.rte) || sift_agg_series_rte(root, fact, elem, &sh.series)) :
-		  sift_agg_join_fact_ok(root, fact)) || !shape_of(root, js.input_rel, output_rel, js.extra, base, &sh, js.topk > 0) ||
+	if ((elem != NULL && !(sift_agg_unnest_rte_joined(root, fact, elem, &sh.rte) || sift_agg_series_rte(root, fact, elem, &sh.series))) ||
+		!shape_of(root, js.input_rel, output_rel, js.extra, base, &sh, js.topk > 0) ||
 		(js.topk > 0 && !rows_shape_ok(root, &sh)))
 		return;
 	if (js.topk == 0 && !sift_agg_join_prep_test_dim(root, output_rel, js.input_rel, &sh, &need_split) && need_split)
@@ -954,19 +972,53 @@ try_facts(PlannerInfo *root, RelOptInfo *output_rel, const JoinStmt *js)
 {
 	Relids		base = sift_agg_plan_base_relids(root, js->input_rel);
 	const int	nrels = bms_num_members(base);
+	Relids		lat_fns = NULL;
+	Relids		lat_non_subq = NULL;
+	int			r = -1;
 	int			f = -1;
 
 	if (nrels < 1 || nrels > 2 + SIFT_STAR_MAX_DIMS || sift_agg_join_placeholder_in_quals(root, base)) return;
+	if (root->hasLateralRTEs)
+		while ((r = bms_next_member(base, r)) >= 0)
+		{
+			const RelOptInfo *rel = root->simple_rel_array[r];
+
+			if (rel == NULL || rel->lateral_relids == NULL)
+				continue;
+			if (rel->rtekind != RTE_SUBQUERY)
+				lat_non_subq = bms_add_member(lat_non_subq, r);
+			if (js->topk == 0 && rel->reloptkind == RELOPT_BASEREL && rel->rtekind == RTE_FUNCTION &&
+				bms_membership(rel->lateral_relids) == BMS_SINGLETON)
+				lat_fns = bms_add_member(lat_fns, r);
+		}
 	while ((f = bms_next_member(base, f)) >= 0)
 	{
 		RelOptInfo *fact = root->simple_rel_array[f];
+		bool		plan_ok;
+		bool		needs_elem = false;
 		int			e = -1;
 
-		if (fact == NULL || (nrels == 1 && (js->topk > 0 || !sift_agg_exists_in_stmt(fact, output_rel, js->extra))) || sift_agg_join_demotes_lateral_fact(root, base, fact)) continue;
-		try_fact(root, output_rel, fact, NULL, js);
-		while (js->topk == 0 && root->hasLateralRTEs && (e = bms_next_member(base, e)) >= 0)
-			if (e != f && root->simple_rel_array[e] != NULL) try_fact(root, output_rel, fact, root->simple_rel_array[e], js);
+		if (fact == NULL || (nrels == 1 && (js->topk > 0 || !sift_agg_exists_in_stmt(fact, output_rel, js->extra))))
+			continue;
+		plan_ok = sift_agg_plan_fact_ok(root, fact);
+		if ((!plan_ok && !sift_agg_partitioned_rel_ok(root, fact)) || sift_agg_join_demotes_lateral_fact(root, base, fact))
+			continue;
+		while ((e = bms_next_member(lat_non_subq, e)) >= 0)
+			if (e != f && bms_is_member(f, root->simple_rel_array[e]->lateral_relids))
+			{
+				needs_elem = true;
+				break;
+			}
+		if (!needs_elem)
+			try_fact(root, output_rel, fact, NULL, js);
+		e = -1;
+		if (plan_ok && lat_fns != NULL)
+			while ((e = bms_next_member(lat_fns, e)) >= 0)
+				if (e != f && bms_singleton_member(root->simple_rel_array[e]->lateral_relids) == f)
+					try_fact(root, output_rel, fact, root->simple_rel_array[e], js);
 	}
+	bms_free(lat_fns);
+	bms_free(lat_non_subq);
 }
 
 static void

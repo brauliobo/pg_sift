@@ -24,4 +24,8 @@ extern void sift_agg_join_rows_paths(PlannerInfo *root, RelOptInfo *input_rel, R
  */
 extern void sift_agg_lookup_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs);
 
+#ifdef SIFT_TESTING
+extern int64 sift_agg_join_test_try_fact_calls(bool reset);
+#endif
+
 #endif							/* SIFT_AGG_JOIN_PLAN_H */
