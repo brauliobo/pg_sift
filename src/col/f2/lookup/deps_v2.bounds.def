@@ -11,8 +11,15 @@
   "owners": [
     "col/f2/lookup/deps_write.c@sift_deps_writer_copy_slot",
     "col/f2/lookup/deps_write.c@sift_deps_writer_finish",
+    "col/f2/lookup/deps_write.c@deps_writer_encode_refs",
     "col/f2/lookup/deps.c@sift_deps_sec_validate",
-    "col/f2/lookup/deps.c@sorted_i64_contains"
+    "col/f2/lookup/deps.c@sorted_i64_contains",
+    "col/f2/lookup/deps.c@sift_deps_pool_parse",
+    "col/f2/lookup/deps.c@sift_deps_ref_iter_next",
+    "col/f2/lookup/deps.c@deps_pooled_refs_validate",
+    "col/f2/lookup/deps.c@sift_deps_replay_refs",
+    "col/f2/rdep.c@sift_varint_put",
+    "col/f2/rdep.c@sift_varint_get"
   ],
   "windows": 1,
   "inputs": {
@@ -23,14 +30,28 @@
   "sites": {
     "deps_copy_slot.visits": "col/f2/lookup/deps_write.c@sift_deps_writer_copy_slot",
     "deps_sec_serialize.visits": "col/f2/lookup/deps_write.c@sift_deps_writer_finish",
+    "deps_encode_refs.visits": "col/f2/lookup/deps_write.c@deps_writer_encode_refs",
     "deps_sec_validate.visits": "col/f2/lookup/deps.c@sift_deps_sec_validate",
-    "sorted_i64_contains.visits": "col/f2/lookup/deps.c@sorted_i64_contains"
+    "sorted_i64_contains.visits": "col/f2/lookup/deps.c@sorted_i64_contains",
+    "deps_pool_parse.visits": "col/f2/lookup/deps.c@sift_deps_pool_parse",
+    "deps_ref_iter_next.visits": "col/f2/lookup/deps.c@sift_deps_ref_iter_next",
+    "deps_pooled_refs_validate.visits": "col/f2/lookup/deps.c@deps_pooled_refs_validate",
+    "deps_replay_refs.visits": "col/f2/lookup/deps.c@sift_deps_replay_refs",
+    "varint_put.visits": "col/f2/rdep.c@sift_varint_put",
+    "varint_get.visits": "col/f2/rdep.c@sift_varint_get"
   },
   "resources": [
     ["deps_copy_slot.visits", "count", "observed", "sum", "visit", null, "report"],
     ["deps_sec_serialize.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["deps_encode_refs.visits", "count", "observed", "sum", "visit", null, "report"],
     ["deps_sec_validate.visits", "count", "observed", "sum", "visit", null, "report"],
-    ["sorted_i64_contains.visits", "count", "observed", "sum", "visit", null, "report"]
+    ["sorted_i64_contains.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["deps_pool_parse.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["deps_ref_iter_next.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["deps_pooled_refs_validate.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["deps_replay_refs.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["varint_put.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["varint_get.visits", "count", "observed", "sum", "visit", null, "report"]
   ],
   "case": "col_lookup/deps_v2",
   "fixture": "test/sql/col/f2/f23_lookup_deps_v2.sql",

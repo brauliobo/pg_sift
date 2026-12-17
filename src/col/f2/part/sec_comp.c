@@ -68,9 +68,9 @@ compress_section_blocked(SiftSecInput *sec, int alg, MemoryContext *cxp)
 		*cxp = sift_mem_allocset_create(CurrentMemoryContext, "sift compressed sections");
 	out = MemoryContextAlloc(*cxp, max_out);
 	descs = (SiftSecBlockDesc *) (out + sizeof(SiftSecBlockHdr));
-	comp_buf = palloc(comp_bound);
+	comp_buf = palloc(comp_bound + (sec->fill != NULL ? blk_sz : 0));
 	if (sec->fill != NULL)
-		fill_buf = palloc(blk_sz);
+		fill_buf = comp_buf + comp_bound;
 
 	for (uint32 b = 0; b < nblocks; b++)
 	{
@@ -113,8 +113,6 @@ compress_section_blocked(SiftSecInput *sec, int alg, MemoryContext *cxp)
 		};
 		pos += store_len;
 	}
-	if (fill_buf != NULL)
-		pfree(fill_buf);
 	pfree(comp_buf);
 
 	hdr = (SiftSecBlockHdr) {

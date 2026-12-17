@@ -145,6 +145,7 @@ sift_deps_pool_parse(const void *sec, uint64 dir_end, uint64 data_bytes,
 	uint64		str_bytes;
 	const uint32 *offs;
 
+	sift_phase_visit(sift_resource_id(col_lookup_deps_v2, deps_pool_parse_visits, count));
 	if (data_bytes < sizeof(tr))
 		return "the lookup dependencies string pool trailer is truncated";
 	trailer_off = dir_end + data_bytes - sizeof(tr);
@@ -224,6 +225,7 @@ sift_deps_ref_iter_init(SiftDepsRefIter *it, const char *refs_ptr, uint32 refs_l
 bool
 sift_deps_ref_iter_next(SiftDepsRefIter *it, SiftDepsRefRec *rec, bool *corrupt)
 {
+	sift_phase_visit(sift_resource_id(col_lookup_deps_v2, deps_ref_iter_next_visits, count));
 	*corrupt = false;
 	if (it->ptr >= it->end)
 		return false;
@@ -297,6 +299,7 @@ deps_pooled_refs_validate(const char *refs_ptr, uint32 refs_len, uint32 pool_nst
 	const uint8 *p = (const uint8 *) refs_ptr;
 	const uint8 *end = p + refs_len;
 
+	sift_phase_visit(sift_resource_id(col_lookup_deps_v2, deps_pooled_refs_validate_visits, count));
 	while (p < end)
 	{
 		int64		delta;
@@ -1064,6 +1067,7 @@ sift_deps_replay_refs(const SiftDerivedListPart *src, const char *refs_ptr, uint
 	SiftDepsRefRec rec;
 	bool		corrupt = false;
 
+	sift_phase_visit(sift_resource_id(col_lookup_deps_v2, deps_replay_refs_visits, count));
 	sift_deps_ref_iter_init(&it, refs_ptr, refs_len, pooled, src->hdr.n_out,
 							src->deps_pool_nstrings, src->deps_pool_offs, src->deps_pool_bytes);
 	while (sift_deps_ref_iter_next(&it, &rec, &corrupt))

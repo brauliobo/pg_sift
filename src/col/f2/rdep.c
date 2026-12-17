@@ -9,6 +9,7 @@
  *   - SIFT_RDEP_ENC_BITMAP:    varint base + varint nbits + packed bitset
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "col/f2/preagg/stats_test.h"
 #include "col/f2/rdep.h"
@@ -31,11 +32,12 @@ varint_size(uint64 v)
 	return n;
 }
 
-static inline uint32
-varint_put(uint8 *dst, uint64 v)
+uint32
+sift_varint_put(uint8 *dst, uint64 v)
 {
 	uint32		n = 0;
 
+	sift_phase_visit(sift_resource_id(col_lookup_deps_v2, varint_put_visits, count));
 	while (v >= 0x80)
 	{
 		dst[n++] = (uint8) ((v & 0x7FU) | 0x80U);
@@ -45,16 +47,19 @@ varint_put(uint8 *dst, uint64 v)
 	return n;
 }
 
-static inline bool
-varint_get(const uint8 **p, const uint8 *end, uint64 *out)
+bool
+sift_varint_get(const uint8 **p, const uint8 *end, uint64 *out)
 {
 	uint64		v = 0;
 	unsigned	shift = 0;
 
+	sift_phase_visit(sift_resource_id(col_lookup_deps_v2, varint_get_visits, count));
 	while (*p < end && shift < 64)
 	{
 		uint8		b = *(*p)++;
 
+		if (shift == 63 && b > 1)
+			return false;
 		v |= (uint64) (b & 0x7FU) << shift;
 		if ((b & 0x80U) == 0)
 		{
@@ -64,6 +69,18 @@ varint_get(const uint8 **p, const uint8 *end, uint64 *out)
 		shift += 7;
 	}
 	return false;
+}
+
+static inline uint32
+varint_put(uint8 *dst, uint64 v)
+{
+	return sift_varint_put(dst, v);
+}
+
+static inline bool
+varint_get(const uint8 **p, const uint8 *end, uint64 *out)
+{
+	return sift_varint_get(p, end, out);
 }
 
 uint32

@@ -759,9 +759,16 @@ col.lookup.deps|sort_unique_i64.visits|count|observed|col_lookup/deps
 col.lookup.deps|tuple_map_hash.visits|count|observed|col_lookup/deps
 col.lookup.deps|validate_part_records.visits|count|observed|col_lookup/deps
 col.lookup.deps_v2|deps_copy_slot.visits|count|observed|col_lookup/deps_v2
+col.lookup.deps_v2|deps_encode_refs.visits|count|observed|col_lookup/deps_v2
+col.lookup.deps_v2|deps_pool_parse.visits|count|observed|col_lookup/deps_v2
+col.lookup.deps_v2|deps_pooled_refs_validate.visits|count|observed|col_lookup/deps_v2
+col.lookup.deps_v2|deps_ref_iter_next.visits|count|observed|col_lookup/deps_v2
+col.lookup.deps_v2|deps_replay_refs.visits|count|observed|col_lookup/deps_v2
 col.lookup.deps_v2|deps_sec_serialize.visits|count|observed|col_lookup/deps_v2
 col.lookup.deps_v2|deps_sec_validate.visits|count|observed|col_lookup/deps_v2
 col.lookup.deps_v2|sorted_i64_contains.visits|count|observed|col_lookup/deps_v2
+col.lookup.deps_v2|varint_get.visits|count|observed|col_lookup/deps_v2
+col.lookup.deps_v2|varint_put.visits|count|observed|col_lookup/deps_v2
 col.lookup.validation|validation_cache.visits|count|observed|col_lookup/validation
 col.ordered.spill|ord_spill.visits|count|observed|col_ordered/spill
 col.pack.publish|pack_batch.visits|count|observed|col_pack/publish
@@ -1334,7 +1341,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|observed|table_vacuum/rewrite
 table.visibility.pending|pending_dead.visits|count|observed|table_visibility/pending
 table.visibility.probe|pd_next.visits|count|observed|table_visibility/probe
 table.visibility.probe|pd_pages.visits|count|observed|table_visibility/probe
-(961 rows)
+(968 rows)
 SELECT count(*) AS mismatches FROM sift._test_phases()
 WHERE explanation->0 IS DISTINCT FROM jsonb_build_object(
 	'Schema Version', 1, 'Schema Digest', schema_digest, 'Operation ID', regexp_replace(phase_id, '[.][^.]+$', ''),
@@ -1737,9 +1744,16 @@ col.lookup.deps|sort_unique_i64.visits|count|
 col.lookup.deps|tuple_map_hash.visits|count|
 col.lookup.deps|validate_part_records.visits|count|
 col.lookup.deps_v2|deps_copy_slot.visits|count|
+col.lookup.deps_v2|deps_encode_refs.visits|count|
+col.lookup.deps_v2|deps_pool_parse.visits|count|
+col.lookup.deps_v2|deps_pooled_refs_validate.visits|count|
+col.lookup.deps_v2|deps_ref_iter_next.visits|count|
+col.lookup.deps_v2|deps_replay_refs.visits|count|
 col.lookup.deps_v2|deps_sec_serialize.visits|count|
 col.lookup.deps_v2|deps_sec_validate.visits|count|
 col.lookup.deps_v2|sorted_i64_contains.visits|count|
+col.lookup.deps_v2|varint_get.visits|count|
+col.lookup.deps_v2|varint_put.visits|count|
 col.lookup.validation|validation_cache.visits|count|
 col.ordered.spill|ord_spill.visits|count|
 col.pack.publish|pack_batch.visits|count|
@@ -2312,7 +2326,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|
 table.visibility.pending|pending_dead.visits|count|
 table.visibility.probe|pd_next.visits|count|
 table.visibility.probe|pd_pages.visits|count|
-(961 rows)
+(968 rows)
 SET sift.test_limits = 'scope_batch_granules=2,scope_batch_bytes=4,scope_pool_inline=8,tourn_k=3,topn_frontier=2,bm25_merge_inputs=3';
 SELECT resource_id, bound FROM sift._test_phases('{
 	"claim_end":3,"cursor":0,"batch_grant":5,"pool_grant":9,

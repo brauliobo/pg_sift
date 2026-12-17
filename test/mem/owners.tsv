@@ -4546,7 +4546,6 @@ col/f2/lookup/decl.c	loop*4	sift_list_lookup_resolve
 col/f2/lookup/depend.c	loop	clear_lookup_columns old_lookup_dependency sift_list_lookup_check_type sift_list_lookup_journal_alter sift_list_lookup_reset
 col/f2/lookup/depend.c	loop*4	depend_on_lookup
 col/f2/lookup/deps.c	allocate*2 loop*3	deps_sec_serialize_impl
-col/f2/lookup/deps.c	loop*3	sift_deps_replay_refs
 col/f2/lookup/deps.h	loop	ldep_pack_bits ldep_unpack_bits
 col/f2/lookup/deps.h	loop*3	sift_i64_sets_intersect_impl
 col/f2/lookup/deps_write.c	allocate*2	sift_deps_writer_begin
@@ -4910,7 +4909,7 @@ col/f2/rdep.c	allocate*2	rdep_grow_recs
 col/f2/rdep.c	allocate*2 loop	rdep_buf_reserve
 col/f2/rdep.c	allocate*2 loop*2	sift_rdep_add_composite
 col/f2/rdep.c	allocate*5 loop*2	sift_rdep_builder_finish
-col/f2/rdep.c	loop	rdep_lower_bound rdep_next_run sift_rdep_for_each sift_rdep_for_each_key sift_rdep_lookup_hash sift_rdep_validate varint_get varint_put varint_size
+col/f2/rdep.c	loop	rdep_lower_bound rdep_next_run sift_rdep_for_each sift_rdep_for_each_key sift_rdep_lookup_hash sift_rdep_validate varint_size
 col/f2/rdep.c	loop*2	sift_rdep_encode_composite
 col/f2/rdep.c	loop*5	rdep_decode_posting rdep_encode_posting
 col/f2/rel.c	allocate	copy_spec_option sift_f2_preagg_decl

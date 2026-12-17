@@ -246,11 +246,14 @@ SELECT 'final_check',
        pg_temp.derived_clean('dim_entities_journal') AS ent_clean,
        pg_temp.derived_clean('dim_mappings_journal') AS map_clean;
 
-SELECT count(*) = 4 AND min(backend_visits) > 0 AS deps_v2_phases_visited
+SELECT count(*) = 11 AND min(backend_visits) > 0 AS deps_v2_phases_visited
 FROM sift._test_phases()
 WHERE phase_id = 'col.lookup.deps_v2' AND unit = 'count' AND resource_id IN (
-    'deps_copy_slot.visits', 'deps_sec_serialize.visits',
-    'deps_sec_validate.visits', 'sorted_i64_contains.visits'
+    'deps_copy_slot.visits', 'deps_encode_refs.visits',
+    'deps_pool_parse.visits', 'deps_pooled_refs_validate.visits',
+    'deps_ref_iter_next.visits', 'deps_replay_refs.visits',
+    'deps_sec_serialize.visits', 'deps_sec_validate.visits',
+    'sorted_i64_contains.visits', 'varint_get.visits', 'varint_put.visits'
   );
 
 DROP TABLE facts, dim_mappings, dim_entities;

@@ -80,6 +80,7 @@ deps_writer_encode_refs(SiftLookupDepsWriter *w, const char *refs_ptr, uint32 re
 	bool		corrupt = false;
 	int64		prev_fk = 0;
 
+	sift_phase_visit(sift_resource_id(col_lookup_deps_v2, deps_encode_refs_visits, count));
 	out->len = 0;
 	sift_deps_ref_iter_init(&it, refs_ptr, refs_len, src_pooled, src_n_out,
 							src_pool_nstrings, src_pool_offs, src_pool_bytes);
@@ -179,6 +180,47 @@ spool_write_chunk(SiftSpool *spool, const void *data, uint64 sz, uint64 *off, ui
 	*off += sz;
 }
 
+static bool
+deps_writer_prepare_refs(SiftLookupDepsWriter *w, uint64 fixed_sz,
+						 const char *refs_data, uint32 refs_len,
+						 bool src_pooled, uint16 src_n_out, uint32 src_pool_nstrings,
+						 const uint32 *src_pool_offs, const char *src_pool_bytes,
+						 SiftPartBuf *enc_buf, const char **out_data, uint32 *out_len,
+						 uint64 *off_out)
+{
+	uint64		total;
+	uint64		off;
+	uint64		used;
+
+	*out_data = refs_data;
+	*out_len = refs_len;
+	if (refs_len > 0 && (w->pooled || src_pooled))
+	{
+		if (!deps_writer_encode_refs(w, refs_data, refs_len, src_pooled, src_n_out,
+									 src_pool_nstrings, src_pool_offs, src_pool_bytes, enc_buf))
+		{
+			if (enc_buf->data != NULL)
+				pfree(enc_buf->data);
+			enc_buf->data = NULL;
+			return false;
+		}
+		*out_data = enc_buf->data;
+		*out_len = (uint32) enc_buf->len;
+	}
+	total = fixed_sz + *out_len;
+	off = sift_spool_len(w->spool);
+	used = off + deps_writer_pool_disk_bytes(w);
+	if (total > w->max_bytes || used > w->max_bytes - total)
+	{
+		if (enc_buf->data != NULL)
+			pfree(enc_buf->data);
+		enc_buf->data = NULL;
+		return false;
+	}
+	*off_out = off;
+	return true;
+}
+
 static void
 deps_writer_add_impl(SiftLookupDepsWriter *w, uint32 g, const SiftDerivedGranDeps *gd,
 					 const int64 *fks, const int64 *maps, const char *refs_data, uint32 refs_len,
@@ -187,37 +229,20 @@ deps_writer_add_impl(SiftLookupDepsWriter *w, uint32 g, const SiftDerivedGranDep
 {
 	const uint64 fks_sz = (uint64) gd->n_fks * sizeof(int64);
 	const uint64 maps_sz = (uint64) gd->n_maps * sizeof(int64);
-	const char *enc_refs_data = refs_data;
-	uint32		enc_refs_len = refs_len;
+	const char *enc_refs_data = NULL;
+	uint32		enc_refs_len = 0;
 	SiftPartBuf enc_buf = {0};
-	uint64		total;
-	uint64		off;
-	uint64		used;
+	uint64		off = 0;
 	SiftLookupDepsSlot s;
 
 	if (w == NULL || g >= w->ngranules)
 		return;
 	w->any_dep = true;
-	if (refs_len > 0 && (w->pooled || src_pooled))
+	if (!deps_writer_prepare_refs(w, fks_sz + maps_sz, refs_data, refs_len,
+								  src_pooled, src_n_out, src_pool_nstrings,
+								  src_pool_offs, src_pool_bytes, &enc_buf,
+								  &enc_refs_data, &enc_refs_len, &off))
 	{
-		if (!deps_writer_encode_refs(w, refs_data, refs_len, src_pooled, src_n_out,
-									 src_pool_nstrings, src_pool_offs, src_pool_bytes, &enc_buf))
-		{
-			if (enc_buf.data != NULL)
-				pfree(enc_buf.data);
-			w->slots[g] = (SiftLookupDepsSlot) {.flags = SIFT_LDEP_SLOT_CANDIDATE_ONLY};
-			return;
-		}
-		enc_refs_data = enc_buf.data;
-		enc_refs_len = (uint32) enc_buf.len;
-	}
-	total = fks_sz + maps_sz + enc_refs_len;
-	off = sift_spool_len(w->spool);
-	used = off + deps_writer_pool_disk_bytes(w);
-	if (total > w->max_bytes || used > w->max_bytes - total)
-	{
-		if (enc_buf.data != NULL)
-			pfree(enc_buf.data);
 		w->slots[g] = (SiftLookupDepsSlot) {.flags = SIFT_LDEP_SLOT_CANDIDATE_ONLY};
 		return;
 	}
@@ -285,43 +310,23 @@ sift_deps_writer_copy_slot(SiftLookupDepsWriter *w, uint32 dst_g,
 			(src->deps_v2_hdr->flags & SIFT_LDEP_HDR_REFS_POOLED) != 0;
 		const uint64 fks_sz = s->nfks > 0 ? (uint64) s->nfks * sizeof(int64) : 0;
 		const uint64 maps_sz = s->map_codec == SIFT_LDEP_CODEC_FIXED64 ? (uint64) s->nmaps * sizeof(int64) : 0;
-		const char *enc_refs_data = s->refs_len > 0 ? src->deps_v2_data + s->refs_off : NULL;
-		uint32		enc_refs_len = s->refs_len;
+		const char *enc_refs_data = NULL;
+		uint32		enc_refs_len = 0;
 		SiftPartBuf enc_buf = {0};
-		uint64		total;
 		const uint64 spec64 = rdep != NULL ?
 			sift_kj_make_spec(src->hdr.lk_attr_attnum, src->hdr.lk_key_attnum[0], src->hdr.lk_key_attnum[1]) : 0;
-		uint64		off;
-		uint64		used;
+		uint64		off = 0;
 		SiftLookupDepsSlot dst;
 
 		w->any_dep = true;
-		if ((s->flags & SIFT_LDEP_SLOT_CANDIDATE_ONLY) != 0)
+		if ((s->flags & SIFT_LDEP_SLOT_CANDIDATE_ONLY) != 0 ||
+			!deps_writer_prepare_refs(w, fks_sz + maps_sz,
+									  s->refs_len > 0 ? src->deps_v2_data + s->refs_off : NULL,
+									  s->refs_len, src_pooled, src->hdr.n_out,
+									  src->deps_pool_nstrings, src->deps_pool_offs,
+									  src->deps_pool_bytes, &enc_buf,
+									  &enc_refs_data, &enc_refs_len, &off))
 		{
-			sift_deps_writer_mark_candidate(w, dst_g);
-			return true;
-		}
-		if (s->refs_len > 0 && (w->pooled || src_pooled))
-		{
-			if (!deps_writer_encode_refs(w, src->deps_v2_data + s->refs_off, s->refs_len,
-										 src_pooled, src->hdr.n_out, src->deps_pool_nstrings,
-										 src->deps_pool_offs, src->deps_pool_bytes, &enc_buf))
-			{
-				if (enc_buf.data != NULL)
-					pfree(enc_buf.data);
-				sift_deps_writer_mark_candidate(w, dst_g);
-				return true;
-			}
-			enc_refs_data = enc_buf.data;
-			enc_refs_len = (uint32) enc_buf.len;
-		}
-		total = fks_sz + maps_sz + enc_refs_len;
-		off = sift_spool_len(w->spool);
-		used = off + deps_writer_pool_disk_bytes(w);
-		if (total > w->max_bytes || used > w->max_bytes - total)
-		{
-			if (enc_buf.data != NULL)
-				pfree(enc_buf.data);
 			sift_deps_writer_mark_candidate(w, dst_g);
 			return true;
 		}
@@ -338,10 +343,11 @@ sift_deps_writer_copy_slot(SiftLookupDepsWriter *w, uint32 dst_g,
 				sift_spool_write(w->spool, src->deps_v2_data + s->fk_off, (Size) fks_sz);
 				if (rdep != NULL)
 				{
-					const int64 *fp = (const int64 *) (src->deps_v2_data + s->fk_off);
+					const uint8 *fp = (const uint8 *) (src->deps_v2_data + s->fk_off);
 
 					for (uint32 i = 0; i < s->nfks; i++)
-						sift_rdep_add_i64(rdep, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, spec64, fp[i], dst_g);
+						sift_rdep_add_i64(rdep, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, spec64,
+										  ldep_load_i64_elem(fp, 0, 0, false, i), dst_g);
 				}
 			}
 			else
@@ -367,10 +373,11 @@ sift_deps_writer_copy_slot(SiftLookupDepsWriter *w, uint32 dst_g,
 			sift_spool_write(w->spool, src->deps_v2_data + s->map_off, (Size) maps_sz);
 			if (rdep != NULL)
 			{
-				const int64 *mp = (const int64 *) (src->deps_v2_data + s->map_off);
+				const uint8 *mp = (const uint8 *) (src->deps_v2_data + s->map_off);
 
 				for (uint32 i = 0; i < s->nmaps; i++)
-					sift_rdep_add_hash(rdep, SIFT_RDEP_DOMAIN_LOOKUP_MAP, spec64, (uint64) mp[i], dst_g);
+					sift_rdep_add_hash(rdep, SIFT_RDEP_DOMAIN_LOOKUP_MAP, spec64,
+									   (uint64) ldep_load_i64_elem(mp, 0, 0, false, i), dst_g);
 			}
 			off += maps_sz;
 		}

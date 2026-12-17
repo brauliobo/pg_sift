@@ -559,8 +559,15 @@
 	X(col_lookup_deps_validate_part_records_visits, col_lookup_deps, count, observed, sum, visit, "validate_part_records.visits", NULL, "report", "col/f2/preagg/am.c@validate_part_records", "") \
 	X(col_lookup_deps_v2_deps_copy_slot_visits, col_lookup_deps_v2, count, observed, sum, visit, "deps_copy_slot.visits", NULL, "report", "col/f2/lookup/deps_write.c@sift_deps_writer_copy_slot", "") \
 	X(col_lookup_deps_v2_deps_sec_serialize_visits, col_lookup_deps_v2, count, observed, sum, visit, "deps_sec_serialize.visits", NULL, "report", "col/f2/lookup/deps_write.c@sift_deps_writer_finish", "") \
+	X(col_lookup_deps_v2_deps_encode_refs_visits, col_lookup_deps_v2, count, observed, sum, visit, "deps_encode_refs.visits", NULL, "report", "col/f2/lookup/deps_write.c@deps_writer_encode_refs", "") \
 	X(col_lookup_deps_v2_deps_sec_validate_visits, col_lookup_deps_v2, count, observed, sum, visit, "deps_sec_validate.visits", NULL, "report", "col/f2/lookup/deps.c@sift_deps_sec_validate", "") \
 	X(col_lookup_deps_v2_sorted_i64_contains_visits, col_lookup_deps_v2, count, observed, sum, visit, "sorted_i64_contains.visits", NULL, "report", "col/f2/lookup/deps.c@sorted_i64_contains", "") \
+	X(col_lookup_deps_v2_deps_pool_parse_visits, col_lookup_deps_v2, count, observed, sum, visit, "deps_pool_parse.visits", NULL, "report", "col/f2/lookup/deps.c@sift_deps_pool_parse", "") \
+	X(col_lookup_deps_v2_deps_ref_iter_next_visits, col_lookup_deps_v2, count, observed, sum, visit, "deps_ref_iter_next.visits", NULL, "report", "col/f2/lookup/deps.c@sift_deps_ref_iter_next", "") \
+	X(col_lookup_deps_v2_deps_pooled_refs_validate_visits, col_lookup_deps_v2, count, observed, sum, visit, "deps_pooled_refs_validate.visits", NULL, "report", "col/f2/lookup/deps.c@deps_pooled_refs_validate", "") \
+	X(col_lookup_deps_v2_deps_replay_refs_visits, col_lookup_deps_v2, count, observed, sum, visit, "deps_replay_refs.visits", NULL, "report", "col/f2/lookup/deps.c@sift_deps_replay_refs", "") \
+	X(col_lookup_deps_v2_varint_put_visits, col_lookup_deps_v2, count, observed, sum, visit, "varint_put.visits", NULL, "report", "col/f2/rdep.c@sift_varint_put", "") \
+	X(col_lookup_deps_v2_varint_get_visits, col_lookup_deps_v2, count, observed, sum, visit, "varint_get.visits", NULL, "report", "col/f2/rdep.c@sift_varint_get", "") \
 	X(col_pack_publish_pack_batch_visits, col_pack_publish, count, observed, sum, visit, "pack_batch.visits", NULL, "report", "col/f2/pack.c@pack_batch", "") \
 	X(col_pack_publish_pack_bins_visits, col_pack_publish, count, observed, sum, visit, "pack_bins.visits", NULL, "report", "col/f2/pack.c@pack_bins", "") \
 	X(col_pack_publish_swap_to_slots_visits, col_pack_publish, count, observed, sum, visit, "swap_to_slots.visits", NULL, "report", "col/f2/pack.c@swap_to_slots", "") \

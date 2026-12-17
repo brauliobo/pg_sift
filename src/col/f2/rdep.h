@@ -58,6 +58,9 @@ sift_rdep_i64_key(int64 v)
 	return ((uint64) v) ^ (UINT64_C(1) << 63);
 }
 
+extern uint32 sift_varint_put(uint8 *dst, uint64 v);
+extern bool sift_varint_get(const uint8 **p, const uint8 *end, uint64 *out);
+
 typedef struct SiftRdepRec
 {
 	uint64		binding_id;

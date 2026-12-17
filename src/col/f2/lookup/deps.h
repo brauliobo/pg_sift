@@ -344,15 +344,7 @@ extern bool sift_deps_ref_iter_next(SiftDepsRefIter *it, SiftDepsRefRec *rec, bo
 static inline uint32
 ldep_put_uvarint(uint8 *dst, uint64 v)
 {
-	uint32		n = 0;
-
-	while (v >= 0x80)
-	{
-		dst[n++] = (uint8) ((v & 0x7FU) | 0x80U);
-		v >>= 7;
-	}
-	dst[n++] = (uint8) v;
-	return n;
+	return sift_varint_put(dst, v);
 }
 
 static inline uint32
@@ -361,34 +353,13 @@ ldep_put_svarint(uint8 *dst, int64 v)
 	uint64		uv = (uint64) v;
 	uint64		zz = (uv << 1) ^ (uint64) (v >> 63);
 
-	return ldep_put_uvarint(dst, zz);
+	return sift_varint_put(dst, zz);
 }
 
 static inline bool
 ldep_get_uvarint(const uint8 **pp, const uint8 *end, uint64 *val_out)
 {
-	const uint8 *p = *pp;
-	uint64		v = 0;
-	uint32		shift = 0;
-
-	while (p < end)
-	{
-		uint8		b = *p++;
-
-		if (shift == 63 && b > 1)
-			return false;
-		v |= (uint64) (b & 0x7FU) << shift;
-		if ((b & 0x80U) == 0)
-		{
-			*pp = p;
-			*val_out = v;
-			return true;
-		}
-		shift += 7;
-		if (shift > 63)
-			return false;
-	}
-	return false;
+	return sift_varint_get(pp, end, val_out);
 }
 
 static inline bool
@@ -396,7 +367,7 @@ ldep_get_svarint(const uint8 **pp, const uint8 *end, int64 *val_out)
 {
 	uint64		zz;
 
-	if (!ldep_get_uvarint(pp, end, &zz))
+	if (!sift_varint_get(pp, end, &zz))
 		return false;
 	*val_out = (int64) ((zz >> 1) ^ (uint64) -(int64) (zz & 1));
 	return true;
