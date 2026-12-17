@@ -147,6 +147,7 @@ extern bool sift_f2_scope_read_merged(SiftF2Scope *sc, const ScopeSpec *sp, cons
 extern SiftScopeSpan sift_f2_scope_union_window_spans(const SiftScopeMonthWindow *wins, int np);
 extern SiftF2Scope *sift_f2_scope_open_summary(Relation rel, const ScopeSpec *sp, SiftKeyMap *km, Snapshot snap,
 											   SiftScopeSpan span, const int64 *keys, uint32 nkeys);
+extern void sift_f2_scope_init_bound_exprs(PlanState *ps, const List *exprs, int n, int *at, ExprState ***out, Oid **types);
 
 /* run_map_each.c: CROSS JOIN LATERAL jsonb_each(map) O(1) emission over complete map slots */
 extern void sift_f2_scope_map_each_emit(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeMonthWindow *w,

@@ -884,18 +884,6 @@ sift_agg_scope_pairs_ok(ScopePlan *p)
 	return p->pairs_query != NULL || p->pairs_raw != NULL;
 }
 
-static bool
-reads_rel_walker(Node *n, Oid *rel)
-{
-	if (n == NULL)
-		return false;
-	if (IsA(n, Query))
-		return query_tree_walker((Query *) n, reads_rel_walker, rel, QTW_EXAMINE_RTES_BEFORE);
-	if (IsA(n, RangeTblEntry))
-		return ((RangeTblEntry *) n)->rtekind == RTE_RELATION && ((RangeTblEntry *) n)->relid == *rel;
-	return expression_tree_walker(n, reads_rel_walker, rel);
-}
-
 /* Why the pairs side the statement names is not the pairs of a scope whose paths are legs: it reads their relation in another form */
 static void
 refuse_form(ScopePlan *p, const SiftScopeLeg *legs, int nlegs)
@@ -910,7 +898,7 @@ refuse_form(ScopePlan *p, const SiftScopeLeg *legs, int nlegs)
 		p->why = "the pairs of the scope are the union of two paths: a join to one of its relations is not the pair set";
 	else if (only != NULL && only->rtekind == RTE_RELATION && only->relid == rel && ((only->inh && has_subclass(rel)) || only->tablesample != NULL))
 		p->why = "the view over the scope relation reads its child tables or a sample of it: their rows are rows of the join, not pairs";
-	else if (p->pairs_raw != NULL && reads_rel_walker((Node *) p->pairs_raw, &rel))
+	else if (p->pairs_raw != NULL && sift_agg_scope_reads_rel((Node *) p->pairs_raw, &rel))
 		p->why = sift_agg_scope_why_subselect;
 }
 
@@ -951,7 +939,7 @@ match_planned(ScopePlan *p, const SiftScopeLeg legs[2])
 
 	if (q == NULL && written != NULL && written != p->pairs_raw && written->setOperations != NULL && sift_agg_scope_match_two_paths(written, legs, p->once, &ignored) != NULL)
 		why = union_condition_why(p, written, &legs[0]);
-	if (p->why == NULL && reads_rel_walker((Node *) p->pairs_raw, &rel))
+	if (p->why == NULL && sift_agg_scope_reads_rel((Node *) p->pairs_raw, &rel))
 		p->why = why;
 	return q;
 }

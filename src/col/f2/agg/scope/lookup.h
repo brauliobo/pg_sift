@@ -62,6 +62,8 @@ typedef struct SiftScopeLookupAccum
 	int32		member_seq;
 } SiftScopeLookupAccum;
 
+extern uint32 sift_f2_scope_lookup_tuple_hash(const SiftScopeLookupTable *tbl, const int64 *ik, const Datum *tk);
+extern bool sift_f2_scope_lookup_tuple_eq(const SiftScopeLookupTable *tbl, uint32 slot, const int64 *ik, const Datum *tk);
 extern bool sift_f2_scope_lookup_prepare(CustomScanState *css, const ScopeSpec *sp,
 										 const SiftF2Scope *sc, SiftScopeDimExt *ext);
 extern void sift_f2_scope_lookup_free(SiftScopeDimExt *ext);
@@ -74,6 +76,11 @@ extern void sift_f2_scope_lookup_accum_add(SiftScopeLookupAccum *acc, const Scop
 										   int64 member_id, int32 bucket, bool is_member, bool *inexact);
 extern void sift_f2_scope_lookup_accum_emit(const SiftScopeLookupAccum *acc, const ScopeSpec *sp,
 											const SiftScopeDimExt *ext, SiftScopeEmitRow emit, void *arg);
+extern bool sift_f2_scope_lookup_read_member(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeDimExec *dx,
+											 const SiftScopeDimExt *ext, ScopeTimeGrain grain,
+											 const SiftScopeMonthWindow *w, int64 key, Datum kdatum, uint32 nkeys,
+											 SiftScopeEmitRow emit, void *emit_arg, uint64 *keys_read,
+											 bool *inexact, const char **fallback);
 extern void sift_f2_scope_lookup_emit(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeDimExec *dx,
 									  const SiftScopeDimExt *ext, const SiftScopeCubeAcc *cube,
 									  Datum key, int32 bucket, ScopeTimeGrain grain,

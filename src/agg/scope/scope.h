@@ -397,6 +397,7 @@ extern bool sift_agg_scope_pairs_joined(ScopePlan *p);
 extern bool sift_agg_scope_outer_join(const PlannerInfo *root);
 extern Index sift_agg_scope_folded_semi(PlannerInfo *root, Relids rels);
 extern bool sift_agg_scope_rel_is_semi(PlannerInfo *root, Index rti);
+extern bool sift_agg_scope_reads_rel(Node *n, Oid *rel);
 extern Index sift_agg_scope_cover_semi(PlannerInfo *root, Relids rels, AttrNumber *member_att_out);
 extern bool sift_agg_scope_attach_cover_semi(ScopePlan *p);
 extern bool sift_agg_scope_semi_ok(ScopePlan *p);

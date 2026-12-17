@@ -785,3 +785,15 @@ sift_agg_scope_semi_ok(ScopePlan *p)
 {
 	return !(p->semi || p->once) || (sift_agg_scope_key_bound(p) && (!p->spec.key_array || p->spec.scan || p->spec.topk) && !p->spec.by_key);
 }
+
+bool
+sift_agg_scope_reads_rel(Node *n, Oid *rel)
+{
+	if (n == NULL)
+		return false;
+	if (IsA(n, Query))
+		return query_tree_walker((Query *) n, sift_agg_scope_reads_rel, rel, QTW_EXAMINE_RTES_BEFORE);
+	if (IsA(n, RangeTblEntry))
+		return ((RangeTblEntry *) n)->rtekind == RTE_RELATION && ((RangeTblEntry *) n)->relid == *rel;
+	return expression_tree_walker(n, sift_agg_scope_reads_rel, rel);
+}

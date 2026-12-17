@@ -122,22 +122,6 @@ member_col_datum(const ScopeState *st, int col, int64 eid)
 }
 
 static void
-init_bound_exprs(PlanState *ps, const List *exprs, int n, int *at, ExprState ***out, Oid **types)
-{
-	if (n <= 0)
-		return;
-	*out = palloc(n * sizeof(ExprState *));
-	*types = palloc(n * sizeof(Oid));
-	for (int i = 0; i < n; i++)
-	{
-		Expr	   *e = list_nth(exprs, (*at)++);
-
-		(*out)[i] = ExecInitExpr(e, ps);
-		(*types)[i] = exprType((Node *) e);
-	}
-}
-
-static void
 scope_begin(CustomScanState *node, EState *estate, int eflags)
 {
 	ScopeState *st = (ScopeState *) node;
@@ -172,8 +156,8 @@ scope_begin(CustomScanState *node, EState *estate, int eflags)
 		const int	periods = Max(st->spec->nperiods, 1);
 		int			expr_at = st->spec->key_given;
 
-		init_bound_exprs(&node->ss.ps, cs->custom_exprs, periods * st->spec->nlo, &expr_at, &st->lo, &st->lo_type);
-		init_bound_exprs(&node->ss.ps, cs->custom_exprs, periods * st->spec->nhi, &expr_at, &st->hi, &st->hi_type);
+		sift_f2_scope_init_bound_exprs(&node->ss.ps, cs->custom_exprs, periods * st->spec->nlo, &expr_at, &st->lo, &st->lo_type);
+		sift_f2_scope_init_bound_exprs(&node->ss.ps, cs->custom_exprs, periods * st->spec->nhi, &expr_at, &st->hi, &st->hi_type);
 		if (st->spec->topk && st->spec->limit == 0)
 			st->limit = ExecInitExpr(list_nth(cs->custom_exprs, expr_at++), &node->ss.ps);
 		if (st->spec->topk && st->spec->offset < 0)
@@ -468,27 +452,6 @@ read_kr_groups(ScopeState *st, SiftF2Scope *sc, const int64 *keys, uint32 nkeys,
 	return ok && !st->inexact;
 }
 
-typedef struct MemberLookupCb
-{
-	ScopeState *st;
-	SiftScopeLookupAccum *acc;
-} MemberLookupCb;
-
-static void
-member_lookup_cb(void *arg, const SiftScopeCubeAcc *c, int64 eid, int32 bucket)
-{
-	MemberLookupCb *cb = (MemberLookupCb *) arg;
-	ScopeState *st = cb->st;
-
-	if (st->spec->by_month && !sift_f2_scope_bucket_ok(st->spec, st->time_grain, bucket))
-	{
-		st->fallback = "a bucket of the dates from 294277-01-01 on, which date_trunc raises on";
-		st->inexact = true;
-		return;
-	}
-	sift_f2_scope_lookup_accum_add(cb->acc, st->spec, st->sc, &st->dx, &st->dim_ext, c, eid, bucket, true, &st->inexact);
-}
-
 static bool
 read_summary(ScopeState *st, SiftF2Scope *sc, const SiftScopeMonthWindow *w, const int64 *keys, uint32 nkeys)
 {
@@ -512,21 +475,10 @@ read_summary(ScopeState *st, SiftF2Scope *sc, const SiftScopeMonthWindow *w, con
 	if (st->spec->by_member || sift_agg_scope_has_member_lookup(st->spec))
 	{
 		if (st->spec->nlookups > 0)
-		{
-			SiftScopeLookupAccum acc;
-			MemberLookupCb cb = {.st = st,.acc = &acc};
-			const Datum kdatum = st->emit_key && nkeys > 0 ? key_datum(st, keys[0]) : (Datum) 0;
-
-			if (!sift_f2_scope_lookup_accum_init(&acc, st->spec, &st->dim_ext, kdatum, st->time_grain, &st->inexact))
-				return false;
-			if (nkeys > 0 && !sift_f2_scope_read_member(sc, st->spec, st->time_grain, w, keys[0], member_lookup_cb, &cb,
-														NULL, NULL, &st->keys_read, &st->inexact, &st->fallback))
-				return false;
-			if (st->inexact)
-				return false;
-			sift_f2_scope_lookup_accum_emit(&acc, st->spec, &st->dim_ext, dim_push_row, st);
-			return !st->inexact;
-		}
+			return sift_f2_scope_lookup_read_member(sc, st->spec, &st->dx, &st->dim_ext, st->time_grain, w,
+													nkeys > 0 ? keys[0] : 0,
+													st->emit_key && nkeys > 0 ? key_datum(st, keys[0]) : (Datum) 0,
+													nkeys, dim_push_row, st, &st->keys_read, &st->inexact, &st->fallback);
 		else
 		{
 			SiftScopeCubeAcc rollup;

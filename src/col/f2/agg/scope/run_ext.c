@@ -952,3 +952,19 @@ sift_f2_scope_open_summary(Relation rel, const ScopeSpec *sp, SiftKeyMap *km, Sn
 	}
 	return sift_f2_scope_open_plan(rel, sp->summary_oid, sp->summary_gen, sp->ord, snap, sp->excl_col, keys, nkeys, km, measures, sp->dim_mask, sp->map_meas, span, sift_f2_scope_has_agg_kind(sp, true) || sp->by_member || sift_agg_scope_has_member_lookup(sp), sp->map_each, want_dim_bins);
 }
+
+void
+sift_f2_scope_init_bound_exprs(PlanState *ps, const List *exprs, int n, int *at, ExprState ***out, Oid **types)
+{
+	if (n <= 0)
+		return;
+	*out = palloc(n * sizeof(ExprState *));
+	*types = palloc(n * sizeof(Oid));
+	for (int i = 0; i < n; i++)
+	{
+		Expr	   *e = list_nth(exprs, (*at)++);
+
+		(*out)[i] = ExecInitExpr(e, ps);
+		(*types)[i] = exprType((Node *) e);
+	}
+}

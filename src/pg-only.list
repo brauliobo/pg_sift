@@ -561,6 +561,7 @@ col/f2/agg/scope/int.h
 col/f2/agg/scope/keys.c
 col/f2/agg/scope/lookup.c
 col/f2/agg/scope/lookup.h
+col/f2/agg/scope/lookup_prep.c
 col/f2/agg/scope/map.bounds.def
 col/f2/agg/scope/merge.c
 col/f2/agg/scope/run.c
