@@ -558,7 +558,7 @@ sift_derived_dirty_plan_build(Relation heap pg_attribute_unused(), Relation inde
 	MemoryContext outer = CurrentMemoryContext;
 	MemoryContext cx = sift_mem_allocset_create(outer, "sift derived dirty plan");
 	const SiftPreaggIndexSpec *preagg = ops->kind == SIFT_AM_PREAGG ? spec : NULL;
-	const bool	by_granule = preagg != NULL && preagg->granularity == SIFT_PREAGG_GRANULE;
+	const bool	by_granule = preagg != NULL && (preagg->granularity == SIFT_PREAGG_GRANULE || preagg->lookup.decl != NULL);
 	SiftDerivedOps base_ops = *ops;
 	SiftDerivedSourcePart *enum_sources = NULL;
 	SiftPlanBudget budget = {.cap = (!for_health && scan_cap > 0 && scan_cap < UINT64_MAX) ?

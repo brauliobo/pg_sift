@@ -178,7 +178,63 @@ SELECT 'add_gran_size_ok',
        (SELECT count(*) FROM sift.check('pa_add_gran')) = 0,
        pg_temp.check_parity(:'q_add');
 
+-- Tight maintenance_work_mem granularity=part must flush multiple batches so every granule is populated
+-- without outgrowing the granule-grain cube of the same spec
+SELECT 'part_tight_ok',
+       (SELECT count(*) FROM sift.parts('pa_part_tight')) >= 2,
+       (SELECT sum(granules) FROM sift.parts('pa_part_tight')) = (SELECT sum(granules) FROM sift.parts('facts_col')),
+       (SELECT sum(rows) FROM sift.parts('pa_part_tight')) = 8192,
+       (SELECT count(*) FROM sift.check('pa_part_tight')) = 0,
+       pg_relation_size('pa_part_tight') <= pg_relation_size('pa_pf_gran');
+
+CREATE FUNCTION pg_temp.check_stored_no_raw_fallback(q text) RETURNS boolean LANGUAGE plpgsql AS $$
+DECLARE
+  r record;
+  txt text := '';
+BEGIN
+  IF current_setting('server_version_num')::int < 180000 THEN
+    RETURN true;
+  END IF;
+  FOR r IN EXECUTE 'EXPLAIN (ANALYZE, SIFT) ' || q LOOP
+    txt := txt || E'\n' || r."QUERY PLAN";
+  END LOOP;
+  RETURN txt ~ 'Decode Bytes: 0 bytes compressed, 0 bytes decoded';
+END $$;
+
+SELECT $$
+WITH active AS NOT MATERIALIZED (
+  SELECT f.id, f.entity_id, e.kind, f.doc
+  FROM facts f JOIN dim_entity e ON e.id = f.entity_id
+  WHERE f.inactive IS NULL AND f.event_date BETWEEN date '2025-02-01' AND date '2025-04-30'
+), expanded AS NOT MATERIALIZED (
+  SELECT f.id, f.entity_id,
+         CASE WHEN jsonb_exists(f.doc, 'fixed') THEN i.tag ELSE r.label END AS label,
+         CASE WHEN jsonb_exists(f.doc, 'fixed') THEN i.code ELSE r.band END AS band,
+         i.flag, i.val
+  FROM active f
+  CROSS JOIN LATERAL jsonb_to_recordset(f.doc -> 'items') i(tag text, code text, flag text, val float8)
+  LEFT JOIN LATERAL (
+    SELECT label, band FROM dim_rules m
+    WHERE COALESCE(m.flags, '{}'::int[]) = '{}'::int[] AND m.label IS NOT NULL
+      AND m.kind = f.kind AND m.tag = i.tag AND m.code = i.code
+      AND NOT jsonb_exists(f.doc, 'fixed')
+    LIMIT 1
+  ) r ON true
+  WHERE i.val IS NOT NULL
+)
+SELECT label, band, round(avg(val)::numeric, 6) AS avg_val,
+       count(*) FILTER (WHERE flag = 'pos') AS cnt_pos,
+       count(DISTINCT id) AS cnt_id
+FROM expanded WHERE label IS NOT NULL
+GROUP BY 1, 2
+ORDER BY 1, 2
+$$ AS q_stored \gset
+
+-- Verify granularity=part answers the query with stored preagg and exact parity (no empty granules)
 DROP INDEX pa_pf_gran;
+SELECT 'part_tight_parity',
+       pg_temp.check_parity(:'q_stored'),
+       pg_temp.check_stored_no_raw_fallback(:'q_stored');
 
 -- Update a lookup rule and verify additive raw_cube remap + part_tight refresh maintain exact parity
 UPDATE dim_rules SET label = 'lbl_new' WHERE tag = 't0' AND code = 'c0';

@@ -591,7 +591,8 @@ sift_preagg_stored_granule_why(SiftPreaggStored *stored, const SiftF2GranOffer *
 		if (why != NULL) *why = SIFT_PREAGG_FB_OPEN_FAILED;
 		return NULL;
 	}
-	if (stored->granularity != SIFT_PREAGG_GRANULE)
+	if (stored->granularity != SIFT_PREAGG_GRANULE &&
+		stored->ledger.header.link_mode != SIFT_DERIVED_GRANULE_LINKS)
 	{
 		record = stored_record(stored, o->desc->part_gen, 0, false);
 		if (record == NULL || record->link.derived_gen == 0)

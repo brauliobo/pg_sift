@@ -1,6 +1,8 @@
 \set ECHO none
 pf_gran_size_ok|t|t|t|t
 add_gran_size_ok|t|t|t|t
+part_tight_ok|t|t|t|t|t
+part_tight_parity|t|t
 t
 t
 after_lookup_update|t|t|t|t

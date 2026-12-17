@@ -154,7 +154,8 @@ sift_preagg_record_unit(const SiftPreaggStored *stored, const SiftDerivedRecord 
 {
 	if (stored == NULL || record == NULL || desc == NULL)
 		return SIFT_PREAGG_UNIT_NONE;
-	if (stored->granularity == SIFT_PREAGG_GRANULE)
+	if (stored->granularity == SIFT_PREAGG_GRANULE ||
+		stored->ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS)
 		return SIFT_PREAGG_UNIT_PER_GRANULE;
 	if (stored->granularity != SIFT_PREAGG_PART)
 		return SIFT_PREAGG_UNIT_NONE;

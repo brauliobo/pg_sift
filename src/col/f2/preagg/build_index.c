@@ -336,7 +336,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 		base->store->host->build_col_remap(base->store, base->rel, part, CurrentMemoryContext) : NULL;
 	const bool has_lookup = spec->lookup.decl != NULL;
 	const bool by_granule = spec->granularity == SIFT_PREAGG_GRANULE;
-	const bool batch = by_granule;
+	const bool batch = by_granule || has_lookup;
 	const bool has_images = spec->image_leaves != NULL;
 	const uint64 target = sift_preagg_batch_target(build->budget);
 	const SiftDerivedLedger *previous = build->previous;
@@ -435,7 +435,8 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 		bool complete = true;
 
 		MemoryContextSwitchTo(batch_cx);
-		if (by_granule && sink == NULL && old != NULL)
+		if (sink == NULL && old != NULL &&
+			(by_granule || (has_lookup && previous->header.link_mode == SIFT_DERIVED_GRANULE_LINKS)))
 		{
 			reuse = (prior.valid && sift_derived_range_contains(sift_derived_payload_range(&prior.rec), start)) ?
 				&prior.rec : sift_derived_granule_record(previous, desc->part_gen, start);
@@ -554,7 +555,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 				sift_preagg_v2_grow(pa, slot + 1);
 			if (old != NULL && images == NULL && (by_granule || part_partials))
 			{
-				const SiftDerivedRecord *r = !by_granule ? old :
+				const SiftDerivedRecord *r = previous->header.link_mode != SIFT_DERIVED_GRANULE_LINKS ? old :
 					(prior.valid && prior.rec.granule <= g &&
 					 g < prior.rec.granule + sift_derived_granule_span(&prior.rec)) ?
 					&prior.rec : sift_derived_granule_record(previous, desc->part_gen, g);

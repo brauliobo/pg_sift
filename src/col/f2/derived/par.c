@@ -262,7 +262,7 @@ build_dirty_ranges(DerivedParallel *sh, const SiftDerivedSourcePart *parts,
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift derived dirty range");
 	const SiftDerivedLedger *saved_prev = build->previous;
 	const bool	saved_no_yield = build->no_yield;
-	const bool	by_granule = spec->granularity == SIFT_PREAGG_GRANULE;
+	const bool	by_granule = spec->granularity == SIFT_PREAGG_GRANULE || spec->lookup.decl != NULL;
 	struct SiftJournalVerdict *verdict = sh->has_lookup_view ? sift_preagg_verdict(index) : NULL;
 
 	build->budget = sh->budget;
@@ -821,7 +821,7 @@ sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBa
 {
 	const SiftDerivedOps *ops = sift_derived_ops(index);
 	const SiftPreaggIndexSpec *preagg = ops->kind == SIFT_AM_PREAGG ? spec : NULL;
-	const bool	by_granule = preagg != NULL && preagg->granularity == SIFT_PREAGG_GRANULE;
+	const bool	by_granule = preagg != NULL && (preagg->granularity == SIFT_PREAGG_GRANULE || preagg->lookup.decl != NULL);
 	const bool	part_preagg = preagg != NULL && preagg->granularity == SIFT_PREAGG_PART;
 	const bool	can_range_split = by_granule || part_preagg;
 	const int	n = dplan->nparts;

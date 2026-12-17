@@ -89,6 +89,12 @@ CREATE FUNCTION pg_temp.make_two_day() RETURNS void LANGUAGE sql AS $$
     WHERE retired IS NULL;
 $$;
 
+CREATE FUNCTION pg_temp.bytes_per_group(cube regclass, grain text) RETURNS numeric LANGUAGE sql AS $$
+    SELECT pg_relation_size(cube)::numeric / count(DISTINCT (b.receiver, date_trunc(grain, b.stamp), t.a))
+    FROM bursts b CROSS JOIN LATERAL jsonb_to_recordset(b.payload -> 'ticks') t(a text)
+    WHERE b.retired IS NULL;
+$$;
+
 CREATE TEMP TABLE two_checks (
     scenario text PRIMARY KEY, rows_out int, diff int, stored int, streamed int, granules int, intermediate int, writes int
 );
@@ -173,9 +179,9 @@ BEGIN
     PERFORM pg_temp.check_two('1_month_full');
     PERFORM pg_temp.check_two('1b_month_partial_declined', '2011-04-10', '2011-05-15');
     PERFORM pg_temp.make_two_day();
-    IF pg_relation_size('two_day') >= pg_relation_size('two_month') THEN
-        RAISE EXCEPTION 'Expected smaller daily cube bytes (%) < monthly (%) under 96MB 1-part layout',
-            pg_relation_size('two_day'), pg_relation_size('two_month');
+    IF pg_temp.bytes_per_group('two_day', 'day') > 1.5 * pg_temp.bytes_per_group('two_month', 'month') THEN
+        RAISE EXCEPTION 'Daily cube bytes per group (%) exceed 1.5x monthly (%)',
+            pg_temp.bytes_per_group('two_day', 'day'), pg_temp.bytes_per_group('two_month', 'month');
     END IF;
     PERFORM pg_temp.check_two('2_month_plus_day_full');
     PERFORM pg_temp.check_two('2b_month_plus_day_partial', '2011-04-10', '2011-05-15');

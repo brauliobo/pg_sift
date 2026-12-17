@@ -706,7 +706,7 @@ check_storage(void *arg)
 	guarded = sift_horizon_read_guard(index);
 	meta = sift_col_meta_read(index);
 	sift_derived_ledger_read(index, &meta, &ledger, false);
-	check_dv = kind == SIFT_AM_PREAGG && sift_preagg_index_granularity(index) == SIFT_PREAGG_GRANULE;
+	check_dv = kind == SIFT_AM_PREAGG && ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
 	if (check_dv)
 	{
 		dv_base = sift_derived_bind(ctx->heap, index);
