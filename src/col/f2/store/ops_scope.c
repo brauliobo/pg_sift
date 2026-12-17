@@ -8,9 +8,11 @@
 
 #include "access/genam.h"
 #include "access/relation.h"
+#include "catalog/pg_class.h"
 #include "catalog/pg_class_d.h"
 #include "common/int.h"
 #include "utils/rel.h"
+#include "utils/syscache.h"
 #include "utils/timestamp.h"
 
 #include "col/col.h"
@@ -21,6 +23,7 @@
 #include "col/f2/scope/storage.h"
 #include "col/f2/store/ops_int.h"
 #include "col/f2/agg/scope/int.h"
+#include "col/scope/scope.h"
 #include "core/cmp.h"
 #include "core/errctx.h"
 #include "core/horizon.h"
@@ -281,7 +284,55 @@ typedef struct KeyStateCtx
 	int			nkeys;
 	bool	   *published;
 	int		   *dirty_members;
+	double	   *dirty_lookup_pages;
 } KeyStateCtx;
+
+static void
+hop_rel_stats(Oid fact_oid, const SiftScopeRel *hop, double *pair_pages, double *tuples_out)
+{
+	Oid			roid = sift_conn_relation_oid(fact_oid, hop->schema, hop->name, NoLock, true);
+
+	if (OidIsValid(roid))
+	{
+		HeapTuple	tup = SearchSysCache1(RELOID, ObjectIdGetDatum(roid));
+
+		if (HeapTupleIsValid(tup))
+		{
+			const Form_pg_class c = (Form_pg_class) GETSTRUCT(tup);
+
+			*pair_pages += Max((double) c->relpages, 1.0);
+			if (tuples_out != NULL)
+				*tuples_out = Max((double) c->reltuples, 0.0);
+			ReleaseSysCache(tup);
+		}
+	}
+}
+
+/*
+ * A dirty two-hop read inspects 3 pair journals, reconstructs/patches the pair map and checkpoint
+ * from the summary relation, and runs reverse two-hop grant lookups (direct + via -> joined fan-out)
+ * for each changed member.
+ */
+static double
+twohop_dirty_lookup_pages(Relation owner, const SiftScopeSpec *spec, int dirty_members)
+{
+	const Oid	fact_oid = owner->rd_index != NULL ? owner->rd_index->indrelid : RelationGetRelid(owner);
+	const double sum_pages = Max((double) owner->rd_rel->relpages, 1.0);
+	double		pair_pages = 0.0;
+	double		joined_tuples = 0.0;
+	double		via_tuples = 0.0;
+
+	hop_rel_stats(fact_oid, &spec->rel, &pair_pages, NULL);
+	hop_rel_stats(fact_oid, spec->joined, &pair_pages, &joined_tuples);
+	hop_rel_stats(fact_oid, spec->via, &pair_pages, &via_tuples);
+	{
+		const double journal_and_ckpt = sum_pages + 16.0;
+		const double fanout = via_tuples > 0.0 ? Max(joined_tuples / Max(via_tuples / 32.0, 1.0), 1.0) : 1.0;
+		const double reverse_probes = (double) dirty_members * (6.0 + Min(fanout * 0.25, 32.0));
+
+		return journal_and_ckpt + pair_pages + Min(reverse_probes, pair_pages * 2.0);
+	}
+}
 
 static bool
 visit_key_state(Relation owner, int ord, const SiftScopeMeta *meta, void *arg)
@@ -290,6 +341,9 @@ visit_key_state(Relation owner, int ord, const SiftScopeMeta *meta, void *arg)
 	Snapshot	snap = sift_f2s_fresh_snapshot();
 
 	*ctx->published = false;
+	*ctx->dirty_members = 0;
+	if (ctx->dirty_lookup_pages != NULL)
+		*ctx->dirty_lookup_pages = 0.0;
 	for (int i = 0; i < ctx->nkeys; i++)
 	{
 		SiftScopeL2Root scratch;
@@ -300,7 +354,6 @@ visit_key_state(Relation owner, int ord, const SiftScopeMeta *meta, void *arg)
 			break;
 		}
 	}
-	*ctx->dirty_members = 0;
 	if (snap != NULL)
 	{
 		SiftKeyMap *km = sift_f2_scope_keymap(owner, ord);
@@ -314,6 +367,13 @@ visit_key_state(Relation owner, int ord, const SiftScopeMeta *meta, void *arg)
 			*ctx->dirty_members = (int) nchanged;
 			if (changed != NULL)
 				pfree(changed);
+			if (*ctx->dirty_members > 0 && ctx->dirty_lookup_pages != NULL)
+			{
+				const SiftScopeSpec *spec = sift_scope_specs(owner)->s[ord];
+
+				if (spec->joined != NULL)
+					*ctx->dirty_lookup_pages = twohop_dirty_lookup_pages(owner, spec, *ctx->dirty_members);
+			}
 		}
 		UnregisterSnapshot(snap);
 	}
@@ -321,9 +381,10 @@ visit_key_state(Relation owner, int ord, const SiftScopeMeta *meta, void *arg)
 }
 
 static bool
-scope_key_summary_state(Oid base_oid, Oid summary_oid, int ord, const int64 *keys, int nkeys, bool *published, int *dirty_members)
+scope_key_summary_state(Oid base_oid, Oid summary_oid, int ord, const int64 *keys, int nkeys,
+						bool *published, int *dirty_members, double *dirty_lookup_pages)
 {
-	KeyStateCtx ctx = {keys, nkeys, published, dirty_members};
+	KeyStateCtx ctx = {keys, nkeys, published, dirty_members, dirty_lookup_pages};
 
 	return with_scope_meta(base_oid, summary_oid, ord, visit_key_state, &ctx);
 }

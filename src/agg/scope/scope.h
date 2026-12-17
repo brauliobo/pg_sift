@@ -476,6 +476,6 @@ extern bool sift_agg_scope_nested_arm(const Query *b, const SiftScopeLeg *leg, E
 extern bool sift_agg_scope_match_mat_cte(ScopePlan *p, const SiftScopeLeg *legs, int nlegs, Query **matched_out);
 extern bool sift_agg_scope_compile_member_cover(ScopePlan *p, Expr *clause);
 extern bool sift_agg_scope_topk_in_reach(const ScopePlan *p);
-extern bool sift_agg_scope_key_state(const ScopePlan *p, bool *published, int *dirty_members);
+extern bool sift_agg_scope_key_state(const ScopePlan *p, bool *published, int *dirty_members, double *dirty_lookup_pages);
 
 #endif							/* SIFT_AGG_SCOPE_SCOPE_H */

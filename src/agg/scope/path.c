@@ -352,11 +352,12 @@ sift_agg_scope_read_price(const ScopePlan *p, Path *path)
 	{
 		bool		published = true;
 		int			dirty_members = 0;
+		double		dirty_lookup_pages = 0.0;
 
-		if (sift_agg_scope_key_state(p, &published, &dirty_members))
+		if (sift_agg_scope_key_state(p, &published, &dirty_members, &dirty_lookup_pages))
 		{
-			if (!published && dirty_members == 0)
-				path->total_cost += Max(Max(p->fact->pages, sum_pages), 256.0) * random_page_cost;
+			if ((!published && dirty_members == 0) || dirty_members < 0)
+				path->total_cost += Max(Max((double) p->fact->pages, sum_pages), 256.0) * random_page_cost;
 			else if (dirty_members > 0)
 			{
 				const AttrNumber matt = p->index != NULL ? sift_agg_scope_fact_attno(p, p->layout.member_col) : p->layout.member_col;
@@ -372,7 +373,8 @@ sift_agg_scope_read_price(const ScopePlan *p, Path *path)
 				{
 					const double share = Min((double) dirty_members / Max(member_ndv, 1.0), 1.0);
 					const double repair_pages = Max((double) dirty_members * page,
-													share * Max((double) p->fact->pages, sum_pages) * random_page_cost);
+													share * Max((double) p->fact->pages, sum_pages) * random_page_cost) +
+						dirty_lookup_pages * random_page_cost;
 
 					path->total_cost += repair_pages * (p->spec.topk ? 2.0 : 1.0);
 				}

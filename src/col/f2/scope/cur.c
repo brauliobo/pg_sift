@@ -260,7 +260,6 @@ static SiftConnWhy
 pair_changes(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap, uint32 cap, const int64 *keys, uint32 nkeys, SiftKeyMap *km, SiftConnKeys *changed)
 {
 	SiftConnStamp stamp[SIFT_SCOPE_JOURNALS] = {0};
-	SiftConnWhy why;
 	const ScopeChunkReader *reader = m->chunk_reader;
 
 	if (reader != NULL && watermark.gen == reader->part->hdr.part_gen && RelFileLocatorEquals(watermark.locator, rel->rd_locator))
@@ -268,9 +267,8 @@ pair_changes(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap, uint3
 	else
 		for (int j = 0; j < sift_scope_njournals(sift_scope_specs(rel)->s[ord]); j++)
 			memcpy(&stamp[j], m->hdr.stamps[j].raw, sizeof(SiftConnStamp));
-	why = sift_scope_vouch(rel, ord, stamp, snap);
-
-	return why == SIFT_CONN_OK ? sift_scope_changed(rel, ord, stamp, snap, cap, nkeys > 0 && journal_tags_keys(rel, ord) ? keys : NULL, nkeys, km, changed) : why;
+	/* sift_scope_changed vouches every journal inside sift_conn_changed_by before walking it */
+	return sift_scope_changed(rel, ord, stamp, snap, cap, nkeys > 0 && journal_tags_keys(rel, ord) ? keys : NULL, nkeys, km, changed);
 }
 
 bool

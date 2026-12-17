@@ -643,7 +643,7 @@ sift_agg_scope_topk_in_reach(const ScopePlan *p)
 }
 
 bool
-sift_agg_scope_key_state(const ScopePlan *p, bool *published, int *dirty_members)
+sift_agg_scope_key_state(const ScopePlan *p, bool *published, int *dirty_members, double *dirty_lookup_pages)
 {
 	int64		stack[64],
 			   *keys = NULL;
@@ -657,7 +657,8 @@ sift_agg_scope_key_state(const ScopePlan *p, bool *published, int *dirty_members
 								stack, lengthof(stack), &keys);
 	if (nkeys <= 0)
 		return false;
-	ok = p->scope->key_summary_state(p->spec.relid, p->spec.summary_oid, p->spec.ord, keys, nkeys, published, dirty_members);
+	ok = p->scope->key_summary_state(p->spec.relid, p->spec.summary_oid, p->spec.ord, keys, nkeys,
+									 published, dirty_members, dirty_lookup_pages);
 	if (keys != stack)
 		pfree(keys);
 	return ok;

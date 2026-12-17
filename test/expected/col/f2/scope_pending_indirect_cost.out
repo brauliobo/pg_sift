@@ -1,0 +1,54 @@
+-- Permanent neutral regression test: two-hop pending-grant fan-out cost pricing and selective ordered page pricing.
+-- Verifies that high-fanout pending indirect edits price reverse two-hop lookup work fairly against raw Sift
+-- while clean two-hop reads and selective ordered pages keep stored summaries / Top-N with exact parity.
+\set ECHO none
+  case_name  | same |      provider      |  scope_source  | within_budget 
+-------------+------+--------------------+----------------+---------------
+ initial_agg | t    | Sift Scope Summary | Stored summary | t
+(1 row)
+
+  case_name   | same |      provider      | scope_source | within_budget 
+--------------+------+--------------------+--------------+---------------
+ initial_page | t    | Sift Scope Summary | Stored Top-N | t
+(1 row)
+
+   case_name   | same |    provider    | scope_source | within_budget 
+---------------+------+----------------+--------------+---------------
+ add_dirty_agg | t    | Sift Aggregate |              | t
+(1 row)
+
+   case_name    | same |     provider      | scope_source | within_budget 
+----------------+------+-------------------+--------------+---------------
+ add_dirty_page | t    | Sift Ordered Scan |              | t
+(1 row)
+
+   case_name   | same |      provider      |  scope_source  | within_budget 
+---------------+------+--------------------+----------------+---------------
+ add_clean_agg | t    | Sift Scope Summary | Stored summary | t
+(1 row)
+
+    case_name     | same |    provider    | scope_source | within_budget 
+------------------+------+----------------+--------------+---------------
+ revoke_dirty_agg | t    | Sift Aggregate |              | t
+(1 row)
+
+    case_name     | same |      provider      |  scope_source  | within_budget 
+------------------+------+--------------------+----------------+---------------
+ revoke_clean_agg | t    | Sift Scope Summary | Stored summary | t
+(1 row)
+
+   case_name    | same |    provider    | scope_source | within_budget 
+----------------+------+----------------+--------------+---------------
+ move_dirty_agg | t    | Sift Aggregate |              | t
+(1 row)
+
+   case_name    | same |      provider      |  scope_source  | within_budget 
+----------------+------+--------------------+----------------+---------------
+ move_clean_agg | t    | Sift Scope Summary | Stored summary | t
+(1 row)
+
+    case_name    | same |      provider      | scope_source | within_budget 
+-----------------+------+--------------------+--------------+---------------
+ move_clean_page | t    | Sift Scope Summary | Stored Top-N | t
+(1 row)
+
