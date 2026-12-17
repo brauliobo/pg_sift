@@ -109,7 +109,7 @@ probe_dims(TwoState *st, TwoFold *fold, TwoHash **hashes, TupleTableSlot *cell, 
 {
 	TupleTableSlot *sp;
 	bool		matched = false;
-	const int	kind = st->dim_kind[d];
+	int			kind;
 
 	if (d == st->ndims)
 	{
@@ -117,6 +117,7 @@ probe_dims(TwoState *st, TwoFold *fold, TwoHash **hashes, TupleTableSlot *cell, 
 		return;
 	}
 	check_stack_depth();
+	kind = st->dim_kind[d];
 	st->hash_cx->ecxt_outertuple = st->dim_slot;
 	st->hash_cx->ecxt_innertuple = st->dim_slot;
 	sift_two_hash_probe(hashes[d], cell);
