@@ -99,6 +99,8 @@ extern void sift_pacer_note_rel_write(Oid rel, uint64 bytes);
 
 /* A request of db for a worker of tier found none free at now */
 extern void sift_pacer_note_starved(SiftPacerTier tier, Oid db, TimestampTz now);
+/* Clear a stale starvation mark once no queued work of tier remains */
+extern void sift_pacer_clear_starved(SiftPacerTier tier, Oid db, TimestampTz now);
 
 /* Does a worker of tier give way at now to a request of a higher tier that found no worker free (within the last sift.maintenance_naptime): a request of db, or of any database for InvalidOid? */
 extern bool sift_pacer_should_yield(SiftPacerTier tier, Oid db, TimestampTz now);

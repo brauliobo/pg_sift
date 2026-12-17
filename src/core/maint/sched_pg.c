@@ -157,6 +157,12 @@ host_note_starved(SiftPacerTier tier, Oid db, TimestampTz now)
 	sift_pacer_note_starved(tier, db, now);
 }
 
+static void
+host_clear_starved(SiftPacerTier tier, Oid db, TimestampTz now)
+{
+	sift_pacer_clear_starved(tier, db, now);
+}
+
 static bool reload_config(void);
 
 static bool
@@ -207,7 +213,7 @@ static int server_effective_max(SiftMaintShmem *m);
 
 const SiftMaintHost sift_maint_server_host = {
 	.now = host_now, .self_pid = host_self_pid, .pid_alive = host_pid_alive, .spawn = host_spawn, .wake = host_wake,
-	.defer_cold = host_defer_cold, .note_starved = host_note_starved, .should_yield = host_should_yield, .pace = host_pace,
+	.defer_cold = host_defer_cold, .note_starved = host_note_starved, .clear_starved = host_clear_starved, .should_yield = host_should_yield, .pace = host_pace,
 	.other_workers = host_other_workers, .effective_max = server_effective_max,
 };
 

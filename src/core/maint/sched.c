@@ -601,7 +601,10 @@ claim_next(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allow_cold
 	*out = (SiftMaintClaim) {i, s->gen, s->db, s->rel, (SiftMaintKind) s->kind, (SiftPacerTier) s->tier, s->part_id, s->score,
 		s->failures, s->enqueued_at, m->prepared_xid[i], m->cursor[i], m->part_key[i],
 		s->done, s->total, s->bytes_written, s->quanta};
+	const bool	tier_drained = m->queued_tier[s->tier] == 0;
 	sift_maint_end(m);
+	if (tier_drained && host->clear_starved != NULL)
+		host->clear_starved(out->tier, out->db, now);
 	return true;
 }
 bool sift_maint_claim(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allow_cold, SiftMaintClaim *out) { return claim_next(m, host, db, allow_cold, false, out); }

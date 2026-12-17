@@ -568,6 +568,27 @@ sift_pacer_note_starved(SiftPacerTier tier, Oid db, TimestampTz now)
 	pg_atomic_write_u64(&w->starved_at[tier], now);
 }
 
+static void
+clear_starved_slot(SiftPacerWorker *w, SiftPacerTier tier, TimestampTz now)
+{
+	uint64		old = pg_atomic_read_u64(&w->starved_at[tier]);
+
+	if (old != 0 && (TimestampTz) old <= now)
+		(void) pg_atomic_compare_exchange_u64(&w->starved_at[tier], &old, 0);
+}
+
+void
+sift_pacer_clear_starved(SiftPacerTier tier, Oid db, TimestampTz now)
+{
+	SiftPacerTelemetry *t = telemetry();
+	SiftPacerForeground *fg;
+	SiftPacerWorker *w;
+
+	clear_starved_slot(&t->w, tier, now);
+	if (OidIsValid(db) && slot_ptrs(t, db, false, &fg, &w))
+		clear_starved_slot(w, tier, now);
+}
+
 bool
 sift_pacer_should_yield(SiftPacerTier tier, Oid db, TimestampTz now)
 {

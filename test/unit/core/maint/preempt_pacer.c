@@ -29,6 +29,7 @@ static int	spawns;
 static bool spawn_ok = true;
 static Oid	last_spawn_db = InvalidOid;
 static int	starved_by_tier[SIFT_TIERS];
+static int	cleared_by_tier[SIFT_TIERS];
 static Oid	deferred_db = InvalidOid;
 static Oid	deferred_lo = InvalidOid;
 static Oid	deferred_hi = InvalidOid;
@@ -55,12 +56,14 @@ host_defer_cold(Oid db)
 	return OidIsValid(deferred_lo) && db >= deferred_lo && db <= deferred_hi;
 }
 static void host_starved(SiftPacerTier tier, Oid db, TimestampTz now) { starved_by_tier[tier]++; }
+static void host_clear_starved(SiftPacerTier tier, Oid db, TimestampTz now) { cleared_by_tier[tier]++; }
 static bool host_yield(SiftPacerTier tier, TimestampTz now) { return false; }
 static int host_bgw(void) { return 0; }
 
 static const SiftMaintHost host = {
 	.now = host_now, .self_pid = host_pid, .pid_alive = host_alive, .spawn = host_spawn,
 	.wake = host_wake, .defer_cold = host_defer_cold, .note_starved = host_starved,
+	.clear_starved = host_clear_starved,
 	.should_yield = host_yield, .bgworkers_in_use = host_bgw
 };
 
@@ -79,6 +82,7 @@ fresh(uint32 max_workers)
 	deferred_hi = InvalidOid;
 	last_defer_db = InvalidOid;
 	memset(starved_by_tier, 0, sizeof(starved_by_tier));
+	memset(cleared_by_tier, 0, sizeof(cleared_by_tier));
 }
 
 static SiftMaintEnq
@@ -539,6 +543,27 @@ test_derived_fair_quanta_and_fast_borrow(void)
 	sift_max_derived_workers = 1;
 }
 
+/* Claiming the last queued request of a tier clears its starvation mark; claiming while another remains does not. */
+static void
+test_starved_cleared_on_tier_drain(void)
+{
+	SiftMaintClaim c1, c2;
+
+	fresh(2);
+	SIFT_CHECK(enq(5, 100, SIFT_MK_SLAB_FLUSH) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(enq(5, 101, SIFT_MK_SLAB_FLUSH) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c1) && c1.tier == SIFT_TIER_P0);
+	SIFT_CHECKF(cleared_by_tier[SIFT_TIER_P0] == 0,
+				"first P0 claim while another P0 remains queued must not clear starvation (got %d)",
+				cleared_by_tier[SIFT_TIER_P0]);
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c2) && c2.tier == SIFT_TIER_P0);
+	SIFT_CHECKF(cleared_by_tier[SIFT_TIER_P0] == 1,
+				"claiming the last queued P0 request must clear starvation (got %d)",
+				cleared_by_tier[SIFT_TIER_P0]);
+	SIFT_CHECK(sift_maint_complete(m, &host, &c1, SIFT_MSTEP_DONE));
+	SIFT_CHECK(sift_maint_complete(m, &host, &c2, SIFT_MSTEP_DONE));
+}
+
 int
 main(void)
 {
@@ -548,6 +573,7 @@ main(void)
 	test_rel_has_other();
 	test_dynamic_starved_retire_and_handoff();
 	test_p0_signals_yield_when_db_busy();
+	test_starved_cleared_on_tier_drain();
 	test_pacer_deferral_rechecks_before_storage_deferral();
 	test_fast_lane_reserved_for_p0_p1();
 	test_derived_fair_quanta_and_fast_borrow();

@@ -134,6 +134,7 @@ TESTING_REGRESS += col/f2/limits_ios
 TESTING_REGRESS += col/f2/maint_due_rank
 TESTING_REGRESS += col/f2/maint_parallel
 TESTING_REGRESS += col/f2/maint_regress
+TESTING_REGRESS += col/f2/maint_starve_clear
 TESTING_REGRESS += col/f2/maintenance_cost
 TESTING_REGRESS += col/f2/marks_prewhere
 TESTING_REGRESS += col/f2/mergejoin_mark

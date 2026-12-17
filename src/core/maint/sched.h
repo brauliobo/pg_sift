@@ -693,6 +693,7 @@ typedef struct SiftMaintHost
 	void		(*wake) (int procno);
 	bool		(*defer_cold) (Oid db);				/* the pacer: P2 and P3 of db wait for a quieter moment */
 	void		(*note_starved) (SiftPacerTier tier, Oid db, TimestampTz now);	/* a request of db for a worker of tier found none free */
+	void		(*clear_starved) (SiftPacerTier tier, Oid db, TimestampTz now);	/* no queued request of tier remains after a claim */
 	bool		(*should_yield) (SiftPacerTier tier, TimestampTz now);	/* the pacer: a higher tier found no worker free, this one leaves after its step */
 	void		(*pace) (SiftPacerTier tier);		/* the pacer: the worker sleeps what the load of the clients asks of the tier of the step it ended */
 	int			(*bgworkers_in_use) (void);
