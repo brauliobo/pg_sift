@@ -411,18 +411,29 @@ rewritten_unnest_fanout(const Plan *plan)
 {
 	if (plan == NULL)
 		return -1.0;
-	if (IsA(plan, CustomScan) && sift_has_agg_spec((const CustomScan *) plan))
+	if (IsA(plan, CustomScan))
 	{
 		const CustomScan *cs = (const CustomScan *) plan;
-		SiftAggSpec *spec = cs->custom_private != NIL ? sift_agg_spec_unpack(cs->custom_private, NULL) : NULL;
 
-		if (spec != NULL && spec->ext != NULL && spec->ext->unnest && spec->ext->elem.group_leaf >= 0 && !spec->ext->elem.image)
+		if (sift_has_agg_spec(cs))
 		{
-			const SiftCardStatsView *v = sift_agg_rel_card_view(spec->relid, spec->is_table);
-			const SiftColCardStats *col = v != NULL ? sift_card_col(v, (uint32) spec->ext->elem.group_leaf) : NULL;
+			SiftAggSpec *spec = cs->custom_private != NIL ? sift_agg_spec_unpack(cs->custom_private, NULL) : NULL;
 
-			if (col != NULL && col->total_rows > 0)
-				return sift_card_mean(col) * (1.0 - (double) col->null_rows / col->total_rows);
+			if (spec != NULL && spec->ext != NULL && spec->ext->unnest && spec->ext->elem.group_leaf >= 0 && !spec->ext->elem.image)
+			{
+				const SiftCardStatsView *v = sift_agg_rel_card_view(spec->relid, spec->is_table);
+				const SiftColCardStats *col = v != NULL ? sift_card_col(v, (uint32) spec->ext->elem.group_leaf) : NULL;
+
+				if (col != NULL && col->total_rows > 0)
+					return sift_card_mean(col) * (1.0 - (double) col->null_rows / col->total_rows);
+			}
+		}
+		foreach_ptr(Plan, child, cs->custom_plans)
+		{
+			const double f = rewritten_unnest_fanout(child);
+
+			if (f > 0.0)
+				return f;
 		}
 	}
 	if (IsA(plan, SubqueryScan))
@@ -432,14 +443,18 @@ rewritten_unnest_fanout(const Plan *plan)
 		if (f > 0.0)
 			return f;
 	}
-	if (IsA(plan, Append))
-		foreach_ptr(Plan, child, ((const Append *) plan)->appendplans)
+	if (IsA(plan, Append) || IsA(plan, MergeAppend))
+	{
+		const List *plans = IsA(plan, Append) ? ((const Append *) plan)->appendplans : ((const MergeAppend *) plan)->mergeplans;
+
+		foreach_ptr(Plan, child, plans)
 		{
 			const double f = rewritten_unnest_fanout(child);
 
 			if (f > 0.0)
 				return f;
 		}
+	}
 	if (plan->lefttree != NULL)
 	{
 		const double f = rewritten_unnest_fanout(plan->lefttree);
@@ -577,7 +592,8 @@ plan_equiv_cost(const PlannedStmt *stmt, const Plan *node, double unnest_fanout,
 			if (op)
 			{
 				const double eff_pairs = orows * unnest_fanout;
-				const Cost	call_cost = orows * inner->total_cost + eff_pairs * cpu_tuple_cost;
+				const Cost	call_cost = orows * (inner->startup_cost + SIFT_JSONB_UNNEST_CALL_OPS * cpu_operator_cost) +
+					eff_pairs * (cpu_tuple_cost + SIFT_JSONB_UNNEST_ROW_OPS * cpu_operator_cost);
 
 				*eff_rows = eff_pairs;
 				*row_scale = Min(eff_pairs / Max(node->plan_rows, 1.0), 1.0);

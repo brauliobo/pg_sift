@@ -74,6 +74,12 @@
  */
 #define SIFT_SUBSELECT_RUN_OPS	60.0
 #define SIFT_COLLATE_CMP_OPS	3.0
+/*
+ * a lateral jsonb_each / jsonb_to_recordset call of a row (0.59 us warm: 100,000 calls of one pair ran 74 ms beyond the scan, against 5.5 ns an operator), and each pair it emits beyond its
+ * tuple (0.15 us: 3 and 12 pairs a call ran 100 and 240 ms)
+ */
+#define SIFT_JSONB_UNNEST_CALL_OPS	107.0
+#define SIFT_JSONB_UNNEST_ROW_OPS	23.0
 
 typedef struct SiftCostInputs
 {
