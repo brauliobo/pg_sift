@@ -1,0 +1,36 @@
+-- Ordered scan and pin_win replay over multiple overlapping granule-0 parts with column deltas:
+-- proves one overlay build per cursor, zero buffer rows, by-reference LIMIT across window 64,
+-- reverse scans, mark/restore, rescan, exception-before-pruning, point-slot non-reuse, pin_win
+-- replay, and both patch orders across unequal-length granule-0 parts.
+\set ECHO none
+parts_p1|t|t|t
+ios_full: node=Index Only Scan sort=f heap_fetches=0
+ios_lim80: node=Index Only Scan sort=f heap_fetches=0
+ios_desc80: node=Index Only Scan sort=f heap_fetches=0
+80
+one_build_per_cursor|4|f
+full_asc: extra=0 missing=0 order_diff=0
+lim40: extra=0 missing=0 order_diff=0
+lim80: extra=0 missing=0 order_diff=0
+lim200: extra=0 missing=0 order_diff=0
+desc80: extra=0 missing=0 order_diff=0
+desc_full: extra=0 missing=0 order_diff=0
+merge_mark_restore: extra=0 missing=0 order_diff=0
+nestloop_rescan: extra=0 missing=0 order_diff=0
+70|lbl_p0_35
+69|lbl_p1_35
+70|lbl_p0_35
+71|lbl_p1_36
+72|lbl_p0_36
+71|lbl_p1_36
+70|lbl_p0_35
+exc_patched_tag: extra=0 missing=0 order_diff=0
+exc_p1_tag: extra=0 missing=0 order_diff=0
+point_slot_single: extra=0 missing=0 order_diff=0
+point_slot_then_full: extra=0 missing=0 order_diff=0
+pin_win_agg|t
+parts_p0|t|t|t
+rev_full_asc: extra=0 missing=0 order_diff=0
+rev_lim80: extra=0 missing=0 order_diff=0
+rev_desc80: extra=0 missing=0 order_diff=0
+rev_exc_patched_tag: extra=0 missing=0 order_diff=0
