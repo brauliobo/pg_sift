@@ -69,16 +69,19 @@ sift_tbl_forget_catalogs(Oid relid, bool tier)
 }
 
 /*
- * The object access hook and not a sql_drop event trigger: PostgreSQL fires none for the temporary tables that DISCARD TEMP, ON COMMIT DROP and the end of a session drop. The tier
- * policy stays for sift_tier_policies_forget, which tells where the objects of the dropped table are left.
+ * The rows of a temporary table go from the object access hook: PostgreSQL fires no sql_drop event trigger for the temporary tables that DISCARD TEMP, ON COMMIT DROP and the end of
+ * a session drop, and the backend that drops one is the one that made it, which loaded the library. Every other table is left to the sql_drop triggers: they run in a session that
+ * never loaded the library, and after the table is gone, so that a logical subscriber, which reads the key of a row as the name of the table, keeps the rows of its own table of
+ * that name. The tier policy stays for sift_tier_policies_forget, which tells where the objects of the dropped table are left.
  */
 void
-sift_tbl_dropping(Oid relid)
+sift_tbl_dropping(Oid relid, bool temp)
 {
 	for (int i = 0; i < lengthof(format_ops); i++)
 		if (format_ops[i] != NULL && format_ops[i]->dropping != NULL)
 			format_ops[i]->dropping(relid);
-	sift_tbl_forget_catalogs(relid, false);
+	if (temp)
+		sift_tbl_forget_catalogs(relid, false);
 }
 
 const SiftTableFormatOps *

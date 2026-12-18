@@ -15,9 +15,11 @@ SELECT name, event, tags, enabled, effect IS NOT NULL AS described FROM sift.ddl
  sift_derived_partition_ddl    | ddl_command_end   | {"CREATE INDEX","CREATE TABLE","ALTER TABLE"}           | t       | f
  sift_publication_check        | ddl_command_end   | {"CREATE PUBLICATION","ALTER PUBLICATION"}              | t       | t
  sift_table_ddl_check          | ddl_command_end   | {"ALTER TABLE"}                                         | t       | t
+ sift_table_option_values_drop | sql_drop          |                                                         | t       | t
+ sift_table_paths_drop         | sql_drop          |                                                         | t       | t
  sift_table_repack_guard       | ddl_command_start | {"CREATE TRIGGER"}                                      | t       | t
  sift_tier_policies_forget     | sql_drop          |                                                         | t       | t
-(13 rows)
+(15 rows)
 
 CREATE TABLE dh_t (id int, doc jsonb) USING sift_table;
 SELECT sift.table_set_paths('dh_t', 'doc', 'doc.k int4');
@@ -60,13 +62,13 @@ SELECT dh_guarded() AS wide_guarded;
 SELECT sift.ddl_hooks_enable(false) AS changed;
  changed 
 ---------
-      13
+      15
 (1 row)
 
 SELECT count(*) FILTER (WHERE enabled) AS enabled, count(*) AS hooks FROM sift.ddl_hooks;
  enabled | hooks 
 ---------+-------
-       0 |    13
+       0 |    15
 (1 row)
 
 CREATE TRIGGER dh_repack AFTER INSERT ON dh_t FOR EACH ROW EXECUTE FUNCTION dh_repack.repack_trigger();
@@ -82,20 +84,20 @@ DROP TABLE dh_t;
 SELECT count(*) AS paths_left FROM sift.table_paths WHERE relid::oid NOT IN (SELECT oid FROM pg_class);
  paths_left 
 ------------
-          0
+          1
 (1 row)
 
 SELECT count(*) AS options_left FROM sift.table_option_values WHERE rel::oid NOT IN (SELECT oid FROM pg_class);
  options_left 
 --------------
-            0
+            1
 (1 row)
 
 -- on again: the leftovers go
 SELECT sift.ddl_hooks_enable(true) AS changed;
  changed 
 ---------
-      13
+      15
 (1 row)
 
 SELECT count(*) FILTER (WHERE NOT enabled) AS disabled FROM sift.ddl_hooks;
@@ -137,7 +139,7 @@ ERROR:  permission denied for function ddl_hooks_enable
 SELECT count(*) AS hooks_seen FROM sift.ddl_hooks;
  hooks_seen 
 ------------
-         13
+         15
 (1 row)
 
 RESET SESSION AUTHORIZATION;

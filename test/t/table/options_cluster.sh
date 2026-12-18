@@ -90,6 +90,7 @@ sqld a postgres "SELECT sift.table_set_option('plain_t', 'compression', 'none')"
 catchup a b
 check "the standby reads the new value, the new row and the removed row after replay" test "$(sqld b postgres "$QO")" == "public.plain_t.compression=none,public.plain_t.write_buffer_limit=2MB,public.renamed.dict_lookup=off,s1.sales.hot_update=on,s1.sales.wide_rows=off"
 sqld a postgres "DROP TABLE s1.sales"
+check "a session that has not loaded pg_sift drops a table with its options" test "$(sqld a postgres "SELECT count(*) FROM sift.table_option_values")" == 4
 catchup a b
 # 3 rows of the tables there are and the stale one, which replays like any row
 check "a table dropped on the primary leaves no row on the standby" test "$(sqld b postgres "SELECT count(*) FROM sift.table_option_values")" == 4

@@ -475,6 +475,7 @@ sift_object_access(ObjectAccessType access, Oid classId, Oid objectId, int subId
 				preagg,
 				is_index,
 				table,
+				temp,
 				stored;
 
 	if (prev_object_access_hook)
@@ -489,6 +490,7 @@ sift_object_access(ObjectAccessType access, Oid classId, Oid objectId, int subId
 		return;
 	cls = (Form_pg_class) GETSTRUCT(tuple);
 	table = cls->relkind == RELKIND_RELATION || cls->relkind == RELKIND_MATVIEW;
+	temp = cls->relpersistence == RELPERSISTENCE_TEMP;
 	is_index = cls->relkind == RELKIND_INDEX;
 	col = is_index && cls->relam == cat->col_am;
 	preagg = is_index && cls->relam == cat->preagg_am;
@@ -512,7 +514,7 @@ sift_object_access(ObjectAccessType access, Oid classId, Oid objectId, int subId
 		if (stored)
 			forget_queued_maintenance(objectId);
 		if (table && stored)
-			sift_tbl_dropping(objectId);
+			sift_tbl_dropping(objectId, temp);
 		return;
 	}
 	if (table && has_index_am(objectId, cat->col_am))
