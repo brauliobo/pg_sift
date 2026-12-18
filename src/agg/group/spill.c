@@ -880,8 +880,6 @@ group_spill_if_over(SiftAggGroup *g)
 		return;
 	if (g->gen != NULL && !group_states_spill(g))
 	{
-		if (!group_can_freeze(g))
-			agg_gen_no_spill(g->gen);
 		group_freeze(g);
 		return;
 	}

@@ -868,11 +868,3 @@ agg_gen_can_spill(const AggGen *gen)
 	}
 	return true;
 }
-
-/* a group table that cannot spill holds more than its memory: the planner's estimate of the groups was far off */
-void
-agg_gen_no_spill(const AggGen *gen)
-{
-	ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("the groups of an aggregate that cannot spill outgrow the memory of the group table"),
-					errhint("Raise work_mem or hash_mem_multiplier, or run the statement with sift.enable_agg = off.")));
-}
