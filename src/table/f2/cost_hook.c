@@ -1,11 +1,8 @@
 /*
- * table/f2/cost_hook.c - the price of the rows an index path of a sift_table of Format 2.0 fetches (f2_cost_hook.h). It is added to the cost the access method of the index estimates, so that every
- * path built on the index (an index scan, a bitmap index scan, a parameterized scan of a nested loop) carries it when the planner compares it with the others, and none is thrown away as dearer than a
- * path it was priced too cheaply against.
+ * table/f2/cost_hook.c - the price of the rows an index path of a sift_table of Format 2.0 fetches (table/f2/cost_hook.h), added to the cost of the index (table/fetch_price.h)
  */
 #include "postgres.h"
 
-#include "access/amapi.h"
 #include "access/stratnum.h"
 #include "access/table.h"
 #include "catalog/pg_am_d.h"
@@ -20,17 +17,9 @@
 #include "col/f2/store/store.h"
 #include "core/catalog.h"
 #include "table/dispatch.h"
+#include "table/fetch_price.h"
 #include "table/f2/cost_hook.h"
 #include "table/f2/tbl.h"
-
-/* Before 19 the routine of an access method is a copy the caller owns; from 19 it is the one the server keeps */
-static void
-release_am_routine(const IndexAmRoutine *am)
-{
-#if PG_VERSION_NUM < 190000
-	pfree((void *) am);
-#endif
-}
 
 static bool
 bounded_key_range(const IndexPath *path)
@@ -72,12 +61,14 @@ follows_storage_key(PlannerInfo *root, const IndexOptInfo *index)
 }
 
 static Cost
-fetch_cost(PlannerInfo *root, const IndexPath *path, double rows)
+fetch_cost(PlannerInfo *root, const IndexPath *path, double rows, double correlation pg_attribute_unused())
 {
 	double		row_us = SIFT_TBL_F2_FETCH_ROW_US;
 	int			attrs = Max(1, list_length(path->path.pathtarget->exprs));
 	double		cell_us = attrs * SIFT_TBL_F2_FETCH_ATTR_US;
 
+	if (path->path.pathtype == T_IndexOnlyScan)
+		return 0;
 	if (rows > 1 && cell_us < row_us && bounded_key_range(path) && follows_storage_key(root, path->indexinfo))
 	{
 		double		blocks = 1 + (rows - 1) / SIFT_TBL_ROWS_PER_VBLOCK;
@@ -90,13 +81,7 @@ fetch_cost(PlannerInfo *root, const IndexPath *path, double rows)
 static void
 f2_index_costestimate(PlannerInfo *root, IndexPath *path, double loop_count, Cost *startup, Cost *total, Selectivity *selectivity, double *correlation, double *pages)
 {
-	IndexOptInfo *index = path->indexinfo;
-	const IndexAmRoutine *am = GetIndexAmRoutineByAmId(index->relam, false);
-
-	am->amcostestimate(root, path, loop_count, startup, total, selectivity, correlation, pages);
-	if (path->path.pathtype != T_IndexOnlyScan)
-		*total += fetch_cost(root, path, clamp_row_est(*selectivity * index->rel->tuples));
-	release_am_routine(am);
+	sift_tbl_priced_index_cost(root, path, loop_count, startup, total, selectivity, correlation, pages, fetch_cost);
 }
 
 static void
