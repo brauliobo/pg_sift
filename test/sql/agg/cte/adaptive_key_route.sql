@@ -50,7 +50,7 @@ CREATE TEMP TABLE route_checks (
     has_sift boolean,
     actual_keys int,
     fact_loops int,
-    all_touches int,
+    fact_touches int,
     diff int
 );
 
@@ -130,7 +130,12 @@ BEGIN
             INTO j;
         p := j#>'{0,Plan}';
         keyplan := jsonb_path_query_first(p, 'strict $.** ? (@."Subplan Name" == "CTE chosen")');
-        touches := (p->>'Shared Hit Blocks')::int + (p->>'Shared Read Blocks')::int;
+        -- Measure post-CTE routing and fact-scan touches so generic vs custom CTE plan
+        -- differences (and CATCACHE_FORCE_RELEASE catalog lookups in CTE chosen) do not
+        -- perturb the routing bound.
+        touches := coalesce((p->>'Shared Hit Blocks')::int, 0) + coalesce((p->>'Shared Read Blocks')::int, 0)
+                 - coalesce((keyplan->>'Shared Hit Blocks')::int, 0)
+                 - coalesce((keyplan->>'Shared Read Blocks')::int, 0);
         SELECT coalesce(sum((item->>'Actual Loops')::int), 0) INTO loops
         FROM jsonb_path_query(p, 'strict $.** ? (@."Relation Name" == "pulses")') item;
 
@@ -166,9 +171,9 @@ SELECT (SELECT count(*) FROM route_checks) AS total_cases,
        (SELECT count(*) FROM route_checks WHERE diff = 0) AS exact_parity,
        bool_and(a.has_sift) AS all_adaptive_have_sift,
        bool_or(
-           CASE WHEN ref.actual_keys >= 256 THEN a.all_touches > least(2 * one.all_touches + 64, ref.all_touches / 2) OR a.fact_loops > 0
-                WHEN ref.actual_keys = 1 THEN a.all_touches > ref.all_touches + 16 OR a.fact_loops <> 2
-                ELSE a.all_touches > ref.all_touches + 16 OR a.fact_loops > 0
+           CASE WHEN ref.actual_keys >= 256 THEN a.fact_touches > least(2 * one.fact_touches + 64, ref.fact_touches / 2) OR a.fact_loops > 0
+                WHEN ref.actual_keys = 1 THEN a.fact_touches > ref.fact_touches + 16 OR a.fact_loops <> 2
+                ELSE a.fact_touches > ref.fact_touches + 16 OR a.fact_loops > 0
            END
        ) AS bound_exceeded
 FROM route_checks a
