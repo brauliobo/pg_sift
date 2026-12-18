@@ -578,57 +578,6 @@ sift_derived_status(StatusRow *row, Relation heap, Relation base, Relation index
 		put_text(row, ST_SHRINK_BLOCKED_BY, shrink_blocked_by);
 }
 
-bool
-sift_derived_source_current(Relation index, const SiftDerivedBase *base, const SiftDerivedOps *ops, const SiftDerivedLedger *ledger,
-			   const SiftDerivedSourcePart *source, const SiftDerivedRecord *old,
-			   const SiftDerivedBase *cd_base, const SiftPlanSnapshot *plan, const void *spec)
-{
-	sift_phase_visit(sift_resource_id(col_derived_stream, derived_source_current_visits, count));
-	uint32 covered;
-	bool validated = false;
-	bool has_cd = source->patched;
-
-	if (old && ledger->validated.count && ledger->header.link_mode == SIFT_DERIVED_GRANULE_LINKS &&
-		(ledger->resume.src_gen != 0 || ledger->validated.count <= (uint32) ledger->n))
-	{
-		const SiftDerivedEpoch key = {.src_gen = source->part.part_gen,.part_id = source->part_id};
-		const SiftDerivedEpoch *e = bsearch(&key, ledger->epochs, ledger->validated.count,
-										 sizeof(key), sift_derived_epoch_cmp);
-
-		validated = e && e->dv_gen == (BlockNumberIsValid(source->part.dv_blk) ? source->part.dv_gen : 0) &&
-			e->ndead == source->part.ndead && e->settled == ((source->part.flags & SIFT_PART_FLAG_DV_SETTLED) != 0);
-	}
-	if ((!validated && !ops->reuse_part(index, source, old)) ||
-		(ops->check_source != NULL && !ops->check_source(index, base, old, ledger->verdict)))
-		return false;
-	has_cd |= (old->link.flags & SIFT_DERIVED_BATCH_CD) != 0;
-	if (ledger->header.link_mode != SIFT_DERIVED_GRANULE_LINKS)
-		return !has_cd || ops->kind != SIFT_AM_PREAGG ||
-			((old->link.flags & SIFT_DERIVED_SRC_PATCHED) != 0 && source->patched &&
-			 cd_base != NULL && cd_base->store != NULL &&
-			 cd_base->store->host->host_kind == SIFT_F2_HOST_TABLE &&
-			 sift_preagg_index_granularity(index) == SIFT_PREAGG_GLOBAL) ||
-			sift_preagg_cd_source_current(index, cd_base, spec, plan, ledger, source);
-	covered = sift_derived_granule_span(old);
-	for (int i = sift_derived_lower(ledger, old->link.src_gen) + 1; i < ledger->n; i++)
-	{
-		SiftDerivedRecord item;
-		const SiftDerivedRecord *r = sift_derived_get(ledger, i, &item);
-
-		if (r->link.src_gen != old->link.src_gen)
-			break;
-		if ((!validated && !ops->reuse_part(index, source, r)) ||
-			(ops->check_source != NULL && !ops->check_source(index, base, r, ledger->verdict)))
-			return false;
-		has_cd |= (r->link.flags & SIFT_DERIVED_BATCH_CD) != 0;
-		covered += sift_derived_granule_span(r);
-	}
-	if (covered != source->part.ngranules)
-		return false;
-	return !has_cd || ops->kind != SIFT_AM_PREAGG ||
-		sift_preagg_cd_source_current(index, cd_base, spec, plan, ledger, source);
-}
-
 SiftBlockSort *
 sift_derived_sources(Relation base, const SiftPlanSnapshot *plan, uint64 att_bloom, uint64 budget)
 {
