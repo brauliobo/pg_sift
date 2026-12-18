@@ -24,6 +24,7 @@
 #include "utils/guc.h"
 #include "utils/wait_event.h"
 
+#include "core/build_guard.h"
 #include "core/compat.h"
 #include "core/dispatch.h"
 #include "core/maint/maint.h"
@@ -57,8 +58,7 @@ static const char maint_launcher_type[] = "sift maintenance launcher";
 static Oid	worker_db;
 static SiftMaintTicket worker_ticket;
 
-#define BOOT_BUILD_OFFSET (BGW_EXTRALEN - SIFT_DSM_CODE_ID_BYTES)
-StaticAssertDecl(sizeof(SiftMaintTicket) <= BOOT_BUILD_OFFSET, "bgw_extra holds the reservation and code ID");
+StaticAssertDecl(sizeof(SiftMaintTicket) <= SIFT_BGW_BUILD_OFFSET, "bgw_extra holds the reservation and code ID");
 StaticAssertDecl(offsetof(SiftMaintShmem, incompatible) == 0, "maintenance startup flag offset is fixed");
 
 static void
@@ -144,7 +144,7 @@ host_spawn(Oid db, SiftMaintTicket t)
 	strlcpy(bw.bgw_type, maint_worker_type, BGW_MAXLEN);
 	bw.bgw_main_arg = ObjectIdGetDatum(db);
 	memcpy(bw.bgw_extra, &t, sizeof(t));
-	strlcpy(bw.bgw_extra + BOOT_BUILD_OFFSET, sift_dsm_code_id(), SIFT_DSM_CODE_ID_BYTES);
+	strlcpy(bw.bgw_extra + SIFT_BGW_BUILD_OFFSET, sift_dsm_code_id(), SIFT_DSM_CODE_ID_BYTES);
 	return RegisterDynamicBackgroundWorker(&bw, NULL);
 }
 
@@ -814,7 +814,7 @@ rescan_guarded(void)
 static void
 check_worker_build(void)
 {
-	const char *build = MyBgworkerEntry->bgw_extra + BOOT_BUILD_OFFSET;
+	const char *build = MyBgworkerEntry->bgw_extra + SIFT_BGW_BUILD_OFFSET;
 	const char *local_build = sift_dsm_code_id();
 	pg_atomic_uint32 *incompatible;
 

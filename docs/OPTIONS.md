@@ -57,6 +57,7 @@
 | `sift.parallel_scan` | `on` | `on`, `off` | session | Allow parallel scan, aggregation, build, and compaction plans (bounded by max_parallel_workers_per_gather) ([ARCHITECTURE.md](ARCHITECTURE.md#3-2048-row-simd-vectorized-execution-sift-aggregate)) |
 | `sift.progress_notices` | `on` | `on`, `off` | session | Report phase changes and completion during index builds and maintenance ([OPERATIONS.md](OPERATIONS.md#310-progress-of-builds-vacuum-and-maintenance)) |
 | `sift.rls_scores` | `off` | `on`, `off` | superuser | Permit BM25 ranked scans under row-level security ([SEARCH.md](SEARCH.md#8-row-level-security-siftrls_scores)) |
+| `sift.session_build` | `''` | set by pg_sift | superuser | Read-only: the build of the library this session loaded; a parallel worker that loads another build stops with an ERROR ([UPGRADING.md](UPGRADING.md#3-step-by-step-upgrade-standbys-first)) |
 | `sift.shared_cache_kb` | `0` | `0..max` kB | reload | Deprecated no-op (kept for configuration compatibility; pg_sift uses shared_buffers and backend-local caches) ([OPERATIONS.md](OPERATIONS.md#1-the-3-budget-o1-memory-model)) |
 | `sift.simd` | `auto` | `auto`, `scalar`, `avx2`, `avx512`, `neon` | session | Override runtime SIMD kernel selection for testing or diagnostics ([ARCHITECTURE.md](ARCHITECTURE.md#3-2048-row-simd-vectorized-execution-sift-aggregate)) |
 | `sift.standby_conflicts` | `on` | `on`, `off` | superuser | Delay extent reuse on primary to reduce retryable 40001 conflicts on standbys ([OPERATIONS.md](OPERATIONS.md#7-crash-safety-locks-and-replication)) |

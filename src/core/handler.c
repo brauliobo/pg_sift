@@ -76,6 +76,7 @@
 #include "col/shred/shred.h"
 #include "core/sql/sql.h"
 #include "core/build_id.h"
+#include "core/build_guard.h"
 #include "core/xlog.h"
 #include "agg/settings.h"
 #include "agg/test_gucs.h"
@@ -411,6 +412,7 @@ void
 _PG_init(void)
 {
 	refuse_second_load();
+	sift_build_guard_init();
 	sift_dispatch_begin();
 	sift_cpu_init();
 	sift_nan_init();

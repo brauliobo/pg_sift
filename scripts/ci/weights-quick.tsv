@@ -758,6 +758,7 @@ tap-shell-core/ext_config_dump	1	1	1	1
 tap-shell-core/ext_update_session	1	1	1	1
 tap-shell-core/fresh_backend	1	1	1	1
 tap-shell-core/library_loaded_twice	1	1	1	1
+tap-shell-core/mixed_build_worker	5	5	5	5
 tap-shell-core/monitor_lock_modes	1	1	1	1
 tap-shell-core/pgtest_crashed	1	1	1	1
 tap-shell-core/relcache_slots	1	1	1	1

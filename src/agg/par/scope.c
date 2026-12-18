@@ -23,6 +23,7 @@
 #include "agg/qual/qual.h"
 #include "agg/settings.h"
 #include "agg/scope/scope.h"
+#include "core/build_guard.h"
 #include "core/memtrack.h"
 #include "core/sift.h"
 
@@ -237,8 +238,8 @@ scope_fold(SiftAggParRun *r, int pid)
 	r->stage = SAGG_S_DONE;
 }
 
-void
-sift_agg_scope_worker(dsm_segment *seg, shm_toc *toc)
+static void
+scope_worker_run(dsm_segment *seg, shm_toc *toc)
 {
 	const ScopeParInput *input = shm_toc_lookup(toc, SCOPE_PAR_SPEC, false);
 	ScopeParUsage *usage = shm_toc_lookup(toc, SCOPE_PAR_USAGE, false);
@@ -271,6 +272,13 @@ sift_agg_scope_worker(dsm_segment *seg, shm_toc *toc)
 	table_close(heap, AccessShareLock);
 	index_close(index, AccessShareLock);
 	UnregisterSnapshot(snap);
+}
+
+void
+sift_agg_scope_worker(dsm_segment *seg, shm_toc *toc)
+{
+	sift_parallel_check_build();
+	scope_worker_run(seg, toc);
 }
 
 static void

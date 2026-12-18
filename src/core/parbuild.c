@@ -20,6 +20,7 @@
 #include "utils/snapmgr.h"
 #include "utils/wait_event.h"
 
+#include "core/build_guard.h"
 #include "core/host.h"
 #include "core/shm/budget.h"
 #include "core/parbuild.h"
@@ -236,8 +237,10 @@ void
 sift_par_worker_begin(SiftParWorker *w, shm_toc *toc)
 {
 	SiftParCommon *common;
-	char	   *snap = shm_toc_lookup(toc, KEY_SNAPSHOT, true);
+	char	   *snap;
 
+	sift_parallel_check_build();
+	snap = shm_toc_lookup(toc, KEY_SNAPSHOT, true);
 	w->toc = toc;
 	w->shared = shm_toc_lookup(toc, KEY_SHARED, false);
 	w->parts = shm_toc_lookup(toc, KEY_PARTS, false);

@@ -6045,6 +6045,7 @@ core/adapt_pipe.c	loop*2	explore reorder sift_apipe_start
 core/alloc_simd.h	allocate	sift_vec_alloc
 core/alloc_simd.h	allocate*2	sift_regrow_to
 core/bounds.h	loop	sift_bound_ceil_log
+core/build_guard.c	callback	guard_executor_start
 core/cache_lru.c	allocate	sift_cache_lru_enter
 core/cache_lru.c	loop	sift_cache_lru_clear
 core/cache_slot.c	allocate	sift_pin_cache_pin

@@ -1462,6 +1462,8 @@ col/types.c
 core/adapt_pipe.c
 core/adapt_pipe.h
 core/bounds_eval.h
+core/build_guard.c
+core/build_guard.h
 core/build_progress.h
 core/cache_eviction.bounds.def
 core/cache_lru.c

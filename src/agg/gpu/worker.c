@@ -10,6 +10,7 @@
 #include <unistd.h>
 
 #include "miscadmin.h"
+#include "core/build_guard.h"
 #include "core/shm/budget.h"
 #include "core/sift.h"
 #include "postmaster/bgworker.h"
@@ -103,7 +104,7 @@ typedef struct WorkerExtra
 	char		device[64];
 } WorkerExtra;
 
-StaticAssertDecl(sizeof(WorkerExtra) <= BGW_EXTRALEN, "bgw_extra holds the device the worker opens");
+StaticAssertDecl(sizeof(WorkerExtra) <= SIFT_BGW_BUILD_OFFSET, "bgw_extra holds the device the worker opens before the build");
 
 /* ---- running a job on a device: the worker's, or the backend's own ---- */
 
@@ -546,6 +547,7 @@ sift_gpu_worker_main(pg_attribute_unused() Datum main_arg)
 	WorkerState w = {0};
 	WorkerExtra extra;
 
+	sift_bgw_check_build();
 	memcpy(&extra, MyBgworkerEntry->bgw_extra, sizeof(extra));
 	pqsignal(SIGTERM, die);
 	BackgroundWorkerUnblockSignals();
@@ -603,6 +605,7 @@ register_worker(SiftGpuShm *shm)
 	snprintf(bw.bgw_name, BGW_MAXLEN, "sift gpu worker");
 	snprintf(bw.bgw_type, BGW_MAXLEN, "sift gpu");
 	memcpy(bw.bgw_extra, &extra, sizeof(extra));
+	sift_bgw_stamp_build(&bw);
 	PG_TRY();
 	{
 		started = RegisterDynamicBackgroundWorker(&bw, &handle) && WaitForBackgroundWorkerStartup(handle, &pid) == BGWH_STARTED;

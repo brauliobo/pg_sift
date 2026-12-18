@@ -15,6 +15,7 @@
 #include "utils/lsyscache.h"
 #include "utils/timestamp.h"
 
+#include "core/build_guard.h"
 #include "core/shm/budget.h"
 #include "core/shm/dsmreg.h"
 #include "core/errctx.h"
@@ -364,7 +365,7 @@ typedef struct WorkerExtra
 	uint64		claim;
 } WorkerExtra;
 
-StaticAssertDecl(sizeof(WorkerExtra) <= BGW_EXTRALEN, "bgw_extra holds the database and the kind of a worker");
+StaticAssertDecl(sizeof(WorkerExtra) <= SIFT_BGW_BUILD_OFFSET, "bgw_extra holds the database and the kind of a worker before the build");
 
 bool
 sift_worker_register(SiftWorkerKind kind, const char *subject, Datum main_arg)
@@ -389,6 +390,7 @@ sift_worker_register(SiftWorkerKind kind, const char *subject, Datum main_arg)
 		return false;
 	}
 	memcpy(bw.bgw_extra, &extra, sizeof(extra));
+	sift_bgw_stamp_build(&bw);
 	if (!RegisterDynamicBackgroundWorker(&bw, &handle))
 	{
 		slot_give_back(extra.slot, extra.claim);
@@ -409,6 +411,7 @@ sift_worker_main(Datum main_arg)
 {
 	WorkerExtra extra;
 
+	sift_bgw_check_build();
 	memcpy(&extra, MyBgworkerEntry->bgw_extra, sizeof(extra));
 	my_slot = extra.slot;
 	my_claim = extra.claim;

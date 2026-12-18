@@ -34,6 +34,8 @@ extern void sift_dsm_unmap(const char *name, Size size);
 extern void *sift_dsm_find(const char *name, Size *size);
 #define SIFT_DSM_CODE_ID_BYTES 16
 extern const char *sift_dsm_code_id(void);
+/* The identity of the code of this library (scripts/build/code-id.sh), whatever a test sets for its tables */
+extern const char *sift_library_build(void);
 /* Cross-build readers may interpret only stable shared memory layouts. */
 extern void *sift_dsm_find_build(const char *name, const char *build, Size *size);
 /* Entry i of the tables of this library, for sift.shared_memory(): false past the last, an empty name where the entry is free or another library's */

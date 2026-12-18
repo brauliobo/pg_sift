@@ -191,7 +191,7 @@ Clusters already running an earlier Format 2.4 binary (such as 6.0 RC10) share `
 
 For clusters upgrading forward without needing to roll back to an earlier Format 2.4 binary, no configuration change, no `REINDEX`, and no SQL/extension migration is required:
 
-1. **Upgrade all physical standbys first, then the primary:** On each node, stop PostgreSQL, install the new `pg_sift` binary, and start PostgreSQL. Swapping the `pg_sift` binary loaded via `shared_preload_libraries` requires a PostgreSQL **restart**.
+1. **Upgrade all physical standbys first, then the primary:** On each node, stop PostgreSQL, install the new `pg_sift` binary, and start PostgreSQL. Swapping the `pg_sift` binary loaded via `shared_preload_libraries` requires a PostgreSQL **restart**. Without the preload a restart is needed too: a session that loaded the previous library keeps it, and its parallel and background workers, which load the new file, stop with an ERROR (`sift.session_build` names the build of the session) until the restart.
 2. **Keep the default settings** (`sift.format_write_ceiling = '2.4'` and `sift.format_24_compat = 'latest'`). Existing Format 2.4 indexes work immediately for reads, DML, `VACUUM`, and `sift.maintain(rel)` with full stored coverage and no `REINDEX`.
 3. **Catalog safety and progressive metadata adoption:**
    - **Extension `6.0` SQL catalogs:** Existing `6.0` extension catalogs remain safe for normal reads, writes, background workers, and maintenance without `DROP EXTENSION` / `CREATE EXTENSION`; no C runtime path assumes newly added `6.0` diagnostic SQL views or `sift_internal.*` functions exist.

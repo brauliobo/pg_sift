@@ -282,6 +282,12 @@ sift_dsm_code_id(void)
 	if (sift_dsm_test_build[0])
 		return sift_dsm_test_build;
 #endif
+	return sift_library_build();
+}
+
+const char *
+sift_library_build(void)
+{
 	return SIFT_CODE_ID;
 }
 
