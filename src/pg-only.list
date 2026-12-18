@@ -971,6 +971,7 @@ col/f2/lookup/deps_write.c
 col/f2/lookup/impact.c
 col/f2/lookup/impact.h
 col/f2/lookup/probe.c
+col/f2/lookup/raw_copy.bounds.def
 col/f2/lookup/raw_cube.c
 col/f2/lookup/raw_cube.h
 col/f2/lookup/raw_cube_int.h

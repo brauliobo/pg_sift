@@ -3,6 +3,7 @@
  * (SEC_LOOKUP_RAW_CUBE, 0x021C).
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "common/hashfn.h"
 #include "utils/hsearch.h"
@@ -38,6 +39,7 @@ struct SiftLookupRawCubeBuild
 	uint64		dict_bytes[2];
 	SiftPreaggBudget budget;
 	SiftPreaggBuild *pa;
+	SiftPreaggPart source_view;
 	bool		skip;
 };
 
@@ -394,11 +396,45 @@ raw_copy_key(void *arg, int leaf, int64 *key)
 	return true;
 }
 
+/* the copied cells of a granule keep the dimensions of the stored cube: put them in the order of the cube of this build */
+static void
+order_copied_dims(SiftPreaggBuild *pa, uint32 slot, int8 (*dim_from)[SIFT_PREAGG_MAX_DIMS])
+{
+	SIFT_FIXED_WALK(cubes, pa->plan.ncubes);
+
+	sift_phase_visit(sift_resource_id(col_lookup_raw_copy, order_copied_dims_visits, count));
+	for (int k = 0; k < pa->plan.ncubes; k++)
+	{
+		const SiftPreaggCubeDesc *cd = &pa->plan.cube[k];
+		const uint32 size = sift_pag_cell_size(cd);
+		SIFT_DISJOINT_WALK(cells, (uint64) (pa->first[k][slot + 1] - pa->first[k][slot]));
+
+		SIFT_WALK_STEP(cubes);
+		for (uint32 i = pa->first[k][slot]; i < pa->first[k][slot + 1]; i++)
+		{
+			SiftPreaggGroupHdr *gh = (SiftPreaggGroupHdr *) (pa->cells[k].data + (uint64) i * size);
+			const SiftPreaggGroupHdr stored = *gh;
+			SIFT_FIXED_WALK(dims, cd->ndims);
+
+			SIFT_WALK_STEP(cells);
+			gh->dim_null_mask = 0;
+			for (int d = 0; d < cd->ndims; d++)
+			{
+				SIFT_WALK_STEP(dims);
+				gh->keys[d] = stored.keys[dim_from[k][d]];
+				if (stored.dim_null_mask & (1U << dim_from[k][d]))
+					gh->dim_null_mask |= 1U << d;
+			}
+		}
+	}
+}
+
 bool
 sift_lookup_raw_copy_granule(SiftLookupRawCubeBuild *rc, const SiftDerivedListPart *src,
 							 uint32 g, uint32 slot, const SiftGranuleDesc *gd)
 {
 	RawCopyCtx	c;
+	int8		dim_from[SIFT_PREAGG_MAX_CUBES][SIFT_PREAGG_MAX_DIMS];
 
 	const SiftLookupRawCubePart *rcp;
 
@@ -410,13 +446,16 @@ sift_lookup_raw_copy_granule(SiftLookupRawCubeBuild *rc, const SiftDerivedListPa
 		rc->skip = true;
 		return false;
 	}
+	sift_phase_visit(sift_resource_id(col_lookup_raw_copy, copy_granule_visits, count));
 	c = (RawCopyCtx) {.dst = rc, .src = rcp};
-	if (!sift_preagg_v2_copy_granule(rc->pa, src->source, rcp->preagg,
+	if (!sift_raw_cube_source_view(&rc->raw_plan, rc->base_ncols, rc->n_raw, rcp->preagg, &rc->source_view, dim_from) ||
+		!sift_preagg_v2_copy_granule(rc->pa, src->source, &rc->source_view,
 									 rcp->pa_sec, g, slot, gd, raw_copy_key, &c))
 	{
 		rc->skip = true;
 		return false;
 	}
+	order_copied_dims(rc->pa, slot, dim_from);
 	return true;
 }
 

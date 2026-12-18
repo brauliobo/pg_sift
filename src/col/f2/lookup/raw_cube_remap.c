@@ -3,6 +3,7 @@
  * payload and dimension matching) and remaps a raw granule through the current lookup into output cells.
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "col/f2/lookup/cache.h"
 #include "col/f2/lookup/raw_cube_int.h"
@@ -44,6 +45,49 @@ sift_raw_cube_dims_subset(const SiftPreaggCubeDesc *sub, const SiftPreaggCubeDes
 	for (int i = 0; i < sub->ndims; i++)
 		if (raw_cube_find_dim(sup, sub->dim_leaf[i], sub->dim_kind[i]) < 0)
 			return false;
+	return true;
+}
+
+bool
+sift_raw_cube_source_view(const SiftPreaggPlan *raw_plan, int base_ncols, int n_raw, const SiftPreaggPart *stored,
+						  SiftPreaggPart *view, int8 (*dim_from)[SIFT_PREAGG_MAX_DIMS])
+{
+	SIFT_FIXED_WALK(cubes, raw_plan->ncubes);
+
+	sift_phase_visit(sift_resource_id(col_lookup_raw_copy, source_view_visits, count));
+	*view = *stored;
+	view->hdr.ncubes = raw_plan->ncubes;
+	for (int k = 0; k < raw_plan->ncubes; k++)
+	{
+		SiftPreaggCubeDesc want = raw_plan->cube[k];
+		int			rk = 0;
+		SIFT_FIXED_WALK(dims, 2 * want.ndims);
+		SIFT_FIXED_WALK(stored_cubes, stored->hdr.ncubes);
+
+		SIFT_WALK_STEP(cubes);
+		for (int d = 0; d < want.ndims; d++)
+		{
+			SIFT_WALK_STEP(dims);
+			if (want.dim_leaf[d] >= base_ncols && want.dim_leaf[d] < base_ncols + n_raw)
+				want.dim_leaf[d] = SIFT_DERIVED_LEAF(want.dim_leaf[d] - base_ncols);
+		}
+		while (rk < stored->hdr.ncubes &&
+			   !(stored->cube[rk].ndims == want.ndims && sift_raw_cube_same_payload(&want, &stored->cube[rk]) &&
+				 sift_raw_cube_dims_subset(&want, &stored->cube[rk])))
+		{
+			SIFT_WALK_STEP(stored_cubes);
+			rk++;
+		}
+		if (rk == stored->hdr.ncubes)
+			return false;
+		view->cube[k] = stored->cube[rk];
+		memcpy(view->sketches[k], stored->sketches[rk], sizeof(view->sketches[k]));
+		for (int d = 0; d < want.ndims; d++)
+		{
+			SIFT_WALK_STEP(dims);
+			dim_from[k][d] = (int8) raw_cube_find_dim(&stored->cube[rk], want.dim_leaf[d], want.dim_kind[d]);
+		}
+	}
 	return true;
 }
 
