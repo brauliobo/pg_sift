@@ -7,6 +7,8 @@ SELECT current_setting('sift.test_create_format1', true) IS NOT NULL AS testing 
 \if :testing
 SET sift.test_create_format1 = off;
 \endif
+\ir test/common/sql/agg/jsonb/int_cast.sql
+-- Shared by agg/jsonb/int_cast (Format 2) and agg/jsonb/int_cast_f1 (Format 1): integer casts of jsonb members.
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE facts (id int, dim_a_id int, day date, metrics jsonb);
 INSERT INTO facts
@@ -20,7 +22,7 @@ CREATE INDEX facts_col ON facts USING sift_col (id, dim_a_id, day, metrics) WITH
 VACUUM (FREEZE, ANALYZE) facts;
 ANALYZE dim_a;
 -- The result, or the SQLSTATE and message, with the scan off and on. on: the table scans are off, so a Custom Scan (SiftAgg) runs when the query is one it can run.
-\ir test/common/sql/agg/base.sql
+\ir ../base.sql
 \set ECHO none
 -- scan: the query runs in the scan; before PostgreSQL 18, where the cast of a JSON null raises, the cast keeps the normal plan
 CREATE FUNCTION check_query(name text, q text) RETURNS TABLE (label text, scan bool, same bool, outcome text) LANGUAGE plpgsql AS $$
@@ -104,7 +106,7 @@ SELECT * FROM check_query('out of range, bigint', 'SELECT count(*) FROM facts WH
  out of range, bigint | t    | t    | [{"count": 1}]
 (1 row)
 
--- a member that is no number is a value the leaf cannot hold: the scan reads it from the exception and raises PostgreSQL's error where the normal plan does
+-- a member that is no number is a value the leaf cannot hold: the scan raises PostgreSQL's error where the normal plan does
 INSERT INTO facts VALUES (20003, 3, '2026-03-01', '{"m_total": "high"}');
 VACUUM (FREEZE, ANALYZE) facts;
 SELECT * FROM check_query('string member', 'SELECT count(*) FROM facts WHERE day < ''2026-02-01'' AND (metrics -> ''m_total'')::int = 1');
