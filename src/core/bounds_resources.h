@@ -450,6 +450,8 @@
 	X(col_derived_lineage_relink_granules_visits, col_derived_lineage, count, observed, sum, visit, "relink_granules.visits", NULL, "report", "col/f2/preagg/merge_index.c@relink_granules", "") \
 	X(col_derived_lineage_source_granules_match_visits, col_derived_lineage, count, observed, sum, visit, "source_granules_match.visits", NULL, "report", "col/granule/part/write.c@source_granules_match", "") \
 	X(col_derived_lineage_write_rows_visits, col_derived_lineage, count, observed, sum, visit, "write_rows.visits", NULL, "report", "col/granule/part/write.c@write_rows", "") \
+	X(col_derived_locality_merge_settled_epochs_visits, col_derived_locality, count, observed, sum, visit, "merge_settled_epochs.visits", NULL, "report", "col/f2/derived/ledger.c@merge_settled_epochs", "") \
+	X(col_derived_locality_range_clean_in_plan_visits, col_derived_locality, count, observed, sum, visit, "range_clean_in_plan.visits", NULL, "report", "col/f2/preagg/build_index.c@range_clean_in_plan", "") \
 	X(col_derived_refresh_live_tail_part_visits, col_derived_refresh, count, observed, sum, visit, "live_tail_part.visits", NULL, "report", "col/f2/derived/idle_tail.c@live_tail_part", "") \
 	X(col_derived_refresh_move_idle_tail_visits, col_derived_refresh, count, observed, sum, visit, "move_idle_tail.visits", NULL, "report", "col/f2/derived/idle_tail.c@sift_derived_move_idle_tail", "") \
 	X(col_derived_refresh_derived_refresh_visits, col_derived_refresh, count, observed, sum, visit, "derived_refresh.visits", NULL, "report", "col/f2/derived/refresh.c@sift_derived_refresh", "") \

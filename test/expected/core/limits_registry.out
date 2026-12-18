@@ -628,6 +628,8 @@ col.derived.lineage|source_granules_match.visits|count|observed|col_derived/line
 col.derived.lineage|write_outputs.visits|count|observed|col_derived/lineage
 col.derived.lineage|write_rows.visits|count|observed|col_derived/lineage
 col.derived.lineage|write_side.visits|count|observed|col_derived/lineage
+col.derived.locality|merge_settled_epochs.visits|count|observed|col_derived/locality
+col.derived.locality|range_clean_in_plan.visits|count|observed|col_derived/locality
 col.derived.refresh|derived_refresh.visits|count|observed|col_derived/refresh
 col.derived.refresh|live_tail_part.visits|count|observed|col_derived/refresh
 col.derived.refresh|move_idle_tail.visits|count|observed|col_derived/refresh
@@ -1632,6 +1634,8 @@ col.derived.lineage|source_granules_match.visits|count|
 col.derived.lineage|write_outputs.visits|count|
 col.derived.lineage|write_rows.visits|count|
 col.derived.lineage|write_side.visits|count|
+col.derived.locality|merge_settled_epochs.visits|count|
+col.derived.locality|range_clean_in_plan.visits|count|
 col.derived.refresh|derived_refresh.visits|count|
 col.derived.refresh|live_tail_part.visits|count|
 col.derived.refresh|move_idle_tail.visits|count|
