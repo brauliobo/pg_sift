@@ -794,6 +794,7 @@ sift_mf_run_change(Relation rel, const uint64 *lock_ids, int nlocks, BuildFn bui
 			build(rel, t, &ch, created, arg);
 			if (ch.conflict)
 				break;
+			SIFT_F2_GATE(SIFT_F2_GATE_MANIFEST_BUILT);
 			if (publish.lock == NULL && combine &&
 				sift_mf_commit_combined(rel, &ch, created, &combined_committed, lock_ids[0], path_key, &version, tries - attempt))
 			{

@@ -1,0 +1,102 @@
+Parsed test spec with 3 sessions
+
+starting permutation: covered hold merge grow refresh release levels refresh covered same check
+iso_po_settle
+-------------
+            2
+(1 row)
+
+iso_po_settle
+-------------
+            1
+(1 row)
+
+promoted
+--------
+       2
+(1 row)
+
+built
+-----
+t    
+(1 row)
+
+step covered: SELECT iso_po_covered() AS covered;
+covered
+-------
+t      
+(1 row)
+
+step hold: SELECT pg_advisory_lock(8300 + sift._test_phase('SIFT_F2_GATE_MANIFEST_BUILT'));
+pg_advisory_lock
+----------------
+                
+(1 row)
+
+step merge: 
+	SELECT c.done FROM (SELECT part_id, key_lo FROM sift._test_f2_partitions('iso_po_base') ORDER BY key_lo NULLS FIRST LIMIT 1 OFFSET 1) p
+	CROSS JOIN LATERAL sift._test_f2_compact('iso_po_base', p.part_id, p.key_lo,
+		ARRAY(SELECT part_gen FROM sift._test_f2_parts('iso_po_base', p.part_id, p.key_lo) WHERE level = 2)) c;
+ <waiting ...>
+step grow: 
+	SELECT c.done FROM (SELECT part_id, key_lo FROM sift._test_f2_partitions('iso_po_base') ORDER BY key_lo NULLS FIRST LIMIT 1) p
+	CROSS JOIN LATERAL sift._test_f2_compact('iso_po_base', p.part_id, p.key_lo,
+		ARRAY(SELECT part_gen FROM sift._test_f2_parts('iso_po_base', p.part_id, p.key_lo) WHERE level = 1)) c;
+ <waiting ...>
+step refresh: SELECT sift._test_f2_scope_refresh('iso_po_base', true) > 0 AS refreshed;
+refreshed
+---------
+f        
+(1 row)
+
+step release: SELECT pg_advisory_unlock(8300 + sift._test_phase('SIFT_F2_GATE_MANIFEST_BUILT'));
+pg_advisory_unlock
+------------------
+t                 
+(1 row)
+
+step merge: <... completed>
+done
+----
+t   
+(1 row)
+
+step grow: <... completed>
+done
+----
+t   
+(1 row)
+
+step levels: 
+	SELECT x.level, count(*) AS parts FROM sift._test_f2_partitions('iso_po_base') p, sift._test_f2_parts('iso_po_base', p.part_id, p.key_lo) x
+	GROUP BY x.level ORDER BY x.level;
+
+level|parts
+-----+-----
+    2|    2
+(1 row)
+
+step refresh: SELECT sift._test_f2_scope_refresh('iso_po_base', true) > 0 AS refreshed;
+refreshed
+---------
+t        
+(1 row)
+
+step covered: SELECT iso_po_covered() AS covered;
+covered
+-------
+t      
+(1 row)
+
+step same: SELECT iso_po_same() AS same;
+same
+----
+t   
+(1 row)
+
+step check: SELECT count(*) AS problems FROM sift.check('iso_po_base', true);
+problems
+--------
+       0
+(1 row)
+
