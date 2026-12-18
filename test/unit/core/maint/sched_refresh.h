@@ -54,6 +54,11 @@ test_refresh_batch_vs_shared(void)
 			0, 1000
 		},
 		{
+			"earlier_finite_trigger_kept", 2,
+			{{4, 5, 1000}, {2, 100, 1000}},
+			0, 1000
+		},
+		{
 			"zero_delay_immediate_low_score", 1,
 			{{1, 10, 0}},
 			0, 1

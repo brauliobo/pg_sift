@@ -16,12 +16,12 @@ typedef struct SiftRefreshPolicy
 	int			delay_ms;
 } SiftRefreshPolicy;
 
-/* Preserve a finite compressed-write trigger when an L0-only update (DBL_MAX) coalesces after it. */
+/* The earlier finite trigger wins: a later L0-only update (DBL_MAX) or a looser threshold does not postpone a refresh already due sooner */
 static inline SiftRefreshPolicy
 sift_maint_refresh_merge(SiftRefreshPolicy prev, SiftRefreshPolicy next)
 {
 	next.dirty += prev.dirty;
-	if (next.trigger == DBL_MAX && prev.trigger > 0 && prev.trigger < DBL_MAX)
+	if (prev.trigger > 0 && prev.trigger < next.trigger)
 		next.trigger = prev.trigger;
 	return next;
 }
