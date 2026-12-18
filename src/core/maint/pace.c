@@ -339,10 +339,10 @@ sift_f2_pace_fg_leave(void)
 {
 	if (!fg_wal_only)
 		return;
+	sift_f2_pace_reset();
 	fg_wal_only = false;
 	explicit_wal_rate = 0;
 	explicit_bucket_rel = InvalidOid;
-	sift_f2_pace_reset();
 }
 
 static void
@@ -359,6 +359,7 @@ reload_pending(void)
 
 static uint64 charged;
 static uint32 owed;
+static uint64 wal_due;
 
 void
 sift_f2_pace_begin(void)
@@ -370,11 +371,39 @@ sift_f2_pace_begin(void)
 	}
 }
 
+/* The WAL written since the last debit goes into the shared bucket at once, wherever the process stands: the deadline it sets is kept until a safe place to wait */
+static void
+wal_debit(uint64 now_us)
+{
+	SiftMaintShmem *m;
+	uint64		bytes = pgWalUsage.wal_bytes >= wal_base ? pgWalUsage.wal_bytes - wal_base : 0;
+
+	wal_base = pgWalUsage.wal_bytes;
+	if (bytes > 0 && (m = sift_maint_table()) != NULL)
+	{
+		pg_atomic_uint64 *bucket = pace_wal_only() ?
+			sift_pacer_rel_wal_bucket(m, explicit_bucket_rel) : sift_pacer_wal_bucket(m);
+		int			kbps = pace_wal_only() ? explicit_wal_rate : sift_pacer_wal_rate_kbps();
+		uint64		due = wal_reserve(bucket, now_us, bytes, kbps);
+
+		wal_due = Max(wal_due, due);
+	}
+}
+
+/* Every exit debits the WAL written since the last payment, even where nothing may wait for it */
 void
 sift_f2_pace_reset(void)
 {
+	instr_time	now;
+
+	if (wal_started && pace_active())
+	{
+		INSTR_TIME_SET_CURRENT(now);
+		wal_debit(INSTR_TIME_GET_MICROSEC(now));
+	}
 	charged = 0;
 	owed = 0;
+	wal_due = 0;
 	wal_started = false;
 	wal_base = 0;
 }
@@ -389,41 +418,28 @@ pace_should_yield(void)
 void
 sift_f2_pace_pay(void)
 {
-	SiftMaintShmem *m;
-	uint64		wal_bytes;
 	uint32		units;
 	instr_time	now;
 	uint64		now_us,
-				wal_due = 0,
 				due;
 	int			delay_ms = 0;
 	int64		wait;
 
-	if (!pace_active() || sift_part_lock_held())
+	if (!pace_active())
 		return;
-	reload_pending();
-	if (pace_should_yield())
-	{
-		owed = 0;
-		return;
-	}
 	sift_f2_pace_begin();
-	wal_bytes = pgWalUsage.wal_bytes >= wal_base ? pgWalUsage.wal_bytes - wal_base : 0;
-	wal_base = pgWalUsage.wal_bytes;
-	units = owed;
-	owed = 0;
-	if (wal_bytes == 0 && units == 0)
-		return;
 	INSTR_TIME_SET_CURRENT(now);
 	now_us = INSTR_TIME_GET_MICROSEC(now);
-	if (wal_bytes > 0 && (m = sift_maint_table()) != NULL)
-	{
-		pg_atomic_uint64 *bucket = pace_wal_only() ?
-			sift_pacer_rel_wal_bucket(m, explicit_bucket_rel) : sift_pacer_wal_bucket(m);
-		int			kbps = pace_wal_only() ? explicit_wal_rate : sift_pacer_wal_rate_kbps();
-
-		wal_due = wal_reserve(bucket, now_us, wal_bytes, kbps);
-	}
+	wal_debit(now_us);
+	if (sift_part_lock_held())
+		return;
+	reload_pending();
+	units = owed;
+	owed = 0;
+	due = wal_due;
+	wal_due = 0;
+	if (pace_should_yield())
+		return;
 	if (units > 0 && !pace_wal_only())
 	{
 		SiftPacerTier tier = sift_worker_paced() ? (SiftPacerTier) sift_worker_tier() :
@@ -436,8 +452,8 @@ sift_f2_pace_pay(void)
 				elog(LOG, "sift test: throttle nap");
 #endif
 	}
-	due = sift_f2_pace_deadline_us(now_us, wal_due, units, delay_ms);
-	if ((wait = (int64) due - (int64) now_us) <= 0 || pace_should_yield())
+	due = sift_f2_pace_deadline_us(now_us, due, units, delay_ms);
+	if ((wait = (int64) due - (int64) now_us) <= 0)
 		return;
 	sift_maint_waiting_pace(true);
 	do
