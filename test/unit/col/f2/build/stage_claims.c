@@ -318,6 +318,84 @@ test_reduce_shares_spill_handles(void)
 	pgshim_reset();
 }
 
+/*
+ * A fixed fan-in over exact multiples and remainders of one: the passes leave the slices the reduce schedule names, each in the reduce slot it names
+ * ('w' for a slice carried untouched from the spill file), a slot's slices start at distinct offsets before its end, and every key comes back
+ * once, in order, with its slice's count. 10/2, 19/2 and 30/3 carry a reduce slice into the slot the next pass writes: it must move first
+ */
+static void
+test_reduce_fixed_fanin_schedule(void)
+{
+	static const struct
+	{
+		int			nslices;
+		int			fanin;
+		const char *slots;
+	}			cases[] = {
+		{16, 4, "0000"}, {17, 4, "100w"}, {64, 4, "1111"}, {65, 4, "011w"}, {9, 3, "000"}, {28, 3, "01w"}, {31, 3, "011"},
+		{10, 2, "01"}, {19, 2, "10"}, {30, 3, "011"},
+	};
+	const int	rows_per = 15;
+
+	for (int c = 0; c < lengthof(cases); c++)
+	{
+		const int	n = cases[c].nslices;
+		SiftF2Stage *st = spill_stage((Size) 40 << 20);
+		SiftF2StageSlice *slices = palloc((Size) n * sizeof(SiftF2StageSlice));
+		StageReduce rd = {0};
+		StringInfoData comp;
+		uint64		rows = 0;
+		uint64		sum = 0;
+		int			k;
+
+		flush_slices(st, n, rows_per, slices);
+		k = sift_f2_stage_reduce(st, CurrentMemoryContext, slices, n, cases[c].fanin, no_groups, &rd);
+		SIFT_CHECKF(k == (int) strlen(cases[c].slots), "%d slices at fan-in %d leave %d (want %zu)", n, cases[c].fanin, k, strlen(cases[c].slots));
+		initStringInfo(&comp);
+		for (int i = 0; i < k && i < (int) strlen(cases[c].slots); i++)
+		{
+			const SiftF2StageSlice *s = &slices[i];
+			bool		carried = s->worker_id != UINT32_MAX;
+			char		slot = carried ? 'w' : (char) ('0' + s->bucket_id);
+			StageSliceCursor *cur;
+			int64		prev = -1;
+			uint64		got = 0;
+
+			SIFT_CHECKF(slot == cases[c].slots[i], "%d/%d: slice %d lives in slot %c (want %c)", n, cases[c].fanin, i, slot, cases[c].slots[i]);
+			if (!carried)
+			{
+				SIFT_CHECKF(s->fileno < rd.end_fileno[s->bucket_id] ||
+							(s->fileno == rd.end_fileno[s->bucket_id] && s->offset < rd.end_offset[s->bucket_id]),
+							"%d/%d: slice %d starts past the end of slot %u", n, cases[c].fanin, i, s->bucket_id);
+				for (int j = 0; j < i; j++)
+					SIFT_CHECKF(slices[j].worker_id != UINT32_MAX || slices[j].bucket_id != s->bucket_id || slices[j].fileno != s->fileno ||
+								slices[j].offset != s->offset, "%d/%d: slices %d and %d alias one offset of slot %u", n, cases[c].fanin, j, i,
+								s->bucket_id);
+			}
+			cur = open_cursor(st, s, &rd, &comp);
+			for (; !cur->done; (void) sift_f2_stage_cursor_advance(cur))
+			{
+				int64		v = cur->cols[0].i[cur->row];
+
+				SIFT_CHECKF(v > prev && v < (int64) n * rows_per, "%d/%d: slice %d holds %" PRId64 " after %" PRId64, n, cases[c].fanin, i, v, prev);
+				prev = v;
+				sum += (uint64) v;
+				got++;
+			}
+			SIFT_CHECKF(s->nrows == got, "%d/%d: slice %d counts %u rows, reads %" PRIu64, n, cases[c].fanin, i, s->nrows, got);
+			rows += got;
+			sift_f2_stage_cursor_close(cur);
+		}
+		SIFT_CHECKF(rows == (uint64) n * rows_per && sum == rows * (rows - 1) / 2, "%d/%d: %" PRIu64 " rows of %d come back", n, cases[c].fanin,
+					rows, n * rows_per);
+		for (int r = 0; r < 2; r++)
+			if (rd.files[r] != NULL)
+				BufFileClose(rd.files[r]);
+		BufFileDeleteFileSet(&st->fileset->fs, "f2_b00_w00", false);
+		pgshim_reset();
+	}
+}
+
 /* Many tiny slices narrow the fan-in after a pass that carried reduce slices: those move out of the slot the next pass writes */
 static void
 test_reduce_narrowing_fanin_moves_carried_slices(void)
@@ -363,6 +441,7 @@ main(void)
 	test_compressible_fanin_fits_budget();
 	test_reduce_shares_spill_handles();
 	test_reduce_narrowing_fanin_moves_carried_slices();
+	test_reduce_fixed_fanin_schedule();
 	SIFT_CHECK(spill_events > 0 && spill_events % 2 == 0);
 	printf("stage claims: bucket by bucket heaviest first, single-pass fan-in, own handles under max_safe_fds, decoded cursors in budget, shared handles\n");
 	return sift_check_summary();
