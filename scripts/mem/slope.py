@@ -4,7 +4,7 @@
 PostgreSQL's sorts, hashes and aggregates honour work_mem and its maintenance honours maintenance_work_mem, so the memory of a statement does not follow the table.
 The tables and their indexes are built by one process (max_parallel_maintenance_workers 0): a parallel build splits the heap between its processes as they run, so the segments the cases start from, and the slope of a merge or a VACUUM over them, differed from build to build.
 Every measurement is a backend of its own, on tables of N, 2N and 4N rows with work_mem and maintenance_work_mem at 1 MB.
---compact uses 256 kB work_mem on smaller fixtures and retries failed slopes twice: the SETUP of the case runs in a session that
+--compact uses 256 kB work_mem on smaller fixtures and retries failed sampled slopes twice: the SETUP of the case runs in a session that
 disconnects (what the operation reads is what a fresh backend finds), the measured backend connects, runs the WARM statements the case declares, returns what the C
 library can give back (sift._test_malloc_stats(true)) and has the backend sample its own anonymous memory every 100 microseconds (sift._test_rss_peak_start: a timer signal in the backend, so
 no other process decides which part of a statement is seen); the peak of that memory (the minimum within a pass) above that baseline is the cost of the operation at that size. The slope in bytes a row is the difference of the peaks of the largest and the smallest size
@@ -350,16 +350,17 @@ def net_verdict(net, exact, c):
     return "PASS" if verdict(net, min(c.ceiling, NET_CEILING), c.status) == "PASS" and exact <= NET_SCOPES else "FAIL"
 
 
-def run_cases(rows, cases, compact=False):
+def run_cases(rows, cases, compact=False, runner=run_case):
     bad = 0
     for c in cases:
         t0 = time.time()
         try:
             case_sizes = sizes_of(max(c.min_rows, rows))
             work_mem = WORK_MEM or ("256kB" if compact and not c.min_rows else "1MB")
-            for attempt in range(3 if compact else 1):
-                ok, line, *_, breakdown = run_case(case_sizes, c, work_mem)
-                if ok or not compact or attempt == 2:
+            max_attempts = 3 if compact and c.basis == "sampled" else 1
+            for attempt in range(max_attempts):
+                ok, line, *_, breakdown = runner(case_sizes, c, work_mem)
+                if ok or attempt == max_attempts - 1:
                     break
                 print("RETRY " + line.removeprefix("SLOPE "), flush=True)
         except RuntimeError as e:
@@ -625,8 +626,78 @@ def snapshot_selftest():
     reject(trial, "spill: match the fixture count")
 
 
+def retry_policy_selftest():
+    def replay_batch(cases, traces, compact=True):
+        calls = {c.name: 0 for c in cases}
+
+        def stub(sizes, c, wm):
+            idx = calls[c.name]
+            calls[c.name] += 1
+            res = traces[c.name][idx]
+            if isinstance(res, Exception):
+                raise res
+            return res
+
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            bad = run_cases(16384, cases, compact=compact, runner=stub)
+        out = buf.getvalue().splitlines()
+        slopes = [l for l in out if l.startswith("SLOPE ")]
+        scopes = [l for l in out if l.startswith("SCOPES ")]
+        retries = [l for l in out if l.startswith("RETRY ")]
+        return bad, calls, slopes, scopes, retries
+
+    c_exact = Case("exact_fail", "slope", 12, "exact", "clean", "", "select 1;", "", "")
+    c_leak = Case("ctx_leak", "leak", 12, "contexts", "clean", "", "select 1;", "", "")
+    c_sampled = Case("sampled_retry", "slope", 12, "sampled", "clean", "", "select 1;", "", "")
+
+    exact_fail = (False, "SLOPE exact_fail slope 5 B/row (peaks 0.1/0.2/0.3 MB at 16384/32768/65536 rows), memory scopes 40.0 B/row, ceiling 12 [clean] on exact FAIL",
+                  5.0, ["0.1", "0.2", "0.3"], 40.0, ["SCOPES exact_fail s 0.00/0.00/1.00 MB at 16384/32768/65536 rows, 40.0 B/row"])
+    exact_pass = (True, "SLOPE exact_fail slope 5 B/row (peaks 0.1/0.2/0.3 MB at 16384/32768/65536 rows), memory scopes 4.0 B/row, ceiling 12 [clean] on exact PASS",
+                  5.0, ["0.1", "0.2", "0.3"], 4.0, [])
+    leak_fail = (False, "SLOPE ctx_leak leak 1024 kB over 50 repeats, at most 512 kB FAIL", None, None, None, [])
+    leak_pass = (True, "SLOPE ctx_leak leak 64 kB over 50 repeats, at most 512 kB PASS", None, None, None, [])
+    samp_fail = (False, "SLOPE sampled_retry slope 25 B/row (peaks 0.1/0.2/1.4 MB at 16384/32768/65536 rows), memory scopes 0.0 B/row, ceiling 12 [clean] on sampled FAIL",
+                 25.0, ["0.1", "0.2", "1.4"], 0.0, [])
+    samp_pass = (True, "SLOPE sampled_retry slope 4 B/row (peaks 0.1/0.2/0.3 MB at 16384/32768/65536 rows), memory scopes 0.0 B/row, ceiling 12 [clean] on sampled PASS",
+                 4.0, ["0.1", "0.2", "0.3"], 0.0, [])
+
+    bad, calls, slopes, scopes, retries = replay_batch([c_exact], {"exact_fail": [exact_fail, exact_pass]}, compact=True)
+    assert bad == 1 and calls == {"exact_fail": 1} and not retries and slopes == [exact_fail[1]] and scopes == exact_fail[5]
+
+    bad, calls, slopes, scopes, retries = replay_batch([c_leak], {"ctx_leak": [leak_fail, leak_pass]}, compact=True)
+    assert bad == 1 and calls == {"ctx_leak": 1} and not retries and slopes == [leak_fail[1]] and not scopes
+
+    bad, calls, slopes, scopes, retries = replay_batch([c_sampled], {"sampled_retry": [samp_fail, samp_pass]}, compact=True)
+    assert bad == 0 and calls == {"sampled_retry": 2} and len(retries) == 1 and slopes == [samp_pass[1]] and not scopes
+
+    bad, calls, slopes, scopes, retries = replay_batch([c_sampled], {"sampled_retry": [samp_fail, samp_fail, samp_fail]}, compact=True)
+    assert bad == 1 and calls == {"sampled_retry": 3} and len(retries) == 2 and slopes == [samp_fail[1]] and not scopes
+
+    bad, calls, slopes, scopes, retries = replay_batch([c_sampled], {"sampled_retry": [samp_fail, samp_pass]}, compact=False)
+    assert bad == 1 and calls == {"sampled_retry": 1} and not retries and slopes == [samp_fail[1]] and not scopes
+
+    bad, calls, slopes, scopes, retries = replay_batch([c_sampled], {"sampled_retry": [RuntimeError("boom"), samp_pass]}, compact=True)
+    assert bad == 1 and calls == {"sampled_retry": 1} and not retries and len(slopes) == 1 and " ERROR boom" in slopes[0] and not scopes
+
+    bad, calls, slopes, scopes, retries = replay_batch(
+        [c_exact, c_leak, c_sampled],
+        {"exact_fail": [exact_fail, exact_pass], "ctx_leak": [leak_fail, leak_pass], "sampled_retry": [samp_fail, samp_pass]},
+        compact=True,
+    )
+    assert bad == 2 and calls == {"exact_fail": 1, "ctx_leak": 1, "sampled_retry": 2}
+    assert [l.split()[1] for l in slopes] == ["exact_fail", "ctx_leak", "sampled_retry"]
+    assert sum(not l.endswith(" PASS") for l in slopes) == bad
+    assert scopes == exact_fail[5] and len(retries) == 1
+
+    f1_tsv = Path(__file__).resolve().parents[2] / "test/mem/slope-f1.tsv"
+    f1_bases = [l.split("\t")[3] for l in f1_tsv.read_text(encoding="utf-8").splitlines() if l.strip() and not l.startswith("#")]
+    assert f1_bases and all(b == "sampled" for b in f1_bases), f"slope-f1.tsv must stay sampled-only: {f1_bases}"
+
+
 def selftest():
     snapshot_selftest()
+    retry_policy_selftest()
     sizes, budget = [4, 16, 64], 65536
     valid = [(budget, n) for n in sizes]
     fixed_window("group", sizes, [valid, valid], budget)
