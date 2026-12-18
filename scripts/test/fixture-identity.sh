@@ -316,5 +316,68 @@ done
 # Real corpus has zero duplicates under the aligned key
 SIFT_TMP="$T/real" "$REPO/scripts/run/coldiff.sh" --duplicates || fail "real corpus has unexpected duplicates"
 
+# 8. Synthetic full and fast manifests before filtering and slicing
+sandbox manifest_select
+cat >"$T/manifest_select/test/col/fixtures/a_plain.sql" <<'SQL'
+-- shape: s1
+-- expect: agg
+-- key: 1
+SELECT count(*) FROM orders
+SQL
+cat >"$T/manifest_select/test/col/fixtures/b_scen.sql" <<'SQL'
+-- shape: s1
+-- expect: agg
+-- key: 1
+-- scenario: yes
+SELECT sum(total) FROM orders
+SQL
+cat >"$T/manifest_select/test/col/fixtures/c_other_tbl.sql" <<'SQL'
+-- shape: s1
+-- expect: agg
+-- key: 1
+SELECT count(*) FROM t_int
+SQL
+cat >"$T/manifest_select/test/col/fixtures/d_other_tbl_2.sql" <<'SQL'
+-- shape: s1
+-- expect: agg
+-- key: 1
+SELECT sum(i4) FROM t_int
+SQL
+
+syn_full=$(SIFT_TMP="$T/manifest_select/tmp" "$T/manifest_select/scripts/run/coldiff.sh" --list | paste -sd',' -)
+[[ $syn_full == 'a_plain.sql,b_scen.sql,c_other_tbl.sql,d_other_tbl_2.sql' ]] || fail "synthetic full manifest mismatch: $syn_full"
+syn_fast=$(SIFT_TMP="$T/manifest_select/tmp" "$T/manifest_select/scripts/run/coldiff.sh" --list --fast | paste -sd',' -)
+[[ $syn_fast == 'b_scen.sql,c_other_tbl.sql' ]] || fail "synthetic fast manifest mismatch: $syn_fast"
+syn_filt=$(SIFT_TMP="$T/manifest_select/tmp" "$T/manifest_select/scripts/run/coldiff.sh" --list --corpus 'other_tbl' | paste -sd',' -)
+[[ $syn_filt == 'c_other_tbl.sql,d_other_tbl_2.sql' ]] || fail "synthetic filtered manifest mismatch: $syn_filt"
+syn_s1=$(SIFT_TMP="$T/manifest_select/tmp" "$T/manifest_select/scripts/run/coldiff.sh" --list --slice 1/2 | paste -sd',' -)
+syn_s2=$(SIFT_TMP="$T/manifest_select/tmp" "$T/manifest_select/scripts/run/coldiff.sh" --list --slice 2/2 | paste -sd',' -)
+[[ $syn_s1 == 'a_plain.sql,c_other_tbl.sql' && $syn_s2 == 'b_scen.sql,d_other_tbl_2.sql' ]] || fail "synthetic slices mismatch: ($syn_s1) ($syn_s2)"
+
+# 9. Real corpus full and fast manifests before filtering and slicing
+SIFT_TMP="$T/real" "$REPO/scripts/run/coldiff.sh" --list >"$T/full.txt"
+SIFT_TMP="$T/real" "$REPO/scripts/run/coldiff.sh" --list --fast >"$T/fast.txt"
+
+full_n=$(wc -l <"$T/full.txt")
+fast_n=$(wc -l <"$T/fast.txt")
+(( full_n == 1008 )) || fail "expected 1008 full fixtures, got $full_n"
+(( fast_n == 125 )) || fail "expected 125 fast fixtures, got $fast_n"
+
+(cd "$REPO/test/col/fixtures" && find . -name '*.sql' | sed 's|^\./||' | LC_ALL=C sort) >"$T/find.txt"
+diff -u "$T/find.txt" "$T/full.txt" || fail "full manifest order differs from sorted fixture tree"
+
+(( $(sort -u "$T/fast.txt" | wc -l) == fast_n )) || fail "fast manifest has duplicate entries"
+LC_ALL=C comm -23 <(LC_ALL=C sort "$T/fast.txt") <(LC_ALL=C sort "$T/full.txt") >"$T/fast_extra.txt"
+[[ ! -s $T/fast_extra.txt ]] || fail "fast manifest has entries outside full manifest: $(cat "$T/fast_extra.txt")"
+
+got_pins=$(SIFT_TMP="$T/real" "$REPO/scripts/run/coldiff.sh" --list --corpus '^topn/param/(limit_int4|custom_null)$' | paste -sd',' -)
+[[ $got_pins == 'topn/param/custom_null.sql,topn/param/limit_int4.sql' ]] || fail "unexpected pinned fixture selection: $got_pins"
+
+for k in 1 2 3; do
+	SIFT_TMP="$T/real" "$REPO/scripts/run/coldiff.sh" --list --slice "$k/3" >>"$T/slices.txt"
+done
+(( $(wc -l <"$T/slices.txt") == full_n )) || fail "slices count $(wc -l <"$T/slices.txt") != $full_n"
+diff -u "$T/full.txt" <(LC_ALL=C sort "$T/slices.txt") || fail "sorted union of slices differs from full manifest"
+
 (( bad )) || echo "fixture-identity: ok"
 exit "$bad"
