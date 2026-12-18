@@ -53,6 +53,7 @@ typedef struct SiftPreaggStored
 	bool		rejected;
 	bool		ledger_loaded;
 	bool		ledger_ready;
+	bool		attached;
 	MemoryContext open_cx;
 	MemoryContext dv_cx;
 	const SiftDv *dv;
@@ -79,6 +80,9 @@ extern LivePart *sift_preagg_live_parts(SiftPreaggStored *stored, Relation heap,
 										int *count, SiftDeltaStats *coverage);
 
 extern List *sift_preagg_stored_indexes(Relation heap, Oid preferred);
+extern List *sift_preagg_stored_open_shared(Relation heap, Relation base, const List *fact_quals, int group_leaf,
+											const List *const *vetos, int nvetos);
+extern void sift_preagg_stored_close_list(List *stored);
 
 extern bool sift_preagg_bind_same_layout(const SiftPreaggBindLayout *layout, const SiftPreaggPart *pp);
 extern void sift_preagg_bind_save_layout(SiftPreaggBindLayout *layout, const SiftPreaggPart *pp);

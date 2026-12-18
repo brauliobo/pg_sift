@@ -11,8 +11,10 @@
 #include "utils/builtins.h"
 #include "utils/date.h"
 #include "utils/lsyscache.h"
+#include "core/catalog.h"
 #include "core/horizon.h"
 #include "core/inspect.h"
+#include "core/steps.h"
 #include "table/f2/col_delta/col_delta.h"
 #include "core/maint/sched.h"
 
@@ -111,6 +113,50 @@ sift_preagg_stored_indexes(Relation heap, Oid preferred)
 	if (OidIsValid(preferred) && list_member_oid(indexes, preferred))
 		indexes = lcons_oid(preferred, list_delete_oid(indexes, preferred));
 	return indexes;
+}
+
+List *
+sift_preagg_stored_open_shared(Relation heap, Relation base, const List *fact_quals, int group_leaf,
+							   const List *const *vetos, int nvetos)
+{
+	const Oid	am = sift_catalog()->preagg_am;
+	List	   *oids;
+	List	   *volatile out = NIL;
+
+	if (group_leaf < 0 || !OidIsValid(am))
+		return NIL;
+	oids = sift_preagg_stored_indexes(heap, InvalidOid);
+	PG_TRY();
+	{
+		SIFT_LINEAR_WALK(w, list_length(oids));
+		foreach_oid(oid, oids)
+		{
+			bool		allowed = nvetos <= 0;
+
+			SIFT_WALK_STEP(w);
+			if (sift_relid_relam(oid) != am)
+				continue;
+			for (int i = 0; i < nvetos && !allowed; i++)
+				allowed = !list_member_oid(vetos[i], oid);
+			if (allowed)
+			{
+				SiftPreaggStored *stored = palloc0(sizeof(*stored));
+
+				if (sift_preagg_stored_open(stored, heap, base, oid, fact_quals, group_leaf))
+					out = lappend(out, stored);
+				else
+					pfree(stored);
+			}
+		}
+		list_free(oids);
+	}
+	PG_CATCH();
+	{
+		sift_preagg_stored_close_list(out);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+	return out;
 }
 
 bool
@@ -415,6 +461,13 @@ sift_preagg_stored_close(SiftPreaggStored *stored)
 		sift_horizon_read_unguard(stored->index, stored->guarded);
 		index_close(stored->index, AccessShareLock);
 	}
+}
+
+void
+sift_preagg_stored_close_list(List *stored)
+{
+	foreach_ptr(SiftPreaggStored, s, stored)
+		sift_preagg_stored_close(s);
 }
 
 static const SiftDerivedRecord *

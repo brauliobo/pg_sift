@@ -439,7 +439,9 @@ sift_agg_unnest_two_level_multi(SiftTwoSharedArm *arms, int narms,
 	TwoPreaggCtx *ctxs;
 	TwoSharedScan sh = {0};
 	volatile int n_init = 0;
+	List	   *volatile cohort_stored = NIL;
 	bool		ok = true;
+	MemoryContext caller_cx = CurrentMemoryContext;
 	MemoryContext sh_cx;
 
 	if (narms < 1)
@@ -470,6 +472,16 @@ sift_agg_unnest_two_level_multi(SiftTwoSharedArm *arms, int narms,
 
 	PG_TRY();
 	{
+		const List **vetos = MemoryContextAlloc(sh_cx, (Size) narms * sizeof(*vetos));
+
+		for (int i = 0; i < narms; i++)
+			vetos[i] = arms[i].inner_spec->derived_list_veto;
+		MemoryContextSwitchTo(sh_cx);
+		cohort_stored = sift_preagg_stored_open_shared(heap, index != NULL ? index : heap,
+													   arms[0].inner_spec->fact_quals,
+													   arms[0].inner_spec->ext != NULL ? arms[0].inner_spec->ext->elem.group_leaf : -1,
+													   vetos, narms);
+		MemoryContextSwitchTo(caller_cx);
 		for (int i = 0; i < narms; i++)
 		{
 			const SiftTwoExtPlan *ext = ((const SiftTwoExtPlan *) arms[i].plan)->magic == SIFT_TWO_EXT_MAGIC
@@ -482,7 +494,7 @@ sift_agg_unnest_two_level_multi(SiftTwoSharedArm *arms, int narms,
 			if (!two_preagg_ctx_init(&ctxs[i], &runs[i], arms[i].outer_spec, arms[i].outer_group,
 									 arms[i].plan, ext, arms[i].inner_spec, arms[i].inner_group,
 									 heap, index, keys, nkeys, snap, router, arms[i].stats, arms[i].star,
-									 i > 0 ? ctxs[0].stored : NIL, &sh))
+									 cohort_stored, &sh))
 			{
 				ok = false;
 				break;
@@ -534,9 +546,15 @@ sift_agg_unnest_two_level_multi(SiftTwoSharedArm *arms, int narms,
 			TwoSlabArmMap *smap = MemoryContextAllocZero(sh_cx, (Size) narms * sizeof(TwoSlabArmMap));
 			bool	   *slab_shared = MemoryContextAllocZero(sh_cx, (Size) narms * sizeof(bool));
 
-			if (ctxs[sh.lead_idx].stored != NIL &&
+			List	   *active_stored = NIL;
+
+			for (int i = 0; i < narms; i++)
+				if (sh.active[i])
+					foreach_ptr(SiftPreaggStored, s, ctxs[i].stored)
+						active_stored = list_append_unique_ptr(active_stored, s);
+			if (active_stored != NIL &&
 				(lead->star == NULL || (ctxs[sh.lead_idx].ext != NULL && ctxs[sh.lead_idx].ext->dead_left_dim < 0)))
-				lead->ps.plan = sift_preagg_cover_parts(lead->vet.heap, lead->host, snap, lead->ps.router, ctxs[sh.lead_idx].stored,
+				lead->ps.plan = sift_preagg_cover_parts(lead->vet.heap, lead->host, snap, lead->ps.router, active_stored,
 														&lead->ps.skip_gens, &lead->ps.nskip_gens,
 														shared_try_whole_part, &sh);
 			if (sh.bailed_all)
@@ -656,6 +674,7 @@ sift_agg_unnest_two_level_multi(SiftTwoSharedArm *arms, int narms,
 	}
 	PG_FINALLY();
 	{
+		MemoryContextSwitchTo(caller_cx);
 		for (int i = n_init - 1; i >= 0; i--)
 			two_preagg_ctx_finish(&ctxs[i]);
 		for (int i = sh.npart_cache - 1; i >= 0; i--)
@@ -664,6 +683,7 @@ sift_agg_unnest_two_level_multi(SiftTwoSharedArm *arms, int narms,
 				sift_derived_list_unlock(sh.part_cache[i].derived);
 				sift_derived_list_close(sh.part_cache[i].derived);
 			}
+		sift_preagg_stored_close_list(cohort_stored);
 		MemoryContextDelete(sh_cx);
 	}
 	PG_END_TRY();

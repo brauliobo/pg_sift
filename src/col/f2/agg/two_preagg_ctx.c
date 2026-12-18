@@ -123,7 +123,7 @@ two_preagg_ctx_init(TwoPreaggCtx *ctx, UnRun *u, const SiftAggSpec *outer_spec, 
 	ctx->gran_scratch_cx = sift_mem_allocset_create(ctx->gcx, "sift agg two preagg granule");
 	u->ps.router = router;
 	sift_mem_init(&ctx->validation_mem, "sift lookup validation", CurrentMemoryContext, true, SIFT_BUDGET_WORK_MEM, 1, 1);
-	if (shared_stored != NIL)
+	if (shared != NULL || shared_stored != NIL)
 	{
 		SIFT_LINEAR_WALK(w, list_length(shared_stored));
 		foreach_ptr(SiftPreaggStored, s, shared_stored)
@@ -133,7 +133,9 @@ two_preagg_ctx_init(TwoPreaggCtx *ctx, UnRun *u, const SiftAggSpec *outer_spec, 
 				continue;
 			ctx->stored = lappend(ctx->stored, s);
 			ctx->stored_granules |= s->granularity == SIFT_PREAGG_GRANULE;
-			SIFT_PREAGG_RSTAT(stored_reuses);
+			if (s->attached)
+				SIFT_PREAGG_RSTAT(stored_reuses);
+			s->attached = true;
 		}
 		two_preagg_sort_stored(ctx);
 		ctx->stored_shared = true;
