@@ -135,15 +135,15 @@ trackable(Relation heap, Relation index, AttrNumber key_att)
 	return sift_f2_journal_resolve(heap, index, key_att, true).status == SIFT_JID_OK && sift_col_track_deaf(heap) == NULL;
 }
 
-/* The table can be tracked and the triggers are as the option made them: asked of the catalogs once for each invalidation message seen, and not at all in a transaction that has an id (its own DDL is not counted yet) */
+/* The table can be tracked and the triggers are as the option made them: asked of the catalogs once for each catalog state (core/catmemo.h) */
 static bool
 track_state(Relation heap, Relation index, AttrNumber key_att, bool ok[2], uint32 witness[2])
 {
-	const SiftCatMemoSnap snap = sift_catmemo_begin(&track_memo_ring);
-	struct TrackMemo m = {RelationGetRelid(heap), RelationGetRelid(index), key_att, snap.gen};
+	const uint64 gen = sift_catmemo_begin(&track_memo_ring);
+	struct TrackMemo m = {RelationGetRelid(heap), RelationGetRelid(index), key_att, gen};
 	Hear		h[2];
 
-	for (int i = 0; snap.keep && i < TRACK_MEMO_N; i++)
+	for (int i = 0; i < TRACK_MEMO_N; i++)
 		if (track_memo[i].heap == m.heap && track_memo[i].index == m.index &&
 			track_memo[i].key_att == m.key_att && track_memo[i].gen == m.gen)
 		{
@@ -160,7 +160,7 @@ track_state(Relation heap, Relation index, AttrNumber key_att, bool ok[2], uint3
 			m.witness[i] = h[i].witness;
 		}
 	}
-	if (sift_catmemo_valid(&track_memo_ring, snap))
+	if (sift_catmemo_valid(&track_memo_ring, gen))
 		track_memo[SIFT_CATMEMO_SLOT(track_memo_ring, TRACK_MEMO_N)] = m;
 	memcpy(ok, m.ok, sizeof(m.ok));
 	memcpy(witness, m.witness, sizeof(m.witness));

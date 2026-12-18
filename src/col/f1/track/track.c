@@ -617,8 +617,8 @@ trackable(Relation heap, Relation index)
  * 70,000 instructions of catalog scans (pg_depend, pg_trigger, pg_inherits, pg_subscription_rel), and the answer changes only with DDL: every catalog change, a trigger dropped, disabled,
  * enabled again or recreated included (it invalidates the relcache entry of the table), reaches the other backends as a shared invalidation message, which counts in
  * SharedInvalidMessageCounter when the backend accepts it (at the lock of a relation it opens, at the start of a statement or of a transaction), the messages of its own committed DDL
- * among them. The answer is kept for the counter it was read at, and not at all in a transaction that has an xid: its own DDL is not counted before it commits. No callback of the
- * relcache is taken (check-relcache-slots.sh): the counter is read, and a hit costs a handful of loads.
+ * among them. The answer is kept for the catalog state it was read at (core/catmemo.h: the counter, and the command of a transaction that has an xid, whose own DDL the counter
+ * misses). No callback of the relcache is taken (check-relcache-slots.sh): a hit costs a handful of loads.
  */
 /* the answers the memos of the catalog state gave without asking the catalogs (col/f1/track/track.c, col/scope/journal.c, col/scope/decl.c, col/f1/scan/scope.c, agg/scope.c): what sift._test_catalog_memos() reports */
 uint64		sift_catalog_memo_hits;
@@ -638,12 +638,12 @@ static SiftCatMemo track_memo_ring;
 static bool
 track_state(Relation heap, Relation index, bool ok[2], uint32 witness[2])
 {
-	const SiftCatMemoSnap snap = sift_catmemo_begin(&track_memo_ring);
-	struct TrackMemo m = {RelationGetRelid(heap), RelationGetRelid(index), snap.gen};
+	const uint64 gen = sift_catmemo_begin(&track_memo_ring);
+	struct TrackMemo m = {RelationGetRelid(heap), RelationGetRelid(index), gen};
 	bool		present[2];
 
-	for (int i = 0; snap.keep && i < TRACK_MEMO_N; i++)
-		if (track_memo[i].heap == m.heap && track_memo[i].index == m.index && track_memo[i].gen == snap.gen)
+	for (int i = 0; i < TRACK_MEMO_N; i++)
+		if (track_memo[i].heap == m.heap && track_memo[i].index == m.index && track_memo[i].gen == gen)
 		{
 			memcpy(ok, track_memo[i].ok, sizeof(m.ok));
 			memcpy(witness, track_memo[i].witness, sizeof(m.witness));
@@ -652,7 +652,7 @@ track_state(Relation heap, Relation index, bool ok[2], uint32 witness[2])
 		}
 	if ((m.trackable = trackable(heap, index)))
 		channel_read(heap, index, present, m.ok, m.witness);
-	if (sift_catmemo_valid(&track_memo_ring, snap))
+	if (sift_catmemo_valid(&track_memo_ring, gen))
 		track_memo[SIFT_CATMEMO_SLOT(track_memo_ring, TRACK_MEMO_N)] = m;
 	memcpy(ok, m.ok, sizeof(m.ok));
 	memcpy(witness, m.witness, sizeof(m.witness));

@@ -6058,6 +6058,7 @@ core/cachebudget.c	loop	ancestor_tracked_entry cache_sync_container cache_sync_f
 core/cachebudget.c	loop*2	cache_reconcile
 core/cachebudget.c	loop*3	evict_to
 core/cachebudget.h	loop	sift_cache_kind_evict_all
+core/catmemo.h	loop	sift_catmemo_gen
 core/check.c	allocate	sift_check_begin
 core/check.c	sql	sift_check_one sift_check_raise
 core/cmp.h	loop	sift_find_name sift_i64_sort_unique sift_u64_from

@@ -1,6 +1,6 @@
 /*
  * test/unit/core/dispatch_catmemo.c - unit tests for:
- *   - SiftCatMemo (core/catmemo.h): sinval-keyed and syscache-keyed begin/valid/inval/wrap
+ *   - SiftCatMemo (core/catmemo.h): state-keyed and syscache-keyed begin/valid/inval/wrap
  *   - core/dispatch.c: sift_syscache_register() multiplexing & capacity boundary (at_limit vs over_limit),
  *     and SIFT_XACT_LISTENERS = 128 multi-word xact/subxact/statement dispatch & boundary.
  */
@@ -28,6 +28,8 @@
 
 /* Controllable backend state before including core/dispatch.c and core/catmemo.h */
 static TransactionId stub_top_xid = InvalidTransactionId;
+static SubTransactionId stub_sub = TopSubTransactionId;
+static CommandId stub_cid = FirstCommandId;
 static TimestampTz stub_stmt_start = 100;
 static uint64 accept_inval_calls;
 
@@ -50,6 +52,19 @@ TransactionId
 GetTopTransactionIdIfAny(void)
 {
 	return stub_top_xid;
+}
+
+SubTransactionId
+GetCurrentSubTransactionId(void)
+{
+	return stub_sub;
+}
+
+CommandId
+GetCurrentCommandId(bool used)
+{
+	(void) used;
+	return stub_cid;
 }
 
 void
@@ -219,47 +234,64 @@ uint32_t	sift_ring_test_start = 0;
 
 /* ---- SiftCatMemo tests ---- */
 static void
-test_catmemo_sinval_and_syscache(void)
+test_catmemo_state_and_syscache(void)
 {
-	SiftCatMemo sinval_memo = {0};
-	SiftCatMemo sys_memo = {.syscache = true};
-	SiftCatMemoSnap s;
+	SiftCatMemo state_memo = {0};
+	SiftCatMemo sys_memo = SIFT_CATMEMO_SYSCACHES(AMOPSTRATEGY, OPEROID);
+	uint64		g;
 
-	/* Sinval memo: clean read without XID */
+	/* State memo: clean read without an XID */
 	stub_top_xid = InvalidTransactionId;
 	SharedInvalidMessageCounter = 42;
 	accept_inval_calls = 0;
-	s = sift_catmemo_begin(&sinval_memo);
-	SIFT_CHECK(accept_inval_calls == 1 && s.keep && s.gen == 43);
-	SIFT_CHECK(sift_catmemo_valid(&sinval_memo, s));
+	g = sift_catmemo_begin(&state_memo);
+	SIFT_CHECK(accept_inval_calls == 1 && sift_catmemo_valid(&state_memo, g));
 
 	/* Sinval counter bump mid-read invalidates publish */
 	SharedInvalidMessageCounter = 43;
-	SIFT_CHECK(!sift_catmemo_valid(&sinval_memo, s));
+	SIFT_CHECK(!sift_catmemo_valid(&state_memo, g));
 
 	/* XID assigned mid-read invalidates publish */
-	s = sift_catmemo_begin(&sinval_memo);
-	SIFT_CHECK(sift_catmemo_valid(&sinval_memo, s));
+	g = sift_catmemo_begin(&state_memo);
 	stub_top_xid = 1001;
-	SIFT_CHECK(!sift_catmemo_valid(&sinval_memo, s));
+	SIFT_CHECK(!sift_catmemo_valid(&state_memo, g));
 
-	/* Reading with active XID disables caching */
-	s = sift_catmemo_begin(&sinval_memo);
-	SIFT_CHECK(!s.keep && !sift_catmemo_valid(&sinval_memo, s));
+	/* With an XID the memo keeps its entries until the command or the subtransaction changes */
+	g = sift_catmemo_begin(&state_memo);
+	SIFT_CHECK(sift_catmemo_begin(&state_memo) == g && sift_catmemo_valid(&state_memo, g));
+	stub_cid++;
+	SIFT_CHECK(!sift_catmemo_valid(&state_memo, g));
+	g = sift_catmemo_begin(&state_memo);
+	stub_sub++;
+	SIFT_CHECK(!sift_catmemo_valid(&state_memo, g));
 
-	/* Syscache memo: still caches inside an XID transaction, invalidated by sift_catmemo_inval */
-	s = sift_catmemo_begin(&sys_memo);
-	SIFT_CHECK(s.keep && s.gen == 1 && sift_catmemo_valid(&sys_memo, s));
+	/* Back to an earlier state is a new generation: a rolled-back transaction leaves nothing behind */
+	g = sift_catmemo_begin(&state_memo);
+	stub_top_xid = InvalidTransactionId;
+	stub_sub = TopSubTransactionId;
+	stub_cid = FirstCommandId;
+	SIFT_CHECK(!sift_catmemo_valid(&state_memo, g));
+
+	/* Syscache memo: registers its caches once, caches inside an XID transaction, invalidated by their callbacks */
+	pg_syscache_count = 0;
+	nsyscache_listeners = 0;
+	stub_top_xid = 1002;
+	g = sift_catmemo_begin(&sys_memo);
+	SIFT_CHECK(pg_syscache_count == 2 && nsyscache_listeners == 2);
+	stub_cid++;
+	SIFT_CHECK(sift_catmemo_begin(&sys_memo) == g && pg_syscache_count == 2 && nsyscache_listeners == 2);
+	fire_pg_syscache(OPEROID, 0);
+	SIFT_CHECK(!sift_catmemo_valid(&sys_memo, g));
+	g = sift_catmemo_begin(&sys_memo);
 	sift_catmemo_inval(PointerGetDatum(&sys_memo), AMOPSTRATEGY, 0);
-	SIFT_CHECK(!sift_catmemo_valid(&sys_memo, s));
-	s = sift_catmemo_begin(&sys_memo);
-	SIFT_CHECK(s.keep && s.gen == 2 && sift_catmemo_valid(&sys_memo, s));
+	SIFT_CHECK(!sift_catmemo_valid(&sys_memo, g));
+	stub_top_xid = InvalidTransactionId;
 
 	/* Ring slot wraps cleanly at uint32 boundary */
-	sinval_memo.ring.count = UINT32_MAX - 1;
-	SIFT_CHECK(SIFT_CATMEMO_SLOT(sinval_memo, 8) == 6);
-	SIFT_CHECK(SIFT_CATMEMO_SLOT(sinval_memo, 8) == 7);
-	SIFT_CHECK(SIFT_CATMEMO_SLOT(sinval_memo, 8) == 0);
+	state_memo.ring.count = UINT32_MAX - 1;
+	SIFT_CHECK(SIFT_CATMEMO_SLOT(state_memo, 8) == 6);
+	SIFT_CHECK(SIFT_CATMEMO_SLOT(state_memo, 8) == 7);
+	SIFT_CHECK(SIFT_CATMEMO_SLOT(state_memo, 8) == 0);
 }
 
 /* ---- Multiplexer & capacity boundary tests ---- */
@@ -402,7 +434,7 @@ int
 main(void)
 {
 	pgshim_error_hook = pgtry_throw;
-	test_catmemo_sinval_and_syscache();
+	test_catmemo_state_and_syscache();
 	test_syscache_multiplexer_and_xact_limits();
 	pgshim_error_hook = NULL;
 	return sift_check_summary();

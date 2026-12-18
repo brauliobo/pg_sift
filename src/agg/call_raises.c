@@ -743,29 +743,19 @@ static bool
 family_of_user(Oid opf)
 {
 	static UserFamilyMemo memo[USER_FAMILY_MEMO_N];
-	static SiftCatMemo family_memo_ring = {.syscache = true};
-	static bool hooked;
-	SiftCatMemoSnap snap;
+	static SiftCatMemo family_memo_ring = SIFT_CATMEMO_SYSCACHES(AMOPSTRATEGY, AMPROCNUM, OPFAMILYOID, OPEROID);
+	const uint64 gen = sift_catmemo_begin(&family_memo_ring);
 	CatCList   *ops;
 	CatCList   *procs;
 	bool		user = false;
 
-	if (!hooked)
-	{
-		sift_syscache_register(AMOPSTRATEGY, sift_catmemo_inval, PointerGetDatum(&family_memo_ring));
-		sift_syscache_register(AMPROCNUM, sift_catmemo_inval, PointerGetDatum(&family_memo_ring));
-		sift_syscache_register(OPFAMILYOID, sift_catmemo_inval, PointerGetDatum(&family_memo_ring));
-		sift_syscache_register(OPEROID, sift_catmemo_inval, PointerGetDatum(&family_memo_ring));
-		hooked = true;
-	}
-	snap = sift_catmemo_begin(&family_memo_ring);
 	for (int i = 0; i < USER_FAMILY_MEMO_N; i++)
-		if (memo[i].opf == opf && memo[i].gen == snap.gen)
+		if (memo[i].opf == opf && memo[i].gen == gen)
 			return memo[i].user;
 	if (!btree_family(opf))
 	{
-		if (sift_catmemo_valid(&family_memo_ring, snap))
-			memo[SIFT_CATMEMO_SLOT(family_memo_ring, USER_FAMILY_MEMO_N)] = (UserFamilyMemo) {opf, snap.gen, false};
+		if (sift_catmemo_valid(&family_memo_ring, gen))
+			memo[SIFT_CATMEMO_SLOT(family_memo_ring, USER_FAMILY_MEMO_N)] = (UserFamilyMemo) {opf, gen, false};
 		return false;
 	}
 	ops = SearchSysCacheList1(AMOPSTRATEGY, ObjectIdGetDatum(opf));
@@ -781,8 +771,8 @@ family_of_user(Oid opf)
 		user = ((Form_pg_amproc) GETSTRUCT(&procs->members[i]->tuple))->amproc >= FirstNormalObjectId;
 	ReleaseSysCacheList(ops);
 	ReleaseSysCacheList(procs);
-	if (sift_catmemo_valid(&family_memo_ring, snap))
-		memo[SIFT_CATMEMO_SLOT(family_memo_ring, USER_FAMILY_MEMO_N)] = (UserFamilyMemo) {opf, snap.gen, user};
+	if (sift_catmemo_valid(&family_memo_ring, gen))
+		memo[SIFT_CATMEMO_SLOT(family_memo_ring, USER_FAMILY_MEMO_N)] = (UserFamilyMemo) {opf, gen, user};
 	return user;
 }
 

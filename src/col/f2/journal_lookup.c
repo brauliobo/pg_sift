@@ -145,12 +145,12 @@ static int
 map_specs(Relation heap, Oid index_oid, SiftJournalMapSpec *out, bool *overflow)
 {
 	sift_phase_visit(sift_resource_id(col_lookup_deps, map_specs_visits, count));
-	const SiftCatMemoSnap snap = sift_catmemo_begin(&map_spec_ring);
-	MapSpecMemo m = {.heap = RelationGetRelid(heap),.index = index_oid,.gen = snap.gen};
+	const uint64 gen = sift_catmemo_begin(&map_spec_ring);
+	MapSpecMemo m = {.heap = RelationGetRelid(heap),.index = index_oid,.gen = gen};
 	const MapSpecMemo *hit = NULL;
 
 	*overflow = false;
-	for (int i = 0; snap.keep && i < MAP_SPEC_MEMO_N; i++)
+	for (int i = 0; i < MAP_SPEC_MEMO_N; i++)
 	{
 		if (map_spec_memo[i].heap == m.heap &&
 			map_spec_memo[i].index == m.index &&
@@ -168,7 +168,7 @@ map_specs(Relation heap, Oid index_oid, SiftJournalMapSpec *out, bool *overflow)
 		return hit->n;
 	}
 	discover_specs(heap, index_oid, &m);
-	if (sift_catmemo_valid(&map_spec_ring, snap))
+	if (sift_catmemo_valid(&map_spec_ring, gen))
 		map_spec_memo[SIFT_CATMEMO_SLOT(map_spec_ring, MAP_SPEC_MEMO_N)] = m;
 	*overflow = m.overflow;
 	if (m.n > 0)

@@ -16,8 +16,7 @@
 
 /*
  * The legs of a scope (the relations, columns, btrees and predicates its pairs come from) are what the catalogs say, 25,000 instructions for each plan of a statement that reads the
- * scope. They are kept for the catalog state they were found at (SharedInvalidMessageCounter, as in col/f1/track/track.c) and not at all in a transaction with an xid, whose own DDL is not counted
- * before it commits; the predicates are copied out of the memo, which the caller may keep.
+ * scope. They are kept for the catalog state they were found at (core/catmemo.h, as in col/f1/track/track.c); the predicates are copied out of the memo, which the caller may keep.
  */
 #define LEGS_MEMO_N 4
 static struct LegsMemo
@@ -49,7 +48,7 @@ int
 sift_scope_legs(Relation index, int scope, SiftScopeLeg legs[2])
 {
 	static bool registered;
-	const SiftCatMemoSnap snap = sift_catmemo_begin(&legs_memo_ring);
+	const uint64 gen = sift_catmemo_begin(&legs_memo_ring);
 	struct LegsMemo *m;
 	int			n;
 	SiftScopeLeg kept[2] = {0};
@@ -57,8 +56,8 @@ sift_scope_legs(Relation index, int scope, SiftScopeLeg legs[2])
 				old;
 
 	SIFT_PLAN_COUNT(legs);
-	for (int i = 0; snap.keep && i < LEGS_MEMO_N; i++)
-		if (legs_memo[i].memo.cx != NULL && legs_memo[i].index == RelationGetRelid(index) && legs_memo[i].scope == scope && legs_memo[i].gen == snap.gen)
+	for (int i = 0; i < LEGS_MEMO_N; i++)
+		if (legs_memo[i].memo.cx != NULL && legs_memo[i].index == RelationGetRelid(index) && legs_memo[i].scope == scope && legs_memo[i].gen == gen)
 		{
 			sift_catalog_memo_hits++;
 			legs_memo[i].memo.used = sift_cache_tick();
@@ -67,7 +66,7 @@ sift_scope_legs(Relation index, int scope, SiftScopeLeg legs[2])
 		}
 	memset(legs, 0, 2 * sizeof(SiftScopeLeg));
 	n = sift_scope_legs_find(index, scope, legs);
-	if (!sift_catmemo_valid(&legs_memo_ring, snap))
+	if (!sift_catmemo_valid(&legs_memo_ring, gen))
 		return n;
 	sift_scope_memo_register(&registered, &legs_kind);
 	cx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache scope legs");
@@ -80,7 +79,7 @@ sift_scope_legs(Relation index, int scope, SiftScopeLeg legs[2])
 		memcpy(m->legs, kept, sizeof(kept));
 		m->index = RelationGetRelid(index);
 		m->scope = scope;
-		m->gen = snap.gen;
+		m->gen = gen;
 		m->n = n;
 	}
 	else

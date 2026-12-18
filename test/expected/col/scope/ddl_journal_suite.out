@@ -51,8 +51,8 @@ GRANT USAGE ON SCHEMA s2 TO PUBLIC;
 SET search_path = s2, public;
 -- A read of a scope asks the catalogs for what only DDL changes (the triggers that make the journal of its pairs complete, the relations of the scope and their journal indexes, its legs, the rows of its
 -- relations, the units of its keys) once for a state of the catalogs, not once for each read: the second read of a key is answered from the memos (sift._test_catalog_memos counts the answers), a
--- transaction that has an xid (its own DDL is not counted before it commits) asks every time, and a trigger of the journal that was disabled and enabled again, which any other backend learns of as
--- a message, ends the memo: the journal is no longer the whole truth, and the read says so and gives the join's rows. Counts only, no timings.
+-- transaction that has an xid keeps them until its own DDL, and a trigger of the journal that was disabled and enabled again, which any other backend learns of as a message and the transaction
+-- itself at its next statement, ends the memo: the journal is no longer the whole truth, and the read says so and gives the join's rows. Counts only, no timings.
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET client_min_messages = warning;
@@ -101,9 +101,15 @@ SELECT sift._test_catalog_memos() > :h0 AS the_second_read_is_answered_by_the_me
  t
 (1 row)
 
--- a transaction with an xid asks every time
+-- a transaction with an xid keeps the memos, and its own triggers disabled and enabled again end them
 BEGIN;
 INSERT INTO tenant_scope VALUES (100, 2);
+SELECT * FROM read_key(3);
+ same 
+------
+ t
+(1 row)
+
 SELECT sift._test_catalog_memos() AS h1 \gset
 SELECT * FROM read_key(3);
  same 
@@ -111,9 +117,45 @@ SELECT * FROM read_key(3);
  t
 (1 row)
 
-SELECT sift._test_catalog_memos() = :h1 AS no_memo_in_a_transaction_with_an_xid;
- no_memo_in_a_transaction_with_an_xid 
---------------------------------------
+SELECT sift._test_catalog_memos() > :h1 AS memos_answer_in_a_transaction_with_an_xid;
+ memos_answer_in_a_transaction_with_an_xid 
+-------------------------------------------
+ t
+(1 row)
+
+ALTER TABLE tenant_scope DISABLE TRIGGER ALL;
+INSERT INTO tenant_scope VALUES (101, 3);
+DELETE FROM tenant_scope WHERE dim_a_id = 2 AND tenant_id = 3;
+ALTER TABLE tenant_scope ENABLE TRIGGER ALL;
+SELECT * FROM read_key(3);
+ same 
+------
+ t
+(1 row)
+
+ROLLBACK;
+-- a savepoint that disabled the triggers and was rolled back leaves them as they were
+BEGIN;
+SELECT * FROM read_key(4);
+ same 
+------
+ t
+(1 row)
+
+SAVEPOINT s;
+ALTER TABLE tenant_scope DISABLE TRIGGER ALL;
+INSERT INTO tenant_scope VALUES (102, 4);
+SELECT * FROM read_key(4);
+ same 
+------
+ t
+(1 row)
+
+ROLLBACK TO SAVEPOINT s;
+INSERT INTO tenant_scope VALUES (103, 4);
+SELECT * FROM read_key(4);
+ same 
+------
  t
 (1 row)
 

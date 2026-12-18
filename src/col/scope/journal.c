@@ -58,8 +58,8 @@ typedef struct ScopeJournals
 
 /*
  * What finding the journals of a scope asks the catalogs: the relations by their names, the btree and the journal index that cover each, the checks of the declaration (about 25,000 instructions
- * a scope). It is the same until the catalogs change, which reaches a backend as a shared invalidation message (SharedInvalidMessageCounter, as col/f1/track/track.c keeps the state of the triggers of a
- * journal): the oids are kept for the counter they were found at, and not at all in a transaction with an xid, whose own DDL is not counted before it commits.
+ * a scope). It is the same until the catalogs change: the oids are kept for the catalog state they were found at (core/catmemo.h, as col/f1/track/track.c keeps the state of the triggers
+ * of a journal).
  */
 #define JOURNAL_MEMO_N 4
 static struct JournalMemo
@@ -114,15 +114,13 @@ journals_close(ScopeJournals *J)
 }
 
 static bool
-journals_open_memo(Relation index, int scope, LOCKMODE lock, ScopeJournals *J, SiftCatMemoSnap snap)
+journals_open_memo(Relation index, int scope, LOCKMODE lock, ScopeJournals *J, uint64 gen)
 {
-	if (!snap.keep)
-		return false;
 	for (int i = 0; i < JOURNAL_MEMO_N; i++)
 	{
 		const struct JournalMemo *m = &journal_memo[i];
 
-		if (m->index != RelationGetRelid(index) || m->scope != scope || m->gen != snap.gen)
+		if (m->index != RelationGetRelid(index) || m->scope != scope || m->gen != gen)
 			continue;
 		sift_catalog_memo_hits++;
 		J->via_btree = m->via_btree;
@@ -149,13 +147,13 @@ journals_open(Relation index, int scope, LOCKMODE lock, ScopeJournals *J)
 	SiftScopeSpecs *specs = sift_scope_specs(index);
 	const SiftScopeSpec *s;
 	Relation	heap;
-	SiftCatMemoSnap snap;
+	uint64		gen;
 
 	*J = (ScopeJournals) {.index = index,.scope = scope};
 	if (specs == NULL || scope < 0 || scope >= specs->n)
 		return false;
-	snap = sift_catmemo_begin(&journal_memo_ring);
-	if (journals_open_memo(index, scope, lock, J, snap))
+	gen = sift_catmemo_begin(&journal_memo_ring);
+	if (journals_open_memo(index, scope, lock, J, gen))
 		return true;
 	s = specs->s[scope];
 	heap = table_open(sift_scope_fact_oid(index), AccessShareLock);
@@ -185,11 +183,11 @@ journals_open(Relation index, int scope, LOCKMODE lock, ScopeJournals *J)
 		journal_add(J, rel, joid, lock);
 	}
 	table_close(heap, NoLock);
-	if (sift_catmemo_valid(&journal_memo_ring, snap))
+	if (sift_catmemo_valid(&journal_memo_ring, gen))
 	{
 		struct JournalMemo *m = &journal_memo[SIFT_CATMEMO_SLOT(journal_memo_ring, JOURNAL_MEMO_N)];
 
-		*m = (struct JournalMemo) {RelationGetRelid(index), scope, snap.gen, J->n};
+		*m = (struct JournalMemo) {RelationGetRelid(index), scope, gen, J->n};
 		m->via_btree = J->via_btree;
 		m->via = J->via;
 		m->member = J->member;
@@ -437,15 +435,15 @@ groups_memo_usable(const GroupTags *g)
 }
 
 static const struct GroupsMemo *
-groups_memo_find(const GroupTags *g, SiftCatMemoSnap snap)
+groups_memo_find(const GroupTags *g, uint64 gen)
 {
-	if (!snap.keep || !groups_memo_usable(g))
+	if (!groups_memo_usable(g))
 		return NULL;
 	for (int i = 0; i < GROUPS_MEMO_N; i++)
 	{
 		struct GroupsMemo *m = &groups_memo[i];
 
-		if (m->memo.cx != NULL && m->groups != NULL && m->index == RelationGetRelid(g->J->index) && m->scope == g->J->scope && m->gen == snap.gen && m->lineage == g->stamp->lineage &&
+		if (m->memo.cx != NULL && m->groups != NULL && m->index == RelationGetRelid(g->J->index) && m->scope == g->J->scope && m->gen == gen && m->lineage == g->stamp->lineage &&
 			m->xmin == g->stamp->xmin && m->nkeys == g->nkeys && memcmp(m->keys, g->keys, g->nkeys * sizeof(int64)) == 0)
 		{
 			m->memo.used = sift_cache_tick();
@@ -457,7 +455,7 @@ groups_memo_find(const GroupTags *g, SiftCatMemoSnap snap)
 
 /* keeps the groups of the keys: now and changed (the groups of the keys at the stamp and since) */
 static void
-groups_memo_keep(const GroupTags *g, SiftCatMemoSnap snap, const int64 *now, uint32 n)
+groups_memo_keep(const GroupTags *g, uint64 gen, const int64 *now, uint32 n)
 {
 	static bool registered;
 	struct GroupsMemo *m;
@@ -465,7 +463,7 @@ groups_memo_keep(const GroupTags *g, SiftCatMemoSnap snap, const int64 *now, uin
 	int64	   *all;
 	uint32		na;
 
-	if (!sift_catmemo_valid(&groups_memo_ring, snap) || !groups_memo_usable(g) || n + g->changed->n > GROUPS_MEMO_GROUPS)
+	if (!sift_catmemo_valid(&groups_memo_ring, gen) || !groups_memo_usable(g) || n + g->changed->n > GROUPS_MEMO_GROUPS)
 		return;
 	sift_scope_memo_register(&registered, &groups_kind);
 	cx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache scope groups");
@@ -479,7 +477,7 @@ groups_memo_keep(const GroupTags *g, SiftCatMemoSnap snap, const int64 *now, uin
 	{
 		m->index = RelationGetRelid(g->J->index);
 		m->scope = g->J->scope;
-		m->gen = snap.gen;
+		m->gen = gen;
 		m->lineage = g->stamp->lineage;
 		m->xmin = g->stamp->xmin;
 		m->nkeys = g->nkeys;
@@ -499,8 +497,8 @@ static void
 groups_fill(SiftConnTags *t, void *arg)
 {
 	const GroupTags *g = arg;
-	const SiftCatMemoSnap snap = sift_catmemo_begin(&groups_memo_ring);
-	const struct GroupsMemo *m = groups_memo_find(g, snap);
+	const uint64 gen = sift_catmemo_begin(&groups_memo_ring);
+	const struct GroupsMemo *m = groups_memo_find(g, gen);
 
 	if (m != NULL)
 	{
@@ -515,7 +513,7 @@ groups_fill(SiftConnTags *t, void *arg)
 
 		table_close(heap, NoLock);
 		sift_conn_tags_add(t, now, n);
-		groups_memo_keep(g, snap, now, n);
+		groups_memo_keep(g, gen, now, n);
 		pfree(now);
 	}
 	sift_conn_tags_add(t, g->changed->keys, g->changed->n);

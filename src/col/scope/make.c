@@ -108,18 +108,17 @@ sift_scope_journal_managed(Oid index)
 	if (!maybe)
 		return false;
 	{
-		const SiftCatMemoSnap snap = sift_catmemo_begin(&managed_memo_ring);
+		const uint64 gen = sift_catmemo_begin(&managed_memo_ring);
 		char	   *comment;
 		bool		managed;
 
-		if (snap.keep)
-			for (int i = 0; i < MANAGED_MEMO_N; i++)
-				if (managed_memo[i].index == index && managed_memo[i].gen == snap.gen)
-					return managed_memo[i].managed;
+		for (int i = 0; i < MANAGED_MEMO_N; i++)
+			if (managed_memo[i].index == index && managed_memo[i].gen == gen)
+				return managed_memo[i].managed;
 		comment = GetComment(index, RelationRelationId, 0);
 		managed = comment != NULL && strncmp(comment, JOURNAL_MARK, strlen(JOURNAL_MARK)) == 0;
-		if (sift_catmemo_valid(&managed_memo_ring, snap))
-			managed_memo[SIFT_CATMEMO_SLOT(managed_memo_ring, MANAGED_MEMO_N)] = (struct ManagedMemo) {index, snap.gen, managed};
+		if (sift_catmemo_valid(&managed_memo_ring, gen))
+			managed_memo[SIFT_CATMEMO_SLOT(managed_memo_ring, MANAGED_MEMO_N)] = (struct ManagedMemo) {index, gen, managed};
 		return managed;
 	}
 }

@@ -93,9 +93,8 @@ static const BuiltinProcCacheEntry *
 lookup_builtin_proc(Oid fid)
 {
 	static BuiltinProcCacheEntry cache[BUILTIN_PROC_CACHE_N];
-	static SiftCatMemo proc_memo_ring = {.syscache = true};
-	static bool hooked;
-	uint64		gen;
+	static SiftCatMemo proc_memo_ring = SIFT_CATMEMO_SYSCACHES(PROCOID);
+	const uint64 gen = sift_catmemo_gen(&proc_memo_ring);
 	uint32		h;
 	BuiltinProcCacheEntry *slot = NULL;
 	HeapTuple	tup;
@@ -105,12 +104,6 @@ lookup_builtin_proc(Oid fid)
 				c2,
 				cls;
 
-	if (!hooked)
-	{
-		sift_syscache_register(PROCOID, sift_catmemo_inval, PointerGetDatum(&proc_memo_ring));
-		hooked = true;
-	}
-	gen = sift_catmemo_gen(&proc_memo_ring);
 	h = (uint32) ((fid * 2654435761U) & BUILTIN_PROC_CACHE_MASK);
 	for (int i = 0; i < BUILTIN_PROC_CACHE_PROBES; i++)
 	{

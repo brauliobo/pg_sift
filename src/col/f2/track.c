@@ -729,9 +729,8 @@ sift_f2_track_seal_step(Relation index, bool allow_rearm, bool allow_probe, Time
 
 /*
  * What the catalogs say of the trigger of an index (the table can be heard, and the identity of the trigger when it is the one the option made): 70,000 instructions of scans of pg_depend,
- * pg_trigger and pg_subscription_rel, and the answer changes with DDL alone, which reaches a backend as a shared invalidation message and counts in SharedInvalidMessageCounter when the backend
- * accepts it. The answer is kept for the counter it was read at, after the backend accepted what is queued (the lock of a table it holds from an earlier statement takes none), and not at all
- * in a transaction that has an xid: its own DDL is not counted before it commits.
+ * pg_trigger and pg_subscription_rel, and the answer changes with DDL alone. The answer is kept for the catalog state it was read at (core/catmemo.h), after the backend accepted what is
+ * queued (the lock of a table it holds from an earlier statement takes none).
  */
 #define TRIGGER_MEMO_N 4
 static struct TriggerMemo
@@ -747,17 +746,17 @@ static SiftCatMemo trigger_memo_ring;
 static bool
 trigger_state(Relation heap, Relation index, SiftTrackWitness *witness)
 {
-	const SiftCatMemoSnap snap = sift_catmemo_begin(&trigger_memo_ring);
-	struct TriggerMemo m = {RelationGetRelid(heap), RelationGetRelid(index), snap.gen};
+	const uint64 gen = sift_catmemo_begin(&trigger_memo_ring);
+	struct TriggerMemo m = {RelationGetRelid(heap), RelationGetRelid(index), gen};
 
-	for (int i = 0; snap.keep && i < TRIGGER_MEMO_N; i++)
+	for (int i = 0; i < TRIGGER_MEMO_N; i++)
 		if (trigger_memo[i].heap == m.heap && trigger_memo[i].index == m.index && trigger_memo[i].gen == m.gen)
 		{
 			*witness = trigger_memo[i].witness;
 			return trigger_memo[i].whole;
 		}
 	m.whole = sift_col_track_on(index) && sift_col_track_deaf(heap) == NULL && trigger_whole(heap, index, &m.witness);
-	if (sift_catmemo_valid(&trigger_memo_ring, snap))
+	if (sift_catmemo_valid(&trigger_memo_ring, gen))
 		trigger_memo[SIFT_CATMEMO_SLOT(trigger_memo_ring, TRIGGER_MEMO_N)] = m;
 	*witness = m.witness;
 	return m.whole;

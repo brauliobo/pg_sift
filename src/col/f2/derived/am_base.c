@@ -574,8 +574,7 @@ typedef struct DerivedDepsMemo
 } DerivedDepsMemo;
 
 static DerivedDepsMemo derived_deps_memo[DERIVED_DEPS_MEMO_N];
-static SiftCatMemo derived_deps_ring = {.syscache = true};
-static bool derived_deps_hooked;
+static SiftCatMemo derived_deps_ring = SIFT_CATMEMO_SYSCACHES(RELOID, INDEXRELID);
 
 #ifdef SIFT_TESTING
 static uint64 derived_deps_scans;
@@ -772,21 +771,14 @@ sift_derived_flush_requests(void)
 
 			if (!is_index || (base->rd_index->indisvalid && base->rd_index->indisready))
 			{
-				SiftCatMemoSnap snap;
+				const uint64 gen = sift_catmemo_begin(&derived_deps_ring);
 				Oid			deps[DERIVED_DEPS_MAX];
 				int			ndeps = 0;
 				bool		cached = false;
 
-				if (!derived_deps_hooked)
+				for (int i = 0; i < DERIVED_DEPS_MEMO_N; i++)
 				{
-					sift_syscache_register(RELOID, sift_catmemo_inval, PointerGetDatum(&derived_deps_ring));
-					sift_syscache_register(INDEXRELID, sift_catmemo_inval, PointerGetDatum(&derived_deps_ring));
-					derived_deps_hooked = true;
-				}
-				snap = sift_catmemo_begin(&derived_deps_ring);
-				for (int i = 0; snap.keep && i < DERIVED_DEPS_MEMO_N; i++)
-				{
-					if (derived_deps_memo[i].base == baseoid && derived_deps_memo[i].gen == snap.gen)
+					if (derived_deps_memo[i].base == baseoid && derived_deps_memo[i].gen == gen)
 					{
 #ifdef SIFT_TESTING
 						derived_deps_hits++;
@@ -803,7 +795,7 @@ sift_derived_flush_requests(void)
 #ifdef SIFT_TESTING
 					derived_deps_scans++;
 #endif
-					DerivedDepsMemo m = {.base = baseoid, .gen = snap.gen, .n = 0};
+					DerivedDepsMemo m = {.base = baseoid, .gen = gen, .n = 0};
 					Relation	heap = is_index ? table_open(base->rd_index->indrelid, AccessShareLock) : base;
 					List	   *indexes = RelationGetIndexList(heap);
 					bool		overflow = false;
@@ -824,7 +816,7 @@ sift_derived_flush_requests(void)
 					list_free(indexes);
 					if (is_index)
 						table_close(heap, AccessShareLock);
-					if (!overflow && sift_catmemo_valid(&derived_deps_ring, snap))
+					if (!overflow && sift_catmemo_valid(&derived_deps_ring, gen))
 						derived_deps_memo[SIFT_CATMEMO_SLOT(derived_deps_ring, DERIVED_DEPS_MEMO_N)] = m;
 				}
 				else
