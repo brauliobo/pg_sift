@@ -164,6 +164,12 @@ extern void sift_l1_encode_full(StringInfo blk, SiftScopeL1Node *d, const SiftSc
 extern bool sift_join_coalescible_state(SiftCoalMemMode amode, uint32 arefs, uint32 abloom_len, uint64 amembers,
 										const SiftScopeL1Node *b);
 extern bool sift_join_coalescible_pair(const SiftScopeL1Node *a, const SiftScopeL1Node *b);
+extern bool sift_join_bloom_pair_candidate(SiftCoalMemMode amode, uint32 arefs, uint32 abloom_len,
+										   const SiftScopeL1Node *b);
+extern bool sift_join_bloom_union_fits(const char *cbloom, uint32 cbloom_len,
+									   const SiftScopeL1Node *nd, const char *blk, uint32 blk_len);
+extern bool sift_join_bloom_nodes_fit(const SiftScopeL1Node *a, const char *ablk, uint32 ablk_len,
+									  const SiftScopeL1Node *b, const char *bblk, uint32 bblk_len);
 extern void sift_join_coal_fold_members(const SiftScopeL1Node *nd, const char *blk, uint32 blk_len, bool first,
 										SiftCoalMemMode *mode, int64 **cmembers, uint32 *ncmembers, uint32 *cmembers_cap,
 										char **cbloom, uint32 *cbloom_len, uint64 *cbloom_members);

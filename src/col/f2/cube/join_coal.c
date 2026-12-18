@@ -36,6 +36,46 @@ bloom_fits_density(uint64 members, uint32 bloom_len)
 	return bloom_len >= 32 && (bloom_len % 32) == 0 && members * 5 <= (uint64) bloom_len * 8;
 }
 
+/* Popcount of a (or a | b when b != NULL); bloom_len is a multiple of 32 bytes */
+static uint64
+bloom_popcount(const char *a, const char *b, uint32 bloom_len)
+{
+	uint64		bits = 0;
+
+	sift_phase_visit(sift_resource_id(scope_native_v3, bloom_popcount_visits, count));
+	for (uint32 off = 0; off + sizeof(uint64) <= bloom_len; off += sizeof(uint64))
+	{
+		uint64		wa,
+					wb = 0;
+
+		memcpy(&wa, a + off, sizeof(wa));
+		if (b != NULL)
+			memcpy(&wb, b + off, sizeof(wb));
+		bits += sift_pc64(wa | wb);
+	}
+	return bits;
+}
+
+/* Matches bloom_fits_density (5 bits/member -> expected fill 1 - exp(-8/5) ~= 0.798 <= 4/5) */
+static inline bool
+bloom_pop_fits(uint64 set_bits, uint32 bloom_len)
+{
+	return bloom_len >= 32 && (bloom_len % 32) == 0 && set_bits * 5 <= (uint64) bloom_len * 8 * 4;
+}
+
+/* Distinct member estimate from actual set bits so overlapping Bloom filters do not overcount */
+static uint64
+bloom_est_members(uint64 set_bits, uint32 bloom_len)
+{
+	const uint64 total = (uint64) bloom_len * 8;
+
+	if (set_bits == 0)
+		return 0;
+	if (set_bits >= total)
+		return total;
+	return (uint64) (-((double) total / 8.0) * log(1.0 - (double) set_bits / (double) total) + 0.5);
+}
+
 void
 sift_l1_encode_full(StringInfo blk, SiftScopeL1Node *d, const SiftScopeGranRef *refs, uint32 nrefs,
 					const int64 *members, uint32 nmembers, const char *raw_bloom, uint32 raw_bloom_len,
@@ -178,6 +218,42 @@ sift_join_coalescible_pair(const SiftScopeL1Node *a, const SiftScopeL1Node *b)
 }
 
 bool
+sift_join_bloom_pair_candidate(SiftCoalMemMode amode, uint32 arefs, uint32 abloom_len, const SiftScopeL1Node *b)
+{
+	if (arefs + b->nrefs > SIFT_SCOPE_L1_CAP)
+		return false;
+	if (arefs >= SIFT_SCOPE_L1_MIN && b->nrefs >= SIFT_SCOPE_L1_MIN)
+		return false;
+	return amode == SIFT_COAL_MEM_BLOOM && node_mem_mode(b) == SIFT_COAL_MEM_BLOOM &&
+		abloom_len >= 32 && (abloom_len % 32) == 0 && abloom_len == b->bloom_len;
+}
+
+bool
+sift_join_bloom_union_fits(const char *cbloom, uint32 cbloom_len, const SiftScopeL1Node *nd, const char *blk, uint32 blk_len)
+{
+	const uint32 base = (nd->flags & SIFT_L1_REL_OFF) != 0 ? 0 : nd->ref_off;
+
+	if (cbloom == NULL || nd->bloom_len != cbloom_len || node_mem_mode(nd) != SIFT_COAL_MEM_BLOOM)
+		return false;
+	SIFT_INVARIANT(block_fits(base, blk_len, nd->bloom_off, nd->bloom_len),
+				   "scope join: level-1 member filter outside block");
+	return bloom_pop_fits(bloom_popcount(cbloom, blk + (nd->bloom_off - base), cbloom_len), cbloom_len);
+}
+
+bool
+sift_join_bloom_nodes_fit(const SiftScopeL1Node *a, const char *ablk, uint32 ablk_len,
+						  const SiftScopeL1Node *b, const char *bblk, uint32 bblk_len)
+{
+	const uint32 abase = (a->flags & SIFT_L1_REL_OFF) != 0 ? 0 : a->ref_off;
+
+	if (node_mem_mode(a) != SIFT_COAL_MEM_BLOOM)
+		return false;
+	SIFT_INVARIANT(block_fits(abase, ablk_len, a->bloom_off, a->bloom_len),
+				   "scope join: level-1 member filter outside block");
+	return sift_join_bloom_union_fits(ablk + (a->bloom_off - abase), a->bloom_len, b, bblk, bblk_len);
+}
+
+bool
 sift_join_key_has_coalescible(const SiftScopeMeta *m, const SiftScopeL2Root *root)
 {
 	SiftScopeL1Node prev;
@@ -226,10 +302,13 @@ sift_join_coal_fold_members(const SiftScopeL1Node *nd, const char *blk, uint32 b
 		}
 		else
 		{
+			uint64		pop;
+
 			*cbloom_len = nd->bloom_len;
 			*cbloom = palloc(nd->bloom_len);
 			memcpy(*cbloom, blk + (nd->bloom_off - old_base), nd->bloom_len);
-			*cbloom_members = nd->member_count;
+			pop = bloom_popcount(*cbloom, NULL, nd->bloom_len);
+			*cbloom_members = Min((uint64) nd->member_count, bloom_est_members(pop, nd->bloom_len));
 		}
 		return;
 	}
@@ -250,30 +329,37 @@ sift_join_coal_fold_members(const SiftScopeL1Node *nd, const char *blk, uint32 b
 	}
 	else if (*mode == SIFT_COAL_MEM_EXACT && nmode == SIFT_COAL_MEM_BLOOM)
 	{
-		if (bloom_fits_density((uint64) *ncmembers + nd->member_count, nd->bloom_len))
-		{
-			uint32		nb = nd->bloom_len / 32;
+		uint32		nb = nd->bloom_len / 32;
+		char	   *tmp = palloc(nd->bloom_len);
+		uint64		pop;
 
+		memcpy(tmp, blk + (nd->bloom_off - old_base), nd->bloom_len);
+		for (uint32 j = 0; j < *ncmembers; j++)
+			sift_bloom_add(tmp, nb, (*cmembers)[j]);
+		pop = bloom_popcount(tmp, NULL, nd->bloom_len);
+		if (bloom_pop_fits(pop, nd->bloom_len))
+		{
 			*cbloom_len = nd->bloom_len;
-			*cbloom = palloc(nd->bloom_len);
-			memcpy(*cbloom, blk + (nd->bloom_off - old_base), nd->bloom_len);
-			for (uint32 j = 0; j < *ncmembers; j++)
-				sift_bloom_add(*cbloom, nb, (*cmembers)[j]);
-			*cbloom_members = (uint64) *ncmembers + nd->member_count;
+			*cbloom = tmp;
+			*cbloom_members = Min((uint64) *ncmembers + nd->member_count, bloom_est_members(pop, nd->bloom_len));
 			*mode = SIFT_COAL_MEM_BLOOM;
 		}
 		else
+		{
+			pfree(tmp);
 			*mode = SIFT_COAL_MEM_RANGE;
+		}
 	}
 	else if (*mode == SIFT_COAL_MEM_BLOOM && nmode == SIFT_COAL_MEM_BLOOM)
 	{
-		if (nd->bloom_len == *cbloom_len && bloom_fits_density(*cbloom_members + nd->member_count, *cbloom_len))
-		{
-			const char *sb = blk + (nd->bloom_off - old_base);
+		const char *sb = blk + (nd->bloom_off - old_base);
+		uint64		pop = nd->bloom_len == *cbloom_len ? bloom_popcount(*cbloom, sb, *cbloom_len) : UINT64_MAX;
 
+		if (nd->bloom_len == *cbloom_len && bloom_pop_fits(pop, *cbloom_len))
+		{
 			for (uint32 b = 0; b < *cbloom_len; b++)
 				(*cbloom)[b] |= sb[b];
-			*cbloom_members += nd->member_count;
+			*cbloom_members = Min(*cbloom_members + nd->member_count, bloom_est_members(pop, *cbloom_len));
 		}
 		else
 			*mode = SIFT_COAL_MEM_RANGE;
@@ -281,21 +367,20 @@ sift_join_coal_fold_members(const SiftScopeL1Node *nd, const char *blk, uint32 b
 	else if (*mode == SIFT_COAL_MEM_BLOOM && nmode == SIFT_COAL_MEM_EXACT)
 	{
 		uint32		nm = nd->bloom_len / (uint32) sizeof(int64);
+		const char *em = blk + (nd->bloom_off - old_base);
+		uint32		nb = *cbloom_len / 32;
+		uint64		pop;
 
-		if (bloom_fits_density(*cbloom_members + nm, *cbloom_len))
+		for (uint32 j = 0; j < nm; j++)
 		{
-			const char *em = blk + (nd->bloom_off - old_base);
-			uint32		nb = *cbloom_len / 32;
+			int64		v;
 
-			for (uint32 j = 0; j < nm; j++)
-			{
-				int64		v;
-
-				memcpy(&v, em + (Size) j * sizeof(v), sizeof(v));
-				sift_bloom_add(*cbloom, nb, v);
-			}
-			*cbloom_members += nm;
+			memcpy(&v, em + (Size) j * sizeof(v), sizeof(v));
+			sift_bloom_add(*cbloom, nb, v);
 		}
+		pop = bloom_popcount(*cbloom, NULL, *cbloom_len);
+		if (bloom_pop_fits(pop, *cbloom_len))
+			*cbloom_members = Min(*cbloom_members + nm, bloom_est_members(pop, *cbloom_len));
 		else
 			*mode = SIFT_COAL_MEM_RANGE;
 	}

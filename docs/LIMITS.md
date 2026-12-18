@@ -231,7 +231,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `a0b1c2322f61d85950e9b6da3d72b22b4e5b9ed637f2049599b62c87b1c42521`.
+Schema 1, `f7a26919eabe15ebdccb1ef28382c83d44f61d5456138852c51842b0ae88f996`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -532,6 +532,7 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `scope.merge.keys` | `win_excl_read.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/merge.c@win_excl_read` | `scope_merge/keys` |
 | `scope.merge.keys` | `win_l1_read.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/merge.c@win_l1_read` | `scope_merge/keys` |
 | `scope.native.v3` | `join_key_stream.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/join.c@sift_join_key_stream` | `scope_native/v3` |
+| `scope.native.v3` | `bloom_popcount.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/join_coal.c@bloom_popcount` | `scope_native/v3` |
 | `scope.native.v3` | `excl_ensure.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/join_coal.c@excl_ensure` | `scope_native/v3` |
 | `scope.native.v3` | `join_merge_l2.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/join_coal.c@sift_join_merge_l2_sources` | `scope_native/v3` |
 | `scope.native.v3` | `excl_merge_key.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/join_coal.c@sift_scope_excl_merge_key` | `scope_native/v3` |

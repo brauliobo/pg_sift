@@ -294,6 +294,7 @@
 	X(scope_merge_keys_win_excl_read_visits, scope_merge_keys, count, observed, sum, visit, "win_excl_read.visits", NULL, "report", "col/f2/cube/merge.c@win_excl_read", "") \
 	X(scope_merge_keys_win_l1_read_visits, scope_merge_keys, count, observed, sum, visit, "win_l1_read.visits", NULL, "report", "col/f2/cube/merge.c@win_l1_read", "") \
 	X(scope_native_v3_join_key_stream_visits, scope_native_v3, count, observed, sum, visit, "join_key_stream.visits", NULL, "report", "col/f2/cube/join.c@sift_join_key_stream", "") \
+	X(scope_native_v3_bloom_popcount_visits, scope_native_v3, count, observed, sum, visit, "bloom_popcount.visits", NULL, "report", "col/f2/cube/join_coal.c@bloom_popcount", "") \
 	X(scope_native_v3_excl_ensure_visits, scope_native_v3, count, observed, sum, visit, "excl_ensure.visits", NULL, "report", "col/f2/cube/join_coal.c@excl_ensure", "") \
 	X(scope_native_v3_join_merge_l2_visits, scope_native_v3, count, observed, sum, visit, "join_merge_l2.visits", NULL, "report", "col/f2/cube/join_coal.c@sift_join_merge_l2_sources", "") \
 	X(scope_native_v3_excl_merge_key_visits, scope_native_v3, count, observed, sum, visit, "excl_merge_key.visits", NULL, "report", "col/f2/cube/join_coal.c@sift_scope_excl_merge_key", "") \

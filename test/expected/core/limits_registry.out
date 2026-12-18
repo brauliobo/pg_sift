@@ -1096,6 +1096,7 @@ scope.merge.keys|win_excl_read.visits|count|observed|scope_merge/keys
 scope.merge.keys|win_l1_read.visits|count|observed|scope_merge/keys
 scope.native.v3|add_v3_slots.visits|count|observed|scope_native/v3
 scope.native.v3|blob_month_cube.visits|count|observed|scope_native/v3
+scope.native.v3|bloom_popcount.visits|count|observed|scope_native/v3
 scope.native.v3|build_part_dir.visits|count|observed|scope_native/v3
 scope.native.v3|coalesce_runs.visits|count|observed|scope_native/v3
 scope.native.v3|collect_append.visits|count|observed|scope_native/v3
@@ -1341,7 +1342,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|observed|table_vacuum/rewrite
 table.visibility.pending|pending_dead.visits|count|observed|table_visibility/pending
 table.visibility.probe|pd_next.visits|count|observed|table_visibility/probe
 table.visibility.probe|pd_pages.visits|count|observed|table_visibility/probe
-(968 rows)
+(969 rows)
 SELECT count(*) AS mismatches FROM sift._test_phases()
 WHERE explanation->0 IS DISTINCT FROM jsonb_build_object(
 	'Schema Version', 1, 'Schema Digest', schema_digest, 'Operation ID', regexp_replace(phase_id, '[.][^.]+$', ''),
@@ -2081,6 +2082,7 @@ scope.merge.keys|win_excl_read.visits|count|
 scope.merge.keys|win_l1_read.visits|count|
 scope.native.v3|add_v3_slots.visits|count|
 scope.native.v3|blob_month_cube.visits|count|
+scope.native.v3|bloom_popcount.visits|count|
 scope.native.v3|build_part_dir.visits|count|
 scope.native.v3|coalesce_runs.visits|count|
 scope.native.v3|collect_append.visits|count|
@@ -2326,7 +2328,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|
 table.visibility.pending|pending_dead.visits|count|
 table.visibility.probe|pd_next.visits|count|
 table.visibility.probe|pd_pages.visits|count|
-(968 rows)
+(969 rows)
 SET sift.test_limits = 'scope_batch_granules=2,scope_batch_bytes=4,scope_pool_inline=8,tourn_k=3,topn_frontier=2,bm25_merge_inputs=3';
 SELECT resource_id, bound FROM sift._test_phases('{
 	"claim_end":3,"cursor":0,"batch_grant":5,"pool_grant":9,

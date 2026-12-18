@@ -669,19 +669,25 @@ coalesce_run(const SiftScopeBuildSpec *spec, const NodeSrc *ns, uint32 n, uint32
 			k++;
 			continue;
 		}
-		if (k + 1 < n &&
-			ns[k].part_id == ns[k + 1].part_id &&
-			sift_join_coalescible_state(mode, nrefs, cbloom_len,
-										mode == SIFT_COAL_MEM_EXACT ? (uint64) ncmembers : cbloom_members,
-										&ns[k + 1].nd))
+		if (k + 1 < n && ns[k].part_id == ns[k + 1].part_id)
 		{
-			load_node(next, &ns[k + 1], &src[ns[k + 1].origin], true, ref_fn, ref_arg);
-			if (refs[nrefs - 1].global_granule_idx < next->refs[0].global_granule_idx)
+			const bool	meta_ok = sift_join_coalescible_state(mode, nrefs, cbloom_len,
+															  mode == SIFT_COAL_MEM_EXACT ? (uint64) ncmembers : cbloom_members,
+															  &ns[k + 1].nd);
+			const bool	bloom_chk = !meta_ok &&
+				sift_join_bloom_pair_candidate(mode, nrefs, cbloom_len, &ns[k + 1].nd);
+
+			if (meta_ok || bloom_chk)
 			{
-				swap_loaded(cur, next);
-				next->valid = false;
-				k++;
-				continue;
+				load_node(next, &ns[k + 1], &src[ns[k + 1].origin], true, ref_fn, ref_arg);
+				if (refs[nrefs - 1].global_granule_idx < next->refs[0].global_granule_idx &&
+					(meta_ok || sift_join_bloom_union_fits(cbloom, cbloom_len, &ns[k + 1].nd, next->blk, next->blk_len)))
+				{
+					swap_loaded(cur, next);
+					next->valid = false;
+					k++;
+					continue;
+				}
 			}
 		}
 		k++;
@@ -792,11 +798,21 @@ sift_join_key_stream(SiftEmitStream *st, const SiftScopeBuildSpec *spec, int64 k
 		can_coal = coalesce_nodes && !sift_scope_independent_slices(spec->flags, spec->time_leaf) &&
 			i + 1 < n && ns[i].part_id == ns[i + 1].part_id &&
 			sift_join_coalescible_pair(&ns[i].nd, &ns[i + 1].nd);
-		if (can_coal)
 		{
-			ensure_refs(&cur, &ns[i], s, ref_fn, ref_arg);
-			load_node(&next, &ns[i + 1], &src[ns[i + 1].origin], true, ref_fn, ref_arg);
-			can_coal = cur.refs[cur.nrefs - 1].global_granule_idx < next.refs[0].global_granule_idx;
+			const bool	bloom_start = !can_coal && coalesce_nodes &&
+				!sift_scope_independent_slices(spec->flags, spec->time_leaf) &&
+				i + 1 < n && ns[i].part_id == ns[i + 1].part_id &&
+				(ns[i].nd.flags & SIFT_L1_HAS_BLOOM) != 0 &&
+				sift_join_bloom_pair_candidate(SIFT_COAL_MEM_BLOOM, ns[i].nd.nrefs, ns[i].nd.bloom_len, &ns[i + 1].nd);
+
+			if (can_coal || bloom_start)
+			{
+				ensure_refs(&cur, &ns[i], s, ref_fn, ref_arg);
+				load_node(&next, &ns[i + 1], &src[ns[i + 1].origin], true, ref_fn, ref_arg);
+				can_coal = cur.refs[cur.nrefs - 1].global_granule_idx < next.refs[0].global_granule_idx &&
+					(can_coal || sift_join_bloom_nodes_fit(&ns[i].nd, cur.blk, cur.blk_len,
+														   &ns[i + 1].nd, next.blk, next.blk_len));
+			}
 		}
 		if (can_coal)
 			i = coalesce_run(spec, ns, n, i, src, ref_fn, ref_arg, &cur, &next, &nr, &all, &months, rec.l2_days, &rec);

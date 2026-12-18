@@ -10,6 +10,7 @@
   "participants": "per backend",
   "owners": [
     "col/f2/cube/join.c@sift_join_key_stream",
+    "col/f2/cube/join_coal.c@bloom_popcount",
     "col/f2/cube/join_coal.c@excl_ensure",
     "col/f2/cube/join_coal.c@sift_join_merge_l2_sources",
     "col/f2/cube/join_coal.c@sift_scope_excl_merge_key",
@@ -52,6 +53,7 @@
   "site": "col/f2/cube/native_v3.c@sift_v3_meta_open",
   "sites": {
     "join_key_stream.visits": "col/f2/cube/join.c@sift_join_key_stream",
+    "bloom_popcount.visits": "col/f2/cube/join_coal.c@bloom_popcount",
     "excl_ensure.visits": "col/f2/cube/join_coal.c@excl_ensure",
     "join_merge_l2.visits": "col/f2/cube/join_coal.c@sift_join_merge_l2_sources",
     "excl_merge_key.visits": "col/f2/cube/join_coal.c@sift_scope_excl_merge_key",
@@ -88,6 +90,7 @@
   },
   "resources": [
     ["join_key_stream.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["bloom_popcount.visits", "count", "observed", "sum", "visit", null, "report"],
     ["excl_ensure.visits", "count", "observed", "sum", "visit", null, "report"],
     ["join_merge_l2.visits", "count", "observed", "sum", "visit", null, "report"],
     ["excl_merge_key.visits", "count", "observed", "sum", "visit", null, "report"],

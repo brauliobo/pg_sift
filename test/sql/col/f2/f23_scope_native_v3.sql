@@ -215,14 +215,14 @@ FROM sift._test_f2_scope_refresh_stats(true) r,
 	 sift._test_f2_scope_v3_info('facts_16_scope', 0) v;
 
 -- Verify native v3 bounds visit registration
-SELECT 'native_v3_visits', count(*) = 34,
+SELECT 'native_v3_visits', count(*) = 35,
 	bool_and(backend_visits > 0) FILTER (WHERE resource_id IN (
 		'build_part_dir.visits', 'emit_part_cubes.visits',
 		'key_cube_merge.visits', 'meta_open.visits', 'resolve_local.visits',
 		'plan_handoff_v3.visits', 'unreachable_bytes.visits'))
 FROM sift._test_phases()
 WHERE phase_id = 'scope.native.v3' AND unit = 'count' AND resource_id IN (
-	'join_key_stream.visits', 'excl_ensure.visits', 'join_merge_l2.visits',
+	'join_key_stream.visits', 'bloom_popcount.visits', 'excl_ensure.visits', 'join_merge_l2.visits',
 	'excl_merge_key.visits', 'build_part_dir.visits', 'copy_parts.visits',
 	'emit_part_cubes.visits', 'emit_part_dir.visits', 'gidx_part.visits',
 	'granule_part_id.visits', 'meta_open.visits', 'part_dir_find.visits',
