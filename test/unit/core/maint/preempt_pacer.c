@@ -479,62 +479,40 @@ test_pacer_deferral_rechecks_before_storage_deferral(void)
 	}
 }
 
-/* Derived incremental vs rebuild fairness: idle fast-slot borrow, P0 preemption, max_derived_workers=0, and WRR. */
+/* The derived limit holds at admission, P0 is claimed first, a continuation rejoins the tail, max_derived_workers=0. */
 static void
-test_derived_fair_quanta_and_fast_borrow(void)
+test_derived_limit_and_fifo_service(void)
 {
 	SiftMaintTicket t1;
 	SiftMaintClaim c_reb, c_inc;
-	int			served = 0;
 
-	/* 1. max_workers=2, max_derived_workers=1: active heavy rebuild allows 7 incremental jobs via idle fast-slot borrow. */
+	/* 1. max_workers=2, max_derived_workers=1: an active heavy rebuild holds the only derived permit. */
 	sift_max_derived_workers = 1;
 	fresh(2);
 	t1 = sift_maint_worker_reserve(m, &host, 5, SIFT_TIER_P2);
 	SIFT_CHECK(t1.worker >= 0 && sift_maint_worker_started(m, t1, 5, 4242, 1));
 	SIFT_CHECK(enq(5, 100, SIFT_MK_DERIVED_REFRESH) == SIFT_ENQ_QUEUED);
 	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c_reb) && c_reb.rel == 100);
-	/* Mark in-flight derived job as heavy scope rebuild (phase = SCOPE_REFRESH). */
 	m->slot[c_reb.slot].phase = SIFT_PHASE_SCOPE_REFRESH;
-
 	for (Oid r = 201; r <= 207; r++)
 		SIFT_CHECK(enq(5, r, SIFT_MK_DERIVED_REFRESH) == SIFT_ENQ_QUEUED);
-	/* Second worker spawns via borrowed fast slot while P0 is absent. */
-	SIFT_CHECKF(sift_maint_kick(m, &host) == SIFT_KICK_SPAWNED && spawns == 1,
-				"incremental derived work must borrow idle fast slot when P0 is absent (spawns=%d)", spawns);
-	/* All 7 incremental jobs can be claimed and completed while heavy rebuild remains in-flight. */
-	while (sift_maint_claim(m, &host, 5, true, &c_inc))
-	{
-		SIFT_CHECK(c_inc.rel >= 201 && c_inc.rel <= 207);
-		SIFT_CHECK(sift_maint_complete(m, &host, &c_inc, SIFT_MSTEP_DONE));
-		served++;
-	}
-	SIFT_CHECKF(served == 7, "all 7 incremental derived jobs must complete while rebuild is active (served=%d)", served);
+	SIFT_CHECKF(!sift_maint_claim(m, &host, 5, true, &c_inc), "a second derived claim exceeds the derived limit (rel=%u)", c_inc.rel);
 
-	/* 2. P0 demand immediately suppresses fast-slot borrowing and claims P0 first. */
-	SIFT_CHECK(enq(5, 208, SIFT_MK_DERIVED_REFRESH) == SIFT_ENQ_QUEUED);
+	/* 2. P0 work is claimed beside the rebuild, ahead of the queued derived work. */
 	SIFT_CHECK(enq(5, 300, SIFT_MK_SLAB_FLUSH) == SIFT_ENQ_QUEUED);
 	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c_inc) && c_inc.tier == SIFT_TIER_P0 && c_inc.rel == 300);
 	SIFT_CHECK(sift_maint_complete(m, &host, &c_inc, SIFT_MSTEP_DONE));
-	/* Complete rebuild with SIFT_MSTEP_MORE to classify it as multi-quantum heavy rebuild. */
+
+	/* 3. A continuing rebuild moves behind the siblings queued before its quantum ended: first come, first served. */
+	clock_now += USECS_PER_SEC;
 	SIFT_CHECK(sift_maint_complete(m, &host, &c_reb, SIFT_MSTEP_MORE));
 	SIFT_CHECK(m->slot[c_reb.slot].quanta == 1);
-
-	/* 3. WRR on single worker: 3 incremental quanta then 1 heavy rebuild quantum. */
-	fresh(1);
-	SIFT_CHECK(enq(5, 100, SIFT_MK_DERIVED_REFRESH) == SIFT_ENQ_QUEUED);
-	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c_reb) && c_reb.rel == 100);
-	SIFT_CHECK(sift_maint_complete(m, &host, &c_reb, SIFT_MSTEP_MORE));
-	for (Oid r = 201; r <= 204; r++)
-		SIFT_CHECK(enq(5, r, SIFT_MK_DERIVED_REFRESH) == SIFT_ENQ_QUEUED);
-	for (int k = 0; k < SIFT_MAINT_DERIVED_WRR_WEIGHT; k++)
+	for (Oid r = 201; r <= 207; r++)
 	{
-		SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c_inc) && c_inc.rel >= 201);
+		SIFT_CHECKF(sift_maint_claim(m, &host, 5, true, &c_inc) && c_inc.rel == r, "sibling %u is served in arrival order (got %u)", r, c_inc.rel);
 		SIFT_CHECK(sift_maint_complete(m, &host, &c_inc, SIFT_MSTEP_DONE));
 	}
-	SIFT_CHECKF(sift_maint_claim(m, &host, 5, true, &c_reb) && c_reb.rel == 100,
-				"heavy rebuild must get WRR turn after %d incremental quanta (got rel=%u)",
-				SIFT_MAINT_DERIVED_WRR_WEIGHT, c_reb.rel);
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c_reb) && c_reb.rel == 100);
 	SIFT_CHECK(sift_maint_complete(m, &host, &c_reb, SIFT_MSTEP_DONE));
 
 	/* 4. max_derived_workers = 0 disables both rebuild and incremental derived work. */
@@ -609,14 +587,13 @@ test_throttled_db_single_worker_cap(void)
 }
 
 /*
- * 1. When a lower-scored step (compact_l2) holds the only worker for a database, a higher-scored
- *    derived_refresh queued in the same database triggers sift_maint_preempting_slot();
- *    equal/lower scores or an idle worker on the database do not.
- * 2. When heavy slots are full (e.g. a starting P1 worker) and P0 is absent, dynamic dispatch
- *    still borrows the idle fast slot for a queued incremental derived_refresh.
+ * 1. A dispatched step is never re-arbitrated: queued work of any score waits for its boundary, and due P0 work interrupts
+ *    it only once it has committed progress and no worker is idle.
+ * 2. When heavy slots are full (e.g. a starting P1 worker) and P0 is absent, dynamic dispatch serves a queued incremental
+ *    derived_refresh on the idle fast slot under the derived limit.
  */
 static void
-test_preempting_slot_and_fast_borrow_dispatch(void)
+test_step_interruption_and_fast_slot_dispatch(void)
 {
 	SiftMaintTicket t1;
 	SiftMaintClaim c;
@@ -627,35 +604,29 @@ test_preempting_slot_and_fast_borrow_dispatch(void)
 	SIFT_CHECK(t1.worker >= 0 && sift_maint_worker_started(m, t1, 5, 4242, 1));
 	SIFT_CHECK(enq(5, 100, SIFT_MK_COMPACT_L2) == SIFT_ENQ_QUEUED);
 	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.rel == 100);
-	/* No other work queued: must not yield. */
-	SIFT_CHECK(sift_maint_preempting_slot(m, 5, c.preempt_score, clock_now) < 0);
-	/* Equal-scored compact_l2 on sibling rel: must not yield. */
+	SIFT_CHECK(!sift_maint_step_interrupted(m, c.tier, true, clock_now));
 	SIFT_CHECK(enq(5, 101, SIFT_MK_COMPACT_L2) == SIFT_ENQ_QUEUED);
-	SIFT_CHECK(sift_maint_preempting_slot(m, 5, c.preempt_score, clock_now) < 0);
-	/* Higher-scored derived_refresh (score > compact_l2) with no idle DB worker: must yield. */
 	SIFT_CHECK(enq(5, 200, SIFT_MK_DERIVED_REFRESH) == SIFT_ENQ_QUEUED);
-	SIFT_CHECK(sift_maint_preempting_slot(m, 5, c.preempt_score, clock_now) >= 0);
-	/* Reverse direction: derived_refresh running does not yield to lower-scored compact_l2. */
-	SIFT_CHECK(sift_maint_preempting_slot(m, 5, sift_maint_score(SIFT_TIER_P2, 799), clock_now) < 0);
+	SIFT_CHECKF(!sift_maint_step_interrupted(m, c.tier, true, clock_now), "higher-scored ordinary work waits for the boundary");
+	SIFT_CHECK(enq(5, 300, SIFT_MK_SLAB_FLUSH) == SIFT_ENQ_QUEUED);
+	SIFT_CHECKF(!sift_maint_step_interrupted(m, c.tier, false, clock_now), "due P0 work waits for the first committed unit");
+	SIFT_CHECK(sift_maint_step_interrupted(m, c.tier, true, clock_now));
+	SIFT_CHECK(!sift_maint_step_interrupted(m, SIFT_TIER_P0, true, clock_now));
 	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
 
-	/* Dynamic dispatch with max_workers=2: P1 queued ahead of derived_incr spawns both heavy + borrowed fast workers. */
+	/* Dynamic dispatch with max_workers=2: P1 queued ahead of derived_incr spawns both the heavy and the fast worker. */
 	fresh(2);
 	SIFT_CHECK(enq(5, 100, SIFT_MK_COMPACT_PART) == SIFT_ENQ_QUEUED);
 	SIFT_CHECK(enq(5, 200, SIFT_MK_DERIVED_REFRESH) == SIFT_ENQ_QUEUED);
 	sift_maint_dispatch(m, &host, SIFT_MAINT_MODE_DYNAMIC, InvalidOid);
-	SIFT_CHECKF(spawns == 2,
-				"dynamic dispatch must borrow idle fast slot for derived_incr when heavy P1 is queued (spawns=%d)",
-				spawns);
+	SIFT_CHECKF(spawns == 2, "dynamic dispatch serves derived_incr on the idle fast slot when heavy P1 is queued (spawns=%d)", spawns);
 
-	/* Cross-DB: DB 5 holds heavy slot with P1 queued, unserved DB 6 has derived_incr -> borrows fast slot for DB 6. */
+	/* Cross-DB: DB 5 holds heavy slot with P1 queued, unserved DB 6 has derived_incr -> fast slot for DB 6. */
 	fresh(2);
 	SIFT_CHECK(enq(5, 100, SIFT_MK_COMPACT_PART) == SIFT_ENQ_QUEUED);
 	SIFT_CHECK(enq(6, 200, SIFT_MK_DERIVED_REFRESH) == SIFT_ENQ_QUEUED);
 	sift_maint_dispatch(m, &host, SIFT_MAINT_MODE_DYNAMIC, InvalidOid);
-	SIFT_CHECKF(spawns == 2,
-				"cross-DB dynamic dispatch must borrow idle fast slot for unserved derived_incr (spawns=%d)",
-				spawns);
+	SIFT_CHECKF(spawns == 2, "cross-DB dynamic dispatch serves unserved derived_incr on the idle fast slot (spawns=%d)", spawns);
 }
 
 static SiftMaintStep
@@ -701,72 +672,190 @@ test_continuations_keep_a_visible_service_deadline(void)
 	SIFT_CHECKF(probes <= 15, "three continuations should need at most five probes each, got %d", probes);
 }
 
-/*
- * A resumed derived refresh picked on its weighted turn keeps it while a same-tier sibling that just completed is queued again,
- * whether the sibling would borrow an idle fast slot or take a free derived slot; due P0 work still cuts the step short.
- */
-static void
-test_resumed_refresh_keeps_its_fair_turn(void)
-{
-	static const struct
-	{
-		int			workers;
-		int			derived;
-	}			capacity[] = {{2, 1}, {1, 2}};
+static int pid_a(void) { return 4242; }
+static int pid_b(void) { return 4243; }
+static int pid_c(void) { return 4244; }
 
-	for (int k = 0; k < lengthof(capacity); k++)
+/* Whether a step that has not committed its first unit yet gives its worker up */
+static bool
+step_yields_before_progress(const SiftMaintClaim *c)
+{
+	return sift_maint_step_interrupted(m, c->tier, false, clock_now);
+}
+
+/* Workers of database 5: the launcher starts the first for P1 work, the second for P0 and a third for P1 */
+static void
+start_workers(int n, SiftMaintHost *workers)
+{
+	static int	(*const pids[]) (void) = {pid_a, pid_b, pid_c};
+	static const SiftPacerTier tiers[] = {SIFT_TIER_P1, SIFT_TIER_P0, SIFT_TIER_P1};
+
+	fresh(n);
+	sift_max_derived_workers = 1;
+	for (int w = 0; w < n; w++)
 	{
 		SiftMaintTicket t;
-		SiftMaintClaim c;
-		int			by;
 
-		sift_max_derived_workers = capacity[k].derived;
-		fresh(capacity[k].workers);
-		t = sift_maint_worker_reserve(m, &host, 5, SIFT_TIER_P2);
-		SIFT_CHECK(t.worker >= 0 && sift_maint_worker_started(m, t, 5, 4242, 1));
-		SIFT_CHECK(enq(5, 100, SIFT_MK_DERIVED_REFRESH) == SIFT_ENQ_QUEUED);
-		SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.rel == 100);
-		SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_MORE));
-		SIFT_CHECK(enq(5, 201, SIFT_MK_DERIVED_REFRESH) == SIFT_ENQ_QUEUED);
-		for (int turn = 0; turn < SIFT_MAINT_DERIVED_WRR_WEIGHT; turn++)
-		{
-			SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.rel == 201);
-			SIFT_CHECK(enq(5, 201, SIFT_MK_DERIVED_REFRESH) == SIFT_ENQ_COALESCED);
-			SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
-		}
-		SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.rel == 100 && c.quanta == 1);
-		by = sift_maint_preempting_slot(m, 5, c.preempt_score, clock_now);
-		SIFT_CHECKF(by < 0, "workers=%d: resumed refresh keeps its turn while a sibling waits (preempt_score=%u, by rel %u)",
-					capacity[k].workers, c.preempt_score, by < 0 ? 0 : m->slot[by].rel);
-		SIFT_CHECK(enq(5, 300, SIFT_MK_SLAB_FLUSH) == SIFT_ENQ_QUEUED);
-		by = sift_maint_preempting_slot(m, 5, c.preempt_score, clock_now);
-		SIFT_CHECKF(by >= 0 && m->slot[by].kind == SIFT_MK_SLAB_FLUSH, "workers=%d: due P0 work cuts the resumed refresh short",
-					capacity[k].workers);
-		SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+		workers[w] = host;
+		workers[w].self_pid = pids[w];
+		t = sift_maint_worker_reserve(m, &workers[w], 5, tiers[w]);
+		SIFT_CHECK(t.worker >= 0 && sift_maint_worker_started(m, t, 5, pids[w](), w + 1));
 	}
 }
 
-/* A continuation keeps the time it waited in the queue across MORE: only the time it ran is not wait, and its claim holds that age */
-static void
-test_continuation_keeps_wait_age(void)
+static int
+derived_claims(void)
 {
-	SiftMaintClaim c;
-	TimestampTz queued_at;
+	int			n = 0;
 
-	sift_max_derived_workers = 1;
-	fresh(1);
-	queued_at = clock_now;
-	SIFT_CHECK(enq(5, 100, SIFT_MK_DERIVED_REFRESH) == SIFT_ENQ_QUEUED);
-	clock_now += 2 * SIFT_MAINT_AGE_QUANTUM_US;
-	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.rel == 100);
-	clock_now += USECS_PER_SEC;
-	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_MORE));
-	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.rel == 100);
-	SIFT_CHECKF(c.enqueued_at == queued_at + USECS_PER_SEC, "a continuation keeps its wait age (waited %lld us)",
-				(long long) (clock_now - c.enqueued_at));
-	SIFT_CHECK(c.preempt_score == sift_maint_aged_score(sift_maint_score(SIFT_TIER_P2, 0), SIFT_TIER_P2, c.enqueued_at, clock_now));
-	SIFT_CHECK(c.preempt_score > sift_maint_score(SIFT_TIER_P2, 1000));
-	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+	for (uint32 k = 0; k < m->nclaimed; k++)
+		n += m->slot[m->claimed[k]].kind == SIFT_MK_DERIVED_REFRESH;
+	return n;
+}
+
+/* A heavy refresh started under the derived limit keeps a second one out, borrowed fast slot or not */
+static void
+test_two_workers_bound_heavy_refreshes(void)
+{
+	SiftMaintHost workers[2];
+	SiftMaintClaim first, next;
+	int			peak = 1;
+
+	start_workers(2, workers);
+	for (Oid i = 100; i < 108; i++)
+		SIFT_CHECK(enq(5, i, SIFT_MK_DERIVED_REFRESH) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_claim(m, &workers[0], 5, true, &first));
+	sift_maint_progress(m, &first, SIFT_PHASE_PREAGG, 0, 256, 0, &(SiftMaintLive) {0});
+	if (sift_maint_claim(m, &workers[1], 5, true, &next))
+	{
+		sift_maint_progress(m, &next, SIFT_PHASE_SCOPE_REFRESH, 0, 256, 0, &(SiftMaintLive) {0});
+		peak = sift_maint_slot_is_derived_rebuild(m, &m->slot[first.slot]) +
+			sift_maint_slot_is_derived_rebuild(m, &m->slot[next.slot]);
+	}
+	SIFT_CHECKF(peak <= sift_max_derived_workers, "simultaneous heavy refreshes=%d limit=%d", peak, sift_max_derived_workers);
+}
+
+typedef struct ServiceCase
+{
+	const char *name;
+	int			workers;
+	int			keys;			/* derived refreshes queued 30 minutes ago */
+	int			quanta;			/* productive quanta each needs */
+	int			tick_ms;		/* clock between turns; a P0 request arrives every turn */
+	bool		p1;				/* a younger, hot P1 compaction */
+	bool		p3;				/* a tail shrink */
+	bool		other_db;		/* work of another database stays queued beside */
+	bool		delayed_p0;		/* a P0 request that is not due yet */
+	bool		urgent_after_write;	/* the P0 request is asked again after the first write of each step */
+} ServiceCase;
+
+/*
+ * Every admitted ordinary request completes in its bound while a P0 request arrives at every turn: no claim is
+ * vetoed before its first write, each grant commits a quantum, and at most one derived refresh runs at a time.
+ */
+static void
+test_admitted_work_completes_under_urgent_stream(void)
+{
+	static const ServiceCase cases[] = {
+		{"two workers, P1 beside aged refreshes, 10 ms", 2, 8, 1, 10, true},
+		{"two workers, P1 beside aged refreshes, 63 ms", 2, 8, 1, 63, true},
+		{"two workers, P1 beside aged refreshes, 100 ms", 2, 8, 1, 100, true},
+		{"two workers, P1 beside aged refreshes, 250 ms", 2, 8, 1, 250, true},
+		{"two workers, continuations, urgent after first write", 2, 8, 3, 100, true, false, false, false, true},
+		{"two workers, P3 tail and another database", 2, 8, 2, 100, true, true, true},
+		{"two workers, delayed P0", 2, 8, 2, 100, true, false, false, true},
+		{"two workers, indexed pick over 128 keys", 2, 140, 1, 63, true, true},
+		{"three workers, P1 and P3", 3, 8, 2, 100, true, true},
+		{"one worker, urgent burst quota", 1, 4, 1, 63 * 1000, true},
+	};
+
+	for (int k = 0; k < lengthof(cases); k++)
+	{
+		const ServiceCase *sc = &cases[k];
+		SiftMaintHost workers[3];
+		SiftMaintClaim claims[3];
+		bool		held[3];
+		int			left[160];
+		int			ordinary = sc->keys + sc->p1 + sc->p3;
+		int			work = sc->keys * sc->quanta + sc->p1 + sc->p3;
+		int			bound = sc->workers == 1 ? work * SIFT_MAINT_FAIR_EVERY : work;
+		int			busy = 0,
+					grants = 0,
+					done = 0,
+					peak = 0,
+					turns = 0;
+
+		start_workers(sc->workers, workers);
+		for (int i = 0; i < sc->keys; i++)
+		{
+			SiftMaintReq r = {.db = 5,.rel = 100 + i,.kind = SIFT_MK_DERIVED_REFRESH,
+			.tier = SIFT_MAINT_TIER_DEFAULT,.part_key.refresh = {1, 100, 1800000}};
+
+			SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+			left[i] = sc->quanta;
+		}
+		if (sc->other_db)
+			SIFT_CHECK(enq(6, 300, SIFT_MK_COMPACT_L2) == SIFT_ENQ_QUEUED);
+		clock_now += 1800 * USECS_PER_SEC;
+		if (sc->p1)
+		{
+			SiftMaintReq r = {.db = 5,.rel = 2,.kind = SIFT_MK_COMPACT_PART,.tier = SIFT_MAINT_TIER_DEFAULT,.urgency = 500};
+
+			SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+		}
+		if (sc->p3)
+			SIFT_CHECK(enq(5, 3, SIFT_MK_TAIL_SHRINK) == SIFT_ENQ_QUEUED);
+		while (done < ordinary && turns < bound + 2)
+		{
+			clock_now += sc->tick_ms * 1000;
+			SIFT_CHECK(enq(5, 1, SIFT_MK_SLAB_FLUSH) != SIFT_ENQ_FULL);
+			if (sc->delayed_p0)
+			{
+				SiftMaintReq r = {.db = 5,.rel = 4,.kind = SIFT_MK_PEND_DEL_FOLD,.tier = SIFT_MAINT_TIER_DEFAULT,
+				.not_before = clock_now + 3600 * USECS_PER_SEC};
+
+				SIFT_CHECK(sift_maint_enqueue(m, &host, &r) != SIFT_ENQ_FULL);
+			}
+			for (int w = 0; w < sc->workers; w++)
+				held[w] = sift_maint_claim(m, &workers[w], 5, true, &claims[w]);
+			peak = Max(peak, derived_claims());
+			for (int w = 0; w < sc->workers; w++)
+			{
+				SiftMaintClaim *c = &claims[w];
+				SiftMaintStep result = SIFT_MSTEP_DONE;
+
+				if (!held[w] || c->tier == SIFT_TIER_P0)
+					continue;
+				if (step_yields_before_progress(c))
+				{
+					busy++;
+					result = SIFT_MSTEP_BUSY;
+				}
+				else
+				{
+					int		   *l = c->kind == SIFT_MK_DERIVED_REFRESH ? &left[c->rel - 100] : NULL;
+
+					grants++;
+					if (sc->urgent_after_write)
+						SIFT_CHECK(enq(5, 1, SIFT_MK_SLAB_FLUSH) != SIFT_ENQ_FULL);
+					if (l != NULL && --*l > 0)
+						result = SIFT_MSTEP_MORE;
+					else
+						done++;
+				}
+				SIFT_CHECK(sift_maint_complete(m, &workers[w], c, result));
+			}
+			for (int w = 0; w < sc->workers; w++)
+				if (held[w] && claims[w].tier == SIFT_TIER_P0)
+					SIFT_CHECK(sift_maint_complete(m, &workers[w], &claims[w], SIFT_MSTEP_DONE));
+			turns++;
+		}
+		fprintf(stderr, "%s: turns=%d bound=%d grants=%d work=%d busy=%d done=%d/%d peak_derived=%d\n",
+				sc->name, turns, bound, grants, work, busy, done, ordinary, peak);
+		SIFT_CHECKF(done == ordinary && turns <= bound, "%s: all admitted work done in %d turns (bound %d)", sc->name, turns, bound);
+		SIFT_CHECKF(busy == 0 && grants == work, "%s: %d vetoed claims, %d grants for %d quanta", sc->name, busy, grants, work);
+		SIFT_CHECKF(peak <= sift_max_derived_workers, "%s: %d derived refreshes at once", sc->name, peak);
+	}
 }
 
 int
@@ -779,12 +868,10 @@ main(void)
 	test_dynamic_starved_retire_and_handoff();
 	test_p0_signals_yield_when_db_busy();
 	test_starved_cleared_on_tier_drain();
-	test_preempting_slot_and_fast_borrow_dispatch();
+	test_step_interruption_and_fast_slot_dispatch();
 	test_pacer_deferral_rechecks_before_storage_deferral();
 	test_fast_lane_reserved_for_p0_p1();
-	test_derived_fair_quanta_and_fast_borrow();
-	test_resumed_refresh_keeps_its_fair_turn();
-	test_continuation_keeps_wait_age();
+	test_derived_limit_and_fifo_service();
 	test_per_db_defer_cold_isolation();
 	test_dynamic_deferred_starts_worker();
 	test_vacuum_preserves_new_and_refreshed_requests();
@@ -793,7 +880,13 @@ main(void)
 	test_rel_hold_bounds();
 	test_worker_modes();
 	test_throttled_db_single_worker_cap();
+<<<<<<< HEAD
 	test_continuations_keep_a_visible_service_deadline();
+||||||| parent of 11df3c2f2a (maint: sched: finish admitted work while urgent flushes keep arriving)
+=======
+	test_two_workers_bound_heavy_refreshes();
+	test_admitted_work_completes_under_urgent_stream();
+>>>>>>> 11df3c2f2a (maint: sched: finish admitted work while urgent flushes keep arriving)
 	free(m);
 	return sift_check_summary();
 }

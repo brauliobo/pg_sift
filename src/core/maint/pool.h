@@ -155,9 +155,9 @@ sift_maint_slot_is_derived_incr(const SiftMaintShmem *m, const SiftMaintSlot *s)
 }
 
 /*
- * Idle fast-slot borrowing: when max_workers >= 2 and P0 demand is absent, bounded
- * fast-incremental derived quanta may borrow an idle fast-pool slot so a long-running
- * heavy derived rebuild cannot starve sibling derived indexes.
+ * Idle fast-slot borrowing: when max_workers >= 2 and P0 demand is absent, a bounded
+ * fast-incremental derived quantum may run on an idle fast-pool slot, still under the
+ * derived worker limit.
  */
 static inline bool
 sift_maint_can_borrow_fast(const SiftMaintShmem *m, int limit, TimestampTz now)
@@ -195,46 +195,6 @@ sift_maint_pool_for_slot(const SiftMaintShmem *m, const SiftMaintSlot *s, int li
 	return sift_maint_kick_pool(m, (SiftPacerTier) s->tier, sift_maint_slot_is_derived_incr(m, s), limit, now);
 }
 
-typedef struct SiftDerivedCap
-{
-	int			rebuild_avail;
-	int			incr_avail;
-} SiftDerivedCap;
-
-static inline void
-sift_maint_derived_cap(const SiftMaintShmem *m, int rebuild_claimed, int incr_claimed, TimestampTz now, SiftDerivedCap *dcap)
-{
-	int			maxw = (int) pg_atomic_read_u32(unconstify(pg_atomic_uint32 *, &m->max_workers));
-	int			base_avail;
-	int			borrow = 0;
-
-	if (sift_max_derived_workers <= 0)
-	{
-		dcap->rebuild_avail = 0;
-		dcap->incr_avail = 0;
-		return;
-	}
-	base_avail = sift_max_derived_workers - (rebuild_claimed + incr_claimed);
-	dcap->rebuild_avail = Min(sift_max_derived_workers - rebuild_claimed, base_avail);
-	if (sift_maint_can_borrow_fast(m, maxw, now))
-	{
-		int			reserve = sift_maint_fast_reserve(maxw);
-
-		if (incr_claimed < reserve)
-			borrow = reserve - incr_claimed;
-	}
-	dcap->incr_avail = Max(base_avail, 0) + borrow;
-}
-
-static inline void
-sift_maint_note_derived_claim(SiftMaintShmem *m, const SiftMaintSlot *s)
-{
-	if (s->kind != SIFT_MK_DERIVED_REFRESH)
-		return;
-	m->derived_incr_streak = sift_maint_slot_is_derived_rebuild(m, s) ? 0 :
-		Min(m->derived_incr_streak + 1, (uint32) SIFT_MAINT_DERIVED_WRR_WEIGHT);
-}
-
 static inline void
 sift_maint_note_derived_step(SiftMaintShmem *m, SiftMaintSlot *s, SiftMaintStep result)
 {
@@ -246,7 +206,6 @@ sift_maint_note_derived_step(SiftMaintShmem *m, SiftMaintSlot *s, SiftMaintStep 
 			s->quanta++;
 		if (s->tier == SIFT_TIER_P2)
 			s->score = sift_maint_score(SIFT_TIER_P2, 0);
-		m->derived_incr_streak = 0;
 	}
 	else if (result == SIFT_MSTEP_DONE)
 		s->quanta = 0;

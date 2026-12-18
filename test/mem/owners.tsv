@@ -6483,8 +6483,8 @@ core/maint/sched_index.c	loop	heap_sift_down heap_sift_up sift_maint_idx_init
 core/maint/sched_pg.c	callback	host_clear_starved host_defer_cold host_note_starved host_other_workers host_pace host_should_yield host_spawn server_effective_max
 core/maint/sched_pg.c	loop	sift_maint_sched_worker_main
 core/maint/sched_pg.c	loop*2	sift_maint_sched_launcher_main
-core/maint/sched_pick.c	loop	claim_index db_claims db_index frontier_pop frontier_push index_claims pick_bucket_aged pick_scan pick_scan_delay sift_maint_due_soon_idx sift_maint_needs_worker sift_maint_pick sift_maint_pick_derived_incr sift_maint_preempting_slot
-core/maint/sched_pick.c	loop*2	base_settling index_databases pick_bucket_best
+core/maint/sched_pick.c	loop	claim_index db_claims db_index frontier_pop frontier_push index_claims pick_bucket_best pick_bucket_oldest pick_scan pick_scan_delay sift_maint_due_soon_idx sift_maint_needs_worker sift_maint_pick sift_maint_pick_derived_incr
+core/maint/sched_pick.c	loop*2	base_settling index_databases
 core/maint/sched_pick.c	loop*3	sift_maint_has_due_p0
 core/maint/sched_pick.h	loop	sift_maint_cold_claims sift_maint_defer_has sift_maint_has_lower_claim sift_maint_pick_paced
 core/maint/sched_pick.h	loop*2	sift_maint_p0_blocked_by_lower

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Fair derived scheduling (Lane M2-A):
-#   With max_maint_workers = 2 and max_derived_workers = 1, a gated heavy sift_scope
-#   rebuild must NOT starve 7 sibling incremental derived refreshes; bounded incremental
-#   quanta borrow the idle fast slot when P0 demand is absent and finish before the rebuild.
+# Fair derived scheduling:
+#   With max_maint_workers = 2 and max_derived_workers = 1, a gated heavy sift_scope rebuild holds
+#   the only derived permit: 7 sibling refreshes wait for it while the idle slot still serves other
+#   work, and all of them run once the rebuild's quantum ends.
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
@@ -76,27 +76,37 @@ sql df "INSERT INTO metrics SELECT g, (g % 16) + 1, date '2025-01-01' + (g % 10)
 	 FROM unnest(ARRAY['pa_1'::regclass,'pa_2'::regclass,'pa_3'::regclass,'pa_4'::regclass,
 	                   'pa_5'::regclass,'pa_6'::regclass,'pa_7'::regclass]) r" >/dev/null || bail "enqueue 7 incremental jobs failed"
 
+derived_runs() {
+	sql df "SELECT coalesce(sum((sift_internal.rel_observability(r)).runs), 0) - $before_runs
+		FROM unnest(ARRAY['pa_1'::regclass,'pa_2'::regclass,'pa_3'::regclass,'pa_4'::regclass,
+		                  'pa_5'::regclass,'pa_6'::regclass,'pa_7'::regclass]) r"
+}
 incr_all_served() {
 	[[ $(sql df "SELECT count(*) FROM unnest(ARRAY['pa_1'::regclass,'pa_2'::regclass,'pa_3'::regclass,'pa_4'::regclass,
 	                                              'pa_5'::regclass,'pa_6'::regclass,'pa_7'::regclass]) r
 		WHERE (sift_internal.rel_observability(r)).runs > 0
 		  AND NOT EXISTS (SELECT FROM sift_internal.maint_queue() q WHERE q.relation = r)") == 7 ]] &&
-	[[ $(sql df "SELECT coalesce(sum((sift_internal.rel_observability(r)).runs), 0) - $before_runs
-		FROM unnest(ARRAY['pa_1'::regclass,'pa_2'::regclass,'pa_3'::regclass,'pa_4'::regclass,
-		                  'pa_5'::regclass,'pa_6'::regclass,'pa_7'::regclass]) r") -ge 7 ]]
+	[[ $(derived_runs) -ge 7 ]]
 }
-check "all 7 incremental derived jobs complete while heavy scope rebuild is still gated" wait_for incr_all_served 20
 
-# Confirm the heavy rebuild has NOT finished yet while all 7 incremental jobs already ran.
-scope_still_active=$(sql df "SELECT count(*) FROM sift_internal.maint_queue()
-	WHERE relation = 'metrics_scope'::regclass AND NOT queued")
+# A flush of the base index is served on the idle slot while the siblings wait for the derived permit.
+completed_before=$(sql df "SELECT (sift._test_maint_stats()).completed")
+sql df "SELECT sift._test_maint_enqueue('metrics_col', 1)" >/dev/null || bail "enqueue flush failed"
+flush_served() { [[ $(sql df "SELECT (sift._test_maint_stats()).completed") -gt $completed_before ]]; }
+check "the idle slot serves a flush while the siblings wait for the derived permit" wait_for flush_served 20
+
+# The gated rebuild is the only derived refresh in flight: no sibling ran or was claimed beside it.
+derived_active=$(sql df "SELECT count(*) FILTER (WHERE relation = 'metrics_scope'::regclass) || '|' || count(*)
+	FROM sift_internal.maint_queue() WHERE NOT queued AND relation IN ('metrics_scope'::regclass,'pa_1'::regclass,
+	'pa_2'::regclass,'pa_3'::regclass,'pa_4'::regclass,'pa_5'::regclass,'pa_6'::regclass,'pa_7'::regclass)")
 scope_runs_mid=$(sql df "SELECT (sift_internal.rel_observability('metrics_scope')).runs")
-check "heavy scope rebuild is still in-flight after all 7 incremental jobs finished" \
-	test "$scope_still_active|$scope_runs_mid" == "1|$scope_runs_before"
+check "the gated scope rebuild holds the only derived permit" \
+	test "$derived_active|$scope_runs_mid|$(derived_runs)" == "1|1|$scope_runs_before|0"
 
-# Release the gate and verify the heavy rebuild completes cleanly.
+# Release the gate: the siblings get their turn and the rebuild completes.
 tap_tx_release scope_gate
-check "queue drains cleanly after releasing scope rebuild gate" wait_for queue_empty 30
+drained_and_served() { queue_empty && incr_all_served; }
+check "queue drains and all 7 siblings ran after releasing the scope rebuild gate" wait_for drained_and_served 30
 
 scope_runs_after=$(sql df "SELECT (sift_internal.rel_observability('metrics_scope')).runs")
 check "heavy scope rebuild recorded completion after gate release" test "$scope_runs_after" -gt "$scope_runs_before"

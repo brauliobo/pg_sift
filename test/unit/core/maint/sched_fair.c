@@ -255,10 +255,12 @@ test_delayed_p0_and_borrowing(void)
 	}
 	SIFT_CHECK(!sift_maint_p0_starving(m, clock_now));
 
-	/* Enqueue fast-incremental sibling derived job -> must be able to borrow fast slot while P0 is delayed. */
+	/* A sibling derived job waits for the only derived permit; the idle slot serves other work while P0 is delayed. */
 	r = derived_req(5, 101, 100, 10);
 	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
-	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c2) && c2.rel == 101);
+	r = req(5, 200, SIFT_MK_COMPACT_PART);
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c2) && c2.rel == 200);
 	SIFT_CHECK(!sift_maint_p0_starving(m, clock_now));
 
 	/* Advance to P0 deadline: now P0 is genuinely due and both slots are busy (nclaimed == 2). */

@@ -83,7 +83,6 @@ typedef enum SiftPacerTier
 #define SIFT_MAINT_REL_HOLDS		64
 #define SIFT_MAINT_TAIL_CURSORS		64
 #define SIFT_MAINT_DERIVED_INCR_BYTES	(4 * 1024 * 1024)
-#define SIFT_MAINT_DERIVED_WRR_WEIGHT	3
 #define SIFT_MAINT_COMPACT_L2_REL_CAP	8
 #define SIFT_MAINT_NO_POS			UINT16_MAX
 #define SIFT_HEAP_IN_DELAY			0x02
@@ -290,7 +289,6 @@ typedef struct SiftMaintClaim
 	uint64		prior_bytes_written;
 	uint8		quanta;
 	TimestampTz first_due;
-	uint32		preempt_score;	/* waiting work must outscore it to cut the step short (sift_maint_claim_score) */
 } SiftMaintClaim;
 
 typedef struct SiftMaintSlot
@@ -567,7 +565,6 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftMaintShmem
 	SiftMaintRecent recent[SIFT_MAINT_RECENT];
 	uint32		queued_tier[SIFT_TIERS];
 	uint32		npart_queued;
-	uint32		derived_incr_streak;	/* consecutive incremental derived claims since last rebuild */
 	bool		rescan_needed;
 	bool		tail_deferred;
 	SiftMaintDbState dbstate[SIFT_MAINT_DBSTATE];
@@ -754,9 +751,6 @@ extern uint32 sift_maint_request_score(SiftMaintShmem *m, const SiftMaintReq *r,
 extern void sift_maint_req_merge(SiftMaintReq *prev, const SiftMaintReq *req);
 extern uint32 sift_maint_score(SiftPacerTier tier, uint32 urgency);
 extern uint32 sift_maint_aged_score(uint32 score, SiftPacerTier tier, TimestampTz enqueued_at, TimestampTz now);
-/* The score a claim holds while it steps: the aged score it was picked with, and for a derived refresh at least a ready one's, so a
- * same-tier sibling waits out its bounded step and the weighted picker rotates them between claims; P0, P1 and lock waiters still cut it */
-extern uint32 sift_maint_claim_score(const SiftMaintSlot *s, TimestampTz now);
 
 /* A request. m == NULL (the registry had no table): SIFT_ENQ_UNAVAILABLE, nothing else happens */
 extern SiftMaintEnq sift_maint_enqueue(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMaintReq *req);
@@ -908,8 +902,8 @@ extern void sift_maint_note_skip(SiftMaintShmem *m, const SiftMaintClaim *claim,
 extern void sift_maint_note_unsettled(SiftMaintShmem *m, const SiftMaintClaim *claim, int pid, uint64 horizon);
 extern void sift_maint_note_job_err(SiftMaintShmem *m, Oid db, Oid rel, SiftMaintKind kind, uint32 sqlstate, const char *detail);
 extern void sift_maint_clear_job_err(SiftMaintShmem *m, Oid db, Oid rel, SiftMaintKind kind);
-/* The slot of runnable work in db that outscores a step holding my_score and could take its worker, or -1 */
-extern int	sift_maint_preempting_slot(const SiftMaintShmem *m, Oid db, uint32 my_score, TimestampTz now);
+/* A dispatched step of tier is never re-arbitrated: it yields only to starving P0 work, and only after progress */
+extern bool sift_maint_step_interrupted(const SiftMaintShmem *m, SiftPacerTier tier, bool progressed, TimestampTz now);
 
 #ifndef SIFT_SHM_STANDALONE
 #include "storage/lockdefs.h"
@@ -956,7 +950,7 @@ extern bool sift_maint_step_cap_yield(void);
 extern bool sift_maint_step_cap_yielded(void);
 /* Did this step take the cold pass of the pacer (or outwait it)? Its cold work then asks no more */
 extern bool sift_maint_step_cold_admitted(void);
-extern uint32 sift_maint_step_score(void);
+extern bool sift_maint_step_progressed(void);
 extern bool sift_maint_step_spent(uint64 budget);
 extern bool sift_maint_step_active(void);
 extern uint64 sift_maint_step_bytes(void);

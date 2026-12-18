@@ -15,22 +15,22 @@
 #include "test/common/bench.h"
 #include "core/maint/sched_pick.h"
 
-/* Count aged_score evaluations to prove sift_maint_pick does not linearly scan 65,536 slots. */
-static uint64 aged_score_evals;
+/* Count the runnable candidates sift_maint_pick examines to prove it does not linearly scan 65,536 slots. */
+static uint64 candidates;
 
-static uint32
-count_aged_score(uint32 score, SiftPacerTier tier, TimestampTz enqueued_at, TimestampTz now)
+static bool
+count_candidate(const SiftMaintShmem *m, Oid db, Oid rel)
 {
-	aged_score_evals++;
-	return sift_maint_aged_score(score, tier, enqueued_at, now);
+	candidates++;
+	return sift_maint_rel_held(m, db, rel);
 }
 
-#define sift_maint_aged_score(sc, t, enq, nw) count_aged_score((sc), (t), (enq), (nw))
 #include "core/maint/sched.c"
 #include "core/maint/sched_dispatch.c"
 #include "core/maint/sched_index.c"
+#define sift_maint_rel_held(m, db, rel) count_candidate((m), (db), (rel))
 #include "core/maint/sched_pick.c"
-#undef sift_maint_aged_score
+#undef sift_maint_rel_held
 #include "core/maint/jobs.c"
 #include "core/maint/db.c"
 #include "core/maint/sched_purge.c"
@@ -97,7 +97,7 @@ static void
 test_pick_and_evict_no_full_scan(void)
 {
 	SiftMaintClaim c;
-	uint64		evals_before;
+	uint64		seen;
 	uint64		t0,
 				evict_us,
 				purge_us;
@@ -120,20 +120,20 @@ test_pick_and_evict_no_full_scan(void)
 	}
 	SIFT_CHECK(m->nqueued == SIFT_MAINT_SLOTS);
 
-	/* Claim P0 then P1: must NOT scan 65,536 slots. */
-	evals_before = aged_score_evals;
+	/* Claim P0 then the oldest request: must NOT scan 65,536 slots. */
+	seen = candidates;
 	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.rel == 900002 && c.tier == SIFT_TIER_P0);
-	SIFT_CHECKF(aged_score_evals - evals_before <= 64,
-				"P0 claim on 65536-slot queue evaluated aged_score %llu times (expected <= 64, no full scan)",
-				(unsigned long long) (aged_score_evals - evals_before));
+	SIFT_CHECKF(candidates - seen <= 64,
+				"P0 claim on 65536-slot queue examined %llu candidates (expected <= 64, no full scan)",
+				(unsigned long long) (candidates - seen));
 	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
 	SIFT_CHECK(m->nevict == m->nqueued);
 
-	evals_before = aged_score_evals;
-	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.rel == 900001 && c.tier == SIFT_TIER_P1);
-	SIFT_CHECKF(aged_score_evals - evals_before <= 64,
-				"P1 claim on 65536-slot queue evaluated aged_score %llu times (expected <= 64, no full scan)",
-				(unsigned long long) (aged_score_evals - evals_before));
+	seen = candidates;
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.rel == 100);
+	SIFT_CHECKF(candidates - seen <= 64,
+				"oldest claim on 65536-slot queue examined %llu candidates (expected <= 64, no full scan)",
+				(unsigned long long) (candidates - seen));
 	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
 
 	/* Refill to 65,536, then perform 256 evictions via higher-tier enqueues: must be O(log N), not 256 * 65536. */
@@ -167,13 +167,13 @@ test_pick_and_evict_no_full_scan(void)
 				(unsigned long long) purge_us);
 	SIFT_CHECK(m->nqueued == SIFT_MAINT_SLOTS - 256);
 
-	/* Verify aged request beats fresher request on PICK_BEST and PICK_FAIR without full scan. */
+	/* The oldest request is served after it aged, without a full scan. */
 	clock_now += 5 * SIFT_MAINT_AGE_QUANTUM_US;
-	evals_before = aged_score_evals;
+	seen = candidates;
 	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c));
-	SIFT_CHECKF(aged_score_evals - evals_before <= 128,
-				"aged claim on 65k queue evaluated aged_score %llu times (expected <= 128)",
-				(unsigned long long) (aged_score_evals - evals_before));
+	SIFT_CHECKF(candidates - seen <= 128,
+				"aged claim on 65k queue examined %llu candidates (expected <= 128)",
+				(unsigned long long) (candidates - seen));
 	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
 }
 
@@ -181,7 +181,7 @@ static void
 test_small_db_isolated_from_noisy_db(void)
 {
 	SiftMaintClaim c;
-	uint64		evals_before;
+	uint64		seen;
 
 	fresh(8);
 	/* Put 32,768 high-priority P1 slots in db 6, and 1 P3 slot in db 5. */
@@ -197,11 +197,11 @@ test_small_db_isolated_from_noisy_db(void)
 		SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
 	}
 
-	evals_before = aged_score_evals;
+	seen = candidates;
 	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.db == 5 && c.rel == 77);
-	SIFT_CHECKF(aged_score_evals - evals_before <= 128,
-				"per-db claim for small db 5 behind 32k slots of db 6 evaluated aged_score %llu times (expected <= 128)",
-				(unsigned long long) (aged_score_evals - evals_before));
+	SIFT_CHECKF(candidates - seen <= 128,
+				"per-db claim for small db 5 behind 32k slots of db 6 examined %llu candidates (expected <= 128)",
+				(unsigned long long) (candidates - seen));
 	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
 }
 

@@ -43,7 +43,6 @@ static int	step_lock_nrels;
 static bool step_lock_yielded;
 static bool step_cap_yielded;
 static bool step_cold_admitted;
-static const char *step_yield_to;
 
 void
 sift_maint_step_lock_reset(void)
@@ -52,7 +51,6 @@ sift_maint_step_lock_reset(void)
 	step_lock_yielded = false;
 	step_cap_yielded = false;
 	step_cold_admitted = false;
-	step_yield_to = NULL;
 }
 
 bool
@@ -156,28 +154,19 @@ rel_has_conflicting_waiter(Oid db, Oid relid)
 	return waiting;
 }
 
-/* The job a step yields to: due P0 work with every worker busy, or waiting work that outscores the claim; NULL when none */
-static const char *
-preempting_job(void)
+/* Starving P0 work waits on this step after its committed progress */
+static bool
+p0_waits_on_step(void)
 {
-	SiftMaintShmem *m;
-	TimestampTz now;
-	const char *job = NULL;
-	int			i;
+	SiftMaintShmem *m = sift_maint_table();
+	bool		waits;
 
-	if (sift_worker_tier() <= SIFT_TIER_P0)
-		return NULL;
-	m = sift_maint_table();
 	if (m == NULL)
-		return NULL;
-	now = GetCurrentTimestamp();
+		return false;
 	sift_shm_lock_shared(&m->lock);
-	if (sift_maint_p0_starving(m, now))
-		job = "due_p0";
-	else if (sift_worker_in_queue() && (i = sift_maint_preempting_slot(m, MyDatabaseId, sift_maint_step_score(), now)) >= 0)
-		job = sift_maint_job_name((SiftMaintKind) m->slot[i].kind, (SiftPacerTier) m->slot[i].tier);
+	waits = sift_maint_step_interrupted(m, (SiftPacerTier) sift_worker_tier(), sift_maint_step_progressed(), GetCurrentTimestamp());
 	sift_shm_unlock(&m->lock);
-	return job;
+	return waits;
 }
 
 bool
@@ -224,14 +213,15 @@ sift_maint_step_cap_yield(void)
 		return false;
 	if (step_cap_yielded)
 		return true;
-	step_yield_to = preempting_job();
-	if (step_yield_to == NULL)
-		return false;
-	elog(DEBUG1, "sift maint step yields to %s", step_yield_to);
-	if (!step_lock_yielded)
-		sift_maint_skip(SIFT_SKIP_CAP_REACHED);
-	step_cap_yielded = true;
-	return true;
+	if (p0_waits_on_step())
+	{
+		elog(DEBUG1, "sift maint step yields to due P0 work");
+		if (!step_lock_yielded)
+			sift_maint_skip(SIFT_SKIP_CAP_REACHED);
+		step_cap_yielded = true;
+		return true;
+	}
+	return false;
 }
 
 LOCKMODE
@@ -349,9 +339,8 @@ sift_maint_step(const SiftMaintClaim *claim, void *arg pg_attribute_unused())
 #endif
 		step = sift_derived_step(claim->rel);
 #ifdef SIFT_TESTING
-		elog(DEBUG1, "sift derived claim=%u wal=" UINT64_FORMAT " yielded=%d yield_to=%s",
-			 claim->rel, pgWalUsage.wal_bytes - wal, sift_maint_step_lock_yielded() || sift_maint_step_cap_yielded(),
-			 step_yield_to ? step_yield_to : "none");
+		elog(DEBUG1, "sift derived claim=%u wal=" UINT64_FORMAT " yielded=%d",
+			 claim->rel, pgWalUsage.wal_bytes - wal, sift_maint_step_lock_yielded() || sift_maint_step_cap_yielded());
 #endif
 		PopActiveSnapshot();
 		CommitTransactionCommand();

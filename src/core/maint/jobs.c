@@ -12,8 +12,6 @@ static const struct
 	uint32		width;
 }			tier_range[SIFT_TIERS] = {{10000, 20000}, {1000, 9000}, {200, 800}, {50, 150}};
 
-#define REFRESH_READY_URGENCY 1000
-
 static const struct
 {
 	const char *name;
@@ -55,7 +53,7 @@ sift_maint_request_score(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier
 	uint32		urgency = r->urgency + sift_maint_kind_urgency(r->kind);
 
 	if (r->kind == SIFT_MK_DERIVED_REFRESH)
-		urgency = sift_maint_refresh_ready(r->part_key.refresh) ? REFRESH_READY_URGENCY : Max(urgency, 1);
+		urgency = sift_maint_refresh_ready(r->part_key.refresh) ? 1000 : Max(urgency, 1);
 	if (tier == SIFT_TIER_P1)
 		urgency = (urgency + 1) * (2 + pg_leftmost_one_pos32(sift_maint_heat(m, r->rel) + 1)) - 1;
 	return sift_maint_score(tier, urgency);
@@ -118,16 +116,6 @@ sift_maint_aged_score(uint32 score, SiftPacerTier tier, TimestampTz enqueued_at,
 		return score;
 	quanta = (uint64) (now - enqueued_at) / SIFT_MAINT_AGE_QUANTUM_US;
 	return (uint32) Max(score, Min((uint64) score + quanta * SIFT_MAINT_AGE_STEP, SIFT_MAINT_AGED_MAX));
-}
-
-uint32
-sift_maint_claim_score(const SiftMaintSlot *s, TimestampTz now)
-{
-	uint32		aged = sift_maint_aged_score(s->score, (SiftPacerTier) s->tier, s->enqueued_at, now);
-
-	if (s->kind != SIFT_MK_DERIVED_REFRESH)
-		return aged;
-	return Max(aged, sift_maint_score((SiftPacerTier) s->tier, REFRESH_READY_URGENCY));
 }
 
 TimestampTz

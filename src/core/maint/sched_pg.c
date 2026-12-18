@@ -602,7 +602,7 @@ sift_maint_step_end(void)
 }
 
 bool sift_maint_step_active(void) { return step_accounting; }
-uint32 sift_maint_step_score(void) { return stepping ? step_claim.preempt_score : 0; }
+bool sift_maint_step_progressed(void) { return step_written > 0 || step_cut || step_done > 0; }
 uint64 sift_maint_step_bytes(void) { return step_written + (pgWalUsage.wal_bytes - step_wal_at); }
 
 /* WAL uses the byte budget, but lock records alone do not count as progress. */
@@ -611,7 +611,7 @@ sift_maint_step_spent(uint64 budget)
 {
 	if (!step_accounting) return false;
 	if (step_write_deferred || sift_maint_step_bytes() >= budget) { step_budget_exhausted = true; return true; }
-	return sift_maint_step_lock_waiter() || sift_maint_step_cap_yield() || ((step_written > 0 || step_cut) && sift_worker_should_yield(MyDatabaseId));
+	return sift_maint_step_lock_waiter() || sift_maint_step_cap_yield() || (sift_maint_step_progressed() && sift_worker_should_yield(MyDatabaseId));
 }
 
 static bool

@@ -617,7 +617,6 @@ claim_next(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allow_cold
 	s->active_pos = m->nclaimed;
 	m->live[m->nclaimed] = (SiftMaintLive) {0};
 	m->live[m->nclaimed].pool = sift_maint_pool_for_slot(m, s, (int) pg_atomic_read_u32(&m->max_workers), now);
-	sift_maint_note_derived_claim(m, s);
 	m->claimed[m->nclaimed++] = i;
 	m->claim_seq++;
 	m->stats.claimed++;
@@ -628,7 +627,7 @@ claim_next(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allow_cold
 #endif
 	*out = (SiftMaintClaim) {i, s->gen, s->db, s->rel, (SiftMaintKind) s->kind, (SiftPacerTier) s->tier, s->part_id, s->score,
 		s->failures, s->enqueued_at, m->prepared_xid[i], m->cursor[i], m->part_key[i],
-		s->done, s->total, s->bytes_written, s->quanta, m->first_due[i], sift_maint_claim_score(s, now)};
+		s->done, s->total, s->bytes_written, s->quanta, m->first_due[i]};
 	const bool	tier_drained = m->queued_tier[s->tier] == 0;
 	sift_maint_end(m);
 	if (tier_drained && host->clear_starved != NULL)
@@ -681,7 +680,7 @@ sift_maint_complete(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMain
 			m->stats.completed++;
 			s->crashes = 0;
 			s->failures = s->inherited_failures;
-			s->enqueued_at = result == SIFT_MSTEP_MORE ? s->enqueued_at + (now - s->claimed_at) : now;
+			s->enqueued_at = now;
 			sift_maint_note_derived_step(m, s, result);
 			if (s->kind != SIFT_MK_DERIVED_REFRESH)
 				s->quanta = result == SIFT_MSTEP_MORE ? Min(s->quanta + 1, UINT8_MAX) : 0;

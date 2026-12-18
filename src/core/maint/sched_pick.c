@@ -137,13 +137,12 @@ claim_index(const SiftMaintShmem *m, const uint32 *claims, uint32 mask, const Si
 	return i;
 }
 
+/* Index the claims, and count the derived permits left: each claimed derived refresh, heavy or incremental, holds one */
 static uint32
-index_claims(const SiftMaintShmem *m, uint32 *claims, TimestampTz now, SiftDerivedCap *dcap)
+index_claims(const SiftMaintShmem *m, uint32 *claims, int *derived_avail)
 {
 	uint32		size;
 	uint32		mask;
-	int			rebuild_claimed = 0;
-	int			incr_claimed = 0;
 
 	Assert(m->nclaimed <= SIFT_MAINT_MAX_WORKERS);
 	size = pg_nextpower2_32(Max(1U, 4 * m->nclaimed));
@@ -151,18 +150,13 @@ index_claims(const SiftMaintShmem *m, uint32 *claims, TimestampTz now, SiftDeriv
 
 	if (claims)
 		memset(claims, 0, size * sizeof(*claims));
+	*derived_avail = sift_max_derived_workers;
 	for (uint32 k = 0; k < m->nclaimed; k++)
 	{
 		uint16		i = m->claimed[k];
 		const SiftMaintSlot *s = &m->slot[i];
 
-		if (s->kind == SIFT_MK_DERIVED_REFRESH)
-		{
-			if (sift_maint_slot_is_derived_rebuild(m, s))
-				rebuild_claimed++;
-			else
-				incr_claimed++;
-		}
+		*derived_avail -= s->kind == SIFT_MK_DERIVED_REFRESH;
 		if (!claims)
 			continue;
 		claims[claim_index(m, claims, mask, s, part_key(s), 0)] = i + 1;
@@ -170,7 +164,6 @@ index_claims(const SiftMaintShmem *m, uint32 *claims, TimestampTz now, SiftDeriv
 		if (m->live[k].pool == SIFT_MPOOL_HEAVY)
 			claims[claim_index(m, claims, mask, s, 0, CLAIM_HEAVY)] = (i + 1) | CLAIM_HEAVY;
 	}
-	sift_maint_derived_cap(m, rebuild_claimed, incr_claimed, now, dcap);
 	return mask;
 }
 
@@ -218,6 +211,19 @@ older(const SiftMaintShmem *m, int i, int best)
 {
 	return best < 0 || m->slot[i].enqueued_at < m->slot[best].enqueued_at ||
 		(m->slot[i].enqueued_at == m->slot[best].enqueued_at && i < best);
+}
+
+/* Urgent P0 work by score, all other work first come first served */
+static bool
+serves_before(const SiftMaintShmem *m, int i, int best)
+{
+	const SiftMaintSlot *a = &m->slot[i];
+
+	if (best < 0 || (a->tier == SIFT_TIER_P0) != (m->slot[best].tier == SIFT_TIER_P0))
+		return best < 0 || a->tier == SIFT_TIER_P0;
+	if (a->tier == SIFT_TIER_P0 && a->score != m->slot[best].score)
+		return a->score > m->slot[best].score;
+	return older(m, i, best);
 }
 
 /* The queued slots of one database: its db_dir chain, or the whole queue for dir_idx < 0 */
@@ -298,8 +304,7 @@ typedef struct PickCtx
 	uint32		mask;
 	Oid			db;
 	bool		allow_cold;
-	bool		allow_derived_rebuild;
-	bool		allow_derived_incr;
+	bool		allow_derived;
 	bool		borrow_incr;
 	bool		spawn;
 	PickMode	mode;
@@ -316,7 +321,7 @@ pick_eligible(const PickCtx *ctx, int i)
 	bool		is_incr = is_derived && !sift_maint_slot_is_derived_rebuild(ctx->m, s);
 	bool		allow_cold = ctx->allow_cold || (ctx->borrow_incr && is_incr);
 
-	if (is_derived && (is_incr ? !ctx->allow_derived_incr : !ctx->allow_derived_rebuild))
+	if (is_derived && !ctx->allow_derived)
 		return false;
 	if (!slot_free(ctx->m, ctx->claims, ctx->mask, s, ctx->mode == PICK_STARVED ? InvalidOid : ctx->db, allow_cold, ctx->ready_by))
 		return false;
@@ -329,34 +334,17 @@ pick_eligible(const PickCtx *ctx, int i)
 }
 
 static void
-pick_consider(const PickCtx *ctx, int i, int *best, uint32 *best_score, int *aged)
+pick_consider(const PickCtx *ctx, int i, int *best, int *aged)
 {
-	const SiftMaintSlot *s = &ctx->m->slot[i];
-	uint32		score;
-
-	if ((ctx->mode == PICK_FAIR || ctx->spawn) && ctx->now - s->enqueued_at >= ctx->min_age && older(ctx->m, i, *aged))
+	if ((ctx->mode == PICK_FAIR || ctx->spawn) && ctx->now - ctx->m->slot[i].enqueued_at >= ctx->min_age && older(ctx->m, i, *aged))
 		*aged = i;
-	if (ctx->mode == PICK_STARVED)
-		return;
-	score = sift_maint_aged_score(s->score, (SiftPacerTier) s->tier, s->enqueued_at, ctx->now);
-	if (*best < 0 || score > *best_score || (score == *best_score && older(ctx->m, i, *best)))
-	{
+	if (ctx->mode != PICK_STARVED && serves_before(ctx->m, i, *best))
 		*best = i;
-		*best_score = score;
-	}
-}
-
-static uint64
-pick_age_bonus(TimestampTz enqueued_at, TimestampTz now)
-{
-	if (now <= enqueued_at)
-		return 0;
-	return ((uint64) (now - enqueued_at) / SIFT_MAINT_AGE_QUANTUM_US) * SIFT_MAINT_AGE_STEP;
 }
 
 /* Scan the due prefix of delay_heap (not_before <= now). Returns false only if frontier overflowed. */
 static bool
-pick_scan_delay(const PickCtx *ctx, int *best, uint32 *best_score, int *aged)
+pick_scan_delay(const PickCtx *ctx, int *best, int *aged)
 {
 	HeapFrontier f;
 	int			i;
@@ -369,151 +357,52 @@ pick_scan_delay(const PickCtx *ctx, int *best, uint32 *best_score, int *aged)
 		if (ctx->m->slot[i].not_before > ctx->ready_by)
 			break;
 		if (pick_eligible(ctx, i))
-			pick_consider(ctx, i, best, best_score, aged);
+			pick_consider(ctx, i, best, aged);
 	}
 	return !f.overflowed;
 }
 
-/* Find oldest eligible aged slot (or heavy derived rebuild when rebuild_only) in bucket b. Returns false if frontier overflowed. */
+/* Oldest eligible slot of bucket b waiting at least min_age and older than *oldest. Returns false if frontier overflowed. */
 static bool
-pick_bucket_aged(const PickCtx *ctx, int b, bool rebuild_only, int *aged)
+pick_bucket_oldest(const PickCtx *ctx, int b, TimestampTz min_age, int *oldest)
 {
 	HeapFrontier f;
 	int			i;
 
 	if (ctx->m->nready_age[b] == 0)
 		return true;
-	if (!rebuild_only && ctx->now - ctx->m->slot[ctx->m->ready_age[b][0]].enqueued_at < ctx->min_age)
-		return true;
 	frontier_init(&f, ctx->m, ctx->m->ready_age[b], ctx->m->nready_age[b], HK_READY_AGE);
-	while ((i = frontier_pop(&f)) >= 0)
-	{
-		const SiftMaintSlot *s = &ctx->m->slot[i];
-
-		if (!rebuild_only && ctx->now - s->enqueued_at < ctx->min_age)
-			break;
-		if (!rebuild_only && *aged >= 0 && !older(ctx->m, i, *aged))
-			break;
-		if ((!rebuild_only || sift_maint_slot_is_derived_rebuild(ctx->m, s)) && pick_eligible(ctx, i))
+	while ((i = frontier_pop(&f)) >= 0 && ctx->now - ctx->m->slot[i].enqueued_at >= min_age && older(ctx->m, i, *oldest))
+		if (pick_eligible(ctx, i))
 		{
-			*aged = i;
+			*oldest = i;
 			return true;
 		}
-	}
 	return !f.overflowed;
 }
 
-/* Find exact best aged-score slot in ready bucket b using dual branch-and-bound on ready_max and ready_age. */
+/* The slot of bucket b served next: its best eligible P0 by ready_max, else its oldest eligible slot. Returns false if frontier overflowed. */
 static bool
-pick_bucket_best(const PickCtx *ctx, int b, int *best, uint32 *best_score)
+pick_bucket_best(const PickCtx *ctx, int b, int *best)
 {
 	const SiftMaintShmem *m = ctx->m;
 	HeapFrontier f;
-	TimestampTz oldest_enq;
-	uint64		max_bonus;
-	uint32		top_non_p0 = 0;
-	bool		exact_done = false;
 	int			i;
 
-	if (m->nready_max[b] == 0)
-		return true;
-	oldest_enq = m->slot[m->ready_age[b][0]].enqueued_at;
-	max_bonus = pick_age_bonus(oldest_enq, ctx->now);
-	top_non_p0 = b == 0 ? Min(m->slot[m->ready_max[0][0]].score, (uint32) SIFT_MAINT_AGED_MAX) : m->slot[m->ready_max[1][0]].score;
-
-	/* Pass 1: descend ready_max[b] (base score DESC, enqueued_at ASC, slot ASC). */
-	frontier_init(&f, m, m->ready_max[b], m->nready_max[b], HK_READY_MAX);
-	while ((i = frontier_pop(&f)) >= 0)
+	if (m->nready_max[b] > 0 && m->slot[m->ready_max[b][0]].tier == SIFT_TIER_P0)
 	{
-		const SiftMaintSlot *s = &m->slot[i];
-		uint64		ub_raw = s->tier == SIFT_TIER_P0 ? (uint64) s->score : (uint64) s->score + max_bonus;
-		uint32		ub = s->tier == SIFT_TIER_P0 ? s->score : (uint32) Min(ub_raw, (uint64) SIFT_MAINT_AGED_MAX);
-
-		if (s->tier > SIFT_TIER_P0 && s->score > top_non_p0)
-			top_non_p0 = s->score;
-		if (*best >= 0)
-		{
-			const SiftMaintSlot *bs = &m->slot[*best];
-
-			if (*best_score > ub)
+		frontier_init(&f, m, m->ready_max[b], m->nready_max[b], HK_READY_MAX);
+		while ((i = frontier_pop(&f)) >= 0 && m->slot[i].tier == SIFT_TIER_P0)
+			if (pick_eligible(ctx, i))
 			{
-				exact_done = true;
-				break;
+				if (serves_before(m, i, *best))
+					*best = i;
+				return true;
 			}
-			if (*best_score == ub)
-			{
-				if (bs->tier == SIFT_TIER_P0 || max_bonus == 0)
-				{
-					exact_done = true;
-					break;
-				}
-				if (bs->enqueued_at == oldest_enq && ub_raw < SIFT_MAINT_AGED_MAX &&
-					(s->score < bs->score || !older(m, i, *best)))
-				{
-					exact_done = true;
-					break;
-				}
-			}
-		}
-		if (pick_eligible(ctx, i))
-		{
-			uint32		sc = sift_maint_aged_score(s->score, (SiftPacerTier) s->tier, s->enqueued_at, ctx->now);
-
-			if (*best < 0 || sc > *best_score || (sc == *best_score && older(m, i, *best)))
-			{
-				*best = i;
-				*best_score = sc;
-				if (s->tier == SIFT_TIER_P0 || max_bonus == 0)
-				{
-					exact_done = true;
-					break;
-				}
-			}
-		}
+		if (f.overflowed)
+			return false;
 	}
-	if (exact_done)
-		return true;
-	if (f.overflowed)
-		return false;
-
-	/* Pass 2: if aging is active and pass 1 didn't already prune, descend ready_age[b] (enqueued_at ASC, slot ASC). */
-	if (max_bonus == 0 || (*best >= 0 && m->slot[*best].tier == SIFT_TIER_P0))
-		return true;
-
-	frontier_init(&f, m, m->ready_age[b], m->nready_age[b], HK_READY_AGE);
-	while ((i = frontier_pop(&f)) >= 0)
-	{
-		const SiftMaintSlot *s = &m->slot[i];
-		uint32		age_ub = (uint32) Min((uint64) top_non_p0 + pick_age_bonus(s->enqueued_at, ctx->now), (uint64) SIFT_MAINT_AGED_MAX);
-
-		if (*best >= 0 && (*best_score > age_ub || (*best_score == age_ub && !older(m, i, *best))))
-			return true;
-		if (pick_eligible(ctx, i))
-		{
-			uint32		sc = sift_maint_aged_score(s->score, (SiftPacerTier) s->tier, s->enqueued_at, ctx->now);
-
-			if (*best < 0 || sc > *best_score || (sc == *best_score && older(m, i, *best)))
-			{
-				*best = i;
-				*best_score = sc;
-			}
-		}
-	}
-	return !f.overflowed;
-}
-
-/* On a WRR rebuild turn, prefer the oldest eligible heavy derived rebuild over an incremental derived pick. */
-static int
-pick_wrr_rebuild_slot(const PickCtx *ctx, int best)
-{
-	int			wrr = -1;
-
-	if (best < 0 || ctx->mode != PICK_BEST || !ctx->allow_cold || !ctx->allow_derived_rebuild ||
-		ctx->m->derived_incr_streak < SIFT_MAINT_DERIVED_WRR_WEIGHT ||
-		!sift_maint_slot_is_derived_incr(ctx->m, &ctx->m->slot[best]))
-		return best;
-	(void) pick_bucket_aged(ctx, 1, true, &wrr);
-	return wrr >= 0 ? wrr : best;
+	return (*best >= 0 && m->slot[*best].tier == SIFT_TIER_P0) || pick_bucket_oldest(ctx, b, 0, best);
 }
 
 static int
@@ -522,22 +411,12 @@ pick_scan(const PickCtx *ctx, int dir_idx)
 	SlotWalk	walk = slot_walk(ctx->m, dir_idx);
 	int			best = -1,
 				aged = -1,
-				wrr_rebuild = -1,
 				i;
-	uint32		best_score = 0;
-	bool		want_wrr = ctx->mode == PICK_BEST && ctx->allow_cold && ctx->allow_derived_rebuild &&
-		ctx->m->derived_incr_streak >= SIFT_MAINT_DERIVED_WRR_WEIGHT;
 
 	while ((i = slot_walk_next(&walk)) >= 0)
 		if (pick_eligible(ctx, i))
-		{
-			pick_consider(ctx, i, &best, &best_score, &aged);
-			if (want_wrr && sift_maint_slot_is_derived_rebuild(ctx->m, &ctx->m->slot[i]) && older(ctx->m, i, wrr_rebuild))
-				wrr_rebuild = i;
-		}
-	if (aged >= 0)
-		return aged;
-	return wrr_rebuild >= 0 && best >= 0 && sift_maint_slot_is_derived_incr(ctx->m, &ctx->m->slot[best]) ? wrr_rebuild : best;
+			pick_consider(ctx, i, &best, &aged);
+	return aged >= 0 ? aged : best;
 }
 
 int
@@ -546,10 +425,9 @@ sift_maint_pick(const SiftMaintShmem *m, Oid db, bool allow_cold, bool borrow_in
 	uint32		claims[CLAIM_SLOTS];
 	Oid			dbs[DB_SLOTS];
 	PickCtx		ctx;
-	SiftDerivedCap dcap;
+	int			derived_avail;
 	int			best = -1,
 				aged = -1;
-	uint32		best_score = 0;
 	bool		ok = true;
 	bool		cold_scan;
 
@@ -580,12 +458,11 @@ sift_maint_pick(const SiftMaintShmem *m, Oid db, bool allow_cold, bool borrow_in
 	ctx.claims = claims;
 	ctx.dbs = dbs;
 	ctx.defer = defer;
-	ctx.mask = index_claims(m, claims, now, &dcap);
+	ctx.mask = index_claims(m, claims, &derived_avail);
 	ctx.db = db;
 	ctx.allow_cold = allow_cold;
-	ctx.allow_derived_rebuild = dcap.rebuild_avail > 0;
-	ctx.allow_derived_incr = dcap.incr_avail > 0;
-	ctx.borrow_incr = borrow_incr && ctx.allow_derived_incr;
+	ctx.allow_derived = derived_avail > 0;
+	ctx.borrow_incr = borrow_incr && ctx.allow_derived;
 	cold_scan = allow_cold || ctx.borrow_incr;
 	ctx.spawn = mode == PICK_UNSERVED || mode == PICK_STARVED;
 	ctx.mode = mode;
@@ -609,12 +486,12 @@ sift_maint_pick(const SiftMaintShmem *m, Oid db, bool allow_cold, bool borrow_in
 	}
 
 	/* Check delayed slots that are now due. */
-	ok = pick_scan_delay(&ctx, &best, &best_score, &aged);
+	ok = pick_scan_delay(&ctx, &best, &aged);
 
 	/* An unserved P0 claim must not be preempted by an aged lower-tier request on another unserved DB. */
 	if (ok && mode == PICK_UNSERVED && m->queued_tier[SIFT_TIER_P0] > 0)
 	{
-		ok = pick_bucket_best(&ctx, 0, &best, &best_score);
+		ok = pick_bucket_best(&ctx, 0, &best);
 		if (ok && best >= 0 && m->slot[best].tier == SIFT_TIER_P0)
 			return best;
 	}
@@ -622,35 +499,20 @@ sift_maint_pick(const SiftMaintShmem *m, Oid db, bool allow_cold, bool borrow_in
 	/* For FAIR / UNSERVED / STARVED, find oldest eligible aged slot via ready_age heaps. */
 	if (ok && (mode == PICK_FAIR || ctx.spawn))
 	{
-		ok = pick_bucket_aged(&ctx, 0, false, &aged);
+		ok = pick_bucket_oldest(&ctx, 0, ctx.min_age, &aged);
 		if (ok && cold_scan)
-			ok = pick_bucket_aged(&ctx, 1, false, &aged);
+			ok = pick_bucket_oldest(&ctx, 1, ctx.min_age, &aged);
 		if (ok && (aged >= 0 || mode == PICK_STARVED))
 			return aged;
 	}
 
-	/* Find best aged-score slot via ready_max + ready_age branch-and-bound. */
+	/* Serve the best P0, else the oldest ready slot. */
+	if (ok && (mode != PICK_UNSERVED || m->queued_tier[SIFT_TIER_P0] == 0))
+		ok = pick_bucket_best(&ctx, 0, &best);
+	if (ok && cold_scan)
+		ok = pick_bucket_best(&ctx, 1, &best);
 	if (ok)
-	{
-		if (mode != PICK_UNSERVED || m->queued_tier[SIFT_TIER_P0] == 0)
-			ok = pick_bucket_best(&ctx, 0, &best, &best_score);
-		if (ok && cold_scan)
-		{
-			bool		need_cold = best < 0;
-
-			if (!need_cold && m->nready_max[1] > 0 && m->slot[best].tier > SIFT_TIER_P0)
-			{
-				uint64		cold_bonus = pick_age_bonus(m->slot[m->ready_age[1][0]].enqueued_at, now);
-				uint32		cold_ub = (uint32) Min((uint64) m->slot[m->ready_max[1][0]].score + cold_bonus, (uint64) SIFT_MAINT_AGED_MAX);
-
-				need_cold = cold_ub >= best_score;
-			}
-			if (need_cold)
-				ok = pick_bucket_best(&ctx, 1, &best, &best_score);
-		}
-	}
-	if (ok)
-		return aged >= 0 ? aged : pick_wrr_rebuild_slot(&ctx, best);
+		return aged >= 0 ? aged : best;
 
 	if (OidIsValid(db) && mode != PICK_STARVED && m->db_dir_overflow == 0)
 	{
@@ -659,13 +521,6 @@ sift_maint_pick(const SiftMaintShmem *m, Oid db, bool allow_cold, bool borrow_in
 		return d < 0 ? -1 : pick_scan(&ctx, d);
 	}
 	return pick_scan(&ctx, -1);
-}
-
-static inline bool
-derived_cap_allows(const SiftMaintShmem *m, const SiftMaintSlot *s, const SiftDerivedCap *dcap)
-{
-	return s->kind != SIFT_MK_DERIVED_REFRESH ||
-		(sift_maint_slot_is_derived_rebuild(m, s) ? dcap->rebuild_avail > 0 : dcap->incr_avail > 0);
 }
 
 static inline bool
@@ -709,19 +564,19 @@ sift_maint_has_due_p0(const SiftMaintShmem *m, Oid db, TimestampTz now)
 bool
 sift_maint_due_soon_idx(const SiftMaintShmem *m, Oid db, TimestampTz horizon)
 {
-	SiftDerivedCap dcap;
 	SlotWalk	walk;
-	int			d,
+	int			derived_avail,
+				d,
 				i;
 
 	if (m->nqueued == 0 || !db_chain(m, db, &d))
 		return false;
-	(void) index_claims(m, NULL, horizon, &dcap);
-	if (dcap.rebuild_avail > 0 && dcap.incr_avail > 0 && m->rel_holds_active == 0 &&
+	(void) index_claims(m, NULL, &derived_avail);
+	if (derived_avail > 0 && m->rel_holds_active == 0 &&
 		(!OidIsValid(db) || (d >= 0 && m->db_dir[d].count == m->nqueued)))
 		return m->nready_max[0] + m->nready_max[1] > 0 || (m->ndelay > 0 && m->slot[m->delay_heap[0]].not_before <= horizon);
 	for (walk = slot_walk(m, d); (i = slot_walk_next(&walk)) >= 0;)
-		if (derived_cap_allows(m, &m->slot[i], &dcap) && sift_maint_runnable(&m->slot[i], db, true, horizon) &&
+		if ((m->slot[i].kind != SIFT_MK_DERIVED_REFRESH || derived_avail > 0) && sift_maint_runnable(&m->slot[i], db, true, horizon) &&
 			!sift_maint_rel_held(m, m->slot[i].db, m->slot[i].rel))
 			return true;
 	return false;
@@ -739,24 +594,20 @@ db_claims(const SiftMaintShmem *m, Oid db)
 
 static bool
 worker_candidate(const SiftMaintShmem *m, const SiftMaintSlot *s, const uint32 *claims, uint32 mask,
-				 Oid db, bool allow_cold, TimestampTz now, SiftDerivedCap *dcap)
+				 Oid db, bool allow_cold, TimestampTz now, int *derived_avail)
 {
 	if (!slot_free(m, claims, mask, s, db, allow_cold, now))
 		return false;
-	if (s->kind != SIFT_MK_DERIVED_REFRESH)
-		return true;
-	if (sift_maint_slot_is_derived_rebuild(m, s))
-		return dcap->rebuild_avail > 0 && (dcap->rebuild_avail--, true);
-	return dcap->incr_avail-- > 0;
+	return s->kind != SIFT_MK_DERIVED_REFRESH || (*derived_avail)-- > 0;
 }
 
 bool
 sift_maint_needs_worker(const SiftMaintShmem *m, Oid db, bool allow_cold, TimestampTz now)
 {
 	uint32		claims[CLAIM_SLOTS];
-	SiftDerivedCap dcap;
 	SlotWalk	walk;
-	int			runnable = 0,
+	int			derived_avail,
+				runnable = 0,
 				workers,
 				d,
 				i;
@@ -768,10 +619,10 @@ sift_maint_needs_worker(const SiftMaintShmem *m, Oid db, bool allow_cold, Timest
 	workers = sift_maint_db_worker_count(m, db);
 	if (!allow_cold && workers > 0)
 		return false;
-	mask = index_claims(m, claims, now, &dcap);
+	mask = index_claims(m, claims, &derived_avail);
 	workers -= db_claims(m, db);
 	for (walk = slot_walk(m, d); runnable <= workers && (i = slot_walk_next(&walk)) >= 0;)
-		runnable += worker_candidate(m, &m->slot[i], claims, mask, db, allow_cold, now, &dcap);
+		runnable += worker_candidate(m, &m->slot[i], claims, mask, db, allow_cold, now, &derived_avail);
 	return runnable > workers;
 }
 
@@ -780,15 +631,15 @@ sift_maint_pick_derived_incr(const SiftMaintShmem *m, TimestampTz now, const Sif
 {
 	uint32		claims[CLAIM_SLOTS];
 	Oid			dbs[DB_SLOTS];
-	SiftDerivedCap dcap;
 	uint32		mask;
-	int			unserved = -1,
+	int			derived_avail,
+				unserved = -1,
 				served = -1;
 
 	if (m->nqueued == 0 || sift_max_derived_workers <= 0)
 		return -1;
-	mask = index_claims(m, claims, now, &dcap);
-	if (dcap.incr_avail <= 0)
+	mask = index_claims(m, claims, &derived_avail);
+	if (derived_avail <= 0)
 		return -1;
 	index_databases(m, dbs, now);
 	for (uint32 at = 0; at < m->nqueued; at++)
@@ -812,25 +663,10 @@ sift_maint_pick_derived_incr(const SiftMaintShmem *m, TimestampTz now, const Sif
 	return unserved >= 0 ? unserved : served;
 }
 
-int
-sift_maint_preempting_slot(const SiftMaintShmem *m, Oid db, uint32 my_score, TimestampTz now)
+bool
+sift_maint_step_interrupted(const SiftMaintShmem *m, SiftPacerTier tier, bool progressed, TimestampTz now)
 {
-	uint32		claims[CLAIM_SLOTS];
-	SiftDerivedCap dcap;
-	SlotWalk	walk;
-	uint32		mask;
-	int			d,
-				i;
-
-	if (m->nqueued == 0 || my_score == 0 || !OidIsValid(db) || sift_maint_db_held(m, db, now) ||
-		sift_maint_db_worker_count(m, db) > db_claims(m, db) || !db_chain(m, db, &d))
-		return -1;
-	mask = index_claims(m, claims, now, &dcap);
-	for (walk = slot_walk(m, d); (i = slot_walk_next(&walk)) >= 0;)
-		if (m->slot[i].score > my_score && derived_cap_allows(m, &m->slot[i], &dcap) &&
-			slot_free(m, claims, mask, &m->slot[i], db, true, now))
-			return i;
-	return -1;
+	return progressed && tier > SIFT_TIER_P0 && sift_maint_p0_starving(m, now);
 }
 
 void
