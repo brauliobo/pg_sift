@@ -857,8 +857,6 @@ over_budget(const SiftAggGroup *g)
 void
 group_spill_if_over(SiftAggGroup *g)
 {
-	bool		has_ht = false;
-
 	group_note_peak(g);
 	group_mem_check(g, false);
 	if (g->dist_put != NULL || g->frozen || group_rows_sorting(g))
@@ -878,9 +876,7 @@ group_spill_if_over(SiftAggGroup *g)
 	}
 	else if (!over_budget(g))
 		return;
-	for (int s = 0; s < g->nsets; s++)
-		has_ht |= g->set[s].nk > 0;
-	if (!has_ht)
+	if (!group_can_freeze(g))
 		return;
 	if (g->gen != NULL && !group_states_spill(g))
 	{
