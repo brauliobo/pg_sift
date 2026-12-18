@@ -937,11 +937,15 @@ test_f1_retry_deadline_preserved(void)
 	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
 }
 
+#include "core/maint/sched_refresh.h"
+
 int
 main(void)
 {
 	sift_limit_eff[SIFT_LIM_maint_workers] = SIFT_MAINT_MAX_WORKERS;
 	test_req_merge();
+	test_refresh_batch_vs_shared();
+	test_refresh_post_claim_and_guards();
 	test_busy_db();
 	test_large_host();
 	test_multitenant_queue();
