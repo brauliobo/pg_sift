@@ -80,11 +80,17 @@ void
 sift_f2_scope_dim_sets_prepare(CustomScanState *css, const ScopeSpec *sp, const SiftF2Scope *sc, SiftScopeDimExec *dx)
 {
 	const List *exprs = ((CustomScan *) css->ss.ps.plan)->custom_exprs;
-	const int	base = sp->key_given + sp->nlo + sp->nhi;
+	SiftScopeInputLayout layout;
 
+	sift_agg_scope_input_layout(sp, -1, list_length(exprs), &layout);
 	for (int f = 0; f < sp->ndim_filters; f++)
 		if (sp->dim_filters[f].op == SDFLT_IN_SET)
-			prepare_set(ExecInitExpr(list_nth(exprs, base + (int) sp->dim_filters[f].ival), &css->ss.ps), css->ss.ps.ps_ExprContext, sc, &dx->filters[f].set);
+		{
+			const int	idx = (int) sp->dim_filters[f].ival;
+
+			SIFT_INVARIANT(idx >= 0 && idx < layout.expr_dim_sets.n, "scope dim_set index %d out of range %d", idx, layout.expr_dim_sets.n);
+			prepare_set(ExecInitExpr(list_nth(exprs, layout.expr_dim_sets.at + idx), &css->ss.ps), css->ss.ps.ps_ExprContext, sc, &dx->filters[f].set);
+		}
 }
 
 static bool

@@ -320,15 +320,15 @@ bool
 sift_f2_scope_lookup_prepare(CustomScanState *css, const ScopeSpec *sp, SiftScopeLookupState **out)
 {
 	const List *exprs = ((CustomScan *) css->ss.ps.plan)->custom_exprs;
-	const int	ps_base = 1 + sp->ndim_joins + (sp->key_rel ? 1 : 0) + (sp->has_member_rel ? 1 : 0);
+	SiftScopeInputLayout layout;
 	const Size	budget = sift_mem_budget_bytes(SIFT_BUDGET_WORK_MEM, 1, 2);
 	MemoryContext lcx;
 	MemoryContext old;
 	SiftScopeLookupState *ls;
 	Size		used_bytes;
-	int			n_nulls = 0;
 	int			expr_at;
 
+	sift_agg_scope_input_layout(sp, list_length(css->custom_ps), list_length(exprs), &layout);
 	sift_f2_scope_lookup_free(out);
 	lcx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg scope lookup");
 	old = MemoryContextSwitchTo(lcx);
@@ -355,8 +355,7 @@ sift_f2_scope_lookup_prepare(CustomScanState *css, const ScopeSpec *sp, SiftScop
 	}
 	for (int k = 0; k < sp->nlookups; k++)
 	{
-		if (ps_base + k >= list_length(css->custom_ps) ||
-			!prepare_one_lookup((PlanState *) list_nth(css->custom_ps, ps_base + k),
+		if (!prepare_one_lookup((PlanState *) list_nth(css->custom_ps, layout.ps_lookups.at + k),
 								&sp->lookups[k], sp, ls->map_key_datums, &ls->tables[k], &used_bytes, budget))
 		{
 			MemoryContextSwitchTo(old);
@@ -379,16 +378,8 @@ sift_f2_scope_lookup_prepare(CustomScanState *css, const ScopeSpec *sp, SiftScop
 		get_typlenbyval(lg->type, &ls->groups[s].typlen, &ls->groups[s].typbyval);
 		ls->groups[s].eq = &tc->eq_opr_finfo;
 		ls->groups[s].hash = &tc->hash_proc_finfo;
-		if (sp->lookups[lg->lookup].left)
-			n_nulls += lg->has_map_key ? sp->nmap_active : 1;
 	}
-	expr_at = list_length(exprs) - (sp->has_member_cover ? 1 : 0) - n_nulls;
-	if (expr_at < 0)
-	{
-		MemoryContextSwitchTo(old);
-		MemoryContextDelete(lcx);
-		return false;
-	}
+	expr_at = layout.expr_lookup_nulls.at;
 	if (sp->nlookup_groups > 0)
 	{
 		ls->map_null_vals = palloc0_array(Datum *, sp->nlookup_groups);
@@ -429,6 +420,7 @@ sift_f2_scope_lookup_prepare(CustomScanState *css, const ScopeSpec *sp, SiftScop
 				datumCopy(val, ls->groups[s].typbyval, ls->groups[s].typlen);
 		}
 	}
+	SIFT_INVARIANT(expr_at == layout.expr_lookup_nulls.at + layout.expr_lookup_nulls.n, "scope lookup_null_exprs count mismatch");
 	MemoryContextSwitchTo(old);
 	*out = ls;
 	return true;

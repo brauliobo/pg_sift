@@ -253,12 +253,17 @@ sift_f2_scope_verify_member_cover(CustomScanState *css, const ScopeSpec *sp, Rel
 	}
 	else if (sp->has_member_rel)
 	{
-		const int	idx = 1 + sp->ndim_joins + (sp->key_rel ? 1 : 0);
-		PlanState  *ps = list_nth(css->custom_ps, idx);
+		SiftScopeInputLayout layout;
+		PlanState  *ps;
 		uint8	   *seen = nlive > 0 ? palloc0(((Size) nlive + 7) / 8) : NULL;
 		int			nseen = 0;
 		bool		bad = false;
-		MemoryContext old_cx = MemoryContextSwitchTo(ps->state->es_query_cxt);
+		MemoryContext old_cx;
+
+		sift_agg_scope_input_layout(sp, list_length(css->custom_ps), -1, &layout);
+		SIFT_INVARIANT(layout.ps_member_rel >= 0, "scope member_rel child missing from layout");
+		ps = list_nth(css->custom_ps, layout.ps_member_rel);
+		old_cx = MemoryContextSwitchTo(ps->state->es_query_cxt);
 
 		for (;;)
 		{

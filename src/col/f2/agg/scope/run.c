@@ -87,28 +87,35 @@ scope_begin(CustomScanState *node, EState *estate, int eflags)
 		st->km = sift_f2_scope_plan_keymap(st->rel, st->spec->summary_oid, st->spec->ord);
 	foreach_ptr(Plan, child, cs->custom_plans)
 		node->custom_ps = lappend(node->custom_ps, ExecInitNode(child, estate, eflags));
-	if (st->spec->key_given)
 	{
-		st->key = ExecInitExpr(linitial(cs->custom_exprs), &node->ss.ps);
-		st->key_type = st->spec->key_array ? get_element_type(exprType(linitial(cs->custom_exprs))) : exprType(linitial(cs->custom_exprs));
-	}
-	{
-		const int	periods = Max(st->spec->nperiods, 1);
-		int			expr_at = st->spec->key_given;
+		SiftScopeInputLayout layout;
 
-		sift_f2_scope_init_bound_exprs(&node->ss.ps, cs->custom_exprs, periods * st->spec->nlo, &expr_at, &st->lo, &st->lo_type);
-		sift_f2_scope_init_bound_exprs(&node->ss.ps, cs->custom_exprs, periods * st->spec->nhi, &expr_at, &st->hi, &st->hi_type);
-		if (st->spec->topk && st->spec->limit == 0)
-			st->limit = ExecInitExpr(list_nth(cs->custom_exprs, expr_at++), &node->ss.ps);
-		if (st->spec->topk && st->spec->offset < 0)
-			st->offset = ExecInitExpr(list_nth(cs->custom_exprs, expr_at++), &node->ss.ps);
-	}
-	if (st->spec->has_member_cover && cs->custom_exprs != NIL)
-	{
-		Expr	   *expr = llast(cs->custom_exprs);
+		sift_agg_scope_input_layout(st->spec, list_length(node->custom_ps), list_length(cs->custom_exprs), &layout);
+		if (layout.expr_key >= 0)
+		{
+			Expr	   *kexpr = list_nth(cs->custom_exprs, layout.expr_key);
 
-		st->member_cover = ExecInitExpr(expr, &node->ss.ps);
-		st->member_cover_type = exprType((Node *) expr);
+			st->key = ExecInitExpr(kexpr, &node->ss.ps);
+			st->key_type = st->spec->key_array ? get_element_type(exprType((Node *) kexpr)) : exprType((Node *) kexpr);
+		}
+		{
+			int			expr_at = layout.expr_lo.at;
+
+			sift_f2_scope_init_bound_exprs(&node->ss.ps, cs->custom_exprs, layout.expr_lo.n, &expr_at, &st->lo, &st->lo_type);
+			SIFT_INVARIANT(expr_at == layout.expr_hi.at, "scope lo_exprs end %d does not match hi_exprs start %d", expr_at, layout.expr_hi.at);
+			sift_f2_scope_init_bound_exprs(&node->ss.ps, cs->custom_exprs, layout.expr_hi.n, &expr_at, &st->hi, &st->hi_type);
+			if (layout.expr_limit >= 0)
+				st->limit = ExecInitExpr(list_nth(cs->custom_exprs, layout.expr_limit), &node->ss.ps);
+			if (layout.expr_offset >= 0)
+				st->offset = ExecInitExpr(list_nth(cs->custom_exprs, layout.expr_offset), &node->ss.ps);
+		}
+		if (layout.expr_member_cover >= 0)
+		{
+			Expr	   *expr = list_nth(cs->custom_exprs, layout.expr_member_cover);
+
+			st->member_cover = ExecInitExpr(expr, &node->ss.ps);
+			st->member_cover_type = exprType((Node *) expr);
+		}
 	}
 	if (st->spec->topk)
 		st->scan_spec = sift_agg_spec_unpack(lsecond(cs->custom_private), estate->es_param_list_info);
@@ -118,8 +125,12 @@ static bool
 key_list(ScopeState *st, int64 **keys, uint32 *nkeys)
 {
 	const ScopeSpec *sp = st->spec;
-	const SiftScopeKeyArgs a = {.key = st->key,.key_type = st->key_type,.array = sp->key_array,.km = st->km,.ec = st->css.ss.ps.ps_ExprContext,
-	.rel = sp->key_rel ? list_nth(st->css.custom_ps, 1 + sp->ndim_joins) : NULL,.n_group_cols = sp->nkey_rel_groups};
+	SiftScopeInputLayout layout;
+	SiftScopeKeyArgs a;
+
+	sift_agg_scope_input_layout(sp, list_length(st->css.custom_ps), -1, &layout);
+	a = (SiftScopeKeyArgs) {.key = st->key,.key_type = st->key_type,.array = sp->key_array,.km = st->km,.ec = st->css.ss.ps.ps_ExprContext,
+		.rel = layout.ps_key_rel >= 0 ? list_nth(st->css.custom_ps, layout.ps_key_rel) : NULL,.n_group_cols = sp->nkey_rel_groups};
 
 	if (sift_f2_scope_key_list(&a, keys, nkeys, &st->kr_vals, &st->kr_nulls))
 		return true;
@@ -306,6 +317,27 @@ months_exact(const ScopeState *st)
 	return !st->spec->by_month || st->spec->month_utc || sift_scope_monthmap_tz_safe(st->spec->month_zoned, zone_is_utc(session_timezone));
 }
 
+typedef struct SavedSource
+{
+	ScopeSpec  *spec;
+	Relation	rel;
+	SiftKeyMap *km;
+} SavedSource;
+
+static inline SavedSource
+save_source(const ScopeState *st)
+{
+	return (SavedSource) {st->spec, st->rel, st->km};
+}
+
+static inline void
+restore_source(ScopeState *st, SavedSource saved)
+{
+	st->spec = saved.spec;
+	st->rel = saved.rel;
+	st->km = saved.km;
+}
+
 typedef struct OpenSource
 {
 	ScopeSpec  *spec;
@@ -346,7 +378,6 @@ open_source(ScopeState *st, EState *estate, SiftScopeSpan span, OpenSource *os)
 static bool
 read_open_source(ScopeState *st, const SiftScopeMonthWindow *w, OpenSource *os)
 {
-	ScopeSpec	dim_sp = *os->spec;
 	SiftF2Scope *sc = os->sc;
 	const uint64 saved_keys = st->keys_read;
 	bool		ok;
@@ -358,16 +389,14 @@ read_open_source(ScopeState *st, const SiftScopeMonthWindow *w, OpenSource *os)
 	st->kr_vals = os->kr_vals;
 	st->kr_nulls = os->kr_nulls;
 	st->keys_read = 0;
-	if (dim_sp.nperiods > 1)
-		dim_sp.nlo *= dim_sp.nperiods, dim_sp.nhi *= dim_sp.nperiods; /* dim_set_exprs follow all period bounds */
 	memset(&st->dim_ext, 0, sizeof(st->dim_ext));
 	st->dim_ext.w_cur = st->w_cur;
 	st->dim_ext.lookup = st->lookup;
 	if (st->spec->has_dim_usage || st->spec->nlookups > 0)
 	{
 		const bool	use_ext = sift_f2_scope_dim_ext_needed(&st->css, st->spec) || st->time_grain != SCOPE_GRAIN_MONTH;
-		const int	rc = use_ext ? sift_f2_scope_dim_ext_prepare(&st->css, &dim_sp, sc, &st->dx, &st->dim_ext, false) :
-			sift_f2_scope_dim_prepare(&st->css, &dim_sp, sc, &st->dx);
+		const int	rc = use_ext ? sift_f2_scope_dim_ext_prepare(&st->css, st->spec, sc, &st->dx, &st->dim_ext, false) :
+			sift_f2_scope_dim_prepare(&st->css, st->spec, sc, &st->dx);
 		if (rc == 0)
 		{
 			st->fallback = "dimension values cannot be resolved";
@@ -395,7 +424,7 @@ read_open_source(ScopeState *st, const SiftScopeMonthWindow *w, OpenSource *os)
 		st->buf_cubes = false;
 		if (ok)
 			ok = sift_f2_scope_collect_active_fks(st->spec, st->pcubes, st->npending, &st->dim_ext) &&
-				sift_f2_scope_dim_ext_prepare(&st->css, &dim_sp, sc, &st->dx, &st->dim_ext, true) == 1;
+				sift_f2_scope_dim_ext_prepare(&st->css, st->spec, sc, &st->dx, &st->dim_ext, true) == 1;
 		for (int i = 0; i < st->npending; i++)
 		{
 			if (ok && !st->inexact)
@@ -419,9 +448,7 @@ read_open_source(ScopeState *st, const SiftScopeMonthWindow *w, OpenSource *os)
 static bool
 read_open_sources(ScopeState *st, OpenSource *opened, int nopened, const SiftScopeMonthWindow *w)
 {
-	Relation	first = st->rel;
-	ScopeSpec  *spec0 = st->spec;
-	SiftKeyMap *km = st->km;
+	const SavedSource saved = save_source(st);
 	bool		ok = true;
 	SiftErrCtx	ctx;
 	SiftScopeMerge *merge = nopened != 1 ? sift_scope_merge_begin(st->spec) : NULL;
@@ -441,9 +468,7 @@ read_open_sources(ScopeState *st, OpenSource *opened, int nopened, const SiftSco
 	}
 	PG_FINALLY();
 	{
-		st->spec = spec0;
-		st->rel = first;
-		st->km = km;
+		restore_source(st, saved);
 		st->sc = NULL;
 		st->merge = NULL;
 	}
@@ -504,9 +529,7 @@ scope_run(ScopeState *st, EState *estate)
 	if (st->from_summary && nscopes > 0)
 	{
 		const SiftScopeSpan span = sift_f2_scope_union_window_spans(wins, np);
-		Relation	first = st->rel;
-		ScopeSpec  *spec0 = st->spec;
-		SiftKeyMap *km = st->km;
+		const SavedSource saved = save_source(st);
 		SiftErrCtx	ctx;
 
 		PG_TRY();
@@ -520,10 +543,10 @@ scope_run(ScopeState *st, EState *estate)
 				if (idx > 0)
 				{
 					st->rel = spec->is_table ? table_open(spec->relid, AccessShareLock) : index_open(spec->relid, AccessShareLock);
-					st->km = km == NULL ? NULL : sift_f2_scope_plan_keymap(st->rel, spec->summary_oid, spec->ord);
+					st->km = saved.km == NULL ? NULL : sift_f2_scope_plan_keymap(st->rel, spec->summary_oid, spec->ord);
 				}
 				else
-					st->rel = first, st->km = km;
+					st->rel = saved.rel, st->km = saved.km;
 				opened[idx].rel = st->rel;
 				nopened = idx + 1;
 				sift_errctx_push(&ctx, RelationGetRelid(st->rel));
@@ -532,9 +555,7 @@ scope_run(ScopeState *st, EState *estate)
 				if (!st->from_summary)
 					break;
 			}
-			st->spec = spec0;
-			st->rel = first;
-			st->km = km;
+			restore_source(st, saved);
 			if (st->from_summary && st->spec->nlookups > 0 &&
 				!sift_f2_scope_lookup_prepare(&st->css, st->spec, &st->lookup))
 			{
@@ -563,12 +584,10 @@ scope_run(ScopeState *st, EState *estate)
 					sift_f2_scope_close(opened[i].sc);
 				}
 				st->keys_read += opened[i].keys_read;
-				if (opened[i].rel != NULL && opened[i].rel != first)
+				if (opened[i].rel != NULL && opened[i].rel != saved.rel)
 					relation_close(opened[i].rel, NoLock);
 			}
-			st->spec = spec0;
-			st->rel = first;
-			st->km = km;
+			restore_source(st, saved);
 			st->sc = NULL;
 			st->merge = NULL;
 			st->kr_vals = NULL;
@@ -692,7 +711,12 @@ static void
 scope_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 {
 	ScopeState *st = (ScopeState *) node;
-	const ScopeShow show = {st->rel, st->spec, st->spec->key_given ? linitial(((CustomScan *) node->ss.ps.plan)->custom_exprs) : NULL, st->started ? st->nkeys : -1, st->fallback};
+	const CustomScan *cs = (const CustomScan *) node->ss.ps.plan;
+	SiftScopeInputLayout layout;
+	ScopeShow	show;
+
+	sift_agg_scope_input_layout(st->spec, -1, list_length(cs->custom_exprs), &layout);
+	show = (ScopeShow) {st->rel, st->spec, layout.expr_key >= 0 ? list_nth(cs->custom_exprs, layout.expr_key) : NULL, st->started ? st->nkeys : -1, st->fallback};
 
 	ExplainPropertyText(st->spec->is_table && !OidIsValid(st->spec->summary_oid) ? "Table" : "Index", get_rel_name(OidIsValid(st->spec->summary_oid) ? st->spec->summary_oid : st->spec->relid), es);
 	if (list_length(st->scopes) != 1)

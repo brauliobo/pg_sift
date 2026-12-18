@@ -360,9 +360,10 @@ dim_prepare_common(CustomScanState *css, const ScopeSpec *sp, SiftF2Scope *sc,
 				   SiftScopeDimExec *dx, SiftScopeDimExt *ext, bool retry_active)
 {
 	const List *exprs = ((CustomScan *) css->ss.ps.plan)->custom_exprs;
-	int			n_sets = 0;
+	SiftScopeInputLayout layout;
 	int			expr_at;
 
+	sift_agg_scope_input_layout(sp, list_length(css->custom_ps), list_length(exprs), &layout);
 	if (!retry_active)
 	{
 		dx->joins = palloc0_array(SiftScopeJoinKeys, sp->ndim_joins);
@@ -376,12 +377,9 @@ dim_prepare_common(CustomScanState *css, const ScopeSpec *sp, SiftF2Scope *sc,
 	}
 	for (int k = 0; k < sp->ndim_joins; k++)
 	{
-		int			rc;
+		const int	rc = prepare_one_dim_join((PlanState *) list_nth(css->custom_ps, layout.ps_dim_joins.at + k), sp,
+											  &dx->joins[k].keys, &dx->joins[k].nkeys, ext, k, retry_active);
 
-		if (1 + k >= list_length(css->custom_ps))
-			return 0;
-		rc = prepare_one_dim_join((PlanState *) list_nth(css->custom_ps, 1 + k), sp,
-								  &dx->joins[k].keys, &dx->joins[k].nkeys, ext, k, retry_active);
 		if (rc <= 0)
 			return rc;
 	}
@@ -404,9 +402,7 @@ dim_prepare_common(CustomScanState *css, const ScopeSpec *sp, SiftF2Scope *sc,
 	{
 		const ScopeDimFilter *flt = &sp->dim_filters[f];
 
-		if (flt->op == SDFLT_IN_SET)
-			n_sets++;
-		else if (flt->op == SDFLT_EQ_STR)
+		if (flt->op == SDFLT_EQ_STR)
 		{
 			const char *s = strVal(list_nth(sp->dim_strs, flt->str_idx));
 			const int64 code = sift_scope_dict_find(&sc->meta, s, (uint32) strlen(s));
@@ -418,7 +414,7 @@ dim_prepare_common(CustomScanState *css, const ScopeSpec *sp, SiftF2Scope *sc,
 	sift_f2_scope_dim_sets_prepare(css, sp, sc, dx);
 	if (ext != NULL)
 	{
-		expr_at = sp->key_given + sp->nlo + sp->nhi + n_sets;
+		expr_at = layout.expr_dim_nulls.at;
 		for (int s = 0; s < sp->ngroup_dims; s++)
 		{
 			const int	jk = sp->dim_groups[s].join;
@@ -432,6 +428,7 @@ dim_prepare_common(CustomScanState *css, const ScopeSpec *sp, SiftF2Scope *sc,
 			val = ExecEvalExprSwitchContext(ExecInitExpr(ne, &css->ss.ps), css->ss.ps.ps_ExprContext, &group->null_isnull);
 			group->null_val = group->null_isnull ? (Datum) 0 : datumCopy(val, group->typbyval, group->typlen);
 		}
+		SIFT_INVARIANT(expr_at == layout.expr_dim_nulls.at + layout.expr_dim_nulls.n, "scope dim_null_exprs count mismatch");
 		for (int k = 0; k < sp->ndim_joins; k++)
 			if (sp->dim_joins[k].left && sp->dim_joins[k].nfilters > 0)
 				ext->joins[k].filter_nulls = palloc0_array(bool, sp->dim_joins[k].nfilters);
@@ -457,6 +454,7 @@ dim_prepare_common(CustomScanState *css, const ScopeSpec *sp, SiftF2Scope *sc,
 				ext->fclause_code[j] = pg_strtoint64(s);
 			}
 		}
+		expr_at = layout.expr_dim_flt_nulls.at;
 		foreach_ptr(List, ref, sp->join_filter_refs)
 		{
 			const int	jk = linitial_int(ref);
@@ -472,6 +470,7 @@ dim_prepare_common(CustomScanState *css, const ScopeSpec *sp, SiftF2Scope *sc,
 				nulls[slot] = !fn && DatumGetBool(fd);
 			}
 		}
+		SIFT_INVARIANT(expr_at == layout.expr_dim_flt_nulls.at + layout.expr_dim_flt_nulls.n, "scope dim_flt_null_exprs count mismatch");
 		if (!derived_dims_prepare(css, sp, ext))
 			return 0;
 	}
