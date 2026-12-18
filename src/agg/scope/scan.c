@@ -699,8 +699,13 @@ scan_members(ScopeScanState *st, ScopeScanSource *source, EState *estate)
 		return;
 	}
 	ArrayType  *members = use_hash_filter(source) ? NULL : construct_array(m->member, m->n, att->atttypid, att->attlen, att->attbyval, att->attalign);
-	SiftAggScanSrc src = {.spec = spec,.heap = source->heap,.index = source->rel,.router = source->router,.keys = source->keys,.nkeys = source->nkeys + (members != NULL),.rtkeys = source->rtkeys,
-	.nrt = source->nrt,.ops = source->ops};
+	SiftAggScanSrc src = sift_agg_scan_src_make(spec, source->heap, source->rel, source->ops);
+
+	src.router = source->router;
+	src.keys = source->keys;
+	src.nkeys = source->nkeys + (members != NULL);
+	src.rtkeys = source->rtkeys;
+	src.nrt = source->nrt;
 
 	if (members != NULL)
 		sift_agg_scope_member_key(&src.keys[source->nkeys], source->spec->member_col, members);

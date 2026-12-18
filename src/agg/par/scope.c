@@ -252,7 +252,7 @@ sift_agg_scope_worker(dsm_segment *seg, shm_toc *toc)
 		spec->scope_weights = weights_attach(weights);
 	Relation	index = index_open(spec->relid, AccessShareLock);
 	Relation	heap = table_open(index->rd_index->indrelid, AccessShareLock);
-	SiftAggScanSrc src = {.spec = spec,.heap = heap,.index = index,.ops = sift_store_ops_require(spec->relid, false)};
+	SiftAggScanSrc src = sift_agg_scan_src_make(spec, heap, index, sift_store_ops_require(spec->relid, false));
 	SiftAggParEngine eng;
 
 	sift_agg_qual_scankeys(NULL, spec->jsonqual, index, spec->indexqual, 1, &src.keys, &src.nkeys, &src.rtkeys, &src.nrt);

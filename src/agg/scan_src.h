@@ -35,6 +35,14 @@ typedef struct SiftAggScanSrc
 	SiftRowsKeep keep;			/* what the format keeps of a row Top-N from one run of the node to the next */
 } SiftAggScanSrc;
 
+/* Build a complete scan source for an already-opened index (index != NULL) or sift_table (index == NULL). */
+static inline SiftAggScanSrc
+sift_agg_scan_src_make(const struct SiftAggSpec *spec, Relation heap, Relation index, const SiftStoreOps *ops)
+{
+	Assert(spec != NULL && heap != NULL && ops != NULL);
+	return (SiftAggScanSrc) {.spec = spec, .heap = heap, .index = index, .ops = ops};
+}
+
 /*
  * Where an executor starts to read a source, opened by sift_agg_source_open: a plan made before the index went out of service is refused with SQLSTATE 40001 and planned again without it
  * (core/quarantine/quarantine.h), the scan counts in pg_stat_user_indexes (an index) or pg_stat_user_tables (a sift_table), and a SERIALIZABLE transaction takes the read lock of the whole table the scan reads, which a writer of another transaction is told about

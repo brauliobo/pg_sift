@@ -811,7 +811,8 @@ sift_agg_map_list_lookup_init(UnRun *u, const SiftAggSpec *spec, const SiftAggEl
 	sift_agg_two_classify_mapping_dim(&ext, key_lookup_dims);
 	ext.dead_lookup.dim_states = sift_agg_star_dim_states(u->star);
 	{
-		const SiftAggScanSrc fact = {.spec = spec, .heap = u->vet.heap, .index = u->host};
+		const SiftAggScanSrc fact = sift_agg_scan_src_make(spec, u->vet.heap, u->table ? NULL : u->host,
+														   sift_store_ops_require(RelationGetRelid(u->host), u->table));
 
 		sift_two_bind_dead_lookup_plan(&x->dim[dead_left],
 									   sift_agg_star_dim_ps(u->star, dead_left),
