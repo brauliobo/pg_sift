@@ -315,3 +315,4 @@ installcheck-agg/two/scope_route_stream_arms
 installcheck-agg/two/preagg_restart_progress
 installcheck-agg/scope/bound_layout_rescan_partitions
 installcheck-agg/preagg/shared_rollup_scan
+installcheck-col/track/same_xact_repeat
