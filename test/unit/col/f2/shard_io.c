@@ -161,9 +161,10 @@ sift_l0_slab_request_flush_ex(Relation rel, uint64 part_id, const uint8 *key_lo,
 	requeued_flushes++;
 }
 
-void
+bool
 sift_l0_slab_read(Relation rel, uint64 part_id, BlockNumber head, SiftRowBuf *rb, const SiftPartSpec *spec, Snapshot snap, BlockNumber **pages, int *npages)
 {
+	return false;
 }
 
 bool

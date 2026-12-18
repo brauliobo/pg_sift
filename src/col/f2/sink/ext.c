@@ -637,9 +637,10 @@ begin_slab(SiftF2Pull *p)
 	p->slab_pending = false;
 /* check-memory: allow bounded to one micro-slab: SIFT_L0_SLAB_MAX_PAGES pages */
 	p->rb = sift_rowbuf_new(&f->spec);
-	sift_f2_pull_read_slab(p, f, &pages, &npages);
+	const bool	href = sift_f2_pull_read_slab(p, f, &pages, &npages);
+
 	p->is_slab = true;
-	p->slab_visible = p->snap != NULL && sift_l0_slab_is_href(p->index, p->e->part_id, p->l0_head);
+	p->slab_visible = p->snap != NULL && href;
 	p->gm = NULL;
 	p->n = p->rb->n;
 	p->off = 0;

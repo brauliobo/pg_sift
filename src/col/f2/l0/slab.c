@@ -896,7 +896,7 @@ sift_l0_slab_tid_bounds(Relation rel, uint64 part_id, BlockNumber head, const Si
 	*tid_max = st.tid_max;
 }
 
-static void
+static bool
 read_slab(Relation rel, uint64 part_id, BlockNumber head, SiftRowBuf *rb, const SiftPartSpec *spec, Snapshot snap, uint64 tid, const bool *want_cols, BlockNumber **pages, int *npages)
 {
 	Buffer first = sift_blk_read(rel, head, BUFFER_LOCK_SHARE);
@@ -910,17 +910,18 @@ read_slab(Relation rel, uint64 part_id, BlockNumber head, SiftRowBuf *rb, const 
 	}
 	else
 		read_batches(rel, part_id, head, rb, spec, tid, want_cols, first, pages, npages);
+	return href;
 }
 
-void
+bool
 sift_l0_slab_read(Relation rel, uint64 part_id, BlockNumber head, SiftRowBuf *rb, const SiftPartSpec *spec, Snapshot snap, BlockNumber **pages, int *npages)
-{ read_slab(rel, part_id, head, rb, spec, snap, 0, NULL, pages, npages); }
-void
+{ return read_slab(rel, part_id, head, rb, spec, snap, 0, NULL, pages, npages); }
+bool
 sift_l0_slab_read_cols(Relation rel, uint64 part_id, BlockNumber head, SiftRowBuf *rb, const SiftPartSpec *spec, Snapshot snap, const bool *want_cols, BlockNumber **pages, int *npages)
-{ read_slab(rel, part_id, head, rb, spec, snap, 0, want_cols, pages, npages); }
-void
+{ return read_slab(rel, part_id, head, rb, spec, snap, 0, want_cols, pages, npages); }
+bool
 sift_l0_slab_read_tid(Relation rel, uint64 part_id, BlockNumber head, SiftRowBuf *rb, const SiftPartSpec *spec, Snapshot snap, uint64 tid)
-{ read_slab(rel, part_id, head, rb, spec, snap, tid, NULL, NULL, NULL); }
+{ return read_slab(rel, part_id, head, rb, spec, snap, tid, NULL, NULL, NULL); }
 
 bool
 sift_l0_slab_write_part(Relation rel, uint64 part_id, const SiftPartSpec *spec, SiftRowBuf *rb, SiftPartDesc *d, const SiftPartAdmission *admission)
