@@ -144,6 +144,7 @@ TESTING_REGRESS += col/f2/maint_regress
 TESTING_REGRESS += col/f2/maint_starve_clear
 TESTING_REGRESS += col/f2/maintenance_cost
 TESTING_REGRESS += col/f2/marks_prewhere
+TESTING_REGRESS += col/f2/merge_step_reclaim
 TESTING_REGRESS += col/f2/mergejoin_mark
 TESTING_REGRESS += col/f2/mergetree_manifest_scale
 TESTING_REGRESS += col/f2/meta_marks_suite

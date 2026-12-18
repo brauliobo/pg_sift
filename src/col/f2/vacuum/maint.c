@@ -700,6 +700,7 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 				sift_f2_pace_pay();
 				if (!sift_maint_step_spent(budget))
 					(void) sift_compact_pack_tails(rel);
+				sift_fsm_reclaim_maintenance(rel);
 				if (sift_maint_step_spent(budget))
 					r = SIFT_MSTEP_MORE;
 				break;
