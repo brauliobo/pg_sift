@@ -422,6 +422,8 @@
 	X(col_stage_delete_index_deletes_visits, col_stage_delete, count, observed, sum, visit, "index_deletes.visits", NULL, "report", "col/f2/l0/stage_del.c@index_deletes", "") \
 	X(col_stage_delete_stage_del_index_reset_visits, col_stage_delete, count, observed, sum, visit, "stage_del_index_reset.visits", NULL, "report", "col/f2/l0/stage_del.c@sift_stage_del_index_reset", "") \
 	X(col_stage_delete_stage_del_stream_visits, col_stage_delete, count, observed, sum, visit, "stage_del_stream.visits", NULL, "report", "col/f2/l0/stage_del.c@sift_stage_del_stream", "") \
+	X(col_derived_demand_aborted_rows_visits, col_derived_demand, count, observed, sum, visit, "aborted_rows.visits", NULL, "report", "col/f2/derived/am_base.c@drop_aborted_rows", "") \
+	X(col_derived_demand_flushed_rows_visits, col_derived_demand, count, observed, sum, visit, "flushed_rows.visits", NULL, "report", "col/f2/l0/stage_flush.c@note_flushed_rows", "") \
 	X(col_derived_fair_cursor_derived_carry_records_visits, col_derived_fair_cursor, count, observed, sum, visit, "derived_carry_records.visits", NULL, "report", "col/f2/derived/ledger.c@sift_derived_carry_records", "") \
 	X(col_derived_fair_cursor_derived_copy_granule_prefix_visits, col_derived_fair_cursor, count, observed, sum, visit, "derived_copy_granule_prefix.visits", NULL, "report", "col/f2/derived/ledger.c@sift_derived_copy_granule_prefix", "") \
 	X(col_derived_fair_cursor_derived_copy_granule_suffix_visits, col_derived_fair_cursor, count, observed, sum, visit, "derived_copy_granule_suffix.visits", NULL, "report", "col/f2/derived/ledger.c@sift_derived_copy_granule_suffix", "") \

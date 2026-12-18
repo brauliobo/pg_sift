@@ -1,0 +1,33 @@
+{
+  "operation": "col.derived",
+  "feature": "Derived refresh demand",
+  "variant": "demand",
+  "entry": "col/f2/l0/stage_flush.c@note_flushed_rows",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "demand",
+  "phase": "demand",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/derived/am_base.c@drop_aborted_rows"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "col/f2/l0/stage_flush.c@note_flushed_rows",
+  "sites": {
+    "aborted_rows.visits": "col/f2/derived/am_base.c@drop_aborted_rows"
+  },
+  "resources": [
+    ["aborted_rows.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["flushed_rows.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_derived/demand",
+  "fixture": "test/sql/col/f2/derived_rollback_demand.sql",
+  "path": "row demand of flushed and rolled-back rows",
+  "oracle": "refresh requests and heap parity after savepoint rollbacks",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

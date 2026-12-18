@@ -231,7 +231,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `dbf484bbbcb33b55c018d1209e71f0255613b8c5cf95df0e6c35dbf944a12904`.
+Schema 1, `68fae5e749e97d4a9cb076853e06bee34390e5cea11b8375e27ead4932a2a1f0`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -660,6 +660,8 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.stage.delete` | `index_deletes.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/stage_del.c@index_deletes` | `col_stage/delete` |
 | `col.stage.delete` | `stage_del_index_reset.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/stage_del.c@sift_stage_del_index_reset` | `col_stage/delete` |
 | `col.stage.delete` | `stage_del_stream.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/stage_del.c@sift_stage_del_stream` | `col_stage/delete` |
+| `col.derived.demand` | `aborted_rows.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/am_base.c@drop_aborted_rows` | `col_derived/demand` |
+| `col.derived.demand` | `flushed_rows.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/stage_flush.c@note_flushed_rows` | `col_derived/demand` |
 | `col.derived.fair_cursor` | `derived_carry_records.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger.c@sift_derived_carry_records` | `col_derived/fair_cursor` |
 | `col.derived.fair_cursor` | `derived_copy_granule_prefix.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger.c@sift_derived_copy_granule_prefix` | `col_derived/fair_cursor` |
 | `col.derived.fair_cursor` | `derived_copy_granule_suffix.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger.c@sift_derived_copy_granule_suffix` | `col_derived/fair_cursor` |
