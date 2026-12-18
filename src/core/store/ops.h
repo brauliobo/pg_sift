@@ -140,12 +140,14 @@ typedef struct SiftOrderOps
 
 /*
  * 2. Pre-aggregates: whether the parts of the relation keep cubes (preagg is not off), and for the planner the share of its rows whose units the cubes answer for spec under quals (conjuncts
- * over the attributes of the table as Vars of varno 1), as the scan would bind them (NULL: the price credits no unit)
+ * over the attributes of the table as Vars of varno 1), as the scan would bind them (NULL: the price credits no unit); stored_share: the share of the rows of a planned spec the
+ * executor folds from stored cubes, those of the derived preaggregate the plan chose or else those of the parts (the rest it reads raw)
  */
 typedef struct SiftPreaggOps
 {
 	bool		(*keeps_cubes) (Oid relid, bool is_table);
 	double		(*answered) (Oid relid, bool is_table, const struct SiftAggSpec *spec, List *quals);
+	double		(*stored_share) (const struct SiftAggSpec *spec);
 } SiftPreaggOps;
 
 /* The leaves of the facts the summary of a scope keeps, as columns of the relation that keeps it (the attribute of a table, the position in an index) */

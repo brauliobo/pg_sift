@@ -777,6 +777,7 @@ two_arm_cost(const Path *arm_path, bool has_row_id, double *fold_cells)
 	const CustomPath *cp;
 	const SiftAggSpec *ispec;
 	const SiftStoreOps *ops;
+	double		stored = 0.0;
 
 	*fold_cells = arm_path->rows;
 	if (p != NULL && IsA(p, SubqueryScanPath))
@@ -800,14 +801,12 @@ two_arm_cost(const Path *arm_path, bool has_row_id, double *fold_cells)
 		*fold_cells = 1.0;
 		return (SIFT_OPEN_F2_PART_OPS + 2.0 * SIFT_SCOPE_PAGE_OPS) * cpu_operator_cost;
 	}
-	if (OidIsValid(ispec->derived_list_preagg) || OidIsValid(ispec->derived_preagg) ||
-		(ispec->ext != NULL && ispec->ext->unnest && ops != NULL && ops->preagg != NULL &&
-		 ops->preagg->keeps_cubes != NULL && ops->preagg->keeps_cubes(ispec->relid, ispec->is_table)))
-	{
-		*fold_cells = Max(arm_path->rows / sift_f2_granule_rows(), 1.0);
-		return Max(cp->path.total_cost - cp->path.rows * cpu_tuple_cost, 0.0);
-	}
-	return Max(cp->path.total_cost - cp->path.rows * cpu_tuple_cost * 0.5, 0.0);
+	if ((OidIsValid(ispec->derived_list_preagg) || OidIsValid(ispec->derived_preagg) || (ispec->ext != NULL && ispec->ext->unnest)) &&
+		ops != NULL && ops->preagg != NULL && ops->preagg->stored_share != NULL)
+		stored = ops->preagg->stored_share(ispec);
+	if (stored > 0.0)
+		*fold_cells = arm_path->rows * (1.0 - stored) + Max(arm_path->rows * stored / sift_f2_granule_rows(), 1.0);
+	return Max(cp->path.total_cost - cp->path.rows * cpu_tuple_cost * (0.5 + 0.5 * stored), 0.0);
 }
 
 static CustomPath *

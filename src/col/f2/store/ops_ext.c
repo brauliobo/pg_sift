@@ -12,6 +12,7 @@
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
 
+#include "agg/cost/derived_preagg.h"
 #include "agg/cube.h"
 #include "agg/settings.h"
 #include "agg/unnest/cells.h"
@@ -556,9 +557,32 @@ f2_preagg_answered(Oid relid, bool is_table, const SiftAggSpec *spec, List *qual
 	return answered * vis;
 }
 
+static double
+f2_preagg_stored_share(const SiftAggSpec *spec)
+{
+	const Oid	derived = OidIsValid(spec->derived_list_preagg) ? spec->derived_list_preagg : spec->derived_preagg;
+	Relation	base,
+				heap,
+				index;
+	double		share;
+
+	if (!OidIsValid(derived))
+		return f2_preagg_answered(spec->relid, spec->is_table, spec, NIL);
+	base = relation_open(spec->relid, AccessShareLock);
+	heap = spec->is_table ? base : relation_open(base->rd_index->indrelid, AccessShareLock);
+	index = relation_open(derived, AccessShareLock);
+	share = sift_agg_derived_preagg_share(heap, index, base);
+	relation_close(index, AccessShareLock);
+	if (heap != base)
+		relation_close(heap, AccessShareLock);
+	relation_close(base, AccessShareLock);
+	return share;
+}
+
 const SiftPreaggOps sift_f2_preagg_ops = {
 	.keeps_cubes = preagg_keeps_cubes,
-	.answered = f2_preagg_answered
+	.answered = f2_preagg_answered,
+	.stored_share = f2_preagg_stored_share
 };
 
 static bool

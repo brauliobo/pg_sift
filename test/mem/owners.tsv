@@ -3020,7 +3020,7 @@ col/f1_engine/store_ops_cal.c	loop	sift_f1_cal_key_vec
 col/f1_engine/store_ops_dict_count.c	allocate	bind_test sift_f1_dict_count_begin
 col/f1_engine/store_ops_dict_count.c	callback	offer
 col/f1_engine/store_ops_dict_count.c	loop	cmp_op holds sift_f1_heap_att_leaf
-col/f1_engine/store_ops_ext.c	callback	preagg_keeps_cubes
+col/f1_engine/store_ops_ext.c	callback	preagg_answered preagg_keeps_cubes
 col/f1_engine/store_ops_heap.c	allocate	sift_f1_src_fetch_doc
 col/f1_engine/store_ops_heap.c	allocate*2 loop	sift_f1_src_filter_types
 col/f1_engine/store_ops_heap.c	allocate*2 loop*3	sift_f1_src_read_types
@@ -5488,7 +5488,8 @@ col/f2/store/ops_ext.c	allocate loop	cube_granule_coverage
 col/f2/store/ops_ext.c	callback	jsonb_key_leaf order_lead_att preagg_keeps_cubes
 col/f2/store/ops_ext.c	loop	heap_att_leaf is_sort_key_leaf
 col/f2/store/ops_ext.c	loop*2	part_preagg_cov
-col/f2/store/ops_ext.c	loop*3	cube_matches_row f2_preagg_answered
+col/f2/store/ops_ext.c	callback loop*3	f2_preagg_answered
+col/f2/store/ops_ext.c	loop*3	cube_matches_row
 col/f2/store/ops_ext.c	loop*4	cube_matches_unnest
 col/f2/store/ops_hybrid.c	allocate loop	folded_leaves hybrid_sink
 col/f2/store/ops_hybrid.c	callback	hybrid_scan hybrid_survey hybrid_table_has_preds vm_trusted

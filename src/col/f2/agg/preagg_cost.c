@@ -510,6 +510,18 @@ cost_facts(Relation heap, Relation index, Relation base, PreaggCostMemo *local)
 	return entry;
 }
 
+/* the share of the rows of the base whose parts the derived index links: the executor reads the parts it does not link raw */
+double
+sift_agg_derived_preagg_share(Relation heap, Relation index, Relation base)
+{
+	PreaggCostMemo local = {0};
+	const PreaggCostMemo *facts = cost_facts(heap, index, base, &local);
+
+	if (!facts->ready || facts->base_rows == 0)
+		return 0.0;
+	return Min((double) facts->linked_rows / (double) facts->base_rows, 1.0);
+}
+
 bool
 sift_agg_derived_preagg_lookup_ready(Relation heap, Relation index, Relation base, const SiftPreaggIndexSpec **def_out)
 {

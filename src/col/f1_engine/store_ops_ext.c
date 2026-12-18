@@ -49,7 +49,14 @@ preagg_answered(Oid relid, bool is_table, const SiftAggSpec *spec, List *quals)
 	return Max(st.exact_frac + coverage - 1.0, 0.0);
 }
 
+static double
+preagg_stored_share(const SiftAggSpec *spec)
+{
+	return preagg_answered(spec->relid, spec->is_table, spec, NIL);
+}
+
 const SiftPreaggOps f1_preagg_ops = {
 	.keeps_cubes = preagg_keeps_cubes,
-	.answered = preagg_answered
+	.answered = preagg_answered,
+	.stored_share = preagg_stored_share
 };

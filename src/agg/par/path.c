@@ -890,8 +890,8 @@ two_level_preagg_arm(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec
 		const bool	is_table = sift_agg_spec_part_is_table(spec, k);
 		const SiftStoreOps *ops = sift_store_ops_for_oid(relid, is_table);
 
-		if (ops == NULL || ops->preagg == NULL || ops->preagg->keeps_cubes == NULL ||
-			!ops->preagg->keeps_cubes(relid, is_table))
+		if (ops == NULL || ops->preagg == NULL || ops->preagg->answered == NULL ||
+			ops->preagg->answered(relid, is_table, spec, NIL) <= 0.0)
 			return false;
 	}
 	return true;
