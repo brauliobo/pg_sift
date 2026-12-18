@@ -791,18 +791,21 @@ agg/periodic.c	loop*2	to_char_window windows_ranges
 agg/pg_exec.c	allocate	sift_agg_exec_rebind_vqual
 agg/pg_exec.c	allocate*3 loop*2	sift_agg_exec_begin
 agg/pg_exec.c	loop*3	sift_agg_exec_reset
-agg/pipe.c	allocate	sift_agg_pipe_semi vec_buffer
+agg/pipe.c	allocate	sift_agg_pipe_semi
 agg/pipe.c	allocate loop	pipe_filter_clauses sift_agg_key_expr_new
 agg/pipe.c	allocate*14 loop*7	sift_agg_pipe_new
 agg/pipe.c	allocate*2 loop	keep_unmatched
 agg/pipe.c	allocate*2 loop*5	expand_on
-agg/pipe.c	allocate*5 loop	batch_new
-agg/pipe.c	loop	count_active gather_payload gather_pre_match key_expr_vec_bs keys_computed mark_kept mask_any_active pairs_pass pairs_reach probe_dim reach_groups_bs restrict_part series_stage sift_agg_pipe_clone sift_agg_pipe_finish sift_agg_pipe_run sift_agg_vec_col sift_agg_vec_fclause stage
-agg/pipe.c	loop*2	expand pairs_of resid_levels semi_once update_groups
+agg/pipe.c	loop	count_active gather_pre_match key_expr_vec_bs keys_computed mark_kept mask_any_active pairs_pass pairs_reach probe_dim reach_groups_bs restrict_part series_stage sift_agg_pipe_clone sift_agg_pipe_finish sift_agg_pipe_run sift_agg_vec_col sift_agg_vec_fclause stage
+agg/pipe.c	loop*2	expand resid_levels semi_once update_groups
 agg/pipe.c	loop*3	sift_agg_pipe_unmatched
 agg/pipe.c	loop*6	check_filter_raises reach_groups_rowwise
 agg/pipe.h	allocate loop*2	sift_agg_pipe_filter_raising
 agg/pipe_gate.c	loop*2	sift_agg_gate_reads sift_agg_pipe_cells sift_agg_pipe_dist_cells
+agg/pipe_payload.c	allocate	vec_buffer
+agg/pipe_payload.c	allocate*5 loop	sift_agg_pipe_batch_new
+agg/pipe_payload.c	loop	sift_agg_pipe_gather_payload
+agg/pipe_payload.c	loop*2	sift_agg_pipe_pairs_of
 agg/plan/adaptive_keys.c	loop	build_adaptive_query routed_arms_valid sift_agg_adaptive_branch unique_route_cte_name
 agg/plan/adaptive_keys.c	loop*3	cte_outputs_match
 agg/plan/all_rewrite.c	loop	expr_proven_notnull strip_key

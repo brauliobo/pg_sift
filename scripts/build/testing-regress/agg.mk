@@ -139,6 +139,7 @@ TESTING_REGRESS += agg/hybrid_source_nan
 TESTING_REGRESS += agg/hybrid_table_par_col_delta
 TESTING_REGRESS += agg/iin_key_exact_parity
 TESTING_REGRESS += agg/int2_sum_const
+TESTING_REGRESS += agg/join/anti_on_payload_null
 TESTING_REGRESS += agg/join/asof_filter
 TESTING_REGRESS += agg/join/count_flag
 TESTING_REGRESS += agg/join/dim_parity

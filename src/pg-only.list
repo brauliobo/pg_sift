@@ -139,6 +139,8 @@ agg/pg_exec.h
 agg/pipe.c
 agg/pipe_gate.c
 agg/pipe.h
+agg/pipe_int.h
+agg/pipe_payload.c
 agg/plan/
 agg/plan/index_advice.c
 agg/plan/index_advice.h
