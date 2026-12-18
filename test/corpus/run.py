@@ -189,6 +189,8 @@ def format_pin_row(key, entry):
 def render_pins(all_cases, plans, pinned, fmt="f2"):
     lines = [HEADER]
     for c in all_cases:
+        if c.get("same"):
+            continue
         s = c["slug"]
         entry = dict(pinned.get(s, {}))
         prior = entry.get(fmt)
@@ -283,10 +285,18 @@ def check(a, out, here=HERE):
         print("corpus: no statements matched --only %s" % only)
         return 1
 
+    exec_cases, exec_idx, case_exec = [], {}, []
+    for c in cases:
+        key = c["same"] or c["slug"]
+        if key not in exec_idx:
+            exec_idx[key] = len(exec_cases)
+            exec_cases.append(c)
+        case_exec.append(exec_idx[key])
+
     os.makedirs(out, exist_ok=True)
     errs, bad = {}, []
-    part = list(enumerate(cases))
-    njobs = min(jobs, len(cases))
+    part = list(enumerate(exec_cases))
+    njobs = min(jobs, len(exec_cases))
     th = [threading.Thread(target=run, args=(part[k::njobs], m, out, errs, bad)) for m in ("off", "on") for k in range(njobs)]
     [t.start() for t in th]
     [t.join() for t in th]
@@ -301,33 +311,46 @@ def check(a, out, here=HERE):
 
     pf = os.path.join(here, a[a.index("--plans") + 1] if "--plans" in a else "plans.tsv")
     pinned = load_pinned(pf, bad)
-    plans = {}
-    for i, c in enumerate(cases):
+    alias_slugs = {c["slug"] for c in all_cases if c.get("same")}
+    for k in pinned:
+        if k.split("@", 1)[0] in alias_slugs:
+            bad.append("%s: redundant pin for @same alias %s" % (os.path.basename(pf), k))
+    plans, res_cache = {}, {}
+    for c, ei in zip(cases, case_exec):
         s = c["slug"]
-        if (("off", i) in errs) or (("on", i) in errs):
-            bad.append("%s: ERROR off=%s on=%s" % (s, errs.get(("off", i), "-"), errs.get(("on", i), "-")))
+        if (("off", ei) in errs) or (("on", ei) in errs):
+            bad.append("%s: ERROR off=%s on=%s" % (s, errs.get(("off", ei), "-"), errs.get(("on", ei), "-")))
             continue
-        off_p = os.path.join(out, "off.%d" % i)
-        on_p = os.path.join(out, "on.%d" % i)
-        plan_p = os.path.join(out, "plan.%d" % i)
-        missing = [name for name, p in (("off", off_p), ("on", on_p)) if not os.path.exists(p)]
+        if ei not in res_cache:
+            off_p = os.path.join(out, "off.%d" % ei)
+            on_p = os.path.join(out, "on.%d" % ei)
+            plan_p = os.path.join(out, "plan.%d" % ei)
+            missing = [name for name, p in (("off", off_p), ("on", on_p)) if not os.path.exists(p)]
+            ro = rn = plan_err = plan_val = None
+            if not missing:
+                ro, rn = rows(off_p), rows(on_p)
+                if not os.path.exists(plan_p):
+                    plan_err = "missing plan output file"
+                else:
+                    ptxt = open(plan_p).read()
+                    if not ptxt.strip():
+                        plan_err = "empty plan output file"
+                    else:
+                        plan_val = plan_of(ptxt)
+            res_cache[ei] = (missing, ro, rn, plan_err, plan_val)
+        missing, ro, rn, plan_err, plan_val = res_cache[ei]
         if missing:
             bad.append("%s: missing %s output file" % (s, "/".join(missing)))
             continue
-        ro, rn = rows(off_p), rows(on_p)
         if ro != rn:
             bad.append("%s: ROWS differ (%d off, %d on): %s" % (s, len(ro), len(rn), " || ".join(x[:60] for x in [l for l in rn if l not in set(ro)][:2] + [l for l in ro if l not in set(rn)][:2])))
-        if not os.path.exists(plan_p):
-            bad.append("%s: missing plan output file" % s)
+        if plan_err is not None:
+            bad.append("%s: %s" % (s, plan_err))
             continue
-        ptxt = open(plan_p).read()
-        if not ptxt.strip():
-            bad.append("%s: empty plan output file" % s)
-            continue
-        plans[s] = plan_of(ptxt)
+        plans[s] = plan_val
         if major is None:
             continue
-        pin = lookup_pin(pinned, s, major, fmt)
+        pin = lookup_pin(pinned, c["same"] or s, major, fmt)
         if not noplans and not update and pin is not None and pin[0] == "~":
             continue
         if not noplans and not update and pin is not None and pin != plans[s]:
@@ -455,11 +478,12 @@ sys.exit(0)
         assert not publish_file(pf, expected), "unchanged pins should not be rewritten"
         assert os.stat(pf).st_mtime_ns == mtime0, "unchanged pins mtime changed"
 
-        # Round-trip real corpus plans: 472 keys, 944 format values (419 shared, 53 split)
+        # Round-trip real corpus plans: 472 logical cases (470 canonical + 2 @same), 470 pinned keys (418 shared, 52 split)
         real_cases = parse(HERE)
         assert not resolve_cases(real_cases), "real corpus failed resolve_cases"
         assert len(real_cases) == 472, "expected 472 corpus cases, got %d" % len(real_cases)
         assert len({c["slug"] for c in real_cases}) == 472, "duplicate slugs in real corpus"
+        assert sum(1 for c in real_cases if c["same"]) == 2, "expected 2 @same aliases"
         by_slug = {c["slug"]: c for c in real_cases}
         assert by_slug["c3_gs_sets_three"]["same"] == "agg_grouping_sets"
         assert by_slug["c3_gs_sets_three"]["sql"] == by_slug["agg_grouping_sets"]["sql"]
@@ -473,18 +497,18 @@ sys.exit(0)
         bp = []
         real_pins = load_pinned(os.path.join(HERE, "plans.tsv"), bp)
         assert not bp, "malformed real pins: %s" % (bp,)
-        assert len(real_pins) == 472, "expected 472 pinned keys, got %d" % len(real_pins)
+        assert len(real_pins) == 470, "expected 470 pinned keys, got %d" % len(real_pins)
         f2 = {k: v["f2"] for k, v in real_pins.items() if "f2" in v}
         f1 = {k: v["f1"] for k, v in real_pins.items() if "f1" in v}
-        assert len(f2) == 472 and len(f1) == 472, "expected 472 pins per format"
-        assert sum(1 for k in f2 if f2[k] == f1[k]) == 419, "expected 419 shared pins"
-        assert sum(1 for k in f2 if f2[k] != f1[k]) == 53, "expected 53 divergent pins"
+        assert len(f2) == 470 and len(f1) == 470, "expected 470 pins per format"
+        assert sum(1 for k in f2 if f2[k] == f1[k]) == 418, "expected 418 shared pins"
+        assert sum(1 for k in f2 if f2[k] != f1[k]) == 52, "expected 52 divergent pins"
         assert real_pins["s2_group_date_bin"]["f2"][0] == "~" and real_pins["s2_group_date_bin"]["f1"][0] == "~"
         raw_plans = open(os.path.join(HERE, "plans.tsv")).read()
         data_lines = [l for l in raw_plans.splitlines() if l and not l.startswith("#")]
-        assert len(data_lines) == 472
-        assert sum(1 for l in data_lines if l.split("\t")[1] == "both") == 419
-        assert sum(1 for l in data_lines if l.split("\t")[1] == "split") == 53
+        assert len(data_lines) == 470
+        assert sum(1 for l in data_lines if l.split("\t")[1] == "both") == 418
+        assert sum(1 for l in data_lines if l.split("\t")[1] == "split") == 52
         assert render_pins(real_cases, f2, real_pins, "f2") == raw_plans, "round-trip mismatch for f2"
         assert render_pins(real_cases, f1, real_pins, "f1") == raw_plans, "round-trip mismatch for f1"
 
@@ -580,7 +604,7 @@ sys.exit(0)
         rc, msg, after_bad, _ = run_uni("bad_tag", bad_uni, ["--format", "f2", "--update", "--jobs", "1"])
         assert rc != 0 and "malformed pin row" in msg and after_bad == bad_uni
 
-        # Shared stateless @same validation, family selection and corrupted refusal labels
+        # Shared stateless @same validation, coalesced execution, family selection and independent failure labels
         def run_same(name, sql_txt, pins_txt, args, mode="ok"):
             os.environ["CORPUS_STUB_MODE"] = mode
             os.environ["CORPUS_STUB_MAJOR"] = "180000"
@@ -589,36 +613,59 @@ sys.exit(0)
             open(os.path.join(d, "cases", "01.sql"), "w").write(sql_txt)
             pf_s = os.path.join(d, "plans.tsv")
             open(pf_s, "w").write(pins_txt)
+            out_s = os.path.join(d, "out")
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
-                rc_s = check(args, os.path.join(d, "out"), here=d)
-            return rc_s, buf.getvalue()
+                rc_s = check(args, out_s, here=d)
+            return rc_s, buf.getvalue(), out_s
 
         same_sql = (
             "-- @case fam_a_q | fam_a | canonical\nSELECT 1;\n"
             "-- @case fam_b_q | fam_b | alias\n-- @same fam_a_q\n\n-- section divider\n"
             "-- @case prep_g | access | generic\n-- @pre set plan_cache_mode = force_generic_plan;\nSELECT @K@;\n"
+            "-- @case prep_c | access | custom\n-- @pre set plan_cache_mode = force_custom_plan;\nSELECT @K@;\n"
+            "-- @case prep_a | access | auto\n-- @pre prepare pq(int) as select $1;\nSELECT @K@;\n"
         )
         same_pins = (
             HEADER
             + "fam_a_q\tsplit\tSift Ordered Scan\tsingle:t\t-\tsingle:f:cost\n"
-            + "fam_b_q\tsplit\tSift Ordered Scan\tsingle:t\t-\tsingle:f:cost\n"
             + "prep_g\tboth\t-\tsingle:f:cost\n"
+            + "prep_c\tboth\t-\tsingle:f:cost\n"
+            + "prep_a\tboth\t-\tsingle:f:cost\n"
         )
-        # Selecting each family alone works
-        rc, msg = run_same("only_a", same_sql, same_pins, ["--format", "f2", "--only", "fam_a_*", "--jobs", "1"])
-        assert rc == 0 and "1 statements" in msg, "fam_a_* failed: " + msg
-        rc, msg = run_same("only_b", same_sql, same_pins, ["--format", "f2", "--only", "fam_b_*", "--jobs", "1"])
-        assert rc == 0 and "1 statements" in msg, "fam_b_* failed: " + msg
-        # Corrupted refusal pin fails with two independent failure labels when both are selected
+        # Selecting each family alone runs once and resolves canonical SQL and pin
+        rc, msg, out_s = run_same("only_a", same_sql, same_pins, ["--format", "f2", "--only", "fam_a_*", "--jobs", "1"])
+        assert rc == 0 and "1 statements" in msg and os.path.exists(os.path.join(out_s, "off.0")) and not os.path.exists(os.path.join(out_s, "off.1")), "fam_a_* failed: " + msg
+        rc, msg, out_s = run_same("only_b", same_sql, same_pins, ["--format", "f2", "--only", "fam_b_*", "--jobs", "1"])
+        assert rc == 0 and "1 statements" in msg and os.path.exists(os.path.join(out_s, "off.0")) and not os.path.exists(os.path.join(out_s, "off.1")), "fam_b_* failed: " + msg
+        # Selecting both coalesces to 1 execution while reporting 2 logical statements
+        rc, msg, out_s = run_same("both_coal", same_sql, same_pins, ["--format", "f2", "--only", "fam_a_q|fam_b_q", "--jobs", "1"])
+        assert rc == 0 and "2 statements, 2 engaged, 0 problems" in msg, "coalesced run failed: " + msg
+        assert os.path.exists(os.path.join(out_s, "off.0")) and not os.path.exists(os.path.join(out_s, "off.1")), "pair did not coalesce to 1 execution"
+        # Prepared controls never coalesce (3 executions for 3 statements)
+        rc, msg, out_s = run_same("prep_all", same_sql, same_pins, ["--format", "f2", "--only", "prep_*", "--jobs", "1"])
+        assert all(os.path.exists(os.path.join(out_s, "off.%d" % i)) for i in range(3)), "prepared controls must execute independently"
+        # Row mismatch on a coalesced pair reports two independent failure labels
+        rm_sql = "-- @case c_first | agg | first\nSELECT 0;\n" + same_sql
+        rm_pins = HEADER + "c_first\tboth\tSift Ordered Scan\tsingle:t\n" + same_pins[len(HEADER):]
+        rc, msg, _ = run_same("row_mismatch_both", rm_sql, rm_pins, ["--format", "f2", "--only", "c_first|fam_a_q|fam_b_q", "--jobs", "1"], mode="row_mismatch")
+        assert rc != 0 and "fam_a_q: ROWS differ" in msg and "fam_b_q: ROWS differ" in msg, "expected two row-mismatch labels: " + msg
+        # Corrupted refusal pin fails with two independent failure labels when both are selected, and alias slug when selected alone
         corrupt_pins = (
             HEADER
             + "fam_a_q\tsplit\tSift Ordered Scan\tsingle:t\t-\tsingle:f:wrong\n"
-            + "fam_b_q\tsplit\tSift Ordered Scan\tsingle:t\t-\tsingle:f:wrong\n"
             + "prep_g\tboth\t-\tsingle:f:cost\n"
+            + "prep_c\tboth\t-\tsingle:f:cost\n"
+            + "prep_a\tboth\t-\tsingle:f:cost\n"
         )
-        rc, msg = run_same("corrupt_refusal", same_sql, corrupt_pins, ["--format", "f1", "--only", "fam_a_q|fam_b_q", "--jobs", "1"])
+        rc, msg, _ = run_same("corrupt_both", same_sql, corrupt_pins, ["--format", "f1", "--only", "fam_a_q|fam_b_q", "--jobs", "1"])
         assert rc != 0 and "fam_a_q: PLAN changed" in msg and "fam_b_q: PLAN changed" in msg, "expected two failure labels: " + msg
+        rc, msg, _ = run_same("corrupt_b_only", same_sql, corrupt_pins, ["--format", "f1", "--only", "fam_b_*", "--jobs", "1"])
+        assert rc != 0 and "fam_b_q: PLAN changed" in msg and "fam_a_q:" not in msg, "expected alias-only failure label: " + msg
+        # Redundant pin row for an @same alias is rejected
+        dup_pin = same_pins + "fam_b_q\tsplit\tSift Ordered Scan\tsingle:t\t-\tsingle:f:cost\n"
+        rc, msg, _ = run_same("redundant_pin", same_sql, dup_pin, ["--format", "f2", "--only", "fam_a_q", "--jobs", "1"])
+        assert rc != 0 and "redundant pin for @same alias fam_b_q" in msg, "expected redundant alias pin failure: " + msg
         # Invalid @same forms are rejected (missing, chain, SQL body, @pre, @txn, stateful target)
         for bad_name, bad_sql, want in [
             ("missing", "-- @case a | f | n\n-- @same nope\n", "@same target not found"),
@@ -629,7 +676,7 @@ sys.exit(0)
             ("target_txn", "-- @case a | f | n\n-- @txn\nSELECT 1;\n-- @case b | f | n\n-- @same a\n", "is not stateless"),
             ("target_key", "-- @case a | f | n\nSELECT @K@;\n-- @case b | f | n\n-- @same a\n", "is not stateless"),
         ]:
-            rc, msg = run_same("bad_" + bad_name, bad_sql, HEADER, ["--jobs", "1"])
+            rc, msg, _ = run_same("bad_" + bad_name, bad_sql, HEADER, ["--jobs", "1"])
             assert rc != 0 and want in msg, "expected %r for %s, got: %s" % (want, bad_name, msg)
 
         print("corpus run.py selftest: ok")

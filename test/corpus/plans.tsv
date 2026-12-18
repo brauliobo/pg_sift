@@ -252,7 +252,6 @@ c2_orders_month_country	both	Sift Aggregate	single:t
 c2_weblog_error_ratio_hour	both	-	single:f:cost
 c2_readings_hour_stats	split	Sift Aggregate	single:t	-	single:f:cost
 c2_events_p_month_status	both	Sift Aggregate	single:t
-c2_eav_pivot_two	split	Sift Aggregate	single:t	-	single:f:cost
 c2_cross_kinds_regions	both	Sift Aggregate	single:t
 c2_cross_kinds_regions_sums	both	Sift Aggregate	single:t
 c3_range_overlap_count	both	-	single:f:cost
@@ -335,7 +334,6 @@ c3_frame_exclude	both	Sift Aggregate	single:t
 c3_frame_nth_value	both	Sift Aggregate	single:t
 c3_gs_rollup_tenant_status	both	Sift Aggregate	single:t
 c3_gs_cube_region_status	both	Sift Aggregate	single:t
-c3_gs_sets_three	both	Sift Aggregate	single:t
 c3_gs_grouping_fn	both	Sift Aggregate	single:t
 c3_gs_rollup_month	both	Sift Aggregate	single:t
 c3_gs_filtered	both	Sift Aggregate	single:t
