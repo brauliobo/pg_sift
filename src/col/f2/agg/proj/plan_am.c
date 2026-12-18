@@ -2,6 +2,7 @@
 
 #include "access/sysattr.h"
 #include "access/table.h"
+#include "commands/explain.h"
 #include "catalog/pg_index.h"
 #include "optimizer/optimizer.h"
 #include "utils/rel.h"
@@ -21,12 +22,25 @@
 #include "agg/stats.h"
 #include "agg/plan/index_advice.h"
 #include "col/f2/agg/proj/plan_am.h"
-#include "col/f2/derived/explain.h"
 #include "col/f2/proj/overlay.h"
 #include "core/horizon.h"
 #include "core/quarantine/quarantine.h"
 #include "core/subxact.h"
 #include "table/f2/col_delta/col_delta.h"
+
+typedef struct SiftDerivedExplainMetric
+{
+	const char *name;
+	int64       value;
+} SiftDerivedExplainMetric;
+
+static void
+sift_derived_explain(Relation index, ExplainState *es, const SiftDerivedExplainMetric *metrics, int nmetrics)
+{
+	ExplainPropertyText("Derived Index", RelationGetRelationName(index), es);
+	for (int i = 0; i < nmetrics; i++)
+		ExplainPropertyInteger(metrics[i].name, NULL, metrics[i].value, es);
+}
 
 List *
 sift_agg_proj_am_indexes(const RelOptInfo *rel)

@@ -3280,7 +3280,7 @@ col/f2/agg/proj/merge.c	allocate	sift_proj_topk_new
 col/f2/agg/proj/merge.c	loop	advance_head sift_proj_order_cmp
 col/f2/agg/proj/plan_am.c	allocate loop*2	projection_bloom
 col/f2/agg/proj/plan_am.c	allocate*2 loop*2	sift_agg_proj_am_source
-col/f2/agg/proj/plan_am.c	loop	covering_projection_base sift_agg_proj_am_explain
+col/f2/agg/proj/plan_am.c	loop	covering_projection_base sift_agg_proj_am_explain sift_derived_explain
 col/f2/agg/proj/pred.c	loop	sift_proj_pred_pass sift_proj_pred_past_end sift_proj_preds_decidable sift_proj_preds_pass
 col/f2/agg/proj/proj.c	loop	base_cost overall_sel proj_part sift_agg_proj_pick_sort
 col/f2/agg/proj/proj.c	loop*2	matches_order sift_agg_proj_choose sift_agg_sort_use sort_cost
@@ -4360,7 +4360,6 @@ col/f2/derived/dirty_plan.c	allocate*2 loop*6	sift_derived_dirty_plan_build
 col/f2/derived/dirty_plan.c	loop	check_part_lineage ledger_part_bytes mark_range part_has_batch_cd range_has_dirty sift_derived_carry_unsettled_part sift_derived_records_unsettled_carry_ok sift_derived_split_dirty_part
 col/f2/derived/dirty_plan.c	loop*2	sift_derived_split_bisect
 col/f2/derived/eval.c	loop	row_datum sift_derived_predicate_pass
-col/f2/derived/explain.h	loop	sift_derived_explain
 col/f2/derived/idle_tail.c	allocate*6 loop*12	sift_derived_move_idle_tail
 col/f2/derived/idle_tail.c	loop*3 read	live_tail_part
 col/f2/derived/inspect.c		derived_dirty_summary sift_derived_status
