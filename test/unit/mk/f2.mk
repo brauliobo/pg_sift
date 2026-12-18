@@ -29,7 +29,7 @@ LIB_col/f2/shard_io = col/f2/l0/shard_dir.c col/f2/l0/shard_retire.c
 LIB_table/f2/row/pack_build = core/par/arena.c
 LIB_table/f2/vm_orphan_unfit = table/f2/vm/clear.c
 LIB_table/f2/vm_scale = table/f2/vm/clear.c
-LIB_col/f2/scope/cur = col/f2/scope/list_meas.c col/f2/scope/map_meas.c col/f2/cube/dset_filter.c col/f2/scope/build.c col/f2/scope/build_scan.c col/f2/scope/build_par.c col/f2/scope/par_build.c col/f2/scope/storage.c col/f2/scope/dims.c col/f2/scope/dims_p1.c col/f2/scope/cow.c col/f2/scope/unnamed.c col/f2/scope/prebuilt.c col/f2/scope/refresh.c
+LIB_col/f2/scope/cur = col/f2/scope/list_meas.c col/f2/scope/map_meas.c col/f2/cube/dset_filter.c col/f2/scope/build.c col/f2/scope/build_scan.c col/f2/scope/build_par.c col/f2/scope/par_build.c col/f2/scope/storage.c col/f2/scope/dims.c col/f2/scope/dims_p1.c col/f2/scope/cow.c col/f2/scope/unnamed.c col/f2/scope/prebuilt.c col/f2/scope/refresh.c col/f2/scope/refresh_diff.c
 LIB_col/f2/scope/probe_cache_oom = core/visibility/snapkey.c core/cache_slot.c
 LIB_col/f2/scope/lz4file = col/compress.c
 LIB_col/f2/cube/pool = col/compress.c
@@ -46,9 +46,10 @@ LIB_table/f2/lock/kept_end = table/f2/lock/ovf.c table/f2/lock/spill.c
 LIB_table/f2/lock/oldest_held = table/f2/lock/ovf.c
 LIB_table/f2/lock/release_batch = table/f2/lock/ovf.c table/f2/lock/touched.c table/f2/lock/spill.c
 LIB_col/f2/scope/twohop = col/f2/cube/pairmap.c
+SCOPE_CUBE_BUILD_CORE = col/f2/cube/build.c col/f2/cube/build_l1.c col/f2/cube/build_end.c col/f2/cube/build_time.c col/f2/cube/evict.c
 SCOPE_CUBE_BASE = $(F2_CUBE_READ) col/f2/cube/part_contrib.c col/f2/cube/mpost.c col/f2/rdep.c col/f2/cube/sdict.c col/f2/cube/topk.c col/f2/cube/heap.c \
                   col/f2/cube/route_parts.c col/f2/cube/same.c col/f2/cube/dset_filter.c col/f2/cube/dayblock_emit.c col/f2/cube/pairmap.c \
-                  col/f2/cube/build.c col/f2/cube/build_end.c col/f2/cube/build_time.c col/f2/cube/evict.c col/compress.c core/par/arena.c
+                  $(SCOPE_CUBE_BUILD_CORE) col/compress.c core/par/arena.c
 SCOPE_CUBE_BUILD = $(SCOPE_CUBE_BASE) col/f2/cube/build_run.c col/f2/cube/join.c col/f2/cube/join_coal.c
 SCOPE_CUBE_MERGE = $(SCOPE_CUBE_BUILD) col/f2/cube/merge.c
 LIB_col/f2/cube/bloat = $(SCOPE_CUBE_MERGE)
@@ -249,9 +250,9 @@ LIB_col/f2/scope/cow = col/f2/scope/storage.c col/f2/scope/unnamed.c
 TESTS += col/f2/f24_exact_validation
 AUTOSTUB += col/f2/f24_exact_validation
 XFLAGS_col/f2/f24_exact_validation = $(XFLAGS_BASE)
-LIB_col/f2/f24_exact_validation = col/f2/cube/mpost.c col/f2/cube/mpost_read.c col/f2/rdep.c col/f2/cube/part_contrib.c col/f2/cube/pool.c col/compress.c col/f2/cube/native_v3.c col/f2/cube/native_v3_read.c col/f2/cube/build.c col/f2/cube/build_end.c col/f2/cube/build_time.c col/f2/cube/evict.c col/f2/lookup/deps.c col/f2/lookup/deps_refs.c col/f2/scope/lineage.c col/f2/scope/storage.c col/f2/scope/unnamed.c
+LIB_col/f2/f24_exact_validation = col/f2/cube/mpost.c col/f2/cube/mpost_read.c col/f2/rdep.c col/f2/cube/part_contrib.c col/f2/cube/pool.c col/compress.c col/f2/cube/native_v3.c col/f2/cube/native_v3_read.c $(SCOPE_CUBE_BUILD_CORE) col/f2/lookup/deps.c col/f2/lookup/deps_refs.c col/f2/scope/lineage.c col/f2/scope/storage.c col/f2/scope/unnamed.c
 
 TESTS += col/f2/f24_d_compact_encodings
 AUTOSTUB += col/f2/f24_d_compact_encodings
 XFLAGS_col/f2/f24_d_compact_encodings = $(XFLAGS_BASE)
-LIB_col/f2/f24_d_compact_encodings = col/granule/part/vers_codec.c col/f2/lookup/deps.c col/f2/lookup/deps_refs.c col/f2/cube/mpost.c col/f2/cube/mpost_read.c col/f2/rdep.c col/f2/cube/part_contrib.c col/f2/cube/pool.c col/f2/cube/build.c col/f2/cube/build_end.c col/f2/cube/build_time.c col/f2/cube/evict.c col/compress.c
+LIB_col/f2/f24_d_compact_encodings = col/granule/part/vers_codec.c col/f2/lookup/deps.c col/f2/lookup/deps_refs.c col/f2/cube/mpost.c col/f2/cube/mpost_read.c col/f2/rdep.c col/f2/cube/part_contrib.c col/f2/cube/pool.c $(SCOPE_CUBE_BUILD_CORE) col/compress.c
