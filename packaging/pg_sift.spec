@@ -45,6 +45,13 @@ make USE_PGXS=1 SIFT_LTO=1 PG_CONFIG=%{pgbin}/pg_config %{?_smp_mflags}
 %install
 make USE_PGXS=1 SIFT_LTO=1 PG_CONFIG=%{pgbin}/pg_config DESTDIR=%{buildroot} install
 
+%post
+cat <<'MSG'
+Restart PostgreSQL after installing or upgrading pg_sift, before sessions use the library: a session that loaded an earlier
+file of pg_sift keeps it, and its parallel and background workers, which load the new file, stop with an ERROR until the restart.
+After an upgrade, run ALTER EXTENSION pg_sift UPDATE in each database once PostgreSQL has restarted.
+MSG
+
 %files
 %license LICENSE NOTICE
 %doc README.md docs/*.md
