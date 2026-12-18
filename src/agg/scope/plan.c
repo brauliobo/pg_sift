@@ -930,8 +930,8 @@ sift_agg_scope_upper_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptI
 	sift_agg_scope_resolve_semi(scope, root, input_rel, &semi);
 	if (list_length(root->join_info_list) > 1 + (semi.folded != 0) || bms_num_members(semi.rels) != 2)
 	{
-		if (sift_agg_scope_try_periods(scope, root, input_rel, out, extra) || sift_agg_scope_try_dim_compose(scope, root, input_rel, out, extra) ||
-			sift_agg_scope_try_key_rels(scope, root, input_rel, out, extra) || sift_agg_scope_try_map_each(scope, root, input_rel, out, extra) ||
+		if (sift_agg_scope_try_periods(scope, root, input_rel, out, extra, &semi) || sift_agg_scope_try_dim_compose(scope, root, input_rel, out, extra) ||
+			sift_agg_scope_try_key_rels(scope, root, input_rel, out, extra) || sift_agg_scope_try_map_each(scope, root, input_rel, out, extra, &semi) ||
 			sift_agg_scope_try_deferred_lookup(scope, root, input_rel, out, extra))
 			return;
 		return scope_refuse(sift_agg_scope_shape_why(root, semi.base), true);

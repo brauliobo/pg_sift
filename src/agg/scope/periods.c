@@ -594,21 +594,15 @@ refine_only:
 
 /* The facts joined to the pairs and to a VALUES list (or pure VALUES CTE) by clauses of the two alone */
 bool
-sift_agg_scope_try_periods(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *out, GroupPathExtraData *extra)
+sift_agg_scope_try_periods(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *out, GroupPathExtraData *extra, const SiftScopeSemi *semi)
 {
-	Relids		base = bms_intersect(input_rel->relids, root->all_baserels);
-	Index		folded = sift_agg_scope_folded_semi(root, base);
-	AttrNumber	folded_att = InvalidAttrNumber;
-	Relids		rels;
+	Relids		rels = semi->rels;
 	RelOptInfo *values = NULL;
 	int			rti[2],
 				n = 0,
 				r = -1;
 
-	if (folded == 0 && scope->exec != NULL)
-		folded = sift_agg_scope_cover_semi(root, base, &folded_att);
-	rels = bms_del_member(bms_copy(base), folded);
-	if (list_length(root->join_info_list) > 1 + (folded != 0) || sift_agg_scope_outer_join(root) || bms_num_members(rels) != 3)
+	if (list_length(root->join_info_list) > 1 + (semi->folded != 0) || sift_agg_scope_outer_join(root) || bms_num_members(rels) != 3)
 		return false;
 	while ((r = bms_next_member(rels, r)) >= 0)
 	{
@@ -625,7 +619,7 @@ sift_agg_scope_try_periods(const SiftScopeOps *scope, PlannerInfo *root, RelOptI
 	for (int swap = 0; swap < 2; swap++)
 	{
 		ScopePlan	p = {.scope = scope,.root = root,.fact = root->simple_rel_array[rti[swap]],.pairs = root->simple_rel_array[rti[1 - swap]],
-			.outer = sift_agg_scope_outer_join(root),.folded = folded,.folded_member_att = folded_att,.period_rel = values};
+			.outer = sift_agg_scope_outer_join(root),.folded = semi->folded,.folded_member_att = semi->folded_att,.period_rel = values};
 		const Relids two = bms_add_member(bms_make_singleton(values->relid), rti[swap]);
 		bool		joined = p.fact != NULL && p.fact->joininfo != NIL;
 

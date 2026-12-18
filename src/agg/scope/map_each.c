@@ -135,11 +135,9 @@ map_rel_isolated(PlannerInfo *root, const RelOptInfo *map_rel, Relids all_rels)
 
 bool
 sift_agg_scope_try_map_each(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel,
-							RelOptInfo *out, GroupPathExtraData *extra)
+							RelOptInfo *out, GroupPathExtraData *extra, const SiftScopeSemi *semi)
 {
-	Relids		rels = bms_intersect(input_rel->relids, root->all_baserels);
-	Index		folded = sift_agg_scope_folded_semi(root, rels);
-	AttrNumber	folded_att = InvalidAttrNumber;
+	Relids		rels = semi->rels;
 	RelOptInfo *map_rel = NULL;
 	RelOptInfo *period_rel = NULL;
 	Relids		no_mp;
@@ -147,9 +145,6 @@ sift_agg_scope_try_map_each(const SiftScopeOps *scope, PlannerInfo *root, RelOpt
 	int			nr = 0,
 				r = -1;
 
-	if (folded == 0 && scope->exec != NULL)
-		folded = sift_agg_scope_cover_semi(root, rels, &folded_att);
-	rels = bms_del_member(bms_copy(rels), folded);
 	if (bms_num_members(rels) < 3)
 		return false;
 	while ((r = bms_next_member(rels, r)) >= 0)
@@ -179,7 +174,7 @@ sift_agg_scope_try_map_each(const SiftScopeOps *scope, PlannerInfo *root, RelOpt
 		return false;
 	if (period_rel != NULL && (bms_num_members(no_mp) != 2 || sift_agg_scope_outer_join(root)))
 		return false;
-	if (list_length(root->join_info_list) >= bms_num_members(no_mp) + (folded != 0))
+	if (list_length(root->join_info_list) >= bms_num_members(no_mp) + (semi->folded != 0))
 		return false;
 	rtis = palloc_array(int, bms_num_members(no_mp));
 	r = -1;
@@ -196,7 +191,7 @@ sift_agg_scope_try_map_each(const SiftScopeOps *scope, PlannerInfo *root, RelOpt
 		{
 			ScopePlan	p = {.scope = scope,.root = root,.fact = fact,.pairs = root->simple_rel_array[rtis[pi]],
 				.outer = nr == 2 ? sift_agg_scope_outer_join(root) : false,
-				.folded = folded,.folded_member_att = folded_att,.period_rel = period_rel,.map_rel = map_rel};
+				.folded = semi->folded,.folded_member_att = semi->folded_att,.period_rel = period_rel,.map_rel = map_rel};
 			bool		dims_ok = true;
 			Relids		dim_relids = NULL;
 

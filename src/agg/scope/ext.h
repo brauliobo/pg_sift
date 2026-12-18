@@ -92,7 +92,7 @@ extern bool sift_agg_scope_add_dim_rel(ScopePlan *p, RelOptInfo *drel, RelOptInf
 
 /* map_each.c: CROSS JOIN LATERAL jsonb_each(map) over complete SiftScopeMapMeasures */
 extern bool sift_agg_scope_try_map_each(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel,
-										RelOptInfo *out, GroupPathExtraData *extra);
+										RelOptInfo *out, GroupPathExtraData *extra, const SiftScopeSemi *semi);
 extern bool sift_agg_scope_map_each_prepare(ScopePlan *p);
 extern bool sift_agg_scope_map_each_group(ScopePlan *p, Node *g);
 extern int	sift_agg_scope_map_each_out_col(ScopePlan *p, Node *n);

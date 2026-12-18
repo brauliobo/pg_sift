@@ -657,8 +657,8 @@ sift_agg_scope_key_state(const ScopePlan *p, bool *published, int *dirty_members
  * When two scope semi-joins (or unique-reduced semi-joins) constrain the same integer member column of the fact table and neither is referenced outside its own filter and the member
  * equality, pick the wider one to verify at runtime (M(K) subset D) so the narrower scope can serve from its precomputed summary.
  */
-Index
-sift_agg_scope_cover_semi(PlannerInfo *root, Relids rels, AttrNumber *member_att_out)
+static Index
+cover_semi(PlannerInfo *root, Relids rels, AttrNumber *member_att_out)
 {
 	Relids		used = bms_union(pull_varnos(root, (Node *) root->parse->targetList),
 								 pull_varnos(root, root->parse->havingQual));
@@ -746,7 +746,7 @@ sift_agg_scope_resolve_semi(const SiftScopeOps *scope, PlannerInfo *root, const 
 	out->folded_att = InvalidAttrNumber;
 	out->folded = sift_agg_scope_folded_semi(root, out->base);
 	if (out->folded == 0 && scope->exec != NULL)
-		out->folded = sift_agg_scope_cover_semi(root, out->base, &out->folded_att);
+		out->folded = cover_semi(root, out->base, &out->folded_att);
 	out->rels = bms_del_member(bms_copy(out->base), out->folded);
 }
 

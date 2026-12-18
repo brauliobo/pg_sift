@@ -406,7 +406,6 @@ typedef struct SiftScopeSemi
 	AttrNumber	folded_att;		/* > 0 when folded requires runtime subset proof M(K) subset D(folded) */
 } SiftScopeSemi;
 
-extern Index sift_agg_scope_cover_semi(PlannerInfo *root, Relids rels, AttrNumber *member_att_out);
 extern void sift_agg_scope_resolve_semi(const SiftScopeOps *scope, PlannerInfo *root, const RelOptInfo *input_rel, SiftScopeSemi *out);
 extern bool sift_agg_scope_attach_cover_semi(ScopePlan *p);
 extern bool sift_agg_scope_semi_ok(ScopePlan *p);
@@ -443,7 +442,7 @@ extern ScopeSpec *sift_agg_scope_spec_unpack(const List *ints);
 
 /* periods.c: the windows of a VALUES join or of an OR of the time leaf, a read each, and the labels that tell their tuples apart */
 extern List *sift_agg_scope_period_rel_rows(PlannerInfo *root, const RelOptInfo *rel);
-extern bool sift_agg_scope_try_periods(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *out, GroupPathExtraData *extra);
+extern bool sift_agg_scope_try_periods(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *out, GroupPathExtraData *extra, const SiftScopeSemi *semi);
 extern void sift_agg_scope_periods_begin(ScopePlan *p);
 extern int	sift_agg_scope_period_col(ScopePlan *p, const Node *n);
 extern bool sift_agg_scope_compile_periods(ScopePlan *p);
