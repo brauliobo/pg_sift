@@ -127,6 +127,7 @@ CHECKS+=(
 	'scaling-discovery	scripts/test/scaling-discovery.sh'
 	'stability-dispatch	scripts/test/stability-dispatch.sh'
 	'fixture-identity	scripts/test/fixture-identity.sh'
+	'include-paths	scripts/test/include-paths.sh'
 	'relcache-slots	scripts/check/relcache-slots.sh --selftest && scripts/check/relcache-slots.sh'
 	'rescan		scripts/check/rescan.sh --selftest && scripts/check/rescan.sh'
 	'polling	scripts/check/polling.sh --selftest && scripts/check/polling.sh'
