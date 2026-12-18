@@ -9,52 +9,15 @@
 #   4. Exact heap parity (EXCEPT ALL) and sift.check = 0 throughout.
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
+. "${SIFT_REPO:?}/test/t/lib/lookup_fixture.bash"
 
 if [[ ${SIFT_FORMAT:-2} == 1 ]]; then echo '1..0 # SKIP Format 2 only'; exit 0; fi
 [[ -n ${SIFT_TESTING:-} ]] || { echo '1..0 # SKIP needs pg_sift_test'; exit 0; }
 
 plan 14
-node_init lmwb 0 "shared_preload_libraries = 'pg_sift'
-autovacuum = off
-sift.async_maintenance = off
-sift.test_create_format1 = off
-max_parallel_workers_per_gather = 0
-max_parallel_maintenance_workers = 0
-maintenance_work_mem = '64MB'"
-node_start lmwb || bail "start failed"
+lookup_fixture_init_node lmwb 64MB
 
-sql lmwb "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "extension failed"
-
-node_psql lmwb <<'SQL' >/dev/null || bail "fixture setup failed"
-SET TimeZone = 'UTC';
-SET jit = off;
-SET sift.test_limits = 'f2_granule_rows=16';
-
-CREATE TABLE dim_entities (
-	entity_id int PRIMARY KEY,
-	etype text NOT NULL
-) WITH (autovacuum_enabled = false);
-
-CREATE TABLE dim_mappings (
-	id int PRIMARY KEY,
-	etype text NOT NULL,
-	raw_k1 text NOT NULL,
-	raw_k2 text NOT NULL,
-	mapped_k1 text,
-	mapped_k2 text
-) WITH (autovacuum_enabled = false);
-
-CREATE TABLE facts (
-	id int PRIMARY KEY,
-	entity_id int NOT NULL,
-	event_date date NOT NULL,
-	doc jsonb NOT NULL
-) WITH (autovacuum_enabled = false);
-
-CREATE INDEX dim_entities_j ON dim_entities USING sift_col (entity_id) WITH (track_changes = 'entity_id');
-CREATE INDEX dim_mappings_j ON dim_mappings USING sift_col (id) WITH (track_changes = 'id');
-CREATE INDEX dim_mappings_key ON dim_mappings (etype, raw_k1, raw_k2);
-
+lookup_fixture_setup lmwb 16 <<'SQL'
 INSERT INTO dim_entities SELECT g, 't0' FROM generate_series(1, 4) g;
 
 INSERT INTO dim_mappings (id, etype, raw_k1, raw_k2, mapped_k1, mapped_k2)
@@ -108,44 +71,7 @@ WITH (unnest = 'doc.items', dims = 'mapped_k1, mapped_k2',
 RESET sift.format_version;
 SQL
 
-check_parity() {
-	local label="$1"
-	local diff
-	diff=$(node_psql lmwb <<'SQL'
-SET jit = off;
-SET enable_seqscan = off;
-SET sift.enable_agg = on;
-CREATE TEMP TABLE _sift AS
-SELECT m.mapped_k1, m.mapped_k2, count((e->>'score')::float8) AS cnt,
-       round(sum((e->>'score')::float8)::numeric, 6) AS sm
-FROM facts f
-JOIN dim_entities de ON de.entity_id = f.entity_id
-CROSS JOIN LATERAL jsonb_array_elements(f.doc->'items') e
-LEFT JOIN dim_mappings m
-  ON m.etype = de.etype AND m.raw_k1 = e->>'raw_k1' AND m.raw_k2 = e->>'raw_k2'
-GROUP BY 1, 2;
-
-SET sift.enable_agg = off;
-SET enable_seqscan = on;
-CREATE TEMP TABLE _heap AS
-SELECT m.mapped_k1, m.mapped_k2, count((e->>'score')::float8) AS cnt,
-       round(sum((e->>'score')::float8)::numeric, 6) AS sm
-FROM facts f
-JOIN dim_entities de ON de.entity_id = f.entity_id
-CROSS JOIN LATERAL jsonb_array_elements(f.doc->'items') e
-LEFT JOIN dim_mappings m
-  ON m.etype = de.etype AND m.raw_k1 = e->>'raw_k1' AND m.raw_k2 = e->>'raw_k2'
-GROUP BY 1, 2;
-
-SELECT count(*) FROM (
-  (SELECT * FROM _sift EXCEPT ALL SELECT * FROM _heap)
-  UNION ALL
-  (SELECT * FROM _heap EXCEPT ALL SELECT * FROM _sift)
-) d;
-SQL
-)
-	check "$label: exact EXCEPT ALL parity (diff=$diff)" test "$diff" = "0"
-}
+check_parity() { lookup_check_parity lmwb "$1"; }
 
 # 1. Clean planning: 0 raw_cube reads, 0 deps validations
 clean_stats=$(node_psql lmwb <<'SQL'
