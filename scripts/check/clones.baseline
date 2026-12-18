@@ -169,7 +169,7 @@ src/col/f1_engine/store_ops_heap.c	8
 src/col/f1_engine/store_ops_jsonb.c	8
 src/col/f1_engine/store_ops_unnest.c	8
 src/col/f1_engine/store_ops_unnest_test.c	36
-src/col/f2/agg/bridge.c	19
+src/col/f2/agg/bridge.c	9
 src/col/f2/agg/card.c	39
 src/col/f2/agg/datum.c	11
 src/col/f2/agg/map_preagg_kmap.c	26

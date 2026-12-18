@@ -226,16 +226,17 @@ extern bool sift_f1_image_spec(const SiftSrcLayout *lay, int leaf, SiftArrKind k
  */
 typedef struct SiftF1Member SiftF1Member;
 extern int	sift_f1_member_value_leaf(const SiftSrcLayout *lay, int att, const List *path);
-extern SiftF1Member *sift_f1_member_new(MemoryContext cx, const SiftSrcLayout *lay, int value_leaf, const List *path);
-/* the values of the member are strings (SiftStrView), not float8 */
+extern SiftF1Member *sift_f1_member_new(MemoryContext cx, const SiftSrcLayout *lay, int value_leaf, const List *path, Oid typid, bool jsonb_cast);
+/* the values of the member are strings (SiftStrView), not float8 or integers */
 extern bool sift_f1_member_text(const SiftF1Member *m);
 extern int	sift_f1_member_leaf(const SiftF1Member *m, int part);
 extern void sift_f1_member_bind(SiftF1Member *m, int part, int slot);
 extern void sift_f1_member_unit(SiftF1Member *m, const SiftSrcVec *read);
 extern void sift_f1_member_batch(SiftF1Member *m);
-extern void sift_f1_member_put(SiftF1Member *m, MemoryContext cx, uint32 o, uint32 n, void *data, uint64 *valid);
+extern void sift_f1_member_put(SiftF1Member *m, MemoryContext cx, uint32 o, uint32 n, void *data, uint64 *valid, uint64 *raises, bool *has_raises);
 extern const uint64 *sift_f1_member_poison(const SiftF1Member *m);
-extern bool sift_f1_member_doc(const SiftF1Member *m, Datum doc, MemoryContext cx, void *data, uint32 n);
+extern bool sift_f1_member_doc(const SiftF1Member *m, Datum doc, MemoryContext cx, void *data, uint32 n, uint64 *raises, bool *has_raises);
+extern void sift_f1_member_raise(const SiftF1Member *m, Datum doc, MemoryContext cx);
 
 /* The elements reader of a source (f1_store_ops_elem.c), which reads the leaves of spec of each unit through the slots of the source's own reads */
 typedef struct SiftF1Elems SiftF1Elems;

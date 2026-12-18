@@ -28,25 +28,25 @@ END $$;
 SELECT * FROM check_query('filter 7', 'SELECT count(*) FROM facts WHERE CAST(metrics -> ''m_total'' AS integer) = 7');
   label   | scan | same |      outcome      
 ----------+------+------+-------------------
- filter 7 | f    | t    | [{"count": 2668}]
+ filter 7 | t    | t    | [{"count": 2668}]
 (1 row)
 
 SELECT * FROM check_query('filter 3', 'SELECT count(*) FROM facts WHERE CAST(jsonb_extract_path(metrics, ''m_total'') AS integer) = 3');
   label   | scan | same |      outcome      
 ----------+------+------+-------------------
- filter 3 | f    | t    | [{"count": 2666}]
+ filter 3 | t    | t    | [{"count": 2666}]
 (1 row)
 
 SELECT * FROM check_query('filter -3', 'SELECT count(*) FROM facts WHERE (metrics -> ''m_total'')::int = -3');
    label   | scan | same |      outcome      
 -----------+------+------+-------------------
- filter -3 | f    | t    | [{"count": 2222}]
+ filter -3 | t    | t    | [{"count": 2222}]
 (1 row)
 
 SELECT * FROM check_query('bigint', 'SELECT count(*) FROM facts WHERE (metrics -> ''m_total'')::bigint >= 5');
  label  | scan | same |      outcome      
 --------+------+------+-------------------
- bigint | f    | t    | [{"count": 4446}]
+ bigint | t    | t    | [{"count": 4446}]
 (1 row)
 
 -- with a dimension that filters and a range of days: the cast is tested for the tuples the join keeps
@@ -86,19 +86,19 @@ VACUUM (FREEZE, ANALYZE) facts;
 SELECT * FROM check_query('out of range', 'SELECT count(*) FROM facts WHERE (metrics -> ''m_total'')::int = 1');
     label     | scan | same |          outcome           
 --------------+------+------+----------------------------
- out of range | f    | t    | 22003 integer out of range
+ out of range | t    | t    | 22003 integer out of range
 (1 row)
 
 SELECT * FROM check_query('out of range, excluded', 'SELECT count(*) FROM facts WHERE day < ''2026-02-01'' AND (metrics -> ''m_total'')::int = 1');
          label          | scan | same |     outcome      
 ------------------------+------+------+------------------
- out of range, excluded | f    | t    | [{"count": 444}]
+ out of range, excluded | t    | t    | [{"count": 444}]
 (1 row)
 
 SELECT * FROM check_query('out of range, bigint', 'SELECT count(*) FROM facts WHERE (metrics -> ''m_total'')::bigint = 3000000000');
         label         | scan | same |    outcome     
 ----------------------+------+------+----------------
- out of range, bigint | f    | t    | [{"count": 1}]
+ out of range, bigint | t    | t    | [{"count": 1}]
 (1 row)
 
 -- a member that is no number is a value the leaf cannot hold: the normal plan raises PostgreSQL's error
@@ -107,13 +107,13 @@ VACUUM (FREEZE, ANALYZE) facts;
 SELECT * FROM check_query('string member', 'SELECT count(*) FROM facts WHERE day < ''2026-02-01'' AND (metrics -> ''m_total'')::int = 1');
      label     | scan | same |     outcome      
 ---------------+------+------+------------------
- string member | f    | t    | [{"count": 444}]
+ string member | t    | t    | [{"count": 444}]
 (1 row)
 
 SELECT * FROM check_query('string member, reached', 'SELECT count(*) FROM facts WHERE id > 20002 AND (metrics -> ''m_total'')::int = 1');
          label          | scan | same |                    outcome                     
 ------------------------+------+------+------------------------------------------------
- string member, reached | f    | t    | 22023 cannot cast jsonb string to type integer
+ string member, reached | t    | t    | 22023 cannot cast jsonb string to type integer
 (1 row)
 
 -- beside an inner join the cast of the fact's WHERE clause raises for a row the join keeps, as PostgreSQL tests it before the join
@@ -135,7 +135,7 @@ VACUUM (FREEZE, ANALYZE) ties;
 SELECT * FROM check_query('tie of a longer decimal', 'SELECT count(*), sum(id) FROM ties WHERE id < 3004 AND (metrics -> ''m_total'')::int = 2');
           label          | scan | same |             outcome             
 -------------------------+------+------+---------------------------------
- tie of a longer decimal | f    | t    | [{"sum": 452101, "count": 301}]
+ tie of a longer decimal | t    | t    | [{"sum": 452101, "count": 301}]
 (1 row)
 
 SELECT * FROM check_query('tie, group key', 'SELECT (metrics -> ''m_total'')::int AS score, count(*) AS n, sum(id) AS ids FROM ties WHERE id < 3004 GROUP BY 1');

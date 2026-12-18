@@ -13,7 +13,9 @@
 #include "fmgr.h"
 #include "utils/builtins.h"
 #include "utils/fmgrprotos.h"
+#include "utils/jsonb.h"
 
+#include "agg/engine.h"
 #include "agg/vec.h"
 #include "col/f1/store_ops.h"
 
@@ -23,6 +25,9 @@ struct SiftF1Member
 	int			slot[3];		/* where the source reads them */
 	const List *path;
 	const char *key;
+	Oid			typid;
+	bool		jsonb_cast;
+	bool		int_cast;
 	const SiftSrcVec *vec[3];
 	const void *dict_id;
 	bool		text;			/* the values are strings (a dictionary code of the unit each), not float8 */
@@ -71,7 +76,7 @@ sift_f1_member_value_leaf(const SiftSrcLayout *lay, int att, const List *path)
 }
 
 SiftF1Member *
-sift_f1_member_new(MemoryContext cx, const SiftSrcLayout *lay, int value_leaf, const List *path)
+sift_f1_member_new(MemoryContext cx, const SiftSrcLayout *lay, int value_leaf, const List *path, Oid typid, bool jsonb_cast)
 {
 	SiftF1Member *m = MemoryContextAllocZero(cx, sizeof(SiftF1Member));
 	const int	group = lay->leaf[value_leaf].parent;
@@ -81,6 +86,9 @@ sift_f1_member_new(MemoryContext cx, const SiftSrcLayout *lay, int value_leaf, c
 	m->leaf[2] = value_leaf;
 	m->path = path;
 	m->key = strVal(llast(path));
+	m->typid = typid;
+	m->jsonb_cast = jsonb_cast;
+	m->int_cast = typid == INT2OID || typid == INT4OID || typid == INT8OID;
 	m->text = lay->leaf[value_leaf].vtype == SCV_CODE;
 	return m;
 }
@@ -170,8 +178,14 @@ row_element(const SiftF1Member *m, uint32 o, int64 *el)
 	return true;
 }
 
+static int64
+int_datum_val(Oid typid, Datum d)
+{
+	return typid == INT2OID ? DatumGetInt16(d) : typid == INT4OID ? DatumGetInt32(d) : DatumGetInt64(d);
+}
+
 void
-sift_f1_member_put(SiftF1Member *m, MemoryContext cx, uint32 o, uint32 n, void *data, uint64 *valid)
+sift_f1_member_put(SiftF1Member *m, MemoryContext cx, uint32 o, uint32 n, void *data, uint64 *valid, uint64 *raises, bool *has_raises)
 {
 	const SiftSrcVec *val = m->vec[2];
 	int64		el;
@@ -182,6 +196,34 @@ sift_f1_member_put(SiftF1Member *m, MemoryContext cx, uint32 o, uint32 n, void *
 		sift_f1_strview(cx, &((SiftStrView *) data)[n], val->dict, ((const uint32 *) val->data)[el]);
 	else if (m->text)
 		((SiftStrView *) data)[n] = (SiftStrView) {0};
+	else if (m->int_cast)
+	{
+		if (el >= 0)
+		{
+			Datum		v;
+			const SiftAggJsonExc x = sift_agg_json_float_int(m->typid, ((const double *) val->data)[el], &v);
+
+			if (x == SAGG_JX_VALUE)
+			{
+				((int64 *) data)[n] = int_datum_val(m->typid, v);
+				valid[n >> 6] |= UINT64CONST(1) << (n & 63);
+			}
+			else if (x == SAGG_JX_INEXACT)
+			{
+				((int64 *) data)[n] = 0;
+				m->poison[n >> 6] |= UINT64CONST(1) << (n & 63);
+			}
+			else
+			{
+				((int64 *) data)[n] = 0;
+				raises[n >> 6] |= UINT64CONST(1) << (n & 63);
+				*has_raises = true;
+			}
+		}
+		else
+			((int64 *) data)[n] = 0;
+		return;
+	}
 	else
 		((double *) data)[n] = el >= 0 && ((const double *) val->data)[el] != 0 ? ((const double *) val->data)[el] : 0;
 	valid[n >> 6] |= (uint64) (el >= 0) << (n & 63);
@@ -194,7 +236,7 @@ sift_f1_member_poison(const SiftF1Member *m)
 }
 
 bool
-sift_f1_member_doc(const SiftF1Member *m, Datum doc, MemoryContext cx, void *data, uint32 n)
+sift_f1_member_doc(const SiftF1Member *m, Datum doc, MemoryContext cx, void *data, uint32 n, uint64 *raises, bool *has_raises)
 {
 	LOCAL_FCINFO(fcinfo, 2);
 	MemoryContext old = MemoryContextSwitchTo(cx);
@@ -202,6 +244,32 @@ sift_f1_member_doc(const SiftF1Member *m, Datum doc, MemoryContext cx, void *dat
 	int			at = 0;
 	bool		found = true;
 
+	if (m->int_cast)
+	{
+		Jsonb	   *jb = DatumGetJsonbP(doc);
+		const char *pay;
+		uint32		plen;
+		SiftAggJsonValue v;
+		SiftAggJsonExc x;
+
+		if (!sift_agg_json_payload_member((const char *) jb, VARSIZE(jb), m->path, cx, &pay, &plen))
+		{
+			MemoryContextSwitchTo(old);
+			return false;
+		}
+		x = sift_agg_json_exception_read(m->typid, m->jsonb_cast, pay, plen, cx, &v);
+		if (x == SAGG_JX_RAISES)
+		{
+			raises[n >> 6] |= UINT64CONST(1) << (n & 63);
+			*has_raises = true;
+			MemoryContextSwitchTo(old);
+			return false;
+		}
+		if (x == SAGG_JX_VALUE)
+			((int64 *) data)[n] = int_datum_val(m->typid, v.value);
+		MemoryContextSwitchTo(old);
+		return x == SAGG_JX_VALUE;
+	}
 	foreach_node(String, k, m->path)
 	{
 		const bool	last = ++at == list_length(m->path);
@@ -219,4 +287,16 @@ sift_f1_member_doc(const SiftF1Member *m, Datum doc, MemoryContext cx, void *dat
 		((double *) data)[n] = DatumGetFloat8(DirectFunctionCall1(float8in, CStringGetDatum(text_to_cstring(DatumGetTextPP(d)))));
 	MemoryContextSwitchTo(old);
 	return found;
+}
+
+void
+sift_f1_member_raise(const SiftF1Member *m, Datum doc, MemoryContext cx)
+{
+	Jsonb	   *jb = DatumGetJsonbP(doc);
+	const char *pay;
+	uint32		plen;
+
+	if (sift_agg_json_payload_member((const char *) jb, VARSIZE(jb), m->path, cx, &pay, &plen))
+		sift_agg_json_exception_raise(m->typid, m->jsonb_cast, pay, plen, cx);
+	SIFT_INVARIANT(false, "the integer cast of a map member that does not convert raises");
 }

@@ -158,6 +158,8 @@ extern bool sift_f1_src_vet(SiftF1Src *s, SiftAggBatch *b);
 extern void sift_f1_src_fill_docs(SiftF1Src *s, const SiftAggBatch *b);
 /* The columns of a batch that the leaves cannot hold, read from the heap row of each row the batch keeps (col/f1_engine/store_ops_heap.c): jsonb documents, values of keys, members of maps */
 extern void sift_f1_src_fill_heap(SiftF1Src *s, SiftAggBatch *b, bool docs);
+/* Convert a float8 leaf value into an integer cast column (or mark it unheld/raising for heap resolution). */
+extern void sift_f1_src_put_f8_int(SiftF1Src *s, int i, int n, double f);
 /* store_ops_elem.c: the elements of each array of the rows the batch keeps, from the leaves of the unit it is of (a batch of a source that reads elements never spans two) */
 extern void sift_f1_src_fill_elems(SiftF1Src *s, const SiftAggBatch *b);
 /* SiftAggSource.raise: PostgreSQL's error for the cast of column col at the row of the tag, one of the raises of a batch */

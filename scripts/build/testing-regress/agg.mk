@@ -170,6 +170,7 @@ TESTING_REGRESS += agg/jsonb/expr_key
 TESTING_REGRESS += agg/jsonb/filter_cast_reach
 TESTING_REGRESS += agg/jsonb/filter_exists
 TESTING_REGRESS += agg/jsonb/int_cast_f1
+TESTING_REGRESS += agg/jsonb/int_cast_text_f1
 TESTING_REGRESS += agg/jsonb/jsonpath_exists
 TESTING_REGRESS += agg/jsonb/key_forms
 TESTING_REGRESS += agg/jsonb/key_forms_f1

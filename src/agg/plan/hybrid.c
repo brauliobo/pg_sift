@@ -86,7 +86,12 @@ reads_map_members(const AggPlan *p)
 	bool		map = false;
 
 	foreach_ptr(List, m, p->spec.jmembers)
-		map |= !p->ops->jsonb->path_casts || sift_agg_rel_leaves(&rel)->cols[intVal(lsecond(m))].parent >= 0;
+	{
+		const SiftColDef *d = &sift_agg_rel_leaves(&rel)->cols[intVal(lsecond(m))];
+		const Oid	typid = (Oid) intVal(lthird(m));
+
+		map |= !p->ops->jsonb->path_casts || (d->parent >= 0 && !(typid == INT2OID || typid == INT4OID || typid == INT8OID));
+	}
 	return map;
 }
 

@@ -259,6 +259,35 @@ put_exception(SiftF1Src *s, int i, uint32 r, const Jsonb *m)
 	s->valid[i][r >> 6] |= UINT64CONST(1) << (r & 63);
 }
 
+void
+sift_f1_src_put_f8_int(SiftF1Src *s, int i, int n, double f)
+{
+	Datum		d;
+
+	((int64 *) s->data[i])[n] = 0;
+	if (!s->in.col[i].jsonb_cast)
+	{
+		s->unheld[i][n >> 6] |= UINT64CONST(1) << (n & 63);
+		s->has_unheld[i] = true;
+		return;
+	}
+	switch (sift_agg_json_float_int(s->in.col[i].typid, f, &d))
+	{
+		case SAGG_JX_VALUE:
+			s->valid[i][n >> 6] |= UINT64CONST(1) << (n & 63);
+			((int64 *) s->data[i])[n] = datum_int(s->in.col[i].typid, d);
+			return;
+		case SAGG_JX_INEXACT:
+			s->unheld[i][n >> 6] |= UINT64CONST(1) << (n & 63);
+			s->has_unheld[i] = true;
+			return;
+		default:
+			s->raises[i][n >> 6] |= UINT64CONST(1) << (n & 63);
+			s->has_raises = true;
+			return;
+	}
+}
+
 /* the NaN of a float column of a sift_table as row r of the batch holds it: its leaf holds a NaN of one sign and payload */
 static void
 put_float(SiftF1Src *s, int i, uint32 r)
@@ -281,10 +310,6 @@ fill_exceptions(SiftF1Src *s, SiftAggBatch *b)
 {
 	MemoryContext old = MemoryContextSwitchTo(s->batch_cx);
 
-	s->has_raises = false;
-	for (int i = 0; i < s->in.ncols; i++)
-		if (s->raises[i] != NULL)
-			memset(s->raises[i], 0, SIFT_VEC_WORDS * sizeof(uint64));
 	for (int i = 0; i < s->in.ncols; i++)
 		for (uint32 r = 0; s->has_unheld[i] && r < b->n; r++)
 		{
@@ -298,7 +323,6 @@ fill_exceptions(SiftF1Src *s, SiftAggBatch *b)
 			else if ((m = exception_member(s, i, s->tag[r])) != NULL)
 				put_exception(s, i, r, m);
 		}
-	b->raises = s->has_raises ? (const uint64 *const *) s->raises : NULL;
 	MemoryContextSwitchTo(old);
 }
 
@@ -306,10 +330,22 @@ void
 sift_f1_src_raise(SiftAggSource *base, int col, uint64 tag)
 {
 	SiftF1Src	   *s = (SiftF1Src *) base;
-	const Jsonb *m = s->jkind[col] == SIFT_F1_JSON_VALUE ? exception_member(s, col, tag) : NULL;
 
-	if (m != NULL)
-		sift_agg_json_exception_raise(exception_type(s, col), s->in.col[col].jsonb_cast, (const char *) m, VARSIZE(m), s->batch_cx);
+	if (s->col_mem[col] != NULL)
+	{
+		Datum		doc;
+		bool		isnull;
+
+		if (sift_f1_src_fetch_doc(s, tag, s->mem_att[col], &doc, &isnull) && !isnull)
+			sift_f1_member_raise(s->col_mem[col], doc, s->batch_cx);
+	}
+	else if (s->jkind[col] == SIFT_F1_JSON_VALUE)
+	{
+		const Jsonb *m = exception_member(s, col, tag);
+
+		if (m != NULL)
+			sift_agg_json_exception_raise(exception_type(s, col), s->in.col[col].jsonb_cast, (const char *) m, VARSIZE(m), s->batch_cx);
+	}
 	SIFT_INVARIANT(false, "row " UINT64_FORMAT " of relation %u has a value whose cast raises", tag, s->in.indexoid);
 }
 
@@ -329,7 +365,7 @@ fill_members(SiftF1Src *s, const SiftAggBatch *b)
 			s->reread[r >> 6] |= UINT64CONST(1) << (r & 63);
 			found = sift_f1_src_fetch_doc(s, b->tag[r], s->mem_att[i], &doc, &isnull);
 			SIFT_INVARIANT(found, "a row the aggregate scan keeps is there when its document is read");
-			if (!isnull && sift_f1_member_doc(s->col_mem[i], doc, s->batch_cx, s->data[i], r))
+			if (!isnull && sift_f1_member_doc(s->col_mem[i], doc, s->batch_cx, s->data[i], r, s->raises[i], &s->has_raises))
 				s->valid[i][r >> 6] |= UINT64CONST(1) << (r & 63);
 			else
 				s->valid[i][r >> 6] &= ~(UINT64CONST(1) << (r & 63));
@@ -350,6 +386,7 @@ sift_f1_src_fill_heap(SiftF1Src *s, SiftAggBatch *b, bool docs)
 		fill_docs(s, b);
 	fill_exceptions(s, b);
 	fill_members(s, b);
+	b->raises = s->has_raises ? (const uint64 *const *) s->raises : NULL;
 	for (int w = 0; w < (b->n + 63) / 64; w++)
 		s->rows_reread += pg_popcount64(s->reread[w]);
 }

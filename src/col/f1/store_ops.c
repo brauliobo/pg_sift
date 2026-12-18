@@ -501,6 +501,8 @@ put_col(SiftF1Src *s, int i, uint32 r, int n)
 
 	if (nan && !sift_src_nan_leaf(l))
 		unreadable(s, l);
+	if (valid && s->jkind[i] == SIFT_F1_JSON_VALUE && l->vtype == SCV_F64 && s->in.col[i].type == SVEC_I64)
+		return (void) sift_f1_src_put_f8_int(s, i, n, ((const double *) v->data)[r]);
 	if (unheld)
 	{
 		s->unheld[i][n >> 6] |= UINT64CONST(1) << (n & 63);
@@ -547,16 +549,18 @@ static void
 batch_start(SiftF1Src *s)
 {
 	MemoryContextReset(s->batch_cx);
+	s->has_raises = false;
 	for (int i = 0; i < s->in.ncols; i++)
 	{
 		memset(s->valid[i], 0, SIFT_VEC_WORDS * sizeof(uint64));
 		memset(s->nan[i], 0, SIFT_VEC_WORDS * sizeof(uint64));
-		s->has_nan[i] = false;
+		s->has_nan[i] = s->has_unheld[i] = false;
 		if (s->col_mem[i] != NULL)
 			sift_f1_member_batch(s->col_mem[i]);
 		if (s->unheld[i] != NULL)
 			memset(s->unheld[i], 0, SIFT_VEC_WORDS * sizeof(uint64));
-		s->has_unheld[i] = false;
+		if (s->raises[i] != NULL)
+			memset(s->raises[i], 0, SIFT_VEC_WORDS * sizeof(uint64));
 	}
 	for (int m = 0; m < s->in.nmasks; m++)
 	{
@@ -583,7 +587,7 @@ batch_fill(SiftF1Src *s)
 		{
 			for (int i = 0; i < s->in.ncols; i++)
 				if (s->col_mem[i] != NULL)
-					sift_f1_member_put(s->col_mem[i], s->batch_cx, s->ords[j], n + j, s->data[i], s->valid[i]);
+					sift_f1_member_put(s->col_mem[i], s->batch_cx, s->ords[j], n + j, s->data[i], s->valid[i], s->raises[i], &s->has_raises);
 				else if (s->jkind[i] == SIFT_F1_JSON_TYPE)
 					sift_f1_src_put_type(s, i, s->ords[j], n + j);
 				else if (s->jkind[i] == SIFT_F1_JSON_PRESENT)
@@ -715,8 +719,7 @@ static const SiftSrcLeaf *
 input_leaf(const SiftF1Src *s, int att, SiftAggClass cls)
 {
 	const SiftSrcLeaf *l = cls == SAGG_C_DATUM ? datum_head(s->lay, att) : sift_f1_att_leaf(s->lay, att);
-
-	SIFT_INVARIANT(l != NULL && leaf_serves(l, sift_f1_att_typid(s->lay, att), cls), "attribute %d of relation %u is not a leaf Format 1 decodes as class %d", att, s->in.indexoid, (int) cls);
+	SIFT_INVARIANT(l != NULL && ((att >= SIFT_AGG_JLEAF_VATT && l->vtype == SCV_F64 && cls == SAGG_C_I64) || leaf_serves(l, sift_f1_att_typid(s->lay, att), cls)), "attribute %d of relation %u is not a leaf Format 1 decodes as class %d", att, s->in.indexoid, (int) cls);
 	return l;
 }
 
@@ -764,13 +767,14 @@ static void
 bind_member(SiftF1Src *s, int i)
 {
 	const SiftAggInCol *c = &s->in.col[i];
-	SiftF1Member *m = sift_f1_member_new(s->cx, s->lay, c->attno - SIFT_AGG_JLEAF_VATT, c->path);
+	SiftF1Member *m = sift_f1_member_new(s->cx, s->lay, c->attno - SIFT_AGG_JLEAF_VATT, c->path, c->typid, c->jsonb_cast);
 
 	for (int part = 0; part < 3; part++)
 		sift_f1_member_bind(m, part, read_slot(s, &s->lay->leaf[sift_f1_member_leaf(m, part)]));
 	s->col_mem[i] = m;
 	s->mem_att[i] = s->lay->leaf[sift_f1_member_leaf(m, 0)].attno;
-	alloc_column(s, i, sift_f1_member_text(m) ? sizeof(SiftStrView) : sizeof(double));
+	alloc_column(s, i, sift_f1_member_text(m) ? sizeof(SiftStrView) : sizeof(int64));
+	s->raises[i] = c->type == SVEC_I64 ? palloc0(SIFT_VEC_WORDS * sizeof(uint64)) : NULL;
 }
 
 static void
@@ -783,21 +787,11 @@ bind_column(SiftF1Src *s, int i)
 	size_t		width;
 
 	if (c->path != NIL && s->lay->leaf[c->attno - SIFT_AGG_JLEAF_VATT].parent >= 0)
-	{
-		bind_member(s, i);
-		return;
-	}
-
+		return bind_member(s, i);
 	if (c->type == SVEC_DATUM && getBaseType(c->typid) == JSONBOID)
-	{
-		bind_doc(s, i);
-		return;
-	}
+		return bind_doc(s, i);
 	if (sift_agg_vatt_is_json(c->attno) && !held)
-	{
-		bind_type(s, i);
-		return;
-	}
+		return bind_type(s, i);
 	l = sift_agg_attno_found(c->attno) >= 0 ? sift_f1_found_leaf(s->rels.rel, s->lay, c->attno) : input_leaf(s, att, vec_class[c->type]);
 	width = c->type == SVEC_STRVIEW ? sizeof(SiftStrView) : c->type == SVEC_I32 ? sizeof(int32) : c->type == SVEC_BOOL ? 1 : sizeof(int64);
 	SIFT_INVARIANT(c->type != SVEC_NUM64 || l->scale == c->scale, "numeric attribute %d of relation %u is stored at scale %d, not %d", c->attno, s->in.indexoid, l->scale, c->scale);

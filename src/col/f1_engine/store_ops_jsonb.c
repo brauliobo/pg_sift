@@ -55,17 +55,19 @@ key_leaf(Oid relid, bool is_table, int att, const List *path)
 }
 
 static int
-jsonb_member_leaf(Oid indexoid, int att, const List *path)
+jsonb_member_leaf(Oid relid, int att, const List *path)
 {
+	const char	relkind = get_rel_relkind(relid);
+	const bool	is_table = relkind == RELKIND_RELATION || relkind == RELKIND_MATVIEW;
 	SiftF1Rel	r;
 	int			leaf;
 
-	if (get_rel_relkind(indexoid) != RELKIND_INDEX)
+	if (!is_table && relkind != RELKIND_INDEX)
 		return -1;
-	r = sift_f1_rel_open(indexoid, false);
-	leaf = sift_f1_member_value_leaf(sift_f1_idx_reader.layout(r.rel), att, path);
+	r = sift_f1_rel_open(relid, is_table);
+	leaf = sift_f1_member_value_leaf(sift_f1_reader_of(is_table)->layout(r.rel), att, path);
 	sift_f1_rel_close(&r);
-	return leaf >= 0 ? leaf : key_leaf(indexoid, false, att, path);
+	return leaf >= 0 ? leaf : key_leaf(relid, is_table, att, path);
 }
 
 /* the leaf is at the path, or is the object of free keys (`path.*`) whose member the path is */

@@ -619,7 +619,8 @@ static bool
 member_leaf_reads(const SiftAggRel *rel, int leaf, Oid typid, bool jsonb_cast)
 {
 	const SiftColDef *d = &sift_agg_rel_leaves(rel)->cols[leaf];
-	const bool	cast = !jsonb_cast || rel->ops->jsonb->exact_values || (rel->ops->jsonb->path_casts && d->parent < 0 && (typid == FLOAT8OID) == (d->store == SIFT_COLS_F8));
+	const bool	f8_int = is_int_type(typid) && d->store == SIFT_COLS_F8;
+	const bool	cast = !jsonb_cast || rel->ops->jsonb->exact_values || (rel->ops->jsonb->path_casts && (d->parent < 0 ? (typid == FLOAT8OID || f8_int) == (d->store == SIFT_COLS_F8) : f8_int));
 
 	if (typid == JSONBOID || (typid == BOOLOID && !jsonb_cast))
 		return d->parent >= 0 && rel->ops->jsonb->exact_values;
@@ -682,7 +683,7 @@ sift_agg_json_map_member(const SiftAggRel *rel, const Expr *e, SiftAggCol *out, 
 	const SiftColDef *d = &sift_agg_rel_leaves(rel)->cols[leaf];
 	const bool text_int = is_int_type(typid) && !jsonb_cast;
 
-	if (text_int && (rel->table != NULL || !jsonb->exact_values || d->store != SIFT_COLS_F8 || d->parent >= 0 || doc->varattno >= SIFT_AGG_IXPR_VATT))
+	if (text_int && ((!jsonb->exact_values && !jsonb->path_casts) || (rel->table != NULL && jsonb->exact_values) || d->store != SIFT_COLS_F8 || d->parent >= 0 || doc->varattno >= SIFT_AGG_IXPR_VATT))
 		return false;
 	if (d->parent < 0 && !jsonb_cast && !text_int)
 		*path = NIL;
