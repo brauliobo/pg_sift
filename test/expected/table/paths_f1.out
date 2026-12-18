@@ -72,8 +72,8 @@ SELECT * FROM pt_compare();
  SELECT (doc->>'w')::int, count(*), min(id) FROM pt WHERE (doc->>'w')::int >= 0 GROUP BY 1                 |         | t
  SELECT count(*) FROM pt WHERE doc->>'ch' = 'b' AND (doc->>'w')::int > 2                                   |         | t
  SELECT count(*), sum(id) FROM pt                                                                          | SiftAgg | t
- SELECT doc->>'ch', count(*), min(id) FROM pt WHERE doc->>'ch' <> 'zz' GROUP BY 1                          |         | t
- SELECT doc->>'ch', count(*), sum((doc->>'w')::int) FROM pt WHERE doc->>'ch' <> 'zz' GROUP BY 1            |         | t
+ SELECT doc->>'ch', count(*), min(id) FROM pt WHERE doc->>'ch' <> 'zz' GROUP BY 1                          | SiftAgg | t
+ SELECT doc->>'ch', count(*), sum((doc->>'w')::int) FROM pt WHERE doc->>'ch' <> 'zz' GROUP BY 1            | SiftAgg | t
  SELECT e.k, count(*), sum(e.p) FROM pt, jsonb_to_recordset(doc->'items') AS e(k int, p float8) GROUP BY 1 |         | t
  SELECT id % 3, count(*), sum((doc->>'w')::int) FROM pt WHERE doc->>'ch' IN ('a', 'c') GROUP BY 1          |         | t
 (7 rows)
@@ -89,13 +89,13 @@ NOTICE:  the column groups of "public.pt" written so far may keep "doc" as one l
 SELECT * FROM pt_compare();
                                                    query                                                   |  plan   | same 
 -----------------------------------------------------------------------------------------------------------+---------+------
- SELECT (doc->>'w')::int, count(*), min(id) FROM pt WHERE (doc->>'w')::int >= 0 GROUP BY 1                 |         | t
- SELECT count(*) FROM pt WHERE doc->>'ch' = 'b' AND (doc->>'w')::int > 2                                   |         | t
+ SELECT (doc->>'w')::int, count(*), min(id) FROM pt WHERE (doc->>'w')::int >= 0 GROUP BY 1                 | SiftAgg | t
+ SELECT count(*) FROM pt WHERE doc->>'ch' = 'b' AND (doc->>'w')::int > 2                                   | SiftAgg | t
  SELECT count(*), sum(id) FROM pt                                                                          | SiftAgg | t
- SELECT doc->>'ch', count(*), min(id) FROM pt WHERE doc->>'ch' <> 'zz' GROUP BY 1                          |         | t
- SELECT doc->>'ch', count(*), sum((doc->>'w')::int) FROM pt WHERE doc->>'ch' <> 'zz' GROUP BY 1            |         | t
- SELECT e.k, count(*), sum(e.p) FROM pt, jsonb_to_recordset(doc->'items') AS e(k int, p float8) GROUP BY 1 |         | t
- SELECT id % 3, count(*), sum((doc->>'w')::int) FROM pt WHERE doc->>'ch' IN ('a', 'c') GROUP BY 1          |         | t
+ SELECT doc->>'ch', count(*), min(id) FROM pt WHERE doc->>'ch' <> 'zz' GROUP BY 1                          | SiftAgg | t
+ SELECT doc->>'ch', count(*), sum((doc->>'w')::int) FROM pt WHERE doc->>'ch' <> 'zz' GROUP BY 1            | SiftAgg | t
+ SELECT e.k, count(*), sum(e.p) FROM pt, jsonb_to_recordset(doc->'items') AS e(k int, p float8) GROUP BY 1 | SiftAgg | t
+ SELECT id % 3, count(*), sum((doc->>'w')::int) FROM pt WHERE doc->>'ch' IN ('a', 'c') GROUP BY 1          | SiftAgg | t
 (7 rows)
 
 VACUUM FULL pt;
@@ -204,9 +204,9 @@ SELECT * FROM pt_compare();
  SELECT count(*) FROM pt WHERE doc->>'ch' = 'b' AND (doc->>'w')::int > 2                                   |         | t
  SELECT count(*), sum(id) FROM pt                                                                          | SiftAgg | t
  SELECT doc->>'ch', count(*), min(id) FROM pt WHERE doc->>'ch' <> 'zz' GROUP BY 1                          | SiftAgg | t
- SELECT doc->>'ch', count(*), sum((doc->>'w')::int) FROM pt WHERE doc->>'ch' <> 'zz' GROUP BY 1            |         | t
+ SELECT doc->>'ch', count(*), sum((doc->>'w')::int) FROM pt WHERE doc->>'ch' <> 'zz' GROUP BY 1            | SiftAgg | t
  SELECT e.k, count(*), sum(e.p) FROM pt, jsonb_to_recordset(doc->'items') AS e(k int, p float8) GROUP BY 1 |         | t
- SELECT id % 3, count(*), sum((doc->>'w')::int) FROM pt WHERE doc->>'ch' IN ('a', 'c') GROUP BY 1          |         | t
+ SELECT id % 3, count(*), sum((doc->>'w')::int) FROM pt WHERE doc->>'ch' IN ('a', 'c') GROUP BY 1          | SiftAgg | t
 (7 rows)
 
 VACUUM FULL pt;
@@ -217,9 +217,9 @@ SELECT * FROM pt_compare();
  SELECT count(*) FROM pt WHERE doc->>'ch' = 'b' AND (doc->>'w')::int > 2                                   |         | t
  SELECT count(*), sum(id) FROM pt                                                                          | SiftAgg | t
  SELECT doc->>'ch', count(*), min(id) FROM pt WHERE doc->>'ch' <> 'zz' GROUP BY 1                          | SiftAgg | t
- SELECT doc->>'ch', count(*), sum((doc->>'w')::int) FROM pt WHERE doc->>'ch' <> 'zz' GROUP BY 1            |         | t
+ SELECT doc->>'ch', count(*), sum((doc->>'w')::int) FROM pt WHERE doc->>'ch' <> 'zz' GROUP BY 1            | SiftAgg | t
  SELECT e.k, count(*), sum(e.p) FROM pt, jsonb_to_recordset(doc->'items') AS e(k int, p float8) GROUP BY 1 |         | t
- SELECT id % 3, count(*), sum((doc->>'w')::int) FROM pt WHERE doc->>'ch' IN ('a', 'c') GROUP BY 1          |         | t
+ SELECT id % 3, count(*), sum((doc->>'w')::int) FROM pt WHERE doc->>'ch' IN ('a', 'c') GROUP BY 1          | SiftAgg | t
 (7 rows)
 
 -- no declaration: the table is as before
@@ -241,8 +241,8 @@ SELECT * FROM pt_compare();
  SELECT (doc->>'w')::int, count(*), min(id) FROM pt WHERE (doc->>'w')::int >= 0 GROUP BY 1                 |         | t
  SELECT count(*) FROM pt WHERE doc->>'ch' = 'b' AND (doc->>'w')::int > 2                                   |         | t
  SELECT count(*), sum(id) FROM pt                                                                          | SiftAgg | t
- SELECT doc->>'ch', count(*), min(id) FROM pt WHERE doc->>'ch' <> 'zz' GROUP BY 1                          |         | t
- SELECT doc->>'ch', count(*), sum((doc->>'w')::int) FROM pt WHERE doc->>'ch' <> 'zz' GROUP BY 1            |         | t
+ SELECT doc->>'ch', count(*), min(id) FROM pt WHERE doc->>'ch' <> 'zz' GROUP BY 1                          | SiftAgg | t
+ SELECT doc->>'ch', count(*), sum((doc->>'w')::int) FROM pt WHERE doc->>'ch' <> 'zz' GROUP BY 1            | SiftAgg | t
  SELECT e.k, count(*), sum(e.p) FROM pt, jsonb_to_recordset(doc->'items') AS e(k int, p float8) GROUP BY 1 |         | t
  SELECT id % 3, count(*), sum((doc->>'w')::int) FROM pt WHERE doc->>'ch' IN ('a', 'c') GROUP BY 1          |         | t
 (7 rows)
@@ -254,8 +254,8 @@ SELECT * FROM pt_compare();
  SELECT (doc->>'w')::int, count(*), min(id) FROM pt WHERE (doc->>'w')::int >= 0 GROUP BY 1                 |         | t
  SELECT count(*) FROM pt WHERE doc->>'ch' = 'b' AND (doc->>'w')::int > 2                                   |         | t
  SELECT count(*), sum(id) FROM pt                                                                          | SiftAgg | t
- SELECT doc->>'ch', count(*), min(id) FROM pt WHERE doc->>'ch' <> 'zz' GROUP BY 1                          |         | t
- SELECT doc->>'ch', count(*), sum((doc->>'w')::int) FROM pt WHERE doc->>'ch' <> 'zz' GROUP BY 1            |         | t
+ SELECT doc->>'ch', count(*), min(id) FROM pt WHERE doc->>'ch' <> 'zz' GROUP BY 1                          | SiftAgg | t
+ SELECT doc->>'ch', count(*), sum((doc->>'w')::int) FROM pt WHERE doc->>'ch' <> 'zz' GROUP BY 1            | SiftAgg | t
  SELECT e.k, count(*), sum(e.p) FROM pt, jsonb_to_recordset(doc->'items') AS e(k int, p float8) GROUP BY 1 |         | t
  SELECT id % 3, count(*), sum((doc->>'w')::int) FROM pt WHERE doc->>'ch' IN ('a', 'c') GROUP BY 1          |         | t
 (7 rows)

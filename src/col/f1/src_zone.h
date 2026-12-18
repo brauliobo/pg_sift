@@ -22,9 +22,10 @@ typedef struct SiftSrcZoneTests
 	const int64 *zvals[SIFT_SRCZONE_MAX];	/* the set of values zpred[i] was made from: the same array is the same values (the entries are made once), so a begin does not compare them */
 } SiftSrcZoneTests;
 
-/* The value every row of a source holds on a leaf it lacks, in the leaf's vector type: what the catalog gives rows written before ADD COLUMN */
+/* The value every row of a source holds on a leaf it lacks, in the leaf's vector type: what the catalog gives rows written before ADD COLUMN; unknown: a declared JSONB path absent from older segments (cannot be pruned as a constant) */
 typedef struct SiftSrcConst
 {
+	bool		unknown;
 	bool		isnull;
 	int64		v;
 } SiftSrcConst;

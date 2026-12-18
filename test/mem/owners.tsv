@@ -6658,8 +6658,8 @@ table/f1/bulk.c	loop*2	bulk_segment bulk_wbuf
 table/f1/feed.c	allocate loop*4	path_zones
 table/f1/feed.c	allocate*2	path_wbuf
 table/f1/feed.c	allocate*2 loop	page_rows
-table/f1/feed.c	loop	seg_leaf sift_tbl_path_stats sift_tbl_paths_complete
-table/f1/feed.c	loop*2	row_path_ovf schema_has_paths sift_tbl_wbuf_batch
+table/f1/feed.c	loop	seg_leaf sift_tbl_path_stats
+table/f1/feed.c	loop*2	row_path_ovf sift_tbl_wbuf_batch
 table/f1/feed.c	loop*5	path_wbuf_ovf
 table/f1/fetch.c	allocate callback	sift_tbl_index_fetch_begin
 table/f1/fetch.c	allocate*2 loop*3	bitmap_lazy_page
@@ -6730,7 +6730,7 @@ table/f1/reader.c	callback	sift_f1_tbl_begin sift_f1_tbl_live sift_f1_tbl_nsb si
 table/f1/reader.c	callback loop	sift_f1_tbl_close tbl_pruned
 table/f1/reader.c	callback loop*2	sift_f1_tbl_next
 table/f1/reader.c	loop	begin_window drop_wbuf part_col wbuf_fed wbuf_has wbuf_window
-table/f1/reader_meta.c	allocate*2 callback loop*3	sift_f1_tbl_layout
+table/f1/reader_meta.c	allocate*2 callback loop*2	sift_f1_tbl_layout
 table/f1/reader_meta.c	callback	sift_f1_tbl_preagg
 table/f1/reader_meta.c	callback loop	sift_f1_tbl_stats
 table/f1/reader_meta.c	loop	exact_share row_share

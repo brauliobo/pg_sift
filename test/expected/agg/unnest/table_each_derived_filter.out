@@ -370,9 +370,9 @@ ORDER BY t, v.name;
  je_t1 | 08. JSON_VALUE DEFAULT ON ERROR raising expr         | t      | t    | [{"key": "m1", "sum": 14800}, {"key": "m2", "sum": 14800}]
  je_t1 | 09. JSON_QUERY DEFAULT ON EMPTY/ERROR raising expr   | t      | t    | [{"key": "m1", "count": 9800}, {"key": "m2", "count": 9800}]
  je_t1 | 10. single-table jsonb_order WHERE JSON_EXISTS       | f      | t    | [{"grp": 0, "count": 1999}, {"grp": 1, "count": 2498}, {"grp": 2,
- je_t1 | 11. single-table jsonb_order FILTER JSON_EXISTS      | f      | t    | [{"grp": 0, "count": 1999}, {"grp": 1, "count": 2498}, {"grp": 2,
+ je_t1 | 11. single-table jsonb_order FILTER JSON_EXISTS      | t      | t    | [{"grp": 0, "count": 1999}, {"grp": 1, "count": 2498}, {"grp": 2,
  je_t1 | 12. single-table jsonb_order SELECT JSON_VALUE/QUERY | f      | t    | [{"grp": 0, "sum": 10000000, "count": 1999}, {"grp": 1, "sum": 12
- je_t1 | 13. single-table div-by-zero JSON_EXISTS NULL doc    | f      | t    | [{"grp": 0, "count": 2400}, {"grp": 1, "count": 2500}, {"grp": 2,
+ je_t1 | 13. single-table div-by-zero JSON_EXISTS NULL doc    | t      | t    | [{"grp": 0, "count": 2400}, {"grp": 1, "count": 2500}, {"grp": 2,
  je_t1 | 14. JOIN je_dim count(JSON_EXISTS) foreign var       | f      | t    | [{"cut": 0, "count": 3250}, {"cut": 1, "count": 3300}, {"cut": 2,
  je_t1 | 15. JOIN je_dim CASE WHEN JSON_EXISTS foreign var    | f      | t    | [{"cut": 0, "sum": 30291}, {"cut": 1, "sum": 30332}, {"cut": 2, "
  je_t1 | 16. JOIN je_dim WHERE JSON_EXISTS foreign var        | f      | t    | [{"cut": 0, "count": 2999}, {"cut": 1, "count": 2998}, {"cut": 2,

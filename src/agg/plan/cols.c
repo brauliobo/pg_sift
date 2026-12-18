@@ -781,7 +781,7 @@ undeclared_doc_walker(Node *n, const AggPlan *p)
 	doc = sift_agg_doc_chain((const Expr *) n, &path);
 	if (doc == NULL || doc->varno != p->rel->relid || doc->varlevelsup != 0)
 		return expression_tree_walker(n, undeclared_doc_walker, (void *) p);
-	if (sift_agg_vatt_is_member(doc->varattno) || p->ops->jsonb == NULL || p->ops->jsonb->path_declared == NULL || (p->is_table && p->ops->jsonb->exact_values))
+	if (sift_agg_vatt_is_member(doc->varattno) || p->ops->jsonb == NULL || p->ops->jsonb->path_declared == NULL || p->is_table)
 		return false;
 	return path == NIL || !p->ops->jsonb->path_declared(p->relid, p->is_table, store_att(p, doc_attno(p, doc)), path);
 }

@@ -76,8 +76,14 @@ sift_f1_tbl_absent(Relation rel, const SiftSrcLayout *lay)
 	for (int i = 0; i < lay->nleaves; i++)
 	{
 		const SiftSrcLeaf *l = &lay->leaf[i];
-		Datum		d = getmissingattr(RelationGetDescr(rel), l->attno, &c[i].isnull);
+		Datum		d;
 
+		if (l->path != NIL || l->parent >= 0)
+		{
+			c[i].unknown = true;
+			continue;
+		}
+		d = getmissingattr(RelationGetDescr(rel), l->attno, &c[i].isnull);
 		if (!c[i].isnull && !l->wide && (l->vtype == SCV_I32 || l->vtype == SCV_I64))
 			c[i].v = absent_int(l, d);
 	}
@@ -92,9 +98,27 @@ read_absent(SiftF1Tbl *t, int leaf, size_t n, SiftSrcVec *vec)
 {
 	const SiftSrcLeaf *l = &t->lay->leaf[leaf];
 	bool		isnull;
-	Datum		d = getmissingattr(RelationGetDescr(t->rel), l->attno, &isnull);
+	Datum		d;
 	SiftSrcLeafBuf *b;
 
+	/* a declared JSONB path leaf absent from an older segment: flag every row as overflow so the scan reads the stored document */
+	if (l->path != NIL || l->parent >= 0)
+	{
+		const size_t nw = SIFT_COL_NWORDS(n);
+
+		b = &t->buf[leaf];
+		sift_srcsel_leaf_buf(t->cxt, b, n);
+		memset(b->data, 0, (n + SIFT_SRC_PAD) * sift_src_vtype_size[l->vtype]);
+		memset(b->isnull, 1, n);
+		memset(b->ovf, 0xFF, nw * sizeof(uint64));
+		if (n & 63)
+			b->ovf[nw - 1] = (UINT64CONST(1) << (n & 63)) - 1;
+		*vec = (SiftSrcVec) {.data = b->data,.isnull = b->isnull,.ovf = b->ovf,.n = n};
+		if (l->vtype == SCV_CODE)
+			vec->dict = absent_dict(t, leaf, (Datum) 0, true);
+		return;
+	}
+	d = getmissingattr(RelationGetDescr(t->rel), l->attno, &isnull);
 	if (l->wide)
 	{
 		sift_f1_tbl_wide_read(t, leaf, NULL, NULL, n, d, isnull, vec);

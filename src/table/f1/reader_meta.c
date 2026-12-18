@@ -72,8 +72,8 @@ sift_f1_tbl_leaf_is_path(const SiftColDef *def)
 }
 
 /*
- * The planner's view of the table: a scalar leaf per column, the leaves of the declared paths after them (when every segment has them, else the
- * normal plan reads the jsonb column); the exact datum images (SIFT_COLS_VAR) are not values the executor reads
+ * The planner's view of the table: a scalar leaf per column, followed by the leaves of the declared paths (segments written before a path was
+ * declared fall back to the stored JSONB document per unit); the exact datum images (SIFT_COLS_VAR) are not values the executor reads
  */
 SiftSrcLayout *
 sift_f1_tbl_layout(Relation rel)
@@ -82,7 +82,6 @@ sift_f1_tbl_layout(Relation rel)
 	const SiftColSchema *cur = sift_tbl_layout_schema(rel, st);
 	TupleDesc	desc = RelationGetDescr(rel);
 	SiftSrcLayout *lay = palloc0(sizeof(SiftSrcLayout));
-	int			npath = 0;
 
 	lay->heapoid = RelationGetRelid(rel);
 	lay->is_table = true;
@@ -96,10 +95,6 @@ sift_f1_tbl_layout(Relation rel)
 		lay->attalias = lappend(lay->attalias, generation_expr(rel, att));
 	}
 	lay->nleaves = cur->ncols - 1;	/* the last leaf holds the exceptions */
-	for (int i = 0; i < lay->nleaves; i++)
-		npath += sift_f1_tbl_leaf_is_path(&cur->cols[i]);
-	if (npath > 0 && !sift_tbl_paths_complete(rel, st))
-		lay->nleaves -= npath;		/* the path leaves follow the columns */
 	lay->leaf = palloc0(sizeof(SiftSrcLeaf) * lay->nleaves);
 	for (int i = 0; i < lay->nleaves; i++)
 	{

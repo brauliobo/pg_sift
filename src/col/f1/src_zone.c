@@ -98,11 +98,11 @@ zone_tests(SiftSrcZoneTests *z, MemoryContext cxt, const int *col, const SiftSrc
 	z->nzpred = n;
 }
 
-/* does the value every row of the source holds on a leaf it lacks pass the entry z (no junction)? a set of strings is no test of the constant: the rows are read */
+/* does the value every row of the source holds on a leaf it lacks pass the entry z (no junction)? a set of strings or an unmaterialized path is no test of a constant: the rows are read */
 static bool
 const_passes(const SiftSrcPrune *z, const SiftSrcConst *c)
 {
-	if (z->strs != NULL)
+	if (z->strs != NULL || c[z->leaf].unknown)
 		return true;
 	if (z->nulltest)
 		return c[z->leaf].isnull == (z->nulltest == SSN_ISNULL);

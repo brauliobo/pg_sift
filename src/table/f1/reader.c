@@ -435,7 +435,7 @@ tbl_open(Relation heap, Relation index, Snapshot snapshot, MemoryContext mcxt, c
 	return t;
 }
 
-/* only a path leaf has types, and the layout offers the paths only when every segment has them */
+/* only a path leaf has types; a segment written before the path was declared lacks it and reports unknown so the scan reads the stored document */
 static bool
 tbl_filter_types(void *impl, const SiftSrcUnit *unit, int leaf, uint32 types, uint64 *bits, bool *known)
 {
@@ -443,6 +443,11 @@ tbl_filter_types(void *impl, const SiftSrcUnit *unit, int leaf, uint32 types, ui
 	TblPart    *p = unit->priv;
 	const SiftSrcLeaf *l = &t->lay->leaf[leaf];
 
+	if (p->col[leaf] < 0)
+	{
+		*known = false;
+		return sift_srcsel_rows_left(bits, unit->nrow);
+	}
 	*known = sift_srcsel_filter_types(&t->sel, p->src, &p->unit, p->col[leaf], l->typid, l->astext, types, bits);
 	return sift_srcsel_rows_left(bits, unit->nrow);
 }
