@@ -52,35 +52,139 @@ dispatch() {
 	echo "$id"
 }
 
-# collect RUN OUT: OUT/ran/LABEL (the tests that ran on a major, with pass or fail) and OUT/actual/LABEL/TEST.out (what a failing test printed)
+# collect RUN OUT: downloads job logs and artifacts, then runs collect_offline
 collect() {
-	local id=$1 out=$2 jobs j label name
-	mkdir -p "$out/ran" "$out/actual" "$out/raw"
-	jobs=$(gh run view "$id" ${GH_REPO:+-R "$GH_REPO"} --json jobs --jq '.jobs[] | select(.name | test("^PostgreSQL")) | "\(.databaseId)\t\(.name)"')
+	local id=$1 out=$2 jobs j name target repo
+	mkdir -p "$out/job-logs" "$out/raw"
+	repo=${GH_REPO:-$(gh repo view --json nameWithOwner --jq .nameWithOwner)}
+	jobs=$(gh run view "$id" ${GH_REPO:+-R "$GH_REPO"} --json jobs --jq '.jobs[] | "\(.databaseId)\t\(.name)"')
 	while IFS=$'\t' read -r j name; do
-		label=$(sed -E 's/^PostgreSQL ([0-9]+) arm64.*/\1-arm64/; s/^PostgreSQL ([0-9]+).*/\1/' <<<"$name")
-		[[ -s $out/ran/$label ]] && continue
-		gh api --allow-escape-sequences "repos/${GH_REPO:-$(gh repo view --json nameWithOwner --jq .nameWithOwner)}/actions/jobs/$j/logs" | sed -nE 's/.*ci: +(installcheck-[a-z0-9_]+) +(PASS|FAIL).*/\1 \2/p' >>"$out/ran/$label"
+		[[ -n $j ]] || continue
+		target=$(python3 -I - "$name" <<'PY'
+import re, sys
+tail = sys.argv[1].rsplit(' / ', 1)[-1].strip()
+if '(assertions)' in tail or 'headers' in tail or not tail.startswith('PostgreSQL '):
+    sys.exit(0)
+m = re.match(r'^PostgreSQL (\d+)( arm64)?( Format ([12]))?(?: |$)', tail)
+if m:
+    print(f'{m.group(1)}{"-arm64" if m.group(2) else ""}-f{m.group(4) or "2"}')
+PY
+		)
+		[[ -n $target ]] || continue
+		mkdir -p "$out/job-logs/$target"
+		[[ -s "$out/job-logs/$target/$j.log" ]] || gh api --allow-escape-sequences "repos/$repo/actions/jobs/$j/logs" >"$out/job-logs/$target/$j.log"
 	done <<<"$jobs"
-	[[ -d $out/raw/. && -n $(ls "$out/raw") ]] || gh run download "$id" ${GH_REPO:+-R "$GH_REPO"} -D "$out/raw"
-	python3 - "$out" <<'PY'
-import glob, os, re, subprocess, sys
+	[[ -d $out/raw/. && -n $(ls -A "$out/raw") ]] || gh run download "$id" ${GH_REPO:+-R "$GH_REPO"} -D "$out/raw"
+	collect_offline "$out"
+}
+
+# collect_offline OUT: parses OUT/job-logs/<target>/*.log and OUT/raw/* into OUT/ran/<target> and OUT/actual/<target>/<test>.out
+collect_offline() {
+	local out=$1
+	mkdir -p "$out"
+	rm -rf "$out/ran" "$out/actual"
+	mkdir -p "$out/ran" "$out/actual"
+	python3 -I - "$out" <<'PY'
+import collections, glob, os, re, subprocess, sys, tempfile
+
 out = sys.argv[1]
-for art in sorted(glob.glob(f'{out}/raw/*')):
-    m = re.search(r'pg(\d+)(-arm64)?', os.path.basename(art))
-    label = m.group(1) + ('-arm64' if m.group(2) else '')
-    seen = {l.split()[0] for l in open(f'{out}/ran/{label}')}
-    with open(f'{out}/ran/{label}', 'a') as ran:
-        for log in glob.glob(f'{art}/**/logs/installcheck-batch*.log', recursive=True):
-            for l in open(log):
-                m = re.match(r'(not )?ok +\d+ +- (\S+)', l)
-                if m and 'installcheck-' + m.group(2) not in seen: ran.write(f'installcheck-{m.group(2)} {"FAIL" if m.group(1) else "PASS"}\n')
-    for d in glob.glob(f'{art}/**/regression.diffs', recursive=True):
-        test = os.path.basename(os.path.dirname(d)).replace('__', '/')
-        main = subprocess.run(['git', 'show', f'{os.environ["PROBE"]}~1:test/expected/{test}.out'], capture_output=True, text=True, check=True).stdout
-        os.makedirs(f'{out}/actual/{label}', exist_ok=True)
-        open(f'{out}/main_{test}.out', 'w').write(main)
-        subprocess.run(['patch', '-s', '-o', f'{out}/actual/{label}/{test}.out', f'{out}/main_{test}.out', d], check=True)
+probe = os.environ['PROBE']
+DIRECT_AFTER = re.compile(r'ci:\s+(installcheck-[^\s]+)\s+(PASS|FAIL|SKIP)\b')
+DIRECT_BEFORE = re.compile(r'ci:\s+(PASS|FAIL|SKIP)\s+(installcheck-[^\s]+)\b')
+BATCH_JOB = re.compile(r'^installcheck-batch\d+$')
+TAP_LINE = re.compile(r'^(not )?ok\s+\d+\s+-\s+(\S+)(.*)$')
+SKIP_NOTE = re.compile(r'#\s*SKIP\b', re.I)
+ART_RE = re.compile(r'^pg_sift-test-logs-pg(\d+)(-arm64)?(?:-f([12]))?(?:-|$)')
+
+statuses = collections.defaultdict(lambda: collections.defaultdict(set))
+targets = set()
+
+job_logs_dir = os.path.join(out, 'job-logs')
+if os.path.isdir(job_logs_dir):
+    for target in sorted(os.listdir(job_logs_dir)):
+        tdir = os.path.join(job_logs_dir, target)
+        if not os.path.isdir(tdir):
+            continue
+        targets.add(target)
+        for log in sorted(glob.glob(os.path.join(tdir, '*.log'))):
+            with open(log, encoding='utf-8', errors='replace') as fh:
+                for line in fh:
+                    m = DIRECT_AFTER.search(line)
+                    if m:
+                        job, st = m.group(1), m.group(2)
+                    else:
+                        m = DIRECT_BEFORE.search(line)
+                        if not m:
+                            continue
+                        st, job = m.group(1), m.group(2)
+                    if not BATCH_JOB.match(job):
+                        statuses[target][job].add(st)
+
+raw_dir = os.path.join(out, 'raw')
+with tempfile.TemporaryDirectory() as tmpdir:
+    if os.path.isdir(raw_dir):
+        for art in sorted(glob.glob(os.path.join(raw_dir, '*'))):
+            m = ART_RE.match(os.path.basename(art))
+            if not m or not os.path.isdir(art):
+                continue
+            target = f'{m.group(1)}{m.group(2) or ""}-f{m.group(3) or "2"}'
+            targets.add(target)
+            for log in sorted(glob.glob(os.path.join(art, '**', 'logs', 'installcheck-batch*.log'), recursive=True)):
+                with open(log, encoding='utf-8', errors='replace') as fh:
+                    for line in fh:
+                        tm = TAP_LINE.match(line)
+                        if not tm:
+                            continue
+                        test = tm.group(2)
+                        if SKIP_NOTE.search(tm.group(3)):
+                            st = 'SKIP'
+                        elif tm.group(1):
+                            st = 'FAIL'
+                        else:
+                            st = 'PASS'
+                        statuses[target]['installcheck-' + test].add(st)
+            for diff_path in sorted(glob.glob(os.path.join(art, '**', 'regression.diffs'), recursive=True)):
+                parts = diff_path.split(os.sep)
+                if 'isolation' in parts:
+                    continue
+                test = os.path.basename(os.path.dirname(diff_path)).replace('__', '/')
+                show = subprocess.run(
+                    ['git', 'show', f'{probe}~1:test/expected/{test}.out'],
+                    capture_output=True,
+                )
+                if show.returncode != 0:
+                    continue
+                main_tmp = os.path.join(tmpdir, test.replace('/', '__') + '.main.out')
+                out_tmp = os.path.join(tmpdir, test.replace('/', '__') + '.patched.out')
+                with open(main_tmp, 'wb') as fh:
+                    fh.write(show.stdout)
+                if os.path.exists(out_tmp):
+                    os.unlink(out_tmp)
+                res = subprocess.run(
+                    ['patch', '-s', '-o', out_tmp, main_tmp, diff_path],
+                    capture_output=True,
+                )
+                if res.returncode != 0 or not os.path.isfile(out_tmp):
+                    continue
+                with open(out_tmp, 'rb') as fh:
+                    patched = fh.read()
+                dst = os.path.join(out, 'actual', target, f'{test}.out')
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                if os.path.isfile(dst):
+                    with open(dst, 'rb') as fh:
+                        if fh.read() != patched:
+                            statuses[target]['installcheck-' + test].add('CONFLICT')
+                            os.unlink(dst)
+                elif 'CONFLICT' not in statuses[target]['installcheck-' + test]:
+                    with open(dst, 'wb') as fh:
+                        fh.write(patched)
+
+for target in sorted(targets):
+    ran_path = os.path.join(out, 'ran', target)
+    with open(ran_path, 'w', encoding='utf-8') as fh:
+        for job, st_set in sorted(statuses[target].items()):
+            st = next(iter(st_set)) if len(st_set) == 1 else 'CONFLICT'
+            fh.write(f'{job} {st}\n')
 PY
 }
 
@@ -131,6 +235,10 @@ PY
 
 case ${1:-} in
 	make) make_probe ;;
+	collect)
+		[[ ${2:-} == --offline && -n ${3:-} ]] || { echo "usage: scripts/check/probe-alternates.sh collect --offline DIR" >&2; exit 2; }
+		export PROBE
+		collect_offline "$3" ;;
 	report)
 		id=${2:?"usage: scripts/check/probe-alternates.sh report RUN_ID [--out DIR] [--write]"}; shift 2
 		out=${TMPDIR:-/tmp}/probe-alternates-$id write=0

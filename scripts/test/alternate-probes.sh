@@ -93,7 +93,49 @@ elif [[ $out != *"test/expected/sub/ghost_2.out"* ]]; then
 	fail "default alternates.sh did not warn about orphan ghost_2.out: $out"
 fi
 
-# 3. Real repo check: ordinary outputs agg/flat_rewrites_consolidated_2 and compat/format_20_21 are not alternates,
+# 3. Offline collect: nested direct & batch across shards, unrelated artifacts ignored, parent dirs created
+write_diff() {
+	local main=$1 alt=$2 dst=$3
+	mkdir -p "$(dirname "$dst")"
+	diff -u "$main" "$alt" >"$dst" || true
+}
+
+T3="$TMP_ROOT/t3"
+make_fixture "$T3"
+(cd "$T3" && "$REPO/scripts/check/probe-alternates.sh" make >/dev/null) || fail "t3 make_probe failed"
+
+OUT3="$TMP_ROOT/out3"
+mkdir -p "$OUT3/job-logs/17-f2" \
+	"$OUT3/raw/pg_sift-test-logs-pg17-f2-fast-1/lane1/regress/sub__a" \
+	"$OUT3/raw/pg_sift-test-logs-pg17-f2-fast-2/logs" \
+	"$OUT3/raw/pg_sift-test-logs-pg18-f2-quick-1/logs" \
+	"$OUT3/raw/pg_sift-test-logs-pg18-f2-quick-2/logs" \
+	"$OUT3/raw/sift-bin-pg18-x86_64-testing" \
+	"$OUT3/raw/pg_sift-cassert-logs-pg18-f2-1"
+
+echo "binary" >"$OUT3/raw/sift-bin-pg18-x86_64-testing/sift-bin.tar.zst"
+echo "cassert" >"$OUT3/raw/pg_sift-cassert-logs-pg18-f2-1/log.txt"
+printf 'ci: installcheck-sub/a                            FAIL     1s lane main\n' >"$OUT3/job-logs/17-f2/shard1.log"
+printf 'ci: PASS installcheck-col/f2/c 1 s (main)\n' >"$OUT3/job-logs/17-f2/shard2.log"
+write_diff "$T3/test/expected/sub/a.out" "$T3/test/expected/sub/a_1.out" \
+	"$OUT3/raw/pg_sift-test-logs-pg17-f2-fast-1/lane1/regress/sub__a/regression.diffs"
+printf 'not ok 1 - sub/b 10 ms\n' >"$OUT3/raw/pg_sift-test-logs-pg17-f2-fast-2/logs/installcheck-batch1.log"
+printf 'ok 1 - sub/a 5 ms\nok 2 - sub/b 5 ms # SKIP env\n' >"$OUT3/raw/pg_sift-test-logs-pg18-f2-quick-1/logs/installcheck-batch1.log"
+printf 'not ok 1 - sub/a 5 ms\n' >"$OUT3/raw/pg_sift-test-logs-pg18-f2-quick-2/logs/installcheck-batch2.log"
+
+if ! out3=$(cd "$T3" && "$REPO/scripts/check/probe-alternates.sh" collect --offline "$OUT3" 2>&1); then
+	fail "collect --offline failed: $out3"
+else
+	[[ -f "$OUT3/actual/17-f2/sub/a.out" ]] || fail "collect did not create nested actual/17-f2/sub/a.out"
+	cmp -s "$OUT3/actual/17-f2/sub/a.out" "$T3/test/expected/sub/a_1.out" || fail "patched actual/17-f2/sub/a.out does not match sub/a_1.out"
+	grep -qx 'installcheck-sub/a FAIL' "$OUT3/ran/17-f2" || fail "missing direct nested sub/a FAIL in ran/17-f2"
+	grep -qx 'installcheck-col/f2/c PASS' "$OUT3/ran/17-f2" || fail "missing shard 2 col/f2/c PASS in ran/17-f2"
+	grep -qx 'installcheck-sub/b FAIL' "$OUT3/ran/17-f2" || fail "missing batch sub/b FAIL in ran/17-f2"
+	grep -qx 'installcheck-sub/a CONFLICT' "$OUT3/ran/18-f2" || fail "missing contradictory sub/a CONFLICT in ran/18-f2"
+	grep -qx 'installcheck-sub/b SKIP' "$OUT3/ran/18-f2" || fail "missing skipped sub/b SKIP in ran/18-f2"
+fi
+
+# 4. Real repo check: ordinary outputs agg/flat_rewrites_consolidated_2 and compat/format_20_21 are not alternates,
 # and orphan col/unique_include_2.out is flagged separately.
 alts=$(cd "$REPO" && python3 -I scripts/check/alternate-inventory.py alternates --rev HEAD)
 [[ $alts != *"test/expected/agg/flat_rewrites_consolidated_2.out"* ]] || fail "real repo misclassified agg/flat_rewrites_consolidated_2.out"
