@@ -845,7 +845,12 @@ sift_ambuild(Relation heap, Relation index, IndexInfo *info)
 	sift_build_heap_total(heap);
 	MEM_SAMPLE();
 	progress_phase(bs, PHASE_SCAN);
-	res->heap_tuples = build_scan(bs, heap, info, ldr ? sift_table_beginscan_parallel(heap, SCAN_OF(ldr->shared)) : NULL, true);
+	/*
+	 * The leader scans only when sift_par_divisor gives it a share: in a shared scan it takes every block no
+	 * worker has claimed yet, so late or descheduled workers leave it more of the scan on top of the write.
+	 */
+	if (!ldr || sift_par_divisor(ldr->pcxt->nworkers_launched) > ldr->pcxt->nworkers_launched)
+		res->heap_tuples = build_scan(bs, heap, info, ldr ? sift_table_beginscan_parallel(heap, SCAN_OF(ldr->shared)) : NULL, true);
 	res->index_tuples = bs->indexed;
 	if (bs->uniq)
 	{
