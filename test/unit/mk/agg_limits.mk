@@ -15,6 +15,7 @@ LIB_agg/plan/part_sig     = col/schema.c agg/node_hash.c
 LIB_agg/join/grace        = agg/spill.c
 LIB_agg/par/group_fold    = agg/par/dist.c agg/group/ext.c agg/group/sets.c agg/group/spill.c agg/ht/ht.c agg/kern/hash.c
 LIB_agg/spill             = agg/spill.c
+LIB_agg/scope/fold_weight = agg/group/filter.c
 LIB_agg/par/sink_limit    = agg/ht/ht.c agg/ht/rec.c agg/kern/hash.c
 LIB_agg/ht/spill_limit    = agg/ht/rec.c agg/ht/ht.c agg/kern/hash.c
 LIB_agg/distinct_ht_two   = agg/ht/ht.c agg/kern/hash.c agg/distinct/fused.c agg/distinct/u64.c agg/spill.c

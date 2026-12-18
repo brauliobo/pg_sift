@@ -259,7 +259,9 @@ test_weighted_fold_mixed_aggs(void)
 
 	/* Run sift_agg_scope_fold */
 	mock_reset();
+	group.filter_cached = true;
 	sift_agg_scope_fold(&w, &v_mem, &group, &bs, NULL, args);
+	SIFT_CHECK(!group.filter_cached);
 
 	/* O(1) calls: exactly 1 base update + 1 weighted cells merge */
 	SIFT_CHECKF(update_calls == 1, "expected 1 update call, got %llu", (unsigned long long) update_calls);
@@ -344,7 +346,9 @@ test_fallback_frozen_and_stddev(void)
 	bs.mask[0] = 0x1;
 	put_weight(&w, 7, 5);
 	mock_reset();
+	group.filter_cached = true;
 	sift_agg_scope_fold(&w, &v_mem, &group, &bs, NULL, args);
+	SIFT_CHECK(!group.filter_cached);
 	SIFT_CHECKF(mock_acc[0].n == 5 && mock_acc[1].n == 5, "stddev fallback: n=%lld,%lld",
 				(long long) mock_acc[0].n, (long long) mock_acc[1].n);
 
