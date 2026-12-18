@@ -170,7 +170,7 @@ splice_cubes(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
 			src->cells.granule = og->is_pass ? og->src_g : 0;
 			cube[k].flags |= src->cube[k].flags;
 			flags |= ((const SiftPreaggSecHdr *) src->cells.sec)->flags;
-			sift_hybrid_splice_cells(hx, &src->cells, &src->cube[k], &cells[k], &dist);
+			sift_hybrid_splice_cells(hx, &src->cells, src->cube, k, &cells[k], &dist);
 			if (!sift_preagg_v2_cells_fit(ncubes, cube, ng, cells, &dist, cells[k].len / size))
 				return NULL;
 		}

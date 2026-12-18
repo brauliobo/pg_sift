@@ -202,7 +202,8 @@ typedef struct SiftHybridCellSource
 	uint32		derived_count[2];
 } SiftHybridCellSource;
 
-extern void sift_hybrid_splice_cells(const SiftHybridCtx *hx, const SiftHybridCellSource *src, const SiftPreaggCubeDesc *cd, SiftPartBuf *cells, SiftPartBuf *dist);
+extern void sift_hybrid_splice_cells(const SiftHybridCtx *hx, const SiftHybridCellSource *src, const SiftPreaggCubeDesc *cubes, int k,
+									 SiftPartBuf *cells, SiftPartBuf *dist);
 extern void *sift_hybrid_splice_preagg(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng, SiftGranuleDesc *dir, uint64 *len);
 extern void *sift_hybrid_splice_marks(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng, uint64 *len);
 extern void *sift_hybrid_splice_col_stats(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng, uint64 *len);

@@ -81,6 +81,9 @@ typedef struct SiftPreaggGran
 	uint64		read_key;		/* the bounds the cells were read under, 0 for every cell */
 	struct SiftPreaggSoaGran *soa;
 } SiftPreaggGran;
+/* The cells of granule g of cube k of a section in memory, appended to cells (those of an elided rollup filled from cube 0); false when damaged */
+extern bool sift_preagg_sec_gran_cells(const char *sec, uint64 slen, SiftPreaggWireLayout layout, const SiftPreaggCubeDesc *cubes,
+									   int k, uint32 g, SiftPartBuf *cells, uint32 *ncells);
 extern void sift_preagg_gran_read(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, SiftPreaggGran *out);
 extern void sift_preagg_gran_read_view(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, SiftPreaggGran *out);
 extern void sift_preagg_gran_read_projected(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g,

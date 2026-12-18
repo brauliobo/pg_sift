@@ -4621,7 +4621,7 @@ col/f2/lookup/raw_cube.c	callback	lookup_dkey_hash
 col/f2/lookup/raw_cube.c	loop	sift_lookup_dict_decode sift_lookup_raw_cell_cmp sift_lookup_raw_decode sift_lookup_raw_eligible
 col/f2/lookup/raw_cube.c	loop*2	sift_lookup_raw_finish
 col/f2/lookup/raw_cube.c	loop*4	raw_virtualize
-col/f2/lookup/raw_cube_remap.c	allocate*9 loop*7	sift_lookup_raw_remap_granule
+col/f2/lookup/raw_cube_remap.c	allocate*8 loop*7	sift_lookup_raw_remap_granule
 col/f2/lookup/raw_cube_remap.c	loop	sift_raw_cube_same_payload
 col/f2/lookup/raw_cube_remap.c	loop*2	sift_derived_list_matches_plan sift_raw_cube_map_build
 col/f2/lookup/raw_cube_remap.c	loop*4	match_raw_cube
@@ -4903,7 +4903,7 @@ col/f2/preagg/v2_compat.h	loop	sift_preagg_layout_cells_unpack sift_preagg_wire_
 col/f2/preagg/v2_read.c	allocate	borrow_cell_span sift_preagg_dist_span_read sift_preagg_ensure_granule_dir unpack_byte_gran unpack_cells_into
 col/f2/preagg/v2_read.c	allocate loop*9	sift_preagg_v2_join
 col/f2/preagg/v2_read.c	allocate*2 loop*3	sift_preagg_part_open_embedded
-col/f2/preagg/v2_read.c	allocate*4 loop	preagg_gran_read_impl
+col/f2/preagg/v2_read.c	allocate*4 loop	gran_read_stored
 col/f2/preagg/v2_read.c	loop	check_granule_dir check_sketches sift_preagg_copy_sketches sift_preagg_cube_skipped_grans sift_preagg_v2_cells_fit
 col/f2/preagg/v2_read.c	loop*2	copy_cells
 col/f2/preagg/v2_read.c	loop*3	sift_preagg_v2_copy_granule
@@ -4928,6 +4928,7 @@ col/f2/preagg/v2_soa_float.c	allocate loop*2	pack_f8_vec unpack_f8_vec
 col/f2/preagg/v2_soa_float.c	allocate*3 loop*2	sift_soa_pack_float_meas
 col/f2/preagg/v2_soa_float.c	allocate*4 loop	sift_soa_unpack_float_payload
 col/f2/preagg/v2_soa_float.c	allocate*7 loop*4	pack_float_payload
+col/f2/preagg/v2_soa_pack.c	allocate*2 loop*2	sift_preagg_v2_assemble
 col/f2/preagg/v2_soa_pack.c	allocate loop*5	pack_sketch_stream
 col/f2/preagg/v2_soa_pack.c	allocate*2 loop*3	sift_preagg_soa_gran_pack
 col/f2/preagg/v2_soa_pack.c	allocate*3 loop*10	soa_pack_block

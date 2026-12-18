@@ -1089,6 +1089,9 @@ col/f2/preagg/path.h
 col/f2/preagg/plan.c
 col/f2/preagg/quantile.c
 col/f2/preagg/quantile.h
+col/f2/preagg/rollup_elide.bounds.def
+col/f2/preagg/rollup_elide.c
+col/f2/preagg/section_cells.bounds.def
 col/f2/preagg/sketch.c
 col/f2/preagg/sketch.h
 col/f2/preagg/spec.c

@@ -212,6 +212,11 @@ typedef enum SiftPreaggMeasKind
 #define SIFT_PCUBE_PER_FACT		(UINT8_C(1) << 3)
 #define SIFT_PCUBE_ELEM_ENUM	(UINT8_C(1) << 4)	/* SIFT_PCUBE_PER_FACT cell also keeps SiftPreaggElemEnum for enum_leaf */
 #define SIFT_PCUBE_ELEM_ENUM_NN (UINT8_C(1) << 5)
+/*
+ * A per_fact rollup of cube 0 (its dimensions but the last element ones) that does not store a cell whose group holds a
+ * single cell of cube 0 in the granule: readers take that cell with the dropped dimensions cleared (rollup_elide.c)
+ */
+#define SIFT_PCUBE_ROLLUP_ELIDED (UINT8_C(1) << 6)
 #define SIFT_PCUBE_KIND			(SIFT_PCUBE_ELEMENTS | SIFT_PCUBE_LIST)	/* the flags that say what a cube groups, not what its cells hold */
 
 #define SIFT_PAG_ENUM_SLOTS		4
@@ -907,6 +912,12 @@ extern void *sift_preagg_v2_assemble(int ncubes, const SiftPreaggCubeDesc *cube,
 extern bool sift_preagg_copy_sketches(const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *group, const char *sec,
 									  uint64 len, SiftPartBuf *data);
 extern bool sift_preagg_same_cube(const SiftPreaggCubeDesc *a, const SiftPreaggCubeDesc *b);
+extern bool sift_preagg_rollup_elidable(const SiftPreaggCubeDesc *full, const SiftPreaggCubeDesc *cd);
+extern bool sift_preagg_rollup_elide(const SiftPreaggCubeDesc *full, const uint32 *ffirst, const SiftPartBuf *fcells,
+									 const SiftPreaggCubeDesc *cd, const uint32 *first, const SiftPartBuf *cells, uint32 ng,
+									 const SiftPartBuf *dist, SiftPartBuf *out, uint32 *out_first);
+extern uint32 sift_preagg_rollup_fill(const SiftPreaggCubeDesc *cd, const char *full, uint32 nfull,
+									  const char *stored, uint32 nstored, char *out);
 
 /* ---- joining ---- */
 

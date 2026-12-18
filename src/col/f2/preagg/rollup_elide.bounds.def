@@ -1,0 +1,50 @@
+{
+  "operation": "col.preagg",
+  "feature": "per_fact rollup cells taken from the full cube",
+  "variant": "rollup_elide",
+  "entry": "col/f2/preagg/rollup_elide.c@sift_preagg_rollup_fill",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "rollup_elide",
+  "phase": "rollup_elide",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/preagg/rollup_elide.c@children_by_group",
+    "col/f2/preagg/rollup_elide.c@elide_granule",
+    "col/f2/preagg/rollup_elide.c@group_end",
+    "col/f2/preagg/rollup_elide.c@same_refs",
+    "col/f2/preagg/rollup_elide.c@sift_preagg_rollup_elide",
+    "col/f2/preagg/rollup_elide.c@sift_preagg_rollup_fill",
+    "col/f2/preagg/v2_read.c@gran_read_filled"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "col/f2/preagg/rollup_elide.c@sift_preagg_rollup_fill",
+  "sites": {
+    "children.visits": "col/f2/preagg/rollup_elide.c@children_by_group",
+    "elide_granule.visits": "col/f2/preagg/rollup_elide.c@elide_granule",
+    "group_end.visits": "col/f2/preagg/rollup_elide.c@group_end",
+    "same_refs.visits": "col/f2/preagg/rollup_elide.c@same_refs",
+    "elide.visits": "col/f2/preagg/rollup_elide.c@sift_preagg_rollup_elide",
+    "fill.visits": "col/f2/preagg/rollup_elide.c@sift_preagg_rollup_fill",
+    "read_filled.visits": "col/f2/preagg/v2_read.c@gran_read_filled"
+  },
+  "resources": [
+    ["children.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["elide_granule.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["group_end.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["same_refs.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["elide.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["fill.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["read_filled.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_preagg/rollup_elide",
+  "fixture": "test/sql/agg/per_fact_rollup_shared_cells.sql",
+  "path": "per_fact rollup cubes written without the cells with one full-cube child and read back filled",
+  "oracle": "exact EXCEPT ALL parity with PostgreSQL and cube bytes against the column index",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

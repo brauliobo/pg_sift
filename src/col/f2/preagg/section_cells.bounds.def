@@ -1,0 +1,32 @@
+{
+  "operation": "col.preagg",
+  "feature": "cells of a stored granule section, rollups filled from the full cube",
+  "variant": "section_cells",
+  "entry": "col/f2/preagg/rollup_elide.c@sift_preagg_sec_gran_cells",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "section_cells",
+  "phase": "section_cells",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/preagg/rollup_elide.c@sift_preagg_sec_gran_cells"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "col/f2/preagg/rollup_elide.c@sift_preagg_sec_gran_cells",
+  "sites": {
+    "cells.visits": "col/f2/preagg/rollup_elide.c@sift_preagg_sec_gran_cells"
+  },
+  "resources": [
+    ["cells.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_preagg/section_cells",
+  "fixture": "test/sql/col/f2/derived_preagg_granule_reuse.sql",
+  "path": "clean granules copied from a stored section into a rebuilt batch",
+  "oracle": "preserved batches and parity with PostgreSQL after the refresh",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

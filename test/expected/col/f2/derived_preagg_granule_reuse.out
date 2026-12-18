@@ -278,5 +278,10 @@ SELECT 'repeated_updates_bounded',
 ?column?|plain_bounded|plain_clean|lookup_clean|plain_exact|lookup_exact
 repeated_updates_bounded|t|t|t|t|t
 (1 row)
+SELECT 'section_cells_copied', backend_visits > 0 AS visited FROM sift._test_phases()
+WHERE phase_id = 'col.preagg.section_cells' AND unit = 'count' AND resource_id = 'cells.visits';
+?column?|visited
+section_cells_copied|t
+(1 row)
 DROP TABLE gr_facts, gr_lmap, gr_entities;
 DROP EXTENSION pg_sift_test, pg_sift;

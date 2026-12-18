@@ -219,5 +219,8 @@ SELECT 'repeated_updates_bounded',
        pg_temp.derived_same(:'plain_q') AS plain_exact,
        pg_temp.derived_same(:'lookup_q') AS lookup_exact;
 
+SELECT 'section_cells_copied', backend_visits > 0 AS visited FROM sift._test_phases()
+WHERE phase_id = 'col.preagg.section_cells' AND unit = 'count' AND resource_id = 'cells.visits';
+
 DROP TABLE gr_facts, gr_lmap, gr_entities;
 DROP EXTENSION pg_sift_test, pg_sift;

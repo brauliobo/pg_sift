@@ -370,46 +370,15 @@ sift_lookup_raw_remap_granule(SiftPreaggBuild *out_pa,
 		rsize = sift_pag_cell_size(raw_cd);
 		if (!cached_loaded[rk])
 		{
-			const uint32 *dir = (const uint32 *) (rcp->pa_sec + raw_cd->gran_dir_off);
-			uint64		wfrom = 0,
-						wto = 0;
+			SiftPartBuf rcells = {0};
 
-			if (!sift_pag_layout_gran_wire_ok(raw_cd, rpa->wire_layout, dir, g, rcp->hdr.preagg_len))
+			if (!sift_preagg_sec_gran_cells(rcp->pa_sec, rcp->hdr.preagg_len, rpa->wire_layout, rpa->cube, rk, g,
+											&rcells, &cached_ncells[rk]))
 			{
 				ok = false;
 				break;
 			}
-			sift_pag_layout_gran_wire_range(raw_cd, rpa->wire_layout, dir, g, &wfrom, &wto);
-			if (wfrom != wto)
-			{
-				if (rpa->wire_layout == SIFT_PAG_WIRE_SOA)
-				{
-					bool		pruned_all = false;
-
-					if (!sift_preagg_soa_gran_unpack_projected(raw_cd, rcp->pa_sec + wfrom, wto - wfrom, NULL,
-															   &cached_cells[rk], NULL, &cached_ncells[rk], &pruned_all))
-					{
-						ok = false;
-						break;
-					}
-				}
-				else if (rpa->wire_layout == SIFT_PAG_WIRE_COMPACT)
-				{
-					if (!sift_preagg_gran_unpack(raw_cd, rcp->pa_sec + wfrom, wto - wfrom,
-												 &cached_cells[rk], &cached_ncells[rk]))
-					{
-						ok = false;
-						break;
-					}
-				}
-				else
-				{
-					cached_ncells[rk] = dir[g + 1] - dir[g];
-					cached_cells[rk] = palloc((Size) cached_ncells[rk] * rsize);
-					sift_preagg_layout_cells_unpack(raw_cd, rpa->wire_layout, rcp->pa_sec + wfrom,
-													cached_cells[rk], cached_ncells[rk]);
-				}
-			}
+			cached_cells[rk] = rcells.data;
 			cached_loaded[rk] = true;
 		}
 		raw_cells = cached_cells[rk];

@@ -315,6 +315,7 @@ sift_preagg_cond_build_from_sec(const SiftPreaggIndexSpec *spec,
 	const char *raw = (const char *) pag_sec;
 	SiftPreaggSecHdr hdr;
 	SiftPreaggCubeDesc cubes[SIFT_PREAGG_MAX_CUBES];
+	SiftPreaggWireLayout layout;
 	uint32		ncubes;
 	SiftPreaggCondBuild *cb;
 	bool	   *want;
@@ -333,6 +334,7 @@ sift_preagg_cond_build_from_sec(const SiftPreaggIndexSpec *spec,
 		hdr.ncubes < 1 || hdr.ncubes > SIFT_PREAGG_MAX_CUBES)
 		return NULL;
 	ncubes = hdr.ncubes;
+	layout = sift_preagg_wire_layout_buf(raw, pag_len);
 	for (uint32 k = 0; k < ncubes; k++)
 		sift_preagg_cube_desc_unpack(hdr.version, raw + hdr.cubes_off + (uint64) k * sizeof(SiftPreaggCubeDesc), &cubes[k]);
 
@@ -359,44 +361,13 @@ sift_preagg_cond_build_from_sec(const SiftPreaggIndexSpec *spec,
 		MemoryContextSwitchTo(gran_cx);
 		for (uint32 k = 0; k < ncubes; k++)
 		{
-			uint32		c0 = 0,
-						c1 = 0;
+			SiftPartBuf kcells = {0};
+			uint32		nc = 0;
 
-			memcpy(&c0, raw + cubes[k].gran_dir_off + (uint64) tgt_g * sizeof(uint32), sizeof(uint32));
-			memcpy(&c1, raw + cubes[k].gran_dir_off + (uint64) (tgt_g + 1) * sizeof(uint32), sizeof(uint32));
-			if (c1 > c0)
+			if (sift_preagg_sec_gran_cells(raw, pag_len, layout, cubes, (int) k, tgt_g, &kcells, &nc) && nc > 0)
 			{
-				if (sift_preagg_version_is_soa(hdr.version))
-				{
-					void	   *unpacked = NULL;
-					uint32		nc = 0;
-					bool		pruned_all = false;
-
-					if (sift_preagg_soa_gran_unpack_projected(&cubes[k], raw + cubes[k].cells_off + c0, c1 - c0,
-															  NULL, &unpacked, NULL, &nc, &pruned_all))
-					{
-						gran_cells[k] = unpacked;
-						gran_ncells[k] = nc;
-					}
-				}
-				else if (!sift_preagg_version_is_legacy(hdr.version))
-				{
-					void	   *unpacked = NULL;
-					uint32		nc = 0;
-
-					if (sift_preagg_gran_unpack(&cubes[k], raw + cubes[k].cells_off + c0, c1 - c0, &unpacked, &nc))
-					{
-						gran_cells[k] = unpacked;
-						gran_ncells[k] = nc;
-					}
-				}
-				else
-				{
-					const uint32 wsize = sift_pag_wire_cell_size(&cubes[k], hdr.version);
-
-					gran_cells[k] = raw + cubes[k].cells_off + (uint64) c0 * wsize;
-					gran_ncells[k] = c1 - c0;
-				}
+				gran_cells[k] = kcells.data;
+				gran_ncells[k] = nc;
 			}
 		}
 		if (sift_preagg_read_granule(input, spec, g, &dir[g], want, phys_want, NULL, NULL,

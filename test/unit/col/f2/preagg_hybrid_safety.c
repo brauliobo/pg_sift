@@ -185,7 +185,7 @@ run_splice(void *arg)
 	const SiftHybridIn *in = &hyb_cur->in[0];
 	const SiftHybridCellSource src = {.sec = in->pa_blob,.len = in->pa_len,.part = 0,.granule = 0};
 
-	sift_hybrid_splice_cells(&hyb_cur->hx, &src, &in->pp->cube[0], &hyb_cur->cells, &hyb_cur->dist);
+	sift_hybrid_splice_cells(&hyb_cur->hx, &src, in->pp->cube, 0, &hyb_cur->cells, &hyb_cur->dist);
 }
 
 static void

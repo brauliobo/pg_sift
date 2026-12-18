@@ -269,8 +269,8 @@ sift_preagg_ensure_granule_dir(Relation rel, const SiftPreaggPart *pp, const Sif
 }
 
 static void
-preagg_gran_read_impl(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g,
-					  bool borrow, const SiftPreaggReadSpec *spec, SiftPreaggGran *out)
+gran_read_stored(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g,
+				 bool borrow, const SiftPreaggReadSpec *spec, SiftPreaggGran *out)
 {
 	const SiftPreaggCubeDesc *cd;
 	SiftPreaggRead *r;
@@ -372,6 +372,51 @@ sift_preagg_cube_skipped_grans(Relation rel, const SiftPreaggPart *pp, int cube)
 	sift_preagg_ensure_granule_dir(rel, pp, cd, r);
 	for (uint32 g = 0; g < pp->hdr.ngranules; g++) if (r->dir[g + 1] == r->dir[g]) skipped++;
 	return skipped;
+}
+
+/* A granule of an elided rollup: its stored cells with those of cube 0 it leaves out, whole whatever the read spec asks */
+static void
+gran_read_filled(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, bool borrow, const SiftPreaggReadSpec *spec,
+				 SiftPreaggGran *out)
+{
+	const SiftPreaggCubeDesc *cd = &pp->cube[cube];
+	const uint32 csize = sift_pag_cell_size(cd);
+	SiftPreaggGran full;
+	SiftPreaggGran stored;
+	char	   *cells;
+
+	sift_phase_visit(sift_resource_id(col_preagg_rollup_elide, read_filled_visits, count));
+	gran_read_stored(rel, pp, cube, g, false, NULL, &stored);
+	*out = stored;
+	if (stored.ncells == 0)
+		return;
+	gran_read_stored(rel, pp, 0, g, false, NULL, &full);
+	if (spec != NULL && spec->slice_wlen != NULL)
+		*spec->slice_wlen = sift_preagg_gran_wire_len(rel, pp, cube, g) + sift_preagg_gran_wire_len(rel, pp, 0, g);
+	if (full.ncells == 0)
+	{
+		pfree(full.cells);
+		return;
+	}
+	cells = borrow ? borrow_cell_span(&pp->read[cube], GetMemoryChunkContext(pp->read), (Size) (full.ncells + stored.ncells) * csize, &out->span)
+		: palloc((Size) (full.ncells + stored.ncells) * csize);
+	out->ncells = sift_preagg_rollup_fill(cd, full.cells, full.ncells, stored.cells, stored.ncells, cells);
+	if (out->ncells == UINT32_MAX)
+		CORRUPT(rel, pp->part, "the cells of a granule of a rollup");
+	out->cells = cells;
+	out->borrowed = borrow;
+	pfree(full.cells);
+	pfree(stored.cells);
+}
+
+static void
+preagg_gran_read_impl(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g,
+					  bool borrow, const SiftPreaggReadSpec *spec, SiftPreaggGran *out)
+{
+	if (cube > 0 && (pp->cube[cube].flags & SIFT_PCUBE_ROLLUP_ELIDED))
+		gran_read_filled(rel, pp, cube, g, borrow, spec, out);
+	else
+		gran_read_stored(rel, pp, cube, g, borrow, spec, out);
 }
 
 void sift_preagg_gran_read(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, SiftPreaggGran *out) { preagg_gran_read_impl(rel, pp, cube, g, false, NULL, out); }
@@ -529,32 +574,17 @@ sift_preagg_copy_sketches(const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *grou
 /* The cells of granule g of a cube with the sets of distinct values they name, appended to cells and dist: the bytes they take in the section */
 static uint64
 copy_cells(Relation rel, const SiftPart *part, const char *sec, uint64 slen, SiftPreaggWireLayout layout,
-		   const SiftPreaggCubeDesc *cd, const uint32 *pf, uint32 g, SiftPartBuf *cells, SiftPartBuf *dist)
+		   const SiftPreaggCubeDesc *cubes, int k, uint32 g, SiftPartBuf *cells, SiftPartBuf *dist)
 {
 	const SiftPreaggSecHdr *hdr = (const SiftPreaggSecHdr *) sec;
-	const uint32 wsize = sift_pag_layout_wire_cell_size(cd, layout);
+	const SiftPreaggCubeDesc *cd = &cubes[k];
 	const uint32 size = sift_pag_cell_size(cd);
 	const uint32 nd = sift_pag_cell_ndist(cd);
 	const uint64 before = cells->len + dist->len;
 	const uint64 cbase = cells->len;
 	uint32		ncells = 0;
 
-	if (!sift_pag_layout_gran_wire_ok(cd, layout, pf, g, slen))
-		CORRUPT(rel, part, "the cells of a granule");
-	if (!sift_pag_layout_is_byte_dir(layout))
-	{
-		ncells = pf[g + 1] - pf[g];
-		sift_part_buf_reserve(cells, cbase + (uint64) ncells * size);
-		sift_preagg_layout_cells_unpack(cd, layout, sec + cd->cells_off + (uint64) pf[g] * wsize,
-										cells->data + cbase, ncells);
-		cells->len = cbase + (uint64) ncells * size;
-	}
-	else if (layout == SIFT_PAG_WIRE_SOA)
-	{
-		if (!sift_preagg_soa_gran_unpack_into(cd, sec + cd->cells_off + pf[g], pf[g + 1] - pf[g], cells, &ncells))
-			CORRUPT(rel, part, "the cells of a granule");
-	}
-	else if (!sift_preagg_gran_unpack_into(cd, sec + cd->cells_off + pf[g], pf[g + 1] - pf[g], cells, &ncells))
+	if (!sift_preagg_sec_gran_cells(sec, slen, layout, cubes, k, g, cells, &ncells))
 		CORRUPT(rel, part, "the cells of a granule");
 	for (uint32 i = 0; i < ncells; i++)
 	{
@@ -591,7 +621,6 @@ sift_preagg_v2_copy_granule(SiftPreaggBuild *b, Relation rel, const SiftPreaggPa
 	for (int k = 0; k < b->plan.ncubes; k++)
 	{
 		const SiftPreaggCubeDesc *cd = &src->cube[k];
-		const uint32 *dir = (const uint32 *) (sec + cd->gran_dir_off);
 		const uint64 at = b->cells[k].len, dat = b->dist.len;
 		const uint32 csize = sift_pag_cell_size(cd);
 		const bool elements = (cd->flags & SIFT_PCUBE_ELEMENTS) != 0;
@@ -602,7 +631,7 @@ sift_preagg_v2_copy_granule(SiftPreaggBuild *b, Relation rel, const SiftPreaggPa
 
 		SIFT_INVARIANT(csize == sift_pag_cell_size(&b->plan.cube[k]), "the rebuilt preaggregate keeps its cube cell size");
 		b->first[k][to] = b->ncells[k];
-		bytes = copy_cells(rel, src->part, sec, src->sec_len, src->wire_layout, cd, dir, from, &b->cells[k], &b->dist);
+		bytes = copy_cells(rel, src->part, sec, src->sec_len, src->wire_layout, src->cube, k, from, &b->cells[k], &b->dist);
 		ncells = b->cells[k].len / csize;
 		fits = sift_preagg_v2_cells_fit(b->plan.ncubes, b->plan.cube, b->ng, b->cells, &b->dist, ncells) &&
 			(exempt ? sift_preagg_v2_exempt_fits(b->budget, bytes) : sift_preagg_v2_fits(b->budget, elements, bytes));
@@ -771,7 +800,7 @@ sift_preagg_v2_join(Relation rel, SiftPart *const *src, int n, SiftGranuleDesc *
 				first[k][goff + g] = (uint32) (at / csize);
 				if (pf[g] == pf[g + 1])
 					continue;
-				bytes = copy_cells(rel, src[i], sec, slen, layout, &cd[k], pf, g, &cells[k], &dist);
+				bytes = copy_cells(rel, src[i], sec, slen, layout, cd, k, g, &cells[k], &dist);
 				if (!sift_preagg_v2_cells_fit(h0.ncubes, cube, ng, cells, &dist, cells[k].len / csize) ||
 					(i > 0 && !(exempt ? sift_preagg_v2_exempt_fits(&budget, bytes)
 								: sift_preagg_v2_fits(&budget, elements, bytes))))

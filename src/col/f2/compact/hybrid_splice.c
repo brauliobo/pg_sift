@@ -98,39 +98,22 @@ sort_u32_codes(uint32 *vals, uint32 cnt)
 }
 
 void
-sift_hybrid_splice_cells(const SiftHybridCtx *hx, const SiftHybridCellSource *src, const SiftPreaggCubeDesc *cd, SiftPartBuf *cells, SiftPartBuf *dist)
+sift_hybrid_splice_cells(const SiftHybridCtx *hx, const SiftHybridCellSource *src, const SiftPreaggCubeDesc *cubes, int k,
+						 SiftPartBuf *cells, SiftPartBuf *dist)
 {
+	const SiftPreaggCubeDesc *cd = &cubes[k];
 	const uint64 gen = src->part >= 0 ? hx->in[src->part].d.part_gen : 0;
 	const char *sec = src->sec;
 	uint64		slen = src->len;
 	const SiftPreaggSecHdr *hdr = (const SiftPreaggSecHdr *) sec;
 	const SiftPreaggWireLayout layout = sift_preagg_wire_layout_buf(sec, slen);
-	const uint32 *pf = (const uint32 *) (sec + cd->gran_dir_off);
-	const uint32 wsize = sift_pag_layout_wire_cell_size(cd, layout);
 	const uint32 size = sift_pag_cell_size(cd);
 	const SiftHybridDictPlan *dp = &hx->dp;
 	const uint64 cbase = cells->len;
 	int			nc = hx->spec->ncols;
 	uint32		ncells = 0;
 
-	if (layout == SIFT_PAG_WIRE_INVALID || !sift_pag_layout_gran_wire_ok(cd, layout, pf, src->granule, slen))
-		SIFT_SEG_CORRUPT(hx->rel, gen, "the cells of a granule");
-	if (!sift_pag_layout_is_byte_dir(layout))
-	{
-		ncells = pf[src->granule + 1] - pf[src->granule];
-		sift_part_buf_reserve(cells, cbase + (uint64) ncells * size);
-		sift_preagg_layout_cells_unpack(cd, layout, sec + cd->cells_off + (uint64) pf[src->granule] * wsize,
-										cells->data + cbase, ncells);
-		cells->len = cbase + (uint64) ncells * size;
-	}
-	else if (layout == SIFT_PAG_WIRE_SOA)
-	{
-		if (!sift_preagg_soa_gran_unpack_into(cd, sec + cd->cells_off + pf[src->granule],
-											  pf[src->granule + 1] - pf[src->granule], cells, &ncells))
-			SIFT_SEG_CORRUPT(hx->rel, gen, "the cells of a granule");
-	}
-	else if (!sift_preagg_gran_unpack_into(cd, sec + cd->cells_off + pf[src->granule],
-										   pf[src->granule + 1] - pf[src->granule], cells, &ncells))
+	if (layout == SIFT_PAG_WIRE_INVALID || !sift_preagg_sec_gran_cells(sec, slen, layout, cubes, k, src->granule, cells, &ncells))
 		SIFT_SEG_CORRUPT(hx->rel, gen, "the cells of a granule");
 	for (uint32 ci = 0; ci < ncells; ci++)
 	{
@@ -252,16 +235,14 @@ splice_rew_preagg_gran(const SiftHybridOutGran *og, int k, SiftPartBuf *cells, S
 {
 	const char *sec = og->rew_pa_sec;
 	const SiftPreaggSecHdr *hdr = (const SiftPreaggSecHdr *) sec;
-	const SiftPreaggCubeDesc *cd = (const SiftPreaggCubeDesc *) (sec + hdr->cubes_off) + k;
-	const uint32 *pf = (const uint32 *) (sec + cd->gran_dir_off);
+	const SiftPreaggCubeDesc *cubes = (const SiftPreaggCubeDesc *) (sec + hdr->cubes_off);
+	const SiftPreaggCubeDesc *cd = &cubes[k];
 	const uint32 csize = sift_pag_cell_size(cd);
 	const uint32 nd = sift_pag_cell_ndist(cd);
 	const uint64 cbase = cells->len;
 	const SiftPreaggWireLayout layout = sift_preagg_wire_layout_buf(sec, og->rew_pa_len);
 	uint32		ncells = 0;
-	bool		ok = layout == SIFT_PAG_WIRE_SOA ?
-		sift_preagg_soa_gran_unpack_into(cd, sec + cd->cells_off + pf[0], pf[1] - pf[0], cells, &ncells) :
-		sift_preagg_gran_unpack_into(cd, sec + cd->cells_off + pf[0], pf[1] - pf[0], cells, &ncells);
+	bool		ok = sift_preagg_sec_gran_cells(sec, og->rew_pa_len, layout, cubes, k, 0, cells, &ncells);
 
 	SIFT_INVARIANT(ok, "the rebuilt preagg section holds valid compact cells");
 	for (uint32 i = 0; i < ncells; i++)
@@ -340,7 +321,7 @@ sift_hybrid_splice_preagg(const SiftHybridCtx *hx, const SiftHybridOutGran *gran
 				const SiftHybridCellSource src = {.sec = in->pa_blob,.len = in->pa_len,.part = og->src_part,.granule = og->src_g};
 
 				cube[k].flags |= in->pp->cube[k].flags;
-				sift_hybrid_splice_cells(hx, &src, &in->pp->cube[k], &cells[k], &dist);
+				sift_hybrid_splice_cells(hx, &src, in->pp->cube, k, &cells[k], &dist);
 			}
 			else if (rcd != NULL)
 			{

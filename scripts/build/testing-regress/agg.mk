@@ -306,6 +306,7 @@ TESTING_REGRESS += agg/partition_narrow
 TESTING_REGRESS += agg/partition_scale
 TESTING_REGRESS += agg/partitions
 TESTING_REGRESS += agg/partitions_many
+TESTING_REGRESS += agg/per_fact_rollup_shared_cells
 TESTING_REGRESS += agg/pgexpr_value_memo_cache
 TESTING_REGRESS += agg/plan/algebraic_rollups
 TESTING_REGRESS += agg/plan/bool_qual_nonflag_or
