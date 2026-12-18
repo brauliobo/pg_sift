@@ -357,9 +357,6 @@ f2agg_slab(F2AggCtx *c, const SiftPartitionEntry *e, BlockNumber l0_head, const 
 {
 /* check-memory: allow bounded to one micro-slab: SIFT_L0_SLAB_MAX_PAGES pages */
 	SiftRowBuf *rb = sift_rowbuf_new(&c->f->spec);
-	BlockNumber *pages;
-	int			npages;
-
 	bool	   *want = palloc0(Max(c->f->ncols, 1) * sizeof(bool));
 
 	for (int i = 0; i < nleaves; i++)
@@ -369,7 +366,7 @@ f2agg_slab(F2AggCtx *c, const SiftPartitionEntry *e, BlockNumber l0_head, const 
 			want[c->f->spec.sort_cols[k]] = true;
 	if (l0_head == InvalidBlockNumber)
 		l0_head = sift_part_l0_head(c->index, e);
-	sift_l0_slab_read_cols(c->index, e->part_id, l0_head, rb, &c->f->spec, c->snap, want, &pages, &npages);
+	sift_l0_slab_read_cols(c->index, e->part_id, l0_head, rb, &c->f->spec, c->snap, want);
 	pfree(want);
 	if (sorted)
 		sift_rowbuf_sort(rb, &c->f->spec);

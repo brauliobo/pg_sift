@@ -917,8 +917,8 @@ bool
 sift_l0_slab_read(Relation rel, uint64 part_id, BlockNumber head, SiftRowBuf *rb, const SiftPartSpec *spec, Snapshot snap, BlockNumber **pages, int *npages)
 { return read_slab(rel, part_id, head, rb, spec, snap, 0, NULL, pages, npages); }
 bool
-sift_l0_slab_read_cols(Relation rel, uint64 part_id, BlockNumber head, SiftRowBuf *rb, const SiftPartSpec *spec, Snapshot snap, const bool *want_cols, BlockNumber **pages, int *npages)
-{ return read_slab(rel, part_id, head, rb, spec, snap, 0, want_cols, pages, npages); }
+sift_l0_slab_read_cols(Relation rel, uint64 part_id, BlockNumber head, SiftRowBuf *rb, const SiftPartSpec *spec, Snapshot snap, const bool *want_cols)
+{ return read_slab(rel, part_id, head, rb, spec, snap, 0, want_cols, NULL, NULL); }
 bool
 sift_l0_slab_read_tid(Relation rel, uint64 part_id, BlockNumber head, SiftRowBuf *rb, const SiftPartSpec *spec, Snapshot snap, uint64 tid)
 { return read_slab(rel, part_id, head, rb, spec, snap, tid, NULL, NULL, NULL); }

@@ -628,8 +628,6 @@ static void
 begin_slab(SiftF2Pull *p)
 {
 	const SiftF2Rel *f = sift_f2_rel(p->index);
-	BlockNumber *pages;
-	int			npages;
 	MemoryContext old;
 
 	sift_f2_pull_reset_granule(p);
@@ -637,7 +635,7 @@ begin_slab(SiftF2Pull *p)
 	p->slab_pending = false;
 /* check-memory: allow bounded to one micro-slab: SIFT_L0_SLAB_MAX_PAGES pages */
 	p->rb = sift_rowbuf_new(&f->spec);
-	const bool	href = sift_f2_pull_read_slab(p, f, &pages, &npages);
+	const bool	href = sift_f2_pull_read_slab(p, f);
 
 	p->is_slab = true;
 	p->slab_visible = p->snap != NULL && href;

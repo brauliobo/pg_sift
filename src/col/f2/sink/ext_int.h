@@ -151,7 +151,7 @@ extern void sift_f2_pull_decode_groups(SiftF2Pull *p);
 extern void sift_f2_pull_decode_children(SiftF2Pull *p, int g);
 extern void sift_f2_pull_empty_children(SiftF2Pull *p, int g);
 extern void sift_f2_pull_child_ints(SiftF2Pull *p, int g, int c);
-extern bool sift_f2_pull_read_slab(SiftF2Pull *p, const SiftF2Rel *f, BlockNumber **pages, int *npages);
+extern bool sift_f2_pull_read_slab(SiftF2Pull *p, const SiftF2Rel *f);
 
 /* ext_image.c: the layout and the elements of image group g of the granule (SiftF2PullGroup.image), from its head chunk loaded or from the images of the head and their tags */
 extern void sift_f2_pull_image_group(SiftF2Pull *p, int g);

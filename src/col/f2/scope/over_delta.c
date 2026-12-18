@@ -485,8 +485,6 @@ sift_f2s_added_slab_cached(struct SiftF2ScopeRowSet **a, SiftF2ScopeParts *p, co
 	bool		settled = false;
 	FullTransactionId settled_after = InvalidFullTransactionId;
 	SiftRowBuf *rb;
-	BlockNumber *pages;
-	int			npages;
 	uint32		before;
 	uint64		matched = 0;
 
@@ -538,7 +536,7 @@ sift_f2s_added_slab_cached(struct SiftF2ScopeRowSet **a, SiftF2ScopeParts *p, co
 	}
 	/* check-memory: allow bounded to one micro-slab: SIFT_L0_SLAB_MAX_PAGES pages */
 	rb = sift_rowbuf_new(&p->store->spec);
-	const bool	href = sift_l0_slab_read(p->rel, e->part_id, tv->l0_head, rb, &p->store->spec, p->snap, &pages, &npages);
+	const bool	href = sift_l0_slab_read(p->rel, e->part_id, tv->l0_head, rb, &p->store->spec, p->snap, NULL, NULL);
 
 	if (can_cache)
 		cache_slab_entry(p, px, rb, &key, href, settled, settled_after);

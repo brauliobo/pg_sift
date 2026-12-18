@@ -684,8 +684,6 @@ scan_slab(Relation rel, F2Scan *s, const SiftF2Rel *f, const SiftColSchema *sche
 	MemoryContext old = MemoryContextSwitchTo(slab_cx);
 /* check-memory: allow bounded to one micro-slab: SIFT_L0_SLAB_MAX_PAGES pages */
 	SiftRowBuf *rb = sift_rowbuf_new(&f->spec);
-	BlockNumber *pages;
-	int			npages;
 	ColView    *views = MemoryContextAllocZero(slab_cx, schema->ncols * sizeof(ColView));
 	bool	   *decided = MemoryContextAllocZero(slab_cx, Max(s->npreds, 1));
 	uint64	   *live,
@@ -699,7 +697,7 @@ scan_slab(Relation rel, F2Scan *s, const SiftF2Rel *f, const SiftColSchema *sche
 		sift_f2_scan_used_cols(s, schema, used, &all_used);
 		if (l0_head == InvalidBlockNumber)
 			l0_head = sift_part_l0_head(rel, e);
-		sift_l0_slab_read_cols(rel, e->part_id, l0_head, rb, &f->spec, snap, all_used ? NULL : used, &pages, &npages);
+		sift_l0_slab_read_cols(rel, e->part_id, l0_head, rb, &f->spec, snap, all_used ? NULL : used);
 		MemoryContextSwitchTo(old);
 		for (int c = 0; c < f->ncols; c++)
 			if (all_used || used[c])

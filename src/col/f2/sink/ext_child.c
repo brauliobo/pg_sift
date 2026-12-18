@@ -237,7 +237,7 @@ sift_f2_pull_decode_groups(SiftF2Pull *p)
 }
 
 bool
-sift_f2_pull_read_slab(SiftF2Pull *p, const SiftF2Rel *f, BlockNumber **pages, int *npages)
+sift_f2_pull_read_slab(SiftF2Pull *p, const SiftF2Rel *f)
 {
 	bool	   *want = palloc0(Max(f->ncols, 1) * sizeof(bool));
 	bool		href;
@@ -246,7 +246,7 @@ sift_f2_pull_read_slab(SiftF2Pull *p, const SiftF2Rel *f, BlockNumber **pages, i
 		want[p->spec.col[i].leaf] = true;
 	for (int m = 0; m < p->spec.nmasks; m++)
 		want[p->spec.mask[m].leaf] = true;
-	href = sift_l0_slab_read_cols(p->index, p->e->part_id, p->l0_head, p->rb, &f->spec, p->snap, want, pages, npages);
+	href = sift_l0_slab_read_cols(p->index, p->e->part_id, p->l0_head, p->rb, &f->spec, p->snap, want);
 	pfree(want);
 	return href;
 }
