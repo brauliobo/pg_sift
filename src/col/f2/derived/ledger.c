@@ -18,6 +18,7 @@
 #include "col/f2/preagg/stats_test.h"
 #include "core/catalog.h"
 #include "core/catname.h"
+#include "core/crash_point.h"
 #include "core/errctx.h"
 #include "core/horizon.h"
 #include "core/f2/chain_io.h"
@@ -522,6 +523,7 @@ sift_derived_ledger_write_below(Relation index, const SiftDerivedLedger *ledger,
 		SiftPreaggCostSynopsis synopsis;
 		const bool has_synopsis = sift_preagg_cost_synopsis_build(index, ledger, blk, w.gen,
 			(v3 ? SIFT_F23_DERIVED_DIR_V3 : directory ? SIFT_F21_PREAGG_GRANULE_DIR : 0) | (has_slices ? SIFT_F24_DERIVED_PAYLOAD_SLICES : 0), &synopsis);
+		SIFT_CRASH_POINT_IF(below != InvalidBlockNumber, f2_derived_tail_move_post_p1_pre_p2);
 		publish = sift_manifest_publish_lock(index, LW_EXCLUSIVE);
 		Buffer      buf = sift_col_meta_lock(index, BUFFER_LOCK_EXCLUSIVE);
 		FullTransactionId horizon = ReadNextFullTransactionId();

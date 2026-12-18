@@ -1,5 +1,6 @@
 #include "postgres.h"
 #include "core/bounds.h"
+#include "core/crash_point.h"
 #include "core/u64set.h"
 
 #include "access/relation.h"
@@ -284,6 +285,7 @@ sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, S
 							next.records[j].part.header_blk = moves[i].header_blk;
 				}
 				sift_derived_ledger_write_below(index, &next, previous, guard, cut);
+				SIFT_CRASH_POINT(f2_derived_tail_move_post_p2);
 				{
 					FullTransactionId horizon = ReadNextFullTransactionId();
 
