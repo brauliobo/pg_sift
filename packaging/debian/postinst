@@ -1,0 +1,11 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+	cat <<'MSG'
+Restart PostgreSQL after installing or upgrading pg_sift, before sessions use the library: a session that loaded an earlier
+file of pg_sift keeps it, and its parallel and background workers, which load the new file, stop with an ERROR until the restart.
+After an upgrade, run ALTER EXTENSION pg_sift UPDATE in each database once PostgreSQL has restarted.
+MSG
+fi
+#DEBHELPER#
+exit 0
