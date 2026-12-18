@@ -18,24 +18,6 @@ setup		{ VACUUM (FREEZE, ANALYZE) iso_dm_dim; }
 
 setup
 {
-	-- the Sift Aggregate nodes of the plan, and whether its rows are those of the normal plan, in the snapshot of the statement
-	CREATE FUNCTION iso_dm_check(q text) RETURNS text LANGUAGE plpgsql AS $$
-	DECLARE
-		l text;
-		nodes int := 0;
-		differences bigint;
-	BEGIN
-		FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-			IF l LIKE '%Custom Scan (Sift Aggregate)%' THEN nodes := nodes + 1; END IF;
-		END LOOP;
-		EXECUTE 'CREATE TEMP TABLE iso_dm_on AS ' || q;
-		PERFORM set_config('sift.enable_agg', 'off', true);
-		EXECUTE 'CREATE TEMP TABLE iso_dm_off AS ' || q;
-		PERFORM set_config('sift.enable_agg', 'on', true);
-		differences := (SELECT count(*) FROM ((TABLE iso_dm_on EXCEPT TABLE iso_dm_off) UNION ALL (TABLE iso_dm_off EXCEPT TABLE iso_dm_on)) d);
-		DROP TABLE iso_dm_on, iso_dm_off;
-		RETURN format('%s SiftAgg nodes, %s differences from the normal plan', nodes, differences);
-	END $$;
 	CREATE FUNCTION iso_dm_run() RETURNS text LANGUAGE sql AS $$
 		SELECT iso_dm_check('SELECT d.a, d.b, count(*) AS n, sum(f.v) AS s FROM iso_dm f JOIN iso_dm_dim d ON d.k = f.k GROUP BY d.a, d.b') $$;
 	CREATE FUNCTION iso_dm_runl() RETURNS text LANGUAGE sql AS $$
@@ -44,7 +26,7 @@ setup
 
 teardown
 {
-	DROP FUNCTION iso_dm_run(), iso_dm_runl(), iso_dm_check(text);
+	DROP FUNCTION iso_dm_run(), iso_dm_runl();
 	DROP TABLE iso_dm, iso_dm_dim;
 }
 

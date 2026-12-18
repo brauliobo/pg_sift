@@ -52,3 +52,23 @@ BEGIN
 	PERFORM sift.verify(idx, true);
 	RETURN true;
 END $$;
+
+-- Sift Aggregate nodes in the plan of q, and row differences against the normal
+-- plan in the statement's snapshot
+CREATE FUNCTION iso_dm_check(q text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE
+	l text;
+	nodes int := 0;
+	differences bigint;
+BEGIN
+	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
+		IF l LIKE '%Custom Scan (Sift Aggregate)%' THEN nodes := nodes + 1; END IF;
+	END LOOP;
+	EXECUTE 'CREATE TEMP TABLE iso_dm_on AS ' || q;
+	PERFORM set_config('sift.enable_agg', 'off', true);
+	EXECUTE 'CREATE TEMP TABLE iso_dm_off AS ' || q;
+	PERFORM set_config('sift.enable_agg', 'on', true);
+	differences := (SELECT count(*) FROM ((TABLE iso_dm_on EXCEPT TABLE iso_dm_off) UNION ALL (TABLE iso_dm_off EXCEPT TABLE iso_dm_on)) d);
+	DROP TABLE iso_dm_on, iso_dm_off;
+	RETURN format('%s SiftAgg nodes, %s differences from the normal plan', nodes, differences);
+END $$;
