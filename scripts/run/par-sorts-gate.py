@@ -23,11 +23,12 @@ Reads PGHOST, PGPORT, PGUSER, PGDATABASE like psql. TSV columns: NAME KIND ROWS 
 import importlib.util, os, re, subprocess, sys, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-spec = importlib.util.spec_from_file_location("memslope", os.path.join(HERE, "..", "mem", "slope.py"))
+REPO = os.path.dirname(os.path.dirname(HERE))
+spec = importlib.util.spec_from_file_location("memslope", os.path.join(REPO, "scripts", "mem", "slope.py"))
 ms = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ms)
 
-TSV = os.environ.get("PAR_SORTS_TSV") or os.path.join(HERE, "..", "test", "scaling", "par_sorts.tsv")
+TSV = os.environ.get("PAR_SORTS_TSV") or os.path.join(REPO, "test", "scaling", "par_sorts.tsv")
 SCALES = (1, 2, 4)
 ALPHA_MAX, B_EXACT_MAX, B_RSS_MAX, TMP_X_MAX = 1.15, 2.0, 8.0, 2.5
 FIXED_BASE_MB = 4.0
@@ -84,12 +85,20 @@ class Case:
 
 
 def read_cases(only):
-    cases = []
-    for l in open(TSV, encoding="utf-8").read().split("\n"):
-        if l.strip() and not l.startswith("#"):
-            c = Case(l)
-            if only is None or re.search(only, c.name):
-                cases.append(c)
+    cases, seen = [], set()
+    with open(TSV, encoding="utf-8") as f:
+        for l in f.read().split("\n"):
+            if l.strip() and not l.startswith("#"):
+                c = Case(l)
+                if not c.name:
+                    sys.exit(f"empty case name in {TSV}")
+                if c.name in seen:
+                    sys.exit(f"duplicate case name in {TSV}: {c.name}")
+                seen.add(c.name)
+                if only is None or re.search(only, c.name):
+                    cases.append(c)
+    if not cases:
+        sys.exit(f"no cases matched in {TSV}" + (f" for --only {only!r}" if only is not None else ""))
     return cases
 
 

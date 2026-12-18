@@ -19,13 +19,14 @@ Reads PGHOST, PGPORT, PGUSER, PGDATABASE like psql; needs Linux (/proc) and an i
 import importlib.util, os, re, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-spec = importlib.util.spec_from_file_location("mem_slope", os.path.join(HERE, "..", "scripts", "mem", "slope.py"))
+REPO = os.path.dirname(os.path.dirname(HERE))
+spec = importlib.util.spec_from_file_location("mem_slope", os.path.join(REPO, "scripts", "mem", "slope.py"))
 ms = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ms)
 
 ALPHA_MEM, BETA_EXACT, BETA_RSS, TEMP_RATIO = 1.15, 2.0, 8.0, 2.5
 RUNS = int(os.environ.get("GROUP_SCALE_RUNS", "3"))
-TSV = os.environ.get("GROUP_SCALE_TSV") or os.path.join(HERE, "group_scale.tsv")
+TSV = os.environ.get("GROUP_SCALE_TSV") or os.path.join(REPO, "test", "scaling", "group_scale.tsv")
 SETTINGS = ("set sift.async_maintenance='off'; set work_mem='1MB'; set hash_mem_multiplier=2; set max_parallel_workers_per_gather=0; "
             "set max_parallel_maintenance_workers=0;\n")
 EXTRA = ""
@@ -88,12 +89,21 @@ def digest(op, dig, agg_on):
 
 
 def read_cases(only):
-    cases = []
-    for l in open(TSV, encoding="utf-8").read().split("\n"):
-        if l.strip() and not l.startswith("#"):
-            p = (l.split("\t") + [""] * 5)[:5]
-            if only is None or re.search(only, p[0]):
-                cases.append((p[0], int(p[1]), p[2], p[3] or "r::text", p[4]))
+    cases, seen = [], set()
+    with open(TSV, encoding="utf-8") as f:
+        for l in f.read().split("\n"):
+            if l.strip() and not l.startswith("#"):
+                p = (l.split("\t") + [""] * 5)[:5]
+                name = p[0].strip()
+                if not name:
+                    sys.exit(f"empty case name in {TSV}")
+                if name in seen:
+                    sys.exit(f"duplicate case name in {TSV}: {name}")
+                seen.add(name)
+                if only is None or re.search(only, name):
+                    cases.append((name, int(p[1]), p[2], p[3] or "r::text", p[4]))
+    if not cases:
+        sys.exit(f"no cases matched in {TSV}" + (f" for --only {only!r}" if only is not None else ""))
     return cases
 
 
