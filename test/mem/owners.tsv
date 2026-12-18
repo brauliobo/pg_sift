@@ -1001,6 +1001,7 @@ agg/scope/match.c	loop	joined_by_member roles_of sift_agg_scope_folded_semi
 agg/scope/match.c	loop*2	paths_exclusive
 agg/scope/path.c	allocate*2 loop*2	sift_agg_scope_alike
 agg/scope/path.c	loop	scope_plan_path sift_agg_scope_index_col sift_agg_scope_measure_col sift_agg_scope_out_price sift_agg_scope_summary_groups
+agg/scope/path.c	loop*3	sift_agg_scope_input_layout
 agg/scope/periods.c	allocate	redundant_or_implies
 agg/scope/periods.c	allocate loop	assign_period_shifts
 agg/scope/periods.c	allocate loop*2	refine_periods
