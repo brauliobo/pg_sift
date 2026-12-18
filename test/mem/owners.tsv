@@ -344,7 +344,7 @@ agg/group/spill.c	allocate callback loop*2	own_merge
 agg/group/spill.c	allocate*2 loop*4	tx_reset
 agg/group/spill.c	callback	own_begin own_held
 agg/group/spill.c	callback loop*2	own_flush
-agg/group/spill.c	loop	all_keyed arena_full group_group_bytes group_keys_put group_keys_take group_payload group_reset_state group_spill_if_over group_spill_open in_local_tables own_put record_text recycle_sets same_text values_reset
+agg/group/spill.c	loop	all_keyed arena_full group_group_bytes group_keys_put group_keys_take group_payload group_reset_state group_spill_open in_local_tables own_put record_text recycle_sets same_text values_reset
 agg/group/spill.c	loop*2	group_slot_of group_spill_own group_spill_sets group_wide_row_bytes release_set_text
 agg/group/spill.c	loop*3	group_slot_keys
 agg/group/spill.c	loop*4	dist_live_bytes
