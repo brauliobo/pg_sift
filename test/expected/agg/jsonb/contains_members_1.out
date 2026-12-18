@@ -134,23 +134,23 @@ FROM (VALUES (1, 'cv'), (2, 'cv_nn'), (3, 'cv_f1')) t(ord, tbl), shapes ORDER BY
  cv_nn | 25 | undeclared            | plain same
  cv_nn | 26 | under or              | scan same why
  cv_nn | 27 | not of a member       | plain same
- cv_f1 |  1 | integer               | plain same
- cv_f1 |  2 | string                | plain same
- cv_f1 |  3 | string of a number    | plain same
- cv_f1 |  4 | boolean               | plain same
- cv_f1 |  5 | boolean false         | plain same
- cv_f1 |  6 | json null             | plain same
- cv_f1 |  7 | nested integer        | plain same
- cv_f1 |  8 | nested string         | plain same
- cv_f1 |  9 | nested null           | plain same
- cv_f1 | 10 | contained by          | plain same
- cv_f1 | 11 | path below the doc    | plain same
- cv_f1 | 12 | not                   | plain same
- cv_f1 | 13 | not nested            | plain same
- cv_f1 | 14 | beside a filter       | plain same
- cv_f1 | 15 | member equal          | plain same
- cv_f1 | 16 | nested member equal   | plain same
- cv_f1 | 17 | member equal string   | plain same
+ cv_f1 |  1 | integer               | scan same why
+ cv_f1 |  2 | string                | scan same why
+ cv_f1 |  3 | string of a number    | scan same why
+ cv_f1 |  4 | boolean               | scan same why
+ cv_f1 |  5 | boolean false         | scan same why
+ cv_f1 |  6 | json null             | scan same why
+ cv_f1 |  7 | nested integer        | scan same why
+ cv_f1 |  8 | nested string         | scan same why
+ cv_f1 |  9 | nested null           | scan same why
+ cv_f1 | 10 | contained by          | scan same why
+ cv_f1 | 11 | path below the doc    | scan same why
+ cv_f1 | 12 | not                   | scan same why
+ cv_f1 | 13 | not nested            | scan same why
+ cv_f1 | 14 | beside a filter       | scan same why
+ cv_f1 | 15 | member equal          | scan same why
+ cv_f1 | 16 | nested member equal   | scan same why
+ cv_f1 | 17 | member equal string   | scan same why
  cv_f1 | 18 | is null               | scan same why
  cv_f1 | 19 | is not null           | scan same why
  cv_f1 | 20 | float                 | plain same
@@ -159,7 +159,7 @@ FROM (VALUES (1, 'cv'), (2, 'cv_nn'), (3, 'cv_f1')) t(ord, tbl), shapes ORDER BY
  cv_f1 | 23 | array                 | plain same
  cv_f1 | 24 | empty object          | plain same
  cv_f1 | 25 | undeclared            | plain same
- cv_f1 | 26 | under or              | plain same
+ cv_f1 | 26 | under or              | scan same why
  cv_f1 | 27 | not of a member       | plain same
 (81 rows)
 

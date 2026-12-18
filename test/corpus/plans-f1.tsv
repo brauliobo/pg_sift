@@ -81,16 +81,16 @@ pred_like_suffix	Sift Aggregate	single:t
 pred_like_contains	Sift Aggregate	single:t
 pred_ilike	Sift Aggregate	single:t
 pred_regex	Sift Aggregate	single:t
-pred_jsonb_contains	-	single:f:where
-pred_jsonb_contains_not_true	-	single:f:where
-agg_jsonb_contains_case_pivot	-	single:f:aggregate
-agg_jsonb_contains_filter_not_true	-	single:f:aggregate
-pred_jsonb_contains_or_not_true	-	single:f:where
-pred_jsonb_not_contains	-	single:f:where
-pred_jsonb_contains_is_false	-	single:f:where
-agg_jsonb_not_contains_filter	-	single:f:aggregate
+pred_jsonb_contains	-	single:f:cost
+pred_jsonb_contains_not_true	Sift Aggregate	single:t
+agg_jsonb_contains_case_pivot	Sift Aggregate	single:t
+agg_jsonb_contains_filter_not_true	Sift Aggregate	single:t
+pred_jsonb_contains_or_not_true	Sift Aggregate	single:t
+pred_jsonb_not_contains	Sift Aggregate	single:t
+pred_jsonb_contains_is_false	Sift Aggregate	single:t
+agg_jsonb_not_contains_filter	Sift Aggregate	single:t
 pred_jsonb_is_null	Sift Aggregate	single:t
-pred_jsonb_contains_and_is_false	-	single:f:where
+pred_jsonb_contains_and_is_false	Sift Aggregate	single:t
 agg_jsonb_not_key_exists_filter	Sift Aggregate	single:t
 pred_jsonb_is_null_is_false	Sift Aggregate	single:t
 pred_jsonb_path	Sift Aggregate	single:t

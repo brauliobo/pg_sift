@@ -93,36 +93,36 @@ WHERE i.indrelid IN ('jx'::regclass, 'jy'::regclass, 'jo'::regclass, 'jd'::regcl
 SELECT n, label, sift_helpers.agg_check_outcome(q) FROM qs ORDER BY n;
   n  |                label                | agg_check_outcome 
 -----+-------------------------------------+-------------------
-   1 | jx: text leaf, where                | plain same
-   2 | jx: text leaf, not                  | plain same
-   3 | jx: text leaf, not and              | plain same
-   4 | jx: text leaf, filter not           | plain same
-   5 | jx: text leaf, is false             | plain same
-   6 | jx: text leaf, case else 0          | plain same
-   7 | jx: integer leaf, where             | plain same
-   8 | jx: integer leaf, not               | plain same
-   9 | jx: integer leaf, not and           | plain same
-  10 | jx: integer leaf, filter not        | plain same
-  11 | jx: integer leaf, is false          | plain same
-  12 | jx: integer leaf, case else 0       | plain same
-  13 | jx: nested text leaf, where         | plain same
-  14 | jx: nested text leaf, not           | plain same
-  15 | jx: nested text leaf, not and       | plain same
-  16 | jx: nested text leaf, filter not    | plain same
-  17 | jx: nested text leaf, is false      | plain same
-  18 | jx: nested text leaf, case else 0   | plain same
-  19 | jx: two keys, where                 | plain same
-  20 | jx: two keys, not                   | plain same
-  21 | jx: two keys, not and               | plain same
-  22 | jx: two keys, filter not            | plain same
-  23 | jx: two keys, is false              | plain same
-  24 | jx: two keys, case else 0           | plain same
-  25 | jx: contained by, where             | plain same
-  26 | jx: contained by, not               | plain same
-  27 | jx: contained by, not and           | plain same
-  28 | jx: contained by, filter not        | plain same
-  29 | jx: contained by, is false          | plain same
-  30 | jx: contained by, case else 0       | plain same
+   1 | jx: text leaf, where                | scan same
+   2 | jx: text leaf, not                  | scan same
+   3 | jx: text leaf, not and              | scan same
+   4 | jx: text leaf, filter not           | scan same
+   5 | jx: text leaf, is false             | scan same
+   6 | jx: text leaf, case else 0          | scan same
+   7 | jx: integer leaf, where             | scan same
+   8 | jx: integer leaf, not               | scan same
+   9 | jx: integer leaf, not and           | scan same
+  10 | jx: integer leaf, filter not        | scan same
+  11 | jx: integer leaf, is false          | scan same
+  12 | jx: integer leaf, case else 0       | scan same
+  13 | jx: nested text leaf, where         | scan same
+  14 | jx: nested text leaf, not           | scan same
+  15 | jx: nested text leaf, not and       | scan same
+  16 | jx: nested text leaf, filter not    | scan same
+  17 | jx: nested text leaf, is false      | scan same
+  18 | jx: nested text leaf, case else 0   | scan same
+  19 | jx: two keys, where                 | scan same
+  20 | jx: two keys, not                   | scan same
+  21 | jx: two keys, not and               | scan same
+  22 | jx: two keys, filter not            | scan same
+  23 | jx: two keys, is false              | scan same
+  24 | jx: two keys, case else 0           | scan same
+  25 | jx: contained by, where             | scan same
+  26 | jx: contained by, not               | scan same
+  27 | jx: contained by, not and           | scan same
+  28 | jx: contained by, filter not        | scan same
+  29 | jx: contained by, is false          | scan same
+  30 | jx: contained by, case else 0       | scan same
   31 | jx: array element, where            | scan same
   32 | jx: array element, not              | scan same
   33 | jx: array element, not and          | scan same
@@ -171,30 +171,30 @@ SELECT n, label, sift_helpers.agg_check_outcome(q) FROM qs ORDER BY n;
   76 | jx: array equal, filter not         | scan same
   77 | jx: array equal, is false           | scan same
   78 | jx: array equal, case else 0        | scan same
-  79 | jx: both containments, where        | plain same
-  80 | jx: both containments, not          | plain same
-  81 | jx: both containments, not and      | plain same
-  82 | jx: both containments, filter not   | plain same
-  83 | jx: both containments, is false     | plain same
-  84 | jx: both containments, case else 0  | plain same
-  85 | jx: either containment, where       | plain same
-  86 | jx: either containment, not         | plain same
-  87 | jx: either containment, not and     | plain same
-  88 | jx: either containment, filter not  | plain same
-  89 | jx: either containment, is false    | plain same
-  90 | jx: either containment, case else 0 | plain same
-  91 | jx: containment or g, where         | plain same
-  92 | jx: containment or g, not           | plain same
-  93 | jx: containment or g, not and       | plain same
-  94 | jx: containment or g, filter not    | plain same
-  95 | jx: containment or g, is false      | plain same
-  96 | jx: containment or g, case else 0   | plain same
-  97 | jx: containment and g, where        | plain same
-  98 | jx: containment and g, not          | plain same
-  99 | jx: containment and g, not and      | plain same
- 100 | jx: containment and g, filter not   | plain same
- 101 | jx: containment and g, is false     | plain same
- 102 | jx: containment and g, case else 0  | plain same
+  79 | jx: both containments, where        | scan same
+  80 | jx: both containments, not          | scan same
+  81 | jx: both containments, not and      | scan same
+  82 | jx: both containments, filter not   | scan same
+  83 | jx: both containments, is false     | scan same
+  84 | jx: both containments, case else 0  | scan same
+  85 | jx: either containment, where       | scan same
+  86 | jx: either containment, not         | scan same
+  87 | jx: either containment, not and     | scan same
+  88 | jx: either containment, filter not  | scan same
+  89 | jx: either containment, is false    | scan same
+  90 | jx: either containment, case else 0 | scan same
+  91 | jx: containment or g, where         | scan same
+  92 | jx: containment or g, not           | scan same
+  93 | jx: containment or g, not and       | scan same
+  94 | jx: containment or g, filter not    | scan same
+  95 | jx: containment or g, is false      | scan same
+  96 | jx: containment or g, case else 0   | scan same
+  97 | jx: containment and g, where        | scan same
+  98 | jx: containment and g, not          | scan same
+  99 | jx: containment and g, not and      | scan same
+ 100 | jx: containment and g, filter not   | scan same
+ 101 | jx: containment and g, is false     | scan same
+ 102 | jx: containment and g, case else 0  | scan same
  103 | jx: key or containment, where       | plain same
  104 | jx: key or containment, not         | plain same
  105 | jx: key or containment, not and     | plain same
@@ -219,36 +219,36 @@ SELECT n, label, sift_helpers.agg_check_outcome(q) FROM qs ORDER BY n;
  124 | jx: document not null, filter not   | scan same
  125 | jx: document not null, is false     | plain same
  126 | jx: document not null, case else 0  | scan same
- 127 | jy: text leaf, where                | plain same
- 128 | jy: text leaf, not                  | plain same
- 129 | jy: text leaf, not and              | plain same
- 130 | jy: text leaf, filter not           | plain same
- 131 | jy: text leaf, is false             | plain same
- 132 | jy: text leaf, case else 0          | plain same
- 133 | jy: integer leaf, where             | plain same
- 134 | jy: integer leaf, not               | plain same
- 135 | jy: integer leaf, not and           | plain same
- 136 | jy: integer leaf, filter not        | plain same
- 137 | jy: integer leaf, is false          | plain same
- 138 | jy: integer leaf, case else 0       | plain same
- 139 | jy: nested text leaf, where         | plain same
- 140 | jy: nested text leaf, not           | plain same
- 141 | jy: nested text leaf, not and       | plain same
- 142 | jy: nested text leaf, filter not    | plain same
- 143 | jy: nested text leaf, is false      | plain same
- 144 | jy: nested text leaf, case else 0   | plain same
- 145 | jy: two keys, where                 | plain same
- 146 | jy: two keys, not                   | plain same
- 147 | jy: two keys, not and               | plain same
- 148 | jy: two keys, filter not            | plain same
- 149 | jy: two keys, is false              | plain same
- 150 | jy: two keys, case else 0           | plain same
- 151 | jy: contained by, where             | plain same
- 152 | jy: contained by, not               | plain same
- 153 | jy: contained by, not and           | plain same
- 154 | jy: contained by, filter not        | plain same
- 155 | jy: contained by, is false          | plain same
- 156 | jy: contained by, case else 0       | plain same
+ 127 | jy: text leaf, where                | scan same
+ 128 | jy: text leaf, not                  | scan same
+ 129 | jy: text leaf, not and              | scan same
+ 130 | jy: text leaf, filter not           | scan same
+ 131 | jy: text leaf, is false             | scan same
+ 132 | jy: text leaf, case else 0          | scan same
+ 133 | jy: integer leaf, where             | scan same
+ 134 | jy: integer leaf, not               | scan same
+ 135 | jy: integer leaf, not and           | scan same
+ 136 | jy: integer leaf, filter not        | scan same
+ 137 | jy: integer leaf, is false          | scan same
+ 138 | jy: integer leaf, case else 0       | scan same
+ 139 | jy: nested text leaf, where         | scan same
+ 140 | jy: nested text leaf, not           | scan same
+ 141 | jy: nested text leaf, not and       | scan same
+ 142 | jy: nested text leaf, filter not    | scan same
+ 143 | jy: nested text leaf, is false      | scan same
+ 144 | jy: nested text leaf, case else 0   | scan same
+ 145 | jy: two keys, where                 | scan same
+ 146 | jy: two keys, not                   | scan same
+ 147 | jy: two keys, not and               | scan same
+ 148 | jy: two keys, filter not            | scan same
+ 149 | jy: two keys, is false              | scan same
+ 150 | jy: two keys, case else 0           | scan same
+ 151 | jy: contained by, where             | scan same
+ 152 | jy: contained by, not               | scan same
+ 153 | jy: contained by, not and           | scan same
+ 154 | jy: contained by, filter not        | scan same
+ 155 | jy: contained by, is false          | scan same
+ 156 | jy: contained by, case else 0       | scan same
  157 | jy: array element, where            | scan same
  158 | jy: array element, not              | plain same
  159 | jy: array element, not and          | plain same
@@ -297,30 +297,30 @@ SELECT n, label, sift_helpers.agg_check_outcome(q) FROM qs ORDER BY n;
  202 | jy: array equal, filter not         | scan same
  203 | jy: array equal, is false           | scan same
  204 | jy: array equal, case else 0        | scan same
- 205 | jy: both containments, where        | plain same
- 206 | jy: both containments, not          | plain same
- 207 | jy: both containments, not and      | plain same
- 208 | jy: both containments, filter not   | plain same
- 209 | jy: both containments, is false     | plain same
- 210 | jy: both containments, case else 0  | plain same
- 211 | jy: either containment, where       | plain same
- 212 | jy: either containment, not         | plain same
- 213 | jy: either containment, not and     | plain same
- 214 | jy: either containment, filter not  | plain same
- 215 | jy: either containment, is false    | plain same
- 216 | jy: either containment, case else 0 | plain same
- 217 | jy: containment or g, where         | plain same
- 218 | jy: containment or g, not           | plain same
- 219 | jy: containment or g, not and       | plain same
- 220 | jy: containment or g, filter not    | plain same
- 221 | jy: containment or g, is false      | plain same
- 222 | jy: containment or g, case else 0   | plain same
- 223 | jy: containment and g, where        | plain same
- 224 | jy: containment and g, not          | plain same
- 225 | jy: containment and g, not and      | plain same
- 226 | jy: containment and g, filter not   | plain same
- 227 | jy: containment and g, is false     | plain same
- 228 | jy: containment and g, case else 0  | plain same
+ 205 | jy: both containments, where        | scan same
+ 206 | jy: both containments, not          | scan same
+ 207 | jy: both containments, not and      | scan same
+ 208 | jy: both containments, filter not   | scan same
+ 209 | jy: both containments, is false     | scan same
+ 210 | jy: both containments, case else 0  | scan same
+ 211 | jy: either containment, where       | scan same
+ 212 | jy: either containment, not         | scan same
+ 213 | jy: either containment, not and     | scan same
+ 214 | jy: either containment, filter not  | scan same
+ 215 | jy: either containment, is false    | scan same
+ 216 | jy: either containment, case else 0 | scan same
+ 217 | jy: containment or g, where         | scan same
+ 218 | jy: containment or g, not           | scan same
+ 219 | jy: containment or g, not and       | scan same
+ 220 | jy: containment or g, filter not    | scan same
+ 221 | jy: containment or g, is false      | scan same
+ 222 | jy: containment or g, case else 0   | scan same
+ 223 | jy: containment and g, where        | scan same
+ 224 | jy: containment and g, not          | scan same
+ 225 | jy: containment and g, not and      | scan same
+ 226 | jy: containment and g, filter not   | scan same
+ 227 | jy: containment and g, is false     | scan same
+ 228 | jy: containment and g, case else 0  | scan same
  229 | jy: key or containment, where       | plain same
  230 | jy: key or containment, not         | plain same
  231 | jy: key or containment, not and     | plain same
@@ -345,35 +345,35 @@ SELECT n, label, sift_helpers.agg_check_outcome(q) FROM qs ORDER BY n;
  250 | jy: document not null, filter not   | scan same
  251 | jy: document not null, is false     | scan same
  252 | jy: document not null, case else 0  | scan same
- 253 | jo: text leaf, where                | plain same
- 254 | jo: text leaf, not                  | plain same
- 255 | jo: text leaf, not and              | plain same
+ 253 | jo: text leaf, where                | scan same
+ 254 | jo: text leaf, not                  | scan same
+ 255 | jo: text leaf, not and              | scan same
  256 | jo: text leaf, filter not           | plain same
- 257 | jo: text leaf, is false             | plain same
+ 257 | jo: text leaf, is false             | scan same
  258 | jo: text leaf, case else 0          | plain same
- 259 | jo: integer leaf, where             | plain same
- 260 | jo: integer leaf, not               | plain same
- 261 | jo: integer leaf, not and           | plain same
+ 259 | jo: integer leaf, where             | scan same
+ 260 | jo: integer leaf, not               | scan same
+ 261 | jo: integer leaf, not and           | scan same
  262 | jo: integer leaf, filter not        | plain same
- 263 | jo: integer leaf, is false          | plain same
+ 263 | jo: integer leaf, is false          | scan same
  264 | jo: integer leaf, case else 0       | plain same
- 265 | jo: nested text leaf, where         | plain same
- 266 | jo: nested text leaf, not           | plain same
- 267 | jo: nested text leaf, not and       | plain same
+ 265 | jo: nested text leaf, where         | scan same
+ 266 | jo: nested text leaf, not           | scan same
+ 267 | jo: nested text leaf, not and       | scan same
  268 | jo: nested text leaf, filter not    | plain same
- 269 | jo: nested text leaf, is false      | plain same
+ 269 | jo: nested text leaf, is false      | scan same
  270 | jo: nested text leaf, case else 0   | plain same
- 271 | jo: two keys, where                 | plain same
- 272 | jo: two keys, not                   | plain same
- 273 | jo: two keys, not and               | plain same
+ 271 | jo: two keys, where                 | scan same
+ 272 | jo: two keys, not                   | scan same
+ 273 | jo: two keys, not and               | scan same
  274 | jo: two keys, filter not            | plain same
- 275 | jo: two keys, is false              | plain same
+ 275 | jo: two keys, is false              | scan same
  276 | jo: two keys, case else 0           | plain same
- 277 | jo: contained by, where             | plain same
- 278 | jo: contained by, not               | plain same
- 279 | jo: contained by, not and           | plain same
+ 277 | jo: contained by, where             | scan same
+ 278 | jo: contained by, not               | scan same
+ 279 | jo: contained by, not and           | scan same
  280 | jo: contained by, filter not        | plain same
- 281 | jo: contained by, is false          | plain same
+ 281 | jo: contained by, is false          | scan same
  282 | jo: contained by, case else 0       | plain same
  283 | jo: array element, where            | scan same
  284 | jo: array element, not              | plain same
@@ -423,25 +423,25 @@ SELECT n, label, sift_helpers.agg_check_outcome(q) FROM qs ORDER BY n;
  328 | jo: array equal, filter not         | scan same
  329 | jo: array equal, is false           | scan same
  330 | jo: array equal, case else 0        | scan same
- 331 | jo: both containments, where        | plain same
+ 331 | jo: both containments, where        | scan same
  332 | jo: both containments, not          | plain same
  333 | jo: both containments, not and      | plain same
  334 | jo: both containments, filter not   | plain same
  335 | jo: both containments, is false     | plain same
  336 | jo: both containments, case else 0  | plain same
- 337 | jo: either containment, where       | plain same
- 338 | jo: either containment, not         | plain same
- 339 | jo: either containment, not and     | plain same
+ 337 | jo: either containment, where       | scan same
+ 338 | jo: either containment, not         | scan same
+ 339 | jo: either containment, not and     | scan same
  340 | jo: either containment, filter not  | plain same
- 341 | jo: either containment, is false    | plain same
+ 341 | jo: either containment, is false    | scan same
  342 | jo: either containment, case else 0 | plain same
- 343 | jo: containment or g, where         | plain same
- 344 | jo: containment or g, not           | plain same
- 345 | jo: containment or g, not and       | plain same
+ 343 | jo: containment or g, where         | scan same
+ 344 | jo: containment or g, not           | scan same
+ 345 | jo: containment or g, not and       | scan same
  346 | jo: containment or g, filter not    | plain same
- 347 | jo: containment or g, is false      | plain same
+ 347 | jo: containment or g, is false      | scan same
  348 | jo: containment or g, case else 0   | plain same
- 349 | jo: containment and g, where        | plain same
+ 349 | jo: containment and g, where        | scan same
  350 | jo: containment and g, not          | plain same
  351 | jo: containment and g, not and      | plain same
  352 | jo: containment and g, filter not   | plain same
@@ -471,36 +471,36 @@ SELECT n, label, sift_helpers.agg_check_outcome(q) FROM qs ORDER BY n;
  376 | jo: document not null, filter not   | plain same
  377 | jo: document not null, is false     | scan same
  378 | jo: document not null, case else 0  | plain same
- 379 | jd: text leaf, where                | plain same
- 380 | jd: text leaf, not                  | plain same
- 381 | jd: text leaf, not and              | plain same
- 382 | jd: text leaf, filter not           | plain same
- 383 | jd: text leaf, is false             | plain same
- 384 | jd: text leaf, case else 0          | plain same
- 385 | jd: integer leaf, where             | plain same
- 386 | jd: integer leaf, not               | plain same
- 387 | jd: integer leaf, not and           | plain same
- 388 | jd: integer leaf, filter not        | plain same
- 389 | jd: integer leaf, is false          | plain same
- 390 | jd: integer leaf, case else 0       | plain same
- 391 | jd: nested text leaf, where         | plain same
- 392 | jd: nested text leaf, not           | plain same
- 393 | jd: nested text leaf, not and       | plain same
- 394 | jd: nested text leaf, filter not    | plain same
- 395 | jd: nested text leaf, is false      | plain same
- 396 | jd: nested text leaf, case else 0   | plain same
- 397 | jd: two keys, where                 | plain same
- 398 | jd: two keys, not                   | plain same
- 399 | jd: two keys, not and               | plain same
- 400 | jd: two keys, filter not            | plain same
- 401 | jd: two keys, is false              | plain same
- 402 | jd: two keys, case else 0           | plain same
- 403 | jd: contained by, where             | plain same
- 404 | jd: contained by, not               | plain same
- 405 | jd: contained by, not and           | plain same
- 406 | jd: contained by, filter not        | plain same
- 407 | jd: contained by, is false          | plain same
- 408 | jd: contained by, case else 0       | plain same
+ 379 | jd: text leaf, where                | scan same
+ 380 | jd: text leaf, not                  | scan same
+ 381 | jd: text leaf, not and              | scan same
+ 382 | jd: text leaf, filter not           | scan same
+ 383 | jd: text leaf, is false             | scan same
+ 384 | jd: text leaf, case else 0          | scan same
+ 385 | jd: integer leaf, where             | scan same
+ 386 | jd: integer leaf, not               | scan same
+ 387 | jd: integer leaf, not and           | scan same
+ 388 | jd: integer leaf, filter not        | scan same
+ 389 | jd: integer leaf, is false          | scan same
+ 390 | jd: integer leaf, case else 0       | scan same
+ 391 | jd: nested text leaf, where         | scan same
+ 392 | jd: nested text leaf, not           | scan same
+ 393 | jd: nested text leaf, not and       | scan same
+ 394 | jd: nested text leaf, filter not    | scan same
+ 395 | jd: nested text leaf, is false      | scan same
+ 396 | jd: nested text leaf, case else 0   | scan same
+ 397 | jd: two keys, where                 | scan same
+ 398 | jd: two keys, not                   | scan same
+ 399 | jd: two keys, not and               | scan same
+ 400 | jd: two keys, filter not            | scan same
+ 401 | jd: two keys, is false              | scan same
+ 402 | jd: two keys, case else 0           | scan same
+ 403 | jd: contained by, where             | scan same
+ 404 | jd: contained by, not               | scan same
+ 405 | jd: contained by, not and           | scan same
+ 406 | jd: contained by, filter not        | scan same
+ 407 | jd: contained by, is false          | scan same
+ 408 | jd: contained by, case else 0       | scan same
  409 | jd: array element, where            | scan same
  410 | jd: array element, not              | plain same
  411 | jd: array element, not and          | plain same
@@ -549,30 +549,30 @@ SELECT n, label, sift_helpers.agg_check_outcome(q) FROM qs ORDER BY n;
  454 | jd: array equal, filter not         | scan same
  455 | jd: array equal, is false           | scan same
  456 | jd: array equal, case else 0        | scan same
- 457 | jd: both containments, where        | plain same
- 458 | jd: both containments, not          | plain same
- 459 | jd: both containments, not and      | plain same
- 460 | jd: both containments, filter not   | plain same
- 461 | jd: both containments, is false     | plain same
- 462 | jd: both containments, case else 0  | plain same
- 463 | jd: either containment, where       | plain same
- 464 | jd: either containment, not         | plain same
- 465 | jd: either containment, not and     | plain same
- 466 | jd: either containment, filter not  | plain same
- 467 | jd: either containment, is false    | plain same
- 468 | jd: either containment, case else 0 | plain same
- 469 | jd: containment or g, where         | plain same
- 470 | jd: containment or g, not           | plain same
- 471 | jd: containment or g, not and       | plain same
- 472 | jd: containment or g, filter not    | plain same
- 473 | jd: containment or g, is false      | plain same
- 474 | jd: containment or g, case else 0   | plain same
- 475 | jd: containment and g, where        | plain same
- 476 | jd: containment and g, not          | plain same
- 477 | jd: containment and g, not and      | plain same
- 478 | jd: containment and g, filter not   | plain same
- 479 | jd: containment and g, is false     | plain same
- 480 | jd: containment and g, case else 0  | plain same
+ 457 | jd: both containments, where        | scan same
+ 458 | jd: both containments, not          | scan same
+ 459 | jd: both containments, not and      | scan same
+ 460 | jd: both containments, filter not   | scan same
+ 461 | jd: both containments, is false     | scan same
+ 462 | jd: both containments, case else 0  | scan same
+ 463 | jd: either containment, where       | scan same
+ 464 | jd: either containment, not         | scan same
+ 465 | jd: either containment, not and     | scan same
+ 466 | jd: either containment, filter not  | scan same
+ 467 | jd: either containment, is false    | scan same
+ 468 | jd: either containment, case else 0 | scan same
+ 469 | jd: containment or g, where         | scan same
+ 470 | jd: containment or g, not           | scan same
+ 471 | jd: containment or g, not and       | scan same
+ 472 | jd: containment or g, filter not    | scan same
+ 473 | jd: containment or g, is false      | scan same
+ 474 | jd: containment or g, case else 0   | scan same
+ 475 | jd: containment and g, where        | scan same
+ 476 | jd: containment and g, not          | scan same
+ 477 | jd: containment and g, not and      | scan same
+ 478 | jd: containment and g, filter not   | scan same
+ 479 | jd: containment and g, is false     | scan same
+ 480 | jd: containment and g, case else 0  | scan same
  481 | jd: key or containment, where       | plain same
  482 | jd: key or containment, not         | plain same
  483 | jd: key or containment, not and     | plain same

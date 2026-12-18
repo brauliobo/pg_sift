@@ -377,7 +377,7 @@ sys.exit(0)
         f1 = load_pinned(os.path.join(HERE, "plans-f1.tsv"), b1)
         assert not b1 and not b2, "malformed real pins: %s %s" % (b1, b2)
         assert len(f2) == 472 and len(f1) == 472, "expected 472 pins per format"
-        assert sum(1 for k in f2 if f2[k] != f1.get(k)) == 62, "expected 62 divergent pins"
+        assert sum(1 for k in f2 if f2[k] != f1.get(k)) == 53, "expected 53 divergent pins"
         for fname, pinmap in (("plans.tsv", f2), ("plans-f1.tsv", f1)):
             rendered = render_pins(real_cases, pinmap, pinmap)
             assert rendered == open(os.path.join(HERE, fname)).read(), "round-trip mismatch for " + fname

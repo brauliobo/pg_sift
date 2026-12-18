@@ -17,6 +17,8 @@
 #include "agg/engine.h"
 #include "col/f1/store_ops.h"
 #include "col/f1/store_src.h"
+#include "col/col.h"
+#include "col/shred/pg.h"
 #include "core/compat.h"
 #include "core/filter.h"
 #include "core/float4.h"
@@ -219,9 +221,61 @@ exception_member(SiftF1Src *s, int i, uint64 tag)
 	Datum		doc;
 	bool		isnull;
 	const bool	found = sift_f1_src_fetch_doc(s, tag, s->col_leaf[i]->attno, &doc, &isnull);
+	const char *pay;
+	uint32		plen;
 
 	SIFT_INVARIANT(found, "a row the aggregate scan keeps is there when its document is read");
-	return isnull ? NULL : sift_f1_json_member(doc, strVal(linitial(s->col_leaf[i]->path)));
+	if (isnull)
+		return NULL;
+	if (list_length(s->col_leaf[i]->path) == 1)
+		return sift_f1_json_member(doc, strVal(linitial(s->col_leaf[i]->path)));
+	return sift_agg_json_payload_member((const char *) DatumGetJsonbP(doc), VARSIZE(DatumGetJsonbP(doc)), s->col_leaf[i]->path, s->batch_cx, &pay, &plen) ?
+		(const Jsonb *) pay : NULL;
+}
+
+void
+sift_f1_src_put_strview(SiftF1Src *s, SiftStrView *sv, const SiftSrcVec *v, uint32 r, bool valid)
+{
+	if (!valid)
+		memset(sv, 0, sizeof(*sv));
+	else if (v->dict != NULL)
+		sift_f1_strview(s->batch_cx, sv, v->dict, ((const uint32 *) v->data)[r]);
+	else
+		*sv = sift_src_int(v->data, SCV_I32, r) != 0 ? sift_vstr_make("true", 4) : sift_vstr_make("false", 5);
+}
+
+const SiftSrcLeaf *
+sift_f1_src_json_leaf(const SiftF1Src *s, const SiftAggInCol *c, int att)
+{
+	if (c->numeric_match != NULL)
+		return &s->lay->leaf[c->attno - SIFT_AGG_JLEAF_VATT];
+	if (att >= SIFT_AGG_JLEAF_VATT && c->type == SVEC_STRVIEW && s->lay->leaf[att - SIFT_AGG_JLEAF_VATT].typid == BOOLOID)
+		return &s->lay->leaf[att - SIFT_AGG_JLEAF_VATT];
+	return NULL;
+}
+
+void
+sift_f1_src_put_num_match(SiftF1Src *s, int i, uint32 r, int n)
+{
+	const SiftSrcVec *v = &s->read_vec[s->col_read[i]];
+	const bool	ovf = v->ovf != NULL && sift_src_bit(v->ovf, r);
+
+	if (!ovf && v->isnull != NULL && v->isnull[r])
+		return;
+	if (ovf || !sift_f1_num_match(((const double *) v->data)[r], DatumGetInt64(s->in.col[i].numeric_match->constvalue), &((int64 *) s->data[i])[n]))
+	{
+		s->unheld[i][n >> 6] |= UINT64CONST(1) << (n & 63);
+		s->has_unheld[i] = true;
+		return;
+	}
+	s->valid[i][n >> 6] |= UINT64CONST(1) << (n & 63);
+}
+
+static void
+put_num_match_exception(SiftF1Src *s, int i, uint32 r, const Jsonb *m)
+{
+	((int64 *) s->data[i])[r] = sift_f1_num_match_payload(s->in.col[i].numeric_match, (const char *) m, VARSIZE(m));
+	s->valid[i][r >> 6] |= UINT64CONST(1) << (r & 63);
 }
 
 /* the type the exception of column i is read as: the `->>` text of a string vector, else the type of the column (float8, an integer or bool) */
@@ -231,20 +285,21 @@ exception_type(const SiftF1Src *s, int i)
 	return s->in.col[i].type == SVEC_STRVIEW ? TEXTOID : s->in.col[i].typid;
 }
 
-/* the integer of a bool or integer value of type typid */
-static int64
-datum_int(Oid typid, Datum d)
-{
-	return typid == BOOLOID ? DatumGetBool(d) : typid == INT2OID ? DatumGetInt16(d) : typid == INT4OID ? DatumGetInt32(d) : DatumGetInt64(d);
-}
-
-/* its value as `->>` reads it (and its float8 cast), or as the cast of the jsonb of a jsonb_cast column; a value whose cast raises is one of the raises of the batch, the operator's to raise */
+/* its value as `->>` reads it (and its float8 cast), or as the cast of the jsonb of a jsonb_cast column; a value whose cast raises is one of the raises of the batch, the operator's to raise. The integer a containment reads (an int8 column that is no cast) is NULL for any value that is no integer */
 static void
 put_exception(SiftF1Src *s, int i, uint32 r, const Jsonb *m)
 {
 	SiftAggJsonValue v;
 	const Oid	typid = exception_type(s, i);
-	const SiftAggJsonExc x = sift_agg_json_exception_read(typid, s->in.col[i].jsonb_cast, (const char *) m, VARSIZE(m), s->batch_cx, &v);
+	SiftAggJsonExc x;
+
+	if (s->in.col[i].type == SVEC_I64 && !s->in.col[i].jint && !s->in.col[i].jsonb_cast && typid == INT8OID)
+	{
+		if (sift_shred_held_int((const char *) m, VARSIZE(m), &((int64 *) s->data[i])[r]))
+			s->valid[i][r >> 6] |= UINT64CONST(1) << (r & 63);
+		return;
+	}
+	x = sift_agg_json_exception_read(typid, s->in.col[i].jsonb_cast, (const char *) m, VARSIZE(m), s->batch_cx, &v);
 
 	s->raises[i][r >> 6] |= (uint64) (x == SAGG_JX_RAISES) << (r & 63);
 	s->has_raises |= x == SAGG_JX_RAISES;
@@ -253,7 +308,7 @@ put_exception(SiftF1Src *s, int i, uint32 r, const Jsonb *m)
 	if (s->in.col[i].type == SVEC_F64)
 		((double *) s->data[i])[r] = DatumGetFloat8(v.value);
 	else if (s->in.col[i].type == SVEC_I64)
-		((int64 *) s->data[i])[r] = datum_int(typid, v.value);
+		((int64 *) s->data[i])[r] = sift_f1_datum_int(typid, v.value);
 	else
 		((SiftStrView *) s->data[i])[r] = sift_vstr_make(v.text, v.tlen);
 	s->valid[i][r >> 6] |= UINT64CONST(1) << (r & 63);
@@ -262,29 +317,13 @@ put_exception(SiftF1Src *s, int i, uint32 r, const Jsonb *m)
 void
 sift_f1_src_put_f8_int(SiftF1Src *s, int i, int n, double f)
 {
-	Datum		d;
-
 	((int64 *) s->data[i])[n] = 0;
-	if (!s->in.col[i].jsonb_cast)
+	if (s->in.col[i].jsonb_cast)
+		sift_f1_put_f8_int(s->in.col[i].typid, f, n, s->data[i], s->valid[i], s->unheld[i], &s->has_unheld[i], s->raises[i], &s->has_raises);
+	else
 	{
 		s->unheld[i][n >> 6] |= UINT64CONST(1) << (n & 63);
 		s->has_unheld[i] = true;
-		return;
-	}
-	switch (sift_agg_json_float_int(s->in.col[i].typid, f, &d))
-	{
-		case SAGG_JX_VALUE:
-			s->valid[i][n >> 6] |= UINT64CONST(1) << (n & 63);
-			((int64 *) s->data[i])[n] = datum_int(s->in.col[i].typid, d);
-			return;
-		case SAGG_JX_INEXACT:
-			s->unheld[i][n >> 6] |= UINT64CONST(1) << (n & 63);
-			s->has_unheld[i] = true;
-			return;
-		default:
-			s->raises[i][n >> 6] |= UINT64CONST(1) << (n & 63);
-			s->has_raises = true;
-			return;
 	}
 }
 
@@ -318,7 +357,12 @@ fill_exceptions(SiftF1Src *s, SiftAggBatch *b)
 			if (!sift_src_bit(s->unheld[i], r) || (b->mask != NULL && !sift_src_bit(b->mask, r)))
 				continue;
 			s->reread[r >> 6] |= UINT64CONST(1) << (r & 63);
-			if (s->jkind[i] != SIFT_F1_JSON_VALUE)
+			if (s->jkind[i] == SIFT_F1_JSON_NUM_MATCH)
+			{
+				if ((m = exception_member(s, i, s->tag[r])) != NULL)
+					put_num_match_exception(s, i, r, m);
+			}
+			else if (s->jkind[i] != SIFT_F1_JSON_VALUE)
 				put_float(s, i, r);
 			else if ((m = exception_member(s, i, s->tag[r])) != NULL)
 				put_exception(s, i, r, m);

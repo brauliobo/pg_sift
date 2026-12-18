@@ -110,6 +110,7 @@ typedef struct UnRun
 	SiftVec		bqv[SIFT_AGG_MAX_COLS];
 	SiftAggElemEval *eev;		/* the quals of the element of a lateral unnest */
 	SiftAggRowTests *tests;		/* the tests of the elements of a row (SiftAggExt.test), NULL without any */
+	List	   *path_bounds;	/* float8 jsonpath boundary comparisons rechecked on the heap */
 	int			ntests;
 	int			outer_slot[SIFT_AGG_XTESTS * SIFT_AGG_XCMPS];	/* the column of the batch each comparison of a test is with */
 	AttrNumber	outer_att[SIFT_AGG_XTESTS * SIFT_AGG_XCMPS];	/* and its column of the heap */

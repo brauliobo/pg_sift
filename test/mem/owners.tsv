@@ -1311,7 +1311,9 @@ agg/unnest/pairs.c	loop	bs_set_all gather_dict_as_strview join_exprs key_raising
 agg/unnest/pairs.c	loop*2	join_reads sift_un_emit_pairs sift_un_late_pair_gate sift_un_pair_buf_flush sift_un_pairs_emit
 agg/unnest/pairs.c	loop*3	emit_cells_common groups_raising sift_un_emit_arith_pairs
 agg/unnest/pairs.c	loop*5	join_on
+agg/unnest/path.c	allocate	collect_path_bound
 agg/unnest/path.c	loop	contains_parts exists_keys object_clauses pattern_scalars sift_agg_unnest_path_members
+agg/unnest/path.c	loop*3	sift_agg_unnest_path_recheck_rows
 agg/unnest/plan.c	loop	rows_from_heap sift_agg_quals_in_order sift_agg_unnest_apply_rel sift_agg_unnest_floor_groups try_fact unheld_rows
 agg/unnest/plan.c	loop*10	any_col
 agg/unnest/plan.c	loop*2	sift_agg_unnest_pairs_cost table_rows_ok
@@ -2870,7 +2872,8 @@ col/f1/store_ops.c	allocate callback loop	f1_schema
 col/f1/store_ops.c	allocate*2	code_datum
 col/f1/store_ops.c	allocate loop	bind_member
 col/f1/store_ops.c	allocate*2 loop*2	bind_columns
-col/f1/store_ops.c	allocate*3	alloc_column bind_column
+col/f1/store_ops.c	allocate*3	alloc_column
+col/f1/store_ops.c	allocate*4	bind_column
 col/f1/store_ops.c	allocate*7 loop*2	leaf_map
 col/f1/store_ops.c	callback	f1_close f1_granules f1_leaf_holds f1_next f1_open f1_owns_rel f1_stats
 col/f1/store_ops.c	callback loop	sift_f1_src_fetch
@@ -3584,8 +3587,7 @@ col/f2/agg/unnest/par_gen.c	loop	slot_to_src
 col/f2/agg/unnest/par_gen.c	loop*19	sift_f2_unnest_par_gen_fill
 col/f2/agg/unnest/par_gen.c	loop*2	build_probe_vec sift_f2_unnest_par_gen_fold
 col/f2/agg/unnest/par_gen.c	loop*4	sift_f2_unnest_par_build_plan
-col/f2/agg/unnest/path.c	allocate	collect_bound
-col/f2/agg/unnest/path.c	loop*4	sift_f2_unnest_path_recheck
+col/f2/agg/unnest/path.c	loop	sift_f2_unnest_path_recheck
 col/f2/agg/unnest/rows.c	allocate loop	sift_f2_unnest_pre_vet_add
 col/f2/agg/unnest/rows.c	allocate*2	ensure_parent_match
 col/f2/agg/unnest/rows.c	loop	count_active count_mask_bits fact_keys pre_vet_plain_col pre_vet_vec_slot sift_agg_unnest_scan_rows sift_f2_unnest_drop_failed sift_f2_unnest_star_parent_left

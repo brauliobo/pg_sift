@@ -5,7 +5,24 @@
 /* check-memory: allow-allocs every array here follows the columns of one statement, not the rows of the table */
 #include "postgres.h"
 
+#include "agg/unnest/path.h"
 #include "col/f1_engine/store_ops_unnest.h"
+
+/* a row with a float8 element equal to a bound of a jsonpath comparison is the heap's: the float8 cannot tell the numeric of the document from the bound */
+static void
+recheck_path_bounds(UnRun *u, const SiftAggBatch *b, const SiftF1ElemBatch *const *eb)
+{
+	foreach_ptr(SiftAggPathBound, bound, u->path_bounds)
+	{
+		const SiftF1ElemBatch *stream = eb[bound->stream];
+		const int	slot = bound->slot;
+
+		if (slot >= 0 && slot < u->espec[bound->stream].nchild && u->espec[bound->stream].child_type[slot] == SVEC_F64)
+			sift_agg_unnest_path_recheck_rows(u->held, b->n, stream->child_data[slot], stream->child_valid[slot], stream->layout.offsets, bound->value);
+	}
+	for (uint32 w = 0; w < (b->n + 63) / 64; w++)
+		u->poison[w] |= u->bs.mask[w] & ~u->held[w];
+}
 
 void
 sift_f1_unnest_setup_tests(UnRun *u)
@@ -15,6 +32,7 @@ sift_f1_unnest_setup_tests(UnRun *u)
 	if (u->ntests == 0)
 		return;
 	u->tests = sift_agg_row_tests_open_exec(CurrentMemoryContext, u->spec);
+	u->path_bounds = sift_agg_unnest_path_bounds(u->x);
 	foreach_ptr(List, tq, u->x->test_quals)
 	{
 		for (int c = 0; c < u->x->test[k].ncmps; c++)
@@ -76,7 +94,10 @@ sift_f1_unnest_decide_tests(UnRun *u, const SiftAggBatch *b, const SiftF1ElemBat
 	for (uint32 w = 0; eb != NULL && w < words; w++)
 		u->held[w] = u->bs.mask[w] & ~u->poison[w];
 	if (eb != NULL)
+	{
+		recheck_path_bounds(u, b, eb);
 		sift_agg_row_tests_eval(u->tests, in, b->col, u->outer_slot, u->held, u->yes, u->known);
+	}
 	for (int k = 0; k < u->ntests; k++)
 	{
 		const SiftAggXTest *xt = &u->x->test[k];

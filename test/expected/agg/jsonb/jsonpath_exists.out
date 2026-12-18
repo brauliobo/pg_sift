@@ -90,7 +90,7 @@ SELECT tbl, n, label, jp_check(replace(q, '$T', tbl)) AS outcome FROM (VALUES (1
  jp_f1 |  7 | strict             | scan same why
  jp_f1 |  8 | variables          | scan same why
  jp_f1 |  9 | beside a filter    | scan same why
- jp_f1 | 10 | float member       | plain same
+ jp_f1 | 10 | float member       | scan same why
  jp_f1 | 11 | scalar path        | plain same
  jp_f1 | 12 | undeclared member  | plain same
  jp_f1 | 13 | undeclared array   | plain same

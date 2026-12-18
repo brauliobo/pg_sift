@@ -426,15 +426,6 @@ unreadable(const SiftF1Src *s, const SiftSrcLeaf *l)
 					errhint("Run the statement with sift.enable_agg = off.")));
 }
 
-static void
-put_strview(SiftF1Src *s, SiftStrView *sv, const SiftSrcVec *v, uint32 r, bool valid)
-{
-	if (valid)
-		sift_f1_strview(s->batch_cx, sv, v->dict, ((const uint32 *) v->data)[r]);
-	else
-		memset(sv, 0, sizeof(*sv));
-}
-
 static Datum
 numeric_datum(const SiftSrcLeaf *l, const SiftSrcVec *v, uint32 r)
 {
@@ -499,6 +490,9 @@ put_col(SiftF1Src *s, int i, uint32 r, int n)
 	const bool	nan = ovf && !keyed && !datum && !float_nan;
 	const bool	valid = (v->isnull == NULL || !v->isnull[r] || float_nan) && !keyed && !nan;
 
+	if (s->jkind[i] == SIFT_F1_JSON_NUM_MATCH)
+	{ sift_f1_src_put_num_match(s, i, r, n); return; }
+
 	if (nan && !sift_src_nan_leaf(l))
 		unreadable(s, l);
 	if (valid && s->jkind[i] == SIFT_F1_JSON_VALUE && l->vtype == SCV_F64 && s->in.col[i].type == SVEC_I64)
@@ -527,7 +521,7 @@ put_col(SiftF1Src *s, int i, uint32 r, int n)
 			((double *) s->data[i])[n] = float_nan ? get_float8_nan() : valid ? ((const double *) v->data)[r] : 0;
 			break;
 		case SVEC_STRVIEW:
-			put_strview(s, &((SiftStrView *) s->data[i])[n], v, r, valid);
+			sift_f1_src_put_strview(s, &((SiftStrView *) s->data[i])[n], v, r, valid);
 			break;
 		default:
 			((Datum *) s->data[i])[n] = valid ? datum_of(s, i, v, r) : (Datum) 0;
@@ -767,14 +761,14 @@ static void
 bind_member(SiftF1Src *s, int i)
 {
 	const SiftAggInCol *c = &s->in.col[i];
-	SiftF1Member *m = sift_f1_member_new(s->cx, s->lay, c->attno - SIFT_AGG_JLEAF_VATT, c->path, c->typid, c->jsonb_cast);
+	SiftF1Member *m = sift_f1_member_new(s->cx, s->lay, c->attno - SIFT_AGG_JLEAF_VATT, c->path, c->typid, c->numeric_match, c->jsonb_cast);
 
 	for (int part = 0; part < 3; part++)
 		sift_f1_member_bind(m, part, read_slot(s, &s->lay->leaf[sift_f1_member_leaf(m, part)]));
 	s->col_mem[i] = m;
 	s->mem_att[i] = s->lay->leaf[sift_f1_member_leaf(m, 0)].attno;
 	alloc_column(s, i, sift_f1_member_text(m) ? sizeof(SiftStrView) : sizeof(int64));
-	s->raises[i] = c->type == SVEC_I64 ? palloc0(SIFT_VEC_WORDS * sizeof(uint64)) : NULL;
+	s->raises[i] = palloc0(SIFT_VEC_WORDS * sizeof(uint64));
 }
 
 static void
@@ -792,7 +786,9 @@ bind_column(SiftF1Src *s, int i)
 		return bind_doc(s, i);
 	if (sift_agg_vatt_is_json(c->attno) && !held)
 		return bind_type(s, i);
-	l = sift_agg_attno_found(c->attno) >= 0 ? sift_f1_found_leaf(s->rels.rel, s->lay, c->attno) : input_leaf(s, att, vec_class[c->type]);
+	l = sift_f1_src_json_leaf(s, c, att);
+	if (l == NULL)
+		l = sift_agg_attno_found(c->attno) >= 0 ? sift_f1_found_leaf(s->rels.rel, s->lay, c->attno) : input_leaf(s, att, vec_class[c->type]);
 	width = c->type == SVEC_STRVIEW ? sizeof(SiftStrView) : c->type == SVEC_I32 ? sizeof(int32) : c->type == SVEC_BOOL ? 1 : sizeof(int64);
 	SIFT_INVARIANT(c->type != SVEC_NUM64 || l->scale == c->scale, "numeric attribute %d of relation %u is stored at scale %d, not %d", c->attno, s->in.indexoid, l->scale, c->scale);
 	if (c->type == SVEC_DATUM)
@@ -803,7 +799,9 @@ bind_column(SiftF1Src *s, int i)
 	s->col_leaf[i] = l;
 	s->col_read[i] = read_slot(s, l);
 	alloc_column(s, i, width);
-	if (held)
+	if (c->numeric_match != NULL)
+	{ s->jkind[i] = SIFT_F1_JSON_NUM_MATCH; s->unheld[i] = palloc0(SIFT_VEC_WORDS * sizeof(uint64)); }
+	else if (held)
 		s->jkind[i] = SIFT_F1_JSON_HELD;
 	else if (att >= SIFT_AGG_JLEAF_VATT)
 	{

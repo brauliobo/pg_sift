@@ -130,6 +130,7 @@ extern void *sift_f1_open_reader(SiftF1Src *s, const SiftF1Range *range);
 #define SIFT_F1_JSON_TYPE	2
 #define SIFT_F1_JSON_PRESENT	3
 #define SIFT_F1_JSON_HELD	4
+#define SIFT_F1_JSON_NUM_MATCH	5
 
 /* The heap row of a tag the source gave: false when the snapshot does not see it */
 extern bool sift_f1_src_fetch(SiftAggSource *base, uint64 tag, const AttrNumber *attnos, int n, Datum *values, bool *isnull);
@@ -180,6 +181,9 @@ extern bool sift_f1_src_filter_key(SiftF1Src *s, const SiftF1TypeTest *t, uint64
 /* The JSON type of each row of the unit the column i reads, and of the row r in slot n of the batch */
 extern void sift_f1_src_read_types(SiftF1Src *s, int i);
 extern void sift_f1_src_put_type(SiftF1Src *s, int i, uint32 r, int n);
+extern void sift_f1_src_put_num_match(SiftF1Src *s, int i, uint32 r, int n);
+extern void sift_f1_src_put_strview(SiftF1Src *s, SiftStrView *sv, const SiftSrcVec *v, uint32 r, bool valid);
+extern const SiftSrcLeaf *sift_f1_src_json_leaf(const SiftF1Src *s, const SiftAggInCol *c, int att);
 
 /* doc ? 'k' of each row of the unit the presence column i reads (col/f1_engine/store_ops_jsonb.c), and of the row r in slot n of the batch */
 extern void sift_f1_src_read_presence(SiftF1Src *s, int i);

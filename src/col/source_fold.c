@@ -116,7 +116,8 @@ col_for(SiftSrcFold *f, SiftAggCol c, bool takes_nan, int gate)
 	attno = sift_agg_col_batch_attno(&c);
 	SIFT_INVARIANT((c.attno > 0 || c.attno == SIFT_AGG_SCORE_ATTNO || sift_agg_attno_found(c.attno) >= 0) && cls != SAGG_C_NONE, "column %d of relation %s is not one the source fold reads", c.attno, sift_rel_label(f->a.spec->relid));
 	for (int i = 0; i < f->nfold; i++)
-		if (f->col[i].attno == attno && f->col[i].jmember == c.jmember && f->col[i].cls == cls && f->in.col[f->col[i].slot].jsonb_cast == c.jsonb_cast)
+		if (f->col[i].attno == attno && f->col[i].jmember == c.jmember && f->col[i].cls == cls &&
+			f->in.col[f->col[i].slot].jsonb_cast == c.jsonb_cast && f->in.col[f->col[i].slot].jint == c.jint)
 		{
 			f->col[i].nan_ok &= takes_nan;
 			return col_gate(&f->col[i], gate);
@@ -124,7 +125,8 @@ col_for(SiftSrcFold *f, SiftAggCol c, bool takes_nan, int gate)
 	SIFT_INVARIANT(f->nfold < SIFT_AGG_MAX_COLS, "the aggregate scan of %s reads more columns than a batch holds", sift_rel_label(f->a.spec->relid));
 	f->col[f->nfold] = (FoldCol) {.attno = attno,.jmember = c.jmember,.cls = cls,.nan_ok = takes_nan,.slot = f->in.ncols,.vatt = sift_agg_col_input_attno(&c)};
 	f->in.col[f->in.ncols++] = (SiftAggInCol) {.attno = attno,.typid = c.typid,.scale = c.scale,.path = c.jmember > 0 ? sift_agg_member_path(f->a.spec, c.jmember) : NIL,
-		.type = cls == SAGG_C_F64 ? SVEC_F64 : cls == SAGG_C_TEXT ? SVEC_STRVIEW : cls == SAGG_C_DATUM ? SVEC_DATUM : SVEC_I64,.jsonb_cast = c.jsonb_cast};
+		.numeric_match = c.jmember > 0 ? sift_agg_member_numeric_match(f->a.spec, c.jmember) : NULL,
+		.type = cls == SAGG_C_F64 ? SVEC_F64 : cls == SAGG_C_TEXT ? SVEC_STRVIEW : cls == SAGG_C_DATUM ? SVEC_DATUM : SVEC_I64,.jsonb_cast = c.jsonb_cast,.jint = c.jint};
 	return col_gate(&f->col[f->nfold++], gate);
 }
 

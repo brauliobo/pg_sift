@@ -165,6 +165,7 @@ TESTING_REGRESS += agg/jsonb/astext
 TESTING_REGRESS += agg/jsonb/cast_order
 TESTING_REGRESS += agg/jsonb/contain_object
 TESTING_REGRESS += agg/jsonb/contain_object_f1
+TESTING_REGRESS += agg/jsonb/containment_jsonpath_subscript_f1
 TESTING_REGRESS += agg/jsonb/contains_members
 TESTING_REGRESS += agg/jsonb/expr_key
 TESTING_REGRESS += agg/jsonb/filter_cast_reach

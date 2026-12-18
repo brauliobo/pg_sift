@@ -57,4 +57,15 @@ extern List *sift_agg_array_test_parts(const Node *e);
  */
 extern double sift_agg_array_test_ops(PlannerInfo *root, const Node *e);
 
+/* float8 jsonpath boundary comparisons whose matching rows must be rechecked from the heap */
+typedef struct SiftAggPathBound
+{
+	int			stream;
+	int			slot;
+	double		value;
+} SiftAggPathBound;
+
+extern List *sift_agg_unnest_path_bounds(const SiftAggExt *x);
+extern void sift_agg_unnest_path_recheck_rows(uint64 *held, uint32 nrows, const double *values, const uint64 *valid, const uint32 *offsets, double bound);
+
 #endif							/* SIFT_AGG_UNNEST_PATH_H */

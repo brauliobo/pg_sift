@@ -67,14 +67,14 @@ SELECT * FROM dp_state();
 (7 rows)
 
 SELECT * FROM dp_reads();
- n |  outcome   
----+------------
+ n |  outcome  
+---+-----------
  1 | scan same
  2 | scan same
- 3 | plain same
- 4 | plain same
- 5 | plain same
- 6 | plain same
+ 3 | scan same
+ 4 | scan same
+ 5 | scan same
+ 6 | scan same
  7 | scan same
  8 | scan same
 (8 rows)
@@ -95,14 +95,14 @@ SELECT * FROM dp_state();
 (7 rows)
 
 SELECT * FROM dp_reads();
- n |  outcome   
----+------------
+ n |  outcome  
+---+-----------
  1 | scan same
  2 | scan same
- 3 | plain same
- 4 | plain same
- 5 | plain same
- 6 | plain same
+ 3 | scan same
+ 4 | scan same
+ 5 | scan same
+ 6 | scan same
  7 | scan same
  8 | scan same
 (8 rows)
@@ -126,14 +126,14 @@ SELECT * FROM dp_state();
 (7 rows)
 
 SELECT * FROM dp_reads();
- n |  outcome   
----+------------
+ n |  outcome  
+---+-----------
  1 | scan same
  2 | scan same
- 3 | plain same
- 4 | plain same
- 5 | plain same
- 6 | plain same
+ 3 | scan same
+ 4 | scan same
+ 5 | scan same
+ 6 | scan same
  7 | scan same
  8 | scan same
 (8 rows)
@@ -165,14 +165,14 @@ SELECT * FROM dp_state();
 (7 rows)
 
 SELECT * FROM dp_reads();
- n |  outcome   
----+------------
+ n |  outcome  
+---+-----------
  1 | scan same
  2 | scan same
- 3 | plain same
- 4 | plain same
- 5 | plain same
- 6 | plain same
+ 3 | scan same
+ 4 | scan same
+ 5 | scan same
+ 6 | scan same
  7 | scan same
  8 | scan same
 (8 rows)
@@ -184,14 +184,14 @@ UPDATE dq SET doc = NULL WHERE id % 11 = 0;
 UPDATE dq SET doc = '{"b": "y"}' WHERE id % 13 = 0 AND doc IS NULL;
 DELETE FROM dq WHERE id % 17 = 0;
 SELECT * FROM dp_reads();
- n |  outcome   
----+------------
+ n |  outcome  
+---+-----------
  1 | scan same
  2 | scan same
- 3 | plain same
- 4 | plain same
- 5 | plain same
- 6 | plain same
+ 3 | scan same
+ 4 | scan same
+ 5 | scan same
+ 6 | scan same
  7 | scan same
  8 | scan same
 (8 rows)
@@ -210,14 +210,14 @@ SELECT * FROM dp_state();
 (7 rows)
 
 SELECT * FROM dp_reads();
- n |  outcome   
----+------------
+ n |  outcome  
+---+-----------
  1 | scan same
  2 | scan same
- 3 | plain same
- 4 | plain same
- 5 | plain same
- 6 | plain same
+ 3 | scan same
+ 4 | scan same
+ 5 | scan same
+ 6 | scan same
  7 | scan same
  8 | scan same
 (8 rows)
@@ -238,14 +238,14 @@ SELECT * FROM dp_state();
 (7 rows)
 
 SELECT * FROM dp_reads();
- n |  outcome   
----+------------
+ n |  outcome  
+---+-----------
  1 | scan same
  2 | scan same
- 3 | plain same
- 4 | plain same
- 5 | plain same
- 6 | plain same
+ 3 | scan same
+ 4 | scan same
+ 5 | scan same
+ 6 | scan same
  7 | scan same
  8 | scan same
 (8 rows)
@@ -265,14 +265,14 @@ SELECT * FROM dp_state();
 (7 rows)
 
 SELECT * FROM dp_reads();
- n |  outcome   
----+------------
+ n |  outcome  
+---+-----------
  1 | scan same
  2 | scan same
- 3 | plain same
- 4 | plain same
- 5 | plain same
- 6 | plain same
+ 3 | scan same
+ 4 | scan same
+ 5 | scan same
+ 6 | scan same
  7 | scan same
  8 | scan same
 (8 rows)

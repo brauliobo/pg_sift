@@ -619,8 +619,8 @@ static bool
 member_leaf_reads(const SiftAggRel *rel, int leaf, Oid typid, bool jsonb_cast)
 {
 	const SiftColDef *d = &sift_agg_rel_leaves(rel)->cols[leaf];
-	const bool	f8_int = is_int_type(typid) && d->store == SIFT_COLS_F8;
-	const bool	cast = !jsonb_cast || rel->ops->jsonb->exact_values || (rel->ops->jsonb->path_casts && (d->parent < 0 ? (typid == FLOAT8OID || f8_int) == (d->store == SIFT_COLS_F8) : f8_int));
+	const bool	f8 = typid == FLOAT8OID || (is_int_type(typid) && d->store == SIFT_COLS_F8);
+	const bool	cast = !jsonb_cast || rel->ops->jsonb->exact_values || (rel->ops->jsonb->path_casts && (d->parent < 0 ? f8 == (d->store == SIFT_COLS_F8) : f8 && d->store == SIFT_COLS_F8));
 
 	if (typid == JSONBOID || (typid == BOOLOID && !jsonb_cast))
 		return d->parent >= 0 && rel->ops->jsonb->exact_values;
@@ -646,7 +646,7 @@ numeric_member_match(const SiftAggRel *rel, const Expr *e, SiftAggCol *out, List
 	bool		err = false;
 	int64		num;
 
-	if (rel->table != NULL || !rel->ops->jsonb->exact_values || e == NULL || func_of(e) != F_JSONB_EQ ||
+	if (rel->table != NULL || e == NULL || func_of(e) != F_JSONB_EQ ||
 		rhs == NULL || !IsA(rhs, Const) || rhs->constisnull || rhs->consttype != JSONBOID ||
 		!JsonbExtractScalar(&DatumGetJsonbP(rhs->constvalue)->root, &val) || val.type != jbvNumeric)
 		return false;

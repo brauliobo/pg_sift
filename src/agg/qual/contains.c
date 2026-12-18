@@ -544,7 +544,7 @@ sift_agg_contains_quals(const SiftAggRel *rel, const Expr *clause)
 {
 	Lower		l = {.rel = rel};
 
-	if (sift_agg_rel_leaves(rel) == NULL || !sift_agg_values_exact(rel) || !rel->ops->jsonb->exact_values)
+	if (sift_agg_rel_leaves(rel) == NULL || !sift_agg_values_exact(rel))
 		return NIL;
 	return lower_clause(&l, clause) ? l.tests : NIL;
 }

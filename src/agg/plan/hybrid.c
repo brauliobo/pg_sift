@@ -73,7 +73,11 @@ members_raise(const List *jmembers)
 	bool		raise = false;
 
 	foreach_ptr(List, m, jmembers)
-		raise |= intVal(lthird(m)) != TEXTOID;
+	{
+		const Oid	typid = (Oid) intVal(lthird(m));
+
+		raise |= typid != TEXTOID && !(typid == BOOLOID && IsA(llast(m), Const));
+	}
 	return raise;
 }
 
@@ -82,16 +86,10 @@ members_raise(const List *jmembers)
 static bool
 reads_map_members(const AggPlan *p)
 {
-	const SiftAggRel rel = sift_agg_plan_rel(p);
 	bool		map = false;
 
 	foreach_ptr(List, m, p->spec.jmembers)
-	{
-		const SiftColDef *d = &sift_agg_rel_leaves(&rel)->cols[intVal(lsecond(m))];
-		const Oid	typid = (Oid) intVal(lthird(m));
-
-		map |= !p->ops->jsonb->path_casts || (d->parent >= 0 && !(typid == INT2OID || typid == INT4OID || typid == INT8OID));
-	}
+		map |= (!p->ops->jsonb->path_casts && !(intVal(lthird(m)) == BOOLOID && IsA(llast(m), Const)));
 	return map;
 }
 

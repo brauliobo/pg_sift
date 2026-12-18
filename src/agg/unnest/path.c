@@ -331,7 +331,7 @@ lit_fits(const PathCtx *c, Oid type, bool astext, const Lit *lit, int op, bool n
 		case 'b':
 			return type == BOOLOID && eq_only;
 		case 'n':
-			if (type == FLOAT8OID && c->p->ops->jsonb->exact_values)
+			if (type == FLOAT8OID)
 			{
 				if (numeric_is_nan(lit->num) || numeric_is_inf(lit->num))
 					return false;
@@ -715,4 +715,59 @@ sift_agg_unnest_path_quals(const AggPlan *p, SiftAggElemRte *rte, const Node *e,
 	foreach_ptr(List, part, clauses)
 		*parts = lappend(*parts, part_quals(part));
 	return true;
+}
+
+typedef struct BoundWalk
+{
+	List	   *bounds;
+	int			stream;
+} BoundWalk;
+
+static bool
+collect_path_bound(Node *expr, BoundWalk *walk)
+{
+	const OpExpr *op = expr != NULL && IsA(expr, OpExpr) && list_length(((const OpExpr *) expr)->args) == 2 ? (const OpExpr *) expr : NULL;
+	const Var  *v = op != NULL ? linitial(op->args) : NULL;
+	const Const *c = op != NULL ? lsecond(op->args) : NULL;
+
+	if (op != NULL && IsA(v, Var) && v->vartype == FLOAT8OID && v->varattno >= SIFT_AGG_ELEM_VATT &&
+		IsA(c, Const) && c->consttype == FLOAT8OID && !c->constisnull)
+	{
+		SiftAggPathBound *bound = palloc(sizeof(SiftAggPathBound));
+
+		*bound = (SiftAggPathBound) {.stream = walk->stream,.slot = v->varattno - SIFT_AGG_ELEM_VATT,.value = DatumGetFloat8(c->constvalue)};
+		walk->bounds = lappend(walk->bounds, bound);
+	}
+	return expression_tree_walker(expr, collect_path_bound, walk);
+}
+
+List *
+sift_agg_unnest_path_bounds(const SiftAggExt *x)
+{
+	BoundWalk	walk = {0};
+
+	foreach_ptr(List, test, x->test_quals)
+		if (lsecond(test) != NIL)
+		{
+			walk.stream = x->test[foreach_current_index(test)].stream;
+			(void) collect_path_bound(linitial(test), &walk);
+		}
+	return walk.bounds;
+}
+
+void
+sift_agg_unnest_path_recheck_rows(uint64 *held, uint32 nrows, const double *values, const uint64 *valid, const uint32 *offsets, double bound)
+{
+	for (uint32 w = 0; w < (nrows + 63) / 64; w++)
+		for (uint64 bits = held[w]; bits != 0; bits &= bits - 1)
+		{
+			const uint32 row = w * 64 + (uint32) __builtin_ctzll(bits);
+
+			for (uint32 e = offsets[row]; e < offsets[row + 1]; e++)
+				if (((valid[e >> 6] >> (e & 63)) & 1) && values[e] == bound)
+				{
+					held[w] &= ~(UINT64CONST(1) << (row & 63));
+					break;
+				}
+		}
 }

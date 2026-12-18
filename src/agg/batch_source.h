@@ -26,7 +26,9 @@ typedef struct SiftAggInCol
 	int16		scale;
 	uint8		prec;
 	const List *path;			/* attno is a jsonb document's leaf (SIFT_AGG_JLEAF_VATT + its leaf), the column the float8 of the member these keys lead to: the document's heap row gives it when the leaf cannot */
+	const Const *numeric_match; /* attno is a float8 leaf or map member tested for jsonb_eq with an exact integer constant */
 	bool		jsonb_cast;		/* attno is a key's leaf read as (doc -> 'key')::float8 (SiftAggCol.jsonb_cast): a value the leaf cannot hold is cast from its jsonb, not from its `->>` text */
+	bool		jint;			/* attno is a key's integer leaf read as an integer cast (SiftAggCol.jint); false for JHELD containment integer read */
 } SiftAggInCol;
 
 /* The vector of n rows of column ic of a batch: an SVEC_DATUM column carries its type (typlen, typbyval of ic->typid) */
