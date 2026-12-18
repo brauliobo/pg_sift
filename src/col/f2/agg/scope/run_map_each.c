@@ -297,7 +297,6 @@ sift_f2_scope_map_each_emit(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScop
 							int64 merged_keys, Datum member_key_datum, TupleDesc tdesc,
 							SiftScopeEmitRow emit, void *arg, bool *inexact)
 {
-	const bool	grouped = sp->by_key || sp->by_member || sp->by_month || sp->grouped_const || sp->ngroup_dims > 0 || sp->nkey_rel_groups > 0 || sp->nmap_groups > 0 || sp->nbin_bands > 0;
 	int			slot_grp[SIFT_SCOPE_LAYOUT_MEAS];
 	int			grp_rep[SIFT_SCOPE_LAYOUT_MEAS];
 	uint64		grp_dist[SIFT_SCOPE_LAYOUT_MEAS];
@@ -308,7 +307,7 @@ sift_f2_scope_map_each_emit(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScop
 	(void) tdesc;
 	if (sp->nmap_active == 0 || c->row_count == 0)
 	{
-		if (!grouped)
+		if (sift_f2_scope_is_scalar(sp))
 			emit_zero_map_row(sp, key, emit, arg);
 		return;
 	}
@@ -444,7 +443,7 @@ sift_f2_scope_map_each_emit(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScop
 		emit(arg, v, n);
 		emitted = true;
 	}
-	if (!emitted && !grouped)
+	if (!emitted && sift_f2_scope_is_scalar(sp))
 		emit_zero_map_row(sp, key, emit, arg);
 }
 
@@ -806,7 +805,6 @@ sift_f2_scope_map_dim_emit(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScope
 						   SiftScopeEmitRow emit, void *arg, bool *inexact)
 {
 	sift_phase_visit(sift_resource_id(agg_scope_map, scope_map_dim_emit_visits, count));
-	const bool	grouped = sp->by_key || sp->by_member || sp->by_month || sp->grouped_const || sp->ngroup_dims > 0 || sp->nkey_rel_groups > 0 || sp->nmap_groups > 0 || sp->nbin_bands > 0;
 	const SiftScopeDim *sd;
 	int			dim_slot[SIFT_SCOPE_DIMS_CAP];
 	int			slot_grp[SIFT_SCOPE_LAYOUT_MEAS];
@@ -824,7 +822,7 @@ sift_f2_scope_map_dim_emit(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScope
 
 	if (sp->nmap_active == 0 || cube->row_count == 0)
 	{
-		if (!grouped)
+		if (sift_f2_scope_is_scalar(sp))
 			emit_zero_map_row(sp, key, emit, arg);
 		return;
 	}
@@ -899,7 +897,7 @@ sift_f2_scope_map_dim_emit(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScope
 		return;
 	if (nb == 0)
 	{
-		if (!grouped) emit_zero_map_row(sp, key, emit, arg);
+		if (sift_f2_scope_is_scalar(sp)) emit_zero_map_row(sp, key, emit, arg);
 		return;
 	}
 	for (uint32 bi = 0; bi < nb; bi++)

@@ -599,12 +599,6 @@ scope_run(ScopeState *st, EState *estate)
 	{
 		if (sift_f2_scope_is_scalar(st->spec))
 			emit_row(st, 0, 0, sift_scube_none());
-		else if (st->spec->member_rollup && st->spec->nperiods == 0)
-		{
-			st->member_is_null = true;
-			emit_row(st, 0, 0, sift_scube_none());
-			st->member_is_null = false;
-		}
 		st->from_summary = !st->inexact;
 	}
 	if (!st->from_summary && st->fallback == NULL)

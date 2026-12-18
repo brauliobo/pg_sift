@@ -913,7 +913,7 @@ sift_f2_scope_read_merged(SiftF2Scope *sc, const ScopeSpec *sp, const int64 *key
 		add_row(add_arg, &all, 0, 0);
 		sift_scube_free(&all);
 	}
-	else if (!sp->grouped_const && sp->nmap_groups == 0 && sp->ngroup_dims == 0 && sp->nkey_rel_groups == 0 && sp->nbin_bands == 0)
+	else if (sift_f2_scope_is_scalar(sp))
 		add_row(add_arg, sift_scube_none(), 0, 0);
 	return !*inexact;
 }

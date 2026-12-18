@@ -730,12 +730,9 @@ void
 sift_f2_scope_lookup_accum_emit(const SiftScopeLookupAccum *acc, const ScopeSpec *sp,
 								const SiftScopeDimExt *ext, SiftScopeEmitRow emit, void *arg)
 {
-	const bool	grouped = sp->by_key || sp->by_member || sp->by_month || sp->grouped_const ||
-		sp->ngroup_key_dims > 0 || sp->nkey_rel_groups > 0 || sp->nmap_groups > 0 || sp->nlookup_key_groups > 0;
-
 	if (acc->nb == 0)
 	{
-		if (!grouped)
+		if (sift_f2_scope_is_scalar(sp))
 			emit_zero_lookup_row(sp, acc->key, emit, arg);
 		return;
 	}
