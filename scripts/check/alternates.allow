@@ -353,7 +353,6 @@ test/expected/col/suggest_paths_1.out	36bba91cc3486ccd0e47eb5f3659a4cc13fe31e8	1
 test/expected/col/unique_include_1.out	3dbdb29126bde0c2e9c857c87803f3ce048f2659	17	ERROR:  duplicate key value violates unique constraint "oc_t"
 test/expected/col/unique_include_1.out	66ea0d72f447342901b546843f5ab5aa70e96f71	17	id | t |  v
 test/expected/col/unique_include_1.out	7d210d41f1846891ffbd61ed4ebeddb8fda9fe70	17	ERROR:  unexpected non-btree speculative unique index
-test/expected/col/unique_include_2.out	4c74016e37a4e684f3b78adcff25e0d2f5c92942	19	LINE 1: ...INDEX inc_bad ON inc USING sift_col (k1) INCLUDE (c1_renamed...
 test/expected/col/unique_shm_1.out	02bac5b9e995ad4019eb920b335fca5569418bdc	17	key                   | hits
 test/expected/col/unique_shm_1.out	0eede020b349df4b48537103729068261b29add2	17	150010 | 150010
 test/expected/col/unique_shm_1.out	3728ed58d1f95b590d02620d66c5850e320edc1d	17	400 |  400 |   700
