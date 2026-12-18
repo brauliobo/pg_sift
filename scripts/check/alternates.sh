@@ -46,6 +46,31 @@ alternates() { python3 -I "$INVENTORY" alternates; }
 # orphans: live paths in the allow file that are not alternate outputs in the tree
 orphans() { python3 -I "$INVENTORY" allow-orphans --allow "$ALLOW"; }
 
+# duplicates: a line for each alternate whose bytes match its main output or an earlier sibling in the same family
+duplicates() {
+	python3 -I - "$INVENTORY" <<'PY'
+import hashlib, re, subprocess, sys
+from collections import defaultdict
+
+alts = subprocess.run([sys.executable, '-I', sys.argv[1], 'alternates'], capture_output=True, text=True, check=True).stdout.splitlines()
+by_base = defaultdict(list)
+for alt in alts:
+    base = re.sub(r'_[0-9]+\.out$', '.out', alt)
+    by_base[base].append(alt)
+
+for base, siblings in sorted(by_base.items()):
+    seen = {}
+    ordered = [base] + sorted(siblings, key=lambda p: int(re.search(r'_([0-9]+)\.out$', p).group(1)))
+    for path in ordered:
+        with open(path, 'rb') as fh:
+            digest = hashlib.sha256(fh.read()).hexdigest()
+        if digest in seen:
+            print(f'{path}: identical bytes to sibling {seen[digest]}: remove the duplicate alternate')
+        else:
+            seen[digest] = path
+PY
+}
+
 # echoed ALT...: a line for each alternate that drops a line of its test's SQL file from the main output: psql echoes that file on every version, so no listing excuses it
 echoed() {
 	python3 - "$@" <<'PY'
@@ -107,6 +132,7 @@ check() {
 		echo "$f: an alternate, and test/expected/${n}.out does not exist"
 	done < <(python3 -I "$INVENTORY" missing-base)
 	records
+	duplicates
 	[[ -n $1 ]] || return 0
 	for f in $(git diff --name-only --no-renames --diff-filter=AM "$1" HEAD -- 'test/expected/*.out'); do
 		n=${f#test/expected/}; n=${n%.out}
@@ -149,15 +175,20 @@ selftest() {
 	c() { (cd "$t" && check "$1"); }
 	g init -q; mkdir -p "$t/test/sql" "$t/test/expected"
 	for n in a b; do echo $n >"$t/test/sql/$n.sql"; echo $n >"$t/test/expected/$n.out"; done
-	echo a >"$t/test/expected/a_1.out"; echo d >"$t/test/sql/d_1.sql"; echo d >"$t/test/expected/d_1.out"
+	echo a1 >"$t/test/expected/a_1.out"; echo d >"$t/test/sql/d_1.sql"; echo d >"$t/test/expected/d_1.out"
 	g add .; g commit -qm base
 	[[ -z $(c '') ]] || { echo "selftest: a sound tree was refused"; return 1; }
 	echo x >"$t/test/expected/a.out"; g commit -qam 'change a'
 	[[ $(c HEAD~1) == *"a_1.out did not"* ]] || { echo "selftest: a changed expected file with an unchanged alternate was accepted"; return 1; }
 	g commit -q --amend -m 'change a' -m 'alt-unchanged: a the wording is the same'
 	[[ -z $(c HEAD~1) ]] || { echo "selftest: the alt-unchanged line was not taken"; return 1; }
-	echo x >"$t/test/expected/a_1.out"; echo x >"$t/test/expected/b.out"; g commit -qam 'change both'
+	echo x1 >"$t/test/expected/a_1.out"; echo x >"$t/test/expected/b.out"; g commit -qam 'change both'
 	[[ -z $(c HEAD~1) ]] || { echo "selftest: a changed alternate, or a file without one, was refused"; return 1; }
+	cp "$t/test/expected/a.out" "$t/test/expected/a_1.out"
+	[[ $(c '') == *"a_1.out: identical bytes to sibling test/expected/a.out"* ]] || { echo "selftest: an alternate equal to its base was accepted"; return 1; }
+	echo x1 >"$t/test/expected/a_1.out"; cp "$t/test/expected/a_1.out" "$t/test/expected/a_2.out"; g add test/expected/a_2.out
+	[[ $(c '') == *"a_2.out: identical bytes to sibling test/expected/a_1.out"* ]] || { echo "selftest: a duplicate sibling alternate was accepted"; return 1; }
+	g rm -qf test/expected/a_2.out
 	echo y >"$t/test/expected/c_1.out"; g add .; g commit -qm orphan
 	[[ $(c '') == *"c_1.out: an alternate"* ]] || { echo "selftest: an alternate without its expected file was accepted"; return 1; }
 	g rm -q --cached -r test/expected/c_1.out; rm "$t/test/expected/c_1.out"; g commit -qam 'drop the orphan'
@@ -195,7 +226,7 @@ hunk_selftest() {
 removal_selftest() {
 	local t=$1 base
 	h() { (cd "$t" && "$@"); }
-	printf 'one\ntwo\n' >"$t/test/expected/a.out"; cp "$t/test/expected/a.out" "$t/test/expected/a_1.out"; rm -f "$t/scripts/check/alternates.allow"
+	printf 'one\ntwo\n' >"$t/test/expected/a.out"; printf 'one\n2\n' >"$t/test/expected/a_1.out"; rm -f "$t/scripts/check/alternates.allow"
 	g add -A; g commit -qm 'a and its alternate'; base=$(g rev-parse HEAD)
 	g rm -q test/expected/a_1.out; g commit -qm 'remove the alternate'
 	[[ $(h check "$base") == *"a_1.out was deleted and scripts/check/alternates.allow has no record of it"* ]] || { echo "selftest: a removal without a record was accepted"; return 1; }

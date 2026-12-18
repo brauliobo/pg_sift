@@ -1,6 +1,7 @@
 removed	test/expected/agg_child_predicates_1.out	17 18 18-arm64 19	
 removed	test/expected/agg_exists_elements_1.out	17 18 18-arm64 19	
 removed	test/expected/agg_group_order_1.out	17 18 18-arm64 19	
+removed	test/expected/agg/scope/param_keys_2.out	17 18 18-arm64 19	
 removed	test/expected/agg/scope/recognition_1.out	17 18 18-arm64 19	
 removed	test/expected/agg_semi_lut_1.out	17 18 18-arm64 19	
 removed	test/expected/col_gorder_group_range_1.out	17 18 18-arm64 19	
@@ -210,14 +211,10 @@ test/expected/agg/scalar/dirty_where_1.out	55799f1301da33e2973172ca1f0e29506a245
 test/expected/agg/scalar/dirty_where_1.out	b34490ba08c469aa2fe1b15963eeff10beadc364	17	cast of jsonb raises | scan   | same ERR 22023 cannot cast jsonb string to type
 test/expected/agg/scalar/dirty_where_f1_1.out	55799f1301da33e2973172ca1f0e29506a245754	17	cast of jsonb  | scan   |     -1 | same ERR 22023 cannot cast jsonb string to t
 test/expected/agg/scalar/dirty_where_f1_1.out	b34490ba08c469aa2fe1b15963eeff10beadc364	17	cast of jsonb raises | scan   | same ERR 22023 cannot cast jsonb string to type
-test/expected/agg/scope/param_keys_1.out	4c734b1054eaed67f1cc94a8937422b4b929fef5	19	latest 5, $1                                      | force_custom_plan  | scope
-test/expected/agg/scope/param_keys_1.out	5861d4e6f46c75e7d0a248f1e01070a81e294f94	19	IN, a text $1 cast                                | force_custom_plan  | scope
-test/expected/agg/scope/param_keys_1.out	66855ffe4e27d81c2b4bab720c314364642f42b3	19	IN, $1                                            | force_custom_plan  | scope
-test/expected/agg/scope/param_keys_1.out	881ee112a34c4b391fc7e387fbc77fdd50af4471	19	CTE, $1                                           | force_custom_plan  | scope
-test/expected/agg/scope/param_keys_2.out	4c734b1054eaed67f1cc94a8937422b4b929fef5	17 18 18-arm64	latest 5, $1                                      | force_custom_plan  | scope
-test/expected/agg/scope/param_keys_2.out	5861d4e6f46c75e7d0a248f1e01070a81e294f94	17 18 18-arm64	IN, a text $1 cast                                | force_custom_plan  | scope
-test/expected/agg/scope/param_keys_2.out	66855ffe4e27d81c2b4bab720c314364642f42b3	17 18 18-arm64	IN, $1                                            | force_custom_plan  | scope
-test/expected/agg/scope/param_keys_2.out	881ee112a34c4b391fc7e387fbc77fdd50af4471	17 18 18-arm64	CTE, $1                                           | force_custom_plan  | scope
+test/expected/agg/scope/param_keys_1.out	4c734b1054eaed67f1cc94a8937422b4b929fef5	17 18 18-arm64 19	latest 5, $1                                      | force_custom_plan  | scope
+test/expected/agg/scope/param_keys_1.out	5861d4e6f46c75e7d0a248f1e01070a81e294f94	17 18 18-arm64 19	IN, a text $1 cast                                | force_custom_plan  | scope
+test/expected/agg/scope/param_keys_1.out	66855ffe4e27d81c2b4bab720c314364642f42b3	17 18 18-arm64 19	IN, $1                                            | force_custom_plan  | scope
+test/expected/agg/scope/param_keys_1.out	881ee112a34c4b391fc7e387fbc77fdd50af4471	17 18 18-arm64 19	CTE, $1                                           | force_custom_plan  | scope
 test/expected/agg/scope/refusals_1.out	bf058ddb00d60ee3be7efa7d189946e8d611bef2	17 18 18-arm64 19	CTE used twice                                          | join, a sub-select ov
 test/expected/agg/scope/refusals_2.out	d9c32841cc23581a067eb32b501be0c9d4075fdb	17	CTE used twice                                          | join, a sub-select ov
 test/expected/agg/scope/refusals_3.out	21d76acd3f0772fafe5fcec81cfeb82d35903c58	18	CTE used twice                                          | join, a sub-select ov
