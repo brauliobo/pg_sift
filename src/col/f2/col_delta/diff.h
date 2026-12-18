@@ -12,7 +12,7 @@
 
 #include "col/f2/rowbuf/rowbuf.h"
 
-#define SIFT_F2_DIFF_MAX_LEAVES		9	/* the changed leaves of one record, and the slot of the address (SIFT_COL_DELTA_MAX_COLS_INDEX + 1) */
+#define SIFT_F2_DIFF_MAX_LEAVES		9	/* maximum changed leaves captured by SiftF2LeafDiff before rejecting the diff */
 
 /* ---- the attributes of the index ---- */
 
