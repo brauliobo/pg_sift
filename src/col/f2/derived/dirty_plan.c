@@ -812,32 +812,32 @@ sift_derived_split_dirty_part(const SiftDerivedPartPlan *pp, int part_idx,
 	const SiftPartDesc *desc = &pp->source.part;
 	const bool	has_dv = desc->dv_blk != InvalidBlockNumber;
 	const bool	unsettled = has_dv && !(desc->flags & SIFT_PART_FLAG_DV_SETTLED);
-	int			pos = previous != NULL ? sift_derived_lower(previous, desc->part_gen) : 0;
-	SiftDerivedRecord r;
+	SiftDerivedRangeIter it;
 	uint32		covered = 0;
 
-	if (previous == NULL || pp->dirty_bits == NULL || pos >= previous->n ||
-		sift_derived_get(previous, pos, &r)->link.src_gen != desc->part_gen)
+	sift_derived_range_iter_init(&it, previous, desc->part_gen);
+	if (previous == NULL || pp->dirty_bits == NULL || !sift_derived_range_iter_next(&it))
 	{
 		PUSH_SPLIT(out->dirty, out->ndirty, out->dirty_cap, SiftPreaggDirtyRange,
 				   ((SiftPreaggDirtyRange) {part_idx, 0, desc->ngranules, -1}));
 		return;
 	}
-	while (sift_derived_next_record(previous, desc->part_gen, &pos, &r))
+	do
 	{
-		const uint32 span = sift_derived_granule_span(&r);
+		const SiftDerivedPayloadRange pr = it.range;
+		const uint32 end = sift_derived_range_end(pr);
 
-		if (r.granule > covered)
+		if (pr.logical_start > covered)
 			PUSH_SPLIT(out->dirty, out->ndirty, out->dirty_cap, SiftPreaggDirtyRange,
-					   ((SiftPreaggDirtyRange) {part_idx, covered, r.granule, -1}));
-		if (r.link.derived_gen != 0 && !(r.link.flags & SIFT_DERIVED_GRANULE_PAYLOAD) &&
-			r.granule + span <= desc->ngranules && !range_has_dirty(pp->dirty_bits, r.granule, span))
+					   ((SiftPreaggDirtyRange) {part_idx, covered, pr.logical_start, -1}));
+		if (pr.payload_id != 0 && !(it.record.link.flags & SIFT_DERIVED_GRANULE_PAYLOAD) &&
+			end <= desc->ngranules && !range_has_dirty(pp->dirty_bits, pr.logical_start, pr.len))
 		{
 			const bool	carry_unsettled = unsettled &&
-				(r.link.src_dv_gen == 0 || (r.link.flags & SIFT_DERIVED_UNSETTLED_DV) != 0);
-			SiftDerivedRecord kept = r;
+				(it.record.link.src_dv_gen == 0 || (it.record.link.flags & SIFT_DERIVED_UNSETTLED_DV) != 0);
+			SiftDerivedRecord kept = it.record;
 
-			kept.link.flags = (r.link.flags & ~SIFT_DERIVED_UNSETTLED_DV) |
+			kept.link.flags = (it.record.link.flags & ~SIFT_DERIVED_UNSETTLED_DV) |
 				(carry_unsettled ? SIFT_DERIVED_UNSETTLED_DV : 0) | SIFT_DERIVED_BATCH_DV;
 			PUSH_SPLIT(out->carried, out->ncarried, out->carried_cap, SiftDerivedRecord, kept);
 		}
@@ -845,16 +845,16 @@ sift_derived_split_dirty_part(const SiftDerivedPartPlan *pp, int part_idx,
 		{
 			int			prior_idx = -1;
 
-			if (r.link.derived_gen != 0 && !(r.link.flags & SIFT_DERIVED_GRANULE_PAYLOAD))
+			if (pr.payload_id != 0 && !(it.record.link.flags & SIFT_DERIVED_GRANULE_PAYLOAD))
 			{
 				prior_idx = out->npriors;
-				PUSH_SPLIT(out->priors, out->npriors, out->priors_cap, SiftDerivedRecord, r);
+				PUSH_SPLIT(out->priors, out->npriors, out->priors_cap, SiftDerivedRecord, it.record);
 			}
 			PUSH_SPLIT(out->dirty, out->ndirty, out->dirty_cap, SiftPreaggDirtyRange,
-					   ((SiftPreaggDirtyRange) {part_idx, r.granule, r.granule + span, prior_idx}));
+					   ((SiftPreaggDirtyRange) {part_idx, pr.logical_start, end, prior_idx}));
 		}
-		covered = r.granule + span;
-	}
+		covered = end;
+	} while (sift_derived_range_iter_next(&it));
 	if (covered < desc->ngranules)
 		PUSH_SPLIT(out->dirty, out->ndirty, out->dirty_cap, SiftPreaggDirtyRange,
 				   ((SiftPreaggDirtyRange) {part_idx, covered, desc->ngranules, -1}));
