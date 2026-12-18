@@ -184,7 +184,8 @@ StaticAssertDecl((SIFT_F24_COMPAT_MASK & ((UINT64CONST(1) << SIFT_F24_CAP_BASE_B
 #define SIFT_ROCOMPAT_PACK_COUNTS	(UINT64CONST(1) << 7)	/* the directory keeps packing candidate counts */
 #define SIFT_ROCOMPAT_FSM_ROOT_V2	(UINT64CONST(1) << 8)
 #define SIFT_ROCOMPAT_PREAGG_EXTREMA	(UINT64CONST(1) << 9)	/* pre-aggregate measures count the rows at their extremes, which a writer that merges or subtracts cells must keep (col/f2/preagg/measure.h) */
-#define SIFT_KNOWN_ROCOMPAT_MASK	(SIFT_ROCOMPAT_PREAGG_V2 | SIFT_ROCOMPAT_META_INLINE | SIFT_ROCOMPAT_TTL | SIFT_ROCOMPAT_TABLE_VM | SIFT_ROCOMPAT_FSM_CHAIN | SIFT_ROCOMPAT_PACK_COUNTS | SIFT_ROCOMPAT_FSM_ROOT_V2 | SIFT_ROCOMPAT_PREAGG_EXTREMA)
+#define SIFT_ROCOMPAT_SCOPE_BASE_ROWS	(UINT64CONST(1) << 10)	/* a scope ledger links the base rows its summary covers, not its keys, which a writer must keep (col/f2/scope/am.c) */
+#define SIFT_KNOWN_ROCOMPAT_MASK	(SIFT_ROCOMPAT_PREAGG_V2 | SIFT_ROCOMPAT_META_INLINE | SIFT_ROCOMPAT_TTL | SIFT_ROCOMPAT_TABLE_VM | SIFT_ROCOMPAT_FSM_CHAIN | SIFT_ROCOMPAT_PACK_COUNTS | SIFT_ROCOMPAT_FSM_ROOT_V2 | SIFT_ROCOMPAT_PREAGG_EXTREMA | SIFT_ROCOMPAT_SCOPE_BASE_ROWS)
 
 /* SiftColMetaPageData.state_flags: states, not format */
 #define SIFT_META_FLAG_QUARANTINED	(UINT32_C(1) << 0)
