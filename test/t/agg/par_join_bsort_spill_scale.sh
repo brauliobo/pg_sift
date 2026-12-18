@@ -62,8 +62,6 @@ SET sift.enable_agg = on;
 SET sift.agg_force = on;
 SET sift.test_create_format1 = off;"
 
-parse_val() { sed -n "s/^$1|//p" <<<"$2" | tail -n 1; }
-
 load_scale() {
 	local nrows=$1
 	node_psql pjbs <<-SQL >/dev/null || bail "fixture load nrows=$nrows failed"

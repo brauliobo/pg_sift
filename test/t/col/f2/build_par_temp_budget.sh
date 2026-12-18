@@ -50,7 +50,6 @@ answers() {
 		JOIN links_g l ON l.member_id = f.member_id JOIN links_k x ON x.member_id = f.member_id
 		WHERE f.ts >= '2024-03-01' AND f.ts < '2025-06-01' GROUP BY 1, 2) q;"
 }
-parse_val() { sed -n "s/^$1|//p" <<<"$2" | tail -n 1; }
 tmp_bytes() { local b; b=$(du -sb "$TMPD" 2>/dev/null | cut -f1); echo "${b:-0}"; }
 
 serial=$(sql ptb "SET maintenance_work_mem = '256MB'" "SET max_parallel_maintenance_workers = 0" "CREATE INDEX facts_ser ON facts $SPEC" \

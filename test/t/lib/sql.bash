@@ -22,3 +22,12 @@ tap_digest() { sql "$1" "SELECT count(*) || ':' || md5(coalesce(string_agg(${4:-
 
 # tap_verified NODE INDEX: sift.col_verify of INDEX finds nothing wrong
 tap_verified() { [[ -z $(sql "$1" "SELECT sift.col_verify('$2', true)" 2>&1) ]]; }
+
+# parse_val KEY TEXT: the value of the last KEY|VALUE line in TEXT (empty when absent)
+parse_val() { sed -n "s/^$1|//p" <<<"$2" | tail -n 1; }
+
+# dbq DB [QUERY...]: unaligned tuples against DB using the caller's connection array S
+dbq() { local db=$1; shift; psql -X -At -q -v ON_ERROR_STOP=1 "${S[@]}" -d "$db" "${@/#/--command=}"; }
+
+# errors: count PostgreSQL and pg_restore error lines on stdin
+errors() { grep -c 'ERROR:\|pg_restore: error' || true; }

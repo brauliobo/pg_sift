@@ -85,8 +85,6 @@ VACUUM (FREEZE, ANALYZE) $tbl;
 SQL
 }
 
-parse_val() { sed -n "s/^$1|//p" <<<"$2" | tail -n 1; }
-
 measure_cic() {
 	local tbl=$1 idx=$2
 	node_psql bcr <<-SQL

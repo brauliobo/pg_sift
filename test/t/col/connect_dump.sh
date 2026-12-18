@@ -12,8 +12,6 @@ node_start r || bail "start failed"
 D=$(dir r)
 S=("-h" "$(node_sock r)" "-p" "$(port r)" "-U" "postgres")
 export PGOPTIONS="-c client_min_messages=warning"
-dbq() { local db=$1; shift; psql -X -At -q -v ON_ERROR_STOP=1 "${S[@]}" -d "$db" "${@/#/--command=}"; }
-errors() { grep -c 'ERROR:\|pg_restore: error' || true; }
 fresh() { dbq "$(node_db r)" "DROP DATABASE IF EXISTS $1" "CREATE DATABASE $1" >/dev/null; }
 
 # the connection as a user sees it: the dependency, the journal, then a stamp, one UPDATE of the parent, and the keys that changed since the stamp

@@ -150,7 +150,6 @@ run_skew_scale() {
 out_1x=$(run_skew_scale 1x 40000) || bail "1x scale run failed"
 out_4x=$(run_skew_scale 4x 160000) || bail "4x scale run failed"
 
-parse_val() { sed -n "s/^$1|//p" <<<"$2" | tail -n 1; }
 parse_kv() { sed -n "s/.*$1=\([0-9]*\).*/\1/p" <<<"$2" | tail -n 1; }
 
 info_1x=$(parse_val INFO "$out_1x")

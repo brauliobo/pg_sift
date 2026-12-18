@@ -11,9 +11,7 @@ node_start a || bail "start failed"
 D=$(dir a)
 S=("-h" "$(node_sock a)" "-p" "$(port a)" "-U" "postgres")
 export PGOPTIONS="-c client_min_messages=warning"
-dbq() { local db=$1; shift; psql -X -At -q -v ON_ERROR_STOP=1 "${S[@]}" -d "$db" "${@/#/--command=}"; }
 fresh() { dbq "$(node_db a)" "DROP DATABASE IF EXISTS $1" "CREATE DATABASE $1" >/dev/null; }
-errors() { grep -c 'ERROR:\|pg_restore: error' || true; }
 OPTS="SELECT string_agg(c.relname || ':' || array_to_string(c.reloptions, ','), ' ' ORDER BY c.relname) FROM pg_class c WHERE c.relname IN ('al_old', 'al_new')"
 # the answer of a grouped read by the element of a list and by two columns, from the index and from the heap
 ANS="SET max_parallel_workers_per_gather = 0; SET seq_page_cost = 10000; SELECT (SELECT string_agg(x.k || x.f || ':' || x.c, ',' ORDER BY x.k, x.f) FROM (SELECT i->>'kind' k, i->>'flag' f, count(*) c FROM al, jsonb_array_elements(items) i GROUP BY 1, 2) x) || '/' || (SELECT string_agg(g || ':' || h || ':' || c || ':' || s, ',' ORDER BY g, h) FROM (SELECT g, h, count(*) c, sum(v) s FROM al GROUP BY g, h) y)"

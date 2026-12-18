@@ -13,9 +13,7 @@ node_start r || bail "start failed"
 D=$(dir r)
 S=("-h" "$(node_sock r)" "-p" "$(port r)" "-U" "postgres")
 export PGOPTIONS="-c client_min_messages=warning"
-dbq() { local db=$1; shift; psql -X -At -q -v ON_ERROR_STOP=1 "${S[@]}" -d "$db" "${@/#/--command=}"; }
 fresh() { dbq "$(node_db r)" "DROP DATABASE IF EXISTS $1 WITH (FORCE)" "CREATE DATABASE $1" >/dev/null; }
-errors() { grep -c 'ERROR:\|pg_restore: error' || true; }
 STATUS="SELECT string_agg(projection || ':' || coalesce(index, '-') || ':' || state || ':' || coalesce(reason, ''), ',' ORDER BY projection, index) FROM sift.projection_status"
 # the rows of the three classes the projections stand for, and the index the plan reads for the first
 ANSWERS="SELECT (SELECT string_agg(kind || '=' || c, ',' ORDER BY kind) FROM (SELECT kind, count(*) c FROM events WHERE dim_a_id < 20 GROUP BY kind) a) || ';' ||

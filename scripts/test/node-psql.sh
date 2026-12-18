@@ -5,15 +5,23 @@
 set -uo pipefail
 
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
-base_tmp=${SIFT_TMP:-${TMPDIR:-$([[ -d /dev/shm ]] && echo /dev/shm || echo "$REPO")}}
+base_tmp=${SIFT_TMP:-${TMPDIR:-$REPO}}
 tmp=$(mktemp -d "$base_tmp/node-psql.XXXXXX") || exit 1
-trap 'rm -rf "$tmp"' EXIT
+stub_tmp=
+trap 'rm -rf "$tmp" ${stub_tmp:+"$stub_tmp"}' EXIT
 
 bad=0
 fail() { echo "FAIL: $*" >&2; bad=1; }
 
 stub_bin=$tmp/bin
 mkdir -p "$stub_bin" "$tmp/pg" "$tmp/root" "$tmp/t/tap/n1" "$tmp/t/sock"
+printf '#!/usr/bin/env bash\nexit 0\n' >"$stub_bin/.exec-probe"
+chmod +x "$stub_bin/.exec-probe"
+if ! "$stub_bin/.exec-probe" 2>/dev/null; then
+	stub_tmp=$(mktemp -d) || exit 1
+	stub_bin=$stub_tmp
+fi
+rm -f "$tmp/bin/.exec-probe"
 echo 5 >"$tmp/t/tap/n1/offset"
 
 cat >"$stub_bin/pg_config" <<EOF
@@ -244,6 +252,44 @@ fi
 run_lib "docker" 'node_psql d1 -c FAIL_MIDDLE' >/dev/null 2>"$tmp/err"
 assert_eq "docker failing middle rc" "$?" "3"
 assert_eq "docker failing middle stderr" "$(cat "$tmp/err")" "ERROR: docker middle failed"
+
+# 8. Shared reader helpers in sql.bash: parse_val, dbq, errors
+out=$(run_lib "" '
+	blob=$'\''k1|first\nk1_extra|wrong\nk1|last\nempty|\n'\''
+	printf "last=%s\n" "$(parse_val k1 "$blob")"
+	printf "empty=%s\n" "$(parse_val empty "$blob")"
+	printf "absent=%s\n" "$(parse_val missing "$blob")"
+	printf "prefix=%s\n" "$(parse_val k1_extra "$blob")"
+')
+assert_eq "parse_val cases" "$out" $'last=last\nempty=\nabsent=\nprefix=wrong'
+
+out=$(run_lib "" '
+	S=("-h" "/sock/x" "-p" "56109" "-U" "postgres")
+	dbq target_db "SELECT 1" "SELECT 2"
+')
+assert_eq "dbq rc" "$?" "0"
+assert_eq "dbq out" "$out" $'ran:SELECT 1\nran:SELECT 2'
+if ! grep -qx "ARG=-h" "$tmp/stub.argv" || ! grep -qx "ARG=/sock/x" "$tmp/stub.argv" || \
+   ! grep -qx "ARG=-d" "$tmp/stub.argv" || ! grep -qx "ARG=target_db" "$tmp/stub.argv" || \
+   ! grep -qx "ARG=--command=SELECT 1" "$tmp/stub.argv" || ! grep -qx "ARG=--command=SELECT 2" "$tmp/stub.argv"; then
+	fail "dbq argv mismatch: $(cat "$tmp/stub.argv")"
+fi
+
+out=$(run_lib "" '
+	S=("-h" "/sock/x" "-p" "56109" "-U" "postgres")
+	dbq target_db "SELECT 1" FAIL_MIDDLE "SELECT 3"
+' 2>"$tmp/err")
+assert_eq "dbq failing middle rc" "$?" "3"
+assert_eq "dbq failing middle stdout" "$out" "ran:SELECT 1"
+
+out=$(run_lib "" '
+	c0=$(errors <<<$'\''WARNING: ok\nNOTICE: ok\nplain error\n'\'')
+	c1=$(errors <<<$'\''ERROR: boom\n'\'')
+	c2=$(errors <<<$'\''pg_restore: error: could not execute query\n'\'')
+	c3=$(errors <<<$'\''NOTICE: hi\nERROR: one\npg_restore: error: two\nERROR: three\n'\'')
+	printf "%s,%s,%s,%s\n" "$c0" "$c1" "$c2" "$c3"
+')
+assert_eq "errors counts" "$out" "0,1,1,3"
 
 (( bad == 0 )) || exit 1
 echo "node-psql: ok"

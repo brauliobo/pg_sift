@@ -11,9 +11,7 @@ node_start nd || bail "start failed"
 D=$(dir nd)
 S=("-h" "$(node_sock nd)" "-p" "$(port nd)" "-U" "postgres")
 export PGOPTIONS="-c client_min_messages=warning"
-dbq() { local db=$1; shift; psql -X -At -q -v ON_ERROR_STOP=1 "${S[@]}" -d "$db" "${@/#/--command=}"; }
 fresh() { dbq "$(node_db nd)" "DROP DATABASE IF EXISTS $1 WITH (FORCE)" "CREATE DATABASE $1" >/dev/null; }
-errors() { grep -c 'ERROR:\|pg_restore: error' || true; }
 
 ROWS="SELECT g, 40000 - g, timestamptz '2024-01-01' - g * interval '1 minute', g FROM generate_series"
 SETUP="

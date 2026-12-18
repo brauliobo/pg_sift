@@ -15,8 +15,6 @@ node_start scd || bail "start failed"
 D=$(dir scd)
 S=("-h" "$(node_sock scd)" "-p" "$(port scd)" "-U" "postgres")
 export PGOPTIONS="-c client_min_messages=warning"
-dbq() { local db=$1; shift; psql -X -At -q -v ON_ERROR_STOP=1 "${S[@]}" -d "$db" "${@/#/--command=}"; }
-errors() { grep -c 'ERROR:\|pg_restore: error' || true; }
 fresh() { dbq "$(node_db scd)" "DROP DATABASE IF EXISTS $1" "CREATE DATABASE $1" >/dev/null; }
 
 # the index as a user sees it: the options, the edges to the btrees, the entries against the join, and the reads against the plain join with and without the switch

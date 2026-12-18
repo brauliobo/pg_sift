@@ -278,8 +278,6 @@ measure_refresh() {
 	SQL
 }
 
-parse_val() { sed -n "s/^$1|//p" <<<"$2" | tail -n 1; }
-
 # 1. Measure CREATE INDEX on N=25k and 4N=100k in fresh backends.
 ci_n=$(measure_create_index 25k) || bail "CREATE INDEX 25k failed"
 ci_4n=$(measure_create_index 100k) || bail "CREATE INDEX 100k failed"

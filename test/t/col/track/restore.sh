@@ -14,7 +14,6 @@ node_start r || bail "start failed"
 D=$(dir r)
 S=("-h" "$(node_sock r)" "-p" "$(port r)" "-U" "postgres")
 export PGOPTIONS="-c client_min_messages=warning"
-dbq() { local db=$1; shift; psql -X -At -q -v ON_ERROR_STOP=1 "${S[@]}" -d "$db" "${@/#/--command=}"; }
 
 # the number of tables whose grouped read by the column index differs from the heap's, and how many indexes track and read without the heap
 CHECK_FN="CREATE OR REPLACE FUNCTION differing() RETURNS int LANGUAGE plpgsql AS \$\$
@@ -32,7 +31,6 @@ BEGIN
 END \$\$"
 TRACKED="SELECT count(*) FILTER (WHERE (SELECT track_changes FROM sift.col_tracking(c.oid))) || ',' || count(*) FILTER (WHERE (SELECT heap_free FROM sift.col_tracking(c.oid))) FROM pg_class c JOIN pg_am a ON a.oid = c.relam WHERE a.amname = 'sift_col'"
 state() { dbq "$1" "$CHECK_FN" "SELECT differing()" "$TRACKED" | tail -n 2 | tr '\n' ' '; }
-errors() { grep -c 'ERROR:\|pg_restore: error' || true; }
 fresh() { dbq "$(node_db r)" "DROP DATABASE IF EXISTS $1" "CREATE DATABASE $1" >/dev/null; }
 
 {

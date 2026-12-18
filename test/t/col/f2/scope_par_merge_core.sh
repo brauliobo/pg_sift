@@ -102,7 +102,6 @@ setup_out=$(node_psql spm <<-SQL
 SQL
 ) || bail "serial setup failed"
 
-parse_val() { sed -n "s/^$1|//p" <<<"$2" | tail -n 1; }
 parse_kv() { sed -n "s/.*$1=\([0-9a-f]*\).*/\1/p" <<<"$2" | tail -n 1; }
 
 ser_dig=$(parse_val SER_DIG "$setup_out")

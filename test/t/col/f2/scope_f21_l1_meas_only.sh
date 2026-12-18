@@ -95,7 +95,6 @@ FROM generate_series(1, 40000) i;
 VACUUM (FREEZE, ANALYZE) entity_groups, facts;
 SQL
 
-parse_val() { sed -n "s/^$1|//p" <<<"$2" | tail -n 1; }
 parse_kv() { sed -n "s/.* $1=\([0-9a-f]*\).*/\1/p" <<<" $2" | tail -n 1; }
 parse_sec() { sed -n "s/.* $1:\([0-9]*\).*/\1/p" <<<" $2" | tail -n 1; }
 

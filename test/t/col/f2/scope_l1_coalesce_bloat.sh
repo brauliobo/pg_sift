@@ -149,7 +149,6 @@ SQL
 ) || bail "CREATE INDEX failed"
 build_secs=$((SECONDS - b0))
 
-parse_val() { sed -n "s/^$1|//p" <<<"$2" | tail -n 1; }
 parse_field() { sed -n "s/.* $1=\([0-9a-zA-Z_/]*\).*/\1/p" <<<" $2"; }
 
 bstats_line=$(parse_val BSTATS "$build_out")

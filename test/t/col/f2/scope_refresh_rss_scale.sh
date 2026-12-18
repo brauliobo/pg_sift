@@ -238,8 +238,6 @@ verify_query_parity() {
 out_n=$(measure_refresh 64) || bail "measure_refresh 64 failed"
 out_4n=$(measure_refresh 256) || bail "measure_refresh 256 failed"
 
-parse_val() { sed -n "s/^$1|//p" <<<"$2" | tail -n 1; }
-
 base_n=$(parse_val BASE_RSS "$out_n")
 peak_n=$(parse_val PEAK_RSS "$out_n")
 ref_n=$(parse_val REFRESHED "$out_n")

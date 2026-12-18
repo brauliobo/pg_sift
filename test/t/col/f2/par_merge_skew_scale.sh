@@ -151,7 +151,6 @@ node_psql pms <<-SQL >/dev/null || bail "fixture setup failed"
 	GROUP BY 1;
 SQL
 
-parse_val() { sed -n "s/^$1|//p" <<<"$2" | tail -n 1; }
 parse_field() { sed -n "s/.* $1=\([0-9a-zA-Z_/-]*\).*/\1/p" <<<" $2"; }
 
 INDEX_SPEC="USING sift_col (

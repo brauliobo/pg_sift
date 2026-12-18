@@ -10,8 +10,6 @@ node_start sl || bail "start failed"
 D=$(dir sl)
 S=("-h" "$(node_sock sl)" "-p" "$(port sl)" "-U" "postgres")
 export PGOPTIONS="-c client_min_messages=warning"
-dbq() { local db=$1; shift; psql -X -At -q -v ON_ERROR_STOP=1 "${S[@]}" -d "$db" "${@/#/--command=}"; }
-errors() { grep -c 'ERROR:\|pg_restore: error' || true; }
 fresh() { dbq "$(node_db sl)" "DROP DATABASE IF EXISTS $1" "CREATE DATABASE $1" >/dev/null; }
 OPT="SELECT string_agg(o, ' ') FROM pg_class c, unnest(c.reloptions) o WHERE c.relname = 'ce_col' AND o LIKE 'scope=%'"
 # 5 keys for each member of 200: the entries a row are 5, over the default limit of 3

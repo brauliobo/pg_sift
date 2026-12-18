@@ -13,8 +13,6 @@ node_start sjd || bail "start failed"
 D=$(dir sjd)
 S=("-h" "$(node_sock sjd)" "-p" "$(port sjd)" "-U" "postgres")
 export PGOPTIONS="-c client_min_messages=warning"
-dbq() { local db=$1; shift; psql -X -At -q -v ON_ERROR_STOP=1 "${S[@]}" -d "$db" "${@/#/--command=}"; }
-errors() { grep -c 'ERROR:\|pg_restore: error' || true; }
 fresh() { dbq "$(node_db sjd)" "DROP DATABASE IF EXISTS $1" "CREATE DATABASE $1" >/dev/null; }
 
 # every sift_col index of the tables of the pairs: its name, whether it has a comment, and the scope indexes that depend on it

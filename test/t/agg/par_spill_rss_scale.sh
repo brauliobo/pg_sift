@@ -130,8 +130,6 @@ query_for() {
 	fi
 }
 
-parse_val() { sed -n "s/^$1|//p" <<<"$2" | tail -n 1; }
-
 measure_explain() {
 	local q=$1 raw exp_line spilled_parts
 	raw=$(node_psql psr 2>&1 <<-SQL

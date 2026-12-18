@@ -66,7 +66,6 @@ psql_run <<-SQL >"$D/serial.out" 2>"$D/serial.err" || bail "serial build failed"
 	DROP INDEX facts_s0;
 SQL
 
-parse_val() { sed -n "s/^$1|//p" <<<"$2" | tail -n 1; }
 parse_kv() { sed -n "s/.*$1=\([0-9]*\).*/\1/p" <<<"$2" | tail -n 1; }
 
 serial_out=$(cat "$D/serial.out")

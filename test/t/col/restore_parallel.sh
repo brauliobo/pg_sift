@@ -10,7 +10,6 @@ node_start r || bail "start failed"
 D=$(dir r)
 S=("-h" "$(node_sock r)" "-p" "$(port r)" "-U" "postgres")
 export PGOPTIONS="-c client_min_messages=warning"
-dbq() { local db=$1; shift; psql -X -At -q -v ON_ERROR_STOP=1 "${S[@]}" -d "$db" "${@/#/--command=}"; }
 dbq "$(node_db r)" "CREATE EXTENSION pg_sift" "CREATE TABLE events (id int PRIMARY KEY, dim_a_id int, kind int, qty int, status text, created_at timestamptz)" \
 	"INSERT INTO events SELECT i, i % 40, i % 5, i % 97, (ARRAY['new', 'open', 'held'])[1 + i % 3], timestamptz '2026-01-01' + i * interval '1 minute' FROM generate_series(1, 6000) i" \
 	"CREATE INDEX events_a ON events USING sift_col (dim_a_id, created_at, kind, qty) WITH (track_changes = off, key_order = 'dim_a_id, created_at')" \

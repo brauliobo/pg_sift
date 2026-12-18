@@ -95,8 +95,6 @@ query_for() {
 	fi
 }
 
-parse_val() { sed -n "s/^$1|//p" <<<"$2" | tail -n 1; }
-
 measure_explain() {
 	local q=$1
 	node_psql jrs <<-SQL | sed -n 's/^EXP|//p' | tail -n 1
