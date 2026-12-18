@@ -73,12 +73,12 @@ export SIFT_ROOT=$ROOT
 DATA=$TMP/data
 SOCK=$TMP/sock
 SANDIR=$TMP/sanitizer
-SHAREDIR=$ROOT$(pg_config --sharedir)
-PKGLIBDIR=$ROOT$(pg_config --pkglibdir)
 . "$(dirname "$0")/mem/leakcheck.sh"
 . "$(dirname "$0")/build/ccache-env.sh"
 . "$(dirname "$0")/ci/weights.sh"   # regress cuts a long list as the lanes of scripts/ci.sh do (regress_pack)
 PG_MAJOR=$(pg_config --version | sed -n 's/^PostgreSQL \([0-9][0-9]*\).*/\1/p')
+SHAREDIR=$( (( PG_MAJOR < 18 )) || printf %s "$ROOT")$(pg_config --sharedir)   # where install puts the extension: before 18 the server's own directories
+PKGLIBDIR=$( (( PG_MAJOR < 18 )) || printf %s "$ROOT")$(pg_config --pkglibdir)
 # the cluster is this one and no other: a default of the caller (a service, a database) must not send a client to the system PostgreSQL
 unset PGDATABASE PGSERVICE PGSERVICEFILE
 export PGHOST=$SOCK PGPORT=$PORT
@@ -288,16 +288,22 @@ test_needs_preinstall() {
 	! grep -iE '^[[:space:]]*((CREATE|DROP)[[:space:]]+EXTENSION[[:space:]].*pg_sift([^_a-z0-9]|$)|CREATE[[:space:]]+EXTENSION[[:space:]].*pg_sift_test.*CASCADE)' "$f" >/dev/null 2>&1
 }
 
-# ensure_tpl_sift: lazily create tpl_sift once per cluster with pg_sift installed, so pre-installed batches clone it via FILE_COPY instead of running CREATE EXTENSION per test.
+# tpl_stamp: a checksum of the installed control file, scripts and library: what CREATE EXTENSION pg_sift builds tpl_sift from
+tpl_stamp() { cat "$SHAREDIR"/extension/pg_sift.control "$SHAREDIR"/extension/pg_sift--*.sql "$PKGLIBDIR/pg_sift$DLSUFFIX" | cksum | awk '{ print $1 "-" $2 }'; }
+
+tpl_built_from() { psql -U postgres -d postgres -X -qAt -v ON_ERROR_STOP=1 -c "SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = 'tpl_sift'"; }
+
+# ensure_tpl_sift: create tpl_sift with pg_sift installed, so pre-installed batches clone it via FILE_COPY instead of running CREATE EXTENSION per test. Its comment is the
+# tpl_stamp it was built from; an install that changes the extension rebuilds it. Jobs that start together serialize the rebuild on tpl_sift.lock
 ensure_tpl_sift() {
-	local has tmpdb
-	has=$(psql -U postgres -d postgres -X -qAt -c "SELECT 1 FROM pg_database WHERE datname = 'tpl_sift'" 2>/dev/null || true)
-	[[ $has != 1 ]] || return 0
+	local stamp tmpdb
+	stamp=$(tpl_stamp)
+	[[ $(tpl_built_from) != "$stamp" ]] || return 0
 	(
 		exec 9>"$TMP/tpl_sift.lock"
 		if command -v flock >/dev/null 2>&1; then flock 9; fi
-		has=$(psql -U postgres -d postgres -X -qAt -c "SELECT 1 FROM pg_database WHERE datname = 'tpl_sift'" 2>/dev/null || true)
-		[[ $has != 1 ]] || exit 0
+		[[ $(tpl_built_from) != "$stamp" ]] || exit 0
+		echo "pgtest: building tpl_sift ($stamp)" >&2
 		tmpdb=tpl_sift_init_$$
 		psql -U postgres -d postgres -X -qAt -v ON_ERROR_STOP=1 \
 			-c "DROP DATABASE IF EXISTS $tmpdb" \
@@ -308,7 +314,9 @@ ensure_tpl_sift() {
 		fi
 		leak_wait_backends "$DATA" "$tmpdb" || true
 		psql -U postgres -d postgres -X -qAt -v ON_ERROR_STOP=1 \
-			-c "ALTER DATABASE $tmpdb RENAME TO tpl_sift" >/dev/null
+			-c "DROP DATABASE IF EXISTS tpl_sift WITH (FORCE)" \
+			-c "ALTER DATABASE $tmpdb RENAME TO tpl_sift" \
+			-c "COMMENT ON DATABASE tpl_sift IS '$stamp'" >/dev/null
 	)
 }
 
