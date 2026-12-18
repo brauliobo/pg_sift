@@ -10,6 +10,8 @@ SELECT current_setting('sift.test_create_format1', true) IS NOT NULL AS testing 
 \if :testing
 SET sift.test_create_format1 = off;
 \endif
+\ir test/common/sql/agg/jsonb/parallel.sql
+-- Shared by agg/jsonb/parallel (Format 2) and agg/jsonb/parallel_f1 (Format 1): parallel jsonb aggregate scan checks.
 CREATE TABLE p_t (id int, grp int, attrs jsonb, metrics_a jsonb, items jsonb) WITH (fillfactor = 10, autovacuum_enabled = false);
 INSERT INTO p_t
 SELECT i, i % 7,

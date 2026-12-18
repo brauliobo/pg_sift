@@ -6,6 +6,8 @@
 SET client_min_messages = warning;
 -- Format 1: the statements of agg/jsonb/contain_object on a Format 1 index.
 SET sift.test_create_format1 = on;
+\ir test/common/sql/agg/jsonb/contain_object.sql
+-- Shared by agg/jsonb/contain_object (Format 2) and agg/jsonb/contain_object_f1 (Format 1): jsonb object containment checks.
 SET max_parallel_workers_per_gather = 0;
 SET sift.agg_force = on;
 CREATE TABLE jc (id int PRIMARY KEY, g int, doc jsonb);
@@ -166,7 +168,7 @@ SELECT count(*) FROM jc WHERE doc @> '{"o": {"p": true, "q": null}, "b": "x"}';
 SET client_min_messages = notice;
 SET sift.explain_refusals = on;
 EXPLAIN (COSTS OFF) SELECT count(*) FROM jc WHERE doc @> '{"zz": "x"}';
-NOTICE:  Sift aggregate candidate declined [where] — a condition of the WHERE or ON clause is not one the scan can test ((doc @> '{"zz": "x"}'::jsonb))
+psql:test/common/sql/agg/jsonb/contain_object.sql:72: NOTICE:  Sift aggregate candidate declined [where] — a condition of the WHERE or ON clause is not one the scan can test ((doc @> '{"zz": "x"}'::jsonb))
 DETAIL:  arm: single
 HINT:  Test a column of the index with a comparison, IN, BETWEEN, LIKE or IS NULL, or add the column or expression the condition reads to the sift_col index.
                   QUERY PLAN                   
@@ -177,7 +179,7 @@ HINT:  Test a column of the index with a comparison, IN, BETWEEN, LIKE or IS NUL
 (3 rows)
 
 EXPLAIN (COSTS OFF) SELECT count(*) FROM jc WHERE doc @> '{"flag": true, "o": {"zz": 1}}';
-NOTICE:  Sift aggregate candidate declined [where] — a condition of the WHERE or ON clause is not one the scan can test ((doc @> '{"o": {"zz": 1}, "flag": true}'::jsonb))
+psql:test/common/sql/agg/jsonb/contain_object.sql:73: NOTICE:  Sift aggregate candidate declined [where] — a condition of the WHERE or ON clause is not one the scan can test ((doc @> '{"o": {"zz": 1}, "flag": true}'::jsonb))
 DETAIL:  arm: single
 HINT:  Test a column of the index with a comparison, IN, BETWEEN, LIKE or IS NULL, or add the column or expression the condition reads to the sift_col index.
                             QUERY PLAN                            
@@ -188,7 +190,7 @@ HINT:  Test a column of the index with a comparison, IN, BETWEEN, LIKE or IS NUL
 (3 rows)
 
 EXPLAIN (COSTS OFF) SELECT count(*) FROM jc WHERE doc ? 'zz';
-NOTICE:  Sift aggregate candidate declined [where] — a condition of the WHERE or ON clause is not one the scan can test ((doc ? 'zz'::text))
+psql:test/common/sql/agg/jsonb/contain_object.sql:74: NOTICE:  Sift aggregate candidate declined [where] — a condition of the WHERE or ON clause is not one the scan can test ((doc ? 'zz'::text))
 DETAIL:  arm: single
 HINT:  Test a column of the index with a comparison, IN, BETWEEN, LIKE or IS NULL, or add the column or expression the condition reads to the sift_col index.
              QUERY PLAN             
@@ -199,7 +201,7 @@ HINT:  Test a column of the index with a comparison, IN, BETWEEN, LIKE or IS NUL
 (3 rows)
 
 EXPLAIN (COSTS OFF) SELECT count(*) FROM jc WHERE doc ?| array['b', 'zz'];
-NOTICE:  Sift aggregate candidate declined [where] — a condition of the WHERE or ON clause is not one the scan can test ((doc ?| '{b,zz}'::text[]))
+psql:test/common/sql/agg/jsonb/contain_object.sql:75: NOTICE:  Sift aggregate candidate declined [where] — a condition of the WHERE or ON clause is not one the scan can test ((doc ?| '{b,zz}'::text[]))
 DETAIL:  arm: single
 HINT:  Test a column of the index with a comparison, IN, BETWEEN, LIKE or IS NULL, or add the column or expression the condition reads to the sift_col index.
                 QUERY PLAN                 

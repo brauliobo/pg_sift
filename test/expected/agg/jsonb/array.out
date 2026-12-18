@@ -8,6 +8,8 @@ SELECT current_setting('sift.test_create_format1', true) IS NOT NULL AS testing 
 \if :testing
 SET sift.test_create_format1 = off;
 \endif
+\ir test/common/sql/agg/jsonb/array.sql
+-- Shared by agg/jsonb/array (Format 2) and agg/jsonb/array_f1 (Format 1): jsonb array element checks.
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 10000;
 CREATE TABLE j_t (id int, grp int, attrs jsonb, items jsonb);
