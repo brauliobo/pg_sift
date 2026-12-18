@@ -212,9 +212,11 @@ BEGIN
         UNION ALL
         SELECT ch FROM walk, jsonb_array_elements(COALESCE(node->'Plans', '[]'::jsonb)) ch
     )
+    -- Considered is a SIFT-option field (PG18+); its terms are printed on every version
     SELECT COALESCE(sum((node->>'Streamed Arms')::int), 0)::int,
            COALESCE(sum((node->>'Stored Preaggregate Arms')::int), 0)::int,
-           COALESCE(sum((node->'Sift'->'Granules'->>'Considered')::int), 0)::int,
+           COALESCE(sum((SELECT sum(g.value::int) FROM jsonb_each_text(node->'Sift'->'Granules') g
+                         WHERE g.key IN ('Scanned', 'Answered From Stored Aggregates') OR g.key LIKE 'Pruned By %')), 0)::int,
            COALESCE(sum((node->'Sift'->'Granules'->>'Scanned')::int), 0)::int,
            COALESCE(max((node->>'Scope Granules Kept')::int), 0)::int,
            COALESCE(max((node->>'Scope Granules Total')::int), 0)::int,
