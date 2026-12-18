@@ -598,7 +598,7 @@ lockfree_view(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendD
 	sift_struct_read_begin(rel, &read);
 	PG_TRY();
 	{
-		v->cd_appends = sift_part_appends(&rel->rd_locator, (uint32) part_id);
+		v->cd_appends = rel->rd_rel->relkind == RELKIND_INDEX ? sift_part_appends(&rel->rd_locator, (uint32) part_id) : 0;
 		if (sift_manifest_find_entry_ver(rel, part_id, key_lo, &v->entry, &ver) &&
 			sift_part_tail_read_chain_at(&read, &v->entry, ver, UINT64_MAX, &v->tv) && v->tv.l0_head == InvalidBlockNumber)
 		{
@@ -692,9 +692,11 @@ lockfree_run(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key
 		*range_changed = raced = true;
 	else if (!del_entry_tail(rel, part_id, key_lo, &now_entry, &now_tv) ||
 		now_entry.manifest_blk != v.entry.manifest_blk || now_entry.manifest_gen != v.entry.manifest_gen ||
-		now_tv.tail_blk != v.tv.tail_blk || now_tv.tail_seq != v.tv.tail_seq || now_tv.l0_head != InvalidBlockNumber ||
+		now_tv.tail_blk != v.tv.tail_blk || now_tv.l0_head != InvalidBlockNumber ||
 		((v.fold_pd || fold) && now_tv.pd_head != v.tv.pd_head) ||
-		now_entry.flags != v.entry.flags || sift_part_appends(&rel->rd_locator, (uint32) part_id) != v.cd_appends)
+		now_entry.flags != v.entry.flags ||
+		(rel->rd_rel->relkind == RELKIND_INDEX &&
+		 (now_tv.tail_seq != v.tv.tail_seq || sift_part_appends(&rel->rd_locator, (uint32) part_id) != v.cd_appends)))
 		raced = true;
 	for (int p = 0; !raced && p < v.nparts; p++)
 		if (work[p].orig_stream_len != 0 && sift_dv_stream_len(rel, v.parts[p].dv_blk) != work[p].orig_stream_len) raced = true;

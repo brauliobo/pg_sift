@@ -174,6 +174,8 @@ remap_load(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView
 SiftCdRemapMap *
 sift_cdi_remap_load(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, uint64 snap_manifest_ver)
 {
+	if (rel->rd_rel->relkind != RELKIND_INDEX)
+		return NULL;
 	return remap_load(rel, entry, tv, snap_manifest_ver, NULL);
 }
 
