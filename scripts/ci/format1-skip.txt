@@ -55,7 +55,7 @@ installcheck-col/dict/lookup installcheck-col/dict/packed installcheck-col/dict/
 installcheck-col/dir_lineage installcheck-col/dir_nested installcheck-col/dir_past_policy
 installcheck-col/dv/key_range installcheck-col/dv/memory installcheck-col/dv/oracle installcheck-col/dv/reads_paid
 installcheck-col/dv/switch installcheck-col/fold_due_count installcheck-col/fold_keys_mem installcheck-col/fold_marks
-installcheck-col/format4 installcheck-col/format5 installcheck-col/holes_fuzz installcheck-col/index/basic
+installcheck-col/format4 installcheck-col/format5 installcheck-col/gorder/group/compact installcheck-col/holes_fuzz installcheck-col/index/basic
 installcheck-col/index/chars installcheck-col/index/dict installcheck-col/index/dml installcheck-col/index/nested
 installcheck-col/index/parallel installcheck-col/index/relcache installcheck-col/index/stats
 installcheck-col/index/wide installcheck-col/ioss_columns installcheck-col/key/columns_auto installcheck-col/key/order
@@ -75,7 +75,7 @@ installcheck-col/merge/partition_setting installcheck-col/merge/runs installchec
 installcheck-col/option_names installcheck-col/order_layout installcheck-col/overlay/cap
 installcheck-col/overlay/gorder_walk installcheck-col/overlay/lean installcheck-col/overlay/merge
 installcheck-col/overlay/unordered installcheck-col/overlay/wide_units installcheck-col/partition/adopt
-installcheck-col/paths_auto installcheck-col/peers_dead_scan installcheck-col/reloption_aliases
+installcheck-col/paths_auto installcheck-col/peers_dead_scan installcheck-col/preagg/calendar installcheck-col/reloption_aliases
 installcheck-col/removed_options installcheck-col/rename installcheck-col/rewrite_cut installcheck-col/rewrite_roll
 installcheck-col/same_layout_notice installcheck-col/scan/unit_order installcheck-col/sections
 installcheck-col/sections_gorder installcheck-col/seg_head installcheck-col/seg_mirror installcheck-col/skip_map
@@ -132,7 +132,7 @@ tap-shell-col/topn_vacuum_scan tap-shell-col/dsm/directory_shortage tap-shell-co
 tap-shell-col/key_cut/btree tap-shell-table/col_delta_run_retry tap-shell-table/ddl_defaults_blobs_dml
 tap-shell-table/tomb_fault tap-shell-table/vm_shrink
 tap-shell-col/build/concurrent_locks tap-shell-compat/packaging_upgrade_gpu
-tap-shell-mem/slope-1 tap-shell-mem/slope-2 tap-shell-mem/slope-3
+tap-shell-mem/slope-1 tap-shell-mem/slope-2 tap-shell-mem/slope-3 tap-shell-mem/slope-4
 
 # The fast gate selects Format 1 explicitly in the Format 2 plan.
 compat-f1-fast-gate
