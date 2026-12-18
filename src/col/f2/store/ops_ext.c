@@ -14,6 +14,7 @@
 
 #include "agg/cost/derived_preagg.h"
 #include "agg/cube.h"
+#include "agg/scope/route.h"
 #include "agg/settings.h"
 #include "agg/unnest/cells.h"
 #include "agg/unnest/test.h"
@@ -21,6 +22,7 @@
 #include "col/f2/cache.h"
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/v2.h"
+#include "col/f2/scope/storage.h"
 #include "col/f2/store/store.h"
 #include "col/f2/store/ops_int.h"
 #include "col/f2/agg/bridge.h"
@@ -559,6 +561,18 @@ f2_preagg_answered(Oid relid, bool is_table, const SiftAggSpec *spec, List *qual
 }
 
 static double
+f2_scope_stored_share(const SiftAggSpec *spec)
+{
+	Relation	base = relation_open(spec->relid, AccessShareLock);
+	Relation	summary = relation_open(spec->route->summary_oid, AccessShareLock);
+	const double share = sift_scope_am_stored_share(base, summary);
+
+	relation_close(summary, AccessShareLock);
+	relation_close(base, AccessShareLock);
+	return share;
+}
+
+static double
 f2_preagg_stored_share(const SiftAggSpec *spec)
 {
 	const Oid	derived = OidIsValid(spec->derived_list_preagg) ? spec->derived_list_preagg : spec->derived_preagg;
@@ -567,6 +581,8 @@ f2_preagg_stored_share(const SiftAggSpec *spec)
 				index;
 	double		share;
 
+	if (spec->route != NULL && spec->route->keys != NULL && OidIsValid(spec->route->summary_oid))
+		return f2_scope_stored_share(spec);
 	if (!OidIsValid(derived))
 		return f2_preagg_answered(spec->relid, spec->is_table, spec, NIL);
 	base = relation_open(spec->relid, AccessShareLock);

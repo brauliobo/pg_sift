@@ -313,6 +313,22 @@ sift_scope_am_current(Relation base, Relation summary, const SiftScopeMeta *meta
 	return current;
 }
 
+/* The share of the base rows a read folds from the summary: the rows it covers, unless the rest is more than a read overlays and it reads them all raw */
+double
+sift_scope_am_stored_share(Relation base, Relation summary)
+{
+	const SiftColMetaPageData meta = sift_col_meta_read(summary);
+	const SiftColMetaPageData bmeta = sift_col_meta_read(base);
+	const uint64 covered = Min(meta.total_rows, bmeta.total_rows);
+	SiftDerivedLinkHeader header;
+	SiftDerivedRecord root;
+
+	if (bmeta.total_rows == 0 || !cached_scope_root(summary, &meta, &header, &root) ||
+		header.derived_state != SIFT_DERIVED_READY || bmeta.total_rows - covered > sift_f2s_overlay_rows(covered))
+		return 0.0;
+	return (double) covered / (double) bmeta.total_rows;
+}
+
 static bool
 checkpoint_pairs_changed(Relation index, const SiftScopeMeta *old, Snapshot snap, bool for_refresh)
 {
@@ -425,6 +441,18 @@ static uint64
 staged_frontier(const SiftDerivedRecord *record)
 {
 	return record->link.src_dv_gen;
+}
+
+/* The ledger of a scope links the base rows its summary covers, those of the parts of the base it names */
+static void
+link_covered_rows(Relation index, Relation base, const SiftDerivedRecord *root, SiftDerivedBuild *build)
+{
+	const SiftManifestScopeRef ref = summary_ref(root);
+	SiftScopeMeta meta;
+
+	sift_f2_scope_open_ref(index, &ref, &meta, SIFT_SMETA_OPEN_LAZY_TOPK);
+	build->ledger.header.total_linked_rows = sift_f2s_named_rows(sift_plan_cache_get(base, CurrentMemoryContext), &meta);
+	sift_scope_meta_close(&meta);
 }
 
 static SiftMaintStep
@@ -575,11 +603,13 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		sift_derived_append(build, &record);
 		sift_scope_cow_link(index, &record.part, &staging.part, build);
 		sift_derived_append(build, &staging);
+		link_covered_rows(index, base->rel, &record, build);
 		return SIFT_MSTEP_MORE;
 	}
 	track_scope_record(index, build, &record);
 	sift_derived_append(build, &record);
 	sift_scope_cow_link(index, &record.part, NULL, build);
+	link_covered_rows(index, base->rel, &record, build);
 	return result == SIFT_SCOPE_REFRESH_MORE || result == SIFT_SCOPE_REFRESH_FRONTIER ? SIFT_MSTEP_MORE : SIFT_MSTEP_DONE;
 }
 
@@ -643,11 +673,11 @@ sift_scope_am_replay_lineage(Relation heap, Relation index, const SiftDerivedBas
 	sift_uncommitted_guard_track_part(&build->guard, &root.part, 0);
 	sift_f2s_unnamed_named(index);
 	build->ledger.n = 0;
-	build->ledger.header.total_linked_rows = 0;
 	build->ledger.header.total_derived_bytes = 0;
 	build->ledger.total_slack_bytes = 0;
 	sift_derived_append(build, &root);
 	sift_scope_cow_link(index, &root.part, NULL, build);
+	link_covered_rows(index, base->rel, &root, build);
 	return true;
 }
 

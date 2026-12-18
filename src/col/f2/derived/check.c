@@ -306,7 +306,7 @@ check_storage(void *arg)
 		sift_horizon_read_unguard(dv_base.rel, base_guarded);
 		sift_derived_base_close(&dv_base, ctx->heap);
 	}
-	if (rows != ledger.header.total_linked_rows || rows != meta.total_rows ||
+	if ((kind != SIFT_AM_SCOPE && rows != ledger.header.total_linked_rows) || ledger.header.total_linked_rows != meta.total_rows ||
 		bytes != ledger.header.total_derived_bytes || bytes != meta.total_bytes ||
 		(ledger.has_diag && slack != ledger.total_slack_bytes))
 		SIFT_CORRUPT(index, "The derived link ledger totals do not agree with its parts.");

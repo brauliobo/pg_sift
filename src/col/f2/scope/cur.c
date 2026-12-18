@@ -121,6 +121,22 @@ parts_match(const SiftPlanSnapshot *plan, const SiftScopeMeta *m, Snapshot snap,
 	return found == named;
 }
 
+/* The rows of the parts of the plan the summary names: the base rows it covers */
+uint64
+sift_f2s_named_rows(const SiftPlanSnapshot *plan, const SiftScopeMeta *m)
+{
+	uint64		rows = 0;
+	uint32		at;
+	SiftGenMap	gm;
+
+	sift_f2s_meta_map(m, &gm);
+	for (int k = 0; k < plan->npartitions; k++)
+		for (int j = 0; j < plan->partlists[k].nparts; j++)
+			if (sift_f2s_gen_map_find(&gm, plan->partlists[k].parts[j].part_gen, &at))
+				rows += plan->partlists[k].parts[j].nrows;
+	return rows;
+}
+
 /* The columns the summary reads or may be asked to read, as the bloom of attributes a column delta page keeps */
 static uint64
 read_bloom(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg *sc, const SiftF2ScopeLayout *layout)
