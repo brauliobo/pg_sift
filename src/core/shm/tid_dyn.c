@@ -15,9 +15,9 @@
 #include "core/shm/dsmreg.h"
 #include "common/hashfn.h"
 #include "core/cachebudget.h"
-#include "core/locator.h"
 #include "core/shm/budget.h"
 #include "core/shm/dsa_attach.h"
+#include "core/shm/lease_slot.h"
 #include "core/shm/manifest_int.h"
 #include "core/shm/port.h"
 #include "core/shm/tid_dyn.h"
@@ -170,26 +170,6 @@ dyn_area_attach(TidDynCtrl *c, bool create)
 							   create && !IsInParallelMode(), false, "sift shm tid dyn area", "tid_dyn_area", dyn_leave, 0);
 }
 
-static inline bool
-dyn_lease_is_idle(uint32 owner)
-{
-	return owner != SIFT_TID_LEASE_CLAIMING && (owner & SIFT_TID_LEASE_IDLE) != 0;
-}
-
-static bool
-dyn_claim_entry(SiftShmTidLease *l, uint32 expected, const RelFileLocator *loc, uint64 *seq)
-{
-	if (pg_atomic_read_u32(&l->owner) != expected ||
-		!pg_atomic_compare_exchange_u32(&l->owner, &expected, SIFT_TID_LEASE_CLAIMING))
-		return false;
-	*seq = pg_atomic_add_fetch_u64(&l->seq, 1);
-	sift_locator_store_relaxed(&l->locator, loc);
-	pg_atomic_write_u64(&l->lo, 0);
-	pg_write_barrier();
-	pg_atomic_write_u32(&l->owner, (uint32) MyProcNumber + 1);
-	return true;
-}
-
 static inline int
 dyn_slot_handle(uint32 sh, uint32 chunk, uint32 idx)
 {
@@ -200,6 +180,23 @@ static SiftShmTidLease *
 dyn_chunk_ptr(dsa_area *a, dsa_pointer dp)
 {
 	return (SiftShmTidLease *) TYPEALIGN(PG_CACHE_LINE_SIZE, (char *) dsa_get_address(a, dp));
+}
+
+static int
+dyn_probe_chunk(SiftShmTidLease *chunk, uint32 sh, uint32 k, uint32 off, const RelFileLocator *loc, uint64 *seq)
+{
+	for (uint32 i = 0; i < SIFT_TID_DYN_CHUNK_SLOTS; i++)
+	{
+		uint32		idx = (off + i) & (SIFT_TID_DYN_CHUNK_SLOTS - 1);
+		uint32		owner = pg_atomic_read_u32(&chunk[idx].owner);
+
+		if ((owner == 0 || sift_tid_slot_is_idle(owner)) && sift_tid_slot_reserve(&chunk[idx], owner))
+		{
+			sift_tid_slot_publish(&chunk[idx], loc, seq);
+			return dyn_slot_handle(sh, k, idx);
+		}
+	}
+	return -1;
 }
 
 int
@@ -230,19 +227,12 @@ sift_tid_dyn_acquire(uint32 sh, const RelFileLocator *loc, uint64 *seq)
 	for (uint32 k = 0; k < nc; k++)
 	{
 		dsa_pointer dp = pg_atomic_read_u64(&shard->chunk_dp[k]);
-		SiftShmTidLease *chunk;
+		int			slot;
 
 		if (dp == InvalidDsaPointer)
 			continue;
-		chunk = dyn_chunk_ptr(a, dp);
-		for (uint32 i = 0; i < SIFT_TID_DYN_CHUNK_SLOTS; i++)
-		{
-			uint32		idx = (off + i) & (SIFT_TID_DYN_CHUNK_SLOTS - 1);
-			uint32		owner = pg_atomic_read_u32(&chunk[idx].owner);
-
-			if ((owner == 0 || dyn_lease_is_idle(owner)) && dyn_claim_entry(&chunk[idx], owner, loc, seq))
-				return dyn_slot_handle(sh, k, idx);
-		}
+		if ((slot = dyn_probe_chunk(dyn_chunk_ptr(a, dp), sh, k, off, loc, seq)) >= 0)
+			return slot;
 	}
 
 	/* Pass 2: grow shard by one 64-slot chunk under shard grow_lock */
@@ -255,18 +245,12 @@ sift_tid_dyn_acquire(uint32 sh, const RelFileLocator *loc, uint64 *seq)
 
 		if (dp != InvalidDsaPointer)
 		{
-			SiftShmTidLease *chunk = dyn_chunk_ptr(a, dp);
+			int			slot = dyn_probe_chunk(dyn_chunk_ptr(a, dp), sh, nc - 1, off, loc, seq);
 
-			for (uint32 i = 0; i < SIFT_TID_DYN_CHUNK_SLOTS; i++)
+			if (slot >= 0)
 			{
-				uint32		idx = (off + i) & (SIFT_TID_DYN_CHUNK_SLOTS - 1);
-				uint32		owner = pg_atomic_read_u32(&chunk[idx].owner);
-
-				if ((owner == 0 || dyn_lease_is_idle(owner)) && dyn_claim_entry(&chunk[idx], owner, loc, seq))
-				{
-					LWLockRelease(&shard->grow_lock);
-					return dyn_slot_handle(sh, nc - 1, idx);
-				}
+				LWLockRelease(&shard->grow_lock);
+				return slot;
 			}
 		}
 	}
@@ -377,35 +361,15 @@ sift_tid_dyn_scan_floor(uint32 sh, const RelFileLocator *loc, uint64 *floor)
 
 			for (uint32 spins = 0;;)
 			{
-				uint64		seq = pg_atomic_read_u64(&l->seq),
-							lo;
-				uint32		owner;
-				bool		mine;
+				SiftTidSlotObs obs = sift_tid_slot_observe(l, loc, floor);
 
-				pg_read_barrier();
-				if ((owner = pg_atomic_read_u32(&l->owner)) == 0)
-					break;
-				pg_read_barrier();
-				mine = RelFileLocatorEquals(sift_locator_load_relaxed(&l->locator), *loc);
-				lo = pg_atomic_read_u64(&l->lo);
-				pg_read_barrier();
-				if (owner == SIFT_TID_LEASE_CLAIMING || pg_atomic_read_u64(&l->seq) != seq)
+				if (obs == SIFT_TID_OBS_RETRY)
 				{
 					sift_spin_backoff(&spins);
 					continue;
 				}
-				if (mine && dyn_lease_is_idle(owner))
-				{
-					if (!pg_atomic_compare_exchange_u32(&l->owner, &owner, SIFT_TID_LEASE_CLAIMING))
-					{
-						sift_spin_backoff(&spins);
-						continue;
-					}
-					pg_write_barrier();
-					pg_atomic_write_u32(&l->owner, 0);
-				}
-				else if (mine)
-					*floor = Min(*floor, lo);
+				if (obs == SIFT_TID_OBS_IDLE_CLAIMED)
+					sift_tid_slot_retire(l);
 				break;
 			}
 		}
