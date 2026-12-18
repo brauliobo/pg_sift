@@ -5,6 +5,7 @@
 
 #include "col/codec/codec.h"
 #include "col/compress.h"
+#include "col/f2/lookup/sec.h"
 #include "col/f2/meta.h"
 #include "col/f2/part/format.h"
 #include "core/limits.h"
@@ -490,12 +491,60 @@ sift_part_decompress_prefix(Relation rel, const SiftPart *part, const SiftSecDir
 }
 
 /*
+ * Derive required-to-read preagg capability bits (46/47) from the uncompressed
+ * PAG2 header version actually present in a section before compression.
+ */
+static uint64
+preagg_section_compat(const SiftSecInput *sec)
+{
+	const char *raw;
+	uint64		raw_len;
+	SiftPreaggSecHdr hdr;
+
+	if (sec->data == NULL || sec->fill != NULL ||
+		(sec->flags & (SIFT_SEC_FLAG_COMPRESSED | SIFT_SEC_FLAG_BLOCKED)) != 0)
+		return 0;
+
+	if (sec->tag == SEC_PREAGG || sec->tag == SEC_PREAGG_ROLLUP)
+	{
+		raw = (const char *) sec->data;
+		raw_len = sec->len;
+	}
+	else if (sec->tag == SEC_DERIVED_LIST)
+	{
+		SiftDerivedListHdr dlh;
+
+		if (sec->len < sizeof(dlh))
+			return 0;
+		memcpy(&dlh, sec->data, sizeof(dlh));
+		if (dlh.magic != SIFT_DERIVED_MAGIC || dlh.preagg_len < sizeof(hdr) ||
+			dlh.preagg_off < sizeof(dlh) || (uint64) dlh.preagg_off + dlh.preagg_len > sec->len)
+			return 0;
+		raw = (const char *) sec->data + dlh.preagg_off;
+		raw_len = dlh.preagg_len;
+	}
+	else
+		return 0;
+
+	if (raw_len < sizeof(hdr))
+		return 0;
+	memcpy(&hdr, raw, sizeof(hdr));
+	if (hdr.magic != SIFT_PREAGG_MAGIC)
+		return 0;
+	if (hdr.version >= SIFT_PREAGG_SOA_VERSION)
+		return SIFT_F24_PAG2_COMPACT | SIFT_F24_SOA_PAG2;
+	if (hdr.version >= SIFT_PREAGG_VERSION)
+		return SIFT_F24_PAG2_COMPACT;
+	return 0;
+}
+
+/*
  * Shared section preparation across ordinary, streaming, packed, and derived part writers:
- * canonicalizes tags, validates against the tags.h wire registry, compresses eligible
- * sections, and collects required relation capability bits.
+ * canonicalizes tags, validates against the tags.h wire registry, collects required
+ * relation capability bits from the uncompressed payloads, and compresses eligible sections.
  */
 MemoryContext
-sift_part_prepare_sections(Relation rel, SiftSecInput *secs, int nsec, uint16 hdr_ver,
+sift_part_prepare_sections(Relation rel pg_attribute_unused(), SiftSecInput *secs, int nsec, uint16 hdr_ver,
 						   uint32 *fmt21_flags, uint64 *req_compat_out)
 {
 	MemoryContext compressed = NULL;
@@ -518,6 +567,14 @@ sift_part_prepare_sections(Relation rel, SiftSecInput *secs, int nsec, uint16 hd
 		if (!sift_section_flags_allowed(secs[i].tag, secs[i].flags))
 			ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
 							errmsg("sift: section 0x%04x has invalid flags 0x%x", secs[i].tag, secs[i].flags)));
+		if (secs[i].tag == SEC_GRANULE_SOURCE_GENS)
+			req_compat |= SIFT_F21_GRANULE_SOURCES;
+		else if (secs[i].tag == SEC_PREAGG || secs[i].tag == SEC_PREAGG_ROLLUP || secs[i].tag == SEC_DERIVED_LIST)
+			req_compat |= preagg_section_compat(&secs[i]);
+		else if (secs[i].tag == SEC_MERGEABLE_STATS)
+			req_compat |= SIFT_F24_MERGEABLE_STATS;
+		else if (secs[i].tag == SEC_PREAGG_CELL_COUNTS)
+			req_compat |= SIFT_F24_PREAGG_CELL_COUNTS;
 	}
 	if (hdr_ver >= SIFT_PARTHDR_VERSION_2_1)
 	{
@@ -530,19 +587,6 @@ sift_part_prepare_sections(Relation rel, SiftSecInput *secs, int nsec, uint16 hd
 			if (secs[i].flags & SIFT_SEC_FLAG_BLOCKED)
 				*fmt21_flags |= SIFT_PART_F24_BLOCKED_SEC;
 		}
-	}
-	for (int i = 0; i < nsec; i++)
-	{
-		if (secs[i].tag == SEC_GRANULE_SOURCE_GENS)
-			req_compat |= SIFT_F21_GRANULE_SOURCES;
-		if ((secs[i].tag == SEC_PREAGG || secs[i].tag == SEC_PREAGG_ROLLUP || secs[i].tag == SEC_DERIVED_LIST) &&
-			sift_format_write_ceiling >= SIFT_F2_FMT_2_4 &&
-			(rel == NULL || sift_meta_resolve_minor(rel) >= SIFT_F2_FMT_2_3))
-			req_compat |= SIFT_F24_PAG2_COMPACT;
-		if (secs[i].tag == SEC_MERGEABLE_STATS)
-			req_compat |= SIFT_F24_MERGEABLE_STATS;
-		if (secs[i].tag == SEC_PREAGG_CELL_COUNTS)
-			req_compat |= SIFT_F24_PREAGG_CELL_COUNTS;
 	}
 	if (req_compat_out != NULL)
 		*req_compat_out = req_compat;
@@ -568,7 +612,8 @@ sift_part_publish_caps(Relation rel, uint16 hdr_ver, uint32 fmt21_flags, uint64 
 		target_minor = SIFT_F2_FMT_2_4;
 	else if ((fmt21_flags & SIFT_PART_F24_BLOCKED_SEC) != 0)
 		target_minor = SIFT_F2_FMT_2_3;
-	else if (hdr_ver >= SIFT_PARTHDR_VERSION_2_1 && (add_bits & ~SIFT_F24_PAG2_COMPACT) != 0)
+	else if (hdr_ver >= SIFT_PARTHDR_VERSION_2_1 &&
+			 (add_bits & ~(SIFT_F24_PAG2_COMPACT | SIFT_F24_SOA_PAG2)) != 0)
 		target_minor = SIFT_F2_FMT_2_1;
 	else
 		target_minor = SIFT_F2_FMT_2_0;

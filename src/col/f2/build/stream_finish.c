@@ -436,7 +436,7 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 			.tid_min = w->tid_min,.tid_max = w->tid_max,.min_xid = w->pmin,.max_xid = w->pmax,
 			.dv_max_xid = InvalidFullTransactionId,.nrows = w->total_rows,.nbytes = w->stream_off,
 			.ngranules = w->ngranules,
-			.section_flags = SIFT_PART_DESC_KNOWN_SECTIONS | sift_part_desc_f21_flags(sift_part_write_version(w->rel, in.fmt21_flags), in.fmt21_flags) |
+			.section_flags = SIFT_PART_DESC_KNOWN_SECTIONS | sift_part_desc_f21_flags(hdr_ver, in.fmt21_flags) |
 				(aggtot_sec != NULL ? SIFT_PART_DESC_AGG_TOTALS : 0) |
 				(uf_sec != NULL && uf_len > 0 ? SIFT_PART_DESC_UNIQUE_FILTER : 0)
 		};

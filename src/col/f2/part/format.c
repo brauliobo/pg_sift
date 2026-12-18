@@ -554,9 +554,6 @@ sift_part_write(Relation rel, const SiftPartIn *input)
 		pfree(in);
 		return (SiftPartDesc) {.header_blk = InvalidBlockNumber};
 	}
-	for (int i = 0; i < nsec; i++)
-		if (secs[i].tag == SEC_PREAGG || secs[i].tag == SEC_PREAGG_ROLLUP || secs[i].tag == SEC_DERIVED_LIST)
-			req_compat |= SIFT_F24_PAG2_COMPACT | SIFT_F24_SOA_PAG2;
 	sift_part_publish_caps(rel, hdr_ver, fmt21_flags, req_compat);
 
 	result = part_desc(in, hdr_blk, inline_stream ? fixed + inline_bytes : stream_bytes, hdr_ver, fmt21_flags);

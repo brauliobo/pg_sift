@@ -4635,7 +4635,7 @@ col/f2/part/format.c	allocate loop*2	sift_part_inline_sections
 col/f2/part/format.c	allocate*2 loop*5	write_stream
 col/f2/part/format.c	allocate*3 loop*2	parse_part sift_part_in_memory
 col/f2/part/format.c	allocate*3 loop*3	sift_part_move_tail_guarded
-col/f2/part/format.c	allocate*4 loop*2	sift_part_write
+col/f2/part/format.c	allocate*4 loop	sift_part_write
 col/f2/part/format.c	loop	extent_reserve fits_header_page open_packed part_desc write_moved_header
 col/f2/part/format.c	loop write	sift_part_write_header_page
 col/f2/part/format.c	loop*2	sift_part_alloc tid_envelope
@@ -4667,7 +4667,7 @@ col/f2/part/sec_comp.c	allocate	decode_one_block sift_part_decompress_section
 col/f2/part/sec_comp.c	allocate loop	compress_sections_impl sift_part_blocked_decompress_all sift_part_blocked_dir_open sift_part_blocked_read_slice
 col/f2/part/sec_comp.c	allocate*2 loop	compress_section_blocked
 col/f2/part/sec_comp.c	allocate*2 loop*2	sift_part_check_blocked_section
-col/f2/part/sec_comp.c	loop*4	sift_part_prepare_sections
+col/f2/part/sec_comp.c	loop*3	sift_part_prepare_sections
 col/f2/part/vis.c	allocate loop	pend_index
 col/f2/part/vis.c	allocate loop*3	sift_part_count_visible
 col/f2/part/vis.c	loop*2	all_committed sift_part_inserts_visible
