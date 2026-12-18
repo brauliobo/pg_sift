@@ -44,6 +44,7 @@ TESTING_REGRESS += agg/cte/plan_single_pass_dims
 TESTING_REGRESS += agg/cte/qual_order
 TESTING_REGRESS += agg/cte/scope_lineage
 TESTING_REGRESS += agg/cte/siftbatch_subqueries
+TESTING_REGRESS += agg/cte/trial_selection_and_diagnostics
 TESTING_REGRESS += agg/cte/two_level_fuse
 TESTING_REGRESS += agg/cube_binding_coverage
 TESTING_REGRESS += agg/date_month_range
