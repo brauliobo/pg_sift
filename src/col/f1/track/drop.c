@@ -44,6 +44,7 @@
 
 #include "col/f1/am.h"
 #include "col/keystore/keystore.h"
+#include "col/track_hear.h"
 #include "core/inspect.h"
 #include "core/depend.h"
 #include "core/dispatch.h"
@@ -63,54 +64,6 @@ sift_col_track_delete_trigger(Oid trigger)
 
 	ObjectAddressSet(obj, TriggerRelationId, trigger);
 	sift_drop_object(&obj);
-}
-
-/*
- * The index a trigger serves: the one that depends on it. REINDEX CONCURRENTLY swaps what depends on the old index and on the new one before it drops the old, so the oid in the arguments (the one the trigger was made for)
- * names an index that is gone afterwards.
- */
-static Oid
-depends_index(Oid trigger)
-{
-	SiftDependScan scan;
-	SiftDependEdge e;
-	Oid			index = InvalidOid;
-
-	sift_depend_scan_begin(&scan, TriggerRelationId, trigger, true);
-	while (!OidIsValid(index) && sift_depend_scan_next(&scan, &e))
-		if (e.deptype == DEPENDENCY_NORMAL && e.subid == 0 && get_rel_relkind(e.rel) == RELKIND_INDEX)
-			index = e.rel;
-	sift_depend_scan_end(&scan);
-	return index;
-}
-
-/* The index that an earlier release made the trigger the dependent of: the library that is not yet followed by ALTER EXTENSION UPDATE finds its indexes so (sift.col_track_convert) */
-static Oid
-legacy_index(Oid trigger)
-{
-	SiftDependScan scan;
-	SiftDependEdge e;
-	Oid			index = InvalidOid;
-
-	sift_depend_scan_begin(&scan, TriggerRelationId, trigger, false);
-	while (!OidIsValid(index) && sift_depend_scan_next(&scan, &e))
-		if (e.deptype == DEPENDENCY_AUTO && e.rel_subid == 0 && get_rel_relkind(e.rel) == RELKIND_INDEX)
-			index = e.rel;
-	sift_depend_scan_end(&scan);
-	return index;
-}
-
-/*
- * The index a trigger serves: the one that depends on it, or the one an earlier release made it the dependent of (until ALTER EXTENSION UPDATE converts it). InvalidOid for a trigger
- * whose index is deleted: the transaction that deletes an index removes its triggers just before it commits, so its own later statements and the ones that run beside it fire a trigger with
- * no index behind it, and have nothing to do.
- */
-Oid
-sift_col_track_trigger_index(Oid trigger)
-{
-	Oid			index = depends_index(trigger);
-
-	return OidIsValid(index) ? index : legacy_index(trigger);
 }
 
 typedef struct TrackTrigger
@@ -802,7 +755,7 @@ sift_col_track_convert(PG_FUNCTION_ARGS)
 
 		/* the lock of the DDL that deletes or rebuilds an index (DROP INDEX with or without CONCURRENTLY, REINDEX): it has finished or is waited for, and what it deleted is not read below */
 		LockRelationOid(t->relid, ShareUpdateExclusiveLock);
-		index = legacy_index(t->oid);
+		index = sift_col_track_legacy_trigger_index(t->oid);
 
 		if (OidIsValid(index))
 		{

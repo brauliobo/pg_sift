@@ -12,8 +12,12 @@
 #include "access/table.h"
 #include "access/xact.h"
 #include "catalog/dependency.h"
+#include "catalog/namespace.h"
 #include "catalog/pg_depend.h"
+#include "catalog/pg_index.h"
 #include "catalog/pg_inherits.h"
+#include "catalog/pg_proc.h"
+#include "catalog/pg_subscription_rel.h"
 #include "catalog/pg_trigger.h"
 #include "commands/trigger.h"
 #include "common/hashfn.h"
@@ -22,12 +26,21 @@
 #include "nodes/makefuncs.h"
 #include "storage/lmgr.h"
 #include "storage/lock.h"
+#include "tcop/cmdtag.h"
+#include "tcop/pquery.h"
+#include "utils/builtins.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
+#include "utils/portal.h"
+#include "utils/syscache.h"
 
 #include "col/am.h"
+#include "col/am/conn_route.h"
 #include "col/track_hear.h"
 #include "core/cachebudget.h"
+#include "core/depend.h"
+#include "core/meta_peek.h"
+#include "core/quarantine/quarantine.h"
 #include "core/restrict.h"
 
 /* Every table above relid, through partitions and inheritance, appended to *parents */
@@ -560,4 +573,259 @@ sift_col_hear_defer_swap(Oid origin, Relation copy)
 	hear_swaps = lappend(hear_swaps, swap);
 	MemoryContextSwitchTo(old);
 	list_free_deep(trigs);
+}
+
+/* By the schema oid, not LookupFuncName: a qualified name asks for USAGE on the schema, which an owner of the table creating the index need not have. */
+static Oid
+track_lookup_function(const char *name, bool missing_ok)
+{
+	Oid			nsp = get_namespace_oid("sift", missing_ok);
+	Oid			fn = OidIsValid(nsp) ? GetSysCacheOid3(PROCNAMEARGSNSP, Anum_pg_proc_oid, CStringGetDatum(name),
+													   PointerGetDatum(buildoidvector(NULL, 0)), ObjectIdGetDatum(nsp)) : InvalidOid;
+
+	SIFT_INVARIANT(OidIsValid(fn) || missing_ok, "sift: function sift.%s() does not exist", name);
+	return fn;
+}
+
+Oid
+sift_col_track_function(bool missing_ok)
+{
+	return track_lookup_function(HEAR_FUNCTION, missing_ok);
+}
+
+/*
+ * Is the table the target of a logical replication subscription? The apply worker changes rows without firing statement triggers, so the deletes it applies would
+ * not be heard, and nothing in the log would say so.
+ */
+static bool
+subscribed(Oid heapoid)
+{
+	Relation	rel = table_open(SubscriptionRelRelationId, AccessShareLock);
+	ScanKeyData key;
+	SysScanDesc scan;
+	bool		found;
+
+	ScanKeyInit(&key, Anum_pg_subscription_rel_srrelid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(heapoid));
+	scan = systable_beginscan(rel, InvalidOid, false, NULL, 1, &key);
+	found = HeapTupleIsValid(systable_getnext(scan));
+	systable_endscan(scan);
+	table_close(rel, AccessShareLock);
+	return found;
+}
+
+/*
+ * Why a statement trigger cannot hear what happens to the rows of a table, NULL when it can (the apply worker of a subscription fires none, and a subscription of a parent applies its rows to
+ * the partitions; pg_upgrade restores the indexes of an older release into an extension that is not updated yet, which has no function for the trigger).
+ */
+const char *
+sift_col_track_deaf(Relation heap)
+{
+	if (!OidIsValid(sift_col_track_function(true)))
+		return "the extension is not updated to the release that has sift.col_track_old_rows(): run ALTER EXTENSION pg_sift UPDATE";
+	foreach_oid(tbl, sift_col_hear_tables(RelationGetRelid(heap), false))
+		if (subscribed(tbl))
+			return "the table is the target of a logical replication subscription, or its parent is, and the apply worker fires no statement trigger";
+	return NULL;
+}
+
+/* pg_upgrade restores an index as a placeholder, whose files the old cluster's replace, before ALTER EXTENSION UPDATE: an extension of a release without the trigger function has no trigger to make */
+bool
+sift_col_track_awaits_update(void)
+{
+	return IsBinaryUpgrade && !OidIsValid(sift_col_track_function(true));
+}
+
+/*
+ * The index a trigger serves: the one that depends on it. REINDEX CONCURRENTLY swaps what depends on the old index and on the new one before it drops the old, so the oid in the arguments (the one the trigger was made for)
+ * names an index that is gone afterwards.
+ */
+static Oid
+depends_index(Oid trigger)
+{
+	SiftDependScan scan;
+	SiftDependEdge e;
+	Oid			index = InvalidOid;
+
+	sift_depend_scan_begin(&scan, TriggerRelationId, trigger, true);
+	while (!OidIsValid(index) && sift_depend_scan_next(&scan, &e))
+		if (e.deptype == DEPENDENCY_NORMAL && e.subid == 0 && get_rel_relkind(e.rel) == RELKIND_INDEX)
+			index = e.rel;
+	sift_depend_scan_end(&scan);
+	return index;
+}
+
+/* The index that an earlier release made the trigger the dependent of: the library that is not yet followed by ALTER EXTENSION UPDATE finds its indexes so (sift.col_track_convert) */
+Oid
+sift_col_track_legacy_trigger_index(Oid trigger)
+{
+	SiftDependScan scan;
+	SiftDependEdge e;
+	Oid			index = InvalidOid;
+
+	sift_depend_scan_begin(&scan, TriggerRelationId, trigger, false);
+	while (!OidIsValid(index) && sift_depend_scan_next(&scan, &e))
+		if (e.deptype == DEPENDENCY_AUTO && e.rel_subid == 0 && get_rel_relkind(e.rel) == RELKIND_INDEX)
+			index = e.rel;
+	sift_depend_scan_end(&scan);
+	return index;
+}
+
+/*
+ * The index a trigger serves: the one that depends on it, or the one an earlier release made it the dependent of (until ALTER EXTENSION UPDATE converts it). InvalidOid for a trigger
+ * whose index is deleted: the transaction that deletes an index removes its triggers just before it commits, so its own later statements and the ones that run beside it fire a trigger with
+ * no index behind it, and have nothing to do.
+ */
+Oid
+sift_col_track_trigger_index(Oid trigger)
+{
+	Oid			index = depends_index(trigger);
+
+	return OidIsValid(index) ? index : sift_col_track_legacy_trigger_index(trigger);
+}
+
+/* The index has the definition of orig, as a concurrent build copies it: table, access method, key and INCLUDE columns, operator families, collations, uniqueness, expressions, predicate */
+static bool
+copies(Relation heap, Relation index, Relation orig)
+{
+	Form_pg_index a = index->rd_index,
+				b = orig->rd_index;
+
+	return orig->rd_rel->relkind == RELKIND_INDEX && orig->rd_rel->relam == index->rd_rel->relam && b->indrelid == RelationGetRelid(heap) &&
+		b->indnatts == a->indnatts && b->indnkeyatts == a->indnkeyatts && b->indisunique == a->indisunique &&
+		memcmp(b->indkey.values, a->indkey.values, a->indnatts * sizeof(int16)) == 0 &&
+		memcmp(orig->rd_opfamily, index->rd_opfamily, a->indnkeyatts * sizeof(Oid)) == 0 &&
+		memcmp(orig->rd_indcollation, index->rd_indcollation, a->indnkeyatts * sizeof(Oid)) == 0 &&
+		equal(RelationGetIndexExpressions(orig), RelationGetIndexExpressions(index)) && equal(RelationGetIndexPredicate(orig), RelationGetIndexPredicate(index));
+}
+
+typedef struct SiftReindexPair
+{
+	Oid			copy;
+	Oid			origin;
+} SiftReindexPair;
+
+static List *reindex_pairs;
+
+static void
+clear_reindex_pairs(void *arg)
+{
+	reindex_pairs = NIL;
+}
+
+/* index_concurrently_create_copy holds RowExclusiveLock on its source through
+ * the catalog phase. All other source indexes are only held in
+ * ShareUpdateExclusiveLock until their own copies are created. */
+void
+sift_col_ric_record(Oid copy, Oid am)
+{
+	Relation	indexes;
+	SysScanDesc scan;
+	ScanKeyData key;
+	Oid			heap;
+	Oid			origin = InvalidOid;
+	SiftReindexPair *pair;
+	MemoryContext old;
+	HeapTuple	tuple;
+	Form_pg_index form;
+
+	if (ActivePortal == NULL || ActivePortal->commandTag != CMDTAG_REINDEX)
+		return;
+	CommandCounterIncrement();
+	if (get_rel_relam(copy) != am || get_rel_relkind(copy) != RELKIND_INDEX)
+		return;
+	tuple = SearchSysCache1(INDEXRELID, ObjectIdGetDatum(copy));
+	SIFT_INVARIANT(HeapTupleIsValid(tuple), "created index has no pg_index row");
+	form = (Form_pg_index) GETSTRUCT(tuple);
+	heap = form->indisready ? InvalidOid : form->indrelid;
+	ReleaseSysCache(tuple);
+	if (!OidIsValid(heap))
+		return;
+	indexes = table_open(IndexRelationId, AccessShareLock);
+	ScanKeyInit(&key, Anum_pg_index_indrelid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(heap));
+	scan = systable_beginscan(indexes, IndexIndrelidIndexId, true, NULL, 1, &key);
+	while (HeapTupleIsValid(tuple = systable_getnext(scan)))
+	{
+		Oid			oid = ((Form_pg_index) GETSTRUCT(tuple))->indexrelid;
+		bool		seen = false;
+
+		if (oid == copy || !CheckRelationOidLockedByMe(oid, RowExclusiveLock, false) || get_rel_relam(oid) != am)
+			continue;
+		foreach_ptr(SiftReindexPair, p, reindex_pairs)
+			seen |= p->origin == oid;
+		if (seen)
+			continue;
+		SIFT_INVARIANT(!OidIsValid(origin), "concurrent reindex copy has multiple sources");
+		origin = oid;
+	}
+	systable_endscan(scan);
+	table_close(indexes, AccessShareLock);
+	SIFT_INVARIANT(OidIsValid(origin), "concurrent reindex copy has no source");
+	old = MemoryContextSwitchTo(ActivePortal->portalContext);
+	if (reindex_pairs == NIL)
+	{
+		MemoryContextCallback *cleanup = palloc(sizeof(*cleanup));
+
+		*cleanup = (MemoryContextCallback) {.func = clear_reindex_pairs};
+		MemoryContextRegisterResetCallback(ActivePortal->portalContext, cleanup);
+	}
+	pair = palloc(sizeof(*pair));
+	*pair = (SiftReindexPair) {copy, origin};
+	reindex_pairs = lappend(reindex_pairs, pair);
+	MemoryContextSwitchTo(old);
+}
+
+Oid
+sift_col_ric_origin(Relation index)
+{
+	foreach_ptr(SiftReindexPair, p, reindex_pairs)
+		if (p->copy == RelationGetRelid(index))
+			return p->origin;
+	return InvalidOid;
+}
+
+/* The index is out of service, or its block 0 does not say its format: one that no write has found damaged yet is not read either */
+bool
+sift_col_track_out_of_service(Relation index)
+{
+	return sift_index_quarantined(index) || sift_meta_peek_format(index).status != SIFT_FMT_KNOWN;
+}
+
+/* The two triggers of orig are on every table that must be heard (it is in service: its block 0 says its format) */
+static bool
+heard_whole(Relation heap, Relation orig)
+{
+	List	   *trigs;
+	Hear		h[2];
+
+	if (sift_col_track_out_of_service(orig))
+		return false;
+	trigs = sift_col_hear_find(orig, sift_col_track_ctid(orig));
+	sift_col_hear_read(RelationGetRelid(heap), orig, trigs, h);
+	list_free_deep(trigs);
+	return h[0].whole && h[1].whole;
+}
+
+/* The index is a copy of origin (triggered: and origin has its two triggers) */
+static bool
+copied_from(Relation heap, Relation index, Oid origin, bool triggered)
+{
+	Relation	orig;
+	bool		ok;
+
+	if (!OidIsValid(origin) || origin == RelationGetRelid(index) || (orig = try_relation_open(origin, AccessShareLock)) == NULL)
+		return false;
+	ok = copies(heap, index, orig) && (!triggered || heard_whole(heap, orig));
+	relation_close(orig, AccessShareLock);
+	return ok;
+}
+
+/* A concurrent reindex records the source when PostgreSQL creates the copy. */
+Oid
+sift_col_swap_origin(Relation heap, Relation index, bool triggered)
+{
+	Oid			origin = sift_col_ric_origin(index);
+
+	if (!OidIsValid(origin))
+		origin = sift_col_repack_index_oid(RelationGetRelationName(index));
+	return copied_from(heap, index, origin, triggered) ? origin : InvalidOid;
 }
