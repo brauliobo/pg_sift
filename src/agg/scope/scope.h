@@ -460,8 +460,39 @@ extern List *sift_agg_scope_dim_pack(const ScopeSpec *s);
 extern int sift_agg_scope_add_dim_group(ScopePlan *p);
 extern void sift_agg_scope_dim_unpack(const List *packed, ScopeSpec *s);
 
+/* Checked custom_plans/custom_ps and custom_exprs spans derived purely from ScopeSpec. */
+typedef struct SiftScopeSlice
+{
+	int			at;
+	int			n;
+} SiftScopeSlice;
+
+typedef struct SiftScopeInputLayout
+{
+	int			ps_fallback;
+	SiftScopeSlice ps_dim_joins;
+	int			ps_key_rel;			/* -1 when !sp->key_rel */
+	int			ps_member_rel;		/* -1 when !sp->has_member_rel */
+	SiftScopeSlice ps_lookups;
+	int			n_ps;
+
+	int			expr_key;			/* -1 when !sp->key_given */
+	SiftScopeSlice expr_lo;			/* Max(sp->nperiods, 1) * sp->nlo */
+	SiftScopeSlice expr_hi;			/* Max(sp->nperiods, 1) * sp->nhi */
+	SiftScopeSlice expr_dim_sets;
+	SiftScopeSlice expr_dim_nulls;
+	SiftScopeSlice expr_dim_flt_nulls;
+	SiftScopeSlice expr_lookup_nulls;
+	int			expr_limit;			/* -1 when !(sp->topk && sp->limit == 0) */
+	int			expr_offset;		/* -1 when !(sp->topk && sp->offset < 0) */
+	int			expr_member_cover;	/* -1 when !sp->has_member_cover */
+	SiftScopeSlice expr_scan_params;	/* trailing scan params when sp->scan */
+	int			n_exprs;
+} SiftScopeInputLayout;
+
 /* The paths of the scope aggregate over the relations of the format whose scopes are scope, for SiftScopeOps.upper_paths, .topk_paths and .route_key */
 extern List *sift_agg_scope_exprs(const ScopePlan *p);
+extern void sift_agg_scope_input_layout(const ScopeSpec *sp, int n_ps, int n_exprs, SiftScopeInputLayout *out);
 extern void sift_agg_scope_read_price(const ScopePlan *p, Path *path);
 extern double sift_agg_scope_candidate_cost(const ScopePlan *p);
 extern void sift_agg_scope_out_price(const ScopePlan *p, double rows, Path *path);

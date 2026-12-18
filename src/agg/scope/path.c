@@ -333,6 +333,89 @@ sift_agg_scope_exprs(const ScopePlan *p)
 	return l;
 }
 
+void
+sift_agg_scope_input_layout(const ScopeSpec *sp, int n_ps, int n_exprs, SiftScopeInputLayout *out)
+{
+	const int	periods = Max(sp->nperiods, 1);
+	int			p = 0;
+	int			e = 0;
+	int			n_sets = 0;
+	int			n_dim_nulls = 0;
+	int			n_dim_flt_nulls = 0;
+	int			n_lookup_nulls = 0;
+
+	memset(out, 0, sizeof(*out));
+	out->ps_fallback = p++;
+	out->ps_dim_joins = (SiftScopeSlice) {p, sp->ndim_joins};
+	p += sp->ndim_joins;
+	out->ps_key_rel = sp->key_rel ? p++ : -1;
+	out->ps_member_rel = sp->has_member_rel ? p++ : -1;
+	out->ps_lookups = (SiftScopeSlice) {p, sp->nlookups};
+	p += sp->nlookups;
+	out->n_ps = p;
+	if (n_ps >= 0)
+		SIFT_INVARIANT(p == n_ps, "scope custom_ps count %d does not match layout %d", n_ps, p);
+
+	out->expr_key = sp->key_given ? e++ : -1;
+	out->expr_lo = (SiftScopeSlice) {e, periods * sp->nlo};
+	e += out->expr_lo.n;
+	out->expr_hi = (SiftScopeSlice) {e, periods * sp->nhi};
+	e += out->expr_hi.n;
+	for (int f = 0; f < sp->ndim_filters; f++)
+		if (sp->dim_filters[f].op == SDFLT_IN_SET)
+			n_sets++;
+	out->expr_dim_sets = (SiftScopeSlice) {e, n_sets};
+	e += n_sets;
+	if (!sp->topk && !sp->scan)
+	{
+		for (int s = 0; s < sp->ngroup_dims; s++)
+		{
+			const int	jk = sp->dim_groups[s].join;
+
+			if (jk >= 0 && sp->dim_joins[jk].left)
+				n_dim_nulls++;
+		}
+		foreach_ptr(List, ref, sp->join_filter_refs)
+		{
+			const int	jk = linitial_int(ref);
+
+			if (sp->dim_joins[jk].left && sp->dim_joins[jk].nfilters > 0)
+				n_dim_flt_nulls++;
+		}
+		for (int s = 0; s < sp->nlookup_groups; s++)
+		{
+			const ScopeLookupGroup *lg = &sp->lookup_groups[s];
+
+			if (sp->lookups[lg->lookup].left)
+				n_lookup_nulls += lg->has_map_key ? sp->nmap_active : 1;
+		}
+	}
+	out->expr_dim_nulls = (SiftScopeSlice) {e, n_dim_nulls};
+	e += n_dim_nulls;
+	out->expr_dim_flt_nulls = (SiftScopeSlice) {e, n_dim_flt_nulls};
+	e += n_dim_flt_nulls;
+	out->expr_lookup_nulls = (SiftScopeSlice) {e, n_lookup_nulls};
+	e += n_lookup_nulls;
+	out->expr_limit = sp->topk && sp->limit == 0 ? e++ : -1;
+	out->expr_offset = sp->topk && sp->offset < 0 ? e++ : -1;
+	out->expr_member_cover = sp->has_member_cover ? e++ : -1;
+	if (sp->scan)
+	{
+		const int	tail = n_exprs >= 0 ? n_exprs - e : 0;
+
+		SIFT_INVARIANT(tail >= 0, "scope scan custom_exprs count %d is smaller than layout prefix %d", n_exprs, e);
+		out->expr_scan_params = (SiftScopeSlice) {e, tail};
+		out->n_exprs = e + tail;
+	}
+	else
+	{
+		out->expr_scan_params = (SiftScopeSlice) {e, 0};
+		out->n_exprs = e;
+		if (n_exprs >= 0)
+			SIFT_INVARIANT(e == n_exprs, "scope custom_exprs count %d does not match layout %d", n_exprs, e);
+	}
+}
+
 /*
  * A read of the summary reads two pages of the relation: a random read of the share a scan of it finds cold, the work of a page in the buffers for the rest (agg/cost/model.h), and the
  * exclusion overlay of each part when the soft-delete leaf is excluded; a ring of the newest rows takes its excluded rows from the summary alone
@@ -658,6 +741,11 @@ scope_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlis
 	cs->custom_scan_tlist = lsecond(best->custom_private);
 	cs->scan.plan.qual = (List *) (spec->scan ? sift_vn_rewrite_aggs((Node *) lthird(best->custom_private)) : lthird(best->custom_private));
 	cs->custom_exprs = lfourth(best->custom_private);
+	{
+		SiftScopeInputLayout in_layout;
+
+		sift_agg_scope_input_layout(spec, list_length(cs->custom_plans), list_length(cs->custom_exprs), &in_layout);
+	}
 	cs->methods = spec->scan ? &sift_agg_scope_scan_methods : sift_store_ops_require(spec->relid, spec->is_table)->scope->exec;
 	foreach_ptr(List, scope, scopes)
 	{
