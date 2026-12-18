@@ -627,17 +627,21 @@ arms_scan_compatible(const SiftAggState *a, const SiftAggState *b)
 		return false;
 	if (a->star != NULL && !star_filter_dims_compatible(a, b))
 		return false;
+	const bool	star_route = a->spec->route != NULL && a->spec->route->keys == NULL;
+
 	if (a->spec->route != NULL &&
-		(a->spec->route->keys == NULL || b->spec->route->keys == NULL ||
+		((a->spec->route->keys == NULL) != (b->spec->route->keys == NULL) ||
 		 a->spec->route->summary_oid != b->spec->route->summary_oid ||
 		 a->spec->route->ord != b->spec->route->ord ||
 		 a->spec->route->once != b->spec->route->once ||
-		 !equal(a->spec->route->keys, b->spec->route->keys)))
+		 (a->spec->route->keys != NULL
+		  ? !equal(a->spec->route->keys, b->spec->route->keys)
+		  : a->star == NULL)))
 		return false;
 	sa = &a->sources[0];
 	sb = &b->sources[0];
 	return sa->ops != NULL && sa->ops->jsonb != NULL && sa->ops->jsonb->unnest_two_level_multi != NULL &&
-		(sa->router == NULL) == (sb->router == NULL) && sa->spec->ext != NULL && sb->spec->ext != NULL &&
+		(star_route || (sa->router == NULL) == (sb->router == NULL)) && sa->spec->ext != NULL && sb->spec->ext != NULL &&
 		(sa->index ? RelationGetRelid(sa->index) : InvalidOid) == (sb->index ? RelationGetRelid(sb->index) : InvalidOid) &&
 		RelationGetRelid(sa->heap) == RelationGetRelid(sb->heap) &&
 		sa->spec->ext->elem.group_leaf == sb->spec->ext->elem.group_leaf && sa->spec->ext->elem.fn == sb->spec->ext->elem.fn &&

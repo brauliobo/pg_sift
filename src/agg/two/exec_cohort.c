@@ -22,6 +22,10 @@ cohort_star_shareable(const SiftAggState *lead, const SiftAggState *cand)
 
 	if (lead->star == NULL || cand->star == NULL || x == NULL || y == NULL || x->ndims != y->ndims)
 		return false;
+	if (lead->spec->route != NULL && lead->spec->route->keys == NULL &&
+		(cand->spec->route == NULL || cand->spec->route->keys != NULL ||
+		 lead->spec->route->dim != cand->spec->route->dim))
+		return false;
 	for (int d = 0; d < x->ndims; d++)
 	{
 		const SiftAggXDim *xd = &x->dim[d],
@@ -133,7 +137,8 @@ sift_two_run_preagg_cohorts(TwoState *st, EState *estate, const int *order, int 
 					const int	a = cohort[i];
 
 					n_opened = i + 1;
-					if (!sift_two_arm_star_open(ists[a], &plans[a]))
+					if (!sift_two_arm_star_open(ists[a], &plans[a]) ||
+						(i > 0 && !sift_agg_scope_routers_equal(&ists[cohort[0]]->sources[0], &ists[a]->sources[0])))
 					{
 						stars_ok = false;
 						break;
