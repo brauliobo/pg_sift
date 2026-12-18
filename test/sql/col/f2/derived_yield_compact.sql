@@ -1,5 +1,5 @@
 -- Background derived_refresh must not be starved by a slow throttled compaction on its base index,
--- catching up cleanly with exact GROUP BY answer parity against stock PostgreSQL.
+-- catching up cleanly in a bounded number of claims with exact GROUP BY answer parity against stock PostgreSQL.
 CREATE EXTENSION pg_sift_test CASCADE;
 SET client_min_messages = warning;
 SET sift.test_create_format1 = off;
@@ -9,7 +9,7 @@ DECLARE
 	stop timestamptz := clock_timestamp() + make_interval(secs => seconds);
 BEGIN
 	WHILE clock_timestamp() < stop LOOP
-		IF (SELECT maint_due IS NULL FROM sift.status(idx)) THEN RETURN true; END IF;
+		IF NOT EXISTS (SELECT FROM sift_internal.maint_queue() WHERE relation = idx) THEN RETURN true; END IF;
 		PERFORM pg_sleep(0.02);
 	END LOOP;
 	RETURN false;
@@ -18,7 +18,7 @@ END $$;
 SET sift.async_maintenance = off;
 CREATE TABLE dyc_items (id bigint, grp int, val int);
 CREATE INDEX dyc_base ON dyc_items USING sift_col (id, grp, val) WITH (key_order = 'id', preagg = 'off');
-CREATE INDEX dyc_preagg ON dyc_items USING sift_preagg (grp) INCLUDE (val) WITH (granularity = 'part', refresh = 'async');
+CREATE INDEX dyc_preagg ON dyc_items USING sift_preagg (grp) INCLUDE (val) WITH (granularity = 'part', refresh = 'async', refresh_threshold = 1, refresh_delay = 0);
 
 DO $$ BEGIN
 	FOR b IN 0 .. 11 LOOP
@@ -33,10 +33,13 @@ ALTER INDEX dyc_base SET (maintenance_cost_delay = 100, maintenance_wal_rate = 6
 SET sift.async_maintenance = on;
 -- Start compact_l2 (SIFT_MK_COMPACT_L2 = 11) on dyc_base, then immediately trigger derived_refresh on dyc_preagg.
 SELECT sift._test_maint_enqueue('dyc_base'::regclass, 11) IN ('queued', 'coalesced', 'upgraded') AS compact_enqueued;
+SELECT sift._test_maint_rel_stats('dyc_preagg', true) IS NOT NULL AS watching;
 INSERT INTO dyc_items SELECT 12 * 1000 + i, i % 500, i % 97 FROM generate_series(1, 1000) i;
 
 SELECT wait_caught_up('dyc_preagg'::regclass, 15) AS derived_caught_up;
 SELECT state, maint_failures FROM sift.status('dyc_preagg');
+-- The one changed part refreshes in a few claims even though compaction of the base runs and preempts it.
+SELECT attempts BETWEEN 1 AND 4 AS bounded_claims FROM sift._test_maint_rel_stats('dyc_preagg');
 
 -- End-to-end SQL answer parity against stock PostgreSQL.
 SET sift.enable_agg = off;

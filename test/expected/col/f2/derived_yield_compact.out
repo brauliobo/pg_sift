@@ -1,5 +1,5 @@
 -- Background derived_refresh must not be starved by a slow throttled compaction on its base index,
--- catching up cleanly with exact GROUP BY answer parity against stock PostgreSQL.
+-- catching up cleanly in a bounded number of claims with exact GROUP BY answer parity against stock PostgreSQL.
 CREATE EXTENSION pg_sift_test CASCADE;
 NOTICE:  installing required extension "pg_sift"
 SET client_min_messages = warning;
@@ -9,7 +9,7 @@ DECLARE
 	stop timestamptz := clock_timestamp() + make_interval(secs => seconds);
 BEGIN
 	WHILE clock_timestamp() < stop LOOP
-		IF (SELECT maint_due IS NULL FROM sift.status(idx)) THEN RETURN true; END IF;
+		IF NOT EXISTS (SELECT FROM sift_internal.maint_queue() WHERE relation = idx) THEN RETURN true; END IF;
 		PERFORM pg_sleep(0.02);
 	END LOOP;
 	RETURN false;
@@ -17,7 +17,7 @@ END $$;
 SET sift.async_maintenance = off;
 CREATE TABLE dyc_items (id bigint, grp int, val int);
 CREATE INDEX dyc_base ON dyc_items USING sift_col (id, grp, val) WITH (key_order = 'id', preagg = 'off');
-CREATE INDEX dyc_preagg ON dyc_items USING sift_preagg (grp) INCLUDE (val) WITH (granularity = 'part', refresh = 'async');
+CREATE INDEX dyc_preagg ON dyc_items USING sift_preagg (grp) INCLUDE (val) WITH (granularity = 'part', refresh = 'async', refresh_threshold = 1, refresh_delay = 0);
 DO $$ BEGIN
 	FOR b IN 0 .. 11 LOOP
 		INSERT INTO dyc_items SELECT b * 1000 + i, i % 500, i % 97 FROM generate_series(1, 1000) i;
@@ -34,6 +34,12 @@ SELECT sift._test_maint_enqueue('dyc_base'::regclass, 11) IN ('queued', 'coalesc
  t
 (1 row)
 
+SELECT sift._test_maint_rel_stats('dyc_preagg', true) IS NOT NULL AS watching;
+ watching 
+----------
+ t
+(1 row)
+
 INSERT INTO dyc_items SELECT 12 * 1000 + i, i % 500, i % 97 FROM generate_series(1, 1000) i;
 SELECT wait_caught_up('dyc_preagg'::regclass, 15) AS derived_caught_up;
  derived_caught_up 
@@ -45,6 +51,13 @@ SELECT state, maint_failures FROM sift.status('dyc_preagg');
  state | maint_failures 
 -------+----------------
  ready |              0
+(1 row)
+
+-- The one changed part refreshes in a few claims even though compaction of the base runs and preempts it.
+SELECT attempts BETWEEN 1 AND 4 AS bounded_claims FROM sift._test_maint_rel_stats('dyc_preagg');
+ bounded_claims 
+----------------
+ t
 (1 row)
 
 -- End-to-end SQL answer parity against stock PostgreSQL.
