@@ -748,11 +748,12 @@ if [[ $MODE == --selftest ]]; then
 		[[ $leaks_all == "$leaks_got" ]] || { echo "FAIL: formats: SIFT_LEAKS_SLICE=1/4..4/4 does not partition leaks-asan tests exactly once"; bad=1; }
 		out=$(SIFT_FORMAT=3 "$0" --plan quick 2>&1) && { echo "FAIL: formats: ci.sh accepts SIFT_FORMAT=3"; bad=1; }
 		[[ $out == *'SIFT_FORMAT is 2'* ]] || { echo "FAIL: formats: ci.sh does not say which formats SIFT_FORMAT takes: $out"; bad=1; }
-		# ci.yml matrix/proof helpers, dropped-survivor / lost-format controls, and slope sharding
+		# ci.yml matrix/proof helpers, ambient-format audit, dropped-survivor / lost-format controls, and slope sharding
 		"$REPO/scripts/ci/matrix.sh" --selftest >/dev/null || { echo "FAIL: formats: scripts/ci/matrix.sh --selftest"; bad=1; }
 		python3 -I "$REPO/scripts/ci/proof.py" --selftest >/dev/null || { echo "FAIL: formats: scripts/ci/proof.py --selftest"; bad=1; }
+		"$REPO/scripts/test/ambient-formats.sh" >/dev/null || { echo "FAIL: formats: scripts/test/ambient-formats.sh"; bad=1; }
 		python3 -I - "$REPO" "$ST" <<'PY' || { echo "FAIL: formats: ci.yml proof / slope controls failed"; bad=1; }
-import json, os, subprocess, sys, zlib
+import json, os, subprocess, sys
 from pathlib import Path
 
 repo = Path(sys.argv[1])
@@ -816,15 +817,17 @@ assert p_lost.returncode != 0, "lost format control unexpectedly passed"
 lost_ledger = json.loads((st / "lost.json").read_text(encoding="utf-8"))
 assert any("lost_variant_tuple" in e for e in lost_ledger["errors"]), f"expected lost_variant_tuple: {lost_ledger['errors']}"
 
-# Paired and standalone slope selection: 68 named F2 cases across 4 shards + F1 controls
+# Paired and standalone slope selection: 68 named F2 cases across 4 shards via slope.py + F1 controls
 f2_cases = [l.split("\t")[0] for l in (repo / "test/mem/slope.tsv").read_text(encoding="utf-8").splitlines() if l.strip() and not l.startswith("#")]
 f1_cases = [l.split("\t")[0] for l in (repo / "test/mem/slope-f1.tsv").read_text(encoding="utf-8").splitlines() if l.strip() and not l.startswith("#")]
 assert len(f2_cases) == 68 and len(set(f2_cases)) == 68, f"expected 68 unique F2 slope cases, got {len(f2_cases)}"
 assert len(f1_cases) >= 4 and len(set(f1_cases)) == len(f1_cases), f"unexpected F1 slope cases: {f1_cases}"
-shards = {k: [] for k in range(1, 5)}
-for name in f2_cases:
-    shards[(zlib.crc32(name.encode()) % 4) + 1].append(name)
-assert sum(len(v) for v in shards.values()) == 68 and all(len(v) > 0 for v in shards.values()), f"unbalanced slope shards: {shards}"
+shards = {}
+for k in range(1, 5):
+    p = subprocess.run([sys.executable, "-I", str(repo / "scripts/mem/slope.py"), "list", "--shard", f"{k}/4"], capture_output=True, text=True, check=True)
+    shards[k] = [l.strip() for l in p.stdout.splitlines() if l.strip()]
+flat = [n for v in shards.values() for n in v]
+assert len(flat) == 68 and set(flat) == set(f2_cases) and all(len(v) > 0 for v in shards.values()), f"unbalanced slope shards: {shards}"
 PY
 	fi
 	# the process count is back to where it started: nothing a check began is left running
