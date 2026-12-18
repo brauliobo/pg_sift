@@ -27,6 +27,7 @@ TESTING_REGRESS += agg/connect_dim_cache_f1
 TESTING_REGRESS += agg/core_suite
 TESTING_REGRESS += agg/correlated/errors
 TESTING_REGRESS += agg/correlated/fanout
+TESTING_REGRESS += agg/cost/bound_scan_estimate_parity
 TESTING_REGRESS += agg/cost/groups_spill_route
 TESTING_REGRESS += agg/cost/losers_f1
 TESTING_REGRESS += agg/cost_selection_paths
