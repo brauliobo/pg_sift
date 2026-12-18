@@ -642,17 +642,40 @@ dimension_rel(PlannerInfo *root, const RelOptInfo *lateral, Index relid, Planner
 	return dim;
 }
 
+typedef struct DimSupersetCtx
+{
+	const Query *sub;
+	const Ties *t;
+	bool		unique;
+	const IndexOptInfo *ix;
+} DimSupersetCtx;
+
+static Query *
+dim_superset_query(const Bitmapset *attrs, void *arg)
+{
+	const DimSupersetCtx *c = (const DimSupersetCtx *) arg;
+	Levels		r = {0};
+	Query	   *dq = dimension_query(attrs, c->sub, c->t, c->unique, c->ix);
+
+	if (dq != NULL)
+		query_tree_walker(dq, levels_walker, &r, 0);
+	return (dq != NULL && !r.up1 && !r.up2 && !r.deeper) ? dq : NULL;
+}
+
 static bool
-sift_agg_lateral_dim_plan(PlannerInfo *root, const RangeTblEntry *lrte, const RangeTblEntry *rte, const Index *map,
-						  RelOptInfo *lateral, Index relid, bool unread, const Ties *t, const Bitmapset *attrs, SiftAggLateralDim *out)
+sift_agg_lateral_dim(PlannerInfo *root, const PlannerInfo *home, const RangeTblEntry *lrte, const RangeTblEntry *rte, const Index *map,
+					 RelOptInfo *lateral, Index relid, bool unread, const Ties *t, const Bitmapset *attrs, SiftAggLateralDim *out)
 {
 	Levels		r = {0};
 	Query	   *dq;
-	PlannerInfo *sub;
 	Path	   *path;
 	const IndexOptInfo *ix = NULL;
+	Oid			ix_oid;
+	SiftAggLatDimPlan plan = {0};
 	bool		unique,
-				heap = true;
+				heap = true,
+				ranked = false,
+				ok;
 	int64		from,
 				to;
 
@@ -661,7 +684,7 @@ sift_agg_lateral_dim_plan(PlannerInfo *root, const RangeTblEntry *lrte, const Ra
 		return false;
 	if (ranked_rows(lrte->subquery, &from, &to))
 	{
-		out->ranked = true;
+		ranked = true;
 		dq = ranked_query(attrs, lrte->subquery, t, from, to, &r);
 	}
 	else
@@ -678,36 +701,37 @@ sift_agg_lateral_dim_plan(PlannerInfo *root, const RangeTblEntry *lrte, const Ra
 	}
 	if (dq == NULL || r.up1 || r.up2 || r.deeper)
 		return false;
+	ix_oid = ix != NULL ? ix->indexoid : InvalidOid;
+	{
+		DimSupersetCtx sup = {.sub = lrte->subquery, .t = t, .unique = unique, .ix = ix};
+
+		if (!sift_agg_lateral_memo_find_dim(root, dq, ix_oid, attrs, unread, ranked,
+											dim_superset_query, &sup, &plan, &ok))
+		{
+			Query	   *dq_key = copyObject(dq);
+
 #ifdef SIFT_TESTING
-	sift_agg_lateral_memo_note_dim_plan();
+			sift_agg_lateral_memo_note_dim_plan();
 #endif
-	sub = sift_subquery_planner(root->glob, dq, root, lrte->eref->aliasname);
+			plan.sub = sift_subquery_planner(root->glob, dq, root, lrte->eref->aliasname);
+			plan.subpath = first_rows_path(plan.sub, ix, list_length(t->keys));
+			ok = plan.subpath != NULL;
+			sift_agg_lateral_memo_put_dim(root, dq_key, ix_oid, attrs, unread, ranked, ok, &plan);
+		}
+	}
+	if (!ok)
+		return false;
+	out->ranked = ranked;
 	out->gates = t->gates;
-	out->rel = dimension_rel(root, lateral, relid, sub, t, attrs, out);
+	out->rel = dimension_rel(root, lateral, relid, plan.sub, t, attrs, out);
 	if (out->rel == NULL || !dimension_quals(out->rel, lateral, map))
 		return false;
-	if ((path = first_rows_path(sub, ix, out->nkeys)) == NULL)
-		return false;
-	path = dimension_path(out->rel, path);
+	path = dimension_path(out->rel, plan.subpath);
 	out->rel->rows = path->rows;
 	out->rel->pathlist = list_make1(path);
 	out->rel->cheapest_startup_path = out->rel->cheapest_total_path = path;
 	out->rel->cheapest_parameterized_paths = list_make1(path);
 	return true;
-}
-
-static bool
-sift_agg_lateral_dim(PlannerInfo *root, const PlannerInfo *home, const RangeTblEntry *lrte, const RangeTblEntry *rte, const Index *map,
-					 RelOptInfo *lateral, Index relid, bool unread, const Ties *t, const Bitmapset *attrs, SiftAggLateralDim *out)
-{
-	const int	map_len = map != NULL ? home->simple_rel_array_size : 0;
-	bool		ok;
-
-	if (sift_agg_lateral_memo_find_dim(root, home, lateral, relid, map, map_len, attrs, unread, out, &ok))
-		return ok;
-	ok = sift_agg_lateral_dim_plan(root, lrte, rte, map, lateral, relid, unread, t, attrs, out);
-	sift_agg_lateral_memo_put_dim(root, home, lateral, relid, map, map_len, attrs, unread, ok, out);
-	return ok;
 }
 
 /*
@@ -749,6 +773,29 @@ ungated(const Query *sub, const Ties *t)
 	return q;
 }
 
+typedef struct KeyedSupersetCtx
+{
+	const Query *orig_sub;
+	const Index *map;
+	Query	   *keys;
+	const Ties *t;
+	List	   *cols;
+} KeyedSupersetCtx;
+
+static Query *
+keyed_superset_query(const Bitmapset *attrs, void *arg)
+{
+	const KeyedSupersetCtx *c = (const KeyedSupersetCtx *) arg;
+	Query	   *sub = ungated(c->orig_sub, c->t);
+	List	   *junk = NIL;
+	List	   *vis = visible_outputs(attrs, sub, &junk);
+
+	sub->targetList = list_concat(vis, junk);
+	if (c->map != NULL && (sub = sift_agg_lift_outer_cols(sub, c->map)) == NULL)
+		return NULL;
+	return keyed_query(attrs, sub, c->keys, c->t, c->cols);
+}
+
 /*
  * The dimension of the lateral relation read by probes of its sub-select for the keys of the rows before it (keyed_query), where the sub-select is cut to its first row and reads nothing outside
  * it but its gates and the columns its keys are equal to, of the fact table (a plain table), of the element of its rows or of the table of an earlier dimension, so that each key is one row of the
@@ -765,11 +812,10 @@ keyed_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *la
 			   *junk = NIL,
 			   *kquals;
 	Query	   *sub,
-			   *keys;
-	PlannerInfo *planned;
+			   *keys,
+			   *kq;
 	Path	   *path;
-	const JoinPath *loop;
-	Cost		run;
+	SiftAggLatKeyedPlan kplan = {0};
 	int64		from, to;
 
 	if (!sift_nestloop_allowed(lateral) || frte->rtekind != RTE_RELATION || (frte->inh && has_subclass(frte->relid)) || ranked_rows(lrte->subquery, &from, &to))
@@ -786,49 +832,29 @@ keyed_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *la
 	foreach_node(RestrictInfo, ri, sh->resid)
 		if (!ri->pseudoconstant && !agg_node_may_raise((Node *) ri->clause) && !contain_volatile_functions((Node *) ri->clause))
 			kquals = list_append_unique_ptr(kquals, ri->clause);
+	if ((keys = sift_agg_keys_query(root, rels, kquals, cols)) == NULL)
+		return false;
+	if (sh->elem != NULL)
+		sift_agg_keys_order(keys, cols, t->keys, t->probes, scan_of(native_path(lateral)));
+	kq = keyed_query(attrs, sub, keys, t, cols);
 	{
-		const int	map_len = map != NULL ? home->simple_rel_array_size : 0;
-		const bool	has_elem = sh->elem != NULL;
-		bool		ok = false;
+		KeyedSupersetCtx ksup = {.orig_sub = lrte->subquery, .map = map, .keys = keys, .t = t, .cols = cols};
 
-		if (sift_agg_lateral_memo_find_keyed(root, home, lateral, relid, map, map_len, attrs,
-											 sh->fact, has_elem, rels, kquals, out, &ok))
-		{
-			if (ok && rels_out != NULL)
-				*rels_out = rels;
-			return ok;
-		}
-		if ((keys = sift_agg_keys_query(root, rels, kquals, cols)) != NULL)
-		{
-			if (has_elem)
-				sift_agg_keys_order(keys, cols, t->keys, t->probes, scan_of(native_path(lateral)));
-#ifdef SIFT_TESTING
-			sift_agg_lateral_memo_note_keyed_plan();
-#endif
-			planned = sift_subquery_planner(root->glob, keyed_query(attrs, sub, keys, t, cols), root, lrte->eref->aliasname);
-			out->rel = dimension_rel(root, lateral, relid, planned, t, attrs, out);
-			if (out->rel != NULL && dimension_quals(out->rel, lateral, map))
-			{
-				set_cheapest(fetch_upper_rel(planned, UPPERREL_FINAL, NULL));
-				path = fetch_upper_rel(planned, UPPERREL_FINAL, NULL)->cheapest_total_path;
-				loop = (const JoinPath *) (IsA(path, ProjectionPath) ? ((const ProjectionPath *) path)->subpath : path);
-				if (IsA(loop, NestPath) && (run = sift_agg_probe_run_cost(loop->innerjoinpath)) >= 0)
-				{
-					path = dimension_path(out->rel, path);
-					path->rows = out->rel->rows = Min(sift_agg_keys_rows(root, rels, cols), loop->outerjoinpath->rows);
-					path->total_cost = sift_agg_dim_cost(root, loop->outerjoinpath, sh->fact) + path->rows * (run + cpu_tuple_cost);
-					out->rel->pathlist = out->rel->cheapest_parameterized_paths = list_make1(path);
-					out->rel->cheapest_startup_path = out->rel->cheapest_total_path = path;
-					ok = true;
-				}
-			}
-		}
-		sift_agg_lateral_memo_put_keyed(root, home, lateral, relid, map, map_len, attrs,
-										sh->fact, has_elem, rels, kquals, ok, out);
-		if (ok && rels_out != NULL)
-			*rels_out = rels;
-		return ok;
+		if (!sift_agg_lateral_memo_plan_keyed(root, kq, keys, attrs, lrte->eref->aliasname,
+											  keyed_superset_query, &ksup, &kplan))
+			return false;
 	}
+	out->rel = dimension_rel(root, lateral, relid, kplan.planned, t, attrs, out);
+	if (out->rel == NULL || !dimension_quals(out->rel, lateral, map))
+		return false;
+	path = dimension_path(out->rel, kplan.final_path);
+	path->rows = out->rel->rows = Min(sift_agg_keys_rows(root, rels, cols), kplan.outerjoinpath->rows);
+	path->total_cost = sift_agg_dim_cost(root, kplan.outerjoinpath, sh->fact) + path->rows * (kplan.run_cost + cpu_tuple_cost);
+	out->rel->pathlist = out->rel->cheapest_parameterized_paths = list_make1(path);
+	out->rel->cheapest_startup_path = out->rel->cheapest_total_path = path;
+	if (rels_out != NULL)
+		*rels_out = rels;
+	return true;
 }
 
 /*
@@ -842,24 +868,6 @@ dim_load(PlannerInfo *root, const RelOptInfo *fact, const RelOptInfo *rel, bool 
 	const Path *sub = ((const SubqueryScanPath *) path)->subpath;
 
 	return (keyed ? path->total_cost : sift_agg_read_cost(root, sub, fact) + path->total_cost - sub->total_cost) + rel->rows * cpu_operator_cost * 2.0;
-}
-
-/* the probe of the first key where the outer row passes the gates, else NULL, which matches no row of the sub-select: a row that fails a gate has none, as the sub-select gives it no row */
-static const Node *
-gated_probe(const Node *probe, List *gates)
-{
-	CaseExpr   *c = makeNode(CaseExpr);
-	CaseWhen   *w = makeNode(CaseWhen);
-
-	w->expr = make_ands_explicit(gates);
-	w->result = (Expr *) copyObject(probe);
-	w->location = -1;
-	c->casetype = exprType(probe);
-	c->casecollid = exprCollation(probe);
-	c->args = list_make1(w);
-	c->defresult = (Expr *) makeNullConst(c->casetype, exprTypmod(probe), c->casecollid);
-	c->location = -1;
-	return (const Node *) c;
 }
 
 /*
@@ -884,6 +892,15 @@ unread_left(PlannerInfo *home, const RelOptInfo *lateral, const RangeTblEntry *r
 		(lateral->subroot == NULL || !agg_planned_query_may_raise(lateral->subroot));
 }
 
+/* Skip planning a keyed subquery when the unkeyed dimension load is already trivially cheap. */
+static bool
+lateral_skip_keyed_plan(PlannerInfo *root, const RelOptInfo *fact,
+						const SiftAggLateralDim *ld, bool check_raise, int ndims)
+{
+	return !check_raise && sift_agg_dim_rel_ok(root, ld->rel, ndims) &&
+		dim_load(root, fact, ld->rel, false) <= 2.0;
+}
+
 static bool
 lateral_join_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *lateral, Index relid,
 				 SiftAggJoinShape *sh, int at, bool check_raise, const SubPlan *sp, int outer_resid_len, int ndims)
@@ -906,7 +923,7 @@ lateral_join_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptI
 	unread = unread_left(home, lateral, rte, d->mode, attrs);
 	has_dimension = sift_agg_lateral_dim(root, home, rte, source, map, lateral, relid, unread, &t, attrs, &ld);
 	has_keyed = has_dimension && !unread &&
-		!(!check_raise && sift_agg_dim_rel_ok(root, ld.rel, ndims) && dim_load(root, sh->fact, ld.rel, false) <= 2.0) &&
+		!lateral_skip_keyed_plan(root, sh->fact, &ld, check_raise, ndims) &&
 		keyed_dim(root, home, map, lateral, relid, sh, at, &t, attrs, &kld, &krels);
 	bms_free(attrs);
 	if (!has_dimension)
@@ -940,7 +957,7 @@ lateral_join_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptI
 		}
 		if (gk < 0)
 			return false;
-		used->probe[gk] = gated_probe(used->probe[gk], ld.gates);
+		used->probe[gk] = sift_agg_gated_probe(used->probe[gk], ld.gates);
 	}
 	d->rel = used->rel;
 	d->lateral = true;

@@ -921,3 +921,20 @@ sift_agg_key_ties(PlannerInfo *root, List *rels)
 	}
 	return ties;
 }
+
+const Node *
+sift_agg_gated_probe(const Node *probe, List *gates)
+{
+	CaseExpr   *c = makeNode(CaseExpr);
+	CaseWhen   *w = makeNode(CaseWhen);
+
+	w->expr = make_ands_explicit(gates);
+	w->result = (Expr *) copyObject(probe);
+	w->location = -1;
+	c->casetype = exprType(probe);
+	c->casecollid = exprCollation(probe);
+	c->args = list_make1(w);
+	c->defresult = (Expr *) makeNullConst(c->casetype, exprTypmod(probe), c->casecollid);
+	c->location = -1;
+	return (const Node *) c;
+}

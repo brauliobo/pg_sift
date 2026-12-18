@@ -1,8 +1,14 @@
 #include "agg/lateral_memo.h"
 
+#include "agg/cost/card.h"
+#include "agg/lateral_keys.h"
+#include "core/compat.h"
 #include "core/damage.h"
 #include "nodes/nodeFuncs.h"
 #include "nodes/nodes.h"
+#include "optimizer/pathnode.h"
+#include "optimizer/paths.h"
+#include "optimizer/planner.h"
 #include "utils/memutils.h"
 
 bool
@@ -68,44 +74,35 @@ static int64 lateral_dim_memo_hits;
 static int64 keyed_dim_memo_hits;
 
 void sift_agg_lateral_memo_note_dim_plan(void) { lateral_dim_subq_plans++; }
-void sift_agg_lateral_memo_note_keyed_plan(void) { keyed_dim_subq_plans++; }
 #endif
-
-typedef struct LateralMemoKey
-{
-	const PlannerInfo *home;
-	const RelOptInfo *lateral;
-	Index		relid;
-	Index	   *map;
-	int			map_len;
-	Bitmapset  *attrs;
-} LateralMemoKey;
 
 typedef struct LateralDimMemoEntry
 {
-	LateralMemoKey k;
+	Query	   *dq;
+	Oid			ix_oid;
+	Bitmapset  *attrs;
 	bool		unread;
+	bool		ranked;
 	bool		ok;
-	SiftAggLateralDim dim;
+	SiftAggLatDimPlan plan;
 	struct LateralDimMemoEntry *next;
 } LateralDimMemoEntry;
 
 typedef struct KeyedDimMemoEntry
 {
-	LateralMemoKey k;
-	const RelOptInfo *fact;
-	bool		has_elem;
-	List	   *rels;
-	List	   *kquals;
+	Query	   *kq;
+	Bitmapset  *attrs;
+	List	   *cte_roots;
 	bool		ok;
-	SiftAggLateralDim dim;
+	SiftAggLatKeyedPlan plan;
 	struct KeyedDimMemoEntry *next;
 } KeyedDimMemoEntry;
 
 typedef struct LateralPlanMemo
 {
 	MemoryContextCallback gone;
-	PlannerInfo *root;
+	MemoryContext cxt;
+	PlannerGlobal *glob;
 	LateralDimMemoEntry *dims;
 	KeyedDimMemoEntry *keyed;
 	struct LateralPlanMemo *prev;
@@ -131,42 +128,24 @@ lateral_memo_gone(void *arg)
 static LateralPlanMemo *
 lateral_memo_of(PlannerInfo *root)
 {
+	PlannerGlobal *glob = root->glob;
+	MemoryContext cxt;
 	LateralPlanMemo *m;
 
 	for (m = lateral_memos; m != NULL; m = m->next)
-		if (m->root == root)
+		if (m->glob == glob)
 			return m;
-	m = MemoryContextAllocZero(root->planner_cxt, sizeof(LateralPlanMemo));
-	m->root = root;
+	cxt = GetMemoryChunkContext(glob);
+	m = MemoryContextAllocZero(cxt, sizeof(LateralPlanMemo));
+	m->cxt = cxt;
+	m->glob = glob;
 	m->gone = (MemoryContextCallback) {.func = lateral_memo_gone,.arg = m};
-	MemoryContextRegisterResetCallback(root->planner_cxt, &m->gone);
+	MemoryContextRegisterResetCallback(cxt, &m->gone);
 	m->next = lateral_memos;
 	if (lateral_memos != NULL)
 		lateral_memos->prev = m;
 	lateral_memos = m;
 	return m;
-}
-
-static bool
-memo_map_equal(const Index *a, int alen, const Index *b, int blen)
-{
-	if (a == NULL && b == NULL)
-		return true;
-	if (a == NULL || b == NULL || alen != blen)
-		return false;
-	return memcmp(a, b, (size_t) alen * sizeof(Index)) == 0;
-}
-
-static Index *
-memo_map_copy(MemoryContext cxt, const Index *map, int len)
-{
-	Index	   *copy;
-
-	if (map == NULL || len <= 0)
-		return NULL;
-	copy = MemoryContextAlloc(cxt, (size_t) len * sizeof(Index));
-	memcpy(copy, map, (size_t) len * sizeof(Index));
-	return copy;
 }
 
 static bool
@@ -184,110 +163,178 @@ memo_ptr_list_equal(const List *a, const List *b)
 }
 
 static bool
-memo_key_equal(const LateralMemoKey *k, const PlannerInfo *home, const RelOptInfo *lateral,
-			   Index relid, const Index *map, int map_len, const Bitmapset *attrs)
+memo_superset_matches(const Bitmapset *need, const Bitmapset *have, const Query *cached,
+					  SiftAggLatSupersetFn build_sup, void *sup_arg)
 {
-	return k->home == home && k->lateral == lateral && k->relid == relid &&
-		memo_map_equal(k->map, k->map_len, map, map_len) && bms_equal(k->attrs, attrs);
+	Query	   *sup;
+
+	if (bms_equal(have, need) || !bms_is_subset(need, have))
+		return false;
+	sup = build_sup(have, sup_arg);
+	return sup != NULL && equal(cached, sup);
 }
 
-static void
-memo_key_init(LateralMemoKey *k, MemoryContext cxt, const PlannerInfo *home, const RelOptInfo *lateral,
-			  Index relid, const Index *map, int map_len, const Bitmapset *attrs)
+/* Resolve each RTE_CTE in keys->rtable to its owning PlannerInfo so distinct WITH scopes never conflate. */
+static List *
+keyed_cte_roots(PlannerInfo *root, const Query *keys)
 {
-	k->home = home;
-	k->lateral = lateral;
-	k->relid = relid;
-	k->map = memo_map_copy(cxt, map, map_len);
-	k->map_len = map_len;
-	k->attrs = bms_copy(attrs);
+	List	   *owners = NIL;
+
+	foreach_node(RangeTblEntry, rte, keys->rtable)
+	{
+		PlannerInfo *p = root;
+		Index		up;
+
+		if (rte->rtekind != RTE_CTE)
+			continue;
+		for (up = rte->ctelevelsup > 2 ? rte->ctelevelsup - 2 : 0; up > 0 && p != NULL; up--)
+			p = p->parent_root;
+		owners = lappend(owners, p);
+	}
+	return owners;
 }
 
 bool
-sift_agg_lateral_memo_find_dim(PlannerInfo *root, const PlannerInfo *home, const RelOptInfo *lateral,
-							   Index relid, const Index *map, int map_len, const Bitmapset *attrs,
-							   bool unread, SiftAggLateralDim *out, bool *ok_out)
+sift_agg_lateral_memo_find_dim(PlannerInfo *root, const Query *dq, Oid ix_oid,
+							   const Bitmapset *attrs, bool unread, bool ranked,
+							   SiftAggLatSupersetFn build_sup, void *sup_arg,
+							   SiftAggLatDimPlan *out, bool *ok_out)
 {
 	LateralPlanMemo *memo = lateral_memo_of(root);
 
 	for (LateralDimMemoEntry *e = memo->dims; e != NULL; e = e->next)
-		if (e->unread == unread && memo_key_equal(&e->k, home, lateral, relid, map, map_len, attrs))
+		if (e->unread == unread && e->ranked == ranked && e->ix_oid == ix_oid &&
+			bms_equal(e->attrs, attrs) && equal(e->dq, dq))
 		{
 #ifdef SIFT_TESTING
 			lateral_dim_memo_hits++;
 #endif
 			if (e->ok)
-				*out = e->dim;
+				*out = e->plan;
 			*ok_out = e->ok;
 			return true;
 		}
+	if (!unread && !ranked && build_sup != NULL)
+	{
+		for (LateralDimMemoEntry *e = memo->dims; e != NULL; e = e->next)
+		{
+			if (!e->ok || e->unread || e->ranked || e->ix_oid != ix_oid ||
+				!memo_superset_matches(attrs, e->attrs, e->dq, build_sup, sup_arg))
+				continue;
+#ifdef SIFT_TESTING
+			lateral_dim_memo_hits++;
+#endif
+			*out = e->plan;
+			*ok_out = true;
+			return true;
+		}
+	}
 	return false;
 }
 
 void
-sift_agg_lateral_memo_put_dim(PlannerInfo *root, const PlannerInfo *home, const RelOptInfo *lateral,
-							  Index relid, const Index *map, int map_len, const Bitmapset *attrs,
-							  bool unread, bool ok, const SiftAggLateralDim *dim)
+sift_agg_lateral_memo_put_dim(PlannerInfo *root, const Query *dq, Oid ix_oid,
+							  const Bitmapset *attrs, bool unread, bool ranked,
+							  bool ok, const SiftAggLatDimPlan *plan)
 {
 	LateralPlanMemo *memo = lateral_memo_of(root);
-	MemoryContext oldcxt = MemoryContextSwitchTo(root->planner_cxt);
+	MemoryContext oldcxt = MemoryContextSwitchTo(memo->cxt);
 	LateralDimMemoEntry *e = palloc0(sizeof(LateralDimMemoEntry));
 
-	memo_key_init(&e->k, root->planner_cxt, home, lateral, relid, map, map_len, attrs);
+	e->dq = copyObject(unconstify(Query *, dq));
+	e->ix_oid = ix_oid;
+	e->attrs = bms_copy(attrs);
 	e->unread = unread;
+	e->ranked = ranked;
 	e->ok = ok;
 	if (ok)
-		e->dim = *dim;
+		e->plan = *plan;
 	e->next = memo->dims;
 	memo->dims = e;
 	MemoryContextSwitchTo(oldcxt);
 }
 
-bool
-sift_agg_lateral_memo_find_keyed(PlannerInfo *root, const PlannerInfo *home, const RelOptInfo *lateral,
-								 Index relid, const Index *map, int map_len, const Bitmapset *attrs,
-								 const RelOptInfo *fact, bool has_elem, const List *rels,
-								 const List *kquals, SiftAggLateralDim *out, bool *ok_out)
+static bool
+memo_find_keyed(LateralPlanMemo *memo, const Query *kq, const Bitmapset *attrs,
+				const List *cte_roots, SiftAggLatSupersetFn build_sup, void *sup_arg,
+				SiftAggLatKeyedPlan *out, bool *ok_out)
 {
-	LateralPlanMemo *memo = lateral_memo_of(root);
-
 	for (KeyedDimMemoEntry *e = memo->keyed; e != NULL; e = e->next)
-		if (e->fact == fact && e->has_elem == has_elem &&
-			memo_key_equal(&e->k, home, lateral, relid, map, map_len, attrs) &&
-			memo_ptr_list_equal(e->rels, rels) && equal(e->kquals, kquals))
+		if (bms_equal(e->attrs, attrs) && memo_ptr_list_equal(e->cte_roots, cte_roots) &&
+			equal(e->kq, kq))
 		{
 #ifdef SIFT_TESTING
 			keyed_dim_memo_hits++;
 #endif
 			if (e->ok)
-				*out = e->dim;
+				*out = e->plan;
 			*ok_out = e->ok;
 			return true;
 		}
+	if (build_sup != NULL)
+	{
+		for (KeyedDimMemoEntry *e = memo->keyed; e != NULL; e = e->next)
+		{
+			if (!e->ok || !memo_ptr_list_equal(e->cte_roots, cte_roots) ||
+				!memo_superset_matches(attrs, e->attrs, e->kq, build_sup, sup_arg))
+				continue;
+#ifdef SIFT_TESTING
+			keyed_dim_memo_hits++;
+#endif
+			*out = e->plan;
+			*ok_out = true;
+			return true;
+		}
+	}
 	return false;
 }
 
-void
-sift_agg_lateral_memo_put_keyed(PlannerInfo *root, const PlannerInfo *home, const RelOptInfo *lateral,
-								Index relid, const Index *map, int map_len, const Bitmapset *attrs,
-								const RelOptInfo *fact, bool has_elem, const List *rels,
-								List *kquals, bool ok, const SiftAggLateralDim *dim)
+bool
+sift_agg_lateral_memo_plan_keyed(PlannerInfo *root, Query *kq, const Query *keys,
+								 const Bitmapset *attrs, const char *aliasname,
+								 SiftAggLatSupersetFn build_sup, void *sup_arg,
+								 SiftAggLatKeyedPlan *out)
 {
 	LateralPlanMemo *memo = lateral_memo_of(root);
-	MemoryContext oldcxt = MemoryContextSwitchTo(root->planner_cxt);
-	KeyedDimMemoEntry *e = palloc0(sizeof(KeyedDimMemoEntry));
+	List	   *cte_roots = keyed_cte_roots(root, keys);
+	bool		ok = false;
 
-	memo_key_init(&e->k, root->planner_cxt, home, lateral, relid, map, map_len, attrs);
-	e->fact = fact;
-	e->has_elem = has_elem;
-	e->rels = list_copy(rels);
-	e->kquals = copyObject(kquals);
-	e->ok = ok;
-	if (ok)
-		e->dim = *dim;
-	e->next = memo->keyed;
-	memo->keyed = e;
-	MemoryContextSwitchTo(oldcxt);
+	if (!memo_find_keyed(memo, kq, attrs, cte_roots, build_sup, sup_arg, out, &ok))
+	{
+		Query	   *kq_key = copyObject(kq);
+		const JoinPath *loop;
+		Cost		run;
+		MemoryContext oldcxt;
+		KeyedDimMemoEntry *e;
+
+#ifdef SIFT_TESTING
+		keyed_dim_subq_plans++;
+#endif
+		out->planned = sift_subquery_planner(root->glob, kq, root, aliasname);
+		set_cheapest(fetch_upper_rel(out->planned, UPPERREL_FINAL, NULL));
+		out->final_path = fetch_upper_rel(out->planned, UPPERREL_FINAL, NULL)->cheapest_total_path;
+		loop = (const JoinPath *) (IsA(out->final_path, ProjectionPath) ?
+								   ((const ProjectionPath *) out->final_path)->subpath : out->final_path);
+		if (IsA(loop, NestPath) && (run = sift_agg_probe_run_cost(loop->innerjoinpath)) >= 0)
+		{
+			out->outerjoinpath = loop->outerjoinpath;
+			out->run_cost = run;
+			ok = true;
+		}
+		oldcxt = MemoryContextSwitchTo(memo->cxt);
+		e = palloc0(sizeof(KeyedDimMemoEntry));
+		e->kq = copyObject(kq_key);
+		e->attrs = bms_copy(attrs);
+		e->cte_roots = list_copy(cte_roots);
+		e->ok = ok;
+		if (ok)
+			e->plan = *out;
+		e->next = memo->keyed;
+		memo->keyed = e;
+		MemoryContextSwitchTo(oldcxt);
+	}
+	list_free(cte_roots);
+	return ok;
 }
 
 #ifdef SIFT_TESTING

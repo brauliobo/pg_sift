@@ -43,5 +43,7 @@ extern List *sift_agg_key_filter_rels(PlannerInfo *root, const SiftAggJoinShape 
 extern double sift_agg_keys_rows(PlannerInfo *root, List *rels, List *cols);
 /* Appends non-raising inner/semi filter dims of sh (other than at) whose join conditions depend only on rels */
 extern List *sift_agg_keys_filter_dims(PlannerInfo *root, const SiftAggJoinShape *sh, int at, List *rels);
+/* Probe expression guarded by gate quals: returns probe when gates hold, else NULL. */
+extern const Node *sift_agg_gated_probe(const Node *probe, List *gates);
 
 #endif							/* SIFT_AGG_LATERAL_KEYS_H */
