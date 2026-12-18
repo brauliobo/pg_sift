@@ -111,7 +111,8 @@ lookup-walk	src/col/f2/agg/two_preagg_shared_run.c	shared_probe_granule_cb	448e5
 lookup-walk	src/col/f2/agg/unnest/two_stream.c	find_cell	1138847b1dee2c59	One-time hash table populate when cell count reaches STREAM_HASH_MIN (16).
 unclassified-walk	src/col/f2/agg/unnest/two_stream.c	sift_two_stream_can_add	3ad311f3fedb371d	Bounded by at most 32 UNION ALL arms in a Two-Level Aggregate.
 unbounded-loop	src/col/f2/agg/two_preagg_shared.c	two_preagg_pull	64b8266a23cbd5eb	Iterates once per raw star partition returned by sift_agg_star_next_raw.
-unbounded-retry	src/col/f2/sink/ext.c	advance	248a4b80321cf55d	Advances monotonically over partitions, parts, slabs, and granules of the plan snapshot.
+unbounded-retry	src/col/f2/sink/ext.c	advance	fc2405f136a77429	Advances monotonically over partitions, parts, slabs, and granules of the plan snapshot.
+unbounded-loop	src/col/f2/sink/ext.c	sift_f2_pull_next	c4722be30492e0e0	Each pass consumes one slice of the granule (p->off grows by cnt) or advances the host, which ends at the last granule.
 nested-rescan	src/col/f2/agg/unnest/two_stream_outer.c	emit_table	e81198c07e57527c	One pass over nvalues <= STREAM_VALUES, flushing in SIFT_VEC_LEN batches.
 nested-rescan	src/col/f2/agg/unnest/two_stream_outer.c	emit_table	c746f604f99b3647	Converts one flushed batch of at most SIFT_VEC_LEN distinct values.
 lookup-walk	src/col/f2/agg/unnest/two_stream_par_fold.c	par_find_cell	81974632af17ef60	Linear scan only while count < STREAM_HASH_MIN (16).

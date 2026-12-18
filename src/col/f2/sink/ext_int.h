@@ -123,7 +123,7 @@ struct SiftF2Pull
 	int		   *chunks;			/* scratch chunk list for lazy granule loading */
 };
 
-/* ext.c: the `->>` text of a boolean of a bool leaf; a value a vector of a column cannot hold (the rows of the granule are then the consumer's, or the scan has no answer); every row of the granule poison */
+/* ext_slice.c: element j of the data of a vector of the type holds the cell (as the `->>` text of a boolean with bools); a type no cell is held in makes the granule unholdable */
 extern void sift_f2_pull_put_cell(SiftF2Pull *p, SiftVecType type, void *data, uint32 j, const SiftCell *c, bool bools);
 extern SiftStrView sift_f2_pull_jtype_view(uint8 tag, bool isnull, uint8 jbase, bool *ok);
 extern SiftVecType sift_f2_pull_jtype_raw(const SiftF2Pull *p, int leaf);
@@ -131,6 +131,11 @@ extern void sift_f2_pull_fill_jtype(SiftF2Pull *p, int i, const uint8 *tags, uin
 /* ext_nan.c: cell j of the slice of column i is a NaN (a null cell tagged SIFT_COLTAG_UNSURE of a numeric column) or not; nan_reset before the first cell of a slice */
 extern void sift_f2_pull_nan_reset(SiftF2Pull *p, int i);
 extern void sift_f2_pull_put_nan(SiftF2Pull *p, int i, uint32 j, bool isnull, uint8 tag);
+/* ext.c: a value a vector of a column cannot hold: the rows of the granule are the consumer's when it reads arrays, else the scan has no answer */
+extern void sift_f2_pull_unholdable(SiftF2Pull *p);
+/* ext_slice.c: the columns and masks of the slice [off, off + cnt) of the granule or slab of an index, and the payload of the exception of row at of column i (NULL: none) */
+extern void sift_f2_pull_index_fill_slice(SiftF2Pull *p, uint16 off, uint16 cnt);
+extern const char *sift_f2_pull_index_payload(SiftF2Pull *p, int i, uint32 at, uint32 *len);
 /* ext.c: the only reset of gcx: closes the cursors, frees what the last granule or slab read and forgets every pointer into it, under a new gcx_gen */
 extern void sift_f2_pull_reset_granule(SiftF2Pull *p);
 /* ext.c: group g of a granule that keeps no layout of it: every row poison, with no element */
