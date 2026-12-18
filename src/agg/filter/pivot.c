@@ -10,8 +10,10 @@ struct SiftFilterMasks
 	int			nfilters;
 	uint16		n_raw;
 	bool		rows_valid;
+	bool		sliced;
 	uint64		active[SIFT_VEC_WORDS];
 	uint64	   *bits;			/* nfilters x SIFT_VEC_WORDS */
+	uint64	   *base_bits;		/* lazy copy of evaluated bits while slicing a batch */
 	uint64	   *rows;			/* SIFT_VEC_LEN */
 };
 
@@ -28,25 +30,65 @@ sift_fmasks_create(MemoryContext cx, int nfilters)
 	return m;
 }
 
-void
-sift_fmasks_eval(SiftFilterMasks *m, const SiftBatchSel *bs, SiftPivotEval eval, void *ctx)
+uint32
+sift_batch_mask_copy(uint64 *dst, const SiftBatchSel *bs)
 {
 	const uint32 words = (bs->n_raw + 63) / 64;
 
-	m->n_raw = bs->n_raw;
 	if (words > 0)
 	{
-		memcpy(m->active, bs->mask, sizeof(uint64) * words);
+		memcpy(dst, bs->mask, sizeof(uint64) * words);
 		if ((bs->n_raw & 63) != 0)
-			m->active[words - 1] &= (UINT64_C(1) << (bs->n_raw & 63)) - 1;
+			dst[words - 1] &= (UINT64_C(1) << (bs->n_raw & 63)) - 1;
 	}
 	if (words < SIFT_VEC_WORDS)
-		memset(m->active + words, 0, sizeof(uint64) * (SIFT_VEC_WORDS - words));
+		memset(dst + words, 0, sizeof(uint64) * (SIFT_VEC_WORDS - words));
+	return words;
+}
+
+static uint32
+copy_active(SiftFilterMasks *m, const SiftBatchSel *bs)
+{
+	m->n_raw = bs->n_raw;
+	return sift_batch_mask_copy(m->active, bs);
+}
+
+void
+sift_fmasks_eval(SiftFilterMasks *m, const SiftBatchSel *bs, SiftPivotEval eval, void *ctx)
+{
+	copy_active(m, bs);
 	for (int f = 0; f < m->nfilters; f++)
 	{
 		uint64	   *b = m->bits + (size_t) f * SIFT_VEC_WORDS;
 
 		eval(ctx, f, m->active, b);
+	}
+	m->sliced = false;
+	m->rows_valid = false;
+}
+
+void
+sift_fmasks_slice(SiftFilterMasks *m, const SiftBatchSel *bs)
+{
+	const uint32 words = copy_active(m, bs);
+	const size_t nbytes = sizeof(uint64) * SIFT_VEC_WORDS * Max(m->nfilters, 1);
+
+	if (!m->sliced)
+	{
+		if (m->base_bits == NULL)
+			m->base_bits = MemoryContextAlloc(m->cx, nbytes);
+		memcpy(m->base_bits, m->bits, nbytes);
+		m->sliced = true;
+	}
+	for (int f = 0; f < m->nfilters; f++)
+	{
+		const uint64 *src = m->base_bits + (size_t) f * SIFT_VEC_WORDS;
+		uint64	   *dst = m->bits + (size_t) f * SIFT_VEC_WORDS;
+
+		for (uint32 w = 0; w < words; w++)
+			dst[w] = src[w] & m->active[w];
+		if (words < SIFT_VEC_WORDS)
+			memset(dst + words, 0, sizeof(uint64) * (SIFT_VEC_WORDS - words));
 	}
 	m->rows_valid = false;
 }
@@ -105,6 +147,8 @@ void
 sift_fmasks_free(SiftFilterMasks *m)
 {
 	pfree(m->bits);
+	if (m->base_bits != NULL)
+		pfree(m->base_bits);
 	pfree(m->rows);
 	pfree(m);
 }

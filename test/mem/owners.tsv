@@ -171,6 +171,7 @@ agg/filter/eval.c	loop*9	sift_clause_eval
 agg/filter/pg.c	allocate	pred_like str_of
 agg/filter/pg.c	allocate loop	pred_in
 agg/filter/pg.c	loop	canon_pred fcol_index
+agg/filter/pivot.c	allocate loop*2	sift_fmasks_slice
 agg/filter/pivot.c	allocate*3	sift_fmasks_create
 agg/filter/pivot.c	loop	sift_fmasks_eval
 agg/filter/pivot.c	loop*2	sift_fmasks_rows sift_pivot_transpose64
@@ -304,6 +305,7 @@ agg/group/fast.c	loop	sift_pack_key sift_pack_plan sift_wide_batch_upsert
 agg/group/fast.c	loop*2	sift_pack_batch sift_str_batch_upsert
 agg/group/filter.c	allocate loop	group_filter_init
 agg/group/filter.c	loop	group_filter_take
+agg/group/filter.c	loop*2	group_filter_use
 agg/group/gid_fold.c	loop	gid_best_f64 gid_best_i64 gid_sum_i128
 agg/group/gid_fold.c	loop*2	gid_map_ptrs
 agg/group/gid_fold.c	loop*8	group_compact_gid_fold

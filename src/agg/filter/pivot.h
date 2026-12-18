@@ -25,8 +25,11 @@ typedef void (*SiftPivotEval) (void *ctx, int filter, const uint64 *active, uint
  */
 typedef struct SiftFilterMasks SiftFilterMasks;
 
+/* Copy the active rows of bs into dst[SIFT_VEC_WORDS], clearing bits past n_raw; the words holding rows */
+extern uint32 sift_batch_mask_copy(uint64 *dst, const SiftBatchSel *bs);
 extern SiftFilterMasks *sift_fmasks_create(MemoryContext cx, int nfilters);
 extern void sift_fmasks_eval(SiftFilterMasks *m, const SiftBatchSel *bs, SiftPivotEval eval, void *ctx);
+extern void sift_fmasks_slice(SiftFilterMasks *m, const SiftBatchSel *bs);
 extern const uint64 *sift_fmasks_bits(const SiftFilterMasks *m, int f);
 extern const uint64 *sift_fmasks_rows(SiftFilterMasks *m);
 extern void sift_fmasks_union_rows(const SiftFilterMasks *m, uint64 clauses, const SiftBatchSel *bs, SiftBatchSel *out);

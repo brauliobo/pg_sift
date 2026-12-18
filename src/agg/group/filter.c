@@ -78,21 +78,80 @@ group_filter_eval(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *argve
 }
 
 void
+group_filter_cache(SiftAggGroup *g, const SiftBatchSel *bs)
+{
+	g->filter_n_raw = bs->n_raw;
+	sift_batch_mask_copy(g->filter_mask, bs);
+	g->filter_cached = true;
+	g->filter_sliced = false;
+}
+
+void
+group_filter_invalidate(SiftAggGroup *g)
+{
+	if (g != NULL)
+		g->filter_cached = false;
+}
+
+void
 group_filter_use_mask(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *argvec, uint64 fclause_mask)
 {
 	EvalCtx		e = {.g = g,.vecs = argvec + sift_agg_spec_fvec(g->spec),.n_raw = bs->n_raw,.mask = fclause_mask,.all_true = 0};
 
 	if (g->nfilters > 0)
 		sift_fmasks_eval(g->fmasks, bs, eval_clause, &e);
-	g->filtered_batch = NULL;
+	g->filter_cached = false;
 }
 
 void
 group_filter_use(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *argvec)
 {
-	if (g->filtered_batch != bs)
-		group_filter_eval(g, bs, argvec);
-	g->filtered_batch = NULL;
+	if (g->nfilters == 0)
+		return;
+	if (g->filter_cached && bs->n_raw == g->filter_n_raw)
+	{
+		const uint32 words = (bs->n_raw + 63) / 64;
+		bool		subset = true;
+		bool		exact = true;
+		uint64		rem = 0;
+
+		for (uint32 w = 0; w < words; w++)
+		{
+			uint64		m = bs->mask[w];
+
+			if (w + 1 == words && (bs->n_raw & 63) != 0)
+				m &= (UINT64_C(1) << (bs->n_raw & 63)) - 1;
+			if ((m & ~g->filter_mask[w]) != 0)
+			{
+				subset = false;
+				break;
+			}
+			if (m != g->filter_mask[w])
+				exact = false;
+		}
+		if (subset)
+		{
+			if (!exact || g->filter_sliced)
+			{
+				sift_fmasks_slice(g->fmasks, bs);
+				g->filter_sliced = true;
+			}
+			for (uint32 w = 0; w < words; w++)
+			{
+				uint64		m = bs->mask[w];
+
+				if (w + 1 == words && (bs->n_raw & 63) != 0)
+					m &= (UINT64_C(1) << (bs->n_raw & 63)) - 1;
+				g->filter_mask[w] &= ~m;
+				rem |= g->filter_mask[w];
+			}
+			if (rem == 0)
+				g->filter_cached = false;
+			return;
+		}
+	}
+	g->filter_cached = false;
+	group_filter_eval(g, bs, argvec);
 }
 
 const uint64 *

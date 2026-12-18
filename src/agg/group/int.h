@@ -203,7 +203,10 @@ struct SiftAggGroup
 	int			nfilters;		/* FILTER (WHERE ..): the distinct clauses of the aggregates (group_filter.c) */
 	SiftClause *clause;
 	SiftFilterMasks *fmasks;	/* their bitmaps for the batch */
-	const SiftBatchSel *filtered_batch;
+	bool		filter_cached;	/* true when fmasks holds pre-evaluated bitmaps for filter_mask */
+	bool		filter_sliced;	/* true once fmasks->bits has been projected onto a sub-slice */
+	uint16		filter_n_raw;
+	uint64		filter_mask[SIFT_VEC_WORDS];
 	uint64		filter_all_true;	/* bit f: FILTER clause f is proven TRUE for every active row of the current batch */
 	bool		filters_active;	/* true when g->fmasks holds active clause bitmaps for the batch */
 	uint64		dclause[SIFT_AGG_MAX_DERIVE];	/* the clauses whose rows the derived column is computed for; 0: every active row (group_derive.c) */
@@ -477,6 +480,8 @@ extern void group_filter_init(SiftAggGroup *g);
 extern void group_filter_use(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *argvec);
 extern void group_filter_use_mask(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *argvec, uint64 fclause_mask);
 extern void group_filter_eval(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *argvec);
+extern void group_filter_cache(SiftAggGroup *g, const SiftBatchSel *bs);
+extern void group_filter_invalidate(SiftAggGroup *g);
 /* The rows aggregate a takes of the batch: its clause's rows, or the active rows; their number into *n */
 extern const uint64 *group_filter_take(const SiftAggGroup *g, const SiftAggCall *a, const SiftBatchSel *bs, uint16 *n);
 extern void group_filter_free(SiftAggGroup *g);

@@ -488,12 +488,12 @@ sift_agg_scope_fold(const SiftScopeWeights *w, const SiftVec *member, SiftAggGro
 	bool		can_scale;
 
 	if (active.n_active == 0)
-		return;
+		goto done;
 	/* Fold every active row once: creates groups, runs idempotent aggs (MIN/MAX/DISTINCT) and the 1st copy of linear aggs. */
 	active.all_active = active.n_active == active.n_raw;
 	sift_agg_group_update(group, &active, keys, args);
 	if (max_weight <= 1)
-		return;
+		goto done;
 	can_scale = sift_agg_group_takes_cells(group);
 	for (int j = 0; j < naggs; j++)
 	{
@@ -506,7 +506,7 @@ sift_agg_scope_fold(const SiftScopeWeights *w, const SiftVec *member, SiftAggGro
 			can_scale = false;
 	}
 	if (!need_extra)
-		return;
+		goto done;
 	if (can_scale)
 	{
 		SiftBatchSel extra_bs = {.n_raw = bs->n_raw};
@@ -534,7 +534,7 @@ sift_agg_scope_fold(const SiftScopeWeights *w, const SiftVec *member, SiftAggGro
 			}
 		sift_agg_group_update_cells(group, &extra_bs, keys, args, cells);
 		pfree(cells);
-		return;
+		goto done;
 	}
 	decrement_weights(&active, weight, bs->n_raw);
 	while (active.n_active != 0)
@@ -544,6 +544,8 @@ sift_agg_scope_fold(const SiftScopeWeights *w, const SiftVec *member, SiftAggGro
 		sift_agg_group_update(group, &active, keys, args);
 		decrement_weights(&active, weight, bs->n_raw);
 	}
+done:
+	group_filter_invalidate(group);
 }
 
 /* Distinct values of the leading member column for key-order share refinement when unweighted granule share overcounts tiny tail parts */
