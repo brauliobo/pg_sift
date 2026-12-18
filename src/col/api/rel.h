@@ -245,6 +245,7 @@ extern int	sift_test_col_rollup_panic_armed;
 extern bool sift_test_col_merge_panic;
 extern bool sift_test_col_record_partitions;
 extern bool sift_test_col_open_all;
+extern int	sift_test_col_read_fail;	/* sift.test_col_read_fail: the read of a leaf's values this many reads from now fails once it began */
 extern int sift_test_col_merge_error;
 extern int	sift_test_col_refresh_sleep_ms;		/* sift.test_col_refresh_sleep_ms: the refresh of a segment sleeps this long once the new segment is written */
 extern int	sift_test_col_refresh_sleep_armed;

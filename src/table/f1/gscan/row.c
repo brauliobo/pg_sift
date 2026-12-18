@@ -30,15 +30,18 @@ col_vec(SiftTblGroupScan *g, int c, uint32 pos, uint32 *at)
 		win_move(g, pos);
 	if (vec->n == PG_UINT32_MAX)
 	{
+		SiftColVec	read;
+
 		if (windowed)
-			sift_col_read_rows(&g->unit, c, g->win_lo, g->win_n, vec, g->wincxt);
+			sift_col_read_rows(&g->unit, c, g->win_lo, g->win_n, &read, g->wincxt);
 		else
 		{
 			MemoryContext old = MemoryContextSwitchTo(g->unitcxt);
 
-			sift_col_read(&g->unit, c, NULL, vec);
+			sift_col_read(&g->unit, c, NULL, &read);
 			MemoryContextSwitchTo(old);
 		}
+		*vec = read;
 		g->vwin[c] = windowed;
 	}
 	*at = windowed ? pos - g->win_lo : pos;

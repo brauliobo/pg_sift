@@ -5,7 +5,12 @@
 #include "postgres.h"
 
 #include "col/f1/seg/seg.h"
+#include "col/api/rel.h"
 #include "col/f1/scan/int.h"
+
+#ifdef SIFT_TESTING
+int			sift_test_col_read_fail = 0;
+#endif
 
 /* The bits of src at idx[0..m) as a bit vector of m bits; NULL when none is set */
 static uint64 *
@@ -46,11 +51,18 @@ read_strs(MemoryContext arena, const SiftCChunk *c, const uint32 *idx, uint32 m,
 		memcpy((char *) vec->vbytes + vo[k], bytes + off[idx[k]], vo[k + 1] - vo[k]);
 }
 
+/* Where a read makes its vectors, and whether a STR leaf comes without its dictionary (codes only) */
+typedef struct ReadTo
+{
+	MemoryContext arena;
+	bool		codes_only;
+} ReadTo;
+
 /* Decodes the values at positions idx[0..m) of leaf col's chunk (idx NULL: all of them) */
 static void
-read_positions(ColUnit *cu, int col, const uint32 *idx, uint32 m, uint32 total, SiftColVec *vec)
+read_positions(ColUnit *cu, int col, const uint32 *idx, uint32 m, uint32 total, const ReadTo *to, SiftColVec *vec)
 {
-	MemoryContext arena = cu->out ? cu->out : cu->src->arena;
+	MemoryContext arena = to->arena;
 	const SiftColDef *def = &cu->src->schema->cols[col];
 	int64	   *keys = MemoryContextAllocZero(arena, (m + SIFT_COL_PAD / 8) * sizeof(int64));
 	SiftCChunk	c;
@@ -58,6 +70,10 @@ read_positions(ColUnit *cu, int col, const uint32 *idx, uint32 m, uint32 total, 
 
 	vec->store = def->store;
 	vec->n = m;
+#ifdef SIFT_TESTING
+	if (sift_test_col_read_fail > 0 && --sift_test_col_read_fail == 0)
+		ereport(ERROR, (errcode(ERRCODE_QUERY_CANCELED), errmsg("sift test: the read of leaf %d failed", col)));
+#endif
 	if (!present)
 	{
 		uint64	   *nulls = MemoryContextAllocZero(arena, SIFT_COL_NWORDS(m) * sizeof(uint64));
@@ -99,7 +115,7 @@ read_positions(ColUnit *cu, int col, const uint32 *idx, uint32 m, uint32 total, 
 				for (uint32 k = 0; k < m; k++)
 					codes[k] = (uint32) keys[k];
 				vec->codes = codes;
-				if (!cu->codes_only)
+				if (!to->codes_only)
 				{
 					SiftColDict *d = MemoryContextAlloc(arena, sizeof(SiftColDict));
 
@@ -173,16 +189,15 @@ group_sel_elems(ColUnit *cu, ColGroup *g, const uint32 *idx, uint32 m)
 	}
 }
 
-void
-sift_col_read_idx(const SiftColUnit *unit, int col, const uint32 *idx, uint32 m, SiftColVec *vec)
+static void
+read_idx(ColUnit *cu, int col, const uint32 *idx, uint32 m, const ReadTo *to, SiftColVec *vec)
 {
-	ColUnit    *cu = unit->priv;
 	const SiftColDef *def = &cu->src->schema->cols[col];
 
 	memset(vec, 0, sizeof(SiftColVec));
 	if (def->parent < 0)
 	{
-		read_positions(cu, col, idx, m, cu->v.nrows, vec);
+		read_positions(cu, col, idx, m, cu->v.nrows, to, vec);
 		return;
 	}
 	{
@@ -193,23 +208,30 @@ sift_col_read_idx(const SiftColUnit *unit, int col, const uint32 *idx, uint32 m,
 
 		if (idx == NULL)
 		{
-			read_positions(cu, col, NULL, g->nelems, g->nelems, vec);
+			read_positions(cu, col, NULL, g->nelems, g->nelems, to, vec);
 			vec->offsets = g->eoff;
 			vec->nrows = m;
 			return;
 		}
 		group_expand(cu->src->arena, g, idx, m, &offsets, &pos, &ne);
-		read_positions(cu, col, pos, ne, g->nelems, vec);
+		read_positions(cu, col, pos, ne, g->nelems, to, vec);
 		vec->offsets = offsets;
 		vec->nrows = m;
 	}
 }
 
-/* sift_col_read_idx over the rows of sel: its positions and a child leaf's element positions are cached while the selection is the same */
 void
-sift_col_read(const SiftColUnit *unit, int col, const SiftColSel *sel, SiftColVec *vec)
+sift_col_read_idx(const SiftColUnit *unit, int col, const uint32 *idx, uint32 m, SiftColVec *vec)
 {
 	ColUnit    *cu = unit->priv;
+
+	read_idx(cu, col, idx, m, &(ReadTo) {.arena = cu->src->arena}, vec);
+}
+
+/* read_idx over the rows of sel: its positions and a child leaf's element positions are cached while the selection is the same */
+static void
+read_sel(ColUnit *cu, int col, const SiftColSel *sel, const ReadTo *to, SiftColVec *vec)
+{
 	const SiftColDef *def = &cu->src->schema->cols[col];
 	const uint32 *idx = sel ? sel_positions(cu, sel) : NULL;
 	uint32		m = sel ? sel->count : cu->v.nrows;
@@ -220,12 +242,20 @@ sift_col_read(const SiftColUnit *unit, int col, const SiftColSel *sel, SiftColVe
 
 		memset(vec, 0, sizeof(SiftColVec));
 		group_sel_elems(cu, g, idx, m);
-		read_positions(cu, col, g->selpos, g->selne, g->nelems, vec);
+		read_positions(cu, col, g->selpos, g->selne, g->nelems, to, vec);
 		vec->offsets = g->seloff;
 		vec->nrows = m;
 		return;
 	}
-	sift_col_read_idx(unit, col, idx, m, vec);
+	read_idx(cu, col, idx, m, to, vec);
+}
+
+void
+sift_col_read(const SiftColUnit *unit, int col, const SiftColSel *sel, SiftColVec *vec)
+{
+	ColUnit    *cu = unit->priv;
+
+	read_sel(cu, col, sel, &(ReadTo) {.arena = cu->src->arena}, vec);
 }
 
 void
@@ -263,9 +293,7 @@ sift_col_read_text(const SiftColUnit *unit, int col, const SiftColSel *sel, Sift
 	MemoryContext old;
 	char		buf[SIFT_COL_DICT_MAX_ENTRY];
 
-	cu->codes_only = lazy;
-	sift_col_read(unit, col, sel, &c);
-	cu->codes_only = false;
+	read_sel(cu, col, sel, &(ReadTo) {.arena = cu->src->arena,.codes_only = lazy}, &c);
 	old = MemoryContextSwitchTo(cu->src->arena);
 	initStringInfo(&sb);
 	for (uint32 k = 0; k < m; k++)
@@ -306,10 +334,8 @@ cmp_u64(const void *a, const void *b)
 
 /* The rows idx[0..m) of a STR leaf whose dictionary is read in place, with a dictionary of their own: their distinct strings, taken block by block in code order */
 static void
-read_strs_inplace(const SiftColUnit *unit, int col, const uint32 *idx, uint32 m, SiftColVec *vec)
+read_strs_inplace(ColUnit *cu, int col, const uint32 *idx, uint32 m, MemoryContext cx, SiftColVec *vec)
 {
-	ColUnit    *cu = unit->priv;
-	MemoryContext cx = cu->out;
 	uint64	   *order = palloc(m * sizeof(uint64));
 	uint32	   *codes,
 			   *off;
@@ -320,9 +346,7 @@ read_strs_inplace(const SiftColUnit *unit, int col, const uint32 *idx, uint32 m,
 	char		buf[SIFT_COL_DICT_MAX_ENTRY];
 	MemoryContext old;
 
-	cu->codes_only = true;
-	sift_col_read_idx(unit, col, idx, m, vec);
-	cu->codes_only = false;
+	read_idx(cu, col, idx, m, &(ReadTo) {.arena = cx,.codes_only = true}, vec);
 	codes = (uint32 *) vec->codes;
 	for (uint32 k = 0; k < m; k++)
 		if (!(vec->nulls && sift_col_bit_test(vec->nulls, k)))
@@ -374,13 +398,11 @@ sift_col_read_rows(const SiftColUnit *unit, int col, uint32 lo, uint32 m, SiftCo
 
 	for (uint32 k = 0; k < m; k++)
 		idx[k] = lo + k;
-	cu->out = cx;
 	if (cu->src->schema->cols[col].store == SIFT_COLS_STR && sift_cseg_dict_inplace(cu->seg, col))
-		read_strs_inplace(unit, col, idx, m, vec);
+		read_strs_inplace(cu, col, idx, m, cx, vec);
 	else
-		sift_col_read_idx(unit, col, idx, m, vec);
+		read_idx(cu, col, idx, m, &(ReadTo) {.arena = cx}, vec);
 	pfree(idx);
-	cu->out = NULL;
 	MemoryContextSwitchTo(old);
 }
 

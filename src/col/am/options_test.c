@@ -77,6 +77,7 @@ static const SiftTestIntGuc col_int_gucs[] = {
 	{"sift.test_col_floor_sbs", "Testing: the superblocks a promotion or merge must reach for sift.col_unit_floor to apply (0 = 16).", &sift_test_col_floor_sbs, 0, 0, 1000},
 	{"sift.test_col_refresh_sleep_ms", "Testing: the refresh of a segment (sift.col_refresh, the rollup worker) sleeps this long after the new segment is written and before it replaces the old one (0 = no).", &sift_test_col_refresh_sleep_ms, 0, 0, 60000},
 	{"sift.test_col_scan_jitter_us", "Testing: a column scan sleeps up to this many microseconds at the points where VACUUM or DML can interleave (0 = no).", &sift_test_col_jitter_us, 0, 0, 1000000},
+	{"sift.test_col_read_fail", "Testing: the read of the values of a Format 1 column leaf this many reads from now fails once it began (0 = none).", &sift_test_col_read_fail},
 	{"sift.test_col_open_gate", "Testing: a column scan waits, right after it read the directory, for the advisory lock of this number (0 = no gate).", &sift_test_col_open_gate},
 	{"sift.test_col_track_gate", "Testing: the install of the change-tracking triggers of a log waits for the advisory lock of this number before it asks for anything of the table (0 = no gate).", &sift_test_col_track_gate},
 	{"sift.test_col_track_decided_gate", "Testing: the install of the change-tracking triggers of a log waits for the advisory lock of this number after it decided whether the table may be asked for the stronger lock, and before it acts on that (0 = no gate).", &sift_test_col_track_decided_gate},
