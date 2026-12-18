@@ -44,7 +44,7 @@ typedef struct SiftFsmMetaPageData
 	BlockNumber pool_lo;		/* the first block of the window of the last batch of metadata pages leased to a pool (core/shm/lease.h); 0: none */
 	BlockNumber class_head[SIFT_FSM_NCLASSES];			/* the head SIFT_PT_FSM_PAGE of the free extents of each class, or InvalidBlockNumber */
 	uint32		class_free_extents[SIFT_FSM_NCLASSES];
-	uint32		swept_start;	/* the start time of the server that swept the orphans last (core/f2/fsm/sweep.c); 0: never */
+	uint32		swept_start;	/* the life of the shared memory of the server that swept the orphans last, which a crash restart renews (core/f2/fsm/sweep.c); 0: never */
 	uint32		meta_free_count;	/* free blocks over all slabs */
 	BlockNumber quarantine_head;	/* first queue page, accepting new releases */
 	BlockNumber quarantine_tail;	/* last page in list order */
@@ -274,7 +274,7 @@ extern uint64 sift_fsm_sweep_orphans(Relation rel);
 
 /* Whether this server has not swept the orphans of the relation yet, or an error path left extents in it since: until a complete sweep, what a crash or that error left allocated is not a leak */
 extern bool sift_fsm_sweep_due(Relation rel);
-/* Records that a freshly built relation has no orphans from an earlier server start (swept_start = server_start()) */
+/* Records that a freshly built relation has no orphans from an earlier server start (swept_start = the life of the shared memory) */
 extern void sift_fsm_mark_clean_init(Relation rel);
 
 /* An error path of a writer could not give back the extents it took: the next VACUUM sweeps the relation (no lock is taken, no page is read) */

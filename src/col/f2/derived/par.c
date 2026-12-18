@@ -2,6 +2,7 @@
 #include "core/bounds.h"
 
 #include "access/genam.h"
+#include "access/parallel.h"
 #include "access/table.h"
 #include "access/xact.h"
 #include "common/int.h"
@@ -28,6 +29,7 @@
 #include "core/memtrack.h"
 #include "core/parbuild.h"
 #include "core/spool.h"
+#include "core/test_phase.h"
 
 typedef struct DerivedParallel
 {
@@ -309,6 +311,10 @@ build_dirty_ranges(DerivedParallel *sh, const SiftDerivedSourcePart *parts,
 		MemoryContextSwitchTo(old);
 		MemoryContextReset(cx);
 		build->previous = NULL;
+#ifdef SIFT_TESTING
+		if (IsParallelWorker())
+			sift_test_phase_wait(SIFT_TEST_PHASE_DERIVED_RANGE_DONE);	/* a test cuts a worker short after a range it built */
+#endif
 		if (sh->report_progress)
 		{
 			const uint64 decoded = build->base_rows_rescanned - before_rescanned;

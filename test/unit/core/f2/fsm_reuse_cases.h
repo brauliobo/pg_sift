@@ -72,7 +72,7 @@ static bool mock_orphan_hints_enabled;
 void *
 sift_dsm_try(const char *name, Size size, SiftDsmInit init)
 {
-	if (mock_orphan_hints_enabled && strcmp(name, "sift_orphan_hint_1") == 0)
+	if (mock_orphan_hints_enabled && strcmp(name, "sift_orphan_hint_2") == 0)
 	{
 		SIFT_CHECK(size == sizeof(mock_orphan_hints));
 		init(&mock_orphan_hints);
@@ -135,7 +135,7 @@ test_retired_pool_batches(void)
 	SIFT_CHECK(overflow_live && slot->n == SIFT_LEASE_PAGES);
 
 	SIFT_CHECKF(sift_fsm_sweep_orphans(&mock_rel) == 0, "the sweep has no orphans once the retired pools are drained");
-	SIFT_CHECK(FSMM(root)->swept_start == server_start());
+	SIFT_CHECK(FSMM(root)->swept_start == shm_life());
 	SIFT_CHECKF(!overflow_live, "both retired pools were drained before the sweep");
 	sift_fsm_meta_pool_drain(&mock_rel);
 	SIFT_CHECK(sift_fsm_check(&mock_rel).meta_free == 71);
