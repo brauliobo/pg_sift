@@ -56,6 +56,7 @@ CHECKS+=(
 	'limits		scripts/gen/limits.sh --check'
 	'check-limits	scripts/check-limits.sh --selftest && scripts/check-limits.sh'
 	'code-id		scripts/build/code-id.sh --selftest'
+	'shlib-magic	scripts/build/magic.sh --selftest'
 	'options		scripts/gen/options.sh --check'
 	'options-selftest	scripts/check/lint-cache.sh options-selftest scripts/gen/options scripts/gen/options.sh scripts/release/options.tsv docs/options.tsv src bench docs/results -- scripts/gen/options.sh --selftest'
 	'docs		scripts/check/lint-cache.sh docs . -- python3 scripts/gen/docs.py --check'

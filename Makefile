@@ -164,6 +164,11 @@ endif
 $(SIFT_UPDATE_SQL): .sql-parts.stamp
 update-sql: $(SIFT_UPDATE_SQL)
 all: update-sql
+# a linker that cannot read the objects still exits 0: the build fails here, not the server's LOAD with "missing magic block"
+.PHONY: magic
+magic: $(shlib)
+	@$(dir $(SIFT_MK))scripts/build/magic.sh $(shlib)
+all: magic
 
 -include $(wildcard $(OBJS:.o=.d))
 
