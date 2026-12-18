@@ -14,7 +14,6 @@
 #include "catalog/objectaddress.h"
 #include "catalog/pg_type.h"
 #include "common/hashfn.h"
-#include "executor/spi.h"
 #include "miscadmin.h"
 #include "port/pg_bitutils.h"
 #include "nodes/makefuncs.h"
@@ -50,7 +49,6 @@
 #include "core/damage.h"
 #include "core/derived.h"
 #include "core/meta_peek.h"
-#include "core/owner_sql.h"
 #include "core/restrict.h"
 #include "table/dispatch.h"
 
@@ -625,31 +623,6 @@ check_ttl_constraint(Relation rel, const char *conname)
 #endif
 }
 
-/* The options of the tables are rows of a catalog of the extension that only its owner writes: the table owner who renames a column is let write the rows that name it */
-static void
-write_catalog(const char *sql, int nargs, const Oid *types, const Datum *values, int expect)
-{
-	Oid			catalog = get_relname_relid("table_option_values", get_namespace_oid("sift", false));
-
-	sift_owner_sql(catalog, &(SiftOwnerSql) {.sql = sql,.nargs = nargs,.types = types,.values = values,.expect = expect});
-}
-
-static const char *const catalog_deletes[] = {
-	"DELETE FROM sift.table_option_values WHERE rel::pg_catalog.oid = $1", "DELETE FROM sift.table_paths WHERE relid::pg_catalog.oid = $1",
-	"DELETE FROM sift.tier_policies WHERE relid::pg_catalog.oid = $1", "DELETE FROM sift.ttl_policies WHERE relid::pg_catalog.oid = $1",
-};
-
-/* A table that left sift_table keeps no row of the catalogs of the extension, as a table that is dropped does not: the rewrite that copied its rows read them */
-static void
-forget_catalogs(Relation rel)
-{
-	Oid			argtype = OIDOID;
-	Datum		arg = ObjectIdGetDatum(RelationGetRelid(rel));
-
-	for (int i = 0; i < (int) lengthof(catalog_deletes); i++)
-		write_catalog(catalog_deletes[i], 1, &argtype, &arg, SPI_OK_DELETE);
-}
-
 static void
 drop_derived_indexes(Relation rel)
 {
@@ -741,7 +714,7 @@ void
 sift_tbl_f2_ddl_after(Relation rel, Node *parsetree)
 {
 	if (!sift_tbl_is_table(rel))
-		forget_catalogs(rel);
+		sift_tbl_forget_catalogs(RelationGetRelid(rel), true);
 	else if (IsA(parsetree, AlterObjectSchemaStmt) && castNode(AlterObjectSchemaStmt, parsetree)->objectType == OBJECT_TABLE)
 		sift_tbl_f2_guard_publication(rel);
 	else if (IsA(parsetree, AlterTableStmt))

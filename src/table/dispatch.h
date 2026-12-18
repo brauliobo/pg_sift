@@ -89,6 +89,8 @@ extern const SiftTableFormatOps *sift_tbl_ops(Relation rel);
 extern const SiftTableFormatOps *sift_tbl_ops_of_major(uint16 major);
 /* A sift_table is dropped in this transaction: tells every format that has a dropping callback */
 extern void sift_tbl_dropping(Oid relid);
+/* Deletes the rows of the table in sift.table_option_values, sift.table_paths, sift.ttl_policies and, with tier, sift.tier_policies */
+extern void sift_tbl_forget_catalogs(Oid relid, bool tier);
 
 /* The table of the relations a CREATE TABLE or TRUNCATE makes (core/meta_peek.h: sift_new_relation_format_major) */
 extern const SiftTableFormatOps *sift_tbl_ops_for_new(void);

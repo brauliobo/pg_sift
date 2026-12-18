@@ -6898,7 +6898,7 @@ table/f2/ddl.c	allocate*10 loop*2	define_leaves_from
 table/f2/ddl.c	allocate*2 loop*3	map_leaves
 table/f2/ddl.c	callback	sift_tbl_f2_ddl_after
 table/f2/ddl.c	callback loop	sift_tbl_f2_ddl_before
-table/f2/ddl.c	loop	check_drop_column define_time_columns forget_catalogs hot_blocking_attrs sift_tbl_f2_adopt_layout sift_tbl_f2_flush_all_slabs type_change_rewrites unique_indexes
+table/f2/ddl.c	loop	check_drop_column define_time_columns hot_blocking_attrs sift_tbl_f2_adopt_layout sift_tbl_f2_flush_all_slabs type_change_rewrites unique_indexes
 table/f2/defaults.c	allocate loop	widen_defaults
 table/f2/defaults.c	allocate*2 callback loop*2	sift_tbl_f2_build_col_remap
 table/f2/defaults.c	loop	defaults_of_desc

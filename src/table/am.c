@@ -10,6 +10,7 @@
 #include "catalog/pg_class.h"
 #include "commands/defrem.h"
 #include "commands/trigger.h"
+#include "executor/spi.h"
 #include "fmgr.h"
 #include "storage/lmgr.h"
 #include "utils/acl.h"
@@ -25,6 +26,7 @@
 #include "core/inspect.h"
 #include "core/meta_peek.h"
 #include "core/ops.h"
+#include "core/owner_sql.h"
 #include "core/sql/sql.h"
 #include "table/dispatch.h"
 #include "table/options_int.h"
@@ -42,12 +44,41 @@ sift_tbl_ops_of_major(uint16 major)
 	return format_ops[major];
 }
 
+/* The options of the tables are rows of catalogs of the extension that only its owner writes: the role that drops or alters a table is let write the rows of that table */
+static void
+catalog_delete(const char *catalog, const char *key, Oid relid)
+{
+	Oid			nsp = get_namespace_oid("sift", true);
+	Oid			cat = OidIsValid(nsp) ? get_relname_relid(catalog, nsp) : InvalidOid;
+	Oid			argtype = OIDOID;
+	Datum		arg = ObjectIdGetDatum(relid);
+
+	if (OidIsValid(cat))
+		sift_owner_sql(cat, &(SiftOwnerSql) {.sql = psprintf("DELETE FROM sift.%s WHERE %s::pg_catalog.oid = $1", catalog, key),.nargs = 1,.types = &argtype,.values = &arg,.expect = SPI_OK_DELETE});
+}
+
+/* A catalog that DROP EXTENSION dropped before the table has no row of it left */
+void
+sift_tbl_forget_catalogs(Oid relid, bool tier)
+{
+	catalog_delete("table_option_values", "rel", relid);
+	catalog_delete("table_paths", "relid", relid);
+	catalog_delete("ttl_policies", "relid", relid);
+	if (tier)
+		catalog_delete("tier_policies", "relid", relid);
+}
+
+/*
+ * The object access hook and not a sql_drop event trigger: PostgreSQL fires none for the temporary tables that DISCARD TEMP, ON COMMIT DROP and the end of a session drop. The tier
+ * policy stays for sift_tier_policies_forget, which tells where the objects of the dropped table are left.
+ */
 void
 sift_tbl_dropping(Oid relid)
 {
 	for (int i = 0; i < lengthof(format_ops); i++)
 		if (format_ops[i] != NULL && format_ops[i]->dropping != NULL)
 			format_ops[i]->dropping(relid);
+	sift_tbl_forget_catalogs(relid, false);
 }
 
 const SiftTableFormatOps *

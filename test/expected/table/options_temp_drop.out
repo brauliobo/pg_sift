@@ -1,0 +1,95 @@
+-- The options and declared paths of a sift_table go with it however it is dropped, also when no sql_drop event trigger fires:
+-- the temporary tables that DISCARD TEMP, ON COMMIT DROP and the end of a session remove.
+SET client_min_messages = warning;
+CREATE TABLE gone(rel oid);
+CREATE TEMP TABLE td_discard(id int, doc jsonb) USING sift_table;
+SELECT sift.table_set_option('td_discard', 'key_order', 'id') IS NOT NULL AS option_set;
+ option_set 
+------------
+ t
+(1 row)
+
+SELECT sift.table_set_paths('td_discard', 'doc', 'doc.k int4') IS NOT NULL AS paths_set;
+ paths_set 
+-----------
+ t
+(1 row)
+
+INSERT INTO gone VALUES ('td_discard'::regclass);
+SELECT count(*) AS rows_before FROM sift.table_option_values WHERE rel::oid IN (SELECT rel FROM gone);
+ rows_before 
+-------------
+           1
+(1 row)
+
+DISCARD TEMP;
+SELECT count(*) AS options_after_discard FROM sift.table_option_values WHERE rel::oid IN (SELECT rel FROM gone);
+ options_after_discard 
+-----------------------
+                     0
+(1 row)
+
+SELECT count(*) AS paths_after_discard FROM sift.table_paths WHERE relid::oid IN (SELECT rel FROM gone);
+ paths_after_discard 
+---------------------
+                   0
+(1 row)
+
+BEGIN;
+CREATE TEMP TABLE td_commit(id int, doc jsonb) USING sift_table ON COMMIT DROP;
+SELECT sift.table_set_option('td_commit', 'key_order', 'id') IS NOT NULL AS option_set;
+ option_set 
+------------
+ t
+(1 row)
+
+SELECT sift.table_set_paths('td_commit', 'doc', 'doc.k int4') IS NOT NULL AS paths_set;
+ paths_set 
+-----------
+ t
+(1 row)
+
+INSERT INTO gone VALUES ('td_commit'::regclass);
+COMMIT;
+SELECT count(*) AS options_after_commit_drop FROM sift.table_option_values WHERE rel::oid IN (SELECT rel FROM gone);
+ options_after_commit_drop 
+---------------------------
+                         0
+(1 row)
+
+SELECT count(*) AS paths_after_commit_drop FROM sift.table_paths WHERE relid::oid IN (SELECT rel FROM gone);
+ paths_after_commit_drop 
+-------------------------
+                       0
+(1 row)
+
+-- a plain DROP still forgets them, and a table that is not dropped keeps its own
+CREATE TABLE td_kept(id int) USING sift_table;
+CREATE TABLE td_dropped(id int) USING sift_table;
+SELECT sift.table_set_option('td_kept', 'key_order', 'id') IS NOT NULL AS kept_set;
+ kept_set 
+----------
+ t
+(1 row)
+
+SELECT sift.table_set_option('td_dropped', 'key_order', 'id') IS NOT NULL AS dropped_set;
+ dropped_set 
+-------------
+ t
+(1 row)
+
+INSERT INTO gone VALUES ('td_dropped'::regclass);
+DROP TABLE td_dropped;
+SELECT count(*) AS options_of_dropped FROM sift.table_option_values WHERE rel::oid IN (SELECT rel FROM gone);
+ options_of_dropped 
+--------------------
+                  0
+(1 row)
+
+SELECT rel, name, value FROM sift.table_option_values WHERE rel::oid = 'td_kept'::regclass;
+   rel   |   name    | value 
+---------+-----------+-------
+ td_kept | key_order | id
+(1 row)
+
+DROP TABLE td_kept, gone;
