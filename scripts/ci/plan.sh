@@ -62,7 +62,7 @@ perf_gate_jobs() {
 # A job that exercises no code of its own major (the engine of the corpus, the fuzz harnesses, the hardened build of the decoders) runs on PostgreSQL 18 only; the
 # builds for arm64 and for an older or newer major run the regression, TAP and pushdown differential tests
 once_on_18() { (( PG_MAJOR == 18 )); }
-if once_on_18 && [[ $FORMAT == 2 ]]; then job lifecycle lifecycle 1 "$S/run/lifecycle.sh"; fi
+once_on_18 && lifecycle_job
 # 2500 documents: past 2200 the corpus crosses a superblock boundary (the drop_sb_boundary mutant survives below it); 12 queries and 2 rounds still
 # visit every stage, the write buffers, the promotion and the merge
 once_on_18 && job difftest difftest 1 "$S/run/difftest.sh" --jobs "$DIFF_JOBS" --docs 2500 --queries 12 --rounds 2 --minimize 1 --min-trials 10
