@@ -141,7 +141,7 @@ select sensor_id, date_trunc('hour', ts) h, avg(value), min(value), max(value) f
 -- @case c2_events_p_month_status | agg | partitioned table by month and status
 select date_trunc('month', d) m, status, count(*), sum(amount) from events_p group by 1, 2;
 -- @case c2_eav_pivot_two | agg | pivot of two attributes
-select dim_a_id, max(value) filter (where attr = 'attr_1'), max(value) filter (where attr = 'attr_2') from eav where dim_a_id <= 3000 group by 1;
+-- @same arch_eav_pivot
 
 -- ===================== a table left-joined to a join of two small tables
 -- @case c2_cross_kinds_regions | join | every kind and region with its count

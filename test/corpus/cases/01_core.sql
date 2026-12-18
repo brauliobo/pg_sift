@@ -3,6 +3,7 @@
 --   -- @case slug | family | note
 --   -- @pre   <one line of SQL run before the statement in every session>   (zero or more)
 --   -- @txn                                                                  (the statement runs between BEGIN and ROLLBACK)
+--   -- @same  <slug>                                                         (share the stateless SQL of <slug>)
 --   <statement>;     @K@ and @K2@ are replaced by an entity id that is the same for both modes
 
 -- ===================== aggregation shapes

@@ -119,7 +119,7 @@ select tenant_id, status, count(*), sum(amount) from events where tenant_id <= 1
 -- @case c3_gs_cube_region_status | gsets | cube of region and status
 select region, status, count(*), avg(score) from events group by cube (region, status);
 -- @case c3_gs_sets_three | gsets | region, status and the total
-select region, status, count(*), sum(qty) from events group by grouping sets ((region), (status), ());
+-- @same agg_grouping_sets
 -- @case c3_gs_grouping_fn | gsets | the grouping() flag kept by a HAVING
 select region, kind_id, grouping(region, kind_id) g, count(*) from events group by rollup (region, kind_id) having grouping(region, kind_id) < 3;
 -- @case c3_gs_rollup_month | gsets | rollup of year and month

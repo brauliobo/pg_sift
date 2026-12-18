@@ -35,18 +35,58 @@ def parse(here=HERE):
         parts = [x.strip() for x in head.split("|")]
         slug = parts[0] if parts else ""
         fam = parts[1] if len(parts) > 1 else ""
-        pre, txn, body = [], False, []
+        pre, txn, same, body = [], False, [], []
         for line in rest.splitlines():
             if line.startswith("-- @pre "):
                 pre.append(line[8:])
             elif line.startswith("-- @txn"):
                 txn = True
-            elif line.startswith("--") and not body:
+            elif line.startswith("-- @same"):
+                same.append(line[8:].strip())
+            elif (not line.strip() or line.startswith("--")) and not body:
                 continue
             else:
                 body.append(line)
-        cases.append(dict(slug=slug, fam=fam, pre=pre, txn=txn, sql="\n".join(body).strip().rstrip(";").strip()))
+        cases.append(dict(slug=slug, fam=fam, pre=pre, txn=txn, same=same, sql="\n".join(body).strip().rstrip(";").strip()))
     return cases
+
+
+def resolve_cases(all_cases):
+    """Validate case headers and resolve -- @same links to stateless canonical targets."""
+    by_slug, errs = {}, []
+    for c in all_cases:
+        s = c["slug"]
+        if not s or not c["fam"]:
+            errs.append("malformed @case header: %r" % (s,))
+        elif s in by_slug:
+            errs.append("duplicate case slug: %s" % s)
+        else:
+            by_slug[s] = c
+    for c in all_cases:
+        s, raw = c["slug"], c.get("same") or []
+        if not raw:
+            c["same"] = None
+            continue
+        if len(raw) != 1 or not raw[0]:
+            errs.append("%s: malformed @same directive" % s)
+            continue
+        target_slug = raw[0]
+        if c["sql"] or c["pre"] or c["txn"]:
+            errs.append("%s: @same cannot be combined with SQL, @pre or @txn" % s)
+            continue
+        if target_slug == s or target_slug not in by_slug:
+            errs.append("%s: @same target not found: %s" % (s, target_slug))
+            continue
+        t = by_slug[target_slug]
+        if t.get("same"):
+            errs.append("%s: @same target %s is itself an alias" % (s, target_slug))
+            continue
+        if t["pre"] or t["txn"] or "@K@" in t["sql"] or "@K2@" in t["sql"]:
+            errs.append("%s: @same target %s is not stateless" % (s, target_slug))
+            continue
+        c["same"] = target_slug
+        c["sql"] = t["sql"]
+    return errs
 
 
 def keys(slug):
@@ -231,15 +271,7 @@ def check(a, out, here=HERE):
         return 1
 
     all_cases = parse(here)
-    seen, dupes = set(), []
-    for c in all_cases:
-        s = c["slug"]
-        if not s or not c["fam"]:
-            dupes.append("malformed @case header: %r" % (s,))
-        elif s in seen:
-            dupes.append("duplicate case slug: %s" % s)
-        else:
-            seen.add(s)
+    dupes = resolve_cases(all_cases)
     if dupes:
         for b in dupes:
             print("corpus: " + b)
@@ -425,8 +457,19 @@ sys.exit(0)
 
         # Round-trip real corpus plans: 472 keys, 944 format values (419 shared, 53 split)
         real_cases = parse(HERE)
+        assert not resolve_cases(real_cases), "real corpus failed resolve_cases"
         assert len(real_cases) == 472, "expected 472 corpus cases, got %d" % len(real_cases)
         assert len({c["slug"] for c in real_cases}) == 472, "duplicate slugs in real corpus"
+        by_slug = {c["slug"]: c for c in real_cases}
+        assert by_slug["c3_gs_sets_three"]["same"] == "agg_grouping_sets"
+        assert by_slug["c3_gs_sets_three"]["sql"] == by_slug["agg_grouping_sets"]["sql"]
+        assert by_slug["c2_eav_pivot_two"]["same"] == "arch_eav_pivot"
+        assert by_slug["c2_eav_pivot_two"]["sql"] == by_slug["arch_eav_pivot"]["sql"]
+        for ctrl in ("acc_prepared_generic", "acc_prepared_custom", "acc_prepared_auto", "scope_param_join_generic", "scope_param_join_custom"):
+            assert by_slug[ctrl]["same"] is None and by_slug[ctrl]["pre"] and "@K@" in by_slug[ctrl]["sql"], "prepared control altered: " + ctrl
+        for pat, want_slug in (("agg_*", "agg_grouping_sets"), ("c3_gs_*", "c3_gs_sets_three"), ("arch_*", "arch_eav_pivot"), ("c2_*", "c2_eav_pivot_two")):
+            matched = [c["slug"] for c in real_cases if fnmatch.fnmatch(c["slug"], pat)]
+            assert want_slug in matched, "selector %s missed %s" % (pat, want_slug)
         bp = []
         real_pins = load_pinned(os.path.join(HERE, "plans.tsv"), bp)
         assert not bp, "malformed real pins: %s" % (bp,)
@@ -536,6 +579,58 @@ sys.exit(0)
         bad_uni = HEADER + "c_tilde\tbogus\t-\tsingle:f:cost\n"
         rc, msg, after_bad, _ = run_uni("bad_tag", bad_uni, ["--format", "f2", "--update", "--jobs", "1"])
         assert rc != 0 and "malformed pin row" in msg and after_bad == bad_uni
+
+        # Shared stateless @same validation, family selection and corrupted refusal labels
+        def run_same(name, sql_txt, pins_txt, args, mode="ok"):
+            os.environ["CORPUS_STUB_MODE"] = mode
+            os.environ["CORPUS_STUB_MAJOR"] = "180000"
+            d = os.path.join(tmp, "same_" + name)
+            os.makedirs(os.path.join(d, "cases"))
+            open(os.path.join(d, "cases", "01.sql"), "w").write(sql_txt)
+            pf_s = os.path.join(d, "plans.tsv")
+            open(pf_s, "w").write(pins_txt)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc_s = check(args, os.path.join(d, "out"), here=d)
+            return rc_s, buf.getvalue()
+
+        same_sql = (
+            "-- @case fam_a_q | fam_a | canonical\nSELECT 1;\n"
+            "-- @case fam_b_q | fam_b | alias\n-- @same fam_a_q\n\n-- section divider\n"
+            "-- @case prep_g | access | generic\n-- @pre set plan_cache_mode = force_generic_plan;\nSELECT @K@;\n"
+        )
+        same_pins = (
+            HEADER
+            + "fam_a_q\tsplit\tSift Ordered Scan\tsingle:t\t-\tsingle:f:cost\n"
+            + "fam_b_q\tsplit\tSift Ordered Scan\tsingle:t\t-\tsingle:f:cost\n"
+            + "prep_g\tboth\t-\tsingle:f:cost\n"
+        )
+        # Selecting each family alone works
+        rc, msg = run_same("only_a", same_sql, same_pins, ["--format", "f2", "--only", "fam_a_*", "--jobs", "1"])
+        assert rc == 0 and "1 statements" in msg, "fam_a_* failed: " + msg
+        rc, msg = run_same("only_b", same_sql, same_pins, ["--format", "f2", "--only", "fam_b_*", "--jobs", "1"])
+        assert rc == 0 and "1 statements" in msg, "fam_b_* failed: " + msg
+        # Corrupted refusal pin fails with two independent failure labels when both are selected
+        corrupt_pins = (
+            HEADER
+            + "fam_a_q\tsplit\tSift Ordered Scan\tsingle:t\t-\tsingle:f:wrong\n"
+            + "fam_b_q\tsplit\tSift Ordered Scan\tsingle:t\t-\tsingle:f:wrong\n"
+            + "prep_g\tboth\t-\tsingle:f:cost\n"
+        )
+        rc, msg = run_same("corrupt_refusal", same_sql, corrupt_pins, ["--format", "f1", "--only", "fam_a_q|fam_b_q", "--jobs", "1"])
+        assert rc != 0 and "fam_a_q: PLAN changed" in msg and "fam_b_q: PLAN changed" in msg, "expected two failure labels: " + msg
+        # Invalid @same forms are rejected (missing, chain, SQL body, @pre, @txn, stateful target)
+        for bad_name, bad_sql, want in [
+            ("missing", "-- @case a | f | n\n-- @same nope\n", "@same target not found"),
+            ("chain", "-- @case a | f | n\nSELECT 1;\n-- @case b | f | n\n-- @same a\n-- @case c | f | n\n-- @same b\n", "is itself an alias"),
+            ("with_sql", "-- @case a | f | n\nSELECT 1;\n-- @case b | f | n\n-- @same a\nSELECT 1;\n", "cannot be combined with SQL"),
+            ("with_pre", "-- @case a | f | n\nSELECT 1;\n-- @case b | f | n\n-- @pre set jit=off;\n-- @same a\n", "cannot be combined with SQL"),
+            ("target_pre", "-- @case a | f | n\n-- @pre set jit=off;\nSELECT 1;\n-- @case b | f | n\n-- @same a\n", "is not stateless"),
+            ("target_txn", "-- @case a | f | n\n-- @txn\nSELECT 1;\n-- @case b | f | n\n-- @same a\n", "is not stateless"),
+            ("target_key", "-- @case a | f | n\nSELECT @K@;\n-- @case b | f | n\n-- @same a\n", "is not stateless"),
+        ]:
+            rc, msg = run_same("bad_" + bad_name, bad_sql, HEADER, ["--jobs", "1"])
+            assert rc != 0 and want in msg, "expected %r for %s, got: %s" % (want, bad_name, msg)
 
         print("corpus run.py selftest: ok")
         return 0
