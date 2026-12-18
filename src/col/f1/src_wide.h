@@ -30,13 +30,6 @@ typedef struct SiftSrcWide
 	uint32	   *slot;
 	uint64	   *key;			/* 3 words per entry */
 	char	   *txt;			/* room for the text of any image */
-	struct DNum *recs;			/* sift_aggwide_nums: [n], made by sift_aggwide_rec when a row first asks */
-	uint32		rcap;
-	const SiftColDef *def;		/* ... from these lanes */
-	SiftColVec	lanes[SIFT_COL_MAX_LANES];
-	struct NumMemo *memo;		/* ... and what it made of the entries of an image dictionary, nmemo (a power of 2) slots */
-	uint32		nmemo;
-	MemoryContext acx;			/* the numerics of the records that are not an integer and a scale, reset by each build */
 } SiftSrcWide;
 
 /* The entries of the rows of `lanes` (the lane vectors of def, as sift_col_read_lanes gives them), in the order of their first row */

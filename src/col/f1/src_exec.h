@@ -28,8 +28,6 @@ typedef struct SiftSrcDict
 	const char *(*get) (const void *gctx, uint32 code, uint32 *len, char *buf);
 	void		(*full) (const void *gctx, struct SiftSrcDict *self);
 	const void *gctx;
-	bool		numrec;			/* the entries are DNum records (agg/combo_int.h), one for each row, not numerics: a leaf only sums read (SiftSrcProvider.set_numsum) */
-	void		(*rec) (const void *gctx, uint32 row);	/* numrec: makes the record of a row whose scale is still WNUM_UNSET */
 } SiftSrcDict;
 
 /* The string of entry c: from the arrays, or read in the segment when the dictionary has none */
