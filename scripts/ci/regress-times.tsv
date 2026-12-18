@@ -1871,6 +1871,7 @@ table/net_sidecar	0.31
 table/nonowner_ddl_lock	0.15
 table/nonsuper_ddl	0.25
 table/options	0.39
+table/options_temp_drop	0.30
 table/options_unapplied	0.28
 table/page_limits	0.36
 table/page_tombstones	0.32
