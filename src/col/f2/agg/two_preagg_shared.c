@@ -221,25 +221,17 @@ two_preagg_shared_open_part(TwoSharedScan *shared, Relation rel, const SiftF2Gra
 	dlp = sift_derived_list_open_query(rel, part);
 	if (dlp != NULL)
 	{
-		bool		reused = false;
-
 		sift_derived_apply_lookup_cert(stored != NULL ? &stored->ledger : NULL, record,
 									   &dlp->hdr.entity_stamp, &dlp->hdr.lookup_stamp);
-		for (int j = 0; j < shared->npart_cache; j++)
-			if (sift_derived_list_mvcc_reuse(dlp, shared->part_cache[j].derived))
-			{
-				dlp->lookup_stale = false;
-				reused = true;
-				break;
-			}
-		if (!reused)
+		dlp->lookup_stale = !sift_derived_list_mvcc_cached(&shared->mvcc_cache, shared->part_cx, dlp, snap);
+		if (dlp->lookup_stale && !sift_derived_list_mvcc_bypass(dlp, snap))
 		{
-			dlp->lookup_stale = !sift_derived_list_mvcc_ok(dlp, o->snap);
-			if (dlp->lookup_stale && !sift_derived_list_mvcc_bypass(dlp, o->snap))
-			{
-				sift_derived_list_close(dlp);
-				dlp = NULL;
-			}
+		dlp->lookup_stale = !sift_derived_list_mvcc_cached(&shared->mvcc_cache, shared->part_cx, dlp, o->snap);
+		if (dlp->lookup_stale && !sift_derived_list_mvcc_bypass(dlp, o->snap))
+		{
+			sift_derived_list_close(dlp);
+			dlp = NULL;
+		}
 		}
 	}
 	if (dlp != NULL)

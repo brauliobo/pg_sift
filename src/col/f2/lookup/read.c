@@ -705,49 +705,6 @@ sift_derived_list_mvcc_ok(const SiftDerivedListPart *dlp, Snapshot snap)
 }
 
 bool
-sift_derived_list_mvcc_reuse(const SiftDerivedListPart *dlp, const SiftDerivedListPart *prev)
-{
-	const SiftDerivedListHdr *a,
-			   *b;
-
-	if (dlp == NULL || prev == NULL || prev->lookup_stale)
-		return false;
-	a = &dlp->hdr;
-	b = &prev->hdr;
-	if ((a->flags & SIFT_DERIVED_LIST_BYPASS_ONLY) != (b->flags & SIFT_DERIVED_LIST_BYPASS_ONLY))
-		return false;
-	if (a->entity_relid != b->entity_relid || a->entity_jrnl_oid != b->entity_jrnl_oid ||
-		memcmp(&a->entity_rel_loc, &b->entity_rel_loc, sizeof(a->entity_rel_loc)) != 0 ||
-		memcmp(&a->entity_jrnl_loc, &b->entity_jrnl_loc, sizeof(a->entity_jrnl_loc)) != 0 ||
-		memcmp(&a->entity_stamp, &b->entity_stamp, sizeof(a->entity_stamp)) != 0 ||
-		a->entity_pk_attnum != b->entity_pk_attnum || a->entity_attr_attnum != b->entity_attr_attnum)
-		return false;
-	if (a->lookup_relid != b->lookup_relid || a->lookup_jrnl_oid != b->lookup_jrnl_oid ||
-		memcmp(&a->lookup_rel_loc, &b->lookup_rel_loc, sizeof(a->lookup_rel_loc)) != 0 ||
-		memcmp(&a->lookup_jrnl_loc, &b->lookup_jrnl_loc, sizeof(a->lookup_jrnl_loc)) != 0 ||
-		memcmp(&a->lookup_stamp, &b->lookup_stamp, sizeof(a->lookup_stamp)) != 0 ||
-		a->lk_attr_attnum != b->lk_attr_attnum ||
-		memcmp(a->lk_key_attnum, b->lk_key_attnum, sizeof(a->lk_key_attnum)) != 0 ||
-		memcmp(a->out_attnum, b->out_attnum, sizeof(a->out_attnum)) != 0)
-		return false;
-	if ((dlp->where == NULL) != (prev->where == NULL) ||
-		(dlp->where != NULL && strcmp(dlp->where, prev->where) != 0))
-		return false;
-	{
-		const Oid	oids[4] = {a->entity_relid, a->entity_jrnl_oid, a->lookup_relid, a->lookup_jrnl_oid};
-
-		for (int i = 0; i < 4; i++)
-			if (!ConditionalLockRelationOid(oids[i], AccessShareLock))
-			{
-				while (i-- > 0)
-					UnlockRelationOid(oids[i], AccessShareLock);
-				return false;
-			}
-	}
-	return true;
-}
-
-bool
 sift_derived_list_mvcc_bypass(const SiftDerivedListPart *dlp, Snapshot snap)
 {
 	const bool	has_v2 = dlp->deps_loaded ? dlp->deps_v2_slots != NULL :
@@ -776,6 +733,8 @@ sift_derived_list_unlock(const SiftDerivedListPart *dlp)
 {
 	const SiftDerivedListHdr *h = &dlp->hdr;
 
+	if (dlp->mvcc_cached)
+		return;
 	UnlockRelationOid(h->lookup_jrnl_oid, AccessShareLock);
 	UnlockRelationOid(h->lookup_relid, AccessShareLock);
 	UnlockRelationOid(h->entity_jrnl_oid, AccessShareLock);

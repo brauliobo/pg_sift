@@ -30,51 +30,6 @@
 #include "core/maint/sched.h"
 #include "core/memtrack.h"
 
-SiftDictEnc *
-sift_preagg_index_dictionary(Relation rel, const SiftPart *part, int leaf)
-{
-	const SiftPartDict *base = sift_part_dict_load(rel, part, leaf, SIFT_DICT_KIND_STR);
-	SiftDictEnc *d;
-
-	if (base == NULL)
-		return NULL;
-	d = palloc(sizeof(*d));
-	*d = (SiftDictEnc) {.n = base->n,.p = palloc_array(const char *, base->n),.len = palloc_array(uint32, base->n)};
-	for (uint32 k = 0; k < d->n; k++)
-	{
-		d->p[k] = base->bytes + base->off[k];
-		d->len[k] = base->off[k + 1] - base->off[k];
-	}
-	return d;
-}
-
-static bool
-add_granule(SiftPreaggBuild *pa, SiftPreaggStream *stream, SiftDerivedListBuild *lookup, uint32 g, uint32 slot, const SiftGranuleDesc *gd,
-			const SiftPreaggPartInput *input, const SiftPreaggIndexSpec *spec, const bool *want,
-			const bool *phys_want, const bool *pred_want, const bool *pred_phys,
-			const SiftDictEnc *const *dicts, SiftPreaggImage *images)
-{
-	const SiftF2Store *store = input->base->store;
-	SiftColIn *cols = palloc_array(SiftColIn, store->spec.ncols);
-	const bool *selected;
-	int nrows = gd->nrows;
-
-	if (sift_preagg_read_granule(input, spec, g, gd, want, phys_want, pred_want, pred_phys,
-								 dicts, images, cols, &selected, &nrows))
-	{
-		if (lookup != NULL)
-			return sift_derived_list_add(lookup, slot, cols, nrows, dicts, gd->data_len, selected);
-		if (stream != NULL)
-			return sift_preagg_stream_add(stream, cols, nrows, dicts, selected, gd->data_len);
-		return sift_preagg_v2_add_selected(pa, slot, cols, nrows, dicts, selected, gd->data_len);
-	}
-	if (lookup != NULL)
-		sift_derived_list_skip_granule(lookup, slot);
-	else if (pa != NULL)
-		sift_preagg_v2_skip_granule(pa, slot);
-	return false;
-}
-
 static void
 write_payload(Relation index, SiftPartIn *in, SiftDerivedRecord *record, SiftDerivedBuild *build)
 {
@@ -607,7 +562,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 				}
 				else
 				{
-					complete &= add_granule(pa, stream, lookup, g, slot, &dir[g], &input, spec, want, phys_want, pred_want, pred_phys, dicts, images);
+					complete &= sift_preagg_add_granule(pa, stream, lookup, g, slot, &dir[g], &input, spec, want, phys_want, pred_want, pred_phys, dicts, images);
 					build->granules_read++;
 					build->base_rows_rescanned += dir[g].nrows;
 					SIFT_PREAGG_STAT_ADD(base_rows_rescanned, dir[g].nrows);
@@ -617,7 +572,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 			}
 			else
 			{
-				complete &= add_granule(pa, stream, lookup, g, slot, &dir[g], &input, spec, want, phys_want, pred_want, pred_phys, dicts, images);
+				complete &= sift_preagg_add_granule(pa, stream, lookup, g, slot, &dir[g], &input, spec, want, phys_want, pred_want, pred_phys, dicts, images);
 				build->granules_read++;
 				build->base_rows_rescanned += dir[g].nrows;
 				SIFT_PREAGG_STAT_ADD(base_rows_rescanned, dir[g].nrows);

@@ -1,0 +1,40 @@
+{
+  "operation": "col.journal",
+  "feature": "lookup mvcc and zone cache",
+  "variant": "lookup_mvcc",
+  "entry": "col/f2/journal.c@f2_unchanged",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "lookup_mvcc",
+  "phase": "lookup_mvcc",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/journal.c@f2_unchanged",
+    "col/f2/journal_trim.c@restore_empty_header",
+    "col/f2/agg/two_preagg_derived_mvcc.c@sift_derived_list_mvcc_cached",
+    "col/f2/agg/preagg_dist.c@sift_agg_preagg_read_zones"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "col/f2/journal.c@f2_unchanged",
+  "sites": {
+    "restore_empty_header.visits": "col/f2/journal_trim.c@restore_empty_header",
+    "mvcc_check_cached.visits": "col/f2/agg/two_preagg_derived_mvcc.c@sift_derived_list_mvcc_cached",
+    "preagg_read_zones.visits": "col/f2/agg/preagg_dist.c@sift_agg_preagg_read_zones"
+  },
+  "resources": [
+    ["f2_unchanged.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["restore_empty_header.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["mvcc_check_cached.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["preagg_read_zones.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_journal/lookup_mvcc",
+  "fixture": "test/sql/col/f2/lookup_mvcc_single_pass_and_zone_cache.sql",
+  "path": "single-pass journal unchanged check, MVCC verdict cache, and zone cache",
+  "oracle": "exact EXCEPT ALL parity with stock PostgreSQL and bounded buffer touches",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

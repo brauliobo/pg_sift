@@ -443,6 +443,7 @@ typedef struct TwoPreaggCtx
 	List	   *static_quals_canon;
 	bool		static_quals_ready;
 	List	   *qual_cache;
+	List	   *mvcc_cache;
 	TwoCompIndex comp_ix;
 	TwoSharedComp *shared_comp;
 	TwoSpineState sp;

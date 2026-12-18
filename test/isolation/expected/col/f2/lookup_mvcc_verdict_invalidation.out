@@ -1,0 +1,79 @@
+Parsed test spec with 3 sessions
+
+starting permutation: s1run s2rr s3begin s3upd s1run s3commit s1run s2run s2end s2run s3reset s3vacuum s1run
+col_maintain
+------------
+t           
+(1 row)
+
+step s1run: SELECT iso_lk_check();
+iso_lk_check      
+------------------
+diff=0/0 changed=f
+(1 row)
+
+step s2rr: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) > 0 AS snap_ready FROM iso_lk_rules;
+snap_ready
+----------
+t         
+(1 row)
+
+step s3begin: BEGIN;
+step s3upd: UPDATE iso_lk_rules SET label = 'L_changed' WHERE kind = 'k0' AND tag = 't1' AND code = 'c1';
+step s1run: SELECT iso_lk_check();
+iso_lk_check      
+------------------
+diff=0/0 changed=f
+(1 row)
+
+step s3commit: COMMIT;
+step s1run: SELECT iso_lk_check();
+iso_lk_check      
+------------------
+diff=0/0 changed=t
+(1 row)
+
+step s2run: SELECT iso_lk_check();
+iso_lk_check      
+------------------
+diff=0/0 changed=f
+(1 row)
+
+step s2end: COMMIT;
+step s2run: SELECT iso_lk_check();
+iso_lk_check      
+------------------
+diff=0/0 changed=t
+(1 row)
+
+step s3reset: UPDATE iso_lk_rules SET label = 'L_t1' WHERE kind = 'k0' AND tag = 't1' AND code = 'c1';
+step s3vacuum: VACUUM iso_lk_rules;
+step s1run: SELECT iso_lk_check();
+iso_lk_check      
+------------------
+diff=0/0 changed=f
+(1 row)
+
+
+starting permutation: s1run s3begin s3upd s3abort s3vacuum s1run
+col_maintain
+------------
+t           
+(1 row)
+
+step s1run: SELECT iso_lk_check();
+iso_lk_check      
+------------------
+diff=0/0 changed=f
+(1 row)
+
+step s3begin: BEGIN;
+step s3upd: UPDATE iso_lk_rules SET label = 'L_changed' WHERE kind = 'k0' AND tag = 't1' AND code = 'c1';
+step s3abort: ROLLBACK;
+step s3vacuum: VACUUM iso_lk_rules;
+step s1run: SELECT iso_lk_check();
+iso_lk_check      
+------------------
+diff=0/0 changed=f
+(1 row)
+

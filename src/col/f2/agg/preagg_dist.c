@@ -8,6 +8,7 @@
 #include "utils/memutils.h"
 
 #include "col/f2/f2.h"
+#include "core/bounds.h"
 #include "col/f2/agg/preagg_dist.h"
 #include "col/f2/agg/preagg_elem.h"
 #include "col/f2/part/pin_scan.h"
@@ -73,7 +74,6 @@ sift_agg_preagg_zone_const_part_ok(const SiftF2GranOffer *o, int raw_leaf, int p
 			break;
 		}
 	}
-	pfree(unconstify(SiftZone *, zones));
 	return ok;
 }
 
@@ -126,18 +126,25 @@ sift_agg_preagg_dist_score(const uint8 *dist_mode, int naggs)
 const SiftZone *
 sift_agg_preagg_read_zones(const SiftF2GranOffer *o, MemoryContext pcx, int phys)
 {
-	const SiftSecDirEntry *zs = sift_part_section(o->part, SEC_ZONES);
-	const uint32 ng = o->part->hdr.ngranules;
+	sift_phase_visit(sift_resource_id(col_journal_lookup_mvcc, preagg_read_zones_visits, count));
+	SiftPart   *part = unconstify(SiftPart *, o->part);
+	const SiftSecDirEntry *zs = sift_part_section(part, SEC_ZONES);
+	const uint32 ng = part->hdr.ngranules;
 	SiftZone   *z;
-	MemoryContext old;
+	MemoryContext cx;
 
-	if (zs == NULL || phys < 0 || phys >= o->part->hdr.ncols ||
-		zs->len != (uint64) o->part->hdr.ncols * ng * sizeof(SiftZone))
+	(void) pcx;
+	if (zs == NULL || phys < 0 || phys >= part->hdr.ncols ||
+		zs->len != (uint64) part->hdr.ncols * ng * sizeof(SiftZone))
 		return NULL;
-	old = MemoryContextSwitchTo(pcx);
-	z = palloc(ng * sizeof(SiftZone));
-	sift_part_read_section_bytes(o->rel, o->part, zs, (uint64) phys * ng * sizeof(SiftZone), (uint64) ng * sizeof(SiftZone), z);
-	MemoryContextSwitchTo(old);
+	if (part->zone_cache != NULL && part->zone_cache[phys] != NULL)
+		return (const SiftZone *) part->zone_cache[phys];
+	cx = GetMemoryChunkContext(part);
+	if (part->zone_cache == NULL)
+		part->zone_cache = MemoryContextAllocZero(cx, part->hdr.ncols * sizeof(*part->zone_cache));
+	z = MemoryContextAlloc(cx, ng * sizeof(SiftZone));
+	sift_part_read_section_bytes(o->rel, part, zs, (uint64) phys * ng * sizeof(SiftZone), (uint64) ng * sizeof(SiftZone), z);
+	part->zone_cache[phys] = z;
 	return z;
 }
 

@@ -11,6 +11,7 @@ typedef struct SiftDerivedListBindCtx
 	const SiftTwoExtPlan *ext;
 	MemoryContext cache_cx;
 	List	   *qual_cache;
+	List	   *mvcc_cache;
 	bool		static_quals_ready;
 	List	   *static_quals_canon;
 	List	   *validations;
@@ -27,6 +28,8 @@ extern bool sift_derived_list_gran_ok(const SiftDerivedListPart *derived, const 
 extern bool sift_derived_list_granule_current(SiftDerivedListBindCtx *lctx, SiftDerivedListPart *lookup,
 											  const SiftF2GranOffer *o, const SiftDerivedRecord *record);
 extern void sift_derived_list_close_validations(List *validations);
+extern bool sift_derived_list_mvcc_cached(List **cache, MemoryContext cache_cx, SiftDerivedListPart *dlp, Snapshot snap);
+extern void sift_derived_list_close_mvcc_cache(List *mvcc_cache);
 
 extern void two_preagg_bind_granule(TwoPreaggCtx *ctx, const SiftF2GranOffer *o);
 extern bool two_preagg_bind_or_try_granule(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, TwoPreaggTryFn try_fn);

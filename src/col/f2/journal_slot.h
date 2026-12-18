@@ -1,6 +1,10 @@
 #ifndef SIFT_F2_JOURNAL_SLOT_H
 #define SIFT_F2_JOURNAL_SLOT_H
 
+#define KJ_GEN			1
+#define JH(p)			((SiftKeyJrnlHeader *) SiftPageGetData(p))
+#define JP(p)			((SiftKeyJrnlPage *) SiftPageGetData(p))
+
 static inline uint16
 slot_ver(const SiftKeyJrnlPage *jp)
 {
@@ -108,7 +112,7 @@ slot_decode_edit(const SiftKeyJrnlPage *jp, int i, SiftKeyJrnlEdit *out)
 		kj_legacy_decode_fields(jp->rec[i].kind, jp->rec[i].key, jp->rec[i].xid, out);
 }
 
-static SiftKeyJrnlSummary *
+static inline SiftKeyJrnlSummary *
 slot_summary(Page page)
 {
 	SiftKeyJrnlPage *jp = JP(page);
@@ -116,7 +120,7 @@ slot_summary(Page page)
 	return (SiftKeyJrnlSummary *) ((char *) jp->rec + (size_t) jp->nrec * slot_rec_size(jp));
 }
 
-static SiftKeyJrnlSummary
+static inline SiftKeyJrnlSummary
 slot_stats(Page page)
 {
 	if (JP(page)->version & SIFT_KJ_SUMMARY)
@@ -124,7 +128,7 @@ slot_stats(Page page)
 	return (SiftKeyJrnlSummary) {.attrs = JP(page)->nrec ? UINT64_MAX : 0};
 }
 
-static void
+static inline void
 slot_finish(Page page, SiftKeyJrnlSummary summary, bool clean)
 {
 	SiftKeyJrnlPage *jp = JP(page);
@@ -137,13 +141,13 @@ slot_finish(Page page, SiftKeyJrnlSummary summary, bool clean)
 	sift_page_seal(page);
 }
 
-static void
+static inline void
 slot_seal(Page page)
 {
 	slot_finish(page, (SiftKeyJrnlSummary) {0}, true);
 }
 
-static bool
+static inline bool
 slot_valid(Page page)
 {
 	const SiftKeyJrnlPage *jp = JP(page);
@@ -195,6 +199,34 @@ journal_hint_update(Relation index, uint16 bit, bool full)
 		sift_col_rel(index)->journal_full_mask |= bit;
 	else
 		sift_col_rel(index)->journal_full_mask &= (uint16) ~bit;
+}
+
+typedef struct XidMemo
+{
+	TransactionId xid[64];
+	bool		aborted[64];
+} XidMemo;
+
+static inline bool
+xid_aborted(XidMemo *m, TransactionId xid)
+{
+	int			s = xid % lengthof(m->xid);
+
+	if (m->xid[s] != xid)
+	{
+		m->aborted[s] = !TransactionIdIsCurrentTransactionId(xid) && !TransactionIdIsInProgress(xid) && !TransactionIdDidCommit(xid);
+		m->xid[s] = xid;
+	}
+	return m->aborted[s];
+}
+
+static inline void
+summary_add(SiftKeyJrnlSummary *s, TransactionId xid, uint64 attrs)
+{
+	if (!TransactionIdIsNormal(s->min_xid) || TransactionIdPrecedes(xid, s->min_xid))
+		s->min_xid = xid;
+	s->max_xid = later(s->max_xid, xid);
+	s->attrs |= attrs;
 }
 
 #endif

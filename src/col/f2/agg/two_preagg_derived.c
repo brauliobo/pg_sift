@@ -178,7 +178,7 @@ sift_derived_list_bind_part(SiftDerivedListBindCtx *lctx, const SiftF2GranOffer 
 	sift_derived_apply_lookup_cert(stored != NULL ? &stored->ledger : NULL, record,
 								   &dlp->hdr.entity_stamp, &dlp->hdr.lookup_stamp);
 	/* The builder omits the section if any probed key has more than one match. */
-	dlp->lookup_stale = !sift_derived_list_mvcc_ok(dlp, o->snap);
+	dlp->lookup_stale = !sift_derived_list_mvcc_cached(&lctx->mvcc_cache, lctx->cache_cx, dlp, o->snap);
 	if (dlp->lookup_stale && !sift_derived_list_mvcc_bypass(dlp, o->snap))
 	{
 		sift_derived_list_close(dlp);
@@ -197,12 +197,14 @@ two_preagg_derived_bind_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, Relati
 {
 	SiftDerivedListBindCtx lctx = {
 		.u = ctx->u, .ext = ctx->ext, .cache_cx = ctx->gcx,
-		.qual_cache = ctx->qual_cache, .static_quals_ready = ctx->static_quals_ready,
+		.qual_cache = ctx->qual_cache, .mvcc_cache = ctx->mvcc_cache,
+		.static_quals_ready = ctx->static_quals_ready,
 		.static_quals_canon = ctx->static_quals_canon
 	};
 	SiftDerivedListPart *dlp = sift_derived_list_bind_part(&lctx, o, source, part, stored, record);
 
 	ctx->qual_cache = lctx.qual_cache;
+	ctx->mvcc_cache = lctx.mvcc_cache;
 	ctx->static_quals_ready = lctx.static_quals_ready;
 	ctx->static_quals_canon = lctx.static_quals_canon;
 	return dlp;
@@ -256,6 +258,8 @@ two_preagg_close_stored(TwoPreaggCtx *ctx)
 		}
 		ctx->derived_cubes = NULL;
 	}
+	sift_derived_list_close_mvcc_cache(ctx->mvcc_cache);
+	ctx->mvcc_cache = NIL;
 	if (!ctx->stored_shared)
 		foreach_ptr(SiftPreaggStored, stored, ctx->stored)
 			sift_preagg_stored_close(stored);

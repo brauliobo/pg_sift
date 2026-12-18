@@ -874,6 +874,7 @@ sift_agg_unnest_two_level_multi(SiftTwoSharedArm *arms, int narms,
 				sift_derived_list_unlock(sh.part_cache[i].derived);
 				sift_derived_list_close(sh.part_cache[i].derived);
 			}
+		sift_derived_list_close_mvcc_cache(sh.mvcc_cache);
 		sift_preagg_stored_close_list(cohort_stored);
 		MemoryContextDelete(sh_cx);
 	}

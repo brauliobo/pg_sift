@@ -318,7 +318,7 @@ test_600_row_single_txn(void)
 
 	mock_reset(77);
 	push_batch(500, 1, 600);
-	SIFT_CHECKF(read_header(&mock_rel, &h), "header readable");
+	SIFT_CHECKF(sift_f2_journal_read_header(&mock_rel, &h), "header readable");
 	trim = journal_trim(&mock_rel, &h);
 	SIFT_CHECKF(!trimmed(trim, 500), "600-row single txn must NOT trim stamp xmin=500 (trim=%u)", trim);
 	collect_all_keys(&h, 500, &l);
@@ -340,7 +340,7 @@ test_multi_slot_capacity_and_abort_reclaim(void)
 	mock_aborted_xids[mock_naborted++] = 400;
 	/* Now write 2,000 committed records under xid 501 — must reclaim aborted slots without advancing trim */
 	push_batch(501, 1, 2000);
-	SIFT_CHECKF(read_header(&mock_rel, &h), "header readable");
+	SIFT_CHECKF(sift_f2_journal_read_header(&mock_rel, &h), "header readable");
 	trim = journal_trim(&mock_rel, &h);
 	SIFT_CHECKF(!trimmed(trim, 450), "reclaiming aborted records must NOT raise trim past 450 (trim=%u)", trim);
 	collect_all_keys(&h, 450, &l);
@@ -355,7 +355,7 @@ test_multi_slot_capacity_and_abort_reclaim(void)
 
 		for (int s = 0; s < SIFT_KJ_SLOTS; s++)
 		{
-			SiftKeyJrnlPage *jp = read_slot(&mock_rel, &h, s);
+			SiftKeyJrnlPage *jp = sift_f2_journal_read_slot(&mock_rel, &h, s);
 
 			if (jp != NULL)
 			{
@@ -377,7 +377,7 @@ test_true_overflow_evicts_oldest(void)
 	/* Fill all 16 slots with committed xids 200..215 (506 each = 8096 total) */
 	for (int s = 0; s < SIFT_KJ_SLOTS; s++)
 		push_batch((TransactionId) (200 + s), (int64) s * 1000, SIFT_KJ_CAP);
-	SIFT_CHECKF(read_header(&mock_rel, &h), "header readable");
+	SIFT_CHECKF(sift_f2_journal_read_header(&mock_rel, &h), "header readable");
 	trim = journal_trim(&mock_rel, &h);
 	SIFT_CHECKF(!trimmed(trim, 200), "exact 16*506 full capacity does not trim (trim=%u)", trim);
 
@@ -410,7 +410,7 @@ test_xid_wraparound_horizon(void)
 		for (int s = 0; s < SIFT_KJ_SLOTS; s++)
 			push_batch((TransactionId) (MaxTransactionId - 100 - s), (int64) s * 1000, SIFT_KJ_CAP);
 		push_batch(mock_next_xid, 500000, 10);
-		SIFT_CHECKF(read_header(&mock_rel, &h), "header readable near wraparound");
+		SIFT_CHECKF(sift_f2_journal_read_header(&mock_rel, &h), "header readable near wraparound");
 		SIFT_CHECKF(TransactionIdIsNormal(journal_trim(&mock_rel, &h)), "journal_trim stays normal near wraparound (got %u)", journal_trim(&mock_rel, &h));
 	}
 }
@@ -430,9 +430,9 @@ test_slot_upgrade(void)
 	jp->rec[0] = (SiftKeyJrnlRec) {.key = 5,.xid = 160,.kind = SIFT_KJ_CHG};
 	SiftPageSetUsed(page, offsetof(SiftKeyJrnlPage, rec) + sizeof(SiftKeyJrnlRec));
 	sift_page_seal(page);
-	SIFT_CHECK(read_header(&mock_rel, &h));
+	SIFT_CHECK(sift_f2_journal_read_header(&mock_rel, &h));
 	SIFT_CHECK(slot_stats(page).attrs == UINT64_MAX);
-	SiftKeyJrnlPage *copy = read_slot(&mock_rel, &h, 0);
+	SiftKeyJrnlPage *copy = sift_f2_journal_read_slot(&mock_rel, &h, 0);
 
 	SIFT_CHECK(copy->rec[0].key == 5);
 	pfree(copy);
@@ -452,7 +452,7 @@ test_slot_upgrade(void)
 		jp->rec[i] = (SiftKeyJrnlRec) {.key = i,.xid = 160,.kind = SIFT_KJ_CHG};
 	SiftPageSetUsed(page, offsetof(SiftKeyJrnlPage, rec) + jp->nrec * sizeof(SiftKeyJrnlRec));
 	sift_page_seal(page);
-	copy = read_slot(&mock_rel, &h, 0);
+	copy = sift_f2_journal_read_slot(&mock_rel, &h, 0);
 	SIFT_CHECK(copy->nrec == SIFT_KJ_LEGACY_CAP && copy->rec[copy->nrec - 1].key == copy->nrec - 1);
 	pfree(copy);
 	SIFT_CHECK(!sift_f2_journal_trim(&mock_rel));

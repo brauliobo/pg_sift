@@ -112,6 +112,7 @@ struct TwoSharedScan
 	int			ndist_cache;
 	TwoSharedPartEntry part_cache[16];
 	int			npart_cache;
+	List	   *mvcc_cache;
 	MemoryContext cache_cx;
 	MemoryContext span_cx;
 	MemoryContext part_cx;

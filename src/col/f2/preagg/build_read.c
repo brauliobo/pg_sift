@@ -9,7 +9,9 @@
 #include "col/f2/derived/derived.h"
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/am.h"
+#include "col/f2/lookup/build.h"
 #include "col/f2/preagg/build_read.h"
+#include "col/f2/preagg/build_stream.h"
 #include "col/f2/preagg/cd_stamp.h"
 #include "col/f2/preagg/index_range.h"
 #include "col/f2/preagg/stats_test.h"
@@ -381,3 +383,47 @@ sift_preagg_read_granule(const SiftPreaggPartInput *input, const SiftPreaggIndex
 	return true;
 }
 
+SiftDictEnc *
+sift_preagg_index_dictionary(Relation rel, const SiftPart *part, int leaf)
+{
+	const SiftPartDict *base = sift_part_dict_load(rel, part, leaf, SIFT_DICT_KIND_STR);
+	SiftDictEnc *d;
+
+	if (base == NULL)
+		return NULL;
+	d = palloc(sizeof(*d));
+	*d = (SiftDictEnc) {.n = base->n,.p = palloc_array(const char *, base->n),.len = palloc_array(uint32, base->n)};
+	for (uint32 k = 0; k < d->n; k++)
+	{
+		d->p[k] = base->bytes + base->off[k];
+		d->len[k] = base->off[k + 1] - base->off[k];
+	}
+	return d;
+}
+
+bool
+sift_preagg_add_granule(SiftPreaggBuild *pa, SiftPreaggStream *stream, SiftDerivedListBuild *lookup, uint32 g, uint32 slot, const SiftGranuleDesc *gd,
+			const SiftPreaggPartInput *input, const SiftPreaggIndexSpec *spec, const bool *want,
+			const bool *phys_want, const bool *pred_want, const bool *pred_phys,
+			const SiftDictEnc *const *dicts, SiftPreaggImage *images)
+{
+	const SiftF2Store *store = input->base->store;
+	SiftColIn *cols = palloc_array(SiftColIn, store->spec.ncols);
+	const bool *selected;
+	int nrows = gd->nrows;
+
+	if (sift_preagg_read_granule(input, spec, g, gd, want, phys_want, pred_want, pred_phys,
+								 dicts, images, cols, &selected, &nrows))
+	{
+		if (lookup != NULL)
+			return sift_derived_list_add(lookup, slot, cols, nrows, dicts, gd->data_len, selected);
+		if (stream != NULL)
+			return sift_preagg_stream_add(stream, cols, nrows, dicts, selected, gd->data_len);
+		return sift_preagg_v2_add_selected(pa, slot, cols, nrows, dicts, selected, gd->data_len);
+	}
+	if (lookup != NULL)
+		sift_derived_list_skip_granule(lookup, slot);
+	else if (pa != NULL)
+		sift_preagg_v2_skip_granule(pa, slot);
+	return false;
+}

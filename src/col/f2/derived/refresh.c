@@ -923,3 +923,25 @@ sift_derived_maintain(Oid indexoid, MaintainResult *res)
 	res->busy = res->step == SIFT_MSTEP_BUSY;
 	table_close(heap, AccessShareLock);
 }
+
+void
+sift_derived_note_prev_tail(const SiftDerivedLedger *previous, int pos,
+							uint64 last_prev_gen, SiftDerivedBuild *build)
+{
+	sift_phase_visit(sift_resource_id(col_derived_stream, derived_note_prev_tail_visits, count));
+	if (previous == NULL || build->has_missing_prev)
+		return;
+	while (pos < previous->n)
+	{
+		SiftDerivedRecord tail;
+
+		sift_derived_get(previous, pos++, &tail);
+		if (sift_derived_is_synthetic_gen(tail.link.src_gen))
+			break;
+		if (tail.link.src_gen != last_prev_gen)
+		{
+			build->has_missing_prev = true;
+			break;
+		}
+	}
+}

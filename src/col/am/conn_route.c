@@ -107,6 +107,8 @@ sift_jrnl_unchanged(Relation heap, Relation index, const SiftConnStamp *stamp, S
 
 	if (stamp == NULL)
 		return true;
+	if (JOURNAL_OF(index)->unchanged != NULL)
+		return JOURNAL_OF(index)->unchanged(heap, index, stamp, snap);
 	cx = AllocSetContextCreate(CurrentMemoryContext, "sift dimension journal", ALLOCSET_SMALL_SIZES);
 	old = MemoryContextSwitchTo(cx);
 	ok = sift_jrnl_vouches(heap, index, stamp, snap) == SIFT_CONN_OK &&

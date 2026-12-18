@@ -232,7 +232,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `95194a3961ddc977d7b2bea9b3bf1a8d927f59050c00846681dbbc01c5b72eee`.
+Schema 1, `9c9f55f4d4f94e16b51a515e2568791207ad86a8d955ca22030c1c54be8222d9`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -689,6 +689,8 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.derived.lineage` | `relink_granules.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/merge_index.c@relink_granules` | `col_derived/lineage` |
 | `col.derived.lineage` | `source_granules_match.visits` | `count` | `observed` | `—` | `report` | `col/granule/part/write.c@source_granules_match` | `col_derived/lineage` |
 | `col.derived.lineage` | `write_rows.visits` | `count` | `observed` | `—` | `report` | `col/granule/part/write.c@write_rows` | `col_derived/lineage` |
+| `col.derived.locality` | `merge_settled_epochs.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger.c@merge_settled_epochs` | `col_derived/locality` |
+| `col.derived.locality` | `range_clean_in_plan.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/build_index.c@range_clean_in_plan` | `col_derived/locality` |
 | `col.derived.refresh` | `live_tail_part.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/idle_tail.c@live_tail_part` | `col_derived/refresh` |
 | `col.derived.refresh` | `move_idle_tail.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/idle_tail.c@sift_derived_move_idle_tail` | `col_derived/refresh` |
 | `col.derived.refresh` | `derived_refresh.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/refresh.c@sift_derived_refresh` | `col_derived/refresh` |
@@ -727,7 +729,7 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.derived.stream` | `derived_dir_write.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger_dir.c@sift_derived_dir_write` | `col_derived/stream` |
 | `col.derived.stream` | `build_parts.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/refresh.c@build_parts` | `col_derived/stream` |
 | `col.derived.stream` | `source_record.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/refresh.c@source_record` | `col_derived/stream` |
-| `col.derived.stream` | `derived_note_prev_tail.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/dirty_plan.c@sift_derived_note_prev_tail` | `col_derived/stream` |
+| `col.derived.stream` | `derived_note_prev_tail.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/refresh.c@sift_derived_note_prev_tail` | `col_derived/stream` |
 | `col.derived.stream` | `global_merge.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/contrib_tree.c@sift_preagg_contrib_tree_build` | `col_derived/stream` |
 | `col.derived.stream` | `merge_opened_parts.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/contrib_tree.c@build_contrib_node` | `col_derived/stream` |
 | `col.derived.stream` | `contrib_tree_finish.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/contrib_tree.c@sift_preagg_contrib_tree_finish` | `col_derived/stream` |
@@ -748,7 +750,7 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.journal.connect` | `keep_parent_key.visits` | `count` | `observed` | `—` | `report` | `col/scope/decl.c@keep_parent_key` | `col_journal/connect` |
 | `col.journal.update` | `changed_attrs.visits` | `count` | `observed` | `—` | `report` | `col/f2/journal.c@changed_attrs` | `col_journal/update` |
 | `col.journal.update` | `f2_journal_unaffected.visits` | `count` | `observed` | `—` | `report` | `col/f2/journal.c@sift_f2_journal_unaffected` | `col_journal/update` |
-| `col.journal.update` | `trim_slot.visits` | `count` | `observed` | `—` | `report` | `col/f2/journal.c@trim_slot` | `col_journal/update` |
+| `col.journal.update` | `trim_slot.visits` | `count` | `observed` | `—` | `report` | `col/f2/journal_trim.c@trim_slot` | `col_journal/update` |
 | `col.journal.update` | `write_into_slot.visits` | `count` | `observed` | `—` | `report` | `col/f2/journal.c@write_into_slot` | `col_journal/update` |
 | `col.journal.update` | `already_changed.visits` | `count` | `observed` | `—` | `report` | `col/f2/journal_hold.h@already_changed` | `col_journal/update` |
 | `col.journal.update` | `hold.visits` | `count` | `observed` | `—` | `report` | `col/f2/journal_hold.h@hold` | `col_journal/update` |
@@ -818,6 +820,10 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.lookup.raw_copy` | `copy_granule.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/raw_cube.c@sift_lookup_raw_copy_granule` | `col_lookup/raw_copy` |
 | `col.lookup.raw_copy` | `order_copied_dims.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/raw_cube.c@order_copied_dims` | `col_lookup/raw_copy` |
 | `col.lookup.raw_copy` | `source_view.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/raw_cube_remap.c@sift_raw_cube_source_view` | `col_lookup/raw_copy` |
+| `col.journal.lookup_mvcc` | `f2_unchanged.visits` | `count` | `observed` | `—` | `report` | `col/f2/journal.c@f2_unchanged` | `col_journal/lookup_mvcc` |
+| `col.journal.lookup_mvcc` | `restore_empty_header.visits` | `count` | `observed` | `—` | `report` | `col/f2/journal_trim.c@restore_empty_header` | `col_journal/lookup_mvcc` |
+| `col.journal.lookup_mvcc` | `mvcc_check_cached.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/two_preagg_derived_mvcc.c@sift_derived_list_mvcc_cached` | `col_journal/lookup_mvcc` |
+| `col.journal.lookup_mvcc` | `preagg_read_zones.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/preagg_dist.c@sift_agg_preagg_read_zones` | `col_journal/lookup_mvcc` |
 | `col.pack.publish` | `pack_batch.visits` | `count` | `observed` | `—` | `report` | `col/f2/pack.c@pack_batch` | `col_pack/publish` |
 | `col.pack.publish` | `pack_bins.visits` | `count` | `observed` | `—` | `report` | `col/f2/pack.c@pack_bins` | `col_pack/publish` |
 | `col.pack.publish` | `swap_to_slots.visits` | `count` | `observed` | `—` | `report` | `col/f2/pack.c@swap_to_slots` | `col_pack/publish` |

@@ -17,6 +17,8 @@ PREAGG_BUILD = col/f2/preagg/v2.c col/f2/preagg/engine.c col/f2/preagg/distinct.
 
 LIB_col/f2/preagg_join = core/par/arena.c col/f2/preagg/v2_read.c $(PREAGG_SOA) col/f2/preagg/decl.c
 LIB_col/f2/preagg_buckets = col/f2/preagg/decl.c
+LIB_col/f2/journal_flush = col/f2/journal_trim.c
+LIB_col/f2/journal_spill = col/f2/journal_trim.c
 LIB_col/f2/prefetch_plan = col/f2/prefetch/prefetch.c
 LIB_col/f2/vis_snapshots = col/f2/del/delvec.c
 LIB_col/f2/vac_sparse = col/f2/vac_sparse.c col/f2/tid/hash.c col/f2/vacuum/vm.c col/f2/del/delvec.c col/f2/col_delta/idx.c

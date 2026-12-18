@@ -18,6 +18,7 @@ typedef struct SiftColJournalOps
 	SiftConnWhy (*vouches) (Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap);
 	uint64		(*inserted_rows) (Relation heap, Relation index, const SiftConnStamp *stamp);
 	SiftConnWhy (*changed) (Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, bool heap_rows, SiftConnKeys *out);
+	bool		(*unchanged) (Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap);
 	bool		(*state) (Relation index, uint64 *lineage, uint64 *records);
 	void		(*alter) (Relation heap, Relation index);
 	Datum		(*fill) (Relation index, FunctionCallInfo fcinfo);

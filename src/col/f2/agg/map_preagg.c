@@ -136,6 +136,7 @@ sift_agg_map_preagg_end(SiftAggMapPreagg *m)
 	if (m->list_ext != NULL)
 	{
 		sift_derived_list_close_validations(m->list_bind.validations);
+		sift_derived_list_close_mvcc_cache(m->list_bind.mvcc_cache);
 		sift_mem_end(&m->validation_mem);
 	}
 	foreach_ptr(SiftPreaggStored, stored, m->stored)

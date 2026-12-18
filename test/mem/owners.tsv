@@ -3206,6 +3206,11 @@ col/f2/agg/preagg_cost.c	loop*2	map_qual_constrains_leaf
 col/f2/agg/preagg_cost_hdr.c	loop	hdr_sample_family_meta hdr_unpack_synopsis_stats sift_agg_preagg_cached_family_meta sift_agg_preagg_cached_header
 col/f2/agg/preagg_cost_hdr.c	loop*2	hdr_sample_cube_stats
 col/f2/agg/preagg_dist.c	allocate	sift_agg_preagg_elem_bind_init sift_agg_preagg_read_zones
+col/f2/agg/preagg_cost.c	loop	catalog_definition map_has_lookup_dim read_cost_facts_cb scale_cube_stats sift_agg_derived_map_preagg_cost sift_agg_derived_preagg_lookup_cost strip_relabel
+col/f2/agg/preagg_cost.c	loop*2	map_qual_constrains_leaf stored_equiv_rows
+col/f2/agg/preagg_cost_hdr.c	loop	hdr_unpack_synopsis_stats sift_agg_preagg_cached_family_meta sift_agg_preagg_cached_header
+col/f2/agg/preagg_cost_hdr.c	loop*2	hdr_sample_cube_stats hdr_sample_family_meta
+col/f2/agg/preagg_dist.c	allocate	sift_agg_preagg_elem_bind_init
 col/f2/agg/preagg_dist.c	allocate*2	sift_agg_preagg_dist_dvals_grow
 col/f2/agg/preagg_dist.c	allocate*3 loop	sift_agg_preagg_dist3_cells_ok
 col/f2/agg/preagg_dist.c	allocate*4	sift_agg_preagg_pred_bind_alloc
@@ -3497,8 +3502,7 @@ col/f2/agg/two_preagg_par.c	loop	batch_worker native_keys project_native reduce_
 col/f2/agg/two_preagg_par.c	loop*2	can_worker_reduce prep_gran release_gran
 col/f2/agg/two_preagg_par.c	loop*4	worker_reduce_gran
 col/f2/agg/two_preagg_par.c	loop*5	run_batch
-col/f2/agg/two_preagg_shared.c	allocate loop	two_preagg_shared_comp_get two_preagg_shared_read_gran
-col/f2/agg/two_preagg_shared.c	allocate loop*2	two_preagg_shared_open_part
+col/f2/agg/two_preagg_shared.c	allocate loop	two_preagg_shared_comp_get two_preagg_shared_open_part two_preagg_shared_read_gran
 col/f2/agg/two_preagg_shared.c	allocate*3 loop*2	two_preagg_shared_dim_get two_preagg_shared_sel_get
 col/f2/agg/two_preagg_shared.c	allocate*3 loop*3	two_preagg_shared_dist_get
 col/f2/agg/two_preagg_shared.c	callback	sift_agg_unnest_two_level
@@ -4449,21 +4453,23 @@ col/f2/inspect.c	loop sql	sift_index_size_breakdown
 col/f2/inspect.c	loop*2	census_pages_fast granule_bytes stream_bytes
 col/f2/inspect.c	loop*3	census_streams
 col/f2/inspect.c	sql	sift_shrink_detail
-col/f2/journal.c	allocate	read_slot
+col/f2/journal.c	allocate	read_slot_since
 col/f2/journal.c	allocate*2	collect_keys
 col/f2/journal.c	allocate*2 callback	f2_changed
 col/f2/journal.c	callback	f2_inserted_rows f2_take f2_vouches sift_f2_journal_on sift_f2_journal_ready
 col/f2/journal.c	callback loop	f2_state
-col/f2/journal.c	loop	journal_trim keys_unique new_lineage sift_f2_journal_check sift_f2_journal_trim slot_latest_xid
+col/f2/journal.c	loop	journal_trim keys_unique new_lineage slot_latest_xid
 col/f2/journal.c	loop*2	flush_index sift_f2_journal_flush track_state walk
 col/f2/journal.c	loop*3	append_run
-col/f2/journal.c	read	lock_page
-col/f2/journal.c	write	sift_f2_journal_make sift_f2_journal_raise_trim
+col/f2/journal.c	read	sift_f2_journal_lock_page
+col/f2/journal.c	write	sift_f2_journal_make
 col/f2/journal_create.c	allocate*2 loop	sift_f2_journal_create
 col/f2/journal_create.c	write	sift_f2_journal_set_anchor
 col/f2/journal_identity.c	loop	explicit_key_att sift_f2_journal_check_drop_notnull
 col/f2/journal_identity.c	loop*2	sift_f2_journal_consumer_key
 col/f2/journal_identity.c	read*2	peek_bound_att
+col/f2/journal_trim.c	loop	sift_f2_journal_check sift_f2_journal_trim
+col/f2/journal_trim.c	write	sift_f2_journal_raise_trim
 col/f2/key/enc.c	allocate*2	sift_key_val_cmp
 col/f2/key/enc.c	loop	enc_text put_be sift_key_enc_tuple sift_key_enc_val sift_key_spec_valid sift_key_tuple_cmp
 col/f2/key/enc.c	loop*2	numeric_spans
@@ -4627,7 +4633,7 @@ col/f2/lookup/raw_cube_remap.c	loop*6	canonicalize_raw_dims
 col/f2/lookup/read.c	allocate	sift_lookup_rdep_dirty_granules
 col/f2/lookup/read.c	allocate*2	derived_list_open_impl
 col/f2/lookup/read.c	loop	decode_prefix rdep_mark_dirty_keys read_dependencies where_attrs_mask
-col/f2/lookup/read.c	loop*2	sift_derived_list_mvcc_reuse sift_lookup_refs_current_rdep
+col/f2/lookup/read.c	loop*2	sift_lookup_refs_current_rdep
 col/f2/lookup/route.c	allocate	sift_lookup_route_open
 col/f2/lookup/route.c	allocate*2 loop*2	sift_lookup_route_affected
 col/f2/lookup/route.c	allocate*5 loop*7	sift_lookup_route_finish

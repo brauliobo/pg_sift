@@ -490,7 +490,7 @@
 	X(col_derived_stream_derived_dir_write_visits, col_derived_stream, count, observed, sum, visit, "derived_dir_write.visits", NULL, "report", "col/f2/derived/ledger_dir.c@sift_derived_dir_write", "") \
 	X(col_derived_stream_build_parts_visits, col_derived_stream, count, observed, sum, visit, "build_parts.visits", NULL, "report", "col/f2/derived/refresh.c@build_parts", "") \
 	X(col_derived_stream_source_record_visits, col_derived_stream, count, observed, sum, visit, "source_record.visits", NULL, "report", "col/f2/derived/refresh.c@source_record", "") \
-	X(col_derived_stream_derived_note_prev_tail_visits, col_derived_stream, count, observed, sum, visit, "derived_note_prev_tail.visits", NULL, "report", "col/f2/derived/dirty_plan.c@sift_derived_note_prev_tail", "") \
+	X(col_derived_stream_derived_note_prev_tail_visits, col_derived_stream, count, observed, sum, visit, "derived_note_prev_tail.visits", NULL, "report", "col/f2/derived/refresh.c@sift_derived_note_prev_tail", "") \
 	X(col_derived_stream_global_merge_visits, col_derived_stream, count, observed, sum, visit, "global_merge.visits", NULL, "report", "col/f2/preagg/contrib_tree.c@sift_preagg_contrib_tree_build", "") \
 	X(col_derived_stream_merge_opened_parts_visits, col_derived_stream, count, observed, sum, visit, "merge_opened_parts.visits", NULL, "report", "col/f2/preagg/contrib_tree.c@build_contrib_node", "") \
 	X(col_derived_stream_contrib_tree_finish_visits, col_derived_stream, count, observed, sum, visit, "contrib_tree_finish.visits", NULL, "report", "col/f2/preagg/contrib_tree.c@sift_preagg_contrib_tree_finish", "") \
@@ -511,7 +511,7 @@
 	X(col_journal_connect_keep_parent_key_visits, col_journal_connect, count, observed, sum, visit, "keep_parent_key.visits", NULL, "report", "col/scope/decl.c@keep_parent_key", "") \
 	X(col_journal_update_changed_attrs_visits, col_journal_update, count, observed, sum, visit, "changed_attrs.visits", NULL, "report", "col/f2/journal.c@changed_attrs", "") \
 	X(col_journal_update_f2_journal_unaffected_visits, col_journal_update, count, observed, sum, visit, "f2_journal_unaffected.visits", NULL, "report", "col/f2/journal.c@sift_f2_journal_unaffected", "") \
-	X(col_journal_update_trim_slot_visits, col_journal_update, count, observed, sum, visit, "trim_slot.visits", NULL, "report", "col/f2/journal.c@trim_slot", "") \
+	X(col_journal_update_trim_slot_visits, col_journal_update, count, observed, sum, visit, "trim_slot.visits", NULL, "report", "col/f2/journal_trim.c@trim_slot", "") \
 	X(col_journal_update_write_into_slot_visits, col_journal_update, count, observed, sum, visit, "write_into_slot.visits", NULL, "report", "col/f2/journal.c@write_into_slot", "") \
 	X(col_journal_update_already_changed_visits, col_journal_update, count, observed, sum, visit, "already_changed.visits", NULL, "report", "col/f2/journal_hold.h@already_changed", "") \
 	X(col_journal_update_hold_visits, col_journal_update, count, observed, sum, visit, "hold.visits", NULL, "report", "col/f2/journal_hold.h@hold", "") \
@@ -581,6 +581,10 @@
 	X(col_lookup_raw_copy_copy_granule_visits, col_lookup_raw_copy, count, observed, sum, visit, "copy_granule.visits", NULL, "report", "col/f2/lookup/raw_cube.c@sift_lookup_raw_copy_granule", "") \
 	X(col_lookup_raw_copy_order_copied_dims_visits, col_lookup_raw_copy, count, observed, sum, visit, "order_copied_dims.visits", NULL, "report", "col/f2/lookup/raw_cube.c@order_copied_dims", "") \
 	X(col_lookup_raw_copy_source_view_visits, col_lookup_raw_copy, count, observed, sum, visit, "source_view.visits", NULL, "report", "col/f2/lookup/raw_cube_remap.c@sift_raw_cube_source_view", "") \
+	X(col_journal_lookup_mvcc_f2_unchanged_visits, col_journal_lookup_mvcc, count, observed, sum, visit, "f2_unchanged.visits", NULL, "report", "col/f2/journal.c@f2_unchanged", "") \
+	X(col_journal_lookup_mvcc_restore_empty_header_visits, col_journal_lookup_mvcc, count, observed, sum, visit, "restore_empty_header.visits", NULL, "report", "col/f2/journal_trim.c@restore_empty_header", "") \
+	X(col_journal_lookup_mvcc_mvcc_check_cached_visits, col_journal_lookup_mvcc, count, observed, sum, visit, "mvcc_check_cached.visits", NULL, "report", "col/f2/agg/two_preagg_derived_mvcc.c@sift_derived_list_mvcc_cached", "") \
+	X(col_journal_lookup_mvcc_preagg_read_zones_visits, col_journal_lookup_mvcc, count, observed, sum, visit, "preagg_read_zones.visits", NULL, "report", "col/f2/agg/preagg_dist.c@sift_agg_preagg_read_zones", "") \
 	X(col_pack_publish_pack_batch_visits, col_pack_publish, count, observed, sum, visit, "pack_batch.visits", NULL, "report", "col/f2/pack.c@pack_batch", "") \
 	X(col_pack_publish_pack_bins_visits, col_pack_publish, count, observed, sum, visit, "pack_bins.visits", NULL, "report", "col/f2/pack.c@pack_bins", "") \
 	X(col_pack_publish_swap_to_slots_visits, col_pack_publish, count, observed, sum, visit, "swap_to_slots.visits", NULL, "report", "col/f2/pack.c@swap_to_slots", "") \

@@ -33,16 +33,13 @@
 #include "core/quarantine/quarantine.h"
 #include "core/steps.h"
 
-#define KJ_GEN			1
 #define KJ_HOLD_MAX		65536
-#define JH(p)			((SiftKeyJrnlHeader *) SiftPageGetData(p))
-#define JP(p)			((SiftKeyJrnlPage *) SiftPageGetData(p))
 
-#include "col/f2/journal_slot.h"
+#include "col/f2/journal_int.h"
 
 /* The page of the journal, locked and checked (the header and the pages of records have the magic, the checksum and the type) */
-static Buffer
-lock_page(Relation index, BlockNumber blk, int lockmode)
+Buffer
+sift_f2_journal_lock_page(Relation index, BlockNumber blk, int lockmode)
 {
 	Buffer		buf = sift_blk_read(index, blk, lockmode);
 	Page		page = BufferGetPage(buf);
@@ -56,21 +53,21 @@ lock_page(Relation index, BlockNumber blk, int lockmode)
 	return buf;
 }
 
-static BlockNumber
-anchor(Relation index)
+BlockNumber
+sift_f2_journal_anchor(Relation index)
 {
 	return sift_col_meta_read(index).jrnl_blk;
 }
 
-static bool
-read_header(Relation index, SiftKeyJrnlHeader *out)
+bool
+sift_f2_journal_read_header(Relation index, SiftKeyJrnlHeader *out)
 {
-	BlockNumber blk = anchor(index);
+	BlockNumber blk = sift_f2_journal_anchor(index);
 	Buffer		buf;
 
 	if (blk == InvalidBlockNumber)
 		return false;
-	buf = lock_page(index, blk, BUFFER_LOCK_SHARE);
+	buf = sift_f2_journal_lock_page(index, blk, BUFFER_LOCK_SHARE);
 	*out = *JH(BufferGetPage(buf));
 	UnlockReleaseBuffer(buf);
 	if (out->nslots != SIFT_KJ_SLOTS || out->lineage == 0)
@@ -78,22 +75,50 @@ read_header(Relation index, SiftKeyJrnlHeader *out)
 	return true;
 }
 
-/* The records of a page of this lineage, as a copy; NULL for a page of another one (the journal was made again since: it is empty) */
-static SiftKeyJrnlPage *
-read_slot(Relation index, const SiftKeyJrnlHeader *h, int slot)
+static bool
+trimmed(TransactionId trim, TransactionId xmin)
 {
-	Buffer		buf = lock_page(index, h->slot_blk[slot], BUFFER_LOCK_SHARE);
-	const SiftKeyJrnlPage *jp = JP(BufferGetPage(buf));
+	return TransactionIdIsNormal(trim) && TransactionIdPrecedes(xmin, trim);
+}
+
+/* The records of a page of this lineage that a reader from xmin needs, as a copy; NULL for a page of another lineage, an empty one or one
+ * whose records all precede xmin. With was_trimmed, a page trimmed past xmin is not copied and sets *was_trimmed. */
+static SiftKeyJrnlPage *
+read_slot_since(Relation index, const SiftKeyJrnlHeader *h, int slot, TransactionId xmin, bool *was_trimmed)
+{
+	Buffer		buf = sift_f2_journal_lock_page(index, h->slot_blk[slot], BUFFER_LOCK_SHARE);
+	Page		page = BufferGetPage(buf);
+	const SiftKeyJrnlPage *jp = JP(page);
 	const uint16 max_nrec = slot_max_nrec(jp);
-	Size		len = offsetof(SiftKeyJrnlPage, rec) + Min(jp->nrec, max_nrec) * slot_rec_size(jp);
 	SiftKeyJrnlPage *copy = NULL;
 
 	if (jp->nrec > max_nrec)
 		SIFT_CORRUPT(index, "Block %u: the key journal page holds %u records.", h->slot_blk[slot], jp->nrec);
 	if (jp->lineage == h->lineage)
-		copy = memcpy(palloc(len), jp, len);
+	{
+		if (was_trimmed != NULL && TransactionIdIsNormal(xmin) && trimmed(jp->trim, xmin))
+			*was_trimmed = true;
+		else if (jp->nrec > 0)
+		{
+			const SiftKeyJrnlSummary stats = slot_stats(page);
+
+			if (!TransactionIdIsNormal(xmin) || !TransactionIdIsNormal(stats.max_xid) || !TransactionIdPrecedes(stats.max_xid, xmin))
+			{
+				Size		len = offsetof(SiftKeyJrnlPage, rec) + jp->nrec * slot_rec_size(jp);
+
+				copy = memcpy(palloc(len), jp, len);
+			}
+		}
+	}
 	UnlockReleaseBuffer(buf);
 	return copy;
+}
+
+/* The records of a page of this lineage, as a copy; NULL for a page of another one or an empty one */
+SiftKeyJrnlPage *
+sift_f2_journal_read_slot(Relation index, const SiftKeyJrnlHeader *h, int slot)
+{
+	return read_slot_since(index, h, slot, InvalidTransactionId, NULL);
 }
 
 /* The first transaction id the records are complete from: the header's, or a later one a full page was emptied at */
@@ -104,7 +129,7 @@ journal_trim(Relation index, const SiftKeyJrnlHeader *h)
 
 	for (int s = 0; (h->flags & SIFT_KJ_HDR_EMPTY) == 0 && s < SIFT_KJ_SLOTS; s++)
 	{
-		Buffer		buf = lock_page(index, h->slot_blk[s], BUFFER_LOCK_SHARE);
+		Buffer		buf = sift_f2_journal_lock_page(index, h->slot_blk[s], BUFFER_LOCK_SHARE);
 		const SiftKeyJrnlPage *jp = JP(BufferGetPage(buf));
 
 		if (jp->lineage == h->lineage)
@@ -331,7 +356,7 @@ append_run(Relation index, const SiftKeyJrnlHeader *h, uint32 start_slot, const 
 			}
 			else if (!(skipped & bit))
 				continue;
-			Buffer		buf = lock_page(index, h->slot_blk[s], BUFFER_LOCK_EXCLUSIVE);
+			Buffer		buf = sift_f2_journal_lock_page(index, h->slot_blk[s], BUFFER_LOCK_EXCLUSIVE);
 			const SiftKeyJrnlPage *jp = JP(BufferGetPage(buf));
 #ifdef SIFT_TESTING
 			journal_test_slot_probes++;
@@ -370,7 +395,7 @@ append_run(Relation index, const SiftKeyJrnlHeader *h, uint32 start_slot, const 
 				uint16		bit = (uint16) (1U << s);
 				bool		full = false;
 
-				take = write_into_slot(index, lock_page(index, h->slot_blk[s], BUFFER_LOCK_EXCLUSIVE), h, run + done, n - done, true, horizon, &memo, false, &full);
+				take = write_into_slot(index, sift_f2_journal_lock_page(index, h->slot_blk[s], BUFFER_LOCK_EXCLUSIVE), h, run + done, n - done, true, horizon, &memo, false, &full);
 				journal_hint_update(index, bit, full);
 				if (take > 0)
 					cur_start = full ? (s + 1) % SIFT_KJ_SLOTS : s;
@@ -382,7 +407,7 @@ append_run(Relation index, const SiftKeyJrnlHeader *h, uint32 start_slot, const 
 			uint16		bit = (uint16) (1U << vs);
 			bool		full = false;
 
-			take = write_into_slot(index, lock_page(index, h->slot_blk[vs], BUFFER_LOCK_EXCLUSIVE), h, run + done, n - done, false, InvalidTransactionId, NULL, true, &full);
+			take = write_into_slot(index, sift_f2_journal_lock_page(index, h->slot_blk[vs], BUFFER_LOCK_EXCLUSIVE), h, run + done, n - done, false, InvalidTransactionId, NULL, true, &full);
 			journal_hint_update(index, bit, full);
 			cur_start = full ? (vs + 1) % SIFT_KJ_SLOTS : vs;
 		}
@@ -396,7 +421,7 @@ flush_index(Relation index, Held *recs, int n)
 {
 	SiftKeyJrnlHeader h;
 
-	if (sift_quarantine_skips(index, SIFT_SKIP_WRITE) || !read_header(index, &h))
+	if (sift_quarantine_skips(index, SIFT_SKIP_WRITE) || !sift_f2_journal_read_header(index, &h))
 	{
 		held.flushed += n;
 		return;
@@ -458,7 +483,7 @@ lineage_of(Relation index)
 
 	if (!sift_col_rel(index)->journal_known)
 	{
-		bool		have = read_header(index, &h);
+		bool		have = sift_f2_journal_read_header(index, &h);
 		uint64		lineage = have ? h.lineage : 0;
 		AttrNumber	key_att = have ? sift_kj_hdr_key_att(h.flags) : InvalidAttrNumber;
 
@@ -573,13 +598,13 @@ sift_f2_journal_make(Relation heap, Relation index, bool drained, AttrNumber ref
 {
 	SiftKeyJrnlHeader h = {0};
 	SiftJournalIdentity id = check_key(heap, index, referenced_key);
-	bool		have = read_header(index, &h);
+	bool		have = sift_f2_journal_read_header(index, &h);
 
 	fill_header(heap, index, &h, drained, id.attnum);
 	if (have)
 	{
 		SiftXlog	x = sift_xlog_start(index);
-		Page		pg = sift_xlog_register(&x, lock_page(index, anchor(index), BUFFER_LOCK_EXCLUSIVE), 0);
+		Page		pg = sift_xlog_register(&x, sift_f2_journal_lock_page(index, sift_f2_journal_anchor(index), BUFFER_LOCK_EXCLUSIVE), 0);
 
 		*JH(pg) = h;
 		header_seal(pg);
@@ -599,7 +624,7 @@ sift_f2_journal_ready(Relation heap, Relation index)
 {
 	SiftKeyJrnlHeader h;
 
-	return sift_col_track_on(index) && read_header(index, &h) && triggers_match(heap, index, &h);
+	return sift_col_track_on(index) && sift_f2_journal_read_header(index, &h) && triggers_match(heap, index, &h);
 }
 
 void
@@ -638,19 +663,13 @@ journal_for(Relation heap, Relation index, Snapshot snap, bool latest, SiftKeyJr
 		(IsParallelWorker() && TransactionIdIsValid(GetTopTransactionIdIfAny())))
 		return SIFT_CONN_SNAPSHOT;
 	sift_f2_journal_flush();
-	if (!sift_col_track_on(index) || !read_header(index, h))
+	if (!sift_col_track_on(index) || !sift_f2_journal_read_header(index, h))
 		return SIFT_CONN_NO_JOURNAL;
 	/* A snapshot that sees the journal initializer sees every writer it drained before making the journal. */
 	if (TransactionIdIsNormal(h->baseline_xid) && !aged(h->baseline_xid) &&
 		(TransactionIdIsCurrentTransactionId(h->baseline_xid) ? !latest : XidInMVCCSnapshot(h->baseline_xid, snap)))
 		return SIFT_CONN_TRIMMED;
 	return complete(heap, index, h) ? SIFT_CONN_OK : SIFT_CONN_NOT_COMPLETE;
-}
-
-static bool
-trimmed(TransactionId trim, TransactionId xmin)
-{
-	return TransactionIdIsNormal(trim) && TransactionIdPrecedes(xmin, trim);
 }
 
 SiftConnWhy
@@ -697,7 +716,7 @@ sift_f2_journal_unaffected(Relation heap, Relation index, const SiftConnStamp *s
 		return false;
 	for (int s = 0; (h.flags & SIFT_KJ_HDR_EMPTY) == 0 && s < SIFT_KJ_SLOTS; s++)
 	{
-		Buffer		buf = lock_page(index, h.slot_blk[s], BUFFER_LOCK_SHARE);
+		Buffer		buf = sift_f2_journal_lock_page(index, h.slot_blk[s], BUFFER_LOCK_SHARE);
 		Page		page = BufferGetPage(buf);
 		SiftKeyJrnlSummary stats = slot_stats(page);
 		bool		changed = JP(page)->lineage == h.lineage && (trimmed(JP(page)->trim, from) ||
@@ -728,15 +747,13 @@ walk(Relation index, const SiftKeyJrnlHeader *h, TransactionId xmin, bool counte
 
 	for (int s = 0; (h->flags & SIFT_KJ_HDR_EMPTY) == 0 && s < SIFT_KJ_SLOTS; s++)
 	{
-		SiftKeyJrnlPage *jp = read_slot(index, h, s);
+		bool		was_trimmed = false;
+		SiftKeyJrnlPage *jp = read_slot_since(index, h, s, xmin, counted ? &was_trimmed : NULL);
 
+		if (was_trimmed)
+			return false;
 		if (jp == NULL)
 			continue;
-		if (counted && trimmed(jp->trim, xmin))
-		{
-			pfree(jp);
-			return false;
-		}
 		for (int i = 0; i < jp->nrec; i++)
 		{
 			SiftKeyJrnlEdit edit;
@@ -859,7 +876,7 @@ f2_inserted_rows(Relation heap, Relation index, const SiftConnStamp *stamp)
 	uint64		rows = 0;
 
 	sift_f2_journal_flush();
-	if (read_header(index, &h))
+	if (sift_f2_journal_read_header(index, &h))
 		(void) walk(index, &h, stamp->xmin, true, count_rows, &rows);
 	return rows;
 }
@@ -870,14 +887,53 @@ f2_state(Relation index, uint64 *lineage, uint64 *records)
 	SiftKeyJrnlHeader h;
 
 	sift_f2_journal_flush();
-	if (!read_header(index, &h))
+	if (!sift_f2_journal_read_header(index, &h))
 		return false;
 	*lineage = h.lineage;
 	*records = 0;
 	for (int s = 0; (h.flags & SIFT_KJ_HDR_EMPTY) == 0 && s < SIFT_KJ_SLOTS; s++)
 	{
-		SiftKeyJrnlPage *jp = read_slot(index, &h, s);
+		SiftKeyJrnlPage *jp = sift_f2_journal_read_slot(index, &h, s);
 		if (jp != NULL) { *records += jp->nrec; pfree(jp); }
+	}
+	return true;
+}
+
+static bool
+f2_unchanged(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap)
+{
+	sift_phase_visit(sift_resource_id(col_journal_lookup_mvcc, f2_unchanged_visits, count));
+	SiftKeyJrnlHeader h = {0};
+	TransactionId from = InvalidTransactionId;
+	XidMemo		memo = {{0}};
+
+	if (vouch(heap, index, stamp, snap, &h, &from) != SIFT_CONN_OK)
+		return false;
+	for (int s = 0; (h.flags & SIFT_KJ_HDR_EMPTY) == 0 && s < SIFT_KJ_SLOTS; s++)
+	{
+		bool		was_trimmed = false;
+		SiftKeyJrnlPage *jp = read_slot_since(index, &h, s, from, &was_trimmed);
+
+		if (was_trimmed)
+			return false;
+		if (jp == NULL)
+			continue;
+		for (int i = 0; i < jp->nrec; i++)
+		{
+			SiftKeyJrnlEdit edit;
+
+			slot_decode_edit(jp, i, &edit);
+			if (TransactionIdPrecedes(edit.xid, from) || xid_aborted(&memo, edit.xid))
+				continue;
+			if (edit.domain == SIFT_KJ_DOM_UNKEYED ||
+				(edit.domain == SIFT_KJ_DOM_ENTITY &&
+				 (edit.operation == SIFT_KJ_OP_INSERT || (edit.flags & (SIFT_KJ_FL_BEFORE | SIFT_KJ_FL_AFTER)) != 0)))
+			{
+				pfree(jp);
+				return false;
+			}
+		}
+		pfree(jp);
 	}
 	return true;
 }
@@ -885,103 +941,6 @@ f2_state(Relation index, uint64 *lineage, uint64 *records)
 const SiftColJournalOps sift_f2_journal_ops = {
 	.accepts_auto_key = true, .ready = sift_f2_journal_ready, .on = sift_f2_journal_on,
 	.take = f2_take, .vouches = f2_vouches, .inserted_rows = f2_inserted_rows,
-	.changed = f2_changed, .state = f2_state, .alter = sift_f2_connect_alter, .fill = sift_conn_fill_none,
+	.changed = f2_changed, .unchanged = f2_unchanged, .state = f2_state, .alter = sift_f2_connect_alter, .fill = sift_conn_fill_none,
 };
 
-/* ---- vacuum, maintenance and check ---- */
-
-static bool
-trim_slot(Relation index, const SiftKeyJrnlHeader *h, int slot, TransactionId horizon)
-{
-	sift_phase_visit(sift_resource_id(col_journal_update, trim_slot_visits, count));
-	Buffer		buf = lock_page(index, h->slot_blk[slot], BUFFER_LOCK_EXCLUSIVE);
-	Page		page = BufferGetPage(buf);
-	SiftKeyJrnlPage *jp = JP(page);
-	SiftKeyJrnlSummary stats = slot_stats(page);
-	SiftKeyJrnlSummary kept = {0};
-	bool		clean = true, aged = false;
-	uint16		n = 0;
-	XidMemo		memo = {{0}};
-
-	if (jp->lineage != h->lineage || jp->nrec == 0 ||
-		((JP(page)->version & SIFT_KJ_CLEAN) && !TransactionIdPrecedes(stats.min_xid, horizon)))
-	{
-		UnlockReleaseBuffer(buf);
-		return false;
-	}
-	SiftXlog	x = sift_xlog_start(index);
-	Page		pg = sift_xlog_register(&x, buf, 0);
-
-	jp = JP(pg);
-	for (int i = 0; i < jp->nrec; i++)
-	{
-		TransactionId xid = slot_xid_at(jp, i);
-
-		if (TransactionIdPrecedes(xid, horizon))
-			aged = true;
-		else if (!xid_aborted(&memo, xid))
-		{
-			clean &= TransactionIdDidCommit(xid);
-			summary_add(&kept, xid, stats.attrs);
-			slot_copy_at(jp, n++, i);
-		}
-	}
-	if (n > slot_cap(jp) || (n == jp->nrec && !clean && TransactionIdIsValid(stats.min_xid)))
-	{
-		sift_xlog_abort(&x);
-		UnlockReleaseBuffer(buf);
-		return false;
-	}
-	bool		changed = n != jp->nrec;
-
-	jp->nrec = n;
-	if (aged)
-		jp->trim = later(jp->trim, horizon);
-	slot_finish(pg, kept, clean);
-	sift_xlog_done(&x);
-	return changed;
-}
-
-void
-sift_f2_journal_raise_trim(Relation index, TransactionId trim)
-{
-	SiftXlog	x = sift_xlog_start(index);
-	Page		pg = sift_xlog_register(&x, lock_page(index, anchor(index), BUFFER_LOCK_EXCLUSIVE), 0);
-
-	if (TransactionIdIsNormal(trim))
-		JH(pg)->trim = later(JH(pg)->trim, trim);
-	else
-		JH(pg)->flags &= ~SIFT_KJ_HDR_EMPTY;
-	header_seal(pg);
-	sift_xlog_done(&x);
-}
-
-bool
-sift_f2_journal_trim(Relation index)
-{
-	SiftKeyJrnlHeader h;
-	TransactionId horizon = age_horizon();
-	bool		changed = false;
-
-	if (RecoveryInProgress() || !read_header(index, &h) || (h.flags & SIFT_KJ_HDR_EMPTY) != 0)
-		return false;
-	for (int s = 0; s < SIFT_KJ_SLOTS; s++)
-		changed |= trim_slot(index, &h, s, horizon);
-	if (changed)
-		sift_col_rel(index)->journal_full_mask = 0;
-	return changed;
-}
-
-void
-sift_f2_journal_check(Relation index)
-{
-	SiftKeyJrnlHeader h;
-
-	if (!read_header(index, &h))
-		return;
-	for (int s = 0; s < SIFT_KJ_SLOTS; s++)
-	{
-		SiftKeyJrnlPage *jp = read_slot(index, &h, s);
-		if (jp != NULL) pfree(jp);
-	}
-}
