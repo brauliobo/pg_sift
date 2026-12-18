@@ -18,6 +18,7 @@
 #include "parser/parsetree.h"
 #include "rewrite/rewriteManip.h"
 
+#include "agg/first/node.h"
 #include "agg/safety.h"
 #include "agg/scope/route.h"
 #include "agg/unnest/cells_int.h"
@@ -474,7 +475,9 @@ target_var(const Plan *plan, AttrNumber slot)
 static PlanState *
 lookup_child(PlanState *ps)
 {
-	return IsA(ps, SubqueryScanState) ? ((SubqueryScanState *) ps)->subplan : outerPlanState(ps);
+	if (IsA(ps, SubqueryScanState))
+		return ((SubqueryScanState *) ps)->subplan;
+	return IsA(ps, CustomScanState) ? linitial(((CustomScanState *) ps)->custom_ps) : outerPlanState(ps);
 }
 
 static const Var *
@@ -489,7 +492,7 @@ lookup_var(PlanState *ps, const PlanState *target, AttrNumber slot)
 			if (v->varno != ((SubqueryScan *) ps->plan)->scan.scanrelid)
 				return NULL;
 		}
-		else if (v->varno != OUTER_VAR)
+		else if (v->varno != (IsA(ps->plan, CustomScan) ? INDEX_VAR : OUTER_VAR))
 			return NULL;
 		ps = lookup_child(ps);
 	}
@@ -591,8 +594,9 @@ static bool
 inspect_dead_dim_plan(PlanState *dim_ps, const struct SiftAggScanSrc *fact, SiftTwoDeadLookupPlan *out)
 {
 	PlanState *join = NULL;
-	PlanState *unique_ps = NULL;
+	PlanState *distinct_ps = NULL;
 	PlanState *inner = dim_ps;
+	SiftAggDistinctOn distinct;
 	const Scan *scan;
 	List *index_quals = NIL;
 	List *index_pred = NIL;
@@ -633,11 +637,11 @@ inspect_dead_dim_plan(PlanState *dim_ps, const struct SiftAggScanSrc *fact, Sift
 			if (((const Result *) plan)->resconstantqual != NULL)
 				return false;
 		}
-		else if (IsA(plan, Unique))
+		else if (sift_agg_distinct_on(plan, &distinct))
 		{
-			if (unique_ps != NULL)
+			if (distinct_ps != NULL)
 				return false;
-			unique_ps = inner;
+			distinct_ps = inner;
 		}
 		else if (!IsA(plan, SubqueryScan) && !(IsA(plan, Sort) && !out->has_limit_one))
 			return false;
@@ -670,19 +674,17 @@ inspect_dead_dim_plan(PlanState *dim_ps, const struct SiftAggScanSrc *fact, Sift
 	else if (!IsA(inner->plan, SeqScan))
 		return false;
 	scan = (const Scan *) inner->plan;
-	if (unique_ps != NULL)
+	if (distinct_ps != NULL)
 	{
-		const Unique *unique = (const Unique *) unique_ps->plan;
-
 		if (join != NULL)
 			return false;
-		for (int k = 0; k < unique->numCols; k++)
+		for (int k = 0; k < distinct.nkey; k++)
 		{
-			const Var *v = lookup_var(unique_ps, inner, unique->uniqColIdx[k]);
+			const Var *v = lookup_var(lookup_child(distinct_ps), inner, distinct.key_att[k]);
 
 			if (v == NULL || v->varno != scan->scanrelid || v->varattno <= 0 ||
-				unique->uniqOperators[k] != lookup_type_cache(v->vartype, TYPECACHE_EQ_OPR)->eq_opr ||
-				unique->uniqCollations[k] != v->varcollid || !agg_coll_det(unique->uniqCollations[k]))
+				distinct.key_eqop[k] != lookup_type_cache(v->vartype, TYPECACHE_EQ_OPR)->eq_opr ||
+				distinct.key_coll[k] != v->varcollid || !agg_coll_det(distinct.key_coll[k]))
 				return false;
 			out->unique_keys = lappend_int(out->unique_keys, v->varattno);
 		}

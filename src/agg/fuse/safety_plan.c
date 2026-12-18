@@ -22,6 +22,7 @@
 #include "agg/call_raises.h"
 #include "agg/ext.h"
 #include "agg/fuse/keys.h"
+#include "agg/first/node.h"
 #include "agg/fuse/safety_int.h"
 #include "agg/int_bounds.h"
 #include "agg/plan_id.h"
@@ -638,7 +639,17 @@ sift_agg_fuse_plan_may_raise(PlanRaiseWalk *w, const Plan *plan, uint8 target_ra
 				const CustomScan *cs = (const CustomScan *) plan;
 				const SiftAggFuseArm *arm = find_fuse_arm(w->estate, plan);
 				bool		skip_kids = false;
+				SiftAggDistinctOn d;
 
+				if (sift_agg_distinct_on(plan, &d))
+				{
+					raises = plan_expr_unsafe(w, (const Node *) cs->custom_scan_tlist) ||
+						cols_may_raise(d.input, d.nkey, d.key_att, d.key_eqop) ||
+						cols_may_raise(d.input, d.first.nord, d.first.ord_att, d.first.ord_sortop) ||
+						cols_may_raise(d.input, d.first.nsort, d.first.sort_att, d.first.sort_op) ||
+						sift_agg_fuse_plan_may_raise(w, d.input, target_raise_mask);
+					break;
+				}
 				if (w->reject_volatile &&
 					(!w->allow_cte_subplan ||
 					 (cs->scan.scanrelid > 0 && scan_relation_unsafe(w, cs->scan.scanrelid)) ||

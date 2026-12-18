@@ -141,6 +141,28 @@ keys_unpack(const List *l, SiftAggFirstKeys *k)
 	}
 }
 
+bool
+sift_agg_distinct_on(const Plan *p, SiftAggDistinctOn *d)
+{
+	if (IsA(p, Unique))
+	{
+		const Unique *u = (const Unique *) p;
+
+		*d = (SiftAggDistinctOn) {outerPlan(p), u->numCols, u->uniqColIdx, u->uniqOperators, u->uniqCollations};
+		return true;
+	}
+	if (!IsA(p, CustomScan) || ((const CustomScan *) p)->methods != &sift_agg_first_plan_methods)
+		return false;
+	*d = (SiftAggDistinctOn) {0};
+	keys_unpack(linitial(((const CustomScan *) p)->custom_private), &d->first);
+	d->input = linitial(((const CustomScan *) p)->custom_plans);
+	d->nkey = d->first.nkey;
+	d->key_att = d->first.key_att;
+	d->key_eqop = d->first.key_eqop;
+	d->key_coll = d->first.key_coll;
+	return true;
+}
+
 /* a table the bound format owns is read by the statement */
 static bool
 reads_owned_table(PlannerInfo *root)
