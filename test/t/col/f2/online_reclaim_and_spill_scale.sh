@@ -280,14 +280,9 @@ SET jit = off;
 SET sift.enable_agg = on;
 SET sift.agg_force = on;"
 
-psql_fresh() {
-	PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 \
-		-h "$(node_sock ors)" -p "$(port ors)" -U postgres -d "$(node_db ors)"
-}
-
 check_explain_spill() {
 	local tbl=$1
-	psql_fresh <<-SQL | sed -n 's/^PLAN://p' | tail -n 1
+	node_psql ors <<-SQL | sed -n 's/^PLAN://p' | tail -n 1
 		$SPILL_SETTINGS
 		CREATE TEMP TABLE _plan_obs (val text);
 		DO \$\$
@@ -313,14 +308,14 @@ measure_rss_spill() {
 	local tbl=$1
 	local q="SELECT entity_id, count(*) AS c, sum(metric) AS s, min(metric) AS mn, max(metric) AS mx FROM $tbl GROUP BY entity_id"
 	# Warm up caches in a separate backend before measuring.
-	psql_fresh <<-SQL >/dev/null
+	node_psql ors <<-SQL >/dev/null
 		$SPILL_SETTINGS
 		\o /dev/null
 		$q;
 		\o
 	SQL
 	# Fresh backend for true peak anonymous RSS measurement.
-	psql_fresh <<-SQL
+	node_psql ors <<-SQL
 		$SPILL_SETTINGS
 		SELECT sift._test_thp_disable();
 		SELECT sift._test_malloc_stats(true) IS NOT NULL;
@@ -337,7 +332,7 @@ measure_rss_spill() {
 parity_except_all() {
 	local tbl=$1
 	local q="SELECT entity_id, count(*) AS c, sum(metric) AS s, min(metric) AS mn, max(metric) AS mx FROM $tbl GROUP BY entity_id"
-	psql_fresh <<-SQL | sed -n 's/^PAR://p' | tail -n 1
+	node_psql ors <<-SQL | sed -n 's/^PAR://p' | tail -n 1
 		BEGIN;
 		$SPILL_SETTINGS
 		CREATE TEMP TABLE _got ON COMMIT DROP AS $q;
