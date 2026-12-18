@@ -3,7 +3,8 @@
  * the heaviest partition first, so the spill files of the scan leave sooner than when the heaviest partitions go first wherever they are; a merge
  * opens every slice at once (no reduce pass) when their cursors fit the budget, past the 512 a pass once took, and its own spill handles stay under
  * PostgreSQL's descriptors. A slice keeps the bytes its chunks decode to, so the cursors a pass opens over compressible slices fit the budget, and
- * the cursors of a reduce pass beyond its own handles read their shared spill file interleaved.
+ * the cursors of a reduce pass beyond its own handles read their shared spill file interleaved. A full RAM pool evicts its largest partition
+ * until the freed bytes cover the slice that needs them.
  */
 #include "postgres.h"
 
@@ -431,6 +432,90 @@ test_own_fds(void)
 	SIFT_CHECK(sift_f2_stage_own_fds((Size) 1 << 30, 4000) == 1);
 }
 
+/* Stage the rows of keys [lo, lo + n), one slice in each partition they reach */
+static void
+stage_rows(SiftF2Stage *st, int64 lo, int n)
+{
+	SiftRowBuf *rb = sift_rowbuf_new(&rel.spec);
+
+	for (int64 v = lo; v < lo + n; v++)
+	{
+		uint64		be = pg_hton64((uint64) v);
+		uint8		key[SIFT_BOUND_BYTES] = {0};
+		SiftCell	cells[NCOLS] = {{.i = v}};
+
+		for (int c = 1; c < NCOLS; c++)
+			cells[c].i = v * c;
+		memcpy(key, &be, sizeof(be));
+		sift_rowbuf_add(rb, (uint64) v + 1, FrozenTransactionId, 0, InvalidSubTransactionId, key, cells, NULL);
+	}
+	sift_f2_stage_flush_work(st, rb, NULL, 0);
+	sift_rowbuf_free(rb);
+}
+
+/* A serial stage of three partitions split at keys 1000000 and 2000000, its RAM pool capped at pool_cap */
+static SiftF2Stage *
+pool_stage(Size pool_cap)
+{
+	static SiftF2BuildRange splits[3];
+	SiftF2Stage *st = palloc0(sizeof(SiftF2Stage));
+
+	for (int p = 0; p < 3; p++)
+	{
+		uint64		be = pg_hton64((uint64) p * 1000000);
+
+		memset(splits[p].lo, 0, SIFT_BOUND_BYTES);
+		memcpy(splits[p].lo, &be, sizeof(be));
+	}
+	*st = (SiftF2Stage) {
+		.f = &rel,.nparts = 3,.splits = splits,.budget = (Size) 64 << 20,.pool_cap = pool_cap,.keys_cover_order = true,.nparticipants = 1,
+		.cx = CurrentMemoryContext,.pool_cx = CurrentMemoryContext,.nbuckets = 1
+	};
+	st->spill_buckets = palloc0(sizeof(BufFile *));
+	st->heads = palloc0(3 * sizeof(StageHead));
+	initStringInfo(&st->slice_buf);
+	return st;
+}
+
+/*
+ * Four small slices of partition 0 and one larger of partition 1 fill the pool; a slice of partition 2 that needs more than one small slice
+ * evicts the largest partition, 0, until the freed bytes cover all it needs, and partition 1 stays resident: evicting one slice at a time would
+ * turn to partition 1 once 0 shrank below it.
+ */
+static void
+test_eviction_frees_largest_until_room(void)
+{
+	SiftF2Stage *st = pool_stage((Size) 1 << 30);
+	Size		after[5] = {0},
+				one,
+				two;
+
+	for (int i = 0; i < 4; i++)
+	{
+		stage_rows(st, i * 200, 200);
+		after[i + 1] = st->heads[0].resident;
+	}
+	stage_rows(st, 1000000, 700);
+	one = st->heads[1].resident;
+	stage_rows(st, 2000000, 300);
+	two = st->heads[2].resident;
+	SIFT_CHECKF(after[3] < one && one < after[4] && after[4] - after[3] < two && two <= after[4] - after[2],
+				"partition 0 of %zu bytes after 3 slices and %zu after 4, partition 1 of %zu, a slice of %zu for partition 2", after[3], after[4], one, two);
+
+	st = pool_stage(after[4] + one);
+	for (int i = 0; i < 4; i++)
+		stage_rows(st, i * 200, 200);
+	stage_rows(st, 1000000, 700);
+	SIFT_CHECKF(st->pool_used == after[4] + one && st->spilled_slices == 0, "the pool holds the five slices in %zu bytes", st->pool_used);
+	stage_rows(st, 2000000, 300);
+	SIFT_CHECKF(st->heads[0].spilled == 2 && st->heads[0].resident == after[2], "partition 0 spilled %u slices, keeps %zu bytes",
+				st->heads[0].spilled, st->heads[0].resident);
+	SIFT_CHECKF(st->heads[1].spilled == 0 && st->heads[1].resident == one, "partition 1 spilled %u slices", st->heads[1].spilled);
+	SIFT_CHECKF(st->heads[2].spilled == 0 && st->heads[2].resident == two, "partition 2 staged in RAM, %u spilled", st->heads[2].spilled);
+	BufFileClose(st->spill_buckets[0]);
+	pgshim_reset();
+}
+
 int
 main(void)
 {
@@ -442,6 +527,7 @@ main(void)
 	test_reduce_shares_spill_handles();
 	test_reduce_narrowing_fanin_moves_carried_slices();
 	test_reduce_fixed_fanin_schedule();
+	test_eviction_frees_largest_until_room();
 	SIFT_CHECK(spill_events > 0 && spill_events % 2 == 0);
 	printf("stage claims: bucket by bucket heaviest first, single-pass fan-in, own handles under max_safe_fds, decoded cursors in budget, shared handles\n");
 	return sift_check_summary();
