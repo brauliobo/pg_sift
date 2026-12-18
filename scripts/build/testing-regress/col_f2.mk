@@ -267,6 +267,7 @@ TESTING_REGRESS += col/f2/scope_shared_dictionary
 TESTING_REGRESS += col/f2/scope_sparse_pack_parity
 TESTING_REGRESS += col/f2/scope_sparse_summary
 TESTING_REGRESS += col/f2/scope_spill_directory
+TESTING_REGRESS += col/f2/scope_split_run_limit
 TESTING_REGRESS += col/f2/scope_split_slot_delta_parity
 TESTING_REGRESS += col/f2/scope_staged_new_keys
 TESTING_REGRESS += col/f2/scope_subchunk_cache

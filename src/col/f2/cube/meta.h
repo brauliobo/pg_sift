@@ -137,7 +137,7 @@ sift_scope_min_slice_rows(uint32 nrows)
 #define SIFT_SCOPE_DELTA_GRAN_PCT	5
 #define SIFT_SCOPE_DELTA_NODE_MAX	512
 #define SIFT_SCOPE_DELTA_ROOT_MAX	2048
-/* The rows a read decodes to answer for the snapshot what the object does not hold (added rows) or holds too many (inserters not settled): a tenth of the object's, at least a few granules, at most 2^19; and the pending deletes it looks up */
+/* The rows a read decodes to answer for the snapshot what the object does not hold (added rows) or holds too many (inserters not settled): a tenth of the object's, at least 16,384, at most 2^22 (4,194,304); and the pending deletes it looks up */
 #define SIFT_SCOPE_OVERLAY_PCT		10
 #define SIFT_SCOPE_OVERLAY_MIN_ROWS	16384
 #define SIFT_SCOPE_OVERLAY_MAX_ROWS	(4 << 20)

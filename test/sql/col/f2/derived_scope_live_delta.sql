@@ -71,10 +71,11 @@ UPDATE dim_pairs SET owner_id = 1 WHERE member = 2;
 SELECT * FROM pg_temp.check_scope('pair added', :'q');
 UPDATE dim_pairs SET owner_id = 2 WHERE member = 0;
 SELECT * FROM pg_temp.check_scope('pair removed', :'q');
-SELECT 'visits', count(*) = 11 AND bool_and(backend_visits > 0) FROM sift._test_phases()
+SELECT 'visits', count(*) = 13 AND bool_and(backend_visits > 0) FROM sift._test_phases()
 WHERE phase_id = 'scope.read.overlay' AND unit = 'count' AND resource_id IN (
     'patch_next.visits',
 	'decode_sel.visits', 'f2s_project_want.visits', 'load_partitions.visits', 'f2s_added_rows.visits',
+	'f2s_parts_rows.visits', 'part_runs_rows.visits',
 	'granule_excl_mode.visits', 'map_peak.visits', 'selected_rows.visits', 'replace_rows.visits',
 	'replace_part.visits', 'f2s_replacements.visits');
 UPDATE facts SET amount = -id WHERE id BETWEEN 521 AND 578;

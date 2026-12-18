@@ -92,7 +92,7 @@ sift_f2s_granule_gone(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const u
 }
 
 uint64
-sift_f2s_overlay_cap(const SiftF2ScopeParts *p)
+sift_f2s_overlay_cap(SiftF2ScopeParts *p)
 {
 	return 1000;
 }

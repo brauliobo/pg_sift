@@ -1,0 +1,5 @@
+\set ECHO none
+parts|1|32768
+lag|16384|Stored summary|t|4096
+lag|16385|Join|t|4097
+verified|t

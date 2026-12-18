@@ -359,13 +359,67 @@ sift_f2s_buildable(Relation heap, Relation rel, SiftF2Store *store, const SiftF2
 	return sift_f2s_input_buildable(heap, rel, store, cfg, mr, snap, NULL);
 }
 
-uint64
-sift_f2s_parts_rows(const SiftF2ScopeParts *p)
+static int
+slot_by_part_run(const void *a, const void *b, void *arg)
 {
+	const SiftF2ScopeSlot *x = &((const SiftF2ScopeSlot *) arg)[*(const int *) a];
+	const SiftF2ScopeSlot *y = &((const SiftF2ScopeSlot *) arg)[*(const int *) b];
+
+	if (x->part_gen != y->part_gen)
+		return x->part_gen < y->part_gen ? -1 : 1;
+	return (x->phys_first > y->phys_first) - (x->phys_first < y->phys_first);
+}
+
+/* The rows of one part that its runs (ord, by first granule) cover: the part's own count when they cover it whole, else the rows of each covered granule once */
+static uint64
+part_runs_rows(SiftF2ScopeParts *p, const int *ord, int n)
+{
+	const SiftF2ScopeSlot *first = &p->s[ord[0]];
+	uint32		ngranules,
+				end = 0;
+	uint64		rows;
+	bool		whole = true;
+
+	sift_phase_visit(sift_resource_id(scope_read_overlay, part_runs_rows_visits, count));
+	sift_f2s_part_shape(p->rel, &first->d, (uint32) first->part_id, &ngranules, &rows);
+	for (int i = 0; i < n; i++)
+	{
+		whole &= p->s[ord[i]].phys_first <= end;
+		end = Max(end, p->s[ord[i]].phys_first + p->s[ord[i]].ng);
+	}
+	if (whole && end >= ngranules)
+		return rows;
+	rows = 0;
+	end = 0;
+	for (int i = 0; i < n; i++)
+	{
+		SiftF2ScopeSlot *s = &p->s[ord[i]];
+
+		for (uint32 g = Max(s->phys_first, end); g < s->phys_first + s->ng; g++)
+			rows += sift_f2s_slot_gdesc(p, s, g)->nrows;
+		end = Max(end, s->phys_first + s->ng);
+	}
+	return rows;
+}
+
+/* The rows the summary covers, each physical granule once: the runs of one part may split it */
+uint64
+sift_f2s_parts_rows(SiftF2ScopeParts *p)
+{
+	int		   *ord = palloc(Max(p->n, 1) * sizeof(int));
 	uint64		n = p->lazy_extra_rows;
 
+	sift_phase_visit(sift_resource_id(scope_read_overlay, f2s_parts_rows_visits, count));
 	for (int i = 0; i < p->n; i++)
-		n += p->s[i].d.nrows;
+		ord[i] = i;
+	qsort_arg(ord, p->n, sizeof(int), slot_by_part_run, p->s);
+	for (int i = 0, j; i < p->n; i = j)
+	{
+		for (j = i + 1; j < p->n && p->s[ord[j]].part_gen == p->s[ord[i]].part_gen; j++)
+			;
+		n += part_runs_rows(p, ord + i, j - i);
+	}
+	pfree(ord);
 	return n;
 }
 

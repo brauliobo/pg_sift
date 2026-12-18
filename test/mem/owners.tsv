@@ -5139,7 +5139,7 @@ col/f2/scope/build.c	allocate loop	build_all current_refs sift_f2s_clustering
 col/f2/scope/build.c	allocate loop*2	distinct_homes pick_rings
 col/f2/scope/build.c	allocate loop*5	infer_shapes
 col/f2/scope/build.c	callback	copy_summary
-col/f2/scope/build.c	loop	detect_dual_excl_leaf is_key_order_leaf sift_f2_scope_pending sift_f2s_parts_rows
+col/f2/scope/build.c	loop	detect_dual_excl_leaf is_key_order_leaf sift_f2_scope_pending
 col/f2/scope/build.c	loop*2	build_stamps sift_f2s_input_buildable sift_f2s_spec_init
 col/f2/scope/build_fused.c	allocate	sift_f2_scope_fuse_attach
 col/f2/scope/build_fused.c	allocate loop	sift_f2_scope_fuse_finish worker_builders_init
@@ -5332,7 +5332,7 @@ col/f2/scope/over.c	allocate*2 loop	sift_f2s_unseen_rows
 col/f2/scope/over.c	allocate*2 loop*3	added_part_granule sift_f2s_rowset_room
 col/f2/scope/over.c	allocate*2 loop*4	columns_permute
 col/f2/scope/over.c	allocate*3 loop*8	sift_f2s_rowset_finish
-col/f2/scope/over.c	loop	added_open entry_meets_span part_paths_exact run_of sift_f2s_overlay_cap sift_f2s_prime_slots sift_f2s_slot_px
+col/f2/scope/over.c	loop	added_open entry_meets_span part_paths_exact run_of sift_f2s_prime_slots sift_f2s_slot_px
 col/f2/scope/over.c	loop*2	added_parts_rows slot_paths_exact unsettled_part_rows
 col/f2/scope/over.c	loop*3	add_unnamed_parts rowset_put
 col/f2/scope/over_cache.c	allocate	sift_f2s_gone_cache_put

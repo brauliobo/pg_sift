@@ -615,7 +615,9 @@ extern void sift_f2s_rowset_sink(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *
 /* The rows the snapshot does not see that the key owns in span, into k: SIFT_GONE_ABORT when they are too many to read */
 extern SiftScopeGone sift_f2s_gone_sink(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span, SiftF2sSink *k);
 extern uint64 sift_f2s_overlay_rows(uint64 object_rows);
-extern uint64 sift_f2s_overlay_cap(const SiftF2ScopeParts *p);
+/* The rows the summary covers, each physical granule once */
+extern uint64 sift_f2s_parts_rows(SiftF2ScopeParts *p);
+extern uint64 sift_f2s_overlay_cap(SiftF2ScopeParts *p);
 extern void sift_f2s_prime_slots(SiftF2ScopeParts *p, int first, int end, const SiftScopeReadMask *mask, bool gone);
 extern bool sift_f2s_added_cube(void *arg, int64 scope_key, SiftScopeSpan span, SiftScopeCubeAcc *out);
 extern SiftScopeGone sift_f2s_gone_cube(void *arg, int64 scope_key, int32 month, SiftScopeCubeAcc *out);
