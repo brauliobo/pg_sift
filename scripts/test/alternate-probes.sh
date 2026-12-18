@@ -12,7 +12,7 @@ trap 'rm -rf "$TMP_ROOT"' EXIT
 bad=0
 fail() { echo "FAIL: $*" >&2; bad=1; }
 
-g() { git -C "$1" -c user.name=t -c user.email=t@example.com "${@:2}"; }
+g() { git -C "$1" -c user.name="sift test" -c user.email=test@example.com "${@:2}"; }
 
 make_fixture() {
 	local dir=$1
@@ -20,6 +20,8 @@ make_fixture() {
 		"$dir/test/sql/col/f2" "$dir/test/expected/col/f2" \
 		"$dir/scripts/check" "$dir/scripts/ci"
 	g "$dir" init -q
+	git -C "$dir" config user.name "sift test"
+	git -C "$dir" config user.email "test@example.com"
 	printf 'SELECT 1;\n' >"$dir/test/sql/sub/a.sql"
 	printf 'one\ntwo\n' >"$dir/test/expected/sub/a.out"
 	printf 'one\nTWO\n' >"$dir/test/expected/sub/a_1.out"
