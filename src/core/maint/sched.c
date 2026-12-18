@@ -235,6 +235,43 @@ sift_maint_requeue_refused(SiftMaintShmem *m)
 	}
 }
 
+static bool
+unsettled_dv_blocks(const SiftMaintShmem *m, int i, uint64 horizon)
+{
+	const SiftMaintSlot *s = &m->slot[i];
+
+	return s->backed_off && s->last_skip == SIFT_SKIP_UNSETTLED_DV &&
+		(horizon == 0 || m->unsettled_horizon[i] == 0 || horizon <= m->unsettled_horizon[i]);
+}
+
+/* Update a slot's indexed scheduling fields (score, tier, enqueued_at, not_before), reindexing if queued. */
+static void
+slot_update_sched(SiftMaintShmem *m, int i, uint32 score, SiftPacerTier tier, TimestampTz enqueued_at, TimestampTz not_before)
+{
+	SiftMaintSlot *s = &m->slot[i];
+	bool		upgrade = score > s->score;
+	bool		reidx = s->state == SIFT_SLOT_QUEUED &&
+		(upgrade || enqueued_at != s->enqueued_at || not_before != s->not_before);
+
+	if (reidx)
+		sift_maint_idx_remove(m, i);
+	if (upgrade)
+	{
+		s->score = score;
+		if (s->state == SIFT_SLOT_QUEUED)
+		{
+			m->queued_tier[s->tier]--;
+			m->queued_tier[tier]++;
+		}
+		s->tier = tier;
+		m->stats.upgraded++;
+	}
+	s->enqueued_at = enqueued_at;
+	s->not_before = not_before;
+	if (reidx)
+		sift_maint_idx_insert(m, i);
+}
+
 static void
 collapse_slot_to_whole(SiftMaintShmem *m, int i)
 {
@@ -248,25 +285,15 @@ collapse_slot_to_whole(SiftMaintShmem *m, int i)
 		SiftMaintSlot *d = &m->slot[j];
 		bool		d_queued = d->state == SIFT_SLOT_QUEUED;
 
-		if (d_queued)
-			sift_maint_idx_remove(m, j);
-		if (s->score > d->score)
-		{
-			d->score = s->score;
-			if (d_queued) { m->queued_tier[d->tier]--; m->queued_tier[s->tier]++; }
-			d->tier = s->tier;
-			m->stats.upgraded++;
-		}
+		slot_update_sched(m, j, s->score, (SiftPacerTier) s->tier,
+						  Min(d->enqueued_at, s->enqueued_at),
+						  Max(d->not_before, s->not_before));
 		m->slot_seq[j] = Max(m->slot_seq[j], m->slot_seq[i]);
-		d->enqueued_at = Min(d->enqueued_at, s->enqueued_at);
-		d->not_before = Max(d->not_before, s->not_before);
 		d->failures = Max(d->failures, s->failures);
 		d->rerun |= !d_queued;
 		if (!d_queued)
 			d->inherited_failures = Max(d->inherited_failures, s->failures);
 		sift_maint_cursor_coalesce(d, &m->cursor[j]);
-		if (d_queued)
-			sift_maint_idx_insert(m, j);
 		sift_maint_dequeue(m, s);
 		sift_maint_slot_free(m, i);
 		m->stats.coalesced++;
@@ -375,9 +402,9 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 	}
 	if (i >= 0)
 	{
-		bool		reidx,
-					tier_up,
+		bool		tier_up,
 					unsettled_wait;
+		TimestampTz not_before;
 
 		s = &m->slot[i];
 		if (eff.kind == SIFT_MK_DERIVED_REFRESH)
@@ -390,32 +417,18 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 		m->slot_seq[i] = Max(m->slot_seq[i], req_seq);
 		m->stats.coalesced++;
 		tier_up = score > s->score && tier < (SiftPacerTier) s->tier;
-		unsettled_wait = s->backed_off && s->last_skip == SIFT_SKIP_UNSETTLED_DV &&
-			score <= s->score && s->part_id == eff.part_id &&
-			(eff.horizon == 0 || m->unsettled_horizon[i] == 0 || eff.horizon <= m->unsettled_horizon[i]);
+		unsettled_wait = unsettled_dv_blocks(m, i, eff.horizon) &&
+			score <= s->score && s->part_id == eff.part_id;
 		res = tier_up ? SIFT_ENQ_UPGRADED : SIFT_ENQ_COALESCED;
-		reidx = s->state == SIFT_SLOT_QUEUED && (score > s->score || s->not_before > 0 || eff.not_before > 0);
-		if (reidx)
-			sift_maint_idx_remove(m, i);
-		if (score > s->score)
-		{
-			s->score = score;
-			if (s->state == SIFT_SLOT_QUEUED)
-			{
-				m->queued_tier[s->tier]--;
-				m->queued_tier[tier]++;
-			}
-			s->tier = tier;
-			m->stats.upgraded++;
-		}
 		if (s->part_id != eff.part_id)
 			s->part_id = 0;
-		if (s->state == SIFT_SLOT_QUEUED && s->not_before > now && s->failures == 0)
+		not_before = s->not_before;
+		if (s->state == SIFT_SLOT_QUEUED && not_before > now && s->failures == 0)
 		{
 			if ((tier_up || eff.wake_backoff) && !(s->kind == SIFT_MK_DERIVED_REFRESH && s->backed_off) && !unsettled_wait)
 			{
 				/* A higher-tier upgrade or non-failure wake supersedes a defer/busy timer. */
-				s->not_before = 0;
+				not_before = 0;
 				s->backoff_hits = 0;
 				res = SIFT_ENQ_UPGRADED;
 			}
@@ -424,22 +437,21 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 				s->backoff_hits++;
 				if (s->backoff_hits >= SIFT_MAINT_L0_WATCHDOG_HITS)
 				{
-					s->not_before = 0;
+					not_before = 0;
 					s->backoff_hits = 0;
 					res = SIFT_ENQ_UPGRADED;
 				}
 			}
 		}
-		else if (s->state == SIFT_SLOT_QUEUED && s->not_before <= now)
+		else if (s->state == SIFT_SLOT_QUEUED && not_before <= now)
 		{
-			s->not_before = 0;
+			not_before = 0;
 			s->backoff_hits = 0;
 		}
-		if (eff.not_before > s->not_before && !tier_up && !eff.wake_backoff &&
+		if (eff.not_before > not_before && !tier_up && !eff.wake_backoff &&
 			(s->state == SIFT_SLOT_CLAIMED || s->state == SIFT_SLOT_QUEUED))
-			s->not_before = eff.not_before;
-		if (reidx)
-			sift_maint_idx_insert(m, i);
+			not_before = eff.not_before;
+		slot_update_sched(m, i, score, tier, s->enqueued_at, not_before);
 		s->rerun = s->state == SIFT_SLOT_CLAIMED;
 		sift_maint_cursor_coalesce(s, &m->cursor[i]);
 		return res;
@@ -506,8 +518,7 @@ covered(SiftMaintShmem *m, const SiftMaintReq *r, uint32 score, TimestampTz now)
 	if (i >= 0)
 	{
 		const SiftMaintSlot *s = &m->slot[i];
-		bool		unsettled_wait = s->backed_off && s->last_skip == SIFT_SKIP_UNSETTLED_DV &&
-			(r->horizon == 0 || m->unsettled_horizon[i] == 0 || r->horizon <= m->unsettled_horizon[i]);
+		bool		unsettled_wait = unsettled_dv_blocks(m, i, r->horizon);
 
 		hit = !m->cursor[i].active && (s->state == SIFT_SLOT_QUEUED || (s->state == SIFT_SLOT_CLAIMED && s->rerun)) &&
 			s->score >= score && (s->part_id == 0 || s->part_id == r->part_id) &&
