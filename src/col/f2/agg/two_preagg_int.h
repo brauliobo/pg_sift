@@ -566,6 +566,20 @@ two_preagg_can_bail(const TwoPreaggCtx *ctx, bool include_data_rejected, bool in
 			ctx->stored != NIL) && !two_preagg_has_viable_stored(ctx);
 }
 
+static inline bool
+two_preagg_shared_can_bail(const TwoPreaggCtx *ctxs, const bool *active, const SiftTwoSharedArm *arms,
+						   int narms, int lead_idx, bool cov_bail)
+{
+	if (!arms[lead_idx].allow_bail ||
+		!(ctxs[lead_idx].permanent_no_cube || cov_bail) ||
+		!two_preagg_pull_untouched(&ctxs[lead_idx]))
+		return false;
+	for (int i = 0; i < narms; i++)
+		if (active[i] && !two_preagg_pull_untouched(&ctxs[i]))
+			return false;
+	return true;
+}
+
 static inline void
 two_preagg_probe_one(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, bool no_emb)
 {

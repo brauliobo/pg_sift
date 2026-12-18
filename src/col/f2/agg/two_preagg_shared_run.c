@@ -550,8 +550,11 @@ sift_agg_unnest_two_level_multi(SiftTwoSharedArm *arms, int narms,
 
 			for (int i = 0; i < narms; i++)
 				if (sh.active[i])
+				{
+					ctxs[i].progress = (TwoPullProgress) {.grans0 = ctxs[i].u->stats->grans_preagg};
 					foreach_ptr(SiftPreaggStored, s, ctxs[i].stored)
 						active_stored = list_append_unique_ptr(active_stored, s);
+				}
 			if (active_stored != NIL &&
 				(lead->star == NULL || (ctxs[sh.lead_idx].ext != NULL && ctxs[sh.lead_idx].ext->dead_left_dim < 0)))
 				lead->ps.plan = sift_preagg_cover_parts(lead->vet.heap, lead->host, snap, lead->ps.router, active_stored,
@@ -576,30 +579,22 @@ sift_agg_unnest_two_level_multi(SiftTwoSharedArm *arms, int narms,
 				while ((b = sift_f2_pull_next(lead->pull)) != NULL)
 				{
 					two_preagg_batch_flush(&ctxs[sh.lead_idx]);
-					if (!arms[sh.lead_idx].used_fallback && arms[sh.lead_idx].allow_bail &&
-						(ctxs[sh.lead_idx].permanent_no_cube || (b->part != NULL && sh.cov != NULL && sh.allow_bail_all)) &&
-						lead->stats->grans_preagg == 0)
+					if (two_preagg_shared_can_bail(ctxs, sh.active, arms, narms, sh.lead_idx,
+												   b->part != NULL && sh.cov != NULL && sh.allow_bail_all))
 					{
-						bool		any_preagg = false;
-
+						sift_f2_unnest_pull_end(lead);
 						for (int i = 0; i < narms; i++)
-							if (sh.active[i] && ctxs[i].u->stats->grans_preagg > 0)
-								any_preagg = true;
-						if (!any_preagg)
-						{
-							sift_f2_unnest_pull_end(lead);
-							for (int i = 0; i < narms; i++)
-								if (sh.active[i] && arms[i].allow_bail)
-									arms[i].bailed = true;
-							ok = false;
-							break;
-						}
+							if (sh.active[i] && arms[i].allow_bail)
+								arms[i].bailed = true;
+						ok = false;
+						break;
 					}
 					if (!arms[sh.lead_idx].used_fallback && lead->star != NULL)
 					{
 						sift_agg_star_open_raw(lead->star);
 						sift_agg_star_attach(lead->star, lead->pipe);
 					}
+					ctxs[sh.lead_idx].progress.used_fallback = true;
 					arms[sh.lead_idx].used_fallback = true;
 					sift_f2_unnest_batch(lead, b);
 					if (b->part == NULL)
