@@ -274,7 +274,7 @@ def main() -> int:
 
         # Negative: lost F1 tuple
         head_lost_f1 = _commit(repo, {
-            'scripts/ci/format1-skip.txt': 'agg/w_moved\n',
+            'scripts/ci/format1-skip.txt': 'installcheck-agg/w_moved\n',
         }, 'lost f1')
         led_f1 = cl.build_ledger(repo, head_move, head_lost_f1)
         check(

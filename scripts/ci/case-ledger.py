@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import argparse
 import collections
-import fnmatch
 import hashlib
 import json
 import os
@@ -342,19 +341,19 @@ def _read_format1_skips(tree: TreeSnapshot) -> List[str]:
         return []
     pats: List[str] = []
     for line in tree.read('scripts/ci/format1-skip.txt').splitlines():
-        s = line.strip()
-        if not s or s.startswith('#'):
-            continue
-        pats.append(s.split()[0])
+        s = line.split('#', 1)[0].strip()
+        if s:
+            pats.extend(s.split())
     return pats
 
 
 def _is_f1_skipped(stem: str, patterns: List[str]) -> bool:
+    job = f'installcheck-{stem}'
     for pat in patterns:
-        if pat.endswith('/'):
-            if stem.startswith(pat):
+        if pat.endswith('*'):
+            if job.startswith(pat[:-1]):
                 return True
-        elif stem == pat or fnmatch.fnmatchcase(stem, pat):
+        elif job == pat:
             return True
     return False
 
@@ -828,13 +827,21 @@ def selftest() -> int:
             print(f'FAIL: exact move should pass: errors={led["errors"]} moves={led["exact_moves"]}')
             bad = 1
 
-        # 2. Lost F1 tuple fails (via format1-skip.txt change on surviving test)
+        # 2. Lost F1 tuple fails (via format1-skip.txt installcheck- entry on surviving test)
         head_lost_f1 = _commit_fixture(d, {
-            'scripts/ci/format1-skip.txt': 'agg/a_moved\n',
+            'scripts/ci/format1-skip.txt': 'installcheck-col/f2/* installcheck-agg/a_moved\n',
         }, 'drop f1')
         led2 = build_ledger(d, head_move, head_lost_f1)
         if not any('lost_variant_tuple' in e for e in led2['errors']):
             print(f'FAIL: lost F1 tuple should fail: {led2["errors"]}')
+            bad = 1
+
+        # 2b. Prefix wildcard with installcheck- matches subtrees; bare stem without prefix does not
+        if not _is_f1_skipped('col/f2/foo', ['installcheck-col/f2/*']):
+            print('FAIL: installcheck-col/f2/* should match col/f2/foo')
+            bad = 1
+        if _is_f1_skipped('agg/a_moved', ['installcheck-col/f2/*']):
+            print('FAIL: installcheck-col/f2/* should not match agg/a_moved')
             bad = 1
 
         # 3. Deletion without successor fails
@@ -894,7 +901,7 @@ def selftest() -> int:
             bad = 1
 
     if not bad:
-        print('case-ledger: selftest ok (6 cases)')
+        print('case-ledger: selftest ok (7 cases)')
     return bad
 
 
