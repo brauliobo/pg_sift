@@ -279,7 +279,8 @@ agg_begin(CustomScanState *node, EState *estate, int eflags)
 	st->path_avgs = st->fallback == NULL && st->nsources > 0 ? sift_agg_spec_path_avgs(st->spec) : 0;
 	if (paths != NULL)
 		return;
-	begin_arm(st, node, estate, eflags);
+	if (probed_dim_init_depth == 0 || st->spec->par_strategy != 0)
+		begin_arm(st, node, estate, eflags);
 	if (st->spec->par_strategy != 0)
 		begin_par(st, node, estate);
 	sift_batch_register(estate, &node->ss.ps, "SiftAgg", agg_batch_next, NULL, st);
