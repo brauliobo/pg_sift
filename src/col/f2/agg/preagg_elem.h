@@ -120,6 +120,10 @@ extern bool sift_agg_preagg_preds_unusable_in_part_ex(const SiftF2GranOffer *o, 
 													  struct SiftPredSet *psets, const int *pred_dim,
 													  const SiftPreaggCubeDesc *cd, SiftPreaggPredBind *pb,
 													  bool allow_partial);
+extern bool sift_agg_preagg_load_range_zone(const SiftF2GranOffer *o, MemoryContext pcx, int phys, SiftPreaggPredBind *pb,
+											SiftZone *part_z, const SiftZone **z_out, bool *empty_out);
+extern bool sift_agg_preagg_range_rows_distinct_ok(const struct SiftStarDim *dim, const int *rpay, int nkeys,
+												   const uint32 *rows, uint32 nmatch);
 extern bool sift_agg_preagg_partial_months(const SiftF2GranOffer *o, MemoryContext pcx,
 										   const SiftPreaggCubeDesc *cd, const SiftColPred *preds, int npred,
 										   const int *pred_dim, const struct SiftStarDim *rdim, int range_leaf,

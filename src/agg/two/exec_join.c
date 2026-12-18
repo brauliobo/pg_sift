@@ -5,12 +5,12 @@
 #include "executor/nodeIndexscan.h"
 #include "miscadmin.h"
 #include "parser/parsetree.h"
+#include "rewrite/rewriteManip.h"
 #include "utils/datum.h"
 #include "utils/lsyscache.h"
 
 #include "agg/exec/int.h"
 #include "agg/explain.h"
-#include "agg/scope/route.h"
 #include "agg/scope/route.h"
 #include "agg/two/exec_int.h"
 #include "core/cpu.h"
@@ -446,92 +446,28 @@ scan_keys_equal(const ScanKeyData *a, int na, const ScanKeyData *b, int nb)
 static bool
 same_plan_expr(const Node *a, Index ra, const Node *b, Index rb)
 {
+	Node	   *mapped;
+
 	if (a == b)
 		return true;
-	if (a == NULL || b == NULL || nodeTag(a) != nodeTag(b))
+	if (a == NULL || b == NULL)
 		return false;
-	switch (nodeTag(a))
-	{
-		case T_List:
-			{
-				const List *la = (const List *) a,
-						   *lb = (const List *) b;
+	if (ra == rb)
+		return equal(a, b);
+	mapped = copyObject(unconstify(Node *, a));
+	ChangeVarNodes(mapped, ra, rb, 0);
+	return equal(mapped, b);
+}
 
-				if (list_length(la) != list_length(lb))
-					return false;
-				for (int i = 0; i < list_length(la); i++)
-					if (!same_plan_expr(list_nth(la, i), ra, list_nth(lb, i), rb))
-						return false;
-				return true;
-			}
-		case T_Var:
-			{
-				const Var  *va = (const Var *) a,
-						   *vb = (const Var *) b;
-
-				return va->varattno == vb->varattno && va->vartype == vb->vartype &&
-					va->vartypmod == vb->vartypmod && va->varcollid == vb->varcollid &&
-					va->varlevelsup == vb->varlevelsup &&
-					(va->varno == ra ? vb->varno == rb : va->varno == vb->varno);
-			}
-		case T_OpExpr:
-			{
-				const OpExpr *oa = (const OpExpr *) a,
-						   *ob = (const OpExpr *) b;
-
-				return oa->opno == ob->opno && oa->opcollid == ob->opcollid &&
-					oa->inputcollid == ob->inputcollid &&
-					same_plan_expr((const Node *) oa->args, ra, (const Node *) ob->args, rb);
-			}
-		case T_ScalarArrayOpExpr:
-			{
-				const ScalarArrayOpExpr *sa = (const ScalarArrayOpExpr *) a,
-						   *sb = (const ScalarArrayOpExpr *) b;
-
-				return sa->opno == sb->opno && sa->useOr == sb->useOr &&
-					sa->inputcollid == sb->inputcollid &&
-					same_plan_expr((const Node *) sa->args, ra, (const Node *) sb->args, rb);
-			}
-		case T_BoolExpr:
-			{
-				const BoolExpr *ba = (const BoolExpr *) a,
-						   *bb = (const BoolExpr *) b;
-
-				return ba->boolop == bb->boolop &&
-					same_plan_expr((const Node *) ba->args, ra, (const Node *) bb->args, rb);
-			}
-		case T_NullTest:
-			{
-				const NullTest *na = (const NullTest *) a,
-						   *nb = (const NullTest *) b;
-
-				return na->nulltesttype == nb->nulltesttype && na->argisrow == nb->argisrow &&
-					same_plan_expr((const Node *) na->arg, ra, (const Node *) nb->arg, rb);
-			}
-		case T_RelabelType:
-			{
-				const RelabelType *ta = (const RelabelType *) a,
-						   *tb = (const RelabelType *) b;
-
-				return ta->resulttype == tb->resulttype && ta->resulttypmod == tb->resulttypmod &&
-					ta->resultcollid == tb->resultcollid &&
-					same_plan_expr((const Node *) ta->arg, ra, (const Node *) tb->arg, rb);
-			}
-		case T_FuncExpr:
-			{
-				const FuncExpr *fa = (const FuncExpr *) a,
-						   *fb = (const FuncExpr *) b;
-
-				return fa->funcid == fb->funcid && fa->funccollid == fb->funccollid &&
-					fa->inputcollid == fb->inputcollid &&
-					same_plan_expr((const Node *) fa->args, ra, (const Node *) fb->args, rb);
-			}
-		case T_Const:
-		case T_Param:
-			return equal(a, b);
-		default:
-			return equal(a, b);
-	}
+static bool
+same_scan_base(EState *estate, const Scan *sa, const Scan *sb, bool check_qual)
+{
+	if (rt_fetch(sa->scanrelid, estate->es_range_table)->relid !=
+		rt_fetch(sb->scanrelid, estate->es_range_table)->relid)
+		return false;
+	return !check_qual ||
+		same_plan_expr((const Node *) sa->plan.qual, sa->scanrelid,
+					   (const Node *) sb->plan.qual, sb->scanrelid);
 }
 
 static bool
@@ -544,90 +480,44 @@ same_star_dim_plan(EState *estate, const Plan *a, const Plan *b)
 	switch (nodeTag(a))
 	{
 		case T_CteScan:
-			{
-				const CteScan *ca = (const CteScan *) a,
-						   *cb = (const CteScan *) b;
-
-				return ca->ctePlanId == cb->ctePlanId &&
-					same_plan_expr((const Node *) a->qual, ca->scan.scanrelid, (const Node *) b->qual, cb->scan.scanrelid);
-			}
+			return ((const CteScan *) a)->ctePlanId == ((const CteScan *) b)->ctePlanId &&
+				same_plan_expr((const Node *) a->qual, ((const Scan *) a)->scanrelid,
+							   (const Node *) b->qual, ((const Scan *) b)->scanrelid);
 		case T_SeqScan:
-			{
-				const Scan *sa = (const Scan *) a,
-						   *sb = (const Scan *) b;
-
-				return rt_fetch(sa->scanrelid, estate->es_range_table)->relid ==
-					rt_fetch(sb->scanrelid, estate->es_range_table)->relid &&
-					same_plan_expr((const Node *) a->qual, sa->scanrelid, (const Node *) b->qual, sb->scanrelid);
-			}
+			return same_scan_base(estate, (const Scan *) a, (const Scan *) b, true);
 		case T_IndexScan:
-			{
-				const IndexScan *ia = (const IndexScan *) a,
-						   *ib = (const IndexScan *) b;
-
-				return ia->indexid == ib->indexid &&
-					rt_fetch(ia->scan.scanrelid, estate->es_range_table)->relid ==
-					rt_fetch(ib->scan.scanrelid, estate->es_range_table)->relid &&
-					same_plan_expr((const Node *) ia->indexqual, ia->scan.scanrelid, (const Node *) ib->indexqual, ib->scan.scanrelid) &&
-					same_plan_expr((const Node *) a->qual, ia->scan.scanrelid, (const Node *) b->qual, ib->scan.scanrelid);
-			}
+			return ((const IndexScan *) a)->indexid == ((const IndexScan *) b)->indexid &&
+				same_scan_base(estate, (const Scan *) a, (const Scan *) b, true) &&
+				same_plan_expr((const Node *) ((const IndexScan *) a)->indexqual, ((const Scan *) a)->scanrelid,
+							   (const Node *) ((const IndexScan *) b)->indexqual, ((const Scan *) b)->scanrelid);
 		case T_IndexOnlyScan:
-			{
-				const IndexOnlyScan *ia = (const IndexOnlyScan *) a,
-						   *ib = (const IndexOnlyScan *) b;
-
-				return ia->indexid == ib->indexid &&
-					rt_fetch(ia->scan.scanrelid, estate->es_range_table)->relid ==
-					rt_fetch(ib->scan.scanrelid, estate->es_range_table)->relid &&
-					same_plan_expr((const Node *) ia->indexqual, ia->scan.scanrelid, (const Node *) ib->indexqual, ib->scan.scanrelid) &&
-					same_plan_expr((const Node *) a->qual, ia->scan.scanrelid, (const Node *) b->qual, ib->scan.scanrelid);
-			}
+			return ((const IndexOnlyScan *) a)->indexid == ((const IndexOnlyScan *) b)->indexid &&
+				same_scan_base(estate, (const Scan *) a, (const Scan *) b, true) &&
+				same_plan_expr((const Node *) ((const IndexOnlyScan *) a)->indexqual, ((const Scan *) a)->scanrelid,
+							   (const Node *) ((const IndexOnlyScan *) b)->indexqual, ((const Scan *) b)->scanrelid);
 		case T_BitmapHeapScan:
-			{
-				const BitmapHeapScan *ba = (const BitmapHeapScan *) a,
-						   *bb = (const BitmapHeapScan *) b;
-
-				return rt_fetch(ba->scan.scanrelid, estate->es_range_table)->relid ==
-					rt_fetch(bb->scan.scanrelid, estate->es_range_table)->relid &&
-					same_plan_expr((const Node *) ba->bitmapqualorig, ba->scan.scanrelid, (const Node *) bb->bitmapqualorig, bb->scan.scanrelid) &&
-					same_plan_expr((const Node *) a->qual, ba->scan.scanrelid, (const Node *) b->qual, bb->scan.scanrelid) &&
-					same_star_dim_plan(estate, a->lefttree, b->lefttree);
-			}
+			return same_scan_base(estate, (const Scan *) a, (const Scan *) b, true) &&
+				same_plan_expr((const Node *) ((const BitmapHeapScan *) a)->bitmapqualorig, ((const Scan *) a)->scanrelid,
+							   (const Node *) ((const BitmapHeapScan *) b)->bitmapqualorig, ((const Scan *) b)->scanrelid) &&
+				same_star_dim_plan(estate, a->lefttree, b->lefttree);
 		case T_BitmapIndexScan:
-			{
-				const BitmapIndexScan *ia = (const BitmapIndexScan *) a,
-						   *ib = (const BitmapIndexScan *) b;
-
-				return ia->indexid == ib->indexid &&
-					rt_fetch(ia->scan.scanrelid, estate->es_range_table)->relid ==
-					rt_fetch(ib->scan.scanrelid, estate->es_range_table)->relid &&
-					same_plan_expr((const Node *) ia->indexqual, ia->scan.scanrelid, (const Node *) ib->indexqual, ib->scan.scanrelid);
-			}
+			return ((const BitmapIndexScan *) a)->indexid == ((const BitmapIndexScan *) b)->indexid &&
+				same_scan_base(estate, (const Scan *) a, (const Scan *) b, false) &&
+				same_plan_expr((const Node *) ((const BitmapIndexScan *) a)->indexqual, ((const Scan *) a)->scanrelid,
+							   (const Node *) ((const BitmapIndexScan *) b)->indexqual, ((const Scan *) b)->scanrelid);
 		case T_SubqueryScan:
-			{
-				const SubqueryScan *sa = (const SubqueryScan *) a,
-						   *sb = (const SubqueryScan *) b;
-
-				return same_plan_expr((const Node *) a->qual, sa->scan.scanrelid, (const Node *) b->qual, sb->scan.scanrelid) &&
-					same_star_dim_plan(estate, sa->subplan, sb->subplan);
-			}
+			return same_plan_expr((const Node *) a->qual, ((const Scan *) a)->scanrelid,
+								  (const Node *) b->qual, ((const Scan *) b)->scanrelid) &&
+				same_star_dim_plan(estate, ((const SubqueryScan *) a)->subplan, ((const SubqueryScan *) b)->subplan);
 		case T_ValuesScan:
-			{
-				const ValuesScan *va = (const ValuesScan *) a,
-						   *vb = (const ValuesScan *) b;
-
-				return same_plan_expr((const Node *) va->values_lists, va->scan.scanrelid, (const Node *) vb->values_lists, vb->scan.scanrelid) &&
-					same_plan_expr((const Node *) a->qual, va->scan.scanrelid, (const Node *) b->qual, vb->scan.scanrelid);
-			}
+			return same_plan_expr((const Node *) ((const ValuesScan *) a)->values_lists, ((const Scan *) a)->scanrelid,
+								  (const Node *) ((const ValuesScan *) b)->values_lists, ((const Scan *) b)->scanrelid) &&
+				same_plan_expr((const Node *) a->qual, ((const Scan *) a)->scanrelid,
+							   (const Node *) b->qual, ((const Scan *) b)->scanrelid);
 		case T_Result:
-			{
-				const Result *ra = (const Result *) a,
-						   *rb = (const Result *) b;
-
-				return a->qual == NIL && b->qual == NIL &&
-					equal(ra->resconstantqual, rb->resconstantqual) &&
-					same_star_dim_plan(estate, a->lefttree, b->lefttree);
-			}
+			return a->qual == NIL && b->qual == NIL &&
+				equal(((const Result *) a)->resconstantqual, ((const Result *) b)->resconstantqual) &&
+				same_star_dim_plan(estate, a->lefttree, b->lefttree);
 		case T_Agg:
 		case T_Sort:
 		case T_Unique:
@@ -661,6 +551,15 @@ same_star_dim_plan(EState *estate, const Plan *a, const Plan *b)
 }
 
 static bool
+ext_preserves_any_dim(const SiftAggExt *x)
+{
+	for (int d = 0; d < x->ndims; d++)
+		if (sift_star_preserves_dim(x->dim[d].mode))
+			return true;
+	return false;
+}
+
+static bool
 star_filter_dims_compatible(const SiftAggState *a, const SiftAggState *b)
 {
 	const SiftAggExt *x = a->spec->ext,
@@ -670,14 +569,9 @@ star_filter_dims_compatible(const SiftAggState *a, const SiftAggState *b)
 	EState	   *estate = a->css.ss.ps.state;
 	uint32		matched = 0;
 
-	if (list_length(pa) < x->ndims || list_length(pb) < y->ndims)
+	if (list_length(pa) < x->ndims || list_length(pb) < y->ndims ||
+		ext_preserves_any_dim(x) || ext_preserves_any_dim(y))
 		return false;
-	for (int d = 0; d < x->ndims; d++)
-		if (sift_star_preserves_dim(x->dim[d].mode))
-			return false;
-	for (int j = 0; j < y->ndims; j++)
-		if (sift_star_preserves_dim(y->dim[j].mode))
-			return false;
 	for (int d = 0; d < x->ndims; d++)
 	{
 		const SiftAggXDim *xd = &x->dim[d];

@@ -139,6 +139,8 @@ extern void agg_refusals_begin(void);
 struct PlannedStmt;
 typedef void (*SiftAggWhySelectFn) (RawStmt *raw, const char *sql, const struct PlannedStmt *ps, const Oid *types, int ntypes, ParamListInfo params);
 extern void sift_agg_why_execute(const ExecuteStmt *es, const char *sql, SiftAggWhySelectFn on_select);
+extern void sift_agg_preagg_used_reset(MemoryContext cx);
+extern List *sift_agg_preagg_used_reconcile(List *notes, MemoryContext cx);
 extern void agg_explain_planned(const struct PlannedStmt *ps);
 extern List *agg_explain_take(void);
 extern void sift_agg_note_preagg_used(Oid index_oid);

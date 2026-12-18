@@ -413,52 +413,6 @@ prep_test_cols(UnRun *u, const SiftF2ExtBatch *b)
 			u->fv[i] = (SiftVec) {0};
 }
 
-static bool
-apply_two_cov_mask(UnRun *u, const SiftF2ExtBatch *b, int words)
-{
-	const SiftTwoGranCov *e;
-	const SiftVec *dv;
-	uint64		any = 0;
-
-	if (u->two_cov == NULL || b->part == NULL || u->cov_date_col < 0)
-		return true;
-	if (!u->cov_cache_valid || u->cov_cache_gen != b->part->part_gen || u->cov_cache_g != b->granule)
-	{
-		u->cov_cache_gen = b->part->part_gen;
-		u->cov_cache_g = b->granule;
-		u->cov_cache_entry = sift_two_cov_find(u->two_cov, b->part->part_gen, b->granule);
-		u->cov_cache_valid = true;
-	}
-	e = u->cov_cache_entry;
-	if (e == NULL || e->whole_granule || e->nmonths == 0)
-		return e == NULL || !e->whole_granule;
-	dv = &b->col[u->pcol[u->cov_date_col]];
-	for (int w = 0; w < words; w++)
-	{
-		uint64		bits = u->bs.mask[w];
-
-		for (uint64 m = bits; m != 0; m &= m - 1)
-		{
-			const uint32 r = (uint32) (w * 64 + __builtin_ctzll(m));
-			int64		d;
-
-			if (!sift_vec_valid_at(dv, r))
-				continue;
-			d = dv->type == SVEC_I32 ? (int64) ((const int32 *) dv->data)[r]
-				: ((const int64 *) dv->data)[r];
-			for (uint32 i = 0; i < e->nmonths; i++)
-				if (d >= e->day_lo[i] && d <= e->day_hi[i])
-				{
-					bits &= ~(UINT64CONST(1) << (r & 63));
-					break;
-				}
-		}
-		u->bs.mask[w] = bits;
-		any |= bits;
-	}
-	return any != 0;
-}
-
 void
 sift_f2_unnest_batch(UnRun *u, const SiftF2ExtBatch *b)
 {
@@ -478,7 +432,7 @@ sift_f2_unnest_batch(UnRun *u, const SiftF2ExtBatch *b)
 	memcpy(bs->mask, b->live, words * sizeof(uint64));
 	if (n & 63)
 		bs->mask[words - 1] &= (UINT64CONST(1) << (n & 63)) - 1;
-	if (!apply_two_cov_mask(u, b, words))
+	if (!sift_f2_unnest_apply_two_cov_mask(u, b, words))
 		return;
 	if (u->scope_col >= 0 && !sift_f2_unnest_scope_filter(u, b))
 		return;

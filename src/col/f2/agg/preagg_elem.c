@@ -646,8 +646,8 @@ sift_agg_preagg_cell_preds_pass(const SiftF2GranOffer *o, const SiftColPred *pre
 	return true;
 }
 
-static bool
-range_rows_distinct_ok(const SiftStarDim *dim, const int *rpay, int nkeys, const uint32 *rows, uint32 nmatch)
+bool
+sift_agg_preagg_range_rows_distinct_ok(const SiftStarDim *dim, const int *rpay, int nkeys, const uint32 *rows, uint32 nmatch)
 {
 	for (uint32 a = 0; a < nmatch; a++)
 		for (uint32 b = a + 1; b < nmatch; b++)
@@ -717,7 +717,7 @@ span_cell_matches(const SiftStarDim *dim, int64 m_lo, int64 m_hi, bool distinct_
 		else
 			return false;
 	}
-	if (*nmatch > 1 && distinct_pay && !range_rows_distinct_ok(dim, rpay, nkeys, match_rows, *nmatch))
+	if (*nmatch > 1 && distinct_pay && !sift_agg_preagg_range_rows_distinct_ok(dim, rpay, nkeys, match_rows, *nmatch))
 		return false;
 	return true;
 }
@@ -766,24 +766,10 @@ sift_agg_preagg_range_month_aligned(const SiftStarDim *dim)
 }
 
 bool
-sift_agg_preagg_range_match_month(const SiftF2GranOffer *o, MemoryContext pcx, const struct SiftStarDim *dim, int range_leaf,
-								  const SiftPreaggCubeDesc *cd, int month_dim, SiftPreaggPredBind *pb, bool distinct_pay,
-								  const int *rpay, int nkeys, bool *use_month_cells, uint32 **match_rows, uint32 *match_cap, uint32 *nmatch)
+sift_agg_preagg_load_range_zone(const SiftF2GranOffer *o, MemoryContext pcx, int phys, SiftPreaggPredBind *pb,
+								SiftZone *part_z, const SiftZone **z_out, bool *empty_out)
 {
-	const int	phys = sift_f2_offer_leaf(o, range_leaf);
-	const SiftColDef *def = &o->schema->cols[range_leaf];
-	const SiftZone *z;
-	SiftZone	part_z = {0};
-	bool		straddle = false;
-
-	*nmatch = 0;
-	if (use_month_cells != NULL)
-		*use_month_cells = false;
-	if (phys < 0 || sift_col_def_is_wide(def) || def->parent >= 0 || def->lane != 0 ||
-		def->store != SIFT_COLS_INT || sift_col_def_has_kinds(def))
-		return false;
-	if (dim->nrng == 0)
-		return true;
+	*empty_out = false;
 	if (!pb->range_zones_done)
 	{
 		pb->range_zones = sift_agg_preagg_read_zones(o, pcx, phys);
@@ -807,30 +793,61 @@ sift_agg_preagg_range_match_month(const SiftF2GranOffer *o, MemoryContext pcx, c
 				return false;
 			if (!any)
 			{
-				part_z = *gz;
+				*part_z = *gz;
 				any = true;
 			}
 			else
 			{
-				if (gz->min < part_z.min)
-					part_z.min = gz->min;
-				if (gz->max > part_z.max)
-					part_z.max = gz->max;
-				part_z.nnull |= gz->nnull;
+				if (gz->min < part_z->min)
+					part_z->min = gz->min;
+				if (gz->max > part_z->max)
+					part_z->max = gz->max;
+				part_z->nnull |= gz->nnull;
 			}
 		}
 		if (!any)
+		{
+			*empty_out = true;
 			return true;
-		z = &part_z;
+		}
+		*z_out = part_z;
+		return true;
 	}
-	else
+	if (sift_f2_exc_has(pb->exc, pb->nexc, o->g, phys))
+		return false;
+	*z_out = &pb->range_zones[o->g];
+	if ((*z_out)->flags & SIFT_ZONE_NONE)
 	{
-		if (sift_f2_exc_has(pb->exc, pb->nexc, o->g, phys))
-			return false;
-		z = &pb->range_zones[o->g];
-		if (z->flags & SIFT_ZONE_NONE)
-			return true;
+		*empty_out = true;
+		return true;
 	}
+	return true;
+}
+
+bool
+sift_agg_preagg_range_match_month(const SiftF2GranOffer *o, MemoryContext pcx, const struct SiftStarDim *dim, int range_leaf,
+								  const SiftPreaggCubeDesc *cd, int month_dim, SiftPreaggPredBind *pb, bool distinct_pay,
+								  const int *rpay, int nkeys, bool *use_month_cells, uint32 **match_rows, uint32 *match_cap, uint32 *nmatch)
+{
+	const int	phys = sift_f2_offer_leaf(o, range_leaf);
+	const SiftColDef *def = &o->schema->cols[range_leaf];
+	const SiftZone *z = NULL;
+	SiftZone	part_z = {0};
+	bool		straddle = false,
+				empty = false;
+
+	*nmatch = 0;
+	if (use_month_cells != NULL)
+		*use_month_cells = false;
+	if (phys < 0 || sift_col_def_is_wide(def) || def->parent >= 0 || def->lane != 0 ||
+		def->store != SIFT_COLS_INT || sift_col_def_has_kinds(def))
+		return false;
+	if (dim->nrng == 0)
+		return true;
+	if (!sift_agg_preagg_load_range_zone(o, pcx, phys, pb, &part_z, &z, &empty))
+		return false;
+	if (empty)
+		return true;
 	if (dim->nrng > *match_cap)
 	{
 		MemoryContext old = MemoryContextSwitchTo(pcx);
@@ -853,7 +870,7 @@ sift_agg_preagg_range_match_month(const SiftF2GranOffer *o, MemoryContext pcx, c
 	}
 	if (!straddle)
 	{
-		if (*nmatch > 1 && distinct_pay && !range_rows_distinct_ok(dim, rpay, nkeys, *match_rows, *nmatch))
+		if (*nmatch > 1 && distinct_pay && !sift_agg_preagg_range_rows_distinct_ok(dim, rpay, nkeys, *match_rows, *nmatch))
 			return false;
 		return true;
 	}
@@ -911,282 +928,4 @@ sift_agg_preagg_range_match_month(const SiftF2GranOffer *o, MemoryContext pcx, c
 	if (use_month_cells != NULL)
 		*use_month_cells = true;
 	return true;
-}
-
-bool
-sift_agg_preagg_partial_months(const SiftF2GranOffer *o, MemoryContext pcx,
-							   const SiftPreaggCubeDesc *cd, const SiftColPred *preds, int npred,
-							   const int *pred_dim, const SiftStarDim *rdim, int range_leaf,
-							   bool distinct_pay, const int *rpay, int nkeys,
-							   SiftPreaggPredBind *pb, const SiftPreaggElemBind *eb,
-							   int month_dim, int date_leaf,
-							   uint32 **match_rows, uint32 *match_cap,
-							   SiftPreaggMonthPlan *out)
-{
-	const int	dleaf = date_leaf >= 0 ? date_leaf : range_leaf;
-	const int	phys = dleaf >= 0 ? sift_f2_offer_leaf(o, dleaf) : -1;
-	const SiftColDef *def;
-	const SiftZone *z;
-	SiftZone	part_z = {0};
-	int32		z_mlo,
-				z_mhi;
-	int32	   *months = NULL;
-	int			nmonths = 0;
-
-	*out = (SiftPreaggMonthPlan) {.month_dim = -1,.date_leaf = -1};
-	if (cd == NULL || dleaf < 0 || phys < 0 || month_dim < 0 ||
-		!sift_agg_preagg_month_dim(cd->dim_kind[month_dim]) ||
-		cd->dim_leaf[month_dim] != phys)
-		return false;
-	if (rdim != NULL && range_leaf >= 0 && range_leaf != dleaf)
-		return false;
-	def = &o->schema->cols[dleaf];
-	if (sift_col_def_is_wide(def) || def->parent >= 0 || def->lane != 0 ||
-		def->store != SIFT_COLS_INT || def->type != SIFT_COLT_DATE || sift_col_def_has_kinds(def))
-		return false;
-	if (!pb->range_zones_done)
-	{
-		pb->range_zones = sift_agg_preagg_read_zones(o, pcx, phys);
-		pb->range_zones_done = true;
-	}
-	if (pb->range_zones == NULL)
-		return false;
-	if (o->gd == NULL)
-	{
-		bool		any = false;
-
-		for (uint32 g = 0; g < o->desc->ngranules; g++)
-		{
-			const SiftZone *gz = &pb->range_zones[g];
-
-			if (sift_f2_exc_has(pb->exc, pb->nexc, g, phys))
-				return false;
-			if (gz->flags & SIFT_ZONE_NONE)
-				continue;
-			if (!sift_zone_has_int_range(gz))
-				return false;
-			if (!any)
-			{
-				part_z = *gz;
-				any = true;
-			}
-			else
-			{
-				if (gz->min < part_z.min)
-					part_z.min = gz->min;
-				if (gz->max > part_z.max)
-					part_z.max = gz->max;
-				part_z.nnull |= gz->nnull;
-			}
-		}
-		if (!any)
-			return false;
-		z = &part_z;
-	}
-	else
-	{
-		if (sift_f2_exc_has(pb->exc, pb->nexc, o->g, phys))
-			return false;
-		z = &pb->range_zones[o->g];
-		if ((z->flags & SIFT_ZONE_NONE) || !sift_zone_has_int_range(z))
-			return false;
-	}
-	if (z->min < SIFT_PAG_MONTH_DAY_MIN || z->max > SIFT_PAG_MONTH_DAY_MAX)
-		return false;
-	z_mlo = sift_pag_date_month((int32) z->min);
-	z_mhi = sift_pag_date_month((int32) z->max);
-	if ((int64) z_mhi - z_mlo > 4096)
-		return false;
-	if (rdim != NULL && rdim->nrng > *match_cap)
-	{
-		MemoryContext old = MemoryContextSwitchTo(pcx);
-
-		*match_rows = *match_rows ? repalloc(*match_rows, rdim->nrng * sizeof(uint32)) : palloc(rdim->nrng * sizeof(uint32));
-		*match_cap = rdim->nrng;
-		MemoryContextSwitchTo(old);
-	}
-	for (int32 m = z_mlo; m <= z_mhi; m++)
-	{
-		const int64 m_lo = sift_pag_month_first_day(m);
-		const int64 m_hi = (int64) sift_pag_month_first_day(m + 1) - 1;
-		bool		empty = false,
-					boundary = false;
-
-		for (int k = 0; k < npred; k++)
-		{
-			const SiftPreaggPredClass cls = pb->pred_class != NULL
-				? (SiftPreaggPredClass) pb->pred_class[k] : SIFT_PPRED_UNRESOLVED;
-			ZoneVerdict v;
-
-			if (cls != SIFT_PPRED_UNRESOLVED || (pred_dim != NULL && pred_dim[k] >= 0))
-				continue;
-			v = sift_agg_preagg_month_pred_verdict(&preds[k], m);
-			if (v == Z_NONE)
-			{
-				empty = true;
-				break;
-			}
-			if (v != Z_ALL)
-				boundary = true;
-		}
-		if (empty)
-			continue;
-		if (rdim != NULL)
-		{
-			uint32		nm = 0;
-			bool		straddle = false;
-
-			for (uint32 r = 0; r < rdim->nrng; r++)
-			{
-				int64		lo,
-							hi;
-
-				if (!sift_star_dim_range(rdim, r, &lo, &hi) || m_hi < lo || m_lo > hi)
-					continue;
-				if (lo <= m_lo && m_hi <= hi)
-					(*match_rows)[nm++] = rdim->rng_ord[r];
-				else
-					straddle = true;
-			}
-			if (straddle)
-				boundary = true;
-			else if (nm == 0)
-				continue;
-			else if (nm > 1 && distinct_pay &&
-					 !range_rows_distinct_ok(rdim, rpay, nkeys, *match_rows, nm))
-				boundary = true;
-		}
-		if (!boundary && eb != NULL && eb->vq != NULL && !eb->vq->always_true && !eb->vq_implied)
-		{
-			const ZoneVerdict vv = sift_agg_preagg_vqual_month(eb->vq, m);
-
-			if (vv == Z_NONE)
-				continue;
-			if (vv != Z_ALL)
-				boundary = true;
-		}
-		if (boundary)
-		{
-			out->any_boundary = true;
-			continue;
-		}
-		if (months == NULL)
-			months = MemoryContextAlloc(pcx, (Size) (z_mhi - z_mlo + 1) * sizeof(int32));
-		months[nmonths++] = m;
-	}
-	if (nmonths == 0)
-		return false;
-	out->partial = true;
-	out->month_dim = month_dim;
-	out->date_leaf = dleaf;
-	out->nmonths = nmonths;
-	out->months = months;
-	return true;
-}
-
-int32
-sift_agg_preagg_cal_start_date(int32 d0, int64 stride, bool *ok)
-{
-	int32		d1 = d0;
-
-	if (stride == SIFT_DATEBIN_WEEK)
-		d1 = d0 + 6;
-	else if (stride == SIFT_DATEBIN_MONTH)
-		d1 = sift_pag_month_first_day(sift_pag_date_month(d0) + 1) - 1;
-	else if (stride == SIFT_DATEBIN_QUARTER)
-		d1 = sift_pag_month_first_day(sift_pag_date_month(d0) + 3) - 1;
-	else if (stride == SIFT_DATEBIN_YEAR)
-		d1 = sift_pag_month_first_day(sift_pag_date_month(d0) + 12) - 1;
-	if (d0 < SIFT_PAG_MONTH_DAY_MIN || d1 > SIFT_PAG_MONTH_DAY_MAX)
-	{
-		*ok = false;
-		return 0;
-	}
-	if (!zone_is_utc(session_timezone))
-	{
-		const Datum unit = CStringGetTextDatum(sift_calendar_unit_name(stride));
-		const DateADT m0 = DatumGetDateADT(DirectFunctionCall1(timestamptz_date, DirectFunctionCall2(timestamptz_trunc, unit, DirectFunctionCall1(date_timestamptz, DateADTGetDatum(d0)))));
-		const DateADT m1 = DatumGetDateADT(DirectFunctionCall1(timestamptz_date, DirectFunctionCall2(timestamptz_trunc, unit, DirectFunctionCall1(date_timestamptz, DateADTGetDatum(d1)))));
-
-		pfree(DatumGetPointer(unit));
-		if (m0 != d0 || m1 != d0)
-		{
-			*ok = false;
-			return 0;
-		}
-	}
-	*ok = true;
-	return d0;
-}
-
-int32
-sift_agg_preagg_month_start_date(int32 month_id, bool *ok)
-{
-	return sift_agg_preagg_cal_start_date(sift_pag_month_first_day(month_id), SIFT_DATEBIN_MONTH, ok);
-}
-
-SiftVecType
-sift_agg_preagg_star_vec_type(const struct SiftStarDim *dim, int pay)
-{
-	switch (dim->shape.pcls[pay])
-	{
-		case SSC_STR:
-			return SVEC_STRVIEW;
-		case SSC_F64:
-			return SVEC_F64;
-		default:
-			return SVEC_I64;
-	}
-}
-
-/* Reads payload column pay of dim row dr into row pos of v; returns whether it is not null */
-static bool
-range_gather(const struct SiftStarDim *dim, int pay, uint32 dr, SiftVec *v, uint32 pos)
-{
-	uint64		nn[SIFT_VEC_WORDS];
-
-	if (v->type == SVEC_STRVIEW)
-	{
-		SiftStrView sv = {0};
-
-		sift_star_gather_str(dim, pay, &dr, 1, &sv, nn);
-		((SiftStrView *) v->data)[pos] = sv;
-	}
-	else
-	{
-		uint64		val = 0;
-
-		sift_star_gather_bits(dim, pay, &dr, 1, &val, nn);
-		((uint64 *) v->data)[pos] = val;
-	}
-	return (nn[0] & 1) != 0;
-}
-
-void
-sift_agg_preagg_range_set_period(const struct SiftStarDim *dim, uint32 row, const int *rpay, int nkeys, SiftVec *rvec, uint64 **rvalid)
-{
-	for (int i = 0; i < nkeys; i++)
-	{
-		bool		valid;
-
-		if (rpay[i] < 0)
-			continue;
-		valid = range_gather(dim, rpay[i], row + 1, &rvec[i], 0);
-		for (uint32 k = 1; k < SIFT_VEC_LEN; k++)
-			if (rvec[i].type == SVEC_STRVIEW)
-				((SiftStrView *) rvec[i].data)[k] = ((SiftStrView *) rvec[i].data)[0];
-			else
-				((uint64 *) rvec[i].data)[k] = ((uint64 *) rvec[i].data)[0];
-		rvec[i].all_valid = valid;
-		memset(rvalid[i], valid ? 0xff : 0x00, SIFT_VEC_WORDS * sizeof(uint64));
-	}
-}
-
-void
-sift_agg_preagg_range_set_period_row(const struct SiftStarDim *dim, uint32 row, const int *rpay, int nkeys,
-									 SiftVec *rvec, uint64 **rvalid, uint32 pos)
-{
-	for (int i = 0; i < nkeys; i++)
-		if (rpay[i] >= 0 && range_gather(dim, rpay[i], row + 1, &rvec[i], pos))
-			rvalid[i][pos >> 6] |= UINT64CONST(1) << (pos & 63);
 }

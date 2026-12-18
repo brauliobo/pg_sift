@@ -918,59 +918,9 @@ bool
 agg_cte_query_may_raise(Node *n)
 { return agg_cte_query_may_raise_except(n, NIL); }
 
-/* the nodes contain_nonstrict_functions passes that give a value for a NULL input (a JSON query of a constant document passing it) or raise on one (a domain that is NOT NULL) */
-static bool
-nonstrict_walker(Node *n, void *context)
-{
-	if (n == NULL) return false;
-	CHECK_FOR_INTERRUPTS();
-	SIFT_SKIP_CONST_LIST(n, false);
-	return IsA(n, JsonExpr) || IsA(n, CoerceToDomain) || expression_tree_walker(n, nonstrict_walker, context);
-}
-
-bool
-agg_node_nonstrict(Node *n)
-{ return contain_nonstrict_functions(n) || nonstrict_walker(n, NULL); }
-
-/* a column of the query, read directly or by a placeholder: contain_var_clause takes every placeholder for one, whatever it computes */
-static bool
-column_walker(Node *n, void *context)
-{
-	if (n == NULL) return false;
-	CHECK_FOR_INTERRUPTS();
-	SIFT_SKIP_CONST_LIST(n, false);
-	return IsA(n, Var) ? ((Var *) n)->varlevelsup == 0 : expression_tree_walker(n, column_walker, context);
-}
-
-bool
-agg_node_null_on_null(Node *n)
-{ return column_walker(n, NULL) && !agg_node_nonstrict(n); }
-
-bool
-agg_rinfos_may_raise(const List *rinfos)
-{
-	bool		raises = false;
-
-	foreach_node(RestrictInfo, ri, rinfos)
-		raises |= !ri->pseudoconstant && agg_node_may_raise((Node *) ri->clause);
-	return raises;
-}
-
-bool agg_planned_qual_may_raise(PlannerInfo *root, Node *n) { return agg_planned_expr_may_raise_after(root, n, NULL); }
 bool
 agg_planned_support_call_may_raise(PlannerInfo *root, Oid fid, List *args, Oid type, Oid inputcollid)
 { RaiseWalk w = {.queries = list_make1(root->parse),.glob = root->glob,.planned = root}; return support_call_raises(fid, args, type, inputcollid, &w); }
-
-bool
-agg_planned_rinfos_may_raise(PlannerInfo *root, const List *rinfos)
-{
-	List	   *clauses = NIL;
-
-	foreach_node(RestrictInfo, ri, rinfos)
-		if (!ri->pseudoconstant)
-			clauses = lappend(clauses, ri->clause);
-	return clauses != NIL && agg_planned_qual_may_raise(root, (Node *) clauses);
-}
 
 static bool
 subplan_runs_at_start(PlannerInfo *root, SubPlan *sp)
@@ -998,15 +948,6 @@ lut_subplan_ok(PlannerInfo *root, SubPlan *sp)
 		sp->setParam == NIL && subplan_runs_at_start(root, sp) && !agg_hashed_test_may_raise(root, sp);
 }
 
-SubPlan *
-initplan_of(PlannerInfo *root, const Param *prm)
-{
-	foreach_ptr(SubPlan, sp, root->init_plans)
-		if (list_member_int(sp->setParam, prm->paramid))
-			return sp;
-	return NULL;
-}
-
 bool
 initplan_ok(PlannerInfo *root, Param *prm)
 {
@@ -1015,4 +956,21 @@ initplan_ok(PlannerInfo *root, Param *prm)
 	if (sp == NULL || sp->parParam != NIL || sp->args != NIL || !subplan_runs_at_start(root, sp))
 		return false;
 	return (sp->subLinkType == ARRAY_SUBLINK && !agg_sublink_accumulates_arrays(sp->subLinkType, sp->firstColType)) || (sp->subLinkType == EXPR_SUBLINK && sift_agg_query_one_row_at_most(((PlannerInfo *) list_nth(root->glob->subroots, sp->plan_id - 1))->parse));
+}
+
+/* the nodes contain_nonstrict_functions passes that give a value for a NULL input (a JSON query of a constant document passing it) or raise on one (a domain that is NOT NULL) */
+static bool
+nonstrict_walker(Node *n, void *context)
+{
+	if (n == NULL)
+		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
+	return IsA(n, JsonExpr) || IsA(n, CoerceToDomain) || expression_tree_walker(n, nonstrict_walker, context);
+}
+
+bool
+agg_node_nonstrict(Node *n)
+{
+	return contain_nonstrict_functions(n) || nonstrict_walker(n, NULL);
 }

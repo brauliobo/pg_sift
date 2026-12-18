@@ -341,4 +341,7 @@ extern uint32 sift_f2_unnest_xtest_eval(UnRun *u, const SiftF2ExtBatch *b, const
 extern void sift_f2_unnest_materialize_dict(UnRun *u, int s, int c, const SiftF2ElemStream *es, uint32 lo, uint32 hi, SiftVec *v);
 extern void sift_f2_unnest_xtest_materialize_rem(UnRun *u, const SiftF2ExtBatch *b, SiftVec ev[][SIFT_AGG_XELEM_COLS], uint32 rem);
 
+/* two_stream.c */
+extern bool sift_f2_unnest_apply_two_cov_mask(UnRun *u, const SiftF2ExtBatch *b, int words);
+
 #endif							/* SIFT_COL_F2_AGG_UNNEST_INT_H */

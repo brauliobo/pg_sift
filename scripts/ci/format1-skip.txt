@@ -303,3 +303,9 @@ installcheck-agg/map_window_probe_cost
 installcheck-agg/conditional_preagg_dirty_parity
 # Format 2 shredded JSONB path_exists/cast filter gating and UNION ALL collapse.
 installcheck-agg/filter_json_order_and_union_collapse
+# Format 2 derived sift_preagg hybrid monthly folding, rollup costing, ledger prebail, and calendar-grain streaming bail.
+installcheck-agg/two/hybrid_month
+installcheck-agg/two/month_rollup_cost
+installcheck-agg/two/prebail_ledger
+installcheck-agg/two/hybrid_month_serial_outer_distinct
+installcheck-agg/two/day_cal_stream_bail

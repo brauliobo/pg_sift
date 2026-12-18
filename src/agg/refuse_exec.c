@@ -20,6 +20,7 @@
 
 #include "agg/refuse.h"
 #include "core/sql/api.h"
+#include "core/steps.h"
 
 PG_FUNCTION_INFO_V1(sift_agg_refusal_slugs);
 
@@ -127,4 +128,59 @@ sift_agg_refusal_slugs(PG_FUNCTION_ARGS)
 		tuplestore_putvalues(rsi->setResult, rsi->setDesc, v, n);
 	}
 	return (Datum) 0;
+}
+
+static List *executed_preagg_oids;
+static MemoryContext executed_preagg_cx;
+
+void
+sift_agg_preagg_used_reset(MemoryContext cx)
+{
+	executed_preagg_oids = NIL;
+	executed_preagg_cx = cx;
+}
+
+void
+sift_agg_note_preagg_used(Oid index_oid)
+{
+	MemoryContext old;
+
+	if (executed_preagg_cx == NULL || !OidIsValid(index_oid))
+		return;
+	old = MemoryContextSwitchTo(executed_preagg_cx);
+	executed_preagg_oids = list_append_unique_oid(executed_preagg_oids, index_oid);
+	MemoryContextSwitchTo(old);
+}
+
+List *
+sift_agg_preagg_used_reconcile(List *notes, MemoryContext cx)
+{
+	List	   *kept = NIL;
+	MemoryContext old;
+
+	if (executed_preagg_oids == NIL || notes == NIL || cx == NULL)
+	{
+		sift_agg_preagg_used_reset(NULL);
+		return notes;
+	}
+	old = MemoryContextSwitchTo(cx);
+	SIFT_LINEAR_WALK(w, list_length(notes));
+	foreach_ptr(SiftRefusalNote, n, notes)
+	{
+		SIFT_WALK_STEP(w);
+		if (!(n->slug != NULL && strcmp(n->slug, "cost") == 0 &&
+			  OidIsValid(n->candidate_oid) && list_member_oid(executed_preagg_oids, n->candidate_oid)))
+			kept = lappend(kept, n);
+	}
+	MemoryContextSwitchTo(old);
+	sift_agg_preagg_used_reset(NULL);
+	return kept;
+}
+
+const char *
+sift_agg_refusal_cat_name(SiftAggRefusalCat cat)
+{
+	static const char *const names[] = {"shape", "eval-order", "budget", "child-unavailable"};
+
+	return (unsigned) cat < lengthof(names) ? names[cat] : "shape";
 }

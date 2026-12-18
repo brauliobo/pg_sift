@@ -302,4 +302,6 @@ sift_preagg_note_elem_hit(SiftPreaggStored *stored, const SiftF2GranOffer *o, in
 	}
 }
 
+extern bool sift_preagg_cube_has_cal_leaf(const SiftPreaggCubeDesc *cd, int leaf, int64 target_stride, bool date_source);
+
 #endif

@@ -28,6 +28,7 @@ agg/cscan.h
 agg/cube.c
 agg/cube.h
 agg/date_bounds.c
+agg/date_bounds_ops.c
 agg/datum.c
 agg/datum.h
 agg/dictseen.c
@@ -155,6 +156,7 @@ agg/refuse_exec.c
 agg/rescan.h
 agg/safety.c
 agg/safety.h
+agg/safety_expr.c
 agg/safety_rls.c
 agg/scan_src.h
 agg/scope/bin_band.c
@@ -235,6 +237,7 @@ agg/topn/tourn.h
 agg/tseries_fast.c
 agg/tseries_fast.h
 agg/two/
+agg/two/exec_cohort.c
 agg/unique_key.c
 agg/unique_key.h
 agg/unnest/
@@ -503,6 +506,7 @@ col/f2/agg/preagg_dist.c
 col/f2/agg/preagg_dist.h
 col/f2/agg/preagg_elem.c
 col/f2/agg/preagg_elem.h
+col/f2/agg/preagg_elem_month.c
 col/f2/agg/preagg_filter.c
 col/f2/agg/preagg_injective.c
 col/f2/agg/preagg_internal.h
@@ -597,9 +601,11 @@ col/f2/agg/two_preagg_derived.c
 col/f2/agg/two_preagg_derived.h
 col/f2/agg/two_preagg_derived_keys.c
 col/f2/agg/two_preagg_int.h
-col/f2/agg/two_preagg_par.c
 col/f2/agg/two_preagg_l0.c
+col/f2/agg/two_preagg_par.c
 col/f2/agg/two_preagg_shared.c
+col/f2/agg/two_preagg_shared_int.h
+col/f2/agg/two_preagg_shared_run.c
 col/f2/agg/two_preagg_spine.c
 col/f2/agg/two_scope.h
 col/f2/agg/two_scope/collect.c
@@ -909,8 +915,8 @@ col/f2/journal.c
 col/f2/journal.h
 col/f2/journal_connect.bounds.def
 col/f2/journal_create.c
-col/f2/journal_identity.c
 col/f2/journal_hold.h
+col/f2/journal_identity.c
 col/f2/journal_lookup.c
 col/f2/journal_slot.h
 col/f2/journal_update.bounds.def
@@ -1072,10 +1078,10 @@ col/f2/preagg/stats_test.h
 col/f2/preagg/test.c
 col/f2/preagg/v2.c
 col/f2/preagg/v2.h
+col/f2/preagg/v2_budget.c
 col/f2/preagg/v2_compact.h
 col/f2/preagg/v2_compat.h
 col/f2/preagg/v2_int.h
-col/f2/preagg/v2_budget.c
 col/f2/preagg/v2_read.c
 col/f2/preagg/v2_soa.c
 col/f2/preagg/v2_soa.h
@@ -1228,8 +1234,8 @@ col/f2/scope/refresh_parts.c
 col/f2/scope/refresh_policy.h
 col/f2/scope/replace.c
 col/f2/scope/route.c
-col/f2/scope/route_members.c
 col/f2/scope/route.h
+col/f2/scope/route_members.c
 col/f2/scope/scan.bounds.def
 col/f2/scope/scope.c
 col/f2/scope/scope.h

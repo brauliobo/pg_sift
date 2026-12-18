@@ -63,5 +63,19 @@ extern int	sift_two_partition_cohorts(const int *order, int nord, int narms, con
 									   CustomScanState **csss, struct SiftAggState **ists,
 									   bool has_pair, int pair_a0, int pair_a1,
 									   int *cohort_of, int *cohort_sz);
+struct SiftTwoExtPlan;
+extern bool sift_two_arm_star_open(struct SiftAggState *ist, const struct SiftTwoExtPlan *plan);
+extern void sift_two_arm_star_close(struct SiftAggState *ist);
+extern TwoFold *sift_two_open_fold(TwoState *st);
+extern TwoFold *sift_two_drop_fold(TwoState *st);
+extern void sift_two_note_inner_group(TwoState *st, const SiftAggGroup *g);
+extern void sift_two_drain_inner_group(TwoState *st, SubqueryScanState *sub, CustomScanState *css, SiftAggGroup *igroup,
+									   TwoHash *hash, TwoFold *fold);
+extern void sift_two_run_preagg_cohorts(TwoState *st, EState *estate, const int *order, int nord, int narms,
+										const Bitmapset *eligible, SubqueryScanState **subs, CustomScanState **csss,
+										struct SiftAggState **ists, struct SiftTwoExtPlan *plans,
+										bool has_pair, int pair_a0, int pair_a1,
+										TwoHash *hash, TwoFold **fold_io,
+										Bitmapset **shared_done_io, Bitmapset **shared_bailed_io);
 
 #endif

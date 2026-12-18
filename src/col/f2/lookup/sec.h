@@ -124,6 +124,7 @@ extern bool sift_derived_list_mvcc_bypass(const SiftDerivedListPart *dlp, Snapsh
 struct SiftColSchema;
 extern bool sift_derived_list_slots_current(SiftDerivedListPart *lookup, uint32 count, Relation base, const struct SiftColSchema *schema, Snapshot snap);
 extern bool sift_derived_list_mvcc_ok(const SiftDerivedListPart *dlp, Snapshot snap);
+extern bool sift_derived_list_mvcc_reuse(const SiftDerivedListPart *dlp, const SiftDerivedListPart *prev);
 extern void sift_derived_list_unlock(const SiftDerivedListPart *dlp);
 extern const SiftPartDict *sift_derived_list_dict(const SiftDerivedListPart *dlp, int out_idx);
 extern const char *sift_derived_list_decode(const void *section, uint64 len, int ncols, SiftDerivedListHdr *h, SiftPartDict *dict);

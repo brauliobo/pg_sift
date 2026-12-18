@@ -9,6 +9,7 @@
 #include "agg/datum.h"
 #include "agg/group/cmp.h"
 #include "agg/safety.h"
+#include "col/f2/agg/unnest/int.h"
 #include "col/f2/agg/unnest/two_stream_outer.h"
 #include "core/hash.h"
 
@@ -736,4 +737,50 @@ sift_two_stream_outer_emit(TwoFold *fold, const StreamOuterBatch *b, const SiftA
 	}
 	emit_table(fold, p, b->groups, b->acc, b->ngroups, b->cells, b->values, b->nvalues, codes);
 	return true;
+}
+
+bool
+sift_f2_unnest_apply_two_cov_mask(UnRun *u, const SiftF2ExtBatch *b, int words)
+{
+	const SiftTwoGranCov *e;
+	const SiftVec *dv;
+	uint64		any = 0;
+
+	if (u->two_cov == NULL || b->part == NULL || u->cov_date_col < 0)
+		return true;
+	if (!u->cov_cache_valid || u->cov_cache_gen != b->part->part_gen || u->cov_cache_g != b->granule)
+	{
+		u->cov_cache_gen = b->part->part_gen;
+		u->cov_cache_g = b->granule;
+		u->cov_cache_entry = sift_two_cov_find(u->two_cov, b->part->part_gen, b->granule);
+		u->cov_cache_valid = true;
+	}
+	e = u->cov_cache_entry;
+	if (e == NULL || e->whole_granule || e->nmonths == 0)
+		return e == NULL || !e->whole_granule;
+	dv = &b->col[u->pcol[u->cov_date_col]];
+	for (int w = 0; w < words; w++)
+	{
+		uint64		bits = u->bs.mask[w];
+
+		for (uint64 m = bits; m != 0; m &= m - 1)
+		{
+			const uint32 r = (uint32) (w * 64 + __builtin_ctzll(m));
+			int64		d;
+
+			if (!sift_vec_valid_at(dv, r))
+				continue;
+			d = dv->type == SVEC_I32 ? (int64) ((const int32 *) dv->data)[r]
+				: ((const int64 *) dv->data)[r];
+			for (uint32 i = 0; i < e->nmonths; i++)
+				if (d >= e->day_lo[i] && d <= e->day_hi[i])
+				{
+					bits &= ~(UINT64CONST(1) << (r & 63));
+					break;
+				}
+		}
+		u->bs.mask[w] = bits;
+		any |= bits;
+	}
+	return any != 0;
 }

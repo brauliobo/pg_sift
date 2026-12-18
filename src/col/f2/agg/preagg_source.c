@@ -257,8 +257,8 @@ cube_has_req_leaf(const SiftPreaggCubeDesc *cd, const SiftColSchema *schema, int
 	return false;
 }
 
-static bool
-cube_has_cal_leaf(const SiftPreaggCubeDesc *cd, int leaf, int64 target_stride, bool date_source)
+bool
+sift_preagg_cube_has_cal_leaf(const SiftPreaggCubeDesc *cd, int leaf, int64 target_stride, bool date_source)
 {
 	for (int d = 0; d < cd->ndims; d++)
 	{
@@ -308,10 +308,10 @@ stored_cov_misses(const SiftPreaggStored *s, Relation base, const SiftColSchema 
 									   req->req_is_str != NULL && req->req_is_str[i],
 									   req->req_month_inv != NULL && req->req_month_inv[i]);
 		if (req->range_leaf >= 0)
-			miss += !cube_has_cal_leaf(cd, req->range_leaf,
+			miss += !sift_preagg_cube_has_cal_leaf(cd, req->range_leaf,
 									   req->range_month_aligned ? SIFT_DATEBIN_MONTH : SIFT_DATEBIN_DAY, true);
 		if (req->month_leaf >= 0)
-			miss += !cube_has_cal_leaf(cd, req->month_leaf,
+			miss += !sift_preagg_cube_has_cal_leaf(cd, req->month_leaf,
 									   req->cal_stride != 0 ? req->cal_stride : SIFT_DATEBIN_MONTH,
 									   req->cal_stride != 0 ? req->cal_date_source : true);
 		if (miss < best || (miss == best && g < best_grain))
