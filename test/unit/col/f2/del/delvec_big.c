@@ -61,31 +61,7 @@ sift_col_meta_upgrade_minor(Relation rel, uint16 target_minor, uint64 add_compat
 	SIFT_CHECK(add_compat_flags == SIFT_F23_DV_V2);
 }
 
-void
-sift_page_init_part(Page page, SiftPageType type, uint64 gen, uint32 part_id)
-{
-	PageHeaderData *ph = (PageHeaderData *) page;
-	SiftPageOpaque o;
-
-	memset(page, 0, BLCKSZ);
-	ph->pd_lower = SIFT_PAGE_DATA_OFFSET;
-	ph->pd_upper = BLCKSZ - MAXALIGN(sizeof(SiftPageOpaqueData));
-	ph->pd_special = ph->pd_upper;
-	o = SiftPageGetOpaque(page);
-	o->type = type;
-	o->gen = gen;
-	o->part_id = part_id;
-}
-
-void
-sift_page_expect(Relation rel, Page page, BlockNumber blk, SiftPageType type, uint64 gen, uint32 part_id)
-{
-	const SiftPageOpaqueData *o = SiftPageGetOpaque(page);
-
-	if (!sift_page_layout_ok(page) || o->type != type || (gen != 0 && o->gen != gen) ||
-		(part_id != SIFT_PART_ID_ANY && o->part_id != part_id))
-		ereport(ERROR, (errcode(ERRCODE_DATA_CORRUPTED), errmsg("unexpected page %u", blk)));
-}
+#include "test/unit/col/f2/delvec_fixture.h"
 
 Buffer
 sift_blk_read(Relation rel, BlockNumber blk, int lockmode)
@@ -115,34 +91,12 @@ sift_blk_new(Relation rel, BlockNumber blk)
 	return sift_blk_read(rel, blk, 0);
 }
 
-void
-UnlockReleaseBuffer(Buffer buf)
-{
-}
-
-GenericXLogState *
-GenericXLogStart(Relation relation)
-{
-	return (GenericXLogState *) 1;
-}
-
 Page
 GenericXLogRegisterBuffer(GenericXLogState *state, Buffer buffer, int flags)
 {
 	SIFT_CHECK(nregistered < MAX_GENERIC_XLOG_PAGES);
 	registered[nregistered++] = buffer;
 	return BufferGetPage(buffer);
-}
-
-XLogRecPtr
-GenericXLogFinish(GenericXLogState *state)
-{
-	return 1;
-}
-
-void
-GenericXLogAbort(GenericXLogState *state)
-{
 }
 
 void
@@ -228,42 +182,6 @@ sift_fsm_release_unpublished_quiet(Relation rel pg_attribute_unused(), SiftExten
 	for (int i = 0; i < *n && mock_released_next < lengthof(mock_released_exts); i++)
 		mock_released_exts[mock_released_next++] = ext[i];
 	*n = 0;
-}
-
-FullTransactionId
-ReadNextFullTransactionId(void)
-{
-	return FullTransactionIdFromU64(1000);
-}
-
-void
-sift_xid_horizon_init(SiftXidHorizonCache *c, FullTransactionId horizon)
-{
-	memset(c, 0, sizeof(*c));
-	c->next = FullTransactionIdFromU64(1000);
-}
-
-SiftHorizonStatus
-sift_xid_horizon_status(SiftXidHorizonCache *c, TransactionId xid)
-{
-	return SIFT_H_COMMITTED_NEW;
-}
-
-void
-sift_xid_cache_init(SiftXidCache *c, Snapshot snap)
-{
-	memset(c, 0, sizeof(*c));
-}
-
-bool
-sift_vis_deleted_cached(SiftXidCache *c, TransactionId xmax, CommandId cmax)
-{
-	return true;
-}
-
-void
-CheckForSerializableConflictOut(Relation relation, TransactionId xid, Snapshot snapshot)
-{
 }
 
 static bool
