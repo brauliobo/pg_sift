@@ -30,6 +30,7 @@
 #include "core/maint/maint.h"
 #include "core/maint/pace.h"
 #include "core/maint/pacer.h"
+#include "core/maint/rescan_start.h"
 #include "core/quarantine/quarantine.h"
 #include "core/shm/budget.h"
 #include "core/shm/dsmreg.h"
@@ -61,12 +62,15 @@ static SiftMaintTicket worker_ticket;
 StaticAssertDecl(sizeof(SiftMaintTicket) <= SIFT_BGW_BUILD_OFFSET, "bgw_extra holds the reservation and code ID");
 StaticAssertDecl(offsetof(SiftMaintShmem, incompatible) == 0, "maintenance startup flag offset is fixed");
 
+static bool table_made_here;
+
 static void
 table_init(SIFT_DSM_INIT_ARGS)
 {
 	int			tranche = sift_tranche_new("SiftMaintShmem");
 
 	sift_maint_shmem_init(ptr, tranche, cfg.max_workers, cfg.naptime_ms);
+	table_made_here = true;
 }
 
 /* The first backend of the cluster makes the table; where the registry has no room the backend goes without and asks again only after sift_maint_configure */
@@ -84,6 +88,8 @@ sift_maint_table(void)
 			sift_tranche_register(table->tranche, "SiftMaintShmem");
 			sift_maint_set_limits(table, cfg.max_workers, cfg.naptime_ms);
 			sift_standby_horizon_attach(&table->horizon);
+			if (table_made_here && cfg.async && !launcher_registered && OidIsValid(MyDatabaseId))
+				sift_maint_rescan_database(table, MyDatabaseId);
 			if (prev == 0 && cfg.max_workers > 0 && cfg.async && !launcher_registered &&
 				IsUnderPostmaster && MyProc != NULL && MyBackendType == B_BACKEND && !sift_maint_idle(table))
 				sift_maint_dispatch(table, &sift_maint_server_host, SIFT_MAINT_MODE_DYNAMIC, InvalidOid);
@@ -933,7 +939,7 @@ sift_maint_launcher_register(void)
 	BackgroundWorker bw = {0};
 
 	launcher_registered = true;
-	bw.bgw_flags = BGWORKER_SHMEM_ACCESS;
+	bw.bgw_flags = BGWORKER_SHMEM_ACCESS | BGWORKER_BACKEND_DATABASE_CONNECTION;
 	bw.bgw_start_time = BgWorkerStart_RecoveryFinished;
 	bw.bgw_restart_time = 10;
 	snprintf(bw.bgw_library_name, BGW_MAXLEN, "pg_sift");
@@ -959,6 +965,11 @@ sift_maint_sched_launcher_main(Datum main_arg pg_attribute_unused())
 	pg_atomic_write_u32(&m->launcher_async, cfg.async);
 	pg_atomic_write_u32(&m->launcher, MyProcNumber + 1);
 	sift_shm_register_before_exit(launcher_exit_cb, 0);
+	if (cfg.async)
+	{
+		BackgroundWorkerInitializeConnection(NULL, NULL, 0);
+		sift_maint_rescan_every_database(m);
+	}
 	for (;;)
 	{
 		ResetLatch(MyLatch);

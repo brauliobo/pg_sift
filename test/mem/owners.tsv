@@ -6446,6 +6446,7 @@ core/maint/pace.c	loop*2	ring_copy sift_f2_pace_pay
 core/maint/pacer.c	loop	db_slot sift_pacer_should_yield sift_pacer_test_reset slot_counters_init telemetry_counters_init
 core/maint/pacer.c	loop*2	sift_backends_visit telemetry_init
 core/maint/pool.h	loop	sift_maint_collect_wakes sift_maint_pool_counts sift_maint_pool_needs_fast sift_maint_worker_busy sift_maint_worker_by_pid
+core/maint/rescan_start.c	loop	sift_maint_rescan_every_database
 core/maint/sched.c	loop	collapse_parallel find first_free reserve_locked sift_maint_kick_but sift_maint_requeue_refused sift_maint_run slot_take worker_for
 core/maint/sched.c	loop*2	collapse_compact_l2_rel enqueue_locked hash_remove refuse sift_maint_complete sift_maint_shmem_init
 core/maint/sched_dispatch.c	loop	sift_maint_dispatch

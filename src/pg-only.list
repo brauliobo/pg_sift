@@ -1668,6 +1668,8 @@ core/maint/pacer_test.c
 core/maint/partition.bounds.def
 core/maint/pool.h
 core/maint/refresh.h
+core/maint/rescan_start.c
+core/maint/rescan_start.h
 core/maint/sched.c
 core/maint/sched.h
 core/maint/sched_dispatch.c
