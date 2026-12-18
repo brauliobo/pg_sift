@@ -26,6 +26,8 @@ SELECT sift.col_maintain('facts_col') AS filled;
  t
 (1 row)
 
+\ir test/common/sql/col/advice_round.sql
+-- Shared maintenance-advice helpers and 8-round 3%/8% workload runner for col/advice_connect and col/advice_connect_keycut.
 CREATE FUNCTION advice(idx regclass) RETURNS text LANGUAGE sql AS $$
 	SELECT coalesce((SELECT string_agg(b, '; ') FROM sift.col_maintenance_status(idx) s, unnest(s.blocked_by) b WHERE b LIKE 'REINDEX recommended%'), '-') $$;
 CREATE FUNCTION same_rows() RETURNS boolean LANGUAGE plpgsql AS $$
