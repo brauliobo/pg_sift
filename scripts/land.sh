@@ -77,6 +77,10 @@ merge_locked() {
 	flock -w "$w" -E 75 -o "$DIR/merge.lock" "$@"
 }
 
+# worktree_locked ARGS...: `git worktree ARGS` in the clone under worktree.lock. git adds and removes the entries of .git/worktrees without a lock: a remove (which deletes
+# .git/worktrees once it is empty) or a prune beside an add makes the add fail, and the add then deletes its new work tree
+worktree_locked() { flock -o "$DIR/worktree.lock" git -C "$CLONE" worktree "$@"; }
+
 # resolve_conflicts BASE MB HEAD: the routine conflicts of the merge in progress, by the rules above; 2 on any other
 resolve_conflicts() {
 	local f l sorted
@@ -230,7 +234,7 @@ worker() {
 		# the PR does not hold the tip, or the tip moved while the gates ran: merge it in, in a work tree of this run, and push the result. GitHub squashes the PR diff onto
 		# the tip, and a branch that is behind it conflicts there even when the local merge was clean (every PR adds its CHANGELOG entry at the same spot)
 		push=1
-		[[ -d $W ]] || git worktree add -q --detach "$W" "$cand" || exit 1
+		[[ -d $W ]] || worktree_locked add -q --detach "$W" "$cand" || exit 1
 		cd "$W" || exit 1
 		before=$(git rev-parse HEAD); mb=$(git merge-base "origin/$base" "$before")
 		if ! git merge --no-ff -q -m "merge $base into $br" "origin/$base" >/dev/null 2>&1; then
@@ -304,7 +308,7 @@ worker() {
 				if (( ${LAND_ATTEMPT:-1} < 3 )); then
 					echo "the tip moved while the checks ran and conflicts with #$pr: merging it again (attempt $(( ${LAND_ATTEMPT:-1} + 1 )) of 3)"
 					dump_stats retry
-					git -C "$CLONE" worktree remove --force "$W" 2>/dev/null
+					worktree_locked remove --force "$W" 2>/dev/null
 					LAND_ATTEMPT=$(( ${LAND_ATTEMPT:-1} + 1 )) exec "${LAND_WORKER:-$SELF}" "$pr"
 				fi
 				echo "the tip moved while the checks ran and conflicts with #$pr three times: run land.sh again"; exit 75 ;;
@@ -381,7 +385,7 @@ stats() {
 
 # shellcheck disable=SC2329 # run by the trap
 cleanup() {
-	[[ -z $WORK ]] || { git -C "$CLONE" worktree remove --force "$WORK/wt" 2>/dev/null; rm -rf "$WORK"; }
+	[[ -z $WORK ]] || { worktree_locked remove --force "$WORK/wt" 2>/dev/null; rm -rf "$WORK"; }
 	[[ -z $holding ]] || rm -f "$DIR/pr-$PR.info"
 }
 
@@ -421,6 +425,8 @@ main() {
 		--stats) stats; exit 0 ;;
 	esac
 	(( $# == 1 )) || { sed -n '3,6p' "$SELF" | cut -c3-; exit 2; }
+	# the git of a landing starts no auto maintenance: its worktree prune runs outside worktree.lock (git commit, merge and fetch start it in the background)
+	export "GIT_CONFIG_KEY_${GIT_CONFIG_COUNT:-0}=maintenance.auto" "GIT_CONFIG_VALUE_${GIT_CONFIG_COUNT:-0}=false" GIT_CONFIG_COUNT=$(( ${GIT_CONFIG_COUNT:-0} + 1 ))
 	if [[ -n ${LAND_RUN:-} ]]; then WORK=$LAND_WORK; worker "$1"; else holder "$1"; fi
 }
 # the selftest sources this file for the privacy functions and runs nothing

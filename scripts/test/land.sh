@@ -2,7 +2,8 @@
 # `scripts/land.sh --selftest`: the landing lock, exit codes, cleanup and privacy gate with a fake worker in a temporary state directory (no GitHub, no network, no merge,
 # a few seconds):
 #   1. a second run for the SAME PR exits 7 at once and touches nothing of the first; the lock is free after
-#   2. runs for different PRs go side by side, each in its own work tree: the end of one removes nothing of the other
+#   2. runs for different PRs go side by side, each in its own work tree: the end of one removes nothing of the other; work trees are added and removed under
+#      worktree.lock, and the git of a landing starts no auto maintenance (whose worktree prune is outside that lock)
 #   3. the global merge lock is held around the merge alone: preparations overlap, merges do not, a held merge or legacy lock blocks the merge
 #   4. the exit code of the worker (2 = SOURCE CONFLICT, 4 = a gate is red) reaches the caller
 #   5. TERM and KILL of the holder release its lock at once and the next run of that PR goes on; TERM stops the worker and removes the work tree
@@ -37,7 +38,7 @@ mkdir "$T/tmp"
 export LAND_DIR=$T/state LAND_REPO=test/repo LAND_CLONE=$T/clone LAND_WORKER=$T/worker.sh TMPDIR=$T/tmp T_DIR=$T
 unset LAND_DRY LAND_RUN LAND_DENY LAND_LEGACY_LOCK
 git init -q -b main "$T/clone"
-g() { git -C "$T/clone" -c user.name=t -c user.email=t@example.com "$@"; }
+g() { git -C "$T/clone" -c user.name=t -c user.email=t@example.com -c maintenance.auto=false "$@"; }
 echo base >"$T/clone/f"; g add f; g commit -q -m base
 echo fine >>"$T/clone/f"; g commit -q -am fine
 echo secret-word-abc >>"$T/clone/f"; g commit -q -am change
@@ -52,7 +53,8 @@ pr=$1
 echo $$ >"$T_DIR/$pr.pid.tmp"; mv "$T_DIR/$pr.pid.tmp" "$T_DIR/$pr.pid"
 echo "start $pr" >>"$T_DIR/events"
 echo "$LAND_WORK" >"$T_DIR/work.$pr"
-[[ -z ${FAKE_WT:-} ]] || git -C "$LAND_CLONE" worktree add -q --detach "$LAND_WORK/wt"
+[[ -z ${FAKE_WT:-} ]] || ( . "$LAND_SCRIPT"; worktree_locked add -q --detach "$LAND_WORK/wt" ) || echo "wt add failed $pr" >>"$T_DIR/events"
+git -C "$LAND_CLONE" config maintenance.auto >"$T_DIR/maint.$pr"
 [[ -z ${FAKE_BG:-} ]] || { sleep 60 & echo $! >"$T_DIR/bg.pid"; }
 sleep "${FAKE_SLEEP:-0.4}"
 [[ -z ${FAKE_WT:-} || -d $LAND_WORK/wt ]] || echo "wt gone $pr" >>"$T_DIR/events"
@@ -85,7 +87,17 @@ FAKE_WT=1 FAKE_SLEEP=0.9 "$LAND" 3 >"$T/b.out" 2>&1 & b=$!
 wait "$a"; ra=$?; wait "$b"; rb=$?
 (( ra == 0 && rb == 0 )) || fail "landings of different PRs exit $ra, $rb"
 (( $(first_line 'start 3') < $(first_line 'end 2') )) || fail "a landing of another PR waited for this one: $(events)"
+has '^wt add failed' "$T/events" && fail "a landing could not add its work tree: $(events) $(cat "$T/a.out" "$T/b.out")"
 has '^wt gone' "$T/events" && fail "the end of one landing removed the work tree of the other: $(events)"
+[[ $(cat "$T/maint.2" "$T/maint.3") == $'false\nfalse' ]] || fail "the git of a landing starts auto maintenance, whose worktree prune races the work trees of other landings"
+# a held worktree.lock blocks an add (git adds and removes the entries of .git/worktrees without a lock), and the add goes on once it is free
+wtl() { timeout "$1" bash -c '. "$1"; DIR=$2 CLONE=$3; worktree_locked add -q --detach "$4"' _ "$LAND" "$T/state" "$T/clone" "$2"; }
+( exec 8>"$T/state/worktree.lock"; flock 8; exec sleep 30 ) & lh=$!   # wait: holds worktree.lock while the add below is tried
+wait_for held "$T/state/worktree.lock"; wtl 1 "$T/wtl"; rl=$?
+(( rl == 124 )) && [[ ! -e $T/wtl ]] || fail "worktree_locked adds a work tree while worktree.lock is held (exit $rl)"
+kill "$lh"; wait "$lh" 2>/dev/null
+wtl 10 "$T/wtl" && [[ -d $T/wtl ]] || fail "worktree_locked does not add the work tree once worktree.lock is free"
+g worktree remove --force "$T/wtl"
 [[ $(<"$T/work.2") != "$(<"$T/work.3")" && -z $(ls "$T/tmp") ]] && (( $(worktrees) == 1 )) || fail "the work directories are shared or left behind"
 
 # 3. the merge lock is held around the merge alone: the preparations of 4 and 5 overlap, their merges do not, and 5 did not wait for the whole landing of 4
