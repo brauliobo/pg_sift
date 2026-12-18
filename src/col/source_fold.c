@@ -540,23 +540,6 @@ note_raise(SiftSrcFold *f, int slot, int r, bool where)
 	f->raise_where = where;
 }
 
-/* the rows of the batch one of the FILTER clauses of gates keeps, in out */
-static const uint64 *
-gate_rows(SiftSrcFold *f, uint64 gates, uint64 *out)
-{
-	uint64		bits[SIFT_VEC_WORDS];
-
-	memset(out, 0, sizeof(uint64) * SIFT_VEC_WORDS);
-	for (; gates != 0; gates &= gates - 1)
-	{
-		memset(bits, 0, sizeof(bits));
-		sift_clause_eval(&f->gate_clause[pg_rightmost_one_pos64(gates)], f->argvec + sift_agg_spec_fvec(f->a.spec), f->bs.n_raw, NULL, bits);
-		for (int w = 0; w < SIFT_VEC_WORDS; w++)
-			out[w] |= bits[w] & f->bs.mask[w];
-	}
-	return out;
-}
-
 /*
  * The rows whose value of a column of the kind the cast raises for (SiftAggBatch.raises) among the rows PostgreSQL casts it for (rows; of a gated column, those its FILTER clauses keep).
  * The batches of a source are not in the order of the heap, so the fold raises once every batch is read; until then the rows leave the batch
@@ -575,7 +558,14 @@ take_raises(SiftSrcFold *f, const uint64 *const *raises, FoldRaise kind, const u
 
 		if (raises[i] == NULL || raise_kind(f, i) != kind)
 			continue;
-		cast = kind == FR_GATED ? gate_rows(f, fold_col(f, i)->gates, gated) : rows;
+		if (kind == FR_GATED)
+		{
+			sift_clause_union_rows(f->gate_clause, f->argvec + sift_agg_spec_fvec(f->a.spec),
+								   bs->n_raw, bs->mask, fold_col(f, i)->gates, 0, gated);
+			cast = gated;
+		}
+		else
+			cast = rows;
 		for (int w = 0; w < (bs->n_raw + 63) / 64; w++)
 			for (uint64 bits = cast[w] & raises[i][w]; bits != 0; bits &= bits - 1)
 			{

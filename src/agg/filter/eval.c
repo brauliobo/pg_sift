@@ -380,3 +380,24 @@ sift_clause_eval(const SiftClause *c, SiftVec *const *vecs, uint32 n_raw, const 
 			break;
 	}
 }
+
+void
+sift_clause_union_rows(const SiftClause *clauses, SiftVec *const *vecs, uint32 n_raw,
+					   const uint64 *active, uint64 gates, uint64 all_true, uint64 *out)
+{
+	uint64		bits[SIFT_VEC_WORDS];
+
+	if ((gates & all_true) != 0)
+	{
+		memcpy(out, active, sizeof(uint64) * SIFT_VEC_WORDS);
+		return;
+	}
+	memset(out, 0, sizeof(uint64) * SIFT_VEC_WORDS);
+	for (; gates != 0; gates &= gates - 1)
+	{
+		memset(bits, 0, sizeof(bits));
+		sift_clause_eval(&clauses[pg_rightmost_one_pos64(gates)], vecs, n_raw, NULL, bits);
+		for (int w = 0; w < SIFT_VEC_WORDS; w++)
+			out[w] |= bits[w] & active[w];
+	}
+}

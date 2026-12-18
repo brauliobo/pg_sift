@@ -2,6 +2,7 @@
  * agg/filter/pivot.c - the clause bitmaps of up to 64 FILTER (WHERE ..) clauses of a batch (agg/filter/pivot.h).
  */
 #include "agg/filter/pivot.h"
+#include "core/popcount.h"
 
 struct SiftFilterMasks
 {
@@ -77,6 +78,27 @@ sift_fmasks_rows(SiftFilterMasks *m)
 		m->rows_valid = true;
 	}
 	return m->rows;
+}
+
+void
+sift_fmasks_union_rows(const SiftFilterMasks *m, uint64 clauses, const SiftBatchSel *bs, SiftBatchSel *out)
+{
+	const int	words = (bs->n_raw + 63) / 64;
+
+	memset(out->mask, 0, sizeof(out->mask));
+	for (uint64 c = clauses; c != 0; c &= c - 1)
+	{
+		const uint64 *bits = sift_fmasks_bits(m, __builtin_ctzll(c));
+
+		for (int w = 0; w < words; w++)
+			out->mask[w] |= bits[w] & bs->mask[w];
+	}
+	out->n_active = 0;
+	for (int w = 0; w < words; w++)
+		out->n_active += sift_pc64(out->mask[w]);
+	out->n_raw = bs->n_raw;
+	out->all_active = out->n_active == out->n_raw;
+	out->has_sel = false;
 }
 
 void

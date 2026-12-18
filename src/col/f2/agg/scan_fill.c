@@ -410,27 +410,6 @@ sift_f2_agg_cols_setup(AggScan *s)
 	s->has_gated_args = any_gated;
 }
 
-/* the rows of the batch the quals keep that one of the gates keeps, in out */
-static void
-gate_rows(AggScan *s, uint64 gates, uint64 *out)
-{
-	uint64		bits[SIFT_VEC_WORDS];
-
-	if ((gates & s->batch_filter_all_true) != 0)
-	{
-		memcpy(out, s->bs.mask, sizeof(uint64) * SIFT_VEC_WORDS);
-		return;
-	}
-	memset(out, 0, sizeof(uint64) * SIFT_VEC_WORDS);
-	for (; gates != 0; gates &= gates - 1)
-	{
-		memset(bits, 0, sizeof(bits));
-		sift_clause_eval(&s->gate_clause[__builtin_ctzll(gates)], s->argvec + sift_agg_spec_fvec(s->spec), s->bs.n_raw, NULL, bits);
-		for (int w = 0; w < SIFT_VEC_WORDS; w++)
-			out[w] |= bits[w] & s->bs.mask[w];
-	}
-}
-
 /* union into out the rows of s->bs.mask where a FILTER clause prefix reaches column c */
 static void
 fcol_gate_rows(AggScan *s, const AggCol *c, uint64 *out)
@@ -490,7 +469,8 @@ gate_raises(AggScan *s, uint64 *const *raises)
 		if (raises[k] != NULL && only_gated(&s->cols[k]))
 		{
 			if (s->cols[k].gates != 0)
-				gate_rows(s, s->cols[k].gates, keep);
+				sift_clause_union_rows(s->gate_clause, s->argvec + sift_agg_spec_fvec(s->spec),
+									   s->bs.n_raw, s->bs.mask, s->cols[k].gates, s->batch_filter_all_true, keep);
 			else
 				memset(keep, 0, sizeof(keep));
 			if (s->cols[k].fcol_used)
@@ -776,7 +756,8 @@ sift_f2_agg_fold_prepare(AggScan *s, const ColView *views, const float4 *score, 
 				continue;
 			if (c->gates != 0 && !c->ungated)
 			{
-				gate_rows(s, c->gates, gated);
+				sift_clause_union_rows(s->gate_clause, s->argvec + sift_agg_spec_fvec(s->spec),
+									   s->bs.n_raw, s->bs.mask, c->gates, s->batch_filter_all_true, gated);
 				if ((gcnt = mask_count(gated, n)) == 0)
 				{
 					SIFT_EL_ADD(SIFT_EL_FILTER_GATED_SKIPS, 1);

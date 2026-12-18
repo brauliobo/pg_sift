@@ -29,6 +29,7 @@ extern SiftFilterMasks *sift_fmasks_create(MemoryContext cx, int nfilters);
 extern void sift_fmasks_eval(SiftFilterMasks *m, const SiftBatchSel *bs, SiftPivotEval eval, void *ctx);
 extern const uint64 *sift_fmasks_bits(const SiftFilterMasks *m, int f);
 extern const uint64 *sift_fmasks_rows(SiftFilterMasks *m);
+extern void sift_fmasks_union_rows(const SiftFilterMasks *m, uint64 clauses, const SiftBatchSel *bs, SiftBatchSel *out);
 extern void sift_fmasks_free(SiftFilterMasks *m);
 
 /* out[r] bit f = in[f] bit r, for 64 filters and 64 rows (the transposition of a 64 x 64 bit matrix) */

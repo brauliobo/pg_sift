@@ -165,7 +165,7 @@ agg/expr/str.c	loop*2	is_ascii utf8_len_avx2
 agg/ext.h	loop	sift_agg_elem_ord_slot sift_agg_stream_joined
 agg/filter/eval.c	allocate loop*3	sift_in_set_build
 agg/filter/eval.c	loop	sift_clause_reads
-agg/filter/eval.c	loop*2	sift_in_set_has
+agg/filter/eval.c	loop*2	sift_clause_union_rows sift_in_set_has
 agg/filter/eval.c	loop*3	eval_int_cmp_word
 agg/filter/eval.c	loop*9	sift_clause_eval
 agg/filter/pg.c	allocate	pred_like str_of
@@ -174,6 +174,7 @@ agg/filter/pg.c	loop	canon_pred fcol_index
 agg/filter/pivot.c	allocate*3	sift_fmasks_create
 agg/filter/pivot.c	loop	sift_fmasks_eval
 agg/filter/pivot.c	loop*2	sift_fmasks_rows sift_pivot_transpose64
+agg/filter/pivot.c	loop*3	sift_fmasks_union_rows
 agg/filter_adapt.c	allocate*2	sift_afilt_init
 agg/filter_adapt.c	loop	pick_explore sift_afilt_rank sift_afilt_reset
 agg/filter_adapt.c	loop*3	cluster_columns set_groups sort_groups
@@ -275,7 +276,6 @@ agg/group/compact.c	loop	cap_for compact_next_slot compact_plan compact_str_fits
 agg/group/compact.c	loop*3	group_compact_batch
 agg/group/compact.c	loop*4	key_rows
 agg/group/derive.c	loop*2	sift_agg_derive_batch
-agg/group/derive.c	loop*3	rows_of_clauses
 agg/group/derive.c	loop*5	group_derive_init
 agg/group/dist.c	allocate	group_dist_slots_by_gid
 agg/group/dist.c	allocate loop	dict_slot_of
@@ -3323,7 +3323,7 @@ col/f2/agg/scan_fill.c	allocate	sift_f2_agg_fill_one_col
 col/f2/agg/scan_fill.c	allocate loop	sift_f2_agg_dict_leaves sift_f2_agg_fill_exceptions
 col/f2/agg/scan_fill.c	allocate loop*4	sift_f2_agg_cols_setup
 col/f2/agg/scan_fill.c	loop	bool_texts count_rereads ensure_stage_leaves fill_held fill_presence fill_stage_cols mask_count sift_f2_agg_ensure_col_leaves sift_f2_agg_fill_cols sift_f2_agg_fill_score sift_f2_agg_fill_type sift_f2_agg_raise_kept sift_f2_agg_refuse_nans
-col/f2/agg/scan_fill.c	loop*2	any_null gate_raises gate_rows sift_f2_agg_raise_at sift_f2_agg_raises
+col/f2/agg/scan_fill.c	loop*2	any_null gate_raises sift_f2_agg_raise_at sift_f2_agg_raises
 col/f2/agg/scan_fill.c	loop*3	sift_f2_agg_fill_col sift_f2_agg_pipe_raises text_views
 col/f2/agg/scan_fill.c	loop*4	fcol_gate_rows promote_vec_stage
 col/f2/agg/scan_fill.c	loop*8	sift_f2_agg_fold_prepare
@@ -6020,7 +6020,7 @@ col/source_fold.c	allocate*2 loop	setup_bins
 col/source_fold.c	allocate*2 loop*7	sift_srcfold_new
 col/source_fold.c	allocate*3 loop*13	setup_pipe
 col/source_fold.c	loop	bin_keys col_for doc_present fold_col setup_pgexprs sift_srcfold_arms sift_srcfold_batch sift_srcfold_drain sift_srcfold_range sift_srcfold_scankey_quals take_gate
-col/source_fold.c	loop*2	batch_rows gate_rows sift_srcfold_bounds
+col/source_fold.c	loop*2	batch_rows sift_srcfold_bounds
 col/source_fold.c	loop*4	take_raises
 col/suggest.c	allocate	node_new
 col/suggest.c	loop	append_key bare_key container kid_find skip_container suggest_sample

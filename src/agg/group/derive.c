@@ -5,8 +5,6 @@
  */
 #include "postgres.h"
 
-#include "port/pg_bitutils.h"
-
 #include "agg/group/int.h"
 #include "agg/pipe.h"
 #include "agg/expr/num.h"
@@ -41,28 +39,6 @@ group_derive_init(SiftAggGroup *g)
 	for (int k = 0; k < spec->nderive; k++)
 		if (open[k])
 			g->dclause[k] = 0;
-}
-
-/* the active rows of bs that some clause of clauses keeps */
-static void
-rows_of_clauses(const SiftAggGroup *g, uint64 clauses, const SiftBatchSel *bs, SiftBatchSel *out)
-{
-	const int	words = (bs->n_raw + 63) / 64;
-
-	memset(out->mask, 0, sizeof(out->mask));
-	for (uint64 c = clauses; c != 0; c &= c - 1)
-	{
-		const uint64 *bits = sift_fmasks_bits(g->fmasks, pg_rightmost_one_pos64(c));
-
-		for (int w = 0; w < words; w++)
-			out->mask[w] |= bits[w] & bs->mask[w];
-	}
-	out->n_active = 0;
-	for (int w = 0; w < words; w++)
-		out->n_active += pg_popcount64(out->mask[w]);
-	out->n_raw = bs->n_raw;
-	out->all_active = out->n_active == out->n_raw;
-	out->has_sel = false;
 }
 
 void
@@ -100,7 +76,7 @@ sift_agg_derive_batch(SiftAggGroup *g, SiftAggDerived *derived, int nderive, con
 		{
 			SiftBatchSel rows;
 
-			rows_of_clauses(g, g->dclause[k], bs, &rows);
+			sift_fmasks_union_rows(g->fmasks, g->dclause[k], bs, &rows);
 			sift_agg_derived_eval(&derived[k], &rows);
 		}
 }
