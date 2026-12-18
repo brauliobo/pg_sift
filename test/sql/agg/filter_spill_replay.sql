@@ -223,7 +223,8 @@ SELECT * FROM pg_temp.check_case(
 
 SELECT name, exact, pushed, spilled_ok FROM results ORDER BY name;
 
-SELECT (SELECT decoded FROM results WHERE name = 'fwd_nospill_32m') <
+SELECT (SELECT decoded FROM results WHERE name = 'fwd_nospill_32m') > 0 AND
+       (SELECT decoded FROM results WHERE name = 'fwd_nospill_32m') <
        (SELECT decoded FROM results WHERE name = 'fwd_nospill_unelided_32m') AS nospill_elided_bytes;
 
 DROP TABLE results, facts_txt, facts_gen_tbl, facts_gen_col, facts_rev, facts_fwd;

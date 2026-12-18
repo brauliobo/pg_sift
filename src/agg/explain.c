@@ -930,16 +930,19 @@ sift_agg_explain(ExplainState *es, const SiftAggExplainStats *st, const char *si
 			xl_end(&l);
 		}
 	}
+	if (sift_explain_wanted(es) || (es->format != EXPLAIN_FORMAT_TEXT && es->verbose))
+	{
+		xl_begin(&l, es, "Decode Bytes");
+		xl_bytes(&l, "Compressed Bytes", "compressed", (int64) st->bytes_compressed, true);
+		xl_bytes(&l, "Decoded Bytes", "decoded", (int64) st->bytes_decoded, true);
+		xl_end(&l);
+	}
 	if (sift_explain_wanted(es))
 	{
 		static const char *const cls_names[SIFT_CACHE_CLS_COUNT] = {"Plan", "Pin", "Zone", "Dict"};
 		static const char *const hit_props[SIFT_CACHE_CLS_COUNT] = {"Plan Hits", "Pin Hits", "Zone Hits", "Dict Hits"};
 		static const char *const miss_props[SIFT_CACHE_CLS_COUNT] = {"Plan Misses", "Pin Misses", "Zone Misses", "Dict Misses"};
 
-		xl_begin(&l, es, "Decode Bytes");
-		xl_bytes(&l, "Compressed Bytes", "compressed", (int64) st->bytes_compressed, true);
-		xl_bytes(&l, "Decoded Bytes", "decoded", (int64) st->bytes_decoded, true);
-		xl_end(&l);
 		xl_begin(&l, es, "Cache Hits");
 		for (int i = 0; i < SIFT_CACHE_CLS_COUNT; i++)
 		{
