@@ -1,0 +1,38 @@
+{
+  "operation": "col.lookup",
+  "feature": "Lookup raw cube copy across stored layouts",
+  "variant": "raw_copy",
+  "entry": "col/f2/lookup/raw_cube.c@sift_lookup_raw_copy_granule",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "raw_copy",
+  "phase": "raw_copy",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/lookup/raw_cube.c@order_copied_dims",
+    "col/f2/lookup/raw_cube.c@sift_lookup_raw_copy_granule",
+    "col/f2/lookup/raw_cube_remap.c@sift_raw_cube_source_view"
+  ],
+  "windows": 1,
+  "inputs": {
+    "granules": "granules"
+  },
+  "measured": {},
+  "site": "col/f2/lookup/raw_cube.c@sift_lookup_raw_copy_granule",
+  "sites": {
+    "copy_granule.visits": "col/f2/lookup/raw_cube.c@sift_lookup_raw_copy_granule",
+    "order_copied_dims.visits": "col/f2/lookup/raw_cube.c@order_copied_dims",
+    "source_view.visits": "col/f2/lookup/raw_cube_remap.c@sift_raw_cube_source_view"
+  },
+  "resources": [
+    ["copy_granule.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["order_copied_dims.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["source_view.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_lookup/raw_copy",
+  "fixture": "test/t/compat/preagg_lookup_raw_cube_layout.sh",
+  "path": "copy of clean granules of the lookup raw cubes in the stored layout",
+  "oracle": "exact parity with the plain aggregate",
+  "axis": "granules",
+  "pass": "one visit per owner invocation"
+}

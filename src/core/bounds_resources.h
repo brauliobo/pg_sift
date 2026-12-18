@@ -569,6 +569,9 @@
 	X(col_lookup_deps_v2_deps_replay_refs_visits, col_lookup_deps_v2, count, observed, sum, visit, "deps_replay_refs.visits", NULL, "report", "col/f2/lookup/deps_refs.c@sift_deps_replay_refs", "") \
 	X(col_lookup_deps_v2_varint_put_visits, col_lookup_deps_v2, count, observed, sum, visit, "varint_put.visits", NULL, "report", "col/f2/rdep.c@sift_varint_put", "") \
 	X(col_lookup_deps_v2_varint_get_visits, col_lookup_deps_v2, count, observed, sum, visit, "varint_get.visits", NULL, "report", "col/f2/rdep.c@sift_varint_get", "") \
+	X(col_lookup_raw_copy_copy_granule_visits, col_lookup_raw_copy, count, observed, sum, visit, "copy_granule.visits", NULL, "report", "col/f2/lookup/raw_cube.c@sift_lookup_raw_copy_granule", "") \
+	X(col_lookup_raw_copy_order_copied_dims_visits, col_lookup_raw_copy, count, observed, sum, visit, "order_copied_dims.visits", NULL, "report", "col/f2/lookup/raw_cube.c@order_copied_dims", "") \
+	X(col_lookup_raw_copy_source_view_visits, col_lookup_raw_copy, count, observed, sum, visit, "source_view.visits", NULL, "report", "col/f2/lookup/raw_cube_remap.c@sift_raw_cube_source_view", "") \
 	X(col_pack_publish_pack_batch_visits, col_pack_publish, count, observed, sum, visit, "pack_batch.visits", NULL, "report", "col/f2/pack.c@pack_batch", "") \
 	X(col_pack_publish_pack_bins_visits, col_pack_publish, count, observed, sum, visit, "pack_bins.visits", NULL, "report", "col/f2/pack.c@pack_bins", "") \
 	X(col_pack_publish_swap_to_slots_visits, col_pack_publish, count, observed, sum, visit, "swap_to_slots.visits", NULL, "report", "col/f2/pack.c@swap_to_slots", "") \

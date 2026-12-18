@@ -231,7 +231,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `f4b2d7724d645c5b1d96f94a268e501c69da3b9147f7b9e7329d35544f5639d6`.
+Schema 1, `dbf484bbbcb33b55c018d1209e71f0255613b8c5cf95df0e6c35dbf944a12904`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -807,6 +807,9 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.lookup.deps_v2` | `deps_replay_refs.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/deps_refs.c@sift_deps_replay_refs` | `col_lookup/deps_v2` |
 | `col.lookup.deps_v2` | `varint_put.visits` | `count` | `observed` | `—` | `report` | `col/f2/rdep.c@sift_varint_put` | `col_lookup/deps_v2` |
 | `col.lookup.deps_v2` | `varint_get.visits` | `count` | `observed` | `—` | `report` | `col/f2/rdep.c@sift_varint_get` | `col_lookup/deps_v2` |
+| `col.lookup.raw_copy` | `copy_granule.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/raw_cube.c@sift_lookup_raw_copy_granule` | `col_lookup/raw_copy` |
+| `col.lookup.raw_copy` | `order_copied_dims.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/raw_cube.c@order_copied_dims` | `col_lookup/raw_copy` |
+| `col.lookup.raw_copy` | `source_view.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/raw_cube_remap.c@sift_raw_cube_source_view` | `col_lookup/raw_copy` |
 | `col.pack.publish` | `pack_batch.visits` | `count` | `observed` | `—` | `report` | `col/f2/pack.c@pack_batch` | `col_pack/publish` |
 | `col.pack.publish` | `pack_bins.visits` | `count` | `observed` | `—` | `report` | `col/f2/pack.c@pack_bins` | `col_pack/publish` |
 | `col.pack.publish` | `swap_to_slots.visits` | `count` | `observed` | `—` | `report` | `col/f2/pack.c@swap_to_slots` | `col_pack/publish` |

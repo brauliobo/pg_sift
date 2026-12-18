@@ -6,11 +6,12 @@
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 REPO=${SIFT_REPO:?}
 if [[ ${SIFT_FORMAT:-2} == 1 ]]; then echo '1..0 # SKIP Format 2 only'; exit 0; fi
+[[ -n ${SIFT_TESTING:-} ]] || { echo '1..0 # SKIP needs pg_sift_test'; exit 0; }
 if ((PG_MAJOR != 18)); then echo '1..0 # SKIP the older libraries build on PostgreSQL 18 only (two library roots)'; exit 0; fi
 newroot=$ROOT
 build_old "${SIFT_RAW_CUBE_BASE_REF:-6dd4e4e9b5}"; oldroot=$OLDROOT
 
-plan 8
+plan 10
 node_init base 23 "autovacuum = off
 sift.async_maintenance = off
 max_parallel_workers_per_gather = 0
@@ -35,12 +36,17 @@ same_as_plain() {
 	plain=$(sql base 'SET sift.enable_agg = off' "$answer")
 	[[ -n $plain && $stored == "$plain" ]] || { diag "stored: ${stored//$'\n'/ } / plain: ${plain//$'\n'/ }"; return 1; }
 }
-# refresh INDEX ID: renames the outputs of the lookup row ID and rewrites the scores of four facts, then refreshes INDEX
+# refresh INDEX ID: renames the outputs of the lookup row ID and rewrites the scores of four facts, then refreshes INDEX; prints whether it
+# succeeded and, in the same session, how many of the three owners of the copy of the raw cubes it visited
 refresh() {
 	sql base "UPDATE dim_b SET out1 = out1 || 'x' WHERE id = $2" \
 		"UPDATE facts SET doc = jsonb_set(doc, '{items,0,score}', '9') WHERE id BETWEEN 2000 * $2 AND 2000 * $2 + 3" 'VACUUM facts' \
-		"SELECT sift.maintain('$1') IS NOT NULL" 2>&1
+		"SELECT sift.maintain('$1') IS NOT NULL" \
+		"SELECT count(*) FILTER (WHERE backend_visits > 0) FROM sift._test_phases()
+		 WHERE phase_id = 'col.lookup.raw_copy' AND unit = 'count'
+		   AND resource_id IN ('copy_granule.visits', 'order_copied_dims.visits', 'source_view.visits')" 2>&1
 }
+copied() { [[ $(sed -n 2p <<<"$out") == 3 ]] || { diag "visited owners: ${out//$'\n'/ }"; return 1; }; }
 
 on_root "$oldroot"
 sql base 'CREATE EXTENSION pg_sift' >/dev/null || bail "the older library does not load"
@@ -66,20 +72,23 @@ SQL
 create_preagg facts_pa >/dev/null || bail "the older library did not write the preaggregate"
 
 on_root "$newroot"
+sql base 'CREATE EXTENSION pg_sift_test' >/dev/null || bail "pg_sift_test does not load"
 out=$(refresh facts_pa 2)
-check "the refresh of the index of the older library copies its clean granules (${out//$'\n'/ })" test "$out" = t
+check "the refresh of the index of the older library succeeds (${out//$'\n'/ })" test "${out%%$'\n'*}" = t
+check "it copies the clean granules of the raw cubes from the stored layout" copied
 check "the index of the older library answers as the plain aggregate" same_as_plain
 out=$(refresh facts_pa 5)
-check "the next refresh succeeds as well (${out//$'\n'/ })" test "$out" = t
+check "the next refresh succeeds as well (${out//$'\n'/ })" test "${out%%$'\n'*}" = t
 check "the index of the older library still answers as the plain aggregate" same_as_plain
 
 sql base 'DROP INDEX facts_pa' >/dev/null || bail "DROP INDEX failed"
 create_preagg facts_pa >/dev/null || bail "this tree did not write the preaggregate"
 out=$(refresh facts_pa 9)
-check "the refresh of the index of this tree succeeds (${out//$'\n'/ })" test "$out" = t
+check "the refresh of the index of this tree succeeds (${out//$'\n'/ })" test "${out%%$'\n'*}" = t
+check "it copies the clean granules of the raw cubes as well" copied
 check "the index of this tree answers as the plain aggregate" same_as_plain
 out=$(refresh facts_pa 13)
-check "the next refresh of the index of this tree succeeds (${out//$'\n'/ })" test "$out" = t
+check "the next refresh of the index of this tree succeeds (${out//$'\n'/ })" test "${out%%$'\n'*}" = t
 check "the index of this tree still answers as the plain aggregate" same_as_plain
 node_stop base
 finish
