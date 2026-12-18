@@ -1,0 +1,16 @@
+\set ECHO none
+t|t
+cold|t
+hot|t
+cold|lag before|f
+t
+cold|flushed|t
+cold|queued|1
+cold|maintained|done
+cold|caught up|t|t
+hot|lag before|f
+t
+hot|flushed|t
+hot|queued|1
+hot|maintained|done
+hot|caught up|t|t

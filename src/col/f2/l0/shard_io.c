@@ -857,7 +857,7 @@ sift_l0_hot_flush(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftP
 	if (admitted)
 	{
 		sift_comb_queue_cool(&sift_part_stripes()[sift_part_shard_stripe(&rel->rd_locator, part_id, 0)]);
-		sift_derived_request_for_base_part(rel, part_id, hf.has_part && hf.part.level > 0, 0);
+		sift_derived_request_for_base_part(rel, part_id, hf.has_part && hf.part.level > 0 ? SIFT_BASE_COMPRESSED : SIFT_BASE_L0_PUBLISHED, 0);
 	}
 	return admitted;
 }

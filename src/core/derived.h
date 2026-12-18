@@ -9,6 +9,14 @@ struct StatusRow;
 struct SiftColMetaPageData;
 struct SiftPartDesc;
 
+/* What a base write hands its derived indexes: changed rows of an L0 part, a newly published immutable L0 part, a changed compressed part */
+typedef enum SiftBaseChange
+{
+	SIFT_BASE_L0_ROWS = 1,
+	SIFT_BASE_L0_PUBLISHED = 2,
+	SIFT_BASE_COMPRESSED = 4,
+} SiftBaseChange;
+
 typedef void (*SiftDerivedPartFn)(Relation rel, uint64 part_id, const struct SiftPartDesc *part, void *arg);
 
 extern int sift_derived_inspect_parts(Relation index, const struct SiftColMetaPageData *meta, SiftDerivedPartFn visit, void *arg);
@@ -31,8 +39,8 @@ extern void sift_derived_renamed_base(Relation heap, Oid base);
 extern bool sift_derived_wants_restart(Relation index);
 extern void sift_derived_request(Relation index);
 extern void sift_derived_request_for_base(Relation base);
-extern void sift_derived_request_for_base_part(Relation base, uint64 part_id, bool compressed, uint64 dirty);
-extern void sift_derived_queue_change(Relation base, uint64 part_id, bool compressed, uint64 dirty, bool journal);
+extern void sift_derived_request_for_base_part(Relation base, uint64 part_id, SiftBaseChange change, uint64 dirty);
+extern void sift_derived_queue_change(Relation base, uint64 part_id, SiftBaseChange change, uint64 dirty, bool journal);
 extern void sift_derived_flush_requests(void);
 extern SiftMaintStep sift_derived_step(Oid indexoid);
 extern void sift_derived_maintain(Oid indexoid, struct MaintainResult *res);

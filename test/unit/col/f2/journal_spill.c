@@ -18,9 +18,9 @@
 #include "col/f2/journal.c"
 
 void
-sift_derived_queue_change(Relation base, uint64 part_id, bool compressed, uint64 dirty, bool journal)
+sift_derived_queue_change(Relation base, uint64 part_id, SiftBaseChange change, uint64 dirty, bool journal)
 {
-	if (!journal || part_id || compressed || dirty)
+	if (!journal || part_id || change != SIFT_BASE_L0_ROWS || dirty)
 		abort();
 }
 

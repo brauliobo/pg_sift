@@ -436,7 +436,7 @@ sift_f2_journal_flush(void)
 			else
 			{
 				flush_index(index, recs + i, j - i);
-				sift_derived_queue_change(index, 0, false, 0, true);
+				sift_derived_queue_change(index, 0, SIFT_BASE_L0_ROWS, 0, true);
 				index_close(index, NoLock);
 			}
 		}

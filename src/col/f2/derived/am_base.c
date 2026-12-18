@@ -543,8 +543,6 @@ sift_derived_request(Relation index)
 	(void) sift_f2_maint_wake(index, SIFT_MK_DERIVED_REFRESH, 0, NULL);
 }
 
-enum { CHANGE_L0 = 1, CHANGE_COMPRESSED = 2 };
-
 typedef struct PartChange
 {
 	uint64		part_id;
@@ -655,8 +653,10 @@ derived_is_building(Relation index)
 }
 
 static void
-request_derived_index(Relation base, Oid oid, bool compressed, uint64 dirty, uint64 *live, bool *have_live)
+request_derived_index(Relation base, Oid oid, int changes, uint64 dirty, uint64 *live, bool *have_live)
 {
+	const bool	compressed = (changes & SIFT_BASE_COMPRESSED) != 0;
+	const bool	wake = compressed || dirty > 0 || (changes & SIFT_BASE_L0_PUBLISHED) != 0;
 	Relation	index = sift_try_index_open_nowait(oid, AccessShareLock, NULL);
 
 	if (index == NULL)
@@ -664,7 +664,7 @@ request_derived_index(Relation base, Oid oid, bool compressed, uint64 dirty, uin
 	if (index->rd_index->indisvalid && index->rd_index->indisready &&
 		(compressed || !derived_uses_lookup(index)))
 	{
-		if ((compressed || dirty) && sift_derived_refresh_mode(index) == SIFT_DERIVED_ASYNC)
+		if (wake && sift_derived_refresh_mode(index) == SIFT_DERIVED_ASYNC)
 		{
 			if (compressed && !*have_live)
 			{
@@ -690,7 +690,7 @@ request_derived_index(Relation base, Oid oid, bool compressed, uint64 dirty, uin
 }
 
 void
-sift_derived_queue_change(Relation base, uint64 part_id, bool compressed, uint64 dirty, bool journal)
+sift_derived_queue_change(Relation base, uint64 part_id, SiftBaseChange change, uint64 dirty, bool journal)
 {
 	sift_phase_visit(sift_resource_id(col_derived_lineage, derived_queue_change_visits, count));
 	Oid key = RelationGetRelid(base);
@@ -724,21 +724,21 @@ sift_derived_queue_change(Relation base, uint64 part_id, bool compressed, uint64
 		return;
 	PartChange *part = hash_search(req->parts, &part_id, HASH_ENTER, &found);
 
-	part->classes = (found ? part->classes : 0) | (compressed ? CHANGE_COMPRESSED : CHANGE_L0);
+	part->classes = (found ? part->classes : 0) | change;
 	req->classes |= part->classes;
 }
 
 void
-sift_derived_request_for_base_part(Relation base, uint64 part_id, bool compressed, uint64 dirty)
+sift_derived_request_for_base_part(Relation base, uint64 part_id, SiftBaseChange change, uint64 dirty)
 {
 	sift_phase_visit(sift_resource_id(col_derived_stream, derived_request_for_base_part_visits, count));
-	sift_derived_queue_change(base, part_id, compressed, dirty, false);
+	sift_derived_queue_change(base, part_id, change, dirty, false);
 }
 
 void
 sift_derived_request_for_base(Relation base)
 {
-	sift_derived_request_for_base_part(base, 0, true, 0);
+	sift_derived_request_for_base_part(base, 0, SIFT_BASE_COMPRESSED, 0);
 }
 
 /* By pre-commit the stages have drained and the writers have released their part locks. */
@@ -765,7 +765,6 @@ sift_derived_flush_requests(void)
 		{
 			const bool	is_index = base->rd_rel->relkind == RELKIND_INDEX;
 			const Oid	baseoid = RelationGetRelid(base);
-			const bool	compressed = (req->classes & CHANGE_COMPRESSED) != 0;
 			uint64		live = 0;
 			bool		have_live = false;
 
@@ -810,7 +809,7 @@ sift_derived_flush_requests(void)
 								m.deps[m.n++] = oid;
 							else
 								overflow = true;
-							request_derived_index(base, oid, compressed, req->dirty, &live, &have_live);
+							request_derived_index(base, oid, req->classes, req->dirty, &live, &have_live);
 						}
 					}
 					list_free(indexes);
@@ -822,7 +821,7 @@ sift_derived_flush_requests(void)
 				else
 				{
 					for (int i = 0; i < ndeps; i++)
-						request_derived_index(base, deps[i], compressed, req->dirty, &live, &have_live);
+						request_derived_index(base, deps[i], req->classes, req->dirty, &live, &have_live);
 				}
 			}
 		}
