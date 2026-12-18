@@ -4,52 +4,15 @@
 # invalidate previously unmatched facts and restore exact EXCEPT ALL parity.
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
+. "${SIFT_REPO:?}/test/t/lib/lookup_fixture.bash"
 
 if [[ ${SIFT_FORMAT:-2} == 1 ]]; then echo '1..0 # SKIP Format 2 only'; exit 0; fi
 [[ -n ${SIFT_TESTING:-} ]] || { echo '1..0 # SKIP needs pg_sift_test'; exit 0; }
 
 plan 11
-node_init f24nm 0 "shared_preload_libraries = 'pg_sift'
-autovacuum = off
-sift.async_maintenance = off
-sift.test_create_format1 = off
-max_parallel_workers_per_gather = 0
-max_parallel_maintenance_workers = 0
-maintenance_work_mem = '32MB'"
-node_start f24nm || bail "start failed"
+lookup_fixture_init_node f24nm 32MB
 
-sql f24nm "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "extension failed"
-
-node_psql f24nm <<'SQL' >/dev/null || bail "fixture setup failed"
-SET TimeZone = 'UTC';
-SET jit = off;
-SET sift.test_limits = 'f2_granule_rows=32';
-
-CREATE TABLE dim_entities (
-	entity_id int PRIMARY KEY,
-	etype text NOT NULL
-) WITH (autovacuum_enabled = false);
-
-CREATE TABLE dim_mappings (
-	id int PRIMARY KEY,
-	etype text NOT NULL,
-	raw_k1 text NOT NULL,
-	raw_k2 text NOT NULL,
-	mapped_k1 text,
-	mapped_k2 text
-) WITH (autovacuum_enabled = false);
-
-CREATE TABLE facts (
-	id int PRIMARY KEY,
-	entity_id int NOT NULL,
-	event_date date NOT NULL,
-	doc jsonb NOT NULL
-) WITH (autovacuum_enabled = false);
-
-CREATE INDEX dim_entities_j ON dim_entities USING sift_col (entity_id) WITH (track_changes = 'entity_id');
-CREATE INDEX dim_mappings_j ON dim_mappings USING sift_col (id) WITH (track_changes = 'id');
-CREATE INDEX dim_mappings_key ON dim_mappings (etype, raw_k1, raw_k2);
-
+lookup_fixture_setup f24nm 32 <<'SQL'
 -- Entities 1..8 exist; entity 9 is initially UNMATCHED (missing from dim_entities).
 INSERT INTO dim_entities SELECT g, 'e' || g FROM generate_series(1, 8) g;
 
@@ -96,62 +59,7 @@ WITH (unnest = 'doc.items', dims = 'mapped_k1, mapped_k2',
       list_lookup = 'entity_id -> dim_entities(entity_id, etype) | dim_mappings(etype, raw_k1=raw_k1, raw_k2=raw_k2) -> (mapped_k1, mapped_k2)');
 SQL
 
-verify_parity() {
-	local label=$1 diff_cnt
-	diff_cnt=$(node_psql f24nm <<'SQL'
-SET TimeZone = 'UTC';
-SET jit = off;
-SET sift.enable_agg = on;
-CREATE TEMP TABLE got AS
-WITH items AS NOT MATERIALIZED (
-	SELECT f.id, f.entity_id, lm.mapped_k1 AS k1, lm.mapped_k2 AS k2, it.score
-	FROM facts f
-	JOIN dim_entities e ON e.entity_id = f.entity_id
-	JOIN LATERAL (
-		SELECT raw_k1, raw_k2, score
-		FROM jsonb_to_recordset(f.doc -> 'items') AS it(raw_k1 text, raw_k2 text, pol text, score float8)
-		WHERE it.score IS NOT NULL
-	) it ON true
-	LEFT JOIN LATERAL (
-		SELECT mapped_k1, mapped_k2 FROM dim_mappings
-		WHERE dim_mappings.etype = e.etype AND dim_mappings.raw_k1 = it.raw_k1 AND dim_mappings.raw_k2 = it.raw_k2
-		LIMIT 1
-	) lm ON true
-	WHERE lm.mapped_k1 IS NOT NULL
-)
-SELECT a.entity_id, a.k1, a.k2, round(avg(a.score)::numeric, 6) AS avg_score, count(DISTINCT a.id) AS total_n
-FROM (SELECT id, entity_id, k1, k2, avg(score) AS score FROM items GROUP BY id, entity_id, k1, k2) a
-GROUP BY 1, 2, 3;
-
-SET sift.enable_agg = off;
-CREATE TEMP TABLE exp AS
-WITH items AS NOT MATERIALIZED (
-	SELECT f.id, f.entity_id, lm.mapped_k1 AS k1, lm.mapped_k2 AS k2, it.score
-	FROM facts f
-	JOIN dim_entities e ON e.entity_id = f.entity_id
-	JOIN LATERAL (
-		SELECT raw_k1, raw_k2, score
-		FROM jsonb_to_recordset(f.doc -> 'items') AS it(raw_k1 text, raw_k2 text, pol text, score float8)
-		WHERE it.score IS NOT NULL
-	) it ON true
-	LEFT JOIN LATERAL (
-		SELECT mapped_k1, mapped_k2 FROM dim_mappings
-		WHERE dim_mappings.etype = e.etype AND dim_mappings.raw_k1 = it.raw_k1 AND dim_mappings.raw_k2 = it.raw_k2
-		LIMIT 1
-	) lm ON true
-	WHERE lm.mapped_k1 IS NOT NULL
-)
-SELECT a.entity_id, a.k1, a.k2, round(avg(a.score)::numeric, 6) AS avg_score, count(DISTINCT a.id) AS total_n
-FROM (SELECT id, entity_id, k1, k2, avg(score) AS score FROM items GROUP BY id, entity_id, k1, k2) a
-GROUP BY 1, 2, 3;
-
-SELECT
-	(SELECT count(*) FROM (SELECT * FROM got EXCEPT ALL SELECT * FROM exp) d1) +
-	(SELECT count(*) FROM (SELECT * FROM exp EXCEPT ALL SELECT * FROM got) d2);
-SQL
-	)
-	check "$label: exact bidirectional EXCEPT ALL parity (diffs=${diff_cnt:-err})" test "$diff_cnt" = "0"
-}
+verify_parity() { lookup_verify_per_fact_parity f24nm "$1"; }
 
 check "Format 2.4 capability bit 42 set" \
 	test "$(node_psql f24nm -c "SELECT (compat_flags & (1::bigint << 42)) <> 0 FROM sift._test_f2_meta_caps('facts_pa')")" = "t"

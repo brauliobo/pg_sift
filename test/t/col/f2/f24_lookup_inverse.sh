@@ -8,55 +8,18 @@
 #         sift.check = 0.
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
+. "${SIFT_REPO:?}/test/t/lib/lookup_fixture.bash"
 
 if [[ ${SIFT_FORMAT:-2} == 1 ]]; then echo '1..0 # SKIP Format 2 only'; exit 0; fi
 [[ -n ${SIFT_TESTING:-} ]] || { echo '1..0 # SKIP needs pg_sift_test'; exit 0; }
 
 plan 13
-node_init f24li 0 "shared_preload_libraries = 'pg_sift'
-autovacuum = off
-sift.async_maintenance = off
-sift.test_create_format1 = off
-max_parallel_workers_per_gather = 0
-max_parallel_maintenance_workers = 0
-maintenance_work_mem = '64MB'"
-node_start f24li || bail "start failed"
-
-sql f24li "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "extension failed"
+lookup_fixture_init_node f24li 64MB
 
 # Fixture: 1,024 granules (16 rows/granule = 16,384 rows) across 16 daily parts (64 granules/part).
 # Granules 0..1023 each have a distinct raw_k1 = 'k_g' || g EXCEPT granules 7, 333, 912
 # which share target key 'k_target', plus every granule also has high-fanout key 'k_hot'.
-node_psql f24li <<'SQL' >/dev/null || bail "fixture setup failed"
-SET TimeZone = 'UTC';
-SET jit = off;
-SET sift.test_limits = 'f2_granule_rows=16';
-
-CREATE TABLE dim_entities (
-	entity_id int PRIMARY KEY,
-	etype text NOT NULL
-) WITH (autovacuum_enabled = false);
-
-CREATE TABLE dim_mappings (
-	id int PRIMARY KEY,
-	etype text NOT NULL,
-	raw_k1 text NOT NULL,
-	raw_k2 text NOT NULL,
-	mapped_k1 text,
-	mapped_k2 text
-) WITH (autovacuum_enabled = false);
-
-CREATE TABLE facts (
-	id int PRIMARY KEY,
-	entity_id int NOT NULL,
-	event_date date NOT NULL,
-	doc jsonb NOT NULL
-) WITH (autovacuum_enabled = false);
-
-CREATE INDEX dim_entities_j ON dim_entities USING sift_col (entity_id) WITH (track_changes = 'entity_id');
-CREATE INDEX dim_mappings_j ON dim_mappings USING sift_col (id) WITH (track_changes = 'id');
-CREATE INDEX dim_mappings_key ON dim_mappings (etype, raw_k1, raw_k2);
-
+lookup_fixture_setup f24li 16 <<'SQL'
 INSERT INTO dim_entities SELECT g, 't0' FROM generate_series(1, 16) g;
 
 INSERT INTO dim_mappings (id, etype, raw_k1, raw_k2, mapped_k1, mapped_k2)
@@ -124,32 +87,16 @@ check "Format 2.4 capability bit 42 set on facts_pa_add" \
 
 verify_parity() {
 	local label=$1 diff_cnt
-	diff_cnt=$(node_psql f24li <<'SQL'
+	diff_cnt=$({
+		cat <<'SQL'
 SET TimeZone = 'UTC';
 SET jit = off;
 SET sift.enable_agg = on;
 
 CREATE TEMP TABLE got_pf AS
-WITH items AS NOT MATERIALIZED (
-	SELECT f.id, f.entity_id, lm.mapped_k1 AS k1, lm.mapped_k2 AS k2, it.score
-	FROM facts f
-	JOIN dim_entities e ON e.entity_id = f.entity_id
-	JOIN LATERAL (
-		SELECT raw_k1, raw_k2, score
-		FROM jsonb_to_recordset(f.doc -> 'items') AS it(raw_k1 text, raw_k2 text, pol text, score float8)
-		WHERE it.score IS NOT NULL
-	) it ON true
-	LEFT JOIN LATERAL (
-		SELECT mapped_k1, mapped_k2 FROM dim_mappings
-		WHERE dim_mappings.etype = e.etype AND dim_mappings.raw_k1 = it.raw_k1 AND dim_mappings.raw_k2 = it.raw_k2
-		LIMIT 1
-	) lm ON true
-	WHERE lm.mapped_k1 IS NOT NULL
-)
-SELECT a.entity_id, a.k1, a.k2, round(avg(a.score)::numeric, 6) AS avg_score, count(DISTINCT a.id) AS total_n
-FROM (SELECT id, entity_id, k1, k2, avg(score) AS score FROM items GROUP BY id, entity_id, k1, k2) a
-GROUP BY 1, 2, 3;
-
+SQL
+		lookup_per_fact_query_sql
+		cat <<'SQL'
 CREATE TEMP TABLE got_add AS
 SELECT f.entity_id, lm.mapped_k1 AS k1, lm.mapped_k2 AS k2,
        count(it.score) AS cnt, round(sum(it.score)::numeric, 6) AS sm
@@ -171,26 +118,9 @@ GROUP BY 1, 2, 3;
 SET sift.enable_agg = off;
 
 CREATE TEMP TABLE exp_pf AS
-WITH items AS NOT MATERIALIZED (
-	SELECT f.id, f.entity_id, lm.mapped_k1 AS k1, lm.mapped_k2 AS k2, it.score
-	FROM facts f
-	JOIN dim_entities e ON e.entity_id = f.entity_id
-	JOIN LATERAL (
-		SELECT raw_k1, raw_k2, score
-		FROM jsonb_to_recordset(f.doc -> 'items') AS it(raw_k1 text, raw_k2 text, pol text, score float8)
-		WHERE it.score IS NOT NULL
-	) it ON true
-	LEFT JOIN LATERAL (
-		SELECT mapped_k1, mapped_k2 FROM dim_mappings
-		WHERE dim_mappings.etype = e.etype AND dim_mappings.raw_k1 = it.raw_k1 AND dim_mappings.raw_k2 = it.raw_k2
-		LIMIT 1
-	) lm ON true
-	WHERE lm.mapped_k1 IS NOT NULL
-)
-SELECT a.entity_id, a.k1, a.k2, round(avg(a.score)::numeric, 6) AS avg_score, count(DISTINCT a.id) AS total_n
-FROM (SELECT id, entity_id, k1, k2, avg(score) AS score FROM items GROUP BY id, entity_id, k1, k2) a
-GROUP BY 1, 2, 3;
-
+SQL
+		lookup_per_fact_query_sql
+		cat <<'SQL'
 CREATE TEMP TABLE exp_add AS
 SELECT f.entity_id, lm.mapped_k1 AS k1, lm.mapped_k2 AS k2,
        count(it.score) AS cnt, round(sum(it.score)::numeric, 6) AS sm
@@ -215,7 +145,7 @@ SELECT
 	(SELECT count(*) FROM (SELECT * FROM got_add EXCEPT ALL SELECT * FROM exp_add) d3) +
 	(SELECT count(*) FROM (SELECT * FROM exp_add EXCEPT ALL SELECT * FROM got_add) d4);
 SQL
-	)
+	} | node_psql f24li)
 	check "$label: exact bidirectional EXCEPT ALL parity (diffs=${diff_cnt:-err})" test "$diff_cnt" = "0"
 }
 

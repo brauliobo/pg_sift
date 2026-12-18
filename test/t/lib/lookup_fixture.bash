@@ -93,3 +93,51 @@ SQL
 )
 	check "$label: exact EXCEPT ALL parity (diff=$diff)" test "$diff" = "0"
 }
+
+lookup_per_fact_query_sql() {
+	cat <<'SQL'
+WITH items AS NOT MATERIALIZED (
+	SELECT f.id, f.entity_id, lm.mapped_k1 AS k1, lm.mapped_k2 AS k2, it.score
+	FROM facts f
+	JOIN dim_entities e ON e.entity_id = f.entity_id
+	JOIN LATERAL (
+		SELECT raw_k1, raw_k2, score
+		FROM jsonb_to_recordset(f.doc -> 'items') AS it(raw_k1 text, raw_k2 text, pol text, score float8)
+		WHERE it.score IS NOT NULL
+	) it ON true
+	LEFT JOIN LATERAL (
+		SELECT mapped_k1, mapped_k2 FROM dim_mappings
+		WHERE dim_mappings.etype = e.etype AND dim_mappings.raw_k1 = it.raw_k1 AND dim_mappings.raw_k2 = it.raw_k2
+		LIMIT 1
+	) lm ON true
+	WHERE lm.mapped_k1 IS NOT NULL
+)
+SELECT a.entity_id, a.k1, a.k2, round(avg(a.score)::numeric, 6) AS avg_score, count(DISTINCT a.id) AS total_n
+FROM (SELECT id, entity_id, k1, k2, avg(score) AS score FROM items GROUP BY id, entity_id, k1, k2) a
+GROUP BY 1, 2, 3;
+SQL
+}
+
+lookup_verify_per_fact_parity() {
+	local node=$1 label=$2 diff_cnt
+	diff_cnt=$({
+		cat <<'SQL'
+SET TimeZone = 'UTC';
+SET jit = off;
+SET sift.enable_agg = on;
+CREATE TEMP TABLE got AS
+SQL
+		lookup_per_fact_query_sql
+		cat <<'SQL'
+SET sift.enable_agg = off;
+CREATE TEMP TABLE exp AS
+SQL
+		lookup_per_fact_query_sql
+		cat <<'SQL'
+SELECT
+	(SELECT count(*) FROM (SELECT * FROM got EXCEPT ALL SELECT * FROM exp) d1) +
+	(SELECT count(*) FROM (SELECT * FROM exp EXCEPT ALL SELECT * FROM got) d2);
+SQL
+	} | node_psql "$node")
+	check "$label: exact bidirectional EXCEPT ALL parity (diffs=${diff_cnt:-err})" test "$diff_cnt" = "0"
+}
