@@ -24,6 +24,22 @@ RETURNS TABLE(
 )
 AS 'pg_sift', 'sift_test_f23_part_meta' LANGUAGE C STRICT;
 
+CREATE FUNCTION pg_temp.blocked_sec_info(regclass)
+RETURNS TABLE(
+	part_gen int8,
+	tag int4,
+	flags int4,
+	stored_len int8,
+	raw_len int8,
+	nblocks int4,
+	blk_sz int4
+)
+AS 'pg_sift', 'sift_test_blocked_sec_info' LANGUAGE C STRICT;
+
+CREATE FUNCTION pg_temp.derived_list_rows(regclass)
+RETURNS TABLE(cat text, facts bigint, score double precision, bins int[], current boolean, has_enum boolean)
+AS 'pg_sift', 'sift_test_derived_list' LANGUAGE C STRICT;
+
 CREATE FUNCTION pg_temp.check_caps_contract(rel regclass)
 RETURNS TABLE(
 	idx text,
@@ -32,23 +48,27 @@ RETURNS TABLE(
 	has_soa_bytes bool,
 	b46_soa bool,
 	b47_cmp bool,
+	b52_cnt bool,
 	contract_ok bool,
 	hdr_ver int4,
+	sec_flags int4,
 	chk_err int8
 ) LANGUAGE sql AS $$
 	WITH c AS (SELECT * FROM pg_temp.meta_caps(rel)),
 	     p AS (SELECT max(version) AS pag_version, coalesce(sum(soa_bytes), 0) > 0 AS has_soa_bytes
 	           FROM sift._test_f2_preagg_soa_info(rel)),
-	     m AS (SELECT max(hdr_version) AS hdr_ver FROM pg_temp.part_meta(rel))
+	     m AS (SELECT max(hdr_version) AS hdr_ver, max(section_flags) AS sec_flags FROM pg_temp.part_meta(rel))
 	SELECT rel::text,
 	       c.major || '.' || c.minor,
 	       p.pag_version,
 	       p.has_soa_bytes,
 	       (c.compat & (1::int8 << 46)) <> 0,
 	       (c.compat & (1::int8 << 47)) <> 0,
+	       (c.compat & (1::int8 << 52)) <> 0,
 	       (((c.compat & (1::int8 << 46)) <> 0) = (p.pag_version >= 8))
 	         AND (((c.compat & (1::int8 << 47)) <> 0) = (p.pag_version >= 5)),
 	       m.hdr_ver,
+	       m.sec_flags,
 	       (SELECT count(*) FROM sift.check(rel, true))
 	FROM c, p, m;
 $$;
@@ -105,15 +125,72 @@ WITH (key_order = 'entity_id', preagg = 'cube(entity_id, cat_id: metric)');
 CREATE UNIQUE INDEX ix_f21_uniq_stream_v8 ON caps_stream_v8 USING sift_col (id) INCLUDE (entity_id, cat_id, metric, payload)
 WITH (key_order = 'entity_id', preagg = 'cube(entity_id, cat_id: metric)');
 RESET sift.format_version;
+
+-- 7. Derived rollup (SEC_PREAGG_ROLLUP): v5-only, mixed (v5 rollup + v8 part), and v8-both
+CREATE INDEX ix_der_rollup_v5 ON caps_v5 USING sift_preagg (cat_id)
+WITH (measures = 'sum(metric), min(metric)', granularity = 'part');
+CREATE INDEX ix_der_rollup_mixed ON caps_v5 USING sift_preagg (entity_id, cat_id)
+WITH (measures = 'sum(metric), min(metric)', granularity = 'part');
+CREATE INDEX ix_der_rollup_v8 ON caps_v8 USING sift_preagg (entity_id, cat_id)
+WITH (measures = 'sum(metric), min(metric)', granularity = 'part');
+
+-- 8. Embedded derived list (SEC_DERIVED_LIST) cross-path: buffered (< 512 KiB) vs streamed (> 512 KiB)
+CREATE TABLE dl_entities (id int PRIMARY KEY, kind text NOT NULL);
+CREATE TABLE dl_rules (id int PRIMARY KEY, kind text NOT NULL, raw text NOT NULL, mapped text NOT NULL);
+INSERT INTO dl_entities VALUES (1, 'small'), (2, 'wide');
+INSERT INTO dl_rules
+SELECT i, 'small', 'r' || i, 'c' || i FROM generate_series(1, 4) i
+UNION ALL
+SELECT 100 + i, 'wide', 'w' || i, 'm' || i FROM generate_series(1, 40) i;
+CREATE INDEX dl_entities_journal ON dl_entities USING sift_col (id) WITH (track_changes = 'id');
+CREATE INDEX dl_rules_journal ON dl_rules USING sift_col (id) WITH (track_changes = 'id');
+CREATE INDEX dl_rules_probe ON dl_rules (kind, raw);
+
+CREATE TABLE dl_buf_v5 (id int NOT NULL, entity_id int NOT NULL, doc jsonb NOT NULL);
+INSERT INTO dl_buf_v5
+SELECT i, 1, jsonb_build_object('items', jsonb_build_array(jsonb_build_object('raw', 'r' || (1 + (i % 4)), 'amount', (i % 10) + 1)))
+FROM generate_series(1, 320) i;
+CREATE UNIQUE INDEX ix_dl_buf_v5 ON dl_buf_v5 USING sift_col (id) INCLUDE (entity_id, doc)
+WITH (key_order = 'id', paths = 'doc.items[]{raw astext, amount float8}',
+      list_lookup = 'doc.items: entity_id -> dl_entities(id, kind) | dl_rules(kind, raw=raw) -> (mapped)');
+
+CREATE TABLE dl_stream_v5 (id int NOT NULL, entity_id int NOT NULL, doc jsonb NOT NULL, payload text NOT NULL);
+INSERT INTO dl_stream_v5
+SELECT i, 1, jsonb_build_object('items', jsonb_build_array(jsonb_build_object('raw', 'r' || (1 + (i % 4)), 'amount', (i % 10) + 1))),
+       md5(i::text) || md5((i * 7)::text) || md5((i * 13)::text) || md5((i * 29)::text)
+FROM generate_series(1, 6000) i;
+CREATE UNIQUE INDEX ix_dl_stream_v5 ON dl_stream_v5 USING sift_col (id) INCLUDE (entity_id, doc, payload)
+WITH (key_order = 'id', paths = 'doc.items[]{raw astext, amount float8}',
+      list_lookup = 'doc.items: entity_id -> dl_entities(id, kind) | dl_rules(kind, raw=raw) -> (mapped)');
+
+CREATE TABLE dl_buf_v8 (id int NOT NULL, entity_id int NOT NULL, doc jsonb NOT NULL);
+INSERT INTO dl_buf_v8
+SELECT i, 2, jsonb_build_object('items', jsonb_build_array(jsonb_build_object('raw', 'w' || (1 + ((i * 13) % 40)), 'amount', (i % 10) + 1)))
+FROM generate_series(1, 640) i;
+CREATE UNIQUE INDEX ix_dl_buf_v8 ON dl_buf_v8 USING sift_col (id) INCLUDE (entity_id, doc)
+WITH (key_order = 'id', paths = 'doc.items[]{raw astext, amount float8}',
+      list_lookup = 'doc.items: entity_id -> dl_entities(id, kind) | dl_rules(kind, raw=raw) -> (mapped)');
+
+CREATE TABLE dl_stream_v8 (id int NOT NULL, entity_id int NOT NULL, doc jsonb NOT NULL, payload text NOT NULL);
+INSERT INTO dl_stream_v8
+SELECT i, 2, jsonb_build_object('items', jsonb_build_array(jsonb_build_object('raw', 'w' || (1 + ((i * 13) % 40)), 'amount', (i % 10) + 1))),
+       md5(i::text) || md5((i * 7)::text) || md5((i * 13)::text) || md5((i * 29)::text)
+FROM generate_series(1, 6000) i;
+CREATE UNIQUE INDEX ix_dl_stream_v8 ON dl_stream_v8 USING sift_col (id) INCLUDE (entity_id, doc, payload)
+WITH (key_order = 'id', paths = 'doc.items[]{raw astext, amount float8}',
+      list_lookup = 'doc.items: entity_id -> dl_entities(id, kind) | dl_rules(kind, raw=raw) -> (mapped)');
 RESET sift.test_limits;
 
--- Verify decoded PAG2 version matches capability bits 46 and 47 across every path
+-- Verify decoded PAG2 version matches capability bits 46, 47, 52 and section_flags across every path
 SELECT r.*
 FROM unnest(ARRAY[
 	'ix_inline_v5',
 	'ix_buf_v5',
 	'ix_der_v5',
 	'ix_der_v8',
+	'ix_der_rollup_v5',
+	'ix_der_rollup_mixed',
+	'ix_der_rollup_v8',
 	'ix_uniq_buf_v8',
 	'ix_uniq_stream_v8',
 	'ix_uniq_stream_v5',
@@ -124,6 +201,34 @@ FROM unnest(ARRAY[
 ]::regclass[]) u,
 LATERAL pg_temp.check_caps_contract(u) r;
 
+-- Verify SEC_PREAGG_ROLLUP section versions directly
+SELECT u::text AS idx, s.sec_tag, s.version, s.soa_bytes > 0 AS has_soa
+FROM unnest(ARRAY['ix_der_rollup_v5', 'ix_der_rollup_mixed', 'ix_der_rollup_v8']::regclass[]) u,
+LATERAL sift._test_f2_preagg_soa_info(u) s
+ORDER BY idx, s.sec_tag;
+
+-- Verify embedded SEC_DERIVED_LIST (tag 528) buffered vs streamed parity on bits 46/47/52, hdr_ver, section_flags
+SELECT u::text AS idx,
+       c.major || '.' || c.minor AS fmt,
+       (c.compat & (1::int8 << 46)) <> 0 AS b46_soa,
+       (c.compat & (1::int8 << 47)) <> 0 AS b47_cmp,
+       (c.compat & (1::int8 << 52)) <> 0 AS b52_cnt,
+       EXISTS (SELECT 1 FROM pg_temp.blocked_sec_info(u) b WHERE b.tag = 528 AND b.raw_len > 0) AS has_dl,
+       pg_relation_size(u) > 524288 AS streamed_gt_512k,
+       m.hdr_ver,
+       m.sec_flags,
+       (SELECT count(*) FROM sift.check(u, true)) AS chk_err
+FROM unnest(ARRAY['ix_dl_buf_v5', 'ix_dl_stream_v5', 'ix_dl_buf_v8', 'ix_dl_stream_v8']::regclass[]) u,
+LATERAL pg_temp.meta_caps(u) c,
+LATERAL (SELECT max(hdr_version) AS hdr_ver, max(section_flags) AS sec_flags FROM pg_temp.part_meta(u)) m;
+
+-- Verify embedded derived-list decoded totals match heap on both buffered and streamed paths
+SELECT
+	(SELECT count(DISTINCT cat) = 4 AND sum(facts) = 320 FROM pg_temp.derived_list_rows('ix_dl_buf_v5') WHERE current) AS dl_buf_v5_ok,
+	(SELECT count(DISTINCT cat) = 4 AND sum(facts) = 6000 FROM pg_temp.derived_list_rows('ix_dl_stream_v5') WHERE current) AS dl_stream_v5_ok,
+	(SELECT count(DISTINCT cat) = 40 AND sum(facts) = 640 FROM pg_temp.derived_list_rows('ix_dl_buf_v8') WHERE current) AS dl_buf_v8_ok,
+	(SELECT count(DISTINCT cat) = 40 AND sum(facts) = 6000 FROM pg_temp.derived_list_rows('ix_dl_stream_v8') WHERE current) AS dl_stream_v8_ok;
+
 -- End-to-end SQL query parity against stock PostgreSQL heap scans
 SELECT sift_helpers.f2_same('SELECT entity_id, cat_id, sum(metric), count(*) FROM caps_tiny GROUP BY entity_id, cat_id') AS tiny_parity_ok,
        sift_helpers.f2_same('SELECT entity_id, cat_id, sum(metric), count(*) FROM caps_v5 GROUP BY entity_id, cat_id') AS v5_parity_ok,
@@ -131,5 +236,6 @@ SELECT sift_helpers.f2_same('SELECT entity_id, cat_id, sum(metric), count(*) FRO
        sift_helpers.f2_same('SELECT entity_id, cat_id, sum(metric), count(*) FROM caps_stream_v8 WHERE entity_id BETWEEN 10 AND 20 GROUP BY entity_id, cat_id') AS stream_v8_parity_ok,
        sift_helpers.f2_same('SELECT entity_id, cat_id, sum(metric), count(*) FROM caps_stream_v5 WHERE entity_id BETWEEN 10 AND 20 GROUP BY entity_id, cat_id') AS stream_v5_parity_ok;
 
-DROP TABLE caps_tiny, caps_v5, caps_v8, caps_stream_v8, caps_stream_v5;
+DROP TABLE caps_tiny, caps_v5, caps_v8, caps_stream_v8, caps_stream_v5,
+           dl_buf_v5, dl_stream_v5, dl_buf_v8, dl_stream_v8, dl_entities, dl_rules;
 DROP EXTENSION pg_sift_helpers, pg_sift_test, pg_sift;
