@@ -64,15 +64,90 @@ while (( $# )); do
 	shift
 done
 
+# atomically publish SRC onto DST with one rename in DST's directory, skipping the rename when bytes are unchanged
+atomic_publish() {
+	local src=$1 dst=$2 dir stage
+	if [[ -f $dst ]] && cmp -s "$src" "$dst"; then
+		rm -f "$src"
+		return 0
+	fi
+	dir=$(dirname "$dst")
+	if [[ $(dirname "$src") == "$dir" ]]; then
+		mv -f "$src" "$dst"
+		return $?
+	fi
+	stage=$(mktemp "$dir/.$(basename "$dst").XXXXXX")
+	if cp "$src" "$stage" && mv -f "$stage" "$dst"; then
+		rm -f "$src"
+		return 0
+	fi
+	rm -f "$stage" "$src"
+	return 1
+}
+
 # the rows of this run (NEW: lane, shape, plan, lo, hi) replace the rows of the same lane and shape in the bands file OLD, whatever else the file holds; nothing is written when the
 # run has no rows (a filter that matched no shape): an awk that reads an empty first file takes the second for it and drops every row
 merge_bands() {
 	local new=$1 old=$2 out
 	[[ -s $new ]] || { echo "plangate: no row to update: the shapes filter matched none" >&2; return 1; }
-	out=$(mktemp)
-	{ awk -F'\t' -v newfile="$new" 'FILENAME == newfile { k[$1 FS $2] = 1; next } !(($1 FS $2) in k)' "$new" "$old"; cat "$new"; } | LC_ALL=C sort -t $'\t' -k1,1 -k2,2 >"$out"
-	cat "$out" >"$old"
+	awk -F'\t' 'NF != 5 || $1 == "" || $2 == "" || $3 == "" { exit 2 }
+		($1 FS $2) in seen { exit 3 } { seen[$1 FS $2] = 1 }' "$new" || {
+		echo "plangate: invalid or duplicate band rows in update" >&2
+		return 1
+	}
+	out=$(mktemp "$(dirname "$old")/.$(basename "$old").XXXXXX")
+	if { awk -F'\t' -v newfile="$new" 'FILENAME == newfile { k[$1 FS $2] = 1; next } !(($1 FS $2) in k)' "$new" "$old"; cat "$new"; } | LC_ALL=C sort -t $'\t' -k1,1 -k2,2 >"$out"; then
+		atomic_publish "$out" "$old"
+		return $?
+	fi
 	rm -f "$out"
+	return 1
+}
+
+# merge measured planning rows (NEW: name, on, off, taken) into OLD, preserving unselected shapes and existing ratio/extra overrides, writing the staged file to OUT
+merge_planning() {
+	local new=$1 old=$2 out=$3
+	[[ -s $new ]] || { echo "plangate --planning: no shape ran" >&2; return 1; }
+	awk -F'\t' 'NF != 4 || $1 == "" || $2 !~ /^[0-9]+$/ || $3 !~ /^[0-9]+$/ { exit 2 }
+		($1 in seen) { exit 3 } { seen[$1] = 1 }' "$new" || {
+		echo "plangate --planning: invalid or duplicate planning rows" >&2
+		return 1
+	}
+	{
+		awk '/^#/' "$old" | sed '1s/^# name<TAB>ceiling[^:]*:/# name<TAB>ceiling<TAB>[ratio]<TAB>[extra]:/'
+		awk -F'\t' 'NR == FNR { upd[$1] = $2; next }
+			/^#/ { next }
+			{ if ($1 in upd) { ov = ($3 != "" || $4 != "") ? ("\t" $3 ($4 != "" ? "\t" $4 : "")) : ""; print $1 "\t" upd[$1] ov; delete upd[$1] } else print }
+			END { for (k in upd) print k "\t" upd[k] }' "$new" "$old" | LC_ALL=C sort -t $'\t' -k1,1
+	} >"$out"
+}
+
+# stage updated estimate-misses.tsv (OUT_LED) and calibrate.tsv (OUT_CAL) for the shapes in RAN_SHAPES, preserving unselected shapes and existing notes
+merge_calibrate_files() {
+	local miss=$1 ran=$2 lane=$3 rows=$4 old_led=$5 old_cal=$6 out_led=$7 out_cal=$8
+	[[ -s $ran ]] || { echo "plangate --calibrate: no shape ran" >&2; return 1; }
+	awk -F'\t' 'NF != 1 || $1 == "" { exit 2 } ($1 in seen) { exit 3 } { seen[$1] = 1 }' "$ran" || {
+		echo "plangate --calibrate: invalid or duplicate shape list" >&2
+		return 1
+	}
+	if [[ -s $miss ]]; then
+		awk -F'\t' 'NF != 11 || $1 == "" { exit 2 } ($1 in seen) { exit 3 } { seen[$1] = 1 }' "$miss" || {
+			echo "plangate --calibrate: invalid or duplicate miss rows" >&2
+			return 1
+		}
+	fi
+	{
+		awk '/^#/' "$old_led"
+		{
+			awk -F'\t' -v lane="$lane" -v rows="$rows" 'NR == FNR { ran[$1] = 1; next }
+				/^#/ { next }
+				!($2 == lane && $3 == rows && ($1 in ran))' "$ran" "$old_led"
+			awk -F'\t' -v OFS='\t' 'NR == FNR { if ($0 !~ /^#/) note[$1 FS $2 FS $3] = $12; next }
+				{ print $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, note[$1 FS $2 FS $3] }' "$old_led" "$miss"
+		} | LC_ALL=C sort -t $'\t' -s -k1,1 -k2,2 -k3,3n
+	} >"$out_led"
+	awk -F'\t' -v OFS='\t' 'NR == FNR { if ($0 !~ /^#/ && $11 == "known" && $10 + 0 > worst[$1] + 0) worst[$1] = $10; next }
+		/^#/ || !($2 == "known") { print; next } { print $1, $2, ($1 in worst) ? worst[$1] : $3 }' "$out_led" "$old_cal" >"$out_cal"
 }
 
 # the setting of a session that makes the indexes of the --format (empty for release: the release library has none), and the bands file of the format
@@ -117,13 +192,127 @@ if [[ -n $SELFTEST ]]; then
 	[[ $(format_setting f2) == *=off && $(format_setting f1) == *=on && -z $(format_setting release) && $(format_bands f2) == bands.tsv && $(format_bands release) == bands.tsv &&
 		$(format_bands f1) == bands-f1.tsv ]] || { echo "plangate selftest: --format did not give its setting and bands" >&2; exit 1; }
 	format_setting bogus 2>/dev/null && { echo "plangate selftest: --format accepted an unknown format" >&2; exit 1; }
+
+	# merge_bands: reject duplicates and malformed geometry, preserve file bytes and mtime when unchanged
+	printf 'stock\ta\tscan\t1\t2\nstock\ta\tscan\t3\t4\n' >"$d/dup"
+	merge_bands "$d/dup" "$d/old" 2>/dev/null && { echo "plangate selftest: duplicate band key went through" >&2; exit 1; }
+	cmp -s "$d/old" "$d/keep" || { echo "plangate selftest: duplicate band key changed the file" >&2; exit 1; }
+	printf 'stock\ta\tscan\t1\n' >"$d/badcols"
+	merge_bands "$d/badcols" "$d/old" 2>/dev/null && { echo "plangate selftest: malformed band row went through" >&2; exit 1; }
+	cmp -s "$d/old" "$d/keep" || { echo "plangate selftest: malformed band row changed the file" >&2; exit 1; }
+
+	# merge_planning: preserve unselected shapes and overrides, reject empty/duplicate
+	printf '# name<TAB>ceiling<TAB>[ratio]<TAB>[extra]: desc\na\t100\t1.5\nb\t200\n' >"$d/plan.tsv"
+	printf 'a\t120\t80\tt\n' >"$d/plan.new"
+	merge_planning "$d/plan.new" "$d/plan.tsv" "$d/plan.out"
+	[[ $(cat "$d/plan.out") == $'# name<TAB>ceiling<TAB>[ratio]<TAB>[extra]: desc\na\t120\t1.5\nb\t200' ]] || { echo "plangate selftest: merge_planning dropped unselected row or override" >&2; exit 1; }
+	: >"$d/plan.empty"
+	merge_planning "$d/plan.empty" "$d/plan.tsv" "$d/plan.out2" 2>/dev/null && { echo "plangate selftest: merge_planning accepted empty input" >&2; exit 1; }
+
+	# merge_calibrate_files: preserve unselected shapes and notes, compute calibrate.tsv from staged ledger
+	printf '# shape\tlane\trows\tchosen\tcost\tbest\tcost\tM instr chosen\tM instr best\tratio\tstate\tnote\na\tstock\t30000\tseq\t1\tscan\t2\t10\t5\t2.00\tknown\tkeep-note\nb\tstock\t30000\tseq\t1\tscan\t2\t10\t5\t2.00\tknown\tunselected\n' >"$d/led.tsv"
+	printf '# name\tclass\tratio\na\tknown\t2.00\nb\tknown\t2.00\n' >"$d/cal.tsv"
+	printf 'a\n' >"$d/ran.tsv"
+	printf 'a\tstock\t30000\tseq\t1\tscan\t2\t15\t5\t3.00\tknown\n' >"$d/miss.tsv"
+	merge_calibrate_files "$d/miss.tsv" "$d/ran.tsv" stock 30000 "$d/led.tsv" "$d/cal.tsv" "$d/led.out" "$d/cal.out"
+	grep -q $'^a\tstock\t30000\t.*\t3.00\tknown\tkeep-note$' "$d/led.out" || { echo "plangate selftest: merge_calibrate_files lost note or updated ratio" >&2; exit 1; }
+	grep -q $'^b\tstock\t30000\t.*\tunselected$' "$d/led.out" || { echo "plangate selftest: merge_calibrate_files dropped unselected shape" >&2; exit 1; }
+	grep -q $'^a\tknown\t3.00$' "$d/cal.out" || { echo "plangate selftest: merge_calibrate_files did not update calibrate.tsv ratio" >&2; exit 1; }
+
+	# end-to-end staged publication and failure rollback via stubbed pgtest.sh
+	w="$d/work"
+	mkdir -p "$w/scripts/run" "$w/test/plan" "$d/stmp"
+	cp "$0" "$w/scripts/run/plangate.sh"
+	printf -- '-- name: s1\n-- area: smoke gpu\nSELECT 1;\n\n-- name: gpu_small_slice\nSELECT 1;\n\n-- name: gpu_dense_multi_agg\nSELECT 2;\n' >"$w/test/plan/shapes.sql"
+	cat >"$w/scripts/pgtest.sh" <<-'PY'
+	#!/usr/bin/env python3
+	import os, sys
+	mode = os.environ.get("PG_STUB_MODE", "ok")
+	args = sys.argv[1:]
+	sql = " ".join(args[i + 1] for i, a in enumerate(args) if a == "-c")
+	if not sql and not sys.stdin.isatty():
+	    sql = sys.stdin.read()
+	if "sift.test_create_format1" in sql:
+	    print("t")
+	elif "SHOW server_version_num" in sql:
+	    if mode == "bad_major":
+	        sys.exit(2)
+	    print("180000")
+	elif "gpu_probe" in sql and "EXPLAIN" in sql:
+	    print("  GPU: Test Hardware GPU")
+	elif "SET sift.gpu = 'auto'" in sql:
+	    if mode == "gpu_fail":
+	        print("GroupAggregate\n  GPU: Test Hardware GPU")
+	    else:
+	        print("GroupAggregate\n  GPU: not used")
+	elif "SET sift.gpu = 'on'" in sql and "EXPLAIN" in sql:
+	    print("  GPU: Test Hardware GPU")
+	elif "CREATE TEMP TABLE g_on" in sql:
+	    print("0")
+	elif "string_agg(r.name" in sql:
+	    if mode == "lane2_lost" and "lane = 'tuned'" in sql:
+	        print("s1")
+	    else:
+	        print("")
+	elif "p !~ '^(plan|ratio|gap closed):'" in sql:
+	    if mode == "result_err":
+	        print("1")
+	    elif mode == "lane2_lose_hard" and "CASE WHEN 0 = 1" in sql:
+	        print("1")
+	    else:
+	        print("0")
+	elif "SELECT count(*) FROM plangate.results" in sql:
+	    print("0" if mode == "no_shapes" else "1")
+	elif "SELECT 'stock', name" in sql:
+	    print("stock\ts1\tscan\t0.25\t1.0")
+	elif "SELECT 'tuned', name" in sql:
+	    print("tuned\ts1\tscan\t0.25\t1.0")
+	sys.exit(0)
+	PY
+	chmod +x "$w/scripts/pgtest.sh"
+	orig_bands=$'stock\ts1\tscan\t0.1\t0.4\nstock@250000\ts1\teither\t-\t-\ntable\ts1\tscan\t0.2\t0.8\ntuned\ts1\tscan\t0.1\t0.4\n'
+	run_stub() {
+		local mode=$1 expect_rc=$2 expect_change=$3 want=$4; shift 4
+		printf '%s' "$orig_bands" >"$w/test/plan/bands.tsv"
+		local rc=0 out
+		out=$(SIFT_TMP="$d/stmp" PG_STUB_MODE="$mode" bash "$w/scripts/run/plangate.sh" "$@" 2>&1) || rc=$?
+		if [[ $expect_rc == 0 ]]; then
+			(( rc == 0 )) || { echo "plangate selftest: $mode exited $rc (expected 0): $out" >&2; exit 1; }
+		else
+			(( rc != 0 )) || { echo "plangate selftest: $mode exited 0 (expected nonzero): $out" >&2; exit 1; }
+		fi
+		[[ -z $want || $out == *"$want"* ]] || { echo "plangate selftest: $mode missing '$want' in output: $out" >&2; exit 1; }
+		local now
+		now=$(cat "$w/test/plan/bands.tsv")
+		if [[ $expect_change == no ]]; then
+			[[ $now == "${orig_bands%$'\n'}" ]] || { echo "plangate selftest: $mode mutated bands.tsv" >&2; exit 1; }
+		else
+			[[ $now == $'stock\ts1\tscan\t0.25\t1.0\nstock@250000\ts1\teither\t-\t-\ntable\ts1\tscan\t0.2\t0.8\ntuned\ts1\tscan\t0.25\t1.0' ]] ||
+				{ echo "plangate selftest: $mode produced unexpected bands.tsv: $now" >&2; exit 1; }
+		fi
+	}
+	run_stub result_err 1 no "leaving test/plan/bands.tsv unchanged" --lane stock,tuned --runs 0 --jobs 1 --update --keep
+	run_stub lane2_lost 1 no "scan of s1 is lost in tuned" --lane stock,tuned --runs 0 --jobs 1 --update --keep
+	run_stub lane2_lose_hard 1 no "leaving test/plan/bands.tsv unchanged" --lane stock,tuned --runs 0 --jobs 1 --update --keep
+	run_stub lane2_lose_hard 0 yes "updated test/plan/bands.tsv" --lane stock,tuned --runs 0 --jobs 1 --warn-time --update --keep
+	run_stub reviewable_drift 0 yes "updated test/plan/bands.tsv" --lane stock,tuned --runs 0 --jobs 1 --update --keep
+	run_stub no_shapes 1 no "no shape ran" --lane stock,tuned --runs 0 --jobs 1 --update --keep
+	run_stub gpu_fail 1 no "FAIL gpu_small_slice" --lane gpu --runs 0 --jobs 1 --update --keep
+	run_stub bad_major 1 no "could not read server_version_num" --lane stock,tuned --runs 0 --jobs 1 --update --keep
+	run_stub ok 1 no "duplicate lane stock" --lane stock,stock --runs 0 --jobs 1 --update --keep
+
 	echo "plangate selftest: ok"
 	exit 0
 fi
 
 sql() { PGOPTIONS="-c client_min_messages=warning${FMT_OPT:+ $FMT_OPT}" SIFT_DB=${DBNOW:-$DB} "$REPO/scripts/pgtest.sh" psql -v ON_ERROR_STOP=1 "$@"; }
 log() { printf '[plangate %s] %s\n' "$(date +%T)" "$*" >&2; }
-[[ -n $KEEP ]] || trap 'DBNOW=postgres sql -qAt -c "DROP DATABASE IF EXISTS $DB WITH (FORCE)" >/dev/null 2>&1 || true' EXIT
+STAGED_BANDS=
+cleanup() {
+	[[ -z $STAGED_BANDS ]] || rm -f "$STAGED_BANDS"
+	[[ -n $KEEP ]] || DBNOW=postgres sql -qAt -c "DROP DATABASE IF EXISTS $DB WITH (FORCE)" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
 
 # one psql session whose backend perf counts (globals pid, pf, PSQ); instr NAME VARIANT PLAN_ONLY prints the user instructions of three runs of a shape under the settings of
 # a way (plangate.cal_set); returns 1, and says so, without perf
@@ -160,20 +349,27 @@ cal_load() {
 # --planning: the planning of each shape, scan on against the scan off (the library loaded), in thousands of user instructions of one EXPLAIN, against the ceilings of
 # test/plan/planning.tsv (--update rewrites them): a shape fails at 30% and 20,000 instructions over its ceiling, the sum at 10%
 planning() {
-	local name on off f=$REPO/test/plan/planning.tsv out
+	local name on off taken f=$REPO/test/plan/planning.tsv out staged="" check_f rc=0 pg_ver
 	perf_session "plangate --planning" || return 0
-	cal_load
+	cal_load || { perf_close; return 1; }
 	out=$(mktemp)
 	while read -r name; do
-		printf "SELECT plangate.cal_set('chosen');\nSELECT plangate.cal_run('%s', 1, true);\nSELECT 'ready';\n" "$name" >&"${PSQ[1]}"; wait_for ready || return 1
-		on=$(instr "$name" chosen true) || return 1; off=$(instr "$name" native true) || return 1
-		printf '%s\t%s\t%s\t%s\n' "$name" $(( on / 3000 )) $(( off / 3000 )) "$(sql -qAt -c "SELECT plangate.cal_taken('$name')")" >>"$out"
+		printf "SELECT plangate.cal_set('chosen');\nSELECT plangate.cal_run('%s', 1, true);\nSELECT 'ready';\n" "$name" >&"${PSQ[1]}"
+		wait_for ready || { perf_close; rm -f "$out"; return 1; }
+		on=$(instr "$name" chosen true) || { perf_close; rm -f "$out"; return 1; }
+		off=$(instr "$name" native true) || { perf_close; rm -f "$out"; return 1; }
+		taken=$(sql -qAt -c "SELECT plangate.cal_taken('$name')") || { perf_close; rm -f "$out"; return 1; }
+		printf '%s\t%s\t%s\t%s\n' "$name" $(( on / 3000 )) $(( off / 3000 )) "$taken" >>"$out"
 	done < <(sql -qAt -c "SELECT name FROM plangate.cal_shapes ORDER BY name")
 	perf_close
+	check_f=$f
 	if [[ -n $UPDATE ]]; then
-		{ head -1 "$f" | sed 's/^# name<TAB>ceiling[^:]*:/# name<TAB>ceiling<TAB>[ratio]<TAB>[extra]:/'; awk -F'\t' 'NR == FNR { if ($0 !~ /^#/) { if ($3 != "" || $4 != "") ov[$1] = "\t" $3 ($4 != "" ? "\t" $4 : ""); } next } { print $1 "\t" $2 (($1 in ov) ? ov[$1] : "") }' "$f" "$out"; } >"$f.new"
-		mv "$f.new" "$f"
-		log "updated test/plan/planning.tsv"
+		staged=$(mktemp "$(dirname "$f")/.$(basename "$f").XXXXXX")
+		if ! merge_planning "$out" "$f" "$staged"; then
+			rm -f "$staged" "$out"
+			return 1
+		fi
+		check_f=$staged
 	fi
 	# against off: a shape the scan does not take plans within 5% and 20 k instructions of the scan off, one it takes within 40% and 20 k; a third column of planning.tsv lifts the ratio of a shape that is over, a fourth replaces the ratio by the k instructions the scan may add to the scan off
 	awk -F'\t' 'NR == FNR { if ($0 !~ /^#/) { base[$1] = $2; over[$1] = $3; extra[$1] = $4 }; next }
@@ -187,11 +383,22 @@ planning() {
 		END { printf "plangate --planning: %d shapes, %d k instructions to plan with the scan on against %d k off (%.2f), ceilings %d k\n", n, on, off, on / (off ? off : 1), sum
 		      if (n == 0) { print "FAIL no shape ran"; fail = 1 }
 		      if (on > 1.1 * sum) { print "FAIL the planning of the shapes together: " on " k instructions, ceilings " sum " k"; fail = 1 }
-		      exit fail }' "$f" "$out"
-	local rc=$?
+		      exit fail }' "$check_f" "$out" || rc=$?
 	rm -f "$out"
+	pg_ver=$(sql -qAt -c 'SHOW server_version_num') || { rm -f "$staged"; return 1; }
+	[[ $pg_ver =~ ^[0-9]+$ ]] || { log "plangate --planning: invalid server_version_num: ${pg_ver:-empty}"; rm -f "$staged"; return 1; }
+	if [[ -n $UPDATE ]]; then
+		if (( rc == 0 )); then
+			atomic_publish "$staged" "$f" || return 1
+			log "updated test/plan/planning.tsv"
+		else
+			rm -f "$staged"
+			log "update refused: leaving test/plan/planning.tsv unchanged"
+		fi
+		return $rc
+	fi
 	# the ceilings are the instructions of PostgreSQL 18: on another major a shape over its ceiling is a warning
-	(( $(sql -qAt -c 'SHOW server_version_num') / 10000 == 18 )) || { (( rc == 0 )) || log "WARN: ceilings are those of PostgreSQL 18"; return 0; }
+	(( pg_ver / 10000 == 18 )) || { (( rc == 0 )) || log "WARN: ceilings are those of PostgreSQL 18"; return 0; }
 	return $rc
 }
 
@@ -199,15 +406,18 @@ planning() {
 calibrate() {
 	local name sig variant x p
 	perf_session "plangate --calibrate" || return 0
-	cal_load
-	sql -qAt -c "SELECT plangate.cal_estimate()" >/dev/null
+	cal_load || { perf_close; return 1; }
+	sql -qAt -c "SELECT plangate.cal_estimate()" >/dev/null || { perf_close; return 1; }
 	local rows=""
 	while IFS=$'\t' read -r name sig variant; do
-		printf "SELECT plangate.cal_set('%s');\nSELECT plangate.cal_run('%s', 1, false);\nSELECT 'ready';\n" "$variant" "$name" >&"${PSQ[1]}"; wait_for ready || return 1
-		x=$(instr "$name" "$variant" false) || return 1; p=$(instr "$name" "$variant" true) || return 1
+		printf "SELECT plangate.cal_set('%s');\nSELECT plangate.cal_run('%s', 1, false);\nSELECT 'ready';\n" "$variant" "$name" >&"${PSQ[1]}"
+		wait_for ready || { perf_close; return 1; }
+		x=$(instr "$name" "$variant" false) || { perf_close; return 1; }
+		p=$(instr "$name" "$variant" true) || { perf_close; return 1; }
 		rows+="('$name', '$sig', $(( (x - p) / 3 ))),"
 	done < <(sql -qAt -F $'\t' -c "SELECT name, sig, min(variant) FROM plangate.cal_plans GROUP BY name, sig ORDER BY name, sig")
 	perf_close
+	[[ -n $rows ]] || { log "FAIL: no calibrate shape ran"; return 1; }
 	sql -qAt -c "INSERT INTO plangate.cal_measured VALUES ${rows%,}" >/dev/null
 	sql -q -P footer=off -c "SELECT class, name, variants, CASE WHEN chosen THEN 'chosen' END AS pick, cost, rank_est, m_instr AS minstr, rank_meas, CASE WHEN wrong THEN 'WRONG' END AS check
 		FROM plangate.cal_verdicts ORDER BY class, name, rank_est"
@@ -222,30 +432,37 @@ calibrate() {
 # new one fails, so does a known one whose ratio grew over 25% beyond the ratio recorded in calibrate.tsv. --update writes the rows of this lane and size into the ledger (the
 # notes of a row stay; a pending or timed-out row of the lane and size goes) and the worst ratio of each known shape into calibrate.tsv
 estimate_misses() {
-	local led=$REPO/test/plan/estimate-misses.tsv cal=$REPO/test/plan/calibrate.tsv miss rc=0
+	local led=$REPO/test/plan/estimate-misses.tsv cal=$REPO/test/plan/calibrate.tsv miss ran led_stage cal_stage rc=0
 	miss=$(mktemp)
+	ran=$(mktemp)
+	sql -qAt -c "SELECT name FROM plangate.cal_shapes ORDER BY name" >"$ran" || { rm -f "$miss" "$ran"; return 1; }
+	[[ -s $ran ]] || { log "FAIL: no calibrate shape ran"; rm -f "$miss" "$ran"; return 1; }
 	sql -qAt -F $'\t' -c "SELECT w.name, '$LANE', $ROWS, w.variants, w.cost, b.variants, b.cost, w.m_instr, b.m_instr, round(w.m_instr / b.m_instr, 2), CASE WHEN w.class = 'known' THEN 'known' ELSE 'new' END
 		FROM plangate.cal_verdicts w JOIN LATERAL (SELECT x.variants, x.cost, x.m_instr FROM plangate.cal_verdicts x WHERE x.name = w.name ORDER BY x.m_instr LIMIT 1) b ON true
-		WHERE w.wrong ORDER BY w.name" >"$miss"
-	awk -F'\t' 'NR == FNR { if ($0 !~ /^#/ && $3 != "") rec[$1] = $3; next }
+		WHERE w.wrong ORDER BY w.name" >"$miss" || { rm -f "$miss" "$ran"; return 1; }
+	awk -F'\t' -v upd="${UPDATE:-}" 'NR == FNR { if ($0 !~ /^#/ && $3 != "") rec[$1] = $3; next }
 		{ printf "WRONG %s: the planner chooses %s at %s M instructions, the best is %s at %s M (x%s, %s)\n", $1, $4, $8, $6, $9, $10, $11
 		  if ($11 == "new") { nw++; bad = 1 }
-		  else { kn++; if (!($1 in rec)) { print "GREW " $1 ": no ratio in calibrate.tsv, run --update"; bad = 1 }
-		         else if ($10 > 1.25 * rec[$1]) { print "GREW " $1 ": x" $10 " against x" rec[$1] " recorded in calibrate.tsv"; bad = 1 } } }
+		  else { kn++; if (!($1 in rec)) { print "GREW " $1 ": no ratio in calibrate.tsv, run --update"; if (!upd) bad = 1 }
+		         else if ($10 > 1.25 * rec[$1]) { print "GREW " $1 ": x" $10 " against x" rec[$1] " recorded in calibrate.tsv"; if (!upd) bad = 1 } } }
 		END { printf "plangate --calibrate: wrong: %d known, %d new\n", kn, nw; exit bad }' "$cal" "$miss" || rc=1
 	if [[ -n $UPDATE ]]; then
-		{ awk -F'\t' -v lane="$LANE" -v rows="$ROWS" '/^#/ || !($2 == lane && $3 == rows)' "$led"
-		  awk -F'\t' -v OFS='\t' 'NR == FNR { if ($0 !~ /^#/) note[$1 FS $2 FS $3] = $12; next } { print $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, note[$1 FS $2 FS $3] }' "$led" "$miss"
-		} | LC_ALL=C sort -t $'\t' -s -k1,1 -k2,2 -k3,3n >"$miss.led"
-		{ grep '^#' "$led"; awk '!/^#/' "$miss.led"; } >"$miss.out"
-		cat "$miss.out" >"$led"
-		awk -F'\t' -v OFS='\t' 'NR == FNR { if ($0 !~ /^#/ && $11 == "known" && $10 + 0 > worst[$1] + 0) worst[$1] = $10; next }
-			/^#/ || !($2 == "known") { print; next } { print $1, $2, ($1 in worst) ? worst[$1] : $3 }' "$led" "$cal" >"$miss.cal"
-		cat "$miss.cal" >"$cal"
-		rm -f "$miss.led" "$miss.cal" "$miss.out"
-		log "updated test/plan/estimate-misses.tsv and the ratios of test/plan/calibrate.tsv"
+		if (( rc == 0 )); then
+			led_stage=$(mktemp "$(dirname "$led")/.$(basename "$led").XXXXXX")
+			cal_stage=$(mktemp "$(dirname "$cal")/.$(basename "$cal").XXXXXX")
+			if merge_calibrate_files "$miss" "$ran" "$LANE" "$ROWS" "$led" "$cal" "$led_stage" "$cal_stage" \
+				&& atomic_publish "$led_stage" "$led" \
+				&& atomic_publish "$cal_stage" "$cal"; then
+				log "updated test/plan/estimate-misses.tsv and the ratios of test/plan/calibrate.tsv"
+			else
+				rm -f "$led_stage" "$cal_stage"
+				rc=1
+			fi
+		else
+			log "update refused: leaving test/plan/estimate-misses.tsv and test/plan/calibrate.tsv unchanged"
+		fi
 	fi
-	rm -f "$miss"
+	rm -f "$miss" "$ran"
 	return $rc
 }
 
@@ -313,7 +530,12 @@ lane_apply() {
 	lane_settings "$1" || return 1
 	{ echo "ALTER DATABASE $DB RESET ALL;"; for s in ${settings[@]+"${settings[@]}"}; do printf "ALTER DATABASE %s SET %s TO '%s';\n" "$DB" "${s%%=*}" "${s#*=}"; done; } | sql -q >/dev/null
 }
-for l in ${LANES[@]+"${LANES[@]}"}; do lane_settings "$l" || exit 1; done
+seen_lanes=" "
+for l in ${LANES[@]+"${LANES[@]}"}; do
+	lane_settings "$l" || exit 1
+	[[ $seen_lanes != *" $LK "* ]] || { log "duplicate lane $l ($LK)"; exit 1; }
+	seen_lanes+="$LK "
+done
 # the sessions that run the shapes (--jobs; default: up to 4 without timings, else 1: a time is measured alone)
 if [[ -z $JOBS ]]; then
 	JOBS=1
@@ -359,29 +581,27 @@ run_shapes() {
 }
 
 # the expected plans and cost bands, of every lane, are the costs of PostgreSQL 18: on another major their drift is a warning, a wrong result still fails
+pg_ver=$(sql -qAt -c 'SHOW server_version_num') || { log "FAIL: could not read server_version_num"; exit 1; }
+[[ $pg_ver =~ ^[0-9]+$ ]] || { log "FAIL: invalid server_version_num: ${pg_ver:-empty}"; exit 1; }
 hard=true
-(( $(sql -qAt -c 'SHOW server_version_num') / 10000 == 18 )) || hard="p !~ '^(plan|ratio):'"
+(( pg_ver / 10000 == 18 )) || hard="p !~ '^(plan|ratio):'"
 
-# one lane on the tables: its settings (the first lane's are those the tables were built under), the shapes, the update of its bands and its report; BAD=1 when it fails
+if [[ -n $UPDATE ]]; then
+	mkdir -p "$SIFT_TMP"
+	STAGED_BANDS=$(mktemp "$SIFT_TMP/plangate-bands.XXXXXX")
+fi
+
+# one lane on the tables: its settings (the first lane's are those the tables were built under), the shapes, the report and staging of its bands; BAD=1 when it fails
 run_lane() {
-	local parallel= bad total
+	local parallel= bad total lost lane_rows
 	[[ $1 == stock ]] || parallel=1
 	if [[ $1 == "${LANES[0]}" ]]; then lane_settings "$1"; else lane_apply "$1"; fi
 	sql -q -c "TRUNCATE plangate.results" >/dev/null
 	log "shapes${LANES[1]:+ of the lane $LK}, $JOBS sessions"
-	run_shapes || exit 1
-	if [[ -n $UPDATE ]]; then
-		# a scan the lane loses is a regression or a gap: never recorded as the plan
-		lost=$(sql -qAt -c "SELECT string_agg(r.name, ', ' ORDER BY r.name) FROM plangate.results r JOIN plangate.bands b ON b.lane = '$LK' AND b.name = r.name
-			WHERE b.plan = 'scan' AND r.chosen = 'normal' AND NOT r.coexist AND (r.gap IS NULL OR r.gap_problems = '{}')")
-		[[ -z $lost ]] || { log "update refused: the scan of $lost is lost in $LK: fix it, or tag the shape -- gap: S113-NN (or the area coexist)"; exit 1; }
-		# the plan this lane chooses (either and a gap that still holds stay) and the band of a factor of 2 around its ratio, in 2 significant digits
-		sql -qAt -F $'\t' -c "SELECT '$LK', name, CASE WHEN plan = 'either' THEN plan WHEN gap IS NOT NULL AND gap_problems <> '{}' THEN 'gap:' || gap ELSE chosen END,
-			coalesce(round(ratio::numeric / 2, 1 - floor(log(ratio::numeric / 2))::int)::text, '-'), coalesce(round(ratio::numeric * 2, 1 - floor(log(ratio::numeric * 2))::int)::text, '-')
-			FROM plangate.results" >"${SIFT_TMP}/plangate-bands.tsv"
-		merge_bands "${SIFT_TMP}/plangate-bands.tsv" "$REPO/test/plan/$BANDS" || { rm -f "${SIFT_TMP}/plangate-bands.tsv"; exit 1; }
-		rm -f "${SIFT_TMP}/plangate-bands.tsv"
-		log "updated the $LK rows of test/plan/$BANDS"
+	if ! run_shapes; then
+		BAD=1
+		UPDATE_BLOCKED=1
+		return 1
 	fi
 	sql -q -P footer=off <<-SQL
 		SELECT name AS shape, chosen, plan AS expected, round(ratio::numeric, 3) AS cost_ratio, concat_ws(' ', lo, hi) AS band,
@@ -398,14 +618,59 @@ run_lane() {
 			count(*) FILTER (WHERE EXISTS (SELECT 1 FROM unnest(problems) p WHERE $hard)))
 		FROM plangate.results;
 	SQL
-	bad=$(sql -qAt -c "SELECT count(*) FILTER (WHERE EXISTS (SELECT 1 FROM unnest(problems) p WHERE $hard)) + CASE WHEN ${WARN:-0} = 1 THEN 0 ELSE count(*) FILTER (WHERE verdict = 'lose') END FROM plangate.results")
 	total=$(sql -qAt -c "SELECT count(*) FROM plangate.results")
-	(( total > 0 )) || { log "FAIL: no shape ran"; exit 1; }
+	if [[ ! $total =~ ^[0-9]+$ ]] || (( total == 0 )); then
+		log "FAIL: no shape ran"
+		BAD=1
+		UPDATE_BLOCKED=1
+		return 1
+	fi
 	if [[ -n $WARN ]]; then sql -qAt -c "SELECT 'WARN ' || name || ': the scan is slower than native (' || round(scan_ms::numeric, 1) || ' ms against ' || round(native_ms::numeric, 1) || ')' FROM plangate.results WHERE verdict = 'lose' ORDER BY name"; fi
-	(( bad == 0 )) || BAD=1
+	if [[ -n $UPDATE ]]; then
+		# a scan the lane loses is a regression or a gap: never recorded as the plan
+		lost=$(sql -qAt -c "SELECT string_agg(r.name, ', ' ORDER BY r.name) FROM plangate.results r JOIN plangate.bands b ON b.lane = '$LK' AND b.name = r.name
+			WHERE b.plan = 'scan' AND r.chosen = 'normal' AND NOT r.coexist AND (r.gap IS NULL OR r.gap_problems = '{}')")
+		if [[ -n $lost ]]; then
+			log "update refused: the scan of $lost is lost in $LK: fix it, or tag the shape -- gap: S113-NN (or the area coexist)"
+			BAD=1
+			UPDATE_BLOCKED=1
+			return 1
+		fi
+		# only reviewable plan/ratio/gap-closed drift can update; hard errors and (without --warn-time) timing losses block publication
+		bad=$(sql -qAt -c "SELECT count(*) FILTER (WHERE EXISTS (SELECT 1 FROM unnest(problems) p WHERE p !~ '^(plan|ratio|gap closed):')) + CASE WHEN ${WARN:-0} = 1 THEN 0 ELSE count(*) FILTER (WHERE verdict = 'lose') END FROM plangate.results")
+		if [[ ! $bad =~ ^[0-9]+$ ]] || (( bad > 0 )); then
+			BAD=1
+			UPDATE_BLOCKED=1
+			return 1
+		fi
+		# the plan this lane chooses (either and a gap that still holds stay) and the band of a factor of 2 around its ratio, in 2 significant digits
+		lane_rows=$(mktemp "$SIFT_TMP/plangate-lane.XXXXXX")
+		if ! sql -qAt -F $'\t' -c "SELECT '$LK', name, CASE WHEN plan = 'either' THEN plan WHEN gap IS NOT NULL AND gap_problems <> '{}' THEN 'gap:' || gap ELSE chosen END,
+			coalesce(round(ratio::numeric / 2, 1 - floor(log(ratio::numeric / 2))::int)::text, '-'), coalesce(round(ratio::numeric * 2, 1 - floor(log(ratio::numeric * 2))::int)::text, '-')
+			FROM plangate.results" >"$lane_rows" || (( $(wc -l <"$lane_rows") != total )); then
+			rm -f "$lane_rows"
+			BAD=1
+			UPDATE_BLOCKED=1
+			return 1
+		fi
+		cat "$lane_rows" >>"$STAGED_BANDS"
+		rm -f "$lane_rows"
+	else
+		bad=$(sql -qAt -c "SELECT count(*) FILTER (WHERE EXISTS (SELECT 1 FROM unnest(problems) p WHERE $hard)) + CASE WHEN ${WARN:-0} = 1 THEN 0 ELSE count(*) FILTER (WHERE verdict = 'lose') END FROM plangate.results")
+		(( bad == 0 )) || BAD=1
+	fi
 }
 
 BAD=0
-for l in ${LANES[@]+"${LANES[@]}"}; do run_lane "$l"; done
-[[ -z ${device:-} ]] || gpu_arbitration || BAD=1
+UPDATE_BLOCKED=0
+for l in ${LANES[@]+"${LANES[@]}"}; do run_lane "$l" || true; done
+[[ -z ${device:-} ]] || gpu_arbitration || { BAD=1; UPDATE_BLOCKED=1; }
+if [[ -n $UPDATE ]]; then
+	if (( UPDATE_BLOCKED == 0 && BAD == 0 )); then
+		merge_bands "$STAGED_BANDS" "$REPO/test/plan/$BANDS" || BAD=1
+		(( BAD != 0 )) || log "updated test/plan/$BANDS"
+	else
+		log "update refused: leaving test/plan/$BANDS unchanged"
+	fi
+fi
 (( BAD == 0 )) || exit 1
