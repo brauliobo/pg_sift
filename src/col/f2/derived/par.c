@@ -795,6 +795,9 @@ launch_dirty_ranges(Relation heap, Relation index, const SiftDerivedBase *base,
 				build_dirty_ranges(sh, parts, dirty, priors, heap, index, base, spec, build, NULL);
 				build->budget = saved_budget;
 				sift_par_wait(ldr);
+#ifdef SIFT_TESTING
+				sift_test_phase_wait(SIFT_TEST_PHASE_DERIVED_COLLECT);
+#endif
 				collect_shared_records(sh, records, split->priors, split->npriors, sift_derived_part_id(index), build);
 				build->granules_read += pg_atomic_read_u64(&sh->granules_read);
 				build->scanned_bytes += pg_atomic_read_u64(&sh->bytes_decoded);

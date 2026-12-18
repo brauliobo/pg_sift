@@ -99,6 +99,9 @@ extern void sift_test_phase_wait(int phase);
 	X(SIFT_TEST_PHASE_DERIVED_WORKER, 114) \
 	X(SIFT_TEST_PHASE_DERIVED_PART, 115) \
 	X(SIFT_TEST_PHASE_DERIVED_RANGE_DONE, 117)	/* a worker of a parallel derived refresh built a dirty range */ \
+	X(SIFT_TEST_PHASE_DERIVED_COLLECT, 141)	/* the helpers of a parallel derived refresh are done and the leader has not collected their records */ \
+	X(SIFT_TEST_PHASE_DERIVED_ROOT, 142)	/* a derived ledger is published in the metapage and the records it replaced are not retired */ \
+	X(SIFT_TEST_PHASE_DERIVED_RETIRED, 143)	/* a derived ledger is published and the records it replaced are retired */ \
 	X(SIFT_F2_GATE_DEL_PREP, 116)	/* a lock-free bulk delete finished DV prep and has not taken the partition lock to validate and publish */
 
 /* a test holds one gate for a build of either format */

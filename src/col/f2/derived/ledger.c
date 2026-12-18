@@ -26,6 +26,7 @@
 #include "core/memtrack.h"
 #include "core/page_io.h"
 #include "core/shm/manifest.h"
+#include "core/test_phase.h"
 
 typedef struct SiftDerivedLinkPage
 {
@@ -574,7 +575,13 @@ sift_derived_ledger_write_below(Relation index, const SiftDerivedLedger *ledger,
 			SiftBlockSort *sort = diff;
 
 			diff = NULL;
+#ifdef SIFT_TESTING
+			sift_test_phase_wait(SIFT_TEST_PHASE_DERIVED_ROOT);
+#endif
 			retire_records(index, sort, previous, horizon, blocks, nblocks);
+#ifdef SIFT_TESTING
+			sift_test_phase_wait(SIFT_TEST_PHASE_DERIVED_RETIRED);
+#endif
 		}
 	}
 	PG_CATCH();
