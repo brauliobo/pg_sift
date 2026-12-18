@@ -18,11 +18,40 @@ if [[ $(sql ps "SHOW debug_assertions") == on ]]; then echo '1..0 # SKIP an asse
 sql ps "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" >/dev/null || bail "extension failed"
 
 gate() { PGHOST=$(dir ps)/sock PGPORT=$(port ps) PGUSER=postgres PGDATABASE=postgres python3 -I "$REPO/scripts/run/par-sorts-gate.py" "$@"; }
-out=$(gate run --row-scale "$(knob PAR_SORTS_ROW_SCALE 1 3)" --only "${PAR_SORTS_ONLY:-.}" 2>"$(dir ps)/gate.err") || true
+out=$(gate run --row-scale "$(knob PAR_SORTS_ROW_SCALE 1 3)" --only "${PAR_SORTS_ONLY:-.}" 2>"$(dir ps)/gate.err")
+run_rc=$?
+expected=$(gate list --only "${PAR_SORTS_ONLY:-.}" 2>"$(dir ps)/list.err")
+list_rc=$?
+[[ ! -s $(dir ps)/gate.err ]] || diag "$(cat "$(dir ps)/gate.err")"
+[[ ! -s $(dir ps)/list.err ]] || diag "$(cat "$(dir ps)/list.err")"
 lines=$(grep '^CASE ' <<<"$out" || true)
-n=$(grep -c . <<<"$lines")
-plan $((n + 1))
-check "every case ran" test "$n" -eq "$(gate list --only "${PAR_SORTS_ONLY:-.}" | grep -c .)"
+expected_ids=$(grep . <<<"$expected" || true)
+actual_ids=$(sed -n 's/^CASE \([^|]*[^| ]\) *|.*/\1/p' <<<"$lines")
+expected_sorted=$(LC_ALL=C sort <<<"$expected_ids")
+expected_uniq=$(LC_ALL=C sort -u <<<"$expected_ids")
+actual_sorted=$(LC_ALL=C sort <<<"$actual_ids")
+actual_uniq=$(LC_ALL=C sort -u <<<"$actual_ids")
+done_testing
+if (( list_rc != 0 )); then
+	not_ok "gate list failed (exit $list_rc)"
+elif [[ -z $expected_ids ]]; then
+	not_ok "gate list returned no cases"
+elif [[ $expected_sorted != "$expected_uniq" ]]; then
+	not_ok "gate list returned duplicate case IDs"
+elif [[ $actual_sorted != "$actual_uniq" ]]; then
+	not_ok "gate run returned duplicate case IDs"
+elif [[ $actual_sorted != "$expected_sorted" ]]; then
+	not_ok "every expected case ran"
+	diag "expected IDs: $(tr '\n' ' ' <<<"$expected_sorted")"
+	diag "actual IDs:   $(tr '\n' ' ' <<<"$actual_sorted")"
+else
+	ok "every expected case ran"
+fi
+if (( run_rc == 0 )); then
+	ok "gate run exited 0"
+else
+	not_ok "gate run exited $run_rc"
+fi
 while IFS= read -r l; do
 	[[ -n $l ]] || continue
 	diag "$l"

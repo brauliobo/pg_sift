@@ -49,12 +49,41 @@ if [[ $(sql pv "SHOW debug_assertions") == on || -n ${SIFT_PRELOAD:-} ]]; then
 	diag "assertions or sanitizer: the resident memory is not judged, the memory scopes, the temp files, the disk and the autovacuum worker are"
 fi
 out=$(gate run "${args[@]}" 2>"$(dir pv)/gate.log")
-diag "$(grep '^GATE_' <<<"$out")"
+run_rc=$?
+expected=$(gate list 2>"$(dir pv)/list.log")
+list_rc=$?
+diag "$(grep '^GATE_' <<<"$out" || true)"
 diag "$(cat "$(dir pv)/gate.log")"
+[[ ! -s $(dir pv)/list.log ]] || diag "$(cat "$(dir pv)/list.log")"
 diag "gate wall time: ${SECONDS} s"
-rows=$(grep '^GATE_ROW ' <<<"$out")
+rows=$(grep '^GATE_ROW ' <<<"$out" || true)
+expected_ids=$(grep . <<<"$expected" || true)
+actual_ids=$(sed -n 's/^GATE_ROW \([^|]*[^| ]\) *|.*/\1/p' <<<"$rows")
+expected_sorted=$(LC_ALL=C sort <<<"$expected_ids")
+expected_uniq=$(LC_ALL=C sort -u <<<"$expected_ids")
+actual_sorted=$(LC_ALL=C sort <<<"$actual_ids")
+actual_uniq=$(LC_ALL=C sort -u <<<"$actual_ids")
 done_testing
-check "every case ran" test "$(grep -c . <<<"$rows")" -eq "$(gate list | grep -c .)"
+if (( list_rc != 0 )); then
+	not_ok "gate list failed (exit $list_rc)"
+elif [[ -z $expected_ids ]]; then
+	not_ok "gate list returned no cases"
+elif [[ $expected_sorted != "$expected_uniq" ]]; then
+	not_ok "gate list returned duplicate case IDs"
+elif [[ $actual_sorted != "$actual_uniq" ]]; then
+	not_ok "gate run returned duplicate case IDs"
+elif [[ $actual_sorted != "$expected_sorted" ]]; then
+	not_ok "every expected case ran"
+	diag "expected IDs: $(tr '\n' ' ' <<<"$expected_sorted")"
+	diag "actual IDs:   $(tr '\n' ' ' <<<"$actual_sorted")"
+else
+	ok "every expected case ran"
+fi
+if (( run_rc == 0 )); then
+	ok "gate run exited 0"
+else
+	not_ok "gate run exited $run_rc"
+fi
 while IFS= read -r l; do
 	[[ -n $l ]] || continue
 	name=${l#GATE_ROW } name=${name%% |*}
