@@ -157,7 +157,8 @@ endif
 
 .PHONY: update-sql
 # one recipe builds every generated script: a rule with several targets would run it once for each of them under make -jN (a grouped target needs GNU make 4.3)
-.sql-parts.stamp: $(wildcard sql/[0-9]*/*.sql) scripts/build/sql-parts.sh
+# the parts directories are prerequisites too: a part removed changes only the mtime of its directory
+.sql-parts.stamp: $(wildcard sql/[0-9]*/ sql/[0-9]*/*.sql) scripts/build/sql-parts.sh
 	scripts/build/sql-parts.sh build
 	@touch $@
 $(SIFT_UPDATE_SQL): .sql-parts.stamp
