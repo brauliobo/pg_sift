@@ -181,3 +181,10 @@ CRC_TESTS = col/f2/compact/hybrid_dict col/f2/del/delvec_big col/f2/delvec_preag
             col/f2/hybrid_join col/f2/scope/chunk_part_4gb col/f2/scope/chunk_reuse col/f2/scope/pack col/f2/scope/subchunk_cache \
             table/f2/row/pack_build
 $(foreach t,$(CRC_TESTS),$(eval FX_$(t) += $(FX_CRC)))
+
+CONTEXT_TESTS = col/f2/f24_blocked_wide_rowpack col/f2/f24_d_compact_encodings col/f2/f24_exact_validation \
+                col/f2/scope/chunk_part_4gb col/f2/scope/chunk_reuse col/f2/scope/subchunk_cache \
+                col/f2/cube/bloat col/f2/cube/bounds col/f2/cube/ceilings col/f2/cube/emit_stream col/f2/cube/int_bloom_delta \
+                col/f2/cube/join_refs col/f2/cube/merge col/f2/cube/merge_mem col/f2/cube/merge_perf col/f2/cube/part_refresh \
+                col/f2/cube/refresh col/f2/cube/single_granule
+$(foreach t,$(CONTEXT_TESTS),$(eval FX_$(t) += $(FX_CONTEXT)))

@@ -8,11 +8,6 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-MemoryContext
-sift_mem_allocset_create(MemoryContext parent, const char *name)
-{
-	return AllocSetContextCreateInternal(parent, name, ALLOCSET_DEFAULT_SIZES);
-}
 
 text *
 cstring_to_text_with_len(const char *s, int len)

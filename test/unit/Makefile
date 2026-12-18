@@ -28,14 +28,17 @@ WRAPPED  = ${shell sed -n 's/^TRAPV\?([^,]*, *\([A-Za-z0-9_]*\),.*/\1/p' $(COMMO
 DEPFLAGS = -MMD -MP -MQ $@
 LDFLAGS  = $(foreach f,$(WRAPPED) pthread_create,-Wl,--wrap=$(f))
 LDLIBS   = $(PGLIBS) -lzstd -llz4 -lm
-SHIM     = $(B)/pgshim.o $(B)/mcxtshim.o $(B)/trapshim.o $(B)/memshim.o
-FX_CRC   = $(B)/fixtures/crc.o
-TIMEOUT  = $(if $(shell command -v timeout),timeout -s ABRT $${SIFT_UNIT_TIMEOUT:-300})
-objs     = $(patsubst %.c,$(B)/lib/%.o,$(LIB_$(1)))
+SHIM       = $(B)/pgshim.o $(B)/mcxtshim.o $(B)/trapshim.o $(B)/memshim.o
+FX_CRC     = $(B)/fixtures/crc.o
+FX_CONTEXT = $(B)/fixtures/context.o
+TIMEOUT    = $(if $(shell command -v timeout),timeout -s ABRT $${SIFT_UNIT_TIMEOUT:-300})
+objs       = $(patsubst %.c,$(B)/lib/%.o,$(LIB_$(1)))
 
 include $(wildcard mk/*.mk)
 
 GRANULE_FX += $(FX_CRC)
+FX_agg/win/partsort += $(FX_CONTEXT)
+FX_agg/window += $(FX_CONTEXT)
 
 all: $(addprefix $(B)/,$(TESTS) $(BENCHES))
 

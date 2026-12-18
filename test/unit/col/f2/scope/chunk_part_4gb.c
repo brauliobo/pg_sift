@@ -39,11 +39,6 @@ volatile sig_atomic_t InterruptPending = false;
 int			max_parallel_maintenance_workers = 4;
 int			temp_file_limit = -1;
 
-MemoryContext
-sift_mem_allocset_create(MemoryContext parent, const char *name)
-{
-	return AllocSetContextCreateInternal(parent, name, ALLOCSET_DEFAULT_SIZES);
-}
 
 Size
 sift_mem_budget_bytes(SiftBudgetClass cls, int nparticipants, int noperators)

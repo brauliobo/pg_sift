@@ -86,11 +86,6 @@ volatile sig_atomic_t ProcDiePending = false;
 int			max_parallel_maintenance_workers = 0;
 int			temp_file_limit = -1;
 
-MemoryContext
-sift_mem_allocset_create(MemoryContext parent, const char *name)
-{
-	return AllocSetContextCreateInternal(parent, name, ALLOCSET_DEFAULT_SIZES);
-}
 
 /* ---------------------------------------------------------------------------
  * Minimal deterministic cachebudget simulator for unit testing hot_cache

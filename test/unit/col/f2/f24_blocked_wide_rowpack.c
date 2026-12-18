@@ -38,11 +38,6 @@ GetMemoryChunkContext(void *pointer)
 	return CurrentMemoryContext;
 }
 
-MemoryContext
-sift_mem_allocset_create(MemoryContext parent, const char *name)
-{
-	return AllocSetContextCreateInternal(parent, name, ALLOCSET_DEFAULT_SIZES);
-}
 
 
 void

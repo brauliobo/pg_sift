@@ -55,11 +55,6 @@ ProcessInterrupts(void)
 	sample_mem_now();
 }
 
-MemoryContext
-sift_mem_allocset_create(MemoryContext parent, const char *name)
-{
-	return AllocSetContextCreateInternal(parent, name, ALLOCSET_DEFAULT_SIZES);
-}
 
 Size
 sift_mem_budget_bytes(SiftBudgetClass cls, int nparticipants, int noperators)

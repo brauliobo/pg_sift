@@ -13,11 +13,6 @@
 
 int			temp_file_limit = -1;
 
-MemoryContext
-sift_mem_allocset_create(MemoryContext parent, const char *name)
-{
-	return AllocSetContextCreateInternal(parent, name, ALLOCSET_DEFAULT_SIZES);
-}
 
 static void
 check_limits(SiftEmitStream *st, uint64 want, const char *label)
