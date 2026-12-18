@@ -16,13 +16,10 @@ TSV columns: NAME FORMAT OPERATION [DIGEST] [SET]: FORMAT 2 or 1 is the format o
 that the parity is taken on (default r::text); SET is a statement the session of the case runs first.
 Reads PGHOST, PGPORT, PGUSER, PGDATABASE like psql; needs Linux (/proc) and an installed pg_sift and pg_sift_test.
 """
-import importlib.util, os, re, subprocess, sys, time
+import os, re, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
-spec = importlib.util.spec_from_file_location("mem_slope", os.path.join(REPO, "scripts", "mem", "slope.py"))
-ms = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(ms)
 
 ALPHA_MEM, BETA_EXACT, BETA_RSS, TEMP_RATIO = 1.15, 2.0, 8.0, 2.5
 RUNS = int(os.environ.get("GROUP_SCALE_RUNS", "3"))
@@ -89,6 +86,8 @@ def digest(op, dig, agg_on):
 
 
 def read_cases(only):
+    if not os.path.isfile(TSV):
+        sys.exit(f"no case table at {TSV}")
     cases, seen = [], set()
     with open(TSV, encoding="utf-8") as f:
         for l in f.read().split("\n"):
@@ -135,12 +134,11 @@ def run_case(sizes, tables, name, fmt, op, dig):
                 f"{secs[-1] / max(secs[0], 0.001):.1f} | {'PASS' if ok else 'FAIL ' + ','.join(why)}")
 
 
-def run(rows, only):
+def run(rows, cases):
     if not os.path.exists("/proc/self/status"):
         print("SKIP needs /proc")
         return 0
     sizes = [rows, rows * 2, rows * 4]
-    cases = read_cases(only)
     tables = {(f, n): build(n, f) for f in sorted({c[1] for c in cases}) for n in sizes}
     print(f"case | peak_1x/2x/4x ({'/'.join(map(str, sizes))} rows) | alpha_mem | beta_exact B/row | beta_rss B/row | temp_bytes (max over sizes, x heap) | alpha_time | verdict", flush=True)
     bad = 0
@@ -158,10 +156,12 @@ def run(rows, only):
 
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else "run"
-    only = ms.arg("--only")
+    cases = read_cases(sys.argv[sys.argv.index("--only") + 1] if "--only" in sys.argv else None)
+    if cmd == "list":
+        print("\n".join(c[0] for c in cases))
+        sys.exit(0)
+    sys.path.insert(0, os.path.join(REPO, "scripts", "mem"))
+    import slope as ms
     if "--runs" in sys.argv:
         RUNS = int(ms.arg("--runs"))
-    if cmd == "list":
-        print("\n".join(c[0] for c in read_cases(only)))
-        sys.exit(0)
-    sys.exit(run(int(ms.arg("--rows", 50000)), only))
+    sys.exit(run(int(ms.arg("--rows", 50000)), cases))

@@ -20,13 +20,10 @@ columns of its verdict are
 
 Reads PGHOST, PGPORT, PGUSER, PGDATABASE like psql. TSV columns: NAME KIND ROWS FIXTURE HASH_KB TMP_BYTES_PER_ROW SETTINGS OPERATION.
 """
-import importlib.util, os, re, subprocess, sys, threading, time
+import os, re, sys, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
-spec = importlib.util.spec_from_file_location("memslope", os.path.join(REPO, "scripts", "mem", "slope.py"))
-ms = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(ms)
 
 TSV = os.environ.get("PAR_SORTS_TSV") or os.path.join(REPO, "test", "scaling", "par_sorts.tsv")
 SCALES = (1, 2, 4)
@@ -85,6 +82,8 @@ class Case:
 
 
 def read_cases(only):
+    if not os.path.isfile(TSV):
+        sys.exit(f"no case table at {TSV}")
     cases, seen = [], set()
     with open(TSV, encoding="utf-8") as f:
         for l in f.read().split("\n"):
@@ -199,9 +198,9 @@ def wait_ready():
     raise RuntimeError("the server did not come back")
 
 
-def run(only, row_scale=1):
+def run(cases, row_scale=1):
     ok = True
-    for c in read_cases(only):
+    for c in cases:
         if row_scale > 1 and c.name in ("pairsort_query_many_runs", "par_count_distinct_int"):
             c.rows //= row_scale
             if c.name == "par_count_distinct_int":
@@ -237,10 +236,14 @@ def main():
         RUNS = int(argv[argv.index("--runs") + 1])
     if not argv or argv[0] not in ("run", "list"):
         sys.exit(__doc__)
+    cases = read_cases(only)
     if argv[0] == "list":
-        print("\n".join(c.name for c in read_cases(only)))
+        print("\n".join(c.name for c in cases))
         return
-    sys.exit(0 if run(only, row_scale) else 1)
+    global ms
+    sys.path.insert(0, os.path.join(REPO, "scripts", "mem"))
+    import slope as ms
+    sys.exit(0 if run(cases, row_scale) else 1)
 
 
 if __name__ == "__main__":
