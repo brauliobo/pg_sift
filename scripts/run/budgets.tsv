@@ -55,6 +55,8 @@ script:build/musl.sh	900	1500	build on postgres:18-alpine, the IFUNC check and p
 script:ci/image.sh	900	10	build of one CI image (about 90 s here, network bound) and its smoke test of one stock cluster in a container (2 s); its /dev/shm is the container's own
 script:test/regress-batch.sh	120	100	one cluster, a batch of 20 one-table fixtures and three failing batches; seconds
 script:test/pgtest-bisect.sh	60	10	stub pg_regress and server tools, no cluster: 12 runs of a batch of 4 tests in 1-2 s
+script:test/focus-measurement.sh	60	10	offline stubbed pgtest.sh and gcov checks for focus-gen.sh and focus-merge.py, no cluster: ~5 s
+script:test/stability-dispatch.sh	60	10	offline dry-expansion, shard inventory and seed rotation checks for stability dispatch, no cluster: ~6 s
 script:pgtest.sh	1800	3072	regress of the whole suite serially: 2,459 s release / 5,556 s cassert: run it sharded (scripts/ci.sh, SIFT_CI_JOBS=installcheck); one test or TAP is bounded by its own row
 script:run/lifecycle.sh	300	1024	PG18 lifecycle suite with six TAP workloads and scaling, 311 MB peak
 script:run/soak.sh	900	1500	600 s of pgbench + setup (default --duration 600); 191-220 s in the quick tier (15 s soak hosted)
