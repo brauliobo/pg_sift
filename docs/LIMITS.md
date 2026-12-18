@@ -967,6 +967,8 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `scope.read.overlay` | `f2s_project_want.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/ent.c@sift_f2s_project_want` | `scope_read/overlay` |
 | `scope.read.overlay` | `load_partitions.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/over.c@load_partitions` | `scope_read/overlay` |
 | `scope.read.overlay` | `f2s_added_rows.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/over.c@sift_f2s_added_rows` | `scope_read/overlay` |
+| `scope.read.overlay` | `f2s_parts_rows.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/build.c@sift_f2s_parts_rows` | `scope_read/overlay` |
+| `scope.read.overlay` | `part_runs_rows.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/build.c@part_runs_rows` | `scope_read/overlay` |
 | `scope.read.overlay` | `granule_excl_mode.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/slot.c@granule_excl_mode` | `scope_read/overlay` |
 | `scope.read.overlay` | `map_peak.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/replace.c@map_peak` | `scope_read/overlay` |
 | `scope.read.overlay` | `selected_rows.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/replace.c@selected_rows` | `scope_read/overlay` |
