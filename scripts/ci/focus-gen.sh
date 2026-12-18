@@ -51,7 +51,7 @@ if (( ${#TESTS[@]} == 0 )); then
 	mapfile -t TESTS < <(cd "$REPO/test/sql" && find . -name '*.sql' | sed 's|^\./||; s|\.sql$||' | LC_ALL=C sort)
 else
 	declare -A _seen=()
-	for t in "${TESTS[@]}"; do
+	for t in ${TESTS[@]+"${TESTS[@]}"}; do
 		if [[ -z $t || $t == _hot || $t == /* || $t == .. || $t == ../* || $t == */.. || $t == */../* || $t == *[[:space:]]* || ! -f $REPO/test/sql/$t.sql ]]; then
 			echo "focus-gen: unknown or invalid test: $t" >&2
 			exit 1
@@ -102,7 +102,7 @@ executed() {
 		echo "focus-gen: no .gcda profiles produced" >&2
 		return 1
 	fi
-	gcov --json-format --stdout "${f[@]}" 2>/dev/null | python3 -I -c '
+	gcov --json-format --stdout ${f[@]+"${f[@]}"} 2>/dev/null | python3 -I -c '
 import json, re, sys
 out, dec, s, i, objs = {}, json.JSONDecoder(), sys.stdin.read(), 0, 0
 while True:
@@ -129,7 +129,7 @@ raw_executed() {
 		echo "focus-gen: no .gcda profiles produced" >&2
 		return 1
 	fi
-	gcov --json-format --stdout --branch-probabilities --branch-counts "${f[@]}" 2>/dev/null | python3 -I -c '
+	gcov --json-format --stdout --branch-probabilities --branch-counts ${f[@]+"${f[@]}"} 2>/dev/null | python3 -I -c '
 import json, sys
 dec, s, i, objs = json.JSONDecoder(), sys.stdin.read(), 0, 0
 while True:
