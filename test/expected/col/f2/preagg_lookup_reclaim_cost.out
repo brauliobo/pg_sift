@@ -1,0 +1,6 @@
+\set ECHO none
+source|t|t
+publish|t|t
+current|t|t
+idle|t|t
+no rebuild|t|t

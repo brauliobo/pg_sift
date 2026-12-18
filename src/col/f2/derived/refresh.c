@@ -425,23 +425,6 @@ l1_parts_current(Relation heap, Relation index, const SiftDerivedBase *base, con
 	return n == prev_gens;
 }
 
-static bool
-derived_reclaim_due(Relation index)
-{
-	const SiftF2Free space = sift_f2_inspect_free(index);
-	const uint64 blocks = space.quarantine_blocks + space.reusable_blocks + space.struct_pending_blocks;
-
-	return blocks >= SIFT_TAIL_SHRINK_MIN_BLOCKS &&
-		blocks * 100 >= (uint64) RelationGetNumberOfBlocks(index) * SIFT_TAIL_SHRINK_FREE_PCT;
-}
-
-/* Whether a later step can give blocks back: the tail this step did not cut, or for a preagg the idle tail it moves below the cut */
-static bool
-derived_reclaim_left(Relation index, bool cut, SiftTailShrinkResult shrink)
-{
-	return (!cut || shrink.lock_skipped || sift_derived_ops(index)->kind == SIFT_AM_PREAGG) && derived_reclaim_due(index);
-}
-
 bool
 sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base, bool populate, const IndexInfo *info, SiftMaintStep *step)
 {
@@ -483,7 +466,7 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 			current = checked_epochs(index, base->rel, ops, plan, &previous, meta.nderived_links, &build->ledger);
 		}
 	}
-	if (!current || derived_reclaim_due(index))
+	if (!current)
 		sift_derived_previous(index, &meta, &previous);
 	same = sift_derived_same_base(header, &previous.header);
 	scope_snapshot = base->rel != NULL && populate && ops->kind == SIFT_AM_SCOPE && (!same || previous.n == 0);
@@ -663,28 +646,6 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 		}
 		else
 			sift_uncommitted_guard_disarm(&build->guard);
-		if (!changed && step && *step == SIFT_MSTEP_DONE && !sift_maint_step_spent(sift_f2_step_budget()) &&
-			derived_reclaim_due(index))
-		{
-			SiftTailShrinkResult shrink = sift_fsm_tail_shrink(index, false);
-
-			if (shrink.standby_skipped) sift_fsm_reclaim_maintenance(index);
-			if (ops->kind == SIFT_AM_PREAGG && previous.header.derived_state == SIFT_DERIVED_READY &&
-				!shrink.lock_skipped && !shrink.standby_skipped && !sift_maint_step_spent(sift_f2_step_budget()))
-			{
-				sift_uncommitted_guard_init(&build->guard, index);
-				if (sift_derived_move_idle_tail(index, &previous, &build->guard))
-				{
-					SiftTailShrinkResult after = sift_fsm_tail_shrink(index, true);
-
-					if (after.blocks_truncated > 0 && sift_maint_step_active() &&
-						!sift_maint_step_spent(sift_f2_step_budget()) && derived_reclaim_due(index))
-						*step = SIFT_MSTEP_MORE;
-				}
-				else
-					sift_uncommitted_guard_disarm(&build->guard);
-			}
-		}
 	}
 	PG_CATCH();
 	{
@@ -896,11 +857,10 @@ derived_step(Oid indexoid, MaintainResult *res)
 		const bool spent = sift_maint_step_spent(sift_f2_step_budget());
 
 		if (changed && base.rel != NULL && index->rd_rel->relam == sift_catalog()->scope_am) sift_f2s_bridge_prune(base.rel);
-		const bool	cut = changed && !spent;
-		const SiftTailShrinkResult shrink = cut ? sift_fsm_tail_shrink(index, false) : (SiftTailShrinkResult) {0};
-
-		if (shrink.standby_skipped) sift_fsm_reclaim_maintenance(index);
-		if (changed && res == NULL && step == SIFT_MSTEP_DONE && derived_reclaim_left(index, cut, shrink)) step = SIFT_MSTEP_MORE;
+		if (changed && !spent && sift_fsm_tail_shrink(index, false).standby_skipped) sift_fsm_reclaim_maintenance(index);
+		if (res == NULL && step == SIFT_MSTEP_DONE && sift_derived_reclaim_due(index))
+			(void) sift_f2_maint_request(index, SIFT_MK_TAIL_SHRINK, 0, NULL);
+		if (!changed && res != NULL && step == SIFT_MSTEP_DONE && !spent) step = sift_derived_reclaim(index, NULL);
 		if (changed || (step != SIFT_MSTEP_BUSY && step != SIFT_MSTEP_DEFERRED && !(step == SIFT_MSTEP_MORE && spent) && sift_col_meta_read(index).failures_consec > 0))
 			sift_col_meta_note_ok(index, SIFT_JOB_ROLLUP, start, false);
 	}

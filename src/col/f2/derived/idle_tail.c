@@ -1,12 +1,14 @@
 #include "postgres.h"
 #include "core/bounds.h"
 #include "core/crash_point.h"
+#include "core/derived.h"
 #include "core/u64set.h"
 
 #include "access/relation.h"
 #include "storage/lmgr.h"
 
 #include "col/f2/derived/derived.h"
+#include "col/f2/derived/ledger_dir.h"
 #include "col/f2/part/format.h"
 #include "col/f2/tail_int.h"
 #include "core/f2/extent.h"
@@ -14,10 +16,13 @@
 #include "core/horizon.h"
 #include "core/maint/maint.h"
 #include "core/maint/pace.h"
+#include "core/maint/pacer.h"
 #include "core/maint/vacuum.h"
 #include "core/page_io.h"
 #include "core/restrict.h"
+#include "core/spool.h"
 #include "core/visibility/visibility.h"
+#include "core/worker.h"
 
 static const SiftPart *
 live_tail_part(Relation index, const SiftDerivedLedger *previous, BlockNumber hw, bool *tail_dir)
@@ -185,7 +190,8 @@ sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, S
 
 	for (int i = 0; i < previous->nblocks; i++)
 		max_dir = Max(max_dir, previous->blocks[i] + 1);
-	if (nparts == 0 && max_dir <= cut)
+	/* A move that writes more blocks than the cut gives back only trades file size for WAL: the next publication takes the space again */
+	if ((nparts == 0 && max_dir <= cut) || want_data + (uint64) nparts + dir_meta > hw - cut)
 		return false;
 	if (!sift_maint_step_can_write_est(sift_f2_step_budget(),
 			sift_maint_page_write_cost(index, want_data + (uint64) nparts + 5 + 6 * dir_meta), false))
@@ -306,4 +312,67 @@ sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, S
 		sift_fsm_meta_move_set(prev_meta);
 		return moved;
 	}
+}
+
+bool
+sift_derived_reclaim_due(Relation index)
+{
+	const SiftF2Free space = sift_f2_inspect_free(index);
+	const uint64 blocks = space.quarantine_blocks + space.reusable_blocks + space.struct_pending_blocks;
+
+	return blocks >= SIFT_TAIL_SHRINK_MIN_BLOCKS &&
+		blocks * 100 >= (uint64) RelationGetNumberOfBlocks(index) * SIFT_TAIL_SHRINK_FREE_PCT;
+}
+
+static bool
+move_ready_tail(Relation index)
+{
+	SiftColMetaPageData meta = sift_col_meta_read(index);
+	SiftDerivedLedger previous;
+	SiftUncommittedGuard guard;
+	bool volatile moved = false;
+
+	sift_derived_previous(index, &meta, &previous);
+	if (previous.header.derived_state == SIFT_DERIVED_READY)
+	{
+		sift_uncommitted_guard_init(&guard, index);
+		PG_TRY();
+		{
+			moved = sift_derived_move_idle_tail(index, &previous, &guard);
+		}
+		PG_CATCH();
+		{
+			sift_uncommitted_guard_rethrow(&guard, !guard.armed);
+		}
+		PG_END_TRY();
+		if (!moved)
+			sift_uncommitted_guard_disarm(&guard);
+	}
+	if (previous.input != NULL)
+		sift_spool_close(previous.input);
+	return moved;
+}
+
+/* A reclamation turn, apart from refresh: the free end of the file given back, then the live tail of a ready preaggregate moved below a cut that gives back more than the move writes */
+SiftMaintStep
+sift_derived_reclaim(Relation index, const SiftMaintClaim *claim)
+{
+	SiftTailShrinkResult shrink;
+
+	if (claim != NULL && sift_worker_paced() && sift_pacer_defer(claim->tier, RelationGetRelid(index)))
+	{
+		sift_maint_skip(SIFT_SKIP_PACER_OLTP);
+		return SIFT_MSTEP_DEFERRED;
+	}
+	if (!sift_derived_reclaim_due(index))
+		return SIFT_MSTEP_DONE;
+	shrink = sift_fsm_tail_shrink(index, false);
+	if (shrink.standby_skipped)
+		sift_fsm_reclaim_maintenance(index);
+	if (shrink.lock_skipped || shrink.standby_skipped || sift_derived_ops(index)->kind != SIFT_AM_PREAGG ||
+		sift_maint_step_spent(sift_f2_step_budget()) || !move_ready_tail(index) ||
+		sift_fsm_tail_shrink(index, true).blocks_truncated == 0)
+		return SIFT_MSTEP_DONE;
+	return sift_maint_step_active() && !sift_maint_step_spent(sift_f2_step_budget()) && sift_derived_reclaim_due(index) ?
+		SIFT_MSTEP_MORE : SIFT_MSTEP_DONE;
 }

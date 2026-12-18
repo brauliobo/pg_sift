@@ -259,6 +259,8 @@ sift_maint_relation_step(Relation rel, const SiftMaintClaim *claim)
 	}
 	if (claim->kind == SIFT_MK_BM25_MERGE)
 		return bm25_step(rel);
+	if (claim->kind == SIFT_MK_TAIL_SHRINK && sift_am_oid_is_derived(rel->rd_rel->relam))
+		return sift_derived_reclaim(rel, claim);
 	return sift_maint_storage_step(rel, claim);
 }
 

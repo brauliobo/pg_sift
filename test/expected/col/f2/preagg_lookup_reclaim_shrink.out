@@ -1,0 +1,11 @@
+\set ECHO none
+t
+t
+free|t
+idle|t|t|t
+turns|t
+t
+reclaimed|t|t|t|t
+settled|t|t|t
+cycles|t|t|t
+answers|t|t
