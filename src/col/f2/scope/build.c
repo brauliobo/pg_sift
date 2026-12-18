@@ -449,6 +449,19 @@ copy_handoff(void *arg, const SiftScopeSection *sec, uint64 off, uint64 len)
 	return sec->read == sift_handoff_read && sift_scpool_copy_blocks(&out->pool, &reader->lz4, sec->off + off, len);
 }
 
+/* The map measures of the whole frontier: a later slice of a staged build adds its keys to the ones the first slice stored */
+static void
+infer_frontier_maps(const SiftScopeCursor *scan, SiftF2ScopeCfg *cfg, SiftScopeMapMeasures *maps)
+{
+	SiftScopeCursor frontier = {.input = unconstify(SiftScopeInput *, scan->input->frontier),.rel = scan->rel,.heap = scan->heap,
+		.store = scan->store,.cfg = cfg,.snap = scan->snap,.pm = scan->pm,
+		.cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope frontier shape")};
+
+	sift_f2s_maps_infer(&frontier, cfg, maps);
+	sift_f2s_cursor_close(&frontier);
+	MemoryContextDelete(frontier.cx);
+}
+
 static SiftManifestScopeRef
 build_summary_parts(const SiftScopeStorage *storage, SiftScopeCursor *scan, SiftF2ScopeCfg *cfg, SiftF2ScopePar *par, bool keep_pairs, uint32 flags, SiftPartDesc *summary)
 {
@@ -474,7 +487,9 @@ build_summary_parts(const SiftScopeStorage *storage, SiftScopeCursor *scan, Sift
 		return (SiftManifestScopeRef) {0};
 	}
 
-	if (par == NULL || !sift_f2s_maps_possible(store, cfg) || !sift_f2s_par_maps(par, store, cfg, &maps))
+	if (scan->input->frontier != NULL)
+		infer_frontier_maps(scan, cfg, &maps);
+	else if (par == NULL || !sift_f2s_maps_possible(store, cfg) || !sift_f2s_par_maps(par, store, cfg, &maps))
 		sift_f2s_maps_infer(scan, cfg, &maps);
 	if (sift_maint_step_lock_waiter())
 	{

@@ -450,6 +450,13 @@ track_scope_record(Relation index, SiftDerivedBuild *build, SiftDerivedRecord *r
 	}
 }
 
+/* A staged build keeps in its record the newest base part generation of the input it started from: the parts added later wait for the summary it publishes */
+static uint64
+staged_frontier(const SiftDerivedRecord *record)
+{
+	return record->link.src_dv_gen;
+}
+
 static SiftMaintStep
 scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const SiftDerivedLedger *previous,
 			const SiftPlanSnapshot *plan, SiftDerivedBuild *build, const IndexInfo *info, uint64 cap)
@@ -490,10 +497,10 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	if (prev_staging != NULL)
 	{
 		result = sift_scope_storage_refresh(&storage, heap, base->store, &cfg, &parts, snap, &staging.part,
-											step_cap, true);
+											step_cap, true, staged_frontier(&staging));
 		if (result == SIFT_SCOPE_REFRESH_MORE)
 			has_staging = true;
-		else if (result == SIFT_SCOPE_REFRESH_READY)
+		else if (result == SIFT_SCOPE_REFRESH_READY || result == SIFT_SCOPE_REFRESH_FRONTIER)
 		{
 			record.part = staging.part;
 			if (staging.part.part_gen == prev_staging->part.part_gen)
@@ -506,7 +513,9 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		const uint64 started = sift_maint_step_bytes();
 
 		result = sift_scope_storage_refresh(&storage, heap, base->store, &cfg, &parts, snap, &record.part,
-											step_cap, building);
+											step_cap, building, staged_frontier(&record));
+		if (result != SIFT_SCOPE_REFRESH_MORE)
+			record.link.src_dv_gen = 0;
 		if (result == SIFT_SCOPE_REFRESH_READY && record.part.part_gen == old->part.part_gen &&
 			!building && sift_scope_cow_needs_repack(index, &record.part))
 		{
@@ -522,7 +531,8 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		bool		partial_build = false;
 		uint32		slice_nparts = 0;
 		uint32		total_parts = 0;
-		SiftPartDesc *target_part;
+		SiftDerivedRecord *target;
+		uint64		frontier = 0;
 
 		if (step_cap > 0 && (old == NULL || keep_ready))
 		{
@@ -537,6 +547,7 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 			if (sliced != NULL)
 			{
 				slice_nparts = sliced->nparts;
+				frontier = sliced->frontier->max_gen;
 				build->am_state = sliced;
 			}
 			else
@@ -545,10 +556,11 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 				slice_cx = NULL;
 			}
 		}
-		target_part = (partial_build && keep_ready) ? &staging.part : &record.part;
+		target = (partial_build && keep_ready) ? &staging : &record;
+		target->link.src_dv_gen = frontier;
 		cfg.run = run.workers > 0 ? &run : NULL;
 		cfg.report_progress = info != NULL;
-		ref = sift_scope_storage_build(&storage, heap, base->store, &cfg, &parts, NULL, snap, target_part);
+		ref = sift_scope_storage_build(&storage, heap, base->store, &cfg, &parts, NULL, snap, &target->part);
 		build->am_state = saved_state;
 		if (slice_cx != NULL)
 			MemoryContextDelete(slice_cx);
@@ -585,7 +597,7 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	track_scope_record(index, build, &record);
 	sift_derived_append(build, &record);
 	sift_scope_cow_link(index, &record.part, NULL, build);
-	return result == SIFT_SCOPE_REFRESH_MORE ? SIFT_MSTEP_MORE : SIFT_MSTEP_DONE;
+	return result == SIFT_SCOPE_REFRESH_MORE || result == SIFT_SCOPE_REFRESH_FRONTIER ? SIFT_MSTEP_MORE : SIFT_MSTEP_DONE;
 }
 
 bool
@@ -617,7 +629,7 @@ sift_scope_am_replay_lineage(Relation heap, Relation index, const SiftDerivedBas
 	if (snap == NULL)
 		return false;
 	sift_f2s_storage_cfg(&storage, base->store, 0, &cfg);
-	res = sift_scope_storage_refresh(&storage, heap, base->store, &cfg, &parts, snap, &root.part, 0, false);
+	res = sift_scope_storage_refresh(&storage, heap, base->store, &cfg, &parts, snap, &root.part, 0, false, 0);
 	if (res == SIFT_SCOPE_REFRESH_REBUILD)
 	{
 		const SiftF2ScopeRun run = {.workers = sift_f2s_par_bg_workers(&storage, heap),

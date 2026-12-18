@@ -511,8 +511,8 @@ typedef enum ScopeRefreshMode { SCOPE_REFRESH_DUE, SCOPE_REFRESH_FORCED, SCOPE_R
 static bool
 refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store *store, const SiftF2ScopeCfg *base,
 					const SiftManifestRead *mr, Snapshot snap, SiftScopeMeta *old, ScopeRefreshMode mode,
-					uint64 cap, bool allow_v3_skip, bool *partial_out, SiftManifestScopeRef *ref, SiftPartDesc *summary,
-					const char **fallback_reason_out)
+					uint64 cap, bool allow_v3_skip, uint64 frontier, bool *partial_out, bool *held_out, SiftManifestScopeRef *ref,
+					SiftPartDesc *summary, const char **fallback_reason_out)
 {
 	Relation	rel = storage->base;
 	Relation	owner = sift_scope_am_owner(storage);
@@ -548,6 +548,8 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 		diff = (SiftF2PartDiff) {.no_v3_skip = true};
 		sift_f2s_diff_parts_with_mode(rel, old, mr, false, &diff);
 	}
+	if (sift_f2s_refresh_hold_after(&diff, frontier))
+		*held_out = true;
 	if (!sift_f2s_refresh_edits(owner, base->ord, old, snap, member_cap, &changed, &edits, true, &pair_fallback))
 	{
 		if (!sift_f2s_checkpoint_diff_pairs(storage, heap, store, &cfg, snap, old, &rbudget, &changed, &pairs))
@@ -651,7 +653,7 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 
 SiftScopeRefreshResult
 sift_scope_storage_refresh(const SiftScopeStorage *storage, Relation heap, SiftF2Store *store, const SiftF2ScopeCfg *cfg,
-						   const SiftManifestRead *mr, Snapshot snap, SiftPartDesc *summary, uint64 cap, bool building)
+						   const SiftManifestRead *mr, Snapshot snap, SiftPartDesc *summary, uint64 cap, bool building, uint64 frontier)
 {
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope summary refresh");
 	MemoryContext parent = MemoryContextSwitchTo(cx);
@@ -659,7 +661,7 @@ sift_scope_storage_refresh(const SiftScopeStorage *storage, Relation heap, SiftF
 	SiftManifestScopeRef ref = {.scope_ord = cfg->ord,.flags = SIFT_SCOPEREF_ACTIVE,
 		.header_blk = summary->header_blk,.meta_gen = summary->part_gen};
 	SiftScopeMeta old;
-	bool		patched, partial = false;
+	bool		patched, partial = false, held = false;
 	const char *fallback_reason = NULL;
 	ScopeRefreshMode mode = !building && sift_maint_step_active() && sift_derived_refresh_mode(storage->summaries) == SIFT_DERIVED_ASYNC ?
 		SCOPE_REFRESH_DUE : SCOPE_REFRESH_FORCED;
@@ -669,7 +671,7 @@ sift_scope_storage_refresh(const SiftScopeStorage *storage, Relation heap, SiftF
 	patched = !sift_maint_step_lock_waiter() &&
 		refresh_incremental(storage, heap, store, cfg, mr, snap, &old, mode,
 							cap > storage->publication_cost ? cap - storage->publication_cost : (cap > 0 ? 1 : 0),
-							!building, &partial, &ref, summary, &fallback_reason);
+							!building, frontier, &partial, &held, &ref, summary, &fallback_reason);
 	sift_scope_meta_close(&old);
 	(void) sift_mem_used(&mem);
 	sift_mem_end(&mem);
@@ -684,7 +686,7 @@ sift_scope_storage_refresh(const SiftScopeStorage *storage, Relation heap, SiftF
 		return SIFT_SCOPE_REFRESH_REBUILD;
 	}
 	if (!(ref.flags & SIFT_SCOPEREF_ACTIVE)) return SIFT_SCOPE_REFRESH_DEFERRED;
-	return partial ? SIFT_SCOPE_REFRESH_MORE : SIFT_SCOPE_REFRESH_READY;
+	return partial ? SIFT_SCOPE_REFRESH_MORE : held ? SIFT_SCOPE_REFRESH_FRONTIER : SIFT_SCOPE_REFRESH_READY;
 }
 
 /* The summary of a scope after what changed since it was written: none when the overlay of the reads still serves what was added, else patched in one pass, or built again */
@@ -704,7 +706,7 @@ refresh_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCf
 		SIFT_SCOPE_NOTE_FALLBACK_REASON("no_previous");
 		return rebuild_full(heap, rel, store, base, mr, snap);
 	}
-	patched = refresh_incremental(&storage, heap, store, base, mr, snap, &old, mode, 0, true, NULL, &ref, NULL, NULL);
+	patched = refresh_incremental(&storage, heap, store, base, mr, snap, &old, mode, 0, true, 0, NULL, NULL, &ref, NULL, NULL);
 	if (!patched && old.hdr.schema_hash == store->schema->hash && !cfg.explicit_rings)
 	{
 		sift_f2s_cfg_rings_of(&cfg, store, &old);

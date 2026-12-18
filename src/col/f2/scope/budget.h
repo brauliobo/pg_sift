@@ -26,6 +26,7 @@ extern uint32 sift_f2s_refresh_member_cap(const SiftScopeRefreshBudget *rb);
 extern uint64 sift_f2s_refresh_pair_cap(const SiftScopeRefreshBudget *rb);
 extern void sift_f2s_refresh_budget_attach(SiftScopeRefreshBudget *rb, ScopeObjectOutput *obj);
 extern bool sift_f2s_refresh_cap_diff(SiftF2PartDiff *diff, uint64 cap);
+extern bool sift_f2s_refresh_hold_after(SiftF2PartDiff *diff, uint64 frontier);
 extern SiftScopeInput *sift_f2s_input_slice_budget(Relation rel, const SiftScopeInput *full,
 												   const SiftManifestRead *mr, uint64 cap,
 												   bool *partial_out, uint32 *total_out);

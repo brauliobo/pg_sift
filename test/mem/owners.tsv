@@ -5101,7 +5101,7 @@ col/f2/scope/bridge_skip.c	loop*2	skip_subxact_cb
 col/f2/scope/budget.c	allocate loop*2	sift_f2s_input_slice_budget
 col/f2/scope/budget.c	allocate write*2	slice_append_part
 col/f2/scope/budget.c	callback	slice_cleanup
-col/f2/scope/budget.c	loop	pair_edits sift_f2_scope_request_refresh sift_f2s_refresh_cap_diff
+col/f2/scope/budget.c	loop	pair_edits sift_f2_scope_request_refresh sift_f2s_refresh_cap_diff sift_f2s_refresh_hold_after
 col/f2/scope/budget.c	read	read_input_part
 col/f2/scope/build.c	allocate	build_serial
 col/f2/scope/build.c	allocate loop	build_all current_refs sift_f2s_clustering

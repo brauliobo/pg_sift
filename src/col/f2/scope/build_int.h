@@ -37,6 +37,7 @@ typedef struct SiftScopeInput
 	uint64		pages;
 	uint64		max_gen;
 	bool		multi_part_ids;
+	const struct SiftScopeInput *frontier;	/* a staged build summarizes this prefix of frontier and takes its shape from all of it */
 } SiftScopeInput;
 
 typedef struct SiftScopeLeafStats

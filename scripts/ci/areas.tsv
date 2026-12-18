@@ -47,7 +47,7 @@
 ^(test/common/sql/bm25/.*)$	^installcheck-(bm25/filter/.*|bm25/rank/.*|bm25/count_scan)|{ci}
 ^(test/common/sql/core/roles\.sql)$	^installcheck-(core/roles/.*)|{ci}
 ^(test/common/sql/core/ext_recreate\.sql)$	^installcheck-(core/ext_recreate)$|{ci}
-^test/common/sql/col/f2/derived\.sql$	^installcheck-col/f2/(derived_.*|f23_release_gates|scope_am_refresh|scope_parallel_refresh|scope_build_windows|scope_inc_refresh|scope_par_l1_coalesce|scope_sparse_summary)$|{ci}
+^test/common/sql/col/f2/derived\.sql$	^installcheck-col/f2/(derived_.*|f23_release_gates|scope_am_refresh|scope_parallel_refresh|scope_build_windows|scope_inc_refresh|scope_par_l1_coalesce|scope_sparse_summary|scope_staged_new_keys)$|{ci}
 ^test/common/sql/col/f2/cow_(parity|workload)\.sql$	^installcheck-col/f2/(async_maint_workers_zero|update_delete_cow_growth)$|^tap-shell-col/f2/async_maint_cow$|{ci}
 ^test/(sql|expected)/(.+)\.(sql|out)$	^installcheck-\2$|{ci}
 ^test/expected/(.+)_[0-9]+\.out$	^installcheck-\1$|{ci}
@@ -61,6 +61,7 @@
 ^test/t/lib/oltp_hook_cpu\.py$	^tap-shell-core/oltp_hook_zero_tax$|{ci}
 ^test/t/lib/load\.bash$	^tap-shell-core/load_(gate|workloads|repl|stress)$|{ci}
 ^test/t/lib/exec_late_fixture\.bash$	^tap-shell-col/f2/exec_(late_payload|nested_members)$|{ci}
+^test/(t/lib/scope_staged\.bash|common/sql/col/f2/scope_staged\.sql)$	^tap-shell-col/f2/scope_(new_keys_settle|staged_build_resumes)$|^installcheck-col/f2/scope_staged_new_keys$|{ci}
 ^test/t/col/f2/scope_cic_fixture\.bash$	^tap-shell-col/f2/scope_cic_(memory|fanout|base_compact)$|{ci}
 ^test/t/col/f2/scope_repair_fixture\.bash$	^tap-shell-col/f2/scope_(sparse_pair_partition|repair_plan_atomic|pair_noop|one_two_hop_delta)$|{ci}
 ^test/t/col/f2/exec_simd_fixture\.bash$	^tap-shell-col/f2/exec_(simd_predicates|live_mask)$|{ci}

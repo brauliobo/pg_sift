@@ -140,6 +140,26 @@ sift_f2s_refresh_cap_diff(SiftF2PartDiff *diff, uint64 cap)
 	return true;
 }
 
+/* The parts added past the frontier of a staged build wait for the refresh of the summary it publishes; true when one waits */
+bool
+sift_f2s_refresh_hold_after(SiftF2PartDiff *diff, uint64 frontier)
+{
+	uint32		kept = 0;
+
+	if (frontier == 0 || diff->nretired > 0)
+		return false;
+	for (uint32 i = 0; i < diff->nadded; i++)
+		if (diff->added[i].part_gen <= frontier)
+		{
+			diff->added_bytes[kept] = diff->added_bytes[i];
+			diff->added[kept++] = diff->added[i];
+		}
+	if (kept == diff->nadded)
+		return false;
+	diff->nadded = kept;
+	return true;
+}
+
 static void
 slice_cleanup(void *arg)
 {
@@ -244,6 +264,7 @@ sift_f2s_input_slice_budget(Relation rel, const SiftScopeInput *full,
 		return NULL;
 	out = palloc0_object(SiftScopeInput);
 	out->has_l0 = src->has_l0;
+	out->frontier = src;
 	for (uint32 i = 0; i < take; i++)
 	{
 		SiftScopeInputPart part = read_input_part(src, &in_file, i);
