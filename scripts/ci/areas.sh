@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Shared dependency-map owner: Bash ERE, exact known groups and captures 1..3.
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
+AREAS_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 declare -A GROUP
 ROWS=() FAST_ROWS=()
 areas_load() {
@@ -33,8 +34,17 @@ areas_expand() {
 	# Compile even when there are no candidate jobs.
 	areas_match '' "$AREA_JOBS" || :
 }
+areas_sql_consumers() {
+	local root=${AREAS_ROOT:-${REPO:-$(cd "$AREAS_DIR/../.." && pwd)}}
+	local f sql_in=() consumers
+	[[ -d $root/test/sql && -f $AREAS_DIR/sql-inputs.py ]] || return 0
+	for f in "$@"; do [[ $f == test/*.sql ]] && sql_in+=("$f"); done
+	(( ${#sql_in[@]} )) || return 0
+	consumers=$(python3 -I "$AREAS_DIR/sql-inputs.py" --root "$root" --consumers ${sql_in[@]+"${sql_in[@]}"}) || return 1
+	[[ -z $consumers ]] || printf '^installcheck-(%s)$\n' "$(paste -sd'|' - <<<"$consumers")"
+}
 areas_regex() {
-	local f row hit out=() AREA_JOBS AREA_OWNER_MODE=0
+	local f row hit out=() AREA_JOBS AREA_OWNER_MODE=0 sql_rx
 	local -A seen=()   # a diff of hundreds of files would repeat each row hundreds of times: the workflow output limit is 1 MB
 	local -a AREA_CAPTURES
 	for f in "$@"; do
@@ -48,6 +58,8 @@ areas_regex() {
 		done
 		[[ -n $hit ]] || { echo "areas: $f is in no row of scripts/ci/areas.tsv" >&2; out+=(.); }
 	done
+	sql_rx=$(areas_sql_consumers "$@") || return 1
+	[[ -z $sql_rx || -n ${seen[$sql_rx]:-} ]] || { seen[$sql_rx]=1; out+=("$sql_rx"); }
 	local IFS='|'
 	echo "^\$${out[*]:+|${out[*]-}}"
 }
@@ -70,7 +82,7 @@ areas_invalid() {
 # areas_fast_regex FILE...: areas_regex, except that a file a `fast:` row matches runs only the jobs of that row (the tests of its own area, not of the
 # stack above it); the other files run what areas_regex gives them
 areas_fast_regex() {
-	local f row hit out=() AREA_JOBS AREA_OWNER_MODE=0 alt
+	local f row hit out=() fast_sql=() AREA_JOBS AREA_OWNER_MODE=0 alt sql_rx
 	local -A seen=()   # the same: a branch of hundreds of files made 134 KB, past the 128 KB limit of one argument of the jq call that builds the matrix
 	local -a AREA_CAPTURES
 	for f in "$@"; do
@@ -81,12 +93,17 @@ areas_fast_regex() {
 			hit=1
 			areas_expand "${row#*$'\t'}"
 			[[ -n ${seen[$AREA_JOBS]:-} ]] || { seen[$AREA_JOBS]=1; out+=("$AREA_JOBS"); }
+			[[ $f != test/*.sql ]] || fast_sql+=("$f")
 			break
 		done
 		[[ -n $hit ]] && continue
-		alt=$(areas_regex "$f")
+		alt=$(areas_regex "$f") || return 1
 		[[ -n ${seen[$alt]:-} ]] || { seen[$alt]=1; out+=("$alt"); }
 	done
+	if (( ${#fast_sql[@]} )); then
+		sql_rx=$(areas_sql_consumers ${fast_sql[@]+"${fast_sql[@]}"}) || return 1
+		[[ -z $sql_rx || -n ${seen[$sql_rx]:-} ]] || { seen[$sql_rx]=1; out+=("$sql_rx"); }
+	fi
 	local IFS='|'
 	echo "^\$${out[*]:+|${out[*]-}}"
 }

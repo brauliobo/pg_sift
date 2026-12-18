@@ -146,6 +146,33 @@ if [[ $MODE == --selftest ]]; then
 			f=${f#"$REPO"/}
 			[[ $(areas_regex "$f") == *'|.' ]] || { echo "FAIL: areas: $f does not select every job"; bad=1; }
 		done
+		# transitive SQL include consumers: every \i and \ir edge in both selectors, plus deliberate edge-removal control and compat_push_sql
+		out=$(python3 -I "$REPO/scripts/ci/sql-inputs.py" --selftest 2>&1) || { echo "FAIL: sql-inputs --selftest: $out"; bad=1; }
+		out=$(python3 -I "$REPO/scripts/ci/sql-inputs.py" --root "$REPO" --check 2>&1) || { echo "FAIL: sql-inputs --check: $out"; bad=1; }
+		declare -A sql_rx_cache=() sql_fast_cache=()
+		while IFS=$'\t' read -r inc stem; do
+			if [[ -z ${sql_rx_cache[$inc]+x} ]]; then
+				sql_rx_cache[$inc]=$(areas_regex "$inc")
+				sql_fast_cache[$inc]=$(areas_fast_regex "$inc")
+			fi
+			[[ installcheck-$stem =~ ${sql_rx_cache[$inc]} ]] || { echo "FAIL: areas_regex misses transitive SQL consumer $stem for $inc"; bad=1; }
+			[[ installcheck-$stem =~ ${sql_fast_cache[$inc]} ]] || { echo "FAIL: areas_fast_regex misses transitive SQL consumer $stem for $inc"; bad=1; }
+		done < <(python3 -I "$REPO/scripts/ci/sql-inputs.py" --root "$REPO" --edges)
+		mkdir -p "$ST/sql-edge/test/common/sql" "$ST/sql-edge/test/sql/a"
+		printf 'SELECT 1;\n' >"$ST/sql-edge/test/common/sql/h.sql"
+		printf '\\ir test/common/sql/h.sql\n' >"$ST/sql-edge/test/sql/a/c.sql"
+		printf 'SELECT 2;\n' >"$ST/sql-edge/test/sql/a/d.sql"
+		printf '^test/common/sql/h\\.sql$\t-\n^test/sql/(.+)\\.sql$\t^installcheck-\\1$\n' >"$ST/sql-edge/areas.tsv"
+		areas_load "$ST/sql-edge/areas.tsv"
+		rx_with=$(AREAS_ROOT=$ST/sql-edge areas_regex test/common/sql/h.sql)
+		rx_fast_with=$(AREAS_ROOT=$ST/sql-edge areas_fast_regex test/common/sql/h.sql)
+		[[ installcheck-a/c =~ $rx_with && ! installcheck-a/d =~ $rx_with && installcheck-a/c =~ $rx_fast_with ]] ||
+			{ echo "FAIL: areas SQL edge fixture did not select only consumer a/c: $rx_with / $rx_fast_with"; bad=1; }
+		printf 'SELECT 1;\n' >"$ST/sql-edge/test/sql/a/c.sql"
+		rx_without=$(AREAS_ROOT=$ST/sql-edge areas_regex test/common/sql/h.sql)
+		[[ ! installcheck-a/c =~ $rx_without ]] || { echo "FAIL: areas SQL edge removal still selected a/c: $rx_without"; bad=1; }
+		areas_load "$REPO/scripts/ci/areas.tsv"
+		[[ agg/scope/distinct_frames =~ ^$(compat_push_sql)$ ]] || { echo "FAIL: compat_push_sql misses transitive version-checked consumer agg/scope/distinct_frames"; bad=1; }
 	fi
 	if st_on budgets; then
 		# the budget of a job: the slowest job of a hosted run is the floor of its shard, so a job over the ceiling is sliced or shrunk

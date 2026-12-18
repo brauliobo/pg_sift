@@ -19,22 +19,11 @@ dups=$(printf '%s\n' "${pats[@]}" | sort | uniq -d)
 [[ -z $dups ]] || { echo "TESTING_REGRESS: listed twice: $dups"; bad=1; }
 unsorted=$(LC_ALL=C awk 'FNR == 1 { prev = "" } /^TESTING_REGRESS \+= / { if (prev != "" && $3 < prev) print FILENAME ": " $3 " after " prev; prev = $3; next } { prev = "" }' "${lists[@]}" | LC_ALL=C sort)
 [[ -z $unsorted ]] || { echo "TESTING_REGRESS: not in byte order (LC_ALL=C sort): $unsorted"; bad=1; }
-# the tests that need the test-only build, with the files they include (\ir): one perl for all of them
-mapfile -t sqls < <(find test/sql -name '*.sql' | LC_ALL=C sort)
+# the tests that need the test-only build, with the files they include (\i and \ir): shared resolver validates every include
 # Other test-only settings used by release-library-regress must be probed before use (scripts/ci/plan.sh).
 testing=$(scripts/check/test-settings.sh --testing | grep -v '^sift\.test_' | sed 's/\./\\./g' | paste -sd'|' -)
-mapfile -t needing < <(SHIPPED=$shipped TESTING=$testing perl -0777 -ne '
-	BEGIN { $shipped = qr/^(?:$ENV{SHIPPED})$/; $testing = qr/\b(?:$ENV{TESTING})\b/ }
-	sub slurp { my ($f) = @_; open my $h, "<", $f or die "$ARGV: \\ir $f: $!\n"; local $/; my $t = <$h>; (my $d = $f) =~ s{[^/]*$}{}; inline($t, $d) }
-	sub inline { my ($t, $d) = @_; $t =~ s/^\\ir[ \t]+(\S+)[ \t]*$/slurp("$d$1")/gme; $t }
-	$_ = inline($_, "");
-	if (/sift\._test_|\x27(?:\$libdir\/)?pg_sift\x27\s*,\s*\x27sift_test_|^create extension (?:if not exists )?pg_sift_test/mi) { print "$ARGV\n"; next }
-	my %probed = map { $_ => 1 } /current_setting\(\s*\x27(sift\.\w+)\x27\s*,\s*true\s*\)/g;
-	if (grep { !$probed{$_} } /(?:^[ \t]*(?:(?:set|reset)[ \t]+(?:(?:local|session)[ \t]+)?|show[ \t]+)|set_config\(\s*\x27)($testing)/gmi) { print "$ARGV\n"; next }
-	if (!/^[ \t]*\\if\b/m && grep { !/$shipped/ } /^[ \t]*(?:set|reset)[ \t]+(?:(?:local|session)[ \t]+)?(sift\.test_\w+)/gmi) { print "$ARGV\n"; next }
-	for (/sift\.test_\w+/g) { if (!$probed{$_} && !/$shipped/) { print "$ARGV\n"; last } }
-' "${sqls[@]}")
-for f in "${needing[@]}"; do
+mapfile -t needing < <(python3 -I scripts/ci/sql-inputs.py --root "$PWD" --testing-needing --shipped "$shipped" --testing "$testing")
+for f in ${needing[@]+"${needing[@]}"}; do
 	t=${f#test/sql/}; t=${t%.sql}
 	for p in "${pats[@]}"; do [[ $t == ${p//%/*} ]] && continue 2; done
 	echo "$t calls a sift._test_ function, binds a sift_test_ C function, sets a test-only setting or creates pg_sift_test: add it to TESTING_REGRESS in the scripts/build/testing-regress/*.mk of its area"; bad=1

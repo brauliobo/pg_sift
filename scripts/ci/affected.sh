@@ -74,8 +74,7 @@ compat_push_sql() {
 	extra=$({
 		# shellcheck disable=SC2086  # word-split the space-separated test names
 		printf '%s\n' $smoke
-		{ grep -rlE --include='*.sql' 'server_version_num|PG1[6789]|pg1[6789]|PG_VERSION|server_version' "$REPO/test/sql" || true; } |
-			sed "s|^$REPO/test/sql/||; s|\.sql\$||"
+		python3 -I "$REPO/scripts/ci/sql-inputs.py" --root "$REPO" --match-regex 'server_version_num|PG1[6789]|pg1[6789]|PG_VERSION|server_version'
 		awk -F'\t' '$1 != "removed" && $1 ~ /^test\/expected\/.*_[0-9]+\.out$/ && $3 ~ /(^| )(17|19|18-arm64)( |$)/ {
 			sub(/^test\/expected\//, "", $1); sub(/_[0-9]+\.out$/, "", $1); print $1
 		}' "$REPO/scripts/check/alternates.allow"
