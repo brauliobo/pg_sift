@@ -383,7 +383,9 @@ fold_derived(SiftAggPreagg *pa, const SiftDerivedRecord *record, const SiftF2Gra
 		}
 	}
 	if ((!pb->bound || !pb->derived || pb->gen != offer->desc->part_gen ||
-		 pb->part->hdr.part_gen != record->link.derived_gen) && !sift_agg_preagg_bind_part(pa, &bound, record))
+		 pb->part->hdr.part_gen != record->link.derived_gen || pb->pp == NULL ||
+		 pb->pp->sec_tag != sift_preagg_record_section(&pa->stored, record, offer)) &&
+		!sift_agg_preagg_bind_part(pa, &bound, record))
 	{
 		note_preagg_fallback(pa, SIFT_PREAGG_FB_PART_BIND_FAILED);
 		return false;
@@ -596,8 +598,6 @@ sift_agg_preagg_try_stored(SiftAggPreagg *pa, const SiftF2GranOffer *o)
 			 !(pa->stored.live && FullTransactionIdIsValid(pa->vet->heard_xmin) &&
 			   sift_part_inserts_visible(o->rel, o->part, o->snap)))
 		why = SIFT_PREAGG_FB_GRANULE_NOT_VISIBLE;
-	else if (pa->stored.granularity != SIFT_PREAGG_GRANULE && o->part->hdr.ngranules != 1)
-		why = SIFT_PREAGG_FB_PART_MULTI_GRANULE;
 	if (why != SIFT_PREAGG_FB_NONE)
 	{
 		note_preagg_fallback(pa, why);
@@ -610,6 +610,12 @@ sift_agg_preagg_try_stored(SiftAggPreagg *pa, const SiftF2GranOffer *o)
 		record = sift_preagg_live_record(&pa->stored, o->desc, o->g, &pa->stats->coverage);
 	else
 		record = sift_preagg_stored_granule_why(&pa->stored, o, &why);
+	if (record != NULL && pa->stored.granularity != SIFT_PREAGG_GRANULE && o->part->hdr.ngranules != 1 &&
+		!sift_preagg_offer_reads_partials(&pa->stored, record, o))
+	{
+		record = NULL;
+		why = SIFT_PREAGG_FB_PART_MULTI_GRANULE;
+	}
 	if (record == NULL || record->link.derived_gen == 0)
 	{
 		if (why == SIFT_PREAGG_FB_NONE)

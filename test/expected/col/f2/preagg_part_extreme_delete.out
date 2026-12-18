@@ -1,0 +1,7 @@
+\set ECHO none
+source|t|t
+clean|t|t
+lag|t|t|t|t
+current|t|t|t
+second lag|t|t
+second current|t|t|t

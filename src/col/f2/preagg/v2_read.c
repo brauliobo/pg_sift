@@ -160,11 +160,7 @@ sift_preagg_part_open_section(Relation rel, const SiftPart *part, uint16 tag)
 	return sec ? sift_preagg_part_open_embedded(rel, part, tag, 0, sift_part_section_length(rel, part, sec), 0) : NULL;
 }
 
-SiftPreaggPart *
-sift_preagg_part_open(Relation rel, const SiftPart *part)
-{
-	return sift_preagg_part_open_section(rel, part, SEC_PREAGG);
-}
+SiftPreaggPart *sift_preagg_part_open(Relation rel, const SiftPart *part) { return sift_preagg_part_open_section(rel, part, SEC_PREAGG); }
 
 /* [base + off, + len) lies within a section of slen bytes, by comparisons that cannot wrap */
 static bool

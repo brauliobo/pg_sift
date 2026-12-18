@@ -589,7 +589,7 @@ sift_agg_preagg_bind_part(SiftAggPreagg *pa, const SiftF2GranOffer *o, const Sif
 	pb->fcol_dim = palloc(Max(pa->spec->nfcols, 1) * sizeof(int));
 	pb->rel = record != NULL ? pa->stored.index : o->rel;
 	pb->part = record != NULL ? sift_part_open_desc(pa->stored.index, &record->part, sift_derived_part_id(pa->stored.index)) : o->part;
-	pb->pp = sift_preagg_part_open(pb->rel, pb->part);
+	pb->pp = sift_preagg_record_open(&pa->stored, pb->rel, pb->part, record, o);
 	pb->cond = pb->pp != NULL ? sift_preagg_cond_open(pb->rel, pb->part) : NULL;
 	if (pb->cond != NULL)
 	{

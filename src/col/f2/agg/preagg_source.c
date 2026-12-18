@@ -737,12 +737,17 @@ sift_preagg_stored_granule_why(SiftPreaggStored *stored, const SiftF2GranOffer *
 	return record;
 }
 
+uint16
+sift_preagg_record_section(const SiftPreaggStored *stored, const SiftDerivedRecord *record, const SiftF2GranOffer *o)
+{
+	return record != NULL && sift_preagg_offer_reads_partials(stored, record, o) ? SEC_PREAGG_ROLLUP : SEC_PREAGG;
+}
+
 SiftPreaggPart *
 sift_preagg_record_open(const SiftPreaggStored *stored, Relation rel, const SiftPart *part,
 						const SiftDerivedRecord *record, const SiftF2GranOffer *o)
 {
-	return sift_preagg_part_open_section(rel, part, record != NULL && sift_preagg_offer_reads_partials(stored, record, o) ?
-										 SEC_PREAGG_ROLLUP : SEC_PREAGG);
+	return sift_preagg_part_open_section(rel, part, sift_preagg_record_section(stored, record, o));
 }
 
 const SiftDerivedRecord *
