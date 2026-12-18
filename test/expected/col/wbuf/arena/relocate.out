@@ -15,6 +15,8 @@ SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET sift.agg_force = on;
 SET sift.backend_cache_kb = 0;
+\ir test/common/sql/col/conn/relocate.sql
+-- Shared join/anti-join parity, lookup existence-proof checks and dimension setup for col/conn/relocate and col/wbuf/arena/relocate.
 CREATE FUNCTION found_run(q text, OUT same boolean, OUT proofs int) LANGUAGE plpgsql AS $$
 DECLARE
 	p jsonb;
