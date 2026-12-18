@@ -1,5 +1,5 @@
 /*
- * test/unit/fixtures/crc.c - opt-in CRC32C implementation for unit tests that
+ * test/unit/lib/crc.c - opt-in CRC32C implementation for unit tests that
  * do not link core/f2/meta.c.
  */
 #include "postgres.h"

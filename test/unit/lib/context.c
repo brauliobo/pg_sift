@@ -1,5 +1,5 @@
 /*
- * test/unit/fixtures/context.c - opt-in default AllocSet child context factory
+ * test/unit/lib/context.c - opt-in default AllocSet child context factory
  * for unit tests that do not link core/memtrack.c.
  */
 #include "postgres.h"

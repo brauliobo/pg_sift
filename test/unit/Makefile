@@ -29,8 +29,8 @@ DEPFLAGS = -MMD -MP -MQ $@
 LDFLAGS  = $(foreach f,$(WRAPPED) pthread_create,-Wl,--wrap=$(f))
 LDLIBS   = $(PGLIBS) -lzstd -llz4 -lm
 SHIM       = $(B)/pgshim.o $(B)/mcxtshim.o $(B)/trapshim.o $(B)/memshim.o
-FX_CRC     = $(B)/fixtures/crc.o
-FX_CONTEXT = $(B)/fixtures/context.o
+FX_CRC     = $(B)/fx/crc.o
+FX_CONTEXT = $(B)/fx/context.o
 TIMEOUT    = $(if $(shell command -v timeout),timeout -s ABRT $${SIFT_UNIT_TIMEOUT:-300})
 objs       = $(patsubst %.c,$(B)/lib/%.o,$(LIB_$(1)))
 
@@ -41,6 +41,10 @@ FX_agg/win/partsort += $(FX_CONTEXT)
 FX_agg/window += $(FX_CONTEXT)
 
 all: $(addprefix $(B)/,$(TESTS) $(BENCHES))
+
+$(B)/fx/%.o: lib/%.c
+	@mkdir -p $(@D)
+	$(CCACHE) $(CC) $(CFLAGS) $(DEPFLAGS) -c -o $@ $<
 
 $(B)/lib/%.o: $(SRC)/%.c
 	@mkdir -p $(@D)
