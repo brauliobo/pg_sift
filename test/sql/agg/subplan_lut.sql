@@ -31,12 +31,61 @@ INSERT INTO holidays SELECT date '2024-01-01' + i * 7 FROM generate_series(0, 12
 VACUUM (FREEZE, ANALYZE) ev;
 ANALYZE tenants; ANALYZE blocked; ANALYZE blocked_null; ANALYZE nothing; ANALYZE regions_off; ANALYZE regions_off_null; ANALYZE holidays;
 
+-- canonicalize only generated SubPlan ordinals (SubPlan N / SubPlan any_N) in encounter order,
+-- preserving references within the plan, unknown label kinds, indentation, nesting, relations and filters
+CREATE FUNCTION canon_subplans(lines text[]) RETURNS text[] LANGUAGE plpgsql AS $$
+DECLARE
+	out text[] := '{}';
+	seen text[] := '{}';
+	l text;
+	m text[];
+	tok text;
+	idx int;
+	pos int;
+	rest text;
+	res text;
+BEGIN
+	FOREACH l IN ARRAY lines LOOP
+		rest := l;
+		res := '';
+		LOOP
+			m := regexp_match(rest, '(^|[^A-Za-z0-9_])(SubPlan (?:any_)?[0-9]+)($|[^A-Za-z0-9_])');
+			EXIT WHEN m IS NULL;
+			tok := m[2];
+			idx := array_position(seen, tok);
+			IF idx IS NULL THEN
+				seen := seen || tok;
+				idx := array_length(seen, 1);
+			END IF;
+			pos := strpos(rest, m[1] || tok || m[3]);
+			res := res || substr(rest, 1, pos - 1) || m[1] || 'SubPlan ' || idx;
+			rest := substr(rest, pos + length(m[1]) + length(tok));
+		END LOOP;
+		out := out || (res || rest);
+	END LOOP;
+	RETURN out;
+END $$;
+
+CREATE FUNCTION explain_plan(q text) RETURNS TABLE ("QUERY PLAN" text) LANGUAGE plpgsql AS $$
+DECLARE
+	lines text[] := '{}';
+	l text;
+BEGIN
+	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
+		lines := lines || l;
+	END LOOP;
+	RETURN QUERY SELECT u FROM unnest(canon_subplans(lines)) AS u;
+END $$;
+
 -- the shape of the plan: SiftAgg with the sub-plan under it, or the normal plan; with the workers the plan launched
 -- run = false: the plan only (a statement that would take minutes to run, as a SubPlan that is evaluated for each row does)
 CREATE FUNCTION plan_of(q text, run bool DEFAULT true) RETURNS text LANGUAGE plpgsql AS $$
-DECLARE l text; r text := 'normal'; workers bool := false;
+DECLARE lines text[] := '{}'; l text; r text := 'normal'; workers bool := false;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (' || CASE WHEN run THEN 'ANALYZE, TIMING OFF, SUMMARY OFF, BUFFERS OFF, ' ELSE '' END || 'COSTS OFF) ' || q LOOP
+		lines := lines || l;
+	END LOOP;
+	FOREACH l IN ARRAY canon_subplans(lines) LOOP
 		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN r := 'SiftAgg'; END IF;
 		IF trim(l) LIKE 'SubPlan %' THEN r := r || ' with ' || trim(l); END IF;
 		workers := workers OR (l LIKE '%Workers Launched: _%' AND l NOT LIKE '%Workers Launched: 0%');
@@ -112,7 +161,7 @@ SELECT * FROM same($$SELECT count(*) AS n FROM wide WHERE dim_a_id NOT IN (SELEC
 -- the sub-select runs once: the SubPlan of EXPLAIN ANALYZE is under the node and was started once
 SELECT plan_of($$SELECT kind, count(*) FROM ev WHERE dim_a_id NOT IN (SELECT dim_a_id FROM blocked) GROUP BY kind$$) AS not_in;
 SELECT plan_of($$SELECT kind, count(*) FROM ev WHERE dim_a_id IN (SELECT dim_a_id FROM blocked) OR kind = 'c' GROUP BY kind$$) AS in_or;
-EXPLAIN (COSTS OFF) SELECT kind, count(*) FROM ev WHERE dim_a_id NOT IN (SELECT dim_a_id FROM blocked) GROUP BY kind;
+SELECT * FROM explain_plan($$SELECT kind, count(*) FROM ev WHERE dim_a_id NOT IN (SELECT dim_a_id FROM blocked) GROUP BY kind$$);
 SET sift.enable_agg = off;
 SELECT plan_of($$SELECT kind, count(*) FROM ev WHERE dim_a_id NOT IN (SELECT dim_a_id FROM blocked) GROUP BY kind$$) AS pushdown_off;
 RESET sift.enable_agg;
@@ -237,6 +286,8 @@ ROLLBACK;
 DEALLOCATE ALL;
 DROP FUNCTION same(text);
 DROP FUNCTION plan_of(text, bool);
+DROP FUNCTION explain_plan(text);
+DROP FUNCTION canon_subplans(text[]);
 DROP FUNCTION shape_of(text);
 DROP TABLE ev, tenants, blocked, blocked_null, nothing, regions_off, regions_off_null, holidays, dropme, tags, wide;
 DROP EXTENSION pg_sift_helpers;
