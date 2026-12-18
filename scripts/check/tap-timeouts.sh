@@ -28,7 +28,10 @@ def bad(files):
     hits = []
     for f, text in files:
         for n, line in enumerate(text.splitlines(), 1):
-            if not line.lstrip().startswith('#') and short(line) and not re.search(r'#\s*timeout-ok:\s*\S', line):
+            s = line.lstrip()
+            if not s or s.startswith('#') or s.startswith('--'):
+                continue
+            if short(line) and not re.search(r'(?:#|--)\s*timeout-ok:\s*\S', line):
                 hits.append((f, n, line.strip()[:110]))
     return hits
 
@@ -36,11 +39,15 @@ def bad(files):
 if arg == '--selftest':
     one = lambda s: bad([('a.sh', s + '\n')])
     for s in ["sql n \"SET statement_timeout = 2000\" x", "SET lock_timeout = '300ms'", "SET statement_timeout TO '10s'", "timeout 5 psql -c x",
-              "x=$(timeout -k 1 10 psql)", "statement_timeout = 9.5s", "SET statement_timeout = '1min' ; SET lock_timeout = 1"]:
+              "x=$(timeout -k 1 10 psql)", "statement_timeout = 9.5s", "SET statement_timeout = '1min' ; SET lock_timeout = 1",
+              "SET lock_timeout = '1s'; -- timeout-ok:"]:
         assert one(s), f'a short timeout passed: {s}'
     for s in ["SET statement_timeout = '30s'", "SET statement_timeout = 11000", "timeout 120 bash -c x", "SET statement_timeout = 0", "SET lock_timeout = $t",
               "SET statement_timeout = $((RANDOM % 40 + 1))", "deadlock_timeout = 200ms", "checkpoint_timeout = 30s", "# SET lock_timeout = '1s'",
-              "SET lock_timeout = '1s' # timeout-ok: the lock timeout is the bound the cut honours", "timeout() { :; }", "diag \"lock_timeout 500 ms\""]:
+              "-- SET lock_timeout = '1s'",
+              "SET lock_timeout = '1s' # timeout-ok: the lock timeout is the bound the cut honours",
+              "SET lock_timeout = '1s'; -- timeout-ok: lock contention product bound",
+              "timeout() { :; }", "diag \"lock_timeout 500 ms\""]:
         assert not one(s), f'a timeout that needs no note was refused: {s}'
     assert one("SET lock_timeout = '1s' # timeout-ok:"), 'an empty note passed'
     print('check-tap-timeouts selftest: ok')

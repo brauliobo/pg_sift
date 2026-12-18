@@ -480,6 +480,111 @@ def check_harnesses(root, strict):
     return errs, notes
 
 
+COPIED_LAUNCHER_NAME = re.compile(
+    r'^\s*(?:function\s+)?(psql_fresh|psql_sess|psqlf|psql_hfsc|psql_q|psql_sjo|psql_srr|psql_n)\s*\(\)',
+    re.M,
+)
+COPIED_LAUNCHER_BODY = re.compile(
+    r'^\s*(?:function\s+)?(\w+)\s*\(\)\s*\{[^}]*\bpsql\b[^}]*-h\s*"?\$\(node_sock\b[^}]*-p\s*"?\$\(port\b[^}]*-d\s*"?\$\(node_db\b[^}]*\}',
+    re.M | re.S,
+)
+EXISTING_COPIED_LAUNCHERS = {
+    'test/t/col/f2/lookup_compaction_delta.sh': 1,
+    'test/t/col/f2/scope_par_fused_barrier.sh': 1,
+}
+
+
+def check_copied_launchers(root):
+    errs = []
+    for rel, text in tap_scripts(root):
+        found = []
+        for m in COPIED_LAUNCHER_NAME.finditer(text):
+            found.append((line_of(text, m), m.group(1)))
+        for m in COPIED_LAUNCHER_BODY.finditer(text):
+            body = m.group(0)
+            if any(tok in body for tok in ('mkfifo', 'coproc', 'notice', 'min_parallel', '\\!', '\\\\!')):
+                continue
+            if '-v ON_ERROR_STOP=1' not in body or '$@' not in body:
+                continue
+            pos = (line_of(text, m), m.group(1))
+            if pos not in found:
+                found.append(pos)
+        allowed = EXISTING_COPIED_LAUNCHERS.get(rel, 0)
+        if len(found) > allowed:
+            for ln, fn in found:
+                errs.append(
+                    f"{rel}:{ln}: copied raw psql launcher `{fn}`: reuse node_psql or sql from test/t/lib/common.bash"
+                )
+    return sorted(errs)
+
+
+UNCONSUMED_WAIT = re.compile(r'^\s*wait_for\s+(?!\()')
+
+
+def check_unconsumed_wait_lines(rel, lines, only_lines=None):
+    errs = []
+    for i, line in enumerate(lines, 1):
+        if only_lines is not None and i not in only_lines:
+            continue
+        s = line.strip()
+        if not s or s.startswith('#') or not UNCONSUMED_WAIT.match(line):
+            continue
+        if '||' in s or '&&' in s or s.endswith('}'):
+            continue
+        nxt = ''
+        for j in range(i, len(lines)):
+            t = lines[j].strip()
+            if t and not t.startswith('#'):
+                nxt = t
+                break
+        if nxt == '}':
+            continue
+        errs.append(
+            f"{rel}:{i}: unconsumed setup wait `wait_for`: check its status (e.g. `wait_for ... || bail ...`, "
+            "`check ... wait_for ...`, or `sess_wait` in test/t/lib/common.bash) so a missed rendezvous fails promptly"
+        )
+    return errs
+
+
+def check_unconsumed_waits(root, base_ref=None):
+    errs = []
+    lib_dir = os.path.join(root, 'test/t/lib')
+    if os.path.isdir(lib_dir):
+        for fn in sorted(os.listdir(lib_dir)):
+            if not fn.endswith('.bash'):
+                continue
+            rel = f'test/t/lib/{fn}'
+            with open(os.path.join(root, rel), encoding='utf-8', errors='replace') as fh:
+                errs += check_unconsumed_wait_lines(rel, fh.read().splitlines())
+    if base_ref:
+        res = subprocess.run(
+            ['git', '-C', root, 'diff', '--unified=0', base_ref, '--', 'test/t'],
+            capture_output=True, text=True, check=False,
+        )
+        if res.returncode == 0:
+            cur_rel = None
+            added_lines = collections.defaultdict(set)
+            cur_line = 0
+            for raw in res.stdout.splitlines():
+                if raw.startswith('+++ b/'):
+                    cur_rel = raw[6:]
+                elif raw.startswith('@@ '):
+                    m = re.search(r'\+(\d+)', raw)
+                    cur_line = int(m.group(1)) if m else 0
+                elif raw.startswith('+') and not raw.startswith('+++') and cur_rel:
+                    added_lines[cur_rel].add(cur_line)
+                    cur_line += 1
+            for rel, lset in sorted(added_lines.items()):
+                if not rel.endswith(('.sh', '.bash')) or rel.startswith('test/t/lib/'):
+                    continue
+                full = os.path.join(root, rel)
+                if not os.path.isfile(full):
+                    continue
+                with open(full, encoding='utf-8', errors='replace') as fh:
+                    errs += check_unconsumed_wait_lines(rel, fh.read().splitlines(), only_lines=lset)
+    return sorted(errs)
+
+
 def run(root, strict, base_ref=None):
     tests = sql_tests(root)
     errs = (
@@ -487,6 +592,8 @@ def run(root, strict, base_ref=None):
         + check_testing_regress(root, tests)
         + check_weights(root)
         + check_pooled_taps(root)
+        + check_copied_launchers(root)
+        + check_unconsumed_waits(root, base_ref=base_ref)
         + check_cached_compares(root)
         + check_constant_order(root)
         + check_explain_sift_guard(root)
@@ -622,6 +729,18 @@ def selftest():
         ('obsolete focus pin source fails', {'scripts/ci/focus-pins.tsv': 'src/missing.c\ta\n'}, False, {}, ['scripts/ci/focus-pins.tsv:1: pinned source src/missing.c does not exist']),
         ('stale smoke entry fails', {'scripts/ci/smoke.txt': 'a\ngone\n'}, False, {}, ['scripts/ci/smoke.txt:2: smoke test gone has no test/sql/gone.sql']),
         ('stale cassert timing row fails', {'scripts/ci/regress-times-cassert.tsv': 'a\t1.0\ngone\t2.0\n'}, False, {}, ['scripts/ci/regress-times-cassert.tsv:2: gone has no test/sql/gone.sql']),
+        ('copied psql_fresh launcher fails',
+         {'test/t/x.sh': '#!/bin/bash\npsql_fresh() { psql -X -At -q -v ON_ERROR_STOP=1 -h "$(node_sock p)" -p "$(port p)" -U postgres -d "$(node_db p)" "$@"; }\n'},
+         False, {}, ['test/t/x.sh:2: copied raw psql launcher `psql_fresh`: reuse node_psql']),
+        ('custom database psql helper is fine',
+         {'test/t/x.sh': '#!/bin/bash\ndbsql() { local db=$1; shift; psql -X -At -q -v ON_ERROR_STOP=1 -h "$(node_sock p)" -p "$(port p)" -U postgres -d "$db" "$@"; }\n'},
+         False, {}, []),
+        ('unconsumed wait_for in test/t/lib fails',
+         {'test/t/lib/x.bash': 'f() {\n\twait_for "true" 10\n\techo next\n}\n'},
+         False, {}, ['test/t/lib/x.bash:2: unconsumed setup wait `wait_for`']),
+        ('consumed and function-final wait_for in test/t/lib is fine',
+         {'test/t/lib/x.bash': 'f() {\n\twait_for "true" 10 || bail "x"\n\twait_for "true" 10\n}\n'},
+         False, {}, []),
     ]
     for name, over, strict, pend, want in cases:
         with tempfile.TemporaryDirectory(dir='/dev/shm' if os.path.isdir('/dev/shm') else None) as d:
@@ -634,6 +753,15 @@ def selftest():
                 bad = 1
                 print(f"FAIL: {name}: want {want}, got {got}")
     PENDING = saved
+    # diff-scoped unconsumed wait_for helper check
+    uw_bad = check_unconsumed_wait_lines('test/t/x.sh', ['#!/bin/bash', 'wait_for "ready" 30', 'sql n "SELECT 1"'], only_lines={2})
+    if len(uw_bad) != 1 or 'unconsumed setup wait' not in uw_bad[0]:
+        bad = 1
+        print(f"FAIL: unconsumed wait_for line check: got {uw_bad}")
+    uw_ok = check_unconsumed_wait_lines('test/t/x.sh', ['#!/bin/bash', 'wait_for "ready" 30 || bail "x"', 'check "ok" wait_for "ready" 30'], only_lines={2, 3})
+    if uw_ok:
+        bad = 1
+        print(f"FAIL: consumed wait_for line check: got {uw_ok}")
     # delivery-label basename checks (new tests only, preserving format/boundary tokens)
     dl_bad = check_delivery_label_paths(['test/sql/agg/w10_bad_name.sql', 'test/sql/agg/rc13_foo.sql', 'test/sql/agg/ticket_42_bar.sql'])
     if len(dl_bad) != 3:

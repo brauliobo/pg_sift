@@ -1,33 +1,57 @@
-# The number of sleeps of 0.5 s or more each shell or perl test of test/t has today (scripts/check/tap-sleeps.sh): a window in which nothing may happen, a session held open, a clock the product
-# waits on. FILE<TAB>COUNT. The number only goes down: a test that waits for a state uses wait_for (test/t/lib/common.bash).
-bm25/wal_consistency.pl	2
-table/autodefrag.pl	9
-table/async_promote.pl	3
-table/bulk_groups.pl	1
-table/defrag.pl	1
-col/cut_online_fallback.sh	3
-col/index_replica.sh	2
-col/online_cut.sh	5
-col/overlay_scans_durable.sh	1
-col/shrink.sh	2
-col/supersede_source.sh	1
-col/track/revouch.sh	1
-col/wbuf/arena_rebuild_release.sh	1
-col/worker/identity.sh	1
-col/worker/per_vacuum.sh	2
-col/worker/slots.sh	1
-core/extension_lifecycle.sh	1
-core/leakcheck_gate.sh	4
-maint/lock_order.sh	1
-maint/standby.sh	1
-quarantine/standby.sh	1
-bm25/store/replica.sh	2
-table/defrag_scans_durable.sh	4
-table/vm_standby.sh	1
-bm25/vacuum/standby_cut.sh	2
+# The number of sleeps of 0.5 s or more (shell/perl sleep or executable SQL pg_sleep) each
+# test under test/t has today (scripts/check/tap-sleeps.sh): a window in which nothing may
+# happen, a session held open, a clock the product waits on. FILE<TAB>COUNT.
+# Counts may only go down; stale or slack rows fail. Wait on observable state with wait_for
+# / sess_wait (test/t/lib/common.bash), tap_tx_hold (test/t/lib/conc.bash), or
+# poll_query_until (perl), or mark a product observation window with `# sleep-ok: <reason>`.
+bm25/maint_failure_autoretry.sh	1
+col/cut_online_fallback.sh	1
+col/dsm/directory.sh	1
+col/dsm/layout.sh	1
+col/dv/standby.sh	1
+col/f1/reindex_concurrent_f2_to_f1_track_ctid.sh	5
+col/f2/compact_l1_xx002_isolation.sh	1
 col/f2/compact_pressure_progress.sh	1
 col/f2/compact_unsettled_backoff.sh	2
+col/f2/derived_quantum_snapshot.sh	1
 col/f2/fsm_slab_chain.sh	1
+col/f2/zero_preload_workers.sh	1
+col/fold_marks_standby.sh	1
+col/heapfree/pending.sh	1
+col/overlay_scans_durable.sh	1
+col/pg_repack.sh	1
+col/scope/concurrent_build.sh	1
+col/scope/first_stamp.sh	1
+col/scope/journal_validate.sh	1
+col/scope/pairs_concurrent.sh	2
+col/supersede_source.sh	1
+col/tomb_hold_exit.sh	1
+col/track/ctid.sh	1
+col/track/revouch.sh	1
+col/wbuf/arena_rebuild_release.sh	1
+col/worker/per_vacuum.sh	1
+col/worker/slots.sh	1
+compat/format_20_21_crash.sh	1
+compat/format_21_standby.sh	1
+compat/upgrade/basic.sh	2
+compat/upgrade/path.sh	1
+core/extension_lifecycle.sh	1
+core/leakcheck_gate.sh	4
+fault/matrix_standby.sh	1
 maint/dynamic_idle_cpu.sh	1
-bm25/maint_failure_autoretry.sh	1
-col/f1/reindex_concurrent_f2_to_f1_track_ctid.sh	2
+maint/lock_order.sh	1
+maint/pacer_cores.sh	1
+maint/shm_mem_bgworker_scale.sh	1
+maint/standby.sh	1
+quarantine/slots.sh	1
+quarantine/standby.sh	1
+table/async_promote.pl	3
+table/bulk_groups.pl	1
+table/col_delta_stale_part.sh	1
+table/defrag.pl	1
+table/defrag_scans_durable.sh	4
+table/f2/returning_old_concurrent.sh	1
+table/f2/tier_col_delta.sh	1
+table/f2/tier_commit_col_delta.sh	2
+table/vm_standby.sh	1
+table/writepath.pl	1
