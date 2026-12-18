@@ -1,0 +1,37 @@
+Parsed test spec with 3 sessions
+
+starting permutation: r_hold l_lock b_create r_waiters r_commit r_verify
+step r_hold: BEGIN; SELECT count(*) FROM dims;
+count
+-----
+  200
+(1 row)
+
+step l_lock: BEGIN; LOCK TABLE dims IN ACCESS EXCLUSIVE MODE; COMMIT; <waiting ...>
+step b_create: CREATE INDEX facts_c ON facts USING sift_col (id, dim_ref) WITH (connect = 'dim_ref -> dims(dim_pk)'); <waiting ...>
+step r_waiters: 
+	SELECT a.application_name, count(*) AS ungranted_dims_locks
+	FROM pg_locks l
+	JOIN pg_stat_activity a USING (pid)
+	WHERE l.relation = 'dims'::regclass
+	  AND NOT l.granted
+	  AND a.datname = current_database()
+	  AND a.application_name IN ('locker', 'build')
+	GROUP BY a.application_name
+	ORDER BY a.application_name;
+
+application_name|ungranted_dims_locks
+----------------+--------------------
+build           |                   1
+locker          |                   1
+(2 rows)
+
+step r_commit: COMMIT;
+step l_lock: <... completed>
+step b_create: <... completed>
+step r_verify: SELECT sift.verify('facts_c', true);
+verify
+------
+      
+(1 row)
+
