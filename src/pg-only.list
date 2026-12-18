@@ -139,8 +139,8 @@ agg/periodic.c
 agg/pg_exec.c
 agg/pg_exec.h
 agg/pipe.c
-agg/pipe_gate.c
 agg/pipe.h
+agg/pipe_gate.c
 agg/pipe_int.h
 agg/pipe_payload.c
 agg/plan/
@@ -1689,6 +1689,7 @@ core/maint/sched_pick.c
 core/maint/sched_pick.h
 core/maint/sched_purge.c
 core/maint/sched_reap.c
+core/maint/sched_step.h
 core/maint/sched_tail.c
 core/maint/sched_vacuum.c
 core/maint/snapshot.c

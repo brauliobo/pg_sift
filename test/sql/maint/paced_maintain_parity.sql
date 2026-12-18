@@ -10,7 +10,9 @@ UPDATE events_heap SET score = score + 1 WHERE id % 5 = 0;
 
 CREATE TABLE events_idx (LIKE events_heap);
 INSERT INTO events_idx SELECT g, g % 7, (g * 13) % 101 FROM generate_series(1, 6000) g;
+SET client_min_messages = warning;
 CREATE INDEX events_idx_i ON events_idx USING sift_col (category, id, score);
+RESET client_min_messages;
 DELETE FROM events_idx WHERE id % 3 = 0;
 UPDATE events_idx SET score = score + 1 WHERE id % 5 = 0;
 

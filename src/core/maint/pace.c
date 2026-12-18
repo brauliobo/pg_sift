@@ -294,7 +294,7 @@ sift_f2_pace_attach_parallel(const SiftParPace *p)
 		return;
 	if (!exit_debits)
 	{
-		before_shmem_exit(helper_exit, (Datum) 0);
+		sift_shm_register_before_exit(helper_exit, (Datum) 0);
 		exit_debits = true;
 	}
 	par_paced = true;

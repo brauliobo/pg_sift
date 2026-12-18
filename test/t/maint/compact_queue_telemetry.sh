@@ -3,7 +3,7 @@
 #   1. Per-relation compact_l2 queue bound collapses >8 per-partition slots into one whole-relation slot
 #      without dropping compaction.
 #   2. Truthful skip reasons (cap_reached when max_derived_workers=0, lock_busy under DDL lock) are
-#      reported via sift_internal.maint_queue() and sift.activity() without incrementing failures.
+#      named as the blocker via sift_internal.maint_queue() and sift.activity() without incrementing failures.
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
@@ -48,12 +48,12 @@ sess_close hold
 drained_col() { [[ $(sql qtel "SELECT count(*) FROM sift_internal.maint_queue() WHERE relation = 'items_col'::regclass AND job = 'compact_l2'") == 0 ]]; }
 check "collapsed compact_l2 drains cleanly" wait_for drained_col 20
 
-# 2. M2-F: Derived cap reached truthfully reports last_skip = 'cap_reached' (not NULL).
+# 2. M2-F: Derived cap reached names blocker = 'cap_reached' (not NULL).
 sql qtel "SELECT sift._test_maint_enqueue('items_pa', 10)" >/dev/null || bail "enqueue derived failed"
-saw_cap() { [[ $(sql qtel "SELECT last_skip FROM sift_internal.maint_queue() WHERE relation = 'items_pa'::regclass AND job = 'derived_refresh' AND queued LIMIT 1") == cap_reached ]]; }
-check "max_derived_workers=0 reports last_skip = cap_reached" wait_for saw_cap 10
+saw_cap() { [[ $(sql qtel "SELECT blocker FROM sift_internal.maint_queue() WHERE relation = 'items_pa'::regclass AND job = 'derived_refresh' AND queued LIMIT 1") == cap_reached ]]; }
+check "max_derived_workers=0 names blocker = cap_reached" wait_for saw_cap 10
 
-act_cap=$(sql qtel "SELECT last_skip FROM sift.activity() WHERE relation = 'items_pa'::regclass AND job = 'derived_refresh' LIMIT 1")
+act_cap=$(sql qtel "SELECT blocker FROM sift.activity() WHERE relation = 'items_pa'::regclass AND job = 'derived_refresh' LIMIT 1")
 check "sift.activity() surfaces cap_reached" test "$act_cap" = "cap_reached"
 
 # Raise cap and verify derived refresh drains cleanly with 0 failures.

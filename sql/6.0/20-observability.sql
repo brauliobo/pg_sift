@@ -253,18 +253,23 @@ COMMENT ON FUNCTION sift_internal.shrink_blocker(regclass) IS 'Internal: who hol
 -- sift.activity: what the background maintenance and the foreground jobs do now. kind: worker (a job that runs), queued (a job that waits) or summary (one row: the workers, the pace the
 -- maintenance keeps so as not to slow the statements of the database, and the shared memory). The columns of the summary are repeated on the other rows.
 DO $$ BEGIN
-	IF EXISTS (SELECT FROM pg_proc WHERE oid = to_regprocedure('sift.activity()') AND NOT ARRAY['last_skip', 'last_sqlstate'] <@ proargnames) THEN
+	IF EXISTS (SELECT FROM pg_proc WHERE oid = to_regprocedure('sift.activity()') AND NOT ARRAY['last_skip', 'last_sqlstate', 'blocker'] <@ proargnames) THEN
 		DROP FUNCTION sift.activity();
+	END IF;
+	IF EXISTS (SELECT FROM pg_proc WHERE oid = to_regprocedure('sift.activity(boolean)') AND NOT ARRAY['blocker'] <@ proargnames) THEN
+		DROP FUNCTION sift.activity(boolean);
 	END IF;
 END $$;
 DO $$ BEGIN
-	IF EXISTS (SELECT FROM pg_proc WHERE oid = to_regprocedure('sift_internal.maint_queue_progress()') AND NOT ARRAY['next_run_at'] <@ proargnames) THEN
+	IF EXISTS (SELECT FROM pg_proc WHERE oid = to_regprocedure('sift_internal.maint_queue_progress()') AND NOT ARRAY['next_run_at', 'blocker'] <@ proargnames) THEN
 		DROP FUNCTION sift_internal.maint_queue_progress();
 	END IF;
 END $$;
 CREATE OR REPLACE FUNCTION sift_internal.maint_queue_progress(OUT pid int4, OUT relation oid, OUT part_id int8, OUT job text, OUT phase text, OUT priority int4,
 						 OUT done int8, OUT total int8, OUT bytes_written int8, OUT started_at timestamptz, OUT queued bool, OUT last_skip text, OUT last_sqlstate text,
-						 OUT wal_bytes int8, OUT object_bytes int8, OUT pool text, OUT aux_workers int4, OUT next_run_at timestamptz)
+						 OUT wal_bytes int8, OUT object_bytes int8, OUT pool text, OUT aux_workers int4, OUT next_run_at timestamptz,
+						 OUT blocker text, OUT blocked_until timestamptz, OUT first_due timestamptz, OUT claims int8, OUT committed_steps int8, OUT idle_steps int8,
+						 OUT coalesced int8, OUT reruns int8, OUT last_outcome text, OUT step_wal_bytes int8)
 	RETURNS SETOF record
 	AS 'MODULE_PATHNAME', 'sift_maint_queue' LANGUAGE C STABLE;
 
@@ -273,7 +278,7 @@ RETURNS TABLE (kind text, pid int4, relation regclass, part_id int8, job text, p
 			   bytes_written int8, elapsed_ms int8, throughput_mb_s numeric, eta_s numeric, started_at timestamptz, wait_event text,
 			   workers_active int4, workers_max int4, pacer_mode text, pacer_delay_ms int4, oltp_active_backends int4,
 			   shm_used_bytes int8, shm_limit_bytes int8, shm_util_pct numeric, shm_refusals int8, last_skip text, last_sqlstate text,
-			   wal_bytes int8, object_bytes int8, pool text, aux_workers int4)
+			   wal_bytes int8, object_bytes int8, pool text, aux_workers int4, blocker text, blocked_until timestamptz)
 	LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path = pg_catalog, sift, pg_temp AS $fn$
 	WITH pc AS (
 		SELECT * FROM sift_internal.maint_pacer()
@@ -296,13 +301,13 @@ RETURNS TABLE (kind text, pid int4, relation regclass, part_id int8, job text, p
 		   q.started_at, q.wait_event,
 		   pc.workers_active, pc.workers_max, pc.pacer_mode, pc.pacer_delay_ms, pc.oltp_active_backends,
 		   shm.used, shm.lim, round(100.0 * shm.used / NULLIF(shm.lim, 0), 2), shm.refusals, q.last_skip, q.last_sqlstate,
-		   q.wal_bytes, q.object_bytes, q.pool, q.aux_workers
+		   q.wal_bytes, q.object_bytes, q.pool, q.aux_workers, q.blocker, q.blocked_until
 	FROM q CROSS JOIN pc CROSS JOIN shm
 	UNION ALL
 	SELECT 'summary', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
 		   pc.workers_active, pc.workers_max, pc.pacer_mode, pc.pacer_delay_ms, pc.oltp_active_backends,
 		   shm.used, shm.lim, round(100.0 * shm.used / NULLIF(shm.lim, 0), 2), shm.refusals, sift_internal.maint_blocker(), NULL,
-		   NULL, NULL, NULL, NULL
+		   NULL, NULL, NULL, NULL, NULL, NULL
 	FROM pc CROSS JOIN shm
 $fn$;
 
@@ -312,16 +317,18 @@ CREATE OR REPLACE FUNCTION sift.activity()
 RETURNS TABLE (kind text, pid int4, relation regclass, part_id int8, job text, phase text, priority int4, done int8, total int8, progress_pct numeric,
 			   bytes_written int8, elapsed_ms int8, throughput_mb_s numeric, eta_s numeric, started_at timestamptz, wait_event text,
 			   workers_active int4, workers_max int4, pacer_mode text, pacer_delay_ms int4, oltp_active_backends int4,
-			   shm_used_bytes int8, shm_limit_bytes int8, shm_util_pct numeric, shm_refusals int8, last_skip text, last_sqlstate text)
+			   shm_used_bytes int8, shm_limit_bytes int8, shm_util_pct numeric, shm_refusals int8, last_skip text, last_sqlstate text,
+			   blocker text, blocked_until timestamptz)
 	LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path = pg_catalog, sift, pg_temp AS $fn$
 	SELECT a.kind, a.pid, a.relation, a.part_id, a.job, a.phase, a.priority, a.done, a.total, a.progress_pct,
 		   a.bytes_written, a.elapsed_ms, a.throughput_mb_s, a.eta_s, a.started_at, a.wait_event,
 		   a.workers_active, a.workers_max, a.pacer_mode, a.pacer_delay_ms, a.oltp_active_backends,
-		   a.shm_used_bytes, a.shm_limit_bytes, a.shm_util_pct, a.shm_refusals, a.last_skip, a.last_sqlstate
+		   a.shm_used_bytes, a.shm_limit_bytes, a.shm_util_pct, a.shm_refusals, a.last_skip, a.last_sqlstate,
+		   a.blocker, a.blocked_until
 	FROM sift.activity(true) a
 	WHERE a.kind <> 'completed'
 $fn$;
-COMMENT ON FUNCTION sift.activity() IS 'The maintenance jobs that run and wait now (kind worker and queued: relation, job, phase, priority, progress, bytes written, elapsed time, throughput, the time left, the wait event, why its last step did not end well and its SQLSTATE) and one summary row (the workers, the pace of the maintenance, the shared memory). The summary columns are on every row. Times are in ms and s, sizes in bytes.';
+COMMENT ON FUNCTION sift.activity() IS 'The maintenance jobs that run and wait now (kind worker and queued: relation, job, phase, priority, progress, bytes written, elapsed time, throughput, the time left, the wait event, why its last step did not end well, its SQLSTATE, why a queued job waits now and until when) and one summary row (workers, pace, shared memory), whose columns are on every row. Times are in ms and s, sizes in bytes.';
 
 -- sift.indexes: the columns of 5.1 first (kind, table and bytes keep their names), then the 6.0 columns. size is for the eye, size_bytes for a program; a ratio is NULL when its denominator is 0.
 CREATE OR REPLACE VIEW sift.indexes AS

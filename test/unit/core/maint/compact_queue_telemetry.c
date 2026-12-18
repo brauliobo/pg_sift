@@ -130,21 +130,21 @@ test_truthful_skip_reasons(void)
 	SIFT_CHECK(sift_maint_skip_is_transient(SIFT_SKIP_BUDGET_EXHAUSTED));
 
 	fresh(2);
-	/* Relation hold reports 'paused' on queued work for that relation. */
+	/* A relation hold names 'paused' as the blocker of its queued work. */
 	SIFT_CHECK(enq(5, 30, SIFT_MK_COMPACT_L2) == SIFT_ENQ_QUEUED);
 	SIFT_CHECK(sift_maint_rel_hold(m, &host, 5, 30, 1));
 	n = sift_maint_snapshot(m, &host, rows, &st);
-	SIFT_CHECK(n == 1 && rows[0].last_skip == SIFT_SKIP_PAUSED);
+	SIFT_CHECK(n == 1 && rows[0].blocker == SIFT_SKIP_PAUSED && rows[0].last_skip == SIFT_SKIP_NONE);
 	sift_maint_rel_release(m, &host, 5, 30);
 
-	/* Derived cap = 0 reports 'cap_reached' on ready derived_refresh work. */
+	/* Derived cap = 0 names 'cap_reached' as the blocker of ready derived_refresh work. */
 	sift_max_derived_workers = 0;
 	SIFT_CHECK(enq(5, 31, SIFT_MK_DERIVED_REFRESH) == SIFT_ENQ_QUEUED);
 	n = sift_maint_snapshot(m, &host, rows, &st);
 	SIFT_CHECK(n == 2);
 	bool saw_cap = false;
 	for (int i = 0; i < n; i++)
-		if (rows[i].rel == 31 && rows[i].last_skip == SIFT_SKIP_CAP_REACHED)
+		if (rows[i].rel == 31 && rows[i].blocker == SIFT_SKIP_CAP_REACHED)
 			saw_cap = true;
 	SIFT_CHECK(saw_cap);
 	sift_max_derived_workers = saved_max_derived;

@@ -73,15 +73,17 @@ CREATE OR REPLACE FUNCTION sift.upgrade_table(rel regclass) RETURNS bool
 COMMENT ON FUNCTION sift.upgrade_table(regclass) IS 'Rewrites a Format 1 sift_table in Format 2.0 under an ACCESS EXCLUSIVE lock, as VACUUM FULL does, and returns true; false (and a notice) when the table is in Format 2.0 already. Needs MAINTAIN on the table. Optional: a Format 1 table is fully supported.';
 
 -- The queue and the pace of the background maintenance, for sift.activity: the jobs that run and those that wait (the worker, the part, the phase, the priority), and what the workers are doing to the server.
--- The release candidate of 6.0 had neither last_skip nor last_sqlstate: its function goes first (sift.activity names it in its body only)
+-- The release candidate of 6.0 had neither last_skip nor last_sqlstate nor blocker: its function goes first (sift.activity names it in its body only)
 DO $$ BEGIN
-	IF EXISTS (SELECT FROM pg_proc WHERE oid = to_regprocedure('sift_internal.maint_queue()') AND NOT ARRAY['last_skip', 'last_sqlstate', 'next_run_at'] <@ proargnames) THEN
+	IF EXISTS (SELECT FROM pg_proc WHERE oid = to_regprocedure('sift_internal.maint_queue()') AND NOT ARRAY['last_skip', 'last_sqlstate', 'next_run_at', 'blocker'] <@ proargnames) THEN
 		DROP FUNCTION sift_internal.maint_queue();
 	END IF;
 END $$;
 CREATE OR REPLACE FUNCTION sift_internal.maint_queue(OUT pid int4, OUT relation oid, OUT part_id int8, OUT job text, OUT phase text, OUT priority int4,
 										  OUT done int8, OUT total int8, OUT bytes_written int8, OUT started_at timestamptz, OUT queued bool, OUT last_skip text, OUT last_sqlstate text,
-										  OUT wal_bytes int8, OUT object_bytes int8, OUT pool text, OUT aux_workers int4, OUT next_run_at timestamptz)
+										  OUT wal_bytes int8, OUT object_bytes int8, OUT pool text, OUT aux_workers int4, OUT next_run_at timestamptz,
+										  OUT blocker text, OUT blocked_until timestamptz, OUT first_due timestamptz, OUT claims int8, OUT committed_steps int8, OUT idle_steps int8,
+										  OUT coalesced int8, OUT reruns int8, OUT last_outcome text, OUT step_wal_bytes int8)
 	RETURNS SETOF record
 	AS 'MODULE_PATHNAME', 'sift_maint_queue' LANGUAGE C STABLE;
 CREATE OR REPLACE FUNCTION sift_internal.maint_pacer(OUT workers_active int4, OUT workers_max int4, OUT pacer_mode text, OUT pacer_delay_ms int4, OUT oltp_active_backends int4)
@@ -89,7 +91,7 @@ CREATE OR REPLACE FUNCTION sift_internal.maint_pacer(OUT workers_active int4, OU
 	AS 'MODULE_PATHNAME', 'sift_maint_pacer' LANGUAGE C STABLE;
 CREATE OR REPLACE FUNCTION sift_internal.maint_worker_blocker() RETURNS text
 	AS 'MODULE_PATHNAME', 'sift_maint_worker_blocker_sql' LANGUAGE C STABLE;
-COMMENT ON FUNCTION sift_internal.maint_queue() IS 'Internal: the running and queued maintenance jobs of the database (the support of sift.activity), with why the last step of each did not end well (lock_busy, pacer_oltp, unsettled_dv, error, db_connect_backoff, quarantined) and the SQLSTATE of its error';
+COMMENT ON FUNCTION sift_internal.maint_queue() IS 'Internal: the running and queued maintenance jobs of the database (the support of sift.activity), with why the last step of each did not end well (lock_busy, pacer_oltp, unsettled_dv, error, db_connect_backoff, quarantined) and the SQLSTATE of its error, why a queued one waits now (blocker: debounce, peer, paused, cap_reached, pacer_oltp, ...) and until when, and what its claims came to since it was first due (claims = committed_steps + idle_steps + the one in flight)';
 COMMENT ON FUNCTION sift_internal.maint_pacer() IS 'Internal: the workers and the adaptive pace of the background maintenance (the support of sift.activity)';
 
 -- The result of these two gains a column: action, the statement or setting to change, read from the table of the refusals. A view that reads them fails the DROP and the update says which one

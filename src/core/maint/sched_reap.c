@@ -124,6 +124,7 @@ sift_maint_worker_exit(SiftMaintShmem *m, int worker, int pid)
 				sift_maint_unclaim(m, s);
 				sift_maint_requeue(m, s, 0);
 				m->stats.reclaimed++;
+				sift_maint_tally_end(m, (int) (s - m->slot), SIFT_MAINT_REAPED, 0);
 			}
 		}
 		sift_maint_worker_free(m, worker);
@@ -178,6 +179,7 @@ release_pid_locked(SiftMaintShmem *m, const SiftMaintHost *host, int pid, bool f
 		}
 		sift_maint_requeue(m, s, failed ? now + sift_maint_kind_backoff_us(m, (SiftMaintKind) s->kind, s->failures) : 0);
 		m->stats.reclaimed++;
+		sift_maint_tally_end(m, (int) (s - m->slot), SIFT_MAINT_REAPED, 0);
 		n++;
 	}
 	return n;
@@ -315,6 +317,7 @@ reap_dead(SiftMaintShmem *m, const SiftMaintHost *host, TimestampTz now, const P
 			s->last_skip = SIFT_SKIP_ERROR;
 			sift_maint_requeue(m, s, now + sift_maint_kind_backoff_us(m, (SiftMaintKind) s->kind, s->failures));
 			m->stats.reclaimed++;
+			sift_maint_tally_end(m, (int) (s - m->slot), SIFT_MAINT_REAPED, 0);
 			n++;
 		}
 	}

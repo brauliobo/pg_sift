@@ -102,6 +102,18 @@ sift_maint_defer_add(SiftMaintDeferDbs *d, Oid db)
 		d->cold_exhausted = true;
 }
 
+/* The tests the picker applies to a queued slot (its deadline, the hold of its relation, a claim it would step on, the derived permits), taken once for a look at the whole queue */
+typedef struct SiftMaintAdmission
+{
+	uint32		claims[4 * SIFT_MAINT_MAX_WORKERS];
+	uint32		mask;
+	SiftDerivedCap dcap;
+	TimestampTz now;
+} SiftMaintAdmission;
+
+extern void sift_maint_admission(const SiftMaintShmem *m, TimestampTz now, SiftMaintAdmission *a);
+/* The first of those tests queued slot i fails, read only: SIFT_SKIP_DEBOUNCE (its deadline is ahead), PAUSED, PEER or CAP_REACHED; SIFT_SKIP_NONE when only a worker (or the pacer, for P2 and P3) is missing */
+extern SiftMaintSkip sift_maint_admission_blocker(const SiftMaintShmem *m, const SiftMaintAdmission *a, int i);
 extern bool sift_maint_spawn_reserved(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, SiftMaintTicket t);
 extern bool sift_maint_runnable(const SiftMaintSlot *s, Oid db, bool allow_cold, TimestampTz now);
 extern int sift_maint_pick(const SiftMaintShmem *m, Oid db, bool allow_cold, bool borrow_incr, TimestampTz now, PickMode mode, const SiftMaintDeferDbs *defer);

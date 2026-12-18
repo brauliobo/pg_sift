@@ -168,6 +168,7 @@ sift_maint_slot_free(SiftMaintShmem *m, int i)
 	memset(&m->slot[i], 0, sizeof(SiftMaintSlot));
 	m->cursor[i] = (SiftMaintCursor) {0};
 	m->unsettled_horizon[i] = 0;
+	m->tally[i] = (SiftMaintTally) {0};
 	m->khash[i] = 0;
 	m->free_bits[i / 64] |= UINT64CONST(1) << (i % 64);
 }
@@ -428,6 +429,7 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 		}
 		m->slot_seq[i] = Max(m->slot_seq[i], req_seq);
 		m->stats.coalesced++;
+		m->tally[i].coalesced++;
 		tier_up = score > s->score && tier < (SiftPacerTier) s->tier;
 		unsettled_wait = horizon_blocks(m, i, eff.horizon) &&
 			score <= s->score && s->part_id == eff.part_id;
@@ -619,6 +621,7 @@ claim_next(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allow_cold
 	m->claimed[m->nclaimed++] = i;
 	m->claim_seq++;
 	m->stats.claimed++;
+	m->tally[i].claims++;
 #ifdef SIFT_TESTING
 	if (watched(m, s))
 		m->test_watch.attempts++;
@@ -642,6 +645,7 @@ sift_maint_complete(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMain
 	TimestampTz not_before = 0;
 	SiftMaintSlot *s = &m->slot[claim->slot];
 	int			wakes[SIFT_MAINT_REL_HOLDS], nwake;
+	uint64		wal_bytes;
 	bool		requeue = true;
 
 	sift_maint_begin(m);
@@ -651,6 +655,7 @@ sift_maint_complete(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMain
 		return false;
 	}
 	nwake = sift_maint_rel_hold_wakes(m, s->db, s->rel, wakes);
+	wal_bytes = m->live[s->active_pos % SIFT_MAINT_MAX_WORKERS].wal_bytes;
 	if (result == SIFT_MSTEP_DONE || result == SIFT_MSTEP_MORE)
 	{
 		const SiftMaintLive *lv = &m->live[s->active_pos % SIFT_MAINT_MAX_WORKERS];
@@ -665,6 +670,7 @@ sift_maint_complete(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMain
 	if (result == SIFT_MSTEP_FAILED && sift_maint_skip_is_transient((SiftMaintSkip) s->last_skip))
 		result = s->last_skip == SIFT_SKIP_LOCK_BUSY ? SIFT_MSTEP_BUSY : SIFT_MSTEP_DEFERRED;
 	s->backed_off = result == SIFT_MSTEP_BUSY || result == SIFT_MSTEP_DEFERRED;
+	sift_maint_tally_end(m, claim->slot, result, wal_bytes);
 	switch (result)
 	{
 		case SIFT_MSTEP_DONE:
@@ -682,6 +688,7 @@ sift_maint_complete(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMain
 			requeue = result == SIFT_MSTEP_MORE || (s->rerun && s->last_skip != SIFT_SKIP_STANDBY_STREAM);
 			if (result == SIFT_MSTEP_DONE && requeue)
 			{
+				m->tally[claim->slot].reruns++;
 				s->done = s->total = s->bytes_written = 0;
 				m->first_due[claim->slot] = now;
 			}

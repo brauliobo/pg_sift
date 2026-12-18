@@ -42,8 +42,26 @@ row_order(const void *a, const void *b)
 	return x->priority != y->priority ? (x->priority < y->priority ? 1 : -1) : (x->rel > y->rel) - (x->rel < y->rel);
 }
 
+/* Why queued slot i waits now: the admission test it fails, named after what its last claim met while its deadline is ahead */
+static SiftMaintSkip
+queued_blocker(const SiftMaintShmem *m, const SiftMaintAdmission *a, int i, TimestampTz *until)
+{
+	static const SiftMaintSkip met[SIFT_MAINT_OUTCOMES] = {
+		[SIFT_MSTEP_DONE] = SIFT_SKIP_DEBOUNCE, [SIFT_MSTEP_MORE] = SIFT_SKIP_DEBOUNCE, [SIFT_MSTEP_BUSY] = SIFT_SKIP_PEER,
+		[SIFT_MSTEP_DEFERRED] = SIFT_SKIP_PACER_OLTP, [SIFT_MSTEP_FAILED] = SIFT_SKIP_ERROR, [SIFT_MSTEP_GONE] = SIFT_SKIP_DEBOUNCE,
+		[SIFT_MAINT_REAPED] = SIFT_SKIP_ERROR
+	};
+	const SiftMaintSlot *s = &m->slot[i];
+	SiftMaintSkip why = sift_maint_admission_blocker(m, a, i);
+
+	*until = why == SIFT_SKIP_DEBOUNCE ? s->not_before : 0;
+	if (why != SIFT_SKIP_DEBOUNCE)
+		return why;
+	return s->last_skip != SIFT_SKIP_NONE ? (SiftMaintSkip) s->last_skip : met[m->tally[i].last];
+}
+
 static int
-copy_slot(const SiftMaintShmem *m, int i, TimestampTz now, SiftMaintRow *rows, SiftMaintStatus *st, int *n)
+copy_slot(const SiftMaintShmem *m, const SiftMaintAdmission *a, int i, SiftMaintRow *rows, SiftMaintStatus *st, int *n)
 {
 	const SiftMaintSlot *s = &m->slot[i];
 
@@ -53,18 +71,12 @@ copy_slot(const SiftMaintShmem *m, int i, TimestampTz now, SiftMaintRow *rows, S
 		return -1;
 	if (rows != NULL)
 	{
-		SiftMaintSkip skip = (SiftMaintSkip) s->last_skip;
+		TimestampTz now = a->now;
+		TimestampTz until = 0;
+		SiftMaintSkip blocker = s->state == SIFT_SLOT_QUEUED ? queued_blocker(m, a, i, &until) : SIFT_SKIP_NONE;
 
 		if (*n >= SIFT_MAINT_SLOTS)
 			return -1;
-		if (s->state == SIFT_SLOT_QUEUED && skip == SIFT_SKIP_NONE)
-		{
-			if (sift_maint_rel_held(m, s->db, s->rel))
-				skip = SIFT_SKIP_PAUSED;
-			else if (s->kind == SIFT_MK_DERIVED_REFRESH && sift_max_derived_workers == 0 &&
-					 (s->not_before == 0 || s->not_before <= now))
-				skip = SIFT_SKIP_CAP_REACHED;
-		}
 		SiftMaintLive live = s->state == SIFT_SLOT_CLAIMED ?
 			m->live[s->active_pos % SIFT_MAINT_MAX_WORKERS] : (SiftMaintLive) {0};
 		uint64		done = s->state == SIFT_SLOT_CLAIMED ? s->done + live.done : s->done;
@@ -82,7 +94,8 @@ copy_slot(const SiftMaintShmem *m, int i, TimestampTz now, SiftMaintRow *rows, S
 			.priority = s->state == SIFT_SLOT_QUEUED ? sift_maint_aged_score(s->score, (SiftPacerTier) s->tier, s->enqueued_at, now) : s->score,
 			.started_at = s->state == SIFT_SLOT_QUEUED ? s->enqueued_at : s->claimed_at,
 			.not_before = s->state == SIFT_SLOT_QUEUED ? s->not_before : 0,
-			.last_skip = skip, .last_sqlstate = s->last_sqlstate};
+			.last_skip = (SiftMaintSkip) s->last_skip, .last_sqlstate = s->last_sqlstate,
+			.blocker = blocker, .blocked_until = until, .first_due = m->first_due[i], .tally = m->tally[i]};
 	}
 	if (s->state == SIFT_SLOT_QUEUED)
 		st->queued[s->tier]++;
@@ -97,16 +110,19 @@ copy_rows(SiftMaintShmem *m, TimestampTz now, SiftMaintRow *rows, SiftMaintStatu
 	uint32		nq = m->nqueued,
 				nc = m->nclaimed;
 	int			n = 0;
+	SiftMaintAdmission a;
 
 	memset(st, 0, sizeof(*st));
-	if (nq > SIFT_MAINT_SLOTS || nc > SIFT_MAINT_SLOTS)
+	if (nq > SIFT_MAINT_SLOTS || nc > SIFT_MAINT_SLOTS || nc > SIFT_MAINT_MAX_WORKERS)
 		return -1;
 	StaticAssertDecl(SIFT_MAINT_SLOTS <= PG_UINT16_MAX + 1, "queued/claimed slot indexes fit in uint16");
+	if (rows != NULL)
+		sift_maint_admission(m, now, &a);
 	for (uint32 at = 0; at < nq; at++)
-		if (copy_slot(m, m->queued[at], now, rows, st, &n) < 0)
+		if (copy_slot(m, &a, m->queued[at], rows, st, &n) < 0)
 			return -1;
 	for (uint32 at = 0; at < nc; at++)
-		if (copy_slot(m, m->claimed[at], now, rows, st, &n) < 0)
+		if (copy_slot(m, &a, m->claimed[at], rows, st, &n) < 0)
 			return -1;
 	for (int i = 0; rows != NULL && n < SIFT_MAINT_SLOTS && i < SIFT_MAINT_RECENT; i++)
 	{
@@ -120,6 +136,26 @@ copy_rows(SiftMaintShmem *m, TimestampTz now, SiftMaintRow *rows, SiftMaintStatu
 	for (int i = 0; i < SIFT_MAINT_COALESCED_SHARDS; i++)
 		st->stats.coalesced += pg_atomic_read_u64(&m->coalesced[i].n);
 	return n;
+}
+
+/* A P2 or P3 job the other tests let through still waits while the pacer holds the cold work of its database back: the probe of the picker, read only, once per database in a row */
+static void
+pacer_blockers(const SiftMaintHost *host, SiftMaintRow *rows, int n, TimestampTz now)
+{
+	Oid			db = InvalidOid;
+	bool		waits = false;
+
+	for (int k = 0; k < n && host->defer_cold != NULL; k++)
+	{
+		const SiftMaintRow *r = &rows[k];
+
+		if (!r->queued || r->blocker != SIFT_SKIP_NONE || r->tier <= SIFT_TIER_P1 || sift_maint_defer_starved(r->first_due, now))
+			continue;
+		if (rows[k].db != db)
+			waits = host->defer_cold(db = rows[k].db);
+		if (waits)
+			rows[k].blocker = SIFT_SKIP_PACER_OLTP;
+	}
 }
 
 int
@@ -149,8 +185,10 @@ sift_maint_snapshot(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintRow *
 	}
 	status->workers_active = pg_atomic_read_u32(&m->active_workers);
 	status->workers_max = pg_atomic_read_u32(&m->max_workers);
-	if (rows != NULL)
-		qsort(rows, n, sizeof(SiftMaintRow), row_order);
+	if (rows == NULL)
+		return n;
+	pacer_blockers(host, rows, n, now);
+	qsort(rows, n, sizeof(SiftMaintRow), row_order);
 	return n;
 }
 
@@ -287,7 +325,7 @@ sift_maint_skip_name(SiftMaintSkip why)
 		[SIFT_SKIP_CAP_REACHED] = "cap_reached",
 		[SIFT_SKIP_PAUSED] = "paused",
 		[SIFT_SKIP_BUDGET_EXHAUSTED] = "budget_exhausted",
-		[SIFT_SKIP_ALREADY_CLEAN] = "already_clean"
+		[SIFT_SKIP_ALREADY_CLEAN] = "already_clean", [SIFT_SKIP_DEBOUNCE] = "debounce", [SIFT_SKIP_PEER] = "peer"
 	};
 
 	return (unsigned) why < SIFT_SKIP_N ? names[why] : "unknown";
@@ -339,4 +377,25 @@ sift_maint_progress(SiftMaintShmem *m, const SiftMaintClaim *claim, SiftMaintPha
 		lv->aux_workers = live->aux_workers;
 	}
 	sift_maint_end(m);
+}
+
+const char *
+sift_maint_outcome_name(int outcome)
+{
+	static const char *const names[SIFT_MAINT_OUTCOMES] = {
+		[SIFT_MSTEP_DONE] = "done", [SIFT_MSTEP_MORE] = "more", [SIFT_MSTEP_BUSY] = "busy", [SIFT_MSTEP_DEFERRED] = "deferred",
+		[SIFT_MSTEP_FAILED] = "failed", [SIFT_MSTEP_GONE] = "gone", [SIFT_MAINT_REAPED] = "reaped"
+	};
+
+	return (unsigned) outcome < SIFT_MAINT_OUTCOMES ? names[outcome] : "unknown";
+}
+
+void
+sift_maint_tally_end(SiftMaintShmem *m, int i, int outcome, uint64 wal_bytes)
+{
+	SiftMaintTally *t = &m->tally[i];
+
+	t->outcome[outcome]++;
+	t->last = (uint8) outcome;
+	t->wal_bytes += wal_bytes;
 }

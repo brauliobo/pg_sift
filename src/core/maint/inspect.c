@@ -55,11 +55,22 @@ enum QueueCol
 	MQ_POOL,
 	MQ_AUX_WORKERS,
 	MQ_NEXT_RUN_AT,
+	MQ_BLOCKER,
+	MQ_BLOCKED_UNTIL,
+	MQ_FIRST_DUE,
+	MQ_CLAIMS,
+	MQ_COMMITTED_STEPS,
+	MQ_IDLE_STEPS,
+	MQ_COALESCED,
+	MQ_RERUNS,
+	MQ_LAST_OUTCOME,
+	MQ_STEP_WAL_BYTES,
 	MQ_NCOLS
 };
 
 static const Oid queue_types[MQ_NCOLS] = {
-	INT4OID, OIDOID, INT8OID, TEXTOID, TEXTOID, INT4OID, INT8OID, INT8OID, INT8OID, TIMESTAMPTZOID, BOOLOID, TEXTOID, TEXTOID, INT8OID, INT8OID, TEXTOID, INT4OID, TIMESTAMPTZOID
+	INT4OID, OIDOID, INT8OID, TEXTOID, TEXTOID, INT4OID, INT8OID, INT8OID, INT8OID, TIMESTAMPTZOID, BOOLOID, TEXTOID, TEXTOID, INT8OID, INT8OID, TEXTOID, INT4OID, TIMESTAMPTZOID,
+	TEXTOID, TIMESTAMPTZOID, TIMESTAMPTZOID, INT8OID, INT8OID, INT8OID, INT8OID, INT8OID, TEXTOID, INT8OID
 };
 
 /* columns of sift_internal.maint_pacer, in the order of sql/6.0/15-unified-api.sql */
@@ -90,6 +101,32 @@ queue_copy(SiftMaintRow *rows, SiftMaintStatus *status)
 
 	memset(status, 0, sizeof(*status));
 	return m == NULL ? 0 : sift_maint_snapshot(m, &sift_maint_server_host, rows, status);
+}
+
+/* Why a queued job waits now and until when, and what its claims came to since it entered the queue: claims = committed_steps + idle_steps + the one in flight */
+static void
+queue_tally(const SiftMaintRow *q, Datum *v, bool *nulls)
+{
+	const SiftMaintTally *t = &q->tally;
+	uint64		committed = (uint64) t->outcome[SIFT_MSTEP_DONE] + t->outcome[SIFT_MSTEP_MORE];
+	uint64		ended = 0;
+
+	for (int o = 0; o < SIFT_MAINT_OUTCOMES; o++)
+		ended += t->outcome[o];
+	nulls[MQ_BLOCKER] = !q->queued || q->blocker == SIFT_SKIP_NONE;
+	v[MQ_BLOCKER] = CStringGetTextDatum(sift_maint_skip_name(q->blocker));
+	nulls[MQ_BLOCKED_UNTIL] = q->blocked_until == 0;
+	v[MQ_BLOCKED_UNTIL] = TimestampTzGetDatum(q->blocked_until);
+	nulls[MQ_FIRST_DUE] = q->first_due == 0;
+	v[MQ_FIRST_DUE] = TimestampTzGetDatum(q->first_due);
+	v[MQ_CLAIMS] = Int64GetDatum((int64) t->claims);
+	v[MQ_COMMITTED_STEPS] = Int64GetDatum((int64) committed);
+	v[MQ_IDLE_STEPS] = Int64GetDatum((int64) (ended - committed));
+	v[MQ_COALESCED] = Int64GetDatum((int64) t->coalesced);
+	v[MQ_RERUNS] = Int64GetDatum((int64) t->reruns);
+	nulls[MQ_LAST_OUTCOME] = ended == 0;
+	v[MQ_LAST_OUTCOME] = CStringGetTextDatum(sift_maint_outcome_name(t->last));
+	v[MQ_STEP_WAL_BYTES] = Int64GetDatum((int64) t->wal_bytes);
 }
 
 Datum
@@ -133,6 +170,7 @@ sift_maint_queue(PG_FUNCTION_ARGS)
 		v[MQ_AUX_WORKERS] = Int32GetDatum(q->live.aux_workers);
 		nulls[MQ_NEXT_RUN_AT] = q->not_before == 0;
 		v[MQ_NEXT_RUN_AT] = TimestampTzGetDatum(q->not_before);
+		queue_tally(q, v, nulls);
 		tuplestore_putvalues(rsi->setResult, rsi->setDesc, v, nulls);
 	}
 	return (Datum) 0;

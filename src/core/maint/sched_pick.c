@@ -832,3 +832,27 @@ sift_maint_higher_priority_waiting(const SiftMaintShmem *m, Oid db, uint32 my_sc
 			return true;
 	return false;
 }
+
+void
+sift_maint_admission(const SiftMaintShmem *m, TimestampTz now, SiftMaintAdmission *a)
+{
+	StaticAssertStmt(lengthof(a->claims) == CLAIM_SLOTS, "an admission holds the claim index of the picker");
+	a->now = now;
+	a->mask = index_claims(m, a->claims, now, &a->dcap);
+}
+
+SiftMaintSkip
+sift_maint_admission_blocker(const SiftMaintShmem *m, const SiftMaintAdmission *a, int i)
+{
+	const SiftMaintSlot *s = &m->slot[i];
+
+	if (s->not_before > a->now)
+		return SIFT_SKIP_DEBOUNCE;
+	if (sift_maint_rel_held(m, s->db, s->rel))
+		return SIFT_SKIP_PAUSED;
+	if (stepped(m, a->claims, a->mask, s))
+		return SIFT_SKIP_PEER;
+	if (!derived_cap_allows(m, s, &a->dcap))
+		return SIFT_SKIP_CAP_REACHED;
+	return SIFT_SKIP_NONE;
+}
