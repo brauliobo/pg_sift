@@ -82,7 +82,7 @@ CHECKS+=(
 	'mem-growth	scripts/check/mem-growth.sh --selftest && scripts/check/mem-growth.sh && python3 scripts/mem/slope.py selftest && python3 scripts/mem/slope-legacy.py selftest'
 	'leak-gate	python3 -I scripts/mem/report.py selftest && python3 -I scripts/mem/report.py check'
 	'pg-includes	scripts/check/pg-includes.sh --selftest && scripts/check/pg-includes.sh'
-	'alternates	scripts/check/alternates.sh --selftest && scripts/check/alternates.sh'
+	'alternates	scripts/check/alternates.sh --selftest && scripts/check/alternates.sh && scripts/test/alternate-probes.sh'
 	'quick-skip	scripts/check/quick-skip.sh --selftest && scripts/check/quick-skip.sh'
 	'undefined-symbols	scripts/check/undefined.sh --selftest'
 	'wt-tmpfs	scripts/build/wt-tmpfs.sh --selftest && python3 -I scripts/build/tmpfs-reap.py --selftest'
