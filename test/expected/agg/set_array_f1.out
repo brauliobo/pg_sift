@@ -5,6 +5,9 @@ SET default_statistics_target = 10000;
 SET client_min_messages = warning;
 -- Format 1: the statements of agg/set_array on a Format 1 index, whose answers are the same and whose pushdown differs.
 SET sift.test_create_format1 = on;
+\set evk_disable_scans true
+\ir test/common/sql/agg/set_array.sql
+-- Shared by agg/set_array (Format 2) and agg/set_array_f1 (Format 1): ANY/ALL array membership pushdown and parity; evk_disable_scans scopes scan GUCs around evk.
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE ev (id int PRIMARY KEY, dim_a_id int, small_id int2, big_id int8, kind text, amount numeric(10, 2), day date, ref int) WITH (autovacuum_enabled = false);
 INSERT INTO ev
@@ -472,8 +475,10 @@ INSERT INTO evk VALUES (12001, 1, 9223372036854775807, 'max', '2024-01-01', 'inf
                        (12003, 1, 5000000000 + 90000000, 'far', '2024-01-01', '2024-01-01', '2024-01-01+00', 3, 3.5);
 CREATE INDEX evk_col ON evk USING sift_col (k2, k8, kt, kd, kts, ktz, g, amount);
 VACUUM (FREEZE, ANALYZE) evk;
+\if :evk_disable_scans
 SET enable_indexscan = off;
 SET enable_bitmapscan = off;
+\endif
 SELECT * FROM compare_modes('SELECT g, count(*) AS n, sum(amount) AS s FROM evk WHERE k2 = ANY ($1) GROUP BY g', '''{-1500,-3,0,7,1499,NULL}''::int2[]');
  pushed  | rows_on | rows_diff 
 ---------+---------+-----------
@@ -615,8 +620,10 @@ SELECT * FROM compare_modes('SELECT g, count(*) AS n FROM evk WHERE kt = ANY ($1
  SiftAgg |       5 |         0
 (1 row)
 
+\if :evk_disable_scans
 RESET enable_indexscan;
 RESET enable_bitmapscan;
+\endif
 DROP TABLE evk;
 DROP FUNCTION key_set(int, int, int);
 DROP FUNCTION int8_set(int8, int8, int8);

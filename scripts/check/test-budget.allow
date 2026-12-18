@@ -49,14 +49,12 @@ sql	agg/key/entries_cost.sql	1	predates the budget of test/README.md
 sql	agg/key/infinity_dates.sql	1	predates the budget of test/README.md
 sql	agg/key/list_cut.sql	1	predates the budget of test/README.md
 sql	agg/keys_plan.sql	2	predates the budget of test/README.md
-sql	agg/list_key_column.sql	1	predates the budget of test/README.md
 sql	agg/lookup/dense_types_suite.sql	2	predates the budget of test/README.md
 sql	agg/lookup/expr_keys_suite.sql	6	predates the budget of test/README.md
 sql	agg/lookup/index_keys.sql	1	predates the budget of test/README.md
 sql	agg/lookup/keyed_crossover.sql	1	predates the budget of test/README.md
 sql	agg/lookup/load.sql	2	predates the budget of test/README.md
 sql	agg/lookup/pricing_suite.sql	4	predates the budget of test/README.md
-sql	agg/lookup/rows_read.sql	1	predates the budget of test/README.md
 sql	agg/lookup/scan_memory.sql	1	predates the budget of test/README.md
 sql	agg/lookup/set_ratio.sql	1	predates the budget of test/README.md
 sql	agg/lookup/shared.sql	1	predates the budget of test/README.md
@@ -85,7 +83,6 @@ sql	agg/scope/small_key_choice.sql	1	predates the budget of test/README.md
 sql	agg/search_key_first.sql	1	predates the budget of test/README.md
 sql	agg/semi_lut_kept.sql	1	predates the budget of test/README.md
 sql	agg/serial_because.sql	1	predates the budget of test/README.md
-sql	agg/set_array.sql	3	predates the budget of test/README.md
 sql	agg/set_key_skew.sql	1	predates the budget of test/README.md
 sql	agg/share_lookups.sql	1	predates the budget of test/README.md
 sql	agg/sparse_keys.sql	3	predates the budget of test/README.md
