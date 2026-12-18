@@ -822,7 +822,6 @@ sift_maint_is_l0_drain(SiftMaintKind kind)
 extern void sift_maint_unclaim(SiftMaintShmem *m, SiftMaintSlot *s);
 extern void sift_maint_requeue(SiftMaintShmem *m, SiftMaintSlot *s, TimestampTz not_before);
 extern void sift_maint_worker_free(SiftMaintShmem *m, int w);
-extern TimestampTz sift_maint_backoff_us(const SiftMaintShmem *m, uint32 failures);
 extern TimestampTz sift_maint_kind_backoff_us(const SiftMaintShmem *m, SiftMaintKind kind, uint32 failures);
 /* Enqueue, then start or wake what drains it as the mode says */
 extern SiftMaintEnq sift_maint_request(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintMode mode, const SiftMaintReq *req);

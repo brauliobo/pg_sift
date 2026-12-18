@@ -89,7 +89,7 @@ test_busy_keeps_worker(void)
 	{
 		SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c));
 		SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_FAILED));
-		clock_now += sift_maint_backoff_us(m, m->slot[c.slot].failures);
+		clock_now += sift_maint_kind_backoff_us(m, c.kind, m->slot[c.slot].failures);
 	}
 	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c));
 	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_FAILED));

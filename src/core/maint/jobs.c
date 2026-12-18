@@ -125,9 +125,3 @@ sift_maint_kind_backoff_us(const SiftMaintShmem *m, SiftMaintKind kind, uint32 f
 
 	return (TimestampTz) ms * 1000;
 }
-
-TimestampTz
-sift_maint_backoff_us(const SiftMaintShmem *m, uint32 failures)
-{
-	return sift_maint_kind_backoff_us(m, SIFT_MK_COMPACT_PART, failures);
-}
