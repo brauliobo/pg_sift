@@ -21,15 +21,26 @@ if [[ $(sql ms "SHOW debug_assertions") == on ]]; then echo '1..0 # SKIP an asse
 sql ms "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" >/dev/null || bail "extension failed"
 
 slope() { PGHOST=$(dir ms)/sock PGPORT=$(port ms) PGUSER=postgres PGDATABASE=postgres python3 -I "$REPO/scripts/mem/slope.py" "$@"; }
-out=$(slope run --compact ${MEM_SLOPE_ROWS:+--rows "$MEM_SLOPE_ROWS"} 2>"$(dir ms)/slope.err")
-lines=$(grep '^SLOPE ' <<<"$out")
+list_rc=0
+expected=$(slope list 2>"$(dir ms)/list.err") || list_rc=$?
+run_rc=0
+out=$(slope run --compact ${MEM_SLOPE_ROWS:+--rows "$MEM_SLOPE_ROWS"} 2>"$(dir ms)/slope.err") || run_rc=$?
+lines=$(grep '^SLOPE ' <<<"$out" || true)
 scopes=$(grep '^SCOPES ' <<<"$out" || true)
 retries=$(grep '^RETRY ' <<<"$out" || true)
 [[ -z $retries ]] || diag "$retries"
 [[ -z $scopes ]] || diag "$scopes"
-n=$(grep -c . <<<"$lines")
-plan $((n + 1))
-check "every case of the shard ran" test "$n" -eq "$(slope list | grep -c .)"
+[[ ! -s "$(dir ms)/list.err" ]] || diag "$(cat "$(dir ms)/list.err")"
+[[ ! -s "$(dir ms)/slope.err" ]] || diag "$(cat "$(dir ms)/slope.err")"
+actual=$(awk '{print $2}' <<<"$lines")
+n=$(grep -c . <<<"$lines" || true)
+failed=$(awk 'NF && $NF != "PASS" { c++ } END { print c + 0 }' <<<"$lines")
+expected_rc=$((failed > 0 ? 1 : 0))
+scopes_ok() { awk '$1 == "SLOPE" && $NF != "PASS" { bad[$2] = 1 } $1 == "SCOPES" { if (!($2 in bad)) exit 1 }' <<<"$out"; }
+plan $((n + 3))
+check "every case of the shard ran" test "$list_rc" -eq 0 -a -n "$expected" -a "$actual" = "$expected"
+check "slope runner exit status ($run_rc) matches $failed failing case(s)" test "$run_rc" -eq "$expected_rc"
+check "SCOPES lines match failing SLOPE cases" scopes_ok
 while IFS= read -r l; do
 	[[ -n $l ]] || continue
 	slope_case "$l"

@@ -21,16 +21,31 @@ wait_for "[[ \$(sql f1s 'SHOW sift.test_create_format1') == on ]]" 10 || bail "F
 
 slope() { PGHOST=$(dir f1s)/sock PGPORT=$(port f1s) PGUSER=postgres PGDATABASE=postgres MEM_SLOPE_TSV="$REPO/test/mem/slope-f1.tsv" python3 -I "$REPO/scripts/mem/slope.py" "$@"; }
 measure() { slope run --rows "${MEM_SLOPE_ROWS:-50000}" 2>"$(dir f1s)/slope.err"; }
+list_rc=0
+expected=$(slope list 2>"$(dir f1s)/list.err") || list_rc=$?
 RUNS=$(knob MEM_SLOPE_RUNS 2 1)
-out=$(MEM_SLOPE_RUNS=$RUNS measure) || {
-	if ((RUNS == 1)); then diag "$out"; out=$(MEM_SLOPE_RUNS=2 measure); fi
-}
-lines=$(grep '^SLOPE ' <<<"$out")
+sampled_only() { awk -F'\t' '!/^#/ && NF { n++; if ($4 != "sampled") exit 1 } END { exit !(n > 0) }' "$REPO/test/mem/slope-f1.tsv"; }
+run_rc=0
+out=$(MEM_SLOPE_RUNS=$RUNS measure) || run_rc=$?
+if ((run_rc != 0 && RUNS == 1)) && sampled_only; then
+	diag "$out"
+	run_rc=0
+	out=$(MEM_SLOPE_RUNS=2 measure) || run_rc=$?
+fi
+lines=$(grep '^SLOPE ' <<<"$out" || true)
 scopes=$(grep '^SCOPES ' <<<"$out" || true)
 [[ -z $scopes ]] || diag "$scopes"
-n=$(grep -c . <<<"$lines")
-plan $((n + 1))
-check "every case ran" test "$n" -eq "$(slope list | grep -c .)"
+[[ ! -s "$(dir f1s)/list.err" ]] || diag "$(cat "$(dir f1s)/list.err")"
+[[ ! -s "$(dir f1s)/slope.err" ]] || diag "$(cat "$(dir f1s)/slope.err")"
+actual=$(awk '{print $2}' <<<"$lines")
+n=$(grep -c . <<<"$lines" || true)
+failed=$(awk 'NF && $NF != "PASS" { c++ } END { print c + 0 }' <<<"$lines")
+expected_rc=$((failed > 0 ? 1 : 0))
+scopes_ok() { awk '$1 == "SLOPE" && $NF != "PASS" { bad[$2] = 1 } $1 == "SCOPES" { if (!($2 in bad)) exit 1 }' <<<"$out"; }
+plan $((n + 3))
+check "every case ran" test "$list_rc" -eq 0 -a -n "$expected" -a "$actual" = "$expected"
+check "slope runner exit status ($run_rc) matches $failed failing case(s)" test "$run_rc" -eq "$expected_rc"
+check "SCOPES lines match failing SLOPE cases" scopes_ok
 while IFS= read -r l; do
 	[[ -n $l ]] || continue
 	slope_case "$l"

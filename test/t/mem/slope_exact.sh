@@ -23,8 +23,8 @@ sql mx "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" >/dev/null || 
 ROWS=$(knob MEM_SLOPE_ROWS 30000 12000)
 CONTROL_ROWS=$(knob MEM_SLOPE_CONTROL_ROWS "$ROWS" "$((ROWS * 4))")
 export MEM_SLOPE_WM=$(knob MEM_SLOPE_WM 1MB 256kB)
-slope() { PGHOST=$(dir mx)/sock PGPORT=$(port mx) PGUSER=postgres PGDATABASE=postgres MEM_SLOPE_RUNS=1 MEM_SLOPE_TSV="$1" python3 -I "$REPO/scripts/mem/slope.py" run --rows "$ROWS" 2>"$(dir mx)/slope.err"; }
-row() { awk -F'\t' -v OFS='\t' -v src="$1" -v name="$2" -v ceiling="$3" -v basis="$4" -v status="$5" '$1 == src { $1 = name; $3 = ceiling; $4 = basis; $5 = status; print }' "$REPO/test/mem/slope.tsv"; }
+slope() { PGHOST=$(dir mx)/sock PGPORT=$(port mx) PGUSER=postgres PGDATABASE=postgres MEM_SLOPE_RUNS=1 MEM_SLOPE_TSV="$1" python3 -I "$REPO/scripts/mem/slope.py" run --compact --rows "$ROWS" 2>"$(dir mx)/slope.err"; }
+row() { awk -F'\t' -v OFS='\t' -v src="$1" -v name="$2" -v ceiling="$3" -v basis="$4" -v status="$5" '$1 == src { $1 = name; $3 = ceiling; $4 = basis; $5 = status; $10 = ""; print }' "$REPO/test/mem/slope.tsv"; }
 
 copies() { PGHOST=$(dir mx)/sock PGPORT=$(port mx) PGUSER=postgres PGDATABASE=postgres python3 -I -c "
 import importlib.util as u
@@ -49,13 +49,21 @@ under=$(awk -v e="$exact" 'BEGIN { a = e * 0.15; if (a < 2) a = 2; print int(e -
 	row merge_col merge_clean 12 exact clean
 	row update_all update_flat 12 exact clean
 } >"$(dir mx)/cases.tsv"
-out=$(slope "$(dir mx)/cases.tsv")
+cases_rc=0
+out=$(slope "$(dir mx)/cases.tsv") || cases_rc=$?
 
 diag "$probe"
-diag "$(grep -E '^SCOPES ' <<<"$out")"
+diag "$(grep -E '^SCOPES ' <<<"$out" || true)"
 sum_of() { awk -v n="$1" '$1 == "SCOPES" && $2 == n { for (i = 1; i <= NF; i++) if ($i == "B/row") s += $(i - 1) } END { printf "%.1f", s }' <<<"$out"; }
 under_sum=$(sum_of merge_under)
-plan 12
+expected_ids=$'merge_at\nmerge_under\nmerge_clean\nupdate_flat'
+actual_ids=$(awk '$1 == "SLOPE" { print $2 }' <<<"$out")
+failed=$(awk '$1 == "SLOPE" && $NF != "PASS" { c++ } END { print c + 0 }' <<<"$out")
+retries=$(grep -c '^RETRY ' <<<"$out" || true)
+plan 15
+check "every exact case ran in order" test -n "$actual_ids" -a "$actual_ids" = "$expected_ids"
+check "exact runner exit status ($cases_rc) matches $failed failing cases" test "$cases_rc" -eq 1 -a "$failed" -eq 2
+check "compact mode does not retry exact cases" test "$retries" -eq 0
 check "the merge holds a slope that follows its rows ($exact B/row of memory scopes)" test "${exact%.*}" -ge 20
 check "the case recorded at its exact slope plus the allowance ($at B/row) passes" grep -q '^SLOPE merge_at .* on exact PASS$' <<<"$out"
 check "the same case with a ceiling of $under B/row, the allowance under its exact slope, fails" grep -q '^SLOPE merge_under .* on exact FAIL$' <<<"$out"
