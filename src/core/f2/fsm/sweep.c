@@ -8,7 +8,7 @@
  * lock, no VACUUM reading the manifest): no writer is between the allocation of an extent and the commit that names it. Readers allocate nothing and are not excluded, and the lock, unlike
  * AccessExclusiveLock, is not replayed by a standby, so the sweep cancels no query there. It frees nothing, and says why at DEBUG1, when the relation
  * holds a page that is not what its reference says, when
- * two names or a name and a free list overlap, or when the orphans are over half of the index. A page of the extents a part keeps under its generation when its pieces are moved below a cut (col/f2/tail.c) is an orphan like any other when the crash came before the commit that names it: the generation of a page says nothing of whether the live part names it. While a physical standby streams, the
+ * two names or a name and a free list overlap, or when the orphans are over half of the index and a second walk under the same hold does not name the same metapage, allocator root, extents and orphan ranges. A page of the extents a part keeps under its generation when its pieces are moved below a cut (col/f2/tail.c) is an orphan like any other when the crash came before the commit that names it: the generation of a page says nothing of whether the live part names it. While a physical standby streams, the
  * orphans enter the quarantine of the allocator as the extents of a compaction do, and the horizon of the standby holds them back.
  */
 #include "core/host.h"
@@ -37,11 +37,13 @@
 #include "core/page_io.h"
 #include "core/part_lock.h"
 
-#define SIFT_FSM_SWEEP_MAX_PCT	50		/* the share of the index the orphans may be: more is a reference the sweep missed, not a leak */
+#define SIFT_FSM_SWEEP_MAX_PCT	50		/* the share of the index the orphans may be before a second walk must confirm them */
 
 typedef struct Sweep
 {
 	Relation	rel;
+	RelFileLocator file;
+	BlockNumber nblocks;
 	SiftColMetaPageData meta;
 	SiftF2BlockWalk walk;		/* the walker state: root and slabs live here */
 	Tuplesortstate *held;
@@ -576,32 +578,57 @@ collect(Sweep *s)
 	return ok;
 }
 
-static struct
+static Sweep
+sweep_begin(Relation rel)
 {
-	RelFileLocator loc;
-	uint64		blocks;
-	TimestampTz stmt_ts;
-}			gave_up_seen[16];
-static uint32 gave_up_next;
+	return (Sweep) {.rel = rel,.file = rel->rd_locator,.nblocks = RelationGetNumberOfBlocks(rel),
+		.meta = sift_col_meta_read(rel),.held = fsm_sort_begin(false),
+		.gaps = sift_spool_budget(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 4))};
+}
 
 static bool
-orphans_safe(Sweep *s, uint64 blocks)
+same_ranges(SiftSpool *a, SiftSpool *b)
 {
-	TimestampTz now_ts = GetCurrentStatementStartTimestamp();
+	SiftExtent	x,
+				y;
 
-	if (blocks * 100 <= (uint64) s->meta.high_water * SIFT_FSM_SWEEP_MAX_PCT)
-		return true;
-	for (int i = 0; i < lengthof(gave_up_seen); i++)
-		if (RelFileLocatorEquals(gave_up_seen[i].loc, s->rel->rd_locator) &&
-			gave_up_seen[i].blocks == blocks &&
-			gave_up_seen[i].stmt_ts != now_ts)
-		{
-			gave_up_seen[i].blocks = 0;
-			return true;
-		}
-	gave_up_seen[gave_up_next++ % lengthof(gave_up_seen)] =
-		(typeof(gave_up_seen[0])) {.loc = s->rel->rd_locator, .blocks = blocks, .stmt_ts = now_ts};
-	return give_up(s, "the orphans are over half of the index");
+	if (sift_spool_len(a) != sift_spool_len(b))
+		return false;
+	sift_spool_rewind(a);
+	sift_spool_rewind(b);
+	for (uint64 left = sift_spool_len(a) / sizeof(SiftExtent); left > 0; left--)
+	{
+		sift_spool_read(a, &x, sizeof(x));
+		sift_spool_read(b, &y, sizeof(y));
+		if (x.start != y.start || x.nblocks != y.nblocks)
+			return false;
+	}
+	return true;
+}
+
+/* A second walk of the relation from its block 0, under the same hold, that names the same file, metapage, allocator root, extents of each kind and orphan ranges */
+static bool
+orphans_confirmed(Sweep *s)
+{
+	Sweep		t = sweep_begin(s->rel);
+	bool		same;
+
+	same = collect(&t) && orphan_runs(&t) &&
+		RelFileLocatorEquals(t.file, s->file) && t.nblocks == s->nblocks &&
+		memcmp(&t.meta, &s->meta, sizeof(t.meta)) == 0 &&
+		memcmp(t.walk.root.data, s->walk.root.data, BLCKSZ) == 0 &&
+		memcmp(t.named, s->named, sizeof(t.named)) == 0 &&
+		t.nheld == s->nheld && t.blocks == s->blocks && same_ranges(s->gaps, t.gaps);
+	tuplesort_end(t.held);
+	sift_spool_close(t.gaps);
+	return same || give_up(s, "a second walk named other extents or orphans");
+}
+
+/* Orphans over half of the index may be a reference the walk missed: they are freed only when a second walk confirms every range */
+static bool
+orphans_safe(Sweep *s)
+{
+	return s->blocks * 100 <= (uint64) s->meta.high_water * SIFT_FSM_SWEEP_MAX_PCT || orphans_confirmed(s);
 }
 
 static void
@@ -640,7 +667,7 @@ say_named(const Sweep *s, uint64 orphans)
 static uint64
 sweep_locked(Relation rel)
 {
-	Sweep		s = {.rel = rel,.meta = sift_col_meta_read(rel)};
+	Sweep		s = sweep_begin(rel);
 	uint64		blocks = 0;
 	uint64		hint_slot = 0,
 				hint_ovf = 0;
@@ -648,9 +675,7 @@ sweep_locked(Relation rel)
 
 	orphan_hint_read(rel, &hint_slot, &hint_ovf);
 
-	s.held = fsm_sort_begin(false);
-	s.gaps = sift_spool_budget(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 4));
-	complete = collect(&s) && orphan_runs(&s) && orphans_safe(&s, s.blocks);
+	complete = collect(&s) && orphan_runs(&s) && orphans_safe(&s);
 	tuplesort_end(s.held);
 	if (!complete)
 	{

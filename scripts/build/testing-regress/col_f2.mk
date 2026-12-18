@@ -114,6 +114,7 @@ TESTING_REGRESS += col/f2/flush_slab_turnover
 TESTING_REGRESS += col/f2/format23_wire_contract
 TESTING_REGRESS += col/f2/framed_chunks
 TESTING_REGRESS += col/f2/fsm
+TESTING_REGRESS += col/f2/fsm_sweep_confirms_large_orphans
 TESTING_REGRESS += col/f2/fsm_budget
 TESTING_REGRESS += col/f2/fsm_coalesce
 TESTING_REGRESS += col/f2/fsm_minimum
