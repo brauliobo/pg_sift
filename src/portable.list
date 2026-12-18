@@ -150,7 +150,6 @@ core/range.h
 core/ring.h
 core/sift.h
 core/simd_isa.h
-core/slice.h
 core/span.c
 core/span.h
 core/spill_gate.h

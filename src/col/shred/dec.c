@@ -3,7 +3,6 @@
  */
 #include "core/host.h"
 #include "core/sift.h"
-#include "core/slice.h"
 
 #include <errno.h>
 #include <math.h>
@@ -13,6 +12,35 @@
 #include "col/shred/int.h"
 
 #define ISDIG(c)	((c) >= '0' && (c) <= '9')
+
+/* a slice of bytes as the C string strtod and strtof need: they read until a byte that ends a number, which a slice of a larger buffer may not have
+ * before its end; the copy is on the stack up to 255 bytes */
+typedef struct SiftCStrBuf
+{
+	char	   *s;
+	char		stack[256];
+} SiftCStrBuf;
+
+/* p[0..len) and a '\0' after it, in b */
+static const char *
+sift_cstr_of(SiftCStrBuf *b, const char *p, Size len)
+{
+	if (len >= MaxAllocSize)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sift: a string of %zu bytes is too large", len),
+						errhint("Store values shorter than 1 GB.")));
+	b->s = len < sizeof(b->stack) ? b->stack : palloc(len + 1);
+	if (len > 0)
+		memcpy(b->s, p, len);
+	b->s[len] = '\0';
+	return b->s;
+}
+
+static void
+sift_cstr_done(SiftCStrBuf *b)
+{
+	if (b->s != b->stack)
+		pfree(b->s);
+}
 
 /* [+-]digits[.digits][(e|E)[+-]digits] covering the whole text, at least one digit */
 bool

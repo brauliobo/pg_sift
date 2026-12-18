@@ -32,7 +32,6 @@ src/core/cacheindex.h	split to make: bodies that belong in a .c compilation unit
 src/core/f2/fsm/merge.h	split to make: bodies that belong in a .c compilation unit
 src/core/f2/manifest/tierdir.h	split to make: bodies that belong in a .c compilation unit
 src/core/i64set.h	split to make: bodies that belong in a .c compilation unit
-src/core/slice.h	split to make: bodies that belong in a .c compilation unit
 src/table/f2/col_delta/fold_test.h	split to make: bodies that belong in a .c compilation unit
 src/table/f2/col_delta/gc.h	split to make: bodies that belong in a .c compilation unit
 src/table/f2/lock/ovf_hash.h	split to make: bodies that belong in a .c compilation unit

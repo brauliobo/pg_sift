@@ -5981,6 +5981,7 @@ col/shred/avx2.c	callback loop*2	state_counts_avx2
 col/shred/avx2.c	loop*4	minmax_f64_avx2
 col/shred/avx512.c	callback loop	minmax_i64_avx512 state_bits_avx512 state_counts_avx512
 col/shred/avx512.c	loop	minmax_f64_avx512
+col/shred/dec.c	allocate	sift_cstr_of
 col/shred/dec.c	loop*2	sift_shred_dec_float
 col/shred/dec.c	loop*3	sift_shred_dec_parse
 col/shred/dec.c	loop*5	sift_shred_dec_integral
@@ -6593,7 +6594,6 @@ core/shm/tid_dyn.c	loop*3	sift_tid_dyn_scan_floor
 core/shm/tid_dyn.c	loop*4	dyn_leave
 core/simd_kern.h	loop	sift_col_bits_any sift_colk_eq
 core/simd_kern_int.h	loop	sift_colk_zero_pad
-core/slice.h	allocate	sift_cstr_of
 core/sortruns.c	allocate	sift_srun_cur_init writer_put
 core/sortruns.c	allocate*2	writer_begin
 core/sortruns.c	allocate*2 loop*2	sift_srun_range
