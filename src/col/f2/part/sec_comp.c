@@ -544,7 +544,7 @@ preagg_section_compat(const SiftSecInput *sec)
  * relation capability bits from the uncompressed payloads, and compresses eligible sections.
  */
 MemoryContext
-sift_part_prepare_sections(Relation rel pg_attribute_unused(), SiftSecInput *secs, int nsec, uint16 hdr_ver,
+sift_part_prepare_sections(SiftSecInput *secs, int nsec, uint16 hdr_ver,
 						   uint32 *fmt21_flags, uint64 *req_compat_out)
 {
 	MemoryContext compressed = NULL;

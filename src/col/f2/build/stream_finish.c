@@ -355,7 +355,7 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 			.fmt21_flags = fmt21_flags,
 		};
 
-		compressed = sift_part_prepare_sections(w->rel, secs, nsec, hdr_ver, &in.fmt21_flags, &req_compat);
+		compressed = sift_part_prepare_sections(secs, nsec, hdr_ver, &in.fmt21_flags, &req_compat);
 		sift_part_inline_sections(secs, nsec, SIFT_INLINE_EXTENT_RESERVE);
 
 		for (int i = 0; i < nsec; i++)
@@ -366,17 +366,11 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 		sift_stream_pad8(w, true, tail_pages);
 		for (int i = 0; i < nsec; i++)
 		{
-			dir[i].tag = secs[i].tag;
-			dir[i].flags = secs[i].flags | (secs[i].inline_in_header ? SIFT_SEC_FLAG_INLINE : 0);
-			dir[i].len = secs[i].len;
+			sift_part_secdir_init(&dir[i], &secs[i]);
 			if (secs[i].tag == SEC_GRANULES)
-			{
 				dir[i].off = 0;
-				dir[i].crc32c = 0;
-			}
 			else if (secs[i].inline_in_header)
 			{
-				dir[i].crc32c = (secs[i].flags & SIFT_SEC_FLAG_NO_CRC) ? 0 : sift_crc32c(secs[i].data, secs[i].len);
 				dir[i].off = inline_bytes;
 				inline_bytes += MAXALIGN(secs[i].len);
 			}
@@ -384,7 +378,6 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 			{
 				sift_stream_pad8(w, true, tail_pages);
 				dir[i].off = w->stream_off;
-				dir[i].crc32c = (secs[i].flags & SIFT_SEC_FLAG_NO_CRC) ? 0 : sift_crc32c(secs[i].data, secs[i].len);
 				sift_stream_write_bytes(w, secs[i].data, secs[i].len, true, tail_pages);
 			}
 		}
@@ -420,7 +413,7 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 		}
 		hdr_blk = sift_fsm_alloc_meta_page(w->rel);
 		w->hdr_blk = hdr_blk;
-		sift_part_write_header_page(w->rel, hdr_blk, &in, secs, dir, nsec, w->stream_off,
+		sift_part_write_header_page(w->rel, hdr_blk, hdr_ver, &in, secs, dir, nsec, w->stream_off,
 									w->extents, ninline, (uint32) w->nextents, extlist, inline_bytes, false);
 		if (compressed != NULL)
 			MemoryContextDelete(compressed);
@@ -430,17 +423,12 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 		w->extlist_n = 0;
 		w->hdr_blk = InvalidBlockNumber;
 
-		d = (SiftPartDesc) {
-			.part_gen = w->part_gen,.level = (uint8) w->level,.flags = (uint16) part_flags,
-			.header_blk = hdr_blk,.dv_blk = InvalidBlockNumber,.col_delta_blk = InvalidBlockNumber,
-			.tid_min = w->tid_min,.tid_max = w->tid_max,.min_xid = w->pmin,.max_xid = w->pmax,
-			.dv_max_xid = InvalidFullTransactionId,.nrows = w->total_rows,.nbytes = w->stream_off,
-			.ngranules = w->ngranules,
-			.section_flags = SIFT_PART_DESC_KNOWN_SECTIONS | sift_part_desc_f21_flags(hdr_ver, in.fmt21_flags) |
-				(aggtot_sec != NULL ? SIFT_PART_DESC_AGG_TOTALS : 0) |
-				(uf_sec != NULL && uf_len > 0 ? SIFT_PART_DESC_UNIQUE_FILTER : 0)
-		};
-		sift_part_desc_set_exact_mask(&d, w->excs.data, w->excs.len, w->excs.len > 0);
+		{
+			const uint64 tid_bounds[2] = {w->tid_min, w->tid_max};
+
+			d = sift_part_build_desc(&in, hdr_blk, w->stream_off, hdr_ver, in.fmt21_flags,
+									 tid_bounds, w->excs.data, w->excs.len, w->excs.len > 0);
+		}
 	}
 
 	d.ext_flags = (marks != NULL ? SIFT_PART_EXT_KEY_MARKS : 0) | (stats_in ? SIFT_PART_EXT_COL_STATS : 0) |

@@ -213,10 +213,19 @@ init_part_hdr(SiftPartHeaderData *h, const SiftPartIn *in, uint16 version, int n
 }
 
 void
-sift_part_write_header_page(Relation rel, BlockNumber hdr_blk, const SiftPartIn *in, const SiftSecInput *secs,
-							SiftSecDirEntry *dir, int nsec, uint64 stream_bytes, const SiftExtent *ext,
-							uint32 ninline, uint32 total_extents, BlockNumber extlist, uint32 inline_bytes,
-							bool inline_stream)
+sift_part_secdir_init(SiftSecDirEntry *dir, const SiftSecInput *sec)
+{
+	dir->tag = sec->tag;
+	dir->flags = sec->flags | (sec->inline_in_header ? SIFT_SEC_FLAG_INLINE : 0);
+	dir->len = sec->len;
+	dir->crc32c = (sec->flags & SIFT_SEC_FLAG_NO_CRC) || sec->fill != NULL ? 0 : sift_crc32c(sec->data, sec->len);
+}
+
+void
+sift_part_write_header_page(Relation rel, BlockNumber hdr_blk, uint16 hdr_ver, const SiftPartIn *in,
+							const SiftSecInput *secs, SiftSecDirEntry *dir, int nsec, uint64 stream_bytes,
+							const SiftExtent *ext, uint32 ninline, uint32 total_extents, BlockNumber extlist,
+							uint32 inline_bytes, bool inline_stream)
 {
 	PGAlignedBlock img;
 	Page		page = img.data;
@@ -226,7 +235,7 @@ sift_part_write_header_page(Relation rel, BlockNumber hdr_blk, const SiftPartIn 
 
 	sift_page_init_part(page, SIFT_PT_PARTHDR, in->part_gen, in->part_id);
 	h = PHDR(page);
-	init_part_hdr(h, in, sift_part_write_version(rel, in->fmt21_flags), nsec, stream_bytes, ninline, total_extents, extlist, inline_bytes, inline_stream);
+	init_part_hdr(h, in, hdr_ver, nsec, stream_bytes, ninline, total_extents, extlist, inline_bytes, inline_stream);
 	if (ninline > 0)
 		memcpy(SiftPageGetData(page) + h->extents_off, ext, (Size) ninline * sizeof(SiftExtent));
 	for (int i = 0; i < nsec; i++)
@@ -290,11 +299,12 @@ sift_part_write_version(Relation rel, uint32 fmt21_flags)
 	return fmt21_flags != 0 ? SIFT_PARTHDR_VERSION_2_1 : SIFT_PARTHDR_VERSION_2_0;
 }
 
-static SiftPartDesc
-part_desc(const SiftPartIn *in, BlockNumber header_blk, uint64 nbytes, uint16 hdr_version, uint32 fmt21_flags)
+SiftPartDesc
+sift_part_build_desc(const SiftPartIn *in, BlockNumber header_blk, uint64 nbytes,
+					 uint16 hdr_version, uint32 fmt21_flags,
+					 const uint64 *tid_bounds, const void *exc_data, uint64 exc_len, bool has_exc)
 {
 	SiftPartDesc d = {0};
-	const SiftSecInput *exc = NULL;
 
 	d.part_gen = in->part_gen;
 	d.level = in->level;
@@ -302,7 +312,13 @@ part_desc(const SiftPartIn *in, BlockNumber header_blk, uint64 nbytes, uint16 hd
 	d.header_blk = header_blk;
 	d.dv_blk = InvalidBlockNumber;
 	d.col_delta_blk = InvalidBlockNumber;
-	tid_envelope(in, &d);
+	if (tid_bounds != NULL)
+	{
+		d.tid_min = tid_bounds[0];
+		d.tid_max = tid_bounds[1];
+	}
+	else
+		tid_envelope(in, &d);
 	d.min_xid = in->min_xid;
 	d.max_xid = in->max_xid;
 	d.dv_max_xid = InvalidFullTransactionId;
@@ -312,14 +328,18 @@ part_desc(const SiftPartIn *in, BlockNumber header_blk, uint64 nbytes, uint16 hd
 	d.section_flags = SIFT_PART_DESC_KNOWN_SECTIONS | sift_part_desc_f21_flags(hdr_version, fmt21_flags);
 	for (int i = 0; i < in->nsections; i++)
 	{
-		if (in->sections[i].tag == SEC_VARIANT_EXC)
-			exc = &in->sections[i];
+		if (in->sections[i].tag == SEC_VARIANT_EXC && !has_exc)
+		{
+			exc_data = in->sections[i].data;
+			exc_len = in->sections[i].len;
+			has_exc = true;
+		}
 		else if (in->sections[i].tag == SEC_AGG_TOTALS)
 			d.section_flags |= SIFT_PART_DESC_AGG_TOTALS;
 		else if (in->sections[i].tag == SEC_UNIQUE_FILTER)
 			d.section_flags |= SIFT_PART_DESC_UNIQUE_FILTER;
 	}
-	sift_part_desc_set_exact_mask(&d, exc != NULL ? exc->data : NULL, exc != NULL ? exc->len : 0, exc != NULL);
+	sift_part_desc_set_exact_mask(&d, exc_data, exc_len, has_exc);
 	return d;
 }
 
@@ -450,17 +470,14 @@ sift_part_write(Relation rel, const SiftPartIn *input)
 		fmt21_flags |= SIFT_PART_F21_DYN_JSONB;
 	if (!fits_header_page(secs, nsec))
 		sift_preagg_cell_counts_build_sec(hdr_ver, secs, &nsec);
-	compressed = sift_part_prepare_sections(rel, secs, nsec, hdr_ver, &fmt21_flags, &req_compat);
+	compressed = sift_part_prepare_sections(secs, nsec, hdr_ver, &fmt21_flags, &req_compat);
 	inline_stream = fits_header_page(secs, nsec);
 	if (!inline_stream)
 		sift_part_inline_sections(secs, nsec, extent_reserve(secs, nsec));
 	for (int i = 0; i < nsec; i++)
 	{
 		secs[i].inline_in_header |= inline_stream;
-		dir[i].tag = secs[i].tag;
-		dir[i].flags = secs[i].flags | (secs[i].inline_in_header ? SIFT_SEC_FLAG_INLINE : 0);
-		dir[i].len = secs[i].len;
-		dir[i].crc32c = (secs[i].flags & SIFT_SEC_FLAG_NO_CRC) || secs[i].fill != NULL ? 0 : sift_crc32c(secs[i].data, secs[i].len);
+		sift_part_secdir_init(&dir[i], &secs[i]);
 		if (secs[i].inline_in_header)
 		{
 			dir[i].off = inline_bytes;
@@ -526,7 +543,7 @@ sift_part_write(Relation rel, const SiftPartIn *input)
 			SiftPartIn actual = *in;
 
 			actual.fmt21_flags = fmt21_flags;
-			sift_part_write_header_page(rel, hdr_blk, &actual, secs, dir, nsec, stream_bytes, ext, ninline, next, extlist, inline_bytes, inline_stream);
+			sift_part_write_header_page(rel, hdr_blk, hdr_ver, &actual, secs, dir, nsec, stream_bytes, ext, ninline, next, extlist, inline_bytes, inline_stream);
 		}
 	}
 	PG_CATCH();
@@ -556,7 +573,7 @@ sift_part_write(Relation rel, const SiftPartIn *input)
 	}
 	sift_part_publish_caps(rel, hdr_ver, fmt21_flags, req_compat);
 
-	result = part_desc(in, hdr_blk, inline_stream ? fixed + inline_bytes : stream_bytes, hdr_ver, fmt21_flags);
+	result = sift_part_build_desc(in, hdr_blk, inline_stream ? fixed + inline_bytes : stream_bytes, hdr_ver, fmt21_flags, NULL, NULL, 0, false);
 	if (in->write_out != NULL)
 		*in->write_out = (SiftPartWriteOut) {
 			.total_extents = next,
@@ -587,10 +604,8 @@ sift_part_in_memory(Relation rel, const SiftPartIn *in, SiftPartDesc *d)
 	{
 		if (secs[i].fill != NULL || (i > 0 && secs[i].tag == secs[i - 1].tag))
 			ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("sift: a part in memory takes its sections as they are, once each")));
-		dir[i].tag = secs[i].tag;
-		dir[i].flags = secs[i].flags | SIFT_SEC_FLAG_INLINE;
-		dir[i].len = secs[i].len;
-		dir[i].crc32c = (secs[i].flags & SIFT_SEC_FLAG_NO_CRC) ? 0 : sift_crc32c(secs[i].data, secs[i].len);
+		secs[i].inline_in_header = true;
+		sift_part_secdir_init(&dir[i], &secs[i]);
 		dir[i].off = fixed + inline_bytes;
 		inline_bytes += MAXALIGN(secs[i].len);
 	}
@@ -604,7 +619,7 @@ sift_part_in_memory(Relation rel, const SiftPartIn *in, SiftPartDesc *d)
 	memcpy(image + h->secdir_off, dir, nsec * sizeof(SiftSecDirEntry));
 	for (int i = 0; i < nsec; i++)
 		memcpy(image + dir[i].off, secs[i].data, secs[i].len);
-	*d = part_desc(in, InvalidBlockNumber, fixed + inline_bytes, hdr_ver, in->fmt21_flags);
+	*d = sift_part_build_desc(in, InvalidBlockNumber, fixed + inline_bytes, hdr_ver, in->fmt21_flags, NULL, NULL, 0, false);
 	return parse_part(rel, image, fixed + inline_bytes, InvalidBlockNumber, in->part_gen, in->part_id, false);
 }
 

@@ -161,7 +161,7 @@ typedef struct SiftSecInput
 } SiftSecInput;
 
 extern MemoryContext sift_part_compress_sections(SiftSecInput *secs, int nsec, bool allow_blocked);
-extern MemoryContext sift_part_prepare_sections(Relation rel, SiftSecInput *secs, int nsec, uint16 hdr_ver,
+extern MemoryContext sift_part_prepare_sections(SiftSecInput *secs, int nsec, uint16 hdr_ver,
 												uint32 *fmt21_flags, uint64 *req_compat_out);
 extern void sift_part_publish_caps(Relation rel, uint16 hdr_ver, uint32 fmt21_flags, uint64 req_compat);
 
@@ -399,11 +399,15 @@ extern BlockNumber sift_pack_write(Relation rel, const SiftPackItem *items, int 
 
 /* sift_section_known() lives in col/f2/part/tags.h */
 extern int	sift_part_secin_cmp(const void *a, const void *b);
+extern void sift_part_secdir_init(SiftSecDirEntry *dir, const SiftSecInput *sec);
+extern SiftPartDesc sift_part_build_desc(const SiftPartIn *in, BlockNumber header_blk, uint64 nbytes,
+										 uint16 hdr_version, uint32 fmt21_flags,
+										 const uint64 *tid_bounds, const void *exc_data, uint64 exc_len, bool has_exc);
 extern void sift_part_inline_sections(SiftSecInput *secs, int nsec, uint64 extent_reserve_bytes);
-extern void sift_part_write_header_page(Relation rel, BlockNumber hdr_blk, const SiftPartIn *in, const SiftSecInput *secs,
-										SiftSecDirEntry *dir, int nsec, uint64 stream_bytes, const SiftExtent *ext,
-										uint32 ninline, uint32 total_extents, BlockNumber extlist, uint32 inline_bytes,
-										bool inline_stream);
+extern void sift_part_write_header_page(Relation rel, BlockNumber hdr_blk, uint16 hdr_ver, const SiftPartIn *in,
+										const SiftSecInput *secs, SiftSecDirEntry *dir, int nsec, uint64 stream_bytes,
+										const SiftExtent *ext, uint32 ninline, uint32 total_extents,
+										BlockNumber extlist, uint32 inline_bytes, bool inline_stream);
 
 /* The block of page p of the stream of an opened part */
 extern BlockNumber sift_part_page_block(const SiftPart *part, uint64 page);
