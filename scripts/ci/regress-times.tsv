@@ -468,6 +468,7 @@ agg/preagg/exceptions	5.55
 agg/preagg/linear	9.50
 agg/preagg/minmax	9.15
 agg/preagg/recheck	0.63
+agg/preagg/shared_rollup_scan	0.80
 agg/preagg/shredded_path_dims_and_maps	0.21
 agg/preagg/super	8.80
 agg/preagg_v2	12.40
