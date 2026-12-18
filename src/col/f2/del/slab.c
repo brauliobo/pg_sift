@@ -211,8 +211,8 @@ typedef struct SlabGrace
 {
 	Relation	rel;
 	FullTransactionId horizon;
+	FullTransactionId wait_xid;
 	uint32		rows, pages;
-	bool		settled;
 } SlabGrace;
 
 static void
@@ -225,20 +225,24 @@ slab_grace(void *arg, BlockNumber tail)
 
 	g->rows += hd->chain_rows;
 	g->pages += hd->chain_pages;
-	g->settled &= (hd->flags & SIFT_L0_SLAB_HEAPREF) == 0 || FullTransactionIdPrecedes(hd->max_xid, g->horizon);
+	if ((hd->flags & SIFT_L0_SLAB_HEAPREF) != 0 && !FullTransactionIdPrecedes(hd->max_xid, g->horizon) &&
+		FullTransactionIdFollows(hd->max_xid, g->wait_xid))
+		g->wait_xid = hd->max_xid;
 	UnlockReleaseBuffer(buf);
 }
 
-BlockNumber
+SiftSlabDue
 sift_l0_slab_due(Relation rel, const SiftPartitionEntry *entry, FullTransactionId horizon)
 {
-	BlockNumber head = sift_part_l0_head(rel, entry);
-	SlabGrace	g = {.rel = rel,.horizon = horizon,.settled = true};
+	SiftSlabDue d = {.state = SIFT_SLAB_ABSENT,.head = sift_part_l0_head(rel, entry),.wait_xid = InvalidFullTransactionId};
+	SlabGrace	g = {.rel = rel,.horizon = horizon,.wait_xid = InvalidFullTransactionId};
 
-	if (head == InvalidBlockNumber)
-		return InvalidBlockNumber;
-	sift_l0_slab_units(rel, entry->part_id, head, slab_grace, &g);
-	return sift_l0_grace_due(g.rows, g.pages, g.settled) ? head : InvalidBlockNumber;
+	if (d.head == InvalidBlockNumber)
+		return d;
+	sift_l0_slab_units(rel, entry->part_id, d.head, slab_grace, &g);
+	d.wait_xid = g.wait_xid;
+	d.state = sift_l0_grace_due(g.rows, g.pages, !FullTransactionIdIsValid(g.wait_xid)) ? SIFT_SLAB_DUE : SIFT_SLAB_WAITING;
+	return d;
 }
 
 #endif

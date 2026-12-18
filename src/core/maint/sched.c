@@ -235,13 +235,14 @@ sift_maint_requeue_refused(SiftMaintShmem *m)
 	}
 }
 
+/* A slot that backed off until the horizon passes its mark (an unsettled deletion always waits on one): a request that has not seen the horizon pass it brings nothing new */
 static bool
-unsettled_dv_blocks(const SiftMaintShmem *m, int i, uint64 horizon)
+horizon_blocks(const SiftMaintShmem *m, int i, uint64 horizon)
 {
 	const SiftMaintSlot *s = &m->slot[i];
+	uint64		mark = m->unsettled_horizon[i];
 
-	return s->backed_off && s->last_skip == SIFT_SKIP_UNSETTLED_DV &&
-		(horizon == 0 || m->unsettled_horizon[i] == 0 || horizon <= m->unsettled_horizon[i]);
+	return s->backed_off && (s->last_skip == SIFT_SKIP_UNSETTLED_DV || mark != 0) && (horizon == 0 || mark == 0 || horizon <= mark);
 }
 
 /* Update a slot's indexed scheduling fields (score, tier, enqueued_at, not_before), reindexing if queued. */
@@ -417,7 +418,7 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 		m->slot_seq[i] = Max(m->slot_seq[i], req_seq);
 		m->stats.coalesced++;
 		tier_up = score > s->score && tier < (SiftPacerTier) s->tier;
-		unsettled_wait = unsettled_dv_blocks(m, i, eff.horizon) &&
+		unsettled_wait = horizon_blocks(m, i, eff.horizon) &&
 			score <= s->score && s->part_id == eff.part_id;
 		res = tier_up ? SIFT_ENQ_UPGRADED : SIFT_ENQ_COALESCED;
 		if (s->part_id != eff.part_id)
@@ -518,7 +519,7 @@ covered(SiftMaintShmem *m, const SiftMaintReq *r, uint32 score, TimestampTz now)
 	if (i >= 0)
 	{
 		const SiftMaintSlot *s = &m->slot[i];
-		bool		unsettled_wait = unsettled_dv_blocks(m, i, r->horizon);
+		bool		unsettled_wait = horizon_blocks(m, i, r->horizon);
 
 		hit = !m->cursor[i].active && (s->state == SIFT_SLOT_QUEUED || (s->state == SIFT_SLOT_CLAIMED && s->rerun)) &&
 			s->score >= score && (s->part_id == 0 || s->part_id == r->part_id) &&

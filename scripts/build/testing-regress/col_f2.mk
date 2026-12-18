@@ -258,6 +258,7 @@ TESTING_REGRESS += col/f2/scope_wildcard_growth
 TESTING_REGRESS += col/f2/shrink_preflight
 TESTING_REGRESS += col/f2/silent_fallback_shapes
 TESTING_REGRESS += col/f2/size
+TESTING_REGRESS += col/f2/slab_waits_on_reader
 TESTING_REGRESS += col/f2/sparse_part_col_delta
 TESTING_REGRESS += col/f2/stage_delta_pin_addr_parity
 TESTING_REGRESS += col/f2/stage_multiflush_partitions

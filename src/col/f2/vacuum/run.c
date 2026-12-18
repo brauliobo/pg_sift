@@ -78,11 +78,11 @@ settle_due(Relation rel, const SiftPartSpec *spec, FullTransactionId horizon)
 	{
 		const SiftPartitionEntry *e = &mr.entries[i];
 
-		BlockNumber l0_head = sift_l0_slab_due(rel, e, horizon);
+		SiftSlabDue slab = sift_l0_slab_due(rel, e, horizon);
 
 		sift_vacuum_delay_point();
-		if (l0_head != InvalidBlockNumber)
-			(void) sift_l0_slab_flush_at(rel, e->part_id, e->key_lo, spec, l0_head);
+		if (slab.state == SIFT_SLAB_DUE)
+			(void) sift_l0_slab_flush_at(rel, e->part_id, e->key_lo, spec, slab.head);
 		if (!sift_maint_step_spent(budget) && sift_part_pd_head(rel, e) != InvalidBlockNumber && (!AmAutoVacuumWorkerProcess() || sift_pend_del_foldable(rel, e->part_id, e->key_lo, 0, false, NULL)))
 			(void) sift_del_bulk(rel, e->part_id, e->key_lo, NULL, 0, true, spec);
 		if (!sift_maint_step_spent(budget))
@@ -323,7 +323,7 @@ sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const Sift
 	else if (saw_unsettled)
 	{
 		if (paced != NULL)
-			sift_maint_skip_unsettled(horizon.value);
+			sift_maint_skip_until(SIFT_SKIP_UNSETTLED_DV, horizon.value);
 		r = e->l0_count >= SIFT_COMPACT_L0_FANOUT ? SIFT_MSTEP_BUSY : SIFT_MSTEP_DEFERRED;
 	}
 	if (r == SIFT_MSTEP_DONE && paced != NULL)
@@ -426,7 +426,7 @@ hand_off(Relation rel, const SiftPartSpec *spec, const SiftManifestRead *mr, Ful
 		bool		settle_deltas;
 		int			ngroups = sift_f2_vac_planned_groups(rel, spec, e, horizon, cut, false, SIFT_COMPACT_AUTOVACUUM, 0, &settle_deltas, NULL);
 
-		if (sift_l0_slab_due(rel, e, horizon) != InvalidBlockNumber && !sift_f2_maint_request(rel, SIFT_MK_SLAB_FLUSH, e->part_id, e->key_lo))
+		if (sift_l0_slab_due(rel, e, horizon).state != SIFT_SLAB_ABSENT && !sift_f2_maint_request(rel, SIFT_MK_SLAB_FLUSH, e->part_id, e->key_lo))
 			return false;
 		if (sift_f2_vac_has_high_cd(rel, e) || (ngroups > 0 && e->l0_count >= SIFT_COMPACT_L0_FANOUT) ||
 			((ngroups > 0 || settle_deltas) &&

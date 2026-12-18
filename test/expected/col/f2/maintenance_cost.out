@@ -85,7 +85,7 @@ _test_f2_stage_flush
 (1 row)
 SELECT sift._test_f2_claim_route('facts_col', 1, 6, 1280);
 _test_f2_claim_route
-{0,0,1}
+{3,0,1}
 (1 row)
 SELECT has_slab AS young_slab FROM sift._test_f2_partitions('facts_col') WHERE part_id = 6;
 young_slab

@@ -665,8 +665,8 @@ sift_maint_set_cursor(const SiftMaintClaim *claim, const SiftMaintCursor *cursor
 	sift_maint_end(table);
 }
 
-void sift_maint_skip(SiftMaintSkip why) { step_skip = why; }
-void sift_maint_skip_unsettled(uint64 horizon) { step_skip = SIFT_SKIP_UNSETTLED_DV; step_unsettled_horizon = horizon; }
+void sift_maint_skip(SiftMaintSkip why) { sift_maint_skip_until(why, 0); }
+void sift_maint_skip_until(SiftMaintSkip why, uint64 horizon) { step_skip = why; step_unsettled_horizon = horizon; }
 
 static SiftMaintSkip
 skip_of(SiftMaintStep r)
@@ -719,7 +719,7 @@ paced_step(const SiftMaintClaim *claim, void *arg)
 	sift_maint_step_end();
 	stepping = false;
 	sift_maint_note_skip(table, claim, MyProcPid, skip_of(r), 0);
-	if (skip_of(r) == SIFT_SKIP_UNSETTLED_DV && step_unsettled_horizon != 0)
+	if (step_unsettled_horizon != 0)
 		sift_maint_note_unsettled(table, claim, MyProcPid, step_unsettled_horizon);
 	(void) sift_maint_worker_rss_check(table, NULL);
 	return r;

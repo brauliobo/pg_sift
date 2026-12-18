@@ -302,7 +302,7 @@ sift_f2_rescan_rel(Relation rel)
 		{
 			const SiftPartitionEntry *e = &mr.entries[i];
 
-			if (sift_l0_slab_due(rel, e, horizon) != InvalidBlockNumber)
+			if (sift_l0_slab_due(rel, e, horizon).state != SIFT_SLAB_ABSENT)
 				(void) sift_f2_maint_request(rel, SIFT_MK_SLAB_FLUSH, e->part_id, e->key_lo);
 			if (sift_pend_del_worker_ready(rel, e, true))
 				(void) sift_f2_maint_request(rel, SIFT_MK_PEND_DEL_FOLD, e->part_id, e->key_lo);
@@ -609,6 +609,7 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 	bool		keep_dead = keeps_dead(rel);
 	const SiftPartSpec *spec = &store->spec;
 	FullTransactionId horizon = sift_standby_safe_horizon(rel, false);
+	FullTransactionId wait_xid = InvalidFullTransactionId;
 	SiftCompactCut cut = sift_f2_store_cut(store);
 	int64		hot_cut = cut.at;
 	MemoryContext caller = CurrentMemoryContext;
@@ -634,9 +635,11 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 				mr = maint_read_claim(rel, claim);
 				for (int i = 0; i < mr.n; i++)
 				{
-					BlockNumber head = sift_l0_slab_due(rel, &mr.entries[i], horizon);
+					SiftSlabDue slab = sift_l0_slab_due(rel, &mr.entries[i], horizon);
 
-					if (head == InvalidBlockNumber)
+					if (slab.state == SIFT_SLAB_WAITING && FullTransactionIdFollows(slab.wait_xid, wait_xid))
+						wait_xid = slab.wait_xid;
+					if (slab.state != SIFT_SLAB_DUE)
 						continue;
 					sift_maint_stage(SIFT_PHASE_SCAN, i, mr.n);
 					if (sift_maint_step_spent(budget))
@@ -644,7 +647,7 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 						r = SIFT_MSTEP_MORE;
 						break;
 					}
-					if (sift_l0_slab_flush_at(rel, mr.entries[i].part_id, mr.entries[i].key_lo, spec, head))
+					if (sift_l0_slab_flush_at(rel, mr.entries[i].part_id, mr.entries[i].key_lo, spec, slab.head))
 						progress = true;
 					else
 						r = SIFT_MSTEP_MORE;
@@ -655,6 +658,11 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 					r = SIFT_MSTEP_MORE;
 				else if (r == SIFT_MSTEP_MORE && !progress)
 					r = SIFT_MSTEP_BUSY;
+				else if (r == SIFT_MSTEP_DONE && FullTransactionIdIsValid(wait_xid))
+				{
+					sift_maint_skip_until(SIFT_SKIP_SNAPSHOT_HELD, wait_xid.value);
+					r = SIFT_MSTEP_DEFERRED;
+				}
 				pfree(mr.entries);
 				break;
 			case SIFT_MK_PEND_DEL_FOLD:

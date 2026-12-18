@@ -237,7 +237,7 @@ typedef struct SiftMaintReq
 	bool		wake_backoff;	/* watchdog: clear active backoff on a queued L0 drain slot and wake now */
 	TimestampTz not_before;		/* 0: immediate/debounced; >0: earliest time to run */
 	TransactionId prepared_xid;
-	uint64		horizon;		/* optional visibility horizon (0: unknown) for unsettled_dv wake check */
+	uint64		horizon;		/* optional visibility horizon (0: unknown), checked against a slot that waits on one */
 	SiftMaintPartKey part_key;
 } SiftMaintReq;
 
@@ -965,7 +965,8 @@ extern bool sift_maint_handle_step_error(SiftMaintShmem *m, const SiftMaintHost 
 										 int pid, bool was_stepping, const ErrorData *err);
 /* Why the step that runs now ends as it does, when the result alone does not say it (a quarantined index, an unsettled deletion): the worker notes it in the slot of the claim */
 extern void sift_maint_skip(SiftMaintSkip why);
-extern void sift_maint_skip_unsettled(uint64 horizon);
+/* ... and the slot waits for the horizon to pass horizon (a full transaction id): an equivalent request that has not seen it pass brings nothing new */
+extern void sift_maint_skip_until(SiftMaintSkip why, uint64 horizon);
 extern void sift_maint_set_cursor(const SiftMaintClaim *claim, const SiftMaintCursor *cursor);
 /* The tail cursor of a relation of this database, shared by the backends that step its maintenance; a cursor with no key and no cycle frees the slot */
 extern SiftTailCursor sift_maint_tail_cursor(Oid rel);

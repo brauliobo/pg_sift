@@ -33,8 +33,22 @@ extern bool sift_l0_grace_due(uint32 rows, uint32 pages, bool inserters_settled)
  */
 extern int	sift_del_slab_flush(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec, BlockNumber tail, const SiftPendDelRec *recs, int n, bool *done);
 
-/* The current head if its slab or directory is due for background flushing */
-extern BlockNumber sift_l0_slab_due(Relation rel, const SiftPartitionEntry *entry, FullTransactionId horizon);
+typedef enum SiftSlabState
+{
+	SIFT_SLAB_ABSENT,			/* no slab or directory */
+	SIFT_SLAB_WAITING,			/* a young slab whose inserters a snapshot may still see: due once the horizon passes wait_xid */
+	SIFT_SLAB_DUE
+} SiftSlabState;
+
+typedef struct SiftSlabDue
+{
+	SiftSlabState state;
+	BlockNumber head;
+	FullTransactionId wait_xid;	/* the newest inserter the horizon has not passed (invalid: all settled) */
+} SiftSlabDue;
+
+/* The partition's slab or directory and whether background flushing is due for it now, waits on the horizon, or has nothing to do */
+extern SiftSlabDue sift_l0_slab_due(Relation rel, const SiftPartitionEntry *entry, FullTransactionId horizon);
 
 #endif
 
