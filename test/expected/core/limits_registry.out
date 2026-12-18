@@ -1311,6 +1311,9 @@ table.delta.lookup|col_delta_index_pages.visits|count|observed|table_delta/looku
 table.delta.lookup|col_delta_point.visits|count|observed|table_delta/lookup
 table.delta.lookup|matches.visits|count|observed|table_delta/lookup
 table.delta.lookup|point_row.visits|count|observed|table_delta/lookup
+table.delta.lookup|visit_page.batches_skipped|count|observed|table_delta/lookup
+table.delta.lookup|visit_page.granule_records|count|observed|table_delta/lookup
+table.delta.lookup|visit_page.records|count|observed|table_delta/lookup
 table.delta.lookup|visit_page.visits|count|observed|table_delta/lookup
 table.delta.maintenance|carry_plan.visits|count|observed|table_delta/maintenance
 table.delta.maintenance|col_delta_fold_gens.visits|count|observed|table_delta/maintenance
@@ -1355,7 +1358,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|observed|table_vacuum/rewrite
 table.visibility.pending|pending_dead.visits|count|observed|table_visibility/pending
 table.visibility.probe|pd_next.visits|count|observed|table_visibility/probe
 table.visibility.probe|pd_pages.visits|count|observed|table_visibility/probe
-(982 rows)
+(985 rows)
 SELECT count(*) AS mismatches FROM sift._test_phases()
 WHERE explanation->0 IS DISTINCT FROM jsonb_build_object(
 	'Schema Version', 1, 'Schema Digest', schema_digest, 'Operation ID', regexp_replace(phase_id, '[.][^.]+$', ''),
@@ -2310,6 +2313,9 @@ table.delta.lookup|col_delta_index_pages.visits|count|
 table.delta.lookup|col_delta_point.visits|count|
 table.delta.lookup|matches.visits|count|
 table.delta.lookup|point_row.visits|count|
+table.delta.lookup|visit_page.batches_skipped|count|
+table.delta.lookup|visit_page.granule_records|count|
+table.delta.lookup|visit_page.records|count|
 table.delta.lookup|visit_page.visits|count|
 table.delta.maintenance|carry_plan.visits|count|
 table.delta.maintenance|col_delta_fold_gens.visits|count|
@@ -2354,7 +2360,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|
 table.visibility.pending|pending_dead.visits|count|
 table.visibility.probe|pd_next.visits|count|
 table.visibility.probe|pd_pages.visits|count|
-(982 rows)
+(985 rows)
 SET sift.test_limits = 'scope_batch_granules=2,scope_batch_bytes=4,scope_pool_inline=8,tourn_k=3,topn_frontier=2,bm25_merge_inputs=3';
 SELECT resource_id, bound FROM sift._test_phases('{
 	"claim_end":3,"cursor":0,"batch_grant":5,"pool_grant":9,

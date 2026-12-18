@@ -28,7 +28,10 @@
     "matches.visits": "table/f2/col_delta/point.c@matches",
     "col_delta_index_pages.visits": "table/f2/col_delta/point.c@sift_col_delta_index_pages",
     "col_delta_point.visits": "table/f2/col_delta/point.c@sift_col_delta_point",
-    "visit_page.visits": "table/f2/col_delta/point.c@visit_page"
+    "visit_page.visits": "table/f2/col_delta/point.c@visit_page",
+    "visit_page.records": "table/f2/col_delta/point.c@visit_page",
+    "visit_page.batches_skipped": "table/f2/col_delta/point.c@visit_page",
+    "visit_page.granule_records": "table/f2/col_delta/point.c@visit_page"
   },
   "resources": [
     ["point_row.visits", "count", "observed", "sum", "visit", null, "report"],
@@ -37,7 +40,10 @@
     ["matches.visits", "count", "observed", "sum", "visit", null, "report"],
     ["col_delta_index_pages.visits", "count", "observed", "sum", "visit", null, "report"],
     ["col_delta_point.visits", "count", "observed", "sum", "visit", null, "report"],
-    ["visit_page.visits", "count", "observed", "sum", "visit", null, "report"]
+    ["visit_page.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["visit_page.records", "count", "observed", "sum", "visit", null, "report"],
+    ["visit_page.batches_skipped", "count", "observed", "sum", "visit", null, "report"],
+    ["visit_page.granule_records", "count", "observed", "sum", "visit", null, "report"]
   ],
   "case": "table_delta/lookup",
   "fixture": "test/t/col/f2/delta_point_cost.sh",

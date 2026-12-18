@@ -231,7 +231,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `8f11ff5a77a42582d21ff29e4a5ad08ed51a15dccb8882546107164c98857e8b`.
+Schema 1, `8b6613b18e2b2a1798509148f9158ce7077c18f4ad78bce681f5bcfdbebd3aa2`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -437,6 +437,9 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `table.delta.lookup` | `col_delta_index_pages.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/point.c@sift_col_delta_index_pages` | `table_delta/lookup` |
 | `table.delta.lookup` | `col_delta_point.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/point.c@sift_col_delta_point` | `table_delta/lookup` |
 | `table.delta.lookup` | `visit_page.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/point.c@visit_page` | `table_delta/lookup` |
+| `table.delta.lookup` | `visit_page.records` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/point.c@visit_page` | `table_delta/lookup` |
+| `table.delta.lookup` | `visit_page.batches_skipped` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/point.c@visit_page` | `table_delta/lookup` |
+| `table.delta.lookup` | `visit_page.granule_records` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/point.c@visit_page` | `table_delta/lookup` |
 | `col.compact.hosts` | `add_group_ex.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/plan.c@add_group_ex` | `col_compact/hosts` |
 | `col.compact.hosts` | `plan_strays.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/plan.c@plan_strays` | `col_compact/hosts` |
 | `col.compact.hosts` | `strays_of.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/strays.h@strays_of` | `col_compact/hosts` |

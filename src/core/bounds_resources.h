@@ -199,6 +199,9 @@
 	X(table_delta_lookup_col_delta_index_pages_visits, table_delta_lookup, count, observed, sum, visit, "col_delta_index_pages.visits", NULL, "report", "table/f2/col_delta/point.c@sift_col_delta_index_pages", "") \
 	X(table_delta_lookup_col_delta_point_visits, table_delta_lookup, count, observed, sum, visit, "col_delta_point.visits", NULL, "report", "table/f2/col_delta/point.c@sift_col_delta_point", "") \
 	X(table_delta_lookup_visit_page_visits, table_delta_lookup, count, observed, sum, visit, "visit_page.visits", NULL, "report", "table/f2/col_delta/point.c@visit_page", "") \
+	X(table_delta_lookup_visit_page_records, table_delta_lookup, count, observed, sum, visit, "visit_page.records", NULL, "report", "table/f2/col_delta/point.c@visit_page", "") \
+	X(table_delta_lookup_visit_page_batches_skipped, table_delta_lookup, count, observed, sum, visit, "visit_page.batches_skipped", NULL, "report", "table/f2/col_delta/point.c@visit_page", "") \
+	X(table_delta_lookup_visit_page_granule_records, table_delta_lookup, count, observed, sum, visit, "visit_page.granule_records", NULL, "report", "table/f2/col_delta/point.c@visit_page", "") \
 	X(col_compact_hosts_add_group_ex_visits, col_compact_hosts, count, observed, sum, visit, "add_group_ex.visits", NULL, "report", "col/f2/compact/plan.c@add_group_ex", "") \
 	X(col_compact_hosts_plan_strays_visits, col_compact_hosts, count, observed, sum, visit, "plan_strays.visits", NULL, "report", "col/f2/compact/plan.c@plan_strays", "") \
 	X(col_compact_hosts_strays_of_visits, col_compact_hosts, count, observed, sum, visit, "strays_of.visits", NULL, "report", "col/f2/compact/strays.h@strays_of", "") \
