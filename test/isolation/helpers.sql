@@ -72,3 +72,28 @@ BEGIN
 	DROP TABLE iso_dm_on, iso_dm_off;
 	RETURN format('%s SiftAgg nodes, %s differences from the normal plan', nodes, differences);
 END $$;
+
+-- Sorted row projection of q with aggregate pushdown toggled
+CREATE FUNCTION iso_pa_rows(q text, pre bool, push bool) RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE r text;
+BEGIN
+	PERFORM set_config('sift.enable_agg', push::text, true);
+	PERFORM set_config('cpu_tuple_cost', '0.5', true);
+	PERFORM set_config('max_parallel_workers_per_gather', '0', true);
+	EXECUTE format('SELECT string_agg(x::text, E''\n'' ORDER BY x::text) FROM (%s) x', q) INTO r;
+	RETURN r;
+END $f$;
+
+-- Classification of how many granules q answered from stored pre-aggregates
+CREATE FUNCTION iso_pa_units(q text) RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE l text; scanned int; pre int;
+BEGIN
+	PERFORM set_config('sift.enable_agg', 'on', true);
+	PERFORM set_config('cpu_tuple_cost', '0.5', true);
+	PERFORM set_config('max_parallel_workers_per_gather', '0', true);
+	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, VERBOSE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
+		scanned := coalesce(substring(l from 'Granules: (\d+) scanned')::int, scanned);
+		pre := coalesce(substring(l from ' (\d+) answered from stored aggregates')::int, pre);
+	END LOOP;
+	RETURN CASE WHEN pre IS NULL THEN 'no SiftAgg' WHEN pre = 0 THEN 'none' WHEN scanned = 0 THEN 'all' ELSE 'some' END;
+END $f$;

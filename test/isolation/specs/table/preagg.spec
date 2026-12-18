@@ -10,27 +10,6 @@ setup
 	CREATE TABLE iso_pa (id int, g int, v numeric(10,2)) USING sift_table;
 	SELECT sift.table_set_option('iso_pa', 'preagg', 'cube(g: v)');
 	INSERT INTO iso_pa SELECT i, i % 7, i % 100 FROM generate_series(1, 120000) i;
-	CREATE FUNCTION iso_pa_rows(q text, pre bool, push bool) RETURNS text LANGUAGE plpgsql AS $f$
-	DECLARE r text;
-	BEGIN
-		PERFORM set_config('sift.enable_agg', push::text, true);
-		PERFORM set_config('cpu_tuple_cost', '0.5', true);
-		PERFORM set_config('max_parallel_workers_per_gather', '0', true);
-		EXECUTE format('SELECT string_agg(x::text, E''\n'' ORDER BY x::text) FROM (%s) x', q) INTO r;
-		RETURN r;
-	END $f$;
-	CREATE FUNCTION iso_pa_units(q text) RETURNS text LANGUAGE plpgsql AS $f$
-	DECLARE l text; scanned int; pre int;
-	BEGIN
-		PERFORM set_config('sift.enable_agg', 'on', true);
-		PERFORM set_config('cpu_tuple_cost', '0.5', true);
-		PERFORM set_config('max_parallel_workers_per_gather', '0', true);
-		FOR l IN EXECUTE 'EXPLAIN (ANALYZE, VERBOSE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-			scanned := coalesce(substring(l from 'Granules: (\d+) scanned')::int, scanned);
-			pre := coalesce(substring(l from ' (\d+) answered from stored aggregates')::int, pre);
-		END LOOP;
-		RETURN CASE WHEN pre IS NULL THEN 'no SiftAgg' WHEN pre = 0 THEN 'none' WHEN scanned = 0 THEN 'all' ELSE 'some' END;
-	END $f$;
 	CREATE FUNCTION iso_pa_check(OUT n bigint, OUT same bool, OUT pre text) LANGUAGE plpgsql AS $f$
 	DECLARE q text := 'SELECT g, count(*), sum(v) FROM iso_pa GROUP BY g';
 	BEGIN
@@ -48,7 +27,7 @@ setup
 teardown
 {
 	DROP TABLE iso_pa;
-	DROP FUNCTION iso_pa_rows(text, bool, bool), iso_pa_units(text), iso_pa_check();
+	DROP FUNCTION iso_pa_check();
 }
 
 session s1
