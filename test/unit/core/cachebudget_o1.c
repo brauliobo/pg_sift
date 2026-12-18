@@ -884,9 +884,64 @@ test_server_cap_refusal_evicts(void)
 	sift_max_server_memory_usage = 0;
 }
 
+/* Context keys that land in the bucket of the first one (count buckets): the bucket comes from the context address, so crafted keys collide on every run */
+static void
+colliding_keys(MemoryContext *keys, int n, Size count)
+{
+	int			found = 0;
+
+	for (uintptr_t k = 64; found < n; k += 64)
+		if (found == 0 || entry_bucket((MemoryContext) k, count) == entry_bucket(keys[0], count))
+			keys[found++] = (MemoryContext) k;
+}
+
+/* One bucket chain of three tracked entries and of two containers: each is found through the chain, a colliding absent key is not, and unlinking the middle, the head and the last entry keeps the chain linked */
+static void
+test_collided_bucket_chain(void)
+{
+	MemoryContext keys[4];
+	TrackedEntry *te[3];
+	CacheContainer cc[2] = {0};
+
+	SIFT_CHECK(buckets == NULL && ntracked == 0 && container_buckets == NULL);
+	colliding_keys(keys, lengthof(keys), 64);
+	nbuckets = container_capacity = 64;
+	buckets = fake_mcxt_alloc_zero(TopMemoryContext, nbuckets * sizeof(*buckets));
+	container_buckets = fake_mcxt_alloc_zero(TopMemoryContext, container_capacity * sizeof(*container_buckets));
+	for (int i = 0; i < 3; i++)
+	{
+		te[i] = fake_mcxt_alloc_zero(TopMemoryContext, sizeof(TrackedEntry));
+		te[i]->cx = keys[i];
+		link_entry(te[i], buckets, nbuckets);
+		ntracked++;
+	}
+	SIFT_CHECK(te[2]->next_hash == te[1] && te[1]->next_hash == te[0] && te[0]->next_hash == NULL);
+	for (int i = 0; i < 3; i++)
+		SIFT_CHECK(find_any_tracked_entry(keys[i]) == te[i]);
+	SIFT_CHECK(find_any_tracked_entry(keys[3]) == NULL);
+	release_tracking_entry(te[1]);
+	SIFT_CHECK(find_any_tracked_entry(keys[1]) == NULL && find_any_tracked_entry(keys[0]) == te[0]);
+	release_tracking_entry(te[2]);
+	SIFT_CHECK(buckets[entry_bucket(keys[0], nbuckets)] == te[0] && te[0]->prev_hash == &buckets[entry_bucket(keys[0], nbuckets)]);
+	release_tracking_entry(te[0]);
+	SIFT_CHECK(buckets == NULL && nbuckets == 0 && ntracked == 0);
+
+	cc[0].cx = keys[0];
+	cc[1].cx = keys[1];
+	cc[1].reset_cx = keys[2];
+	container_link(&cc[0]);
+	container_link(&cc[1]);
+	SIFT_CHECK(container_lookup(keys[0]) == &cc[0] && container_lookup(keys[1]) == &cc[1]);
+	SIFT_CHECK(container_lookup(keys[2]) == &cc[1] && container_lookup(keys[3]) == NULL);
+	fake_chunk_free(container_buckets);
+	container_buckets = NULL;
+	container_capacity = 0;
+}
+
 int
 main(void)
 {
+	test_collided_bucket_chain();
 	test_o1_churn_and_zero_drift();
 	test_adopt_in_and_resync();
 	test_destroy_hash_resyncs_survivor();
