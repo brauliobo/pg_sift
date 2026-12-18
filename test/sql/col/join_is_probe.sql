@@ -12,16 +12,7 @@ SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET client_min_messages = warning;
 
-DO $$
-DECLARE cols text := ''; defs text := ''; i int;
-BEGIN
-	FOR i IN 1..40 LOOP
-		cols := cols || format(', (g * %s %% 1000)::int AS c%s', i + 1, i);
-		IF i <= 20 THEN defs := defs || format(', c%s', i); END IF;
-	END LOOP;
-	EXECUTE 'CREATE TABLE wide AS SELECT (g::bigint * 7919 % 20011)::int AS k, g AS n' || cols || ' FROM generate_series(1, 20000) g';
-	EXECUTE 'CREATE INDEX wide_c ON wide USING sift_col (k, n' || defs || ')';
-END $$;
+\ir test/common/sql/col/wide_probe.sql
 CREATE TABLE kk AS SELECT (i::bigint * 7919 % 20011)::int AS k FROM generate_series(1, 5) i;
 VACUUM (FREEZE, ANALYZE) wide, kk;
 

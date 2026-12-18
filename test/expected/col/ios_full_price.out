@@ -6,6 +6,8 @@ SET max_parallel_maintenance_workers = 0;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET client_min_messages = warning;
+\ir test/common/sql/col/wide_probe.sql
+-- Shared 40-column, 20k-row wide table and 22-column sift_col index factory for col/ios_full_price and col/join_is_probe.
 DO $$
 DECLARE cols text := ''; defs text := ''; i int;
 BEGIN
