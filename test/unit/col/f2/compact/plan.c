@@ -647,6 +647,59 @@ test_join_counts_copied_pages(void)
 	SIFT_CHECK(ng == 1 && g[0].join && g[0].n == nparts && g[0].output_bytes == (uint64) nparts * one);
 }
 
+/* Built L2 parts of 2048 bytes, two output pages each, at the edges of the join output budget and of touching keys: where no two join, one small rewrite bounded by input takes them all */
+static void
+test_join_budget_boundaries(void)
+{
+	const uint64 one = 2 * BLCKSZ;
+	static const struct
+	{
+		const char *name;
+		int			nparts;
+		uint64		budget;
+		uint32		key_step;
+		int			ngroups;
+		int			size;
+		int			last;
+		bool		join;
+	}			cases[] = {
+		{"output budget exact", 12, 4 * one, 2, 3, 4, 4, true},
+		{"output budget one byte short", 12, 4 * one - 1, 2, 4, 3, 3, true},
+		{"one remainder part stays out", 13, 4 * one, 2, 3, 4, 4, true},
+		{"two remainder parts join", 14, 4 * one, 2, 4, 4, 2, true},
+		{"budget of one part rewrites by input", 8, one, 2, 1, 8, 8, false},
+		{"touching keys rewrite instead of join", 8, 4 * one, 1, 1, 8, 8, false},
+	};
+
+	for (int c = 0; c < lengthof(cases); c++)
+	{
+		SiftPartDesc *parts = palloc0(cases[c].nparts * sizeof(*parts));
+		int			ng,
+					joined = 0;
+
+		for (int i = 0; i < cases[c].nparts; i++)
+		{
+			parts[i] = (SiftPartDesc) {.part_gen = i + 1,.level = 2,.nbytes = 2048,.flags = SIFT_PART_FLAG_BUILT};
+			put_bound(parts[i].key_lo, i * cases[c].key_step);
+			put_bound(parts[i].key_hi, i * cases[c].key_step + 1);
+		}
+		const SiftCompactGroup *g = sift_compact_plan(parts, cases[c].nparts, cases[c].budget, 0, &ng);
+
+		SIFT_CHECKF(ng == cases[c].ngroups, "%s: %d groups", cases[c].name, ng);
+		for (int i = 0; i < ng; i++)
+		{
+			SIFT_CHECKF(g[i].join == cases[c].join && g[i].output_bytes == (uint64) g[i].n * one &&
+						(g[i].join ? g[i].output_bytes : (uint64) g[i].n * 2048) <= cases[c].budget,
+						"%s: group %d joins %d parts into %lu bytes", cases[c].name, i, g[i].n, (unsigned long) g[i].output_bytes);
+			SIFT_CHECKF(g[i].n == (i == ng - 1 ? cases[c].last : cases[c].size), "%s: group %d of %d parts", cases[c].name, i, g[i].n);
+			for (int k = 0; k < g[i].n; k++)
+				SIFT_CHECKF(g[i].gens[k] == (uint64) joined + k + 1, "%s: group %d keeps key order", cases[c].name, i);
+			joined += g[i].n;
+		}
+		pfree(parts);
+	}
+}
+
 static void
 test_small_rewrite_output_budget(void)
 {
@@ -910,6 +963,7 @@ main(void)
 	test_join_output_budget();
 	test_join_counts_copied_pages();
 	test_small_rewrite_output_budget();
+	test_join_budget_boundaries();
 	test_l1_keep_level();
 	test_chain_of_no_fold();
 	test_group_share();
