@@ -16,6 +16,7 @@
 #include "utils/lsyscache.h"
 #include "core/opclass.h"
 
+#include "agg/agg.h"
 #include "agg/ht/ht.h"
 #include "agg/safety.h"
 #include "agg/plan/int.h"
@@ -70,7 +71,7 @@ domain_column(Node *n)
 {
 	const RelabelType *r = (const RelabelType *) n;
 
-	return IsA(n, RelabelType) && IsA(r->arg, Var) && getBaseType(exprType((Node *) r->arg)) == r->resulttype ? (Node *) r->arg : n;
+	return IsA(n, RelabelType) && IsA(r->arg, Var) && sift_base_type(exprType((Node *) r->arg)) == r->resulttype ? (Node *) r->arg : n;
 }
 
 /* the column col of the index that e (a column of the relation or an expression the index stores) is read from */
@@ -79,7 +80,7 @@ index_var(const Expr *e, int col)
 {
 	const bool	json = IsA(e, Var) && sift_agg_vatt_is_json(((const Var *) e)->varattno);
 
-	return (Expr *) makeVar(INDEX_VAR, json ? ((const Var *) e)->varattno : col + 1, getBaseType(exprType((const Node *) e)), exprTypmod((const Node *) e),
+	return (Expr *) makeVar(INDEX_VAR, json ? ((const Var *) e)->varattno : col + 1, sift_base_type(exprType((const Node *) e)), exprTypmod((const Node *) e),
 							exprCollation((const Node *) e), 0);
 }
 
@@ -206,7 +207,7 @@ qual_in_list(AggPlan *p, ScalarArrayOpExpr *sa)
 	if ((!sa->useOr && !p->in_filter) || (p->index != NULL && !p->index->amsearcharray) || list_length(sa->args) != 2 || !in_array_usable(p, lsecond(sa->args)) ||
 		!key_column(p, (Expr *) domain_column(linitial(sa->args)), p->in_filter, &col) || sift_agg_class(col.typid) == SAGG_C_F64 ||
 		(col.typid == NUMERICOID && !numeric_exact(p, BTEqualStrategyNumber, &col, domain_column(linitial(sa->args)), lsecond(sa->args))) ||
-		(!p->in_filter && xtime_pair(col.typid, getBaseType(get_element_type(getBaseType(exprType(lsecond(sa->args))))))) ||
+		(!p->in_filter && xtime_pair(col.typid, sift_base_type(get_element_type(sift_base_type(exprType(lsecond(sa->args))))))) ||
 		get_op_opfamily_strategy(sa->useOr ? sa->opno : get_negator(sa->opno), col_opfamily(p, &col)) != BTEqualStrategyNumber ||
 		(sift_agg_class(col.typid) == SAGG_C_TEXT && (p->is_table || !sift_text_bytes_equal(sa->inputcollid))))
 		return NULL;
@@ -412,11 +413,12 @@ chosen_alternatives(Node *n, double *rows)
 }
 
 static bool
-batch_clause(AggPlan *p, Expr *where, bool allow_imply, int *imply_idx)
+batch_clause(AggPlan *p, Expr *where, bool allow_imply, int *imply_idx, int *bq_stage)
 {
 	SiftAggInput in = {.indexoid = p->relid,.is_table = p->is_table,.nkeys = p->is_table ? p->sch.natts : 0,.part_att = p->tab_att};
 	double		rows = Max(p->rel->tuples, 1.0);
 	Expr	   *clause;
+	int			st;
 
 	if (!p->batch_ok || contain_volatile_functions((Node *) where))
 		return false;
@@ -429,8 +431,10 @@ batch_clause(AggPlan *p, Expr *where, bool allow_imply, int *imply_idx)
 		foreach_node(Var, var, pull_var_clause((Node *) clause, PVC_RECURSE_PLACEHOLDERS))
 			if (var->vartype == JSONBOID)
 				return false;
-	if (!sift_agg_bq_plan_ok(p->root, &in, clause))
+	if ((st = sift_agg_bq_plan_stage(p->root, &in, clause)) < 0)
 		return false;
+	if (bq_stage != NULL)
+		*bq_stage = st;
 	p->spec.vqual = lappend(p->spec.vqual, clause);
 	if (allow_imply)
 		add_implied_qual(p, where, imply_idx);
@@ -438,9 +442,9 @@ batch_clause(AggPlan *p, Expr *where, bool allow_imply, int *imply_idx)
 }
 
 static bool
-qual_batch(AggPlan *p, RestrictInfo *ri, Expr *clause, bool allow_imply, int *imply_idx)
+qual_batch(AggPlan *p, RestrictInfo *ri, Expr *clause, bool allow_imply, int *imply_idx, int *bq_stage)
 {
-	const bool	batch = !sift_agg_text_clause(p->rel, ri) && batch_clause(p, clause, allow_imply, imply_idx);
+	const bool	batch = !sift_agg_text_clause(p->rel, ri) && batch_clause(p, clause, allow_imply, imply_idx, bq_stage);
 
 	if (batch)
 		p->batch_quals = lappend(p->batch_quals, ri);
@@ -501,7 +505,7 @@ compile_lowered(AggPlan *p, const List *tests, bool allow_imply, int *imply_idx)
 
 		if (q != NULL)
 			p->spec.indexqual = lappend(p->spec.indexqual, q);
-		else if (!batch_clause(p, t, allow_imply, imply_idx))
+		else if (!batch_clause(p, t, allow_imply, imply_idx, NULL))
 			return false;
 	}
 	return true;
@@ -595,7 +599,7 @@ sift_agg_guarded_qual(PlannerInfo *root, const RelOptInfo *rel, const RestrictIn
 
 /* a clause of the WHERE that is none of the special ones: a scan key, a key of the JSON leaves, a batch qual, tests of the leaves of a document, or one the heap decides */
 static bool
-compile_clause(AggPlan *p, const SiftAggRel *rel, RestrictInfo *ri, bool allow_imply, int *imply_idx)
+compile_clause(AggPlan *p, const SiftAggRel *rel, RestrictInfo *ri, bool allow_imply, int *imply_idx, int *bq_stage)
 {
 	Expr	   *clause = sift_agg_guarded_qual(p->root, p->rel, ri);
 	Expr	   *q = ri->pseudoconstant || p->ops == NULL || p->ops->zone == NULL ? NULL : sift_agg_index_qual(p, clause);
@@ -611,7 +615,7 @@ compile_clause(AggPlan *p, const SiftAggRel *rel, RestrictInfo *ri, bool allow_i
 		p->spec.indexqual = list_concat(p->spec.indexqual, sift_agg_conjuncts(q));
 	else if (jq != NIL)
 		p->spec.jsonqual = lappend(p->spec.jsonqual, jq);
-	else if (qual_batch(p, ri, clause, allow_imply, imply_idx))
+	else if (qual_batch(p, ri, clause, allow_imply, imply_idx, bq_stage))
 		return true;
 	else if (heap_decides(p, clause))
 		p->heap_rows = true;
@@ -656,7 +660,7 @@ quals_in_order(const AggPlan *p)
 
 /* execution stage range [min_st, max_st] of the clause just compiled into p; imply_idx and batch_only ignore non-raising implied keys added by add_implied_qual */
 static void
-qual_stage_range(const AggPlan *p, const SiftAggInput *bq_in, int idx_before, int imply_idx, int vq_before, int text_before, bool tid_before, bool batch_only, int *min_st, int *max_st)
+qual_stage_range(const AggPlan *p, const SiftAggInput *bq_in, int idx_before, int imply_idx, int vq_before, int text_before, bool tid_before, bool batch_only, int bq_stage, int *min_st, int *max_st)
 {
 	const bool	scan = !batch_only && (list_length(p->spec.indexqual) + list_length(p->spec.jsonqual) - imply_idx > idx_before ||
 		list_length(p->text_quals) > text_before || (!tid_before && p->spec.tid_range));
@@ -666,7 +670,8 @@ qual_stage_range(const AggPlan *p, const SiftAggInput *bq_in, int idx_before, in
 	*max_st = scan ? SIFT_BQ_SCAN : SIFT_BQ_HEAP;
 	for (int k = vq_before; k < vq_after; k++)
 	{
-		const int	st = sift_agg_bq_clause_stage(bq_in, (const Expr *) list_nth(p->spec.vqual, k));
+		const int	st = (bq_stage >= 0 && vq_after == vq_before + 1) ? bq_stage :
+			sift_agg_bq_clause_stage(bq_in, (const Expr *) list_nth(p->spec.vqual, k));
 
 		*min_st = scan ? SIFT_BQ_SCAN : k == vq_before ? st : Min(*min_st, st);
 		*max_st = k == vq_before && !scan ? st : Max(*max_st, st);
@@ -722,6 +727,7 @@ sift_agg_compile_quals(AggPlan *p)
 		const bool	tid_before = p->spec.tid_range;
 		bool		ri_raises;
 		int			imply_idx = 0,
+					bq_stage = -1,
 					min_st,
 					max_st;
 
@@ -734,8 +740,8 @@ sift_agg_compile_quals(AggPlan *p)
 		if (sift_agg_marker_take(p, ri))
 			min_st = max_st = SIFT_BQ_SCAN;
 		else if ((!ri->pseudoconstant && (sift_agg_tid_qual(p, ri) || sift_agg_text_qual(p, ri))) ||
-				 compile_clause(p, &rel, ri, prev_max_raising <= SIFT_BQ_SCAN, &imply_idx))
-			qual_stage_range(p, &bq_in, idx_before, imply_idx, vq_before, text_before, tid_before, list_length(p->batch_quals) > bq_before, &min_st, &max_st);
+				 compile_clause(p, &rel, ri, prev_max_raising <= SIFT_BQ_SCAN, &imply_idx, &bq_stage))
+			qual_stage_range(p, &bq_in, idx_before, imply_idx, vq_before, text_before, tid_before, list_length(p->batch_quals) > bq_before, bq_stage, &min_st, &max_st);
 		else
 		{
 			p->why = AGG_REFUSE_WHERE;

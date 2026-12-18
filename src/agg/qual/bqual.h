@@ -30,6 +30,7 @@ typedef enum SiftBqStage
 
 /* The clause is one the machine runs over the columns of the input (a relation as the planner or the executor opened it): true */
 extern bool sift_agg_bq_plan_ok(PlannerInfo *root, const SiftAggInput *in, const Expr *clause);
+extern int	sift_agg_bq_plan_stage(PlannerInfo *root, const SiftAggInput *in, const Expr *clause);
 extern int	sift_agg_bq_clause_stage(const SiftAggInput *in, const Expr *clause);
 extern bool sift_agg_bq_vx_stable(const SiftAggInput *in, const List *quals);
 
@@ -38,6 +39,7 @@ extern int64 sift_agg_bq_step(const Expr *clause);
 
 /* The clause is one PostgreSQL's executor evaluates row by row (agg/qual/pg.h): neither a text qual of the bytes nor one the machine runs */
 extern bool sift_agg_bq_runs_pg(const SiftAggInput *in, const Expr *clause);
+extern List *sift_agg_bq_pg_clauses(const IndexOptInfo *ix, const List *vqual);
 
 /* The vector of a column of the input for the batches of the scan, or NULL when the scan does not decode it */
 typedef const SiftVec *(*SiftAggBqCol) (void *arg, const SiftAggInCol *col);

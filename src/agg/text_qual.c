@@ -8,13 +8,14 @@
 #include "nodes/nodeFuncs.h"
 #include "utils/lsyscache.h"
 
+#include "agg/agg.h"
 #include "agg/ht/ht.h"
 #include "agg/text_qual.h"
 
 static bool
 is_text_type(Oid t)
 {
-	t = getBaseType(t);
+	t = sift_base_type(t);
 	return t == TEXTOID || t == VARCHAROID;
 }
 
@@ -60,8 +61,8 @@ sift_text_qual_of(const Node *clause, Index relid, SiftTextQual *q, const Var **
 	Node	   *l,
 			   *r;
 
-	if (!IsA(clause, OpExpr) || list_length((op = (const OpExpr *) clause)->args) != 2 || get_func_namespace(get_opcode(op->opno)) != PG_CATALOG_NAMESPACE ||
-		(name = get_opname(op->opno)) == NULL || !sift_text_bytes_equal(op->inputcollid))
+	if (!IsA(clause, OpExpr) || list_length((op = (const OpExpr *) clause)->args) != 2 ||
+		(name = sift_pg_catalog_opname(op->opno, op->opfuncid)) == NULL || !sift_text_bytes_equal(op->inputcollid))
 		return false;
 	l = unrelabel(linitial(op->args));
 	r = unrelabel(lsecond(op->args));

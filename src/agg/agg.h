@@ -5,10 +5,45 @@
 #ifndef SIFT_AGG_H
 #define SIFT_AGG_H
 
+#include "access/htup_details.h"
+#include "access/transam.h"
+#include "catalog/pg_namespace_d.h"
+#include "catalog/pg_operator.h"
 #include "catalog/pg_type.h"
 #include "nodes/extensible.h"
 #include "nodes/nodeFuncs.h"
 #include "nodes/pathnodes.h"
+#include "utils/lsyscache.h"
+#include "utils/syscache.h"
+
+/* Bootstrap types (< FirstGenbkiObjectId) are never domains; skip pg_type syscache. */
+static inline Oid
+sift_base_type(Oid typid)
+{
+	return typid < FirstGenbkiObjectId ? typid : getBaseType(typid);
+}
+
+/* Return operator name if its implementation function is in pg_catalog, else NULL (single OPEROID lookup). */
+static inline char *
+sift_pg_catalog_opname(Oid opno, Oid opfuncid)
+{
+	HeapTuple	tup;
+	Form_pg_operator form;
+	Oid			code;
+	char	   *name = NULL;
+
+	if (!OidIsValid(opno))
+		return NULL;
+	tup = SearchSysCache1(OPEROID, ObjectIdGetDatum(opno));
+	if (!HeapTupleIsValid(tup))
+		return NULL;
+	form = (Form_pg_operator) GETSTRUCT(tup);
+	code = OidIsValid(opfuncid) ? opfuncid : form->oprcode;
+	if (OidIsValid(code) && (code < FirstGenbkiObjectId || get_func_namespace(code) == PG_CATALOG_NAMESPACE))
+		name = pstrdup(NameStr(form->oprname));
+	ReleaseSysCache(tup);
+	return name;
+}
 
 /*
  * The passes that rewrite a query before it is planned (core/jsonbuild.c) look for sub-selects, CTE references and calls; a list of constants

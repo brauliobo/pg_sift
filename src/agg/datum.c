@@ -14,6 +14,7 @@
 #include "utils/timestamp.h"
 #include "utils/uuid.h"
 
+#include "agg/agg.h"
 #include "agg/engine.h"
 #include "agg/batch.h"
 #include "agg/datum.h"
@@ -25,21 +26,21 @@
 bool
 sift_agg_type_native(Oid typid)
 {
-	return sift_agg_class(getBaseType(typid)) != SAGG_C_NONE && getBaseType(typid) != NUMERICOID;
+	return sift_agg_class(sift_base_type(typid)) != SAGG_C_NONE && sift_base_type(typid) != NUMERICOID;
 }
 
 bool
 sift_agg_type_generic(Oid typid)
 {
-	const SiftAggClass cls = sift_agg_class(getBaseType(typid));
+	const SiftAggClass cls = sift_agg_class(sift_base_type(typid));
 
-	return cls == SAGG_C_NONE || cls == SAGG_C_F64 || getBaseType(typid) == NUMERICOID;
+	return cls == SAGG_C_NONE || cls == SAGG_C_F64 || sift_base_type(typid) == NUMERICOID;
 }
 
 bool
 sift_agg_key_generic(const SiftAggSpec *s, const SiftAggCol *c)
 {
-	const bool	text_by_collation = sift_agg_class(getBaseType(c->typid)) == SAGG_C_TEXT && OidIsValid(c->collid) && !sift_text_bytes_equal(c->collid);
+	const bool	text_by_collation = sift_agg_class(sift_base_type(c->typid)) == SAGG_C_TEXT && OidIsValid(c->collid) && !sift_text_bytes_equal(c->collid);
 
 	return (sift_agg_type_generic(c->typid) || text_by_collation) && !(c->derive > 0 && s->derive[c->derive - 1].kind == SVD_EXTRACT);
 }
@@ -233,7 +234,7 @@ sift_agg_vec_datum(const SiftVec *v, uint16 r, Oid typid, int scale, bool *isnul
 void
 sift_agg_vec_put_datum(SiftVec *v, uint32 n, Oid typid, Datum d)
 {
-	typid = getBaseType(typid);
+	typid = sift_base_type(typid);
 	if (v->type == SVEC_STRVIEW)
 		sift_agg_result_put(TEXTOID, v->data, n, datumCopy(d, false, -1));
 	else if (v->type == SVEC_I32)
@@ -254,7 +255,7 @@ sift_agg_vec_type_of(Oid typid)
 {
 	if (!sift_agg_type_native(typid))
 		return SVEC_DATUM;
-	switch (sift_agg_class(getBaseType(typid)))
+	switch (sift_agg_class(sift_base_type(typid)))
 	{
 		case SAGG_C_I32:
 			return SVEC_I32;
@@ -272,7 +273,7 @@ sift_agg_vec_type_of(Oid typid)
 SiftVecType
 sift_agg_result_vec_type(Oid typid)
 {
-	switch (sift_agg_class(getBaseType(typid)))
+	switch (sift_agg_class(sift_base_type(typid)))
 	{
 		case SAGG_C_F64:
 			return SVEC_F64;
@@ -377,7 +378,7 @@ sift_agg_genkeys_new(MemoryContext cx, const SiftAggSpec *spec, bool code_text)
 			memcpy(g->spec.key, spec->key, spec->nkeys * sizeof(SiftAggCol));
 			g->scratch = sift_mem_allocset_create(cx, "sift agg generic key values");
 		}
-		g->typid[i] = getBaseType(spec->key[i].typid);
+		g->typid[i] = sift_base_type(spec->key[i].typid);
 		g->scale[i] = spec->key[i].scale;
 		g->gen[i] = sift_genkey_new(cx, g->typid[i], spec->key[i].collid);
 		get_typlenbyval(g->typid[i], &g->typlen[i], &g->typbyval[i]);

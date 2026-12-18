@@ -646,20 +646,17 @@ clause_arrays(const Expr *clause)
 
 /* per row decoded, what the quals of the scan that PostgreSQL's executor evaluates cost it, and the arrays they read */
 static Cost
-pg_qual_cost(PlannerInfo *root, const IndexOptInfo *ix, const List *vqual)
+pg_qual_cost(PlannerInfo *root, const List *pg_vquals)
 {
-	SiftAggInput in = {.indexoid = ix->indexoid};
 	Cost		per_row = 0;
 
-	sift_agg_input_init_info(&in, ix);
-	foreach_ptr(Expr, clause, (List *) vqual)
-		if (sift_agg_bq_runs_pg(&in, clause))
-		{
-			QualCost	qc;
+	foreach_ptr(Expr, clause, (List *) pg_vquals)
+	{
+		QualCost	qc;
 
-			cost_qual_eval_node(&qc, (Node *) clause, root);
-			per_row += qc.per_tuple + clause_arrays(clause) * SIFT_ARRAY_IMAGE_ROW_OPS * cpu_operator_cost;
-		}
+		cost_qual_eval_node(&qc, (Node *) clause, root);
+		per_row += qc.per_tuple + clause_arrays(clause) * SIFT_ARRAY_IMAGE_ROW_OPS * cpu_operator_cost;
+	}
 	return per_row;
 }
 
@@ -780,27 +777,24 @@ match_walker(Node *n, double *ops)
  * handed over are that share over the one of the clauses the executor tests.
  */
 static Cost
-pg_qual_rows_cost(PlannerInfo *root, const RelOptInfo *rel, const IndexOptInfo *ix, const List *vqual, double sel)
+pg_qual_rows_cost(PlannerInfo *root, const RelOptInfo *rel, const List *pg_vquals, double sel)
 {
-	SiftAggInput in = {.indexoid = ix->indexoid};
 	List	   *pg = NIL;
 	Bitmapset  *cols = NULL;
 	double		ops = 0;
 	int			a = -1;
 
-	sift_agg_input_init_info(&in, ix);
-	foreach_ptr(Expr, clause, (List *) vqual)
-		if (sift_agg_bq_runs_pg(&in, clause))
-		{
-			Node	   *own = copyObject((Node *) clause);
-
-			pull_varattnos(own, SIFT_AGG_BQ_RELID, &cols);
-			match_walker(own, &ops);
-			ChangeVarNodes(own, SIFT_AGG_BQ_RELID, rel->relid, 0);
-			pg = lappend(pg, own);
-		}
-	if (pg == NIL)
+	if (pg_vquals == NIL)
 		return 0;
+	foreach_ptr(Expr, clause, (List *) pg_vquals)
+	{
+		Node	   *own = copyObject((Node *) clause);
+
+		pull_varattnos(own, SIFT_AGG_BQ_RELID, &cols);
+		match_walker(own, &ops);
+		ChangeVarNodes(own, SIFT_AGG_BQ_RELID, rel->relid, 0);
+		pg = lappend(pg, own);
+	}
 	while ((a = bms_next_member(cols, a)) >= 0)
 		ops += vatt_ops(a + FirstLowInvalidHeapAttributeNumber);
 	return Min(sel / Max(clauselist_selectivity(root, pg, rel->relid, JOIN_INNER, NULL), sel), 1.0) * ops * cpu_operator_cost;
@@ -811,7 +805,7 @@ fill_scan_price_inputs(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *i
 					   const Bitmapset *filter, const Bitmapset *filter_leaves, const Bitmapset *read,
 					   const Bitmapset *measure, const Bitmapset *measure_leaves, const Bitmapset *filter_wide,
 					   const Bitmapset *measure_wide, bool index_cols, const double *keep,
-					   const List *vqual, const List *in_clauses)
+					   const List *pg_vquals, const List *in_clauses)
 {
 	SiftCostInputs in;
 
@@ -825,7 +819,7 @@ fill_scan_price_inputs(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *i
 		leaves_bytes(b->view, measure_leaves, true, b->io_col_row);
 	price_addresses(b, ix);
 	in = scan_inputs(b);
-	in.qual_row = pg_qual_cost(root, ix, vqual) + in_lists_cost(b->view, ix, index_cols, in_clauses) +
+	in.qual_row = pg_qual_cost(root, pg_vquals) + in_lists_cost(b->view, ix, index_cols, in_clauses) +
 		image_ops(root, rel, ix, bms_union(filter, measure), index_cols) * cpu_operator_cost;
 	return in;
 }
@@ -878,10 +872,14 @@ agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const Sift
 	price.rows_in_units = Max(b.f_prune * b.table_rows, b.surv);
 	measure = bms_difference(read, filter);
 	measure_leaves = bms_del_members(measure_leaves, filter_leaves);
-	price.in = fill_scan_price_inputs(root, rel, ix, &b, filter, filter_leaves, read, measure, measure_leaves, keys, keys, true, keep,
-									  spec->vqual, spec->indexqual);
-	price.selectivity = Min(b.surv / (price.in.g_eff * sift_f2_granule_rows()), 1.0);
-	price.in.qual_row += derive_row * price.selectivity + pg_qual_rows_cost(root, rel, ix, spec->vqual, price.selectivity);
+	{
+		List	   *pg_vquals = sift_agg_bq_pg_clauses(ix, spec->vqual);
+
+		price.in = fill_scan_price_inputs(root, rel, ix, &b, filter, filter_leaves, read, measure, measure_leaves, keys, keys, true, keep,
+										  pg_vquals, spec->indexqual);
+		price.selectivity = Min(b.surv / (price.in.g_eff * sift_f2_granule_rows()), 1.0);
+		price.in.qual_row += derive_row * price.selectivity + pg_qual_rows_cost(root, rel, pg_vquals, price.selectivity);
+	}
 	/* Generic keys are hashed, probed and compared in an interner before the group lookup. */
 	for (int i = 0; i < spec->nkeys; i++)
 		if (sift_agg_col_class(&spec->key[i]) == SAGG_C_DATUM)
@@ -993,7 +991,7 @@ sift_agg_scan_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, 
 	scan_bytes(root, rel, ix, sift_agg_lead_heap_att(ix), &b);
 	keep = sift_agg_card_undecided(root, rel, ix, b.view);
 	in = fill_scan_price_inputs(root, rel, ix, &b, filter, NULL, read, measure, NULL, filter, measure, false, keep,
-								vqual, rel->baserestrictinfo);
+								sift_agg_bq_pg_clauses(ix, vqual), rel->baserestrictinfo);
 	*open = open_parts_cost(SIFT_OPEN_OPS * cpu_operator_cost, stats_parts(b.view) - 1.0, b.table_rows);
 	sift_agg_choose_workers(&in, Min(b.surv / (in.g_eff * sift_f2_granule_rows()), 1.0), false, false, *open, 0, &startup, total);
 }

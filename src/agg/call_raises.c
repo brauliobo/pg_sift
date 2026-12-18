@@ -36,6 +36,7 @@
 #include "utils/timestamp.h"
 #include "utils/typcache.h"
 
+#include "agg/agg.h"
 #include "agg/call_raises.h"
 #include "agg/int_bounds.h"
 #include "agg/qual/step.h"
@@ -246,7 +247,7 @@ build_object_raises(List *args, bool is_jsonb)
 		return true;
 	foreach_ptr(Node, a, args)
 	{
-		const Oid	t = getBaseType(exprType(a));
+		const Oid	t = sift_base_type(exprType(a));
 
 		if (i % 2 == 0)
 		{
@@ -464,7 +465,7 @@ user_range(Oid type)
 
 	if (type < FirstNormalObjectId)
 		return false;
-	t = getBaseType(type);
+	t = sift_base_type(type);
 	return t >= FirstNormalObjectId && (type_is_range(t) || type_is_multirange(t));
 }
 
@@ -537,7 +538,7 @@ user_compared(Oid type, int depth)
 		default:
 			break;
 	}
-	t = getBaseType(type);
+	t = sift_base_type(type);
 	elem = get_element_type(t);
 
 	if (t == RECORDOID)
@@ -578,7 +579,7 @@ agg_node_raises_itself(Node *n)
 		case T_SubscriptingRef:
 			return ((SubscriptingRef *) n)->refassgnexpr != NULL || get_typsubscript(((SubscriptingRef *) n)->refcontainertype, &elem) >= FirstNormalObjectId;
 		case T_JsonIsPredicate:
-			return getBaseType(exprType(((JsonIsPredicate *) n)->expr)) == BYTEAOID;
+			return sift_base_type(exprType(((JsonIsPredicate *) n)->expr)) == BYTEAOID;
 		default:
 			return false;
 	}

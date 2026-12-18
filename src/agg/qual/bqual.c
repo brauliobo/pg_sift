@@ -110,6 +110,25 @@ text_slot(SiftAggInput *in, const Expr *clause, SiftTextQual *q)
 	return sift_text_qual_of((const Node *) clause, SIFT_AGG_BQ_RELID, q, &column) ? sift_agg_input_add_text(in, column) : -1;
 }
 
+int
+sift_agg_bq_plan_stage(PlannerInfo *root, const SiftAggInput *in, const Expr *clause)
+{
+	SiftAggInput scratch = *in;
+	SiftTextQual q;
+	const Var  *col;
+	bool		local;
+
+	if (text_slot(&scratch, clause, &q) >= 0)
+		return SIFT_BQ_TEXT;
+	if (sift_agg_pgexpr_exec((const Node *) clause))
+		return sift_agg_pgqual_plan_ok(root, in, clause) ? SIFT_BQ_PGX : -1;
+	if (sift_agg_calendar_step((const Node *) clause, SIFT_AGG_BQ_RELID, &col, &local) > 0)
+		return machine_runs(in, clause) || sift_agg_pgqual_plan_ok(root, in, clause) ? SIFT_BQ_STEP : -1;
+	if (machine_runs(in, clause))
+		return SIFT_BQ_VX;
+	return sift_agg_pgqual_plan_ok(root, in, clause) ? SIFT_BQ_PG : -1;
+}
+
 bool
 sift_agg_bq_plan_ok(PlannerInfo *root, const SiftAggInput *in, const Expr *clause)
 {
@@ -193,6 +212,21 @@ sift_agg_bq_runs_pg(const SiftAggInput *in, const Expr *clause)
 	SiftTextQual q;
 
 	return text_slot(&scratch, clause, &q) < 0 && (sift_agg_pgexpr_exec((const Node *) clause) || !machine_runs(in, clause));
+}
+
+List *
+sift_agg_bq_pg_clauses(const IndexOptInfo *ix, const List *vqual)
+{
+	SiftAggInput in = {.indexoid = ix->indexoid};
+	List	   *pg = NIL;
+
+	if (vqual == NIL)
+		return NIL;
+	sift_agg_input_init_info(&in, ix);
+	foreach_ptr(Expr, clause, (List *) vqual)
+		if (sift_agg_bq_runs_pg(&in, clause))
+			pg = lappend(pg, clause);
+	return pg;
 }
 
 static BqText *

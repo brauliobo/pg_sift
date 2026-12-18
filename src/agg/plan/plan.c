@@ -294,7 +294,7 @@ agg_kind_of(const AggPlan *p, const Aggref *unfiltered, SiftAggCall *g)
 		g->kind = SAGG_COUNT_STAR;
 	else if (g->kind == SAGG_COUNT_DISTINCT && p->elem_rel != NULL && !p->ext_on_keeps_fact && sift_agg_distinct_key_of_row(unfiltered, p->rel) &&
 			 !mapped_distinct_cells(p) &&
-			 sift_agg_kind_takes(SAGG_COUNT_ROWS, getBaseType(exprType((const Node *) linitial_node(TargetEntry, unfiltered->args)->expr))))
+			 sift_agg_kind_takes(SAGG_COUNT_ROWS, sift_base_type(exprType((const Node *) linitial_node(TargetEntry, unfiltered->args)->expr))))
 		g->kind = SAGG_COUNT_ROWS;
 	return true;
 }
@@ -568,7 +568,7 @@ key_of(AggPlan *p, Expr *source, SiftAggCol *k)
 {
 	Expr	   *value = uncollated(source);
 	Expr	   *e = sift_agg_plan_json_vars(p, value, true);
-	const Oid	typid = getBaseType(exprType((Node *) e));
+	const Oid	typid = sift_base_type(exprType((Node *) e));
 	const SiftAggRel rel = sift_agg_plan_rel(p);
 
 	if (sift_agg_score_col(p, e, k))
@@ -586,7 +586,7 @@ key_of(AggPlan *p, Expr *source, SiftAggCol *k)
 static bool
 compile_key(AggPlan *p, Expr *source, SiftAggCol *k)
 {
-	return key_of(p, source, k) && (sift_agg_col_class(k) != SAGG_C_DATUM || sift_genkey_supported(getBaseType(k->typid)));
+	return key_of(p, source, k) && (sift_agg_col_class(k) != SAGG_C_DATUM || sift_genkey_supported(sift_base_type(k->typid)));
 }
 
 bool

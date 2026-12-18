@@ -9,6 +9,7 @@
 #include "utils/builtins.h"
 #include "utils/datum.h"
 
+#include "agg/agg.h"
 #include "agg/vexpr/ext.h"
 #include "agg/vexpr/str.h"
 #include "core/collation.h"
@@ -64,7 +65,7 @@ vx_ext_str_const_cstr(MemoryContext keep, const char *s)
 static bool
 is_text_expr(const Node *e)
 {
-	Oid			t = getBaseType(exprType(e));
+	Oid			t = sift_base_type(exprType(e));
 
 	return t == TEXTOID || t == VARCHAROID;
 }
@@ -78,7 +79,7 @@ text_const_node(const Node *e)
 		return NULL;
 	{
 		const Const *k = (const Const *) e;
-		Oid			t = getBaseType(k->consttype);
+		Oid			t = sift_base_type(k->consttype);
 
 		return (t == TEXTOID || t == VARCHAROID) ? k : NULL;
 	}
@@ -192,7 +193,7 @@ vx_ext_op_node(SiftVexprAstCtx *ac, const OpExpr *op, const char *name)
 		return text_concat_node(ac, op->args);
 	if (strcmp(name, "->>") == 0)
 	{
-		if (getBaseType(exprType(linitial(op->args))) != JSONBOID || !is_text_expr(lsecond(op->args)))
+		if (sift_base_type(exprType(linitial(op->args))) != JSONBOID || !is_text_expr(lsecond(op->args)))
 			return NULL;
 		return pair_node(ac, op->args, SVX_JSONB_TEXT, SVEC_DATUM, SVEC_STRVIEW);
 	}
@@ -340,7 +341,7 @@ vx_ext_func_node(SiftVexprAstCtx *ac, const FuncExpr *f, const char *name)
 				   *c = NULL,
 				   *n;
 
-		if (!is_text_expr(s) || getBaseType(exprType(st)) != INT4OID || (ln != NULL && getBaseType(exprType(ln)) != INT4OID))
+		if (!is_text_expr(s) || sift_base_type(exprType(st)) != INT4OID || (ln != NULL && sift_base_type(exprType(ln)) != INT4OID))
 			return NULL;
 		if ((a = ac->conv_fn(ac->comp, s)) == NULL || (b = ac->conv_fn(ac->comp, st)) == NULL)
 			return NULL;

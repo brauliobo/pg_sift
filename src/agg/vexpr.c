@@ -17,6 +17,7 @@
 #include "utils/memutils.h"
 #include "utils/numeric.h"
 
+#include "agg/agg.h"
 #include "agg/filter/eval.h"
 #include "agg/qual/step.h"
 #include "agg/vexpr.h"
@@ -109,7 +110,7 @@ sift_agg_input_attno(const SiftAggInput *in, int col)
 static Oid
 var_type(const Var *v)
 {
-	return getBaseType(v->vartype);
+	return sift_base_type(v->vartype);
 }
 
 static int
@@ -182,7 +183,7 @@ typedef enum Domain
 static Domain
 domain_of(Oid typid)
 {
-	switch (getBaseType(typid))
+	switch (sift_base_type(typid))
 	{
 		case INT2OID: case INT4OID: case INT8OID: return DOM_INT;
 		case FLOAT4OID: case FLOAT8OID: return DOM_F64;
@@ -402,7 +403,7 @@ const_node(Comp *c, Oid typid, int32 typmod, Datum value, bool isnull)
 static SiftVexprNode *
 param_const(Comp *c, const Param *p, Datum value, bool isnull)
 {
-	if (getBaseType(p->paramtype) == NUMERICOID)
+	if (sift_base_type(p->paramtype) == NUMERICOID)
 		return numeric_datum(c, value, isnull);
 	return const_node(c, p->paramtype, p->paramtypmod, value, isnull);
 }
@@ -520,7 +521,7 @@ binary_node(Comp *c, const char *name, const OpExpr *op, const Node *l, const No
 			   *b,
 			   *n;
 	int			cmp;
-	const Oid	lt = getBaseType(exprType(l));
+	const Oid	lt = sift_base_type(exprType(l));
 	const Domain dl = domain_of(lt);
 
 	if (lt != BOOLOID && (dl == DOM_NONE || dl != domain_of(exprType(r))))
@@ -559,7 +560,7 @@ binary_node(Comp *c, const char *name, const OpExpr *op, const Node *l, const No
 	n = node_args2(c, name[0] == '+' ? SVX_ADD : name[0] == '-' ? SVX_SUB : name[0] == '*' ? SVX_MUL : name[0] == '/' ? SVX_DIV : SVX_MOD, a->type, a, b);
 	if (n != NULL)
 	{
-		Oid			rt = getBaseType(op->opresulttype);
+		Oid			rt = sift_base_type(op->opresulttype);
 
 		if (rt == INT2OID)
 			n->flags |= VOP_FLAG_INT2;
@@ -575,7 +576,7 @@ op_node(Comp *c, const OpExpr *op)
 	const char *name;
 	SiftVexprNode *a;
 
-	if (get_func_namespace(get_opcode(op->opno)) != PG_CATALOG_NAMESPACE || (name = get_opname(op->opno)) == NULL)
+	if ((name = sift_pg_catalog_opname(op->opno, op->opfuncid)) == NULL)
 		return NULL;
 	if (strcmp(name, "?") == 0)
 		return jsonb_exists_node(c, op->args);
@@ -590,7 +591,7 @@ op_node(Comp *c, const OpExpr *op)
 	if (list_length(op->args) != 1 || strcmp(name, "-") != 0 || !arithmetic_ok(linitial(op->args)) || (a = conv(c, linitial(op->args))) == NULL)
 		return NULL;
 	a = node_args(c, SVX_NEG, a->type, 1, &a);
-	if (a != NULL && getBaseType(op->opresulttype) == INT2OID)
+	if (a != NULL && sift_base_type(op->opresulttype) == INT2OID)
 		a->flags |= VOP_FLAG_INT2;
 	return a;
 }
@@ -669,7 +670,8 @@ date_coerced(Node *e)
 	const FuncExpr *f = (const FuncExpr *) e;
 	const char *name;
 
-	if (!IsA(e, FuncExpr) || list_length(f->args) != 1 || get_func_namespace(f->funcid) != PG_CATALOG_NAMESPACE || (name = get_func_name(f->funcid)) == NULL ||
+	if (!IsA(e, FuncExpr) || list_length(f->args) != 1 ||
+		(f->funcid >= FirstGenbkiObjectId && get_func_namespace(f->funcid) != PG_CATALOG_NAMESPACE) || (name = get_func_name(f->funcid)) == NULL ||
 		(strcmp(name, "timestamptz") != 0 && strcmp(name, "timestamp") != 0) || exprType(linitial(f->args)) != DATEOID)
 		return NULL;
 	return linitial(f->args);
@@ -819,7 +821,7 @@ func_node(Comp *c, const FuncExpr *f)
 	SiftVexprNode *a;
 	Domain		d;
 
-	if (get_func_namespace(f->funcid) != PG_CATALOG_NAMESPACE || (name = get_func_name(f->funcid)) == NULL)
+	if ((f->funcid >= FirstGenbkiObjectId && get_func_namespace(f->funcid) != PG_CATALOG_NAMESPACE) || (name = get_func_name(f->funcid)) == NULL)
 		return NULL;
 	if (strcmp(name, "jsonb_exists") == 0)
 		return jsonb_exists_node(c, f->args);
@@ -839,7 +841,7 @@ func_node(Comp *c, const FuncExpr *f)
 		if ((a = conv(c, linitial(f->args))) == NULL)
 			return NULL;
 		a = node_args(c, SVX_ABS, a->type, 1, &a);
-		if (a != NULL && getBaseType(f->funcresulttype) == INT2OID)
+		if (a != NULL && sift_base_type(f->funcresulttype) == INT2OID)
 			a->flags |= VOP_FLAG_INT2;
 		return a;
 	}
