@@ -15,8 +15,7 @@
 
 #include "agg/kern/kern.h"
 #include "col/f2/scan/bridge_core.h"
-#include "col/f2/scan/ord_stream.h"
-#include "col/f2/scan/par_int.h"
+#include "col/f2/scan/ord_int.h"
 #include "col/f2/cache.h"
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/key_sig.h"
@@ -572,13 +571,13 @@ price_filter(Relation rel, const F2Scan *s, SiftF2PartPin *pin, const PartPreds 
 }
 
 bool
-part_open(Relation rel, F2Scan *s, const SiftColSchema *schema, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 snap_manifest_ver, SiftF2PartPin *pin, Snapshot snap, uint32 only_g, PartCx *cx)
+part_open_slot(Relation rel, F2Scan *s, SiftCdiMapSlot *slot, const SiftColSchema *schema, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 snap_manifest_ver, SiftF2PartPin *pin, Snapshot snap, uint32 only_g, PartCx *cx)
 {
 	const bool	patched = tv != NULL ? tv->has_col_delta : false;
 
 	cx->pin = pin;
-	cx->pp.exc = sift_cdi_pin_exceptions(s, rel, schema, e, tv, snap_manifest_ver, pin, snap, only_g, &cx->pp.nexc);
-	cx->pp.patch = sift_cdi_scan_patches(s, schema, &cx->pp.npatch);
+	cx->pp.exc = sift_cdi_pin_exceptions(s, slot, rel, schema, e, tv, snap_manifest_ver, pin, snap, only_g, &cx->pp.nexc, &cx->pp.cd_map);
+	cx->pp.patch = sift_cdi_part_patches(s, cx->pp.cd_map, schema, &cx->pp.npatch);
 	if (!sift_f2_scan_part_preds(rel, s, schema, pin->part, cx->pp.exc, cx->pp.nexc, &cx->pp))
 	{
 		F2_STAT(part_pruned);
@@ -593,6 +592,12 @@ part_open(Relation rel, F2Scan *s, const SiftColSchema *schema, const SiftPartit
 	s->tids_unneeded &= !patched;
 	s->cands = sift_f2_scan_point(rel, s, schema, pin, patched, &cx->pc);
 	return true;
+}
+
+bool
+part_open(Relation rel, F2Scan *s, const SiftColSchema *schema, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 snap_manifest_ver, SiftF2PartPin *pin, Snapshot snap, uint32 only_g, PartCx *cx)
+{
+	return part_open_slot(rel, s, NULL, schema, e, tv, snap_manifest_ver, pin, snap, only_g, cx);
 }
 
 static void

@@ -324,14 +324,15 @@ sift_cdi_point_pred(Relation rel, const F2Scan *s)
 }
 
 static bool
-point_map(F2Scan *s, Relation rel, const SiftColSchema *schema, const SiftPartitionEntry *e,
-		  const SiftPartTailView *tv, uint64 ver, SiftF2PartPin *pin, Snapshot snap, uint32 g)
+point_map(F2Scan *s, SiftCdiMapSlot *slot, Relation rel, const SiftColSchema *schema, const SiftPartitionEntry *e,
+		  const SiftPartTailView *tv, uint64 ver, SiftF2PartPin *pin, Snapshot snap, uint32 g, const SiftColDeltaPartMap **map_out)
 {
 	const SiftColPred *p = sift_cdi_point_pred(rel, s);
 	SiftColDeltaTarget target = {.part_gen = pin->part_gen,.granule_id = g};
 	SiftColDeltaCollector *collector;
 	SiftColDeltaOps ops;
 	SiftCdiScan *cd;
+	SiftCdiMapSlot *dst;
 	MemoryContext old;
 	int			row;
 
@@ -342,14 +343,17 @@ point_map(F2Scan *s, Relation rel, const SiftColSchema *schema, const SiftPartit
 		return false;
 	target.row_ordinal = row;
 	cd = scan_state(s, schema, snap);
-	slot_drop(&cd->own);
-	old = MemoryContextSwitchTo(cd->own.cx);
+	dst = slot != NULL ? slot : &cd->own;
+	slot_drop(dst);
+	old = MemoryContextSwitchTo(dst->cx);
 	collector = sift_col_delta_collector_new();
 	sift_col_delta_ops_make(&ops, &cd->xc, snapshot_sees);
 	sift_col_delta_point(rel, e->part_id, tv, ver, &target, &ops, collector);
-	cd->own.map = sift_col_delta_part_map_take(collector, pin->part_gen, pin->part->hdr.ngranules);
+	dst->map = sift_col_delta_part_map_take(collector, pin->part_gen, pin->part->hdr.ngranules);
 	sift_col_delta_collector_free(collector);
-	cd->map = cd->own.map;
+	cd->map = dst->map;
+	if (map_out != NULL)
+		*map_out = dst->map;
 	MemoryContextSwitchTo(old);
 	return true;
 }
@@ -380,9 +384,12 @@ sift_cdi_scan_begin_part(F2Scan *s, SiftCdiMapSlot *slot, Relation rel, const Si
 
 	if (tv != NULL ? !tv->has_col_delta : (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0)
 	{
+		if (slot != NULL)
+			slot_drop(slot);
 		if (s->cd != NULL)
 		{
-			slot_drop(&s->cd->own);
+			if (slot == NULL)
+				slot_drop(&s->cd->own);
 			s->cd->map = NULL;
 		}
 		return NULL;
@@ -392,9 +399,8 @@ sift_cdi_scan_begin_part(F2Scan *s, SiftCdiMapSlot *slot, Relation rel, const Si
 }
 
 static const SiftVariantExcSummary *
-map_exceptions(F2Scan *s, const SiftColSchema *schema, const SiftVariantExcSummary *exc, int *nexc)
+map_exceptions(F2Scan *s, const SiftColDeltaPartMap *map, const SiftColSchema *schema, const SiftVariantExcSummary *exc, int *nexc)
 {
-	const SiftColDeltaPartMap *map = s->cd ? s->cd->map : NULL;
 	const SiftVariantExcSummary *out;
 	MemoryContext old;
 
@@ -409,36 +415,45 @@ map_exceptions(F2Scan *s, const SiftColSchema *schema, const SiftVariantExcSumma
 const SiftVariantExcSummary *
 sift_cdi_slot_exceptions(F2Scan *s, SiftCdiMapSlot *slot, Relation rel, const SiftColSchema *schema, const SiftPartitionEntry *e,
 						 const SiftPartTailView *tv, uint64 snap_manifest_ver, const SiftPart *part, Snapshot snap,
-						 const SiftVariantExcSummary *exc, int *nexc)
+						 const SiftVariantExcSummary *exc, int *nexc, const SiftColDeltaPartMap **map_out)
 {
-	sift_cdi_scan_begin_part(s, slot, rel, schema, e, tv, snap_manifest_ver, part, snap);
-	return map_exceptions(s, schema, exc, nexc);
+	const SiftColDeltaPartMap *map = sift_cdi_scan_begin_part(s, slot, rel, schema, e, tv, snap_manifest_ver, part, snap);
+
+	if (map_out != NULL)
+		*map_out = map;
+	return map_exceptions(s, map, schema, exc, nexc);
 }
 
 const SiftVariantExcSummary *
-sift_cdi_pin_exceptions(F2Scan *s, Relation rel, const SiftColSchema *schema, const SiftPartitionEntry *e,
-						const SiftPartTailView *tv, uint64 ver, SiftF2PartPin *pin, Snapshot snap, uint32 only_g, int *nexc)
+sift_cdi_pin_exceptions(F2Scan *s, SiftCdiMapSlot *slot, Relation rel, const SiftColSchema *schema, const SiftPartitionEntry *e,
+						const SiftPartTailView *tv, uint64 ver, SiftF2PartPin *pin, Snapshot snap, uint32 only_g, int *nexc,
+						const SiftColDeltaPartMap **map_out)
 {
 	const SiftVariantExcSummary *exc = sift_f2_pin_exc(rel, pin, nexc);
+	const SiftColDeltaPartMap *map = NULL;
 
-	if (tv && tv->has_col_delta && only_g != PG_UINT32_MAX && *nexc == 0 && point_map(s, rel, schema, e, tv, ver, pin, snap, only_g))
-		return map_exceptions(s, schema, exc, nexc);
-	return sift_cdi_slot_exceptions(s, NULL, rel, schema, e, tv, ver, pin->part, snap, exc, nexc);
+	if (tv && tv->has_col_delta && only_g != PG_UINT32_MAX && *nexc == 0 && point_map(s, slot, rel, schema, e, tv, ver, pin, snap, only_g, &map))
+	{
+		if (map_out != NULL)
+			*map_out = map;
+		return map_exceptions(s, map, schema, exc, nexc);
+	}
+	return sift_cdi_slot_exceptions(s, slot, rel, schema, e, tv, ver, pin->part, snap, exc, nexc, map_out);
 }
 
 const SiftVariantExcSummary *
-sift_cdi_scan_patches(const F2Scan *s, const SiftColSchema *schema, int *npatch)
+sift_cdi_part_patches(const F2Scan *s, const SiftColDeltaPartMap *map, const SiftColSchema *schema, int *npatch)
 {
 	MemoryContext old;
 	const SiftVariantExcSummary *out;
 
-	if (s->cd == NULL || s->cd->map == NULL)
+	if (s->cd == NULL || map == NULL)
 	{
 		*npatch = 0;
 		return NULL;
 	}
 	old = MemoryContextSwitchTo(s->cx);
-	out = sift_cdi_exceptions(s->cd->map, NULL, 0, s->cd->pruned_leaf, schema->ncols, npatch);
+	out = sift_cdi_exceptions(map, NULL, 0, s->cd->pruned_leaf, schema->ncols, npatch);
 	MemoryContextSwitchTo(old);
 	return out;
 }

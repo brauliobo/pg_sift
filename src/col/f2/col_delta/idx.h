@@ -124,15 +124,6 @@ struct F2Scan;
 struct SiftColSchema;
 typedef struct SiftCdiScan SiftCdiScan;
 
-/*
- * The exceptions of the part (exc, *nexc of them) as the scan of the snapshot must read them: with an exception for every granule whose leaf a predicate reads and a patch of the chain changes.
- * Called for each part a scan reads, before its predicates are judged on its zones, dictionaries and chunks.
- */
-extern const SiftColPred *sift_cdi_point_pred(Relation rel, const struct F2Scan *s);
-extern const SiftVariantExcSummary *sift_cdi_pin_exceptions(struct F2Scan *s, Relation rel, const struct SiftColSchema *schema, const SiftPartitionEntry *e,
-															const SiftPartTailView *tv, uint64 ver, SiftF2PartPin *pin, Snapshot snap, uint32 only_g, int *nexc);
-extern const SiftVariantExcSummary *sift_cdi_scan_patches(const struct F2Scan *s, const struct SiftColSchema *schema, int *npatch);
-
 /* The overlay of one part a reader keeps, built in cx: a scan keeps one, and each cursor of an ordered scan one of its own, so that a merge of parts builds the overlay of each part once */
 typedef struct SiftCdiMapSlot
 {
@@ -144,6 +135,16 @@ typedef struct SiftCdiMapSlot
 } SiftCdiMapSlot;
 
 /*
+ * The exceptions of the part (exc, *nexc of them) as the scan of the snapshot must read them: with an exception for every granule whose leaf a predicate reads and a patch of the chain changes.
+ * Called for each part a scan reads, before its predicates are judged on its zones, dictionaries and chunks.
+ */
+extern const SiftColPred *sift_cdi_point_pred(Relation rel, const struct F2Scan *s);
+extern const SiftVariantExcSummary *sift_cdi_pin_exceptions(struct F2Scan *s, SiftCdiMapSlot *slot, Relation rel, const struct SiftColSchema *schema, const SiftPartitionEntry *e,
+															const SiftPartTailView *tv, uint64 ver, SiftF2PartPin *pin, Snapshot snap, uint32 only_g, int *nexc,
+															const SiftColDeltaPartMap **map_out);
+extern const SiftVariantExcSummary *sift_cdi_part_patches(const struct F2Scan *s, const SiftColDeltaPartMap *map, const struct SiftColSchema *schema, int *npatch);
+
+/*
  * The overlay of the part the scan reads now, kept in slot (NULL: the scan's own), before anything of its granules is judged: the map of the part read before never answers for this one. NULL
  * where the snapshot sees no patch of the part
  */
@@ -152,7 +153,8 @@ extern const SiftColDeltaPartMap *sift_cdi_scan_begin_part(struct F2Scan *s, Sif
 
 /* The same with the overlay kept in slot (NULL: the scan's own) */
 extern const SiftVariantExcSummary *sift_cdi_slot_exceptions(struct F2Scan *s, SiftCdiMapSlot *slot, Relation rel, const struct SiftColSchema *schema, const SiftPartitionEntry *e,
-															 const SiftPartTailView *tv, uint64 snap_manifest_ver, const SiftPart *part, Snapshot snap, const SiftVariantExcSummary *exc, int *nexc);
+															 const SiftPartTailView *tv, uint64 snap_manifest_ver, const SiftPart *part, Snapshot snap, const SiftVariantExcSummary *exc, int *nexc,
+															 const SiftColDeltaPartMap **map_out);
 
 /* The patches the snapshot sees of granule g laid over its decoded views and addresses; true when an address changed, so that the granule's range of addresses does not tell it holds no pending delete */
 extern bool sift_cdi_scan_patch(struct F2Scan *s, const struct SiftColSchema *schema, uint32 g, ColView *views, uint64 *tids, int n, MemoryContext cx);

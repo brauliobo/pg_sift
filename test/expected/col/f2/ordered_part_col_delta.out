@@ -8,7 +8,7 @@ ios_full: node=Index Only Scan sort=f heap_fetches=0
 ios_lim80: node=Index Only Scan sort=f heap_fetches=0
 ios_desc80: node=Index Only Scan sort=f heap_fetches=0
 80
-one_build_per_cursor|4|f
+one_build_per_cursor|2|t
 full_asc: extra=0 missing=0 order_diff=0
 lim40: extra=0 missing=0 order_diff=0
 lim80: extra=0 missing=0 order_diff=0

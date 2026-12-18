@@ -141,6 +141,7 @@ ord_row_at(const SiftOrdStream *os, const OrdCursor *c, int i)
 	return (OrdRow *) (c->rows + (Size) i * os->stride);
 }
 
+extern bool part_open_slot(Relation rel, F2Scan *s, SiftCdiMapSlot *slot, const SiftColSchema *schema, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 snap_manifest_ver, SiftF2PartPin *pin, Snapshot snap, uint32 only_g, PartCx *cx);
 extern void sift_f2_sort_begin(F2Scan *s, const SiftOrdStream *os);
 extern void sift_f2_ord_end(F2Scan *s);
 extern TupleDesc sift_f2_sort_tupdesc(const F2Scan *s, const SiftOrdStream *os, bool fwd,

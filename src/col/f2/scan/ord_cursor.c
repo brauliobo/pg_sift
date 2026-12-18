@@ -366,16 +366,14 @@ cur_load(SiftOrdStream *os, OrdCursor *c, OrdReq q, bool fwd)
 		return;
 	}
 	{
-		int			nexc = c->pcx.pp.nexc;
-		const SiftVariantExcSummary *exc = sift_cdi_slot_exceptions(s, &c->cd_map, os->rel, os->schema, c->e, c->tv, c->manifest_ver, c->pin->part, os->snap, c->pcx.pp.exc, &nexc);
+		const SiftColDeltaPartMap *prev = sift_cdi_scan_swap_map(s, c->pcx.pp.cd_map);
 
-		if (exc != c->pcx.pp.exc)
-			pfree((void *) exc);
+		g = ord_cur_granule(c, q.w.gi);
+		s->cands = c->cands;
+		s->rowwin = (SiftF2RowWin) {q.w.lo, q.w.hi, q.keep, fwd, fwd ? q.w.hi : q.w.lo};
+		scan_span(os->rel, s, os->schema, c->pin, &c->pcx.pp, g, g + 1, c->px, os->snap);
+		sift_cdi_scan_swap_map(s, prev);
 	}
-	g = ord_cur_granule(c, q.w.gi);
-	s->cands = c->cands;
-	s->rowwin = (SiftF2RowWin) {q.w.lo, q.w.hi, q.keep, fwd, fwd ? q.w.hi : q.w.lo};
-	scan_span(os->rel, s, os->schema, c->pin, &c->pcx.pp, g, g + 1, c->px, os->snap);
 	if (fwd)
 		c->win.hi = s->rowwin.end;
 	else

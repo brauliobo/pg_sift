@@ -162,12 +162,15 @@ typedef struct F2Scan
 	const SiftPinReplayGranule *preloaded;
 } F2Scan;
 
+struct SiftColDeltaPartMap;
+
 /* What a scan knows of the predicates for one part: the dictionaries of its strings, the skipping indexes, the predicates that run on its chunks */
 typedef struct PartPreds
 {
 	SiftSkipReader *skip;
 	SiftSkipQuery **sq;
 	SiftCfiltPred *cf;			/* a copy of the scan's, with the dictionary of the part tested once */
+	const struct SiftColDeltaPartMap *cd_map;	/* column delta overlay bound to this part (NULL: unpatched or admitted unpatched replay) */
 	const SiftVariantExcSummary *exc;	/* the leaves of the part that hold a value the chunks cannot judge, with those a column patch rewrites */
 	int			nexc;
 	const SiftVariantExcSummary *patch;	/* column delta patches only (no SEC_VARIANT_EXC): key-exists checks these alone */
