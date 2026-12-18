@@ -56,6 +56,7 @@ sift_scope_build_begin(const SiftScopeBuildSpec *spec, SiftScopePairMap *pm)
 	b->spec.flags = b->nrings > 1 ? b->spec.flags | SIFT_SMETA_MULTI_TOPK : b->spec.flags & ~SIFT_SMETA_MULTI_TOPK;
 	b->budget = spec->mem_budget > 0 ? spec->mem_budget : SIFT_SCOPE_BUILD_MEM_DEF;
 	sift_mem_init_sub(&b->mem, "scope_build", cx, false, b->budget);
+	b->mem.parent = spec->envelope;
 	b->reset_cb.func = sift_scope_build_reset_cb;
 	b->reset_cb.arg = b;
 	MemoryContextRegisterResetCallback(cx, &b->reset_cb);

@@ -369,10 +369,13 @@ extern void sift_sbld_time_emit(SiftScopeBuild *b, struct SiftEmitStream *st, Ke
 extern void sift_sbld_unspill(SiftScopeBuild *b, KeyAcc *k, const SiftScopeSection *sec,
 							  const SiftScopeSection *nodes, uint32 nnodes);
 /*
- * Measures what the build holds: acc_limit is the budget less the rest of the build (its pools, and the largest granule so far), and acc_room is that
+ * Measures what the build holds: acc_limit is the budget less the rest of the build (its pools, and the largest granule so far), within the soft limit of
+ * its envelope less what the owner holds there (the pairs, the scan, the output), and acc_room is that
  * in the bytes the accounting counts, scaled by what acc_cx has allocated: the room eviction works to until the next measure, at the end of a granule.
  */
 extern void sift_sbld_measure(SiftScopeBuild *b);
+/* The bytes the builder may hold beside its used ones: its budget, within the soft limit of its envelope less what the owner holds there (samples the envelope) */
+extern Size sift_sbld_room(SiftScopeBuild *b, Size used);
 extern bool sift_sbld_over_budget(const SiftScopeBuild *b);
 extern void sift_sbld_enforce_budget(SiftScopeBuild *b);
 /* Brings the accumulators back under acc_room: flushes open nodes, then drops month cubes; true when what the keys hold still passes it */

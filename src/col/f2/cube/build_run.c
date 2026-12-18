@@ -825,7 +825,7 @@ sift_sbld_run_cut(SiftScopeBuild *b)
 {
 	b->stats.split_granules += b->in_granule;
 	b->stats.between_granules += !b->in_granule;
-	(void) sift_mem_used(&b->mem);
+	(void) sift_sbld_room(b, sift_mem_used(&b->mem));
 	run_write(b);
 	sift_mem_reset_release(b->acc_cx);
 	sift_sbld_run_begin(b);

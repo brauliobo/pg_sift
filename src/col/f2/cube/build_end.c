@@ -547,15 +547,17 @@ uint64
 sift_sbld_stream_room(SiftScopeBuild *b)
 {
 	const Size	used = sift_mem_used(&b->mem);
+	const Size	room = sift_sbld_room(b, used);
 
-	return Max((b->budget - Min(used, b->budget)) / SIFT_EMIT_STREAM_NPOOLS, (Size) BLCKSZ);
+	return Max((room - Min(used, room)) / SIFT_EMIT_STREAM_NPOOLS, (Size) BLCKSZ);
 }
 
 static void
 update_stream_room(SiftScopeBuild *b, SiftEmitStream *st)
 {
-	const uint64 total = (uint64) sift_mem_used(&b->mem), st_used = sift_emit_stream_mem_used(st), non_st = total > st_used ? total - st_used : 0;
-	uint64		cap = Min(b->budget > non_st ? (uint64) b->budget - non_st : 0, (uint64) b->budget / 2);
+	const uint64 total = (uint64) sift_mem_used(&b->mem), room = sift_sbld_room(b, total), st_used = sift_emit_stream_mem_used(st),
+				non_st = total > st_used ? total - st_used : 0;
+	uint64		cap = Min(room > non_st ? room - non_st : 0, room / 2);
 
 	if (temp_file_limit != 0 && b->spec.pool_limit > 0 && b->spec.pool_limit < cap / SIFT_EMIT_STREAM_NPOOLS)
 		cap = b->spec.pool_limit * SIFT_EMIT_STREAM_NPOOLS;

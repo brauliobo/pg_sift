@@ -665,6 +665,7 @@ typedef struct SiftScopeBuildSpec
 	uint8      *em_hll;
 	volatile uint32 *em_dropped;	/* optional shared parallel abort flag for entity_month */
 	uint64	   *end_peak_bytes;		/* optional peak bytes of build context tree during build_end */
+	struct SiftMemTracker *envelope;	/* optional: what the build holds with its owner (pairs, scan, pools): the keys take what it leaves of its budget */
 	int64	  **dirty_keys_out;		/* optional out: sorted keys rewritten by partial refresh (NULL on full rebuild) */
 	uint32	   *ndirty_keys_out;
 	bool		(*rebuild_cost) (void *arg, const int64 *keys, uint32 nkeys, uint64 reread, uint64 live);

@@ -232,6 +232,7 @@ build_claimed(SiftScopeCursor *scan, ParShared *sh, SiftHandoffWriter *w, SiftMe
 	sift_f2s_cursor_source(scan);
 	spec.source = &scan->source;
 	build_budget(&spec, mem);
+	spec.envelope = mem;
 	spec.map_meas = &maps;
 	spec.list_meas = &lists;
 	spec.output = &out;
@@ -932,6 +933,7 @@ fill_build(ParShared *sh, const SiftF2ScopeCfg *cfg, int excl_leaf, const SiftSc
 	sh->spec.output = sh->spec.scratch = NULL;
 	sh->spec.em_dropped = NULL;
 	sh->spec.end_peak_bytes = NULL;
+	sh->spec.envelope = NULL;
 	sh->spec.pool_budget = NULL;
 	sh->spec.mem_budget = share;
 	sh->spec.pool_limit = Min(sift_f2s_obj_limit(), share / 8);

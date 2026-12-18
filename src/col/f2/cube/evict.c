@@ -415,10 +415,44 @@ fit_l2(SiftScopeBuild *b, Size room)
 	return dropped;
 }
 
+/* What flushing open nodes may add to the keys past acc_limit, as it materializes their level-2 cubes, before a run is cut (sift_sbld_evict_if_over) */
+static inline Size
+evict_slack(Size limit)
+{
+	return Max(limit / 4, (Size) (256 * 1024));
+}
+
+/* The most the keys may be admitted to so that what eviction adds past it stays within room */
+static inline Size
+evict_admit(Size room)
+{
+	return Min(room / 5 * 4, room > evict_slack(0) ? room - evict_slack(0) : 0);
+}
+
 static inline Size
 acc_limit_floor(const SiftScopeBuild *b)
 {
 	return Min(b->budget / 8, (Size) (256 * 1024));
+}
+
+/* What the envelope of the build leaves the builder of its soft limit beside what the owner holds there (the pairs, the scan, the output) */
+static Size
+envelope_room(const SiftScopeBuild *b, Size used)
+{
+	SiftMemTracker *env = b->spec.envelope;
+	Size		outside;
+
+	if (env == NULL)
+		return SIZE_MAX;
+	outside = sift_mem_used(env);
+	outside = outside > used ? outside - used : 0;
+	return env->soft_limit > outside ? env->soft_limit - outside : 0;
+}
+
+Size
+sift_sbld_room(SiftScopeBuild *b, Size used)
+{
+	return Min(b->budget, envelope_room(b, used));
 }
 
 void
@@ -428,7 +462,8 @@ sift_sbld_measure(SiftScopeBuild *b)
 	const Size	acc = MemoryContextMemAllocated(b->acc_cx, true);
 	const Size	gran = MemoryContextMemAllocated(b->gran_cx, true);
 	const Size	held = used - acc - gran + (b->gran_peak = Max(b->gran_peak, gran));
-	const Size	share = b->budget > held ? b->budget - held : 0;
+	const Size	room = envelope_room(b, used);
+	const Size	share = Min(b->budget > held ? b->budget - held : 0, evict_admit(room > held ? room - held : 0));
 	const Size	eff = sift_mem_shared_pressure(&b->mem) == SIFT_MEM_OK ? share : share / 2;
 
 	b->acc_limit = Max(eff, acc_limit_floor(b));
@@ -485,7 +520,7 @@ sift_sbld_evict_if_over(SiftScopeBuild *b)
 #endif
 	const bool	can_drop_l2 = l2_can_drop(b);
 	const bool	can_cut = sift_sbld_runs_allowed(b);
-	const Size	cut_cap = b->acc_limit + Max(b->acc_limit / 4, (Size) (256 * 1024));
+	const Size	cut_cap = b->acc_limit + evict_slack(b->acc_limit);
 
 	for (uint32 iter = 0; iter < b->nactive * 2 + 1; iter++)
 	{

@@ -517,7 +517,8 @@ infer_frontier_maps(const SiftScopeCursor *scan, SiftF2ScopeCfg *cfg, SiftScopeM
 }
 
 static SiftManifestScopeRef
-build_summary_parts(const SiftScopeStorage *storage, SiftScopeCursor *scan, SiftF2ScopeCfg *cfg, SiftF2ScopePar *par, bool keep_pairs, uint32 flags, SiftPartDesc *summary)
+build_summary_parts(const SiftScopeStorage *storage, SiftScopeCursor *scan, SiftF2ScopeCfg *cfg, SiftF2ScopePar *par, bool keep_pairs, uint32 flags, SiftPartDesc *summary,
+					SiftMemTracker *envelope)
 {
 	Relation	rel = storage->summaries;
 	SiftF2Store *store = scan->store;
@@ -553,6 +554,7 @@ build_summary_parts(const SiftScopeStorage *storage, SiftScopeCursor *scan, Sift
 	sift_f2s_lists_infer(scan, cfg, &lists);
 	sift_f2s_spec_init(sift_scope_am_owner(storage), store, cfg, scan->snap, gen, &spec);
 	spec.flags |= flags | (cfg->mem != NULL ? SIFT_SMETA_CODED_MEM : 0);
+	spec.envelope = envelope;
 	infer_shapes(scan, &spec);
 #ifdef SIFT_TESTING
 	if (cfg->report_progress)
@@ -625,8 +627,10 @@ build_storage_summary(const SiftScopeStorage *storage, Relation heap, SiftF2Stor
 		.cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope scan part")};
 	SiftF2ScopePar *par;
 	SiftManifestScopeRef ref;
+	SiftMemTracker envelope;
 	bool		load_pairs = pairs == NULL;
 
+	sift_mem_init_sub(&envelope, "scope_summary", CurrentMemoryContext, false, sift_f2s_build_mem(cfg));
 	if (!cfg->explicit_rings)
 		cfg->nrings = cfg->time_leaf >= 0 ? 1 : 0;
 	if (load_pairs)
@@ -644,12 +648,13 @@ build_storage_summary(const SiftScopeStorage *storage, Relation heap, SiftF2Stor
 	sift_f2s_cursor_source(&scan);
 	par = sift_f2s_par_begin(storage, heap, cfg, pairs, scan.input, snap,
 		sift_f2s_maps_possible(store, cfg) ? sift_f2s_build_mem(cfg) / 8 : 0);
-	ref = build_summary_parts(storage, &scan, cfg, par, keep_pairs, flags, summary);
+	ref = build_summary_parts(storage, &scan, cfg, par, keep_pairs, flags, summary, &envelope);
 	sift_f2s_par_end(par);
 	if (load_pairs)
 		sift_spm_free(pairs);
 	sift_f2s_cursor_close(&scan);
 	MemoryContextDelete(scan.cx);
+	sift_mem_end(&envelope);
 	return ref;
 }
 
