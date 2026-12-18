@@ -124,7 +124,8 @@ EOF
 
 chmod +x "$stub_bin/pg_config" "$stub_bin/psql" "$stub_bin/docker"
 
-# Helper to run a snippet with common.bash (and optionally docker.bash) sourced.
+# Helper to run a snippet with common.bash (and optionally docker.bash) sourced. Its stdin is empty unless the
+# snippet gives one: the psql stub reads a stdin that is not a tty, and an inherited open pipe never ends.
 run_lib() {
 	local mode=$1 body=$2
 	env -i \
@@ -141,7 +142,7 @@ run_lib() {
 			. \"$REPO/test/t/lib/common.bash\"
 			trap - EXIT
 			$body
-		"
+		" </dev/null
 }
 
 assert_eq() {
@@ -290,6 +291,13 @@ out=$(run_lib "" '
 	printf "%s,%s,%s,%s\n" "$c0" "$c1" "$c2" "$c3"
 ')
 assert_eq "errors counts" "$out" "0,1,1,3"
+
+# 9. A caller's stdin that stays open (a pipe whose writer never closes it) does not reach the commands
+mkfifo "$tmp/open"
+exec {open}<>"$tmp/open"
+out=$(run_lib "" "if [[ /dev/stdin -ef '$tmp/open' ]]; then echo inherited; exit 1; fi; node_psql n1 -c 'SELECT 1'" <&"$open")
+assert_eq "open caller stdin" "$out" "ran:SELECT 1"
+exec {open}<&-
 
 (( bad == 0 )) || exit 1
 echo "node-psql: ok"
