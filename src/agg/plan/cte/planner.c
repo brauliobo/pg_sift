@@ -7,6 +7,30 @@
 
 planner_hook_type cte_prev_planner_hook;
 
+/*
+ * A union the rewrite collapses, with a plain dimension CTE the rewrite would inline: the plan to beat is the collapsed statement that keeps the CTE, as it is planned when no dimension is
+ * inlined, not the statement before the collapse. Inline, each reader of the dimension is a join the scan builds and validates; kept, the CTE is computed once and binds the route of
+ * every arm. Both statements probe each ordered index range once. NULL when the kept statement runs no aggregate scan: the dimension rewrite is then priced against the plain plan.
+ */
+static PlannedStmt *
+plan_kept_dimensions(SIFT_PLANNER_PARAMS, Query *dimensions, CteWalk *dw, MemoryContext dcx, MemoryContext caller)
+{
+	CteWalk		w = {.memo = dw->memo, .join_origins = dw->join_origins};
+	MemoryContext cx;
+	Query	   *kept_q = cte_prepare_cte_variant(parse, caller, "sift kept dimensions plan", true, false, &w, &cx);
+	const bool	probe_once = sift_cte_probe_once_begin();
+	PlannedStmt *kept,
+			   *best = NULL;
+
+	MemoryContextSwitchTo(caller);
+	if ((kept = cte_plan_dimension_alternative(SIFT_PLANNER_ARGS(kept_q), parse, &w, cx, NULL)) != NULL &&
+		(best = cte_plan_dimension_alternative(SIFT_PLANNER_ARGS(dimensions), parse, dw, dcx, kept)) != kept)
+		MemoryContextDelete(cx);
+	if (probe_once)
+		sift_cte_probe_once_end(false);
+	return best;
+}
+
 static PlannedStmt *
 plan_statement(SIFT_PLANNER_PARAMS)
 {
@@ -59,9 +83,13 @@ plan_statement(SIFT_PLANNER_PARAMS)
 		goto done;
 	dimensions = cte_prepare_cte_variant(parse, caller, "sift inlined dimensions plan",
 										 has_cte, sift_agg_scope, &dw, &dcx);
-	if (dw.union_collapsed &&
-		dw.scope_keys == 0 && dw.union_raising_rels == NIL &&
-		!dw.full_join_order_needed && !sift_agg_force)
+	const bool	collapsed = dw.union_collapsed && dw.scope_keys == 0 && dw.union_raising_rels == NIL &&
+		!dw.full_join_order_needed && !sift_agg_force;
+
+	if (collapsed && dw.plain_dimension &&
+		(best = plan_kept_dimensions(SIFT_PLANNER_ARGS(parse), dimensions, &dw, dcx, caller)) != NULL)
+		goto done;
+	if (collapsed)
 	{
 		MemoryContextSwitchTo(caller);
 		best = cte_plan_dimension_alternative(SIFT_PLANNER_ARGS(dimensions), parse, &dw, dcx, NULL);
