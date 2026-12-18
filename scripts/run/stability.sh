@@ -48,8 +48,12 @@ expand() { # the {seeds:KEY:COUNT:SLOT} of a command
 
 steps=() # est TAB step TAB budget TAB cluster TAB command, longest first
 while IFS=$'\t' read -r step budget cluster est cmd; do
-	[[ $step =~ $ONLY ]] && steps+=("$est"$'\t'"$step"$'\t'"$budget"$'\t'"$cluster"$'\t'"$(expand "$cmd")")
+	if [[ $step =~ $ONLY ]]; then
+		expanded=$(expand "$cmd") || exit 1
+		steps+=("$est"$'\t'"$step"$'\t'"$budget"$'\t'"$cluster"$'\t'"$expanded")
+	fi
 done < <(grep -v '^[#@]' "$PLAN" | grep -v '^$')
+(( ${#steps[@]} > 0 )) || { echo "stability: --only '$ONLY' matched no steps in $PLAN" >&2; exit 2; }
 mapfile -t steps < <(printf '%s\n' "${steps[@]}" | sort -t$'\t' -k1,1nr)
 if [[ -n $LIST ]]; then
 	echo "round $ROUND, $LANES lanes"; printf '%s\n' "${steps[@]}" | awk -F'\t' '{ printf "%-22s %-28s est %4ss  %s\n", $2, $3, $1, $5 }'
@@ -72,8 +76,8 @@ lane_step() { # LANE EST STEP BUDGET CLUSTER CMD
 	local lane=$1 step=$3 budget=$4 cluster=$5 cmd=$6
 	local dir=$BASE/$step
 	mkdir -p "$dir"
-	[[ $cluster == 1 ]] && cmd="$S/pgtest.sh start >/dev/null && eval \"\$($S/pgtest.sh env)\" && { $cmd; }; rc=\$?; $S/pgtest.sh stop >/dev/null 2>&1; exit \$rc"
-	( cd "$REPO" && SIFT_TMP=$dir SIFT_PORT=$((56100 + 10 * lane)) BUDGET_SCRATCH=$dir BUDGET_LABEL=$step "$S/run/budget.sh" run "$budget" bash -c "$cmd" ) > "$dir.log" 2>&1
+	[[ $cluster == 1 ]] && cmd="$S/pgtest.sh start >/dev/null && eval \"\$($S/pgtest.sh env)\" && { $cmd; }; rc=\$?; $S/pgtest.sh stop >/dev/null 2>&1; stop_rc=\$?; (( rc != 0 )) || rc=\$stop_rc; exit \$rc"
+	( cd "$REPO" && SIFT_TMP=$dir SIFT_PORT=$((56100 + 10 * lane)) SIFT_PORT_MAX=$((56100 + 10 * lane + 9)) BUDGET_SCRATCH=$dir BUDGET_LABEL=$step "$S/run/budget.sh" run "$budget" bash -c "$cmd" ) > "$dir.log" 2>&1
 	local rc=$?
 	(( rc == 0 )) || { echo "stability: $step FAILED rc=$rc (round $ROUND)"; tail -n 15 "$dir.log"; }
 	rm -rf "$dir" "$dir.log"
