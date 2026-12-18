@@ -450,10 +450,7 @@ raising_call(const RaiseCall *c, RaiseWalk *w)
 	List	   *queries = (w->virtual_top && list_length(w->queries) == 1) ? NIL : w->queries;
 	Query	   *cur_query = queries != NIL ? (Query *) llast(queries) : NULL;
 	List	   *rtable = cur_query != NULL ? cur_query->rtable : NIL;
-	HeapTuple	tup;
-	char	   *src;
 	int			ext;
-	bool		r;
 
 	if (c->fid >= FirstNormalObjectId)
 		return !planned_constant(c, w) && !sift_bm25_call_quiet(c->fid, c->args, cur_query) &&
@@ -461,15 +458,9 @@ raising_call(const RaiseCall *c, RaiseWalk *w)
 	if (!c->inlinable && (c->fid == F_JSON_BUILD_OBJECT_ANY || c->fid == F_JSONB_BUILD_OBJECT_ANY ||
 						  c->fid == F_JSON_BUILD_ARRAY_ANY || c->fid == F_JSONB_BUILD_ARRAY_ANY))
 		return true;
-	tup = SearchSysCache1(PROCOID, ObjectIdGetDatum(c->fid));
-	SIFT_INVARIANT(HeapTupleIsValid(tup), "function %u of an expression is in pg_proc", c->fid);
-	src = TextDatumGetCString(SysCacheGetAttrNotNull(PROCOID, tup, Anum_pg_proc_prosrc));
-	r = (w->unrun && ((func_volatile(c->fid) == PROVOLATILE_VOLATILE && !agg_volatile_call_quiet(src, c->args)) ||
-					  (w->unplanned && agg_unplanned_const_call(c->fid, c->args)))) ||
-		(!planned_constant(c, w) && agg_builtin_call_raises_queries(NameStr(((Form_pg_proc) GETSTRUCT(tup))->proname), src, c->args, c->type, c->inputcollid, quals, rtable, queries, w->ignore_bc_trunc));
-	pfree(src);
-	ReleaseSysCache(tup);
-	return r;
+	return agg_builtin_fid_raises(c->fid, c->args, c->type, c->inputcollid,
+								  c->unfolded, w->in_body, w->unrun, w->unplanned,
+								  quals, rtable, queries, w->ignore_bc_trunc);
 }
 
 /* the call of a node that calls a function: DISTINCT and NULLIF call the equality of their arguments, which returns a boolean */

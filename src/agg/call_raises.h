@@ -10,6 +10,9 @@
 #include "nodes/primnodes.h"
 
 extern bool agg_builtin_call_raises_queries(const char *name, const char *src, List *args, Oid result, Oid inputcollid, Node *quals, List *rtable, List *queries, bool ignore_bc_trunc);
+extern bool agg_builtin_fid_raises(Oid fid, List *args, Oid result, Oid inputcollid,
+								   bool unfolded, int in_body, bool unrun, bool unplanned,
+								   Node *quals, List *rtable, List *queries, bool ignore_bc_trunc);
 /* -1 if fid is not a handled extension function, 0 if safe, 1 if it may raise */
 extern int	agg_ext_call_raises(Oid fid, List *args, Oid result, Oid inputcollid, bool fixed_args, Node *quals, List *rtable, List *queries, bool ignore_bc_trunc);
 extern Node *agg_inner_quals(Node *n);
@@ -49,6 +52,8 @@ extern bool agg_op_support_raises(const OpExpr *op, AggSupportRaises raises, voi
 extern bool agg_query_derives_raising(const Query *q);
 /* A value of the type is compared by a comparison of a user's: a range of a user's type, or an array or composite that holds a value of one */
 extern bool agg_type_user_compared(Oid type);
+extern bool agg_type_user_range(Oid type);
+extern bool agg_call_is_raising_name(const char *name);
 /* Whether datum_to_json[b]_internal on a value of type t raises for no value (domains, composites and arrays are not in the allowlist) */
 extern bool agg_json_value_type_safe(Oid t, bool is_jsonb);
 

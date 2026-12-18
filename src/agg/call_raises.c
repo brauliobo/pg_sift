@@ -15,6 +15,7 @@
 #include "catalog/pg_class.h"
 #include "catalog/pg_inherits.h"
 #include "catalog/pg_opfamily.h"
+#include "catalog/pg_proc.h"
 #include "catalog/pg_type_d.h"
 #include "datatype/timestamp.h"
 #include "mb/pg_wchar.h"
@@ -396,51 +397,51 @@ series_ts_op_safe(const char *name, List *args, Node *quals, List *rtable, List 
 		(series_ts_safe(ts, rtable, queries) || agg_ts_arg_safe_in_quals(ts, quals, rtable, queries, true));
 }
 
+static const char *const raising_names[] = {"int2div", "int4div", "int8div", "int24div", "int42div", "int28div", "int82div", "int48div", "int84div",
+	"int2mod", "int4mod", "int8mod", "numeric_div", "numeric_mod", "numeric_div_trunc", "float8div", "float4div", "float48div",
+	"float84div", "float4pl", "float4mi", "float4mul", "float8pl", "float8mi", "float8mul", "float48pl", "float48mi", "float48mul",
+	"float84pl", "float84mi", "float84mul", "dpow", "numeric_power", "dexp", "numeric_exp", "dlog1", "dlog10", "numeric_ln",
+	"numeric_log", "dsqrt", "numeric_sqrt", "dcbrt", "acos", "asin", "acosh", "atanh", "gamma", "lgamma", "lcm",
+	"int84", "int82", "i4toi2", "dtoi2", "dtoi4",
+	"dtoi8", "ftoi2", "ftoi4", "ftoi8", "dtof", "numeric_int2", "numeric_int4", "numeric_int8", "numeric_float4", "numeric_float8",
+	"jsonb_int2", "jsonb_int4", "jsonb_int8", "jsonb_float4", "jsonb_float8", "jsonb_numeric", "jsonb_bool", "jsonb_array_length",
+	"json_array_length", "jsonb_to_recordset", "json_to_recordset", "jsonb_to_record", "json_to_record", "jsonb_populate_recordset",
+	"json_populate_recordset", "jsonb_populate_record", "json_populate_record", "jsonb_each", "json_each", "jsonb_each_text",
+	"json_each_text", "jsonb_array_elements", "json_array_elements", "jsonb_array_elements_text", "json_array_elements_text",
+	"jsonb_object_keys", "json_object_keys", "date_bin", "timestamp_bin", "timestamptz_bin", "to_date", "to_timestamp",
+	"float8_timestamptz", "to_number",
+	"numeric_to_number", "make_date", "make_time", "make_timestamp", "make_timestamptz", "make_interval", "decode", "get_byte",
+	"set_byte", "get_bit", "set_bit", "width_bucket", "textregexeq", "textregexne", "texticregexeq", "texticregexne", "nameregexeq",
+	"nameregexne", "nameicregexeq", "nameicregexne", "regexp_match", "regexp_matches", "regexp_replace", "textregexreplace",
+	"textregexreplace_noopt", "regexp_like", "regexp_count", "regexp_instr", "regexp_substr", "regexp_split_to_array",
+	"textregexsubstr", "range_union", "range_minus", "range_constructor2", "range_constructor3", "multirange_constructor2", "nextval",
+	"currval", "setval", "lastval", "set_config", "pg_notify", "pg_convert", "pg_convert_from", "pg_convert_to",
+	"pg_current_xact_id", "txid_current", "chr", "jsonb_object", "json_object",
+	"to_tsquery", "repeat", "pg_size_bytes", "xpath",
+	"date_pli", "date_mii", "integer_pl_date", "date_mi", "date_pl_interval", "date_mi_interval", "interval_pl_date",
+	"date_timestamp", "date_timestamptz", "datetime_timestamp", "datetimetz_timestamptz", "timedate_pl", "timetzdate_pl",
+	"timestamp_pl_interval", "timestamp_mi_interval", "interval_pl_timestamp", "timestamp_mi", "timestamp_timestamptz",
+	"timestamp_zone", "timestamp_izone", "timestamp_at_local", "overlaps_timestamp",
+	"timestamptz_pl_interval", "timestamptz_mi_interval", "interval_pl_timestamptz", "timestamptz_pl_interval_at_zone",
+	"timestamptz_mi_interval_at_zone", "timestamptz_mi", "timestamptz_timestamp", "timestamptz_zone", "timestamptz_izone",
+	"timestamptz_at_local", "timetz_zone",
+	"time_pl_interval", "time_mi_interval", "timetz_pl_interval", "timetz_mi_interval", "interval_pl_time", "interval_pl_timetz",
+	"interval_pl", "interval_mi", "interval_um", "interval_mul", "interval_div", "mul_d_interval",
+	"justify_days", "justify_hours", "justify_interval", "interval_justify_days", "interval_justify_hours",
+	"interval_justify_interval", "interval_time",
+	"text_format", "text_format_nv", "textoverlay", "textoverlay_no_len", "byteaoverlay", "byteaoverlay_no_len", "bitoverlay", "bitoverlay_no_len", "jsonb_set", "jsonb_set_lax", "jsonb_insert"};
+
 static bool
 name_raises(const char *name, List *args, Node *quals, List *rtable, List *queries, bool ignore_bc_trunc)
 {
-	static const char *const names[] = {"int2div", "int4div", "int8div", "int24div", "int42div", "int28div", "int82div", "int48div", "int84div",
-		"int2mod", "int4mod", "int8mod", "numeric_div", "numeric_mod", "numeric_div_trunc", "float8div", "float4div", "float48div",
-		"float84div", "float4pl", "float4mi", "float4mul", "float8pl", "float8mi", "float8mul", "float48pl", "float48mi", "float48mul",
-		"float84pl", "float84mi", "float84mul", "dpow", "numeric_power", "dexp", "numeric_exp", "dlog1", "dlog10", "numeric_ln",
-		"numeric_log", "dsqrt", "numeric_sqrt", "dcbrt", "acos", "asin", "acosh", "atanh", "gamma", "lgamma", "lcm",
-		"int84", "int82", "i4toi2", "dtoi2", "dtoi4",
-		"dtoi8", "ftoi2", "ftoi4", "ftoi8", "dtof", "numeric_int2", "numeric_int4", "numeric_int8", "numeric_float4", "numeric_float8",
-		"jsonb_int2", "jsonb_int4", "jsonb_int8", "jsonb_float4", "jsonb_float8", "jsonb_numeric", "jsonb_bool", "jsonb_array_length",
-		"json_array_length", "jsonb_to_recordset", "json_to_recordset", "jsonb_to_record", "json_to_record", "jsonb_populate_recordset",
-		"json_populate_recordset", "jsonb_populate_record", "json_populate_record", "jsonb_each", "json_each", "jsonb_each_text",
-		"json_each_text", "jsonb_array_elements", "json_array_elements", "jsonb_array_elements_text", "json_array_elements_text",
-		"jsonb_object_keys", "json_object_keys", "date_bin", "timestamp_bin", "timestamptz_bin", "to_date", "to_timestamp",
-		"float8_timestamptz", "to_number",
-		"numeric_to_number", "make_date", "make_time", "make_timestamp", "make_timestamptz", "make_interval", "decode", "get_byte",
-		"set_byte", "get_bit", "set_bit", "width_bucket", "textregexeq", "textregexne", "texticregexeq", "texticregexne", "nameregexeq",
-		"nameregexne", "nameicregexeq", "nameicregexne", "regexp_match", "regexp_matches", "regexp_replace", "textregexreplace",
-		"textregexreplace_noopt", "regexp_like", "regexp_count", "regexp_instr", "regexp_substr", "regexp_split_to_array",
-		"textregexsubstr", "range_union", "range_minus", "range_constructor2", "range_constructor3", "multirange_constructor2", "nextval",
-		"currval", "setval", "lastval", "set_config", "pg_notify", "pg_convert", "pg_convert_from", "pg_convert_to",
-		"pg_current_xact_id", "txid_current", "chr", "jsonb_object", "json_object",
-		"to_tsquery", "repeat", "pg_size_bytes", "xpath",
-		"date_pli", "date_mii", "integer_pl_date", "date_mi", "date_pl_interval", "date_mi_interval", "interval_pl_date",
-		"date_timestamp", "date_timestamptz", "datetime_timestamp", "datetimetz_timestamptz", "timedate_pl", "timetzdate_pl",
-		"timestamp_pl_interval", "timestamp_mi_interval", "interval_pl_timestamp", "timestamp_mi", "timestamp_timestamptz",
-		"timestamp_zone", "timestamp_izone", "timestamp_at_local", "overlaps_timestamp",
-		"timestamptz_pl_interval", "timestamptz_mi_interval", "interval_pl_timestamptz", "timestamptz_pl_interval_at_zone",
-		"timestamptz_mi_interval_at_zone", "timestamptz_mi", "timestamptz_timestamp", "timestamptz_zone", "timestamptz_izone",
-		"timestamptz_at_local", "timetz_zone",
-		"time_pl_interval", "time_mi_interval", "timetz_pl_interval", "timetz_mi_interval", "interval_pl_time", "interval_pl_timetz",
-		"interval_pl", "interval_mi", "interval_um", "interval_mul", "interval_div", "mul_d_interval",
-		"justify_days", "justify_hours", "justify_interval", "interval_justify_days", "interval_justify_hours",
-		"interval_justify_interval", "interval_time",
-		"text_format", "text_format_nv", "textoverlay", "textoverlay_no_len", "byteaoverlay", "byteaoverlay_no_len", "bitoverlay", "bitoverlay_no_len", "jsonb_set", "jsonb_set_lax", "jsonb_insert"};
-
 	if (strncmp(name, "pg_advisory_", 12) == 0 || strncmp(name, "pg_try_advisory_", 16) == 0)
 		return true;
 	if (strncmp(name, "jsonb_path_", 11) == 0)
 		return strstr(name, "_opr") == NULL && (strncmp(name + 11, "match", 5) == 0 || path_call_raises(args));
 	if (strcmp(name, "numeric_int4") == 0 && safe_extract_date_int4(args, quals, rtable))
 		return false;
-	for (int i = 0; i < lengthof(names); i++)
-		if (strcmp(name, names[i]) == 0)
+	for (int i = 0; i < lengthof(raising_names); i++)
+		if (strcmp(name, raising_names[i]) == 0)
 			return !safe_int_divisor(name, args) && !agg_date_op_safe(name, args, quals, rtable, queries, ignore_bc_trunc) &&
 				!series_ts_op_safe(name, args, quals, rtable, queries);
 	return agg_int_op_overflows(name, args, quals, rtable) || (strcmp(name, "numeric") == 0 && list_length(args) == 2) || (strcmp(name, "substring") == 0 && list_length(args) == 3) ||
@@ -459,8 +460,11 @@ name_raises(const char *name, List *args, Node *quals, List *rtable, List *queri
 static bool
 user_range(Oid type)
 {
-	Oid			t = getBaseType(type);
+	Oid			t;
 
+	if (type < FirstNormalObjectId)
+		return false;
+	t = getBaseType(type);
 	return t >= FirstNormalObjectId && (type_is_range(t) || type_is_multirange(t));
 }
 
@@ -491,12 +495,52 @@ own_comparison(Oid t)
 static bool
 user_compared(Oid type, int depth)
 {
-	Oid			t = getBaseType(type);
-	Oid			elem = get_element_type(t);
+	Oid			t;
+	Oid			elem;
 	TupleDesc	td;
 	bool		r = false;
 
-	if (t == RECORDOID || depth > COMPARED_DEPTH)
+	if (depth > COMPARED_DEPTH)
+		return true;
+	switch (type)
+	{
+		case BOOLOID:
+		case INT2OID:
+		case INT4OID:
+		case INT8OID:
+		case FLOAT4OID:
+		case FLOAT8OID:
+		case NUMERICOID:
+		case TEXTOID:
+		case VARCHAROID:
+		case BPCHAROID:
+		case NAMEOID:
+		case CHAROID:
+		case BYTEAOID:
+		case DATEOID:
+		case TIMEOID:
+		case TIMETZOID:
+		case TIMESTAMPOID:
+		case TIMESTAMPTZOID:
+		case INTERVALOID:
+		case UUIDOID:
+		case JSONOID:
+		case JSONBOID:
+		case OIDOID:
+		case TIDOID:
+		case INT2ARRAYOID:
+		case INT4ARRAYOID:
+		case INT8ARRAYOID:
+		case TEXTARRAYOID:
+		case FLOAT8ARRAYOID:
+			return false;
+		default:
+			break;
+	}
+	t = getBaseType(type);
+	elem = get_element_type(t);
+
+	if (t == RECORDOID)
 		return true;
 	if (OidIsValid(elem))
 		return user_compared(elem, depth + 1);
@@ -831,10 +875,26 @@ constant_pattern_match(const char *name, List *args, Oid inputcollid)
 }
 
 bool
+agg_call_is_raising_name(const char *name)
+{
+	for (int i = 0; i < lengthof(raising_names); i++)
+		if (strcmp(name, raising_names[i]) == 0)
+			return true;
+	return false;
+}
+
+bool
+agg_type_user_range(Oid type)
+{
+	return user_range(type);
+}
+
+bool
 agg_builtin_call_raises_queries(const char *name, const char *src, List *args, Oid result, Oid inputcollid, Node *quals, List *rtable, List *queries, bool ignore_bc_trunc)
 {
 	bool		raises = !constant_pattern_match(src, args, inputcollid) &&
-		(user_range(result) || name_raises(name, args, quals, rtable, queries, ignore_bc_trunc) || name_raises(src, args, quals, rtable, queries, ignore_bc_trunc));
+		(user_range(result) || name_raises(name, args, quals, rtable, queries, ignore_bc_trunc) ||
+		 (strcmp(name, src) != 0 && name_raises(src, args, quals, rtable, queries, ignore_bc_trunc)));
 
 	foreach_ptr(Node, a, args)
 		raises |= user_compared(exprType(a), 0);
