@@ -2,17 +2,8 @@
 -- select from the table itself: here it unnests the rows of another CTE of the same WITH (which PostgreSQL inlines, one query reads it), and that one
 -- selects from the table. The shared CTE is still a shared CTE over the table, so the arms are scans and the rows are the normal plan's. An explicit
 -- MATERIALIZED is planned both ways like the default (agg_cte_materialized): sift may compute a MATERIALIZED CTE as scans of the index, once for each aggregate that reads it, when they cost less than the shared copy; the rows are the same.
-CREATE EXTENSION pg_sift_helpers;
-SET max_parallel_workers_per_gather = 0;
-SET client_min_messages = warning;
-CREATE TABLE events (id int PRIMARY KEY, parent_id int NOT NULL, ts date NOT NULL, payload jsonb) WITH (autovacuum_enabled = false);
-INSERT INTO events
-SELECT g, 1 + g % 50, date '2025-01-01' + (g * 7919 % 360),
-       CASE WHEN g % 13 = 0 THEN NULL
-            ELSE jsonb_build_object('parts', (SELECT jsonb_agg(jsonb_build_object('cat', 'cat_' || chr(97 + (g + j) % 4), 'sub', 'catg_' || chr(97 + (g * j) % 3), 'score', (g * j) % 10))
-                                              FROM generate_series(1, 1 + g % 3) j)) END
-FROM generate_series(1, 30000) g;
-CREATE INDEX events_col ON events USING sift_col (id, parent_id, ts, payload) WITH (paths = 'payload.parts[]{cat text, sub text, score float8}');
+\i test/common/sql/agg/cte/events.sql
+\set ECHO none
 CREATE TABLE dims (id int PRIMARY KEY, kind text NOT NULL);
 INSERT INTO dims SELECT g, 'cat_' || chr(97 + g % 4) FROM generate_series(1, 50) g;
 VACUUM (FREEZE, ANALYZE) events;
