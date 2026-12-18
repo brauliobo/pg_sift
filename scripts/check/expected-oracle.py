@@ -148,4 +148,5 @@ def main(a):
     return 1 if hits else 0
 
 
-sys.exit(main(sys.argv[1:]))
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))
