@@ -58,14 +58,20 @@ l0_lk=$(sql "$p" "SELECT count(*) FROM sift.parts('lk_col') WHERE level = 0")
 check "lk_col has >= 6 L0 parts queued for compaction (l0=$l0_lk)" test "$l0_lk" -ge 6
 
 sql "$p" "ALTER SYSTEM SET sift.async_maintenance = on" "SELECT pg_reload_conf()" >/dev/null || bail "enable async failed"
+wait_for "setting_is $p sift.async_maintenance on" 15 || bail "async_maintenance reload did not take effect"
+sql "$p" "SELECT sift._test_maint_rel_stats('lk_col', true)" >/dev/null || bail "reset maint rel stats failed"
 sess_open "$p" holder
 sess_say holder "BEGIN; LOCK TABLE lk IN SHARE MODE; \\echo @@locked"
-wait_for "grep -q '@@locked' '$(dir "$p")/holder.out'" 15 || bail "lock holder did not acquire SHARE lock"
+sess_wait holder '^@@locked$' 15 || bail "lock holder did not acquire SHARE lock"
 
 sql "$p" "SELECT sift._test_f2_maint_enqueue_part('lk_col', 3, part_id, key_lo) FROM sift._test_f2_partitions('lk_col') WHERE part_id = 1" >/dev/null || bail "enqueue failed"
-sleep 1
-bad_skip=$(sql "$p" "SELECT count(*) FROM sift_internal.maint_queue() WHERE relation = 'lk_col'::regclass AND last_skip = 'unsettled_dv'")
-check "lock contention is never misclassified as unsettled_dv" test "$bad_skip" -eq 0
+lock_attempt_seen() {
+	[[ $(sql "$p" "SELECT attempts FROM sift._test_maint_rel_stats('lk_col', false)") -ge 1 ]] &&
+	[[ -n $(sql "$p" "SELECT last_skip FROM sift_internal.maint_queue() WHERE relation = 'lk_col'::regclass AND part_id = 1 AND last_skip <> 'none'") ]]
+}
+wait_for lock_attempt_seen 15 || bail "maintenance worker did not attempt compaction on lk_col part 1"
+skip_reason=$(sql "$p" "SELECT last_skip FROM sift_internal.maint_queue() WHERE relation = 'lk_col'::regclass AND part_id = 1")
+check "lock contention is classified as lock_busy, never unsettled_dv (last_skip=$skip_reason)" test "$skip_reason" = "lock_busy"
 
 sess_say holder "COMMIT;"
 sess_close holder

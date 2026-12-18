@@ -55,22 +55,28 @@ await_worker() {
 	done
 	return 1
 }
-errors() { grep -cE 'deadlock detected|ERROR|TRAP|cache lookup failed|could not open relation' "$D/postgres.log"; }
+errors() { node_log lo | grep -cE 'deadlock detected|ERROR|TRAP|cache lookup failed|could not open relation' || true; }
 # injection_points_wakeup frees one waiter of a point, and a worker may have asked for another one at the same point
 release() {
 	local n
 	sql lo "SELECT injection_points_detach('$1')" >/dev/null
 	while n=$(waiting "$1"); ((n > 0)); do
 		sql lo "SELECT injection_points_wakeup('$1')" >/dev/null
-		wait_for "((\$(waiting $1) < $n))" 60
+		wait_for "((\$(waiting $1) < $n))" 60 || bail "injection point $1 waiter did not wake"
 	done
 }
-idle() { for _ in $(seq 300); do [[ $(sql lo "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'InjectionPoint'") == 0 ]] && return 0; sleep 0.1; done; return 1; }
+idle() { wait_for "[[ \$(sql lo \"SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'InjectionPoint'\") == 0 ]]" 30; }
+worker_done() {
+	local wpids=$1
+	[[ $(sql lo "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'InjectionPoint'") == 0 ]] &&
+	[[ -z $wpids || $(sql lo "SELECT count(*) FROM pg_stat_activity WHERE pid IN ($wpids) AND (xact_start IS NOT NULL OR wait_event_type = 'InjectionPoint')") == 0 ]] &&
+	[[ $(sql lo "SELECT count(*) FROM sift_internal.maint_queue()") == 0 ]]
+}
 unified_worker_waits() { [[ $(sql lo "SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'sift maintenance' AND wait_event = '$1'") -ge 1 ]]; }
 
 # race LABEL FORMAT BEFORE-POINT AFTER-POINT
 race() {
-	local label=$1 fmt=$2 before=$3 after=$4 dp
+	local label=$1 fmt=$2 before=$3 after=$4 dp wpids
 
 	"setup_$fmt" || bail "$label: setup failed"
 	sql lo "SELECT injection_points_attach('$after', 'wait')" >/dev/null
@@ -78,22 +84,22 @@ race() {
 	check "$label: a worker stops after it locked the table" await_worker "$after" "drive_$fmt"
 	[[ $fmt != f2 ]] || check "$label: it is a worker of the unified queue" unified_worker_waits "$after"
 	sql lo "DROP TABLE facts" >"$D/drop.out" 2>&1 & dp=$!
-	for _ in $(seq 100); do [[ $(sql lo "SELECT count(*) FROM pg_stat_activity WHERE query = 'DROP TABLE facts' AND wait_event_type = 'Lock'") == 1 ]] && break; sleep 0.1; done
+	wait_for "[[ \$(sql lo \"SELECT count(*) FROM pg_stat_activity WHERE query = 'DROP TABLE facts' AND wait_event_type = 'Lock'\") == 1 ]]" 30 || true
 	check "$label: the DROP TABLE is in the lock queue of the worker's table lock" test "$(sql lo "SELECT count(*) FROM pg_stat_activity WHERE query = 'DROP TABLE facts' AND wait_event_type = 'Lock'")" == 1
 	release "$after"
 	wait "$dp"
 	check "$label: the worker goes on and DROP TABLE ends" test $? == 0
 	check "$label: no error, no deadlock" test "$(errors)" == 0
-	idle
+	idle || bail "$label: injection point waiter remained after release"
 
 	"setup_$fmt" || bail "$label: second setup failed"
 	sql lo "SELECT injection_points_attach('$before', 'wait')" >/dev/null
 	"drive_$fmt"
 	check "$label: a worker stops before it locks the table" await_worker "$before" "drive_$fmt"
+	wpids=$(sql lo "SELECT pid FROM pg_stat_activity WHERE wait_event_type = 'InjectionPoint' AND wait_event = '$before'" | tr '\n' ',' | sed 's/,$//')
 	sql lo "DROP TABLE facts" >/dev/null
 	release "$before"
-	check "$label: the worker finds the relation gone and ends" idle
-	sleep 1
+	check "$label: the worker finds the relation gone and ends" wait_for "worker_done '$wpids'" 30
 	check "$label: no error, no deadlock" test "$(errors)" == 0
 }
 

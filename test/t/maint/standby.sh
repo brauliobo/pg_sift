@@ -52,29 +52,33 @@ race() {
 		"SELECT sift.promote('docs_idx')" >/dev/null || bail "rewrite failed"
 	REUSED=$(sql primary "SELECT high_water <= $hw FROM sift.index_info('docs_idx')")
 	LSN=$(sql primary "SELECT pg_current_wal_insert_lsn()")
-	sleep 2
+	wait_for "[[ \$(sql standby \"SELECT pg_last_wal_receive_lsn() >= '$LSN'\") == t ]]" 30 || bail "standby did not receive WAL up to $LSN"
 }
 replayed() { sql standby "SELECT pg_last_wal_replay_lsn() >= '$LSN'"; }
 release() { tap_tx_release gate; wait "$COUNTER"; diag "count: $(head -1 "$D/count.out"); wanted $WANT, the index did not grow: $REUSED"; }
 
 # the default: the replay waits for the query
 race "SELECT 1"
+wait_for "[[ \$(sql standby \"SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'startup' AND wait_event LIKE 'RecoveryConflict%'\") -ge 1 ]]" 30 ||
+	bail "standby startup did not enter a recovery conflict wait"
 check "the standby's replay waits for the long query" test "$(replayed)" == f
 release
 check "the count of the query's snapshot, no error" test "$(cat "$D/count.out")" == "$WANT"
-catchup primary standby
+catchup primary standby || bail "the standby did not catch up after release"
 check "the replay goes on once the query is done" test "$(replayed)" == t
 
 # the setting off: nothing makes the replay wait, the query meets the recycled blocks
 race "SET sift.standby_conflicts = off"
-check "conflicts off: the replay does not wait" test "$(replayed)" == t
+check "conflicts off: the replay does not wait" wait_for "[[ \$(replayed) == t ]]" 30
 release
 check "conflicts off: the query gets the retryable 40001" grep -q "segment recycled during scan, retry" "$D/count.out"
 
 # a short delay: the conflict cancels the query like any standby query
 sql standby "ALTER SYSTEM SET max_standby_streaming_delay = '1s'" "SELECT pg_reload_conf()" >/dev/null
-standby_setting standby max_standby_streaming_delay 1s
+standby_setting standby max_standby_streaming_delay 1s || bail "standby did not reload max_standby_streaming_delay"
 race "SELECT 1"
+wait_for "grep -q 'conflict with recovery' '$D/count.out' || ! kill -0 $COUNTER 2>/dev/null" 30 ||
+	bail "standby query was not cancelled by recovery conflict"
 release
 check "delay 1s: the query is cancelled by the recovery conflict" grep -q "conflict with recovery" "$D/count.out"
 catchup primary standby

@@ -43,7 +43,8 @@ rm -f "$D/locked" "$D/release" "$D/inserted" "$D/commit"
 	echo "COMMIT;"
 } | sql primary >"$D/insert.out" 2>&1 &
 INSERTER=$!
-until [[ -e $D/inserted ]]; do sleep 0.05; done
+wait_for "[[ -e $D/inserted ]] || ! kill -0 $INSERTER 2>/dev/null" 60 || bail "inserter did not finish insert"
+[[ -e $D/inserted ]] || bail "inserter exited early: $(tail -10 "$D/insert.out")"
 catchup primary standby || bail "the standby did not replay the insert"
 {
 	echo "BEGIN ISOLATION LEVEL REPEATABLE READ;"
@@ -55,14 +56,15 @@ catchup primary standby || bail "the standby did not replay the insert"
 	echo "COMMIT;"
 } | sql standby >"$D/query.out" 2>&1 &
 HOLDER=$!
-until [[ -e $D/locked ]]; do sleep 0.05; done
+wait_for "[[ -e $D/locked ]] || ! kill -0 $HOLDER 2>/dev/null" 60 || bail "standby snapshot holder did not start"
+[[ -e $D/locked ]] || bail "standby snapshot holder exited early: $(tail -10 "$D/query.out")"
 touch "$D/commit"
 wait "$INSERTER"
 before=$(sql standby "SELECT confl_snapshot FROM pg_stat_database_conflicts WHERE datname = 'postgres'")
 sql primary "VACUUM (TRUNCATE false) t" >/dev/null || bail "vacuum failed"
 check "the primary sets the bits of the new rows although the standby holds an old snapshot (its feedback is off)" test "$(sql primary "SELECT relallvisible > 0 FROM pg_class WHERE relname = 't'")" == t
 catchup primary standby || bail "the standby did not replay the VACUUM"
-wait_for "[[ \$(sql standby \"SELECT confl_snapshot FROM pg_stat_database_conflicts WHERE datname = 'postgres'\") -gt $before ]]" 30
+wait_for "[[ \$(sql standby \"SELECT confl_snapshot FROM pg_stat_database_conflicts WHERE datname = 'postgres'\") -gt $before ]]" 30 || true
 check "the replay of the VACUUM ended the query of the old snapshot with a snapshot conflict" test "$(sql standby "SELECT confl_snapshot > $before FROM pg_stat_database_conflicts WHERE datname = 'postgres'")" == t
 check "the record that waited for it is the one that sets the bits" grep -q "WAL redo at .* for pg_sift_table_vm/VM_SET" "$D/postgres.log"
 touch "$D/release"
@@ -78,11 +80,14 @@ check "the standby verifies its map as the primary does" test "$(sql standby "SE
 node_stop standby
 node_conf standby "hot_standby_feedback = on"
 node_start standby || bail "standby restart failed"
-catchup primary standby
-rm -f "$D/locked" "$D/release"
+catchup primary standby || bail "the standby did not catch up after feedback restart"
+rm -f "$D/locked" "$D/release" "$D/snap_xmin"
 {
 	echo "BEGIN ISOLATION LEVEL REPEATABLE READ;"
 	echo "SELECT count(*) FROM t;"
+	echo "\\o '$D/snap_xmin'"
+	echo "SELECT pg_snapshot_xmin(pg_current_snapshot())::text::int8;"
+	echo "\\o"
 	echo "\\! touch '$D/locked'"
 	echo "\\! while [ ! -e '$D/release' ]; do sleep 0.05; done"
 	echo "SET enable_seqscan = off; SET enable_bitmapscan = off;"
@@ -90,10 +95,14 @@ rm -f "$D/locked" "$D/release"
 	echo "COMMIT;"
 } | sql standby >"$D/query2.out" 2>&1 &
 HOLDER=$!
-until [[ -e $D/locked ]]; do sleep 0.05; done
-sleep 3
+wait_for "[[ -e $D/locked ]] || ! kill -0 $HOLDER 2>/dev/null" 60 || bail "feedback snapshot holder did not start"
+[[ -e $D/locked ]] || bail "feedback snapshot holder exited early: $(tail -10 "$D/query2.out")"
+snap_xmin=$(tr -d '[:space:]' <"$D/snap_xmin")
+[[ $snap_xmin =~ ^[0-9]+$ ]] || bail "could not read standby snapshot xmin: $snap_xmin"
+wait_for "[[ \$(sql primary \"SELECT coalesce(xmin::text::int8 <= $snap_xmin, false) FROM pg_replication_slots WHERE slot_name = 'standby'\") == t ]]" 30 ||
+	bail "standby replication slot did not report feedback xmin <= $snap_xmin"
 sql primary "INSERT INTO t SELECT g, g, md5(g::text) FROM generate_series($ROWS + 5001, $ROWS + 8000) g" "VACUUM (TRUNCATE false) t" >/dev/null || bail "second insert failed"
-catchup primary standby
+catchup primary standby || bail "the standby did not catch up after second insert"
 touch "$D/release"
 wait "$HOLDER"
 check "feedback on: the old snapshot lives and reads the rows it saw, not the new ones" grep -q "rows seen by the old snapshot: $((ROWS + 5000))" "$D/query2.out"

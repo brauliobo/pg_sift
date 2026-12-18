@@ -9,7 +9,6 @@ col/cut_online_fallback.sh	1
 col/dv/standby.sh	1
 col/f1/reindex_concurrent_f2_to_f1_track_ctid.sh	5
 col/f2/compact_l1_xx002_isolation.sh	1
-col/f2/compact_pressure_progress.sh	1
 col/f2/compact_unsettled_backoff.sh	2
 col/f2/derived_quantum_snapshot.sh	1
 col/f2/fsm_slab_chain.sh	1
@@ -36,10 +35,8 @@ core/extension_lifecycle.sh	1
 core/leakcheck_gate.sh	4
 fault/matrix_standby.sh	1
 maint/dynamic_idle_cpu.sh	1
-maint/lock_order.sh	1
 maint/pacer_cores.sh	1
 maint/shm_mem_bgworker_scale.sh	1
-maint/standby.sh	1
 quarantine/slots.sh	1
 quarantine/standby.sh	1
 table/async_promote.pl	3
@@ -50,5 +47,4 @@ table/defrag_scans_durable.sh	4
 table/f2/returning_old_concurrent.sh	1
 table/f2/tier_col_delta.sh	1
 table/f2/tier_commit_col_delta.sh	2
-table/vm_standby.sh	1
 table/writepath.pl	1
