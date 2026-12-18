@@ -158,6 +158,7 @@ sift_maint_unclaim(SiftMaintShmem *m, SiftMaintSlot *s)
 {
 	m->live[s->active_pos] = m->live[m->nclaimed - 1];
 	remove_active(m, s, m->claimed, &m->nclaimed);
+	m->live[m->nclaimed] = (SiftMaintLive) {0};
 }
 
 void
@@ -589,7 +590,8 @@ claim_next(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allow_cold
 	s->not_before = 0;
 	m->unsettled_horizon[i] = 0;
 	s->active_pos = m->nclaimed;
-	m->live[m->nclaimed] = (SiftMaintLive) {.pool = sift_maint_pool_for_slot(m, s, (int) pg_atomic_read_u32(&m->max_workers), now)};
+	m->live[m->nclaimed] = (SiftMaintLive) {0};
+	m->live[m->nclaimed].pool = sift_maint_pool_for_slot(m, s, (int) pg_atomic_read_u32(&m->max_workers), now);
 	sift_maint_note_derived_claim(m, s);
 	m->claimed[m->nclaimed++] = i;
 	m->claim_seq++;

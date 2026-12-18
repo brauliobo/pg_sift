@@ -355,6 +355,110 @@ test_dynamic_no_spin_and_downsize(void)
 	SIFT_CHECK(!sift_maint_worker_retire_excess(m, t[0].worker, 7000));
 }
 
+static uint8
+snapshot_pool_for(Oid rel)
+{
+	SiftMaintRow rows[16];
+	SiftMaintStatus st;
+	int			n = sift_maint_snapshot(m, &host, rows, &st);
+
+	for (int i = 0; i < n; i++)
+		if (rows[i].rel == rel && !rows[i].queued)
+			return rows[i].live.pool;
+	return 0xFF;
+}
+
+static uint8
+run_reuse_claim_pool(bool set_prior_progress, bool use_bytes, bool due_p0)
+{
+	SiftMaintTicket t1, t2;
+	SiftMaintClaim c1, c2, c3;
+	SiftMaintReq r;
+	SiftMaintLive live = {.wal_bytes = 64, .object_bytes = 128};
+	uint8		pool;
+
+	fresh(3);
+	clock_now = 1000000;
+	t1 = sift_maint_worker_reserve(m, &host, 5, SIFT_TIER_P2);
+	SIFT_CHECK(t1.worker >= 0 && t1.pool == SIFT_MPOOL_HEAVY);
+	SIFT_CHECK(sift_maint_worker_started(m, t1, 5, 5001, 1));
+	t2 = sift_maint_worker_reserve(m, &host, 5, SIFT_TIER_P2);
+	SIFT_CHECK(t2.worker >= 0 && t2.pool == SIFT_MPOOL_HEAVY);
+	SIFT_CHECK(sift_maint_worker_started(m, t2, 5, 5002, 2));
+
+	SIFT_CHECK(enq(5, 100, SIFT_MK_COMPACT_L2) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c1) && c1.rel == 100);
+	SIFT_CHECK(enq(5, 101, SIFT_MK_COMPACT_L2) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c2) && c2.rel == 101);
+
+	if (set_prior_progress)
+	{
+		if (use_bytes)
+			sift_maint_progress(m, &c2, SIFT_PHASE_SCAN, 1, 1, SIFT_MAINT_DERIVED_INCR_BYTES, &live);
+		else
+			sift_maint_progress(m, &c2, SIFT_PHASE_SCAN, 1, 4, 2048, &live);
+	}
+
+	/* Completing c1 swaps live[1] into live[0] and vacates live[1]. */
+	SIFT_CHECK(sift_maint_complete(m, &host, &c1, SIFT_MSTEP_DONE));
+
+	if (due_p0)
+	{
+		SiftMaintReq p0 = req(6, 999, SIFT_MK_SLAB_FLUSH);
+
+		SIFT_CHECK(sift_maint_enqueue(m, &host, &p0) == SIFT_ENQ_QUEUED);
+	}
+
+	r = derived_req(5, 200, 100, 10);
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c3) && c3.rel == 200);
+	pool = snapshot_pool_for(200);
+
+	SIFT_CHECK(sift_maint_complete(m, &host, &c3, SIFT_MSTEP_DONE));
+	SIFT_CHECK(sift_maint_complete(m, &host, &c2, SIFT_MSTEP_DONE));
+	return pool;
+}
+
+static void
+test_claim_pool_ignores_vacated_live_slot(void)
+{
+	SiftMaintTicket t1;
+	SiftMaintClaim c1, c2;
+	SiftMaintReq r;
+	SiftMaintLive live = {.wal_bytes = 64, .object_bytes = 128};
+
+	/* Two-worker swap-remove: vacated live[1] must not poison next incremental derived claim. */
+	SIFT_CHECK(run_reuse_claim_pool(false, false, false) == SIFT_MPOOL_FAST);
+	SIFT_CHECK(run_reuse_claim_pool(true, false, false) == SIFT_MPOOL_FAST);
+	SIFT_CHECK(run_reuse_claim_pool(true, true, false) == SIFT_MPOOL_FAST);
+	SIFT_CHECK(run_reuse_claim_pool(false, false, true) == SIFT_MPOOL_HEAVY);
+	SIFT_CHECK(run_reuse_claim_pool(true, false, true) == SIFT_MPOOL_HEAVY);
+
+	/* Single-worker sequential reuse of vacated live[0]. */
+	fresh(2);
+	clock_now = 1000000;
+	t1 = sift_maint_worker_reserve(m, &host, 5, SIFT_TIER_P2);
+	SIFT_CHECK(t1.worker >= 0 && t1.pool == SIFT_MPOOL_HEAVY);
+	SIFT_CHECK(sift_maint_worker_started(m, t1, 5, 5001, 1));
+
+	r = derived_req(5, 100, 100, 10);
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c1) && c1.rel == 100);
+	sift_maint_progress(m, &c1, SIFT_PHASE_PREAGG, 1, 4, 2048, &live);
+	SIFT_CHECK(sift_maint_complete(m, &host, &c1, SIFT_MSTEP_DONE));
+
+	r = derived_req(5, 200, 100, 10);
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c2) && c2.rel == 200);
+	SIFT_CHECK(snapshot_pool_for(200) == SIFT_MPOOL_FAST);
+
+	/* Multi-quantum continuation (quanta > 0) stays classified as HEAVY. */
+	SIFT_CHECK(sift_maint_complete(m, &host, &c2, SIFT_MSTEP_MORE));
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c2) && c2.rel == 200 && c2.quanta == 1);
+	SIFT_CHECK(snapshot_pool_for(200) == SIFT_MPOOL_HEAVY);
+	SIFT_CHECK(sift_maint_complete(m, &host, &c2, SIFT_MSTEP_DONE));
+}
+
 int
 main(void)
 {
@@ -365,6 +469,7 @@ main(void)
 	test_delayed_p0_and_borrowing();
 	test_unsettled_dv_backoff_preserved();
 	test_dynamic_no_spin_and_downsize();
+	test_claim_pool_ignores_vacated_live_slot();
 	free(m);
 	return sift_check_summary();
 }
