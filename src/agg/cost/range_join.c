@@ -30,6 +30,7 @@
 #include "agg/ext.h"
 #include "agg/safety.h"
 #include "agg/settings.h"
+#include "core/steps.h"
 
 /* the constants of column `resno` of the VALUES list a CTE or a VALUES entry reads, false when it is anything else; skips NULLs only when allow_null */
 static bool
@@ -130,6 +131,34 @@ range_conds(Var *col, Const *range, List **conds, bool *empty)
 }
 
 /*
+ * The one condition of the table when it is the union of the ranges itself, NULL otherwise. PostgreSQL already estimated it and each of its arms when it sized the
+ * table and keeps those selectivities in the condition, so the share of the union and of each range read from it cost no new look at the statistics (with a btree
+ * on the column each look descends the index for the column's current bounds).
+ */
+static const RestrictInfo *
+restr_as_union(List *restr, List *union_conds)
+{
+	const RestrictInfo *rinfo = linitial_node(RestrictInfo, restr);
+	Node	   *one = (Node *) make_orclause(union_conds);
+
+	if (list_length(restr) != 1 || rinfo->orclause == NULL)
+		return NULL;
+	fix_opfuncids(one);
+	if (!equal(rinfo->clause, one))
+		return NULL;
+	const List *arms = ((BoolExpr *) rinfo->orclause)->args;
+
+	SIFT_LINEAR_WALK(arm_w, list_length(arms));
+	foreach_ptr(Node, arm, arms)
+	{
+		SIFT_WALK_STEP(arm_w);
+		if (!is_andclause(arm))
+			return NULL;
+	}
+	return rinfo;
+}
+
+/*
  * The rows a join clause `col <@ range` (or `range @> col`) between the table `rel` and a list of constant ranges keeps: the selectivity of the clause is the mean over
  * the ranges of the share of the table's rows that its own conditions keep and the range takes. Set in the clause for the planner to read when it counts the join.
  */
@@ -197,12 +226,17 @@ range_join_clause(PlannerInfo *root, RelOptInfo *rel, RestrictInfo *rinfo)
 	 */
 	if (restr != NIL && union_conds != NIL && predicate_implied_by(list_make1(make_orclause(union_conds)), restr, false))
 	{
-		double		one = clauselist_selectivity(root, list_make1(make_orclause(union_conds)), rel->relid, JOIN_INNER, NULL);
+		const RestrictInfo *same = restr_as_union(restr, union_conds);
+		double		one = clauselist_selectivity(root, same != NULL ? restr : list_make1(make_orclause(union_conds)), rel->relid, JOIN_INNER, NULL);
 
 		if (one > 0)
 		{
-			foreach_ptr(List, conds, cond_lists)
-				alone += clauselist_selectivity(root, conds, rel->relid, JOIN_INNER, NULL);
+			if (same != NULL)
+				foreach_node(BoolExpr, arm, ((BoolExpr *) same->orclause)->args)
+					alone += clauselist_selectivity(root, arm->args, rel->relid, JOIN_INNER, NULL);
+			else
+				foreach_ptr(List, conds, cond_lists)
+					alone += clauselist_selectivity(root, conds, rel->relid, JOIN_INNER, NULL);
 			together = Max(alone / one, 1.0);
 		}
 	}

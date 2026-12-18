@@ -666,8 +666,12 @@ plan_dimension_alternative(SIFT_PLANNER_PARAMS, const Query *orig_parse, CteWalk
 		!w->full_join_order_needed && w->union_raising_rels == NIL && !sift_agg_force ? copyObject(alt) : NULL;
 	MemoryContextSwitchTo(caller);
 
+	const bool	probe_once = plain == NULL && sift_cte_probe_once_begin();
+
 	plan_with_fences(SIFT_PLANNER_ARGS(alt), parse, fences, w, &rewrites,
 					 &trial, caller, plain != NULL ? plain->planTree->total_cost : 0, true);
+	if (probe_once)
+		sift_cte_probe_once_end(false);
 	if (plain == NULL)
 	{
 		if (alternative_order_ok(w, NULL, &trial) &&
@@ -870,7 +874,7 @@ plan_statement(SIFT_PLANNER_PARAMS)
 		goto done;
 	dimensions = prepare_cte_variant(parse, caller, "sift inlined dimensions plan",
 									 has_cte, sift_agg_scope, &dw, &dcx);
-	if (dw.union_collapsed && !dw.plain_dimension &&
+	if (dw.union_collapsed &&
 		dw.scope_keys == 0 && dw.union_raising_rels == NIL &&
 		!dw.full_join_order_needed && !sift_agg_force)
 	{
@@ -965,6 +969,7 @@ static PlannedStmt *
 agg_planner(SIFT_PLANNER_PARAMS)
 {
 	const bool	col_plan = sift_col_plan_begin();
+	const bool	probing = sift_cte_probe_once_open();
 	PlannedStmt *stmt;
 
 	PG_TRY();
@@ -980,6 +985,7 @@ agg_planner(SIFT_PLANNER_PARAMS)
 	PG_FINALLY();
 	{
 		sift_col_plan_end(col_plan);
+		sift_cte_probe_once_end(probing);
 	}
 	PG_END_TRY();
 	return stmt;

@@ -8,10 +8,13 @@
 #include "catalog/pg_index.h"
 #include "miscadmin.h"
 #include "nodes/nodeFuncs.h"
+#include "nodes/pathnodes.h"
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
 #include "parser/parsetree.h"
+#include "utils/acl.h"
 #include "utils/rel.h"
+#include "utils/syscache.h"
 
 #include "agg/agg.h"
 #include "agg/plan/ast.h"
@@ -302,6 +305,103 @@ collect_agg_fact_oids(const Plan *p, const void *arg)
 		}
 	}
 	return false;
+}
+
+typedef struct ProbedKey
+{
+	Oid			relid;
+	int32		attnum;
+} ProbedKey;
+
+typedef struct ProbedCol
+{
+	ProbedKey	key;
+	const PlannerInfo *first_root;
+} ProbedCol;
+
+static struct
+{
+	bool		active;
+	get_relation_stats_hook_type prev_hook;
+	HTAB	   *probed;
+} probes;
+
+static bool
+rel_has_ordered_index_on(const RelOptInfo *rel, AttrNumber attnum)
+{
+	if (rel == NULL)
+		return false;
+	foreach_node(IndexOptInfo, idx, rel->indexlist)
+		if (idx->sortopfamily != NULL && idx->indpred == NIL && idx->indexkeys[0] == attnum)
+			return true;
+	return false;
+}
+
+/*
+ * get_actual_variable_range() re-descends the same ordered index for every inlined
+ * UNION ALL arm. The first arm probes; later arms read pg_statistic through a copy
+ * of the rel without indexes, so histogram and ndistinct estimates stay intact.
+ */
+static bool
+probe_once_stats_hook(PlannerInfo *root, RangeTblEntry *rte, AttrNumber attnum, VariableStatData *vardata)
+{
+	if (probes.prev_hook != NULL && probes.prev_hook(root, rte, attnum, vardata))
+		return true;
+	if (rte->rtekind != RTE_RELATION || attnum <= 0 || !rel_has_ordered_index_on(vardata->rel, attnum))
+		return false;
+	const ProbedKey key = {rte->relid, attnum};
+	bool		found;
+	ProbedCol  *pc = hash_search(probes.probed, &key, HASH_ENTER, &found);
+
+	if (!found)
+		pc->first_root = root;
+	if (pc->first_root == root)
+		return false;
+
+	RelOptInfo *shadow = palloc_object(RelOptInfo);
+
+	*shadow = *vardata->rel;
+	shadow->indexlist = NIL;
+	vardata->rel = shadow;
+	vardata->statsTuple = SearchSysCache3(STATRELATTINH, ObjectIdGetDatum(rte->relid),
+										  Int16GetDatum(attnum), BoolGetDatum(rte->inh));
+	if (!HeapTupleIsValid(vardata->statsTuple))
+		return true;
+	vardata->freefunc = ReleaseSysCache;
+	vardata->acl_ok = rte->securityQuals == NIL &&
+		(pg_class_aclcheck(rte->relid, GetUserId(), ACL_SELECT) == ACLCHECK_OK ||
+		 pg_attribute_aclcheck(rte->relid, attnum, GetUserId(), ACL_SELECT) == ACLCHECK_OK);
+	return true;
+}
+
+bool
+sift_cte_probe_once_begin(void)
+{
+	if (probes.active)
+		return false;
+	probes.active = true;
+	probes.prev_hook = get_relation_stats_hook;
+	probes.probed = hash_create("sift cte probed columns", 16,
+								&(HASHCTL) {.keysize = sizeof(ProbedKey), .entrysize = sizeof(ProbedCol), .hcxt = CurrentMemoryContext},
+								HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+	get_relation_stats_hook = probe_once_stats_hook;
+	return true;
+}
+
+bool
+sift_cte_probe_once_open(void)
+{
+	return probes.active;
+}
+
+void
+sift_cte_probe_once_end(bool opened_before)
+{
+	if (opened_before || !probes.active)
+		return;
+	get_relation_stats_hook = probes.prev_hook;
+	probes.active = false;
+	probes.probed = NULL;
 }
 
 bool

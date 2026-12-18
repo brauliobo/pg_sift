@@ -825,7 +825,8 @@ agg/plan/cols.c	loop*2	host_as_plan
 agg/plan/const_keys.c	loop	all_sets_have const_of same_set_presence sift_agg_const_key_groupings sift_agg_const_keys_number
 agg/plan/cte.c	callback	agg_planner
 agg/plan/cte.c	loop	clear_cte_memo plan_with_fences
-agg/plan/cte_policy.c	allocate	dim_cte_query_use
+agg/plan/cte_policy.c	allocate	dim_cte_query_use sift_cte_probe_once_begin
+agg/plan/cte_policy.c	allocate callback	probe_once_stats_hook
 agg/plan/cte_hoist.c	allocate	add_uncond_reach collect_deferred_walker
 agg/plan/cte_hoist.c	loop	collect_q_jsonb_srf_exprs next_hoisted_id plain_unnullable_forwarder sift_cte_parents_top_first sift_cte_tag_deferred_fences sift_cte_wrap_deferred_fences
 agg/plan/cte_hoist.c	loop*2	sift_cte_resolve_uncond_reach_ctes
