@@ -1,0 +1,15 @@
+\set ECHO none
+initial|t|t|t|t
+irrel_patch|t|t
+rel_patch_exact|t|t
+rel_patch_unknown|t
+after_plain_vacuum|t|t|t
+second_irrel_patch|t
+second_rel_patch|t|t
+after_freeze_vacuum|t|t|t|t
+serial_dirty_before_step|t|t
+serial_step1_yield|t|t|t
+serial_drained|t|t|t
+parallel_dirty_before_step|t|t|t
+parallel_step1_yield|t|t|t
+parallel_drained|t|t|t
