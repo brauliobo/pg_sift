@@ -1,0 +1,12 @@
+-- A list-lookup sift_preagg (two-hop lookup) whose part is damaged under a two-level unnest aggregate: the statement that reads the damage fails once and takes the index out of
+-- service; from then on every plan, fresh or prepared before the damage, answers without it and as the heap does. REINDEX puts it back.
+\set ECHO none
+in_service|t|t
+prepared_in_service|t
+detecting_statement|XX002
+quarantined|items_label|XX002|1
+fresh_plan|t|f
+prepared_plan|ok|t|f
+refused_scans|0
+explain_sift|f
+reindexed|0|t|t
