@@ -255,7 +255,7 @@ dist_tab_resize(SiftDistinct *d, Size ncap)
 
 #define DIST_PACK_MAX		254
 
-/* A spilled record of at most DIST_PACK_MAX bytes is its slot and key without the zero bytes (the integers of a key are mostly zeros): its length, a bitmap of the bytes that are not zero, and those */
+/* A spilled record of at most DIST_PACK_MAX bytes is its slot and key without the zero bytes */
 static uint32
 dist_pack(uint8 *out, const uint8 *in, uint32 n)
 {
@@ -266,24 +266,17 @@ dist_pack(uint8 *out, const uint8 *in, uint32 n)
 	memset(out + 1, 0, m);
 	for (uint32 i = 0; i < n; i++)
 		if (in[i] != 0)
-		{
-			out[1 + i / 8] |= (uint8) (1 << (i % 8));
-			out[o++] = in[i];
-		}
+			out[1 + i / 8] |= (uint8) (1 << (i % 8)), out[o++] = in[i];
 	return o;
 }
 
-/* The n bytes of the record of len bytes dist_pack made: in rec (DIST_PACK_MAX bytes), or where they are when it is whole */
 static const uint8 *
 dist_unpack(const uint8 *in, uint32 len, uint8 *rec, uint32 *n)
 {
 	uint32		o;
 
 	if (in[0] == UINT8_MAX)
-	{
-		*n = len - 1;
-		return in + 1;
-	}
+		return *n = len - 1, in + 1;
 	*n = in[0];
 	o = 1 + (*n + 7) / 8;
 	memset(rec, 0, *n);
@@ -745,8 +738,7 @@ typedef struct SortGroup
 {
 	uint8	   *bytes;
 	uint32		len;
-	uint64		count;
-	uint64		run;
+	uint64		count, run;
 } SortGroup;
 
 #define SORT_HEAD	(sizeof(uint32) + sizeof(uint64))
@@ -754,10 +746,8 @@ typedef struct SortGroup
 typedef struct SortBlock
 {
 	uint8		head[SORT_HEAD];	/* the slot and the hash of the groups */
-	uint32		slot;
+	uint32		slot, n, cap;
 	SortGroup  *group;
-	uint32		n;
-	uint32		cap;
 	MemoryContext cx;			/* the bytes of the groups, reset with each block */
 } SortBlock;
 
@@ -793,67 +783,80 @@ dist_sort_group(const SiftDistinct *d, SortBlock *b, const uint8 *g, uint32 glen
 	return &b->group[b->n++];
 }
 
-/* A partition the tables did not take, counted by a sort of records of the slot and the hash of the group (a block: groups the set takes as equal have one hash), the length of the value,
- * the value and the group: the records of one value of a block are next to each other, and each group of the block counts the value once */
+static int
+dist_packed_cmp(const uint8 *a, uint32 alen, uint64 ak0, const uint8 *b, uint32 blen, uint64 bk0, void *arg)
+{
+	const SiftDistinct *d = arg;
+	uint8		ua[DIST_PACK_MAX], ub[DIST_PACK_MAX];
+	uint32		na, nb, gla, glb, vla, vlb;
+	uint64		ha, hb;
+	const uint8 *ka = dist_unpack(a, alen, ua, &na), *kb = dist_unpack(b, blen, ub, &nb);
+	int			c;
+
+	(void) ak0; (void) bk0;
+	if (d->equal == NULL)
+		return (c = memcmp(ka, kb, Min(na, nb))) != 0 ? c : (na > nb) - (na < nb);
+	if ((c = memcmp(ka, kb, sizeof(uint32))) != 0)
+		return c;
+	gla = d->emit != NULL ? dist_group_bytes(ka + sizeof(uint32)) : 0;
+	glb = d->emit != NULL ? dist_group_bytes(kb + sizeof(uint32)) : 0;
+	ha = d->group_hash != NULL ? d->group_hash(ka + sizeof(uint32)) : hash_bytes_extended(ka + sizeof(uint32), (int) gla, 0);
+	hb = d->group_hash != NULL ? d->group_hash(kb + sizeof(uint32)) : hash_bytes_extended(kb + sizeof(uint32), (int) glb, 0);
+	if (ha != hb)
+		return ha < hb ? -1 : 1;
+	vla = na - (uint32) sizeof(uint32) - gla, vlb = nb - (uint32) sizeof(uint32) - glb;
+	if ((c = memcmp(ka + sizeof(uint32) + gla, kb + sizeof(uint32) + glb, Min(vla, vlb))) != 0)
+		return c;
+	return vla != vlb ? (vla < vlb ? -1 : 1) :
+		((c = memcmp(ka + sizeof(uint32), kb + sizeof(uint32), Min(gla, glb))) != 0 ? c : (gla > glb) - (gla < glb));
+}
+
+/* A partition the tables did not take, counted by sorting the already-packed spill records so temp tapes stay compact */
 static void
 dist_sorted_partition(SiftDistinct *d, uint32 p, uint64 budget, uint8 **buf, uint32 *bufcap)
 {
-	MemoryContext pcx = sift_mem_allocset_create(d->cx, "sift distinct sort");
-	MemoryContext old = MemoryContextSwitchTo(pcx);
-	SiftBlockSort *sort = sift_bsort_begin_raw(pcx, budget, -1, false, true, sift_bsort_bytes_cmp, NULL);
+	MemoryContext pcx = sift_mem_allocset_create(d->cx, "sift distinct sort"), old = MemoryContextSwitchTo(pcx);
+	SiftBlockSort *sort = sift_bsort_begin_raw(pcx, budget, -1, false, true, dist_packed_cmp, d);
 	SortBlock	b = {.group = palloc(8 * sizeof(SortGroup)),.cap = 8,.cx = sift_mem_allocset_create(pcx, "sift distinct sort block")};
-	SiftBytes	value,
-				key;
-	uint32		len,
-				n;
-	uint64		tag,
-				run = 0;
+	SiftBytes	value, key;
+	uint32		len, rlen;
+	uint64		tag, run = 0;
 	const uint8 *r;
 
 	sift_bytes_init(&value, pcx);
 	sift_bytes_init(&key, pcx);
 	while (sift_spill_get(d->spill, p, &tag, buf, bufcap, &len))
 	{
-		uint8		unpacked[DIST_PACK_MAX];
-		const uint8 *k = dist_unpack(*buf, len, unpacked, &n);
-		const uint8 *g = k + sizeof(uint32);
-		const uint32 glen = d->emit != NULL ? dist_group_bytes(g) : 0;
-		const uint32 vlen = n - (uint32) sizeof(uint32) - glen;
-		const uint64 gh = d->group_hash != NULL ? d->group_hash(g) : hash_bytes_extended(g, (int) glen, 0);
-		uint8	   *rec;
-
 		CHECK_FOR_INTERRUPTS();
-		dist_scratch(d, n + sizeof(gh) + sizeof(vlen));
-		rec = d->scratch;
-		memcpy(rec, k, sizeof(uint32));
-		memcpy(rec + sizeof(uint32), &gh, sizeof(gh));
-		memcpy(rec + SORT_HEAD, &vlen, sizeof(vlen));
-		memcpy(rec + SORT_HEAD + sizeof(vlen), g + glen, vlen);
-		memcpy(rec + SORT_HEAD + sizeof(vlen) + vlen, g, glen);
-		sift_bsort_put_bytes(sort, rec, n + sizeof(gh) + sizeof(vlen));
+		sift_bsort_put_raw(sort, 0, *buf, len);
 	}
 	sift_spill_drop(d->spill, p);
 	sift_bsort_finish(sort);
-	while (sift_bsort_next_raw(sort, &r, &n))
+	while (sift_bsort_next_raw(sort, &r, &rlen))
 	{
-		uint32		vlen;
+		uint8		unpacked[DIST_PACK_MAX], head[SORT_HEAD];
+		uint32		n;
+		const uint8 *k = dist_unpack(r, rlen, unpacked, &n), *g = k + sizeof(uint32);
+		const uint32 glen = d->emit != NULL ? dist_group_bytes(g) : 0, vlen = n - (uint32) sizeof(uint32) - glen;
+		const uint64 gh = d->group_hash != NULL ? d->group_hash(g) : hash_bytes_extended(g, (int) glen, 0);
 		SortGroup  *grp;
 
 		CHECK_FOR_INTERRUPTS();
-		memcpy(&vlen, r + SORT_HEAD, sizeof(vlen));
-		if (memcmp(r, b.head, SORT_HEAD) != 0)
+		memcpy(head, k, sizeof(uint32));
+		memcpy(head + sizeof(uint32), &gh, sizeof(gh));
+		if (memcmp(head, b.head, SORT_HEAD) != 0)
 		{
 			dist_emit_sorted(d, &b, old);
-			memcpy(b.head, r, SORT_HEAD);
-			memcpy(&b.slot, r, sizeof(b.slot));
+			memcpy(b.head, head, SORT_HEAD);
+			memcpy(&b.slot, k, sizeof(b.slot));
 		}
-		if (value.len != sizeof(vlen) + vlen || memcmp(value.buf, r + SORT_HEAD, value.len) != 0)
+		if (run == 0 || value.len != vlen || (vlen > 0 && memcmp(value.buf, g + glen, vlen) != 0))
 		{
 			run++;
 			sift_bytes_reset(&value);
-			sift_bytes_put(&value, r + SORT_HEAD, sizeof(vlen) + vlen);
+			sift_bytes_put(&value, g + glen, vlen);
 		}
-		grp = dist_sort_group(d, &b, r + SORT_HEAD + sizeof(vlen) + vlen, n - SORT_HEAD - (uint32) sizeof(vlen) - vlen);
+		grp = dist_sort_group(d, &b, g, glen);
 		if (grp->run == run)
 			continue;
 		grp->run = run;
@@ -862,7 +865,7 @@ dist_sorted_partition(SiftDistinct *d, uint32 p, uint64 budget, uint8 **buf, uin
 			continue;
 		sift_bytes_reset(&key);
 		sift_bytes_put(&key, grp->bytes, grp->len);
-		sift_bytes_put(&key, r + SORT_HEAD + sizeof(vlen), vlen);
+		sift_bytes_put(&key, g + glen, vlen);
 		MemoryContextSwitchTo(old);
 		d->value_visit(d->value_arg, b.slot, key.buf, key.len);
 		MemoryContextSwitchTo(pcx);

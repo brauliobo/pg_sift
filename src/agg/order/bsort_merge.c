@@ -48,17 +48,35 @@ finish_run(SiftBlockSort *s, BsTape *tape)
 }
 
 static void
-write_run_record(BsTape *tape, BsRun *run, uint32 len_flags, uint64 k0, const uint8 *data)
+write_run_record(const SiftBlockSort *s, BsTape *tape, BsRun *run, uint32 len_flags, uint64 k0, const uint8 *data)
 {
 	sift_phase_visit(sift_resource_id(agg_order_merge, write_run_record_visits, count));
 	uint32		len = len_flags & BSORT_LEN_MASK;
 
-	BufFileWrite(tape->data, &len_flags, sizeof(len_flags));
-	BufFileWrite(tape->data, &k0, sizeof(k0));
+	if (!s->is_tuple && k0 == 0 && (len_flags & BSORT_K0_NULL_FLAG) == 0 && len < 128)
+	{
+		uint8		tag = (uint8) len;
+
+		BufFileWrite(tape->data, &tag, sizeof(tag));
+		run->bytes += sizeof(tag) + len;
+	}
+	else
+	{
+		uint8		hdr[1 + BSORT_RUN_HDR_BYTES];
+		uint32		hlen = 0;
+
+		if (!s->is_tuple)
+			hdr[hlen++] = 0x80;
+		memcpy(hdr + hlen, &len_flags, sizeof(len_flags));
+		hlen += sizeof(len_flags);
+		memcpy(hdr + hlen, &k0, sizeof(k0));
+		hlen += sizeof(k0);
+		BufFileWrite(tape->data, hdr, hlen);
+		run->bytes += hlen + len;
+	}
 	if (len > 0)
 		BufFileWrite(tape->data, data, len);
 	run->nrows++;
-	run->bytes += BSORT_RUN_HDR_BYTES + len;
 }
 
 void
@@ -78,7 +96,7 @@ bsort_spill_current_run(SiftBlockSort *s)
 	{
 		const BsEntry *e = &s->entries[i];
 
-		write_run_record(&s->tape, &s->output, e->len_flags, e->k0, s->arena + e->off);
+		write_run_record(s, &s->tape, &s->output, e->len_flags, e->k0, s->arena + e->off);
 	}
 	finish_run(s, &s->tape);
 	bsort_memory(s);
@@ -199,8 +217,27 @@ mrun_advance(SiftBlockSort *s, BsMergeRun *r)
 	if (r->run.nrows == 0)
 		return false;
 	r->run.nrows--;
-	mrun_read_bytes(s, r, &r->cur_len_flags, sizeof(r->cur_len_flags));
-	mrun_read_bytes(s, r, &r->cur_k0, sizeof(r->cur_k0));
+	if (!s->is_tuple)
+	{
+		uint8		tag;
+
+		mrun_read_bytes(s, r, &tag, sizeof(tag));
+		if ((tag & 0x80) == 0)
+		{
+			r->cur_len_flags = tag;
+			r->cur_k0 = 0;
+		}
+		else
+		{
+			mrun_read_bytes(s, r, &r->cur_len_flags, sizeof(r->cur_len_flags));
+			mrun_read_bytes(s, r, &r->cur_k0, sizeof(r->cur_k0));
+		}
+	}
+	else
+	{
+		mrun_read_bytes(s, r, &r->cur_len_flags, sizeof(r->cur_len_flags));
+		mrun_read_bytes(s, r, &r->cur_k0, sizeof(r->cur_k0));
+	}
 	len = r->cur_len_flags & BSORT_LEN_MASK;
 	r->cur_row = row_buffer(s, r->cur_row, &r->cur_cap, len);
 	if (len > 0)
@@ -333,7 +370,7 @@ merge_group(SiftBlockSort *s, BsTape *dst, uint32 count)
 	while ((s->bound < 0 || s->output.nrows < (uint64) s->bound) && heap_next_row(s, &row, &lf, &k0))
 	{
 		CHECK_FOR_INTERRUPTS();
-		write_run_record(dst, &s->output, lf, k0, row);
+		write_run_record(s, dst, &s->output, lf, k0, row);
 	}
 	finish_run(s, dst);
 	bsort_heap_free_runs(s);
