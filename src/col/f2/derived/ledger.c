@@ -165,7 +165,7 @@ read_ledger(Relation index, const SiftColMetaPageData *meta, SiftDerivedLedger *
 	BlockNumber blk = meta->derived_link_blk;
 	uint64      gen = meta->derived_link_gen;
 	LedgerRead  read = {.ledger = ledger,.count = n};
-	*ledger = (SiftDerivedLedger) {0};
+	*ledger = (SiftDerivedLedger) {.links_base_rows = (meta->common.ro_compat_flags & SIFT_ROCOMPAT_SCOPE_BASE_ROWS) != 0};
 	if (blk == InvalidBlockNumber)
 		return;
 	if (header_only && !sift_derived_meta_has_dir(meta))
@@ -558,7 +558,7 @@ sift_derived_ledger_write_below(Relation index, const SiftDerivedLedger *ledger,
 			meta->common.format_minor = SIFT_F2_FMT_2_4;
 		if (ledger_has_flag(ledger, SIFT_DERIVED_CONTRIB_NODE))
 			meta->common.compat_flags |= SIFT_F24_CONTRIB_TREE, meta->common.format_minor = Max(meta->common.format_minor, SIFT_F2_FMT_2_4);
-		meta->common.ro_compat_flags |= SIFT_ROCOMPAT_PREAGG_EXTREMA;
+		meta->common.ro_compat_flags |= SIFT_ROCOMPAT_PREAGG_EXTREMA | (ledger->links_base_rows ? SIFT_ROCOMPAT_SCOPE_BASE_ROWS : 0);
 		meta->derived_link_blk = blk;
 		meta->nderived_links = ledger->n;
 		meta->derived_link_gen = w.gen;

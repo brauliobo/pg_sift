@@ -646,7 +646,8 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 				bool		cert_changed = sift_derived_cert_changed(&build->ledger, &previous);
 				records_same = same && header->derived_state == previous.header.derived_state &&
 					header->link_mode == previous.header.link_mode && sift_derived_same_records(&build->ledger, &previous);
-				changed = !records_same || cert_changed ||
+				changed = !records_same || cert_changed || build->ledger.links_base_rows != previous.links_base_rows ||
+					header->total_linked_rows != previous.header.total_linked_rows ||
 					build->ledger.corr_ack_seq != previous.corr_ack_seq ||
 					memcmp(&build->ledger.resume, &previous.resume, sizeof(previous.resume)) != 0 ||
 					(header->synced_base_manifest_version != previous.header.synced_base_manifest_version &&

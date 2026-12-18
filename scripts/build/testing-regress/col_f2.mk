@@ -240,6 +240,7 @@ TESTING_REGRESS += col/f2/scope_fused_maps_dims
 TESTING_REGRESS += col/f2/scope_fused_per_scope
 TESTING_REGRESS += col/f2/scope_inc_refresh
 TESTING_REGRESS += col/f2/scope_journal_errctx
+TESTING_REGRESS += col/f2/scope_key_rows_relink
 TESTING_REGRESS += col/f2/scope_layerb_query_matrix
 TESTING_REGRESS += col/f2/scope_live
 TESTING_REGRESS += col/f2/scope_live_zero_blackout

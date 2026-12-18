@@ -313,6 +313,13 @@ sift_scope_am_current(Relation base, Relation summary, const SiftScopeMeta *meta
 	return current;
 }
 
+/* Does the ledger of the scope link the base rows its summary covers (else the keys of the summary, as a library before the flag wrote it) */
+bool
+sift_scope_am_links_base_rows(Relation index)
+{
+	return (sift_col_meta_read(index).common.ro_compat_flags & SIFT_ROCOMPAT_SCOPE_BASE_ROWS) != 0;
+}
+
 /* The share of the base rows a read folds from the summary: the rows it covers, unless the rest is more than a read overlays and it reads them all raw */
 double
 sift_scope_am_stored_share(Relation base, Relation summary)
@@ -396,7 +403,7 @@ scope_pairs_refresh_needed(Relation index, const SiftDerivedLedger *previous, bo
 static bool
 scope_refresh_needed(Relation index, const SiftDerivedLedger *previous)
 {
-	if (scope_pairs_refresh_needed(index, previous, sift_maint_step_active()))
+	if (scope_pairs_refresh_needed(index, previous, sift_maint_step_active()) || !sift_scope_am_links_base_rows(index))
 		return true;
 	return previous->n > 0 && sift_scope_cow_needs_repack(index, &previous->records[0].part);
 }
@@ -452,6 +459,7 @@ link_covered_rows(Relation index, Relation base, const SiftDerivedRecord *root, 
 
 	sift_f2_scope_open_ref(index, &ref, &meta, SIFT_SMETA_OPEN_LAZY_TOPK);
 	build->ledger.header.total_linked_rows = sift_f2s_named_rows(sift_plan_cache_get(base, CurrentMemoryContext), &meta);
+	build->ledger.links_base_rows = true;
 	sift_scope_meta_close(&meta);
 }
 

@@ -325,4 +325,31 @@ sift_test_derived_format(PG_FUNCTION_ARGS)
 	index_close(index, ShareUpdateExclusiveLock);
 	PG_RETURN_INT32(ledger.v3 ? 60 : ledger.keyed ? 22 : ledger.directory ? 21 : 20);
 }
+
+PG_FUNCTION_INFO_V1(sift_test_derived_scope_key_rows);
+
+/* (scope): its ledger written again linking the keys of its summary, as a library before SIFT_ROCOMPAT_SCOPE_BASE_ROWS wrote it (the bit is the caller's to clear) */
+Datum
+sift_test_derived_scope_key_rows(PG_FUNCTION_ARGS)
+{
+	Relation index = index_open(sift_rel_must_exist(PG_GETARG_OID(0)), ShareUpdateExclusiveLock);
+	SiftColMetaPageData meta = sift_col_meta_read(index);
+	SiftDerivedLedger ledger;
+	SiftDerivedLedger next;
+	SiftUncommittedGuard guard;
+
+	if (index->rd_rel->relam != sift_catalog()->scope_am)
+		ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE), errmsg("expected a scope")));
+	sift_derived_ledger_read(index, &meta, &ledger, false);
+	next = ledger;
+	next.links_base_rows = false;
+	next.header.total_linked_rows = 0;
+	for (int i = 0; i < ledger.n; i++)
+		if (!sift_derived_is_synthetic_gen(ledger.records[i].link.src_gen))
+			next.header.total_linked_rows += ledger.records[i].part.nrows;
+	sift_uncommitted_guard_init(&guard, index);
+	sift_derived_ledger_write(index, &next, &ledger, &guard);
+	index_close(index, ShareUpdateExclusiveLock);
+	PG_RETURN_INT64((int64) next.header.total_linked_rows);
+}
 #endif
