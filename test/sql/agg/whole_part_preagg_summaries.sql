@@ -54,20 +54,7 @@ CREATE INDEX t6_items_part_preagg ON t6_facts
 
 VACUUM ANALYZE t6_facts;
 
-CREATE OR REPLACE FUNCTION pg_temp.check_parity(q text) RETURNS text LANGUAGE plpgsql AS $$
-DECLARE d int;
-BEGIN
-    EXECUTE 'SET LOCAL sift.enable_agg = on';
-    EXECUTE 'CREATE TEMP TABLE _s ON COMMIT DROP AS ' || q;
-    EXECUTE 'SET LOCAL sift.enable_agg = off';
-    EXECUTE 'CREATE TEMP TABLE _p ON COMMIT DROP AS ' || q;
-    SELECT count(*) INTO d FROM (
-        (SELECT * FROM _s EXCEPT ALL SELECT * FROM _p)
-        UNION ALL
-        (SELECT * FROM _p EXCEPT ALL SELECT * FROM _s)
-    ) x;
-    RETURN CASE WHEN d = 0 THEN 'OK' ELSE 'DIFF(' || d || ')' END;
-END $$;
+\i test/common/sql/agg/parity_default.sql
 
 -- 6a. Map element aggregation with default granularity='part'
 SELECT pg_temp.check_parity($$
