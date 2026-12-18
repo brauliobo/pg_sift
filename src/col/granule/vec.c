@@ -507,7 +507,7 @@ sift_granule_decode_vec(const SiftGranuleView *v, int col, uint16 row_off, uint1
 }
 
 bool
-sift_granule_array_layout(const SiftGranuleView *v, int col, SiftArrayLayout *out)
+sift_granule_array_layout_valid(const SiftGranuleView *v, int col, SiftArrayLayout *out, uint64 *doc_valid)
 {
 	SiftChunk	c;
 	int			n = v->hdr->nrows,
@@ -540,8 +540,12 @@ sift_granule_array_layout(const SiftGranuleView *v, int col, SiftArrayLayout *ou
 	k = c.nnonnull;
 	for (int i = n - 1; i >= 0; i--)
 	{
-		isnull[i] = !sift_chunk_row_valid(&c, i);
-		vals[i] = isnull[i] ? 0 : vals[--k];
+		const bool	valid = sift_chunk_row_valid(&c, i);
+
+		isnull[i] = !valid;
+		vals[i] = valid ? vals[--k] : 0;
+		if (doc_valid != NULL && valid)
+			doc_valid[i >> 6] |= UINT64CONST(1) << (i & 63);
 	}
 	sift_array_layout_from_lengths(vals, isnull, n, out);
 	if (((const uint32 *) c.body)[1] != out->n_elems || memcmp(c.body + 8, out->block_elem_off, nb * sizeof(uint32)) != 0)
@@ -550,6 +554,12 @@ sift_granule_array_layout(const SiftGranuleView *v, int col, SiftArrayLayout *ou
 	pfree(vals);
 	pfree(isnull);
 	return true;
+}
+
+bool
+sift_granule_array_layout(const SiftGranuleView *v, int col, SiftArrayLayout *out)
+{
+	return sift_granule_array_layout_valid(v, col, out, NULL);
 }
 
 void

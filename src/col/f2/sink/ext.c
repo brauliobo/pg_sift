@@ -461,23 +461,25 @@ poison_key_rows(SiftF2Pull *p)
 		if (!key_leaf_col(p, i))
 			continue;
 		sift_granule_tags(&p->gv, p->spec.col[i].leaf, tag);
-		for (uint32 r = 0; r < p->n; r++)
-			p->poison[r >> 6] |= (uint64) (tag[r] != 0 && tag[r] != SIFT_COLTAG_JNULL) << (r & 63);
+		for (uint32 w = 0; w < (p->n + 63) / 64; w++)
+			for (uint64 bits = p->live[w]; bits != 0; bits &= bits - 1)
+			{
+				const uint32 r = w * 64 + (uint32) __builtin_ctzll(bits);
+
+				if (tag[r] != 0 && tag[r] != SIFT_COLTAG_JNULL)
+					p->poison[w] |= UINT64CONST(1) << (r & 63);
+			}
 	}
 }
 
-/* the poison rows of the keys, and the runs of the elements of the rows the predicates of the rows leave (the consumer keeps no other) that each group decodes */
+/* the poison rows of the keys, and the runs of the elements of the surviving rows (p->live is already pruned) that each group decodes */
 static void
 elem_rows(SiftF2Pull *p)
 {
-	uint64	   *rows = palloc0((SIFT_CFILT_WORDS + 1) * sizeof(uint64));
-
 	poison_key_rows(p);
-	memcpy(rows, p->live, ((p->n + 63) / 64) * sizeof(uint64));
-	sift_f2_pull_prune_rows(&p->prune, &p->lg, &p->gv, p->g, rows);
 	for (int g = 0; g < p->spec.ngroups; g++)
 		if (p->grp[g].has_layout && !p->spec.group[g].image)
-			p->grp[g].every_elem = sift_f2_pull_elem_runs(&p->grp[g].lay, rows, p->n, &p->grp[g].runs, &p->grp[g].nruns);
+			p->grp[g].every_elem = sift_f2_pull_elem_runs(&p->grp[g].lay, p->live, p->n, &p->grp[g].runs, &p->grp[g].nruns);
 }
 
 /* the layout of array column g: a row is poison when the granule keeps no layout of it, or the row's document holds no array there */
@@ -486,53 +488,111 @@ begin_group(SiftF2Pull *p, int g)
 {
 	PullGroup  *gr = &p->grp[g];
 	const int	gl = p->spec.group[g].leaf;
-	int64	   *lens = palloc(p->n * sizeof(int64));
-	bool	   *isnull = palloc(p->n);
-	uint8	   *tag = palloc(p->n);
+	uint8	   *tag;
 
 	gr->doc_valid = palloc0(((p->n + 63) / 64 + 1) * sizeof(uint64));
-	gr->has_layout = gl >= 0 && sift_granule_array_layout(&p->gv, gl, &gr->lay);
+	gr->has_layout = gl >= 0 && sift_granule_array_layout_valid(&p->gv, gl, &gr->lay, gr->doc_valid);
 	if (!gr->has_layout)
 	{
 		sift_f2_pull_no_layout(p, g);
 		return;
 	}
-	sift_granule_ints(&p->gv, gl, lens, isnull);
+	tag = palloc(Max(p->n, 1));
 	sift_granule_tags(&p->gv, gl, tag);
-	for (uint32 r = 0; r < p->n; r++)
-	{
-		p->poison[r >> 6] |= (uint64) sift_f2_pull_array_unheld(tag[r], p->spec.group[g].absent_empty) << (r & 63);
-		gr->doc_valid[r >> 6] |= (uint64) !isnull[r] << (r & 63);
-	}
+	for (uint32 w = 0; w < (p->n + 63) / 64; w++)
+		for (uint64 bits = p->live[w]; bits != 0; bits &= bits - 1)
+		{
+			const uint32 r = w * 64 + (uint32) __builtin_ctzll(bits);
+
+			if (sift_f2_pull_array_unheld(tag[r], p->spec.group[g].absent_empty))
+				p->poison[w] |= UINT64CONST(1) << (r & 63);
+		}
 	gr->n_elems = gr->lay.n_elems;
 }
 
 static void
 begin_layout(SiftF2Pull *p)
 {
-	p->poison = palloc0(((p->n + 63) / 64 + 1) * sizeof(uint64));
+	const uint32 words = (p->n + 63) / 64;
+
+	p->poison = palloc0((words + 1) * sizeof(uint64));
 	for (int g = 0; g < p->spec.ngroups; g++)
 		if (p->spec.group[g].image)
 			sift_f2_pull_image_group(p, g);
 		else
 			begin_group(p, g);
+	for (uint32 w = 0; w < words; w++)
+		p->poison[w] &= p->live[w];
+}
+
+static bool
+live_any(const SiftF2Pull *p)
+{
+	uint64		any = 0;
+
+	for (uint32 w = 0; w < (p->n + 63) / 64; w++)
+		any |= p->live[w];
+	return any != 0;
+}
+
+static bool
+live_slice_any(const uint64 *live, uint16 off, uint16 cnt)
+{
+	const uint32 w0 = off >> 6;
+	const uint32 nw = (cnt + 63) >> 6;
+	uint64		any = 0;
+
+	Assert((off & 63) == 0);
+	for (uint32 w = 0; w < nw; w++)
+	{
+		uint64		bits = live[w0 + w];
+
+		if ((w + 1) * 64 > cnt)
+			bits &= (UINT64CONST(1) << (cnt - w * 64)) - 1;
+		any |= bits;
+	}
+	return any != 0;
+}
+
+static void
+init_live(SiftF2Pull *p, const uint64 *dead)
+{
+	const uint32 words = (p->n + 63) / 64;
+
+	p->live = palloc0((Max(words, SIFT_CFILT_WORDS) + 1) * sizeof(uint64));
+	for (uint32 w = 0; w < words; w++)
+	{
+		uint64		bits = dead != NULL ? ~dead[w] : ~UINT64CONST(0);
+
+		if ((w + 1) * 64 > p->n)
+			bits &= (UINT64CONST(1) << (p->n - w * 64)) - 1;
+		p->live[w] = bits;
+	}
+}
+
+static void
+apply_pending_deletes(SiftF2Pull *p)
+{
+	const uint32 words = (p->n + 63) / 64;
+	const bool	any_tid = p->is_slab || sift_cdi_gran_remaps(p->gm) || (p->px != NULL && sift_pdel_idx_may_hit_granule(p->px, &p->tix[p->g]));
+
+	if (p->px == NULL || !any_tid)
+		return;
+	for (uint32 w = 0; w < words; w++)
+		for (uint64 bits = p->live[w]; bits != 0; bits &= bits - 1)
+		{
+			const uint32 r = w * 64 + (uint32) __builtin_ctzll(bits);
+
+			if (sift_pdel_idx_has(p->px, p->tids[r]))
+				p->live[w] &= ~(UINT64CONST(1) << (r & 63));
+		}
 }
 
 static void
 finish_live(SiftF2Pull *p, const uint64 *dead)
 {
-	const uint32 words = (p->n + 63) / 64;
-	const bool	any_tid = p->is_slab || sift_cdi_gran_remaps(p->gm) || (p->px != NULL && sift_pdel_idx_may_hit_granule(p->px, &p->tix[p->g]));
-
-	p->live = palloc0((words + 1) * sizeof(uint64));
-	for (uint32 r = 0; r < p->n; r++)
-	{
-		bool		ok = dead == NULL || !((dead[r >> 6] >> (r & 63)) & 1);
-
-		if (ok && p->px != NULL && any_tid && sift_pdel_idx_has(p->px, p->tids[r]))
-			ok = false;
-		p->live[r >> 6] |= (uint64) ok << (r & 63);
-	}
+	init_live(p, dead);
+	apply_pending_deletes(p);
 }
 
 /* a live row whose array the columns cannot hold: the consumer reads it from the heap, so the zones of the elements say nothing of it */
@@ -565,7 +625,7 @@ empty_layout(SiftF2Pull *p)
 	}
 }
 
-/* A granule of the part, its _tid and lengths first; element zones that rule every element out leave only the rows the layout cannot hold (with no element); false: not read at all */
+/* A granule of the part, row-pruned before loading _tid, array layouts, and body chunks; false: not read into batches */
 static bool
 begin_granule(SiftF2Pull *p)
 {
@@ -580,22 +640,42 @@ begin_granule(SiftF2Pull *p)
 	old = MemoryContextSwitchTo(p->gcx);
 	p->is_slab = false;
 	p->slab_visible = false;
-	sift_lazy_granule_open(p->index, p->part, p->g, &p->lg);
-	sift_lazy_granule_load(p->index, &p->lg, p->chunks, head_chunks(p, p->chunks));
+	sift_lazy_granule_open_desc(p->index, p->part, p->g, &p->dir[p->g], &p->lg);
 	p->gv = sift_granule_open_part(p->index, p->part, p->lg.rec, p->lg.gd.data_len, &p->lg.gd);
 	p->n = p->lg.gd.nrows;
 	p->off = 0;
+	if (dg != NULL)
+		any_dead = sift_dv_mask64(dg, p->snap, dead) > 0;
+	if (any_dead)
+		p->stats.dirty_rows += p->n;
+	init_live(p, any_dead ? dead : NULL);
+	if (!live_any(p))
+	{
+		p->stats.granules_read++;
+		MemoryContextSwitchTo(old);
+		return false;
+	}
+	sift_f2_pull_prune_rows(&p->prune, &p->lg, &p->gv, p->g, p->live);
+	if (!live_any(p))
+	{
+		p->stats.granules_read++;
+		MemoryContextSwitchTo(old);
+		return false;
+	}
+	sift_lazy_granule_load(p->index, &p->lg, p->chunks, head_chunks(p, p->chunks));
 	tids = palloc(Max(p->n, 1) * sizeof(uint64));
 	sift_granule_tids(&p->gv, tids);
 	p->gm = sift_f2_delta_ops.changes(p->cd, p->g);
 	if (p->gm != NULL)
 		sift_cdi_remap_tids(p->gm, tids, p->n);
 	p->tids = tids;
-	if (dg != NULL)
-		any_dead = sift_dv_mask64(dg, p->snap, dead) > 0;
-	if (any_dead)
-		p->stats.dirty_rows += p->n;
-	finish_live(p, any_dead ? dead : NULL);
+	apply_pending_deletes(p);
+	if (!live_any(p))
+	{
+		p->stats.granules_read++;
+		MemoryContextSwitchTo(old);
+		return false;
+	}
 	if (p->spec.ngroups > 0)
 		begin_layout(p);
 	elems = elems_ruled_out(p);
@@ -973,15 +1053,20 @@ sift_f2_pull_next(SiftF2Pull *p)
 	uint16		cnt;
 	uint16		off;
 
-	while (p->off >= p->n)
+	for (;;)
 	{
-		CHECK_FOR_INTERRUPTS();
-		if (!p->host->advance(p))
-			return NULL;
+		while (p->off >= p->n)
+		{
+			CHECK_FOR_INTERRUPTS();
+			if (!p->host->advance(p))
+				return NULL;
+		}
+		off = (uint16) p->off;
+		cnt = (uint16) Min(SIFT_VEC_LEN, p->n - p->off);
+		p->off += cnt;
+		if (live_slice_any(p->live, off, cnt))
+			break;
 	}
-	off = (uint16) p->off;
-	cnt = (uint16) Min(SIFT_VEC_LEN, p->n - p->off);
-	p->off += cnt;
 	p->slice_off = off;
 	p->host->fill_slice(p, off, cnt);
 	p->out = (SiftF2ExtBatch) {.n = cnt,.col = p->vec,.masks = p->masks,.tid = p->tids + off,.live = p->live + off / 64,.visible = p->host->visible || (p->is_slab && p->slab_visible),.part = p->part != NULL ? p->pd : NULL,.granule = p->g};

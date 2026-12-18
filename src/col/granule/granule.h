@@ -527,6 +527,7 @@ extern uint32 sift_granule_dict_materialize_range(SiftVec *v, uint32 lo, uint32 
 
 /* The lengths of an array column as the layout the array kernels read (one block of 64 parent rows after the other), an empty one when no row holds an array; false when the chunk holds no lengths */
 extern bool sift_granule_array_layout(const SiftGranuleView *v, int col, SiftArrayLayout *out);
+extern bool sift_granule_array_layout_valid(const SiftGranuleView *v, int col, SiftArrayLayout *out, uint64 *doc_valid);
 /* The layout of n arrays of the lengths given (isnull: no array); damaged data when a length is negative or the elements overflow 32 bits */
 extern void sift_array_layout_from_lengths(const int64 *len, const bool *isnull, uint32 n, SiftArrayLayout *out);
 extern int	sift_array_layout_runs(const SiftArrayLayout *lay, const uint64 *mask, int off, int n, uint32 (*runs)[2], int max_runs);

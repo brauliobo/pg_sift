@@ -71,10 +71,10 @@ extern void sift_f2_pull_prune_range(SiftF2PullPrune *pr, uint32 lo, uint32 hi);
 /* Whether the zones of the leaves of the predicates of the rows say that every row of granule g of the open part passes them all */
 extern bool sift_f2_pull_prune_all(const SiftF2PullPrune *pr, uint32 g);
 /*
- * The rows of granule g of the open part (rows: SIFT_CFILT_WORDS words) that pass the predicates of the rows, less those a predicate rules out on its chunk as stored (col/granule/filter.h): a
- * predicate whose chunk lg has not loaded, or with a value of the granule its leaf could not hold or a column delta patches, rules out none.
+ * The rows of granule g of the open part (rows: SIFT_CFILT_WORDS words) that pass the predicates of the rows, less those a predicate rules out on its chunk as stored (col/granule/filter.h):
+ * loads eligible predicate chunks into lg on demand; a predicate with a value of the granule its leaf could not hold or a column delta patches rules out none.
  */
-extern void sift_f2_pull_prune_rows(const SiftF2PullPrune *pr, const SiftLazyGranule *lg, const SiftGranuleView *v, uint32 g, uint64 *rows);
+extern void sift_f2_pull_prune_rows(const SiftF2PullPrune *pr, SiftLazyGranule *lg, const SiftGranuleView *v, uint32 g, uint64 *rows);
 /* The elements of the rows (a bit for each of the n rows of the layout) as ascending runs [runs[k][0], runs[k][1]), allocated in the current memory context; true: they are every element */
 extern bool sift_f2_pull_elem_runs(const SiftArrayLayout *lay, const uint64 *rows, uint32 n, uint32 (**runs)[2], int *nruns);
 typedef enum SiftF2ElemVerdict

@@ -286,6 +286,7 @@ TESTING_REGRESS += col/f2/unique_parts_cache_thrash
 TESTING_REGRESS += col/f2/unique_slab_turnover
 TESTING_REGRESS += col/f2/unique_table_concurrent
 TESTING_REGRESS += col/f2/unlogged_rename
+TESTING_REGRESS += col/f2/unnest_pull_row_prune_before_body
 TESTING_REGRESS += col/f2/update_fanout
 TESTING_REGRESS += col/f2/ux_progress
 TESTING_REGRESS += col/f2/vacuum_aborted_deleter

@@ -262,15 +262,30 @@ sift_f2_pull_prune_next(SiftF2PullPrune *pr, uint32 *g, SiftF2PullStats *st)
 	return false;
 }
 
-/* Narrow rows by an OR-of-conjunctions zone test (such as SSP_RANGE_LIST) on loaded chunks; undecided leaves keep rows intact */
+static void
+load_chunk_batch(Relation rel, SiftLazyGranule *lg, int *chunks, int *nc, int cap, int ch)
+{
+	if (ch < 0 || (uint32) ch >= lg->nchunks || lg->loaded[ch])
+		return;
+	if (*nc >= cap)
+	{
+		sift_lazy_granule_load(rel, lg, chunks, *nc);
+		*nc = 0;
+	}
+	chunks[(*nc)++] = ch;
+}
+
+/* Narrow rows by an OR-of-conjunctions zone test (such as SSP_RANGE_LIST), loading eligible chunks on demand; undecided leaves keep rows intact */
 static bool
-prune_rows_zone(const SiftF2PullPrune *pr, const SiftColPrune *z, const SiftLazyGranule *lg, const SiftGranuleView *v, uint32 g, uint64 *rows, uint32 nrows)
+prune_rows_zone(const SiftF2PullPrune *pr, const SiftColPrune *z, SiftLazyGranule *lg, const SiftGranuleView *v, uint32 g, uint64 *rows, uint32 nrows)
 {
 	const SiftColSchema *schema = sift_col_rel(pr->index)->schema;
 	const uint32 nw = (nrows + 63) / 64;
 	uint64		zmask[SIFT_CFILT_WORDS + 2];
 	uint64		kmask[SIFT_CFILT_WORDS + 2];
 	uint64		tmp[SIFT_CFILT_WORDS + 2];
+	int			chunks[64];
+	int			nc = 0;
 
 	if (z->npreds == 1 && z->preds[0].op == SIFT_COLOP_IN && z->preds[0].nvals == 0)
 	{
@@ -279,13 +294,32 @@ prune_rows_zone(const SiftF2PullPrune *pr, const SiftColPrune *z, const SiftLazy
 	}
 	if (!z->any || z->nkids == 0 || z->npreds > 0 || z->sip != NULL || z->set != NULL || z->range_head > 0)
 		return true;
-	memset(zmask, 0, nw * sizeof(uint64));
 	for (int j = 0; j < z->nkids; j++)
 	{
 		const SiftColPrune *kid = &z->kids[j];
 
 		if (kid->nkids > 0 || kid->npreds == 0 || kid->sip != NULL || kid->set != NULL || kid->range_head > 0)
 			return true;
+		for (int k = 0; k < kid->npreds; k++)
+		{
+			const SiftColPred *p = &kid->preds[k];
+			SiftCfiltPred cp;
+
+			if (p->col < 0 || p->col >= schema->ncols || (uint32) (p->col + 1) >= lg->nchunks ||
+				has_exception(pr, g, p->col) || !sift_cfilt_compile(&cp, &schema->cols[p->col], p))
+				return true;
+		}
+	}
+	for (int j = 0; j < z->nkids; j++)
+		for (int k = 0; k < z->kids[j].npreds; k++)
+			load_chunk_batch(pr->index, lg, chunks, &nc, (int) lengthof(chunks), z->kids[j].preds[k].col + 1);
+	if (nc > 0)
+		sift_lazy_granule_load(pr->index, lg, chunks, nc);
+	memset(zmask, 0, nw * sizeof(uint64));
+	for (int j = 0; j < z->nkids; j++)
+	{
+		const SiftColPrune *kid = &z->kids[j];
+
 		memcpy(kmask, rows, nw * sizeof(uint64));
 		for (int k = 0; k < kid->npreds; k++)
 		{
@@ -293,8 +327,7 @@ prune_rows_zone(const SiftF2PullPrune *pr, const SiftColPrune *z, const SiftLazy
 			SiftCfiltPred cp;
 			SiftCfiltResult res;
 
-			if (p->col < 0 || p->col >= schema->ncols || !lg->loaded[p->col + 1] || has_exception(pr, g, p->col) ||
-				!sift_cfilt_compile(&cp, &schema->cols[p->col], p))
+			if (!sift_cfilt_compile(&cp, &schema->cols[p->col], p))
 				return true;
 			res = sift_granule_filter_compressed_live(v, &cp, kmask, tmp);
 			if (res == SIFT_CFILT_ALL_FALSE)
@@ -312,17 +345,28 @@ prune_rows_zone(const SiftF2PullPrune *pr, const SiftColPrune *z, const SiftLazy
 }
 
 void
-sift_f2_pull_prune_rows(const SiftF2PullPrune *pr, const SiftLazyGranule *lg, const SiftGranuleView *v, uint32 g, uint64 *rows)
+sift_f2_pull_prune_rows(const SiftF2PullPrune *pr, SiftLazyGranule *lg, const SiftGranuleView *v, uint32 g, uint64 *rows)
 {
 	uint64		mask[SIFT_CFILT_WORDS + 2];
 	uint32		nrows = v->hdr->nrows,
 				nw = (nrows + 63) / 64;
 	uint64		any = 0;
+	int			chunks[64];
+	int			nc = 0;
 
 	for (uint32 w = 0; w < nw; w++)
 		any |= rows[w];
 	if (any == 0)
 		return;
+	for (int k = 0; k < pr->npred; k++)
+	{
+		const bool	exc = pr->pred[k].op == SIFT_COLOP_KEY_EXISTS ? names(pr->patch, pr->npatch, g, pr->pred[k].col) : has_exception(pr, g, pr->pred[k].col);
+
+		if (pr->cf_ok[k] && !exc)
+			load_chunk_batch(pr->index, lg, chunks, &nc, (int) lengthof(chunks), pr->pred[k].col + 1);
+	}
+	if (nc > 0)
+		sift_lazy_granule_load(pr->index, lg, chunks, nc);
 	for (int k = 0; k < pr->npred; k++)
 	{
 		SiftCfiltResult res;

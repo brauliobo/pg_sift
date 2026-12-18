@@ -4950,7 +4950,8 @@ col/f2/pull_prune.c	allocate loop	add_patch_exceptions elem_dicts sift_f2_pull_e
 col/f2/pull_prune.c	allocate loop*3	sift_f2_pull_prune_open
 col/f2/pull_prune.c	allocate*2 loop	sift_f2_pull_prune_begin
 col/f2/pull_prune.c	loop	names sift_f2_pull_prune_all sift_f2_pull_prune_elems sift_f2_pull_prune_next zones_rule_out
-col/f2/pull_prune.c	loop*3	prune_rows_zone sift_f2_pull_prune_rows
+col/f2/pull_prune.c	loop*4	sift_f2_pull_prune_rows
+col/f2/pull_prune.c	loop*7	prune_rows_zone
 col/f2/rdep.c	allocate*2	rdep_grow_recs
 col/f2/rdep.c	allocate*2 loop	rdep_buf_reserve
 col/f2/rdep.c	allocate*2 loop*2	sift_rdep_add_composite
@@ -5423,16 +5424,17 @@ col/f2/scope/twohop.c	loop	joined_journal_pairs probe_keys prober_cached prober_
 col/f2/scope/twohop.c	loop*2	sift_f2s_load_pairs
 col/f2/scope/unnamed.c	loop	unnamed_find unnamed_subxact_end unnamed_xact_end
 col/f2/sink/ext.c	allocate	begin_granule granule_tags sift_f2_pull_no_layout zero_layout
-col/f2/sink/ext.c	allocate loop	begin_layout begin_part begin_slab elem_rows finish_live
-col/f2/sink/ext.c	allocate loop*2	poison_key_rows
+col/f2/sink/ext.c	allocate loop	begin_part begin_slab init_live
+col/f2/sink/ext.c	allocate loop*2	begin_layout
+col/f2/sink/ext.c	allocate loop*3	poison_key_rows
 col/f2/sink/ext.c	allocate*19	pull_new
-col/f2/sink/ext.c	allocate*4 loop	begin_group
+col/f2/sink/ext.c	allocate*2 loop*2	begin_group
 col/f2/sink/ext.c	allocate*5 loop*2	pull_vectors
 col/f2/sink/ext.c	callback loop	advance
 col/f2/sink/ext.c	callback loop*2	index_fill_slice
-col/f2/sink/ext.c	loop	decode_col empty_layout fill_elems fill_slab_col fill_slab_mask granule_nans head_chunks live_poison patch_col patch_mask pull_gen_skipped sift_f2_pull_reset_granule
-col/f2/sink/ext.c	loop*2	body_chunks sift_f2_pull_next
-col/f2/sink/ext.c	loop*3	close_cursors
+col/f2/sink/ext.c	loop	decode_col elem_rows empty_layout fill_elems fill_slab_col fill_slab_mask granule_nans head_chunks live_any live_poison live_slice_any patch_col patch_mask pull_gen_skipped sift_f2_pull_reset_granule
+col/f2/sink/ext.c	loop*2	apply_pending_deletes body_chunks
+col/f2/sink/ext.c	loop*3	close_cursors sift_f2_pull_next
 col/f2/sink/ext_ahead.c	allocate loop*5	read_ahead
 col/f2/sink/ext_ahead.c	allocate*2 loop	granule_answered
 col/f2/sink/ext_ahead.c	loop	sift_f2_pull_next_granule
@@ -5841,7 +5843,7 @@ col/granule/tid.c	loop*4	get_pfor_frames put_blk_bitmap put_pfor_mini sift_chunk
 col/granule/tstride.h	loop	sift_tstride_check
 col/granule/vec.c	allocate	cursor_dict_codes cursor_exc cursor_f8 cursor_num sift_granule_decode_vec
 col/granule/vec.c	allocate loop	sift_granule_dict_views
-col/granule/vec.c	allocate*3 loop	sift_granule_array_layout
+col/granule/vec.c	allocate*3 loop	sift_granule_array_layout_valid
 col/granule/vec.c	allocate*3 loop*2	sift_array_layout_from_lengths
 col/granule/vec.c	allocate*4	cursor_strs
 col/granule/vec.c	loop	bitmap_rows bits_slice cursor_fill_ints sift_granule_dict_materialize_range sift_key_present_check
