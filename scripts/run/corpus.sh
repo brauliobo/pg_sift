@@ -15,21 +15,41 @@
 # Runs on the cluster of scripts/pgtest.sh (SIFT_TMP, SIFT_PORT; installed and started) like scripts/run/exec-budget.sh; scripts/run/corpus-local.sh brings its own.
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
-ROWS=20000 ONLY='*' UPDATE= KEEP= FORMAT=f2 TABLE=
+ROWS=20000 ONLY='*' UPDATE= KEEP= FORMAT=f2 TABLE= SELFTEST=
 while (( $# )); do
 	case $1 in
-		--only) ONLY=$2; shift ;; --rows) ROWS=$2; shift ;; --update) UPDATE=1 ;; --keep) KEEP=1 ;; --format) FORMAT=$2; shift ;; --table) TABLE=1 ;;
+		--only) ONLY=$2; shift ;; --rows) ROWS=$2; shift ;; --update) UPDATE=1 ;; --keep) KEEP=1 ;; --format) FORMAT=$2; shift ;; --table) TABLE=1 ;; --selftest) SELFTEST=1 ;;
 		*) sed -n 2,16p "$0"; exit 1 ;;
 	esac
 	shift
 done
+if [[ -n $SELFTEST ]]; then
+	bad_cli() {
+		local msg=$1; shift
+		if "$0" "$@" >/dev/null 2>&1; then
+			echo "corpus selftest: $msg" >&2
+			exit 1
+		fi
+	}
+	bad_cli "--table --update was accepted" --table --update
+	bad_cli "--rows 1000 --update was accepted" --rows 1000 --update
+	bad_cli "--only foo --update was accepted" --only foo --update
+	bad_cli "--rows 0 was accepted" --rows 0
+	bad_cli "unknown --format was accepted" --format bogus
+	python3 -I "$REPO/test/corpus/run.py" --selftest
+	echo "corpus selftest: ok"
+	exit 0
+fi
 case $FORMAT in
 	f2) CREATE_FORMAT1=off PLANS=plans.tsv ;;
 	f1) CREATE_FORMAT1=on PLANS=plans-f1.tsv ;;
 	release) CREATE_FORMAT1= PLANS=plans.tsv ;;
 	*) echo "corpus: unknown format $FORMAT (f2, f1 or release)" >&2; exit 1 ;;
 esac
+[[ $ROWS =~ ^[1-9][0-9]*$ ]] || { echo "corpus: --rows must be a positive integer (got $ROWS)" >&2; exit 1; }
 [[ -z $TABLE || -z $UPDATE ]] || { echo "corpus: --table pins no plans, --update has nothing to record" >&2; exit 1; }
+[[ $ROWS == 20000 || -z $UPDATE ]] || { echo "corpus: --rows $ROWS pins no plans, --update needs --rows 20000" >&2; exit 1; }
+[[ $ONLY == '*' || -z $UPDATE ]] || { echo "corpus: --update with --only changes nothing (the whole corpus is recorded together)" >&2; exit 1; }
 eval "$("$REPO/scripts/pgtest.sh" env)"
 export PGUSER=postgres PGDATABASE=postgres
 pg_isready -q -t 2 || { echo "corpus: no server at SIFT_TMP=$SIFT_TMP SIFT_PORT=${SIFT_PORT:-} (scripts/run/corpus-local.sh installs and starts a throwaway one)" >&2; exit 1; }
