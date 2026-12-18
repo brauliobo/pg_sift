@@ -30,6 +30,7 @@ import fnmatch
 import glob
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import unicodedata
@@ -234,6 +235,213 @@ def check_table_headers(root):
     return errs
 
 
+SQL_MAX_DEPTH = 3
+SQL_INC_RE = re.compile(r'^\s*\\(i|ir)\s+(\S+)')
+DELIVERY_LABEL_RE = re.compile(
+    r'(?:^|[_-])(?:rc|w|r|spec|prompt|ticket|task|item|track|phase|stage|wave|batch)[_-]?\d+(?:[_-]|$)',
+    re.I,
+)
+
+
+def check_sql_depth(root, tests):
+    errs = []
+    for t in sorted(tests):
+        depth = t.count('/')
+        if depth > SQL_MAX_DEPTH:
+            errs.append(
+                f"test/sql/{t}.sql: directory depth {depth} exceeds Makefile discovery limit of {SQL_MAX_DEPTH} "
+                "subdirectories beneath test/sql: move the test shallower so make installcheck and CI discover it"
+            )
+    return errs
+
+
+def check_orphan_stems(root, tests):
+    errs = []
+    for out_dir, (src_dir, ext) in SOURCES.items():
+        full_out = os.path.join(root, out_dir)
+        full_src = os.path.join(root, src_dir)
+        if not os.path.isdir(full_out):
+            continue
+        if out_dir == 'test/expected':
+            srcs = tests
+        else:
+            srcs = (
+                {os.path.relpath(os.path.join(r, f), full_src)[:-len(ext)]
+                 for r, _, files in os.walk(full_src) for f in files if f.endswith(ext)}
+                if os.path.isdir(full_src) else set()
+            )
+        outs = {
+            os.path.relpath(os.path.join(r, f), full_out)[:-4]
+            for r, _, files in os.walk(full_out) for f in files if f.endswith('.out')
+        }
+        for stem in sorted(outs):
+            if stem in srcs:
+                continue
+            m = re.fullmatch(r'(.*)_\d+', stem)
+            if m and m.group(1) in srcs and m.group(1) in outs:
+                continue
+            errs.append(
+                f"{out_dir}/{stem}.out: orphan expected output with no {src_dir}/{stem}{ext}: "
+                "delete the orphan output or restore its test"
+            )
+    focus_dir = os.path.join(root, 'scripts/focus')
+    if os.path.isdir(focus_dir):
+        for r, _, files in os.walk(focus_dir):
+            for f in sorted(x for x in files if x.endswith('.tsv')):
+                stem = os.path.relpath(os.path.join(r, f), focus_dir)[:-4]
+                if stem == '_hot':
+                    continue
+                if stem not in tests:
+                    errs.append(
+                        f"scripts/focus/{stem}.tsv: orphan focus row with no test/sql/{stem}.sql: "
+                        "delete the stale focus file or regenerate scripts/focus/"
+                    )
+    return errs
+
+
+def _resolve_sql_include(root, rel_file, kind, target, is_top_level):
+    if kind == 'ir' and not is_top_level:
+        return os.path.normpath(os.path.join(os.path.dirname(rel_file), target))
+    return os.path.normpath(target)
+
+
+def check_sql_includes(root):
+    errs = []
+    graph = {}
+    roots_to_scan = []
+    for base in ('test/sql', 'test/common/sql'):
+        full = os.path.join(root, base)
+        if not os.path.isdir(full):
+            continue
+        for r, _, files in os.walk(full):
+            for f in sorted(x for x in files if x.endswith('.sql')):
+                rel = os.path.relpath(os.path.join(r, f), root)
+                roots_to_scan.append((rel, base == 'test/sql'))
+    for rel, is_top in roots_to_scan:
+        edges = []
+        with open(os.path.join(root, rel), encoding='utf-8', errors='replace') as fh:
+            for n, line in enumerate(fh, 1):
+                m = SQL_INC_RE.match(line)
+                if not m:
+                    continue
+                kind, raw_target = m.group(1), m.group(2).strip('\'"')
+                if raw_target.startswith(':') or '$' in raw_target or '`' in raw_target:
+                    errs.append(
+                        f"{rel}:{n}: dynamic \\{kind} {raw_target} cannot be statically resolved: "
+                        "use a literal path or declare explicit callers"
+                    )
+                    continue
+                resolved = _resolve_sql_include(root, rel, kind, raw_target, is_top)
+                if not os.path.isfile(os.path.join(root, resolved)):
+                    errs.append(
+                        f"{rel}:{n}: \\{kind} {raw_target} resolves to missing {resolved}: "
+                        "fix the include path or restore the included SQL file"
+                    )
+                    continue
+                edges.append(resolved)
+        graph[rel] = edges
+    # Cycle detection over the resolved include graph
+    state = {}
+    reported_cycles = set()
+
+    def dfs(node, stack):
+        state[node] = 1
+        stack.append(node)
+        for nxt in graph.get(node, ()):
+            st = state.get(nxt, 0)
+            if st == 1:
+                idx = stack.index(nxt)
+                cyc = tuple(stack[idx:] + [nxt])
+                if cyc not in reported_cycles:
+                    reported_cycles.add(cyc)
+                    errs.append(f"{cyc[0]}: SQL include cycle detected ({' -> '.join(cyc)}): break the circular include")
+            elif st == 0 and nxt in graph:
+                dfs(nxt, stack)
+        stack.pop()
+        state[node] = 2
+
+    for node in sorted(graph):
+        if state.get(node, 0) == 0:
+            dfs(node, [])
+    return errs
+
+
+def check_stale_selectors(root, tests):
+    errs = []
+    pins = os.path.join(root, 'scripts/ci/focus-pins.tsv')
+    if os.path.isfile(pins):
+        for n, cols in rows(pins):
+            src = cols[0]
+            if not os.path.exists(os.path.join(root, src)):
+                errs.append(
+                    f"scripts/ci/focus-pins.tsv:{n}: pinned source {src} does not exist: "
+                    "update or remove the stale pin row"
+                )
+            if len(cols) >= 2:
+                for t in cols[1].split():
+                    if t not in tests:
+                        errs.append(
+                            f"scripts/ci/focus-pins.tsv:{n}: pinned test {t} has no test/sql/{t}.sql: "
+                            "update the pin to the surviving test or delete it"
+                        )
+    smoke = os.path.join(root, 'scripts/ci/smoke.txt')
+    if os.path.isfile(smoke):
+        for n, cols in rows(smoke):
+            t = cols[0].strip()
+            if t not in tests:
+                errs.append(
+                    f"scripts/ci/smoke.txt:{n}: smoke test {t} has no test/sql/{t}.sql: "
+                    "update scripts/ci/smoke.txt to the surviving test or delete the stale row"
+                )
+    cassert = os.path.join(root, 'scripts/ci/regress-times-cassert.tsv')
+    if os.path.isfile(cassert):
+        seen = {}
+        for n, cols in rows(cassert):
+            t = cols[0]
+            if t not in tests:
+                errs.append(
+                    f"scripts/ci/regress-times-cassert.tsv:{n}: {t} has no test/sql/{t}.sql: "
+                    "delete the stale cassert timing row"
+                )
+            elif t in seen:
+                errs.append(
+                    f"scripts/ci/regress-times-cassert.tsv:{n}: {t} twice (first at line {seen[t]}): "
+                    "keep one row per test"
+                )
+            seen[t] = n
+    return errs
+
+
+def check_delivery_label_paths(paths):
+    errs = []
+    for rel in sorted(paths):
+        if not rel.startswith(('test/sql/', 'test/t/', 'test/isolation/specs/', 'test/unit/')):
+            continue
+        base = os.path.splitext(os.path.basename(rel))[0]
+        m = DELIVERY_LABEL_RE.search(base)
+        if m:
+            tok = m.group(0).strip('_-')
+            errs.append(
+                f"{rel}: basename uses delivery label '{tok}': "
+                "name new tests after the behavior they exercise, not a wave/ticket/rc label"
+            )
+    return errs
+
+
+def check_delivery_labels(root, base_ref):
+    if not base_ref:
+        return []
+    res = subprocess.run(
+        ['git', '-C', root, 'diff', '--no-renames', '--diff-filter=A', '--name-only', base_ref, '--',
+         'test/sql', 'test/t', 'test/isolation/specs', 'test/unit'],
+        capture_output=True, text=True, check=False,
+    )
+    if res.returncode != 0:
+        return [f"delivery-label check failed: git diff against {base_ref}: {res.stderr.strip()}"]
+    added = [line.strip() for line in res.stdout.splitlines() if line.strip()]
+    return check_delivery_label_paths(added)
+
+
 def harness_files(root):
     out = [f for f in HARNESS_FILES if os.path.isfile(os.path.join(root, f))]
     for d in HARNESS_DIRS:
@@ -272,15 +480,30 @@ def check_harnesses(root, strict):
     return errs, notes
 
 
-def run(root, strict):
+def run(root, strict, base_ref=None):
     tests = sql_tests(root)
-    errs = check_regress_times(root, tests) + check_testing_regress(root, tests) + check_weights(root) + check_pooled_taps(root) + check_cached_compares(root) + check_constant_order(root) + check_explain_sift_guard(root) + check_plan_labels(root) + check_table_headers(root)
+    errs = (
+        check_regress_times(root, tests)
+        + check_testing_regress(root, tests)
+        + check_weights(root)
+        + check_pooled_taps(root)
+        + check_cached_compares(root)
+        + check_constant_order(root)
+        + check_explain_sift_guard(root)
+        + check_plan_labels(root)
+        + check_table_headers(root)
+        + check_sql_depth(root, tests)
+        + check_orphan_stems(root, tests)
+        + check_sql_includes(root)
+        + check_stale_selectors(root, tests)
+        + check_delivery_labels(root, base_ref)
+    )
     h_errs, notes = check_harnesses(root, strict)
     return errs + h_errs, notes
 
 
-def report(root, strict):
-    errs, notes = run(root, strict)
+def report(root, strict, base_ref=None):
+    errs, notes = run(root, strict, base_ref=base_ref)
     for e in errs:
         print(e)
     for n in notes:
@@ -361,7 +584,7 @@ def selftest():
          ['test/expected/a.out:3: a plain EXPLAIN shows InitPlan 2']),
         ('a lowercase explain', {'test/expected/a.out': 'explain (costs off) select 1;\n Result\n   SubPlan 1\n(2 rows)\n'}, False, {},
          ['test/expected/a.out:3: a plain EXPLAIN shows SubPlan 1']),
-        ('an isolation step that explains', {'test/isolation/expected/a.out': 'step s1: EXPLAIN (COSTS OFF) SELECT 1;\nQUERY PLAN\nResult\n  SubPlan 1\n'}, False, {},
+        ('an isolation step that explains', {'test/isolation/specs/a.spec': '', 'test/isolation/expected/a.out': 'step s1: EXPLAIN (COSTS OFF) SELECT 1;\nQUERY PLAN\nResult\n  SubPlan 1\n'}, False, {},
          ['test/isolation/expected/a.out:4: a plain EXPLAIN shows SubPlan 1']),
         ('an EXPLAIN that fails ends the plan', {'test/expected/a.out': 'EXPLAIN SELECT x;\nERROR:  column "x" does not exist\nSELECT 1;\n SubPlan 1\n'}, False, {}, []),
         ('a normalized plan is fine', {'test/expected/a.out': "SELECT regexp_replace(l, 'SubPlan ([a-z]+_)?\\d+', 'SubPlan', 'g') FROM p();\n SubPlan\n(1 row)\n"}, False, {}, []),
@@ -386,6 +609,19 @@ def selftest():
         ('strict reports a pending file', {'test/col/run.sql': "'Custom Scan (Sift Aggregate)'\n"}, True, {'test/col/run.sql': ('WS-84-2', 1)}, ['test/col/run.sql:1: an exact Sift Aggregate plan node']),
         ('a pending file that is clean is noted', {'test/col/run.sql': 'ok\n'}, False, {'test/col/run.sql': ('WS-84-2', 1)}, ['NOTE test/col/run.sql: clean']),
         ('a pending file that is gone is noted', {}, False, {'test/col/gone.sql': ('WS-84-2', 1)}, ['NOTE test/col/gone.sql: no such harness']),
+        ('excessive SQL discovery depth fails', {'test/sql/a/b/c/d/deep.sql': ''}, False, {}, ['test/sql/a/b/c/d/deep.sql: directory depth 4 exceeds Makefile discovery limit']),
+        ('SQL discovery depth 3 is fine', {'test/sql/a/b/c/ok.sql': ''}, False, {}, []),
+        ('orphan expected output fails', {'test/expected/ghost.out': ''}, False, {}, ['test/expected/ghost.out: orphan expected output']),
+        ('valid alternate expected output is fine', {'test/expected/a.out': '', 'test/expected/a_1.out': ''}, False, {}, []),
+        ('orphan alternate without base fails', {'test/expected/ghost_1.out': ''}, False, {}, ['test/expected/ghost_1.out: orphan expected output']),
+        ('orphan focus file fails', {'scripts/focus/ghost.tsv': 'x\n'}, False, {}, ['scripts/focus/ghost.tsv: orphan focus row']),
+        ('broken nested include fails', {'test/sql/a.sql': '\\ir test/common/sql/h.sql\n', 'test/common/sql/h.sql': '\\ir missing.sql\n'}, False, {}, ['test/common/sql/h.sql:1: \\ir missing.sql resolves to missing']),
+        ('valid nested include is fine', {'test/sql/a.sql': '\\ir test/common/sql/h.sql\n', 'test/common/sql/h.sql': '\\ir sub.sql\n', 'test/common/sql/sub.sql': 'SELECT 1;\n'}, False, {}, []),
+        ('include cycle fails', {'test/sql/a.sql': '\\ir test/common/sql/c1.sql\n', 'test/common/sql/c1.sql': '\\ir c2.sql\n', 'test/common/sql/c2.sql': '\\ir c1.sql\n'}, False, {}, ['SQL include cycle detected']),
+        ('obsolete focus pin test fails', {'src/x.c': '', 'scripts/ci/focus-pins.tsv': 'src/x.c\ta gone\n'}, False, {}, ['scripts/ci/focus-pins.tsv:1: pinned test gone has no test/sql/gone.sql']),
+        ('obsolete focus pin source fails', {'scripts/ci/focus-pins.tsv': 'src/missing.c\ta\n'}, False, {}, ['scripts/ci/focus-pins.tsv:1: pinned source src/missing.c does not exist']),
+        ('stale smoke entry fails', {'scripts/ci/smoke.txt': 'a\ngone\n'}, False, {}, ['scripts/ci/smoke.txt:2: smoke test gone has no test/sql/gone.sql']),
+        ('stale cassert timing row fails', {'scripts/ci/regress-times-cassert.tsv': 'a\t1.0\ngone\t2.0\n'}, False, {}, ['scripts/ci/regress-times-cassert.tsv:2: gone has no test/sql/gone.sql']),
     ]
     for name, over, strict, pend, want in cases:
         with tempfile.TemporaryDirectory(dir='/dev/shm' if os.path.isdir('/dev/shm') else None) as d:
@@ -398,6 +634,15 @@ def selftest():
                 bad = 1
                 print(f"FAIL: {name}: want {want}, got {got}")
     PENDING = saved
+    # delivery-label basename checks (new tests only, preserving format/boundary tokens)
+    dl_bad = check_delivery_label_paths(['test/sql/agg/w10_bad_name.sql', 'test/sql/agg/rc13_foo.sql', 'test/sql/agg/ticket_42_bar.sql'])
+    if len(dl_bad) != 3:
+        bad = 1
+        print(f"FAIL: delivery-label negative cases: want 3, got {dl_bad}")
+    dl_ok = check_delivery_label_paths(['test/sql/agg/shape_widths_f1.sql', 'test/sql/col/f2/f24_wire_contract.sql', 'test/sql/agg/group/rows_257_sets.sql'])
+    if dl_ok:
+        bad = 1
+        print(f"FAIL: delivery-label positive cases: want [], got {dl_ok}")
     # the tree this runs in: every PENDING row names a harness that exists and still has a finding of the count it names or fewer
     root = os.path.dirname(os.path.dirname(HERE))
     if os.path.isdir(os.path.join(root, 'test/sql')):
@@ -414,11 +659,12 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--strict-harnesses', action='store_true', help='every finding of a harness is an error, PENDING or not')
     ap.add_argument('--root', default=os.path.dirname(os.path.dirname(HERE)))
+    ap.add_argument('--base', default=None, help='git base ref for diff-aware checks (e.g. newly added delivery-label basenames)')
     ap.add_argument('--selftest', action='store_true')
     a = ap.parse_args()
     if a.selftest:
         return selftest()
-    return report(a.root, a.strict_harnesses or not PENDING)
+    return report(a.root, a.strict_harnesses or not PENDING, base_ref=a.base)
 
 
 if __name__ == '__main__':

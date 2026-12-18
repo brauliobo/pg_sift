@@ -5,13 +5,13 @@ A regression test compares two plans or two engines in SQL and prints the verdic
 equivalent, passed, or a name made of such words: rows_agree, same_order). The expected file is accepted from the first run; a verdict
 of f / false in it pins the disagreement as the right answer. Lint fails on
   - a cell f / false or empty (a NULL: the comparison did not say yes) in an oracle column of a table or an expanded record, and
-  - a cell with the word FAIL, FAILED, MISMATCH or DIFFERENT in any result column.
+  - a cell with the word FAIL, FAILED, MISMATCH, DIFFERENT or a DIFF(...) verdict in any result column.
 A verdict that is f on purpose (a test of an operator that must not match, scores that differ within a stated bound) is listed in
 scripts/check/expected-oracle.allow, one `file:column<TAB>hits<TAB>reason` a row: the exact number of cells, so a new one in the same column fails and is read."""
 import re, sys, glob, os
 
 ORACLE = {'bounded', 'agree', 'agrees', 'agreed', 'same', 'equal', 'equals', 'match', 'matches', 'matched', 'ok', 'identical', 'equivalent', 'passed', 'pass'}
-BAD_CELL = re.compile(r'\b(FAIL|FAILED|MISMATCH|DIFFERENT)\b')
+BAD_CELL = re.compile(r'\b(?:FAIL|FAILED|MISMATCH|DIFFERENT)\b|\bDIFF\(\s*[^)\s][^)]*\)')
 FALSE = {'f', 'false'}
 SEP = re.compile(r'^-+(\+-+)+$|^-+$')
 ROW_END = re.compile(r'^\(\d+ rows?\)$')
@@ -68,7 +68,7 @@ def verdict(n, name, val):
         yield (n, name, 'NULL', 'oracle column is NULL')
     m = BAD_CELL.search(val)
     if m:
-        yield (n, name, val[:60], f'result cell holds {m.group(1)}')
+        yield (n, name, val[:60], f'result cell holds {m.group(0)}')
 
 
 def allowed(root):
@@ -103,6 +103,10 @@ def selftest():
         (' q   | same | got\n-----+------+-----\n a  +| t    | 1\n b   |      | \n(1 row)\n', 0),                       # a wrapped cell of a column not the last
         (' q   | same | got\n-----+------+-----\n a  +| f    | 1\n b   |      | \n(1 row)\n', 1),
         ('  q   | same \n------+------\n a+   | t\n b    | \n(2 rows)\n', 1),       # a value that ends with + is no wrap
+        (' case | status\n------+--------\n q1   | DIFF(3)\n(1 row)\n', 1),
+        (' case | status\n------+----------\n q1   | DIFF(1,2)\n(1 row)\n', 1),
+        ('-[ RECORD 1 ]--\nstatus | DIFF(2)\n', 1),
+        ("SELECT 'DIFF(' || d || ')';\n status\n--------\n OK\n(1 row)\n", 0),
     ]
     bad = 0
     for n, (text, want) in enumerate(cases):
