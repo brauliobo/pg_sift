@@ -750,7 +750,7 @@ bind_intersection(const StreamArm *arm, const StreamArm *base, const SiftStarDim
 }
 
 static bool
-bind_dims(StreamArm *arm, const StreamArm *base)
+bind_dims(StreamArm *arm, const StreamArm *base, bool residual)
 {
 	const SiftAggExt *x = arm->state->spec->ext, *y = base->state->spec->ext;
 	SiftAggPipe ap = {0}, bp = {0};
@@ -811,7 +811,9 @@ bind_dims(StreamArm *arm, const StreamArm *base)
 			for (int k = 0; k < yd->nkeys; k++)
 				live_lookup |= yd->fsrc[k] == SAGG_SRC_ELEM;
 	}
-	if (!live_lookup) return false;
+	/* a full stream only beats the cell path with a live lookup; a hybrid residual has no cell path */
+	if (!live_lookup && !residual)
+		return false;
 	foreach_ptr(Node, q, x->jexpr)
 		if ((!sift_agg_cells_pgexpr_ok(q) || (contain_subplans(q) && !same_expr(arm, q, q))) &&
 			!(agg_node_alone(q) && sift_two_stream_date_key(x, q, &ap)))
@@ -960,13 +962,13 @@ sift_two_stream_bind(StreamPlan *plan)
 {
 	const SiftAggSpec *base = plan->base->state->spec;
 
-	if (!bind_dims(plan->base, plan->base) || !bind_columns(plan->base, plan))
+	if (!bind_dims(plan->base, plan->base, plan->residual) || !bind_columns(plan->base, plan))
 		return false;
 	for (int a = 0; a < plan->narms; a++)
 	{
 		StreamArm *arm = &plan->arm[a];
 
-		if (arm != plan->base && (!bind_dims(arm, plan->base) || !bind_columns(arm, plan)))
+		if (arm != plan->base && (!bind_dims(arm, plan->base, plan->residual) || !bind_columns(arm, plan)))
 		{
 			if (!keep_prefix(plan, a))
 				return false;

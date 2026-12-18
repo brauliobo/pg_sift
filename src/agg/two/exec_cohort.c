@@ -99,7 +99,7 @@ sift_two_run_preagg_cohorts(TwoState *st, EState *estate, const int *order, int 
 		SiftTwoCoverage *cov = NULL;
 		int			n_opened = 0;
 
-		if (cohort_sz[c] < 2)
+		if (cohort_sz[c] < (narms > 1 ? 2 : 1))
 			continue;
 		cohort = palloc_array(int, cohort_sz[c]);
 		for (int oi = 0; oi < nord; oi++)
@@ -151,7 +151,7 @@ sift_two_run_preagg_cohorts(TwoState *st, EState *estate, const int *order, int 
 					sift_two_arm_star_close(ists[cohort[i]]);
 				continue;
 			}
-			if (fold_was_null && ncohort >= 2)
+			if (fold_was_null)
 			{
 				bool		can = true;
 

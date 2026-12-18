@@ -34,6 +34,7 @@ typedef struct StreamPlan
 	StreamArm *base;
 	int narms;
 	int nout;
+	bool residual;
 	int nroots;
 	int nchildren;
 	int8 rollup_parent[32];

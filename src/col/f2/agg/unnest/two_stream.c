@@ -830,6 +830,8 @@ sift_two_stream_cov(const SiftAggSpec *spec, List *inputs, List *arms, List *id_
 					TwoFold *existing_fold, const SiftTwoCoverage *cov, int *streamed)
 {
 	const int n = list_length(arms);
+	/* a hybrid residual streams only boundary rows, so it pays off even for one arm */
+	const int min_arms = cov != NULL ? 1 : 2;
 	TupleDesc arm_desc = ExecGetResultType(linitial(arms));
 	MemoryContext plan_cx, old;
 	StreamPlan *plan;
@@ -840,7 +842,7 @@ sift_two_stream_cov(const SiftAggSpec *spec, List *inputs, List *arms, List *id_
 	TwoFold *volatile fold = existing_fold;
 	volatile bool ok = false;
 
-	if (n < 2 || n > 32 || list_length(id_attnos) != n || sift_agg_exact_float ||
+	if (n < min_arms || n > 32 || list_length(id_attnos) != n || sift_agg_exact_float ||
 		arm_desc->natts > SIFT_AGG_MAX_KEYS + STREAM_MAX_AGGS || (dim != NIL && !spine_supported(dim, arm_desc->natts)))
 		return NULL;
 	plan_cx = sift_mem_allocset_create(cx, "sift two streaming");
@@ -850,6 +852,7 @@ sift_two_stream_cov(const SiftAggSpec *spec, List *inputs, List *arms, List *id_
 	plan->narms = n;
 	plan->nout = arm_desc->natts;
 	plan->outer = spec;
+	plan->residual = cov != NULL;
 	foreach_ptr(PlanState, node, arms)
 	{
 		const int a = foreach_current_index(node);
@@ -862,7 +865,7 @@ sift_two_stream_cov(const SiftAggSpec *spec, List *inputs, List *arms, List *id_
 		if (plan->base == NULL || base_rank(&plan->arm[a]) > base_rank(plan->base))
 			plan->base = &plan->arm[a];
 	}
-	if (plan->narms < 2 || !sift_two_stream_match(plan) || (in = sift_two_fold_direct_inputs(inputs, plan->nout)) == NULL)
+	if (plan->narms < min_arms || !sift_two_stream_match(plan) || (in = sift_two_fold_direct_inputs(inputs, plan->nout)) == NULL)
 		goto done;
 	if (cov != NULL && plan->narms != n)
 		goto done;
@@ -898,7 +901,7 @@ sift_two_stream_cov(const SiftAggSpec *spec, List *inputs, List *arms, List *id_
 					plan->narms = a;
 			}
 		}
-		if (plan->narms >= 2 && (cov == NULL || plan->narms == n) &&
+		if (plan->narms >= min_arms && (cov == NULL || plan->narms == n) &&
 			plan->base < plan->arm + plan->narms && sift_two_stream_bind(plan))
 		{
 			if (hash == NULL && spine != NULL)

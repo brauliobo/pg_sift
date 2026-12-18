@@ -528,6 +528,9 @@ sift_agg_unnest_two_level_multi(SiftTwoSharedArm *arms, int narms,
 			for (int i = 0; i < narms; i++)
 				ctxs[i].allow_partial_month = sh.deferred_stream && arms[i].allow_partial;
 		}
+		/* a lone arm only joins a cohort for the hybrid; its own runner serves the rest */
+		if (ok && narms == 1 && !sh.deferred_stream)
+			ok = false;
 		if (ok && !shared_rollup_worth_stored(&sh, heap, index))
 		{
 			for (int i = 0; i < narms; i++)

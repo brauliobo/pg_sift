@@ -306,6 +306,7 @@ installcheck-agg/filter_json_order_and_union_collapse
 # Format 2 derived sift_preagg hybrid monthly folding, rollup costing, ledger prebail, and calendar-grain streaming bail.
 installcheck-agg/two/hybrid_month
 installcheck-agg/two/hybrid_month_scope_route
+installcheck-agg/two/hybrid_month_group_forms
 installcheck-agg/two/month_rollup_cost
 installcheck-agg/two/prebail_ledger
 installcheck-agg/two/hybrid_month_serial_outer_distinct
