@@ -9,9 +9,19 @@
 #undef snprintf
 #undef qsort
 
+#include "port/atomics.h"
 #include "test/common/bench.h"
 
+/* A second worker can be made to take the cold pass between the read of the first one and its compare-and-swap */
+static const volatile void *race_at;
+static int	rival_starts = -1;
+static void rival_takes_the_pass(const volatile void *p);
+
+#define pg_atomic_compare_exchange_u64(p, e, d)	(rival_takes_the_pass(p), pg_atomic_compare_exchange_u64(p, e, d))
+
 #include "core/maint/pacer.c"
+
+#undef pg_atomic_compare_exchange_u64
 #include "test/unit/core/shm/stub_lwlock.h"
 
 int			MaxBackends = 32;
@@ -196,6 +206,38 @@ test_cold_pass_survives_pick_and_step(void)
 	SIFT_CHECKF(starts == picks, "cold passes lost before storage=%d", picks - starts);
 }
 
+static void
+rival_takes_the_pass(const volatile void *p)
+{
+	if (p == NULL || p != race_at)
+		return;
+	race_at = NULL;
+	rival_starts = !sift_pacer_defer_db(MyDatabaseId, SIFT_TIER_P2, 43);
+}
+
+static void
+test_two_workers_race_for_one_cold_pass(void)
+{
+	int			probes = 0,
+				starts;
+
+	MyDatabaseId = 16385;
+	set_running_backends(MyDatabaseId, 32);
+	sift_pacer_test_reset();
+	do
+	{
+		stub_now += USECS_PER_SEC;
+		probes++;
+	} while (!sift_pacer_cold_ready(MyDatabaseId, SIFT_TIER_P2, InvalidOid) && probes < 300);
+	SIFT_CHECKF(probes < 300, "a throttled spell grants a pass, %d probes", probes);
+	race_at = &db_slot(telemetry(), MyDatabaseId, false)->w.defer_until;
+	starts = !sift_pacer_defer_db(MyDatabaseId, SIFT_TIER_P2, 42);
+	SIFT_CHECKF(rival_starts == 1, "the rival took the pass first (%d)", rival_starts);
+	SIFT_CHECKF(starts + rival_starts == 1, "one pass starts one step, %d started", starts + rival_starts);
+	SIFT_CHECKF(!sift_pacer_cold_ready(MyDatabaseId, SIFT_TIER_P2, InvalidOid), "the pass shows as taken");
+	race_at = NULL;
+}
+
 int
 main(void)
 {
@@ -204,5 +246,6 @@ main(void)
 	test_relation_yield_ends_when_foreground_leaves();
 	test_urgent_wal_under_load();
 	test_cold_pass_survives_pick_and_step();
+	test_two_workers_race_for_one_cold_pass();
 	return sift_check_summary();
 }
