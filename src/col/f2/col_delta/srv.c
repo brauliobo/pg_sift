@@ -895,7 +895,6 @@ sift_cdi_stage_update(bool queued, const SiftF2DiffEnv *env, SiftTxnStage *st, H
 	SiftF2Loc	loc;
 	SiftPartTailView tv;
 	CdCacheEntry *ent;
-	SiftF2AdmitIn in;
 	SiftColDeltaTarget target;
 	bool		absent[SIFT_F2_DIFF_MAX_LEAVES];
 	uint8		rec[SIFT_COL_DELTA_MAX_REC_BYTES];
@@ -923,9 +922,9 @@ sift_cdi_stage_update(bool queued, const SiftF2DiffEnv *env, SiftTxnStage *st, H
 	key_absent_of(f, &res.leaves, absent);
 	len = sift_cdi_encode(rec, sizeof(rec), &target, GetCurrentTransactionId(), HeapTupleHeaderGetCmax(oldt->t_data), GetCurrentTransactionNestLevel() > 1, sift_cdi_time_flags(f->spec.time_cols, res.leaves.leaf, res.leaves.nchanged), new_tid, f->kinds,
 						  res.leaves.leaf, res.leaves.cell, absent, res.leaves.nchanged);
-	in = (SiftF2AdmitIn) {.tracked = true,.pred = res.pred,.nchanged_leaves = res.leaves.nchanged,.total_leaves = f->ncols,.payload_bytes = len ? len - sizeof(SiftColDeltaEntryHdr) : 0,
-		.chain_pages = tv.has_col_delta ? tv.col_delta.npages : 0,.staged_pages = stage_pages(st, ent)};
-	if (len == 0 || sift_f2_col_delta_admit_index(&in) != SIFT_F2A_OK || (!queued && !sift_stage_cancel_tid(st, new_tid)))
+	if (len == 0 || !sift_f2_col_delta_admit_index(res.leaves.nchanged, f->ncols, len - sizeof(SiftColDeltaEntryHdr),
+												   tv.has_col_delta ? tv.col_delta.npages : 0, stage_pages(st, ent)) ||
+		(!queued && !sift_stage_cancel_tid(st, new_tid)))
 		return false;
 	stage_record(st, ent, &loc.entry, anchor_tid, new_tid, rec);
 	flush_stage_if_full(env->index, st);

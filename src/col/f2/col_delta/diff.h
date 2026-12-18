@@ -63,33 +63,11 @@ extern void sift_f2_leaf_diff(const SiftCellKind *kinds, const int16 *parent, co
 
 /* ---- admission ---- */
 
-typedef enum SiftF2Admit
-{
-	SIFT_F2A_OK = 0,
-	SIFT_F2A_NOT_TRACKED,		/* track_changes is off: no trigger, no delta */
-	SIFT_F2A_KEY_CHANGED,		/* a key_order leaf changed: the row moves to another place of the sort */
-	SIFT_F2A_PREDICATE,			/* the row entered or left the partial index */
-	SIFT_F2A_REJECTED,			/* a leaf that cannot be a patch (leaf diff) */
-	SIFT_F2A_TOO_MANY_LEAVES,
-	SIFT_F2A_TOO_WIDE,
-	SIFT_F2A_PAYLOAD,
-	SIFT_F2A_CHAIN_FULL
-} SiftF2Admit;
-
-typedef struct SiftF2AdmitIn
-{
-	bool		tracked;
-	bool		key_changed;
-	SiftF2PredMove pred;
-	bool		rejected;		/* SiftF2LeafDiff.rejected */
-	int			nchanged_leaves;
-	int			total_leaves;
-	uint32		payload_bytes;	/* the bytes of the columns of the record, the address excluded */
-	uint32		chain_pages;	/* the pages of the partition's chain, and those its staged records will need */
-	uint32		staged_pages;
-} SiftF2AdmitIn;
-
-extern SiftF2Admit sift_f2_col_delta_admit_index(const SiftF2AdmitIn *in);
+/*
+ * Whether the column delta chain of a partition can admit a record with nchanged_leaves of total_leaves and payload_bytes (excluding the entry header), given chain_pages already in
+ * the chain and staged_pages needed by staged records. The chain-page cap is checked before allowing a TID-only move (nchanged_leaves == 0).
+ */
+extern bool sift_f2_col_delta_admit_index(int nchanged_leaves, int total_leaves, uint32 payload_bytes, uint32 chain_pages, uint32 staged_pages);
 
 #ifndef SIFT_S49_STANDALONE
 #include "access/htup.h"

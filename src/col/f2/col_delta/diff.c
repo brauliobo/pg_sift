@@ -131,30 +131,18 @@ sift_f2_leaf_diff(const SiftCellKind *kinds, const int16 *parent, const bool *wa
 	pfree(is_len);
 }
 
-SiftF2Admit
-sift_f2_col_delta_admit_index(const SiftF2AdmitIn *in)
+bool
+sift_f2_col_delta_admit_index(int nchanged_leaves, int total_leaves, uint32 payload_bytes, uint32 chain_pages, uint32 staged_pages)
 {
-	int			n = in->nchanged_leaves;
-
-	if (!in->tracked)
-		return SIFT_F2A_NOT_TRACKED;
-	if (in->pred != SIFT_PRED_BOTH)
-		return SIFT_F2A_PREDICATE;
-	if (in->key_changed)
-		return SIFT_F2A_KEY_CHANGED;
-	if (in->rejected)
-		return SIFT_F2A_REJECTED;
-	if (in->chain_pages + in->staged_pages >= SIFT_COL_DELTA_MAX_PAGES)
-		return SIFT_F2A_CHAIN_FULL;
-	if (n == 0)
-		return SIFT_F2A_OK;
-	if (n > SIFT_COL_DELTA_MAX_COLS_INDEX)
-		return SIFT_F2A_TOO_MANY_LEAVES;
-	if (!sift_col_delta_cols_fit(n, in->total_leaves))
-		return SIFT_F2A_TOO_WIDE;
-	if (in->payload_bytes > SIFT_COL_DELTA_MAX_PAYLOAD)
-		return SIFT_F2A_PAYLOAD;
-	return SIFT_F2A_OK;
+	if (chain_pages + staged_pages >= SIFT_COL_DELTA_MAX_PAGES)
+		return false;
+	if (nchanged_leaves == 0)
+		return true;
+	if (nchanged_leaves > SIFT_COL_DELTA_MAX_COLS_INDEX)
+		return false;
+	if (!sift_col_delta_cols_fit(nchanged_leaves, total_leaves))
+		return false;
+	return payload_bytes <= SIFT_COL_DELTA_MAX_PAYLOAD;
 }
 
 #ifndef SIFT_S49_STANDALONE
