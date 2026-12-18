@@ -119,6 +119,7 @@ TESTING_REGRESS += col/f2/fsm
 TESTING_REGRESS += col/f2/fsm_budget
 TESTING_REGRESS += col/f2/fsm_coalesce
 TESTING_REGRESS += col/f2/fsm_minimum
+TESTING_REGRESS += col/f2/fsm_sweep_confirms_large_orphans
 TESTING_REGRESS += col/f2/fsm_wal
 TESTING_REGRESS += col/f2/heapref_l0_wal
 TESTING_REGRESS += col/f2/hybrid_compact_and_lockfree_del

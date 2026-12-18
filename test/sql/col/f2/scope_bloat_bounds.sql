@@ -307,14 +307,16 @@ RESET sift.enable_agg;
 RESET sift.test_limits;
 
 -- ============================================================================
--- 4. Wave L-0: >50% orphan two-sweep recovery (1st sweep gives up, 2nd frees)
+-- 4. >50% orphans a failed writer left: one sweep confirms and frees them, a second finds none
 -- ============================================================================
 CREATE TABLE sb_tiny (id int, a bigint) WITH (autovacuum_enabled = false);
 INSERT INTO sb_tiny SELECT x, x FROM generate_series(1, 500) x;
 CREATE INDEX sb_tiny_i ON sb_tiny USING sift_col (id, a);
+BEGIN;
 SELECT coalesce(sum(nblocks_out), 0) = 32 AS leaked_over_50pct FROM sift._test_f2_alloc_stream('sb_tiny_i', 32);
-SELECT sift._test_f2_sweep('sb_tiny_i') = 0 AS sweep1_gave_up_over_50pct;
-SELECT sift._test_f2_sweep('sb_tiny_i') >= 32 AS sweep2_recovered_over_50pct;
+ROLLBACK;
+SELECT sift._test_f2_sweep('sb_tiny_i') >= 32 AS sweep1_recovered_over_50pct;
+SELECT sift._test_f2_sweep('sb_tiny_i') = 0 AS sweep2_found_none;
 SELECT count(*) = 0 AS tiny_clean_after_sweep2 FROM sift.check('sb_tiny_i', true);
 
 -- ============================================================================

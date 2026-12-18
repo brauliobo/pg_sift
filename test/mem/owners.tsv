@@ -6300,7 +6300,7 @@ core/f2/fsm/struct_xlog.c	loop write	sift_fsm_struct_reuse_log
 core/f2/fsm/sweep.c	allocate	remember_swept_clean
 core/f2/fsm/sweep.c	allocate*2	sift_fsm_track_alloc
 core/f2/fsm/sweep.c	callback	sweep_emit
-core/f2/fsm/sweep.c	loop	alloc_has_entry alloc_subxact_cb note_all_alloc_orphans orphan_hint_clear orphan_hint_read orphan_hints_init orphans_safe say_named
+core/f2/fsm/sweep.c	loop	alloc_has_entry alloc_subxact_cb note_all_alloc_orphans orphan_hint_clear orphan_hint_read orphan_hints_init same_ranges say_named
 core/f2/fsm/sweep.c	loop*4	sift_fsm_note_orphans
 core/f2/fsm/sweep.c	read	sift_fsm_sweep_due
 core/f2/fsm/sweep.c	write	mark_swept_try
