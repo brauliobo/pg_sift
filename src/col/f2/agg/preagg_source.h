@@ -79,7 +79,13 @@ extern LivePart *sift_preagg_live_parts(SiftPreaggStored *stored, Relation heap,
 										const SiftPlanSnapshot **plan, const SiftF2GranOffer *filter, int *total,
 										int *count, SiftDeltaStats *coverage);
 
-extern List *sift_preagg_stored_indexes(Relation heap, Oid preferred);
+static inline bool
+sift_preagg_stored_oid_allowed(Oid oid, const List *veto)
+{
+	return !list_member_oid(veto, oid);
+}
+
+extern List *sift_preagg_stored_candidates(Relation heap, Oid preferred, const List *veto);
 extern List *sift_preagg_stored_open_shared(Relation heap, Relation base, const List *fact_quals, int group_leaf,
 											const List *const *vetos, int nvetos);
 extern void sift_preagg_stored_close_list(List *stored);

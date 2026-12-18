@@ -639,10 +639,10 @@ sift_agg_map_open_stored(SiftAggMapPreagg *m)
 {
 	Relation heap = m->u->vet.heap;
 	Relation base = m->u->host;
-	const Oid am = sift_catalog()->preagg_am;
 	const int	group_leaf = m->u->x->elem.group_leaf;
 	const SiftColSchema *schema = m->u->table ? sift_f2_store_open(base)->schema : sift_col_rel(base)->schema;
-	List	   *oids = sift_preagg_stored_indexes(heap, sift_agg_map_preagg_preferred(m->spec));
+	List	   *oids = sift_preagg_stored_candidates(heap, sift_agg_map_preagg_preferred(m->spec),
+													 m->spec->derived_list_veto);
 
 	SIFT_LINEAR_WALK(oid_w, list_length(oids));
 	foreach_oid(oid, oids)
@@ -655,8 +655,6 @@ sift_agg_map_open_stored(SiftAggMapPreagg *m)
 
 		SIFT_WALK_STEP(oid_w);
 
-		if (sift_relid_relam(oid) != am || list_member_oid(m->spec->derived_list_veto, oid))
-			continue;
 		if (!cached_map_preagg_spec(heap, base, oid, m->spec->fact_quals,
 									schema, m->u->ps.pred, m->u->ps.npred,
 									&cand_group_leaf, &gran, &layout, &implied))
@@ -699,6 +697,7 @@ sift_agg_map_open_stored(SiftAggMapPreagg *m)
 		else
 			pfree(stored);
 	}
+	list_free(oids);
 	sift_agg_map_sort_stored(m, heap, base);
 }
 

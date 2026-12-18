@@ -212,21 +212,20 @@ void
 two_preagg_open_stored(TwoPreaggCtx *ctx)
 {
 	Relation heap = ctx->u->vet.heap;
-	const Oid am = sift_catalog()->preagg_am;
 	if (ctx->u->x->elem.group_leaf < 0)
 		return;
-	List *oids = sift_preagg_stored_indexes(heap, ctx->inner_spec->derived_list_preagg);
+	List *oids = sift_preagg_stored_candidates(heap, ctx->inner_spec->derived_list_preagg,
+											   ctx->inner_spec->derived_list_veto);
 	SIFT_LINEAR_WALK(w, list_length(oids));
 	foreach_oid(oid, oids)
 	{
 		SIFT_WALK_STEP(w);
-		if (sift_relid_relam(oid) != am || list_member_oid(ctx->inner_spec->derived_list_veto, oid))
-			continue;
 		SiftPreaggStored *stored = palloc0(sizeof(*stored));
 		if (sift_preagg_stored_open(stored, heap, ctx->u->host, oid, ctx->inner_spec->fact_quals, ctx->u->x->elem.group_leaf))
 		{ ctx->stored = lappend(ctx->stored, stored); ctx->stored_granules |= stored->granularity == SIFT_PREAGG_GRANULE; }
 		else pfree(stored);
 	}
+	list_free(oids);
 	two_preagg_sort_stored(ctx);
 }
 

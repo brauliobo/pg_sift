@@ -105,7 +105,7 @@ sift_agg_preagg_visible_parts(Relation heap, Relation base, Snapshot snap, const
 	return result;
 }
 
-List *
+static List *
 sift_preagg_stored_indexes(Relation heap, Oid preferred)
 {
 	List *indexes = RelationGetIndexList(heap);
@@ -116,16 +116,36 @@ sift_preagg_stored_indexes(Relation heap, Oid preferred)
 }
 
 List *
+sift_preagg_stored_candidates(Relation heap, Oid preferred, const List *veto)
+{
+	const Oid	am = sift_catalog()->preagg_am;
+	List	   *indexes;
+	List	   *out = NIL;
+
+	if (!OidIsValid(am))
+		return NIL;
+	indexes = sift_preagg_stored_indexes(heap, preferred);
+	SIFT_LINEAR_WALK(w, list_length(indexes));
+	foreach_oid(oid, indexes)
+	{
+		SIFT_WALK_STEP(w);
+		if (sift_relid_relam(oid) == am && sift_preagg_stored_oid_allowed(oid, veto))
+			out = lappend_oid(out, oid);
+	}
+	list_free(indexes);
+	return out;
+}
+
+List *
 sift_preagg_stored_open_shared(Relation heap, Relation base, const List *fact_quals, int group_leaf,
 							   const List *const *vetos, int nvetos)
 {
-	const Oid	am = sift_catalog()->preagg_am;
 	List	   *oids;
 	List	   *volatile out = NIL;
 
-	if (group_leaf < 0 || !OidIsValid(am))
+	if (group_leaf < 0)
 		return NIL;
-	oids = sift_preagg_stored_indexes(heap, InvalidOid);
+	oids = sift_preagg_stored_candidates(heap, InvalidOid, NIL);
 	PG_TRY();
 	{
 		SIFT_LINEAR_WALK(w, list_length(oids));
@@ -134,10 +154,8 @@ sift_preagg_stored_open_shared(Relation heap, Relation base, const List *fact_qu
 			bool		allowed = nvetos <= 0;
 
 			SIFT_WALK_STEP(w);
-			if (sift_relid_relam(oid) != am)
-				continue;
 			for (int i = 0; i < nvetos && !allowed; i++)
-				allowed = !list_member_oid(vetos[i], oid);
+				allowed = sift_preagg_stored_oid_allowed(oid, vetos[i]);
 			if (allowed)
 			{
 				SiftPreaggStored *stored = palloc0(sizeof(*stored));

@@ -129,7 +129,7 @@ two_preagg_ctx_init(TwoPreaggCtx *ctx, UnRun *u, const SiftAggSpec *outer_spec, 
 		foreach_ptr(SiftPreaggStored, s, shared_stored)
 		{
 			SIFT_WALK_STEP(w);
-			if (list_member_oid(ctx->inner_spec->derived_list_veto, RelationGetRelid(s->index)))
+			if (!sift_preagg_stored_oid_allowed(RelationGetRelid(s->index), ctx->inner_spec->derived_list_veto))
 				continue;
 			ctx->stored = lappend(ctx->stored, s);
 			ctx->stored_granules |= s->granularity == SIFT_PREAGG_GRANULE;
