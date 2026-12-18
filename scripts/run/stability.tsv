@@ -35,7 +35,7 @@ wbuf-crash	tap:col/wbuf/crash	0	150	scripts/pgtest.sh tap col/wbuf/crash
 store-crash	tap:bm25/store/crash	0	365	scripts/pgtest.sh tap bm25/store/crash
 index-build-crash	tap:bm25/index/build_crash	0	225	scripts/pgtest.sh tap bm25/index/build_crash
 oracle-large	tap:col/scope/oracle	0	290	SIFT_ORACLE_ROWS=250000 SIFT_ORACLE_STEPS=2 SIFT_ORACLE_VERIFY_EVERY=1 SIFT_ORACLE_MUTANT=off SIFT_ORACLE_SEEDS=302 scripts/pgtest.sh tap col/scope/oracle
-regress-1	regress:shard	1	650	scripts/pgtest.sh regress $(ls test/sql | sed -n "s/\.sql$//p" | awk "NR % 4 == 0")
-regress-2	regress:shard	1	650	scripts/pgtest.sh regress $(ls test/sql | sed -n "s/\.sql$//p" | awk "NR % 4 == 1")
-regress-3	regress:shard	1	650	scripts/pgtest.sh regress $(ls test/sql | sed -n "s/\.sql$//p" | awk "NR % 4 == 2")
-regress-4	regress:shard	1	650	scripts/pgtest.sh regress $(ls test/sql | sed -n "s/\.sql$//p" | awk "NR % 4 == 3")
+regress-1	regress:shard	1	650	scripts/pgtest.sh regress --shard 1/4
+regress-2	regress:shard	1	650	scripts/pgtest.sh regress --shard 2/4
+regress-3	regress:shard	1	650	scripts/pgtest.sh regress --shard 3/4
+regress-4	regress:shard	1	650	scripts/pgtest.sh regress --shard 4/4

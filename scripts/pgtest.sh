@@ -11,7 +11,7 @@
 #   scripts/pgtest.sh env        print exports for libpq clients (eval "$(...)")
 #   scripts/pgtest.sh conf       print the postgresql.conf lines that make sift loadable
 #   scripts/pgtest.sh smoke     run the SQL schedule in order, stopping at the first failure, then check standby reads
-#   scripts/pgtest.sh regress [t...]  make installcheck against the cluster; with test names, ONE pg_regress run for all of them in one fresh database
+#   scripts/pgtest.sh regress [--shard I/N] [--list] [t...]  make installcheck against the cluster; with test names, ONE pg_regress run for all of them in one fresh database
 #                                (contrib_regression_<first>, the output in $SIFT_TMP/regress/<first>), then one leak check of the server log and one look at what the run left in the
 #                                database (scripts/run/leftovers.sql, exceptions in scripts/run/leftovers.allow). A run that only differs names the tests that differ and runs each alone; a run
 #                                with a leak or a leftover is cut in halves, each in a fresh database, until the failing tests are named, at most SIFT_BISECT_REDS (4) of them. A crashed
@@ -325,19 +325,25 @@ create_preinstalled_db() {
 
 # all_regress_tests: every test/sql/*.sql eligible for the current SIFT_TESTING setting (mirrors Makefile REGRESS filtering)
 all_regress_tests() {
-	local t p pats=()
+	local t p sqldir=${SIFT_REGRESS_DIR:-$REPO/test}/sql
+	local -A exact=()
+	local globs=()
 	if [[ -z $SIFT_TESTING && -f $REPO/scripts/build/testing-regress.mk ]]; then
-		while IFS= read -r p; do [[ -z $p ]] || pats+=("$p"); done < <(sed -En 's/^TESTING_REGRESS \+?= //p' "$REPO"/scripts/build/testing-regress{.mk,/*.mk} | tr ' ' '\n')
+		while IFS= read -r p; do
+			[[ -z $p ]] && continue
+			p=${p//%/*}
+			if [[ $p == *[*?\[]* ]]; then globs+=("$p"); else exact[$p]=1; fi
+		done < <(sed -En 's/^TESTING_REGRESS \+?= //p' "$REPO"/scripts/build/testing-regress{.mk,/*.mk} | tr ' ' '\n')
 	fi
-	for t in $(cd "$REPO/test/sql" && find . -name '*.sql' | sed 's|^\./||; s|\.sql$||' | LC_ALL=C sort); do
-		if (( ${#pats[@]} )); then
-			for p in ${pats[@]+"${pats[@]}"}; do [[ $t == ${p//%/*} ]] && continue 2; done
-		fi
+	[[ -d $sqldir ]] || return 0
+	for t in $(cd "$sqldir" && find . -name '*.sql' | sed 's|^\./||; s|\.sql$||' | LC_ALL=C sort); do
+		[[ -z ${exact[$t]:-} ]] || continue
+		for p in ${globs[@]+"${globs[@]}"}; do [[ $t == $p ]] && continue 2; done
 		printf '%s\n' "$t"
 	done
 }
 
-# regress [TEST...]: without names, every test eligible for the build. With names, ONE pg_regress run per mode (pre-installed pg_sift from tpl_sift vs clean DB) in one
+# regress [--shard I/N] [--list] [TEST...]: without names, every test eligible for the build. With --shard I/N, slice the sorted eligible inventory before preinstall grouping and never dispatch empty argv. With names, ONE pg_regress run per mode (pre-installed pg_sift from tpl_sift vs clean DB) in one
 # fresh database (contrib_regression_<first>, the output in $TMP/regress/<first>), then ONE look at the server log (leak_after) and ONE at what the
 # run left in the database (scripts/run/leftovers.sql; scripts/run/leftovers.allow gives the objects a test may leave, and why). A run that finds a leak or a
 # leftover is cut in halves, each in a fresh database, until the single tests that fail are named; a run that only differs runs the tests that differ alone (name_failures):
@@ -345,8 +351,40 @@ all_regress_tests() {
 # regression.diffs and report): a cut keeps its output in $TMP/regress/cut/ and drops its database at once, so that a batch of failures does not fill the scratch
 # directory of the lane (the watchdog of scripts/ci/scratch.sh stops every server of the run when it passes its cap).
 regress() {
-	if (( ! $# )); then set -- $(all_regress_tests); fi
-	local t pre=() clean=() rc=0 jobs
+	local shard= list_only= _all=() t pre=() clean=() rc=0 jobs
+	while (( $# )); do
+		case $1 in
+			--shard) shard=${2:?pgtest: regress: --shard expects I/N}; shift 2 ;;
+			--shard=*) shard=${1#*=}; shift ;;
+			--list) list_only=1; shift ;;
+			--) shift; break ;;
+			-*) echo "pgtest: regress: unknown option '$1'" >&2; return 2 ;;
+			*) break ;;
+		esac
+	done
+	if (( ! $# )); then
+		mapfile -t _all < <(all_regress_tests)
+		set -- ${_all[@]+"${_all[@]}"}
+	fi
+	if [[ -n $shard ]]; then
+		local idx total _sharded=() i=0
+		[[ $shard =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] || { echo "pgtest: regress: --shard expects I/N (1 <= I <= N), got '$shard'" >&2; return 2; }
+		idx=${BASH_REMATCH[1]} total=${BASH_REMATCH[2]}
+		(( idx <= total )) || { echo "pgtest: regress: --shard $shard out of range (1..$total)" >&2; return 2; }
+		for t in "$@"; do
+			if (( i % total == idx - 1 )); then _sharded+=("$t"); fi
+			i=$((i + 1))
+		done
+		set -- ${_sharded[@]+"${_sharded[@]}"}
+	fi
+	if [[ -n $list_only ]]; then
+		if (( $# )); then printf '%s\n' "$@"; fi
+		return 0
+	fi
+	if (( ! $# )); then
+		echo "pgtest: regress: no tests selected${shard:+ for shard $shard}" >&2
+		return 0
+	fi
 	jobs=$(port_slots "$(par_jobs "${SIFT_REGRESS_JOBS:-${SIFT_JOBS:-}}" "$BATCH_MB")" 1)
 	if (( jobs > 1 )) && (( $(regress_part_secs 1 "$@") > REGRESS_BATCH_SECS )); then regress_par "$jobs" "$@"; return; fi
 	for t in "$@"; do

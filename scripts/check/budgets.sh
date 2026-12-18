@@ -78,6 +78,7 @@ def stability_problems(plan_text, files, rows, row_counts):
     pool_slots = {}
     pool_count = {}
     steps = {}
+    regress_shards = []
     for lineno, line in enumerate(plan_text.splitlines(), 1):
         if not line or line.startswith('#'):
             continue
@@ -143,8 +144,15 @@ def stability_problems(plan_text, files, rows, row_counts):
             if f'scripts/{target}' not in files:
                 out.append(f'stability.tsv:{lineno} ({step}): script target scripts/{target} does not exist')
         elif budget == 'regress:shard':
-            if not re.search(r'(?:^|\s)scripts/pgtest\.sh\s+regress(?:\s|$)', cmd):
-                out.append(f'stability.tsv:{lineno} ({step}): command does not invoke scripts/pgtest.sh regress')
+            m = re.search(r'(?:^|\s)scripts/pgtest\.sh\s+regress\s+--shard(?:=|\s+)([1-9][0-9]*)/([1-9][0-9]*)(?:\s|$)', cmd)
+            if not m:
+                out.append(f'stability.tsv:{lineno} ({step}): regress:shard command must use scripts/pgtest.sh regress --shard I/N')
+            else:
+                idx, total = int(m.group(1)), int(m.group(2))
+                if idx > total:
+                    out.append(f'stability.tsv:{lineno} ({step}): regress shard {idx}/{total} out of range')
+                else:
+                    regress_shards.append((idx, total, step))
 
         # Seed placeholders
         for raw in re.findall(r'\{seeds:[^}]*\}', cmd):
@@ -173,6 +181,20 @@ def stability_problems(plan_text, files, rows, row_counts):
 
     if not steps:
         out.append('stability.tsv: no executable steps defined')
+    if regress_shards:
+        totals = {t for _, t, _ in regress_shards}
+        if len(totals) != 1:
+            out.append(f'stability.tsv: regress:shard steps disagree on shard count: {sorted(totals)}')
+        else:
+            total = next(iter(totals))
+            seen_idx = {}
+            for idx, _, step in regress_shards:
+                if idx in seen_idx:
+                    out.append(f'stability.tsv: duplicate regress shard {idx}/{total} ({seen_idx[idx]} and {step})')
+                seen_idx[idx] = step
+            missing = [i for i in range(1, total + 1) if i not in seen_idx]
+            if missing:
+                out.append(f'stability.tsv: missing regress shard(s) {missing} of {total}')
     for key, seeds in pools.items():
         used = pool_slots.get(key)
         if not used:
@@ -224,6 +246,9 @@ if arg == '--selftest':
         ('duplicate slot across steps', '@pool\tp\t1-4\ns1\ttap:a\t0\t10\tSEEDS={seeds:p:2:0} scripts/pgtest.sh tap a\ns2\tfuzz:f.py\t1\t10\tpython3 -I test/fuzz/f.py --seeds {seeds:p:2:0}\n', scounts),
         ('window exceeds pool', '@pool\tp\t1-2\ns\ttap:a\t0\t10\tSEEDS={seeds:p:3:0} scripts/pgtest.sh tap a\n', scounts),
         ('empty plan', '# only comments\n', scounts),
+        ('regress without --shard', 'regress-1\tregress:shard\t1\t650\tscripts/pgtest.sh regress\n', scounts),
+        ('duplicate regress shard', 'regress-1\tregress:shard\t1\t650\tscripts/pgtest.sh regress --shard 1/2\nregress-2\tregress:shard\t1\t650\tscripts/pgtest.sh regress --shard 1/2\n', scounts),
+        ('incomplete regress shards', 'regress-1\tregress:shard\t1\t650\tscripts/pgtest.sh regress --shard 1/2\n', scounts),
     ]:
         assert stability_problems(plan, files, srows, rc_map), f'stability not refused: {why}'
     print('check-budgets selftest: ok')
