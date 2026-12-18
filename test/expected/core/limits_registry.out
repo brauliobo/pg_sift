@@ -828,6 +828,8 @@ col.preagg.overlay|preagg_live.visits|count|observed|col_preagg/overlay
 col.preagg.overlay|predicate_rows.visits|count|observed|col_preagg/overlay
 col.preagg.overlay|prepare_live.visits|count|observed|col_preagg/overlay
 col.preagg.overlay|stage.visits|count|observed|col_preagg/overlay
+col.preagg.part_stream|read_run.visits|count|observed|col_preagg/part_stream
+col.preagg.part_stream|spill_run.visits|count|observed|col_preagg/part_stream
 col.preagg.refresh|apply_rowbuf.visits|count|observed|col_preagg/refresh
 col.preagg.refresh|begin.visits|count|observed|col_preagg/refresh
 col.preagg.refresh|dicts_match.visits|count|observed|col_preagg/refresh
@@ -1853,6 +1855,8 @@ col.preagg.overlay|preagg_live.visits|count|
 col.preagg.overlay|predicate_rows.visits|count|
 col.preagg.overlay|prepare_live.visits|count|
 col.preagg.overlay|stage.visits|count|
+col.preagg.part_stream|read_run.visits|count|
+col.preagg.part_stream|spill_run.visits|count|
 col.preagg.refresh|apply_rowbuf.visits|count|
 col.preagg.refresh|begin.visits|count|
 col.preagg.refresh|dicts_match.visits|count|

@@ -19,6 +19,9 @@ CREATE INDEX events_pa ON events USING sift_preagg(entity, date_trunc('month', d
     WITH (unnest = 'scores.*', granularity = 'part', refresh = 'manual',
           measures = 'avg(value), count(value), count(distinct id), count(distinct entity), buckets(value, 6, 8)');
 SELECT 'one base pass', base_granules_decoded = 32 FROM sift._test_f2_preagg_refresh_stats();
+SELECT 'spilled runs', bool_and(backend_visits > 0) AND count(*) = 2
+FROM sift._test_phases()
+WHERE phase_id = 'col.preagg.part_stream' AND unit = 'count' AND resource_id IN ('spill_run.visits', 'read_run.visits');
 SELECT $$SELECT entity, m.key, count(*), count(DISTINCT id), count(DISTINCT entity), avg(m.value::float8)
     FROM events CROSS JOIN LATERAL jsonb_each_text(scores) m GROUP BY 1, 2$$ q \gset
 SELECT 'bounded scan', (pg_temp.derived_plan(:'q') #>> '{Sift,Granules,Scanned}')::int = 0;

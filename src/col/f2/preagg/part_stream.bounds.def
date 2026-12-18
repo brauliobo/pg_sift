@@ -1,0 +1,35 @@
+{
+  "operation": "col.preagg",
+  "feature": "Part preaggregate stream spill to sorted runs",
+  "variant": "part_stream",
+  "entry": "col/f2/preagg/v2.c@sift_preagg_stream_finish",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "part_stream",
+  "phase": "part_stream",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/preagg/v2.c@stream_read_run",
+    "col/f2/preagg/v2.c@stream_spill_run"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "col/f2/preagg/v2.c@sift_preagg_stream_finish",
+  "sites": {
+    "read_run.visits": "col/f2/preagg/v2.c@stream_read_run",
+    "spill_run.visits": "col/f2/preagg/v2.c@stream_spill_run"
+  },
+  "resources": [
+    ["read_run.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["spill_run.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_preagg/part_stream",
+  "fixture": "test/sql/col/f2/preagg_part_memory.sql",
+  "path": "part summary built from spilled sorted runs under a small maintenance budget",
+  "oracle": "native PostgreSQL parity and sift.check",
+  "axis": "rows",
+  "pass": "one visit per run spilled and per run read by the merge"
+}

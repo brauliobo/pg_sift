@@ -9,6 +9,7 @@
 #include "col/api/leaf.h"
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/v2_int.h"
+#include "core/bounds.h"
 #include "core/hash.h"
 #include "core/int128.h"
 #include "core/limits.h"
@@ -839,6 +840,7 @@ stream_spill_run(SiftPreaggStream *s)
 	StreamRunHdr hdr = {.rows = s->rows};
 	const void *sec = stream_section(s, NULL, &hdr.len);
 
+	sift_phase_visit(sift_resource_id(col_preagg_part_stream, spill_run_visits, count));
 	MemoryContextSwitchTo(old);
 	if (sec == NULL)
 		return false;
@@ -898,6 +900,7 @@ stream_read_run(const void *arg, int at)
 	StreamRunHdr hdr;
 	char	   *sec;
 
+	sift_phase_visit(sift_resource_id(col_preagg_part_stream, read_run_visits, count));
 	if (at == 0)
 		sift_spool_rewind(s->runs);
 	sift_spool_read(s->runs, &hdr, sizeof(hdr));
