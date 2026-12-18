@@ -594,6 +594,7 @@ if [[ $MODE == --selftest ]]; then
 				has_job "$j" "$f1" || { echo "FAIL: formats: the Format 1.0 $m plan lacks $j"; bad=1; }
 			done
 			grep -qE '^coverage .* --check --format f2( |$)' <<<"$f2" || { echo "FAIL: formats: Format 2.0 coverage lacks --format f2"; bad=1; }
+			grep -qE '^coverage .* --check --format f1( |$)' <<<"$f1" || { echo "FAIL: formats: Format 1.0 coverage lacks --format f1"; bad=1; }
 			grep -qE '^plan-gate .* --format f2 --lane stock\\,stock-4t\\,tuned --runs 0( |$)' <<<"$f2" || { echo "FAIL: formats: Format 2.0 plan-gate lacks --format f2"; bad=1; }
 			grep -qE '^plan-gate-table .* --format f2 --table --lane stock\\,tuned --runs 0( |$)' <<<"$f2" || { echo "FAIL: formats: Format 2.0 plan-gate-table lacks --format f2"; bad=1; }
 			grep -qE '^compat-f1-fast-gate .* --format f1 --skip-shapes( |$)' <<<"$f2" || { echo "FAIL: formats: compat-f1-fast-gate lacks --format f1 --skip-shapes"; bad=1; }
