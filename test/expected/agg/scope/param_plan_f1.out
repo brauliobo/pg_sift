@@ -6,6 +6,8 @@ CREATE EXTENSION pg_sift_helpers;
 -- Format 1: the statements of agg/scope/param_plan on Format 1 indexes. The single copy is one unit of all its rows: the cubes of the unit answer the sums and counts by kind (the price
 -- credits the rows they answer), and the other classes decode the whole unit for any tenant, which the normal plan matches at the rows of an average tenant and keeps.
 SET sift.test_create_format1 = on;
+\ir test/common/sql/agg/scope/param_plan.sql
+-- Shared by agg/scope/param_plan (Format 2) and agg/scope/param_plan_f1 (Format 1): prepared and bound tenant plans.
 SET sift.async_maintenance = off;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;

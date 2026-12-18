@@ -7,6 +7,8 @@ SELECT current_setting('sift.test_create_format1', true) IS NOT NULL AS testing 
 \if :testing
 SET sift.test_create_format1 = off;
 \endif
+\ir test/common/sql/agg/shape_widths.sql
+-- Shared by agg/shape_widths (Format 2) and agg/shape_widths_f1 (Format 1): shape width boundaries and parity checks.
 -- the tuples through the arms are in the price of the scan: on these few rows the normal plan is the cheaper one, and the test asks about the scan
 SET sift.agg_force = on;
 LOAD 'pg_sift';
