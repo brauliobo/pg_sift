@@ -4,8 +4,11 @@
 # the CI runs (17, 18, 18-arm64, 19), never on some of them: an alternate that looks dead on 17 and 19 can be the one 18 reads.
 #
 #   scripts/check/probe-alternates.sh make                  a local branch probe-alternates: HEAD without its alternate outputs (nothing is pushed; push it as a CI branch)
-#   scripts/check/probe-alternates.sh report RUN_ID [--out DIR] [--write]   the same for a run that was dispatched already (on the probe branch)
-#   scripts/check/probe-alternates.sh run CI_BRANCH [--pg 17,18,19] [--out DIR] [--write]
+#   scripts/check/probe-alternates.sh collect --offline DIR parses local job-logs/ and raw/ artifacts into DIR/{ran,actual}
+#   scripts/check/probe-alternates.sh report RUN_ID [--out DIR] [--formats 2,1] [--write]
+#   scripts/check/probe-alternates.sh report --offline DIR [--formats 2,1] [--write]
+#                                                     the same for a run that was dispatched already (on the probe branch), or offline from DIR
+#   scripts/check/probe-alternates.sh run CI_BRANCH [--pg 17,18,19] [--formats 2,1] [--out DIR] [--write]
 #                                                     dispatches ci.yml on CI_BRANCH (the probe branch, on the repository GH_REPO or the one gh names) for the tests that had
 #                                                     an alternate, waits, and prints for each test and major: pass | needs an alternate (= which existing alternate) | not run.
 #                                                     --write makes the alternates the probe shows (the existing file name when the output equals one, else the next number) and
@@ -189,47 +192,165 @@ PY
 }
 
 report() {
-	local out=$1 write=$2
-	python3 - "$out" "$write" <<'PY'
-import collections, glob, os, re, subprocess, sys
-out, write = sys.argv[1], sys.argv[2] == '1'
+	local out=$1 write=$2 formats=${3:-}
+	SCRIPT_DIR=$SCRIPT_DIR python3 -I - "$out" "$write" "$formats" <<'PY'
+import collections, glob, importlib.util, os, subprocess, sys
+
+out, write, formats_arg = sys.argv[1], sys.argv[2] == '1', sys.argv[3]
 probe = os.environ['PROBE']
+REQUIRED_MAJORS = ['17', '18', '18-arm64', '19']
+
+spec = importlib.util.spec_from_file_location(
+    'alternate_inventory', os.path.join(os.environ['SCRIPT_DIR'], 'alternate-inventory.py')
+)
+inv = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(inv)
+
+
 def show(path):
-    return subprocess.run(['git', 'show', f'{probe}~1:{path}'], capture_output=True, text=True).stdout
-ran = {os.path.basename(p): dict(l.split() for l in open(p) if l.strip()) for p in glob.glob(f'{out}/ran/*')}
-labels = sorted(ran, key=lambda s: (int(s.split('-')[0]), s))
-tests = sorted(subprocess.run(['git', 'log', '-1', '--format=%b', probe], capture_output=True, text=True).stdout.split('tests: ')[1].split())
+    return subprocess.run(['git', 'show', f'{probe}~1:{path}'], capture_output=True, text=True, check=True).stdout
+
+
+def load_f1_skip():
+    res = subprocess.run(['git', 'show', f'{probe}~1:scripts/ci/format1-skip.txt'], capture_output=True, text=True)
+    if res.returncode == 0:
+        text = res.stdout
+    elif os.path.isfile('scripts/ci/format1-skip.txt'):
+        with open('scripts/ci/format1-skip.txt', encoding='utf-8') as fh:
+            text = fh.read()
+    else:
+        return None
+    pats = []
+    for line in text.splitlines():
+        line = line.split('#', 1)[0].strip()
+        if line:
+            pats.extend(line.split())
+    return pats
+
+
+def f1_skipped(test, pats):
+    if not pats:
+        return False
+    job = 'installcheck-' + test
+    for pat in pats:
+        if pat.endswith('*'):
+            if job.startswith(pat[:-1]):
+                return True
+        elif job == pat:
+            return True
+    return False
+
+
+def major_key(m):
+    return (int(m.split('-')[0]), m)
+
+
+def target_key(t):
+    base, _, fmt = t.rpartition('-f')
+    if not base:
+        return (999, 0, t)
+    return (int(fmt) if fmt.isdigit() else 999, int(base.split('-')[0]), base)
+
+
+f1_skip_pats = load_f1_skip()
+if formats_arg:
+    req_formats = [f.strip() for f in formats_arg.replace(' ', ',').split(',') if f.strip()]
+    for f in req_formats:
+        if f not in ('1', '2'):
+            print(f'probe-alternates: unsupported format {f!r}', file=sys.stderr)
+            sys.exit(2)
+else:
+    req_formats = ['2', '1'] if f1_skip_pats is not None else ['2']
+
+ran = {}
+for p in glob.glob(os.path.join(out, 'ran', '*')):
+    with open(p, encoding='utf-8') as fh:
+        ran[os.path.basename(p)] = dict(l.split() for l in fh if l.strip())
+
+body = subprocess.run(['git', 'log', '-1', '--format=%b', probe], capture_output=True, text=True, check=True).stdout
+tests = sorted(body.split('tests: ', 1)[1].split())
+
+info = inv.classify(rev=f'{probe}~1')
 existing = collections.defaultdict(dict)
-for f in subprocess.run(['git', 'ls-tree', '--name-only', f'{probe}~1', 'test/expected/'], capture_output=True, text=True).stdout.split():
-    m = re.match(r'test/expected/(.+)_(\d+)\.out$', f)
-    if m: existing[m.group(1)][int(m.group(2))] = show(f)
+for base, nums in info['alternates'].items():
+    for num, path in nums.items():
+        existing[base][num] = show(path)
+all_exp_stems = info['exp_stems']
+all_sql_stems = info['sql_stems']
+
+blocked = False
 for t in tests:
+    app_formats = [f for f in req_formats if not (f == '1' and f1_skipped(t, f1_skip_pats))]
+    req_targets = [f'{m}-f{f}' for f in app_formats for m in REQUIRED_MAJORS]
+    extra_targets = [l for l in ran if ('installcheck-' + t) in ran[l] and l not in req_targets]
+    targets = sorted(req_targets + extra_targets, key=target_key)
+
     groups = collections.defaultdict(list)
     cells = []
-    for l in labels:
-        st = ran[l].get('installcheck-' + t)
-        if st is None: cells.append(f'{l}: not run'); continue
-        p = f'{out}/actual/{l}/{t}.out'
-        if st == 'PASS': cells.append(f'{l}: pass'); continue
-        if not os.path.exists(p): cells.append(f'{l}: FAILS and shows no diff (read its log)'); continue
-        txt = open(p).read(); groups[txt].append(l)
+    block_reasons = []
+    for l in targets:
+        st = ran.get(l, {}).get('installcheck-' + t)
+        if st is None:
+            cells.append(f'{l}: not run')
+            block_reasons.append(f'{l} not run')
+            continue
+        if st == 'PASS':
+            cells.append(f'{l}: pass')
+            continue
+        if st == 'SKIP':
+            cells.append(f'{l}: skipped')
+            block_reasons.append(f'{l} skipped')
+            continue
+        if st == 'CONFLICT':
+            cells.append(f'{l}: contradictory results across shards/logs')
+            block_reasons.append(f'{l} contradictory')
+            continue
+        p = os.path.join(out, 'actual', l, f'{t}.out')
+        if not os.path.exists(p):
+            cells.append(f'{l}: FAILS and shows no diff (read its log)')
+            block_reasons.append(f'{l} unrecovered failure')
+            continue
+        with open(p, encoding='utf-8') as fh:
+            txt = fh.read()
+        groups[txt].append(l)
         eq = [n for n, c in existing[t].items() if c == txt]
         cells.append(f'{l}: needs an alternate' + (f' (= {t}_{eq[0]}.out)' if eq else ' (not equal to any alternate of the tree)'))
+
     print(f'{t}\n    ' + '\n    '.join(cells))
-    if not write: continue
+    if not write:
+        continue
+    if block_reasons:
+        blocked = True
+        print(f'{t}: writes blocked ({", ".join(block_reasons)})')
+        continue
     used = {}
     for txt, ls in groups.items():
         eq = [n for n, c in existing[t].items() if c == txt]
-        n = eq[0] if eq else max([*existing[t], *used.values(), 0]) + 1
+        if eq:
+            n = eq[0]
+        else:
+            n = max([*existing[t], *used.values(), 0]) + 1
+            while (
+                f'{t}_{n}' in all_exp_stems
+                or f'{t}_{n}' in all_sql_stems
+                or os.path.exists(f'test/expected/{t}_{n}.out')
+                or os.path.exists(f'test/sql/{t}_{n}.sql')
+            ):
+                n += 1
         used[txt] = n
-        open(f'test/expected/{t}_{n}.out', 'w').write(txt)
-        print(f'scripts/check/alternates.sh --accept --on {",".join(ls)} test/expected/{t}_{n}.out')
-    for n in existing[t]:
-        if n not in used.values() and any(ran[l].get('installcheck-' + t) is None for l in labels):
-            print(f'{t}_{n}.out stays: the test did not run on every major')
-        elif n not in used.values():
-            subprocess.run(['git', 'rm', '-q', '--ignore-unmatch', f'test/expected/{t}_{n}.out'])
-            print(f'scripts/check/alternates.sh --removed --on {",".join(labels)} test/expected/{t}_{n}.out')
+        dst = f'test/expected/{t}_{n}.out'
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        with open(dst, 'w', encoding='utf-8') as fh:
+            fh.write(txt)
+        majors = sorted({l.rsplit('-f', 1)[0] for l in ls}, key=major_key)
+        print(f'scripts/check/alternates.sh --accept --on {",".join(majors)} {dst}')
+    for n in sorted(existing[t]):
+        if n not in used.values():
+            subprocess.run(['git', 'rm', '-q', '--ignore-unmatch', f'test/expected/{t}_{n}.out'], check=True)
+            print(f'scripts/check/alternates.sh --removed --on {",".join(REQUIRED_MAJORS)} test/expected/{t}_{n}.out')
+
+if write and blocked:
+    sys.exit(1)
 PY
 }
 
@@ -240,19 +361,29 @@ case ${1:-} in
 		export PROBE
 		collect_offline "$3" ;;
 	report)
-		id=${2:?"usage: scripts/check/probe-alternates.sh report RUN_ID [--out DIR] [--write]"}; shift 2
-		out=${TMPDIR:-/tmp}/probe-alternates-$id write=0
-		while [[ $# -gt 0 ]]; do case $1 in --out) out=$2; shift ;; --write) write=1 ;; *) echo "unknown argument $1" >&2; exit 2 ;; esac; shift; done
+		offline=0 id= out= write=0 formats=
+		if [[ ${2:-} == --offline ]]; then
+			offline=1
+			out=${3:?"usage: scripts/check/probe-alternates.sh report --offline DIR [--formats 2,1] [--write]"}
+			shift 3
+		else
+			id=${2:?"usage: scripts/check/probe-alternates.sh report RUN_ID [--out DIR] [--formats 2,1] [--write]"}
+			out=${TMPDIR:-/tmp}/probe-alternates-$id
+			shift 2
+		fi
+		while [[ $# -gt 0 ]]; do case $1 in --out) out=$2; shift ;; --formats) formats=$2; shift ;; --write) write=1 ;; *) echo "unknown argument $1" >&2; exit 2 ;; esac; shift; done
 		export PROBE
-		collect "$id" "$out"; report "$out" "$write"; echo "outputs of the probe: $out" ;;
+		if (( offline )); then collect_offline "$out"; else collect "$id" "$out"; fi
+		report "$out" "$write" "$formats"
+		echo "outputs of the probe: $out" ;;
 	run)
-		branch=${2:?"usage: scripts/check/probe-alternates.sh run CI_BRANCH [--pg 17,18,19] [--out DIR] [--write]"}; shift 2
-		pg=$ALL_MAJORS out=${TMPDIR:-/tmp}/probe-alternates-$$ write=0
-		while [[ $# -gt 0 ]]; do case $1 in --pg) pg=$2; shift ;; --out) out=$2; shift ;; --write) write=1 ;; *) echo "unknown argument $1" >&2; exit 2 ;; esac; shift; done
+		branch=${2:?"usage: scripts/check/probe-alternates.sh run CI_BRANCH [--pg 17,18,19] [--formats 2,1] [--out DIR] [--write]"}; shift 2
+		pg=$ALL_MAJORS out=${TMPDIR:-/tmp}/probe-alternates-$$ write=0 formats=
+		while [[ $# -gt 0 ]]; do case $1 in --pg) pg=$2; shift ;; --formats) formats=$2; shift ;; --out) out=$2; shift ;; --write) write=1 ;; *) echo "unknown argument $1" >&2; exit 2 ;; esac; shift; done
 		export PROBE
 		id=$(dispatch "$branch" "$pg" | tail -1)
 		collect "$id" "$out"
-		report "$out" "$write"
+		report "$out" "$write" "$formats"
 		echo "outputs of the probe: $out" ;;
-	*) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+	*) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

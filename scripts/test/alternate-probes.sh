@@ -135,7 +135,90 @@ else
 	grep -qx 'installcheck-sub/b SKIP' "$OUT3/ran/18-f2" || fail "missing skipped sub/b SKIP in ran/18-f2"
 fi
 
-# 4. Real repo check: ordinary outputs agg/flat_rewrites_consolidated_2 and compat/format_20_21 are not alternates,
+# 4. Offline report --write: recursive existing match, F2-only removal, and blocking on missing F1 / unrecovered FAIL
+T4="$TMP_ROOT/t4"
+make_fixture "$T4"
+(cd "$T4" && "$REPO/scripts/check/probe-alternates.sh" make >/dev/null)
+OUT4="$TMP_ROOT/out4"
+mkdir -p "$OUT4/job-logs/17-f2" \
+	"$OUT4/raw/pg_sift-test-logs-pg17-f2-fast-1/lane1/regress/sub__a" \
+	"$OUT4/raw/pg_sift-test-logs-pg17-f2-fast-2/logs" \
+	"$OUT4/raw/pg_sift-test-logs-pg18-f2-quick-1/logs" \
+	"$OUT4/raw/pg_sift-test-logs-pg18-arm64-f2-quick-1/logs" \
+	"$OUT4/raw/pg_sift-test-logs-pg19-f2-quick-1/logs"
+printf 'ci: installcheck-sub/a FAIL\nci: PASS installcheck-col/f2/c 1 s (main)\n' >"$OUT4/job-logs/17-f2/shard1.log"
+write_diff "$T4/test/expected/sub/a.out" "$T4/test/expected/sub/a_1.out" \
+	"$OUT4/raw/pg_sift-test-logs-pg17-f2-fast-1/lane1/regress/sub__a/regression.diffs"
+printf 'not ok 1 - sub/b 10 ms\n' >"$OUT4/raw/pg_sift-test-logs-pg17-f2-fast-2/logs/installcheck-batch1.log"
+for art in pg_sift-test-logs-pg18-f2-quick-1 pg_sift-test-logs-pg18-arm64-f2-quick-1 pg_sift-test-logs-pg19-f2-quick-1; do
+	printf 'ok 1 - sub/a 5 ms\nok 2 - sub/b 5 ms\nok 3 - col/f2/c 5 ms\n' >"$OUT4/raw/$art/logs/installcheck-batch1.log"
+done
+
+rc=0
+out4=$(cd "$T4" && "$REPO/scripts/check/probe-alternates.sh" report --offline "$OUT4" --write 2>&1) || rc=$?
+(( rc != 0 )) || fail "report --write exited 0 despite blocked tests (missing F1 / unrecovered FAIL)"
+[[ $out4 == *"(= sub/a_1.out)"* ]] || fail "report did not match nested sub/a_1.out via recursive ls-tree: $out4"
+[[ ! -e "$T4/test/expected/col/f2/c_1.out" ]] || fail "F2-only col/f2/c_1.out was not removed when all 4 F2 targets passed"
+[[ $out4 == *"scripts/check/alternates.sh --removed --on 17,18,18-arm64,19 test/expected/col/f2/c_1.out"* ]] || fail "missing --removed line for col/f2/c_1.out: $out4"
+[[ -f "$T4/test/expected/sub/a_1.out" ]] || fail "sub/a_1.out was removed despite missing F1 targets"
+[[ -f "$T4/test/expected/sub/b_1.out" ]] || fail "sub/b_1.out was removed despite unrecovered FAIL on 17-f2"
+
+# 5. Contradictory results and SKIP must block writes even when all targets are present
+T5="$TMP_ROOT/t5"
+make_fixture "$T5"
+(cd "$T5" && "$REPO/scripts/check/probe-alternates.sh" make >/dev/null)
+OUT5="$TMP_ROOT/out5"
+for fmt in f2 f1; do
+	for tgt in 17 18 18-arm64 19; do
+		mkdir -p "$OUT5/raw/pg_sift-test-logs-pg${tgt}-${fmt}-quick-1/logs"
+		printf 'ok 1 - sub/a 5 ms\nok 2 - sub/b 5 ms # SKIP env\nok 3 - col/f2/c 5 ms\n' \
+			>"$OUT5/raw/pg_sift-test-logs-pg${tgt}-${fmt}-quick-1/logs/installcheck-batch1.log"
+	done
+done
+mkdir -p "$OUT5/raw/pg_sift-test-logs-pg18-f2-quick-2/logs"
+printf 'not ok 1 - sub/a 5 ms\n' >"$OUT5/raw/pg_sift-test-logs-pg18-f2-quick-2/logs/installcheck-batch2.log"
+
+rc=0
+out5=$(cd "$T5" && "$REPO/scripts/check/probe-alternates.sh" report --offline "$OUT5" --write 2>&1) || rc=$?
+(( rc != 0 )) || fail "report --write exited 0 despite contradictory sub/a and skipped sub/b"
+[[ -f "$T5/test/expected/sub/a_1.out" ]] || fail "sub/a_1.out was removed despite contradictory PASS/FAIL on 18-f2"
+[[ -f "$T5/test/expected/sub/b_1.out" ]] || fail "sub/b_1.out was removed despite SKIP"
+
+# 6. Complete clean results: new alternate for sub/a must NOT overwrite ordinary sub/a_2.out (must pick sub/a_3.out)
+T6="$TMP_ROOT/t6"
+make_fixture "$T6"
+(cd "$T6" && "$REPO/scripts/check/probe-alternates.sh" make >/dev/null)
+OUT6="$TMP_ROOT/out6"
+printf 'one\nNEW-PG19\n' >"$TMP_ROOT/a_new.out"
+for fmt in f2 f1; do
+	for tgt in 17 18 18-arm64 19; do
+		mkdir -p "$OUT6/raw/pg_sift-test-logs-pg${tgt}-${fmt}-quick-1/logs"
+		if [[ $tgt == 19 && $fmt == f2 ]]; then
+			printf 'not ok 1 - sub/a 5 ms\nok 2 - sub/b 5 ms\nok 3 - col/f2/c 5 ms\n' \
+				>"$OUT6/raw/pg_sift-test-logs-pg${tgt}-${fmt}-quick-1/logs/installcheck-batch1.log"
+			write_diff "$T6/test/expected/sub/a.out" "$TMP_ROOT/a_new.out" \
+				"$OUT6/raw/pg_sift-test-logs-pg${tgt}-${fmt}-quick-1/lane1/regress/sub__a/regression.diffs"
+		else
+			printf 'ok 1 - sub/a 5 ms\nok 2 - sub/b 5 ms\nok 3 - col/f2/c 5 ms\n' \
+				>"$OUT6/raw/pg_sift-test-logs-pg${tgt}-${fmt}-quick-1/logs/installcheck-batch1.log"
+		fi
+	done
+done
+if ! out6=$(cd "$T6" && "$REPO/scripts/check/probe-alternates.sh" report --offline "$OUT6" --write 2>&1); then
+	fail "complete clean report --write failed: $out6"
+fi
+[[ "$(cat "$T6/test/expected/sub/a_2.out")" == "ordinary a_2" ]] || fail "report --write overwrote ordinary sub/a_2.out"
+[[ -f "$T6/test/expected/sub/a_3.out" ]] || fail "report --write did not allocate sub/a_3.out around ordinary sub/a_2.out"
+[[ ! -e "$T6/test/expected/sub/a_1.out" ]] || fail "unused sub/a_1.out was not removed on complete clean probe"
+[[ ! -e "$T6/test/expected/sub/b_1.out" ]] || fail "unused sub/b_1.out was not removed on complete clean probe"
+[[ $out6 == *"scripts/check/alternates.sh --accept --on 19 test/expected/sub/a_3.out"* ]] || fail "missing --accept line for sub/a_3.out: $out6"
+# Verify the emitted --accept / --removed commands keep the 4-column alternates.allow contract
+(cd "$T6" && "$REPO/scripts/check/alternates.sh" --accept --on 19 test/expected/sub/a_3.out >/dev/null)
+(cd "$T6" && "$REPO/scripts/check/alternates.sh" --removed --on 17,18,18-arm64,19 test/expected/sub/a_1.out test/expected/sub/b_1.out test/expected/col/f2/c_1.out >/dev/null)
+bad_cols=$(awk -F'\t' 'NF != 4 { print NR ": NF=" NF }' "$T6/scripts/check/alternates.allow")
+[[ -z $bad_cols ]] || fail "alternates.allow broke 4-column TSV contract: $bad_cols"
+
+# 7. Real repo check: ordinary outputs agg/flat_rewrites_consolidated_2 and compat/format_20_21 are not alternates,
 # and orphan col/unique_include_2.out is flagged separately.
 alts=$(cd "$REPO" && python3 -I scripts/check/alternate-inventory.py alternates --rev HEAD)
 [[ $alts != *"test/expected/agg/flat_rewrites_consolidated_2.out"* ]] || fail "real repo misclassified agg/flat_rewrites_consolidated_2.out"
