@@ -30,6 +30,9 @@ extern bool sift_cte_body_only_hoist_where_raises(const List *parents_top_first,
 
 extern bool sift_cte_has_agg_or_window(const Query *q);
 
+/* True when body or an inlined dependency has an unhoistable correlated agg/window SubLink or LIMIT/OFFSET/SRF/volatile. */
+extern bool sift_cte_needs_materialization(const Query *body, const List *deps, bool shared_multi);
+
 /* A nonvolatile aggregate/window or restated IN sub-select that can move from target to just before it in owner's WITH */
 extern bool sift_cte_hoistable(const SubLink *sl, bool restated, const Query *owner, const CommonTableExpr *target);
 

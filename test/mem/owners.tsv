@@ -20,8 +20,9 @@ agg/bounds.c	loop*2	agg_range_empty
 agg/bytes.h	allocate*2	sift_bytes_room
 agg/bytes.h	allocate*2 loop	sift_hbytes_room
 agg/call_raises.c	allocate loop	constant_pattern_match
-agg/call_raises.c	loop	agg_volatile_call_quiet name_raises series_ts_safe user_compared
+agg/call_raises.c	loop	agg_call_is_raising_name agg_volatile_call_quiet name_raises series_ts_safe user_compared
 agg/call_raises.c	loop*3	cal_unit_raises family_of_user
+agg/call_raises_cache.c	loop	classify_builtin_name lookup_builtin_proc
 agg/cost/card.c	allocate	sift_agg_card_query
 agg/cost/card.c	allocate loop*3	sift_agg_card_undecided
 agg/cost/card.c	loop	calendar_groups in_pred leaf_values mcv_has mixed_groups mstats_pg_fresh pg_counted range_add
@@ -574,10 +575,11 @@ agg/lateral_keys.c	allocate loop*3	sift_agg_key_filter_rels
 agg/lateral_keys.c	loop	filter_dim_ok filter_rte_ok sift_agg_keys_order
 agg/lateral_keys.c	loop*2	sift_agg_key_rels
 agg/lateral_keys.c	loop*3	sift_agg_keys_filter_dims
-agg/lateral_memo.c	allocate	memo_map_copy sift_agg_lateral_memo_put_dim sift_agg_lateral_memo_put_keyed
+agg/lateral_memo.c	allocate	sift_agg_lateral_memo_plan_keyed sift_agg_lateral_memo_put_dim
 agg/lateral_memo.c	allocate loop	lateral_memo_of
 agg/lateral_memo.c	callback	lateral_memo_gone
-agg/lateral_memo.c	loop	sift_agg_lateral_memo_find_dim sift_agg_lateral_memo_find_keyed
+agg/lateral_memo.c	loop	keyed_cte_roots
+agg/lateral_memo.c	loop*2	memo_find_keyed sift_agg_lateral_memo_find_dim
 agg/lateral_plan.c	loop	dimension_rel first_row_of_a_key native_order ranked_query scan_of unique_key
 agg/lateral_plan.c	loop*2	lateral_join_dim
 agg/nth.h	loop	sift_nth sift_nth_depth sift_nth_partition sift_nth_sift_down sift_nth_sort_range sift_nth_swap
@@ -820,6 +822,7 @@ agg/plan/cols.c	loop*2	host_as_plan
 agg/plan/const_keys.c	loop	all_sets_have const_of same_set_presence sift_agg_const_key_groupings sift_agg_const_keys_number
 agg/plan/cte.c	callback	agg_planner
 agg/plan/cte.c	loop	clear_cte_memo plan_with_fences
+agg/plan/cte_policy.c	allocate	dim_cte_query_use
 agg/plan/cte_hoist.c	allocate	add_uncond_reach collect_deferred_walker
 agg/plan/cte_hoist.c	loop	collect_q_jsonb_srf_exprs next_hoisted_id plain_unnullable_forwarder sift_cte_parents_top_first sift_cte_tag_deferred_fences sift_cte_wrap_deferred_fences
 agg/plan/cte_hoist.c	loop*2	sift_cte_resolve_uncond_reach_ctes

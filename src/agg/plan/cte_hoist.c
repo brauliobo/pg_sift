@@ -53,6 +53,15 @@ hoistable_cte_ref(const RangeTblEntry *rte, const HoistScope *scope)
 }
 
 static bool
+node_is_outer_ref(const Node *n, int depth)
+{
+	return (IsA(n, Var) && ((const Var *) n)->varlevelsup > depth) ||
+		(IsA(n, PlaceHolderVar) && ((const PlaceHolderVar *) n)->phlevelsup > depth) ||
+		(IsA(n, Aggref) && ((const Aggref *) n)->agglevelsup > depth) ||
+		(IsA(n, GroupingFunc) && ((const GroupingFunc *) n)->agglevelsup > depth);
+}
+
+static bool
 outer_ref_walker(Node *n, HoistScope *scope)
 {
 	const int	depth = scope->depth;
@@ -61,17 +70,74 @@ outer_ref_walker(Node *n, HoistScope *scope)
 		return false;
 	CHECK_FOR_INTERRUPTS();
 	SIFT_SKIP_CONST_LIST(n, false);
-	if (IsA(n, Var) && ((Var *) n)->varlevelsup > depth)
-		return true;
-	if (IsA(n, PlaceHolderVar) && ((PlaceHolderVar *) n)->phlevelsup > depth)
-		return true;
-	if (IsA(n, Aggref) && ((Aggref *) n)->agglevelsup > depth)
-		return true;
-	if (IsA(n, GroupingFunc) && ((GroupingFunc *) n)->agglevelsup > depth)
+	if (node_is_outer_ref(n, depth))
 		return true;
 	if (IsA(n, RangeTblEntry))
 		return ((RangeTblEntry *) n)->rtekind == RTE_CTE && !hoistable_cte_ref((RangeTblEntry *) n, scope);
 	return sift_walk_level(n, (tree_walker_callback) outer_ref_walker, scope, &scope->depth, QTW_EXAMINE_RTES_BEFORE);
+}
+
+static bool
+sublink_has_outer_ref(Node *n, int *depth)
+{
+	if (n == NULL)
+		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
+	if (node_is_outer_ref(n, *depth))
+		return true;
+	return sift_walk_level(n, (tree_walker_callback) sublink_has_outer_ref, depth, depth, 0);
+}
+
+static bool
+correlated_agg_sublink_walker(Node *n, void *ctx)
+{
+	if (n == NULL)
+		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
+	if (IsA(n, SubLink))
+	{
+		const SubLink *sl = (const SubLink *) n;
+
+		if (IsA(sl->subselect, Query) && sift_cte_has_agg_or_window((const Query *) sl->subselect))
+		{
+			int			depth = -1;
+
+			if (sublink_has_outer_ref(sl->subselect, &depth))
+				return true;
+		}
+		return expression_tree_walker(n, correlated_agg_sublink_walker, ctx);
+	}
+	if (IsA(n, Query))
+		return query_tree_walker((Query *) n, correlated_agg_sublink_walker, ctx,
+								 QTW_IGNORE_JOINALIASES | QTW_IGNORE_CTE_SUBQUERIES);
+	return expression_tree_walker(n, correlated_agg_sublink_walker, ctx);
+}
+
+static bool
+query_blocks_cte_inline(const Query *q, bool check_correlated)
+{
+	return q->limitCount != NULL || q->limitOffset != NULL || q->hasTargetSRFs ||
+		contain_volatile_functions((Node *) q) ||
+		(check_correlated && correlated_agg_sublink_walker((Node *) unconstify(Query *, q), NULL));
+}
+
+bool
+sift_cte_needs_materialization(const Query *body, const List *deps, bool shared_multi)
+{
+	if (query_blocks_cte_inline(body, shared_multi))
+		return true;
+	if (!shared_multi)
+		return false;
+	foreach_ptr(CommonTableExpr, dep, deps)
+	{
+		const Query *dq = IsA(dep->ctequery, Query) ? (const Query *) dep->ctequery : NULL;
+
+		if (dq != NULL && sift_cte_inlined(dep) && query_blocks_cte_inline(dq, true))
+			return true;
+	}
+	return false;
 }
 
 static bool query_has_agg_or_window(const Query *q, int depth);
