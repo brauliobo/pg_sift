@@ -124,7 +124,7 @@ CREATE TEMP TABLE checks (
   parity_ok boolean NOT NULL
 );
 
--- Baseline hits without competing btree indexes
+-- Baseline planning touches of the temp relations (catalog blocks are shared) without competing btree indexes
 BEGIN READ ONLY;
 DO $$
 DECLARE
@@ -134,8 +134,7 @@ DECLARE
 BEGIN
   EXECUTE 'EXPLAIN (SUMMARY ON, BUFFERS, FORMAT JSON) ' || q INTO j;
   EXECUTE 'EXPLAIN (SUMMARY ON, BUFFERS, FORMAT JSON) ' || q INTO j;
-  hits := COALESCE((j->0->'Planning'->>'Shared Hit Blocks')::bigint, 0)
-        + COALESCE((j->0->'Planning'->>'Local Hit Blocks')::bigint, 0);
+  hits := (j->0->'Planning'->>'Local Hit Blocks')::bigint + (j->0->'Planning'->>'Local Read Blocks')::bigint;
   PERFORM set_config('sift_test.base_hits', hits::text, false);
 END $$;
 COMMIT;
@@ -178,8 +177,7 @@ BEGIN
     EXECUTE 'EXPLAIN (SUMMARY ON, BUFFERS, FORMAT JSON) ' || q INTO j;
     passes := split_part(pg_temp.plan_work(), ',', 6)::int;
   END LOOP;
-  hits := COALESCE((j->0->'Planning'->>'Shared Hit Blocks')::bigint, 0)
-        + COALESCE((j->0->'Planning'->>'Local Hit Blocks')::bigint, 0);
+  hits := (j->0->'Planning'->>'Local Hit Blocks')::bigint + (j->0->'Planning'->>'Local Read Blocks')::bigint;
   uses_sift := j::text LIKE '%Sift Two-Level Aggregate%';
 
   INSERT INTO checks VALUES (
