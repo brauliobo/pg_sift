@@ -25,11 +25,6 @@ max_parallel_workers = 8
 max_parallel_workers_per_gather = 2"
 node_start pjbs || bail "start failed"
 
-psql_fresh() {
-	PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 \
-		-h "$(node_sock pjbs)" -p "$(port pjbs)" -U postgres -d "$(node_db pjbs)" "$@"
-}
-
 sql pjbs "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "extension failed"
 
 NO_RSS=0
@@ -71,7 +66,7 @@ parse_val() { sed -n "s/^$1|//p" <<<"$2" | tail -n 1; }
 
 load_scale() {
 	local nrows=$1
-	psql_fresh <<-SQL >/dev/null || bail "fixture load nrows=$nrows failed"
+	node_psql pjbs <<-SQL >/dev/null || bail "fixture load nrows=$nrows failed"
 		SET sift.test_create_format1 = off;
 		SET sift.async_maintenance = off;
 		DROP TABLE IF EXISTS facts, facts_tbl, dims, entity_groups CASCADE;
@@ -165,7 +160,7 @@ bsort_query() {
 
 measure_join_explain() {
 	local q=$1
-	psql_fresh <<-SQL | sed -n 's/^JEXP|//p' | tail -n 1
+	node_psql pjbs <<-SQL | sed -n 's/^JEXP|//p' | tail -n 1
 		$PAR_JOIN_SETTINGS
 		CREATE TEMP TABLE _jexp (val text);
 		DO \$\$
@@ -191,7 +186,7 @@ measure_join_explain() {
 
 measure_bsort_explain() {
 	local q=$1
-	psql_fresh <<-SQL | sed -n 's/^BEXP|//p' | tail -n 1
+	node_psql pjbs <<-SQL | sed -n 's/^BEXP|//p' | tail -n 1
 		$BSORT_SETTINGS
 		CREATE TEMP TABLE _bexp (val text);
 		DO \$\$
@@ -213,7 +208,7 @@ measure_bsort_explain() {
 
 measure_rss() {
 	local settings=$1 q=$2
-	psql_fresh <<-SQL
+	node_psql pjbs <<-SQL
 		$settings
 		SELECT sift._test_thp_disable();
 		SELECT count(*) FROM sift._test_mem_highwater(true);
@@ -229,7 +224,7 @@ measure_rss() {
 
 parity_except_all() {
 	local settings=$1 q=$2
-	psql_fresh <<-SQL | sed -n 's/^PAR|//p' | tail -n 1
+	node_psql pjbs <<-SQL | sed -n 's/^PAR|//p' | tail -n 1
 		BEGIN;
 		$settings
 		CREATE TEMP TABLE _got ON COMMIT DROP AS $q;
@@ -350,7 +345,7 @@ check "1: par_join mid-build DSM overflow uses parallel Sift Hash Join with spil
 	test "$ov_hj" = true -a "$ov_w" -ge 1 -a "$ov_spill" -gt 0 -a "$ov_tmp" = 0
 
 # ---- Part 2: Parallel Hash Join mid-build error / barrier wakeup safety (SJPAR_ABORTED) ----
-err_out=$(psql_fresh <<-SQL 2>&1
+err_out=$(node_psql pjbs <<-SQL 2>&1
 	$PAR_JOIN_SETTINGS
 	SELECT d.cls, count(*), sum(d.boom)
 	FROM facts_tbl f
@@ -361,7 +356,7 @@ err_out=$(psql_fresh <<-SQL 2>&1
 	GROUP BY d.cls;
 SQL
 ) || true
-err_tmp=$(psql_fresh -c "SELECT count(*) FROM pg_ls_tmpdir()")
+err_tmp=$(node_psql pjbs -c "SELECT count(*) FROM pg_ls_tmpdir()")
 diag "par_join mid-build error: tmp=$err_tmp out=$(head -n 2 <<<"$err_out")"
 err_expected() {
 	[[ $1 == *'division by zero'* || $1 == *'parallel hash join build aborted'* ]]

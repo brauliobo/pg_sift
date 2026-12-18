@@ -26,11 +26,6 @@ max_parallel_maintenance_workers = 4
 max_parallel_workers_per_gather = 0"
 node_start spm || bail "start failed"
 
-psql_fresh() {
-	PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 \
-		-h "$(node_sock spm)" -p "$(port spm)" -U postgres -d "$(node_db spm)" "$@"
-}
-
 sql spm "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "extension failed"
 
 # The on-CPU time of each backend of the test (Linux): unlike the wall clock, a loaded runner does not inflate it
@@ -38,7 +33,7 @@ CPU_SQL=
 [[ -r /proc/self/schedstat ]] && CPU_SQL="SELECT 'CPU|' || split_part(pg_read_file('/proc/self/schedstat'), ' ', 1);"
 
 # Build skewed 300-key dataset across multiple parts with DUAL_EXCL, ENTITY_MONTH, multi-ring, and dims.
-setup_out=$(psql_fresh <<-SQL
+setup_out=$(node_psql spm <<-SQL
 	SET TimeZone = 'UTC';
 	SET jit = off;
 	SET sift.test_create_format1 = off;
@@ -126,7 +121,7 @@ check "serial dataset spans >= 4 parts, 300 keys, >= 2 rings (parts=$ser_parts k
 check "serial sift.check = 0 ($ser_chk)" test "${ser_chk:-9}" -eq 0
 
 # Parallel rebuild via build_par.c Phase 1 + Phase 2 parallel key-range merge (workers=4).
-par_out=$(psql_fresh <<-SQL
+par_out=$(node_psql spm <<-SQL
 	SET TimeZone = 'UTC';
 	SET jit = off;
 	SET sift.test_create_format1 = off;
@@ -222,7 +217,7 @@ check "parallel pg_ls_tmpdir() = 0 ($par_tmp)" test "${par_tmp:-9}" -eq 0
 check "parallel 0 EXCEPT ALL diff vs SeqScan ($par_diff)" test "${par_diff:-9}" -eq 0
 
 # CREATE INDEX CONCURRENTLY with parallel workers=4 exercises concurrent lock/build_par path.
-cic_out=$(psql_fresh <<-SQL
+cic_out=$(node_psql spm <<-SQL
 	SET TimeZone = 'UTC';
 	SET jit = off;
 	SET sift.test_create_format1 = off;
@@ -264,12 +259,12 @@ check "CREATE INDEX CONCURRENTLY sift.check = 0 ($cic_chk) and tmpdir = 0 ($cic_
 # (hitting both Phase 1 build and Phase 2 barrier/merge); verify 0 leaked temp files, 0 hung workers, clean recovery.
 cancel_hits=0
 for ms in 5 25 80; do
-	if ! psql_fresh -c "SET max_parallel_maintenance_workers = 4; SET maintenance_work_mem = '128MB'; SET statement_timeout = '${ms}ms'; SELECT sift._test_f2_scope_rebuild('facts_idx');" >/dev/null 2>&1; then  # timeout-ok: statement_timeout tests mid-parallel-merge cancellation
+	if ! node_psql spm -c "SET max_parallel_maintenance_workers = 4; SET maintenance_work_mem = '128MB'; SET statement_timeout = '${ms}ms'; SELECT sift._test_f2_scope_rebuild('facts_idx');" >/dev/null 2>&1; then  # timeout-ok: statement_timeout tests mid-parallel-merge cancellation
 		cancel_hits=$((cancel_hits + 1))
 	fi
 done
 
-rec_out=$(psql_fresh <<-SQL
+rec_out=$(node_psql spm <<-SQL
 	SET max_parallel_maintenance_workers = 4;
 	SET maintenance_work_mem = '128MB';
 	SELECT 'CANCEL_TMP|' || count(*) FROM pg_ls_tmpdir();

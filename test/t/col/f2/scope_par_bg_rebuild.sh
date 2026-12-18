@@ -38,16 +38,11 @@ node_start spb || bail "start failed"
 D=$(dir spb)
 LOG="$D/postgres.log"
 
-psql_fresh() {
-	PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 \
-		-h "$(node_sock spb)" -p "$(port spb)" -U postgres -d "$(node_db spb)" "$@"
-}
-
 sql spb "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "extension failed"
 
 # Seed multi-part base sift_col index with scalar + shredded JSONB map measures,
 # plus standalone sift_scope index built serially first so background rebuilds are isolated.
-psql_fresh <<'SQL' >/dev/null || bail "fixture setup failed"
+node_psql spb <<'SQL' >/dev/null || bail "fixture setup failed"
 SET TimeZone = 'UTC';
 SET jit = off;
 SET maintenance_work_mem = '64MB';
@@ -114,12 +109,12 @@ SQL
 
 scope_gen() {
 	local idx=$1
-	psql_fresh -c "SELECT coalesce(max(part_gen), 0) FROM sift.parts('$idx')"
+	node_psql spb -c "SELECT coalesce(max(part_gen), 0) FROM sift.parts('$idx')"
 }
 
 verify_parity() {
 	local label=$1 idx=$2 diff_cnt plan_ok
-	diff_cnt=$(psql_fresh <<'SQL'
+	diff_cnt=$(node_psql spb <<'SQL'
 SET TimeZone = 'UTC';
 SET jit = off;
 SET max_parallel_workers_per_gather = 0;
@@ -191,7 +186,7 @@ SELECT
 	(SELECT count(*) FROM (TABLE want_monthly EXCEPT ALL TABLE got_monthly) d);
 SQL
 )
-	plan_ok=$(psql_fresh <<'SQL'
+	plan_ok=$(node_psql spb <<'SQL'
 SET TimeZone = 'UTC';
 SET jit = off;
 SET max_parallel_workers_per_gather = 0;
@@ -219,7 +214,7 @@ SQL
 
 rotate_links() {
 	local shift=$1
-	psql_fresh <<SQL >/dev/null || bail "rotate_links $shift failed"
+	node_psql spb <<SQL >/dev/null || bail "rotate_links $shift failed"
 TRUNCATE links;
 INSERT INTO links
 SELECT m, 1 + ((((m - 1) / 8) + $shift) % 32)
@@ -276,7 +271,7 @@ check "Part 1: pg_ls_tmpdir() = 0" \
 # Part 2: Parallel async initial build (populate = 'async') with map measures
 # ============================================================================
 async_par_before=$(par_launches_for facts_scope_async)
-psql_fresh <<'SQL' >/dev/null || bail "create facts_scope_async failed"
+node_psql spb <<'SQL' >/dev/null || bail "create facts_scope_async failed"
 CREATE INDEX facts_scope_async ON facts
 	USING sift_scope (member_id, event_day)
 	WITH (

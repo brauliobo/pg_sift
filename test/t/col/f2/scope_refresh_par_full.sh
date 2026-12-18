@@ -38,17 +38,12 @@ log_min_messages = debug1"
 node_start srp || bail "start failed"
 D=$(dir srp)
 
-psql_fresh() {
-	PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 \
-		-h "$(node_sock srp)" -p "$(port srp)" -U postgres -d "$(node_db srp)" "$@"
-}
-
 sql srp "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "extension failed"
 
 # Seed multi-month, multi-group scoped fixture (64 groups, 256 entities, 36 months,
 # DUAL_EXCL deleted_at, multi-dim kind_id + metric so packed summary exceeds 2 x 64 KiB
 # sub-chunks and exercises core/par/pool.c in pack_par.c as well as build_par.c).
-psql_fresh <<'SQL' >/dev/null || bail "fixture setup failed"
+node_psql srp <<'SQL' >/dev/null || bail "fixture setup failed"
 SET TimeZone = 'UTC';
 SET jit = off;
 SET maintenance_work_mem = '32MB';
@@ -97,7 +92,7 @@ SQL
 verify_parity() {
 	local label=$1 diff_cnt plan_ok
 	# Exact EXCEPT ALL differential parity: Sift Scope Summary vs PG SeqScan
-	diff_cnt=$(psql_fresh <<'SQL'
+	diff_cnt=$(node_psql srp <<'SQL'
 SET TimeZone = 'UTC';
 SET jit = off;
 SET max_parallel_workers_per_gather = 0;
@@ -140,7 +135,7 @@ SELECT
 	(SELECT count(*) FROM (TABLE want_live EXCEPT ALL TABLE got_live) w);
 SQL
 )
-	plan_ok=$(psql_fresh <<'SQL'
+	plan_ok=$(node_psql srp <<'SQL'
 SET TimeZone = 'UTC';
 SET jit = off;
 SET max_parallel_workers_per_gather = 0;
@@ -167,7 +162,7 @@ SQL
 
 insert_batch() {
 	local base=$1 count=$2
-	psql_fresh <<SQL >/dev/null || bail "insert_batch $base failed"
+	node_psql srp <<SQL >/dev/null || bail "insert_batch $base failed"
 SET sift.test_limits = 'f2_granule_rows=512';
 INSERT INTO facts
 SELECT
@@ -195,7 +190,7 @@ reset_pairs() {
 }
 reset_pairs || bail "part 1a pair journal reset failed"
 
-info_refresh=$(psql_fresh <<'SQL'
+info_refresh=$(node_psql srp <<'SQL'
 SET max_parallel_maintenance_workers = 2;
 SET max_parallel_workers = 8;
 SET maintenance_work_mem = '64MB';
@@ -224,7 +219,7 @@ check "Part 1a: sift.col_scope_verify('facts_idx', 12) = 0" \
 # Part 1b: Full scope rebuild via VACUUM in parallel
 # ============================================================================
 # VACUUM flushes the slab and rebuilds after the membership journal reset.
-psql_fresh <<'SQL' >/dev/null || bail "part 1b insert failed"
+node_psql srp <<'SQL' >/dev/null || bail "part 1b insert failed"
 SET sift.test_limits = 'f2_granule_rows=512';
 INSERT INTO facts
 SELECT
@@ -238,7 +233,7 @@ FROM generate_series(1, 20000) i;
 SQL
 reset_pairs || bail "part 1b pair journal reset failed"
 
-info_vac=$(psql_fresh <<'SQL'
+info_vac=$(node_psql srp <<'SQL'
 SET max_parallel_maintenance_workers = 2;
 SET max_parallel_workers = 8;
 SET maintenance_work_mem = '64MB';
@@ -281,7 +276,7 @@ check "Part 1b: sift.col_scope_verify('facts_idx', 12) = 0" \
 run_ddl_race() {
 	local tag=$1 maint_sql=$2 ddl_sql=$3
 	local maint_rc ddl_rc m_pid d_pid
-	psql_fresh >"$D/race_${tag}_maint.out" 2>"$D/race_${tag}_maint.err" <<SQL &
+	node_psql srp >"$D/race_${tag}_maint.out" 2>"$D/race_${tag}_maint.err" <<SQL &
 SET statement_timeout = '5s'; -- # timeout-ok: bounds cross-process leader/worker deadlock with queued DDL waiters
 SET max_parallel_maintenance_workers = 2;
 SET max_parallel_workers = 8;
@@ -292,7 +287,7 @@ SELECT 'maint_ok';
 SQL
 	m_pid=$!
 
-	psql_fresh >"$D/race_${tag}_ddl.out" 2>"$D/race_${tag}_ddl.err" <<SQL &
+	node_psql srp >"$D/race_${tag}_ddl.out" 2>"$D/race_${tag}_ddl.err" <<SQL &
 SET statement_timeout = '5s'; -- # timeout-ok: bounds cross-process leader/worker deadlock with queued DDL waiters
 DO \$\$
 DECLARE
@@ -366,7 +361,7 @@ check "Part 1c: sift.col_scope_verify('facts_idx', 12) = 0 after concurrent DDL 
 # Part 2: Async bgworker (sift.async_maintenance = on) scope refresh + shutdown
 # ============================================================================
 # Invalidate the journal stamp so the worker rebuilds from every eligible part.
-psql_fresh <<'SQL' >/dev/null || bail "part 2 seed failed"
+node_psql srp <<'SQL' >/dev/null || bail "part 2 seed failed"
 SET sift.test_limits = 'f2_granule_rows=512';
 INSERT INTO facts
 SELECT

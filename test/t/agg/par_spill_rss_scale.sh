@@ -33,11 +33,6 @@ sift.test_create_format1 = off
 sift.test_limits = 'f2_granule_rows=2048'"
 node_start psr || bail "start failed"
 
-psql_fresh() {
-	PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 \
-		-h "$(node_sock psr)" -p "$(port psr)" -U postgres -d "$(node_db psr)" "$@"
-}
-
 sql psr "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "extension failed"
 
 NO_RSS=0
@@ -80,7 +75,7 @@ SET sift.test_create_format1 = off;"
 
 load_scale() {
 	local nrows=$1 half=$((nrows / 2))
-	psql_fresh <<-SQL >/dev/null || bail "fixture load nrows=$nrows failed"
+	node_psql psr <<-SQL >/dev/null || bail "fixture load nrows=$nrows failed"
 		SET sift.test_create_format1 = off;
 		SET sift.async_maintenance = off;
 		SET sift.test_limits = 'f2_granule_rows=2048';
@@ -139,7 +134,7 @@ parse_val() { sed -n "s/^$1|//p" <<<"$2" | tail -n 1; }
 
 measure_explain() {
 	local q=$1 raw exp_line spilled_parts
-	raw=$(psql_fresh 2>&1 <<-SQL
+	raw=$(node_psql psr 2>&1 <<-SQL
 		$PAR_SPILL_SETTINGS
 		SET client_min_messages = debug1;
 		CREATE TEMP TABLE _exp_obs (val text);
@@ -179,7 +174,7 @@ measure_explain() {
 
 measure_rss() {
 	local q=$1
-	psql_fresh <<-SQL
+	node_psql psr <<-SQL
 		$PAR_SPILL_SETTINGS
 		SELECT sift._test_thp_disable();
 		SELECT sift._test_malloc_stats(true) IS NOT NULL;
@@ -195,7 +190,7 @@ measure_rss() {
 
 parity_except_all() {
 	local q=$1
-	psql_fresh <<-SQL | sed -n 's/^PAR|//p' | tail -n 1
+	node_psql psr <<-SQL | sed -n 's/^PAR|//p' | tail -n 1
 		BEGIN;
 		$PAR_SPILL_SETTINGS
 		CREATE TEMP TABLE _got ON COMMIT DROP AS $q;
@@ -218,7 +213,7 @@ parity_except_all() {
 
 check_compute_threads() {
 	local label=$1 q=$2 raw folded_line grans threads replayed_dbg exp_line ex_folded ex_replayed diff_cnt
-	raw=$(psql_fresh 2>&1 <<-SQL
+	raw=$(node_psql psr 2>&1 <<-SQL
 		$THREAD_SETTINGS
 		SET client_min_messages = debug1;
 		CREATE TEMP TABLE _ct_obs (val text);
@@ -245,7 +240,7 @@ check_compute_threads() {
 	exp_line=$(parse_val CT "$raw")
 	IFS='|' read -r ex_folded ex_replayed <<<"$exp_line"
 
-	diff_cnt=$(psql_fresh <<-SQL | sed -n 's/^CTPAR|//p' | tail -n 1
+	diff_cnt=$(node_psql psr <<-SQL | sed -n 's/^CTPAR|//p' | tail -n 1
 		BEGIN;
 		$THREAD_SETTINGS
 		CREATE TEMP TABLE _got ON COMMIT DROP AS $q;

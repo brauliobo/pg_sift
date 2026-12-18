@@ -29,11 +29,6 @@ max_parallel_maintenance_workers = 2
 max_parallel_workers_per_gather = 0"
 node_start slb || bail "start failed"
 
-psql_fresh() {
-	PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 \
-		-h "$(node_sock slb)" -p "$(port slb)" -U postgres -d "$(node_db slb)" "$@"
-}
-
 sql slb "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "extension failed"
 
 t0=$SECONDS
@@ -46,7 +41,7 @@ t0=$SECONDS
 #   - group_id = 10..96: 87 small keys (2-4 overlapping entities each)
 # Rows are ordered by id so every 8192-row granule spans all 48 months and all 96 keys,
 # maximizing open_small L1 eviction pressure under a tight build budget.
-psql_fresh <<'SQL' >/dev/null || bail "fixture setup failed"
+node_psql slb <<'SQL' >/dev/null || bail "fixture setup failed"
 SET TimeZone = 'UTC';
 SET jit = off;
 
@@ -122,7 +117,7 @@ VACUUM (FREEZE, ANALYZE) entities, entity_groups, facts;
 SQL
 
 b0=$SECONDS
-build_out=$(psql_fresh <<'SQL'
+build_out=$(node_psql slb <<'SQL'
 SET TimeZone = 'UTC';
 SET jit = off;
 SET sift.test_create_format1 = off;
@@ -185,7 +180,7 @@ diag "INFO: $info_line"
 
 verify_queries() {
 	local stage=$1
-	psql_fresh <<'SQL' | sed -n 's/^QCHK://p' | tail -n 1
+	node_psql slb <<'SQL' | sed -n 's/^QCHK://p' | tail -n 1
 SET TimeZone = 'UTC';
 SET jit = off;
 SET max_parallel_workers_per_gather = 0;
@@ -247,7 +242,7 @@ IFS='|' read -r init_ok init_diff <<<"$q_init"
 diag "INITIAL QUERIES: $q_init"
 
 # Live DML: INSERT + UPDATE + DELETE across top, medium, and small keys + pair edit
-psql_fresh <<'SQL' >/dev/null || bail "live DML failed"
+node_psql slb <<'SQL' >/dev/null || bail "live DML failed"
 SET TimeZone = 'UTC';
 INSERT INTO facts VALUES
 	(200001, 50, 1,   timestamptz '2024-06-15 12:00:00+00', NULL, 1, 9.5, '[{"tag":"alpha"}]'::jsonb,
@@ -265,7 +260,7 @@ q_ov=$(verify_queries overlay) || bail "overlay queries failed"
 IFS='|' read -r ov_ok ov_diff <<<"$q_ov"
 diag "OVERLAY QUERIES: $q_ov"
 
-ref_out=$(psql_fresh <<'SQL'
+ref_out=$(node_psql slb <<'SQL'
 SET TimeZone = 'UTC';
 SET jit = off;
 SET sift.test_create_format1 = off;
@@ -300,7 +295,7 @@ IFS='|' read -r post_ok post_diff <<<"$q_post"
 diag "POST-REFRESH QUERIES: $q_post elapsed=$((SECONDS - t0))s"
 
 # Check DUAL_EXCL (0x4000) + ENTITY_MONTH (0x8000) active
-flags_ok=$(psql_fresh -c "SELECT ((('x' || lpad('$flags_hex', 8, '0'))::bit(32)::int & (16384 | 32768)) = (16384 | 32768))")
+flags_ok=$(node_psql slb -c "SELECT ((('x' || lpad('$flags_hex', 8, '0'))::bit(32)::int & (16384 | 32768)) = (16384 | 32768))")
 
 # Assertions (14 total)
 check "DUAL_EXCL + ENTITY_MONTH active (flags=$flags_hex)" test "$flags_ok" = "t"

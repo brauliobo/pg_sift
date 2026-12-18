@@ -29,18 +29,13 @@ max_parallel_workers_per_gather = 0"
 node_start ccsr || bail "start failed"
 D=$(dir ccsr)
 
-psql_sess() {
-	PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 \
-		-h "$(node_sock ccsr)" -p "$(port ccsr)" -U postgres -d "$(node_db ccsr)" "$@"
-}
-
 sql ccsr "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "extension failed"
 
 # ============================================================================
 # Part (a): Concurrent sift_table compaction + DML + 4 REPEATABLE READ readers
 # ============================================================================
 t_a0=$SECONDS
-psql_sess <<'SQL' >/dev/null || bail "part (a) setup failed"
+node_psql ccsr <<'SQL' >/dev/null || bail "part (a) setup failed"
 CREATE TABLE facts (
 	id int NOT NULL,
 	entity_id int NOT NULL,
@@ -152,12 +147,12 @@ SQL
 # Launch 4 concurrent REPEATABLE READ reader sessions.
 rpids=()
 for r in 1 2 3 4; do
-	psql_sess -c "CALL part_a_reader($r)" >"$D/r.$r.out" 2>"$D/r.$r.err" &
+	node_psql ccsr -c "CALL part_a_reader($r)" >"$D/r.$r.out" 2>"$D/r.$r.err" &
 	rpids+=($!)
 done
 
 # Launch 1 concurrent writer doing batched INSERT/UPDATE/DELETE + promote + VACUUM + merge.
-psql_sess <<'SQL' >"$D/writer.out" 2>"$D/writer.err" &
+node_psql ccsr <<'SQL' >"$D/writer.out" 2>"$D/writer.err" &
 INSERT INTO facts
 SELECT 30000 + g, 1 + (g % 120), timestamptz '2025-02-01 00:00:00+00' + g * interval '1 minute', (g * 13) % 1000
 FROM generate_series(1, 500) g;
@@ -184,7 +179,7 @@ if ! wait "$wpid"; then
 	diag "writer failed: $(cat "$D/writer.err")"
 fi
 
-psql_sess -c "CREATE TABLE _stop_part_a ()" >/dev/null || a_errs=$((a_errs + 1))
+node_psql ccsr -c "CREATE TABLE _stop_part_a ()" >/dev/null || a_errs=$((a_errs + 1))
 
 for r in 1 2 3 4; do
 	if ! wait "${rpids[$((r - 1))]}"; then
@@ -193,10 +188,10 @@ for r in 1 2 3 4; do
 	fi
 done
 
-a_summary=$(psql_sess -c "SELECT count(*) || '|' || coalesce(sum(iters), 0) || '|' || coalesce(sum(fallbacks), 0) || '|' || coalesce(sum(mismatches), 0) || '|' || coalesce(sum(dup_hits), 0) FROM _part_a_results")
+a_summary=$(node_psql ccsr -c "SELECT count(*) || '|' || coalesce(sum(iters), 0) || '|' || coalesce(sum(fallbacks), 0) || '|' || coalesce(sum(mismatches), 0) || '|' || coalesce(sum(dup_hits), 0) FROM _part_a_results")
 IFS='|' read -r a_readers a_iters a_fallbacks a_mismatches a_dup_hits <<<"$a_summary"
 
-a_quiesce=$(psql_sess -c "SELECT (count(*) = count(DISTINCT ctid))::text || '|' || (SELECT count(*) FROM sift.check('facts')) || '|' || count(*) FROM facts")
+a_quiesce=$(node_psql ccsr -c "SELECT (count(*) = count(DISTINCT ctid))::text || '|' || (SELECT count(*) FROM sift.check('facts')) || '|' || count(*) FROM facts")
 IFS='|' read -r a_ctid_ok a_check_errs a_rows <<<"$a_quiesce"
 diag "part (a) completed in $((SECONDS - t_a0))s: readers=$a_readers iters=$a_iters errs=$a_errs fallbacks=$a_fallbacks mismatches=$a_mismatches dup_hits=$a_dup_hits ctid_ok=$a_ctid_ok check_errs=$a_check_errs rows=$a_rows"
 
@@ -211,7 +206,7 @@ check "part (a): 0 duplicate ctids live and after quiesce (dup_hits=$a_dup_hits 
 check "part (a): sift.check('facts') = 0 after quiesce (check_errs=$a_check_errs)" \
 	test "${a_check_errs:-1}" -eq 0
 
-psql_sess -c "DROP PROCEDURE part_a_reader(int); DROP TABLE _stop_part_a, _part_a_results, facts;" >/dev/null || bail "part (a) cleanup failed"
+node_psql ccsr -c "DROP PROCEDURE part_a_reader(int); DROP TABLE _stop_part_a, _part_a_results, facts;" >/dev/null || bail "part (a) cleanup failed"
 
 # ============================================================================
 # Part (b): 550-table + 1,024-partition scale & DDL churn
@@ -219,7 +214,7 @@ psql_sess -c "DROP PROCEDURE part_a_reader(int); DROP TABLE _stop_part_a, _part_
 t_b0=$SECONDS
 
 # Create 550 tables (400 sift_table + 150 sift_col) + 1 range-partitioned sift_table with 1,024 partitions.
-psql_sess <<'SQL' >/dev/null || bail "part (b) setup failed"
+node_psql ccsr <<'SQL' >/dev/null || bail "part (b) setup failed"
 CREATE SCHEMA reg_scale;
 DO $$
 DECLARE
@@ -260,7 +255,7 @@ SQL
 diag "part (b) 550 tables + 1024 partitions created & loaded in $((SECONDS - t_b0))s"
 
 # Warm queries across tables & partitions.
-psql_sess <<'SQL' >/dev/null || bail "part (b) warm failed"
+node_psql ccsr <<'SQL' >/dev/null || bail "part (b) warm failed"
 DO $$
 DECLARE
 	i int;
@@ -277,7 +272,7 @@ SQL
 
 # Concurrent DDL churn (DROP 50 + TRUNCATE 50 = 100 tables) while querying surviving tables
 # and running 5-partition pruned queries on the 1,024-partition parent.
-psql_sess <<'SQL' >"$D/ddl_churn.out" 2>"$D/ddl_churn.err" &
+node_psql ccsr <<'SQL' >"$D/ddl_churn.out" 2>"$D/ddl_churn.err" &
 DO $$
 DECLARE i int;
 BEGIN
@@ -298,7 +293,7 @@ SELECT 'OK';
 SQL
 ddl_pid=$!
 
-psql_sess <<'SQL' >"$D/surv_reader.out" 2>"$D/surv_reader.err" &
+node_psql ccsr <<'SQL' >"$D/surv_reader.out" 2>"$D/surv_reader.err" &
 DO $$
 DECLARE
 	round int;
@@ -324,7 +319,7 @@ SELECT 'OK';
 SQL
 surv_pid=$!
 
-psql_sess <<'SQL' >"$D/part_reader.out" 2>"$D/part_reader.err" &
+node_psql ccsr <<'SQL' >"$D/part_reader.out" 2>"$D/part_reader.err" &
 SET sift.enable_agg = on;
 SET sift.agg_force = on;
 DO $$
@@ -376,7 +371,7 @@ check "part (b): 0 errors across concurrent DROP/TRUNCATE (100 tables), survivin
 		-a "$(tail -n 1 "$D/surv_reader.out")" = "OK" -a "$(tail -n 1 "$D/part_reader.out")" = "OK"
 
 # Verify exact post-churn counts: truncated tables = 0, surviving tables = 20, parent = 2048, 5-part = 10.
-post_counts=$(psql_sess <<'SQL'
+post_counts=$(node_psql ccsr <<'SQL'
 DO $$
 DECLARE
 	i int;
@@ -412,7 +407,7 @@ check "part (b): exact post-churn row counts (truncated=0, surviving=20 each, 5-
 	test "$post_counts" = "10|2048"
 
 # Confirm 5-partition EXPLAIN touches only the 5 matching partitions (not all 1,024).
-pruned_cnt=$(psql_sess <<'SQL'
+pruned_cnt=$(node_psql ccsr <<'SQL'
 SET sift.enable_agg = on;
 SET sift.agg_force = on;
 DO $$
@@ -438,7 +433,7 @@ check "part (b): 5-partition query on 1,024-partition parent touches only 5 part
 	test "$pruned_cnt" = "5"
 
 # Drop all Part (b) relations.
-psql_sess -c "DROP SCHEMA reg_scale CASCADE;" >/dev/null || bail "drop reg_scale failed"
+node_psql ccsr -c "DROP SCHEMA reg_scale CASCADE;" >/dev/null || bail "drop reg_scale failed"
 
 check "part (b): total wall clock under 10s budget (elapsed=${SECONDS}s)" \
 	test "$SECONDS" -lt 30

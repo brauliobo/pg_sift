@@ -22,17 +22,12 @@ max_parallel_maintenance_workers = 0
 maintenance_work_mem = '64MB'"
 node_start f24li || bail "start failed"
 
-psql_fresh() {
-	PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 \
-		-h "$(node_sock f24li)" -p "$(port f24li)" -U postgres -d "$(node_db f24li)" "$@"
-}
-
 sql f24li "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "extension failed"
 
 # Fixture: 1,024 granules (16 rows/granule = 16,384 rows) across 16 daily parts (64 granules/part).
 # Granules 0..1023 each have a distinct raw_k1 = 'k_g' || g EXCEPT granules 7, 333, 912
 # which share target key 'k_target', plus every granule also has high-fanout key 'k_hot'.
-psql_fresh <<'SQL' >/dev/null || bail "fixture setup failed"
+node_psql f24li <<'SQL' >/dev/null || bail "fixture setup failed"
 SET TimeZone = 'UTC';
 SET jit = off;
 SET sift.test_limits = 'f2_granule_rows=16';
@@ -119,17 +114,17 @@ RESET sift.format_version;
 SQL
 
 check "fixture has 1024 base granules" \
-	test "$(psql_fresh -c "SELECT sum(granules) FROM sift.parts('facts_col') WHERE kind = 'immutable'")" = "1024"
+	test "$(node_psql f24li -c "SELECT sum(granules) FROM sift.parts('facts_col') WHERE kind = 'immutable'")" = "1024"
 
 check "Format 2.4 capability bit 42 set on facts_pa_pf" \
-	test "$(psql_fresh -c "SELECT format_minor >= 4 AND (compat_flags & (1::bigint << 42)) <> 0 FROM sift._test_f2_meta_caps('facts_pa_pf')")" = "t"
+	test "$(node_psql f24li -c "SELECT format_minor >= 4 AND (compat_flags & (1::bigint << 42)) <> 0 FROM sift._test_f2_meta_caps('facts_pa_pf')")" = "t"
 
 check "Format 2.4 capability bit 42 set on facts_pa_add" \
-	test "$(psql_fresh -c "SELECT format_minor >= 4 AND (compat_flags & (1::bigint << 42)) <> 0 FROM sift._test_f2_meta_caps('facts_pa_add')")" = "t"
+	test "$(node_psql f24li -c "SELECT format_minor >= 4 AND (compat_flags & (1::bigint << 42)) <> 0 FROM sift._test_f2_meta_caps('facts_pa_add')")" = "t"
 
 verify_parity() {
 	local label=$1 diff_cnt
-	diff_cnt=$(psql_fresh <<'SQL'
+	diff_cnt=$(node_psql f24li <<'SQL'
 SET TimeZone = 'UTC';
 SET jit = off;
 SET sift.enable_agg = on;
@@ -227,7 +222,7 @@ SQL
 verify_parity "initial"
 
 # Case 1: Edit k_target (present in exactly 3 of 1,024 granules: 7, 333, 912).
-stats_pf=$(psql_fresh <<'SQL'
+stats_pf=$(node_psql f24li <<'SQL'
 UPDATE dim_mappings SET mapped_k1 = 'out_target_r2', mapped_k2 = 'sub_target_r2' WHERE id = 2001;
 SELECT sift._test_f2_preagg_refresh_stats(true) \g /dev/null
 SELECT sift.maintain('facts_pa_pf') \g /dev/null
@@ -242,7 +237,7 @@ check "Case 1: dep_postings_decoded > 0 (got $post_pf)" test "$post_pf" -gt 0
 check "Case 1: logical_slices_changed > 0 (got $chg_pf)" test "$chg_pf" -gt 0
 
 # Refresh facts_pa_add for k_target too, then test Case 2: high-fanout k_hot in ALL 1,024 granules!
-stats_add=$(psql_fresh <<'SQL'
+stats_add=$(node_psql f24li <<'SQL'
 SELECT sift.maintain('facts_pa_add') \g /dev/null
 UPDATE dim_mappings SET mapped_k1 = 'out_hot_r2', mapped_k2 = 'sub_hot_r2' WHERE id = 2002;
 SELECT sift._test_f2_preagg_refresh_stats(true) \g /dev/null
@@ -257,14 +252,14 @@ check "Case 2: 0 base granule decodes via intermediate cube remap (got $dec_add)
 check "Case 2: intermediate_cube_remaps = 1024 (got $remaps_add)" test "$remaps_add" = "1024"
 
 # Catch up facts_pa_pf on k_hot so both indexes are current before final parity + sift.check
-psql_fresh -c "SELECT sift.maintain('facts_pa_pf')" >/dev/null || bail "final maintain failed"
+node_psql f24li -c "SELECT sift.maintain('facts_pa_pf')" >/dev/null || bail "final maintain failed"
 verify_parity "after_updates"
 
 check "sift.check('facts_pa_pf', true) = 0" \
-	test "$(psql_fresh -c "SELECT count(*) FROM sift.check('facts_pa_pf', true)")" = "0"
+	test "$(node_psql f24li -c "SELECT count(*) FROM sift.check('facts_pa_pf', true)")" = "0"
 check "sift.check('facts_pa_add', true) = 0" \
-	test "$(psql_fresh -c "SELECT count(*) FROM sift.check('facts_pa_add', true)")" = "0"
+	test "$(node_psql f24li -c "SELECT count(*) FROM sift.check('facts_pa_add', true)")" = "0"
 check "sift.check('facts_col', true) = 0" \
-	test "$(psql_fresh -c "SELECT count(*) FROM sift.check('facts_col', true)")" = "0"
+	test "$(node_psql f24li -c "SELECT count(*) FROM sift.check('facts_col', true)")" = "0"
 
 finish

@@ -27,11 +27,6 @@ max_parallel_workers_per_gather = 0"
 node_start srs || bail "start failed"
 D=$(dir srs)
 
-psql_fresh() {
-	PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 \
-		-h "$(node_sock srs)" -p "$(port srs)" -U postgres -d "$(node_db srs)" "$@"
-}
-
 sql srs "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "extension failed"
 
 NO_RSS=0
@@ -53,7 +48,7 @@ t0=$SECONDS
 # multi-dim kind_id + items[]{kind}, 12 JSONB float8 map measures across 36 months):
 #   - N = 64 scope keys  (entity_groups_64, facts_64, facts_64_idx)
 #   - 4N = 256 scope keys (entity_groups_256, facts_256, facts_256_idx)
-psql_fresh <<'SQL' >/dev/null || bail "fixture setup failed"
+node_psql srs <<'SQL' >/dev/null || bail "fixture setup failed"
 SET TimeZone = 'UTC';
 SET jit = off;
 SET maintenance_work_mem = '8MB';
@@ -163,7 +158,7 @@ SQL
 measure_refresh() {
 	local n=$1
 	local idx="facts_${n}_idx"
-	psql_fresh <<-SQL
+	node_psql srs <<-SQL
 		SET TimeZone = 'UTC';
 		SET jit = off;
 		SET sift.test_create_format1 = off;
@@ -196,7 +191,7 @@ verify_query_parity() {
 	local tbl="facts_${n}" eg="entity_groups_${n}"
 	local q="SELECT f.kind_id, count(*) AS c, sum(f.val1) AS s1, sum((f.metrics->>'m00')::float8) AS sm0 FROM $tbl f JOIN $eg g ON g.entity_id = f.entity_id WHERE g.group_id = 1 AND f.deleted_at IS NULL GROUP BY 1 ORDER BY 1"
 	local q2="SELECT f.kind_id, count(*) AS c, sum(f.val1) AS s1, sum((f.metrics->>'m00')::float8) AS sm0 FROM $tbl f JOIN $eg g ON g.entity_id = f.entity_id WHERE g.group_id = 32 AND f.deleted_at IS NULL GROUP BY 1 ORDER BY 1"
-	psql_fresh <<-SQL | sed -n 's/^QCHK://p' | tail -n 1
+	node_psql srs <<-SQL | sed -n 's/^QCHK://p' | tail -n 1
 		SET TimeZone = 'UTC';
 		SET jit = off;
 		SET max_parallel_workers_per_gather = 0;
@@ -283,8 +278,8 @@ IFS='|' read -r sum1_4n sum2_4n diff1_4n diff2_4n <<<"$qchk_4n"
 diag "parity: N=64 ($qchk_n) N=256 ($qchk_4n) elapsed=$((SECONDS - t0))s"
 
 # Check DUAL_EXCL flag (0x4000 = 16384) present on both N=64 and 4N=256.
-dual_n=$(psql_fresh -c "SELECT (('x' || lpad((regexp_match(sift._test_f2_scope_info('facts_64_idx', 0), 'flags=([0-9a-f]+)'))[1], 8, '0'))::bit(32)::int & 16384) <> 0")
-dual_4n=$(psql_fresh -c "SELECT (('x' || lpad((regexp_match(sift._test_f2_scope_info('facts_256_idx', 0), 'flags=([0-9a-f]+)'))[1], 8, '0'))::bit(32)::int & 16384) <> 0")
+dual_n=$(node_psql srs -c "SELECT (('x' || lpad((regexp_match(sift._test_f2_scope_info('facts_64_idx', 0), 'flags=([0-9a-f]+)'))[1], 8, '0'))::bit(32)::int & 16384) <> 0")
+dual_4n=$(node_psql srs -c "SELECT (('x' || lpad((regexp_match(sift._test_f2_scope_info('facts_256_idx', 0), 'flags=([0-9a-f]+)'))[1], 8, '0'))::bit(32)::int & 16384) <> 0")
 
 reuse_pct_n=0
 reuse_pct_4n=0

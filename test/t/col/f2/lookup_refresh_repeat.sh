@@ -23,14 +23,9 @@ max_parallel_maintenance_workers = 0
 maintenance_work_mem = '64MB'"
 node_start lrr || bail "start failed"
 
-psql_fresh() {
-	PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 \
-		-h "$(node_sock lrr)" -p "$(port lrr)" -U postgres -d "$(node_db lrr)" "$@"
-}
-
 sql lrr "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "extension failed"
 
-psql_fresh <<'SQL' >/dev/null || bail "fixture setup failed"
+node_psql lrr <<'SQL' >/dev/null || bail "fixture setup failed"
 SET TimeZone = 'UTC';
 SET jit = off;
 SET sift.test_limits = 'f2_granule_rows=16';
@@ -116,7 +111,7 @@ SQL
 check_parity() {
 	local label="$1"
 	local diff
-	diff=$(psql_fresh <<'SQL'
+	diff=$(node_psql lrr <<'SQL'
 SET jit = off;
 SET enable_seqscan = off;
 SET sift.enable_agg = on;
@@ -156,7 +151,7 @@ run_round() {
 	local label="$1"
 	local dml="$2"
 	local out
-	out=$(psql_fresh <<SQL
+	out=$(node_psql lrr <<SQL
 $dml;
 SELECT * FROM sift._test_f2_preagg_refresh_stats(true) \g /dev/null
 SELECT * FROM sift._test_f2_lookup_plan_stats(true) \g /dev/null
@@ -179,8 +174,8 @@ run_round "round 2 (map k_r2)" "UPDATE dim_mappings SET mapped_k1 = 'out_r2_b' W
 run_round "round 3 (map k_r3)" "UPDATE dim_mappings SET mapped_k1 = 'out_r3_b' WHERE id = 503"
 run_round "round 4 (entity 4)" "UPDATE dim_entities SET etype = 't1' WHERE entity_id = 4"
 
-chk=$(psql_fresh -c "SELECT count(*) FROM sift.check('facts_pa_part');")
+chk=$(node_psql lrr -c "SELECT count(*) FROM sift.check('facts_pa_part');")
 check "sift.check(facts_pa_part) = 0 (got $chk)" test "$chk" = "0"
-check "sift.health(facts_pa_part) clean" test "$(psql_fresh -c "SELECT count(*) FROM sift.health('facts_pa_part') WHERE check_name = 'derived_lag';")" = "0"
+check "sift.health(facts_pa_part) clean" test "$(node_psql lrr -c "SELECT count(*) FROM sift.health('facts_pa_part') WHERE check_name = 'derived_lag';")" = "0"
 
 node_stop lrr

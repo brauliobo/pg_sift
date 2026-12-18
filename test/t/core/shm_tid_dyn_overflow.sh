@@ -20,11 +20,6 @@ max_connections = 80"
 node_start td || bail "start failed"
 D=$(dir td)
 
-psql_sess() {
-	PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 \
-		-h "$(node_sock td)" -p "$(port td)" -U postgres -d "$(node_db td)" "$@"
-}
-
 sql td "CREATE EXTENSION pg_sift" >/dev/null || bail "extension failed"
 has_test=$(sql td "SELECT count(*) FROM pg_settings WHERE name = 'sift.test_dsm_fail'")
 if [[ ${has_test:-0} -ge 1 ]]; then
@@ -61,7 +56,7 @@ read -r _ <"$D/hold.ready"
 WRITERS=38
 wpids=()
 for w in $(seq 1 "$WRITERS"); do
-	psql_sess >"$D/w.$w.out" 2>"$D/w.$w.err" <<-SQL &
+	node_psql td >"$D/w.$w.out" 2>"$D/w.$w.err" <<-SQL &
 		BEGIN;
 		INSERT INTO facts
 		SELECT 10000 + ($w * 100) + g, 1 + (g % 25), ($w * 10) + g, 'w_' || $w
@@ -93,7 +88,7 @@ check "concurrent DELETE + VACUUM + sift.merge succeeded while $WRITERS writers 
 # Verify fail-closed floor=0 on DSM/DSA attach failure if SIFT_TESTING is enabled
 if [[ ${has_test:-0} -ge 1 ]]; then
 	ok_floor=$(sql td "SELECT lease_floor('facts', 100000)")
-	fail_floor=$(psql_sess <<-SQL
+	fail_floor=$(node_psql td <<-SQL
 		SET sift.test_dsm_fail = 'tid_dyn_area';
 		SELECT lease_floor('facts', 100000);
 	SQL
@@ -124,7 +119,7 @@ check "all $WRITERS overflow writers committed cleanly with 0 errors (errs=$w_er
 
 sql td "VACUUM facts" >/dev/null || bail "post-commit VACUUM failed"
 
-stats=$(psql_sess <<-SQL
+stats=$(node_psql td <<-SQL
 	SELECT count(*) || '|' ||
 	       count(DISTINCT ctid) || '|' ||
 	       sum(metric) || '|' ||
@@ -138,7 +133,7 @@ diag "post-commit facts: count=$row_cnt distinct_ctid=$dist_ctid sum_metric=$met
 check "zero duplicate ctids and exact row count & sum(metric) (cnt=$row_cnt ctid=$dist_ctid sum=$metric_sum)" \
 	test "${row_cnt:-0}" -eq 1760 -a "${dist_ctid:-0}" -eq 1760 -a "${metric_sum:-0}" -eq 205680
 
-parity=$(psql_sess <<-SQL
+parity=$(node_psql td <<-SQL
 	CREATE TEMP TABLE _on AS SELECT entity_id, count(*) AS c, sum(metric) AS s FROM facts GROUP BY 1;
 	SET sift.enable_agg = off;
 	SET sift.enable_col_scan = off;
@@ -160,7 +155,7 @@ post_floor=1
 if [[ ${has_test:-0} -ge 1 ]]; then
 	post_floor=$(sql td "SELECT lease_floor('facts', 100000)")
 fi
-post_stats=$(psql_sess <<-SQL
+post_stats=$(node_psql td <<-SQL
 	SELECT (count(*) = count(DISTINCT ctid))::text || '|' ||
 	       count(*) || '|' ||
 	       (SELECT count(*) FROM sift.check('facts'))

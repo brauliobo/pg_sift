@@ -29,14 +29,9 @@ max_parallel_maintenance_workers = 0
 maintenance_work_mem = '64MB'"
 node_start glpf || bail "start failed"
 
-psql_fresh() {
-	PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 \
-		-h "$(node_sock glpf)" -p "$(port glpf)" -U postgres -d "$(node_db glpf)" "$@"
-}
-
 sql glpf "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "extension failed"
 
-psql_fresh <<'SQL' >/dev/null || bail "fixture setup failed"
+node_psql glpf <<'SQL' >/dev/null || bail "fixture setup failed"
 SET TimeZone = 'UTC';
 SET jit = off;
 SET sift.test_limits = 'f2_granule_rows=4';
@@ -171,7 +166,7 @@ SQL
 
 maintain_stats() {
 	local idx="$1"
-	psql_fresh <<SQL
+	node_psql glpf <<SQL
 SELECT * FROM sift._test_f2_preagg_refresh_stats(true) \g /dev/null
 SELECT * FROM sift._test_f2_lookup_plan_stats(true) \g /dev/null
 SELECT extract(epoch FROM clock_timestamp()) AS t0 \gset
@@ -188,7 +183,7 @@ check_parity() {
 	local tbl="$1"
 	local label="$2"
 	local diff
-	diff=$(psql_fresh <<SQL
+	diff=$(node_psql glpf <<SQL
 SET jit = off;
 SET enable_seqscan = off;
 SET sift.enable_agg = on;
@@ -242,7 +237,7 @@ diag "(a) clean 256-part part: raw_cube=$rc deps_val=$val rdep=$rdep base_dec=$d
 check "(a) clean 256-part part: 0 deps validations (got $val)" test "$val" = "0"
 
 # (b) Unused mapping key -> 0 matched payloads
-psql_fresh -c "UPDATE dim_b SET out1 = 'o1_unused_r2' WHERE id = 1001;" >/dev/null
+node_psql glpf -c "UPDATE dim_b SET out1 = 'o1_unused_r2' WHERE id = 1001;" >/dev/null
 IFS='|' read -r rc val rdep dec ms <<< "$(maintain_stats facts_256_pa_gran)"
 diag "(b) unused key 256-part granule: raw_cube=$rc deps_val=$val rdep=$rdep base_dec=$dec ms=$ms"
 check "(b) unused key 256-part granule: 0 deps validations (got $val)" test "$val" = "0"
@@ -250,11 +245,11 @@ check "(b) unused key 256-part granule: 0 rdep evals (got $rdep)" test "$rdep" =
 check "(b) unused key 256-part granule: 0 raw_cube reads (got $rc)" test "$rc" = "0"
 
 # Certify remaining indexes after unused key
-psql_fresh -c "SELECT sift.maintain('facts_32_pa_gran'), sift.maintain('facts_32_pa_part'), sift.maintain('facts_256_pa_part');" >/dev/null
+node_psql glpf -c "SELECT sift.maintain('facts_32_pa_gran'), sift.maintain('facts_32_pa_part'), sift.maintain('facts_256_pa_part');" >/dev/null
 
 # (c) 1 mapping key affecting 1 granule -> constant affected-payload work at 32 vs 256 parts, warm plan+refresh < 100 ms
 # Warm caches once with a no-op maintain, then mutate 1 key affecting 1 granule
-psql_fresh -c "UPDATE dim_b SET out1 = 'o1_one_r2' WHERE id = 1002;" >/dev/null
+node_psql glpf -c "UPDATE dim_b SET out1 = 'o1_one_r2' WHERE id = 1002;" >/dev/null
 IFS='|' read -r rc32 val32 rdep32 dec32 ms32 <<< "$(maintain_stats facts_32_pa_gran)"
 IFS='|' read -r rc256 val256 rdep256 dec256 ms256 <<< "$(maintain_stats facts_256_pa_gran)"
 IFS='|' read -r rcp256 valp256 rdepp256 decp256 msp256 <<< "$(maintain_stats facts_256_pa_part)"
@@ -270,10 +265,10 @@ check "(c) 1-key 256-part gran: warm plan+refresh < 100 ms (got ${ms256} ms)" te
 check "(c) 1-key 256-part part: constant affected payload work (got val=$valp256)" test "$valp256" -ge 1 -a "$valp256" -le 4
 check "(c) 1-key 256-part part: warm plan+refresh < 100 ms (got ${msp256} ms)" test "$msp256" -lt 100
 
-psql_fresh -c "SELECT sift.maintain('facts_32_pa_part');" >/dev/null
+node_psql glpf -c "SELECT sift.maintain('facts_32_pa_part');" >/dev/null
 
 # (d) 1 entity change -> only matching payload(s) opened
-psql_fresh -c "UPDATE dim_a SET group_key = 'g1' WHERE parent_id = 15;" >/dev/null
+node_psql glpf -c "UPDATE dim_a SET group_key = 'g1' WHERE parent_id = 15;" >/dev/null
 IFS='|' read -r rce vale rdepe dece mse <<< "$(maintain_stats facts_256_pa_gran)"
 diag "(d) 1-entity 256-part gran: deps_val=$vale rdep=$rdepe raw_cube=$rce base_dec=$dece ms=$mse"
 check "(d) 1-entity 256-part gran: only 1 matching payload validated (got $vale <= 4)" test "$vale" -ge 1 -a "$vale" -le 4
@@ -281,18 +276,18 @@ check "(d) 1-entity 256-part gran: only 1 matching payload rdep-evaled (got $rde
 check "(d) 1-entity 256-part gran: <= 1 raw_cube read (got $rce)" test "$rce" -le 1
 check "(d) 1-entity 256-part gran: plan+refresh < 100 ms (got ${mse} ms)" test "$mse" -lt 100
 
-psql_fresh -c "SELECT sift.maintain('facts_32_pa_gran'), sift.maintain('facts_32_pa_part'), sift.maintain('facts_256_pa_part');" >/dev/null
+node_psql glpf -c "SELECT sift.maintain('facts_32_pa_gran'), sift.maintain('facts_32_pa_part'), sift.maintain('facts_256_pa_part');" >/dev/null
 
 # (e) High-fanout change in tail parts (clean prefix of 199 parts!) under maintenance_work_mem='1MB'
-psql_fresh -c "UPDATE dim_b SET out1 = 'o1_hot_r2', out2 = 'o2_hot_r2' WHERE id = 1003;" >/dev/null
+node_psql glpf -c "UPDATE dim_b SET out1 = 'o1_hot_r2', out2 = 'o2_hot_r2' WHERE id = 1003;" >/dev/null
 steps=0
 while :; do
 	steps=$((steps + 1))
-	psql_fresh <<'SQL' >/dev/null
+	node_psql glpf <<'SQL' >/dev/null
 SET maintenance_work_mem = '1MB';
 SELECT sift.maintain('facts_256_pa_gran');
 SQL
-	rem=$(psql_fresh -c "SELECT count(*) FROM sift.health('facts_256_pa_gran');")
+	rem=$(node_psql glpf -c "SELECT count(*) FROM sift.health('facts_256_pa_gran');")
 	if [[ "$rem" = "0" || "$steps" -ge 32 ]]; then
 		break
 	fi
@@ -301,10 +296,10 @@ diag "(e) high-fanout under 1MB maintenance_work_mem: steps=$steps remaining_hea
 check "(e) high-fanout 1MB: converged to 0 health findings (rem=$rem in $steps steps)" test "$rem" = "0"
 check "(e) high-fanout 1MB: completed within bounded steps ($steps <= 32)" test "$steps" -le 32
 
-psql_fresh -c "SET maintenance_work_mem = '1MB'; SELECT sift.maintain('facts_256_pa_part');" >/dev/null
+node_psql glpf -c "SET maintenance_work_mem = '1MB'; SELECT sift.maintain('facts_256_pa_part');" >/dev/null
 
 # Also check peak backend RSS on a fresh 1MB maintain pass (no OOM / multi-GiB blowup)
-rss_kb=$(psql_fresh <<'SQL'
+rss_kb=$(node_psql glpf <<'SQL'
 SET maintenance_work_mem = '1MB';
 SELECT sift.maintain('facts_256_pa_gran') \g /dev/null
 SELECT regexp_replace(line, '[^0-9]', '', 'g')::bigint
@@ -320,7 +315,7 @@ check_parity facts_32 "facts_32 parity"
 check_parity facts_256 "facts_256 parity"
 
 for idx in facts_32_pa_gran facts_32_pa_part facts_256_pa_gran facts_256_pa_part; do
-	chk=$(psql_fresh -c "SELECT count(*) FROM sift.check('$idx');")
+	chk=$(node_psql glpf -c "SELECT count(*) FROM sift.check('$idx');")
 	check "(f) sift.check($idx) = 0 (got $chk)" test "$chk" = "0"
 done
 

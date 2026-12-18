@@ -23,14 +23,9 @@ max_parallel_maintenance_workers = 0
 maintenance_work_mem = '64MB'"
 node_start lmwb || bail "start failed"
 
-psql_fresh() {
-	PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 \
-		-h "$(node_sock lmwb)" -p "$(port lmwb)" -U postgres -d "$(node_db lmwb)" "$@"
-}
-
 sql lmwb "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "extension failed"
 
-psql_fresh <<'SQL' >/dev/null || bail "fixture setup failed"
+node_psql lmwb <<'SQL' >/dev/null || bail "fixture setup failed"
 SET TimeZone = 'UTC';
 SET jit = off;
 SET sift.test_limits = 'f2_granule_rows=16';
@@ -116,7 +111,7 @@ SQL
 check_parity() {
 	local label="$1"
 	local diff
-	diff=$(psql_fresh <<'SQL'
+	diff=$(node_psql lmwb <<'SQL'
 SET jit = off;
 SET enable_seqscan = off;
 SET sift.enable_agg = on;
@@ -153,7 +148,7 @@ SQL
 }
 
 # 1. Clean planning: 0 raw_cube reads, 0 deps validations
-clean_stats=$(psql_fresh <<'SQL'
+clean_stats=$(node_psql lmwb <<'SQL'
 SELECT * FROM sift._test_f2_preagg_refresh_stats(true) \g /dev/null
 SELECT * FROM sift._test_f2_lookup_plan_stats(true) \g /dev/null
 SELECT count(*) FROM sift.health('facts_pa') \g /dev/null
@@ -167,7 +162,7 @@ check "clean health: 0 raw_cube reads (got $rc_clean)" test "$rc_clean" = "0"
 check "clean health: 0 deps validations when stamps match (got $val_clean)" test "$val_clean" = "0"
 
 # 2. Targeted mapping update -> health() planning uses rdep once per physical payload, 0 raw_cube reads
-plan1=$(psql_fresh <<'SQL'
+plan1=$(node_psql lmwb <<'SQL'
 UPDATE dim_mappings SET mapped_k1 = 'out_t1_r2' WHERE id = 1001;
 SELECT * FROM sift._test_f2_preagg_refresh_stats(true) \g /dev/null
 SELECT * FROM sift._test_f2_lookup_plan_stats(true) \g /dev/null
@@ -185,7 +180,7 @@ check "dirty health #1: only affected physical payloads rdep-evaled (2/4 parts -
 check "dirty health #1: rdep postings decoded > 0 (got $post1)" test "$post1" -gt 0
 
 # 3. Partial refresh splits part 1 (granule 5) and part 3 (granule 37), then plan again on k_t2 (granule 10 in split part 1)
-plan2=$(psql_fresh <<'SQL'
+plan2=$(node_psql lmwb <<'SQL'
 SELECT * FROM sift._test_f2_preagg_refresh_stats(true) \g /dev/null
 SELECT * FROM sift._test_f2_lookup_plan_stats(true) \g /dev/null
 SELECT sift.maintain('facts_pa') \g /dev/null
@@ -206,7 +201,7 @@ check "dirty health #2: <= 1 dep validation per physical payload (got $val2 <= 6
 check "dirty health #2: rdep postings decoded > 0 (got $post2)" test "$post2" -gt 0
 
 # 4. High-fanout mapping change: 0 base granule decodes, raw_cube lazily read only on remap
-remap_stats=$(psql_fresh <<'SQL'
+remap_stats=$(node_psql lmwb <<'SQL'
 UPDATE dim_mappings SET mapped_k1 = 'out_hot_r2', mapped_k2 = 'sub_hot_r2' WHERE id = 1003;
 SELECT * FROM sift._test_f2_preagg_refresh_stats(true) \g /dev/null
 SELECT * FROM sift._test_f2_lookup_plan_stats(true) \g /dev/null
@@ -224,7 +219,7 @@ check "high-fanout remap: raw_cube lazily read during remap (got $rc_r > 0)" tes
 
 check_parity "post-remap facts_pa"
 
-chk=$(psql_fresh -c "SELECT count(*) FROM sift.check('facts_pa');")
+chk=$(node_psql lmwb -c "SELECT count(*) FROM sift.check('facts_pa');")
 check "sift.check(facts_pa) = 0 (got $chk)" test "$chk" = "0"
 
 node_stop lmwb

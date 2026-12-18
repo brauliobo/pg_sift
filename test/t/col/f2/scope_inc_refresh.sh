@@ -27,15 +27,10 @@ maintenance_work_mem = '64MB'"
 node_start sir || bail "start failed"
 D=$(dir sir)
 
-psql_fresh() {
-	PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 \
-		-h "$(node_sock sir)" -p "$(port sir)" -U postgres -d "$(node_db sir)" "$@"
-}
-
 sql sir "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "extension failed"
 
 # Seed deterministic 4-partition facts / dim_pairs fixture.
-psql_fresh <<'SQL' >/dev/null || bail "fixture setup failed"
+node_psql sir <<'SQL' >/dev/null || bail "fixture setup failed"
 SET TimeZone = 'UTC';
 SET jit = off;
 SET max_parallel_maintenance_workers = 0;
@@ -102,7 +97,7 @@ check "fixture: 4 base partitions intact" \
 
 verify_parity() {
 	local label=$1 diff_cnt
-	diff_cnt=$(psql_fresh <<'SQL'
+	diff_cnt=$(node_psql sir <<'SQL'
 SET TimeZone = 'UTC';
 SET jit = off;
 SET max_parallel_workers_per_gather = 0;
@@ -155,7 +150,7 @@ verify_parity "init"
 # Case C: Gated concurrent REINDEX + mid-build compaction + DML
 # ============================================================================
 # Seed a second L2 part in partition 1 so bridged compaction runs during REINDEX CONCURRENTLY.
-psql_fresh <<'SQL' >/dev/null || bail "case C seed failed"
+node_psql sir <<'SQL' >/dev/null || bail "case C seed failed"
 SET sift.test_limits = 'f2_granule_rows=64';
 INSERT INTO facts
 SELECT 40000 + i, 1 + (i % 40), date '2025-02-10' + (i % 20), i % 4, 210 + (i % 90), true
@@ -177,7 +172,7 @@ SQL
 
 # Gate: session 1 runs REINDEX INDEX CONCURRENTLY facts_scope while session 2 runs
 # mid-build bridged compaction on partition 1 plus DML on facts and dim_pairs.
-psql_fresh >"$D/case_c_ric.out" 2>"$D/case_c_ric.err" <<'SQL' &
+node_psql sir >"$D/case_c_ric.out" 2>"$D/case_c_ric.err" <<'SQL' &
 SET statement_timeout = '15s'; -- # timeout-ok: bounds concurrent REINDEX + mid-build compaction gate
 SET max_parallel_maintenance_workers = 0;
 SET sift.test_limits = 'f2_granule_rows=64';
@@ -186,7 +181,7 @@ SELECT 'ric_ok';
 SQL
 ric_pid=$!
 
-psql_fresh >"$D/case_c_mut.out" 2>"$D/case_c_mut.err" <<'SQL' &
+node_psql sir >"$D/case_c_mut.out" 2>"$D/case_c_mut.err" <<'SQL' &
 SET statement_timeout = '15s'; -- # timeout-ok: bounds concurrent REINDEX + mid-build compaction gate
 SET sift.test_limits = 'f2_granule_rows=64';
 DO $$
@@ -237,7 +232,7 @@ check "Case C: pg_ls_tmpdir() = 0" \
 # Case F: Parallel full rebuild + queued DDL deadlock check
 # ============================================================================
 # Run parallel REINDEX INDEX facts_scope and assert telemetry counters.
-par_stats=$(psql_fresh <<'SQL'
+par_stats=$(node_psql sir <<'SQL'
 SET max_parallel_maintenance_workers = 2;
 SET max_parallel_workers = 8;
 SET maintenance_work_mem = '64MB';
@@ -265,7 +260,7 @@ check "Case F: sift.check('facts_scope', true) = 0 after parallel REINDEX" \
 run_ddl_race() {
 	local tag=$1 rebuild_sql=$2 ddl_sql=$3
 	local r_rc d_rc r_pid d_pid
-	psql_fresh >"$D/race_${tag}_rebuild.out" 2>"$D/race_${tag}_rebuild.err" <<SQL &
+	node_psql sir >"$D/race_${tag}_rebuild.out" 2>"$D/race_${tag}_rebuild.err" <<SQL &
 SET statement_timeout = '10s'; -- # timeout-ok: bounds cross-process leader/worker deadlock with queued DDL waiters
 SET max_parallel_maintenance_workers = 2;
 SET max_parallel_workers = 8;
@@ -276,7 +271,7 @@ SELECT 'rebuild_ok';
 SQL
 	r_pid=$!
 
-	psql_fresh >"$D/race_${tag}_ddl.out" 2>"$D/race_${tag}_ddl.err" <<SQL &
+	node_psql sir >"$D/race_${tag}_ddl.out" 2>"$D/race_${tag}_ddl.err" <<SQL &
 SET statement_timeout = '10s'; -- # timeout-ok: bounds cross-process leader/worker deadlock with queued DDL waiters
 DO \$\$
 DECLARE
@@ -315,7 +310,7 @@ run_ddl_race "reindex_alter_table" \
 	"ALTER TABLE facts SET (fillfactor = 90)"
 
 # Trigger a full rebuild via sift.maintain() (journal reset) racing queued ALTER TABLE.
-psql_fresh <<'SQL' >/dev/null || bail "Case F journal reset failed"
+node_psql sir <<'SQL' >/dev/null || bail "Case F journal reset failed"
 TRUNCATE dim_pairs;
 INSERT INTO dim_pairs
 SELECT m, ((m - 1) / 40) + 1

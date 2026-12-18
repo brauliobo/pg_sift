@@ -30,11 +30,6 @@ min_parallel_table_scan_size = 0"
 node_start bcr || bail "start failed"
 D=$(dir bcr)
 
-psqlf() {
-	PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 \
-		-h "$(node_sock bcr)" -p "$(port bcr)" -U postgres -d "$(node_db bcr)" "$@"
-}
-
 sql bcr "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "extension failed"
 
 NO_RSS=0
@@ -51,7 +46,7 @@ elif [[ -n ${SIFT_PRELOAD:-} ]]; then
 fi
 
 # Shared scope dimension map.
-psqlf <<'SQL' >/dev/null || bail "scope dim setup failed"
+node_psql bcr <<'SQL' >/dev/null || bail "scope dim setup failed"
 SET sift.test_create_format1 = off;
 CREATE TABLE entity_groups (
 	entity_id int NOT NULL,
@@ -67,7 +62,7 @@ SQL
 
 make_facts() {
 	local tbl=$1 nrows=$2
-	psqlf <<SQL >/dev/null || bail "load $tbl failed"
+	node_psql bcr <<SQL >/dev/null || bail "load $tbl failed"
 DROP TABLE IF EXISTS $tbl CASCADE;
 CREATE TABLE $tbl (
 	id int PRIMARY KEY,
@@ -94,7 +89,7 @@ parse_val() { sed -n "s/^$1|//p" <<<"$2" | tail -n 1; }
 
 measure_cic() {
 	local tbl=$1 idx=$2
-	psqlf <<-SQL
+	node_psql bcr <<-SQL
 		SET TimeZone = 'UTC';
 		SET jit = off;
 		SET sift.test_create_format1 = off;
@@ -125,7 +120,7 @@ measure_cic() {
 
 verify_cic_parity() {
 	local tbl=$1
-	psqlf <<-SQL
+	node_psql bcr <<-SQL
 		SET TimeZone = 'UTC';
 		SET jit = off;
 		SET max_parallel_workers_per_gather = 0;
@@ -152,7 +147,7 @@ verify_cic_parity() {
 
 measure_sift_table() {
 	local tbl=$1 nrows=$2
-	psqlf <<-SQL
+	node_psql bcr <<-SQL
 		SET TimeZone = 'UTC';
 		SET jit = off;
 		SET sift.test_create_format1 = off;

@@ -18,14 +18,9 @@ max_parallel_maintenance_workers = 0
 maintenance_work_mem = '32MB'"
 node_start f24nm || bail "start failed"
 
-psql_fresh() {
-	PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 \
-		-h "$(node_sock f24nm)" -p "$(port f24nm)" -U postgres -d "$(node_db f24nm)" "$@"
-}
-
 sql f24nm "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "extension failed"
 
-psql_fresh <<'SQL' >/dev/null || bail "fixture setup failed"
+node_psql f24nm <<'SQL' >/dev/null || bail "fixture setup failed"
 SET TimeZone = 'UTC';
 SET jit = off;
 SET sift.test_limits = 'f2_granule_rows=32';
@@ -103,7 +98,7 @@ SQL
 
 verify_parity() {
 	local label=$1 diff_cnt
-	diff_cnt=$(psql_fresh <<'SQL'
+	diff_cnt=$(node_psql f24nm <<'SQL'
 SET TimeZone = 'UTC';
 SET jit = off;
 SET sift.enable_agg = on;
@@ -159,11 +154,11 @@ SQL
 }
 
 check "Format 2.4 capability bit 42 set" \
-	test "$(psql_fresh -c "SELECT (compat_flags & (1::bigint << 42)) <> 0 FROM sift._test_f2_meta_caps('facts_pa')")" = "t"
+	test "$(node_psql f24nm -c "SELECT (compat_flags & (1::bigint << 42)) <> 0 FROM sift._test_f2_meta_caps('facts_pa')")" = "t"
 verify_parity "initial_unmatched"
 
 # 1. Insert mapping for previously unmatched 'k_unmatched' on etype 'e1' (granule 2) and 'e3' (granule 19).
-stats_ins=$(psql_fresh <<'SQL'
+stats_ins=$(node_psql f24nm <<'SQL'
 INSERT INTO dim_mappings VALUES
 	(101, 'e1', 'k_unmatched', 's0', 'out_new_1', 'sub_new_1'),
 	(102, 'e3', 'k_unmatched', 's0', 'out_new_3', 'sub_new_3');
@@ -180,7 +175,7 @@ check "new mapping insert decodes reverse postings (got $post_ins)" test "$post_
 verify_parity "after_new_mapping_insert"
 
 # 2. Insert previously unmatched entity 9 + its mapping (granule 40).
-stats_ent=$(psql_fresh <<'SQL'
+stats_ent=$(node_psql f24nm <<'SQL'
 INSERT INTO dim_entities VALUES (9, 'e9');
 INSERT INTO dim_mappings VALUES (103, 'e9', 'k_ent9', 's0', 'out_ent9', 'sub_ent9');
 SELECT sift._test_f2_preagg_refresh_stats(true) \g /dev/null
@@ -195,7 +190,7 @@ check "new entity insert decodes <= 1 granule (got $dec_ent)" test "$dec_ent" -l
 verify_parity "after_new_entity_insert"
 
 # 3. Delete newly inserted mapping (matched -> unmatched again).
-stats_del=$(psql_fresh <<'SQL'
+stats_del=$(node_psql f24nm <<'SQL'
 DELETE FROM dim_mappings WHERE id = 101;
 SELECT sift._test_f2_preagg_refresh_stats(true) \g /dev/null
 SELECT sift.maintain('facts_pa') \g /dev/null
@@ -209,8 +204,8 @@ check "mapping delete decodes <= 1 granule (got $dec_del)" test "$dec_del" -le 1
 verify_parity "after_mapping_delete"
 
 check "sift.check('facts_pa', true) = 0" \
-	test "$(psql_fresh -c "SELECT count(*) FROM sift.check('facts_pa', true)")" = "0"
+	test "$(node_psql f24nm -c "SELECT count(*) FROM sift.check('facts_pa', true)")" = "0"
 check "sift.check('facts_col', true) = 0" \
-	test "$(psql_fresh -c "SELECT count(*) FROM sift.check('facts_col', true)")" = "0"
+	test "$(node_psql f24nm -c "SELECT count(*) FROM sift.check('facts_col', true)")" = "0"
 
 finish

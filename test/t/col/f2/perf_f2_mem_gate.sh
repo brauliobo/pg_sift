@@ -35,11 +35,6 @@ ROWS_FILE="$D/mem_rows.tsv"
 : >"$ROWS_FILE"
 SCALES=(49152 98304 196608)
 
-psqlf() {
-	PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 \
-		-h "$(node_sock fmg)" -p "$(port fmg)" -U postgres -d "$(node_db fmg)" "$@"
-}
-
 # Run a single measured operation in a fresh backend with THP disabled.
 # Captures rss_peak (bytes via _test_rss_peak_stop) and exact_peak (bytes via _test_mem_highwater).
 run_measured() {
@@ -61,7 +56,7 @@ run_measured() {
 		echo "SELECT 'EXACT:' || coalesce(max(peak), 0) FROM sift._test_mem_highwater(false) WHERE $scopes_sql;"
 		echo "SELECT 'TMPDIR:' || count(*) FROM pg_ls_tmpdir();"
 	} >"$D/m.${op}.${n}.sql"
-	psqlf -f "$D/m.${op}.${n}.sql" >"$out_f" 2>"$err_f" || {
+	node_psql fmg -f "$D/m.${op}.${n}.sql" >"$out_f" 2>"$err_f" || {
 		diag "$op at $n failed: $(cat "$err_f")"
 		not_ok "$op at $n rows runs cleanly"
 		return 1

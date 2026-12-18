@@ -31,28 +31,23 @@ max_connections = 48"
 node_start hfsc || bail "start failed"
 D=$(dir hfsc)
 
-psql_hfsc() {
-	PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 \
-		-h "$(node_sock hfsc)" -p "$(port hfsc)" -U postgres -d "$(node_db hfsc)" "$@"
-}
-
 # ============================================================================
 # Shared setup & testing capability detection
 # ============================================================================
-psql_hfsc -c "CREATE EXTENSION pg_sift;" >/dev/null || bail "CREATE EXTENSION pg_sift failed"
-TESTING=$(psql_hfsc -c "SELECT count(*) FROM pg_settings WHERE name = 'sift.test_limits';")
-HAS_TEST_EXT=$(psql_hfsc -c "SELECT count(*) FROM pg_available_extensions WHERE name = 'pg_sift_test';")
+node_psql hfsc -c "CREATE EXTENSION pg_sift;" >/dev/null || bail "CREATE EXTENSION pg_sift failed"
+TESTING=$(node_psql hfsc -c "SELECT count(*) FROM pg_settings WHERE name = 'sift.test_limits';")
+HAS_TEST_EXT=$(node_psql hfsc -c "SELECT count(*) FROM pg_available_extensions WHERE name = 'pg_sift_test';")
 if [[ $TESTING == 1 ]]; then
-	psql_hfsc \
+	node_psql hfsc \
 		-c "ALTER DATABASE postgres SET sift.test_limits = 'l0_slab_flush_rows=128';" \
 		-c "CREATE FUNCTION l0_hot_dirs(regclass) RETURNS int4 LANGUAGE C STRICT AS 'pg_sift', 'sift_test_f2_l0_hot_dirs';" \
 		>/dev/null || bail "test helper setup failed"
 	if [[ $HAS_TEST_EXT == 1 ]]; then
-		psql_hfsc -c "CREATE EXTENSION pg_sift_test;" >/dev/null || bail "pg_sift_test setup failed"
+		node_psql hfsc -c "CREATE EXTENSION pg_sift_test;" >/dev/null || bail "pg_sift_test setup failed"
 	fi
 fi
 
-psql_hfsc <<'SQL' >/dev/null || bail "Part 1 schema setup failed"
+node_psql hfsc <<'SQL' >/dev/null || bail "Part 1 schema setup failed"
 SET sift.test_create_format1 = off;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -113,7 +108,7 @@ HOT_TBL=0
 if [[ $TESTING == 1 ]]; then
 	hot_reached() {
 		local res hc ht
-		res=$(psql_hfsc -c "SELECT l0_hot_dirs('facts_idx') || '|' || l0_hot_dirs('items');" 2>/dev/null) || return 1
+		res=$(node_psql hfsc -c "SELECT l0_hot_dirs('facts_idx') || '|' || l0_hot_dirs('items');" 2>/dev/null) || return 1
 		hc=${res%%|*}
 		ht=${res#*|}
 		(( ${hc:-0} > HOT_COL )) && HOT_COL=$hc
@@ -133,7 +128,7 @@ fi
 	r=0
 	while (( r < 40 )); do
 		r=$((r + 1))
-		psql_hfsc <<SQL >/dev/null 2>>"$D/p1_del.err" || exit 0
+		node_psql hfsc <<SQL >/dev/null 2>>"$D/p1_del.err" || exit 0
 SET sift.test_create_format1 = off;
 DELETE FROM facts
 WHERE id > coalesce((SELECT max(id) - 600 FROM facts), 0)
@@ -153,7 +148,7 @@ SELECT count(*), coalesce(sum(metric), 0) FROM items;
 SQL
 		echo "$r" >>"$D/p1_del.rounds"
 		if [[ $TESTING == 1 ]]; then
-			res=$(psql_hfsc -c "SELECT l0_hot_dirs('facts_idx') || '|' || l0_hot_dirs('items');" 2>/dev/null || true)
+			res=$(node_psql hfsc -c "SELECT l0_hot_dirs('facts_idx') || '|' || l0_hot_dirs('items');" 2>/dev/null || true)
 			[[ -n $res ]] && echo "$res" >>"$D/p1_hot.obs"
 		fi
 	done
@@ -175,7 +170,7 @@ wait "$p1_del_pid" 2>/dev/null || true
 node_start hfsc || bail "Part 1: WAL recovery restart after SIGKILL failed"
 
 p1_parity_check() {
-	psql_hfsc <<'SQL'
+	node_psql hfsc <<'SQL'
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 BEGIN ISOLATION LEVEL REPEATABLE READ;
@@ -222,8 +217,8 @@ COMMIT;
 SQL
 }
 
-p1_chk_f=$(psql_hfsc -c "SELECT count(*) FROM sift.check('facts_idx', true);")
-p1_chk_i=$(psql_hfsc -c "SELECT count(*) FROM sift.check('items', true);")
+p1_chk_f=$(node_psql hfsc -c "SELECT count(*) FROM sift.check('facts_idx', true);")
+p1_chk_i=$(node_psql hfsc -c "SELECT count(*) FROM sift.check('items', true);")
 p1_par=$(p1_parity_check | tail -n 1)
 IFS='|' read -r df_agg df_col di_agg nf ni <<<"$p1_par"
 diag "Part 1 post-crash: check=(facts:$p1_chk_f items:$p1_chk_i) diff=(f_agg:$df_agg f_col:$df_col i_agg:$di_agg) rows=(facts:$nf items:$ni)"
@@ -234,13 +229,13 @@ check "Part 1 post-crash: 0 EXCEPT ALL diff vs PG SeqScan on facts and items ($p
 	test "${df_agg:-9}" = "0" -a "${df_col:-9}" = "0" -a "${di_agg:-9}" = "0" -a "${nf:-0}" -gt 0 -a "${ni:-0}" -gt 0
 
 # Post-crash promote + VACUUM must drain any surviving waiting pend_del chains without resurrecting deletes
-psql_hfsc \
+node_psql hfsc \
 	-c "SELECT sift.promote('facts_idx'), sift.promote('items');" \
 	-c "VACUUM facts;" \
 	-c "VACUUM items;" >/dev/null || bail "Part 1 post-crash promote/VACUUM failed"
 
-p1_chk_f2=$(psql_hfsc -c "SELECT count(*) FROM sift.check('facts_idx', true);")
-p1_chk_i2=$(psql_hfsc -c "SELECT count(*) FROM sift.check('items', true);")
+p1_chk_f2=$(node_psql hfsc -c "SELECT count(*) FROM sift.check('facts_idx', true);")
+p1_chk_i2=$(node_psql hfsc -c "SELECT count(*) FROM sift.check('items', true);")
 p1_par2=$(p1_parity_check | tail -n 1)
 IFS='|' read -r df_agg2 df_col2 di_agg2 nf2 ni2 <<<"$p1_par2"
 diag "Part 1 post-VACUUM: check=(facts:$p1_chk_f2 items:$p1_chk_i2) diff=(f_agg:$df_agg2 f_col:$df_col2 i_agg:$di_agg2) rows=(facts:$nf2 items:$ni2)"
@@ -254,10 +249,10 @@ check "Part 1 post-VACUUM: sift.check = 0 and 0 EXCEPT ALL diff on facts and ite
 #         relocate_tail + tail_shrink)
 # ============================================================================
 if [[ $TESTING == 1 ]]; then
-	psql_hfsc -c "ALTER DATABASE postgres RESET sift.test_limits;" >/dev/null || bail "reset test_limits failed"
+	node_psql hfsc -c "ALTER DATABASE postgres RESET sift.test_limits;" >/dev/null || bail "reset test_limits failed"
 fi
 
-psql_hfsc <<'SQL' >/dev/null || bail "Part 2 schema setup failed"
+node_psql hfsc <<'SQL' >/dev/null || bail "Part 2 schema setup failed"
 SET sift.test_create_format1 = off;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -382,7 +377,7 @@ BEGIN
 END $$;
 SQL
 
-p2_base_plan=$(psql_hfsc <<'SQL'
+p2_base_plan=$(node_psql hfsc <<'SQL'
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET sift.enable_agg = on;
@@ -411,12 +406,12 @@ diag "Part 2 baseline plan (${SECONDS}s): $p2_base_plan"
 check "Part 2: baseline Sift Scope Summary fires without fallback ($p2_base_plan)" \
 	test "$p2_base_plan" = "Sift Scope Summary|Stored summary|none"
 
-p2_size_before=$(psql_hfsc -c "SELECT pg_relation_size('facts_scoped_idx');")
+p2_size_before=$(node_psql hfsc -c "SELECT pg_relation_size('facts_scoped_idx');")
 
 # Launch 2 concurrent REPEATABLE READ scoped readers
 p2_rpids=()
 for rid in 1 2; do
-	psql_hfsc -c "CALL p2_scoped_reader($rid);" >"$D/p2_r${rid}.out" 2>"$D/p2_r${rid}.err" &
+	node_psql hfsc -c "CALL p2_scoped_reader($rid);" >"$D/p2_r${rid}.out" 2>"$D/p2_r${rid}.err" &
 	p2_rpids+=($!)
 done
 
@@ -464,7 +459,7 @@ SQL
 CREATE TABLE _stop_p2 (x int);
 SELECT 'p2_writer_done';
 SQL
-} | psql_hfsc >"$D/p2_writer.out" 2>"$D/p2_writer.err" &
+} | node_psql hfsc >"$D/p2_writer.out" 2>"$D/p2_writer.err" &
 p2_wpid=$!
 
 wait "$p2_wpid"; p2_wrc=$?
@@ -479,15 +474,15 @@ for rid in 1 2; do
 done
 
 # Final quiet VACUUM passes to let relocate_tail + tail_shrink reclaim retired extents with no reader AccessShareLock
-p2_lsn_f0=$(psql_hfsc -c "SELECT pg_current_wal_insert_lsn();")
-psql_hfsc -c "VACUUM facts;" -c "VACUUM facts;" >/dev/null || bail "Part 2 final VACUUM failed"
-p2_lsn_f1=$(psql_hfsc -c "SELECT pg_current_wal_insert_lsn();")
-p2_final_wal=$(psql_hfsc -c "SELECT pg_wal_lsn_diff('$p2_lsn_f1', '$p2_lsn_f0')::bigint;")
-p2_size_after=$(psql_hfsc -c "SELECT pg_relation_size('facts_scoped_idx');")
+p2_lsn_f0=$(node_psql hfsc -c "SELECT pg_current_wal_insert_lsn();")
+node_psql hfsc -c "VACUUM facts;" -c "VACUUM facts;" >/dev/null || bail "Part 2 final VACUUM failed"
+p2_lsn_f1=$(node_psql hfsc -c "SELECT pg_current_wal_insert_lsn();")
+p2_final_wal=$(node_psql hfsc -c "SELECT pg_wal_lsn_diff('$p2_lsn_f1', '$p2_lsn_f0')::bigint;")
+p2_size_after=$(node_psql hfsc -c "SELECT pg_relation_size('facts_scoped_idx');")
 
-p2_rsum=$(psql_hfsc -c "SELECT count(*) || '|' || coalesce(sum(iters),0) || '|' || coalesce(sum(scope_hits),0) || '|' || coalesce(sum(parity_errs),0) || '|' || coalesce(sum(verify_errs),0) FROM _p2_reader_stats;")
+p2_rsum=$(node_psql hfsc -c "SELECT count(*) || '|' || coalesce(sum(iters),0) || '|' || coalesce(sum(scope_hits),0) || '|' || coalesce(sum(parity_errs),0) || '|' || coalesce(sum(verify_errs),0) FROM _p2_reader_stats;")
 IFS='|' read -r r_done r_iters r_shits r_perrs r_verrs <<<"$p2_rsum"
-p2_wal_sum=$(psql_hfsc -c "SELECT coalesce(sum(maint_wal_bytes), 0) || '|' || coalesce(max(maint_wal_bytes), 0) FROM _p2_wal;")
+p2_wal_sum=$(node_psql hfsc -c "SELECT coalesce(sum(maint_wal_bytes), 0) || '|' || coalesce(max(maint_wal_bytes), 0) FROM _p2_wal;")
 IFS='|' read -r maint_wal_total maint_wal_max <<<"$p2_wal_sum"
 maint_wal_total=$((maint_wal_total + p2_final_wal))
 
@@ -511,15 +506,15 @@ fi
 check "Part 2: 0 XX002 / SIFT_PT_PARTHDR / damage / quarantine / crash errors in log and readers (log=$log_bad readers=$reader_bad)" \
 	test "$log_bad" -eq 0 -a "$reader_bad" -eq 0
 
-p2_chk=$(psql_hfsc -c "SELECT count(*) FROM sift.check('facts_scoped_idx', true);")
+p2_chk=$(node_psql hfsc -c "SELECT count(*) FROM sift.check('facts_scoped_idx', true);")
 check "Part 2: sift.check('facts_scoped_idx', true) = 0 (got $p2_chk)" \
 	test "$p2_chk" = "0"
 
-p2_verify=$(psql_hfsc -c "SELECT count(*) FROM sift.col_scope_verify('facts_scoped_idx', 12);")
+p2_verify=$(node_psql hfsc -c "SELECT count(*) FROM sift.col_scope_verify('facts_scoped_idx', 12);")
 check "Part 2: sift.col_scope_verify('facts_scoped_idx', 12) reports 0 problems (got $p2_verify)" \
 	test "$p2_verify" = "0"
 
-p2_final_par=$(psql_hfsc <<'SQL'
+p2_final_par=$(node_psql hfsc <<'SQL'
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 BEGIN ISOLATION LEVEL REPEATABLE READ;
@@ -551,7 +546,7 @@ check "Part 2: post-VACUUM exact differential parity vs PG SeqScan (diff=${p2_di
 p2_f2_chk="ok"
 p2_f2_ok=1
 if [[ $TESTING == 1 && $HAS_TEST_EXT == 1 ]]; then
-	p2_f2_chk=$(psql_hfsc -c "SELECT sift._test_f2_check('facts_scoped_idx');")
+	p2_f2_chk=$(node_psql hfsc -c "SELECT sift._test_f2_check('facts_scoped_idx');")
 	diag "Part 2 _test_f2_check: $p2_f2_chk"
 	[[ $p2_f2_chk == *"quarantined=0/0"* ]] || p2_f2_ok=0
 fi

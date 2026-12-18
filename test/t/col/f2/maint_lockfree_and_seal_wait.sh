@@ -25,17 +25,12 @@ max_parallel_workers_per_gather = 0"
 node_start mlf || bail "start failed"
 D=$(dir mlf)
 
-psqlf() {
-	PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 \
-		-h "$(node_sock mlf)" -p "$(port mlf)" -U postgres -d "$(node_db mlf)" "$@"
-}
-
 sql mlf "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "extension failed"
 
 # ---------------------------------------------------------------------------
 # Part 1: Multi-partition Format 2.0 facts_idx with 32+ tiny tail parts + deleted extents
 # ---------------------------------------------------------------------------
-psqlf <<'SQL' >/dev/null || bail "part 1 setup failed"
+node_psql mlf <<'SQL' >/dev/null || bail "part 1 setup failed"
 SET sift.test_create_format1 = off;
 SET sift.test_limits = 'f2_granule_rows=512';
 
@@ -116,7 +111,7 @@ run_writer() {
 	while [[ ! -e $STOP_FILE ]]; do
 		it=$((it + 1))
 		local id0=$((base + it * 20))
-		psqlf <<SQL >/dev/null 2>>"$errf" || echo "WRITER_${wid}_ERR_ITER_${it}" >>"$errf"
+		node_psql mlf <<SQL >/dev/null 2>>"$errf" || echo "WRITER_${wid}_ERR_ITER_${it}" >>"$errf"
 SET lock_timeout = '1s'; -- # timeout-ok: concurrent writers must not block on maintenance locks
 BEGIN;
 INSERT INTO facts (id, entity_id, event_date, metric_val)
@@ -136,7 +131,7 @@ run_observer() {
 	local sre_hits=0 polls=0
 	while [[ ! -e $STOP_FILE ]]; do
 		local c
-		c=$(psqlf -c "SELECT count(*) FROM pg_locks WHERE relation = 'facts'::regclass AND mode = 'ShareRowExclusiveLock'" 2>/dev/null || echo 0)
+		c=$(node_psql mlf -c "SELECT count(*) FROM pg_locks WHERE relation = 'facts'::regclass AND mode = 'ShareRowExclusiveLock'" 2>/dev/null || echo 0)
 		polls=$((polls + 1))
 		(( ${c:-0} > 0 )) && sre_hits=$((sre_hits + c))
 		[[ -e $readyf ]] || touch "$readyf"
@@ -159,10 +154,10 @@ wait_for "[[ -e '$D/w1.ready' && -e '$D/w2.ready' && -e '$D/obs.ready' ]]" 20 ||
 
 # Execute live maintenance operations while concurrent writers and observer run.
 # Two maintain passes let quarantine advance past the pack/merge XID so tail_shrink truncates high_water.
-packed=$(psqlf -c "SELECT sift._test_f2_pack_tails('facts_idx')") || packed=-1
-maint_busy=$(psqlf -c "SELECT (sift.maintain('facts_idx')).busy") || maint_busy=err
-maint_busy2=$(psqlf -c "SELECT (sift.maintain('facts_idx')).busy") || maint_busy2=err
-sweep_freed=$(psqlf -c "SELECT sift._test_f2_sweep('facts_idx')") || sweep_freed=-1
+packed=$(node_psql mlf -c "SELECT sift._test_f2_pack_tails('facts_idx')") || packed=-1
+maint_busy=$(node_psql mlf -c "SELECT (sift.maintain('facts_idx')).busy") || maint_busy=err
+maint_busy2=$(node_psql mlf -c "SELECT (sift.maintain('facts_idx')).busy") || maint_busy2=err
+sweep_freed=$(node_psql mlf -c "SELECT sift._test_f2_sweep('facts_idx')") || sweep_freed=-1
 
 touch "$STOP_FILE"
 wait "$w1_pid" "$w2_pid" "$obs_pid" 2>/dev/null || true
@@ -176,7 +171,7 @@ hw_after=$hw_mid
 used_after=$used_mid
 for _pass in 1 2; do
 	(( hw_after < hw_before )) && break
-	_b=$(psqlf -c "SELECT (sift.maintain('facts_idx')).busy") || _b=err
+	_b=$(node_psql mlf -c "SELECT (sift.maintain('facts_idx')).busy") || _b=err
 	[[ $_b == f ]] || maint_busy2=$_b
 	read -r hw_after used_after < <(sql mlf "SELECT high_water || ' ' || used_blocks FROM sift.space('facts_idx')")
 done
@@ -203,7 +198,7 @@ check "0 ShareRowExclusiveLock observations on facts during pack_tails/tail_shri
 chk_errs=$(sql mlf "SELECT count(*) FROM sift.check('facts_idx', true)")
 check "sift.check('facts_idx', true) = 0 after live maintenance + concurrent DML ($chk_errs)" test "$chk_errs" = "0"
 
-parity_diff=$(psqlf <<'SQL'
+parity_diff=$(node_psql mlf <<'SQL'
 SET jit = off;
 SET sift.enable_agg = on;
 CREATE TEMP TABLE _got AS

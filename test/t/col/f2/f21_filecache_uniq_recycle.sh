@@ -28,11 +28,6 @@ D=$(dir f21)
 STORE="$D/tier_store"
 mkdir -p "$STORE"
 
-psql_sess() {
-	PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 \
-		-h "$(node_sock f21)" -p "$(port f21)" -U postgres -d "$(node_db f21)" "$@"
-}
-
 sql f21 "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "extension failed"
 
 # ============================================================================
@@ -71,7 +66,7 @@ check "facts_tier tiered >= 1 part exceeding 16 MB FileCache budget (parts=$tier
 	test "${tier_parts:-0}" -ge 1 -a "${tier_bytes:-0}" -gt 16777216
 
 Q_TIER="SELECT entity_id % 10 AS g, count(*) AS c, sum(metric) AS s, sum(octet_length(pad)) AS pl FROM facts_tier GROUP BY 1 ORDER BY 1"
-ref_tier=$(psql_sess <<-SQL
+ref_tier=$(node_psql f21 <<-SQL
 	SET sift.enable_agg = off;
 	SET sift.enable_col_scan = off;
 	SELECT md5(string_agg(r::text, E'\n')) FROM ($Q_TIER) r;
@@ -87,7 +82,7 @@ SQL
 
 tpids=()
 for i in 1 2 3; do
-	psql_sess -f "$D/tier_reader.sql" >"$D/tr.$i.out" 2>"$D/tr.$i.err" &
+	node_psql f21 -f "$D/tier_reader.sql" >"$D/tr.$i.out" 2>"$D/tr.$i.err" &
 	tpids+=($!)
 done
 t_errs=0
@@ -155,7 +150,7 @@ wait "$canceller" 2>/dev/null || true
 # Post-churn clean reads across 3 concurrent sessions must evict within budget with 0 orphans & 0 EXCEPT ALL diff
 ppids=()
 for i in 1 2 3; do
-	psql_sess -f "$D/tier_reader.sql" >"$D/tp.$i.out" 2>"$D/tp.$i.err" &
+	node_psql f21 -f "$D/tier_reader.sql" >"$D/tp.$i.out" 2>"$D/tp.$i.err" &
 	ppids+=($!)
 done
 p_errs=0
@@ -171,7 +166,7 @@ for i in 1 2 3; do
 	[[ $h1 == "$ref_tier" && $h2 == "$ref_tier" ]] || { p_diff=$((p_diff + 1)); diag "post-churn tier reader $i mismatch: $h1 $h2 vs $ref_tier"; }
 done
 
-post_tier_parity=$(psql_sess <<-SQL
+post_tier_parity=$(node_psql f21 <<-SQL
 	CREATE TEMP TABLE _ft_on AS $Q_TIER;
 	SET sift.enable_agg = off;
 	SET sift.enable_col_scan = off;
@@ -267,7 +262,7 @@ sql f21 \
 	 FROM generate_series(12001, 18000) i" \
 	"SELECT sift.promote('facts_recycle')" >/dev/null || bail "post-recycle insert failed"
 
-rec_stats=$(psql_sess <<-SQL
+rec_stats=$(node_psql f21 <<-SQL
 	SELECT (count(*) = count(DISTINCT ctid))::text || '|' ||
 	       (SELECT count(*) FROM sift.check('facts_recycle')) || '|' ||
 	       (SELECT min((ctid::text::point)[0]::int) FROM facts_recycle WHERE id >= 12001) || '|' ||
@@ -277,7 +272,7 @@ SQL
 )
 IFS='|' read -r tid_unique rec_chk new_min_blk rec_shm <<<"$rec_stats"
 
-rec_parity=$(psql_sess <<-SQL
+rec_parity=$(node_psql f21 <<-SQL
 	CREATE TEMP TABLE _r_on AS SELECT entity_id, count(*) AS c, sum(metric) AS s FROM facts_recycle GROUP BY 1;
 	SET sift.enable_agg = off;
 	SET sift.enable_col_scan = off;
@@ -313,7 +308,7 @@ sql f21 \
 
 upids=()
 for w in 1 2 3; do
-	psql_sess >"$D/u.$w.out" 2>"$D/u.$w.err" <<-SQL &
+	node_psql f21 >"$D/u.$w.out" 2>"$D/u.$w.err" <<-SQL &
 		INSERT INTO items_uniq
 		SELECT i, 1 + (i % 50), (i * $w) % 500, md5(i::text)
 		FROM generate_series(19500, 21500) i
@@ -326,7 +321,7 @@ for w in 1 2 3; do
 	SQL
 	upids+=($!)
 done
-psql_sess >"$D/u.m.out" 2>"$D/u.m.err" <<-SQL &
+node_psql f21 >"$D/u.m.out" 2>"$D/u.m.err" <<-SQL &
 	SELECT sift.promote('items_uniq_idx');
 	SELECT sift.merge('items_uniq_idx', true);
 	SELECT 'M_OK';
@@ -354,7 +349,7 @@ while kill -0 "$pm_pid" 2>/dev/null; do :; done
 rm -f "$D/data/postmaster.pid"
 node_start f21 || bail "restart after kill -9 failed"
 
-uniq_post=$(psql_sess <<-SQL
+uniq_post=$(node_psql f21 <<-SQL
 	SELECT count(*) || '|' ||
 	       count(DISTINCT id) || '|' ||
 	       (SELECT count(*) FROM sift.check('items_uniq_idx', true))
@@ -363,7 +358,7 @@ SQL
 )
 IFS='|' read -r u_cnt u_dist u_chk <<<"$uniq_post"
 
-uniq_parity=$(psql_sess <<-SQL
+uniq_parity=$(node_psql f21 <<-SQL
 	CREATE TEMP TABLE _u_on AS SELECT count(*) AS c, sum(id::int8) AS s FROM items_uniq WHERE id >= 19000;
 	SET sift.enable_agg = off;
 	SET sift.enable_col_scan = off;
@@ -374,7 +369,7 @@ uniq_parity=$(psql_sess <<-SQL
 SQL
 )
 
-dup_rejected=$(psql_sess <<-SQL
+dup_rejected=$(node_psql f21 <<-SQL
 	DO \$\$
 	BEGIN
 		INSERT INTO items_uniq VALUES (1000, 1, 1, 'dup');

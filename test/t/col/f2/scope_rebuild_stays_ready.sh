@@ -31,20 +31,15 @@ d=$(dir srr)
 sed -i.bak '/^sift.progress_notices = off$/d' "$d/data/postgresql.conf"
 node_start srr || bail "start failed"
 
-psql_srr() {
-	PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 \
-		-h "$(node_sock srr)" -p "$(port srr)" -U postgres -d "$(node_db srr)" "$@"
-}
-
 scope_gen() {
 	local idx=$1
-	psql_srr -c "SELECT coalesce(max(part_gen), 0) FROM sift.parts('$idx')"
+	node_psql srr -c "SELECT coalesce(max(part_gen), 0) FROM sift.parts('$idx')"
 }
 
 verify_stored_parity() {
 	local bank=$1
 	local label=$2
-	psql_srr <<SQL
+	node_psql srr <<SQL
 SET jit = off;
 SET sift.enable_agg = off; SET sift.enable_scan = off; SET sift.enable_col_scan = off;
 CREATE TEMP TABLE oracle AS
@@ -76,7 +71,7 @@ SQL
 sql srr "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "extension failed"
 
 # Seed 8-part sift_col base table exceeding 1MB step cap + READY scope index.
-psql_srr <<'SQL' >/dev/null || bail "fixture setup failed"
+node_psql srr <<'SQL' >/dev/null || bail "fixture setup failed"
 SET jit = off;
 SET sift.async_maintenance = off;
 SET maintenance_work_mem = '32MB';
@@ -100,13 +95,13 @@ CREATE INDEX by_team ON samples USING sift_scope (port, stamp)
 	WHERE tomb IS NULL;
 SQL
 
-check "base has 8 parts" test "$(psql_srr -c "SELECT count(*) FROM sift.parts('samples_col')")" = 8
+check "base has 8 parts" test "$(node_psql srr -c "SELECT count(*) FROM sift.parts('samples_col')")" = 8
 
 # 1. Serial manual sift.maintain() resumable fallback rebuild under 1MB cap:
 #    stays READY across intermediate quanta while surviving concurrent pair
 #    edits, deletes, and base compaction, then swaps atomically.
 manual_gen_before=$(scope_gen by_team)
-psql_srr <<'SQL' >/dev/null || bail "pair replacement 1 failed"
+node_psql srr <<'SQL' >/dev/null || bail "pair replacement 1 failed"
 TRUNCATE ports;
 INSERT INTO ports SELECT 1000 + (i / 32), i FROM generate_series(0, 1023) i;
 VACUUM (FREEZE, ANALYZE) ports;
@@ -135,7 +130,7 @@ check "serial fallback step1 passes sift.check with 0 errors" grep -qx 'chk|0' <
 check "serial fallback step1 emits checkpoint/more notice" grep -Eq 'checkpoint done \([1-7]/8 inputs, [1-7] remaining, .*\); more \(' <<<"$step1_out"
 
 # Mid-rebuild concurrent mutations: pair edits + row deletes + base insert & compaction.
-psql_srr <<'SQL' >/dev/null || bail "mid-rebuild mutations failed"
+node_psql srr <<'SQL' >/dev/null || bail "mid-rebuild mutations failed"
 SET jit = off;
 SET sift.async_maintenance = off;
 UPDATE ports SET bank = 1031 WHERE port IN (0, 1, 2, 3);
@@ -214,7 +209,7 @@ check "serial fallback query reads stored summary with exact parity after concur
 # 2. Parallel resumable fallback rebuild (max_parallel_maintenance_workers = 2)
 #    under 1MB cap with mid-rebuild pair edit + delete.
 par_gen_before=$(scope_gen by_team)
-psql_srr <<'SQL' >/dev/null || bail "pair replacement parallel failed"
+node_psql srr <<'SQL' >/dev/null || bail "pair replacement parallel failed"
 TRUNCATE ports;
 INSERT INTO ports SELECT 3000 + (i / 32), i FROM generate_series(0, 1023) i;
 VACUUM (FREEZE, ANALYZE) ports;
@@ -265,7 +260,7 @@ check "parallel fallback query reads stored summary with exact parity" test "$pa
 
 # 3. Background derived_refresh fallback rebuild under 1MB cap must stay READY,
 #    complete across quanta, advance generation, and serve Stored Summaries Read > 0.
-psql_srr <<'SQL' >/dev/null || bail "setup by_team_bg failed"
+node_psql srr <<'SQL' >/dev/null || bail "setup by_team_bg failed"
 DROP INDEX by_team;
 SET jit = off;
 SET sift.async_maintenance = off;
@@ -276,7 +271,7 @@ CREATE INDEX by_team_bg ON samples USING sift_scope (port, stamp)
 	WHERE tomb IS NULL;
 SQL
 bg_gen_before=$(scope_gen by_team_bg)
-psql_srr <<'SQL' >/dev/null || bail "pair replacement 2 failed"
+node_psql srr <<'SQL' >/dev/null || bail "pair replacement 2 failed"
 TRUNCATE ports;
 INSERT INTO ports SELECT 2000 + (i / 32), i FROM generate_series(0, 1023) i;
 VACUUM (FREEZE, ANALYZE) ports;
@@ -284,12 +279,12 @@ SELECT sift._test_maint_enqueue('by_team_bg'::regclass::oid, 10);
 SQL
 
 # Wait for background derived_refresh to finish all quanta, swap atomically, and drain.
-wait_for "[[ \$(scope_gen by_team_bg) -gt $bg_gen_before && \$(psql_srr -c 'SELECT pending FROM sift._test_maint_stats()') == 0 ]]" 30 \
+wait_for "[[ \$(scope_gen by_team_bg) -gt $bg_gen_before && \$(node_psql srr -c 'SELECT pending FROM sift._test_maint_stats()') == 0 ]]" 30 \
 	|| bail "bg refresh did not advance by_team_bg generation (still $bg_gen_before)"
 bg_gen_after=$(scope_gen by_team_bg)
 check "bg fallback advanced summary generation ($bg_gen_before -> $bg_gen_after)" test "$bg_gen_after" -gt "$bg_gen_before"
 
-bg_check=$(psql_srr <<'SQL'
+bg_check=$(node_psql srr <<'SQL'
 SET jit = off;
 SET sift.enable_agg = off; SET sift.enable_scan = off; SET sift.enable_col_scan = off;
 CREATE TEMP TABLE oracle AS
@@ -324,7 +319,7 @@ SQL
 ) || bail "bg parity failed: $bg_check"
 check "bg fallback stays ready and reads stored summary with exact parity" test "$bg_check" = ok
 
-bg_followup=$(psql_srr <<'SQL'
+bg_followup=$(node_psql srr <<'SQL'
 SET jit = off;
 SET sift.async_maintenance = off;
 SET maintenance_work_mem = '1MB';
@@ -336,7 +331,7 @@ SQL
 check "bg followup maintain is noop with zero redundant rebuild" grep -qx '0|0' <<<"$bg_followup"
 
 # 4. Multi-quantum populate='async' initial build progress notices.
-async_nparts=$(psql_srr -c "SELECT count(*) FROM sift.parts('samples_col')")
+async_nparts=$(node_psql srr -c "SELECT count(*) FROM sift.parts('samples_col')")
 async_out=$(psql -X -At -v ON_ERROR_STOP=1 -h "$(node_sock srr)" -p "$(port srr)" -U postgres -d "$(node_db srr)" 2>&1 <<'SQL'
 SET jit = off;
 SET sift.async_maintenance = off;

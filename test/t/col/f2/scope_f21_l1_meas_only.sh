@@ -30,11 +30,6 @@ max_parallel_maintenance_workers = 2
 max_parallel_workers_per_gather = 0"
 node_start l1m || bail "start failed"
 
-psql_fresh() {
-	PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 \
-		-h "$(node_sock l1m)" -p "$(port l1m)" -U postgres -d "$(node_db l1m)" "$@"
-}
-
 sql l1m "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "extension failed"
 
 t0=$SECONDS
@@ -42,7 +37,7 @@ t0=$SECONDS
 # Fixture: 40,000 rows, 160 entities, 8 entity_groups, 6 months (UTC),
 # ~3% soft-deleted (DUAL_EXCL), INT + TEXT + JSONB-shredded + ARR_FLAGS dims,
 # 2D rollups, and 4 JSONB map measures.
-psql_fresh <<'SQL' >/dev/null || bail "fixture setup failed"
+node_psql l1m <<'SQL' >/dev/null || bail "fixture setup failed"
 SET TimeZone = 'UTC';
 SET jit = off;
 
@@ -105,7 +100,7 @@ parse_kv() { sed -n "s/.* $1=\([0-9a-f]*\).*/\1/p" <<<" $2" | tail -n 1; }
 parse_sec() { sed -n "s/.* $1:\([0-9]*\).*/\1/p" <<<" $2" | tail -n 1; }
 
 # 1. Build identical tables/indexes under Format 2.0 and Format 2.1 and compare flags, L1/L2 sizes, and builds.
-build_out=$(psql_fresh <<'SQL'
+build_out=$(node_psql l1m <<'SQL'
 SET TimeZone = 'UTC';
 SET jit = off;
 SET sift.test_create_format1 = off;
@@ -189,9 +184,9 @@ chk20=$(parse_val CHK20 "$build_out")
 chk21=$(parse_val CHK21 "$build_out")
 
 l1_meas_only=$((1 << 21))
-f20_bit=$(psql_fresh -c "SELECT ((('x' || lpad('$flags20', 8, '0'))::bit(32)::int & $l1_meas_only) = 0)")
-f21_bit=$(psql_fresh -c "SELECT ((('x' || lpad('$flags21', 8, '0'))::bit(32)::int & $l1_meas_only) <> 0)")
-f21_dual=$(psql_fresh -c "SELECT ((('x' || lpad('$flags21', 8, '0'))::bit(32)::int & 16384) <> 0)")
+f20_bit=$(node_psql l1m -c "SELECT ((('x' || lpad('$flags20', 8, '0'))::bit(32)::int & $l1_meas_only) = 0)")
+f21_bit=$(node_psql l1m -c "SELECT ((('x' || lpad('$flags21', 8, '0'))::bit(32)::int & $l1_meas_only) <> 0)")
+f21_dual=$(node_psql l1m -c "SELECT ((('x' || lpad('$flags21', 8, '0'))::bit(32)::int & 16384) <> 0)")
 
 diag "F2.0: flags=$flags20 raw=${raw20}B packed=${pack20}B l1=${l1_20}B l2=${l2_20}B"
 diag "F2.1: flags=$flags21 raw=${raw21}B packed=${pack21}B l1=${l1_21}B l2=${l2_21}B (L1 reduction: $(( (l1_20 - l1_21) * 100 / (l1_20 > 0 ? l1_20 : 1) ))%, packed reduction: $(( (pack20 - pack21) * 100 / (pack20 > 0 ? pack20 : 1) ))%)"
@@ -207,7 +202,7 @@ check "sift.check(true) = 0 on both 2.0 ($chk20) and 2.1 ($chk21)" test "${chk20
 # Helper: run a suite of OLAP queries against `facts` (Format 2.1) and verify exact parity vs SeqScan.
 verify_parity() {
 	local tbl=$1
-	psql_fresh <<-SQL | sed -n 's/^PCHK|//p' | tail -n 1
+	node_psql l1m <<-SQL | sed -n 's/^PCHK|//p' | tail -n 1
 		SET TimeZone = 'UTC';
 		SET jit = off;
 		SET max_parallel_workers_per_gather = 0;
@@ -269,7 +264,7 @@ d_clean21=$(verify_parity facts) || bail "clean 2.1 parity failed"
 check "clean L2 query parity: 2.0 diff=$d_clean20, 2.1 diff=$d_clean21" test "${d_clean20:-9}" -eq 0 -a "${d_clean21:-9}" -eq 0
 
 # 3. Heavy dead-row (> 2048) fallback in cube/delta.c + live-cube cache isolation.
-psql_fresh <<'SQL' >/dev/null || bail "heavy delete failed"
+node_psql l1m <<'SQL' >/dev/null || bail "heavy delete failed"
 SET TimeZone = 'UTC';
 DELETE FROM facts
 WHERE entity_id IN (SELECT entity_id FROM entity_groups WHERE group_id = 1)
@@ -280,7 +275,7 @@ d_dead=$(verify_parity facts) || bail "heavy dead-row parity failed"
 check "heavy dead-row (>2048) fallback + cache isolation parity: diff=$d_dead" test "${d_dead:-9}" -eq 0
 
 # 4. Heavy pair-edit (> 64 members) overlay fallback in cube/overlay.c.
-psql_fresh <<'SQL' >/dev/null || bail "heavy pair edit failed"
+node_psql l1m <<'SQL' >/dev/null || bail "heavy pair edit failed"
 SET TimeZone = 'UTC';
 INSERT INTO entity_groups
 SELECT e, 1 FROM generate_series(1, 160) e
@@ -291,7 +286,7 @@ d_pair=$(verify_parity facts) || bail "heavy pair-edit parity failed"
 check "heavy pair-edit (>64 members) overlay fallback parity: diff=$d_pair" test "${d_pair:-9}" -eq 0
 
 # 5. Incremental refresh on dirty keys (pair edits) + append-only inserts + compaction + VACUUM.
-ref_out=$(psql_fresh <<'SQL'
+ref_out=$(node_psql l1m <<'SQL'
 SET TimeZone = 'UTC';
 SET jit = off;
 SET sift.async_maintenance = off;
@@ -343,8 +338,8 @@ chk_ref2=$(parse_val CHK_REF2 "$ref_out")
 chk20_post=$(parse_val CHK20_POST "$ref_out")
 tmpdir_cnt=$(parse_val TMPDIR "$ref_out")
 
-f21_ref_bit=$(psql_fresh -c "SELECT ((('x' || lpad('$flags_ref2', 8, '0'))::bit(32)::int & $l1_meas_only) <> 0)")
-f20_post_bit=$(psql_fresh -c "SELECT ((('x' || lpad('$flags20_post', 8, '0'))::bit(32)::int & $l1_meas_only) = 0)")
+f21_ref_bit=$(node_psql l1m -c "SELECT ((('x' || lpad('$flags_ref2', 8, '0'))::bit(32)::int & $l1_meas_only) <> 0)")
+f20_post_bit=$(node_psql l1m -c "SELECT ((('x' || lpad('$flags20_post', 8, '0'))::bit(32)::int & $l1_meas_only) = 0)")
 
 d_post21=$(verify_parity facts) || bail "post-refresh 2.1 parity failed"
 d_post20=$(verify_parity facts_f20) || bail "post-refresh 2.0 parity failed"

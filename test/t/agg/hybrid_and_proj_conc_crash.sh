@@ -30,15 +30,10 @@ max_connections = 40"
 node_start hpc || bail "start failed"
 D=$(dir hpc)
 
-psql_sess() {
-	PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 \
-		-h "$(node_sock hpc)" -p "$(port hpc)" -U postgres -d "$(node_db hpc)" "$@"
-}
-
 # ============================================================================
 # Setup neutral schema on BOTH docs (sift_col) and docs_tbl (sift_table)
 # ============================================================================
-psql_sess <<'SQL' >/dev/null || bail "schema setup failed"
+node_psql hpc <<'SQL' >/dev/null || bail "schema setup failed"
 CREATE EXTENSION pg_sift;
 SET sift.test_create_format1 = off;
 SET max_parallel_workers_per_gather = 0;
@@ -284,7 +279,7 @@ END $$;
 SQL
 
 # Verify baseline plans BEFORE Phase 1 concurrency starts
-base_plans=$(psql_sess <<'SQL'
+base_plans=$(node_psql hpc <<'SQL'
 SET effective_cache_size = '8kB';
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -317,11 +312,11 @@ check "baseline sift_preagg Derived Index: by_dim active on both docs ($pr_col0)
 # ============================================================================
 reader_pids=()
 for rid in 1 2 3; do
-	psql_sess -c "CALL phase1_reader($rid);" >"$D/reader_$rid.out" 2>"$D/reader_$rid.err" &
+	node_psql hpc -c "CALL phase1_reader($rid);" >"$D/reader_$rid.out" 2>"$D/reader_$rid.err" &
 	reader_pids+=($!)
 done
 
-psql_sess <<'SQL' >"$D/writer.out" 2>"$D/writer.err" &
+node_psql hpc <<'SQL' >"$D/writer.out" 2>"$D/writer.err" &
 SET sift.test_create_format1 = off;
 SET max_parallel_workers_per_gather = 0;
 
@@ -396,7 +391,7 @@ for rid in 1 2 3; do
 	[[ ! -s "$D/reader_$rid.err" ]] || diag "reader $rid err: $(cat "$D/reader_$rid.err")"
 done
 
-p1_sum=$(psql_sess -c "SELECT count(*) || '|' || coalesce(sum(iters),0) || '|' || coalesce(sum(hyb_agg_col),0) || '|' || coalesce(sum(hyb_agg_tbl),0) || '|' || coalesce(sum(hyb_scan_col),0) || '|' || coalesce(sum(hyb_scan_tbl),0) || '|' || coalesce(sum(proj_col),0) || '|' || coalesce(sum(proj_tbl),0) || '|' || coalesce(sum(repeat_errs),0) || '|' || coalesce(sum(parity_errs),0) FROM _p1_results;")
+p1_sum=$(node_psql hpc -c "SELECT count(*) || '|' || coalesce(sum(iters),0) || '|' || coalesce(sum(hyb_agg_col),0) || '|' || coalesce(sum(hyb_agg_tbl),0) || '|' || coalesce(sum(hyb_scan_col),0) || '|' || coalesce(sum(hyb_scan_tbl),0) || '|' || coalesce(sum(proj_col),0) || '|' || coalesce(sum(proj_tbl),0) || '|' || coalesce(sum(repeat_errs),0) || '|' || coalesce(sum(parity_errs),0) FROM _p1_results;")
 IFS='|' read -r r_cnt tot_it ha_c ha_t hs_c hs_t pr_c pr_t rep_e par_e <<<"$p1_sum"
 diag "Phase 1 summary: readers=$r_cnt iters=$tot_it hyb_agg=($ha_c,$ha_t) hyb_scan=($hs_c,$hs_t) proj=($pr_c,$pr_t) repeat_errs=$rep_e parity_errs=$par_e writer_rc=$writer_rc reader_errs=$reader_errs"
 
@@ -411,10 +406,10 @@ check "Phase 1: Sift Hybrid Aggregate & Scan active on both sift_col and sift_ta
 
 # Once all Phase 1 REPEATABLE READ readers have exited, settle any DVs whose
 # xmax was still pinned during the concurrent VACUUM above before checking by_dim.
-psql_sess -c "VACUUM docs;" -c "SELECT busy FROM sift.maintain('docs_by_dim');" >/dev/null
-psql_sess -c "VACUUM docs_tbl;" -c "SELECT busy FROM sift.maintain('docs_tbl_by_dim');" >/dev/null
+node_psql hpc -c "VACUUM docs;" -c "SELECT busy FROM sift.maintain('docs_by_dim');" >/dev/null
+node_psql hpc -c "VACUUM docs_tbl;" -c "SELECT busy FROM sift.maintain('docs_tbl_by_dim');" >/dev/null
 
-p1_post_proj=$(psql_sess <<'SQL'
+p1_post_proj=$(node_psql hpc <<'SQL'
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SELECT 'COL|' || _explain_check('SELECT dim_id, count(*), sum(metric) FROM docs GROUP BY dim_id');
@@ -430,7 +425,7 @@ check "Phase 1: Derived Index: by_dim active after concurrent drop/recreate (doc
 # ============================================================================
 # Phase 2: Fresh unsealed DML + compact + projection refresh + kill -9 crash
 # ============================================================================
-psql_sess <<'SQL' >/dev/null || bail "Phase 2 pre-crash DML failed"
+node_psql hpc <<'SQL' >/dev/null || bail "Phase 2 pre-crash DML failed"
 SET sift.test_create_format1 = off;
 -- Batch A: DML + compaction + projection refresh (update/delete before insert so tail rows land on fresh blocks)
 UPDATE docs SET metric = metric + 33 WHERE id BETWEEN 901 AND 960;
@@ -477,23 +472,23 @@ crash hpc
 node_start hpc || bail "restart after kill -9 failed"
 
 # Verify BM25 indexes with sift.verify(..., true) = ''
-v_col_bm25=$(psql_sess -c "SELECT coalesce(sift.verify('docs_bm25', true)::text, '');" 2>&1); rc_col_bm25=$?
-v_col_kw=$(psql_sess -c "SELECT coalesce(sift.verify('docs_kw', true)::text, '');" 2>&1); rc_col_kw=$?
-v_tbl_bm25=$(psql_sess -c "SELECT coalesce(sift.verify('docs_tbl_bm25', true)::text, '');" 2>&1); rc_tbl_bm25=$?
-v_tbl_kw=$(psql_sess -c "SELECT coalesce(sift.verify('docs_tbl_kw', true)::text, '');" 2>&1); rc_tbl_kw=$?
+v_col_bm25=$(node_psql hpc -c "SELECT coalesce(sift.verify('docs_bm25', true)::text, '');" 2>&1); rc_col_bm25=$?
+v_col_kw=$(node_psql hpc -c "SELECT coalesce(sift.verify('docs_kw', true)::text, '');" 2>&1); rc_col_kw=$?
+v_tbl_bm25=$(node_psql hpc -c "SELECT coalesce(sift.verify('docs_tbl_bm25', true)::text, '');" 2>&1); rc_tbl_bm25=$?
+v_tbl_kw=$(node_psql hpc -c "SELECT coalesce(sift.verify('docs_tbl_kw', true)::text, '');" 2>&1); rc_tbl_kw=$?
 check "Phase 2 post-crash: sift.verify(docs_bm25/docs_kw, true) = ''" \
 	test "$rc_col_bm25" -eq 0 -a -z "$v_col_bm25" -a "$rc_col_kw" -eq 0 -a -z "$v_col_kw"
 check "Phase 2 post-crash: sift.verify(docs_tbl_bm25/docs_tbl_kw, true) = ''" \
 	test "$rc_tbl_bm25" -eq 0 -a -z "$v_tbl_bm25" -a "$rc_tbl_kw" -eq 0 -a -z "$v_tbl_kw"
 
 # Verify Format 2.0 stores with sift.check(..., true) = 0
-chk_col=$(psql_sess -c "SELECT count(*) FROM sift.check('docs_col', true);")
-chk_tbl=$(psql_sess -c "SELECT count(*) FROM sift.check('docs_tbl', true);")
+chk_col=$(node_psql hpc -c "SELECT count(*) FROM sift.check('docs_col', true);")
+chk_tbl=$(node_psql hpc -c "SELECT count(*) FROM sift.check('docs_tbl', true);")
 check "Phase 2 post-crash: sift.check('docs_col', true) = 0 (got $chk_col)" test "$chk_col" = "0"
 check "Phase 2 post-crash: sift.check('docs_tbl', true) = 0 (got $chk_tbl)" test "$chk_tbl" = "0"
 
 # Verify post-recovery plans & exact EXCEPT ALL parity on BOTH docs and docs_tbl
-post_rec=$(psql_sess <<'SQL'
+post_rec=$(node_psql hpc <<'SQL'
 SET effective_cache_size = '8kB';
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;

@@ -20,14 +20,9 @@ max_parallel_maintenance_workers = 0
 maintenance_work_mem = '32MB'"
 node_start f24si || bail "start failed"
 
-psql_fresh() {
-	PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 \
-		-h "$(node_sock f24si)" -p "$(port f24si)" -U postgres -d "$(node_db f24si)" "$@"
-}
-
 sql f24si "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "extension failed"
 
-psql_fresh <<'SQL' >/dev/null || bail "fixture setup failed"
+node_psql f24si <<'SQL' >/dev/null || bail "fixture setup failed"
 SET TimeZone = 'UTC';
 SET jit = off;
 SET sift.test_limits = 'f2_granule_rows=64';
@@ -100,11 +95,11 @@ WITH (base = 'facts_base',
 SQL
 
 check "Format 2.4 capability bit 42 set on facts_scope" \
-	test "$(psql_fresh -c "SELECT format_minor >= 4 AND (compat_flags & (1::bigint << 42)) <> 0 FROM sift._test_f2_meta_caps('facts_scope')")" = "t"
+	test "$(node_psql f24si -c "SELECT format_minor >= 4 AND (compat_flags & (1::bigint << 42)) <> 0 FROM sift._test_f2_meta_caps('facts_scope')")" = "t"
 
 verify_parity() {
 	local label=$1 diff_cnt
-	diff_cnt=$(psql_fresh <<'SQL'
+	diff_cnt=$(node_psql f24si <<'SQL'
 SET TimeZone = 'UTC';
 SET jit = off;
 SET sift.agg_force = on;
@@ -169,14 +164,14 @@ SQL
 verify_parity "initial"
 
 # 1. Remove one duplicate direct pair for member 5 -> scope 1 (member 5 still in scope 1 via duplicate + 2-hop!)
-psql_fresh <<'SQL' >/dev/null || bail "dup pair delete failed"
+node_psql f24si <<'SQL' >/dev/null || bail "dup pair delete failed"
 DELETE FROM dim_pairs WHERE id = (SELECT max(id) FROM dim_pairs WHERE member_id = 5 AND scope_key = 1);
 SELECT sift.maintain('facts_scope');
 SQL
 verify_parity "after_duplicate_pair_delete"
 
 # 2. 2-hop edit: move member 25 from group 2 to group 1 (and update direct pair) -> uses RDEP postings!
-stats_2hop=$(psql_fresh <<'SQL'
+stats_2hop=$(node_psql f24si <<'SQL'
 DELETE FROM dim_pairs WHERE member_id = 25 AND scope_key = 2;
 UPDATE dim_entities SET group_id = 1 WHERE member_id = 25;
 SELECT sift._test_f2_preagg_refresh_stats(true) \g /dev/null
@@ -192,7 +187,7 @@ check "2-hop edit tracked changed logical slices (got $chg_2hop)" test "$chg_2ho
 verify_parity "after_2hop_move"
 
 # 3. 2-hop add: assign member 140 into group 2 (lives in partition 4 only).
-stats_add=$(psql_fresh <<'SQL'
+stats_add=$(node_psql f24si <<'SQL'
 INSERT INTO dim_entities (group_id, member_id) VALUES (2, 140);
 SELECT sift._test_f2_preagg_refresh_stats(true) \g /dev/null
 SELECT sift.maintain('facts_scope') \g /dev/null
@@ -207,8 +202,8 @@ check "2-hop add tracked changed logical slices (got $chg_add)" test "$chg_add" 
 verify_parity "after_2hop_add"
 
 check "sift.check('facts_scope', true) = 0" \
-	test "$(psql_fresh -c "SELECT count(*) FROM sift.check('facts_scope', true)")" = "0"
+	test "$(node_psql f24si -c "SELECT count(*) FROM sift.check('facts_scope', true)")" = "0"
 check "sift.check('facts_base', true) = 0" \
-	test "$(psql_fresh -c "SELECT count(*) FROM sift.check('facts_base', true)")" = "0"
+	test "$(node_psql f24si -c "SELECT count(*) FROM sift.check('facts_base', true)")" = "0"
 
 finish

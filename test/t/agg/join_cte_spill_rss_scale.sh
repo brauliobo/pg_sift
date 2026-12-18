@@ -28,11 +28,6 @@ sift.test_create_format1 = off
 max_parallel_workers_per_gather = 0"
 node_start jrs || bail "start failed"
 
-psql_fresh() {
-	PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 \
-		-h "$(node_sock jrs)" -p "$(port jrs)" -U postgres -d "$(node_db jrs)" "$@"
-}
-
 sql jrs "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "extension failed"
 
 NO_RSS=0
@@ -58,7 +53,7 @@ SET sift.test_create_format1 = off;"
 
 load_scale() {
 	local nrows=$1
-	psql_fresh <<-SQL >/dev/null || bail "fixture load nrows=$nrows failed"
+	node_psql jrs <<-SQL >/dev/null || bail "fixture load nrows=$nrows failed"
 		SET sift.test_create_format1 = off;
 		SET sift.async_maintenance = off;
 		DROP TABLE IF EXISTS facts, facts_tbl, dims CASCADE;
@@ -104,7 +99,7 @@ parse_val() { sed -n "s/^$1|//p" <<<"$2" | tail -n 1; }
 
 measure_explain() {
 	local q=$1
-	psql_fresh <<-SQL | sed -n 's/^EXP|//p' | tail -n 1
+	node_psql jrs <<-SQL | sed -n 's/^EXP|//p' | tail -n 1
 		$JOIN_SETTINGS
 		CREATE TEMP TABLE _exp_obs (val text);
 		DO \$\$
@@ -128,7 +123,7 @@ measure_explain() {
 
 measure_rss() {
 	local q=$1
-	psql_fresh <<-SQL
+	node_psql jrs <<-SQL
 		$JOIN_SETTINGS
 		SELECT sift._test_thp_disable();
 		SELECT count(*) FROM sift._test_mem_highwater(true);
@@ -144,7 +139,7 @@ measure_rss() {
 
 parity_except_all() {
 	local q=$1
-	psql_fresh <<-SQL | sed -n 's/^PAR|//p' | tail -n 1
+	node_psql jrs <<-SQL | sed -n 's/^PAR|//p' | tail -n 1
 		BEGIN;
 		$JOIN_SETTINGS
 		CREATE TEMP TABLE _got ON COMMIT DROP AS $q;

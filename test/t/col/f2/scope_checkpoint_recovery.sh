@@ -28,18 +28,13 @@ max_parallel_workers_per_gather = 0
 maintenance_work_mem = '64MB'"
 node_start sck || bail "start failed"
 
-psql_fresh() {
-	PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 \
-		-h "$(node_sock sck)" -p "$(port sck)" -U postgres -d "$(node_db sck)" "$@"
-}
-
 sql sck "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "extension failed"
 
 # Seed deterministic 8-partition fixture (512-row granules, 4 dims, 2 scalar measures,
 # map cuts [6.0, 8.0], two-hop pairs: direct | group via bridge).
 # Partition 1 (members 1..80) starts with members 1..40 so later non-overlapping
 # batches (41..50, 51..60, 61..70) produce pure granule-order compactions.
-psql_fresh <<'SQL' >/dev/null || bail "fixture setup failed"
+node_psql sck <<'SQL' >/dev/null || bail "fixture setup failed"
 SET TimeZone = 'UTC';
 SET jit = off;
 SET max_parallel_maintenance_workers = 0;
@@ -174,7 +169,7 @@ check "fixture: auto pair journals resolved" \
 
 # Run one maintain cycle and return: full_builds|metadata_swaps|total_decoded|ctrl_decoded|ver_before|ver_after
 run_maintain() {
-	psql_fresh -v ctrl="$CTRL_PARTS" <<'SQL'
+	node_psql sck -v ctrl="$CTRL_PARTS" <<'SQL'
 SET TimeZone = 'UTC';
 SET jit = off;
 SET max_parallel_maintenance_workers = 0;
@@ -201,7 +196,7 @@ SQL
 
 verify_parity() {
 	local label=$1 diff_cnt chk_cnt
-	diff_cnt=$(psql_fresh <<'SQL'
+	diff_cnt=$(node_psql sck <<'SQL'
 SET TimeZone = 'UTC';
 SET jit = off;
 SET max_parallel_workers_per_gather = 0;
@@ -251,7 +246,7 @@ SQL
 
 seed_nonoverlap_part1() {
 	local id_base=$1 mem_lo=$2
-	psql_fresh -v id_base="$id_base" -v mem_lo="$mem_lo" <<'SQL' >/dev/null || bail "seed part1 ($mem_lo) failed"
+	node_psql sck -v id_base="$id_base" -v mem_lo="$mem_lo" <<'SQL' >/dev/null || bail "seed part1 ($mem_lo) failed"
 SET sift.test_limits = 'f2_granule_rows=512';
 INSERT INTO facts
 SELECT :id_base + i, :mem_lo + ((i - 1) % 4), date '2025-04-01' + ((i - 1) / 4),
@@ -271,7 +266,7 @@ SQL
 
 compact_part1_bridged() {
 	local level_filter=${1:-""}
-	psql_fresh <<SQL >/dev/null || bail "compact part1 failed"
+	node_psql sck <<SQL >/dev/null || bail "compact part1 failed"
 SET sift.test_limits = 'f2_granule_rows=512';
 WITH p1 AS (SELECT part_id, key_lo FROM sift._test_f2_partitions('facts_base') ORDER BY key_lo NULLS FIRST LIMIT 1),
 gens AS (SELECT p1.part_id, p1.key_lo, array_agg(p.part_gen ORDER BY p.part_gen)::bigint[] AS ids
@@ -368,7 +363,7 @@ verify_parity "missing/noop"
 # ============================================================================
 # 4. Missing journal + (b) direct, group, and bridge edits (partitions 1-2 only)
 # ============================================================================
-psql_fresh <<'SQL' >/dev/null || bail "missing edits failed"
+node_psql sck <<'SQL' >/dev/null || bail "missing edits failed"
 -- Direct edit (partition 1 member 5 -> tenant 2)
 INSERT INTO tenant_grants (id, tenant_id, member_id, org_id) VALUES (501, 2, 5, NULL);
 DELETE FROM tenant_grants WHERE id = 102;
@@ -461,7 +456,7 @@ check "empty transition 2nd pass: pure no-op" \
 verify_parity "empty"
 
 # Transition back: empty -> non-empty (only partitions 1-2 populated -> 0 control decodes!).
-psql_fresh <<'SQL' >/dev/null || bail "repopulate grants failed"
+node_psql sck <<'SQL' >/dev/null || bail "repopulate grants failed"
 INSERT INTO tenant_grants (id, tenant_id, member_id, org_id) VALUES
 	(1, 1, NULL, 1),
 	(2, 2, NULL, 3),

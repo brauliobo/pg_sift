@@ -26,11 +26,6 @@ max_parallel_maintenance_workers = 0
 max_parallel_workers_per_gather = 0"
 node_start s100k || bail "start failed"
 
-psql_fresh() {
-	PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 \
-		-h "$(node_sock s100k)" -p "$(port s100k)" -U postgres -d "$(node_db s100k)" "$@"
-}
-
 sql s100k "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "extension failed"
 
 NO_RSS=0
@@ -54,7 +49,7 @@ t0=$SECONDS
 #   - 4N = 100,000 members (above PROBE_CACHE_COLLECT_MAX = 65,536, every entity hit)
 # Both include small groups 2..5 (40 members each) and a (group_id, entity_id) index so
 # probe_keys() in twohop.c genuinely runs across the 65,536 boundary during live overlay.
-psql_fresh <<'SQL' >/dev/null || bail "fixture setup failed"
+node_psql s100k <<'SQL' >/dev/null || bail "fixture setup failed"
 SET TimeZone = 'UTC';
 SET jit = off;
 
@@ -130,7 +125,7 @@ SQL
 measure_create_index() {
 	local tag=$1
 	local tbl="facts_${tag}" eg="entity_groups_${tag}" idx="facts_${tag}_idx"
-	psql_fresh <<-SQL
+	node_psql s100k <<-SQL
 		SET TimeZone = 'UTC';
 		SET jit = off;
 		SET sift.test_create_format1 = off;
@@ -164,7 +159,7 @@ verify_queries() {
 	local q_all="SELECT count(*) AS c, sum((f.metrics->>'m00')::float8) AS s0, sum((f.metrics->>'m01')::float8) AS s1 FROM $tbl f JOIN $eg g ON g.entity_id = f.entity_id WHERE g.group_id = 1"
 	local q_mon="SELECT date_trunc('month', f.event_date) AS m, count(*) AS c, sum((f.metrics->>'m00')::float8) AS s0, sum((f.metrics->>'m01')::float8) AS s1 FROM $tbl f JOIN $eg g ON g.entity_id = f.entity_id WHERE g.group_id = 1 GROUP BY 1 ORDER BY 1"
 	local q_clean="SELECT count(*) AS c, sum((f.metrics->>'m00')::float8) AS s0 FROM $tbl f JOIN $eg g ON g.entity_id = f.entity_id WHERE g.group_id = 3"
-	psql_fresh <<-SQL | sed -n 's/^QCHK://p' | tail -n 1
+	node_psql s100k <<-SQL | sed -n 's/^QCHK://p' | tail -n 1
 		SET TimeZone = 'UTC';
 		SET jit = off;
 		SET max_parallel_workers_per_gather = 0;
@@ -239,7 +234,7 @@ apply_dml() {
 	local tag=$1
 	local del_ent=$2
 	local tbl="facts_${tag}" eg="entity_groups_${tag}"
-	psql_fresh <<-SQL >/dev/null || bail "dml $tag failed"
+	node_psql s100k <<-SQL >/dev/null || bail "dml $tag failed"
 		-- 1-member INSERT + 1-member DELETE on group_id = 1 (crossing 65,536 at 100k)
 		INSERT INTO $eg VALUES (150001, 1);
 		DELETE FROM $eg WHERE entity_id = $del_ent AND group_id = 1;
@@ -255,7 +250,7 @@ apply_dml() {
 measure_refresh() {
 	local tag=$1
 	local idx="facts_${tag}_idx"
-	psql_fresh <<-SQL
+	node_psql s100k <<-SQL
 		SET TimeZone = 'UTC';
 		SET jit = off;
 		SET sift.test_create_format1 = off;

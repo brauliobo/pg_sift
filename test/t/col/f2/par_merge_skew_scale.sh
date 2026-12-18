@@ -45,11 +45,6 @@ max_parallel_workers_per_gather = 0"
 node_start pms || bail "start failed"
 D=$(dir pms)
 
-psql_fresh() {
-	PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 \
-		-h "$(node_sock pms)" -p "$(port pms)" -U postgres -d "$(node_db pms)" "$@"
-}
-
 sql pms "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "extension failed"
 
 t0=$SECONDS
@@ -60,7 +55,7 @@ t0=$SECONDS
 #   - group_id = 18..128:  111 small keys (2-4 overlapping entities across 1..400)
 # key_order = 'id' spreads all 128 keys and 36 months across every 8192-row granule
 # and makes id monotonically rising alongside event_date (rings >= 2).
-psql_fresh <<-SQL >/dev/null || bail "fixture setup failed"
+node_psql pms <<-SQL >/dev/null || bail "fixture setup failed"
 	SET TimeZone = 'UTC';
 	SET jit = off;
 
@@ -180,7 +175,7 @@ run_build() {
 	else
 		create_stmt="CREATE INDEX ${idx} ON facts ${INDEX_SPEC};"
 	fi
-	psql_fresh <<-SQL
+	node_psql pms <<-SQL
 		SET TimeZone = 'UTC';
 		SET jit = off;
 		SET sift.test_create_format1 = off;
@@ -215,7 +210,7 @@ run_build() {
 # with and without excl_col filter, monthly grouping, dim_a/dim_b, and JSONB map rollups.
 verify_index_queries() {
 	local idx=$1
-	psql_fresh <<-SQL | sed -n 's/^QCHK://p' | tail -n 1
+	node_psql pms <<-SQL | sed -n 's/^QCHK://p' | tail -n 1
 		SET TimeZone = 'UTC';
 		SET jit = off;
 		SET max_parallel_workers_per_gather = 0;
@@ -284,7 +279,7 @@ verify_index_queries() {
 # against the serial baseline tables AND against PG SeqScan ground truth (_gt_keys_live).
 compare_scope_objects() {
 	local idx=$1
-	psql_fresh <<-SQL | sed -n 's/^SCOMP://p' | tail -n 1
+	node_psql pms <<-SQL | sed -n 's/^SCOMP://p' | tail -n 1
 		SET TimeZone = 'UTC';
 		CREATE TEMP TABLE _cur_keys AS
 		SELECT scope_key, rows, time_min, time_max, sums
@@ -314,7 +309,7 @@ q_s=$(verify_index_queries facts_idx_s) || bail "serial query verify failed"
 
 # Snapshot serial reference scope_keys (all 128 keys) + scope_latest Top-K rings,
 # verify serial scope_keys vs PG SeqScan ground truth, then drop facts_idx_s.
-s_gt_diff=$(psql_fresh <<-SQL | sed -n 's/^SGT://p' | tail -n 1
+s_gt_diff=$(node_psql pms <<-SQL | sed -n 's/^SGT://p' | tail -n 1
 	SET TimeZone = 'UTC';
 	CREATE TABLE _ref_keys_s AS
 	SELECT scope_key, rows, time_min, time_max, sums
@@ -350,7 +345,7 @@ q_c=$(verify_index_queries facts_cic_p) || bail "CIC query verify failed"
 comp_c=$(compare_scope_objects facts_cic_p) || bail "CIC scope compare failed"
 cic_valid=$(sql pms "SELECT indisvalid AND indisready FROM pg_index WHERE indexrelid = 'facts_cic_p'::regclass")
 
-out_rb=$(psql_fresh <<-SQL
+out_rb=$(node_psql pms <<-SQL
 	SET TimeZone = 'UTC';
 	SET jit = off;
 	SET sift.test_create_format1 = off;
@@ -377,7 +372,7 @@ sess_open pms gate
 sess_say gate "SELECT pg_advisory_lock($((G + $(phase SIFT_TEST_PHASE_COL_BUILD_SCAN)))); \\echo @@held"
 wait_for "grep -q '@@held' '$D/gate.out'" 30 || bail "cancel gate lock failed"
 
-(psql_fresh <<-SQL >"$D/cancel.out" 2>&1
+(node_psql pms <<-SQL >"$D/cancel.out" 2>&1
 	SET application_name = 'pms_cancel';
 	SET TimeZone = 'UTC';
 	SET jit = off;
@@ -508,7 +503,7 @@ IFS='|' read -r c_kcnt c_gt_d c_s_d c_l_d <<<"$comp_c"
 IFS='|' read -r r_kcnt r_gt_d r_s_d r_l_d <<<"$comp_rec"
 IFS='|' read -r can_ls can_dir <<<"$tmpdir_cancel"
 
-flags_ok=$(psql_fresh -c "SELECT ((('x' || lpad('$p_flags', 8, '0'))::bit(32)::int & (16384 | 32768)) = (16384 | 32768))")
+flags_ok=$(node_psql pms -c "SELECT ((('x' || lpad('$p_flags', 8, '0'))::bit(32)::int & (16384 | 32768)) = (16384 | 32768))")
 
 # ============================================================================
 # Assertions (22 total)

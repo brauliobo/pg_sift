@@ -28,15 +28,10 @@ autovacuum = off"
 node_start pcc || bail "start failed"
 D=$(dir pcc)
 
-psql_sess() {
-	PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 \
-		-h "$(node_sock pcc)" -p "$(port pcc)" -U postgres -d "$(node_db pcc)" "$@"
-}
-
 sql pcc "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "extension failed"
 
 t0=$SECONDS
-psql_sess <<'SQL' >/dev/null || bail "setup failed"
+node_psql pcc <<'SQL' >/dev/null || bail "setup failed"
 CREATE TABLE facts (
 	id int NOT NULL,
 	entity_id int NOT NULL,
@@ -197,7 +192,7 @@ t_setup=$((SECONDS - t0))
 # Launch 3 concurrent REPEATABLE READ parallel reader sessions.
 rpids=()
 for r in 1 2 3; do
-	psql_sess -c "CALL par_reader($r)" >"$D/r.$r.out" 2>"$D/r.$r.err" &
+	node_psql pcc -c "CALL par_reader($r)" >"$D/r.$r.out" 2>"$D/r.$r.err" &
 	rpids+=($!)
 done
 
@@ -224,7 +219,7 @@ $vac_stmt
 SELECT sift.merge('facts', true);
 SQL
 done
-psql_sess -f "$SQL_WRITER_FILE" >"$D/writer.out" 2>"$D/writer.err" &
+node_psql pcc -f "$SQL_WRITER_FILE" >"$D/writer.out" 2>"$D/writer.err" &
 wpid=$!
 
 errs=0
@@ -234,7 +229,7 @@ if ! wait "$wpid"; then
 fi
 t_writer=$((SECONDS - t0))
 
-psql_sess -c "CREATE TABLE _stop_par ()" >/dev/null || errs=$((errs + 1))
+node_psql pcc -c "CREATE TABLE _stop_par ()" >/dev/null || errs=$((errs + 1))
 
 for r in 1 2 3; do
 	if ! wait "${rpids[$((r - 1))]}"; then
@@ -244,13 +239,13 @@ for r in 1 2 3; do
 done
 t_readers=$((SECONDS - t0))
 
-summary=$(psql_sess -c "SELECT count(*) || '|' || coalesce(sum(iters), 0) || '|' || coalesce(sum(serial_bounces), 0) || '|' || coalesce(sum(fallbacks), 0) || '|' || coalesce(sum(mismatches), 0) || '|' || coalesce(sum(dup_hits), 0) || '|' || coalesce(string_agg(nullif(diag_msg, ''), '; '), '') FROM _par_results")
+summary=$(node_psql pcc -c "SELECT count(*) || '|' || coalesce(sum(iters), 0) || '|' || coalesce(sum(serial_bounces), 0) || '|' || coalesce(sum(fallbacks), 0) || '|' || coalesce(sum(mismatches), 0) || '|' || coalesce(sum(dup_hits), 0) || '|' || coalesce(string_agg(nullif(diag_msg, ''), '; '), '') FROM _par_results")
 IFS='|' read -r readers iters serial_bounces fallbacks mismatches dup_hits diag_msgs <<<"$summary"
 
-quiesce=$(psql_sess -c "SELECT (count(*) = count(DISTINCT ctid))::text || '|' || (SELECT count(*) FROM sift.check('facts', true)) || '|' || count(*) FROM facts")
+quiesce=$(node_psql pcc -c "SELECT (count(*) = count(DISTINCT ctid))::text || '|' || (SELECT count(*) FROM sift.check('facts', true)) || '|' || count(*) FROM facts")
 IFS='|' read -r ctid_ok check_errs rows <<<"$quiesce"
 
-psql_sess -c "DROP PROCEDURE par_reader(int); DROP TABLE _stop_par, _par_results, facts;" >/dev/null || bail "cleanup failed"
+node_psql pcc -c "DROP PROCEDURE par_reader(int); DROP TABLE _stop_par, _par_results, facts;" >/dev/null || bail "cleanup failed"
 traps=$(grep -cE 'TRAP:|PANIC:|terminated by signal' <(node_log pcc) || true)
 
 diag "completed in $((SECONDS - t0))s (setup=${t_setup}s writer=${t_writer}s readers=${t_readers}s): readers=$readers iters=$iters errs=$errs serial_bounces=$serial_bounces fallbacks=$fallbacks mismatches=$mismatches dup_hits=$dup_hits ctid_ok=$ctid_ok check_errs=$check_errs rows=$rows traps=$traps diag='$diag_msgs'"

@@ -24,14 +24,9 @@ max_parallel_maintenance_workers = 0
 maintenance_work_mem = '16MB'"
 node_start prc || bail "start failed"
 
-psql_q() {
-	PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 \
-		-h "$(node_sock prc)" -p "$(port prc)" -U postgres -d "$(node_db prc)" "$@"
-}
-
 sql prc "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "extension failed"
 
-psql_q <<'SQL' >/dev/null || bail "fixture setup failed"
+node_psql prc <<'SQL' >/dev/null || bail "fixture setup failed"
 SET TimeZone = 'UTC';
 SET jit = off;
 SET sift.enable_agg = on;
@@ -178,20 +173,20 @@ WITH (base = 'facts_base', unnest = 'doc.items', dims = 'mapped_cat, mapped_sub'
 SQL
 
 check "baseline: immutable base parts totaling 256 granules" \
-	test "$(psql_q -c "SELECT count(*) >= 2 AND sum(granules) = 256 FROM sift.parts('facts_base') WHERE kind = 'immutable'")" = "t"
+	test "$(node_psql prc -c "SELECT count(*) >= 2 AND sum(granules) = 256 FROM sift.parts('facts_base') WHERE kind = 'immutable'")" = "t"
 
 check "baseline: parity and check=0" \
-	test "$(psql_q -c "SELECT public.except_all_parity() AND (SELECT count(*) = 0 FROM sift.check('facts_pa', true))")" = "t"
+	test "$(node_psql prc -c "SELECT public.except_all_parity() AND (SELECT count(*) = 0 FROM sift.check('facts_pa', true))")" = "t"
 
 # 1. Split Part 1's packed payload twice (32 rows in granule 10, then 32 rows in granule 30 -> 64/4096 = 1.56% dead)
-psql_q <<'SQL' >/dev/null || bail "split 1 failed"
+node_psql prc <<'SQL' >/dev/null || bail "split 1 failed"
 SET sift.test_limits = 'f2_granule_rows=64';
 DELETE FROM facts WHERE id BETWEEN 641 AND 672;
 VACUUM facts;
 SELECT sift.maintain('facts_pa');
 SQL
 
-psql_q <<'SQL' >/dev/null || bail "split 2 failed"
+node_psql prc <<'SQL' >/dev/null || bail "split 2 failed"
 SET sift.test_limits = 'f2_granule_rows=64';
 DELETE FROM facts WHERE id BETWEEN 1921 AND 1952;
 VACUUM facts;
@@ -199,10 +194,10 @@ SELECT sift.maintain('facts_pa');
 SQL
 
 check "after 2 splits: complete 256-granule logical coverage and check=0" \
-	test "$(psql_q -c "SELECT (SELECT sum(granules) = 256 FROM sift.parts('facts_base') WHERE kind = 'immutable') AND (SELECT count(*) = 0 FROM sift.check('facts_pa', true)) AND public.except_all_parity()")" = "t"
+	test "$(node_psql prc -c "SELECT (SELECT sum(granules) = 256 FROM sift.parts('facts_base') WHERE kind = 'immutable') AND (SELECT count(*) = 0 FROM sift.check('facts_pa', true)) AND public.except_all_parity()")" = "t"
 
 # 2. Compact twice across the split slices (excising DV on hop 1, merging all 3 parts on hop 2)
-c1_res=$(psql_q <<'SQL'
+c1_res=$(node_psql prc <<'SQL'
 SET sift.test_limits = 'f2_granule_rows=64';
 SET sift.dead_rewrite_pct = 1;
 SELECT done AS c1_done
@@ -221,7 +216,7 @@ SQL
 check "compaction 1: DV excised across split slices and check=0 (got $c1_res)" \
 	test "$c1_res" = "t|t|t"
 
-c2_res=$(psql_q <<'SQL'
+c2_res=$(node_psql prc <<'SQL'
 SET sift.test_limits = 'f2_granule_rows=64';
 SELECT done AS c2_done
 FROM sift._test_f2_compact('facts_base', 1, NULL,
@@ -239,10 +234,10 @@ check "compaction 2: merged to 1 part, relinked with 0 base decodes/rescans (got
 	test "$c2_res" = "t|t|0|1|0"
 
 check "after 2 compactions: check=0 and exact parity" \
-	test "$(psql_q -c "SELECT (SELECT count(*) = 0 FROM sift.check('facts_pa', true)) AND public.except_all_parity()")" = "t"
+	test "$(node_psql prc -c "SELECT (SELECT count(*) = 0 FROM sift.check('facts_pa', true)) AND public.except_all_parity()")" = "t"
 
 # 3. Split surviving packed payload [129, 256) at granule 140 (id=8961) so [141, 256) is an active slice
-psql_q <<'SQL' >/dev/null || bail "split 3 failed"
+node_psql prc <<'SQL' >/dev/null || bail "split 3 failed"
 SET sift.test_limits = 'f2_granule_rows=64';
 DELETE FROM facts WHERE id = 8961;
 VACUUM facts;
@@ -250,16 +245,16 @@ SELECT sift.maintain('facts_pa');
 SQL
 
 # 4. Edit 1 lookup key affecting granule 200 (entity_id = 201) inside surviving slice [141, 256)
-psql_q <<'SQL' >/dev/null || bail "lookup edit failed"
+node_psql prc <<'SQL' >/dev/null || bail "lookup edit failed"
 UPDATE dim_mappings SET mapped_cat = 'mc201_v2', mapped_sub = 'ms201_v2' WHERE id = 201;
 SQL
 
 # Verify sift.health() sees bounded lookup lag on the slice (1 dirty granule, not 256)
 check "health() reports lookup lag without crashing on slices" \
-	test "$(psql_q -c "SELECT EXISTS (SELECT 1 FROM sift.health('facts_pa') WHERE check_name = 'derived_lag')")" = "t"
+	test "$(node_psql prc -c "SELECT EXISTS (SELECT 1 FROM sift.health('facts_pa') WHERE check_name = 'derived_lag')")" = "t"
 
 # 5. Force continuation inside surviving slice [141, 256) via budgeted steps
-cont_out=$(psql_q <<'SQL'
+cont_out=$(node_psql prc <<'SQL'
 SET sift.test_limits = 'f2_granule_rows=64';
 SELECT sift._test_f2_preagg_refresh_stats(true) \g /dev/null
 SELECT more AS step1_more FROM public.budgeted_step('facts_pa', 10, 1073741824) \gset
@@ -292,7 +287,7 @@ check "at most 1 decoded granule across lookup edit + continuation (got $decoded
 check "at most 64 rescanned rows across lookup edit + continuation (got $rescanned)" test "$rescanned" -le 64
 
 # 6. Subsequent no-op sift.maintain() must perform 0 decodes
-noop_out=$(psql_q <<'SQL'
+noop_out=$(node_psql prc <<'SQL'
 SET sift.test_limits = 'f2_granule_rows=64';
 SELECT sift._test_f2_preagg_refresh_stats(true) \g /dev/null
 SELECT sift.maintain('facts_pa') \g /dev/null
@@ -305,12 +300,12 @@ check "subsequent no-op sift.maintain(): 0 decodes and 0 rescans (got $noop_out)
 
 # 7. Final check=0, health clean, complete logical coverage, and bidirectional EXCEPT ALL parity
 check "final sift.check('facts_pa', true) = 0" \
-	test "$(psql_q -c "SELECT count(*) = 0 FROM sift.check('facts_pa', true)")" = "t"
+	test "$(node_psql prc -c "SELECT count(*) = 0 FROM sift.check('facts_pa', true)")" = "t"
 
 check "final health() reports no derived_lag" \
-	test "$(psql_q -c "SELECT NOT EXISTS (SELECT 1 FROM sift.health('facts_pa') WHERE check_name = 'derived_lag')")" = "t"
+	test "$(node_psql prc -c "SELECT NOT EXISTS (SELECT 1 FROM sift.health('facts_pa') WHERE check_name = 'derived_lag')")" = "t"
 
 check "final exact bidirectional EXCEPT ALL parity vs native PG" \
-	test "$(psql_q -c "SELECT public.except_all_parity()")" = "t"
+	test "$(node_psql prc -c "SELECT public.except_all_parity()")" = "t"
 
 node_stop prc

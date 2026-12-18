@@ -40,7 +40,6 @@ sql beg "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" "CREATE EXTEN
 
 D=$(dir beg)
 RSS="$SIFT_REPO/scripts/mem/rss-peak.py"
-psqlf() { PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 -h "$(node_sock beg)" -p "$(port beg)" -U postgres -d "$(node_db beg)" "$@"; }
 
 # Read the 13 counters recorded by the last sift_f2_ambuild (must be called in the same backend/session).
 BUILD_STATS_SQL="SELECT 'STATS:' || ambuild_temp_bytes || '|' || ambuild_temp_files || '|' || partitions || '|' || parts_written || '|' || workers_launched || '|' || peak_stage_bytes || '|' || spilled_slices || '|' || buf_file_seeks || '|' || stage_chunks_encoded || '|' || stage_chunks_decoded || '|' || stage_evictions || '|' || reduce_passes || '|' || sample_monotonic FROM sift._test_build_stats();"
@@ -77,7 +76,7 @@ measured_tree() {
 		echo "$BUILD_STATS_SQL"
 		echo "\\! touch '$stop'"
 	} >"$D/m.$tag.sql"
-	psqlf -f "$D/m.$tag.sql" >"$D/m.$tag.out" 2>"$D/m.$tag.err" || {
+	node_psql beg -f "$D/m.$tag.sql" >"$D/m.$tag.out" 2>"$D/m.$tag.err" || {
 		diag "$tag failed: $(cat "$D/m.$tag.err")"
 		touch "$stop"
 		return 1
@@ -131,7 +130,7 @@ float_le() { awk -v a="$1" -v b="$2" 'BEGIN { exit !(a <= b) }'; }
 # Create wide JSONB table (~2 KB incompressible JSONB per row, ~40:1 heap:index with narrow paths).
 make_wide_events() {
 	local tbl=$1 nrows=$2 tag_expr=${3:-"'t_' || (i % 500)"}
-	psqlf <<SQL >/dev/null || bail "load of $tbl failed"
+	node_psql beg <<SQL >/dev/null || bail "load of $tbl failed"
 DROP TABLE IF EXISTS $tbl CASCADE;
 CREATE TEMP TABLE chunk_pool AS
 SELECT k, string_agg(encode(sha512((k * 10 + j)::text::bytea), 'base64'), '') AS txt
@@ -181,7 +180,7 @@ check "arch1: raw heap is >= 20x of 4MB mwm ($heap_bytes bytes)" test "$heap_byt
 
 # Non-concurrent pass first to isolate ambuild index reads cleanly (before CIC Phase 4 validate_index and scope build).
 h0=$(heap_statio events)
-amp_out=$(psqlf <<SQL
+amp_out=$(node_psql beg <<SQL
 SET maintenance_work_mem = '4MB';
 SET max_parallel_maintenance_workers = 4;
 CREATE INDEX events_amp_idx ON events USING sift_col (entity_id, ts, score, payload)
@@ -201,7 +200,7 @@ sql beg "DROP INDEX events_amp_idx" >/dev/null
 # Main Archetype 1 CIC pass (capture _test_build_stats in the same backend as CREATE INDEX)
 sql beg "CHECKPOINT" >/dev/null
 h0=$(heap_statio events)
-arch1_out=$(psqlf <<SQL
+arch1_out=$(node_psql beg <<SQL
 SELECT pg_current_wal_lsn() AS l0 \gset
 SET maintenance_work_mem = '4MB';
 SET max_parallel_maintenance_workers = 4;
@@ -362,7 +361,7 @@ sql beg "CREATE TABLE items_mono (id int NOT NULL, entity_id int NOT NULL, ts ti
 	"INSERT INTO items_mono SELECT g, g / 10, timestamptz '2025-01-01' + g * interval '1 second', (g % 100) / 10.0, md5(g::text) || md5((g + 1)::text) FROM generate_series(1, $MONO_ROWS) g" \
 	"VACUUM (FREEZE, ANALYZE) items_mono" >/dev/null || bail "arch4 setup failed"
 
-arch4_out=$(psqlf <<SQL
+arch4_out=$(node_psql beg <<SQL
 SET maintenance_work_mem = '1MB';
 SET max_parallel_maintenance_workers = 4;
 CREATE INDEX items_mono_idx ON items_mono USING sift_col (id, entity_id, ts, score, tag) WITH (key_order = 'entity_id, ts');
@@ -392,7 +391,7 @@ rm -f "$D/churn.stop" "$D/churn_writer.err" "$D/churn_cic.out" "$D/churn_mon.out
 	seq_id=1000000
 	while [[ ! -e $D/churn.stop ]]; do
 		seq_id=$((seq_id + 20))
-		psqlf <<-SQL >/dev/null 2>>"$D/churn_writer.err" || exit 1
+		node_psql beg <<-SQL >/dev/null 2>>"$D/churn_writer.err" || exit 1
 			SET application_name = 'churn_writer';
 			SET lock_timeout = '15s';
 			INSERT INTO events_churn
@@ -409,7 +408,7 @@ WRITER_PID=$!
 
 # Monitor pg_stat_progress_create_index and ShareLock stalls in a single persistent psql session (no fork lag).
 # Duplicate the pipe FDs immediately and close MON's copies so reaping an exited coproc never unsets or closes them.
-coproc MON { psqlf; }
+coproc MON { node_psql beg; }
 # shellcheck disable=SC2153
 mon_pid=$MON_PID
 mon_orig_in=${MON[1]}
@@ -418,7 +417,7 @@ exec {mon_in}>&"$mon_orig_in" {mon_out}<&"$mon_orig_out"
 exec {mon_orig_in}>&- {mon_orig_out}<&-
 
 wal0_c=$(sql beg "SELECT pg_current_wal_lsn()")
-PGAPPNAME=churn_cic psqlf -c "SET maintenance_work_mem = '4MB';" -c "SET max_parallel_maintenance_workers = 4;" \
+PGAPPNAME=churn_cic node_psql beg -c "SET maintenance_work_mem = '4MB';" -c "SET max_parallel_maintenance_workers = 4;" \
 	-c "CREATE INDEX CONCURRENTLY events_churn_idx ON events_churn USING sift_col (entity_id, ts, score, payload) WITH (key_order = 'entity_id, ts', paths = 'payload.kind text, payload.val int, payload.tag text');" \
 	>"$D/churn_cic.out" 2>&1 &
 CIC_PID=$!
@@ -462,7 +461,7 @@ sql beg "DROP TABLE events_churn" >/dev/null
 # ---------------------------------------------------------------------------
 # 6a: temp_file_limit = 0 succeeds with disjoint partitions when compressed index fits in RAM
 tfl0_rc=0
-arch6a_out=$(psqlf <<SQL
+arch6a_out=$(node_psql beg <<SQL
 SET maintenance_work_mem = '4MB';
 SET max_parallel_maintenance_workers = 4;
 SET temp_file_limit = '0';
@@ -483,7 +482,7 @@ fi
 
 # 6b: tight temp_file_limit on overflow degrades cleanly (falls back without spilling, valid index, zero temp files)
 tfl_rc=0
-arch6b_out=$(psqlf <<SQL
+arch6b_out=$(node_psql beg <<SQL
 SET maintenance_work_mem = '1MB';
 SET max_parallel_maintenance_workers = 4;
 SET temp_file_limit = '64kB';

@@ -29,23 +29,18 @@ max_connections = 48"
 node_start csepp || bail "start failed"
 D=$(dir csepp)
 
-psql_n() {
-	PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 \
-		-h "$(node_sock csepp)" -p "$(port csepp)" -U postgres -d "$(node_db csepp)" "$@"
-}
-
-psql_n -c "CREATE EXTENSION pg_sift;" >/dev/null || bail "CREATE EXTENSION pg_sift failed"
-HAS_F1=$(psql_n -c "SELECT count(*) FROM pg_settings WHERE name = 'sift.test_create_format1';")
+node_psql csepp -c "CREATE EXTENSION pg_sift;" >/dev/null || bail "CREATE EXTENSION pg_sift failed"
+HAS_F1=$(node_psql csepp -c "SELECT count(*) FROM pg_settings WHERE name = 'sift.test_create_format1';")
 if [[ $HAS_F1 == 1 ]]; then
-	psql_n -c "ALTER DATABASE postgres SET sift.test_create_format1 = off;" >/dev/null || bail "set format2 failed"
+	node_psql csepp -c "ALTER DATABASE postgres SET sift.test_create_format1 = off;" >/dev/null || bail "set format2 failed"
 fi
-HAS_LIMITS=$(psql_n -c "SELECT count(*) FROM pg_settings WHERE name = 'sift.test_limits';")
+HAS_LIMITS=$(node_psql csepp -c "SELECT count(*) FROM pg_settings WHERE name = 'sift.test_limits';")
 if [[ $HAS_LIMITS == 1 ]]; then
-	psql_n -c "ALTER DATABASE postgres SET sift.test_limits = 'f2_granule_rows=512';" >/dev/null || bail "set test_limits failed"
+	node_psql csepp -c "ALTER DATABASE postgres SET sift.test_limits = 'f2_granule_rows=512';" >/dev/null || bail "set test_limits failed"
 fi
 
 t0=$SECONDS
-psql_n <<'SQL' >/dev/null || bail "schema setup failed"
+node_psql csepp <<'SQL' >/dev/null || bail "schema setup failed"
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 
@@ -259,8 +254,8 @@ SQL
 # read committed cutoff xid in its own tx first so this session does not pin xmin.
 settle_facts() {
 	local cutoff
-	cutoff=$(psql_n -c "SELECT pg_snapshot_xmax(pg_current_snapshot())::text;")
-	psql_n <<SQL >/dev/null
+	cutoff=$(node_psql csepp -c "SELECT pg_snapshot_xmax(pg_current_snapshot())::text;")
+	node_psql csepp <<SQL >/dev/null
 DO \$\$
 DECLARE
 	deadline timestamptz := clock_timestamp() + interval '1 second';
@@ -284,7 +279,7 @@ SQL
 
 check_phase() {
 	local label=$1 check_extra=$2 res
-	res=$(psql_n -c "BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT verify_phase('$label', $check_extra); COMMIT;" | tail -n 1)
+	res=$(node_psql csepp -c "BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT verify_phase('$label', $check_extra); COMMIT;" | tail -n 1)
 	IFS='|' read -r tag ent_ok ent_parts ent_base date_ok date_parts date_base adhoc_ok adhoc_w d1 d2 d3 d4 chk <<<"$res"
 	diag "phase=$tag (${SECONDS}s): by_ent=($ent_ok parts=$ent_parts base=$ent_base) by_date=($date_ok parts=$date_parts base=$date_base) adhoc=($adhoc_ok w=$adhoc_w) diff=($d1,$d2,$d3,$d4) check=$chk"
 	check "$label: by_ent (Unmerged Delta Parts=0), by_date (Sift Projection Scan), adhoc Sift Aggregate (w>=1)" \
@@ -301,13 +296,13 @@ check_phase "baseline" "false"
 # Launch 2 concurrent parallel readers running continuously across all DDL/DML phases
 rpids=()
 for rid in 1 2; do
-	psql_n -c "CALL par_reader($rid);" >"$D/r${rid}.out" 2>"$D/r${rid}.err" &
+	node_psql csepp -c "CALL par_reader($rid);" >"$D/r${rid}.out" 2>"$D/r${rid}.err" &
 	rpids+=($!)
 done
 
 # Phase 1: col_delta narrow UPDATEs + INSERT/DELETE + metadata-only ADD COLUMN + settle
-node_before_p1=$(psql_n -c "SELECT relfilenode FROM pg_class WHERE oid = 'facts'::regclass;")
-psql_n <<'SQL' >/dev/null 2>"$D/w_p1.err" || bail "Phase 1 DDL/DML failed: $(cat "$D/w_p1.err")"
+node_before_p1=$(node_psql csepp -c "SELECT relfilenode FROM pg_class WHERE oid = 'facts'::regclass;")
+node_psql csepp <<'SQL' >/dev/null 2>"$D/w_p1.err" || bail "Phase 1 DDL/DML failed: $(cat "$D/w_p1.err")"
 UPDATE facts SET metric_i = metric_i + 11 WHERE id % 10 = 1;
 UPDATE facts SET dim_code = CASE WHEN id % 20 = 0 THEN 'dim_hot' ELSE 'dim_upd' END WHERE id <= 2000 AND id % 5 = 0;
 INSERT INTO facts
@@ -325,15 +320,15 @@ SELECT 21000 + g, 1 + (g % 64), 'd_p1b',
        (g * 23) % 1000, 'dim_' || (g % 12), 100 + g, 'new_' || g
 FROM generate_series(1, 200) g;
 SQL
-node_after_p1=$(psql_n -c "SELECT relfilenode FROM pg_class WHERE oid = 'facts'::regclass;")
+node_after_p1=$(node_psql csepp -c "SELECT relfilenode FROM pg_class WHERE oid = 'facts'::regclass;")
 settle_facts
 check "Phase 1: ADD COLUMN was metadata-only (relfilenode $node_before_p1 -> $node_after_p1)" \
 	test "$node_before_p1" = "$node_after_p1"
 check_phase "post_add_col" "true"
 
 # Phase 2: col_delta narrow UPDATE + metadata-only DROP COLUMN (middle of layout) + DML + settle
-node_before_p2=$(psql_n -c "SELECT relfilenode FROM pg_class WHERE oid = 'facts'::regclass;")
-psql_n <<'SQL' >/dev/null 2>"$D/w_p2.err" || bail "Phase 2 DDL/DML failed: $(cat "$D/w_p2.err")"
+node_before_p2=$(node_psql csepp -c "SELECT relfilenode FROM pg_class WHERE oid = 'facts'::regclass;")
+node_psql csepp <<'SQL' >/dev/null 2>"$D/w_p2.err" || bail "Phase 2 DDL/DML failed: $(cat "$D/w_p2.err")"
 UPDATE facts SET metric_i = metric_i + 7 WHERE id % 13 = 2;
 ALTER TABLE facts DROP COLUMN drop_tag;
 INSERT INTO facts (id, entity_id, event_date, metric_i, dim_code, extra_v, extra_tag)
@@ -344,7 +339,7 @@ FROM generate_series(1, 250) g;
 DELETE FROM facts WHERE id BETWEEN 1200 AND 1400;
 UPDATE facts SET extra_v = extra_v + 1 WHERE id % 17 = 0;
 SQL
-node_after_p2=$(psql_n -c "SELECT relfilenode FROM pg_class WHERE oid = 'facts'::regclass;")
+node_after_p2=$(node_psql csepp -c "SELECT relfilenode FROM pg_class WHERE oid = 'facts'::regclass;")
 settle_facts
 check "Phase 2: DROP COLUMN was metadata-only (relfilenode $node_before_p2 -> $node_after_p2)" \
 	test "$node_before_p2" = "$node_after_p2"
@@ -352,13 +347,13 @@ check_phase "post_drop_col" "true"
 
 # Phase 3: col_delta narrow UPDATE + metadata-only ALTER COLUMN TYPE (varchar -> text)
 #          + rewriting ALTER COLUMN TYPE (int -> bigint) + 64-bit DML + settle
-node_before_p3a=$(psql_n -c "SELECT relfilenode FROM pg_class WHERE oid = 'facts'::regclass;")
-psql_n <<'SQL' >/dev/null 2>"$D/w_p3.err" || bail "Phase 3a DDL/DML failed: $(cat "$D/w_p3.err")"
+node_before_p3a=$(node_psql csepp -c "SELECT relfilenode FROM pg_class WHERE oid = 'facts'::regclass;")
+node_psql csepp <<'SQL' >/dev/null 2>"$D/w_p3.err" || bail "Phase 3a DDL/DML failed: $(cat "$D/w_p3.err")"
 UPDATE facts SET metric_i = metric_i + 9 WHERE id % 11 = 3;
 ALTER TABLE facts ALTER COLUMN dim_code TYPE text;
 SQL
-node_after_p3a=$(psql_n -c "SELECT relfilenode FROM pg_class WHERE oid = 'facts'::regclass;")
-psql_n <<'SQL' >/dev/null 2>>"$D/w_p3.err" || bail "Phase 3b DDL/DML failed: $(cat "$D/w_p3.err")"
+node_after_p3a=$(node_psql csepp -c "SELECT relfilenode FROM pg_class WHERE oid = 'facts'::regclass;")
+node_psql csepp <<'SQL' >/dev/null 2>>"$D/w_p3.err" || bail "Phase 3b DDL/DML failed: $(cat "$D/w_p3.err")"
 ALTER TABLE facts ALTER COLUMN extra_v TYPE bigint;
 UPDATE facts SET extra_v = extra_v + 5000000000::bigint WHERE id % 19 = 0;
 INSERT INTO facts (id, entity_id, event_date, metric_i, dim_code, extra_v, extra_tag)
@@ -374,7 +369,7 @@ check "Phase 3: varchar->text ALTER COLUMN TYPE was metadata-only (relfilenode $
 check_phase "post_alter_type" "true"
 
 # Stop concurrent readers and verify clean completion
-psql_n -c "CREATE TABLE _stop_gate (x int);" >/dev/null || bail "stop signal failed"
+node_psql csepp -c "CREATE TABLE _stop_gate (x int);" >/dev/null || bail "stop signal failed"
 rerrs=0
 for rid in 1 2; do
 	if ! wait "${rpids[$((rid - 1))]}"; then
@@ -383,7 +378,7 @@ for rid in 1 2; do
 	fi
 done
 
-rsum=$(psql_n -c "SELECT count(*) || '|' || coalesce(sum(iters), 0) || '|' || coalesce(sum(parity_errs), 0) || '|' || coalesce(string_agg(nullif(diag_msg, ''), '; '), '') FROM _reader_stats;")
+rsum=$(node_psql csepp -c "SELECT count(*) || '|' || coalesce(sum(iters), 0) || '|' || coalesce(sum(parity_errs), 0) || '|' || coalesce(string_agg(nullif(diag_msg, ''), '; '), '') FROM _reader_stats;")
 IFS='|' read -r r_done r_iters r_perrs r_diag <<<"$rsum"
 diag "readers (${SECONDS}s): done=$r_done iters=$r_iters rerrs=$rerrs parity_errs=$r_perrs diag='$r_diag'"
 
@@ -391,7 +386,7 @@ check "concurrent parallel readers completed with 0 errors and 0 parity mismatch
 	test "$rerrs" -eq 0 -a "${r_done:-0}" -eq 2 -a "${r_iters:-0}" -ge 12 -a "${r_perrs:-9}" -eq 0
 
 # Final quiesced settle + full telemetry & parity check
-psql_n -c "VACUUM (FREEZE, ANALYZE) facts;" -c "SELECT sift.maintain('facts');" -c "SELECT sift.maintain('by_ent');" -c "SELECT sift.maintain('by_date');" >/dev/null || bail "final settle failed"
+node_psql csepp -c "VACUUM (FREEZE, ANALYZE) facts;" -c "SELECT sift.maintain('facts');" -c "SELECT sift.maintain('by_ent');" -c "SELECT sift.maintain('by_date');" >/dev/null || bail "final settle failed"
 check_phase "final_settled" "true"
 
 # Scan server log and all client stderr for any error/deadlock/stale-layout/crash

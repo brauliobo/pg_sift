@@ -28,15 +28,10 @@ temp_file_limit = '64MB'
 jit = off"
 node_start sjo || bail "start server"
 
-psql_sjo() {
-	PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 \
-		-h "$(node_sock sjo)" -p "$(port sjo)" -U postgres -d "$(node_db sjo)" "$@"
-}
-
 sql sjo "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "extension failed"
 
 # Fixture: 8-partition sift_col base + high-fanout pair table (4096 members x 8 groups = 32768 pairs).
-psql_sjo <<'SQL' >/dev/null || bail "fixture setup failed"
+node_psql sjo <<'SQL' >/dev/null || bail "fixture setup failed"
 SET maintenance_work_mem = '32MB';
 CREATE TABLE pairs_hf (
 	member_id int NOT NULL,
@@ -90,15 +85,15 @@ CREATE INDEX events_hf_scope ON events_hf
 		  dims = 'dim1', measures = 'val', refresh = 'manual');
 SQL
 
-check "initial scope is ready" test "$(psql_sjo -c "SELECT state FROM sift.status('events_hf_scope')")" = "ready"
+check "initial scope is ready" test "$(node_psql sjo -c "SELECT state FROM sift.status('events_hf_scope')")" = "ready"
 
 # 1. Journal expiration + high-fanout pair edits + base compaction under tight 1MB budget.
 #    Trim/expire the pair journal and apply >30,000 high-fanout pair edits (exceeding
 #    pair_cap/member_cap under 1MB) while compacting base partitions and adding new parts.
-J_PAIR=$(psql_sjo -c "SELECT indexname FROM pg_indexes WHERE tablename = 'pairs_hf' AND indexname LIKE '%sift_journal' LIMIT 1")
-temp_before=$(psql_sjo -c "SELECT temp_bytes FROM pg_stat_database WHERE datname = current_database()")
+J_PAIR=$(node_psql sjo -c "SELECT indexname FROM pg_indexes WHERE tablename = 'pairs_hf' AND indexname LIKE '%sift_journal' LIMIT 1")
+temp_before=$(node_psql sjo -c "SELECT temp_bytes FROM pg_stat_database WHERE datname = current_database()")
 
-psql_sjo <<SQL >/dev/null || bail "overflow mutations failed"
+node_psql sjo <<SQL >/dev/null || bail "overflow mutations failed"
 SET maintenance_work_mem = '32MB';
 -- Expire/trim the pair journal past the summary's stored stamp, then apply high-fanout edits.
 SELECT sift._test_log_chan('$J_PAIR', 0) \g /dev/null
@@ -132,7 +127,7 @@ CROSS JOIN LATERAL sift._test_f2_compact('events_hf_col', p.part_id, p.key_lo,
 WHERE c.done \g /dev/null
 SQL
 
-ovf_out=$(psql_sjo <<'SQL'
+ovf_out=$(node_psql sjo <<'SQL'
 SET maintenance_work_mem = '1MB';
 SELECT sift._test_mem_highwater(true) IS NULL \g /dev/null
 SELECT sift._test_f2_scope_refresh_stats(true) IS NULL \g /dev/null
@@ -166,11 +161,11 @@ SQL
 ) || bail "overflow maintain failed: $ovf_out"
 
 IFS='|' read -r _ ovf_status ovf_steps ovf_state ovf_chk ovf_peak ovf_budget ovf_mem_ok <<<"$ovf_out"
-temp_after=$(psql_sjo -c "SELECT temp_bytes FROM pg_stat_database WHERE datname = current_database()")
+temp_after=$(node_psql sjo -c "SELECT temp_bytes FROM pg_stat_database WHERE datname = current_database()")
 temp_delta=$(( temp_after - temp_before ))
 diag "overflow recovery: status=$ovf_status steps=$ovf_steps chk=$ovf_chk peak=$ovf_peak budget=$ovf_budget temp_delta=$temp_delta"
 if [[ "$ovf_chk" != "0" ]]; then
-	diag "sift.check rows: $(psql_sjo -c "SELECT * FROM sift.check('events_hf_scope', true)")"
+	diag "sift.check rows: $(node_psql sjo -c "SELECT * FROM sift.check('events_hf_scope', true)")"
 fi
 
 check "overflow recovery completed with status=done" test "$ovf_status" = "done"
@@ -181,7 +176,7 @@ check "overflow recovery kept peak allocations bounded (peak=$ovf_peak budget=$o
 check "overflow recovery kept temp bytes bounded (delta=$temp_delta <= 64MB)" test "$temp_delta" -le 67108864
 
 # Verify exact parity and Stored summary reads after overflow recovery.
-parity1=$(psql_sjo <<'SQL'
+parity1=$(node_psql sjo <<'SQL'
 SET sift.enable_agg = off; SET sift.enable_scan = off; SET sift.enable_col_scan = off;
 CREATE TEMP TABLE oracle AS
 	SELECT dim1, count(*), sum(val) FROM events_hf
@@ -211,7 +206,7 @@ check "overflow recovery serves Stored summary with exact parity" test "$parity1
 
 # 2. Bridged diff (compaction retiring parts + multiple newly flushed parts) under tight 1MB cap:
 #    verify prefix slicing applies (multi-quantum) and stays READY + bounded.
-psql_sjo <<'SQL' >/dev/null || bail "bridged diff setup failed"
+node_psql sjo <<'SQL' >/dev/null || bail "bridged diff setup failed"
 SET maintenance_work_mem = '32MB';
 -- Insert 3 batches across all partitions and compact only one partition so bridged + extra parts coexist.
 INSERT INTO events_hf
@@ -233,7 +228,7 @@ CROSS JOIN LATERAL sift._test_f2_compact('events_hf_col', p.part_id, p.key_lo,
 WHERE c.done \g /dev/null
 SQL
 
-bridge_out=$(psql_sjo <<'SQL'
+bridge_out=$(node_psql sjo <<'SQL'
 SET maintenance_work_mem = '1MB';
 SELECT sift._test_mem_highwater(true) IS NULL \g /dev/null
 DO $$
@@ -274,7 +269,7 @@ check "bridged diff kept state ready" test "$br_state" = "ready"
 check "bridged diff passes sift.check with 0 errors" test "$br_chk" = "0"
 check "bridged diff kept peak allocations bounded (peak=$br_peak budget=$br_budget)" test "$br_mem_ok" = "t"
 
-parity2=$(psql_sjo <<'SQL'
+parity2=$(node_psql sjo <<'SQL'
 SET sift.enable_agg = off; SET sift.enable_scan = off; SET sift.enable_col_scan = off;
 CREATE TEMP TABLE oracle AS
 	SELECT dim1, count(*), sum(val) FROM events_hf

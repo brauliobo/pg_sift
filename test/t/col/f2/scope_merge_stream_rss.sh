@@ -31,17 +31,12 @@ max_parallel_maintenance_workers = 0
 max_parallel_workers_per_gather = 0"
 node_start smr || bail "start failed"
 
-psql_fresh() {
-	PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 \
-		-h "$(node_sock smr)" -p "$(port smr)" -U postgres -d "$(node_db smr)" "$@"
-}
-
 sql smr "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "extension failed"
 
 t0=$SECONDS
 
 # 1. C unit scenario proving O(1) L1 merge, EmOut pool spill, ent_month budget guard, and same-origin/Bloom/range coalescing.
-unit_out=$(psql_fresh -c "SELECT sift._test_scope_summary('stream_merge', 42)") || bail "stream_merge scenario failed"
+unit_out=$(node_psql smr -c "SELECT sift._test_scope_summary('stream_merge', 42)") || bail "stream_merge scenario failed"
 diag "unit: $unit_out"
 check "C unit scenario stream_merge passed with failures=0" grep -q '^failures=0$' <<<"$unit_out"
 
@@ -49,7 +44,7 @@ check "C unit scenario stream_merge passed with failures=0" grep -q '^failures=0
 run_skew_scale() {
 	local tag=$1
 	local nrows=$2
-	psql_fresh <<-SQL
+	node_psql smr <<-SQL
 		SET TimeZone = 'UTC';
 		SET jit = off;
 		SET sift.test_create_format1 = off;
