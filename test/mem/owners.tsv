@@ -6554,9 +6554,10 @@ core/shm/manifest.c	loop*3	table_init
 core/shm/port.h	loop	sift_shm_wait sift_spin_backoff_no_cfi
 core/shm/struct_epoch.c	allocate	sift_struct_epoch_hold
 core/shm/struct_epoch.c	loop	init_epochs reader_index sift_struct_epoch_advance sift_struct_epoch_floor
-core/shm/tid_dyn.c	loop*2	dyn_init
+core/shm/tid_dyn.c	loop	dyn_probe_chunk
+core/shm/tid_dyn.c	loop*2	dyn_init sift_tid_dyn_acquire
 core/shm/tid_dyn.c	loop*3	sift_tid_dyn_scan_floor
-core/shm/tid_dyn.c	loop*4	dyn_leave sift_tid_dyn_acquire
+core/shm/tid_dyn.c	loop*4	dyn_leave
 core/simd_kern.h	loop	sift_col_bits_any sift_colk_eq
 core/simd_kern_int.h	loop	sift_colk_zero_pad
 core/slice.h	allocate	sift_cstr_of

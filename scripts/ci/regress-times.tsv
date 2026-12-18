@@ -1072,6 +1072,7 @@ col/f2/delta_pull_sink	0.32
 col/f2/delta_unique_include_savepoint	0.50
 col/f2/delta_unnest_pull	3.68
 col/f2/delta_wrap_filter	1.00
+col/f2/derived_coldelta_resume_parity	0.60
 col/f2/derived_inspection	1.50
 col/f2/derived_preagg_core	1.50
 col/f2/derived_preagg_dimensions	1.50

@@ -471,7 +471,7 @@
 	X(col_derived_stream_layout_visits, col_derived_stream, count, observed, sum, visit, "layout.visits", NULL, "report", "col/f2/derived/ledger_dir.c@layout", "") \
 	X(col_derived_stream_derived_flush_requests_visits, col_derived_stream, count, observed, sum, visit, "derived_flush_requests.visits", NULL, "report", "col/f2/derived/am_base.c@sift_derived_flush_requests", "") \
 	X(col_derived_stream_derived_request_for_base_part_visits, col_derived_stream, count, observed, sum, visit, "derived_request_for_base_part.visits", NULL, "report", "col/f2/derived/am_base.c@sift_derived_request_for_base_part", "") \
-	X(col_derived_stream_derived_source_current_visits, col_derived_stream, count, observed, sum, visit, "derived_source_current.visits", NULL, "report", "col/f2/derived/inspect.c@sift_derived_source_current", "") \
+	X(col_derived_stream_derived_source_current_visits, col_derived_stream, count, observed, sum, visit, "derived_source_current.visits", NULL, "report", "col/f2/derived/dirty_plan.c@sift_derived_source_current", "") \
 	X(col_derived_stream_derived_sources_visits, col_derived_stream, count, observed, sum, visit, "derived_sources.visits", NULL, "report", "col/f2/derived/inspect.c@sift_derived_sources", "") \
 	X(col_derived_stream_record_at_visits, col_derived_stream, count, observed, sum, visit, "record_at.visits", NULL, "report", "col/f2/derived/ledger.c@record_at", "") \
 	X(col_derived_stream_retire_records_visits, col_derived_stream, count, observed, sum, visit, "retire_records.visits", NULL, "report", "col/f2/derived/ledger.c@retire_records", "") \
