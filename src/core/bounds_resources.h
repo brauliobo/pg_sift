@@ -674,6 +674,7 @@
 	X(scope_cic_fold_pool_bytes, scope_cic_fold, bytes, hard, gauge, admission, "pool.bytes", "min(L(scope_pool_inline), pool_grant)", "spill", "col/f2/scope/build_par.c@build_claimed", "scope_pool_inline") \
 	X(scope_refresh_incremental_scope_cow_read_visits, scope_refresh_incremental, count, observed, sum, visit, "scope_cow_read.visits", NULL, "report", "col/f2/scope/chunk_cow.c@sift_scope_cow_read", "") \
 	X(scope_refresh_incremental_span_index_visits, scope_refresh_incremental, count, observed, sum, visit, "span_index.visits", NULL, "report", "col/f2/scope/chunk_cow.c@span_index", "") \
+	X(scope_refresh_incremental_canon_plan_of_visits, scope_refresh_incremental, count, observed, sum, visit, "canon_plan_of.visits", NULL, "report", "col/f2/scope/dims.c@canon_plan_of", "") \
 	X(scope_refresh_incremental_f2s_dims_append_visits, scope_refresh_incremental, count, observed, sum, visit, "f2s_dims_append.visits", NULL, "report", "col/f2/scope/dims.c@sift_f2s_dims_append", "") \
 	X(scope_refresh_incremental_str_dim_scan_visits, scope_refresh_incremental, count, observed, sum, visit, "str_dim_scan.visits", NULL, "report", "col/f2/scope/dims.c@str_dim_scan", "") \
 	X(scope_refresh_incremental_finish_maps_pick_visits, scope_refresh_incremental, count, observed, sum, visit, "finish_maps_pick.visits", NULL, "report", "col/f2/scope/map_meas.c@finish_maps_pick", "") \

@@ -232,7 +232,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `9c9f55f4d4f94e16b51a515e2568791207ad86a8d955ca22030c1c54be8222d9`.
+Schema 1, `76e0dd49da46663ba3bc012fc7099b625eb828d8b21e3a070b81acc933b0db41`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -913,6 +913,7 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `scope.cic.fold` | `pool.bytes` | `bytes` | `hard` | `min(L(scope_pool_inline), pool_grant)` | `spill` | `col/f2/scope/build_par.c@build_claimed` | `create_f2_col_cic/scope` |
 | `scope.refresh.incremental` | `scope_cow_read.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/chunk_cow.c@sift_scope_cow_read` | `scope_refresh/incremental` |
 | `scope.refresh.incremental` | `span_index.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/chunk_cow.c@span_index` | `scope_refresh/incremental` |
+| `scope.refresh.incremental` | `canon_plan_of.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/dims.c@canon_plan_of` | `scope_refresh/incremental` |
 | `scope.refresh.incremental` | `f2s_dims_append.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/dims.c@sift_f2s_dims_append` | `scope_refresh/incremental` |
 | `scope.refresh.incremental` | `str_dim_scan.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/dims.c@str_dim_scan` | `scope_refresh/incremental` |
 | `scope.refresh.incremental` | `finish_maps_pick.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/map_meas.c@finish_maps_pick` | `scope_refresh/incremental` |

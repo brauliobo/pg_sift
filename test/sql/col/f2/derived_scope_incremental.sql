@@ -65,12 +65,12 @@ FROM sift._test_f2_scope_build_stats(false) s;
 SELECT reused_hot_hits FROM sift._test_f2_scope_pack_stats(true) \gset
 SELECT pg_temp.derived_same(:'groups_q') AS matches \gset
 SELECT 'warm', reused_hot_hits > 0, :'matches'::bool FROM sift._test_f2_scope_pack_stats(false);
-SELECT 'visits', count(*) = 8 AND bool_and(CASE WHEN resource_id = 'f2s_merge_pairs.visits' THEN backend_visits = 0 ELSE backend_visits > 0 END),
+SELECT 'visits', count(*) = 9 AND bool_and(CASE WHEN resource_id = 'f2s_merge_pairs.visits' THEN backend_visits = 0 ELSE backend_visits > 0 END),
 	max(backend_visits) FILTER (WHERE resource_id = 'str_dim_scan.visits') = 2
 FROM sift._test_phases()
 WHERE phase_id = 'scope.refresh.incremental' AND unit = 'count' AND resource_id IN (
 	'scope_cow_read.visits', 'span_index.visits', 'f2s_dims_append.visits', 'str_dim_scan.visits',
-	'finish_maps_pick.visits', 'map_key.visits', 'f2s_maps_append.visits', 'f2s_merge_pairs.visits');
+	'finish_maps_pick.visits', 'map_key.visits', 'f2s_maps_append.visits', 'f2s_merge_pairs.visits', 'canon_plan_of.visits');
 WITH gens AS (SELECT array_agg(part_gen) AS ids FROM sift._test_f2_parts('facts_base', 1, NULL) WHERE level > 0)
 SELECT done FROM gens, sift._test_f2_compact('facts_base', 1, NULL, gens.ids);
 SELECT sift._test_maint_workers_hold(64) > 0 AS held \gset
