@@ -32,6 +32,7 @@
 #include "col/f2/l0/stage_int.h"
 #include "col/f2/part/vis.h"
 #include "col/f2/scan/int.h"
+#include "core/f2/col_delta/batch_enc.h"
 #include "core/f2/gate.h"
 #include "core/f2/manifest/int.h"
 #include "core/f2/manifest/walk.h"
@@ -641,15 +642,15 @@ staged_move_of(SiftTxnStage *st, uint64 tid)
 		{
 			const SiftStageColDelta *item = &cd->items[i];
 			SiftColDeltaEntryHdr h;
-			SiftColDeltaPatch col;
+			SiftColDeltaMove mv;
 			const uint8 *rec = item->rec;
 
 			if (rec == NULL)
 				continue;
 			memcpy(&h, rec, sizeof(h));
-			SIFT_INVARIANT(sift_col_delta_decode_col(rec + sizeof(h), rec + h.rec_bytes, &col) != NULL &&
-						   col.attnum == SIFT_CD_ATT_TID_REMAP, "a staged index column delta starts with its new TID");
-			staged_move_add(c->staged, (uint64) col.val.i, item->anchor_tid);
+			SIFT_INVARIANT(sift_col_delta_decode_move(NULL, rec, &h, &mv),
+						   "a staged index column delta starts with its new TID");
+			staged_move_add(c->staged, mv.new_tid, item->anchor_tid);
 		}
 	}
 	return hash_search(c->staged, &tid, HASH_FIND, NULL);

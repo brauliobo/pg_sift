@@ -163,20 +163,19 @@ sift_cd_remap_build(const SiftColDeltaChain *chain, const SiftColDeltaOps *ops)
 		SiftColDeltaEntryHdr h;
 		const uint8 *rec;
 
-		sift_col_delta_recs_init(&recs, sift_col_delta_page_first(page), sift_col_delta_page_end(page));
+		sift_col_delta_recs_init_hdrs(&recs, sift_col_delta_page_first(page), sift_col_delta_page_end(page));
 		while (sift_col_delta_recs_next(&recs, &rec, &h))
 		{
-			SiftColDeltaPatch col;
+			SiftColDeltaMove mv;
 
-			if ((h.flags & SIFT_CDENT_FLAG_LEAF_ADDR) != 0 && h.ncols > 0 && ops->visible(ops->ctx, h.xmin, h.cid) &&
-				sift_col_delta_decode_col(rec + sizeof(h), rec + h.rec_bytes, &col) != NULL && col.attnum == SIFT_CD_ATT_TID_REMAP)
+			if (sift_col_delta_decode_move(&recs, rec, &h, &mv) && ops->visible(ops->ctx, h.xmin, h.cid))
 			{
 				if (n == cap)
 				{
 					cap = Max(16, cap * 2);
 					v = v != NULL ? repalloc(v, cap * sizeof(SiftCdRemap)) : palloc(cap * sizeof(SiftCdRemap));
 				}
-				v[n++] = (SiftCdRemap) {h.part_gen, h.granule_id, h.row_ordinal, (uint64) col.val.i, seq};
+				v[n++] = (SiftCdRemap) {mv.part_gen, mv.granule_id, mv.row_ordinal, mv.new_tid, seq};
 			}
 			seq++;
 		}

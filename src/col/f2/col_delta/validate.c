@@ -217,20 +217,14 @@ part_moves_page(void *arg, const char *page, int depth)
 	sift_col_delta_recs_init_hdrs(&recs, sift_col_delta_page_first(page), sift_col_delta_page_end(page));
 	for (; sift_col_delta_recs_next(&recs, &rec, &h); seq++)
 	{
-		SiftColDeltaPatch col;
+		SiftColDeltaMove mv;
 
-		if ((h.flags & SIFT_CDENT_FLAG_LEAF_ADDR) == 0 || h.ncols == 0 || !sift_vis_inserted_cached(moves->xc, h.xmin, h.cid))
-			continue;
-		if (rec == NULL)
-			sift_col_delta_recs_patch(&recs, 0, &col);
-		else if (sift_col_delta_decode_col(rec + sizeof(h), rec + h.rec_bytes, &col) == NULL)
-			continue;
-		if (col.attnum != SIFT_CD_ATT_TID_REMAP)
+		if (!sift_col_delta_decode_move(&recs, rec, &h, &mv) || !sift_vis_inserted_cached(moves->xc, h.xmin, h.cid))
 			continue;
 		if (moves->records++ == 0)
 			part_moves_start(moves);
-		if (slot_find(moves, (MoveSlot) {.gen = h.part_gen,.row = LIVE_GENERATION}, false))
-			slot_find(moves, (MoveSlot) {.gen = h.part_gen,.row = (uint64) h.granule_id << 16 | h.row_ordinal,.tid = (uint64) col.val.i,.seq = seq}, true);
+		if (slot_find(moves, (MoveSlot) {.gen = mv.part_gen,.row = LIVE_GENERATION}, false))
+			slot_find(moves, (MoveSlot) {.gen = mv.part_gen,.row = (uint64) mv.granule_id << 16 | mv.row_ordinal,.tid = mv.new_tid,.seq = seq}, true);
 	}
 }
 
