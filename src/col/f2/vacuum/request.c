@@ -32,6 +32,13 @@ typedef struct AskedKey
 	uint64		part_id;
 } AskedKey;
 
+/* The request of a key, merged with every later ask of it in the transaction; the list keeps the order of first asks */
+typedef struct Asked
+{
+	AskedKey	key;
+	SiftMaintReq *req;
+} Asked;
+
 static AskedKey
 asked_key(const SiftMaintReq *req)
 {
@@ -94,7 +101,7 @@ maint_request_opts(Relation rel, SiftMaintReq req)
 	SiftMaintKind kind = req.kind;
 	AskedKey	key = asked_key(&req);
 	MemoryContext old;
-	SiftMaintReq *queued;
+	Asked	   *entry;
 	bool		found;
 
 	if (!sift_maint_options(rel)->enabled)
@@ -115,22 +122,17 @@ maint_request_opts(Relation rel, SiftMaintReq req)
 	if (asked_cx == NULL)
 		asked_cx = sift_cache_create_context("sift cache maintenance requests");
 	if (asked_set == NULL)
-		asked_set = hash_create("sift maintenance requests asked", 16, &(HASHCTL) {.keysize = sizeof(AskedKey),.entrysize = sizeof(AskedKey),.hcxt = asked_cx},
+		asked_set = hash_create("sift maintenance requests asked", 16, &(HASHCTL) {.keysize = sizeof(AskedKey),.entrysize = sizeof(Asked),.hcxt = asked_cx},
 								HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
-	(void) hash_search(asked_set, &key, HASH_ENTER, &found);
+	entry = hash_search(asked_set, &key, HASH_ENTER, &found);
 	if (found)
 	{
-		foreach_ptr(SiftMaintReq, prev, asked)
-			if (prev->rel == req.rel && prev->kind == kind && asked_key(prev).part_id == key.part_id)
-			{
-				sift_maint_req_merge(prev, &req);
-				break;
-			}
+		sift_maint_req_merge(entry->req, &req);
 		return true;
 	}
 	old = MemoryContextSwitchTo(asked_cx);
-	queued = memcpy(palloc(sizeof(req)), &req, sizeof(req));
-	asked = lappend(asked, queued);
+	entry->req = memcpy(palloc(sizeof(req)), &req, sizeof(req));
+	asked = lappend(asked, entry->req);
 	MemoryContextSwitchTo(old);
 	return true;
 }
