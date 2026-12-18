@@ -74,18 +74,8 @@ check "COPY into a partitioned table: the same rows" test "$(sql primary "${OPTS
 sql primary "DROP TABLE lp" >/dev/null
 
 # the failures: the participants wait (the lock of sift.test_phase_gate) so that a worker is there to be found
-HOLDER=
-hold() {
-	rm -f "$D/held"
-	{ echo "SELECT pg_advisory_lock($((GATE + $(phase SIFT_TEST_PHASE_TBL_LOAD))));"; echo "\\! touch '$D/held'"; echo "SELECT pg_sleep(600);"; } | sql primary >/dev/null 2>&1 &
-	HOLDER=$!
-	for _ in $(seq 1200); do [[ -e $D/held ]] && return 0; sleep 0.05; done
-	bail "the holder of the gate did not start"
-}
-release() {
-	sql primary "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query LIKE 'SELECT pg_sleep(600)%' AND pid <> pg_backend_pid()" >/dev/null 2>&1
-	wait "$HOLDER" 2>/dev/null
-}
+hold() { tap_tx_hold primary gate "SELECT pg_advisory_lock($((GATE + $(phase SIFT_TEST_PHASE_TBL_LOAD))))"; }
+release() { tap_tx_release gate; }
 find_worker() {
 	local v
 	for _ in $(seq 600); do

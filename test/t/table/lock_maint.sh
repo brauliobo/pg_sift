@@ -25,22 +25,16 @@ sql primary "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test CASCADE" \
 plan 8
 
 digest() { sql primary "SELECT count(*) || ':' || md5(string_agg(id || ':' || grp || ':' || amount || ':' || pad, ',' ORDER BY id)) FROM $1" | tail -1; }
-HOLDER=
 hold() { # PHASES: a session that holds the gates of the phases until release
-	local p
-	rm -f "$D/held"
-	{ for p in $1; do echo "SELECT pg_advisory_lock($((GATE + $(phase "$p"))));"; done; echo "\\! touch '$D/held'"; echo "SELECT pg_sleep(600);"; } | sql primary >/dev/null 2>&1 &
-	HOLDER=$!
-	wait_for "[[ -e $D/held ]]" 60 || bail "the holder of the gate did not start"
+	local p stmts=
+	for p in $1; do stmts+="${stmts:+; }SELECT pg_advisory_lock($((GATE + $(phase "$p"))))"; done
+	tap_tx_hold primary gate "$stmts"
 }
-release() {
-	sql primary "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query LIKE 'SELECT pg_sleep(600)%' AND pid <> pg_backend_pid()" >/dev/null 2>&1
-	wait "$HOLDER" 2>/dev/null
-}
+release() { tap_tx_release gate; }
 waiting_at() { # PHASES: a backend waits for the gate of one of them
 	local p ids=
 	for p in $1; do ids+=${ids:+,}$((GATE + $(phase "$p"))); done
-	[[ $(sql primary "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND objid IN ($ids)") -ge 1 ]]
+	[[ $(sql primary "SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a USING (pid) WHERE a.datname = current_database() AND l.locktype = 'advisory' AND NOT l.granted AND l.objid IN ($ids)") -ge 1 ]]
 }
 
 for t in lt ht; do sql primary "INSERT INTO $t SELECT * FROM src" >/dev/null; done
