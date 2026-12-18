@@ -13,6 +13,11 @@ CREATE UNIQUE INDEX events_id ON events (id);
 INSERT INTO events SELECT i, i % 10, i, 'x' FROM generate_series(1, 20000) i;
 CREATE INDEX events_c ON events USING sift_col (tenant_id, counter_a) WITH (track_changes = 'ctid');
 VACUUM events;
+\set track_mode 'ctid'
+\set index_cols 'tenant_id, counter_a'
+\set check_rolled_back_upsert false
+\ir test/common/sql/col/track/states.sql
+-- Shared stages for col/heapfree/xmin and col/track/ctid: compares heap-free, heap-checked and no-sift answers across DML, rollbacks, upserts, tracking toggles, vacuum reuse, concurrent build and the ignored-tombstones negative control.
 -- dynamic SQL: a cached plan of a SQL function would keep the plan of the first call whatever sift.enable_agg says; the plan is asserted to be a SiftAgg plan or not
 CREATE FUNCTION answer(want_sift bool) RETURNS text LANGUAGE sql AS $$ SELECT sift_helpers.events_sums_with_plan_check(want_sift) $$;
 -- heap blocks the execution fetches beyond the one every read of the vacuumed table takes (sift_helpers.events_heap_pages)
@@ -245,6 +250,14 @@ SELECT * FROM chk('upsert, promoted');
  upsert, promoted | t                  | t               | t               | t
 (1 row)
 
+\if :check_rolled_back_upsert
+-- the rows of a rolled-back upsert (no inserter in their records) lie before the rows of a statement that committed after it: the set is not stamped, whatever order they come in
+BEGIN;
+INSERT INTO events SELECT i, i % 10, i, 'a' FROM generate_series(60001, 60040) i ON CONFLICT DO NOTHING;
+ROLLBACK;
+INSERT INTO events SELECT i, i % 10, i, 'b' FROM generate_series(60101, 60140) i;
+SELECT * FROM chk('rolled-back upsert, then an insert');
+\endif
 REINDEX INDEX events_c;
 -- the option is off: a delete is not heard, so the log says nothing and the heap checks, with the same answers
 ALTER INDEX events_c SET (track_changes = 'off');
@@ -257,7 +270,7 @@ SELECT * FROM chk('option off');
 (1 row)
 
 -- on again: the triggers and a new baseline; the rows written while it was off have no stamps (the heap checks them) until the REINDEX, which is heap-free again
-ALTER INDEX events_c SET (track_changes = 'ctid');
+ALTER INDEX events_c SET (track_changes = :'track_mode');
 SELECT * FROM chk('on again, before a REINDEX');
             test            | same_as_heap_check | same_as_no_sift | free_reads_heap | checked_reads_heap 
 ----------------------------+--------------------+-----------------+-----------------+--------------------
@@ -355,7 +368,7 @@ SELECT * FROM chk('addresses reused again');
 
 -- a build that runs beside writers knows nothing of them: no stamp and no complete log, and the answers are still the heap's
 DROP INDEX events_c;
-CREATE INDEX CONCURRENTLY events_c ON events USING sift_col (tenant_id, counter_a) WITH (track_changes = 'ctid');
+CREATE INDEX CONCURRENTLY events_c ON events USING sift_col (:index_cols) WITH (track_changes = :'track_mode');
 SELECT count(*) AS segments, count(stamp) AS stamped FROM sift.col_stamps('events_c');
  segments | stamped 
 ----------+---------
