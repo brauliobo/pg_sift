@@ -1,0 +1,74 @@
+-- The binding reuse and the shared payload scan of a three-arm stored rollup do not depend on
+-- which runs first: after each successful statistics reset, both orders match the counts the
+-- single-check tests agg/preagg_binding_reuse and agg/shared_scan_compatible_arms see cold.
+\i test/common/sql/agg/preagg/shared_rollup.sql
+\set ECHO none
+\set ECHO none
+SELECT pg_temp.rollup_parity() AS rollup_parity;
+ rollup_parity 
+---------------
+ OK
+(1 row)
+
+CREATE TEMP TABLE rollup_plan (j text);
+-- reuse, then scan
+SELECT * FROM pg_temp.rollup_reset();
+ stats_reset | stats_cleared 
+-------------+---------------
+ t           | t
+(1 row)
+
+SELECT * FROM pg_temp.rollup_reuse();
+ single_stored_open | two_arm_reuses 
+--------------------+----------------
+ t                  | t
+(1 row)
+
+SELECT * FROM pg_temp.rollup_reset();
+ stats_reset | stats_cleared 
+-------------+---------------
+ t           | t
+(1 row)
+
+SELECT * FROM pg_temp.rollup_scan();
+ uses_two_level | three_stored_arms | single_traversal | one_read_per_granule | shared_payload_hits 
+----------------+-------------------+------------------+----------------------+---------------------
+ t              | t                 | t                | t                    | t
+(1 row)
+
+-- scan, then reuse
+SELECT * FROM pg_temp.rollup_reset();
+ stats_reset | stats_cleared 
+-------------+---------------
+ t           | t
+(1 row)
+
+SELECT * FROM pg_temp.rollup_scan();
+ uses_two_level | three_stored_arms | single_traversal | one_read_per_granule | shared_payload_hits 
+----------------+-------------------+------------------+----------------------+---------------------
+ t              | t                 | t                | t                    | t
+(1 row)
+
+SELECT * FROM pg_temp.rollup_reset();
+ stats_reset | stats_cleared 
+-------------+---------------
+ t           | t
+(1 row)
+
+SELECT * FROM pg_temp.rollup_reuse();
+ single_stored_open | two_arm_reuses 
+--------------------+----------------
+ t                  | t
+(1 row)
+
+SELECT pg_temp.rollup_parity() AS rollup_parity;
+ rollup_parity 
+---------------
+ OK
+(1 row)
+
+RESET sift.test_limits;
+DROP TABLE rollup_plan;
+DROP TABLE rollup_facts;
+DROP EXTENSION pg_sift_test;
+DROP EXTENSION pg_sift;
