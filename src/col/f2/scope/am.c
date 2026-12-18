@@ -493,6 +493,7 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	}
 	const bool	building = previous != NULL && previous->header.derived_state == SIFT_DERIVED_BUILDING;
 	const uint64 step_cap = info == NULL ? cap : 0;
+	const uint64 entry_bytes = sift_maint_step_bytes();
 
 	if (prev_staging != NULL)
 	{
@@ -585,7 +586,17 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	}
 	UnregisterSnapshot(snap);
 	if (result == SIFT_SCOPE_REFRESH_DEFERRED)
-		return sift_maint_step_lock_waiter() ? SIFT_MSTEP_BUSY : SIFT_MSTEP_MORE;
+	{
+		if (sift_maint_step_lock_waiter())
+			return SIFT_MSTEP_BUSY;
+		if (sift_maint_step_active() && entry_bytes == 0 && sift_maint_step_bytes() == 0)
+			ereport(ERROR,
+					(errcode(ERRCODE_INSUFFICIENT_RESOURCES),
+					 errmsg("scope refresh step budget is too small to publish"),
+					 errdetail("step budget " UINT64_FORMAT " bytes cannot cover publication cost " UINT64_FORMAT " bytes",
+							   sift_f2_step_budget(), storage.publication_cost)));
+		return SIFT_MSTEP_MORE;
+	}
 	if (has_staging)
 	{
 		track_scope_record(index, build, &staging);

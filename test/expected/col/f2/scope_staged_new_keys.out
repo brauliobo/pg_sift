@@ -1,6 +1,6 @@
 \set ECHO none
 NOTICE:  installing required extension "pg_sift"
-settles within three steps|t
+settles within five steps|t
 idle after it settles|t
 one staged build started|t
 one build completed|t

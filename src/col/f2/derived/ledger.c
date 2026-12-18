@@ -447,7 +447,7 @@ retire_records(Relation index, SiftBlockSort *sort, const SiftDerivedLedger *pre
 uint64
 sift_derived_ledger_write_cost(Relation index, const SiftDerivedLedger *previous)
 {
-	uint64		releases = previous->nblocks;
+	uint64		extents = previous->nblocks;
 
 	for (int i = 0; i < previous->n; i++)
 	{
@@ -456,13 +456,15 @@ sift_derived_ledger_write_cost(Relation index, const SiftDerivedLedger *previous
 		if (r->link.derived_gen != 0)
 		{
 			const SiftPart *part = sift_part_open_desc(index, &r->part, sift_derived_part_id(index));
-			const uint64 n = 1 + part->nextlist_pages + part->hdr.total_extents;
 
-			releases += (n + SIFT_FSM_PAGE_CAP - 1) / SIFT_FSM_PAGE_CAP;
+			extents += 1 + part->nextlist_pages + part->hdr.total_extents;
 		}
 	}
-	/* A single scope link, the metapage, two metadata allocations and the generation lease. Each retirement appends to or grows the queue. */
-	return sift_maint_page_write_cost(index, 5 + 5 * releases);
+	/* Scope link pages, the metapage, two metadata allocations, the generation lease, and batched queue releases. */
+	const uint64 chain_pages = (Max((uint64) previous->n, 1) + 1 + LINK_CAP - 1) / LINK_CAP;
+	const uint64 releases = (extents + SIFT_FSM_QUEUE_CAP - 1) / SIFT_FSM_QUEUE_CAP;
+
+	return sift_maint_page_write_cost(index, 4 + chain_pages + 5 * releases);
 }
 
 static bool

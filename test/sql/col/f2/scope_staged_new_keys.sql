@@ -11,9 +11,9 @@ SELECT * FROM sift._test_f2_scope_refresh_stats(true) \g /dev/null
 SELECT * FROM sift._test_mem_highwater(true) \g /dev/null
 CREATE TEMP TABLE steps AS SELECT 0 i,false more,0::bigint wal WITH NO DATA;
 SELECT format('INSERT INTO steps SELECT %s,s.more,s.wal_bytes FROM step(''rollup'',10,%s) s;',
- i,sift._test_f2_step_budget()::int-2097152) FROM generate_series(1,4) i \gexec
-SELECT 'settles within three steps',bool_or(NOT more) FILTER (WHERE i<=3) FROM steps;
-SELECT 'idle after it settles',bool_and(NOT more AND wal=0) FROM steps WHERE i=4;
+ i,sift._test_f2_step_budget()::int-1048576) FROM generate_series(1,6) i \gexec
+SELECT 'settles within five steps',bool_or(NOT more) FILTER (WHERE i<=5) FROM steps;
+SELECT 'idle after it settles',bool_and(NOT more AND wal=0) FROM steps WHERE i=6;
 SELECT 'one staged build started',sum(begins)=1 FROM sift._test_mem_highwater() WHERE scope='scope pair map';
 SELECT 'one build completed',full_builds=1 FROM sift._test_f2_scope_refresh_stats(false);
 SELECT 'groups match plain PostgreSQL',pg_temp.derived_same(

@@ -37,6 +37,7 @@
 #include "col/f2/lookup/build.h"
 #include "col/f2/scope/bridge.h"
 #include "col/f2/scope/build_int.h"
+#include "col/f2/scope/chunk_cow.h"
 #include "table/f2/col_delta/col_delta.h"
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/vacuum/run.h"
@@ -642,6 +643,10 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 					if (has_superseded) sift_scope_am_release_superseded(index, &superseded, &build->ledger.records[0].part);
 					sift_progress_build_count(1, 1);
 					sift_progress_build_phase(step != NULL && *step == SIFT_MSTEP_MORE ? "checkpoint" : "publish", 0);
+					if (step != NULL && *step == SIFT_MSTEP_DONE && sift_maint_step_active() &&
+						ops->kind == SIFT_AM_SCOPE && build->ledger.n > 0 &&
+						sift_scope_cow_needs_repack(index, &build->ledger.records[0].part))
+						*step = SIFT_MSTEP_MORE;
 				}
 				else
 					sift_uncommitted_guard_disarm(&build->guard);
