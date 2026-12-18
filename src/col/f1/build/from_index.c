@@ -18,6 +18,7 @@
 #include "utils/rel.h"
 #include "utils/snapmgr.h"
 #include "core/memtrack.h"
+#include "core/meta_peek.h"
 #include "core/quarantine/quarantine.h"
 #include "col/f1/build/int.h"
 #include "col/f1/conn/conn.h"
@@ -351,7 +352,16 @@ colb_old_open(Relation heap, Relation index, IndexInfo *info)
 	/* old_state opens segments, whose catalog reads can reload index's relcache entry and free rd_amcache */
 	r = sift_col_rel_private(index, CurrentMemoryContext);
 	if ((o->why = new_layout_refused(index, r)) == NULL)
-		o->why = sift_index_quarantined(view) ? "the index is out of service" : old_state(view, r, &o->from, &o->rows);
+	{
+		SiftMetaPeek peek = sift_meta_peek_format(view);
+
+		if (sift_index_quarantined(view))
+			o->why = "the index is out of service";
+		else if (peek.status != SIFT_FMT_KNOWN || peek.major != SIFT_FORMAT_MAJOR)
+			o->why = "the replaced index is not Format 1";
+		else
+			o->why = old_state(view, r, &o->from, &o->rows);
+	}
 	o->blocks = RelationGetNumberOfBlocks(view);
 	return o;
 }
