@@ -84,7 +84,8 @@ unclassified-walk	src/agg/exists_raise.c	keys_covers_outer_filters	e95f284fd941f
 unclassified-walk	src/agg/exists_raise.c	keys_covers_outer_filters	e42162d09ec0cc22	Planner-only traversal of eqs for the current EXISTS proof.
 unclassified-walk	src/agg/exists_raise.c	sift_agg_keyed_dim_may_raise	bb687a27978d0b81	Planner-only traversal of keys_root->parse->rtable for the current EXISTS proof.
 unbounded-loop	src/agg/plan/cte_read.c	lateral_nonempty_rarg	07868d1b9a63004f	Each iteration descends one nested lateral subquery with a single FROM item, terminating at its leaf.
-unclassified-walk	src/agg/plan/cte_read.c	walk_level	3dac3f1e7fc75477	One pass over the current query range table during CTE inspection.
+unclassified-walk	src/agg/plan/cte_read.c	query_own_raises	2694907107085ce8	One pass over the current query range table during CTE inspection.
+unclassified-walk	src/agg/plan/cte_read_body.c	sift_cte_groups_raise	81c128e24a58741b	One pass over the current query range table or groupClause checking group expression safety.
 unclassified-walk	src/agg/plan/cte_read_body.c	union_all_strip_arm_where	26845610d2f700b7	Planner inspection walks the remaining UNION arm range table once.
 unclassified-walk	src/agg/plan/cte_read_body.c	sift_cte_sub_quals_ok	2f61da0704ddf0d5	One pass over the implicit AND clauses of this subquery.
 unclassified-walk	src/agg/plan/cte_read_body.c	sift_cte_from_covers_uncond	94dac8be7470799e	Recursion visits each child of the current FROM expression once.

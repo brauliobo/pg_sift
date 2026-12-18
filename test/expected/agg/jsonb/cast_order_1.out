@@ -140,8 +140,8 @@ SELECT n, co_check(q) AS outcome FROM (VALUES
  n |                         outcome                          
 ---+----------------------------------------------------------
  1 | scan same why
- 2 | scan same why
- 3 | scan same why
+ 2 | plain same
+ 3 | plain same
  4 | scan same why
  5 | error: cannot cast jsonb string to type double precision
  6 | plain same

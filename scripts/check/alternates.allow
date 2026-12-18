@@ -64,6 +64,7 @@ test/expected/agg/hybrid/score_1.out	2d29fc6c094e3e1322dfb18ac6966efea0238d49	18
 test/expected/agg/hybrid/score_1.out	af2740c93a8012c9fd08b8c057461fd0a5a2557d	18	Sift Hybrid Aggregate Columnar filter first | Sift Hybrid Aggregate BM25 search
 test/expected/agg/jsonb/cast_order_1.out	20357c606bbb91d84b854fb5bb55515443b39a6d	17	n |                           outcome
 test/expected/agg/jsonb/cast_order_1.out	435e8b17885a467f6b57b01eede229213261d6c1	17	5 | error: cannot cast jsonb string to type double precision why
+test/expected/agg/jsonb/cast_order_1.out	d03bd7387ca302f6c14d95786d1dc7a7e8b0a459	17	2 | scan same why
 test/expected/agg/jsonb/contains_members_1.out	b3b532dc9ec315dcec75b94975fabbdab460b75d	17	cv_nn | 18 | is null               | plain same
 test/expected/agg/jsonb_each_key_map_1.out	001be1fb5cfa2a44600fc4dfd9fc3a141466d133	17	5 | same | t    | t
 test/expected/agg/jsonb_each_key_map_1.out	24e5adfa6de17b3d77b06f72ae735c45c5ab8543	17	10 | same | t    | t
@@ -146,11 +147,19 @@ test/expected/agg/plan_inval_1.out	cc4291731ad24fd99ca85e6cab630162386ada92	17	a
 test/expected/agg/plan/tables_1.out	a1de4d3fcc0ea5fe62a6f71958da8515d3e1bd6e	19	Lookup Joins: ANY_subquery (subquery) (semi)
 test/expected/agg/plan/tables_1.out	e27dc9de096ede2f9088587ed6eb69289afab2e5	19	plan                  | result_rows | vs_normal_plan
 test/expected/agg/preserved_where_1.out	1620e547ae2fe412ad843d6cd7e06295e86c80a1	17	t      | t        |           0
-test/expected/agg/raising_unnest_join_1.out	064d8fe348fa5cf1ab892f1a59088806937a5ef9	17 18	fe_first_c: Top-N                        | t    | t    | []
-test/expected/agg/raising_unnest_join_1.out	136f5efc389f2f2fd3a2f009569a8f94e1696306	17 18	raising division beside a one-row dimension probed by the sift_col index | t
-test/expected/agg/raising_unnest_join_1.out	480cd178676df8cb0ba4fe60b539fa59e8c2e6de	17 18	p3r: WHERE EXISTS beside an inner join PostgreSQL may run first          | t
-test/expected/agg/raising_unnest_join_1.out	6cab2f7aa74eb28647a9bcd427a418a0dbf4d8f0	17 18	fe_first_c: semi join                    | t    | t    | [{"count": 0}]
-test/expected/agg/raising_unnest_join_1.out	a412d15ecffb56165229bf38a172e3678fa300f2	17 18	fe_first_c: hash join, fresh statistics  | t    | t    | []
+test/expected/agg/raising_unnest_join_1.out	02df49ebcbb57c14a1bd1460a651a71c32211333	17	facts_tn: outer WHERE drops raising row      | t    | t    | [{"id": 12, "kind"
+test/expected/agg/raising_unnest_join_1.out	0c8b655e34fe17804e8aa2f1177fb83c592a81ac	17	EXISTS unnest, unmatched LEFT JOIN, ON-only cast | t    | t    | [{"n": 24, "nd
+test/expected/agg/raising_unnest_join_1.out	0d26f3652dd83ca4e6fcc155c57204db7775969d	17	lateral FULL JOIN, ON-only cast, matched row | t    | t    | 22023 cannot cast
+test/expected/agg/raising_unnest_join_1.out	21f8ae7711c94597f932a983408a15f6cc33d34b	17	facts_fn: LEFT JOIN keyed on -> bigint cast, raising row  | t    | t    | 22023
+test/expected/agg/raising_unnest_join_1.out	59ab6211b4f9d02a6f96a7c988c547cf7ec1fac8	17	facts_tn1: outer WHERE drops raising row     | t    | t    | [{"id": 12, "kind"
+test/expected/agg/raising_unnest_join_1.out	60925eb4d37112f42d97e28fa38b5c6f5cc85e0f	17	facts_fn: LEFT JOIN keyed on -> bigint cast  | t    | t    | [{"name": "n1", "c
+test/expected/agg/raising_unnest_join_1.out	89f2240397c114453f862f56a1b63a9a5bc57823	17	LEFT LATERAL of no element, ON-only cast | t    | t    | [{"k": "x", "kind": "k
+test/expected/agg/raising_unnest_join_1.out	9b33f85d5e76f8b47b55525a7d78e712c04d80ac	17	facts_tn: Top-N, raising cast second sort key    | t    | t    | 22023 cannot c
+test/expected/agg/raising_unnest_join_1.out	9d7e771301cf6a8d404861729d6c5fc79cad8bf4	17	element-keyed LEFT JOIN, ON-only cast, matched | t    | t    | 22023 cannot cas
+test/expected/agg/raising_unnest_join_1.out	adf8aa6ec32cd6158b71e00d915470edfc64a7e0	17	LEFT LATERAL of no element, grouped cast | t    | t    | 22023 cannot cast json
+test/expected/agg/raising_unnest_join_1.out	be973ce2b686017d51a4aeb6d8470e1320823df0	17	element-keyed LEFT JOIN, ON-only cast, unmatched | t    | t    | [{"tk": 50, "k
+test/expected/agg/raising_unnest_join_1.out	d69512533a2f8f445713a3dae14fb8614f14c254	17	facts_tn1: Top-N, raising cast second sort key   | t    | t    | 22023 cannot c
+test/expected/agg/raising_unnest_join_1.out	f72cdb40577385300d95e459c3000269b362b198	17	lateral FULL JOIN, cheaper condition before the cast | t    | t    | [{"k": "w"
 test/expected/agg/raw_value_children_1.out	1f21d12106ba3b329111872ee90eea29f789855a	17	int out of range | t    | t    | 22003 integer out of range
 test/expected/agg/raw_value_children_1.out	2353af1f3580ca0f26d0af68254ac3453f5275e8	17	union all, filter, key | t    | t    | [{"k": 0, "n": 1554, "category": "low"},
 test/expected/agg/raw_value_children_1.out	29011e0c208f895d9662ac9f3943403c794d497e	17	bigint out of range | t    | t    | 22003 bigint out of range

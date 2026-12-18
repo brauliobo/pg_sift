@@ -105,12 +105,10 @@ query_own_raises(const Query *q, Index direct, bool rest_covered, bool skip_tlis
 	foreach_node(RangeTblEntry, rte, chk->rtable)
 		if (agg_query_expr_may_raise(&no_quals, (Node *) list_make5(rte->functions, rte->values_lists,
 																	rte->securityQuals, rte->tablesample,
-																	rte->tablefunc)) ||
-			(sift_rte_groupexprs(rte) != NIL &&
-			 agg_query_expr_may_raise(&no_quals, (Node *) sift_rte_groupexprs(rte)) &&
-			 !(direct && rest_covered && !rw->where_raises &&
-			   sift_cte_groups_quiet_after_input(q, sift_rte_groupexprs(rte), rw->body, direct))))
+																	rte->tablefunc)))
 			return (*pre_scan_raises = true), true;
+	if (sift_cte_groups_raise(q, chk, &no_quals, rw->body, direct, direct && rest_covered && !rw->where_raises))
+		return (*pre_scan_raises = true), true;
 	other = list_make5(chk->rtable, chk->jointree, chk->setOperations, chk->limitOffset, chk->limitCount);
 	if (agg_limit_raises(chk->limitCount) || agg_limit_raises(chk->limitOffset) ||
 		agg_query_qual_may_raise(chk, (Node *) other))

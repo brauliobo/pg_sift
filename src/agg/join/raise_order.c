@@ -3,6 +3,8 @@
  */
 #include "postgres.h"
 
+#include <math.h>
+
 #include "access/nbtree.h"
 #include "access/transam.h"
 #include "catalog/pg_am_d.h"
@@ -492,11 +494,17 @@ sorted_beaten(PlannerInfo *root, RelOptInfo *out, Path *s, List *winners)
 	foreach_ptr(Path, q, winners)
 	{
 		const bool	same_or_better_keys = pathkeys_contained_in(s->pathkeys, q->pathkeys);
-		const bool	cost_beats = same_or_better_keys ? q->total_cost < s->total_cost : q->total_cost * 1.02 <= s->total_cost;
 #if PG_VERSION_NUM >= 180000
+		const bool	cost_beats = same_or_better_keys ? q->total_cost < s->total_cost : q->total_cost * 1.02 <= s->total_cost;
 		const bool	not_more_disabled = q->disabled_nodes <= s->disabled_nodes;
 #else
-		const bool	not_more_disabled = !sift_path_disabled(q) || sift_path_disabled(s);
+		/* PG17 encodes disabled nodes as multiples of disable_cost in total_cost; strip them before applying the 1.02 factor. */
+		const double dq = floor(q->total_cost / disable_cost);
+		const double ds = floor(s->total_cost / disable_cost);
+		const Cost	rq = q->total_cost - dq * disable_cost;
+		const Cost	rs = s->total_cost - ds * disable_cost;
+		const bool	not_more_disabled = dq <= ds;
+		const bool	cost_beats = dq < ds || (dq == ds && (same_or_better_keys ? rq < rs : rq * 1.02 <= rs));
 #endif
 
 		if (cost_beats && not_more_disabled && (q->parallel_safe || !s->parallel_safe || !out->consider_parallel) &&

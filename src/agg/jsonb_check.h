@@ -13,7 +13,8 @@ extern List *sift_agg_fact_numeric_paths(AggPlan *p);
 extern bool sift_agg_json_check_safe(const AggPlan *p, const SiftAggCol *c);
 extern bool sift_agg_json_check_vatt_safe(const AggPlan *p, int attno);
 
-/* Returns a copy of node with proven non-raising JSONB casts replaced by null constants of the same type, preserving all other potential errors. */
+/* Returns a copy of node with proven non-raising JSONB casts replaced by quiet external params of the same type, preserving all other potential errors. */
+extern Node *sift_agg_quiet_param(const Node *n);
 extern Node *sift_agg_strip_safe_json_casts(AggPlan *p, Node *node);
 
 /* Expected jsonb_typeof() result ("array" or "object") for a JSONB element SRF, or NULL for any other function. */

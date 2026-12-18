@@ -6,6 +6,7 @@
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
+#include "optimizer/tlist.h"
 #include "parser/parsetree.h"
 #include "utils/date.h"
 #include "utils/fmgroids.h"
@@ -314,8 +315,8 @@ sift_cte_remap_reader_expr(Node *expr, const Query *body, Index rti, int depth, 
 	return cx.ok;
 }
 
-bool
-sift_cte_groups_quiet_after_input(const Query *q, List *groups, const Query *body, Index rti)
+static bool
+groups_quiet_after_input(const Query *q, List *groups, const Query *body, Index rti)
 {
 	const List *from = q->jointree != NULL ? q->jointree->fromlist : NIL;
 
@@ -334,6 +335,52 @@ sift_cte_groups_quiet_after_input(const Query *q, List *groups, const Query *bod
 			return false;
 	}
 	return true;
+}
+
+#if PG_VERSION_NUM < 180000
+static Node *
+strip_quiet_groups_mutator(Node *n, const List *groups)
+{
+	if (n == NULL)
+		return NULL;
+	foreach_ptr(Node, g, groups)
+		if (equal(n, g))
+			return sift_agg_quiet_param(n);
+	return expression_tree_mutator(n, strip_quiet_groups_mutator, unconstify(List *, groups));
+}
+#endif
+
+/* True if GROUP BY expressions in chk may raise and are not proven quiet by body's WHERE; on PG17 strips proven-quiet groups from targetList/havingQual. */
+bool
+sift_cte_groups_raise(const Query *q, Query *chk, Query *no_quals, const Query *body, Index direct, bool can_prove_quiet)
+{
+#if PG_VERSION_NUM >= 180000
+	foreach_node(RangeTblEntry, rte, chk->rtable)
+		if (sift_rte_groupexprs(rte) != NIL &&
+			agg_query_expr_may_raise(no_quals, (Node *) sift_rte_groupexprs(rte)) &&
+			!(can_prove_quiet && groups_quiet_after_input(q, sift_rte_groupexprs(rte), body, direct)))
+			return true;
+#else
+	if (chk->groupClause != NIL)
+	{
+		List	   *groups = NIL;
+
+		foreach_node(SortGroupClause, sgc, chk->groupClause)
+			groups = lappend(groups, get_sortgroupclause_expr(sgc, chk->targetList));
+		if (groups != NIL && agg_query_expr_may_raise(no_quals, (Node *) groups))
+		{
+			if (!(can_prove_quiet && groups_quiet_after_input(q, groups, body, direct)))
+			{
+				list_free(groups);
+				return true;
+			}
+			chk->targetList = (List *) strip_quiet_groups_mutator((Node *) chk->targetList, groups);
+			chk->havingQual = strip_quiet_groups_mutator(chk->havingQual, groups);
+		}
+		list_free(groups);
+	}
+#endif
+	return false;
 }
 
 static bool

@@ -327,6 +327,7 @@ TESTING_REGRESS += agg/raising_safety
 TESTING_REGRESS += agg/raising_safety_f1
 TESTING_REGRESS += agg/raising_support_calls
 TESTING_REGRESS += agg/raising_unnest_join
+TESTING_REGRESS += agg/raising_unnest_join_dims
 TESTING_REGRESS += agg/range/unary
 TESTING_REGRESS += agg/range/values
 TESTING_REGRESS += agg/raw_value_children_f1
