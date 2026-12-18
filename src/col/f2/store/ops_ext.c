@@ -31,6 +31,7 @@
 #include "col/f2/agg/two_preagg.h"
 #include "col/f2/agg/two_scope.h"
 #include "col/f2/agg/unnest/run.h"
+#include "col/f2/agg/unnest/two_stream.h"
 #include "core/granule_rows.h"
 #include "core/memtrack.h"
 
@@ -640,6 +641,7 @@ const SiftJsonbOps sift_f2_jsonb_ops = {
 	.two_lookup_distinct_ok = two_preagg_lookup_distinct_ok,
 	.two_gran_set_new = two_preagg_gran_set_new,
 	.two_scope_eligible = sift_agg_two_scope_eligible,
+	.two_stream_specs = sift_two_stream_specs,
 	.two_scope_level = sift_agg_two_scope_level,
 	.unnest_par = &sift_f2_unnest_par_ops
 };

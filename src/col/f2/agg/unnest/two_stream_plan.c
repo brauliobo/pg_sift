@@ -19,6 +19,7 @@
 #include "agg/unnest/cells_int.h"
 #include "col/f2/agg/unnest/run.h"
 #include "col/f2/agg/unnest/two_stream.h"
+#include "core/bounds.h"
 #include "core/popcount.h"
 
 static const Node *
@@ -80,38 +81,18 @@ stream_tests_ok(const SiftAggExt *x)
 		agg_node_quiet((Node *) x->stream_arrays);
 }
 
-bool
-sift_two_stream_arm(StreamArm *arm, PlanState *node, int id_attno, int nout)
+/* the inner aggregate of an arm, as planned, is one a stream folds: avg/count over a recordset unnest, keys it can hash, no raising tests */
+static bool
+stream_spec_ok(const SiftAggSpec *spec)
 {
-	CustomScanState *css;
-	SiftAggState *st;
-	const SiftAggSpec *spec;
-	const SiftAggExt *x;
+	const SiftAggExt *x = spec->ext;
 
-	if (id_attno <= 0 || id_attno > nout || ExecGetResultType(node)->natts != nout)
-		return false;
-	if (IsA(node, SubqueryScanState))
-	{
-		if (node->qual != NULL)
-			return false;
-		arm->sub_tlist = node->plan->targetlist;
-		node = ((SubqueryScanState *) node)->subplan;
-	}
-	if (!IsA(node, CustomScanState) || node->qual != NULL || node->chgParam != NULL)
-		return false;
-	css = (CustomScanState *) node;
-	if (strcmp(css->methods->CustomName, "Sift Aggregate") != 0)
-		return false;
-	arm->state = st = (SiftAggState *) css;
-	spec = st->spec;
-	x = spec->ext;
-	if (st->ran || st->arm.started || x == NULL || !x->unnest || x->elem.semi || x->elem.fn != SAGG_E_RECORDSET ||
+	sift_phase_visit(sift_resource_id(agg_two_stream_specs, stream_spec_ok_visits, count));
+	if (x == NULL || !x->unnest || x->elem.semi || x->elem.fn != SAGG_E_RECORDSET ||
 		x->row_tests || x->series.lo || x->quals_first || x->key_raises || x->jexpr_row || x->late_joined ||
 		x->late_where != NIL || spec->par_strategy || spec->rows || spec->topk || spec->nsets || spec->nfuncs ||
 		spec->affine || spec->scope_weights != NULL || spec->tid_range || OidIsValid(spec->text_indexoid) ||
-		spec->naggs < 1 || spec->naggs > STREAM_MAX_AGGS || st->nsources != 1 || st->sources[0].nrt != 0 ||
-		st->sources[0].spec != spec || st->sources[0].ops->jsonb == NULL ||
-		st->sources[0].ops->jsonb->unnest_run != sift_agg_unnest_run || !stream_tests_ok(x))
+		spec->naggs < 1 || spec->naggs > STREAM_MAX_AGGS || !stream_tests_ok(x))
 		return false;
 	foreach_ptr(Node, q, x->elem_where)
 		if (agg_node_may_raise(q))
@@ -149,6 +130,37 @@ sift_two_stream_arm(StreamArm *arm, PlanState *node, int id_attno, int nout)
 				return false;
 		}
 	}
+	return true;
+}
+
+bool
+sift_two_stream_arm(StreamArm *arm, PlanState *node, int id_attno, int nout)
+{
+	CustomScanState *css;
+	SiftAggState *st;
+	const SiftAggSpec *spec;
+
+	sift_phase_visit(sift_resource_id(agg_two_stream_specs, stream_arm_visits, count));
+	if (id_attno <= 0 || id_attno > nout || ExecGetResultType(node)->natts != nout)
+		return false;
+	if (IsA(node, SubqueryScanState))
+	{
+		if (node->qual != NULL)
+			return false;
+		arm->sub_tlist = node->plan->targetlist;
+		node = ((SubqueryScanState *) node)->subplan;
+	}
+	if (!IsA(node, CustomScanState) || node->qual != NULL || node->chgParam != NULL)
+		return false;
+	css = (CustomScanState *) node;
+	if (strcmp(css->methods->CustomName, "Sift Aggregate") != 0)
+		return false;
+	arm->state = st = (SiftAggState *) css;
+	spec = st->spec;
+	if (st->ran || st->arm.started || !stream_spec_ok(spec) || st->nsources != 1 || st->sources[0].nrt != 0 ||
+		st->sources[0].spec != spec || st->sources[0].ops->jsonb == NULL ||
+		st->sources[0].ops->jsonb->unnest_run != sift_agg_unnest_run)
+		return false;
 	if (!arm_output(arm, node->plan->targetlist, nout))
 		return false;
 	arm->id = arm->out[id_attno - 1].slot;
@@ -489,23 +501,29 @@ same_member_slots(const List *members, const List *base)
 	return true;
 }
 
+/* two arms read the same rows of the same unnest: equal quals, tests, streams and probes */
+static bool
+same_spec_rows(const SiftAggSpec *p, const SiftAggSpec *bp)
+{
+	const SiftAggExt *x = p->ext, *y = bp->ext;
+
+	return same_tests(x, y) && same_streams(x, y) && equal(p->indexqual, bp->indexqual) &&
+		equal(p->vqual, bp->vqual) && equal(p->jsonqual, bp->jsonqual) && same_member_slots(p->jmembers, bp->jmembers) &&
+		equal(x->where, y->where) && same_scan_exprs(x->heap_where, y->heap_where) && equal(x->elem_where, y->elem_where) &&
+		equal(x->late_probe, y->late_probe);
+}
+
 static bool
 same_source(const SiftAggState *st, const SiftAggState *base)
 {
 	const SiftAggScanSrc *s = st->sources, *b = base->sources;
 	const SiftAggSpec *p = st->spec, *bp = base->spec;
-	const SiftAggExt *x = p->ext, *y = bp->ext;
 	const SiftAggScopeRoute *r = p->route, *br = bp->route;
 	const bool	s_star = r != NULL && r->keys == NULL;
 	const bool	b_star = br != NULL && br->keys == NULL;
 	const bool	star_route = s_star && b_star && p->marker == NULL && bp->marker == NULL;
 
-	if (s->heap != b->heap || s->index != b->index || !same_tests(x, y) || !same_streams(x, y) ||
-		!equal(p->indexqual, bp->indexqual) ||
-		!equal(p->vqual, bp->vqual) || !equal(p->jsonqual, bp->jsonqual) || !same_member_slots(p->jmembers, bp->jmembers) ||
-		!equal(x->where, y->where) || !same_scan_exprs(x->heap_where, y->heap_where) || !equal(x->elem_where, y->elem_where) ||
-		!equal(x->late_probe, y->late_probe) ||
-		s_star != b_star ||
+	if (s->heap != b->heap || s->index != b->index || !same_spec_rows(p, bp) || s_star != b_star ||
 		(star_route
 		 ? (r->summary_oid != br->summary_oid || r->ord != br->ord)
 		 : ((s->router != NULL) != (b->router != NULL) ||
@@ -537,6 +555,39 @@ sift_two_stream_match(StreamPlan *plan)
 			spec->ext->ndims > base->ext->ndims ||
 			!sift_agg_col_same(&spec->key[arm->id], &base->key[plan->base->id]))
 			return keep_prefix(plan, a);
+	}
+	return true;
+}
+
+/*
+ * The planned arms fold in one stream: every inner aggregate is one a stream folds, over the same rows of the same index
+ * and route, with the aggregates of the richest arm. The executor still checks the plan states (sift_two_stream_match).
+ */
+bool
+sift_two_stream_specs(const SiftAggSpec *const *specs, int n)
+{
+	const SiftAggSpec *base = NULL;
+
+	sift_phase_visit(sift_resource_id(agg_two_stream_specs, stream_specs_visits, count));
+	if (n < 2 || n > 32 || sift_agg_exact_float)
+		return false;
+	for (int a = 0; a < n; a++)
+	{
+		if (!stream_spec_ok(specs[a]))
+			return false;
+		if (base == NULL || sift_two_stream_rank(specs[a]) > sift_two_stream_rank(base))
+			base = specs[a];
+	}
+	for (int a = 0; a < n; a++)
+	{
+		const SiftAggSpec *spec = specs[a];
+		const SiftAggScopeRoute *r = spec->route, *br = base->route;
+
+		if (spec->relid != base->relid || spec->is_table != base->is_table || !same_spec_rows(spec, base) ||
+			(r == NULL) != (br == NULL) ||
+			(r != NULL && (r->summary_oid != br->summary_oid || r->ord != br->ord || !equal(r->keys, br->keys))) ||
+			spec->naggs != base->naggs || spec->nfcols != base->nfcols || spec->ext->ndims > base->ext->ndims)
+			return false;
 	}
 	return true;
 }

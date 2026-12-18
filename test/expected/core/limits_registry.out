@@ -446,6 +446,9 @@ agg.topn.frontier|f2_agg_topn_open.visits|count|observed|agg_topn/frontier
 agg.topn.frontier|part_of.visits|count|observed|agg_topn/frontier
 agg.topn.frontier|tourn_page_frontier.visits|count|observed|agg_topn/frontier
 agg.topn.winners|win_add.visits|count|observed|agg_topn/winners
+agg.two.stream_specs|stream_arm.visits|count|observed|agg_two/stream_specs
+agg.two.stream_specs|stream_spec_ok.visits|count|observed|agg_two/stream_specs
+agg.two.stream_specs|stream_specs.visits|count|observed|agg_two/stream_specs
 bm25.build.partition|merge_samples.visits|count|observed|bm25_build/partition
 bm25.build.partition|next_sample.visits|count|observed|bm25_build/partition
 bm25.build.partition|open_samples.visits|count|observed|bm25_build/partition
@@ -1368,7 +1371,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|observed|table_vacuum/rewrite
 table.visibility.pending|pending_dead.visits|count|observed|table_visibility/pending
 table.visibility.probe|pd_next.visits|count|observed|table_visibility/probe
 table.visibility.probe|pd_pages.visits|count|observed|table_visibility/probe
-(994 rows)
+(997 rows)
 SELECT count(*) AS mismatches FROM sift._test_phases()
 WHERE explanation->0 IS DISTINCT FROM jsonb_build_object(
 	'Schema Version', 1, 'Schema Digest', schema_digest, 'Operation ID', regexp_replace(phase_id, '[.][^.]+$', ''),
@@ -1457,6 +1460,9 @@ agg.topn.frontier|f2_agg_topn_open.visits|count|
 agg.topn.frontier|part_of.visits|count|
 agg.topn.frontier|tourn_page_frontier.visits|count|
 agg.topn.winners|win_add.visits|count|
+agg.two.stream_specs|stream_arm.visits|count|
+agg.two.stream_specs|stream_spec_ok.visits|count|
+agg.two.stream_specs|stream_specs.visits|count|
 bm25.build.partition|merge_samples.visits|count|
 bm25.build.partition|next_sample.visits|count|
 bm25.build.partition|open_samples.visits|count|
@@ -2379,7 +2385,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|
 table.visibility.pending|pending_dead.visits|count|
 table.visibility.probe|pd_next.visits|count|
 table.visibility.probe|pd_pages.visits|count|
-(994 rows)
+(997 rows)
 SET sift.test_limits = 'scope_batch_granules=2,scope_batch_bytes=4,scope_pool_inline=8,tourn_k=3,topn_frontier=2,bm25_merge_inputs=3';
 SELECT resource_id, bound FROM sift._test_phases('{
 	"claim_end":3,"cursor":0,"batch_grant":5,"pool_grant":9,

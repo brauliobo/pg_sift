@@ -232,7 +232,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `76e0dd49da46663ba3bc012fc7099b625eb828d8b21e3a070b81acc933b0db41`.
+Schema 1, `423a5293e47d92abf2988165de67c9e992070b511faef96db7b176f70361d404`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -406,6 +406,9 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `agg.summary.stage` | `emit_one_target.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/two_scope/emit.c@emit_one_target` | `agg_summary/stage` |
 | `col.unnest.schedule` | `par_morsel_stream.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/unnest/morsel.c@par_morsel_stream` | `col_unnest/schedule` |
 | `col.unnest.schedule` | `par_plan_stream.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/unnest/morsel.c@par_plan_stream` | `col_unnest/schedule` |
+| `agg.two.stream_specs` | `stream_specs.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/unnest/two_stream_plan.c@sift_two_stream_specs` | `agg_two/stream_specs` |
+| `agg.two.stream_specs` | `stream_spec_ok.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/unnest/two_stream_plan.c@stream_spec_ok` | `agg_two/stream_specs` |
+| `agg.two.stream_specs` | `stream_arm.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/unnest/two_stream_plan.c@sift_two_stream_arm` | `agg_two/stream_specs` |
 | `col.lookup.validation` | `validation_cache.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/two_preagg_derived.c@validation_cache` | `col_lookup/validation` |
 | `col.build.stage` | `range_reserve.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/commit.c@range_reserve` | `col_build/stage` |
 | `col.build.stage` | `f2_build_stage_begin.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/commit.c@sift_f2_build_stage_begin` | `col_build/stage` |

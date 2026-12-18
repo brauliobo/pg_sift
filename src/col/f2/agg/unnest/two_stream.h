@@ -49,7 +49,15 @@ struct SiftAggPipe;
 extern bool sift_two_stream_date_key(const SiftAggExt *x, const Node *n, const struct SiftAggPipe *dims);
 extern bool sift_two_stream_arm(StreamArm *arm, PlanState *node, int id_attno, int nout);
 extern bool sift_two_stream_match(StreamPlan *plan);
+extern bool sift_two_stream_specs(const SiftAggSpec *const *specs, int n);
 extern bool sift_two_stream_bind(StreamPlan *plan);
+
+/* the arm a stream reads its rows and lookups through: the one with the most dimensions, then keys */
+static inline int
+sift_two_stream_rank(const SiftAggSpec *spec)
+{
+	return spec->ext->ndims * (SIFT_AGG_MAX_KEYS + 1) + spec->nkeys;
+}
 
 static inline void
 sift_two_stream_ht_reset(uint32 *ht, uint32 ht_mask, uint32 *count, bool *ht_dirty)

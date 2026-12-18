@@ -167,6 +167,9 @@
 	X(agg_summary_stage_emit_one_target_visits, agg_summary_stage, count, observed, sum, visit, "emit_one_target.visits", NULL, "report", "col/f2/agg/two_scope/emit.c@emit_one_target", "") \
 	X(col_unnest_schedule_par_morsel_stream_visits, col_unnest_schedule, count, observed, sum, visit, "par_morsel_stream.visits", NULL, "report", "col/f2/agg/unnest/morsel.c@par_morsel_stream", "") \
 	X(col_unnest_schedule_par_plan_stream_visits, col_unnest_schedule, count, observed, sum, visit, "par_plan_stream.visits", NULL, "report", "col/f2/agg/unnest/morsel.c@par_plan_stream", "") \
+	X(agg_two_stream_specs_stream_specs_visits, agg_two_stream_specs, count, observed, sum, visit, "stream_specs.visits", NULL, "report", "col/f2/agg/unnest/two_stream_plan.c@sift_two_stream_specs", "") \
+	X(agg_two_stream_specs_stream_spec_ok_visits, agg_two_stream_specs, count, observed, sum, visit, "stream_spec_ok.visits", NULL, "report", "col/f2/agg/unnest/two_stream_plan.c@stream_spec_ok", "") \
+	X(agg_two_stream_specs_stream_arm_visits, agg_two_stream_specs, count, observed, sum, visit, "stream_arm.visits", NULL, "report", "col/f2/agg/unnest/two_stream_plan.c@sift_two_stream_arm", "") \
 	X(col_lookup_validation_validation_cache_visits, col_lookup_validation, count, observed, sum, visit, "validation_cache.visits", NULL, "report", "col/f2/agg/two_preagg_derived.c@validation_cache", "") \
 	X(col_build_stage_range_reserve_visits, col_build_stage, count, observed, sum, visit, "range_reserve.visits", NULL, "report", "col/f2/build/commit.c@range_reserve", "") \
 	X(col_build_stage_f2_build_stage_begin_visits, col_build_stage, count, observed, sum, visit, "f2_build_stage_begin.visits", NULL, "report", "col/f2/build/commit.c@sift_f2_build_stage_begin", "") \

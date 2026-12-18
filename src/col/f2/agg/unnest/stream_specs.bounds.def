@@ -1,0 +1,37 @@
+{
+  "operation": "agg.two",
+  "feature": "Streamed multi-arm rollup planning",
+  "variant": "stream_specs",
+  "entry": "col/f2/agg/unnest/two_stream_plan.c@sift_two_stream_specs",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "stream_specs",
+  "phase": "stream_specs",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/agg/unnest/two_stream_plan.c@sift_two_stream_specs",
+    "col/f2/agg/unnest/two_stream_plan.c@stream_spec_ok",
+    "col/f2/agg/unnest/two_stream_plan.c@sift_two_stream_arm"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "col/f2/agg/unnest/two_stream_plan.c@sift_two_stream_specs",
+  "sites": {
+    "stream_spec_ok.visits": "col/f2/agg/unnest/two_stream_plan.c@stream_spec_ok",
+    "stream_arm.visits": "col/f2/agg/unnest/two_stream_plan.c@sift_two_stream_arm"
+  },
+  "resources": [
+    ["stream_specs.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["stream_spec_ok.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["stream_arm.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "agg_two/stream_specs",
+  "fixture": "test/sql/agg/two/arm3_shared_scan_cost.sql",
+  "path": "Streamed multi-arm rollup planning",
+  "oracle": "exact query results",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

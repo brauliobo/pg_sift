@@ -774,9 +774,7 @@ spine_supported(List *dim, int nout)
 static int
 base_rank(const StreamArm *arm)
 {
-	const SiftAggSpec *spec = arm->state->spec;
-
-	return spec->ext->ndims * (SIFT_AGG_MAX_KEYS + 1) + spec->nkeys;
+	return sift_two_stream_rank(arm->state->spec);
 }
 
 static void
