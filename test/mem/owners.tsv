@@ -3516,6 +3516,8 @@ col/f2/agg/two_preagg_spine.c	allocate*2	two_preagg_scratch_vec
 col/f2/agg/two_preagg_spine.c	allocate*2 loop*3	two_preagg_probe_spine_cached
 col/f2/agg/two_preagg_spine.c	loop	add_jexpr_attr eval_two_jexpr plan_mult_invariant two_preagg_bind_jexpr_part two_preagg_const_keys two_preagg_probe_spine two_preagg_put_ext_keys two_preagg_spine_close two_preagg_verify_jexpr_gran
 col/f2/agg/two_preagg_spine.c	loop*3	init_one_two_jexpr two_preagg_find_month_leaf two_preagg_joins_ok
+col/f2/agg/two_preagg_star_read.c	allocate loop	in_values
+col/f2/agg/two_preagg_star_read.c	loop	spec_key two_preagg_star_read_spec
 col/f2/agg/two_scope/collect.c	allocate*2 loop*2	two_scope_prepare_dim_filters
 col/f2/agg/two_scope/collect.c	loop	cube_slots_exact
 col/f2/agg/two_scope/collect.c	loop*2	out_dim_keys_eq

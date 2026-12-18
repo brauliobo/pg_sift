@@ -352,14 +352,17 @@ shared_probe_granule_cb(void *arg, const SiftF2GranOffer *o)
 
 /*
  * Cost one shared selective raw stream against whole-part stored cubes before opening any
- * stored payload, in units of one stored cube page. A stored read decodes and star-checks the
- * cells of every entity in the cube, while the stream reads the unpruned base pages and folds
- * only the surviving rows: few rows per selected entity stream cheaper, many rows per selected
- * entity read the cube cheaper. In cache a surviving row costs about 1.7 us and a cube page
- * about 160 us on calendar-month rollups with list lookups.
+ * stored payload, in units of one stored cube page. A stored read still reads every cube page
+ * but decodes and star-checks only the cell blocks of the selected entities, a share that whole
+ * blocks round up to a few times the star's selectivity. The stream reads the unpruned base
+ * pages and folds only the surviving rows: few rows per selected entity stream cheaper, many
+ * rows per selected entity read the cube cheaper. In cache a surviving row costs about 1.7 us and
+ * a fully decoded cube page about 160 us on calendar-month rollups with list lookups.
  */
 #define TWO_STREAM_BASE_PAGE_COST 0.4
 #define TWO_STREAM_ROW_COST 0.011
+#define TWO_STORED_READ_SHARE 0.3
+#define TWO_STORED_BLOCK_ROUNDING 3.5
 
 static bool
 shared_rollup_worth_stored(const TwoSharedScan *sh, Relation heap, Relation index)
@@ -417,7 +420,8 @@ shared_rollup_worth_stored(const TwoSharedScan *sh, Relation heap, Relation inde
 		return true;
 	base_pages = Max((double) RelationGetNumberOfBlocks(index), 1.0);
 	stream_cost = base_pages * (0.08 + 0.92 * star_sel) * TWO_STREAM_BASE_PAGE_COST + star_sel * base_rows * TWO_STREAM_ROW_COST;
-	stored_cost = (double) joint_cube_pages;
+	stored_cost = joint_cube_pages * (TWO_STORED_READ_SHARE +
+									  (1.0 - TWO_STORED_READ_SHARE) * Min(1.0, star_sel * TWO_STORED_BLOCK_ROUNDING));
 	return stored_cost <= stream_cost;
 }
 

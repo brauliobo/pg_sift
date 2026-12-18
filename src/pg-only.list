@@ -607,6 +607,7 @@ col/f2/agg/two_preagg_shared.c
 col/f2/agg/two_preagg_shared_int.h
 col/f2/agg/two_preagg_shared_run.c
 col/f2/agg/two_preagg_spine.c
+col/f2/agg/two_preagg_star_read.c
 col/f2/agg/two_scope.h
 col/f2/agg/two_scope/collect.c
 col/f2/agg/two_scope/emit.c
@@ -1084,6 +1085,7 @@ col/f2/preagg/v2_compact.h
 col/f2/preagg/v2_compat.h
 col/f2/preagg/v2_int.h
 col/f2/preagg/v2_read.c
+col/f2/preagg/v2_read.h
 col/f2/preagg/v2_soa.bounds.def
 col/f2/preagg/v2_soa.c
 col/f2/preagg/v2_soa.h

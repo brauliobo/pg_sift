@@ -358,6 +358,15 @@ typedef struct TwoPullProgress
 	bool		gran_bailed;
 } TwoPullProgress;
 
+/* The distinct values of one integer IN predicate in order, for the spans of a star read */
+typedef struct TwoStarIn
+{
+	const void *src;
+	int			nsrc;
+	const int64 *vals;
+	uint16		n;
+} TwoStarIn;
+
 typedef struct TwoPreaggCtx
 {
 	struct TwoGranSet *served;
@@ -405,6 +414,7 @@ typedef struct TwoPreaggCtx
 	List	   *validations;
 	MemoryContext gcx;
 	MemoryContext gran_scratch_cx;
+	TwoStarIn  *star_in;
 	TwoPreaggBatch *batch;
 	TwoSharedScan *shared;
 	uint64		part_gen;
@@ -496,7 +506,11 @@ extern bool two_preagg_ctx_init(TwoPreaggCtx *ctx, UnRun *u, const SiftAggSpec *
 								struct SiftAggStarRun *star, List *shared_stored, TwoSharedScan *shared);
 extern void two_preagg_ctx_finish(TwoPreaggCtx *ctx);
 extern void two_preagg_shared_read_gran(TwoSharedScan *shared, Relation rel, uint64 part_gen,
-										const SiftPreaggPart *pp, int cube, uint32 slot, SiftPreaggGran *out);
+										const SiftPreaggPart *pp, int cube, uint32 slot,
+										const struct SiftPreaggReadSpec *spec, uint64 spec_key, SiftPreaggGran *out);
+extern const struct SiftPreaggReadSpec *two_preagg_star_read_spec(TwoPreaggCtx *ctx, const SiftF2GranOffer *o,
+																  const SiftPreaggCubeDesc *cd,
+																  struct SiftPreaggReadSpec *spec, uint64 *key);
 extern bool two_preagg_shared_open_part(TwoSharedScan *shared, Relation rel, Snapshot snap,
 										const SiftPreaggStored *stored, const SiftDerivedRecord *record,
 										const SiftPart **part_out, struct SiftDerivedListPart **derived_out,

@@ -24,6 +24,7 @@
 #include "col/f2/agg/two_preagg_derived.h"
 #include "col/f2/agg/unnest/int.h"
 #include "col/f2/preagg/delta.h"
+#include "col/f2/preagg/v2_soa.h"
 #include "col/f2/pred/pred.h"
 #include "core/steps.h"
 
@@ -774,6 +775,13 @@ two_preagg_try_cube(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 		Relation	read_rel = pb->derived != NULL ? pb->derived->source : pb->stored != NULL ? pb->stored->index : o->rel;
 		const uint64 read_gen = pb->record != NULL ? pb->record->link.derived_gen : o->desc->part_gen;
 		const uint32 read_slot = sift_preagg_stored_slot(pb->record, o->g);
+		const bool	subtract = pb->stored != NULL && pb->stored->live && pb->stored->granularity == SIFT_PREAGG_GRANULE &&
+			(o->dead != NULL || o->pend_hit || o->patch != NULL ||
+			 (pb->record != NULL && (pb->record->link.src_ndead > 0 || (pb->record->link.flags & SIFT_DERIVED_BATCH_CD))));
+		SiftPreaggReadSpec spec;
+		uint64		spec_key = 0;
+		const SiftPreaggReadSpec *star = subtract || pb->pp->wire_layout != SIFT_PAG_WIRE_SOA
+			? NULL : two_preagg_star_read_spec(ctx, o, cd, &spec, &spec_key);
 
 		if (sync)
 		{
@@ -784,13 +792,20 @@ two_preagg_try_cube(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 			gran_cx = sift_mem_allocset_create(ctx->gcx, "sift agg two preagg granule");
 		old = MemoryContextSwitchTo(gran_cx);
 		if (ctx->shared != NULL)
-			two_preagg_shared_read_gran(ctx->shared, read_rel, read_gen, pb->pp, pb->cube, read_slot, &gran);
+			two_preagg_shared_read_gran(ctx->shared, read_rel, read_gen, pb->pp, pb->cube, read_slot, star, spec_key, &gran);
+		else if (star != NULL)
+		{
+			sift_preagg_gran_read_projected(read_rel, pb->pp, pb->cube, read_slot, star, &gran);
+			gran.read_key = spec_key;
+		}
 		else
 			sift_preagg_gran_read_view(read_rel, pb->pp, pb->cube, read_slot, &gran);
-		if (gran.ncells > 0 && pb->stored != NULL && pb->stored->live &&
-			pb->stored->granularity == SIFT_PREAGG_GRANULE &&
-			(o->dead != NULL || o->pend_hit || o->patch != NULL ||
-			 (pb->record != NULL && (pb->record->link.src_ndead > 0 || (pb->record->link.flags & SIFT_DERIVED_BATCH_CD)))))
+		if (gran.pruned_all)
+		{
+			gran.ncells = 0;
+			done = true;
+		}
+		else if (gran.ncells > 0 && subtract)
 		{
 			SiftPreaggReads reads = {.meas = ~UINT32_C(0),.minmax = ~UINT32_C(0),.float_sum = ~UINT32_C(0),
 				.dist = pb->has_dist ? ~UINT32_C(0) : 0,.per_fact = (cd->flags & SIFT_PCUBE_PER_FACT) != 0};

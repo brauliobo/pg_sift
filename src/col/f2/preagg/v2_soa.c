@@ -819,6 +819,7 @@ sift_preagg_soa_gran_unpack_projected(const SiftPreaggCubeDesc *cd,
 	if (cells_out != NULL)
 		*cells_out = aos;
 	*ncells_out = kept_cells;
+	SIFT_PREAGG_RSTAT_ADD(soa_cells_decoded, kept_cells);
 	return true;
 }
 

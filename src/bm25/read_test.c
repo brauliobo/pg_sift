@@ -127,6 +127,7 @@ sift_test_read_stats(PG_FUNCTION_ARGS)
 		{"preagg_spine_probe_hits", sift_preagg_read_stats.spine_probe_hits},
 		{"preagg_spine_probe_misses", sift_preagg_read_stats.spine_probe_misses},
 		{"preagg_rank_sort_skips", sift_preagg_read_stats.rank_sort_skips},
+		{"preagg_soa_cells_decoded", sift_preagg_read_stats.soa_cells_decoded},
 	};
 
 	InitMaterializedSRF(fcinfo, 0);
