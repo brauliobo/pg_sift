@@ -842,3 +842,124 @@ sift_preagg_soa_gran_unpack_into(const SiftPreaggCubeDesc *cd,
 	*ncells_out = ncells;
 	return true;
 }
+
+static uint64
+lead_key_runs(const int64 *keys, const uint32 *u32_keys, const uint16 *null_mask, uint32 n)
+{
+	uint64		runs = n > 0;
+
+	for (uint32 i = 1; i < n; i++)
+	{
+		const bool	null = null_mask != NULL && (null_mask[i] & 1u);
+		const bool	prev_null = null_mask != NULL && (null_mask[i - 1] & 1u);
+		const int64 cur = u32_keys != NULL ? (int64) u32_keys[i] : keys[i];
+		const int64 prev = u32_keys != NULL ? (int64) u32_keys[i - 1] : keys[i - 1];
+
+		runs += null != prev_null || (!null && cur != prev);
+	}
+	return runs;
+}
+
+static uint64
+row_slice_lead_keys(const SiftPreaggCubeDesc *cd, const void *cells, uint32 n)
+{
+	const uint32 csize = sift_pag_cell_size(cd);
+	uint64		runs = n > 0;
+
+	for (uint32 i = 1; i < n; i++)
+	{
+		const SiftPreaggGroupHdr *grp = (const SiftPreaggGroupHdr *) ((const char *) cells + (uint64) i * csize);
+		const SiftPreaggGroupHdr *prev = (const SiftPreaggGroupHdr *) ((const char *) cells + (uint64) (i - 1) * csize);
+		const bool	null = (grp->dim_null_mask & 1u) != 0;
+		const bool	prev_null = (prev->dim_null_mask & 1u) != 0;
+
+		runs += null != prev_null || (!null && grp->keys[0] != prev->keys[0]);
+	}
+	return runs;
+}
+
+/*
+ * Count the decode blocks of one granule slice and the distinct leading-dimension keys in each block, summed.
+ * Cells sort by their dimensions, so a block holds a run of leading keys and a read bounded on those keys
+ * decodes every block holding one of them.
+ */
+bool
+sift_preagg_soa_gran_lead_keys(const SiftPreaggCubeDesc *cd, const void *wire, uint64 wlen,
+							   uint64 *nblocks_out, uint64 *lead_keys_out)
+{
+	SiftSpan	sp = sift_span_make(wire, (size_t) wlen);
+	uint8		slice_kind;
+	uint32		nblocks = 0,
+				total_cells = 0,
+				dir_len = 0,
+				max_block = 0;
+	SiftPreaggSoaBlockMeta *metas;
+	SiftPreaggReadSpec spec = {.dim_mask = 1,.soa_only = true};
+	SiftPreaggSoaGran soa = {0};
+	const bool	is_dict = cd->ndims > 0 && sift_preagg_dict_dim(cd->dim_kind[0]);
+	void	   *dim_buf;
+	bool		ok = true;
+
+	if (wlen == 0 || cd->ndims == 0)
+		return true;
+	if (!sift_span_try_read_u8(&sp, &slice_kind))
+		return false;
+	if (slice_kind == SIFT_SOA_SLICE_ROW)
+	{
+		void	   *cells = NULL;
+		uint32		n = 0;
+
+		if (!sift_preagg_gran_unpack(cd, sp.ptr, sp.len, &cells, &n))
+			return false;
+		*nblocks_out += 1;
+		*lead_keys_out += row_slice_lead_keys(cd, cells, n);
+		if (cells != NULL)
+			pfree(cells);
+		return true;
+	}
+	if (slice_kind != SIFT_SOA_SLICE_BLOCKS ||
+		!sift_span_try_read_varint32(&sp, &nblocks) || nblocks == 0 ||
+		!sift_span_try_read_varint32(&sp, &total_cells) || total_cells == 0 ||
+		!sift_span_try_read_varint32(&sp, &dir_len) || dir_len > sp.len)
+		return false;
+	metas = palloc_array(SiftPreaggSoaBlockMeta, nblocks);
+	if (!sift_preagg_soa_parse_block_dir(cd, sp.ptr, dir_len, nblocks, (uint32) (sp.len - dir_len), metas))
+	{
+		pfree(metas);
+		return false;
+	}
+	for (uint32 b = 0; b < nblocks; b++)
+		if (metas[b].ncells > max_block)
+			max_block = metas[b].ncells;
+	if (max_block == 0 || max_block > total_cells)
+	{
+		if (max_block == 0)
+			*nblocks_out += nblocks;
+		pfree(metas);
+		return max_block == 0;
+	}
+	soa.ncells = max_block;
+	soa.row_count = palloc_array(uint64, max_block);
+	dim_buf = palloc((size_t) max_block * (is_dict ? sizeof(uint32) : sizeof(int64)));
+	if (is_dict)
+		soa.dim_u32[0] = dim_buf;
+	else
+		soa.dim_i64[0] = dim_buf;
+	for (uint32 b = 0, base = 0; ok && b < nblocks; base += metas[b].ncells, b++)
+	{
+		ok = (uint64) base + metas[b].ncells <= total_cells &&
+			soa_decode_block(cd, sp.ptr + dir_len + metas[b].block_off, metas[b].block_len, metas[b].ncells,
+							 &spec, NULL, &soa, 0);
+		if (ok)
+			*lead_keys_out += lead_key_runs(soa.dim_i64[0], soa.dim_u32[0], soa.dim_null_mask, metas[b].ncells);
+	}
+	*nblocks_out += nblocks;
+	pfree(metas);
+	pfree(soa.row_count);
+	pfree(dim_buf);
+	if (soa.dim_null_mask != NULL)
+		pfree(soa.dim_null_mask);
+	if (soa.grp_flags != NULL)
+		pfree(soa.grp_flags);
+	return ok;
+}

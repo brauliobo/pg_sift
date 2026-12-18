@@ -11,6 +11,8 @@ typedef struct PreaggCubeStatsCache
 	int			ncubes;
 	uint64		cube_bytes[SIFT_PREAGG_MAX_CUBES];
 	double		cube_cells[SIFT_PREAGG_MAX_CUBES];
+	uint32		soa_blocks[SIFT_PREAGG_MAX_CUBES];	/* sampled decode blocks, 0: unknown */
+	uint32		lead_keys[SIFT_PREAGG_MAX_CUBES];	/* distinct leading keys per sampled block, summed */
 	uint64		total_cube_bytes;
 	uint64		sample_part_bytes;
 	bool		valid;

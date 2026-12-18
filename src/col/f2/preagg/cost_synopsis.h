@@ -17,7 +17,7 @@
 #include "core/sift.h"
 
 #define SIFT_PREAGG_SYNOPSIS_MAGIC		UINT32_C(0x50435359)	/* "PCSY" */
-#define SIFT_PREAGG_SYNOPSIS_VERSION	1
+#define SIFT_PREAGG_SYNOPSIS_VERSION	2
 
 #define SIFT_PSYN_HAS_CUBE_STATS		(UINT32_C(1) << 0)
 #define SIFT_PSYN_HAS_FAMILY_META		(UINT32_C(1) << 1)
@@ -55,9 +55,18 @@ typedef struct SiftPreaggCostSynopsisCube
 	uint8		fm_ndims;				/* cube dimension count */
 	uint8		fm_nmeasures;			/* cube measure count */
 	uint16		fm_ncond_streams;		/* sparse conditional streams on this cube */
+	uint32		soa_blocks;				/* decode blocks of the sampled granules, 0: unknown */
+	uint32		lead_keys;				/* distinct leading-dimension keys per sampled block, summed */
 } SiftPreaggCostSynopsisCube;
 
-StaticAssertDecl(sizeof(SiftPreaggCostSynopsisCube) == 40, "SiftPreaggCostSynopsisCube must be 40 bytes");
+StaticAssertDecl(sizeof(SiftPreaggCostSynopsisCube) == 48, "SiftPreaggCostSynopsisCube must be 48 bytes");
+
+typedef struct SiftPreaggSoaSample
+{
+	double		cells;					/* estimated cells of the cube in the part */
+	uint32		blocks;					/* decode blocks of the sampled granules, 0: unknown */
+	uint32		lead_keys;				/* distinct leading-dimension keys per sampled block, summed */
+} SiftPreaggSoaSample;
 
 typedef struct SiftPreaggCostSynopsis
 {
@@ -83,7 +92,8 @@ sift_f24_cost_synopsis_write_allowed(void)
 	return sift_f24_ext_write_allowed();
 }
 
-extern double sift_preagg_sample_soa_cube_cells(Relation index, const SiftPreaggPart *pp, int k, double fallback);
+extern const SiftPreaggPart *sift_preagg_summary_open(Relation rel, const SiftPart *part);
+extern SiftPreaggSoaSample sift_preagg_sample_soa_cube(Relation index, const SiftPreaggPart *pp, int k, double fallback);
 extern bool sift_preagg_cost_synopsis_build(Relation index, const SiftDerivedLedger *ledger,
 											BlockNumber root_blk, uint64 root_gen, uint64 dir_flags,
 											SiftPreaggCostSynopsis *out);

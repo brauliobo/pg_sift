@@ -901,18 +901,22 @@ two_preagg_prune_stored_static(TwoPreaggCtx *ctx, Relation host)
 }
 
 bool
+two_preagg_cube_has_month(const SiftPreaggCubeDesc *cd)
+{
+	for (int d = 0; d < cd->ndims; d++)
+		if (cd->dim_kind[d] == SIFT_PDIM_DATE_MONTH || cd->dim_kind[d] == SIFT_PDIM_TS_MONTH)
+			return true;
+	return false;
+}
+
+bool
 two_preagg_stored_has_monthly_dim(const SiftPreaggStored *st)
 {
 	if (st == NULL || st->plan_layout.ncubes <= 0)
 		return false;
 	for (int c = 0; c < st->plan_layout.ncubes; c++)
-	{
-		const SiftPreaggCubeDesc *cd = &st->plan_layout.cube[c];
-
-		for (int d = 0; d < cd->ndims; d++)
-			if (cd->dim_kind[d] == SIFT_PDIM_DATE_MONTH || cd->dim_kind[d] == SIFT_PDIM_TS_MONTH)
-				return true;
-	}
+		if (two_preagg_cube_has_month(&st->plan_layout.cube[c]))
+			return true;
 	return false;
 }
 

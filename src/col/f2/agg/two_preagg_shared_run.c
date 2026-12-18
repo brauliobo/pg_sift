@@ -9,11 +9,14 @@
 #include "utils/memutils.h"
 #include "utils/syscache.h"
 
+#include "col/f2/agg/preagg_cost_hdr.h"
+#include "col/f2/agg/preagg_lattice.h"
 #include "col/f2/agg/preagg_source.h"
 #include "col/f2/agg/two_preagg.h"
 #include "col/f2/agg/two_preagg_derived.h"
 #include "col/f2/agg/two_preagg_shared_int.h"
 #include "core/hash.h"
+#include "core/horizon.h"
 #include "core/memtrack.h"
 
 static bool
@@ -351,18 +354,71 @@ shared_probe_granule_cb(void *arg, const SiftF2GranOffer *o)
 }
 
 /*
- * Cost one shared selective raw stream against whole-part stored cubes before opening any
- * stored payload, in units of one stored cube page. A stored read still reads every cube page
- * but decodes and star-checks only the cell blocks of the selected entities, a share that whole
- * blocks round up to a few times the star's selectivity. The stream reads the unpruned base
- * pages and folds only the surviving rows: few rows per selected entity stream cheaper, many
- * rows per selected entity read the cube cheaper. In cache a surviving row costs about 1.7 us and
- * a fully decoded cube page about 160 us on calendar-month rollups with list lookups.
+ * Cost one shared selective raw stream against whole-part stored cubes before opening any stored
+ * payload, in units of the stream model. The stream reads the unpruned base pages and folds only
+ * the surviving rows. A stored read reads every page of its summaries, and each arm decodes the
+ * blocks of the selected entities in the cheapest month cube holding its group keys, priced from
+ * the block statistics sampled when the summary was built. One unit is about 0.4 ms of CPU.
  */
 #define TWO_STREAM_BASE_PAGE_COST 0.4
 #define TWO_STREAM_ROW_COST 0.011
-#define TWO_STORED_READ_SHARE 0.3
-#define TWO_STORED_BLOCK_ROUNDING 3.5
+#define TWO_STORED_WORK_COST 0.00072
+
+typedef struct StoredStats
+{
+	const SiftPreaggStored *st;
+	PreaggCubeStatsCache cubes;
+	double		parts;
+} StoredStats;
+
+static bool
+stored_stats(const SiftPreaggStored *st, StoredStats *out)
+{
+	const bool	guarded = sift_horizon_read_guard(st->index);
+	SiftPreaggCostSynopsis syn;
+	bool		has_syn = false;
+	const SiftColMetaPageData meta = sift_preagg_cost_synopsis_read_meta(st->index, &syn, &has_syn);
+	SiftDerivedLinkHeader header;
+
+	*out = (StoredStats) {.st = st};
+	(void) sift_agg_preagg_cached_header(st->index, &meta, has_syn ? &syn : NULL, &header, &out->cubes);
+	sift_horizon_read_unguard(st->index, guarded);
+	if (!out->cubes.valid || out->cubes.sample_part_bytes == 0)
+		return false;
+	out->parts = Max((double) header.total_derived_bytes / (double) out->cubes.sample_part_bytes, 1.0);
+	return true;
+}
+
+static double
+arm_decode_work(const TwoPreaggCtx *ctx, const StoredStats *stats, int nstats, double star_sel)
+{
+	const int	elem_dims = pg_popcount64(ctx->plan->inner_elem_dims);
+	double		work = -1.0;
+
+	for (int s = 0; s < nstats; s++)
+	{
+		const SiftPreaggStored *st = stats[s].st;
+
+		if (!list_member_ptr(ctx->stored, st))
+			continue;
+		for (int k = 0; k < stats[s].cubes.ncubes && k < st->plan_layout.ncubes; k++)
+		{
+			const SiftPreaggCubeDesc *cd = &st->plan_layout.cube[k];
+			const SiftPreaggCubeRead r = {
+				.cells = stats[s].cubes.cube_cells[k] * stats[s].parts,
+				.blocks = stats[s].cubes.soa_blocks[k],
+				.lead_keys = stats[s].cubes.lead_keys[k],
+				.lead_sel = cd->ndims > 0 && cd->dim_kind[0] == SIFT_PDIM_INT64 ? star_sel : 1.0
+			};
+			const double w = sift_preagg_cube_decode_work(cd, cd->ndistinct > 0, &r);
+
+			if (two_preagg_cube_has_month(cd) && cd->ndims - st->index->rd_index->indnatts == elem_dims &&
+				(work < 0.0 || w < work))
+				work = w;
+		}
+	}
+	return work;
+}
 
 static bool
 shared_rollup_worth_stored(const TwoSharedScan *sh, Relation heap, Relation index)
@@ -374,8 +430,11 @@ shared_rollup_worth_stored(const TwoSharedScan *sh, Relation heap, Relation inde
 				base_pages,
 				star_sel = 1.0,
 				stream_cost,
-				stored_cost;
-	uint64		joint_cube_pages = 0;
+				stored_work,
+				pages = 0.0,
+				decode_work = 0.0;
+	StoredStats stats[8];
+	int			nstats = 0;
 
 	if (sift_agg_force || sh->cov == NULL || !sh->allow_bail_all ||
 		ctx->stored == NIL || lead->star == NULL || lead->pipe == NULL || x == NULL)
@@ -408,21 +467,32 @@ shared_rollup_worth_stored(const TwoSharedScan *sh, Relation heap, Relation inde
 	}
 	if (star_sel >= 0.15)
 		return true;
-	foreach_ptr(SiftPreaggStored, st, ctx->stored)
+	for (int i = 0; i < sh->narms; i++)
+		foreach_ptr(SiftPreaggStored, st, sh->ctxs[i].stored)
+		{
+			bool		seen = false;
+
+			for (int s = 0; s < nstats && !seen; s++)
+				seen = stats[s].st == st;
+			if (seen)
+				continue;
+			if (st->granularity != SIFT_PREAGG_PART || nstats == lengthof(stats) || !stored_stats(st, &stats[nstats]))
+				return true;
+			pages += (double) st->nblocks;
+			nstats++;
+		}
+	for (int i = 0; i < sh->narms; i++)
 	{
-		if (st->granularity != SIFT_PREAGG_PART)
+		const double w = arm_decode_work(&sh->ctxs[i], stats, nstats, star_sel);
+
+		if (w < 0.0)
 			return true;
-		if (!two_preagg_stored_has_monthly_dim(st))
-			return true;
-		joint_cube_pages += RelationGetNumberOfBlocks(st->index);
+		decode_work += w;
 	}
-	if (joint_cube_pages == 0)
-		return true;
+	stored_work = sift_preagg_stored_read_work(pages, decode_work);
 	base_pages = Max((double) RelationGetNumberOfBlocks(index), 1.0);
 	stream_cost = base_pages * (0.08 + 0.92 * star_sel) * TWO_STREAM_BASE_PAGE_COST + star_sel * base_rows * TWO_STREAM_ROW_COST;
-	stored_cost = joint_cube_pages * (TWO_STORED_READ_SHARE +
-									  (1.0 - TWO_STORED_READ_SHARE) * Min(1.0, star_sel * TWO_STORED_BLOCK_ROUNDING));
-	return stored_cost <= stream_cost;
+	return stored_work * TWO_STORED_WORK_COST <= stream_cost;
 }
 
 static void

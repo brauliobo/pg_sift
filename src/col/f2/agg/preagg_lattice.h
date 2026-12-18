@@ -5,7 +5,9 @@
 #define SIFT_COL_F2_AGG_PREAGG_LATTICE_H
 
 #include <float.h>
+#include <math.h>
 
+#include "col/api/schema.h"
 #include "col/f2/preagg/v2.h"
 #include "col/f2/preagg/v2_compat.h"
 
@@ -159,6 +161,44 @@ sift_preagg_elem_cube_per_cell(const SiftPreaggCubeDesc *cd, bool has_dist)
 		if (cd->dim_kind[d] == SIFT_PDIM_DICT32 || cd->dim_kind[d] == SIFT_PDIM_IMAGE32)
 			per_cell += 0.05;
 	return per_cell;
+}
+
+/*
+ * The cells one arm decodes from a cube when a bound keeps a fraction of the cube's leading-dimension keys. Cells
+ * sort by their dimensions, so a block holding k distinct leading keys decodes unless the bound drops all k.
+ */
+typedef struct SiftPreaggCubeRead
+{
+	double		cells;			/* cells of the cube */
+	uint32		blocks;			/* sampled decode blocks, 0: unknown, every cell decodes */
+	uint32		lead_keys;		/* distinct leading keys per sampled block, summed */
+	double		lead_sel;		/* fraction of the leading keys the bound keeps */
+} SiftPreaggCubeRead;
+
+/* Work of reading and checking one summary page, in the per-cell units of sift_preagg_elem_cube_per_cell. */
+#define SIFT_PREAGG_PAGE_READ_WORK 200.0
+
+static inline double
+sift_preagg_cube_read_cells(const SiftPreaggCubeRead *r)
+{
+	const double keys_per_block = r->blocks > 0 ? (double) r->lead_keys / (double) r->blocks : 0.0;
+
+	if (keys_per_block <= 0.0 || r->lead_sel >= 1.0)
+		return r->cells;
+	return r->cells * (1.0 - pow(1.0 - Max(r->lead_sel, 0.0), keys_per_block));
+}
+
+static inline double
+sift_preagg_cube_decode_work(const SiftPreaggCubeDesc *cd, bool has_dist, const SiftPreaggCubeRead *r)
+{
+	return sift_preagg_cube_read_cells(r) * sift_preagg_elem_cube_per_cell(cd, has_dist);
+}
+
+/* Work of a stored read: every page of the summaries it opens plus the cells its arms decode. */
+static inline double
+sift_preagg_stored_read_work(double pages, double decode_work)
+{
+	return pages * SIFT_PREAGG_PAGE_READ_WORK + decode_work;
 }
 
 static inline double

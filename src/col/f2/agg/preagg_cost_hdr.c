@@ -96,7 +96,7 @@ hdr_sample_cube_stats(Relation index, const SiftColMetaPageData *meta, const Sif
 	if (have_sample)
 	{
 		const SiftPart *part = sift_part_open_desc(index, &sample.part, sift_derived_part_id(index));
-		const SiftPreaggPart *pp = part != NULL ? sift_preagg_part_open(index, part) : NULL;
+		const SiftPreaggPart *pp = part != NULL ? sift_preagg_summary_open(index, part) : NULL;
 
 		if (pp != NULL && pp->hdr.ncubes > 0 && pp->hdr.ncubes <= SIFT_PREAGG_MAX_CUBES)
 		{
@@ -104,9 +104,12 @@ hdr_sample_cube_stats(Relation index, const SiftColMetaPageData *meta, const Sif
 			for (int k = 0; k < pp->hdr.ncubes; k++)
 			{
 				const SiftPreaggCubeStats st = sift_preagg_part_cube_stats(pp, k);
+				const SiftPreaggSoaSample sample = sift_preagg_sample_soa_cube(index, pp, k, st.est_cells);
 
 				out->cube_bytes[k] = st.bytes;
-				out->cube_cells[k] = sift_preagg_sample_soa_cube_cells(index, pp, k, st.est_cells);
+				out->cube_cells[k] = sample.cells;
+				out->soa_blocks[k] = sample.blocks;
+				out->lead_keys[k] = sample.lead_keys;
 				out->total_cube_bytes += st.bytes;
 			}
 			out->sample_part_bytes = sample.part.nbytes;
@@ -167,6 +170,8 @@ hdr_unpack_synopsis_stats(const SiftPreaggCostSynopsis *syn, PreaggCubeStatsCach
 	{
 		out->cube_bytes[k] = syn->cube[k].cube_bytes;
 		out->cube_cells[k] = (double) syn->cube[k].cube_cells;
+		out->soa_blocks[k] = syn->cube[k].soa_blocks;
+		out->lead_keys[k] = syn->cube[k].lead_keys;
 		out->total_cube_bytes += syn->cube[k].cube_bytes;
 	}
 	out->sample_part_bytes = syn->hdr.sample_part_bytes;

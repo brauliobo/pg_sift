@@ -3502,14 +3502,16 @@ col/f2/agg/two_preagg_shared.c	allocate*3 loop*2	two_preagg_shared_dim_get two_p
 col/f2/agg/two_preagg_shared.c	allocate*3 loop*3	two_preagg_shared_dist_get
 col/f2/agg/two_preagg_shared.c	callback	sift_agg_unnest_two_level
 col/f2/agg/two_preagg_shared.c	callback loop	two_preagg_shared_flush_all
-col/f2/agg/two_preagg_shared.c	loop	two_preagg_shared_attach_dims
-col/f2/agg/two_preagg_shared.c	loop*2	date_bounds_viable_for_month stored_plan_layout_calendar_viable two_preagg_init_dist two_preagg_pull two_preagg_read_dist two_preagg_stored_has_monthly_dim
+col/f2/agg/two_preagg_shared.c	loop	two_preagg_cube_has_month two_preagg_shared_attach_dims two_preagg_stored_has_monthly_dim
+col/f2/agg/two_preagg_shared.c	loop*2	date_bounds_viable_for_month stored_plan_layout_calendar_viable two_preagg_init_dist two_preagg_pull two_preagg_read_dist
 col/f2/agg/two_preagg_shared.c	loop*5	two_preagg_shared_reset_cache
 col/f2/agg/two_preagg_shared_run.c	allocate*13 callback loop*19	sift_agg_unnest_two_level_multi
 col/f2/agg/two_preagg_shared_run.c	allocate*3 loop*3	arm_whole_add
 col/f2/agg/two_preagg_shared_run.c	allocate*5 loop*4	cov_add
 col/f2/agg/two_preagg_shared_run.c	callback loop	shared_try_granule
-col/f2/agg/two_preagg_shared_run.c	loop	arm_whole_done shared_disable_deferred shared_probe_cohort shared_rollup_worth_stored shared_try_whole_part
+col/f2/agg/two_preagg_shared_run.c	loop	arm_whole_done shared_disable_deferred shared_probe_cohort shared_try_whole_part
+col/f2/agg/two_preagg_shared_run.c	loop*2	arm_decode_work
+col/f2/agg/two_preagg_shared_run.c	loop*4	shared_rollup_worth_stored
 col/f2/agg/two_preagg_shared_run.c	loop*5	shared_probe_granule_cb
 col/f2/agg/two_preagg_spine.c	allocate loop*8	two_preagg_spine_init
 col/f2/agg/two_preagg_spine.c	allocate*2	two_preagg_scratch_vec
@@ -4785,7 +4787,8 @@ col/f2/preagg/corr_apply.c	allocate*2 loop*3	find_or_add_cell
 col/f2/preagg/corr_apply.c	allocate*4 loop*4	sift_preagg_apply_corrections
 col/f2/preagg/corr_apply.c	loop	apply_corr_cube cmp_group_keys corr_match_any_filter dict_enc_find emit_corr_granule find_corr_val
 col/f2/preagg/corr_apply.c	loop*2	apply_one_row
-col/f2/preagg/cost_synopsis.c	loop	sift_preagg_cost_synopsis_to_family_meta sift_preagg_sample_soa_cube_cells
+col/f2/preagg/cost_synopsis.c	allocate loop	sift_preagg_sample_soa_cube
+col/f2/preagg/cost_synopsis.c	loop	sift_preagg_cost_synopsis_to_family_meta
 col/f2/preagg/cost_synopsis.c	loop*2	collect_sample_records
 col/f2/preagg/cost_synopsis.c	loop*3	sift_preagg_cost_synopsis_build
 col/f2/preagg/decl.c	loop	distinct_clause find_elem_leaf find_leaf find_path_leaf listed sift_preagg_buckets_parse sift_preagg_cube_declared sift_preagg_decl_parse skip_clause skip_ws
@@ -4891,11 +4894,12 @@ col/f2/preagg/v2_read.c	loop*2	copy_cells
 col/f2/preagg/v2_read.c	loop*3	sift_preagg_v2_copy_granule
 col/f2/preagg/v2_read.c	loop*4	check_cubes sift_preagg_dist_decode
 col/f2/preagg/v2_read.c	loop*5	sift_preagg_gran_dist_batch_read
+col/f2/preagg/v2_soa.c	allocate*3 loop*2	sift_preagg_soa_gran_lead_keys
 col/f2/preagg/v2_soa.c	allocate*3 loop*5	sift_soa_unpack_meas_stream
 col/f2/preagg/v2_soa.c	allocate*4 loop*2	unpack_dist_stream
 col/f2/preagg/v2_soa.c	allocate*6 loop*12	soa_decode_block
 col/f2/preagg/v2_soa.c	allocate*7 loop*4	sift_preagg_soa_gran_unpack_projected
-col/f2/preagg/v2_soa.c	loop	sift_soa_resolve_stream soa_find_stream unpack_int_meas_vec unpack_present_cells
+col/f2/preagg/v2_soa.c	loop	lead_key_runs row_slice_lead_keys sift_soa_resolve_stream soa_find_stream unpack_int_meas_vec unpack_present_cells
 col/f2/preagg/v2_soa_codec.c	allocate loop	sift_soa_get_present
 col/f2/preagg/v2_soa_codec.c	allocate*3 loop*10	sift_soa_encode_u64
 col/f2/preagg/v2_soa_codec.c	loop	sift_soa_get_bitmap sift_soa_put_bitmap

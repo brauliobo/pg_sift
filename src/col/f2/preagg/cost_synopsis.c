@@ -9,31 +9,52 @@
 #include "col/api/rel.h"
 #include "col/f2/agg/preagg_lattice.h"
 #include "col/f2/derived/ledger_dir.h"
+#include "col/f2/lookup/sec.h"
 #include "col/f2/preagg/cost_synopsis.h"
 #include "col/f2/preagg/v2_soa.h"
 #include "core/catalog.h"
+#include "core/page_io.h"
 
 #define SYNOPSIS_CRC_FROM offsetof(SiftPreaggCostSynopsisHdr, derived_link_gen)
 #define SYNOPSIS_SAMPLE_PARTS 4
 
-double
-sift_preagg_sample_soa_cube_cells(Relation index, const SiftPreaggPart *pp, int k, double fallback)
+/* The summary of a derived part for costing: whole, or behind a derived list's prefix without its lookup state. */
+const SiftPreaggPart *
+sift_preagg_summary_open(Relation rel, const SiftPart *part)
+{
+	const SiftSecDirEntry *sec = sift_part_section(part, SEC_DERIVED_LIST);
+	SiftDerivedListHdr hdr;
+
+	if (sec == NULL)
+		return sift_preagg_part_open(rel, part);
+	if (sift_part_section_length(rel, part, sec) < sizeof(hdr))
+		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The derived list header is truncated.");
+	sift_part_read_section_bytes(rel, part, sec, 0, sizeof(hdr), &hdr);
+	return sift_preagg_part_open_embedded(rel, part, SEC_DERIVED_LIST, hdr.preagg_off, hdr.preagg_len, hdr.n_out);
+}
+
+SiftPreaggSoaSample
+sift_preagg_sample_soa_cube(Relation index, const SiftPreaggPart *pp, int k, double fallback)
 {
 	const SiftPreaggCubeDesc *cd = &pp->cube[k];
 	const SiftSecDirEntry *sec = sift_part_section(pp->part, pp->sec_tag);
 	const uint32 ng = pp->hdr.ngranules;
 	const uint32 nsample = Min(ng, 4u);
-	uint64		total_cells = 0;
+	SiftPreaggSoaSample out = {.cells = fallback};
+	uint64		total_cells = 0,
+				blocks = 0,
+				lead_keys = 0;
 	uint32		sampled = 0;
+	bool		lead_ok = true;
 
 	if (sec == NULL || pp->wire_layout != SIFT_PAG_WIRE_SOA || ng == 0)
-		return fallback;
+		return out;
 	for (uint32 i = 0; i < nsample; i++)
 	{
 		const uint32 g = nsample == 1 ? 0 : (uint32) (((uint64) i * (ng - 1)) / (nsample - 1));
 		uint32		span[2] = {0, 0};
 		uint64		wlen;
-		uint8		hdr[16];
+		uint8	   *wire;
 		uint32		nc = 0;
 
 		if ((uint64) cd->gran_dir_off + ((uint64) g + 2) * sizeof(uint32) > pp->sec_len)
@@ -51,16 +72,24 @@ sift_preagg_sample_soa_cube_cells(Relation index, const SiftPreaggPart *pp, int 
 		}
 		if ((uint64) cd->cells_off + (uint64) span[1] > pp->sec_len)
 			continue;
-		sift_part_read_section_bytes(index, pp->part, sec,
-									 pp->sec_base + cd->cells_off + (uint64) span[0],
-									 Min(wlen, (uint64) sizeof(hdr)), hdr);
-		if (sift_preagg_soa_gran_inspect(cd, hdr, Min(wlen, (uint64) sizeof(hdr)), NULL, &nc, NULL, NULL))
+		wire = palloc(wlen);
+		sift_part_read_section_bytes(index, pp->part, sec, pp->sec_base + cd->cells_off + (uint64) span[0], wlen, wire);
+		if (sift_preagg_soa_gran_inspect(cd, wire, wlen, NULL, &nc, NULL, NULL))
 		{
 			total_cells += nc;
 			sampled++;
+			lead_ok = lead_ok && sift_preagg_soa_gran_lead_keys(cd, wire, wlen, &blocks, &lead_keys);
 		}
+		pfree(wire);
 	}
-	return sampled > 0 ? ((double) total_cells / (double) sampled) * (double) ng : fallback;
+	if (sampled > 0)
+		out.cells = ((double) total_cells / (double) sampled) * (double) ng;
+	if (lead_ok && blocks <= PG_UINT32_MAX && lead_keys <= PG_UINT32_MAX)
+	{
+		out.blocks = (uint32) blocks;
+		out.lead_keys = (uint32) lead_keys;
+	}
+	return out;
 }
 
 static bool
@@ -202,7 +231,7 @@ sift_preagg_cost_synopsis_build(Relation index, const SiftDerivedLedger *ledger,
 				continue;
 			if (i == 0)
 			{
-				const SiftPreaggPart *pp = sift_preagg_part_open(index, part);
+				const SiftPreaggPart *pp = sift_preagg_summary_open(index, part);
 
 				if (pp != NULL && pp->hdr.ncubes > 0 && pp->hdr.ncubes <= SIFT_PREAGG_MAX_CUBES)
 				{
@@ -212,10 +241,12 @@ sift_preagg_cost_synopsis_build(Relation index, const SiftDerivedLedger *ledger,
 					for (int k = 0; k < pp->hdr.ncubes; k++)
 					{
 						const SiftPreaggCubeStats st = sift_preagg_part_cube_stats(pp, k);
-						const double cells = sift_preagg_sample_soa_cube_cells(index, pp, k, st.est_cells);
+						const SiftPreaggSoaSample sample = sift_preagg_sample_soa_cube(index, pp, k, st.est_cells);
 
 						out->cube[k].cube_bytes = st.bytes;
-						out->cube[k].cube_cells = (uint64) Max(cells + 0.5, 0.0);
+						out->cube[k].cube_cells = (uint64) Max(sample.cells + 0.5, 0.0);
+						out->cube[k].soa_blocks = sample.blocks;
+						out->cube[k].lead_keys = sample.lead_keys;
 					}
 				}
 			}
