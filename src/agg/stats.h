@@ -46,7 +46,8 @@
 	X(BASE_ROWS_RESCANNED, "base_rows_rescanned", "compressed base rows decoded to build or refresh derived index parts") \
 	X(GLOBAL_ROLLUP_INPUTS, "global_rollup_inputs", "stored parts folded to write global preaggregate summaries") \
 	X(PREAGG_DICT_MERGE_VALUES, "preagg_dict_merge_values", "input values streamed from sorted preaggregate dictionaries") \
-	X(PREAGG_DICT_SORT_VALUES, "preagg_dict_sort_values", "unsorted image values sorted to build preaggregate dictionaries")
+	X(PREAGG_DICT_SORT_VALUES, "preagg_dict_sort_values", "unsorted image values sorted to build preaggregate dictionaries") \
+	X(CHECKS_INCOMPLETE, "checks_incomplete", "Format 2.0 relations whose sift.check left a pass out, which its NOTICE names: a check with no problem row is complete only when this did not grow")
 
 typedef enum SiftStat
 {

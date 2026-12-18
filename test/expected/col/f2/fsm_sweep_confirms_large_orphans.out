@@ -1,12 +1,15 @@
 -- Orphans over half of a small index that a failed writer left (an aborted allocation, which leaves a hint) are freed by one sweep in one
 -- statement: a second walk under the same hold names the same metapage, allocator root, extents and orphan ranges, so no evidence from an
 -- earlier statement or backend is needed. The same orphans committed with nothing to explain them, which only a reference the walk missed
--- makes, are kept.
+-- makes, are kept. A check that cannot look for unnamed blocks is counted in checks_incomplete of sift.stats, apart from its notice; a
+-- complete one is not.
 CREATE EXTENSION pg_sift_test CASCADE;
 NOTICE:  installing required extension "pg_sift"
 SET client_min_messages = notice;
 SET sift.test_create_format1 = off;
 SET sift.async_maintenance = off;
+CREATE FUNCTION fso_incomplete() RETURNS bigint LANGUAGE sql
+	AS $$ SELECT coalesce((SELECT value FROM sift.stats(local => true) WHERE name = 'checks_incomplete'), 0) $$;
 CREATE TABLE fso_failed (id int, score bigint) WITH (autovacuum_enabled = false);
 INSERT INTO fso_failed SELECT x, x FROM generate_series(1, 2000) x;
 CREATE INDEX fso_failed_idx ON fso_failed USING sift_col (id, score);
@@ -27,6 +30,28 @@ SELECT 100 * 32 > 50 * (pg_relation_size('fso_failed_idx') / current_setting('bl
  t
 (1 row)
 
+SELECT sift.stats_reset();
+ stats_reset 
+-------------
+ 
+(1 row)
+
+BEGIN READ ONLY;
+SELECT count(*) AS problems_read_only FROM sift.check('fso_failed_idx', true);
+NOTICE:  sift relation "fso_failed_idx": the blocks that nothing names were not checked, as the transaction is read-only
+HINT:  Run sift.check on the primary in a read-write transaction to check them.
+ problems_read_only 
+--------------------
+                  0
+(1 row)
+
+COMMIT;
+SELECT fso_incomplete() AS incomplete_read_only;
+ incomplete_read_only 
+----------------------
+                    1
+(1 row)
+
 SELECT sift._test_f2_sweep('fso_failed_idx') AS freed;
  freed 
 -------
@@ -45,6 +70,12 @@ SELECT count(*) AS problems FROM sift.check('fso_failed_idx', true);
         0
 (1 row)
 
+SELECT fso_incomplete() AS incomplete_after_complete_check;
+ incomplete_after_complete_check 
+---------------------------------
+                               1
+(1 row)
+
 SELECT sum(nblocks_out) AS leaked FROM sift._test_f2_alloc_stream('fso_unexplained_idx', 32);
  leaked 
 --------
@@ -58,4 +89,5 @@ SELECT sift._test_f2_sweep('fso_unexplained_idx') AS freed_unexplained;
 (1 row)
 
 DROP TABLE fso_failed, fso_unexplained;
+DROP FUNCTION fso_incomplete();
 DROP EXTENSION pg_sift_test, pg_sift;

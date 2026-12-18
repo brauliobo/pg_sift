@@ -18,6 +18,7 @@
 #include "storage/lmgr.h"
 #include "utils/tuplesort.h"
 
+#include "agg/stats.h"
 #include "col/f2/f2.h"
 #include "col/f2/meta.h"
 #include "core/compat.h"
@@ -140,10 +141,11 @@ check_owners(Relation rel, bool leaks)
 	FreeTupleDesc(desc);
 }
 
-/* The pass, or the part of it, left out: said, so that a check that found nothing is not taken for one that looked everywhere */
+/* The pass, or the part of it, left out: said and counted, so that a check that found nothing is not taken for one that looked everywhere */
 static void
 left_out(Relation rel, const char *what, const char *why)
 {
+	sift_stat_add(SIFT_STAT_CHECKS_INCOMPLETE, 1);
 	ereport(NOTICE, (errmsg("sift relation \"%s\": %s were not checked, as %s", RelationGetRelationName(rel), what, why),
 					 errhint("Run sift.check on the primary in a read-write transaction to check them.")));
 }
