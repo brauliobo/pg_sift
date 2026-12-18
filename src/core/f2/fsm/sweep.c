@@ -132,13 +132,6 @@ orphan_runs(Sweep *s)
 	return true;
 }
 
-/* The start of this server in milliseconds, kept to 32 bits and never 0 (the root of a relation never swept) */
-static uint32
-server_start(void)
-{
-	return (uint32) (PgStartTime / 1000) | 1;
-}
-
 static HTAB *swept_clean;
 static MemoryContext swept_context;
 static uint64 swept_tick;
@@ -209,7 +202,7 @@ remember_swept_clean(Relation rel)
  * Tagged lock-free hints for relation files that an error path left extents in (sift_fsm_note_orphans): the next VACUUM or check sweeps them without a server restart.
  * Each 64-bit slot pairs a 48-bit RelFileLocator fingerprint tag with a 16-bit count so unrelated relations sharing a 1 kB table do not trigger spurious sweeps across concurrent backends.
  */
-#define ORPHAN_HINTS		127
+#define ORPHAN_HINTS		126
 #define ORPHAN_HINT_PROBES	16
 #define ORPHAN_TAG_MASK		(~UINT64CONST(0xFFFF))
 #define ORPHAN_CNT_MASK		UINT64CONST(0xFFFF)
@@ -218,6 +211,7 @@ typedef struct OrphanHints
 {
 	pg_atomic_uint64 slot[ORPHAN_HINTS];
 	pg_atomic_uint64 overflow;
+	uint64		life;			/* when the shared memory of the server was made, in milliseconds kept to 32 bits and never 0: a restart after a crash, which keeps the start of the postmaster, makes it anew */
 } OrphanHints;
 
 StaticAssertDecl(sizeof(OrphanHints) == 1024, "OrphanHints must stay 1 kB");
@@ -230,6 +224,7 @@ orphan_hints_init(SIFT_DSM_INIT_ARGS)
 	for (int i = 0; i < ORPHAN_HINTS; i++)
 		pg_atomic_init_u64(&h->slot[i], 0);
 	pg_atomic_init_u64(&h->overflow, 0);
+	h->life = (uint32) (GetCurrentTimestamp() / 1000) | 1;
 }
 
 static OrphanHints *hints;
@@ -238,13 +233,22 @@ static bool hints_tried;
 static OrphanHints *
 orphan_hints(void)
 {
-	/* MEM[MEM-SHM-19]: DSM orphan hints sift_orphan_hint_1 (1 kB fixed) */
+	/* MEM[MEM-SHM-19]: DSM orphan hints sift_orphan_hint_2 (1 kB fixed) */
 	if (hints == NULL && !hints_tried && !sift_shm_is_exiting())
 	{
 		hints_tried = true;
-		hints = sift_dsm_try("sift_orphan_hint_1", sizeof(OrphanHints), orphan_hints_init);
+		hints = sift_dsm_try("sift_orphan_hint_2", sizeof(OrphanHints), orphan_hints_init);
 	}
 	return hints;
+}
+
+/* The life of the shared memory of this server (OrphanHints.life); 0 when the hints are out of reach, a life no sweep counts as its own */
+static uint32
+shm_life(void)
+{
+	OrphanHints *h = orphan_hints();
+
+	return h != NULL ? (uint32) h->life : 0;
 }
 
 static uint64
@@ -497,7 +501,7 @@ sift_fsm_sweep_due(Relation rel)
 	if (swept_clean_here(rel))
 		return false;
 	buf = sift_blk_read(rel, SIFT_FSM_BLKNO, BUFFER_LOCK_SHARE);
-	due = FSMM(BufferGetPage(buf))->swept_start != server_start();
+	due = shm_life() == 0 || FSMM(BufferGetPage(buf))->swept_start != shm_life();
 	UnlockReleaseBuffer(buf);
 	return due;
 }
@@ -512,7 +516,7 @@ mark_swept_try(Relation rel, Buffer buf0, SiftXlog *x, uint32 holdoff)
 
 		*x = sift_xlog_start(rel);
 		root = sift_xlog_register(x, sift_fsm_lock_root(rel), 0);
-		FSMM(root)->swept_start = server_start();
+		FSMM(root)->swept_start = shm_life();
 		FSMM(root)->pool_lo = FSMM(root)->pool_mask = 0;
 		sift_fsm_root_seal(root);
 		sift_xlog_done(x);
@@ -766,7 +770,7 @@ sift_test_f2_swept_current(PG_FUNCTION_ARGS)
 {
 	Relation	rel = relation_open(sift_rel_must_exist(PG_GETARG_OID(0)), AccessShareLock);
 	Buffer		buf = sift_blk_read(rel, SIFT_FSM_BLKNO, BUFFER_LOCK_SHARE);
-	bool		cur = FSMM(BufferGetPage(buf))->swept_start == server_start();
+	bool		cur = FSMM(BufferGetPage(buf))->swept_start == shm_life();
 
 	UnlockReleaseBuffer(buf);
 	relation_close(rel, AccessShareLock);

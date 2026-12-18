@@ -63,6 +63,7 @@ TESTING_REGRESS += col/f2/delta_unnest_pull
 TESTING_REGRESS += col/f2/derived_coldelta_resume_parity
 TESTING_REGRESS += col/f2/derived_delta_locality
 TESTING_REGRESS += col/f2/derived_edge_correctness
+TESTING_REGRESS += col/f2/derived_lookup_par_refresh_sound
 TESTING_REGRESS += col/f2/derived_maintenance
 TESTING_REGRESS += col/f2/derived_partitioned
 TESTING_REGRESS += col/f2/derived_preagg_table_xact
