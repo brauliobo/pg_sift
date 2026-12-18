@@ -194,7 +194,7 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		build->rebuilt_batches += (uint64) parallel_n;
 		build->written_bytes += build->source_written_bytes;
 		build->source_written_bytes = 0;
-		if (info == NULL) sift_maint_stage(phase, (uint64) parallel_n, (uint64) n);
+		if (info == NULL && !busy) sift_maint_stage(phase, (uint64) parallel_n, (uint64) n);
 		more = parallel_n < n;
 		did_work = true;
 		remaining_after |= more;
@@ -294,6 +294,7 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 				else sift_derived_progress_copied(build, s->part.nrows);
 				MemoryContextSwitchTo(cx);
 				MemoryContextReset(part_cx);
+				if ((busy = sift_maint_step_lock_waiter())) { build->yielded = false; defer_reasons |= SIFT_DDEFER_LOCK_WAITER; break; }
 				sift_derived_finish_source(ops, s, previous, old, build, before_bytes, before_scanned, merged, &next_cursor, &yielded, &more);
 				if (yielded) defer_reasons |= SIFT_DDEFER_BUDGET;
 				did_work = true;

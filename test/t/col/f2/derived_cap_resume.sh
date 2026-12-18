@@ -21,7 +21,7 @@ sift.test_create_format1 = off
 sift.async_maintenance = on
 sift.max_maint_workers = 1
 sift.max_derived_workers = 1
-sift.maintenance_naptime = 100
+sift.maintenance_naptime = 200
 max_parallel_maintenance_workers = 0
 sift.test_phase_gate = $GATE
 sift.test_limits = 'f2_granule_rows=64'"
@@ -96,9 +96,13 @@ rebuilt_before=$(sql dcr "SELECT (sift_internal.rel_observability('facts_pa')).r
 rescanned_before=$(sql dcr "SELECT value FROM sift.stats() WHERE name = 'base_rows_rescanned'")
 
 # Dirty all 4 L1 parts (each part has 4 granules = 252 live rows after delete -> 1008 rows total).
+# Hold refresh = 'manual' across DELETE + VACUUM so background refresh cannot race with
+# VACUUM's relation hold on facts_col, then switch back to async and enqueue facts_pa.
 sql dcr <<'SQL' >/dev/null || bail "dirtying facts failed"
+ALTER INDEX facts_pa SET (refresh = 'manual');
 DELETE FROM facts WHERE (id % 1000) IN (1, 65, 129, 193);
 VACUUM (FREEZE, ANALYZE) facts;
+ALTER INDEX facts_pa SET (refresh = 'async');
 SELECT sift._test_maint_enqueue('facts_pa', 10);
 SQL
 

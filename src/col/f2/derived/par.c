@@ -980,8 +980,8 @@ sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBa
 			for (int i = 1; i < l->n; i++)
 				if (l->records[i - 1].link.src_gen == l->records[i].link.src_gen)
 					l->header.link_mode = SIFT_DERIVED_MULTI_GEN;
-		sift_maint_stage(phase, (uint64) ndirty_parts, (uint64) total_dirty);
 		if (sift_maint_step_lock_waiter()) *defer_reasons |= SIFT_DDEFER_LOCK_WAITER;
+		else sift_maint_stage(phase, (uint64) ndirty_parts, (uint64) total_dirty);
 		*did_work = true;
 		*more = deferred_before || deferred_after || deferred_target || lineage_more || lineage_deferred;
 		if (*more) build->global_member_invalidated = true;
