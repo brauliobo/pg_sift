@@ -461,7 +461,7 @@ rows_path(AggPlan *p, uint32 k, double offered, Cost scan, double fed, List *dim
 												 NIL, dims);
 	if (k != SIFT_AGG_ROWS_ALL && (p->ops->order->rows_serves & SIFT_ROWS_MORSELS) && order == root->sort_pathkeys &&
 		(p->spec.ext == NULL || !p->spec.ext->unnest))
-		p->spec.serial_because = sift_agg_par_add_rows(root, p->rel, &p->spec, path, p->scan_tlist, scan, dims_startup);
+		p->spec.serial_because = sift_agg_par_add_rows(root, p->rel, &p->spec, sift_agg_plan_bound_scan(p), path, p->scan_tlist, scan, dims_startup);
 	else
 		p->spec.serial_because = sift_agg_par_rows_serial_why(root, p->rel, dims != NIL);
 	sift_agg_force_price(&path->path);

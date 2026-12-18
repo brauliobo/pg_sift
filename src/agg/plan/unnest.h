@@ -32,8 +32,8 @@ extern bool sift_agg_unnest_test_ri(const struct AggPlan *p, const RestrictInfo 
 extern List *sift_agg_tests_contains_quals(struct AggPlan *p, const Expr *clause, Expr **rest);
 extern double sift_agg_unnest_rows(const struct AggPlan *p, double input_rows);
 extern double sift_agg_unnest_floor_groups(const struct AggPlan *p, double input_rows);
-extern double sift_agg_unnest_read_share(const struct AggPlan *p, double join_rows);
-extern Cost sift_agg_unnest_pairs_cost(const struct AggPlan *p, const RelOptInfo *input_rel);
+extern double sift_agg_unnest_read_share(struct AggPlan *p, double join_rows);
+extern Cost sift_agg_unnest_pairs_cost(struct AggPlan *p, const RelOptInfo *input_rel);
 extern void sift_agg_unnest_apply_rel(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *rte);
 extern void sift_agg_unnest_upper_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
 

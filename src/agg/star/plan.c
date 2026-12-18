@@ -270,14 +270,6 @@ star_compile(AggPlan *p, const StarGoal *goal)
 	return sift_agg_compile_on(p, goal->extra, goal->group_exprs);
 }
 
-static void
-star_add(AggPlan *p, const StarGoal *goal, double input_rows, List *children, Cost startup, Cost total)
-{
-	if (goal->topk > 0)
-		sift_agg_scope_route_attach(p);
-	sift_agg_join_add_result(p, goal->topk, goal->extra, goal->group_exprs, children, startup, total, input_rows);
-}
-
 /* the statement, its dimensions and what the join of them to the fact makes of its input */
 typedef struct StarStmt
 {
@@ -358,8 +350,11 @@ star_add_fn(AggPlan *p, const void *arg)
 	key_prune(p, s->dims, s->nd);
 	if (s->goal->topk == 0)
 		sift_agg_scope_route_price(p, s->input_rows);
-	star_add(p, s->goal, s->input_rows, children, xs,
-			 xt + (p->xseed->row_tests ? sift_agg_unnest_exists_cost(p) * (p->spec.key_share > 0.0 ? p->spec.key_share : 1.0) : 0));
+	else
+		sift_agg_scope_route_attach(p);
+	sift_agg_join_add_result(p, s->goal->topk, s->goal->extra, s->goal->group_exprs, children, xs,
+							 xt + (p->xseed->row_tests ? sift_agg_unnest_exists_cost(p) * (p->spec.key_share > 0.0 ? p->spec.key_share : 1.0) : 0),
+							 s->input_rows);
 }
 
 /* the plan each dimension is read with: its cheapest, or the one that probes it by the constant keys of the fact table's filter */

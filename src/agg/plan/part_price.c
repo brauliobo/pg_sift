@@ -181,10 +181,17 @@ leaf_agg_price(const AggPlan *p, RelOptInfo *leaf, const SiftAggRelSource *s, co
 
 	alone.nparts = 0;
 	if (s->is_table)
+	{
 		sift_agg_table_spec_cost(p->root, leaf, s->reloid, spec, groups, &out->open, &out->run);
+		out->fixed = sift_agg_open_cost(p->root, leaf, spec, s->reloid, true);
+	}
 	else
-		sift_agg_agg_cost(p->root, leaf, s->ix, spec, groups, &out->open, &out->run);
-	out->fixed = s->is_table ? sift_agg_open_cost(p->root, leaf, spec, s->reloid, true) : sift_agg_agg_price(p->root, leaf, s->ix, spec, groups).open;
+	{
+		const SiftAggAggPrice price = sift_agg_agg_price(p->root, leaf, s->ix, spec);
+
+		sift_agg_price_cost(&price, groups, &out->open, &out->run);
+		out->fixed = price.open;
+	}
 	out->emit = Max(groups, 1.0) * cpu_tuple_cost;
 	out->alone = sift_agg_open_cost(p->root, leaf, &alone, s->reloid, s->is_table);
 	out->rows = leaf->rows;
@@ -240,6 +247,21 @@ sift_agg_plan_scan_price(const AggPlan *p, Cost *open, Cost *total)
 		sum_leaves(p, leaf_scan_price, 0, open, total);
 	else
 		sift_agg_rows_source_scan_price(p->root, p->rel, &s, &p->spec, open, total);
+}
+
+const SiftAggAggPrice *
+sift_agg_plan_bound_scan(AggPlan *p)
+{
+	if (p->is_table || p->index == NULL || p->part_leaves != NIL)
+		return NULL;
+	if (p->scan == NULL)
+	{
+		SiftAggAggPrice *scan = palloc(sizeof(*scan));
+
+		*scan = sift_agg_agg_price(p->root, p->rel, p->index, &p->spec);
+		p->scan = scan;
+	}
+	return p->scan;
 }
 
 double

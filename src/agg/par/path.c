@@ -170,61 +170,43 @@ static double text_qual_ns(const SiftAggSpec *spec, double groups)
 	return ns;
 }
 
-/* the index of the spec among those of the relation; NULL for a table, or the partitions of one */
-static const IndexOptInfo *spec_index(const RelOptInfo *rel, const SiftAggSpec *spec)
-{
-	if (!spec->is_table && spec->nparts == 0)
-		foreach_ptr(IndexOptInfo, ix, rel->indexlist)
-			if (ix->indexoid == spec->relid)
-				return ix;
-	return NULL;
-}
-
 /* the rows of the granules the scan reads: those the zone maps of an index leave to the quals (agg/cost/card.h), the share the quals leave of a table or of partitions; a qual on a text column
- * that is not a key prunes no granule (no zone answers a LIKE) but leaves the pruning of the other quals, and its decode is priced by text_qual_ns; per_granule: the rows of one of them */
+ * that is not a key prunes no granule (no zone answers a LIKE) but leaves the pruning of the other quals, and its decode is priced by text_qual_ns; per_granule: the rows of one of them;
+ * scan: the price of the scan of the index (NULL for a table or partitions) */
 static double
-read_rows(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double groups, double *per_granule, bool for_budget, double *answered_out)
+read_rows(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, const SiftAggAggPrice *scan, double *per_granule, bool for_budget)
 {
-	const IndexOptInfo *ix = spec_index(rel, spec);
-	const SiftAggAggPrice price = ix != NULL ? sift_agg_agg_price(root, rel, ix, spec, groups) : (SiftAggAggPrice) {.granule_rows = GRANULE_ROWS};
-	double		answered = 0.0;
-
-	*per_granule = price.granule_rows;
-	if (answered_out != NULL)
-		*answered_out = 0.0;
+	*per_granule = scan != NULL ? scan->granule_rows : GRANULE_ROWS;
 	if (spec->is_table)
 	{
 		const double prune = sift_agg_table_prune(root, rel->relid, rel->baserestrictinfo, sift_agg_table_lead(spec->relid));
 
 		return spec->tid_range ? rel->tuples * prune : Max(rel->rows, rel->tuples * prune);
 	}
-	if (ix == NULL)
+	if (scan == NULL)
 		return Max(rel->rows, rel->tuples * sift_agg_clause_prune(root, rel->baserestrictinfo, 0));
-	answered = sift_agg_preagg_answered(root, rel, ix, spec);
-	if (answered_out != NULL)
-		*answered_out = answered;
-	if (for_budget && answered > 0.0)
-		return Max(rel->rows, price.budget_rows);
-	if (!for_budget && answered > 0.0)
-		return price.rows_in_units;
-	return Max(rel->rows, price.rows_in_units);
+	if (for_budget && scan->answered > 0.0)
+		return Max(rel->rows, scan->budget_rows);
+	if (!for_budget && scan->answered > 0.0)
+		return scan->rows_in_units;
+	return Max(rel->rows, scan->rows_in_units);
 }
 
-double sift_agg_granule_rows(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double groups)
+double sift_agg_granule_rows(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, const SiftAggAggPrice *scan)
 {
 	double		per_granule;
 
-	return read_rows(root, rel, spec, groups, &per_granule, false, NULL);
+	return read_rows(root, rel, spec, scan, &per_granule, false);
 }
 
 /*
  * Free launches budget workers by model granules. When pruning removes units and one source granule exceeds a worker's model share,
  * the indivisible source granules left after pruning limit how many participants can help.
  */
-static double granule_worker_budget(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double groups)
+static double granule_worker_budget(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, const SiftAggAggPrice *scan)
 {
 	double		per_granule;
-	const double rows = read_rows(root, rel, spec, groups, &per_granule, true, NULL);
+	const double rows = read_rows(root, rel, spec, scan, &per_granule, true);
 	const bool coarse_pruning = per_granule > GRANULE_ROWS * SIFT_PAR_MIN_GRANULES_PER_W && rows + per_granule <= rel->tuples;
 
 	if (rel->rel_parallel_workers >= 0)
@@ -461,15 +443,14 @@ unnest_threads_wanted(const SiftAggSpec *spec)
 	return true;
 }
 
-/* The compute threads of the backend take the scan: a shape they run, a store with morsels, and the granules that are worth their start */
-static bool threads_take(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double groups)
+/* The compute threads of the backend take the scan of read rows: a shape they run, a store with morsels, and the granules that are worth their start */
+static bool threads_take(const SiftAggSpec *spec, double read)
 {
 	const SiftStoreOps *ops = spec->nparts == 0 ? sift_store_ops_for_oid(spec->relid, spec->is_table) : NULL;
-	double		granules;
+	const double granules = read / GRANULE_ROWS;
 
 	if (OidIsValid(spec->derived_preagg) || ops == NULL || ops->order == NULL || !(ops->order->rows_serves & SIFT_ROWS_MORSELS))
 		return false;
-	granules = sift_agg_granule_rows(root, rel, spec, groups) / GRANULE_ROWS;
 	return (sift_agg_pin_wanted(spec) && granules >= 2.0) ||
 		((sift_agg_par_wanted(spec) || unnest_threads_wanted(spec)) && granules >= SIFT_PAR_ITEMS_MIN);
 }
@@ -477,20 +458,18 @@ static bool threads_take(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *
 /* The threads split the scan as the participants of a Gather do, with no launch; the waits for memory of a large table and what the path pays once (once: the open of its sources,
  * its spill and its child plans) stay the backend's */
 void
-sift_agg_threads_price(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double groups, Cost once, Path *path)
+sift_agg_threads_price(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, const SiftAggAggPrice *scan_price, double groups, Cost once, Path *path)
 {
-	double		per_granule,
-				answered = 0.0;
-	const double granule_rows = read_rows(root, rel, spec, groups, &per_granule, false, &answered);
-	const double eff_rows = answered > 0.0 ? Min(rel->rows, granule_rows) : rel->rows;
-	const double scan = scan_ms(spec, granule_rows, eff_rows, groups, 1.0 - answered);
-	const double pair_rows = unnest_rows(spec, eff_rows);
-	const double serial = scan + (groups >= PAR_COLD_GROUPS ? pair_rows * cold_ns(root, rel, spec) / 1e6 : 0.0);
-	double		share;
+	double		per_granule, eff_rows, scan, serial, share;
+	const double answered = scan_price != NULL ? scan_price->answered : 0.0,
+				granule_rows = read_rows(root, rel, spec, scan_price, &per_granule, false);
 
 	if ((parallel_setup_cost == 0 && max_parallel_workers_per_gather > 0) ||
-		debug_parallel_query != DEBUG_PARALLEL_OFF || !threads_take(root, rel, spec, groups))
+		debug_parallel_query != DEBUG_PARALLEL_OFF || !threads_take(spec, granule_rows))
 		return;
+	eff_rows = answered > 0.0 ? Min(rel->rows, granule_rows) : rel->rows;
+	scan = scan_ms(spec, granule_rows, eff_rows, groups, 1.0 - answered);
+	serial = scan + (groups >= PAR_COLD_GROUPS ? unnest_rows(spec, eff_rows) * cold_ns(root, rel, spec) / 1e6 : 0.0);
 	share = (scan / (1.0 + SIFT_PAR_EFFICIENCY * (sift_par_pool_threads() - 1)) + serial - scan) / Max(serial, 1e-6);
 	once = Min(once, path->startup_cost);
 	path->startup_cost = once + (path->startup_cost - once) * share;
@@ -526,11 +505,11 @@ sift_agg_par_distinct_why(const SiftAggSpec *spec)
 }
 
 static SiftAggParInput
-par_input(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel, const SiftAggSpec *spec, List *having, double groups, CostPick *pick)
+par_input(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel, const SiftAggSpec *spec, const SiftAggAggPrice *scan, List *having, double groups, CostPick *pick)
 {
 	SiftAggParInput in = {.parallel_scan = sift_parallel_scan,.max_workers = max_parallel_workers_per_gather,
 		.exact_float = sift_agg_exact_float,.force = sift_agg_par_min_rows == 0,.nkeys = spec->nkeys,.nsets = spec->nsets,.naggs = spec->naggs,.est_rows = rel->rows,
-		.granule_workers = granule_worker_budget(root, rel, spec, groups),
+		.granule_workers = granule_worker_budget(root, rel, spec, scan),
 		.est_groups = groups,.hash_limit = (double) get_hash_memory_limit(),.cost_workers = pick_workers,.cost_arg = pick};
 	for (int j = 0; j < spec->naggs; j++)
 		in.has_distinct |= sift_agg_kind_distinct(spec->agg[j].kind);
@@ -758,7 +737,7 @@ sources_par(const SiftAggSpec *spec)
 }
 
 const char *
-sift_agg_par_add_rows(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *serial, const CustomPath *path, List *scan_tlist, Cost scan, Cost once)
+sift_agg_par_add_rows(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *serial, const SiftAggAggPrice *scan_price, const CustomPath *path, List *scan_tlist, Cost scan, Cost once)
 {
 	RelOptInfo *out = path->path.parent;
 	SiftAggSpec spec = *serial;
@@ -800,7 +779,7 @@ sift_agg_par_add_rows(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *ser
 	}
 	if (!sources_par(&spec))
 		return "the parallel scan is unavailable within work_mem";
-	workers = (int) Min(max_parallel_workers_per_gather, granule_worker_budget(root, rel, &spec, 0));
+	workers = (int) Min(max_parallel_workers_per_gather, granule_worker_budget(root, rel, &spec, scan_price));
 	workers = sift_agg_par_fit_workers(workers, true, false);
 	if (workers < 1)
 		return "the granules or work_mem cannot support parallel workers";
@@ -898,7 +877,7 @@ two_level_preagg_arm(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec
 }
 
 const char *
-sift_agg_par_add_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel, const SiftAggSpec *serial_spec, const CustomPathMethods *methods, List *scan_tlist, List *having, double groups,
+sift_agg_par_add_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel, const SiftAggSpec *serial_spec, const SiftAggAggPrice *scan, const CustomPathMethods *methods, List *scan_tlist, List *having, double groups,
 					 Cost serial_total, Cost once_total, List *child_paths, double passes, bool as_written)
 {
 	SiftAggSpec	spec = *serial_spec;
@@ -908,7 +887,8 @@ sift_agg_par_add_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel
 	SiftAggParStrategy strategy;
 	CustomPath *cp;
 	GatherPath *gather;
-	double		total_groups, per_granule, answered = 0.0, granule_rows, eff_rows;
+	double		total_groups, per_granule, granule_rows, eff_rows;
+	const double answered = scan != NULL ? scan->answered : 0.0;
 	const char *why;
 
 	if (max_parallel_workers_per_gather <= 0)
@@ -920,9 +900,9 @@ sift_agg_par_add_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel
 	if (two_level_preagg_arm(root, rel, &spec, groups))
 		return "a two-level aggregate answers its subquery in one process from stored aggregates";
 	set_topk(root, &spec, scan_tlist, having);
-	if (parallel_setup_cost > 0 && debug_parallel_query == DEBUG_PARALLEL_OFF && threads_take(root, rel, &spec, groups))
+	granule_rows = read_rows(root, rel, &spec, scan, &per_granule, false);
+	if (parallel_setup_cost > 0 && debug_parallel_query == DEBUG_PARALLEL_OFF && threads_take(&spec, granule_rows))
 		return "the threads of the backend share its scan";
-	granule_rows = read_rows(root, rel, &spec, groups, &per_granule, false, &answered);
 	eff_rows = answered > 0.0 ? Min(rel->rows, granule_rows) : rel->rows;
 	pick.topk = spec.topk;
 	pick.rows = unnest_rows(&spec, eff_rows);
@@ -933,7 +913,7 @@ sift_agg_par_add_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel
 	for (int j = 0; j < spec.naggs; j++)
 		pick.values |= sift_agg_kind_distinct(spec.agg[j].kind);
 	pick.pairs = osa_pairs(root, rel, &spec, pick.rows, pick.groups);
-	in = par_input(root, rel, output_rel, &spec, having, groups, &pick);
+	in = par_input(root, rel, output_rel, &spec, scan, having, groups, &pick);
 	in.max_workers = sift_agg_par_fit_workers(in.max_workers, false, in.has_distinct);
 	if (in.max_workers == 0)
 		return "the hash memory budget cannot support parallel workers";

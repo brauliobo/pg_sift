@@ -16,6 +16,8 @@
 #include "agg/par/par.h"
 #include "agg/par/topk.h"
 
+struct SiftAggAggPrice;
+
 typedef struct SiftAggParReader SiftAggParReader;
 
 extern Size sift_agg_par_leader_bytes(SiftAggParNode *pn);
@@ -94,18 +96,20 @@ extern const char *sift_agg_par_distinct_why(const SiftAggSpec *spec);
 /*
  * Adds the Gather of a parallel node next to the serial path of add_group_path, when sift_agg_par_choose_strategy picks a parallel strategy; the spec of the path carries it. Returns the rule that
  * keeps the scan in one process when none is added (NULL: one is, or the session allows no workers); child_paths: the plans of the lookup tables of its joins, read in passes passes of the
- * scan, once_total of serial_total the reads of them no participant shares; as_written: the node returns the expressions of the target as the statement writes them
+ * scan, once_total of serial_total the reads of them no participant shares; as_written: the node returns the expressions of the target as the statement writes them; scan: the price of
+ * the scan of its index (agg/cost/card.h), which the workers split; NULL for a table or partitions
  */
-extern const char *sift_agg_par_add_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel, const SiftAggSpec *serial_spec, const CustomPathMethods *methods, List *scan_tlist,
+extern const char *sift_agg_par_add_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel, const SiftAggSpec *serial_spec, const struct SiftAggAggPrice *scan,
+										const CustomPathMethods *methods, List *scan_tlist,
 										List *having, double groups, Cost serial_total, Cost once_total, List *child_paths, double passes, bool as_written);
 /* The rule that keeps a Top-N of the rows of rel in one process (NULL: the session allows no workers); joins: it reads the plans of lookup tables */
 extern const char *sift_agg_par_rows_serial_why(PlannerInfo *root, const RelOptInfo *rel, bool joins);
-extern const char *sift_agg_par_add_rows(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, const CustomPath *path,
+extern const char *sift_agg_par_add_rows(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, const struct SiftAggAggPrice *scan_price, const CustomPath *path,
 										 List *scan_tlist, Cost scan, Cost once);
 /* Prices the serial path by the compute threads of the backend that run its scan, when the spec is one they take (agg/par/run.h, agg/par/pinrun.h) */
 /* the rows of the granules the scan of the spec reads: those the zone maps leave to its quals */
-extern double sift_agg_granule_rows(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double groups);
-extern void sift_agg_threads_price(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double groups, Cost once, Path *path);
+extern double sift_agg_granule_rows(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, const struct SiftAggAggPrice *scan);
+extern void sift_agg_threads_price(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, const struct SiftAggAggPrice *scan, double groups, Cost once, Path *path);
 extern bool sift_agg_join_parallel_safe(PlannerInfo *root, const RelOptInfo *rel, const RelOptInfo *output_rel,
 										const SiftAggSpec *spec, List *having, List *child_paths);
 

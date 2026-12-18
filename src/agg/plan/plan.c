@@ -91,12 +91,12 @@ sift_agg_plan_rel(const AggPlan *p)
 
 const CustomPathMethods sift_agg_group_path_methods = {"Sift Aggregate", sift_agg_plan_path, NULL};
 static void
-scan_cost(const AggPlan *p, double groups, Cost *startup, Cost *total)
+scan_cost(AggPlan *p, double groups, Cost *startup, Cost *total)
 {
 	if (p->part_leaves != NIL)
 		sift_agg_partition_cost(p, groups, startup, total);
 	else if (!p->is_table)
-		sift_agg_agg_cost(p->root, p->rel, p->index, &p->spec, groups, startup, total);
+		sift_agg_price_cost(sift_agg_plan_bound_scan(p), groups, startup, total);
 	else
 		sift_agg_table_spec_cost(p->root, p->rel, p->relid, &p->spec, groups, startup, total);
 	if (p->text != NULL)
@@ -799,7 +799,7 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	sift_agg_scope_route_attach(p);
 	agg_rows = input_rows;
 	scan_cost(p, groups, &cp->path.startup_cost, &cp->path.total_cost);
-	agg_rows = sift_agg_price_preagg(p->root, p->rel, p->relid, &p->spec, groups, agg_rows, &cp->path);
+	agg_rows = sift_agg_price_preagg(p->root, p->rel, p->relid, &p->spec, p->scan, groups, agg_rows, &cp->path);
 	cp->path.total_cost += sift_agg_aggs_row_cost(p->root, &p->spec) * agg_rows;
 	passes_extra = sift_agg_star_pass_cost(p->spec.ext, child_paths, cp->path.total_cost, &passes);
 	if (passes_extra < 0)
@@ -809,10 +809,10 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	cp->path.total_cost += extra_total + passes_extra + spill;
 	p->spec.groups_est = (uint32) Min(groups, (double) INT_MAX);
 	serial_total = sift_agg_forced(cp->path.total_cost);
-	sift_agg_threads_price(p->root, p->rel, &p->spec, groups, sift_agg_open_cost(p->root, p->rel, &p->spec, p->relid, p->is_table) + extra_startup + passes_extra + spill, &cp->path);
+	sift_agg_threads_price(p->root, p->rel, &p->spec, p->scan, groups, sift_agg_open_cost(p->root, p->rel, &p->spec, p->relid, p->is_table) + extra_startup + passes_extra + spill, &cp->path);
 	p->spec.lock_k = child_paths == NIL && p->spec.ext == NULL && p->spec.nparts == 0 ? sift_agg_limit_of(p->root->parse) : 0;
 	p->spec.serial_because = (num_paths != NULL || (p->spec.ext != NULL && path_avgs > 0)) ? NULL :
-		sift_agg_par_add_path(p->root, p->rel, p->out, &p->spec, &sift_agg_group_path_methods, p->scan_tlist, having, groups, serial_total, sift_agg_forced(extra_startup), child_paths, passes,
+		sift_agg_par_add_path(p->root, p->rel, p->out, &p->spec, p->scan, &sift_agg_group_path_methods, p->scan_tlist, having, groups, serial_total, sift_agg_forced(extra_startup), child_paths, passes,
 							  sift_agg_outputs_as_written(p, (const Node *) having));
 	if (p->par_only) return;
 	const bool	par_added = !postgres && max_parallel_workers_per_gather > 0 && p->spec.serial_because == NULL;
@@ -829,7 +829,7 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	p->spec.derived_list_preagg = InvalidOid; p->spec.derived_list_veto = NIL;
 	p->spec.derived_quals_implied = false;
 	sift_agg_arm_priced_spill(SIFT_AGG_ARM_SINGLE, p->rel->tuples, cp->path.total_cost, sift_agg_normal_cost(p->out, -1), spill, spill > 0 && sift_agg_arms_noted() ? psprintf("%.0f groups need %.0f kB, a hash aggregate gets %zu kB", held, need / 1024, get_hash_memory_limit() / 1024) : NULL);
-	sift_agg_arm_plan_note(SIFT_AGG_ARM_SINGLE, p, cp->path.total_cost, groups, input_rows);
+	sift_agg_arm_plan_note(SIFT_AGG_ARM_SINGLE, p, cp->path.total_cost, input_rows);
 	sift_agg_force_price(&cp->path);
 	add_path(p->out, &cp->path);
 }

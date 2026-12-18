@@ -40,9 +40,7 @@ agg/cost/key_share.c	loop	plain_var sift_agg_cte_root subquery_limit
 agg/cost/lookup_guess.c	loop	lookup_counted scan_filtered_bases
 agg/cost/lookup_guess.c	loop*3	sift_agg_lookups_guess
 agg/cost/preagg.c	allocate	probe_qual
-agg/cost/price.c	allocate	memo_bind
-agg/cost/price.c	callback	memo_forget
-agg/cost/price.c	loop	agg_price clause_indexed cols_bytes filter_bytes image_ops leaves_bytes pg_qual_rows_cost sift_agg_key_skew sift_agg_key_top_excess spec_keys tid_share
+agg/cost/price.c	loop	clause_indexed cols_bytes filter_bytes image_ops leaves_bytes pg_qual_rows_cost sift_agg_agg_price sift_agg_key_skew sift_agg_key_top_excess spec_keys tid_share
 agg/cost/price.c	loop*2	pg_derive_cost
 agg/cost/price.c	loop*3	spec_cols
 agg/cost/range_join.c	allocate loop	merge_const_ranges
@@ -894,6 +892,7 @@ agg/plan/part.c	allocate*3 loop	compile_alike
 agg/plan/part.c	loop	add_leaves leaf_sources sift_agg_fact_paths sig_append_jsonb source_signature
 agg/plan/part.c	loop*2	compile_templates groups_end_with_partition source_alike
 agg/plan/part.c	loop*5	sig_append_scope
+agg/plan/part_price.c	allocate	sift_agg_plan_bound_scan
 agg/plan/part_price.c	allocate loop*3	sum_template
 agg/plan/part_price.c	loop	leaves_alike
 agg/plan/path_build.c	allocate	renumber_aggs_walker retain_group_path

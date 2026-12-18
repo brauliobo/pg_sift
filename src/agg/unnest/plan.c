@@ -567,9 +567,9 @@ reread_cost(const AggPlan *p)
 #define PULL_ROW_OPS	8
 
 double
-sift_agg_unnest_read_share(const AggPlan *p, double join_rows)
+sift_agg_unnest_read_share(AggPlan *p, double join_rows)
 {
-	return Min(Min(sift_agg_granule_rows(p->root, p->rel, &p->spec, 1.0) / Max(p->rel->tuples, 1.0), 1.0), sift_agg_plan_read_share(p, join_rows));
+	return Min(Min(sift_agg_granule_rows(p->root, p->rel, &p->spec, sift_agg_plan_bound_scan(p)) / Max(p->rel->tuples, 1.0), 1.0), sift_agg_plan_read_share(p, join_rows));
 }
 
 /*
@@ -597,7 +597,7 @@ residual_qual_per_tuple(const AggPlan *p, const List *quals)
 }
 
 Cost
-sift_agg_unnest_pairs_cost(const AggPlan *p, const RelOptInfo *input_rel)
+sift_agg_unnest_pairs_cost(AggPlan *p, const RelOptInfo *input_rel)
 {
 	const List *quals = p->rel->baserestrictinfo;
 	const double fact_kept = p->elem_rel != NULL && p->elem_rel->tuples > 0 ? input_rel->rows / p->elem_rel->tuples : input_rel->rows;

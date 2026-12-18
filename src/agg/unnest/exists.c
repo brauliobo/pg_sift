@@ -853,7 +853,7 @@ sift_agg_unnest_test_ri(const AggPlan *p, const RestrictInfo *ri)
 }
 
 Cost
-sift_agg_unnest_exists_cost(const AggPlan *p)
+sift_agg_unnest_exists_cost(AggPlan *p)
 {
 	double		ops = 0;
 	double		predicates = 0;

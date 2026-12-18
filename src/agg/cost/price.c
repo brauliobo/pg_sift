@@ -824,8 +824,8 @@ fill_scan_price_inputs(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *i
 	return in;
 }
 
-static SiftAggAggPrice
-agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftAggSpec *spec)
+SiftAggAggPrice
+sift_agg_agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftAggSpec *spec)
 {
 	ScanBytes	b;
 	SiftAggAggPrice price;
@@ -838,7 +838,7 @@ agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const Sift
 	const Cost	derive_row = pg_derive_cost(root, spec, &read);
 	Cost		base;
 	const double *keep;
-	double		answered, open_prune, range_share, join_range_share, sel;
+	double		open_prune, range_share, join_range_share, sel;
 
 	scan_bytes(root, rel, ix, sift_agg_lead_heap_att(ix), &b);
 	base = sift_agg_open_cost(root, rel, spec, ix->indexoid, false);
@@ -859,12 +859,12 @@ agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const Sift
 		open_prune = spec->route != NULL ? b.f_prune : open_prune;
 	}
 	price.budget_rows = Max(b.f_prune * b.table_rows, b.surv);
-	if ((answered = sift_agg_preagg_answered(root, rel, ix, spec)) > 0)
+	if ((price.answered = sift_agg_preagg_answered(root, rel, ix, spec)) > 0)
 	{
 		const double g_rows = b.table_rows / b.granules;
 		const double g_cells = sift_agg_preagg_granule_cells(b.view, ix, spec, g_rows);
 		const double cell_share = Min(g_cells / Max(g_rows, 1.0), 1.0);
-		const double scale = 1.0 - answered + answered * cell_share;
+		const double scale = 1.0 - price.answered + price.answered * cell_share;
 
 		b.f_prune *= scale;
 		b.surv = Max(b.surv * scale, 1.0);
@@ -889,88 +889,21 @@ agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const Sift
 	return price;
 }
 
-/*
- * The last price the planning made of the scan of an index, which the arms of the plan of a fact ask for again (its plan, its parallel plan, its note): the relation priced with the rows and
- * quals it had then, and the spec without the fields the plan sets once it has the price. A scan costs the same for any groups. It holds until the context of the planner goes.
- */
-static struct
+void
+sift_agg_price_cost(const SiftAggAggPrice *price, double groups, Cost *startup, Cost *total)
 {
-	bool		valid;
-	PlannerInfo *root;
-	const RelOptInfo *rel;
-	double		rows;
-	List	   *quals;
-	Oid			indexoid;
-	SiftAggSpec spec;
-	SiftAggAggPrice price;
-}			memo;
-static MemoryContext memo_cx;
+	SiftCostInputs in = price->in;
 
-static void
-memo_forget(void *arg)
-{
-	if (memo_cx == arg)
-	{
-		memo.valid = false;
-		memo_cx = NULL;
-	}
-}
-
-/* the memo is of the planning of root: forgotten when its context is reset or deleted */
-static void
-memo_bind(PlannerInfo *root)
-{
-	MemoryContext cx = GetMemoryChunkContext(root);
-	MemoryContextCallback *cb;
-
-	if (cx == memo_cx)
-		return;
-	memo.valid = false;
-	memo_cx = cx;
-	cb = MemoryContextAlloc(cx, sizeof(*cb));
-	cb->func = memo_forget;
-	cb->arg = cx;
-	MemoryContextRegisterResetCallback(cx, cb);
-}
-
-static void
-price_key(const SiftAggSpec *spec, SiftAggSpec *key)
-{
-	memcpy(key, spec, sizeof(*key));
-	key->groups_est = key->lock_k = 0;
-	key->serial_because = NULL;
-	key->route = NULL;
-}
-
-SiftAggAggPrice
-sift_agg_agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftAggSpec *spec, double groups)
-{
-	SiftAggSpec key;
-
-	price_key(spec, &key);
-	memo_bind(root);
-	if (!memo.valid || memo.root != root || memo.rel != rel || memo.rows != rel->rows || memo.quals != rel->baserestrictinfo || memo.indexoid != ix->indexoid ||
-		memcmp(&memo.spec, &key, sizeof(key)) != 0)
-	{
-		memo.price = agg_price(root, rel, ix, spec);
-		memo.valid = true;
-		memo.root = root;
-		memo.rel = rel;
-		memo.rows = rel->rows;
-		memo.quals = rel->baserestrictinfo;
-		memo.indexoid = ix->indexoid;
-		memcpy(&memo.spec, &key, sizeof(key));
-	}
-	memo.price.in.n_groups = Max(groups, 1.0);
-	return memo.price;
+	in.n_groups = Max(groups, 1.0);
+	sift_agg_choose_workers(&in, price->selectivity, false, false, price->open, 0, startup, total);
 }
 
 void
 sift_agg_agg_cost(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftAggSpec *spec, double groups, Cost *startup, Cost *total)
 {
-	const SiftAggAggPrice price = sift_agg_agg_price(root, rel, ix, spec, groups);
+	const SiftAggAggPrice price = sift_agg_agg_price(root, rel, ix, spec);
 
-	sift_agg_choose_workers(&price.in, price.selectivity, false, false, price.open, 0, startup, total);
+	sift_agg_price_cost(&price, groups, startup, total);
 }
 
 void

@@ -102,6 +102,7 @@ typedef struct AggPlan
 	const char *route_why;		/* EXPLAIN (SIFT): why the scope route the join names was not taken (NULL: none refused) */
 	bool		no_null_rewrite;	/* skip null_agg_mutator so outputs stay as written for Gather/hybrid */
 	bool		par_only;		/* only add the parallel Gather path (serial path already added) */
+	const struct SiftAggAggPrice *scan;	/* the price of the scan of its index, bound once its pruning and route are fixed (sift_agg_plan_bound_scan); NULL until then */
 } AggPlan;
 
 /* An index of format major 2 with no expression; usable also has no predicate (a partial index serves a statement that implies it, which only plan.c judges) */

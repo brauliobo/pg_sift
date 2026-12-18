@@ -136,7 +136,7 @@ route_why(const AggPlan *p, double join_rows)
 }
 
 void
-sift_agg_arm_plan_note(const char *arm, const AggPlan *p, double scan, double groups, double join_rows)
+sift_agg_arm_plan_note(const char *arm, const AggPlan *p, double scan, double join_rows)
 {
 	StringInfoData b;
 	const char *why;
@@ -144,13 +144,9 @@ sift_agg_arm_plan_note(const char *arm, const AggPlan *p, double scan, double gr
 	if (!sift_agg_arms_noted())
 		return;
 	initStringInfo(&b);
-	if (p->index != NULL && !p->is_table && p->part_leaves == NIL)
-	{
-		const SiftAggAggPrice price = sift_agg_agg_price(p->root, p->rel, p->index, &p->spec, groups);
-
-		appendStringInfo(&b, "idx=%s, granules_est=%.0f, rows_in_units=%.0f, ", get_rel_name(p->index->indexoid), ceil(price.rows_in_units / Max(price.granule_rows, 1.0)),
-						 price.rows_in_units);
-	}
+	if (p->scan != NULL)
+		appendStringInfo(&b, "idx=%s, granules_est=%.0f, rows_in_units=%.0f, ", get_rel_name(p->index->indexoid), ceil(p->scan->rows_in_units / Max(p->scan->granule_rows, 1.0)),
+						 p->scan->rows_in_units);
 	if (p->spec.key_runs > 0)
 		appendStringInfo(&b, "key_share=%.3f, ", p->spec.key_share);
 	appendStringInfo(&b, "kept_share=%.3f", kept_share(p, join_rows));

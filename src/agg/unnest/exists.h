@@ -45,7 +45,7 @@ extern int	sift_agg_unnest_split_flag(const AggPlan *p, const SubPlan *sp, const
  * its scan costs sift_agg_unnest_exists_cost more: the operators its tests take for each row of the table the scan reads (sift_agg_unnest_read_share) */
 extern bool sift_agg_unnest_exists_seed(AggPlan *p, GroupPathExtraData *extra);
 extern bool sift_agg_unnest_exists_compile(AggPlan *p, GroupPathExtraData *extra, List *group_exprs);
-extern Cost sift_agg_unnest_exists_cost(const AggPlan *p);
+extern Cost sift_agg_unnest_exists_cost(AggPlan *p);
 /* A column the scan of an unnest matches rows on (a key of a join, the member of a scope, an input of the residual of a join) is of a native class and no numeric: the NaN of a numeric
  * matches no row there, where PostgreSQL matches NaN = NaN, so such a statement keeps the normal plan */
 extern bool sift_agg_unnest_match_type(Oid typid);

@@ -42,7 +42,7 @@
 
 
 static double
-base_scan_rows(PlannerInfo *root, RelOptInfo *rel, Oid baserel, const SiftAggSpec *spec, double groups)
+base_scan_rows(PlannerInfo *root, RelOptInfo *rel, Oid baserel, const SiftAggSpec *spec, const SiftAggAggPrice *scan)
 {
 	const double rows = Max(rel->rows, 1.0);
 
@@ -53,10 +53,7 @@ base_scan_rows(PlannerInfo *root, RelOptInfo *rel, Oid baserel, const SiftAggSpe
 
 		return Max(rel->tuples * prune, Max(gran, rows));
 	}
-	foreach_node(IndexOptInfo, ix, rel->indexlist)
-		if (ix->indexoid == baserel)
-			return Max(sift_agg_agg_price(root, rel, ix, spec, groups).rows_in_units, rows);
-	return Max(rel->tuples, rows);
+	return Max(scan != NULL ? scan->rows_in_units : rel->tuples, rows);
 }
 
 #ifdef SIFT_TESTING
@@ -773,11 +770,11 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 }
 
 double
-sift_agg_price_preagg(PlannerInfo *root, RelOptInfo *rel, Oid base, SiftAggSpec *spec,
+sift_agg_price_preagg(PlannerInfo *root, RelOptInfo *rel, Oid base, SiftAggSpec *spec, const SiftAggAggPrice *scan,
 					  double groups, double input_rows, Path *path)
 {
 	const Cost normal = path->total_cost;
-	const double scan_rows = base_scan_rows(root, rel, base, spec, groups);
+	const double scan_rows = base_scan_rows(root, rel, base, spec, scan);
 	const Cost emit = Max(path->total_cost - path->startup_cost, 0.0);
 	const double rows = choose_preagg(root, rel, base, spec, groups, scan_rows, normal, emit);
 	const double scale = rows / scan_rows;

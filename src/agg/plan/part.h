@@ -9,6 +9,7 @@
 #include "nodes/pathnodes.h"
 
 struct AggPlan;
+struct SiftAggAggPrice;
 
 /* What a planner does with a plan bound to one source of a fact: seeds the join of the statement in it and compiles the statement; for a partitioned fact it does so for a source of every partition */
 typedef bool (*SiftAggCompileFn) (struct AggPlan *p, const void *stmt);
@@ -32,12 +33,14 @@ extern void sift_agg_fact_paths(PlannerInfo *root, RelOptInfo *fact, RelOptInfo 
 /* The paths for a partitioned table: one Sift Aggregate over the live partitions, whose indexes all lay the statement out alike */
 extern double sift_agg_partition_rows_cost(const struct AggPlan *p, Cost *total);
 extern void sift_agg_partition_cost(const struct AggPlan *p, double groups, Cost *startup, Cost *total);
+/* the price of the scan of the index of the plan, bound once its pruning and route are fixed, which every arm of the candidate reads; NULL for a table or partitions */
+extern const struct SiftAggAggPrice *sift_agg_plan_bound_scan(struct AggPlan *p);
 /* the share of the granules a scan reads: those the key the parts are sorted by first keeps of a join of join_rows rows (spec.key_share), and those the scope route keeps */
 extern double sift_agg_plan_read_share(const struct AggPlan *p, double join_rows);
 /* the scan of the best K rows of a join of join_rows rows over the granules its keys and its scope route leave */
 extern Cost sift_agg_plan_rows_scan_price(const struct AggPlan *p, double join_rows);
 /* arm_note.c: EXPLAIN (SIFT) and sift.explain_why: what the path of the arm of cost scan over a join of join_rows rows was priced from (sift_agg_arm_cost_note) */
-extern void sift_agg_arm_plan_note(const char *arm, const struct AggPlan *p, double scan, double groups, double join_rows);
+extern void sift_agg_arm_plan_note(const char *arm, const struct AggPlan *p, double scan, double join_rows);
 extern void sift_agg_partition_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs);
 
 #endif							/* SIFT_AGG_PLAN_PART_H */
