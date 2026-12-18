@@ -170,6 +170,7 @@ CHECKS+=(
 	'fast-gate	scripts/fast-gate.sh --selftest'
 	'fast-gate-select	python3 -I scripts/test/fast-gate-select.py'
 	'test-hygiene	python3 -I scripts/check/test-hygiene.py --selftest && python3 -I scripts/check/test-hygiene.py'
+	'coverage-equivalence	python3 -I scripts/ci/case-ledger.py --selftest && python3 -I scripts/test/coverage-equivalence.py'
 	'pdtm		python3 -I scripts/bench/pdtm.py --selftest && scripts/ci/regress-times.sh --selftest'
 )
 
