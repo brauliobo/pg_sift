@@ -166,6 +166,36 @@ test_urgent_wal_under_load(void)
 	sift_maintenance_wal_rate = 0;
 }
 
+static void
+test_cold_pass_survives_pick_and_step(void)
+{
+	int picks = 0, starts = 0, control = 0;
+
+	MyDatabaseId = 16385;
+	worker_tier = SIFT_TIER_P2;
+	set_running_backends(MyDatabaseId, 32);
+	for (int path = 0; path < 2; path++)
+	{
+		sift_pacer_test_reset();
+		for (int second = 0; second < 300; second++)
+		{
+			stub_now += USECS_PER_SEC;
+			if (path == 0)
+				control += !sift_pacer_defer(SIFT_TIER_P2, 42);
+			else if (sift_pacer_cold_ready(MyDatabaseId, SIFT_TIER_P2, InvalidOid))
+			{
+				picks++;
+				starts += !sift_pacer_defer_db(MyDatabaseId, SIFT_TIER_P2, 42);
+			}
+		}
+	}
+	fprintf(stderr, "cold control=%d picks=%d starts=%d wal_kbps=%d\n",
+			control, picks, starts, sift_pacer_wal_rate_kbps());
+	SIFT_CHECK(control >= 1);
+	SIFT_CHECK(picks == control);
+	SIFT_CHECKF(starts == picks, "cold passes lost before storage=%d", picks - starts);
+}
+
 int
 main(void)
 {
@@ -173,5 +203,6 @@ main(void)
 	test_per_db_active_backends_isolation();
 	test_relation_yield_ends_when_foreground_leaves();
 	test_urgent_wal_under_load();
+	test_cold_pass_survives_pick_and_step();
 	return sift_check_summary();
 }

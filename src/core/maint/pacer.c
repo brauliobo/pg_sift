@@ -38,9 +38,7 @@
 #define WAL_REL_SLOTS		64
 #define WAL_REL_WINDOW_US	(10 * USECS_PER_SEC)
 #define LAT_FLOOR_US		1000						/* the slow average is never taken below 1 ms: a faster scan is not a spike */
-#define DEFER_MIN_MS		5000						/* the backoff of a deferred step, by how far into the heavy regime the load is */
-#define DEFER_SPAN_MS		25000
-#define DEFER_CAP_US		(120 * USECS_PER_SEC)		/* maximum uninterrupted deferral before allowing one cold pass */
+#define DEFER_CAP_US		(120 * USECS_PER_SEC)		/* a throttled spell lets one cold step start per this long */
 #define DEFER_LOG_AFTER_US	(60 * USECS_PER_SEC)		/* the deferral is said at LOG after this long without a quiet moment, once per DEFER_LOG_EVERY_US */
 #define DEFER_LOG_EVERY_US	(10 * USECS_PER_MINUTE)
 #define FOREGROUND_EVERY	64
@@ -59,8 +57,8 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftPacerForeground
 typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftPacerWorker
 {
 	pg_atomic_uint64 last_sample_ts;	/* the last look at the backends */
-	pg_atomic_uint64 defer_until;		/* a P2 or P3 step does not start before this */
-	pg_atomic_uint64 deferred_since;	/* the first deferral of this heavy spell, 0 when there is none */
+	pg_atomic_uint64 defer_until;		/* the next cold pass of this heavy spell: one P2 or P3 step starts at it */
+	pg_atomic_uint64 deferred_since;	/* the start of this heavy spell, 0 when there is none */
 	pg_atomic_uint64 defer_logged_at;
 	pg_atomic_uint64 starved_at[SIFT_TIERS];	/* the last request of each tier that found no free worker */
 	pg_atomic_uint32 active_oltp;
@@ -613,8 +611,6 @@ say_deferral(SiftPacerWorker *w, TimestampTz now)
 	bool		long_enough = since != 0 && now - (TimestampTz) since >= DEFER_LOG_AFTER_US &&
 		now - (TimestampTz) logged >= DEFER_LOG_EVERY_US && pg_atomic_compare_exchange_u64(&w->defer_logged_at, &logged, now);
 
-	if (since == 0)
-		pg_atomic_write_u64(&w->deferred_since, now);
 	ereport(long_enough ? LOG : DEBUG1,
 			(errmsg("sift maintenance pacer defers background space and structural work (%u client backends running, a step of the worker sleeps %u ms)",
 					pg_atomic_read_u32(&w->active_oltp), pg_atomic_read_u32(&w->eff_delay_ms))));
@@ -635,36 +631,61 @@ pacer_cached_throttled(SiftPacerTelemetry *t, Oid db, TimestampTz now)
 		pg_atomic_read_u32(&w->pacer_mode) >= SIFT_PACE_THROTTLED;
 }
 
+typedef enum ColdTurn
+{
+	COLD_GO,					/* not throttled: cold work starts freely */
+	COLD_PASS,					/* throttled, and the pass of the spell is due: the one that takes it starts */
+	COLD_WAIT					/* throttled before the pass, or the relation yielded a lock */
+} ColdTurn;
+
+/* Where cold work of db stands at now, without taking anything: the first look under a throttled load starts the spell, its pass falls DEFER_CAP_US later */
+static ColdTurn
+cold_turn(SiftPacerTelemetry *t, Oid db, Oid rel, TimestampTz now, SiftPacerWorker **w, uint64 *pass)
+{
+	SiftPacerForeground *fg;
+	uint64		since = 0;
+	bool		throttled = MyBEEntry != NULL ? current_for_db(t, db, false).mode >= SIFT_PACE_THROTTLED : pacer_cached_throttled(t, db, now);
+
+	(void) slot_ptrs(t, db, true, &fg, w);
+	if (relation_yielded(t, db, rel, now))
+		return COLD_WAIT;
+	if (!throttled)
+		return COLD_GO;
+	if (pg_atomic_compare_exchange_u64(&(*w)->deferred_since, &since, now))
+		pg_atomic_write_u64(&(*w)->defer_until, now + DEFER_CAP_US);
+	*pass = pg_atomic_read_u64(&(*w)->defer_until);
+	return *pass != 0 && now >= (TimestampTz) *pass ? COLD_PASS : COLD_WAIT;
+}
+
+bool
+sift_pacer_cold_ready(Oid db, SiftPacerTier tier, Oid rel)
+{
+	SiftPacerWorker *w;
+	uint64		pass;
+
+	return tier < SIFT_TIER_P2 || !OidIsValid(db) || cold_turn(telemetry(), db, rel, GetCurrentTimestamp(), &w, &pass) != COLD_WAIT;
+}
+
 bool
 sift_pacer_defer_db(Oid db, SiftPacerTier tier, Oid rel)
 {
 	SiftPacerTelemetry *t = telemetry();
-	SiftPacerForeground *fg;
 	SiftPacerWorker *w;
-	SiftPaceDecision d;
+	uint64		pass;
 	TimestampTz now = GetCurrentTimestamp();
 
 	if (tier < SIFT_TIER_P2 || !OidIsValid(db))
 		return false;
-	if (MyBEEntry == NULL)
-		return pacer_cached_throttled(t, db, now);
-	d = current_for_db(t, db, false);
-	if (relation_yielded(t, db, rel, now))
-		return true;
-	(void) slot_ptrs(t, db, true, &fg, &w);
-	if (now >= (TimestampTz) pg_atomic_read_u64(&w->defer_until))
+	switch (cold_turn(t, db, rel, now, &w, &pass))
 	{
-		uint64		since = pg_atomic_read_u64(&w->deferred_since);
-
-		if (d.mode != SIFT_PACE_THROTTLED)
+		case COLD_GO:
 			return false;
-		if (since != 0 && now - (TimestampTz) since >= DEFER_CAP_US)
-		{
-			pg_atomic_write_u64(&w->deferred_since, now);
-			pg_atomic_write_u64(&w->defer_until, 0);
-			return false;
-		}
-		pg_atomic_write_u64(&w->defer_until, now + (int64) (DEFER_MIN_MS + (int64) DEFER_SPAN_MS * d.share_pm / 1000) * 1000);
+		case COLD_PASS:
+			if (pg_atomic_compare_exchange_u64(&w->defer_until, &pass, now + DEFER_CAP_US))
+				return false;
+			break;
+		case COLD_WAIT:
+			break;
 	}
 	pg_atomic_write_u32(&w->pacer_mode, SIFT_PACE_DEFERRED);
 	say_deferral(w, now);

@@ -289,6 +289,7 @@ collapse_slot_to_whole(SiftMaintShmem *m, int i)
 		slot_update_sched(m, j, s->score, (SiftPacerTier) s->tier,
 						  Min(d->enqueued_at, s->enqueued_at),
 						  Max(d->not_before, s->not_before));
+		m->first_due[j] = Min(m->first_due[j], m->first_due[i]);
 		m->slot_seq[j] = Max(m->slot_seq[j], m->slot_seq[i]);
 		d->failures = Max(d->failures, s->failures);
 		d->rerun |= !d_queued;
@@ -494,7 +495,7 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 	s->tier = tier;
 	s->score = score;
 	s->part_id = eff.part_id;
-	s->enqueued_at = now;
+	s->enqueued_at = m->first_due[i] = now;
 	sift_maint_requeue(m, s, eff.wake_backoff ? 0 : Max(eff.not_before, sift_maint_debounce(m, s, now)));
 	m->stats.enqueued++;
 #ifdef SIFT_TESTING
@@ -624,7 +625,7 @@ claim_next(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allow_cold
 #endif
 	*out = (SiftMaintClaim) {i, s->gen, s->db, s->rel, (SiftMaintKind) s->kind, (SiftPacerTier) s->tier, s->part_id, s->score,
 		s->failures, s->enqueued_at, m->prepared_xid[i], m->cursor[i], m->part_key[i],
-		s->done, s->total, s->bytes_written, s->quanta};
+		s->done, s->total, s->bytes_written, s->quanta, m->first_due[i]};
 	const bool	tier_drained = m->queued_tier[s->tier] == 0;
 	sift_maint_end(m);
 	if (tier_drained && host->clear_starved != NULL)
@@ -680,7 +681,10 @@ sift_maint_complete(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMain
 				s->quanta = result == SIFT_MSTEP_MORE ? Min(s->quanta + 1, UINT8_MAX) : 0;
 			requeue = result == SIFT_MSTEP_MORE || (s->rerun && s->last_skip != SIFT_SKIP_STANDBY_STREAM);
 			if (result == SIFT_MSTEP_DONE && requeue)
+			{
 				s->done = s->total = s->bytes_written = 0;
+				m->first_due[claim->slot] = now;
+			}
 			not_before = result == SIFT_MSTEP_DONE ? sift_maint_debounce(m, s, now) : 0;
 			break;
 		case SIFT_MSTEP_BUSY:

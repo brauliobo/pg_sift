@@ -320,7 +320,7 @@ pick_eligible(const PickCtx *ctx, int i)
 		return false;
 	if (!slot_free(ctx->m, ctx->claims, ctx->mask, s, ctx->mode == PICK_STARVED ? InvalidOid : ctx->db, allow_cold, ctx->ready_by))
 		return false;
-	if (s->tier > SIFT_TIER_P1 && (ctx->now - s->enqueued_at < SIFT_MAINT_DEFER_STARVE_US) &&
+	if (s->tier > SIFT_TIER_P1 && !sift_maint_defer_starved(ctx->m->first_due[i], ctx->now) &&
 		sift_maint_defer_has(ctx->defer, s->db))
 		return false;
 	if (ctx->spawn && (ctx->dbs[db_index(ctx->dbs, s->db)] != InvalidOid || (ctx->mode == PICK_STARVED && s->db == ctx->db) || s->db == ctx->defer->skip))
@@ -562,7 +562,7 @@ sift_maint_pick(const SiftMaintShmem *m, Oid db, bool allow_cold, bool borrow_in
 			int			d = sift_maint_db_dir_find(m, db);
 
 			for (int i = d >= 0 ? m->db_dir[d].head : -1; i >= 0 && !has_starved; i = m->slot[i].db_next)
-				has_starved = m->slot[i].tier > SIFT_TIER_P1 && (now - m->slot[i].enqueued_at >= SIFT_MAINT_DEFER_STARVE_US);
+				has_starved = m->slot[i].tier > SIFT_TIER_P1 && sift_maint_defer_starved(m->first_due[i], now);
 		}
 		else
 			has_starved = true;
@@ -799,7 +799,7 @@ sift_maint_pick_derived_incr(const SiftMaintShmem *m, TimestampTz now, const Sif
 		if (!sift_maint_slot_is_derived_incr(m, s) || !slot_free(m, claims, mask, s, InvalidOid, true, now))
 			continue;
 		if (defer != NULL && (s->db == defer->skip ||
-							  (now - s->enqueued_at < SIFT_MAINT_DEFER_STARVE_US && sift_maint_defer_has(defer, s->db))))
+							  (!sift_maint_defer_starved(m->first_due[i], now) && sift_maint_defer_has(defer, s->db))))
 			continue;
 		if (dbs[db_index(dbs, s->db)] == InvalidOid)
 		{

@@ -781,12 +781,6 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 					shrink.standby_skipped = true;
 					break;
 				}
-				if (sift_worker_paced() && sift_pacer_defer(claim->tier, RelationGetRelid(rel)))
-				{
-					sift_maint_skip(SIFT_SKIP_PACER_OLTP);
-					r = SIFT_MSTEP_DEFERRED;
-					break;
-				}
 				if (!claim->cursor.active && !sift_fsm_quarantine_backpressure(rel))
 					(void) sift_compact_pack_tails(rel);
 				if (index || store->opts.vacuum_truncate)

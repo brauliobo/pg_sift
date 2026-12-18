@@ -658,6 +658,49 @@ test_higher_priority_waiting_and_fast_borrow_dispatch(void)
 				spawns);
 }
 
+static SiftMaintStep
+next_quantum(const SiftMaintClaim *c, void *arg)
+{
+	int *left = arg;
+
+	sift_maint_progress(m, c, SIFT_PHASE_PREAGG, 1, *left, 4096, &(SiftMaintLive) {.wal_bytes = 8192});
+	return --*left > 0 ? SIFT_MSTEP_MORE : SIFT_MSTEP_DONE;
+}
+
+static void
+test_continuations_keep_a_visible_service_deadline(void)
+{
+	SiftMaintReq r = {.db = 5, .rel = 100, .kind = SIFT_MK_DERIVED_REFRESH,
+		.tier = SIFT_MAINT_TIER_DEFAULT, .part_key.refresh = {1, 100, 1800000}};
+	SiftMaintRow row;
+	SiftMaintStatus status;
+	int left = 4, probes = 0, stalled = 0;
+	bool yielded;
+
+	fresh(2);
+	deferred_db = 5;
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+	clock_now += 1800 * USECS_PER_SEC;
+	SIFT_CHECK(sift_maint_run(m, &host, 5, 1, next_quantum, &left, &yielded) == 1);
+	SIFT_CHECK(sift_maint_snapshot(m, &host, &row, &status) == 1);
+	SIFT_CHECK(row.done == 1 && row.bytes_written == 4096);
+	while (probes < 40 && left > 0)
+	{
+		clock_now += 30 * USECS_PER_SEC;
+		probes++;
+		if (sift_maint_run(m, &host, 5, 1, next_quantum, &left, &yielded) == 0)
+		{
+			SIFT_CHECK(sift_maint_snapshot(m, &host, &row, &status) == 1);
+			stalled += row.last_skip == SIFT_SKIP_NONE && row.not_before == 0;
+		}
+	}
+	fprintf(stderr, "four checkpoints: probes=%d silent=%d claims=%llu\n", probes, stalled,
+			(unsigned long long) m->stats.claimed);
+	SIFT_CHECK(left == 0 && m->stats.claimed == 4);
+	SIFT_CHECKF(stalled == 0, "explain all pacer waits, missing=%d", stalled);
+	SIFT_CHECKF(probes <= 15, "three continuations should need at most five probes each, got %d", probes);
+}
+
 int
 main(void)
 {
@@ -680,6 +723,7 @@ main(void)
 	test_rel_hold_bounds();
 	test_worker_modes();
 	test_throttled_db_single_worker_cap();
+	test_continuations_keep_a_visible_service_deadline();
 	free(m);
 	return sift_check_summary();
 }

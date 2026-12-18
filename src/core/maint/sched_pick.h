@@ -186,7 +186,7 @@ sift_maint_pick_paced(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool
 		if (fair_out != NULL)
 			*fair_out = fair;
 		if (i < 0 || m->slot[i].tier <= SIFT_TIER_P1 || defer == NULL ||
-			now - m->slot[i].enqueued_at >= SIFT_MAINT_DEFER_STARVE_US)
+			sift_maint_defer_starved(m->first_due[i], now))
 			return i;
 		{
 			Oid			cand_db = m->slot[i].db;
@@ -207,7 +207,7 @@ sift_maint_pick_paced(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool
 					*fair_out = fair;
 				i = sift_maint_pick(m, db, cold, borrow_incr, now, fair ? PICK_FAIR : mode, defer);
 				if (i < 0 || m->slot[i].tier <= SIFT_TIER_P1 || m->slot[i].db == cand_db ||
-					now - m->slot[i].enqueued_at >= SIFT_MAINT_DEFER_STARVE_US)
+					sift_maint_defer_starved(m->first_due[i], now))
 					return i;
 			}
 			else

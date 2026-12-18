@@ -42,6 +42,7 @@ static Oid	step_lock_rels[3];
 static int	step_lock_nrels;
 static bool step_lock_yielded;
 static bool step_cap_yielded;
+static bool step_cold_admitted;
 
 void
 sift_maint_step_lock_reset(void)
@@ -49,6 +50,32 @@ sift_maint_step_lock_reset(void)
 	step_lock_nrels = 0;
 	step_lock_yielded = false;
 	step_cap_yielded = false;
+	step_cold_admitted = false;
+}
+
+bool
+sift_maint_step_cold_admitted(void)
+{
+	return step_cold_admitted;
+}
+
+/* A P2 or P3 claim the pacer still holds back: its cycle has not waited SIFT_MAINT_DEFER_STARVE_US */
+static bool
+cold_paced(const SiftMaintClaim *claim)
+{
+	return claim->tier >= SIFT_TIER_P2 && !sift_maint_defer_starved(claim->first_due, GetCurrentTimestamp());
+}
+
+/* The step takes the cold pass once, when its claim holds what it needs: the storage under it runs on that decision */
+static bool
+cold_admit(const SiftMaintClaim *claim)
+{
+	if (sift_pacer_defer_db(claim->db, claim->tier, claim->rel))
+	{
+		sift_maint_skip(SIFT_SKIP_PACER_OLTP);
+		return false;
+	}
+	return step_cold_admitted = true;
 }
 
 bool
@@ -272,6 +299,7 @@ sift_maint_step(const SiftMaintClaim *claim, void *arg pg_attribute_unused())
 	Relation	rel;
 	SiftMaintStep step = SIFT_MSTEP_GONE;
 	uint64		lag;
+	bool		cold;
 
 	SiftMaintShmem *m = sift_maint_table();
 
@@ -286,14 +314,16 @@ sift_maint_step(const SiftMaintClaim *claim, void *arg pg_attribute_unused())
 		sift_maint_skip(SIFT_SKIP_STANDBY_STREAM);
 		return SIFT_MSTEP_DONE;
 	}
-	if (claim->tier >= SIFT_TIER_P2 && GetCurrentTimestamp() - claim->enqueued_at < SIFT_MAINT_DEFER_STARVE_US)
+	cold = cold_paced(claim);
+	step_cold_admitted = claim->tier >= SIFT_TIER_P2 && !cold;
+	if (cold)
 	{
 		if (sift_maint_sync_standby_lag(&lag) && lag >= SIFT_STANDBY_DEFER_LAG)
 		{
 			sift_maint_skip(SIFT_SKIP_STANDBY_LAG);
 			return SIFT_MSTEP_DEFERRED;
 		}
-		if (sift_pacer_defer_db(claim->db, claim->tier, claim->rel))
+		if (!sift_pacer_cold_ready(claim->db, claim->tier, claim->rel))
 		{
 			sift_maint_skip(SIFT_SKIP_PACER_OLTP);
 			return SIFT_MSTEP_DEFERRED;
@@ -303,6 +333,11 @@ sift_maint_step(const SiftMaintClaim *claim, void *arg pg_attribute_unused())
 	StartTransactionCommand();
 	if (claim->kind == SIFT_MK_DERIVED_REFRESH)
 	{
+		if (cold && !cold_admit(claim))
+		{
+			CommitTransactionCommand();
+			return SIFT_MSTEP_DEFERRED;
+		}
 		PushActiveSnapshot(GetTransactionSnapshot());
 #ifdef SIFT_TESTING
 		const uint64 wal = pgWalUsage.wal_bytes;
@@ -321,6 +356,11 @@ sift_maint_step(const SiftMaintClaim *claim, void *arg pg_attribute_unused())
 		sift_pacer_note_lock_yield(claim->rel);
 		CommitTransactionCommand();
 		return SIFT_MSTEP_BUSY;
+	}
+	if (cold && !cold_admit(claim))
+	{
+		CommitTransactionCommand();
+		return SIFT_MSTEP_DEFERRED;
 	}
 	rel = try_relation_open(claim->rel, NoLock);
 	if (rel != NULL)

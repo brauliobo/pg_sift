@@ -287,6 +287,7 @@ typedef struct SiftMaintClaim
 	uint64		prior_total;
 	uint64		prior_bytes_written;
 	uint8		quanta;
+	TimestampTz first_due;
 } SiftMaintClaim;
 
 typedef struct SiftMaintSlot
@@ -533,6 +534,7 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftMaintShmem
 	SiftMaintCursor cursor[SIFT_MAINT_SLOTS];
 	SiftMaintPartKey part_key[SIFT_MAINT_SLOTS];
 	uint64		unsettled_horizon[SIFT_MAINT_SLOTS];
+	TimestampTz first_due[SIFT_MAINT_SLOTS];	/* the first request of the cycle of a slot: a continuation keeps it */
 	pg_atomic_uint64 bgw_sample_ts_us;	/* when the host last counted the bgworkers that are not ours, 0 until then (the host reads it, a count is good for a second) */
 	pg_atomic_uint32 bgw_other_cached;
 	uint32		bgw_pad;
@@ -622,6 +624,13 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftMaintShmem
 	SiftMaintTestWatch test_watch;
 #endif
 } SiftMaintShmem;
+
+/* A P2 or P3 cycle first asked for SIFT_MAINT_DEFER_STARVE_US ago no longer waits for the pacer, nor do its continuations */
+static inline bool
+sift_maint_defer_starved(TimestampTz first_due, TimestampTz now)
+{
+	return now - first_due >= SIFT_MAINT_DEFER_STARVE_US;
+}
 
 static inline void
 sift_maint_rss_init(SiftMaintShmem *m)
@@ -916,6 +925,8 @@ extern void sift_maint_step_lock_reset(void);
 extern bool sift_maint_step_lock_yielded(void);
 extern bool sift_maint_step_cap_yield(void);
 extern bool sift_maint_step_cap_yielded(void);
+/* Did this step take the cold pass of the pacer (or outwait it)? Its cold work then asks no more */
+extern bool sift_maint_step_cold_admitted(void);
 extern uint32 sift_maint_step_score(void);
 extern bool sift_maint_step_spent(uint64 budget);
 extern bool sift_maint_step_active(void);

@@ -9,7 +9,7 @@
  *   H = running client backends / CPU slots after reserving one for maintenance (at least two slots)
  *   S = fast average of the duration of a scan / its slow average (at least 1 ms)
  *
- *   THROTTLED  H >= 0.75, S >= 2.5 or a lock of this relation yielded  P0 0..2 ms   P1 20..50 ms, P2 and P3 do not start: they ask again after 5..30 s (mode DEFERRED while one waits)
+ *   THROTTLED  H >= 0.75, S >= 2.5 or a lock of this relation yielded  P0 0..2 ms   P1 20..50 ms, P2 and P3 do not start, but for one step per 120 s of the spell (mode DEFERRED meanwhile)
  *   MODERATE   otherwise if B >= 0.25 or S >= 1.5    P0 0 ms      P1 2..15 ms, P2 and P3 10..30 ms (never less than sift.maintenance_cost_delay)
  *   FULL       otherwise                             P0 0 ms      P1, P2, P3 sift.maintenance_cost_delay
  *
@@ -105,7 +105,9 @@ extern void sift_pacer_clear_starved(SiftPacerTier tier, Oid db, TimestampTz now
 /* Does a worker of tier give way at now to a request of a higher tier that found no worker free (within the last sift.maintenance_naptime): a request of db, or of any database for InvalidOid? */
 extern bool sift_pacer_should_yield(SiftPacerTier tier, Oid db, TimestampTz now);
 
-/* Must a step of a worker of this tier wait for a quieter moment? True for P2 and P3 under THROTTLED, and then they ask again after the backoff */
+/* May a step of this tier on rel start now? Read only: a probe of the launcher or the picker never takes the cold pass of a throttled spell */
+extern bool sift_pacer_cold_ready(Oid db, SiftPacerTier tier, Oid rel);
+/* Must a step of this tier on rel wait for a quieter moment? Asked once, as the step starts: a P2 or P3 step under THROTTLED waits unless it takes the pass of the spell */
 extern bool sift_pacer_defer(SiftPacerTier tier, Oid rel);
 extern bool sift_pacer_defer_db(Oid db, SiftPacerTier tier, Oid rel);
 extern bool sift_pacer_throttled(Oid db);
