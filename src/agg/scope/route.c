@@ -69,20 +69,20 @@ sift_agg_route_keys(Oid type, Datum value, int64 *stack, int capacity, int64 **o
 	return (int) qunique(keys, n, sizeof(int64), sift_cmp_i64);
 }
 
-const struct SiftScopeRouter *
-sift_agg_scope_route_build(const SiftStoreOps *ops, Relation index, Oid summary_oid, int ord, ExprState *keys, ExprContext *econtext, Snapshot snap, MemoryContext cx)
+/* The keys keys gives under econtext, as sift_agg_route_keys; -1 when NULL or not integers */
+static int
+route_eval_keys(ExprState *keys, ExprContext *econtext, int64 *stack, int capacity, int64 **out)
 {
 	bool		isnull;
 	const Datum d = ExecEvalExprSwitchContext(keys, econtext, &isnull);
-	int			n;
-	int64		stack[64], *k;
 
-	if (isnull)
-		return NULL;
-	n = sift_agg_route_keys(exprType((Node *) keys->expr), d, stack, lengthof(stack), &k);
-	if (n < 0)
-		return NULL;
-	Relation    summary = OidIsValid(summary_oid) ? try_index_open(summary_oid, AccessShareLock) : index;
+	return isnull ? -1 : sift_agg_route_keys(exprType((Node *) keys->expr), d, stack, capacity, out);
+}
+
+static const struct SiftScopeRouter *
+route_build_keys(const SiftStoreOps *ops, Relation index, Oid summary_oid, int ord, const int64 *k, int n, Snapshot snap, MemoryContext cx)
+{
+	Relation	summary = OidIsValid(summary_oid) ? try_index_open(summary_oid, AccessShareLock) : index;
 	const struct SiftScopeRouter *router = summary != NULL ? ops->scope->build_router(index, summary, ord, snap, k, n, cx) : NULL;
 
 	if (summary != NULL && summary != index)
@@ -94,18 +94,83 @@ sift_agg_scope_route_build(const SiftStoreOps *ops, Relation index, Oid summary_
 	return router;
 }
 
+const struct SiftScopeRouter *
+sift_agg_scope_route_build(const SiftStoreOps *ops, Relation index, Oid summary_oid, int ord, ExprState *keys, ExprContext *econtext, Snapshot snap, MemoryContext cx)
+{
+	int64		stack[64], *k;
+	const int	n = route_eval_keys(keys, econtext, stack, lengthof(stack), &k);
+
+	return n < 0 ? NULL : route_build_keys(ops, index, summary_oid, ord, k, n, snap, cx);
+}
+
+/* The routers the scans of one query built, so that scans with the same route (the arms of a two-level aggregate) read the summary and the pair journals once */
+typedef struct SharedRoute
+{
+	struct SharedRoute *next;
+	const EState *estate;
+	Oid			index;
+	Oid			summary_oid;
+	int			ord;
+	Snapshot	snap;
+	int			nkeys;
+	int64	   *keys;
+	const struct SiftScopeRouter *router;
+	MemoryContextCallback gone;
+} SharedRoute;
+
+static SharedRoute *shared_routes;
+
+static void
+shared_route_gone(void *arg)
+{
+	for (SharedRoute **pp = &shared_routes; *pp != NULL; pp = &(*pp)->next)
+		if (*pp == arg)
+		{
+			*pp = (*pp)->next;
+			return;
+		}
+}
+
+static const struct SiftScopeRouter *
+shared_route(const SiftStoreOps *ops, Relation index, const SiftAggScopeRoute *r, const int64 *k, int n, EState *estate)
+{
+	SharedRoute *e;
+
+	for (e = shared_routes; e != NULL; e = e->next)
+		if (e->estate == estate && e->index == RelationGetRelid(index) && e->summary_oid == r->summary_oid && e->ord == r->ord &&
+			e->snap == estate->es_snapshot && e->nkeys == n && memcmp(e->keys, k, n * sizeof(int64)) == 0)
+			return e->router;
+	e = MemoryContextAllocZero(estate->es_query_cxt, sizeof(SharedRoute));
+	*e = (SharedRoute) {
+		.estate = estate, .index = RelationGetRelid(index), .summary_oid = r->summary_oid, .ord = r->ord,
+		.snap = estate->es_snapshot, .nkeys = n, .keys = MemoryContextAlloc(estate->es_query_cxt, Max(n, 1) * sizeof(int64)),
+		.router = route_build_keys(ops, index, r->summary_oid, r->ord, k, n, estate->es_snapshot, estate->es_query_cxt),
+		.gone = {.func = shared_route_gone, .arg = e},
+		.next = shared_routes
+	};
+	memcpy(e->keys, k, n * sizeof(int64));
+	MemoryContextRegisterResetCallback(estate->es_query_cxt, &e->gone);
+	shared_routes = e;
+	return e->router;
+}
+
 void
 sift_agg_scope_route_begin(SiftAggSpec *spec, PlanState *ps, int eflags)
 {
 	SiftAggScopeRoute *r = spec->route;
 	const SiftStoreOps *ops;
 	Relation	index;
+	int64		stack[64], *k;
+	int			n;
 
 	if (r == NULL || r->keys == NULL || (eflags & EXEC_FLAG_EXPLAIN_ONLY))
 		return;
+	n = route_eval_keys(ExecInitExpr(r->keys, ps), ps->ps_ExprContext, stack, lengthof(stack), &k);
+	if (n < 0)
+		return;
 	ops = sift_store_ops_require(spec->relid, false);
 	index = index_open(spec->relid, AccessShareLock);
-	r->router = sift_agg_scope_route_build(ops, index, r->summary_oid, r->ord, ExecInitExpr(r->keys, ps), ps->ps_ExprContext, ps->state->es_snapshot, ps->state->es_query_cxt);
+	r->router = shared_route(ops, index, r, k, n, ps->state);
 	if (r->router != NULL)
 		ops->scope->router_counts(r->router, &r->kept, &r->total);
 	index_close(index, NoLock);

@@ -1026,6 +1026,8 @@ agg/scope/rewrite.c	loop	key_column
 agg/scope/rewrite.c	loop*2	add_scopes
 agg/scope/route.c	allocate loop	sift_agg_route_keys
 agg/scope/route.c	loop	sift_agg_scope_route_clear_star
+agg/scope/route.c	allocate*2 loop	shared_route
+agg/scope/route.c	callback loop	shared_route_gone
 agg/scope/route_match.c	loop	dim_has_rel resolve_join_var route_member_matches route_var_in
 agg/scope/route_match.c	loop*2	route_query_key
 agg/scope/route_plan.c	allocate	sift_agg_scope_route_unpack
