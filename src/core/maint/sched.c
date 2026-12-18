@@ -894,10 +894,12 @@ sift_maint_kick_but(SiftMaintShmem *m, const SiftMaintHost *host, Oid skip)
 			}
 		}
 	}
+	bool		has_worker = busy || (!rescan && j >= 0 && worker_for(m, db) >= 0);
+
 	sift_shm_unlock(&m->lock);
 	if (rescan || j >= 0)
 	{
-		bool		db_deferred = !rescan && (sift_maint_defer_has(&defer, db) || (busy && host->defer_cold != NULL && host->defer_cold(db)));
+		bool		db_deferred = !rescan && (sift_maint_defer_has(&defer, db) || (has_worker && host->defer_cold != NULL && host->defer_cold(db)));
 
 		cap = effective_max_of(m, host);
 		sift_maint_begin(m);

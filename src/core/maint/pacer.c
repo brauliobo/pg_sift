@@ -620,6 +620,21 @@ say_deferral(SiftPacerWorker *w, TimestampTz now)
 					pg_atomic_read_u32(&w->active_oltp), pg_atomic_read_u32(&w->eff_delay_ms))));
 }
 
+/* The launcher has no MyBEEntry to sample PgBackendStatus itself, but active workers refresh the shared per-DB pacer state every SAMPLE_US. */
+static bool
+pacer_cached_throttled(SiftPacerTelemetry *t, Oid db, TimestampTz now)
+{
+	SiftPacerForeground *fg;
+	SiftPacerWorker *w;
+	uint64		last;
+
+	if (!slot_ptrs(t, db, false, &fg, &w))
+		return false;
+	last = pg_atomic_read_u64(&w->last_sample_ts);
+	return last != 0 && now - (TimestampTz) last < FG_IDLE_US &&
+		pg_atomic_read_u32(&w->pacer_mode) >= SIFT_PACE_THROTTLED;
+}
+
 bool
 sift_pacer_defer_db(Oid db, SiftPacerTier tier, Oid rel)
 {
@@ -629,9 +644,10 @@ sift_pacer_defer_db(Oid db, SiftPacerTier tier, Oid rel)
 	SiftPaceDecision d;
 	TimestampTz now = GetCurrentTimestamp();
 
-	/* The launcher leaves the pacing decision to a worker that can sample the database. */
-	if (tier < SIFT_TIER_P2 || !OidIsValid(db) || MyBEEntry == NULL)
+	if (tier < SIFT_TIER_P2 || !OidIsValid(db))
 		return false;
+	if (MyBEEntry == NULL)
+		return pacer_cached_throttled(t, db, now);
 	d = current_for_db(t, db, false);
 	if (relation_yielded(t, db, rel, now))
 		return true;
@@ -664,9 +680,13 @@ sift_pacer_defer(SiftPacerTier tier, Oid rel)
 bool
 sift_pacer_throttled(Oid db)
 {
-	if (!OidIsValid(db) || MyBEEntry == NULL)
+	SiftPacerTelemetry *t = telemetry();
+
+	if (!OidIsValid(db))
 		return false;
-	return current_for_db(telemetry(), db, false).mode >= SIFT_PACE_THROTTLED;
+	if (MyBEEntry == NULL)
+		return pacer_cached_throttled(t, db, GetCurrentTimestamp());
+	return current_for_db(t, db, false).mode >= SIFT_PACE_THROTTLED;
 }
 
 static int worker_delay = -1;

@@ -834,13 +834,17 @@ check_worker_build(void)
 static void
 lower_worker_priority(void)
 {
+	int			prio;
+
 	/* Keep background maintenance from preempting foreground OLTP backends on wakeup. */
 #ifdef SCHED_BATCH
 	struct sched_param sp = {0};
 
 	(void) sched_setscheduler(0, SCHED_BATCH, &sp);
 #endif
-	(void) setpriority(PRIO_PROCESS, 0, 10);
+	errno = 0;
+	prio = getpriority(PRIO_PROCESS, 0);
+	(void) setpriority(PRIO_PROCESS, 0, (prio != -1 || errno == 0) ? Min(19, prio + 10) : 10);
 }
 
 /* A dynamic worker can retire after its database no longer needs it to wake deferred work. */

@@ -584,6 +584,11 @@ test_throttled_db_single_worker_cap(void)
 	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c));
 	SIFT_CHECKF(sift_maint_kick(m, &host) != SIFT_KICK_SPAWNED && spawns == 0,
 				"throttled DB 5 with 1 worker must not spawn a 2nd worker (spawns=%d)", spawns);
+	/* Even on a fairness turn (PICK_STARVED), a throttled DB with 1 worker must not spawn a 2nd worker. */
+	m->spawn_seq = SIFT_MAINT_FAIR_EVERY - 1;
+	clock_now += SIFT_MAINT_STARVED_NAPS * (int64) m->naptime_ms * 1000 + 1;
+	SIFT_CHECKF(sift_maint_kick(m, &host) != SIFT_KICK_SPAWNED && spawns == 0,
+				"throttled DB 5 must not spawn a 2nd worker on a starved fairness turn (spawns=%d)", spawns);
 	SIFT_CHECK(enq(6, 3, SIFT_MK_COMPACT_PART) == SIFT_ENQ_QUEUED);
 	SIFT_CHECKF(sift_maint_kick(m, &host) == SIFT_KICK_SPAWNED && spawns == 1,
 				"quiet DB 6 must still spawn while DB 5 is throttled (spawns=%d)", spawns);
