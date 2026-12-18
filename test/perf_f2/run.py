@@ -147,11 +147,29 @@ def extract_explain(doc: dict) -> dict:
             errors.append('Memory Budget unavailable: measure the aggregate grant')
         if type(peak) is int and budget is not None and peak > budget:
             errors.append(f'Peak Memory {peak} exceeds Memory Budget {budget} bytes')
+    def blocks_sum(row):
+        hit = metric([row], 'Shared Hit Blocks')
+        read = metric([row], 'Shared Read Blocks')
+        return None if hit is None or read is None else hit + read
+
+    def pruned_sum(rows):
+        if not rows:
+            return None
+        total = 0
+        for row in rows:
+            for k, v in row.items():
+                if k.startswith('Pruned By '):
+                    if type(v) is not int or v < 0:
+                        errors.append(f'{k} unavailable: publish a nonnegative counter on every executed node')
+                        return None
+                    total += v
+        return total
+
     return {
         'errors': errors,
         'workers': workers,
-        'plan_blks': planning['Shared Hit Blocks'] + planning['Shared Read Blocks'],
-        'exec_blks': root['Shared Hit Blocks'] + root['Shared Read Blocks'],
+        'plan_blks': blocks_sum(planning),
+        'exec_blks': blocks_sum(root),
         'temp_read': metric([planning, root], 'Temp Read Blocks'),
         'temp_written': metric([planning, root], 'Temp Written Blocks'),
         'providers': providers,
@@ -159,7 +177,7 @@ def extract_explain(doc: dict) -> dict:
         'scope_total': metric([n for n in nodes if 'Scope Granules Total' in n], 'Scope Granules Total'),
         'grans_scanned': metric([g for a, g in zip(aggregates, granules)
                                  if g or not a.get('Storage Parts', {}).get('Write Buffer Slabs Read')], 'Scanned'),
-        'grans_pruned': sum(v for g in granules for k, v in g.items() if k.startswith('Pruned By ')) if granules else None,
+        'grans_pruned': pruned_sum(granules),
         'heap_vet_rows': metric(vet, 'Rows Checked Against Heap'),
         'peak_mem': metric(memory, 'Peak Memory', max),
         'aio_batches': metric(memory, 'Async Read Batches'),
@@ -266,24 +284,53 @@ def check_case(res: dict[str, object], bound: dict[str, str]) -> list[str]:
         if req_prov != '-' and not set(req_prov.split('|')).intersection(trial['providers']):
             errs.append(f"{label} provider {trial['providers']}: exercise {req_prov}")
         for key in ('temp_read', 'temp_written', 'spills', 'spill_bytes'):
-            if trial[key]:
-                errs.append(f'{label} {key}={trial[key]}: expected no spill')
+            val = trial[key]
+            if val is None:
+                if key in ('temp_read', 'temp_written') or 'Sift Aggregate' in trial['providers']:
+                    errs.append(f'{label} {key} unavailable: publish a nonnegative counter')
+            elif type(val) is not int or val < 0:
+                errs.append(f'{label} {key}={val!r}: publish a nonnegative counter')
+            elif val:
+                errs.append(f'{label} {key}={val}: expected no spill')
         for key, limit in [('plan_blks', label + '_plan_max'), ('exec_blks', label + '_exec_max'),
                            ('scope_kept', 'scope_kept_max'), ('heap_vet_rows', 'heap_vet_max'),
                            ('peak_mem', 'peak_mem_max'), ('aio_batches', 'aio_max')]:
             actual = trial[key]
             if bound[limit] == '-':
                 continue
+            try:
+                cap = int(bound[limit])
+            except ValueError:
+                errs.append(f'{label} {limit}={bound[limit]!r}: invalid integer bound')
+                continue
+            if cap < 0:
+                errs.append(f'{label} {limit}={bound[limit]!r}: invalid integer bound')
+                continue
             if actual is None:
-                if int(bound[limit]) or key in ('peak_mem', 'aio_batches') and 'Sift Aggregate' in trial['providers']:
+                if cap or key in ('plan_blks', 'exec_blks') or (key in ('peak_mem', 'aio_batches') and 'Sift Aggregate' in trial['providers']):
                     errs.append(f'{label} {key} unavailable: instrument the required provider')
-            elif actual > int(bound[limit]):
+            elif type(actual) is not int or actual < 0:
+                errs.append(f'{label} {key}={actual!r}: publish a nonnegative counter')
+            elif actual > cap:
                 errs.append(f'{label} {key}={actual}: required max {bound[limit]}')
 
         if bound['min_pruned_pct'] != '-':
-            scanned, pruned = trial['grans_scanned'], trial['grans_pruned']
-            if scanned is None or pruned is None or pruned * 100 < float(bound['min_pruned_pct']) * (scanned + pruned):
-                errs.append(f'{label} pruning below minimum: scanned={scanned}, pruned={pruned}')
+            try:
+                min_pct = float(bound['min_pruned_pct'])
+            except ValueError:
+                errs.append(f"{label} invalid min_pruned_pct={bound['min_pruned_pct']!r}")
+            else:
+                if not (0.0 <= min_pct <= 100.0):
+                    errs.append(f"{label} invalid min_pruned_pct={bound['min_pruned_pct']!r}")
+                else:
+                    scanned, pruned = trial['grans_scanned'], trial['grans_pruned']
+                    if (type(scanned) is not int or type(pruned) is not int
+                            or scanned < 0 or pruned < 0):
+                        errs.append(f'{label} pruning unavailable: scanned={scanned}, pruned={pruned}')
+                    elif scanned + pruned == 0:
+                        errs.append(f'{label} pruning denominator is zero: scanned={scanned}, pruned={pruned}')
+                    elif pruned * 100 < min_pct * (scanned + pruned):
+                        errs.append(f'{label} pruning below minimum: scanned={scanned}, pruned={pruned}')
 
     # Check sift.explain_why unexpected refusals
     allowed_refusals = set()
@@ -354,6 +401,100 @@ def selftest(bounds):
     assert not extract_explain(doc)['errors']
     node['Workers'].clear()
     assert any('every launched' in e for e in extract_explain(doc)['errors'])
+
+    # Active pruning denominator, equality, missing, invalid, and dash checks.
+    def prune_trial(granules_dict, storage_parts=None):
+        agg = {'I/O and Memory': dict(memory), 'Execution': {}, 'Granules': granules_dict,
+               'Scope Work': {'Rows Checked Against Heap': 0}}
+        if storage_parts is not None:
+            agg['Storage Parts'] = storage_parts
+        n = dict(blocks, **{'Node Type': 'Custom Scan', 'Custom Plan Provider': 'Sift Aggregate',
+                            'Actual Loops': 1, 'Scope Granules Kept': 1, 'Sift': agg})
+        return extract_explain({'Planning': blocks, 'Plan': n})
+
+    for pct, g_dict, s_parts, expected_err in [
+        ('50', {'Scanned': 0, 'Answered From Stored Aggregates': 5}, None, 'denominator is zero'),
+        ('50', {'Scanned': 0}, {'Write Buffer Slabs Read': 3}, 'denominator is zero'),
+        ('0', {'Scanned': 0, 'Answered From Stored Aggregates': 5}, None, 'denominator is zero'),
+        ('50', {'Scanned': 3, 'Pruned By Zone': 2}, None, 'pruning below minimum'),
+        ('50', {'Scanned': 2, 'Pruned By Zone': None}, None, 'unavailable'),
+        ('50', {'Scanned': 2, 'Pruned By Zone': -1}, None, 'unavailable'),
+        ('50', {'Scanned': 2, 'Pruned By Zone': True}, None, 'unavailable'),
+        ('50', {}, {'Write Buffer Slabs Read': 3}, 'unavailable'),
+        ('-1', {'Scanned': 2, 'Pruned By Zone': 2}, None, 'invalid min_pruned_pct'),
+        ('101', {'Scanned': 2, 'Pruned By Zone': 2}, None, 'invalid min_pruned_pct'),
+        ('nan', {'Scanned': 2, 'Pruned By Zone': 2}, None, 'invalid min_pruned_pct'),
+        ('abc', {'Scanned': 2, 'Pruned By Zone': 2}, None, 'invalid min_pruned_pct'),
+        ('50', {'Scanned': 2, 'Pruned By Zone': 2}, None, None),
+        ('0', {'Scanned': 2}, None, None),
+        ('-', {'Scanned': 0, 'Answered From Stored Aggregates': 5}, None, None),
+    ]:
+        t = prune_trial(g_dict, s_parts)
+        b_prune = dict(bound, min_pruned_pct=pct)
+        errs = check_case(dict(result, cold=t, warm=t), b_prune)
+        if expected_err is None:
+            assert not errs, (pct, g_dict, errs)
+        else:
+            for label in ('cold', 'warm'):
+                assert any(label in e and expected_err in e for e in errs), (pct, g_dict, label, errs)
+
+    # Cold/warm counter validation: missing, negative, non-int, and distinct cold/warm bounds.
+    for key in ('plan_blks', 'exec_blks', 'temp_read', 'temp_written', 'spills', 'spill_bytes', 'peak_mem', 'aio_batches'):
+        for bad_val in (None, -1, True):
+            for label in ('cold', 'warm'):
+                bad_trial = dict(good, **{key: bad_val})
+                errs = check_case(dict(result, **{label: bad_trial}), bound)
+                assert any(label in e and key in e for e in errs), (key, bad_val, label, errs)
+    for bad_blocks in ({'Shared Hit Blocks': None, 'Shared Read Blocks': 0, 'Temp Read Blocks': 0, 'Temp Written Blocks': 0},
+                       {'Shared Hit Blocks': -1, 'Shared Read Blocks': 0, 'Temp Read Blocks': 0, 'Temp Written Blocks': 0}):
+        ex_bad = extract_explain({'Planning': bad_blocks, 'Plan': node})
+        assert ex_bad['plan_blks'] is None and any('Shared Hit Blocks' in e for e in ex_bad['errors']), ex_bad
+
+    # All 32 bounds: exact equality, cold/warm overrun, and provider-specific 0 vs '-' semantics.
+    assert len(bounds) == 32, len(bounds)
+    for case_name, b in bounds.items():
+        prov = b['provider'].split('|')[0]
+        is_agg = prov == 'Sift Aggregate'
+
+        def make_trial(prefix):
+            return {
+                'errors': [],
+                'workers': [],
+                'plan_blks': int(b[prefix + '_plan_max']),
+                'exec_blks': int(b[prefix + '_exec_max']),
+                'temp_read': 0,
+                'temp_written': 0,
+                'providers': [prov],
+                'scope_kept': None if b['scope_kept_max'] == '-' else int(b['scope_kept_max']),
+                'scope_total': None,
+                'grans_scanned': 1 if is_agg else None,
+                'grans_pruned': 0 if is_agg else None,
+                'heap_vet_rows': None if b['heap_vet_max'] == '-' or (not is_agg and int(b['heap_vet_max']) == 0) else int(b['heap_vet_max']),
+                'peak_mem': int(b['peak_mem_max']) if is_agg else None,
+                'aio_batches': int(b['aio_max']) if is_agg else None,
+                'spills': 0 if is_agg else None,
+                'spill_bytes': 0 if is_agg else None,
+            }
+
+        cold_t, warm_t = make_trial('cold'), make_trial('warm')
+        base_res = dict(name=case_name, cold=cold_t, warm=warm_t, parity=True, why=[], n_rows=1)
+        assert not check_case(base_res, b), (case_name, check_case(base_res, b))
+
+        # Cold-only and warm-only overruns fail on the exact trial.
+        for prefix, key in (('cold', 'plan_blks'), ('cold', 'exec_blks'), ('warm', 'plan_blks'), ('warm', 'exec_blks')):
+            over = dict(base_res[prefix], **{key: base_res[prefix][key] + 1})
+            errs = check_case(dict(base_res, **{prefix: over}), b)
+            assert any(prefix in e and key in e for e in errs), (case_name, prefix, key, errs)
+            other = 'warm' if prefix == 'cold' else 'cold'
+            assert not any(other in e for e in errs), (case_name, prefix, key, errs)
+
+        # Provider-specific zero vs dash semantics: Sift Aggregate with aio_max=0 still requires aio_batches.
+        if is_agg and b['aio_max'] == '0':
+            errs = check_case(dict(base_res, warm=dict(warm_t, aio_batches=None)), b)
+            assert any('warm' in e and 'aio_batches' in e and 'unavailable' in e for e in errs), (case_name, errs)
+        if b['scope_kept_max'] == '-':
+            assert not check_case(dict(base_res, warm=dict(warm_t, scope_kept=999999)), b), case_name
+
     print('f2-perf-gate selftest: ok')
 
 
