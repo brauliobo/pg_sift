@@ -14,8 +14,6 @@
 #include "core/memtrack.h"
 #include "core/tidbridge.h"
 
-static void sift_f1_idx_wide_dict(SiftF1Idx *r, int leaf, SiftSrcWide *w, const SiftColVec *v, uint32 n);
-
 static void
 sift_f1_idx_init(SiftF1Idx *r, Relation heap, Relation index, Snapshot snapshot, MemoryContext mcxt, uint32 flags, const void *view, const SiftKeyRange *keys)
 {
@@ -34,7 +32,6 @@ sift_f1_idx_init(SiftF1Idx *r, Relation heap, Relation index, Snapshot snapshot,
 	r->wide = palloc0(sizeof(SiftSrcWide) * r->lay->nleaves);
 	r->wgen = palloc0(sizeof(uint64) * r->lay->nleaves);
 	r->ugen = 1;
-	r->wide_dict = sift_f1_idx_wide_dict;
 	sift_srcsel_init(&r->sel, mcxt, RelationGetRelid(heap));
 	MemoryContextSwitchTo(old);
 }
@@ -240,7 +237,7 @@ wide_unit(SiftF1Idx *r, int leaf)
 
 		for (int k = 0; k < sift_col_def_value_lanes(def); k++)
 			sift_srcsel_read(&r->sel, &r->unit, leaf + k, &v[k]);
-		r->wide_dict(r, leaf, w, v, v[0].n);
+		sift_f1_idx_wide_dict(r, leaf, w, v, v[0].n);
 		r->wgen[leaf] = r->ugen;
 	}
 	return w;

@@ -34,8 +34,6 @@ typedef struct SiftF1Idx
 	uint64	   *wgen;
 	uint64		ugen;			/* the unit the reader is at, counted */
 	uint64		wseq;			/* dictionaries made, for their ids */
-	/* makes the dictionary of a wide leaf from its lanes into w and r->dict[leaf]: sift_f1_idx_wide_dict, or a reader's own for the leaves it reads another way */
-	void		(*wide_dict) (struct SiftF1Idx *r, int leaf, SiftSrcWide *w, const SiftColVec *v, uint32 n);
 } SiftF1Idx;
 
 /* a leaf read through the per-unit dictionary of datums (col/f1/src_wide.h) */
