@@ -1,0 +1,6 @@
+\set ECHO none
+source|t|t
+lag|t
+one residual|t
+one deletion|t|t
+current|t|t

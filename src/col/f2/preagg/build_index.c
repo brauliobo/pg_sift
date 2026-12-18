@@ -150,15 +150,8 @@ packed_source(Relation index, const SiftDerivedRecord *old, const SiftPreaggInde
 			build->lookup_view->snapshot);
 	}
 	else if (spec->granularity != SIFT_PREAGG_GRANULE)
-	{
-		const SiftSecDirEntry *rsec = (old->link.flags & SIFT_DERIVED_PART_PARTIALS) ?
-			sift_part_section(part, SEC_PREAGG_ROLLUP) : NULL;
-
-		if (rsec == NULL)
-			return (PackedPreaggSource) {0};
-		source.preagg = sift_preagg_part_open_embedded(index, part, SEC_PREAGG_ROLLUP, 0,
-													   sift_part_section_length(index, part, rsec), 0);
-	}
+		source.preagg = (old->link.flags & SIFT_DERIVED_PART_PARTIALS) ?
+			sift_preagg_part_open_section(index, part, SEC_PREAGG_ROLLUP) : NULL;
 	else
 		source.preagg = sift_preagg_part_open(index, part);
 	if (source.preagg == NULL)
@@ -360,7 +353,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 	part_partials = !by_granule && sink == NULL &&
 		(has_lookup || (end - first > 1 &&
 		 ((spec->stream_caps.summary_flags & SIFT_PSTREAM_EXTREMA) != 0 ||
-		  input.cd_map != NULL || (old != NULL && (old->link.flags & SIFT_DERIVED_PART_PARTIALS)))));
+		  sift_preagg_plan_keeps_fact_lists(&spec->plan) || input.cd_map != NULL || (old != NULL && (old->link.flags & SIFT_DERIVED_PART_PARTIALS)))));
 	if (!by_granule && !part_partials)
 		old = NULL;
 	if ((desc->flags & SIFT_PART_FLAG_DV_SETTLED) && desc->dv_blk != InvalidBlockNumber)

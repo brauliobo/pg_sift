@@ -655,7 +655,7 @@ bind_payload(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, SiftPreaggStored *stor
 	old = MemoryContextSwitchTo(ctx->payload_cx);
 	record = sift_preagg_bind_record(&ctx->bound_record, record);
 	if (ctx->shared != NULL && record != NULL &&
-		two_preagg_shared_open_part(ctx->shared, rel, o->snap, stored, record, &part, &derived, &pp))
+		two_preagg_shared_open_part(ctx->shared, rel, o, stored, record, &part, &derived, &pp))
 	{
 		if (derived != NULL && !derived_list_matches_ctx(ctx, o, rel, derived))
 			derived = NULL;
@@ -678,7 +678,7 @@ bind_payload(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, SiftPreaggStored *stor
 		if (derived != NULL)
 			pp = derived->preagg;
 		else if (record == NULL || sift_preagg_record_covers_offer(stored, record, o))
-			pp = sift_preagg_part_open(rel, part);
+			pp = sift_preagg_record_open(stored, rel, part, record, o);
 	}
 	MemoryContextSwitchTo(old);
 	if (dict_gen != 0)

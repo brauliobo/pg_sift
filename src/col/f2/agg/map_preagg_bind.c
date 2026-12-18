@@ -897,7 +897,7 @@ sift_agg_map_bind_payload(SiftAggMapPreagg *m, const SiftF2GranOffer *o, SiftPre
 			pp = derived->preagg;
 	}
 	else if (record == NULL || sift_preagg_record_covers_offer(stored, record, o))
-		pp = sift_preagg_part_open(rel, part);
+		pp = sift_preagg_record_open(stored, rel, part, record, o);
 	if (dict_gen != 0) { dict.rel = rel; dict.part = part; dict.desc = &record->part; }
 	MemoryContextSwitchTo(old);
 	if (ce != NULL || !m->bound || pb->stored != stored || m->dict_gen != dict_gen ||

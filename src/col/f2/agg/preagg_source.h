@@ -123,11 +123,6 @@ sift_preagg_dv_current(const SiftDerivedRecord *record, const SiftPartDesc *desc
 		record->link.src_ndead == desc->ndead;
 }
 
-static inline bool
-sift_preagg_dead_baked(const SiftPreaggStored *stored, const SiftDerivedRecord *record)
-{
-	return stored != NULL && record != NULL && (record->link.flags & SIFT_DERIVED_BATCH_DV) != 0;
-}
 
 typedef enum SiftPreaggFallbackReason
 {
@@ -155,6 +150,8 @@ typedef enum SiftPreaggFallbackReason
 
 extern const char *sift_preagg_fallback_slug(SiftPreaggFallbackReason reason);
 extern const SiftDerivedRecord *sift_preagg_stored_part(SiftPreaggStored *stored, const SiftPartDesc *desc);
+extern SiftPreaggPart *sift_preagg_record_open(const SiftPreaggStored *stored, Relation rel, const SiftPart *part,
+											   const SiftDerivedRecord *record, const SiftF2GranOffer *o);
 extern const SiftDerivedRecord *sift_preagg_stored_granule_why(SiftPreaggStored *stored, const SiftF2GranOffer *o, SiftPreaggFallbackReason *why);
 extern const SiftDerivedRecord *sift_preagg_stored_granule(SiftPreaggStored *stored, const SiftF2GranOffer *o);
 extern const SiftDerivedRecord *sift_preagg_elem_granule(SiftPreaggStored *stored, const SiftF2GranOffer *o);
@@ -178,6 +175,25 @@ sift_preagg_record_unit(const SiftPreaggStored *stored, const SiftDerivedRecord 
 	return SIFT_PREAGG_UNIT_NONE;
 }
 
+/*
+ * A part whose deletions moved past its stored root answers its unchanged granules from the per-granule partials
+ * stored beside the root. A current root is read whole, so one part binds exactly one of the two payloads in a scan.
+ */
+static inline bool
+sift_preagg_offer_reads_partials(const SiftPreaggStored *stored, const SiftDerivedRecord *record, const SiftF2GranOffer *o)
+{
+	return o->gd != NULL && (record->link.flags & SIFT_DERIVED_PART_PARTIALS) &&
+		sift_preagg_record_unit(stored, record, o->desc) == SIFT_PREAGG_UNIT_WHOLE_PART &&
+		!sift_preagg_dv_current(record, o->desc);
+}
+
+static inline bool
+sift_preagg_dead_baked(const SiftPreaggStored *stored, const SiftDerivedRecord *record, const SiftF2GranOffer *o)
+{
+	return stored != NULL && record != NULL &&
+		((record->link.flags & SIFT_DERIVED_BATCH_DV) != 0 || sift_preagg_offer_reads_partials(stored, record, o));
+}
+
 static inline bool
 sift_preagg_record_covers_offer(const SiftPreaggStored *stored, const SiftDerivedRecord *record, const SiftF2GranOffer *o)
 {
@@ -185,7 +201,8 @@ sift_preagg_record_covers_offer(const SiftPreaggStored *stored, const SiftDerive
 
 	return o->gd == NULL
 		? (unit == SIFT_PREAGG_UNIT_WHOLE_PART || unit == SIFT_PREAGG_UNIT_SINGLE_GRAN)
-		: (unit == SIFT_PREAGG_UNIT_PER_GRANULE || unit == SIFT_PREAGG_UNIT_SINGLE_GRAN);
+		: (unit == SIFT_PREAGG_UNIT_PER_GRANULE || unit == SIFT_PREAGG_UNIT_SINGLE_GRAN ||
+		   sift_preagg_offer_reads_partials(stored, record, o));
 }
 
 static inline const SiftDerivedRecord *

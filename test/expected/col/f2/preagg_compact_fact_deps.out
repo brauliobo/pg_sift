@@ -116,7 +116,8 @@ CROSS JOIN cells c;
  is_soa_v8 | fact_raw_bpc_ok | fact_stored_bpc_ok 
 -----------+-----------------+--------------------
  t         | t               | t
-(1 row)
+ t         | t               | t
+(2 rows)
 
 -- Exact parity for element-level sum/avg/min/max/count and per-fact aggregates
 SELECT pcfd_except_cnt($q$

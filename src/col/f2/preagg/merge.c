@@ -808,6 +808,21 @@ sift_preagg_global_subtract_ledger(Relation index, const SiftDerivedLedger *prev
 	}
 }
 
+static bool
+cube_keeps_fact_lists(const SiftPreaggCubeDesc *cd)
+{
+	return (cd->flags & (SIFT_PCUBE_PER_FACT | SIFT_PCUBE_ELEM_ENUM | SIFT_PCUBE_ELEM_ENUM_NN)) != 0;
+}
+
+bool
+sift_preagg_plan_keeps_fact_lists(const SiftPreaggPlan *plan)
+{
+	for (int k = 0; k < plan->ncubes; k++)
+		if (cube_keeps_fact_lists(&plan->cube[k]))
+			return true;
+	return false;
+}
+
 bool
 sift_preagg_dv_subtract_section(Relation index, Relation base_rel, const SiftPreaggIndexSpec *spec,
 								const SiftDerivedRecord *target, const SiftPreaggDvPart *deltas, int ndeltas,
@@ -846,7 +861,7 @@ sift_preagg_dv_subtract_section(Relation index, Relation base_rel, const SiftPre
 
 		cd[k] = pp->cube[k];
 		first_ptrs[k] = first_data + (Size) k * 2;
-		if (cd[k].nsketches != 0 || (cd[k].flags & (SIFT_PCUBE_PER_FACT | SIFT_PCUBE_ELEM_ENUM | SIFT_PCUBE_ELEM_ENUM_NN)))
+		if (cd[k].nsketches != 0 || cube_keeps_fact_lists(&cd[k]))
 			goto cleanup;
 		for (int d = 0; d < cd[k].ndims; d++)
 		{

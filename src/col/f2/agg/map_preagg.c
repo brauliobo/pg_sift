@@ -851,7 +851,7 @@ sift_agg_map_try_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char
 	if (!sift_agg_preagg_rows_known(&m->u->vet, &m->u->vis, o))
 		return map_set_miss(miss_reason, miss_fixable, "unsettled_visibility", true);
 	if ((pb->stored == NULL ||
-		 (pb->stored->granularity != SIFT_PREAGG_GRANULE && !sift_preagg_dead_baked(pb->stored, pb->record))) &&
+		 (pb->stored->granularity != SIFT_PREAGG_GRANULE && !sift_preagg_dead_baked(pb->stored, pb->record, o))) &&
 		sift_preagg_dead_rows(o, dead) != 0)
 		return map_set_miss(miss_reason, miss_fixable, "dead_rows_in_granule", true);
 	absence = sift_agg_preagg_vqual_absence(pb->eb.vq, o);

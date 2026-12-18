@@ -677,7 +677,7 @@ sift_preagg_stored_granule_why(SiftPreaggStored *stored, const SiftF2GranOffer *
 			if (why != NULL) *why = SIFT_PREAGG_FB_RECORD_UNCOVERED;
 			return NULL;
 		}
-		if (o->gd == NULL || !(record->link.flags & SIFT_DERIVED_BATCH_DV))
+		if (o->gd == NULL || !(record->link.flags & SIFT_DERIVED_BATCH_DV || sift_preagg_offer_reads_partials(stored, record, o)))
 		{
 			if (o->patch != NULL && (o->patch->attnum_bloom & stored->att_bloom) != 0)
 			{
@@ -735,6 +735,14 @@ sift_preagg_stored_granule_why(SiftPreaggStored *stored, const SiftF2GranOffer *
 		return NULL;
 	}
 	return record;
+}
+
+SiftPreaggPart *
+sift_preagg_record_open(const SiftPreaggStored *stored, Relation rel, const SiftPart *part,
+						const SiftDerivedRecord *record, const SiftF2GranOffer *o)
+{
+	return sift_preagg_part_open_section(rel, part, record != NULL && sift_preagg_offer_reads_partials(stored, record, o) ?
+										 SEC_PREAGG_ROLLUP : SEC_PREAGG);
 }
 
 const SiftDerivedRecord *
@@ -842,7 +850,6 @@ sift_preagg_cover_parts(Relation heap, Relation base, Snapshot snap, const struc
 						const uint64 **skip_out, int *nskip_out,
 						SiftPreaggPartFoldFn fold_fn, void *arg)
 {
-	uint64		att_bloom = 0;
 	bool		has_part_stored = false;
 	const SiftPlanSnapshot *plan = NULL;
 	SiftPreaggVisibleParts vp;
@@ -856,12 +863,7 @@ sift_preagg_cover_parts(Relation heap, Relation base, Snapshot snap, const struc
 	if (stored == NIL || IsolationIsSerializable() || snap->snapshot_type != SNAPSHOT_MVCC)
 		return NULL;
 	foreach_ptr(SiftPreaggStored, s, stored)
-		if (!s->rejected && s->granularity == SIFT_PREAGG_PART)
-		{
-			has_part_stored = true;
-			att_bloom |= s->att_bloom;
-		}
-	(void) att_bloom;
+		has_part_stored |= !s->rejected && s->granularity == SIFT_PREAGG_PART;
 	if (!has_part_stored)
 		return NULL;
 	if (!RecoveryInProgress() && sift_stage_has_pending(base))

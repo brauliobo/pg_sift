@@ -512,7 +512,7 @@ extern void two_preagg_shared_read_gran(TwoSharedScan *shared, Relation rel, uin
 extern const struct SiftPreaggReadSpec *two_preagg_star_read_spec(TwoPreaggCtx *ctx, const SiftF2GranOffer *o,
 																  const SiftPreaggCubeDesc *cd,
 																  struct SiftPreaggReadSpec *spec, uint64 *key);
-extern bool two_preagg_shared_open_part(TwoSharedScan *shared, Relation rel, Snapshot snap,
+extern bool two_preagg_shared_open_part(TwoSharedScan *shared, Relation rel, const SiftF2GranOffer *o,
 										const SiftPreaggStored *stored, const SiftDerivedRecord *record,
 										const SiftPart **part_out, struct SiftDerivedListPart **derived_out,
 										const SiftPreaggPart **pp_out);

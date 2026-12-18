@@ -191,7 +191,7 @@ sift_agg_unnest_two_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_gro
 }
 
 bool
-two_preagg_shared_open_part(TwoSharedScan *shared, Relation rel, Snapshot snap,
+two_preagg_shared_open_part(TwoSharedScan *shared, Relation rel, const SiftF2GranOffer *o,
 							const SiftPreaggStored *stored, const SiftDerivedRecord *record,
 							const SiftPart **part_out, SiftDerivedListPart **derived_out,
 							const SiftPreaggPart **pp_out)
@@ -234,8 +234,8 @@ two_preagg_shared_open_part(TwoSharedScan *shared, Relation rel, Snapshot snap,
 			}
 		if (!reused)
 		{
-			dlp->lookup_stale = !sift_derived_list_mvcc_ok(dlp, snap);
-			if (dlp->lookup_stale && !sift_derived_list_mvcc_bypass(dlp, snap))
+			dlp->lookup_stale = !sift_derived_list_mvcc_ok(dlp, o->snap);
+			if (dlp->lookup_stale && !sift_derived_list_mvcc_bypass(dlp, o->snap))
 			{
 				sift_derived_list_close(dlp);
 				dlp = NULL;
@@ -245,7 +245,7 @@ two_preagg_shared_open_part(TwoSharedScan *shared, Relation rel, Snapshot snap,
 	if (dlp != NULL)
 		pp = dlp->preagg;
 	else
-		pp = sift_preagg_part_open(rel, part);
+		pp = sift_preagg_record_open(stored, rel, part, record, o);
 	MemoryContextSwitchTo(old);
 	if (shared->npart_cache < lengthof(shared->part_cache))
 		shared->part_cache[shared->npart_cache++] = (TwoSharedPartEntry) {

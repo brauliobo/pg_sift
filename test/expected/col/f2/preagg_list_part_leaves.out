@@ -1,0 +1,25 @@
+\set ECHO none
+1 source|t|t
+1 clean|t|t
+1 lag|t|t
+1 refresh|t
+1 current|t|t
+1 pending|t
+1 reinsert lag|t|t
+1 reinsert current|t|t
+8 source|t|t
+8 clean|t|t
+8 lag|t|t
+8 refresh|t
+8 current|t|t
+8 pending|t
+8 reinsert lag|t|t
+8 reinsert current|t|t
+64 source|t|t
+64 clean|t|t
+64 lag|t|t
+64 refresh|t
+64 current|t|t
+64 pending|t
+64 reinsert lag|t|t
+64 reinsert current|t|t
