@@ -278,30 +278,6 @@ plan_aff=$(env SIFT_CI_PG_MAJOR=18 SIFT_FORMAT=2 SIFT_CI_AFFECTED='^lifecycle$' 
 grep -q '^lifecycle lifecycle pool ' <<<"$plan_aff" ||
 	fail "affected plan omitting component jobs dropped lifecycle"
 
-# Verify lifecycle_plan_reusable in scripts/ci/jobs.sh rejects normal batched/sliced CI plans
-# and accepts only exact matching executed provenance.
-if ! bash -c '
-	set -euo pipefail
-	REPO=$1; S=$REPO/scripts; PG_MAJOR=18; FORMAT=2; SHARD=1
-	format1_skips() { return 1; }
-	source "$S/ci/jobs.sh"
-	# Normal CI jobs: batched SQL, sliced isolation, non-verbose TAP, scaling-ops --quick
-	queue installcheck-batch1 installcheck 1 "$S/pgtest.sh" regress col/f2/derived_delta_locality extra/other
-	queue isolation-1 isolation 1 "$S/run/isolation.sh" --slice 1/4
-	queue tap-shell-maint/progress_live tap-shell 0 "$S/pgtest.sh" tap maint/progress_live
-	queue scaling-c scaling-c 1 "$S/check/scaling-ops.sh" --quick
-	! lifecycle_plan_reusable
-	# Exact provenance match across all 4 groups
-	J_ID=() J_SUITE=() J_CLUSTER=() J_CMD=()
-	queue lc-sql installcheck 1 env SIFT_REGRESS_JOBS=1 "$S/pgtest.sh" regress col/f2/derived_delta_locality col/f2/compact_light_cycles compat/f1/mixed_planning_budget compat/f1/mixed_dependency_lifecycle
-	queue lc-iso isolation 1 "$S/run/isolation.sh" col/f2/build_progress_live
-	queue lc-tap tap-shell 0 env SIFT_TAP_JOBS=1 PROVE_FLAGS=--verbose "$S/pgtest.sh" tap col/f2/locate_manifest_churn maint/drop_index_yield maint/async_disable_running col/f2/scope_parallel_memory maint/progress_live col/f2/maintenance_fanout
-	queue lc-scale scaling-c 1 bash -c "check_scaling_c cache_eviction && check_scaling_c --negative-test"
-	lifecycle_plan_reusable
-' _ "$REPO"; then
-	fail "lifecycle_plan_reusable provenance contract failed"
-fi
-
 # Fast-gate lifecycle remains separate from scripts/run/lifecycle.sh
 fg_dry=$("$REPO/scripts/fast-gate.sh" --dry-run) || fail "fast-gate.sh --dry-run failed"
 grep -q ' lifecycle ' <<<"$fg_dry" || fail "fast-gate.sh --dry-run missing its own lifecycle step"

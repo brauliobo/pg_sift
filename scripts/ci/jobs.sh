@@ -66,40 +66,10 @@ build_checks() {
 #   4. format-isolation: no source of one format includes the other's (scripts/check/format-isolation.py, static, no build; queued once the script exists).
 format_checks() { [[ ! -x $S/check/format-isolation.py ]] || job format-isolation format-isolation 0 "$S/check/format-isolation.py"; }
 # lifecycle_job: PG18 testing Format 2 lifecycle invariant gate (scripts/run/lifecycle.sh).
-# Keep independent from normal CI jobs and from fast-gate's DML/DDL lifecycle smoke unless
-# every canonical ID from lifecycle.sh --list is queued with identical executed provenance.
+# Kept independent from normal CI jobs and from fast-gate's DML/DDL lifecycle smoke.
 lifecycle_job() {
 	(( PG_MAJOR == 18 )) && [[ $FORMAT == 2 ]] || return 0
 	job lifecycle lifecycle 1 "$S/run/lifecycle.sh"
-}
-# lifecycle_plan_reusable: succeeds only if the current CI plan queues every canonical ID from
-# scripts/run/lifecycle.sh --list with identical PG18 testing F2 serialization, grouping, sanitizer
-# and verbosity (normal CI batches SQL, slices isolation, omits PROVE_FLAGS=--verbose on TAP, and
-# affected plans may omit jobs, so this returns 1 and retains independent execution).
-lifecycle_plan_reusable() {
-	(( PG_MAJOR == 18 )) && [[ $FORMAT == 2 && ${SIFT_TESTING-1} == 1 ]] || return 1
-	local kind id inv sql_ids=() tap_ids=() iso_ids=() jid cmd
-	while IFS=$'\t' read -r kind id inv; do
-		case $kind in
-			sql) sql_ids+=("$id") ;;
-			isolation) iso_ids+=("$id") ;;
-			tap) tap_ids+=("$id") ;;
-		esac
-	done < <("$S/run/lifecycle.sh" --list)
-	(( ${#sql_ids[@]} == 4 && ${#iso_ids[@]} == 1 && ${#tap_ids[@]} == 6 )) || return 1
-	# Require an exact serialized 4-SQL job (not a mixed installcheck-batch*), exact single-spec
-	# isolation job (not --slice), exact verbose serialized 6-TAP job, and sanitizer-matched scaling.
-	local sql_want="regress ${sql_ids[*]-}" iso_want="isolation.sh ${iso_ids[*]-}" tap_want="tap ${tap_ids[*]-}"
-	local has_sql=0 has_iso=0 has_tap=0 has_scale=0
-	for jid in ${J_ID[@]+"${J_ID[@]}"}; do
-		[[ $jid != lifecycle ]] || continue
-		cmd=${J_CMD[$jid]}
-		if [[ $cmd == *"SIFT_REGRESS_JOBS=1"* && $cmd == *"$sql_want"* ]]; then has_sql=1; fi
-		if [[ $cmd == *"$iso_want"* && $cmd != *"--slice"* ]]; then has_iso=1; fi
-		if [[ $cmd == *"SIFT_TAP_JOBS=1"* && $cmd == *"PROVE_FLAGS=--verbose"* && $cmd == *"$tap_want"* ]]; then has_tap=1; fi
-		if [[ $cmd == *"check_scaling_c"* && $cmd == *"cache_eviction"* && $cmd == *"--negative-test"* ]]; then has_scale=1; fi
-	done
-	(( has_sql && has_iso && has_tap && has_scale ))
 }
 tap_perl() { local f; for f in "$@"; do job "tap-$f" tap 0 "$S/run/tap.sh" "t/$f.pl"; done; }
 ISOLATION_SLICES=4
