@@ -1,0 +1,6 @@
+\set ECHO none
+before|slots 8 live 8, rows t
+unfrozen part|t
+merged|t
+handed off|slots 9 live 9, rows t|{}
+same|t

@@ -581,15 +581,18 @@ interleave_side(SiftHybridCtx *hx, const SiftHybClassItem *items, uint32 total, 
 	}
 	if (cols != NULL)
 		pfree(cols);
-	if (!hx->split && res->aborted_dropped == 0 && !cross_granule)
+	if (res->aborted_dropped == 0 && !cross_granule)
 	{
 		uint32		nrew_in = 0,
 					nrew_out = 0;
 		bool		ok = true;
 		const uint8 *prev_hi = NULL;
 
+		/* A rewritten granule across epochs spreads its rows over the sides: no side then holds the rows of its own granules alone */
 		for (uint32 i = 0; i < total; i++)
-			if (items[i].rewrite && items[i].epoch_id == epoch_id && items[i].live_rows > 0)
+			if (items[i].rewrite && items[i].live_rows > 0 && !items[i].epoch_ok)
+				ok = false;
+			else if (items[i].rewrite && items[i].epoch_id == epoch_id && items[i].live_rows > 0)
 			{
 				if (prev_hi != NULL && memcmp(prev_hi, items[i].lo, kb) >= 0)
 					ok = false;
