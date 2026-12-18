@@ -588,12 +588,18 @@ sift_f2_agg_fold_slice(AggScan *s, const ColView *views, const float4 *score, co
 	}
 	else
 	{
+		AggSliceFill slice = {.s = s,.views = views,.score = score,.tid = tid,.part_gen = part_gen,.off = off,.n = n,.cx = CurrentMemoryContext};
+
 		if (s->rows != NULL)
 			sift_agg_rows_update(s->rows, &s->bs, s->keyvec, tid + off);
+		if (s->batch_filter_all_true != 0 && s->group != NULL)
+			sift_agg_group_set_row_prepare(s->group, sift_f2_agg_fill_elided_slice, &slice);
 		if (s->scope_member != NULL)
 			sift_agg_scope_fold(s->spec->scope_weights, s->scope_member, s->group, &s->bs, s->keyvec, s->argvec);
 		else if (s->group != NULL)
 			sift_agg_group_update(s->group, &s->bs, s->keyvec, s->argvec);
+		if (s->batch_filter_all_true != 0 && s->group != NULL)
+			sift_agg_group_set_row_prepare(s->group, NULL, NULL);
 	}
 }
 

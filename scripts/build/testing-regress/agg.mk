@@ -98,6 +98,7 @@ TESTING_REGRESS += agg/f1_left_cross_dims
 TESTING_REGRESS += agg/f1_outer_join_rows
 TESTING_REGRESS += agg/facts_reread_plans
 TESTING_REGRESS += agg/filter_hashed_subplan_price
+TESTING_REGRESS += agg/filter_spill_replay
 TESTING_REGRESS += agg/first_row_dup
 TESTING_REGRESS += agg/flat_rewrites_consolidated
 TESTING_REGRESS += agg/flat_rewrites_consolidated_2

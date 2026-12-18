@@ -129,7 +129,10 @@ arms_sink(void *arg, const SiftF2Batch *b)
 		sift_agg_fuse_dispatch(a->cohort, &ops, a, a->live, a->n_live);
 	}
 	for (int i = 0; i < a->cohort->narms; i++)
+	{
+		a->s[i].batch_filter_all_true = 0;
 		a->s[i].cur_batch = NULL;
+	}
 }
 
 void

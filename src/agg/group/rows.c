@@ -374,7 +374,16 @@ group_rows_split(SiftAggGroup *g, AggSet *set, SiftVec *const *keyvec, SiftVec *
 	for (uint16 k = 0; k < n; k++)
 	{
 		if (g->slots[k] == NULL)
+		{
+			if (g->row_prepare != NULL)
+			{
+				SiftAggRowPrepareFn fn = g->row_prepare;
+
+				g->row_prepare = NULL;
+				fn(g->row_prepare_arg);
+			}
 			put_row(g, g->rows, set, keyvec, argvec, (g->gkeys != NULL || hash == NULL) ? rows_key_hash(g, set, keyvec, g->sel[k]) : hash[k], g->sel[k]);
+		}
 		else
 		{
 			g->sel[kept] = g->sel[k];

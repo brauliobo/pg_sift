@@ -60,6 +60,15 @@ sift_agg_group_set_filter_all_true(SiftAggGroup *g, uint64 mask)
 }
 
 void
+sift_agg_group_set_row_prepare(SiftAggGroup *g, SiftAggRowPrepareFn fn, void *arg)
+{
+	if (g == NULL)
+		return;
+	g->row_prepare = fn;
+	g->row_prepare_arg = arg;
+}
+
+void
 group_filter_eval(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *argvec)
 {
 	EvalCtx		e = {.g = g,.vecs = argvec + sift_agg_spec_fvec(g->spec),.n_raw = bs->n_raw,.mask = UINT64_MAX,.all_true = g->filter_all_true};

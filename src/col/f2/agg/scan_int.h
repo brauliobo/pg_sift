@@ -211,8 +211,21 @@ struct SiftAggScan
 
 typedef struct SiftAggScan AggScan;
 
+typedef struct AggSliceFill
+{
+	AggScan	   *s;
+	const ColView *views;
+	const float4 *score;
+	const uint64 *tid;
+	uint64		part_gen;
+	int			off;
+	int			n;
+	MemoryContext cx;
+} AggSliceFill;
+
 extern void sift_f2_agg_filter_proof_setup(AggScan *s);
 extern void sift_f2_agg_batch_prove_filters(AggScan *s, const SiftF2Batch *b);
+extern void sift_f2_agg_fill_elided_slice(void *arg);
 
 static inline bool
 sift_f2_agg_col_elided(const AggScan *s, const AggCol *c)
@@ -291,6 +304,8 @@ extern void sift_f2_agg_scan_table_run(AggScan *s, Relation rel, const SiftStore
 /* col/f2/agg/scan_fill.c: the vectors of the columns of a batch from the decoded views of its leaves */
 /* The view of the text of row of the column: the bytes stay where the view of the store holds them */
 extern SiftStrView sift_f2_agg_text_view(const ColView *cv, int row, bool table);
+extern void sift_f2_agg_ensure_col_leaves(AggScan *s, int i, const uint64 *mask, bool count_payload);
+extern void sift_f2_agg_fill_one_col(AggScan *s, int i, const ColView *views, const uint64 *tid, const float4 *score, uint64 part_gen, int off, int n, const uint64 *mask, int active, uint64 ***raises);
 extern uint64 **sift_f2_agg_fill_cols(AggScan *s, const ColView *views, const uint64 *tid, const float4 *score, uint64 part_gen, int off, int n);
 extern bool sift_f2_agg_fold_prepare(AggScan *s, const ColView *views, const float4 *score, const uint64 *tid, uint64 part_gen, int off, int n);
 extern void sift_f2_agg_raise_kept(AggScan *s, const ColView *views, const uint64 *tid, uint64 *const *raises, int off, int n);

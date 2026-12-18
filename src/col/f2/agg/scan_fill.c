@@ -56,12 +56,6 @@ sift_f2_agg_text_view(const ColView *cv, int row, bool table)
 	return sift_vstr_make(cv->s[row], cv->slen[row]);
 }
 
-static void
-text_view_at(SiftStrView *out, const ColView *cv, int off, int i, bool table)
-{
-	out[i] = sift_f2_agg_text_view(cv, off + i, table);
-}
-
 /* the `->>` text of the booleans of a bool leaf */
 static void
 bool_texts(SiftStrView *out, const ColView *cv, int off, int n)
@@ -76,11 +70,11 @@ text_views(SiftStrView *out, const ColView *cv, int off, int n, const uint64 *ma
 {
 	if (mask == NULL)
 		for (int i = 0; i < n; i++)
-			text_view_at(out, cv, off, i, table);
+			out[i] = sift_f2_agg_text_view(cv, off + i, table);
 	else
 		for (int w = 0; w < (n + 63) / 64; w++)
 			for (uint64 bits = mask[w]; bits != 0; bits &= bits - 1)
-				text_view_at(out, cv, off, w * 64 + __builtin_ctzll(bits), table);
+				out[w * 64 + __builtin_ctzll(bits)] = sift_f2_agg_text_view(cv, off + w * 64 + __builtin_ctzll(bits), table);
 }
 
 static inline void
@@ -99,17 +93,17 @@ static void
 sift_f2_agg_fill_col(AggCol *c, const ColView *cv, int off, int n, uint64 part_gen, const uint64 *mask, bool can_borrow)
 {
 	SiftVec    *v = &c->vec;
-	const bool	nulls = any_null(cv->isnull + off, n);
+	bool		valid_bits = any_null(cv->isnull + off, n);
 	const bool	numeric = c->typid == NUMERICOID && cv->tag != NULL;
 	bool		nans = false;
 
-	if (nulls)
+	if (valid_bits)
 	{
 		memset(c->valid, 0, sizeof(c->valid));
 		for (int i = 0; i < n; i++)
 			c->valid[i >> 6] |= (uint64) !cv->isnull[off + i] << (i & 63);
 	}
-	if (nulls && numeric)
+	if (valid_bits && numeric)
 	{
 		memset(c->nan, 0, sizeof(c->nan));
 		for (int i = 0; i < n; i++)
@@ -151,19 +145,25 @@ sift_f2_agg_fill_col(AggCol *c, const ColView *cv, int off, int n, uint64 part_g
 			if (cv->kind == SIFT_CELL_INT)
 				bool_texts(v->data, cv, off, n);
 			else
+			{
 				text_views(v->data, cv, off, n, mask, c->is_table);
+				if (mask != NULL)
+				{
+					for (int w = 0; w < SIFT_VEC_WORDS; w++)
+						c->valid[w] = valid_bits ? (c->valid[w] & mask[w]) : mask[w];
+					valid_bits = true;
+				}
+			}
 			break;
 		default:
 			v->type = SVEC_I64;
 			vec_borrow_or_copy(v, c->buf, cv->i + off, n * sizeof(int64), can_borrow);
 			break;
 	}
-	v->valid = nulls ? c->valid : NULL;
+	v->valid = valid_bits ? c->valid : NULL;
 	v->nan = nans ? c->nan : NULL;
-	v->all_valid = !nulls;
-	v->len = n;
-	v->dense = true;
-	v->sel = NULL;
+	v->all_valid = !valid_bits;
+	v->len = n; v->dense = true; v->sel = NULL;
 }
 
 static void
@@ -761,8 +761,8 @@ mask_count(const uint64 *mask, int n)
 	return cnt;
 }
 
-static void
-ensure_col_leaves(AggScan *s, int i, const uint64 *mask, bool count_payload)
+void
+sift_f2_agg_ensure_col_leaves(AggScan *s, int i, const uint64 *mask, bool count_payload)
 {
 	const SiftF2Batch *b = s->cur_batch;
 	const AggCol *c = &s->cols[i];
@@ -801,11 +801,11 @@ ensure_stage_leaves(AggScan *s, uint8 stage, const uint64 *mask)
 		return;
 	for (int i = 0; i < s->ncols; i++)
 		if (!s->cols[i].lane && s->cols[i].stage == stage && !sift_f2_agg_col_elided(s, &s->cols[i]))
-			ensure_col_leaves(s, i, mask, stage == SAGG_STAGE_ARG);
+			sift_f2_agg_ensure_col_leaves(s, i, mask, stage == SAGG_STAGE_ARG);
 }
 
-static void
-fill_one_col(AggScan *s, int i, const ColView *views, const uint64 *tid, const float4 *score, uint64 part_gen, int off, int n, const uint64 *mask, int active, uint64 ***raises)
+void
+sift_f2_agg_fill_one_col(AggScan *s, int i, const ColView *views, const uint64 *tid, const float4 *score, uint64 part_gen, int off, int n, const uint64 *mask, int active, uint64 ***raises)
 {
 	AggCol	   *c = &s->cols[i];
 	const ColView *cv = c->leaf >= 0 ? &views[c->leaf] : NULL;
@@ -837,7 +837,7 @@ fill_stage_cols(AggScan *s, uint8 stage, const ColView *views, const uint64 *tid
 	ensure_stage_leaves(s, stage, mask);
 	for (int i = 0; i < s->ncols; i++)
 		if (!s->cols[i].lane && s->cols[i].stage == stage && !sift_f2_agg_col_elided(s, &s->cols[i]))
-			fill_one_col(s, i, views, tid, score, part_gen, off, n, mask, active, raises);
+			sift_f2_agg_fill_one_col(s, i, views, tid, score, part_gen, off, n, mask, active, raises);
 }
 
 static void
@@ -927,13 +927,13 @@ sift_f2_agg_fold_prepare(AggScan *s, const ColView *views, const float4 *score, 
 					c->vec.all_valid = false; c->vec.len = n; c->vec.dense = true; c->vec.sel = NULL;
 					continue;
 				}
-				ensure_col_leaves(s, i, gated, true);
-				fill_one_col(s, i, views, tid, score, part_gen, off, n, gated, (int) gcnt, &raises);
+				sift_f2_agg_ensure_col_leaves(s, i, gated, true);
+				sift_f2_agg_fill_one_col(s, i, views, tid, score, part_gen, off, n, gated, (int) gcnt, &raises);
 			}
 			else
 			{
-				ensure_col_leaves(s, i, s->bs.mask, true);
-				fill_one_col(s, i, views, tid, score, part_gen, off, n, s->bs.mask, s->bs.n_active, &raises);
+				sift_f2_agg_ensure_col_leaves(s, i, s->bs.mask, true);
+				sift_f2_agg_fill_one_col(s, i, views, tid, score, part_gen, off, n, s->bs.mask, s->bs.n_active, &raises);
 			}
 		}
 	}
@@ -980,8 +980,8 @@ sift_f2_agg_fill_cols(AggScan *s, const ColView *views, const uint64 *tid, const
 	for (int i = 0; i < s->ncols; i++)
 		if (!s->cols[i].lane)
 		{
-			ensure_col_leaves(s, i, s->bs.mask, false);
-			fill_one_col(s, i, views, tid, score, part_gen, off, n, s->bs.mask, s->bs.n_active, &raises);
+			sift_f2_agg_ensure_col_leaves(s, i, s->bs.mask, false);
+			sift_f2_agg_fill_one_col(s, i, views, tid, score, part_gen, off, n, s->bs.mask, s->bs.n_active, &raises);
 		}
 	count_rereads(s, n);
 	return raises;

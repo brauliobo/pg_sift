@@ -221,6 +221,8 @@ struct SiftAggGroup
 	struct AggBulk *bulk;		/* the groups of a record stream that no two share a key, kept as they came until they are read (group_rec.c) */
 	bool		frozen;			/* the tables of keys take no new group (agg/group/rows.h) */
 	struct AggRows *rows;		/* the rows of the groups the frozen tables had no room for */
+	SiftAggRowPrepareFn row_prepare; /* called once before the first diverted row of a slice (rows.c) */
+	void	   *row_prepare_arg;
 };
 
 /* the Datums of the keys of a slot of a set of keys (only: just key number only, -1: all), and of an aggregate of its state */

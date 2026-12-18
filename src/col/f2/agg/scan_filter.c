@@ -202,3 +202,20 @@ sift_f2_agg_batch_prove_filters(AggScan *s, const SiftF2Batch *b)
 	}
 	s->batch_filter_all_true = mask;
 }
+
+void
+sift_f2_agg_fill_elided_slice(void *arg)
+{
+	const AggSliceFill *f = arg;
+	AggScan	   *s = f->s;
+	MemoryContext old = MemoryContextSwitchTo(f->cx);
+	uint64	  **raises = NULL;
+
+	for (int i = 0; i < s->ncols; i++)
+		if (!s->cols[i].lane && sift_f2_agg_col_elided(s, &s->cols[i]))
+		{
+			sift_f2_agg_ensure_col_leaves(s, i, s->bs.mask, false);
+			sift_f2_agg_fill_one_col(s, i, f->views, f->tid, f->score, f->part_gen, f->off, f->n, s->bs.mask, s->bs.n_active, &raises);
+		}
+	MemoryContextSwitchTo(old);
+}
