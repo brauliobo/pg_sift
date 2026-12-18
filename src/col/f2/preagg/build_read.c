@@ -127,12 +127,11 @@ encode_dictionaries(const SiftPreaggPartInput *input, const SiftPreaggIndexSpec 
 		const uint32 *eoff = col->group1 ? cols[col->group1 - 1].eoff : NULL;
 		const int	n = eoff != NULL ? eoff[nrows] - eoff[0] : nrows;
 
-		if (bms_is_member(leaf, spec->image_leaves))
+		if (bms_is_member(leaf, input->local_dicts))
 		{
 			const bool	strip = !store->headerless && store->schema->cols[leaf].type == SIFT_COLT_BYTEA;
 
-			Assert(eoff == NULL);
-			if (!sift_preagg_image_codes(images, leaf, col, n, selected, strip, dicts[leaf]))
+			if (!sift_preagg_image_codes(images, leaf, col, n, eoff == NULL ? selected : NULL, strip, dicts[leaf]))
 				return false;
 			continue;
 		}
@@ -241,7 +240,7 @@ compute_passthrough_leaves(const SiftPreaggPartInput *input, const SiftPreaggInd
 		const SiftChunkRef *ref;
 
 		if (!want[leaf] || (pred_want != NULL && pred_want[leaf]) ||
-			bms_is_member(leaf, spec->image_leaves) || dicts[leaf] == NULL ||
+			bms_is_member(leaf, input->local_dicts) || dicts[leaf] == NULL ||
 			leaf_has_cd_patch(store, gm, leaf) ||
 			phys < 0 || phys >= view->hdr->nchunks - 1)
 			continue;

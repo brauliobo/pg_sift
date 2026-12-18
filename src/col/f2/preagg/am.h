@@ -80,6 +80,8 @@ extern void sift_preagg_index_part(Relation heap, Relation index, const SiftDeri
 								  const SiftDerivedSourcePart *source, SiftDerivedBuild *build);
 
 extern SiftDictEnc *sift_preagg_index_dictionary(Relation rel, const SiftPart *part, int leaf);
+extern Bitmapset *sift_preagg_part_dicts(Relation rel, const SiftPart *part, const struct SiftColRemap *remap,
+										 const SiftPreaggIndexSpec *spec, const SiftDictEnc **dicts);
 extern bool sift_preagg_dv_subtract_section(Relation index, Relation base_rel, const SiftPreaggIndexSpec *spec,
 											const SiftDerivedRecord *target, const SiftPreaggDvPart *deltas, int ndeltas,
 											SiftSecInput sec[2], int *nsections);

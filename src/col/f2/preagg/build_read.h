@@ -13,6 +13,7 @@ typedef struct SiftPreaggPartInput
 	const SiftDerivedPredicate *predicate;
 	const SiftDv *dv;
 	SiftColDeltaPartMap *cd_map;
+	Bitmapset  *local_dicts;
 } SiftPreaggPartInput;
 
 extern void sift_preagg_want_predicate(const SiftPreaggPartInput *input, bool *want);

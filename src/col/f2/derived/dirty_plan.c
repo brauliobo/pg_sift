@@ -119,6 +119,7 @@ diff_preagg_dv_bits(Relation index, const SiftDerivedBase *base, const SiftPreag
 	const SiftColRemap *remap = base->store->host->build_col_remap != NULL ?
 		base->store->host->build_col_remap(base->store, base->rel, bpart, CurrentMemoryContext) : NULL;
 	const SiftDictEnc **dicts = palloc0_array(const SiftDictEnc *, spec->plan.ncols);
+	const Bitmapset *local = sift_preagg_part_dicts(base->rel, bpart, remap, spec, dicts);
 	const SiftDv *cur_dv = NULL;
 	const SiftDv *prior_dv = NULL;
 	int			pos = sift_derived_lower(previous, desc->part_gen);
@@ -132,13 +133,6 @@ diff_preagg_dv_bits(Relation index, const SiftDerivedBase *base, const SiftPreag
 		for (uint32 g = 0; g < ng; g++)
 			grows[g] = dir[g].nrows;
 		cur_dv = sift_dv_read(base->rel, desc, source->part_id, grows);
-	}
-	for (int leaf = -1; (leaf = bms_next_member(spec->dict_leaves, leaf)) >= 0;)
-	{
-		const int	phys = remap != NULL ? remap->phys[leaf] : leaf;
-
-		if (phys >= 0 && !bms_is_member(leaf, spec->image_leaves))
-			dicts[leaf] = sift_preagg_index_dictionary(base->rel, bpart, phys);
 	}
 	if (pos < previous->n && sift_derived_get(previous, pos, &r)->link.src_gen == desc->part_gen &&
 		r.link.derived_gen != 0 && !(r.link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_BATCH_DV)))
@@ -176,7 +170,7 @@ diff_preagg_dv_bits(Relation index, const SiftDerivedBase *base, const SiftPreag
 			continue;
 		}
 		dpart = sift_part_open_desc(index, &r.part, SIFT_DERIVED_PART_ID);
-		if (!sift_preagg_dicts_match(index, &r, dpart, spec, dicts))
+		if (!sift_preagg_dicts_match(index, &r, dpart, spec, local, dicts))
 		{
 			mark_range(dirty_bits, start, stop - start);
 			*reasons |= SIFT_DREBUILD_DICT_OR_META;

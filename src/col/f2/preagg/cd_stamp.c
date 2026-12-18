@@ -640,12 +640,12 @@ same_dictionary(const SiftPartDict *stored, const SiftDictEnc *base)
 
 bool
 sift_preagg_dicts_match(Relation index, const SiftDerivedRecord *old, const SiftPart *part,
-						const SiftPreaggIndexSpec *spec, const SiftDictEnc *const *dicts)
+						const SiftPreaggIndexSpec *spec, const Bitmapset *local, const SiftDictEnc *const *dicts)
 {
 	sift_phase_visit(sift_resource_id(col_preagg_refresh, dicts_match_visits, count));
 	for (int leaf = -1; !(old->link.flags & SIFT_DERIVED_BASE_DICT_REF) &&
 		 (leaf = bms_next_member(spec->dict_leaves, leaf)) >= 0;)
-		if (!bms_is_member(leaf, spec->image_leaves) &&
+		if (!bms_is_member(leaf, local) &&
 			!same_dictionary(sift_part_dict_load(index, part, leaf, SIFT_DICT_KIND_STR), dicts[leaf]))
 			return false;
 	return true;

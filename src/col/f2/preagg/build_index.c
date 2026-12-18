@@ -30,6 +30,25 @@
 #include "core/maint/sched.h"
 #include "core/memtrack.h"
 
+/* Loads the base part's dictionary of each dictionary leaf; returns the leaves the payload codes with a dictionary of its own built from the values it reads:
+ * image leaves, and text leaves the part keeps no dictionary for (a part that encodes them as a prefix and a number) */
+Bitmapset *
+sift_preagg_part_dicts(Relation rel, const SiftPart *part, const SiftColRemap *remap, const SiftPreaggIndexSpec *spec,
+					   const SiftDictEnc **dicts)
+{
+	Bitmapset  *local = bms_copy(spec->image_leaves);
+
+	for (int leaf = -1; (leaf = bms_next_member(spec->dict_leaves, leaf)) >= 0;)
+	{
+		const int	phys = remap != NULL ? remap->phys[leaf] : leaf;
+
+		if (phys >= 0 && !bms_is_member(leaf, local) &&
+			(dicts[leaf] = sift_preagg_index_dictionary(rel, part, phys)) == NULL)
+			local = bms_add_member(local, leaf);
+	}
+	return local;
+}
+
 static void
 write_payload(Relation index, SiftPartIn *in, SiftDerivedRecord *record, SiftDerivedBuild *build)
 {
@@ -75,7 +94,7 @@ typedef struct PriorSourceCache
 
 static PackedPreaggSource
 packed_source(Relation index, const SiftDerivedRecord *old, const SiftPreaggIndexSpec *spec,
-			  SiftDerivedBuild *build, const SiftDictEnc *const *dicts,
+			  SiftDerivedBuild *build, const Bitmapset *local, const SiftDictEnc *const *dicts,
 			  const SiftGranuleDesc *dir, const SiftDv *prior_dv)
 {
 	PackedPreaggSource source = {0};
@@ -85,7 +104,7 @@ packed_source(Relation index, const SiftDerivedRecord *old, const SiftPreaggInde
 		return source;
 	SIFT_PREAGG_STAT_ADD(prior_payload_opens, 1);
 	part = sift_part_open_desc(index, &old->part, SIFT_DERIVED_PART_ID);
-	if (!sift_preagg_dicts_match(index, old, part, spec, dicts))
+	if (!sift_preagg_dicts_match(index, old, part, spec, local, dicts))
 		return source;
 	source.part_ngranules = part->hdr.ngranules;
 	source.batch_dv = (old->link.flags & SIFT_DERIVED_BATCH_DV) != 0;
@@ -124,7 +143,7 @@ packed_source(Relation index, const SiftDerivedRecord *old, const SiftPreaggInde
 
 static void
 ensure_prior_source(PriorSourceCache *cache, Relation index, const SiftDerivedRecord *r,
-					const SiftPreaggIndexSpec *spec, SiftDerivedBuild *build,
+					const SiftPreaggIndexSpec *spec, SiftDerivedBuild *build, const Bitmapset *local,
 					const SiftDictEnc *const *dicts, const SiftGranuleDesc *dir, const SiftDv *prior_dv)
 {
 	MemoryContext old_cx;
@@ -142,7 +161,7 @@ ensure_prior_source(PriorSourceCache *cache, Relation index, const SiftDerivedRe
 	}
 	MemoryContextReset(cache->cx);
 	old_cx = MemoryContextSwitchTo(cache->cx);
-	cache->src = packed_source(index, r, spec, build, dicts, dir, prior_dv);
+	cache->src = packed_source(index, r, spec, build, local, dicts, dir, prior_dv);
 	MemoryContextSwitchTo(old_cx);
 	cache->rec = *r;
 	cache->valid = true;
@@ -266,7 +285,7 @@ write_cube(Relation index, const SiftPreaggIndexSpec *spec, const SiftPreaggPart
 				if (has_cd) record.link.flags |= SIFT_DERIVED_BATCH_CD;
 			}
 		}
-		if (spec->dict_leaves != NULL && spec->image_leaves == NULL && input->remap == NULL && (sec.tag == SEC_DERIVED_LIST || by_granule))
+		if (spec->dict_leaves != NULL && input->local_dicts == NULL && input->remap == NULL && (sec.tag == SEC_DERIVED_LIST || by_granule))
 			record.link.flags |= SIFT_DERIVED_BASE_DICT_REF;
 		else if (spec->dict_leaves != NULL)
 		{
@@ -323,7 +342,6 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 	const bool has_lookup = spec->lookup.decl != NULL;
 	const bool by_granule = spec->granularity == SIFT_PREAGG_GRANULE;
 	const bool batch = by_granule || has_lookup;
-	const bool has_images = spec->image_leaves != NULL;
 	const uint64 target = sift_preagg_batch_target(build->budget);
 	const SiftDerivedLedger *previous = build->previous;
 	const SiftDerivedRecord *old = previous != NULL ? sift_derived_record(previous, desc->part_gen) : NULL;
@@ -343,6 +361,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 		.granule_rows = part->hdr.granule_rows};
 	const SiftDv *prior_dv = NULL;
 	bool part_partials;
+	bool has_local_dicts;
 
 	input.cd_map = sift_preagg_cd_load_part(base->rel, build->plan, part_id, desc->part_gen, part->hdr.ngranules, spec->att_bloom);
 	part_partials = !by_granule && sink == NULL &&
@@ -378,13 +397,8 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 				old = NULL;
 		}
 	}
-	for (int leaf = -1; (leaf = bms_next_member(spec->dict_leaves, leaf)) >= 0;)
-	{
-		const int phys = remap != NULL ? remap->phys[leaf] : leaf;
-
-		if (phys >= 0 && !bms_is_member(leaf, spec->image_leaves))
-			dicts[leaf] = sift_preagg_index_dictionary(base->rel, part, phys);
-	}
+	input.local_dicts = sift_preagg_part_dicts(base->rel, part, remap, spec, dicts);
+	has_local_dicts = input.local_dicts != NULL;
 	for (int leaf = -1; (leaf = bms_next_member(spec->input_leaves, leaf)) >= 0;)
 		want[leaf] = true;
 	phys_want = sift_preagg_physical_columns(&input, want);
@@ -446,12 +460,12 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 				}
 				if (range.payload_id != 0 && sift_derived_range_contains(range, start))
 				{
-					ensure_prior_source(&prior, index, reuse, spec, build, dicts, dir, prior_dv);
+					ensure_prior_source(&prior, index, reuse, spec, build, input.local_dicts, dicts, dir, prior_dv);
 					if (prior.src.preagg != NULL && prior.src.can_carry)
 					{
 						const bool	can_slice = sift_format_write_ceiling >= SIFT_F2_FMT_2_4 &&
 							prior.src.batch_dv && prior.src.part_ngranules <= UINT16_MAX &&
-							!has_images;
+							!has_local_dicts;
 						const bool	certify = prior.src.lookup != NULL && !prior.src.lookup_current;
 						uint32		clean_end = start;
 
@@ -490,7 +504,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 				}
 			}
 		}
-		if (has_images)
+		if (has_local_dicts)
 		{
 			const SiftDerivedRecord *img_reuse = old != NULL ? sift_derived_granule_record(previous, desc->part_gen, start) : NULL;
 			bool		img_ok = false;
@@ -511,13 +525,13 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 				{
 					/* Copied cells keep their dictionary codes, so this batch cannot cross the old dictionary's range. */
 					stop = img_stop;
-					for (int c = -1; (c = bms_next_member(spec->image_leaves, c)) >= 0;)
+					for (int c = -1; (c = bms_next_member(input.local_dicts, c)) >= 0;)
 						dicts[c] = sift_preagg_index_dictionary(index, p, c);
 					img_ok = true;
 				}
 			}
 			if (!img_ok)
-				images = sift_preagg_images_begin(spec->image_leaves, spec->plan.ncols, dicts);
+				images = sift_preagg_images_begin(input.local_dicts, spec->plan.ncols, dicts);
 		}
 		lookup = has_lookup ? sift_derived_list_begin_on_view(&spec->lookup, &spec->plan, stop - start,
 			build->lookup_view, by_granule || part_partials, by_granule, budget.cap) : NULL;
@@ -551,7 +565,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 					 g < prior.rec.granule + sift_derived_granule_span(&prior.rec)) ?
 					&prior.rec : sift_derived_granule_record(previous, desc->part_gen, g);
 
-				ensure_prior_source(&prior, index, r, spec, build, dicts, dir, prior_dv);
+				ensure_prior_source(&prior, index, r, spec, build, input.local_dicts, dicts, dir, prior_dv);
 			}
 			MemoryContextSwitchTo(gran_cx);
 			if (batch_cd != NULL)
@@ -614,7 +628,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 			MemoryContextSwitchTo(outer); MemoryContextReset(batch_cx);
 			break;
 		}
-		const bool images_ok = images == NULL || sift_preagg_images_finish(images, spec->image_leaves, dicts);
+		const bool images_ok = images == NULL || sift_preagg_images_finish(images, input.local_dicts, dicts);
 		const SiftDictEnc *const *remap_images = images != NULL ? dicts : NULL;
 
 		if (lookup != NULL)
@@ -647,7 +661,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 			MemoryContextReset(batch_cx);
 			continue;
 		}
-		if (!complete || (has_images && sec.data == NULL))
+		if (!complete || (has_local_dicts && sec.data == NULL))
 			batch_record.link.flags |= SIFT_DERIVED_HAS_WHERE_EXC;
 		batch_record.granule = start;
 		if (sink == NULL || !sink->stage(sink->arg, sec.data, (SiftPreaggRange) {.first = start, .ngranules = by_granule ? g - start : 1, .granule_rows = part->hdr.granule_rows, .flags = batch_record.link.flags, .rows = rows, .len = sec.len}))

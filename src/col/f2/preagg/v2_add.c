@@ -153,7 +153,7 @@ remap_cell(const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *cell, const SiftDic
 {
 	for (int d = 0; cell->row_count != 0 && d < cd->ndims; d++)
 	{
-		const SiftDictEnc *dict = cd->dim_kind[d] == SIFT_PDIM_IMAGE32 ? dicts[cd->dim_leaf[d]] : NULL;
+		const SiftDictEnc *dict = sift_preagg_dict_dim(cd->dim_kind[d]) ? dicts[cd->dim_leaf[d]] : NULL;
 
 		if (dict != NULL && dict->row_codes != NULL && !(cell->dim_null_mask & (1U << d)))
 			cell->keys[d] = dict->row_codes[cell->keys[d]];

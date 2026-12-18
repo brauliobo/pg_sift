@@ -79,7 +79,8 @@ extern void *sift_preagg_rollup_partials(Relation index, const SiftPreaggIndexSp
 extern const struct SiftDv *sift_preagg_cd_part_dv(Relation index, const SiftDerivedRecord *old,
 												   const SiftGranuleDesc *dir, uint32 ng);
 extern bool sift_preagg_dicts_match(Relation index, const SiftDerivedRecord *old, const SiftPart *part,
-									const SiftPreaggIndexSpec *spec, const SiftDictEnc *const *dicts);
+									const SiftPreaggIndexSpec *spec, const Bitmapset *local,
+									const SiftDictEnc *const *dicts);
 extern bool sift_preagg_image_deletes_preserved(const struct SiftDv *old, uint32 base_g, const struct SiftDv *dv,
 												uint32 start, uint32 stop);
 

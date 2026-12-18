@@ -4361,7 +4361,7 @@ col/f2/derived/check.c	allocate loop	read_base_parts
 col/f2/derived/check.c	loop	collect_base_parts
 col/f2/derived/check.c	loop*5	check_storage
 col/f2/derived/dirty_plan.c	allocate*2 loop	plan_one_part sift_derived_plan_from_sorted
-col/f2/derived/dirty_plan.c	allocate*2 loop*4	diff_preagg_dv_bits
+col/f2/derived/dirty_plan.c	allocate*2 loop*3	diff_preagg_dv_bits
 col/f2/derived/dirty_plan.c	allocate*2 loop*6	sift_derived_dirty_plan_build
 col/f2/derived/dirty_plan.c	loop	check_part_lineage ledger_part_bytes mark_range part_has_batch_cd range_has_dirty sift_derived_carry_unsettled_part sift_derived_records_unsettled_carry_ok sift_derived_split_dirty_part
 col/f2/derived/dirty_plan.c	loop*2	sift_derived_split_bisect
@@ -4762,9 +4762,9 @@ col/f2/preagg/am.c	callback	preagg_reloptions preagg_reuse
 col/f2/preagg/am.c	loop	preagg_hash sift_preagg_packed_dv
 col/f2/preagg/am.c	sql	sift_preagg_handler
 col/f2/preagg/build_index.c	allocate*10 loop*5	try_fold_dv_delta
-col/f2/preagg/build_index.c	allocate*4 loop*9	build_cube
+col/f2/preagg/build_index.c	allocate*4 loop*8	build_cube
 col/f2/preagg/build_index.c	callback loop	sift_preagg_index_part
-col/f2/preagg/build_index.c	loop	emit_carried_slice
+col/f2/preagg/build_index.c	loop	emit_carried_slice sift_preagg_part_dicts
 col/f2/preagg/build_index.c	loop*2	sift_preagg_write_ranges
 col/f2/preagg/build_read.c	allocate	sift_preagg_add_granule
 col/f2/preagg/build_read.c	allocate loop	apply_dv_selection compute_passthrough_leaves selected_rows sift_preagg_physical_columns

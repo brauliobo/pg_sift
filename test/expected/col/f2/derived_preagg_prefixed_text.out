@@ -1,0 +1,8 @@
+\set ECHO none
+NOTICE:  installing required extension "pg_sift"
+prefixed codes are promoted|t
+serial build|t|samples_by_code|samples_by_code|t|t|samples_by_code|samples_by_code|t
+refresh|t|t|samples_by_code|samples_by_code|t|t|samples_by_code|samples_by_code|t
+parts built|t
+parallel rebuild|t|samples_by_code|samples_by_code|t|t|samples_by_code|samples_by_code|t
+index integrity|t

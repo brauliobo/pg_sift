@@ -111,6 +111,7 @@ TESTING_REGRESS += col/f2/derived_preagg_parallel_lookup_reindex
 TESTING_REGRESS += col/f2/derived_preagg_part_lookup_delta
 TESTING_REGRESS += col/f2/derived_preagg_part_lookup_delvec
 TESTING_REGRESS += col/f2/derived_preagg_plan_memo
+TESTING_REGRESS += col/f2/derived_preagg_prefixed_text
 TESTING_REGRESS += col/f2/derived_preagg_review
 TESTING_REGRESS += col/f2/derived_preagg_sliced_part
 TESTING_REGRESS += col/f2/derived_preagg_unnest
