@@ -78,6 +78,12 @@ sift_derived_granule_span(const SiftDerivedRecord *record)
 	return record->part.ngranules;
 }
 
+static inline double
+sift_derived_part_share(const SiftDerivedRecord *record)
+{
+	return (double) sift_derived_granule_span(record) / (double) Max(record->part.ngranules, 1);
+}
+
 static inline uint32
 sift_derived_payload_slot(const SiftDerivedRecord *record, uint32 g)
 {

@@ -1,0 +1,5 @@
+\set ECHO none
+NOTICE:  installing required extension "pg_sift"
+built|readings_pa|1|0|t
+two apart granules rewritten|readings_pa|3|0|t
+clean|t

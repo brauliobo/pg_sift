@@ -221,23 +221,14 @@ sift_preagg_cost_synopsis_build(Relation index, const SiftDerivedLedger *ledger,
 			}
 			if (sift_preagg_family_meta_read(index, part, &pm))
 			{
+				sift_preagg_family_meta_scale(&pm, sift_derived_part_share(&samples[i]));
 				sift_preagg_family_meta_accum(&fm, &pm);
 				has_fm = true;
 				fm_sampled++;
 			}
 		}
 		if (has_fm && !is_global && fm_sampled > 0 && total_parts > fm_sampled)
-		{
-			const double scale = (double) total_parts / (double) fm_sampled;
-
-			fm.hdr.total_stream_bytes = (uint64) ((double) fm.hdr.total_stream_bytes * scale);
-			for (uint16 k = 0; k < fm.hdr.ncubes; k++)
-			{
-				fm.cube[k].cell_count = (uint64) ((double) fm.cube[k].cell_count * scale);
-				fm.cube[k].stream_bytes = (uint64) ((double) fm.cube[k].stream_bytes * scale);
-				fm.cube[k].block_count = (uint32) ((double) fm.cube[k].block_count * scale);
-			}
-		}
+			sift_preagg_family_meta_scale(&fm, (double) total_parts / (double) fm_sampled);
 		if (has_fm && fm.hdr.ncubes > 0 && fm.hdr.ncubes <= SIFT_PREAGG_MAX_CUBES)
 		{
 			if (out->hdr.ncubes == 0)

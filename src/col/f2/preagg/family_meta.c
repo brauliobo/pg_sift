@@ -363,6 +363,18 @@ sift_preagg_family_meta_accum(SiftPreaggFamilyMeta *dst, const SiftPreaggFamilyM
 }
 
 void
+sift_preagg_family_meta_scale(SiftPreaggFamilyMeta *fm, double factor)
+{
+	fm->hdr.total_stream_bytes = (uint64) ((double) fm->hdr.total_stream_bytes * factor);
+	for (uint16 k = 0; k < fm->hdr.ncubes; k++)
+	{
+		fm->cube[k].cell_count = (uint64) ((double) fm->cube[k].cell_count * factor);
+		fm->cube[k].stream_bytes = (uint64) ((double) fm->cube[k].stream_bytes * factor);
+		fm->cube[k].block_count = (uint32) ((double) fm->cube[k].block_count * factor);
+	}
+}
+
+void
 sift_preagg_family_meta_ensure_compat(Relation index)
 {
 	const SiftColMetaPageData meta = sift_col_meta_read(index);

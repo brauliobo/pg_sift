@@ -288,23 +288,14 @@ hdr_sample_family_meta(Relation index, const SiftColMetaPageData *meta, bool is_
 		dpart = sift_part_open_desc(index, &rec->part, sift_derived_part_id(index));
 		if (dpart != NULL && sift_preagg_family_meta_read(index, dpart, &pm))
 		{
+			sift_preagg_family_meta_scale(&pm, sift_derived_part_share(rec));
 			sift_preagg_family_meta_accum(out, &pm);
 			has = true;
 			sampled++;
 		}
 	}
 	if (has && !is_global && sampled > 0 && total_parts > sampled)
-	{
-		const double scale = (double) total_parts / (double) sampled;
-
-		out->hdr.total_stream_bytes = (uint64) ((double) out->hdr.total_stream_bytes * scale);
-		for (uint16 k = 0; k < out->hdr.ncubes; k++)
-		{
-			out->cube[k].cell_count = (uint64) ((double) out->cube[k].cell_count * scale);
-			out->cube[k].stream_bytes = (uint64) ((double) out->cube[k].stream_bytes * scale);
-			out->cube[k].block_count = (uint32) ((double) out->cube[k].block_count * scale);
-		}
-	}
+		sift_preagg_family_meta_scale(out, (double) total_parts / (double) sampled);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(scratch);
 	sift_horizon_read_unguard(index, guarded);

@@ -106,6 +106,7 @@ extern bool sift_preagg_family_meta_read(Relation rel, const SiftPart *part, Sif
 extern void sift_preagg_family_meta_synth(const SiftPreaggPart *pp, uint8 grain, uint16 dict_domains,
 										  uint64 predicate_hash, SiftPreaggFamilyMeta *out);
 extern void sift_preagg_family_meta_accum(SiftPreaggFamilyMeta *dst, const SiftPreaggFamilyMeta *src);
+extern void sift_preagg_family_meta_scale(SiftPreaggFamilyMeta *fm, double factor);
 extern void sift_preagg_family_meta_ensure_compat(Relation index);
 extern double sift_preagg_cube_route_cost(const SiftPreaggCubeMeta *cm, const SiftPreaggRouteInput *in);
 
