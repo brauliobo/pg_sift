@@ -645,7 +645,7 @@ sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase
 	const int nranges = range_spec != NULL ? nworkers + 1 : 0;
 	uint64 record_cap = preagg != NULL && n > 1 ? n : 0;
 
-	if (batched || (preagg != NULL && preagg->granularity == SIFT_PREAGG_GRANULE && n > 1))
+	if (batched || (preagg != NULL && (preagg->granularity == SIFT_PREAGG_GRANULE || preagg->lookup.decl != NULL) && n > 1))
 	{
 		record_cap = 0;
 		for (int i = 0; i < n; i++)
