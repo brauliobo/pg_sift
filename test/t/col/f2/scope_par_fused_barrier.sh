@@ -29,7 +29,8 @@ sift.test_create_format1 = off
 max_worker_processes = 16
 max_parallel_workers = 8
 max_parallel_maintenance_workers = 4
-max_parallel_workers_per_gather = 0"
+max_parallel_workers_per_gather = 0
+sift.test_limits = 'par_range_granules=1'"
 node_start pfb || bail "start failed"
 
 psql_run() {

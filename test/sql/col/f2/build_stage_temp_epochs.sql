@@ -6,6 +6,8 @@ CREATE EXTENSION pg_sift_test CASCADE;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 SET sift.test_create_format1 = off;
+-- small tables that still split into several key ranges in a parallel build
+SET sift.test_limits = 'par_range_granules=1';
 SET sift.async_maintenance = off;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -202,9 +204,10 @@ CREATE TEMP TABLE epoch_work (
 );
 
 -- Ordered unique keys force staging even when the sample fits in one range.
+-- The reduce pass row keeps its rows in one range (fewer than a parallel range holds), so one merge takes every slice.
 SELECT format('SET sift.format_version = %L', fmt),
        format('SET sift.test_limits = %L', CASE WHEN fmt = '2.1' AND workers = 2 AND days = 256
-              THEN 'f2_granule_rows=64,stage_fanin_cap=2' ELSE 'f2_granule_rows=64' END),
+              THEN 'f2_granule_rows=1024,stage_fanin_cap=2' ELSE 'f2_granule_rows=64' END),
        format('SET max_parallel_maintenance_workers = %s', workers),
        format('SET maintenance_work_mem = %L', mem),
        'CREATE TABLE epoch_rows (entity_id int, event_date date, amount int)
@@ -224,8 +227,8 @@ SELECT format('SET sift.format_version = %L', fmt),
                  AND stage_chunks_encoded > 0 AND write_payload_rows = 32 * %2$s
                  AND ambuild_temp_files <= 4 AND (reduce_passes > 0 OR ambuild_temp_bytes = 0)
                  AND (current_setting('sift.format_version') <> '2.1' OR %1$s <> 2 OR %2$s <> 256 OR reduce_passes > 0),
-                 partitions = 1 AND parts_written = %2$s AND
-                 (SELECT count(*) = %2$s AND bool_and(rows = 32) FROM sift.parts('epoch_idx') WHERE level > 0),
+                 partitions >= 1 AND parts_written = %2$s * partitions AND
+                 (SELECT count(*) = %2$s * partitions AND sum(rows) = 32 * %2$s FROM sift.parts('epoch_idx') WHERE level > 0),
                  sift._test_f2_check_keys('epoch_idx') ~ ' exact$',
                  NOT EXISTS (SELECT FROM sift.check('epoch_idx', heapallindexed => true)),
                  NOT EXISTS ((TABLE actual EXCEPT ALL TABLE expected_days) UNION ALL
@@ -268,7 +271,7 @@ SELECT 'endpoints', count(*) = 40, sum(amount) = 180, count(*) FILTER (WHERE d I
 SELECT 'deletes', count(*) = 0 FROM sift.check('edge_idx', heapallindexed => true);
 DROP TABLE epoch_edge;
 RESET sift.format_version;
-RESET sift.test_limits;
+SET sift.test_limits = 'par_range_granules=1';
 RESET temp_file_limit;
 RESET work_mem;
 \pset format aligned

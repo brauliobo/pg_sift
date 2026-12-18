@@ -1,20 +1,16 @@
 /*
- * col/f2/build/par.h - what the participants of a parallel build of format major 2 leave for the leader: the parts they wrote wait in shared memory, and the leader takes all of them
- * into the manifest in one commit once the workers are done; the generations of the parts come from a range the leader reserved, so that a run does not lock the metapage for its own.
+ * col/f2/build/par.h - a parallel build of format major 2: the participants stage sorted slices of the key ranges and merge each range into its parts, so the parts are as full as
+ * those of a serial build; the generations of the parts come from a range the leader reserved, so that a run does not lock the metapage for its own.
  */
 #ifndef SIFT_F2_BUILD_PAR_H
 #define SIFT_F2_BUILD_PAR_H
 
 #include "port/atomics.h"
-#include "storage/lwlock.h"
 #include "storage/sharedfileset.h"
 #include "utils/dsa.h"
 
 #include "col/f2/build/build.h"
 #include "col/f2/part/format.h"
-
-/* The generations a participant is expected to write its runs with: a participant that writes more asks the manifest for the rest one at a time */
-#define SIFT_F2_BUILD_GENS_PER_PARTICIPANT	4
 
 typedef struct SiftF2BuildGens
 {
@@ -23,19 +19,9 @@ typedef struct SiftF2BuildGens
 	uint64		first;			/* a staged build: the first part of range r takes first + r, whoever merges it, so the generations follow the key order */
 } SiftF2BuildGens;
 
-/* The parts of one participant that no commit has taken yet, and whether any of them is small enough to be packed (sift_compact_pack_tails) */
-typedef struct SiftF2BuildHand
-{
-	uint32		n;
-	bool		tiny;
-	SiftPartDesc parts[SIFT_PARTLIST_CAP];
-} SiftF2BuildHand;
+/* The participant takes the generations of its parts from gens */
+extern void sift_f2_build_share(SiftF2Build *bs, SiftF2BuildGens *gens);
 
-/* The participant leaves the parts it ends with in hand, takes the generations of its runs from gens, and serializes any intermediate manifest or delete commits with commit_lock (PostgreSQL lock groups let parallel workers pass each other's LockPage) */
-extern void sift_f2_build_share(SiftF2Build *bs, SiftF2BuildHand *hand, SiftF2BuildGens *gens, LWLock *commit_lock);
-
-/* The leader: the parts of the hands[0 .. n) and its own are committed together; whether any of them is tiny is the answer of sift_f2_build_tiny */
-extern void sift_f2_build_commit_hands(SiftF2Build *leader, const SiftF2BuildHand *hands, int n);
 typedef struct SiftF2BuildRange
 {
 	uint8		lo[SIFT_BOUND_BYTES];

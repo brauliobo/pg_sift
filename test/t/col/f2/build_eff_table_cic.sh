@@ -95,7 +95,8 @@ wait_for "grep -qx held '$D/gate.out'" 20 || bail "sift_col gate not held"
 wal0=$(wal_start)
 sess_open cic build
 sess_say build '\set ON_ERROR_STOP on'
-sess_say build "SET application_name = 'build_col'; SET maintenance_work_mem = '4MB'; SET log_temp_files = 0; SET sift.test_build_gate = on;"
+# a small table that still splits into several key ranges in a parallel build
+sess_say build "SET application_name = 'build_col'; SET maintenance_work_mem = '4MB'; SET log_temp_files = 0; SET sift.test_build_gate = on; SET sift.test_limits = 'par_range_granules=1';"
 sess_say build "CREATE UNIQUE INDEX CONCURRENTLY events_idx ON events USING sift_col (id) INCLUDE (payload) WITH (key_order = 'id');"
 sess_say build "SELECT 'build|' || workers_launched || '|' || partitions FROM sift._test_build_stats(); SELECT 'done';"
 wait_for '[[ $(sql cic "SELECT count(*) FROM pg_locks WHERE locktype = '\''advisory'\'' AND classid = x'\''51F7'\''::int AND objid = 20 AND NOT granted") == 1 ]]' 20 ||

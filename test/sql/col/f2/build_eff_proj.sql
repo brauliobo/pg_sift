@@ -5,7 +5,8 @@
 \ir test/common/sql/col/f2/derived.sql
 CREATE EXTENSION pg_sift_test;
 SET sift.test_create_format1 = off;
-SET sift.test_limits = 'f2_granule_rows=1024';
+-- a projection builds in parallel over the parts of its base: a small base that still splits into several key ranges
+SET sift.test_limits = 'f2_granule_rows=1024,par_range_granules=1';
 SET enable_sort = off;
 
 CREATE TABLE events (id int, amount int, flag int, units int, payload jsonb)

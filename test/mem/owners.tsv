@@ -3681,7 +3681,6 @@ col/f2/batch.c	allocate	chunk_alloc
 col/f2/batch.c	loop	sift_str_arena_free
 col/f2/build/build.c	allocate	sift_f2_build_part_gen write_part_rb
 col/f2/build/build.c	allocate callback	sift_f2_ambuild
-col/f2/build/build.c	allocate loop	sift_f2_build_commit_hands
 col/f2/build/build.c	allocate*2	add_ended
 col/f2/build/build.c	allocate*3 loop*2	build_ranges
 col/f2/build/build.c	allocate*4	sift_f2_build_begin

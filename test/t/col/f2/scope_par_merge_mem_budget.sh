@@ -77,6 +77,7 @@ FROM generate_series(1, 120000) i;
 VACUUM (FREEZE, ANALYZE) facts, dim_pairs;
 
 SET maintenance_work_mem = '32MB';
+SET max_parallel_maintenance_workers = 0;
 SET sift.test_limits = 'f2_granule_rows=64,rowbuf_rows=6500';
 CREATE INDEX facts_base ON facts USING sift_col (
     id, entity_id, event_date, deleted_at, dim1, dim2, dim3, dim4, m1, m2, buckets

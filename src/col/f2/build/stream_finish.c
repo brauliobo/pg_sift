@@ -40,9 +40,11 @@ sift_stream_emit_page(SiftPartStreamWriter *w, const char *payload, uint32 used,
 			want = (uint32) Min((uint64) SIFT_STREAM_EXTENT_BLKS, Max(remaining_pages, UINT64CONST(1)));
 		else
 		{
-			uint64		rem_est = w->est_pages > w->pages_written ? w->est_pages - w->pages_written : 64;
+			uint64		left = w->total_rows > 0 && w->est_rows > w->total_rows ?
+				(w->pages_written * w->est_rows + w->total_rows - 1) / w->total_rows - w->pages_written : w->pages_written;
 
-			want = (uint32) Min((uint64) SIFT_STREAM_EXTENT_BLKS, Max(rem_est, UINT64CONST(64)));
+			/* the pages the rows left take at the rate written so far, and no more than were written: the part ends in one partial extent */
+			want = (uint32) Min((uint64) SIFT_STREAM_EXTENT_BLKS, Max(Min(left, w->pages_written), (uint64) SIFT_STREAM_EXTENT_MIN_BLKS));
 		}
 		if (w->nextents == w->ext_cap)
 		{

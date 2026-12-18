@@ -5,6 +5,8 @@ CREATE EXTENSION pg_sift_test CASCADE;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 SET sift.test_create_format1 = off;
+-- small tables that still split into several key ranges in a parallel build
+SET sift.test_limits = 'par_range_granules=1';
 SET sift.async_maintenance = off;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -155,7 +157,7 @@ SELECT count(*) = 0 AS evict_check_clean FROM sift.check('events_evict_idx', tru
 DROP INDEX events_evict_idx;
 
 -- 1b-2. Tight-budget parallel overflow spill forcing multi-pass k > fanin reduction with bounded BufFileSeek count.
-SET sift.test_limits = 'f2_granule_rows=1024';
+SET sift.test_limits = 'f2_granule_rows=1024,par_range_granules=1';
 SET max_parallel_maintenance_workers = 2;
 SET maintenance_work_mem = '512kB';
 CREATE INDEX events_spill_idx ON events_spill USING sift_col (tenant_id, val, label, code)
@@ -172,7 +174,7 @@ SELECT count(*) = 0 AS spill_check_clean FROM sift.check('events_spill_idx', tru
 SELECT sift._test_f2_check_keys('events_spill_idx') ~ ' exact$' AS spill_keys_exact;
 SELECT sift_helpers.f2_same('SELECT id, code FROM events_spill WHERE tenant_id = 17 ORDER BY val LIMIT 10');
 DROP TABLE events_spill;
-RESET sift.test_limits;
+SET sift.test_limits = 'par_range_granules=1';
 
 -- 1c. Monotonic pre-ordered table (idx_bytes > mwm fast path: zero spill, zero staged chunks).
 CREATE TABLE events_mono (

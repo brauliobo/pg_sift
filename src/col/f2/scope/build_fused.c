@@ -169,7 +169,7 @@ sift_f2_scope_fuse_begin(Relation heap, Relation index, int nranges, int max_par
 	Snapshot	snap;
 	SiftF2ScopeFuse *volatile fz = NULL;
 
-	if (sift_f2s_is_table(store) || nranges < 2 || temp_file_limit == 0)
+	if (sift_f2s_is_table(store) || temp_file_limit == 0)
 		return NULL;
 	snap = RegisterSnapshot(GetLatestSnapshot());
 	PG_TRY();

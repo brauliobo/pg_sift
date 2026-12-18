@@ -6,6 +6,8 @@
 CREATE EXTENSION pg_sift_test CASCADE;
 SET client_min_messages = warning;
 SET sift.test_create_format1 = off;
+-- small tables that still split into several key ranges in a parallel build
+SET sift.test_limits = 'par_range_granules=1';
 SET sift.async_maintenance = off;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;

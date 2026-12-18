@@ -4,6 +4,8 @@ CREATE EXTENSION pg_sift_test CASCADE;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 SET sift.test_create_format1 = off;
+-- small tables that still split into several key ranges in a parallel build
+SET sift.test_limits = 'par_range_granules=1';
 SET sift.async_maintenance = off;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -46,7 +48,7 @@ SELECT i,
 FROM generate_series(1, 2000) i;
 VACUUM (FREEZE, ANALYZE) wide_facts, entity_groups;
 
-SET sift.test_limits = 'f2_granule_rows=32';
+SET sift.test_limits = 'f2_granule_rows=32,par_range_granules=1';
 SET maintenance_work_mem = '512kB';
 SET min_parallel_table_scan_size = 0;
 SET max_parallel_maintenance_workers = 4;
@@ -69,7 +71,7 @@ SELECT sift_helpers.f2_same('SELECT entity_id, count(*), sum(metric) FROM wide_f
        sift_helpers.f2_same('SELECT e->>''cat'', count(*), sum((e->>''score'')::float8) FROM wide_facts, jsonb_array_elements(doc->''analysis''->''tags'') e GROUP BY 1 ORDER BY 1') AS p01_array_parity;
 
 DROP TABLE wide_facts, entity_groups;
-RESET sift.test_limits;
+SET sift.test_limits = 'par_range_granules=1';
 
 -- T-P0-2: >= 3-pass reduce with take == 1 carry-over from pass 0 through pass 1 into pass 2.
 -- 4368 rows in grp = 1 (each 132KB -> 1 row per flush at work_cap = 128KB) produce 4368 slices in
@@ -127,7 +129,7 @@ SELECT sift_helpers.f2_same('SELECT grp, count(*), sum(id) FROM arr_overflow GRO
 DROP TABLE arr_overflow;
 
 -- T-P0-5: float8 sort key with NaN, -Infinity, Infinity, -0.0, 0.0, NULL (multi-granule ORDER BY & range parity).
-SET sift.test_limits = 'f2_granule_rows=32';
+SET sift.test_limits = 'f2_granule_rows=32,par_range_granules=1';
 CREATE TABLE f8_nan_tbl (id int, score float8) USING sift_table;
 SELECT sift.table_set_option('f8_nan_tbl', 'key_order', 'score') IS NOT NULL AS p05_ko_set;
 INSERT INTO f8_nan_tbl
@@ -152,7 +154,7 @@ SELECT sift_helpers.f2_same('SELECT count(*) FROM f8_nan_tbl WHERE score > 0') A
        sift_helpers.f2_same('SELECT count(*) FROM f8_nan_tbl WHERE score = ''NaN''::float8') AS p05_nan_parity,
        sift_helpers.f2_same('SELECT score, count(*) FROM f8_nan_tbl GROUP BY 1 ORDER BY 1') AS p05_order_parity;
 DROP TABLE f8_nan_tbl;
-RESET sift.test_limits;
+SET sift.test_limits = 'par_range_granules=1';
 
 -- T-P1-1: Parallel CREATE INDEX & CIC keep atomic bulk-extent path active (low shared-buffer extends).
 CREATE TABLE bulk_facts (id bigint, grp int, pad text) WITH (autovacuum_enabled = false, parallel_workers = 2);
@@ -180,7 +182,7 @@ SELECT count(*) = 0 AS p11_cic_clean FROM sift.check('bulk_facts_cic', true);
 DROP INDEX bulk_facts_cic;
 
 -- Parallel CREATE INDEX streaming build
-SET sift.test_limits = 'f2_granule_rows=512';
+SET sift.test_limits = 'f2_granule_rows=512,par_range_granules=1';
 SET max_parallel_maintenance_workers = 2;
 SELECT pg_stat_reset_shared('io') IS NOT NULL AS p11_reset_par;
 CREATE INDEX bulk_facts_par ON bulk_facts USING sift_col (grp, id, pad) WITH (key_order = 'grp, id');
@@ -192,7 +194,7 @@ SELECT coalesce(sum(coalesce((to_jsonb(io)->>'extend_bytes')::bigint,
 FROM pg_stat_io io WHERE io.object = 'relation' AND io.context = 'normal';
 SELECT count(*) = 0 AS p11_par_clean FROM sift.check('bulk_facts_par', true);
 DROP INDEX bulk_facts_par;
-RESET sift.test_limits;
+SET sift.test_limits = 'par_range_granules=1';
 
 -- T-P1-4: Mid-build error (ENOSPC) during CIC streaming build releases allocated extents back to FSM.
 SET max_parallel_maintenance_workers = 0;
