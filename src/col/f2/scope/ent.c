@@ -224,7 +224,8 @@ decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, 
 	const SiftScopeNeedMask mask = r->has_need ? r->need : p->need;
 	const bool	batch = (dflags & DEC_BATCH) != 0;
 	const bool	em_needed = sift_f2s_em_needed(p);
-	const bool	reuse = (dflags & DEC_REUSE_MEMBER) != 0 && at == NULL && (need & SIFT_F2S_NEED_MEMBER) != 0 && p->has_mem_gidx && p->mem_gidx == s->base + g;
+	const bool	reuse = (dflags & DEC_REUSE_MEMBER) != 0 && at == NULL && (need & SIFT_F2S_NEED_MEMBER) != 0 &&
+		p->has_mem_gidx && g >= s->phys_first && p->mem_gidx == s->base + (g - s->phys_first);
 	const bool	member_first = batch && (dflags & DEC_MEMBER_FIRST) != 0 && at == NULL && (need & SIFT_F2S_NEED_MEMBER) != 0 &&
 		p->pm != NULL && !em_needed && (sc->mem == NULL || reuse);
 	const uint8 dset_p1 = (need & SIFT_F2S_NEED_MEAS) && sc->shape.ndsets >= 2 && sc->dset_filter_meas >= 0 &&

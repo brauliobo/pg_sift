@@ -239,9 +239,13 @@ sift_f2s_maps_count(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, SiftF2sMapSink sink
 		dict = sift_part_dict_load(p->rel, part, k, SIFT_DICT_KIND_STR);
 		if (dict == NULL)
 		{
-			for (uint32 g = 0; !inexact && g < s->ng; g++)
+			for (uint32 off = 0; !inexact && off < s->ng; off++)
+			{
+				const uint32 g = s->phys_first + off;
+
 				if (sift_f2s_slot_zone(p, s, key, g).nnull < sift_f2s_slot_gdesc(p, s, g)->nrows)
 					inexact = true;
+			}
 			if (inexact)
 				put_sentinel(sink, arg, v, key);
 			continue;
@@ -604,8 +608,9 @@ map_granule_keys_in(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftScopeMapM
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift map complete granule");
 
 	want[parent] = want[key] = true;
-	for (uint32 g = 0; g < s->ng && ok; g++)
+	for (uint32 off = 0; off < s->ng && ok; off++)
 	{
+		const uint32 g = s->phys_first + off;
 		MemoryContext old = MemoryContextSwitchTo(cx);
 		uint32		n;
 		SiftStrCell *keys = sift_f2s_granule_elems(p->rel, part, g, want, parent, key, &n);

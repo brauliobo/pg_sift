@@ -82,7 +82,7 @@ int_dim_card(SiftScopeCursor *scan, int leaf, uint32 *card_out)
 #ifdef SIFT_TESTING
 			scan->samples++;
 #endif
-			rec = sift_f2s_slot_granule_cols(p, s, k == 0 ? 0 : s->ng - 1, want, &gd);
+			rec = sift_f2s_slot_granule_cols(p, s, s->phys_first + (k == 0 ? 0 : s->ng - 1), want, &gd);
 			v = sift_granule_open_part(p->rel, part, rec, gd.data_len, &gd);
 			vals = palloc(Max(gd.nrows, 1) * sizeof(int64));
 			nl = palloc(Max(gd.nrows, 1) * sizeof(bool));
@@ -201,8 +201,9 @@ str_dim_scan(SiftScopeCursor *scan, SiftF2ScopeParts *resident, int leaf, bool i
 			MemoryContext old = MemoryContextSwitchTo(tmp);
 			bool		ok = true;
 
-			for (uint32 g = 0; ok && g < s->ng && (!is_child || sampled_grans < 8); g++, sampled_grans++)
+			for (uint32 off = 0; ok && off < s->ng && (!is_child || sampled_grans < 8); off++, sampled_grans++)
 			{
+				const uint32 g = s->phys_first + off;
 				bool	   *want = palloc0(part->hdr.ncols);
 				SiftGranuleDesc gd;
 				char	   *rec;
@@ -268,8 +269,9 @@ sift_f2s_dim_key_exists_selective(SiftF2ScopeParts *p, int leaf)
 		SiftF2ScopeSlot *s = &p->s[i];
 		const SiftGranuleDesc *gdir = sift_f2s_slot_gdir(p, s);
 
-		for (uint32 g = 0; g < s->ng; g++)
+		for (uint32 off = 0; off < s->ng; off++)
 		{
+			const uint32 g = s->phys_first + off;
 			const SiftZone z = sift_f2s_slot_zone(p, s, leaf, g);
 
 			if (gdir[g].nrows == 0)

@@ -351,8 +351,9 @@ collect_enum_granules(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, SiftPart *part, i
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift list enum scan");
 
 	want[pphys] = want[ephys] = true;
-	for (uint32 g = 0; g < s->ng && !ec->bad; g++)
+	for (uint32 off = 0; off < s->ng && !ec->bad; off++)
 	{
+		const uint32 g = s->phys_first + off;
 		MemoryContext old = MemoryContextSwitchTo(cx);
 		uint32		n;
 		SiftStrCell *cells = sift_f2s_granule_elems(p->rel, part, g, want, pphys, ephys, &n);

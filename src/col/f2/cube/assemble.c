@@ -763,8 +763,12 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 	b = sift_scope_build_begin(&bs, job->sub);
 	sift_scope_build_seed_dict(b, old);
 	for (uint32 i = 0; i < job->nparts; i++)
+	{
 		sift_scope_build_add_part_owned(b, job->parts[i].part_gen, job->parts[i].ngranules,
 										job->part_ids != NULL ? job->part_ids[i] : 0);
+		if (job->part_phys_first != NULL)
+			sift_scope_build_set_last_phys_first(b, job->part_phys_first[i]);
+	}
 	sift_scope_build_set_mask(b, &mask);
 	sift_scope_build_pass_list(b, src, job->pass, job->npass);
 	sift_scope_build_end(b, NULL, stats);
