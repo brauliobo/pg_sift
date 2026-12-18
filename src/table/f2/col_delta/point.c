@@ -122,16 +122,6 @@ read_data(PointRead *r, BlockNumber blk, uint32 depth)
 	return (PointCursor) {SiftPageGetOpaque(r->page)->gen, blk, h->prev_blk, h->chain_pages - 1};
 }
 
-static uint64
-remap_tid(const uint8 *rec, const SiftColDeltaEntryHdr *h)
-{
-	SiftColDeltaPatch col;
-
-	if (h->ncols && sift_col_delta_decode_col(rec + sizeof(*h), rec + h->rec_bytes, &col) && col.attnum == SIFT_CD_ATT_TID_REMAP)
-		return (uint64) col.val.i;
-	return 0;
-}
-
 static RunKey
 run_key(PointRead *r, PointCursor cur)
 {
@@ -168,10 +158,11 @@ build_run(PointRead *r, PointCursor cur, const RunKey *key)
 
 		CHECK_FOR_INTERRUPTS();
 		next = read_data(r, cur.prev, cur.left);
-		sift_col_delta_recs_init(&it, sift_col_delta_page_first(r->page), sift_col_delta_page_end(r->page));
+		sift_col_delta_recs_init_hdrs(&it, sift_col_delta_page_first(r->page), sift_col_delta_page_end(r->page));
 		while (sift_col_delta_recs_next(&it, &rec, &h))
 		{
-			uint64		tid = remap_tid(rec, &h);
+			SiftColDeltaMove mv;
+			uint64		tid = sift_col_delta_decode_move(&it, rec, &h, &mv) ? mv.new_tid : 0;
 			uint32		row = row_hash(h.part_gen, h.granule_id, h.row_ordinal);
 			uint32		block = tid_hash(tid);
 			bool		add_row = run->n == start || row != last_row;
@@ -269,17 +260,23 @@ visit_page(PointRead *r, PointQuery *q)
 	sift_col_delta_recs_init(&it, sift_col_delta_page_first(r->page), sift_col_delta_page_end(r->page));
 	while (sift_col_delta_recs_next(&it, &rec, &h))
 	{
-		if (q->reverse ? remap_tid(rec, &h) != t->tid :
-			h.part_gen != t->part_gen || h.granule_id != t->granule_id || h.row_ordinal != t->row_ordinal)
+		SiftColDeltaMove mv;
+
+		if (q->reverse)
+		{
+			if (!sift_col_delta_decode_move(&it, rec, &h, &mv) || mv.new_tid != t->tid)
+				continue;
+		}
+		else if (h.part_gen != t->part_gen || h.granule_id != t->granule_id || h.row_ordinal != t->row_ordinal)
 			continue;
 		if (!q->ops->visible(q->ops->ctx, h.xmin, h.cid))
 			continue;
 		if (q->reverse)
-			*t = (SiftColDeltaTarget) {h.part_gen, h.granule_id, h.row_ordinal, t->tid};
+			*t = (SiftColDeltaTarget) {mv.part_gen, mv.granule_id, mv.row_ordinal, t->tid};
 		else if (q->collector)
 			sift_col_delta_collect_record(q->collector, rec, &h);
 		else
-			t->tid = remap_tid(rec, &h);
+			t->tid = sift_col_delta_decode_move(&it, rec, &h, &mv) ? mv.new_tid : 0;
 	}
 }
 

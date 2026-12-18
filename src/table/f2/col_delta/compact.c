@@ -166,17 +166,6 @@ recs_take(PageRecs *r, const uint8 **rec)
 	return h;
 }
 
-/* The new address a record of a sift_col index holds (its first column), 0 when it holds none */
-static uint64
-record_new_tid(const uint8 *rec, const SiftColDeltaEntryHdr *h)
-{
-	SiftColDeltaPatch col;
-
-	if ((h->flags & SIFT_CDENT_FLAG_LEAF_ADDR) == 0 || h->ncols == 0 || sift_col_delta_decode_col(rec + sizeof(*h), rec + h->rec_bytes, &col) == NULL || col.attnum != SIFT_CD_ATT_TID_REMAP)
-		return 0;
-	return (uint64) col.val.i;
-}
-
 /* ---- the fate of a record: what the plan holds of it ---- */
 
 enum
@@ -594,8 +583,9 @@ carried(const SiftColDeltaCompactPlan *plan, uint32 seq, FoldStore **mm, const S
 	}
 	if ((fate & FATE_MASK) == FATE_MOVES)
 	{
+		SiftColDeltaMove mv;
 		uint64		tid = sift_col_delta_hdr_tid(h);
-		uint64		new_tid = record_new_tid(buf, h);
+		uint64		new_tid = sift_col_delta_decode_move(NULL, buf, h, &mv) ? mv.new_tid : 0;
 
 		if (!remap->locate(remap->ctx, tid, &h->part_gen, &h->granule_id, &h->row_ordinal) && !moved_to(*mm, tid, h))
 			return false;
