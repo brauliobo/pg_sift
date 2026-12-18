@@ -16,7 +16,6 @@
 #include "col/f2/scope/chunk_tree.h"
 #include "col/f2/scope/hot_cache.h"
 #include "core/cachebudget.h"
-#include "port/pg_crc32c.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
@@ -291,16 +290,6 @@ sift_f2_rel_hash(Relation rel)
 	return (uint32) rel->rd_locator.relNumber;
 }
 
-uint32
-sift_crc32c(const void *data, Size len)
-{
-	pg_crc32c	crc;
-
-	INIT_CRC32C(crc);
-	COMP_CRC32C(crc, data, len);
-	FIN_CRC32C(crc);
-	return crc;
-}
 
 bool
 sift_par_pool_usable(void)

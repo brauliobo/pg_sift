@@ -13,7 +13,6 @@
 #undef snprintf
 #undef qsort
 
-#include "port/pg_crc32c.h"
 
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
@@ -29,16 +28,6 @@ enum
 
 static const char *g_rec;
 
-uint32
-sift_crc32c(const void *data, Size len)
-{
-	pg_crc32c	crc;
-
-	INIT_CRC32C(crc);
-	COMP_CRC32C(crc, data, len);
-	FIN_CRC32C(crc);
-	return crc;
-}
 
 void
 sift_part_read_granule_into(Relation rel, const SiftPart *part, uint32 g, const bool *want, const SiftGranuleDesc *d, char *rec)

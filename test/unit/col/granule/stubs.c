@@ -6,7 +6,6 @@
 
 #include "access/transam.h"
 #include "lib/stringinfo.h"
-#include "port/pg_crc32c.h"
 #include "utils/rel.h"
 
 #include "col/granule/granule.h"
@@ -35,16 +34,6 @@ sift_meta_resolve_minor(Relation rel)
 	return SIFT_F2_FMT_2_1;
 }
 
-uint32
-sift_crc32c(const void *data, Size len)
-{
-	pg_crc32c	crc;
-
-	INIT_CRC32C(crc);
-	COMP_CRC32C(crc, data, len);
-	FIN_CRC32C(crc);
-	return crc;
-}
 
 void *
 palloc_aligned(Size size, Size alignto, int flags)

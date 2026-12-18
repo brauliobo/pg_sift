@@ -176,3 +176,8 @@ LIB_col/f2/preagg/path = col/f2/preagg/path.c col/f2/preagg/decl.c
 LIB_col/f2/scope/cow = col/f2/scope/storage.c col/f2/scope/unnamed.c
 LIB_col/f2/f24_exact_validation = col/f2/cube/mpost.c col/f2/cube/mpost_read.c col/f2/rdep.c col/f2/cube/part_contrib.c col/f2/cube/part_contrib_codec.c col/f2/cube/pool.c col/compress.c col/f2/cube/native_v3.c col/f2/cube/native_v3_read.c $(SCOPE_CUBE_BUILD_CORE) col/f2/lookup/deps.c col/f2/lookup/deps_refs.c col/f2/scope/lineage.c col/f2/scope/storage.c col/f2/scope/unnamed.c
 LIB_col/f2/f24_d_compact_encodings = col/granule/part/vers_codec.c col/f2/lookup/deps.c col/f2/lookup/deps_refs.c col/f2/cube/mpost.c col/f2/cube/mpost_read.c col/f2/rdep.c col/f2/cube/part_contrib.c col/f2/cube/part_contrib_codec.c col/f2/cube/pool.c $(SCOPE_CUBE_BUILD_CORE) col/compress.c
+
+CRC_TESTS = col/f2/compact/hybrid_dict col/f2/del/delvec_big col/f2/delvec_preagg_keystore col/f2/f24_blocked_wide_rowpack \
+            col/f2/hybrid_join col/f2/scope/chunk_part_4gb col/f2/scope/chunk_reuse col/f2/scope/pack col/f2/scope/subchunk_cache \
+            table/f2/row/pack_build
+$(foreach t,$(CRC_TESTS),$(eval FX_$(t) += $(FX_CRC)))

@@ -9,7 +9,6 @@
 #undef qsort
 
 #include "access/generic_xlog.h"
-#include "port/pg_crc32c.h"
 
 #include "col/f2/del/delvec.h"
 #include "col/f2/del/delvec_delta.h"
@@ -48,16 +47,6 @@ static int	mock_released_next = 0;
 static SiftExtent mock_released_exts[16];
 static int	mock_orphan_notes = 0;
 
-uint32
-sift_crc32c(const void *data, Size len)
-{
-	pg_crc32c	crc;
-
-	INIT_CRC32C(crc);
-	COMP_CRC32C(crc, data, len);
-	FIN_CRC32C(crc);
-	return crc;
-}
 
 uint16
 sift_meta_resolve_minor(Relation rel)

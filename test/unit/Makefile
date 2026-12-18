@@ -29,10 +29,13 @@ DEPFLAGS = -MMD -MP -MQ $@
 LDFLAGS  = $(foreach f,$(WRAPPED) pthread_create,-Wl,--wrap=$(f))
 LDLIBS   = $(PGLIBS) -lzstd -llz4 -lm
 SHIM     = $(B)/pgshim.o $(B)/mcxtshim.o $(B)/trapshim.o $(B)/memshim.o
+FX_CRC   = $(B)/fixtures/crc.o
 TIMEOUT  = $(if $(shell command -v timeout),timeout -s ABRT $${SIFT_UNIT_TIMEOUT:-300})
 objs     = $(patsubst %.c,$(B)/lib/%.o,$(LIB_$(1)))
 
 include $(wildcard mk/*.mk)
+
+GRANULE_FX += $(FX_CRC)
 
 all: $(addprefix $(B)/,$(TESTS) $(BENCHES))
 

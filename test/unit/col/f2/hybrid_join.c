@@ -17,7 +17,6 @@
 #undef snprintf
 #undef qsort
 
-#include "port/pg_crc32c.h"
 
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
@@ -108,16 +107,6 @@ reset_captures(void)
 	g_captured_nrz = 0;
 }
 
-uint32
-sift_crc32c(const void *data, Size len)
-{
-	pg_crc32c	crc;
-
-	INIT_CRC32C(crc);
-	COMP_CRC32C(crc, data, len);
-	FIN_CRC32C(crc);
-	return crc;
-}
 
 const char *
 sift_index_ident(Relation index)

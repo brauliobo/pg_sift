@@ -74,7 +74,6 @@ mock_buffile_read_exact(BufFile *f, void *ptr, size_t size)
 
 #include "col/f2/cube/int.h"
 #include "core/par/pool.h"
-#include "port/pg_crc32c.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
@@ -128,16 +127,6 @@ sift_scope_hot_sub_put(const ScopeHotSubKey *key, uint32 relhash, const char *by
 	return false;
 }
 
-uint32
-sift_crc32c(const void *data, Size len)
-{
-	pg_crc32c	crc;
-
-	INIT_CRC32C(crc);
-	COMP_CRC32C(crc, data, len);
-	FIN_CRC32C(crc);
-	return crc;
-}
 
 /* Toggleable POSIX-thread pool mock with trapshim worker enforcement (no palloc/ereport on helpers) */
 #include "pack/pool.h"

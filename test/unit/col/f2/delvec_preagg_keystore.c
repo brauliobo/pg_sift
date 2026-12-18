@@ -9,7 +9,6 @@
 #undef qsort
 
 #include "access/generic_xlog.h"
-#include "port/pg_crc32c.h"
 #include "storage/proc.h"
 
 #include "col/f1/enc/enc.h"
@@ -46,16 +45,6 @@ static RelationData fake_rel = {.rd_rel = &fake_class};
 
 /* ---- Shared stubs for delvec, preagg, keystore ---- */
 
-uint32
-sift_crc32c(const void *data, Size len)
-{
-	pg_crc32c	crc;
-
-	INIT_CRC32C(crc);
-	COMP_CRC32C(crc, data, len);
-	FIN_CRC32C(crc);
-	return crc;
-}
 
 uint16
 sift_meta_resolve_minor(Relation rel)
