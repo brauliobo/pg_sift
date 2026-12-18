@@ -117,7 +117,7 @@ sql race "CREATE FUNCTION race_locate(regclass, tid) RETURNS bool AS 'pg_sift', 
 tid=$(sql race "SELECT ctid FROM race_rows WHERE id = 42") || bail "find the published TID"
 locate_probes race
 for n in 0 1 4 16; do
-	locate_hold race SIFT_F2_GATE_LOCATE_PUBLISHED
+	locate_hold race SIFT_F2_GATE_LOCATE_PUBLISHED "$reader_log"
 	sql race "SET sift.test_phase_gate = $G" "SET client_min_messages = DEBUG1" \
 		"SELECT race_locate('race_rows', '(9999,1)')" "SELECT 'refs=' || locate_refs(), 'pins=' || locate_pins('race_rows')" >"$reader_log" 2>&1 &
 	reader=$!
@@ -128,7 +128,7 @@ for n in 0 1 4 16; do
 	for gate_name in SIFT_F2_GATE_LOCATE_VISIBLE SIFT_F2_GATE_ROW_STATE; do
 		lock=""
 		[[ $gate_name != SIFT_F2_GATE_ROW_STATE ]] || lock="FOR UPDATE"
-		locate_hold race "$gate_name"
+		locate_hold race "$gate_name" "$reader_log"
 		sql race "SET sift.test_phase_gate = $G" "SET client_min_messages = DEBUG1" "SET enable_seqscan = off" \
 			"SELECT id, v FROM race_rows WHERE id = 42 $lock" "SELECT 'refs=' || locate_refs(), 'pins=' || locate_pins('race_rows')" >"$reader_log" 2>&1 &
 		reader=$!

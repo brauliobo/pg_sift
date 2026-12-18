@@ -6,7 +6,7 @@ fixture
 locate_probes life
 for n in 0 4 16; do
 	log="$(dir life)/lookup$n"
-	locate_hold life SIFT_F2_GATE_LOCATE_PUBLISHED
+	locate_hold life SIFT_F2_GATE_LOCATE_PUBLISHED "$log"
 	sql life "SET sift.test_phase_gate=$G" "SET client_min_messages=debug1" \
 		"UPDATE facts SET v=v+1 WHERE id=42 RETURNING v" \
 		"SELECT 'refs=' || locate_refs(), 'pins=' || locate_pins('facts_col')" >"$log" 2>&1 &

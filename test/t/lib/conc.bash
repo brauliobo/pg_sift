@@ -30,9 +30,11 @@ tap_tx_release() {
 tap_tx_release_all() { local name; for name in "${!TAP_TX_PID[@]}"; do tap_tx_release "$name"; done; }
 
 # Consecutive checks alternate between the lookup gate and the gate of its fresh plan.
+# Truncate a reused output log before the caller forks its background reader so locate_publish cannot match a stale ^refs= line before the child opens its redirection.
 locate_hold() {
 	locate_first=$((G + $(phase "$2")))
 	locate_again=$((G + $(phase SIFT_F2_GATE_LOCATE_AGAIN)))
+	[[ -z ${3:-} ]] || : >"$3"
 	tap_tx_hold "$1" first "SELECT pg_advisory_lock($locate_first)"
 	tap_tx_hold "$1" again "SELECT pg_advisory_lock($locate_again)"
 }

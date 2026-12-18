@@ -93,7 +93,7 @@ locate_probes race
 for n in 0 1 4 16 compact; do
 	fixture 2.1 || bail "writer setup"
 	log="$(dir race)/writer.out"
-	locate_hold race SIFT_F2_GATE_LOCATE_PUBLISHED
+	locate_hold race SIFT_F2_GATE_LOCATE_PUBLISHED "$log"
 	sql race "SET sift.test_phase_gate = $G" "SET client_min_messages = DEBUG1" \
 		"UPDATE race_rows SET v = v + 100 WHERE id = 42 RETURNING id, v" "SELECT 'refs=' || locate_refs(), 'pins=' || locate_pins('race_idx')" >"$log" 2>&1 &
 	writer=$!
