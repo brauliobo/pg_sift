@@ -10,10 +10,10 @@ Every statement runs twice, each time in a **new backend** (`\connect`, so no ca
 It fails when
 
 - the sorted rows differ (`extra_float_digits=-5`), or a statement errors;
-- the **plan slug** is not the pinned one in `plans.tsv` (`plans-f1.tsv` for `--format f1`): the Custom Scan (Sift...) nodes of `explain (costs off)` and the verdict of `sift.explain_why` per arm (`t` used, `f:SLUG` refused). A statement that stops engaging, starts engaging, or is refused for another reason is a failure. Changing the set is allowed with `scripts/corpus.sh --update` **in the same commit**: read the diff of `plans.tsv`, a statement that left the engaged set is a regression unless the change says so.
+- the **plan slug** is not the pinned one in `plans.tsv` (each row explicitly marks `both` when Format 2.0 and Format 1 match, `split` when they differ, or `f2`/`f1` for a single format): the Custom Scan (Sift...) nodes of `explain (costs off)` and the verdict of `sift.explain_why` per arm (`t` used, `f:SLUG` refused). A statement that stops engaging, starts engaging, or is refused for another reason is a failure. Changing the set is allowed with `scripts/run/corpus.sh --update` (or `--format f1 --update` for Format 1) **in the same commit**: read the diff of `plans.tsv`, a statement that left the engaged set is a regression unless the change says so.
 
 A node `~` in `plans.tsv` leaves a statement whose engagement is a cost call that differs across majors unpinned (rows are still compared); `--update` keeps it.
-A row `slug@19` overrides the shared plan pin for a statement on server major 19. Run `--update` on major 18 to update the shared pins and preserve version-specific overrides.
+A row `slug@19` overrides the base plan pin for a statement on server major 19 (for `both`, `split`, `f2`, or `f1`). Run `--update` on major 18 to update the base pins for the selected format and preserve version-specific overrides.
 
 ## Formats and tables
 
@@ -21,10 +21,10 @@ The corpus runs on the format of the library and on both storages, with one set 
 
 | command | library | indexes of the lab | plans pinned in |
 |---|---|---|---|
-| `scripts/corpus.sh` (`--format f2`) | testing | Format 2.0 | `plans.tsv` |
-| `scripts/corpus.sh --format release` | release (no test setting; refused on a testing library) | Format 2.0 | `plans.tsv` |
-| `scripts/corpus.sh --format f1` | testing | Format 1 | `plans-f1.tsv` |
-| `scripts/corpus.sh --table` (with any of the formats) | as above | the base tables are `sift_table` (`table.sql`), no `sift_col` index | rows only |
+| `scripts/run/corpus.sh` (`--format f2`) | testing | Format 2.0 | `plans.tsv` (`f2`) |
+| `scripts/run/corpus.sh --format release` | release (no test setting; refused on a testing library) | Format 2.0 | `plans.tsv` (`f2`) |
+| `scripts/run/corpus.sh --format f1` | testing | Format 1 | `plans.tsv` (`f1`) |
+| `scripts/run/corpus.sh --table` (with any of the formats) | as above | the base tables are `sift_table` (`table.sql`), no `sift_col` index | rows only |
 
 The plan slug names the `Custom Scan (Sift...)` nodes whole (`SiftAgg` of Format 1, `Sift Aggregate`, `Sift Join Filter`, ... of Format 2.0): a statement that moves from one node to another of the family is a change of the plan and fails until the pins say so.
 

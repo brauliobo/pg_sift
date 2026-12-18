@@ -15,8 +15,7 @@ OFF = ("set sift.enable_agg=off; set sift.enable_col_scan=off; set sift.enable_s
 ON = "set sift.enable_agg=on;" + os.environ.get("CORPUS_ON_SET", "")
 
 
-HEADER = "# slug\tSift nodes of the plan\tsift.explain_why per arm (t: used, f:SLUG: refused); pinned by test/corpus/run.py, rewritten by scripts/run/corpus.sh --update; a node ~ leaves a cost-borderline case unpinned (rows are still compared), --update keeps it\n"
-UNIFIED_HEADER = "# slug\tformats\tf2 nodes\tf2 explain_why\tf1 nodes\tf1 explain_why (formats: both|f2|f1 use 4 cols, split uses 6; ~ leaves a cost-borderline case unpinned, --update keeps it; slug@major overrides one server major)\n"
+HEADER = "# slug\tformats\tf2 nodes\tf2 explain_why\tf1 nodes\tf1 explain_why (formats: both|f2|f1 use 4 cols, split uses 6; ~ leaves a cost-borderline case unpinned, --update keeps it; slug@major overrides one server major)\n"
 FORMATS = ("f2", "f1")
 
 
@@ -116,25 +115,6 @@ def load_pinned(pf, bad):
         if not l or l.startswith("#"):
             continue
         cols = l.split("\t")
-        if len(cols) != 3 or not cols[0]:
-            bad.append("%s:%d: malformed pin row" % (os.path.basename(pf), lineno))
-            continue
-        s, n, w = cols
-        if s in pinned:
-            bad.append("%s:%d: duplicate pin key %s" % (os.path.basename(pf), lineno, s))
-            continue
-        pinned[s] = (n, w)
-    return pinned
-
-
-def load_unified_pinned(pf, bad):
-    pinned = {}
-    if not os.path.exists(pf):
-        return pinned
-    for lineno, l in enumerate(open(pf).read().splitlines(), 1):
-        if not l or l.startswith("#"):
-            continue
-        cols = l.split("\t")
         if len(cols) < 4 or not cols[0]:
             bad.append("%s:%d: malformed pin row" % (os.path.basename(pf), lineno))
             continue
@@ -153,39 +133,7 @@ def load_unified_pinned(pf, bad):
     return pinned
 
 
-def is_unified_pin_file(pf):
-    if not os.path.exists(pf):
-        return False
-    for l in open(pf).read().splitlines():
-        if not l:
-            continue
-        if l.startswith("#"):
-            if "\tformats\t" in l:
-                return True
-            continue
-        return len(l.split("\t")) >= 4
-    return False
-
-
-def merge_pins(f2_pins, f1_pins):
-    merged = {}
-    for k in list(f2_pins.keys()) + [k for k in f1_pins if k not in f2_pins]:
-        entry = {}
-        if k in f2_pins:
-            entry["f2"] = f2_pins[k]
-        if k in f1_pins:
-            entry["f1"] = f1_pins[k]
-        merged[k] = entry
-    return merged
-
-
-def split_pins(unified):
-    f2 = {k: v["f2"] for k, v in unified.items() if "f2" in v}
-    f1 = {k: v["f1"] for k, v in unified.items() if "f1" in v}
-    return f2, f1
-
-
-def format_unified_row(key, entry):
+def format_pin_row(key, entry):
     has_f2, has_f1 = "f2" in entry, "f1" in entry
     if has_f2 and has_f1:
         if entry["f2"] == entry["f1"]:
@@ -198,8 +146,8 @@ def format_unified_row(key, entry):
     raise ValueError("empty pin entry for %s" % key)
 
 
-def render_unified_pins(all_cases, plans, pinned, fmt):
-    lines = [UNIFIED_HEADER]
+def render_pins(all_cases, plans, pinned, fmt="f2"):
+    lines = [HEADER]
     for c in all_cases:
         s = c["slug"]
         entry = dict(pinned.get(s, {}))
@@ -208,14 +156,14 @@ def render_unified_pins(all_cases, plans, pinned, fmt):
             entry[fmt] = ("~", prior[1] or "cost-borderline across majors")
         else:
             entry[fmt] = plans[s]
-        lines.append(format_unified_row(s, entry))
+        lines.append(format_pin_row(s, entry))
     for k, entry in pinned.items():
         if "@" in k:
-            lines.append(format_unified_row(k, entry))
+            lines.append(format_pin_row(k, entry))
     return "".join(lines)
 
 
-def lookup_unified_pin(pinned, slug, major, fmt):
+def lookup_pin(pinned, slug, major, fmt):
     if major is not None:
         ov = pinned.get("%s@%d" % (slug, major))
         if ov is not None and fmt in ov:
@@ -224,21 +172,6 @@ def lookup_unified_pin(pinned, slug, major, fmt):
     if base is not None and fmt in base:
         return base[fmt]
     return None
-
-
-def render_pins(all_cases, plans, pinned):
-    lines = [HEADER]
-    for c in all_cases:
-        s = c["slug"]
-        if pinned.get(s, ("",))[0] == "~":
-            lines.append("%s\t~\t%s\n" % (s, pinned[s][1] or "cost-borderline across majors"))
-        else:
-            n, w = plans[s]
-            lines.append("%s\t%s\t%s\n" % (s, n, w))
-    for k, (n, w) in pinned.items():
-        if "@" in k:
-            lines.append("%s\t%s\t%s\n" % (k, n, w))
-    return "".join(lines)
 
 
 def publish_file(path, content):
@@ -335,8 +268,7 @@ def check(a, out, here=HERE):
         major = int(vtxt) // 10000
 
     pf = os.path.join(here, a[a.index("--plans") + 1] if "--plans" in a else "plans.tsv")
-    unified = is_unified_pin_file(pf)
-    pinned = load_unified_pinned(pf, bad) if unified else load_pinned(pf, bad)
+    pinned = load_pinned(pf, bad)
     plans = {}
     for i, c in enumerate(cases):
         s = c["slug"]
@@ -363,7 +295,7 @@ def check(a, out, here=HERE):
         plans[s] = plan_of(ptxt)
         if major is None:
             continue
-        pin = lookup_unified_pin(pinned, s, major, fmt) if unified else pinned.get("%s@%d" % (s, major), pinned.get(s))
+        pin = lookup_pin(pinned, s, major, fmt)
         if not noplans and not update and pin is not None and pin[0] == "~":
             continue
         if not noplans and not update and pin is not None and pin != plans[s]:
@@ -371,8 +303,7 @@ def check(a, out, here=HERE):
         elif not noplans and not update and pin is None:
             bad.append("%s: no pinned plan (scripts/run/corpus.sh --update records it)" % s)
     if update and not bad and len(plans) == len(all_cases):
-        rendered = render_unified_pins(all_cases, plans, pinned, fmt) if unified else render_pins(all_cases, plans, pinned)
-        publish_file(pf, rendered)
+        publish_file(pf, render_pins(all_cases, plans, pinned, fmt))
     engaged = sum(1 for n, w in plans.values() if n != "-")
     for b in bad:
         print("corpus: " + b)
@@ -448,7 +379,7 @@ sys.exit(0)
             os.makedirs(os.path.join(d, "cases"))
             with open(os.path.join(d, "cases", "01.sql"), "w") as f:
                 f.write("-- @case c_ok | agg | ok\nSELECT 1;\n-- @case c_two | agg | two\nSELECT 2;\n" + extra_sql)
-            orig = HEADER + "c_ok\t~\tcost-borderline across majors\nc_two\tSift Ordered Scan\tsingle:t\nc_two@17\t-\tsingle:f:cost\n"
+            orig = HEADER + "c_ok\tboth\t~\tcost-borderline across majors\nc_two\tboth\tSift Ordered Scan\tsingle:t\nc_two@17\tboth\t-\tsingle:f:cost\n"
             pf = os.path.join(d, "plans.tsv")
             with open(pf, "w") as f:
                 f.write(orig)
@@ -482,50 +413,37 @@ sys.exit(0)
             assert want in msg, "expected %r in output for %s, got: %s" % (want, mode, msg)
             assert after == orig, "pins mutated on failure %s %s" % (mode, args)
 
-        # Genuine empty row files (existing 0-byte off/on) succeed and preserve ~ and @major
+        # Genuine empty row files (existing 0-byte off/on) succeed and preserve ~, other format, and @major
         rc, msg, after, orig, pf = run_case("empty_rows", ["--update", "--jobs", "1"])
         assert rc == 0, "expected empty_rows --update to pass: " + msg
-        expected = HEADER + "c_ok\t~\tcost-borderline across majors\nc_two\t-\tsingle:f:cost\nc_two@17\t-\tsingle:f:cost\n"
+        expected = HEADER + "c_ok\tboth\t~\tcost-borderline across majors\nc_two\tsplit\t-\tsingle:f:cost\tSift Ordered Scan\tsingle:t\nc_two@17\tboth\t-\tsingle:f:cost\n"
         assert after == expected, "unexpected updated pins:\n%s" % after
         # Second identical update must not rewrite the file
         mtime0 = os.stat(pf).st_mtime_ns
         assert not publish_file(pf, expected), "unchanged pins should not be rewritten"
         assert os.stat(pf).st_mtime_ns == mtime0, "unchanged pins mtime changed"
 
-        # Round-trip real corpus plans: 472 keys per format, 419 shared, 53 split (944 values)
+        # Round-trip real corpus plans: 472 keys, 944 format values (419 shared, 53 split)
         real_cases = parse(HERE)
         assert len(real_cases) == 472, "expected 472 corpus cases, got %d" % len(real_cases)
         assert len({c["slug"] for c in real_cases}) == 472, "duplicate slugs in real corpus"
-        b1, b2 = [], []
-        f2 = load_pinned(os.path.join(HERE, "plans.tsv"), b2)
-        f1 = load_pinned(os.path.join(HERE, "plans-f1.tsv"), b1)
-        assert not b1 and not b2, "malformed real pins: %s %s" % (b1, b2)
+        bp = []
+        real_pins = load_pinned(os.path.join(HERE, "plans.tsv"), bp)
+        assert not bp, "malformed real pins: %s" % (bp,)
+        assert len(real_pins) == 472, "expected 472 pinned keys, got %d" % len(real_pins)
+        f2 = {k: v["f2"] for k, v in real_pins.items() if "f2" in v}
+        f1 = {k: v["f1"] for k, v in real_pins.items() if "f1" in v}
         assert len(f2) == 472 and len(f1) == 472, "expected 472 pins per format"
-        assert sum(1 for k in f2 if f2[k] == f1.get(k)) == 419, "expected 419 shared pins"
-        assert sum(1 for k in f2 if f2[k] != f1.get(k)) == 53, "expected 53 divergent pins"
-        for fname, pinmap in (("plans.tsv", f2), ("plans-f1.tsv", f1)):
-            rendered = render_pins(real_cases, pinmap, pinmap)
-            assert rendered == open(os.path.join(HERE, fname)).read(), "round-trip mismatch for " + fname
-
-        # Reversible export/import comparison between split files and unified representation
-        merged = merge_pins(f2, f1)
-        uni_text = render_unified_pins(real_cases, f2, merged, "f2")
-        assert render_unified_pins(real_cases, f1, merged, "f1") == uni_text, "unified render asymmetric across formats"
-        uni_path = os.path.join(tmp, "unified-real.tsv")
-        open(uni_path, "w").write(uni_text)
-        bu = []
-        parsed_uni = load_unified_pinned(uni_path, bu)
-        assert not bu, "malformed unified export: %s" % (bu,)
-        assert len(parsed_uni) == 472, "expected 472 unified rows"
-        assert parsed_uni["s2_group_date_bin"]["f2"][0] == "~" and parsed_uni["s2_group_date_bin"]["f1"][0] == "~"
-        data_lines = [l for l in uni_text.splitlines() if l and not l.startswith("#")]
+        assert sum(1 for k in f2 if f2[k] == f1[k]) == 419, "expected 419 shared pins"
+        assert sum(1 for k in f2 if f2[k] != f1[k]) == 53, "expected 53 divergent pins"
+        assert real_pins["s2_group_date_bin"]["f2"][0] == "~" and real_pins["s2_group_date_bin"]["f1"][0] == "~"
+        raw_plans = open(os.path.join(HERE, "plans.tsv")).read()
+        data_lines = [l for l in raw_plans.splitlines() if l and not l.startswith("#")]
         assert len(data_lines) == 472
         assert sum(1 for l in data_lines if l.split("\t")[1] == "both") == 419
         assert sum(1 for l in data_lines if l.split("\t")[1] == "split") == 53
-        exp_f2, exp_f1 = split_pins(parsed_uni)
-        assert exp_f2 == f2 and exp_f1 == f1, "unified round-trip lost format values"
-        assert render_pins(real_cases, exp_f2, exp_f2) == open(os.path.join(HERE, "plans.tsv")).read()
-        assert render_pins(real_cases, exp_f1, exp_f1) == open(os.path.join(HERE, "plans-f1.tsv")).read()
+        assert render_pins(real_cases, f2, real_pins, "f2") == raw_plans, "round-trip mismatch for f2"
+        assert render_pins(real_cases, f1, real_pins, "f1") == raw_plans, "round-trip mismatch for f1"
 
         # Unified format mutation tests: single-format update (split/join), missing-format rejection, @major precedence
         def run_uni(name, pins_txt, args, mode="ok", major="180000"):
@@ -546,7 +464,7 @@ sys.exit(0)
             return rc_u, buf.getvalue(), open(pf_u).read(), pf_u
 
         base_uni = (
-            UNIFIED_HEADER
+            HEADER
             + "c_tilde\tboth\t~\tcost-borderline across majors\n"
             + "c_join\tsplit\tSift Ordered Scan\tsingle:t\t-\tsingle:f:cost\n"
             + "c_split\tboth\tSift Index Scan\tsingle:t\n"
@@ -557,7 +475,7 @@ sys.exit(0)
         rc, msg, after, pf_u = run_uni("upd_f2", base_uni, ["--format", "f2", "--update", "--jobs", "1"])
         assert rc == 0, "unified f2 update failed: " + msg
         want_after_f2 = (
-            UNIFIED_HEADER
+            HEADER
             + "c_tilde\tboth\t~\tcost-borderline across majors\n"
             + "c_join\tboth\t-\tsingle:f:cost\n"
             + "c_split\tsplit\t-\tsingle:f:cost\tSift Index Scan\tsingle:t\n"
@@ -576,7 +494,7 @@ sys.exit(0)
         rc, msg, after_f1, _ = run_uni("upd_f1", after, ["--format", "f1", "--update", "--jobs", "1"], mode="alt_plans")
         assert rc == 0, "unified f1 update failed: " + msg
         want_after_f1 = (
-            UNIFIED_HEADER
+            HEADER
             + "c_tilde\tboth\t~\tcost-borderline across majors\n"
             + "c_join\tsplit\t-\tsingle:f:cost\tSift Index Scan\tsingle:t\n"
             + "c_split\tboth\t-\tsingle:f:cost\n"
@@ -587,7 +505,7 @@ sys.exit(0)
 
         # One-major-only mutation: c_split@17 overrides ONLY f2 on PG17, leaving PG17 f1 and PG18 f2 on base pins
         maj_uni = (
-            UNIFIED_HEADER
+            HEADER
             + "c_tilde\tboth\t~\tcost-borderline across majors\n"
             + "c_join\tboth\t-\tsingle:f:cost\n"
             + "c_split\tboth\t-\tsingle:f:cost\n"
@@ -602,7 +520,7 @@ sys.exit(0)
 
         # Missing format must fail (no missing-F1-means-F2 fallback); --no-plans still checks rows without pins
         f2_only = (
-            UNIFIED_HEADER
+            HEADER
             + "c_tilde\tboth\t~\tcost-borderline across majors\n"
             + "c_join\tf2\t-\tsingle:f:cost\n"
             + "c_split\tboth\t-\tsingle:f:cost\n"
@@ -615,7 +533,7 @@ sys.exit(0)
         assert rc != 0 and "unknown format" in msg, "expected unknown format failure: " + msg
 
         # Malformed unified rows and failure atomicity
-        bad_uni = UNIFIED_HEADER + "c_tilde\tbogus\t-\tsingle:f:cost\n"
+        bad_uni = HEADER + "c_tilde\tbogus\t-\tsingle:f:cost\n"
         rc, msg, after_bad, _ = run_uni("bad_tag", bad_uni, ["--format", "f2", "--update", "--jobs", "1"])
         assert rc != 0 and "malformed pin row" in msg and after_bad == bad_uni
 

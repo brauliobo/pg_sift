@@ -4,12 +4,12 @@
 #
 #   scripts/run/corpus.sh [--format f2|f1|release] [--table] [--only GLOB[|GLOB...]] [--rows N] [--update] [--keep]
 #
-#   --format F    the format of the indexes the lab creates: f2 (default: Format 2.0 on the testing library), f1 (Format 1 on the testing library, the pins of plans-f1.tsv) or release
+#   --format F    the format of the indexes the lab creates: f2 (default: Format 2.0 on the testing library), f1 (Format 1 on the testing library) or release
 #                 (the release library, Format 2.0, no test setting: refused on a testing library, so that the run is the one of the binary users install)
 #   --table       the base tables of the lab as sift_table (test/corpus/table.sql): the rows must agree as ever, the plans are not pinned
 #   --only GLOB   only the statements whose slug matches (a focused run: the lab is loaded as ever); several globs separated by | or , match a statement when any of them does
 #   --rows N      events of the lab (default 20000, the size the plans are pinned at: another size checks the rows only)
-#   --update      rewrites the pins of the format (test/corpus/plans.tsv, plans-f1.tsv for f1) from this run: read the diff, a statement that left the engaged set is a regression unless the change says so
+#   --update      rewrites the pins of the selected format in test/corpus/plans.tsv from this run: read the diff, a statement that left the engaged set is a regression unless the change says so
 #   --keep        keeps the database sift_corpus
 #   CORPUS_ON_SET='set sift.x=off;'   SQL run in each sift-on session after its settings: what a setting does to the rows and the plans
 # Runs on the cluster of scripts/pgtest.sh (SIFT_TMP, SIFT_PORT; installed and started) like scripts/run/exec-budget.sh; scripts/run/corpus-local.sh brings its own.
@@ -51,7 +51,6 @@ fi
 : "${FORMAT:=$(format_default)}"
 format_valid "$FORMAT" || { echo "corpus: unknown format $FORMAT (f2, f1 or release)" >&2; exit 1; }
 FMT_OPT=$(format_pgoptions "$FORMAT")
-PLANS=$(format_pin_file "$FORMAT" plans.tsv plans-f1.tsv)
 [[ $ROWS =~ ^[1-9][0-9]*$ ]] || { echo "corpus: --rows must be a positive integer (got $ROWS)" >&2; exit 1; }
 [[ -z $TABLE || -z $UPDATE ]] || { echo "corpus: --table pins no plans, --update has nothing to record" >&2; exit 1; }
 [[ $ROWS == 20000 || -z $UPDATE ]] || { echo "corpus: --rows $ROWS pins no plans, --update needs --rows 20000" >&2; exit 1; }
@@ -73,7 +72,7 @@ format_check_flavor "$FORMAT" "$testing" strict || exit 1
 psql -X -q -v ON_ERROR_STOP=1 -v n_events="$ROWS" -f "$REPO/test/corpus/lab.sql" ${TABLE:+-f "$REPO/test/corpus/table.sql"} >/dev/null
 echo "corpus: lab of $ROWS events (${FORMAT}${TABLE:+, sift_table}) loaded in $((SECONDS - t0)) s" >&2
 t1=$SECONDS
-args=(--only "$ONLY" --plans "$PLANS"); [[ -z $UPDATE ]] || args+=(--update); [[ $ROWS == 20000 && -z $TABLE ]] || args+=(--no-plans)
+args=(--format "$FORMAT" --only "$ONLY"); [[ -z $UPDATE ]] || args+=(--update); [[ $ROWS == 20000 && -z $TABLE ]] || args+=(--no-plans)
 rc=0
 python3 -I "$REPO/test/corpus/run.py" "${args[@]}" || rc=$?
 echo "corpus: statements run in $((SECONDS - t1)) s" >&2
