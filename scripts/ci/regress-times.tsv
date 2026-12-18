@@ -1141,8 +1141,10 @@ col/f2/point_dir	0.19
 col/f2/point_v2	2.96
 col/f2/preagg_buckets	1.00
 col/f2/preagg_delta_cliffs	1.00
+col/f2/preagg_lookup_section_compression	0.60
 col/f2/preagg_proj_scale	1.00
 col/f2/preagg_skip_proj_limits	1.00
+col/f2/preagg_sorted_day_dim_size	0.50
 col/f2/preagg_table_par	5.55
 col/f2/preagg_twolevel	1.00
 col/f2/prefetch_projected	5.45
