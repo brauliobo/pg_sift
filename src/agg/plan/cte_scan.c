@@ -22,6 +22,7 @@
 #include "agg/safety.h"
 #include "agg/source_rel.h"
 #include "core/limits.h"
+#include "core/memtrack.h"
 
 typedef struct NamedCte
 {
@@ -143,19 +144,25 @@ cte_read(ScanWalk *parent, Query *owner, CommonTableExpr *cte)
 		read->copies = Max(w.copies, 1);
 		read->raises_below = w.raises;
 		read->deps = w.deps;
-		if (IsA(cte->ctequery, Query))
 		{
-			List	   *parents = NIL;
-			Query	   *chk;
+			MemoryContext old_cx = parent->rewrite != NULL ? sift_cte_enter_proof_cx(parent->rewrite) : NULL;
 
-			for (int i = list_length(parent->outer) - 1; i >= 0; i--)
-				parents = lappend(parents, list_nth(parent->outer, i));
-			chk = sift_cte_resolve_values_rtes(castNode(Query, cte->ctequery), parents);
-			read->raises = sift_cte_body_may_raise(chk);
-			list_free(parents);
+			if (IsA(cte->ctequery, Query))
+			{
+				List	   *parents = NIL;
+				Query	   *chk;
+
+				for (int i = list_length(parent->outer) - 1; i >= 0; i--)
+					parents = lappend(parents, list_nth(parent->outer, i));
+				chk = sift_cte_resolve_values_rtes(castNode(Query, cte->ctequery), parents);
+				read->raises = sift_cte_body_may_raise(chk);
+				list_free(parents);
+			}
+			else
+				read->raises = agg_cte_query_may_raise(cte->ctequery);
+			if (old_cx != NULL)
+				MemoryContextSwitchTo(old_cx);
 		}
-		else
-			read->raises = agg_cte_query_may_raise(cte->ctequery);
 		parent->mark_cte(owner, cte, read, parent->rewrite);
 		if (!read->inlined)
 		{
@@ -690,4 +697,20 @@ sift_cte_tuplestore_cost(const PlannedStmt *stmt, const List *shared_names)
 			extra += tuplestore_subplan_cost((Plan *) list_nth(stmt->subplans, i), cx.readers);
 	}
 	return extra;
+}
+
+MemoryContext
+sift_cte_enter_proof_cx(CteWalk *w)
+{
+	MemoryContext old_cx = CurrentMemoryContext;
+
+	if (w->proof_cx == NULL)
+	{
+		w->proof_cx = sift_mem_allocset_create(old_cx, "sift cte proof");
+		MemoryContextSwitchTo(w->proof_cx);
+		w->folded_cache = sift_cte_folded_cache();
+	}
+	else
+		MemoryContextSwitchTo(w->proof_cx);
+	return old_cx;
 }

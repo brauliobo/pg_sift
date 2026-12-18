@@ -76,6 +76,11 @@ extern bool sift_cte_resolve_rte_values_rows(const Query *q, const RangeTblEntry
 extern Query *sift_cte_folded_query(const Query *q);
 extern struct HTAB *sift_cte_folded_cache(void);
 extern Query *sift_cte_folded_query_cached(struct HTAB *folded_cache, const Query *q);
+extern bool sift_cte_own_raises_lookup(struct HTAB *folded_cache, const Query *q, uint8 flags, bool *raises_out, bool *pre_scan_out);
+extern void sift_cte_own_raises_store(struct HTAB *folded_cache, const Query *q, uint8 flags, bool raises, bool pre_scan);
+typedef struct CteOwnRaisesCx { const Query *owner, *body; const char *name; List *stack; struct HTAB *folded_cache; bool rest_only, where_raises; } CteOwnRaisesCx;
+extern bool sift_cte_query_own_raises(const Query *orig_q, const Query *f, Index direct, bool rest_covered,
+									  bool skip_tlist, bool *pre_scan_raises, const CteOwnRaisesCx *rw);
 extern Bitmapset *sift_cte_cols_read(Query *q, Index rti, bool all, const Bitmapset *used, bool *all_out);
 extern Bitmapset *sift_cte_child_cols_read(Query *q, Index rti, bool all, const Bitmapset *used, bool *all_out,
 										   struct HTAB *folded_cache, bool guaranteed);
@@ -233,6 +238,7 @@ extern void sift_cte_tag_deferred_fences(const List *fences, const Bitmapset *sk
 extern void sift_cte_restore_deferred_fences(const List *fences);
 extern Bitmapset *sift_cte_hit_deferred_fences(const PlannedStmt *stmt, int n_fences);
 extern void sift_cte_wrap_deferred_fences(const List *fences, const Bitmapset *which);
+extern RangeTblEntry *sift_cte_dummy_cte_rte(List *securityQuals);
 extern void sift_cte_strip_sublinks(Node *n, bool strip_sublinks);
 extern bool sift_cte_ref_in_reading(const Query *q, const char *name, const Bitmapset *read_rtis, const List *read_ctes);
 extern Relids sift_cte_lhs_rels(const Node *n);

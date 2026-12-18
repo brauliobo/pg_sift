@@ -838,8 +838,8 @@ typedef struct StripSublinkCx
 	bool		strip_sublinks;
 } StripSublinkCx;
 
-static RangeTblEntry *
-dummy_cte_rte(List *securityQuals)
+RangeTblEntry *
+sift_cte_dummy_cte_rte(List *securityQuals)
 {
 	RangeTblEntry *dummy = makeNode(RangeTblEntry);
 
@@ -889,7 +889,7 @@ strip_sublink_ctes_walker(Node *n, StripSublinkCx *cx)
 
 			if ((cx->depth == 0 && rte->rtekind == RTE_SUBQUERY) ||
 				(rte->rtekind == RTE_CTE && !rte->self_reference && (int) rte->ctelevelsup >= cx->depth))
-				lfirst(lc) = dummy_cte_rte(rte->securityQuals);
+				lfirst(lc) = sift_cte_dummy_cte_rte(rte->securityQuals);
 		}
 		query_tree_walker(q, strip_sublink_ctes_walker, cx, QTW_IGNORE_JOINALIASES | QTW_IGNORE_CTE_SUBQUERIES);
 		cx->depth--;

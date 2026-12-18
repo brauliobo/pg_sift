@@ -25,6 +25,8 @@ extern const RangeTblEntry *sift_agg_var_level_rte(const Var *v, List **stack);
 extern bool sift_agg_jsonb_rte_path_checked(const RangeTblEntry *rte, AttrNumber attno, const List *path, const char *want_type);
 /* True when a validated, enforced, inherited-safe CHECK constraint on fact guarantees expr is NULL or has jsonb_typeof() = want_type. */
 extern bool sift_agg_jsonb_expr_typeof_checked(PlannerInfo *root, const RelOptInfo *fact, Index fact_varno, const Expr *expr, const char *want_type);
+/* True if q (or any nested subquery/SubLink) has a JSONB element SRF candidate for CHECK stripping. */
+extern bool sift_agg_has_jsonb_srf(const Query *q);
 /* Strips CHECK-proven JSONB element SRFs from a Query copy (and its subqueries/SubLinks) so CTE raise checks ignore provably non-raising SRFs. */
 extern void sift_agg_strip_checked_jsonb_srfs(Query *q, const List *stack, const Query *owner, const Query *body, const char *cte_name);
 

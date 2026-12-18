@@ -887,22 +887,24 @@ ordered_group_path(PlannerInfo *root, Path *path, RelOptInfo *out, PathTarget *t
 	if (!IsA(path, CustomPath) || cp->methods != sift_agg_group_methods() || !equal(path->pathtarget->exprs, target->exprs))
 		return NULL;
 	s = sift_agg_spec_unpack(linitial(cp->custom_private), NULL);
-	if (s->nsets > 0 || s->topk > 0 || s->nord > 0 || s->nparts > 0 || path->parallel_aware ||
-		sift_agg_spec_path_avgs(s) > 0 || sift_agg_has_numeric_paths(s))
-		return NULL;
-	s->topk = k;
-	s->topk_count = sift_agg_rows_count_of(root->parse);
-	s->having = lthird(cp->custom_private) != NIL;
-	if (!order_items(root->parse, clauses, lsecond(cp->custom_private), s))
-		return NULL;
-	top = sift_agg_copy_custom_path(cp);
-	top->path.parent = out;
-	top->path.pathtarget = target;
-	top->path.pathkeys = pathkeys;
-	top->path.rows = Min(clamp_row_est(path->rows), (double) k);
-	top->path.total_cost = path->total_cost + extra;
-	top->custom_private = list_make3(sift_agg_spec_pack(s), lsecond(cp->custom_private), lthird(cp->custom_private));
-	return &top->path;
+	top = NULL;
+	if (s->nsets == 0 && s->topk == 0 && s->nord == 0 && s->nparts == 0 && !path->parallel_aware &&
+		sift_agg_spec_path_avgs(s) == 0 && !sift_agg_has_numeric_paths(s) &&
+		order_items(root->parse, clauses, lsecond(cp->custom_private), s))
+	{
+		s->topk = k;
+		s->topk_count = sift_agg_rows_count_of(root->parse);
+		s->having = lthird(cp->custom_private) != NIL;
+		top = sift_agg_copy_custom_path(cp);
+		top->path.parent = out;
+		top->path.pathtarget = target;
+		top->path.pathkeys = pathkeys;
+		top->path.rows = Min(clamp_row_est(path->rows), (double) k);
+		top->path.total_cost = path->total_cost + extra;
+		top->custom_private = list_make3(sift_agg_spec_pack(s), lsecond(cp->custom_private), lthird(cp->custom_private));
+	}
+	sift_agg_spec_free(s);
+	return top != NULL ? &top->path : NULL;
 }
 
 void

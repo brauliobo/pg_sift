@@ -27,17 +27,21 @@ typedef bool (*ScanTest) (const CustomScan *cs);
 
 /* A member route only prunes granules for a join that still runs; a keyed route reads the scope */
 static bool
-keyed_route(const SiftAggSpec *spec)
+keyed_route(const List *priv)
 {
-	return spec->route != NULL && spec->route->keys != NULL;
+	SiftAggSpec *spec = sift_agg_spec_unpack(priv, NULL);
+	const bool	ok = spec->route != NULL && spec->route->keys != NULL;
+
+	sift_agg_spec_free(spec);
+	return ok;
 }
 
 static bool
 reads_scope(const CustomScan *cs)
 {
 	if (cs->methods == &sift_agg_push_plan_methods)
-		return keyed_route(sift_agg_spec_unpack(linitial(cs->custom_private), NULL));
-	return sift_is_scope_scan(cs) || (sift_has_agg_spec(cs) && keyed_route(sift_agg_spec_unpack(cs->custom_private, NULL)));
+		return keyed_route(linitial(cs->custom_private));
+	return sift_is_scope_scan(cs) || (sift_has_agg_spec(cs) && keyed_route(cs->custom_private));
 }
 
 static bool

@@ -21,7 +21,6 @@
 #include "utils/hsearch.h"
 
 #include "agg/agg.h"
-#include "agg/jsonb_check.h"
 #include "agg/plan/cte_hoist.h"
 #include "agg/plan/cte_read.h"
 #include "agg/plan/cte_read_int.h"
@@ -87,37 +86,6 @@ typedef struct ReadWalk
 	bool		rest_uncond;	/* at least one reader runs body unconditionally */
 	bool		aborted;		/* step cap exceeded: fail closed (keep CTE materialized) */
 } ReadWalk;
-
-/* True if query level q has a raising expression of its own (other than plain Aggrefs over quiet inputs and child subqueries/CTEs). */
-static bool
-query_own_raises(const Query *q, Index direct, bool rest_covered, bool skip_tlist, bool *pre_scan_raises, const ReadWalk *rw)
-{
-	Query	   *chk = copyObject(unconstify(Query *, q));
-	Query		no_quals;
-	const bool	rest_only = rw->raising == NULL && rw->rest_raises && !rw->where_raises;
-	List	   *other;
-
-	sift_agg_strip_checked_jsonb_srfs(chk, list_copy_tail(rw->stack, 1), rw->owner, rw->body, rw->name);
-	chk->cteList = NIL;
-	sift_cte_strip_sublinks((Node *) chk, true);
-	no_quals = *chk;
-	no_quals.jointree = NULL;
-	foreach_node(RangeTblEntry, rte, chk->rtable)
-		if (agg_query_expr_may_raise(&no_quals, (Node *) list_make5(rte->functions, rte->values_lists,
-																	rte->securityQuals, rte->tablesample,
-																	rte->tablefunc)))
-			return (*pre_scan_raises = true), true;
-	if (sift_cte_groups_raise(q, chk, &no_quals, rw->body, direct, direct && rest_covered && !rw->where_raises))
-		return (*pre_scan_raises = true), true;
-	other = list_make5(chk->rtable, chk->jointree, chk->setOperations, chk->limitOffset, chk->limitCount);
-	if (agg_limit_raises(chk->limitCount) || agg_limit_raises(chk->limitOffset) ||
-		agg_query_qual_may_raise(chk, (Node *) other))
-		return (*pre_scan_raises = true), true;
-	*pre_scan_raises = false;
-	if (!skip_tlist && agg_query_sorts_raise(chk))
-		return true;
-	return sift_cte_postagg_raises(chk, skip_tlist, rest_only, !rw->where_raises && (rest_only || rest_covered));
-}
 
 static bool walk_level(Query *q, ReaderOutputs outputs, bool whole, bool uncond, ReadWalk *rw,
 					   ReaderRaise *raises_out, bool *reads_out, bool *bar_out, bool *qbar_out, bool *uncond_reach_out, List **mat_deps_out);
@@ -752,8 +720,9 @@ walk_level(Query *q, ReaderOutputs outputs, bool whole, bool uncond, ReadWalk *r
 		quiet_barrier = rw->quiet_body && ((!rtable_reads && !sw.reads) || (!direct && all_qbar && has_qbar));
 		rw->full_join_order_needed |= reads && post_join_filter;
 		own_raises = !(reads && post_join_filter) && !list_member_ptr(rw->safe_queries, q) &&
-			query_own_raises(f, direct, (direct && !uncovered && rw->rest_raises) || rw->quiet_body,
-							 skip_tlist && !sw.reads, &pre_scan_raises, rw);
+			sift_cte_query_own_raises(q, f, direct, (direct && !uncovered && rw->rest_raises) || rw->quiet_body, skip_tlist && !sw.reads, &pre_scan_raises,
+									  &(CteOwnRaisesCx) {rw->owner, rw->body, rw->name, rw->stack, rw->folded_cache,
+										  rw->raising == NULL && rw->rest_raises && !rw->where_raises, rw->where_raises});
 		if (skip_tlist && !sw.reads && mat_bar_ctes != NIL && !own_raises)
 			rw->mat_barriers = list_concat_unique_ptr(rw->mat_barriers, mat_bar_ctes);
 		if (own_raises)

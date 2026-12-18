@@ -504,10 +504,11 @@ outer_selfref(Node *n, Index *depth)
 bool
 sift_cte_body_may_raise(Query *chk)
 {
-	Query	   *clean = copyObject(chk);
+	Query	   *clean = sift_agg_has_jsonb_srf(chk) ? copyObject(chk) : chk;
 	Query		rest;
 
-	sift_agg_strip_checked_jsonb_srfs(clean, NIL, NULL, NULL, NULL);
+	if (clean != chk)
+		sift_agg_strip_checked_jsonb_srfs(clean, NIL, NULL, NULL, NULL);
 	if (!agg_cte_query_may_raise((Node *) clean))
 		return false;
 	if (clean->jointree == NULL || clean->jointree->quals == NULL || agg_query_sorts_raise(clean))

@@ -789,6 +789,42 @@ strip_checked_srfs_walker(Node *n, StripCheckedCx *cx)
 	return expression_tree_walker(n, strip_checked_srfs_walker, cx);
 }
 
+static bool
+has_jsonb_srf_walker(Node *n, void *cx)
+{
+	if (n == NULL)
+		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
+	if (IsA(n, Query))
+		return sift_agg_has_jsonb_srf((const Query *) n);
+	return expression_tree_walker(n, has_jsonb_srf_walker, cx);
+}
+
+bool
+sift_agg_has_jsonb_srf(const Query *q)
+{
+	if (q == NULL)
+		return false;
+	check_stack_depth();
+	foreach_node(RangeTblEntry, rte, q->rtable)
+	{
+		if (rte->rtekind == RTE_SUBQUERY && rte->subquery != NULL && sift_agg_has_jsonb_srf(rte->subquery))
+			return true;
+		if (rte->rtekind == RTE_FUNCTION && list_length(rte->functions) == 1)
+		{
+			const RangeTblFunction *rtf = linitial_node(RangeTblFunction, rte->functions);
+
+			if (IsA(rtf->funcexpr, FuncExpr) &&
+				sift_agg_jsonb_srf_want_type(((const FuncExpr *) rtf->funcexpr)->funcid) != NULL)
+				return true;
+		}
+	}
+	return q->hasSubLinks &&
+		query_tree_walker(unconstify(Query *, q), has_jsonb_srf_walker, NULL,
+						  QTW_IGNORE_RANGE_TABLE | QTW_IGNORE_CTE_SUBQUERIES);
+}
+
 void
 sift_agg_strip_checked_jsonb_srfs(Query *q, const List *stack, const Query *owner, const Query *body, const char *cte_name)
 {

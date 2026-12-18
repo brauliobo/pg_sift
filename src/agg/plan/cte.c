@@ -106,22 +106,6 @@ share_not_materialized_agg_cte(const CommonTableExpr *cte, const CteRead *read)
  * inlined with the shared CTEs below it, its readers make at most CTE_MAX_COPIES copies of a body (c1 read twice, by c2 read twice, by c3 read twice, inline; a fourth level does not). PostgreSQL itself refuses to inline the volatile, writing and self-referencing ones.
  * The readers of a CTE below that may raise are proven with this one kept as a copy that computes all of them: one over such a CTE stays a copy
  */
-static MemoryContext
-enter_proof_cx(CteWalk *w)
-{
-	MemoryContext old_cx = CurrentMemoryContext;
-
-	if (w->proof_cx == NULL)
-	{
-		w->proof_cx = sift_mem_allocset_create(old_cx, "sift cte proof");
-		MemoryContextSwitchTo(w->proof_cx);
-		w->folded_cache = sift_cte_folded_cache();
-	}
-	else
-		MemoryContextSwitchTo(w->proof_cx);
-	return old_cx;
-}
-
 static bool
 shared_cte(const CommonTableExpr *cte, const Query *owner, const CteRead *read, CteWalk *w,
 		   int *copies_out, List **mat_barriers_out, List **fence_rtes_out, List **deferred_fence_rtes_out)
@@ -142,13 +126,16 @@ shared_cte(const CommonTableExpr *cte, const Query *owner, const CteRead *read, 
 
 	if (cte->cterefcount > max_copies)
 		return false;
-	if (sift_agg_scope && sift_cte_dimension_candidate(cte, w->top))
+	MemoryContext old_cx = sift_cte_enter_proof_cx(w);
+
+	if ((sift_agg_scope && sift_cte_dimension_candidate(cte, w->top)) ||
+		!sift_cte_prepare_safe_queries(w->top, owner, body, read->deps, read->raises_below, w->safe_queries, &eval_safe, &force_where_raises))
+	{
+		MemoryContextSwitchTo(old_cx);
 		return false;
-	if (!sift_cte_prepare_safe_queries(w->top, owner, body, read->deps, read->raises_below, w->safe_queries, &eval_safe, &force_where_raises))
-		return false;
+	}
 	const bool	union_body = w->union_collapsed || (body->setOperations != NULL && sift_cte_union_all(body->setOperations));
 	const SiftCteReaders proof = union_body ? SIFT_CTE_READERS_UNION : SIFT_CTE_READERS_TAKE_OR_EVALUATE;
-	MemoryContext old_cx = enter_proof_cx(w);
 
 	ok = sift_cte_readers_raise_alike(w->top, owner, cte, w->folded_cache, proof, max_copies, copies_out, eval_safe, force_where_raises,
 									  &need_serial,
@@ -184,7 +171,7 @@ mark_cte(Query *q, CommonTableExpr *cte, CteRead *read, CteWalk *w)
 
 	if (!shared && !read->scannable)
 	{
-		MemoryContext old_cx = enter_proof_cx(w);
+		MemoryContext old_cx = sift_cte_enter_proof_cx(w);
 
 		scope_key = sift_cte_scope_key(cte, q, w->top, w->safe_queries, w->folded_cache);
 		MemoryContextSwitchTo(old_cx);
@@ -192,7 +179,15 @@ mark_cte(Query *q, CommonTableExpr *cte, CteRead *read, CteWalk *w)
 	const bool	materialize = !w->scope_only && !shared && !scope_key && share_not_materialized_agg_cte(cte, read);
 	const bool	check_lateral = !w->scope_only && !shared && !scope_key && !materialize &&
 		(w->share_lateral || !w->lateral_share_eligible);
-	const bool	lateral_eligible = check_lateral && sift_cte_lateral_share_eligible(cte, q, w->top, read);
+	bool		lateral_eligible = false;
+
+	if (check_lateral)
+	{
+		MemoryContext old_cx = sift_cte_enter_proof_cx(w);
+
+		lateral_eligible = sift_cte_lateral_share_eligible(cte, q, w->top, read);
+		MemoryContextSwitchTo(old_cx);
+	}
 	const bool	mat_lateral = w->share_lateral && lateral_eligible;
 
 	if (lateral_eligible)
@@ -252,7 +247,7 @@ mark_scope_dimensions(Query *q, CteWalk *w, bool mark)
 
 		if (read == NULL || list_member_ptr(w->keep_materialized, cte))
 			continue;
-		MemoryContext old_cx = enter_proof_cx(w);
+		MemoryContext old_cx = sift_cte_enter_proof_cx(w);
 		const CteDimension kind = sift_cte_quiet_dimension(cte, w->top, q, w->safe_queries, w->folded_cache);
 
 		MemoryContextSwitchTo(old_cx);
@@ -386,17 +381,6 @@ trial_discard(CteTrial *t, const char *cost_arm, unsigned propagate_mask, double
 		MemoryContextDelete(t->cx);
 	t->cx = NULL;
 	t->stmt = NULL;
-}
-/* a ranks with or before b as PostgreSQL ranks paths: fewer nodes an enable_ setting disabled, then a cost no higher within the given fuzz */
-static bool
-no_costlier(const Plan *a, const Plan *b, double fuzz)
-{
-	double		ca,
-				cb;
-	const int	da = sift_plan_disabled(a, &ca),
-				db = sift_plan_disabled(b, &cb);
-
-	return da != db ? da < db : ca <= cb * fuzz;
 }
 
 static PlannedStmt *plan_query(SIFT_PLANNER_PARAMS)
@@ -561,6 +545,44 @@ plan_plain_in(SIFT_PLANNER_PARAMS, MemoryContext caller, MemoryContext *plain_cx
 	return plain;
 }
 
+static Query *
+prepare_cte_variant(const Query *parse, MemoryContext caller, const char *cx_name,
+					bool has_cte, bool mark_dimensions, CteWalk *w, MemoryContext *cx_out)
+{
+	Query	   *q;
+
+	*cx_out = sift_mem_allocset_create(caller, cx_name);
+	MemoryContextSwitchTo(*cx_out);
+	q = copyObject(unconstify(Query *, parse));
+	if (has_cte)
+	{
+		w->keep_materialized = sift_cte_prepare_filters(q, true);
+		w->union_collapsed = sift_agg_union_cte_collapse(q, &w->union_raising_rels, &w->union_exact_bounded);
+		inline_ctes(q, w, false, mark_dimensions);
+	}
+	return q;
+}
+
+static bool adaptive_route_ok(const CteWalk *w, const List *fences)
+{ return w->union_collapsed && fences == NIL && !w->full_join_order_needed && w->union_raising_rels == NIL && !sift_agg_force; }
+
+/* The adaptive key route plans its own copy of the statement with the CTEs inlined again, in a context dropped once it has chosen. */
+static PlannedStmt *
+plan_adaptive_alternative(SIFT_PLANNER_PARAMS, CteWalk *w, bool mark_dimensions, MemoryContext cx, MemoryContext caller,
+						  const PlannedStmt *plain, const PlannedStmt *rewritten)
+{
+	CteWalk		aw = {.memo = w->memo};
+	MemoryContext acx = NULL;
+	Query	   *alt_snap = prepare_cte_variant(parse, caller, "sift adaptive alt snap", true, mark_dimensions, &aw, &acx);
+	PlannedStmt *routed;
+
+	sift_cte_rewrite(alt_snap, aw.found, aw.scope_keys, aw.union_collapsed);
+	MemoryContextSwitchTo(caller);
+	routed = sift_agg_try_adaptive_key_plan(SIFT_PLANNER_ARGS(parse), alt_snap, cx, caller, plain, rewritten, runs_agg_scan);
+	MemoryContextDelete(acx);
+	return routed;
+}
+
 static PlannedStmt *
 plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryContext caller, MemoryContext cx,
 					 PlannedStmt **plain_out,
@@ -604,8 +626,6 @@ plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryCon
 		return (*best_cx = NULL), plain;
 	}
 	Query	   *alt_retry = w->full_join_order_needed && w->hoisted == 0 && enable_hashjoin ? copyObject(alt) : NULL;
-	Query	   *alt_snap = w->union_collapsed && fences == NIL && !w->full_join_order_needed &&
-		w->union_raising_rels == NIL && !sift_agg_force ? copyObject(alt) : NULL;
 
 	plan_with_fences(SIFT_PLANNER_ARGS(alt), alt_orig, fences, w, &rewrites, &trial, caller, plain->planTree->total_cost, true);
 	bool		agg_ok = cte_alt_agg_ok(w, &rewrites, &plain_trial, &trial);
@@ -631,11 +651,11 @@ plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryCon
 		 (forced || (!w->union_collapsed && !rewrites.priced) ||
 		  sift_agg_plan_no_costlier_plain(trial.stmt, plain, (w->union_collapsed || w->materialized_agg) ? 1.0 : CTE_COST_FUZZ)) :
 		 !w->union_collapsed && rewrites.keyed && !sift_agg_force &&
-		 !no_costlier(plain->planTree, trial.stmt->planTree, CTE_COST_FUZZ)))
+		 !sift_agg_plan_no_costlier(plain->planTree, trial.stmt->planTree, CTE_COST_FUZZ)))
 		return (*best_cx = trial.cx), trial.stmt;
-	if (order_ok && alt_snap != NULL && (!rewrites.scoped || trial.has_scope))
+	if (order_ok && adaptive_route_ok(w, fences) && (!rewrites.scoped || trial.has_scope))
 	{
-		PlannedStmt *routed = sift_agg_try_adaptive_key_plan(SIFT_PLANNER_ARGS(parse), alt_snap, trial.cx, caller, plain, trial.stmt, runs_agg_scan);
+		PlannedStmt *routed = plan_adaptive_alternative(SIFT_PLANNER_ARGS(parse), w, false, trial.cx, caller, plain, trial.stmt);
 
 		if (routed != NULL)
 			return (*best_cx = trial.cx), routed;
@@ -655,15 +675,13 @@ plan_dimension_alternative(SIFT_PLANNER_PARAMS, const Query *orig_parse, CteWalk
 	CteTrial	trial = {.cx = cx}, plain_trial = {0};
 	MemoryContext pcx = NULL;
 	List	   *fences;
-	Query	   *alt, *alt_snap;
+	Query	   *alt;
 	PlannedStmt *result;
 	CteRewrites rewrites;
 	MemoryContext caller = MemoryContextSwitchTo(trial.cx);
 
 	alt = prepare_fences(parse, w, &fences);
 	rewrites = sift_cte_rewrite(alt, w->found, w->scope_keys, w->union_collapsed);
-	alt_snap = w->union_collapsed && fences == NIL &&
-		!w->full_join_order_needed && w->union_raising_rels == NIL && !sift_agg_force ? copyObject(alt) : NULL;
 	MemoryContextSwitchTo(caller);
 
 	const bool	probe_once = plain == NULL && sift_cte_probe_once_begin();
@@ -683,7 +701,7 @@ plan_dimension_alternative(SIFT_PLANNER_PARAMS, const Query *orig_parse, CteWalk
 	trial_refresh(&plain_trial, plain);
 	const bool	new_scope = trial.has_scope && !plain_trial.has_scope;
 	const bool	cheaper_union = w->scope_dimensions && !w->plain_dimension && !sift_agg_force &&
-		!no_costlier(plain->planTree, trial.stmt->planTree, CTE_COST_FUZZ);
+		!sift_agg_plan_no_costlier(plain->planTree, trial.stmt->planTree, CTE_COST_FUZZ);
 	const bool	safe = alternative_order_ok(w, plain, &trial) &&
 		sift_agg_union_scans_safe(plain, w->union_raising_rels, true) &&
 		sift_agg_union_scans_safe(trial.stmt, w->union_raising_rels, false);
@@ -692,9 +710,9 @@ plan_dimension_alternative(SIFT_PLANNER_PARAMS, const Query *orig_parse, CteWalk
 		(new_scope || ((w->union_collapsed || cheaper_union || !plain_trial.has_agg) && trial.has_agg)) &&
 		sift_agg_plan_no_costlier_plain(trial.stmt, plain, w->union_collapsed ? 1.0 : CTE_COST_FUZZ))
 		result = trial.stmt;
-	else if (safe && alt_snap != NULL &&
-			 (result = sift_agg_try_adaptive_key_plan(SIFT_PLANNER_ARGS(unconstify(Query *, orig_parse)),
-													  alt_snap, trial.cx, caller, plain, trial.stmt, runs_agg_scan)) != NULL)
+	else if (safe && adaptive_route_ok(w, fences) &&
+			 (result = plan_adaptive_alternative(SIFT_PLANNER_ARGS(unconstify(Query *, orig_parse)), w, sift_agg_scope,
+												 trial.cx, caller, plain, trial.stmt)) != NULL)
 		;
 	else
 	{
@@ -802,24 +820,6 @@ plan_union_buckets_alternative(SIFT_PLANNER_PARAMS, MemoryContext caller)
 	trial_discard(&trial, NULL, 0, plain->planTree->total_cost);
 	MemoryContextDelete(pcx);
 	return NULL;
-}
-
-static Query *
-prepare_cte_variant(const Query *parse, MemoryContext caller, const char *cx_name,
-					bool has_cte, bool mark_dimensions, CteWalk *w, MemoryContext *cx_out)
-{
-	Query	   *q;
-
-	*cx_out = sift_mem_allocset_create(caller, cx_name);
-	MemoryContextSwitchTo(*cx_out);
-	q = copyObject(unconstify(Query *, parse));
-	if (has_cte)
-	{
-		w->keep_materialized = sift_cte_prepare_filters(q, true);
-		w->union_collapsed = sift_agg_union_cte_collapse(q, &w->union_raising_rels, &w->union_exact_bounded);
-		inline_ctes(q, w, false, mark_dimensions);
-	}
-	return q;
 }
 
 static PlannedStmt *

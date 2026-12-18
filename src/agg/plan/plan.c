@@ -995,5 +995,6 @@ sift_agg_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *t
 		root->glob->relationOids = lappend_oid(root->glob->relationOids, spec->route->summary_oid);
 	for (int k = 0; k < spec->nparts; k++)
 		root->glob->relationOids = lappend_oid(root->glob->relationOids, spec->part_index[k]);
+	sift_agg_spec_free(spec);
 	return &cs->scan.plan;
 }

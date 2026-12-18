@@ -28,6 +28,7 @@
 #include "agg/plan_id.h"
 #include "agg/settings.h"
 #include "core/compat.h"
+#include "core/memtrack.h"
 
 Cost
 sift_agg_fetch_cost(bool is_table)
@@ -679,6 +680,18 @@ sift_agg_plan_equiv_cost(const PlannedStmt *plain, const PlannedStmt *rewritten)
 	return plan_equiv_cost(plain, plain->planTree, fanout, &scale, &eff_rows, &has_probe);
 }
 
+/* a ranks with or before b as PostgreSQL ranks paths: fewer nodes an enable_ setting disabled, then a cost no higher within the given fuzz */
+bool
+sift_agg_plan_no_costlier(const Plan *a, const Plan *b, double fuzz)
+{
+	double		ca,
+				cb;
+	const int	da = sift_plan_disabled(a, &ca),
+				db = sift_plan_disabled(b, &cb);
+
+	return da != db ? da < db : ca <= cb * fuzz;
+}
+
 bool
 sift_agg_plan_no_costlier_plain(const PlannedStmt *rewritten, const PlannedStmt *plain, double fuzz)
 {
@@ -686,10 +699,18 @@ sift_agg_plan_no_costlier_plain(const PlannedStmt *rewritten, const PlannedStmt 
 				cb;
 	const int	da = sift_plan_disabled(rewritten->planTree, &ca),
 				db = sift_plan_disabled(plain->planTree, &cb);
+	MemoryContext scratch, old;
 
 	if (da != db)
 		return da < db;
 	if (db == 0)
+	{
+		/* the equivalent-cost walk builds per-node scratch the planner would otherwise keep until the statement ends */
+		scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift cost compare");
+		old = MemoryContextSwitchTo(scratch);
 		cb = Min(cb, sift_agg_plan_equiv_cost(plain, rewritten));
+		MemoryContextSwitchTo(old);
+		MemoryContextDelete(scratch);
+	}
 	return ca <= cb * fuzz;
 }

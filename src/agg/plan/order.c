@@ -142,6 +142,13 @@ add_item(OrderBuild *b, Expr *e, const PathKey *pk, Oid type)
  * The build of an order of a serial path of the groups (of the scan, or of the scan a join pushes its keys into) that may leave them in an order, with no order yet: false for any other. A path
  * in an order of its own is one of the orders offered for the statement, which another order replaces
  */
+static void
+build_end(OrderBuild *b)
+{
+	sift_agg_spec_free(b->s);
+	b->s = NULL;
+}
+
 static bool
 build_begin(OrderBuild *b, const Path *path)
 {
@@ -153,7 +160,10 @@ build_begin(OrderBuild *b, const Path *path)
 	s = sift_agg_spec_unpack(linitial(cp->custom_private), NULL);
 	if (s->topk > 0 || s->rows || s->lock_k > 0 || s->par_strategy != 0 || s->nkeys == 0 ||
 		sift_agg_spec_path_avgs(s) > 0 || sift_agg_has_numeric_paths(s))
+	{
+		sift_agg_spec_free(s);
 		return false;
+	}
 	*b = (OrderBuild) {.s = s,.scan_tlist = lsecond(cp->custom_private),.paid = s->nord > 0};
 	s->nord = 0;
 	s->ord_expr = NIL;
@@ -259,6 +269,7 @@ order_alternatives(PlannerInfo *root, const CustomPath *cp, List *wanted, List *
 			break;
 		if (want_items(&b, wants_of(pathkeys)))
 			paths = lappend(paths, ordered_copy(root, cp, &b, pathkeys));
+		build_end(&b);
 	}
 	return paths;
 }
@@ -536,9 +547,19 @@ reorder_chain(PlannerInfo *subroot, Path *path, List *wants)
 			return NULL;
 		return &create_subqueryscan_path(subroot, rel, below, trivial_target(rel, rel->relid), NIL, PATH_REQ_OUTER(path))->path;
 	}
-	if (!build_begin(&b, path) || !want_items(&b, wants))
+	if (!build_begin(&b, path))
 		return NULL;
-	return &ordered_copy(subroot, (CustomPath *) path, &b, NIL)->path;
+	if (!want_items(&b, wants))
+	{
+		build_end(&b);
+		return NULL;
+	}
+	{
+		Path	   *res = &ordered_copy(subroot, (CustomPath *) path, &b, NIL)->path;
+
+		build_end(&b);
+		return res;
+	}
 }
 
 /* The cheapest plan of the sub-select rel of groups leaves them in the order the parent asks for first (its query pathkeys): a scan of it that carries that order */

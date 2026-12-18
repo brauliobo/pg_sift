@@ -382,7 +382,7 @@ sift_agg_two_dim_cost(const List *arm_paths)
 	foreach_ptr(Path, p, arm_paths)
 	{
 		const CustomPath *cp;
-		const SiftAggSpec *spec;
+		SiftAggSpec *spec;
 		Cost		arm_extra = 0;
 
 		while (p != NULL && (IsA(p, SubqueryScanPath) || IsA(p, ProjectionPath)))
@@ -394,7 +394,10 @@ sift_agg_two_dim_cost(const List *arm_paths)
 			continue;
 		spec = sift_agg_spec_unpack(linitial(cp->custom_private), NULL);
 		if (spec == NULL || spec->ext == NULL || OidIsValid(spec->derived_list_preagg))
+		{
+			sift_agg_spec_free(spec);
 			continue;
+		}
 		for (int d = 0; d < spec->ext->ndims && d < list_length(cp->custom_paths); d++)
 		{
 			const SiftAggXDim *xd = &spec->ext->dim[d];
@@ -415,6 +418,7 @@ sift_agg_two_dim_cost(const List *arm_paths)
 			if (floor_cost > child->total_cost)
 				arm_extra += floor_cost - child->total_cost;
 		}
+		sift_agg_spec_free(spec);
 		if (arm_extra > extra)
 			extra = arm_extra;
 	}
