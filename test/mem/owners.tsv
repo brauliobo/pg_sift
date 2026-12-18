@@ -4306,6 +4306,9 @@ col/f2/derived/bind.c	allocate	sift_derived_base_of sift_derived_bound
 col/f2/derived/bind.c	allocate*2	sift_derived_choose_base
 col/f2/derived/bind.c	loop	order_prefix required_attrs required_columns sift_derived_base_oid
 col/f2/derived/bind.c	loop*2	map_leaves sift_derived_plan_base_oid sift_derived_spec_hash
+col/f2/derived/check.c	allocate loop	read_base_parts
+col/f2/derived/check.c	loop	collect_base_parts
+col/f2/derived/check.c	loop*5	check_storage
 col/f2/derived/dirty_plan.c	allocate*2 loop	plan_one_part sift_derived_plan_from_sorted
 col/f2/derived/dirty_plan.c	allocate*2 loop*4	diff_preagg_dv_bits
 col/f2/derived/dirty_plan.c	allocate*2 loop*6	sift_derived_dirty_plan_build
@@ -4316,10 +4319,8 @@ col/f2/derived/explain.h	loop	sift_derived_explain
 col/f2/derived/idle_tail.c	allocate*6 loop*12	sift_derived_move_idle_tail
 col/f2/derived/idle_tail.c	loop*3 read	live_tail_part
 col/f2/derived/inspect.c		derived_dirty_summary sift_derived_status
-col/f2/derived/inspect.c	allocate loop	read_base_parts
-col/f2/derived/inspect.c	loop	base_has_col_delta collect_base_parts derived_status_read_cb sift_derived_inspect_parts sift_derived_ledger_gens
+col/f2/derived/inspect.c	loop	base_has_col_delta derived_status_read_cb sift_derived_inspect_parts sift_derived_ledger_gens
 col/f2/derived/inspect.c	loop*2	derived_dirty_exact
-col/f2/derived/inspect.c	loop*5	check_storage
 col/f2/derived/ledger.c	allocate	track_payload_gen
 col/f2/derived/ledger.c	allocate write	sift_derived_ledger_write_below
 col/f2/derived/ledger.c	allocate*2 loop	append_record

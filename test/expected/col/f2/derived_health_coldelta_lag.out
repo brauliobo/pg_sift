@@ -1,0 +1,7 @@
+\set ECHO none
+initial_clean|t|t
+first_append_lag|t|t|t
+after_first_vac_clean|t|t|t
+second_append_same_mv|t
+second_append_lag|t|t|t
+after_second_vac_clean|t|t|t

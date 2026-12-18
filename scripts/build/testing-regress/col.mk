@@ -380,6 +380,7 @@ TESTING_REGRESS += col/zone/window
 
 TESTING_REGRESS += col/f2/derived_base_errors
 TESTING_REGRESS += col/f2/derived_delta_inputs
+TESTING_REGRESS += col/f2/derived_health_coldelta_lag
 TESTING_REGRESS += col/f2/derived_incremental
 TESTING_REGRESS += col/f2/derived_inspection
 TESTING_REGRESS += col/f2/derived_ledger_window

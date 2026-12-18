@@ -118,7 +118,7 @@ src/col/f2/track.c	ctx_copies	guarded	the NULL of get_rel_name and of try_relati
 src/agg/call_raises.c	own_comparison	guarded	the type is a member type of a composite or the element type of an array an expression of the statement being planned has, which the parser resolved; lookup_type_cache raises for an unknown type, it never returns NULL, and a function it does not find is InvalidOid, below FirstNormalObjectId
 src/core/quarantine/sql.c	spill_live	unreachable	pg_class (RelationRelationId) always exists
 src/col/f2/tier/policy.c	owner_execute	guarded	GetSysCacheHashValue1 only hashes the validated OID of sift.tier_policies (OidIsValid checked) for the invalidation callback; it needs no tuple
-src/col/f2/derived/inspect.c	sift_derived_check	guarded	IndexGetRelation with missing_ok false raises for an invalid index and table_open locks the owning table before the index is opened
+src/col/f2/derived/check.c	sift_derived_check	guarded	IndexGetRelation with missing_ok false raises for an invalid index and table_open locks the owning table before the index is opened
 src/col/f2/derived/ddl.c	sift_derived_sync_index_partitions	guarded	PostgreSQL supplies the created index address at ddl_command_end while the creation holds its lock
 src/col/f2/derived/am_base.c	sift_derived_drop_bases	guarded	the heap is locked against index DDL and supplies the index list
 src/col/f2/derived/bind.c	sift_derived_base_oid	guarded	pg_depend is a fixed system catalog
