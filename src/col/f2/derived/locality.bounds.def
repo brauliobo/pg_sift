@@ -1,0 +1,35 @@
+{
+  "operation": "col.derived",
+  "feature": "Derived refresh",
+  "variant": "locality",
+  "entry": "col/f2/preagg/build_index.c@range_clean_in_plan",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "locality",
+  "phase": "locality",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/derived/ledger.c@merge_settled_epochs",
+    "col/f2/preagg/build_index.c@range_clean_in_plan"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "col/f2/preagg/build_index.c@range_clean_in_plan",
+  "sites": {
+    "merge_settled_epochs.visits": "col/f2/derived/ledger.c@merge_settled_epochs",
+    "range_clean_in_plan.visits": "col/f2/preagg/build_index.c@range_clean_in_plan"
+  },
+  "resources": [
+    ["merge_settled_epochs.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["range_clean_in_plan.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_derived/locality",
+  "fixture": "test/sql/col/f2/derived_granule_refresh_locality.sql",
+  "path": "claim-local granule refresh",
+  "oracle": "grouped rows",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

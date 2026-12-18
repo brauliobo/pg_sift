@@ -312,7 +312,8 @@ WITH (granularity = 'part', refresh = 'manual');
 
 SET max_parallel_maintenance_workers = 0;
 -- Compact partition 0 (2->1) and add 1 new L1 part in partition 259, then step with tiny budget
--- so nrecords = 260 < validated.count = 261 with a 2-page external EPOCH_MAGIC chain and res_gen > 0.
+-- so nrecords = 260 < validated.count with a 2-page external EPOCH_MAGIC chain and res_gen > 0: the checkpoint keeps
+-- the 261 validated epochs and records the one source the claim settled, 262.
 SELECT count(*) FROM sift._test_f2_partitions('ext_base') p
 CROSS JOIN LATERAL sift._test_f2_compact('ext_base', p.part_id, p.key_lo,
 	ARRAY(SELECT part_gen FROM sift._test_f2_parts('ext_base', p.part_id, p.key_lo))) c
@@ -333,7 +334,7 @@ SELECT sift._test_f2_poke_sealed('ext_pa', :ext_rblk, 24 + 64 + 16, 0, 8) \g /de
 SELECT sift._test_f2_poke_sealed('ext_pa', :ext_rblk, 24 + 64 + 64, 1, 4) \g /dev/null
 
 SELECT 'ext_epoch2_recover', :'ext_s_more'::bool, NOT :'ext_s_busy'::bool,
-	s.is_v3, s.val_ver > 0, s.val_cnt = 261, s.res_gen = 0,
+	s.is_v3, s.val_ver > 0, s.val_cnt = 262, s.res_gen = 0,
 	pg_temp.exact_parity('SELECT grp, count(*), sum(val) FROM ext_t GROUP BY grp ORDER BY grp'),
 	pg_temp.derived_clean('ext_pa')
 FROM pg_temp.v3_state('ext_pa') s;

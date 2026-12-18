@@ -282,6 +282,14 @@ plan_set_full_part(SiftDerivedPartPlan *pp, const SiftDerivedSourcePart *source,
 }
 
 bool
+sift_derived_epochs_sufficient(Relation index, const SiftDerivedOps *ops, const SiftDerivedLinkHeader *header)
+{
+	const SiftPreaggIndexOptions *opts = (const SiftPreaggIndexOptions *) index->rd_options;
+
+	return header->derived_state == SIFT_DERIVED_READY && !(ops->kind == SIFT_AM_PREAGG && opts && opts->list_lookup);
+}
+
+bool
 sift_derived_source_current(Relation index, const SiftDerivedBase *base, const SiftDerivedOps *ops, const SiftDerivedLedger *ledger,
 							const SiftDerivedSourcePart *source, const SiftDerivedRecord *old,
 							const SiftDerivedBase *cd_base, const SiftPlanSnapshot *plan, const void *spec)
@@ -301,6 +309,8 @@ sift_derived_source_current(Relation index, const SiftDerivedBase *base, const S
 		validated = e && e->dv_gen == (BlockNumberIsValid(source->part.dv_blk) ? source->part.dv_gen : 0) &&
 			e->ndead == source->part.ndead && e->settled == ((source->part.flags & SIFT_PART_FLAG_DV_SETTLED) != 0);
 	}
+	if (validated && !has_cd && !ledger->has_batch_cd && sift_derived_epochs_sufficient(index, ops, &ledger->header))
+		return true;
 	if ((!validated && !ops->reuse_part(index, source, old)) ||
 		(ops->check_source != NULL && !ops->check_source(index, base, old, ledger->verdict)))
 		return false;

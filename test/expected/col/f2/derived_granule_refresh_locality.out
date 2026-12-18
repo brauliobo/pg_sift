@@ -1,0 +1,11 @@
+\set ECHO none
+fixture|8|16384
+one change|t|t
+one change work|128|1
+one change integrity|t
+split finished|t
+owners|t
+split claims|t
+single|8|1024|0
+split|8|1024|0
+split wal within a quarter of one claim|t

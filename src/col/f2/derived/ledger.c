@@ -843,17 +843,45 @@ sift_derived_epoch_cmp(const void *a, const void *b)
 	return x->part_id != y->part_id ? (x->part_id < y->part_id ? -1 : 1) : (x->src_gen > y->src_gen) - (x->src_gen < y->src_gen);
 }
 
-void
-sift_derived_epoch_add(SiftDerivedLedger *ledger, uint32 part_id, const SiftPartDesc *part)
+SiftDerivedEpoch
+sift_derived_epoch_of(uint32 part_id, const SiftPartDesc *part)
 {
-	ledger->has_dv |= BlockNumberIsValid(part->dv_blk);
-	ledger->epochs[ledger->validated.count++] = (SiftDerivedEpoch) {
+	return (SiftDerivedEpoch) {
 		.src_gen = part->part_gen,.dv_gen = BlockNumberIsValid(part->dv_blk) ? part->dv_gen : 0,
 		.ndead = part->ndead,.part_id = part_id,.settled = (part->flags & SIFT_PART_FLAG_DV_SETTLED) != 0};
 }
 
 void
-sift_derived_preserve_validated(SiftDerivedLedger *next, const SiftDerivedLedger *previous, bool same)
+sift_derived_epoch_add(SiftDerivedLedger *ledger, uint32 part_id, const SiftPartDesc *part)
+{
+	ledger->has_dv |= BlockNumberIsValid(part->dv_blk);
+	ledger->epochs[ledger->validated.count++] = sift_derived_epoch_of(part_id, part);
+}
+
+static void
+merge_settled_epochs(SiftDerivedLedger *next, const SiftDerivedLedger *previous, SiftDerivedEpoch *settled, uint32 nsettled)
+{
+	sift_phase_visit(sift_resource_id(col_derived_locality, merge_settled_epochs_visits, count));
+	const uint32 nprev = previous->validated.count;
+	uint32		i = 0, j = 0, n = 0;
+	SiftDerivedEpoch *out = palloc_array(SiftDerivedEpoch, nprev + nsettled);
+
+	qsort(settled, nsettled, sizeof(*settled), sift_derived_epoch_cmp);
+	while (i < nprev || j < nsettled)
+	{
+		const int	cmp = i == nprev ? 1 : j == nsettled ? -1 : sift_derived_epoch_cmp(&previous->epochs[i], &settled[j]);
+
+		i += cmp <= 0;
+		out[n++] = cmp < 0 ? previous->epochs[i - 1] : settled[j++];
+		next->has_dv |= out[n - 1].dv_gen != 0;
+	}
+	next->epochs = out;
+	next->validated.count = n;
+}
+
+void
+sift_derived_preserve_validated(SiftDerivedLedger *next, const SiftDerivedLedger *previous, bool same,
+								SiftDerivedEpoch *settled, uint32 nsettled)
 {
 	if (next->header.synced_base_manifest_version && next->header.derived_state == SIFT_DERIVED_READY)
 		return;
@@ -861,8 +889,10 @@ sift_derived_preserve_validated(SiftDerivedLedger *next, const SiftDerivedLedger
 		previous->validated.version != 0 && next->resume.src_gen != 0)
 	{
 		next->validated = previous->validated;
-		next->epochs = previous->epochs;
 		next->has_dv = previous->has_dv;
+		next->epochs = previous->epochs;
+		if (nsettled > 0)
+			merge_settled_epochs(next, previous, settled, nsettled);
 	}
 	else
 	{

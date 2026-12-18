@@ -252,6 +252,7 @@ typedef struct SiftDerivedLedger
 	bool keyed;
 	bool v3;
 	bool has_dv;
+	bool has_batch_cd;
 	bool lookup_certified;
 	bool has_diag;
 	uint16 diag_flags;
@@ -298,6 +299,9 @@ typedef struct SiftDerivedBuild
 	uint64      scan_cap;
 	uint64      scanned_bytes;
 	uint64      progress_rows;
+	const uint64 *plan_dirty_bits;
+	SiftDerivedEpoch *settled;
+	uint32      nsettled;
 	uint32      resume_granule;
 	uint32      yield_granule;
 	bool        yielded;
@@ -507,13 +511,16 @@ extern struct SiftBlockSort *sift_derived_sources(Relation base, const SiftPlanS
 extern int sift_derived_ledger_gens(const SiftDerivedLedger *ledger);
 extern void sift_derived_epoch_add(SiftDerivedLedger *ledger, uint32 part_id, const SiftPartDesc *part);
 extern int sift_derived_epoch_cmp(const void *a, const void *b);
-extern void sift_derived_preserve_validated(SiftDerivedLedger *next, const SiftDerivedLedger *previous, bool same);
+extern void sift_derived_preserve_validated(SiftDerivedLedger *next, const SiftDerivedLedger *previous, bool same,
+											 SiftDerivedEpoch *settled, uint32 nsettled);
+extern SiftDerivedEpoch sift_derived_epoch_of(uint32 part_id, const SiftPartDesc *part);
 
 static inline bool
 sift_derived_meta_has_dir(const SiftColMetaPageData *meta)
 {
 	return (meta->common.compat_flags & (SIFT_F21_PREAGG_GRANULE_DIR | SIFT_F23_DERIVED_DIR_V3)) != 0;
 }
+extern bool sift_derived_epochs_sufficient(Relation index, const SiftDerivedOps *ops, const SiftDerivedLinkHeader *header);
 extern bool sift_derived_source_current(Relation index, const SiftDerivedBase *base, const SiftDerivedOps *ops, const SiftDerivedLedger *ledger,
 										const SiftDerivedSourcePart *source, const SiftDerivedRecord *old,
 										const SiftDerivedBase *cd_base, const SiftPlanSnapshot *plan, const void *spec);

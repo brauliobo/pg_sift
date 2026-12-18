@@ -1,5 +1,6 @@
 /* check-memory: allow-allocs row buffers and decode allocations hold one base granule */
 #include "postgres.h"
+#include "core/bounds.h"
 #include "col/f2/derived/dirty_plan.h"
 #include "col/f2/derived/ledger_dir.h"
 
@@ -204,6 +205,18 @@ granule_clean_in_prior(const PackedPreaggSource *prior, const SiftDerivedRecord 
 		return false;
 	return sift_dv_granule_equal(prior->dv, prior->batch_dv ? pslot : g, input->dv, g) &&
 		sift_preagg_cd_equal(sift_preagg_cd_slot(prior->cd, pslot), cur_cd);
+}
+
+static bool
+range_clean_in_plan(const uint64 *dirty_bits, uint32 start, uint32 end)
+{
+	sift_phase_visit(sift_resource_id(col_derived_locality, range_clean_in_plan_visits, count));
+	if (dirty_bits == NULL)
+		return false;
+	for (uint32 g = start; g < end; g++)
+		if (dirty_bits[g / 64] & (UINT64_C(1) << (g % 64)))
+			return false;
+	return true;
 }
 
 static void
@@ -439,6 +452,16 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 				const uint32 r_end = sift_derived_range_end(range);
 				const uint32 r_stop = Min(end, r_end);
 
+				if (range.payload_id != 0 && start == range.logical_start && r_stop == r_end &&
+					spec->lookup.decl == NULL && (reuse->link.flags & SIFT_DERIVED_BATCH_DV) &&
+					range_clean_in_plan(build->plan_dirty_bits, start, r_end))
+				{
+					emit_carried_slice(reuse, record, dir, start, r_end, build);
+					g = r_end;
+					MemoryContextSwitchTo(outer);
+					MemoryContextReset(batch_cx);
+					continue;
+				}
 				if (range.payload_id != 0 && sift_derived_range_contains(range, start))
 				{
 					ensure_prior_source(&prior, index, reuse, spec, build, dicts, dir, prior_dv);
