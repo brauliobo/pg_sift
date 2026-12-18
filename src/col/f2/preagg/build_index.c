@@ -314,6 +314,8 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 	bool *pred_phys = NULL;
 	SiftPreaggPartInput input = {.base = base,.part = part,.remap = remap,.predicate = &predicate};
 	PriorSourceCache prior = {.cx = prior_cx};
+	const SiftPreaggSectionOpener runs = {.index = index, .ncols = spec->plan.ncols, .level = desc->level,
+		.granule_rows = part->hdr.granule_rows};
 	const SiftDv *prior_dv = NULL;
 	bool part_partials;
 
@@ -504,7 +506,8 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 		}
 		lookup = has_lookup ? sift_derived_list_begin_on_view(&spec->lookup, &spec->plan, stop - start,
 			build->lookup_view, by_granule || part_partials, by_granule, budget.cap) : NULL;
-		stream = !by_granule && !has_lookup && !part_partials ? sift_preagg_stream_begin(&spec->plan, &budget) : NULL;
+		stream = !by_granule && !has_lookup && !part_partials ?
+			sift_preagg_stream_begin(&spec->plan, &budget, images == NULL ? &runs : NULL) : NULL;
 		pa = has_lookup || stream != NULL ? NULL : sift_preagg_v2_begin(&spec->plan, batch ? Min(stop - start, 16) : stop - start, &budget);
 		batch_cd = sift_preagg_cd_begin(input.cd_map, stop - start);
 		if (has_lookup && lookup == NULL)

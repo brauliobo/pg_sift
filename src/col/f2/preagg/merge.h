@@ -33,6 +33,18 @@ typedef struct SiftPreaggMergeDicts
 
 typedef SiftPreaggMergePart (*SiftPreaggMergeRead)(const void *arg, int at);
 
+/* How a section built in memory (granule partials, a spilled run) is opened as a part of the index for a merge */
+typedef struct SiftPreaggSectionOpener
+{
+	Relation	index;
+	int			ncols;
+	uint8		level;
+	uint32		granule_rows;
+} SiftPreaggSectionOpener;
+
+extern SiftPreaggPart *sift_preagg_section_open(const SiftPreaggSectionOpener *opener, const void *data, uint64 len,
+												uint64 rows, uint32 ngranules);
+
 extern void *sift_preagg_merge_inputs(SiftPreaggMergeRead read, const void *arg, int n, uint64 ng, uint32 flags,
 									 SiftPreaggGranularity granularity, const SiftPreaggMergeDicts *dicts, uint64 *len);
 

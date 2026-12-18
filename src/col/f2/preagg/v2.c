@@ -20,6 +20,7 @@
 #include "col/f2/preagg/measure.h"
 #include "col/f2/preagg/sketch.h"
 #include "core/memtrack.h"
+#include "core/spool.h"
 
 /* ---- the cells of a granule ---- */
 
@@ -741,79 +742,185 @@ sift_preagg_v2_remap_images(SiftPreaggBuild *b, uint32 ng, const SiftDictEnc *co
 
 struct SiftPreaggStream
 {
+	SiftPreaggPlan plan;
+	SiftPreaggBudget *budget;
+	MemoryContext cx;
+	MemoryContext run_cx;
 	SiftPreaggBuild *build;
 	GranCtx	   *cubes;
 	SiftColIn  *shape;
+	const SiftDictEnc *const *dicts;
+	uint64		rows;
+	const SiftPreaggSectionOpener *opener;
+	SiftSpool  *runs;
+	int			nruns;
 };
 
-SiftPreaggStream *
-sift_preagg_stream_begin(const SiftPreaggPlan *plan, SiftPreaggBudget *budget)
+typedef struct StreamRunHdr
 {
-	SiftPreaggStream *s = palloc_object(SiftPreaggStream);
+	uint64		len;
+	uint64		rows;
+} StreamRunHdr;
+
+static void
+stream_open_run(SiftPreaggStream *s)
+{
+	MemoryContext old = MemoryContextSwitchTo(s->run_cx);
+
+	s->build = sift_preagg_v2_begin(&s->plan, 1, s->budget);
+	MemoryContextSwitchTo(old);
+	for (int k = 0; k < s->plan.ncubes; k++)
+		s->cubes[k] = (GranCtx) {.cd = &s->build->plan.cube[k], .sketches = s->build->plan.sketches[k],
+			.cols = s->shape, .packed_distinct = s->plan.packed_distinct, .extrema_counts = s->plan.extrema_counts,
+			.fact_rollup = fact_rollup(&s->plan, &s->plan.cube[k]), .engine = {.cx = s->build->gcx}};
+	s->rows = 0;
+}
+
+SiftPreaggStream *
+sift_preagg_stream_begin(const SiftPreaggPlan *plan, SiftPreaggBudget *budget, const SiftPreaggSectionOpener *runs)
+{
+	SiftPreaggStream *s = palloc0_object(SiftPreaggStream);
 
 	Assert(plan->ncubes >= 1 && plan->ncubes <= SIFT_PREAGG_MAX_CUBES);
-	s->build = sift_preagg_v2_begin(plan, 1, budget);
+	s->plan = *plan;
+	s->budget = budget;
+	s->opener = budget->cap != 0 ? runs : NULL;
+	s->cx = CurrentMemoryContext;
+	s->run_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift preagg stream run");
 	s->cubes = palloc_array(GranCtx, plan->ncubes);
-	for (int k = 0; k < plan->ncubes; k++)
-		s->cubes[k] = (GranCtx) {.cd = &s->build->plan.cube[k], .sketches = s->build->plan.sketches[k],
-			.packed_distinct = plan->packed_distinct, .extrema_counts = plan->extrema_counts,
-			.fact_rollup = fact_rollup(plan, &plan->cube[k]), .engine = {.cx = s->build->gcx}};
 	s->shape = palloc0_array(SiftColIn, plan->ncols);
+	stream_open_run(s);
 	return s;
+}
+
+static bool
+stream_fits(const SiftPreaggStream *s, uint64 bytes)
+{
+	const uint64 all_mask = (UINT64_C(1) << s->plan.ncubes) - 1;
+	bool		elements = false;
+
+	for (int k = 0; k < s->plan.ncubes; k++)
+		elements |= (s->plan.cube[k].flags & SIFT_PCUBE_ELEMENTS) != 0;
+	return (s->plan.exempt & all_mask) == all_mask ? sift_preagg_v2_exempt_fits(s->budget, bytes) :
+		sift_preagg_v2_fits(s->budget, elements, bytes);
+}
+
+/* The section of the groups held now, in the current memory context */
+static void *
+stream_section(SiftPreaggStream *s, const SiftDictEnc *const *images, uint64 *len)
+{
+	SiftPreaggBuild *b = s->build;
+	uint64		max_groups = 0;
+	uint64		bytes;
+
+	for (int k = 0; k < s->plan.ncubes; k++)
+	{
+		MemoryContext old = MemoryContextSwitchTo(b->cx);
+
+		b->first[k][1] = cube_emit(&s->cubes[k], &b->cells[k], &b->dist, &b->cube_flags[k]);
+		MemoryContextSwitchTo(old);
+		max_groups = Max(max_groups, b->first[k][1]);
+	}
+	if (images != NULL && !sift_preagg_v2_remap_images(b, 1, images))
+		return NULL;
+	bytes = b->dist.len;
+	for (int k = 0; k < s->plan.ncubes; k++)
+		bytes += b->cells[k].len;
+	if (!sift_preagg_v2_cells_fit(s->plan.ncubes, b->plan.cube, 1, b->cells, &b->dist, max_groups) || !stream_fits(s, bytes))
+		return NULL;
+	return sift_preagg_v2_finish(b, len);
+}
+
+/* Spool the groups held now as one sorted run and start the next one empty */
+static bool
+stream_spill_run(SiftPreaggStream *s)
+{
+	MemoryContext old = MemoryContextSwitchTo(s->run_cx);
+	StreamRunHdr hdr = {.rows = s->rows};
+	const void *sec = stream_section(s, NULL, &hdr.len);
+
+	MemoryContextSwitchTo(old);
+	if (sec == NULL)
+		return false;
+	if (s->runs == NULL)
+	{
+		old = MemoryContextSwitchTo(s->cx);
+		s->runs = sift_spool_budget(s->budget->cap / 2);
+		MemoryContextSwitchTo(old);
+	}
+	sift_spool_write(s->runs, &hdr, sizeof(hdr));
+	sift_spool_write(s->runs, sec, hdr.len);
+	s->nruns++;
+	MemoryContextReset(s->run_cx);
+	return true;
 }
 
 bool
 sift_preagg_stream_add(SiftPreaggStream *s, const SiftColIn *cols, int nrows,
 					   const SiftDictEnc *const *dicts, const bool *selected, uint64 bytes)
 {
-	const int	ncols = s->build->plan.ncols;
+	const int	ncols = s->plan.ncols;
 	MemoryContext old = MemoryContextSwitchTo(s->build->gcx);
 	bool		ok = true;
+	Size		held;
 
-	sift_preagg_budget_add_granule(s->build->budget, bytes, nrows, ncols);
+	sift_preagg_budget_add_granule(s->budget, bytes, nrows, ncols);
+	s->dicts = dicts;
+	s->rows += nrows;
 	for (int c = 0; c < ncols; c++)
 	{
 		s->shape[c].kind = cols[c].kind;
 		s->shape[c].scale = cols[c].scale;
 	}
-	for (int k = 0; ok && k < s->build->plan.ncubes; k++)
+	for (int k = 0; ok && k < s->plan.ncubes; k++)
 	{
 		s->cubes[k].cols = cols;
 		s->cubes[k].dicts = dicts;
 		ok = cube_fold(&s->cubes[k], ncols, nrows, selected);
 		s->cubes[k].cols = s->shape;
 	}
-	ok = ok && (s->build->budget->cap == 0 || MemoryContextMemAllocated(s->build->gcx, false) <= s->build->budget->cap);
+	held = MemoryContextMemAllocated(s->build->gcx, false);
 	MemoryContextSwitchTo(old);
-	return ok;
+	if (!ok || (s->budget->cap != 0 && held > s->budget->cap))
+		return false;
+	if (s->opener == NULL || held <= s->budget->cap / 2)
+		return true;
+	if (!stream_spill_run(s))
+		return false;
+	stream_open_run(s);
+	return true;
+}
+
+static SiftPreaggMergePart
+stream_read_run(const void *arg, int at)
+{
+	const SiftPreaggStream *s = arg;
+	StreamRunHdr hdr;
+	char	   *sec;
+
+	if (at == 0)
+		sift_spool_rewind(s->runs);
+	sift_spool_read(s->runs, &hdr, sizeof(hdr));
+	sec = palloc(hdr.len);
+	sift_spool_read(s->runs, sec, hdr.len);
+	return (SiftPreaggMergePart) {.rel = s->opener->index, .part = sift_preagg_section_open(s->opener, sec, hdr.len, hdr.rows, 1)};
 }
 
 void *
 sift_preagg_stream_finish(SiftPreaggStream *s, const SiftDictEnc *const *images, uint64 *len)
 {
-	SiftPreaggBuild *b = s->build;
-	const int	ncubes = b->plan.ncubes;
-	const uint64 all_mask = (UINT64_C(1) << ncubes) - 1;
-	const bool	exempt = (b->plan.exempt & all_mask) == all_mask;
-	bool		elements = false;
-	uint64		max_groups = 0;
-	uint64		bytes;
+	const SiftPreaggMergeDicts dicts = {.base = s->dicts, .ncols = s->plan.ncols};
+	const uint32 flags = s->build->flags;
+	void	   *merged;
 
-	for (int k = 0; k < ncubes; k++)
-	{
-		b->first[k][1] = cube_emit(&s->cubes[k], &b->cells[k], &b->dist, &b->cube_flags[k]);
-		max_groups = Max(max_groups, b->first[k][1]);
-		elements |= (b->plan.cube[k].flags & SIFT_PCUBE_ELEMENTS) != 0;
-	}
-	if (images != NULL && !sift_preagg_v2_remap_images(b, 1, images))
+	if (s->nruns == 0)
+		return stream_section(s, images, len);
+	Assert(images == NULL);
+	if (s->rows > 0 && !stream_spill_run(s))
 		return NULL;
-	bytes = b->dist.len;
-	for (int k = 0; k < ncubes; k++)
-		bytes += b->cells[k].len;
-	if (!sift_preagg_v2_cells_fit(ncubes, b->plan.cube, 1, b->cells, &b->dist, max_groups) ||
-		!(exempt ? sift_preagg_v2_exempt_fits(b->budget, bytes) : sift_preagg_v2_fits(b->budget, elements, bytes)))
-		return NULL;
-	return sift_preagg_v2_finish(b, len);
+	merged = sift_preagg_merge_inputs(stream_read_run, s, s->nruns, 1, flags, SIFT_PREAGG_PART, &dicts, len);
+	sift_spool_close(s->runs);
+	return merged != NULL && stream_fits(s, *len) ? merged : NULL;
 }
 
 void

@@ -1,0 +1,5 @@
+\set ECHO none
+source|t|t
+one base pass|t
+bounded scan|t
+parity|t|t

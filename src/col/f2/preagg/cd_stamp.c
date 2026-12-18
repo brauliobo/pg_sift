@@ -580,20 +580,14 @@ sift_preagg_rollup_partials(Relation index, const SiftPreaggIndexSpec *spec, con
 							uint32 ng, uint64 rows, uint32 granule_rows, uint8 level,
 							SiftSecInput partials, uint64 *out_len)
 {
-	SiftSecInput in_secs[1] = {{.tag = SEC_PREAGG, .data = partials.data, .len = partials.len}};
-	SiftPartIn	in = {.part_id = SIFT_DERIVED_PART_ID, .level = level, .ncols = spec->plan.ncols,
-		.nrows = rows, .ngranules = ng, .granule_rows = granule_rows,
-		.sections = in_secs, .nsections = 1, .inline_extent_cap = -1};
-	SiftPartDesc desc;
-	const SiftPart *tmp;
+	const SiftPreaggSectionOpener opener = {.index = index, .ncols = spec->plan.ncols, .level = level, .granule_rows = granule_rows};
 	SiftPreaggMergePart mp;
 	const SiftPreaggMergeDicts dictionaries = {.base = dicts, .ncols = spec->plan.ncols};
 
 	*out_len = 0;
 	if (partials.data == NULL || partials.len == 0)
 		return NULL;
-	tmp = sift_part_in_memory(index, &in, &desc);
-	mp = (SiftPreaggMergePart) {.rel = index, .part = sift_preagg_part_open(index, tmp)};
+	mp = (SiftPreaggMergePart) {.rel = index, .part = sift_preagg_section_open(&opener, partials.data, partials.len, rows, ng)};
 	if (mp.part == NULL)
 		return NULL;
 	return sift_preagg_merge_parts(&mp, 1, SIFT_PREAGG_PART, &dictionaries, out_len);

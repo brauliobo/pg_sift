@@ -4882,13 +4882,14 @@ col/f2/preagg/spec.c	loop*2	add_cube_distinct parse_grouping_ident same_dim_set 
 col/f2/preagg/spec.c	loop*3	per_fact_rollups
 col/f2/preagg/spec.c	loop*5	parse_grouping_sets
 col/f2/preagg/spec.c	loop*8	preagg_spec
+col/f2/preagg/v2.c	allocate	stream_read_run
 col/f2/preagg/v2.c	allocate loop*2	sift_preagg_v2_grow
 col/f2/preagg/v2.c	allocate*2	row_fact_for
 col/f2/preagg/v2.c	allocate*2 loop*2	sift_preagg_v2_begin
-col/f2/preagg/v2.c	allocate*3 loop	sift_preagg_stream_begin
+col/f2/preagg/v2.c	allocate*3	sift_preagg_stream_begin
 col/f2/preagg/v2.c	allocate*6	granule_group_init
-col/f2/preagg/v2.c	loop	cube_emit cube_granule elem_group_leaf fact_rollup groups_canonical rollup_folds_facts sift_preagg_v2_skip_granule
-col/f2/preagg/v2.c	loop*2	cols_exact cube_exact flush_row_facts remap_cube sift_preagg_stream_add sift_preagg_stream_finish sift_preagg_v2_finish_ng sift_preagg_v2_remap_images
+col/f2/preagg/v2.c	loop	cube_emit cube_granule elem_group_leaf fact_rollup groups_canonical rollup_folds_facts sift_preagg_v2_skip_granule stream_fits stream_open_run
+col/f2/preagg/v2.c	loop*2	cols_exact cube_exact flush_row_facts remap_cube sift_preagg_stream_add sift_preagg_v2_finish_ng sift_preagg_v2_remap_images stream_section
 col/f2/preagg/v2.c	loop*3	cube_fold fold_rows remap_cell tags_exact
 col/f2/preagg/v2.c	loop*4	fold_row
 col/f2/preagg/v2.c	loop*5	put_group

@@ -599,6 +599,18 @@ emit_groups(MergeGroups *groups, SiftPartBuf *cells, SiftPartBuf *dist)
 	return true;
 }
 
+SiftPreaggPart *
+sift_preagg_section_open(const SiftPreaggSectionOpener *opener, const void *data, uint64 len, uint64 rows, uint32 ngranules)
+{
+	SiftSecInput sec[1] = {{.tag = SEC_PREAGG, .data = data, .len = len}};
+	SiftPartIn	in = {.part_id = SIFT_DERIVED_PART_ID, .level = opener->level, .ncols = opener->ncols,
+		.nrows = rows, .ngranules = ngranules, .granule_rows = opener->granule_rows,
+		.sections = sec, .nsections = 1, .inline_extent_cap = -1};
+	SiftPartDesc desc;
+
+	return sift_preagg_part_open(opener->index, sift_part_in_memory(opener->index, &in, &desc));
+}
+
 void *
 sift_preagg_merge_inputs(SiftPreaggMergeRead read, const void *arg, int n, uint64 ng, uint32 flags,
 						 SiftPreaggGranularity granularity, const SiftPreaggMergeDicts *dicts, uint64 *len)
