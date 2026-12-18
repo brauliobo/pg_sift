@@ -292,6 +292,7 @@ typedef struct SiftDerivedBuild
 	uint64      written_bytes;
 	uint64      source_written_bytes;
 	struct SiftU64Set *seen_payloads;
+	const struct SiftU64Set *unchanged;	/* the generations of the sources whose epoch did not change since the last complete refresh */
 	SiftDerivedTrigger trigger;
 	uint64      granules_read;
 	uint64      scan_cap;
@@ -316,6 +317,7 @@ typedef struct SiftDerivedSourcePart
 	uint32      part_id;
 	bool        patched;
 	bool        reuse;
+	bool        unchanged;	/* its epoch is the one the last complete refresh validated */
 } SiftDerivedSourcePart;
 
 extern bool sift_derived_schedule(Relation heap, Relation index, const SiftDerivedBase *base,
@@ -497,7 +499,11 @@ extern void sift_derived_finish_source(const SiftDerivedOps *ops, const SiftDeri
 									   const SiftDerivedLedger *previous, const SiftDerivedRecord *old,
 									   SiftDerivedBuild *build, uint64 before_bytes, uint64 before_scanned,
 									   bool merged, SiftDerivedResumeCursor *next_cursor, bool *yielded, bool *more);
-extern struct SiftBlockSort *sift_derived_sources(Relation base, const SiftPlanSnapshot *plan, uint64 att_bloom, uint64 budget);
+#ifdef SIFT_TESTING
+extern PGDLLIMPORT bool sift_test_derived_change_audit;
+#endif
+extern struct SiftBlockSort *sift_derived_sources(Relation base, const SiftPlanSnapshot *plan, uint64 att_bloom, uint64 budget,
+												   const struct SiftU64Set *unchanged);
 extern int sift_derived_ledger_gens(const SiftDerivedLedger *ledger);
 extern void sift_derived_epoch_add(SiftDerivedLedger *ledger, uint32 part_id, const SiftPartDesc *part);
 extern int sift_derived_epoch_cmp(const void *a, const void *b);
@@ -509,6 +515,9 @@ sift_derived_meta_has_dir(const SiftColMetaPageData *meta)
 	return (meta->common.compat_flags & (SIFT_F21_PREAGG_GRANULE_DIR | SIFT_F23_DERIVED_DIR_V3)) != 0;
 }
 extern bool sift_derived_source_current(Relation index, const SiftDerivedBase *base, const SiftDerivedOps *ops, const SiftDerivedLedger *ledger,
+										const SiftDerivedSourcePart *source, const SiftDerivedRecord *old,
+										const SiftDerivedBase *cd_base, const SiftPlanSnapshot *plan, const void *spec);
+extern bool sift_derived_source_checked(Relation index, const SiftDerivedBase *base, const SiftDerivedOps *ops, const SiftDerivedLedger *ledger,
 										const SiftDerivedSourcePart *source, const SiftDerivedRecord *old,
 										const SiftDerivedBase *cd_base, const SiftPlanSnapshot *plan, const void *spec);
 extern SiftDerivedSourcePart sift_derived_source_part(Relation base, const struct SiftPlanSnapshot *plan, int i,

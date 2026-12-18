@@ -11,6 +11,7 @@
   "owners": [
     "col/f2/preagg/am.c@sift_preagg_verdict",
     "col/f2/derived/refresh.c@capture_epochs",
+    "col/f2/derived/refresh.c@unchanged_sources",
     "col/f2/derived/ledger_dir.c@write_epochs",
     "col/f2/derived/ledger_dir.c@read_node",
     "col/f2/derived/ledger_dir.c@read_epochs",
@@ -45,6 +46,7 @@
   "sites": {
     "preagg_verdict.visits": "col/f2/preagg/am.c@sift_preagg_verdict",
     "capture_epochs.visits": "col/f2/derived/refresh.c@capture_epochs",
+    "unchanged_sources.visits": "col/f2/derived/refresh.c@unchanged_sources",
     "write_epochs.visits": "col/f2/derived/ledger_dir.c@write_epochs",
     "read_node.visits": "col/f2/derived/ledger_dir.c@read_node",
     "read_epochs.visits": "col/f2/derived/ledger_dir.c@read_epochs",
@@ -74,6 +76,7 @@
   "resources": [
     ["preagg_verdict.visits", "count", "observed", "sum", "visit", null, "report"],
     ["capture_epochs.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["unchanged_sources.visits", "count", "observed", "sum", "visit", null, "report"],
     ["write_epochs.visits", "count", "observed", "sum", "visit", null, "report"],
     ["read_node.visits", "count", "observed", "sum", "visit", null, "report"],
     ["read_epochs.visits", "count", "observed", "sum", "visit", null, "report"],

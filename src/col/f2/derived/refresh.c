@@ -152,7 +152,7 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	}
 	sorted = sift_derived_sources(base->rel, plan,
 		sift_derived_track_col_delta(ops)
-		? ((const SiftPreaggIndexSpec *) spec)->att_bloom : 0, build->budget);
+		? ((const SiftPreaggIndexSpec *) spec)->att_bloom : 0, build->budget, build->unchanged);
 	uint64      dirty_done = 0, last_prev_gen = 0;
 	if (info == NULL) { sift_maint_set_phase(SIFT_PHASE_PLAN); sift_progress_build_phase("plan", 0); }
 	sift_derived_plan_from_sorted(heap, index, base, ops, spec, previous, plan,
@@ -379,9 +379,44 @@ checked_epochs(Relation index, Relation base, const SiftDerivedOps *ops, const S
 	return (capture_epochs(base, plan, check), sift_derived_epochs_current(index, previous, check));
 }
 
+/* The sources whose epoch is the one the last complete refresh validated: no edit, delete or column delta reached them since */
+static SiftU64Set *
+unchanged_sources(Relation index, const SiftDerivedOps *ops, const SiftPlanSnapshot *plan,
+				  const SiftDerivedLedger *previous, const SiftDerivedLedger *fresh)
+{
+	SiftU64Set *set, cd_parts;
+	uint32		j = 0;
+
+	sift_phase_visit(sift_resource_id(col_derived_stream, unchanged_sources_visits, count));
+	if (!previous->v3 || previous->header.derived_state != SIFT_DERIVED_READY || previous->resume.src_gen != 0 ||
+		!previous->header.synced_base_manifest_version || !previous->validated.version ||
+		previous->validated.count > (uint32) previous->n || previous->epochs == NULL || fresh->epochs == NULL ||
+		!epochs_sufficient(index, ops, &previous->header) || (sift_derived_track_col_delta(ops) && plan->tails == NULL))
+		return NULL;
+	sift_u64set_init(&cd_parts, 0);
+	if (sift_derived_track_col_delta(ops))
+		for (int i = 0; i < plan->npartitions; i++)
+			if (plan->tails[i].has_col_delta)
+				(void) sift_u64set_add(&cd_parts, plan->partitions[i].part_id);
+	set = palloc_object(SiftU64Set);
+	sift_u64set_init(set, Max(fresh->validated.count, 1));
+	for (uint32 i = 0; i < fresh->validated.count; i++)
+	{
+		const SiftDerivedEpoch *e = &fresh->epochs[i];
+
+		while (j < previous->validated.count && sift_derived_epoch_cmp(&previous->epochs[j], e) < 0)
+			j++;
+		if (j < previous->validated.count && memcmp(&previous->epochs[j], e, sizeof(*e)) == 0 &&
+			!sift_u64set_has(&cd_parts, e->part_id))
+			(void) sift_u64set_add(set, e->src_gen);
+	}
+	sift_u64set_free(&cd_parts);
+	return set;
+}
+
 static bool
 l1_parts_current(Relation heap, Relation index, const SiftDerivedBase *base, const SiftDerivedOps *ops,
-				 const SiftDerivedLedger *ledger, const SiftPlanSnapshot *plan, bool sync_stamps)
+				 const SiftDerivedLedger *ledger, const SiftPlanSnapshot *plan, bool sync_stamps, const SiftU64Set *unchanged)
 {
 	int         n = 0, prev_gens = 0;
 	uint64      att_bloom = 0;
@@ -415,11 +450,12 @@ l1_parts_current(Relation heap, Relation index, const SiftDerivedBase *base, con
 			l1_parts_walked++;
 #endif
 			source = sift_derived_source_part(base->rel, plan, i, part, att_bloom, &vis);
+			source.unchanged = unchanged != NULL && sift_u64set_has(unchanged, part->part_gen);
 			(void) sift_dv_refresh_desc(base->rel, &source.part);
 			int pos = sift_derived_lower(ledger, part->part_gen);
 			SiftDerivedRecord item;
 
-			if (!sift_derived_source_current(index, sync_stamps ? NULL : base, ops, ledger, &source, source_record(ledger, part->part_gen, &pos, &item, NULL, NULL), base, plan, spec))
+			if (!sift_derived_source_checked(index, sync_stamps ? NULL : base, ops, ledger, &source, source_record(ledger, part->part_gen, &pos, &item, NULL, NULL), base, plan, spec))
 				return false;
 		}
 	return n == prev_gens;
@@ -511,6 +547,8 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 			sift_plan_ensure_hydrated(base->rel, &plan, CurrentMemoryContext);
 			if (!ops->build && !current && !build->ledger.epochs)
 				capture_epochs(base->rel, plan, &build->ledger);
+			if (!ops->build && !current && same && same_mode)
+				build->unchanged = unchanged_sources(index, ops, plan, &previous, &build->ledger);
 			if (info != NULL && ops->build != NULL && plan->total_rows > 0)
 				sift_f2_progress_parts(index, plan->total_rows, 0);
 			header->synced_base_manifest_version = plan->manifest_version;
@@ -519,7 +557,7 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 		else
 			header->derived_state = SIFT_DERIVED_BUILDING;
 		if (plan != NULL && same && same_mode && populate && previous.header.derived_state == SIFT_DERIVED_READY && ops->build == NULL &&
-			(current || l1_parts_current(heap, index, base, ops, &previous, plan, true)))
+			(current || l1_parts_current(heap, index, base, ops, &previous, plan, true, build->unchanged)))
 		{
 			if (info == NULL)
 				sift_derived_report_telemetry(NULL, NULL, 0);
@@ -749,7 +787,7 @@ derived_needs_refresh(Relation index, Relation heap, bool check_refresh_mode)
 			if (!same)
 			{
 				sift_derived_previous(index, &meta, &ledger);
-				same = l1_parts_current(heap, index, &binding, ops, &ledger, plan, false);
+				same = l1_parts_current(heap, index, &binding, ops, &ledger, plan, false, NULL);
 			}
 			if (ledger.input != NULL) sift_spool_close(ledger.input);
 			sift_horizon_read_unguard(index, guarded);

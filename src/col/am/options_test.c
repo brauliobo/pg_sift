@@ -15,6 +15,7 @@
 #include "col/f1/point.h"
 #include "col/f1/seg/seg.h"
 #include "col/f2/del/delete.h"
+#include "col/f2/derived/derived.h"
 #include "col/f2/f2.h"
 #include "col/f2/scope/scope.h"
 #include "col/scope/scope.h"
@@ -62,6 +63,7 @@ static const SiftTestBoolGuc col_bool_gucs[] = {
 	{"sift.test_col_wbuf_ref", "Testing: a row goes to the write buffer as a reference to its heap tuple, not as its values.", &sift_col_wbuf_ref, true},
 	{"sift.test_col_wbuf_key_range", "Testing: the pages of the write buffers of an integer key_cut index hold the range of their keys.", &sift_col_wbuf_key_range, true},
 	{"sift.test_col_auto_connect", "Testing: CREATE INDEX connects an index to the sift_col indexes its foreign keys reference.", &sift_col_auto_connect, true},
+	{"sift.test_derived_change_audit", "Testing: a derived refresh checks again each source it took for unchanged since the last complete refresh, and fails if one changed.", &sift_test_derived_change_audit},
 	{"sift.test_scope_no_dsets", "Testing: build scope summaries without SIFT_SMETA_DSETS (legacy summary without distinct sets).", &sift_test_scope_no_dsets},
 	{"sift.test_scope_no_checkpoint_diff", "Testing: a scope refresh whose journals cannot name the pair changes does not compare the pair checkpoint of the summary with the live pairs, and rebuilds the summary.", &sift_test_scope_no_checkpoint_diff},
 };

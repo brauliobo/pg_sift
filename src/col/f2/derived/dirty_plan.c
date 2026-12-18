@@ -332,6 +332,26 @@ sift_derived_source_current(Relation index, const SiftDerivedBase *base, const S
 		sift_preagg_cd_source_current(index, cd_base, spec, plan, ledger, source);
 }
 
+#ifdef SIFT_TESTING
+bool		sift_test_derived_change_audit = false;
+#endif
+
+/* A source whose epoch did not change since the last complete refresh is current without a check; the audit runs the check it skips */
+bool
+sift_derived_source_checked(Relation index, const SiftDerivedBase *base, const SiftDerivedOps *ops, const SiftDerivedLedger *ledger,
+							const SiftDerivedSourcePart *source, const SiftDerivedRecord *old,
+							const SiftDerivedBase *cd_base, const SiftPlanSnapshot *plan, const void *spec)
+{
+	if (!source->unchanged)
+		return sift_derived_source_current(index, base, ops, ledger, source, old, cd_base, plan, spec);
+#ifdef SIFT_TESTING
+	SIFT_INVARIANT(!sift_test_derived_change_audit || sift_derived_source_current(index, base, ops, ledger, source, old, cd_base, plan, spec),
+				   "sift: a derived refresh took part " UINT64_FORMAT " of partition %u for unchanged, and it changed",
+				   source->part.part_gen, source->part_id);
+#endif
+	return true;
+}
+
 static void
 plan_one_part(Relation index, const SiftDerivedBase *base, const SiftDerivedOps *ops,
 			  const SiftDerivedOps *base_ops, const SiftPreaggIndexSpec *preagg,
@@ -364,7 +384,7 @@ plan_one_part(Relation index, const SiftDerivedBase *base, const SiftDerivedOps 
 		(*matched_gens)++;
 	(void) sift_plan_budget_charge(budget, sizeof(SiftDerivedRecord));
 	base_current = allow_reuse && old != NULL && covered &&
-		sift_derived_source_current(index, lookup_view != NULL ? NULL : base, base_ops,
+		sift_derived_source_checked(index, lookup_view != NULL ? NULL : base, base_ops,
 									previous, source, old, base, plan, preagg);
 	if (defer_by_cursor)
 	{

@@ -671,6 +671,7 @@ col.derived.stream|record_at.visits|count|observed|col_derived/stream
 col.derived.stream|retire_records.visits|count|observed|col_derived/stream
 col.derived.stream|retirement_diff.visits|count|observed|col_derived/stream
 col.derived.stream|source_record.visits|count|observed|col_derived/stream
+col.derived.stream|unchanged_sources.visits|count|observed|col_derived/stream
 col.derived.stream|visit_derived_deps.visits|count|observed|col_derived/stream
 col.derived.stream|write_epochs.visits|count|observed|col_derived/stream
 col.derived.v3|cursor_leaf_bsearch.visits|count|observed|col_derived/v3
@@ -1674,6 +1675,7 @@ col.derived.stream|record_at.visits|count|
 col.derived.stream|retire_records.visits|count|
 col.derived.stream|retirement_diff.visits|count|
 col.derived.stream|source_record.visits|count|
+col.derived.stream|unchanged_sources.visits|count|
 col.derived.stream|visit_derived_deps.visits|count|
 col.derived.stream|write_epochs.visits|count|
 col.derived.v3|cursor_leaf_bsearch.visits|count|

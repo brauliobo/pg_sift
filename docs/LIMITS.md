@@ -232,7 +232,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `cfd412f7c5ea2da4d31d654940b0c934a763b07763c0f94528a70cebf756b370`.
+Schema 1, `95194a3961ddc977d7b2bea9b3bf1a8d927f59050c00846681dbbc01c5b72eee`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -709,6 +709,7 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.derived.seek` | `derived_cursor_find.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger_dir.c@sift_derived_cursor_find` | `col_derived/seek` |
 | `col.derived.stream` | `preagg_verdict.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/am.c@sift_preagg_verdict` | `col_derived/stream` |
 | `col.derived.stream` | `capture_epochs.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/refresh.c@capture_epochs` | `col_derived/stream` |
+| `col.derived.stream` | `unchanged_sources.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/refresh.c@unchanged_sources` | `col_derived/stream` |
 | `col.derived.stream` | `write_epochs.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger_dir.c@write_epochs` | `col_derived/stream` |
 | `col.derived.stream` | `read_node.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger_dir.c@read_node` | `col_derived/stream` |
 | `col.derived.stream` | `read_epochs.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger_dir.c@read_epochs` | `col_derived/stream` |

@@ -88,7 +88,8 @@ WHERE phase_id = 'col.derived.stream' AND unit = 'count' AND resource_id IN (
     'record_at.visits',
     'retire_records.visits',
     'retirement_diff.visits',
-    'source_record.visits');
+    'source_record.visits',
+    'unchanged_sources.visits');
 SET maintenance_work_mem = '64MB';
 CREATE TABLE readings (id bigint, sensor int, label text COLLATE "C", reading int);
 CREATE INDEX readings_base ON readings USING sift_col (id, sensor, label, reading)

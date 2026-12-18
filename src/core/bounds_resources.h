@@ -470,6 +470,7 @@
 	X(col_derived_seek_derived_cursor_find_visits, col_derived_seek, count, observed, sum, visit, "derived_cursor_find.visits", NULL, "report", "col/f2/derived/ledger_dir.c@sift_derived_cursor_find", "") \
 	X(col_derived_stream_preagg_verdict_visits, col_derived_stream, count, observed, sum, visit, "preagg_verdict.visits", NULL, "report", "col/f2/preagg/am.c@sift_preagg_verdict", "") \
 	X(col_derived_stream_capture_epochs_visits, col_derived_stream, count, observed, sum, visit, "capture_epochs.visits", NULL, "report", "col/f2/derived/refresh.c@capture_epochs", "") \
+	X(col_derived_stream_unchanged_sources_visits, col_derived_stream, count, observed, sum, visit, "unchanged_sources.visits", NULL, "report", "col/f2/derived/refresh.c@unchanged_sources", "") \
 	X(col_derived_stream_write_epochs_visits, col_derived_stream, count, observed, sum, visit, "write_epochs.visits", NULL, "report", "col/f2/derived/ledger_dir.c@write_epochs", "") \
 	X(col_derived_stream_read_node_visits, col_derived_stream, count, observed, sum, visit, "read_node.visits", NULL, "report", "col/f2/derived/ledger_dir.c@read_node", "") \
 	X(col_derived_stream_read_epochs_visits, col_derived_stream, count, observed, sum, visit, "read_epochs.visits", NULL, "report", "col/f2/derived/ledger_dir.c@read_epochs", "") \

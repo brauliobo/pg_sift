@@ -1,0 +1,16 @@
+\set ECHO none
+NOTICE:  installing required extension "pg_sift"
+fixture|8|8
+built|t
+two partitions|t|t
+two partitions parity|t|t
+legacy ledger|22
+legacy refresh|t|t
+legacy rewritten|60|t
+after legacy|t|t
+after legacy parity|t|t
+column delta|t|t
+column delta parity|t|t
+column delta audited|t|t|t
+deletes audited|t|t|t
+deletes again|t|t|t

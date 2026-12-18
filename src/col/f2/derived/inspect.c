@@ -587,7 +587,7 @@ sift_derived_status(StatusRow *row, Relation heap, Relation base, Relation index
 }
 
 SiftBlockSort *
-sift_derived_sources(Relation base, const SiftPlanSnapshot *plan, uint64 att_bloom, uint64 budget)
+sift_derived_sources(Relation base, const SiftPlanSnapshot *plan, uint64 att_bloom, uint64 budget, const SiftU64Set *unchanged)
 {
 	sift_phase_visit(sift_resource_id(col_derived_stream, derived_sources_visits, count));
 	SiftBlockSort *parts = sift_bsort_begin_raw(CurrentMemoryContext, budget / 4, -1, false, false,
@@ -612,6 +612,7 @@ sift_derived_sources(Relation base, const SiftPlanSnapshot *plan, uint64 att_blo
 			{
 				SiftDerivedSourcePart source = sift_derived_source_part(base, plan, i, part, att_bloom, &vis);
 
+				source.unchanged = unchanged != NULL && sift_u64set_has(unchanged, part->part_gen);
 				sift_bsort_put_raw(parts, part->part_gen, &source, sizeof(source));
 			}
 		}
