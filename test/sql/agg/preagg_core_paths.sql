@@ -84,23 +84,7 @@ CREATE INDEX w10_entries_wide ON w10_items
 
 VACUUM ANALYZE w10_items;
 
-CREATE OR REPLACE FUNCTION pg_temp.check_parity(q text) RETURNS text LANGUAGE plpgsql AS $$
-DECLARE d int;
-BEGIN
-    EXECUTE 'SET LOCAL sift.enable_agg = on';
-    EXECUTE 'SET LOCAL enable_seqscan = off';
-    EXECUTE 'CREATE TEMP TABLE _s ON COMMIT DROP AS ' || q;
-    EXECUTE 'SET LOCAL sift.enable_agg = off';
-    EXECUTE 'SET LOCAL enable_seqscan = on';
-    EXECUTE 'CREATE TEMP TABLE _p ON COMMIT DROP AS ' || q;
-    SELECT count(*) INTO d FROM (
-        (SELECT * FROM _s EXCEPT ALL SELECT * FROM _p)
-        UNION ALL
-        (SELECT * FROM _p EXCEPT ALL SELECT * FROM _s)
-    ) x;
-    DROP TABLE _s, _p;
-    RETURN CASE WHEN d = 0 THEN 'OK' ELSE 'DIFF(' || d || ')' END;
-END $$;
+\i test/common/sql/agg/parity_restore.sql
 
 CREATE OR REPLACE FUNCTION pg_temp.map_preagg_ok(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE
