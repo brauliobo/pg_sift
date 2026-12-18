@@ -398,7 +398,16 @@ extern bool sift_agg_scope_outer_join(const PlannerInfo *root);
 extern Index sift_agg_scope_folded_semi(PlannerInfo *root, Relids rels);
 extern bool sift_agg_scope_rel_is_semi(PlannerInfo *root, Index rti);
 extern bool sift_agg_scope_reads_rel(Node *n, Oid *rel);
+typedef struct SiftScopeSemi
+{
+	Relids		base;			/* input_rel->relids intersected with root->all_baserels */
+	Relids		rels;			/* fresh copy of base without folded (when folded != 0) */
+	Index		folded;			/* folded semi-join RTE index, or 0 */
+	AttrNumber	folded_att;		/* > 0 when folded requires runtime subset proof M(K) subset D(folded) */
+} SiftScopeSemi;
+
 extern Index sift_agg_scope_cover_semi(PlannerInfo *root, Relids rels, AttrNumber *member_att_out);
+extern void sift_agg_scope_resolve_semi(const SiftScopeOps *scope, PlannerInfo *root, const RelOptInfo *input_rel, SiftScopeSemi *out);
 extern bool sift_agg_scope_attach_cover_semi(ScopePlan *p);
 extern bool sift_agg_scope_semi_ok(ScopePlan *p);
 extern bool sift_agg_scope_table_usable(ScopePlan *p);

@@ -738,6 +738,18 @@ sift_agg_scope_cover_semi(PlannerInfo *root, Relids rels, AttrNumber *member_att
 	return best;
 }
 
+void
+sift_agg_scope_resolve_semi(const SiftScopeOps *scope, PlannerInfo *root, const RelOptInfo *input_rel,
+							SiftScopeSemi *out)
+{
+	out->base = bms_intersect(input_rel->relids, root->all_baserels);
+	out->folded_att = InvalidAttrNumber;
+	out->folded = sift_agg_scope_folded_semi(root, out->base);
+	if (out->folded == 0 && scope->exec != NULL)
+		out->folded = sift_agg_scope_cover_semi(root, out->base, &out->folded_att);
+	out->rels = bms_del_member(bms_copy(out->base), out->folded);
+}
+
 bool
 sift_agg_scope_attach_cover_semi(ScopePlan *p)
 {
