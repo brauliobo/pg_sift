@@ -384,7 +384,7 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 		{
 			eff.part_key.refresh = sift_maint_refresh_merge(m->part_key[i].refresh, eff.part_key.refresh);
 			m->part_key[i] = eff.part_key;
-			eff.wake_backoff |= eff.part_key.refresh.dirty >= eff.part_key.refresh.trigger;
+			eff.wake_backoff |= sift_maint_refresh_ready(eff.part_key.refresh);
 			score = s->quanta == 0 ? sift_maint_request_score(m, &eff, tier) : sift_maint_score(tier, 0);
 		}
 		m->slot_seq[i] = Max(m->slot_seq[i], req_seq);
