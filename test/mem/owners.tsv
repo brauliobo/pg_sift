@@ -6763,6 +6763,7 @@ table/f1/reader_read.c	allocate*3 loop	wide_entry
 table/f1/reader_read.c	allocate*4 loop*2	sift_f1_tbl_wide_read
 table/f1/reader_read.c	callback	sift_f1_tbl_dict_match sift_f1_tbl_filter_text sift_f1_tbl_read
 table/f1/reader_read.c	loop	read_absent
+table/f1/reader_read.c	loop	read_presence
 table/f1/scan.c	allocate	scan_open_state
 table/f1/scan.c	allocate*2	par_image_build
 table/f1/scan.c	allocate*2 callback	sift_tbl_scan_begin

@@ -71,6 +71,20 @@ sift_f1_tbl_leaf_is_path(const SiftColDef *def)
 	return def->attno > 0 && def->path[0];
 }
 
+bool
+sift_f1_tbl_leaf_is_presence(const SiftSrcLeaf *l)
+{
+	return strcmp(l->name, "#present") == 0;
+}
+
+/* the stored image of a jsonb column is the presence leaf of the document ("<column>#present"): the scan reads only whether a row holds one (sift_f1_tbl_read) */
+static void
+doc_presence(SiftSrcLeaf *l, TupleDesc desc)
+{
+	l->colpath = psprintf("%s#present", NameStr(TupleDescAttr(desc, l->attno - 1)->attname));
+	strlcpy(l->name, "#present", NAMEDATALEN);
+}
+
 /*
  * The planner's view of the table: a scalar leaf per column, followed by the leaves of the declared paths (segments written before a path was
  * declared fall back to the stored JSONB document per unit); the exact datum images (SIFT_COLS_VAR) are not values the executor reads
@@ -109,6 +123,8 @@ sift_f1_tbl_layout(Relation rel)
 		}
 		lay->leaf[i] = (SiftSrcLeaf) {.id = i,.attno = def->attno,.parent = -1,.kind = SCL_SCALAR,.vtype = wide ? SCV_CODE : leaf_vtype(def, desc),
 		.typid = typid,.wide = wide,.wtypid = leaf_tested(def, typid) ? typid : InvalidOid,.scale = def->scale,.lossy = !wide && def->store == SIFT_COLS_VAR};
+		if (typid == JSONBOID)
+			doc_presence(&lay->leaf[i], desc);
 	}
 	return lay;
 }

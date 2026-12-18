@@ -820,6 +820,12 @@ doc_nulls_mutator(Node *n, const AggPlan *p)
 	return expression_tree_mutator(n, doc_nulls_mutator, (void *) p);
 }
 
+Expr *
+sift_agg_doc_nulls_as_presence(const AggPlan *p, Expr *e)
+{
+	return (Expr *) doc_nulls_mutator((Node *) e, p);
+}
+
 typedef struct MemberVarCtx
 {
 	AggPlan	   *p;

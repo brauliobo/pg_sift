@@ -215,11 +215,12 @@ qual_in_list(AggPlan *p, ScalarArrayOpExpr *sa)
 	return (Expr *) q;
 }
 
-/* the leaf "<doc>#present" of the column att of the index, true where the document is not SQL NULL, which a scan key IS [NOT] NULL of the document reads (col/am/preds.c); -1: none */
+/* the leaf "<doc>#present" of the column att of the index or the table, true where the document is not SQL NULL, which a scan key IS [NOT] NULL of the document reads (col/am/preds.c); -1: none */
 static int
 present_leaf(const AggPlan *p, int att)
 {
-	const SiftColSchema *sch = p->colrel->schema;
+	const SiftAggRel rel = sift_agg_plan_rel(p);
+	const SiftColSchema *sch = p->colrel != NULL ? p->colrel->schema : sift_agg_rel_leaves(&rel);
 
 	for (int c = 0; c < sch->ncols; c++)
 		if (sch->cols[c].attno == att && sift_col_def_is_present(&sch->cols[c]))
@@ -242,7 +243,7 @@ sift_agg_doc_present_var(const AggPlan *p, const Expr *doc, int *att)
 	const SiftAggRel rel = sift_agg_plan_rel(p);
 	int			leaf;
 
-	if (p->is_table || p->colrel == NULL || !doc_presence_ok(p) || !sift_agg_json_doc_att(&rel, doc, att) || (leaf = present_leaf(p, *att)) < 0)
+	if ((!p->is_table && p->colrel == NULL) || !doc_presence_ok(p) || !sift_agg_json_doc_att(&rel, doc, att) || (leaf = present_leaf(p, *att)) < 0)
 		return NULL;
 	return makeVar(p->rel->relid, SIFT_AGG_JHELD_VATT + leaf, INT8OID, -1, InvalidOid, 0);
 }
@@ -424,7 +425,7 @@ batch_clause(AggPlan *p, Expr *where, bool allow_imply, int *imply_idx, int *bq_
 		return false;
 	if (!p->is_table)
 		sift_agg_input_init_info(&in, p->index);
-	clause = sift_agg_unnest_length_vars(p, sift_agg_plan_json_test(p, where, true));
+	clause = sift_agg_unnest_length_vars(p, sift_agg_doc_nulls_as_presence(p, sift_agg_plan_json_test(p, where, true)));
 	clause = (Expr *) chosen_alternatives((Node *) clause, &rows);
 	ChangeVarNodes((Node *) clause, p->rel->relid, SIFT_AGG_BQ_RELID, 0);
 	if (p->xseed != NULL && p->xseed->unnest)

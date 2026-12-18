@@ -46,6 +46,8 @@ extern Expr *sift_agg_plan_json_vars(struct AggPlan *p, const Expr *e, bool valu
 extern Var *sift_agg_doc_present_var(const struct AggPlan *p, const Expr *doc, int *att);
 extern List *sift_agg_conjuncts(Expr *clause);
 extern Expr *sift_agg_plan_json_test(struct AggPlan *p, const Expr *test, bool values);
+/* e with each IS [NOT] NULL of a shredded document as the test of its presence leaf (sift_agg_doc_present_var), which the scan reads as a column */
+extern Expr *sift_agg_doc_nulls_as_presence(const struct AggPlan *p, Expr *e);
 /* agg/jsonb_order.c */
 extern bool sift_agg_json_cast_order_ok(struct AggPlan *p);
 

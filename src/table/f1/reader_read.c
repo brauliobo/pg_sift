@@ -84,7 +84,9 @@ sift_f1_tbl_absent(Relation rel, const SiftSrcLayout *lay)
 			continue;
 		}
 		d = getmissingattr(RelationGetDescr(rel), l->attno, &c[i].isnull);
-		if (!c[i].isnull && !l->wide && (l->vtype == SCV_I32 || l->vtype == SCV_I64))
+		if (sift_f1_tbl_leaf_is_presence(l))
+			c[i].v = !c[i].isnull;
+		else if (!c[i].isnull && !l->wide && (l->vtype == SCV_I32 || l->vtype == SCV_I64))
 			c[i].v = absent_int(l, d);
 	}
 	return c;
@@ -164,6 +166,22 @@ read_vec(SiftF1Tbl *t, int leaf, const TblPart *p, const SiftColVec *v, SiftSrcV
 	}
 }
 
+/* the presence of a jsonb document: 1 where the row holds one, NULL where it is SQL NULL, from the NULLs of its stored image */
+static void
+read_presence(SiftF1Tbl *t, int leaf, const SiftColVec *v, SiftSrcVec *vec)
+{
+	SiftSrcLeafBuf *b = &t->buf[leaf];
+
+	sift_srcsel_leaf_buf(t->cxt, b, v->n);
+	for (size_t i = 0; i < v->n; i++)
+	{
+		b->isnull[i] = v->nulls != NULL && sift_src_bit(v->nulls, i);
+		((int64 *) b->data)[i] = !b->isnull[i];
+	}
+	memset((int64 *) b->data + v->n, 0, SIFT_SRC_PAD * sizeof(int64));
+	*vec = (SiftSrcVec) {.data = b->data,.isnull = v->nulls != NULL ? b->isnull : NULL,.n = v->n};
+}
+
 void
 sift_f1_tbl_read(void *impl, const SiftSrcUnit *unit, int leaf, SiftSrcVec *vec)
 {
@@ -174,6 +192,12 @@ sift_f1_tbl_read(void *impl, const SiftSrcUnit *unit, int leaf, SiftSrcVec *vec)
 	if (p->col[leaf] < 0)
 	{
 		read_absent(t, leaf, unit->nrow, vec);
+		return;
+	}
+	if (sift_f1_tbl_leaf_is_presence(&t->lay->leaf[leaf]))
+	{
+		sift_srcsel_read(&t->sel, &p->unit, p->col[leaf], &v);
+		read_presence(t, leaf, &v, vec);
 		return;
 	}
 	if (!t->lay->leaf[leaf].wide && !t->sel.compact)

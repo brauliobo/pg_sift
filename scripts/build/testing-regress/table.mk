@@ -10,6 +10,7 @@ TESTING_REGRESS += table/dead
 TESTING_REGRESS += table/defrag_order
 TESTING_REGRESS += table/detoast_insert_memory
 TESTING_REGRESS += table/empty_format1
+TESTING_REGRESS += table/f1/jsonb_doc_null_negated_containment
 TESTING_REGRESS += table/f1/jsonb_key_exists_late_paths
 TESTING_REGRESS += table/f1/read_error_reuse
 TESTING_REGRESS += table/f1/tomb_spill_temp_limit_abort

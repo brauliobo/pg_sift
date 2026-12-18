@@ -251,7 +251,7 @@ leaf_def(const SiftSrcLeaf *l)
  * of its declared paths after all its columns), and a scan decodes it when it is the one plain leaf (leaf_class_ok)
  */
 static void
-leaf_map(const SiftSrcLayout *lay, SiftStoreSchema *out)
+leaf_map(Oid relid, const SiftSrcLayout *lay, SiftStoreSchema *out)
 {
 	SiftColSchema *sc = palloc0(sizeof(SiftColSchema));
 	int		   *first = palloc((out->natts + 1) * sizeof(int));
@@ -270,6 +270,7 @@ leaf_map(const SiftSrcLayout *lay, SiftStoreSchema *out)
 		kinds[i] = l->vtype == SCV_F64 ? SIFT_CELL_F8 : l->vtype == SCV_CODE ? SIFT_CELL_STR : SIFT_CELL_INT;
 		if (l->attno < 1 || l->attno > out->natts || l->scope)
 			continue;
+		sc->cols[i].name = get_attname(relid, l->attno, false);
 		first[l->attno] = first[l->attno] < 0 ? i : first[l->attno];
 		span[l->attno] = i - first[l->attno] + 1;
 	}
@@ -295,7 +296,7 @@ f1_schema(Oid relid, bool is_table, SiftStoreSchema *out)
 		out->atts[a - 1] = describe_att(lay, a);
 		out->has_jsonb |= out->atts[a - 1].is_jsonb;
 	}
-	leaf_map(lay, out);
+	leaf_map(relid, lay, out);
 	sift_f1_rel_close(&r);
 	return true;
 }
