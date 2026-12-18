@@ -56,6 +56,13 @@ sift_col_delta_recs_more(const SiftColDeltaRecs *it)
 	return it->left > 0 || it->p < it->end;
 }
 
+/* The rows left of the batch just read are passed over: every row of a batch has its part and granule */
+static inline void
+sift_col_delta_recs_skip_batch(SiftColDeltaRecs *it)
+{
+	it->left = 0;
+}
+
 /* The column k of the row of a batch just read, as the patch it is (any row, in the mode that has headers only too) */
 extern void sift_col_delta_recs_patch(const SiftColDeltaRecs *it, int k, SiftColDeltaPatch *out);
 

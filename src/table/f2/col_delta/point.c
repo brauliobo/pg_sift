@@ -256,8 +256,12 @@ visit_page(PointRead *r, PointQuery *q)
 	const uint8 *rec;
 
 	if (q->collector)
+	{
 		sift_col_delta_collector_page(q->collector, sift_col_delta_page_hdr(r->page)->chain_pages);
-	sift_col_delta_recs_init(&it, sift_col_delta_page_first(r->page), sift_col_delta_page_end(r->page));
+		sift_col_delta_recs_init(&it, sift_col_delta_page_first(r->page), sift_col_delta_page_end(r->page));
+	}
+	else
+		sift_col_delta_recs_init_hdrs(&it, sift_col_delta_page_first(r->page), sift_col_delta_page_end(r->page));
 	while (sift_col_delta_recs_next(&it, &rec, &h))
 	{
 		SiftColDeltaMove mv;
@@ -267,8 +271,19 @@ visit_page(PointRead *r, PointQuery *q)
 			if (!sift_col_delta_decode_move(&it, rec, &h, &mv) || mv.new_tid != t->tid)
 				continue;
 		}
-		else if (h.part_gen != t->part_gen || h.granule_id != t->granule_id || h.row_ordinal != t->row_ordinal)
-			continue;
+		else
+		{
+			sift_phase_visit(sift_resource_id(table_delta_lookup, visit_page_records, count));
+			if (h.part_gen != t->part_gen || h.granule_id != t->granule_id)
+			{
+				sift_col_delta_recs_skip_batch(&it);
+				sift_phase_visit(sift_resource_id(table_delta_lookup, visit_page_batches_skipped, count));
+				continue;
+			}
+			sift_phase_visit(sift_resource_id(table_delta_lookup, visit_page_granule_records, count));
+			if (h.row_ordinal != t->row_ordinal)
+				continue;
+		}
 		if (!q->ops->visible(q->ops->ctx, h.xmin, h.cid))
 			continue;
 		if (q->reverse)
@@ -459,7 +474,7 @@ sift_col_delta_point(Relation rel, uint32 part_id, const SiftPartTailView *tv, u
 #endif
 					handled = true;
 				}
-				else if (!indexed || keep <= SIFT_CDDIR_FLAT_PAGES || keep * 4 < nent)
+				else if (!indexed || keep <= SIFT_CDDIR_FLAT_PAGES)
 				{
 					r.page = palloc(BLCKSZ);
 					for (int i = nent - 1; i >= 0 && !answered(&q); i--)
