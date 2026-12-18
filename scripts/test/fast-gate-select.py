@@ -32,8 +32,9 @@ def parse(args, p):
                 lanes=re.findall(r'^lane \d+:', out, re.M), leaks=re.findall(r'^  leakcheck ', out, re.M))
 
 
-def run(args):
-    return parse(args, subprocess.run([GATE, '--dry-run', *args], capture_output=True, text=True, env=ENV, cwd=REPO))
+def run(args, extra_env=None):
+    env = ENV if extra_env is None else {**ENV, **extra_env}
+    return parse(args, subprocess.run([GATE, '--dry-run', *args], capture_output=True, text=True, env=env, cwd=REPO))
 
 
 files = lambda *paths, extra=(): ('--files', *paths, *extra)
@@ -118,6 +119,20 @@ def table():
               lambda p: p['rc'] == 0 and len(p['sql']) <= 40 and ('regress' in p['steps']) == bool(p['sql']))
     yield one('without --include-sql a src file runs no test/sql', files(STAR), lambda p: p['sql'] == [] and lacks(p, 'regress'))
     yield one('--include-sql runs the test/sql edited', files(REGRESS, extra=('--include-sql',)), lambda p: 'agg/bucket' in p['sql'])
+    yield one('--include-sql resolves moved src/agg/plan/cte_read_body.c', files('src/agg/plan/cte_read_body.c', extra=('--include-sql',)),
+              lambda p: p['rc'] == 0 and 'regress' in p['steps'] and len(p['sql']) > 0)
+    yield one('edited SQL precedes pinned and measured tests before the 40-case cap',
+              files(REGRESS, 'src/col/f1/amscan/cost.c', extra=('--include-sql',)),
+              lambda p: p['rc'] == 0 and len(p['sql']) == 40 and p['sql'][0] == 'agg/bucket')
+    yield one('F2-only SQL runs on lane 5 with format=f2',
+              files('test/sql/col/f2/index_format_compat.sql', extra=('--format', 'f2')),
+              lambda p: p['sql'] == ['col/f2/index_format_compat'] and has(p, 'regress') and bool(re.search(r'^lane 5:.*format=f2\b', p['out'], re.M)))
+    yield one('F2-only SQL is filtered out under --format f1',
+              files('test/sql/col/f2/index_format_compat.sql', extra=('--format', 'f1')),
+              lambda p: p['rc'] == 0 and p['sql'] == [] and lacks(p, 'regress'))
+    yield one('F1-eligible SQL runs on lane 5 with format=f1',
+              files(REGRESS, extra=('--format', 'f1')),
+              lambda p: p['sql'] == ['agg/bucket'] and has(p, 'regress') and bool(re.search(r'^lane 5:.*format=f1\b', p['out'], re.M)))
 
     yield one('--diff HEAD plans', ('--diff', 'HEAD'), lambda p: p['rc'] == 0 and 'input=diff' in p['out'])
     for why, args in (('an unknown area', area('nope')), ('--area with --files', ('--area', 'star', '--files', 'README.md')), ('--files without a path', ('--files',)),
@@ -140,6 +155,9 @@ def main():
             ps[0]['out'] = f'{type(e).__name__}: {e}\n{ps[0]["out"]}'
         if not good:
             fails.append(f'FAIL: {name} ({" ".join(argsets[0])})\n    ' + '\n    '.join((ps[0]['out'] + ps[0]['err']).splitlines()[:12]))
+    ci_moved = run(files('src/core/f2/col_delta/col_delta.c', extra=('--include-sql',)), extra_env={'CI': '1'})
+    if 'agg/hybrid/or' not in ci_moved['sql']:
+        fails.append('FAIL: CI=1 --include-sql for moved src/core/f2/col_delta/col_delta.c missed agg/hybrid/or')
     before = resource.getrusage(resource.RUSAGE_CHILDREN)
     subprocess.run([GATE, '--dry-run', '--files', STAR, COL, REGRESS], capture_output=True, env=ENV, cwd=REPO)
     after = resource.getrusage(resource.RUSAGE_CHILDREN)

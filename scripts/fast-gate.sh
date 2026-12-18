@@ -2,7 +2,7 @@
 # The fast high-level gate (Spec 84): the differential, plan, fuzz and lifecycle suites that see the whole product, the same for CI and for a developer's or an agent's verification.
 # Each lane reuses one cluster. The column corpus, plan gate and lifecycle run in lane 1, the column differential in lane 2 and
 # the transaction and table twin fuzzers in lane 3. Lane 4 runs the SQL function and DDL sweep.
-# Lane 5 is Format 1 regression, lanes 6 and 7 run the table corpus/plan and differential, and lane 8 runs the shape matrix. Under assertions, lanes 9 and 10 run its second and third chunks.
+# Lane 5 is regression, lanes 6 and 7 run the table corpus/plan and differential, and lane 8 runs the shape matrix. Under assertions, lanes 9 and 10 run its second and third chunks.
 # Every lane ends with the leak gate of its cluster (scripts/pgtest.sh stop).
 #
 #   scripts/fast-gate.sh [--format f2|f1|release] [--diff BASE | --files PATH... | --area AREA[,AREA]] [--include-sql] [--assert] [--quick|--full] [--root DIR] [--lanes N[,N]] [--skip-shapes] [--keep] [--dry-run]
@@ -152,7 +152,7 @@ apply_area() {
 # harness_path PATH: a harness, or a script of one, asks for itself (all of it, as the whole gate would run it); 1 for any other path
 harness_path() {
 	case $1 in
-		test/corpus/*|scripts/run/corpus.sh) axis corpus only '|' ALL; want corpus-table ;;
+		test/corpus/*|scripts/run/corpus.sh|scripts/run/corpus-local.sh) axis corpus only '|' ALL; want corpus-table ;;
 		test/plan/*|scripts/run/plangate.sh) axis plangate slice , smoke; axis plangate-table slice , smoke; axis plangate-4t slice , smoke ;;
 		test/col/*|test/matrix/*|scripts/run/coldiff.sh|scripts/run/coverage.sh) axis coldiff corpus '|' ALL; axis coldiff scenarios , dml,abort,vacuum
 			axis coldiff-table corpus '|' ALL; axis coldiff-table scenarios , dml,abort,vacuum ;;
@@ -212,24 +212,62 @@ route() {
 		for p in "${PATHS[@]}"; do [[ " ${PATH_AREAS[$p]-} " == *" $a "* ]] && { SEL_AREAS+=("$a"); apply_area "$a"; break; }; done
 	done
 }
-# resolve_sql: SQL_TESTS, the regression tests to run: the test/sql files edited, and with --include-sql the ones that execute the functions of the src/ files (by hunk with --diff, by
-# file with --files: scripts/ci/focus.sh), at most 40 unless CI is set
+declare -A FORMAT1_SKIP=()
+FORMAT1_SKIP_PREFIXES=()
+FORMAT1_SKIP_LOADED=0
+load_format1_skip() {
+	(( ! FORMAT1_SKIP_LOADED )) || return 0
+	FORMAT1_SKIP_LOADED=1
+	local name
+	local -a names=()
+	[[ -f $REPO/scripts/ci/format1-skip.txt ]] || return 0
+	while read -ra names; do
+		[[ ${names[0]:-#} != '#'* ]] || continue
+		for name in ${names[@]+"${names[@]}"}; do
+			if [[ $name == *'*' ]]; then FORMAT1_SKIP_PREFIXES+=("${name%\*}")
+			else FORMAT1_SKIP[$name]=1; fi
+		done
+	done <"$REPO/scripts/ci/format1-skip.txt"
+}
+format1_skips() {
+	local prefix
+	[[ -v FORMAT1_SKIP[$1] ]] && return 0
+	for prefix in ${FORMAT1_SKIP_PREFIXES[@]+"${FORMAT1_SKIP_PREFIXES[@]}"}; do [[ $1 == "$prefix"* ]] && return 0; done
+	return 1
+}
+# resolve_sql: SQL_TESTS, the regression tests to run: edited test/sql first, then pinned and measured tests (with move/alias/hot resolution), format-filtered before the 40-case cap
 resolve_sql() {
-	local p t src=() toks=() fnt=() bare=() names=() n
-	names=("${SQL_EDITED[@]}")
+	local p t src=() toks=() fnt=() bare=() sel='' sel_t=() hot=() pin_t=() file_t=() names=() n
+	names=(${SQL_EDITED[@]+"${SQL_EDITED[@]}"})
 	if [[ -n $INCLUDE_SQL ]]; then
 		source "$REPO/scripts/ci/focus.sh"
-		for p in "${PATHS[@]}"; do [[ $p =~ ^src/.*\.[ch]$ && -f $REPO/$p ]] && src+=("$p"); done
+		for p in ${PATHS[@]+"${PATHS[@]}"}; do [[ $p =~ ^src/.*\.[ch]$ && -f $REPO/$p ]] && src+=("$p"); done
+		if (( ${#src[@]} )); then
+			mapfile -t pin_t < <(focus_pins ${src[@]+"${src[@]}"})
+			names+=(${pin_t[@]+"${pin_t[@]}"})
+		fi
 		if [[ -n $SEL_BASE ]] && (( ${#src[@]} )); then
 			mapfile -t toks < <(focus_tokens "$MB")
-			for t in "${toks[@]}"; do [[ $t == *:'*' ]] || fnt+=("$t"); done
-			(( ${#fnt[@]} )) && names+=($(focus_select "${fnt[@]}" | sed -n 's/^T //p'))
-			for p in "${src[@]}"; do [[ " ${fnt[*]-} " == *" $p:"* ]] || bare+=("$p"); done
-		else bare=("${src[@]}"); fi
-		(( ${#bare[@]} )) && names+=($(focus_file_tests "${bare[@]}"))
+			for t in ${toks[@]+"${toks[@]}"}; do [[ $t == *:'*' ]] || fnt+=("$t"); done
+			if (( ${#fnt[@]} )); then
+				sel=$(focus_select ${fnt[@]+"${fnt[@]}"})
+				mapfile -t sel_t < <(sed -n 's/^T //p' <<<"$sel")
+				mapfile -t hot < <(sed -n 's/^H //p' <<<"$sel" | sort -u)
+				names+=(${sel_t[@]+"${sel_t[@]}"})
+				bare+=(${hot[@]+"${hot[@]}"})
+			fi
+			for p in ${src[@]+"${src[@]}"}; do [[ " ${fnt[*]-} " == *" $p:"* ]] || bare+=("$p"); done
+		else bare=(${src[@]+"${src[@]}"}); fi
+		if (( ${#bare[@]} )); then
+			mapfile -t file_t < <(focus_file_tests ${bare[@]+"${bare[@]}"})
+			names+=(${file_t[@]+"${file_t[@]}"})
+		fi
 	fi
-	for n in "${names[@]}"; do
-		[[ -f $REPO/test/expected/$n.out && -f $REPO/test/sql/$n.sql && " ${SQL_TESTS[*]-} " != *" $n "* ]] && SQL_TESTS+=("$n")
+	if [[ $FORMAT == f1 ]] && (( ${#names[@]} )); then load_format1_skip; fi
+	for n in ${names[@]+"${names[@]}"}; do
+		[[ -f $REPO/test/expected/$n.out && -f $REPO/test/sql/$n.sql ]] || continue
+		[[ $FORMAT != f1 ]] || ! format1_skips "installcheck-$n" || continue
+		[[ " ${SQL_TESTS[*]-} " != *" $n "* ]] && SQL_TESTS+=("$n")
 	done
 	if [[ -z ${CI:-} && ${#SQL_TESTS[@]} -gt 40 ]]; then SQL_CUT=$(( ${#SQL_TESTS[@]} - 40 )); SQL_TESTS=("${SQL_TESTS[@]:0:40}"); fi
 }
@@ -301,7 +339,7 @@ build_plan() {
 	fi
 	if (( ${#SQL_TESTS[@]} )); then
 		add_step regress 5 scripts/pgtest.sh - regress "${SQL_TESTS[@]}"
-		LANE_FMT[5]=f1
+		LANE_FMT[5]=$FORMAT
 		[[ $FORMAT != release ]] || S_SKIP[-1]="test/sql runs on the release library through scripts/release/library.sh (ci.sh release-library-regress)"
 	fi
 	if [[ -n $LANES ]]; then
@@ -364,7 +402,7 @@ print_plan() {
 	echo "postgres:  $(pg_line)"
 	echo "root:      $ROOT_HOW"
 	for k in $(LANE_IDS); do
-		echo "lane $k:    SIFT_TMP=<work>/lane$k SIFT_PORT=$(lane_port "$k")"
+		echo "lane $k:    SIFT_TMP=<work>/lane$k SIFT_PORT=$(lane_port "$k") format=${LANE_FMT[$k]:-$FORMAT}"
 		for i in "${!S_NAME[@]}"; do
 			[[ ${S_LANE[i]} == "$k" ]] || continue
 			if [[ -n ${S_SKIP[i]} ]]; then printf '  %-15s SKIP: %s\n' "${S_NAME[i]}" "${S_SKIP[i]}"
@@ -571,6 +609,14 @@ selftest() {
 	out=$("$0" --dry-run --full); [[ $out == *'--slice all'* && $out == *'--tier full'* ]] || fail "--full does not run every plan shape and the full tiers"
 	out=$("$0" --dry-run); [[ $out == *'areas:     all'* && $out == *'--slice smoke'* && $out == *'--tier quick'* ]] || fail "the default (--area all, --quick) does not run the smoke shapes and the quick tiers"
 	out=$("$0" --dry-run --files README.md); [[ $out == *'nothing to run'* ]] || fail "documentation runs a check"
+	out=$("$0" --dry-run --format f2 --files test/sql/col/f2/index_format_compat.sql)
+	[[ $out == *'col/f2/index_format_compat'* && $out == *'lane 5:'*'format=f2'* ]] || fail "f2 SQL does not run on lane 5 with format=f2: $out"
+	out=$("$0" --dry-run --format f1 --files test/sql/col/f2/index_format_compat.sql)
+	[[ $out == *'nothing to run'* && $out == *'sql:       -'* && $out == *'steps:     -'* ]] || fail "f2-only SQL was not filtered under --format f1: $out"
+	out=$("$0" --dry-run --format f1 --files test/sql/agg/bucket.sql)
+	[[ $out == *'agg/bucket'* && $out == *'lane 5:'*'format=f1'* ]] || fail "f1-eligible SQL does not run on lane 5 with format=f1: $out"
+	out=$("$0" --dry-run --format release --files test/sql/agg/bucket.sql)
+	[[ $out == *'skipped:   regress'* ]] || fail "release format does not skip regress lane: $out"
 	out=$("$0" --dry-run --files src/new_thing.c); [[ $out == *'areas:     smoke'* ]] || fail "an unmapped src/ file is not smoke"
 	"$0" --area star --files README.md >/dev/null 2>&1; (( $? == 2 )) || fail "--area with --files does not exit 2"
 	"$0" --diff no-such-commit >/dev/null 2>&1; (( $? == 2 )) || fail "--diff of no commit does not exit 2"
