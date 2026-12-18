@@ -299,11 +299,11 @@ ORDER BY c.ord, w.arm, w.used, w.slug;
  unfenced_rows_only_accepted | scope      | f    | scope
  unfenced_rows_only_accepted | sift_scope | f    | derived_shape
  unfenced_rows_only_accepted | single     | t    | 
- unfenced_rows_only_rejected | single     | f    | where
+ unfenced_rows_only_rejected | single     | f    | cost
  inline_scope_keys_accepted  | scope      | f    | scope
  inline_scope_keys_accepted  | sift_scope | f    | derived_shape
  inline_scope_keys_accepted  | single     | t    | 
- inline_scope_keys_rejected  | single     | f    | where
+ inline_scope_keys_rejected  | single     | f    | cost
 (13 rows)
 
 -- Reversed FULL JOIN retry: competing raising casts on a shared CTE joined via FULL OUTER JOIN.

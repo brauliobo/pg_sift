@@ -411,13 +411,18 @@ plan_scope_keys_inline(SIFT_PLANNER_PARAMS, CteWalk *w)
 	Query	   *keys;
 	PlannedStmt *stmt;
 	CteWalk		kw = {.memo = w->memo};
+	void	   *saved;
 
 	if (w->scope_keys == 0)
 		return plan_query(SIFT_PLANNER_ARGS(parse));
 	keys = copyObject(parse);
 	inline_ctes(keys, &kw, true, false);
+	saved = sift_agg_arms_save();
 	stmt = plan_query(SIFT_PLANNER_ARGS(keys));
-	return runs_agg_scan(stmt) ? stmt : plan_query(SIFT_PLANNER_ARGS(parse));
+	if (runs_agg_scan(stmt))
+		return stmt;
+	sift_agg_arms_restore(saved, NULL, 0, stmt->planTree->total_cost, 0);
+	return plan_query(SIFT_PLANNER_ARGS(parse));
 }
 
 static void
@@ -571,7 +576,7 @@ plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryCon
 
 	if (postgres == NULL && !rewrites.priced && rewrites.rows && changed)
 	{
-		plan_with_fences(SIFT_PLANNER_ARGS(alt), alt_orig, fences, w, &rewrites, &trial, caller, 0, fences != NIL);
+		plan_with_fences(SIFT_PLANNER_ARGS(alt), alt_orig, fences, w, &rewrites, &trial, caller, 0, true);
 		if (trial.has_agg)
 			return (*best_cx = trial.cx), trial.stmt;
 		trial_discard(&trial, NULL, 0, 0);
