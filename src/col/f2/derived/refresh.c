@@ -228,41 +228,21 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 			const SiftDerivedSourcePart *s = &pp->source;
 			SiftDerivedRecord item;
 			const SiftDerivedRecord *old = source_record(previous, s->part.part_gen, &pos, &item, &last_prev_gen, &build->has_missing_prev);
-			const bool  covered = pp->covered;
+			SiftDerivedPartDisp disp;
 
 			CHECK_FOR_INTERRUPTS();
 			if ((busy = sift_maint_step_lock_waiter())) { defer_reasons |= SIFT_DDEFER_LOCK_WAITER; break; }
 			if (!yielded && sift_maint_step_cap_yield()) { if (!did_work) { busy = true; break; } yielded = true; }
-			const bool cursor_defer = !s->reuse && (pp->before_cursor || pp->after_target);
-			const bool deferred = !s->reuse && !pp->unsettled_carry && !cursor_defer &&
-				(yielded || pp->budget_deferred || (did_work && sift_derived_budget_hit(build)));
-
-			if (pp->unsettled_carry)
+			disp = sift_derived_part_disp(pp, yielded || (did_work && sift_derived_budget_hit(build)), &defer_reasons);
+			if (disp != SIFT_DPART_LINEAGE && disp != SIFT_DPART_REBUILD)
 			{
-				if (old != NULL && (old->link.flags & SIFT_DERIVED_GLOBAL_MEMBER)) build->global_member_invalidated = true;
-				sift_derived_carry_unsettled_part(previous, s, by_granule, build);
-				build->reused_batches++;
-				did_work = true;
-			}
-			else if (s->reuse || ((cursor_defer || deferred) && old != NULL && covered))
-			{
-				more |= !s->reuse;
-				remaining_after |= deferred;
-				defer_reasons |= (deferred ? SIFT_DDEFER_BUDGET : 0) | (cursor_defer ? SIFT_DDEFER_CURSOR : 0);
-				build->reused_batches += s->reuse;
-				SIFT_PREAGG_STAT_ADD(summary_granules_reused, (ops->kind == SIFT_AM_PREAGG && s->reuse) ? s->part.ngranules : 0);
-				sift_derived_carry_records(previous, s, &pos, build);
-			}
-			else if (cursor_defer || deferred)
-			{
-				more = true;
-				remaining_after |= deferred;
-				defer_reasons |= (deferred ? SIFT_DDEFER_BUDGET : 0) | (cursor_defer ? SIFT_DDEFER_CURSOR : 0);
-				if (ops->merge_part && previous && previous->n)
+				sift_derived_apply_carried_disp(disp, ops, previous, s, old, by_granule, &pos, build, &pending);
+				if (disp == SIFT_DPART_UNSETTLED_CARRY)
+					did_work = true;
+				else if (disp == SIFT_DPART_DEFERRED_CARRY || disp == SIFT_DPART_DEFERRED_PENDING)
 				{
-					if (!pending)
-						pending = sift_spool_budget(build->budget / 16);
-					sift_spool_write(pending, s, sizeof(*s));
+					more = true;
+					remaining_after |= !(pp->before_cursor || pp->after_target);
 				}
 			}
 			else

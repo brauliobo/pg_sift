@@ -58,6 +58,47 @@ typedef struct SiftDerivedDirtyPlan
 	uint64		target_gen;
 } SiftDerivedDirtyPlan;
 
+typedef enum SiftDerivedPartDisp
+{
+	SIFT_DPART_CLEAN_CARRY = 0,
+	SIFT_DPART_UNSETTLED_CARRY,
+	SIFT_DPART_DEFERRED_CARRY,
+	SIFT_DPART_DEFERRED_PENDING,
+	SIFT_DPART_LINEAGE,
+	SIFT_DPART_REBUILD
+} SiftDerivedPartDisp;
+
+static inline SiftDerivedPartDisp
+sift_derived_part_disp(const SiftDerivedPartPlan *pp, bool budget_defer, uint16 *defer_reasons)
+{
+	if (pp->reuse)
+		return SIFT_DPART_CLEAN_CARRY;
+	if (pp->unsettled_carry)
+	{
+		if (defer_reasons != NULL)
+			*defer_reasons |= SIFT_DDEFER_UNSETTLED_CARRY;
+		return SIFT_DPART_UNSETTLED_CARRY;
+	}
+	if (pp->before_cursor || pp->after_target)
+	{
+		if (defer_reasons != NULL)
+			*defer_reasons |= SIFT_DDEFER_CURSOR;
+		return (pp->has_old && pp->covered) ? SIFT_DPART_DEFERRED_CARRY : SIFT_DPART_DEFERRED_PENDING;
+	}
+	if (pp->budget_deferred || budget_defer)
+	{
+		if (defer_reasons != NULL)
+			*defer_reasons |= SIFT_DDEFER_BUDGET;
+		return (pp->has_old && pp->covered) ? SIFT_DPART_DEFERRED_CARRY : SIFT_DPART_DEFERRED_PENDING;
+	}
+	return pp->has_lineage ? SIFT_DPART_LINEAGE : SIFT_DPART_REBUILD;
+}
+
+extern void sift_derived_apply_carried_disp(SiftDerivedPartDisp disp, const SiftDerivedOps *ops,
+											const SiftDerivedLedger *previous, const SiftDerivedSourcePart *s,
+											const SiftDerivedRecord *old, bool by_granule, int *pos,
+											SiftDerivedBuild *build, struct SiftSpool **pending);
+
 extern void sift_derived_dirty_plan_build(Relation heap, Relation index, const SiftDerivedBase *base,
 										  const SiftDerivedOps *ops, const void *spec,
 										  const SiftDerivedLedger *previous, const SiftPlanSnapshot *plan,

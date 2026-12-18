@@ -826,7 +826,6 @@ sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBa
 	const bool	can_range_split = by_granule || part_preagg;
 	const int	n = dplan->nparts;
 	const int	max_workers = derived_refresh_max_workers(heap, index);
-	enum { PART_CLEAN = 0, PART_DIRTY = 1, PART_DEFERRED = 2, PART_UNSETTLED_CARRY = 3, PART_LINEAGE = 4 };
 
 	if (max_workers < 1 || n == 0 || IsInParallelMode() || previous == NULL || previous->n == 0 ||
 		dplan->cursor.granule > 0 || (build->lookup_view != NULL && build->lookup_view->snapshot == NULL))
@@ -845,27 +844,27 @@ sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBa
 	{
 		const SiftDerivedPartPlan *pp = &dplan->parts[i];
 		const SiftDerivedSourcePart *s = &pp->source;
+		const SiftDerivedPartDisp disp =
+			sift_derived_part_disp(pp, cap > 0 && dirty_bytes >= cap && ndirty_parts > 0, defer_reasons);
 
 		parts[i] = *s;
-		if (pp->reuse) { state[i] = PART_CLEAN; continue; }
-		if (pp->unsettled_carry) { state[i] = PART_UNSETTLED_CARRY; *defer_reasons |= SIFT_DDEFER_UNSETTLED_CARRY; continue; }
+		state[i] = (uint8) disp;
+		if (disp == SIFT_DPART_CLEAN_CARRY || disp == SIFT_DPART_UNSETTLED_CARRY)
+			continue;
 		if (pp->before_cursor || pp->after_target)
 		{
-			state[i] = PART_DEFERRED;
 			deferred_before |= pp->before_cursor;
 			deferred_target |= pp->after_target;
-			*defer_reasons |= SIFT_DDEFER_CURSOR;
 			continue;
 		}
 		total_dirty++;
-		if (pp->budget_deferred || (cap > 0 && dirty_bytes >= cap && ndirty_parts > 0))
+		if (disp == SIFT_DPART_DEFERRED_CARRY || disp == SIFT_DPART_DEFERRED_PENDING)
 		{
-			state[i] = PART_DEFERRED;
 			deferred_after = true;
-			*defer_reasons |= SIFT_DDEFER_BUDGET;
 			continue;
 		}
-		if (pp->has_lineage) { state[i] = PART_LINEAGE; continue; }
+		if (disp == SIFT_DPART_LINEAGE)
+			continue;
 		has_patched |= s->patched;
 		if (by_granule)
 			sift_derived_split_dirty_part(pp, i, previous, &split);
@@ -880,7 +879,6 @@ sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBa
 			}
 			dirty_parts[ndirty_parts++] = *s;
 		}
-		state[i] = PART_DIRTY;
 		dirty_bytes += s->part.nbytes;
 		last_dirty_gen = s->part.part_gen;
 		if (can_range_split)
@@ -917,38 +915,23 @@ sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBa
 		build->source_written_bytes = 0;
 		for (int i = 0; i < n; i++)
 		{
-			if (state[i] == PART_CLEAN || (state[i] == PART_DEFERRED && dplan->parts[i].has_old && dplan->parts[i].covered))
-			{
-				int			ppos = sift_derived_lower(previous, parts[i].part.part_gen);
+			const SiftDerivedPartDisp disp = (SiftDerivedPartDisp) state[i];
 
-				sift_derived_carry_records(previous, &parts[i], &ppos, build);
-				if (state[i] == PART_CLEAN)
-					build->reused_batches++, SIFT_PREAGG_STAT_ADD(summary_granules_reused, ops->kind == SIFT_AM_PREAGG ? parts[i].part.ngranules : 0);
-			}
-			else if (state[i] == PART_DEFERRED)
+			if (disp != SIFT_DPART_LINEAGE && disp != SIFT_DPART_REBUILD)
 			{
-				if (ops->merge_part != NULL && previous->n > 0)
-				{
-					if (pending == NULL) pending = sift_spool_budget(build->budget / 16);
-					sift_spool_write(pending, &parts[i], sizeof(parts[i]));
-				}
+				const SiftDerivedRecord *old = (disp == SIFT_DPART_UNSETTLED_CARRY && dplan->parts[i].has_old) ?
+					sift_derived_record(previous, parts[i].part.part_gen) : NULL;
+
+				sift_derived_apply_carried_disp(disp, ops, previous, &parts[i], old, by_granule, NULL, build, &pending);
 			}
-			else if (state[i] == PART_UNSETTLED_CARRY)
-			{
-				sift_derived_carry_unsettled_part(previous, &parts[i], by_granule, build);
-				build->reused_batches++;
-			}
-			else if (state[i] == PART_LINEAGE)
+			else if (disp == SIFT_DPART_LINEAGE)
 			{
 				if (lineage_yielded)
 				{
 					lineage_deferred = true;
 					*defer_reasons |= SIFT_DDEFER_BUDGET;
-					if (ops->merge_part != NULL && previous->n > 0)
-					{
-						if (pending == NULL) pending = sift_spool_budget(build->budget / 16);
-						sift_spool_write(pending, &parts[i], sizeof(parts[i]));
-					}
+					sift_derived_apply_carried_disp(SIFT_DPART_DEFERRED_PENDING, ops, previous, &parts[i],
+													NULL, by_granule, NULL, build, &pending);
 					continue;
 				}
 				const uint64 before_bytes = build->ledger.header.total_derived_bytes, before_scanned = build->scanned_bytes;
