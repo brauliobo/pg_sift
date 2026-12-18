@@ -139,6 +139,7 @@ wal_reserve(pg_atomic_uint64 *bucket, uint64 now, uint64 bytes, int kbps)
 #include "miscadmin.h"
 #include "postmaster/autovacuum.h"
 #include "postmaster/interrupt.h"
+#include "storage/ipc.h"
 #include "storage/procarray.h"
 #include "executor/instrument.h"
 #include "utils/guc.h"
@@ -276,11 +277,26 @@ sift_f2_pace_capture(SiftParPace *out)
 	return true;
 }
 
+/* A helper that an error ends never detaches, and its leader counts only the WAL of the helpers that finish: the exit debits what it wrote */
+static void
+helper_exit(int code, Datum arg)
+{
+	if (par_paced)
+		sift_f2_pace_reset();
+}
+
 void
 sift_f2_pace_attach_parallel(const SiftParPace *p)
 {
+	static bool exit_debits;
+
 	if (p == NULL || !p->paced)
 		return;
+	if (!exit_debits)
+	{
+		before_shmem_exit(helper_exit, (Datum) 0);
+		exit_debits = true;
+	}
 	par_paced = true;
 	par_wal_only = p->wal_only;
 	par_tier = p->tier;
