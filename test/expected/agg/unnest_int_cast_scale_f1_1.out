@@ -4,9 +4,11 @@
 SET client_min_messages = warning;
 -- Format 1: the statements of agg/unnest_int_cast_scale on a Format 1 index, whose answers are the same and whose pushdown differs.
 SET sift.test_create_format1 = on;
+\ir test/common/sql/agg/unnest_int_cast_scale.sql
+-- Shared by agg/unnest_int_cast_scale (Format 2) and agg/unnest_int_cast_scale_f1 (Format 1): scaled numbers in unnest integer casts.
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
-\ir test/common/sql/agg/base.sql
+\ir base.sql
 \set ECHO none
 CREATE TABLE iq (id int, doc jsonb) WITH (autovacuum_enabled = false);
 INSERT INTO iq SELECT i, jsonb_build_object('parts', jsonb_build_array(jsonb_build_object('qty', i % 5)), 'm', jsonb_build_object('a', i % 5)) FROM generate_series(1, 3000) i;

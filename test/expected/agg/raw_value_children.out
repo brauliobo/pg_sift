@@ -6,6 +6,8 @@ SELECT current_setting('sift.test_create_format1', true) IS NOT NULL AS testing 
 \if :testing
 SET sift.test_create_format1 = off;
 \endif
+\ir test/common/sql/agg/raw_value_children.sql
+-- Shared by agg/raw_value_children (Format 2) and agg/raw_value_children_f1 (Format 1): correlated children reading jsonb_each values.
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE facts (id int, dim_a_id int, metrics jsonb, tags_a jsonb);
 INSERT INTO facts
@@ -17,7 +19,7 @@ FROM generate_series(1, 20000) i;
 CREATE INDEX facts_col ON facts USING sift_col (id, dim_a_id, metrics, tags_a) WITH (paths = 'metrics.* float8, tags_a[]{type text}');
 VACUUM (FREEZE, ANALYZE) facts;
 -- The result, or the SQLSTATE and message, with the scan off and on. on: the table scans are off, so a Custom Scan (SiftAgg) runs when the query is one it can run.
-\ir test/common/sql/agg/base.sql
+\ir base.sql
 \set ECHO none
 CREATE FUNCTION check_query(name text, q text) RETURNS TABLE (label text, scan bool, same bool, outcome text) LANGUAGE plpgsql AS $$
 BEGIN

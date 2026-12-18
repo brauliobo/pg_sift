@@ -12,6 +12,8 @@ SELECT current_setting('sift.test_create_format1', true) IS NOT NULL AS testing 
 \if :testing
 SET sift.test_create_format1 = off;
 \endif
+\ir test/common/sql/agg/cost/losers.sql
+-- Shared by agg/cost/losers (Format 2) and agg/cost/losers_f1 (Format 1): b-tree vs scan pricing for entity lists.
 SET max_parallel_workers_per_gather = 0;
 -- one build process and the statistics of every row: the plans of the lists near a tie follow neither how workers split the rows of the build nor the rows ANALYZE samples
 SET max_parallel_maintenance_workers = 0;
