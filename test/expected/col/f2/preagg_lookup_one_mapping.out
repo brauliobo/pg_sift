@@ -1,0 +1,8 @@
+\set ECHO none
+source|t|t
+coverage|t
+unreferenced|t
+no rewrite|t|t
+one mapping|t|t
+bounded work|t|t
+integrity|t|t

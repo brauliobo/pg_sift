@@ -667,7 +667,8 @@ damaged:
 }
 
 bool
-sift_derived_list_slots_current(SiftDerivedListPart *lookup, uint32 count, Relation base, const SiftColSchema *schema, Snapshot snap)
+sift_derived_list_slots_current(SiftDerivedListPart *lookup, uint32 first_slot, uint32 nslots, Relation base,
+								const SiftColSchema *schema, Snapshot snap)
 {
 	Relation index = lookup->source;
 	const SiftPreaggIndexOptions *options = (const SiftPreaggIndexOptions *) index->rd_options;
@@ -677,7 +678,7 @@ sift_derived_list_slots_current(SiftDerivedListPart *lookup, uint32 count, Relat
 	if (!lookup->deps_loaded)
 		sift_derived_list_load_deps(lookup);
 	if ((lookup->deps_v2_hdr != NULL && (lookup->deps_v2_hdr->flags & SIFT_LDEP_HDR_BYPASS_ONLY)) ||
-		(lookup->dependent != NULL && pg_popcount((const char *) lookup->dependent, sift_derived_list_dependency_bytes(count)) == 0))
+		(lookup->dependent != NULL && pg_popcount((const char *) lookup->dependent, sift_derived_list_dependency_bytes(lookup->part->hdr.ngranules)) == 0))
 		return true;
 	if (!list || (!lookup->refs && !lookup->deps_v2_slots))
 		return false;
@@ -690,7 +691,7 @@ sift_derived_list_slots_current(SiftDerivedListPart *lookup, uint32 count, Relat
 	MemoryContextSwitchTo(old);
 	const bool ok = cache && sift_derived_list_matches_view(lookup,
 		&(SiftDerivedListBuildView) {.snapshot = cache->snap,.header = cache->h,.where = (char *) cache->r.where}) &&
-		sift_derived_list_refs_current(lookup, 0, lookup->part->hdr.ngranules, cache, false);
+		sift_derived_list_refs_current(lookup, first_slot, nslots, cache, false);
 
 	if (cache)
 		sift_derived_cache_close(cache, AccessShareLock);
@@ -772,39 +773,6 @@ sift_derived_list_refs_current(const SiftDerivedListPart *src, uint32 first_slot
 							   SiftDerivedListCache *cache, bool require_same_route)
 {
 	return sift_lookup_refs_current_rdep(src, first_slot, nslots, cache, require_same_route);
-}
-
-bool
-sift_derived_list_part_current(const SiftListLookupSource *source, int ncols, SiftDerivedListBuildView *view,
-							   const SiftDerivedListPart *src, uint32 first_slot, uint32 nslots,
-							   struct SiftJournalVerdict *verdict, bool *stamps_current)
-{
-	SiftDerivedListCache *cache;
-
-	*stamps_current = false;
-	if (view == NULL || view->snapshot == NULL || !sift_derived_list_matches_view(src, view))
-		return false;
-	if (sift_derived_list_stamps_current(verdict, src, view->snapshot))
-	{
-		*stamps_current = true;
-		return true;
-	}
-	if (view->cache_failed)
-		return false;
-	if (view->cache != NULL && view->cache->ncols == ncols)
-		cache = view->cache;
-	else
-	{
-		cache = sift_derived_cache_open(source, ncols, view, NULL, view->cx ? view->cx : CurrentMemoryContext, NULL);
-		if (cache == NULL)
-		{
-			view->cache_failed = true;
-			return false;
-		}
-		if (view->cache == NULL)
-			view->cache = cache;
-	}
-	return sift_derived_list_refs_current(src, first_slot, nslots, cache, true);
 }
 
 static void
@@ -896,6 +864,26 @@ sift_lookup_granule_current_rdep(const SiftDerivedListPart *src, uint32 g,
 	}
 }
 
+static bool
+slot_current(const SiftDerivedListPart *src, uint32 g, SiftDerivedListCache *cache, bool require_same_route,
+			 const uint8 *dirty_bm)
+{
+	bool		route_changed = false;
+	bool		unchanged;
+
+	if (dirty_bm != NULL && (dirty_bm[g >> 3] & (1U << (g & 7))) == 0)
+	{
+		SIFT_PREAGG_STAT_ADD(lookup_exact_matches, 1);
+		return true;
+	}
+	unchanged = !sift_derived_list_granule_dependent(src, g) ||
+		sift_derived_list_refs_match(src, g, cache, require_same_route ? &route_changed : NULL);
+	if (unchanged && !route_changed)
+		SIFT_PREAGG_STAT_ADD(lookup_exact_matches, 1);
+	MemoryContextReset(cache->scratch_cx);
+	return unchanged && !route_changed;
+}
+
 bool
 sift_lookup_refs_current_rdep(const SiftDerivedListPart *src,
 							  uint32 first_slot, uint32 nslots,
@@ -903,49 +891,45 @@ sift_lookup_refs_current_rdep(const SiftDerivedListPart *src,
 							  bool require_same_route)
 {
 	const uint32 ng = src->part->hdr.ngranules;
-	const SiftLookupDirtyView *dirty = sift_derived_list_dirty_view(cache, &src->hdr);
-	uint8	   *dirty_bm = NULL;
-	uint32		nchanged = 0;
+	uint8	   *dirty_bm;
+	uint32		nchanged;
+	bool		current = true;
 
 	if ((uint64) first_slot + nslots > ng)
 		return false;
-	if (sift_lookup_rdep_dirty_granules(src, ng, dirty, &dirty_bm, &nchanged))
-	{
-		for (uint32 g = first_slot; g < first_slot + nslots; g++)
-		{
-			bool		route_changed = false;
-			bool		unchanged;
-
-			if ((dirty_bm[g >> 3] & (1U << (g & 7))) == 0)
-			{
-				SIFT_PREAGG_STAT_ADD(lookup_exact_matches, 1);
-				continue;
-			}
-			unchanged = !sift_derived_list_granule_dependent(src, g) ||
-				sift_derived_list_refs_match(src, g, cache, require_same_route ? &route_changed : NULL);
-			if (unchanged && !route_changed)
-				SIFT_PREAGG_STAT_ADD(lookup_exact_matches, 1);
-			MemoryContextReset(cache->scratch_cx);
-			if (!unchanged || (require_same_route && route_changed))
-			{
-				pfree(dirty_bm);
-				return false;
-			}
-		}
+	(void) sift_lookup_rdep_dirty_granules(src, ng, sift_derived_list_dirty_view(cache, &src->hdr), &dirty_bm, &nchanged);
+	for (uint32 g = first_slot; current && g < first_slot + nslots; g++)
+		current = slot_current(src, g, cache, require_same_route, dirty_bm);
+	if (dirty_bm != NULL)
 		pfree(dirty_bm);
-		return true;
-	}
-	for (uint32 g = first_slot; g < first_slot + nslots; g++)
-	{
-		bool		route_changed = false;
-		const bool	unchanged = !sift_derived_list_granule_dependent(src, g) ||
-			sift_derived_list_refs_match(src, g, cache, require_same_route ? &route_changed : NULL);
+	return current;
+}
 
-		if (unchanged && !route_changed)
-			SIFT_PREAGG_STAT_ADD(lookup_exact_matches, 1);
-		MemoryContextReset(cache->scratch_cx);
-		if (!unchanged || (require_same_route && route_changed))
-			return false;
+uint8 *
+sift_derived_list_stale_slots(const SiftListLookupSource *source, int ncols, SiftDerivedListBuildView *view,
+							  const SiftDerivedListPart *src, struct SiftJournalVerdict *verdict)
+{
+	const uint32 ng = src->part->hdr.ngranules;
+	SiftDerivedListCache *cache;
+	uint8	   *stale;
+	uint8	   *dirty_bm;
+	uint32		nchanged;
+
+	if (view == NULL || view->snapshot == NULL || !sift_derived_list_matches_view(src, view))
+		return NULL;
+	stale = palloc0(ng / 8 + 1);
+	if (sift_derived_list_stamps_current(verdict, src, view->snapshot))
+		return stale;
+	if ((cache = sift_derived_list_view_cache(source, ncols, view)) == NULL)
+	{
+		pfree(stale);
+		return NULL;
 	}
-	return true;
+	(void) sift_lookup_rdep_dirty_granules(src, ng, sift_derived_list_dirty_view(cache, &src->hdr), &dirty_bm, &nchanged);
+	for (uint32 g = 0; g < ng; g++)
+		if (!slot_current(src, g, cache, true, dirty_bm))
+			stale[g >> 3] |= 1U << (g & 7);
+	if (dirty_bm != NULL)
+		pfree(dirty_bm);
+	return stale;
 }

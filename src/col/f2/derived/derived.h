@@ -544,6 +544,15 @@ extern bool sift_derived_refresh(Relation heap, Relation index, const SiftDerive
 extern bool sift_derived_quarantine_guard(Relation index, SiftSubxactFn fn, void *arg,
 										  MemoryContext run_cx, const char *what);
 
+#define SIFT_DERIVED_LOOKUP_STAMPS (UINT32_C(1) << 9)
+
+static inline void
+sift_derived_certify_lookup(SiftDerivedRecord *record, const SiftConnStamp stamps[2])
+{
+	record->link.flags |= SIFT_DERIVED_LOOKUP_STAMPS;
+	memcpy(record->lookup_stamp, stamps, sizeof(record->lookup_stamp));
+}
+
 static inline void
 sift_derived_apply_lookup_cert(const SiftDerivedLedger *ledger, const SiftDerivedRecord *record,
 							   SiftConnStamp *entity_stamp, SiftConnStamp *lookup_stamp)
@@ -553,7 +562,7 @@ sift_derived_apply_lookup_cert(const SiftDerivedLedger *ledger, const SiftDerive
 		*entity_stamp = ledger->certified_lookup[0];
 		*lookup_stamp = ledger->certified_lookup[1];
 	}
-	else if (record != NULL && (record->link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | (UINT32_C(1) << 9))))
+	else if (record != NULL && (record->link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_LOOKUP_STAMPS)))
 	{
 		*entity_stamp = record->lookup_stamp[0];
 		*lookup_stamp = record->lookup_stamp[1];

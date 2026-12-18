@@ -62,6 +62,7 @@ typedef struct PackedPreaggSource
 	bool		batch_dv;
 	bool		can_carry;
 	bool		lookup_current;
+	const uint8 *lookup_stale;
 } PackedPreaggSource;
 
 typedef struct PriorSourceCache
@@ -104,6 +105,9 @@ packed_source(Relation index, const SiftDerivedRecord *old, const SiftPreaggInde
 		source.preagg = source.lookup->preagg;
 		source.lookup_current = sift_derived_list_stamps_current(build->previous->verdict, source.lookup,
 			build->lookup_view->snapshot);
+		if (!source.lookup_current)
+			source.lookup_stale = sift_derived_list_stale_slots(&spec->lookup, spec->plan.ncols, build->lookup_view,
+																dlp, build->previous->verdict);
 	}
 	else if (spec->granularity != SIFT_PREAGG_GRANULE)
 		source.preagg = (old->link.flags & SIFT_DERIVED_PART_PARTIALS) ?
@@ -145,6 +149,23 @@ ensure_prior_source(PriorSourceCache *cache, Relation index, const SiftDerivedRe
 }
 
 static bool
+lookup_stale_at(const PackedPreaggSource *prior, const SiftDerivedRecord *rec, uint32 g)
+{
+	const uint32 pslot = sift_derived_range_slot(sift_derived_payload_range(rec), g);
+
+	return prior->lookup != NULL && !prior->lookup_current &&
+		(prior->lookup_stale == NULL || (prior->lookup_stale[pslot >> 3] & (1U << (pslot & 7))) != 0);
+}
+
+static uint32
+lookup_stale_end(const PackedPreaggSource *prior, const SiftDerivedRecord *rec, uint32 from, uint32 to)
+{
+	while (to > from && !lookup_stale_at(prior, rec, to - 1))
+		to--;
+	return to;
+}
+
+static bool
 granule_clean_in_prior(const PackedPreaggSource *prior, const SiftDerivedRecord *rec,
 					   const SiftPreaggPartInput *input, const SiftPreaggIndexSpec *spec, uint32 g)
 {
@@ -157,6 +178,8 @@ granule_clean_in_prior(const PackedPreaggSource *prior, const SiftDerivedRecord 
 
 	if (!prior->batch_dv && prior->dv != NULL &&
 		sift_dv_granule(prior->dv, g) != NULL && sift_dv_granule(prior->dv, g)->ndead > 0)
+		return false;
+	if (lookup_stale_at(prior, rec, g))
 		return false;
 	return sift_dv_granule_equal(prior->dv, prior->batch_dv ? pslot : g, input->dv, g) &&
 		sift_preagg_cd_equal(sift_preagg_cd_slot(prior->cd, pslot), cur_cd);
@@ -175,8 +198,8 @@ range_clean_in_plan(const uint64 *dirty_bits, uint32 start, uint32 end)
 }
 
 static void
-emit_carried_slice(const SiftDerivedRecord *reuse, SiftDerivedRecord record,
-				   const SiftGranuleDesc *dir, uint32 run_start, uint32 run_end, SiftDerivedBuild *build)
+emit_carried_slice(const SiftDerivedRecord *reuse, SiftDerivedRecord record, const SiftGranuleDesc *dir,
+				   uint32 run_start, uint32 run_end, bool certify, SiftDerivedBuild *build)
 {
 	const SiftDerivedPayloadRange range = sift_derived_payload_range(reuse);
 	const uint32 span = run_end - run_start;
@@ -188,6 +211,8 @@ emit_carried_slice(const SiftDerivedRecord *reuse, SiftDerivedRecord record,
 
 	kept.link.flags = (kept.link.flags & ~SIFT_DERIVED_UNSETTLED_DV) |
 		(carry_unsettled ? SIFT_DERIVED_UNSETTLED_DV : 0) | SIFT_DERIVED_BATCH_DV;
+	if (certify)
+		sift_derived_certify_lookup(&kept, build->lookup_view->stamps.stamp);
 	if (!full)
 	{
 		uint64		rows = 0;
@@ -426,7 +451,8 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 					{
 						const bool	can_slice = sift_format_write_ceiling >= SIFT_F2_FMT_2_4 &&
 							prior.src.batch_dv && prior.src.part_ngranules <= UINT16_MAX &&
-							!has_images && (spec->lookup.decl == NULL || prior.src.lookup_current);
+							!has_images && (spec->lookup.decl == NULL || by_granule || prior.src.lookup_current);
+						const bool	certify = prior.src.lookup != NULL && !prior.src.lookup_current;
 						uint32		clean_end = start;
 
 						while (clean_end < r_stop &&
@@ -434,29 +460,17 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 							clean_end++;
 						if (clean_end == r_stop && start == range.logical_start && r_stop == r_end)
 						{
-							bool		lookup_ok = prior.src.lookup == NULL || prior.src.lookup_current;
-							bool		stamps_current = true;
-
-							if (!lookup_ok)
-								lookup_ok = sift_derived_list_part_current(&spec->lookup, spec->plan.ncols,
-																		   build->lookup_view, prior.src.lookup,
-																		   range.physical_start, range.len,
-																		   build->previous->verdict, &stamps_current);
-							(void) stamps_current;
-							if (lookup_ok)
-							{
-								emit_carried_slice(&prior.rec, record, dir, start, r_stop, build);
-								g = r_stop;
-								MemoryContextSwitchTo(outer);
-								MemoryContextReset(batch_cx);
-								continue;
-							}
+							emit_carried_slice(&prior.rec, record, dir, start, r_stop, certify, build);
+							g = r_stop;
+							MemoryContextSwitchTo(outer);
+							MemoryContextReset(batch_cx);
+							continue;
 						}
 						if (can_slice)
 						{
 							if (clean_end > start)
 							{
-								emit_carried_slice(&prior.rec, record, dir, start, clean_end, build);
+								emit_carried_slice(&prior.rec, record, dir, start, clean_end, certify, build);
 								g = clean_end;
 								MemoryContextSwitchTo(outer);
 								MemoryContextReset(batch_cx);
@@ -466,6 +480,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 							while (stop < r_stop &&
 								   !granule_clean_in_prior(&prior.src, &prior.rec, &input, spec, stop))
 								stop++;
+							stop = Max(stop, lookup_stale_end(&prior.src, &prior.rec, stop, r_stop));
 						}
 						else
 							stop = r_stop;

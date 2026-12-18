@@ -193,6 +193,17 @@ SELECT 'real_lookup_change',
        pg_temp.derived_clean('gr_lookup_pa') AS clean,
        pg_temp.derived_same(:'lookup_q') AS exact;
 
+-- 4b. Two stale entities with a clean granule between them: the rebuilt range copies the clean granule's cells
+SELECT backend_visits AS cells0 FROM sift._test_phases()
+WHERE phase_id = 'col.preagg.section_cells' AND unit = 'count' AND resource_id = 'cells.visits' \gset
+UPDATE gr_entities SET etype = 't0' WHERE entity_id IN (13, 15);
+SELECT sift.maintain('gr_lookup_pa') \g /dev/null
+SELECT 'stale_pair_copies_between', backend_visits > :cells0 AS copied,
+       pg_temp.derived_clean('gr_lookup_pa') AS clean,
+       pg_temp.derived_same(:'lookup_q') AS exact
+FROM sift._test_phases()
+WHERE phase_id = 'col.preagg.section_cells' AND unit = 'count' AND resource_id = 'cells.visits';
+
 -- 5. Repeated single-row deletes must not monotonically bloat relation size
 SELECT pg_relation_size('gr_plain_pa') AS plain_sz0,
        (SELECT sum(bytes) FROM sift.parts('gr_plain_pa')) AS plain_data0 \gset

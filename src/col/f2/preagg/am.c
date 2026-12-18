@@ -309,11 +309,14 @@ sift_preagg_index_source_current(Relation index, const SiftDerivedBase *base, co
 	if (!current && ((lookup.hdr.flags & SIFT_DERIVED_LIST_REFS) || sift_part_section(part, SEC_LOOKUP_DEPS) != NULL) && base != NULL)
 	{
 		SiftDerivedListPart *dlp = sift_derived_list_open(index, part);
+		const SiftDerivedPayloadRange range = sift_derived_payload_range(old);
+		const uint32 nslots = range.len > 0 ? range.len : part->hdr.ngranules;
+
 		if (sift_derived_list_mvcc_bypass(dlp, snap))
 		{
-			current = sift_derived_list_slots_current(dlp, part->hdr.ngranules, base->rel, base->store->schema, snap);
+			current = sift_derived_list_slots_current(dlp, range.physical_start, nslots, base->rel, base->store->schema, snap);
 			if (current)
-				SIFT_PREAGG_STAT_ADD(lookup_exact_matches, part->hdr.ngranules);
+				SIFT_PREAGG_STAT_ADD(lookup_exact_matches, nslots);
 			sift_derived_list_unlock(dlp);
 		}
 		sift_derived_list_close(dlp);
