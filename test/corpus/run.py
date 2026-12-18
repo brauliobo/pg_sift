@@ -7,10 +7,12 @@ backend of the "on" run the plan is then explained: the Custom Scan (Sift...) no
 is the plan slug of the statement; test/corpus/plans.tsv pins it, so a statement that stops being engaged (or starts) fails until the file is updated in the same change
 (--update rewrites it: read the diff). Libpq environment as for psql (PGHOST, PGPORT, PGUSER, PGDATABASE). Exit 1 on a difference, an error or a plan that is not the pinned one.
 """
-import fnmatch, glob, hashlib, os, re, shutil, subprocess, sys, tempfile, threading
+import decimal, fnmatch, glob, hashlib, os, re, shutil, subprocess, sys, tempfile, threading
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BASE = "set statement_timeout='90s'; set extra_float_digits=-5; set max_parallel_workers_per_gather=0; set jit=off; set work_mem='256MB';"
+# significant digits a float column prints at extra_float_digits=-5; PostgreSQL's float sum depends on the order of the rows (sift's on no order), so the two may round a tie apart by one unit there
+FLOAT_DIGITS = {"double precision": 10, "real": 1}
 OFF = ("set sift.enable_agg=off; set sift.enable_col_scan=off; set sift.enable_scan=off;")
 ON = "set sift.enable_agg=on;" + os.environ.get("CORPUS_ON_SET", "")
 
@@ -109,6 +111,8 @@ def script(cases, mode, out):
         s.append("begin;" if c["txn"] else "")
         s.append(st + ";")
         s += ["\\if :ERROR", "\\o", "\\echo @@ERR %d :LAST_ERROR_MESSAGE" % i, "\\endif", "\\o"]
+        if mode == "off":
+            s += ["\\o %s/type.%d" % (out, i), "\\gdesc", "\\o"]
         if c["txn"]:
             s.append("rollback;")
         if mode == "on":
@@ -136,6 +140,38 @@ def run(cases, mode, out, errs, bad):
 
 def rows(path):
     return sorted(re.sub(r"\s+$", "", l) for l in open(path).read().splitlines() if l.strip())
+
+
+def float_digits(path):
+    """column index -> significant digits printed, for the float columns of the result described by \\gdesc in path"""
+    if not os.path.exists(path):
+        return {}
+    types = [l.rsplit("|", 1)[-1] for l in open(path).read().splitlines() if "|" in l]
+    return {i: FLOAT_DIGITS[t] for i, t in enumerate(types) if t in FLOAT_DIGITS}
+
+
+def float_close(x, y, digits):
+    """two printed floats at most one unit apart in their last significant digit"""
+    try:
+        dx, dy = decimal.Decimal(x), decimal.Decimal(y)
+    except decimal.InvalidOperation:
+        return False
+    if not (dx.is_finite() and dy.is_finite()):
+        return False
+    unit = decimal.Decimal(1).scaleb(max(dx.adjusted(), dy.adjusted()) - digits + 1)
+    return abs(dx - dy) <= unit
+
+
+def same_rows(ro, rn, fdig):
+    if ro == rn:
+        return True
+    if len(ro) != len(rn) or not fdig:
+        return False
+    for a, b in zip(ro, rn):
+        ca, cb = a.split("|"), b.split("|")
+        if len(ca) != len(cb) or any(x != y and (i not in fdig or not float_close(x, y, fdig[i])) for i, (x, y) in enumerate(zip(ca, cb))):
+            return False
+    return True
 
 
 def plan_of(text):
@@ -342,7 +378,7 @@ def check(a, out, here=HERE):
         if missing:
             bad.append("%s: missing %s output file" % (s, "/".join(missing)))
             continue
-        if ro != rn:
+        if not same_rows(ro, rn, float_digits(os.path.join(out, "type.%d" % ei))):
             bad.append("%s: ROWS differ (%d off, %d on): %s" % (s, len(ro), len(rn), " || ".join(x[:60] for x in [l for l in rn if l not in set(ro)][:2] + [l for l in ro if l not in set(rn)][:2])))
         if plan_err is not None:
             bad.append("%s: %s" % (s, plan_err))
@@ -410,6 +446,9 @@ for t in targets:
             open(t, "w").write("")
         elif mode == "row_mismatch" and kind == "on" and idx == 1:
             open(t, "w").write("WRONG\\n")
+        elif mode.startswith("float_") and idx == 1:
+            on = {"float_tie": "537.4457813", "float_far": "537.4457814", "float_numeric": "537.4457813"}[mode]
+            open(t, "w").write("0|%s\\n" % (on if kind == "on" else "537.4457812"))
         else:
             open(t, "w").write("1\\n")
     elif kind == "plan":
@@ -424,6 +463,8 @@ for t in targets:
             open(t, "w").write("Custom Scan (Sift Ordered Scan)\\nsingle:t\\n")
         else:
             open(t, "w").write("Seq Scan on events\\nsingle:f:cost\\n")
+    elif kind == "type" and mode.startswith("float_") and idx == 1:
+        open(t, "w").write("dow|integer\\navg|%s\\n" % ("numeric" if mode == "float_numeric" else "double precision"))
 sys.exit(0)
 """)
         os.chmod(psql_stub, 0o755)
@@ -458,6 +499,8 @@ sys.exit(0)
             ("bad_major", ["--update", "--jobs", "1"], "", "major version lookup failed"),
             ("arm_err", ["--update", "--jobs", "1"], "", "ERROR off=- on=simulated runtime error"),
             ("row_mismatch", ["--update", "--jobs", "1"], "", "ROWS differ"),
+            ("float_far", ["--update", "--jobs", "1"], "", "ROWS differ"),
+            ("float_numeric", ["--update", "--jobs", "1"], "", "ROWS differ"),
             ("ok", ["--no-plans", "--update", "--jobs", "1"], "", "cannot be combined with --no-plans"),
             ("ok", ["--only", "c_ok", "--update", "--jobs", "1"], "", "--update with --only"),
             ("ok", ["--only", "no_such_slug", "--jobs", "1"], "", "no statements matched"),
@@ -467,6 +510,10 @@ sys.exit(0)
             assert rc != 0, "expected failure for %s %s" % (mode, args)
             assert want in msg, "expected %r in output for %s, got: %s" % (want, mode, msg)
             assert after == orig, "pins mutated on failure %s %s" % (mode, args)
+
+        # A float8 one unit apart in the 10th digit: an order-dependent sum on either side of a rounding tie
+        rc, msg, _, _, _ = run_case("float_tie", ["--no-plans", "--jobs", "1"])
+        assert rc == 0, "expected float_tie to pass: " + msg
 
         # Genuine empty row files (existing 0-byte off/on) succeed and preserve ~, other format, and @major
         rc, msg, after, orig, pf = run_case("empty_rows", ["--update", "--jobs", "1"])

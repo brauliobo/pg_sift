@@ -9,7 +9,7 @@ Every statement runs twice, each time in a **new backend** (`\connect`, so no ca
 
 It fails when
 
-- the sorted rows differ (`extra_float_digits=-5`), or a statement errors;
+- the sorted rows differ (`extra_float_digits=-5`), or a statement errors. A `float8` or `float4` column may differ by one unit in its last printed digit: PostgreSQL's float `sum` and `avg` add in the order of the rows (another order, or a parallel plan, moves the last bits), while sift's add in no order (`sift.agg_exact_float`, docs/ARCHITECTURE.md), so the two can round a tie apart;
 - the **plan slug** is not the pinned one in `plans.tsv` (each row explicitly marks `both` when Format 2.0 and Format 1 match, `split` when they differ, or `f2`/`f1` for a single format): the Custom Scan (Sift...) nodes of `explain (costs off)` and the verdict of `sift.explain_why` per arm (`t` used, `f:SLUG` refused). A statement that stops engaging, starts engaging, or is refused for another reason is a failure. Changing the set is allowed with `scripts/run/corpus.sh --update` (or `--format f1 --update` for Format 1) **in the same commit**: read the diff of `plans.tsv`, a statement that left the engaged set is a regression unless the change says so.
 
 A node `~` in `plans.tsv` leaves a statement whose engagement is a cost call that differs across majors unpinned (rows are still compared); `--update` keeps it.
