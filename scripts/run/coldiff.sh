@@ -59,7 +59,7 @@ REPO=$(cd "$(dirname "$0")/../.." && pwd)
 export SIFT_TMP=${SIFT_TMP:-/tmp/sift-arch}
 OUT=$SIFT_TMP/coldiff
 SUITE=all CORPUS= ROWS=20000 STORES= BENCH= BENCH_WORKERS=0 RUNS=5 STRICT= KEEP= NOINDEX= MUTATE= SELFTEST= SEED=0 FIXROWS= DEFAULT_COSTS=0 CAPABILITY=0 REL=1e-9 ABS=1e-12
-FORMAT=f2 JOBS=2 VARIANTS= SCENARIOS= FAST= SIFTCHECK= DUPLICATES= SLICES= COL_AM= COL_INDEX= VERBOSE= TBL= SLICE_K=1 SLICE_N=1 LIST= FAILFAST=
+FORMAT= JOBS=2 VARIANTS= SCENARIOS= FAST= SIFTCHECK= DUPLICATES= SLICES= COL_AM= COL_INDEX= VERBOSE= TBL= SLICE_K=1 SLICE_N=1 LIST= FAILFAST=
 COL_PATHS='attributes->channel text, attributes->normalized bool, attributes->weight float8, attributes->tier text, attributes->code astext, metrics.* float8, items[]{category text, sku text, kind text, qty int4, price float8, discount float8}, notes[]{type text, author_kind text}'
 ANALYTICS_DIR=${SIFT_ANALYTICS_DIR:-$REPO/bench/sql/analytics}
 QUERIES=
@@ -79,6 +79,7 @@ while (( $# )); do
 done
 [[ $SUITE == fixtures || $SUITE == analytics || $SUITE == all ]] || { sed -n '2,53p' "$0"; exit 1; }
 . "$REPO/test/col/format.sh"
+: "${FORMAT:=$(format_default)}"
 format_valid "$FORMAT" || { sed -n '2,53p' "$0"; exit 1; }
 [[ -z $FAST ]] || { : "${VARIANTS:=on,on-par}" "${SCENARIOS:=dml,abort,vacuum}" "${FIXROWS:=1500}" "${SLICES:=3}"; SIFTCHECK=1; [[ $SUITE != all ]] || SUITE=fixtures; }
 : "${VARIANTS:=off-par,on,on-par,on-scalar,on-par-scalar}" "${SCENARIOS:=all}" "${FIXROWS:=4000}" "${SLICES:=1}"

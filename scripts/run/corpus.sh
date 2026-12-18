@@ -15,7 +15,7 @@
 # Runs on the cluster of scripts/pgtest.sh (SIFT_TMP, SIFT_PORT; installed and started) like scripts/run/exec-budget.sh; scripts/run/corpus-local.sh brings its own.
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
-ROWS=20000 ONLY='*' UPDATE= KEEP= FORMAT=f2 TABLE= SELFTEST=
+ROWS=20000 ONLY='*' UPDATE= KEEP= FORMAT= TABLE= SELFTEST=
 while (( $# )); do
 	case $1 in
 		--only) ONLY=$2; shift ;; --rows) ROWS=$2; shift ;; --update) UPDATE=1 ;; --keep) KEEP=1 ;; --format) FORMAT=$2; shift ;; --table) TABLE=1 ;; --selftest) SELFTEST=1 ;;
@@ -23,6 +23,7 @@ while (( $# )); do
 	esac
 	shift
 done
+. "$REPO/test/col/format.sh"
 if [[ -n $SELFTEST ]]; then
 	bad_cli() {
 		local msg=$1; shift
@@ -36,16 +37,21 @@ if [[ -n $SELFTEST ]]; then
 	bad_cli "--only foo --update was accepted" --only foo --update
 	bad_cli "--rows 0 was accepted" --rows 0
 	bad_cli "unknown --format was accepted" --format bogus
+	[[ $(SIFT_TEST_FORMAT= SIFT_FORMAT= format_default) == f2 ]] || { echo "corpus selftest: empty env did not default to f2" >&2; exit 1; }
+	[[ $(SIFT_TEST_FORMAT= SIFT_FORMAT=1 format_default) == f1 ]] || { echo "corpus selftest: SIFT_FORMAT=1 did not default to f1" >&2; exit 1; }
+	[[ $(SIFT_TEST_FORMAT=release SIFT_FORMAT=1 format_default) == release ]] || { echo "corpus selftest: SIFT_TEST_FORMAT did not override SIFT_FORMAT" >&2; exit 1; }
+	format_check_flavor f2 f strict 2>/dev/null && { echo "corpus selftest: strict mode accepted f2 on release library" >&2; exit 1; }
+	format_check_flavor f1 f strict 2>/dev/null && { echo "corpus selftest: strict mode accepted f1 on release library" >&2; exit 1; }
+	format_check_flavor release t strict 2>/dev/null && { echo "corpus selftest: strict mode accepted release on testing library" >&2; exit 1; }
+	format_check_flavor release f strict || { echo "corpus selftest: strict mode refused release on release library" >&2; exit 1; }
 	python3 -I "$REPO/test/corpus/run.py" --selftest
 	echo "corpus selftest: ok"
 	exit 0
 fi
-case $FORMAT in
-	f2) CREATE_FORMAT1=off PLANS=plans.tsv ;;
-	f1) CREATE_FORMAT1=on PLANS=plans-f1.tsv ;;
-	release) CREATE_FORMAT1= PLANS=plans.tsv ;;
-	*) echo "corpus: unknown format $FORMAT (f2, f1 or release)" >&2; exit 1 ;;
-esac
+: "${FORMAT:=$(format_default)}"
+format_valid "$FORMAT" || { echo "corpus: unknown format $FORMAT (f2, f1 or release)" >&2; exit 1; }
+FMT_OPT=$(format_pgoptions "$FORMAT")
+PLANS=$(format_pin_file "$FORMAT" plans.tsv plans-f1.tsv)
 [[ $ROWS =~ ^[1-9][0-9]*$ ]] || { echo "corpus: --rows must be a positive integer (got $ROWS)" >&2; exit 1; }
 [[ -z $TABLE || -z $UPDATE ]] || { echo "corpus: --table pins no plans, --update has nothing to record" >&2; exit 1; }
 [[ $ROWS == 20000 || -z $UPDATE ]] || { echo "corpus: --rows $ROWS pins no plans, --update needs --rows 20000" >&2; exit 1; }
@@ -62,12 +68,8 @@ t0=$SECONDS
 psql -X -qAt -c "DROP DATABASE IF EXISTS $DB WITH (FORCE)" -c "CREATE DATABASE $DB" >/dev/null
 export PGDATABASE=$DB PGOPTIONS="${PGOPTIONS:-} -c client_min_messages=warning"
 testing=$(psql -X -qAt -c "CREATE EXTENSION pg_sift" -c "SELECT current_setting('sift.test_create_format1', true) IS NOT NULL" | tail -1)
-if [[ $FORMAT == release && $testing == t ]]; then
-	echo "corpus: --format release needs the release library (SIFT_TESTING= scripts/pgtest.sh install), this cluster has the testing one" >&2; exit 1
-elif [[ $FORMAT != release && $testing != t ]]; then
-	echo "corpus: --format $FORMAT needs the testing library (scripts/pgtest.sh install), this cluster has the release one" >&2; exit 1
-fi
-[[ -z $CREATE_FORMAT1 ]] || export PGOPTIONS="$PGOPTIONS -c sift.test_create_format1=$CREATE_FORMAT1"
+format_check_flavor "$FORMAT" "$testing" strict || exit 1
+[[ -z $FMT_OPT ]] || export PGOPTIONS="$PGOPTIONS $FMT_OPT"
 psql -X -q -v ON_ERROR_STOP=1 -v n_events="$ROWS" -f "$REPO/test/corpus/lab.sql" ${TABLE:+-f "$REPO/test/corpus/table.sql"} >/dev/null
 echo "corpus: lab of $ROWS events (${FORMAT}${TABLE:+, sift_table}) loaded in $((SECONDS - t0)) s" >&2
 t1=$SECONDS

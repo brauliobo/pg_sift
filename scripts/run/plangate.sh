@@ -50,7 +50,7 @@ set -euo pipefail
 
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 export SIFT_TMP=${SIFT_TMP:-/tmp/sift-arch}
-ROWS=30000 SEED=1 RUNS=3 JOBS= ONLY= WARN= UPDATE= KEEP= LANE=stock TABLE= CAL= PLAN= SELFTEST= AREAS_RUN= FORMAT=f2
+ROWS=30000 SEED=1 RUNS=3 JOBS= ONLY= WARN= UPDATE= KEEP= LANE=stock TABLE= CAL= PLAN= SELFTEST= AREAS_RUN= FORMAT=
 AREAS='star clickbench coexist jsonb table bm25 gpu bench smoke'
 DB=${PLANGATE_DB:-sift_plangate}
 
@@ -150,11 +150,10 @@ merge_calibrate_files() {
 		/^#/ || !($2 == "known") { print; next } { print $1, $2, ($1 in worst) ? worst[$1] : $3 }' "$out_led" "$old_cal" >"$out_cal"
 }
 
+. "$REPO/test/col/format.sh"
 # the setting of a session that makes the indexes of the --format (empty for release: the release library has none), and the bands file of the format
-format_setting() {
-	case $1 in f2) echo '-c sift.test_create_format1=off' ;; f1) echo '-c sift.test_create_format1=on' ;; release) ;; *) echo "plangate: unknown format $1 (f2, f1 or release)" >&2; return 1 ;; esac
-}
-format_bands() { [[ $1 == f1 ]] && echo bands-f1.tsv || echo bands.tsv; }
+format_setting() { format_pgoptions "$1"; }
+format_bands() { format_pin_file "$1" bands.tsv bands-f1.tsv; }
 
 # the areas of a --slice as the list the runner takes: empty for every shape (all), else the areas themselves; fails on a name that is none
 slice_areas() {
@@ -221,19 +220,24 @@ if [[ -n $SELFTEST ]]; then
 
 	# end-to-end staged publication and failure rollback via stubbed pgtest.sh
 	w="$d/work"
-	mkdir -p "$w/scripts/run" "$w/test/plan" "$d/stmp"
+	mkdir -p "$w/scripts/run" "$w/test/plan" "$w/test/col" "$d/stmp"
 	cp "$0" "$w/scripts/run/plangate.sh"
+	cp "$REPO/test/col/format.sh" "$w/test/col/format.sh"
 	printf -- '-- name: s1\n-- area: smoke gpu\nSELECT 1;\n\n-- name: gpu_small_slice\nSELECT 1;\n\n-- name: gpu_dense_multi_agg\nSELECT 2;\n' >"$w/test/plan/shapes.sql"
 	cat >"$w/scripts/pgtest.sh" <<-'PY'
 	#!/usr/bin/env python3
 	import os, sys
 	mode = os.environ.get("PG_STUB_MODE", "ok")
+	log_path = os.environ.get("PG_STUB_LOG", "")
 	args = sys.argv[1:]
 	sql = " ".join(args[i + 1] for i, a in enumerate(args) if a == "-c")
 	if not sql and not sys.stdin.isatty():
 	    sql = sys.stdin.read()
+	if log_path:
+	    with open(log_path, "a", encoding="utf-8") as fh:
+	        fh.write(f"PGOPTIONS={os.environ.get('PGOPTIONS', '')}\tSQL={sql.strip().splitlines()[0] if sql.strip() else ''}\n")
 	if "sift.test_create_format1" in sql:
-	    print("t")
+	    print("f" if mode == "release_lib" else "t")
 	elif "SHOW server_version_num" in sql:
 	    if mode == "bad_major":
 	        sys.exit(2)
@@ -300,6 +304,26 @@ if [[ -n $SELFTEST ]]; then
 	run_stub gpu_fail 1 no "FAIL gpu_small_slice" --lane gpu --runs 0 --jobs 1 --update --keep
 	run_stub bad_major 1 no "could not read server_version_num" --lane stock,tuned --runs 0 --jobs 1 --update --keep
 	run_stub ok 1 no "duplicate lane stock" --lane stock,stock --runs 0 --jobs 1 --update --keep
+
+	# format precedence (flag -> SIFT_TEST_FORMAT -> SIFT_FORMAT -> f2), session PGOPTIONS across RESET ALL, bands file, strict flavor refusal
+	: >"$d/fmt.log"
+	printf '%s' "$orig_bands" >"$w/test/plan/bands.tsv"
+	printf '%s' "$orig_bands" >"$w/test/plan/bands-f1.tsv"
+	SIFT_TMP="$d/stmp" SIFT_FORMAT=1 SIFT_TEST_FORMAT= PG_STUB_MODE=ok PG_STUB_LOG="$d/fmt.log" \
+		bash "$w/scripts/run/plangate.sh" --lane stock,tuned --runs 0 --jobs 1 --keep >/dev/null 2>&1
+	grep -q -- '-c sift\.test_create_format1=on.*bands-f1\.tsv' "$d/fmt.log" || { echo "plangate selftest: SIFT_FORMAT=1 did not load bands-f1.tsv with format1=on" >&2; exit 1; }
+	grep -q -- '-c sift\.test_create_format1=on.*ALTER DATABASE .* RESET ALL' "$d/fmt.log" || { echo "plangate selftest: session PGOPTIONS missing during lane_apply" >&2; exit 1; }
+	! grep -q -- '-c sift\.test_create_format1=off' "$d/fmt.log" || { echo "plangate selftest: SIFT_FORMAT=1 leaked format1=off" >&2; exit 1; }
+	: >"$d/fmt.log"
+	SIFT_TMP="$d/stmp" SIFT_FORMAT=1 SIFT_TEST_FORMAT=f1 PG_STUB_MODE=ok PG_STUB_LOG="$d/fmt.log" \
+		bash "$w/scripts/run/plangate.sh" --format f2 --lane stock --runs 0 --jobs 1 --keep >/dev/null 2>&1
+	grep -q -- '-c sift\.test_create_format1=off.*bands\.tsv' "$d/fmt.log" || { echo "plangate selftest: explicit --format f2 did not override SIFT_TEST_FORMAT/SIFT_FORMAT" >&2; exit 1; }
+	SIFT_TMP="$d/stmp" SIFT_FORMAT= SIFT_TEST_FORMAT= PG_STUB_MODE=release_lib \
+		bash "$w/scripts/run/plangate.sh" --format f2 --lane stock --runs 0 --jobs 1 --keep >/dev/null 2>&1 && \
+		{ echo "plangate selftest: --format f2 was accepted on release library" >&2; exit 1; }
+	SIFT_TMP="$d/stmp" SIFT_FORMAT= SIFT_TEST_FORMAT= PG_STUB_MODE=ok \
+		bash "$w/scripts/run/plangate.sh" --format release --lane stock --runs 0 --jobs 1 --keep >/dev/null 2>&1 && \
+		{ echo "plangate selftest: --format release was accepted on testing library" >&2; exit 1; }
 
 	echo "plangate selftest: ok"
 	exit 0
@@ -541,11 +565,12 @@ if [[ -z $JOBS ]]; then
 	JOBS=1
 	(( RUNS > 0 )) || [[ -n $GPU ]] || JOBS=$(( $(nproc) < 4 ? $(nproc) : 4 ))
 fi
+: "${FORMAT:=$(format_default)}"
+format_valid "$FORMAT" || { echo "plangate: unknown format $FORMAT (f2, f1 or release)" >&2; exit 1; }
 FMT_OPT=$(format_setting "$FORMAT") BANDS=$(format_bands "$FORMAT")
 DBNOW=postgres sql -qAt -c "DROP DATABASE IF EXISTS $DB WITH (FORCE)" -c "CREATE DATABASE $DB"
 testing=$(FMT_OPT= sql -qAt -c "CREATE EXTENSION pg_sift" -c "SELECT current_setting('sift.test_create_format1', true) IS NOT NULL" | tail -1)
-[[ $FORMAT != release || $testing != t ]] || { log "--format release needs the release library (SIFT_TESTING= scripts/pgtest.sh install), this cluster has the testing one"; exit 1; }
-[[ $FORMAT == release || $testing == t ]] || { log "--format $FORMAT needs the testing library (scripts/pgtest.sh install), this cluster has the release one"; exit 1; }
+format_check_flavor "$FORMAT" "$testing" strict || exit 1
 lane_apply "${LANES[0]}"
 if [[ -n $GPU ]]; then
 	device=$(gpu_probe)

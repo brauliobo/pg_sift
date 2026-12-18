@@ -43,7 +43,7 @@ TSV=${COVERAGE_TSV:-$REPO/docs/coverage.tsv}
 OUT=$SIFT_TMP/coverage
 DB=sift_coverage
 PCT=${COVERAGE_PCT:-$REPO/docs/results/coverage-pct.tsv}
-FORMAT=f2 CHECK= GEN= DOCS= DOPCT= VERIFY= TIER=full BASELINE= ROWS= KEEP= VERBOSE= FIXROWS=${COVERAGE_ROWS:-2000}
+FORMAT= CHECK= GEN= DOCS= DOPCT= VERIFY= TIER=full BASELINE= ROWS= KEEP= VERBOSE= FIXROWS=${COVERAGE_ROWS:-2000}
 
 while (( $# )); do
 	case $1 in
@@ -55,6 +55,7 @@ while (( $# )); do
 	shift
 done
 . "$REPO/test/col/format.sh"
+: "${FORMAT:=$(format_default)}"
 format_valid "$FORMAT" || { sed -n '2,36p' "$0"; exit 1; }
 
 log() { printf '[coverage %s] %s\n' "$(date +%T)" "$*" >&2; }
@@ -284,7 +285,7 @@ write_script() {
 
 # ---------- proofs on a second cluster (check external:NAME: the function ext_NAME_prep runs beside the rows, ext_NAME_run, when there is one, after them) ----------
 # side NAME ARGS: scripts/pgtest.sh on the cluster $SIFT_TMP/side-NAME (own data, socket and leak gate; the install and port of this run)
-side() { local n=$1 root=${SIFT_ROOT:-$SIFT_TMP/root}; shift; SIFT_TMP=$SIFT_TMP/side-$n SIFT_ROOT=$root SIFT_PORT=${SIFT_PORT:-56100} "$REPO/scripts/pgtest.sh" "$@"; }
+side() { local n=$1 root=${SIFT_ROOT:-$SIFT_TMP/root}; shift; SIFT_FORMAT=$(format_num "$FORMAT") SIFT_TMP=$SIFT_TMP/side-$n SIFT_ROOT=$root SIFT_PORT=${SIFT_PORT:-56100} "$REPO/scripts/pgtest.sh" "$@"; }
 # side_conf NAME LINES...: the postgresql.conf of a fresh side cluster, small enough to run beside the others
 side_conf() {
 	local n=$1; shift
