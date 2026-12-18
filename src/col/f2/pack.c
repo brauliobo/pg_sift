@@ -11,6 +11,7 @@
 #include "port/pg_bitutils.h"
 #include "storage/lmgr.h"
 
+#include "core/derived.h"
 #include "col/f2/compact/compact.h"
 #include "col/f2/meta.h"
 #include "col/f2/part/format.h"
@@ -336,6 +337,7 @@ swap_to_slots(Relation rel, const PackCand *c, int n, const SiftPackItem *items,
 			write_bins(rel, c, n, items, targets, guard);
 			sift_manifest_commit_many(rel, edits, nedits);
 			*committed = true;
+			sift_derived_request_for_base(rel);
 			sift_uncommitted_guard_disarm(guard);
 			SIFT_COMPACT_NOTE_PACK(nupd, nrel + sift_owner_stats.retired - before);
 		}

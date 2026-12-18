@@ -348,8 +348,6 @@ chain_after_compaction(Relation rel, bool merge_due, bool backpressure)
 {
 	if (merge_due)
 		(void) sift_f2_maint_request(rel, SIFT_MK_MERGE_PART, 0, NULL);
-	else if (!backpressure)
-		sift_derived_request_for_base(rel);
 	if (sift_f2_scoped(rel))
 		(void) sift_f2_scope_request_refresh(rel);
 	if (!backpressure)
@@ -694,9 +692,6 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 					break;
 				}
 				(void) sift_compact_merge_neighbours(rel);
-				sift_f2_pace_pay();
-				if (!sift_maint_step_spent(budget))
-					sift_derived_request_for_base(rel);
 				sift_f2_pace_pay();
 				if (!sift_maint_step_spent(budget))
 					(void) sift_compact_pack_tails(rel);

@@ -114,6 +114,7 @@ TESTING_REGRESS += col/f2/derived_preagg_sliced_part
 TESTING_REGRESS += col/f2/derived_preagg_unnest
 TESTING_REGRESS += col/f2/derived_proj_lifecycle
 TESTING_REGRESS += col/f2/derived_refresh_bounds
+TESTING_REGRESS += col/f2/derived_rollback_demand
 TESTING_REGRESS += col/f2/derived_scale_bounds
 TESTING_REGRESS += col/f2/lookup_cache_maint
 TESTING_REGRESS += col/f2/merge_budget

@@ -16,10 +16,16 @@
 #include "col/f2/journal.c"
 
 void
-sift_derived_queue_change(Relation base, uint64 part_id, SiftBaseChange change, uint64 dirty, bool journal)
+sift_derived_queue_change(Relation base, SiftBaseChange change, SubTransactionId sub, uint64 rows, bool journal)
 {
-	if (!journal || part_id || change != SIFT_BASE_L0_ROWS || dirty)
+	if (!journal || sub != TopSubTransactionId || change != SIFT_BASE_L0_ROWS || rows)
 		abort();
+}
+
+SubTransactionId
+GetCurrentSubTransactionId(void)
+{
+	return TopSubTransactionId;
 }
 
 sigjmp_buf *PG_exception_stack;

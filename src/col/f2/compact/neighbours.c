@@ -6,6 +6,7 @@
 #include "miscadmin.h"
 #include "storage/lmgr.h"
 
+#include "core/derived.h"
 #include "col/f2/compact/compact.h"
 #include "core/compat.h"
 #include "core/horizon.h"
@@ -102,6 +103,7 @@ merge_pairs(Relation rel, SiftManifestRead *mr, int i)
 		sift_manifest_lock_pair(rel, a->part_id, b->part_id, false);
 		if (join)
 		{
+			sift_derived_request_for_base(rel);
 			merged++;
 			a->total_bytes += b->total_bytes;
 			memcpy(a->key_hi, b->key_hi, SIFT_BOUND_BYTES);

@@ -1,0 +1,11 @@
+\set ECHO none
+t
+t
+rolled back|0
+released child of a rolled-back savepoint|0
+committed rows beside rolled-back ones|1
+rows|2148
+maintained|done
+same answer|t
+checks|0
+t

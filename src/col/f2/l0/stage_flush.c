@@ -596,6 +596,19 @@ flush_ref_values(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, 
 	return SIFT_L0_APPENDED;
 }
 
+/* Each subtransaction answers for its own rows: an abort of one takes back the derived demand of its rows only */
+static void
+note_flushed_rows(Relation rel, const SiftRowBuf *rb, SiftBaseChange change)
+{
+	sift_phase_visit(sift_resource_id(col_derived_demand, flushed_rows_visits, count));
+	for (int r = 0, end; r < rb->n; r = end)
+	{
+		for (end = r + 1; end < rb->n && rb->subxid[end] == rb->subxid[r]; end++)
+			;
+		sift_derived_queue_change(rel, change, rb->subxid[r], end - r, false);
+	}
+}
+
 static SiftL0Append
 flush_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run)
 {
@@ -614,7 +627,7 @@ flush_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run)
 	{
 		if (store->host->reset_shred_keys != NULL)
 			store->host->reset_shred_keys(rel, store);
-		sift_derived_request_for_base_part(rel, p->part_id, compressed ? SIFT_BASE_COMPRESSED : SIFT_BASE_L0_ROWS, p->rb->n);
+		note_flushed_rows(rel, p->rb, compressed ? SIFT_BASE_COMPRESSED : SIFT_BASE_L0_ROWS);
 	}
 	return done;
 }

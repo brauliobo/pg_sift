@@ -724,7 +724,7 @@ lockfree_run(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key
 		LockfreePartWork *w = &work[p];
 		SiftPartDesc *d = &v.parts[p];
 		if (w->marks == 0) continue;
-		sift_derived_request_for_base_part(rel, part_id, d->level > 0 ? SIFT_BASE_COMPRESSED : SIFT_BASE_L0_ROWS, w->marks);
+		sift_derived_request_for_base_part(rel, d->level > 0 ? SIFT_BASE_COMPRESSED : SIFT_BASE_L0_ROWS, w->marks);
 		if (w->append != NULL) apply_dv_delta(rel, d, w->append, updated, &nupdated);
 		else { updated[nupdated++] = w->out; sift_dv_extents_push(rel, d, &rel_ext, &nrel); }
 	}
@@ -835,7 +835,7 @@ del_bulk_locked(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *
 				write_merged_dv(rel, (uint32) part_id, d, dead_rows, &mk, ngranules, grows, &gen, &gen_end, (uint64) (nparts - p), &guard, &updated[nupdated++]);
 				sift_dv_extents_push(rel, d, &rel_ext, &nrel);
 			}
-			if (mk.n > 0) sift_derived_request_for_base_part(rel, part_id, d->level > 0 ? SIFT_BASE_COMPRESSED : SIFT_BASE_L0_ROWS, mk.n);
+			if (mk.n > 0) sift_derived_request_for_base_part(rel, d->level > 0 ? SIFT_BASE_COMPRESSED : SIFT_BASE_L0_ROWS, mk.n);
 			resolved += mk.n; remaining -= mk.n;
 			MemoryContextSwitchTo(outer); (void) sift_mem_used(mem); MemoryContextReset(part_cx);
 		}

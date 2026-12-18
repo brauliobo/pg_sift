@@ -7,6 +7,7 @@
 #include "access/parallel.h"
 #include "access/relation.h"
 #include "access/table.h"
+#include "access/xact.h"
 #include "utils/hsearch.h"
 #include "utils/snapmgr.h"
 #include "utils/syscache.h"
@@ -543,19 +544,20 @@ sift_derived_request(Relation index)
 	(void) sift_f2_maint_wake(index, SIFT_MK_DERIVED_REFRESH, 0, NULL);
 }
 
-typedef struct PartChange
+/* The rows a subtransaction changed: an abort takes them back, a commit leaves them under an id that its parent's abort still reaches */
+typedef struct DerivedRows
 {
-	uint64		part_id;
-	int			classes;
-} PartChange;
+	SubTransactionId sub;
+	uint64		n;
+} DerivedRows;
 
+/* What a transaction changed in one base: the physical changes stay whatever happens to the subtransaction that made them, the rows are logical */
 typedef struct DerivedRequest
 {
 	Oid			base;
-	HTAB	   *parts;
-	uint64		dirty;
+	int			changes;
 	bool		journal;
-	int			classes;
+	List	   *rows;
 } DerivedRequest;
 
 static HTAB *base_requests;
@@ -578,17 +580,6 @@ static SiftCatMemo derived_deps_ring = SIFT_CATMEMO_SYSCACHES(RELOID, INDEXRELID
 static uint64 derived_deps_scans;
 static uint64 derived_deps_hits;
 
-PG_FUNCTION_INFO_V1(sift_test_derived_touched);
-
-Datum
-sift_test_derived_touched(PG_FUNCTION_ARGS)
-{
-	Oid key = PG_GETARG_OID(0);
-	DerivedRequest *req = base_requests ? hash_search(base_requests, &key, HASH_FIND, NULL) : NULL;
-
-	PG_RETURN_INT64(req ? hash_get_num_entries(req->parts) : 0);
-}
-
 PG_FUNCTION_INFO_V1(sift_test_derived_deps_stats);
 
 Datum
@@ -606,6 +597,32 @@ static void
 reset_base_requests(void *arg pg_attribute_unused())
 {
 	base_requests = NULL;
+}
+
+static uint64
+request_rows(const DerivedRequest *req)
+{
+	uint64		n = 0;
+
+	foreach_ptr(DerivedRows, r, req->rows)
+		n += r->n;
+	return n;
+}
+
+static void
+drop_aborted_rows(SubXactEvent event, SubTransactionId mySubid, SubTransactionId parentSubid pg_attribute_unused(), void *arg pg_attribute_unused())
+{
+	sift_phase_visit(sift_resource_id(col_derived_demand, aborted_rows_visits, count));
+	HASH_SEQ_STATUS scan;
+	DerivedRequest *req;
+
+	if (event != SUBXACT_EVENT_ABORT_SUB || base_requests == NULL)
+		return;
+	hash_seq_init(&scan, base_requests);
+	while ((req = hash_seq_search(&scan)) != NULL)
+		foreach_ptr(DerivedRows, r, req->rows)
+			if (r->sub >= mySubid)
+				req->rows = foreach_delete_current(req->rows, r);
 }
 
 static bool
@@ -690,11 +707,12 @@ request_derived_index(Relation base, Oid oid, int changes, uint64 dirty, uint64 
 }
 
 void
-sift_derived_queue_change(Relation base, uint64 part_id, SiftBaseChange change, uint64 dirty, bool journal)
+sift_derived_queue_change(Relation base, SiftBaseChange change, SubTransactionId sub, uint64 rows, bool journal)
 {
 	sift_phase_visit(sift_resource_id(col_derived_lineage, derived_queue_change_visits, count));
 	Oid key = RelationGetRelid(base);
 	DerivedRequest *req;
+	DerivedRows *last;
 	bool found;
 
 	if (base->rd_rel->relpersistence == RELPERSISTENCE_TEMP || IsParallelWorker() || !sift_maint_here_available())
@@ -702,43 +720,53 @@ sift_derived_queue_change(Relation base, uint64 part_id, SiftBaseChange change, 
 	if (base_requests == NULL)
 	{
 		static MemoryContextCallback cleanup = {.func = reset_base_requests};
+		static bool registered;
 		HASHCTL ctl = {.keysize = sizeof(key),.entrysize = sizeof(DerivedRequest),.hcxt = TopTransactionContext};
 
 		base_requests = hash_create("sift derived base requests", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 		MemoryContextRegisterResetCallback(TopTransactionContext, &cleanup);
+		if (!registered)
+			sift_subxact_callback(drop_aborted_rows, NULL);
+		registered = true;
 	}
 	req = hash_search(base_requests, &key, HASH_ENTER, &found);
-	req->dirty = dirty + (found ? req->dirty : 0);
-	req->journal = journal || (found && req->journal);
 	if (!found)
-	{
-		HASHCTL ctl = {.keysize = sizeof(part_id),.entrysize = sizeof(PartChange),.hcxt = TopTransactionContext};
-
-		req->classes = 0;
-		req->parts = hash_create("sift derived partition changes", 4, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
-	}
+		*req = (DerivedRequest) {.base = key};
 #ifdef SIFT_TESTING
 	sift_derived_request_keys += !found;
 #endif
 	if (journal)
+		req->journal = true;
+	else
+		req->changes |= change;
+	if (rows == 0)
 		return;
-	PartChange *part = hash_search(req->parts, &part_id, HASH_ENTER, &found);
+	sift_xact_touch();
+	last = req->rows != NIL ? llast(req->rows) : NULL;
+	if (last != NULL && last->sub == sub)
+		last->n += rows;
+	else
+	{
+		MemoryContext old = MemoryContextSwitchTo(TopTransactionContext);
 
-	part->classes = (found ? part->classes : 0) | change;
-	req->classes |= part->classes;
+		last = palloc(sizeof(DerivedRows));
+		*last = (DerivedRows) {sub, rows};
+		req->rows = lappend(req->rows, last);
+		MemoryContextSwitchTo(old);
+	}
 }
 
 void
-sift_derived_request_for_base_part(Relation base, uint64 part_id, SiftBaseChange change, uint64 dirty)
+sift_derived_request_for_base_part(Relation base, SiftBaseChange change, uint64 dirty)
 {
 	sift_phase_visit(sift_resource_id(col_derived_stream, derived_request_for_base_part_visits, count));
-	sift_derived_queue_change(base, part_id, change, dirty, false);
+	sift_derived_queue_change(base, change, GetCurrentSubTransactionId(), dirty, false);
 }
 
 void
 sift_derived_request_for_base(Relation base)
 {
-	sift_derived_request_for_base_part(base, 0, SIFT_BASE_COMPRESSED, 0);
+	sift_derived_request_for_base_part(base, SIFT_BASE_COMPRESSED, 0);
 }
 
 /* By pre-commit the stages have drained and the writers have released their part locks. */
@@ -761,8 +789,9 @@ sift_derived_flush_requests(void)
 			continue;
 		if (req->journal)
 			sift_preagg_request_lookup(base);
-		if (req->classes)
+		if (req->changes)
 		{
+			const uint64 dirty = request_rows(req);
 			const bool	is_index = base->rd_rel->relkind == RELKIND_INDEX;
 			const Oid	baseoid = RelationGetRelid(base);
 			uint64		live = 0;
@@ -809,7 +838,7 @@ sift_derived_flush_requests(void)
 								m.deps[m.n++] = oid;
 							else
 								overflow = true;
-							request_derived_index(base, oid, req->classes, req->dirty, &live, &have_live);
+							request_derived_index(base, oid, req->changes, dirty, &live, &have_live);
 						}
 					}
 					list_free(indexes);
@@ -821,7 +850,7 @@ sift_derived_flush_requests(void)
 				else
 				{
 					for (int i = 0; i < ndeps; i++)
-						request_derived_index(base, deps[i], req->classes, req->dirty, &live, &have_live);
+						request_derived_index(base, deps[i], req->changes, dirty, &live, &have_live);
 				}
 			}
 		}

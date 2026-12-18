@@ -14,6 +14,7 @@
 #include "storage/lmgr.h"
 
 #include "core/shm/dsmreg.h"
+#include "core/derived.h"
 #include "col/f2/compact/compact.h"
 #include "col/f2/f2.h"
 #include "core/f2/manifest/owners.h"
@@ -250,6 +251,7 @@ publish_move(Relation rel, const TailItem *it, const SiftPartDesc *planned, cons
 		return false;
 	}
 	sift_f2_invalidate_now(rel);
+	sift_derived_request_for_base_part(rel, planned->level > 0 ? SIFT_BASE_COMPRESSED : SIFT_BASE_L0_PUBLISHED, 0);
 	return true;
 }
 

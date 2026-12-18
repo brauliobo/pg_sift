@@ -10,7 +10,6 @@ SET sift.agg_force = on;
 CREATE SCHEMA incremental;
 CREATE FUNCTION pg_temp.bounds(OUT width bigint, OUT reused bigint, OUT streamed bigint, OUT peak bigint)
 RETURNS record AS '$libdir/pg_sift', 'sift_test_refresh_bounds' LANGUAGE C;
-CREATE FUNCTION pg_temp.touched(regclass) RETURNS bigint AS '$libdir/pg_sift', 'sift_test_derived_touched' LANGUAGE C;
 CREATE FUNCTION pg_temp.ledger_format(regclass, int DEFAULT 0) RETURNS int
 AS '$libdir/pg_sift', 'sift_test_derived_format' LANGUAGE C;
 CREATE FUNCTION pg_temp.older_baseline(regclass) RETURNS boolean
@@ -63,7 +62,6 @@ INSERT INTO facts SELECT i * 1000 + 300, 1 FROM generate_series(0, 3) i;
 SELECT sift._test_f2_stage_flush('base') \g /dev/null
 SELECT count(*) FROM sift._test_f2_partitions('base') p
 WHERE p.has_slab AND sift._test_f2_slab_flush('base', p.part_id, p.key_lo) \g /dev/null
-SELECT 'partitions', pg_temp.touched('base');
 COMMIT;
 SELECT 'requests', request_keys - :before_request_keys FROM sift._test_derived_requests();
 SET sift.async_maintenance = off;
