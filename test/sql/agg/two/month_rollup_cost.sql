@@ -1,6 +1,7 @@
--- Item 10: cost the complete 3-arm calendar rollup against one shared stream before opening
--- payloads, share star state across equivalent stars, and reconcile candidate [cost] refusals
--- with actually executed indexes while preserving fully-covered stored fast paths.
+-- Cost the complete 3-arm calendar rollup against one shared stream before opening payloads:
+-- stored summaries covering the window serve it, since streaming decodes every row at more CPU
+-- than a stored cube page even when it touches fewer buffers. Share star state across equivalent
+-- stars and reconcile candidate [cost] refusals with actually executed indexes.
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -58,7 +59,6 @@ CREATE TEMP TABLE checks (
     stored_arms int NOT NULL,
     raw int NOT NULL,
     stored int NOT NULL,
-    touches bigint NOT NULL,
     monthly_scans bigint NOT NULL,
     coarse_scans bigint NOT NULL,
     cost_lines int NOT NULL,
@@ -191,8 +191,6 @@ BEGIN
         coalesce((p->>'Stored Preaggregate Arms')::int, 0),
         coalesce((g->>'Scanned')::int, 0),
         coalesce((g->>'Answered From Stored Aggregates')::int, 0),
-        (p->>'Shared Hit Blocks')::bigint + (p->>'Shared Read Blocks')::bigint +
-        (p->>'Local Hit Blocks')::bigint + (p->>'Local Read Blocks')::bigint,
         ms1,
         cs1,
         cl,
@@ -226,7 +224,7 @@ CALL pg_temp.probe('wide_stored',  '2010-08-01', '2010-08-31', '2010-11-01', '20
 SELECT s.stage,
        s.n > 0 AND s.diff = 0 AS parity_ok,
        s.monthly_scans <= 1 AND s.coarse_scans <= 1 AS shared_scan,
-       s.touches <= r.touches AS buffers_ok,
+       s.stored_arms = 3 AND s.streamed = 0 AND s.raw < r.raw AS stored_route,
        s.used_cost_lines = 0 AS diagnostics_ok
 FROM checks s
 JOIN checks r ON r.stage = 'calendar_raw'
