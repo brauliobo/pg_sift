@@ -46,6 +46,26 @@ RESET enable_seqscan;
 SELECT :index_scan_out_of_order > 5 * :bitmap_scan AS out_of_order_fetches_cost_more,
 	   :index_scan_out_of_order > 5 * :index_scan_in_order AS in_order_fetches_cost_less;
 
+-- a read decodes the column vectors of every column up to the last one it reads: numbers cheaply, a string by its distinct values, any other type
+-- (numeric) for its whole unit, which a fetch out of the table's order pays again for each row
+CREATE TABLE fw (k int, c2 int, u text, n numeric) USING sift_table;
+INSERT INTO fw SELECT (g * 7919) % 30000, g, md5(g::text), g * 1.25 FROM generate_series(1, 30000) g;
+CREATE INDEX fw_k ON fw (k);
+ANALYZE fw;
+SET enable_seqscan = off;
+SET enable_indexscan = off;
+SELECT fp_cost('SELECT count(*) FROM fw WHERE k < 300') AS bitmap_none \gset
+SELECT fp_cost('SELECT sum(c2) FROM fw WHERE k < 300') AS bitmap_numbers \gset
+SELECT fp_cost('SELECT max(u) FROM fw WHERE k < 300') AS bitmap_strings \gset
+RESET enable_indexscan;
+SET enable_bitmapscan = off;
+SELECT fp_cost('SELECT max(u) FROM fw WHERE k < 300') AS index_strings \gset
+SELECT fp_cost('SELECT sum(n) FROM fw WHERE k < 300') AS index_units \gset
+RESET enable_bitmapscan;
+RESET enable_seqscan;
+SELECT :bitmap_strings - :bitmap_none > 5 * (:bitmap_numbers - :bitmap_none) AS bitmap_pays_distinct_strings,
+	   :index_units > 5 * :index_strings AS out_of_order_fetch_pays_whole_units;
+
 -- the plans chosen give the heap's answers
 SELECT kind, count(*) AS n FROM fp WHERE parent = ANY (ARRAY (SELECT g FROM generate_series(0, 59, 5) g)) GROUP BY 1
 EXCEPT ALL
@@ -58,5 +78,5 @@ SELECT m, count(f.id) FROM generate_series(date '2024-01-01', date '2025-12-01',
 LEFT JOIN fh f ON f.ts >= m AND f.ts < m + interval '1 month' AND f.parent IN (1, 2, 3) GROUP BY 1;
 RESET seq_page_cost;
 
-DROP TABLE fp, fh;
+DROP TABLE fp, fh, fw;
 DROP FUNCTION fp_cost(text);
