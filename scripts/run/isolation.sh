@@ -53,6 +53,9 @@ db() { psql -X -v ON_ERROR_STOP=1 -qAt -d "$DB" "$@"; }
 rm -rf "$OUT" && mkdir -p "$OUT/in/specs" "$OUT/in/expected"
 psql -X -qAt -d postgres -c "DROP DATABASE IF EXISTS $DB WITH (FORCE)" -c "CREATE DATABASE $DB"
 declare -A ok=([build]=1 [insert]=1 [vacuum]=1 [scan]=1 [promote]=1 [merge]=1 [verify]=1 [score]=1)
+if (( $(db -c "SHOW server_version_num") >= 180000 )); then
+	ok[pg18]=1
+fi
 if [[ $MODE == emulate ]]; then
 	db -v sift_ref_lib=1 -f "$REPO/test/sql/bm25/reference.sql" -f "$REPO/test/isolation/emulate.sql"
 else
@@ -70,7 +73,8 @@ for s in "${SPECS[@]}"; do
 	f=$REPO/test/isolation/specs/$s.spec
 	missing=$(for r in $(sed -n 's/^# requires: //p' "$f"); do [[ -n ${ok[$r]:-} ]] || echo "$r"; done)
 	if [[ -n $missing ]]; then
-		echo "SKIP $s (not implemented yet: $(echo $missing))"
+		reason=$(sed -n 's/^# skip-reason: //p' "$f" | head -n 1)
+		echo "SKIP $s (${reason:-not implemented yet: $(echo $missing)})"
 		continue
 	fi
 	mkdir -p "$OUT/in/specs/$(dirname "$s")" "$OUT/in/expected/$(dirname "$s")"

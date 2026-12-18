@@ -1,0 +1,207 @@
+Parsed test spec with 3 sessions
+
+starting permutation: h_upd_t w_upd_t o_blocked h_commit h_upd_h w_upd_h o_blocked h_commit h_mrg_t w_mrg_t o_blocked h_commit h_mrg_h w_mrg_h o_blocked h_commit h_del_t w_del_t o_blocked h_commit h_del_h w_del_h o_blocked h_commit h_ups_t w_ups_t o_blocked h_commit h_ups_h w_ups_h o_blocked h_commit o_parity
+step h_upd_t: BEGIN; UPDATE ro_t SET v = v + 1 WHERE id = 90;
+step w_upd_t: UPDATE ro_t SET v = v + 100 WHERE id = 90 RETURNING old.v, new.v; <waiting ...>
+step o_blocked: 
+	SELECT count(*) AS blocked_by_holder
+	FROM pg_stat_activity aw
+	JOIN pg_stat_activity ah
+	  ON ah.datname = current_database()
+	 AND ah.application_name = 'ret_holder'
+	WHERE aw.datname = current_database()
+	  AND aw.application_name = 'ret_waiter'
+	  AND ah.pid = ANY(pg_blocking_pids(aw.pid));
+
+blocked_by_holder
+-----------------
+                1
+(1 row)
+
+step h_commit: COMMIT;
+step w_upd_t: <... completed>
+  v|   v
+---+----
+901|1001
+(1 row)
+
+step h_upd_h: BEGIN; UPDATE ro_h SET v = v + 1 WHERE id = 90;
+step w_upd_h: UPDATE ro_h SET v = v + 100 WHERE id = 90 RETURNING old.v, new.v; <waiting ...>
+step o_blocked: 
+	SELECT count(*) AS blocked_by_holder
+	FROM pg_stat_activity aw
+	JOIN pg_stat_activity ah
+	  ON ah.datname = current_database()
+	 AND ah.application_name = 'ret_holder'
+	WHERE aw.datname = current_database()
+	  AND aw.application_name = 'ret_waiter'
+	  AND ah.pid = ANY(pg_blocking_pids(aw.pid));
+
+blocked_by_holder
+-----------------
+                1
+(1 row)
+
+step h_commit: COMMIT;
+step w_upd_h: <... completed>
+  v|   v
+---+----
+901|1001
+(1 row)
+
+step h_mrg_t: BEGIN; UPDATE ro_t SET v = v + 1 WHERE id = 91;
+step w_mrg_t: MERGE INTO ro_t t USING (SELECT 91 AS id) s ON t.id = s.id WHEN MATCHED THEN UPDATE SET v = t.v + 100 RETURNING merge_action(), old.v, new.v; <waiting ...>
+step o_blocked: 
+	SELECT count(*) AS blocked_by_holder
+	FROM pg_stat_activity aw
+	JOIN pg_stat_activity ah
+	  ON ah.datname = current_database()
+	 AND ah.application_name = 'ret_holder'
+	WHERE aw.datname = current_database()
+	  AND aw.application_name = 'ret_waiter'
+	  AND ah.pid = ANY(pg_blocking_pids(aw.pid));
+
+blocked_by_holder
+-----------------
+                1
+(1 row)
+
+step h_commit: COMMIT;
+step w_mrg_t: <... completed>
+merge_action|  v|   v
+------------+---+----
+UPDATE      |911|1011
+(1 row)
+
+step h_mrg_h: BEGIN; UPDATE ro_h SET v = v + 1 WHERE id = 91;
+step w_mrg_h: MERGE INTO ro_h t USING (SELECT 91 AS id) s ON t.id = s.id WHEN MATCHED THEN UPDATE SET v = t.v + 100 RETURNING merge_action(), old.v, new.v; <waiting ...>
+step o_blocked: 
+	SELECT count(*) AS blocked_by_holder
+	FROM pg_stat_activity aw
+	JOIN pg_stat_activity ah
+	  ON ah.datname = current_database()
+	 AND ah.application_name = 'ret_holder'
+	WHERE aw.datname = current_database()
+	  AND aw.application_name = 'ret_waiter'
+	  AND ah.pid = ANY(pg_blocking_pids(aw.pid));
+
+blocked_by_holder
+-----------------
+                1
+(1 row)
+
+step h_commit: COMMIT;
+step w_mrg_h: <... completed>
+merge_action|  v|   v
+------------+---+----
+UPDATE      |911|1011
+(1 row)
+
+step h_del_t: BEGIN; UPDATE ro_t SET v = v + 1 WHERE id = 92;
+step w_del_t: DELETE FROM ro_t WHERE id = 92 RETURNING old.v, old.note; <waiting ...>
+step o_blocked: 
+	SELECT count(*) AS blocked_by_holder
+	FROM pg_stat_activity aw
+	JOIN pg_stat_activity ah
+	  ON ah.datname = current_database()
+	 AND ah.application_name = 'ret_holder'
+	WHERE aw.datname = current_database()
+	  AND aw.application_name = 'ret_waiter'
+	  AND ah.pid = ANY(pg_blocking_pids(aw.pid));
+
+blocked_by_holder
+-----------------
+                1
+(1 row)
+
+step h_commit: COMMIT;
+step w_del_t: <... completed>
+  v|note
+---+----
+921|n92 
+(1 row)
+
+step h_del_h: BEGIN; UPDATE ro_h SET v = v + 1 WHERE id = 92;
+step w_del_h: DELETE FROM ro_h WHERE id = 92 RETURNING old.v, old.note; <waiting ...>
+step o_blocked: 
+	SELECT count(*) AS blocked_by_holder
+	FROM pg_stat_activity aw
+	JOIN pg_stat_activity ah
+	  ON ah.datname = current_database()
+	 AND ah.application_name = 'ret_holder'
+	WHERE aw.datname = current_database()
+	  AND aw.application_name = 'ret_waiter'
+	  AND ah.pid = ANY(pg_blocking_pids(aw.pid));
+
+blocked_by_holder
+-----------------
+                1
+(1 row)
+
+step h_commit: COMMIT;
+step w_del_h: <... completed>
+  v|note
+---+----
+921|n92 
+(1 row)
+
+step h_ups_t: BEGIN; UPDATE ro_t SET v = v + 1 WHERE id = 93;
+step w_ups_t: INSERT INTO ro_t (id, v) VALUES (93, 5) ON CONFLICT (id) DO UPDATE SET v = ro_t.v + 100 RETURNING old.v, new.v; <waiting ...>
+step o_blocked: 
+	SELECT count(*) AS blocked_by_holder
+	FROM pg_stat_activity aw
+	JOIN pg_stat_activity ah
+	  ON ah.datname = current_database()
+	 AND ah.application_name = 'ret_holder'
+	WHERE aw.datname = current_database()
+	  AND aw.application_name = 'ret_waiter'
+	  AND ah.pid = ANY(pg_blocking_pids(aw.pid));
+
+blocked_by_holder
+-----------------
+                1
+(1 row)
+
+step h_commit: COMMIT;
+step w_ups_t: <... completed>
+  v|   v
+---+----
+931|1031
+(1 row)
+
+step h_ups_h: BEGIN; UPDATE ro_h SET v = v + 1 WHERE id = 93;
+step w_ups_h: INSERT INTO ro_h (id, v) VALUES (93, 5) ON CONFLICT (id) DO UPDATE SET v = ro_h.v + 100 RETURNING old.v, new.v; <waiting ...>
+step o_blocked: 
+	SELECT count(*) AS blocked_by_holder
+	FROM pg_stat_activity aw
+	JOIN pg_stat_activity ah
+	  ON ah.datname = current_database()
+	 AND ah.application_name = 'ret_holder'
+	WHERE aw.datname = current_database()
+	  AND aw.application_name = 'ret_waiter'
+	  AND ah.pid = ANY(pg_blocking_pids(aw.pid));
+
+blocked_by_holder
+-----------------
+                1
+(1 row)
+
+step h_commit: COMMIT;
+step w_ups_h: <... completed>
+  v|   v
+---+----
+931|1031
+(1 row)
+
+step o_parity: 
+	SELECT (SELECT count(*) FROM (
+	            (SELECT * FROM ro_t EXCEPT ALL SELECT * FROM ro_h)
+	            UNION ALL
+	            (SELECT * FROM ro_h EXCEPT ALL SELECT * FROM ro_t)
+	        ) d) AS table_diffs;
+
+table_diffs
+-----------
+          0
+(1 row)
+
