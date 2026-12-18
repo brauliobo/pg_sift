@@ -13,6 +13,7 @@
 #                                                     an alternate, waits, and prints for each test and major: pass | needs an alternate (= which existing alternate) | not run.
 #                                                     --write makes the alternates the probe shows (the existing file name when the output equals one, else the next number) and
 #                                                     prints the scripts/check/alternates.sh --accept / --removed lines that list them and the majors they were probed on
+((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 set -euo pipefail
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 INVENTORY=$SCRIPT_DIR/alternate-inventory.py
