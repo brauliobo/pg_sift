@@ -114,7 +114,6 @@ BEGIN
             coalesce((p->>'Streamed Arms')::int, 0),
             (g->>'Scanned')::int,
             pr,
-            (p->>'Shared Hit Blocks')::bigint + (p->>'Shared Read Blocks')::bigint +
             (p->>'Local Hit Blocks')::bigint + (p->>'Local Read Blocks')::bigint
         );
     END IF;

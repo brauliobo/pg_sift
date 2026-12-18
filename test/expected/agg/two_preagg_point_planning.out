@@ -132,8 +132,7 @@ BEGIN
             INSERT INTO metrics VALUES (
                 src, extras, width, binding, pg_temp.parity_ok(q),
                 (plan #>> '{Planning,Memory Used}')::int,
-                (plan #>> '{Planning,Shared Hit Blocks}')::int + (plan #>> '{Planning,Shared Read Blocks}')::int +
-                    (plan #>> '{Planning,Local Hit Blocks}')::int + (plan #>> '{Planning,Local Read Blocks}')::int,
+                (plan #>> '{Planning,Local Hit Blocks}')::int + (plan #>> '{Planning,Local Read Blocks}')::int,
                 (gran ->> 'Scanned')::int, (gran ->> 'Answered From Stored Aggregates')::int
             );
         END LOOP;

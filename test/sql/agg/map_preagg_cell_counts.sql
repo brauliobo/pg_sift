@@ -43,6 +43,8 @@ DECLARE
   j jsonb;
   p jsonb;
   g jsonb;
+  vexpr text := CASE WHEN current_setting('server_version_num')::int >= 180000 THEN 'v::float8' ELSE '(v #>> ''{}'')::float8' END;
+  blks bigint;
 BEGIN
   FOR t IN SELECT * FROM (VALUES
     ('edge',     DATE '2012-01-15', DATE '2012-02-15'),
@@ -55,13 +57,13 @@ BEGIN
       WHERE retired IS NULL AND stamp BETWEEN %1$L AND %2$L UNION ALL
       SELECT 2 slot, seq, port, lid, signal FROM waves JOIN hubs USING (port)
       WHERE retired IS NULL AND stamp BETWEEN %3$L AND %4$L)
-      SELECT slot, lid, k, avg(v::float8), count(DISTINCT seq) n, count(DISTINCT port) inputs
+      SELECT slot, lid, k, avg(%5$s), count(DISTINCT seq) n, count(DISTINCT port) inputs
       FROM active CROSS JOIN LATERAL jsonb_each(signal) t(k, v) GROUP BY 1, 2, 3$q$,
       t.lo, t.hi,
       CASE t.label WHEN 'inside' THEN DATE '2012-06-01'
                    WHEN 'one_edge' THEN DATE '2012-03-01'
                    ELSE t.lo + 60 END,
-      t.hi + 61);
+      t.hi + 61, vexpr);
     SET LOCAL sift.enable_agg=off;
     SET LOCAL sift.enable_col_scan=off;
     SET LOCAL sift.enable_scan=off;
@@ -78,7 +80,14 @@ BEGIN
     END IF;
     DROP TABLE got, wanted;
 
-    EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) ' || q INTO j;
+    EXECUTE 'PREPARE probe_q AS ' || q;
+    EXECUTE 'EXPLAIN (FORMAT JSON) EXECUTE probe_q' INTO j;
+    SELECT coalesce(sum(pg_stat_get_xact_blocks_fetched(oid)), 0) INTO blks
+    FROM pg_class WHERE relnamespace = 'cell_counts_reg'::regnamespace;
+    EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) EXECUTE probe_q' INTO j;
+    SELECT coalesce(sum(pg_stat_get_xact_blocks_fetched(oid)), 0) - blks INTO blks
+    FROM pg_class WHERE relnamespace = 'cell_counts_reg'::regnamespace;
+    DEALLOCATE probe_q;
     p := j#>'{0,Plan}';
     IF (p->>'Custom Plan Provider') IS DISTINCT FROM 'Sift Aggregate' OR (p->>'Actual Loops')::int <> 1 THEN
       RAISE EXCEPTION 'Expected Sift Aggregate %/%', t.label, variant;
@@ -86,7 +95,7 @@ BEGIN
     g := p#>'{Sift,Granules}';
     INSERT INTO cal_checks VALUES (
       t.label, variant,
-      (p->>'Shared Hit Blocks')::int + (p->>'Shared Read Blocks')::int,
+      blks::int,
       coalesce((g->>'Scanned')::int, 0),
       coalesce((g->>'Answered From Stored Aggregates')::int, 0),
       p#>>'{Sift,Derived Coverage,Fallback Reason}'
@@ -164,6 +173,8 @@ DECLARE
   j jsonb;
   p jsonb;
   g jsonb;
+  vexpr text := CASE WHEN current_setting('server_version_num')::int >= 180000 THEN 'v::float8' ELSE '(v #>> ''{}'')::float8' END;
+  blks bigint;
 BEGIN
   FOR t IN SELECT * FROM (VALUES
     ('many',    'lid, k', 'JOIN wide_pins USING (port)', '',             '1, 2'),
@@ -171,9 +182,9 @@ BEGIN
     ('covered', 'k',      '',                            '',             '1')
   ) x(label, dims, rel, pred, keys) LOOP
     q := format(
-      'SELECT %s, avg(v::float8), count(DISTINCT seq) n, count(DISTINCT port) inputs '
+      'SELECT %s, avg(%s), count(DISTINCT seq) n, count(DISTINCT port) inputs '
       'FROM wide_waves %s CROSS JOIN LATERAL jsonb_each(signal) t(k, v) %s GROUP BY %s',
-      t.dims, t.rel, t.pred, t.keys
+      t.dims, vexpr, t.rel, t.pred, t.keys
     );
     SET LOCAL sift.enable_agg=off;
     SET LOCAL sift.enable_col_scan=off;
@@ -189,12 +200,19 @@ BEGIN
       RAISE EXCEPTION 'Wide parity mismatch %/%', t.label, variant;
     END IF;
     DROP TABLE got, wanted;
-    EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) ' || q INTO j;
+    EXECUTE 'PREPARE probe_q AS ' || q;
+    EXECUTE 'EXPLAIN (FORMAT JSON) EXECUTE probe_q' INTO j;
+    SELECT coalesce(sum(pg_stat_get_xact_blocks_fetched(oid)), 0) INTO blks
+    FROM pg_class WHERE relnamespace = 'cell_counts_reg'::regnamespace;
+    EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) EXECUTE probe_q' INTO j;
+    SELECT coalesce(sum(pg_stat_get_xact_blocks_fetched(oid)), 0) - blks INTO blks
+    FROM pg_class WHERE relnamespace = 'cell_counts_reg'::regnamespace;
+    DEALLOCATE probe_q;
     p := j#>'{0,Plan}';
     g := p#>'{Sift,Granules}';
     INSERT INTO wide_checks VALUES (
       t.label, variant,
-      (p->>'Shared Hit Blocks')::int + (p->>'Shared Read Blocks')::int,
+      blks::int,
       coalesce((g->>'Scanned')::int, 0),
       coalesce((g->>'Answered From Stored Aggregates')::int, 0),
       p#>>'{Sift,Derived Coverage,Fallback Reason}'

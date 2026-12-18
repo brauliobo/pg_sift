@@ -66,6 +66,7 @@ DECLARE
     d bigint;
     h bigint;
     k bigint;
+    t bigint;
 BEGIN
     SET LOCAL sift.enable_agg = off;
     SET LOCAL sift.enable_scan = off;
@@ -87,12 +88,16 @@ BEGIN
     d := pg_stat_get_xact_blocks_fetched(idx);
     h := pg_stat_get_xact_blocks_fetched('dim_entity'::regclass);
     k := pg_stat_get_xact_blocks_fetched('dim_entity_pkey'::regclass);
+    SELECT coalesce(sum(pg_stat_get_xact_blocks_fetched(oid)), 0) INTO t
+    FROM pg_class WHERE relnamespace = 'two_preagg_lookup_veto'::regnamespace;
     EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON' ||
             CASE WHEN current_setting('server_version_num')::int >= 180000 THEN ', SIFT' ELSE '' END ||
             ') EXECUTE candidate' INTO j;
     d := pg_stat_get_xact_blocks_fetched(idx) - d;
     h := pg_stat_get_xact_blocks_fetched('dim_entity'::regclass) - h;
     k := pg_stat_get_xact_blocks_fetched('dim_entity_pkey'::regclass) - k;
+    SELECT coalesce(sum(pg_stat_get_xact_blocks_fetched(oid)), 0) - t INTO t
+    FROM pg_class WHERE relnamespace = 'two_preagg_lookup_veto'::regnamespace;
     EXECUTE 'CREATE TEMP TABLE got AS EXECUTE candidate';
     DEALLOCATE candidate;
     IF EXISTS ((TABLE wanted EXCEPT ALL TABLE got) UNION ALL (TABLE got EXCEPT ALL TABLE wanted))
@@ -108,7 +113,7 @@ BEGIN
     INSERT INTO checks (stage, n, declined, arms, considered, raw, stored, touches, derived, entity_heap, entity_pk)
     SELECT stage, (SELECT count(*) FROM got), refused, coalesce((p ->> 'Stored Preaggregate Arms')::int, 0),
            (g ->> 'Considered')::int, (g ->> 'Scanned')::int, (g ->> 'Answered From Stored Aggregates')::int,
-           (p ->> 'Shared Hit Blocks')::int + (p ->> 'Shared Read Blocks')::int, d, h, k;
+           t::int, d, h, k;
     DROP TABLE wanted, got;
 END $$;
 

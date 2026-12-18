@@ -106,8 +106,7 @@ BEGIN
         g := n #> '{Sift,Granules}';
         INSERT INTO pd_obs VALUES (
             scale, src || '/' || mode, mismatch, outputs,
-            (plan #>> '{Plan,Shared Hit Blocks}')::int + (plan #>> '{Plan,Shared Read Blocks}')::int
-                + (plan #>> '{Plan,Local Hit Blocks}')::int + (plan #>> '{Plan,Local Read Blocks}')::int,
+            (plan #>> '{Plan,Local Hit Blocks}')::int + (plan #>> '{Plan,Local Read Blocks}')::int,
             (g ->> 'Considered')::int,
             (g ->> 'Scanned')::int,
             (g ->> 'Answered From Stored Aggregates')::int,
