@@ -100,6 +100,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  par_dist               | SIFT_PAR_MAX_DIST               |               65535 | t         | t
  par_group_keys         | SIFT_PAR_GROUP_MAX_KEYS         |                  32 | t         | t
  par_group_sums         | SIFT_PAR_GROUP_MAX_SUM          |                  64 | t         | t
+ par_range_granules     | SIFT_BUILD_RANGE_MIN_GRANULES   |                  16 | t         | t
  par_rows_k             | SIFT_PAR_ROWS_K_MAX             |                1024 | t         | t
  par_rows_keys          | SIFT_PAR_ROWS_MAX_KEYS          |                  12 | t         | t
  pf_budget_pages        | SIFT_PF_BUDGET_PAGES            |                8192 | t         | t
