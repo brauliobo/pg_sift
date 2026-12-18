@@ -497,7 +497,7 @@ sift_dayblock_sparse_merge_day(WireCur *c, const SiftScopeShape *sh, uint8 vf, i
 
 	if (!sift_dayblock_sparse_read_day(c, sh, vf, day_id, true, &cube))
 		return false;
-	if (dst->cap != 0 && !sift_scope_shape_equal(&dst->shape, &cube.shape))
+	if (dst->cap != 0 && !sift_scope_shape_compatible(&dst->shape, &cube.shape))
 	{
 		sift_scube_free(&cube);
 		c->bad = true;

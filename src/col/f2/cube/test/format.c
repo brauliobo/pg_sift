@@ -315,6 +315,27 @@ check_map_meas(TCheck *t, TWorld *w, SiftScopeBuildSpec spec)
 	sift_scope_map_meas_write(&section, &maps);
 	TCHK(t, !sift_scope_map_meas_read(&m.map_meas, &(SiftScopeSection) {.p = section.data,.len = section.len - 1}),
 		 "a truncated map measure key fails to open");
+	{
+		SiftScopeMapMeasures grown = maps, back = {0};
+		uint16		hdr[2];
+
+		resetStringInfo(&section);
+		sift_scope_map_meas_write(&section, &maps);
+		memcpy(hdr, section.data, sizeof(hdr));
+		TCHK(t, hdr[1] == 0, "a map section that never grew keeps the layout older readers open");
+		grown.built_n = 1;
+		resetStringInfo(&section);
+		sift_scope_map_meas_write(&section, &grown);
+		memcpy(hdr, section.data, sizeof(hdr));
+		TCHK(t, hdr[1] == 1, "a grown map section names the entries its oldest nodes hold, which readers before growth refuse");
+		TCHK(t, sift_scope_map_meas_read(&back, &(SiftScopeSection) {.p = section.data,.len = section.len}) && back.n == 2 && back.built_n == 1 &&
+			 strcmp(back.entry[1].key, "k2") == 0, "a grown map section round trips");
+		grown.entry[1].complete = 0;
+		resetStringInfo(&section);
+		sift_scope_map_meas_write(&section, &grown);
+		TCHK(t, !sift_scope_map_meas_read(&back, &(SiftScopeSection) {.p = section.data,.len = section.len}),
+			 "an entry added after the build is of a complete leaf");
+	}
 	sift_scope_meta_close(&m);
 
 	{

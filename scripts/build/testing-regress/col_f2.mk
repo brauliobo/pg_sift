@@ -254,6 +254,7 @@ TESTING_REGRESS += col/f2/scope_split_slot_delta_parity
 TESTING_REGRESS += col/f2/scope_staged_new_keys
 TESTING_REGRESS += col/f2/scope_subchunk_cache
 TESTING_REGRESS += col/f2/scope_two_level_costing
+TESTING_REGRESS += col/f2/scope_wildcard_growth
 TESTING_REGRESS += col/f2/shrink_preflight
 TESTING_REGRESS += col/f2/silent_fallback_shapes
 TESTING_REGRESS += col/f2/size

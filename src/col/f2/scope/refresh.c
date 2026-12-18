@@ -390,12 +390,19 @@ refresh_write_budgeted(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 	spec.nrows = sift_f2s_parts_rows(p);
 	if (diff->nadded > 0)
 	{
+		const int	had_maps = old->map_meas.n;
+
 		if (!sift_f2s_maps_append(p, &old->map_meas))
 		{
 			note_fallback_reason(fallback_reason_out, "maps_append");
 			sift_spm_free(pm);
 			if (p->gcx != NULL) MemoryContextDelete(p->gcx);
 			return false;
+		}
+		if (old->map_meas.n > had_maps)
+		{
+			sift_f2s_maps_bind_from(&cfg, store, had_maps);
+			sift_f2s_spec_shape(&spec, &cfg);
 		}
 		if (!sift_f2s_dims_append(p, &spec, &dim_plan))
 		{

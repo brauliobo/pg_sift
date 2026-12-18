@@ -132,6 +132,22 @@ sift_scope_shape_equal(const SiftScopeShape *a, const SiftScopeShape *b)
 	return true;
 }
 
+/* Equal but for the measures one of them was written before: the narrower holds the first measures of the wider, of the same kinds */
+bool
+sift_scope_shape_compatible(const SiftScopeShape *a, const SiftScopeShape *b)
+{
+	const uint32 n = Min(a->nmeas, b->nmeas);
+	const uint32 mask = (uint32) ((UINT64_C(1) << n) - 1);
+	SiftScopeShape x = *a, y = *b;
+
+	x.nmeas = y.nmeas = n;
+	x.float_meas &= mask;
+	y.float_meas &= mask;
+	x.bin_meas &= mask;
+	y.bin_meas &= mask;
+	return sift_scope_shape_equal(&x, &y);
+}
+
 /* The dims then the rollups, one numbering: what the loops over every histogram of a cube walk */
 static inline uint32
 ndim_all(const SiftScopeCubeAcc *a)
@@ -544,17 +560,32 @@ dim_remapped(const SiftScopeCubeAcc *a, uint32 i, const SiftScopeDictMap *map)
 }
 
 static const SiftScopeCubeAcc *
-scube_align_dim_bins(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, SiftScopeCubeAcc *tmp, bool *copied)
+scube_own_copy(const SiftScopeCubeAcc *src, SiftScopeCubeAcc *tmp, bool *copied)
+{
+	if (!*copied)
+		sift_scube_copy(tmp, src);
+	*copied = true;
+	return tmp;
+}
+
+/* Brings src to the shape of dst: the narrower of the two gains the measures it was written without, and dim bins only one side keeps are dropped */
+static const SiftScopeCubeAcc *
+scube_align(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, SiftScopeCubeAcc *tmp, bool *copied)
 {
 	*copied = false;
+	if (dst->shape.nmeas < src->shape.nmeas)
+		sift_scube_widen(dst, &src->shape);
+	else if (src->shape.nmeas < dst->shape.nmeas)
+	{
+		src = scube_own_copy(src, tmp, copied);
+		sift_scube_widen(tmp, &dst->shape);
+	}
 	if (dst->shape.dim_bins && (!src->shape.dim_bins || dst->shape.bin_meas != src->shape.bin_meas))
 		sift_scube_drop_dim_bins(dst);
 	if (!dst->shape.dim_bins && src->shape.dim_bins)
 	{
-		sift_scube_copy(tmp, src);
+		src = scube_own_copy(src, tmp, copied);
 		sift_scube_drop_dim_bins(tmp);
-		*copied = true;
-		return tmp;
 	}
 	return src;
 }
@@ -597,7 +628,7 @@ sift_scube_merge(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, const SiftS
 	bool		copied;
 	SiftScopeShape s;
 
-	src = scube_align_dim_bins(dst, src, &tmp, &copied);
+	src = scube_align(dst, src, &tmp, &copied);
 	s = dst->shape;
 	SIFT_INVARIANT(sift_scope_shape_equal(&s, &src->shape), "scope cube merge: shapes differ");
 	sift_scube_fold_leaves(dst, src);
@@ -702,7 +733,7 @@ sift_scube_sub_tracked(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, SiftS
 	const uint32 meas_mask = need.meas_mask | need.map_mask;
 	const uint16 groups = sift_need_group_mask(need, dst->shape.ndims, dst->shape.nrollups);
 
-	src = scube_align_dim_bins(dst, src, &tmp, &copied);
+	src = scube_align(dst, src, &tmp, &copied);
 	s = dst->shape;
 	SIFT_INVARIANT(dst->row_count >= src->row_count, "scope cube subtract: more rows out than in");
 	SIFT_INVARIANT(sift_scope_shape_equal(&s, &src->shape), "scope cube subtract: shapes differ");

@@ -22,6 +22,8 @@
 extern void sift_dayblock_compress_buf(const StringInfoData *raw, char **packed_out, Size *clen_out);
 extern bool sift_dayblock_raw(const char *bytes, const SiftScopeDayBlockEntry *entry, char **raw_buf);
 extern bool sift_dayblock_put(SiftScopeCubeAcc *out, bool *any, SiftScopeCubeAcc *c);
+extern void sift_sday_null_leaves(const SiftScopeShape *s, SiftScopeLeafAgg *leaf, uint32 from, uint64 rows);
+extern void sift_sday_widen(SiftScopeDayTable *t, const SiftScopeShape *to);
 
 extern uint8 sift_dayblock_sparse_analyze(const SiftScopeDayTable *dt, uint32 start, uint32 nentries);
 extern void sift_dayblock_sparse_write_header(StringInfo out, const SiftScopeShape *sh, uint8 vf);

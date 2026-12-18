@@ -1,0 +1,5 @@
+\set ECHO none
+first key|full 0 granules t more f|t
+second key|full 0 granules t more f|t|t
+two keys|full 0 granules t more f|t
+clean|t

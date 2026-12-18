@@ -492,6 +492,56 @@ sift_scube_drop_dim_bins(SiftScopeCubeAcc *a)
 	a->shape.dim_bins = false;
 }
 
+static void
+widen_record(const SiftScopeShape *from, const SiftScopeShape *to, const char *src, char *dst, uint32 nk)
+{
+	const Size	head = (Size) (nk + 1) * sizeof(int64);
+
+	memset(dst, 0, sift_rec_size(to, nk));
+	memcpy(dst, src, head + (Size) from->nmeas * sizeof(SiftScopeGroupM));
+	if (from->minmax)
+		memcpy(sift_rec_ext(to, dst, nk), sift_rec_ext(from, (char *) src, nk), (Size) from->nmeas * sizeof(SiftScopeGroupExt));
+	if (sift_shape_nbins(from) > 0)
+		memcpy(sift_rec_bins(to, dst, nk), sift_rec_bins(from, (char *) src, nk), (Size) sift_shape_nbins(from) * sizeof(SiftScopeGroupBins));
+}
+
+void
+sift_scube_widen(SiftScopeCubeAcc *a, const SiftScopeShape *to)
+{
+	const SiftScopeShape from = a->shape;
+	const uint32 grown = (uint32) ((UINT64_C(1) << to->nmeas) - (UINT64_C(1) << from.nmeas));
+	SiftScopeShape wide = from;
+
+	SIFT_INVARIANT(from.nmeas < to->nmeas && to->nmeas <= SIFT_SCOPE_MEAS_CAP, "scope cube widen: %u to %u measures", from.nmeas, to->nmeas);
+	wide.nmeas = to->nmeas;
+	wide.float_meas |= to->float_meas & grown;
+	wide.bin_meas |= to->bin_meas & grown;
+	for (uint32 i = 0; i < from.ndims + from.nrollups; i++)
+	{
+		SiftScopeDim *d = i < from.ndims ? &a->dim[i] : &a->rollup[i - from.ndims];
+		const Size	old_rsz = sift_rec_size(&from, d->nk);
+		const Size	new_rsz = sift_rec_size(&wide, d->nk);
+		char	   *groups;
+
+		if (d->groups == NULL || d->cap == 0)
+			continue;
+		groups = palloc((Size) d->cap * new_rsz);
+		for (uint32 g = 0; g < d->ngroups; g++)
+			widen_record(&from, &wide, d->groups + (Size) g * old_rsz, groups + (Size) g * new_rsz, d->nk);
+		pfree(d->groups);
+		d->groups = groups;
+	}
+	if (a->leaf != NULL && a->null_leaves == 0)
+	{
+		a->leaf = repalloc(a->leaf, sizeof(*a->leaf) * wide.nmeas);
+		for (uint32 m = from.nmeas; m < wide.nmeas; m++)
+			a->leaf[m] = (SiftScopeLeafAgg) {.zflags = sift_scube_leaf_flags(&wide, m), .nnull = a->row_count};
+	}
+	else
+		a->null_leaves |= grown;
+	a->shape = wide;
+}
+
 void
 sift_scube_dim_merge_dims(const SiftScopeShape *s, SiftScopeDim *dst_dims, const SiftScopeCubeAcc *src,
 						  const SiftScopeDictMap *map, Size *bytes_io)

@@ -4024,6 +4024,8 @@ col/f2/cube/dayblock_sparse.c	loop	day_is_singleton sift_dayblock_sparse_analyze
 col/f2/cube/dayblock_sparse.c	loop*2	sift_dayblock_sparse_key_walk sift_dayblock_sparse_read_day
 col/f2/cube/dayblock_sparse.c	loop*3	sift_dayblock_sparse_write_day
 col/f2/cube/dayblock_sparse.c	loop*5	sift_dayblock_pack_key
+col/f2/cube/dayblock_widen.c	allocate loop	sift_sday_widen
+col/f2/cube/dayblock_widen.c	loop	sift_sday_null_leaves
 col/f2/cube/delta.c	allocate*2 loop*4	sift_scope_months_live
 col/f2/cube/delta.c	allocate*3 loop	two_lists_cubes
 col/f2/cube/delta.c	allocate*4 loop*4	sift_scope_cube_dedupe
@@ -4034,6 +4036,7 @@ col/f2/cube/delta.c	loop*3	sift_scope_cube_patch sum_nodes
 col/f2/cube/dim.c	allocate loop	sift_sdim_merge
 col/f2/cube/dim.c	allocate loop*2	ht_build sift_idix_rebuild sift_scube_drop_dim_bins
 col/f2/cube/dim.c	allocate*2	dim_grow
+col/f2/cube/dim.c	allocate*2 loop*3	sift_scube_widen
 col/f2/cube/dim.c	loop	ht_find ht_put key_cmp key_hash sift_idix_find sift_idix_note sift_scube_shape_dim_note sift_sdim_search sift_sdim_sub
 col/f2/cube/dim.c	loop*2	dim_group_merge sift_scube_dim_add_row sift_scube_dim_init_arr
 col/f2/cube/dim.c	loop*4	sift_scube_dim_merge_dims
@@ -4128,7 +4131,7 @@ col/f2/cube/list_meas.c	loop*4	sift_scope_list_meas_write
 col/f2/cube/list_meas.c	loop*5	sift_scope_list_meas_read
 col/f2/cube/list_meas.h	loop	sift_scope_list_meas_slots
 col/f2/cube/map_meas.c	loop	sift_scope_base_bins_read sift_scope_base_bins_write sift_scope_map_meas_read
-col/f2/cube/map_meas.c	loop*2	sift_scope_base_bins_of sift_scope_map_meas_write
+col/f2/cube/map_meas.c	loop*2	sift_scope_base_bins_of sift_scope_map_meas_write sift_scope_meta_fit
 col/f2/cube/mask.c	allocate	rmask_new
 col/f2/cube/mask.c	allocate*2 loop*2	mark_months
 col/f2/cube/mask.c	allocate*3 loop*3	mark_key
@@ -4157,9 +4160,10 @@ col/f2/cube/mpost_read.c	loop	mpost_rdep_part_cb mpost_validate_block mpost_vali
 col/f2/cube/native_v3_read.c	loop	sift_v3_key_months v3_key_months_cb
 col/f2/cube/object.c	allocate	topk_unpack
 col/f2/cube/object.c	allocate loop	sift_scope_excl_months
-col/f2/cube/object.c	loop	excl_find_cell excl_find_key month_cell rings_valid section_find sift_bloom_add sift_bloom_block_has sift_scope_gidx_part sift_scope_key_refs sift_scope_key_year_cube_mask sift_scope_meta_open_range sift_scope_node_cube_needs sift_scope_node_refs sorted_list_has
+col/f2/cube/object.c	loop	excl_find_cell excl_find_key month_cell rings_valid section_find sift_bloom_add sift_bloom_block_has sift_scope_gidx_part sift_scope_key_refs sift_scope_key_year_cube_mask_stored sift_scope_meta_open_range sift_scope_node_cube_needs_stored sift_scope_node_refs sorted_list_has
 col/f2/cube/object.c	loop*2	sift_scope_l2_find sift_scope_node_hits_any sift_scope_root_ordinal
 col/f2/cube/object.c	loop*3	dayblocks_range_read
+col/f2/cube/object_fit.c	loop	sift_scope_excl_days_cubes sift_scope_key_days_cubes
 col/f2/cube/opt_stream.c	allocate loop	sift_opt_get_dim_sparse sift_opt_get_one_dset sift_opt_rebind_months sift_opt_stream_read_frame
 col/f2/cube/opt_stream.c	allocate loop*10	sift_opt_put_dim_sparse
 col/f2/cube/opt_stream.c	loop	get_dim_sparse_meas read_sub_lens sift_opt_dset_present_mask sift_opt_get_dset_frame sift_opt_get_group_frame sift_opt_group_present_mask sift_opt_put_dset_frame sift_opt_put_group_frame sift_opt_put_one_dset writer_seed_one
@@ -5284,16 +5288,19 @@ col/f2/scope/map_dispatch.c	allocate	sift_f2s_map_part_code
 col/f2/scope/map_dispatch.c	allocate loop	sift_f2s_map_strings
 col/f2/scope/map_dispatch.c	loop	sift_f2s_map_local_codes
 col/f2/scope/map_dispatch.c	loop*2	sift_f2s_map_accum_cells
+col/f2/scope/map_leaf.h	loop	maps_have_key
 col/f2/scope/map_meas.c	allocate	sift_f2s_maps_sort
 col/f2/scope/map_meas.c	allocate loop*2	map_granule_keys_in
 col/f2/scope/map_meas.c	allocate loop*3	sift_f2s_maps_count
-col/f2/scope/map_meas.c	allocate*2 loop*2	decode_values sift_f2s_maps_decode
 col/f2/scope/map_meas.c	allocate*3 loop	sift_f2s_granule_elems
-col/f2/scope/map_meas.c	allocate*6 loop	decode_group
-col/f2/scope/map_meas.c	loop	bind_maps element_cube leaf_state_for map_part_leaf_complete maps_have_key rank_add rank_candidates sift_f2s_bind_maps sift_f2s_map_cuts_match sift_f2s_map_key_leaf sift_f2s_map_reads sift_f2s_map_slab sift_f2s_maps_infer sift_f2s_maps_possible sift_f2s_maps_slab_exact sift_f2s_maps_want sift_scope_dict_code
-col/f2/scope/map_meas.c	loop*2	map_slab_exact sift_f2s_maps_from_p1 sift_f2s_maps_slot_complete
-col/f2/scope/map_meas.c	loop*3	project_rows
-col/f2/scope/map_meas.c	loop*4	sift_f2s_maps_slab_complete
+col/f2/scope/map_meas.c	loop	element_cube leaf_state_for map_part_leaf_complete rank_add rank_candidates sift_f2s_bind_maps sift_f2s_map_cuts_match sift_f2s_map_key_leaf sift_f2s_map_reads sift_f2s_maps_bind_from sift_f2s_maps_infer sift_f2s_maps_possible sift_f2s_maps_want
+col/f2/scope/map_meas.c	loop*2	sift_f2s_maps_from_p1 sift_f2s_maps_slot_complete
+col/f2/scope/map_rows.c	allocate*2 loop*2	decode_values sift_f2s_maps_decode
+col/f2/scope/map_rows.c	allocate*6 loop	decode_group
+col/f2/scope/map_rows.c	loop	sift_f2s_map_slab sift_f2s_maps_slab_exact sift_scope_dict_code
+col/f2/scope/map_rows.c	loop*2	map_slab_exact
+col/f2/scope/map_rows.c	loop*3	project_rows
+col/f2/scope/map_rows.c	loop*4	sift_f2s_maps_slab_complete
 col/f2/scope/mem.c	allocate	members_add sift_f2s_mem_open sift_f2s_mem_translate_stored
 col/f2/scope/mem.c	allocate*2 loop	sift_f2s_mem_translate_transient
 col/f2/scope/mem.c	allocate*3 loop	sift_f2s_mem_ints

@@ -150,6 +150,8 @@ sday_slot(SiftScopeDayTable *t, int32 day_id, SiftScopeShape shape)
 	uint32		at,
 				slot;
 
+	if (t->cap > 0 && t->shape.nmeas > 0 && shape.nmeas > t->shape.nmeas)
+		sift_sday_widen(t, &shape);
 	if (t->shape.nmeas == 0 && shape.nmeas > 0)
 		t->shape = (SiftScopeShape) {.nmeas = shape.nmeas, .float_meas = shape.float_meas, .bin_meas = shape.bin_meas, .minmax = shape.minmax};
 	else if (t->n == 0 && t->cap == 0)
@@ -266,10 +268,17 @@ sift_sday_add_rows(SiftScopeDayTable *t, SiftScopeShape shape, const SiftScopeRo
 static void
 sday_merge_leaves(SiftScopeDayTable *t, SiftScopeDayEntry *de, uint64 src_rows, bool src_has_time,
 				  int64 src_tmin, int64 src_tmax, uint64 src_tnn, uint64 src_tmin_c, uint64 src_tmax_c,
-				  const SiftScopeLeafAgg *src_leaf)
+				  const SiftScopeLeafAgg *src_leaf, uint32 src_nmeas)
 {
 	SiftScopeLeafAgg *leaf = t->shape.nmeas > 0 ? t->meas + (Size) de->slot * t->shape.nmeas : NULL;
+	SiftScopeLeafAgg wide[SIFT_SCOPE_MEAS_CAP];
 
+	if (src_nmeas < t->shape.nmeas)
+	{
+		memcpy(wide, src_leaf, (Size) src_nmeas * sizeof(*wide));
+		sift_sday_null_leaves(&t->shape, wide, src_nmeas, src_rows);
+		src_leaf = wide;
+	}
 	sift_scube_leaves_merge(&t->shape, leaf, de->row_count, src_leaf, src_rows);
 	if (src_has_time)
 	{
@@ -284,13 +293,13 @@ sday_merge_leaves(SiftScopeDayTable *t, SiftScopeDayEntry *de, uint64 src_rows, 
 	de->row_count += src_rows;
 }
 
-/* A stored day cube merges into a table of its own shape only: another shape is damage of the object */
+/* A stored day cube merges into a table of its own shape, or of one with more or fewer measures: another shape is damage of the object */
 static bool
 sday_read_cube(const SiftScopeDayTable *t, const char *p, uint64 len, SiftScopeCubeAcc *cube)
 {
 	if (!sift_scube_read(p, (uint32) len, cube))
 		return false;
-	if (t->cap == 0 || sift_scope_shape_equal(&t->shape, &cube->shape))
+	if (t->cap == 0 || sift_scope_shape_compatible(&t->shape, &cube->shape))
 		return true;
 	sift_scube_free(cube);
 	return false;
@@ -299,11 +308,11 @@ sday_read_cube(const SiftScopeDayTable *t, const char *p, uint64 len, SiftScopeC
 void
 sift_sday_merge_cube(SiftScopeDayTable *t, SiftScopeShape shape, int32 day_id, const SiftScopeCubeAcc *src, const SiftScopeDictMap *map)
 {
-	SiftScopeDayEntry *de = sday_slot(t, day_id, shape);
+	SiftScopeDayEntry *de = sday_slot(t, day_id, src->shape.nmeas > shape.nmeas ? src->shape : shape);
 
 	(void) map;
 	sday_merge_leaves(t, de, src->row_count, src->has_time, src->time_min, src->time_max,
-					  src->time_nn, src->time_min_cnt, src->time_max_cnt, src->leaf);
+					  src->time_nn, src->time_min_cnt, src->time_max_cnt, src->leaf, src->shape.nmeas);
 }
 
 void
@@ -313,11 +322,11 @@ sift_sday_merge(SiftScopeDayTable *dst, SiftScopeShape shape, const SiftScopeDay
 	for (uint32 i = 0; i < src->n; i++)
 	{
 		const SiftScopeDayEntry *se = &src->e[i];
-		SiftScopeDayEntry *de = sday_slot(dst, se->day_id, shape);
+		SiftScopeDayEntry *de = sday_slot(dst, se->day_id, src->shape.nmeas > shape.nmeas ? src->shape : shape);
 		const SiftScopeLeafAgg *sl = src->shape.nmeas > 0 ? src->meas + (Size) se->slot * src->shape.nmeas : NULL;
 
 		sday_merge_leaves(dst, de, se->row_count, se->has_time, se->time_min, se->time_max,
-						  se->time_nn, se->time_min_cnt, se->time_max_cnt, sl);
+						  se->time_nn, se->time_min_cnt, se->time_max_cnt, sl, src->shape.nmeas);
 	}
 }
 
@@ -535,7 +544,7 @@ sift_dayblock_raw(const char *bytes, const SiftScopeDayBlockEntry *entry, char *
 bool
 sift_dayblock_put(SiftScopeCubeAcc *out, bool *any, SiftScopeCubeAcc *c)
 {
-	if (*any && !sift_scope_shape_equal(&out->shape, &c->shape))
+	if (*any && !sift_scope_shape_compatible(&out->shape, &c->shape))
 	{
 		sift_scube_free(c);
 		return false;
@@ -895,7 +904,7 @@ sift_l1_excl_fold(const char *bytes, uint32 len, SiftScopeCubeAcc *all, SiftScop
 				c.bad = true;
 				break;
 			}
-			if (i > 0 && !sift_scope_shape_equal(&mc.shape, &mshape))
+			if (i > 0 && !sift_scope_shape_compatible(&mc.shape, &mshape))
 				c.bad = true;
 			else
 				sift_smonth_merge_cube(months, mc.shape, mid, &mc, NULL);

@@ -41,6 +41,7 @@ extern void scope_scenario_monthtz(TCheck *t);
 extern void scope_scenario_ceilings(TCheck *t);
 extern void scope_scenario_merge(TCheck *t);
 extern void scope_scenario_spans(TCheck *t);
+extern void scope_check_widen(TCheck *t, SiftScopeShape shape, const SiftScopeCubeAcc *a, const SiftScopeRows *r1, uint32 n1, const SiftScopeRows *r2, uint32 n2, int round);
 
 static const TWorldSpec spec_small = {.nmembers = 60, .maxrows = 90, .long_pct = 15, .granule_rows = 64, .nparts = 3, .months = 14,
 	.nkeys = 9, .keys_per_member = 3};
@@ -142,6 +143,8 @@ scenario_cube(TCheck *t)
 			pfree(copy);
 		}
 
+		if (!wild)
+			scope_check_widen(t, shape, &a, &r1, n1, &r2, n2, round);
 		if (c.row_count >= b.row_count && !(wild))
 		{
 			sift_scube_copy(&back, &c);

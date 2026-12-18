@@ -229,7 +229,7 @@ em_find_entity(const SiftScopeSection *sec, const SiftScopeEntityMonthHeader *hd
 static void
 em_merge_cube(SiftScopeCubeAcc *acc, SiftScopeCubeAcc *c)
 {
-	if (!sift_scope_shape_equal(&acc->shape, &c->shape))
+	if (!sift_scope_shape_compatible(&acc->shape, &c->shape))
 		SIFT_DAMAGE_INDEX(NULL, errmsg("corrupt scope object: the cubes of an entity and month differ in shape"));
 	sift_scube_merge(acc, c, NULL);
 	sift_scube_free(c);
@@ -277,7 +277,7 @@ sift_scope_entity_month_cube(const SiftScopeMeta *m, int64 entity_id, int32 mont
 		if (owned != NULL)
 			pfree(owned);
 	}
-	return any;
+	return sift_scope_meta_fitted(m, any, out);
 }
 
 bool

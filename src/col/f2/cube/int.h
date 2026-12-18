@@ -183,6 +183,7 @@ sift_rec_ext(const SiftScopeShape *s, char *rec, uint32 nk)
 
 /* The cube's groups need the same shape as the cube it is merged or compared with */
 extern bool sift_scope_shape_equal(const SiftScopeShape *a, const SiftScopeShape *b);
+extern bool sift_scope_shape_compatible(const SiftScopeShape *a, const SiftScopeShape *b);
 extern void sift_dset_filter_cube_row(SiftScopeCubeAcc *a, const SiftScopeRows *r, uint32 row);
 /* The dim or rollup a group record belongs to: where its bytes begin, how many it holds at most */
 extern uint32 sift_dim_limit(const SiftScopeDim *d);
@@ -209,6 +210,7 @@ extern void sift_scube_dim_add_row(const SiftScopeShape *s, SiftScopeDim *dims, 
 extern void sift_scube_dim_merge_dims(const SiftScopeShape *s, SiftScopeDim *dst_dims, const SiftScopeCubeAcc *src,
 									  const SiftScopeDictMap *map, Size *bytes_io);
 extern void sift_scube_drop_dim_bins(SiftScopeCubeAcc *a);
+extern void sift_scube_widen(SiftScopeCubeAcc *a, const SiftScopeShape *to);
 extern void sift_scube_dim_init_arr(const SiftScopeShape *s, SiftScopeDim *dims);
 extern uint32 sift_sdim_search(const SiftScopeShape *s, const SiftScopeDim *d, const int64 *key, bool *found);
 extern char *sift_sdim_group_for(const SiftScopeShape *s, SiftScopeDim *d, const int64 *key);

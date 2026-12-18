@@ -4,6 +4,7 @@
 
 #include "mb/pg_wchar.h"
 
+#include "col/f2/cube/int.h"
 #include "col/f2/cube/meta.h"
 
 typedef struct MapMeasureWire
@@ -22,7 +23,7 @@ StaticAssertDecl(sizeof(MapMeasureWire) == 32, "scope map measure wire size");
 void
 sift_scope_map_meas_write(StringInfo out, const SiftScopeMapMeasures *maps)
 {
-	const uint16 hdr[2] = {maps->n, 0};
+	const uint16 hdr[2] = {maps->n, maps->built_n != 0 && maps->built_n < maps->n ? maps->built_n : 0};
 	uint32		off = 0;
 
 	appendBinaryStringInfo(out, (const char *) hdr, sizeof(hdr));
@@ -56,7 +57,7 @@ sift_scope_map_meas_read(SiftScopeMapMeasures *maps, const SiftScopeSection *sec
 	if (sec->len < sizeof(hdr))
 		return false;
 	sift_scope_bytes_read(sec, 0, sizeof(hdr), hdr);
-	if (hdr[0] == 0 || hdr[0] > SIFT_SCOPE_MEAS_CAP || hdr[1] != 0)
+	if (hdr[0] == 0 || hdr[0] > SIFT_SCOPE_MEAS_CAP || hdr[1] >= hdr[0])
 		return false;
 	pool = sizeof(hdr) + hdr[0] * sizeof(*wire);
 	if (pool > sec->len)
@@ -70,6 +71,7 @@ sift_scope_map_meas_read(SiftScopeMapMeasures *maps, const SiftScopeSection *sec
 		if (w->slot >= SIFT_SCOPE_MEAS_CAP || w->slot != wire[0].slot + i || w->key_leaf == w->val_leaf ||
 			w->key_len >= sizeof(m->key) || w->key_off != off || w->key_len > sec->len - pool - off ||
 			(w->flags & ~(SIFT_MAP_MEAS_BINS | SIFT_MAP_MEAS_COMPLETE)) != 0 ||
+			(hdr[1] != 0 && i >= hdr[1] && (!(w->flags & SIFT_MAP_MEAS_COMPLETE) || w->key_len == 0)) ||
 			((w->flags & SIFT_MAP_MEAS_BINS) && (!isfinite(w->bin_cut[0]) || !isfinite(w->bin_cut[1]) || !(w->bin_cut[0] < w->bin_cut[1]))))
 			return false;
 		*m = (SiftScopeMapMeasure) {
@@ -87,7 +89,33 @@ sift_scope_map_meas_read(SiftScopeMapMeasures *maps, const SiftScopeSection *sec
 		off += w->key_len;
 	}
 	maps->n = hdr[0];
+	maps->built_n = hdr[1] != 0 ? hdr[1] : hdr[0];
 	return pool + off == sec->len;
+}
+
+/* A cube of a node written before the map measures grew: the later measures of a leaf have the kind of its first one */
+void
+sift_scope_meta_fit(const SiftScopeMeta *m, SiftScopeCubeAcc *a)
+{
+	const SiftScopeMapMeasures *maps = &m->map_meas;
+	SiftScopeShape to = a->shape;
+
+	if (maps->n == 0 || m->list_meas.n != 0 || a->shape.nmeas == 0 || a->shape.nmeas >= maps->entry[0].slot + maps->n)
+		return;
+	to.nmeas = maps->entry[0].slot + maps->n;
+	for (int i = 0; i < maps->n; i++)
+	{
+		const SiftScopeMapMeasure *e = &maps->entry[i];
+		int			first = 0;
+
+		while (maps->entry[first].val_leaf != e->val_leaf)
+			first++;
+		if (e->slot < a->shape.nmeas)
+			continue;
+		to.float_meas |= ((a->shape.float_meas >> maps->entry[first].slot) & 1U) << e->slot;
+		to.bin_meas |= ((a->shape.bin_meas >> maps->entry[first].slot) & 1U) << e->slot;
+	}
+	sift_scube_widen(a, &to);
 }
 
 void

@@ -777,6 +777,7 @@ col/f2/cube/dayblock.c
 col/f2/cube/dayblock_emit.c
 col/f2/cube/dayblock_int.h
 col/f2/cube/dayblock_sparse.c
+col/f2/cube/dayblock_widen.c
 col/f2/cube/delta.c
 col/f2/cube/dim.c
 col/f2/cube/dirty.c
@@ -821,6 +822,8 @@ col/f2/cube/native_v3.c
 col/f2/cube/native_v3.h
 col/f2/cube/native_v3_read.c
 col/f2/cube/object.c
+col/f2/cube/object_fit.c
+col/f2/cube/object_stored.h
 col/f2/cube/opt_stream.c
 col/f2/cube/opt_stream.h
 col/f2/cube/overlay.c
@@ -860,6 +863,7 @@ col/f2/cube/test/rings.c
 col/f2/cube/test/shape.c
 col/f2/cube/test/stream_merge.c
 col/f2/cube/test/truth.c
+col/f2/cube/test/widen.c
 col/f2/cube/test/world.c
 col/f2/cube/test/world.h
 col/f2/cube/topk.c
@@ -1207,8 +1211,10 @@ col/f2/scope/lz4file.c
 col/f2/scope/lz4file.h
 col/f2/scope/map_dispatch.c
 col/f2/scope/map_dispatch.h
+col/f2/scope/map_leaf.h
 col/f2/scope/map_meas.c
 col/f2/scope/map_meas.h
+col/f2/scope/map_rows.c
 col/f2/scope/mem.c
 col/f2/scope/mem.h
 col/f2/scope/members.c
