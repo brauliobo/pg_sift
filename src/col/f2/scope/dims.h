@@ -24,7 +24,7 @@ typedef struct SiftScopeDimPlan
 	uint32		ndict;
 	char	  **dict_str;
 	uint32	   *dict_len;
-	bool		append_order;
+	struct SiftCDict *lookup;	/* code of a string when dict_str is in code order rather than sorted */
 } SiftScopeDimPlan;
 
 extern bool sift_f2s_dims_append(SiftF2ScopeParts *p, SiftScopeBuildSpec *spec, SiftScopeDimPlan *plan);
@@ -50,7 +50,7 @@ extern void sift_f2s_dims_want(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 d
 /* Decode all dims in dim_mask from granule v into r->dim[] */
 extern void sift_f2s_dims_decode(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftGranuleView *v, const uint16 *at, uint32 nsel, uint32 dim_mask, SiftScopeRows *r);
 /* Decode dim d for row of L0 slab rb */
-extern int64 sift_f2s_dim_slab(const SiftF2ScopeParts *p, const SiftRowBuf *rb, int row, int d);
+extern int64 sift_f2s_dim_slab(SiftF2ScopeParts *p, const SiftRowBuf *rb, int row, int d);
 /* The dims of want whose L0 slab rb values carry no unexpected variant tags */
 extern uint32 sift_f2s_dims_slab_exact(const SiftF2ScopeParts *p, const SiftRowBuf *rb, uint32 want);
 /* Populate dim/rollup descriptors of SiftF2ScopeLayout from stored SiftScopeMeta */

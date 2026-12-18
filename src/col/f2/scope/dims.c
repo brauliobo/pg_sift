@@ -297,13 +297,8 @@ sift_f2s_plan_dict_find(const SiftScopeDimPlan *plan, const char *s, uint32 len)
 	uint32		lo = 0;
 	uint32		hi = plan->ndict;
 
-	if (plan->append_order)
-	{
-		for (uint32 i = 0; i < plan->ndict; i++)
-			if (plan->dict_len[i] == len && memcmp(plan->dict_str[i], s, len) == 0)
-				return i;
-		return -1;
-	}
+	if (plan->lookup != NULL)
+		return sift_cdict_find(plan->lookup, s, len);
 	while (lo < hi)
 	{
 		const uint32 mid = lo + (hi - lo) / 2;
@@ -522,13 +517,13 @@ sift_f2s_dims_append(SiftF2ScopeParts *p, SiftScopeBuildSpec *spec, SiftScopeDim
 		if (!str_dim_scan(NULL, p, desc->leaf, false, items, &nitems, SIFT_F2S_DIM_DICT_BUDGET, seen)) { MemoryContextDelete(cx); return false; }
 	}
 	if (cx == NULL) return true;
-	MemoryContextDelete(cx);
 	plan->dict_str = palloc_array(char *, nitems);
 	plan->dict_len = palloc_array(uint32, nitems);
 	for (uint32 c = 0; c < nitems; c++) { plan->dict_str[c] = items[c].s; plan->dict_len[c] = items[c].len; }
 	plan->ndict = nitems;
-	plan->append_order = true;
-	if (plan->ndict > nold) { spec->append_dict = (const char *const *) plan->dict_str + nold; spec->append_dict_len = plan->dict_len + nold; spec->append_dict_n = plan->ndict - nold; p->dim_plan = plan; }
+	plan->lookup = seen;
+	p->dim_plan = plan;
+	if (plan->ndict > nold) { spec->append_dict = (const char *const *) plan->dict_str + nold; spec->append_dict_len = plan->dict_len + nold; spec->append_dict_n = plan->ndict - nold; }
 	return true;
 }
 
@@ -630,29 +625,57 @@ sift_f2s_dims_want(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 dim_mask, boo
 	}
 }
 
-static int64
-lookup_canon_str(const SiftF2ScopeParts *p, const char *s, uint32 len)
+/* The stored canonical dictionary in code order, hashed: decoding resolves every local code against it without reading the summary again */
+static SiftScopeDimPlan *
+canon_plan_of(const SiftScopeMeta *meta, MemoryContext cx)
 {
-	if (p->dim_plan != NULL)
-		return sift_f2s_plan_dict_find(p->dim_plan, s, len);
-	if (p->meta != NULL)
-		return sift_scope_dict_find(p->meta, s, len);
-	return -1;
+	MemoryContext prev = MemoryContextSwitchTo(cx);
+	SiftScopeDimPlan *plan = palloc0_object(SiftScopeDimPlan);
+	const uint32 n = sift_scope_dict_count(meta);
+
+	sift_phase_visit(sift_resource_id(scope_refresh_incremental, canon_plan_of_visits, count));
+	plan->lookup = sift_cdict_create(cx);
+	plan->dict_str = palloc_array(char *, Max(n, 1));
+	plan->dict_len = palloc_array(uint32, Max(n, 1));
+	for (uint32 c = 0; c < n; c++)
+	{
+		char	   *owned = NULL;
+		const char *s = sift_scope_dict_get(meta, c, &plan->dict_len[c], &owned);
+
+		SIFT_INVARIANT(sift_cdict_intern(plan->lookup, s, plan->dict_len[c]) == c, "scope object: repeated dictionary string");
+		plan->dict_str[c] = owned != NULL ? owned : pnstrdup(s, plan->dict_len[c]);
+	}
+	plan->ndict = n;
+	MemoryContextSwitchTo(prev);
+	return plan;
+}
+
+static const SiftScopeDimPlan *
+canon_plan(SiftF2ScopeParts *p)
+{
+	if (p->dim_plan == NULL && p->meta != NULL)
+		p->dim_plan = canon_plan_of(p->meta, GetMemoryChunkContext(p));
+	return p->dim_plan;
+}
+
+static int64
+lookup_canon_str(SiftF2ScopeParts *p, const char *s, uint32 len)
+{
+	const SiftScopeDimPlan *plan = canon_plan(p);
+
+	return plan != NULL ? sift_f2s_plan_dict_find(plan, s, len) : -1;
 }
 
 static const char *
-get_flag_str(const SiftF2ScopeParts *p, uint32 code, uint32 *len, char **owned)
+get_flag_str(SiftF2ScopeParts *p, uint32 code, uint32 *len)
 {
-	*owned = NULL;
-	if (p->dim_plan != NULL && code < p->dim_plan->ndict)
-	{
-		*len = p->dim_plan->dict_len[code];
-		return p->dim_plan->dict_str[code];
-	}
-	if (p->meta != NULL)
-		return sift_scope_dict_get(p->meta, code, len, owned);
+	const SiftScopeDimPlan *plan = canon_plan(p);
+
 	*len = 0;
-	return NULL;
+	if (plan == NULL || code >= plan->ndict)
+		return NULL;
+	*len = plan->dict_len[code];
+	return plan->dict_str[code];
 }
 
 static int64 *
@@ -679,7 +702,7 @@ decode_int_dim(const SiftGranuleView *v, int phys, const uint16 *at, uint32 nsel
 }
 
 static int64 *
-decode_dict_dim(const SiftF2ScopeParts *p, const SiftGranuleView *v, int phys, const uint16 *at, uint32 nsel)
+decode_dict_dim(SiftF2ScopeParts *p, const SiftGranuleView *v, int phys, const uint16 *at, uint32 nsel)
 {
 	const uint32 nr = v->hdr->nrows;
 	int64	   *out = palloc(Max(nsel, 1) * sizeof(int64));
@@ -759,7 +782,7 @@ match_flag_bits(const char *s, uint32 len, const char *const fstr[3], const uint
 }
 
 static int64 *
-decode_arr_flags_dim(const SiftF2ScopeParts *p, const SiftGranuleView *v, int parent_phys, int phys,
+decode_arr_flags_dim(SiftF2ScopeParts *p, const SiftGranuleView *v, int parent_phys, int phys,
 					 const SiftScopeDimDesc *desc, const uint16 *at, uint32 nsel)
 {
 	const uint32 nr = v->hdr->nrows;
@@ -769,7 +792,6 @@ decode_arr_flags_dim(const SiftF2ScopeParts *p, const SiftGranuleView *v, int pa
 	uint32	   *eoff = palloc((nr + 1) * sizeof(uint32));
 	const char *fstr[3] = {NULL, NULL, NULL};
 	uint32		flen[3] = {0, 0, 0}, ne;
-	char	   *fown[3] = {NULL, NULL, NULL};
 
 	sift_granule_ints(v, parent_phys, lens, lnl);
 	eoff[0] = 0;
@@ -779,7 +801,7 @@ decode_arr_flags_dim(const SiftF2ScopeParts *p, const SiftGranuleView *v, int pa
 	if (ne == 0 || desc->nflag_codes == 0)
 		return out;
 	for (uint8 b = 0; b < desc->nflag_codes; b++)
-		fstr[b] = get_flag_str(p, desc->flag_codes[b], &flen[b], &fown[b]);
+		fstr[b] = get_flag_str(p, desc->flag_codes[b], &flen[b]);
 	{
 		uint32	   *codes = palloc(ne * sizeof(uint32));
 		bool	   *cnl = palloc(ne * sizeof(bool));
@@ -819,9 +841,6 @@ decode_arr_flags_dim(const SiftF2ScopeParts *p, const SiftGranuleView *v, int pa
 			}
 		}
 	}
-	for (uint8 b = 0; b < desc->nflag_codes; b++)
-		if (fown[b] != NULL)
-			pfree(fown[b]);
 	return out;
 }
 
@@ -867,7 +886,7 @@ sift_f2s_dims_decode(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftGranuleV
 }
 
 int64
-sift_f2s_dim_slab(const SiftF2ScopeParts *p, const SiftRowBuf *rb, int row, int d)
+sift_f2s_dim_slab(SiftF2ScopeParts *p, const SiftRowBuf *rb, int row, int d)
 {
 	const SiftScopeDimDesc *desc = &p->sc->dim_desc[d];
 	const int	leaf = desc->leaf;
@@ -898,19 +917,15 @@ sift_f2s_dim_slab(const SiftF2ScopeParts *p, const SiftRowBuf *rb, int row, int 
 				const int	parent = p->store->schema->cols[leaf].parent;
 				const char *fstr[3] = {NULL, NULL, NULL};
 				uint32		flen[3] = {0, 0, 0};
-				char	   *owned[3] = {NULL, NULL, NULL};
 				uint8		mask = 0;
 
 				if (parent < 0 || !sift_rowbuf_is_group(rb, parent) || desc->nflag_codes == 0)
 					return 0;
 				for (uint8 b = 0; b < desc->nflag_codes; b++)
-					fstr[b] = get_flag_str(p, desc->flag_codes[b], &flen[b], &owned[b]);
+					fstr[b] = get_flag_str(p, desc->flag_codes[b], &flen[b]);
 				for (uint32 e = rb->estart[parent][row]; e < rb->estart[parent][row + 1]; e++)
 					if (!rb->isnull[leaf][e])
 						mask |= match_flag_bits(rb->s[leaf][e], rb->slen[leaf][e], fstr, flen, desc->nflag_codes);
-				for (uint8 b = 0; b < desc->nflag_codes; b++)
-					if (owned[b] != NULL)
-						pfree(owned[b]);
 				return (int64) mask;
 			}
 	}

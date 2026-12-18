@@ -1,0 +1,6 @@
+\set ECHO none
+stored values in another order|t|t
+nulls and values the summary lacks|t|t
+refreshed with new values|t|t|t
+appended values after refresh|t|t
+refreshed with reused values|t|t|t
