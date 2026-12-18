@@ -73,21 +73,27 @@ SET enable_seqscan = off;
 SET enable_bitmapscan = off;
 SET enable_indexscan = off;
 
-CREATE FUNCTION scan_price(bound int, off int) RETURNS float8 LANGUAGE plpgsql AS $$
-DECLARE line text; p float8;
+-- price and estimated rows of the scan, and the plan shape (its nodes, outermost first) to show when the price leaves the band
+CREATE FUNCTION scan_plan(bound int, off int, OUT price float8, OUT est float8, OUT shape text) LANGUAGE plpgsql AS $$
+DECLARE line text;
 BEGIN
 	FOR line IN EXECUTE format('EXPLAIN SELECT id, amount FROM events WHERE x < %s ORDER BY ts, id LIMIT 100 OFFSET %s', bound, off) LOOP
-		IF line ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN p := substring(line from 'cost=[0-9.]+\.\.([0-9.]+)')::float8; END IF;
+		IF line ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN
+			price := substring(line from 'cost=[0-9.]+\.\.([0-9.]+)')::float8;
+			est := substring(line from 'rows=([0-9]+)')::float8;
+		END IF;
+		IF line ~ 'cost=' THEN shape := concat_ws(' > ', shape, substring(line from '^\s*(?:->\s*)?(.*?)\s*\(cost=')); END IF;
 	END LOOP;
-	RETURN p;
 END $$;
 
-SELECT matching, off, ((scan_price(bound, off) - scan_price(bound, 100)) / measured)::numeric BETWEEN 0.5 AND 2.0 AS priced_within_band
+SELECT matching, off, CASE WHEN ratio BETWEEN 0.5 AND 2.0 THEN 't' ELSE format('ratio %s: price %s at OFFSET %s, %s at OFFSET 100, measured %s; rows %s estimated, %s actual; plan %s',
+       ratio::numeric(8,3), d.price, off, p.price, measured, d.est, (SELECT count(*) FROM events e WHERE e.x < bound), d.shape) END AS priced_within_band
 FROM (VALUES (100, 'all', 2000, 530), (100, 'all', 5000, 1090), (100, 'all', 20000, 3480), (100, 'all', 50000, 6870),
-             (10, 'a tenth', 2000, 290), (10, 'a tenth', 5000, 850), (10, 'a tenth', 20000, 2580), (10, 'a tenth', 50000, 6340)) m(bound, matching, off, measured)
+             (10, 'a tenth', 2000, 290), (10, 'a tenth', 5000, 850), (10, 'a tenth', 20000, 2580), (10, 'a tenth', 50000, 6340)) m(bound, matching, off, measured),
+     LATERAL scan_plan(bound, off) d, LATERAL scan_plan(bound, 100) p, LATERAL (SELECT ((d.price - p.price) / measured)::numeric) r(ratio)
 ORDER BY matching, off;
 
-DROP FUNCTION scan_price(int, int);
+DROP FUNCTION scan_plan(int, int);
 DROP TABLE events;
 RESET ALL;
 SET client_min_messages = warning;
