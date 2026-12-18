@@ -65,8 +65,8 @@ typedef struct SiftScopeLookupAccum
 extern uint32 sift_f2_scope_lookup_tuple_hash(const SiftScopeLookupTable *tbl, const int64 *ik, const Datum *tk);
 extern bool sift_f2_scope_lookup_tuple_eq(const SiftScopeLookupTable *tbl, uint32 slot, const int64 *ik, const Datum *tk);
 extern bool sift_f2_scope_lookup_prepare(CustomScanState *css, const ScopeSpec *sp,
-										 const SiftF2Scope *sc, SiftScopeDimExt *ext);
-extern void sift_f2_scope_lookup_free(SiftScopeDimExt *ext);
+										 SiftScopeLookupState **out);
+extern void sift_f2_scope_lookup_free(SiftScopeLookupState **ls);
 extern bool sift_f2_scope_lookup_accum_init(SiftScopeLookupAccum *acc, const ScopeSpec *sp,
 											const SiftScopeDimExt *ext, Datum key,
 											ScopeTimeGrain grain, bool *inexact);

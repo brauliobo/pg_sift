@@ -304,21 +304,20 @@ prepare_one_lookup(PlanState *lps, const ScopeLookupJoin *lk, const ScopeSpec *s
 }
 
 void
-sift_f2_scope_lookup_free(SiftScopeDimExt *ext)
+sift_f2_scope_lookup_free(SiftScopeLookupState **ls)
 {
-	if (ext != NULL && ext->lookup != NULL)
+	if (ls != NULL && *ls != NULL)
 	{
-		MemoryContext cx = ext->lookup->cx;
+		MemoryContext cx = (*ls)->cx;
 
-		ext->lookup = NULL;
+		*ls = NULL;
 		if (cx != NULL)
 			MemoryContextDelete(cx);
 	}
 }
 
 bool
-sift_f2_scope_lookup_prepare(CustomScanState *css, const ScopeSpec *sp,
-							 const SiftF2Scope *sc, SiftScopeDimExt *ext)
+sift_f2_scope_lookup_prepare(CustomScanState *css, const ScopeSpec *sp, SiftScopeLookupState **out)
 {
 	const List *exprs = ((CustomScan *) css->ss.ps.plan)->custom_exprs;
 	const int	ps_base = 1 + sp->ndim_joins + (sp->key_rel ? 1 : 0) + (sp->has_member_rel ? 1 : 0);
@@ -330,8 +329,7 @@ sift_f2_scope_lookup_prepare(CustomScanState *css, const ScopeSpec *sp,
 	int			n_nulls = 0;
 	int			expr_at;
 
-	(void) sc;
-	sift_f2_scope_lookup_free(ext);
+	sift_f2_scope_lookup_free(out);
 	lcx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg scope lookup");
 	old = MemoryContextSwitchTo(lcx);
 	ls = palloc0(sizeof(*ls));
@@ -432,6 +430,6 @@ sift_f2_scope_lookup_prepare(CustomScanState *css, const ScopeSpec *sp,
 		}
 	}
 	MemoryContextSwitchTo(old);
-	ext->lookup = ls;
+	*out = ls;
 	return true;
 }

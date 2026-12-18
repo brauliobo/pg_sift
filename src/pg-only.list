@@ -569,9 +569,11 @@ col/f2/agg/scope/lookup_prep.c
 col/f2/agg/scope/map.bounds.def
 col/f2/agg/scope/merge.c
 col/f2/agg/scope/run.c
+col/f2/agg/scope/run.h
 col/f2/agg/scope/run_ext.c
 col/f2/agg/scope/run_map_each.c
 col/f2/agg/scope/run_member.c
+col/f2/agg/scope/run_read.c
 col/f2/agg/scope/run_time.c
 col/f2/agg/scope/topn.c
 col/f2/agg/scope/topn_ext.h

@@ -19,7 +19,6 @@
 #include "utils/typcache.h"
 
 #include "agg/agg.h"
-#include "col/f2/agg/scope/lookup.h"
 #include "col/f2/agg/scope/topn_ext.h"
 #include "col/f2/scope/int.h"
 #include "core/cmp.h"
@@ -474,8 +473,6 @@ dim_prepare_common(CustomScanState *css, const ScopeSpec *sp, SiftF2Scope *sc,
 			}
 		}
 		if (!derived_dims_prepare(css, sp, ext))
-			return 0;
-		if (sp->nlookups > 0 && !sift_f2_scope_lookup_prepare(css, sp, sc, ext))
 			return 0;
 	}
 	return 1;
