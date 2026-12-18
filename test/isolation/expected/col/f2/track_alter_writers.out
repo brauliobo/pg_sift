@@ -1,0 +1,114 @@
+Parsed test spec with 4 sessions
+
+starting permutation: w1_start w2_start a_enable o_wait w1_finish w2_finish w1_start w2_start a_reset o_wait w1_finish w2_finish o_sums
+step w1_start: BEGIN; UPDATE facts SET amount = amount + 1 WHERE id = 1;
+step w2_start: BEGIN; UPDATE facts SET amount = amount + 1 WHERE id = 2;
+step a_enable: ALTER INDEX facts_col SET (track_changes = 'id'); <waiting ...>
+step o_wait: 
+	SELECT count(*) FILTER (WHERE l.relation = 'facts'::regclass) AS waiting_on_facts,
+	       count(*) FILTER (WHERE l.relation <> 'facts'::regclass) AS waiting_on_other,
+	       (SELECT count(*)
+	          FROM pg_stat_activity aw
+	         WHERE aw.datname = current_database()
+	           AND aw.application_name IN ('track_w1', 'track_w2')
+	           AND aw.pid = ANY(pg_blocking_pids(a.pid))) AS blocking_writers
+	FROM pg_locks l
+	JOIN pg_stat_activity a USING (pid)
+	WHERE NOT l.granted
+	  AND a.datname = current_database()
+	  AND a.application_name = 'track_alter'
+	GROUP BY a.pid;
+
+waiting_on_facts|waiting_on_other|blocking_writers
+----------------+----------------+----------------
+               1|               0|               2
+(1 row)
+
+step w1_finish: 
+	UPDATE facts SET amount = amount + 1 WHERE id = 1;
+	UPDATE facts SET amount = amount + 1 WHERE id = 1;
+	UPDATE facts SET amount = amount + 1 WHERE id = 1;
+	UPDATE facts SET amount = amount + 1 WHERE id = 1;
+	UPDATE facts SET amount = amount + 1 WHERE id = 1;
+	UPDATE facts SET amount = amount + 1 WHERE id = 1;
+	UPDATE facts SET amount = amount + 1 WHERE id = 1;
+	UPDATE facts SET amount = amount + 1 WHERE id = 1;
+	COMMIT;
+
+step w2_finish: 
+	UPDATE facts SET amount = amount + 1 WHERE id = 2;
+	UPDATE facts SET amount = amount + 1 WHERE id = 2;
+	UPDATE facts SET amount = amount + 1 WHERE id = 2;
+	UPDATE facts SET amount = amount + 1 WHERE id = 2;
+	UPDATE facts SET amount = amount + 1 WHERE id = 2;
+	UPDATE facts SET amount = amount + 1 WHERE id = 2;
+	UPDATE facts SET amount = amount + 1 WHERE id = 2;
+	UPDATE facts SET amount = amount + 1 WHERE id = 2;
+	COMMIT;
+
+step a_enable: <... completed>
+step w1_start: BEGIN; UPDATE facts SET amount = amount + 1 WHERE id = 1;
+step w2_start: BEGIN; UPDATE facts SET amount = amount + 1 WHERE id = 2;
+step a_reset: ALTER INDEX facts_col RESET (track_changes); <waiting ...>
+step o_wait: 
+	SELECT count(*) FILTER (WHERE l.relation = 'facts'::regclass) AS waiting_on_facts,
+	       count(*) FILTER (WHERE l.relation <> 'facts'::regclass) AS waiting_on_other,
+	       (SELECT count(*)
+	          FROM pg_stat_activity aw
+	         WHERE aw.datname = current_database()
+	           AND aw.application_name IN ('track_w1', 'track_w2')
+	           AND aw.pid = ANY(pg_blocking_pids(a.pid))) AS blocking_writers
+	FROM pg_locks l
+	JOIN pg_stat_activity a USING (pid)
+	WHERE NOT l.granted
+	  AND a.datname = current_database()
+	  AND a.application_name = 'track_alter'
+	GROUP BY a.pid;
+
+waiting_on_facts|waiting_on_other|blocking_writers
+----------------+----------------+----------------
+               1|               0|               2
+(1 row)
+
+step w1_finish: 
+	UPDATE facts SET amount = amount + 1 WHERE id = 1;
+	UPDATE facts SET amount = amount + 1 WHERE id = 1;
+	UPDATE facts SET amount = amount + 1 WHERE id = 1;
+	UPDATE facts SET amount = amount + 1 WHERE id = 1;
+	UPDATE facts SET amount = amount + 1 WHERE id = 1;
+	UPDATE facts SET amount = amount + 1 WHERE id = 1;
+	UPDATE facts SET amount = amount + 1 WHERE id = 1;
+	UPDATE facts SET amount = amount + 1 WHERE id = 1;
+	COMMIT;
+
+step w2_finish: 
+	UPDATE facts SET amount = amount + 1 WHERE id = 2;
+	UPDATE facts SET amount = amount + 1 WHERE id = 2;
+	UPDATE facts SET amount = amount + 1 WHERE id = 2;
+	UPDATE facts SET amount = amount + 1 WHERE id = 2;
+	UPDATE facts SET amount = amount + 1 WHERE id = 2;
+	UPDATE facts SET amount = amount + 1 WHERE id = 2;
+	UPDATE facts SET amount = amount + 1 WHERE id = 2;
+	UPDATE facts SET amount = amount + 1 WHERE id = 2;
+	COMMIT;
+
+step a_reset: <... completed>
+step o_sums: 
+	BEGIN;
+	SET LOCAL sift.agg_force = on;
+	SELECT sum(amount) AS forced_sum FROM facts;
+	SET LOCAL sift.agg_force = off;
+	SET LOCAL sift.enable_agg = off;
+	SELECT sum(amount) AS heap_sum FROM facts;
+	COMMIT;
+
+forced_sum
+----------
+        36
+(1 row)
+
+heap_sum
+--------
+      36
+(1 row)
+
