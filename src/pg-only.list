@@ -1756,6 +1756,7 @@ core/shm/lease.h
 core/shm/lease_int.h
 core/shm/lease_retired.c
 core/shm/lease_retired.h
+core/shm/lease_slot.h
 core/shm/lease_test.c
 core/shm/manifest.c
 core/shm/manifest.h

@@ -326,8 +326,7 @@ src/core/maint/db.c	22
 src/core/memtrack_test.c	17
 src/core/shm/combiner.c	20
 src/core/shm/dhash.c	42
-src/core/shm/lease.c	9
-src/core/shm/tid_dyn.c	28
+src/core/shm/tid_dyn.c	18
 src/core/store/table_qual.c	9
 src/core/tidbridge.c	11
 src/table/am.c	8
