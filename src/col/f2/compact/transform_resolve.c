@@ -921,6 +921,7 @@ sift_transform_read_preagg_corrs(Relation base_rel, const SiftPart *part,
 				for (uint32 i = 0; i < ev.hdr.ncorrections; i++)
 				{
 					const SiftTransformCorrection *c = &ev.corrs[i];
+					const uint32 stride = sift_transform_corr_payload_stride(c->payload_len);
 					SiftTransformCorrection nc;
 
 					if (c->kind != SIFT_XFORM_CORR_PREAGG_SUB && c->kind != SIFT_XFORM_CORR_PREAGG_ADD)
@@ -938,10 +939,10 @@ sift_transform_read_preagg_corrs(Relation base_rel, const SiftPart *part,
 							? repalloc_array(out->corrs, SiftTransformCorrection, corr_cap)
 							: palloc_array(SiftTransformCorrection, corr_cap);
 					}
-					if (out->payload_bytes + c->payload_len > pay_cap)
+					if (out->payload_bytes + stride > pay_cap)
 					{
 						pay_cap = pay_cap > 0 ? pay_cap * 2 : 1024;
-						while (pay_cap < out->payload_bytes + c->payload_len)
+						while (pay_cap < out->payload_bytes + stride)
 							pay_cap *= 2;
 						pay_cap = Min(pay_cap, (uint32) MaxAllocSize);
 						out->payload = out->payload != NULL
@@ -951,7 +952,8 @@ sift_transform_read_preagg_corrs(Relation base_rel, const SiftPart *part,
 					nc = *c;
 					nc.payload_off = out->payload_bytes;
 					memcpy(out->payload + out->payload_bytes, ev.corr_payload + c->payload_off, c->payload_len);
-					out->payload_bytes += c->payload_len;
+					memset(out->payload + out->payload_bytes + c->payload_len, 0, stride - c->payload_len);
+					out->payload_bytes += stride;
 					out->corrs[out->ncorrs++] = nc;
 				}
 			}

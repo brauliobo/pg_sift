@@ -167,6 +167,15 @@ typedef struct SiftTransformCorrection
 
 StaticAssertDecl(sizeof(SiftTransformCorrection) == 40, "SiftTransformCorrection must be 40 bytes");
 
+/* Each correction payload starts at this alignment so its readers view the fixed-size records in place */
+#define SIFT_TRANSFORM_CORR_PAYLOAD_ALIGN 8
+
+static inline uint32
+sift_transform_corr_payload_stride(uint32 len)
+{
+	return (uint32) TYPEALIGN(SIFT_TRANSFORM_CORR_PAYLOAD_ALIGN, len);
+}
+
 /* Compact payload for folded row deletions / delta updates inside SEC_TRANSFORM_CORRECTIONS */
 typedef struct SiftTransformFoldPayload
 {
@@ -177,6 +186,8 @@ typedef struct SiftTransformFoldPayload
 } SiftTransformFoldPayload;
 
 StaticAssertDecl(sizeof(SiftTransformFoldPayload) == 16, "SiftTransformFoldPayload must be 16 bytes");
+StaticAssertDecl(sizeof(SiftTransformFoldPayload) % SIFT_TRANSFORM_CORR_PAYLOAD_ALIGN == 0,
+				 "folded row payloads keep the next correction payload aligned");
 
 typedef struct SiftTransformCorrHdr
 {
@@ -188,6 +199,8 @@ typedef struct SiftTransformCorrHdr
 } SiftTransformCorrHdr;
 
 StaticAssertDecl(sizeof(SiftTransformCorrHdr) == 16, "SiftTransformCorrHdr must be 16 bytes");
+StaticAssertDecl((sizeof(SiftTransformCorrHdr) | sizeof(SiftTransformCorrection)) % SIFT_TRANSFORM_CORR_PAYLOAD_ALIGN == 0,
+				 "the correction payloads of a section start aligned");
 
 /* Directory index stored inside the root part after SiftTransformRoot */
 typedef struct SiftTransformDirHdr

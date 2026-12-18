@@ -112,6 +112,7 @@ emit_row_common(SiftCorrRowBuf *buf, const CorrColSrc *src, int r,
 	uint16		nvals = 0;
 	uint32		str_bytes = 0;
 	uint32		total;
+	uint32		stride;
 	uint32		off;
 	SiftCorrRowHdr hdr;
 	SiftCorrVal *vals;
@@ -130,9 +131,11 @@ emit_row_common(SiftCorrRowBuf *buf, const CorrColSrc *src, int r,
 			str_bytes += src->slen[c][r];
 	}
 	total = (uint32) sizeof(SiftCorrRowHdr) + (uint32) nvals * (uint32) sizeof(SiftCorrVal) + str_bytes;
-	if (!reserve_corr(buf, total))
+	stride = sift_transform_corr_payload_stride(total);
+	if (!reserve_corr(buf, stride))
 		return;
 	off = buf->payload_len;
+	memset(buf->payload + off + total, 0, stride - total);
 	hdr = (SiftCorrRowHdr) {.nvals = nvals, .flags = 0, .str_bytes = str_bytes};
 	memcpy(buf->payload + off, &hdr, sizeof(hdr));
 	vals = (SiftCorrVal *) (buf->payload + off + sizeof(hdr));
@@ -163,7 +166,7 @@ emit_row_common(SiftCorrRowBuf *buf, const CorrColSrc *src, int r,
 		}
 		vals[vi++] = v;
 	}
-	buf->payload_len += total;
+	buf->payload_len += stride;
 	buf->corrs[buf->ncorrs++] = (SiftTransformCorrection) {
 		.consumer_identity = 0,
 		.source_gen = src_gen,

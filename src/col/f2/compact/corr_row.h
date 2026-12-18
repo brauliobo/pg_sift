@@ -33,6 +33,8 @@ typedef struct SiftCorrVal
 } SiftCorrVal;
 
 StaticAssertDecl(sizeof(SiftCorrVal) == 16, "SiftCorrVal must be 16 bytes");
+StaticAssertDecl(sizeof(SiftCorrRowHdr) % _Alignof(SiftCorrVal) == 0 && SIFT_TRANSFORM_CORR_PAYLOAD_ALIGN % _Alignof(SiftCorrVal) == 0,
+				 "the values of a correction row sit at their own alignment");
 
 typedef struct SiftCorrRowBuf
 {
