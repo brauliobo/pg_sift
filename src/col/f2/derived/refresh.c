@@ -150,7 +150,7 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		build->lookup_view = view;
 	}
 	sorted = sift_derived_sources(base->rel, plan,
-		sift_derived_track_col_delta(index, ops, &build->ledger.header)
+		sift_derived_track_col_delta(ops)
 		? ((const SiftPreaggIndexSpec *) spec)->att_bloom : 0, build->budget);
 	uint64      dirty_done = 0, last_prev_gen = 0;
 	if (info == NULL) { sift_maint_set_phase(SIFT_PHASE_PLAN); sift_progress_build_phase("plan", 0); }
@@ -365,7 +365,7 @@ checked_epochs(Relation index, Relation base, const SiftDerivedOps *ops, const S
 	if (!previous->v3 || previous->resume.src_gen != 0 ||
 		!previous->header.synced_base_manifest_version || previous->validated.count > nlinks)
 		return false;
-	if (sift_derived_track_col_delta(index, ops, &previous->header))
+	if (sift_derived_track_col_delta(ops))
 	{
 		if (plan->tails == NULL)
 			return false;
@@ -389,7 +389,7 @@ l1_parts_current(Relation heap, Relation index, const SiftDerivedBase *base, con
 
 	if (ledger->header.derived_state != SIFT_DERIVED_READY)
 		return false;
-	if (sift_derived_track_col_delta(index, ops, &ledger->header))
+	if (sift_derived_track_col_delta(ops))
 	{
 		Snapshot	snap;
 
@@ -763,7 +763,7 @@ derived_needs_refresh(Relation index, Relation heap, bool check_refresh_mode)
 			if (epochs_sufficient(index, ops, &ledger.header))
 			{
 				SiftDerivedLedger check = {0};
-				if (sift_derived_track_col_delta(index, ops, &ledger.header))
+				if (sift_derived_track_col_delta(ops))
 					sift_plan_ensure_hydrated(binding.rel, &plan, CurrentMemoryContext);
 				same = checked_epochs(index, binding.rel, ops, plan, &ledger, meta.nderived_links, &check);
 				if (check.epochs) pfree(check.epochs);

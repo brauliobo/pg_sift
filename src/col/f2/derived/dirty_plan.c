@@ -410,11 +410,6 @@ plan_one_part(Relation index, const SiftDerivedBase *base, const SiftDerivedOps 
 			pfree(dirty_bits);
 		return;
 	}
-	if (defer_by_cursor)
-	{
-		plan_set_full_part(pp, source, old, ng, dirty_bits);
-		return;
-	}
 	if (ops->merge_part != NULL && old == NULL && check_part_lineage(base->rel, source, previous))
 	{
 		pp->has_lineage = true;
@@ -635,7 +630,7 @@ sift_derived_dirty_plan_build(Relation heap pg_attribute_unused(), Relation inde
 		SiftTblVis	vis;
 		int			cap = 0;
 
-		if (preagg != NULL && sift_derived_track_col_delta(index, ops, previous != NULL ? &previous->header : NULL))
+		if (preagg != NULL && sift_derived_track_col_delta(ops))
 		{
 			Snapshot	snap = sift_vacuum_maint_snap(true);
 

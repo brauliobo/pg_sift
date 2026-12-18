@@ -506,8 +506,7 @@ extern bool sift_derived_source_current(Relation index, const SiftDerivedBase *b
 										const SiftDerivedBase *cd_base, const SiftPlanSnapshot *plan, const void *spec);
 extern SiftDerivedSourcePart sift_derived_source_part(Relation base, const struct SiftPlanSnapshot *plan, int i,
 													  const SiftPartDesc *part, uint64 att_bloom, struct SiftTblVis *vis);
-extern bool sift_derived_track_col_delta(Relation index, const SiftDerivedOps *ops,
-										 const SiftDerivedLinkHeader *header);
+extern bool sift_derived_track_col_delta(const SiftDerivedOps *ops);
 extern bool sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base, bool populate, const IndexInfo *info, SiftMaintStep *step);
 extern bool sift_derived_quarantine_guard(Relation index, SiftSubxactFn fn, void *arg,
 										  MemoryContext run_cx, const char *what);
