@@ -2526,7 +2526,7 @@ col/f1/reader.c	allocate	sift_f1_idx_open_keys
 col/f1/reader.c	allocate callback loop	sift_f1_idx_tids
 col/f1/reader.c	allocate*2 callback	idx_begin
 col/f1/reader.c	allocate*5	sift_f1_idx_init
-col/f1/reader.c	callback	idx_dict_match idx_elems idx_filter_types idx_open idx_pruned idx_seg_count idx_seg_elem_count idx_seg_hist idx_seg_range_count idx_split idx_super idx_unit_agg idx_unit_except idx_unit_head idx_unit_hist idx_unit_hll idx_unit_keeps_except idx_unit_presence idx_unit_rollup idx_unit_rows idx_unit_seg idx_view_export idx_view_size idx_zone sift_f1_idx_close sift_f1_idx_live sift_f1_idx_nsb sift_f1_idx_read sift_f1_idx_select sift_f1_idx_source_layout sift_f1_idx_vet sift_f1_idx_vet_needed sift_f1_idx_wide_dict
+col/f1/reader.c	callback	idx_dict_match idx_elems idx_filter_types idx_open idx_pruned idx_seg_count idx_seg_elem_count idx_seg_hist idx_seg_range_count idx_split idx_super idx_unit_agg idx_unit_except idx_unit_head idx_unit_hist idx_unit_hll idx_unit_keeps_except idx_unit_presence idx_unit_rollup idx_unit_rows idx_unit_seg idx_view_export idx_view_size idx_zone sift_f1_idx_close sift_f1_idx_live sift_f1_idx_nsb sift_f1_idx_read sift_f1_idx_select sift_f1_idx_source_layout sift_f1_idx_vet sift_f1_idx_vet_needed
 col/f1/reader.c	callback loop	sift_f1_idx_next
 col/f1/reader.c	loop	wide_fill wide_unit
 col/f1/reader_meta.c	allocate*2 callback loop*2	sift_f1_idx_layout
