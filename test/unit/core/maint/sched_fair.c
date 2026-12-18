@@ -103,8 +103,7 @@ test_derived_continuation_yield_fairness(void)
 		SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
 	}
 
-	/* Advance clock so siblings age; complete continuation quantum via productive cap-yield (MORE). */
-	clock_now += SIFT_MAINT_AGE_QUANTUM_US;
+	/* Complete the continuation quantum via productive cap-yield (MORE). */
 	sift_maint_progress(m, &c, SIFT_PHASE_PLAN, 0, 0, 0, &live);
 	sift_maint_progress(m, &c, SIFT_PHASE_PREAGG, 1, 4, 2048, &live);
 	sift_maint_progress(m, &c, SIFT_PHASE_FINISH, 1, 4, 2048, &live);
@@ -126,7 +125,7 @@ test_derived_continuation_yield_fairness(void)
 		}
 	SIFT_CHECK(found_cont);
 
-	/* Next claim MUST select an eligible aged sibling (not rel 100). */
+	/* Next claim MUST select an eligible older sibling (not rel 100). */
 	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c));
 	SIFT_CHECKF(c.rel >= 200 && c.rel < 207, "expected aged sibling claim after cap-yield, got rel=%u", c.rel);
 	served[c.rel - 200] = true;

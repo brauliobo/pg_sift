@@ -751,7 +751,8 @@ typedef struct ServiceCase
 
 /*
  * Every admitted ordinary request completes in its bound while a P0 request arrives at every turn: no claim is
- * vetoed before its first write, each grant commits a quantum, and at most one derived refresh runs at a time.
+ * vetoed before its first write, each grant commits a quantum, at most one derived refresh runs at a time, and a
+ * waiting refresh is granted again within N - 1 turns of N ordinary requests (N * SIFT_MAINT_FAIR_EVERY - 1 with one worker).
  */
 static void
 test_admitted_work_completes_under_urgent_stream(void)
@@ -766,7 +767,8 @@ test_admitted_work_completes_under_urgent_stream(void)
 		{"two workers, delayed P0", 2, 8, 2, 100, true, false, false, true},
 		{"two workers, indexed pick over 128 keys", 2, 140, 1, 63, true, true},
 		{"three workers, P1 and P3", 3, 8, 2, 100, true, true},
-		{"one worker, urgent burst quota", 1, 4, 1, 63 * 1000, true},
+		{"one worker, urgent burst quota, 10 ms", 1, 4, 1, 10, true},
+		{"one worker, urgent burst quota, continuations", 1, 4, 3, 10, true, true},
 	};
 
 	for (int k = 0; k < lengthof(cases); k++)
@@ -776,9 +778,13 @@ test_admitted_work_completes_under_urgent_stream(void)
 		SiftMaintClaim claims[3];
 		bool		held[3];
 		int			left[160];
+		int			age[160] = {0};
+		bool		hit[160];
 		int			ordinary = sc->keys + sc->p1 + sc->p3;
 		int			work = sc->keys * sc->quanta + sc->p1 + sc->p3;
 		int			bound = sc->workers == 1 ? work * SIFT_MAINT_FAIR_EVERY : work;
+		int			wait_bound = sc->workers == 1 ? ordinary * SIFT_MAINT_FAIR_EVERY - 1 : ordinary - 1;
+		int			max_wait = 0;
 		int			busy = 0,
 					grants = 0,
 					done = 0,
@@ -816,6 +822,7 @@ test_admitted_work_completes_under_urgent_stream(void)
 
 				SIFT_CHECK(sift_maint_enqueue(m, &host, &r) != SIFT_ENQ_FULL);
 			}
+			memset(hit, 0, sizeof(hit));
 			for (int w = 0; w < sc->workers; w++)
 				held[w] = sift_maint_claim(m, &workers[w], 5, true, &claims[w]);
 			peak = Max(peak, derived_claims());
@@ -836,6 +843,8 @@ test_admitted_work_completes_under_urgent_stream(void)
 					int		   *l = c->kind == SIFT_MK_DERIVED_REFRESH ? &left[c->rel - 100] : NULL;
 
 					grants++;
+					if (l != NULL)
+						hit[c->rel - 100] = true;
 					if (sc->urgent_after_write)
 						SIFT_CHECK(enq(5, 1, SIFT_MK_SLAB_FLUSH) != SIFT_ENQ_FULL);
 					if (l != NULL && --*l > 0)
@@ -848,10 +857,16 @@ test_admitted_work_completes_under_urgent_stream(void)
 			for (int w = 0; w < sc->workers; w++)
 				if (held[w] && claims[w].tier == SIFT_TIER_P0)
 					SIFT_CHECK(sift_maint_complete(m, &workers[w], &claims[w], SIFT_MSTEP_DONE));
+			for (int i = 0; i < sc->keys; i++)
+			{
+				age[i] = left[i] > 0 && !hit[i] ? age[i] + 1 : 0;
+				max_wait = Max(max_wait, age[i]);
+			}
 			turns++;
 		}
-		fprintf(stderr, "%s: turns=%d bound=%d grants=%d work=%d busy=%d done=%d/%d peak_derived=%d\n",
-				sc->name, turns, bound, grants, work, busy, done, ordinary, peak);
+		fprintf(stderr, "%s: turns=%d bound=%d max_wait=%d wait_bound=%d grants=%d work=%d busy=%d done=%d/%d peak_derived=%d\n",
+				sc->name, turns, bound, max_wait, wait_bound, grants, work, busy, done, ordinary, peak);
+		SIFT_CHECKF(max_wait <= wait_bound, "%s: a refresh waited %d turns (bound %d)", sc->name, max_wait, wait_bound);
 		SIFT_CHECKF(done == ordinary && turns <= bound, "%s: all admitted work done in %d turns (bound %d)", sc->name, turns, bound);
 		SIFT_CHECKF(busy == 0 && grants == work, "%s: %d vetoed claims, %d grants for %d quanta", sc->name, busy, grants, work);
 		SIFT_CHECKF(peak <= sift_max_derived_workers, "%s: %d derived refreshes at once", sc->name, peak);

@@ -167,12 +167,11 @@ test_pick_and_evict_no_full_scan(void)
 				(unsigned long long) purge_us);
 	SIFT_CHECK(m->nqueued == SIFT_MAINT_SLOTS - 256);
 
-	/* The oldest request is served after it aged, without a full scan. */
-	clock_now += 5 * SIFT_MAINT_AGE_QUANTUM_US;
+	/* The fair turn serves the oldest request without a full scan. */
 	seen = candidates;
 	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c));
 	SIFT_CHECKF(candidates - seen <= 128,
-				"aged claim on 65k queue examined %llu candidates (expected <= 128)",
+				"fair claim on 65k queue examined %llu candidates (expected <= 128)",
 				(unsigned long long) (candidates - seen));
 	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
 }

@@ -468,7 +468,7 @@ sift_maint_pick(const SiftMaintShmem *m, Oid db, bool allow_cold, bool borrow_in
 	ctx.mode = mode;
 	ctx.now = now;
 	ctx.ready_by = defer != NULL && defer->ready_by != 0 ? defer->ready_by : now;
-	ctx.min_age = mode == PICK_FAIR ? SIFT_MAINT_AGE_QUANTUM_US : SIFT_MAINT_STARVED_NAPS * (TimestampTz) m->naptime_ms * 1000;
+	ctx.min_age = ctx.spawn ? SIFT_MAINT_STARVED_NAPS * (TimestampTz) m->naptime_ms * 1000 : 0;
 	if (ctx.spawn)
 		index_databases(m, dbs, now);
 

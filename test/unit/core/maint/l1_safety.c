@@ -84,8 +84,6 @@ measure_mstep_more_claims_to_serve_all(int k_peers)
 	for (int p = 0; p < k_peers; p++)
 		SIFT_CHECK(enq(5, (Oid) (10 + p), SIFT_MK_COMPACT_PART) == SIFT_ENQ_QUEUED);
 
-	/* Advance past aging quantum so TAIL_SHRINK is eligible for PICK_FAIR */
-	clock_now += SIFT_MAINT_AGE_QUANTUM_US + 1000;
 	while (remaining > 0 && claims < 256)
 	{
 		SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c));

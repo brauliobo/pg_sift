@@ -6,9 +6,9 @@
  * arrives while a worker has the key in flight sets a rerun flag, so no key is ever worked on by two processes and no trigger is lost.
  *
  *   score   P0 10000..29999 (the mark of a quarantine 20000+)   P1 1000..9999   P2 200..999   P3 50..199
- *   aging   a waiting P1..P3 request gains SIFT_MAINT_AGE_STEP points for every SIFT_MAINT_AGE_QUANTUM_US, to at most 9999: it ends up ahead
- *           of every younger P1 request and never ahead of a P0 one. Every SIFT_MAINT_FAIR_EVERY-th claim takes the oldest aged request of
- *           any tier, so even a steady stream of P0 requests cannot hold a request back for ever. The launcher does the same across
+ *   order   P0 requests go first by score, every other request first come, first served; a continuation rejoins at the tail. Every
+ *           SIFT_MAINT_FAIR_EVERY-th claim takes the oldest request of any tier, so a steady stream of P0 requests holds a request back
+ *           for at most SIFT_MAINT_FAIR_EVERY claims per request ahead of it. The launcher does the same across
  *           databases: every SIFT_MAINT_FAIR_EVERY-th worker it reserves goes to the database of the oldest request that waited
  *           SIFT_MAINT_STARVED_NAPS naps without a worker, so a busy database cannot hold the worker slots of the others back for ever.
  *   claims  a claim records the pid of its owner. The reaper gives back the claim of a pid that is gone, and the slot of a worker that
@@ -463,7 +463,6 @@ typedef struct SiftMaintStats
 	uint64		claimed;
 	uint64		completed;
 	uint64		reclaimed;
-	uint64		fair_claims;
 	uint64		spawned;
 	uint64		spawn_failed;
 	uint64		lease_lapsed;

@@ -183,7 +183,7 @@ sift_maint_p0_blocked_by_lower(const SiftMaintShmem *m, TimestampTz now)
 /* Pick the best runnable slot under lock, checking host->defer_cold(cand_db) unlocked per candidate database. */
 static inline int
 sift_maint_pick_paced(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allow_cold, TimestampTz now, PickMode mode,
-					  bool shared, bool check_cold_cap, SiftMaintDeferDbs *defer, bool *fair_out)
+					  bool shared, bool check_cold_cap, SiftMaintDeferDbs *defer, bool claim)
 {
 	for (;;)
 	{
@@ -192,11 +192,9 @@ sift_maint_pick_paced(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool
 		bool		cold_cap_hit = check_cold_cap && maxw >= 2 && sift_maint_cold_claims(m) >= (uint32) (maxw - reserve);
 		bool		cold = allow_cold && !cold_cap_hit;
 		bool		borrow_incr = allow_cold && cold_cap_hit && sift_max_derived_workers > 0 && sift_maint_can_borrow_fast(m, maxw, now);
-		bool		fair = fair_out != NULL && (m->claim_seq + 1) % SIFT_MAINT_FAIR_EVERY == 0;
+		bool		fair = claim && (m->claim_seq + 1) % SIFT_MAINT_FAIR_EVERY == 0;
 		int			i = sift_maint_pick(m, db, cold, borrow_incr, now, fair ? PICK_FAIR : mode, defer);
 
-		if (fair_out != NULL)
-			*fair_out = fair;
 		if (i < 0 || m->slot[i].tier <= SIFT_TIER_P1 || defer == NULL ||
 			sift_maint_defer_starved(m->first_due[i], now))
 			return i;
@@ -214,9 +212,7 @@ sift_maint_pick_paced(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool
 				cold_cap_hit = check_cold_cap && maxw >= 2 && sift_maint_cold_claims(m) >= (uint32) (maxw - reserve);
 				cold = allow_cold && !cold_cap_hit;
 				borrow_incr = allow_cold && cold_cap_hit && sift_max_derived_workers > 0 && sift_maint_can_borrow_fast(m, maxw, now);
-				fair = fair_out != NULL && (m->claim_seq + 1) % SIFT_MAINT_FAIR_EVERY == 0;
-				if (fair_out != NULL)
-					*fair_out = fair;
+				fair = claim && (m->claim_seq + 1) % SIFT_MAINT_FAIR_EVERY == 0;
 				i = sift_maint_pick(m, db, cold, borrow_incr, now, fair ? PICK_FAIR : mode, defer);
 				if (i < 0 || m->slot[i].tier <= SIFT_TIER_P1 || m->slot[i].db == cand_db ||
 					sift_maint_defer_starved(m->first_due[i], now))

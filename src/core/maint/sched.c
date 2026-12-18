@@ -582,7 +582,6 @@ claim_next(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allow_cold
 	SiftMaintSlot *s;
 	SiftMaintDeferDbs defer = {0};
 	int			i;
-	bool		fair = false;
 
 	sift_shm_lock(&m->lock);
 	if (pace && (pg_atomic_read_u32(&m->max_workers) == 0 ||
@@ -592,14 +591,12 @@ claim_next(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allow_cold
 		sift_shm_unlock(&m->lock);
 		return false;
 	}
-	i = sift_maint_pick_paced(m, host, db, allow_cold, now, PICK_BEST, false, true, pace ? &defer : NULL, &fair);
+	i = sift_maint_pick_paced(m, host, db, allow_cold, now, PICK_BEST, false, true, pace ? &defer : NULL, true);
 	if (i < 0)
 	{
 		sift_shm_unlock(&m->lock);
 		return false;
 	}
-	if (fair && now - m->slot[i].enqueued_at >= SIFT_MAINT_AGE_QUANTUM_US)
-		m->stats.fair_claims++;
 	pg_atomic_fetch_add_u32(&m->seq, 1);
 	pg_write_barrier();
 	s = &m->slot[i];
@@ -733,7 +730,7 @@ other_db_waits(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, PickMode mo
 	bool		waits;
 
 	sift_shm_lock(&m->lock);
-	waits = sift_maint_pick_paced(m, host, db, true, now, mode, false, false, &defer, NULL) >= 0;
+	waits = sift_maint_pick_paced(m, host, db, true, now, mode, false, false, &defer, false) >= 0;
 	sift_shm_unlock(&m->lock);
 	return waits;
 }
@@ -857,7 +854,7 @@ sift_maint_kick_but(SiftMaintShmem *m, const SiftMaintHost *host, Oid skip)
 		return SIFT_KICK_NONE;
 	sift_maint_reap_due(m, host, now);
 	sift_shm_lock_shared(&m->lock);
-	i = sift_maint_pick_paced(m, host, InvalidOid, true, now, PICK_BEST, true, true, &defer, NULL);
+	i = sift_maint_pick_paced(m, host, InvalidOid, true, now, PICK_BEST, true, true, &defer, false);
 	p0_blocked = sift_maint_p0_blocked_by_lower(m, now);
 	if (i < 0)
 	{
@@ -888,12 +885,12 @@ sift_maint_kick_but(SiftMaintShmem *m, const SiftMaintHost *host, Oid skip)
 		int			mw = (int) pg_atomic_read_u32(&m->max_workers);
 		bool		unserved_cold = mw < 2 || sift_maint_workers_taken(m) + 1 < mw;
 		bool		turn = (m->spawn_seq + 1) % SIFT_MAINT_FAIR_EVERY == 0 &&
-			(j = sift_maint_pick_paced(m, host, best_db, true, now, PICK_STARVED, true, true, &defer, NULL)) >= 0;
+			(j = sift_maint_pick_paced(m, host, best_db, true, now, PICK_STARVED, true, true, &defer, false)) >= 0;
 
 		int			chosen = -1;
 
 		if (!turn)
-			j = sift_maint_pick_paced(m, host, InvalidOid, unserved_cold, now, PICK_UNSERVED, true, true, &defer, NULL);
+			j = sift_maint_pick_paced(m, host, InvalidOid, unserved_cold, now, PICK_UNSERVED, true, true, &defer, false);
 		if (j >= 0 && (turn || best_tier > SIFT_TIER_P0 || m->slot[j].tier == SIFT_TIER_P0))
 			chosen = j;
 		else if (best_db != skip && sift_maint_needs_worker(m, best_db, !sift_maint_defer_has(&defer, best_db), now))
