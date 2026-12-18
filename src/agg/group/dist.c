@@ -49,7 +49,8 @@ group_dist_init(SiftAggGroup *g)
 				g->dvalued[i >> 6] |= UINT64CONST(1) << (i & 63);
 	}
 	g->dist_only = spec->naggs == 1 && spec->agg[0].kind == SAGG_COUNT_DISTINCT && !dist_by_row(&spec->agg[0]);
-	g->dist_budget = k > 0 ? Min(g->budget / 2, sift_hash_budget() / 2) : 0;
+	g->dist_budget = k > 0 ? Min(g->dist_only && g->dist_put == NULL ? g->budget / 4 * 3 : g->budget / 2,
+								 g->dist_only && g->dist_put == NULL ? sift_hash_budget() / 4 * 3 : sift_hash_budget() / 2) : 0;
 	sift_dkey_init(&g->dkey, g->cx);
 	sift_dkey_init(&g->pkey, g->cx);
 	group_dist_fused_init(g);
@@ -251,7 +252,9 @@ dist_set_budget(const SiftAggGroup *g, const AggSet *set)
 	const uint64 live = group_dist_live_bytes(g);
 	const uint64 other = live > self ? live - self : 0;
 	const uint64 avail = g->dist_budget > other ? g->dist_budget - other : 0;
-	const uint64 room = sift_agg_budget_room(g->exec_budget, self);
+	const uint64 grp_share = g->budget > g->dist_budget ? g->budget - g->dist_budget : 0;
+	const uint64 grp_excess = g->tracked_group > grp_share ? g->tracked_group - grp_share : 0;
+	const uint64 room = sift_agg_budget_room(g->exec_budget, self + grp_excess);
 	const uint64 cap = Min(g->nsets <= 1 ? g->dist_budget : Max(avail, Min(g->dist_budget / (uint64) g->nsets, (uint64) (32 * 1024))), room);
 
 	return Max(cap, (uint64) (32 * 1024));
@@ -688,6 +691,19 @@ group_dist_enter_spill(SiftAggGroup *g, AggSet *set)
 	set->dstate.phase = DIST_PHASE_SPILLED;
 }
 
+bool
+group_dist_groups_in_pairs(const SiftAggGroup *g, const AggSet *set)
+{
+	return g->dist_only && !g->dist_done && g->dist_put == NULL && set->cmp == NULL;
+}
+
+void
+group_dist_note_group(SiftAggGroup *g, AggSet *set, const SiftAggSlot64 *s)
+{
+	group_dist_put_slot_prefix(g, set, &g->dkey, s);
+	sift_distinct_add_dkey(dist_of(g, set), (uint32) g->ndist, &g->dkey);
+}
+
 /* The grouped flat set of the slot, made when the first pair comes; NULL once its pairs moved to the generic set */
 static SiftDu64G *
 gflat_of(SiftAggGroup *g, AggSet *set, uint32 slot)
@@ -753,7 +769,11 @@ group_dist_group_rows(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argve
 		const uint16 r = g->sel[k];
 
 		if (!group_row_takes(g, a, r) || (a->nxcols == 0 && !is_valid(argvec[j], r)))
+		{
+			if (group_dist_groups_in_pairs(g, set))
+				group_dist_note_group(g, set, g->slots[k]);
 			continue;
+		}
 		if (d == NULL)
 		{
 			row_to_dist(g, set, j, argvec, r, g->slots[k]);

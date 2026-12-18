@@ -522,6 +522,8 @@ extern void group_dist_group_rows(SiftAggGroup *g, AggSet *set, int j, SiftVec *
 extern void group_dist_gflat_flush(SiftAggGroup *g, AggSet *set);
 /* The table of the set goes to the spill and its numbers will mean other groups: every pair held by group number goes to the generic set, and the pairs to come go there too (DIST_PHASE_SPILLED) */
 extern void group_dist_enter_spill(SiftAggGroup *g, AggSet *set);
+extern bool group_dist_groups_in_pairs(const SiftAggGroup *g, const AggSet *set);
+extern void group_dist_note_group(SiftAggGroup *g, AggSet *set, const SiftAggSlot64 *s);
 
 /* the pairs of distinct slot k of a set of keys may go to a store that names their group by its number */
 static inline bool

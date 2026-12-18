@@ -748,15 +748,18 @@ group_spill_set(SiftAggGroup *g, AggSet *set)
 		return;
 	}
 	group_dist_enter_spill(g, set);
-	if (set->spill == NULL)
+	if (!group_dist_groups_in_pairs(g, set))
 	{
-		MemoryContext old = MemoryContextSwitchTo(g->cx);
+		if (set->spill == NULL)
+		{
+			MemoryContext old = MemoryContextSwitchTo(g->cx);
 
-		set->spill = sift_gspill_new(&set->shape, spill_io_budget(g));
-		MemoryContextSwitchTo(old);
+			set->spill = sift_gspill_new(&set->shape, spill_io_budget(g));
+			MemoryContextSwitchTo(old);
+		}
+		g->spill_overflow |= g->may_overflow && group_ht_any(g, set->mask, &set->ht, group_acc_may_overflow);
+		sift_gspill_put_ht(set->spill, &set->ht);
 	}
-	g->spill_overflow |= g->may_overflow && group_ht_any(g, set->mask, &set->ht, group_acc_may_overflow);
-	sift_gspill_put_ht(set->spill, &set->ht);
 	release_set_text(g, &set->ht);
 	sift_ht_clear(&set->ht);
 	sift_ht_shrink_to(&set->ht, cap);

@@ -221,8 +221,13 @@ tiered_flush_slot(SiftAggGroup *g, AggSet *set, uint32 slot)
 		{
 			AggAcc	   *acc = (AggAcc *) (sift_ht_ext(&set->ht, s) + g->off[j]);
 
-			ctx.s = s;
-			sift_tiered_drain_acc(ts, acc, drain_tiered_cb, &ctx);
+			if (group_dist_groups_in_pairs(g, set) && sift_tiered_tag(acc) == SIFT_TIER_EMPTY)
+				group_dist_note_group(g, set, s);
+			else
+			{
+				ctx.s = s;
+				sift_tiered_drain_acc(ts, acc, drain_tiered_cb, &ctx);
+			}
 		}
 		set->dstate.tier[slot] = DIST_TIER_IDLE;
 	}
@@ -257,7 +262,11 @@ fallback_rows_to_dist(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argve
 		const uint16 r = g->sel[k];
 
 		if (!row_takes_value(g, set, a, v, k, j))
+		{
+			if (group_dist_groups_in_pairs(g, set))
+				group_dist_note_group(g, set, g->slots[k]);
 			continue;
+		}
 		group_dist_row_to_dist(g, set, j, argvec, r, g->slots[k]);
 	}
 }
