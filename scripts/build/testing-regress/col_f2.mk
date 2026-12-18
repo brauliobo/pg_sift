@@ -149,6 +149,7 @@ TESTING_REGRESS += col/f2/meta_marks_suite
 TESTING_REGRESS += col/f2/mutation
 TESTING_REGRESS += col/f2/mvcc_churn
 TESTING_REGRESS += col/f2/nan_key_scan
+TESTING_REGRESS += col/f2/ordered_part_col_delta
 TESTING_REGRESS += col/f2/ordered_pred_budget
 TESTING_REGRESS += col/f2/ordered_scan
 TESTING_REGRESS += col/f2/pack_many_partitions
