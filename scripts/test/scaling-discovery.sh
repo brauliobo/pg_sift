@@ -77,7 +77,9 @@ done
 
 # 3. Stubbed offline checks for test/t/agg/par_sorts.sh and test/t/agg/viability_gate.sh
 bin=$tmp/bin
-mkdir -p "$bin" "$tmp/pg" "$tmp/root"
+mkdir -p "$bin" "$tmp/pg" "$tmp/root" "$tmp/tpl/base"
+: >"$tmp/tpl/postgresql.conf"
+echo 18 >"$tmp/tpl/PG_VERSION"
 
 cat >"$bin/pg_config" <<EOF
 #!/usr/bin/env bash
@@ -86,21 +88,6 @@ case \${1:-} in
 	--sharedir|--pkglibdir) echo "$tmp/pg" ;;
 	*) echo "$tmp/pg" ;;
 esac
-EOF
-
-cat >"$bin/initdb" <<'EOF'
-#!/usr/bin/env bash
-d=
-while (($#)); do
-	case $1 in
-		-D) d=$2; shift 2 ;;
-		-D*) d=${1#-D}; shift ;;
-		*) shift ;;
-	esac
-done
-mkdir -p "$d/base"
-: >"$d/postgresql.conf"
-echo 18 >"$d/PG_VERSION"
 EOF
 
 cat >"$bin/pg_ctl" <<'EOF'
@@ -168,7 +155,7 @@ run_tap() {
 	local tap_tmp=$tmp/tap_${RANDOM}_${BASHPID}
 	mkdir -p "$tap_tmp"
 	local out rc
-	out=$(env PATH="$bin:$PATH" SIFT_REPO="$REPO" SIFT_ROOT="$tmp/root" SIFT_TMP="$tap_tmp" SIFT_PORT=56200 "$@" \
+	out=$(env PATH="$bin:$PATH" SIFT_REPO="$REPO" SIFT_ROOT="$tmp/root" SIFT_TMP="$tap_tmp" SIFT_PORT=56200 SIFT_INITDB_TEMPLATE="$tmp/tpl" "$@" \
 		bash "$REPO/$script" 2>&1)
 	rc=$?
 	rm -rf "$tap_tmp"
