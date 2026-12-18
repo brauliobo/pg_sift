@@ -15,9 +15,11 @@
 #include "core/shm/dsmreg.h"
 #include "common/hashfn.h"
 #include "core/cachebudget.h"
+#include "core/locator.h"
 #include "core/shm/budget.h"
 #include "core/shm/dsa_attach.h"
 #include "core/shm/manifest_int.h"
+#include "core/shm/port.h"
 #include "core/shm/tid_dyn.h"
 
 #define TID_DYN_NAME		"sift_shm_tid_dyn_1"
@@ -181,7 +183,7 @@ dyn_claim_entry(SiftShmTidLease *l, uint32 expected, const RelFileLocator *loc, 
 		!pg_atomic_compare_exchange_u32(&l->owner, &expected, SIFT_TID_LEASE_CLAIMING))
 		return false;
 	*seq = pg_atomic_add_fetch_u64(&l->seq, 1);
-	l->locator = *loc;
+	sift_locator_store_relaxed(&l->locator, loc);
 	pg_atomic_write_u64(&l->lo, 0);
 	pg_write_barrier();
 	pg_atomic_write_u32(&l->owner, (uint32) MyProcNumber + 1);
@@ -373,7 +375,7 @@ sift_tid_dyn_scan_floor(uint32 sh, const RelFileLocator *loc, uint64 *floor)
 		{
 			SiftShmTidLease *l = &chunk[i];
 
-			for (;;)
+			for (uint32 spins = 0;;)
 			{
 				uint64		seq = pg_atomic_read_u64(&l->seq),
 							lo;
@@ -384,18 +386,21 @@ sift_tid_dyn_scan_floor(uint32 sh, const RelFileLocator *loc, uint64 *floor)
 				if ((owner = pg_atomic_read_u32(&l->owner)) == 0)
 					break;
 				pg_read_barrier();
-				mine = RelFileLocatorEquals(l->locator, *loc);
+				mine = RelFileLocatorEquals(sift_locator_load_relaxed(&l->locator), *loc);
 				lo = pg_atomic_read_u64(&l->lo);
 				pg_read_barrier();
 				if (owner == SIFT_TID_LEASE_CLAIMING || pg_atomic_read_u64(&l->seq) != seq)
 				{
-					CHECK_FOR_INTERRUPTS();
+					sift_spin_backoff(&spins);
 					continue;
 				}
 				if (mine && dyn_lease_is_idle(owner))
 				{
 					if (!pg_atomic_compare_exchange_u32(&l->owner, &owner, SIFT_TID_LEASE_CLAIMING))
+					{
+						sift_spin_backoff(&spins);
 						continue;
+					}
 					pg_write_barrier();
 					pg_atomic_write_u32(&l->owner, 0);
 				}
