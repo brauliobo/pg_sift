@@ -21,7 +21,7 @@ typedef struct SoaStreamEntry
 
 /* Sub-vectors, presence bitmaps and measure heads (v2_soa_codec.c) */
 extern void sift_soa_put_sub_vec(SiftPartBuf *out, const uint64 *vals, uint32 n,
-								 bool is_signed, bool prefer_delta, bool allow_exc);
+								 bool is_signed, bool allow_exc);
 extern bool sift_soa_get_sub_vec(SiftSpan *sp, uint32 n, bool is_signed, uint64 *out);
 extern uint8 *sift_soa_get_present(SiftSpan *sp, uint32 n, uint32 *np_out);
 extern void sift_soa_put_meas_head(SiftPartBuf *out, uint8 mflags, const uint64 *cnt, const uint64 *flg, uint32 n,

@@ -23,12 +23,6 @@ soa_crc32c(const void *data, size_t len)
 	return crc;
 }
 
-static inline bool
-soa_dim_prefers_delta(SiftPreaggDimKind kind)
-{
-	return kind == SIFT_PDIM_MONTH || sift_preagg_trunc_stride(kind) != 0;
-}
-
 bool
 sift_preagg_soa_should_use(int ncubes, uint32 ng, uint32 *const *first)
 {
@@ -68,7 +62,7 @@ bw_add_stream(SoaBlockWriter *bw, uint8 id, uint8 codec, uint8 ref_id, const voi
 
 static void
 pack_int_meas_vec(const SiftPreaggCubeDesc *cd, const void *cells, uint32 n, uint32 csize,
-				  int m, uint64 *v0, int field, bool is_signed, bool try_delta, SiftPartBuf *out)
+				  int m, uint64 *v0, int field, bool is_signed, bool allow_exc, SiftPartBuf *out)
 {
 	for (uint32 i = 0; i < n; i++)
 	{
@@ -86,7 +80,7 @@ pack_int_meas_vec(const SiftPreaggCubeDesc *cd, const void *cells, uint32 n, uin
 		else
 			v0[i] = (uint64) pm->u.i.sum_hi;
 	}
-	sift_soa_put_sub_vec(out, v0, n, is_signed, false, try_delta);
+	sift_soa_put_sub_vec(out, v0, n, is_signed, allow_exc);
 }
 
 static void
@@ -166,7 +160,7 @@ pack_meas_stream(const SiftPreaggCubeDesc *cd, const void *cells, uint32 n, int 
 
 				v0[i] = sift_pag_measure(cd, grp, m)->scale;
 			}
-			sift_soa_put_sub_vec(out, v0, n, false, false, false);
+			sift_soa_put_sub_vec(out, v0, n, false, false);
 		}
 		pack_int_meas_vec(cd, cells, n, csize, m, v0, 0, true, true, out);
 		if (!all_singleton)
@@ -236,7 +230,7 @@ pack_bins_stream(const SiftPreaggCubeDesc *cd, const void *cells, uint32 n, cons
 
 					bv[p++] = sift_pag_bins(cd, grp)->n[b];
 				}
-			sift_soa_put_sub_vec(out, bv, np, false, false, false);
+			sift_soa_put_sub_vec(out, bv, np, false, false);
 		}
 		pfree(bv);
 	}
@@ -295,12 +289,12 @@ pack_dist_stream(const SiftPreaggCubeDesc *cd, const void *cells, uint32 n, int 
 			cnts[p] = dr->count;
 			p++;
 		}
-		sift_soa_put_sub_vec(out, modes, np, false, false, false);
-		sift_soa_put_sub_vec(out, offs, np, all_inline_i64, !all_inline_u32, false);
+		sift_soa_put_sub_vec(out, modes, np, false, false);
+		sift_soa_put_sub_vec(out, offs, np, all_inline_i64, false);
 		if (!all_inline_i64 && !all_inline_u32)
-			sift_soa_put_sub_vec(out, lens, np, false, false, false);
+			sift_soa_put_sub_vec(out, lens, np, false, false);
 		if (!all_inline_u32)
-			sift_soa_put_sub_vec(out, cnts, np, false, false, false);
+			sift_soa_put_sub_vec(out, cnts, np, false, false);
 		pfree(modes);
 		pfree(offs);
 		pfree(lens);
@@ -386,13 +380,13 @@ soa_pack_block(const SiftPreaggCubeDesc *cd, const void *cells, uint32 n,
 	}
 
 	{
-		const uint8 c = sift_soa_encode_u64(rows, n, false, false, false, &tmp);
+		const uint8 c = sift_soa_encode_u64(rows, n, false, false, &tmp);
 
 		bw_add_stream(&bw, SIFT_SOA_STR_ROWS, c, 0, tmp.data, (uint32) tmp.len);
 		tmp.len = 0;
 	}
 	{
-		const uint8 c = sift_soa_encode_u64(flags_vec, n, false, false, false, &tmp);
+		const uint8 c = sift_soa_encode_u64(flags_vec, n, false, false, &tmp);
 
 		if (c != SIFT_SOA_CODEC_OMIT)
 			bw_add_stream(&bw, SIFT_SOA_STR_FLAGS, c, 0, tmp.data, (uint32) tmp.len);
@@ -456,8 +450,7 @@ soa_pack_block(const SiftPreaggCubeDesc *cd, const void *cells, uint32 n,
 			bw_add_stream(&bw, (uint8) SIFT_SOA_STR_DIM(d), SIFT_SOA_CODEC_ALIAS, alias_id, NULL, 0);
 		else
 		{
-			const uint8 c = sift_soa_encode_u64(dim_vecs[d], n, !uns,
-												soa_dim_prefers_delta(cd->dim_kind[d]), false, &tmp);
+			const uint8 c = sift_soa_encode_u64(dim_vecs[d], n, !uns, false, &tmp);
 
 			if (c != SIFT_SOA_CODEC_OMIT)
 				bw_add_stream(&bw, (uint8) SIFT_SOA_STR_DIM(d), c, 0, tmp.data, (uint32) tmp.len);

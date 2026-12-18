@@ -190,7 +190,7 @@ sift_soa_pack_fact_columns(const SiftPreaggCubeDesc *cd, const void *cells, uint
 
 	sift_pag_put_u8(out, fact_flags);
 	if (!all_cnt_eq_rows)
-		sift_soa_put_sub_vec(out, fcnt, n, false, false, false);
+		sift_soa_put_sub_vec(out, fcnt, n, false, false);
 
 	if (fact_flags & SIFT_SOA_FACT_HAS_MEAS)
 	{
@@ -269,7 +269,7 @@ sift_soa_pack_fact_columns(const SiftPreaggCubeDesc *cd, const void *cells, uint
 				for (uint32 i = 0; i < n; i++)
 					if (!eq_bm[i])
 						bv[p++] = sift_pag_fact_bins(cd, sift_pag_group(cd, cells, i))->n[b];
-				sift_soa_put_sub_vec(out, bv, ndiff, false, false, false);
+				sift_soa_put_sub_vec(out, bv, ndiff, false, false);
 			}
 			pfree(bv);
 			pfree(eq_bm);
@@ -284,7 +284,7 @@ sift_soa_pack_fact_columns(const SiftPreaggCubeDesc *cd, const void *cells, uint
 					continue;
 				for (uint32 i = 0; i < n; i++)
 					bv[i] = sift_pag_fact_bins(cd, sift_pag_group(cd, cells, i))->n[b];
-				sift_soa_put_sub_vec(out, bv, n, false, false, false);
+				sift_soa_put_sub_vec(out, bv, n, false, false);
 			}
 			pfree(bv);
 		}
@@ -344,10 +344,10 @@ sift_soa_pack_fact_columns(const SiftPreaggCubeDesc *cd, const void *cells, uint
 		{
 			if (!(slot_mask & (1u << s)))
 				continue;
-			sift_soa_put_sub_vec(out, codes[s], n, false, false, false);
-			sift_soa_put_sub_vec(out, cnts[s], n, false, false, false);
+			sift_soa_put_sub_vec(out, codes[s], n, false, false);
+			sift_soa_put_sub_vec(out, cnts[s], n, false, false);
 			if (has_enum_nn && !(nn_eq_cnt_mask & (1u << s)))
-				sift_soa_put_sub_vec(out, nns[s], n, false, false, false);
+				sift_soa_put_sub_vec(out, nns[s], n, false, false);
 			pfree(codes[s]);
 			pfree(cnts[s]);
 			if (nns[s] != NULL)

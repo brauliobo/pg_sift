@@ -197,7 +197,7 @@ sift_soa_get_bitmap(SiftSpan *sp, uint32 n, uint8 *flags)
 
 uint8
 sift_soa_encode_u64(const uint64 *vals, uint32 n, bool is_signed,
-					bool prefer_delta, bool allow_exc, SiftPartBuf *out)
+					bool allow_exc, SiftPartBuf *out)
 {
 	bool		all_zero = true;
 	bool		all_const = true;
@@ -287,7 +287,7 @@ sift_soa_encode_u64(const uint64 *vals, uint32 n, bool is_signed,
 	}
 
 	/* 3. Cost of Delta + FOR + bitpack */
-	if (n > 1 && (prefer_delta || for_bw > 8))
+	if (n > 1)
 	{
 		int64		dmin = (int64) (vals[1] - vals[0]);
 		int64		dmax = dmin;
@@ -600,10 +600,10 @@ sift_soa_get_present(SiftSpan *sp, uint32 n, uint32 *np_out)
 
 void
 sift_soa_put_sub_vec(SiftPartBuf *out, const uint64 *vals, uint32 n,
-					 bool is_signed, bool prefer_delta, bool allow_exc)
+					 bool is_signed, bool allow_exc)
 {
 	SiftPartBuf tmp = {0};
-	const uint8 codec = sift_soa_encode_u64(vals, n, is_signed, prefer_delta, allow_exc, &tmp);
+	const uint8 codec = sift_soa_encode_u64(vals, n, is_signed, allow_exc, &tmp);
 
 	sift_pag_put_u8(out, codec);
 	if (codec != SIFT_SOA_CODEC_OMIT)
@@ -631,7 +631,7 @@ sift_soa_put_meas_head(SiftPartBuf *out, uint8 mflags, const uint64 *cnt, const 
 	sift_pag_put_u8(out, mflags | (alias ? SIFT_SOA_MEAS_CNT_ALIAS_ROWS : 0) |
 					(has_extrema ? SIFT_SOA_MEAS_SPLIT_EXTREMA : 0));
 	if (!alias)
-		sift_soa_put_sub_vec(out, cnt, n, false, false, false);
+		sift_soa_put_sub_vec(out, cnt, n, false, false);
 	if (has_extrema)
 	{
 		uint64	   *buf = palloc_array(uint64, (size_t) n * 3u);
@@ -647,13 +647,13 @@ sift_soa_put_meas_head(SiftPartBuf *out, uint8 mflags, const uint64 *cnt, const 
 			nmin[i] = (f >> SIFT_PM_COUNT_SHIFT_MIN) & SIFT_PM_COUNT_MASK;
 			nmax[i] = (f >> SIFT_PM_COUNT_SHIFT_MAX) & SIFT_PM_COUNT_MASK;
 		}
-		sift_soa_put_sub_vec(out, lo, n, false, false, false);
-		sift_soa_put_sub_vec(out, nmin, n, false, false, false);
-		sift_soa_put_sub_vec(out, nmax, n, false, false, false);
+		sift_soa_put_sub_vec(out, lo, n, false, false);
+		sift_soa_put_sub_vec(out, nmin, n, false, false);
+		sift_soa_put_sub_vec(out, nmax, n, false, false);
 		pfree(buf);
 	}
 	else
-		sift_soa_put_sub_vec(out, flg, n, false, false, false);
+		sift_soa_put_sub_vec(out, flg, n, false, false);
 }
 
 bool

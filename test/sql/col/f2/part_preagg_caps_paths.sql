@@ -91,7 +91,8 @@ WITH (measures = 'sum(metric)', granularity = 'granule');
 
 -- 3. Buffered UNIQUE PAG2 v8 (< 512 KiB SEC_GRANULES, !streaming_started) + Derived PAG2 v8
 CREATE TABLE caps_v8 (id int NOT NULL, entity_id int NOT NULL, cat_id int NOT NULL, metric int NOT NULL);
-INSERT INTO caps_v8 SELECT i, (i - 1) / 64, (i * 13) % 64, (i * 17) % 1000 FROM generate_series(1, 3200) i;
+-- The derived part must spill past its header page: a one-page part has no payload pages to skip and writes no cell counts
+INSERT INTO caps_v8 SELECT i, (i - 1) / 64, (i * 13) % 64, (i * 17) % 1000 FROM generate_series(1, 4800) i;
 CREATE UNIQUE INDEX ix_uniq_buf_v8 ON caps_v8 USING sift_col (id) INCLUDE (entity_id, cat_id, metric)
 WITH (key_order = 'entity_id', preagg = 'cube(entity_id, cat_id: metric)');
 CREATE INDEX ix_der_v8 ON caps_v8 USING sift_preagg (entity_id, cat_id)

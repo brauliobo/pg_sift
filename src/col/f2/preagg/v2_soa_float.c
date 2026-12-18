@@ -108,7 +108,7 @@ pack_f8_vec(const double *vals, uint32 n, SiftPartBuf *out)
 				sift_pag_put_u8(out, SIFT_SOA_F8_SCALED_I64);
 				sift_pag_put_u8(out, (uint8) shift);
 			}
-			sift_soa_put_sub_vec(out, iv, n, true, false, true);
+			sift_soa_put_sub_vec(out, iv, n, true, true);
 			pfree(iv);
 			return;
 		}
@@ -268,7 +268,7 @@ sift_soa_pack_float_meas(const SiftPreaggMeasure *pms, uint32 n, const uint64 *r
 
 		for (uint32 i = 0; i < n; i++)
 			spv[i] = pms[i].special;
-		sift_soa_put_sub_vec(out, spv, n, false, false, false);
+		sift_soa_put_sub_vec(out, spv, n, false, false);
 		pfree(spv);
 	}
 	pack_float_payload(pms, n, out);

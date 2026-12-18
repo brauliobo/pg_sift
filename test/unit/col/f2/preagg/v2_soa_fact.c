@@ -44,7 +44,7 @@ static void
 wc_put_sub_vec(SiftPartBuf *out, const uint64 *vals, uint32 n, bool is_signed)
 {
 	SiftPartBuf tmp = {0};
-	uint8		codec = sift_soa_encode_u64(vals, n, is_signed, false, false, &tmp);
+	uint8		codec = sift_soa_encode_u64(vals, n, is_signed, false, &tmp);
 
 	sift_pag_put_u8(out, codec);
 	if (codec != SIFT_SOA_CODEC_OMIT)
@@ -87,8 +87,8 @@ build_legacy_v8_soa_slice(const SiftPreaggCubeDesc *cd, const void *cells, uint3
 		if (pm->count_nonnull > 0 || (pm->flags & (SIFT_PM_HAS_NAN | SIFT_PM_HAS_PINF | SIFT_PM_HAS_NINF | SIFT_PM_HAS_NONNAN)))
 			pres[i] = 1;
 	}
-	rows_c = sift_soa_encode_u64(rows, n, false, false, false, &rows_b);
-	dim_c = sift_soa_encode_u64(dims, n, true, false, false, &dim_b);
+	rows_c = sift_soa_encode_u64(rows, n, false, false, &rows_b);
+	dim_c = sift_soa_encode_u64(dims, n, true, false, &dim_b);
 
 	/* Legacy float MEAS stream (no SIFT_SOA_MEAS_FLOAT_SOA) */
 	{
@@ -465,12 +465,35 @@ test_soa_v8_float_fact_compat(void)
 	pgshim_reset();
 }
 
+/* A sorted dimension with a narrow range (days of a block, a few cells a day) is delta-coded at one bit a cell */
+static void
+test_soa_sorted_narrow_vec_delta(void)
+{
+	const uint32 n = 512;
+	uint64		vals[512];
+	uint64		got[512];
+	SiftPartBuf enc = {0};
+	uint8		codec;
+
+	for (uint32 i = 0; i < n; i++)
+		vals[i] = 19800 + i / 3;
+	codec = sift_soa_encode_u64(vals, n, true, false, &enc);
+	SIFT_CHECK(codec == SIFT_SOA_CODEC_DELTA_FOR);
+	SIFT_CHECK(enc.len <= n / 8 + 8);
+	SIFT_CHECK(sift_soa_decode_u64(codec, (const uint8 *) enc.data, (uint32) enc.len, n, true, got));
+	SIFT_CHECK(memcmp(got, vals, sizeof(vals)) == 0);
+	sift_part_buf_free(&enc);
+	pgshim_reset();
+}
+
 int
 main(void)
 {
 	sift_limit_eff[SIFT_LIM_preagg_off_max] = SIFT_PREAGG_MAX_OFF;
 	pgshim_keep();
 	test_soa_v8_float_fact_compat();
-	printf("preagg v2_soa_fact: v8 SoA float/fact columnar encoding matches the legacy slice, truncated input fails\n");
+	test_soa_sorted_narrow_vec_delta();
+	printf("preagg v2_soa_fact: v8 SoA float/fact columnar encoding matches the legacy slice, truncated input fails, "
+		   "sorted narrow vectors are delta-coded\n");
 	return sift_check_summary();
 }

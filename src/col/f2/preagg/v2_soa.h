@@ -144,7 +144,7 @@ typedef struct SiftPreaggSoaGran
 
 /* Vector codecs (v2_soa_codec.c) */
 extern uint8 sift_soa_encode_u64(const uint64 *vals, uint32 n, bool is_signed,
-								 bool prefer_delta, bool allow_exc, SiftPartBuf *out);
+								 bool allow_exc, SiftPartBuf *out);
 extern bool sift_soa_decode_u64(uint8 codec, const uint8 *data, uint32 len,
 								uint32 n, bool is_signed, uint64 *out);
 extern bool sift_soa_vec_equal_u64(const uint64 *a, const uint64 *b, uint32 n);
