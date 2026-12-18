@@ -243,7 +243,7 @@ SELECT same(q) FROM unnest(ARRAY[
  same node ok SELECT m.key, count(*), sum(m.value::float8) FROM ed o, jsonb_each_text(o.metrics) m GROUP BY 1
  same node ok SELECT m.key, count(*), sum(m.value::float8) FROM ed o, jsonb_each_text(o.metrics) m WHERE m.key IN ('b', 'c') GROUP BY 1
  same node error 22023 cannot cast jsonb string to type double precision SELECT kv.key, sum(kv.value::float8) FROM ed o, jsonb_each(o.metrics) kv GROUP BY 1
- same node ok SELECT kv.key, sum(kv.value::float8) FROM ed o, jsonb_each(o.metrics) kv WHERE o.id IN (2, 4, 5, 8, 10, 11) GROUP BY 1
+ same normal ok SELECT kv.key, sum(kv.value::float8) FROM ed o, jsonb_each(o.metrics) kv WHERE o.id IN (2, 4, 5, 8, 10, 11) GROUP BY 1
  same node error 22023 cannot cast jsonb string to type double precision SELECT kv.key, sum(kv.value::float8) FROM ed o, jsonb_each(o.metrics) kv WHERE kv.key IN ('b', 'c') AND o.id <> 1 GROUP BY 1
 (6 rows)
 
@@ -290,13 +290,13 @@ SELECT same(q) FROM unnest(ARRAY[
 	'SELECT m.key, count(*) FROM eo o, jsonb_each_text(o.metrics) m WHERE o.id = 1003 GROUP BY 1',
 	'SELECT m.key, count(*) FROM eo o LEFT JOIN LATERAL jsonb_each_text(o.metrics) m ON true WHERE o.id < 100 GROUP BY 1'
 ]) q;
-                                                                                          same                                                                                           
------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                           same                                                                                            
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  same node ok SELECT kv.key, sum(kv.value::float8) FROM eo o, jsonb_each(o.metrics) kv WHERE o.id < 1001 GROUP BY 1
  same node error 22023 cannot call jsonb_each on a non-object SELECT kv.key, sum(kv.value::float8) FROM eo o, jsonb_each(o.metrics) kv GROUP BY 1
- same node error 22023 cannot call jsonb_each on a non-object SELECT kv.key, sum(kv.value::float8) FROM eo o, jsonb_each(o.metrics) kv WHERE o.id IN (1001, 1002, 1003, 1004) GROUP BY 1
+ same normal error 22023 cannot call jsonb_each on a non-object SELECT kv.key, sum(kv.value::float8) FROM eo o, jsonb_each(o.metrics) kv WHERE o.id IN (1001, 1002, 1003, 1004) GROUP BY 1
  same node error 22023 cannot call jsonb_each_text on a non-object SELECT m.key, count(*) FROM eo o, jsonb_each_text(o.metrics) m WHERE o.id = 1003 GROUP BY 1
- same node ok SELECT m.key, count(*) FROM eo o LEFT JOIN LATERAL jsonb_each_text(o.metrics) m ON true WHERE o.id < 100 GROUP BY 1
+ same normal ok SELECT m.key, count(*) FROM eo o LEFT JOIN LATERAL jsonb_each_text(o.metrics) m ON true WHERE o.id < 100 GROUP BY 1
 (5 rows)
 
 -- Q-09. Rows that change: an update, a delete, and a row the index has not seen (the index is read with the table)
