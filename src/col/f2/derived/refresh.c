@@ -181,10 +181,10 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	}
 	const SiftMaintPhase phase = ops->kind == SIFT_AM_PROJ ? SIFT_PHASE_PROJ_REFRESH : SIFT_PHASE_PREAGG;
 	bool		busy = sift_maint_step_lock_waiter();
-	const bool	par_ok = !busy && ops->parallel && (ops->allow_parallel == NULL || ops->allow_parallel(spec));
 
 	if (busy) defer_reasons |= SIFT_DDEFER_LOCK_WAITER;
 	else if (sift_maint_step_cap_yield()) busy = true;
+	const bool	par_ok = !busy && ops->parallel && (ops->allow_parallel == NULL || ops->allow_parallel(spec));
 	if (par_ok && parallel_n > 0 &&
 		(info != NULL || (sift_maint_stage(phase, 0, (uint64) n), true)) &&
 		sift_derived_parallel_build(heap, index, base, info, parts, parallel_n, spec, build))
