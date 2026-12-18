@@ -1,6 +1,6 @@
-Parsed test spec with 2 sessions
+Parsed test spec with 3 sessions
 
-starting permutation: m_snap w_stage m_vacuum m_replaced w_commit m_verify
+starting permutation: m_snap w_stage m_vacuum m_replaced w_commit o_verify
 step m_snap: 
 	TRUNCATE cd_before_parts;
 	INSERT INTO cd_before_parts SELECT part_id, part_gen FROM sift.parts('cd');
@@ -31,14 +31,29 @@ t        |t           |t
 (1 row)
 
 step w_commit: COMMIT;
-step m_verify: 
-	SELECT 1 AS alive,
-	       (SELECT count(*) FROM cd WHERE right(b, 1) = 'x') AS updated_rows,
-	       (SELECT count(*) FROM cd) AS total_rows,
-	       (SELECT count(*) FROM sift.check('cd'::regclass)) AS check_issues;
+step o_verify: 
+	SELECT 1 AS alive;
+	SELECT count(*) AS updated_rows FROM cd WHERE right(b, 1) = 'x';
+	SELECT count(*) AS total_rows FROM cd;
+	SELECT count(*) AS check_issues FROM sift.check('cd'::regclass);
 
-alive|updated_rows|total_rows|check_issues
------+------------+----------+------------
-    1|           3|      1800|           0
+alive
+-----
+    1
+(1 row)
+
+updated_rows
+------------
+           3
+(1 row)
+
+total_rows
+----------
+      1800
+(1 row)
+
+check_issues
+------------
+           0
 (1 row)
 

@@ -56,12 +56,13 @@ step m_replaced
 	       )) = 0 AS replaced_all
 	FROM sift.parts('cd') p;
 }
-step m_verify
+session obs
+step o_verify
 {
-	SELECT 1 AS alive,
-	       (SELECT count(*) FROM cd WHERE right(b, 1) = 'x') AS updated_rows,
-	       (SELECT count(*) FROM cd) AS total_rows,
-	       (SELECT count(*) FROM sift.check('cd'::regclass)) AS check_issues;
+	SELECT 1 AS alive;
+	SELECT count(*) AS updated_rows FROM cd WHERE right(b, 1) = 'x';
+	SELECT count(*) AS total_rows FROM cd;
+	SELECT count(*) AS check_issues FROM sift.check('cd'::regclass);
 }
 
-permutation m_snap w_stage m_vacuum m_replaced w_commit m_verify
+permutation m_snap w_stage m_vacuum m_replaced w_commit o_verify

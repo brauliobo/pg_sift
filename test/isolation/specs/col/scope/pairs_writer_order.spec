@@ -47,6 +47,7 @@ step b_add10	{ INSERT INTO group_members VALUES (1, 10); }
 step b_del11	{ DELETE FROM group_members WHERE dim_a_id = 11; }
 
 session obs
+setup		{ LOAD 'pg_sift'; }
 step o_wait
 {
 	SELECT count(*) AS blocked_on_a_advisory
@@ -68,24 +69,24 @@ step o_wait
 }
 step o_check_insert
 {
-	SELECT (SELECT count(*) FROM scope_pairs WHERE dim_a_id = 10 AND tenant_id = 1) AS pair_10_1,
-	       (SELECT count(*) FROM (
-	            (SELECT * FROM visible_dim_a EXCEPT SELECT * FROM scope_pairs)
-	            UNION ALL
-	            (SELECT * FROM scope_pairs EXCEPT SELECT * FROM visible_dim_a)
-	        ) d) AS drift;
+	SELECT count(*) AS pair_10_1 FROM scope_pairs WHERE dim_a_id = 10 AND tenant_id = 1;
+	SELECT count(*) AS drift FROM (
+		(SELECT * FROM visible_dim_a EXCEPT SELECT * FROM scope_pairs)
+		UNION ALL
+		(SELECT * FROM scope_pairs EXCEPT SELECT * FROM visible_dim_a)
+	) d;
 }
 step o_seed	{ INSERT INTO group_members VALUES (1, 11), (1, 12); }
 step o_check_move
 {
-	SELECT (SELECT count(*) FROM (
-	            (SELECT * FROM visible_dim_a EXCEPT SELECT * FROM scope_pairs)
-	            UNION ALL
-	            (SELECT * FROM scope_pairs EXCEPT SELECT * FROM visible_dim_a)
-	        ) d) AS drift,
-	       (SELECT count(*) FROM scope_pairs) AS total_pairs,
-	       (SELECT string_agg(dim_a_id::text, ',' ORDER BY dim_a_id)
-	          FROM scope_pairs WHERE tenant_id = 2) AS tenant2_ids;
+	SELECT count(*) AS drift FROM (
+		(SELECT * FROM visible_dim_a EXCEPT SELECT * FROM scope_pairs)
+		UNION ALL
+		(SELECT * FROM scope_pairs EXCEPT SELECT * FROM visible_dim_a)
+	) d;
+	SELECT count(*) AS total_pairs FROM scope_pairs;
+	SELECT string_agg(dim_a_id::text, ',' ORDER BY dim_a_id) AS tenant2_ids
+	  FROM scope_pairs WHERE tenant_id = 2;
 }
 
 permutation a_link b_add10 o_wait a_commit o_check_insert o_seed a_move b_del11 o_wait a_commit o_check_move

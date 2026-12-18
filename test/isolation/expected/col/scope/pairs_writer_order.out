@@ -34,16 +34,21 @@ blocked_on_a_advisory
 step a_commit: COMMIT;
 step b_add10: <... completed>
 step o_check_insert: 
-	SELECT (SELECT count(*) FROM scope_pairs WHERE dim_a_id = 10 AND tenant_id = 1) AS pair_10_1,
-	       (SELECT count(*) FROM (
-	            (SELECT * FROM visible_dim_a EXCEPT SELECT * FROM scope_pairs)
-	            UNION ALL
-	            (SELECT * FROM scope_pairs EXCEPT SELECT * FROM visible_dim_a)
-	        ) d) AS drift;
+	SELECT count(*) AS pair_10_1 FROM scope_pairs WHERE dim_a_id = 10 AND tenant_id = 1;
+	SELECT count(*) AS drift FROM (
+		(SELECT * FROM visible_dim_a EXCEPT SELECT * FROM scope_pairs)
+		UNION ALL
+		(SELECT * FROM scope_pairs EXCEPT SELECT * FROM visible_dim_a)
+	) d;
 
-pair_10_1|drift
----------+-----
-        1|    0
+pair_10_1
+---------
+        1
+(1 row)
+
+drift
+-----
+    0
 (1 row)
 
 step o_seed: INSERT INTO group_members VALUES (1, 11), (1, 12);
@@ -75,17 +80,27 @@ blocked_on_a_advisory
 step a_commit: COMMIT;
 step b_del11: <... completed>
 step o_check_move: 
-	SELECT (SELECT count(*) FROM (
-	            (SELECT * FROM visible_dim_a EXCEPT SELECT * FROM scope_pairs)
-	            UNION ALL
-	            (SELECT * FROM scope_pairs EXCEPT SELECT * FROM visible_dim_a)
-	        ) d) AS drift,
-	       (SELECT count(*) FROM scope_pairs) AS total_pairs,
-	       (SELECT string_agg(dim_a_id::text, ',' ORDER BY dim_a_id)
-	          FROM scope_pairs WHERE tenant_id = 2) AS tenant2_ids;
+	SELECT count(*) AS drift FROM (
+		(SELECT * FROM visible_dim_a EXCEPT SELECT * FROM scope_pairs)
+		UNION ALL
+		(SELECT * FROM scope_pairs EXCEPT SELECT * FROM visible_dim_a)
+	) d;
+	SELECT count(*) AS total_pairs FROM scope_pairs;
+	SELECT string_agg(dim_a_id::text, ',' ORDER BY dim_a_id) AS tenant2_ids
+	  FROM scope_pairs WHERE tenant_id = 2;
 
-drift|total_pairs|tenant2_ids
------+-----------+-----------
-    0|          2|10,12      
+drift
+-----
+    0
+(1 row)
+
+total_pairs
+-----------
+          2
+(1 row)
+
+tenant2_ids
+-----------
+10,12      
 (1 row)
 

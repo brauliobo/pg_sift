@@ -20,6 +20,7 @@ teardown
 }
 
 session reader
+setup		{ LOAD 'pg_sift'; }
 step r_hold	{ BEGIN; SELECT count(*) FROM dims; }
 step r_waiters
 {
