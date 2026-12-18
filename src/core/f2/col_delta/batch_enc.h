@@ -59,6 +59,22 @@ sift_col_delta_recs_more(const SiftColDeltaRecs *it)
 /* The column k of the row of a batch just read, as the patch it is (any row, in the mode that has headers only too) */
 extern void sift_col_delta_recs_patch(const SiftColDeltaRecs *it, int k, SiftColDeltaPatch *out);
 
+typedef struct SiftColDeltaMove
+{
+	uint64		part_gen;
+	uint64		new_tid;
+	uint32		granule_id;
+	uint16		row_ordinal;
+} SiftColDeltaMove;
+
+/*
+ * Decode the first-patch row move (SIFT_CD_ATT_TID_REMAP) of a record, if any.
+ * Accepts an iterator (rec == NULL for header-only batch rows) or raw staged
+ * record bytes (it == NULL, rec != NULL).
+ */
+extern bool sift_col_delta_decode_move(const SiftColDeltaRecs *it, const uint8 *rec,
+									   const SiftColDeltaEntryHdr *h, SiftColDeltaMove *out);
+
 /* The next record (the row of a batch as a record of its own, valid until the next call) and its header; false when there is none */
 extern bool sift_col_delta_recs_next(SiftColDeltaRecs *it, const uint8 **rec, SiftColDeltaEntryHdr *h);
 

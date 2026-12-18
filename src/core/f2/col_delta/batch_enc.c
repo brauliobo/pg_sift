@@ -199,6 +199,31 @@ sift_col_delta_recs_patch(const SiftColDeltaRecs *it, int k, SiftColDeltaPatch *
 		out->val.i = it->cols[k].cell.i;
 }
 
+bool
+sift_col_delta_decode_move(const SiftColDeltaRecs *it, const uint8 *rec,
+						   const SiftColDeltaEntryHdr *h, SiftColDeltaMove *out)
+{
+	SiftColDeltaPatch col;
+
+	if ((h->flags & SIFT_CDENT_FLAG_LEAF_ADDR) == 0 || h->ncols == 0)
+		return false;
+	if (rec == NULL)
+	{
+		if (it == NULL)
+			return false;
+		sift_col_delta_recs_patch(it, 0, &col);
+	}
+	else if (sift_col_delta_decode_col(rec + sizeof(*h), rec + h->rec_bytes, &col) == NULL)
+		return false;
+	if (col.attnum != SIFT_CD_ATT_TID_REMAP)
+		return false;
+	out->part_gen = h->part_gen;
+	out->new_tid = (uint64) col.val.i;
+	out->granule_id = h->granule_id;
+	out->row_ordinal = h->row_ordinal;
+	return true;
+}
+
 /* ---- checking ---- */
 
 const char *
