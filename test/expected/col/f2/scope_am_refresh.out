@@ -2,6 +2,9 @@
 t
 serial|t|t|t
 parallel|t|t|t|t|t|t
+ERROR:  "scope_parallel" is not a sift_col index or sift_table
+ERROR:  "scope_parallel" is not a sift_col index or sift_table
+scope index alive after a wrong refresh|t
 flushed|t
 small flush I/O|t|t|t
 small flush|parts|t|t|t|t

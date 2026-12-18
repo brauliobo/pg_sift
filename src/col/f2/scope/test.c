@@ -14,6 +14,7 @@
 #include "storage/lmgr.h"
 #include "utils/builtins.h"
 #include "utils/jsonb.h"
+#include "utils/lsyscache.h"
 #include "utils/memutils.h"
 #include "utils/timestamp.h"
 
@@ -247,21 +248,23 @@ measure_sum(const SiftScopeCubeAcc *c, uint32 m)
 	return (c->shape.float_meas >> m & 1) ? c->leaf[m].sum_f : (double) c->leaf[m].sum;
 }
 
+static Oid
+scoped_relid(Oid relid)
+{
+	const SiftCatalog *cat = sift_catalog();
+	const Oid	relam = sift_relid_relam(relid);
+
+	if (relam != cat->col_am && relam != cat->tbl_am)
+		ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE),
+						errmsg("\"%s\" is not a sift_col index or sift_table", get_rel_name(relid))));
+	return relid;
+}
+
 static Relation
 open_scoped_rel(FunctionCallInfo fcinfo)
 {
-	Relation	rel = f2t_open_index(fcinfo, AccessShareLock);
-	const SiftCatalog *cat = sift_catalog();
-
-	if (rel->rd_rel->relam != cat->col_am && rel->rd_rel->relam != cat->tbl_am)
-	{
-		char	   *name = pstrdup(RelationGetRelationName(rel));
-
-		relation_close(rel, AccessShareLock);
-		ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE),
-						errmsg("\"%s\" is not a sift_col index or sift_table", name)));
-	}
-	return rel;
+	scoped_relid(sift_rel_must_exist(PG_GETARG_OID(0)));
+	return f2t_open_index(fcinfo, AccessShareLock);
 }
 
 /* (index, scope, month): for every key of the summary the rows, the time bounds and the sums of the measures of its cube, month 0 for all time; the deletions a snapshot sees are taken out */
@@ -424,13 +427,13 @@ refresh(Oid relid, bool force)
 Datum
 sift_test_f2_scope_refresh(PG_FUNCTION_ARGS)
 {
-	PG_RETURN_INT32(refresh(sift_rel_must_exist(PG_GETARG_OID(0)), PG_NARGS() > 1 && PG_GETARG_BOOL(1)));
+	PG_RETURN_INT32(refresh(scoped_relid(sift_rel_must_exist(PG_GETARG_OID(0))), PG_NARGS() > 1 && PG_GETARG_BOOL(1)));
 }
 
 Datum
 sift_test_f2_scope_refresh_cas(PG_FUNCTION_ARGS)
 {
-	Oid			relid = sift_rel_must_exist(PG_GETARG_OID(0));
+	Oid			relid = scoped_relid(sift_rel_must_exist(PG_GETARG_OID(0)));
 	int			n;
 	Datum		values[2];
 	bool		nulls[2] = {false};

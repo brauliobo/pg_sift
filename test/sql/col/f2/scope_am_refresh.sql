@@ -52,6 +52,11 @@ SELECT 'parallel', current_setting('sift.test_par_workers')::int > 0,
 	merge_peak_bytes BETWEEN 1 AND 64 * 1024 * 1024,
 	NOT EXISTS (SELECT FROM pg_ls_tmpdir())
 FROM sift._test_f2_scope_build_stats(false);
+\set ON_ERROR_STOP off
+SELECT sift._test_f2_scope_refresh('scope_parallel');
+SELECT sift._test_f2_scope_refresh('scope_parallel', true);
+\set ON_ERROR_STOP on
+SELECT 'scope index alive after a wrong refresh', pg_temp.derived_same(:'q');
 
 INSERT INTO scope_facts VALUES (64001, 1, date '2025-01-12', 1, 99, true);
 SELECT 'flushed', bool_or(sift._test_f2_slab_flush('scope_base', part_id, key_lo))
