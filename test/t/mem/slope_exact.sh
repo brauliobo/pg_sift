@@ -5,6 +5,7 @@
 # under the clean ceiling; an update that holds nothing stays on its clean ceiling. Every ceiling is derived from the exact slope this run measured, no timer and no sampler decides.
 # The tables of the gate are built by one process: a parallel CREATE INDEX splits the heap blocks between its processes as they run, so the segments of the index (the
 # input of the merge, and how it cuts its output) came out different from build to build, and the exact slope of the merge with them (a hosted job read 66 B/row against 54.5).
+# Every case is measured here, none replayed (slope.py selftest rejects a replay in this file); what each measured is saved to cases.vectors for `slope.py run --replay`.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 REPO=${SIFT_REPO:?}
 
@@ -23,7 +24,7 @@ sql mx "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" >/dev/null || 
 ROWS=$(knob MEM_SLOPE_ROWS 30000 12000)
 CONTROL_ROWS=$(knob MEM_SLOPE_CONTROL_ROWS "$ROWS" "$((ROWS * 4))")
 export MEM_SLOPE_WM=$(knob MEM_SLOPE_WM 1MB 256kB)
-slope() { PGHOST=$(dir mx)/sock PGPORT=$(port mx) PGUSER=postgres PGDATABASE=postgres MEM_SLOPE_RUNS=1 MEM_SLOPE_TSV="$1" python3 -I "$REPO/scripts/mem/slope.py" run --compact --rows "$ROWS" 2>"$(dir mx)/slope.err"; }
+slope() { local tsv=$1; shift; PGHOST=$(dir mx)/sock PGPORT=$(port mx) PGUSER=postgres PGDATABASE=postgres MEM_SLOPE_RUNS=1 MEM_SLOPE_TSV="$tsv" python3 -I "$REPO/scripts/mem/slope.py" run --compact --rows "$ROWS" "$@" 2>"$(dir mx)/slope.err"; }
 row() { awk -F'\t' -v OFS='\t' -v src="$1" -v name="$2" -v ceiling="$3" -v basis="$4" -v status="$5" '$1 == src { $1 = name; $3 = ceiling; $4 = basis; $5 = status; $10 = ""; print }' "$REPO/test/mem/slope.tsv"; }
 
 copies() { PGHOST=$(dir mx)/sock PGPORT=$(port mx) PGUSER=postgres PGDATABASE=postgres python3 -I -c "
@@ -50,7 +51,7 @@ under=$(awk -v e="$exact" 'BEGIN { a = e * 0.15; if (a < 2) a = 2; print int(e -
 	row update_all update_flat 12 exact clean
 } >"$(dir mx)/cases.tsv"
 cases_rc=0
-out=$(slope "$(dir mx)/cases.tsv") || cases_rc=$?
+out=$(slope "$(dir mx)/cases.tsv" --save-vectors "$(dir mx)/cases.vectors") || cases_rc=$?
 
 diag "$probe"
 diag "$(grep -E '^SCOPES ' <<<"$out" || true)"

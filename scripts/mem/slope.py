@@ -19,6 +19,9 @@ its open ceiling fails too, so that a fix is not left unrecorded. Status `noise`
 the ceiling is the largest of three runs plus 15 percent and there is no floor. An open or noise row says why in its REASON column.
 
   scripts/mem/slope.py run [--compact] [--rows N] [--only RE] [--shard I/N] [--reverse]   one SLOPE line a case: SLOPE name kind bytes/row ceiling status PASS|FAIL, and TIME name seconds
+                       [--save-vectors FILE]                                    also writes what each slope case measured at each size (JSON, by case name)
+                       [--replay FILE]                                          offline: every case from FILE, no backend measured (never mixed with measured cases;
+                                                                                 the TAP gates measure: selftest rejects a replay in test/t/mem/slope_exact.sh)
   scripts/mem/slope.py list [--only RE] [--shard I/N]                          the names of the cases of a shard (MIN_ROWS > 0 cases in shard 1, remaining cases weight-balanced across the others)
   scripts/mem/slope.py determinism [--rows N] --only RE                        the cases run forward, forward again and in reverse, each size measured once: no slope of the memory scopes of sift (exact bytes, not sampled) differs by more than max(2 B/row, 15%)
   scripts/mem/slope.py compare FILE FILE                                       the SLOPE lines of two runs, the same rule
@@ -135,7 +138,7 @@ def scope_breakdown(name, sizes, first, runs_by_size):
     chosen = [min(runs, key=lambda r: sum(r.values())) for runs in runs_by_size]
     rows = sizes[-1] - sizes[first]
     names = sorted({k for c in chosen for k in c} | {k for runs in runs_by_size for r in runs for k in r},
-                   key=lambda k: -abs(chosen[-1].get(k, 0) - chosen[first].get(k, 0)))
+                   key=lambda k: (-abs(chosen[-1].get(k, 0) - chosen[first].get(k, 0)), k))
     mb = lambda v: f"{v / 1048576.0:.2f}"
     lines = []
     for k in names:
@@ -305,8 +308,35 @@ def slope_case(sizes, name, setup, warm, op, first=0, control=False, repeats=RUN
         highs.append(max(r[0] for r in runs))
         exact.append(min(r[1] for r in runs))
         scopes.append([r[2] for r in runs])
-    per_row = lambda v: (v[-1] - v[first]) * 1048576.0 / (sizes[-1] - sizes[first])
-    return per_row(peaks), peaks, highs, per_row(exact), scopes
+    return per_row(sizes, peaks, first), peaks, highs, per_row(sizes, exact, first), scopes
+
+
+def per_row(sizes, mb, first=0):
+    return (mb[-1] - mb[first]) * 1048576.0 / (sizes[-1] - sizes[first])
+
+
+def report_slope(sizes, c, peaks, highs, scopes, net=None):
+    """the SLOPE line of a slope or plateau case from what its backends measured at each size: no PostgreSQL, so a recorded vector gives the line the live run gave"""
+    first = 1 if c.kind == "plateau" else 0
+    slope, exact = per_row(sizes, peaks, first), per_row(sizes, [min(sum(r.values()) for r in runs) / 1048576.0 for runs in scopes], first)
+    v = verdict(gated(c.basis, slope, exact), c.ceiling, c.status) if net is None else net_verdict(slope - net, exact, c)
+    shown = '/'.join(f'{p:.1f}' for p in peaks)
+    basis = c.basis if net is None else f"net_trigger (control {net:.0f} B/row, net {slope - net:.0f} B/row, at most {min(c.ceiling, NET_CEILING)}; scopes at most {NET_SCOPES})"
+    return v == "PASS", (f"SLOPE {c.name} slope {slope:.0f} B/row (peaks {shown} MB at {'/'.join(str(s) for s in sizes)} rows{', slope from ' + str(sizes[1]) if c.kind == 'plateau' else ''}), "
+                         f"memory scopes {exact:.1f} B/row, ceiling {c.ceiling} [{c.status}] on {basis} {v}"), slope, [f"{p:.1f}" if p == h else f"{p:.1f}-{h:.1f}" for p, h in zip(peaks, highs)], exact, \
+        scope_breakdown(c.name, sizes, first, scopes) if v == "FAIL" and c.basis == "exact" else []
+
+
+def replay_vectors(cases, vectors):
+    """offline re-evaluation: every case from the vector `run --save-vectors` recorded for it, none measured. Its lines are REPLAY, not SLOPE: a gate that reads
+    SLOPE lines (test/t/mem/*.sh) cannot pass on a vector it did not measure"""
+    missing = [c.name for c in cases if c.name not in vectors]
+    if missing:
+        raise ValueError(f"no recorded vector for {', '.join(missing)}")
+    def replayed(sizes, c, work_mem):
+        ok, line, *rest = report_slope(c=c, **vectors[c.name])
+        return (ok, "REPLAY " + line.removeprefix("SLOPE "), *rest)
+    return run_cases(0, cases, runner=replayed)
 
 
 def leak_case(n, name, op, work_mem):
@@ -322,21 +352,17 @@ select string_agg(i || ':' || kb, ' ' order by i) from leakres;""")
     return int(m.group(2)) - int(m.group(1))
 
 
-def run_case(sizes, c, work_mem):
+def run_case(sizes, c, work_mem, recorded=None):
     """one SLOPE line, and whether the case passed"""
     if c.kind == "leak":
         grown = leak_case(sizes[1], c.name, c.op, work_mem)
         ok = grown <= LEAK_KB
         return ok, f"SLOPE {c.name} leak {grown} kB over 50 repeats, at most {LEAK_KB} kB {'PASS' if ok else 'FAIL'}", None, None, None, []
-    first = 1 if c.kind == "plateau" else 0
-    slope, peaks, highs, exact, scopes = slope_case(sizes, c.name, c.setup, c.warm, c.op, first, work_mem=work_mem)
-    net = trigger_net(sizes, c, work_mem)
-    v = verdict(gated(c.basis, slope, exact), c.ceiling, c.status) if net is None else net_verdict(slope - net, exact, c)
-    shown = '/'.join(f'{p:.1f}' for p in peaks)
-    basis = c.basis if net is None else f"net_trigger (control {net:.0f} B/row, net {slope - net:.0f} B/row, at most {min(c.ceiling, NET_CEILING)}; scopes at most {NET_SCOPES})"
-    return v == "PASS", (f"SLOPE {c.name} slope {slope:.0f} B/row (peaks {shown} MB at {'/'.join(str(s) for s in sizes)} rows{', slope from ' + str(sizes[1]) if c.kind == 'plateau' else ''}), "
-                         f"memory scopes {exact:.1f} B/row, ceiling {c.ceiling} [{c.status}] on {basis} {v}"), slope, [f"{p:.1f}" if p == h else f"{p:.1f}-{h:.1f}" for p, h in zip(peaks, highs)], exact, \
-        scope_breakdown(c.name, sizes, first, scopes) if v == "FAIL" and c.basis == "exact" else []
+    _, peaks, highs, _, scopes = slope_case(sizes, c.name, c.setup, c.warm, c.op, 1 if c.kind == "plateau" else 0, work_mem=work_mem)
+    vector = dict(sizes=list(sizes), peaks=peaks, highs=highs, scopes=scopes, net=trigger_net(sizes, c, work_mem))
+    if recorded is not None:
+        recorded[c.name] = vector
+    return report_slope(c=c, **vector)
 
 
 def trigger_net(sizes, c, work_mem):
@@ -388,13 +414,20 @@ def build_all(rows, cases):
             f.result()
 
 
-def run(rows, only, shard, reverse, compact):
+def run(rows, only, shard, reverse, compact, save=None, replay=None):
     cases = read_cases(only, shard, compact)
+    cases = cases[::-1] if reverse else cases
+    if replay:
+        return 1 if replay_vectors(cases, json.loads(Path(replay).read_text(encoding="utf-8"))) else 0
     if not os.path.exists("/proc/self/status"):
         print("SKIP needs /proc")
         return 0
     build_all(rows, cases)
-    return 1 if run_cases(rows, cases[::-1] if reverse else cases, compact) else 0
+    recorded = {} if save else None
+    bad = run_cases(rows, cases, compact, runner=lambda sizes, c, work_mem: run_case(sizes, c, work_mem, recorded))
+    if save:
+        Path(save).write_text(json.dumps(recorded, sort_keys=True), encoding="utf-8")
+    return 1 if bad else 0
 
 
 def spread_ok(a, b):
@@ -695,9 +728,66 @@ def retry_policy_selftest():
     assert f1_bases and all(b == "sampled" for b in f1_bases), f"slope-f1.tsv must stay sampled-only: {f1_bases}"
 
 
+def replayed_in(gate):
+    """the lines of a TAP gate that would take a slope from a recorded vector instead of measuring it (a replay, a vector read back); writing one (--save-vectors) is not reading it"""
+    return [l.strip() for l in gate.splitlines() if re.search(r"replay|json\.load", l, re.I) and not l.lstrip().startswith("#")]
+
+
+def exact_replay_selftest():
+    """the exact verdicts of slope_exact.sh from recorded vectors: the gate itself measures every case (its CI path reads no vector)"""
+    gate = Path(__file__).resolve().parents[2] / "test/t/mem/slope_exact.sh"
+    assert not replayed_in(gate.read_text(encoding="utf-8")), f"{gate.name} must measure every case live, not replay: {replayed_in(gate.read_text(encoding='utf-8'))}"
+    for line in ('out=$(slope "$(dir mx)/cases.tsv" --replay-from "$(dir mx)/probe.json" --replay merge_under=probe)',
+                 'python3 -I "$REPO/scripts/mem/slope.py" run --replay "$(dir mx)/vectors.json"', "m.replay_vectors(cases, json.load(open(f)))"):
+        assert replayed_in(line), line
+    assert not replayed_in("# a comment may say --replay") and not replayed_in('out=$(slope "$(dir mx)/cases.tsv" --save-vectors "$(dir mx)/cases.vectors")')
+
+    sizes = [30000, 60000, 120000]
+    span = sizes[-1] - sizes[0]
+    # the merge: its scopes grow 45 + 35 = 80 B/row while the resident peak falls; the update: 2 B/row of scopes while the resident peak rises 200 B/row
+    merge = dict(sizes=sizes, peaks=[12.0, 9.0, 6.0], highs=[12.0, 9.5, 6.0], net=None, scopes=[
+        [{"merge_window": 0, "merge_inputs": 0, "write_buffer": 131072}],
+        [{"merge_window": 45 * 30000, "merge_inputs": 35 * 30000, "write_buffer": 131072}, {"merge_window": 45 * 40000, "merge_inputs": 35 * 30000, "write_buffer": 131072}],
+        [{"merge_window": 45 * span, "merge_inputs": 35 * span, "write_buffer": 131072}]])
+    flat = dict(sizes=sizes, peaks=[1.0, 10.0, 1.0 + 200 * span / 1048576.0], highs=[1.0, 10.0, 1.0 + 200 * span / 1048576.0], scopes=[
+        [{"write_buffer": 131072}], [{"write_buffer": 131072 + 2 * 30000}], [{"write_buffer": 131072 + 2 * span}]])
+    at, under = math.ceil(80 + allowance(80)), int(80 - allowance(80))
+    cases = [Case("merge_at", "slope", at, "exact", "open", "", "select 1;", "", ""), Case("merge_under", "slope", under, "exact", "open", "", "select 1;", "", ""),
+             Case("merge_clean", "slope", CLEAN, "exact", "clean", "", "select 1;", "", ""), Case("update_flat", "slope", CLEAN, "exact", "clean", "", "select 1;", "", "")]
+    vectors = {"merge_at": merge, "merge_under": merge, "merge_clean": merge, "update_flat": flat}
+
+    def replayed(cs, vs):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            bad = replay_vectors(cs, vs)
+        return bad, buf.getvalue().splitlines()
+
+    bad, out = replayed(cases, vectors)
+    lines = [l for l in out if l.startswith("REPLAY ")]
+    scopes = [l for l in out if l.startswith("SCOPES ")]
+    assert not [l for l in out if l.startswith("SLOPE ")], "a replayed case prints no SLOPE line: a gate that reads SLOPE lines measured them"
+    assert [l.split()[1] for l in lines] == [c.name for c in cases]
+    assert [l.rsplit(" ", 1)[1] for l in lines] == ["PASS", "FAIL", "FAIL", "PASS"] and bad == 2 == sum(not l.endswith(" PASS") for l in lines)
+    assert "slope -70 B/row" in lines[1] and "memory scopes 80.0 B/row" in lines[1], "a falling resident peak does not pass an exact case"
+    assert "slope 200 B/row" in lines[3] and "memory scopes 2.0 B/row" in lines[3], "a rising resident peak does not fail an exact case"
+    for name in ("merge_under", "merge_clean"):
+        own = [l for l in scopes if l.startswith(f"SCOPES {name} ")]
+        assert len(own) >= 2 and abs(sum(float(re.search(r", (-?[0-9.]+) B/row", l)[1]) for l in own) - 80.0) < 0.2, own
+    assert not [l for l in scopes if l.split()[1] in ("merge_at", "update_flat")], "a case that passes prints no scopes"
+    assert "largest run" in next(l for l in scopes if " merge_window " in l), "the larger repeat of a size is shown, the smaller gives the slope"
+    assert replayed([cases[0], cases[3]], vectors)[0] == 0
+    try:
+        replayed(cases, {k: v for k, v in vectors.items() if k != "merge_under"})
+    except ValueError as e:
+        assert "no recorded vector for merge_under" in str(e), e
+    else:
+        raise AssertionError("replayed a case without its vector")
+
+
 def selftest():
     snapshot_selftest()
     retry_policy_selftest()
+    exact_replay_selftest()
     sizes, budget = [4, 16, 64], 65536
     valid = [(budget, n) for n in sizes]
     fixed_window("group", sizes, [valid, valid], budget)
@@ -784,4 +874,4 @@ if __name__ == "__main__":
         sys.exit(compare(open(sys.argv[2]).read(), open(sys.argv[3]).read()))
     if cmd == "determinism":
         sys.exit(determinism(rows, only))
-    sys.exit(run(rows, only, shard, "--reverse" in sys.argv, compact))
+    sys.exit(run(rows, only, shard, "--reverse" in sys.argv, compact, arg("--save-vectors"), arg("--replay")))
