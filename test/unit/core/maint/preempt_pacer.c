@@ -610,13 +610,13 @@ test_throttled_db_single_worker_cap(void)
 
 /*
  * 1. When a lower-scored step (compact_l2) holds the only worker for a database, a higher-scored
- *    derived_refresh queued in the same database triggers sift_maint_higher_priority_waiting();
+ *    derived_refresh queued in the same database triggers sift_maint_preempting_slot();
  *    equal/lower scores or an idle worker on the database do not.
  * 2. When heavy slots are full (e.g. a starting P1 worker) and P0 is absent, dynamic dispatch
  *    still borrows the idle fast slot for a queued incremental derived_refresh.
  */
 static void
-test_higher_priority_waiting_and_fast_borrow_dispatch(void)
+test_preempting_slot_and_fast_borrow_dispatch(void)
 {
 	SiftMaintTicket t1;
 	SiftMaintClaim c;
@@ -628,15 +628,15 @@ test_higher_priority_waiting_and_fast_borrow_dispatch(void)
 	SIFT_CHECK(enq(5, 100, SIFT_MK_COMPACT_L2) == SIFT_ENQ_QUEUED);
 	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.rel == 100);
 	/* No other work queued: must not yield. */
-	SIFT_CHECK(!sift_maint_higher_priority_waiting(m, 5, c.score, clock_now));
+	SIFT_CHECK(sift_maint_preempting_slot(m, 5, c.preempt_score, clock_now) < 0);
 	/* Equal-scored compact_l2 on sibling rel: must not yield. */
 	SIFT_CHECK(enq(5, 101, SIFT_MK_COMPACT_L2) == SIFT_ENQ_QUEUED);
-	SIFT_CHECK(!sift_maint_higher_priority_waiting(m, 5, c.score, clock_now));
+	SIFT_CHECK(sift_maint_preempting_slot(m, 5, c.preempt_score, clock_now) < 0);
 	/* Higher-scored derived_refresh (score > compact_l2) with no idle DB worker: must yield. */
 	SIFT_CHECK(enq(5, 200, SIFT_MK_DERIVED_REFRESH) == SIFT_ENQ_QUEUED);
-	SIFT_CHECK(sift_maint_higher_priority_waiting(m, 5, c.score, clock_now));
+	SIFT_CHECK(sift_maint_preempting_slot(m, 5, c.preempt_score, clock_now) >= 0);
 	/* Reverse direction: derived_refresh running does not yield to lower-scored compact_l2. */
-	SIFT_CHECK(!sift_maint_higher_priority_waiting(m, 5, sift_maint_score(SIFT_TIER_P2, 799), clock_now));
+	SIFT_CHECK(sift_maint_preempting_slot(m, 5, sift_maint_score(SIFT_TIER_P2, 799), clock_now) < 0);
 	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
 
 	/* Dynamic dispatch with max_workers=2: P1 queued ahead of derived_incr spawns both heavy + borrowed fast workers. */
@@ -701,6 +701,74 @@ test_continuations_keep_a_visible_service_deadline(void)
 	SIFT_CHECKF(probes <= 15, "three continuations should need at most five probes each, got %d", probes);
 }
 
+/*
+ * A resumed derived refresh picked on its weighted turn keeps it while a same-tier sibling that just completed is queued again,
+ * whether the sibling would borrow an idle fast slot or take a free derived slot; due P0 work still cuts the step short.
+ */
+static void
+test_resumed_refresh_keeps_its_fair_turn(void)
+{
+	static const struct
+	{
+		int			workers;
+		int			derived;
+	}			capacity[] = {{2, 1}, {1, 2}};
+
+	for (int k = 0; k < lengthof(capacity); k++)
+	{
+		SiftMaintTicket t;
+		SiftMaintClaim c;
+		int			by;
+
+		sift_max_derived_workers = capacity[k].derived;
+		fresh(capacity[k].workers);
+		t = sift_maint_worker_reserve(m, &host, 5, SIFT_TIER_P2);
+		SIFT_CHECK(t.worker >= 0 && sift_maint_worker_started(m, t, 5, 4242, 1));
+		SIFT_CHECK(enq(5, 100, SIFT_MK_DERIVED_REFRESH) == SIFT_ENQ_QUEUED);
+		SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.rel == 100);
+		SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_MORE));
+		SIFT_CHECK(enq(5, 201, SIFT_MK_DERIVED_REFRESH) == SIFT_ENQ_QUEUED);
+		for (int turn = 0; turn < SIFT_MAINT_DERIVED_WRR_WEIGHT; turn++)
+		{
+			SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.rel == 201);
+			SIFT_CHECK(enq(5, 201, SIFT_MK_DERIVED_REFRESH) == SIFT_ENQ_COALESCED);
+			SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+		}
+		SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.rel == 100 && c.quanta == 1);
+		by = sift_maint_preempting_slot(m, 5, c.preempt_score, clock_now);
+		SIFT_CHECKF(by < 0, "workers=%d: resumed refresh keeps its turn while a sibling waits (preempt_score=%u, by rel %u)",
+					capacity[k].workers, c.preempt_score, by < 0 ? 0 : m->slot[by].rel);
+		SIFT_CHECK(enq(5, 300, SIFT_MK_SLAB_FLUSH) == SIFT_ENQ_QUEUED);
+		by = sift_maint_preempting_slot(m, 5, c.preempt_score, clock_now);
+		SIFT_CHECKF(by >= 0 && m->slot[by].kind == SIFT_MK_SLAB_FLUSH, "workers=%d: due P0 work cuts the resumed refresh short",
+					capacity[k].workers);
+		SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+	}
+}
+
+/* A continuation keeps the time it waited in the queue across MORE: only the time it ran is not wait, and its claim holds that age */
+static void
+test_continuation_keeps_wait_age(void)
+{
+	SiftMaintClaim c;
+	TimestampTz queued_at;
+
+	sift_max_derived_workers = 1;
+	fresh(1);
+	queued_at = clock_now;
+	SIFT_CHECK(enq(5, 100, SIFT_MK_DERIVED_REFRESH) == SIFT_ENQ_QUEUED);
+	clock_now += 2 * SIFT_MAINT_AGE_QUANTUM_US;
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.rel == 100);
+	clock_now += USECS_PER_SEC;
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_MORE));
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.rel == 100);
+	SIFT_CHECKF(c.enqueued_at == queued_at + USECS_PER_SEC, "a continuation keeps its wait age (waited %lld us)",
+				(long long) (clock_now - c.enqueued_at));
+	SIFT_CHECK(c.preempt_score == sift_maint_aged_score(sift_maint_score(SIFT_TIER_P2, 0), SIFT_TIER_P2, c.enqueued_at, clock_now));
+	SIFT_CHECK(c.preempt_score > sift_maint_score(SIFT_TIER_P2, 1000));
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+}
+
 int
 main(void)
 {
@@ -711,10 +779,12 @@ main(void)
 	test_dynamic_starved_retire_and_handoff();
 	test_p0_signals_yield_when_db_busy();
 	test_starved_cleared_on_tier_drain();
-	test_higher_priority_waiting_and_fast_borrow_dispatch();
+	test_preempting_slot_and_fast_borrow_dispatch();
 	test_pacer_deferral_rechecks_before_storage_deferral();
 	test_fast_lane_reserved_for_p0_p1();
 	test_derived_fair_quanta_and_fast_borrow();
+	test_resumed_refresh_keeps_its_fair_turn();
+	test_continuation_keeps_wait_age();
 	test_per_db_defer_cold_isolation();
 	test_dynamic_deferred_starts_worker();
 	test_vacuum_preserves_new_and_refreshed_requests();

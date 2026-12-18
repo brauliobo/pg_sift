@@ -290,6 +290,7 @@ typedef struct SiftMaintClaim
 	uint64		prior_bytes_written;
 	uint8		quanta;
 	TimestampTz first_due;
+	uint32		preempt_score;	/* waiting work must outscore it to cut the step short (sift_maint_claim_score) */
 } SiftMaintClaim;
 
 typedef struct SiftMaintSlot
@@ -753,6 +754,9 @@ extern uint32 sift_maint_request_score(SiftMaintShmem *m, const SiftMaintReq *r,
 extern void sift_maint_req_merge(SiftMaintReq *prev, const SiftMaintReq *req);
 extern uint32 sift_maint_score(SiftPacerTier tier, uint32 urgency);
 extern uint32 sift_maint_aged_score(uint32 score, SiftPacerTier tier, TimestampTz enqueued_at, TimestampTz now);
+/* The score a claim holds while it steps: the aged score it was picked with, and for a derived refresh at least a ready one's, so a
+ * same-tier sibling waits out its bounded step and the weighted picker rotates them between claims; P0, P1 and lock waiters still cut it */
+extern uint32 sift_maint_claim_score(const SiftMaintSlot *s, TimestampTz now);
 
 /* A request. m == NULL (the registry had no table): SIFT_ENQ_UNAVAILABLE, nothing else happens */
 extern SiftMaintEnq sift_maint_enqueue(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMaintReq *req);
@@ -904,7 +908,8 @@ extern void sift_maint_note_skip(SiftMaintShmem *m, const SiftMaintClaim *claim,
 extern void sift_maint_note_unsettled(SiftMaintShmem *m, const SiftMaintClaim *claim, int pid, uint64 horizon);
 extern void sift_maint_note_job_err(SiftMaintShmem *m, Oid db, Oid rel, SiftMaintKind kind, uint32 sqlstate, const char *detail);
 extern void sift_maint_clear_job_err(SiftMaintShmem *m, Oid db, Oid rel, SiftMaintKind kind);
-extern bool sift_maint_higher_priority_waiting(const SiftMaintShmem *m, Oid db, uint32 my_score, TimestampTz now);
+/* The slot of runnable work in db that outscores a step holding my_score and could take its worker, or -1 */
+extern int	sift_maint_preempting_slot(const SiftMaintShmem *m, Oid db, uint32 my_score, TimestampTz now);
 
 #ifndef SIFT_SHM_STANDALONE
 #include "storage/lockdefs.h"

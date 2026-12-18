@@ -812,8 +812,8 @@ sift_maint_pick_derived_incr(const SiftMaintShmem *m, TimestampTz now, const Sif
 	return unserved >= 0 ? unserved : served;
 }
 
-bool
-sift_maint_higher_priority_waiting(const SiftMaintShmem *m, Oid db, uint32 my_score, TimestampTz now)
+int
+sift_maint_preempting_slot(const SiftMaintShmem *m, Oid db, uint32 my_score, TimestampTz now)
 {
 	uint32		claims[CLAIM_SLOTS];
 	SiftDerivedCap dcap;
@@ -824,13 +824,13 @@ sift_maint_higher_priority_waiting(const SiftMaintShmem *m, Oid db, uint32 my_sc
 
 	if (m->nqueued == 0 || my_score == 0 || !OidIsValid(db) || sift_maint_db_held(m, db, now) ||
 		sift_maint_db_worker_count(m, db) > db_claims(m, db) || !db_chain(m, db, &d))
-		return false;
+		return -1;
 	mask = index_claims(m, claims, now, &dcap);
 	for (walk = slot_walk(m, d); (i = slot_walk_next(&walk)) >= 0;)
 		if (m->slot[i].score > my_score && derived_cap_allows(m, &m->slot[i], &dcap) &&
 			slot_free(m, claims, mask, &m->slot[i], db, true, now))
-			return true;
-	return false;
+			return i;
+	return -1;
 }
 
 void

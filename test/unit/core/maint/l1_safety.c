@@ -69,7 +69,7 @@ enq(Oid db, Oid rel, SiftMaintKind kind)
 	return sift_maint_enqueue(m, &host, &r);
 }
 
-/* 1. SIFT_MSTEP_MORE advances enqueued_at, never saturates at 9999, and yields to TAIL_SHRINK & K=1..20 peers */
+/* 1. SIFT_MSTEP_MORE keeps only the wait age, never saturates at 9999, and yields to TAIL_SHRINK & K=1..20 peers */
 static int
 measure_mstep_more_claims_to_serve_all(int k_peers)
 {
@@ -92,10 +92,13 @@ measure_mstep_more_claims_to_serve_all(int k_peers)
 		claims++;
 		if (c.rel == 1)
 		{
-			/* Multi-step job never completes; verify its enqueued_at advances and aged score never hits 9999 */
+			/* Multi-step job never completes; verify its run time never counts as wait and its aged score never hits 9999 */
+			TimestampTz claimed_at = clock_now;
+
 			clock_now += 1000000;
 			SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_MORE));
-			SIFT_CHECKF(m->slot[c.slot].enqueued_at == clock_now, "SIFT_MSTEP_MORE must refresh enqueued_at");
+			SIFT_CHECKF(m->slot[c.slot].enqueued_at == c.enqueued_at + (clock_now - claimed_at),
+						"SIFT_MSTEP_MORE keeps the wait age, without the run time");
 			SIFT_CHECKF(sift_maint_aged_score(m->slot[c.slot].score, SIFT_TIER_P1, m->slot[c.slot].enqueued_at, clock_now) < SIFT_MAINT_AGED_MAX,
 						"SIFT_MSTEP_MORE must not saturate at 9999");
 		}

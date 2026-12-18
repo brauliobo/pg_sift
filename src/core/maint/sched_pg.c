@@ -602,7 +602,7 @@ sift_maint_step_end(void)
 }
 
 bool sift_maint_step_active(void) { return step_accounting; }
-uint32 sift_maint_step_score(void) { return stepping ? step_claim.score : 0; }
+uint32 sift_maint_step_score(void) { return stepping ? step_claim.preempt_score : 0; }
 uint64 sift_maint_step_bytes(void) { return step_written + (pgWalUsage.wal_bytes - step_wal_at); }
 
 /* WAL uses the byte budget, but lock records alone do not count as progress. */
