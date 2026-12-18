@@ -21,6 +21,7 @@
 #include "utils/rel.h"
 #include "utils/syscache.h"
 
+#include "core/catalog.h"
 #include "core/catname.h"
 #include "core/check.h"
 #include "core/inspect.h"
@@ -243,6 +244,12 @@ sift_tbl_is_f2_oid(Oid relid)
 
 	table_close(rel, NoLock);
 	return f2;
+}
+
+bool
+sift_tbl_is_f1_oid(Oid relid)
+{
+	return sift_relid_is_sift_table(relid) && !sift_tbl_is_f2_oid(relid);
 }
 
 void

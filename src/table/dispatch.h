@@ -111,6 +111,8 @@ sift_tbl_slot_getattr(Relation rel, TupleTableSlot *slot, int attnum, bool *isnu
 }
 /* A relation of the planner is a sift_table of Format 2.0 (the lock of the statement is held): its aggregates are the engine of Format 2.0's, never that of Format 1 */
 extern bool sift_tbl_is_f2_oid(Oid relid);
+/* A relation of the planner is a sift_table of Format 1, whose rows each fetch decodes again (table/f1/cost.c) */
+extern bool sift_tbl_is_f1_oid(Oid relid);
 /* An error unless rel is a sift_table */
 extern void sift_tbl_require(Relation rel);
 /* The table of a statement that inspects it, AccessShareLock held: a sift_table the role may maintain */

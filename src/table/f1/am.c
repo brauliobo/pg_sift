@@ -8,9 +8,6 @@
  */
 #include "postgres.h"
 
-#include <math.h>
-
-
 #include "access/heapam.h"
 #include "access/htup_details.h"
 #include "access/multixact.h"
@@ -18,7 +15,6 @@
 #include "access/xact.h"
 #include "catalog/storage.h"
 #include "catalog/storage_xlog.h"
-#include "optimizer/plancat.h"
 #include "pgstat.h"
 #include "storage/bufmgr.h"
 #include "storage/lmgr.h"
@@ -30,6 +26,7 @@
 #include "utils/snapmgr.h"
 
 #include "col/am.h"
+#include "table/f1/cost.h"
 #include "table/f1/table.h"
 
 bool		sift_tbl_inline_promote = true;
@@ -453,23 +450,13 @@ tbl_relation_copy_data(Relation rel, const RelFileLocator *newrlocator)
 	smgrclose(dstrel);
 }
 
-/*
- * A scan of a sift_table builds every row it returns from the columns: 1.7 times the instructions of a heap scan of the same rows
- * (the store benchmark, 1M orders, a grouped scan of two columns), whatever the size of the compressed file. The planner prices a scan
- * by pages, so it gets the pages of the rows in a heap, twice: a tenth of that (the blocks of the compressed columns) made a
- * sequential scan look a tenth as dear, and it beat the plans that read the columns instead (SiftAgg), which build no rows.
- */
-#define TBL_SCAN_WORK	2.0
-
+/* The pages a scan reads are the stored ones; what building a row costs the plans that read rows is priced by table/f1/cost.c */
 static void
 tbl_relation_estimate_size(Relation rel, int32 *attr_widths, BlockNumber *pages, double *tuples, double *allvisfrac)
 {
 	int32		overhead = MAXALIGN(sizeof(SiftTblRec)) + sizeof(uint16);
-	double		scan_pages;
 
 	table_block_relation_estimate_size(rel, attr_widths, pages, tuples, allvisfrac, overhead, BLCKSZ - SizeOfPageHeaderData);
-	scan_pages = ceil(*tuples * (get_rel_data_width(rel, attr_widths) + overhead) / (BLCKSZ - SizeOfPageHeaderData) * TBL_SCAN_WORK);
-	*pages = Max(*pages, (BlockNumber) Min(scan_pages, (double) MaxBlockNumber));
 	*allvisfrac = 0;
 }
 
@@ -478,6 +465,7 @@ sift_tbl_f1_init(void)
 {
 	define_gucs();
 	sift_tbl_slot_init();
+	sift_tbl_f1_cost_init();
 }
 
 const TableAmRoutine sift_tbl_f1_methods = {

@@ -4,6 +4,7 @@
  */
 #include "postgres.h"
 
+#include "catalog/index.h"
 #include "catalog/pg_am_d.h"
 #include "catalog/pg_class.h"
 #include "nodes/pathnodes.h"
@@ -29,6 +30,7 @@
 #include "agg/settings.h"
 #include "core/compat.h"
 #include "core/memtrack.h"
+#include "table/dispatch.h"
 
 Cost
 sift_agg_fetch_cost(bool is_table)
@@ -87,12 +89,22 @@ cached_probe_cost(double pages, double rows, double descents, Cost raw_cost, dou
 	return Min(cpu + sift_agg_cold_share(pages) * raw_cost, raw_cost);
 }
 
+/* the probe decodes the rows it fetches each time, which no cache holds (a sift_table of Format 1, table/f1/cost.c): it keeps the price its path has */
+static bool
+probe_decodes(Oid indexid)
+{
+	return sift_tbl_is_f1_oid(IndexGetRelation(indexid, false));
+}
+
 /* a scan of an index of a relation the cache holds that gives rows rows: its descents, the entries and rows it finds and the heap pages they are on, and its page reads for the share the cache does not hold */
 static Cost
 cached_index_cost(const Path *scan, double rows, double descents)
 {
 	const RelOptInfo *rel = scan->parent;
+	const Path *q = index_qual_path(scan);
 
+	if (IsA(q, IndexPath) && probe_decodes(((const IndexPath *) q)->indexinfo->indexoid))
+		return scan->total_cost;
 	return cached_probe_cost((double) rel->pages, rows, descents, scan->total_cost,
 							 collate_ops(scan), rel->baserestrictcost.per_tuple);
 }
@@ -386,6 +398,8 @@ plan_cached_probe_run_cost(const PlannedStmt *stmt, const Plan *inner)
 	scanrelid = ((const Scan *) scan)->scanrelid;
 	if (!rel_class_info(indexid, &idx_am, NULL) || idx_am != BTREE_AM_OID)
 		return -1;
+	if (probe_decodes(indexid))
+		return scan->total_cost + (scan != inner ? SIFT_SUBSELECT_RUN_OPS * cpu_operator_cost : 0.0);
 	if (scanrelid == 0 || scanrelid > (Index) list_length(stmt->rtable))
 		return -1;
 	if (!rel_class_info(rt_fetch(scanrelid, stmt->rtable)->relid, NULL, &pages))

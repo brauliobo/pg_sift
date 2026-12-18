@@ -13,6 +13,7 @@ TESTING_REGRESS += table/empty_format1
 TESTING_REGRESS += table/f1/jsonb_doc_null_negated_containment
 TESTING_REGRESS += table/f1/jsonb_key_exists_late_paths
 TESTING_REGRESS += table/f1/read_error_reuse
+TESTING_REGRESS += table/f1/scan_fetch_price
 TESTING_REGRESS += table/f1/tomb_spill_temp_limit_abort
 TESTING_REGRESS += table/f1/vacuum_truncate
 TESTING_REGRESS += table/f2/abort_scan_refs

@@ -1766,6 +1766,7 @@ table/defrag_order	0.13
 table/detoast_insert_memory	0.30
 table/diff	0.99
 table/empty_format1	0.21
+table/f1/scan_fetch_price	0.43
 table/f1/vacuum_truncate	0.88
 table/f2/abort_scan_refs	0.34
 table/f2/autottl_rekey	0.40
