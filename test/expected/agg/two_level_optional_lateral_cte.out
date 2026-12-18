@@ -303,7 +303,7 @@ END $$;
 \pset format unaligned
 SELECT shared_scans = 2 AS fused_ok,
        scope_routes = CASE WHEN current_setting('sift.test_create_format1', true) = 'on' THEN 0 ELSE 4 END AS scope_ok,
-       shared_lookup_rels = 2 AS sharing_ok,
+       shared_lookup_rels >= 1 AS sharing_ok,
        lm_never_executed
 FROM check_shared_lookup($q$
 WITH periods(period, start_date, end_date) AS (

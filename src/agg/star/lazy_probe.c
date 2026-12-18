@@ -498,40 +498,60 @@ finish_winner(SiftStarLazy *lz, SiftStarDim *d, uint64 hash, const int64 *ivals,
 	return row_id;
 }
 
-static uint32
-probe_btree_one(SiftStarLazy *lz, SiftStarDim *d, uint64 hash, const int64 *ivals, const SiftStrView *svals)
+static void
+lazy_begin_rescan(SiftStarLazy *lz, IndexScanDesc *iscan, ScanKeyData *skeys, int total_keys)
 {
-	ScanKeyData skeys[SIFT_STAR_MAX_KEYS];
-	MemoryContext old;
-	TupleTableSlot *winner = NULL;
-	uint32		row_id;
+	MemoryContext scan_old = MemoryContextSwitchTo(lz->cx);
 
-	MemoryContextReset(lz->probe_cx);
-	old = MemoryContextSwitchTo(lz->probe_cx);
-	for (int k = 0; k < lz->nkeys; k++)
+	if (*iscan == NULL)
 	{
-		Datum		val = probe_key_datum(lz->key_typid[k], ivals[k], svals[k]);
-		const int	pos = lz->idx_col[k] - 1;
-
-		Assert(pos >= 0 && pos < lz->nkeys);
-		ScanKeyInit(&skeys[pos], lz->idx_col[k], BTEqualStrategyNumber, lz->key_eq_proc[k], val);
-		skeys[pos].sk_collation = lz->key_coll[k];
+		*iscan = sift_index_beginscan(lz->heap, lz->index, lz->snapshot, total_keys);
+		sift_index_scan_set_instrument(*iscan, lz->iss_ps);
 	}
-	if (lz->iscan == NULL)
-	{
-		MemoryContext scan_old = MemoryContextSwitchTo(lz->cx);
-
-		lz->iscan = sift_index_beginscan(lz->heap, lz->index, lz->snapshot, lz->nkeys);
-		MemoryContextSwitchTo(scan_old);
-	}
-	index_rescan(lz->iscan, skeys, lz->nkeys, NULL, 0);
+	index_rescan(*iscan, skeys, total_keys, NULL, 0);
+	MemoryContextSwitchTo(scan_old);
 	if (lz->iss_ps != NULL && lz->iss_ps->instrument != NULL)
 		lz->iss_ps->instrument->nloops += 1.0;
 	if (lz->limit_ps != NULL && lz->limit_ps->instrument != NULL)
 		lz->limit_ps->instrument->nloops += 1.0;
 	if (lz->best_slot != NULL)
 		ExecClearTuple(lz->best_slot);
-	while (index_getnext_slot(lz->iscan, lz->dir, lz->slot))
+}
+
+static bool
+lazy_getnext_slot(SiftStarLazy *lz, IndexScanDesc iscan, ScanDirection dir)
+{
+	MemoryContext prev = MemoryContextSwitchTo(lz->cx);
+	bool		found = index_getnext_slot(iscan, dir, lz->slot);
+
+	MemoryContextSwitchTo(prev);
+	return found;
+}
+
+static uint32
+probe_btree_one(SiftStarLazy *lz, SiftStarDim *d, uint64 hash, const int64 *ivals, const SiftStrView *svals)
+{
+	ScanKeyData skeys[2 * SIFT_STAR_MAX_KEYS];
+	const int	total_keys = lz->nconst + lz->nkeys;
+	MemoryContext old;
+	TupleTableSlot *winner = NULL;
+	uint32		row_id;
+
+	MemoryContextReset(lz->probe_cx);
+	old = MemoryContextSwitchTo(lz->probe_cx);
+	if (lz->nconst > 0)
+		memcpy(skeys, lz->const_skey, lz->nconst * sizeof(ScanKeyData));
+	for (int k = 0; k < lz->nkeys; k++)
+	{
+		Datum		val = probe_key_datum(lz->key_typid[k], ivals[k], svals[k]);
+		const int	pos = lz->idx_col[k] - 1;
+
+		Assert(pos >= lz->nconst && pos < total_keys);
+		ScanKeyInit(&skeys[pos], lz->idx_col[k], BTEqualStrategyNumber, lz->key_eq_proc[k], val);
+		skeys[pos].sk_collation = lz->key_coll[k];
+	}
+	lazy_begin_rescan(lz, &lz->iscan, skeys, total_keys);
+	while (lazy_getnext_slot(lz, lz->iscan, lz->dir))
 	{
 		if (lz->qual != NULL)
 		{
@@ -581,8 +601,10 @@ range_prefix_eq(const SiftStarLazy *lz, const LazyMemoKey *ka, const LazyMemoKey
 static void
 probe_btree_range(SiftStarLazy *lz, SiftStarDim *d, const uint32 *slots, uint32 count)
 {
-	ScanKeyData skeys[SIFT_STAR_MAX_KEYS + 1];
+	ScanKeyData skeys[2 * SIFT_STAR_MAX_KEYS + 1];
 	const int	last_col = lz->nkeys - 1;
+	const int	last_idx_col = lz->nconst + last_col;
+	const int	total_keys = lz->nconst + lz->nkeys + 1;
 	const int	last_k = lz->col_to_key[last_col];
 	int64		ivals_lo[SIFT_STAR_MAX_KEYS] = {0},
 				ivals_cur[SIFT_STAR_MAX_KEYS] = {0};
@@ -596,34 +618,24 @@ probe_btree_range(SiftStarLazy *lz, SiftStarDim *d, const uint32 *slots, uint32 
 	MemoryContextReset(lz->probe_cx);
 	old = MemoryContextSwitchTo(lz->probe_cx);
 	extract_slot_keys(lz, &lz->memo[slots[0]], ivals_lo, svals_lo);
+	if (lz->nconst > 0)
+		memcpy(skeys, lz->const_skey, lz->nconst * sizeof(ScanKeyData));
 	for (int c = 0; c < last_col; c++)
 	{
 		const int	k = lz->col_to_key[c];
+		const int	idx_c = lz->nconst + c;
 		Datum		val = probe_key_datum(lz->key_typid[k], ivals_lo[k], svals_lo[k]);
 
-		ScanKeyInit(&skeys[c], (AttrNumber) (c + 1), BTEqualStrategyNumber, lz->key_eq_proc[k], val);
-		skeys[c].sk_collation = lz->key_coll[k];
+		ScanKeyInit(&skeys[idx_c], (AttrNumber) (idx_c + 1), BTEqualStrategyNumber, lz->key_eq_proc[k], val);
+		skeys[idx_c].sk_collation = lz->key_coll[k];
 	}
-	ScanKeyInit(&skeys[last_col], (AttrNumber) (last_col + 1), BTGreaterEqualStrategyNumber,
+	ScanKeyInit(&skeys[last_idx_col], (AttrNumber) (last_idx_col + 1), BTGreaterEqualStrategyNumber,
 				lz->range_ge_proc, probe_key_datum(lz->key_typid[last_k], ivals_lo[last_k], (SiftStrView) {0}));
-	ScanKeyInit(&skeys[last_col + 1], (AttrNumber) (last_col + 1), BTLessEqualStrategyNumber,
+	ScanKeyInit(&skeys[last_idx_col + 1], (AttrNumber) (last_idx_col + 1), BTLessEqualStrategyNumber,
 				lz->range_le_proc, probe_key_datum(lz->key_typid[last_k], hi_key, (SiftStrView) {0}));
-	if (lz->range_iscan == NULL)
-	{
-		MemoryContext scan_old = MemoryContextSwitchTo(lz->cx);
+	lazy_begin_rescan(lz, &lz->range_iscan, skeys, total_keys);
 
-		lz->range_iscan = sift_index_beginscan(lz->heap, lz->index, lz->snapshot, lz->nkeys + 1);
-		MemoryContextSwitchTo(scan_old);
-	}
-	index_rescan(lz->range_iscan, skeys, lz->nkeys + 1, NULL, 0);
-	if (lz->iss_ps != NULL && lz->iss_ps->instrument != NULL)
-		lz->iss_ps->instrument->nloops += 1.0;
-	if (lz->limit_ps != NULL && lz->limit_ps->instrument != NULL)
-		lz->limit_ps->instrument->nloops += 1.0;
-	if (lz->best_slot != NULL)
-		ExecClearTuple(lz->best_slot);
-
-	while (cur < count && index_getnext_slot(lz->range_iscan, ForwardScanDirection, lz->slot))
+	while (cur < count && lazy_getnext_slot(lz, lz->range_iscan, ForwardScanDirection))
 	{
 		bool		isnull;
 		Datum		kd = slot_getattr(lz->slot, lz->key_attnum[last_k], &isnull);

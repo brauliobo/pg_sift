@@ -223,6 +223,33 @@ typedef JsonbParseState *SiftJsonbBuild;
 #define sift_index_beginscan(heap, index, snapshot, nkeys)	index_beginscan(heap, index, snapshot, nkeys, 0)
 #endif
 
+/* PG 18 added IndexScanDesc.instrument (embedded in *ScanState); PG 19 made *ScanState.*_Instrument a pointer */
+#if PG_VERSION_NUM >= 190000
+#define sift_index_scan_set_instrument(iscan, ps) \
+	do { \
+		if ((ps) != NULL && (ps)->instrument != NULL) \
+		{ \
+			if (IsA((ps), IndexScanState)) \
+				(iscan)->instrument = ((IndexScanState *) (ps))->iss_Instrument; \
+			else if (IsA((ps), IndexOnlyScanState)) \
+				(iscan)->instrument = ((IndexOnlyScanState *) (ps))->ioss_Instrument; \
+		} \
+	} while (0)
+#elif PG_VERSION_NUM >= 180000
+#define sift_index_scan_set_instrument(iscan, ps) \
+	do { \
+		if ((ps) != NULL && (ps)->instrument != NULL) \
+		{ \
+			if (IsA((ps), IndexScanState)) \
+				(iscan)->instrument = &((IndexScanState *) (ps))->iss_Instrument; \
+			else if (IsA((ps), IndexOnlyScanState)) \
+				(iscan)->instrument = &((IndexOnlyScanState *) (ps))->ioss_Instrument; \
+		} \
+	} while (0)
+#else
+#define sift_index_scan_set_instrument(iscan, ps) ((void) 0)
+#endif
+
 /*
  * The table AM callbacks of 19: the insert options are unsigned, a delete and an update get them after the command id (a delete that
  * moves the row to another partition is TABLE_DELETE_CHANGING_PARTITION in them, not an argument), the index fetch gets the scan

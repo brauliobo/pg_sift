@@ -24,56 +24,10 @@
 #include "agg/star/leaves.h"
 #include "agg/star/row.h"
 #include "agg/star/radix.h"
-#include "agg/star/run.h"
+#include "agg/star/run_int.h"
 #include "agg/star/cost.h"
 #include "agg/star/dense.h"
 #include "core/limits.h"
-#include "core/memtrack.h"
-
-struct SiftAggStarRun
-{
-	const SiftAggExt *x;
-	CustomScanState *css;		/* parent scan state for lazy-initializing worker dim plans */
-	SiftAggFirstRow *first;		/* the fact rows PostgreSQL reads when a dimension has no row (agg/star/first_row.h) */
-	PlanState  *ps[SIFT_STAR_MAX_DIMS];
-	SiftAggDimLeaves *leaves[SIFT_STAR_MAX_DIMS];	/* the rows of the plan from the leaves of an index of its table (agg/star/leaves.h); NULL: from the plan */
-	SiftStarDim dim[SIFT_STAR_MAX_DIMS];
-	bool		have[SIFT_STAR_MAX_DIMS];
-	bool		any_row[SIFT_STAR_MAX_DIMS];	/* at least one tuple read from the plan (even with NULL join key) */
-	bool		read[SIFT_STAR_MAX_DIMS];	/* the plan has run: it is rescanned before it runs again */
-	SiftAggFoundFact fact;		/* the fact scan whose found flags may answer a dimension (ops NULL: none) */
-	SiftAggFound *found[SIFT_STAR_MAX_DIMS];
-	SiftAggFoundStats fstats;
-	SiftKeyedDim *keyed_read;
-	SiftDimTry *dc[SIFT_STAR_MAX_DIMS];	/* what the pass may keep of the dimension (agg/dim_cache.h) */
-	bool		kept[SIFT_STAR_MAX_DIMS];	/* the table is an entry of the cache: pinned until the tables are freed, not freed with them */
-	uint32		hits;			/* the dimensions read from the cache, and those read from the plan to be kept */
-	uint32		built;
-	bool		shared[SIFT_STAR_MAX_DIMS];	/* the table is the statement's, shared with the other nodes that join the same relation (agg/join/lookup.h): not this node's to free */
-	uint32		nshared;		/* the tables another node had read */
-	uint32		nparts[SIFT_STAR_MAX_DIMS];
-	uint32		part[SIFT_STAR_MAX_DIMS];
-	uint32		chunk[SIFT_STAR_MAX_DIMS];
-	bool		chunk_more[SIFT_STAR_MAX_DIMS];	/* streaming chunks of part[d]: more rows remain in the open cursor or pend_row[d] */
-	bool		keyed[SIFT_STAR_MAX_DIMS];	/* a chunked outer, semi or anti dim also runs a distinct-keys pass */
-	bool		in_keys[SIFT_STAR_MAX_DIMS];	/* currently on the distinct-keys pass of chunked part[d] */
-	SiftStarRadix *radix[SIFT_STAR_MAX_DIMS];
-	bool		dirty[SIFT_STAR_MAX_DIMS];	/* the part or chunk of the pass is not the one the table holds */
-	int			deferred;
-	bool		pair_empty;
-	uint32		passes;
-	uint32		nulls[SIFT_STAR_MAX_DIMS];
-	uint32		key_filters;	/* the columns of the fact table the keys of a dimension filtered in its last scan (sift_agg_star_scan_keys) */
-	uint32		scans_left;		/* the scans of the fact table the pass still has to read */
-	uint64		budget;			/* total hash_mem/2 budget shared dynamically across dimensions */
-	uint64		bytes, tracked_dim;
-	SiftAggBudget *exec_budget;
-	double		unfiltered_fact_rows;
-	MemoryContext qcx;			/* the query: the plans of the dimensions allocate their scans in it */
-	MemoryContext cx;			/* the tables */
-	MemoryContext rowcx;		/* one row of a plan */
-	SiftMemTracker mt;			/* agg_lookup: the tables of the pass, held to half of hash_mem */
-};
 
 uint64
 sift_agg_star_budget(int ndims)
@@ -323,6 +277,14 @@ load_from_radix(SiftAggStarRun *r, int d, uint64 budget, uint32 pass)
  * same pass and loads part 0 from local BufFile (zero ExecReScan calls!).
  */
 static void
+close_keyed_read(SiftAggStarRun *r)
+{
+	if (r->keyed_read != NULL)
+		sift_dimcache_keyed_close(r->keyed_read);
+	r->keyed_read = NULL;
+}
+
+static void
 build_dim(SiftAggStarRun *r, int d, uint32 pass)
 {
 	MemoryContext old = MemoryContextSwitchTo(r->cx);
@@ -365,9 +327,13 @@ build_dim(SiftAggStarRun *r, int d, uint32 pass)
 		MemoryContextSwitchTo(old);
 		return;
 	}
-	if (pass == 0 && (guard_mask(r, true) & (UINT32_C(1) << d)) == 0 &&
-		sift_star_lazy_try(r->ps[d], r->x, d, budget, r->unfiltered_fact_rows, r->cx, &r->dim[d]))
+	if (pass == 0 && r->leaves[d] == NULL)
+		r->keyed_read = sift_dimcache_keyed_open(r->ps[d], r->qcx);
+	if (pass == 0 && r->keyed_read == NULL && (guard_mask(r, true) & (UINT32_C(1) << d)) == 0 &&
+		sift_star_lazy_try(r->ps[d], r->x, d, budget, r->unfiltered_fact_rows, r->fact_src, r->cx, &r->dim[d]))
 	{
+		if (sift_star_lazy_shared_hit(r->dim[d].lazy))
+			r->nshared++;
 		r->have[d] = true;
 		r->dirty[d] = false;
 		MemoryContextSwitchTo(old);
@@ -375,6 +341,7 @@ build_dim(SiftAggStarRun *r, int d, uint32 pass)
 	}
 	if (pass == 0 && (guard_mask(r, true) & (UINT32_C(1) << d)) == 0 && find_kept(r, d, budget))
 	{
+		close_keyed_read(r);
 		r->dirty[d] = false;
 		MemoryContextSwitchTo(old);
 		return;
@@ -393,6 +360,7 @@ build_dim(SiftAggStarRun *r, int d, uint32 pass)
 	}
 	if (hit)
 	{
+		close_keyed_read(r);
 		r->shared[d] = true;
 		r->nshared++;
 		r->have[d] = true;
@@ -402,7 +370,7 @@ build_dim(SiftAggStarRun *r, int d, uint32 pass)
 	}
 
 	rewind_dim(r, d);
-	if (r->leaves[d] == NULL)
+	if (r->leaves[d] == NULL && r->keyed_read == NULL)
 		r->keyed_read = sift_dimcache_keyed_open(r->ps[d], r->qcx);
 	sift_star_read_of(r->x, d, budget, &rd);
 	dim_cx = keep ? sift_dimcache_read_cx(r->dc[d]) : (share != NULL ? sift_agg_shared_dim_cx(share) : r->cx);
@@ -480,11 +448,7 @@ build_dim(SiftAggStarRun *r, int d, uint32 pass)
 			break;
 	}
 
-	if (r->keyed_read != NULL)
-	{
-		sift_dimcache_keyed_close(r->keyed_read);
-		r->keyed_read = NULL;
-	}
+	close_keyed_read(r);
 	MemoryContextSwitchTo(r->cx);
 	if (spilled)
 		load_from_radix(r, d, budget, pass);
@@ -567,8 +531,9 @@ dim_split(const SiftAggStarRun *r, int d)
 }
 
 void
-sift_agg_star_fact(SiftAggStarRun *r, const SiftAggSpec *spec, const SiftAggFoundFact *fact)
+sift_agg_star_fact(SiftAggStarRun *r, const SiftAggSpec *spec, const SiftAggFoundFact *fact, const struct SiftAggScanSrc *src)
 {
+	r->fact_src = src;
 	if (sift_agg_found_serves(spec, fact))
 		r->fact = *fact;
 	if (fact->heap != NULL && spec->ext != NULL && spec->ext->ndims == 1 &&
@@ -847,100 +812,8 @@ sift_agg_star_one_pass(const SiftAggStarRun *r)
 	return true;
 }
 
-/* The tables as one block: the offset of each from the start and whether the found flags answer it, then each table flat (agg/star/flat.c), or the answer of the flags (agg/join/found.h) */
-static uint64
-dim_flat_bytes(const SiftAggStarRun *r, int d)
-{
-	if (r->found[d] != NULL)
-		return sift_agg_found_flat_bytes(r->found[d]);
-	return r->dim[d].lazy != NULL ? 0 : sift_star_dim_flat_bytes(&r->dim[d]);
-}
-
-uint64
-sift_agg_star_flat_bytes(const SiftAggStarRun *r)
-{
-	uint64		bytes = MAXALIGN(2 * r->x->ndims * sizeof(uint64));
-
-	for (int d = 0; d < r->x->ndims; d++)
-		bytes += dim_flat_bytes(r, d);
-	return bytes;
-}
-
-uint64
-sift_agg_star_flat_write(const SiftAggStarRun *r, char *dst)
-{
-	uint64	   *off = (uint64 *) dst;
-	uint64		at = MAXALIGN(2 * r->x->ndims * sizeof(uint64)),
-				rows = 0;
-
-	for (int d = 0; d < r->x->ndims; d++)
-	{
-		off[2 * d] = at;
-		if (r->found[d] != NULL)
-		{
-			off[2 * d + 1] = 1;
-			sift_agg_found_flat_write(r->found[d], dst + at);
-		}
-		else if (r->dim[d].lazy != NULL)
-			off[2 * d + 1] = 2;
-		else
-		{
-			off[2 * d + 1] = 0;
-			sift_star_dim_flat_write(&r->dim[d], dst + at);
-			rows += r->dim[d].nrows;
-		}
-		at += dim_flat_bytes(r, d);
-	}
-	return rows;
-}
-
-void
-sift_agg_star_map(SiftAggStarRun *r, const char *src)
-{
-	const uint64 *off = (const uint64 *) src;
-
-	for (int d = 0; d < r->x->ndims; d++)
-	{
-		const uint64 tag = off[2 * d + 1];
-
-		if (tag == 2)
-		{
-			if (!(r->have[d] && r->dim[d].lazy != NULL))
-			{
-				bool		ok;
-
-				free_dim(r, d);
-				if (r->ps[d] == NULL && r->css != NULL)
-				{
-					MemoryContext old = MemoryContextSwitchTo(r->qcx);
-					Plan	   *p = list_nth(((CustomScan *) r->css->ss.ps.plan)->custom_plans, d);
-
-					r->ps[d] = ExecInitNode(p, r->css->ss.ps.state, 0);
-					r->css->custom_ps = lappend(r->css->custom_ps, r->ps[d]);
-					MemoryContextSwitchTo(old);
-				}
-				ok = sift_star_lazy_try(r->ps[d], r->x, d, dim_budget(r, d), 0, r->cx, &r->dim[d]);
-				SIFT_INVARIANT(ok, "parallel lazy lookup initialization failed");
-			}
-			r->found[d] = NULL;
-			r->have[d] = true;
-			r->shared[d] = false;
-		}
-		else
-		{
-			free_dim(r, d);
-			r->found[d] = tag == 1 ? sift_agg_found_flat_map(src + off[2 * d], r->cx) : NULL;
-			if (r->found[d] == NULL)
-				sift_star_dim_flat_map(&r->dim[d], src + off[2 * d]);
-			r->have[d] = r->shared[d] = r->found[d] == NULL;
-		}
-		r->part[d] = r->chunk[d] = 0;
-		r->nparts[d] = 1;
-		r->chunk_more[d] = r->keyed[d] = r->in_keys[d] = r->dirty[d] = r->any_row[d] = false;
-	}
-	r->passes = 1;
-	update_pair_empty(r);
-}
+uint64 sift_agg_star_dim_budget(const SiftAggStarRun *r, int d) { return dim_budget(r, d); }
+void sift_agg_star_free_dim(SiftAggStarRun *r, int d) { free_dim(r, d); }
 
 uint32 sift_agg_star_passes(const SiftAggStarRun *r) { return r->passes; }
 uint32 sift_agg_star_shared(const SiftAggStarRun *r) { return r->nshared; }
@@ -974,6 +847,7 @@ intersect_in(const SiftAggStarRun *r, bool *pushes)
 }
 
 static void update_pair_empty(SiftAggStarRun *r) { bool p[SIFT_STAR_MAX_DIMS]; const SiftStarIntersectIn in = intersect_in(r, p); r->pair_empty = sift_star_intersect_empty(&in); }
+void sift_agg_star_update_pair_empty(SiftAggStarRun *r) { update_pair_empty(r); }
 
 static int collect_pushes(const SiftAggStarRun *r, SiftAggSrc src, bool fit, int *slot, const SiftAggXDim **xdim, const SiftStarDim **dim, int *key, SiftStarPush *push) { bool p[SIFT_STAR_MAX_DIMS]; const SiftStarIntersectIn in = intersect_in(r, p); return sift_star_intersect_pushes(&in, src, fit, slot, xdim, dim, key, push); }
 

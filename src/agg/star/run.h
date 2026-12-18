@@ -21,6 +21,7 @@ typedef struct SiftAggStarRun SiftAggStarRun;
 struct CustomScanState;
 struct SiftAggBudget;
 struct SiftAggFirstRow;
+struct SiftAggScanSrc;
 
 typedef enum SiftStarOpen
 {
@@ -32,7 +33,7 @@ typedef enum SiftStarOpen
 /* The run of the dimensions of x read from the plans children, in cx; first: the fact rows PostgreSQL reads when one has no row (agg/star/first_row.h; NULL in a worker, which opens no pass) */
 extern SiftAggStarRun *sift_agg_star_begin(const SiftAggExt *x, PlanState *const *children, struct CustomScanState *css, struct SiftAggFirstRow *first, MemoryContext cx);
 /* The scan of the fact table the dimensions are joined to: the found flags of its index may answer a dimension (agg/join/found.h) from the first pass on */
-extern void sift_agg_star_fact(SiftAggStarRun *r, const SiftAggSpec *spec, const SiftAggFoundFact *fact);
+extern void sift_agg_star_fact(SiftAggStarRun *r, const SiftAggSpec *spec, const SiftAggFoundFact *fact, const struct SiftAggScanSrc *src);
 extern bool sift_agg_star_immutable(const SiftAggStarRun *r);
 extern bool sift_agg_star_reusable(const SiftAggStarRun *r);
 /* The column of the fact scan that holds the found flag dimension d is answered by; false when it is read from its plan */

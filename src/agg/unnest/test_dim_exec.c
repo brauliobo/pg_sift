@@ -429,7 +429,7 @@ sift_agg_dim_test_eval(const SiftAggExt *x, const struct SiftAggStarRun *star, D
 			const SiftAggXDim *xd = &x->dim[dim_idx];
 			const SiftStarDim *dim = sift_agg_star_dim(star, dim_idx);
 
-			if (dim != NULL && dim->nrows > 0)
+			if (dim != NULL && (dim->nrows > 0 || dim->lazy != NULL))
 			{
 				SiftStarProbe pr = {.n = (uint16) cnt,.active = bs.mask};
 

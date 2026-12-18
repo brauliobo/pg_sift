@@ -56,6 +56,7 @@ typedef struct SiftAggState
 	bool	   *totals_null;
 	bool		ran;
 	bool		explain_only;
+	bool		source_entered;
 	SiftAggFuseArm arm;			/* in the registry of the statement: arms of one index and one set of keys scan once */
 	SiftAggParNode *par;			/* a parallel node: the participants' scan of the units of the index (agg/par/node.c) */
 	int64		dict_shared0[2];	/* the backend's counts of shared dictionaries hit and missed when the node began */
@@ -73,5 +74,8 @@ extern bool exec_agg_path_avgs_ok(SiftAggState *st, Snapshot snap);
 extern void exec_agg_use_postgres(SiftAggState *st);
 /* The groups of the next partition once those of the last were given (SiftAggSpec.part_finish); false after the last */
 extern bool exec_next_part(SiftAggState *st);
+
+extern void exec_agg_enter_sources(SiftAggState *st, EState *estate);
+extern void sift_agg_exec_detach_bypassed(PlanState *ps);
 
 #endif							/* SIFT_AGG_EXEC_INT_H */

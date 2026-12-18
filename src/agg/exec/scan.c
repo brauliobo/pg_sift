@@ -8,6 +8,7 @@
 #include "catalog/pg_type_d.h"
 #include "executor/executor.h"
 
+#include "agg/plan_id.h"
 #include "agg/exec/int.h"
 #include "agg/open_scan.h"
 #include "agg/qual/qual.h"
@@ -305,4 +306,33 @@ exec_next_part(SiftAggState *st)
 	sift_agg_group_finish(st->group);
 	MemoryContextSwitchTo(old);
 	return true;
+}
+
+void
+exec_agg_enter_sources(SiftAggState *st, EState *estate)
+{
+	if (st->source_entered)
+		return;
+	st->source_entered = true;
+	for (int k = 0; k < st->nsources; k++)
+	{
+		const SiftAggScanSrc *src = &st->sources[k];
+
+		sift_agg_source_enter(src->index != NULL ? src->index : src->heap, src->index == NULL, estate->es_snapshot);
+	}
+}
+
+void
+sift_agg_exec_detach_bypassed(PlanState *ps)
+{
+	while (ps != NULL && IsA(ps, SubqueryScanState))
+		ps = ((SubqueryScanState *) ps)->subplan;
+	if (ps != NULL && IsA(ps, NestLoopState))
+	{
+		PlanState  *outer = outerPlanState(ps);
+
+		if (outer != NULL && IsA(outer, CustomScanState) &&
+			sift_has_agg_spec((const CustomScan *) outer->plan))
+			((SiftAggState *) outer)->arm.detached = true;
+	}
 }

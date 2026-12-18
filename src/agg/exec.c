@@ -99,6 +99,8 @@ begin_source(SiftAggState *st, CustomScanState *node, EState *estate, SiftAggSca
 		src->quals = src->ops->zone->compile_quals(src->heap, src->spec->indexqual, src->spec->jsonqual, estate->es_query_cxt);
 }
 
+static int	probed_dim_init_depth = 0;
+
 /* A worker of a parallel node probes the lookup tables the leader read and published (agg/par/node.c): it starts no plan of them, which the leader alone may run (a CTE, a sub-select) */
 static void
 begin_star(SiftAggState *st, CustomScanState *node, EState *estate, int eflags)
@@ -113,7 +115,24 @@ begin_star(SiftAggState *st, CustomScanState *node, EState *estate, int eflags)
 
 		SIFT_INVARIANT(d < SIFT_STAR_MAX_DIMS, "a star join has more dimensions than the planner allows");
 		if (leader_reads)
-			node->custom_ps = lappend(node->custom_ps, children[d] = ExecInitNode(plan, estate, eflags));
+		{
+			if (!(eflags & EXEC_FLAG_EXPLAIN_ONLY) && st->spec->ext->dim[d].probed && !plan->parallel_aware)
+			{
+				probed_dim_init_depth++;
+				PG_TRY();
+				{
+					children[d] = ExecInitNode(plan, estate, eflags);
+				}
+				PG_FINALLY();
+				{
+					probed_dim_init_depth--;
+				}
+				PG_END_TRY();
+			}
+			else
+				children[d] = ExecInitNode(plan, estate, eflags);
+			node->custom_ps = lappend(node->custom_ps, children[d]);
+		}
 	}
 	if (first != NULL)
 		*first = (SiftAggFirstRow) {.ps = &node->ss.ps,.heap = st->sources[0].heap};
@@ -224,8 +243,12 @@ agg_begin(CustomScanState *node, EState *estate, int eflags)
 		else
 			open_index(&st->sources[k], sift_agg_spec_part_oid(st->spec, k));
 	if (!(eflags & EXEC_FLAG_EXPLAIN_ONLY))
-		for (int k = 0; k < st->nsources; k++)
-			sift_agg_source_enter(source_host(&st->sources[k]), st->sources[k].index == NULL, estate->es_snapshot);
+	{
+		if (probed_dim_init_depth == 0 || st->spec->par_strategy != 0)
+			exec_agg_enter_sources(st, estate);
+	}
+	else
+		st->source_entered = true;
 	require_formats(st);
 	paths = st->nsources > 0 && list_length(plan->custom_plans) > (st->spec->ext == NULL ? 0 : st->spec->ext->ndims) ? sift_agg_numeric_paths(st->spec) : NULL;
 	if (paths != NULL && !(eflags & EXEC_FLAG_EXPLAIN_ONLY))
@@ -250,7 +273,9 @@ agg_begin(CustomScanState *node, EState *estate, int eflags)
 	if (sift_agg_ext_piped(st->spec->ext))
 		begin_star(st, node, estate, eflags);
 	if (st->star != NULL && st->nsources == 1)
-		sift_agg_star_fact(st->star, st->spec, &(SiftAggFoundFact) {st->sources[0].ops, st->sources[0].heap, st->sources[0].index, estate->es_snapshot});
+		sift_agg_star_fact(st->star, st->spec,
+						   &(SiftAggFoundFact) {st->sources[0].ops, st->sources[0].heap, st->sources[0].index, estate->es_snapshot},
+						   &st->sources[0]);
 	st->path_avgs = st->fallback == NULL && st->nsources > 0 ? sift_agg_spec_path_avgs(st->spec) : 0;
 	if (paths != NULL)
 		return;
@@ -264,6 +289,7 @@ agg_begin(CustomScanState *node, EState *estate, int eflags)
 static SiftAggScanArm
 arm_groups(SiftAggState *st, EState *estate, uint64 arm_budget, SiftAggBudget *shared)
 {
+	exec_agg_enter_sources(st, estate);
 	if (st->gcx == NULL)
 		st->gcx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg groups");
 	st->exec_budget = shared;
@@ -391,6 +417,9 @@ agg_run_fused(SiftAggState *st, SiftAggFuseCohort *c, EState *estate)
 		const int	i = order[k];
 		SiftAggState *owner = c->arms[i]->owner;
 
+		if (owner->arm.detached)
+			continue;
+		exec_agg_enter_sources(owner, estate);
 		if (star_fits_pass(owner, estate) && sift_agg_fuse_same_parts(st->spec, st->nsources, owner->spec, owner->nsources) &&
 			(lead_kept == NULL || sift_agg_scope_routers_equal(&lead_kept->sources[0], &owner->sources[0])))
 		{
@@ -411,7 +440,7 @@ agg_run_fused(SiftAggState *st, SiftAggFuseCohort *c, EState *estate)
 		keep = NULL;
 	}
 	for (int i = 0; i < c->narms; i++)
-		if (!bms_is_member(i, keep))
+		if (!bms_is_member(i, keep) && !c->arms[i]->detached)
 			alone[nalone++] = c->arms[i]->owner;
 	fused = sift_agg_fuse_keep(c, keep);
 	bms_free(keep);
@@ -611,6 +640,7 @@ agg_run_scan(SiftAggState *st, EState *estate)
 	SiftAggFuseCohort *c;
 
 	bind_params(st);
+	exec_agg_enter_sources(st, estate);
 	st->ran = true;
 	if (st->path_avgs && !exec_agg_path_avgs_ok(st, estate->es_snapshot))
 	{

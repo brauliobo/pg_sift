@@ -34,6 +34,8 @@
 #include "agg/safety.h"
 #include "agg/star/int.h"
 #include "agg/star/lazy.h"
+#include "agg/plan_id.h"
+#include "agg/exec/int.h"
 #include "agg/star/lazy_int.h"
 #include "agg/star/row.h"
 #include "core/compat.h"
@@ -113,61 +115,68 @@ find_nl_param(const NestLoop *loop, const Node *expr)
 static bool
 match_index_for_keys(Relation ix, int nkeys, const AttrNumber *key_attnum,
 					 const Oid *key_typid, const Oid *key_coll,
-					 AttrNumber *idx_col, RegProcedure *eq_proc)
+					 Index scanrelid, List *static_quals,
+					 AttrNumber *idx_col, RegProcedure *eq_proc,
+					 int *nconst_out, ScanKeyData *const_skey)
 {
 	const int	indnkeyatts = ix->rd_index->indnkeyatts;
-	uint32		used = 0;
+	List	   *ix_exprs = NIL;
+	ListCell   *ecell = NULL;
+	bool		loaded_exprs = false;
 
 	if (ix->rd_rel->relam != BTREE_AM_OID || !ix->rd_index->indisvalid || !ix->rd_index->indisready ||
 		indnkeyatts < nkeys)
 		return false;
-	for (int k = 0; k < nkeys; k++)
+	if (sift_star_lazy_match_index_keys_at(ix, 0, nkeys, key_attnum, key_typid, key_coll, idx_col, eq_proc))
 	{
-		bool		found = false;
-
-		for (int c = 0; c < nkeys; c++)
-		{
-			Oid			opcintype;
-			Oid			eq_opr;
-			RegProcedure proc;
-
-			if ((used & (UINT32_C(1) << c)) || ix->rd_index->indkey.values[c] != key_attnum[k])
-				continue;
-			if ((key_typid[k] == TEXTOID || key_typid[k] == VARCHAROID || key_typid[k] == BPCHAROID) &&
-				ix->rd_indcollation[c] != key_coll[k])
-				continue;
-			opcintype = ix->rd_opcintype[c];
-			eq_opr = get_opfamily_member(ix->rd_opfamily[c], opcintype, key_typid[k], BTEqualStrategyNumber);
-			if (!OidIsValid(eq_opr))
-				eq_opr = get_opfamily_member(ix->rd_opfamily[c], key_typid[k], key_typid[k], BTEqualStrategyNumber);
-			if (!OidIsValid(eq_opr))
-				continue;
-			proc = get_opcode(eq_opr);
-			if (!RegProcedureIsValid(proc))
-				continue;
-			idx_col[k] = (AttrNumber) (c + 1);
-			eq_proc[k] = proc;
-			used |= UINT32_C(1) << c;
-			found = true;
-			break;
-		}
-		if (!found)
-			return false;
+		if (nconst_out != NULL)
+			*nconst_out = 0;
+		return true;
 	}
-	return true;
+	if (nconst_out == NULL || static_quals == NIL)
+		return false;
+	for (int c = 0; c < SIFT_STAR_MAX_KEYS && c + 1 + nkeys <= indnkeyatts; c++)
+	{
+		Node	   *ix_expr = NULL;
+
+		if (ix->rd_index->indkey.values[c] == 0)
+		{
+			if (!loaded_exprs)
+			{
+				ix_exprs = RelationGetIndexExpressions(ix);
+				ecell = list_head(ix_exprs);
+				loaded_exprs = true;
+			}
+			if (ecell == NULL)
+				break;
+			ix_expr = copyObject(lfirst(ecell));
+			ecell = lnext(ix_exprs, ecell);
+			if (scanrelid != 1)
+				ChangeVarNodes(ix_expr, 1, scanrelid, 0);
+		}
+		if (!sift_star_lazy_match_const_col(ix, c, ix_expr, scanrelid, static_quals,
+											const_skey != NULL ? &const_skey[c] : NULL))
+			break;
+		if (sift_star_lazy_match_index_keys_at(ix, c + 1, nkeys, key_attnum, key_typid, key_coll, idx_col, eq_proc))
+		{
+			*nconst_out = c + 1;
+			return true;
+		}
+	}
+	return false;
 }
 
 static bool
-index_matches_tiebreak(Relation ix, const SiftStarLazy *lz, ScanDirection *dir_out)
+index_matches_tiebreak(Relation ix, int nconst, const SiftStarLazy *lz, ScanDirection *dir_out)
 {
 	bool		fwd_ok = true,
 				bwd_ok = true;
 
-	if (lz->ntb <= 0 || ix->rd_index->indnkeyatts < lz->nkeys + lz->ntb)
+	if (lz->ntb <= 0 || ix->rd_index->indnkeyatts < nconst + lz->nkeys + lz->ntb)
 		return false;
 	for (int i = 0; i < lz->ntb; i++)
 	{
-		const int	c = lz->nkeys + i;
+		const int	c = nconst + lz->nkeys + i;
 		const int16 opt = ix->rd_indoption[c];
 		const bool	ind_desc = (opt & INDOPTION_DESC) != 0;
 		const bool	ind_nfirst = (opt & INDOPTION_NULLS_FIRST) != 0;
@@ -198,8 +207,9 @@ index_matches_tiebreak(Relation ix, const SiftStarLazy *lz, ScanDirection *dir_o
 static void
 setup_range_scan(SiftStarLazy *lz)
 {
-	const int	last_col = lz->nkeys - 1;
-	const int	last_k = lz->col_to_key[last_col];
+	const int	last_key_pos = lz->nkeys - 1;
+	const int	last_col = lz->nconst + last_key_pos;
+	const int	last_k = lz->col_to_key[last_key_pos];
 	Oid			opcintype,
 				ge_opr,
 				le_opr;
@@ -273,7 +283,7 @@ extract_tiebreak_cols(SiftStarLazy *lz, PlanState *sort_ps, PlanState *scan_ps, 
 	for (int i = 0; i < ntb; i++)
 	{
 		const int	si = start_col + i;
-		const Var  *v = trace_var(sort_ps, scan_ps, s->sortColIdx[si]);
+		const Var  *v = sift_star_lazy_resolve_ios_var(scan_ps, trace_var(sort_ps, scan_ps, s->sortColIdx[si]));
 
 		if (v == NULL || v->varno != scanrelid || v->varattno <= 0)
 			return false;
@@ -360,6 +370,16 @@ init_probed_lazy(SiftStarLazy *lz, PlanState *ps, const SiftAggXDim *xd)
 	}
 	if (join == NULL || !has_limit_one)
 		return false;
+	if (outerPlanState(join) != NULL && IsA(outerPlanState(join), CustomScanState) &&
+		sift_has_agg_spec((const CustomScan *) outerPlanState(join)->plan))
+	{
+		const SiftAggState *kst = (const SiftAggState *) outerPlanState(join);
+
+		if (kst->spec->nord > 0 && kst->nsources == 1 && kst->sources[0].ops != NULL &&
+			kst->sources[0].ops->preagg != NULL && kst->sources[0].ops->preagg->keeps_cubes != NULL &&
+			kst->sources[0].ops->preagg->keeps_cubes(kst->spec->relid, kst->spec->is_table))
+			return false;
+	}
 	is_ios = IsA(inner->plan, IndexOnlyScan);
 	lz->iss_ps = inner;
 	lz->heap = ((ScanState *) inner)->ss_currentRelation;
@@ -367,9 +387,12 @@ init_probed_lazy(SiftStarLazy *lz, PlanState *ps, const SiftAggXDim *xd)
 	plan_qual = inner->plan->qual;
 	if (is_ios)
 	{
+		const IndexOnlyScan *ios = (const IndexOnlyScan *) inner->plan;
+
 		lz->index = ((IndexOnlyScanState *) inner)->ioss_RelationDesc;
-		lz->dir = ((IndexOnlyScan *) inner->plan)->indexorderdir;
-		indexqualorig = ((IndexOnlyScan *) inner->plan)->indexqual;
+		lz->dir = ios->indexorderdir;
+		indexqualorig = (List *) sift_star_lazy_rewrite_ios_expr((Node *) ios->indexqual, ios->indextlist);
+		plan_qual = (List *) sift_star_lazy_rewrite_ios_expr((Node *) plan_qual, ios->indextlist);
 	}
 	else
 	{
@@ -418,66 +441,84 @@ init_probed_lazy(SiftStarLazy *lz, PlanState *ps, const SiftAggXDim *xd)
 	for (int k = 0; k < xd->nkeys; k++)
 		if (!lazy_key_type_ok(lz->key_typid[k]))
 			return false;
-	if (!match_index_for_keys(lz->index, xd->nkeys, lz->key_attnum, lz->key_typid, lz->key_coll,
-							  lz->idx_col, lz->key_eq_proc))
-		return false;
 	for (int p = 0; p < xd->npay; p++)
 	{
 		const Var  *v = trace_var(ps, join, xd->pcol[p]);
 
 		if (v == NULL || v->varno != INNER_VAR)
 			return false;
-		v = trace_var(innerPlanState(join), inner, v->varattno);
+		v = sift_star_lazy_resolve_ios_var(inner, trace_var(innerPlanState(join), inner, v->varattno));
 		if (v == NULL || v->varno != scanrelid || v->varattno <= 0)
 			return false;
 		lz->pay_attnum[p] = v->varattno;
 	}
 	quals = list_concat(quals, list_copy(plan_qual));
-	if (sort_ps != NULL)
+	if (sort_ps != NULL && !extract_tiebreak_cols(lz, sort_ps, inner, scanrelid, (const Sort *) sort_ps->plan, 0))
+		return false;
 	{
-		const Sort *s = (const Sort *) sort_ps->plan;
+		Relation	plan_ix = lz->index;
+		Oid			scan_ix = RelationGetRelid(plan_ix);
 		ScanDirection mdir;
+		bool		have_ix = match_index_for_keys(plan_ix, xd->nkeys, lz->key_attnum, lz->key_typid, lz->key_coll,
+												   scanrelid, quals, lz->idx_col, lz->key_eq_proc,
+												   &lz->nconst, lz->const_skey);
+		bool		tb_matched = false;
 
-		if (!extract_tiebreak_cols(lz, sort_ps, inner, scanrelid, s, 0))
-			return false;
-		if (index_matches_tiebreak(lz->index, lz, &mdir))
+		if (have_ix && sort_ps != NULL && index_matches_tiebreak(plan_ix, lz->nconst, lz, &mdir))
 		{
 			lz->dir = mdir;
 			lz->ntb = 0;
+			tb_matched = true;
 		}
-		else
+		if (!have_ix || (sort_ps != NULL && !tb_matched))
 		{
 			List	   *ixlist = RelationGetIndexList(lz->heap);
-			Oid			scan_ix = RelationGetRelid(lz->index);
 
+			if (!have_ix)
+				lz->index = NULL;
 			foreach_oid(ix_oid, ixlist)
 			{
-				Relation	ix = index_open(ix_oid, AccessShareLock);
+				Relation	ix;
 				AttrNumber	cand_col[SIFT_STAR_MAX_KEYS];
 				RegProcedure cand_eq[SIFT_STAR_MAX_KEYS];
+				ScanKeyData cand_const[SIFT_STAR_MAX_KEYS];
+				int			cand_nconst = 0;
 
+				if (ix_oid == scan_ix)
+					continue;
+				ix = index_open(ix_oid, AccessShareLock);
 				if (match_index_for_keys(ix, xd->nkeys, lz->key_attnum, lz->key_typid, lz->key_coll,
-										 cand_col, cand_eq) &&
-					index_pred_ok(ix, scanrelid, scan_ix, quals) &&
-					index_matches_tiebreak(ix, lz, &mdir))
+										 scanrelid, quals, cand_col, cand_eq, &cand_nconst, cand_const) &&
+					index_pred_ok(ix, scanrelid, scan_ix, quals))
 				{
-					memcpy(lz->idx_col, cand_col, sizeof(cand_col));
-					memcpy(lz->key_eq_proc, cand_eq, sizeof(cand_eq));
-					lz->index = ix;
-					lz->close_index = true;
-					lz->dir = mdir;
-					lz->ntb = 0;
-					break;
+					const bool	ordered = sort_ps != NULL && index_matches_tiebreak(ix, cand_nconst, lz, &mdir);
+
+					if (!have_ix || ordered)
+					{
+						sift_star_lazy_set_index(lz, ix, cand_col, cand_eq, cand_nconst, cand_const,
+												 ordered ? mdir : ForwardScanDirection);
+						have_ix = true;
+						if (ordered)
+						{
+							lz->ntb = 0;
+							break;
+						}
+						if (sort_ps == NULL)
+							break;
+						continue;
+					}
 				}
 				index_close(ix, AccessShareLock);
 			}
 			list_free(ixlist);
+			if (!have_ix)
+				return false;
 		}
 	}
 	lz->qual_nodes = copyObject(quals);
 	if (scanrelid != 1)
 		ChangeVarNodes((Node *) lz->qual_nodes, scanrelid, 1, 0);
-	lz->qual = quals != NIL ? ExecInitQual(quals, inner) : NULL;
+	lz->qual = quals != NIL ? ExecInitQual(quals, NULL) : NULL;
 	return true;
 }
 
@@ -586,7 +627,12 @@ init_unprobed_lazy(SiftStarLazy *lz, PlanState *ps, const SiftAggXDim *xd)
 	if (IsA(cur->plan, IndexScan))
 		quals = list_concat(quals, list_copy(((const IndexScan *) cur->plan)->indexqualorig));
 	else if (IsA(cur->plan, IndexOnlyScan))
-		quals = list_concat(quals, list_copy(((const IndexOnlyScan *) cur->plan)->indexqual));
+	{
+		const IndexOnlyScan *ios = (const IndexOnlyScan *) cur->plan;
+
+		quals = (List *) sift_star_lazy_rewrite_ios_expr((Node *) quals, ios->indextlist);
+		quals = list_concat(quals, (List *) sift_star_lazy_rewrite_ios_expr((Node *) ios->indexqual, ios->indextlist));
+	}
 	else if (IsA(cur->plan, BitmapHeapScan))
 		quals = list_concat(quals, list_copy(((const BitmapHeapScan *) cur->plan)->bitmapqualorig));
 	scan_ix = scan_index_oid(cur);
@@ -609,7 +655,8 @@ init_unprobed_lazy(SiftStarLazy *lz, PlanState *ps, const SiftAggXDim *xd)
 		else
 			return false;
 		if (!match_index_for_keys(ix_rel, xd->nkeys, lz->key_attnum, lz->key_typid,
-								  lz->key_coll, lz->idx_col, lz->key_eq_proc))
+								  lz->key_coll, scan->scanrelid, quals,
+								  lz->idx_col, lz->key_eq_proc, &lz->nconst, lz->const_skey))
 			return false;
 		lz->index = ix_rel;
 		lz->close_index = false;
@@ -625,25 +672,23 @@ init_unprobed_lazy(SiftStarLazy *lz, PlanState *ps, const SiftAggXDim *xd)
 			Relation	ix = index_open(ix_oid, AccessShareLock);
 			AttrNumber	cand_col[SIFT_STAR_MAX_KEYS];
 			RegProcedure cand_eq[SIFT_STAR_MAX_KEYS];
+			ScanKeyData cand_const[SIFT_STAR_MAX_KEYS];
+			int			cand_nconst = 0;
 			ScanDirection mdir;
 
 			if (match_index_for_keys(ix, xd->nkeys, lz->key_attnum, lz->key_typid,
-									 lz->key_coll, cand_col, cand_eq) &&
+									 lz->key_coll, scan->scanrelid, quals,
+									 cand_col, cand_eq, &cand_nconst, cand_const) &&
 				index_pred_ok(ix, scan->scanrelid, scan_ix, quals))
 			{
-				const bool	ordered = lz->ntb > 0 && index_matches_tiebreak(ix, lz, &mdir);
+				const bool	ordered = lz->ntb > 0 && index_matches_tiebreak(ix, cand_nconst, lz, &mdir);
 
 				if (lz->index == NULL || ordered)
 				{
-					if (lz->index != NULL)
-						index_close(lz->index, AccessShareLock);
-					memcpy(lz->idx_col, cand_col, sizeof(cand_col));
-					memcpy(lz->key_eq_proc, cand_eq, sizeof(cand_eq));
-					lz->index = ix;
-					lz->close_index = true;
+					sift_star_lazy_set_index(lz, ix, cand_col, cand_eq, cand_nconst, cand_const,
+											 ordered ? mdir : ForwardScanDirection);
 					if (ordered)
 					{
-						lz->dir = mdir;
 						lz->ntb = 0;
 						break;
 					}
@@ -661,13 +706,14 @@ init_unprobed_lazy(SiftStarLazy *lz, PlanState *ps, const SiftAggXDim *xd)
 	lz->qual_nodes = copyObject(quals);
 	if (scan->scanrelid != 1)
 		ChangeVarNodes((Node *) lz->qual_nodes, scan->scanrelid, 1, 0);
-	lz->qual = quals != NIL ? ExecInitQual(quals, cur) : NULL;
+	lz->qual = quals != NIL ? ExecInitQual(quals, NULL) : NULL;
 	return true;
 }
 
 bool
 sift_star_lazy_try(PlanState *ps, const SiftAggExt *x, int d,
-				   uint64 budget, double unfiltered_fact_rows, MemoryContext cx, SiftStarDim *dim)
+				   uint64 budget, double unfiltered_fact_rows,
+				   const struct SiftAggScanSrc *fact, MemoryContext cx, SiftStarDim *dim)
 {
 	const SiftAggXDim *xd = &x->dim[d];
 	MemoryContext lzcx, old;
@@ -684,7 +730,7 @@ sift_star_lazy_try(PlanState *ps, const SiftAggExt *x, int d,
 	for (int k = 0; k < xd->nkeys; k++)
 		if ((rd.key[k].cls != SSC_INT && rd.key[k].cls != SSC_STR) || !rd.key[k].native)
 			return false;
-	if (agg_lookup_skip_unsafe(ps, xd->probed, NULL))
+	if (agg_lookup_skip_unsafe(ps, xd->probed, fact))
 		return false;
 	lzcx = sift_mem_allocset_create(cx, "sift star lazy lookup");
 	old = MemoryContextSwitchTo(lzcx);
@@ -706,7 +752,7 @@ sift_star_lazy_try(PlanState *ps, const SiftAggExt *x, int d,
 	lz->heap_relid = RelationGetRelid(lz->heap);
 	lz->index_relid = RelationGetRelid(lz->index);
 	for (int k = 0; k < lz->nkeys; k++)
-		lz->col_to_key[lz->idx_col[k] - 1] = (uint8) k;
+		lz->col_to_key[lz->idx_col[k] - 1 - lz->nconst] = (uint8) k;
 	setup_range_scan(lz);
 	sift_star_lazy_shared_bind(lz, ps->state, budget);
 	lz->slot = table_slot_create(lz->heap, NULL);
@@ -716,6 +762,7 @@ sift_star_lazy_try(PlanState *ps, const SiftAggExt *x, int d,
 	{
 		lz->econtext = CreateStandaloneExprContext();
 		lz->econtext->ecxt_scantuple = lz->slot;
+		lz->econtext->ecxt_param_list_info = ps->state->es_param_list_info;
 	}
 	lz->memo_cap = LAZY_MEMO_INIT;
 	lz->memo = palloc0(lz->memo_cap * sizeof(LazyMemoEntry));
@@ -728,6 +775,8 @@ sift_star_lazy_try(PlanState *ps, const SiftAggExt *x, int d,
 	dim->unique_keys = true;
 	dim->finished = true;
 	dim->lazy = lz;
+	if (xd->probed)
+		sift_agg_exec_detach_bypassed(ps);
 	MemoryContextSwitchTo(old);
 	return true;
 }
@@ -753,12 +802,18 @@ sift_star_lazy_close(SiftStarLazy *lz)
 }
 
 bool
+sift_star_lazy_shared_hit(const SiftStarLazy *lz)
+{
+	return lz != NULL && lz->shared_hit;
+}
+
+bool
 sift_star_lazy_same(const SiftStarLazy *a, const SiftStarLazy *b)
 {
 	if (a == NULL || b == NULL)
 		return a == b;
 	if (a->heap_relid != b->heap_relid || a->index_relid != b->index_relid ||
-		a->dir != b->dir || a->nkeys != b->nkeys || a->ntb != b->ntb)
+		a->dir != b->dir || a->nkeys != b->nkeys || a->ntb != b->ntb || a->nconst != b->nconst)
 		return false;
 	for (int k = 0; k < a->nkeys; k++)
 		if (a->key_attnum[k] != b->key_attnum[k] || a->key_typid[k] != b->key_typid[k] ||
@@ -830,7 +885,7 @@ sift_star_lazy_shared_bind(SiftStarLazy *lz, const EState *estate, uint64 budget
 	{
 		bool		same = c->heap_relid == lz->heap_relid && c->index_relid == lz->index_relid &&
 			c->snapshot == lz->snapshot && c->dir == lz->dir &&
-			c->nkeys == lz->nkeys && c->ntb == lz->ntb;
+			c->nkeys == lz->nkeys && c->ntb == lz->ntb && c->nconst == lz->nconst;
 		int8		pay_map[SIFT_STAR_MAX_PAY];
 		AttrNumber	add_att[SIFT_STAR_MAX_PAY];
 		uint8		add_cls[SIFT_STAR_MAX_PAY];
@@ -890,6 +945,7 @@ sift_star_lazy_shared_bind(SiftStarLazy *lz, const EState *estate, uint64 budget
 				mask |= UINT32_C(1) << pay_map[p];
 			}
 			lz->shared_pay_mask = mask;
+			lz->shared_hit = true;
 			break;
 		}
 	}
@@ -907,6 +963,7 @@ sift_star_lazy_shared_bind(SiftStarLazy *lz, const EState *estate, uint64 budget
 		sh->nkeys = lz->nkeys;
 		sh->npay = lz->npay;
 		sh->ntb = lz->ntb;
+		sh->nconst = lz->nconst;
 		memcpy(sh->key_attnum, lz->key_attnum, lz->nkeys * sizeof(*sh->key_attnum));
 		memcpy(sh->key_typid, lz->key_typid, lz->nkeys * sizeof(*sh->key_typid));
 		memcpy(sh->key_coll, lz->key_coll, lz->nkeys * sizeof(*sh->key_coll));
