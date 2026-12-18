@@ -39,9 +39,14 @@ sql l1 "CREATE TABLE qm (id int, v int)" "INSERT INTO qm SELECT i, i % 7 FROM ge
 # wake_idx uses _test_maint_enqueue(..., 3) (F2 COMPACT_PART) to wake the launcher on F1 runs too
 sql l1 "SET sift.test_create_format1 = off" "CREATE TABLE wake_tbl (id int, v int)" "CREATE INDEX wake_idx ON wake_tbl USING sift_col (id, v)" >/dev/null || bail "wake setup failed"
 # Damage qm_idx while holding legacy worker slots so SIFT_WK_QUARANTINE fails and queues SIFT_MK_QUARANTINE_MARK; keep a psql session holding legacy slots across both steps
-sess_open l1 slot_holder
-sess_say slot_holder "SELECT sift._test_worker_slots(4); \\echo @@held"
-wait_for "grep -q '@@held' '$D/slot_holder.out'" 10 || bail "slot holder did not start"
+hold_all_slots() {
+	wait_for "[[ \$(sql l1 'SELECT queue FROM sift._test_maint_workers()') == 0 ]]" 30 || bail "maint queue workers did not retire"
+	sess_open l1 "$1"
+	sess_say "$1" "SELECT sift._test_worker_slots(4); \\echo @@$2"
+	wait_for "grep -q '@@$2' '$D/$1.out'" 10 || bail "$1 did not start"
+	[[ $(sql l1 "SELECT other FROM sift._test_maint_workers()") -eq 2 ]] || bail "$1 did not saturate worker slots"
+}
+hold_all_slots slot_holder held
 sql l1 "SET sift.async_maintenance = off" \
 	"SELECT sift._test_poke('qm_idx', min(first_block), 8176, 9, 2) FROM sift.col_extents('qm_idx') WHERE what IN ('segment extent', 'part')" >/dev/null
 sql l1 "SET sift.async_maintenance = off" "SELECT count(*) FROM qm WHERE v = 3" >/dev/null 2>&1 || true
@@ -70,9 +75,7 @@ sql l1 "CREATE TABLE sp1 (id int, v int)" "INSERT INTO sp1 SELECT i, i % 7 FROM 
 	"CREATE INDEX sp2_idx ON sp2 USING sift_col (id, v)" "ANALYZE sp2" \
 	"CREATE TABLE sp3 (id int, v int)" "INSERT INTO sp3 SELECT i, i % 7 FROM generate_series(1, 20000) i" \
 	"CREATE INDEX sp3_idx ON sp3 USING sift_col (id, v)" "ANALYZE sp3" >/dev/null || bail "sp setup failed"
-sess_open l1 sp_holder
-sess_say sp_holder "SELECT sift._test_worker_slots(4); \\echo @@sp_held"
-wait_for "grep -q '@@sp_held' '$D/sp_holder.out'" 10 || bail "sp slot holder did not start"
+hold_all_slots sp_holder sp_held
 for tbl in sp1 sp2 sp3; do
 	sql l1 "SET sift.async_maintenance = off" \
 		"SELECT sift._test_poke('${tbl}_idx', min(first_block), 8176, 9, 2) FROM sift.col_extents('${tbl}_idx') WHERE what IN ('segment extent', 'part')" >/dev/null
