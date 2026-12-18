@@ -23,7 +23,7 @@ index_format() { sql "$1" "SELECT major || '.' || minor FROM sift.index_format('
 lock_waits() { sql "$1" "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%cow_idx%'"; }
 held() { sql "$1" "SELECT count(*) FROM pg_locks WHERE relation = 'cow_idx'::regclass AND mode = 'AccessExclusiveLock' AND granted"; }
 
-plan 22
+plan 19
 node_init zero 1 "shared_preload_libraries = ''
 autovacuum = off
 sift.format_version = '${SIFT_COW_FORMAT_VERSION:-2.1}'
@@ -73,11 +73,9 @@ check "maintenance workers are available" test "$(workers two)" -gt 0
 out=$(blockers two) || bail "two-worker maintenance status"
 diag "two-worker blocked_by=$out"
 check "maintenance status has no blockers" test "$out" = '{}'
-check "maintenance drains dirty rows and reclaims pending blocks" wait_for '[[ $(dirty two) == 0 && $(pending two) -le 64 && $(struct_pending two) == 0 ]]' 30
-check "maintenance drains dirty rows" test "$(dirty two)" = 0
-check "maintenance leaves at most 64 pending blocks" test "$(pending two)" -le 64
-check "maintenance drains the structural queue" test "$(struct_pending two)" = 0
-diag "two-worker settled dirty_rows=$(dirty two) pending_blocks=$(pending two) struct_pending_blocks=$(struct_pending two)"
+settled() { local d p s; d=$(dirty two) p=$(pending two) s=$(struct_pending two); out="dirty_rows=$d pending_blocks=$p struct_pending_blocks=$s"; [[ $d == 0 && $p -le 64 && $s == 0 ]]; }
+check "maintenance drains dirty rows, pending blocks and the structural queue" wait_for settled 30
+diag "two-worker settled $out"
 check "two-worker index passes sift.check" test "$(sql two "SELECT count(*) FROM sift.check('cow_idx', true)")" = 0
 sql two <<'SQL' >/dev/null || bail "prepare a quiet index"
 SET sift.async_maintenance = off;
