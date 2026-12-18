@@ -45,7 +45,6 @@ typedef struct SiftLookupPlanCtx
 {
 	SiftLookupRouteView *route;
 	SiftPlanBudget *budget;
-	bool		cert_checked;
 	bool		cert_all_clean;
 	bool		cert_dirty_ready;
 	bool		cert_route_exact;

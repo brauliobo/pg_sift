@@ -155,7 +155,6 @@ sift_lookup_plan_ctx_init(SiftLookupPlanCtx *lctx, Relation index,
 		synth.hdr.where_str_len = view->where != NULL ? (uint32) strlen(view->where) : 0;
 		synth.hdr.entity_stamp = ledger->certified_lookup[0];
 		synth.hdr.lookup_stamp = ledger->certified_lookup[1];
-		lctx->cert_checked = true;
 		if (verdict != NULL && sift_derived_list_stamps_current(verdict, &synth, view->snapshot))
 		{
 			lctx->cert_all_clean = true;
