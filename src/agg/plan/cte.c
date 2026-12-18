@@ -630,7 +630,7 @@ plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryCon
 }
 
 static PlannedStmt *
-plan_dimension_alternative(SIFT_PLANNER_PARAMS, const Query *orig_parse, CteWalk *w, MemoryContext cx, PlannedStmt *best, const PlannedStmt *plain)
+plan_dimension_alternative(SIFT_PLANNER_PARAMS, const Query *orig_parse, CteWalk *w, MemoryContext cx, PlannedStmt *plain)
 {
 	MemoryContext caller = MemoryContextSwitchTo(cx);
 	MemoryContext pcx = NULL;
@@ -639,7 +639,7 @@ plan_dimension_alternative(SIFT_PLANNER_PARAMS, const Query *orig_parse, CteWalk
 	PlannedStmt *rewritten, *result;
 	void	   *saved = sift_agg_arms_save();
 	CteRewrites rewrites = sift_cte_rewrite(alt, w->found, w->scope_keys, w->union_collapsed);
-	Query	   *alt_snap = orig_parse != NULL && w->union_collapsed && fences == NIL &&
+	Query	   *alt_snap = w->union_collapsed && fences == NIL &&
 		!w->full_join_order_needed && w->union_raising_rels == NIL && !sift_agg_force ? copyObject(alt) : NULL;
 
 	rewritten = plan_with_fences(SIFT_PLANNER_ARGS(alt), parse, fences, w, &rewrites,
@@ -653,30 +653,29 @@ plan_dimension_alternative(SIFT_PLANNER_PARAMS, const Query *orig_parse, CteWalk
 			return rewritten;
 		pcx = sift_mem_allocset_create(caller, "sift plain plan");
 		MemoryContextSwitchTo(pcx);
-		plain = best = plan_postgres(SIFT_PLANNER_ARGS(copyObject(unconstify(Query *, orig_parse))));
+		plain = plan_postgres(SIFT_PLANNER_ARGS(copyObject(unconstify(Query *, orig_parse))));
 		MemoryContextSwitchTo(caller);
 	}
-	const bool	new_scope = sift_agg_scope_planned(rewritten) && !sift_agg_scope_planned(best);
+	const bool	new_scope = sift_agg_scope_planned(rewritten) && !sift_agg_scope_planned(plain);
 	const bool	cheaper_union = w->scope_dimensions && !w->plain_dimension && !sift_agg_force &&
-		!no_costlier(best->planTree, rewritten->planTree, CTE_COST_FUZZ);
+		!no_costlier(plain->planTree, rewritten->planTree, CTE_COST_FUZZ);
 	const bool	safe = alternative_order_ok(w, plain, rewritten) &&
 		sift_agg_union_scans_safe(plain, w->union_raising_rels, true) &&
 		sift_agg_union_scans_safe(rewritten, w->union_raising_rels, false);
 
 	if (safe &&
-		(new_scope || ((w->union_collapsed || cheaper_union || !runs_agg_scan(best)) && runs_agg_scan(rewritten))) &&
-		sift_agg_plan_no_costlier_plain(rewritten, plain, w->union_collapsed ? 1.0 : CTE_COST_FUZZ) &&
-		no_costlier(rewritten->planTree, best->planTree, new_scope ? 1.05 : CTE_COST_FUZZ))
+		(new_scope || ((w->union_collapsed || cheaper_union || !runs_agg_scan(plain)) && runs_agg_scan(rewritten))) &&
+		sift_agg_plan_no_costlier_plain(rewritten, plain, w->union_collapsed ? 1.0 : CTE_COST_FUZZ))
 		result = rewritten;
-	else if (safe && best == plain && alt_snap != NULL &&
+	else if (safe && alt_snap != NULL &&
 			 (result = sift_agg_try_adaptive_key_plan(SIFT_PLANNER_ARGS(unconstify(Query *, orig_parse)),
 													  alt_snap, cx, caller, plain, rewritten, runs_agg_scan)) != NULL)
 		;
 	else
 	{
-		sift_agg_arms_restore(saved, NULL, 0, rewritten->planTree->total_cost, best->planTree->total_cost);
+		sift_agg_arms_restore(saved, NULL, 0, rewritten->planTree->total_cost, plain->planTree->total_cost);
 		MemoryContextDelete(cx);
-		result = pcx != NULL ? NULL : best;
+		result = pcx != NULL ? NULL : plain;
 	}
 	if (pcx != NULL)
 		MemoryContextDelete(pcx);
@@ -875,7 +874,7 @@ plan_statement(SIFT_PLANNER_PARAMS)
 		!dw.full_join_order_needed && !sift_agg_force)
 	{
 		MemoryContextSwitchTo(caller);
-		best = plan_dimension_alternative(SIFT_PLANNER_ARGS(dimensions), parse, &dw, dcx, NULL, NULL);
+		best = plan_dimension_alternative(SIFT_PLANNER_ARGS(dimensions), parse, &dw, dcx, NULL);
 		if (best != NULL)
 			goto done;
 		dimensions = NULL;
@@ -911,7 +910,7 @@ plan_statement(SIFT_PLANNER_PARAMS)
 		if (!dw.full_join_order_needed)
 			postgres = NULL;
 		plain = plan_plain_in(SIFT_PLANNER_ARGS(parse), caller, &plain_cx, &dw, postgres, postgres == NULL, true);
-		best = plan_dimension_alternative(SIFT_PLANNER_ARGS(dimensions), parse, &dw, dcx, plain, plain);
+		best = plan_dimension_alternative(SIFT_PLANNER_ARGS(dimensions), parse, &dw, dcx, plain);
 		if (best != plain)
 			best_cx = dcx;
 		else
