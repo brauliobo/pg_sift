@@ -26,17 +26,22 @@ sql scb "CREATE EXTENSION pg_sift_test CASCADE" \
 
 # the event trigger that takes the stronger lock at the start (below) cannot help a session that holds ShareLock before the statement: it is off for this part
 sql scb "ALTER EVENT TRIGGER sift_col_build_lock DISABLE" >/dev/null
-build() { # NAME: a session that takes ShareLock on the table, waits for the other one to take it, then builds
-	psql "${S[@]}" -c "BEGIN" -c "LOCK TABLE events IN SHARE MODE" -c "SELECT pg_sleep(1.5)" \
-		-c "CREATE INDEX $1 ON events USING sift_col (id, dim_a_id, created_at, v) WITH (track_changes = 'off', scope = 'tenant_id: dim_a_id -> tenant_scope(dim_a_id, tenant_id) max_multiplicity(8)')" \
-		-c "COMMIT" >"$D/$1.out" 2>&1
-}
-build events_a &
-A=$!
-build events_b &
-B=$!
-wait "$A"; RA=$?
-wait "$B"; RB=$?
+sess_open scb events_a
+sess_open scb events_b
+sess_say events_a "\\set ON_ERROR_STOP 1"
+sess_say events_b "\\set ON_ERROR_STOP 1"
+sess_say events_a "SET application_name = 'events_a'; BEGIN; LOCK TABLE events IN SHARE MODE; \\echo @@locked"
+sess_say events_b "SET application_name = 'events_b'; BEGIN; LOCK TABLE events IN SHARE MODE; \\echo @@locked"
+sess_wait events_a '^@@locked$' 30 || bail "events_a did not acquire ShareLock"
+sess_wait events_b '^@@locked$' 30 || bail "events_b did not acquire ShareLock"
+[[ $(sql scb "SELECT count(DISTINCT a.pid) FROM pg_locks l JOIN pg_stat_activity a USING (pid)
+	WHERE a.datname = current_database() AND a.application_name IN ('events_a', 'events_b')
+	AND l.relation = 'events'::regclass AND l.mode = 'ShareLock' AND l.granted") == 2 ]] ||
+	bail "both events_a and events_b must hold ShareLock on events before CREATE INDEX"
+sess_say events_a "CREATE INDEX events_a ON events USING sift_col (id, dim_a_id, created_at, v) WITH (track_changes = 'off', scope = 'tenant_id: dim_a_id -> tenant_scope(dim_a_id, tenant_id) max_multiplicity(8)'); COMMIT;"
+sess_say events_b "CREATE INDEX events_b ON events USING sift_col (id, dim_a_id, created_at, v) WITH (track_changes = 'off', scope = 'tenant_id: dim_a_id -> tenant_scope(dim_a_id, tenant_id) max_multiplicity(8)'); COMMIT;"
+sess_close events_a; RA=$?
+sess_close events_b; RB=$?
 check "two concurrent builds on one table: no error, no deadlock" test "$RA" == 0 -a "$RB" == 0
 diag "$(cat "$D/events_a.out" "$D/events_b.out" | head -6)"
 check "both indexes exist" test "$(sql scb "SELECT count(*) FROM pg_class WHERE relname IN ('events_a', 'events_b')")" == 2

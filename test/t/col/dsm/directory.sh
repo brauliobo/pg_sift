@@ -33,15 +33,17 @@ INSERT INTO ev SELECT i, 1 + i % 50, i % 11 FROM generate_series(1, 5000) i;
 CREATE INDEX ev_col ON ev USING sift_col (id, k, v) WITH (track_changes = 'ctid');
 VACUUM (FREEZE, ANALYZE) ev;
 SQL
-held=$(mktemp)
-sql dd "DO \$\$ DECLARE n int := 0; BEGIN
+sess_open dd dsm_holder
+sess_say dsm_holder "\\set ON_ERROR_STOP 1"
+sess_say dsm_holder "SET application_name = 'dsm_holder';
+DO \$\$ DECLARE n int := 0; BEGIN
 	FOR i IN 1..2000 LOOP
 		BEGIN PERFORM sift._test_dsm_join('full_' || i, 8192); n := i;
 		EXCEPTION WHEN configuration_limit_exceeded THEN EXIT; END;
 	END LOOP;
-	RAISE WARNING 'holding %', n; END \$\$" "SELECT pg_sleep(8)" >"$held" 2>&1 &
-holder=$!
-wait_for "grep -q holding '$held'" 20 || bail "the holder did not fill the directory"
+	RAISE WARNING 'holding %', n; END \$\$;
+\\echo @@holding"
+sess_wait dsm_holder '^@@holding$' 60 || bail "the holder did not fill the directory: $(tail -10 "$(dir dd)/dsm_holder.out")"
 out=$(sql dd "SELECT sift._test_dsm_join('full_extra', 8192)" 2>&1)
 check "a full directory: the join says so" grep -q 'the directory of the shared tables is full' <<<"$out"
 out=$(sql dd "SELECT sift._test_dsm_attach('full_extra', 8192)" 2>&1)
@@ -52,8 +54,7 @@ check "a write buffer takes its rows, with their values where the references hav
 check "and the log says the references are not shared" test "$(log 'the references of the write buffers are not shared with other backends: the directory of the shared tables is full')" -ge 1
 out=$(sql dd "SELECT count(*) FROM ev WHERE k = 7" "SELECT sift.col_verify('ev_col', true) IS NOT NULL" 2>&1 | tr '\n' ' ')
 check "the reads answer and the index verifies" test "$out" == "110 t "
-wait $holder
-rm -f "$held"
+sess_close dsm_holder || bail "the directory holder exited with an error"
 out=$(sql dd "SELECT sift._test_dsm_attach('full_extra', 8192)")
 check "the tables come back when the backends that held the others are gone" test "$out" == t
 finish

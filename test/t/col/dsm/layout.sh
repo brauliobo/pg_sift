@@ -28,17 +28,17 @@ out=$(sql ds "SELECT sift._test_dsm_alive($first)")
 check "the table of the layout no backend maps any more is given back" test "$out" == f
 
 # a library of the first layout still runs (its backend holds the table) while the second asks: neither loses its table to the other
-bg=$(mktemp)
-sql ds "SELECT sift._test_dsm_layout(1, 'lay_live', 4096)" "SELECT pg_sleep(3)" "SELECT sift._test_dsm_layout(1, 'lay_live', 4096)" >"$bg" &
-pid=$!
-wait_for "running ds '%pg_sleep(3)%'" 30
+sess_open ds lay_holder
+sess_say lay_holder "\\set ON_ERROR_STOP 1"
+sess_say lay_holder "SET application_name = 'lay_holder'; SELECT sift._test_dsm_layout(1, 'lay_live', 4096); \\echo @@held"
+sess_wait lay_holder '^@@held$' 30 || bail "layout holder did not map lay_live: $(tail -10 "$(dir ds)/lay_holder.out")"
 out=$(layout 2 lay_live)
 check "a layout another backend still maps is kept when a second layout asks" test "$out" == 2000001
 out=$(layout 1 lay_live)
 check "and its backends find that table, not a new one" test "$out" == 1000002
-wait $pid
-check "the backend that held it kept it" test "$(tail -n 1 "$bg")" == 1000003
-rm -f "$bg"
+sess_say lay_holder "SELECT sift._test_dsm_layout(1, 'lay_live', 4096);"
+sess_close lay_holder || bail "layout holder failed"
+check "the backend that held it kept it" test "$(tail -n 1 "$(dir ds)/lay_holder.out")" == 1000003
 
 BASE=3000000
 for i in $(seq 1 12); do sql ds "SELECT sift._test_dsm_layout($i, 'lay_leak', $((BASE + 64 * i)))" >/dev/null; done

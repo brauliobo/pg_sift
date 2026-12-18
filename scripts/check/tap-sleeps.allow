@@ -6,8 +6,6 @@
 # poll_query_until (perl), or mark a product observation window with `# sleep-ok: <reason>`.
 bm25/maint_failure_autoretry.sh	1
 col/cut_online_fallback.sh	1
-col/dsm/directory.sh	1
-col/dsm/layout.sh	1
 col/dv/standby.sh	1
 col/f1/reindex_concurrent_f2_to_f1_track_ctid.sh	5
 col/f2/compact_l1_xx002_isolation.sh	1
@@ -20,7 +18,6 @@ col/fold_marks_standby.sh	1
 col/heapfree/pending.sh	1
 col/overlay_scans_durable.sh	1
 col/pg_repack.sh	1
-col/scope/concurrent_build.sh	1
 col/scope/first_stamp.sh	1
 col/scope/journal_validate.sh	1
 col/scope/pairs_concurrent.sh	2
