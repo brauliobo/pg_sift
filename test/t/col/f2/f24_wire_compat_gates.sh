@@ -131,7 +131,7 @@ retire_and_partial_drain() {
 	local gate=7920
 	local lock=$((gate + $(phase SIFT_F2_GATE_KLL_VIEW)))
 	tap_tx_hold "$p" gate "SELECT pg_advisory_lock($lock)"
-	sql "$p" "SET sift.test_phase_gate = $gate" "SELECT sift.approx_percentile('facts', 'v', 1)" >/dev/null 2>&1 &
+	sql "$p" "SET sift.test_phase_gate = $gate" "SELECT sift.approx_percentile('$idx', 'v', 1)" >/dev/null 2>&1 &
 	local reader=$!
 	tap_tx_wait_blocked "$p" || bail "quantile reader did not reach gate ($idx)"
 
