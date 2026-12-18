@@ -7,22 +7,7 @@ SET client_min_messages = warning;
 CREATE EXTENSION IF NOT EXISTS pg_sift;
 CREATE EXTENSION IF NOT EXISTS pg_sift_test;
 
-CREATE OR REPLACE FUNCTION pg_temp.check_parity(q text) RETURNS text LANGUAGE plpgsql AS $$
-DECLARE
-    d int;
-BEGIN
-    EXECUTE 'SET LOCAL sift.enable_agg = on';
-    EXECUTE 'SET LOCAL enable_seqscan = off';
-    EXECUTE 'CREATE TEMP TABLE _s ON COMMIT DROP AS ' || q;
-    EXECUTE 'SET LOCAL sift.enable_agg = off';
-    EXECUTE 'CREATE TEMP TABLE _p ON COMMIT DROP AS ' || q;
-    SELECT count(*) INTO d FROM (
-        (SELECT * FROM _s EXCEPT ALL SELECT * FROM _p)
-        UNION ALL
-        (SELECT * FROM _p EXCEPT ALL SELECT * FROM _s)
-    ) x;
-    RETURN CASE WHEN d = 0 THEN 'OK' ELSE 'DIFF(' || d || ')' END;
-END $$;
+\i test/common/sql/agg/parity_seq_off.sql
 
 CREATE OR REPLACE FUNCTION pg_temp.plan_json(q text) RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
