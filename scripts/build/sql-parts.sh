@@ -2,9 +2,9 @@
 # The update script of the release in progress is built from its parts: sql/<version>/NN-<context>.sql, concatenated in LC_ALL=C order into
 # sql/pg_sift--<from>--<version>.sql (a build product, ignored by git). <from> is the newest minor with a script before <version>.
 # Two more build products come from the same parts. The install script of the version, sql/pg_sift--<version>.sql: the base script of the shortest chain
-# of scripts to <from>, then the update scripts of the chain and the one above, so that a fresh install runs one script. And, when a part is named
-# NN-upgrade-check.sql, the preflight for an update that is not made yet, sql/pg_sift_upgrade_check.sql (scripts/compat/upgrade-head.sql, the part,
-# scripts/compat/upgrade-tail.sql).
+# of scripts to <from>, then the update scripts of the chain and the one above, so that a fresh install runs one script. And the preflight for an update
+# that is not made yet, sql/pg_sift_upgrade_check.sql (scripts/compat/upgrade-head.sql, the part, scripts/compat/upgrade-tail.sql), from the NN-upgrade-check.sql
+# of the newest version that has one: each build product has one writer, so a reader of it never sees a version a later step of the build replaces.
 #
 #   scripts/build/sql-parts.sh targets   print the generated scripts
 #   scripts/build/sql-parts.sh build     write the generated scripts whose text changed
@@ -58,14 +58,14 @@ for a, b in zip(path, path[1:]):
 ' "$1"
 }
 
-upgrade_check_part() { compgen -G "$1/*-upgrade-check.sql" || true; }
+upgrade_check_part() { compgen -G 'sql/[0-9]*/[0-9][0-9]-upgrade-check.sql' | sort -V | tail -n 1; }
 
 scripts_targets() {
 	for d in $(dirs); do
 		target "$d"
 		base "$d"
-		[[ -z $(upgrade_check_part "$d") ]] || echo sql/pg_sift_upgrade_check.sql
 	done
+	[[ -z $(upgrade_check_part) ]] || echo sql/pg_sift_upgrade_check.sql
 }
 dirs() { ls -d sql/[0-9]*/ 2>/dev/null | sed 's#/$##'; }
 
@@ -87,11 +87,12 @@ case ${1:-} in
 targets) scripts_targets ;;
 build)
 	for d in $(dirs); do
-		t=$(target "$d") b=$(base "$d") u=$(upgrade_check_part "$d")
+		t=$(target "$d") b=$(base "$d")
 		cat "$d"/*.sql | publish "$t"
 		build_base "$t" | publish "$b"
-		[[ -z $u ]] || cat scripts/compat/upgrade-head.sql "$u" scripts/compat/upgrade-tail.sql | publish sql/pg_sift_upgrade_check.sql
-	done ;;
+	done
+	u=$(upgrade_check_part)
+	[[ -z $u ]] || cat scripts/compat/upgrade-head.sql "$u" scripts/compat/upgrade-tail.sql | publish sql/pg_sift_upgrade_check.sql ;;
 check)
 	for d in $(dirs); do
 		bad=$(ls "$d" | grep -vE '^[0-9]{2}-[a-z0-9-]+[.]sql$' || true)
@@ -99,6 +100,8 @@ check)
 		dup=$(ls "$d" | cut -c1-2 | sort | uniq -d | head -n 1)
 		[[ -z $dup ]] || { echo "sql-parts: $d: the number $dup is used by two parts"; exit 1; }
 	done
+	twice=$(scripts_targets | sort | uniq -d)
+	[[ -z $twice ]] || { echo "sql-parts: build writes $twice more than once: a reader between the writes gets the first version"; exit 1; }
 	for t in $(scripts_targets); do
 		git ls-files --error-unmatch "$t" >/dev/null 2>&1 || git check-ignore -q "$t" || { echo "sql-parts: $t is not in .gitignore"; exit 1; }
 	done
