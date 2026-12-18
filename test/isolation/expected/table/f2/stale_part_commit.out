@@ -1,0 +1,44 @@
+Parsed test spec with 2 sessions
+
+starting permutation: m_snap w_stage m_vacuum m_replaced w_commit m_verify
+step m_snap: 
+	TRUNCATE cd_before_parts;
+	INSERT INTO cd_before_parts SELECT part_id, part_gen FROM sift.parts('cd');
+	SELECT count(*) > 0 AS had_parts FROM cd_before_parts;
+
+had_parts
+---------
+t        
+(1 row)
+
+step w_stage: BEGIN; UPDATE cd SET b = b || 'x' WHERE id IN (10, 2500, 5000);
+step m_vacuum: VACUUM cd;
+step m_replaced: 
+	SELECT count(*) > 0 AS has_parts,
+	       count(*) FILTER (WHERE NOT EXISTS (
+	           SELECT 1 FROM cd_before_parts b
+	           WHERE b.part_id = p.part_id AND b.part_gen = p.part_gen
+	       )) > 0 AS replaced_any,
+	       count(*) FILTER (WHERE EXISTS (
+	           SELECT 1 FROM cd_before_parts b
+	           WHERE b.part_id = p.part_id AND b.part_gen = p.part_gen
+	       )) = 0 AS replaced_all
+	FROM sift.parts('cd') p;
+
+has_parts|replaced_any|replaced_all
+---------+------------+------------
+t        |t           |t           
+(1 row)
+
+step w_commit: COMMIT;
+step m_verify: 
+	SELECT 1 AS alive,
+	       (SELECT count(*) FROM cd WHERE right(b, 1) = 'x') AS updated_rows,
+	       (SELECT count(*) FROM cd) AS total_rows,
+	       (SELECT count(*) FROM sift.check('cd'::regclass)) AS check_issues;
+
+alive|updated_rows|total_rows|check_issues
+-----+------------+----------+------------
+    1|           3|      1800|           0
+(1 row)
+
