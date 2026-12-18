@@ -211,7 +211,7 @@ check_storage(void *arg)
 			}
 			sift_scope_meta_close(&scope);
 		}
-		else if (r->link.src_gen == SIFT_LOOKUP_ROUTE_SRC_GEN)
+		else if (sift_lookup_route_gen(r->link.src_gen))
 		{
 			const SiftSecDirEntry *rsec = sift_part_section(part, SEC_LOOKUP_ROUTE);
 			const char *rerr;

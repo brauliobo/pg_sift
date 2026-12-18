@@ -342,6 +342,14 @@ extern bool sift_derived_parallel_refresh(Relation heap, Relation index, const S
 #define SIFT_DERIVED_GLOBAL_GEN UINT64_MAX
 #define SIFT_SCOPE_STAGING_SRC_GEN (SIFT_DERIVED_GLOBAL_GEN - 1)
 #define SIFT_LOOKUP_ROUTE_SRC_GEN (SIFT_DERIVED_GLOBAL_GEN - 2)
+#define SIFT_LOOKUP_ROUTE_MAX_LEAVES 64
+#define SIFT_LOOKUP_ROUTE_FIRST_SRC_GEN (SIFT_LOOKUP_ROUTE_SRC_GEN - SIFT_LOOKUP_ROUTE_MAX_LEAVES + 1)
+
+static inline bool
+sift_lookup_route_gen(uint64 gen)
+{
+	return gen >= SIFT_LOOKUP_ROUTE_FIRST_SRC_GEN && gen <= SIFT_LOOKUP_ROUTE_SRC_GEN;
+}
 
 static inline bool
 sift_derived_is_synthetic_gen(uint64 gen)

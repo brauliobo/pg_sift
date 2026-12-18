@@ -1,0 +1,18 @@
+\set ECHO none
+built|t|t
+label lag|t
+label|t|t
+relabel|t|t
+excluded lag|t
+excluded|t|t
+deleted|t|t
+present lag|t
+present|t|t
+first hop lag|t
+first hop|t|t
+rollback step|t
+rolled back|t
+after rollback|t|t
+every payload lag|t
+every payload|t|t
+after fold|t|t|t

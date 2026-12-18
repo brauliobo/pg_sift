@@ -1,0 +1,8 @@
+\set ECHO none
+source|t|t
+coverage|t
+one mapping|t|t
+one payload|t|t
+next step|t
+published|t|t
+integrity|t

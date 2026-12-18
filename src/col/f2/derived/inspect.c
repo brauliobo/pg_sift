@@ -59,7 +59,7 @@ sift_derived_inspect_parts(Relation index, const SiftColMetaPageData *meta, Sift
 		const SiftDerivedRecord *r = &ledger.records[i];
 
 		CHECK_FOR_INTERRUPTS();
-		if (r->link.derived_gen == 0 || r->link.src_gen == SIFT_LOOKUP_ROUTE_SRC_GEN ||
+		if (r->link.derived_gen == 0 || sift_lookup_route_gen(r->link.src_gen) ||
 			!sift_u64set_add(&seen, r->link.derived_gen))
 			continue;
 		n++;

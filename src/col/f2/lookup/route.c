@@ -1,6 +1,12 @@
 /*
  * col/f2/lookup/route.c - index-wide reverse routing directory (SEC_LOOKUP_ROUTE)
  * mapping changed lookup entity & composite mapping keys to affected physical payloads.
+ *
+ * The directory is a short run of immutable leaves. A leaf routes the payloads it names, by
+ * their payload generation, and those payloads never change. A publication writes one new leaf
+ * for the live payloads no leaf names yet and carries the other leaves, so its cost follows the
+ * changed payloads, not the index. It folds an older leaf into the new one only while that keeps
+ * leaf sizes growing geometrically, or when most of the leaf names dead payloads.
  */
 #include "postgres.h"
 
@@ -30,15 +36,21 @@ typedef struct RouteDirtyEntry
 	uint8	   *bm;
 } RouteDirtyEntry;
 
+typedef struct RouteLeaf
+{
+	SiftLookupRouteHdr hdr;
+	const uint64 *payload_gens;
+	const char *rdep_data;
+	uint32		bm_base;
+} RouteLeaf;
+
 struct SiftLookupRouteView
 {
 	MemoryContext cx;
 	MemoryContext bm_cx;
-	SiftPart   *part;
-	SiftLookupRouteHdr hdr;
-	const uint64 *payload_gens;
-	const char *rdep_data;
-	uint64		rdep_len;
+	RouteLeaf  *leaves;
+	uint32		nleaves;
+	uint32		bm_bits;
 	HTAB	   *cache;
 	uint32		cache_count;
 };
@@ -144,62 +156,87 @@ sift_lookup_route_validate(const void *sec, uint64 len)
 	return NULL;
 }
 
+static int
+route_first(const SiftDerivedLedger *ledger)
+{
+	return sift_derived_lower(ledger, SIFT_LOOKUP_ROUTE_FIRST_SRC_GEN);
+}
+
+static int
+route_count(const SiftDerivedLedger *ledger, int first)
+{
+	SiftDerivedRecord item;
+	int			n = 0;
+
+	while (first + n < ledger->n && sift_lookup_route_gen(sift_derived_get(ledger, first + n, &item)->link.src_gen))
+		n++;
+	return n;
+}
+
+static bool
+route_leaf_open(Relation index, const SiftDerivedRecord *rec, const SiftDerivedListBuildView *view,
+				SiftPlanBudget *budget, RouteLeaf *leaf)
+{
+	SiftPart   *part;
+	const SiftSecDirEntry *sec;
+	uint64		len;
+	const char *data;
+
+	if (rec->link.derived_gen == 0)
+		return false;
+	part = sift_part_open_desc(index, &rec->part, SIFT_DERIVED_PART_ID);
+	sec = sift_part_section(part, SEC_LOOKUP_ROUTE);
+	if (sec == NULL)
+		return false;
+	len = sift_part_section_length(index, part, sec);
+	data = (const char *) sift_part_view_section(index, part, sec);
+	(void) sift_plan_budget_charge(budget, len);
+	if (sift_lookup_route_validate_header(data, len) != NULL)
+		return false;
+	memcpy(&leaf->hdr, data, sizeof(leaf->hdr));
+	if (!route_hdr_matches_view(&leaf->hdr, view))
+		return false;
+	leaf->payload_gens = (const uint64 *) (data + leaf->hdr.payloads_off);
+	leaf->rdep_data = leaf->hdr.rdep_len > 0 ? data + leaf->hdr.rdep_off : NULL;
+	return true;
+}
+
 SiftLookupRouteView *
 sift_lookup_route_open(Relation index, const SiftDerivedLedger *ledger,
 					   const SiftDerivedListBuildView *view,
 					   MemoryContext parent_cx, SiftPlanBudget *budget)
 {
-	const SiftDerivedRecord *rec;
+	SiftDerivedRecord item;
 	MemoryContext cx, saved;
 	SiftLookupRouteView *rv;
-	SiftPart   *part;
-	const SiftSecDirEntry *sec;
-	uint64		slen;
-	const char *sdata;
-	SiftLookupRouteHdr hdr;
+	int			first, n;
 
 	if (ledger == NULL || view == NULL || view->snapshot == NULL)
 		return NULL;
-	rec = sift_derived_record(ledger, SIFT_LOOKUP_ROUTE_SRC_GEN);
-	if (rec == NULL || rec->link.derived_gen == 0)
+	first = route_first(ledger);
+	n = route_count(ledger, first);
+	if (n == 0)
 		return NULL;
 	cx = sift_mem_allocset_create(parent_cx, "sift lookup route view");
 	saved = MemoryContextSwitchTo(cx);
-	part = sift_part_open_desc(index, &rec->part, SIFT_DERIVED_PART_ID);
-	sec = sift_part_section(part, SEC_LOOKUP_ROUTE);
-	if (sec == NULL)
-	{
-		MemoryContextSwitchTo(saved);
-		MemoryContextDelete(cx);
-		return NULL;
-	}
-	slen = sift_part_section_length(index, part, sec);
-	sdata = (const char *) sift_part_view_section(index, part, sec);
-	(void) sift_plan_budget_charge(budget, slen);
-	if (sift_lookup_route_validate_header(sdata, slen) != NULL)
-	{
-		MemoryContextSwitchTo(saved);
-		MemoryContextDelete(cx);
-		return NULL;
-	}
-	memcpy(&hdr, sdata, sizeof(hdr));
-	if (!route_hdr_matches_view(&hdr, view))
-	{
-		MemoryContextSwitchTo(saved);
-		MemoryContextDelete(cx);
-		return NULL;
-	}
 	rv = palloc0_object(SiftLookupRouteView);
 	rv->cx = cx;
-	rv->bm_cx = sift_mem_allocset_create(cx, "sift lookup route bitmaps");
-	rv->part = part;
-	rv->hdr = hdr;
-	rv->payload_gens = (const uint64 *) (sdata + hdr.payloads_off);
-	if (hdr.rdep_len > 0)
+	rv->leaves = palloc0_array(RouteLeaf, n);
+	for (int i = 0; i < n; i++)
 	{
-		rv->rdep_data = sdata + hdr.rdep_off;
-		rv->rdep_len = hdr.rdep_len;
+		RouteLeaf  *leaf = &rv->leaves[i];
+
+		if (!route_leaf_open(index, sift_derived_get(ledger, first + i, &item), view, budget, leaf))
+		{
+			MemoryContextSwitchTo(saved);
+			MemoryContextDelete(cx);
+			return NULL;
+		}
+		leaf->bm_base = rv->bm_bits;
+		rv->bm_bits += TYPEALIGN(8, leaf->hdr.npayloads);
 	}
+	rv->nleaves = (uint32) n;
+	rv->bm_cx = sift_mem_allocset_create(cx, "sift lookup route bitmaps");
 	MemoryContextSwitchTo(saved);
 	return rv;
 }
@@ -211,6 +248,28 @@ sift_lookup_route_close(SiftLookupRouteView *rv)
 		MemoryContextDelete(rv->cx);
 }
 
+static void
+route_leaf_mark(const RouteLeaf *leaf, const SiftLookupDirtyView *dirty, uint8 *bm, SiftPlanBudget *budget)
+{
+	SiftRdepBmCtx ctx = {.bm = bm + leaf->bm_base / 8, .limit = leaf->hdr.npayloads};
+
+	if (leaf->rdep_data == NULL)
+		return;
+	(void) sift_rdep_lookup_i64(leaf->rdep_data, leaf->hdr.rdep_len, SIFT_RDEP_DOMAIN_CANDIDATE_ONLY, 0, 0,
+								sift_rdep_mark_bm, &ctx);
+	if (!dirty->entity_unchanged)
+		for (uint32 i = 0; i < dirty->entity_ids.n; i++)
+			(void) sift_rdep_lookup_i64(leaf->rdep_data, leaf->hdr.rdep_len, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY,
+										leaf->hdr.spec64, dirty->entity_ids.keys[i], sift_rdep_mark_bm, &ctx);
+	if (!dirty->lookup_unchanged)
+		for (uint32 i = 0; i < dirty->map_hashes.n; i++)
+			(void) sift_rdep_lookup_hash(leaf->rdep_data, leaf->hdr.rdep_len, SIFT_RDEP_DOMAIN_LOOKUP_MAP,
+										 leaf->hdr.spec64, (uint64) dirty->map_hashes.keys[i], NULL, 0,
+										 sift_rdep_mark_bm, &ctx);
+	(void) sift_plan_budget_charge(budget, (uint64) (dirty->entity_ids.n + dirty->map_hashes.n) * 64 +
+								   (uint64) ctx.nset * 4);
+}
+
 const uint8 *
 sift_lookup_route_affected(SiftLookupRouteView *rv, const SiftLookupDirtyView *dirty,
 						   SiftPlanBudget *budget, bool *exact_out)
@@ -218,8 +277,6 @@ sift_lookup_route_affected(SiftLookupRouteView *rv, const SiftLookupDirtyView *d
 	RouteDirtyEntry *entry;
 	bool		found = false;
 	MemoryContext saved;
-	SiftRdepBmCtx ctx;
-	bool		exact;
 
 	*exact_out = false;
 	if (rv == NULL || dirty == NULL)
@@ -233,8 +290,6 @@ sift_lookup_route_affected(SiftLookupRouteView *rv, const SiftLookupDirtyView *d
 			return entry->bm;
 		}
 	}
-	exact = (dirty->entity_unchanged || (dirty->entity_exact && !dirty->entity_unkeyed_add)) &&
-		(dirty->lookup_unchanged || dirty->lookup_exact);
 	if (rv->cache != NULL && rv->cache_count >= SIFT_LOOKUP_ROUTE_CACHE_MAX)
 	{
 		MemoryContextReset(rv->bm_cx);
@@ -249,41 +304,15 @@ sift_lookup_route_affected(SiftLookupRouteView *rv, const SiftLookupDirtyView *d
 	}
 	saved = MemoryContextSwitchTo(rv->bm_cx);
 	entry = hash_search(rv->cache, &dirty->key, HASH_ENTER, &found);
-	entry->exact = exact;
+	entry->exact = (dirty->entity_unchanged || (dirty->entity_exact && !dirty->entity_unkeyed_add)) &&
+		(dirty->lookup_unchanged || dirty->lookup_exact);
 	entry->bm = NULL;
 	rv->cache_count++;
-	if (exact)
+	if (entry->exact)
 	{
-		ctx = (SiftRdepBmCtx) {
-			.bm = palloc0((rv->hdr.npayloads + 7) / 8 + 1),
-			.limit = rv->hdr.npayloads,
-			.nset = 0
-		};
-		if (rv->rdep_data != NULL)
-		{
-			(void) sift_rdep_lookup_i64(rv->rdep_data, rv->rdep_len,
-										SIFT_RDEP_DOMAIN_CANDIDATE_ONLY, 0, 0,
-										sift_rdep_mark_bm, &ctx);
-			if (!dirty->entity_unchanged)
-			{
-				for (uint32 i = 0; i < dirty->entity_ids.n; i++)
-					(void) sift_rdep_lookup_i64(rv->rdep_data, rv->rdep_len,
-												SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, rv->hdr.spec64,
-												dirty->entity_ids.keys[i], sift_rdep_mark_bm, &ctx);
-			}
-			if (!dirty->lookup_unchanged)
-			{
-				for (uint32 i = 0; i < dirty->map_hashes.n; i++)
-					(void) sift_rdep_lookup_hash(rv->rdep_data, rv->rdep_len,
-												 SIFT_RDEP_DOMAIN_LOOKUP_MAP, rv->hdr.spec64,
-												 (uint64) dirty->map_hashes.keys[i], NULL, 0,
-												 sift_rdep_mark_bm, &ctx);
-			}
-			(void) sift_plan_budget_charge(budget,
-										   (uint64) (dirty->entity_ids.n + dirty->map_hashes.n) * 64 +
-										   (uint64) ctx.nset * 4);
-		}
-		entry->bm = ctx.bm;
+		entry->bm = palloc0(rv->bm_bits / 8 + 1);
+		for (uint32 l = 0; l < rv->nleaves; l++)
+			route_leaf_mark(&rv->leaves[l], dirty, entry->bm, budget);
 	}
 	MemoryContextSwitchTo(saved);
 	*exact_out = entry->exact;
@@ -311,14 +340,21 @@ route_find_payload(const uint64 *gens, uint32 n, uint64 payload_id)
 bool
 sift_lookup_route_payload_clean(const SiftLookupRouteView *rv, const uint8 *affected_bm, uint64 payload_id)
 {
-	int			idx;
-
 	if (rv == NULL || affected_bm == NULL || payload_id == 0)
 		return false;
-	idx = route_find_payload(rv->payload_gens, rv->hdr.npayloads, payload_id);
-	if (idx < 0)
-		return false;
-	return (affected_bm[idx >> 3] & (1U << (idx & 7))) == 0;
+	for (uint32 l = 0; l < rv->nleaves; l++)
+	{
+		const RouteLeaf *leaf = &rv->leaves[l];
+		const int	idx = route_find_payload(leaf->payload_gens, leaf->hdr.npayloads, payload_id);
+
+		if (idx >= 0)
+		{
+			const uint32 bit = leaf->bm_base + (uint32) idx;
+
+			return (affected_bm[bit >> 3] & (1U << (bit & 7))) == 0;
+		}
+	}
+	return false;
 }
 
 typedef struct LivePayload
@@ -335,6 +371,23 @@ live_payload_cmp(const void *a, const void *b)
 
 	return x < y ? -1 : x > y ? 1 : 0;
 }
+
+typedef struct RouteLive
+{
+	LivePayload *payloads;
+	uint64	   *gens;
+	int32	   *owner;
+	int32	   *ordinal;
+	uint32		n;
+} RouteLive;
+
+typedef struct PriorLeaf
+{
+	SiftDerivedRecord rec;
+	RouteLeaf	leaf;
+	uint32		live;
+	bool		fold;
+} PriorLeaf;
 
 typedef struct RouteRemapCtx
 {
@@ -381,210 +434,234 @@ append_route_record(SiftDerivedBuild *build, const SiftDerivedRecord *rec, bool 
 		sift_spool_rewind(sp);
 }
 
-void
-sift_lookup_route_finish(Relation index, const SiftPreaggIndexSpec *spec,
-						 const SiftDerivedLedger *previous, SiftDerivedBuild *build)
+static void
+carry_route(const SiftDerivedLedger *previous, SiftDerivedBuild *build)
 {
-	SiftDerivedLedger *current = &build->ledger;
-	const SiftDerivedRecord *prev_route;
-	MemoryContext cx, payload_cx, saved;
-	LivePayload *live;
-	uint32		nlive = 0;
 	SiftDerivedRecord item;
-	SiftSpool  *sp = current->output != NULL ? current->output->records : NULL;
-	const SiftDerivedListBuildView *view = build->lookup_view;
-	SiftRdepBuilder rb;
-	bool	   *covered;
-	uint64		spec64;
-	void	   *rdep_buf = NULL;
-	uint64		rdep_len = 0;
+	int			first, n;
 
-	if (spec == NULL || spec->lookup.decl == NULL || current->n == 0 ||
-		sift_meta_resolve_minor(index) < SIFT_F2_FMT_2_4 || !sift_f24_ext_write_allowed())
+	if (previous == NULL)
 		return;
-	prev_route = previous != NULL ? sift_derived_record(previous, SIFT_LOOKUP_ROUTE_SRC_GEN) : NULL;
-	if (build->partial_step)
-	{
-		if (prev_route != NULL)
-			append_route_record(build, prev_route, true);
-		return;
-	}
-	if (view == NULL || view->snapshot == NULL)
-		return;
-	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift lookup route build");
-	payload_cx = sift_mem_allocset_create(cx, "sift lookup route payload");
-	saved = MemoryContextSwitchTo(cx);
-	if (sp != NULL)
-		sift_spool_rewind(sp);
-	if ((uint64) current->n > Max(build->budget / sizeof(LivePayload), (uint64) 4096))
-	{
-		MemoryContextSwitchTo(saved);
-		MemoryContextDelete(cx);
-		return;
-	}
-	live = palloc_array(LivePayload, (Size) current->n);
+	first = route_first(previous);
+	n = route_count(previous, first);
+	for (int i = 0; i < n; i++)
+		append_route_record(build, sift_derived_get(previous, first + i, &item), true);
+}
+
+static bool
+collect_live(const SiftDerivedLedger *current, uint64 budget, RouteLive *live)
+{
+	SiftDerivedRecord item;
+	uint32		n = 0, w = 0;
+
+	if ((uint64) current->n > Max(budget / sizeof(LivePayload), (uint64) 4096))
+		return false;
+	live->payloads = palloc_array(LivePayload, (Size) current->n);
 	for (int i = 0; i < current->n; i++)
 	{
 		const SiftDerivedRecord *r = sift_derived_get(current, i, &item);
 
 		if (sift_derived_is_synthetic_gen(r->link.src_gen) || r->link.derived_gen == 0)
 			continue;
-		live[nlive].derived_gen = r->link.derived_gen;
-		live[nlive].part = r->part;
-		nlive++;
+		live->payloads[n].derived_gen = r->link.derived_gen;
+		live->payloads[n].part = r->part;
+		n++;
 	}
-	if (sp != NULL)
-		sift_spool_rewind(sp);
-	if (nlive == 0)
+	qsort(live->payloads, n, sizeof(LivePayload), live_payload_cmp);
+	for (uint32 i = 0; i < n; i++)
+		if (w == 0 || live->payloads[i].derived_gen != live->payloads[w - 1].derived_gen)
+			live->payloads[w++] = live->payloads[i];
+	live->n = w;
+	live->gens = palloc_array(uint64, Max(w, 1));
+	live->owner = palloc_array(int32, Max(w, 1));
+	live->ordinal = palloc_array(int32, Max(w, 1));
+	for (uint32 i = 0; i < w; i++)
 	{
-		MemoryContextSwitchTo(saved);
-		MemoryContextDelete(cx);
+		live->gens[i] = live->payloads[i].derived_gen;
+		live->owner[i] = -1;
+		live->ordinal[i] = -1;
+	}
+	return w > 0;
+}
+
+static PriorLeaf *
+open_prior_leaves(Relation index, const SiftDerivedLedger *previous, const SiftDerivedListBuildView *view,
+				  RouteLive *live, uint32 *nprior)
+{
+	SiftDerivedRecord item;
+	PriorLeaf  *prior;
+	int			first, n;
+
+	*nprior = 0;
+	if (previous == NULL)
+		return NULL;
+	first = route_first(previous);
+	n = route_count(previous, first);
+	prior = palloc0_array(PriorLeaf, Max(n, 1));
+	for (int i = 0; i < n; i++)
+	{
+		PriorLeaf  *p = &prior[*nprior];
+
+		p->rec = *sift_derived_get(previous, first + i, &item);
+		if (!route_leaf_open(index, &p->rec, view, NULL, &p->leaf))
+			continue;
+		for (uint32 j = 0; j < p->leaf.hdr.npayloads; j++)
+		{
+			const int	ni = route_find_payload(live->gens, live->n, p->leaf.payload_gens[j]);
+
+			if (ni >= 0 && live->owner[ni] < 0)
+			{
+				live->owner[ni] = (int32) *nprior;
+				p->live++;
+			}
+		}
+		(*nprior)++;
+	}
+	return prior;
+}
+
+static uint32
+plan_folds(PriorLeaf *prior, uint32 nprior, const RouteLive *live)
+{
+	uint32		size = 0, kept = 0;
+
+	for (uint32 i = 0; i < live->n; i++)
+		size += live->owner[i] < 0;
+	for (uint32 i = 0; i < nprior; i++)
+		if (prior[i].live == 0 || prior[i].live * 2 < prior[i].leaf.hdr.npayloads)
+		{
+			prior[i].fold = true;
+			size += prior[i].live;
+		}
+	for (uint32 i = nprior; i-- > 0 && size > 0;)
+	{
+		if (prior[i].fold)
+			continue;
+		if (prior[i].live > 2 * size)
+			break;
+		prior[i].fold = true;
+		size += prior[i].live;
+	}
+	for (uint32 i = 0; i < nprior; i++)
+		kept += !prior[i].fold;
+	for (uint32 i = nprior; i-- > 0 && kept + (size > 0) > SIFT_LOOKUP_ROUTE_MAX_LEAVES;)
+		if (!prior[i].fold)
+		{
+			prior[i].fold = true;
+			size += prior[i].live;
+			kept--;
+		}
+	return size;
+}
+
+static void
+add_fresh_payload(Relation index, SiftRdepBuilder *rb, const LivePayload *payload, uint64 spec64, uint32 pidx)
+{
+	SiftPart   *part = sift_part_open_desc(index, &payload->part, SIFT_DERIVED_PART_ID);
+	const SiftSecDirEntry *deps_sec = sift_part_section(part, SEC_LOOKUP_DEPS);
+	uint64		dlen;
+	const char *ddata;
+	SiftLookupDepsHdr dh;
+
+	if (deps_sec == NULL)
+	{
+		sift_rdep_add_i64(rb, SIFT_RDEP_DOMAIN_CANDIDATE_ONLY, 0, 0, pidx);
 		return;
 	}
-	qsort(live, nlive, sizeof(*live), live_payload_cmp);
+	dlen = sift_part_section_length(index, part, deps_sec);
+	ddata = (const char *) sift_part_view_section(index, part, deps_sec);
+	if (sift_deps_sec_validate_header(ddata, dlen, part->hdr.ngranules, spec64) != NULL)
 	{
-		uint32		w = 0;
-
-		for (uint32 i = 0; i < nlive; i++)
-			if (w == 0 || live[i].derived_gen != live[w - 1].derived_gen)
-				live[w++] = live[i];
-		nlive = w;
+		sift_rdep_add_i64(rb, SIFT_RDEP_DOMAIN_CANDIDATE_ONLY, 0, 0, pidx);
+		return;
 	}
-	spec64 = sift_kj_make_spec(view->header.lk_attr_attnum,
-							   view->header.lk_key_attnum[0],
-							   view->header.lk_key_attnum[1]);
-	covered = palloc0_array(bool, nlive);
-	sift_rdep_builder_init(&rb, cx,
-						   Min(Max(build->budget / 2, UINT64CONST(256) * 1024),
-							   UINT64CONST(16) * 1024 * 1024));
-	if (prev_route != NULL && prev_route->link.derived_gen != 0)
+	memcpy(&dh, ddata, sizeof(dh));
+	if ((dh.flags & SIFT_LDEP_HDR_BYPASS_ONLY) != 0)
+		return;
+	if ((dh.flags & SIFT_LDEP_HDR_HAS_RDEP) != 0)
 	{
-		MemoryContext prev_cx = sift_mem_allocset_create(cx, "sift lookup route prev");
-		MemoryContext old_cx = MemoryContextSwitchTo(prev_cx);
-		SiftPart   *ppart = sift_part_open_desc(index, &prev_route->part, SIFT_DERIVED_PART_ID);
-		const SiftSecDirEntry *psec = sift_part_section(ppart, SEC_LOOKUP_ROUTE);
+		uint64		rdep_off = MAXALIGN((uint64) dh.directory_off +
+										(uint64) part->hdr.ngranules * sizeof(SiftLookupDepsSlot) +
+										dh.data_bytes);
+		RouteAddKeyCtx kctx = {.rb = rb, .pidx = pidx};
 
-		if (psec != NULL)
+		if (rdep_off < dlen)
+			sift_rdep_for_each_key(ddata + rdep_off, dlen - rdep_off, route_add_key_cb, &kctx);
+		return;
+	}
+	sift_rdep_add_i64(rb, SIFT_RDEP_DOMAIN_CANDIDATE_ONLY, 0, 0, pidx);
+}
+
+static void
+fold_prior_leaf(SiftRdepBuilder *rb, const PriorLeaf *p, int32 self, const RouteLive *live)
+{
+	int32	   *old_to_new = palloc_array(int32, Max(p->leaf.hdr.npayloads, 1));
+	RouteRemapCtx rctx = {.rb = rb, .old_to_new = old_to_new, .prev_n = p->leaf.hdr.npayloads};
+
+	for (uint32 j = 0; j < p->leaf.hdr.npayloads; j++)
+	{
+		const int	ni = route_find_payload(live->gens, live->n, p->leaf.payload_gens[j]);
+
+		old_to_new[j] = ni >= 0 && live->owner[ni] == self ? live->ordinal[ni] : -1;
+	}
+	if (p->leaf.rdep_data != NULL)
+		sift_rdep_for_each(p->leaf.rdep_data, p->leaf.hdr.rdep_len, route_remap_cb, &rctx);
+	pfree(old_to_new);
+}
+
+static bool
+write_leaf(Relation index, SiftDerivedBuild *build, const SiftDerivedListBuildView *view,
+		   const PriorLeaf *prior, uint32 nprior, RouteLive *live, uint32 size, SiftDerivedRecord *rec)
+{
+	const uint64 spec64 = sift_kj_make_spec(view->header.lk_attr_attnum, view->header.lk_key_attnum[0],
+											view->header.lk_key_attnum[1]);
+	MemoryContext payload_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift lookup route payload");
+	MemoryContext cx = CurrentMemoryContext;
+	SiftRdepBuilder rb;
+	uint64	   *gens = palloc_array(uint64, size);
+	uint32		n = 0;
+	void	   *rdep_buf = NULL;
+	uint64		rdep_len = 0;
+
+	for (uint32 i = 0; i < live->n; i++)
+		if (live->owner[i] < 0 || prior[live->owner[i]].fold)
 		{
-			const uint64 plen = sift_part_section_length(index, ppart, psec);
-			const char *pdata = (const char *) sift_part_view_section(index, ppart, psec);
-			SiftLookupRouteHdr phdr;
-
-			if (sift_lookup_route_validate_header(pdata, plen) == NULL)
-			{
-				memcpy(&phdr, pdata, sizeof(phdr));
-				if (route_hdr_matches_view(&phdr, view))
-				{
-					const uint64 *pgens = (const uint64 *) (pdata + phdr.payloads_off);
-					bool		same = (phdr.npayloads == nlive);
-
-					for (uint32 i = 0; same && i < nlive; i++)
-						if (pgens[i] != live[i].derived_gen)
-							same = false;
-					if (same)
-					{
-						MemoryContextSwitchTo(old_cx);
-						MemoryContextDelete(prev_cx);
-						MemoryContextSwitchTo(saved);
-						MemoryContextDelete(cx);
-						append_route_record(build, prev_route, true);
-						return;
-					}
-					if (phdr.npayloads > 0)
-					{
-						int32	   *old_to_new = palloc_array(int32, phdr.npayloads);
-						uint64	   *new_gens = palloc_array(uint64, nlive);
-
-						for (uint32 i = 0; i < nlive; i++)
-							new_gens[i] = live[i].derived_gen;
-						for (uint32 i = 0; i < phdr.npayloads; i++)
-						{
-							int			ni = route_find_payload(new_gens, nlive, pgens[i]);
-
-							old_to_new[i] = ni;
-							if (ni >= 0)
-								covered[ni] = true;
-						}
-						if (phdr.rdep_len > 0)
-						{
-							RouteRemapCtx rctx = {.rb = &rb, .old_to_new = old_to_new, .prev_n = phdr.npayloads};
-
-							sift_rdep_for_each(pdata + phdr.rdep_off, phdr.rdep_len, route_remap_cb, &rctx);
-						}
-					}
-				}
-			}
+			live->ordinal[i] = (int32) n;
+			gens[n++] = live->gens[i];
 		}
-		MemoryContextSwitchTo(old_cx);
-		MemoryContextDelete(prev_cx);
-	}
-	for (uint32 i = 0; i < nlive && !rb.overflow; i++)
+	Assert(n == size);
+	sift_rdep_builder_init(&rb, cx, Min(Max(build->budget / 2, UINT64CONST(256) * 1024), UINT64CONST(16) * 1024 * 1024));
+	for (uint32 i = 0; i < nprior && !rb.overflow; i++)
+		if (prior[i].fold && prior[i].live > 0)
+			fold_prior_leaf(&rb, &prior[i], (int32) i, live);
+	for (uint32 i = 0; i < live->n && !rb.overflow; i++)
 	{
-		SiftPart   *part;
-		const SiftSecDirEntry *deps_sec;
-
-		if (covered[i])
+		if (live->owner[i] >= 0)
 			continue;
 		MemoryContextSwitchTo(payload_cx);
-		part = sift_part_open_desc(index, &live[i].part, SIFT_DERIVED_PART_ID);
-		deps_sec = sift_part_section(part, SEC_LOOKUP_DEPS);
-		if (deps_sec == NULL)
-			sift_rdep_add_i64(&rb, SIFT_RDEP_DOMAIN_CANDIDATE_ONLY, 0, 0, i);
-		else
-		{
-			const uint64 dlen = sift_part_section_length(index, part, deps_sec);
-			const char *ddata = (const char *) sift_part_view_section(index, part, deps_sec);
-
-			if (sift_deps_sec_validate_header(ddata, dlen, part->hdr.ngranules, spec64) == NULL)
-			{
-				SiftLookupDepsHdr dh;
-
-				memcpy(&dh, ddata, sizeof(dh));
-				if ((dh.flags & SIFT_LDEP_HDR_BYPASS_ONLY) != 0)
-					;			/* all-bypass payload never affected */
-				else if ((dh.flags & SIFT_LDEP_HDR_HAS_RDEP) != 0)
-				{
-					uint64		rdep_off = MAXALIGN((uint64) dh.directory_off +
-													(uint64) part->hdr.ngranules * sizeof(SiftLookupDepsSlot) +
-													dh.data_bytes);
-
-					if (rdep_off < dlen)
-					{
-						RouteAddKeyCtx kctx = {.rb = &rb, .pidx = i};
-
-						sift_rdep_for_each_key(ddata + rdep_off, dlen - rdep_off, route_add_key_cb, &kctx);
-					}
-				}
-				else
-					sift_rdep_add_i64(&rb, SIFT_RDEP_DOMAIN_CANDIDATE_ONLY, 0, 0, i);
-			}
-			else
-				sift_rdep_add_i64(&rb, SIFT_RDEP_DOMAIN_CANDIDATE_ONLY, 0, 0, i);
-		}
+		add_fresh_payload(index, &rb, &live->payloads[i], spec64, (uint32) live->ordinal[i]);
 		MemoryContextSwitchTo(cx);
 		MemoryContextReset(payload_cx);
 	}
 	if (!rb.overflow)
-		rdep_buf = sift_rdep_builder_finish(&rb, nlive, &rdep_len);
-	if (!rb.overflow && (rdep_len == 0 || rdep_buf != NULL))
+		rdep_buf = sift_rdep_builder_finish(&rb, n, &rdep_len);
+	if (rb.overflow || (rdep_len > 0 && rdep_buf == NULL))
+		return false;
 	{
-		uint64		gens_end = sizeof(SiftLookupRouteHdr) + (uint64) nlive * sizeof(uint64);
+		uint64		gens_end = sizeof(SiftLookupRouteHdr) + (uint64) n * sizeof(uint64);
 		uint64		rdep_off = rdep_len > 0 ? MAXALIGN(gens_end) : 0;
 		uint64		total_len = rdep_len > 0 ? rdep_off + rdep_len : gens_end;
 		char	   *sec_buf = palloc0(total_len);
-		SiftLookupRouteHdr *rh = (SiftLookupRouteHdr *) sec_buf;
-		uint64	   *gens_out = (uint64 *) (sec_buf + sizeof(SiftLookupRouteHdr));
 		SiftSecInput sec = {.tag = SEC_LOOKUP_ROUTE, .data = sec_buf, .len = total_len};
 		SiftPartIn	in = {.part_id = SIFT_DERIVED_PART_ID, .level = 1, .ncols = 1,
 			.nrows = 0, .ngranules = 1, .sections = &sec, .nsections = 1,
 			.inline_extent_cap = -1, .compress_sections = true};
-		SiftDerivedRecord rec = {0};
 
-		*rh = (SiftLookupRouteHdr) {
+		*(SiftLookupRouteHdr *) sec_buf = (SiftLookupRouteHdr) {
 			.magic = SIFT_LOOKUP_ROUTE_MAGIC,
 			.version = SIFT_LOOKUP_ROUTE_VERSION,
 			.flags = 0,
-			.npayloads = nlive,
+			.npayloads = n,
 			.payloads_off = sizeof(SiftLookupRouteHdr),
 			.rdep_off = (uint32) rdep_off,
 			.rdep_len = (uint32) rdep_len,
@@ -599,19 +676,85 @@ sift_lookup_route_finish(Relation index, const SiftPreaggIndexSpec *spec,
 			.lookup_jrnl_loc = view->header.lookup_jrnl_loc,
 			.view_hash = compute_view_hash(&view->header, view->where)
 		};
-		for (uint32 i = 0; i < nlive; i++)
-			gens_out[i] = live[i].derived_gen;
+		memcpy(sec_buf + sizeof(SiftLookupRouteHdr), gens, (Size) n * sizeof(uint64));
 		if (rdep_len > 0)
 			memcpy(sec_buf + rdep_off, rdep_buf, rdep_len);
-		in.part_gen = rec.link.derived_gen = sift_manifest_new_gen(index, 1);
-		rec.link.src_gen = SIFT_LOOKUP_ROUTE_SRC_GEN;
-		rec.part = sift_part_write(index, &in);
-		sift_uncommitted_guard_track_part(&build->guard, &rec.part, SIFT_DERIVED_PART_ID);
+		*rec = (SiftDerivedRecord) {0};
+		in.part_gen = rec->link.derived_gen = sift_manifest_new_gen(index, 1);
+		rec->part = sift_part_write(index, &in);
+		sift_uncommitted_guard_track_part(&build->guard, &rec->part, SIFT_DERIVED_PART_ID);
 		sift_lookup_deps_note_written(index, true);
-		MemoryContextSwitchTo(saved);
-		MemoryContextDelete(cx);
+	}
+	return true;
+}
+
+static void
+publish_leaves(SiftDerivedBuild *build, PriorLeaf *prior, uint32 nprior, const SiftDerivedRecord *fresh)
+{
+	uint32		total = fresh != NULL;
+	uint64		src_gen;
+
+	for (uint32 i = 0; i < nprior; i++)
+		total += !prior[i].fold;
+	src_gen = SIFT_LOOKUP_ROUTE_SRC_GEN - total;
+	for (uint32 i = 0; i < nprior; i++)
+		if (!prior[i].fold)
+		{
+			prior[i].rec.link.src_gen = ++src_gen;
+			append_route_record(build, &prior[i].rec, true);
+		}
+	if (fresh != NULL)
+	{
+		SiftDerivedRecord rec = *fresh;
+
+		rec.link.src_gen = ++src_gen;
 		append_route_record(build, &rec, false);
+	}
+}
+
+void
+sift_lookup_route_finish(Relation index, const SiftPreaggIndexSpec *spec,
+						 const SiftDerivedLedger *previous, SiftDerivedBuild *build)
+{
+	SiftDerivedLedger *current = &build->ledger;
+	SiftSpool  *sp = current->output != NULL ? current->output->records : NULL;
+	const SiftDerivedListBuildView *view = build->lookup_view;
+	MemoryContext cx, saved;
+	RouteLive	live = {0};
+	PriorLeaf  *prior;
+	uint32		nprior, size;
+	SiftDerivedRecord fresh;
+	bool		found;
+
+	if (spec == NULL || spec->lookup.decl == NULL || current->n == 0 ||
+		sift_meta_resolve_minor(index) < SIFT_F2_FMT_2_4 || !sift_f24_ext_write_allowed())
 		return;
+	if (build->partial_step)
+	{
+		carry_route(previous, build);
+		return;
+	}
+	if (view == NULL || view->snapshot == NULL)
+		return;
+	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift lookup route build");
+	saved = MemoryContextSwitchTo(cx);
+	if (sp != NULL)
+		sift_spool_rewind(sp);
+	found = collect_live(current, build->budget, &live);
+	if (sp != NULL)
+		sift_spool_rewind(sp);
+	if (found)
+	{
+		prior = open_prior_leaves(index, previous, view, &live, &nprior);
+		size = plan_folds(prior, nprior, &live);
+		if (size > 0 && write_leaf(index, build, view, prior, nprior, &live, size, &fresh))
+			publish_leaves(build, prior, nprior, &fresh);
+		else
+		{
+			for (uint32 i = 0; size > 0 && i < nprior; i++)
+				prior[i].fold = false;
+			publish_leaves(build, prior, nprior, NULL);
+		}
 	}
 	MemoryContextSwitchTo(saved);
 	MemoryContextDelete(cx);
