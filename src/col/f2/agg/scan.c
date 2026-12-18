@@ -965,11 +965,7 @@ sift_agg_scan_morsel(SiftAggScan *s, SiftAggGroup *into, const SiftParPartHdr *h
 	s->all_visible = false;
 }
 
-void
-sift_agg_scan_unmatched(SiftAggScan *s)
-{
-	sift_agg_pipe_finish(s->pipe);
-}
+void sift_agg_scan_unmatched(SiftAggScan *s) { sift_agg_pipe_finish(s->pipe); }
 
 void
 sift_agg_scan_end(SiftAggScan *s)
@@ -977,12 +973,7 @@ sift_agg_scan_end(SiftAggScan *s)
 	sift_agg_preagg_finish(s->preagg, s->spec, s->scan != NULL ? s->host : NULL, s->emit != NULL && s->rows == NULL && !sift_agg_spec_distinct(s->spec), s->stats->grans - s->grans0);
 	if (s->scan == NULL)
 		sift_f2_store_scan_close(s->store_scan);
-	else
-	{
-		index_endscan(s->scan);
-		sift_agg_vis_free(&s->vis);
-		sift_agg_vet_end(&s->vet);
-	}
+	else { index_endscan(s->scan); sift_agg_vis_free(&s->vis); sift_agg_vet_end(&s->vet); }
 	sift_f2_agg_scan_end(s);
 	pfree(s->leaves);
 	pfree(s);
@@ -995,10 +986,7 @@ sift_agg_scan_rows(const SiftAggSpec *spec, SiftAggRows *rows, SiftAggGroup *tot
 	AggScan		s = {.spec = spec,.rows = rows,.group = totals,.stats = stats,.router = router};
 
 	if (spec->ext != NULL && spec->ext->unnest)
-	{
-		sift_agg_unnest_scan_rows(spec, rows, totals, star, heap, index, keys, nkeys, snap, router, stats);
-		return;
-	}
+	{ sift_agg_unnest_scan_rows(spec, rows, totals, star, heap, index, keys, nkeys, snap, router, stats); return; }
 	if (index == NULL)
 		sift_f2_agg_scan_table_run(&s, heap, quals, snap, NULL, 0, star, next_chunk, chunk_arg);
 	else

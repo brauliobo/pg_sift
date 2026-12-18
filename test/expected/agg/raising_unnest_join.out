@@ -888,8 +888,8 @@ SELECT c.* FROM unnest(ARRAY['p3r', 'p3r1']) t, (VALUES
  p3r: RIGHT JOIN keyed on a cast beside an inner join that drops the row  | f    | t    | [{"kind": "k0", "name": "n2", "count": 1}, {"kind": "k0", "name": "n5", "count": 1}, {"kin
  p3r: two LEFT JOINs keyed on raising expressions                         | f    | t    | 22P02 invalid input syntax for type integer: "bad"
  p3r: raising key of a dimension, no fact row                             | f    | t    | no rows
- p3r: WHERE EXISTS beside an inner join PostgreSQL may run first          | f    | t    | [{"kind": "k1", "count": 41}]
- p3r: WHERE NOT EXISTS beside an inner join PostgreSQL may run first      | f    | t    | [{"kind": "k1", "count": 63}]
+ p3r: WHERE EXISTS beside an inner join PostgreSQL may run first          | t    | t    | [{"kind": "k1", "count": 41}]
+ p3r: WHERE NOT EXISTS beside an inner join PostgreSQL may run first      | t    | t    | [{"kind": "k1", "count": 63}]
  p3r: LEFT JOIN of a UNION, a key the WHERE makes constant                | t    | t    | [{"kind": "k1", "count": 8}]
  p3r: JOIN of a UNION, a key the WHERE makes constant                     | t    | t    | [{"kind": "k1", "count": 8}]
  p3r1: FILTER, EXISTS AND NOT EXISTS of one unnest                        | t    | t    | [{"n": 99}]
@@ -1045,7 +1045,7 @@ SELECT * FROM check_query('raising division beside a one-row dimension probed by
  SELECT d.tag, count(*) FROM facts_one_key f JOIN one_dim d ON f.k = d.id WHERE 100 / (f.v - 1) > 0 GROUP BY 1 $q$);
                                   label                                   | scan | same |          outcome           
 --------------------------------------------------------------------------+------+------+----------------------------
- raising division beside a one-row dimension probed by the sift_col index | f    | t    | [{"tag": "a", "count": 1}]
+ raising division beside a one-row dimension probed by the sift_col index | t    | t    | [{"tag": "a", "count": 1}]
 (1 row)
 
 -- Each statement with the aggregate scan on and off as it is planned (the table scans on): whether the plan has a Sift node, the same answer, and the answer
@@ -1101,8 +1101,8 @@ SELECT c.* FROM unnest(ARRAY['fe_first', 'fe_late', 'fe_first_c', 'fe_late_c', '
 ------------------------------------------+------+------+-------------------------------------------------
  fe_first: hash join, fresh statistics    | t    | t    | ERR 22012 division by zero
  fe_late: hash join, fresh statistics     | t    | t    | []
- fe_first_c: hash join, fresh statistics  | f    | t    | []
- fe_late_c: hash join, fresh statistics   | f    | t    | []
+ fe_first_c: hash join, fresh statistics  | t    | t    | []
+ fe_late_c: hash join, fresh statistics   | t    | t    | []
  fe_first1: hash join, fresh statistics   | t    | t    | ERR 22012 division by zero
  fe_late1: hash join, fresh statistics    | t    | t    | []
  fe_first_c1: hash join, fresh statistics | f    | t    | []
@@ -1133,16 +1133,16 @@ SELECT c.* FROM unnest(ARRAY['fe_first', 'fe_late', 'fe_first_c', 'fe_late_c', '
  fe_late_c1: hash join, NOT EXISTS        | f    | t    | []
  fe_first: semi join                      | t    | t    | ERR 22012 division by zero
  fe_late: semi join                       | t    | t    | [{"count": 0}]
- fe_first_c: semi join                    | f    | t    | [{"count": 0}]
- fe_late_c: semi join                     | f    | t    | [{"count": 0}]
+ fe_first_c: semi join                    | t    | t    | [{"count": 0}]
+ fe_late_c: semi join                     | t    | t    | [{"count": 0}]
  fe_first1: semi join                     | t    | t    | ERR 22012 division by zero
  fe_late1: semi join                      | t    | t    | [{"count": 0}]
  fe_first_c1: semi join                   | f    | t    | [{"count": 0}]
  fe_late_c1: semi join                    | f    | t    | [{"count": 0}]
  fe_first: Top-N                          | t    | t    | ERR 22012 division by zero
  fe_late: Top-N                           | t    | t    | []
- fe_first_c: Top-N                        | f    | t    | []
- fe_late_c: Top-N                         | f    | t    | []
+ fe_first_c: Top-N                        | t    | t    | []
+ fe_late_c: Top-N                         | t    | t    | []
  fe_first1: Top-N                         | t    | t    | ERR 22012 division by zero
  fe_late1: Top-N                          | t    | t    | []
  fe_first_c1: Top-N                       | f    | t    | []

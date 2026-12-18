@@ -225,7 +225,7 @@ SELECT q, same(q), scan_counts(q) FROM (VALUES
  SELECT count(*) FROM maps WHERE metrics @> '{"k": -5}'                                                                     | same: (0)          | pruned 0, reread 0
  SELECT count(*) FROM maps WHERE NOT metrics @> '{"k": 5}'                                                                  | same: (14288)      | pruned 0, reread 0
  SELECT count(*) FROM maps WHERE (metrics @> '{"k": 5}') IS NOT TRUE                                                        | same: (14289)      | pruned 0, reread 0
- SELECT count(*) FILTER (WHERE metrics @> '{"k": 5}') || '/' || count(*) FILTER (WHERE NOT metrics @> '{"k": 5}') FROM maps | same: (5714/14288) | pruned -, reread 0
+ SELECT count(*) FILTER (WHERE metrics @> '{"k": 5}') || '/' || count(*) FILTER (WHERE NOT metrics @> '{"k": 5}') FROM maps | same: (5714/14288) | pruned 0, reread 0
 (6 rows)
 
 DROP TABLE facts, length_q, items, measures, analysis, maps;

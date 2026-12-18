@@ -923,115 +923,67 @@ host_leaves(Relation host, bool table)
 	return (UnLeaves) {.schema = r->schema,.first = r->first,.key_leaf = sift_f2_rel(host)->key_leaf};
 }
 
-static void
-unnest_open_run(UnRun *u, const SiftAggSpec *spec, SiftAggGroup *g, SiftAggRows *rows, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, SiftAggScanStats *stats,
-				SiftAggStarRun *star)
+void
+sift_f2_unnest_open_run(UnRun *u, const SiftAggSpec *spec, SiftAggGroup *g, SiftAggRows *rows, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, SiftAggScanStats *stats,
+						SiftAggStarRun *star)
 {
 	UnLeaves	r;
 
 	*u = (UnRun) {.host = index != NULL ? index : heap,.table = index == NULL,.snap = snap,.star = star,.rows = rows,.budget = sift_agg_group_exec_budget(g)};
 	r = host_leaves(u->host, u->table);
 	unrun_init(u, spec, heap, stats);
-	sift_f2_unnest_setup_cols(u, &r);
-	setup_clauses(u, &r);
-	sift_f2_unnest_setup_bq(u, &r);
-	setup_pipe(u, &r, g, star);
-	sift_f2_unnest_dict_open(u);
-	unrun_buffers(u);
-	sift_agg_vet_begin(&u->vet, heap, snap, stats);
-	sift_agg_vis_open(&u->vis, &u->vet, index);
+	sift_f2_unnest_setup_cols(u, &r); setup_clauses(u, &r); sift_f2_unnest_setup_bq(u, &r);
+	setup_pipe(u, &r, g, star); sift_f2_unnest_dict_open(u); unrun_buffers(u);
+	sift_agg_vet_begin(&u->vet, heap, snap, stats); sift_agg_vis_open(&u->vis, &u->vet, index);
 	u->ps = pull_spec(u);
-	for (int i = 0; i < u->ncols; i++)
-		u->pcol[i] = i;
+	for (int i = 0; i < u->ncols; i++) u->pcol[i] = i;
 	if (!u->table)
 	{
 		const SiftUnnestQualsState qs = sift_f2_unnest_where_preds(u, &r, keys, nkeys, &u->ps);
 
-		u->where_preds = qs == SIFT_UNNEST_QUALS_EXACT;
-		u->where_empty = qs == SIFT_UNNEST_QUALS_EMPTY;
+		u->where_preds = qs == SIFT_UNNEST_QUALS_EXACT; u->where_empty = qs == SIFT_UNNEST_QUALS_EMPTY;
 	}
-	if (!u->where_empty)
-		sift_f2_unnest_star_zones(u, &r, &u->ps);
+	if (!u->where_empty) sift_f2_unnest_star_zones(u, &r, &u->ps);
 	sift_f2_unnest_elem_preds(u, &r, star, &u->ps);
 }
 
-void
-sift_f2_unnest_open(UnRun *u, const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, SiftAggScanStats *stats,
-					SiftAggStarRun *star)
+void sift_f2_unnest_open(UnRun *u, const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, SiftAggScanStats *stats, SiftAggStarRun *star)
+{ sift_f2_unnest_open_run(u, spec, g, NULL, heap, index, keys, nkeys, snap, stats, star); }
+
+void sift_f2_unnest_pull_begin(UnRun *u, SiftAggMapPreagg *map, Snapshot snap)
 {
-	unnest_open_run(u, spec, g, NULL, heap, index, keys, nkeys, snap, stats, star);
+	if (map != NULL) u->ps.plan = sift_agg_map_preagg_cover(map, snap, &u->ps.skip_gens, &u->ps.nskip_gens);
+	u->ps.gran_sink = map != NULL ? sift_agg_map_preagg_try_granule : NULL;
+	u->ps.gran_arg = map;
+	u->pull = sift_f2_pull_begin(u->host, snap, &u->ps);
 }
 
-void
-sift_f2_unnest_pull_end(UnRun *u)
-{
-	sift_f2_unnest_count_grans(u, &(SiftF2PullStats) {0});
-	sift_f2_pull_end(u->pull);
-}
+void sift_f2_unnest_pull_end(UnRun *u) { sift_f2_unnest_count_grans(u, &(SiftF2PullStats) {0}); sift_f2_pull_end(u->pull); }
 
 void
 sift_agg_unnest_run(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, const struct SiftScopeRouter *router,
 					SiftAggScanStats *stats, SiftAggStarRun *star)
 {
-	UnRun		run;
-	UnRun	   *u = &run;
+	UnRun		run, *u = &run;
 	SiftAggMapPreagg *map;
 	const SiftF2ExtBatch *b;
 
 	sift_f2_unnest_open(u, spec, g, heap, index, keys, nkeys, snap, stats, star);
 	if (!u->where_empty && (star == NULL || !sift_agg_star_joins_none(star)))
 	{
-		u->ps.router = router;
-		sift_f2_unnest_xtest_open(u);
+		u->ps.router = router; sift_f2_unnest_xtest_open(u);
 		map = sift_agg_map_preagg_begin(u);
-		if (map != NULL)
-			u->ps.plan = sift_agg_map_preagg_cover(map, snap, &u->ps.skip_gens, &u->ps.nskip_gens);
-		u->ps.gran_sink = map != NULL ? sift_agg_map_preagg_try_granule : NULL;
-		u->ps.gran_arg = map;
-		u->pull = sift_f2_pull_begin(u->host, snap, &u->ps);
-		if (map == NULL && star != NULL)
-		{
-			sift_agg_star_open_raw(star);
-			sift_agg_star_attach(star, u->pipe);
-		}
+		sift_f2_unnest_pull_begin(u, map, snap);
+		if (map == NULL && star != NULL) { sift_agg_star_open_raw(star); sift_agg_star_attach(star, u->pipe); }
 		if (map != NULL || !unnest_par(u, g))
 			while ((b = sift_f2_pull_next(u->pull)) != NULL)
 			{
 				CHECK_FOR_INTERRUPTS();
-				if (star != NULL)
-				{
-					sift_agg_star_open_raw(star);
-					sift_agg_star_attach(star, u->pipe);
-				}
+				if (star != NULL) { sift_agg_star_open_raw(star); sift_agg_star_attach(star, u->pipe); }
 				sift_f2_unnest_batch(u, b);
 			}
 		sift_f2_unnest_pull_end(u);
-		if (map != NULL)
-			sift_agg_map_preagg_end(map);
-	}
-	sift_f2_unnest_close(u);
-}
-
-void
-sift_agg_unnest_scan_rows(const SiftAggSpec *spec, SiftAggRows *rows, SiftAggGroup *totals, SiftAggStarRun *star, Relation heap, Relation index, ScanKey keys, int nkeys,
-						  Snapshot snap, const struct SiftScopeRouter *router, SiftAggScanStats *stats)
-{
-	UnRun		run;
-	UnRun	   *u = &run;
-	const SiftF2ExtBatch *b;
-
-	unnest_open_run(u, spec, totals, rows, heap, index, keys, nkeys, snap, stats, star);
-	if (!u->where_empty && (star == NULL || !sift_agg_star_joins_none(star)))
-	{
-		u->ps.router = router;
-		sift_f2_unnest_xtest_open(u);
-		u->pull = sift_f2_pull_begin(u->host, snap, &u->ps);
-		while ((b = sift_f2_pull_next(u->pull)) != NULL)
-		{
-			CHECK_FOR_INTERRUPTS();
-			sift_f2_unnest_batch(u, b);
-		}
-		sift_f2_unnest_pull_end(u);
+		if (map != NULL) sift_agg_map_preagg_end(map);
 	}
 	sift_f2_unnest_close(u);
 }

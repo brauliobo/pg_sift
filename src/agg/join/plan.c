@@ -985,18 +985,15 @@ try_facts(PlannerInfo *root, RelOptInfo *output_rel, const JoinStmt *js)
 void sift_agg_join_rows_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, uint32 k, Relids cut)
 { try_facts(root, output_rel, &(const JoinStmt) {.input_rel = input_rel,.topk = k,.cut = cut}); }
 
-void
-sift_agg_lookup_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs)
+void sift_agg_lookup_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs)
 {
 	double	   *charge;
 	Relids		cut;
 
 	if (input_rel->reloptkind != RELOPT_JOINREL && !sift_agg_exists_in_stmt(input_rel, output_rel, extra)) return;
-	charge = palloc(root->simple_rel_array_size * sizeof(double));
-	cut = sift_agg_join_cut_rels(root, output_rel);
+	charge = palloc(root->simple_rel_array_size * sizeof(double)); cut = sift_agg_join_cut_rels(root, output_rel);
 	for (int r = 0; r < root->simple_rel_array_size; r++) charge[r] = 1.0;
 	if (input_rel->reloptkind == RELOPT_JOINREL) sift_agg_star_upper_paths(root, input_rel, output_rel, extra, group_exprs, charge, cut);
-	if (sift_agg_plan_query_ok(root, output_rel))
-		try_facts(root, output_rel, &(const JoinStmt) {.input_rel = input_rel,.extra = extra,.group_exprs = group_exprs,.charge = charge,.cut = cut});
+	if (sift_agg_plan_query_ok(root, output_rel)) try_facts(root, output_rel, &(const JoinStmt) {.input_rel = input_rel,.extra = extra,.group_exprs = group_exprs,.charge = charge,.cut = cut});
 	pfree(charge);
 }

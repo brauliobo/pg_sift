@@ -31,9 +31,9 @@ agg/cost/card_est.c	loop	hist_cdf_le joint_ndv_find mcv_find mcv_sum scope_probe
 agg/cost/card_est.c	loop*10	estimate
 agg/cost/card_est.c	loop*2	sift_card_ndv_multi sift_card_scope_rows
 agg/cost/card_est.c	loop*5	joint_backoff
-agg/cost/cost.c	loop	cheap_native_path sift_agg_aggs_row_cost unwrap_dim_scan
-agg/cost/cost.c	loop*2	sift_agg_two_shared_savings
-agg/cost/cost.c	loop*3	sift_agg_spec_ncols_read sift_agg_two_dim_cost
+agg/cost/cost.c	loop	cheap_native_path sift_agg_aggs_row_cost sift_agg_two_shared_savings unwrap_dim_scan
+agg/cost/cost.c	loop*2	sift_agg_two_dim_cost
+agg/cost/cost.c	loop*3	sift_agg_spec_ncols_read
 agg/cost/cost.c	loop*4	dim_has_lazy_btree
 agg/cost/key_share.c	loop	plain_var sift_agg_cte_root subquery_limit
 agg/cost/lookup_guess.c	loop	lookup_counted scan_filtered_bases
@@ -495,7 +495,7 @@ agg/join/push.c	allocate loop	small_side values_array
 agg/join/push.c	callback	push_begin push_end push_exec push_explain push_rescan
 agg/join/push.c	loop	fact_probe index_pos push_run safe_now_ts_op sift_agg_join_push_paths
 agg/join/raise_dims.c	loop	sift_agg_join_dim_quals_raise
-agg/join/raise_order.c	loop	dim_quals_raise_unsafe dim_raises drops_beside has_uncovered_emptying_dim index_key pre_derive_raises raising_reordered sift_agg_join_rows_quiet
+agg/join/raise_order.c	loop	dim_quals_raise_unsafe dim_raises drops_beside has_uncovered_emptying_dim index_key path_sorts_all pre_derive_raises raising_reordered sift_agg_join_fact_empty_reads sift_agg_join_rows_quiet
 agg/join/raise_order.c	loop*2	dim_key_raises lateral_drops_raising memoize_params_may_raise memoize_probe_safe probe_raises_unsafe star_filter_covers_cut
 agg/join/raise_order.c	loop*3	sift_agg_join_raise_order_ok
 agg/join/raise_order.c	loop*4	piped_derive_order_unsafe post_lateral_rels
@@ -798,9 +798,11 @@ agg/pipe.c	allocate*2 loop	keep_unmatched
 agg/pipe.c	allocate*2 loop*5	expand_on
 agg/pipe.c	allocate*5 loop	batch_new
 agg/pipe.c	loop	count_active gather_payload gather_pre_match key_expr_vec_bs keys_computed mark_kept mask_any_active pairs_pass pairs_reach probe_dim reach_groups_bs restrict_part series_stage sift_agg_pipe_clone sift_agg_pipe_finish sift_agg_pipe_run sift_agg_vec_col sift_agg_vec_fclause stage
-agg/pipe.c	loop*2	expand pairs_of resid_levels semi_once sift_agg_gate_reads sift_agg_pipe_cells sift_agg_pipe_dist_cells update_groups
+agg/pipe.c	loop*2	expand pairs_of resid_levels semi_once update_groups
 agg/pipe.c	loop*3	sift_agg_pipe_unmatched
 agg/pipe.c	loop*6	check_filter_raises reach_groups_rowwise
+agg/pipe.h	allocate loop*2	sift_agg_pipe_filter_raising
+agg/pipe_gate.c	loop*2	sift_agg_gate_reads sift_agg_pipe_cells sift_agg_pipe_dist_cells
 agg/plan/adaptive_keys.c	loop	build_adaptive_query routed_arms_valid sift_agg_adaptive_branch unique_route_cte_name
 agg/plan/adaptive_keys.c	loop*3	cte_outputs_match
 agg/plan/all_rewrite.c	loop	expr_proven_notnull strip_key
@@ -1124,7 +1126,7 @@ agg/star/leaves.c	loop*2	bitmap_preds
 agg/star/plan.c	loop	add_key dim_expr_strict_on_nulls dim_of dims_dominated guessed_keys key_prune probing_col star_add_fn try_facts
 agg/star/plan.c	loop*2	hoist_dim_expr plan_dims seed_dims sift_agg_compile_snap sift_agg_dim_project_pexprs sift_agg_star_column
 agg/star/plan.c	loop*3	sift_agg_compile_restore
-agg/star/plan.c	loop*5	try_fact
+agg/star/plan.c	loop*7	try_fact
 agg/star/probe.c	allocate	sift_star_cursor_init
 agg/star/probe.c	loop	free_cells key_matches key_slot probe_dict_single probe_memo_eligible probe_memo_key sift_star_apply sift_star_dict_hash sift_star_dim_splits sift_star_expand sift_star_gather_bits sift_star_gather_datum sift_star_gather_str sift_star_probe sift_star_probe_i64 sift_star_probe_part sift_star_range_hits sift_star_row_part slot_first
 agg/star/probe.c	loop*2	probe_memo
@@ -1282,7 +1284,6 @@ agg/unnest/month_shift.c	loop	sift_agg_month_invariant_derive
 agg/unnest/month_shift.c	loop*3	sift_agg_ldim_keys_unique
 agg/unnest/pairs.c	allocate	sift_un_late_fn_gate
 agg/unnest/pairs.c	allocate loop	emit_late_pair sift_un_pair_buf_push
-agg/unnest/pairs.c	allocate loop*2	filter_raising
 agg/unnest/pairs.c	allocate*2 loop	pair_buf_init
 agg/unnest/pairs.c	allocate*3 loop	sift_un_pairs_new
 agg/unnest/pairs.c	callback	raise_read reach_late
@@ -3115,17 +3116,17 @@ col/f2/agg/map_preagg.c	allocate*3 loop*10	fold_dist_cells
 col/f2/agg/map_preagg.c	allocate*6 loop	build_cell_plan
 col/f2/agg/map_preagg.c	loop	cell_dims cell_passes sift_agg_map_preagg_end
 col/f2/agg/map_preagg.c	loop*2	batch_reset emit_cells fold_cells fold_dist_one push_bins
-col/f2/agg/map_preagg.c	loop*3	map_try_bound
+col/f2/agg/map_preagg.c	loop*3	sift_agg_map_try_bound
 col/f2/agg/map_preagg.c	loop*4	push_dist_bin
 col/f2/agg/map_preagg.c	loop*5	fold_cell_one
 col/f2/agg/map_preagg.c	loop*6	prep_batch
-col/f2/agg/map_preagg_bind.c	allocate	materialize_lazy_stored
+col/f2/agg/map_preagg_bind.c	allocate	sift_agg_map_materialize_lazy_stored
 col/f2/agg/map_preagg_bind.c	allocate loop*2	bind_bins
 col/f2/agg/map_preagg_bind.c	allocate loop*3	sift_agg_map_list_lookup_init
 col/f2/agg/map_preagg_bind.c	allocate*2 loop	sift_agg_map_open_stored
-col/f2/agg/map_preagg_bind.c	allocate*2 loop*3	bind_payload
+col/f2/agg/map_preagg_bind.c	allocate*2 loop*3	sift_agg_map_bind_payload
 col/f2/agg/map_preagg_bind.c	allocate*5 loop	bind_cubes
-col/f2/agg/map_preagg_bind.c	loop	bin_aggs bind_aggs bind_payload_cb
+col/f2/agg/map_preagg_bind.c	loop	bin_aggs bind_aggs
 col/f2/agg/map_preagg_bind.c	loop*2	cached_map_preagg_spec plan_cube_covers_preds
 col/f2/agg/map_preagg_bind.c	loop*3	bin_filters bind_dims
 col/f2/agg/map_preagg_bind.c	loop*4	lazy_cand_viable_granule
@@ -3147,7 +3148,7 @@ col/f2/agg/map_preagg_emit.c	loop*8	sift_agg_map_build_read_spec
 col/f2/agg/map_preagg_kmap.c	allocate loop*4	inj_check_cell
 col/f2/agg/map_preagg_kmap.c	allocate*2 loop*4	chain_distinct_ok
 col/f2/agg/map_preagg_kmap.c	allocate*5 loop*4	sift_agg_map_dim_kmap_gran_injective
-col/f2/agg/map_preagg_kmap.c	loop	pay_row_eq pay_row_hash row_ctx_eq sift_agg_map_dim_close sift_agg_map_kmap_fold_cell
+col/f2/agg/map_preagg_kmap.c	loop	bind_payload_cb pay_row_eq pay_row_hash row_ctx_eq sift_agg_map_dim_close sift_agg_map_kmap_fold_cell
 col/f2/agg/map_preagg_kmap.c	loop*2	collect_kmap_keys
 col/f2/agg/map_preagg_kmap.c	loop*3	sift_agg_kmap_dim_keys_unique sift_agg_map_dim_kdim_first
 col/f2/agg/map_preagg_kmap.c	loop*4	kmap_col_depends
@@ -3294,7 +3295,7 @@ col/f2/agg/scan.c	allocate loop*5	setup_derived
 col/f2/agg/scan.c	allocate*3 loop	sift_f2_agg_scan_setup
 col/f2/agg/scan.c	allocate*3 loop*12	setup_pipe
 col/f2/agg/scan.c	allocate*3 loop*8	setup_spec
-col/f2/agg/scan.c	callback	sift_agg_scan_begin sift_agg_scan_end sift_agg_scan_morsel sift_agg_scan_rows sift_agg_scan_run_ext sift_agg_scan_unmatched
+col/f2/agg/scan.c	callback	sift_agg_scan_begin sift_agg_scan_end sift_agg_scan_morsel sift_agg_scan_rows sift_agg_scan_run_ext
 col/f2/agg/scan.c	loop	col_for lane_cols scan_run scan_set_rows_bound sift_f2_agg_bin_keys sift_f2_agg_flush_grans sift_f2_agg_rows_bound_leaf sift_f2_agg_sink zone_offer
 col/f2/agg/scan.c	loop*2	part_dict_offer
 col/f2/agg/scan_arms.c	allocate*2 loop*6	sift_agg_scan_run_arms
@@ -3302,18 +3303,18 @@ col/f2/agg/scan_arms.c	callback loop	arms_mask
 col/f2/agg/scan_arms.c	loop*3	arms_sink
 col/f2/agg/scan_fill.c	allocate	sift_f2_agg_fill_one_col
 col/f2/agg/scan_fill.c	allocate loop	sift_f2_agg_dict_leaves sift_f2_agg_fill_exceptions
-col/f2/agg/scan_fill.c	allocate loop*2	pipe_filter_raising
 col/f2/agg/scan_fill.c	allocate loop*4	sift_f2_agg_cols_setup
-col/f2/agg/scan_fill.c	allocate loop*5	derive_joined
-col/f2/agg/scan_fill.c	callback	raise_late_row
-col/f2/agg/scan_fill.c	loop	bool_texts count_rereads ensure_stage_leaves fill_held fill_presence fill_stage_cols join_derive key_raising mask_count sift_f2_agg_ensure_col_leaves sift_f2_agg_fill_cols sift_f2_agg_fill_score sift_f2_agg_fill_type sift_f2_agg_raise_kept sift_f2_agg_refuse_nans
-col/f2/agg/scan_fill.c	loop*2	any_null derived_raising gate_raises gate_rows join_raising sift_f2_agg_raise_at sift_f2_agg_raises vec_raising
-col/f2/agg/scan_fill.c	loop*3	groups_raising sift_f2_agg_fill_col sift_f2_agg_pipe_raises text_views
+col/f2/agg/scan_fill.c	loop	bool_texts count_rereads ensure_stage_leaves fill_held fill_presence fill_stage_cols mask_count sift_f2_agg_ensure_col_leaves sift_f2_agg_fill_cols sift_f2_agg_fill_score sift_f2_agg_fill_type sift_f2_agg_raise_kept sift_f2_agg_refuse_nans
+col/f2/agg/scan_fill.c	loop*2	any_null gate_raises gate_rows sift_f2_agg_raise_at sift_f2_agg_raises
+col/f2/agg/scan_fill.c	loop*3	sift_f2_agg_fill_col sift_f2_agg_pipe_raises text_views
 col/f2/agg/scan_fill.c	loop*4	fcol_gate_rows promote_vec_stage
 col/f2/agg/scan_fill.c	loop*8	sift_f2_agg_fold_prepare
 col/f2/agg/scan_filter.c	allocate loop*12	sift_f2_agg_filter_proof_setup
-col/f2/agg/scan_filter.c	loop	sift_f2_agg_batch_prove_filters sift_f2_agg_fill_elided_slice
-col/f2/agg/scan_filter.c	loop*2	clause_zone_all_true
+col/f2/agg/scan_filter.c	allocate loop*5	derive_joined
+col/f2/agg/scan_filter.c	callback	raise_late_row
+col/f2/agg/scan_filter.c	loop	join_derive key_raising sift_f2_agg_batch_prove_filters sift_f2_agg_fill_elided_slice
+col/f2/agg/scan_filter.c	loop*2	clause_zone_all_true derived_raising join_raising vec_raising
+col/f2/agg/scan_filter.c	loop*3	groups_raising sift_f2_agg_cut_equi_filter
 col/f2/agg/scan_filter.c	loop*4	mark_vec_non_filter
 col/f2/agg/scan_plan.c	allocate callback	sift_agg_scan_plan
 col/f2/agg/scan_plan.c	callback	sift_agg_scan_morsel_begin sift_agg_scan_morsel_stream sift_agg_scan_plan_stream
@@ -3453,7 +3454,7 @@ col/f2/agg/two_preagg_derived.c	allocate loop*2	bind_cubes
 col/f2/agg/two_preagg_derived.c	loop	bind_aggs bind_payload_cb output_for_col output_for_pay
 col/f2/agg/two_preagg_derived.c	loop*2	bind_dims bind_payload outputs_match
 col/f2/agg/two_preagg_derived.c	loop*3	sift_derived_list_gran_ok
-col/f2/agg/two_preagg_derived_keys.c	loop	append_pair_matches const_entity_matches entity_key_matches entity_scan_pk_eq join_clause_equiv_slot quals_have_pk_eq two_preagg_derived_keys_match
+col/f2/agg/two_preagg_derived_keys.c	loop	append_pair_matches const_entity_matches entity_key_matches entity_scan_pk_eq quals_have_pk_eq two_preagg_derived_keys_match
 col/f2/agg/two_preagg_int.h	loop	two_bin_count_sum
 col/f2/agg/two_preagg_int.h	loop*3	two_preagg_sort_stored
 col/f2/agg/two_preagg_l0.c	allocate*6 loop*4	two_preagg_prepare_slab_fanout
@@ -3559,7 +3560,7 @@ col/f2/agg/unnest/path.c	allocate	collect_bound
 col/f2/agg/unnest/path.c	loop*4	sift_f2_unnest_path_recheck
 col/f2/agg/unnest/rows.c	allocate loop	sift_f2_unnest_pre_vet_add
 col/f2/agg/unnest/rows.c	allocate*2	ensure_parent_match
-col/f2/agg/unnest/rows.c	loop	count_active count_mask_bits fact_keys pre_vet_plain_col pre_vet_vec_slot sift_f2_unnest_drop_failed sift_f2_unnest_star_parent_left
+col/f2/agg/unnest/rows.c	loop	count_active count_mask_bits fact_keys pre_vet_plain_col pre_vet_vec_slot sift_agg_unnest_scan_rows sift_f2_unnest_drop_failed sift_f2_unnest_star_parent_left
 col/f2/agg/unnest/rows.c	loop*2	sift_f2_unnest_restrict_pre_vet
 col/f2/agg/unnest/rows.c	loop*3	sift_f2_unnest_restrict_quals sift_f2_unnest_star_filter
 col/f2/agg/unnest/run.c	allocate	batch_keep sift_f2_unnest_materialize_dict
@@ -3573,7 +3574,7 @@ col/f2/agg/unnest/run.c	allocate*6 loop	unrun_buffers
 col/f2/agg/unnest/run.c	callback	fact_index par_redo
 col/f2/agg/unnest/run.c	callback loop	par_elem_keep par_fold_slot sift_agg_unnest_run
 col/f2/agg/unnest/run.c	callback loop*2	par_next_batch
-col/f2/agg/unnest/run.c	loop	active_elem_span par_columns par_plain prep_test_cols presence_column sift_f2_unnest_close sift_f2_unnest_open stream_init unnest_par
+col/f2/agg/unnest/run.c	loop	active_elem_span par_columns par_plain prep_test_cols presence_column sift_f2_unnest_close sift_f2_unnest_open_run stream_init unnest_par
 col/f2/agg/unnest/run.c	loop*2	compute_columns elem_col_in_distinct emit_tested par_fold_heap_rows restrict_where
 col/f2/agg/unnest/run.c	loop*3	fill_flags
 col/f2/agg/unnest/run.c	loop*5	decide_tests

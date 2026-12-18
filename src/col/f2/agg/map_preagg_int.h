@@ -336,6 +336,10 @@ typedef uint32 (*MapFoldCellFn) (SiftAggMapPreagg *m, const SiftPreaggCubeDesc *
 								 uint32 cmatch, uint32 n);
 
 /* map_preagg_kmap.c */
+extern bool sift_agg_map_bind_payload(SiftAggMapPreagg *m, const SiftF2GranOffer *o, SiftPreaggStored *stored, int stored_idx,
+									  const SiftDerivedRecord *record, bool *incompat);
+extern void sift_agg_map_materialize_lazy_stored(SiftAggMapPreagg *m, const SiftF2GranOffer *o);
+extern bool sift_agg_map_try_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char **miss_reason, bool *miss_fixable);
 extern bool sift_agg_on_const_true(List *on);
 extern bool sift_agg_map_dim_kdim_ok(const UnRun *u, int d, int *kdim_out);
 extern void sift_agg_map_dim_close(SiftAggMapPreagg *m);

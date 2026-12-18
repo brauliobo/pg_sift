@@ -304,6 +304,9 @@ extern bool sift_f2_unnest_nn_elem(const Node *q, int ecol);
 extern bool sift_f2_unnest_bin_mask(const double cut[2], const SiftTwoBinPred *bp, uint8 keep, uint8 *mask_out);
 
 /* the pull of the run ends, its granules read and pruned counted (run.c) */
+extern void sift_f2_unnest_open_run(UnRun *u, const SiftAggSpec *spec, SiftAggGroup *g, SiftAggRows *rows, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, SiftAggScanStats *stats,
+									SiftAggStarRun *star);
+extern void sift_f2_unnest_pull_begin(UnRun *u, SiftAggMapPreagg *map, Snapshot snap);
 extern void sift_f2_unnest_pull_end(UnRun *u);
 
 /* dict_map.c: dictionary-level derivation and LEFT JOIN mapping cache for SAGG_E_EACH / SAGG_E_EACH_TEXT */

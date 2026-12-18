@@ -137,6 +137,7 @@ agg/periodic.c
 agg/pg_exec.c
 agg/pg_exec.h
 agg/pipe.c
+agg/pipe_gate.c
 agg/pipe.h
 agg/plan/
 agg/plan/index_advice.c

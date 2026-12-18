@@ -143,4 +143,34 @@ extern void sift_agg_pipe_finish(SiftAggPipe *p);
 /* The rows of dim, a table of dimension d of a RIGHT or FULL join, that no row matched go through the dimensions after d, with a NULL fact side */
 extern void sift_agg_pipe_unmatched(SiftAggPipe *p, int d, const SiftStarDim *dim);
 
+/* Raising input column per FILTER-gated or FILTER-clause vector, or NULL when no such vector raises */
+static inline int *
+sift_agg_pipe_filter_raising(const SiftAggPipe *p, int (*slot_fn) (void *, int), void *arg)
+{
+	const SiftAggSpec *spec = p->spec;
+	const int	fvec = sift_agg_spec_fvec(spec), nvec = sift_agg_spec_nvec(spec);
+	int		   *fcol = NULL;
+
+	if (spec->nfilters == 0)
+		return NULL;
+	for (int j = 0; j < nvec; j++)
+	{
+		int			col;
+
+		if ((j < fvec && sift_agg_vec_fclause(spec, j) == 0) || p->arg_slot[j] < 0)
+			continue;
+		col = slot_fn(arg, p->arg_slot[j]);
+		if (col < 0)
+			continue;
+		if (fcol == NULL)
+		{
+			fcol = palloc(nvec * sizeof(int));
+			for (int k = 0; k < nvec; k++)
+				fcol[k] = -1;
+		}
+		fcol[j] = col;
+	}
+	return fcol;
+}
+
 #endif							/* SIFT_AGG_PIPE_H */

@@ -599,6 +599,8 @@ inspect_dead_dim_plan(PlanState *dim_ps, const struct SiftAggScanSrc *fact, Sift
 	int npay = 0;
 
 	*out = (SiftTwoDeadLookupPlan) {0};
+	if (inner == NULL)
+		return false;
 	while (!is_dead_lookup_scan(inner->plan))
 	{
 		const Plan *plan = inner->plan;

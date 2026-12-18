@@ -494,9 +494,7 @@ cte_col_in_outer_quals_walk(Node *n, OuterQualCtx *ctx)
 		OuterQualCtx sub = *ctx;
 
 		check_stack_depth();
-		sub.depth++;
-		sub.rti = 0;
-		sub.in_qual = false;
+		sub.depth++; sub.rti = 0; sub.in_qual = false;
 		foreach_node(RangeTblEntry, rte, q->rtable)
 			if (rte->rtekind == RTE_CTE && !rte->self_reference &&
 				(int) rte->ctelevelsup == sub.depth && strcmp(rte->ctename, ctx->ctename) == 0)
@@ -508,8 +506,7 @@ cte_col_in_outer_quals_walk(Node *n, OuterQualCtx *ctx)
 					(void) expression_tree_walker((Node *) q->jointree, cte_col_in_outer_quals_walk, &sub);
 					sub.in_qual = false;
 				}
-				if (sub.found)
-					return (ctx->found = true);
+				if (sub.found) return (ctx->found = true);
 			}
 		(void) query_tree_walker(unconstify(Query *, q), cte_col_in_outer_quals_walk, &sub, QTW_IGNORE_JOINALIASES);
 		return (ctx->found = sub.found);
@@ -526,13 +523,11 @@ cte_col_in_outer_quals_walk(Node *n, OuterQualCtx *ctx)
 }
 
 /* True when any reference to column col (0-based) of CTE ctename appears in a WHERE or JOIN qual of owner. */
-static bool
-cte_col_in_outer_quals(const Query *owner, const char *ctename, int col)
+static bool cte_col_in_outer_quals(const Query *owner, const char *ctename, int col)
 {
 	OuterQualCtx ctx = {.ctename = ctename,.attno = col + 1,.depth = -1};
 
-	if (owner == NULL || ctename == NULL)
-		return true;
+	if (owner == NULL || ctename == NULL) return true;
 	(void) cte_col_in_outer_quals_walk((Node *) owner, &ctx);
 	return ctx.found;
 }
@@ -540,8 +535,7 @@ cte_col_in_outer_quals(const Query *owner, const char *ctename, int col)
 static Expr *
 merge_column(UnionCollapse *u, const SetOperationStmt *set, int col, Node *guard, const List *parents, const Query *owner, const char *ctename)
 {
-	Expr	  **exprs = u->exprs;
-	Expr	  **constants = u->column;
+	Expr	  **exprs = u->exprs, **constants = u->column;
 	bool		identical = true, uniform_values = true;
 	char		name[32];
 
@@ -551,16 +545,14 @@ merge_column(UnionCollapse *u, const SetOperationStmt *set, int col, Node *guard
 		TargetEntry *te = list_nth_node(TargetEntry, q->targetList, col);
 		Expr	   *e = te->expr;
 
-		if (te->resjunk || !column_type(e, set, col))
-			return NULL;
+		if (te->resjunk || !column_type(e, set, col)) return NULL;
 		exprs[i] = e;
 		identical &= equal(e, exprs[0]);
 		if (!IsA(e, Const) && !IsA(e, Param) && !contain_var_clause((Node *) e) && !checkExprHasSubLink((Node *) e) &&
 			!contain_mutable_functions((Node *) e) && !agg_query_qual_may_raise(q, (Node *) e))
 			e = (Expr *) eval_const_expressions(NULL, (Node *) e);
 		constants[i] = e;
-		uniform_values &= (IsA(e, Const) || (IsA(e, Param) && castNode(Param, e)->paramkind == PARAM_EXTERN)) &&
-			column_type(e, set, col);
+		uniform_values &= (IsA(e, Const) || (IsA(e, Param) && castNode(Param, e)->paramkind == PARAM_EXTERN)) && column_type(e, set, col);
 	}
 	if (identical)
 	{
@@ -571,17 +563,14 @@ merge_column(UnionCollapse *u, const SetOperationStmt *set, int col, Node *guard
 		return exprs[0];
 	}
 	for (int i = 0; i < u->narms; i++)
-		if (agg_cte_body_expr_may_raise_stack(parents, u->arms[i].query, (Node *) exprs[i], NIL, true))
-			return NULL;
+		if (agg_cte_body_expr_may_raise_stack(parents, u->arms[i].query, (Node *) exprs[i], NIL, true)) return NULL;
 	snprintf(name, sizeof(name), "_out%d", col + 1);
-	if (uniform_values)
-		return (Expr *) values_column(u, name, constants);
+	if (uniform_values) return (Expr *) values_column(u, name, constants);
 	if (list_nth_oid(set->colTypes, col) == DATEOID)
 	{
 		Expr	   *shift = shifted_column(u, exprs, name);
 
-		if (shift != NULL)
-			return shift;
+		if (shift != NULL) return shift;
 	}
 	return branch_case(u, exprs);
 }
@@ -590,14 +579,8 @@ static bool
 inner_sources(const Node *n)
 {
 	check_stack_depth();
-	if (IsA(n, RangeTblRef))
-		return true;
-	if (IsA(n, JoinExpr))
-	{
-		const JoinExpr *j = sift_cast_const(JoinExpr, n);
-
-		return j->jointype == JOIN_INNER && inner_sources(j->larg) && inner_sources(j->rarg);
-	}
+	if (IsA(n, RangeTblRef)) return true;
+	if (IsA(n, JoinExpr)) { const JoinExpr *j = sift_cast_const(JoinExpr, n); return j->jointype == JOIN_INNER && inner_sources(j->larg) && inner_sources(j->rarg); }
 	return false;
 }
 
@@ -975,24 +958,10 @@ walk_union_ctes(Node *n, UnionWalk *w)
 	return expression_tree_walker(n, walk_union_ctes, w);
 }
 
-bool
-sift_agg_union_cte_collapse(Query *parse, List **raising_rels, bool *exact_safe)
-{
-	UnionWalk	w = {0};
+bool sift_agg_union_cte_collapse(Query *parse, List **raising_rels, bool *exact_safe)
+{ UnionWalk w = {0}; walk_union_ctes((Node *) parse, &w); *raising_rels = w.raising_rels; if (exact_safe != NULL) *exact_safe = w.exact_safe; return w.changed; }
 
-	walk_union_ctes((Node *) parse, &w);
-	*raising_rels = w.raising_rels;
-	if (exact_safe != NULL)
-		*exact_safe = w.exact_safe;
-	return w.changed;
-}
-
-typedef struct UnionScanCheck
-{
-	const List *rtable;
-	const List *relations;
-	bool		baseline;
-} UnionScanCheck;
+typedef struct UnionScanCheck { const List *rtable, *relations; bool baseline; } UnionScanCheck;
 
 /* A parameterized fact scan may discard an unmatched row before running its raising WHERE. */
 static bool
@@ -1000,13 +969,7 @@ qual_raises_last(const List *quals)
 {
 	bool		raises = false;
 
-	foreach_ptr(Node, qual, quals)
-	{
-		if (agg_node_may_raise(qual))
-			raises = true;
-		else if (raises)
-			return false;
-	}
+	foreach_ptr(Node, qual, quals) if (agg_node_may_raise(qual)) raises = true; else if (raises) return false;
 	return true;
 }
 
@@ -1018,29 +981,14 @@ unsafe_union_scan(const Plan *plan, const void *arg)
 
 	switch (nodeTag(plan))
 	{
-		case T_SeqScan:
-		case T_SampleScan:
-		case T_IndexScan:
-		case T_IndexOnlyScan:
-		case T_BitmapHeapScan:
-		case T_TidScan:
-		case T_TidRangeScan:
-		case T_ForeignScan:
-		case T_CustomScan:
-			if (!check->baseline && sift_is_agg_scan_excl_join_filter((const CustomScan *) plan))
-				return false;
-			return scan->scanrelid > 0 &&
-				list_member_oid(check->relations, rt_fetch(scan->scanrelid, check->rtable)->relid) &&
+		case T_SeqScan: case T_SampleScan: case T_IndexScan: case T_IndexOnlyScan: case T_BitmapHeapScan:
+		case T_TidScan: case T_TidRangeScan: case T_ForeignScan: case T_CustomScan:
+			if (!check->baseline && sift_is_agg_scan_excl_join_filter((const CustomScan *) plan)) return false;
+			return scan->scanrelid > 0 && list_member_oid(check->relations, rt_fetch(scan->scanrelid, check->rtable)->relid) &&
 				(!check->baseline || !bms_is_empty(plan->extParam) || !qual_raises_last(plan->qual));
-		default:
-			return false;
+		default: return false;
 	}
 }
 
-bool
-sift_agg_union_scans_safe(const PlannedStmt *stmt, const List *relations, bool baseline)
-{
-	const UnionScanCheck check = {stmt->rtable, relations, baseline};
-
-	return relations == NIL || !sift_agg_stmt_has_node(stmt, unsafe_union_scan, &check);
-}
+bool sift_agg_union_scans_safe(const PlannedStmt *stmt, const List *relations, bool baseline)
+{ const UnionScanCheck check = {stmt->rtable, relations, baseline}; return relations == NIL || !sift_agg_stmt_has_node(stmt, unsafe_union_scan, &check); }

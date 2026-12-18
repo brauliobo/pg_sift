@@ -139,9 +139,9 @@ SELECT n, co_check(q) AS outcome FROM (VALUES
   (8, $q$SELECT count(*) FILTER (WHERE g = 3 OR (m -> 'a')::float8 > 3) FROM cm WHERE g <> 4$q$)) v(n, q) ORDER BY n;
  n |                         outcome                          
 ---+----------------------------------------------------------
- 1 | plain same
- 2 | plain same
- 3 | plain same
+ 1 | scan same why
+ 2 | scan same why
+ 3 | scan same why
  4 | scan same why
  5 | error: cannot cast jsonb string to type double precision
  6 | plain same

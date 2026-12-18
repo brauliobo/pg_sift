@@ -231,34 +231,22 @@ groups_raising(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *co
 	return col;
 }
 
+typedef struct PairsRaiseCtx { const SiftUnDeriveIns *di; ErrorData *const *read; } PairsRaiseCtx;
+
+static int
+pairs_slot_raising(void *arg, int slot)
+{
+	const PairsRaiseCtx *c = arg;
+
+	return slot_raising(c->di, slot, c->read);
+}
+
 static const int *
 filter_raising(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *const *read)
 {
-	const SiftAggSpec *spec = pipe->spec;
-	const int	fvec = sift_agg_spec_fvec(spec);
-	const int	nvec = sift_agg_spec_nvec(spec);
-	int		   *fcol = NULL;
+	PairsRaiseCtx ctx = {.di = di, .read = read};
 
-	if (spec->nfilters == 0)
-		return NULL;
-	for (int j = 0; j < nvec; j++)
-	{
-		int			col;
-
-		if ((j < fvec && sift_agg_vec_fclause(spec, j) == 0) || pipe->arg_slot[j] < 0)
-			continue;
-		col = slot_raising(di, pipe->arg_slot[j], read);
-		if (col < 0)
-			continue;
-		if (fcol == NULL)
-		{
-			fcol = palloc(nvec * sizeof(int));
-			for (int k = 0; k < nvec; k++)
-				fcol[k] = -1;
-		}
-		fcol[j] = col;
-	}
-	return fcol;
+	return sift_agg_pipe_filter_raising(pipe, pairs_slot_raising, &ctx);
 }
 
 void

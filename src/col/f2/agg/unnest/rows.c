@@ -363,3 +363,27 @@ sift_f2_unnest_setup_bq(UnRun *u, const UnLeaves *r)
 		sift_agg_input_init_rel(&in, u->host);
 	u->bq = sift_agg_bq_open(CurrentMemoryContext, u->spec->vqual, &in, bq_col, &cols, u->spec->exec, u->spec->vqual_ordered);
 }
+
+void
+sift_agg_unnest_scan_rows(const SiftAggSpec *spec, SiftAggRows *rows, SiftAggGroup *totals, SiftAggStarRun *star, Relation heap, Relation index, ScanKey keys, int nkeys,
+						  Snapshot snap, const struct SiftScopeRouter *router, SiftAggScanStats *stats)
+{
+	UnRun		run;
+	UnRun	   *u = &run;
+	const SiftF2ExtBatch *b;
+
+	sift_f2_unnest_open_run(u, spec, totals, rows, heap, index, keys, nkeys, snap, stats, star);
+	if (!u->where_empty && (star == NULL || !sift_agg_star_joins_none(star)))
+	{
+		u->ps.router = router;
+		sift_f2_unnest_xtest_open(u);
+		u->pull = sift_f2_pull_begin(u->host, snap, &u->ps);
+		while ((b = sift_f2_pull_next(u->pull)) != NULL)
+		{
+			CHECK_FOR_INTERRUPTS();
+			sift_f2_unnest_batch(u, b);
+		}
+		sift_f2_unnest_pull_end(u);
+	}
+	sift_f2_unnest_close(u);
+}

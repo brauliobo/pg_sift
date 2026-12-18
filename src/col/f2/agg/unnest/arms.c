@@ -470,11 +470,7 @@ run_own_pull(UnRun *u, SiftAggMapPreagg *map, Snapshot snap)
 {
 	const SiftF2ExtBatch *b;
 
-	if (map != NULL)
-		u->ps.plan = sift_agg_map_preagg_cover(map, snap, &u->ps.skip_gens, &u->ps.nskip_gens);
-	u->ps.gran_sink = map != NULL ? sift_agg_map_preagg_try_granule : NULL;
-	u->ps.gran_arg = map;
-	u->pull = sift_f2_pull_begin(u->host, snap, &u->ps);
+	sift_f2_unnest_pull_begin(u, map, snap);
 	while ((b = sift_f2_pull_next(u->pull)) != NULL)
 	{
 		CHECK_FOR_INTERRUPTS();

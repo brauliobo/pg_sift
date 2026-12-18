@@ -42,7 +42,7 @@ SELECT
 	(date '2025-01-01' + ((i * 7) % 365))::date,
 	(i % 7) + 1,
 	NULL,
-	jsonb_build_object('v1', ((i % 10) + 1)::float8, 'v2', ((i % 5) + 1)::float8)
+	jsonb_build_object('m1', ((i % 10) + 1)::float8, 'v2', ((i % 5) + 1)::float8)
 FROM generate_series(1, 24000) i;
 
 CREATE INDEX facts_entity_date_idx ON facts (entity_id, event_date) WHERE inactive IS NULL;
@@ -79,7 +79,7 @@ END $$;
 SELECT * FROM check_case('semi_one_nonempty', $q$
 SELECT date_trunc('month', f.event_date)::date AS bucket,
        count(*) AS n,
-       round(avg((f.metrics->>'v1')::float8)::numeric, 6) AS avg_v1
+       round(avg((f.metrics->>'m1')::float8)::numeric, 6) AS avg_m1
 FROM facts f
 WHERE f.inactive IS NULL
   AND f.entity_id IN (17)
@@ -92,7 +92,7 @@ $q$);
 SELECT * FROM check_case('semi_one_empty_and_null', $q$
 SELECT date_trunc('month', f.event_date)::date AS bucket,
        count(*) AS n,
-       round(avg((f.metrics->>'v1')::float8)::numeric, 6) AS avg_v1
+       round(avg((f.metrics->>'m1')::float8)::numeric, 6) AS avg_m1
 FROM facts f
 WHERE f.inactive IS NULL
   AND f.entity_id IN (17)
@@ -105,7 +105,7 @@ $q$);
 SELECT * FROM check_case('semi_two_control', $q$
 SELECT date_trunc('month', f.event_date)::date AS bucket,
        count(*) AS n,
-       round(avg((f.metrics->>'v1')::float8)::numeric, 6) AS avg_v1
+       round(avg((f.metrics->>'m1')::float8)::numeric, 6) AS avg_m1
 FROM facts f
 WHERE f.inactive IS NULL
   AND f.entity_id IN (17, 27)

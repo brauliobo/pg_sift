@@ -316,6 +316,11 @@ extern void sift_f2_agg_cols_setup(AggScan *s);
 /* The rows of the n rows of a batch PostgreSQL meets an error in, before the batch quals run; and its first error in row i of the batch from off */
 extern void sift_f2_agg_raises(AggScan *s, uint64 *const *cols, int n, AggRaises *r);
 /* The rows of a star join whose casts raise, before the batch quals run: each error raised where PostgreSQL meets it, and the rows that raise nothing out of the batch */
+extern void sift_f2_agg_raise_at(AggScan *s, const ColView *views, const uint64 *tid, const AggRaises *r, int off, int i);
+extern void sift_f2_agg_raise_row(AggScan *s, const AggCol *c, const ColView *views, const uint64 *tid, int r);
+extern bool sift_f2_agg_col_raises(const AggScan *s, const AggRaises *r, int k, int i);
+extern bool sift_f2_agg_cut_equi_filter(AggScan *s, int n);
+extern bool sift_f2_agg_pipe_raise_row(AggScan *s, const ColView *views, const uint64 *tid, const AggRaises *r, int off, int n, int i);
 extern void sift_f2_agg_pipe_raises(AggScan *s, const ColView *views, const uint64 *tid, const AggRaises *r, int off, int n);
 extern void sift_f2_agg_refuse_nans(const AggScan *s);
 /* col/f2/agg/datum.c: the datums of a column of a type no native vector holds: the rows of mask (all n when it is NULL) made in cx */

@@ -810,25 +810,12 @@ fold_cells(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreaggGr
 }
 static const MapKmapOps kmap_ops = {cell_passes, cell_dims, prep_batch, batch_reset};
 
-static bool
-has_active_lazy(const SiftAggMapPreagg *m, uint64 part_gen)
-{
-	foreach_ptr(MapLazyStored, cand, m->lazy_stored)
-		if (!cand->opened && cand->rej_part_gen != part_gen)
-			return true;
-	return false;
-}
-
 static inline bool
 map_set_miss(const char **reason_out, bool *fixable_out, const char *reason, bool fixable)
-{
-	*reason_out = reason;
-	*fixable_out = fixable;
-	return false;
-}
+{ *reason_out = reason; *fixable_out = fixable; return false; }
 
-static bool
-map_try_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char **miss_reason, bool *miss_fixable)
+bool
+sift_agg_map_try_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char **miss_reason, bool *miss_fixable)
 {
 	MapBind    *pb = &m->pb;
 	const SiftPreaggCubeDesc *cd;
@@ -998,48 +985,4 @@ map_try_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char **miss_r
 	if (done)
 		sift_preagg_note_elem_hit(pb->stored, o, pb->cube, m->u->stats);
 	return done;
-}
-
-bool
-sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
-{
-	SiftAggMapPreagg *m = arg;
-	const char *miss_reason = NULL;
-	bool		miss_fixable = true;
-	bool		ok;
-
-	if (m->u->pipe->group == NULL || !sift_agg_group_takes_cells(m->u->pipe->group))
-		return false;
-	if (m->permanent_no_cube ||
-		(m->bound && m->part_gen == o->desc->part_gen && m->part_no_cube && o->gd != NULL))
-	{
-		sift_preagg_note_miss(&m->misses, o->rel, "no_matching_cube", true);
-		return false;
-	}
-	if (m->stored == NIL && !has_active_lazy(m, o->desc->part_gen) &&
-		(!(o->desc->ext_flags & SIFT_PART_EXT_PREAGG) || o->gd == NULL || !(o->gd->flags & SIFT_GDESC_HAS_PREAGG)))
-	{
-		sift_preagg_note_miss(&m->misses, o->rel, o->desc->level == 0 ? "l0_part" : "no_preagg", true);
-		return false;
-	}
-	if (!m->bound || m->part_gen != o->desc->part_gen || m->stored != NIL ||
-		has_active_lazy(m, o->desc->part_gen) || o->gd == NULL)
-		ok = sift_agg_map_bind_granule(m, o, map_try_bound, &miss_reason, &miss_fixable);
-	else
-	{
-		m->preds_checked = false;
-		ok = map_try_bound(m, o, &miss_reason, &miss_fixable);
-	}
-	if (!ok)
-		sift_agg_map_note_miss(m, o, miss_reason, miss_fixable);
-	return ok;
-}
-
-const SiftPlanSnapshot *
-sift_agg_map_preagg_cover(SiftAggMapPreagg *m, Snapshot snap, const uint64 **skip, int *nskip)
-{
-	if (m == NULL || m->stored == NIL || !sift_agg_group_takes_cells(m->u->pipe->group))
-		return NULL;
-	return sift_preagg_cover_parts(m->u->vet.heap, m->u->host, snap, m->u->ps.router, m->stored, skip, nskip,
-								   sift_agg_map_preagg_try_granule, m);
 }

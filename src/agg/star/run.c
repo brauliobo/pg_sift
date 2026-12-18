@@ -983,22 +983,17 @@ int sift_agg_star_elem_pushes(const SiftAggStarRun *r, int *elem, const SiftStar
 void sift_agg_star_add_key_filters(SiftAggStarRun *r, uint32 columns) { r->key_filters += columns; }
 void sift_agg_star_set_key_filters(SiftAggStarRun *r, uint32 columns) { r->key_filters = columns; }
 void sift_agg_star_set_budget(SiftAggStarRun *r, SiftAggBudget *b) { r->exec_budget = b; }
-void
-sift_agg_star_close(SiftAggStarRun *r)
+void sift_agg_star_close(SiftAggStarRun *r)
 {
 	for (int d = 0; d < r->x->ndims; d++)
 	{
-		if (r->leaves[d] != NULL)
-			sift_agg_dim_leaves_close(r->leaves[d]);
+		if (r->leaves[d] != NULL) sift_agg_dim_leaves_close(r->leaves[d]);
 		free_dim(r, d);
 		r->dc[d] = NULL; r->found[d] = NULL;
 		sift_star_radix_free(r->radix[d]); r->radix[d] = NULL;
-		r->nparts[d] = 1;
-		reset_dim(r, d, 0, true);
+		r->nparts[d] = 1; reset_dim(r, d, 0, true);
 	}
-	r->deferred = -1;
-	r->pair_empty = false;
+	r->deferred = -1; r->pair_empty = false;
 	sift_agg_budget_update(r->exec_budget, SIFT_AMEM_DIM, &r->tracked_dim, 0);
-	MemoryContextReset(r->cx);
-	sift_mem_release_os(r->bytes);
+	MemoryContextReset(r->cx); sift_mem_release_os(r->bytes);
 }

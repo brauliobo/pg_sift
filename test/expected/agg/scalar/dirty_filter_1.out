@@ -126,7 +126,7 @@ SELECT n, plan_of(q) AS plan, outcome(q) FROM f_q ORDER BY n;
              n              |  plan  |                               outcome                                
 ----------------------------+--------+----------------------------------------------------------------------
  and an unfiltered          | scan   | same ERR 22P02 invalid input syntax for type double precision: "abc"
- and in the filter          | normal | same ERR 22P02 invalid input syntax for type double precision: "abc"
+ and in the filter          | scan   | same ERR 22P02 invalid input syntax for type double precision: "abc"
  and one that does not read | scan   | same rows
  argument and filter        | scan   | same ERR 22P02 invalid input syntax for type double precision: "abc"
  argument, dropped          | scan   | same rows
@@ -147,16 +147,13 @@ SELECT n, plan_of(q) AS plan, outcome(q) FROM f_q ORDER BY n;
 SET sift.enable_agg = on;
 SET sift.explain_refusals = on;
 EXPLAIN (COSTS OFF) SELECT grp, count(*) FILTER (WHERE grp > 1 AND (doc ->> 'v')::float8 > 3) AS c FROM f_t GROUP BY grp;
-NOTICE:  Sift aggregate candidate declined [json_order] — a cast of a JSON value that can raise would run for a row the normal plan tests first and drops
-DETAIL:  arm: single
-HINT:  Guard the cast with a type test of the same key (jsonb_typeof(doc -> 'k') = 'number'), or declare the path with the type it is cast to.
-         QUERY PLAN          
------------------------------
- GroupAggregate
+                                                           QUERY PLAN                                                            
+---------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (Sift Aggregate)
+   Index: f_t_col
+   Strategy: Hashed
    Group Key: grp
-   ->  Sort
-         Sort Key: grp
-         ->  Seq Scan on f_t
+   Aggregates: count(*) FILTER (WHERE ((f_t.grp > 1) AND (((f_t.doc ->> 'v'::text))::double precision > '3'::double precision)))
 (5 rows)
 
 RESET sift.explain_refusals;
