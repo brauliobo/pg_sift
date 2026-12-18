@@ -12,6 +12,7 @@
 #include "col/f2/preagg/measure.h"
 #include "col/f2/preagg/delta.h"
 #include "col/f2/preagg/distinct.h"
+#include "core/cmp.h"
 #include "core/hash.h"
 #include "core/int128.h"
 #include "core/memtrack.h"
@@ -558,59 +559,35 @@ take_float(SiftPreaggMeasure *pm, double x, bool sum_read, bool minmax)
 	return true;
 }
 
+/* The values taken from one set of distinct values of a cell: a sparse list, merged with the set when the granule is done */
 typedef struct DistWork
 {
-	uint8		n;
-	int64		vals[SIFT_PAG_DIST_LIST_MAX];
-	uint8		mult[SIFT_PAG_DIST_LIST_MAX];
-	uint8		sat_sub[SIFT_PAG_DIST_LIST_MAX];
+	uint32		n;
+	uint32		cap;
+	int64	   *taken;
 } DistWork;
 
 static bool
-take_dist(const SiftPreaggGran *gran, const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *grp, uint32 cell_idx, DistWork **dw, int dslot, int64 x)
+take_dist(const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *grp, uint32 cell_idx, DistWork **dw, int dslot, int64 x)
 {
-	const uint32 nd = sift_pag_cell_ndist(cd);
-	const uint32 slot = cell_idx * nd + (uint32) dslot;
+	const uint32 slot = cell_idx * sift_pag_cell_ndist(cd) + (uint32) dslot;
 	DistWork   *w = dw[slot];
-	uint32		lo,
-				hi;
 
 	if (w == NULL)
 	{
 		const SiftPreaggDistRef *ref = sift_pag_dist(cd, grp, dslot);
 		const uint8 mode = ref->mode & SIFT_PDIST_MODE_MASK;
-		const uint8 *bytes = NULL;
-		uint32		unpacked;
 
-		if ((ref->mode & SIFT_PDIST_SAT_TOUCHED) != 0 ||
-			(mode != SIFT_PDIST_I64_LIST && mode != SIFT_PDIST_I64_DELTA_C && mode != SIFT_PDIST_INLINE_I64) ||
-			(mode != SIFT_PDIST_INLINE_I64 &&
-			 (ref->count == 0 || ref->count > SIFT_PAG_DIST_LIST_MAX ||
-			  (bytes = sift_preagg_gran_dist_read(gran->rel, gran, ref)) == NULL)))
+		if ((ref->mode & SIFT_PDIST_SAT_TOUCHED) != 0 || !sift_pag_dist_integer(mode) || (ref->len == 0 && mode != SIFT_PDIST_INLINE_I64))
 			return false;
 		w = dw[slot] = palloc0(sizeof(DistWork));
-		unpacked = sift_preagg_distinct_unpack(ref, bytes, w->vals, w->mult, SIFT_PAG_DIST_LIST_MAX);
-		if (unpacked > SIFT_PAG_DIST_LIST_MAX)
-			return false;
-		w->n = (uint8) unpacked;
 	}
-	lo = 0;
-	hi = w->n;
-	while (lo < hi)
+	if (w->n == w->cap)
 	{
-		const uint32 mid = (lo + hi) / 2;
-
-		if (w->vals[mid] < x)
-			lo = mid + 1;
-		else
-			hi = mid;
+		w->cap = w->cap == 0 ? 4 : w->cap * 2;
+		w->taken = w->taken == NULL ? palloc_array(int64, w->cap) : repalloc_array(w->taken, int64, w->cap);
 	}
-	if (lo >= w->n || w->vals[lo] != x || w->mult[lo] == 0)
-		return false;
-	if (w->mult[lo] < 3)
-		w->mult[lo]--;
-	else if (++w->sat_sub[lo] >= 3)
-		return false;
+	w->taken[w->n++] = x;
 	return true;
 }
 
@@ -681,7 +658,7 @@ subtract_row_facts(const SiftPreaggCubeDesc *cd, void *work, const SiftPreaggRea
 }
 
 static bool
-subtract_cell_entry(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, SiftPreaggGroupHdr *grp, uint32 cell_idx, const RowVals *rv,
+subtract_cell_entry(const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *grp, uint32 cell_idx, const RowVals *rv,
 					const SiftPreaggReads *reads, const bool *emeas, const bool *edist, DistWork **dw, SubFactAcc *sf, int r_i, int e_i)
 {
 	int			bin = SIFT_PAG_NBINS;
@@ -722,13 +699,14 @@ subtract_cell_entry(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, SiftPrea
 
 		if (!((reads->dist >> d) & 1) || rv->distnull[d][di])
 			continue;
-		if (!take_dist(gran, cd, grp, cell_idx, dw, dslot, rv->dist[d][di]))
+		if (!take_dist(cd, grp, cell_idx, dw, dslot, rv->dist[d][di]))
 			return false;
 	}
 	return true;
 }
 
-static void
+/* Writes each set a value was taken from again, less the values taken, into gran->dist; false when one cannot be */
+static bool
 flush_dist_work(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, void *work, DistWork **dw)
 {
 	const uint32 nd = sift_pag_cell_ndist(cd);
@@ -741,36 +719,31 @@ flush_dist_work(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, void *work, 
 		{
 			DistWork   *w = dw[c * nd + dslot];
 			SiftPreaggDistRef *ref;
-			int64		vals[SIFT_PAG_DIST_LIST_MAX];
-			uint8		mbytes[(SIFT_PAG_DIST_LIST_MAX + 3) / 4] = {0};
-			uint8		kept = 0;
-			bool		sat_touched = false;
+			SiftPreaggDistRef kept;
+			SiftPartBuf out = {0};
+			bool		saturated = false;
+			MemoryContext prev;
 
 			if (w == NULL)
 				continue;
 			ref = (SiftPreaggDistRef *) sift_pag_dist(cd, grp, (int) dslot);
-			for (uint8 i = 0; i < w->n; i++)
+			sift_sort_i64(w->taken, w->n);
+			if (!sift_preagg_distinct_retract(&out, ref, ref->len > 0 ? sift_preagg_gran_dist_read(gran->rel, gran, ref) : NULL,
+											  w->taken, w->n, &kept, &saturated))
+				return false;
+			if (kept.mode == SIFT_PDIST_I64_DELTA_C)
 			{
-				if (w->mult[i] == 0)
-					continue;
-				sat_touched |= w->sat_sub[i] > 0;
-				vals[kept] = w->vals[i];
-				mbytes[kept >> 2] |= (uint8) ((w->mult[i] & 3) << ((kept & 3) * 2));
-				kept++;
+				prev = MemoryContextSwitchTo(gran->cx);
+				kept.off = (uint32) gran->dist.len;
+				sift_part_buf_append(&gran->dist, out.data, out.len);
+				MemoryContextSwitchTo(prev);
+				kept.mode |= SIFT_PDIST_PATCHED;
 			}
-			if (kept == 0)
-				*ref = (SiftPreaggDistRef) {.mode = SIFT_PDIST_EMPTY};
-			else
-			{
-				const uint32 off = (uint32) gran->dist.len;
-
-				sift_part_buf_append(&gran->dist, vals, (uint64) kept * sizeof(int64));
-				sift_part_buf_append(&gran->dist, mbytes, (kept + 3) / 4);
-				*ref = (SiftPreaggDistRef) {.off = off,.len = (uint16) (gran->dist.len - off),
-					.mode = (uint8) (SIFT_PDIST_I64_LIST | SIFT_PDIST_PATCHED | (sat_touched ? SIFT_PDIST_SAT_TOUCHED : 0)),.count = kept};
-			}
+			*ref = kept;
+			ref->mode |= saturated ? SIFT_PDIST_SAT_TOUCHED : 0;
 		}
 	}
+	return true;
 }
 
 void
@@ -890,7 +863,7 @@ sift_preagg_v2_subtract(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, cons
 					di[d] = i;
 				grp = indexed_group_at(cd, work, &ix, &rv, di, 0, &cidx);
 
-				if (!subtract_cell_entry(cd, gran, grp, cidx, &rv, reads, emeas, edist, dw, NULL, i, i))
+				if (!subtract_cell_entry(cd, grp, cidx, &rv, reads, emeas, edist, dw, NULL, i, i))
 					goto done;
 				continue;
 			}
@@ -924,18 +897,15 @@ sift_preagg_v2_subtract(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, cons
 					for (int d = 0; d < cd->ndims; d++)
 						di[d] = edim[d] ? e_i : i;
 					grp = indexed_group_at(cd, work, &ix, &rv, di, 0, &cidx);
-					if (!subtract_cell_entry(cd, gran, grp, cidx, &rv, reads, emeas, edist, dw, per_fact && grp != NULL ? sub_fact_for(&sfa, &nsfa, &sfa_cap, sf_map, cidx, i + 1) : NULL, i, e_i))
+					if (!subtract_cell_entry(cd, grp, cidx, &rv, reads, emeas, edist, dw, per_fact && grp != NULL ? sub_fact_for(&sfa, &nsfa, &sfa_cap, sf_map, cidx, i + 1) : NULL, i, e_i))
 						goto done;
 				}
 				if (per_fact && nsfa > 0 && !subtract_row_facts(cd, work, reads, sfa, nsfa))
 					goto done;
 			}
 		}
-		if (dw != NULL)
-		{
-			MemoryContextSwitchTo(gran->cx);
-			flush_dist_work(cd, gran, work, dw);
-		}
+		if (dw != NULL && !flush_dist_work(cd, gran, work, dw))
+			goto done;
 		if (gran->ncells > 0)
 			memcpy(gran->cells, work, (uint64) gran->ncells * size);
 		ok = true;

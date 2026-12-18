@@ -1,0 +1,49 @@
+\set ECHO none
+63|source|t|t
+63|stored|t
+63|one granule|t|t
+63|current|t|t|t
+63|one granule|t|t
+63|current|t|t|t
+63|one granule|t|t
+63|current|t|t|t
+64|source|t|t
+64|stored|t
+64|one granule|t|t
+64|current|t|t|t
+64|one granule|t|t
+64|current|t|t|t
+64|one granule|t|t
+64|current|t|t|t
+65|source|t|t
+65|stored|t
+65|one granule|t|t
+65|current|t|t|t
+65|one granule|t|t
+65|current|t|t|t
+65|one granule|t|t
+65|current|t|t|t
+128|source|t|t
+128|stored|t
+128|one granule|t|t
+128|current|t|t|t
+128|one granule|t|t
+128|current|t|t|t
+128|one granule|t|t
+128|current|t|t|t
+1000|source|t|t
+1000|stored|t
+1000|one granule|t|t
+1000|current|t|t|t
+1000|one granule|t|t
+1000|current|t|t|t
+1000|one granule|t|t
+1000|current|t|t|t
+8192|source|t|t
+8192|stored|t
+8192|one granule|t|t
+8192|current|t|t|t
+8192|one granule|t|t
+8192|current|t|t|t
+8192|one granule|t|t
+8192|current|t|t|t

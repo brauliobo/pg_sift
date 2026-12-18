@@ -4789,21 +4789,23 @@ col/f2/preagg/cost_synopsis.c	loop*4	sift_preagg_cost_synopsis_build
 col/f2/preagg/decl.c	loop	distinct_clause find_elem_leaf find_leaf find_path_leaf listed sift_preagg_buckets_parse sift_preagg_cube_declared sift_preagg_decl_parse skip_clause skip_ws
 col/f2/preagg/decl.c	loop*2	cube_clause
 col/f2/preagg/decl.c	loop*3	rollup_clause take_name
-col/f2/preagg/delta.c	allocate loop	sift_preagg_v2_repatch take_dist
+col/f2/preagg/delta.c	allocate loop	sift_preagg_v2_repatch
 col/f2/preagg/delta.c	allocate loop*3	index_cells
 col/f2/preagg/delta.c	allocate*2	sub_fact_for
 col/f2/preagg/delta.c	allocate*2 loop*2	read_elem_strs
+col/f2/preagg/delta.c	allocate*3	take_dist
 col/f2/preagg/delta.c	allocate*3 loop*2	read_elem_f8 read_elem_ints
 col/f2/preagg/delta.c	allocate*4 loop*11	sift_preagg_v2_subtract
 col/f2/preagg/delta.c	allocate*8 loop*5	read_rows
 col/f2/preagg/delta.c	loop	elem_group_leaf group_hash indexed_group pending_rows rows_within unseen_rows
-col/f2/preagg/delta.c	loop*2	cell_codes_ok indexed_group_at row_hash subtract_cell_entry subtract_row_facts
-col/f2/preagg/delta.c	loop*3	flush_dist_work leaves_in_granule sift_preagg_v2_subtract_cols
+col/f2/preagg/delta.c	loop*2	cell_codes_ok flush_dist_work indexed_group_at row_hash subtract_cell_entry subtract_row_facts
+col/f2/preagg/delta.c	loop*3	leaves_in_granule sift_preagg_v2_subtract_cols
 col/f2/preagg/delta.h	loop	sift_preagg_patch_points
 col/f2/preagg/distinct.c	allocate loop	dist_grow
+col/f2/preagg/distinct.c	allocate loop*3	write_int_set
 col/f2/preagg/distinct.c	allocate*2 loop	sift_preagg_distinct_add
-col/f2/preagg/distinct.c	allocate*2 loop*5	write_compact_int_set
-col/f2/preagg/distinct.c	loop	dist_probe
+col/f2/preagg/distinct.c	loop	dist_probe sift_preagg_distinct_retract
+col/f2/preagg/distinct.c	loop*2	put_retracted
 col/f2/preagg/distinct.c	loop*3	sift_preagg_distinct_remap sift_preagg_distinct_write
 col/f2/preagg/elem.c	allocate loop*4	joint_fits_group
 col/f2/preagg/elem.c	loop	add_list_cubes add_map_row_cube add_map_row_dim_cubes best_nullflag_leaf cube_group1 date_time_leaf declared_meas dist_without_leaf group_has_buckets group_has_rollup is_primary_bucket_cube joint_prefix list_declared list_dims listed map_group pick_enum_leaf
@@ -4825,12 +4827,12 @@ col/f2/preagg/merge.c	allocate loop	sift_preagg_global_subtract_ledger
 col/f2/preagg/merge.c	allocate loop*2	sift_preagg_sort_dictionary sift_preagg_union_part_dicts
 col/f2/preagg/merge.c	allocate loop*3	sift_preagg_merge_dictionary
 col/f2/preagg/merge.c	allocate loop*4	sift_preagg_merge_inputs
-col/f2/preagg/merge.c	allocate*2 loop*5	merge_distinct
 col/f2/preagg/merge.c	allocate*4	dict_union
 col/f2/preagg/merge.c	allocate*9 loop*10	sift_preagg_dv_subtract_section
 col/f2/preagg/merge.c	loop	combine_bins combine_meas_and_bins sift_preagg_merge_parts
 col/f2/preagg/merge.c	loop*2	combine_enum
 col/f2/preagg/merge.c	loop*3	emit_groups merge_group
+col/f2/preagg/merge.c	loop*4	merge_distinct
 col/f2/preagg/merge_index.c	allocate loop*4	global_merge
 col/f2/preagg/merge_index.c	allocate*2 loop*2	union_dictionary
 col/f2/preagg/merge_index.c	allocate*4 loop*4	merge_opened_parts_ex
@@ -4882,8 +4884,8 @@ col/f2/preagg/v2_read.c	allocate	borrow_cell_span sift_preagg_dist_span_read sif
 col/f2/preagg/v2_read.c	allocate loop*9	sift_preagg_v2_join
 col/f2/preagg/v2_read.c	allocate*2 loop*3	sift_preagg_part_open_embedded
 col/f2/preagg/v2_read.c	allocate*4 loop	preagg_gran_read_impl
-col/f2/preagg/v2_read.c	loop	check_granule_dir check_sketches sift_preagg_copy_sketches sift_preagg_cube_skipped_grans sift_preagg_v2_cells_fit
-col/f2/preagg/v2_read.c	loop*2	copy_cells sift_preagg_distinct_unpack
+col/f2/preagg/v2_read.c	loop	check_granule_dir check_sketches sift_preagg_copy_sketches sift_preagg_cube_skipped_grans sift_preagg_distinct_unpack sift_preagg_v2_cells_fit
+col/f2/preagg/v2_read.c	loop*2	copy_cells
 col/f2/preagg/v2_read.c	loop*3	sift_preagg_v2_copy_granule
 col/f2/preagg/v2_read.c	loop*4	check_cubes sift_preagg_dist_decode
 col/f2/preagg/v2_read.c	loop*5	sift_preagg_gran_dist_batch_read

@@ -485,132 +485,132 @@ sift_preagg_gran_dist_batch_read(Relation rel, const SiftPreaggGran *gran,
 	}
 }
 
-uint32
-sift_preagg_distinct_unpack(const SiftPreaggDistRef *ref, const uint8 *bytes, int64 *values,
-						   uint8 *mult, uint32 cap)
+bool
+sift_preagg_dist_iter_init(SiftPreaggDistIter *it, const SiftPreaggDistRef *ref, const uint8 *bytes)
 {
 	const uint8 mode = ref->mode & SIFT_PDIST_MODE_MASK;
-	const uint8 *counts = NULL;
-	SiftSpan span = sift_span_make(bytes, ref->len);
-	SiftSpan value;
-	uint32 n = 0;
-	bool all_one = false;
-	bool use_fixed = (mode == SIFT_PDIST_I64_FIXED);
-	int64 last = 0;
 
+	*it = (SiftPreaggDistIter) {.mode = mode,.span = sift_span_make(bytes, ref->len)};
 	if (mode == SIFT_PDIST_INLINE_I64)
 	{
-		if (ref->len != 0 || ref->count == 0 || ref->count > 3)
-			return UINT32_MAX;
-		if (cap > 0)
-		{
-			if (values != NULL)
-				values[0] = (int32) ref->off;
-			if (mult != NULL)
-				mult[0] = ref->count;
-		}
-		return 1;
+		it->n = 1;
+		it->last = (int32) ref->off;
+		it->one = ref->count;
+		it->span.len = 0;
+		return ref->len == 0 && ref->count != 0 && ref->count <= 3;
 	}
 	if (mode == SIFT_PDIST_I64_LIST)
 	{
-		const uint32 mb = (ref->count + 3) / 4;
-
-		if (ref->count == 0 || ref->count > SIFT_PAG_DIST_LIST_MAX ||
-			(uint64) ref->count * sizeof(int64) + mb > ref->len)
-			return UINT32_MAX;
-		for (uint32 i = 0; i < ref->count; i++)
-		{
-			const uint8 c = (bytes[ref->count * sizeof(int64) + (i >> 2)] >> ((i & 3) * 2)) & 3;
-
-			if (i < cap)
-			{
-				if (values != NULL)
-					memcpy(&values[i], bytes + i * sizeof(int64), sizeof(int64));
-				if (mult != NULL)
-					mult[i] = c;
-			}
-		}
-		return Min((uint32) ref->count, cap + 1);
+		it->n = ref->count;
+		it->fixed = true;
+		it->counts = bytes + (Size) ref->count * sizeof(int64);
+		it->span.len = (Size) ref->count * sizeof(int64);
+		return ref->count != 0 && ref->count <= SIFT_PAG_DIST_LIST_MAX && (uint64) ref->count * sizeof(int64) + (ref->count + 3) / 4 <= ref->len;
 	}
 	if (mode == SIFT_PDIST_I64_DELTA_C)
 	{
 		uint8		hdr;
-		uint32		nmult;
 
-		if (!sift_span_try_read_u8(&span, &hdr))
-			return UINT32_MAX;
-		all_one = (hdr & SIFT_PDIST_C_ALL_ONE) != 0;
-		use_fixed = (hdr & SIFT_PDIST_C_FIXED) != 0;
-		n = hdr >> 2;
-		if (n == 0 && !sift_span_try_read_varint32(&span, &n))
-			return UINT32_MAX;
-		if (n == 0 || n > SIFT_PAG_DIST_PACKED_MAX || (ref->count != 0 && n <= 255 && n != ref->count))
-			return UINT32_MAX;
-		nmult = all_one ? 0 : (n + 3) / 4;
-		if (span.len < nmult)
-			return UINT32_MAX;
-		span.len -= nmult;
-		counts = span.ptr + span.len;
+		if (!sift_span_try_read_u8(&it->span, &hdr))
+			return false;
+		it->fixed = (hdr & SIFT_PDIST_C_FIXED) != 0;
+		it->n = hdr >> 2;
+		if (it->n == 0 && !sift_span_try_read_varint32(&it->span, &it->n))
+			return false;
+		if (it->n == 0 || it->n > SIFT_PAG_DIST_PACKED_MAX || (ref->count != 0 && it->n <= 255 && it->n != ref->count))
+			return false;
+		it->one = (hdr & SIFT_PDIST_C_ALL_ONE) != 0;
 	}
 	else
 	{
 		uint16		n16;
+		SiftSpan	value;
 
-		if (!sift_span_try_take(&span, sizeof(n16), &value))
-			return UINT32_MAX;
+		it->fixed = mode == SIFT_PDIST_I64_FIXED;
+		if (!sift_span_try_take(&it->span, sizeof(n16), &value))
+			return false;
 		memcpy(&n16, value.ptr, sizeof(n16));
-		n = n16;
-		if (n <= SIFT_PAG_DIST_LIST_MAX || n > SIFT_PAG_DIST_PACKED_MAX ||
-			span.len < sizeof(int64) + (n + 3) / 4)
-			return UINT32_MAX;
-		span.len -= (n + 3) / 4;
-		counts = span.ptr + span.len;
+		it->n = n16;
+		if (it->n <= SIFT_PAG_DIST_LIST_MAX || it->n > SIFT_PAG_DIST_PACKED_MAX || it->span.len < sizeof(int64) + (it->n + 3) / 4)
+			return false;
 	}
-	for (uint32 i = 0; i < n; i++)
+	if (it->one == 0)
 	{
-		const uint8 count = all_one ? 1 : ((counts[i >> 2] >> ((i & 3) * 2)) & 3);
-		int64 v;
+		const uint32 nmult = (it->n + 3) / 4;
 
-		if (use_fixed)
-		{
-			if (!sift_span_try_take(&span, sizeof(v), &value))
-				return UINT32_MAX;
-			memcpy(&v, value.ptr, sizeof(v));
-		}
-		else if (i == 0 && mode == SIFT_PDIST_I64_DELTA_C)
-		{
-			uint64		z;
+		if (it->span.len < nmult)
+			return false;
+		it->span.len -= nmult;
+		it->counts = it->span.ptr + it->span.len;
+	}
+	return true;
+}
 
-			if (!sift_span_try_read_varint(&span, &z))
-				return UINT32_MAX;
-			v = sift_unzigzag(z);
-		}
-		else if (i != 0)
-		{
-			uint64		delta;
+static bool
+iter_bad(SiftPreaggDistIter *it)
+{
+	it->bad = true;
+	return false;
+}
 
-			if (!sift_span_try_read_varint(&span, &delta))
-				return UINT32_MAX;
-			v = (int64) ((uint64) last + delta);
-		}
-		else
-		{
-			if (!sift_span_try_take(&span, sizeof(v), &value))
-				return UINT32_MAX;
-			memcpy(&v, value.ptr, sizeof(v));
-		}
-		if ((i != 0 && v <= last) || count == 0)
-			return UINT32_MAX;
-		last = v;
-		if (i < cap)
+/* The next value and its multiplicity, ascending; false at the end, or with it->bad set when the bytes are malformed */
+bool
+sift_preagg_dist_iter_next(SiftPreaggDistIter *it, int64 *value, uint8 *mult)
+{
+	const uint32 i = it->i;
+	int64		v;
+
+	if (i == it->n)
+	{
+		it->bad = it->span.len != 0;
+		return false;
+	}
+	*mult = it->counts == NULL ? it->one : (it->counts[i >> 2] >> ((i & 3) * 2)) & 3;
+	if (it->mode == SIFT_PDIST_INLINE_I64)
+		v = it->last;
+	else if (it->fixed || (i == 0 && it->mode == SIFT_PDIST_I64_DELTA))
+	{
+		SiftSpan	raw;
+
+		if (!sift_span_try_take(&it->span, sizeof(v), &raw))
+			return iter_bad(it);
+		memcpy(&v, raw.ptr, sizeof(v));
+	}
+	else
+	{
+		uint64		z;
+
+		if (!sift_span_try_read_varint(&it->span, &z))
+			return iter_bad(it);
+		v = i == 0 ? sift_unzigzag(z) : (int64) ((uint64) it->last + z);
+	}
+	if ((i != 0 && v <= it->last) || (*mult == 0 && it->mode != SIFT_PDIST_I64_LIST))
+		return iter_bad(it);
+	it->last = v;
+	it->i++;
+	*value = v;
+	return true;
+}
+
+uint32
+sift_preagg_distinct_unpack(const SiftPreaggDistRef *ref, const uint8 *bytes, int64 *values,
+						   uint8 *mult, uint32 cap)
+{
+	SiftPreaggDistIter it;
+	int64		v;
+	uint8		m;
+
+	if (!sift_preagg_dist_iter_init(&it, ref, bytes))
+		return UINT32_MAX;
+	while (sift_preagg_dist_iter_next(&it, &v, &m))
+		if (it.i <= cap)
 		{
 			if (values != NULL)
-				values[i] = v;
+				values[it.i - 1] = v;
 			if (mult != NULL)
-				mult[i] = count;
+				mult[it.i - 1] = m;
 		}
-	}
-	return span.len != 0 ? UINT32_MAX : Min(n, cap + 1);
+	return it.bad ? UINT32_MAX : Min(it.n, cap + 1);
 }
 
 uint32

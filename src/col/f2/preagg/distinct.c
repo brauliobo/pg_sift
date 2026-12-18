@@ -127,80 +127,160 @@ u32_cmp(const void *a, const void *b)
 	return (x->value > y->value) - (x->value < y->value);
 }
 
-static uint8
-write_compact_int_set(SiftPartBuf *dist, const SiftPreaggDistinct *a)
+void
+sift_preagg_set_begin(SiftPreaggSetWriter *w, SiftPartBuf *dist)
+{
+	*w = (SiftPreaggSetWriter) {.dist = dist,.ref = {.off = (uint32) dist->len},.all_one = true};
+}
+
+static void
+set_flush_mult(SiftPreaggSetWriter *w)
+{
+	sift_part_buf_append(w->dist, &w->mbits, 1);
+	w->mbits = 0;
+}
+
+void
+sift_preagg_set_put(SiftPreaggSetWriter *w, int64 value, uint8 mult)
+{
+	const uint32 i = w->i++;
+
+	Assert(i == 0 || value > w->last);
+	if (w->pass == 0)
+	{
+		w->delta_bytes += sift_varint_len(i == 0 ? sift_zigzag(value) : (uint64) value - (uint64) w->last);
+		w->all_one &= mult == 1;
+		w->first_mult = i == 0 ? mult : w->first_mult;
+		w->n++;
+	}
+	else if (w->pass == 1 && w->fixed)
+		sift_part_buf_append(w->dist, &value, sizeof(value));
+	else if (w->pass == 1)
+		sift_pag_put_varint(w->dist, i == 0 ? sift_zigzag(value) : (uint64) value - (uint64) w->last);
+	else
+	{
+		w->mbits |= (uint8) (mult << ((i & 3) * 2));
+		if ((i & 3) == 3)
+			set_flush_mult(w);
+	}
+	w->first = i == 0 ? value : w->first;
+	w->last = value;
+}
+
+static bool
+set_finish(SiftPreaggSetWriter *w, uint8 mode)
+{
+	SIFT_INVARIANT(w->dist->len - w->ref.off <= UINT16_MAX, "preagg distinct set length fits uint16");
+	w->ref.mode = mode;
+	w->ref.len = (uint16) (w->dist->len - w->ref.off);
+	return false;
+}
+
+bool
+sift_preagg_set_next_pass(SiftPreaggSetWriter *w)
+{
+	const uint32 fixed_bytes = w->n * (uint32) sizeof(int64);
+	const uint32 nmult = w->all_one ? 0 : (w->n + 3) / 4;
+	uint8		hdr;
+
+	w->i = 0;
+	if (w->pass == 2)
+	{
+		if ((w->n & 3) != 0)
+			set_flush_mult(w);
+		return set_finish(w, SIFT_PDIST_I64_DELTA_C);
+	}
+	if (w->pass == 1)
+	{
+		w->pass = 2;
+		return nmult != 0 || set_finish(w, SIFT_PDIST_I64_DELTA_C);
+	}
+	if (w->n == 0)
+		return set_finish(w, SIFT_PDIST_EMPTY);
+	if (w->n == 1 && w->first >= INT32_MIN && w->first <= INT32_MAX)
+	{
+		w->ref = (SiftPreaggDistRef) {.off = (uint32) (int32) w->first,.mode = SIFT_PDIST_INLINE_I64,.count = w->first_mult};
+		return false;
+	}
+	w->fixed = fixed_bytes < w->delta_bytes;
+	if (1 + (w->n > 63 ? sift_varint_len(w->n) : 0) + (uint64) Min(fixed_bytes, w->delta_bytes) + nmult > UINT16_MAX)
+		return set_finish(w, SIFT_PDIST_OVERFLOW);
+	hdr = (w->all_one ? SIFT_PDIST_C_ALL_ONE : 0) | (w->fixed ? SIFT_PDIST_C_FIXED : 0) | (uint8) (w->n <= 63 ? (w->n << 2) : 0);
+	sift_part_buf_append(w->dist, &hdr, 1);
+	if (w->n > 63)
+		sift_pag_put_varint(w->dist, w->n);
+	w->ref.count = (uint8) (w->n <= 255 ? w->n : 0);
+	w->pass = 1;
+	return true;
+}
+
+static void
+write_int_set(SiftPartBuf *dist, const SiftPreaggDistinct *a, SiftPreaggDistRef *ref)
 {
 	DistItem	small_items[SIFT_PAG_DIST_LIST_MAX];
 	DistItem   *items = a->n <= SIFT_PAG_DIST_LIST_MAX ? small_items : palloc_array(DistItem, a->n);
-	const uint32 fixed = (uint32) a->n * sizeof(int64);
-	bool		all_one = true;
-	uint32		delta_bytes;
-	uint32		hdr_bytes;
-	uint32		nmult;
-	uint8		hdr;
-	bool		use_fixed;
+	SiftPreaggSetWriter w;
 
 	for (uint32 i = 0; i < a->n; i++)
-	{
-		const uint8 c = dist_mult(a)[i];
-
-		items[i] = (DistItem) {a->vals[i], c};
-		if (c != 1)
-			all_one = false;
-	}
+		items[i] = (DistItem) {a->vals[i], dist_mult(a)[i]};
 	if (a->n > 1)
 		qsort(items, a->n, sizeof(*items), u32_cmp);
-	delta_bytes = sift_varint_len(sift_zigzag(items[0].value));
-	for (uint32 i = 1; i < a->n; i++)
-		delta_bytes += sift_varint_len((uint64) items[i].value - (uint64) items[i - 1].value);
-	use_fixed = fixed < delta_bytes;
-	hdr_bytes = 1 + (a->n > 63 ? sift_varint_len(a->n) : 0);
-	nmult = all_one ? 0 : (a->n + 3) / 4;
-	if (hdr_bytes + (use_fixed ? fixed : delta_bytes) + nmult > UINT16_MAX)
-	{
-		if (items != small_items)
-			pfree(items);
-		return SIFT_PDIST_OVERFLOW;
-	}
-	hdr = (all_one ? SIFT_PDIST_C_ALL_ONE : 0) | (use_fixed ? SIFT_PDIST_C_FIXED : 0) |
-		(uint8) (a->n <= 63 ? (a->n << 2) : 0);
-	sift_part_buf_append(dist, &hdr, 1);
-	if (a->n > 63)
-	{
-		uint8		buf[10];
-		uint8	   *end = sift_put_varint(buf, a->n);
-
-		sift_part_buf_append(dist, buf, (uint64) (end - buf));
-	}
-	if (!use_fixed)
-	{
-		uint8		buf[10];
-		uint8	   *end = sift_put_varint(buf, sift_zigzag(items[0].value));
-
-		sift_part_buf_append(dist, buf, (uint64) (end - buf));
-		for (uint32 i = 1; i < a->n; i++)
-		{
-			end = sift_put_varint(buf, (uint64) items[i].value - (uint64) items[i - 1].value);
-			sift_part_buf_append(dist, buf, (uint64) (end - buf));
-		}
-	}
-	else
+	sift_preagg_set_begin(&w, dist);
+	do
 		for (uint32 i = 0; i < a->n; i++)
-			sift_part_buf_append(dist, &items[i].value, sizeof(int64));
-	if (!all_one)
-	{
-		uint8		small_mult[(SIFT_PAG_DIST_LIST_MAX + 3) / 4] = {0};
-		uint8	   *mult = a->n <= SIFT_PAG_DIST_LIST_MAX ? small_mult : palloc0(nmult);
-
-		for (uint32 i = 0; i < a->n; i++)
-			mult[i >> 2] |= items[i].count << ((i & 3) * 2);
-		sift_part_buf_append(dist, mult, nmult);
-		if (mult != small_mult)
-			pfree(mult);
-	}
+			sift_preagg_set_put(&w, items[i].value, items[i].count);
+	while (sift_preagg_set_next_pass(&w));
+	*ref = w.ref;
 	if (items != small_items)
 		pfree(items);
-	return SIFT_PDIST_I64_DELTA_C;
+}
+
+/* One pass of the retraction below through the writer */
+static bool
+put_retracted(SiftPreaggSetWriter *out, const SiftPreaggDistRef *ref, const uint8 *bytes, const int64 *taken, uint32 ntaken, bool *saturated)
+{
+	SiftPreaggDistIter it;
+	uint32		t = 0;
+	int64		v;
+	uint8		m;
+
+	if (!sift_preagg_dist_iter_init(&it, ref, bytes))
+		return false;
+	while (sift_preagg_dist_iter_next(&it, &v, &m))
+	{
+		uint32		k = 0;
+
+		for (; t < ntaken && taken[t] == v; t++)
+			k++;
+		if (m == 3 && k > 0)
+		{
+			*saturated = true;
+			if (k > 2)
+				return false;
+		}
+		else if (k > m)
+			return false;
+		else
+			m -= k;
+		if (m != 0)
+			sift_preagg_set_put(out, v, m);
+	}
+	return !it.bad && t == ntaken;
+}
+
+bool
+sift_preagg_distinct_retract(SiftPartBuf *out, const SiftPreaggDistRef *ref, const uint8 *bytes, const int64 *taken, uint32 ntaken,
+							 SiftPreaggDistRef *kept, bool *saturated)
+{
+	SiftPreaggSetWriter w;
+
+	sift_preagg_set_begin(&w, out);
+	do
+		if (!put_retracted(&w, ref, bytes, taken, ntaken, saturated))
+			return false;
+	while (sift_preagg_set_next_pass(&w));
+	*kept = w.ref;
+	return true;
 }
 
 /* The set of distinct values as the bytes it is stored in, appended to the stream of the granule */
@@ -260,18 +340,10 @@ sift_preagg_distinct_write(SiftPartBuf *dist, SiftPreaggDistinct *a, const SiftD
 	}
 	else if (a->over)
 		ref.mode = SIFT_PDIST_OVERFLOW;
-	else if (a->n > 0)
+	else
 	{
-		if (a->n == 1 && a->vals[0] >= INT32_MIN && a->vals[0] <= INT32_MAX)
-		{
-			ref.off = (uint32) (int32) a->vals[0];
-			ref.len = 0;
-			ref.mode = SIFT_PDIST_INLINE_I64;
-			ref.count = dist_mult(a)[0];
-			return ref;
-		}
-		ref.mode = write_compact_int_set(dist, a);
-		ref.count = (uint8) (a->n <= 255 ? a->n : 0);
+		write_int_set(dist, a, &ref);
+		return ref;
 	}
 	SIFT_INVARIANT(dist->len - ref.off <= UINT16_MAX, "preagg distinct set length fits uint16");
 	ref.len = (uint16) (dist->len - ref.off);

@@ -451,35 +451,19 @@ merge_distinct(SiftPreaggDistinct *set, const SiftPreaggMergePart *part, const S
 		return true;
 	}
 	bytes = sift_preagg_gran_dist_read(part->rel, gran, ref);
-	if (mode == SIFT_PDIST_I64_LIST)
+	if (sift_pag_dist_integer(mode))
 	{
-		const uint32 n = ref->count;
+		SiftPreaggDistIter it;
+		int64		value;
+		uint8		mult;
 
-		if (n > SIFT_PAG_DIST_LIST_MAX || n * sizeof(int64) + (n + 3) / 4 > ref->len)
-			SIFT_SEG_CORRUPT(part->rel, part->part->part->hdr.part_gen, "A set of distinct values is longer than its bytes.");
-		for (uint32 i = 0; i < n; i++)
-		{
-			const uint8 mult = (bytes[n * sizeof(int64) + i / 4] >> (2 * (i % 4))) & 3;
-			int64		value;
-
-			memcpy(&value, bytes + i * sizeof(value), sizeof(value));
+		if (!sift_preagg_dist_iter_init(&it, ref, bytes))
+			SIFT_SEG_CORRUPT(part->rel, part->part->part->hdr.part_gen, "Invalid packed set of distinct values.");
+		while (sift_preagg_dist_iter_next(&it, &value, &mult))
 			if (mult != 0)
 				sift_preagg_distinct_add(set, value, NULL, mult);
-		}
-	}
-	else if (sift_pag_dist_integer(mode))
-	{
-		const uint32 cap = Min(ref->len, SIFT_PAG_DIST_PACKED_MAX);
-		int64 *values = palloc_array(int64, cap);
-		uint8 *mult = palloc_array(uint8, cap);
-		const uint32 n = sift_preagg_distinct_unpack(ref, bytes, values, mult, cap);
-
-		if (n > cap)
+		if (it.bad)
 			SIFT_SEG_CORRUPT(part->rel, part->part->part->hdr.part_gen, "Invalid packed set of distinct values.");
-		for (uint32 i = 0; i < n; i++)
-			sift_preagg_distinct_add(set, values[i], NULL, mult[i]);
-		pfree(values);
-		pfree(mult);
 	}
 	else if (mode == SIFT_PDIST_DICT_BM)
 	{
@@ -947,7 +931,9 @@ sift_preagg_dv_subtract_section(Relation index, Relation base_rel, const SiftPre
 
 				if ((ref->mode & SIFT_PDIST_SAT_TOUCHED) != 0)
 					goto cleanup;
-				if (mode == SIFT_PDIST_EMPTY || mode == SIFT_PDIST_OVERFLOW || ref->len == 0)
+				if (sift_pag_dist_inline(mode))
+					ref->mode = mode;
+				else if (mode == SIFT_PDIST_EMPTY || mode == SIFT_PDIST_OVERFLOW || ref->len == 0)
 				{
 					ref->off = (uint32) dist_buf.len;
 					ref->len = 0;
