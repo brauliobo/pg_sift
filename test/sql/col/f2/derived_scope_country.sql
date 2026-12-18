@@ -43,6 +43,14 @@ SELECT '257 countries', (SELECT b.full = 0 AND b.parts > 0 FROM sift._test_f2_sc
 	pg_temp.derived_same(:'country_q'),
 	jsonb_path_exists(pg_temp.derived_plan(:'country_q'), '$.**."Scope Source" ? (@ == "Stored summary")'),
 	jsonb_path_exists(pg_temp.derived_plan(:'source_q'), '$.**."Scope Source" ? (@ == "Stored summary")');
+CREATE FUNCTION pg_temp.country_routing(plan jsonb) RETURNS text LANGUAGE sql AS $$
+	SELECT format('summary=%s route=%s', jsonb_path_exists(plan, '$.**."Scope Source" ? (@ == "Stored summary")'),
+		jsonb_path_exists(plan, '$.**."Scope Route"'))
+$$;
+SELECT pg_temp.country_routing(pg_temp.derived_plan(:'country_q')) AS appended \gset
+REINDEX INDEX facts_scope;
+SELECT '257 countries rebuilt', pg_temp.derived_same(:'country_q'),
+	:'appended', pg_temp.country_routing(pg_temp.derived_plan(:'country_q'));
 DROP TABLE facts, members;
 DROP SCHEMA derived_scope_country;
 DROP EXTENSION pg_sift_test;

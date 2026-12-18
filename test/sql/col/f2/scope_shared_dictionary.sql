@@ -55,6 +55,15 @@ SELECT 'grow to 269 values', * FROM pg_temp.refresh_part();
 EXECUTE add_rows(251, 128);
 SELECT 'overflow 384 values', * FROM pg_temp.refresh_part();
 SELECT 'answers', pg_temp.derived_same(:'groups_q');
+CREATE FUNCTION pg_temp.routing(q text) RETURNS text LANGUAGE sql AS $$
+	SELECT format('summary=%s route=%s', jsonb_path_exists(p, '$.**."Scope Source" ? (@ == "Stored summary")'),
+		jsonb_path_exists(p, '$.**."Scope Route"'))
+	FROM pg_temp.derived_plan(q) p
+$$;
+SELECT $$SELECT e.a, count(*) FROM events e JOIN members m USING (id) WHERE m.grp = 1 GROUP BY 1$$ AS a_q \gset
+SELECT pg_temp.routing(:'a_q') AS refreshed \gset
+REINDEX INDEX events_scope;
+SELECT 'overflow rebuilt', pg_temp.derived_same(:'a_q'), :'refreshed', pg_temp.routing(:'a_q');
 
 DEALLOCATE add_rows;
 DROP TABLE events, members;

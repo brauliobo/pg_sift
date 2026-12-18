@@ -102,7 +102,25 @@ sift_f2s_dim_build_dict_cand(int leaf, const SiftDimStrItem *items, uint32 nitem
 	return dc;
 }
 
-void
+static bool
+shared_dict(SiftDimCand *cands, uint32 ncands, SiftDimStrItem *all_dict, uint32 *nall_dict)
+{
+	bool		ok = true;
+
+	*nall_dict = 0;
+	for (uint32 d = 0; d < ncands && ok; d++)
+	{
+		if (cands[d].desc.kind == SIFT_SDIM_DICT)
+			for (uint32 k = 0; k < cands[d].ndict && ok; k++)
+				ok = sift_f2s_dims_dict_add(NULL, all_dict, nall_dict, cands[d].dict[k].s, cands[d].dict[k].len);
+		else if (cands[d].desc.kind == SIFT_SDIM_ARR_FLAGS)
+			for (uint8 b = 0; b < cands[d].nflags && ok; b++)
+				ok = sift_f2s_dims_dict_add(NULL, all_dict, nall_dict, cands[d].flag_str[b], cands[d].flag_len[b]);
+	}
+	return ok;
+}
+
+bool
 sift_f2s_dims_finalize(SiftDimCand *raw, uint32 nraw, SiftF2ScopeCfg *cfg, SiftScopeBuildSpec *spec, SiftScopeDimPlan *plan)
 {
 	SiftDimCand cands[SIFT_SCOPE_DIMS_CAP];
@@ -112,6 +130,7 @@ sift_f2s_dims_finalize(SiftDimCand *raw, uint32 nraw, SiftF2ScopeCfg *cfg, SiftS
 	uint32		nall_dict = 0;
 	RollupCand	rcands[SIFT_SCOPE_DIMS_CAP * SIFT_SCOPE_DIMS_CAP];
 	uint32		nrcands = 0;
+	bool		wide_omitted = false;
 
 	/* Prefer lowest-cardinality dims first within the per-cube dim cell budget */
 	if (!cfg->explicit_dims && nraw > 1)
@@ -125,16 +144,16 @@ sift_f2s_dims_finalize(SiftDimCand *raw, uint32 nraw, SiftF2ScopeCfg *cfg, SiftS
 		}
 
 	/* Collect strings only for selected dims so SEC_SCOPE_DICT stays tightly bounded */
-	for (uint32 d = 0; d < ncands; d++)
+	if (!shared_dict(cands, ncands, all_dict, &nall_dict))
 	{
-		if (cands[d].desc.kind == SIFT_SDIM_DICT)
-			for (uint32 k = 0; k < cands[d].ndict; k++)
-				(void) sift_f2s_dim_str_add(all_dict, &nall_dict, lengthof(all_dict),
-											cands[d].dict[k].s, cands[d].dict[k].len, 1, true);
-		else if (cands[d].desc.kind == SIFT_SDIM_ARR_FLAGS)
-			for (uint8 b = 0; b < cands[d].nflags; b++)
-				(void) sift_f2s_dim_str_add(all_dict, &nall_dict, lengthof(all_dict),
-											cands[d].flag_str[b], cands[d].flag_len[b], 1, true);
+		uint32		kept = 0;
+
+		for (uint32 d = 0; d < ncands; d++)
+			if (!cands[d].desc.wide_dict)
+				cands[kept++] = cands[d];
+		wide_omitted = kept < ncands;
+		ncands = kept;
+		SIFT_INVARIANT(shared_dict(cands, ncands, all_dict, &nall_dict), "scope dims: dictionary over budget without a wide dimension");
 	}
 
 	/* Build deterministic sorted canonical dictionary */
@@ -196,6 +215,7 @@ sift_f2s_dims_finalize(SiftDimCand *raw, uint32 nraw, SiftF2ScopeCfg *cfg, SiftS
 	}
 	cfg->shape.dim_bins = cfg->shape.bin_meas != 0 && (cfg->shape.ndims > 0 || cfg->shape.nrollups > 0);
 	sift_f2s_spec_shape(spec, cfg);
+	return wide_omitted;
 }
 
 static bool
@@ -397,7 +417,7 @@ sift_f2s_dims_from_p1(const SiftF2Store *store, const SiftBuildSharedCodecs *cod
 	}
 	for (int k = 0; k < ndef_kex && nraw < SIFT_DIM_RAW_CAP; k++)
 		add_p1_cand(raw, &nraw, (SiftDimCand) {.desc = {.leaf = (int16) deferred_kex[k],.kind = SIFT_SDIM_KEY_EXISTS},.card = 2});
-	sift_f2s_dims_finalize(raw, nraw, cfg, spec, plan);
+	(void) sift_f2s_dims_finalize(raw, nraw, cfg, spec, plan);
 	return true;
 }
 

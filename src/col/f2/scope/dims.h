@@ -10,8 +10,8 @@
 #include "core/store/ops.h"
 
 #define SIFT_F2S_DIM_MAX_CARD		SIFT_SCOPE_DIM_VALUES
-#define SIFT_F2S_WIDE_DIM_VALUES	256
-#define SIFT_F2S_DIM_DICT_BUDGET		(SIFT_F2S_DIM_CELL_BUDGET + SIFT_F2S_WIDE_DIM_VALUES)
+/* The strings the dictionary dimensions of a scope share; the build and append admit a wide dimension only within it */
+#define SIFT_F2S_DIM_DICT_BUDGET	384
 #define SIFT_F2S_ROLLUP_MAX_PROD	128
 #define SIFT_F2S_DIM_CELL_BUDGET	128
 #define SIFT_F2S_CUBE_CELL_BUDGET	320

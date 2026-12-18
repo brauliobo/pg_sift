@@ -28,9 +28,12 @@ typedef struct SiftDimCand
 
 extern bool sift_f2s_dim_str_add(SiftDimStrItem *items, uint32 *n, uint32 cap,
 								 const char *s, uint32 len, uint64 freq, bool allow_overflow);
+/* Add s to the shared dimension dictionary items[*n]; false when it would outgrow SIFT_F2S_DIM_DICT_BUDGET */
+extern bool sift_f2s_dims_dict_add(struct SiftCDict *seen, SiftDimStrItem *items, uint32 *n, const char *s, uint32 len);
 extern SiftDimCand sift_f2s_dim_build_arr_flags(int leaf, SiftDimStrItem *items, uint32 nitems);
 extern SiftDimCand sift_f2s_dim_build_dict_cand(int leaf, const SiftDimStrItem *items, uint32 nitems);
-extern void sift_f2s_dims_finalize(SiftDimCand *raw, uint32 nraw, SiftF2ScopeCfg *cfg,
+/* Select dims and build the shared dictionary; true when the wide dimension was left out to fit it */
+extern bool sift_f2s_dims_finalize(SiftDimCand *raw, uint32 nraw, SiftF2ScopeCfg *cfg,
 								   SiftScopeBuildSpec *spec, SiftScopeDimPlan *plan);
 extern bool sift_f2s_dim_leaf_exact_all(SiftF2ScopeParts *p, int leaf);
 extern bool sift_f2s_dim_key_exists_selective(SiftF2ScopeParts *p, int leaf);
