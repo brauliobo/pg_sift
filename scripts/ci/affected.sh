@@ -49,7 +49,7 @@ COMPAT_F1_JOBS='^(compat-f1-fast-gate|tap-(compat/v51_full)|tap-(compat/dump_res
 # What a dispatch runs on the compatibility entries (PostgreSQL 17, PostgreSQL 19, AArch64): full regression SQL plus what depends on the major or architecture
 # (the isolation specs, the crash, standby and upgrade tests, the corpus, the plan bands and the pushdown differential). On regular pushes, compat_jobs_push
 # narrows the SQL to the high-signal version/arch/planner-hook/SIMD/DDL/storage subset while keeping every non-SQL compat job. The fuzzers, soaks and slopes run on PostgreSQL 18 x86.
-COMPAT_NON_SQL='isolation-[0-9]+|isolation-emulated|tap-(bm25/crash|bm25/parallel_crash|bm25/standby|bm25/wal_minimal|col/f2/minimal_wal|col/f2/wal|compat/v51_full|compat/dump_restore_tablespace|table/basic|table/logical)|tap-shell-(bm25/index/build_crash|bm25/store/crash|bm25/store/replica|col/crash_matrix|col/f2/pg_upgrade|col/index_crash|col/index_replica|compat/pg_upgrade/basic|core/leakcheck_gate|core/replication|core/storage_bpr|fault/matrix-smoke-[12]|maint/standby|table/load_workers|table/replica_mixed)|plan-gate(-table)?|corpus|difftest-col(-tbl|-selftest)?|isa-baseline|tools-build|simd-level'
+COMPAT_NON_SQL='isolation-[0-9]+|isolation-emulated|tap-(bm25/crash|bm25/parallel_crash|bm25/standby|bm25/wal_minimal|col/f2/minimal_wal|col/f2/wal|compat/v51_full|compat/dump_restore_tablespace|table/basic|table/logical)|tap-shell-(bm25/index/build_crash|bm25/store/crash|bm25/store/replica|col/crash_matrix|col/f2/pg_upgrade|col/index_crash|col/index_replica|compat/pg_upgrade/basic|core/leakcheck_gate|core/replication|core/storage_bpr|fault/matrix-smoke-[12]|maint/standby|table/load_workers|table/replica_mixed)|plan-gate(-table)?|difftest-col(-tbl|-selftest)?|isa-baseline|tools-build|simd-level'
 COMPAT_JOBS="^(installcheck-|($COMPAT_NON_SQL)\$)"
 # the entry of PostgreSQL 19 runs all of it; 17 has no pg_upgrade jobs (they upgrade from the major before 18), and AArch64 no mixed-version replication job, which builds the older release it replicates
 # from: only the PostgreSQL 18 x86 entry reads the history of the release tags
@@ -159,6 +159,7 @@ if [[ $MODE == affected ]]; then
 		elif [[ $f == test/fuzz/bm25* ]]; then FAST+='|^difftest-bm25$'
 		elif [[ $f == test/fuzz/shapes_matrix* || $f == test/fuzz/surface_sweep* ]]; then FAST+='|^shapes-(matrix|surface)$'
 		elif [[ $f == test/plan/* || $f == scripts/run/plangate.sh ]]; then FAST+="|${GROUP[plan_gate]}"
+		elif [[ $f == test/corpus/* || $f == scripts/run/corpus.sh || $f == scripts/run/corpus-local.sh ]]; then FAST+='|^(fast-gate-release|compat-f1-fast-gate|fast-gate-assert-a)$'
 		elif [[ $f == src/agg/* || $f == src/col/* ]]; then FAST+='|^plan-gate(-table)?$'; fi
 	done
 	# a pull request builds its fast tier only when a job it can run is picked: scripts/ci/areas.tsv may pick one of the rest, and no job selected is an error of the run

@@ -196,6 +196,33 @@ if [[ $MODE == --selftest ]]; then
 		[[ ! installcheck-a/c =~ $rx_without ]] || { echo "FAIL: areas SQL edge removal still selected a/c: $rx_without"; bad=1; }
 		areas_load "$REPO/scripts/ci/areas.tsv"
 		[[ agg/scope/distinct_frames =~ ^$(compat_push_sql)$ ]] || { echo "FAIL: compat_push_sql misses transitive version-checked consumer agg/scope/distinct_frames"; bad=1; }
+		# converse check: every non-`-` row of areas.tsv (except owner tags, gh:* and capture rows) matches at least one materialized job
+		converse_jobs=$({
+			printf '%s\n' "$PLAN_OUT"
+			env SIFT_CI_PG_MAJOR=18 FLAVOUR=18 SIFT_PREBUILT_RELEASE=/stage "$0" --plan quick
+			env SIFT_CI_PG_MAJOR=18 FLAVOUR=18 SIFT_CI_ASSERT=1 SIFT_CI_AFFECTED=. "$0" --plan quick
+			env SIFT_CI_PG_MAJOR=18 FLAVOUR=18 SIFT_CI_AFFECTED=. SIFT_CI_JOBS='fault/matrix|scaling_slope' "$0" --plan quick
+		} | awk '{ print $1 }'; (cd "$REPO/test/sql" && find . -name '*.sql' | sed 's|^\./|installcheck-|; s|\.sql$||'))
+		converse_jobs=$(LC_ALL=C sort -u <<<"$converse_jobs")
+		AREA_CAPTURES=("" "" "" "")
+		for row in ${ROWS[@]+"${ROWS[@]}"} ${FAST_ROWS[@]+"${FAST_ROWS[@]}"}; do
+			c_val=${row#*$'\t'}
+			[[ $c_val == - || $c_val == *'\1'* || $c_val == *'\2'* || $c_val == *'\3'* ]] && continue
+			# strip exempted owner tags and gh:* workflow targets; if nothing remains, row is owner/gh-only
+			c_rem=$(sed -E 's/(\{(fg_col|fg_sql|perf(_[a-z_]+)?|ci|layout)\}|gh:[a-z0-9_]+)//g; s/\|+//g' <<<"$c_val")
+			[[ -n $c_rem ]] || continue
+			areas_expand "$c_val"
+			grep -qE -- "$AREA_JOBS" <<<"$converse_jobs" || { echo "FAIL: areas.tsv row '${row%%$'\t'*}' -> '$c_val' matches zero materialized jobs"; bad=1; }
+		done
+		corpus_gh=$("$0" affected --github --files test/corpus/run.py)
+		[[ $corpus_gh == *$'pg=true'* && $corpus_gh == *$'fastpg=true'* && $corpus_gh == *'fast-gate-release|compat-f1-fast-gate|fast-gate-assert-a'* ]] ||
+			{ echo "FAIL: test/corpus/run.py did not route to runnable fast-gate jobs: $corpus_gh"; bad=1; }
+		[[ $(areas_regex scripts/run/exec-budget.sh) == '^$' ]] || { echo "FAIL: exec-budget.sh should be classified manual-only (-)"; bad=1; }
+		[[ $(areas_regex test/mem/owners.tsv) == '^$' ]] || { echo "FAIL: test/mem/owners.tsv should be classified lint-covered (-)"; bad=1; }
+		for stale in plan-budget exec-budget corpus coverage-pct reference-live options-live static; do
+			[[ ! ${GROUP[agg]} =~ (^|[|(])$stale([|)$]|$) && ! ${GROUP[any]} =~ (^|[|(])$stale([|)$]|$) && ! $COMPAT_NON_SQL =~ (^|[|(])$stale([|)$]|$) ]] ||
+				{ echo "FAIL: stale target $stale still present in agg/any/COMPAT_NON_SQL"; bad=1; }
+		done
 	fi
 	if st_on budgets; then
 		# the budget of a job: the slowest job of a hosted run is the floor of its shard, so a job over the ceiling is sliced or shrunk
