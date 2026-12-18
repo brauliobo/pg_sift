@@ -14,6 +14,8 @@
 # (17, 18, 18-arm64, 19), probed with scripts/check/probe-alternates.sh, and a landing refuses a deleted alternate that has no record:
 #   scripts/check/alternates.sh --removed --on 17,18,18-arm64,19 NAME_N.out...
 set -euo pipefail
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
+INVENTORY=$SCRIPT_DIR/alternate-inventory.py
 ALLOW=${ALTERNATES_ALLOW:-scripts/check/alternates.allow}
 MAJORS="17 18 18-arm64 19"
 
@@ -39,13 +41,10 @@ PY
 listed() { awk -F'\t' -v k="$1" '$1 == k' "$ALLOW" 2>/dev/null || true; }
 
 # alternates: the alternate outputs of the tree that belong to a test with a main output
-alternates() {
-	local f n
-	for f in $(git ls-files 'test/expected/*_[0-9]*.out'); do
-		n=${f#test/expected/}; n=${n%.out}
-		[[ $n =~ ^(.+)_[0-9]+$ && ! -f test/sql/$n.sql && -f test/expected/${BASH_REMATCH[1]}.out ]] && echo "$f" || true
-	done
-}
+alternates() { python3 -I "$INVENTORY" alternates; }
+
+# orphans: live paths in the allow file that are not alternate outputs in the tree
+orphans() { python3 -I "$INVENTORY" allow-orphans --allow "$ALLOW"; }
 
 # echoed ALT...: a line for each alternate that drops a line of its test's SQL file from the main output: psql echoes that file on every version, so no listing excuses it
 echoed() {
@@ -101,22 +100,25 @@ records() {
 
 # check BASE: a line for each breach, in the repository of the working directory; BASE empty checks the tree only
 check() {
-	local f n a
-	for f in $(git ls-files 'test/expected/*_[0-9]*.out'); do
-		n=${f#test/expected/}; n=${n%.out}
-		[[ $n =~ ^(.+)_[0-9]+$ && ! -f test/sql/$n.sql ]] || continue
-		[[ -f test/expected/${BASH_REMATCH[1]}.out ]] || echo "$f: an alternate, and test/expected/${BASH_REMATCH[1]}.out does not exist"
-	done
+	local f n a base_alts
+	while IFS= read -r f; do
+		[[ -n $f ]] || continue
+		n=${f#test/expected/}; n=${n%_*}
+		echo "$f: an alternate, and test/expected/${n}.out does not exist"
+	done < <(python3 -I "$INVENTORY" missing-base)
 	records
 	[[ -n $1 ]] || return 0
 	for f in $(git diff --name-only --no-renames --diff-filter=AM "$1" HEAD -- 'test/expected/*.out'); do
 		n=${f#test/expected/}; n=${n%.out}
 		git log --format=%B "$1..HEAD" | grep -E "^alt-unchanged: $n .+" >/dev/null && continue
-		for a in $(git ls-files "test/expected/${n}_[0-9]*.out" | grep -E "^test/expected/${n}_[0-9]+[.]out$"); do
+		while IFS= read -r a; do
+			[[ -n $a ]] || continue
 			git diff --quiet "$1" HEAD -- "$a" && echo "$f changed and $a did not: change the alternate, or say in a commit message \"alt-unchanged: $n <reason>\""
-		done
+		done < <(python3 -I "$INVENTORY" for-base "$n")
 	done
-	for f in $(git diff --name-only --no-renames --diff-filter=D "$1" HEAD -- 'test/expected/*_[0-9]*.out'); do
+	base_alts=$(python3 -I "$INVENTORY" alternates --rev "$1")
+	for f in $(git diff --name-only --no-renames --diff-filter=D "$1" HEAD -- 'test/expected/*.out'); do
+		grep -qxF "$f" <<<"$base_alts" || continue
 		n=${f#test/expected/}; n=${n%_*}
 		[[ -f test/expected/$n.out ]] || continue
 		[[ -n $(listed removed | awk -F'\t' -v f="$f" '$2 == f') ]] || echo "$f was deleted and $ALLOW has no record of it: probe the test without the alternate on every major (scripts/check/probe-alternates.sh), then scripts/check/alternates.sh --removed --on ${MAJORS// /,} $f"
@@ -205,6 +207,17 @@ removal_selftest() {
 
 if [[ ${1:-} == --selftest ]]; then selftest; exit; fi
 cd "$(git rev-parse --show-toplevel)"
+if [[ ${1:-} == --orphans ]]; then
+	out=$(orphans)
+	if [[ -n $out ]]; then
+		while IFS= read -r f; do
+			echo "$f: listed in $ALLOW, and it is not an alternate in the tree"
+		done <<<"$out"
+		exit 1
+	fi
+	echo "check-alternates: no orphan entries in $ALLOW"
+	exit 0
+fi
 if [[ ${1:-} == --accept || ${1:-} == --removed ]]; then
 	mode=${1#--}; [[ $mode == accept ]] || mode=removed; shift
 	[[ ${1:-} == --on && -n ${2:-} && $# -ge 3 ]] || { echo "usage: scripts/check/alternates.sh --accept|--removed --on MAJORS NAME_N.out..."; exit 2; }
@@ -214,4 +227,10 @@ base=
 [[ -z ${NEUTRAL_BASE:-} ]] || base=$(git rev-parse --verify -q "$NEUTRAL_BASE^{commit}") || { echo "check-alternates: NEUTRAL_BASE=$NEUTRAL_BASE is not a commit"; exit 1; }
 out=$(check "$base"; stale $(alternates))
 [[ -z $out ]] || { echo "$out"; exit 1; }
+orph=$(orphans)
+if [[ -n $orph ]]; then
+	while IFS= read -r f; do
+		echo "check-alternates: warning: orphan entry in $ALLOW (not an alternate in the tree): $f" >&2
+	done <<<"$orph"
+fi
 echo "check-alternates: every alternate has its expected file${base:+; the changes since ${base:0:9} keep their alternates}"

@@ -11,20 +11,24 @@
 #                                                     --write makes the alternates the probe shows (the existing file name when the output equals one, else the next number) and
 #                                                     prints the scripts/check/alternates.sh --accept / --removed lines that list them and the majors they were probed on
 set -euo pipefail
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
+INVENTORY=$SCRIPT_DIR/alternate-inventory.py
 cd "$(git rev-parse --show-toplevel)"
 PROBE=probe-alternates
 IDX=$(git rev-parse --git-dir)/probe-alternates.index
 trap 'rm -f "$IDX"' EXIT
 ALL_MAJORS=17,18,19
 
-alternate_tests() { git ls-files 'test/expected/*_[0-9]*.out' | sed 's#^test/expected/##; s#_[0-9]*\.out$##' | sort -u; }
+alternate_tests() { python3 -I "$INVENTORY" bases --rev HEAD; }
 
 make_probe() {
 	local tests tree
+	local -a alts=()
+	mapfile -t alts < <(python3 -I "$INVENTORY" alternates --rev HEAD)
+	(( ${#alts[@]} > 0 )) || { echo "probe-alternates: the tree has no alternate output"; exit 1; }
 	tests=$(alternate_tests | xargs)
-	[[ -n $tests ]] || { echo "probe-alternates: the tree has no alternate output"; exit 1; }
 	GIT_INDEX_FILE=$IDX git read-tree HEAD
-	GIT_INDEX_FILE=$IDX git rm -q --cached $(git ls-files 'test/expected/*_[0-9]*.out')
+	GIT_INDEX_FILE=$IDX git rm -q --cached -- "${alts[@]}"
 	tree=$(GIT_INDEX_FILE=$IDX git write-tree)
 	git update-ref "refs/heads/$PROBE" "$(git commit-tree "$tree" -p HEAD -m "probe: no alternate outputs" -m "tests: $tests")"
 	echo "branch $PROBE: HEAD without its alternates, for the tests: $tests"
