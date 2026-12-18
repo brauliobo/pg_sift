@@ -373,20 +373,124 @@ fixture_files() {
 	if [[ -n $FAST ]]; then fast_files "${all[@]}"; else printf '%s\n' "${all[@]}"; fi
 }
 
-# duplicates: a fixture runs for nothing when another has its statement (whitespace aside) and its tags; the comment and the shape label say nothing a run reads
+# duplicates: a fixture runs for nothing when another has its statement (unquoted whitespace aside) and its execution tags;
+# parses headers and marked --@ sections like coldiff.header() in test/col/run.sql (shape and title comments are ignored)
 duplicates() {
 	local fx
 	mapfile -t fx < <(all_fixtures)
-	awk 'function flush(  i, j, t, k) {
-			if (name == "") return
-			for (i = 2; i <= nt; i++) { t = tag[i]; for (j = i - 1; j >= 1 && tag[j] > t; j--) tag[j + 1] = tag[j]; tag[j + 1] = t }
-			k = ""; for (i = 1; i <= nt; i++) k = k tag[i] "\n"
-			k = k body; names[k] = names[k] " " name; count[k]++
+	(( ${#fx[@]} )) || return 0
+	awk 'BEGIN {
+			nscalar = split("args error expect expect_f1 isolation key name prepare runs scenario sets tol wrap", sorder, " ")
+			for (i = 1; i <= nscalar; i++) is_scalar[sorder[i]] = 1
 		}
-		FNR == 1 { flush(); name = FILENAME; sub(/.*test\/col\/fixtures\//, "", name); nt = 0; body = "" }
-		/^-- (shape|[^:]*[^a-z_:][^:]*):/ || /^--[^@]/ && !/^-- (sets|key|tol|name|expect|scenario|guc|prepare|args|requires|wrap|error|isolation|runs):/ { next }
-		/^-- / { tag[++nt] = $0; next }
-		{ gsub(/[ \t]+/, " "); body = body $0 " " }
+		function norm_sql(s,   n, i, c, prev, out, sp, rest, dtag, pos, depth) {
+			gsub(/^[ \t\n;]+|[ \t\n;]+$/, "", s)
+			n = length(s); out = ""; sp = 0; i = 1
+			while (i <= n) {
+				c = substr(s, i, 1)
+				if (c == " " || c == "\t" || c == "\n" || c == "\r") { sp = 1; i++; continue }
+				if (sp && out != "" && substr(out, length(out), 1) != "\n") out = out " "
+				sp = 0
+				prev = (i > 1) ? substr(s, i - 1, 1) : ""
+				if (c == "-" && substr(s, i + 1, 1) == "-") {
+					pos = index(substr(s, i), "\n")
+					if (pos == 0) { out = out substr(s, i); break }
+					out = out substr(s, i, pos); i += pos; continue
+				}
+				if (c == "/" && substr(s, i + 1, 1) == "*") {
+					out = out "/*"; i += 2; depth = 1
+					while (i <= n && depth > 0) {
+						if (substr(s, i, 2) == "/*") { out = out "/*"; i += 2; depth++ }
+						else if (substr(s, i, 2) == "*/") { out = out "*/"; i += 2; depth-- }
+						else { out = out substr(s, i, 1); i++ }
+					}
+					continue
+				}
+				if ((c == "E" || c == "e") && substr(s, i + 1, 1) == "\047" && prev !~ /^[A-Za-z0-9_$]$/) {
+					out = out c "\047"; i += 2
+					while (i <= n) {
+						c = substr(s, i, 1); out = out c; i++
+						if (c == "\\" && i <= n) { out = out substr(s, i, 1); i++ }
+						else if (c == "\047") {
+							if (substr(s, i, 1) == "\047") { out = out "\047"; i++ } else break
+						}
+					}
+					continue
+				}
+				if (c == "\047") {
+					out = out "\047"; i++
+					while (i <= n) {
+						c = substr(s, i, 1); out = out c; i++
+						if (c == "\047") {
+							if (substr(s, i, 1) == "\047") { out = out "\047"; i++ } else break
+						}
+					}
+					continue
+				}
+				if (c == "\"") {
+					out = out "\""; i++
+					while (i <= n) {
+						c = substr(s, i, 1); out = out c; i++
+						if (c == "\"") {
+							if (substr(s, i, 1) == "\"") { out = out "\""; i++ } else break
+						}
+					}
+					continue
+				}
+				if (c == "$" && prev !~ /^[A-Za-z0-9_]$/) {
+					rest = substr(s, i)
+					if (match(rest, /^\$([A-Za-z_][A-Za-z0-9_]*)?\$/)) {
+						dtag = substr(rest, 1, RLENGTH)
+						pos = index(substr(rest, RLENGTH + 1), dtag)
+						if (pos > 0) {
+							out = out substr(rest, 1, RLENGTH + pos + RLENGTH - 1)
+							i += RLENGTH + pos + RLENGTH - 1
+							continue
+						}
+					}
+				}
+				out = out c; i++
+			}
+			return out
+		}
+		function flush(   i, k) {
+			if (name == "") return
+			k = ""
+			for (i = 1; i <= nscalar; i++) {
+				if (sorder[i] in scalar) k = k sorder[i] "=" scalar[sorder[i]] "\034"
+			}
+			for (i = 1; i <= nguc; i++) k = k "guc[" i "]=" gucs[i] "\034"
+			for (i = 1; i <= nreq; i++) k = k "requires[" i "]=" reqs[i] "\034"
+			k = k "body=" norm_sql(raw_body)
+			names[k] = names[k] " " name; count[k]++
+		}
+		FNR == 1 {
+			flush()
+			name = FILENAME; sub(/.*test\/col\/fixtures\//, "", name)
+			inhead = 1; marked = 0; sect = ""; raw_body = ""; has_body = 0
+			delete scalar; nguc = 0; nreq = 0
+		}
+		/^--@ / {
+			sect = substr($0, 5); gsub(/^[ \t]+|[ \t]+$/, "", sect)
+			inhead = 0; marked = 1; next
+		}
+		inhead && /^--/ {
+			if (match($0, /^--[ \t]*[A-Za-z0-9_]+:/)) {
+				t = substr($0, 3, RLENGTH - 3); sub(/^[ \t]+/, "", t)
+				v = substr($0, RLENGTH + 1); gsub(/^[ \t]+|[ \t]+$/, "", v)
+				if (t == "guc") gucs[++nguc] = v
+				else if (t == "requires") reqs[++nreq] = v
+				else if (t in is_scalar) scalar[t] = v
+			}
+			next
+		}
+		{
+			inhead = 0
+			if (!marked || sect == "pg") {
+				raw_body = has_body ? (raw_body "\n" $0) : $0
+				has_body = 1
+			}
+		}
 		END { flush(); for (k in count) if (count[k] > 1) { n++; print "duplicates:" names[k] } exit n > 0 }' "${fx[@]}"
 }
 
