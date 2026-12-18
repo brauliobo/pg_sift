@@ -170,7 +170,6 @@ extern bool sift_pcontrib_fold_blob(const char *bytes, uint32 len, SiftScopeShap
 									SiftScopeDayTable *days, SiftKeyExcl **excl);
 
 extern bool sift_pcontrib_read_hdr(const SiftScopeSection *sec, SiftScopePartContribHdr *hdr);
-extern uint64 sift_pcontrib_unreachable_bytes(const SiftScopeSection *sec);
 extern void sift_pcontrib_key_range(const SiftScopeSection *sec, const SiftScopePartContribHdr *hdr,
 									uint32 key_ord, uint32 *lo_out, uint32 *hi_out);
 extern bool sift_scope_fold_node_days(const SiftScopeMeta *m, const SiftScopeL1Node *nd, bool excl, SiftScopeDayTable *days);

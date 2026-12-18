@@ -539,7 +539,7 @@ sift_l0_href_chain_rows(Relation rel, uint64 part_id, BlockNumber tail)
 }
 
 void
-sift_l0_href_read(Relation rel, uint64 part_id, BlockNumber tail, SiftRowBuf *rb, const SiftPartSpec *spec, Snapshot snap, const SiftPendDelIndex *px,
+sift_l0_href_read(Relation rel, uint64 part_id, BlockNumber tail, SiftRowBuf *rb, Snapshot snap,
 				  const bool *want_cols, BlockNumber **pages, int *npages)
 {
 	uint32		n,
@@ -551,7 +551,7 @@ sift_l0_href_read(Relation rel, uint64 part_id, BlockNumber tail, SiftRowBuf *rb
 	refs = read_chain(rel, part_id, tail, &n, pages, &np);
 	if (npages != NULL)
 		*npages = np;
-	sift_href_rows(rel, snap, px, refs, n, rb, want_cols);
+	sift_href_rows(rel, snap, NULL, refs, n, rb, want_cols);
 	pfree(refs);
 }
 

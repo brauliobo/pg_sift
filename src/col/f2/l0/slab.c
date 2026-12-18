@@ -906,7 +906,7 @@ read_slab(Relation rel, uint64 part_id, BlockNumber head, SiftRowBuf *rb, const 
 	if (href)
 	{
 		UnlockReleaseBuffer(first);
-		sift_l0_href_read(rel, part_id, head, rb, spec, snap, NULL, want_cols, pages, npages);
+		sift_l0_href_read(rel, part_id, head, rb, snap, want_cols, pages, npages);
 	}
 	else
 		read_batches(rel, part_id, head, rb, spec, tid, want_cols, first, pages, npages);
