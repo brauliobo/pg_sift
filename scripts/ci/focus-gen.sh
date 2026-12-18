@@ -64,34 +64,50 @@ scripts/pgtest.sh install >"$WORK/build.log" 2>&1 || { tail -n 20 "$WORK/build.l
 
 # the functions run since the counters were reset, as JSON on stdout: {"src/agg/topn/topn.c": ["sift_agg_topn_explain", ...]}
 executed() {
-	local f
-	f=$(find "$SIFT_BUILD_DIR/src" -name '*.gcda')
-	[[ -n $f ]] || { echo '{}'; return; }
-	# shellcheck disable=SC2086
-	gcov --json-format --stdout $f 2>/dev/null | python3 -I -c '
+	local f=()
+	mapfile -t f < <(find "$SIFT_BUILD_DIR/src" -name '*.gcda' | LC_ALL=C sort)
+	if (( ${#f[@]} == 0 )); then
+		echo "focus-gen: no .gcda profiles produced" >&2
+		return 1
+	fi
+	gcov --json-format --stdout "${f[@]}" 2>/dev/null | python3 -I -c '
 import json, re, sys
-out, dec, s, i = {}, json.JSONDecoder(), sys.stdin.read(), 0
+out, dec, s, i, objs = {}, json.JSONDecoder(), sys.stdin.read(), 0, 0
 while True:
     while i < len(s) and s[i].isspace(): i += 1
     if i >= len(s): break
     o, i = dec.raw_decode(s, i)
+    if not isinstance(o, dict):
+        raise SystemExit("focus-gen: gcov output is not a JSON object")
+    objs += 1
     for f in o.get("files", []):
         if not f["file"].startswith("src/"): continue
         for fn in f.get("functions", []):
             if fn.get("execution_count", 0) > 0:
                 out.setdefault(f["file"], set()).add(re.sub(r"(\.(isra|constprop|part|cold|lto_priv)(\.[0-9]+)?)+$", "", fn["name"]))
+if objs == 0:
+    raise SystemExit("focus-gen: empty gcov JSON output")
 json.dump({k: sorted(v) for k, v in out.items()}, sys.stdout)'
 }
 reset() { find "$SIFT_BUILD_DIR/src" -name '*.gcda' -delete; }
 
 # measure OUT COMMAND...: the functions the command runs in a cluster life of its own, as JSON in OUT
 measure() {
-	local out=$1
+	local out=$1 rc=0 stop_rc=0
 	shift
 	reset
 	scripts/pgtest.sh start >/dev/null
-	"$@" >/dev/null 2>&1 || echo "focus-gen: $* failed (its rows are what ran)" >&2
-	scripts/pgtest.sh stop >/dev/null || echo "focus-gen: the leak gate failed after $* (its rows are what ran)" >&2
+	"$@" >/dev/null 2>&1 || rc=$?
+	scripts/pgtest.sh stop >/dev/null || stop_rc=$?
+	if (( rc != 0 )); then
+		echo "focus-gen: $* failed (exit $rc)" >&2
+	fi
+	if (( stop_rc != 0 )); then
+		echo "focus-gen: stop failed after $* (exit $stop_rc)" >&2
+	fi
+	if (( rc != 0 || stop_rc != 0 )); then
+		return 1
+	fi
 	executed >"$out"
 }
 
