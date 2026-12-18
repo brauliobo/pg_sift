@@ -912,11 +912,7 @@ two_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 	bool		ok = (!ctx->bound || ctx->part_gen != o->desc->part_gen || ctx->stored != NIL || o->gd == NULL)
 		? two_preagg_bind_or_try_granule(ctx, o, two_preagg_try_bound)
 		: two_preagg_try_bound(ctx, o);
-	if (!ok && o->gd != NULL && ctx->ext != NULL && ctx->ext->bail_no_cube &&
-		!ctx->pull_used_fallback &&
-		ctx->u->stats->grans_preagg == ctx->pull_grans0 &&
-		(ctx->permanent_no_cube ||
-		 (ctx->stored != NIL && !two_preagg_has_viable_stored(ctx))))
-		ctx->gran_bailed = true;
+	if (!ok && o->gd != NULL && two_preagg_can_bail(ctx, false, false))
+		ctx->progress.gran_bailed = true;
 	return ok;
 }

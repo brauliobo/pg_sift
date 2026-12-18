@@ -351,6 +351,13 @@ typedef struct TwoSpineState
 	uint32		probe_rows_cap;
 } TwoSpineState;
 
+typedef struct TwoPullProgress
+{
+	uint64		grans0;
+	bool		used_fallback;
+	bool		gran_bailed;
+} TwoPullProgress;
+
 typedef struct TwoPreaggCtx
 {
 	struct TwoGranSet *served;
@@ -416,14 +423,12 @@ typedef struct TwoPreaggCtx
 	uint64		stored_rejected_mask;
 	bool		permanent_no_cube;
 	bool		gran_data_rejected;
-	bool		gran_bailed;
-	bool		pull_used_fallback;
+	TwoPullProgress progress;
 	bool		allow_partial_month;
 	bool		gran_partial;
 	bool		gran_no_months;
 	bool		derived_shared;
 	SiftPreaggMonthPlan mplan;
-	uint64		pull_grans0;
 	bool		stored_granules;
 	List	   *static_quals_canon;
 	bool		static_quals_ready;
@@ -540,6 +545,26 @@ typedef bool (*TwoPreaggTryFn) (TwoPreaggCtx *ctx, const SiftF2GranOffer *o);
 extern void two_preagg_bind_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o);
 extern void two_preagg_bind_granule(TwoPreaggCtx *ctx, const SiftF2GranOffer *o);
 extern bool two_preagg_bind_or_try_granule(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, TwoPreaggTryFn try_fn);
+
+static inline bool
+two_preagg_pull_untouched(const TwoPreaggCtx *ctx)
+{
+	return !ctx->progress.used_fallback &&
+		ctx->u->stats->grans_preagg == ctx->progress.grans0;
+}
+
+static inline bool
+two_preagg_can_bail(const TwoPreaggCtx *ctx, bool include_data_rejected, bool include_pair)
+{
+	if (ctx->ext == NULL || !ctx->ext->bail_no_cube || !two_preagg_pull_untouched(ctx))
+		return false;
+	if (ctx->permanent_no_cube)
+		return true;
+	if (include_data_rejected && ctx->gran_data_rejected)
+		return true;
+	return ((include_pair && ctx->ext->pair_ok_grans != NULL && ctx->derived_cubes == NULL) ||
+			ctx->stored != NIL) && !two_preagg_has_viable_stored(ctx);
+}
 
 static inline void
 two_preagg_probe_one(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, bool no_emb)

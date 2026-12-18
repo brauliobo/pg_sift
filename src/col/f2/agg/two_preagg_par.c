@@ -802,10 +802,9 @@ two_preagg_batch_flush(void *arg)
 	if (batch->n == 0)
 	{
 		if (ctx->ext != NULL && ctx->ext->bail_no_cube &&
-			!ctx->pull_used_fallback &&
-			ctx->u->stats->grans_preagg == ctx->pull_grans0 &&
+			two_preagg_pull_untouched(ctx) &&
 			ctx->gran_data_rejected)
-			ctx->gran_bailed = true;
+			ctx->progress.gran_bailed = true;
 		return;
 	}
 	const TwoPartBind bind = ctx->pb;

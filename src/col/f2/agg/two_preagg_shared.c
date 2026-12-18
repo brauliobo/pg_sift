@@ -678,6 +678,7 @@ two_preagg_pull(TwoPreaggCtx *ctx, Snapshot snap, bool *used_fallback)
 	}
 	if (ctx->ext != NULL && ctx->ext->dead_left_dim >= 0)
 		ctx->served = two_preagg_gran_set_new(CurrentMemoryContext);
+	ctx->progress = (TwoPullProgress) {.grans0 = grans0};
 	if (ctx->stored != NIL && (u->star == NULL || (ctx->ext != NULL && ctx->ext->dead_left_dim < 0)))
 	{
 		u->ps.plan = sift_preagg_cover_parts(u->vet.heap, u->host, snap, u->ps.router, ctx->stored,
@@ -685,10 +686,7 @@ two_preagg_pull(TwoPreaggCtx *ctx, Snapshot snap, bool *used_fallback)
 											 two_preagg_try_granule, ctx);
 		two_preagg_batch_flush(ctx);
 	}
-	ctx->pull_grans0 = grans0;
-	ctx->gran_bailed = false;
-	ctx->pull_used_fallback = false;
-	u->ps.gran_bail = ctx->ext != NULL && ctx->ext->bail_no_cube ? &ctx->gran_bailed : NULL;
+	u->ps.gran_bail = ctx->ext != NULL && ctx->ext->bail_no_cube ? &ctx->progress.gran_bailed : NULL;
 	do
 	{
 		SIFT_PREAGG_RSTAT(source_traversals);
@@ -696,12 +694,9 @@ two_preagg_pull(TwoPreaggCtx *ctx, Snapshot snap, bool *used_fallback)
 		while ((b = sift_f2_pull_next(u->pull)) != NULL)
 		{
 			two_preagg_batch_flush(ctx);
-			if (!*used_fallback)
+			if (!ctx->progress.used_fallback)
 			{
-				if (ctx->ext != NULL && ctx->ext->bail_no_cube && u->stats->grans_preagg == grans0 &&
-					(ctx->permanent_no_cube || ctx->gran_data_rejected ||
-					 (((ctx->ext->pair_ok_grans != NULL && ctx->derived_cubes == NULL) ||
-					   ctx->stored != NIL) && !two_preagg_has_viable_stored(ctx))))
+				if (two_preagg_can_bail(ctx, true, true))
 				{
 					if (ctx->gran_data_rejected && ctx->ext->data_bailed != NULL)
 						*ctx->ext->data_bailed = true;
@@ -713,14 +708,14 @@ two_preagg_pull(TwoPreaggCtx *ctx, Snapshot snap, bool *used_fallback)
 					sift_agg_star_open_raw(u->star);
 					sift_agg_star_attach(u->star, u->pipe);
 				}
+				ctx->progress.used_fallback = true;
 				*used_fallback = true;
-				ctx->pull_used_fallback = true;
 			}
 			sift_f2_unnest_batch(u, b);
 		}
-		if (ctx->gran_bailed)
+		if (ctx->progress.gran_bailed)
 		{
-			Assert(!*used_fallback);
+			Assert(!ctx->progress.used_fallback && !*used_fallback);
 			if (ctx->gran_data_rejected && ctx->ext != NULL && ctx->ext->data_bailed != NULL)
 				*ctx->ext->data_bailed = true;
 			sift_f2_unnest_pull_end(u);
@@ -728,7 +723,7 @@ two_preagg_pull(TwoPreaggCtx *ctx, Snapshot snap, bool *used_fallback)
 		}
 		two_preagg_batch_flush(ctx);
 		sift_f2_unnest_pull_end(u);
-		if (!*used_fallback || u->star == NULL || !sift_agg_star_next_raw(u->star))
+		if (!ctx->progress.used_fallback || u->star == NULL || !sift_agg_star_next_raw(u->star))
 			break;
 		sift_agg_star_attach(u->star, u->pipe);
 		sift_f2_unnest_dict_close(u);
