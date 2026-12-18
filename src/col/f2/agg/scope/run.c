@@ -68,6 +68,8 @@ typedef struct ScopeState
 	Oid		   *hi_type;
 	ExprState  *limit;
 	ExprState  *offset;
+	ExprState  *member_cover;
+	Oid			member_cover_type;
 	MemoryContext rcx;
 	MemoryContext row_cx;
 	Tuplestorestate *ts;
@@ -162,6 +164,13 @@ scope_begin(CustomScanState *node, EState *estate, int eflags)
 			st->limit = ExecInitExpr(list_nth(cs->custom_exprs, expr_at++), &node->ss.ps);
 		if (st->spec->topk && st->spec->offset < 0)
 			st->offset = ExecInitExpr(list_nth(cs->custom_exprs, expr_at++), &node->ss.ps);
+	}
+	if (st->spec->has_member_cover && cs->custom_exprs != NIL)
+	{
+		Expr	   *expr = llast(cs->custom_exprs);
+
+		st->member_cover = ExecInitExpr(expr, &node->ss.ps);
+		st->member_cover_type = exprType((Node *) expr);
 	}
 	if (st->spec->topk)
 		st->scan_spec = sift_agg_spec_unpack(lsecond(cs->custom_private), estate->es_param_list_info);
@@ -604,7 +613,8 @@ open_source(ScopeState *st, EState *estate, SiftScopeSpan span, OpenSource *os)
 	os->kr_vals = st->kr_vals;
 	os->kr_nulls = st->kr_nulls;
 	if ((st->spec->has_member_cover || st->spec->has_member_rel) &&
-		!sift_f2_scope_verify_member_cover(&st->css, st->spec, st->rel, os->sc, st->km, estate->es_snapshot, 0, os->keys, os->nkeys, &st->fallback))
+		!sift_f2_scope_verify_member_cover(&st->css, st->spec, st->rel, os->sc, st->km, estate->es_snapshot,
+										   st->member_cover, st->member_cover_type, os->keys, os->nkeys, &st->fallback))
 	{
 		sift_f2_scope_close(os->sc);
 		os->sc = NULL;

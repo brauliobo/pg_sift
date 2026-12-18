@@ -205,8 +205,8 @@ sift_f2_scope_members_covered(Oid base_oid, Oid summary_oid, int ord, int64 key,
  */
 bool
 sift_f2_scope_verify_member_cover(CustomScanState *css, const ScopeSpec *sp, Relation base, const SiftF2Scope *sc,
-								  SiftKeyMap *km, Snapshot snap, int period, const int64 *keys, uint32 nkeys,
-								  const char **fallback)
+								  SiftKeyMap *km, Snapshot snap, ExprState *member_cover, Oid member_cover_type,
+								  const int64 *keys, uint32 nkeys, const char **fallback)
 {
 	Relation	owner = sc->summary != NULL ? sc->summary : base;
 	int64	   *live = NULL;
@@ -227,20 +227,12 @@ sift_f2_scope_verify_member_cover(CustomScanState *css, const ScopeSpec *sp, Rel
 	}
 	if (sp->has_member_cover)
 	{
-		const CustomScan *cs = (const CustomScan *) css->ss.ps.plan;
-
-		if (cs->custom_exprs == NIL)
+		if (member_cover == NULL)
 			*fallback = "missing member filter expression";
 		else
 		{
-			Expr	   *expr = llast(cs->custom_exprs);
-			MemoryContext old_cx = MemoryContextSwitchTo(css->ss.ps.state->es_query_cxt);
-			ExprState  *es = ExecInitExpr(expr, &css->ss.ps);
 			bool		isnull = false;
-			Datum		d;
-
-			MemoryContextSwitchTo(old_cx);
-			d = ExecEvalExprSwitchContext(es, css->ss.ps.ps_ExprContext, &isnull);
+			Datum		d = ExecEvalExprSwitchContext(member_cover, css->ss.ps.ps_ExprContext, &isnull);
 
 			if (isnull)
 				*fallback = "member filter is NULL";
@@ -248,7 +240,7 @@ sift_f2_scope_verify_member_cover(CustomScanState *css, const ScopeSpec *sp, Rel
 			{
 				int64		stack[64],
 						   *vals = NULL;
-				const int	nvals = sift_agg_route_keys(exprType((Node *) expr), d, stack, lengthof(stack), &vals);
+				const int	nvals = sift_agg_route_keys(member_cover_type, d, stack, lengthof(stack), &vals);
 
 				if (nvals >= 0 && subset_sorted(live, nlive, vals, nvals))
 					ok = true;
@@ -263,21 +255,18 @@ sift_f2_scope_verify_member_cover(CustomScanState *css, const ScopeSpec *sp, Rel
 	{
 		const int	idx = 1 + sp->ndim_joins + (sp->key_rel ? 1 : 0);
 		PlanState  *ps = list_nth(css->custom_ps, idx);
-		int64	   *vals = NULL;
-		int			nvals = 0,
-					cap = 0;
+		uint8	   *seen = nlive > 0 ? palloc0(((Size) nlive + 7) / 8) : NULL;
+		int			nseen = 0;
 		bool		bad = false;
-
 		MemoryContext old_cx = MemoryContextSwitchTo(ps->state->es_query_cxt);
 
-		if (period > 0)
-			ExecReScan(ps);
 		for (;;)
 		{
 			TupleTableSlot *slot = ExecProcNode(ps);
 			bool		isnull = false;
 			Datum		d;
 			Oid			typid;
+			int64		v;
 
 			if (TupIsNull(slot))
 				break;
@@ -290,39 +279,43 @@ sift_f2_scope_verify_member_cover(CustomScanState *css, const ScopeSpec *sp, Rel
 				bad = true;
 				break;
 			}
+			if (bad)
+				continue;
 			typid = TupleDescAttr(slot->tts_tupleDescriptor, 0)->atttypid;
-			if (nvals == cap)
+			v = sift_int_key(typid, d);
+			if (sp->has_member_subset)
 			{
-				cap = cap == 0 ? 64 : cap * 2;
-				vals = vals == NULL ? palloc_array(int64, cap) : repalloc_array(vals, int64, cap);
+				if (nlive > 0 && nseen < nlive)
+				{
+					const uint32 pos = sift_i64_lower_bound(live, (uint32) nlive, v);
+
+					if (pos < (uint32) nlive && live[pos] == v && !(seen[pos >> 3] & (1U << (pos & 7))))
+					{
+						seen[pos >> 3] |= (uint8) (1U << (pos & 7));
+						nseen++;
+					}
+				}
 			}
-			vals[nvals++] = sift_int_key(typid, d);
+			else
+			{
+				const uint32 pos = nlive > 0 ? sift_i64_lower_bound(live, (uint32) nlive, v) : 0;
+
+				if (pos >= (uint32) nlive || live[pos] != v || (seen[pos >> 3] & (1U << (pos & 7))))
+					bad = true;
+				else
+				{
+					seen[pos >> 3] |= (uint8) (1U << (pos & 7));
+					nseen++;
+				}
+			}
 		}
 		MemoryContextSwitchTo(old_cx);
-		if (sp->has_member_subset)
-		{
-			if (nvals > 1)
-				qsort(vals, nvals, sizeof(int64), sift_cmp_i64);
-			ok = subset_sorted(live, nlive, vals, nvals);
-		}
-		else if (!bad && nvals == nlive)
-		{
-			if (nvals > 1)
-				qsort(vals, nvals, sizeof(int64), sift_cmp_i64);
-			for (int i = 1; i < nvals; i++)
-				if (vals[i] == vals[i - 1])
-				{
-					bad = true;
-					break;
-				}
-			if (!bad && (nlive == 0 || memcmp(vals, live, (Size) nlive * sizeof(int64)) == 0))
-				ok = true;
-		}
+		ok = sp->has_member_subset ? (nseen == nlive) : (!bad && nseen == nlive);
 		if (!ok)
 			*fallback = sp->has_member_subset ? "covering scope does not contain all live members of the scope key" :
 				"materialized scope does not match all live members of the scope key";
-		if (vals != NULL)
-			pfree(vals);
+		if (seen != NULL)
+			pfree(seen);
 	}
 	if (live != NULL)
 		pfree(live);

@@ -171,7 +171,7 @@ extern PGDLLIMPORT const CustomScanMethods sift_agg_scope_plan_methods;
 extern bool sift_f2_scope_meta_topk_in_reach(const SiftScopeMeta *meta, const int64 *keys, int nkeys, int64 hi, int want);
 extern bool sift_f2_scope_members_covered(Oid base_oid, Oid summary_oid, int ord, int64 key, const int64 *vals, int nvals);
 extern bool sift_f2_scope_verify_member_cover(CustomScanState *css, const ScopeSpec *sp, Relation base, const SiftF2Scope *sc,
-											  SiftKeyMap *km, Snapshot snap, int period, const int64 *keys, uint32 nkeys,
-											  const char **fallback);
+											  SiftKeyMap *km, Snapshot snap, ExprState *member_cover, Oid member_cover_type,
+											  const int64 *keys, uint32 nkeys, const char **fallback);
 
 #endif							/* SIFT_COL_F2_AGG_SCOPE_INT_H */
