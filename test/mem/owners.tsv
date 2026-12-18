@@ -276,7 +276,7 @@ agg/group/compact.c	loop*3	group_compact_batch
 agg/group/compact.c	loop*4	key_rows
 agg/group/derive.c	loop*2	sift_agg_derive_batch
 agg/group/derive.c	loop*3	rows_of_clauses
-agg/group/derive.c	loop*8	group_derive_init
+agg/group/derive.c	loop*5	group_derive_init
 agg/group/dist.c	allocate	group_dist_slots_by_gid
 agg/group/dist.c	allocate loop	dict_slot_of
 agg/group/dist.c	allocate loop*2	group_dist_group_rows

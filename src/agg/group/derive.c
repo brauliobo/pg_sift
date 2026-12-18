@@ -8,53 +8,35 @@
 #include "port/pg_bitutils.h"
 
 #include "agg/group/int.h"
+#include "agg/pipe.h"
 #include "agg/expr/num.h"
 #include "agg/expr/pg.h"
-
-static void
-mark_open(bool *open, const SiftAggCol *c)
-{
-	if (c->derive > 0)
-		open[c->derive - 1] = true;
-}
-
-static void
-mark_clause(SiftAggGroup *g, const SiftAggCol *c, int fclause)
-{
-	if (c->derive > 0)
-		g->dclause[c->derive - 1] |= UINT64CONST(1) << (fclause - 1);
-}
 
 /* dclause[k]: the clauses whose rows the derived column k is computed for, 0 when every active row needs it (a key, a column of a clause, a prefix of another derivation or an aggregate with no FILTER reads it) */
 void
 group_derive_init(SiftAggGroup *g)
 {
 	const SiftAggSpec *spec = g->spec;
+	const int	nvec = sift_agg_spec_nvec(spec);
 	bool		open[SIFT_AGG_MAX_DERIVE] = {false};
 
 	for (int i = 0; i < spec->nkeys; i++)
-		mark_open(open, &spec->key[i]);
-	for (int i = 0; i < spec->nfcols; i++)
-		mark_open(open, &spec->fcol[i]);
+		if (spec->key[i].derive > 0)
+			open[spec->key[i].derive - 1] = true;
 	for (int k = 0; k < spec->nderive; k++)
 		for (int j = 0; j < k; j++)
 			open[j] |= sift_vn_prefix_of(&spec->derive[j], &spec->derive[k]);
-	for (int j = 0; j < spec->naggs; j++)
+	for (int v = 0; v < nvec; v++)
 	{
-		const SiftAggCall *a = &spec->agg[j];
+		const SiftAggCol *c = sift_agg_vec_col(spec, v);
+		const int	fc = sift_agg_vec_fclause(spec, v);
 
-		if (a->fclause == 0)
-		{
-			mark_open(open, &a->arg);
-			mark_open(open, &a->arg2);
-			for (int i = 0; i < a->nxcols; i++)
-				mark_open(open, &a->xcol[i]);
+		if (c == NULL || c->derive <= 0)
 			continue;
-		}
-		mark_clause(g, &a->arg, a->fclause);
-		mark_clause(g, &a->arg2, a->fclause);
-		for (int i = 0; i < a->nxcols; i++)
-			mark_clause(g, &a->xcol[i], a->fclause);
+		if (fc == 0)
+			open[c->derive - 1] = true;
+		else
+			g->dclause[c->derive - 1] |= UINT64CONST(1) << (fc - 1);
 	}
 	for (int k = 0; k < spec->nderive; k++)
 		if (open[k])
