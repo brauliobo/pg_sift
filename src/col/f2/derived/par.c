@@ -844,7 +844,7 @@ sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBa
 	SiftPreaggSplitOut split = {0};
 	SiftDerivedSourcePart *dirty_parts = NULL;
 	int			ndirty_parts = 0, total_dirty = 0;
-	uint64		dirty_bytes = 0, last_dirty_gen = 0;
+	uint64		admitted_bytes = 0, last_dirty_gen = 0;
 	bool		deferred_before = false, deferred_after = false, deferred_target = false, ok = true, has_patched = false;
 
 	if (!can_range_split)
@@ -854,7 +854,7 @@ sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBa
 		const SiftDerivedPartPlan *pp = &dplan->parts[i];
 		const SiftDerivedSourcePart *s = &pp->source;
 		const SiftDerivedPartDisp disp =
-			sift_derived_part_disp(pp, cap > 0 && dirty_bytes >= cap && ndirty_parts > 0, defer_reasons);
+			sift_derived_part_disp(pp, cap > 0 && admitted_bytes >= cap && ndirty_parts > 0, defer_reasons);
 
 		parts[i] = *s;
 		state[i] = (uint8) disp;
@@ -888,7 +888,7 @@ sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBa
 			}
 			dirty_parts[ndirty_parts++] = *s;
 		}
-		dirty_bytes += s->part.nbytes;
+		admitted_bytes += sift_derived_part_admit_bytes(pp);
 		last_dirty_gen = s->part.part_gen;
 		if (can_range_split)
 			ndirty_parts++;

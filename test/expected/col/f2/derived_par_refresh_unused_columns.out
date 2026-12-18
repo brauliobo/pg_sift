@@ -1,0 +1,8 @@
+\set ECHO none
+parity 18|t
+integrity 18|t
+parity 38|t
+integrity 38|t
+wider base|t
+18|4|t|4
+38|4|t|4

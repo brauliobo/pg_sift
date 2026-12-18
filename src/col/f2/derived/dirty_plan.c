@@ -545,6 +545,7 @@ plan_accum_part(SiftDerivedDirtyPlan *out, SiftDerivedPartPlan *pp,
 		out->candidate_rows += pp->candidate_rows;
 		out->candidate_bytes += pp->candidate_bytes;
 		out->est_rewrite_bytes += pp->est_rewrite_bytes;
+		out->admit_bytes += sift_derived_part_admit_bytes(pp);
 		out->rebuild_reasons |= pp->rebuild_reasons;
 		if (!for_health && !pp->unsettled_carry)
 		{
@@ -569,7 +570,7 @@ plan_budget_full(const SiftDerivedDirtyPlan *out, const SiftPlanBudget *budget,
 		return false;
 	if (budget != NULL && budget->exhausted)
 		return true;
-	if (out->has_work_after && scan_cap > 0 && scan_cap < UINT64_MAX && out->candidate_bytes >= scan_cap)
+	if (out->has_work_after && scan_cap > 0 && scan_cap < UINT64_MAX && out->admit_bytes >= scan_cap)
 		return true;
 	return sift_maint_step_active() && sift_maint_step_spent(sift_f2_step_budget());
 }
@@ -717,7 +718,7 @@ sift_derived_dirty_plan_build(Relation heap pg_attribute_unused(), Relation inde
 		matched_gens = 0;
 		in_window_done = 0;
 		out->total_rows = out->dirty_parts = out->candidate_granules = 0;
-		out->candidate_rows = out->candidate_bytes = out->est_rewrite_bytes = 0;
+		out->candidate_rows = out->candidate_bytes = out->est_rewrite_bytes = out->admit_bytes = 0;
 		out->lookup_dirty_parts = out->lookup_dirty_granules = 0;
 		out->lookup_kinds = 0;
 		out->rebuild_reasons = out->defer_reasons = 0;

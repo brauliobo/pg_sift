@@ -46,6 +46,7 @@ typedef struct SiftDerivedDirtyPlan
 	uint64		candidate_rows;
 	uint64		candidate_bytes;
 	uint64		est_rewrite_bytes;
+	uint64		admit_bytes;
 	uint64		lookup_dirty_parts;
 	uint64		lookup_dirty_granules;
 	uint32		lookup_kinds;
@@ -57,6 +58,13 @@ typedef struct SiftDerivedDirtyPlan
 	SiftDerivedResumeCursor cursor;
 	uint64		target_gen;
 } SiftDerivedDirtyPlan;
+
+/* The bytes a refresh window is charged for a dirty part: its changed granules read plus the summary bytes expected out */
+static inline uint64
+sift_derived_part_admit_bytes(const SiftDerivedPartPlan *pp)
+{
+	return pp->candidate_bytes + pp->est_rewrite_bytes;
+}
 
 typedef enum SiftDerivedPartDisp
 {
