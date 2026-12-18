@@ -37,9 +37,11 @@ SELECT 'new country', (SELECT b.full = 0 FROM sift._test_f2_scope_build_stats(fa
 INSERT INTO facts
 SELECT 8001 + i, 1, date '2025-02-01', 0, 'a', 'c', lpad((178 + i)::text, 3, '0') FROM generate_series(1, 78) i;
 SELECT sift.merge('facts_col') IS NOT NULL;
+SELECT last_mode FROM sift._test_f2_scope_build_stats(true) \gset
 SELECT NOT busy FROM sift.maintain('facts_scope');
-SELECT '257 countries', pg_temp.derived_same(:'country_q'),
-	jsonb_path_exists(pg_temp.derived_plan(:'country_q'), '$.**."Scope Route"'),
+SELECT '257 countries', (SELECT b.full = 0 AND b.parts > 0 FROM sift._test_f2_scope_build_stats(false) b),
+	pg_temp.derived_same(:'country_q'),
+	jsonb_path_exists(pg_temp.derived_plan(:'country_q'), '$.**."Scope Source" ? (@ == "Stored summary")'),
 	jsonb_path_exists(pg_temp.derived_plan(:'source_q'), '$.**."Scope Source" ? (@ == "Stored summary")');
 DROP TABLE facts, members;
 DROP SCHEMA derived_scope_country;

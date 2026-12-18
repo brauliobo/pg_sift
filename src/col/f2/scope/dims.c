@@ -476,13 +476,14 @@ static bool
 seed_old_dict(const SiftScopeMeta *old, uint32 nold, SiftDimStrItem *items, uint32 *nitems, uint32 cap, SiftCDict *seen)
 {
 	sift_phase_visit(sift_resource_id(scope_refresh_part_local, seed_old_dict_visits, count));
+	if (nold > cap)
+		return false;
 	for (uint32 c = 0; c < nold; c++)
 	{
 		char	   *owned = NULL;
 		uint32		len;
 		const char *s = sift_scope_dict_get(old, c, &len, &owned);
 
-		if (c >= cap) return false;
 		items[c] = (SiftDimStrItem) {.s = owned != NULL ? owned : pnstrdup(s, len),.len = len};
 		(void) sift_cdict_intern(seen, s, len);
 		(*nitems)++;
@@ -494,7 +495,7 @@ bool
 sift_f2s_dims_append(SiftF2ScopeParts *p, SiftScopeBuildSpec *spec, SiftScopeDimPlan *plan)
 {
 	const SiftScopeMeta *old = p->meta;
-	SiftDimStrItem items[SIFT_F2S_WIDE_DIM_VALUES];
+	SiftDimStrItem items[SIFT_F2S_DIM_DICT_BUDGET];
 	uint32		nitems = 0;
 	const uint32 nold = sift_scope_dict_count(old);
 	MemoryContext cx = NULL;

@@ -1,0 +1,8 @@
+\set ECHO none
+reuse 256 values|t|f|0|1|1|0|t
+grow to 257 values|t|f|0|1|1|0|t
+grow to 268 values|t|f|0|1|1|0|t
+reuse 268 values|t|f|0|1|1|0|t
+grow to 269 values|t|f|0|1|1|0|t
+overflow 384 values|t|f|1|0|38|1|t
+answers|t

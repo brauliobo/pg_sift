@@ -70,6 +70,7 @@ TESTING_REGRESS += col/f2/derived_partitioned
 TESTING_REGRESS += col/f2/derived_preagg_table_xact
 TESTING_REGRESS += col/f2/derived_scope_cic
 TESTING_REGRESS += col/f2/derived_scope_country
+TESTING_REGRESS += col/f2/scope_shared_dictionary
 TESTING_REGRESS += col/f2/derived_scope_incremental
 TESTING_REGRESS += col/f2/derived_scope_live_delta
 TESTING_REGRESS += col/f2/derived_scope_measures
