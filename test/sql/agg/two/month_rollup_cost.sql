@@ -1,7 +1,8 @@
--- Cost the complete 3-arm calendar rollup against one shared stream before opening payloads:
--- stored summaries covering the window serve it, since streaming decodes every row at more CPU
--- than a stored cube page even when it touches fewer buffers. Share star state across equivalent
--- stars and reconcile candidate [cost] refusals with actually executed indexes.
+-- Cost the complete 3-arm calendar rollup against one shared stream before opening payloads.
+-- Stored summaries hold cells of every entity, so a selective star over few rows per entity
+-- streams the surviving rows instead, while a star over many rows per entity reads the stored
+-- summaries. Share star state across equivalent stars and reconcile candidate [cost] refusals
+-- with actually executed indexes.
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -47,9 +48,23 @@ VACUUM (FREEZE, ANALYZE) dim_entity, dim_group_members, dim_rules, facts;
 CREATE INDEX entity_log ON dim_entity USING sift_col(id) WITH (track_changes = 'id');
 CREATE INDEX rules_log ON dim_rules USING sift_col(id) WITH (track_changes = 'id');
 
-CREATE INDEX facts_col ON facts USING sift_col(id, entity_id, event_date, doc, inactive)
-    WITH (key_order = 'entity_id,event_date', time_slice = '1 year', preagg = 'off',
-          paths = 'doc.fixed astext, doc.items[]{tag astext, code astext, flag astext, val float8}');
+CREATE PROCEDURE pg_temp.base() LANGUAGE sql AS $$
+    CREATE INDEX facts_col ON facts USING sift_col(id, entity_id, event_date, doc, inactive)
+        WITH (key_order = 'entity_id,event_date', time_slice = '1 year', preagg = 'off',
+              paths = 'doc.fixed astext, doc.items[]{tag astext, code astext, flag astext, val float8}')
+$$;
+CREATE PROCEDURE pg_temp.summary(idx text, dims text) LANGUAGE plpgsql AS $$
+BEGIN
+    EXECUTE format($sql$
+        CREATE INDEX %I ON facts USING sift_preagg(entity_id, date_trunc('month', event_date::timestamp))
+        WITH (base = 'facts_col', unnest = 'doc.items', dims = %L, granularity = part, element_enum = flag,
+              measures = 'avg(val),count(val),buckets(val,6,8),per_fact',
+              list_lookup = 'entity_id -> dim_entity(id,kind) | dim_rules(kind,tag=tag,code=code) -> (label,band) '
+                            'where COALESCE(ids, ''{}''::integer[]) = ''{}''::integer[] AND label IS NOT NULL bypass doc.fixed')
+        WHERE inactive IS NULL
+    $sql$, idx, dims);
+END $$;
+CALL pg_temp.base();
 
 CREATE TEMP TABLE checks (
     stage text PRIMARY KEY,
@@ -59,6 +74,7 @@ CREATE TEMP TABLE checks (
     stored_arms int NOT NULL,
     raw int NOT NULL,
     stored int NOT NULL,
+    touches bigint NOT NULL,
     monthly_scans bigint NOT NULL,
     coarse_scans bigint NOT NULL,
     cost_lines int NOT NULL,
@@ -191,6 +207,8 @@ BEGIN
         coalesce((p->>'Stored Preaggregate Arms')::int, 0),
         coalesce((g->>'Scanned')::int, 0),
         coalesce((g->>'Answered From Stored Aggregates')::int, 0),
+        (p->>'Shared Hit Blocks')::bigint + (p->>'Shared Read Blocks')::bigint +
+        (p->>'Local Hit Blocks')::bigint + (p->>'Local Read Blocks')::bigint,
         ms1,
         cs1,
         cl,
@@ -203,32 +221,36 @@ END $$;
 CALL pg_temp.probe('calendar_raw', '2010-08-01', '2010-08-31', '2010-11-01', '2010-11-30', false);
 
 -- 2. Single summary (monthly only).
-CREATE INDEX monthly ON facts USING sift_preagg(entity_id, date_trunc('month', event_date::timestamp))
-    WITH (base = 'facts_col', unnest = 'doc.items', dims = 'label,band', granularity = part, element_enum = flag,
-          measures = 'avg(val),count(val),buckets(val,6,8),per_fact',
-          list_lookup = 'entity_id -> dim_entity(id,kind) | dim_rules(kind,tag=tag,code=code) -> (label,band) '
-                        'where COALESCE(ids, ''{}''::integer[]) = ''{}''::integer[] AND label IS NOT NULL bypass doc.fixed')
-    WHERE inactive IS NULL;
+CALL pg_temp.summary('monthly', 'label,band');
 CALL pg_temp.probe('calendar_one', '2010-08-01', '2010-08-31', '2010-11-01', '2010-11-30', false);
 
 -- 3. Two summaries (monthly + coarse) on selective calendar window + wide calendar window.
-CREATE INDEX coarse ON facts USING sift_preagg(entity_id, date_trunc('month', event_date::timestamp))
-    WITH (base = 'facts_col', unnest = 'doc.items', dims = 'label', granularity = part, element_enum = flag,
-          measures = 'avg(val),count(val),buckets(val,6,8),per_fact',
-          list_lookup = 'entity_id -> dim_entity(id,kind) | dim_rules(kind,tag=tag,code=code) -> (label,band) '
-                        'where COALESCE(ids, ''{}''::integer[]) = ''{}''::integer[] AND label IS NOT NULL bypass doc.fixed')
-    WHERE inactive IS NULL;
+CALL pg_temp.summary('coarse', 'label');
 CALL pg_temp.probe('calendar',     '2010-08-01', '2010-08-31', '2010-11-01', '2010-11-30', false);
 CALL pg_temp.probe('wide_stored',  '2010-08-01', '2010-08-31', '2010-11-01', '2010-11-30', true);
 
+-- 4. The same rows over a quarter of the entities: each selected entity has four times the rows.
+DROP INDEX coarse, monthly, facts_col;
+UPDATE facts SET entity_id = id / 260;
+VACUUM (FREEZE, ANALYZE) facts;
+CALL pg_temp.base();
+CALL pg_temp.probe('dense_raw',    '2010-08-01', '2010-08-31', '2010-11-01', '2010-11-30', false);
+CALL pg_temp.summary('monthly', 'label,band');
+CALL pg_temp.probe('dense_stored', '2010-08-01', '2010-08-31', '2010-11-01', '2010-11-30', false);
+
+-- A selective star over few rows per entity streams them: whole-entity summaries cost more to read.
+-- Over many rows per entity the stored summaries serve the window with fewer buffers.
 SELECT s.stage,
        s.n > 0 AND s.diff = 0 AS parity_ok,
        s.monthly_scans <= 1 AND s.coarse_scans <= 1 AS shared_scan,
-       s.stored_arms = 3 AND s.streamed = 0 AND s.raw < r.raw AS stored_route,
+       CASE WHEN s.stage = 'dense_stored'
+            THEN s.stored_arms = 3 AND s.streamed = 0 AND s.raw = 0
+            ELSE s.stored_arms = 0 AND s.streamed = 3 AND s.raw = r.raw END AS cost_route,
+       CASE WHEN s.stage = 'dense_stored' THEN s.touches < r.touches ELSE s.touches <= r.touches END AS buffers_ok,
        s.used_cost_lines = 0 AS diagnostics_ok
 FROM checks s
-JOIN checks r ON r.stage = 'calendar_raw'
-WHERE s.stage IN ('calendar_one', 'calendar')
+JOIN checks r ON r.stage = CASE WHEN s.stage = 'dense_stored' THEN 'dense_raw' ELSE 'calendar_raw' END
+WHERE s.stage IN ('calendar_one', 'calendar', 'dense_stored')
 ORDER BY s.stage;
 
 -- Wide (all-entity) calendar window preserves the fully-covered stored fast path and has zero [cost] on used OIDs.
@@ -243,4 +265,4 @@ WHERE stage = 'wide_stored';
 DROP SCHEMA two_month_rollup_cost CASCADE;
 RESET search_path;
 DROP TABLE checks;
-DROP PROCEDURE pg_temp.probe(text, date, date, date, date, boolean);
+DROP PROCEDURE pg_temp.probe(text, date, date, date, date, boolean), pg_temp.base(), pg_temp.summary(text, text);

@@ -1,8 +1,8 @@
 -- Group total and composition forms of a two-level aggregate on stored month summaries:
 -- a lone total arm, keyed by nothing, by a joined dimension column or by a dimension jsonb member,
 -- folds the complete interior month from stored summaries and streams only the boundary rows over
--- a 62-day window. A calendar-month window covered by stored summaries reads them instead of a
--- full raw stream, since the stream decodes every row at more CPU than a stored cube page.
+-- a 62-day window. A calendar-month window with a selective star over few rows per entity streams
+-- them instead, since the stored summaries hold the cells of every entity.
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 SET jit = off;
@@ -150,7 +150,7 @@ CALL pg_temp.probe('total_calendar', 'NULL::jsonb', 2, '2010-08-01', '2010-08-31
 CALL pg_temp.probe('region_calendar', 'jsonb_build_object(''region'', e.region)', 2, '2010-08-01', '2010-08-31', '2010-11-01', '2010-11-30');
 
 SELECT stage, diff = 0 AS parity_ok,
-       CASE WHEN stage LIKE '%_62d' THEN streamed = 1 AND stored_arms = 1 ELSE streamed = 0 AND stored_arms = 2 END AS stored_route_ok,
+       CASE WHEN stage LIKE '%_62d' THEN streamed = 1 AND stored_arms = 1 ELSE streamed = 2 AND stored_arms = 0 END AS stored_route_ok,
        NOT shape_refused AS shape_ok
 FROM metrics ORDER BY stage;
 

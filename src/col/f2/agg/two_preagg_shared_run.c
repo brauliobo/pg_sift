@@ -352,14 +352,14 @@ shared_probe_granule_cb(void *arg, const SiftF2GranOffer *o)
 
 /*
  * Cost one shared selective raw stream against whole-part stored cubes before opening any
- * stored payload. When a star filter is highly selective on a calendar-aligned window, reading
- * and decompressing a whole-part cube across all entities costs more I/O and CPU than one
- * shared stream of the surviving rows. Both sides are in units of one stored cube page; the
- * stream decodes every unpruned base page and folds each surviving row, which in cache costs
- * far more CPU per page than a cube page even when the stream touches fewer buffers.
+ * stored payload, in units of one stored cube page. A stored read decodes and star-checks the
+ * cells of every entity in the cube, while the stream reads the unpruned base pages and folds
+ * only the surviving rows: few rows per selected entity stream cheaper, many rows per selected
+ * entity read the cube cheaper. In cache a surviving row costs about 1.7 us and a cube page
+ * about 160 us on calendar-month rollups with list lookups.
  */
-#define TWO_STREAM_BASE_PAGE_COST 79.0
-#define TWO_STREAM_ROW_COST 0.047
+#define TWO_STREAM_BASE_PAGE_COST 0.4
+#define TWO_STREAM_ROW_COST 0.011
 
 static bool
 shared_rollup_worth_stored(const TwoSharedScan *sh, Relation heap, Relation index)
