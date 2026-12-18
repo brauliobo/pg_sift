@@ -2,22 +2,8 @@
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 \set VERBOSITY terse
--- the rows of q as sorted jsonb text, or its error, with the aggregate scan on or off
-CREATE FUNCTION mig_run(q text, agg bool) RETURNS text LANGUAGE plpgsql AS $$
-DECLARE r text;
-BEGIN
-	PERFORM set_config('sift.enable_agg', CASE WHEN agg THEN 'on' ELSE 'off' END, true);
-	EXECUTE format('SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text), ''[]'')::text FROM (%s) t', q) INTO r;
-	RETURN r;
-EXCEPTION WHEN others THEN RETURN 'ERR ' || SQLSTATE || ' ' || SQLERRM;
-END $$;
--- 'same' when the rows (or the error) of q are those of the normal plan, else both cut to 200 characters
-CREATE FUNCTION mig_same(q text) RETURNS text LANGUAGE plpgsql AS $$
-DECLARE a text := mig_run(q, false); b text := mig_run(q, true);
-BEGIN
-	PERFORM set_config('sift.enable_agg', 'on', true);
-	RETURN CASE WHEN a = b THEN 'same' ELSE format('DIFF off=%s on=%s', left(a, 200), left(b, 200)) END;
-END $$;
+\i test/common/sql/agg/migrated_results.sql
+\set ECHO none
 -- the control: a statement whose rows depend on the setting is told apart
 SELECT mig_same($$SELECT current_setting('sift.enable_agg') AS v$$) LIKE 'DIFF%' AS control_detects_a_difference;
  control_detects_a_difference 
