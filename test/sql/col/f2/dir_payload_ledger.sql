@@ -64,6 +64,20 @@ WITH (granularity = 'granule', measures = 'sum(m1), avg(m2)', refresh = 'manual'
 SELECT payload_bytes_written AS full_256_bytes
 FROM sift._test_f2_preagg_dir_stats(true) \gset
 
+-- One granule's share: the bytes of a fresh build over one granule of the same rows. A one-granule rewrite writes
+-- that share plus its delta part's delete vector, ledger record and header (under 1 KiB), however many granules the index has.
+CREATE TABLE facts_1g (LIKE facts) WITH (autovacuum_enabled = false);
+INSERT INTO facts_1g SELECT * FROM facts WHERE id < 64;
+CREATE INDEX facts_1g_col ON facts_1g USING sift_col (id, grp_id, cat, m1, m2)
+WITH (key_order = 'id', preagg = 'off', track_changes = 'id');
+VACUUM (FREEZE, ANALYZE) facts_1g;
+SELECT sift._test_f2_preagg_dir_stats(true) \g /dev/null
+CREATE INDEX facts_1g_pa ON facts_1g USING sift_preagg (grp_id, cat)
+WITH (granularity = 'granule', measures = 'sum(m1), avg(m2)', refresh = 'manual');
+SELECT payload_bytes_written + 1024 AS one_granule_write_max
+FROM sift._test_f2_preagg_dir_stats(true) \gset
+SELECT 'one_granule_share', :one_granule_write_max * 4 < :full_256_bytes AS share_below_full;
+
 SELECT 'initial_256_fmt', f.major || '.' || f.minor AS fmt
 FROM sift.index_format('facts_pa') f;
 
@@ -85,7 +99,7 @@ SELECT 'dv_256_single_dirty',
        :dv_opens_256 = 1 AS single_open,
        :dv_rows_256 = 64 AS single_granule_rescan,
        :dv_reused_256 = 255 AS reused_255,
-       :dv_bytes_256 > 0 AND :dv_bytes_256 * 10 < :full_256_bytes AS tiny_write;
+       :dv_bytes_256 > 0 AND :dv_bytes_256 <= :one_granule_write_max AS tiny_write;
 
 SELECT 'dv_256_parity', pg_temp.except_all_parity($$
   SELECT grp_id, cat, count(*), sum(m1), round(avg(m2)::numeric, 6)
@@ -107,7 +121,7 @@ SELECT 'dv_256_second_split',
        prior_payload_opens <= 3 AS bounded_opens,
        base_rows_rescanned = 64 AS single_granule_rescan,
        summary_granules_reused = 255 AS reused_255,
-       payload_bytes_written > 0 AND payload_bytes_written * 10 < :full_256_bytes AS tiny_write
+       payload_bytes_written > 0 AND payload_bytes_written <= :one_granule_write_max AS tiny_write
 FROM sift._test_f2_preagg_dir_stats(true);
 
 SELECT 'dv_256_second_parity', pg_temp.except_all_parity($$
@@ -150,7 +164,7 @@ SELECT 'cd_256_single_dirty',
        prior_payload_opens = 1 AS single_open,
        base_rows_rescanned = 64 AS single_granule_rescan,
        summary_granules_reused = 255 AS reused_255,
-       payload_bytes_written > 0 AND payload_bytes_written * 10 < :full_256_bytes AS tiny_write
+       payload_bytes_written > 0 AND payload_bytes_written <= :one_granule_write_max AS tiny_write
 FROM sift._test_f2_preagg_dir_stats(true);
 
 SELECT 'cd_256_parity', pg_temp.except_all_parity($$
@@ -222,7 +236,7 @@ SELECT 'scaling_invariance_16_64_256',
        :opens_16 = 1 AND :opens_64 = 1 AND :dv_opens_256 = 1 AS all_single_open,
        :rows_16 = 64 AND :rows_64 = 64 AND :dv_rows_256 = 64 AS constant_rows_rescanned,
        greatest(:bytes_16, :bytes_64, :dv_bytes_256) <= 2048
-         AND :dv_bytes_256 * 20 < :full_256_bytes AS constant_bytes_written,
+         AND :dv_bytes_256 <= :one_granule_write_max AS constant_bytes_written,
        :reused_16 = 15 AND :reused_64 = 63 AND :dv_reused_256 = 255 AS exact_reused_counts;
 
 -- 4. Multi-slice last-reference retirement & snapshot safety (no premature extent reclaim).
@@ -266,5 +280,5 @@ SELECT 'ret_last_ref_retire',
        pg_temp.except_all_parity('SELECT grp_id, count(*), sum(m1) FROM facts_ret GROUP BY grp_id ORDER BY grp_id') AS parity,
        (SELECT count(*) = 0 FROM sift.check('facts_ret_pa', true)) AS check_ok;
 
-DROP TABLE facts_ret, facts_64, facts_16, facts_tbl, facts;
+DROP TABLE facts_ret, facts_64, facts_16, facts_tbl, facts_1g, facts;
 DROP EXTENSION pg_sift_test, pg_sift;

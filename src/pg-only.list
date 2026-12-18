@@ -1083,6 +1083,7 @@ col/f2/preagg/v2_compact.h
 col/f2/preagg/v2_compat.h
 col/f2/preagg/v2_int.h
 col/f2/preagg/v2_read.c
+col/f2/preagg/v2_soa.bounds.def
 col/f2/preagg/v2_soa.c
 col/f2/preagg/v2_soa.h
 col/f2/preagg/v2_soa_codec.c
@@ -1090,6 +1091,7 @@ col/f2/preagg/v2_soa_fact.c
 col/f2/preagg/v2_soa_float.c
 col/f2/preagg/v2_soa_int.h
 col/f2/preagg/v2_soa_pack.c
+col/f2/preagg/v2_soa_prune.c
 col/f2/pred/membership.bounds.def
 col/f2/pred/pred.c
 col/f2/pred/pred.h

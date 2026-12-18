@@ -616,6 +616,14 @@
 	X(col_preagg_refresh_serialize_visits, col_preagg_refresh, count, observed, sum, visit, "serialize.visits", NULL, "report", "col/f2/preagg/cd_stamp.c@sift_preagg_cd_serialize", "") \
 	X(col_preagg_refresh_slot_visits, col_preagg_refresh, count, observed, sum, visit, "slot.visits", NULL, "report", "col/f2/preagg/cd_stamp.c@sift_preagg_cd_slot", "") \
 	X(col_preagg_refresh_source_current_visits, col_preagg_refresh, count, observed, sum, visit, "source_current.visits", NULL, "report", "col/f2/preagg/cd_stamp.c@sift_preagg_cd_source_current", "") \
+	X(col_preagg_soa_codec_unpack_bins_visits, col_preagg_soa_codec, count, observed, sum, visit, "unpack_bins.visits", NULL, "report", "col/f2/preagg/v2_soa.c@unpack_bins_stream", "") \
+	X(col_preagg_soa_codec_get_meas_head_visits, col_preagg_soa_codec, count, observed, sum, visit, "get_meas_head.visits", NULL, "report", "col/f2/preagg/v2_soa_codec.c@sift_soa_get_meas_head", "") \
+	X(col_preagg_soa_codec_put_meas_head_visits, col_preagg_soa_codec, count, observed, sum, visit, "put_meas_head.visits", NULL, "report", "col/f2/preagg/v2_soa_codec.c@sift_soa_put_meas_head", "") \
+	X(col_preagg_soa_codec_pack_fact_cols_visits, col_preagg_soa_codec, count, observed, sum, visit, "pack_fact_cols.visits", NULL, "report", "col/f2/preagg/v2_soa_fact.c@sift_soa_pack_fact_columns", "") \
+	X(col_preagg_soa_codec_unpack_fact_cols_visits, col_preagg_soa_codec, count, observed, sum, visit, "unpack_fact_cols.visits", NULL, "report", "col/f2/preagg/v2_soa_fact.c@sift_soa_unpack_fact_columns", "") \
+	X(col_preagg_soa_codec_bins_pick_elide_visits, col_preagg_soa_codec, count, observed, sum, visit, "bins_pick_elide.visits", NULL, "report", "col/f2/preagg/v2_soa_int.h@sift_soa_bins_pick_elide", "") \
+	X(col_preagg_soa_codec_bins_track_elide_visits, col_preagg_soa_codec, count, observed, sum, visit, "bins_track_elide.visits", NULL, "report", "col/f2/preagg/v2_soa_int.h@sift_soa_bins_track_elide", "") \
+	X(col_preagg_soa_codec_pack_bins_visits, col_preagg_soa_codec, count, observed, sum, visit, "pack_bins.visits", NULL, "report", "col/f2/preagg/v2_soa_pack.c@pack_bins_stream", "") \
 	X(col_pred_membership_pred_hash_fill_visits, col_pred_membership, count, observed, sum, visit, "pred_hash_fill.visits", NULL, "report", "col/f2/pred/pred.c@pred_hash_fill", "") \
 	X(col_pred_membership_pred_set_build_visits, col_pred_membership, count, observed, sum, visit, "pred_set_build.visits", NULL, "report", "col/f2/pred/pred.c@pred_set_build", "") \
 	X(col_pred_membership_pred_i64_set_visits, col_pred_membership, count, observed, sum, visit, "pred_i64_set.visits", NULL, "report", "col/f2/pred/pred.c@sift_f2_pred_i64_set", "") \

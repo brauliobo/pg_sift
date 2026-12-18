@@ -143,13 +143,14 @@ END $$;
 CREATE FUNCTION pg_temp.part_bytes(idx regclass) RETURNS bigint LANGUAGE sql AS $$
     SELECT coalesce(sum(bytes), 0)::bigint FROM sift.parts(idx)
 $$;
+-- A wide cell holds one row, so its measures cost less than those of a zone or tier cell: the shared layout is bounded
+-- by the two independent layouts it replaces, not by either one alone.
 SELECT pg_temp.part_bytes('rc_map_base') > 0
    AND pg_temp.part_bytes('rc_map_base') < pg_temp.part_bytes('rc_map_zone')
    AND pg_temp.part_bytes('rc_map_base') < pg_temp.part_bytes('rc_map_tier')
-   AND pg_temp.part_bytes('rc_map_zone') < pg_temp.part_bytes('rc_map_wide')
-   AND pg_temp.part_bytes('rc_map_tier') < pg_temp.part_bytes('rc_map_wide') AS map_layout_size_order;
- map_layout_size_order 
------------------------
+   AND pg_temp.part_bytes('rc_map_wide') < pg_temp.part_bytes('rc_map_zone') + pg_temp.part_bytes('rc_map_tier') AS map_layout_size_bounds;
+ map_layout_size_bounds 
+------------------------
  t
 (1 row)
 
@@ -202,6 +203,22 @@ BEGIN
     END IF;
     RETURN NEXT;
 END $$;
+-- The shared layout alone answers both axes it covers.
+BEGIN;
+DROP INDEX rc_map_base, rc_map_zone, rc_map_tier;
+SELECT * FROM pg_temp.probe_map('zone', 'rc_map_wide');
+ axis |     idx     | stored_ok | scanned_ok | parity 
+------+-------------+-----------+------------+--------
+ zone | rc_map_wide | t         | t          | t
+(1 row)
+
+SELECT * FROM pg_temp.probe_map('tier', 'rc_map_wide');
+ axis |     idx     | stored_ok | scanned_ok | parity 
+------+-------------+-----------+------------+--------
+ tier | rc_map_wide | t         | t          | t
+(1 row)
+
+ROLLBACK;
 -- With split layout (base + zone + tier): each axis routes to its narrow cube; rack is negative control.
 DROP INDEX rc_map_wide;
 SELECT * FROM pg_temp.probe_map('device_id', 'rc_map_base');

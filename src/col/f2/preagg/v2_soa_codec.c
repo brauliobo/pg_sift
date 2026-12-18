@@ -5,7 +5,9 @@
 /* check-memory: allow-allocs bounded scratch buffers for per-block vector encoding */
 #include "core/host.h"
 
+#include "col/f2/preagg/measure.h"
 #include "col/f2/preagg/v2_soa_int.h"
+#include "core/bounds.h"
 #include "core/span.h"
 #include "core/varint.h"
 
@@ -617,11 +619,41 @@ sift_soa_put_meas_head(SiftPartBuf *out, uint8 mflags, const uint64 *cnt, const 
 					   const uint64 *rows)
 {
 	const bool	alias = rows != NULL && sift_soa_vec_equal_u64(cnt, rows, n);
+	bool		has_extrema = false;
 
-	sift_pag_put_u8(out, mflags | (alias ? SIFT_SOA_MEAS_CNT_ALIAS_ROWS : 0));
+	sift_phase_visit(sift_resource_id(col_preagg_soa_codec, put_meas_head_visits, count));
+	for (uint32 i = 0; i < n; i++)
+		if (((uint32) flg[i] & SIFT_PM_EXTREMA_MASK) != 0)
+		{
+			has_extrema = true;
+			break;
+		}
+	sift_pag_put_u8(out, mflags | (alias ? SIFT_SOA_MEAS_CNT_ALIAS_ROWS : 0) |
+					(has_extrema ? SIFT_SOA_MEAS_SPLIT_EXTREMA : 0));
 	if (!alias)
 		sift_soa_put_sub_vec(out, cnt, n, false, false, false);
-	sift_soa_put_sub_vec(out, flg, n, false, false, false);
+	if (has_extrema)
+	{
+		uint64	   *buf = palloc_array(uint64, (size_t) n * 3u);
+		uint64	   *lo = buf;
+		uint64	   *nmin = buf + n;
+		uint64	   *nmax = buf + (size_t) n * 2u;
+
+		for (uint32 i = 0; i < n; i++)
+		{
+			const uint32 f = (uint32) flg[i];
+
+			lo[i] = f & ~SIFT_PM_EXTREMA_MASK;
+			nmin[i] = (f >> SIFT_PM_COUNT_SHIFT_MIN) & SIFT_PM_COUNT_MASK;
+			nmax[i] = (f >> SIFT_PM_COUNT_SHIFT_MAX) & SIFT_PM_COUNT_MASK;
+		}
+		sift_soa_put_sub_vec(out, lo, n, false, false, false);
+		sift_soa_put_sub_vec(out, nmin, n, false, false, false);
+		sift_soa_put_sub_vec(out, nmax, n, false, false, false);
+		pfree(buf);
+	}
+	else
+		sift_soa_put_sub_vec(out, flg, n, false, false, false);
 }
 
 bool
@@ -631,6 +663,7 @@ sift_soa_get_meas_head(SiftSpan *sp, uint32 n, const uint64 *rows, uint8 *mflags
 	uint64	   *flg = palloc_array(uint64, n);
 	bool		ok = sift_span_try_read_u8(sp, mflags);
 
+	sift_phase_visit(sift_resource_id(col_preagg_soa_codec, get_meas_head_visits, count));
 	if (ok && (*mflags & SIFT_SOA_MEAS_CNT_ALIAS_ROWS))
 	{
 		ok = rows != NULL;
@@ -644,6 +677,22 @@ sift_soa_get_meas_head(SiftSpan *sp, uint32 n, const uint64 *rows, uint8 *mflags
 	{
 		dst[i].count_nonnull = cnt[i];
 		dst[i].flags = (uint32) flg[i];
+	}
+	if (ok && (*mflags & SIFT_SOA_MEAS_SPLIT_EXTREMA))
+	{
+		ok = sift_soa_get_sub_vec(sp, n, false, cnt) &&
+			sift_soa_get_sub_vec(sp, n, false, flg);
+		for (uint32 i = 0; ok && i < n; i++)
+		{
+			if (cnt[i] > SIFT_PM_COUNT_MASK || flg[i] > SIFT_PM_COUNT_MASK)
+			{
+				ok = false;
+				break;
+			}
+			dst[i].flags = (dst[i].flags & ~SIFT_PM_EXTREMA_MASK) |
+				((uint32) cnt[i] << SIFT_PM_COUNT_SHIFT_MIN) |
+				((uint32) flg[i] << SIFT_PM_COUNT_SHIFT_MAX);
+		}
 	}
 	pfree(cnt);
 	pfree(flg);

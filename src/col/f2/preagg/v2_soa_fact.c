@@ -6,6 +6,7 @@
 #include "core/host.h"
 
 #include "col/f2/preagg/v2_soa_int.h"
+#include "core/bounds.h"
 
 static uint32
 enum_dict_intern(uint64 h, uint64 **dict_p, uint32 *dict_n_p, uint32 *dict_cap_p,
@@ -108,6 +109,7 @@ sift_soa_pack_fact_columns(const SiftPreaggCubeDesc *cd, const void *cells, uint
 	bool		any_fact = false;
 	bool		all_cnt_eq_rows = true;
 
+	sift_phase_visit(sift_resource_id(col_preagg_soa_codec, pack_fact_cols_visits, count));
 	for (uint32 i = 0; i < n; i++)
 	{
 		const SiftPreaggGroupHdr *grp = sift_pag_group(cd, cells, i);
@@ -167,10 +169,9 @@ sift_soa_pack_fact_columns(const SiftPreaggCubeDesc *cd, const void *cells, uint
 		{
 			const SiftPreaggGroupHdr *grp = sift_pag_group(cd, cells, i);
 			const SiftPreaggElemEnum *ee = sift_pag_fact_enum(cd, grp);
-			const uint32 *nn = has_enum_nn ? sift_pag_fact_enum_nn(cd, grp) : NULL;
 
 			for (int s = 0; s < SIFT_PAG_ENUM_SLOTS; s++)
-				if (ee->hash[s] != 0 || ee->cnt[s] != 0 || (nn != NULL && nn[s] != 0))
+				if (ee->hash[s] != 0 || ee->cnt[s] != 0 || (has_enum_nn && sift_pag_fact_enum_nn(cd, grp)[s] != 0))
 					slot_mask |= (uint8) (1u << s);
 		}
 		if (slot_mask != 0)
@@ -231,7 +232,30 @@ sift_soa_pack_fact_columns(const SiftPreaggCubeDesc *cd, const void *cells, uint
 
 	if (fact_flags & SIFT_SOA_FACT_HAS_BINS)
 	{
-		sift_pag_put_u8(out, fbins_mode);
+		int			elide_b = -1;
+
+		if (fbins_mode == SIFT_SOA_FACT_MODE_FULL)
+		{
+			bool		sum_eq_fcnt = true;
+			uint32		bmin[SIFT_PAG_NBINS];
+			uint32		bmax[SIFT_PAG_NBINS] = {0};
+
+			for (int b = 0; b < SIFT_PAG_NBINS; b++)
+				bmin[b] = UINT32_MAX;
+			for (uint32 i = 0; i < n; i++)
+			{
+				const SiftPreaggBins *bs = sift_pag_fact_bins(cd, sift_pag_group(cd, cells, i));
+
+				if (!sift_soa_bins_track_elide(bs, fcnt[i], bmin, bmax))
+				{
+					sum_eq_fcnt = false;
+					break;
+				}
+			}
+			if (sum_eq_fcnt)
+				elide_b = sift_soa_bins_pick_elide(bmin, bmax);
+		}
+		sift_pag_put_u8(out, (uint8) (fbins_mode | (elide_b >= 0 ? ((elide_b + 1) << 4) : 0)));
 		if (fbins_mode == SIFT_SOA_FACT_MODE_MIXED)
 		{
 			uint32		ndiff;
@@ -256,6 +280,8 @@ sift_soa_pack_fact_columns(const SiftPreaggCubeDesc *cd, const void *cells, uint
 
 			for (int b = 0; b < SIFT_PAG_NBINS; b++)
 			{
+				if (b == elide_b)
+					continue;
 				for (uint32 i = 0; i < n; i++)
 					bv[i] = sift_pag_fact_bins(cd, sift_pag_group(cd, cells, i))->n[b];
 				sift_soa_put_sub_vec(out, bv, n, false, false, false);
@@ -278,32 +304,35 @@ sift_soa_pack_fact_columns(const SiftPreaggCubeDesc *cd, const void *cells, uint
 
 		for (int s = 0; s < SIFT_PAG_ENUM_SLOTS; s++)
 		{
-			bool		nn_eq = has_enum_nn;
-
 			if (!(slot_mask & (1u << s)))
 				continue;
 			codes[s] = palloc_array(uint64, n);
 			cnts[s] = palloc_array(uint64, n);
 			if (has_enum_nn)
-				nns[s] = palloc_array(uint64, n);
-			for (uint32 i = 0; i < n; i++)
 			{
-				const SiftPreaggGroupHdr *grp = sift_pag_group(cd, cells, i);
-				const SiftPreaggElemEnum *ee = sift_pag_fact_enum(cd, grp);
+				nns[s] = palloc_array(uint64, n);
+				nn_eq_cnt_mask |= (uint8) (1u << s);
+			}
+		}
+		for (uint32 i = 0; i < n; i++)
+		{
+			const SiftPreaggGroupHdr *grp = sift_pag_group(cd, cells, i);
+			const SiftPreaggElemEnum *ee = sift_pag_fact_enum(cd, grp);
+			const uint32 *nn = has_enum_nn ? sift_pag_fact_enum_nn(cd, grp) : NULL;
 
+			for (int s = 0; s < SIFT_PAG_ENUM_SLOTS; s++)
+			{
+				if (!(slot_mask & (1u << s)))
+					continue;
 				codes[s][i] = enum_dict_intern(ee->hash[s], &dict, &dict_n, &dict_cap, &ht, &ht_cap);
 				cnts[s][i] = ee->cnt[s];
 				if (has_enum_nn)
 				{
-					const uint32 nnv = sift_pag_fact_enum_nn(cd, grp)[s];
-
-					nns[s][i] = nnv;
-					if (nnv != ee->cnt[s])
-						nn_eq = false;
+					nns[s][i] = nn[s];
+					if (nn[s] != ee->cnt[s])
+						nn_eq_cnt_mask &= (uint8) ~(1u << s);
 				}
 			}
-			if (nn_eq)
-				nn_eq_cnt_mask |= (uint8) (1u << s);
 		}
 		sift_pag_put_u8(out, slot_mask);
 		if (has_enum_nn)
@@ -390,6 +419,7 @@ sift_soa_unpack_fact_columns(const SiftPreaggCubeDesc *cd, const uint8 *data, ui
 	uint64	   *fcnt = NULL;
 	bool		ok = false;
 
+	sift_phase_visit(sift_resource_id(col_preagg_soa_codec, unpack_fact_cols_visits, count));
 	if (len == 0)
 		return true;
 	if (!sift_span_try_read_u8(&sp, &fact_flags) || (fact_flags & ~SIFT_SOA_FACT_VALID_MASK) != 0)
@@ -499,9 +529,18 @@ sift_soa_unpack_fact_columns(const SiftPreaggCubeDesc *cd, const uint8 *data, ui
 	if (fact_flags & SIFT_SOA_FACT_HAS_BINS)
 	{
 		uint8		fbins_mode;
+		int			elide_b = -1;
 
-		if (!sift_span_try_read_u8(&sp, &fbins_mode) || fbins_mode > SIFT_SOA_FACT_MODE_FULL ||
-			fbins_mode == SIFT_SOA_FACT_MODE_OMIT)
+		if (!sift_span_try_read_u8(&sp, &fbins_mode))
+			goto fail;
+		if ((fbins_mode >> 4) != 0)
+		{
+			elide_b = (int) (fbins_mode >> 4) - 1;
+			fbins_mode &= 0x0Fu;
+			if (fbins_mode != SIFT_SOA_FACT_MODE_FULL || elide_b >= SIFT_PAG_NBINS)
+				goto fail;
+		}
+		if (fbins_mode > SIFT_SOA_FACT_MODE_FULL || fbins_mode == SIFT_SOA_FACT_MODE_OMIT)
 			goto fail;
 		if (fbins_mode == SIFT_SOA_FACT_MODE_ALIAS_ELEM)
 		{
@@ -564,6 +603,8 @@ sift_soa_unpack_fact_columns(const SiftPreaggCubeDesc *cd, const uint8 *data, ui
 
 			for (int b = 0; b < SIFT_PAG_NBINS; b++)
 			{
+				if (b == elide_b)
+					continue;
 				if (!sift_soa_get_sub_vec(&sp, n, false, bv))
 				{
 					pfree(bv);
@@ -574,6 +615,25 @@ sift_soa_unpack_fact_columns(const SiftPreaggCubeDesc *cd, const uint8 *data, ui
 					SiftPreaggGroupHdr *grp = (SiftPreaggGroupHdr *) (aos_base + (uint64) i * csize);
 
 					((SiftPreaggBins *) sift_pag_fact_bins(cd, grp))->n[b] = (uint32) bv[i];
+				}
+			}
+			if (elide_b >= 0)
+			{
+				for (uint32 i = 0; i < n; i++)
+				{
+					SiftPreaggGroupHdr *grp = (SiftPreaggGroupHdr *) (aos_base + (uint64) i * csize);
+					SiftPreaggBins *bs = (SiftPreaggBins *) sift_pag_fact_bins(cd, grp);
+					uint64		sum = 0;
+
+					for (int b = 0; b < SIFT_PAG_NBINS; b++)
+						if (b != elide_b)
+							sum += bs->n[b];
+					if (sum > fcnt[i] || fcnt[i] - sum > UINT32_MAX)
+					{
+						pfree(bv);
+						goto fail;
+					}
+					bs->n[elide_b] = (uint32) (fcnt[i] - sum);
 				}
 			}
 			pfree(bv);

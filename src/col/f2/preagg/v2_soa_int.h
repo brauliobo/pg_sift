@@ -6,6 +6,7 @@
 #define SIFT_PREAGG_V2_SOA_INT_H
 
 #include "col/f2/preagg/v2_soa.h"
+#include "core/bounds.h"
 #include "core/span.h"
 
 typedef struct SoaStreamEntry
@@ -48,5 +49,44 @@ extern bool sift_soa_unpack_fact_columns(const SiftPreaggCubeDesc *cd, const uin
 										 uint32 n, const uint64 *rows, const SoaStreamEntry *ent, uint32 nent,
 										 const uint8 *payload, bool *verified, char *aos_base,
 										 uint32 *decoded_meas_mask, bool *decoded_bins);
+
+/* Track per-bin min/max and check whether sum(bs->n) == total for 1-bin elision. */
+static inline bool
+sift_soa_bins_track_elide(const SiftPreaggBins *bs, uint64 total, uint32 *bmin, uint32 *bmax)
+{
+	uint64		sum = 0;
+
+	sift_phase_visit(sift_resource_id(col_preagg_soa_codec, bins_track_elide_visits, count));
+	for (int b = 0; b < SIFT_PAG_NBINS; b++)
+	{
+		sum += bs->n[b];
+		if (bs->n[b] < bmin[b])
+			bmin[b] = bs->n[b];
+		if (bs->n[b] > bmax[b])
+			bmax[b] = bs->n[b];
+	}
+	return sum == total && total <= UINT32_MAX;
+}
+
+/* Choose the widest-span bin to elide when every cell's bins sum to its row/fact count. */
+static inline int
+sift_soa_bins_pick_elide(const uint32 *bmin, const uint32 *bmax)
+{
+	uint32		best_span = 0;
+	int			elide_b = 0;
+
+	sift_phase_visit(sift_resource_id(col_preagg_soa_codec, bins_pick_elide_visits, count));
+	for (int b = 0; b < SIFT_PAG_NBINS; b++)
+	{
+		const uint32 span = bmax[b] - bmin[b];
+
+		if (span > best_span)
+		{
+			best_span = span;
+			elide_b = b;
+		}
+	}
+	return elide_b;
+}
 
 #endif							/* SIFT_PREAGG_V2_SOA_INT_H */

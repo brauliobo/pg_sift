@@ -7,20 +7,52 @@
 
 #include "col/f2/preagg/v2_soa_int.h"
 
+#include <math.h>
+
 static inline bool
-f8_is_exact_i64(double d, int64 *out)
+f8_is_exact_scaled_i64(double d, int shift, int64 *out)
 {
+	double		scaled;
 	int64		iv;
 	double		back;
 
-	if (!isfinite(d) || d < -4503599627370496.0 || d > 4503599627370496.0)
+	if (!isfinite(d))
 		return false;
-	iv = (int64) d;
-	back = (double) iv;
+	scaled = shift == 0 ? d : ldexp(d, shift);
+	if (!isfinite(scaled) || scaled < -4503599627370496.0 || scaled > 4503599627370496.0)
+		return false;
+	iv = (int64) scaled;
+	back = shift == 0 ? (double) iv : ldexp((double) iv, -shift);
 	if (memcmp(&d, &back, sizeof(double)) != 0)
 		return false;
 	*out = iv;
 	return true;
+}
+
+static inline int
+f8_needed_shift(double d, int shift)
+{
+	uint64		bits;
+	int			exp;
+	uint64		mant;
+	int			need;
+	int64		iv;
+
+	if (!isfinite(d))
+		return SIFT_SOA_F8_SCALE_SHIFTS + 1;
+	memcpy(&bits, &d, sizeof(bits));
+	if (bits == 0)
+		return shift;
+	if (bits == (UINT64_C(1) << 63))
+		return SIFT_SOA_F8_SCALE_SHIFTS + 1;
+	exp = (int) ((bits >> 52) & 0x7FFu) - 1023;
+	mant = bits & ((UINT64_C(1) << 52) - 1u);
+	need = 52 - (mant == 0 ? 52 : __builtin_ctzll(mant)) - exp;
+	if (need < shift)
+		need = shift;
+	if (need > SIFT_SOA_F8_SCALE_SHIFTS || !f8_is_exact_scaled_i64(d, need, &iv))
+		return SIFT_SOA_F8_SCALE_SHIFTS + 1;
+	return need;
 }
 
 static void
@@ -29,18 +61,16 @@ pack_f8_vec(const double *vals, uint32 n, SiftPartBuf *out)
 	const double pos_zero = 0.0;
 	bool		all_zero = true;
 	bool		all_const = true;
-	bool		all_i64 = true;
+	int			shift = 0;
 
 	for (uint32 i = 0; i < n; i++)
 	{
-		int64		iv;
-
 		if (all_zero && memcmp(&vals[i], &pos_zero, sizeof(double)) != 0)
 			all_zero = false;
 		if (all_const && i > 0 && memcmp(&vals[i], &vals[0], sizeof(double)) != 0)
 			all_const = false;
-		if (all_i64 && !f8_is_exact_i64(vals[i], &iv))
-			all_i64 = false;
+		if (shift <= SIFT_SOA_F8_SCALE_SHIFTS)
+			shift = f8_needed_shift(vals[i], shift);
 	}
 	if (all_zero)
 	{
@@ -53,16 +83,36 @@ pack_f8_vec(const double *vals, uint32 n, SiftPartBuf *out)
 		sift_part_buf_append(out, &vals[0], sizeof(double));
 		return;
 	}
-	if (all_i64)
+	if (shift <= SIFT_SOA_F8_SCALE_SHIFTS)
 	{
+		bool		ok = true;
 		uint64	   *iv = palloc_array(uint64, n);
 
 		for (uint32 i = 0; i < n; i++)
-			iv[i] = (uint64) (int64) vals[i];
-		sift_pag_put_u8(out, SIFT_SOA_F8_INT64);
-		sift_soa_put_sub_vec(out, iv, n, true, false, true);
+		{
+			int64		v;
+
+			if (!f8_is_exact_scaled_i64(vals[i], shift, &v))
+			{
+				ok = false;
+				break;
+			}
+			iv[i] = (uint64) v;
+		}
+		if (ok)
+		{
+			if (shift == 0)
+				sift_pag_put_u8(out, SIFT_SOA_F8_INT64);
+			else
+			{
+				sift_pag_put_u8(out, SIFT_SOA_F8_SCALED_I64);
+				sift_pag_put_u8(out, (uint8) shift);
+			}
+			sift_soa_put_sub_vec(out, iv, n, true, false, true);
+			pfree(iv);
+			return;
+		}
 		pfree(iv);
-		return;
 	}
 	sift_pag_put_u8(out, SIFT_SOA_F8_RAW);
 	sift_part_buf_append(out, vals, (size_t) n * sizeof(double));
@@ -248,17 +298,22 @@ unpack_f8_vec(SiftSpan *sp, uint32 n, double *out)
 			out[i] = v;
 		return true;
 	}
-	if (tag == SIFT_SOA_F8_INT64)
+	if (tag == SIFT_SOA_F8_INT64 || tag == SIFT_SOA_F8_SCALED_I64)
 	{
-		uint64	   *iv = palloc_array(uint64, n);
+		uint8		shift = 0;
+		uint64	   *iv;
 
+		if (tag == SIFT_SOA_F8_SCALED_I64 &&
+			(!sift_span_try_read_u8(sp, &shift) || shift == 0 || shift > SIFT_SOA_F8_SCALE_SHIFTS))
+			return false;
+		iv = palloc_array(uint64, n);
 		if (!sift_soa_get_sub_vec(sp, n, true, iv))
 		{
 			pfree(iv);
 			return false;
 		}
 		for (uint32 i = 0; i < n; i++)
-			out[i] = (double) (int64) iv[i];
+			out[i] = shift == 0 ? (double) (int64) iv[i] : ldexp((double) (int64) iv[i], -(int) shift);
 		pfree(iv);
 		return true;
 	}

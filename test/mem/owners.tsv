@@ -4887,25 +4887,19 @@ col/f2/preagg/v2_read.c	loop*2	copy_cells sift_preagg_distinct_unpack
 col/f2/preagg/v2_read.c	loop*3	sift_preagg_v2_copy_granule
 col/f2/preagg/v2_read.c	loop*4	check_cubes sift_preagg_dist_decode
 col/f2/preagg/v2_read.c	loop*5	sift_preagg_gran_dist_batch_read
-col/f2/preagg/v2_soa.c	allocate loop	sift_preagg_soa_try_skip
-col/f2/preagg/v2_soa.c	allocate loop*2	unpack_bins_stream
 col/f2/preagg/v2_soa.c	allocate*3 loop*5	sift_soa_unpack_meas_stream
 col/f2/preagg/v2_soa.c	allocate*4 loop*2	unpack_dist_stream
 col/f2/preagg/v2_soa.c	allocate*6 loop*12	soa_decode_block
 col/f2/preagg/v2_soa.c	allocate*7 loop*4	sift_preagg_soa_gran_unpack_projected
 col/f2/preagg/v2_soa.c	loop	sift_soa_resolve_stream soa_find_stream unpack_int_meas_vec unpack_present_cells
-col/f2/preagg/v2_soa.c	loop*2	sift_preagg_soa_block_matches sift_preagg_soa_parse_block_dir
 col/f2/preagg/v2_soa_codec.c	allocate loop	sift_soa_get_present
-col/f2/preagg/v2_soa_codec.c	allocate*2 loop	sift_soa_get_meas_head
 col/f2/preagg/v2_soa_codec.c	allocate*3 loop*10	sift_soa_encode_u64
 col/f2/preagg/v2_soa_codec.c	loop	sift_soa_get_bitmap sift_soa_put_bitmap
 col/f2/preagg/v2_soa_codec.c	loop*2	bp_encode
 col/f2/preagg/v2_soa_codec.c	loop*6	bp_decode
 col/f2/preagg/v2_soa_codec.c	loop*7	sift_soa_decode_u64
 col/f2/preagg/v2_soa_fact.c	allocate loop	put_elem_alias_mask soa_ensure_aos_meas
-col/f2/preagg/v2_soa_fact.c	allocate*10 loop*17	sift_soa_pack_fact_columns
 col/f2/preagg/v2_soa_fact.c	allocate*2 loop*3	enum_dict_intern
-col/f2/preagg/v2_soa_fact.c	allocate*9 loop*14	sift_soa_unpack_fact_columns
 col/f2/preagg/v2_soa_float.c	allocate loop	sift_soa_unpack_float_meas
 col/f2/preagg/v2_soa_float.c	allocate loop*2	pack_f8_vec unpack_f8_vec
 col/f2/preagg/v2_soa_float.c	allocate*3 loop*2	sift_soa_pack_float_meas
@@ -4913,12 +4907,14 @@ col/f2/preagg/v2_soa_float.c	allocate*4 loop	sift_soa_unpack_float_payload
 col/f2/preagg/v2_soa_float.c	allocate*7 loop*4	pack_float_payload
 col/f2/preagg/v2_soa_pack.c	allocate loop*2	sift_preagg_v2_assemble
 col/f2/preagg/v2_soa_pack.c	allocate loop*5	pack_sketch_stream
-col/f2/preagg/v2_soa_pack.c	allocate*2 loop*3	pack_bins_stream sift_preagg_soa_gran_pack
+col/f2/preagg/v2_soa_pack.c	allocate*2 loop*3	sift_preagg_soa_gran_pack
 col/f2/preagg/v2_soa_pack.c	allocate*3 loop*10	soa_pack_block
 col/f2/preagg/v2_soa_pack.c	allocate*4 loop*3	pack_meas_stream
 col/f2/preagg/v2_soa_pack.c	allocate*5 loop*2	pack_dist_stream
 col/f2/preagg/v2_soa_pack.c	loop	pack_int_meas_vec
 col/f2/preagg/v2_soa_pack.c	loop*2	sift_preagg_soa_should_use
+col/f2/preagg/v2_soa_prune.c	allocate loop	sift_preagg_soa_try_skip
+col/f2/preagg/v2_soa_prune.c	loop*2	sift_preagg_soa_block_matches sift_preagg_soa_parse_block_dir
 col/f2/pred/ext.c	allocate	iin_fold_match
 col/f2/pred/ext.c	allocate*4 loop*3	sift_f2_iin_set_new
 col/f2/pred/ext.c	loop	elem_hash iin_has_upper iin_hash iin_set_add sift_f2_arr_match sift_f2_iprefix_test

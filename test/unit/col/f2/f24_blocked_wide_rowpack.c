@@ -368,6 +368,32 @@ test_blocked_sections(void)
 		pfree(big);
 	}
 
+	/* In-memory SEC_LOOKUP_DEPS > 64 KiB compresses as one frame (full-section readers) */
+	{
+		SiftSecInput sec_in = {.tag = SEC_LOOKUP_DEPS,.data = raw,.len = raw_len};
+		MemoryContext cx = sift_part_compress_sections(&sec_in, 1, true);
+		SiftPart	part = {0};
+		SiftSecDirEntry sdir = {0};
+		SiftExtent	ext = {0, 1};
+		uint64		full_len = 0;
+		char	   *full;
+
+		SIFT_CHECK(cx != NULL);
+		SIFT_CHECK((sec_in.flags & SIFT_SEC_FLAG_COMPRESSED) != 0);
+		SIFT_CHECK((sec_in.flags & SIFT_SEC_FLAG_BLOCKED) == 0);
+		memcpy(fake_stream, sec_in.data, sec_in.len);
+		sdir = (SiftSecDirEntry) {.tag = SEC_LOOKUP_DEPS,.flags = sec_in.flags,.crc32c = sift_crc32c(sec_in.data, sec_in.len),.off = 0,.len = sec_in.len};
+		part.hdr.nsec = 1;
+		part.hdr.stream_bytes = sec_in.len;
+		part.secdir = &sdir;
+		part.extents = &ext;
+		part.remote = (struct SiftTierRemote *) 1;
+		full = sift_part_read_section(&reld, &part, SEC_LOOKUP_DEPS, &full_len);
+		SIFT_CHECK(full_len == raw_len && memcmp(full, raw, raw_len) == 0);
+		pfree(full);
+		MemoryContextDelete(cx);
+	}
+
 	pfree(raw);
 }
 

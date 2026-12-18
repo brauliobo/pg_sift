@@ -47,7 +47,8 @@ CREATE TABLE f24_ord (
 );
 INSERT INTO f24_ord
 SELECT i, (i - 1) / 40, (i * 13) % 64, (i * 17) % 1000
-FROM generate_series(1, 20000) i;
+-- SEC_PREAGG must span at least 3 blocks: a selective read decodes the header block plus its data block, fewer than all
+FROM generate_series(1, 24000) i;
 
 CREATE INDEX f24_ord_idx ON f24_ord USING sift_col (entity_id, cat_id, metric)
 WITH (key_order = 'entity_id', preagg = 'cube(entity_id, cat_id: metric)');
@@ -97,7 +98,8 @@ CREATE TABLE f24_stream (
 );
 INSERT INTO f24_stream
 SELECT i, (i - 1) / 40, (i * 13) % 64, (i * 17) % 1000, repeat(md5(i::text), 2)
-FROM generate_series(1, 20000) i;
+-- SEC_PREAGG must span at least 3 blocks: a selective read decodes the header block plus its data block, fewer than all
+FROM generate_series(1, 24000) i;
 
 CREATE INDEX f24_stream_idx ON f24_stream USING sift_col (entity_id, cat_id, metric, payload)
 WITH (key_order = 'entity_id', preagg = 'cube(entity_id, cat_id: metric)');

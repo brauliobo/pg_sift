@@ -162,7 +162,8 @@ compress_sections_impl(SiftSecInput *secs, int nsec, bool allow_blocked, bool al
 			sec->len <= sizeof(SiftSecCompression) ||
 			!AllocSizeIsValid(sec->len) || sec->len > SIFT_SEC_DECOMP_MAX)
 			continue;
-		if (allow_blocked && sift_section_allows_blocked(sec->tag) && sec->len > SIFT_SEC_BLOCK_SIZE)
+		if (allow_blocked && sift_section_allows_blocked(sec->tag) && sec->len > SIFT_SEC_BLOCK_SIZE &&
+			(sec->tag != SEC_LOOKUP_DEPS || sec->fill != NULL))
 		{
 			if (compress_section_blocked(sec, alg, &cx))
 				continue;

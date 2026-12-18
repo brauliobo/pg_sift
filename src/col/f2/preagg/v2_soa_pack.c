@@ -9,6 +9,7 @@
 #include "port/pg_crc32c.h"
 
 #include "col/f2/preagg/v2_soa_int.h"
+#include "core/bounds.h"
 #include "core/varint.h"
 
 static inline uint32
@@ -181,27 +182,42 @@ pack_meas_stream(const SiftPreaggCubeDesc *cd, const void *cells, uint32 n, int 
 	}
 }
 
-static void
-pack_bins_stream(const SiftPreaggCubeDesc *cd, const void *cells, uint32 n, SiftPartBuf *out)
+static uint8
+pack_bins_stream(const SiftPreaggCubeDesc *cd, const void *cells, uint32 n, const uint64 *rows, SiftPartBuf *out)
 {
 	const uint32 csize = sift_pag_cell_size(cd);
 	uint8	   *present = palloc0_array(uint8, n);
 	uint32		np = 0;
+	bool		sum_eq_rows = true;
+	uint32		bmin[SIFT_PAG_NBINS];
+	uint32		bmax[SIFT_PAG_NBINS] = {0};
+	int			elide_b = -1;
 
+	sift_phase_visit(sift_resource_id(col_preagg_soa_codec, pack_bins_visits, count));
+	for (int b = 0; b < SIFT_PAG_NBINS; b++)
+		bmin[b] = UINT32_MAX;
 	for (uint32 i = 0; i < n; i++)
 	{
 		const SiftPreaggGroupHdr *grp = (const SiftPreaggGroupHdr *) ((const char *) cells + (uint64) i * csize);
+		const SiftPreaggBins *bs = sift_pag_bins(cd, grp);
 
-		if (sift_pag_bins_nonzero(sift_pag_bins(cd, grp)))
+		if (sift_pag_bins_nonzero(bs))
 		{
 			present[i] = 1;
 			np++;
+			if (sum_eq_rows && !sift_soa_bins_track_elide(bs, rows[i], bmin, bmax))
+				sum_eq_rows = false;
 		}
 	}
 	if (np == 0)
 	{
 		pfree(present);
-		return;
+		return SIFT_SOA_CODEC_RAW;
+	}
+	if (sum_eq_rows)
+	{
+		elide_b = sift_soa_bins_pick_elide(bmin, bmax);
+		sift_pag_put_u8(out, (uint8) elide_b);
 	}
 	sift_soa_put_bitmap(present, n, out);
 	{
@@ -211,6 +227,8 @@ pack_bins_stream(const SiftPreaggCubeDesc *cd, const void *cells, uint32 n, Sift
 		{
 			uint32		p = 0;
 
+			if (b == elide_b)
+				continue;
 			for (uint32 i = 0; i < n; i++)
 				if (present[i])
 				{
@@ -223,6 +241,7 @@ pack_bins_stream(const SiftPreaggCubeDesc *cd, const void *cells, uint32 n, Sift
 		pfree(bv);
 	}
 	pfree(present);
+	return elide_b >= 0 ? SIFT_SOA_CODEC_BINS_ELIDE : SIFT_SOA_CODEC_RAW;
 }
 
 static void
@@ -472,9 +491,10 @@ soa_pack_block(const SiftPreaggCubeDesc *cd, const void *cells, uint32 n,
 
 	if (cd->bin_meas != 0)
 	{
-		pack_bins_stream(cd, cells, n, &tmp);
+		uint8		bcodec = pack_bins_stream(cd, cells, n, rows, &tmp);
+
 		if (tmp.len > 0)
-			bw_add_stream(&bw, SIFT_SOA_STR_BINS, SIFT_SOA_CODEC_RAW, 0, tmp.data, (uint32) tmp.len);
+			bw_add_stream(&bw, SIFT_SOA_STR_BINS, bcodec, 0, tmp.data, (uint32) tmp.len);
 		tmp.len = 0;
 	}
 	if (cd->flags & SIFT_PCUBE_PER_FACT)

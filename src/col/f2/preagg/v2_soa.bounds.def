@@ -1,0 +1,53 @@
+{
+  "operation": "col.preagg",
+  "feature": "Columnar SoA preaggregate stream codecs",
+  "variant": "soa_codec",
+  "entry": "col/f2/preagg/v2_soa_pack.c@pack_bins_stream",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "soa_codec",
+  "phase": "soa_codec",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/preagg/v2_soa.c@unpack_bins_stream",
+    "col/f2/preagg/v2_soa_codec.c@sift_soa_get_meas_head",
+    "col/f2/preagg/v2_soa_codec.c@sift_soa_put_meas_head",
+    "col/f2/preagg/v2_soa_fact.c@sift_soa_pack_fact_columns",
+    "col/f2/preagg/v2_soa_fact.c@sift_soa_unpack_fact_columns",
+    "col/f2/preagg/v2_soa_int.h@sift_soa_bins_pick_elide",
+    "col/f2/preagg/v2_soa_int.h@sift_soa_bins_track_elide",
+    "col/f2/preagg/v2_soa_pack.c@pack_bins_stream"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "col/f2/preagg/v2_soa_pack.c@pack_bins_stream",
+  "sites": {
+    "unpack_bins.visits": "col/f2/preagg/v2_soa.c@unpack_bins_stream",
+    "get_meas_head.visits": "col/f2/preagg/v2_soa_codec.c@sift_soa_get_meas_head",
+    "put_meas_head.visits": "col/f2/preagg/v2_soa_codec.c@sift_soa_put_meas_head",
+    "pack_fact_cols.visits": "col/f2/preagg/v2_soa_fact.c@sift_soa_pack_fact_columns",
+    "unpack_fact_cols.visits": "col/f2/preagg/v2_soa_fact.c@sift_soa_unpack_fact_columns",
+    "bins_pick_elide.visits": "col/f2/preagg/v2_soa_int.h@sift_soa_bins_pick_elide",
+    "bins_track_elide.visits": "col/f2/preagg/v2_soa_int.h@sift_soa_bins_track_elide",
+    "pack_bins.visits": "col/f2/preagg/v2_soa_pack.c@pack_bins_stream"
+  },
+  "resources": [
+    ["unpack_bins.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["get_meas_head.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["put_meas_head.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["pack_fact_cols.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["unpack_fact_cols.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["bins_pick_elide.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["bins_track_elide.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["pack_bins.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_preagg/soa_codec",
+  "fixture": "test/sql/col/f2/preagg_lookup_section_compression.sql",
+  "path": "columnar SoA measure, bin, and per-fact stream codecs",
+  "oracle": "exact EXCEPT ALL parity and compact bytes/cell across section sizes",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

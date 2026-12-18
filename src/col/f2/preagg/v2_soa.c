@@ -1,6 +1,6 @@
 /*
  * col/f2/preagg/v2_soa.c - PAG2 v8 columnar (SoA) cube block decoder,
- * zone-map block pruner, projected stream reader, and block inspector.
+ * projected stream reader, and block inspector.
  */
 /* check-memory: allow-allocs bounded per-block columnar decode buffers (<= 2048 cells/block) */
 #include "core/host.h"
@@ -9,6 +9,7 @@
 
 #include "col/f2/preagg/stats_test.h"
 #include "col/f2/preagg/v2_soa_int.h"
+#include "core/bounds.h"
 #include "core/span.h"
 #include "core/varint.h"
 
@@ -164,22 +165,36 @@ sift_soa_unpack_meas_stream(const SiftPreaggCubeDesc *cd, const uint8 *data, uin
 
 static bool
 unpack_bins_stream(const SiftPreaggCubeDesc *cd, const uint8 *data, uint32 len,
-				   uint32 n, char *aos_base)
+				   uint8 codec, uint32 n, char *aos_base)
 {
 	const uint32 csize = sift_pag_cell_size(cd);
 	SiftSpan	sp = sift_span_make(data, len);
 	uint8	   *present;
 	uint32		np = 0;
 	uint64	   *bv;
+	int			elide_b = -1;
 
+	sift_phase_visit(sift_resource_id(col_preagg_soa_codec, unpack_bins_visits, count));
 	if (len == 0)
 		return true;
+	if (codec == SIFT_SOA_CODEC_BINS_ELIDE)
+	{
+		uint8		tag;
+
+		if (!sift_span_try_read_u8(&sp, &tag) || tag >= SIFT_PAG_NBINS)
+			return false;
+		elide_b = (int) tag;
+	}
+	else if (codec != SIFT_SOA_CODEC_RAW)
+		return false;
 	present = sift_soa_get_present(&sp, n, &np);
 	if (present == NULL)
 		return false;
 	bv = np > 0 ? palloc_array(uint64, np) : NULL;
 	for (int b = 0; b < SIFT_PAG_NBINS; b++)
 	{
+		if (b == elide_b)
+			continue;
 		if (np > 0 && !sift_soa_get_sub_vec(&sp, np, false, bv))
 		{
 			pfree(bv);
@@ -199,6 +214,30 @@ unpack_bins_stream(const SiftPreaggCubeDesc *cd, const uint8 *data, uint32 len,
 				}
 		}
 	}
+	if (elide_b >= 0 && np > 0)
+	{
+		for (uint32 i = 0; i < n; i++)
+		{
+			SiftPreaggGroupHdr *grp;
+			SiftPreaggBins *bs;
+			uint64		sum = 0;
+
+			if (!present[i])
+				continue;
+			grp = (SiftPreaggGroupHdr *) (aos_base + (uint64) i * csize);
+			bs = (SiftPreaggBins *) sift_pag_bins(cd, grp);
+			for (int b = 0; b < SIFT_PAG_NBINS; b++)
+				if (b != elide_b)
+					sum += bs->n[b];
+			if (sum > grp->row_count || grp->row_count - sum > UINT32_MAX)
+			{
+				pfree(bv);
+				pfree(present);
+				return false;
+			}
+			bs->n[elide_b] = (uint32) (grp->row_count - sum);
+		}
+	}
 	if (bv != NULL)
 		pfree(bv);
 	pfree(present);
@@ -216,7 +255,7 @@ sift_soa_ensure_aos_bins(const SiftPreaggCubeDesc *cd, const SoaStreamEntry *ent
 		return true;
 	if (!sift_soa_resolve_stream(ent, nent, payload, SIFT_SOA_STR_BINS, &se, verified))
 		return false;
-	if (se != NULL && !unpack_bins_stream(cd, payload + se->off, se->len, n, aos_dst))
+	if (se != NULL && !unpack_bins_stream(cd, payload + se->off, se->len, se->codec, n, aos_dst))
 		return false;
 	*decoded_bins = true;
 	return true;
@@ -333,110 +372,6 @@ unpack_sketch_stream(const SiftPreaggCubeDesc *cd, const uint8 *data, uint32 len
 					 uint32 n, char *aos_base)
 {
 	return unpack_present_cells(cd, data, len, n, aos_base, sift_pag_unpack_sketch_body);
-}
-
-bool
-sift_preagg_soa_block_matches(const SiftPreaggCubeDesc *cd,
-							  const SiftPreaggSoaBlockMeta *bm,
-							  const SiftPreaggReadSpec *spec)
-{
-	if (spec == NULL || spec->bound_mask == 0)
-		return true;
-	for (int d = 0; d < cd->ndims; d++)
-	{
-		const SiftPreaggDimBound *b;
-		const bool	uns = sift_pag_dim_unsigned(cd->dim_kind[d]);
-
-		if (!(spec->bound_mask & (1u << d)))
-			continue;
-		b = &spec->dim_bound[d];
-		if (b->require_null)
-		{
-			if (!(bm->has_null_mask & (1u << d)))
-				return false;
-			continue;
-		}
-		if (b->require_nonnull && (bm->all_null_mask & (1u << d)))
-			return false;
-		if (bm->all_null_mask & (1u << d))
-			continue;
-		if (b->has_lo && b->has_hi)
-		{
-			if (uns ? ((uint64) b->lo > (uint64) b->hi) : (b->lo > b->hi))
-				return false;
-		}
-		if (b->has_lo)
-		{
-			if (uns ? ((uint64) bm->max_key[d] < (uint64) b->lo) : (bm->max_key[d] < b->lo))
-				return false;
-		}
-		if (b->has_hi)
-		{
-			if (uns ? ((uint64) bm->min_key[d] > (uint64) b->hi) : (bm->min_key[d] > b->hi))
-				return false;
-		}
-		if (b->nspans > 0 && b->span_lo != NULL && b->span_hi != NULL)
-		{
-			bool		any = false;
-
-			for (uint16 s = 0; s < b->nspans; s++)
-			{
-				const bool	lo_ok = uns ? ((uint64) bm->max_key[d] >= (uint64) b->span_lo[s]) : (bm->max_key[d] >= b->span_lo[s]);
-				const bool	hi_ok = uns ? ((uint64) bm->min_key[d] <= (uint64) b->span_hi[s]) : (bm->min_key[d] <= b->span_hi[s]);
-
-				if (lo_ok && hi_ok)
-				{
-					any = true;
-					break;
-				}
-			}
-			if (!any)
-				return false;
-		}
-	}
-	return true;
-}
-
-bool
-sift_preagg_soa_parse_block_dir(const SiftPreaggCubeDesc *cd, const uint8 *dir_buf, uint32 dir_len,
-								uint32 nblocks, uint32 payload_len, SiftPreaggSoaBlockMeta *metas)
-{
-	SiftSpan	sp_local = sift_span_make(dir_buf, dir_len);
-	SiftSpan   *sp = &sp_local;
-	for (uint32 b = 0; b < nblocks; b++)
-	{
-		SiftPreaggSoaBlockMeta *bm = &metas[b];
-		uint64		v;
-
-		memset(bm, 0, sizeof(*bm));
-		if (!sift_span_try_read_varint32(sp, &bm->ncells) || bm->ncells == 0 ||
-			!sift_span_try_read_varint32(sp, &bm->block_off) ||
-			!sift_span_try_read_varint32(sp, &bm->block_len) ||
-			(uint64) bm->block_off + bm->block_len > payload_len)
-			return false;
-		if (cd->ndims > 0)
-		{
-			if (!sift_span_try_read_varint(sp, &v) || (v >> cd->ndims) != 0)
-				return false;
-			bm->has_null_mask = (uint16) v;
-			if (!sift_span_try_read_varint(sp, &v) || (v >> cd->ndims) != 0)
-				return false;
-			bm->all_null_mask = (uint16) v;
-			for (int d = 0; d < cd->ndims; d++)
-			{
-				const bool	uns = sift_pag_dim_unsigned(cd->dim_kind[d]);
-				uint64		delta;
-
-				if (bm->all_null_mask & (1u << d))
-					continue;
-				if (!sift_span_try_read_varint(sp, &v) || !sift_span_try_read_varint(sp, &delta))
-					return false;
-				bm->min_key[d] = uns ? (int64) v : sift_unzigzag(v);
-				bm->max_key[d] = (int64) ((uint64) bm->min_key[d] + delta);
-			}
-		}
-	}
-	return sift_span_empty(*sp);
 }
 
 static bool
@@ -884,66 +819,6 @@ sift_preagg_soa_gran_unpack_projected(const SiftPreaggCubeDesc *cd,
 	if (cells_out != NULL)
 		*cells_out = aos;
 	*ncells_out = kept_cells;
-	return true;
-}
-
-bool
-sift_preagg_soa_try_skip(const SiftPreaggCubeDesc *cd, const uint8 *hdr_buf, size_t hdr_len, uint64 wlen,
-						 const SiftPreaggReadSpec *spec, uint32 *need_bytes_out, bool *pruned_all_out, bool *budget_exceeded_out)
-{
-	SiftSpan	sp = sift_span_make(hdr_buf, hdr_len);
-	uint8		slice_kind;
-	uint32		nblocks = 0, total_cells = 0, dir_len = 0, dir_off, kept_cells = 0, kept_blocks = 0;
-
-	*need_bytes_out = 0; *pruned_all_out = false; *budget_exceeded_out = false;
-	if (wlen == 0 || spec == NULL || (spec->max_stored_work <= 0.0 && spec->bound_mask == 0))
-		return true;
-	if (!sift_span_try_read_u8(&sp, &slice_kind))
-		return false;
-	if (slice_kind == SIFT_SOA_SLICE_ROW)
-	{
-		if (spec->max_stored_work > 0.0 && wlen - 1 >= 4096 && (double) (wlen - 1) / 64.0 >= spec->max_stored_work)
-		{
-			*budget_exceeded_out = true;
-			if (spec->budget_work != NULL) *spec->budget_work = (double) (wlen - 1) / 64.0;
-			if (spec->budget_all_blocks != NULL) *spec->budget_all_blocks = true;
-		}
-		return true;
-	}
-	if (slice_kind != SIFT_SOA_SLICE_BLOCKS || !sift_span_try_read_varint32(&sp, &nblocks) || nblocks == 0 ||
-		!sift_span_try_read_varint32(&sp, &total_cells) || total_cells == 0 || !sift_span_try_read_varint32(&sp, &dir_len))
-		return false;
-	dir_off = (uint32) (sp.ptr - hdr_buf);
-	if ((uint64) dir_off + dir_len > wlen)
-		return false;
-	if (spec->bound_mask == 0)
-	{
-		const double work = (double) total_cells * spec->cell_work;
-		if (spec->max_stored_work > 0.0 && total_cells >= 64 && work >= spec->max_stored_work)
-		{
-			*budget_exceeded_out = true;
-			if (spec->budget_work != NULL) *spec->budget_work = work;
-			if (spec->budget_all_blocks != NULL) *spec->budget_all_blocks = true;
-		}
-		return true;
-	}
-	if (dir_len > sp.len) { *need_bytes_out = dir_off + dir_len; return true; }
-	{
-		SiftSpan	dsp = sift_span_make(sp.ptr, dir_len);
-		SiftPreaggSoaBlockMeta *metas = palloc_array(SiftPreaggSoaBlockMeta, nblocks);
-		if (!sift_preagg_soa_parse_block_dir(cd, dsp.ptr, (uint32) dsp.len, nblocks, (uint32) (wlen - dir_off - dir_len), metas)) { pfree(metas); return false; }
-		for (uint32 b = 0; b < nblocks; b++)
-			if (sift_preagg_soa_block_matches(cd, &metas[b], spec)) { kept_cells += metas[b].ncells; kept_blocks++; }
-		pfree(metas);
-	}
-	if (kept_cells == 0)
-		*pruned_all_out = true;
-	else if (spec->max_stored_work > 0.0 && kept_cells >= 64 && (double) kept_cells * spec->cell_work >= spec->max_stored_work)
-	{
-		*budget_exceeded_out = true;
-		if (spec->budget_work != NULL) *spec->budget_work = (double) kept_cells * spec->cell_work;
-		if (spec->budget_all_blocks != NULL) *spec->budget_all_blocks = kept_blocks == nblocks;
-	}
 	return true;
 }
 

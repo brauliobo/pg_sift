@@ -26,6 +26,7 @@
 #define SIFT_SOA_MEAS_HAS_SCALE			(UINT8_C(1) << 4)
 #define SIFT_SOA_MEAS_HAS_SPECIAL		(UINT8_C(1) << 5)
 #define SIFT_SOA_MEAS_FLOAT_SOA			(UINT8_C(1) << 6)
+#define SIFT_SOA_MEAS_SPLIT_EXTREMA		(UINT8_C(1) << 7)
 
 /* Columnar float measure sub-stream flags (when SIFT_SOA_MEAS_FLOAT_SOA is set). */
 #define SIFT_SOA_FMEAS_ALL_PRESENT		(UINT8_C(1) << 0)
@@ -40,6 +41,8 @@
 #define SIFT_SOA_F8_CONST				UINT8_C(1)
 #define SIFT_SOA_F8_INT64				UINT8_C(2)
 #define SIFT_SOA_F8_RAW					UINT8_C(3)
+#define SIFT_SOA_F8_SCALED_I64			UINT8_C(4)
+#define SIFT_SOA_F8_SCALE_SHIFTS		10
 
 /* Columnar FACT stream flags (when SIFT_SOA_CODEC_FACT_SOA is used). */
 #define SIFT_SOA_FACT_CNT_ALIAS_ROWS	(UINT8_C(1) << 0)
@@ -65,7 +68,8 @@ typedef enum SiftSoaCodec
 	SIFT_SOA_CODEC_DELTA_FOR = 5,	/* delta + frame-of-reference + bitpacked */
 	SIFT_SOA_CODEC_WIDTH_EXC = 6,	/* min lossless width + exception list */
 	SIFT_SOA_CODEC_RAW = 7,			/* raw / structured stream bytes */
-	SIFT_SOA_CODEC_FACT_SOA = 8		/* columnar per-fact stream with elem aliasing + enum dict */
+	SIFT_SOA_CODEC_FACT_SOA = 8,	/* columnar per-fact stream with elem aliasing + enum dict */
+	SIFT_SOA_CODEC_BINS_ELIDE = 9	/* bins stream with 1-byte elided-bin index reconstructed from row_count - sum4 */
 } SiftSoaCodec;
 
 /* Logical stream identifiers within a single SoA block. */

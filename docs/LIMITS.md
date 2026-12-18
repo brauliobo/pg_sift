@@ -231,7 +231,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `55e8aa9661c7fb1565c22702b298e2d00dd823845fe3f4ff4945ef0fefef94ae`.
+Schema 1, `f4b2d7724d645c5b1d96f94a268e501c69da3b9147f7b9e7329d35544f5639d6`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -854,6 +854,14 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.preagg.refresh` | `serialize.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/cd_stamp.c@sift_preagg_cd_serialize` | `col_preagg/refresh` |
 | `col.preagg.refresh` | `slot.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/cd_stamp.c@sift_preagg_cd_slot` | `col_preagg/refresh` |
 | `col.preagg.refresh` | `source_current.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/cd_stamp.c@sift_preagg_cd_source_current` | `col_preagg/refresh` |
+| `col.preagg.soa_codec` | `unpack_bins.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/v2_soa.c@unpack_bins_stream` | `col_preagg/soa_codec` |
+| `col.preagg.soa_codec` | `get_meas_head.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/v2_soa_codec.c@sift_soa_get_meas_head` | `col_preagg/soa_codec` |
+| `col.preagg.soa_codec` | `put_meas_head.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/v2_soa_codec.c@sift_soa_put_meas_head` | `col_preagg/soa_codec` |
+| `col.preagg.soa_codec` | `pack_fact_cols.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/v2_soa_fact.c@sift_soa_pack_fact_columns` | `col_preagg/soa_codec` |
+| `col.preagg.soa_codec` | `unpack_fact_cols.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/v2_soa_fact.c@sift_soa_unpack_fact_columns` | `col_preagg/soa_codec` |
+| `col.preagg.soa_codec` | `bins_pick_elide.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/v2_soa_int.h@sift_soa_bins_pick_elide` | `col_preagg/soa_codec` |
+| `col.preagg.soa_codec` | `bins_track_elide.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/v2_soa_int.h@sift_soa_bins_track_elide` | `col_preagg/soa_codec` |
+| `col.preagg.soa_codec` | `pack_bins.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/v2_soa_pack.c@pack_bins_stream` | `col_preagg/soa_codec` |
 | `col.pred.membership` | `pred_hash_fill.visits` | `count` | `observed` | `—` | `report` | `col/f2/pred/pred.c@pred_hash_fill` | `col_pred/membership` |
 | `col.pred.membership` | `pred_set_build.visits` | `count` | `observed` | `—` | `report` | `col/f2/pred/pred.c@pred_set_build` | `col_pred/membership` |
 | `col.pred.membership` | `pred_i64_set.visits` | `count` | `observed` | `—` | `report` | `col/f2/pred/pred.c@sift_f2_pred_i64_set` | `col_pred/membership` |
