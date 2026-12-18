@@ -219,27 +219,13 @@ repack_witness(Relation heap, Relation index, uint32 witness[2])
 
 /* Origin's triggers can stay with the copy at REINDEX CONCURRENTLY swap only when origin has the same Format 1 per-event trigger shape (not Format 2's combined trigger). */
 static bool
-can_reuse_origin(Relation heap, Relation index, Oid origin)
+can_reuse_origin(Relation heap, Relation index)
 {
-	Relation	orig;
-	List	   *trigs;
-	Hear		h[2];
-	bool		ok = false;
+	SiftSwapOrigin orig;
 
-	if (!OidIsValid(origin) || (orig = try_relation_open(origin, AccessShareLock)) == NULL)
-		return false;
-	if (!sift_col_track_out_of_service(orig) && !sift_col_ops(orig)->tracks_addresses &&
-		sift_col_track_ctid(orig) == sift_col_track_ctid(index))
-	{
-		trigs = sift_col_hear_find(orig, sift_col_track_ctid(index));
-		sift_col_hear_read(RelationGetRelid(heap), index, trigs, h);
-		ok = h[0].whole && h[1].whole;
-		foreach_ptr(HearTrig, t, trigs)
-			ok &= t->shape && (t->events == HEAR_EVENT(0) || t->events == HEAR_EVENT(1));
-		list_free_deep(trigs);
-	}
-	relation_close(orig, AccessShareLock);
-	return ok;
+	return sift_col_swap_origin_evidence(heap, index, sift_col_track_ctid(index), &orig) &&
+		orig.in_service && orig.whole && !orig.tracks_addresses &&
+		orig.ctid == sift_col_track_ctid(index) && orig.per_event_shape;
 }
 
 static void request_track_rearm(Relation index);
@@ -272,7 +258,7 @@ sift_col_track_install(Relation heap, Relation index, bool concurrent)
 	 * concurrent swap has none of its own when origin's triggers already match Format 1's per-event shape: dropping the old index would drop them with it, and DROP TRIGGER takes the lock that
 	 * no writer gets past. When origin has another format's trigger shape (Format 2 -> Format 1) or no valid triggers, the copy makes its own and keeps them across the swap.
 	 */
-	if (!(ok[0] && ok[1]) && (!concurrent || !can_reuse_origin(heap, index, sift_col_swap_origin(heap, index, true))))
+	if (!(ok[0] && ok[1]) && (!concurrent || !can_reuse_origin(heap, index)))
 	{
 		bool		may = sift_col_hear_may_make(heap, index, concurrent);
 

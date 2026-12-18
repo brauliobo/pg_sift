@@ -516,22 +516,20 @@ sift_f2_track_install(Relation heap, Relation index, bool concurrent)
 	sift_col_track_check(heap, index);
 	if (concurrent)
 	{
-		Oid			origin = sift_col_swap_origin(heap, index, true);
+		SiftSwapOrigin orig;
 
-		if (OidIsValid(origin))
+		if (sift_col_swap_origin_evidence(heap, index, true, &orig) &&
+			orig.in_service && orig.whole && orig.tracks_addresses)
 		{
-			Relation	old = index_open(sift_rel_must_exist(origin), AccessShareLock);
-			bool		reuse = sift_col_ops(old)->tracks_addresses;
-
-			if (reuse && OidIsValid(sift_col_ric_origin(index)))
+			if (orig.ric)
 			{
-				List	   *triggers = sift_col_hear_find(old, true);
-
-				sift_col_meta_set_copy_trigger(index, ((HearTrig *) linitial(triggers))->oid);
-				list_free_deep(triggers);
+				if (OidIsValid(orig.first_trigger))
+				{
+					sift_col_meta_set_copy_trigger(index, orig.first_trigger);
+					return;
+				}
 			}
-			index_close(old, AccessShareLock);
-			if (reuse)
+			else
 				return;
 		}
 	}
@@ -564,23 +562,14 @@ sift_f2_track_install(Relation heap, Relation index, bool concurrent)
 bool
 sift_f2_track_swap_witness(Relation heap, Relation index, uint32 witness[2])
 {
-	Oid			origin = sift_col_swap_origin(heap, index, false);
-	Relation	orig = OidIsValid(origin) ? try_relation_open(origin, AccessShareLock) : NULL;
-	List	   *trigs;
-	Hear		h[2];
-	bool		ok;
+	SiftSwapOrigin orig;
 
-	if (orig == NULL)
+	if (!sift_col_swap_origin_evidence(heap, index, true, &orig) || !orig.in_service)
 		return false;
-	trigs = sift_col_hear_find(orig, true);
-	relation_close(orig, AccessShareLock);
-	sift_col_hear_read(RelationGetRelid(heap), index, trigs, h);
-	ok = h[0].ok && h[1].ok && (!OidIsValid(sift_col_ric_origin(index)) ||
-								sift_col_meta_copies_trigger(index, ((HearTrig *) linitial(trigs))->oid));
-	list_free_deep(trigs);
-	witness[0] = h[0].witness;
-	witness[1] = h[1].witness;
-	return ok;
+	witness[0] = orig.h[0].witness;
+	witness[1] = orig.h[1].witness;
+	return orig.h[0].ok && orig.h[1].ok &&
+		(!orig.ric || (OidIsValid(orig.first_trigger) && sift_col_meta_copies_trigger(index, orig.first_trigger)));
 }
 
 /* The trigger is the one the option made, on the table alone and enabled for every role: the identity it has now */

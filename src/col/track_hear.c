@@ -784,8 +784,8 @@ sift_col_ric_origin(Relation index)
 }
 
 /* The index is out of service, or its block 0 does not say its format: one that no write has found damaged yet is not read either */
-bool
-sift_col_track_out_of_service(Relation index)
+static bool
+out_of_service(Relation index)
 {
 	return sift_index_quarantined(index) || sift_meta_peek_format(index).status != SIFT_FMT_KNOWN;
 }
@@ -797,12 +797,64 @@ heard_whole(Relation heap, Relation orig)
 	List	   *trigs;
 	Hear		h[2];
 
-	if (sift_col_track_out_of_service(orig))
+	if (out_of_service(orig))
 		return false;
 	trigs = sift_col_hear_find(orig, sift_col_track_ctid(orig));
 	sift_col_hear_read(RelationGetRelid(heap), orig, trigs, h);
 	list_free_deep(trigs);
 	return h[0].whole && h[1].whole;
+}
+
+/*
+ * Discover the swap origin of index (REINDEX CONCURRENTLY or pg_repack) and collect its service/format/trigger evidence from a single open of the origin relation.
+ * Returns true when a valid copy origin exists and populates *out.
+ */
+bool
+sift_col_swap_origin_evidence(Relation heap, Relation index, bool row, SiftSwapOrigin *out)
+{
+	Oid			ric = sift_col_ric_origin(index);
+	Oid			origin = OidIsValid(ric) ? ric : sift_col_repack_index_oid(RelationGetRelationName(index));
+	Relation	orig;
+
+	memset(out, 0, sizeof(*out));
+	if (!OidIsValid(origin) || origin == RelationGetRelid(index) || (orig = try_relation_open(origin, AccessShareLock)) == NULL)
+		return false;
+	if (!copies(heap, index, orig))
+	{
+		relation_close(orig, AccessShareLock);
+		return false;
+	}
+	out->origin = origin;
+	out->ric = OidIsValid(ric);
+	out->in_service = !out_of_service(orig);
+	if (out->in_service)
+	{
+		List	   *trigs;
+		Hear		own[2];
+
+		out->tracks_addresses = sift_col_ops(orig)->tracks_addresses;
+		out->ctid = sift_col_track_ctid(orig);
+		trigs = sift_col_hear_find(orig, row);
+		if (trigs != NIL)
+			out->first_trigger = ((HearTrig *) linitial(trigs))->oid;
+		sift_col_hear_read(RelationGetRelid(heap), index, trigs, out->h);
+		out->per_event_shape = out->h[0].whole && out->h[1].whole;
+		foreach_ptr(HearTrig, t, trigs)
+			out->per_event_shape &= t->shape && (t->events == HEAR_EVENT(0) || t->events == HEAR_EVENT(1));
+		if (out->ctid == row)
+			sift_col_hear_read(RelationGetRelid(heap), orig, trigs, own);
+		else
+		{
+			List	   *own_trigs = sift_col_hear_find(orig, out->ctid);
+
+			sift_col_hear_read(RelationGetRelid(heap), orig, own_trigs, own);
+			list_free_deep(own_trigs);
+		}
+		out->whole = own[0].whole && own[1].whole;
+		list_free_deep(trigs);
+	}
+	relation_close(orig, AccessShareLock);
+	return true;
 }
 
 /* The index is a copy of origin (triggered: and origin has its two triggers) */

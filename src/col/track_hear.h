@@ -80,10 +80,27 @@ extern HearPlan sift_col_hear_plan(Relation heap, Relation index, List *trigs);
 extern bool sift_col_hear_plan_empty(const HearPlan *plan);
 extern bool sift_col_hear_apply(Relation heap, Relation index, const HearPlan *plan);
 
+/*
+ * Evidence about a concurrent-reindex or pg_repack swap origin and its triggers, collected from one open of the origin index.
+ * trigs is read using the caller's row mode; h[2] is evaluated against the copy's expected event shape.
+ */
+typedef struct SiftSwapOrigin
+{
+	Oid			origin;
+	bool		ric;
+	bool		in_service;
+	bool		tracks_addresses;
+	bool		ctid;
+	bool		whole;			/* origin's own triggers cover every table origin must hear */
+	Hear		h[2];			/* origin's triggers evaluated against copy's expected shape */
+	bool		per_event_shape;	/* every trigger matches copy's row/statement shape and is single-event */
+	Oid			first_trigger;	/* first trigger OID when origin has triggers, else InvalidOid */
+} SiftSwapOrigin;
+
 extern bool sift_col_hear_may_make(Relation heap, Relation index, bool concurrent);
 extern void sift_col_hear_remove(Relation index);
 extern void sift_col_hear_defer_swap(Oid origin, Relation copy);
 extern Oid sift_col_track_legacy_trigger_index(Oid trigger);
-extern bool sift_col_track_out_of_service(Relation index);
+extern bool sift_col_swap_origin_evidence(Relation heap, Relation index, bool row, SiftSwapOrigin *out);
 
 #endif
