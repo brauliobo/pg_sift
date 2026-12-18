@@ -591,6 +591,7 @@ sift_agg_map_part_cache_at(SiftAggMapPreagg *m, SiftPreaggStored *stored, int id
 	{
 		MemoryContext cx = ce->cx;
 
+		sift_agg_map_part_cache_drop_derived(ce);
 		MemoryContextReset(cx);
 		memset(ce, 0, sizeof(*ce));
 		ce->cx = cx;
@@ -695,6 +696,7 @@ sift_agg_map_preopen_budget_rejects(SiftAggMapPreagg *m, const SiftF2GranOffer *
 	{
 		MemoryContext old;
 
+		sift_agg_map_part_cache_drop_derived(ce);
 		MemoryContextReset(ce->cx);
 		old = MemoryContextSwitchTo(ce->cx);
 		ce->part = sift_part_open_desc(stored->index, &rec->part, sift_derived_part_id(stored->index));

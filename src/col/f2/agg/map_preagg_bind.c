@@ -824,6 +824,17 @@ sift_agg_map_list_lookup_init(UnRun *u, const SiftAggSpec *spec, const SiftAggEl
 	return true;
 }
 
+/* Unlock and close the derived list the cache opened in its context, before that context is reset */
+void
+sift_agg_map_part_cache_drop_derived(MapStoredPartCache *ce)
+{
+	if (ce->derived == NULL)
+		return;
+	sift_derived_list_unlock(ce->derived);
+	sift_derived_list_close(ce->derived);
+	ce->derived = NULL;
+}
+
 bool
 sift_agg_map_bind_payload(SiftAggMapPreagg *m, const SiftF2GranOffer *o, SiftPreaggStored *stored, int stored_idx,
 			 const SiftDerivedRecord *record, bool *schema_incompat)
@@ -864,22 +875,13 @@ sift_agg_map_bind_payload(SiftAggMapPreagg *m, const SiftF2GranOffer *o, SiftPre
 	{
 		old = MemoryContextSwitchTo(pay_cx);
 		part = ce->part;
-		if (ce->derived != NULL)
-		{
-			sift_derived_list_unlock(ce->derived);
-			sift_derived_list_close(ce->derived);
-			ce->derived = NULL;
-		}
+		sift_agg_map_part_cache_drop_derived(ce);
 	}
 	else
 	{
-		if (ce != NULL && ce->derived != NULL)
-		{
-			sift_derived_list_unlock(ce->derived);
-			sift_derived_list_close(ce->derived);
-			ce->derived = NULL;
-		}
-		else if (ce == NULL && m->cur_derived != NULL)
+		if (ce != NULL)
+			sift_agg_map_part_cache_drop_derived(ce);
+		else if (m->cur_derived != NULL)
 		{
 			sift_derived_list_unlock(m->cur_derived);
 			sift_derived_list_close(m->cur_derived);

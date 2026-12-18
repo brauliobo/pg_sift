@@ -287,6 +287,7 @@ extern bool sift_agg_map_preopen_budget_rejects(SiftAggMapPreagg *m, const SiftF
 extern void sift_agg_map_build_read_spec(const SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 										 const SiftPreaggCubeDesc *cd, SiftPreaggReadSpec *spec);
 extern MapStoredPartCache *sift_agg_map_part_cache_at(SiftAggMapPreagg *m, SiftPreaggStored *stored, int idx);
+extern void sift_agg_map_part_cache_drop_derived(MapStoredPartCache *ce);
 extern bool sift_agg_map_read_soa_gran(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 									   const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran);
 extern bool sift_agg_map_live_budget_rejects(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
