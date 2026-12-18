@@ -38,6 +38,16 @@ extern void two_preagg_close_stored(TwoPreaggCtx *ctx);
 extern void two_preagg_add_derived_cube(TwoPreaggCtx *ctx, const TwoPartBind *cube);
 extern int two_preagg_elem_leaf(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const TwoPartBind *pb, int col);
 extern bool two_preagg_derived_gran_ok(const TwoPartBind *pb, const SiftF2GranOffer *o);
+extern Relation two_preagg_read_rel(const TwoPartBind *pb, const SiftF2GranOffer *o);
+
+typedef enum TwoLabelNulls
+{
+	TWO_LABEL_NONE,				/* no group of the granules has the pair's split label NULL */
+	TWO_LABEL_UNSELECTED,		/* only groups that the cell filters drop, or the cells must tell */
+	TWO_LABEL_SELECTED			/* a group that the cell filters keep */
+} TwoLabelNulls;
+
+extern TwoLabelNulls two_preagg_pair_label_nulls(const TwoPreaggCtx *ctx, const TwoPartBind *pb, const SiftF2GranOffer *o);
 extern bool two_preagg_derived_keys_match(const UnRun *u, const SiftTwoExtPlan *ext, const SiftF2GranOffer *o, const SiftDerivedListHdr *h);
 extern bool two_preagg_prune_stored_static(TwoPreaggCtx *ctx, Relation host);
 extern bool two_preagg_cube_has_month(const SiftPreaggCubeDesc *cd);

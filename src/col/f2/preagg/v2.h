@@ -75,6 +75,18 @@ sift_preagg_version_has_sketches(uint16 version)
 #define SIFT_PAG_HAS_DISTINCT	(UINT32_C(1) << 1)
 #define SIFT_PAG_HAS_MULTIKEY	(UINT32_C(1) << 2)
 #define SIFT_PAG_HAS_PACKED_DIST	(UINT32_C(1) << 3)
+/* SiftPreaggGranNulls[ncubes][ngranules] follows the cube descriptors */
+#define SIFT_PAG_HAS_DIM_NULLS	(UINT32_C(1) << 4)
+#define SIFT_PAG_NULL_PATTERNS	3
+
+/* The distinct dim_null_mask values other than 0 of the groups of a granule; n = PG_UINT16_MAX: more than fit */
+typedef struct SiftPreaggGranNulls
+{
+	uint16		n;
+	uint16		pat[SIFT_PAG_NULL_PATTERNS];
+} SiftPreaggGranNulls;
+
+StaticAssertDecl(sizeof(SiftPreaggGranNulls) == 8, "SiftPreaggGranNulls keeps the PAG2 cube streams 8-byte aligned");
 
 typedef struct SiftPreaggSecHdr
 {

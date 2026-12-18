@@ -618,6 +618,7 @@ preagg_repack_legacy(const char *sec, uint64 len, uint64 *out_len, uint16 *old_v
 		v2cd[k].bin_cut[1] = cd[k].bin_cut[1];
 	}
 	hdr.version = *new_ver;
+	hdr.flags &= ~SIFT_PAG_HAS_DIM_NULLS;
 	hdr.cubes_off = sizeof(hdr);
 	hdr.dist_off = ldist.len > 0 ? at : 0;
 	sift_part_buf_reserve(&out, at + ldist.len);

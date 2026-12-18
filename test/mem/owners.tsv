@@ -4926,7 +4926,6 @@ col/f2/preagg/v2_soa_float.c	allocate loop*2	pack_f8_vec unpack_f8_vec
 col/f2/preagg/v2_soa_float.c	allocate*3 loop*2	sift_soa_pack_float_meas
 col/f2/preagg/v2_soa_float.c	allocate*4 loop	sift_soa_unpack_float_payload
 col/f2/preagg/v2_soa_float.c	allocate*7 loop*4	pack_float_payload
-col/f2/preagg/v2_soa_pack.c	allocate loop*2	sift_preagg_v2_assemble
 col/f2/preagg/v2_soa_pack.c	allocate loop*5	pack_sketch_stream
 col/f2/preagg/v2_soa_pack.c	allocate*2 loop*3	sift_preagg_soa_gran_pack
 col/f2/preagg/v2_soa_pack.c	allocate*3 loop*10	soa_pack_block

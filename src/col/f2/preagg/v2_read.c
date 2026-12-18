@@ -8,6 +8,7 @@
 #include "col/f2/preagg/sketch.h"
 #include "col/f2/preagg/v2_int.h"
 #include "col/f2/preagg/v2_soa.h"
+#include "core/bounds.h"
 #include "core/limits.h"
 #include "core/par/arena.h"
 #include "core/page_io.h"
@@ -87,6 +88,32 @@ preagg_read(Relation rel, const SiftPreaggPart *pp, uint64 off, uint64 len, void
 	sift_part_read_section_bytes(rel, pp->part, sift_part_section(pp->part, pp->sec_tag), pp->sec_base + off, len, out);
 }
 
+static uint64
+nulls_off(const SiftPreaggPart *pp)
+{
+	return pp->hdr.cubes_off + (uint64) pp->hdr.ncubes * sizeof(SiftPreaggCubeDesc);
+}
+
+const SiftPreaggGranNulls *
+sift_preagg_gran_nulls(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g)
+{
+	SiftPreaggRead *r = &pp->read[cube];
+	const Size	bytes = (Size) pp->hdr.ngranules * sizeof(SiftPreaggGranNulls);
+
+	sift_phase_visit(sift_resource_id(col_preagg_null_patterns, gran_nulls_visits, count));
+	if (!(pp->hdr.flags & SIFT_PAG_HAS_DIM_NULLS))
+		return NULL;
+	if (r->nulls == NULL)
+	{
+		r->nulls = MemoryContextAlloc(GetMemoryChunkContext(pp->read), bytes);
+		preagg_read(rel, pp, nulls_off(pp) + (uint64) cube * bytes, bytes, r->nulls);
+		for (uint32 i = 0; i < pp->hdr.ngranules; i++)
+			if (r->nulls[i].n > SIFT_PAG_NULL_PATTERNS && r->nulls[i].n != PG_UINT16_MAX)
+				CORRUPT(rel, pp->part, "the NULL dimensions of a granule");
+	}
+	return &r->nulls[g];
+}
+
 SiftPreaggPart *
 sift_preagg_part_open_embedded(Relation rel, const SiftPart *part, uint16 tag, uint64 off, uint64 len, int nvirtual)
 {
@@ -139,6 +166,10 @@ sift_preagg_part_open_embedded(Relation rel, const SiftPart *part, uint16 tag, u
 		}
 	}
 	check_cubes(rel, part, tag, &pp->hdr, pp->wire_layout, pp->cube, len, nvirtual);
+	if ((pp->hdr.flags & SIFT_PAG_HAS_DIM_NULLS) &&
+		(pp->wire_layout == SIFT_PAG_WIRE_LEGACY_V2 ||
+		 !sift_range_within(nulls_off(pp), (uint64) pp->hdr.ncubes * pp->hdr.ngranules * sizeof(SiftPreaggGranNulls), len)))
+		CORRUPT(rel, part, "the NULL dimensions of its cubes");
 	for (int k = 0; k < pp->hdr.ncubes; k++)
 	{
 		const SiftPreaggCubeDesc *cd = &pp->cube[k];

@@ -417,6 +417,8 @@ two_preagg_verify_ext_gran(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Si
 		sub_dim = pb->cdim[ext->pair_disjoint_ecol];
 		if (sub_dim < 0)
 			return (ctx->gran_data_rejected = true, false);
+		if (two_preagg_pair_label_nulls(ctx, pb, o) == TWO_LABEL_NONE)
+			sub_dim = -1;
 	}
 	if (pb->nn_meas >= 0)
 	{
@@ -465,7 +467,7 @@ two_preagg_verify_ext_gran(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Si
 	}
 	if (pb->comp_cube >= 0)
 	{
-		Relation	read_rel = pb->derived != NULL ? pb->derived->source : pb->stored != NULL ? pb->stored->index : o->rel;
+		Relation	read_rel = two_preagg_read_rel(pb, o);
 		const uint64 read_gen = pb->record != NULL ? pb->record->link.derived_gen : o->desc->part_gen;
 		const uint32 read_slot = sift_preagg_stored_slot(pb->record, o->g);
 

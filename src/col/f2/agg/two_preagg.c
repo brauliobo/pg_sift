@@ -773,7 +773,7 @@ two_preagg_try_cube(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 	}
 	{
 		const bool	sync = two_preagg_batch_is_sync(ctx);
-		Relation	read_rel = pb->derived != NULL ? pb->derived->source : pb->stored != NULL ? pb->stored->index : o->rel;
+		Relation	read_rel = two_preagg_read_rel(pb, o);
 		const uint64 read_gen = pb->record != NULL ? pb->record->link.derived_gen : o->desc->part_gen;
 		const uint32 read_slot = sift_preagg_stored_slot(pb->record, o->g);
 		const bool	subtract = pb->stored != NULL && pb->stored->live && pb->stored->granularity == SIFT_PREAGG_GRANULE &&

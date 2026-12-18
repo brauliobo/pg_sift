@@ -682,6 +682,35 @@ sift_preagg_soa_gran_inspect(const SiftPreaggCubeDesc *cd,
 	return true;
 }
 
+static void
+gran_nulls_add(SiftPreaggGranNulls *out, uint16 mask)
+{
+	sift_phase_visit(sift_resource_id(col_preagg_null_patterns, gran_nulls_add_visits, count));
+	if (mask == 0 || out->n == PG_UINT16_MAX)
+		return;
+	for (int i = 0; i < out->n; i++)
+		if (out->pat[i] == mask)
+			return;
+	if (out->n == SIFT_PAG_NULL_PATTERNS)
+		out->n = PG_UINT16_MAX;
+	else
+		out->pat[out->n++] = mask;
+}
+
+static void
+cube_nulls(const SiftPreaggCubeDesc *cd, uint32 ng, const uint32 *first, const SiftPartBuf *cells, SiftPreaggGranNulls *out)
+{
+	sift_phase_visit(sift_resource_id(col_preagg_null_patterns, cube_nulls_visits, count));
+	for (uint32 g = 0; g < ng; g++)
+		for (uint32 c = first[g]; c < first[g + 1]; c++)
+		{
+			const SiftPreaggGroupHdr *grp = sift_pag_group(cd, cells->data, c);
+
+			if (grp->row_count != 0)
+				gran_nulls_add(&out[g], grp->dim_null_mask);
+		}
+}
+
 void *
 sift_preagg_v2_assemble(int ncubes, const SiftPreaggCubeDesc *cube,
 						const SiftPreaggSketchSpec (*sketches)[SIFT_PREAGG_MAX_SKETCHES], uint32 ng, uint32 flags,
@@ -690,15 +719,19 @@ sift_preagg_v2_assemble(int ncubes, const SiftPreaggCubeDesc *cube,
 	SiftPartBuf out = {0};
 	SiftPartBuf packed[SIFT_PREAGG_MAX_CUBES] = {{0}};
 	uint32	   *wdir[SIFT_PREAGG_MAX_CUBES] = {0};
-	SiftPreaggSecHdr hdr = {.magic = SIFT_PREAGG_MAGIC,.version = SIFT_PREAGG_VERSION,.ncubes = (uint16) ncubes,.ngranules = ng,.flags = flags};
+	SiftPreaggSecHdr hdr = {.magic = SIFT_PREAGG_MAGIC,.version = SIFT_PREAGG_VERSION,.ncubes = (uint16) ncubes,.ngranules = ng,
+	.flags = flags | SIFT_PAG_HAS_DIM_NULLS};
 	SiftPreaggCubeDesc cd[SIFT_PREAGG_MAX_CUBES];
-	uint64		at = sizeof(hdr) + (uint64) ncubes * sizeof(SiftPreaggCubeDesc);
+	SiftPreaggGranNulls *nulls = palloc0_array(SiftPreaggGranNulls, (Size) ncubes * ng);
+	uint64		at = sizeof(hdr) + (uint64) ncubes * (sizeof(SiftPreaggCubeDesc) + ng * sizeof(SiftPreaggGranNulls));
 	const bool	use_soa = sift_preagg_soa_should_use(ncubes, ng, first);
 
+	sift_phase_visit(sift_resource_id(col_preagg_null_patterns, assemble_visits, count));
 	hdr.cubes_off = sizeof(hdr);
 	for (int k = 0; k < ncubes; k++)
 	{
 		cd[k] = cube[k];
+		cube_nulls(&cube[k], ng, first[k], &cells[k], nulls + (uint64) k * ng);
 		wdir[k] = palloc_array(uint32, (Size) ng + 1);
 		if (use_soa)
 			sift_preagg_soa_cube_pack(&cd[k], ng, first[k], &cells[k], wdir[k], &packed[k]);
@@ -722,6 +755,8 @@ sift_preagg_v2_assemble(int ncubes, const SiftPreaggCubeDesc *cube,
 	sift_part_buf_reserve(&out, at + dist->len);
 	sift_part_buf_append(&out, &hdr, sizeof(hdr));
 	sift_part_buf_append(&out, cd, (uint64) ncubes * sizeof(SiftPreaggCubeDesc));
+	sift_part_buf_append(&out, nulls, (uint64) ncubes * ng * sizeof(SiftPreaggGranNulls));
+	pfree(nulls);
 	for (int k = 0; k < ncubes; k++)
 	{
 		sift_part_buf_append(&out, wdir[k], ((uint64) ng + 1) * sizeof(uint32));
