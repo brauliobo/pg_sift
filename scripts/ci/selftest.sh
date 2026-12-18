@@ -127,23 +127,23 @@ if [[ $MODE == --selftest ]]; then
 		[[ $(focus_regex src/agg/acc.h:no_such_function) == '^(coverage|isolation-emulated)$' ]] || { echo "FAIL: focus: a function no row has selects tests"; bad=1; }
 		# shared focus move/split/rename/hot/pin contract in a fixture repo and on real moved/hot tokens
 		mkdir -p "$ST/focus-fix/scripts/focus" "$ST/focus-fix/scripts/ci"
-		printf 'src/agg/new_move.c\tsrc/agg/old_move.c\n' >"$ST/focus-fix/scripts/ci/moved-sources.tsv"
-		printf 'src/agg/split/\tsrc/agg/old_split.c\tsift_sp_\n' >>"$ST/focus-fix/scripts/ci/moved-sources.tsv"
-		printf 'src/agg/ren.c\tsrc/agg/old_ren.c\told_fn=new_fn\n' >>"$ST/focus-fix/scripts/ci/moved-sources.tsv"
-		printf 'src/agg/old_move.c\tt_pin\n' >"$ST/focus-fix/scripts/ci/focus-pins.tsv"
-		printf 't_old\tsrc/agg/old_move.c:fn_a\n' >"$ST/focus-fix/scripts/focus/t_old.tsv"
-		printf 't_split\tsrc/agg/old_split.c:inner\n' >"$ST/focus-fix/scripts/focus/t_split.tsv"
-		printf 't_rename\tsrc/agg/old_ren.c:old_fn\n' >"$ST/focus-fix/scripts/focus/t_rename.tsv"
-		printf '=hot\tsrc/agg/old_move.c:hot_fn\n' >"$ST/focus-fix/scripts/focus/_hot.tsv"
-		got_fx=$(REPO=$ST/focus-fix focus_select src/agg/new_move.c:fn_a | paste -sd'|' -)
+		printf 'src/x/new_move.c\tsrc/x/old_move.c\n' >"$ST/focus-fix/scripts/ci/moved-sources.tsv"
+		printf 'src/x/split/\tsrc/x/old_split.c\tsift_sp_\n' >>"$ST/focus-fix/scripts/ci/moved-sources.tsv"
+		printf 'src/x/ren.c\tsrc/x/old_ren.c\told_fn=new_fn\n' >>"$ST/focus-fix/scripts/ci/moved-sources.tsv"
+		printf 'src/x/old_move.c\tt_pin\n' >"$ST/focus-fix/scripts/ci/focus-pins.tsv"
+		printf 't_old\tsrc/x/old_move.c:fn_a\n' >"$ST/focus-fix/scripts/focus/t_old.tsv"
+		printf 't_split\tsrc/x/old_split.c:inner\n' >"$ST/focus-fix/scripts/focus/t_split.tsv"
+		printf 't_rename\tsrc/x/old_ren.c:old_fn\n' >"$ST/focus-fix/scripts/focus/t_rename.tsv"
+		printf '=hot\tsrc/x/old_move.c:hot_fn\n' >"$ST/focus-fix/scripts/focus/_hot.tsv"
+		got_fx=$(REPO=$ST/focus-fix focus_select src/x/new_move.c:fn_a | paste -sd'|' -)
 		[[ $got_fx == 'T t_pin|T t_old' ]] || { echo "FAIL: focus_select move/pin order: got '$got_fx', want 'T t_pin|T t_old'"; bad=1; }
-		got_fx=$(REPO=$ST/focus-fix focus_select src/agg/split/part.c:sift_sp_inner | paste -sd'|' -)
+		got_fx=$(REPO=$ST/focus-fix focus_select src/x/split/part.c:sift_sp_inner | paste -sd'|' -)
 		[[ $got_fx == 'T t_split' ]] || { echo "FAIL: focus_select prefix split: got '$got_fx', want 'T t_split'"; bad=1; }
-		got_fx=$(REPO=$ST/focus-fix focus_select src/agg/ren.c:new_fn | paste -sd'|' -)
+		got_fx=$(REPO=$ST/focus-fix focus_select src/x/ren.c:new_fn | paste -sd'|' -)
 		[[ $got_fx == 'T t_rename' ]] || { echo "FAIL: focus_select function rename: got '$got_fx', want 'T t_rename'"; bad=1; }
-		got_fx=$(REPO=$ST/focus-fix focus_select src/agg/new_move.c:hot_fn | paste -sd'|' -)
-		[[ $got_fx == 'T t_pin|H src/agg/new_move.c' ]] || { echo "FAIL: focus_select hot maps back to orig file: got '$got_fx'"; bad=1; }
-		got_fx=$(REPO=$ST/focus-fix focus_file_tests src/agg/new_move.c src/agg/split/part.c src/agg/ren.c | paste -sd'|' -)
+		got_fx=$(REPO=$ST/focus-fix focus_select src/x/new_move.c:hot_fn | paste -sd'|' -)
+		[[ $got_fx == 'T t_pin|H src/x/new_move.c' ]] || { echo "FAIL: focus_select hot maps back to orig file: got '$got_fx'"; bad=1; }
+		got_fx=$(REPO=$ST/focus-fix focus_file_tests src/x/new_move.c src/x/split/part.c src/x/ren.c | paste -sd'|' -)
 		[[ $got_fx == 't_pin|t_old|t_rename|t_split' ]] || { echo "FAIL: focus_file_tests move/split/rename/pin order: got '$got_fx'"; bad=1; }
 		[[ $(focus_select src/agg/plan/cte_read_body.c:clear_cte_memo) == *'T agg/w9_t1a_zero_copy_cells'* ]] || { echo "FAIL: focus_select misses renamed/moved CTE token"; bad=1; }
 		[[ installcheck-agg/w9_t1a_zero_copy_cells =~ $(focus_regex src/agg/plan/cte_read_body.c:clear_cte_memo) ]] || { echo "FAIL: focus_regex misses moved CTE token"; bad=1; }

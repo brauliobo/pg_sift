@@ -244,7 +244,11 @@ def _expect_error(fn, needle: str) -> None:
 
 
 def selftest() -> int:
-    with tempfile.TemporaryDirectory() as d:
+    tmp_root = next(
+        (p for p in (os.environ.get("SIFT_TMP"), os.environ.get("TMPDIR"), "/dev/shm") if p and os.path.isdir(p)),
+        None,
+    )
+    with tempfile.TemporaryDirectory(dir=tmp_root) as d:
         # Valid DAG: top-level \i and \ir from cwd, nested \ir from including dir, nested \i from cwd, diamond allowed
         _write(d, "test/common/sql/shared/leaf.sql", "SELECT current_setting('server_version_num');\n")
         _write(d, "test/common/sql/shared/cwd_helper.sql", "SELECT sift._test_hook();\n")
