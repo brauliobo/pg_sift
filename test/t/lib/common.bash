@@ -68,6 +68,7 @@ trap cleanup EXIT
 cleanup() {
 	local name
 	(( BAILED )) || { plan_audit; plan_close; }
+	sess_close_all
 	tap_tx_release_all
 	pool_drop_all
 	for name in "${NODES[@]}"; do
@@ -335,22 +336,38 @@ sql() {
 }
 
 # sess_open NODE NAME: a psql session of NODE that reads its statements from a FIFO (sess_say NAME STATEMENTS), the output in <node directory>/NAME.out; sess_close NAME ends it and waits for it
-declare -A SESS_FD=() SESS_PID=() SESS_DIR=()
+declare -A SESS_FD=() SESS_PID=() SESS_DIR=() SESS_NODE=()
 # sess_unshare: closes the FIFOs of the sessions in a child, so that sess_close of each still ends its psql
 sess_unshare() { local fd; for fd in "${SESS_FD[@]}"; do exec {fd}>&-; done; }
 sess_open() {
 	local d=$(dir "$1") fd
+	rm -f "$d/$2.in" "$d/$2.out"
 	mkfifo "$d/$2.in"
 	(sess_unshare
 	 exec psql -X -At -q -h "$(node_sock "$1")" -p "$(port "$1")" -U postgres -d "$(node_db "$1")" <"$d/$2.in") >"$d/$2.out" 2>&1 &
 	SESS_PID[$2]=$!
 	SESS_DIR[$2]=$d
+	SESS_NODE[$2]=$1
 	exec {fd}>"$d/$2.in"
 	SESS_FD[$2]=$fd
 }
 sess_say() { echo "${*:2}" >&"${SESS_FD[$1]}"; }
-sess_close() { local fd=${SESS_FD[$1]}; exec {fd}>&-; wait "${SESS_PID[$1]}"; rm -f "${SESS_DIR[$1]}/$1.in"; }
-sess_count() { sql "$1" "SELECT count(*) FROM pg_stat_activity WHERE application_name = '$2' AND $3"; }
+sess_wait() {
+	local name=$1 pat=$2 secs=${3:-60} d=${SESS_DIR[$1]} pid=${SESS_PID[$1]}
+	wait_for "grep -qE '$pat' '$d/$name.out' || ! kill -0 $pid 2>/dev/null" "$secs" || return 1
+	grep -qE "$pat" "$d/$name.out"
+}
+sess_close() {
+	[[ -v SESS_PID[$1] ]] || return 0
+	local fd=${SESS_FD[$1]} pid=${SESS_PID[$1]} d=${SESS_DIR[$1]} rc=0
+	exec {fd}>&-
+	wait "$pid" || rc=$?
+	rm -f "$d/$1.in"
+	unset "SESS_FD[$1]" "SESS_PID[$1]" "SESS_DIR[$1]" "SESS_NODE[$1]"
+	return "$rc"
+}
+sess_close_all() { local name; for name in "${!SESS_PID[@]}"; do sess_close "$name" >/dev/null 2>&1 || true; done; }
+sess_count() { sql "$1" "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND application_name = '$2' AND $3"; }
 # sift_lock_waits NODE KIND QUERY: the sessions running a statement that starts with QUERY that wait for a pg_sift lock of KIND, as sift.locks names it (partition, slab flush,
 # compaction, row lock, maintenance...): the partition locks are advisory tags (core/part_lock.h), so a wait for them is no page lock
 sift_lock_waits() { sql "$1" "SELECT count(*) FROM sift.locks l JOIN pg_stat_activity a USING (pid) WHERE l.kind = '$2' AND NOT l.granted AND a.query LIKE '$3%'"; }
@@ -359,13 +376,24 @@ sift_lock_log_re() { echo " (still waiting for|acquired) [[:alpha:]]+Lock on (pa
 # race NODE FIRST SECOND [END]: a session opens a transaction that runs FIRST, another runs SECOND, which waits for it or fails at once, and the first ends it with END (COMMIT);
 # RACE_WAITED is 1 when the second waited on a lock; the outputs are <node directory>/ra.out and rb.out
 race() {
-	local d=$(dir "$1")
+	local d=$(dir "$1") ra_out rb_out
 	sess_open "$1" ra; sess_open "$1" rb
 	sess_say ra "SET application_name = 'ra'; BEGIN; $2; \\echo done"
 	sess_say rb "SET application_name = 'rb';"
-	wait_for "grep -q '^done\$' $d/ra.out && [[ \$(sess_count $1 rb 'true') == 1 ]]" 60
+	if ! wait_for "(grep -q '^done\$' '$d/ra.out' && [[ \$(sess_count $1 rb 'true') == 1 ]]) || ! kill -0 ${SESS_PID[ra]} 2>/dev/null || ! kill -0 ${SESS_PID[rb]} 2>/dev/null" 60 \
+		|| ! grep -q '^done$' "$d/ra.out" || [[ $(sess_count "$1" rb 'true') != 1 ]]; then
+		ra_out=$(tail -n 10 "$d/ra.out" 2>/dev/null) rb_out=$(tail -n 10 "$d/rb.out" 2>/dev/null)
+		sess_close ra >/dev/null 2>&1 || true; sess_close rb >/dev/null 2>&1 || true
+		bail "race on $1: setup sessions did not reach readiness (ra: ${ra_out:-<empty>}; rb: ${rb_out:-<empty>})"
+	fi
 	sess_say rb "$3; \\echo done"
-	wait_for "[[ \$(sess_count $1 rb \"wait_event_type = 'Lock'\") == 1 ]] || grep -q '^done\$' $d/rb.out" 60
+	if ! wait_for "[[ \$(sess_count $1 rb \"wait_event_type = 'Lock'\") == 1 ]] || grep -q '^done\$' '$d/rb.out' || ! kill -0 ${SESS_PID[rb]} 2>/dev/null" 60 \
+		|| { [[ $(sess_count "$1" rb "wait_event_type = 'Lock'") != 1 ]] && ! grep -q '^done$' "$d/rb.out"; }; then
+		rb_out=$(tail -n 10 "$d/rb.out" 2>/dev/null)
+		sess_say ra "${4:-COMMIT};" >/dev/null 2>&1 || true
+		sess_close ra >/dev/null 2>&1 || true; sess_close rb >/dev/null 2>&1 || true
+		bail "race on $1: second session neither blocked nor finished (rb: ${rb_out:-<empty>})"
+	fi
 	RACE_WAITED=$(sess_count "$1" rb "wait_event_type = 'Lock'")
 	sess_say ra "${4:-COMMIT};"
 	sess_close ra; sess_close rb
