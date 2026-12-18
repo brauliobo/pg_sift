@@ -1069,6 +1069,7 @@ col/f2/delta_chain	0.55
 col/f2/delta_key_presence	0.88
 col/f2/delta_pred_prune	0.80
 col/f2/delta_pull_sink	0.32
+col/f2/delta_unique_include_savepoint	0.50
 col/f2/delta_unnest_pull	3.68
 col/f2/delta_wrap_filter	1.00
 col/f2/derived_inspection	1.50

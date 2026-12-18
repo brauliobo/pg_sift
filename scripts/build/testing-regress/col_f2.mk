@@ -58,6 +58,7 @@ TESTING_REGRESS += col/f2/delta_pred_prune
 TESTING_REGRESS += col/f2/delta_pressure
 TESTING_REGRESS += col/f2/delta_pull_sink
 TESTING_REGRESS += col/f2/delta_remap_cache
+TESTING_REGRESS += col/f2/delta_unique_include_savepoint
 TESTING_REGRESS += col/f2/delta_unnest_pull
 TESTING_REGRESS += col/f2/derived_delta_locality
 TESTING_REGRESS += col/f2/derived_edge_correctness
