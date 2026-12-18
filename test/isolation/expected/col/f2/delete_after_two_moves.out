@@ -1,0 +1,54 @@
+Parsed test spec with 3 sessions
+
+starting permutation: s1_move1 s1_vac s1_reuse g_lock s1_begin s1_move2_del s1_flush s2_fold1 s1_commit g_unlock s2_fold2 s2_parity
+step s1_move1: UPDATE iso_dtm SET value_num = 101 WHERE ref_id IN (10, 11);
+step s1_vac: VACUUM iso_dtm;
+step s1_reuse: UPDATE iso_dtm SET tenant_id = 10, category_id = 1, value_num = 101, label = 'dup' WHERE ref_id = 12;
+		  SELECT (SELECT ctid FROM iso_dtm WHERE ref_id = 12) = (SELECT tid FROM iso_dtm_tids WHERE tag = 'orig_10') AS tid_reused;
+tid_reused
+----------
+t         
+(1 row)
+
+step g_lock: SELECT pg_advisory_lock(7319);
+pg_advisory_lock
+----------------
+                
+(1 row)
+
+step s1_begin: BEGIN;
+step s1_move2_del: UPDATE iso_dtm SET value_num = 102 WHERE ref_id = 10;
+		    DELETE FROM iso_dtm WHERE ref_id = 10;
+step s1_flush: SELECT ok FROM iso_dtm_par_read();
+ok
+--
+t 
+(1 row)
+
+step s2_fold1: SET LOCAL sift.test_col_del_fold_gate = 7319;
+		  SELECT sift.maintain('iso_dtm_ix') IS NOT NULL AS maintained; <waiting ...>
+step s1_commit: COMMIT;
+step g_unlock: SELECT pg_advisory_unlock(7319);
+pg_advisory_unlock
+------------------
+t                 
+(1 row)
+
+step s2_fold1: <... completed>
+maintained
+----------
+t         
+(1 row)
+
+step s2_fold2: SELECT sift.maintain('iso_dtm_ix') IS NOT NULL AS maintained;
+maintained
+----------
+t         
+(1 row)
+
+step s2_parity: SELECT * FROM iso_dtm_parity();
+scan_diff|agg_ok|check_errs
+---------+------+----------
+        0|t     |         0
+(1 row)
+
