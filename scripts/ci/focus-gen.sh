@@ -13,7 +13,26 @@ set -euo pipefail
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 source "$REPO/scripts/build/source-snapshot.sh"
 TESTS=("$@")
-(( ${#TESTS[@]} )) || mapfile -t TESTS < <(cd "$REPO/test/sql" && find . -name '*.sql' | sed 's|^\./||; s|\.sql$||' | LC_ALL=C sort)
+ALL=0
+if (( ${#TESTS[@]} == 0 )); then
+	ALL=1
+	mapfile -t TESTS < <(cd "$REPO/test/sql" && find . -name '*.sql' | sed 's|^\./||; s|\.sql$||' | LC_ALL=C sort)
+else
+	declare -A _seen=()
+	for t in "${TESTS[@]}"; do
+		if [[ -z $t || $t == _hot || $t == /* || $t == .. || $t == ../* || $t == */.. || $t == */../* || $t == *[[:space:]]* || ! -f $REPO/test/sql/$t.sql ]]; then
+			echo "focus-gen: unknown or invalid test: $t" >&2
+			exit 1
+		fi
+		if [[ -n ${_seen[$t]+x} ]]; then
+			echo "focus-gen: duplicate test: $t" >&2
+			exit 1
+		fi
+		_seen[$t]=1
+	done
+	unset _seen
+fi
+(( ${#TESTS[@]} > 0 )) || { echo "focus-gen: no tests found under test/sql" >&2; exit 1; }
 CACHE=${SIFT_FOCUS_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/sift-focus}
 CACHE=${CACHE%/}
 WORK=${SIFT_TMP:-/tmp/sift-focus-$$}/focus
@@ -79,6 +98,6 @@ measure() {
 measure "$WORK/load.json" scripts/pgtest.sh psql -c 'CREATE EXTENSION pg_sift' -c 'DROP EXTENSION pg_sift'
 for t in ${TESTS[@]+"${TESTS[@]}"}; do mkdir -p "$WORK/cov/$(dirname "$t")"; measure "$WORK/cov/$t.json" nice scripts/pgtest.sh regress "$t"; done
 
-OLD=$REPO/scripts/focus ALL=$(( ${#TESTS[@]} == $(find "$REPO/test/sql" -name '*.sql' | wc -l) )) HOT_PCT=${HOT_PCT:-10} \
+OLD=$REPO/scripts/focus ALL=$ALL SQL_DIR=$REPO/test/sql HOT_PCT=${HOT_PCT:-10} \
 	python3 -I "$REPO/scripts/ci/focus-merge.py" "$WORK" ${TESTS[@]+"${TESTS[@]}"}
 echo "focus-gen: ${#TESTS[@]} tests measured"
