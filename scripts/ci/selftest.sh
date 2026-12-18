@@ -593,6 +593,10 @@ if [[ $MODE == --selftest ]]; then
 				soak-col isolation tap-table/basic tap-shell-col/index_crash tap-shell-fault/matrix-smoke-1 tap-shell-fault/matrix-smoke-2; do
 				has_job "$j" "$f1" || { echo "FAIL: formats: the Format 1.0 $m plan lacks $j"; bad=1; }
 			done
+			grep -qE '^coverage .* --check --format f2( |$)' <<<"$f2" || { echo "FAIL: formats: Format 2.0 coverage lacks --format f2"; bad=1; }
+			grep -qE '^plan-gate .* --format f2 --lane stock\\,stock-4t\\,tuned --runs 0( |$)' <<<"$f2" || { echo "FAIL: formats: Format 2.0 plan-gate lacks --format f2"; bad=1; }
+			grep -qE '^plan-gate-table .* --format f2 --table --lane stock\\,tuned --runs 0( |$)' <<<"$f2" || { echo "FAIL: formats: Format 2.0 plan-gate-table lacks --format f2"; bad=1; }
+			grep -qE '^compat-f1-fast-gate .* --format f1 --skip-shapes( |$)' <<<"$f2" || { echo "FAIL: formats: compat-f1-fast-gate lacks --format f1 --skip-shapes"; bad=1; }
 			grep -qE '^installcheck-batch1 ' <<<"$f1" || { echo "FAIL: formats: the Format 1.0 $m plan has no regression batch"; bad=1; }
 			for t in table/basic agg/plan/lateral_parallel; do grep -qE " $t( |\$)" <<<"$f1" || { echo "FAIL: formats: the Format 1.0 $m plan runs no regression test $t"; bad=1; }; done
 			for j in release-library-regress hardened isa-baseline tools-build format-isolation regress-batch difftest-col difftest-col-tbl difftest-col-selftest tap-col/f2/wal tap-col/f2/minimal_wal tap-compat/v51_full \
@@ -742,6 +746,84 @@ if [[ $MODE == --selftest ]]; then
 		[[ $leaks_all == "$leaks_got" ]] || { echo "FAIL: formats: SIFT_LEAKS_SLICE=1/4..4/4 does not partition leaks-asan tests exactly once"; bad=1; }
 		out=$(SIFT_FORMAT=3 "$0" --plan quick 2>&1) && { echo "FAIL: formats: ci.sh accepts SIFT_FORMAT=3"; bad=1; }
 		[[ $out == *'SIFT_FORMAT is 2'* ]] || { echo "FAIL: formats: ci.sh does not say which formats SIFT_FORMAT takes: $out"; bad=1; }
+		# ci.yml matrix/proof helpers, dropped-survivor / lost-format controls, and slope sharding
+		"$REPO/scripts/ci/matrix.sh" --selftest >/dev/null || { echo "FAIL: formats: scripts/ci/matrix.sh --selftest"; bad=1; }
+		python3 -I "$REPO/scripts/ci/proof.py" --selftest >/dev/null || { echo "FAIL: formats: scripts/ci/proof.py --selftest"; bad=1; }
+		python3 -I - "$REPO" "$ST" <<'PY' || { echo "FAIL: formats: ci.yml proof / slope controls failed"; bad=1; }
+import json, os, subprocess, sys, zlib
+from pathlib import Path
+
+repo = Path(sys.argv[1])
+st = Path(sys.argv[2])
+ci_text = (repo / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+assert "scripts/ci/matrix.sh" in ci_text, "ci.yml missing scripts/ci/matrix.sh call"
+assert "scripts/ci/proof.py scope" in ci_text, "ci.yml missing proof.py scope call"
+assert "scripts/ci/proof.py run" in ci_text, "ci.yml missing proof.py run call"
+assert "scripts/ci/proof.py gate" in ci_text, "ci.yml missing proof.py gate call"
+assert "pg_sift-proof-evidence" in ci_text and "if-no-files-found: error" in ci_text, "proof missing required artifact upload"
+
+def git(cwd, *args):
+    env = dict(os.environ, GIT_AUTHOR_NAME="Test", GIT_AUTHOR_EMAIL="test@example.com",
+               GIT_COMMITTER_NAME="Test", GIT_COMMITTER_EMAIL="test@example.com")
+    return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, check=True, env=env)
+
+fx = st / "proof-controls"
+fx.mkdir(parents=True, exist_ok=True)
+git(fx, "init", "-q")
+(fx / "scripts/ci").mkdir(parents=True)
+(fx / "test/sql/agg").mkdir(parents=True)
+(fx / "test/sql/col/f2").mkdir(parents=True)
+(fx / "test/expected/agg").mkdir(parents=True)
+(fx / "test/expected/col/f2").mkdir(parents=True)
+(fx / "scripts/ci/format1-skip.txt").write_text("col/f2/*\ninstallcheck-col/f2/*\n", encoding="utf-8")
+(fx / "scripts/ci/smoke.txt").write_text("", encoding="utf-8")
+(fx / "test/sql/agg/demo_old.sql").write_text("SELECT 1;\n", encoding="utf-8")
+(fx / "test/expected/agg/demo_old.out").write_text(" ?column? \n----------\n        1\n(1 row)\n", encoding="utf-8")
+git(fx, "add", ".")
+git(fx, "commit", "-q", "-m", "base")
+base_sha = git(fx, "rev-parse", "HEAD").stdout.strip()
+
+# Dropped survivor control -> must fail with unmapped_case
+(fx / "test/sql/agg/demo_old.sql").unlink()
+(fx / "test/expected/agg/demo_old.out").unlink()
+git(fx, "add", "-A")
+git(fx, "commit", "-q", "-m", "drop")
+drop_sha = git(fx, "rev-parse", "HEAD").stdout.strip()
+p_drop = subprocess.run(
+    [sys.executable, "-I", str(repo / "scripts/ci/case-ledger.py"), "build",
+     "--base", base_sha, "--head", drop_sha, "--repo", str(fx), "--out", str(st / "drop.json")],
+    capture_output=True, text=True,
+)
+assert p_drop.returncode != 0, "dropped survivor control unexpectedly passed"
+drop_ledger = json.loads((st / "drop.json").read_text(encoding="utf-8"))
+assert any("unmapped_case" in e for e in drop_ledger["errors"]), f"expected unmapped_case: {drop_ledger['errors']}"
+
+# Lost format control -> must fail with lost_variant_tuple
+(fx / "test/sql/col/f2/demo_moved.sql").write_text("SELECT 1;\n", encoding="utf-8")
+(fx / "test/expected/col/f2/demo_moved.out").write_text(" ?column? \n----------\n        1\n(1 row)\n", encoding="utf-8")
+git(fx, "add", "-A")
+git(fx, "commit", "-q", "-m", "move-f2-only")
+lost_sha = git(fx, "rev-parse", "HEAD").stdout.strip()
+(st / "map.json").write_text(json.dumps([{"old_case": "sql:agg/demo_old", "new_case": "sql:col/f2/demo_moved"}]), encoding="utf-8")
+p_lost = subprocess.run(
+    [sys.executable, "-I", str(repo / "scripts/ci/case-ledger.py"), "build",
+     "--base", base_sha, "--head", lost_sha, "--repo", str(fx), "--mapping", str(st / "map.json"), "--out", str(st / "lost.json")],
+    capture_output=True, text=True,
+)
+assert p_lost.returncode != 0, "lost format control unexpectedly passed"
+lost_ledger = json.loads((st / "lost.json").read_text(encoding="utf-8"))
+assert any("lost_variant_tuple" in e for e in lost_ledger["errors"]), f"expected lost_variant_tuple: {lost_ledger['errors']}"
+
+# Paired and standalone slope selection: 68 named F2 cases across 4 shards + F1 controls
+f2_cases = [l.split("\t")[0] for l in (repo / "test/mem/slope.tsv").read_text(encoding="utf-8").splitlines() if l.strip() and not l.startswith("#")]
+f1_cases = [l.split("\t")[0] for l in (repo / "test/mem/slope-f1.tsv").read_text(encoding="utf-8").splitlines() if l.strip() and not l.startswith("#")]
+assert len(f2_cases) == 68 and len(set(f2_cases)) == 68, f"expected 68 unique F2 slope cases, got {len(f2_cases)}"
+assert len(f1_cases) >= 4 and len(set(f1_cases)) == len(f1_cases), f"unexpected F1 slope cases: {f1_cases}"
+shards = {k: [] for k in range(1, 5)}
+for name in f2_cases:
+    shards[(zlib.crc32(name.encode()) % 4) + 1].append(name)
+assert sum(len(v) for v in shards.values()) == 68 and all(len(v) > 0 for v in shards.values()), f"unbalanced slope shards: {shards}"
+PY
 	fi
 	# the process count is back to where it started: nothing a check began is left running
 	leaked=$(for p in $(descendants $$); do [[ $p == "$BASHPID" || $before == *" $p "* ]] || ps -o pid=,args= -p "$p" 2>/dev/null; done)

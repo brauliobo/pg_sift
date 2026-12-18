@@ -114,6 +114,10 @@ jobs:
       images: ${{ steps.matrix.outputs.images }}
       sanitizers: ${{ steps.scope.outputs.sanitizers }}
       f1: ${{ steps.scope.outputs.f1 }}
+      proof: ${{ steps.scope.outputs.proof }}
+      proof_base: ${{ steps.scope.outputs.proof_base }}
+      proof_survivors: ${{ steps.scope.outputs.proof_survivors }}
+      proof_f1: ${{ steps.scope.outputs.proof_f1 }}
     steps:
       # a pull request is checked out as the merge of its head into the base: its first parent is the base the diff is taken from, so two commits are all it needs. A push compares with the
       # last green run of the branch, which can be any ancestor (trees and commits only: nothing in `changes` reads historical blobs)
@@ -162,6 +166,7 @@ jobs:
           else
             printf '%s\n' "$out" | tee -a "$GITHUB_OUTPUT"
           fi
+          python3 -I scripts/ci/proof.py scope --base "$base" --only "$ONLY" --github-output "$GITHUB_OUTPUT"
 
       # the mark of a run that covered everything (the release tool reads it from the API)
       - name: Full scope
@@ -191,90 +196,10 @@ jobs:
           COMPATARM: ${{ steps.scope.outputs.compatarm }}
           COMPATPUSH: ${{ steps.scope.outputs.compatpush }}
           LABEL_ASSERTIONS: ${{ contains(github.event.pull_request.labels.*.name, 'assertions') }}
-        run: |
-          # The entries of `postgresql` (`tests`) and of `cassert`, one per runner. A pull request: one PostgreSQL 18 job, the regression tests of the areas the diff touches (`jobs`, narrower than the push's: scripts/ci/areas.tsv
-          # `fast:` rows) and the tests it touches (`only`, SIFT_CI_JOBS), and the same on Format 1.0 when the diff touches a format (`f1`). A push (or a dispatch): PostgreSQL 18 in six shards of Format 2.0 and three of Format 1.0,
-          # two shards of each compatibility entry (17, 19, AArch64; high-signal compat SQL on push, 100% full SQL on workflow_dispatch with scope=full), and the assertions family in three shards
-          # of Format 2.0 and two of Format 1.0 (18 x86_64 test shards + 2 asan-ubsan = 20 x86_64 test runners, staying within GitHub's 20-job cap). Format 1.0 installs the build of Format 2.0.
-          set -o pipefail   # a jq error must fail the step: an empty matrix skips every test job and the gate passes
-          m=$(jq -nc --arg compat "$COMPAT" --arg compat17 "$COMPAT17" --arg compatarm "$COMPATARM" --arg compatpush "$COMPATPUSH" --argjson n "${NSHARDS:-1}" --arg cipr "$CIPR" --arg cassert "$CASSERT" --arg cassertjobs "$CASSERTJOBS" --arg label "$LABEL_ASSERTIONS" --arg pg "$PG" --arg fastpg "$FASTPG" --arg f1 "${F1:-false}" --arg jobs "$JOBS" --arg fast "$FAST" --arg fastjobs "$FASTJOBS" --arg event "$EVENT" --arg scope "${SCOPE:-full}" --arg versions "$VERSIONS" --arg formats "${FORMATS:-2 1}" --arg only "$ONLY" --arg arm "${ARM:-true}" '
-            def runs($pgs; $m; $rest): [range(1; $m + 1) as $s | ({pg: $pgs, shard: $s, n: $m, tier: "quick"} + $rest)];
-            (if $only != "" then
-              {tests: ([($versions | split(" ")[] | tonumber) as $v | {pg: $v, shard: 1, n: 1, tier: "fast", jobs: ".", only: $only, format: 2, long: true}] + [{pg: 18, arm: true, shard: 1, n: 1, tier: "fast", jobs: ".", only: $only, format: 2, long: true}]), cassert: []}
-            elif $event == "pull_request" then
-              {tests: ((if $fastpg == "true" then ([{pg: 18, arm: false}] + (if $cipr == "true" then [{pg: 18, arm: true}, {pg: 17}, {pg: 19}] else [] end)) | map({shard: 1, n: 1, tier: "fast", jobs: $fastjobs, only: $fast, format: 2} + .) else [] end)
-                + (if $fastpg == "true" and $f1 == "true" then [{pg: 18, shard: 1, n: 1, tier: "fast", jobs: $fastjobs, only: $fast, format: 1}] else [] end)),
-               cassert: (if $cassert == "true" or $label == "true" then [{pg: 18, shard: 1, n: 1, tier: "quick", jobs: $cassertjobs, format: 2}] else [] end)}
-            else
-              ($event == "workflow_dispatch" and $scope == "full") as $full_dispatch |
-              (if $full_dispatch then $jobs else $compatpush end) as $cjobs |
-              {tests: (if $pg == "true" then
-                    runs(18; (if $n > 1 then 6 else $n end); {jobs: $jobs, format: 2})
-                    + (if $f1 == "true" then runs(18; (if $n > 1 then 3 else 1 end); {jobs: $jobs, format: 1}) else [] end)
-                    + (if $full_dispatch or $compatpush != "^$" then
-                        runs(17; 2; {jobs: $cjobs, only: $compat17, format: 2})
-                        + runs(19; 2; {jobs: $cjobs, only: $compat, format: 2})
-                        + runs(18; 2; {jobs: $cjobs, only: $compatarm, arm: true, format: 2})
-                      else [] end) else [] end),
-               cassert: (if $pg == "true" then runs(18; 3; {jobs: $cassertjobs, format: 2}) + (if $f1 == "true" then runs(18; 2; {jobs: $cassertjobs, format: 1}) else [] end) else [] end)}
-            end)
-            | def keep: select(($versions == "" or ((.pg | tostring) as $p | ($versions | split(" ") | index($p)) != null)) and ((.format | tostring) as $f | ($formats | split(" ") | index($f)) != null));
-            .tests |= (map(keep | select($arm != "false" or (.arm | not))) | map(. + {bin: ("pg\(.pg)-\(if .arm then "arm64" else "x86_64" end)")}))
-            | .cassert |= map(keep)')
-          echo "matrix=$(jq -c .tests <<<"$m")" | tee -a "$GITHUB_OUTPUT"
-          echo "cassert=$(jq -c .cassert <<<"$m")" | tee -a "$GITHUB_OUTPUT"
-          sb_jobs=$(git grep -l 'scaling-gate\.sh' -- 'test/t/*.sh' | sed -e 's|^test/t/|tap-shell-|' -e 's|\.sh$||' | paste -sd '|')
-          sb8=false
-          previous=() fuzz=() release=()
-          while IFS= read -r entry; do
-            bin=$(jq -r .bin <<<"$entry")
-            pg=$(jq -r .pg <<<"$entry")
-            flavour=$pg
-            [[ $bin != *-arm64 ]] || flavour=arm
-            plan=$(FLAVOUR="$flavour" SIFT_CI_PG_MAJOR="$pg" SIFT_CI_SHARD=1/1 SIFT_CI_SKIP='^hardened$' \
-              SIFT_PREBUILT_RELEASE=/stage/release SIFT_FORMAT=$(jq -r .format <<<"$entry") \
-              SIFT_CI_AFFECTED=$(jq -r '.jobs // ""' <<<"$entry") SIFT_CI_JOBS=$(jq -r '.only // ""' <<<"$entry") scripts/ci.sh --plan)
-            if [[ $bin == pg18-x86_64 ]] && grep -Eq "^($sb_jobs) " <<<"$plan"; then sb8=true; fi
-            if grep -Eq '^tap-shell-(compat/pg_upgrade/basic|col/f2/pg_upgrade) ' <<<"$plan"; then previous+=("$bin"); fi
-            if grep -q '^fuzz ' <<<"$plan"; then fuzz+=("$bin"); fi
-            if grep -Eq '^(release-library-regress|fast-gate-release|perf-gate-)' <<<"$plan"; then release+=("$bin"); fi
-          done < <(jq -c '.tests | map(select(.pg > 17) | {bin, pg, format, jobs, only}) | unique[]' <<<"$m")
-          images=$(scripts/ci/image.sh probe 17 18 19)
-          echo "images=$images" | tee -a "$GITHUB_OUTPUT"
-          pg_entries=$(jq -c --argjson img "$images" --argjson sb8 "$sb8" --arg previous "${previous[*]}" --arg fuzz "${fuzz[*]}" --arg release "${release[*]}" '
-            ([.tests[].bin] | unique) as $bins |
-            [.tests | group_by(.bin)[] | .[0].bin as $bin | .[0].pg as $pg | (.[0].arm // false) as $arm |
-              ("pg\($pg - 1)-x86_64") as $pbin |
-              (($previous | split(" ") | index($bin)) != null) as $need_prev |
-              ($need_prev and ($arm | not) and ($bins | index($pbin) != null)) as $reuse_prev |
-              (($release | split(" ") | index($bin)) != null) as $need_release |
-              ($sb8 and $bin == "pg18-x86_64") as $need_sb8 | {image: $img["\($pg)"]} as $i |
-              {pg: $pg, arm: $arm, bin: $bin, tests: map(. + $i),
-               prev_bin: (if $reuse_prev then $pbin else "" end),
-               builds: ([{name: "testing", flavors: "testing"}]
-                 + (if $fuzz | split(" ") | index($bin) then [{name: "fuzz", flavors: "fuzz"}] else [] end)
-                 + (if $need_release then [{name: "release", flavors: (if $need_sb8 then "release sb8" else "release" end)}]
-                    elif $need_sb8 then [{name: "sb8", flavors: "sb8"}] else [] end)
-                 + (if $need_prev and ($reuse_prev | not) then [{name: "prev-pg", flavors: "testing", pg: ($pg - 1)}] else [] end) | map(. + $i))}]' <<<"$m")
-          jq -r '
-            def by_bin($b): (map(select(.bin == $b)) | .[0]) // {builds: [], tests: [], prev_bin: ""};
-            by_bin("pg17-x86_64") as $p17 |
-            by_bin("pg18-x86_64") as $p18 |
-            by_bin("pg19-x86_64") as $p19 |
-            by_bin("pg18-arm64") as $parm |
-            ($p18.prev_bin != "") as $u18 |
-            "pg17_builds=" + ($p17.builds | tojson),
-            "pg17_tests=" + ($p17.tests | tojson),
-            "pg18_builds=" + ($p18.builds | tojson),
-            "pg18_tests=" + (if $u18 then [$p18.tests[] | select(.format != 2 or .shard != 1)
-              | if .format == 2 then . + {disp_shard: (.shard - 1), disp_n: (.n - 1)} else . end] else $p18.tests end | tojson),
-            "pg18_upgrade=" + (if $u18 then [$p18.tests[] | select(.format == 2 and .shard == 1) | . + {disp_n: 1}] else [] end | tojson),
-            "pg19_builds=" + ($p19.builds | tojson),
-            "pg19_tests=" + ($p19.tests | tojson),
-            "pg19_prev=" + $p19.prev_bin,
-            "pg_arm_builds=" + ($parm.builds | tojson),
-            "pg_arm_tests=" + ($parm.tests | tojson)
-          ' <<<"$pg_entries" | tee -a "$GITHUB_OUTPUT"
+          PROOF: ${{ steps.scope.outputs.proof }}
+          PROOF_SURVIVORS: ${{ steps.scope.outputs.proof_survivors }}
+          PROOF_F1: ${{ steps.scope.outputs.proof_f1 }}
+        run: scripts/ci/matrix.sh
 
   # the syntax of every script, the portable core, the unit test builds, the bench self-tests (initdb), the map of areas against the tests, the workflows
   lint:
@@ -984,10 +909,41 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
+  # Coverage-equivalence proof gate: triggered independently of fastpg whenever a test disappears (deletion, move, or consolidation).
+  proof:
+    name: Coverage-equivalence proof (PG18)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.proof == 'true' && inputs.only == '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/apt-limits
+      - name: Install PostgreSQL 18 and gcov dependencies
+        run: |
+          scripts/build/pgdg-repo.sh
+          scripts/build/apt-install.sh postgresql-18 postgresql-server-dev-18 liblz4-dev libzstd-dev ccache
+      - name: Run coverage-equivalence proof (ledger + PG18 instrumented comparison)
+        env:
+          PROOF_BASE: ${{ needs.changes.outputs.proof_base }}
+          PG_CONFIG: /usr/lib/postgresql/18/bin/pg_config
+        run: python3 -I scripts/ci/proof.py run --base "$PROOF_BASE" --out-dir "$RUNNER_TEMP/proof"
+      - name: Upload proof ledger and witnesses
+        uses: actions/upload-artifact@v6
+        with:
+          name: pg_sift-proof-evidence
+          path: |
+            ${{ runner.temp }}/proof/case-ledger.json
+            ${{ runner.temp }}/proof/witnesses
+          retention-days: 7
+          if-no-files-found: error
+
   # the one name for a branch ruleset to require: the shard names of the jobs above change with the diff and the event, this one does not.
   # A job that did not run (skipped) passes; a failed or cancelled one fails the gate, and so do the sanitizer jobs when the diff asks for them and they did not pass
   gate:
-    needs: [changes, lint, pg-includes, static-analysis, pg17-build, pg17, pg18-build, pg18, pg18-upgrade, pg19-build, pg19, pg-arm-build, pg-arm, cassert-build, cassert, hardened, sanitizers, replication, sqlite, mariadb, macos, musl]
+    needs: [changes, lint, pg-includes, static-analysis, pg17-build, pg17, pg18-build, pg18, pg18-upgrade, pg19-build, pg19, pg-arm-build, pg-arm, cassert-build, cassert, hardened, sanitizers, replication, sqlite, mariadb, macos, musl, proof]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 2
@@ -997,3 +953,15 @@ jobs:
       - name: The sanitizer jobs passed
         if: ${{ needs.changes.outputs.sanitizers == 'true' && inputs.only == '' }}
         run: '[ ${{ needs.sanitizers.result }} = success ]'
+
+      - name: The coverage-equivalence proof and affected native jobs passed
+        if: ${{ needs.changes.outputs.proof == 'true' && inputs.only == '' }}
+        run: |
+          python3 -I scripts/ci/proof.py gate \
+            --proof-result "${{ needs.proof.result }}" \
+            --pg18-tests '${{ needs.changes.outputs.pg18_tests }}' --pg18-result "${{ needs.pg18.result }}" \
+            --pg17-tests '${{ needs.changes.outputs.pg17_tests }}' --pg17-result "${{ needs.pg17.result }}" \
+            --pg19-tests '${{ needs.changes.outputs.pg19_tests }}' --pg19-result "${{ needs.pg19.result }}" \
+            --pg-arm-tests '${{ needs.changes.outputs.pg_arm_tests }}' --pg-arm-result "${{ needs.pg-arm.result }}" \
+            --cassert '${{ needs.changes.outputs.cassert }}' --cassert-result "${{ needs.cassert.result }}" \
+            --sanitizers "${{ needs.changes.outputs.sanitizers }}" --sanitizers-result "${{ needs.sanitizers.result }}"

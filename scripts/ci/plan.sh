@@ -120,9 +120,9 @@ job difftest-col-tbl difftest-col-tbl 1 "$S/run/coldiff.sh" --table --suite fixt
 job difftest-col-selftest difftest-col-selftest 1 "$S/run/coldiff.sh" --selftest --fixture-rows 1200
 # each lane at 30000 rows, the size whose bands the plan and the ratios are recorded at. The second pass at 250000 rows (the bands of the ratio that falls with the rows) and the ranking at 250,000 rows
 # (6 minutes a lane, and a skip without perf) are not run in CI: scripts/run/plangate.sh --rows 250000 runs them by hand
-job coverage coverage 1 "$S/run/coverage.sh" --check
-job plan-gate plan-gate 1 "$S/run/plangate.sh" --lane stock,stock-4t,tuned --runs 0
-job plan-gate-table plan-gate-table 1 "$S/run/plangate.sh" --table --lane stock,tuned --runs 0
+job coverage coverage 1 "$S/run/coverage.sh" --check --format f2
+job plan-gate plan-gate 1 "$S/run/plangate.sh" --format f2 --lane stock,stock-4t,tuned --runs 0
+job plan-gate-table plan-gate-table 1 "$S/run/plangate.sh" --format f2 --table --lane stock,tuned --runs 0
 job f2-perf-gate f2-perf-gate 1 env SIFT_POOLED_CLUSTER=1 "$S/run/f2-perf-gate.sh"
 perf_gate_jobs
 fast_gate_jobs
