@@ -80,6 +80,13 @@ EOF
 cat >"$BIN/gcov" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
+if [[ ${1:-} == --version ]]; then
+	echo "gcov (stub) 16.0"
+	exit 0
+fi
+if [[ -n ${STUB_GCOV_LOG:-} ]]; then
+	printf '%s\n' "$*" >>"$STUB_GCOV_LOG"
+fi
 [[ ${STUB_GCOV_FAIL:-0} == 0 ]] || { echo "gcov: corrupt profile" >&2; exit 1; }
 [[ ${STUB_GCOV_CORRUPT:-0} == 0 ]] || { echo "{not-json"; exit 0; }
 gcda=""
@@ -109,7 +116,7 @@ EOF
 chmod +x "$BIN/pg_config" "$BIN/gcov"
 
 (
-	cd "$FAKE"
+	cd "$FAKE" || exit 1
 	git init -q
 	git config user.name test
 	git config user.email test@example.com
@@ -202,6 +209,41 @@ out=$(STUB_T2_EMPTY=1 run_gen "$T/empty.log" t2 2>&1); rc=$?
 [[ $(cat "$FAKE/scripts/focus/t2.tsv") == $'t2\t' ]] || fail "empty coverage row mismatch: $(cat "$FAKE/scripts/focus/t2.tsv")"
 [[ $(snap "$FAKE/scripts/focus" | grep '^t1\.tsv ') == "$t1_before" ]] || fail "partial run rewrote unrelated t1.tsv"
 [[ $(snap "$FAKE/scripts/focus" | grep '^_hot\.tsv ') == "$hot_before" ]] || fail "partial run rewrote _hot.tsv"
+
+# 8. Strict --raw-profile mode: no bisect, no load/hot filtering, no scripts/focus/ writes
+focus_before=$(snap "$FAKE/scripts/focus")
+out=$(run_gen "$T/raw_empty_args.log" --raw-profile "$T/raw_none" 2>&1); rc=$?
+(( rc != 0 )) || fail "--raw-profile without tests succeeded"
+[[ $(snap "$FAKE/scripts/focus") == "$focus_before" ]] || fail "--raw-profile without tests mutated scripts/focus/"
+
+: >"$T/gcov.log"
+out=$(STUB_GCOV_LOG="$T/gcov.log" STUB_T2_EMPTY=1 run_gen "$T/raw.log" --raw-profile "$T/raw_out" t1 t2 2>&1); rc=$?
+(( rc == 0 )) || fail "--raw-profile failed (rc=$rc): $out"
+[[ $(snap "$FAKE/scripts/focus") == "$focus_before" ]] || fail "--raw-profile mutated scripts/focus/"
+! grep -q '^psql ' "$T/raw.log" || fail "--raw-profile ran load psql"
+grep -q '^regress t1 (no_bisect=1)$' "$T/raw.log" || fail "--raw-profile did not set SIFT_REGRESS_NO_BISECT=1"
+grep -q -- '--branch-probabilities --branch-counts' "$T/gcov.log" || fail "--raw-profile did not request branch counts/probabilities"
+[[ -f $T/raw_out/meta.json && -f $T/raw_out/profiles/t1.jsonl && -f $T/raw_out/profiles/t2.jsonl ]] ||
+	fail "--raw-profile did not write meta.json and profile files"
+grep -q '"fn1.isra.0"' "$T/raw_out/profiles/t1.jsonl" || fail "--raw-profile stripped compiler suffix"
+grep -q '"loaded"' "$T/raw_out/profiles/t1.jsonl" || fail "--raw-profile subtracted load function"
+grep -q '"branches"' "$T/raw_out/profiles/t1.jsonl" || fail "--raw-profile dropped branch data"
+
+# 9. --raw-profile fails cleanly on regress failure, missing .gcda, or corrupt gcov without publishing partial output
+out=$(STUB_FAIL_REGRESS=t2 run_gen "$T/raw_fail.log" --raw-profile "$T/raw_fail_out" t1 t2 2>&1); rc=$?
+(( rc != 0 )) || fail "--raw-profile with failing t2 succeeded"
+grep -q '^stop ' "$T/raw_fail.log" || fail "--raw-profile did not stop after failing t2"
+[[ ! -e $T/raw_fail_out/meta.json && ! -e $T/raw_fail_out/profiles/t1.jsonl ]] ||
+	fail "--raw-profile published partial output after failure"
+[[ $(snap "$FAKE/scripts/focus") == "$focus_before" ]] || fail "--raw-profile failure mutated scripts/focus/"
+
+out=$(STUB_MISSING_GCDA=1 run_gen "$T/raw_miss.log" --raw-profile "$T/raw_miss_out" t1 2>&1); rc=$?
+(( rc != 0 )) || fail "--raw-profile with missing .gcda succeeded"
+[[ ! -e $T/raw_miss_out/meta.json ]] || fail "--raw-profile published meta.json on missing .gcda"
+
+out=$(STUB_GCOV_CORRUPT=1 run_gen "$T/raw_corrupt.log" --raw-profile "$T/raw_corrupt_out" t1 2>&1); rc=$?
+(( rc != 0 )) || fail "--raw-profile with corrupt gcov JSON succeeded"
+[[ ! -e $T/raw_corrupt_out/meta.json ]] || fail "--raw-profile published meta.json on corrupt gcov JSON"
 
 if (( bad == 0 )); then
 	echo "focus-measurement: ok"
