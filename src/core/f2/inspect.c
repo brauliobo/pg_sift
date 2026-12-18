@@ -717,7 +717,7 @@ quarantine_mark(Relation rel, bool already_flagged, int sqlerrcode, const char *
 {
 	if (!already_flagged)
 		stamp_flag(rel, sqlerrcode, reason);
-	sift_shm_manifest_invalidate(&rel->rd_locator, true);
+	sift_shm_manifest_invalidate(&rel->rd_locator);
 }
 
 const SiftInspectOps sift_f2_inspect_ops = {

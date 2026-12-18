@@ -153,18 +153,10 @@ test_order_and_dedup(void)
 	sift_shm_manifest_register_drop(NULL, db_only);
 	SIFT_CHECKF(ninvalidators == 5, "duplicate registrations must not grow table, got %d", ninvalidators);
 
-	/* Ordinary invalidation (quarantine false/true) and forget: lease first, drop-only skipped */
+	/* Ordinary invalidation: lease first, then ordinary listeners, drop-only skipped */
 	trace_reset();
-	sift_shm_manifest_invalidate(&loc, false);
-	check_rel_trace(want_ordinary, 4, loc, "invalidate(false)");
-
-	trace_reset();
-	sift_shm_manifest_invalidate(&loc, true);
-	check_rel_trace(want_ordinary, 4, loc, "invalidate(true)");
-
-	trace_reset();
-	sift_shm_manifest_forget(&loc);
-	check_rel_trace(want_ordinary, 4, loc, "forget");
+	sift_shm_manifest_invalidate(&loc);
+	check_rel_trace(want_ordinary, 4, loc, "invalidate");
 
 	/* Committed drop: lease first, then ordinary and drop-only in registration order */
 	trace_reset();

@@ -100,9 +100,8 @@ dispatch_rel(const RelFileLocator *locator, bool committed_drop)
 }
 
 void
-sift_shm_manifest_invalidate(const RelFileLocator *locator, bool quarantine)
+sift_shm_manifest_invalidate(const RelFileLocator *locator)
 {
-	(void) quarantine;
 	dispatch_rel(locator, false);
 }
 
@@ -110,12 +109,6 @@ void
 sift_shm_manifest_drop_rel(const RelFileLocator *locator)
 {
 	dispatch_rel(locator, true);
-}
-
-void
-sift_shm_manifest_forget(const RelFileLocator *locator)
-{
-	dispatch_rel(locator, false);
 }
 
 void

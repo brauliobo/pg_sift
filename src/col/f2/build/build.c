@@ -758,7 +758,7 @@ sift_f2_forget_file(Relation rel)
 	sift_plan_cache_forget(loc);
 	sift_f2_gbuf_forget(rel);
 	sift_fsm_cache_discard_rel(rel);
-	sift_shm_manifest_invalidate(loc, false);
+	sift_shm_manifest_invalidate(loc);
 	sift_f2_invalidate_now(rel);
 	sift_manifest_anchor_forget();
 	sift_agg_colstat_forget(loc);

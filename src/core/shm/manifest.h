@@ -62,9 +62,8 @@ StaticAssertDecl(sizeof(SiftShmTidLease) == PG_CACHE_LINE_SIZE, "a vblock lease 
 StaticAssertDecl(offsetof(SiftShmTidLease, lo) == 16, "lo of a vblock lease sits at byte 16");
 
 /* Invalidation dispatch on DROP / REINDEX / abort / DROP DATABASE / quarantine. */
-extern void sift_shm_manifest_invalidate(const RelFileLocator *locator, bool quarantine);
+extern void sift_shm_manifest_invalidate(const RelFileLocator *locator);
 extern void sift_shm_manifest_drop_rel(const RelFileLocator *locator);
-extern void sift_shm_manifest_forget(const RelFileLocator *locator);
 extern void sift_shm_manifest_invalidate_db(Oid db);
 
 /* Invalidation listener hooks (non-cache registries such as row locks, vm recycle, commit combiner). */
