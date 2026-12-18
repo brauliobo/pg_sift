@@ -1114,6 +1114,7 @@ col/f2/maint_regress	4.32
 col/f2/map_cubes	5.90
 col/f2/marks_prewhere	3.22
 col/f2/merge_force	0.30
+col/f2/merge_step_reclaim	0.50
 col/f2/mergejoin_mark	0.22
 col/f2/meta_marks_suite	5.00
 col/f2/mutation	0.26
