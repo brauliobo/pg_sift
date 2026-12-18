@@ -821,8 +821,9 @@ agg/plan/cols.c	allocate*4 loop	schema_as_parent
 agg/plan/cols.c	loop	add_derive host_attno index_docs_mutator index_expr_of plan_has_atts sift_agg_piped_keeps_fact unmatched_nonstrict
 agg/plan/cols.c	loop*2	host_as_plan
 agg/plan/const_keys.c	loop	all_sets_have const_of same_set_presence sift_agg_const_key_groupings sift_agg_const_keys_number
-agg/plan/cte.c	callback	agg_planner
-agg/plan/cte.c	loop	clear_cte_memo plan_with_fences
+agg/plan/cte/alternatives.c	loop	plan_with_fences
+agg/plan/cte/inline.c	loop	clear_cte_memo
+agg/plan/cte/planner.c	callback	agg_planner
 agg/plan/cte_policy.c	allocate	dim_cte_query_use sift_cte_probe_once_begin
 agg/plan/cte_policy.c	allocate callback	probe_once_stats_hook
 agg/plan/cte_hoist.c	allocate	add_uncond_reach collect_deferred_walker

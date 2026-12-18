@@ -1339,3 +1339,4 @@ src/col/f2/cube/object_fit.c	src/col/f2/cube/object.c
 src/col/f2/scope/map_leaf.h	src/col/f2/scope/map_meas.c	
 src/col/f2/scope/map_rows.c	src/col/f2/scope/map_meas.c	
 src/col/f2/l0/hot/	src/col/f2/l0/shard_io.c	hot_
+src/agg/plan/cte/	src/agg/plan/cte.c	cte_
