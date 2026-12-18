@@ -61,9 +61,9 @@ node_stop() { dx "$1" pg_ctl -D "$PGD" -m fast -w stop >/dev/null 2>&1; true; }
 node_promote() { dx "$1" pg_ctl -D "$PGD" -w promote >/dev/null; }
 conninfo() { echo "host=$(cname "$1") user=postgres dbname=postgres"; }
 
-sql() {
+node_psql() {
 	local name=$1
 	shift
 	docker exec -i -u postgres -e PGOPTIONS="-c client_min_messages=warning" "$(cname "$name")" \
-		psql -X -At -q -v ON_ERROR_STOP=1 -U postgres -d postgres "${@/#/--command=}"
+		psql -X -At -q -v ON_ERROR_STOP=1 -U postgres -d postgres "$@"
 }

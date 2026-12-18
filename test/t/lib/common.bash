@@ -318,13 +318,20 @@ node_start() {
 }
 node_stop() { real_node "$1" node_stop; [[ -f $(dir "$1")/data/postmaster.pid ]] && pg_ctl -D "$(dir "$1")/data" -m fast -w stop >/dev/null 2>&1; true; }
 
+# node_psql NAME [PSQL_ARG...]: a fresh psql backend on NODE with unaligned tuples and ON_ERROR_STOP=1 (raw psql args: -c, -v, -f, or stdin)
+node_psql() {
+	local name=$1
+	shift
+	PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 -h "$(node_sock "$name")" \
+		-p "$(port "$name")" -U postgres -d "$(node_db "$name")" "$@"
+}
+
 # sql NAME [QUERY...]: unaligned tuples, stops at the first error (stderr
 # kept); without queries, runs the script on stdin
 sql() {
 	local name=$1
 	shift
-	PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 -h "$(node_sock "$name")" \
-		-p "$(port "$name")" -U postgres -d "$(node_db "$name")" "${@/#/--command=}"
+	node_psql "$name" "${@/#/--command=}"
 }
 
 # sess_open NODE NAME: a psql session of NODE that reads its statements from a FIFO (sess_say NAME STATEMENTS), the output in <node directory>/NAME.out; sess_close NAME ends it and waits for it
