@@ -11,6 +11,7 @@
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/am.h"
 #include "col/f2/preagg/build_read.h"
+#include "col/f2/preagg/cell_counts.h"
 #include "col/f2/preagg/cond_stream.h"
 #include "col/f2/preagg/family_meta.h"
 #include "col/f2/preagg/v2_compat.h"
@@ -199,7 +200,15 @@ sift_preagg_family_meta_serialize(const void *pag_sec, uint64 pag_len,
 			if (sift_pag_layout_is_byte_dir(layout))
 			{
 				cells_bytes = last_val;
-				cell_count = last_val / Max((uint32) sift_pag_cell_size(&cd), 1u);
+				for (uint32 g = 0; g < hdr.ngranules; g++)
+				{
+					uint32		span[2];
+					SiftPreaggGranCount gc;
+
+					memcpy(span, raw + cd.gran_dir_off + (uint64) g * sizeof(uint32), sizeof(span));
+					if (sift_preagg_gran_cell_count(&cd, layout, (const uint8 *) raw, pag_len, span, &gc))
+						cell_count += gc.ncells;
+				}
 			}
 			else
 			{

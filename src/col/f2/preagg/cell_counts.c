@@ -93,27 +93,27 @@ inspect_soa_gran(const SiftPreaggCubeDesc *cd, const uint8 *wire, uint64 wlen,
 	return true;
 }
 
-static bool
-inspect_gran(const SiftPreaggCubeDesc *cd, SiftPreaggWireLayout layout,
-			 const uint8 *raw, uint64 pag_len, const uint32 *dir, uint32 g,
-			 SiftPreaggGranCount *out)
+bool
+sift_preagg_gran_cell_count(const SiftPreaggCubeDesc *cd, SiftPreaggWireLayout layout,
+							const uint8 *raw, uint64 pag_len, const uint32 *span,
+							SiftPreaggGranCount *out)
 {
 	uint64		from,
 				to,
 				wlen;
 
 	*out = (SiftPreaggGranCount) {0};
-	if (!sift_pag_layout_gran_wire_ok(cd, layout, dir, g, pag_len))
+	if (!sift_pag_layout_gran_wire_ok(cd, layout, span, 0, pag_len))
 		return false;
 	if (!sift_pag_layout_is_byte_dir(layout))
 	{
-		const uint32 ncells = dir[g + 1] - dir[g];
+		const uint32 ncells = span[1] - span[0];
 
 		out->ncells = ncells;
 		out->min_block_cells = (uint16) Min(ncells, (uint32) PG_UINT16_MAX);
 		return true;
 	}
-	sift_pag_layout_gran_wire_range(cd, layout, dir, g, &from, &to);
+	sift_pag_layout_gran_wire_range(cd, layout, span, 0, &from, &to);
 	wlen = to - from;
 	if (wlen == 0)
 		return true;
@@ -182,8 +182,8 @@ sift_preagg_cell_counts_serialize(const void *pag_sec, uint64 pag_len, uint64 *l
 		memcpy(dir, raw + cd.gran_dir_off, dir_bytes);
 		for (uint32 g = 0; g < hdr.ngranules; g++)
 		{
-			if (!inspect_gran(&cd, layout, raw, pag_len, dir, g,
-							  &cc->entries[(uint64) k * hdr.ngranules + g]))
+			if (!sift_preagg_gran_cell_count(&cd, layout, raw, pag_len, dir + g,
+											 &cc->entries[(uint64) k * hdr.ngranules + g]))
 			{
 				pfree(dir);
 				pfree(cc);

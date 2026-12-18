@@ -9,6 +9,7 @@
 #define SIFT_PREAGG_CELL_COUNTS_H
 
 #include "col/f2/part/format.h"
+#include "col/f2/preagg/v2.h"
 #include "core/sift.h"
 
 #define SIFT_PAG_CELL_COUNTS_MAGIC		UINT32_C(0x43434150)	/* "PACC" */
@@ -60,6 +61,10 @@ sift_preagg_cell_counts_get(const SiftPreaggCellCounts *cc, int cube, uint32 g,
 }
 
 extern void *sift_preagg_cell_counts_serialize(const void *pag_sec, uint64 pag_len, uint64 *len_out);
+/* exact cells of the granule whose directory entries are span[0..1] */
+extern bool sift_preagg_gran_cell_count(const SiftPreaggCubeDesc *cd, SiftPreaggWireLayout layout,
+										const uint8 *raw, uint64 pag_len, const uint32 *span,
+										SiftPreaggGranCount *out);
 extern void sift_preagg_cell_counts_build_sec(uint16 hdr_ver, SiftSecInput *secs, int *nsec);
 extern SiftPreaggCellCounts *sift_preagg_cell_counts_read(Relation rel, const SiftPart *part);
 extern bool sift_preagg_cell_counts_validate(const void *data, uint64 len,

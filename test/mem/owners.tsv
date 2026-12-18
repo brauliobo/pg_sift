@@ -4815,7 +4815,7 @@ col/f2/preagg/engine.c	allocate loop*2	sift_preagg_rehash
 col/f2/preagg/engine.c	loop	sift_preagg_key_hash
 col/f2/preagg/engine.c	loop*2	sift_preagg_engine_group
 col/f2/preagg/engine.h	loop	sift_preagg_key_cmp
-col/f2/preagg/family_meta.c	allocate loop*2	sift_preagg_family_meta_serialize
+col/f2/preagg/family_meta.c	allocate loop*3	sift_preagg_family_meta_serialize
 col/f2/preagg/family_meta.c	loop	cube_dict_domains sift_preagg_cube_cal_transforms sift_preagg_cube_dims_hash sift_preagg_family_meta_accum sift_preagg_family_meta_synth sift_preagg_family_predicate_hash
 col/f2/preagg/image.c	allocate loop	sift_preagg_image_codes sift_preagg_images_begin
 col/f2/preagg/image.c	loop	sift_preagg_images_finish
