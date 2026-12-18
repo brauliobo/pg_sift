@@ -434,8 +434,7 @@ static void
 compact_planned(Relation rel, SiftF2Store *store, const SiftPartitionEntry *cand, const SiftPartDesc *before, int nbefore, bool keep_dead, FullTransactionId oldest_fx, uint64 *rewrite_left)
 {
 	SiftPartitionEntry e;
-	int			np,
-				ngroups;
+	int			np, ngroups;
 	SiftPartDesc *parts;
 	SiftCompactGroup *groups;
 	SiftCompactCut cut = sift_f2_store_cut(store);
@@ -444,8 +443,9 @@ compact_planned(Relation rel, SiftF2Store *store, const SiftPartitionEntry *cand
 	if (!sift_manifest_find_entry(rel, cand->part_id, cand->key_lo, &e))
 		return;
 	parts = sift_manifest_read_parts(rel, &e, &np);
-
 	groups = sift_compact_plan_rewrites_cut(parts, np, before, nbefore, budget, &cut, &ngroups);
+	if (parts != NULL)
+		pfree(parts);
 	for (int k = 0; k < ngroups && *rewrite_left > 0; k++) {
 		uint64		written;
 
