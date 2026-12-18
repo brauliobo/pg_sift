@@ -154,13 +154,6 @@ sift_store_removable(Relation index, FullTransactionId xid)
 	return space_exclusive || sift_horizon_removable(index, xid);
 }
 
-FullTransactionId
-sift_store_horizon(Relation index)
-{
-	return sift_horizon(index);
-}
-
-
 /* ---- the free list as a profile: the probes of a bisection ---- */
 
 struct SiftFreeProfile

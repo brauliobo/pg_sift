@@ -4,6 +4,7 @@
  */
 #include "core/f1/freelist/int.h"
 #include "core/extlock.h"
+#include "core/horizon.h"
 #include "core/restrict.h"
 #include "core/wal_conflict.h"
 
@@ -14,7 +15,7 @@ reusable(Relation index, FullTransactionId safexid, FullTransactionId *horizon)
 	if (!FullTransactionIdIsValid(safexid) || space_exclusive)
 		return true;
 	if (!FullTransactionIdIsValid(*horizon))
-		*horizon = sift_store_horizon(index);
+		*horizon = sift_horizon(index);
 	return FullTransactionIdPrecedes(safexid, *horizon);
 }
 

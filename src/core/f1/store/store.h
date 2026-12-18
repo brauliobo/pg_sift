@@ -354,9 +354,6 @@ extern bool sift_store_shrink_fits(const SiftShrinkLayout *l, BlockNumber keep, 
 typedef void (*SiftExtentVisit) (void *arg, const char *what, uint64 gen, BlockNumber start, uint64 nblocks, bool pending);
 extern void sift_store_extent_map(Relation index, SiftExtentVisit visit, void *arg);
 
-/* The oldest xid a snapshot may still hold, computed now: records released before it are reusable */
-extern FullTransactionId sift_store_horizon(Relation index);
-
 /*
  * The free-list pages in chain order, each share-locked and validated while visit runs on it (blk is its block);
  * visit returns false to stop. metabuf is locked: it guards the list.
