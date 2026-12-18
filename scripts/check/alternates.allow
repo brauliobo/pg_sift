@@ -13,6 +13,7 @@ removed	test/expected/col/scope/text/member_collide_1.out	17 18 18-arm64 19
 removed	test/expected/col_topn_join_1.out	17 18 18-arm64 19	
 removed	test/expected/json_build_object_1.out	17 18 18-arm64 19	
 removed	test/expected/lang_config_1.out	17 18 18-arm64 19	
+removed	test/expected/table/writepath_1.out	17 18 18-arm64 19	
 test/expected/agg/append_children_1.out	1620e547ae2fe412ad843d6cd7e06295e86c80a1	17	t      | t        |           0
 test/expected/agg/array/image_cost_1.out	ed8254aeaef11e8bfe60afaa7fa9d7ab2dda83cf	19	long_tags  | COL @> ARRAY['t5', 't6']        | f
 test/expected/agg/child/member_value_1.out	a3cd0f22ffbf7eb536454bcc61c88d9d45edce9d	17	float cast | t    | t
@@ -415,4 +416,3 @@ test/expected/table/virtual_parity_1.out	ea1ed796b556764c872554775dfb837759a0cd2
 test/expected/table/virtual_parity_1.out	f74a945404665096ed445239d93e99eae8b8271d	17	table_virtual_projection
 test/expected/table/virtual_parity_1.out	fcddfa8fe48dd503f981643c028534ccf24072a9	17	ERROR:  relation "vgb" does not exist
 test/expected/table/virtual_parity_1.out	ff84dcbfb922b62b6720e1e28f464cbc36aaac05	17	virtual_aggregate
-test/expected/table/writepath_1.out	d5ca03a0513682c2bd3dc7e4d3fb595fbc56e0b0	17	ok

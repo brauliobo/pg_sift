@@ -158,10 +158,16 @@ BEGIN
 	FOR i IN 1..array_length(old, 1) BY 2 LOOP PERFORM set_config(old[i], old[i + 1], true); END LOOP;
 	RETURN r;
 END $$;
--- 'ok', or the plans of t that did not use the node they were set up to use
+-- 'ok' when the missing-node set matches the server's bitmap-scan capability
+-- (sift_table exposes bitmap heap scans on PG 18+ only; before 18 only bitmap is absent)
 CREATE FUNCTION plans(t regclass) RETURNS text LANGUAGE sql AS $$
-	SELECT coalesce(nullif(string_agg(v, ',' ORDER BY v), ''), 'ok')
-		FROM unnest(ARRAY['seq', 'index', 'bitmap', 'parallel', 'agg']) v WHERE plan_run(t, v, true) NOT LIKE '%' || plan_node(v) || '%'
+	WITH v AS (
+		SELECT coalesce(nullif(string_agg(v, ',' ORDER BY v), ''), 'ok') AS got,
+			CASE WHEN current_setting('server_version_num')::int >= 180000 THEN 'ok' ELSE 'bitmap' END AS want
+		FROM unnest(ARRAY['seq', 'index', 'bitmap', 'parallel', 'agg']) v
+		WHERE plan_run(t, v, true) NOT LIKE '%' || plan_node(v) || '%'
+	)
+	SELECT CASE WHEN got = want THEN 'ok' ELSE format('got=%s want=%s', got, want) END FROM v
 $$;
 
 -- 'ok', or the plans of t that answer differently than the twin h
