@@ -1,0 +1,15 @@
+-- Ordered F2 index-only scan with pass-by-reference return_columns and col_delta patches:
+-- exercises ord_stream teardown (mat_cx vs pcx reset/delete order) across full scan,
+-- early LIMIT teardown, reverse scan, nested-loop rescan, and scroll cursor close.
+\set ECHO none
+parts|t|t
+ios_full: node=Index Only Scan sort=f heap_fetches=0
+ios_lim50: node=Index Only Scan sort=f heap_fetches=0
+full_asc: extra=0 missing=0 order_diff=0
+lim50_asc: extra=0 missing=0 order_diff=0
+lim50_desc: extra=0 missing=0 order_diff=0
+nestloop_rescan: extra=0 missing=0 order_diff=0
+40|0bd78d3755dc4ee55e62c1184fc3811a_1db4ea63face67b074fb0070fbca87f2_20
+39|7be1e98526fb7a9b83349b57b19b6c99_70892c4695670e8eba537f380cb56c8b_20
+40|0bd78d3755dc4ee55e62c1184fc3811a_1db4ea63face67b074fb0070fbca87f2_20
+41|d89831139d107df4aeac5f1c173cd44f_4d0b46871aaf304a9dd038c1fa3444e0_21

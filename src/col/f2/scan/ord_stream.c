@@ -83,8 +83,6 @@ ord_release(void *arg)
 	SiftOrdStream *os = arg;
 
 	os->mat_valid = false;
-	if (os->mat_cx != NULL)
-		MemoryContextReset(os->mat_cx);
 	for (int i = 0; i < os->ncur; i++)
 	{
 		SiftF2PartPin *pin = os->cur[i].pin;
@@ -114,6 +112,9 @@ part_cursors(SiftOrdStream *os, int idx, int first, int end)
 	const SiftPendDelIndex *px;
 
 	ord_end_slabs(os);
+	os->mat_valid = false;
+	if (os->mat_cx != NULL)
+		MemoryContextReset(os->mat_cx);
 	MemoryContextReset(os->pcx);
 	os->ncur = os->nheap = 0;
 	os->last = -1;
@@ -399,6 +400,9 @@ order_inputs(SiftOrdStream *os)
 		}
 	}
 	ord_end_slabs(os);
+	os->mat_valid = false;
+	if (os->mat_cx != NULL)
+		MemoryContextReset(os->mat_cx);
 	MemoryContextReset(os->pcx);
 	tuplesort_performsort(os->s->sort);
 }
