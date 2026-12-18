@@ -1104,6 +1104,7 @@ col/f2/preagg/v2_budget.c
 col/f2/preagg/v2_compact.h
 col/f2/preagg/v2_compat.h
 col/f2/preagg/v2_int.h
+col/f2/preagg/v2_join.c
 col/f2/preagg/v2_read.c
 col/f2/preagg/v2_read.h
 col/f2/preagg/v2_soa.bounds.def

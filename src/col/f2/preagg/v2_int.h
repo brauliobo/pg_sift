@@ -19,4 +19,11 @@ struct SiftPreaggBuild
 	uint8		cube_flags[SIFT_PREAGG_MAX_CUBES];
 };
 
+extern void sift_preagg_check_places(Relation rel, const SiftPart *part, const SiftPreaggSecHdr *hdr, SiftPreaggWireLayout layout, uint64 len);
+extern void sift_preagg_check_cubes(Relation rel, const SiftPart *part, uint16 tag, const SiftPreaggSecHdr *hdr, SiftPreaggWireLayout layout,
+									const SiftPreaggCubeDesc *cd, uint64 len, int nvirtual);
+extern void sift_preagg_check_sketches(Relation rel, const SiftPart *part, const SiftPreaggCubeDesc *cd, const SiftPreaggSketchSpec *sketches);
+extern void sift_preagg_check_granule_dir(Relation rel, const SiftPart *part, const SiftPreaggCubeDesc *cd, SiftPreaggWireLayout layout,
+										  const uint32 *dir, uint32 ng, uint64 len);
+
 #endif
