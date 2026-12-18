@@ -507,6 +507,7 @@ TESTING_REGRESS += agg/topn_sublink_cte_hoist
 TESTING_REGRESS += agg/topn_window_limits
 TESTING_REGRESS += agg/trunc_zone
 TESTING_REGRESS += agg/two/numeric_rollup
+TESTING_REGRESS += agg/two/preagg_restart_progress
 TESTING_REGRESS += agg/two/wide_numeric_spill
 TESTING_REGRESS += agg/two_level_cell_qual
 TESTING_REGRESS += agg/two_level_dynamic

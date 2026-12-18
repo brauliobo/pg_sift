@@ -3472,7 +3472,7 @@ col/f2/agg/two_preagg_derived.c	loop	bind_aggs bind_payload_cb cal_grain_unusabl
 col/f2/agg/two_preagg_derived.c	loop*2	bind_dims outputs_match
 col/f2/agg/two_preagg_derived.c	loop*3	sift_derived_list_gran_ok
 col/f2/agg/two_preagg_derived_keys.c	loop	append_pair_matches const_entity_matches entity_key_matches entity_scan_pk_eq quals_have_pk_eq two_preagg_derived_keys_match
-col/f2/agg/two_preagg_int.h	loop	two_bin_count_sum
+col/f2/agg/two_preagg_int.h	loop	two_bin_count_sum two_preagg_shared_can_bail
 col/f2/agg/two_preagg_int.h	loop*3	two_preagg_sort_stored
 col/f2/agg/two_preagg_l0.c	allocate*6 loop*4	two_preagg_prepare_slab_fanout
 col/f2/agg/two_preagg_l0.c	loop	slab_add_col slab_add_mask
@@ -3495,7 +3495,7 @@ col/f2/agg/two_preagg_shared.c	callback loop	two_preagg_shared_flush_all
 col/f2/agg/two_preagg_shared.c	loop	two_preagg_shared_attach_dims
 col/f2/agg/two_preagg_shared.c	loop*2	date_bounds_viable_for_month stored_plan_layout_calendar_viable two_preagg_init_dist two_preagg_pull two_preagg_read_dist two_preagg_stored_has_monthly_dim
 col/f2/agg/two_preagg_shared.c	loop*5	two_preagg_shared_reset_cache
-col/f2/agg/two_preagg_shared_run.c	allocate*13 callback loop*20	sift_agg_unnest_two_level_multi
+col/f2/agg/two_preagg_shared_run.c	allocate*13 callback loop*19	sift_agg_unnest_two_level_multi
 col/f2/agg/two_preagg_shared_run.c	allocate*3 loop*3	arm_whole_add
 col/f2/agg/two_preagg_shared_run.c	allocate*5 loop*4	cov_add
 col/f2/agg/two_preagg_shared_run.c	callback loop	shared_try_granule
