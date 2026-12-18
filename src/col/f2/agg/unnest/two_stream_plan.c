@@ -496,17 +496,21 @@ same_source(const SiftAggState *st, const SiftAggState *base)
 	const SiftAggSpec *p = st->spec, *bp = base->spec;
 	const SiftAggExt *x = p->ext, *y = bp->ext;
 	const SiftAggScopeRoute *r = p->route, *br = bp->route;
+	const bool	s_star = r != NULL && r->keys == NULL;
+	const bool	b_star = br != NULL && br->keys == NULL;
+	const bool	star_route = s_star && b_star && p->marker == NULL && bp->marker == NULL;
 
 	if (s->heap != b->heap || s->index != b->index || !same_tests(x, y) || !same_streams(x, y) ||
 		!equal(p->indexqual, bp->indexqual) ||
 		!equal(p->vqual, bp->vqual) || !equal(p->jsonqual, bp->jsonqual) || !same_member_slots(p->jmembers, bp->jmembers) ||
 		!equal(x->where, y->where) || !same_scan_exprs(x->heap_where, y->heap_where) || !equal(x->elem_where, y->elem_where) ||
 		!equal(x->late_probe, y->late_probe) ||
-		(s->router != NULL) != (b->router != NULL) ||
-		(s->router != NULL && (r == NULL || br == NULL || r->summary_oid != br->summary_oid || r->ord != br->ord ||
-							   (r->keys == NULL) != (br->keys == NULL) || !equal(r->keys, br->keys))) ||
-		((r != NULL && r->keys == NULL) != (br != NULL && br->keys == NULL)) ||
-		(r != NULL && r->keys == NULL && (r->summary_oid != br->summary_oid || r->ord != br->ord)))
+		s_star != b_star ||
+		(star_route
+		 ? (r->summary_oid != br->summary_oid || r->ord != br->ord)
+		 : ((s->router != NULL) != (b->router != NULL) ||
+			(s->router != NULL && (r == NULL || br == NULL || r->summary_oid != br->summary_oid || r->ord != br->ord ||
+								   (r->keys == NULL) != (br->keys == NULL) || !equal(r->keys, br->keys))))))
 		return false;
 	return true;
 }

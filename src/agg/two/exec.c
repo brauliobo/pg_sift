@@ -617,6 +617,8 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 				}
 				if (opened_arm >= 0)
 				{
+					if (!run_preagg)
+						sift_agg_scope_route_clear_star(ists[a]->spec, ists[a]->sources, ists[a]->nsources);
 					sift_two_arm_star_close(ists[a]);
 					opened_arm = -1;
 				}
