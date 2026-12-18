@@ -1,0 +1,10 @@
+\set ECHO none
+dimension state|t
+exact|t
+one update|t|t
+physical|t|t
+current|t|t
+edges and resplit|t|t
+edges current|t|t
+rebuilt|t|t
+rebuilt current|t|t

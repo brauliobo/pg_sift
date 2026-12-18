@@ -64,13 +64,7 @@ sift_test_wide_io_stats(PG_FUNCTION_ARGS)
 }
 
 static void
-wide_for_each_part(Relation rel, void (*fn) (Relation rel, uint32 part_id, const SiftPartDesc *pd, void *arg), void *arg)
-{
-	sift_test_for_each_manifest_part(rel, fn, arg);
-}
-
-static void
-wide_part_bytes_cb(Relation rel, uint32 part_id, const SiftPartDesc *pd, void *arg)
+wide_part_bytes_cb(Relation rel, uint64 part_id, const SiftPartDesc *pd, void *arg)
 {
 	uint64	   *total = arg;
 	SiftPart   *p;
@@ -88,7 +82,7 @@ sift_test_wide_part_bytes(PG_FUNCTION_ARGS)
 	Relation	rel = relation_open(relid, AccessShareLock);
 	uint64		total = 0;
 
-	wide_for_each_part(rel, wide_part_bytes_cb, &total);
+	sift_test_for_each_part(rel, wide_part_bytes_cb, &total);
 	relation_close(rel, AccessShareLock);
 	PG_RETURN_INT64((int64) total);
 }
@@ -205,7 +199,7 @@ sift_test_part_dyn_inspect(PG_FUNCTION_ARGS)
 }
 
 static void
-part_desc_flags_cb(Relation rel pg_attribute_unused(), uint32 part_id pg_attribute_unused(), const SiftPartDesc *pd, void *arg)
+part_desc_flags_cb(Relation rel pg_attribute_unused(), uint64 part_id pg_attribute_unused(), const SiftPartDesc *pd, void *arg)
 {
 	Datum		v[3] = {Int64GetDatum((int64) pd->part_gen), BoolGetDatum((pd->ext_flags & SIFT_PART_EXT_REMOTE) != 0),
 						Int32GetDatum((int32) pd->section_flags)};
@@ -221,7 +215,7 @@ sift_test_part_desc_flags(PG_FUNCTION_ARGS)
 	Relation	rel = relation_open(sift_rel_must_exist(PG_GETARG_OID(0)), AccessShareLock);
 	ReturnSetInfo *rsi = f2t_srf_begin(fcinfo);
 
-	wide_for_each_part(rel, part_desc_flags_cb, rsi);
+	sift_test_for_each_part(rel, part_desc_flags_cb, rsi);
 	relation_close(rel, AccessShareLock);
 	return (Datum) 0;
 }
@@ -414,7 +408,7 @@ sift_test_blocked_sec_stats(PG_FUNCTION_ARGS)
 }
 
 static void
-blocked_sec_info_cb(Relation rel, uint32 part_id, const SiftPartDesc *pd, void *arg)
+blocked_sec_info_cb(Relation rel, uint64 part_id, const SiftPartDesc *pd, void *arg)
 {
 	ReturnSetInfo *rsi = arg;
 	SiftPart   *p;
@@ -468,7 +462,7 @@ sift_test_blocked_sec_info(PG_FUNCTION_ARGS)
 	Relation	rel = relation_open(sift_rel_must_exist(PG_GETARG_OID(0)), AccessShareLock);
 	ReturnSetInfo *rsi = f2t_srf_begin(fcinfo);
 
-	wide_for_each_part(rel, blocked_sec_info_cb, rsi);
+	sift_test_for_each_part(rel, blocked_sec_info_cb, rsi);
 	relation_close(rel, AccessShareLock);
 	return (Datum) 0;
 }

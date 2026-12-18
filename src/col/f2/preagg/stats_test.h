@@ -4,13 +4,11 @@
 #ifdef SIFT_TESTING
 
 #include "fmgr.h"
+#include "core/derived.h"
 #include "utils/relcache.h"
 
-struct SiftPartDesc;
 extern Datum sift_test_return_i64_row(FunctionCallInfo fcinfo, const int64 *vals, int n);
-extern void sift_test_for_each_manifest_part(Relation rel,
-											 void (*fn) (Relation rel, uint32 part_id, const struct SiftPartDesc *pd, void *arg),
-											 void *arg);
+extern void sift_test_for_each_part(Relation rel, SiftDerivedPartFn fn, void *arg);
 
 typedef struct SiftPreaggRefreshStats
 {

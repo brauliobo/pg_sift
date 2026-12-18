@@ -184,6 +184,7 @@ TESTING_REGRESS += col/f2/preagg_lookup_section_compression
 TESTING_REGRESS += col/f2/preagg_packed_distinct_delete
 TESTING_REGRESS += col/f2/preagg_proj_scale
 TESTING_REGRESS += col/f2/preagg_skip_proj_limits
+TESTING_REGRESS += col/f2/preagg_sliced_payload_accounting
 TESTING_REGRESS += col/f2/preagg_table_par
 TESTING_REGRESS += col/f2/prepare_inval
 TESTING_REGRESS += col/f2/proj_agg_planner

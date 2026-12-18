@@ -19,6 +19,7 @@
 #include "col/f2/preagg/v2_soa.h"
 #include "col/f2/store/store.h"
 #include "col/f2/test_int.h"
+#include "core/horizon.h"
 #include "core/sift.h"
 
 SiftPreaggRefreshStats sift_preagg_refresh_stats;
@@ -179,7 +180,7 @@ typedef void (*PreaggPartVisitFn) (Relation rel, const SiftPart *part, uint16 ta
 typedef void (*PreaggPartEmitFn) (ReturnSetInfo *rsi, const char *name, int t, const void *arg);
 
 static void
-visit_part_preagg_tags(Relation rel, const SiftPartDesc *pd, uint32 part_id, PreaggPartVisitFn visit, void *arg)
+visit_part_preagg_tags(Relation rel, const SiftPartDesc *pd, uint64 part_id, PreaggPartVisitFn visit, void *arg)
 {
 	SiftPart   *part = sift_part_open_desc(rel, pd, part_id);
 
@@ -188,12 +189,20 @@ visit_part_preagg_tags(Relation rel, const SiftPartDesc *pd, uint32 part_id, Pre
 }
 
 void
-sift_test_for_each_manifest_part(Relation rel,
-								 void (*fn) (Relation rel, uint32 part_id, const SiftPartDesc *pd, void *arg),
-								 void *arg)
+sift_test_for_each_part(Relation rel, SiftDerivedPartFn fn, void *arg)
 {
-	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
+	SiftManifestRead mr;
 
+	if (sift_am_oid_is_derived(rel->rd_rel->relam))
+	{
+		const bool	guarded = sift_horizon_read_guard(rel);
+		const SiftColMetaPageData meta = sift_col_meta_read(rel);
+
+		sift_derived_inspect_parts(rel, &meta, fn, arg);
+		sift_horizon_read_unguard(rel, guarded);
+		return;
+	}
+	mr = sift_manifest_read_range(rel, NULL, NULL);
 	for (int i = 0; i < mr.n; i++)
 	{
 		int			np = 0;
@@ -203,7 +212,7 @@ sift_test_for_each_manifest_part(Relation rel,
 		for (int j = 0; j < np; j++)
 		{
 			SIFT_WALK_STEP(part_w);
-			fn(rel, (uint32) mr.entries[i].part_id, &pd[j], arg);
+			fn(rel, mr.entries[i].part_id, &pd[j], arg);
 		}
 	}
 }
@@ -215,7 +224,7 @@ typedef struct PreaggSectionVisitCtx
 } PreaggSectionVisitCtx;
 
 static void
-visit_manifest_preagg_part(Relation rel, uint32 part_id, const SiftPartDesc *pd, void *arg)
+visit_preagg_part(Relation rel, uint64 part_id, const SiftPartDesc *pd, void *arg)
 {
 	PreaggSectionVisitCtx *ctx = arg;
 
@@ -227,30 +236,10 @@ run_preagg_section_srf(FunctionCallInfo fcinfo, PreaggPartVisitFn visit, PreaggP
 {
 	static const char *const names[2] = {"SEC_PREAGG", "SEC_PREAGG_ROLLUP"};
 	Relation	rel = f2t_open_index(fcinfo, AccessShareLock);
-	SiftColMetaPageData meta = sift_col_meta_read(rel);
 	ReturnSetInfo *rsi = f2t_srf_begin(fcinfo);
+	PreaggSectionVisitCtx ctx = {.visit = visit, .arg = arg};
 
-	if (meta.common.am_kind == SIFT_AM_PREAGG)
-	{
-		SiftDerivedLedger ledger = {0};
-		uint32		pid = sift_derived_part_id(rel);
-
-		sift_derived_ledger_read(rel, &meta, &ledger, false);
-		for (int i = 0; i < ledger.n; i++)
-		{
-			SiftDerivedRecord rec;
-
-			sift_derived_get(&ledger, i, &rec);
-			if (rec.link.derived_gen != 0)
-				visit_part_preagg_tags(rel, &rec.part, pid, visit, arg);
-		}
-	}
-	else
-	{
-		PreaggSectionVisitCtx ctx = {.visit = visit, .arg = arg};
-
-		sift_test_for_each_manifest_part(rel, visit_manifest_preagg_part, &ctx);
-	}
+	sift_test_for_each_part(rel, visit_preagg_part, &ctx);
 	for (int t = 0; t < 2; t++)
 		emit(rsi, names[t], t, arg);
 	relation_close(rel, AccessShareLock);
