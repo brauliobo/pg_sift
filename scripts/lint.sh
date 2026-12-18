@@ -95,6 +95,7 @@ CHECKS+=(
 	'bench-coverage	bench/bench cases --check'
 	'slugs		scripts/check/slugs.sh'
 	'file-size	scripts/check/file-size.sh'
+	'header-bodies	python3 -I scripts/check/header-bodies.py --selftest && python3 -I scripts/check/header-bodies.py'
 	'sql-parts	scripts/build/sql-parts.sh check'
 	'sql-search-path	scripts/check/sql-search-path.sh --selftest && scripts/check/sql-search-path.sh'
 	'leakcheck	scripts/mem/leakcheck.sh selftest'
