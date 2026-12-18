@@ -34,6 +34,10 @@ def loaded(pid):
     return any(line.endswith("/pg_sift.so") for line in Path(f"/proc/{pid}/maps").read_text().splitlines())
 
 
+def median(pairs):
+    return sorted(pairs, key=lambda pair: pair[1] / pair[0])[len(pairs) // 2]
+
+
 def measure(clients, database, file, runs, rounds, warmup):
     cpu = min(os.sched_getaffinity(0))
     *setup, query = file.read_text().splitlines()
@@ -50,28 +54,29 @@ def measure(clients, database, file, runs, rounds, warmup):
     if [loaded(pid) for pid in pids] != [False, True]:
         raise SystemExit(f"{database}/{file.name} needs an unloaded control and a loaded backend")
 
-    # Both backends use the same CPU. Interleave short windows to share changes in CPU speed and sibling load.
-    width = (runs + 9) // 10
-    windows = [statements(query, min(width, runs - start)) for start in range(0, runs, width)]
+    # Both backends use the same CPU. Alternate windows of a few statements so that each pair of windows sees the same CPU speed and sibling
+    # load, and compare the backends by the median ratio of the pairs: a pair that load slowed on one side only is an outlier.
+    width = -(-runs // 50)
+    windows = [(n, statements(query, n)) for n in (min(width, runs - start) for start in range(0, runs, width))]
     pairs = []
     for round_no in range(1, rounds + 1):
-        total = [0, 0]
-        for i, sql in enumerate(windows):
+        for i, (count, sql) in enumerate(windows):
             first = (round_no - 1 + i) % 2
+            pair = [0, 0]
             for side in (first, 1 - first):
                 start = cpu_time(pids[side])
                 execute(clients[side], sql)
                 elapsed = cpu_time(pids[side]) - start
                 if elapsed <= 0:
                     raise SystemExit(f"backend {pids[side]} did not record CPU time")
-                total[side] += elapsed
-        un, oz = (ns / runs / 1000 for ns in total)
-        pairs.append((un, oz))
+                pair[side] = elapsed / count / 1000
+            pairs.append(pair)
+        un, oz = median(pairs[-len(windows):])
         print(f"# CPU sample {round_no} {database}/{file.name}: {oz:.3f} us with the library, {un:.3f} us without")
 
     if [loaded(pid) for pid in pids] != [False, True]:
         raise SystemExit(f"{database}/{file.name} changed library state during timing")
-    un, oz = sorted(pairs, key=lambda pair: pair[1] / pair[0])[rounds // 2]
+    un, oz = median(pairs)
     print(f"{un:.3f} {oz:.3f}")
 
 

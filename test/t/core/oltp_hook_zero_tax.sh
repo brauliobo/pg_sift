@@ -2,7 +2,8 @@
 # A plain statement costs the hooks of the library next to nothing, in a database that has no extension and in one that has it beside plain tables: a 6-table B-tree join, a single-row SELECT,
 # an INSERT and an ALTER TABLE on plain heap tables with 5 B-tree indexes each ask no format about an index of another access method (the probes of the testing library count them), read no more of
 # pg_depend than a server that has not loaded the library, and plan as fast as it does (the same database on both servers: the extension itself adds operator families that every plan of the
-# database sees). The join measures planning; the prepared lookup uses a warm plan to measure the executor. The statements of the library still plan as its own.
+# database sees). The join measures planning; the prepared lookup uses a warm plan to measure the executor. Each
+# compares the two backends by the median CPU ratio of many pairs of short alternating windows, after a warmup. The statements of the library still plan as its own.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 TABLES=6
