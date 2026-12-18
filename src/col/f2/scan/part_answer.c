@@ -31,14 +31,14 @@ sift_f2_call_part_sink(F2Scan *s, const SiftPartDesc *d, bool clean, bool *tids_
 }
 
 bool
-sift_f2_pending_granule(const F2Scan *s, uint32 g, const SiftPendDelIndex *px, const SiftTidIndexEntry *tix)
+sift_f2_pending_granule(const SiftColDeltaPartMap *cd_map, uint32 g, const SiftPendDelIndex *px, const SiftTidIndexEntry *tix)
 {
-	return px != NULL && (tix == NULL || sift_cdi_scan_remaps(s, g) || sift_pdel_idx_may_hit_granule(px, tix));
+	return px != NULL && (tix == NULL || sift_cdi_map_remaps(cd_map, g) || sift_pdel_idx_may_hit_granule(px, tix));
 }
 
 bool
-sift_f2_call_gran_sink(F2Scan *s, Relation rel, SiftF2PartPin *pin, const SiftColSchema *schema, uint32 g, uint32 g0, const SiftZone *const *zones,
-						const SiftVariantExcSummary *exc, int nexc, const SiftDvGran *dg, Snapshot snap, bool *decided, const SiftZone **offer_zones,
+sift_f2_call_gran_sink(F2Scan *s, Relation rel, SiftF2PartPin *pin, const PartPreds *pp, const SiftColSchema *schema, uint32 g, uint32 g0, const SiftZone *const *zones,
+						const SiftDvGran *dg, Snapshot snap, bool *decided, const SiftZone **offer_zones,
 						bool *offer_exc, bool pend_hit, const SiftPendDelIndex *px)
 {
 	MemoryContext old;
@@ -47,12 +47,12 @@ sift_f2_call_gran_sink(F2Scan *s, Relation rel, SiftF2PartPin *pin, const SiftCo
 	for (int k = 0; k < s->npreds; k++)
 	{
 		offer_zones[k] = zones[k] != NULL ? &zones[k][g - g0] : NULL;
-		offer_exc[k] = nexc > 0 && sift_f2_exc_has(exc, nexc, g, s->preds[k].col);
+		offer_exc[k] = pp->nexc > 0 && sift_f2_exc_has(pp->exc, pp->nexc, g, s->preds[k].col);
 	}
 	old = s->caller_cx != NULL ? MemoryContextSwitchTo(s->caller_cx) : CurrentMemoryContext;
 	ok = s->gran_sink(s->gran_arg, &(SiftF2GranOffer) {.rel = rel,.part = pin->part,.desc = s->part,.schema = schema,.g = g,.gd = &pin->gdir[g],.dead = dg,.snap = snap,
 					  .preds = s->preds,.psets = s->psets,.npreds = s->npreds,.decided = decided,.zones = offer_zones,.exceptions = offer_exc,.pend_hit = pend_hit,
-					  .patch = sift_cdi_scan_granule_map(s, g),.px = px,.vis = SIFT_GVIS_HEAP});
+					  .patch = sift_cdi_map_granule(pp->cd_map, g),.px = px,.vis = SIFT_GVIS_HEAP});
 	if (s->caller_cx != NULL)
 		MemoryContextSwitchTo(old);
 	return ok;
@@ -168,9 +168,9 @@ collect_prefetch_cols(const F2Scan *s, const SiftColSchema *schema, const Granul
 
 /* Offer surviving granules of the window to gran_sink (SEC_PREAGG) before prefetching SEC_GRANULES for the ones left */
 void
-sift_f2_prefetch_window(Relation rel, F2Scan *s, SiftF2PartPin *pin, const SiftColSchema *schema, const SiftGranuleDesc *dir,
+sift_f2_prefetch_window(Relation rel, F2Scan *s, SiftF2PartPin *pin, const PartPreds *pp, const SiftColSchema *schema, const SiftGranuleDesc *dir,
 						const SiftZone *const *zones, const SiftZone *bound_zones, uint32 g0, GranuleWindow *w,
-						const SiftVariantExcSummary *exc, int nexc, const SiftTidIndexEntry *tix, Snapshot snap,
+						const SiftTidIndexEntry *tix, Snapshot snap,
 						const SiftZone **offer_zones, bool *offer_exc, const SiftPendDelIndex *px)
 {
 	const uint32 wn = w->end - w->base;
@@ -185,7 +185,7 @@ sift_f2_prefetch_window(Relation rel, F2Scan *s, SiftF2PartPin *pin, const SiftC
 
 		if (w->skipped[i])
 			continue;
-		if (bound_zones != NULL && sift_f2_bound_excludes(s->bound, &bound_zones[g], sift_f2_exc_has(exc, nexc, g, s->sink_leaves[s->bound_sink_leaf])))
+		if (bound_zones != NULL && sift_f2_bound_excludes(s->bound, &bound_zones[g], sift_f2_exc_has(pp->exc, pp->nexc, g, s->sink_leaves[s->bound_sink_leaf])))
 		{
 			F2_STAT(zone_skipped);
 			F2_GRANS(s, pruned_zone);
@@ -204,9 +204,9 @@ sift_f2_prefetch_window(Relation rel, F2Scan *s, SiftF2PartPin *pin, const SiftC
 		if (mask == NULL && s->gran_sink != NULL && s->bridge == NULL && s->cands == NULL)
 		{
 			const SiftDvGran *dg = sift_f2_pin_dv_granule(rel, pin, g);
-			const bool	pend_hit = sift_f2_pending_granule(s, g, px, tix ? &tix[g] : NULL);
+			const bool	pend_hit = sift_f2_pending_granule(pp->cd_map, g, px, tix ? &tix[g] : NULL);
 
-			if (sift_f2_call_gran_sink(s, rel, pin, schema, g, g0, zones, exc, nexc, dg, snap, w->decided + (Size) i * np, offer_zones, offer_exc, pend_hit, px))
+			if (sift_f2_call_gran_sink(s, rel, pin, pp, schema, g, g0, zones, dg, snap, w->decided + (Size) i * np, offer_zones, offer_exc, pend_hit, px))
 				w->skipped[i] = true;
 		}
 	}

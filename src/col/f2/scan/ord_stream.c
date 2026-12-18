@@ -240,13 +240,8 @@ ord_materialize_byref(SiftOrdStream *os, OrdCursor *c, const OrdRow *o, Datum *v
 		if (os->schema->cols[leaf].path[0] != '\0' && views[leaf].xpay == NULL)
 			sift_f2_decode_payloads(&os->mat_v, leaf, &views[leaf]);
 	}
-	if (c->cd_map.map != NULL)
-	{
-		const SiftColDeltaPartMap *prev = sift_cdi_scan_swap_map(os->s, c->cd_map.map);
-
-		sift_cdi_scan_patch(os->s, os->schema, g, views, NULL, os->mat_lg.gd.nrows, os->rowcx);
-		sift_cdi_scan_swap_map(os->s, prev);
-	}
+	if (c->pcx.pp.cd_map != NULL)
+		sift_cdi_map_patch(c->pcx.pp.cd_map, os->schema, g, views, NULL, os->mat_lg.gd.nrows, os->rowcx);
 	for (int j = 0; j < s->nret; j++)
 	{
 		const int	leaf = s->ret_leaf[j];

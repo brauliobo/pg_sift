@@ -302,7 +302,7 @@ granule_ruled_out(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2Pa
 				  const SiftVariantExcSummary *exc, int nexc, const SiftTidIndexEntry *tix, bool *decided, bool *exceptions)
 {
 	const SiftPart *part = pin->part;
-	const bool	bridge_miss = sift_f2_scan_bridge_granule_miss(s, g, tix);
+	const bool	bridge_miss = sift_f2_scan_bridge_granule_miss(s, pp->cd_map, g, tix);
 	const bool	router_miss = !bridge_miss && s->router != NULL && !sift_scope_router_wants(s->router, part->hdr.part_gen, g);
 	bool		zone_skip = false;
 
@@ -338,7 +338,7 @@ granule_ruled_out(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2Pa
 		F2_GRANS(s, pruned_zone);
 		return true;
 	}
-	if (sift_f2_scan_tid_granule_miss(s, g, tix))
+	if (sift_f2_scan_tid_granule_miss(s, pp->cd_map, g, tix))
 	{
 		F2_GRANS(s, pruned_tid);
 		return true;
@@ -435,7 +435,7 @@ scan_granules(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPi
 				   *exceptions;
 		SiftLazyGranule lg;
 		const SiftDvGran *dg;
-		bool		pend_hit = sift_f2_pending_granule(s, g, px, tix ? &tix[g] : NULL);
+		bool		pend_hit = sift_f2_pending_granule(pp->cd_map, g, px, tix ? &tix[g] : NULL);
 		int			ncand;
 		const uint64 *mask = s->row_mask != NULL ? s->row_mask->rows(s->row_mask->arg, s->part->part_gen, g) : NULL;
 
@@ -446,7 +446,7 @@ scan_granules(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPi
 			prune_window(rel, s, schema, pin, pp, dir, zones, g0, g, g1, exc, nexc, tix, &win);
 			MemoryContextSwitchTo(old);
 			MemoryContextReset(gcx);
-			sift_f2_prefetch_window(rel, s, pin, schema, dir, zones, bound_zones, g0, &win, exc, nexc, tix, snap, offer_zones, offer_exc, px);
+			sift_f2_prefetch_window(rel, s, pin, pp, schema, dir, zones, bound_zones, g0, &win, tix, snap, offer_zones, offer_exc, px);
 		}
 		uint32		wi = s->preloaded == NULL ? g - win.base : 0;
 		if (win.skipped[wi]) continue;

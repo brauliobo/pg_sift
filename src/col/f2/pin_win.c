@@ -254,6 +254,7 @@ part_of(SiftPinWin *w, const SiftColSchema *schema, SiftF2PartPin *pin, const Pa
 	pin->refcnt++;
 	pin->ext_holds++;
 	p->pp = *pp;
+	p->pp.cd_map = NULL;
 	p->preds = preds;
 	p->npreds = npreds;
 	p->schema = schema;
@@ -302,7 +303,7 @@ sift_pin_win_take(SiftPinWin *w, Relation rel, F2Scan *s, const SiftColSchema *s
 		return false;
 	}
 	w->refused++;
-	if (px != NULL || s->cands != NULL || s->bridge != NULL || s->sink == NULL || s->sink_maybe || s->heap_decide || s->survey || sift_cdi_scan_granule_map(s, g) != NULL ||
+	if (px != NULL || s->cands != NULL || s->bridge != NULL || s->sink == NULL || s->sink_maybe || s->heap_decide || s->survey || sift_cdi_map_granule(pp->cd_map, g) != NULL ||
 		!w->part_ok(w->part_arg, &pin->desc))
 		return false;
 	for (int k = 0; k < s->npreds; k++)
@@ -460,7 +461,6 @@ replay_granule(SiftPinWin *w, uint32 jobno, const SiftPinReplayGranule *preloade
 	const SiftPartDesc *part;
 	bool		tids_unneeded;
 	struct SiftPinWin *taken;
-	const SiftColDeltaPartMap *map;
 
 	if (pt->host != NULL)
 	{
@@ -474,7 +474,6 @@ replay_granule(SiftPinWin *w, uint32 jobno, const SiftPinReplayGranule *preloade
 	s->preloaded = preloaded;
 	s->part = &pt->pin->desc;
 	s->tids_unneeded = pt->tids_unneeded;
-	map = sift_cdi_scan_swap_map(s, NULL);
 	PG_TRY();
 	{
 		if (s->part_sink != NULL)
@@ -487,7 +486,6 @@ replay_granule(SiftPinWin *w, uint32 jobno, const SiftPinReplayGranule *preloade
 		s->preloaded = NULL;
 		s->part = part;
 		s->tids_unneeded = tids_unneeded;
-		sift_cdi_scan_swap_map(s, map);
 	}
 	PG_END_TRY();
 }

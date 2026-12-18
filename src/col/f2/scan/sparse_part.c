@@ -239,15 +239,15 @@ f2_deferred_load_leaves(void *ctx, const int *leaves, int nleaves, const uint64 
 			sift_f2_decode_payloads(d->v, leaf, &d->views[leaf]);
 	}
 	if (any_decoded && d->has_cdi)
-		(void) sift_cdi_scan_patch(d->s, d->schema, d->g, d->views, NULL, d->n, d->gcx);
+		(void) sift_cdi_map_patch(d->pp->cd_map, d->schema, d->g, d->views, NULL, d->n, d->gcx);
 	MemoryContextSwitchTo(old);
 }
 
 static bool
 load_decode_payload(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftLazyGranule *lg,
-					const SiftGranuleView *v, uint32 g, const uint64 *mask, uint32 nlive, int n,
+					const SiftGranuleView *v, const uint64 *mask, uint32 nlive, int n,
 					uint16 *arows, ColView *views, bool payload_tids, uint64 **tids_out,
-					bool has_cdi, const SiftPendDelIndex *px, MemoryContext gcx, MemoryContext outer_cx)
+					const SiftColDeltaGranMap *gm, const SiftPendDelIndex *px, MemoryContext gcx, MemoryContext outer_cx)
 {
 	const bool	defer = s->sink != NULL && s->sink_deferred;
 	const int	nrows = defer ? 0 : sift_f2_scan_active_rows(mask, nlive, n, arows);
@@ -273,16 +273,19 @@ load_decode_payload(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftLa
 		*tids_out = palloc(n * sizeof(uint64));
 		sift_granule_tids_head(v, s->rowwin.fwd && s->cd == NULL ? sift_f2_scan_rows_to(mask, n) : n, *tids_out);
 	}
-	if (has_cdi)
+	if (gm != NULL)
 	{
 		if (defer)
 		{
 			if (payload_tids)
-				sift_cdi_scan_remap_tids(s, g, *tids_out, n);
-			hit = sift_cdi_scan_remaps(s, g) && px != NULL;
+				sift_cdi_remap_tids(gm, *tids_out, n);
+			hit = sift_cdi_gran_remaps(gm) && px != NULL;
 		}
 		else
-			hit = sift_cdi_scan_patch(s, schema, g, views, payload_tids ? *tids_out : NULL, n, gcx) && px != NULL;
+		{
+			sift_cdi_patch_granule(gm, schema->ncols, views, payload_tids ? *tids_out : NULL, n, gcx);
+			hit = sift_cdi_gran_remaps(gm) && px != NULL;
+		}
 	}
 	MemoryContextSwitchTo(outer_cx);
 	return hit;
@@ -395,10 +398,11 @@ sift_f2_scan_run_granule(Relation rel, F2Scan *s, const SiftColSchema *schema, c
 		const int	nwords = (n + 63) / 64;
 		bool		all_decided = true;
 		const bool	need_tids = !(s->tids_unneeded && !pend_hit);
-		const bool	has_cdi = sift_cdi_scan_granule_map(s, g) != NULL;
+		const SiftColDeltaGranMap *gm = sift_cdi_map_granule(pp->cd_map, g);
+		const bool	has_cdi = gm != NULL;
 
 		tids = NULL;
-		live = sift_f2_scan_bridge_probe(rel, s, g, lg, &v, dg, px, pend_hit, snap, active, &tids, dead, &any_dead, &dv_done) == 0
+		live = sift_f2_scan_bridge_probe(rel, s, pp->cd_map, g, lg, &v, dg, px, pend_hit, snap, active, &tids, dead, &any_dead, &dv_done) == 0
 			? 0 : sift_f2_filter_chunks(rel, s, g, lg, &v, pp, exceptions, decided, active);
 		if (live == 0)
 		{
@@ -462,8 +466,8 @@ sift_f2_scan_run_granule(Relation rel, F2Scan *s, const SiftColSchema *schema, c
 		{
 			const bool	payload_tids = need_tids && tids == NULL;
 
-			pend_hit |= load_decode_payload(rel, s, schema, lg, &v, g, active, live, n, arows,
-											views, payload_tids, &tids, has_cdi, px, gcx, outer_cx);
+			pend_hit |= load_decode_payload(rel, s, schema, lg, &v, active, live, n, arows,
+											views, payload_tids, &tids, gm, px, gcx, outer_cx);
 			if (s->sink != NULL)
 			{
 				memcpy(sink_live, active, nwords * sizeof(uint64));
@@ -487,8 +491,11 @@ sift_f2_scan_run_granule(Relation rel, F2Scan *s, const SiftColSchema *schema, c
 		nrows = sift_f2_scan_active_rows(active, live, n, arows);
 		rows = nrows > 0 ? arows : NULL;
 		sift_f2_scan_decode_pred_views(s, schema, &v, decided, n, rows, nrows, views);
-		if (has_cdi)
-			pend_hit |= sift_cdi_scan_patch(s, schema, g, views, NULL, n, gcx) && px != NULL;
+		if (gm != NULL)
+		{
+			sift_cdi_patch_granule(gm, schema->ncols, views, NULL, n, gcx);
+			pend_hit |= sift_cdi_gran_remaps(gm) && px != NULL;
+		}
 		{
 			uint64		res_active[SIFT_CFILT_WORDS + 2] = {0};
 			uint32		res_n = 0;
@@ -515,8 +522,8 @@ sift_f2_scan_run_granule(Relation rel, F2Scan *s, const SiftColSchema *schema, c
 				return;
 			}
 			payload_tids = (need_tids || pend_hit || has_maybe) && tids == NULL;
-			pend_hit |= load_decode_payload(rel, s, schema, lg, &v, g, res_active, res_n, n, arows,
-											views, payload_tids, &tids, has_cdi, px, gcx, outer_cx);
+			pend_hit |= load_decode_payload(rel, s, schema, lg, &v, res_active, res_n, n, arows,
+											views, payload_tids, &tids, gm, px, gcx, outer_cx);
 			if (pend_hit && !dv_done)
 				for (int w = 0; w < nwords; w++)
 					for (uint64 bits = res_active[w]; bits != 0; bits &= bits - 1)
@@ -555,8 +562,8 @@ point_zone(Relation rel, const SiftPart *part, const SiftSecDirEntry *zs, int co
 }
 
 static void
-ensure_exc(Relation rel, F2Scan *s, const SiftColSchema *schema, const SiftPartitionEntry *e, const SiftPartTailView *tv,
-		   uint64 snap_manifest_ver, const SiftPart *part, Snapshot snap, bool *exc_loaded, const SiftVariantExcSummary **exc, int *nexc)
+ensure_exc(Relation rel, F2Scan *s, const SiftColDeltaPartMap *cd_map, const SiftColSchema *schema,
+		   const SiftPart *part, bool *exc_loaded, const SiftVariantExcSummary **exc, int *nexc)
 {
 	uint64		len;
 
@@ -564,7 +571,7 @@ ensure_exc(Relation rel, F2Scan *s, const SiftColSchema *schema, const SiftParti
 		return;
 	*exc = sift_part_read_section(rel, part, SEC_VARIANT_EXC, &len);
 	*nexc = *exc != NULL ? (int) (len / sizeof(SiftVariantExcSummary)) : 0;
-	*exc = sift_cdi_slot_exceptions(s, NULL, rel, schema, e, tv, snap_manifest_ver, part, snap, *exc, nexc, NULL);
+	*exc = sift_cdi_map_exceptions(s, cd_map, schema, *exc, nexc);
 	*exc_loaded = true;
 }
 
@@ -680,7 +687,7 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 
 		s->part = d;
 		s->tids_unneeded = false;
-		(void) sift_cdi_scan_begin_part(s, NULL, rel, schema, e, tv, snap_manifest_ver, part, snap);
+		pp.cd_map = sift_cdi_scan_begin_part(s, NULL, rel, schema, e, tv, snap_manifest_ver, part, snap);
 		F2_STAT(parts_read);
 		part->read_page = palloc0(sizeof(SiftPartReadPage));
 
@@ -709,7 +716,7 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 					bool		bexc;
 
 					if (!exc_loaded)
-						ensure_exc(rel, s, schema, e, tv, snap_manifest_ver, part, snap, &exc_loaded, &exc, &nexc);
+						ensure_exc(rel, s, pp.cd_map, schema, part, &exc_loaded, &exc, &nexc);
 					bexc = sift_f2_exc_has(exc, nexc, g, s->sink_leaves[s->bound_sink_leaf]);
 					if (sift_f2_bound_excludes(s->bound, &bz, bexc))
 					{
@@ -722,7 +729,7 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 			if (s->nzones > 0)
 			{
 				if (!exc_loaded)
-					ensure_exc(rel, s, schema, e, tv, snap_manifest_ver, part, snap, &exc_loaded, &exc, &nexc);
+					ensure_exc(rel, s, pp.cd_map, schema, part, &exc_loaded, &exc, &nexc);
 				if (sift_f2_zones_exclude_part(rel, s, schema, part, zs, g, gds[i].nrows, exc, nexc))
 				{
 					F2_STAT(zone_skipped);
@@ -747,7 +754,7 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 						if (zv == Z_NONE || zv == Z_ALL)
 						{
 							if (!exc_loaded)
-								ensure_exc(rel, s, schema, e, tv, snap_manifest_ver, part, snap, &exc_loaded, &exc, &nexc);
+								ensure_exc(rel, s, pp.cd_map, schema, part, &exc_loaded, &exc, &nexc);
 							exceptions[i * np + k] = patched ? sift_f2_exc_has(exc, nexc, g, col)
 								: sift_f2_exc_blocks_pred(rel, NULL, part, &schema->cols[col], &s->preds[k], exc, nexc, g, col);
 							if (!exceptions[i * np + k])
@@ -768,7 +775,7 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 			{
 				sift_part_read_section_bytes(rel, part, ts, (uint64) g * sizeof(SiftTidIndexEntry), sizeof(SiftTidIndexEntry), &tix[i]);
 				has_tix[i] = true;
-				if (sift_f2_bridge_granule_excluded(s->bridge, sift_cdi_scan_remaps(s, g), tix[i].tid_min, tix[i].tid_max, tix[i].blk_bloom))
+				if (sift_f2_bridge_granule_excluded(s->bridge, sift_cdi_map_remaps(pp.cd_map, g), tix[i].tid_min, tix[i].tid_max, tix[i].blk_bloom))
 				{
 					F2_GRANS(s, pruned_search);
 					if (s->bridge_skipped)
@@ -777,7 +784,7 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 				}
 				if (s->bridge_seen)
 					(*s->bridge_seen)++;
-				if (s->tid_range && sift_f2_tid_range_excludes(s->tid_lo, s->tid_hi, sift_cdi_scan_remaps(s, g), tix[i].tid_min, tix[i].tid_max))
+				if (s->tid_range && sift_f2_tid_range_excludes(s->tid_lo, s->tid_hi, sift_cdi_map_remaps(pp.cd_map, g), tix[i].tid_min, tix[i].tid_max))
 				{
 					F2_GRANS(s, pruned_tid);
 					continue;
@@ -792,7 +799,7 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 			goto done_part;
 
 		if (!exc_loaded)
-			ensure_exc(rel, s, schema, e, tv, snap_manifest_ver, part, snap, &exc_loaded, &exc, &nexc);
+			ensure_exc(rel, s, pp.cd_map, schema, part, &exc_loaded, &exc, &nexc);
 		if (nexc > 0)
 			for (int j = 0; j < nsurv; j++)
 		{
@@ -893,7 +900,7 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 			const int	i = surv[j];
 			const uint32 g = gids[i];
 			const uint64 *mask = s->row_mask != NULL ? s->row_mask->rows(s->row_mask->arg, s->part->part_gen, g) : NULL;
-			bool		pend_hit = sift_f2_pending_granule(s, g, px, has_tix[i] ? &tix[i] : NULL);
+			bool		pend_hit = sift_f2_pending_granule(pp.cd_map, g, px, has_tix[i] ? &tix[i] : NULL);
 			const SiftDvGran *dg;
 			MemoryContext gold;
 			uint16		cand[SIFT_GRANULE_ROWS / SIFT_NULL_SPARSE_MAX_DIV + 1];
@@ -935,7 +942,7 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 				call_old = s->caller_cx != NULL ? MemoryContextSwitchTo(s->caller_cx) : CurrentMemoryContext;
 				answered = s->gran_sink(s->gran_arg, &(SiftF2GranOffer) {.rel = rel,.part = part,.desc = d,.schema = schema,.g = g,.gd = &gds[i],
 									   .dead = dg,.snap = snap,.preds = s->preds,.psets = s->psets,.npreds = s->npreds,.decided = &decided[i * np],
-									   .zones = oz,.exceptions = oe,.pend_hit = pend_hit,.patch = sift_cdi_scan_granule_map(s, g),.px = px,.vis = SIFT_GVIS_HEAP});
+									   .zones = oz,.exceptions = oe,.pend_hit = pend_hit,.patch = sift_cdi_map_granule(pp.cd_map, g),.px = px,.vis = SIFT_GVIS_HEAP});
 				if (s->caller_cx != NULL) MemoryContextSwitchTo(call_old);
 				if (oz != offer_zones) pfree(oz);
 				if (oe != offer_exc) pfree(oe);

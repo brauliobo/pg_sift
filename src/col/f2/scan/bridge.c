@@ -29,9 +29,9 @@ sift_f2_scan_bridge_part_skip(F2Scan *s, bool has_col_delta, const SiftPartDesc 
 }
 
 bool
-sift_f2_scan_bridge_granule_miss(F2Scan *s, uint32 g, const SiftTidIndexEntry *tix)
+sift_f2_scan_bridge_granule_miss(F2Scan *s, const SiftColDeltaPartMap *cd_map, uint32 g, const SiftTidIndexEntry *tix)
 {
-	if (tix == NULL || !sift_f2_bridge_granule_excluded(s->bridge, sift_cdi_scan_remaps(s, g), tix[g].tid_min, tix[g].tid_max, tix[g].blk_bloom))
+	if (tix == NULL || !sift_f2_bridge_granule_excluded(s->bridge, sift_cdi_map_remaps(cd_map, g), tix[g].tid_min, tix[g].tid_max, tix[g].blk_bloom))
 		return false;
 	F2_GRANS(s, pruned_search);
 	if (s->bridge_skipped)
@@ -46,13 +46,13 @@ sift_f2_scan_tid_part_skip(const F2Scan *s, bool has_col_delta, const SiftPartDe
 }
 
 bool
-sift_f2_scan_tid_granule_miss(const F2Scan *s, uint32 g, const SiftTidIndexEntry *tix)
+sift_f2_scan_tid_granule_miss(const F2Scan *s, const SiftColDeltaPartMap *cd_map, uint32 g, const SiftTidIndexEntry *tix)
 {
-	return s->tid_range && sift_f2_tid_range_excludes(s->tid_lo, s->tid_hi, sift_cdi_scan_remaps(s, g), tix[g].tid_min, tix[g].tid_max);
+	return s->tid_range && sift_f2_tid_range_excludes(s->tid_lo, s->tid_hi, sift_cdi_map_remaps(cd_map, g), tix[g].tid_min, tix[g].tid_max);
 }
 
 int
-sift_f2_scan_bridge_probe(Relation rel, F2Scan *s, uint32 g, SiftLazyGranule *lg, const SiftGranuleView *v, const SiftDvGran *dg, const SiftPendDelIndex *px, bool pend_hit, Snapshot snap,
+sift_f2_scan_bridge_probe(Relation rel, F2Scan *s, const SiftColDeltaPartMap *cd_map, uint32 g, SiftLazyGranule *lg, const SiftGranuleView *v, const SiftDvGran *dg, const SiftPendDelIndex *px, bool pend_hit, Snapshot snap,
 						  uint64 *active, uint64 **tids_out, uint64 *dead_out, bool *any_dead_out, bool *dv_done_out)
 {
 	int			n = lg->gd.nrows,
@@ -82,7 +82,7 @@ sift_f2_scan_bridge_probe(Relation rel, F2Scan *s, uint32 g, SiftLazyGranule *lg
 			s->grans->bytes_compressed += bytes;
 	}
 	sift_granule_tids(v, tids);
-	sift_cdi_scan_remap_tids(s, g, tids, n);
+	sift_cdi_map_remap_tids(cd_map, g, tids, n);
 	if (dg != NULL)
 		any_dead = sift_dv_mask64(dg, snap, dead) > 0;
 	if (any_dead_out != NULL)

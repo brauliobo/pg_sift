@@ -365,15 +365,10 @@ cur_load(SiftOrdStream *os, OrdCursor *c, OrdReq q, bool fwd)
 		MemoryContextSwitchTo(old);
 		return;
 	}
-	{
-		const SiftColDeltaPartMap *prev = sift_cdi_scan_swap_map(s, c->pcx.pp.cd_map);
-
-		g = ord_cur_granule(c, q.w.gi);
-		s->cands = c->cands;
-		s->rowwin = (SiftF2RowWin) {q.w.lo, q.w.hi, q.keep, fwd, fwd ? q.w.hi : q.w.lo};
-		scan_span(os->rel, s, os->schema, c->pin, &c->pcx.pp, g, g + 1, c->px, os->snap);
-		sift_cdi_scan_swap_map(s, prev);
-	}
+	g = ord_cur_granule(c, q.w.gi);
+	s->cands = c->cands;
+	s->rowwin = (SiftF2RowWin) {q.w.lo, q.w.hi, q.keep, fwd, fwd ? q.w.hi : q.w.lo};
+	scan_span(os->rel, s, os->schema, c->pin, &c->pcx.pp, g, g + 1, c->px, os->snap);
 	if (fwd)
 		c->win.hi = s->rowwin.end;
 	else

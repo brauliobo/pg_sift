@@ -150,22 +150,17 @@ extern const SiftVariantExcSummary *sift_cdi_part_patches(const struct F2Scan *s
  */
 extern const SiftColDeltaPartMap *sift_cdi_scan_begin_part(struct F2Scan *s, SiftCdiMapSlot *slot, Relation rel, const struct SiftColSchema *schema, const SiftPartitionEntry *e,
 														   const SiftPartTailView *tv, uint64 snap_manifest_ver, const SiftPart *part, Snapshot snap);
-
-/* The same with the overlay kept in slot (NULL: the scan's own) */
-extern const SiftVariantExcSummary *sift_cdi_slot_exceptions(struct F2Scan *s, SiftCdiMapSlot *slot, Relation rel, const struct SiftColSchema *schema, const SiftPartitionEntry *e,
-															 const SiftPartTailView *tv, uint64 snap_manifest_ver, const SiftPart *part, Snapshot snap, const SiftVariantExcSummary *exc, int *nexc,
-															 const SiftColDeltaPartMap **map_out);
+extern const SiftVariantExcSummary *sift_cdi_map_exceptions(struct F2Scan *s, const SiftColDeltaPartMap *map, const struct SiftColSchema *schema,
+															const SiftVariantExcSummary *exc, int *nexc);
 
 /* The patches the snapshot sees of granule g laid over its decoded views and addresses; true when an address changed, so that the granule's range of addresses does not tell it holds no pending delete */
-extern bool sift_cdi_scan_patch(struct F2Scan *s, const struct SiftColSchema *schema, uint32 g, ColView *views, uint64 *tids, int n, MemoryContext cx);
+extern bool sift_cdi_map_patch(const SiftColDeltaPartMap *map, const struct SiftColSchema *schema, uint32 g, ColView *views, uint64 *tids, int n, MemoryContext cx);
 
 /* The addresses of granule g as the snapshot sees them, for a decision taken before any column is decoded; whether the chain moved a row of g, so that the range of addresses of g is not the range of its rows */
-extern void sift_cdi_scan_remap_tids(const struct F2Scan *s, uint32 g, uint64 *tids, int n);
-extern bool sift_cdi_scan_remaps(const struct F2Scan *s, uint32 g);
-/* The column deltas of granule g of the part being scanned, NULL when none changes a value of it */
-extern const SiftColDeltaGranMap *sift_cdi_scan_granule_map(const struct F2Scan *s, uint32 g);
-/* The map the scan patches its granules with (NULL: none), and the one it had: a granule of another part read again later is read with the map of that part */
-extern const SiftColDeltaPartMap *sift_cdi_scan_swap_map(struct F2Scan *s, const SiftColDeltaPartMap *map);
+extern void sift_cdi_map_remap_tids(const SiftColDeltaPartMap *map, uint32 g, uint64 *tids, int n);
+extern bool sift_cdi_map_remaps(const SiftColDeltaPartMap *map, uint32 g);
+/* The column deltas of granule g of the part map, NULL when none changes a value of it */
+extern const SiftColDeltaGranMap *sift_cdi_map_granule(const SiftColDeltaPartMap *map, uint32 g);
 
 /*
  * The update of a row of the index from oldt (at old_tid) to newt as a record of the chain, when the row is in a part, none of its key or partial-index columns changed, its leaves that changed

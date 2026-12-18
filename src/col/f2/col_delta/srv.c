@@ -186,7 +186,6 @@ struct SiftCdiScan
 	SiftXidCache xc;
 	bool	   *pruned_leaf;
 	SiftCdiMapSlot own;			/* the map of a scan that reads one part after another */
-	const SiftColDeltaPartMap *map;	/* the map of the part being read: own's, or the one a cursor of an ordered scan keeps of its part */
 };
 
 static SiftCdiScan *
@@ -351,7 +350,6 @@ point_map(F2Scan *s, SiftCdiMapSlot *slot, Relation rel, const SiftColSchema *sc
 	sift_col_delta_point(rel, e->part_id, tv, ver, &target, &ops, collector);
 	dst->map = sift_col_delta_part_map_take(collector, pin->part_gen, pin->part->hdr.ngranules);
 	sift_col_delta_collector_free(collector);
-	cd->map = dst->map;
 	if (map_out != NULL)
 		*map_out = dst->map;
 	MemoryContextSwitchTo(old);
@@ -386,20 +384,16 @@ sift_cdi_scan_begin_part(F2Scan *s, SiftCdiMapSlot *slot, Relation rel, const Si
 	{
 		if (slot != NULL)
 			slot_drop(slot);
-		if (s->cd != NULL)
-		{
-			if (slot == NULL)
-				slot_drop(&s->cd->own);
-			s->cd->map = NULL;
-		}
+		else if (s->cd != NULL)
+			slot_drop(&s->cd->own);
 		return NULL;
 	}
 	cd = scan_state(s, schema, snap);
-	return cd->map = part_map(cd, slot != NULL ? slot : &cd->own, rel, e, tv, snap_manifest_ver, part);
+	return part_map(cd, slot != NULL ? slot : &cd->own, rel, e, tv, snap_manifest_ver, part);
 }
 
-static const SiftVariantExcSummary *
-map_exceptions(F2Scan *s, const SiftColDeltaPartMap *map, const SiftColSchema *schema, const SiftVariantExcSummary *exc, int *nexc)
+const SiftVariantExcSummary *
+sift_cdi_map_exceptions(F2Scan *s, const SiftColDeltaPartMap *map, const SiftColSchema *schema, const SiftVariantExcSummary *exc, int *nexc)
 {
 	const SiftVariantExcSummary *out;
 	MemoryContext old;
@@ -410,18 +404,6 @@ map_exceptions(F2Scan *s, const SiftColDeltaPartMap *map, const SiftColSchema *s
 	out = sift_cdi_exceptions(map, exc, *nexc, s->cd->pruned_leaf, schema->ncols, nexc);
 	MemoryContextSwitchTo(old);
 	return out;
-}
-
-const SiftVariantExcSummary *
-sift_cdi_slot_exceptions(F2Scan *s, SiftCdiMapSlot *slot, Relation rel, const SiftColSchema *schema, const SiftPartitionEntry *e,
-						 const SiftPartTailView *tv, uint64 snap_manifest_ver, const SiftPart *part, Snapshot snap,
-						 const SiftVariantExcSummary *exc, int *nexc, const SiftColDeltaPartMap **map_out)
-{
-	const SiftColDeltaPartMap *map = sift_cdi_scan_begin_part(s, slot, rel, schema, e, tv, snap_manifest_ver, part, snap);
-
-	if (map_out != NULL)
-		*map_out = map;
-	return map_exceptions(s, map, schema, exc, nexc);
 }
 
 const SiftVariantExcSummary *
@@ -436,9 +418,12 @@ sift_cdi_pin_exceptions(F2Scan *s, SiftCdiMapSlot *slot, Relation rel, const Sif
 	{
 		if (map_out != NULL)
 			*map_out = map;
-		return map_exceptions(s, map, schema, exc, nexc);
+		return sift_cdi_map_exceptions(s, map, schema, exc, nexc);
 	}
-	return sift_cdi_slot_exceptions(s, slot, rel, schema, e, tv, ver, pin->part, snap, exc, nexc, map_out);
+	map = sift_cdi_scan_begin_part(s, slot, rel, schema, e, tv, ver, pin->part, snap);
+	if (map_out != NULL)
+		*map_out = map;
+	return sift_cdi_map_exceptions(s, map, schema, exc, nexc);
 }
 
 const SiftVariantExcSummary *
@@ -459,16 +444,15 @@ sift_cdi_part_patches(const F2Scan *s, const SiftColDeltaPartMap *map, const Sif
 }
 
 const SiftColDeltaGranMap *
-sift_cdi_scan_granule_map(const F2Scan *s, uint32 g)
+sift_cdi_map_granule(const SiftColDeltaPartMap *map, uint32 g)
 {
-	return s->cd ? sift_f2_delta_ops.changes(s->cd->map, g) : NULL;
+	return map != NULL ? sift_f2_delta_ops.changes(map, g) : NULL;
 }
 
-
 bool
-sift_cdi_scan_patch(F2Scan *s, const SiftColSchema *schema, uint32 g, ColView *views, uint64 *tids, int n, MemoryContext cx)
+sift_cdi_map_patch(const SiftColDeltaPartMap *map, const SiftColSchema *schema, uint32 g, ColView *views, uint64 *tids, int n, MemoryContext cx)
 {
-	const SiftColDeltaGranMap *gm = sift_cdi_scan_granule_map(s, g);
+	const SiftColDeltaGranMap *gm = sift_cdi_map_granule(map, g);
 
 	if (gm == NULL)
 		return false;
@@ -477,30 +461,18 @@ sift_cdi_scan_patch(F2Scan *s, const SiftColSchema *schema, uint32 g, ColView *v
 }
 
 void
-sift_cdi_scan_remap_tids(const F2Scan *s, uint32 g, uint64 *tids, int n)
+sift_cdi_map_remap_tids(const SiftColDeltaPartMap *map, uint32 g, uint64 *tids, int n)
 {
-	const SiftColDeltaGranMap *gm = sift_cdi_scan_granule_map(s, g);
+	const SiftColDeltaGranMap *gm = sift_cdi_map_granule(map, g);
 
 	if (gm != NULL)
 		sift_cdi_remap_tids(gm, tids, n);
 }
 
 bool
-sift_cdi_scan_remaps(const F2Scan *s, uint32 g)
+sift_cdi_map_remaps(const SiftColDeltaPartMap *map, uint32 g)
 {
-	return sift_cdi_gran_remaps(sift_cdi_scan_granule_map(s, g));
-}
-
-const SiftColDeltaPartMap *
-sift_cdi_scan_swap_map(F2Scan *s, const SiftColDeltaPartMap *map)
-{
-	const SiftColDeltaPartMap *had;
-
-	if (s->cd == NULL)
-		return NULL;
-	had = s->cd->map;
-	s->cd->map = map;
-	return had;
+	return sift_cdi_gran_remaps(sift_cdi_map_granule(map, g));
 }
 
 /* ---- the UPDATE ---- */
