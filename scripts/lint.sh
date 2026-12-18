@@ -124,6 +124,7 @@ CHECKS+=(
 	'ci-summary	scripts/test/ci-summary.sh'
 	'ci-ready	scripts/test/ci-ready.sh'
 	'scaling-lock	scripts/test/scaling-gate.sh'
+	'scaling-discovery	scripts/test/scaling-discovery.sh'
 	'stability-dispatch	scripts/test/stability-dispatch.sh'
 	'fixture-identity	scripts/test/fixture-identity.sh'
 	'relcache-slots	scripts/check/relcache-slots.sh --selftest && scripts/check/relcache-slots.sh'

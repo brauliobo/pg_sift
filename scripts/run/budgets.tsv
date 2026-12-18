@@ -57,6 +57,7 @@ script:test/regress-batch.sh	120	100	one cluster, a batch of 20 one-table fixtur
 script:test/pgtest-bisect.sh	60	10	stub pg_regress and server tools, no cluster: 12 runs of a batch of 4 tests in 1-2 s
 script:test/focus-measurement.sh	60	10	offline stubbed pgtest.sh and gcov checks for focus-gen.sh and focus-merge.py, no cluster: ~5 s
 script:test/stability-dispatch.sh	60	10	offline dry-expansion, shard inventory and seed rotation checks for stability dispatch, no cluster: ~6 s
+script:test/scaling-discovery.sh	60	20	offline stub checks for par-sorts-gate.py, group_scale.py, par_sorts.sh and viability_gate.sh, no server: ~5 s, tmpfs under 5 MB
 script:pgtest.sh	1800	3072	regress of the whole suite serially: 2,459 s release / 5,556 s cassert: run it sharded (scripts/ci.sh, SIFT_CI_JOBS=installcheck); one test or TAP is bounded by its own row
 script:run/lifecycle.sh	300	1024	PG18 lifecycle suite with six TAP workloads and scaling, 311 MB peak
 script:run/soak.sh	900	1500	600 s of pgbench + setup (default --duration 600); 191-220 s in the quick tier (15 s soak hosted)
@@ -111,4 +112,4 @@ tap:col/build/exact_memory	120	300	the exact bytes of the col_build scope at thr
 tap:col/merge/exact_memory	120	300	the exact bytes of the col_merge scope at five steps of 8,000 to 40,000 rows, plain and key_cut: 4 s, one cluster
 tap:compat/upgrade/basic	1200	600	one zoo cluster of the release, two shutdowns, two copies opened by this tree and one by the release, one fresh cluster for the restore: 9 min on a loaded host, 3000 rows with SIFT_QUICK
 tap:compat/upgrade/standby	900	500	two directions of a primary and a standby on different libraries, 3 stages each: 5 min
-tap:agg/par_sorts	600	1500	the bounded-memory gate of the sorts, the parallel aggregate and the scans that spill (scripts/run/par-sorts-gate.py, test/scaling/par_sorts.tsv): 9 cases at 1x, 2x and 4x rows in fresh backends, one cluster at shared_buffers 64 MB
+tap:agg/par_sorts	600	1500	the bounded-memory gate of the sorts, the parallel aggregate and the scans that spill (scripts/run/par-sorts-gate.py, test/scaling/par_sorts.tsv): 6 cases at 1x, 2x and 4x rows in fresh backends, one cluster at shared_buffers 64 MB
