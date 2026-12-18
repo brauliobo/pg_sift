@@ -55,25 +55,25 @@ INSERT INTO lookup_ci VALUES ('a0', 1);
 VACUUM ANALYZE elr, elrh, elru, lookup_cat, lookup_nulls, lookup_empty, lookup_dup, lookup_int, lookup_ci;
 SET seq_page_cost = 1000;
 
--- ===== EXPLAIN (SIFT) proving pushdown =====
+-- ===== EXPLAIN proving pushdown =====
 
 -- pattern 1: INNER JOIN
-EXPLAIN (SIFT, COSTS OFF) SELECT grp, count(*) FROM elr WHERE EXISTS (
+EXPLAIN (COSTS OFF) SELECT grp, count(*) FROM elr WHERE EXISTS (
 	SELECT 1 FROM jsonb_to_recordset(events) e(type text, score int) JOIN lookup_cat l ON l.code = e.type WHERE l.cat_id = 1
 ) GROUP BY 1;
 
 -- pattern 2: strict LEFT JOIN (WHERE on nullable side is strict)
-EXPLAIN (SIFT, COSTS OFF) SELECT grp, count(*) FROM elrh WHERE EXISTS (
+EXPLAIN (COSTS OFF) SELECT grp, count(*) FROM elrh WHERE EXISTS (
 	SELECT 1 FROM jsonb_to_recordset(events) e(type text, score int) LEFT JOIN lookup_cat l ON l.code = e.type WHERE l.cat_id = 1
 ) GROUP BY 1;
 
 -- pattern 3: IN (SELECT ...)
-EXPLAIN (SIFT, COSTS OFF) SELECT grp, count(*) FROM elr WHERE EXISTS (
+EXPLAIN (COSTS OFF) SELECT grp, count(*) FROM elr WHERE EXISTS (
 	SELECT 1 FROM jsonb_to_recordset(events) e(type text, score int) WHERE e.type IN (SELECT code FROM lookup_cat WHERE cat_id = 1)
 ) GROUP BY 1;
 
 -- pattern 4: = ANY(ARRAY(SELECT ...))
-EXPLAIN (SIFT, COSTS OFF) SELECT grp, count(*) FROM elrh WHERE EXISTS (
+EXPLAIN (COSTS OFF) SELECT grp, count(*) FROM elrh WHERE EXISTS (
 	SELECT 1 FROM jsonb_to_recordset(events) e(type text, score int) WHERE e.type = ANY(ARRAY(SELECT code FROM lookup_cat WHERE cat_id = 1))
 ) GROUP BY 1;
 

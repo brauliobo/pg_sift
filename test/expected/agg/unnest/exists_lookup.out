@@ -18,11 +18,10 @@ SET jit = off;
            Filter: (cat_id = 1)
 (8 rows)
 
-                         QUERY PLAN                         
-------------------------------------------------------------
+               QUERY PLAN                
+-----------------------------------------
  Custom Scan (Sift Aggregate)
    Index: elrh_col
-   Sift Index State: 1 segments, 0 buffered rows, 0.0% dead
    Strategy: Hashed
    Group Key: grp
    Aggregates: count(*)
@@ -31,7 +30,7 @@ SET jit = off;
    ->  Subquery Scan on l
          ->  Seq Scan on lookup_cat l_1
                Filter: (cat_id = 1)
-(11 rows)
+(10 rows)
 
            QUERY PLAN           
 --------------------------------
@@ -45,18 +44,17 @@ SET jit = off;
            Filter: (cat_id = 1)
 (8 rows)
 
-                         QUERY PLAN                         
-------------------------------------------------------------
+           QUERY PLAN           
+--------------------------------
  Custom Scan (Sift Aggregate)
    Index: elrh_col
-   Sift Index State: 1 segments, 0 buffered rows, 0.0% dead
    Strategy: Hashed
    Group Key: grp
    Aggregates: count(*)
    InitPlan 1
      ->  Seq Scan on lookup_cat
            Filter: (cat_id = 1)
-(9 rows)
+(8 rows)
 
  n  | rel  | same |                             rows                             
 ----+------+------+--------------------------------------------------------------

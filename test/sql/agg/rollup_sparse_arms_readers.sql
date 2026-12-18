@@ -106,7 +106,9 @@ BEGIN
             WHEN 'inline' THEN head || siblings
             ELSE replace(head, 'decoded AS NOT MATERIALIZED', 'decoded AS MATERIALIZED') || siblings
         END;
-        EXECUTE 'EXPLAIN (SIFT, ANALYZE, FORMAT JSON, BUFFERS, TIMING OFF) CREATE TEMP TABLE got AS ' || stmt INTO plan;
+        EXECUTE 'EXPLAIN (ANALYZE, FORMAT JSON, BUFFERS, TIMING OFF' ||
+                CASE WHEN current_setting('server_version_num')::int >= 180000 THEN ', SIFT' ELSE '' END ||
+                ') CREATE TEMP TABLE got AS ' || stmt INTO plan;
         SELECT count(*),
                sum((node #>> '{Sift,Granules,Scanned}')::int),
                coalesce(max((node ->> 'Aggregates Sharing Scan')::int), 0)
@@ -168,7 +170,9 @@ BEGIN
     SET LOCAL sift.enable_scan = on;
     SET LOCAL sift.enable_col_scan = on;
     SET LOCAL sift.enable_agg = on;
-    EXECUTE 'EXPLAIN (SIFT, ANALYZE, FORMAT JSON, TIMING OFF) CREATE TEMP TABLE _sift AS ' || q INTO plan;
+    EXECUTE 'EXPLAIN (ANALYZE, FORMAT JSON, TIMING OFF' ||
+            CASE WHEN current_setting('server_version_num')::int >= 180000 THEN ', SIFT' ELSE '' END ||
+            ') CREATE TEMP TABLE _sift AS ' || q INTO plan;
 
     tag := label;
     SELECT count(*) INTO diff

@@ -92,7 +92,9 @@ END $$;
 CREATE FUNCTION pg_temp.gran_counts(q text, OUT raw int, OUT stored int) LANGUAGE plpgsql AS $$
 DECLARE plan jsonb; gran jsonb;
 BEGIN
-    EXECUTE 'EXPLAIN (ANALYZE, TIMING OFF, SIFT, FORMAT JSON) ' || q INTO plan;
+    EXECUTE 'EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON' ||
+            CASE WHEN current_setting('server_version_num')::int >= 180000 THEN ', SIFT' ELSE '' END ||
+            ') ' || q INTO plan;
     gran := jsonb_path_query_first(plan -> 0,
         'strict $.Plan.** ? (@."Custom Plan Provider"=="Sift Two-Level Aggregate")') #> '{Sift,Granules}';
     raw := (gran ->> 'Scanned')::int;
@@ -129,7 +131,9 @@ BEGIN
                     ' FROM devices');
             END IF;
             FOR trial IN 1..2 LOOP
-                EXECUTE 'EXPLAIN (ANALYZE, TIMING OFF, BUFFERS, MEMORY, SIFT, FORMAT JSON) ' || q INTO plan;
+                EXECUTE 'EXPLAIN (ANALYZE, TIMING OFF, BUFFERS, MEMORY, FORMAT JSON' ||
+                        CASE WHEN current_setting('server_version_num')::int >= 180000 THEN ', SIFT' ELSE '' END ||
+                        ') ' || q INTO plan;
             END LOOP;
             plan := plan -> 0;
             gran := jsonb_path_query_first(plan,

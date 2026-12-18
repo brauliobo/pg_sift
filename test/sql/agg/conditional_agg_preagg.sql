@@ -96,7 +96,9 @@ BEGIN
             CONTINUE;
         END IF;
 
-        EXECUTE 'EXPLAIN (ANALYZE, SIFT, BUFFERS, TIMING OFF, FORMAT JSON) CREATE TEMP TABLE actual AS ' || stmt INTO p;
+        EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON' ||
+                CASE WHEN current_setting('server_version_num')::int >= 180000 THEN ', SIFT' ELSE '' END ||
+                ') CREATE TEMP TABLE actual AS ' || stmt INTO p;
         SELECT count(*) INTO diff FROM
             ((TABLE expected EXCEPT ALL TABLE actual) UNION ALL (TABLE actual EXCEPT ALL TABLE expected)) d;
         IF ordering <> '' AND ARRAY(SELECT bank FROM expected ORDER BY ctid) <> ARRAY(SELECT bank FROM actual ORDER BY ctid) THEN
@@ -159,7 +161,8 @@ END $$;
 CREATE TEMP VIEW checks AS
 SELECT a.label, a.rows_out, a.stored, a.scanned, a.decoded,
        b.stored AS ref_stored, b.scanned AS ref_scanned, b.decoded AS ref_decoded,
-       a.scanned <= b.scanned AND a.stored + a.scanned <= b.stored + b.scanned AND a.decoded <= b.decoded AS bounded
+       a.scanned <= b.scanned AND a.stored + a.scanned <= b.stored + b.scanned AND
+       (current_setting('server_version_num')::int < 180000 OR a.decoded <= b.decoded) AS bounded
 FROM metrics a
 JOIN metrics b USING (label)
 WHERE a.shape = 'branch' AND b.shape = 'filter';

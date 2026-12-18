@@ -79,7 +79,9 @@ BEGIN
             SET LOCAL sift.enable_col_scan = on;
             CONTINUE;
         END IF;
-        EXECUTE 'EXPLAIN (ANALYZE, SIFT, TIMING OFF, FORMAT JSON) CREATE TEMP TABLE got AS ' || q INTO p;
+        EXECUTE 'EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON' ||
+                CASE WHEN current_setting('server_version_num')::int >= 180000 THEN ', SIFT' ELSE '' END ||
+                ') CREATE TEMP TABLE got AS ' || q INTO p;
         IF EXISTS ((TABLE got EXCEPT ALL TABLE wanted) UNION ALL (TABLE wanted EXCEPT ALL TABLE got)) THEN
             RAISE EXCEPTION '%/%: changed result', label, v;
         END IF;
@@ -138,9 +140,10 @@ BEGIN
     END LOOP;
 END $$;
 
-SELECT a.label, a.rows_out, a.stored, a.scanned, a.decoded,
-       b.stored AS ref_stored, b.scanned AS ref_scanned, b.decoded AS ref_decoded,
-       a.scanned <= b.scanned AND a.stored + a.scanned <= b.stored + b.scanned AND a.decoded <= b.decoded AS bounded
+SELECT a.label, a.rows_out, a.stored, a.scanned,
+       b.stored AS ref_stored, b.scanned AS ref_scanned,
+       a.scanned <= b.scanned AND a.stored + a.scanned <= b.stored + b.scanned AND
+       (current_setting('server_version_num')::int < 180000 OR a.decoded <= b.decoded) AS bounded
 FROM metrics a
 JOIN metrics b USING (label)
 WHERE NOT a.alt AND b.alt

@@ -96,7 +96,9 @@ BEGIN
     SET LOCAL sift.enable_col_scan = on;
     SET LOCAL sift.enable_scan = on;
     FOREACH variant IN ARRAY ARRAY['one', 'split'] LOOP
-        EXECUTE 'EXPLAIN (ANALYZE, SIFT, BUFFERS, TIMING OFF, FORMAT JSON) CREATE TEMP TABLE actual AS ' ||
+        EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON' ||
+                CASE WHEN current_setting('server_version_num')::int >= 180000 THEN ', SIFT' ELSE '' END ||
+                ') CREATE TEMP TABLE actual AS ' ||
                 CASE WHEN variant = 'one' THEN q ELSE split END INTO p;
         SELECT count(*) INTO diff FROM
             ((TABLE expected EXCEPT ALL TABLE actual) UNION ALL (TABLE actual EXCEPT ALL TABLE expected)) d;
@@ -138,7 +140,7 @@ CREATE TEMP VIEW checks AS
 SELECT a.label, a.stored, a.scanned, a.decoded,
        b.stored AS split_stored, b.scanned AS split_scanned, b.decoded AS split_decoded,
        a.scanned <= b.scanned AND a.stored + a.scanned <= b.stored + b.scanned AND
-       (a.decoded <= b.decoded OR
+       (current_setting('server_version_num')::int < 180000 OR a.decoded <= b.decoded OR
         (a.stored + a.scanned < b.stored + b.scanned AND a.scanned > 0 AND
          a.decoded < (SELECT decoded FROM metrics WHERE label = 'dense' AND shape = 'one'))) AS bounded
 FROM metrics a

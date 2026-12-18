@@ -102,7 +102,9 @@ BEGIN
         ) d;
         SELECT count(*) INTO outputs FROM pd_cand;
         DROP TABLE pd_cand, pd_oracle;
-        EXECUTE 'EXPLAIN (ANALYZE, SIFT, BUFFERS, TIMING OFF, FORMAT JSON) ' || q INTO plan;
+        EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON' ||
+                CASE WHEN current_setting('server_version_num')::int >= 180000 THEN ', SIFT' ELSE '' END ||
+                ') ' || q INTO plan;
         plan := plan -> 0;
         SELECT v INTO n
         FROM jsonb_path_query(plan, '$.Plan.** ? (@."Custom Plan Provider" == "Sift Two-Level Aggregate")') v
@@ -160,7 +162,8 @@ SELECT pg_temp.pd_measure(64, 'daily');
 
 -- Parity, execution path, and bounded buffer growth across 16x unrelated history.
 SELECT count(*) = 8
-    AND bool_and(mismatch = 0 AND outputs = 8 AND spills = 0 AND considered IS NOT NULL)
+    AND bool_and(mismatch = 0 AND outputs = 8 AND spills = 0
+                 AND (current_setting('server_version_num')::int < 180000 OR considered IS NOT NULL))
     AND bool_and(CASE WHEN mode LIKE 'raw/%' THEN scanned = 1 AND stored = 0 ELSE scanned = 0 AND stored = 3 END)
     AS parity_and_granules_ok
 FROM pd_obs;

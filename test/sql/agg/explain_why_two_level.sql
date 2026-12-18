@@ -47,6 +47,9 @@ END $$;
 CREATE FUNCTION explain_sift_has_two_level_refusal(q text) RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE l text;
 BEGIN
+	IF current_setting('server_version_num')::int < 180000 THEN
+		RETURN NULL;
+	END IF;
 	FOR l IN EXECUTE 'EXPLAIN (SIFT, COSTS OFF) ' || q LOOP
 		IF l ~ 'Sift Refusal: two_level \[cost\]' THEN
 			RETURN true;
@@ -55,13 +58,8 @@ BEGIN
 	RETURN false;
 END $$;
 
-SELECT q.name,
-       has_two_level(q.sql) AS in_plan,
-       w.arm,
-       w.used,
-       w.slug,
-       explain_sift_has_two_level_refusal(q.sql) AS has_sift_refusal
-FROM (VALUES
+CREATE TEMP TABLE two_level_cases (name text, sql text);
+INSERT INTO two_level_cases VALUES
   ('top_winner', $q$
     SELECT category, avg(score) AS a FROM (
       SELECT id, x->>'cat' AS category, avg((x->>'score')::float8) AS score
@@ -99,11 +97,37 @@ FROM (VALUES
       )
       SELECT * FROM c OFFSET 0
     ) sub ON true WHERE g.k = 999
-  $q$)
-) q(name, sql),
+  $q$);
+
+SELECT q.name,
+       has_two_level(q.sql) AS in_plan,
+       w.arm,
+       w.used,
+       w.slug
+FROM two_level_cases q,
 LATERAL sift.explain_why(q.sql) w
 WHERE w.arm = 'two_level'
 ORDER BY 1;
+
+-- EXPLAIN (SIFT) is PostgreSQL 18+: verify its refusal line matches NOT w.used.
+DO $$
+DECLARE r record; got boolean;
+BEGIN
+	IF current_setting('server_version_num')::int < 180000 THEN
+		RETURN;
+	END IF;
+	FOR r IN
+		SELECT q.name, q.sql, NOT w.used AS expect_refusal
+		FROM two_level_cases q, LATERAL sift.explain_why(q.sql) w
+		WHERE w.arm = 'two_level'
+		ORDER BY q.name
+	LOOP
+		got := explain_sift_has_two_level_refusal(r.sql);
+		IF got IS DISTINCT FROM r.expect_refusal THEN
+			RAISE EXCEPTION '%: EXPLAIN (SIFT) refusal expected %, got %', r.name, r.expect_refusal, got;
+		END IF;
+	END LOOP;
+END $$;
 
 -- Answer parity against stock PostgreSQL on the winning two-level query.
 CREATE TEMP TABLE sift_ans AS
@@ -128,7 +152,7 @@ SELECT count(*) AS diff_rows FROM (
   (TABLE pg_ans EXCEPT ALL TABLE sift_ans)
 ) d;
 
-DROP TABLE sift_ans, pg_ans;
+DROP TABLE sift_ans, pg_ans, two_level_cases;
 DROP FUNCTION explain_sift_has_two_level_refusal(text);
 DROP FUNCTION has_two_level(text);
 DROP TABLE gate;

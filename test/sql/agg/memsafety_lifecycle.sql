@@ -36,7 +36,19 @@ END $$;
 SET client_min_messages = notice;
 SET sift.explain_refusals = on;
 SELECT count(*) FROM (SELECT k, count(*) FROM ml GROUP BY k UNION ALL SELECT g, count(*) FROM generate_series(1, 2) g GROUP BY g) s;
-EXPLAIN (SIFT, INVALID_OPT) SELECT 1;
+DO $$
+BEGIN
+	IF current_setting('server_version_num')::int >= 180000 THEN
+		BEGIN
+			EXECUTE 'EXPLAIN (SIFT, INVALID_OPT) SELECT 1';
+			RAISE EXCEPTION 'expected invalid_opt error';
+		EXCEPTION WHEN syntax_error THEN
+			IF SQLERRM NOT LIKE '%invalid_opt%' THEN
+				RAISE;
+			END IF;
+		END;
+	END IF;
+END $$;
 -- the refusal of the next statement is its notice, not a note of the EXPLAIN that failed
 SELECT count(*) FROM (SELECT k, count(*) FROM ml GROUP BY k UNION ALL SELECT g, count(*) FROM generate_series(1, 2) g GROUP BY g) s;
 RESET sift.explain_refusals;

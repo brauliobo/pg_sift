@@ -100,7 +100,9 @@ BEGIN
     SET LOCAL sift.enable_scan = on;
     SET LOCAL sift.enable_col_scan = on;
     pr := pg_stat_get_xact_numscans('rule_key'::regclass);
-    EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON, SIFT) CREATE TEMP TABLE got AS ' || q INTO j;
+    EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON' ||
+            CASE WHEN current_setting('server_version_num')::int >= 180000 THEN ', SIFT' ELSE '' END ||
+            ') CREATE TEMP TABLE got AS ' || q INTO j;
     pr := pg_stat_get_xact_numscans('rule_key'::regclass) - pr;
     SELECT count(*) INTO d FROM ((TABLE wanted EXCEPT ALL TABLE got) UNION ALL (TABLE got EXCEPT ALL TABLE wanted)) x;
     IF d <> 0 THEN

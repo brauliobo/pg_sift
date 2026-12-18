@@ -119,7 +119,9 @@ BEGIN
             set_config('sift.enable_col_scan', 'on', true);
     probes := pg_stat_get_xact_numscans('catalog_rule_key'::regclass);
     rule_rows := pg_stat_get_xact_tuples_returned('catalog_rules'::regclass);
-    EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON, SIFT) CREATE TEMP TABLE got AS ' || q INTO j;
+    EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON' ||
+            CASE WHEN current_setting('server_version_num')::int >= 180000 THEN ', SIFT' ELSE '' END ||
+            ') CREATE TEMP TABLE got AS ' || q INTO j;
     probes := pg_stat_get_xact_numscans('catalog_rule_key'::regclass) - probes;
     rule_rows := pg_stat_get_xact_tuples_returned('catalog_rules'::regclass) - rule_rows;
     p := j #> '{0,Plan}';

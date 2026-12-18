@@ -9,6 +9,7 @@ Manifests (no PostgreSQL, no build):
   - every TESTING_REGRESS line of scripts/build/testing-regress{.mk,/*.mk} names a test (or a pattern with %) that test/sql has;
   - scripts/weights-*.tsv, scratch.tsv name no job twice (the loader keeps the last row, so the first one lied);
   - a regression test never sorts by a constant (`ORDER BY 1::text` casts the number 1, it names no column): its rows come out in scan order;
+  - a regression test never runs EXPLAIN (SIFT ...) without a server_version_num >= 180000 guard (PostgreSQL 17 has no extension EXPLAIN options);
   - a psql table header in test/expected is as wide as the dashes under it: psql pads a centered header with trailing spaces, and the test diffs byte for byte;
   - the output of a plain EXPLAIN in an expected file shows no SubPlan N or InitPlan N: PostgreSQL 19 names and numbers them per kind (SubPlan any_1, InitPlan expr_1),
     so the test reads the plan through regexp_replace(..., 'SubPlan ([a-z]+_)?\\d+', 'SubPlan', 'g') (InitPlan alike), or an alternate NAME_N.out holds the other spelling;
@@ -143,6 +144,8 @@ def check_cached_compares(root):
 
 
 CONSTANT_ORDER = re.compile(r'\bORDER BY \d+::', re.I)
+EXPLAIN_SIFT = re.compile(r'\bEXPLAIN\s*\([^)]*\bSIFT\b', re.I)
+SERVER_VERSION_GUARD = re.compile(r'\bserver_version_num\b', re.I)
 
 
 def check_constant_order(root):
@@ -154,6 +157,27 @@ def check_constant_order(root):
             with open(os.path.join(root, rel), encoding='utf-8', errors='replace') as fh:
                 errs += [f"{rel}:{n}: ORDER BY a cast number sorts by a constant, so the rows come in scan order: sort by the column itself "
                          "(e.g. `ORDER BY idx::text COLLATE \"C\"`)" for n, line in enumerate(fh, 1) if CONSTANT_ORDER.search(line)]
+    return sorted(errs)
+
+
+def check_explain_sift_guard(root):
+    errs = []
+    d = os.path.join(root, 'test/sql')
+    for r, _, files in os.walk(d):
+        for f in sorted(x for x in files if x.endswith('.sql')):
+            rel = os.path.relpath(os.path.join(r, f), root)
+            with open(os.path.join(root, rel), encoding='utf-8', errors='replace') as fh:
+                text = fh.read()
+            clean = re.sub(r'--[^\n]*', lambda m: ' ' * len(m.group(0)), text)
+            matches = list(EXPLAIN_SIFT.finditer(clean))
+            if not matches or SERVER_VERSION_GUARD.search(clean):
+                continue
+            exp_base = os.path.join(root, 'test/expected', os.path.relpath(os.path.join(r, f), d)[:-4])
+            if glob.glob(exp_base + '_[0-9].out'):
+                continue
+            for m in matches:
+                errs.append(f"{rel}:{line_of(clean, m)}: EXPLAIN (SIFT) is PostgreSQL 18+ only: guard it with "
+                            "current_setting('server_version_num')::int >= 180000 (do not delete the check)")
     return sorted(errs)
 
 
@@ -250,7 +274,7 @@ def check_harnesses(root, strict):
 
 def run(root, strict):
     tests = sql_tests(root)
-    errs = check_regress_times(root, tests) + check_testing_regress(root, tests) + check_weights(root) + check_pooled_taps(root) + check_cached_compares(root) + check_constant_order(root) + check_plan_labels(root) + check_table_headers(root)
+    errs = check_regress_times(root, tests) + check_testing_regress(root, tests) + check_weights(root) + check_pooled_taps(root) + check_cached_compares(root) + check_constant_order(root) + check_explain_sift_guard(root) + check_plan_labels(root) + check_table_headers(root)
     h_errs, notes = check_harnesses(root, strict)
     return errs + h_errs, notes
 
@@ -324,6 +348,13 @@ def selftest():
          {'test/t/x.sh': "#!/bin/bash\nq \"BEGIN\n PERFORM set_config('sift.enable_agg', 'off', true); EXECUTE q INTO n; END\"\n"}, False, {}, []),
         ('a sort by a constant', {'test/sql/a.sql': 'SELECT r::regclass FROM t ORDER BY 1::text;\n'}, False, {}, ['test/sql/a.sql:1: ORDER BY a cast number']),
         ('a sort by a column is fine', {'test/sql/a.sql': 'SELECT r::regclass FROM t ORDER BY 1, r::text COLLATE "C";\n'}, False, {}, []),
+        ('unguarded EXPLAIN (SIFT) in a SQL test', {'test/sql/a.sql': "EXECUTE 'EXPLAIN (ANALYZE, SIFT) SELECT 1';\n"}, False, {},
+         ['test/sql/a.sql:1: EXPLAIN (SIFT) is PostgreSQL 18+ only: guard it with current_setting']),
+        ('EXPLAIN (SIFT) guarded by server_version_num is fine',
+         {'test/sql/a.sql': "IF current_setting('server_version_num')::int >= 180000 THEN\n  EXECUTE 'EXPLAIN (SIFT, COSTS OFF) SELECT 1';\nEND IF;\n"}, False, {}, []),
+        ('EXPLAIN (SIFT) in a comment is fine', {'test/sql/a.sql': '-- EXPLAIN (SIFT) needs PG18\nSELECT 1;\n'}, False, {}, []),
+        ('EXPLAIN (SIFT) with an alternate expected file is fine',
+         {'test/sql/a.sql': 'EXPLAIN (SIFT, COSTS OFF) SELECT 1;\n', 'test/expected/a.out': '', 'test/expected/a_1.out': ''}, False, {}, []),
         ('a SubPlan number in a plain EXPLAIN', {'test/expected/a.out': 'EXPLAIN (COSTS OFF) SELECT 1;\n QUERY PLAN\n Result\n   SubPlan 1\n(2 rows)\n'}, False, {},
          ['test/expected/a.out:4: a plain EXPLAIN shows SubPlan 1']),
         ('an InitPlan number in a plain EXPLAIN', {'test/expected/a.out': 'EXPLAIN SELECT 1;\n Result\n   InitPlan 2\n(2 rows)\n'}, False, {},

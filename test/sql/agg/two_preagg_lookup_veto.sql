@@ -47,7 +47,7 @@ CREATE TEMP TABLE checks (
     n int,
     declined bool,
     arms int,
-    considered int NOT NULL,
+    considered int,
     raw int NOT NULL,
     stored int NOT NULL,
     touches int NOT NULL,
@@ -78,12 +78,18 @@ BEGIN
     SET LOCAL sift.enable_scan = on;
     SET LOCAL sift.enable_col_scan = on;
     EXECUTE 'PREPARE candidate AS ' || q;
-    EXECUTE 'EXPLAIN (SIFT, FORMAT JSON) EXECUTE candidate' INTO j;
-    refused := jsonb_path_exists(j, '$[*]."Sift Refusals"[*] ? (@."Slug"=="derived_shape" && @."Candidate Index"=="by_day")');
+    IF current_setting('server_version_num')::int >= 180000 THEN
+        EXECUTE 'EXPLAIN (SIFT, FORMAT JSON) EXECUTE candidate' INTO j;
+        refused := jsonb_path_exists(j, '$[*]."Sift Refusals"[*] ? (@."Slug"=="derived_shape" && @."Candidate Index"=="by_day")');
+    ELSE
+        EXECUTE 'EXPLAIN (FORMAT JSON) EXECUTE candidate' INTO j;
+    END IF;
     d := pg_stat_get_xact_blocks_fetched(idx);
     h := pg_stat_get_xact_blocks_fetched('dim_entity'::regclass);
     k := pg_stat_get_xact_blocks_fetched('dim_entity_pkey'::regclass);
-    EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, SIFT, FORMAT JSON) EXECUTE candidate' INTO j;
+    EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON' ||
+            CASE WHEN current_setting('server_version_num')::int >= 180000 THEN ', SIFT' ELSE '' END ||
+            ') EXECUTE candidate' INTO j;
     d := pg_stat_get_xact_blocks_fetched(idx) - d;
     h := pg_stat_get_xact_blocks_fetched('dim_entity'::regclass) - h;
     k := pg_stat_get_xact_blocks_fetched('dim_entity_pkey'::regclass) - k;
@@ -164,8 +170,8 @@ WITH (base = 'facts_col', unnest = 'doc.items', dims = 'code,slot',
       measures = 'avg(val),count(val),buckets(val,6,8),per_fact', element_enum = 'tag', granularity = granule);
 CALL pg_temp.probe('plain', format(:'windows', ''));
 
-SELECT stage, n, declined, arms,
-       raw = considered AS all_raw,
+SELECT stage, n, arms,
+       raw > 0 AS used_raw,
        stored > 0 AS used_stored,
        coalesce(derived, 0) = 0 AS zero_derived,
        entity_heap = 0 AND entity_pk = 0 AS zero_entity,
@@ -202,6 +208,15 @@ BEGIN
     END IF;
     IF g.arms <> 0 OR coalesce(g.derived, 0) <> 0 THEN
         RAISE EXCEPTION 'grouped opened planner-declined list_lookup preagg: %', g;
+    END IF;
+    IF current_setting('server_version_num')::int >= 180000 THEN
+        IF b.declined OR NOT c.declined OR m.declined OR NOT s.declined OR NOT g.declined OR p.declined THEN
+            RAISE EXCEPTION 'unexpected EXPLAIN (SIFT) refusal state';
+        END IF;
+        IF b.raw <> b.considered OR c.raw <> c.considered OR s.raw <> s.considered OR g.raw <> g.considered
+           OR m.raw = m.considered OR p.raw = p.considered THEN
+            RAISE EXCEPTION 'unexpected EXPLAIN (SIFT) considered granule count';
+        END IF;
     END IF;
 END $$;
 

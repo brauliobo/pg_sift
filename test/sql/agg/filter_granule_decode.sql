@@ -90,7 +90,9 @@ BEGIN
         SET LOCAL sift.enable_agg = on;
         SET LOCAL sift.enable_col_scan = on;
         SET LOCAL sift.enable_scan = on;
-        EXECUTE 'EXPLAIN (ANALYZE, SIFT, BUFFERS, TIMING OFF, FORMAT JSON) CREATE TEMP TABLE actual AS ' || q INTO p;
+        EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON' ||
+                CASE WHEN current_setting('server_version_num')::int >= 180000 THEN ', SIFT' ELSE '' END ||
+                ') CREATE TEMP TABLE actual AS ' || q INTO p;
         IF EXISTS ((TABLE expected EXCEPT ALL TABLE actual) UNION ALL (TABLE actual EXCEPT ALL TABLE expected))
            OR (SELECT count(*) FROM actual) <> 13
            OR (t.label = 'nullable' AND EXISTS (SELECT FROM actual WHERE k > 41))
@@ -114,13 +116,26 @@ END $$;
 
 SELECT a.label,
        a.raw,
-       a.stored,
-       a.decoded <= b.decoded * a.raw / b.raw AS within_live_bytes,
-       CASE WHEN a.label = 'partial' THEN a.decoded > b.decoded * a.raw / b.raw ELSE true END AS partial_decoded_filter
+       a.stored
 FROM probes a
-CROSS JOIN probes b
-WHERE b.label = 'bare'
 ORDER BY a.label;
+
+DO $$
+DECLARE bad text;
+BEGIN
+    IF current_setting('server_version_num')::int < 180000 THEN
+        RETURN;
+    END IF;
+    SELECT string_agg(a.label, ', ' ORDER BY a.label) INTO bad
+    FROM probes a
+    CROSS JOIN probes b
+    WHERE b.label = 'bare'
+      AND ((a.label = 'partial' AND NOT (a.decoded > b.decoded * a.raw / b.raw))
+           OR (a.label <> 'partial' AND NOT (a.decoded <= b.decoded * a.raw / b.raw)));
+    IF bad IS NOT NULL THEN
+        RAISE EXCEPTION 'unexpected decoded bytes for: %', bad;
+    END IF;
+END $$;
 
 ROLLBACK;
 DROP TABLE pg_temp.pulses;
