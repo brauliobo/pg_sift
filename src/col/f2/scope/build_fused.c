@@ -320,13 +320,13 @@ scope_drop(FuseHdr *h, int s)
 	sift_f2_scope_refreshes.fused_declined++;
 }
 
-/* The builder of one scope of one participant: what the parts each participant writes keep (up to 128 MB a participant, a quarter at most) left to the builders */
+/* The builder of one scope of one participant: what the parts each participant writes keep (up to 128 MB a participant, a quarter at most) and the pairs of the header leave to the builders */
 static uint64
-fuse_builder_budget(uint64 total, int nparticipants, int nscopes)
+fuse_builder_budget(uint64 total, Size header, int nparticipants, int nscopes)
 {
-	const uint64 parts = Min(total / 4, (uint64) nparticipants * (UINT64CONST(128) << 20));
+	const uint64 parts = Min(total / 4, (uint64) nparticipants * (UINT64CONST(128) << 20)) + header;
 
-	return Max((total - parts) / Max(nparticipants * nscopes, 1), (uint64) BLCKSZ * 16);
+	return Max((total > parts ? total - parts : 0) / Max(nparticipants * nscopes, 1), (uint64) BLCKSZ * 16);
 }
 
 bool
@@ -360,7 +360,7 @@ sift_f2_scope_fuse_decide(SiftF2ScopeFuse *fz, const SiftBuildSharedCodecs *code
 	SIFT_INVARIANT(nparticipants >= 1 && nparticipants <= fz->h->max_participants,
 				   "scope fused build: %d participants exceed %d slots", nparticipants, fz->h->max_participants);
 	fz->h->nparticipants = nparticipants;
-	fz->h->mem_budget = fuse_builder_budget(fz->h->scope[0].spec.mem_budget, nparticipants, fz->h->nscopes);
+	fz->h->mem_budget = fuse_builder_budget(fz->h->scope[0].spec.mem_budget, fz->size, nparticipants, fz->h->nscopes);
 	return true;
 }
 
@@ -477,6 +477,7 @@ worker_builders_init(SiftF2ScopeFuse *fz, SiftF2Store *store)
 	MemoryContext old;
 
 	fz->bcx = sift_mem_allocset_create(fz->cx, "sift scope fused builders");
+	sift_mem_init_sub(&fz->mem, "scope_inline", fz->bcx, false, fz->h->mem_budget * fz->h->nscopes);
 	old = MemoryContextSwitchTo(fz->bcx);
 	fz->wb = palloc0((sizeof(FuseBuilder) + sizeof(int)) * fz->h->nscopes);
 	fz->flush_order = (int *) (fz->wb + fz->h->nscopes);
@@ -501,6 +502,7 @@ worker_builders_init(SiftF2ScopeFuse *fz, SiftF2Store *store)
 		spec.mem_budget = fz->h->mem_budget;
 		spec.pool_limit = sift_scope_inline_pool_cap((uint64) sift_mem_pool_cap(fz->h->mem_budget, 8));
 		spec.no_opt_streams = true;
+		spec.envelope = &fz->mem;
 		wb->b = sift_scope_build_begin(&spec, &wb->pm);
 		sift_scope_build_ring_order(wb->b, &wb->ring_order);
 		sift_f2s_dims_seed(wb->b, &wb->dim_plan);
@@ -545,6 +547,7 @@ sift_f2_scope_fuse_part(SiftF2ScopeFuse *fz, int range, uint64 part_id, const Si
 	{
 		if (fz->wb == NULL)
 			worker_builders_init(fz, store);
+		MemoryContextSetParent(cx, fz->bcx);
 		for (int s = 0; s < fz->h->nscopes; s++)
 			fuse_feed(fz, store, s, range, part_id, d, part);
 	}
@@ -566,6 +569,7 @@ builders_close(SiftF2ScopeFuse *fz, bool unwind)
 	fz->flush_order = NULL;
 	for (int s = 0; unwind && wb != NULL && s < fz->h->nscopes; s++)
 		sift_scope_build_abort(wb[s].b);
+	sift_mem_end(&fz->mem);
 	MemoryContextDelete(bcx);
 }
 

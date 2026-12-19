@@ -2,9 +2,10 @@
 # A scope summary build over 32,768 members, three text dimensions and wildcard JSON measures holds its whole envelope (pairs, scan, builder, output)
 # within maintenance_work_mem at 4MB and 128MB with zero and two requested helpers: the builder admits its keys into what the rest of the build leaves.
 # Every build visits each physical granule once, spills and reloads to the same answers as PostgreSQL, packs to a bounded size and verifies.
+# At 4MB the summaries written with the parts of a sift_col build stay within what the parts leave them.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 if [[ ${SIFT_FORMAT:-2} == 1 || -z ${SIFT_TESTING:-} ]]; then echo '1..0 # SKIP Format 2 testing only'; exit 0; fi
-plan 6
+plan 7
 node_init env 0 "autovacuum = off
 sift.async_maintenance = off
 min_parallel_table_scan_size = 0
@@ -79,4 +80,19 @@ check "packed summaries stay within 1/8 of the unconstrained serial one (${packe
 ok=1
 for b in 4MB/0 4MB/2 128MB/0 128MB/2; do [[ ${diffs[$b]} == 0 && ${chk[$b]} == 0 ]] || ok=0; done
 check "every build answers as PostgreSQL and verifies" test "$ok" = 1
+
+inline=$(sql env "SET maintenance_work_mem='4MB'" "SET max_parallel_maintenance_workers=0" \
+	"SET sift.test_limits='f2_granule_rows=128,rowbuf_rows=1024'" \
+	"CREATE TABLE wide AS SELECT i id,1+i%32768 m,date '2025-01-01'+i%31 AS day,i%5 kind,'v'||i%250 a,i%17 x,i%19 y FROM generate_series(1,200000) i" \
+	"VACUUM (FREEZE,ANALYZE) wide" "SELECT count(*) FROM sift._test_mem_highwater(true)" \
+	"CREATE INDEX wide_scoped ON wide USING sift_col(id,m,day,kind,a,x,y) WITH(key_order='m,id',scope='k: m -> links(m,k)')" \
+	"SELECT concat_ws(' ',(SELECT max(peak) FROM sift._test_mem_highwater(false) WHERE scope IN ('scope_inline','scope_build')),
+		(regexp_match(sift._test_f2_scope_info('wide_scoped',0),'fused=([0-9]+)'))[1],(SELECT count(*) FROM sift.check('wide_scoped',true)))" | tail -1) ||
+	bail "inline build failed"
+read -r inline_peak inline_fused inline_chk <<<"$inline"
+share=$((4194304 * 3 / 4))
+diag "inline: peak=$inline_peak share=$share fused=$inline_fused check=$inline_chk"
+check "summaries written with the parts hold within the $share B the parts leave them ($inline_peak B)" \
+	test "$inline_fused" = 1 -a "$inline_peak" -le "$share" -a "$inline_chk" = 0
+
 finish

@@ -92,6 +92,7 @@ struct SiftF2ScopeFuse
 	BufFile   **local;
 	MemoryContext cx;			/* where local[] and bcx live: the build's */
 	MemoryContext bcx;			/* persistent per-participant SiftScopeBuild contexts until flush/end */
+	SiftMemTracker mem;			/* over bcx: the builders of this participant and the part they read share it */
 	FuseBuilder *wb;			/* [nscopes]: persistent builders of this participant (NULL until first part) */
 	int		   *flush_order;	/* [nscopes]: scope indices sorted by ascending pm.nkeys */
 	Snapshot	snap;
