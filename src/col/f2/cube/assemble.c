@@ -89,6 +89,7 @@ sift_plan_drops_ex(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec,
 	sift_refresh_kept_spool(job, p);
 	repair_outputs_keep(p);
 	MemoryContextDelete(repair_cx);
+	sift_scope_meta_trim(old);
 	for (uint32 i = 0; i < p->old->l1_count; i++)
 	{
 		const SiftScopeL1Node *nd = sift_scope_node_at(old, p->old->l1_first + i, &(SiftScopeL1Node) {0});
@@ -442,6 +443,7 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 		}
 		MemoryContextSwitchTo(prev_cx);
 		MemoryContextReset(key_cx);
+		sift_scope_meta_trim(old);
 	}
 	if (track_pcontrib)
 		sift_pcw_finish(&pcw, job->spec.shape, job->spec.time_leaf >= 0, (old->hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0, true, &em.part_contrib);

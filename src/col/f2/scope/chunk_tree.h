@@ -302,6 +302,7 @@ struct ScopeChunkReader
 	bool		verify;			/* sift.check: every byte is read from the pages and checked, none from the cache of the server */
 	bool		no_put;			/* maintenance refresh: read from cache on hit, do not insert and evict query-warmed entries */
 	uint64		lru_clock;
+	uint64		trim_clock;		/* lru_clock at the last trim: a slot used at or before it was not read since */
 	uint64		idx_clock;
 	uint32		nlru;			/* the slots of lru in use */
 	ScopeSubLruSlot lru[SIFT_SCOPE_SUB_LRU_SLOTS];

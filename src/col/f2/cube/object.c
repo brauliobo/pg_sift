@@ -175,6 +175,13 @@ static bool topk_unpack(SiftScopeMeta *m, bool lz4)
 }
 
 void
+sift_scope_meta_trim(const SiftScopeMeta *m)
+{
+	if (m->chunk_trim != NULL && m->chunk_reader != NULL)
+		m->chunk_trim(m->chunk_reader);
+}
+
+void
 sift_scope_meta_close(SiftScopeMeta *m)
 {
 	if (m->hot_unpin != NULL && m->hot_pin != NULL)

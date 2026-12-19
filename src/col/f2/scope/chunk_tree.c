@@ -789,6 +789,20 @@ sift_ctree_close(void *arg)
 }
 
 static void
+sift_ctree_trim(void *arg)
+{
+	ScopeChunkReader *r = arg;
+
+	for (uint32 s = 0; s < SIFT_SCOPE_SUB_LRU_SLOTS; s++)
+		if (r->lru[s].bytes != NULL && r->lru[s].used <= r->trim_clock)
+		{
+			pfree(r->lru[s].bytes);
+			r->lru[s] = (ScopeSubLruSlot) {0};
+		}
+	r->trim_clock = r->lru_clock;
+}
+
+static void
 sift_ctree_set_rel(void *arg, void *rel)
 {
 	ScopeChunkReader *r = arg;
@@ -973,6 +987,7 @@ sift_scope_ctree_open(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint
 	m->chunk_reader = r;
 	m->chunk_close = sift_ctree_close;
 	m->chunk_rebind = sift_ctree_set_rel;
+	m->chunk_trim = sift_ctree_trim;
 	return true;
 }
 
