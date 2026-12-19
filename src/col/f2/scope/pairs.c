@@ -21,6 +21,7 @@
 #include "col/ixscan.h"
 #include "col/scope/scope.h"
 
+#include "col/f2/cube/pair_ckpt.h"
 #include "col/f2/cube/probe.h"
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/mem.h"
@@ -476,6 +477,31 @@ edited_two_hop(SiftF2ScopeParts *p, const SiftScopePairMap *object)
 	return patch_with(object, p->pair_changed, p->npair_changed, now == NULL ? palloc(sizeof(*now)) : now, n);
 }
 
+/*
+ * The pairs of a keyed read whose summary keeps the exact pairs it was built from: the object is that checkpoint, read member by member, and the pairs now are the checkpoint with the
+ * members the journal names probed in the pair relations; no map of the live pairs. Both are seen through the keys of the read, whose ordinals stay put from one member to the next.
+ * NULL for a read of every key, a summary without an exact checkpoint, or edited members that cannot be probed.
+ */
+static SiftScopePairMap *
+checkpoint_pairs(SiftF2ScopeParts *p)
+{
+	const SiftScopeSection *ckpt = &p->meta->pair_ckpt_v2;
+	SiftScopePairMap *edits = NULL;
+
+	if (p->nfkeys == 0 || p->sc->mem != NULL || ckpt->len == 0 || !sift_pck2_exact(ckpt))
+		return NULL;
+	p->pair_changed = p->changed;
+	p->npair_changed = p->nchanged;
+	if (p->nchanged > 0 && (edits = sift_f2s_probe_edited(p)) == NULL)
+		return NULL;
+	p->pair_unknown = NULL;
+	p->npair_unknown = 0;
+	p->pm_object = sift_spm_probed_subset(sift_pck2_overlay_pairmap(ckpt, NULL, NULL, 0, p->meta->hdr.nkeys), p->fkeys, p->nfkeys);
+	if (edits == NULL)
+		return p->pm_object;
+	return sift_spm_probed_subset(sift_pck2_overlay_pairmap(ckpt, edits, p->changed, p->nchanged, p->meta->hdr.nkeys), p->fkeys, p->nfkeys);
+}
+
 SiftScopePairMap *
 sift_f2s_object_pairs(SiftF2ScopeParts *p)
 {
@@ -505,7 +531,7 @@ sift_f2s_object_pairs(SiftF2ScopeParts *p)
 		else
 			pm = edited_two_hop(p, p->pm_object);
 	}
-	else
+	else if ((pm = checkpoint_pairs(p)) == NULL)
 	{
 		bool		exact_obj = false;
 		SiftScopePairMap *obj_pm;
