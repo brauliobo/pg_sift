@@ -139,27 +139,33 @@ def run_proof(repo: Path, base: str, out_dir: Path) -> int:
     try:
         for fmt in formats:
             old_dir = out_dir / f"old-{fmt}"
+            old_dir_b = out_dir / f"old-{fmt}-b"
             new_dir = out_dir / f"new-{fmt}"
-            subprocess.run(
-                [
-                    sys.executable,
-                    "-I",
-                    str(repo / "scripts/ci/coverage-equivalence.py"),
-                    "measure",
-                    "--repo",
-                    str(base_wt),
-                    "--out-dir",
-                    str(old_dir),
-                    "--cache-dir",
-                    str(out_dir / f"cache-old-{fmt}"),
-                    "--tmp-dir",
-                    str(out_dir / f"tmp-old-{fmt}"),
-                    "--format",
-                    fmt,
-                    *old_sql,
-                ],
-                check=True,
-            )
+            old_cache = out_dir / f"cache-old-{fmt}"
+            for base_out, base_tmp in (
+                (old_dir, out_dir / f"tmp-old-{fmt}"),
+                (old_dir_b, out_dir / f"tmp-old-{fmt}-b"),
+            ):
+                subprocess.run(
+                    [
+                        sys.executable,
+                        "-I",
+                        str(repo / "scripts/ci/coverage-equivalence.py"),
+                        "measure",
+                        "--repo",
+                        str(base_wt),
+                        "--out-dir",
+                        str(base_out),
+                        "--cache-dir",
+                        str(old_cache),
+                        "--tmp-dir",
+                        str(base_tmp),
+                        "--format",
+                        fmt,
+                        *old_sql,
+                    ],
+                    check=True,
+                )
             subprocess.run(
                 [
                     sys.executable,
@@ -196,6 +202,10 @@ def run_proof(repo: Path, base: str, out_dir: Path) -> int:
                     *new_sql,
                     "--variant",
                     f"{fmt}:default",
+                    "--baseline-a",
+                    str(old_dir),
+                    "--baseline-b",
+                    str(old_dir_b),
                     "--witness-dir",
                     str(out_dir / "witnesses"),
                     "--enforce",
@@ -279,6 +289,117 @@ def selftest(repo: Path) -> int:
         assert check_gate("success", [("pg18", True, "skipped")]), "skipped scheduled pg18 must fail gate"
         assert check_gate("success", [("sanitizers", True, "failure")]), "failed sanitizers must fail gate"
         assert not check_gate("success", [("pg18", True, "success"), ("pg17", False, "skipped")]), "valid gate should pass"
+
+        # 5. run_proof profiles base twice (shared cache) and passes --baseline-a/--baseline-b
+        log_path = root / "ce-calls.jsonl"
+        mode_path = root / "ce-mode.txt"
+        real_ce = repo / "scripts/ci/coverage-equivalence.py"
+        stub = fx / "scripts/ci/coverage-equivalence.py"
+        stub.write_text(
+            f"""#!/usr/bin/env python3
+import json, os, subprocess, sys
+from pathlib import Path
+
+LOG = Path({str(log_path)!r})
+MODE = Path({str(mode_path)!r})
+REAL_CE = {str(real_ce)!r}
+
+def rec(stable_cnt, unstable_cnt):
+    return "\\n".join([
+        json.dumps({{
+            "format_version": "2",
+            "data_file": "src/core/cache_slot.gcda",
+            "files": [{{
+                "file": "src/core/cache_slot.c",
+                "functions": [{{"name": "cache_get", "execution_count": 1}}],
+                "lines": [{{"line_number": 10, "count": 1, "function_name": "cache_get", "branches": [
+                    {{"count": stable_cnt, "source_block_id": 1, "destination_block_id": 2}},
+                ]}}],
+            }}],
+        }}),
+        json.dumps({{
+            "format_version": "2",
+            "data_file": "src/core/cache_slot.gcda",
+            "files": [{{
+                "file": "src/core/cacheindex.h",
+                "functions": [],
+                "lines": [{{"line_number": 12, "count": 1, "branches": [
+                    {{"count": unstable_cnt, "source_block_id": 3, "destination_block_id": 4}},
+                ]}}],
+            }}],
+        }}),
+    ]) + "\\n"
+
+argv = sys.argv[1:]
+with LOG.open("a", encoding="utf-8") as fh:
+    fh.write(json.dumps(argv) + "\\n")
+
+if argv[0] == "measure":
+    out_dir = Path(argv[argv.index("--out-dir") + 1])
+    fmt_idx = argv.index("--format")
+    tests = argv[fmt_idx + 2:]
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "meta.json").write_text(
+        json.dumps({{"pg_version": "PostgreSQL 18.7", "gcov_version": "gcov 16.2.1", "gcno_count": 4}}),
+        encoding="utf-8",
+    )
+    mode = MODE.read_text(encoding="utf-8").strip()
+    name = out_dir.name
+    if name.startswith("old-") and not name.endswith("-b"):
+        body = rec(1, 1)
+    elif name.startswith("old-") and name.endswith("-b"):
+        body = rec(1, 0)
+    elif mode == "unstable-only":
+        body = rec(1, 0)
+    else:
+        body = rec(0, 0)
+    for t in tests:
+        p = out_dir / "profiles" / f"{{t}}.jsonl"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(body, encoding="utf-8")
+    sys.exit(0)
+
+res = subprocess.run([sys.executable, "-I", REAL_CE, *argv], check=False)
+sys.exit(res.returncode)
+""",
+            encoding="utf-8",
+        )
+
+        # 5a. Base-unstable-only gap -> exits 0 with ::warning naming edge, two base measures sharing cache
+        mode_path.write_text("unstable-only", encoding="utf-8")
+        r_unst = subprocess.run(
+            [sys.executable, "-I", str(repo / "scripts/ci/proof.py"), "run",
+             "--base", base_sha, "--out-dir", str(root / "out-unst"), "--repo", str(fx)],
+            capture_output=True, text=True, check=False,
+        )
+        assert r_unst.returncode == 0, f"unstable-only proof run should exit 0: rc={r_unst.returncode} stderr={r_unst.stderr}"
+        assert "::warning::" in r_unst.stderr and "src/core/cacheindex.h:12" in r_unst.stderr, (
+            f"missing ::warning naming unstable edge: {r_unst.stderr!r}"
+        )
+        calls = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
+        f2_base_measures = [
+            c for c in calls
+            if c[0] == "measure" and c[c.index("--format") + 1] == "f2"
+            and Path(c[c.index("--out-dir") + 1]).name.startswith("old-f2")
+        ]
+        assert len(f2_base_measures) == 2, f"expected 2 base measure calls for f2, got {len(f2_base_measures)}"
+        assert (
+            f2_base_measures[0][f2_base_measures[0].index("--cache-dir") + 1]
+            == f2_base_measures[1][f2_base_measures[1].index("--cache-dir") + 1]
+        ), "second base measure should reuse base cache-dir"
+        cmp_calls = [c for c in calls if c[0] == "compare-profiles"]
+        assert cmp_calls and all("--baseline-a" in c and "--baseline-b" in c for c in cmp_calls), (
+            f"compare-profiles missing --baseline-a/--baseline-b: {cmp_calls}"
+        )
+
+        # 5b. Stable loss even with baselines -> exits non-zero
+        mode_path.write_text("stable-loss", encoding="utf-8")
+        r_fail = subprocess.run(
+            [sys.executable, "-I", str(repo / "scripts/ci/proof.py"), "run",
+             "--base", base_sha, "--out-dir", str(root / "out-fail"), "--repo", str(fx)],
+            capture_output=True, text=True, check=False,
+        )
+        assert r_fail.returncode != 0, "stable loss proof run must exit non-zero"
 
     print("proof selftest: ok")
     return 0

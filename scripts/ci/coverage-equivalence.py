@@ -619,6 +619,37 @@ def measure_raw_profiles(
     return out_dir
 
 
+def _load_baseline(path: str, tests: List[str]) -> Dict[str, Set[Tuple[Any, ...]]]:
+    if os.path.isdir(path):
+        return union_coverage_sets(
+            load_profile_file(os.path.join(path, 'profiles', f'{t}.jsonl')) for t in tests
+        )
+    return load_profile_file(path)
+
+
+def _format_unstable_warning(variant: str, result: Dict[str, Any]) -> str:
+    counts = result['counts']
+    sample = result['unstable_missing_sample']
+    parts = [
+        f'{e[1]}:{e[3]}({e[2]} {e[4]}->{e[5]}#{e[6]})'
+        for e in sample.get('edges', [])
+    ]
+    if not parts:
+        for kind in ('lines', 'functions'):
+            for item in sample.get(kind, []):
+                parts.append(':'.join(str(x) for x in item))
+    total_edges = counts['edges']['missing_unstable']
+    total_lines = counts['lines']['missing_unstable']
+    total_funcs = counts['functions']['missing_unstable']
+    shown = ', '.join(parts)
+    if total_edges > len(sample.get('edges', [])):
+        shown += f', ... (+{total_edges - len(sample.get("edges", []))} more)'
+    return (
+        f'::warning::coverage-equivalence ({variant}): INCONCLUSIVE with base-unstable gaps only '
+        f'(edges={total_edges}, lines={total_lines}, functions={total_funcs}): {shown}'
+    )
+
+
 def _cmd_compare_profiles(args: argparse.Namespace) -> int:
     old_meta = json.load(open(os.path.join(args.old_dir, 'meta.json'), encoding='utf-8'))
     new_meta = json.load(open(os.path.join(args.new_dir, 'meta.json'), encoding='utf-8'))
@@ -631,8 +662,8 @@ def _cmd_compare_profiles(args: argparse.Namespace) -> int:
 
     repeat_delta = None
     if args.baseline_a and args.baseline_b:
-        ba = load_profile_file(args.baseline_a)
-        bb = load_profile_file(args.baseline_b)
+        ba = _load_baseline(args.baseline_a, args.old_tests)
+        bb = _load_baseline(args.baseline_b, args.old_tests)
         repeat_delta = compute_repeat_delta(ba, bb)
 
     result = compare_coverage_sets(old_union, new_union, repeat_delta=repeat_delta)
@@ -656,8 +687,12 @@ def _cmd_compare_profiles(args: argparse.Namespace) -> int:
         report['witness_path'] = witness_path
 
     print(json.dumps(report, indent=2, sort_keys=True))
-    if args.enforce and result['verdict'] != 'PASS':
-        return 1
+    if args.enforce:
+        if result['verdict'] == 'FAIL':
+            return 1
+        if result['verdict'] == 'INCONCLUSIVE':
+            print(_format_unstable_warning(args.variant, result), file=sys.stderr)
+            return 0
     return 0
 
 
@@ -671,8 +706,8 @@ def main(argv: List[str]) -> int:
     p_cmp.add_argument('--old-tests', nargs='+', required=True)
     p_cmp.add_argument('--new-tests', nargs='+', required=True)
     p_cmp.add_argument('--variant', default='f2:default')
-    p_cmp.add_argument('--baseline-a', default=None, help='repeat baseline run 1 .jsonl')
-    p_cmp.add_argument('--baseline-b', default=None, help='repeat baseline run 2 .jsonl')
+    p_cmp.add_argument('--baseline-a', default=None, help='repeat baseline run 1 .jsonl or profile dir')
+    p_cmp.add_argument('--baseline-b', default=None, help='repeat baseline run 2 .jsonl or profile dir')
     p_cmp.add_argument('--witness-dir', default=None, help='directory for compressed .json.gz witness')
     p_cmp.add_argument('--witness-name', default=None)
     p_cmp.add_argument('--report-only', action='store_true', default=True)

@@ -338,7 +338,123 @@ def main() -> int:
              '--old-tests', 'agg/w', '--new-tests', 'agg/w', '--enforce'],
             capture_output=True, text=True, check=False,
         )
-        check('enforce_cli_fails', r_enf.returncode == 1, f'rc={r_enf.returncode}')
+        check(
+            'enforce_cli_fails',
+            r_enf.returncode == 1 and '::warning::' not in r_enf.stderr,
+            f'rc={r_enf.returncode} stderr={r_enf.stderr}',
+        )
+
+        # Repeat-baseline CLI semantics under --enforce:
+        # base_b drops only the header edge (simulating a base-unstable edge);
+        # stable .c edge remains in both baseline runs.
+        jsonl_header_only_missing = [
+            _gcov_record(
+                'src/agg/plan_id.gcda',
+                'src/agg/plan_id.c',
+                [{'name': 'eval_width', 'execution_count': 3}],
+                [
+                    {'line_number': 42, 'count': 3, 'function_name': 'eval_width', 'branches': [
+                        {'count': 2, 'source_block_id': 1, 'destination_block_id': 2},
+                        {'count': 1, 'source_block_id': 1, 'destination_block_id': 3},
+                    ]},
+                ],
+            ),
+            _gcov_record(
+                'src/agg/plan_id.gcda',
+                'src/agg/plan_id.h',
+                [],
+                [
+                    {'line_number': 15, 'count': 1, 'branches': [
+                        {'count': 0, 'source_block_id': 4, 'destination_block_id': 5},
+                    ]},
+                ],
+            ),
+        ]
+        old_dir_b = os.path.join(d, 'old_prof_b')
+        new_dir_unst = os.path.join(d, 'new_prof_unst')
+        os.makedirs(os.path.join(old_dir_b, 'profiles/agg'))
+        os.makedirs(os.path.join(new_dir_unst, 'profiles/agg'))
+        with open(os.path.join(old_dir_b, 'meta.json'), 'w', encoding='utf-8') as fh:
+            json.dump(meta, fh)
+        with open(os.path.join(new_dir_unst, 'meta.json'), 'w', encoding='utf-8') as fh:
+            json.dump(meta, fh)
+        with open(os.path.join(old_dir_b, 'profiles/agg/w.jsonl'), 'w', encoding='utf-8') as fh:
+            fh.write('\n'.join(jsonl_header_only_missing) + '\n')
+        with open(os.path.join(new_dir_unst, 'profiles/agg/w.jsonl'), 'w', encoding='utf-8') as fh:
+            fh.write('\n'.join(jsonl_header_only_missing) + '\n')
+
+        # 1) Base-unstable-only gap (file baselines) -> exit 0 + GitHub ::warning naming the edge
+        r_unst_file = subprocess.run(
+            [sys.executable, '-I', ce_script, 'compare-profiles',
+             '--old-dir', old_dir, '--new-dir', new_dir_unst,
+             '--old-tests', 'agg/w', '--new-tests', 'agg/w',
+             '--baseline-a', os.path.join(old_dir, 'profiles/agg/w.jsonl'),
+             '--baseline-b', os.path.join(old_dir_b, 'profiles/agg/w.jsonl'),
+             '--enforce'],
+            capture_output=True, text=True, check=False,
+        )
+        unst_file_json = json.loads(r_unst_file.stdout) if r_unst_file.stdout.strip().startswith('{') else {}
+        check(
+            'enforce_unstable_only_warns_file',
+            r_unst_file.returncode == 0
+            and unst_file_json.get('result', {}).get('verdict') == 'INCONCLUSIVE'
+            and '::warning::' in r_unst_file.stderr
+            and 'src/agg/plan_id.h:15' in r_unst_file.stderr,
+            f'rc={r_unst_file.returncode} stderr={r_unst_file.stderr!r}',
+        )
+
+        # 2) Base-unstable-only gap (directory baselines) -> exit 0 + GitHub ::warning naming the edge
+        r_unst_dir = subprocess.run(
+            [sys.executable, '-I', ce_script, 'compare-profiles',
+             '--old-dir', old_dir, '--new-dir', new_dir_unst,
+             '--old-tests', 'agg/w', '--new-tests', 'agg/w',
+             '--baseline-a', old_dir, '--baseline-b', old_dir_b,
+             '--enforce'],
+            capture_output=True, text=True, check=False,
+        )
+        unst_dir_json = json.loads(r_unst_dir.stdout) if r_unst_dir.stdout.strip().startswith('{') else {}
+        check(
+            'enforce_unstable_only_warns_dir',
+            r_unst_dir.returncode == 0
+            and unst_dir_json.get('result', {}).get('verdict') == 'INCONCLUSIVE'
+            and '::warning::' in r_unst_dir.stderr
+            and 'src/agg/plan_id.h:15' in r_unst_dir.stderr,
+            f'rc={r_unst_dir.returncode} stderr={r_unst_dir.stderr!r}',
+        )
+
+        # 3) Stable loss alongside unstable edge -> exit 1 (FAIL, no warning)
+        r_stable = subprocess.run(
+            [sys.executable, '-I', ce_script, 'compare-profiles',
+             '--old-dir', old_dir, '--new-dir', new_dir,
+             '--old-tests', 'agg/w', '--new-tests', 'agg/w',
+             '--baseline-a', old_dir, '--baseline-b', old_dir_b,
+             '--enforce'],
+            capture_output=True, text=True, check=False,
+        )
+        stable_json = json.loads(r_stable.stdout) if r_stable.stdout.strip().startswith('{') else {}
+        check(
+            'enforce_stable_loss_with_baselines_fails',
+            r_stable.returncode == 1
+            and stable_json.get('result', {}).get('verdict') == 'FAIL'
+            and stable_json.get('result', {}).get('counts', {}).get('edges', {}).get('missing_repeatable') == 1
+            and '::warning::' not in r_stable.stderr,
+            f'rc={r_stable.returncode} stderr={r_stable.stderr!r}',
+        )
+
+        # 4) PASS with baselines -> exit 0, no warning
+        r_pass = subprocess.run(
+            [sys.executable, '-I', ce_script, 'compare-profiles',
+             '--old-dir', old_dir, '--new-dir', old_dir,
+             '--old-tests', 'agg/w', '--new-tests', 'agg/w',
+             '--baseline-a', old_dir, '--baseline-b', old_dir_b,
+             '--enforce'],
+            capture_output=True, text=True, check=False,
+        )
+        check(
+            'enforce_pass_with_baselines_no_warning',
+            r_pass.returncode == 0 and '::warning::' not in r_pass.stderr,
+            f'rc={r_pass.returncode} stderr={r_pass.stderr!r}',
+        )
 
         # Negative: incomparable build metadata
         meta_bad = dict(meta, gcov_version='gcov 15.0.0')
@@ -360,7 +476,7 @@ def main() -> int:
         for f in failures:
             print(f, file=sys.stderr)
         return 1
-    print('coverage-equivalence: golden selftest ok (20 checks)')
+    print('coverage-equivalence: golden selftest ok (24 checks)')
     return 0
 
 
