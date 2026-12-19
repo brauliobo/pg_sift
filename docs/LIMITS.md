@@ -232,7 +232,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `4b82f54b2161c6ad30d436f8c604c6cf07f89ec1d870e16ee25688571b856c37`.
+Schema 1, `10927bbfaf59bc0570020d01672ff1d1589768661d505ae21a76fafef5dda3cd`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -655,6 +655,7 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `scope.build.windows` | `sbld_key_reset_cb.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/build_time.c@sift_sbld_key_reset_cb` | `scope_build/windows` |
 | `scope.build.windows` | `sbld_unspill.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/evict.c@sift_sbld_unspill` | `scope_build/windows` |
 | `scope.build.windows` | `sort_batch.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pool.c@sort_batch` | `scope_build/windows` |
+| `scope.build.windows` | `sort_grow.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pool.c@sort_grow` | `scope_build/windows` |
 | `scope.build.windows` | `sort_merge.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pool.c@sort_merge` | `scope_build/windows` |
 | `scope.build.windows` | `scsort_finish.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pool.c@sift_scsort_finish` | `scope_build/windows` |
 | `scope.build.windows` | `scsort_put.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pool.c@sift_scsort_put` | `scope_build/windows` |

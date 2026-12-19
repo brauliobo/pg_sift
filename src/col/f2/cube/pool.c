@@ -627,6 +627,7 @@ sort_grow(SiftScopeSort *s)
 {
 	const uint64 delta = (uint64) s->cap * s->size;
 
+	sift_phase_visit(sift_resource_id(scope_build_windows, sort_grow_visits, count));
 	if (s->cap * 2 > s->max_cap || pool_budget_live(s->budget) + delta > s->budget->limit)
 		return false;
 	s->items = repalloc(s->items, (Size) s->cap * 2 * s->size);

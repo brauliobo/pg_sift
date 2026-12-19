@@ -140,6 +140,7 @@
 	X(scope_build_windows_sbld_key_reset_cb_visits, scope_build_windows, count, observed, sum, visit, "sbld_key_reset_cb.visits", NULL, "report", "col/f2/cube/build_time.c@sift_sbld_key_reset_cb", "") \
 	X(scope_build_windows_sbld_unspill_visits, scope_build_windows, count, observed, sum, visit, "sbld_unspill.visits", NULL, "report", "col/f2/cube/evict.c@sift_sbld_unspill", "") \
 	X(scope_build_windows_sort_batch_visits, scope_build_windows, count, observed, sum, visit, "sort_batch.visits", NULL, "report", "col/f2/cube/pool.c@sort_batch", "") \
+	X(scope_build_windows_sort_grow_visits, scope_build_windows, count, observed, sum, visit, "sort_grow.visits", NULL, "report", "col/f2/cube/pool.c@sort_grow", "") \
 	X(scope_build_windows_sort_merge_visits, scope_build_windows, count, observed, sum, visit, "sort_merge.visits", NULL, "report", "col/f2/cube/pool.c@sort_merge", "") \
 	X(scope_build_windows_scsort_finish_visits, scope_build_windows, count, observed, sum, visit, "scsort_finish.visits", NULL, "report", "col/f2/cube/pool.c@sift_scsort_finish", "") \
 	X(scope_build_windows_scsort_put_visits, scope_build_windows, count, observed, sum, visit, "scsort_put.visits", NULL, "report", "col/f2/cube/pool.c@sift_scsort_put", "") \
