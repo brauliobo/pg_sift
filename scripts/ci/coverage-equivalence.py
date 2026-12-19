@@ -599,6 +599,7 @@ def measure_raw_profiles(
     cache_dir: str,
     tmp_dir: str,
     fmt: str = 'f2',
+    allow_regress_diff: bool = False,
 ) -> str:
     """Invoke scripts/ci/focus-gen.sh --raw-profile in a private environment."""
     os.makedirs(out_dir, exist_ok=True)
@@ -611,7 +612,10 @@ def measure_raw_profiles(
     env['LC_ALL'] = 'C'
     env['TZ'] = 'UTC'
     env['SIFT_FORMAT'] = '1' if fmt == 'f1' else '2'
-    cmd = ['nice', os.path.join(repo, 'scripts/ci/focus-gen.sh'), '--raw-profile', out_dir, *tests]
+    cmd = ['nice', os.path.join(repo, 'scripts/ci/focus-gen.sh'), '--raw-profile', out_dir]
+    if allow_regress_diff:
+        cmd.append('--allow-regress-diff')
+    cmd.extend(tests)
     res = subprocess.run(cmd, cwd=repo, env=env, capture_output=True, text=True, check=False)
     if res.returncode != 0:
         raise RuntimeError(
@@ -721,6 +725,7 @@ def main(argv: List[str]) -> int:
     p_meas.add_argument('--cache-dir', required=True)
     p_meas.add_argument('--tmp-dir', required=True)
     p_meas.add_argument('--format', choices=('f1', 'f2'), default='f2')
+    p_meas.add_argument('--allow-regress-diff', action='store_true', default=False)
     p_meas.add_argument('tests', nargs='+')
 
     p_sql = sub.add_parser('compare-sql-outputs', help='compare two psql output files')
@@ -738,7 +743,15 @@ def main(argv: List[str]) -> int:
     if args.cmd == 'compare-profiles':
         return _cmd_compare_profiles(args)
     if args.cmd == 'measure':
-        out = measure_raw_profiles(args.repo, args.tests, args.out_dir, args.cache_dir, args.tmp_dir, fmt=args.format)
+        out = measure_raw_profiles(
+            args.repo,
+            args.tests,
+            args.out_dir,
+            args.cache_dir,
+            args.tmp_dir,
+            fmt=args.format,
+            allow_regress_diff=args.allow_regress_diff,
+        )
         print(f'coverage-equivalence: raw profiles exported to {out}')
         return 0
     if args.cmd == 'compare-sql-outputs':

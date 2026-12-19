@@ -151,39 +151,60 @@ def run_proof(repo: Path, base: str, out_dir: Path) -> int:
             )
             return 1
         per_fmt[fmt] = (fmt_old, fmt_new)
+    # Measure both base and HEAD test suites against HEAD's production build so
+    # coverage sets share the exact same .gcno inventory, line numbers, and CFG.
+    prod_changed = (
+        _git(
+            repo,
+            "diff",
+            "--quiet",
+            base,
+            "HEAD",
+            "--",
+            "src",
+            "sql",
+            "Makefile",
+            "pg_sift.control",
+            "scripts/build",
+            check=False,
+        ).returncode
+        != 0
+    )
     base_wt = out_dir / "base-wt"
-    _git(repo, "worktree", "add", "--detach", str(base_wt), base)
+    _git(repo, "worktree", "add", "--detach", str(base_wt), "HEAD")
     try:
+        _git(base_wt, "rm", "-rf", "-q", "test")
+        _git(base_wt, "checkout", base, "--", "test")
+        shared_cache = out_dir / "cache"
         for fmt in formats:
             old_sql, new_sql = per_fmt[fmt]
             old_dir = out_dir / f"old-{fmt}"
             old_dir_b = out_dir / f"old-{fmt}-b"
             new_dir = out_dir / f"new-{fmt}"
-            old_cache = out_dir / f"cache-old-{fmt}"
             for base_out, base_tmp in (
                 (old_dir, out_dir / f"tmp-old-{fmt}"),
                 (old_dir_b, out_dir / f"tmp-old-{fmt}-b"),
             ):
-                subprocess.run(
-                    [
-                        sys.executable,
-                        "-I",
-                        str(repo / "scripts/ci/coverage-equivalence.py"),
-                        "measure",
-                        "--repo",
-                        str(base_wt),
-                        "--out-dir",
-                        str(base_out),
-                        "--cache-dir",
-                        str(old_cache),
-                        "--tmp-dir",
-                        str(base_tmp),
-                        "--format",
-                        fmt,
-                        *old_sql,
-                    ],
-                    check=True,
-                )
+                meas_cmd = [
+                    sys.executable,
+                    "-I",
+                    str(repo / "scripts/ci/coverage-equivalence.py"),
+                    "measure",
+                    "--repo",
+                    str(base_wt),
+                    "--out-dir",
+                    str(base_out),
+                    "--cache-dir",
+                    str(shared_cache),
+                    "--tmp-dir",
+                    str(base_tmp),
+                    "--format",
+                    fmt,
+                ]
+                if prod_changed:
+                    meas_cmd.append("--allow-regress-diff")
+                meas_cmd.extend(old_sql)
+                subprocess.run(meas_cmd, check=True)
             subprocess.run(
                 [
                     sys.executable,
@@ -195,7 +216,7 @@ def run_proof(repo: Path, base: str, out_dir: Path) -> int:
                     "--out-dir",
                     str(new_dir),
                     "--cache-dir",
-                    str(out_dir / f"cache-new-{fmt}"),
+                    str(shared_cache),
                     "--tmp-dir",
                     str(out_dir / f"tmp-new-{fmt}"),
                     "--format",
@@ -360,11 +381,13 @@ with LOG.open("a", encoding="utf-8") as fh:
 
 if argv[0] == "measure":
     out_dir = Path(argv[argv.index("--out-dir") + 1])
+    meas_repo = Path(argv[argv.index("--repo") + 1])
     fmt_idx = argv.index("--format")
-    tests = argv[fmt_idx + 2:]
+    tests = [a for a in argv[fmt_idx + 2:] if not a.startswith("--")]
     out_dir.mkdir(parents=True, exist_ok=True)
+    src_marker = (meas_repo / "src/demo.c").read_text(encoding="utf-8").strip() if (meas_repo / "src/demo.c").is_file() else ""
     (out_dir / "meta.json").write_text(
-        json.dumps({{"pg_version": "PostgreSQL 18.7", "gcov_version": "gcov 16.2.1", "gcno_count": 4}}),
+        json.dumps({{"pg_version": "PostgreSQL 18.7", "gcov_version": "gcov 16.2.1", "gcno_count": 4, "src_marker": src_marker}}),
         encoding="utf-8",
     )
     mode = MODE.read_text(encoding="utf-8").strip()
@@ -411,20 +434,19 @@ sys.exit(res.returncode)
         ]
         assert f1_measures, "expected measure calls for f1"
         for c in f1_measures:
-            m_tests = c[c.index("--format") + 2:]
+            m_tests = [a for a in c[c.index("--format") + 2:] if not a.startswith("--")]
             assert "col/f2/only_f2" not in m_tests, f"f1 measure must exclude F2-only tests: {m_tests}"
+            assert "--allow-regress-diff" not in c, f"unchanged src/ must not pass --allow-regress-diff: {c}"
         for c in f2_measures:
-            m_tests = c[c.index("--format") + 2:]
+            m_tests = [a for a in c[c.index("--format") + 2:] if not a.startswith("--")]
             assert "col/f2/only_f2" in m_tests, f"f2 measure must include F2-only tests: {m_tests}"
+        caches = {c[c.index("--cache-dir") + 1] for c in calls if c[0] == "measure"}
+        assert len(caches) == 1, f"all measure calls should share one HEAD build cache-dir: {caches}"
         f2_base_measures = [
             c for c in f2_measures
             if Path(c[c.index("--out-dir") + 1]).name.startswith("old-f2")
         ]
         assert len(f2_base_measures) == 2, f"expected 2 base measure calls for f2, got {len(f2_base_measures)}"
-        assert (
-            f2_base_measures[0][f2_base_measures[0].index("--cache-dir") + 1]
-            == f2_base_measures[1][f2_base_measures[1].index("--cache-dir") + 1]
-        ), "second base measure should reuse base cache-dir"
         cmp_calls = [c for c in calls if c[0] == "compare-profiles"]
         assert cmp_calls and all("--baseline-a" in c and "--baseline-b" in c for c in cmp_calls), (
             f"compare-profiles missing --baseline-a/--baseline-b: {cmp_calls}"
@@ -438,6 +460,35 @@ sys.exit(res.returncode)
             capture_output=True, text=True, check=False,
         )
         assert r_fail.returncode != 0, "stable loss proof run must exit non-zero"
+
+        # 5c. Production src/ change: base-wt keeps HEAD's src/ (with base's test/) and
+        #     passes --allow-regress-diff only to old-* measure calls.
+        (fx / "src").mkdir(exist_ok=True)
+        (fx / "src/demo.c").write_text("v2\n", encoding="utf-8")
+        _git(fx, "add", "src/demo.c", env=git_env)
+        _git(fx, "commit", "-q", "-m", "prod change", env=git_env)
+        log_path.unlink()
+        mode_path.write_text("unstable-only", encoding="utf-8")
+        out_prod = root / "out-prod"
+        r_prod = subprocess.run(
+            [sys.executable, "-I", str(repo / "scripts/ci/proof.py"), "run",
+             "--base", base_sha, "--out-dir", str(out_prod), "--repo", str(fx)],
+            capture_output=True, text=True, check=False,
+        )
+        assert r_prod.returncode == 0, f"prod-change proof run should exit 0: rc={r_prod.returncode} stderr={r_prod.stderr}"
+        prod_calls = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
+        prod_measures = [c for c in prod_calls if c[0] == "measure"]
+        for c in prod_measures:
+            out_name = Path(c[c.index("--out-dir") + 1]).name
+            if out_name.startswith("old-"):
+                assert "--allow-regress-diff" in c, f"old measure must pass --allow-regress-diff when src/ changed: {c}"
+            else:
+                assert "--allow-regress-diff" not in c, f"new measure must never pass --allow-regress-diff: {c}"
+        old_meta = json.loads((out_prod / "old-f1/meta.json").read_text(encoding="utf-8"))
+        new_meta = json.loads((out_prod / "new-f1/meta.json").read_text(encoding="utf-8"))
+        assert old_meta["src_marker"] == "v2" and new_meta["src_marker"] == "v2", (
+            f"old and new must measure against HEAD src/: old={old_meta} new={new_meta}"
+        )
 
     print("proof selftest: ok")
     return 0

@@ -60,6 +60,18 @@ case "$cmd" in
 		if [[ ${STUB_MISSING_GCDA:-0} == 0 ]]; then
 			printf '%s\n' "$t" >"$SIFT_BUILD_DIR/src/a.gcda"
 		fi
+		if [[ ${STUB_DIFF_REGRESS:-} == "$t" ]]; then
+			mkdir -p "$SIFT_TMP/regress/$t"
+			printf -- '--- expected\n+++ actual\n@@ -1 +1 @@\n-old\n+new\n' >"$SIFT_TMP/regress/$t/regression.diffs"
+			printf 'diff\n' >"$SIFT_TMP/regress/$t.report"
+			exit 1
+		fi
+		if [[ ${STUB_CRASH_REGRESS:-} == "$t" ]]; then
+			mkdir -p "$SIFT_TMP/regress/$t"
+			printf -- '--- expected\n+++ actual\n' >"$SIFT_TMP/regress/$t/regression.diffs"
+			printf 'not ok - leaks memory or resources\n' >"$SIFT_TMP/regress/$t.report"
+			exit 1
+		fi
 		[[ ${STUB_FAIL_REGRESS:-} != "$t" ]] || exit 3
 		;;
 	stop)
@@ -244,6 +256,23 @@ out=$(STUB_MISSING_GCDA=1 run_gen "$T/raw_miss.log" --raw-profile "$T/raw_miss_o
 out=$(STUB_GCOV_CORRUPT=1 run_gen "$T/raw_corrupt.log" --raw-profile "$T/raw_corrupt_out" t1 2>&1); rc=$?
 (( rc != 0 )) || fail "--raw-profile with corrupt gcov JSON succeeded"
 [[ ! -e $T/raw_corrupt_out/meta.json ]] || fail "--raw-profile published meta.json on corrupt gcov JSON"
+
+# 10. --allow-regress-diff requires --raw-profile, accepts diff-only failures, rejects crashes and non-diff failures
+out=$(run_gen "$T/allow_no_raw.log" --allow-regress-diff t1 2>&1); rc=$?
+(( rc != 0 )) || fail "--allow-regress-diff without --raw-profile succeeded"
+
+out=$(STUB_DIFF_REGRESS=t2 run_gen "$T/allow_diff.log" --raw-profile "$T/allow_diff_out" --allow-regress-diff t1 t2 2>&1); rc=$?
+(( rc == 0 )) || fail "--allow-regress-diff failed on diff-only regress failure (rc=$rc): $out"
+[[ -f $T/allow_diff_out/meta.json && -f $T/allow_diff_out/profiles/t2.jsonl ]] ||
+	fail "--allow-regress-diff did not export profiles after diff-only failure"
+
+out=$(STUB_CRASH_REGRESS=t2 run_gen "$T/allow_crash.log" --raw-profile "$T/allow_crash_out" --allow-regress-diff t1 t2 2>&1); rc=$?
+(( rc != 0 )) || fail "--allow-regress-diff accepted a leak/crash failure"
+[[ ! -e $T/allow_crash_out/meta.json ]] || fail "--allow-regress-diff published output on crash"
+
+out=$(STUB_FAIL_REGRESS=t2 run_gen "$T/allow_nodiff.log" --raw-profile "$T/allow_nodiff_out" --allow-regress-diff t1 t2 2>&1); rc=$?
+(( rc != 0 )) || fail "--allow-regress-diff accepted a failure without regression.diffs"
+[[ ! -e $T/allow_nodiff_out/meta.json ]] || fail "--allow-regress-diff published output without regression.diffs"
 
 if (( bad == 0 )); then
 	echo "focus-measurement: ok"

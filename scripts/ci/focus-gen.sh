@@ -14,6 +14,7 @@ set -euo pipefail
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 source "$REPO/scripts/build/source-snapshot.sh"
 RAW_OUT=""
+ALLOW_REGRESS_DIFF=0
 while (( $# > 0 )); do
 	case "$1" in
 		--raw-profile)
@@ -23,6 +24,10 @@ while (( $# > 0 )); do
 			;;
 		--raw-profile=*)
 			RAW_OUT=${1#--raw-profile=}
+			shift
+			;;
+		--allow-regress-diff)
+			ALLOW_REGRESS_DIFF=1
 			shift
 			;;
 		--)
@@ -45,6 +50,9 @@ if [[ -n $RAW_OUT ]]; then
 	(( ${#TESTS[@]} > 0 )) || { echo "focus-gen: --raw-profile requires explicit test names" >&2; exit 1; }
 	mkdir -p "$RAW_OUT"
 	RAW_OUT=$(cd "$RAW_OUT" && pwd)
+elif (( ALLOW_REGRESS_DIFF )); then
+	echo "focus-gen: --allow-regress-diff requires --raw-profile" >&2
+	exit 1
 fi
 if (( ${#TESTS[@]} == 0 )); then
 	ALL=1
@@ -145,14 +153,30 @@ if objs == 0:
 }
 reset() { find "$SIFT_BUILD_DIR/src" -name '*.gcda' -delete; }
 
+diff_only_failure() {
+	local reg=$WORK/cluster/regress diffs reports=()
+	[[ -d $reg ]] || return 1
+	diffs=$(find "$reg" -name 'regression.diffs' -size +0c 2>/dev/null || true)
+	[[ -n $diffs ]] || return 1
+	mapfile -t reports < <(find "$reg" -name '*.report' 2>/dev/null)
+	if (( ${#reports[@]} > 0 )) && grep -qE '^(not ok - leaks|leak in )|TRAP:|PANIC:|terminated by (signal|exception)|ERROR: AddressSanitizer|runtime error:' ${reports[@]+"${reports[@]}"}; then
+		return 1
+	fi
+	return 0
+}
+
 # measure COLLECTOR OUT COMMAND...: run COMMAND in a cluster life of its own and write COLLECTOR output to OUT
 measure() {
 	local collector=$1 out=$2 rc=0 stop_rc=0
 	shift 2
 	reset
+	rm -rf "$WORK/cluster/regress"
 	scripts/pgtest.sh start >/dev/null
 	"$@" >/dev/null 2>&1 || rc=$?
 	scripts/pgtest.sh stop >/dev/null || stop_rc=$?
+	if (( rc != 0 && stop_rc == 0 && ALLOW_REGRESS_DIFF )) && diff_only_failure; then
+		rc=0
+	fi
 	if (( rc != 0 )); then
 		echo "focus-gen: $* failed (exit $rc)" >&2
 	fi
