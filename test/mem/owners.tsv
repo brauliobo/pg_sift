@@ -5211,15 +5211,16 @@ col/f2/scope/chunk_part.c	loop*2	plan_key_bins
 col/f2/scope/chunk_part.c	loop*6	key_off_in_sec sift_scope_preserve_stream
 col/f2/scope/chunk_part.c	loop*9	sift_scope_partition_stream_ex
 col/f2/scope/chunk_plane_spans.c	loop*2	sift_scope_plane_spans
+col/f2/scope/chunk_tree.c	allocate	lru_keep
 col/f2/scope/chunk_tree.c	allocate loop	read_em_directory
 col/f2/scope/chunk_tree.c	allocate loop*3	sift_scope_ctree_verify
 col/f2/scope/chunk_tree.c	allocate*2 loop*2	opt_blob_read read_em_ranges
 col/f2/scope/chunk_tree.c	allocate*3	reader_hot_hdr_read
-col/f2/scope/chunk_tree.c	allocate*4 loop*2	reader_sub_read
-col/f2/scope/chunk_tree.c	allocate*4 loop*4	reader_compact_read
+col/f2/scope/chunk_tree.c	allocate*3 loop*2	reader_sub_read
+col/f2/scope/chunk_tree.c	allocate*3 loop*4	reader_compact_read
 col/f2/scope/chunk_tree.c	allocate*9 loop*4	sift_scope_ctree_open
 col/f2/scope/chunk_tree.c	callback	sift_ctree_close sift_ctree_set_rel
-col/f2/scope/chunk_tree.c	callback loop	ctree_read
+col/f2/scope/chunk_tree.c	callback loop	ctree_read sift_ctree_trim
 col/f2/scope/chunk_tree.c	loop	chunk_index_for_off reader_sub_entry
 col/f2/scope/cow.c	allocate	read_root store_extent
 col/f2/scope/cow.c	allocate loop*5	sift_scope_part_blocks

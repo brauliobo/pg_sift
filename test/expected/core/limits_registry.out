@@ -1328,6 +1328,7 @@ scope.refresh.incremental|scope_cow_read.visits|count|observed|scope_refresh/inc
 scope.refresh.incremental|span_index.visits|count|observed|scope_refresh/incremental
 scope.refresh.incremental|str_dim_scan.visits|count|observed|scope_refresh/incremental
 scope.refresh.part_local|add_part_owned.visits|count|observed|scope_refresh/part_local
+scope.refresh.part_local|bytes_dup.visits|count|observed|scope_refresh/part_local
 scope.refresh.part_local|diff_partition_parts.visits|count|observed|scope_refresh/part_local
 scope.refresh.part_local|f2s_diff_parts.visits|count|observed|scope_refresh/part_local
 scope.refresh.part_local|fold_months_blob.visits|count|observed|scope_refresh/part_local
@@ -1350,6 +1351,7 @@ scope.refresh.part_local|plan_drops_part_local.visits|count|observed|scope_refre
 scope.refresh.part_local|prepare_part_swap.visits|count|observed|scope_refresh/part_local
 scope.refresh.part_local|refresh_all_parts_dirty.visits|count|observed|scope_refresh/part_local
 scope.refresh.part_local|refresh_dirty.visits|count|observed|scope_refresh/part_local
+scope.refresh.part_local|repair_outputs_keep.visits|count|observed|scope_refresh/part_local
 scope.refresh.part_local|sbld_pcontrib_fold_key.visits|count|observed|scope_refresh/part_local
 scope.refresh.part_local|sbld_pcontrib_prepare.visits|count|observed|scope_refresh/part_local
 scope.refresh.part_local|seed_old_dict.visits|count|observed|scope_refresh/part_local

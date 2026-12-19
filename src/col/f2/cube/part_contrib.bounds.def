@@ -9,6 +9,8 @@
   "phase": "part_local",
   "participants": "per backend",
   "owners": [
+    "col/f2/cube/assemble.c@bytes_dup",
+    "col/f2/cube/assemble.c@repair_outputs_keep",
     "col/f2/cube/build.c@sift_scope_build_add_part_owned",
     "col/f2/cube/part_contrib_codec.c@fold_months_blob",
     "col/f2/cube/part_contrib_codec.c@pcontrib_init_kept",
@@ -45,6 +47,8 @@
   "measured": {},
   "site": "col/f2/cube/part_contrib.c@sift_plan_drops_part_local",
   "sites": {
+    "bytes_dup.visits": "col/f2/cube/assemble.c@bytes_dup",
+    "repair_outputs_keep.visits": "col/f2/cube/assemble.c@repair_outputs_keep",
     "add_part_owned.visits": "col/f2/cube/build.c@sift_scope_build_add_part_owned",
     "fold_months_blob.visits": "col/f2/cube/part_contrib_codec.c@fold_months_blob",
     "pcontrib_init_kept.visits": "col/f2/cube/part_contrib_codec.c@pcontrib_init_kept",
@@ -76,6 +80,8 @@
   },
   "resources": [
     ["plan_drops_part_local.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["bytes_dup.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["repair_outputs_keep.visits", "count", "observed", "sum", "visit", null, "report"],
     ["add_part_owned.visits", "count", "observed", "sum", "visit", null, "report"],
     ["fold_months_blob.visits", "count", "observed", "sum", "visit", null, "report"],
     ["pcontrib_init_kept.visits", "count", "observed", "sum", "visit", null, "report"],

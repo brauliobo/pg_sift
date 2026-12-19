@@ -36,8 +36,10 @@ u32_cmp(const void *a, const void *b)
 static void *
 bytes_dup(const void *src, size_t len)
 {
-	void	   *dst = palloc(Max(len, 1));
+	void	   *dst;
 
+	sift_phase_visit(sift_resource_id(scope_refresh_part_local, bytes_dup_visits, count));
+	dst = palloc(Max(len, 1));
 	if (len > 0)
 		memcpy(dst, src, len);
 	return dst;
@@ -47,6 +49,7 @@ bytes_dup(const void *src, size_t len)
 static void
 repair_outputs_keep(SiftKeyPlan *p)
 {
+	sift_phase_visit(sift_resource_id(scope_refresh_part_local, repair_outputs_keep_visits, count));
 	if (p->dirty_node != NULL)
 		p->dirty_node = bytes_dup(p->dirty_node, sizeof(bool) * p->old->l1_count);
 	if (p->dirty_refs != NULL)
