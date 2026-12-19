@@ -1,4 +1,8 @@
 \ir lookup_batches.sql
+\if :part
+ALTER INDEX totals SET (granularity = 'part');
+REINDEX INDEX totals;
+\endif
 SELECT :'shape', 'coverage', sum(granules) = :n FROM sift.parts('totals');
 SELECT :'shape', 'settled', steps < 10 FROM pg_temp.settle('totals');
 UPDATE links SET label = 'changed' WHERE id = 100;

@@ -28,6 +28,17 @@ typedef struct SiftMergeLookupPlan
 	bool		stamps_current;
 } SiftMergeLookupPlan;
 
+/* One entry per source payload; gmap maps each output granule to a payload and its lineage source granule. */
+typedef struct SiftMergeLookupSources
+{
+	int			n;
+	const SiftDerivedRecord **recs;
+	uint32	   *lineage;
+	SiftPart  **parts;
+	SiftDerivedListPart **dlps;
+	SiftCompactLineageGran *gmap;
+} SiftMergeLookupSources;
+
 extern void sift_merge_lookup_plan_begin(SiftMergeLookupPlan *p, Relation index, const SiftPreaggIndexSpec *spec,
 										 const SiftDerivedLedger *previous, SiftDerivedBuild *build);
 extern void sift_merge_lookup_plan_end(SiftMergeLookupPlan *p);
@@ -37,9 +48,7 @@ extern SiftCompactLineageGran *sift_merge_lineage_gmap(const SiftCompactLineageV
 extern bool sift_merge_lookup_part_build(Relation heap, Relation index, const SiftDerivedBase *base,
 										 const SiftPreaggIndexSpec *spec, const SiftDerivedSourcePart *src,
 										 const SiftPart *base_part, const SiftCompactLineageView *lin,
-										 const SiftCompactLineageGran *gmap, const SiftDerivedRecord **src_recs,
-										 SiftPart **src_parts, SiftDerivedListPart **dlps,
-										 const SiftMergeLookupState *gstate, bool all_base_ref,
+										 const SiftMergeLookupSources *srcs, const SiftMergeLookupState *gstate, bool all_base_ref,
 										 SiftDerivedBuild *build);
 
 #endif

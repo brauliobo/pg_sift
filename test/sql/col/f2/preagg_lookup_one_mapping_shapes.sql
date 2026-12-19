@@ -18,11 +18,23 @@ END $$;
 \set n 32
 \set width 64
 \set slice '1 year'
+\set part false
 \set shape 'wide granules'
 \ir test/common/sql/col/f2/lookup_one_mapping.sql
 \set n 256
 \set width 16
 \set slice '1 day'
 \set shape '256 parts'
+\ir test/common/sql/col/f2/lookup_one_mapping.sql
+\set n 8
+\set slice '1 year'
+\set part true
+\set shape 'part of 8 granules'
+\ir test/common/sql/col/f2/lookup_one_mapping.sql
+\set n 32
+\set shape 'part of 32 granules'
+\ir test/common/sql/col/f2/lookup_one_mapping.sql
+\set width 64
+\set shape 'wide part'
 \ir test/common/sql/col/f2/lookup_one_mapping.sql
 DROP EXTENSION pg_sift_test, pg_sift CASCADE;

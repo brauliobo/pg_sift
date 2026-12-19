@@ -451,7 +451,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 					{
 						const bool	can_slice = sift_format_write_ceiling >= SIFT_F2_FMT_2_4 &&
 							prior.src.batch_dv && prior.src.part_ngranules <= UINT16_MAX &&
-							!has_images && (spec->lookup.decl == NULL || by_granule || prior.src.lookup_current);
+							!has_images;
 						const bool	certify = prior.src.lookup != NULL && !prior.src.lookup_current;
 						uint32		clean_end = start;
 

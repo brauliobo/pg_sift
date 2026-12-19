@@ -11,3 +11,21 @@ wide granules|integrity|t|t
 256 parts|bounded work|t|t
 256 parts|settled again|t
 256 parts|integrity|t|t
+part of 8 granules|coverage|t
+part of 8 granules|settled|t
+part of 8 granules|one mapping|t|t
+part of 8 granules|bounded work|t|t
+part of 8 granules|settled again|t
+part of 8 granules|integrity|t|t
+part of 32 granules|coverage|t
+part of 32 granules|settled|t
+part of 32 granules|one mapping|t|t
+part of 32 granules|bounded work|t|t
+part of 32 granules|settled again|t
+part of 32 granules|integrity|t|t
+wide part|coverage|t
+wide part|settled|t
+wide part|one mapping|t|t
+wide part|bounded work|t|t
+wide part|settled again|t
+wide part|integrity|t|t
