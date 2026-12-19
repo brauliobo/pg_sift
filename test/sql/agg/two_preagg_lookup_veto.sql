@@ -1,6 +1,8 @@
 -- Two-level executor must respect planner-declined (derived_shape) list_lookup
 -- sift_preagg indexes while preserving valid matched list_lookup and plain
--- non-lookup stored preaggs.
+-- non-lookup stored preaggs. Facts fold 32 to an entity-day so the per-fact
+-- rollups keep cells; at one fact an entity-day the rollups are left out and
+-- the matched and plain arms answer from rows with the same result.
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 SET jit = off;
@@ -25,21 +27,24 @@ INSERT INTO dim_rules SELECT i, 'k', 'c' || i, 's', 'l' || i, 'b' FROM generate_
 CREATE INDEX entity_col ON dim_entity USING sift_col (id, kind) WITH (track_changes = id);
 CREATE INDEX rules_col ON dim_rules USING sift_col (id, kind, code, slot, label, band) WITH (track_changes = id);
 
-CREATE TABLE facts (id int PRIMARY KEY, entity_id int NOT NULL, event_date date NOT NULL, region text, doc jsonb);
-INSERT INTO facts
-SELECT i, i / 32, DATE '2010-01-01' + (i % 32) * 2 + (i / 32) % 2, 'r' || (i % 3),
+CREATE FUNCTION pg_temp.fact_rows(days int, per_entity int, OUT id int, OUT entity_id int, OUT event_date date, OUT region text, OUT doc jsonb)
+RETURNS SETOF record LANGUAGE sql AS $$
+SELECT i, i / per_entity, DATE '2010-01-01' + (i % days) * (64 / days) + (i / per_entity) % 2, 'r' || (i % 3),
        jsonb_build_object('items', jsonb_build_array(
            jsonb_build_object('code', 'c' || (CASE WHEN i % 4096 = 4095 AND i > 4096 THEN 15 ELSE i % 15 END),
                               'slot', 's', 'tag', 'a', 'val', i % 10),
            jsonb_build_object('code', 'c' || ((i + 1) % 15),
                               'slot', 's', 'tag', 'b', 'val', i % 6)))
-FROM generate_series(0, 32767) i;
+FROM generate_series(0, 32767) i
+$$;
+
+CREATE TABLE facts (id int PRIMARY KEY, entity_id int NOT NULL, event_date date NOT NULL, region text, doc jsonb);
+INSERT INTO facts SELECT * FROM pg_temp.fact_rows(4, 128);
 
 VACUUM (FREEZE, ANALYZE) dim_entity, dim_rules, dim_group_members, facts;
 
-CREATE INDEX facts_col ON facts USING sift_col (id, entity_id, event_date, region, doc)
-WITH (key_order = 'entity_id,event_date', preagg = 'off',
-      paths = 'doc.mapped astext,doc.items[]{code astext,slot astext,tag astext,val float8}');
+\set facts_col 'CREATE INDEX facts_col ON facts USING sift_col (id, entity_id, event_date, region, doc) WITH (key_order = \'entity_id,event_date\', preagg = \'off\', paths = \'doc.mapped astext,doc.items[]{code astext,slot astext,tag astext,val float8}\')'
+:facts_col;
 
 CREATE TEMP TABLE checks (
     ord int GENERATED ALWAYS AS IDENTITY,
@@ -139,14 +144,12 @@ $q$ AS windows \gset
 
 CALL pg_temp.probe('base', format(:'windows', ''));
 
-CREATE INDEX by_day ON facts USING sift_preagg (entity_id, event_date)
-WITH (base = 'facts_col', unnest = 'doc.items', dims = 'label,band',
-      measures = 'avg(val),count(val),buckets(val,6,8),per_fact', element_enum = 'tag', granularity = granule,
-      list_lookup = 'entity_id -> dim_entity(id,kind) | dim_rules(kind,code=code,slot=slot) -> (label,band) where label IS NOT NULL bypass doc.mapped');
+\set by_day 'CREATE INDEX by_day ON facts USING sift_preagg (entity_id, event_date) WITH (base = \'facts_col\', unnest = \'doc.items\', dims = \'label,band\', measures = \'avg(val),count(val),buckets(val,6,8),per_fact\', element_enum = \'tag\', granularity = granule, list_lookup = \'entity_id -> dim_entity(id,kind) | dim_rules(kind,code=code,slot=slot) -> (label,band) where label IS NOT NULL bypass doc.mapped\')'
+:by_day;
 
 CALL pg_temp.probe('clean', format(:'windows', ''));
 
-CALL pg_temp.probe('matched', $q$
+SELECT $q$
 WITH per_fact AS (
     SELECT f.id, f.entity_id, CASE WHEN f.doc ? 'mapped' THEN i.code ELSE m.label END AS label,
            avg(val) v, count(f.id) FILTER (WHERE tag = 'a') na, count(f.id) n
@@ -163,17 +166,31 @@ WITH per_fact AS (
 )
 SELECT label, avg(v), sum(na) a, sum(n) n, count(DISTINCT id) ids, count(DISTINCT entity_id) entities
 FROM per_fact GROUP BY label
-$q$);
+$q$ AS matched \gset
+
+CALL pg_temp.probe('matched', :'matched');
 
 UPDATE dim_rules SET label = 'other' WHERE id = 15;
 CALL pg_temp.probe('stale', format(:'windows', ''));
 CALL pg_temp.probe('grouped', format(:'windows', ',region'));
 
 DROP INDEX by_day;
-CREATE INDEX by_item ON facts USING sift_preagg (entity_id, event_date)
-WITH (base = 'facts_col', unnest = 'doc.items', dims = 'code,slot',
-      measures = 'avg(val),count(val),buckets(val,6,8),per_fact', element_enum = 'tag', granularity = granule);
+\set by_item 'CREATE INDEX by_item ON facts USING sift_preagg (entity_id, event_date) WITH (base = \'facts_col\', unnest = \'doc.items\', dims = \'code,slot\', measures = \'avg(val),count(val),buckets(val,6,8),per_fact\', element_enum = \'tag\', granularity = granule)'
+:by_item;
 CALL pg_temp.probe('plain', format(:'windows', ''));
+
+-- One fact an entity-day: the per-fact rollups fold nothing and are left out,
+-- so the matched and plain arms read rows and still match stock.
+DROP TABLE facts;
+CREATE TABLE facts (id int PRIMARY KEY, entity_id int NOT NULL, event_date date NOT NULL, region text, doc jsonb);
+INSERT INTO facts SELECT * FROM pg_temp.fact_rows(32, 32);
+VACUUM (FREEZE, ANALYZE) facts;
+:facts_col;
+:by_day;
+CALL pg_temp.probe('matched_fine', :'matched');
+DROP INDEX by_day;
+:by_item;
+CALL pg_temp.probe('plain_fine', format(:'windows', ''));
 
 SELECT stage, n, arms,
        raw > 0 AS used_raw,
@@ -192,6 +209,8 @@ DECLARE
     g record;
     m record;
     p record;
+    mf record;
+    pf record;
 BEGIN
     SELECT * INTO b FROM checks WHERE stage = 'base';
     SELECT * INTO c FROM checks WHERE stage = 'clean';
@@ -199,11 +218,16 @@ BEGIN
     SELECT * INTO g FROM checks WHERE stage = 'grouped';
     SELECT * INTO m FROM checks WHERE stage = 'matched';
     SELECT * INTO p FROM checks WHERE stage = 'plain';
+    SELECT * INTO mf FROM checks WHERE stage = 'matched_fine';
+    SELECT * INTO pf FROM checks WHERE stage = 'plain_fine';
     IF m.arms <> 1 OR m.stored < 1 OR m.raw <> 0 THEN
         RAISE EXCEPTION 'matched must retain stored preagg: %', m;
     END IF;
     IF p.arms <> 1 OR p.stored < 1 OR p.raw <> 0 THEN
         RAISE EXCEPTION 'plain must retain stored preagg: %', p;
+    END IF;
+    IF mf.arms <> 0 OR mf.stored <> 0 OR mf.raw < 1 OR pf.arms <> 0 OR pf.stored <> 0 OR pf.raw < 1 THEN
+        RAISE EXCEPTION 'rollups that fold nothing must be left out: matched=%, plain=%', mf, pf;
     END IF;
     IF s.arms <> 0 OR coalesce(s.derived, 0) <> 0 OR s.entity_heap <> 0 OR s.entity_pk <> 0 OR s.touches > b.touches + 32 THEN
         RAISE EXCEPTION 'stale reopened planner-declined list_lookup preagg (base touches=%): %', b.touches, s;

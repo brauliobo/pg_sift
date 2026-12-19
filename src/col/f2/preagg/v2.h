@@ -4,8 +4,8 @@
  * A cube groups the rows of every granule by 0 to 4 dimensions (an integer, or the code of a string in the dictionary of the part; a NULL key is a group of its own) and keeps, for each group, its
  * row count, up to 8 measures (the exact count, sum, least and greatest of an integer or a scaled numeric; the compensated sum, least and greatest of a float with the flags of its NaN and its
  * infinities) and, for up to 4 columns, the exact set of their distinct values. The section holds up to 16 cubes: the one of no dimension, the one of all the dimensions the part is read by, and
- * one for each of them alone, so a query that groups by a subset of the dimensions or tests one of them finds a cube to add up. A granule with more groups than a cube may hold, or whose
- * columns carry a value the cube cannot keep (an exception), has no cells in that cube (cell_first[g] == cell_first[g + 1]): the reader scans that granule and no other.
+ * one for each of them alone, so a query that groups by a subset of the dimensions or tests one of them finds a cube to add up. A granule with more groups than a cube may hold, whose
+ * columns carry a value the cube cannot keep (an exception), or whose per-fact rollup cells would not fold its facts (v2.c), has no cells in that cube (cell_first[g] == cell_first[g + 1]): the reader scans that granule and no other.
  *
  * Layout: SiftPreaggSecHdr, SiftPreaggCubeDesc[ncubes] at cubes_off, then for each cube uint32 cell_first[ngranules + 1] at gran_dir_off and the cells at cells_off, each cell a
  * SiftPreaggGroupHdr, measures, optional bins and per-fact data, and the distinct references. Version 3 places the sketch specs between the granule directory and the cells, and puts

@@ -13,6 +13,7 @@
 #include "core/int128.h"
 #include "core/limits.h"
 #include "col/f2/preagg/build_stream.h"
+#include "col/f2/preagg/cube_dims.h"
 #include "col/f2/preagg/distinct.h"
 #include "col/f2/preagg/engine.h"
 #include "col/f2/preagg/image.h"
@@ -58,6 +59,7 @@ typedef struct GranCtx
 	SiftPreaggEngine engine;
 	bool		packed_distinct;
 	bool		extrema_counts;
+	bool		fact_rollup;
 	uint32		enum_dict_n;
 	uint64		enum_hash[SIFT_PAG_ENUM_SLOTS];
 } GranCtx;
@@ -565,9 +567,46 @@ groups_canonical(const Grp *grp, uint64 n, int ndims)
 	return true;
 }
 
-static void
+/*
+ * A per-fact rollup is a per-fact cube whose dimensions are a strict subset of another per-fact cube of the plan. A rollup cell keeps the per-fact
+ * fields of every fact it folds, so a granule whose rollup cells average fewer than SIFT_PAG_ROLLUP_MIN_FOLD facts a cell stores each fact once
+ * more, about as many bytes as the base rows it repeats. Such a granule gets no rollup cells, which bounds the index to its full cube; a query that
+ * needs them reads that granule's rows and pays the per-row decode and lookup the cells had resolved.
+ */
+#define SIFT_PAG_ROLLUP_MIN_FOLD 2
+
+static bool
+fact_rollup(const SiftPreaggPlan *plan, const SiftPreaggCubeDesc *cd)
+{
+	if (!(cd->flags & SIFT_PCUBE_PER_FACT))
+		return false;
+	for (int k = 0; k < plan->ncubes; k++)
+	{
+		const SiftPreaggCubeDesc *fine = &plan->cube[k];
+
+		if ((fine->flags & (SIFT_PCUBE_KIND | SIFT_PCUBE_PER_FACT)) == (cd->flags & (SIFT_PCUBE_KIND | SIFT_PCUBE_PER_FACT)) &&
+			fine->ndims > cd->ndims && sift_preagg_cube_dims_subset(cd, fine))
+			return true;
+	}
+	return false;
+}
+
+static bool
+rollup_folds_facts(const GranCtx *x)
+{
+	uint64		facts = 0;
+
+	for (uint64 i = 0; i < x->engine.ngroups; i++)
+		facts += x->grp[i].fact_count;
+	return facts >= SIFT_PAG_ROLLUP_MIN_FOLD * x->engine.ngroups;
+}
+
+/* Append the cells of the groups and return how many */
+static uint32
 cube_emit(GranCtx *x, SiftPartBuf *cells, SiftPartBuf *dist, uint8 *cflags)
 {
+	if (x->fact_rollup && !rollup_folds_facts(x))
+		return 0;
 	if (x->engine.ngroups > 1 && !groups_canonical(x->grp, x->engine.ngroups, x->cd->ndims))
 		qsort(x->grp, x->engine.ngroups, sizeof(Grp), grp_cmp);
 	for (uint64 i = 0; i < x->engine.ngroups; i++)
@@ -575,6 +614,7 @@ cube_emit(GranCtx *x, SiftPartBuf *cells, SiftPartBuf *dist, uint8 *cflags)
 		put_group(cells, dist, x, &x->grp[i]);
 		*cflags |= x->grp[i].nullmask != 0 ? SIFT_PCUBE_NULL_GROUPS : 0;
 	}
+	return (uint32) x->engine.ngroups;
 }
 
 /* Append the granule cells once their group and memory limits and the exactness of their inputs have been checked. */
@@ -583,7 +623,7 @@ cube_granule(const SiftPreaggCubeDesc *cd, const SiftPreaggSketchSpec *sketches,
 			 const SiftDictEnc *const *dicts, const bool *selected, const SiftPreaggPlan *plan, SiftPartBuf *cells, SiftPartBuf *dist, uint32 *ncells, uint8 *cflags)
 {
 	GranCtx x = {.cd = cd,.sketches = sketches,.cols = cols,.dicts = dicts,.packed_distinct = plan->packed_distinct,.extrema_counts = plan->extrema_counts,
-		.engine = {.cx = CurrentMemoryContext}};
+		.fact_rollup = fact_rollup(plan, cd),.engine = {.cx = CurrentMemoryContext}};
 
 	if (cd->ndims == 0 && cd->nmeasures == 0 && cd->ndistinct == 0 && cd->nsketches == 0 && cd->flags == 0)
 	{
@@ -598,8 +638,7 @@ cube_granule(const SiftPreaggCubeDesc *cd, const SiftPreaggSketchSpec *sketches,
 	}
 	if (!cube_fold(&x, ncols, nrows, selected))
 		return false;
-	cube_emit(&x, cells, dist, cflags);
-	*ncells = x.engine.ngroups;
+	*ncells = cube_emit(&x, cells, dist, cflags);
 	return true;
 }
 
@@ -718,7 +757,7 @@ sift_preagg_stream_begin(const SiftPreaggPlan *plan, SiftPreaggBudget *budget)
 	for (int k = 0; k < plan->ncubes; k++)
 		s->cubes[k] = (GranCtx) {.cd = &s->build->plan.cube[k], .sketches = s->build->plan.sketches[k],
 			.packed_distinct = plan->packed_distinct, .extrema_counts = plan->extrema_counts,
-			.engine = {.cx = s->build->gcx}};
+			.fact_rollup = fact_rollup(plan, &plan->cube[k]), .engine = {.cx = s->build->gcx}};
 	s->shape = palloc0_array(SiftColIn, plan->ncols);
 	return s;
 }
@@ -762,10 +801,8 @@ sift_preagg_stream_finish(SiftPreaggStream *s, const SiftDictEnc *const *images,
 
 	for (int k = 0; k < ncubes; k++)
 	{
-		cube_emit(&s->cubes[k], &b->cells[k], &b->dist, &b->cube_flags[k]);
-		b->first[k][1] = (uint32) s->cubes[k].engine.ngroups;
-		if (s->cubes[k].engine.ngroups > max_groups)
-			max_groups = s->cubes[k].engine.ngroups;
+		b->first[k][1] = cube_emit(&s->cubes[k], &b->cells[k], &b->dist, &b->cube_flags[k]);
+		max_groups = Max(max_groups, b->first[k][1]);
 		elements |= (b->plan.cube[k].flags & SIFT_PCUBE_ELEMENTS) != 0;
 	}
 	if (images != NULL && !sift_preagg_v2_remap_images(b, 1, images))

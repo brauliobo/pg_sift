@@ -1,6 +1,8 @@
 -- Two-level shared cohorts must honor each arm's stored-index veto regardless
 -- of arm order, preserve secondary and embedded fallbacks, and release shared
--- handles cleanly on error.
+-- handles cleanly on error. Facts fold four to an entity-day so the per-fact
+-- rollups keep cells; at one fact an entity-day the rollups are left out and
+-- both arms answer from rows with the same result.
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 SET jit = off;
@@ -20,7 +22,7 @@ CREATE INDEX entity_col ON dim_entity USING sift_col (id, kind) WITH (track_chan
 CREATE INDEX rules_col ON dim_rules USING sift_col (id, kind, code, slot, label, band) WITH (track_changes = id);
 CREATE TABLE facts (id int PRIMARY KEY, entity_id int NOT NULL, event_date date NOT NULL, doc jsonb);
 INSERT INTO facts
-SELECT i, i / 32, DATE '2020-01-01' + (i % 32),
+SELECT i, i / 32, DATE '2020-01-01' + (i % 8),
        jsonb_build_object('items', jsonb_build_array(
            jsonb_build_object('code', 'c' || (i % 8), 'slot', 's', 'tag', 'a', 'extra', 'e' || (i % 4), 'val', (i % 10)::float8),
            jsonb_build_object('code', 'c' || ((i + 1) % 8), 'slot', 's', 'tag', 'b', 'extra', 'e' || ((i + 1) % 4), 'val', (i % 6)::float8)))
@@ -221,6 +223,30 @@ BEGIN
     END IF;
 END $$;
 CALL pg_temp.probe('ba_after_error', format(:'q_ba', 'facts_emb'), 'pa_emb_lookup', NULL);
+-- 6. One fact an entity-day: the per-fact rollups fold nothing and are left out,
+-- so both arm orders read rows and still match stock.
+CREATE TABLE facts_fine (id int PRIMARY KEY, entity_id int NOT NULL, event_date date NOT NULL, doc jsonb);
+INSERT INTO facts_fine SELECT id, entity_id, DATE '2020-01-01' + (id % 32), doc FROM facts;
+VACUUM (FREEZE, ANALYZE) facts_fine;
+CREATE INDEX facts_fine_col ON facts_fine USING sift_col (id, entity_id, event_date, doc)
+WITH (key_order = 'entity_id,event_date', preagg = 'off',
+      paths = 'doc.mapped astext,doc.items[]{code astext,slot astext,tag astext,extra astext,val float8}');
+CREATE INDEX pa_fine_lookup ON facts_fine USING sift_preagg (entity_id, event_date)
+WITH (base = 'facts_fine_col', unnest = 'doc.items', dims = 'label,band',
+      measures = 'avg(val),count(val),per_fact', element_enum = 'tag', granularity = part,
+      list_lookup = 'entity_id -> dim_entity(id,kind) | dim_rules(kind,code=code,slot=slot) -> (label,band) where label IS NOT NULL bypass doc.mapped');
+CREATE INDEX pa_fine_plain ON facts_fine USING sift_preagg (entity_id, event_date)
+WITH (base = 'facts_fine_col', unnest = 'doc.items', dims = 'extra,slot',
+      measures = 'avg(val),count(val),per_fact', element_enum = 'tag', granularity = granule);
+SELECT (sift.maintain('pa_fine_lookup'::regclass)).status AS pa_fine_lookup_status,
+       (sift.maintain('pa_fine_plain'::regclass)).status AS pa_fine_plain_status;
+ pa_fine_lookup_status | pa_fine_plain_status 
+-----------------------+----------------------
+ done                  | done
+(1 row)
+
+CALL pg_temp.probe('ab_fine', format(:'q_ab', 'facts_fine'), 'pa_fine_lookup', 'pa_fine_plain');
+CALL pg_temp.probe('ba_fine', format(:'q_ba', 'facts_fine'), 'pa_fine_lookup', 'pa_fine_plain');
 SELECT stage, n, arms,
        raw = 0 AS zero_raw,
        raw = 0 AND stored > 0 AS all_stored,
@@ -238,7 +264,9 @@ FROM checks ORDER BY ord;
  ab_embedded    | 5 |    1 | f        | f          | t           | f
  ba_embedded    | 5 |    1 | f        | f          | t           | f
  ba_after_error | 5 |    1 | f        | f          | t           | f
-(9 rows)
+ ab_fine        | 5 |    0 | f        | f          | t           | t
+ ba_fine        | 5 |    0 | f        | f          | t           | t
+(11 rows)
 
 DO $$
 DECLARE
@@ -264,6 +292,12 @@ BEGIN
        OR emb_ab.raw <> emb_ba.raw
        OR emb_ab.lookup_blks <= 0 OR emb_ba.lookup_blks <= 0 THEN
         RAISE EXCEPTION 'Arm-order asymmetry with embedded index: ab=%, ba=%', emb_ab, emb_ba;
+    END IF;
+
+    SELECT * INTO ab FROM checks WHERE stage = 'ab_fine';
+    SELECT * INTO ba FROM checks WHERE stage = 'ba_fine';
+    IF ab.arms <> 0 OR ba.arms <> 0 OR ab.stored <> 0 OR ba.stored <> 0 OR ab.raw <= 0 OR ab.raw <> ba.raw THEN
+        RAISE EXCEPTION 'Rollups that fold nothing must be left out in both arm orders: ab=%, ba=%', ab, ba;
     END IF;
 END $$;
 DROP SCHEMA two_preagg_arm_veto_order CASCADE;

@@ -26,17 +26,20 @@ CREATE UNIQUE INDEX catalog_rule_key ON catalog_rules(kind, tag, code);
 
 CREATE TEMP TABLE readings(id int PRIMARY KEY, station_id int NOT NULL, day date NOT NULL,
     zone int, payload jsonb, retired timestamp);
-INSERT INTO readings
+CREATE FUNCTION pg_temp.reading_rows(repeat int) RETURNS SETOF readings LANGUAGE sql AS $f$
 SELECT i, i / 128,
-       date '2012-01-01' + CASE WHEN i % 128 < 6 THEN 14 + i % 128 / 2 * 10 + i % 2 * 31 ELSE 100 + i % 128 END,
+       date '2012-01-01' + CASE WHEN k < 6 THEN 14 + k / 2 * 10 + k % 2 * 31 ELSE 100 + k END,
        i % 3,
        jsonb_build_object('items', jsonb_build_array(
-           jsonb_build_object('tag', 't' || (i % 16), 'code', 'c' || (i % 17), 'flag', 'x', 'val', i % 9),
-           jsonb_build_object('tag', 't' || (i % 16), 'code', 'c' || (i % 17 + 1), 'flag', 'y', 'val', i % 9 + 1),
-           jsonb_build_object('tag', 't' || (i % 16), 'code', 'c' || (i % 17 + 2), 'flag', 'z', 'val', i % 9 + 2)))
-       || CASE WHEN i % 13 = 0 THEN '{"direct":true}' ELSE '{}' END::jsonb,
-       NULL
-FROM generate_series(0, 8191) i;
+           jsonb_build_object('tag', 't' || (j % 16), 'code', 'c' || (j % 17), 'flag', 'x', 'val', j % 9),
+           jsonb_build_object('tag', 't' || (j % 16), 'code', 'c' || (j % 17 + 1), 'flag', 'y', 'val', j % 9 + 1),
+           jsonb_build_object('tag', 't' || (j % 16), 'code', 'c' || (j % 17 + 2), 'flag', 'z', 'val', j % 9 + 2)))
+       || CASE WHEN j % 13 = 0 THEN '{"direct":true}' ELSE '{}' END::jsonb,
+       NULL::timestamp
+FROM generate_series(0, 8191) i
+CROSS JOIN LATERAL (SELECT i / repeat AS j, i % 128 / repeat AS k) r
+$f$;
+INSERT INTO readings SELECT * FROM pg_temp.reading_rows(1);
 CREATE INDEX readings_by_day ON readings(day, station_id);
 VACUUM (FREEZE, ANALYZE) stations, station_groups, catalog_rules, readings;
 
@@ -239,6 +242,7 @@ WHERE c.stage = 'nonnull_covered';
 SELECT count(*) = 3 AND min(backend_visits) > 0 AS visited FROM sift._test_phases()
 WHERE phase_id = 'col.preagg.null_patterns' AND unit = 'count'
   AND resource_id IN ('assemble.visits', 'cube_nulls.visits', 'gran_nulls_add.visits');
+DROP FUNCTION pg_temp.reading_rows(int);
 DROP PROCEDURE pg_temp.run_check(text, int, bool);
 DROP TABLE metrics, indexed_reads, readings, catalog_rules, station_groups, stations;
 DROP EXTENSION pg_sift_test;

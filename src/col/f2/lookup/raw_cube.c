@@ -11,6 +11,7 @@
 
 #include "col/f2/lookup/cache.h"
 #include "col/f2/lookup/raw_cube_int.h"
+#include "col/f2/preagg/cube_dims.h"
 #include "col/f2/preagg/image.h"
 #include "col/f2/preagg/measure.h"
 #include "col/f2/preagg/merge.h"
@@ -177,7 +178,7 @@ sift_lookup_raw_begin(MemoryContext cx, const SiftPreaggPlan *out_plan,
 
 			if (!sift_raw_cube_same_payload(&cand, ex))
 				continue;
-			if ((!per_fact || cand.ndims == ex->ndims) && sift_raw_cube_dims_subset(&cand, ex))
+			if ((!per_fact || cand.ndims == ex->ndims) && sift_preagg_cube_dims_subset(&cand, ex))
 			{
 				if (cand.max_groups_per_gran > ex->max_groups_per_gran)
 					ex->max_groups_per_gran = cand.max_groups_per_gran;
@@ -186,7 +187,7 @@ sift_lookup_raw_begin(MemoryContext cx, const SiftPreaggPlan *out_plan,
 				matched = j;
 				break;
 			}
-			if (!per_fact && sift_raw_cube_dims_subset(ex, &cand))
+			if (!per_fact && sift_preagg_cube_dims_subset(ex, &cand))
 			{
 				if (ex->max_groups_per_gran > cand.max_groups_per_gran)
 					cand.max_groups_per_gran = ex->max_groups_per_gran;

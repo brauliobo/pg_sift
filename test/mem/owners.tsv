@@ -4622,7 +4622,7 @@ col/f2/lookup/raw_cube.c	loop	sift_lookup_dict_decode sift_lookup_raw_cell_cmp s
 col/f2/lookup/raw_cube.c	loop*2	sift_lookup_raw_finish
 col/f2/lookup/raw_cube.c	loop*4	raw_virtualize
 col/f2/lookup/raw_cube_remap.c	allocate*9 loop*7	sift_lookup_raw_remap_granule
-col/f2/lookup/raw_cube_remap.c	loop	raw_cube_find_dim sift_raw_cube_dims_subset sift_raw_cube_same_payload
+col/f2/lookup/raw_cube_remap.c	loop	sift_raw_cube_same_payload
 col/f2/lookup/raw_cube_remap.c	loop*2	sift_derived_list_matches_plan sift_raw_cube_map_build
 col/f2/lookup/raw_cube_remap.c	loop*4	match_raw_cube
 col/f2/lookup/raw_cube_remap.c	loop*6	canonicalize_raw_dims
@@ -4803,6 +4803,7 @@ col/f2/preagg/cost_synopsis.c	allocate loop	sift_preagg_sample_soa_cube
 col/f2/preagg/cost_synopsis.c	loop	sift_preagg_cost_synopsis_to_family_meta
 col/f2/preagg/cost_synopsis.c	loop*2	collect_sample_records
 col/f2/preagg/cost_synopsis.c	loop*3	sift_preagg_cost_synopsis_build
+col/f2/preagg/cube_dims.c	loop	sift_preagg_cube_dims_subset sift_preagg_cube_find_dim
 col/f2/preagg/decl.c	loop	distinct_clause find_elem_leaf find_leaf find_path_leaf listed sift_preagg_buckets_parse sift_preagg_cube_declared sift_preagg_decl_parse skip_clause skip_ws
 col/f2/preagg/decl.c	loop*2	cube_clause
 col/f2/preagg/decl.c	loop*3	rollup_clause take_name
@@ -4886,7 +4887,7 @@ col/f2/preagg/v2.c	allocate*2	row_fact_for
 col/f2/preagg/v2.c	allocate*2 loop*2	sift_preagg_v2_begin
 col/f2/preagg/v2.c	allocate*3 loop	sift_preagg_stream_begin
 col/f2/preagg/v2.c	allocate*6	granule_group_init
-col/f2/preagg/v2.c	loop	cube_emit cube_granule elem_group_leaf groups_canonical sift_preagg_v2_skip_granule
+col/f2/preagg/v2.c	loop	cube_emit cube_granule elem_group_leaf fact_rollup groups_canonical rollup_folds_facts sift_preagg_v2_skip_granule
 col/f2/preagg/v2.c	loop*2	cols_exact cube_exact flush_row_facts remap_cube sift_preagg_stream_add sift_preagg_stream_finish sift_preagg_v2_finish_ng sift_preagg_v2_remap_images
 col/f2/preagg/v2.c	loop*3	cube_fold fold_rows remap_cell tags_exact
 col/f2/preagg/v2.c	loop*4	fold_row

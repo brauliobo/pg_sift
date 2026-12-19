@@ -1058,6 +1058,8 @@ col/f2/preagg/contrib_tree.h
 col/f2/preagg/corr_apply.c
 col/f2/preagg/cost_synopsis.c
 col/f2/preagg/cost_synopsis.h
+col/f2/preagg/cube_dims.c
+col/f2/preagg/cube_dims.h
 col/f2/preagg/decl.c
 col/f2/preagg/delta.c
 col/f2/preagg/delta.h

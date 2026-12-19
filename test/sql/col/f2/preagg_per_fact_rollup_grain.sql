@@ -120,14 +120,23 @@ END $$;
 
 SELECT $$date '2025-02-10' AND date '2025-05-20'$$ AS days \gset
 
--- Day x site grain: one part answers partly from stored cells and partly from rows; every rollup form answers as
--- PostgreSQL does
+-- Day x site grain: a per-fact rollup cell would hold about one fact, so the rollups are left out (4.1x the base index
+-- when stored) and only the full cube answers from stored cells; every rollup form still answers as PostgreSQL does
 CREATE INDEX events_daily ON events USING sift_preagg (site_id, day)
   WITH (base = events_col, unnest = 'doc.items', dims = 'label, band', list_lookup = :'lookup', :pf);
+SELECT 'day_grain', pg_relation_size('events_daily') * 10 <= pg_relation_size('events_col') * 25,
+       (SELECT count(*) FROM sift.check('events_daily')) = 0;
 SELECT 'day_grain_per_fact', * FROM pg_temp.check(pg_temp.per_fact(:'days'));
 SELECT 'day_grain_by_label', * FROM pg_temp.check(pg_temp.additive(:'days', 'label'));
 SELECT 'day_grain_by_site', * FROM pg_temp.check(pg_temp.additive(:'days', 'site_id'));
 DROP INDEX events_daily;
+
+-- Month x site grain: rollup cells fold many facts, so they are kept and answer every arm
+CREATE INDEX events_monthly ON events USING sift_preagg (site_id, date_trunc('month', day::timestamp))
+  WITH (base = events_col, unnest = 'doc.items', dims = 'label, band', list_lookup = :'lookup', :pf);
+SELECT $$date '2025-02-01' AND date '2025-05-31'$$ AS months \gset
+SELECT 'month_grain_per_fact', * FROM pg_temp.check(pg_temp.per_fact(:'months'));
+SELECT 'month_grain_by_label', * FROM pg_temp.check(pg_temp.additive(:'months', 'label'));
 
 DROP SCHEMA rollup_fold CASCADE;
 DROP EXTENSION pg_sift;

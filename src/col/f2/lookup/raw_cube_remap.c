@@ -7,6 +7,7 @@
 
 #include "col/f2/lookup/cache.h"
 #include "col/f2/lookup/raw_cube_int.h"
+#include "col/f2/preagg/cube_dims.h"
 #include "col/f2/preagg/merge.h"
 #include "col/f2/preagg/stats_test.h"
 #include "col/f2/preagg/v2_int.h"
@@ -55,26 +56,6 @@ sift_derived_list_matches_plan(const SiftDerivedListPart *src, const SiftPreaggP
 	return true;
 }
 
-static int
-raw_cube_find_dim(const SiftPreaggCubeDesc *cd, uint16 leaf, uint8 kind)
-{
-	for (int i = 0; i < cd->ndims; i++)
-		if (cd->dim_leaf[i] == leaf && cd->dim_kind[i] == kind)
-			return i;
-	return -1;
-}
-
-bool
-sift_raw_cube_dims_subset(const SiftPreaggCubeDesc *sub, const SiftPreaggCubeDesc *sup)
-{
-	if (sub->ndims > sup->ndims)
-		return false;
-	for (int i = 0; i < sub->ndims; i++)
-		if (raw_cube_find_dim(sup, sub->dim_leaf[i], sub->dim_kind[i]) < 0)
-			return false;
-	return true;
-}
-
 bool
 sift_raw_cube_source_view(const SiftPreaggPlan *raw_plan, int base_ncols, int n_raw, const SiftPreaggPart *stored,
 						  SiftPreaggPart *view, int8 (*dim_from)[SIFT_PREAGG_MAX_DIMS])
@@ -100,7 +81,7 @@ sift_raw_cube_source_view(const SiftPreaggPlan *raw_plan, int base_ncols, int n_
 		}
 		while (rk < stored->hdr.ncubes &&
 			   !(stored->cube[rk].ndims == want.ndims && sift_raw_cube_same_payload(&want, &stored->cube[rk]) &&
-				 sift_raw_cube_dims_subset(&want, &stored->cube[rk])))
+				 sift_preagg_cube_dims_subset(&want, &stored->cube[rk])))
 		{
 			SIFT_WALK_STEP(stored_cubes);
 			rk++;
@@ -112,12 +93,11 @@ sift_raw_cube_source_view(const SiftPreaggPlan *raw_plan, int base_ncols, int n_
 		for (int d = 0; d < want.ndims; d++)
 		{
 			SIFT_WALK_STEP(dims);
-			dim_from[k][d] = (int8) raw_cube_find_dim(&stored->cube[rk], want.dim_leaf[d], want.dim_kind[d]);
+			dim_from[k][d] = (int8) sift_preagg_cube_find_dim(&stored->cube[rk], want.dim_leaf[d], want.dim_kind[d]);
 		}
 	}
 	return true;
 }
-
 static void
 canonicalize_raw_dims(SiftPreaggCubeDesc *raw_cd, RawCubeMap *m, uint8 n_prefix, uint8 out_ndims)
 {
@@ -281,7 +261,7 @@ match_raw_cube(const SiftPreaggCubeDesc *out_cd, const SiftDerivedListHdr *h,
 			continue;
 		if (!sift_raw_cube_same_payload(&expected, rcd) ||
 			((out_cd->flags & SIFT_PCUBE_PER_FACT) && rcd->ndims != expected.ndims) ||
-			!sift_raw_cube_dims_subset(&expected, rcd))
+			!sift_preagg_cube_dims_subset(&expected, rcd))
 			continue;
 		if (best < 0 || rcd->ndims < rpa->cube[best].ndims)
 			best = rk;
@@ -292,17 +272,17 @@ match_raw_cube(const SiftPreaggCubeDesc *out_cd, const SiftDerivedListHdr *h,
 		const SiftPreaggCubeDesc *rcd = &rpa->cube[best];
 
 		memset(m_out, -1, sizeof(*m_out));
-		m_out->fk_dim = (int8) raw_cube_find_dim(rcd, (uint16) h->fk_leaf, SIFT_PDIM_INT64);
+		m_out->fk_dim = (int8) sift_preagg_cube_find_dim(rcd, (uint16) h->fk_leaf, SIFT_PDIM_INT64);
 		for (int i = 0; i < n_raw; i++)
-			m_out->raw_dim[i] = (int8) raw_cube_find_dim(rcd, SIFT_DERIVED_LEAF(i), SIFT_PDIM_DICT32);
+			m_out->raw_dim[i] = (int8) sift_preagg_cube_find_dim(rcd, SIFT_DERIVED_LEAF(i), SIFT_PDIM_DICT32);
 		if (h->bypass_leaf >= 0)
-			m_out->bypass_dim = (int8) raw_cube_find_dim(rcd, (uint16) h->bypass_leaf, SIFT_PDIM_NULLFLAG);
+			m_out->bypass_dim = (int8) sift_preagg_cube_find_dim(rcd, (uint16) h->bypass_leaf, SIFT_PDIM_NULLFLAG);
 		for (int d = 0; d < out_cd->ndims; d++)
 		{
 			if (em.out_to_raw[d] < 0)
 				m_out->out_to_raw[d] = em.out_to_raw[d];
 			else
-				m_out->out_to_raw[d] = (int8) raw_cube_find_dim(rcd, out_cd->dim_leaf[d], out_cd->dim_kind[d]);
+				m_out->out_to_raw[d] = (int8) sift_preagg_cube_find_dim(rcd, out_cd->dim_leaf[d], out_cd->dim_kind[d]);
 		}
 	}
 	return best;

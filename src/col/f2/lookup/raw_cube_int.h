@@ -16,7 +16,6 @@ typedef struct RawCubeMap
 } RawCubeMap;
 
 extern bool sift_raw_cube_same_payload(const SiftPreaggCubeDesc *a, const SiftPreaggCubeDesc *b);
-extern bool sift_raw_cube_dims_subset(const SiftPreaggCubeDesc *sub, const SiftPreaggCubeDesc *sup);
 extern bool sift_raw_cube_map_build(const SiftPreaggCubeDesc *out_cd, const SiftDerivedListHdr *h,
 									int base_ncols, SiftPreaggCubeDesc *raw_cd, RawCubeMap *m);
 extern bool sift_raw_cube_source_view(const SiftPreaggPlan *raw_plan, int base_ncols, int n_raw,
