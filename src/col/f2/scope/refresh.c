@@ -476,8 +476,18 @@ refresh_write_budgeted(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 			*ref = (SiftManifestScopeRef) {0};
 		}
 		else
+		{
 			*ref = sift_f2s_write_object(storage, cfg.ord, &out, gen, nkeys, spec.flags,
 										 (ScopeChunkReader *) old->chunk_reader, chunk_dirty, false, summary, started);
+			if (ref->flags & SIFT_SCOPEREF_ACTIVE)
+			{
+				if (ranged && changed->n > 0 && (old->hdr.flags & SIFT_SMETA_CODED_MEM) == 0)
+					sift_f2s_range_resume_record(owner, cfg.ord, summary != NULL ? summary->part_gen : ref->meta_gen,
+												 changed->keys[changed->n - 1], snap);
+				else
+					sift_f2s_range_resume_clear(owner, cfg.ord);
+			}
+		}
 		if (chunk_dirty != NULL) pfree(chunk_dirty);
 	}
 	return true;
@@ -578,9 +588,22 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 		*held_out = true;
 	if (!sift_f2s_refresh_edits(owner, base->ord, old, snap, member_cap, &changed, &edits, true, &pair_fallback))
 	{
-		if (!sift_f2s_checkpoint_diff_pairs(storage, heap, store, &cfg, snap, old, &rbudget, &changed, &edits, &ranged))
+		const char *ckpt_reason = NULL;
+		uint64		total_bytes = 0;
+		uint64		rebuild_steps = 1;
+
+		if (cap > 0)
 		{
-			note_fallback_reason(fallback_reason_out, "journal_unavailable");
+			for (int k = 0; k < mr->n; k++)
+				total_bytes += mr->entries[k].total_bytes;
+			rebuild_steps = Max((total_bytes + cap - 1) / cap, (uint64) 1);
+		}
+		if (!sift_f2s_checkpoint_diff_pairs(storage, heap, store, &cfg, snap, old, &rbudget,
+											diff.kept_rows + diff.added_rows, rebuild_steps,
+											&changed, &edits, &ranged, &ckpt_reason))
+		{
+			sift_f2s_range_resume_clear(owner, base->ord);
+			note_fallback_reason(fallback_reason_out, ckpt_reason != NULL ? ckpt_reason : "journal_unavailable");
 			return false;
 		}
 		can_restamp = !ranged && sift_scope_take(owner, base->ord, snap, fresh_stamps) == SIFT_CONN_OK;

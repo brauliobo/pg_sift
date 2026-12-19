@@ -46,8 +46,10 @@ extern void sift_pck2_write_iter(SiftScopeWrite *out, SiftPairIter *it, MemoryCo
 extern void sift_pck2_write_pairs(SiftScopeWrite *out, const SiftScopePairMap *pm);
 
 extern SiftPairIter *sift_pck2_iter_open(const SiftScopeSection *s);
+extern SiftPairIter *sift_pck2_iter_open_from(const SiftScopeSection *s, int64 start_member);
 extern SiftPairIter *sift_ent_route_iter_open(const SiftScopeSection *s);
 extern SiftPairIter *sift_spm_iter_open(const SiftScopePairMap *pm);
+extern SiftPairIter *sift_spm_iter_open_from(const SiftScopePairMap *pm, int64 start_member);
 extern SiftPairIter *sift_scope_member_iter_open(const SiftScopeMeta *m);
 
 extern SiftScopePairMap *sift_pck2_pairmap(const SiftScopeSection *s);

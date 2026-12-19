@@ -4179,6 +4179,7 @@ col/f2/cube/overlay.c	allocate*4 loop	sift_scope_overlay_classify
 col/f2/cube/overlay.c	loop	node_has_dead old_member strides_overlap
 col/f2/cube/overlay.c	loop*2	parts_clean scan_node
 col/f2/cube/pair_ckpt.h	allocate loop*3	sift_pck2_walk_touched
+col/f2/cube/pair_ckpt.c	loop*2	sift_pck2_iter_open_from
 col/f2/cube/pair_ckpt_cow.c	allocate	cow_push_cur_key
 col/f2/cube/pair_ckpt_cow.c	allocate*2	cow_node_ent_cb cow_push_block
 col/f2/cube/pair_ckpt_cow.c	allocate*2 loop	cow_emit_edited_member cow_stage_emit_member sift_pck2_keys_touched
@@ -5388,7 +5389,7 @@ col/f2/scope/probe_cache.c	loop	probe_cache_inval
 col/f2/scope/refresh.c	allocate*2	refresh_object
 col/f2/scope/refresh.c	allocate*3 loop*3	refresh_scopes
 col/f2/scope/refresh.c	callback	rebuild_smaller
-col/f2/scope/refresh.c	loop	refresh_write_budgeted
+col/f2/scope/refresh.c	loop	refresh_incremental refresh_write_budgeted
 col/f2/scope/refresh_diff.c	allocate*5 loop*3	sift_f2s_diff_parts_with_mode
 col/f2/scope/refresh_parts.c	allocate	sift_f2s_checkpoint_diff_pairs
 col/f2/scope/refresh_parts.c	allocate loop*2	sift_f2s_v3_attach_lazy

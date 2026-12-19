@@ -474,6 +474,34 @@ sift_pck2_iter_open(const SiftScopeSection *s)
 	return &it->base;
 }
 
+SiftPairIter *
+sift_pck2_iter_open_from(const SiftScopeSection *s, int64 start_member)
+{
+	Pck2Iter   *it = (Pck2Iter *) sift_pck2_iter_open(s);
+	uint64		bidx;
+
+	if (it == NULL || it->h.nblocks == 0 || !sift_pck2_find_block(s, &it->h, start_member, &bidx, NULL))
+		return (SiftPairIter *) it;
+	it->blk_idx = bidx;
+	pck2_fetch_block_bytes(it->s, &it->h, it->blk_idx++, &it->blk, &it->buf, &it->buf_cap, &it->cur);
+	it->cur_mem = it->blk.first_member;
+	while (it->mem_idx < it->blk.nmembers && !it->cur.bad)
+	{
+		uint64		nd;
+
+		if (it->mem_idx > 0) it->cur_mem = (int64) ((uint64) it->cur_mem + wire_get_var(&it->cur));
+		nd = (it->blk.flags & SIFT_PCK2_BLK_SINGLETON) ? 1 : wire_get_var(&it->cur);
+		it->mem_idx++;
+		if (it->cur_mem >= start_member) { it->keys_rem = nd; return &it->base; }
+		for (uint64 j = 0; j < nd && !it->cur.bad; j++)
+		{
+			(void) wire_get_var(&it->cur);
+			if (it->blk.flags & SIFT_PCK2_BLK_HAS_MULT) (void) wire_get_var(&it->cur);
+		}
+	}
+	return &it->base;
+}
+
 typedef struct SpmIter
 {
 	SiftPairIter base;
@@ -528,6 +556,15 @@ sift_spm_iter_open(const SiftScopePairMap *pm)
 	it->base.close = iter_free_cb;
 	it->base.arg = it;
 	it->pm = pm;
+	return &it->base;
+}
+
+SiftPairIter *
+sift_spm_iter_open_from(const SiftScopePairMap *pm, int64 start_member)
+{
+	SpmIter    *it = (SpmIter *) sift_spm_iter_open(pm);
+
+	it->m_idx = sift_spm_member_lower_bound(pm, start_member);
 	return &it->base;
 }
 

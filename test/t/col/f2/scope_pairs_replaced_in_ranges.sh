@@ -41,15 +41,16 @@ BEGIN
  DROP TABLE via_scope,via_heap;
  RETURN d;
 END $$;
-TRUNCATE links;
-INSERT INTO links SELECT m,(m+g)%16,true FROM generate_series(1,8192) m,generate_series(0,3) g;
+SET sift.test_limits='f2_granule_rows=128';
+INSERT INTO facts SELECT (i-1)%8192+1,date '2025-02-01'+i%7,i%5,'v'||i%250,'v'||i%10,'v'||i%8,i%17,i%19,jsonb_build_object('p',i%7,'q',i%9)
+ FROM generate_series(8193,65536) i;
 SELECT pg_temp.drain('settled');
 TRUNCATE links;
-INSERT INTO links SELECT m,(m+g)%16,true FROM generate_series(1,8192) m,generate_series(0,3) g WHERE (m+g)%16>=8;
-INSERT INTO links SELECT m,16+(m+g)%16,true FROM generate_series(1,8192) m,generate_series(0,3) g;
-INSERT INTO facts SELECT (i*7)%8192+1,date '2025-02-01'+i%7,i%5,'v'||i%250,'v'||i%10,'v'||i%8,i%17,i%19,jsonb_build_object('p',i%7,'q',i%9)
- FROM generate_series(8193,9216) i;
-SET sift.test_limits='f2_granule_rows=128,rowbuf_rows=1024,scope_refresh_members=2048';
+INSERT INTO links SELECT m,(m-1)/512,true FROM generate_series(513,8192) m;
+INSERT INTO links SELECT m,16+m%16,true FROM generate_series(1,512) m;
+INSERT INTO facts SELECT (i*7)%8192+1,date '2025-02-10'+i%7,i%5,'v'||i%250,'v'||i%10,'v'||i%8,i%17,i%19,jsonb_build_object('p',i%7,'q',i%9)
+ FROM generate_series(65537,66560) i;
+SET sift.test_limits='f2_granule_rows=128,rowbuf_rows=1024,scope_refresh_members=256';
 SET maintenance_work_mem='1MB';
 SELECT pg_temp.drain('ranged');
 SELECT 'parity',pg_temp.parity(),(SELECT count(*) FROM sift.check('rollup',true));

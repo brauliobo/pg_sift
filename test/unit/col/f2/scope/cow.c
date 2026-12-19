@@ -44,5 +44,40 @@ main(void)
 	SIFT_CHECK(!sift_scope_rebuild_cost(151, 200, 1, 16));
 	SIFT_CHECK(!sift_scope_rebuild_cost(150, 200, 12, 16));
 	SIFT_CHECK(sift_scope_rebuild_cost(151, 200, 12, 16));
+	/* Single-step reconcile never forces a full rebuild */
+	SIFT_CHECK(!sift_scope_reconcile_should_rebuild(&(SiftScopeReconcileCost) {
+		.changed_members = 16384, .total_members = 16384,
+		.ckpt_pairs = 65536, .live_pairs = 98304, .live_rows = 32768,
+		.steps = 1, .rebuild_steps = 1, .resume_diff = true
+	}));
+	/* Large replacement spanning many steps at small memory chooses rebuild */
+	SIFT_CHECK(sift_scope_reconcile_should_rebuild(&(SiftScopeReconcileCost) {
+		.changed_members = 16384, .total_members = 16384,
+		.ckpt_pairs = 65536, .live_pairs = 98304, .live_rows = 32768,
+		.steps = 14, .rebuild_steps = 4, .resume_diff = true
+	}));
+	/* Small ranged change over a large fact table stays on ranged reconcile */
+	SIFT_CHECK(!sift_scope_reconcile_should_rebuild(&(SiftScopeReconcileCost) {
+		.changed_members = 2000, .total_members = 16384,
+		.ckpt_pairs = 32768, .live_pairs = 32768, .live_rows = 500000,
+		.steps = 2, .rebuild_steps = 2, .resume_diff = true
+	}));
+	/* Resuming the checkpoint diff lowers re-diff cost at the crossover */
+	SIFT_CHECK(!sift_scope_reconcile_should_rebuild(&(SiftScopeReconcileCost) {
+		.changed_members = 1024, .total_members = 16384,
+		.ckpt_pairs = 16384, .live_pairs = 16384, .live_rows = 110000,
+		.steps = 3, .rebuild_steps = 3, .resume_diff = true
+	}));
+	SIFT_CHECK(sift_scope_reconcile_should_rebuild(&(SiftScopeReconcileCost) {
+		.changed_members = 1024, .total_members = 16384,
+		.ckpt_pairs = 16384, .live_pairs = 16384, .live_rows = 110000,
+		.steps = 3, .rebuild_steps = 3, .resume_diff = false
+	}));
+	/* Longer reader fallback window (steps > rebuild_steps) tips toward rebuild */
+	SIFT_CHECK(sift_scope_reconcile_should_rebuild(&(SiftScopeReconcileCost) {
+		.changed_members = 12000, .total_members = 16384,
+		.ckpt_pairs = 65536, .live_pairs = 65536, .live_rows = 10000000,
+		.steps = 10, .rebuild_steps = 4, .resume_diff = true
+	}));
 	return 0;
 }

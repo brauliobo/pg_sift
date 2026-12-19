@@ -689,14 +689,22 @@ sift_f2s_gcx_reset(SiftF2ScopeParts *p)
 struct SiftScopeRefreshBudget;
 extern bool sift_f2s_checkpoint_diff_pairs(const SiftScopeStorage *storage, Relation heap, SiftF2Store *store,
 										   SiftF2ScopeCfg *cfg, Snapshot snap, const SiftScopeMeta *old,
-										   const struct SiftScopeRefreshBudget *rb, SiftConnKeys *changed,
-										   SiftScopePairMap **edits_out, bool *ranged);
+										   const struct SiftScopeRefreshBudget *rb, uint64 live_rows,
+										   uint64 rebuild_steps, SiftConnKeys *changed,
+										   SiftScopePairMap **edits_out, bool *ranged,
+										   const char **fallback_reason_out);
 /* The lowest members whose pairs differ between the checkpoint of a summary and the live pairs, ascending and at most limit of them (more: others differ above them), and the live pairs, all in cx */
 typedef struct SiftF2sCkptDiff
 {
 	int64	   *members;
 	uint32		n, cap, limit;
 	bool		more;
+	bool		have_last_diff;
+	bool		resumed;
+	int64		last_diff_member;
+	uint64		total_changed_members;
+	uint64		ckpt_members;
+	uint64		ckpt_pairs;
 	SiftScopePairMap *live;
 	MemoryContext cx;
 } SiftF2sCkptDiff;
@@ -704,6 +712,10 @@ typedef struct SiftF2sCkptDiff
 extern bool sift_f2s_checkpoint_diff(Relation heap, Relation owner, const SiftF2ScopeCfg *cfg, Snapshot snap, const SiftScopeMeta *old, bool write, uint32 limit, SiftF2sCkptDiff *out);
 /* Close the live pairs of a checkpoint diff (the files of live pairs past their budget) and delete its context */
 extern void sift_f2s_checkpoint_diff_free(SiftF2sCkptDiff *d);
+/* cur.c: resume a ranged checkpoint diff past the highest member reconciled by the previous step when no pair edits intervened */
+extern void sift_f2s_range_resume_record(Relation owner, int ord, uint64 gen, int64 after_member, Snapshot snap);
+extern void sift_f2s_range_resume_clear(Relation owner, int ord);
+extern bool sift_f2s_range_resume_start(Relation owner, int ord, const SiftScopeMeta *old, Snapshot snap, int64 *start_member_out);
 /* cur.c: the checkpoint diff of the summary under snap, taken from the check of the same transaction when it parked one; false when the checkpoint is inexact */
 extern bool sift_f2s_checkpoint_changes(Relation owner, Relation heap, const SiftF2ScopeCfg *cfg, const SiftScopeMeta *old, Snapshot snap, SiftF2sCkptDiff *out);
 /* Do the live pairs differ from the checkpoint (or is it inexact); park: keep the diff for the refresh of the same transaction */

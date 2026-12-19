@@ -673,6 +673,55 @@ sift_f2s_checkpoint_changes(Relation owner, Relation heap, const SiftF2ScopeCfg 
 	return true;
 }
 
+typedef struct ScopeRangeResume
+{
+	RelFileLocator locator;
+	int			ord;
+	uint64		gen;
+	int64		after_member;
+	SiftConnStamp stamps[SIFT_SCOPE_JOURNALS];
+} ScopeRangeResume;
+
+static ScopeRangeResume range_resume;
+
+void
+sift_f2s_range_resume_record(Relation owner, int ord, uint64 gen, int64 after_member, Snapshot snap)
+{
+	ScopeRangeResume next = {.locator = owner->rd_locator, .ord = ord, .gen = gen, .after_member = after_member};
+
+	if (gen != 0 && after_member < PG_INT64_MAX && sift_scope_take(owner, ord, snap, next.stamps) == SIFT_CONN_OK)
+		range_resume = next;
+	else
+		range_resume.gen = 0;
+}
+
+void
+sift_f2s_range_resume_clear(Relation owner, int ord)
+{
+	if (range_resume.gen != 0 && range_resume.ord == ord && RelFileLocatorEquals(range_resume.locator, owner->rd_locator))
+		range_resume.gen = 0;
+}
+
+bool
+sift_f2s_range_resume_start(Relation owner, int ord, const SiftScopeMeta *old, Snapshot snap, int64 *start_member_out)
+{
+	SiftConnKeys probe = {0};
+	bool		unchanged;
+
+	if (range_resume.gen == 0 || range_resume.ord != ord || range_resume.gen != meta_gen(old) ||
+		!RelFileLocatorEquals(range_resume.locator, owner->rd_locator) || range_resume.after_member >= PG_INT64_MAX)
+		return false;
+	unchanged = sift_scope_changed(owner, ord, range_resume.stamps, snap, 1, NULL, 0, NULL, &probe) == SIFT_CONN_OK && probe.n == 0;
+	sift_conn_keys_free(&probe);
+	if (!unchanged)
+	{
+		range_resume.gen = 0;
+		return false;
+	}
+	*start_member_out = range_resume.after_member + 1;
+	return true;
+}
+
 /* The schema of an index is never altered */
 bool
 sift_f2s_schema_matches(const SiftF2Store *store, const SiftScopeMeta *m)
