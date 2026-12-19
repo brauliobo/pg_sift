@@ -41,7 +41,7 @@ SELECT
 	END AS entity_id,
 	CASE
 		WHEN (id % 20000) < 5120 THEN ((id % 20000) % 6) * 1000
-		WHEN (id % 20000) < 10240 THEN 100000 + (id % 20000)
+		WHEN (id % 20000) < 10240 THEN 100000 + ((id % 20000) % 2048)
 		ELSE NULL
 	END AS metric,
 	CASE
