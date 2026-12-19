@@ -28,6 +28,9 @@ sql df "CREATE EXTENSION pg_sift_test CASCADE" \
 	"VACUUM (FREEZE, ANALYZE) metrics" \
 	"CREATE INDEX metrics_col ON metrics USING sift_col (id, grp, event_date, val) WITH (key_order = 'id', preagg = 'off', track_changes = 'ctid')" \
 	"CREATE INDEX metrics_scope ON metrics USING sift_scope (grp, event_date) WITH (pairs = 'groups(grp, tenant) using groups_pkey', measures = 'val', refresh = 'async', refresh_delay = 0)" \
+	"CREATE TABLE other_metrics (id int PRIMARY KEY, val int NOT NULL)" \
+	"INSERT INTO other_metrics SELECT g, g FROM generate_series(1, 64) g" \
+	"CREATE INDEX other_col ON other_metrics USING sift_col (id, val) WITH (key_order = 'id', preagg = 'off', track_changes = 'ctid')" \
 	>/dev/null || bail "base and scope setup failed"
 
 for i in $(seq 1 7); do
@@ -89,9 +92,9 @@ incr_all_served() {
 	[[ $(derived_runs) -ge 7 ]]
 }
 
-# A flush of the base index is served on the idle slot while the siblings wait for the derived permit.
+# A flush of an independent base index is served on the idle slot while the siblings wait for the derived permit.
 completed_before=$(sql df "SELECT (sift._test_maint_stats()).completed")
-sql df "SELECT sift._test_maint_enqueue('metrics_col', 1)" >/dev/null || bail "enqueue flush failed"
+sql df "SELECT sift._test_maint_enqueue('other_col', 1)" >/dev/null || bail "enqueue flush failed"
 flush_served() { [[ $(sql df "SELECT (sift._test_maint_stats()).completed") -gt $completed_before ]]; }
 check "the idle slot serves a flush while the siblings wait for the derived permit" wait_for flush_served 20
 

@@ -895,13 +895,9 @@ main(void)
 	test_rel_hold_bounds();
 	test_worker_modes();
 	test_throttled_db_single_worker_cap();
-<<<<<<< HEAD
 	test_continuations_keep_a_visible_service_deadline();
-||||||| parent of 11df3c2f2a (maint: sched: finish admitted work while urgent flushes keep arriving)
-=======
 	test_two_workers_bound_heavy_refreshes();
 	test_admitted_work_completes_under_urgent_stream();
->>>>>>> 11df3c2f2a (maint: sched: finish admitted work while urgent flushes keep arriving)
 	free(m);
 	return sift_check_summary();
 }

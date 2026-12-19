@@ -674,7 +674,7 @@ sift_maint_admission(const SiftMaintShmem *m, TimestampTz now, SiftMaintAdmissio
 {
 	StaticAssertStmt(lengthof(a->claims) == CLAIM_SLOTS, "an admission holds the claim index of the picker");
 	a->now = now;
-	a->mask = index_claims(m, a->claims, now, &a->dcap);
+	a->mask = index_claims(m, a->claims, &a->derived_avail);
 }
 
 SiftMaintSkip
@@ -688,7 +688,7 @@ sift_maint_admission_blocker(const SiftMaintShmem *m, const SiftMaintAdmission *
 		return SIFT_SKIP_PAUSED;
 	if (stepped(m, a->claims, a->mask, s))
 		return SIFT_SKIP_PEER;
-	if (!derived_cap_allows(m, s, &a->dcap))
+	if (s->kind == SIFT_MK_DERIVED_REFRESH && a->derived_avail <= 0)
 		return SIFT_SKIP_CAP_REACHED;
 	return SIFT_SKIP_NONE;
 }

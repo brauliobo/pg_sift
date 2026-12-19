@@ -107,7 +107,7 @@ typedef struct SiftMaintAdmission
 {
 	uint32		claims[4 * SIFT_MAINT_MAX_WORKERS];
 	uint32		mask;
-	SiftDerivedCap dcap;
+	int			derived_avail;
 	TimestampTz now;
 } SiftMaintAdmission;
 
