@@ -217,7 +217,7 @@ typedef struct ScopeSubLruSlot
 {
 	uint32		stream_id;
 	uint32		sub_idx;
-	uint32		len;
+	uint32		len;			/* of the sub-chunk, which bytes holds exactly */
 	uint64		used;
 	char	   *bytes;
 } ScopeSubLruSlot;

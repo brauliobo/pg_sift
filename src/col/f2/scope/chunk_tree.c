@@ -156,6 +156,24 @@ reader_sub_entry(ScopeChunkReader *r, uint32 stream_id, uint64 blob_off, uint64 
 	*out = victim->entries[sub_idx - win_first];
 }
 
+/* Keeps a sub-chunk of len bytes in the slot, in a buffer of its size */
+static void
+lru_keep(ScopeChunkReader *r, ScopeSubLruSlot *slot, uint32 stream_id, uint32 sub_idx, const char *raw, uint32 len)
+{
+	if (slot->bytes != NULL && slot->len != len)
+	{
+		pfree(slot->bytes);
+		slot->bytes = NULL;
+	}
+	if (slot->bytes == NULL)
+		slot->bytes = MemoryContextAlloc(r->cx, Max(len, 1));
+	memcpy(slot->bytes, raw, len);
+	slot->stream_id = stream_id;
+	slot->sub_idx = sub_idx;
+	slot->len = len;
+	slot->used = ++r->lru_clock;
+}
+
 /* Unified 64 KiB sub-chunk reader for Hot, Cold, Dict, EM, and Route streams */
 static void
 reader_sub_read(ScopeChunkReader *r, uint32 stream_id, uint64 blob_off, uint64 blob_len,
@@ -252,14 +270,8 @@ reader_sub_read(ScopeChunkReader *r, uint32 stream_id, uint64 blob_off, uint64 b
 					pfree(raw);
 				else
 				{
-					if (victim->bytes == NULL)
-						victim->bytes = MemoryContextAlloc(r->cx, SIFT_SCOPE_CHUNK_BYTES);
-					memcpy(victim->bytes, raw, sub_raw_len);
+					lru_keep(r, victim, stream_id, sub_idx, raw, sub_raw_len);
 					pfree(raw);
-					victim->stream_id = stream_id;
-					victim->sub_idx = sub_idx;
-					victim->len = sub_raw_len;
-					victim->used = ++r->lru_clock;
 				}
 			}
 		}
@@ -372,13 +384,7 @@ reader_compact_read(ScopeChunkReader *r, uint64 local, uint64 len, char *dst)
 						for (uint32 s = 0; s < r->nlru; s++)
 							if (r->lru[s].used < victim->used)
 								victim = &r->lru[s];
-						if (victim->bytes == NULL)
-							victim->bytes = MemoryContextAlloc(r->cx, SIFT_SCOPE_CHUNK_BYTES);
-						memcpy(victim->bytes, raw + soff, slen);
-						victim->stream_id = SIFT_SCOPE_STREAM_COMPACT;
-						victim->sub_idx = si;
-						victim->len = slen;
-						victim->used = ++r->lru_clock;
+						lru_keep(r, victim, SIFT_SCOPE_STREAM_COMPACT, si, raw + soff, slen);
 					}
 				}
 				pfree(raw);
