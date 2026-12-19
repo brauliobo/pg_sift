@@ -401,6 +401,8 @@ CREATE FUNCTION sift._test_f2_scope_pack_stats(reset bool DEFAULT false, OUT reu
 	AS 'MODULE_PATHNAME', 'sift_test_f2_scope_pack_stats' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_scope_chunks_rewritten(reset bool DEFAULT false) RETURNS int8
 	AS 'MODULE_PATHNAME', 'sift_test_f2_scope_chunks_rewritten' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_f2_scope_packed_read_blocks(reset bool DEFAULT false) RETURNS int8
+	AS 'MODULE_PATHNAME', 'sift_test_f2_scope_packed_read_blocks' LANGUAGE C STRICT;
 -- src/col/f2/format_test.c: Format 2.0 / 2.1 versioning, capability flags and per-part header version inspection
 CREATE FUNCTION sift._test_f2_upgrade_format(rel regclass, target_minor int4, add_compat_flags int8 DEFAULT 0) RETURNS text
 	AS 'MODULE_PATHNAME', 'sift_test_f2_upgrade_format' LANGUAGE C STRICT;

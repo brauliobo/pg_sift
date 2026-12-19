@@ -324,9 +324,54 @@ extern SiftPart *sift_scope_extent_open(Relation rel, const ScopeChunkExtent *ex
 extern void sift_scope_extent_read(ScopeChunkReader *r, uint64 off, uint64 len, void *dst);
 #endif
 
+#ifdef SIFT_TESTING
+typedef struct SiftScopeChunkStats
+{
+	int64		last_reused_chunks;
+	int64		last_total_chunks;
+	int64		decompressed_bytes;
+	int64		packed_read_blocks;
+	int64		extent_writes;
+	int64		extent_reuses;
+	int64		reused_bytes_written;
+	int64		extent_payload_written;
+	int64		root_payload_written;
+	int64		extent_bytes_written;
+	int64		reused_decompressed_bytes;
+	int64		reused_hot_hits;
+	int64		reused_hot_misses;
+	int64		hot_packed_bytes;
+	int64		cold_packed_bytes;
+	int64		header_packed_bytes;
+	int64		route_packed_bytes;
+	int64		entity_month_packed_bytes;
+	int64		dict_packed_bytes;
+	int64		monthmap_packed_bytes;
+	int64		scope_chunks_rewritten;
+	int64		clean_payload_bytes_reencoded;
+	int64		cow_spans_reused_early;
+	int64		cow_spans_deduped_late;
+	int64		em_spans_reused_early;
+	int64		em_spans_rebuilt;
+	int64		em_cubes_reencoded;
+	int64		packed_temp_bytes;
+	int64		cow_bytes_written;
+} SiftScopeChunkStats;
+
+extern SiftScopeChunkStats sift_f2_scope_chunk_stats;
+#endif
+
 static inline void
 sift_scope_ctree_packed_read(ScopeChunkReader *r, uint64 off, uint64 len, void *dst)
 {
+#if defined(SIFT_TESTING) && !defined(PGSHIM_H)
+	if (len > 0)
+	{
+		const uint64 lo = (off & SIFT_SCOPE_EXTENT_BIT) ? (uint64) (uint32) off : off + r->root_prefix;
+
+		sift_f2_scope_chunk_stats.packed_read_blocks += (int64) ((lo + len - 1) / BLCKSZ - lo / BLCKSZ + 1);
+	}
+#endif
 #ifndef PGSHIM_H
 	if (off & SIFT_SCOPE_EXTENT_BIT)
 	{
@@ -444,41 +489,5 @@ extern uint16 sift_scope_partition_stream(const ScopeKeyLayout *kl, const SiftSc
 extern uint16 sift_scope_partition_stream_ex(const ScopeKeyLayout *kl, const SiftScopeSecEntry *dir, uint32 nsec,
 											 uint64 stream_start, uint64 stream_end, uint16 target,
 											 uint64 max_raw, bool stable, ScopeStreamSeg *segs);
-
-#ifdef SIFT_TESTING
-typedef struct SiftScopeChunkStats
-{
-	int64		last_reused_chunks;
-	int64		last_total_chunks;
-	int64		decompressed_bytes;
-	int64		extent_writes;
-	int64		extent_reuses;
-	int64		reused_bytes_written;
-	int64		extent_payload_written;
-	int64		root_payload_written;
-	int64		extent_bytes_written;
-	int64		reused_decompressed_bytes;
-	int64		reused_hot_hits;
-	int64		reused_hot_misses;
-	int64		hot_packed_bytes;
-	int64		cold_packed_bytes;
-	int64		header_packed_bytes;
-	int64		route_packed_bytes;
-	int64		entity_month_packed_bytes;
-	int64		dict_packed_bytes;
-	int64		monthmap_packed_bytes;
-	int64		scope_chunks_rewritten;
-	int64		clean_payload_bytes_reencoded;
-	int64		cow_spans_reused_early;
-	int64		cow_spans_deduped_late;
-	int64		em_spans_reused_early;
-	int64		em_spans_rebuilt;
-	int64		em_cubes_reencoded;
-	int64		packed_temp_bytes;
-	int64		cow_bytes_written;
-} SiftScopeChunkStats;
-
-extern SiftScopeChunkStats sift_f2_scope_chunk_stats;
-#endif
 
 #endif							/* SIFT_F2_SCOPE_CHUNK_TREE_H */

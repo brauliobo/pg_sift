@@ -7,6 +7,7 @@ SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET TimeZone = 'UTC';
 SET sift.test_create_format1 = off;
+SET sift.async_maintenance = off;
 
 CREATE TABLE entity_groups (
 	entity_id int NOT NULL,
@@ -109,28 +110,26 @@ DECLARE
 	arr300 int[];
 BEGIN
 	SELECT array_agg(k) INTO arr300 FROM generate_series(1, 300) k;
+	SET LOCAL sift.backend_cache_kb = 0;
 	PERFORM sift._test_f2_scope_pack_stats(true);
 	EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, TIMING OFF, FORMAT JSON) '
 		|| 'SELECT count(*), sum(metric_a), sum(metric_b) FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id WHERE g.group_id = 17'
 		INTO p1;
+	SELECT sift._test_f2_scope_packed_read_blocks(true) INTO b1;
 	SELECT decompressed_bytes INTO d1 FROM sift._test_f2_scope_pack_stats(true);
-	b1 := coalesce((p1->0->'Plan'->>'Shared Hit Blocks')::bigint, 0)
-		+ coalesce((p1->0->'Plan'->>'Shared Read Blocks')::bigint, 0);
 
-	SET LOCAL sift.backend_cache_kb = 0;
 	EXECUTE format(
 		'EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, TIMING OFF, FORMAT JSON) '
 		'SELECT g.group_id, count(*), sum(metric_a), sum(metric_b) FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id WHERE g.group_id = ANY(%L::int[]) GROUP BY g.group_id',
 		arr300)
 		INTO p300;
+	SELECT sift._test_f2_scope_packed_read_blocks(true) INTO b300;
 	SELECT decompressed_bytes INTO d300 FROM sift._test_f2_scope_pack_stats(true);
-	b300 := coalesce((p300->0->'Plan'->>'Shared Hit Blocks')::bigint, 0)
-		+ coalesce((p300->0->'Plan'->>'Shared Read Blocks')::bigint, 0);
 
 	one_key_stored := (jsonb_path_query_first(p1, '$.**."Scope Source"') #>> '{}') LIKE 'Stored%';
 	one_key_decomp_le_512k := d1 > 0 AND d1 <= 512 * 1024;
 	all_keys_stored := (jsonb_path_query_first(p300, '$.**."Scope Source"') #>> '{}') LIKE 'Stored%';
-	fewer_blks_than_all_keys := b1 < b300;
+	fewer_blks_than_all_keys := b1 > 0 AND b1 < b300;
 	less_decomp_than_all_keys := d1 < d300;
 END $$;
 

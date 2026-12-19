@@ -41,6 +41,7 @@ PG_FUNCTION_INFO_V1(sift_test_f2_scope_rebuild);
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_digest);
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_pack_stats);
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_chunks_rewritten);
+PG_FUNCTION_INFO_V1(sift_test_f2_scope_packed_read_blocks);
 PG_FUNCTION_INFO_V1(sift_test_scope_meta_linear);
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_map_keys);
 
@@ -644,6 +645,16 @@ sift_test_f2_scope_chunks_rewritten(PG_FUNCTION_ARGS)
 
 	if (PG_GETARG_BOOL(0))
 		sift_f2_scope_chunk_stats.scope_chunks_rewritten = 0;
+	PG_RETURN_INT64(n);
+}
+
+Datum
+sift_test_f2_scope_packed_read_blocks(PG_FUNCTION_ARGS)
+{
+	int64		n = sift_f2_scope_chunk_stats.packed_read_blocks;
+
+	if (PG_GETARG_BOOL(0))
+		sift_f2_scope_chunk_stats.packed_read_blocks = 0;
 	PG_RETURN_INT64(n);
 }
 
