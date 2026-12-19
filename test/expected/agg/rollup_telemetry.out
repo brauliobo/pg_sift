@@ -145,7 +145,7 @@ SELECT kind, span, stored > 0 AS hit, scanned > 0 AS raw, arms > 0 AS stored_arm
 FROM probes ORDER BY 1,2;
   kind  |  span   | hit | raw | stored_arm | exact 
 --------+---------+-----+-----+------------+-------
- levels | aligned | t   | t   | f          | t
+ levels | aligned | f   | t   | f          | t
  levels | partial | f   | t   | f          | t
  levels | single  | t   | f   | f          | t
  taps   | aligned | t   | t   | t          | t

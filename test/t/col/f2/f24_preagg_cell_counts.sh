@@ -122,28 +122,23 @@ plan_p=${cold_row%%|*}
 extra_p=${cold_row##*|}
 check "cold 4-index rejected summary reads <= 4 plan and <= 6 extra pages (got $plan_p/$extra_p)" test "$plan_p" -le 4 -a "$extra_p" -le 6
 
-# 4. Covered query still answered 100% from stored aggregates
+# 4. A covered query is answered 100% from stored aggregates when forced. Unforced, every full granule's summary holds
+#    about one cell per raw element, so the cube costs more than the raw read and those granules are scanned
 cov=$(sql "$n" "
 SET jit = off;
 SET max_parallel_workers_per_gather = 0;
-WITH j AS (
-  SELECT (ex::jsonb)#>'{0,Plan,Sift,Granules}' AS g
-  FROM (VALUES ((SELECT json_agg(t) FROM (
-    SELECT 1) t))) v(ex)
-) SELECT 1;" >/dev/null; sql "$n" "
-SET jit = off;
-SET max_parallel_workers_per_gather = 0;
-DO \$\$
-DECLARE j jsonb; g jsonb;
+CREATE FUNCTION pg_temp.sift_plan(force boolean) RETURNS jsonb LANGUAGE plpgsql AS \$\$
+DECLARE j jsonb;
 BEGIN
+  PERFORM set_config('sift.agg_force', force::text, true);
   EXECUTE 'EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) SELECT k, avg(v::float8), count(DISTINCT seq), count(DISTINCT port) FROM waves CROSS JOIN LATERAL jsonb_each(signal) t(k, v) GROUP BY 1' INTO j;
-  g := j#>'{0,Plan,Sift,Granules}';
-  IF coalesce((g->>'Scanned')::int, 0) <> 0 OR coalesce((g->>'Answered From Stored Aggregates')::int, 0) <= 0 THEN
-    RAISE EXCEPTION 'Expected covered stored answer, got %', g;
-  END IF;
+  RETURN j#>'{0,Plan,Sift}';
 END \$\$;
-SELECT 'ok';")
-check "covered query stays 100% answered from stored aggregates" test "$(echo "$cov" | tail -n 1)" = "ok"
+SELECT coalesce((f#>>'{Granules,Scanned}')::int, 0) = 0 AND (f#>>'{Granules,Answered From Stored Aggregates}')::int > 0,
+       (c#>>'{Granules,Scanned}')::int > 0 AND c#>>'{Derived Coverage,Fallback Reason}' = 'cube_cost_exceeds_raw'
+FROM pg_temp.sift_plan(true) f, pg_temp.sift_plan(false) c;")
+check "covered query is 100% stored when forced and scans dense granules otherwise (got $(echo "$cov" | tail -n 1))" \
+  test "$(echo "$cov" | tail -n 1)" = "t|t"
 
 # 5. Rolling-upgrade test: existing 2.4 index with format_write_ceiling = '2.3' pinned
 sql "$n" "DROP INDEX pa_two, pa_three, pa_four" >/dev/null || bail "drop extras"

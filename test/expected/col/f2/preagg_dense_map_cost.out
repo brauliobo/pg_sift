@@ -13,12 +13,12 @@ clean|t
 16 codes bucket|t|f|t
 16 codes live|t|f|t
 clean|t
-250 codes all|t|t|t
+250 codes all|f|t|t
 250 codes member|f|t|t
 250 codes code|f|t|t
-250 codes window|t|t|t
-250 codes bucket|t|t|t
-250 codes live|t|t|t
+250 codes window|f|t|t
+250 codes bucket|f|t|t
+250 codes live|f|t|t
 clean|t
 16 codes all|t|f|t
 16 codes member|t|f|t
