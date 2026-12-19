@@ -4,7 +4,7 @@
 # and dynamic Format 1.11 format_note (not hardcoded 1.7).
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 10
+plan 11
 
 node_init f1st 71 "autovacuum = off
 sift.async_maintenance = off"
@@ -80,5 +80,7 @@ check "free_bytes and reusable_bytes match index_info" test "${free_b}|${reuse_b
 check "format_note reports Format 1.11 (current)" test "${fmt_maj}.${fmt_min}|${fmt_note}" == "1.11|Format 1.11 (current)"
 check "dirty_rows reflects sealed + open buffered documents (${dirty_rows} >= 152)" test "${dirty_rows:-0}" -ge 152
 check "open buffer doc count matches 20 inserted open docs" test "$(sql f1st "SELECT ndocs FROM sift.segments('docs_idx') WHERE kind = 'buffer'")" -ge 20
+check "no maintenance worker spawned while sift.async_maintenance is off" \
+	test "$(sql f1st "SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'sift maintenance'")" == "0"
 
 finish
