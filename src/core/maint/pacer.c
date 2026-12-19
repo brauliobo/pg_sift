@@ -666,6 +666,10 @@ sift_pacer_cold_ready(Oid db, SiftPacerTier tier, Oid rel)
 	return tier < SIFT_TIER_P2 || !OidIsValid(db) || cold_turn(telemetry(), db, rel, GetCurrentTimestamp(), &w, &pass) != COLD_WAIT;
 }
 
+#ifdef SIFT_TESTING
+static void (*pacer_before_cold_cas)(const volatile void *slot);
+#endif
+
 bool
 sift_pacer_defer_db(Oid db, SiftPacerTier tier, Oid rel)
 {
@@ -681,6 +685,10 @@ sift_pacer_defer_db(Oid db, SiftPacerTier tier, Oid rel)
 		case COLD_GO:
 			return false;
 		case COLD_PASS:
+#ifdef SIFT_TESTING
+			if (pacer_before_cold_cas != NULL)
+				pacer_before_cold_cas(&w->defer_until);
+#endif
 			if (pg_atomic_compare_exchange_u64(&w->defer_until, &pass, now + DEFER_CAP_US))
 				return false;
 			break;

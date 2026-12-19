@@ -9,19 +9,14 @@
 #undef snprintf
 #undef qsort
 
-#include "port/atomics.h"
 #include "test/common/bench.h"
 
 /* A second worker can be made to take the cold pass between the read of the first one and its compare-and-swap */
 static const volatile void *race_at;
 static int	rival_starts = -1;
-static void rival_takes_the_pass(const volatile void *p);
-
-#define pg_atomic_compare_exchange_u64(p, e, d)	(rival_takes_the_pass(p), pg_atomic_compare_exchange_u64(p, e, d))
 
 #include "core/maint/pacer.c"
 
-#undef pg_atomic_compare_exchange_u64
 #include "test/unit/core/shm/stub_lwlock.h"
 
 int			MaxBackends = 32;
@@ -231,7 +226,9 @@ test_two_workers_race_for_one_cold_pass(void)
 	} while (!sift_pacer_cold_ready(MyDatabaseId, SIFT_TIER_P2, InvalidOid) && probes < 300);
 	SIFT_CHECKF(probes < 300, "a throttled spell grants a pass, %d probes", probes);
 	race_at = &db_slot(telemetry(), MyDatabaseId, false)->w.defer_until;
+	pacer_before_cold_cas = rival_takes_the_pass;
 	starts = !sift_pacer_defer_db(MyDatabaseId, SIFT_TIER_P2, 42);
+	pacer_before_cold_cas = NULL;
 	SIFT_CHECKF(rival_starts == 1, "the rival took the pass first (%d)", rival_starts);
 	SIFT_CHECKF(starts + rival_starts == 1, "one pass starts one step, %d started", starts + rival_starts);
 	SIFT_CHECKF(!sift_pacer_cold_ready(MyDatabaseId, SIFT_TIER_P2, InvalidOid), "the pass shows as taken");
