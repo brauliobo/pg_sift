@@ -59,7 +59,7 @@ done
 
 # --- Part A: BUSY window (500ms backoff, l0_count = 4 >= fanout) ---
 busy_pid=$(sql cub "SELECT coalesce((SELECT part_id FROM sift_internal.maint_queue() WHERE relation = 'busy_t'::regclass AND job = 'compact_l1' LIMIT 1), 0)")
-sql cub "SELECT sift._test_maint_rel_stats('busy_t', true)" >/dev/null
+sql cub "SELECT sift._test_maint_rel_stats('busy_t', true, 'compact_l1')" >/dev/null
 sql cub "SELECT public.cub_enqueue_ex('busy_t', 3, 0, 16, 0, true, $busy_pid)" >/dev/null
 
 busy_unsettled() {
@@ -69,7 +69,7 @@ busy_unsettled() {
 check "busy_t hits unsettled_dv and enters BUSY backoff" wait_for busy_unsettled 15
 diag "busy_t queue: $(sql cub "SELECT part_id, job, last_skip, next_run_at - now() FROM sift_internal.maint_queue() WHERE relation = 'busy_t'::regclass")"
 
-att_before=$(sql cub "SELECT attempts FROM sift._test_maint_rel_stats('busy_t', false)")
+att_before=$(sql cub "SELECT attempts FROM sift._test_maint_rel_stats('busy_t', false, 'compact_l1')")
 # Fire 1,000 equivalent urgent requests (wake_backoff=true, same tier=P0, same urgency=16).
 coalesced=$(sql cub "SELECT count(*) FROM generate_series(1, 1000) g
 	WHERE public.cub_enqueue_ex('busy_t', 3, 0, 16, 0, true, $busy_pid) = 'coalesced'")
@@ -77,14 +77,14 @@ diag "busy_t coalesced=$coalesced"
 check "all 1,000 equivalent urgent requests coalesced under unsettled_dv BUSY" test "$coalesced" -eq 1000
 
 sleep 2
-att_after=$(sql cub "SELECT attempts FROM sift._test_maint_rel_stats('busy_t', false)")
+att_after=$(sql cub "SELECT attempts FROM sift._test_maint_rel_stats('busy_t', false, 'compact_l1')")
 delta_busy=$((att_after - att_before))
 diag "BUSY 2s window attempts=$delta_busy (before=$att_before after=$att_after part_id=$busy_pid)"
 check "BUSY window (2s) bounded to <= 4 attempts" test "$delta_busy" -le 4
 
 # --- Part B: DEFERRED window (5s backoff, l0_count = 2 < fanout) ---
 def_pid=$(sql cub "SELECT coalesce((SELECT part_id FROM sift_internal.maint_queue() WHERE relation = 'def_t'::regclass AND job = 'compact_l1' LIMIT 1), 0)")
-sql cub "SELECT sift._test_maint_rel_stats('def_t', true)" >/dev/null
+sql cub "SELECT sift._test_maint_rel_stats('def_t', true, 'compact_l1')" >/dev/null
 sql cub "SELECT public.cub_enqueue_ex('def_t', 3, 1, 1000, 0, true, $def_pid)" >/dev/null
 
 def_unsettled() {
@@ -94,14 +94,14 @@ def_unsettled() {
 check "def_t hits unsettled_dv and enters DEFERRED backoff" wait_for def_unsettled 15
 diag "def_t queue: $(sql cub "SELECT part_id, job, last_skip, next_run_at - now() FROM sift_internal.maint_queue() WHERE relation = 'def_t'::regclass")"
 
-att_before=$(sql cub "SELECT attempts FROM sift._test_maint_rel_stats('def_t', false)")
+att_before=$(sql cub "SELECT attempts FROM sift._test_maint_rel_stats('def_t', false, 'compact_l1')")
 coalesced=$(sql cub "SELECT count(*) FROM generate_series(1, 1000) g
 	WHERE public.cub_enqueue_ex('def_t', 3, 1, 1000, 0, true, $def_pid) = 'coalesced'")
 diag "def_t coalesced=$coalesced"
 check "all 1,000 equivalent urgent requests coalesced under unsettled_dv DEFERRED" test "$coalesced" -eq 1000
 
 sleep 3
-att_after=$(sql cub "SELECT attempts FROM sift._test_maint_rel_stats('def_t', false)")
+att_after=$(sql cub "SELECT attempts FROM sift._test_maint_rel_stats('def_t', false, 'compact_l1')")
 delta_def=$((att_after - att_before))
 diag "DEFERRED 3s window attempts=$delta_def (before=$att_before after=$att_after part_id=$def_pid)"
 check "DEFERRED window bounded to <= 1 attempt" test "$delta_def" -le 1

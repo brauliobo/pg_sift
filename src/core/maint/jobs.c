@@ -31,6 +31,7 @@ static const struct
 	[SIFT_MK_DERIVED_REFRESH] = {"derived_refresh", SIFT_TIER_P2, 0},
 	[SIFT_MK_TRACK_SEAL] = {"track_seal", SIFT_TIER_P0, 0},
 	[SIFT_MK_TRACK_PROBE] = {"track_probe", SIFT_TIER_P2, 0},
+	[SIFT_MK_L0_SETTLE] = {"l0_settle", SIFT_TIER_P2, 0},
 };
 
 SiftPacerTier

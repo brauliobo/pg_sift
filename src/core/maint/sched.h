@@ -104,6 +104,7 @@ typedef enum SiftMaintKind
 	SIFT_MK_DERIVED_REFRESH,
 	SIFT_MK_COMPACT_L2,
 	SIFT_MK_TRACK_PROBE,
+	SIFT_MK_L0_SETTLE,
 	SIFT_MK_N,
 	SIFT_MK_BUILD = SIFT_MK_N
 } SiftMaintKind;
@@ -811,7 +812,8 @@ extern void sift_maint_end(SiftMaintShmem *m);
 static inline bool
 sift_maint_part_parallel(SiftMaintKind kind, uint64 part_id)
 {
-	return part_id != 0 && (kind == SIFT_MK_SLAB_FLUSH || kind == SIFT_MK_PEND_DEL_FOLD || kind == SIFT_MK_COMPACT_PART || kind == SIFT_MK_COMPACT_L2);
+	return part_id != 0 && (kind == SIFT_MK_SLAB_FLUSH || kind == SIFT_MK_PEND_DEL_FOLD || kind == SIFT_MK_COMPACT_PART ||
+						   kind == SIFT_MK_COMPACT_L2 || kind == SIFT_MK_L0_SETTLE);
 }
 
 static inline bool

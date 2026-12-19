@@ -62,9 +62,10 @@ extern SiftMaintStep sift_f2_maint_step(Relation rel, const SiftMaintClaim *clai
 
 /* Asks the queue for the kind of work (part_id 0: the whole relation); false when there is no queue (the caller does the work), as for a temporary relation, which no other process can open */
 extern bool sift_f2_maint_request(Relation rel, SiftMaintKind kind, uint64 part_id, const uint8 *key_lo);
+extern void sift_f2_maint_request_settle(Relation rel, uint64 part_id, const uint8 *key_lo);
 /* The same at a tier other than the one of the kind (core/maint/sched.h) */
 extern SiftCompactPolicy sift_f2_compact_policy(Relation rel);
-extern void sift_f2_queue_refresh(Relation index, SiftRefreshPolicy policy);
+extern void sift_f2_queue_refresh(Relation index, Oid base, SiftRefreshPolicy policy);
 extern bool sift_f2_maint_request_tier(Relation rel, SiftMaintKind kind, int tier, uint64 part_id, const uint8 *key_lo);
 extern bool sift_f2_maint_wake(Relation rel, SiftMaintKind kind, uint64 part_id, const uint8 *key_lo);
 

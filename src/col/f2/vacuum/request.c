@@ -9,6 +9,7 @@
 #include "miscadmin.h"
 #include "utils/hsearch.h"
 #include "utils/rel.h"
+#include "utils/timestamp.h"
 
 #include "agg/stats.h"
 #include "col/f2/vacuum/int.h"
@@ -149,10 +150,21 @@ sift_f2_vac_request_parts(Relation rel, SiftMaintKind kind, int tier, uint32 urg
 }
 
 void
-sift_f2_queue_refresh(Relation index, SiftRefreshPolicy policy)
+sift_f2_queue_refresh(Relation index, Oid base, SiftRefreshPolicy policy)
 {
+	policy.base = base;
 	(void) maint_request_opts(index, (SiftMaintReq) {.db = MyDatabaseId, .rel = RelationGetRelid(index),
 						.kind = SIFT_MK_DERIVED_REFRESH, .tier = SIFT_MAINT_TIER_DEFAULT, .part_key.refresh = policy});
+}
+
+void
+sift_f2_maint_request_settle(Relation rel, uint64 part_id, const uint8 *key_lo)
+{
+	SiftMaintReq req = {.db = MyDatabaseId,.rel = RelationGetRelid(rel),.kind = SIFT_MK_L0_SETTLE,.tier = SIFT_MAINT_TIER_DEFAULT,.part_id = part_id,
+		.not_before = GetCurrentTimestamp() + (TimestampTz) sift_maintenance_naptime * 1000};
+
+	memcpy(req.part_key.lo, key_lo, sizeof(req.part_key.lo));
+	(void) maint_request_opts(rel, req);
 }
 
 bool

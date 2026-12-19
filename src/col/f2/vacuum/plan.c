@@ -143,6 +143,8 @@ sift_f2_vac_plan_partition(Relation rel, const SiftPartSpec *spec, const SiftPar
 	bool		settled_crowded = false;
 	bool		orig_crowded = chain.l0_crowded;
 
+	if ((compact & SIFT_COMPACT_SETTLE_L0) != 0)
+		chain.policy.l0_threshold = 1;
 	*settle_deltas = false;
 	if (sift_worker_paced() || AmAutoVacuumWorkerProcess())
 	{

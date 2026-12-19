@@ -9,6 +9,7 @@
 
 #include "access/relation.h"
 #include "access/xact.h"
+#include "executor/instrument.h"
 #include "fmgr.h"
 #include "miscadmin.h"
 #include "storage/bufmgr.h"
@@ -217,6 +218,8 @@ sift_f2_maint_note_flushes(Relation rel, const SiftPartitionEntry *entries, int 
 		SiftMaintKind kind;
 
 		waits |= !urgent && entries[i].l0_count > 0;
+		if (entries[i].l0_count > 1)
+			sift_f2_maint_request_settle(rel, entries[i].part_id, entries[i].key_lo);
 		if (!sift_compact_light_maybe(&entries[i], &cut, keep_dead))
 			continue;
 		if (!FullTransactionIdIsValid(horizon))
@@ -365,12 +368,35 @@ later_of(SiftMaintStep a, SiftMaintStep b)
 	return a == SIFT_MSTEP_DEFERRED ? a : b;
 }
 
+/* An idle partition merges its leftover level 0 parts once the settle has flushed its slab; a lone part has nothing to merge with */
+static bool
+settle_due(Relation rel, const SiftPartitionEntry *e, FullTransactionId horizon)
+{
+	return e->l0_count > 1 && sift_l0_slab_due(rel, e, horizon).state == SIFT_SLAB_ABSENT;
+}
+
+#ifdef SIFT_TESTING
+static uint64
+l0_bytes(Relation rel, const SiftPartitionEntry *e)
+{
+	int			np;
+	uint64		bytes = 0;
+	SiftPartDesc *parts = sift_manifest_read_parts(rel, e, &np);
+
+	for (int i = 0; i < np; i++)
+		bytes += parts[i].level == 0 ? parts[i].nbytes : 0;
+	pfree(parts);
+	return bytes;
+}
+#endif
+
 static SiftMaintStep
 compact_walk(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *claim, FullTransactionId horizon, SiftCompactCut cut,
 			 MemoryContext cx, MemoryContext plan, uint64 *written, bool *progress, bool backpressure, bool keep_dead, SiftPartitionEntry *target, SiftMaintCursor *cursor)
 {
 	sift_phase_visit(sift_resource_id(col_compact_plan, compact_walk_visits, count));
 	const bool	whole = claim->part_id == 0;
+	const bool	settle = claim->kind == SIFT_MK_L0_SETTLE;
 	MemoryContext caller = CurrentMemoryContext;
 
 	for (;;)
@@ -392,11 +418,11 @@ compact_walk(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *claim
 					continue;
 				e = &fresh;
 			}
-			if (e->nparts == 0)
+			if (e->nparts == 0 || (settle && !settle_due(rel, e, horizon)))
 				continue;
 			MemoryContextSwitchTo(plan);
 			sift_maint_stage(SIFT_PHASE_SCAN, i, mr.n);
-			compact = cursor->compact_part == e->part_id ? cursor->compact : 0;
+			compact = (cursor->compact_part == e->part_id ? cursor->compact : 0) | (settle ? SIFT_COMPACT_SETTLE_L0 : 0);
 			{
 				uint32		cdpages = sift_f2_fold_pages(rel, e);
 				bool		pressed;
@@ -428,8 +454,21 @@ compact_walk(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *claim
 					step = SIFT_MSTEP_DEFERRED;
 				}
 				else
+				{
+#ifdef SIFT_TESTING
+					const uint64 l0_before = settle ? l0_bytes(rel, e) : 0, wal = pgWalUsage.wal_bytes, out = *written;
+					const int64 fpi = pgWalUsage.wal_fpi;
+#endif
 					step = sift_f2_vac_compact_partition(rel, spec, e, horizon, cut, cx, sift_f2_step_budget(),
 														 written, claim, false, backpressure, keep_dead, compact, &here);
+#ifdef SIFT_TESTING
+					SiftPartitionEntry after;
+
+					if (settle && sift_manifest_find_entry(rel, e->part_id, e->key_lo, &after))
+						elog(DEBUG1, "sift l0 settle part=" UINT64_FORMAT " merged=" UINT64_FORMAT " written=" UINT64_FORMAT " wal=" UINT64_FORMAT " fpi=" INT64_FORMAT,
+							 e->part_id, l0_before - l0_bytes(rel, &after), *written - out, pgWalUsage.wal_bytes - wal, pgWalUsage.wal_fpi - fpi);
+#endif
+				}
 			}
 			MemoryContextSwitchTo(caller);
 			MemoryContextReset(plan);
@@ -601,6 +640,48 @@ note_pend_del_parts(Relation rel, const SiftMaintClaim *claim)
 	PG_END_TRY();
 }
 
+/* Flushes the due slabs of the claim; a slab that waits on a reader keeps the job, deferred until the reader's horizon passes */
+static SiftMaintStep
+flush_slabs(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *claim, FullTransactionId horizon, uint64 budget, bool *progress)
+{
+	SiftManifestRead mr = maint_read_claim(rel, claim);
+	FullTransactionId wait_xid = InvalidFullTransactionId;
+	SiftMaintStep r = SIFT_MSTEP_DONE;
+
+	for (int i = 0; i < mr.n; i++)
+	{
+		SiftSlabDue slab = sift_l0_slab_due(rel, &mr.entries[i], horizon);
+
+		if (slab.state == SIFT_SLAB_WAITING && FullTransactionIdFollows(slab.wait_xid, wait_xid))
+			wait_xid = slab.wait_xid;
+		if (slab.state != SIFT_SLAB_DUE)
+			continue;
+		sift_maint_stage(SIFT_PHASE_SCAN, i, mr.n);
+		if (sift_maint_step_spent(budget))
+		{
+			r = SIFT_MSTEP_MORE;
+			break;
+		}
+		if (sift_l0_slab_flush_at(rel, mr.entries[i].part_id, mr.entries[i].key_lo, spec, slab.head))
+			*progress = true;
+		else
+			r = SIFT_MSTEP_MORE;
+		sift_vacuum_delay_point();
+		sift_f2_pace_pay();
+	}
+	pfree(mr.entries);
+	if (sift_maint_step_spent(budget))
+		return SIFT_MSTEP_MORE;
+	if (r == SIFT_MSTEP_MORE && !*progress)
+		return SIFT_MSTEP_BUSY;
+	if (r == SIFT_MSTEP_DONE && FullTransactionIdIsValid(wait_xid))
+	{
+		sift_maint_skip_until(SIFT_SKIP_SNAPSHOT_HELD, wait_xid.value);
+		return SIFT_MSTEP_DEFERRED;
+	}
+	return r;
+}
+
 SiftMaintStep
 sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 {
@@ -609,7 +690,6 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 	bool		keep_dead = keeps_dead(rel);
 	const SiftPartSpec *spec = &store->spec;
 	FullTransactionId horizon = sift_standby_safe_horizon(rel, false);
-	FullTransactionId wait_xid = InvalidFullTransactionId;
 	SiftCompactCut cut = sift_f2_store_cut(store);
 	int64		hot_cut = cut.at;
 	MemoryContext caller = CurrentMemoryContext;
@@ -630,40 +710,8 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 		switch (claim->kind)
 		{
 			case SIFT_MK_SLAB_FLUSH:
-				if (index && !rel->rd_index->indisvalid)
-					break;
-				mr = maint_read_claim(rel, claim);
-				for (int i = 0; i < mr.n; i++)
-				{
-					SiftSlabDue slab = sift_l0_slab_due(rel, &mr.entries[i], horizon);
-
-					if (slab.state == SIFT_SLAB_WAITING && FullTransactionIdFollows(slab.wait_xid, wait_xid))
-						wait_xid = slab.wait_xid;
-					if (slab.state != SIFT_SLAB_DUE)
-						continue;
-					sift_maint_stage(SIFT_PHASE_SCAN, i, mr.n);
-					if (sift_maint_step_spent(budget))
-					{
-						r = SIFT_MSTEP_MORE;
-						break;
-					}
-					if (sift_l0_slab_flush_at(rel, mr.entries[i].part_id, mr.entries[i].key_lo, spec, slab.head))
-						progress = true;
-					else
-						r = SIFT_MSTEP_MORE;
-					sift_vacuum_delay_point();
-					sift_f2_pace_pay();
-				}
-				if (sift_maint_step_spent(budget))
-					r = SIFT_MSTEP_MORE;
-				else if (r == SIFT_MSTEP_MORE && !progress)
-					r = SIFT_MSTEP_BUSY;
-				else if (r == SIFT_MSTEP_DONE && FullTransactionIdIsValid(wait_xid))
-				{
-					sift_maint_skip_until(SIFT_SKIP_SNAPSHOT_HELD, wait_xid.value);
-					r = SIFT_MSTEP_DEFERRED;
-				}
-				pfree(mr.entries);
+				if (!index || rel->rd_index->indisvalid)
+					r = flush_slabs(rel, spec, claim, horizon, budget, &progress);
 				break;
 			case SIFT_MK_PEND_DEL_FOLD:
 				mr = maint_read_claim(rel, claim);
@@ -687,6 +735,11 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 				note_pend_del_parts(rel, claim);
 				if (sift_maint_here_available())
 					(void) sift_f2_request_tail_if_due(rel);
+				break;
+			case SIFT_MK_L0_SETTLE:
+				r = flush_slabs(rel, spec, claim, horizon, budget, &progress);
+				if (r == SIFT_MSTEP_DONE)
+					r = compact_part_step(rel, spec, claim, horizon, cut, cx, &written, &progress, sift_fsm_quarantine_backpressure(rel), keep_dead);
 				break;
 			case SIFT_MK_COMPACT_PART:
 			case SIFT_MK_COMPACT_L2:

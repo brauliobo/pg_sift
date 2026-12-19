@@ -5715,8 +5715,7 @@ col/f2/vac_sparse.c	allocate*3 loop*2	sift_vac_sparse_collect
 col/f2/vac_sparse.c	loop	read_sec_ranges sift_vac_sparse_granule_hits sift_vac_sparse_remaps sparse_has_tid
 col/f2/vac_sparse.c	loop*2	sift_vac_sparse_range
 col/f2/vacuum/maint.c	allocate	maint_read_claim
-col/f2/vacuum/maint.c	loop	backpressure_fold_due sift_f2_maint_note_flushes sift_f2_maint_note_parts sift_f2_rescan_rel single_dead_l0
-col/f2/vacuum/maint.c	loop*2	sift_f2_maint_step
+col/f2/vacuum/maint.c	loop	backpressure_fold_due flush_slabs l0_bytes sift_f2_maint_note_flushes sift_f2_maint_note_parts sift_f2_maint_step sift_f2_rescan_rel single_dead_l0
 col/f2/vacuum/plan.c	allocate loop*2	sift_f2_vac_plan_partition
 col/f2/vacuum/plan.c	allocate*2 loop*3	select_settled_l0
 col/f2/vacuum/plan.c	loop	sift_f2_vac_planned_groups
@@ -6474,7 +6473,7 @@ core/maint/sched_pg.c	callback	host_clear_starved host_defer_cold host_note_star
 core/maint/sched_pg.c	loop	sift_maint_sched_worker_main
 core/maint/sched_pg.c	loop*2	sift_maint_sched_launcher_main
 core/maint/sched_pick.c	loop	claim_index db_claims db_index frontier_pop frontier_push index_claims pick_bucket_aged pick_scan pick_scan_delay sift_maint_due_soon_idx sift_maint_higher_priority_waiting sift_maint_needs_worker sift_maint_pick sift_maint_pick_derived_incr
-core/maint/sched_pick.c	loop*2	index_databases pick_bucket_best
+core/maint/sched_pick.c	loop*2	base_settling index_databases pick_bucket_best
 core/maint/sched_pick.c	loop*3	sift_maint_has_due_p0
 core/maint/sched_pick.h	loop	sift_maint_cold_claims sift_maint_defer_has sift_maint_has_lower_claim sift_maint_pick_paced
 core/maint/sched_pick.h	loop*2	sift_maint_p0_blocked_by_lower

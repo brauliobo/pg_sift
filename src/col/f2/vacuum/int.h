@@ -16,6 +16,7 @@
 
 #define SIFT_COMPACT_FOLD_DELTA  (1U << 0)
 #define SIFT_COMPACT_REWRITE_DEAD (1U << 1)
+#define SIFT_COMPACT_SETTLE_L0   (1U << 2)
 
 /* run.c: sealing, per-partition compaction, projection refresh and tail shrinking */
 extern void sift_f2_vac_seal_parts(Relation rel, FullTransactionId horizon, const SiftPartitionEntry *target);

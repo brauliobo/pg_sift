@@ -695,7 +695,7 @@ request_derived_index(Relation base, Oid oid, int changes, uint64 dirty, uint64 
 			if (!compressed)
 				policy.trigger = DBL_MAX;
 			sift_maint_rel_obs_note_trigger(MyDatabaseId, oid, compressed ? SIFT_DTRIG_BASE_DV : SIFT_DTRIG_BASE_L0);
-			sift_f2_queue_refresh(index, policy);
+			sift_f2_queue_refresh(index, RelationGetRelid(base), policy);
 		}
 		else if (sift_derived_async_build(index) && derived_is_building(index))
 		{

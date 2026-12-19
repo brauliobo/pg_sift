@@ -259,10 +259,34 @@ db_chain(const SiftMaintShmem *m, Oid db, int *dir_idx)
 }
 
 static bool
+is_settle_of(const SiftMaintSlot *s, Oid db, Oid base)
+{
+	return s->db == db && s->rel == base && s->kind == SIFT_MK_L0_SETTLE;
+}
+
+/* A derived refresh waits while a level 0 settle of its base runs or is due, so its cycle reads the settled layout */
+static bool
+base_settling(const SiftMaintShmem *m, const SiftMaintSlot *s, TimestampTz now)
+{
+	const Oid	base = s->kind == SIFT_MK_DERIVED_REFRESH ? m->part_key[s - m->slot].refresh.base : InvalidOid;
+
+	if (!OidIsValid(base))
+		return false;
+	for (uint32 k = 0; k < m->nclaimed; k++)
+		if (is_settle_of(&m->slot[m->claimed[k]], s->db, base))
+			return true;
+	for (int i = m->rel_head[sift_maint_rel_bucket(s->db, base)]; i >= 0; i = m->slot[i].rel_next)
+		if (is_settle_of(&m->slot[i], s->db, base) && sift_maint_runnable(&m->slot[i], InvalidOid, true, now))
+			return true;
+	return false;
+}
+
+static bool
 slot_free(const SiftMaintShmem *m, const uint32 *claims, uint32 mask, const SiftMaintSlot *s, Oid db, bool allow_cold,
 		  TimestampTz now)
 {
-	return sift_maint_runnable(s, db, allow_cold, now) && !sift_maint_rel_held(m, s->db, s->rel) && !stepped(m, claims, mask, s);
+	return sift_maint_runnable(s, db, allow_cold, now) && !sift_maint_rel_held(m, s->db, s->rel) && !stepped(m, claims, mask, s) &&
+		!base_settling(m, s, now);
 }
 
 typedef struct PickCtx

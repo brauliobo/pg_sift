@@ -455,6 +455,32 @@ test_f1_retry_deadline_preserved(void)
 
 #include "core/maint/sched_refresh.h"
 
+/* A derived refresh waits while a level 0 settle of its base runs or is due, and not for one still in its idle period */
+static void
+test_derived_waits_for_base_settle(void)
+{
+	SiftMaintClaim c,
+				d;
+	SiftMaintReq settle = req(7, 20, SIFT_MK_L0_SETTLE),
+				refresh = req(7, 21, SIFT_MK_DERIVED_REFRESH);
+
+	fresh(4);
+	settle.not_before = clock_now + 1000;
+	refresh.urgency = 1000;
+	refresh.part_key.refresh.base = 20;
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &settle) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &refresh) == SIFT_ENQ_QUEUED);
+	SIFT_CHECKF(sift_maint_claim(m, &host, 7, true, &c) && c.kind == SIFT_MK_DERIVED_REFRESH, "a settle in its idle period does not hold the refresh");
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &refresh) == SIFT_ENQ_QUEUED);
+	clock_now += 1000 * 1000;
+	SIFT_CHECKF(sift_maint_claim(m, &host, 7, true, &c) && c.kind == SIFT_MK_L0_SETTLE, "a due settle runs before the refresh of its base");
+	SIFT_CHECKF(!sift_maint_claim(m, &host, 7, true, &d), "the refresh waits while the settle runs");
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+	SIFT_CHECK(sift_maint_claim(m, &host, 7, true, &c) && c.kind == SIFT_MK_DERIVED_REFRESH);
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+}
+
 int
 main(void)
 {
@@ -467,6 +493,7 @@ main(void)
 	test_slots_65536_and_coalesce_75pct();
 	test_l0_backoff_and_watchdog();
 	test_defer_wake_and_covered();
+	test_derived_waits_for_base_settle();
 	test_rel_hold();
 	test_f1_retry_deadline_preserved();
 	free(m);
