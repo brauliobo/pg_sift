@@ -32,6 +32,7 @@ enum { NPARTS = 3 };
 static SiftPartitionEntry manifest[NPARTS];	/* the manifest as it is */
 static int	writer_at = -1;			/* the partition a writer commits rows to when the merge next takes the locks of a pair */
 static int	merges;
+static int	refresh_asks;
 static bool	reading;
 
 void
@@ -123,12 +124,19 @@ sift_manifest_merge(Relation rel, uint64 keep_id, const uint8 *keep_lo, uint64 d
 	merges++;
 }
 
+void
+sift_derived_request_for_base(Relation base)
+{
+	refresh_asks++;
+}
+
 static void
 fresh(void)
 {
 	for (int i = 0; i < NPARTS; i++)
 		manifest[i] = (SiftPartitionEntry) {.part_id = i + 1,.l0_slab_blk = InvalidBlockNumber,.pend_del_blk = InvalidBlockNumber,.total_bytes = 10};
 	merges = 0;
+	refresh_asks = 0;
 }
 
 /* The writer commits to the second partition as the merge locks the first pair: that pair is left, the second pair (2, 3) is judged as it is now, and VACUUM goes on */
@@ -152,6 +160,7 @@ test_writer_between_look_and_lock(void)
 	SIFT_CHECKF(!failed, "a writer between the look at a pair and its locks stops the VACUUM with an error");
 	SIFT_CHECK(!reading);
 	SIFT_CHECKF(merged == 0 && merges == 0, "a pair whose partition took rows is merged: %d merged", merged);
+	SIFT_CHECKF(refresh_asks == 0, "a pass that joins nothing asks derived indexes for %d refreshes", refresh_asks);
 }
 
 static void
@@ -159,6 +168,7 @@ test_idle_pairs_merge(void)
 {
 	fresh();
 	SIFT_CHECKF(sift_compact_merge_neighbours(NULL) == 2 && merges == 2, "three small idle partitions become one: %d merges", merges);
+	SIFT_CHECKF(refresh_asks == merges, "%d joins ask derived indexes for %d refreshes", merges, refresh_asks);
 	SIFT_CHECK(!reading);
 }
 
