@@ -446,11 +446,14 @@ decode_rewrites(SiftHybridCtx *hx, SiftHybClassItem *items, uint32 total, SiftCo
 		rf = (HybRowFilter) {.dead = in->dead.settled,.granule = it->g,.hc = hx->hc,.res = res,.rel = hx->rel,.wide = &hx->wide};
 		(void) sift_rowbuf_drop_if(one, hyb_row_drops, &rf);
 		it->live_rows = (uint32) one->n;
+		it->rows_in_epoch = true;
 		for (int r = 0; r < one->n; r++)
 		{
 			int64		ep = hx->split ? sift_epoch_of_row(hx->cut, hx->spec, one, r) : 0;
 			int			eidx = sift_hyb_epochs_ensure(he, ep);
 			SiftRowBuf *dst;
+
+			it->rows_in_epoch &= ep == it->epoch_id;
 
 			if (he->items[eidx].rb == NULL)
 				he->items[eidx].rb = sift_rowbuf_new(hx->spec);
@@ -487,6 +490,16 @@ decode_rewrites(SiftHybridCtx *hx, SiftHybClassItem *items, uint32 total, SiftCo
 			(void) sift_rowbuf_cluster_compact(he->items[e].rb, hx->spec, SIFT_TIER_COLD_L2, NULL,
 											   &he->items[e].cross_granule);
 		}
+	return true;
+}
+
+static bool
+rewrites_keep_epochs(const SiftHybClassItem *items, uint32 total)
+{
+	sift_phase_visit(sift_resource_id(col_preagg_compact_merge, rewrites_keep_epochs_visits, count));
+	for (uint32 i = 0; i < total; i++)
+		if (items[i].rewrite && items[i].live_rows > 0 && !items[i].rows_in_epoch)
+			return false;
 	return true;
 }
 
@@ -581,7 +594,7 @@ interleave_side(SiftHybridCtx *hx, const SiftHybClassItem *items, uint32 total, 
 	}
 	if (cols != NULL)
 		pfree(cols);
-	if (res->aborted_dropped == 0 && !cross_granule)
+	if (rewrites_keep_epochs(items, total) && res->aborted_dropped == 0 && !cross_granule)
 	{
 		uint32		nrew_in = 0,
 					nrew_out = 0;

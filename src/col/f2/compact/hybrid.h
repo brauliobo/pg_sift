@@ -147,6 +147,7 @@ typedef struct SiftHybClassItem
 	bool		epoch_ok;
 	bool		small;			/* under a quarter of the granule rows of its part */
 	uint32		live_rows;		/* live rows surviving decode_rewrites (when rewrite) */
+	bool		rows_in_epoch;	/* every live row falls in epoch_id (when rewrite) */
 	int64		epoch_id;
 	uint8		lo[SIFT_KEY_BYTES_MAX];
 	uint8		hi[SIFT_KEY_BYTES_MAX];
