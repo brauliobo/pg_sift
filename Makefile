@@ -140,6 +140,13 @@ $(call colz_probe,ZSTD,zstd)
 SIFT_LLD ?= auto
 SIFT_USE_LLD := $(and $(filter Linux,$(shell uname -s)),$(filter-out 0,$(SIFT_LLD)),$(if $(SIFT_LTO),,x),$(shell command -v ld.lld 2>/dev/null),$(shell echo 'int main(void) { return 0; }' | $(CC) -fuse-ld=lld -x c - -o /dev/null 2>/dev/null && echo ok))
 SHLIB_LINK += $(if $(SIFT_USE_LLD),-fuse-ld=lld)
+# GCC LTO needs GNU ld's LTO plugin; an inherited -fuse-ld=lld (e.g. from PG_LDFLAGS/LDFLAGS) silently links a broken library.
+ifdef SIFT_LTO
+ifeq ($(shell $(CC) -dM -E -x c /dev/null 2>/dev/null | grep -w __clang__),)
+override LDFLAGS := $(filter-out -fuse-ld=lld -fuse-ld=lld.%,$(LDFLAGS))
+override SHLIB_LINK := $(filter-out -fuse-ld=lld -fuse-ld=lld.%,$(SHLIB_LINK))
+endif
+endif
 ifneq ($(and $(SIFT_USE_CCACHE),$(if $(findstring ccache,$(CC)),,x)),)
 override CC := ccache $(CC)
 endif

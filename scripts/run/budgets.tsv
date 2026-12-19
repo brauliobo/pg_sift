@@ -84,6 +84,7 @@ script:run/stability.sh	2700	3072	see gate:stability
 script:bench/bm25-size.sh	600	1000	-
 script:bench/merge-bytes.sh	600	1000	-
 script:compat/old-lib.sh	900	1500	builds an older release; -
+script:compat/old-cache.sh	60	10	--selftest: fake repo, fake pg_config and stub shared libraries, no cluster: 3 s
 script:release/library.sh	900	1500	hosted release-library-regress 239-276 s
 script:bench/multibuild.sh	900	2000	-
 script:run/tap.sh	1200	2000	the Perl TAP files: each is bounded by tap:default through prove --exec

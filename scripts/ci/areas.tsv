@@ -33,7 +33,7 @@
 ^(sql/|pg_sift[^/]*\.control$|src/core/(guc|sql/)|src/col/am/options)	{fg_sql}
 
 # the whole build and every harness: a change here can break anything
-^(Makefile|BUILD_ID|\.gitattributes|scripts/build/(id|code-id)\.sh|pg_sift[^/]*\.control|sql/pg_sift[^/]*\.sql|src/(core/|compat/|areas\.mk)|scripts/(mem/lsan\.supp|build/(harden|dev-targets|testing-regress)\.mk|build/testing-regress/))	.
+^(Makefile|BUILD_ID|\.gitattributes|scripts/build/(id|code-id|magic)\.sh|pg_sift[^/]*\.control|sql/pg_sift[^/]*\.sql|src/(core/|compat/|areas\.mk)|scripts/(mem/lsan\.supp|build/(harden|dev-targets|testing-regress)\.mk|build/testing-regress/))	.
 ^scripts/gen/(bounds\.py|limits\.sh)$	.
 # the CI machinery: it runs every job, and builds nothing the focused performance gate measures
 ^scripts/ci/smoke\.txt$	^installcheck-
@@ -157,7 +157,7 @@
 ^test/mem/owners\.tsv$	-
 ^scripts/mem/rss-peak\.py$	^tap-shell-(col/f2/stream_budget)$
 ^test/t/(crash_scenarios\.bash|lib/crash_scenarios\.bash|fault_matrix\.tsv)$|^(test/t/fault/matrix\.tsv)$	^tap-shell-(fault/.*|col/crash_matrix)|{ci}
-^scripts/compat/(old-lib\.sh$|old-lib-patches/)	^tap-shell-compat/old_lib_refusal-[0-9]+$
+^scripts/compat/(old-lib\.sh$|old-cache\.sh$|old-lib-patches/)	^tap-shell-compat/old_lib_refusal-[0-9]+$
 ^(bench/scaling/|scripts/run/scaling-gate\.sh$)	^tap-shell-(core/scaling_slope)$
 # the quick tier runs the scaling gate only for a change of what the geometry of a unit or a page depends on (the files that name SIFT_SB_SHIFT, the format and page headers: scripts/check/scaling-triggers.sh keeps this row whole); every col or agg change reaches it in the nightly
 ^(Makefile$|src/core/(sift|page|f1/page|limits)\.h$|src/col/api/(format|meta)\.h$|src/(bm25/(count|cscan/exec|iter|planner/path|prefix|rank/search|writer)|col/f1/(build/(run|btree_par)|build_par|seg/(points|verify)|test/query))\.c$)	{layout}

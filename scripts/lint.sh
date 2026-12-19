@@ -87,6 +87,7 @@ CHECKS+=(
 	'alternates	scripts/check/alternates.sh --selftest && scripts/check/alternates.sh && scripts/test/alternate-probes.sh'
 	'quick-skip	scripts/check/quick-skip.sh --selftest && scripts/check/quick-skip.sh'
 	'undefined-symbols	scripts/check/undefined.sh --selftest'
+	'old-cache	scripts/compat/old-cache.sh --selftest'
 	'wt-tmpfs	scripts/build/wt-tmpfs.sh --selftest && python3 -I scripts/build/tmpfs-reap.py --selftest'
 	'bench-tests	scripts/test/bench.sh --selftest && scripts/test/bench.sh'
 	'bench-resume	scripts/check/lint-cache.sh bench-resume bench/steps bench/test/resume.sh -- bash bench/test/resume.sh'

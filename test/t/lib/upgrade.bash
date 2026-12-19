@@ -27,19 +27,18 @@ overlay() {
 # The copy of this tree is the testing library like the staged one (the SQL of the test sets sift.test_* settings on both sides); a release is the release library.
 # Returns 77 after the SKIP line when the compile of a tagged release (OLD_REF) fails: a release cannot follow a newer major; any other failure is 1
 build_old() (
-	local src=$TAPDIR/old-src testing=1 cache= tmp rev abi flag
-	local -a flags
+	local src=$TAPDIR/old-src testing=1 cache= tmp rev abi pkglib pg_bin dlsuf
 	[[ -z $OLD_REF ]] || testing=
 	if [[ -z $OLD_REF && -n ${SIFT_PREBUILT_OLD_ROOT:-} && -f $SIFT_PREBUILT_OLD_ROOT/.flavor ]]; then
 		mkdir -p "$2" && cp -a "$SIFT_PREBUILT_OLD_ROOT/." "$2/"
 		return
 	fi
+	# shellcheck source=scripts/compat/old-cache.sh
+	source "$REPO/scripts/compat/old-cache.sh"
+	sift_lto_sanitize_env "$1"
 	if [[ -n $OLD_REF ]] || [[ -z $(git -C "$REPO" status --porcelain -- src sql Makefile '*.control' 'scripts/build/*.mk' scripts/build/{sql-parts,id,code-id}.sh) ]]; then
 		rev=$(git -C "$REPO" rev-parse "${OLD_REF:-HEAD}^{commit}") || return 1
-		flags=(SANITIZE SIFT_LTO SIFT_HARDEN SIFT_UBSAN_SET SIFT_POINTER_OVERFLOW VULKAN SIFT_VULKAN SIFT_SB_SHIFT SIFT_NO_LZ4 SIFT_NO_ZSTD CC CFLAGS CPPFLAGS LDFLAGS PG_LDFLAGS)
-		abi=$({ "$1" --version --configure --pkglibdir --sharedir || return 1
-			for flag in "${flags[@]}"; do printf '%s=%s\n' "$flag" "${!flag-}"; done; } |
-			"$REPO/scripts/build/sha256.sh" | cut -c1-16) || return 1
+		abi=$(SIFT_TESTING="$testing" SIFT_FAST_DEBUG=1 sift_old_abi_key "$REPO" "$1") || return 1
 		cache=${SIFT_OLD_BUILD_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/sift/upgrade}/$rev-pg$OLD_MAJOR-$abi-$([[ -n $testing ]] && echo testing || echo release)
 		mkdir -p "${cache%/*}" || return 1
 		exec 9>"$cache.lock"
@@ -59,6 +58,10 @@ build_old() (
 		echo "1..0 # SKIP the release $OLD_REF cannot be built for PostgreSQL $OLD_MAJOR"; return 77
 	}
 	nice -n 10 env -u SIFT_BUILD_DIR -u SIFT_BUILD_ROOT CCACHE_BASEDIR="$src" CCACHE_NOHASHDIR=1 make -C "$src" USE_PGXS=1 PG_CONFIG="$1" SIFT_TESTING="$testing" SIFT_FAST_DEBUG=1 DESTDIR="$2" install >>"$TAPDIR/old-build.log" 2>&1 || return 1
+	dlsuf=${DLSUFFIX:-.so}; [[ $(uname -s) != Darwin ]] || dlsuf=${DLSUFFIX:-.dylib}
+	pkglib=$("$1" --pkglibdir) || return 1
+	pg_bin=$("$1" --bindir) || return 1
+	sift_check_loadable "$REPO" "$2$pkglib/pg_sift$dlsuf" "$pg_bin/postgres" >>"$TAPDIR/old-build.log" 2>&1 || return 1
 	if [[ -n $cache ]]; then
 		tmp=$(mktemp -d "${cache%/*}/.tmp.XXXXXX") || return 1
 		trap 'rm -rf "$tmp"' EXIT

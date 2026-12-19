@@ -30,11 +30,15 @@ if [[ -z $FORCE && -f $OUT/.fixture && $(cat "$OUT/.fixture") == "$stamp" ]]; th
 	exit 0
 fi
 
+# shellcheck source=scripts/compat/old-cache.sh
+source "$HERE/old-cache.sh"
+sift_lto_sanitize_env "$PG_CONFIG"
 lib=$("$PG_CONFIG" --pkglibdir)
 share=$("$PG_CONFIG" --sharedir)
 rev=$(git -C "$REPO" rev-parse --short "$sha")
 [[ $("$PG_CONFIG" --configure) != *--enable-cassert* ]] || rev=$rev-assert
-cached=${XDG_CACHE_HOME:-$HOME/.cache}/sift/old-lib/$rev/root
+abi=$(SIFT_TESTING= SANITIZE= SIFT_FAST_DEBUG=1 sift_old_abi_key "$REPO" "$PG_CONFIG")
+cached=${SIFT_OLD_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/sift/old-lib}/$rev-$abi/root
 
 if [[ -z $FORCE && $major == 18 && -f $cached/.flavor && -f $cached$share/extension/pg_sift--5.1.sql ]] &&
 	compgen -G "$cached$lib/pg_sift.*" >/dev/null; then
@@ -54,6 +58,8 @@ else
 fi
 
 compgen -G "$OUT$lib/pg_sift.*" >/dev/null || { echo "build-v510-fixture: no pg_sift library under $OUT$lib" >&2; exit 1; }
+dlsuf=.so; [[ $(uname -s) != Darwin ]] || dlsuf=.dylib
+sift_check_loadable "$REPO" "$OUT$lib/pg_sift$dlsuf" "$("$PG_CONFIG" --bindir)/postgres"
 [[ -f $OUT$share/extension/pg_sift--5.1.sql ]] || { echo "build-v510-fixture: no pg_sift--5.1.sql under $OUT$share/extension" >&2; exit 1; }
 echo "$stamp" >"$OUT/.fixture"
 echo "build-v510-fixture: $REF ($sha) for PostgreSQL $major staged in $OUT"

@@ -51,6 +51,8 @@
 set -uo pipefail
 
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
+# shellcheck source=scripts/compat/old-cache.sh
+source "$REPO/scripts/compat/old-cache.sh"
 # the column format a feature introduced, from the constant of the tree (src/col/api/format.h): no minor is written in this script, so that a feature that raises one cannot leave it behind
 colfmt() { sed -n "s/^#define SIFT_COL_FORMAT_$1[[:space:]]\{1,\}\([0-9]\{1,\}\).*/\1/p" "$REPO/src/col/api/format.h"; }
 PG="$REPO/scripts/pgtest.sh"
@@ -82,26 +84,50 @@ build() {
 	fi
 	[[ -z $patch ]] || rev=$rev-$("$REPO/scripts/build/sha256.sh" "$patch" | cut -c1-8)
 	[[ $(pg_config --configure) != *--enable-cassert* ]] || rev=$rev-assert
-	dir=${SIFT_OLD_DIR:-${SIFT_OLD_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/sift/old-lib}/$rev}
+	local lld_flag='' cc_eff abi build_pg_ldflags=${PG_LDFLAGS:-} build_ldflags=${LDFLAGS:-} build_shlib_link=${SHLIB_LINK:-}
+	cc_eff=$(sift_effective_cc pg_config)
+	if [[ -n ${SIFT_LTO:-} ]]; then
+		if ! sift_compiler_is_clang "$cc_eff"; then
+			build_pg_ldflags=$(sift_strip_lld_flags "$build_pg_ldflags")
+			build_ldflags=$(sift_strip_lld_flags "$build_ldflags")
+			build_shlib_link=$(sift_strip_lld_flags "$build_shlib_link")
+		fi
+	elif [[ $(uname -s) == Linux && ${SIFT_LLD:-auto} != 0 ]] && command -v ld.lld >/dev/null 2>&1; then
+		if echo 'int main(void) { return 0; }' | "$cc_eff" -fuse-ld=lld -x c - -o /dev/null 2>/dev/null; then
+			lld_flag='-fuse-ld=lld'
+		fi
+	fi
+	abi=$(SIFT_TESTING= SANITIZE= SIFT_FAST_DEBUG=1 \
+		LDFLAGS="$build_ldflags" PG_LDFLAGS="${build_pg_ldflags:+$build_pg_ldflags }${lld_flag}" SHLIB_LINK="$build_shlib_link" \
+		sift_old_abi_key "$REPO" pg_config) || exit 1
+	dir=${SIFT_OLD_DIR:-${SIFT_OLD_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/sift/old-lib}/$rev-$abi}
 	if [[ ! -f $dir/root/.flavor ]]; then
-		mkdir -p "$dir/src"
+		mkdir -p "${dir%/*}"
 		# the tests that need the same older release start together on two lanes: the second waits for the build of the first
 		exec 9>"$dir.lock"
 		! command -v flock >/dev/null || flock 9
 		if [[ ! -f $dir/root/.flavor ]]; then
+			rm -rf "$dir/src" && mkdir -p "$dir/src"
 			if [[ -n ${SIFT_OLD_SRC:-} ]]; then cp -a "$SIFT_OLD_SRC/." "$dir/src/"; else git -C "$REPO" archive "${rev%%-*}" | tar -x -C "$dir/src"; fi
 			[[ -z $patch ]] || patch -s -p1 -d "$dir/src" <"$patch" || { echo "FAIL applying $patch to $ref" >&2; exit 1; }
 			# the release flavor, the library users get (not the ASan one of a sanitized run: the older server does not preload the runtime); its own
 			# scratch, port (only checked, the cluster is not started) and objects (beside those of the tree under test, never in them)
 			# CPATH and LIBRARY_PATH carry the directories of pg_config's flags to a release whose Makefile does not (lz4 and zstd of Homebrew): else it is built
 			# without them and cannot read the chunks this tree writes
-			local lld_flag=''
-			[[ -n ${SIFT_LTO:-} ]] || ! command -v ld.lld >/dev/null || lld_flag='-fuse-ld=lld'
+			local tmp_root pkglib pg_bin dlsuf=.so
+			[[ $(uname -s) != Darwin ]] || dlsuf=.dylib
+			pkglib=$(pg_config --pkglibdir) || exit 1
+			pg_bin=$(pg_config --bindir) || exit 1
+			tmp_root=$(mktemp -d "$dir/.root.XXXXXX") || exit 1
 			( cd "$dir/src" && CPATH=$(pg_config --cppflags | tr ' ' '\n' | sed -n 's/^-I//p' | paste -sd: -) LIBRARY_PATH=$(pg_config --ldflags | tr ' ' '\n' | sed -n 's/^-L//p' | paste -sd: -) \
-				CCACHE_BASEDIR="$dir/src" CCACHE_NOHASHDIR=1 SIFT_FAST_DEBUG=1 SIFT_MAKE_JOBS="${SIFT_MAKE_JOBS:-4}" PG_LDFLAGS="${PG_LDFLAGS:-} $lld_flag" \
-				SIFT_TMP=$dir SIFT_ROOT=$dir/root SIFT_PORT=56100 SIFT_TESTING= SIFT_FORMAT=2 SANITIZE= SIFT_BUILD_DIR=${SIFT_BUILD_DIR:+$SIFT_BUILD_DIR-old-$rev} \
+				CCACHE_BASEDIR="$dir/src" CCACHE_NOHASHDIR=1 SIFT_FAST_DEBUG=1 SIFT_MAKE_JOBS="${SIFT_MAKE_JOBS:-4}" \
+				LDFLAGS="$build_ldflags" PG_LDFLAGS="${build_pg_ldflags:+$build_pg_ldflags }${lld_flag}" SHLIB_LINK="$build_shlib_link" \
+				SIFT_TMP=$dir SIFT_ROOT=$tmp_root SIFT_PORT=56100 SIFT_TESTING= SIFT_FORMAT=2 SANITIZE= SIFT_BUILD_DIR=${SIFT_BUILD_DIR:+$SIFT_BUILD_DIR-old-$rev-$abi} \
 				env -u SIFT_PREBUILT_ROOT scripts/pgtest.sh install >"$dir/build.log" 2>&1 ) ||
-				{ tail -20 "$dir/build.log" >&2; echo "FAIL building $OLD_REF" >&2; exit 1; }
+				{ rm -rf "$tmp_root"; tail -20 "$dir/build.log" >&2; echo "FAIL building $OLD_REF" >&2; exit 1; }
+			sift_check_loadable "$REPO" "$tmp_root$pkglib/pg_sift$dlsuf" "$pg_bin/postgres" >>"$dir/build.log" 2>&1 ||
+				{ rm -rf "$tmp_root"; tail -20 "$dir/build.log" >&2; echo "FAIL loading $OLD_REF" >&2; exit 1; }
+			mv "$tmp_root" "$dir/root" || { rm -rf "$tmp_root"; exit 1; }
 		fi
 		exec 9>&-
 	fi
@@ -797,6 +823,7 @@ warm() {
 }
 
 case ${1:-} in
+	--selftest) exec "$REPO/scripts/compat/old-cache.sh" --selftest ;;
 	build) build ;;
 	cases) cases "${2:-}" ;;
 	warm) shift; warm "$@" ;;
