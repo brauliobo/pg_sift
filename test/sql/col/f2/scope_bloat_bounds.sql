@@ -319,6 +319,15 @@ SELECT sift._test_f2_sweep('sb_tiny_i') >= 32 AS sweep1_recovered_over_50pct;
 SELECT sift._test_f2_sweep('sb_tiny_i') = 0 AS sweep2_found_none;
 SELECT count(*) = 0 AS tiny_clean_after_sweep2 FROM sift.check('sb_tiny_i', true);
 
+-- >50% unexplained orphans (committed with no failed-writer hint): sweep gives up and check flags them
+CREATE TABLE sb_tiny_unexplained (id int, a bigint) WITH (autovacuum_enabled = false);
+INSERT INTO sb_tiny_unexplained SELECT x, x FROM generate_series(1, 500) x;
+CREATE INDEX sb_tiny_unexplained_i ON sb_tiny_unexplained USING sift_col (id, a);
+SELECT coalesce(sum(nblocks_out), 0) = 32 AS leaked_unexplained_over_50pct FROM sift._test_f2_alloc_stream('sb_tiny_unexplained_i', 32);
+SELECT sift._test_f2_sweep('sb_tiny_unexplained_i') = 0 AS unexplained_sweep_gave_up;
+SELECT count(*) > 0 AS check_flagged_unreferenced FROM sift.check('sb_tiny_unexplained_i', true);
+DROP TABLE sb_tiny_unexplained;
+
 -- ============================================================================
 -- 5. Scope refresh failure cleanup (no XX002 duplicate release / ErrorContext abort)
 -- ============================================================================

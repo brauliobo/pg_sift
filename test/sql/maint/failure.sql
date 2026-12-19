@@ -83,6 +83,15 @@ SELECT sift._test_maint_failures('mr_idx') AS failures;
 SELECT sift._test_check('mr_idx') AS orphans;
 SELECT sift.verify('mr_idx', true);
 
+-- A failing database-level utility releases its maintenance hold via
+-- sift_maint_wake_quiet and rethrows the original error.
+DO $$
+BEGIN
+	EXECUTE format('DROP DATABASE %I', current_database());
+EXCEPTION WHEN active_sql_transaction THEN
+	RAISE NOTICE 'rethrow: %', SQLSTATE;
+END $$;
+
 DROP TABLE mf, mr;
 DROP FUNCTION big(int);
 DROP EXTENSION pg_sift_test;
