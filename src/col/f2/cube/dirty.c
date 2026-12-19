@@ -138,6 +138,63 @@ sift_scope_row_hit_cmp(const void *a, const void *b)
 	return x->granule < y->granule ? -1 : x->granule > y->granule;
 }
 
+uint32
+sift_scope_member_lower(const void *v, size_t size, uint32 n, int64 member)
+{
+	uint32		lo = 0;
+
+	sift_phase_visit(sift_resource_id(scope_refresh_absorb, scope_member_lower_visits, count));
+	while (lo < n)
+	{
+		uint32		mid = lo + (n - lo) / 2;
+
+		if (*(const int64 *) ((const char *) v + (size_t) mid * size) < member)
+			lo = mid + 1;
+		else
+			n = mid;
+	}
+	return lo;
+}
+
+uint32 *
+sift_scope_held_granules(const SiftScopeRowHits *held, const SiftScopeDirty *dirty, uint32 n, uint32 **off)
+{
+	uint64	   *kg = NULL;
+	uint32		nkg = 0,
+				cap = 0,
+				w = 0;
+	uint32	   *out;
+
+	sift_phase_visit(sift_resource_id(scope_refresh_absorb, scope_held_granules_visits, count));
+	for (uint32 k = 0; k < n; k++)
+		for (uint32 i = 0; i < dirty[k].nheld; i++)
+			for (uint32 j = sift_scope_member_lower(held->v, sizeof(*held->v), held->n, dirty[k].held[i]);
+				 j < held->n && held->v[j].member == dirty[k].held[i]; j++)
+			{
+				if (nkg == cap)
+				{
+					cap = Max(cap * 2, 64U);
+					kg = kg == NULL ? palloc_array(uint64, cap) : repalloc_array(kg, uint64, cap);
+				}
+				kg[nkg++] = (uint64) k << 32 | held->v[j].granule;
+			}
+	if (nkg > 1)
+		qsort(kg, nkg, sizeof(uint64), sift_cmp_u64);
+	out = palloc_array(uint32, Max(nkg, 1));
+	*off = palloc0_array(uint32, n + 1);
+	for (uint32 i = 0; i < nkg; i++)
+		if (i == 0 || kg[i] != kg[i - 1])
+		{
+			out[w++] = (uint32) kg[i];
+			(*off)[(kg[i] >> 32) + 1]++;
+		}
+	for (uint32 k = 0; k < n; k++)
+		(*off)[k + 1] += (*off)[k];
+	if (kg != NULL)
+		pfree(kg);
+	return out;
+}
+
 /* The distinct members of v from i on that note key, packed into out; returns how many and advances i */
 static uint32
 take_key(const Noted *v, uint32 *i, int64 key, int64 *out)

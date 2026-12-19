@@ -267,14 +267,14 @@ refresh_object(const SiftScopeMeta *old, SiftScopeBuildSpec *spec, SiftScopePair
 	uint32		npart_keys = 0;
 	bool	   *chunk_dirty = NULL;
 
-	if (changed->n > 0 || spec->nheld_hits > 0)
+	if (changed->n > 0 || (spec->held != NULL && spec->held->n > 0))
 	{
 		int64	   *members = palloc_array(int64, Max(changed->n, 1));
 
 		if (changed->n > 0)
 			memcpy(members, changed->keys, changed->n * sizeof(int64));
 		nd_members = sift_f2s_sorted_members(members, changed->n);
-		nd = sift_scope_dirty_rows(old, pm, members, nd_members, spec->held_hits, spec->nheld_hits, spec->shape.ndsets > 0, &dirty);
+		nd = sift_scope_dirty_rows(old, pm, members, nd_members, spec->held != NULL ? spec->held->v : NULL, spec->held != NULL ? spec->held->n : 0, spec->shape.ndsets > 0, &dirty);
 		pfree(members);
 	}
 	spec->dirty_keys_out = parts ? &part_keys : NULL;
@@ -442,8 +442,7 @@ refresh_write_budgeted(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 	if (sift_f2s_absorbs(spec.flags))
 		p->absorbed = sift_f2s_absorb(p, rel, diff, &held);
 	spec.absorbed = p->absorbed;
-	spec.held_hits = held.v;
-	spec.nheld_hits = held.n;
+	spec.held = &held;
 	old_src = sift_f2s_old_source(p);
 	spec.old_src = p->absorbed != p->absorbed_old ? &old_src : NULL;
 	src = sift_f2s_source(p);

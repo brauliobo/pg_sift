@@ -520,26 +520,6 @@ typedef struct SiftScopeDirty
 	uint32		nheld;
 } SiftScopeDirty;
 
-/* A granule (global index) where rows of a member changed */
-typedef struct SiftScopeRowHit
-{
-	int64		member;
-	uint32		granule;
-} SiftScopeRowHit;
-
-typedef struct SiftScopeRowHits
-{
-	SiftScopeRowHit *v;
-	uint32		n;
-	uint32		cap;
-} SiftScopeRowHits;
-
-extern int	sift_scope_row_hit_cmp(const void *a, const void *b);
-
-/* The keys whose members differ between two snapshots of the pairs (ascending, palloc'd; the count is returned): the keys to refresh */
-extern uint32 sift_spm_diff_keys(const SiftScopePairMap *a, const SiftScopePairMap *b, int64 **keys);
-/* The same keys with their changed members, one entry for each key ascending */
-extern uint32 sift_spm_diff(const SiftScopePairMap *a, const SiftScopePairMap *b, SiftScopeDirty **dirty);
 /* A clustered scope allows one key a member: the first member that has two, or false */
 extern bool sift_spm_first_multi(const SiftScopePairMap *pm, int64 *member);
 /* The first (smallest) key of a member, SIFT_SCOPE_UNASSIGNED_KEY when it has none; *multi: it has more than one */
@@ -693,8 +673,7 @@ typedef struct SiftScopeBuildSpec
 	bool		remapped_compaction;	/* true when lineage handoff remapped unchanged granules of a compacted part */
 	const struct SiftScopeAbsorbed *absorbed;	/* the deleted rows the source leaves out and the object records (cube/absorbed.h), NULL: none */
 	const SiftScopeGranSource *old_src;	/* a repair: the rows the old object counts, NULL: those of the source */
-	const SiftScopeRowHit *held_hits;	/* the granules where the rows of the held members of the dirty keys changed, by member */
-	uint32		nheld_hits;
+	const struct SiftScopeRowHits *held;	/* the granules where the rows of the held members of the dirty keys changed (cube/dirty.h) */
 	const struct SiftScopePartSource *source;
 } SiftScopeBuildSpec;
 
@@ -1008,16 +987,11 @@ extern SiftScopePatch sift_scope_cube_dedupe(SiftScopeCubeAcc *acc, const SiftSc
 /* The refresh of the keys whose pairs changed (dirty, ascending; pm is the new pair map): a key with no changed member is copied in bytes; of a dirty key only the level-1 nodes holding changed members are built again; unused level-0 slices are dropped or renumbered */
 extern void sift_scope_refresh_dirty(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, SiftScopePairMap *pm, const SiftScopeDirty *dirty, uint32 ndirty, const SiftScopeGranSource *src, StringInfo out, SiftScopeBuildStats *stats);
 
-
 /* The refresh after a compaction: each ref to a retired part becomes a ref to the granules of the new parts; only nodes with a retired ref are built again, every other node is copied */
 extern void sift_scope_refresh_parts(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, SiftScopePairMap *pm, const SiftScopePartSwap *swap, const SiftScopeGranSource *src, StringInfo out, SiftScopeBuildStats *stats);
 /* A compaction and pair edits in one pass (sift_scope_refresh_parts): the nodes of a key with a retired ref or a changed member of dirty (ascending by key) are built again, every other node and key is copied as bytes */
 extern void sift_scope_refresh_combined(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, SiftScopePairMap *pm, const SiftScopePartSwap *swap, const SiftScopeDirty *dirty, uint32 ndirty, const SiftScopeGranSource *src, StringInfo out, SiftScopeBuildStats *stats);
 
-/* The keys of old whose summary may hold one of the members, or whose pairs in pm now list one, each with the members that may touch it: the dirty set of a refresh */
-extern uint32 sift_scope_dirty_fast(const SiftScopeMeta *old, SiftScopePairMap *pm, const int64 *members, uint32 nm, SiftScopeDirty **out);
-extern uint32 sift_scope_dirty_rows(const SiftScopeMeta *old, SiftScopePairMap *pm, const int64 *members, uint32 nm,
-								   const SiftScopeRowHit *held, uint32 nh, bool whole, SiftScopeDirty **out);
-
+#include "col/f2/cube/dirty.h"
 #include "col/f2/cube/merge.h"
 #endif							/* SIFT_COL_SCOPE_META_H */
