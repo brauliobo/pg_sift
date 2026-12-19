@@ -3957,16 +3957,17 @@ col/f2/cost.c	callback	ord_pathlist
 col/f2/cost.c	loop	filter_columns prefix_selectivity returned_columns rowcompare_clause sift_f2_native_order_matches strip_relabel time_selectivity
 col/f2/cost.c	loop*2	const_in_runs cost_part_count
 col/f2/cube/access.h	allocate	sift_scope_bytes_view
-col/f2/cube/assemble.c	allocate	refresh_partial_em
-col/f2/cube/assemble.c	allocate loop*2	em_collect_affected_ents refresh_part_local_em
-col/f2/cube/assemble.c	allocate loop*7	em_mark_affected_granules
-col/f2/cube/assemble.c	allocate*2	i64_push
-col/f2/cube/assemble.c	allocate*2 loop	em_old_keys
 col/f2/cube/assemble.c	allocate*4 loop*2	sift_plan_drops_ex
 col/f2/cube/assemble.c	allocate*5 loop*14	sift_refresh_run
-col/f2/cube/assemble.c	loop	em_collect_unmapped_ents i64_dedup i64_push_all join_key_stream
-col/f2/cube/assemble.c	loop*2	em_collect_section_ents sift_refresh_job_changed
-col/f2/cube/assemble.c	loop*3	rebuild_affected_em
+col/f2/cube/assemble.c	loop	join_key_stream
+col/f2/cube/assemble_em.c	allocate	sift_refresh_partial_em
+col/f2/cube/assemble_em.c	allocate loop*2	em_collect_affected_ents sift_refresh_part_local_em
+col/f2/cube/assemble_em.c	allocate loop*7	em_mark_affected_granules
+col/f2/cube/assemble_em.c	allocate*2	i64_push
+col/f2/cube/assemble_em.c	allocate*2 loop	em_old_keys
+col/f2/cube/assemble_em.c	loop	em_collect_unmapped_ents i64_dedup i64_push_all
+col/f2/cube/assemble_em.c	loop*2	em_collect_section_ents sift_refresh_job_changed
+col/f2/cube/assemble_em.c	loop*3	rebuild_affected_em
 col/f2/cube/build.c	allocate	key_ensure_l1_excl
 col/f2/cube/build.c	allocate loop	sift_scope_dict_map
 col/f2/cube/build.c	allocate loop*2	sift_scope_build_begin
@@ -4193,10 +4194,10 @@ col/f2/cube/pairmap.c	allocate*6 loop*5	sift_spm_build
 col/f2/cube/pairmap.c	loop	sift_spm_first_multi sift_spm_key_ordinal sift_spm_member_lower_bound sift_spm_next sift_spm_single_pct
 col/f2/cube/pairmap.c	loop*2	diff_pairs sift_spm_has_repeat sift_spm_owns_key
 col/f2/cube/pairmap.c	loop*3	diff_member
-col/f2/cube/part_contrib.c	allocate	pcontrib_ensure_excl
 col/f2/cube/part_contrib.c	loop	pcw_key_span
 col/f2/cube/part_contrib.h	loop	sift_gran_in_ranges sift_part_ids_has_multi sift_parts_allow_part_align
 col/f2/cube/part_contrib.h	loop*2	sift_pcontrib_fill_bounds
+col/f2/cube/part_contrib_codec.c	allocate	pcontrib_ensure_excl
 col/f2/cube/pool.c	allocate	sift_scpool_append sift_scpool_init_entries
 col/f2/cube/pool.c	allocate loop	sift_scpool_copy_blocks
 col/f2/cube/pool.c	allocate*2	append_ref

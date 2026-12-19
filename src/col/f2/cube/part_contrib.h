@@ -159,6 +159,10 @@ sift_pcontrib_write_hdr(StringInfo out, int hdr_pos, const SiftScopePartContribB
 	}
 }
 
+extern void sift_pcontrib_free_excl(SiftKeyExcl **ex);
+extern uint64 sift_pcontrib_single_part_id(const SiftScopeMeta *m, const SiftScopeL2Root *r);
+extern void sift_pcontrib_encode_state(SiftScopeCubeAcc *all, SiftScopeMonthTable *months,
+									   SiftKeyExcl **excl, StringInfo out);
 extern void sift_pcontrib_encode(const SiftScopeCubeAcc *all, const SiftScopeMonthTable *months,
 								 const SiftScopeDayTable *days, const SiftScopeCubeAcc *excl_all,
 								 const SiftScopeMonthTable *excl_months, const SiftScopeDayTable *excl_days,

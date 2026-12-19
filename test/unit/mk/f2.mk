@@ -47,7 +47,7 @@ LIB_table/f2/lock/oldest_held = table/f2/lock/ovf.c
 LIB_table/f2/lock/release_batch = table/f2/lock/ovf.c table/f2/lock/touched.c table/f2/lock/spill.c
 LIB_col/f2/scope/twohop = col/f2/cube/pairmap.c
 SCOPE_CUBE_BUILD_CORE = col/f2/cube/build.c col/f2/cube/build_l1.c col/f2/cube/build_end.c col/f2/cube/build_time.c col/f2/cube/evict.c
-SCOPE_CUBE_BASE = $(F2_CUBE_READ) col/f2/cube/part_contrib.c col/f2/cube/mpost.c col/f2/rdep.c col/f2/cube/sdict.c col/f2/cube/topk.c col/f2/cube/heap.c \
+SCOPE_CUBE_BASE = $(F2_CUBE_READ) col/f2/cube/part_contrib.c col/f2/cube/part_contrib_codec.c col/f2/cube/mpost.c col/f2/rdep.c col/f2/cube/sdict.c col/f2/cube/topk.c col/f2/cube/heap.c \
                   col/f2/cube/route_parts.c col/f2/cube/same.c col/f2/cube/dset_filter.c col/f2/cube/dayblock_emit.c col/f2/cube/pairmap.c \
                   $(SCOPE_CUBE_BUILD_CORE) col/compress.c core/par/arena.c
 SCOPE_CUBE_BUILD = $(SCOPE_CUBE_BASE) col/f2/cube/build_run.c col/f2/cube/join.c col/f2/cube/join_coal.c
@@ -63,7 +63,7 @@ LIB_col/f2/cube/int_bloom_delta = $(SCOPE_CUBE_MERGE) col/f2/cube/delta.c col/f2
 LIB_col/f2/cube/join_refs = $(SCOPE_CUBE_MERGE)
 LIB_col/f2/cube/single_granule = $(SCOPE_CUBE_MERGE)
 LIB_col/f2/cube/bounds = $(SCOPE_CUBE_MERGE)
-LIB_col/f2/cube/refresh = $(SCOPE_CUBE_MERGE) col/f2/cube/delta.c col/f2/cube/refresh.c col/f2/cube/dirty.c col/f2/cube/dirty_sub.c col/f2/cube/repair_plan.c col/f2/cube/assemble.c
+LIB_col/f2/cube/refresh = $(SCOPE_CUBE_MERGE) col/f2/cube/delta.c col/f2/cube/refresh.c col/f2/cube/dirty.c col/f2/cube/dirty_sub.c col/f2/cube/repair_plan.c col/f2/cube/assemble.c col/f2/cube/assemble_em.c
 LIB_col/f2/cube/part_refresh = $(LIB_col/f2/cube/refresh)
 
 TESTS += col/f2/delvec_preagg_keystore
@@ -139,12 +139,12 @@ LIB_col/f2/scope/subchunk_cache = col/f2/scope/chunk_em.c col/f2/scope/chunk_pla
 TESTS += col/f2/scope/chunk_reuse
 AUTOSTUB += col/f2/scope/chunk_reuse
 XFLAGS_col/f2/scope/chunk_reuse = $(XFLAGS_BASE)
-LIB_col/f2/scope/chunk_reuse = col/f2/scope/chunk_em.c col/f2/scope/chunk_plane_spans.c col/f2/scope/chunk_part.c col/f2/scope/chunk_tree.c $(SCOPE_CUBE_MERGE) col/f2/cube/refresh.c col/f2/cube/dirty.c col/f2/cube/dirty_sub.c col/f2/cube/repair_plan.c col/f2/cube/assemble.c
+LIB_col/f2/scope/chunk_reuse = col/f2/scope/chunk_em.c col/f2/scope/chunk_plane_spans.c col/f2/scope/chunk_part.c col/f2/scope/chunk_tree.c $(SCOPE_CUBE_MERGE) col/f2/cube/refresh.c col/f2/cube/dirty.c col/f2/cube/dirty_sub.c col/f2/cube/repair_plan.c col/f2/cube/assemble.c col/f2/cube/assemble_em.c
 
 TESTS += col/f2/scope/chunk_part_4gb
 AUTOSTUB += col/f2/scope/chunk_part_4gb
 XFLAGS_col/f2/scope/chunk_part_4gb = -D_GNU_SOURCE -Wno-unused-function
-LIB_col/f2/scope/chunk_part_4gb = col/f2/scope/chunk_em.c col/f2/scope/chunk_plane_spans.c col/f2/scope/chunk_part.c col/f2/scope/chunk_tree.c $(SCOPE_CUBE_BUILD) col/f2/cube/refresh.c col/f2/cube/dirty.c col/f2/cube/dirty_sub.c col/f2/cube/repair_plan.c col/f2/cube/assemble.c
+LIB_col/f2/scope/chunk_part_4gb = col/f2/scope/chunk_em.c col/f2/scope/chunk_plane_spans.c col/f2/scope/chunk_part.c col/f2/scope/chunk_tree.c $(SCOPE_CUBE_BUILD) col/f2/cube/refresh.c col/f2/cube/dirty.c col/f2/cube/dirty_sub.c col/f2/cube/repair_plan.c col/f2/cube/assemble.c col/f2/cube/assemble_em.c
 
 TESTS += col/f2/build_summary
 AUTOSTUB += col/f2/build_summary
@@ -254,9 +254,9 @@ LIB_col/f2/scope/cow = col/f2/scope/storage.c col/f2/scope/unnamed.c
 TESTS += col/f2/f24_exact_validation
 AUTOSTUB += col/f2/f24_exact_validation
 XFLAGS_col/f2/f24_exact_validation = $(XFLAGS_BASE)
-LIB_col/f2/f24_exact_validation = col/f2/cube/mpost.c col/f2/cube/mpost_read.c col/f2/rdep.c col/f2/cube/part_contrib.c col/f2/cube/pool.c col/compress.c col/f2/cube/native_v3.c col/f2/cube/native_v3_read.c $(SCOPE_CUBE_BUILD_CORE) col/f2/lookup/deps.c col/f2/lookup/deps_refs.c col/f2/scope/lineage.c col/f2/scope/storage.c col/f2/scope/unnamed.c
+LIB_col/f2/f24_exact_validation = col/f2/cube/mpost.c col/f2/cube/mpost_read.c col/f2/rdep.c col/f2/cube/part_contrib.c col/f2/cube/part_contrib_codec.c col/f2/cube/pool.c col/compress.c col/f2/cube/native_v3.c col/f2/cube/native_v3_read.c $(SCOPE_CUBE_BUILD_CORE) col/f2/lookup/deps.c col/f2/lookup/deps_refs.c col/f2/scope/lineage.c col/f2/scope/storage.c col/f2/scope/unnamed.c
 
 TESTS += col/f2/f24_d_compact_encodings
 AUTOSTUB += col/f2/f24_d_compact_encodings
 XFLAGS_col/f2/f24_d_compact_encodings = $(XFLAGS_BASE)
-LIB_col/f2/f24_d_compact_encodings = col/granule/part/vers_codec.c col/f2/lookup/deps.c col/f2/lookup/deps_refs.c col/f2/cube/mpost.c col/f2/cube/mpost_read.c col/f2/rdep.c col/f2/cube/part_contrib.c col/f2/cube/pool.c $(SCOPE_CUBE_BUILD_CORE) col/compress.c
+LIB_col/f2/f24_d_compact_encodings = col/granule/part/vers_codec.c col/f2/lookup/deps.c col/f2/lookup/deps_refs.c col/f2/cube/mpost.c col/f2/cube/mpost_read.c col/f2/rdep.c col/f2/cube/part_contrib.c col/f2/cube/part_contrib_codec.c col/f2/cube/pool.c $(SCOPE_CUBE_BUILD_CORE) col/compress.c

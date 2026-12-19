@@ -231,7 +231,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `68fae5e749e97d4a9cb076853e06bee34390e5cea11b8375e27ead4932a2a1f0`.
+Schema 1, `8f11ff5a77a42582d21ff29e4a5ad08ed51a15dccb8882546107164c98857e8b`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -611,15 +611,15 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `scope.pair.ckpt_v2` | `ckpt_diff_cb.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/refresh_parts.c@ckpt_diff_cb` | `scope_pair/ckpt_v2` |
 | `scope.refresh.part_local` | `plan_drops_part_local.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/part_contrib.c@sift_plan_drops_part_local` | `scope_refresh/part_local` |
 | `scope.refresh.part_local` | `add_part_owned.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/build.c@sift_scope_build_add_part_owned` | `scope_refresh/part_local` |
-| `scope.refresh.part_local` | `fold_months_blob.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/part_contrib.c@fold_months_blob` | `scope_refresh/part_local` |
-| `scope.refresh.part_local` | `pcontrib_init_kept.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/part_contrib.c@pcontrib_init_kept` | `scope_refresh/part_local` |
+| `scope.refresh.part_local` | `fold_months_blob.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/part_contrib_codec.c@fold_months_blob` | `scope_refresh/part_local` |
+| `scope.refresh.part_local` | `pcontrib_init_kept.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/part_contrib_codec.c@pcontrib_init_kept` | `scope_refresh/part_local` |
 | `scope.refresh.part_local` | `pcw_merge_group.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/part_contrib.c@pcw_merge_group` | `scope_refresh/part_local` |
 | `scope.refresh.part_local` | `pcw_push_entry.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/part_contrib.c@pcw_push_entry` | `scope_refresh/part_local` |
-| `scope.refresh.part_local` | `pcontrib_encode.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/part_contrib.c@sift_pcontrib_encode` | `scope_refresh/part_local` |
-| `scope.refresh.part_local` | `pcontrib_encode_l2.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/part_contrib.c@sift_pcontrib_encode_l2` | `scope_refresh/part_local` |
-| `scope.refresh.part_local` | `pcontrib_fold_blob.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/part_contrib.c@sift_pcontrib_fold_blob` | `scope_refresh/part_local` |
-| `scope.refresh.part_local` | `pcontrib_key_range.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/part_contrib.c@sift_pcontrib_key_range` | `scope_refresh/part_local` |
-| `scope.refresh.part_local` | `pcontrib_load_cold.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/part_contrib.c@sift_pcontrib_load_cold` | `scope_refresh/part_local` |
+| `scope.refresh.part_local` | `pcontrib_encode.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/part_contrib_codec.c@sift_pcontrib_encode` | `scope_refresh/part_local` |
+| `scope.refresh.part_local` | `pcontrib_encode_l2.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/part_contrib_codec.c@sift_pcontrib_encode_l2` | `scope_refresh/part_local` |
+| `scope.refresh.part_local` | `pcontrib_fold_blob.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/part_contrib_codec.c@sift_pcontrib_fold_blob` | `scope_refresh/part_local` |
+| `scope.refresh.part_local` | `pcontrib_key_range.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/part_contrib_codec.c@sift_pcontrib_key_range` | `scope_refresh/part_local` |
+| `scope.refresh.part_local` | `pcontrib_load_cold.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/part_contrib_codec.c@sift_pcontrib_load_cold` | `scope_refresh/part_local` |
 | `scope.refresh.part_local` | `pcontrib_merge_sources.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/part_contrib.c@sift_pcontrib_merge_sources` | `scope_refresh/part_local` |
 | `scope.refresh.part_local` | `pcw_copy_key_filtered.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/part_contrib.c@sift_pcw_copy_key_filtered` | `scope_refresh/part_local` |
 | `scope.refresh.part_local` | `pcw_finish.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/part_contrib.c@sift_pcw_finish` | `scope_refresh/part_local` |

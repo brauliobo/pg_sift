@@ -716,6 +716,8 @@ extern void sift_plan_drops_ex(const SiftScopeMeta *old, const SiftScopeBuildSpe
 							   const SiftScopeGranSource *src, const SiftScopeGranRange *retired, uint32 nretired,
 							   SiftKeyPlan *p, uint64 *sub_granules, SiftRefreshJob *job);
 extern void sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo out, SiftScopeBuildStats *stats);
+extern bool sift_refresh_part_local_em(const SiftRefreshJob *job, const SiftScopeMeta *fresh, const SiftScopeGranSource *src, uint64 added_grans, uint64 pool_inline, SiftScopePool *out_pool, bool repair_all);
+extern bool sift_refresh_partial_em(const SiftRefreshJob *job, const SiftScopeMeta *fresh, const SiftScopeGranSource *src, uint64 live_old_grans, uint64 added_grans, uint64 pool_inline, SiftScopePool *out_pool);
 
 /* A max-heap over key ordinals 0..nkeys by size[ordinal] (the owner updates size, then calls set); top is UINT32_MAX when it is empty */
 typedef struct SiftMaxHeap

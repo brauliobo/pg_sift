@@ -763,6 +763,7 @@ col/f2/core_test.c
 col/f2/cost.c
 col/f2/cube/access.h
 col/f2/cube/assemble.c
+col/f2/cube/assemble_em.c
 col/f2/cube/build.c
 col/f2/cube/build_end.c
 col/f2/cube/build_int.h
@@ -832,6 +833,7 @@ col/f2/cube/pairmap.c
 col/f2/cube/part_contrib.bounds.def
 col/f2/cube/part_contrib.c
 col/f2/cube/part_contrib.h
+col/f2/cube/part_contrib_codec.c
 col/f2/cube/pool.c
 col/f2/cube/probe.h
 col/f2/cube/record.h
