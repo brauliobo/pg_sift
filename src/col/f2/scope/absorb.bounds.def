@@ -28,7 +28,17 @@
     "col/f2/scope/refresh_diff.c@sift_f2s_diff_parts_with_mode",
     "col/f2/scope/lineage_handoff.c@maps_hold",
     "col/f2/scope/lineage_remap.c@sift_f2s_lineage_map_holds",
-    "col/f2/scope/lineage_remap.c@sift_f2s_lineage_plan_remap"
+    "col/f2/scope/lineage_remap.c@sift_f2s_lineage_plan_remap",
+    "col/f2/cube/row_delta.c@delta_part",
+    "col/f2/cube/row_delta.c@delta_gone",
+    "col/f2/cube/row_delta.c@fold_granule",
+    "col/f2/cube/row_delta.c@delta_free",
+    "col/f2/cube/row_delta.c@take_node",
+    "col/f2/cube/row_delta.c@sift_scope_keep_l2",
+    "col/f2/cube/row_delta.c@sift_scope_take_rows",
+    "col/f2/cube/row_delta.c@swap_slice",
+    "col/f2/cube/row_delta.c@sift_scope_free_taken",
+    "col/f2/cube/row_delta.c@sift_scope_slice_swaps"
   ],
   "windows": 1,
   "inputs": {
@@ -56,7 +66,17 @@
     "f2s_diff_parts_with_mode.visits": "col/f2/scope/refresh_diff.c@sift_f2s_diff_parts_with_mode",
     "maps_hold.visits": "col/f2/scope/lineage_handoff.c@maps_hold",
     "f2s_lineage_map_holds.visits": "col/f2/scope/lineage_remap.c@sift_f2s_lineage_map_holds",
-    "f2s_lineage_plan_remap.visits": "col/f2/scope/lineage_remap.c@sift_f2s_lineage_plan_remap"
+    "f2s_lineage_plan_remap.visits": "col/f2/scope/lineage_remap.c@sift_f2s_lineage_plan_remap",
+    "delta_part.visits": "col/f2/cube/row_delta.c@delta_part",
+    "delta_gone.visits": "col/f2/cube/row_delta.c@delta_gone",
+    "fold_granule.visits": "col/f2/cube/row_delta.c@fold_granule",
+    "delta_free.visits": "col/f2/cube/row_delta.c@delta_free",
+    "take_node.visits": "col/f2/cube/row_delta.c@take_node",
+    "scope_keep_l2.visits": "col/f2/cube/row_delta.c@sift_scope_keep_l2",
+    "scope_take_rows.visits": "col/f2/cube/row_delta.c@sift_scope_take_rows",
+    "swap_slice.visits": "col/f2/cube/row_delta.c@swap_slice",
+    "scope_free_taken.visits": "col/f2/cube/row_delta.c@sift_scope_free_taken",
+    "scope_slice_swaps.visits": "col/f2/cube/row_delta.c@sift_scope_slice_swaps"
   },
   "resources": [
     [
@@ -241,6 +261,96 @@
     ],
     [
       "f2s_absorb.visits",
+      "count",
+      "observed",
+      "sum",
+      "visit",
+      null,
+      "report"
+    ],
+    [
+      "delta_part.visits",
+      "count",
+      "observed",
+      "sum",
+      "visit",
+      null,
+      "report"
+    ],
+    [
+      "delta_gone.visits",
+      "count",
+      "observed",
+      "sum",
+      "visit",
+      null,
+      "report"
+    ],
+    [
+      "fold_granule.visits",
+      "count",
+      "observed",
+      "sum",
+      "visit",
+      null,
+      "report"
+    ],
+    [
+      "delta_free.visits",
+      "count",
+      "observed",
+      "sum",
+      "visit",
+      null,
+      "report"
+    ],
+    [
+      "scope_keep_l2.visits",
+      "count",
+      "observed",
+      "sum",
+      "visit",
+      null,
+      "report"
+    ],
+    [
+      "take_node.visits",
+      "count",
+      "observed",
+      "sum",
+      "visit",
+      null,
+      "report"
+    ],
+    [
+      "scope_take_rows.visits",
+      "count",
+      "observed",
+      "sum",
+      "visit",
+      null,
+      "report"
+    ],
+    [
+      "swap_slice.visits",
+      "count",
+      "observed",
+      "sum",
+      "visit",
+      null,
+      "report"
+    ],
+    [
+      "scope_free_taken.visits",
+      "count",
+      "observed",
+      "sum",
+      "visit",
+      null,
+      "report"
+    ],
+    [
+      "scope_slice_swaps.visits",
       "count",
       "observed",
       "sum",

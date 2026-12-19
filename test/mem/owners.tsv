@@ -4050,10 +4050,10 @@ col/f2/cube/dirty.c	loop	apply_cube_meas_repair apply_month_table_repair load_no
 col/f2/cube/dirty.c	loop*3	apply_day_table_repair
 col/f2/cube/dirty.c	loop*5	sift_scope_apply_repair sift_scope_fold_repair
 col/f2/cube/dirty_sub.c	allocate	old_member_owned
-col/f2/cube/dirty_sub.c	allocate loop	load_l2_state
-col/f2/cube/dirty_sub.c	allocate*5 loop*7	sift_scope_subtract_key
-col/f2/cube/dirty_sub.c	loop	collect_granule_contrib i64_sorted_has merge_leaf_bounds
-col/f2/cube/dirty_sub.c	loop*2	patch_partial_node recompute_time_bounds repair_l2_from_slices sub_month_table
+col/f2/cube/dirty_sub.c	allocate loop	sift_scope_load_l2_state
+col/f2/cube/dirty_sub.c	allocate*2 loop*7	sift_scope_subtract_key
+col/f2/cube/dirty_sub.c	loop	collect_granule_contrib merge_leaf_bounds
+col/f2/cube/dirty_sub.c	loop*2	recompute_time_bounds repair_l2_from_slices sift_scope_patch_node sub_month_table
 col/f2/cube/dirty_sub.c	loop*4	sub_day_table
 col/f2/cube/dirty_sub.c	loop*6	repair_node_from_days
 col/f2/cube/dset_filter.c	loop	sift_dset_filter_cube_row
