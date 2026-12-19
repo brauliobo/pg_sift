@@ -1,0 +1,26 @@
+name: Save and prune cache
+description: Saves an Actions cache entry and deletes older entries sharing the same prefix on the current ref.
+inputs:
+  path:
+    description: Path to cache
+    required: false
+    default: ~/.cache/ccache
+  key:
+    description: Exact cache key to save
+    required: true
+  prefix:
+    description: Prefix of superseded entries to prune after saving
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache/save@v5
+      with:
+        path: ${{ inputs.path }}
+        key: ${{ inputs.key }}
+    - if: ${{ github.event_name != 'pull_request' }}
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PRUNE_PREFIX: ${{ inputs.prefix }}
+      run: scripts/ci/prune-caches.sh --prefix "$PRUNE_PREFIX" || true

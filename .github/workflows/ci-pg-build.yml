@@ -20,7 +20,7 @@ on:
 
 permissions:
   contents: read
-  actions: read
+  actions: write
 
 # container jobs default to sh -e; every run step here assumes bash
 defaults:
@@ -161,10 +161,10 @@ jobs:
 
       - name: Keep the compiler cache
         if: ${{ steps.ccache-cache.outcome == 'success' && steps.ccache-cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@v5
+        uses: ./.github/actions/cache-save
         with:
-          path: ~/.cache/ccache
           key: ${{ steps.ccache.outputs.key }}
+          prefix: ${{ steps.ccache.outputs.prefix }}
 
       # compression-level 0: the archive is zstd already
       - name: Keep the staged flavors

@@ -20,7 +20,7 @@ on:
 
 permissions:
   contents: read
-  actions: read
+  actions: write
 
 # container jobs default to sh -e; every run step here assumes bash
 defaults:
@@ -66,7 +66,8 @@ jobs:
           echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
 
       - name: Cache the compiler
-        uses: actions/cache@v5
+        id: ccache
+        uses: actions/cache/restore@v5
         with:
           path: ~/.cache/ccache
           key: ccache-unit-${{ matrix.kind }}-${{ runner.arch }}-${{ hashFiles('src/**', 'test/unit/**', 'test/common/**') }}
@@ -77,6 +78,15 @@ jobs:
         run: |
           [[ "${{ matrix.kind }}" != tsan ]] || sudo sysctl -w vm.mmap_rnd_bits=28
           make -C test/unit -j"$(nproc)" OUT="$RUNNER_TEMP/unit" ${{ matrix.target }}
+          ccache -c >/dev/null || true
+          ccache -s
+
+      - name: Keep the compiler cache
+        if: ${{ steps.ccache.outputs.cache-hit != 'true' }}
+        uses: ./.github/actions/cache-save
+        with:
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
+          prefix: ccache-unit-${{ matrix.kind }}-${{ runner.arch }}-
 
   # the ASan+UBSan flavor of the library (scripts/ci/build.sh), built once for the formats of `asan-ubsan`
   asan-build:
@@ -142,10 +152,10 @@ jobs:
 
       - name: Keep the compiler cache
         if: ${{ !cancelled() && steps.ccache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@v5
+        uses: ./.github/actions/cache-save
         with:
-          path: ~/.cache/ccache
           key: ${{ steps.ccache.outputs.cache-primary-key }}
+          prefix: ccache-asan-pg18-${{ runner.arch }}-
 
       - uses: actions/upload-artifact@v6
         with:

@@ -17,10 +17,11 @@ cleanup() {
 trap cleanup EXIT
 cp -r /src /build && cd /build
 ver=$(sed -n "s/^default_version *= *'\(.*\)'/\1/p" pg_sift.control)
-export CCACHE_BASEDIR=$PWD CCACHE_NOHASHDIR=1 CCACHE_MAXSIZE=${CCACHE_MAXSIZE:-2G} SIFT_FAST_DEBUG=1
+export CCACHE_BASEDIR=$PWD CCACHE_NOHASHDIR=1 CCACHE_MAXSIZE=${CCACHE_MAXSIZE:-500M} SIFT_FAST_DEBUG=1
 nice make -j4 USE_PGXS=1
 scripts/check/no-ifunc.sh "pg_sift$DLSUFFIX"
 make USE_PGXS=1 install
+ccache -c >/dev/null || true
 ccache -s
 
 chown postgres "$data"

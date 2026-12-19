@@ -22,7 +22,7 @@ name: ci
 # The `musl` job builds the library in postgres:18-alpine (no GNU IFUNC: a library with an IFUNC symbol or an IRELATIVE relocation fails at dlopen) and runs scripts/check/no-ifunc.sh on it and packaging/smoke.sql.
 # The `cassert` job is PostgreSQL 18 built with assertions, on the regression tests that run workers (`ASSERT_JOBS` of scripts/ci/affected.sh), for a pull request that
 # changes a source that starts workers or handles snapshots (`ASSERT_MARK`) or carries the label `assertions`; a push and a dispatch run the family in three shards on Format 2.0 and one on Format 1.0.
-# The shards share the server cache and the extension artifact from `cassert-build`.
+# The shards share the server and extension artifacts from `cassert-build`.
 # Build once, test thin: each PostgreSQL major and architecture calls ci-pg-build.yml then ci-pg-test.yml (`pg17-build`/`pg17`, `pg18-build`/`pg18`+`pg18-upgrade`, `pg19-build`/`pg19`, `pg-arm-build`/`pg-arm`) so each entry builds and fails independently while pg18-upgrade/pg19 can reuse pg17/pg18 testing; each build stage compiles the flavors of the entry once (scripts/ci/build.sh: the test library and the release library,
 # each on a runner of its own, on every core, through ccache and lld) into one archive each, and whose test shards install them without compiling (a shallow checkout; the compiler, the tag history and the compiler
 # caches only where a job of the shard needs them, `scripts/ci.sh --toolchain`, `--history`). The shards of an entry wait for the build of that entry, not for the slowest one of the run.
@@ -64,7 +64,7 @@ on:
         default: true
 permissions:
   contents: read
-  actions: read
+  actions: write
 
 # the benchmark results stay out of the public repository: its generated pages are checked without the blocks they back
 env:
@@ -224,12 +224,12 @@ jobs:
           scripts/build/apt-install.sh postgresql-18 postgresql-server-dev-18 liblz4-dev libzstd-dev ccache
 
       - name: Cache the lint compiler
-        uses: actions/cache@v5
+        id: ccache
+        uses: actions/cache/restore@v5
         with:
           path: ~/.cache/ccache
           key: ccache-lint-${{ runner.arch }}-${{ hashFiles('src/**', 'sqlite/**', 'scripts/check/portable.sh') }}
           restore-keys: ccache-lint-${{ runner.arch }}-
-
       - run: |
           export CCACHE_DIR="$HOME/.cache/ccache"
           scripts/lint.sh --without-pg-includes
@@ -237,6 +237,11 @@ jobs:
           ccache -s || true
         env:
           PG_CONFIG: /usr/lib/postgresql/18/bin/pg_config
+      - uses: ./.github/actions/cache-save
+        if: ${{ steps.ccache.outputs.cache-hit != 'true' }}
+        with:
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
+          prefix: ccache-lint-${{ runner.arch }}-
       - name: actionlint
         run: bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.7/scripts/download-actionlint.bash) 1.7.7 && ./actionlint
 
@@ -390,7 +395,6 @@ jobs:
 
       - name: Install build dependencies
         run: scripts/build/apt-install.sh --update build-essential bison flex libicu-dev liblz4-dev libzstd-dev libipc-run-perl ccache lld zstd
-
       - name: Cache PostgreSQL 18 with assertions
         id: pg-assert
         uses: actions/cache/restore@v5
@@ -398,28 +402,27 @@ jobs:
           path: ~/.cache/sift/pg
           key: pg-assert-18-${{ hashFiles('scripts/build/pg-assert.sh') }}
           restore-keys: pg-assert-18-
-
       - name: Build PostgreSQL 18 with assertions
         id: pg-prefix
         run: |
           prefix=$(PG_ASSERT_MAJOR=18 scripts/build/pg-assert.sh)
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -C "$HOME/.cache/sift/pg" -cf - "${prefix##*/}" | zstd -T4 -3 -q -o "$RUNNER_TEMP/bin/pg-assert-18.tar.zst"
           echo "path=${prefix##*/}" >> "$GITHUB_OUTPUT"
           echo "$prefix/bin" >> "$GITHUB_PATH"
-
-      - name: Keep PostgreSQL 18 with assertions
+      - uses: ./.github/actions/cache-save
         if: ${{ steps.pg-assert.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@v5
         with:
           path: ~/.cache/sift/pg
           key: ${{ steps.pg-assert.outputs.cache-primary-key }}
-
+          prefix: pg-assert-18-
       - name: Cache the compiler
-        uses: actions/cache@v5
+        id: ccache
+        uses: actions/cache/restore@v5
         with:
           path: ~/.cache/ccache
           key: ccache-cassert-pg18-${{ runner.arch }}-${{ hashFiles('src/**', 'Makefile', 'scripts/ci/build.sh', 'scripts/build/harden.mk', 'scripts/build/pg-assert.sh') }}
           restore-keys: ccache-cassert-pg18-${{ runner.arch }}-
-
       - name: Stage the assertions flavor
         env:
           SIFT_SRC_DIR: ${{ runner.temp }}/sift-src
@@ -430,11 +433,15 @@ jobs:
           scripts/ci/build.sh "$RUNNER_TEMP/bin" testing
           ccache -c >/dev/null || true
           ccache -s
-
+      - uses: ./.github/actions/cache-save
+        if: ${{ steps.ccache.outputs.cache-hit != 'true' }}
+        with:
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
+          prefix: ccache-cassert-pg18-${{ runner.arch }}-
       - uses: actions/upload-artifact@v6
         with:
           name: sift-bin-pg18-cassert
-          path: ${{ runner.temp }}/bin/sift-bin.tar.zst
+          path: ${{ runner.temp }}/bin/*.tar.zst
           retention-days: 1
           compression-level: 0
           if-no-files-found: error
@@ -487,13 +494,6 @@ jobs:
         timeout-minutes: 10
         run: scripts/build/apt-install.sh --update libicu-dev libipc-run-perl lz4 zstd
 
-      - name: Restore PostgreSQL 18 with assertions
-        uses: actions/cache/restore@v5
-        with:
-          path: ~/.cache/sift/pg
-          key: pg-assert-18-${{ hashFiles('scripts/build/pg-assert.sh') }}
-          fail-on-cache-miss: true
-
       - uses: actions/download-artifact@v7
         with:
           name: sift-bin-pg18-cassert
@@ -504,6 +504,8 @@ jobs:
           PG_PREFIX: ${{ needs.cassert-build.outputs.pg-prefix }}
           SIFT_PREBUILT_ROOT: ${{ runner.temp }}/bin/root-testing
         run: |
+          mkdir -p "$HOME/.cache/sift/pg"
+          zstd -dc "$RUNNER_TEMP/bin/pg-assert-18.tar.zst" | tar -C "$HOME/.cache/sift/pg" -xf -
           export PATH="$HOME/.cache/sift/pg/$PG_PREFIX/bin:$PATH"
           zstd -dc "$RUNNER_TEMP/bin/sift-bin.tar.zst" | tar -C "$RUNNER_TEMP/bin" -xf -
           make check
@@ -580,13 +582,18 @@ jobs:
         run: |
           ccache -c >/dev/null || true
           ccache -s
-
-      - name: Keep the compiler cache
-        if: ${{ !cancelled() && steps.ccache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@v5
+      - uses: ./.github/actions/cache-save
+        if: ${{ steps.ccache.outputs.cache-hit != 'true' }}
         with:
-          path: ~/.cache/ccache
+          path: ${{ env.CCACHE_DIR }}
           key: ${{ steps.ccache.outputs.cache-primary-key }}
+          prefix: ccache-macos-${{ runner.arch }}-
+
+      - uses: ./.github/actions/cache-save
+        if: ${{ !cancelled() && steps.ccache.outputs.cache-hit != 'true' }}
+        with:
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
+          prefix: ccache-hardened-pg18-${{ runner.arch }}-
 
       - name: Hardened regression tests
         env:
@@ -619,13 +626,19 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - name: Cache the container compiler
-        uses: actions/cache@v5
+        id: ccache
+        uses: actions/cache/restore@v5
         with:
           path: ~/.cache/ccache
           key: ccache-replication-pg${{ matrix.pg }}-${{ runner.arch }}-${{ hashFiles('src/**', 'Makefile', 'scripts/run/replication.sh') }}
           restore-keys: ccache-replication-pg${{ matrix.pg }}-${{ runner.arch }}-
 
       - run: CCACHE_DIR="$HOME/.cache/ccache" PG_IMAGE=postgres:${{ matrix.pg }} scripts/run/replication.sh --container
+      - uses: ./.github/actions/cache-save
+        if: ${{ steps.ccache.outputs.cache-hit != 'true' }}
+        with:
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
+          prefix: ccache-replication-pg${{ matrix.pg }}-${{ runner.arch }}-
 
   # the SQLite extension (sqlite/): independent of PostgreSQL, built against the system SQLite development package
   sqlite:
@@ -646,7 +659,8 @@ jobs:
           sqlite3 --version
 
       - name: Cache the compiler
-        uses: actions/cache@v5
+        id: ccache
+        uses: actions/cache/restore@v5
         with:
           path: ~/.cache/ccache
           key: ccache-sqlite-${{ runner.arch }}-${{ hashFiles('src/**', 'sqlite/**') }}
@@ -664,6 +678,11 @@ jobs:
           SIFT_SANITIZE=1 sqlite/test.sh
           ccache -c >/dev/null || true
           ccache -s
+      - uses: ./.github/actions/cache-save
+        if: ${{ steps.ccache.outputs.cache-hit != 'true' }}
+        with:
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
+          prefix: ccache-sqlite-${{ runner.arch }}-
 
   # the MariaDB extension (mariadb/): the portable-core check, then the release recipe for two series: build the library in the stock
   # mariadb:<series> image against the headers of its server, and load it into a server of that image (scripts/package/mariadb.sh,
@@ -713,7 +732,8 @@ jobs:
       - uses: actions/checkout@v6
 
       - name: Cache the compiler
-        uses: actions/cache@v5
+        id: ccache
+        uses: actions/cache/restore@v5
         with:
           path: ~/.cache/ccache
           key: ccache-musl-pg18-${{ runner.arch }}-${{ hashFiles('src/**', 'Makefile', 'scripts/build/musl.sh') }}
@@ -727,6 +747,11 @@ jobs:
             -e CCACHE_COMPRESS=1 -e CCACHE_COMPRESSLEVEL=6 -e CCACHE_COMPILERCHECK=content -e CCACHE_MAXSIZE=500M \
             -e "CACHE_OWNER=$(id -u):$(id -g)" \
             postgres:18-alpine sh /src/scripts/build/musl.sh
+      - uses: ./.github/actions/cache-save
+        if: ${{ steps.ccache.outputs.cache-hit != 'true' }}
+        with:
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
+          prefix: ccache-musl-pg18-${{ runner.arch }}-
 
   # Homebrew on macOS arm64, the one place that is not Linux: the test harness runs on brew's bash 5 (a few regression tests and the TAP tests that failed on the BSD tools; the stages that
   # need GNU tools or /proc stay on Linux) while `make check` under the stock /bin/bash 3.2 must stop with a message instead of exiting 0, and then the formula of this checkout builds and passes
@@ -768,7 +793,8 @@ jobs:
         run: echo "CCACHE_DIR=$(brew --cache)/ccache-sift" >> "$GITHUB_ENV"
 
       - name: Cache the compiler
-        uses: actions/cache@v5
+        id: ccache
+        uses: actions/cache/restore@v5
         with:
           path: ${{ env.CCACHE_DIR }}
           key: ccache-macos-${{ runner.arch }}-${{ hashFiles('src/**', 'Makefile', 'Formula/pg_sift.rb', 'scripts/ci/build.sh', '.github/workflows/ci.yml') }}
@@ -879,6 +905,12 @@ jobs:
         run: |
           ccache -c >/dev/null || true
           ccache -s
+      - uses: ./.github/actions/cache-save
+        if: ${{ steps.ccache.outputs.cache-hit != 'true' }}
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
+          prefix: ccache-macos-${{ runner.arch }}-
 
       - name: Keep the logs of a failed run
         if: failure()
@@ -898,9 +930,6 @@ jobs:
     if: ${{ always() && github.event_name != 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    permissions:
-      contents: read
-      actions: write
     steps:
       - uses: actions/checkout@v6
         with:
