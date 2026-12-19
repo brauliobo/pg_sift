@@ -100,11 +100,15 @@ F2SRC    = col/fsst col/codec/a $(basename $(GRANULE_WRITE) $(GRANULE_READ) $(F2
            col/f2/part/format col/f2/part/read col/f2/part/sec_comp col/f2/preagg/v2_read col/skip/probe col/skip/build core/sbbf col/f2/aux_budget \
            col/granule/filter col/granule/filter_a col/granule/cfilt/cc col/granule/cfilt/kern col/granule/cfilt/simd_x86 col/granule/cfilt/simd_neon \
            col/f2/pred/pred col/f2/pred/ext col/arr_img core/f2/bitscatter
-F2OBJ    = $(addprefix $(OUT)/obj/,$(addsuffix .o,$(F2SRC))) $(OUT)/fx/fixture.o $(OUT)/fx/stubs.o $(OUT)/c/f2sec.o
+F2OBJ    = $(addprefix $(OUT)/obj/,$(addsuffix .o,$(F2SRC))) $(OUT)/fx/fixture.o $(OUT)/fx/stubs.o $(OUT)/fx/crc.o $(OUT)/c/f2sec.o
 
 $(OUT)/fx/%.o: ../unit/col/granule/%.c $(HDR)
 	@mkdir -p $(@D)
 	$(CCACHE) $(CC) $(CFLAGS) -I../unit/col/granule -c -o $@ $<
+
+$(OUT)/fx/crc.o: ../unit/lib/crc.c $(HDR)
+	@mkdir -p $(@D)
+	$(CCACHE) $(CC) $(CFLAGS) -c -o $@ $<
 
 f2link   = $(CC) $(CFLAGS) $(LINKFZ) -o $@ $^
 $(OUT)/f2granule: $(OUT)/c/f2granule.o $(F2OBJ) $(OBJ) $(DRIVER)
