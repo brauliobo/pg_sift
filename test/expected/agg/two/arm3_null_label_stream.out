@@ -1,5 +1,6 @@
 -- Unfused 3-arm Two-Level Aggregate with two-hop list_lookup, bypass, and NULL second label:
--- must stream all 3 arms in one scan with shared lookup probes and preserve the fully-covered stored fast path.
+-- must stream all 3 arms in one scan with shared lookup probes, and keep streaming the selective star once
+-- summaries cover every arm, because the stream reads less than the summaries decode.
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 SET jit = off;
@@ -191,20 +192,21 @@ WHERE c.stage = 'wide';
  wide  | t       | t           | t              | t      | t         | t            | t
 (1 row)
 
--- Verify fully-covered stored fast path when second label is never NULL (31-day Sift regime; 1-day stays native).
+-- A never-NULL second label lets the summaries cover every arm: 31 days still streams all 3 arms; 1 day stays native.
 UPDATE catalog_rules SET cat_b = 'b0' WHERE cat_b IS NULL;
 DO $$ BEGIN PERFORM sift.maintain('readings_monthly'); PERFORM sift.maintain('readings_daily'); END $$;
 CALL pg_temp.run_check('nonnull_covered_1d', 1, false);
 CALL pg_temp.run_check('nonnull_covered', 31, true);
-SELECT stage,
-       arms = 3 AS arms_ok,
-       streamed = 0 AS streamed_ok,
-       stored_arms = 3 AS stored_arms_ok,
-       raw = 0 AS raw_ok,
-       stored > 0 AS stored_ok,
-       probes = 0 AS probes_ok
-FROM metrics
-WHERE stage = 'nonnull_covered';
+SELECT c.stage,
+       c.arms = 3 AS arms_ok,
+       c.streamed = 3 AS streamed_ok,
+       c.stored_arms = 0 AS stored_arms_ok,
+       c.raw <= b.raw AS raw_ok,
+       c.stored = 0 AS stored_ok,
+       c.probes <= b.probes AS probes_ok
+FROM metrics c
+JOIN metrics b ON b.stage = 'base_wide'
+WHERE c.stage = 'nonnull_covered';
       stage      | arms_ok | streamed_ok | stored_arms_ok | raw_ok | stored_ok | probes_ok 
 -----------------+---------+-------------+----------------+--------+-----------+-----------
  nonnull_covered | t       | t           | t              | t      | t         | t

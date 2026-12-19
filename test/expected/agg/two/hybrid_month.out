@@ -1,6 +1,6 @@
--- Hybrid month coverage and single boundary stream on a 3-arm Two-Level Aggregate:
--- Rolling windows with complete interior months (Aug, Nov) fold those months from stored
--- sift_preagg summaries across all 3 arms and stream the complementary boundary rows once,
+-- Rolling windows with complete interior months (Aug, Nov) on a 3-arm Two-Level Aggregate over a selective star:
+-- the month summaries cover the interior months, but folding them and streaming the boundary rows costs more
+-- than one shared stream of the whole window, so all 3 arms stream it once and never open the summaries,
 -- in both mixed (entity_id, event_date) and date-ordered (event_date, entity_id) layouts.
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
@@ -200,12 +200,12 @@ CALL pg_temp.summary('coarse', 'label');
 CALL pg_temp.probe('ordered', '2010-07-15', '2010-09-14', '2010-10-15', '2010-12-15');
 SELECT s.stage,
        s.n = 18 AND s.diff = 0 AS parity_ok,
-       s.streamed = 3 AND s.stored_arms = 3 AS hybrid_arms,
-       s.groups = b.groups - a.groups AS boundary_groups_ok,
+       s.streamed = 3 AND s.stored_arms = 0 AS streamed_arms,
+       s.groups = b.groups AS window_groups_ok,
        s.probes <= b.probes AS probes_ok,
-       s.raw = CASE WHEN s.stage = 'ordered' THEN 4 ELSE 6 END AS raw_ok,
-       s.stored = ANY(CASE WHEN s.stage = 'ordered' THEN ARRAY[2, 4, 6] ELSE ARRAY[6, 12, 18] END) AS stored_ok,
-       s.monthly_scans = 1 AND s.coarse_scans <= 1 AS shared_scan,
+       s.raw = b.raw AS raw_ok,
+       s.stored = 0 AS stored_ok,
+       s.monthly_scans = 0 AND s.coarse_scans = 0 AS summaries_unread,
        s.touches <= b.touches + a.touches AS buffers_ok
 FROM metrics s
 JOIN metrics b ON b.stage = CASE s.stage WHEN 'ordered' THEN 'ordered_raw' ELSE 'mixed_raw' END
@@ -213,11 +213,11 @@ CROSS JOIN metrics a
 WHERE a.stage = 'calendar_raw'
   AND s.stage IN ('mixed_one', 'mixed', 'ordered')
 ORDER BY s.stage;
-   stage   | parity_ok | hybrid_arms | boundary_groups_ok | probes_ok | raw_ok | stored_ok | shared_scan | buffers_ok 
------------+-----------+-------------+--------------------+-----------+--------+-----------+-------------+------------
- mixed     | t         | t           | t                  | t         | t      | t         | t           | t
- mixed_one | t         | t           | t                  | t         | t      | t         | t           | t
- ordered   | t         | t           | t                  | t         | t      | t         | t           | t
+   stage   | parity_ok | streamed_arms | window_groups_ok | probes_ok | raw_ok | stored_ok | summaries_unread | buffers_ok 
+-----------+-----------+---------------+------------------+-----------+--------+-----------+------------------+------------
+ mixed     | t         | t             | t                | t         | t      | t         | t                | t
+ mixed_one | t         | t             | t                | t         | t      | t         | t                | t
+ ordered   | t         | t             | t                | t         | t      | t         | t                | t
 (3 rows)
 
 DROP SCHEMA two_hybrid_month CASCADE;
