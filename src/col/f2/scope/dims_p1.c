@@ -149,7 +149,7 @@ sift_f2s_dims_finalize(SiftDimCand *raw, uint32 nraw, SiftF2ScopeCfg *cfg, SiftS
 		uint32		kept = 0;
 
 		for (uint32 d = 0; d < ncands; d++)
-			if (!cands[d].desc.wide_dict)
+			if (!cands[d].desc.wide_dict && kept < SIFT_SCOPE_DIMS_CAP)
 				cands[kept++] = cands[d];
 		wide_omitted = kept < ncands;
 		ncands = kept;
@@ -456,4 +456,49 @@ sift_f2s_dims_hold(SiftF2ScopeParts *p, const SiftF2ScopeCfg *cfg, const SiftSco
 		}
 	}
 	return true;
+}
+
+void
+sift_f2s_dims_layout(const SiftF2Store *store, const SiftScopeMeta *meta, SiftF2ScopeLayout *out)
+{
+	out->ndims = 0;
+	out->nrollups = 0;
+	if (meta->ndims_meta == 0)
+		return;
+	for (uint16 d = 0; d < meta->ndims_meta && d < SIFT_SCOPE_LAYOUT_DIMS; d++)
+	{
+		const SiftScopeDimDesc *desc = &meta->dim_desc[d];
+		const SiftColDef *col;
+		SiftScopeLayoutDim *ld = &out->dims[d];
+
+		if (desc->leaf < 0 || desc->leaf >= store->ncols)
+		{
+			out->ndims = 0;
+			return;
+		}
+		col = &store->schema->cols[desc->leaf];
+		memset(ld, 0, sizeof(*ld));
+		ld->col = col->attno;
+		ld->path = col->path[0] != '\0' || col->parent >= 0 ? desc->leaf + 1 : 0;
+		ld->kind = desc->kind;
+		for (uint8 b = 0; desc->kind == SIFT_SDIM_ARR_FLAGS && b < Min(desc->nflag_codes, SIFT_SCOPE_LAYOUT_FLAGS); b++)
+		{
+			char	   *owned = NULL;
+			uint32		len = 0;
+			const char *str = sift_scope_dict_get(meta, desc->flag_codes[b], &len, &owned);
+
+			ld->nflags = b + 1;
+			if (str != NULL && len < SIFT_SCOPE_LAYOUT_FLAG_LEN)
+				memcpy(ld->flags[b], str, len), ld->flags[b][len] = '\0';
+			if (owned != NULL)
+				pfree(owned);
+		}
+	}
+	out->ndims = Min(meta->ndims_meta, SIFT_SCOPE_LAYOUT_DIMS);
+	out->nrollups = Min(meta->nrollups_meta, SIFT_SCOPE_LAYOUT_ROLLUPS);
+	for (int r = 0; r < out->nrollups; r++)
+	{
+		out->rollups[r].nd = meta->rollup_def[r].nd;
+		memcpy(out->rollups[r].dim, meta->rollup_def[r].dim, sizeof(out->rollups[r].dim));
+	}
 }

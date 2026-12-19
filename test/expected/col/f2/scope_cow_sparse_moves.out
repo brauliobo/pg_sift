@@ -1,0 +1,15 @@
+\set ECHO none
+settled|f|f|0
+appended|t
+appended then idle|f|f|0
+moved|t
+moved then idle|f|f|0
+appended|t
+appended then idle|f|f|0
+moved|t
+moved then idle|f|f|0
+appended|t
+appended then idle|f|f|0
+moved|t
+moved then idle|f|f|0
+totals match and the summary verifies|t|t

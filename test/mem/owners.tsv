@@ -5171,12 +5171,13 @@ col/f2/scope/cfg.c	callback	predicate_free
 col/f2/scope/cfg.c	loop	find_element_measure find_leaf predicate_matches sift_f2s_fact_leaf sift_f2s_key_order_leaf sift_f2s_measure_cuts sift_f2s_predicate_want sift_scope_validate_measures
 col/f2/scope/cfg.c	loop*2	measure_name scope_index_reads_leaf
 col/f2/scope/cfg.c	loop*3	cfg_auto
-col/f2/scope/chunk_cow.c	allocate	sift_scope_cow_encode write_payload
+col/f2/scope/chunk_cow.c	allocate	sift_scope_cow_encode sift_scope_cow_write write_batches write_payload
 col/f2/scope/chunk_cow.c	allocate loop	sift_scope_cow_open
-col/f2/scope/chunk_cow.c	allocate loop*3	cow_dir_mark_sparse write_batches
+col/f2/scope/chunk_cow.c	allocate loop*2	cow_dir_select
+col/f2/scope/chunk_cow.c	allocate loop*3	cow_dir_batches
+col/f2/scope/chunk_cow.c	allocate*2	sift_scope_cow_repack
 col/f2/scope/chunk_cow.c	allocate*2 loop*2	cow_prior_index_build
-col/f2/scope/chunk_cow.c	allocate*2 loop*5	sift_scope_cow_plan
-col/f2/scope/chunk_cow.c	allocate*3 loop*2	sift_scope_cow_repack
+col/f2/scope/chunk_cow.c	allocate*3 loop*3	sift_scope_cow_plan
 col/f2/scope/chunk_cow.c	allocate*4 loop	sift_scope_cow_copy_spans
 col/f2/scope/chunk_cow.c	callback	fill_old_hdr
 col/f2/scope/chunk_cow.c	callback loop*2	read_batch
@@ -5234,10 +5235,11 @@ col/f2/scope/dims.c	allocate*5 loop*3	decode_dict_dim
 col/f2/scope/dims.c	allocate*8 loop*7	decode_arr_flags_dim
 col/f2/scope/dims.c	loop	doc_present_leaf key_order_leaf match_flag_bits sift_f2s_dim_leaf_exact_all sift_f2s_dims_decode sift_f2s_dims_slab_exact sift_f2s_dims_want sift_f2s_plan_dict_find
 col/f2/scope/dims.c	loop*2	sift_f2s_dim_key_exists_selective sift_f2s_dim_slab sift_f2s_dims_infer sift_f2s_dims_of
-col/f2/scope/dims.c	loop*3	dim_slab_exact sift_f2s_dims_layout
+col/f2/scope/dims.c	loop*3	dim_slab_exact
 col/f2/scope/dims_p1.c	allocate	sift_f2s_dim_build_dict_cand
 col/f2/scope/dims_p1.c	allocate loop*4	arr_flags_top3_p1
-col/f2/scope/dims_p1.c	allocate*2 loop*10	sift_f2s_dims_finalize
+col/f2/scope/dims_p1.c	allocate*2 loop*8	sift_f2s_dims_finalize
+col/f2/scope/dims_p1.c	loop*3	shared_dict sift_f2s_dims_layout
 col/f2/scope/dims_p1.c	loop	key_order_leaf sift_f2s_dim_build_arr_flags sift_f2s_dims_hold str_dim_collect_p1
 col/f2/scope/dims_p1.c	loop*2	sift_f2s_dims_from_p1
 col/f2/scope/ent.c	allocate	ent_dead_rows

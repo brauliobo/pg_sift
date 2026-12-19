@@ -336,7 +336,7 @@ read_batch(void *arg, uint64 off, uint64 len, char *dst)
 		}
 		in_span = off - b->cur_off;
 		take = Min(len, s->len - in_span);
-		if (b->packed != NULL)
+		if (s->part_gen == 0)
 			b->packed->read(b->packed->arg, s->off + in_span, take, dst);
 		else
 		{
@@ -422,15 +422,6 @@ flush_batch(Relation rel, SiftDerivedBuild *build, const SiftScopeWrite *packed,
 	}
 }
 
-static uint32
-batch_slot(const ScopeCowSpan *s)
-{
-	if (s->part_gen != 0)
-		return SIFT_SCOPE_COW_TAGS;
-	Assert(s->tag >= SEC_SCOPE_COW_CHUNK && s->tag <= SEC_SCOPE_COW_MM);
-	return s->tag - SEC_SCOPE_COW_CHUNK;
-}
-
 static bool
 batch_full(uint64 pending, uint64 len)
 {
@@ -444,6 +435,89 @@ batch_cost(Relation rel, uint64 len)
 	const uint32 room = SIFT_PAGE_PAYLOAD - MAXALIGN(sizeof(SiftPartHeaderData) + sizeof(SiftSecDirEntry));
 
 	return sift_part_write_cost(rel, MAXALIGN(len) <= room ? 0 : SIFT_PAYLOAD_PAGES(len), room / sizeof(SiftExtent));
+}
+
+/* Spans to write: the new ones and every live span of a backing part the directory references for less than a quarter */
+static bool
+cow_dir_select(const ScopeCowDir *dir, bool *write)
+{
+	uint64	   *live = palloc0_array(uint64, dir->n);
+	bool		sparse = false;
+
+	for (uint32 i = 0; i < dir->n; i++)
+		if (dir->spans[i].part_gen != 0)
+			live[dir->spans[i].part_slot] += dir->spans[i].len;
+	for (uint32 i = 0; i < dir->n; i++)
+	{
+		const ScopeCowSpan *s = &dir->spans[i];
+		const bool	moved = s->part_gen != 0 && live[s->part_slot] < (s->part_len > 0 ? s->part_len : s->len) / 4;
+
+		Assert(s->tag >= SEC_SCOPE_COW_CHUNK && s->tag <= SEC_SCOPE_COW_MM);
+		sparse |= moved;
+		if (write != NULL)
+			write[i] = moved || s->part_gen == 0;
+	}
+	pfree(live);
+	return sparse;
+}
+
+typedef void (*CowBatchFn) (void *arg, uint16 tag, const uint32 *idxs, uint32 n, uint64 len);
+
+/* Groups the spans to write into batches of one tag in directory order, each up to the packing target */
+static void
+cow_dir_batches(const ScopeCowDir *dir, const bool *write, CowBatchFn fn, void *arg)
+{
+	uint32	   *idxs[SIFT_SCOPE_COW_TAGS];
+	uint32		nb[SIFT_SCOPE_COW_TAGS] = {0};
+	uint64		len[SIFT_SCOPE_COW_TAGS] = {0};
+
+	for (uint32 t = 0; t < SIFT_SCOPE_COW_TAGS; t++)
+		idxs[t] = palloc_array(uint32, Max(dir->n, 1));
+	for (uint32 i = 0; i < dir->n; i++)
+	{
+		const ScopeCowSpan *s = &dir->spans[i];
+		const uint32 t = s->tag - SEC_SCOPE_COW_CHUNK;
+
+		if (!write[i])
+			continue;
+		if (batch_full(len[t], s->len))
+		{
+			fn(arg, s->tag, idxs[t], nb[t], len[t]);
+			nb[t] = 0;
+			len[t] = 0;
+		}
+		idxs[t][nb[t]++] = i;
+		len[t] += s->len;
+	}
+	for (uint32 t = 0; t < SIFT_SCOPE_COW_TAGS; t++)
+	{
+		if (nb[t] > 0)
+			fn(arg, (uint16) (SEC_SCOPE_COW_CHUNK + t), idxs[t], nb[t], len[t]);
+		pfree(idxs[t]);
+	}
+}
+
+typedef struct CowCost
+{
+	Relation	rel;
+	uint64		cost;
+} CowCost;
+
+static void
+add_batch_cost(void *arg, uint16 tag, const uint32 *idxs, uint32 n, uint64 len)
+{
+	CowCost    *c = arg;
+
+	c->cost += batch_cost(c->rel, len);
+}
+
+static uint64
+cow_dir_write_cost(Relation rel, const ScopeCowDir *dir, const bool *write)
+{
+	CowCost		c = {.rel = rel};
+
+	cow_dir_batches(dir, write, add_batch_cost, &c);
+	return c.cost;
 }
 
 static uint32
@@ -573,25 +647,11 @@ sift_scope_cow_plan(Relation rel, const SiftScopeWrite *packed, ScopeChunkReader
 	}
 	copy_local(packed, local, at, packed->len);
 	{
-		uint64		pending[SIFT_SCOPE_COW_TAGS] = {0};
+		bool	   *write = palloc_array(bool, Max(dir->n, 1));
 
-		for (uint32 i = 0; i < dir->n; i++)
-		{
-			const ScopeCowSpan *s = &dir->spans[i];
-			const uint32 t = batch_slot(s);
-
-			if (t == SIFT_SCOPE_COW_TAGS)
-				continue;
-			if (batch_full(pending[t], s->len))
-			{
-				*cost += batch_cost(rel, pending[t]);
-				pending[t] = 0;
-			}
-			pending[t] += s->len;
-		}
-		for (uint32 t = 0; t < SIFT_SCOPE_COW_TAGS; t++)
-			if (pending[t] > 0)
-				*cost += batch_cost(rel, pending[t]);
+		(void) cow_dir_select(dir, write);
+		*cost += cow_dir_write_cost(rel, dir, write);
+		pfree(write);
 	}
 	if (head != NULL)
 	{
@@ -603,47 +663,45 @@ sift_scope_cow_plan(Relation rel, const SiftScopeWrite *packed, ScopeChunkReader
 	return dir;
 }
 
-static void
-write_batches(Relation rel, SiftDerivedBuild *build, const SiftScopeWrite *packed,
-			  const ScopeCowDir *src_dir, SiftPart **parts, ScopeCowDir *dir, const bool *selected)
+typedef struct CowFlush
 {
-	uint32	   *idxs[SIFT_SCOPE_COW_TAGS];
-	uint32		nb[SIFT_SCOPE_COW_TAGS] = {0};
-	uint64		len[SIFT_SCOPE_COW_TAGS] = {0};
+	Relation	rel;
+	SiftDerivedBuild *build;
+	const SiftScopeWrite *packed;
+	const ScopeCowDir *src_dir;
+	SiftPart  **parts;
+	ScopeCowDir *dir;
+} CowFlush;
+
+static void
+flush_batch_of(void *arg, uint16 tag, const uint32 *idxs, uint32 n, uint64 len)
+{
+	CowFlush   *f = arg;
+
+	flush_batch(f->rel, f->build, f->packed, f->src_dir, f->parts, f->dir, tag, idxs, n, len);
+}
+
+static void
+write_batches(Relation rel, SiftDerivedBuild *build, const SiftScopeWrite *packed, const ScopeCowDir *src_dir,
+			  ScopeCowDir *dir, const bool *write)
+{
+	CowFlush	f = {.rel = rel,.build = build,.packed = packed,.src_dir = src_dir,.dir = dir};
 
 	if (dir->n == 0)
 		return;
-	for (uint32 t = 0; t < SIFT_SCOPE_COW_TAGS; t++)
-		idxs[t] = palloc_array(uint32, dir->n);
-	for (uint32 i = 0; i < dir->n; i++)
-	{
-		const ScopeCowSpan *s = &src_dir->spans[i];
-		const uint32 t = selected != NULL ? (selected[i] ? (uint32) (s->tag - SEC_SCOPE_COW_CHUNK) : SIFT_SCOPE_COW_TAGS)
-			: batch_slot(s);
-
-		if (t == SIFT_SCOPE_COW_TAGS)
-			continue;
-		if (batch_full(len[t], s->len))
-		{
-			flush_batch(rel, build, packed, src_dir, parts, dir, s->tag, idxs[t], nb[t], len[t]);
-			nb[t] = 0;
-			len[t] = 0;
-		}
-		idxs[t][nb[t]++] = i;
-		len[t] += s->len;
-	}
-	for (uint32 t = 0; t < SIFT_SCOPE_COW_TAGS; t++)
-	{
-		if (nb[t] > 0)
-			flush_batch(rel, build, packed, src_dir, parts, dir, (uint16) (SEC_SCOPE_COW_CHUNK + t), idxs[t], nb[t], len[t]);
-		pfree(idxs[t]);
-	}
+	f.parts = palloc0_array(SiftPart *, dir->n);
+	cow_dir_batches(src_dir, write, flush_batch_of, &f);
+	pfree(f.parts);
 }
 
 void
 sift_scope_cow_write(Relation rel, SiftDerivedBuild *build, const SiftScopeWrite *packed, ScopeCowDir *dir)
 {
-	write_batches(rel, build, packed, dir, NULL, dir, NULL);
+	bool	   *write = palloc_array(bool, Max(dir->n, 1));
+
+	(void) cow_dir_select(dir, write);
+	write_batches(rel, build, packed, dir, dir, write);
+	pfree(write);
 }
 
 typedef struct OldHdrSrc
@@ -661,50 +719,6 @@ fill_old_hdr(void *arg, uint64 off, uint64 len, char *dst)
 	sift_part_read_section_bytes(src->rel, src->part, src->sec, off, len, dst);
 }
 
-static bool
-cow_dir_mark_sparse(const ScopeCowDir *dir, bool *repack)
-{
-	uint64	   *reused;
-	bool		tag_has_sparse[SIFT_SCOPE_COW_TAGS] = {0};
-	uint64		tag_total[SIFT_SCOPE_COW_TAGS] = {0};
-	bool		any = false;
-
-	if (dir == NULL || dir->n == 0)
-		return false;
-	reused = palloc0_array(uint64, dir->n);
-	for (uint32 i = 0; i < dir->n; i++)
-		if (dir->spans[i].part_gen != 0)
-		{
-			reused[dir->spans[i].part_slot] += dir->spans[i].len;
-			tag_total[dir->spans[i].tag - SEC_SCOPE_COW_CHUNK] += dir->spans[i].len;
-		}
-	for (uint32 i = 0; i < dir->n; i++)
-	{
-		const ScopeCowSpan *s = &dir->spans[i];
-		const uint64 part_len = s->part_len > 0 ? s->part_len : s->len;
-
-		if (s->part_gen != 0 && reused[s->part_slot] < part_len / 4)
-		{
-			if (repack != NULL)
-				repack[i] = true;
-			tag_has_sparse[s->tag - SEC_SCOPE_COW_CHUNK] = true;
-			any = true;
-			if (repack == NULL)
-				break;
-		}
-	}
-	if (repack != NULL && any)
-		for (uint32 i = 0; i < dir->n; i++)
-		{
-			const uint32 t = dir->spans[i].tag - SEC_SCOPE_COW_CHUNK;
-
-			if (dir->spans[i].part_gen != 0 && tag_has_sparse[t] && tag_total[t] <= SIFT_SCOPE_COW_TARGET_PACKED)
-				repack[i] = true;
-		}
-	pfree(reused);
-	return any;
-}
-
 bool
 sift_scope_cow_needs_repack(Relation rel, const SiftPartDesc *root)
 {
@@ -712,7 +726,7 @@ sift_scope_cow_needs_repack(Relation rel, const SiftPartDesc *root)
 	MemoryContext prev = MemoryContextSwitchTo(cx);
 	SiftPart   *part = sift_part_open_desc(rel, root, 0);
 	const ScopeCowDir *dir = sift_scope_cow_open(rel, part, sift_part_section(part, SEC_SCOPE_HDR));
-	bool		need = cow_dir_mark_sparse(dir, NULL);
+	bool		need = dir != NULL && dir->n > 0 && cow_dir_select(dir, NULL);
 
 	MemoryContextSwitchTo(prev);
 	MemoryContextDelete(cx);
@@ -729,10 +743,8 @@ sift_scope_cow_repack(Relation rel, SiftDerivedBuild *build, SiftPartDesc *root,
 	const SiftSecDirEntry *hdr_sec = sift_part_section(old_part, SEC_SCOPE_HDR);
 	const ScopeCowDir *old_dir = sift_scope_cow_open(rel, old_part, hdr_sec);
 	bool	   *repack;
-	uint64		pending[SIFT_SCOPE_COW_TAGS] = {0};
 	uint64		cost = publication_cost;
 	ScopeCowDir *dir;
-	SiftPart  **parts;
 	OldHdrSrc	hdr_src = {.rel = rel, .part = old_part, .sec = hdr_sec};
 	SiftSecInput sections[2] = {
 		{.tag = SEC_SCOPE_HDR, .flags = SIFT_SEC_FLAG_REQUIRED, .len = hdr_sec != NULL ? hdr_sec->len : 0,
@@ -750,30 +762,13 @@ sift_scope_cow_repack(Relation rel, SiftDerivedBuild *build, SiftPartDesc *root,
 		return true;
 	}
 	repack = palloc0_array(bool, old_dir->n);
-	if (!cow_dir_mark_sparse(old_dir, repack))
+	if (!cow_dir_select(old_dir, repack))
 	{
 		MemoryContextSwitchTo(prev);
 		MemoryContextDelete(cx);
 		return true;
 	}
-	for (uint32 i = 0; i < old_dir->n; i++)
-	{
-		const ScopeCowSpan *s = &old_dir->spans[i];
-		const uint32 t = s->tag - SEC_SCOPE_COW_CHUNK;
-
-		if (!repack[i])
-			continue;
-		Assert(t < SIFT_SCOPE_COW_TAGS);
-		if (batch_full(pending[t], s->len))
-		{
-			cost += batch_cost(rel, pending[t]);
-			pending[t] = 0;
-		}
-		pending[t] += s->len;
-	}
-	for (uint32 t = 0; t < SIFT_SCOPE_COW_TAGS; t++)
-		if (pending[t] > 0)
-			cost += batch_cost(rel, pending[t]);
+	cost += cow_dir_write_cost(rel, old_dir, repack);
 	dir_size = sift_scope_cow_size(old_dir->n);
 	pages = SIFT_PAYLOAD_PAGES(hdr_sec->len + MAXALIGN(dir_size));
 	cost += sift_part_write_cost(rel, pages, ninline);
@@ -785,8 +780,7 @@ sift_scope_cow_repack(Relation rel, SiftDerivedBuild *build, SiftPartDesc *root,
 	}
 	dir = palloc(dir_size);
 	memcpy(dir, old_dir, dir_size);
-	parts = palloc0_array(SiftPart *, old_dir->n);
-	write_batches(rel, build, NULL, old_dir, parts, dir, repack);
+	write_batches(rel, build, NULL, old_dir, dir, repack);
 	sections[1].data = sift_scope_cow_encode(dir, &sections[1].len);
 	(void) sift_f2s_write_sections(rel, 0, sections, lengthof(sections), sift_manifest_new_gen(rel, 1),
 								   (uint32) old_part->hdr.nrows, root);

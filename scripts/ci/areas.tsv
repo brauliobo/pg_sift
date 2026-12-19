@@ -67,6 +67,7 @@
 ^test/(t/lib/scope_staged\.bash|common/sql/col/f2/scope_staged\.sql)$	^tap-shell-col/f2/scope_(new_keys_settle|staged_build_resumes)$|^installcheck-col/f2/scope_staged_new_keys$|{ci}
 ^test/t/col/f2/scope_cic_fixture\.bash$	^tap-shell-col/f2/scope_cic_(memory|fanout|base_compact)$|{ci}
 ^test/t/col/f2/scope_repair_fixture\.bash$	^tap-shell-col/f2/scope_(sparse_pair_partition|repair_plan_atomic|pair_noop|one_two_hop_delta)$|{ci}
+^test/t/lib/scope_delta\.bash$	^tap-shell-col/f2/scope_(batch_wal|pair_move_wal)$|{ci}
 ^test/t/col/f2/exec_simd_fixture\.bash$	^tap-shell-col/f2/exec_(simd_predicates|live_mask)$|{ci}
 ^(test/t/col/f2/aux_reads_scale\.py)$	^tap-shell-(col/f2/aux_reads_scale)$|{ci}
 ^(test/t/table/f2/object_store_mock\.py)$	^tap-shell-(col/f2/tier_s3_faults|col/f2/tier_s3_multipart)$|{ci}
