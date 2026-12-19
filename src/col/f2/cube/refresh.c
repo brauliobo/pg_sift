@@ -313,40 +313,6 @@ pass_list(const SiftKeyPlan *plans, uint32 nplans, uint32 total_granules, uint32
 }
 
 static void
-free_plans(SiftRefreshJob *job)
-{
-	for (uint32 i = 0; job->plans != NULL && i < job->nplans; i++)
-	{
-		SiftKeyPlan *p = &job->plans[i];
-		void *const ptrs[] = {
-			p->dirty_refs, p->dirty_node, p->drop, p->dead_slices, p->mask, p->rebuilt_parts
-		};
-
-		sift_plan_free_kept(p);
-		if (p->patched_nodes != NULL)
-		{
-			for (uint32 j = 0; p->old != NULL && j < p->old->l1_count; j++)
-				if (p->patched_nodes[j].block != NULL)
-					pfree((void *) p->patched_nodes[j].block);
-			pfree(p->patched_nodes);
-		}
-		for (size_t j = 0; j < sizeof(ptrs) / sizeof(ptrs[0]); j++)
-			if (ptrs[j] != NULL)
-				pfree(ptrs[j]);
-		sift_scope_free_taken(p);
-		if (p->patched_pcontrib != NULL)
-		{
-			for (uint32 j = 0; j < p->npatched_pcontrib; j++)
-				if (p->patched_pcontrib[j].bytes != NULL)
-					pfree(p->patched_pcontrib[j].bytes);
-			pfree(p->patched_pcontrib);
-		}
-	}
-	if (job->plans != NULL) pfree(job->plans);
-	sift_scpool_close(&job->kept);
-}
-
-static void
 free_hits(Hits *hits, uint32 ndirty)
 {
 	for (uint32 i = 0; hits != NULL && i < ndirty; i++)
@@ -408,7 +374,7 @@ sift_scope_refresh_dirty(const SiftScopeMeta *old, const SiftScopeBuildSpec *spe
 #endif
 	sift_spm_free(job.sub);
 	pfree(pass);
-	free_plans(&job);
+	sift_refresh_free_plans(&job);
 	pfree(job.parts);
 	if (job.part_ids != NULL) pfree(job.part_ids);
 	if (job.part_phys_first != NULL) pfree(job.part_phys_first);
@@ -753,7 +719,7 @@ finish_part_swap_job(SiftRefreshJob *job, const SiftScopeMeta *old, const SiftSc
 	}
 	sift_spm_free(job->sub);
 	pfree(pass);
-	free_plans(job);
+	sift_refresh_free_plans(job);
 	free_part_swap_arrays(job);
 	if (job->changed != NULL) pfree(job->changed);
 	if (!rebuild && spec->dirty_keys_out != NULL)

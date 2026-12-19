@@ -17,5 +17,7 @@ extern bool sift_scope_excl_cube_mask_stored(const SiftScopeMeta *m, uint32 key_
 extern bool sift_scope_excl_year_cube_mask_stored(const SiftScopeMeta *m, uint32 key_ord, int32 year, SiftScopeNeedMask need, SiftScopeCubeAcc *out);
 extern bool sift_scope_excl_dayrange_cube_stored(const SiftScopeMeta *m, uint32 key_ord, int32 lo_day, int32 hi_day, SiftScopeCubeAcc *out);
 extern bool sift_scope_excl_days_cubes_stored(const SiftScopeMeta *m, uint32 key_ord, int32 lo_day, int32 hi_day, SiftScopeCubeAcc *day, bool *has);
+extern bool sift_scope_dayblocks_range_read(const SiftScopeSection *sec, uint64 entries_off, uint32 cnt, uint32 key_ord,
+											int32 lo_day, int32 hi_day, SiftScopeCubeAcc *out, bool *any_or_has, bool per_day);
 
 #endif

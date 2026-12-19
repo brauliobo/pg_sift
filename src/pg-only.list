@@ -801,6 +801,7 @@ col/f2/cube/extrema_wire.h
 col/f2/cube/flat.bounds.def
 col/f2/cube/heap.c
 col/f2/cube/inspect.c
+col/f2/cube/dset.h
 col/f2/cube/int.h
 col/f2/cube/join.c
 col/f2/cube/join_coal.c
@@ -829,6 +830,7 @@ col/f2/cube/native_v3.c
 col/f2/cube/native_v3.h
 col/f2/cube/native_v3_read.c
 col/f2/cube/object.c
+col/f2/cube/object_excl.c
 col/f2/cube/object_fit.c
 col/f2/cube/object_stored.h
 col/f2/cube/opt_stream.c

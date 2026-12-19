@@ -7,6 +7,7 @@
 #include "core/memtrack.h"
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/kept.h"
+#include "col/f2/cube/part_contrib.h"
 
 #define KEPT_TIME	1
 #define KEPT_EXCL	2
@@ -101,4 +102,38 @@ sift_refresh_kept_load(const SiftRefreshJob *job, SiftKeyPlan *p)
 	}
 	SIFT_INVARIANT(at == buf + p->kept_len, "scope refresh: a damaged kept record");
 	pfree(buf);
+}
+
+void
+sift_refresh_free_plans(SiftRefreshJob *job)
+{
+	for (uint32 i = 0; job->plans != NULL && i < job->nplans; i++)
+	{
+		SiftKeyPlan *p = &job->plans[i];
+		void *const ptrs[] = {
+			p->dirty_refs, p->dirty_node, p->drop, p->dead_slices, p->mask, p->rebuilt_parts
+		};
+
+		sift_plan_free_kept(p);
+		if (p->patched_nodes != NULL)
+		{
+			for (uint32 j = 0; p->old != NULL && j < p->old->l1_count; j++)
+				if (p->patched_nodes[j].block != NULL)
+					pfree((void *) p->patched_nodes[j].block);
+			pfree(p->patched_nodes);
+		}
+		for (size_t j = 0; j < sizeof(ptrs) / sizeof(ptrs[0]); j++)
+			if (ptrs[j] != NULL)
+				pfree(ptrs[j]);
+		sift_scope_free_taken(p);
+		if (p->patched_pcontrib != NULL)
+		{
+			for (uint32 j = 0; j < p->npatched_pcontrib; j++)
+				if (p->patched_pcontrib[j].bytes != NULL)
+					pfree(p->patched_pcontrib[j].bytes);
+			pfree(p->patched_pcontrib);
+		}
+	}
+	if (job->plans != NULL) pfree(job->plans);
+	sift_scpool_close(&job->kept);
 }
