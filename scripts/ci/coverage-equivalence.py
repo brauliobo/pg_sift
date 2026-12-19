@@ -583,6 +583,8 @@ def can_reuse_exact_move(
 def write_witness(witness_dir: str, name: str, payload: Dict[str, Any]) -> str:
     os.makedirs(witness_dir, exist_ok=True)
     safe = re.sub(r'[^A-Za-z0-9._-]+', '_', name)
+    if len(safe) > 180:
+        safe = f'{safe[:160]}_{_sha256_str(name)[:16]}'
     path = os.path.join(witness_dir, f'{safe}.json.gz')
     with gzip.open(path, 'wt', encoding='utf-8') as fh:
         json.dump(payload, fh, indent=2, sort_keys=True)

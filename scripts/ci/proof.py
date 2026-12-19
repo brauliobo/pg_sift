@@ -122,22 +122,40 @@ def run_proof(repo: Path, base: str, out_dir: Path) -> int:
         check=True,
     )
     ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
-    old_sql = sorted({r["old_case"][4:] for r in ledger.get("rows", []) if str(r.get("old_case", "")).startswith("sql:")})
-    new_sql = sorted({r["new_case"][4:] for r in ledger.get("rows", []) if str(r.get("new_case", "")).startswith("sql:")})
-    if not old_sql:
+    sql_rows = [
+        r for r in ledger.get("rows", [])
+        if str(r.get("old_case", "")).startswith("sql:")
+    ]
+    if not sql_rows:
         return 0
-    if not new_sql:
-        print("proof: dropped survivor: old SQL cases have no surviving successor", file=sys.stderr)
-        return 1
     formats = sorted({
         str(r.get("variant", "f2:default")).split(":", 1)[0]
-        for r in ledger.get("rows", [])
-        if str(r.get("old_case", "")).startswith("sql:")
+        for r in sql_rows
     })
+    per_fmt: Dict[str, Tuple[List[str], List[str]]] = {}
+    for fmt in formats:
+        fmt_rows = [
+            r for r in sql_rows
+            if str(r.get("variant", "f2:default")).split(":", 1)[0] == fmt
+        ]
+        fmt_old = sorted({r["old_case"][4:] for r in fmt_rows})
+        fmt_new = sorted({
+            r["new_case"][4:]
+            for r in fmt_rows
+            if str(r.get("new_case", "")).startswith("sql:")
+        })
+        if not fmt_new:
+            print(
+                f"proof: dropped survivor: old SQL cases for {fmt} have no surviving successor",
+                file=sys.stderr,
+            )
+            return 1
+        per_fmt[fmt] = (fmt_old, fmt_new)
     base_wt = out_dir / "base-wt"
     _git(repo, "worktree", "add", "--detach", str(base_wt), base)
     try:
         for fmt in formats:
+            old_sql, new_sql = per_fmt[fmt]
             old_dir = out_dir / f"old-{fmt}"
             old_dir_b = out_dir / f"old-{fmt}-b"
             new_dir = out_dir / f"new-{fmt}"
@@ -208,6 +226,8 @@ def run_proof(repo: Path, base: str, out_dir: Path) -> int:
                     str(old_dir_b),
                     "--witness-dir",
                     str(out_dir / "witnesses"),
+                    "--witness-name",
+                    f"{fmt}_default",
                     "--enforce",
                 ],
                 check=True,
@@ -255,6 +275,8 @@ def selftest(repo: Path) -> int:
         (fx / "scripts/ci/smoke.txt").write_text("", encoding="utf-8")
         (fx / "test/sql/agg/demo_old.sql").write_text("SELECT 1;\n", encoding="utf-8")
         (fx / "test/expected/agg/demo_old.out").write_text(" ?column? \n----------\n        1\n(1 row)\n", encoding="utf-8")
+        (fx / "test/sql/col/f2/only_f2.sql").write_text("SELECT 1;\n", encoding="utf-8")
+        (fx / "test/expected/col/f2/only_f2.out").write_text(" ?column? \n----------\n        1\n(1 row)\n", encoding="utf-8")
         _git(fx, "add", ".", env=git_env)
         _git(fx, "commit", "-q", "-m", "base", env=git_env)
         base_sha = _git(fx, "rev-parse", "HEAD", env=git_env).stdout.strip()
@@ -276,9 +298,11 @@ def selftest(repo: Path) -> int:
         assert s_drop["proof_survivors"] == "", f"dropped survivor should have empty survivors: {s_drop}"
         assert s_drop["proof_f1"] == "true", f"deleted F1-eligible test should set proof_f1=true: {s_drop}"
 
-        # 3. Exact move to surviving F1-eligible location populates proof_survivors
+        # 3. Exact move to surviving F1-eligible location populates proof_survivors;
+        #    also touch an F2-only test to verify per-format filtering in run_proof.
         (fx / "test/sql/agg/demo_surv.sql").write_text("SELECT 1;\n", encoding="utf-8")
         (fx / "test/expected/agg/demo_surv.out").write_text(" ?column? \n----------\n        1\n(1 row)\n", encoding="utf-8")
+        (fx / "test/sql/col/f2/only_f2.sql").write_text("-- touched\nSELECT 1;\n", encoding="utf-8")
         _git(fx, "add", "-A", env=git_env)
         _git(fx, "commit", "-q", "-m", "move", env=git_env)
         s_move = compute_scope(fx, base_sha, "", root)
@@ -377,10 +401,24 @@ sys.exit(res.returncode)
             f"missing ::warning naming unstable edge: {r_unst.stderr!r}"
         )
         calls = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
-        f2_base_measures = [
+        f1_measures = [
+            c for c in calls
+            if c[0] == "measure" and c[c.index("--format") + 1] == "f1"
+        ]
+        f2_measures = [
             c for c in calls
             if c[0] == "measure" and c[c.index("--format") + 1] == "f2"
-            and Path(c[c.index("--out-dir") + 1]).name.startswith("old-f2")
+        ]
+        assert f1_measures, "expected measure calls for f1"
+        for c in f1_measures:
+            m_tests = c[c.index("--format") + 2:]
+            assert "col/f2/only_f2" not in m_tests, f"f1 measure must exclude F2-only tests: {m_tests}"
+        for c in f2_measures:
+            m_tests = c[c.index("--format") + 2:]
+            assert "col/f2/only_f2" in m_tests, f"f2 measure must include F2-only tests: {m_tests}"
+        f2_base_measures = [
+            c for c in f2_measures
+            if Path(c[c.index("--out-dir") + 1]).name.startswith("old-f2")
         ]
         assert len(f2_base_measures) == 2, f"expected 2 base measure calls for f2, got {len(f2_base_measures)}"
         assert (

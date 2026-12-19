@@ -472,11 +472,19 @@ def main() -> int:
             f'rc={r_inc.returncode} out={r_inc.stdout}',
         )
 
+        # Positive: long witness name stays within filesystem NAME_MAX
+        long_wpath = ce.write_witness(witness_dir, 'f2_' + '_'.join(f'agg/test_case_{i:03d}' for i in range(40)), {'ok': True})
+        check(
+            'long_witness_name_bounded',
+            os.path.isfile(long_wpath) and len(os.path.basename(long_wpath)) <= 200,
+            f'path={long_wpath}',
+        )
+
     if failures:
         for f in failures:
             print(f, file=sys.stderr)
         return 1
-    print('coverage-equivalence: golden selftest ok (24 checks)')
+    print('coverage-equivalence: golden selftest ok (25 checks)')
     return 0
 
 
