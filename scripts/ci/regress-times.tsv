@@ -800,6 +800,7 @@ bm25/index/build_postings	8.10
 bm25/index/build_thresholds	6.45
 bm25/index/parts	0.27
 bm25/insert_backpressure	15.75
+bm25/insert_room_small_dir	2.00
 bm25/kernels/filter	0.30
 bm25/lang_chain	0.18
 bm25/lang_config	6.80

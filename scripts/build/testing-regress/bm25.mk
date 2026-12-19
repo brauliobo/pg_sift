@@ -21,6 +21,7 @@ TESTING_REGRESS += bm25/include/store
 TESTING_REGRESS += bm25/index/build_postings
 TESTING_REGRESS += bm25/index/build_thresholds
 TESTING_REGRESS += bm25/index/parts
+TESTING_REGRESS += bm25/insert_room_small_dir
 TESTING_REGRESS += bm25/kernels/%
 TESTING_REGRESS += bm25/l2_doc_and_facets_guards
 TESTING_REGRESS += bm25/lang_chain
