@@ -460,19 +460,18 @@ gord_next_tree(SiftOrdMerge *g, int64 *key, bool *isnull, ItemPointerData *tid)
 		text_tournament(g);
 		g->started = true;
 	}
-	for (;;)
+	OrdMergeCur *best;
+
+	while (g->ncur > 0 && (best = g->cur[g->tree[0]])->have)
 	{
-		OrdMergeCur	   *best;
 		bool		dup;
 
-		if (g->ncur == 0 || !(best = g->cur[g->tree[0]])->have)
-			return false;
 		*key = best->k;
 		*isnull = best->cls != 1;
 		ItemPointerSet(tid, (BlockNumber) (best->tid >> 16), (OffsetNumber) (best->tid & 0xFFFF));
 		/* the entry of another source can repeat the last one */
 		dup = g->last_set && g->last_cls == best->cls && g->last_tid == best->tid &&
-			(best->cls == 1 ? g->last_len == best->slen && memcmp(g->last_str, best->str, best->slen) == 0 : g->last_key == best->k);
+			(g->collid != 0 && best->cls == 1 ? g->last_len == best->slen && memcmp(g->last_str, best->str, best->slen) == 0 : g->last_key == best->k);
 		g->repeat |= dup;
 		g->prev = best;
 		if (!dup)
@@ -481,7 +480,7 @@ gord_next_tree(SiftOrdMerge *g, int64 *key, bool *isnull, ItemPointerData *tid)
 			g->last_cls = best->cls;
 			g->last_key = best->k;
 			g->last_tid = best->tid;
-			if (best->cls == 1)
+			if (g->collid != 0 && best->cls == 1)
 			{
 				memcpy(g->last_str, best->str, best->slen);
 				g->last_len = best->slen;
@@ -492,6 +491,7 @@ gord_next_tree(SiftOrdMerge *g, int64 *key, bool *isnull, ItemPointerData *tid)
 		if (!dup)
 			return true;
 	}
+	return false;
 }
 
 int

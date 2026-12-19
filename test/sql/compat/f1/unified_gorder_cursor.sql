@@ -162,6 +162,21 @@ VACUUM rp;
 SELECT mirror(format('INSERT INTO @ VALUES (2001, 0, %L, 0)', :'last_ts'::timestamptz + INTERVAL '1 hour'), 'r', 'rp');
 SELECT ctid = :'last_ctid'::tid AS took_the_address FROM r WHERE id = 2001;
 SELECT recent();
+-- same address reuse across > 4 sources (tournament merge path, gord_next_tree): dead entry (last_ts, last_ctid) precedes live entry (last_ts - 30s, last_ctid) in DESC order
+SELECT mirror('DELETE FROM @ WHERE id = 2001', 'r', 'rp');
+VACUUM r;
+VACUUM rp;
+SELECT mirror(format('INSERT INTO @ VALUES (2002, 0, %L, 0)', :'last_ts'::timestamptz - INTERVAL '30 seconds'), 'r', 'rp');
+SELECT ctid = :'last_ctid'::tid AS took_the_address FROM r WHERE id = 2002;
+SELECT sift.col_promote('r_ix') >= 0 AS promoted;
+SELECT mirror('INSERT INTO @ VALUES (2003, 0, TIMESTAMPTZ ''2025-01-01'', 0)', 'r', 'rp');
+SELECT sift.col_promote('r_ix') >= 0 AS promoted;
+SELECT mirror('INSERT INTO @ VALUES (2004, 0, TIMESTAMPTZ ''2025-01-02'', 0)', 'r', 'rp');
+SELECT sift.col_promote('r_ix') >= 0 AS promoted;
+SELECT mirror('INSERT INTO @ VALUES (2005, 0, TIMESTAMPTZ ''2025-01-03'', 0)', 'r', 'rp');
+SELECT sift.col_promote('r_ix') >= 0 AS promoted;
+SELECT count(*) FILTER (WHERE kind = 'immutable') >= 5 AS many_segments FROM sift.col_segments('r_ix');
+SELECT recent();
 
 -- a segment that keeps the ends of its order only (64 entries at each end of 1,000): a read of few rows is answered by them, one that goes past them reads the units, and the rows an end
 -- names are confirmed all the same
