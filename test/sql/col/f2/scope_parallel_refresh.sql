@@ -5,7 +5,8 @@
 SET client_min_messages = warning;
 CREATE EXTENSION pg_sift_test CASCADE;
 \ir test/common/sql/col/f2/derived.sql
-SET sift.test_limits = 'f2_granule_rows=64,scope_refresh_members=1';
+SET sift.test_limits = 'f2_granule_rows=64';
+SET sift.test_scope_no_checkpoint_diff = on;
 
 CREATE TABLE members (member int, grp int, PRIMARY KEY (member, grp));
 INSERT INTO members SELECT i, (i - 1) / 4 + 1 FROM generate_series(1, 400) i;

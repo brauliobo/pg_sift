@@ -70,6 +70,7 @@ extern bool sift_f2_scope_request_refresh(Relation rel);
 #ifdef SIFT_TESTING
 extern int sift_test_f2_scope_cas_misses;
 extern bool sift_test_scope_no_dsets;
+extern bool sift_test_scope_no_checkpoint_diff;
 #endif
 /* True when any active scope summary on rel names a part generation no longer present in the manifest */
 

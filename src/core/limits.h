@@ -417,7 +417,7 @@
 	X(scope_build_mem_min, "SIFT_SCOPE_BUILD_MEM_MIN", "col/f2/cube/meta.h", SIFT_SCOPE_BUILD_MEM_MIN, "bytes", \
 	  "floor of the memory budget for a scope summary build", "larger maintenance_work_mem raises it; the floor is at most twice maintenance_work_mem", "maintenance_work_mem", 1) \
 	X(scope_refresh_members, "-", "col/f2/scope/budget.c", 1048576, "members", \
-	  "changed members a scope refresh reconciles when the journals cannot name them", "the summary is rebuilt", "maintenance_work_mem", 1) \
+	  "changed members a scope refresh reconciles when the journals cannot name them", "the next steps reconcile the members past it", "maintenance_work_mem", 1) \
 	X(scope_em_budget, "-", "col/f2/cube/ent_month.c", 2097152, "bytes", \
 	  "test override of the entity-month accumulator budget", "the accumulator spills its sorted slots", "maintenance_work_mem", 1) \
 	X(scope_spill_blk, "SIFT_SCOPE_SPILL_BLK", "col/f2/scope/spill.h", SIFT_SCOPE_SPILL_BLK, "bytes", \

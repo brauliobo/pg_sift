@@ -25,7 +25,7 @@ if [[ ${SIFT_FORMAT:-2} == 1 ]]; then echo '1..0 # SKIP Format 2 only'; exit 0; 
 
 plan 27
 node_init srp 1 "shared_preload_libraries = 'pg_sift'
-sift.test_limits = 'scope_refresh_members=1'
+sift.test_scope_no_checkpoint_diff = on
 autovacuum = off
 sift.async_maintenance = off
 sift.maintenance_naptime = 200
@@ -49,7 +49,7 @@ SET TimeZone = 'UTC';
 SET jit = off;
 SET maintenance_work_mem = '32MB';
 SET max_parallel_maintenance_workers = 0;
-SET sift.test_limits = 'f2_granule_rows=512,scope_refresh_members=1';
+SET sift.test_limits = 'f2_granule_rows=512';
 
 CREATE TABLE entity_groups (
 	entity_id int NOT NULL,
@@ -164,7 +164,7 @@ SQL
 insert_batch() {
 	local base=$1 count=$2
 	node_psql srp <<SQL >/dev/null || bail "insert_batch $base failed"
-SET sift.test_limits = 'f2_granule_rows=512,scope_refresh_members=1';
+SET sift.test_limits = 'f2_granule_rows=512';
 INSERT INTO facts
 SELECT
 	$base + i,
@@ -195,7 +195,7 @@ info_refresh=$(node_psql srp <<'SQL'
 SET max_parallel_maintenance_workers = 2;
 SET max_parallel_workers = 8;
 SET maintenance_work_mem = '64MB';
-SET sift.test_limits = 'f2_granule_rows=512,scope_refresh_members=1';
+SET sift.test_limits = 'f2_granule_rows=512';
 SELECT 'REFRESHED:' || sift._test_f2_scope_refresh('facts_idx');
 SELECT 'INFO:' || sift._test_f2_scope_info('facts_idx', 0);
 SQL
@@ -221,7 +221,7 @@ check "Part 1a: sift.col_scope_verify('facts_idx', 12) = 0" \
 # ============================================================================
 # VACUUM flushes the slab and rebuilds after the membership journal reset.
 node_psql srp <<'SQL' >/dev/null || bail "part 1b insert failed"
-SET sift.test_limits = 'f2_granule_rows=512,scope_refresh_members=1';
+SET sift.test_limits = 'f2_granule_rows=512';
 INSERT INTO facts
 SELECT
 	40000 + i,
@@ -238,7 +238,7 @@ info_vac=$(node_psql srp <<'SQL'
 SET max_parallel_maintenance_workers = 2;
 SET max_parallel_workers = 8;
 SET maintenance_work_mem = '64MB';
-SET sift.test_limits = 'f2_granule_rows=512,scope_refresh_members=1';
+SET sift.test_limits = 'f2_granule_rows=512';
 VACUUM facts;
 SELECT 'INFO:' || sift._test_f2_scope_info('facts_idx', 0);
 SQL
@@ -282,7 +282,7 @@ SET statement_timeout = '5s'; -- # timeout-ok: bounds cross-process leader/worke
 SET max_parallel_maintenance_workers = 2;
 SET max_parallel_workers = 8;
 SET maintenance_work_mem = '64MB';
-SET sift.test_limits = 'f2_granule_rows=512,scope_refresh_members=1';
+SET sift.test_limits = 'f2_granule_rows=512';
 $maint_sql
 SELECT 'maint_ok';
 SQL
@@ -363,7 +363,7 @@ check "Part 1c: sift.col_scope_verify('facts_idx', 12) = 0 after concurrent DDL 
 # ============================================================================
 # Invalidate the journal stamp so the worker rebuilds from every eligible part.
 node_psql srp <<'SQL' >/dev/null || bail "part 2 seed failed"
-SET sift.test_limits = 'f2_granule_rows=512,scope_refresh_members=1';
+SET sift.test_limits = 'f2_granule_rows=512';
 INSERT INTO facts
 SELECT
 	100000 + i,

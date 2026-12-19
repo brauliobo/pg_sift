@@ -27,7 +27,7 @@ max_parallel_workers = 4
 max_parallel_maintenance_workers = 0
 max_parallel_workers_per_gather = 0
 maintenance_work_mem = '1MB'
-sift.test_limits = 'scope_refresh_members=64'"
+sift.test_scope_no_checkpoint_diff = on"
 d=$(dir srr)
 sed -i.bak '/^sift.progress_notices = off$/d' "$d/data/postgresql.conf"
 node_start srr || bail "start failed"

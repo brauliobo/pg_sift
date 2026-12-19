@@ -22,7 +22,7 @@ fi
 plan 18
 
 node_init spb 1 "shared_preload_libraries = 'pg_sift'
-sift.test_limits = 'scope_refresh_members=1'
+sift.test_scope_no_checkpoint_diff = on
 autovacuum = off
 sift.async_maintenance = off
 sift.maintenance_naptime = 200
@@ -48,7 +48,7 @@ SET TimeZone = 'UTC';
 SET jit = off;
 SET maintenance_work_mem = '64MB';
 SET max_parallel_maintenance_workers = 0;
-SET sift.test_limits = 'f2_granule_rows=256,scope_refresh_members=1';
+SET sift.test_limits = 'f2_granule_rows=256';
 
 CREATE TABLE links (
 	member_id int NOT NULL,

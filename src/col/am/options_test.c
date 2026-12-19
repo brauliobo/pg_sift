@@ -63,6 +63,7 @@ static const SiftTestBoolGuc col_bool_gucs[] = {
 	{"sift.test_col_wbuf_key_range", "Testing: the pages of the write buffers of an integer key_cut index hold the range of their keys.", &sift_col_wbuf_key_range, true},
 	{"sift.test_col_auto_connect", "Testing: CREATE INDEX connects an index to the sift_col indexes its foreign keys reference.", &sift_col_auto_connect, true},
 	{"sift.test_scope_no_dsets", "Testing: build scope summaries without SIFT_SMETA_DSETS (legacy summary without distinct sets).", &sift_test_scope_no_dsets},
+	{"sift.test_scope_no_checkpoint_diff", "Testing: a scope refresh whose journals cannot name the pair changes does not compare the pair checkpoint of the summary with the live pairs, and rebuilds the summary.", &sift_test_scope_no_checkpoint_diff},
 };
 
 int			sift_test_col_del_fold_gate = 0;

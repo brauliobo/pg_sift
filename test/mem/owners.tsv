@@ -5388,10 +5388,13 @@ col/f2/scope/probe_cache.c	loop	probe_cache_inval
 col/f2/scope/refresh.c	allocate*2	refresh_object
 col/f2/scope/refresh.c	allocate*3 loop*3	refresh_scopes
 col/f2/scope/refresh.c	callback	rebuild_smaller
+col/f2/scope/refresh.c	loop	refresh_write_budgeted
 col/f2/scope/refresh_diff.c	allocate*5 loop*3	sift_f2s_diff_parts_with_mode
+col/f2/scope/refresh_parts.c	allocate	sift_f2s_checkpoint_diff_pairs
 col/f2/scope/refresh_parts.c	allocate loop*2	sift_f2s_v3_attach_lazy
 col/f2/scope/refresh_parts.c	allocate loop*3	sift_f2s_lazy_slot_load
 col/f2/scope/refresh_parts.c	allocate*2 loop	sift_f2s_v3_runs_build
+col/f2/scope/refresh_parts.c	allocate*2 loop*2	members_live
 col/f2/scope/refresh_parts.c	allocate*4 loop*4	v3_collect_dirty_runs
 col/f2/scope/refresh_parts.c	loop	sift_f2s_v3_plan_diff v3_part_dir_find_in
 col/f2/scope/refresh_parts.c	loop*2	v3_find_owner_for_gidx

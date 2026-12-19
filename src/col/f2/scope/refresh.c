@@ -322,7 +322,7 @@ note_fallback_reason(const char **out, const char *reason)
 static bool
 refresh_write_budgeted(const SiftScopeStorage *storage, Relation heap, SiftF2Store *store, const SiftF2ScopeCfg *of_old, const SiftManifestRead *mr, Snapshot snap,
 					   SiftScopeMeta *old, const SiftF2PartDiff *diff, SiftConnKeys *changed, SiftScopePairMap *pairs, SiftManifestScopeRef *ref, SiftPartDesc *summary,
-					   SiftScopeRefreshBudget *rb_in, bool remapped_compaction, const char **fallback_reason_out)
+					   SiftScopeRefreshBudget *rb_in, bool remapped_compaction, bool ranged, const char **fallback_reason_out)
 {
 	Relation	rel = storage->base;
 	Relation	owner = sift_scope_am_owner(storage);
@@ -352,6 +352,14 @@ refresh_write_budgeted(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 	sift_f2s_cfg_rings_of(&cfg, store, old);
 	sift_f2s_dims_of(&cfg, store, old);
 	sift_f2s_spec_init(owner, store, &cfg, snap, gen, &spec);
+	/* a ranged reconcile leaves members unreconciled: stamps that never vouch keep reads off it and the next step on it */
+	if (ranged)
+	{
+		const SiftConnStamp unvouched = {.xmin = snap->xmin};
+
+		for (int j = 0; j < SIFT_SCOPE_JOURNALS; j++)
+			memcpy(&spec.stamps[j], &unvouched, sizeof(unvouched));
+	}
 	if (summary != NULL && changed->n == 0)
 		spec.meta_epoch = old->hdr.meta_epoch != 0 ? old->hdr.meta_epoch : summary->part_gen;
 	spec.flags |= old->hdr.flags & (SIFT_SMETA_CLUSTERED | SIFT_SMETA_CODED_MEM |
@@ -469,7 +477,7 @@ bool
 sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation heap, SiftF2Store *store, const SiftF2ScopeCfg *of_old, const SiftManifestRead *mr, Snapshot snap,
 					   SiftScopeMeta *old, const SiftF2PartDiff *diff, SiftConnKeys *changed, SiftScopePairMap *pairs, SiftManifestScopeRef *ref, SiftPartDesc *summary)
 {
-	return refresh_write_budgeted(storage, heap, store, of_old, mr, snap, old, diff, changed, pairs, ref, summary, NULL, false, NULL);
+	return refresh_write_budgeted(storage, heap, store, of_old, mr, snap, old, diff, changed, pairs, ref, summary, NULL, false, false, NULL);
 }
 
 bool
@@ -531,7 +539,7 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 	SiftScopeRefreshBudget rbudget;
 	uint32		member_cap;
 	SiftConnStamp fresh_stamps[SIFT_SCOPE_JOURNALS] = {0};
-	bool		can_restamp = false, composed = false;
+	bool		can_restamp = false, composed = false, ranged = false;
 	SiftScopeHandoffPlan hplan = {0};
 	SiftScopeMeta handed_off;
 	const char *pair_fallback = NULL;
@@ -560,12 +568,12 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 		*held_out = true;
 	if (!sift_f2s_refresh_edits(owner, base->ord, old, snap, member_cap, &changed, &edits, true, &pair_fallback))
 	{
-		if (!sift_f2s_checkpoint_diff_pairs(storage, heap, store, &cfg, snap, old, &rbudget, &changed, &pairs))
+		if (!sift_f2s_checkpoint_diff_pairs(storage, heap, store, &cfg, snap, old, &rbudget, &changed, &edits, &ranged))
 		{
 			note_fallback_reason(fallback_reason_out, "journal_unavailable");
 			return false;
 		}
-		can_restamp = sift_scope_take(owner, base->ord, snap, fresh_stamps) == SIFT_CONN_OK;
+		can_restamp = !ranged && sift_scope_take(owner, base->ord, snap, fresh_stamps) == SIFT_CONN_OK;
 	}
 	else if (edits != NULL && edits->npairs > sift_f2s_refresh_pair_cap(&rbudget))
 	{
@@ -604,7 +612,7 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 		old = &handed_off;
 		composed = true;
 	}
-	if (!composed && !can_restamp && mode != SCOPE_REFRESH_FORCED && !(mode == SCOPE_REFRESH_MERGED && diff.nretired > 0) &&
+	if (!composed && !can_restamp && !ranged && mode != SCOPE_REFRESH_FORCED && !(mode == SCOPE_REFRESH_MERGED && diff.nretired > 0) &&
 		!sift_f2s_lineage_has_folded(rel, diff.retired, diff.nretired, false, NULL) &&
 		sift_f2s_due(&diff, changed.n) == SIFT_SCOPE_FRESH)
 	{
@@ -639,9 +647,10 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 	}
 	const uint32 total_added = diff.nadded;
 
-	if (cap > 0 && sift_f2s_refresh_cap_diff(&diff, cap) && partial_out != NULL)
+	if (((cap > 0 && sift_f2s_refresh_cap_diff(&diff, cap)) || ranged) && partial_out != NULL)
 		*partial_out = true;
-	if (!refresh_write_budgeted(storage, heap, store, &cfg, mr, snap, old, &diff, &changed, pairs, ref, summary, &rbudget, composed, fallback_reason_out))
+	if (!refresh_write_budgeted(storage, heap, store, &cfg, mr, snap, old, &diff, &changed, pairs, ref, summary, &rbudget, composed, ranged,
+								fallback_reason_out))
 	{
 		handoff_cleanup(composed, &hplan, &handed_off);
 		note_fallback_reason(fallback_reason_out, "write_fallback");

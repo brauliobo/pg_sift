@@ -448,8 +448,7 @@ typedef struct PairDelta
 	SiftConnKeys changed;
 	SiftScopePairMap *edits;
 	const char *fallback;
-	MemoryContext ckpt_cx;		/* the checkpoint part: NULL once taken or when not diffed */
-	SiftF2sCkptDiff ckpt;
+	SiftF2sCkptDiff ckpt;		/* the checkpoint part: its cx NULL once taken or when not diffed */
 } PairDelta;
 
 static PairDelta *parked;
@@ -501,6 +500,14 @@ delta_of(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap)
 		RelFileLocatorEquals(parked->locator, rel->rd_locator) && snapshot_same(parked, snap) ? parked : NULL;
 }
 
+static void
+delta_drop(PairDelta *d)
+{
+	if (d->ckpt.cx != NULL)
+		sift_f2s_checkpoint_diff_free(&d->ckpt);
+	MemoryContextDelete(d->cx);
+}
+
 /* The delta of the summary under snap to fill, parked in place of any other; NULL when the summary has no generation to vouch for it */
 static PairDelta *
 delta_park(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap, bool written)
@@ -512,7 +519,7 @@ delta_park(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap, bool wr
 	if (d != NULL && d->written == written)
 		return d;
 	if (parked != NULL)
-		MemoryContextDelete(parked->cx);
+		delta_drop(parked);
 	if (meta_gen(m) == 0)
 		return NULL;
 	cx = sift_mem_allocset_create(TopTransactionContext, "sift scope pair delta");
@@ -632,26 +639,25 @@ bool
 sift_f2s_checkpoint_changed(Relation owner, Relation heap, const SiftF2ScopeCfg *cfg, const SiftScopeMeta *old, Snapshot snap, bool park)
 {
 	PairDelta  *d = park && ckpt_parkable(old) ? delta_park(owner, cfg->ord, old, snap, true) : NULL;
-	MemoryContext cx = sift_mem_allocset_create(d != NULL ? d->cx : CurrentMemoryContext, "sift scope pair delta checkpoint");
-	MemoryContext old_cx = MemoryContextSwitchTo(cx);
 	SiftF2sCkptDiff diff;
 	const bool	exact = sift_f2s_checkpoint_diff(heap, owner, cfg, snap, old, d != NULL, sift_f2s_refresh_member_cap(NULL), &diff);
+	const bool	changed = !exact || diff.n > 0;
 
-	MemoryContextSwitchTo(old_cx);
-	if (d != NULL && d->ckpt_cx != NULL)
-		MemoryContextDelete(d->ckpt_cx);
+	if (d != NULL && d->ckpt.cx != NULL)
+		sift_f2s_checkpoint_diff_free(&d->ckpt);
 	if (d != NULL && exact)
 	{
-		d->ckpt_cx = cx;
+		MemoryContextSetParent(diff.cx, d->cx);
 		d->ckpt = diff;
 	}
 	else
 	{
-		MemoryContextDelete(cx);
+		if (exact)
+			sift_f2s_checkpoint_diff_free(&diff);
 		if (d != NULL)
-			d->ckpt_cx = NULL;
+			d->ckpt.cx = NULL;
 	}
-	return !exact || diff.n > 0;
+	return changed;
 }
 
 bool
@@ -659,11 +665,11 @@ sift_f2s_checkpoint_changes(Relation owner, Relation heap, const SiftF2ScopeCfg 
 {
 	PairDelta  *d = ckpt_parkable(old) ? delta_of(owner, cfg->ord, old, snap) : NULL;
 
-	if (d == NULL || d->ckpt_cx == NULL)
+	if (d == NULL || d->ckpt.cx == NULL)
 		return sift_f2s_checkpoint_diff(heap, owner, cfg, snap, old, true, sift_f2s_refresh_member_cap(NULL), out);
-	MemoryContextSetParent(d->ckpt_cx, CurrentMemoryContext);
-	d->ckpt_cx = NULL;
+	MemoryContextSetParent(d->ckpt.cx, CurrentMemoryContext);
 	*out = d->ckpt;
+	d->ckpt.cx = NULL;
 	return true;
 }
 

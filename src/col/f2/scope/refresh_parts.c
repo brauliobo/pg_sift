@@ -363,7 +363,6 @@ ckpt_diff_cb(void *arg, int64 member, int64 key, uint64 old_mult, uint64 new_mul
 	SiftF2sCkptDiff *d = arg;
 
 	(void) key; (void) old_mult; (void) new_mult;
-	d->diff_pairs++;
 	if (d->more || (d->n > 0 && d->members[d->n - 1] == member))
 		return;
 	if (d->n == d->limit)
@@ -382,48 +381,108 @@ ckpt_diff_cb(void *arg, int64 member, int64 key, uint64 old_mult, uint64 new_mul
 	d->members[d->n++] = member;
 }
 
+#ifdef SIFT_TESTING
+bool		sift_test_scope_no_checkpoint_diff = false;
+#endif
+
 bool
 sift_f2s_checkpoint_diff(Relation heap, Relation owner, const SiftF2ScopeCfg *cfg, Snapshot snap, const SiftScopeMeta *old, bool write, uint32 limit, SiftF2sCkptDiff *out)
 {
 	SiftPairIter *old_it, *new_it;
+	uint64		old_pairs, new_pairs;
+	MemoryContext prev;
 
-	*out = (SiftF2sCkptDiff) {.limit = limit};
+	*out = (SiftF2sCkptDiff) {.limit = Max(limit, 1)};
+#ifdef SIFT_TESTING
+	if (sift_test_scope_no_checkpoint_diff)
+		return false;
+#endif
 	if (old->hdr.nkeys > 0 && !sift_scope_member_keys_exact(old))
 		return false;
+	out->cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope pair delta checkpoint");
+	prev = MemoryContextSwitchTo(out->cx);
 	old_it = sift_scope_member_iter_open(old);
 	if (old_it == NULL && old->hdr.nkeys > 0)
+	{
+		MemoryContextSwitchTo(prev);
+		MemoryContextDelete(out->cx);
+		out->cx = NULL;
 		return false;
+	}
 	out->live = write ? sift_f2s_build_pairs(heap, owner, cfg, snap, sift_f2s_key_map(heap, owner, cfg->spec, true)) :
 		sift_f2s_load_pairs(heap, owner, cfg, snap, sift_f2s_key_map(heap, owner, cfg->spec, false), false);
 	new_it = sift_spm_iter_open(out->live);
-	sift_pair_iter_diff(old_it, new_it, ckpt_diff_cb, out, &out->old_pairs, &out->new_pairs);
+	sift_pair_iter_diff(old_it, new_it, ckpt_diff_cb, out, &old_pairs, &new_pairs);
 	if (old_it != NULL) sift_pair_iter_close(old_it);
 	sift_pair_iter_close(new_it);
+	MemoryContextSwitchTo(prev);
 	return true;
 }
 
-/* The changed members and live pairs of a refresh whose journals cannot name the changes; false when the checkpoint is inexact or they exceed the refresh budget */
+void
+sift_f2s_checkpoint_diff_free(SiftF2sCkptDiff *d)
+{
+	sift_spm_free(d->live);
+	MemoryContextDelete(d->cx);
+	d->cx = NULL;
+}
+
+/* The live pairs of the first of members (ascending) up to about pair_cap pairs, at least one member; *taken: how many */
+static SiftScopePairMap *
+members_live(const SiftScopePairMap *live, const int64 *members, uint32 n, uint64 pair_cap, bool multiset, uint32 *taken)
+{
+	SiftScopeMemberKey *flat = NULL;
+	uint64		np = 0, cap = 0;
+	uint32		i;
+
+	for (i = 0; i < n; i++)
+	{
+		const uint32 pos = sift_spm_member_lower_bound(live, members[i]);
+		const SiftScopeMemberSpan span = pos < live->nmembers ? sift_spm_member_at(live, pos) : (SiftScopeMemberSpan) {0};
+		const uint64 width = pos < live->nmembers && span.id == members[i] ? span.end - span.first : 0;
+
+		CHECK_FOR_INTERRUPTS();
+		if (i > 0 && pair_cap > 0 && np + width > pair_cap)
+			break;
+		if (np + width > cap)
+		{
+			cap = Max(np + width, cap * 2);
+			/* check-memory: allow the live pairs of the reconciled members, bounded by the refresh pair cap */
+			flat = flat != NULL ? repalloc_huge(flat, cap * sizeof(*flat)) : palloc_extended(Max(cap, 1) * sizeof(*flat), MCXT_ALLOC_HUGE);
+		}
+		for (uint64 q = span.first; q < span.first + width; q++)
+			flat[np++] = (SiftScopeMemberKey) {members[i], sift_spm_key_of(live, sift_spm_ordinal_at(live, q))};
+	}
+	*taken = i;
+	{
+		SiftScopePairMap *out = sift_spm_build(flat, np, multiset);
+
+		if (flat != NULL)
+			pfree(flat);
+		return out;
+	}
+}
+
+/*
+ * The changed members of a refresh whose journals cannot name the changes and their live pairs (*edits_out, NULL when none changed); false when the checkpoint is inexact. Past the refresh
+ * budget only the lowest changed members are reconciled (*ranged): the next step finds the rest against the checkpoint this one writes
+ */
 bool
 sift_f2s_checkpoint_diff_pairs(const SiftScopeStorage *storage, Relation heap, SiftF2Store *store, SiftF2ScopeCfg *cfg,
 							   Snapshot snap, const SiftScopeMeta *old, const SiftScopeRefreshBudget *rb,
-							   SiftConnKeys *changed, SiftScopePairMap **pairs_out)
+							   SiftConnKeys *changed, SiftScopePairMap **edits_out, bool *ranged)
 {
 	Relation	owner = sift_scope_am_owner(storage);
-	const uint32 member_cap = sift_f2s_refresh_member_cap(rb);
-	const uint64 pair_cap = sift_f2s_refresh_pair_cap(rb);
 	SiftF2sCkptDiff d;
+	uint32		taken = 0;
 
 	cfg->mem = sift_f2s_mem_open(heap, owner, store, cfg, true);
 	if (!sift_f2s_checkpoint_changes(owner, heap, cfg, old, snap, &d))
 		return false;
-	if (d.more || d.n > member_cap || (pair_cap > 0 && d.diff_pairs > pair_cap))
-	{
-		if (d.members != NULL) pfree(d.members);
-		sift_spm_free(d.live);
-		return false;
-	}
-	changed->keys = d.members;
-	changed->n = d.n;
-	*pairs_out = d.live;
+	*edits_out = d.n > 0 ? members_live(d.live, d.members, Min(d.n, sift_f2s_refresh_member_cap(rb)), sift_f2s_refresh_pair_cap(rb),
+										sift_scope_pairs_multiset(owner, cfg->spec), &taken) : NULL;
+	*ranged = d.more || taken < d.n;
+	*changed = (SiftConnKeys) {.keys = taken > 0 ? memcpy(palloc_array(int64, taken), d.members, (Size) taken * sizeof(int64)) : NULL, .n = taken};
+	sift_f2s_checkpoint_diff_free(&d);
 	return true;
 }
