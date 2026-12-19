@@ -20,17 +20,19 @@ void
 sift_sday_widen(SiftScopeDayTable *t, const SiftScopeShape *to)
 {
 	const uint32 from = t->shape.nmeas;
+	const uint32 kept = (uint32) ((UINT64_C(1) << from) - 1);
 	const uint32 grown = (uint32) ((UINT64_C(1) << to->nmeas) - (UINT64_C(1) << from));
 	SiftScopeLeafAgg *meas = palloc((Size) t->cap * to->nmeas * sizeof(SiftScopeLeafAgg));
 
 	t->shape.nmeas = to->nmeas;
-	t->shape.float_meas |= to->float_meas & grown;
-	t->shape.bin_meas |= to->bin_meas & grown;
+	t->shape.float_meas = (t->shape.float_meas & kept) | (to->float_meas & grown);
+	t->shape.bin_meas = (t->shape.bin_meas & kept) | (to->bin_meas & grown);
 	for (uint32 i = 0; i < t->n; i++)
 	{
 		SiftScopeLeafAgg *leaf = meas + (Size) t->e[i].slot * to->nmeas;
 
-		memcpy(leaf, t->meas + (Size) t->e[i].slot * from, (Size) from * sizeof(*leaf));
+		if (from > 0)
+			memcpy(leaf, t->meas + (Size) t->e[i].slot * from, (Size) from * sizeof(*leaf));
 		sift_sday_null_leaves(&t->shape, leaf, from, t->e[i].row_count);
 	}
 	if (t->meas != NULL)

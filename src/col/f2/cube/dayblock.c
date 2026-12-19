@@ -150,10 +150,8 @@ sday_slot(SiftScopeDayTable *t, int32 day_id, SiftScopeShape shape)
 	uint32		at,
 				slot;
 
-	if (t->cap > 0 && t->shape.nmeas > 0 && shape.nmeas > t->shape.nmeas)
+	if (t->cap > 0 && shape.nmeas > t->shape.nmeas)
 		sift_sday_widen(t, &shape);
-	if (t->shape.nmeas == 0 && shape.nmeas > 0)
-		t->shape = (SiftScopeShape) {.nmeas = shape.nmeas, .float_meas = shape.float_meas, .bin_meas = shape.bin_meas, .minmax = shape.minmax};
 	else if (t->n == 0 && t->cap == 0)
 		t->shape = (SiftScopeShape) {.nmeas = shape.nmeas, .float_meas = shape.float_meas, .bin_meas = shape.bin_meas, .minmax = shape.minmax};
 	if (t->last < t->n && t->e[t->last].day_id == day_id)
@@ -275,7 +273,8 @@ sday_merge_leaves(SiftScopeDayTable *t, SiftScopeDayEntry *de, uint64 src_rows, 
 
 	if (src_nmeas < t->shape.nmeas)
 	{
-		memcpy(wide, src_leaf, (Size) src_nmeas * sizeof(*wide));
+		if (src_nmeas > 0)
+			memcpy(wide, src_leaf, (Size) src_nmeas * sizeof(*wide));
 		sift_sday_null_leaves(&t->shape, wide, src_nmeas, src_rows);
 		src_leaf = wide;
 	}
