@@ -132,6 +132,7 @@ CHECKS+=(
 	'fixture-identity	scripts/test/fixture-identity.sh'
 	'topn-param-fixtures	scripts/test/topn-param-fixtures.sh'
 	'include-paths	scripts/test/include-paths.sh'
+	'unit-linkage	python3 -I scripts/test/unit-linkage.py --selftest'
 	'relcache-slots	scripts/check/relcache-slots.sh --selftest && scripts/check/relcache-slots.sh'
 	'rescan		scripts/check/rescan.sh --selftest && scripts/check/rescan.sh'
 	'polling	scripts/check/polling.sh --selftest && scripts/check/polling.sh'
