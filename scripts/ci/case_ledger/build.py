@@ -6,14 +6,14 @@ from typing import Dict, List, Optional, Set, Tuple
 
 from case_ledger.alternates import _carried_alternate, _read_removed_alternates
 from case_ledger.core import _read_smoke_set, collect_tree_cases
-from case_ledger.formats import _is_f1_skipped, _read_format1_skips
+from case_ledger.formats import _carried_format, _is_f1_skipped, _read_format1_skips
 from case_ledger.tree import TreeSnapshot, _git
 from case_ledger.validate import OBLIGATION_FIELDS, validate_ledger
 
 
 def _carried_variant(old: Dict[str, object], new: Dict[str, object], variant: str, removed: Set[str]) -> str:
     fmt, ev = variant.split(':', 1)
-    return f'{fmt}:{_carried_alternate(old, new, ev, removed)}'
+    return f'{_carried_format(new, fmt)}:{_carried_alternate(old, new, ev, removed)}'
 
 
 def _default_obligations(case_obj: Dict[str, object], stmt: Dict[str, object], variant: str) -> Dict[str, str]:

@@ -5,7 +5,7 @@ import os
 import re
 from typing import Dict, List, Optional, Set, Tuple
 
-from case_ledger.formats import _is_f1_skipped, _read_format1_skips
+from case_ledger.formats import _is_f1_skipped, _read_format1_skips, pins_format
 from case_ledger.parse import expand_sql_file, extract_isolation_assertions, extract_tap_assertions, split_sql_statements
 from case_ledger.tree import TreeSnapshot, _sha256_text
 
@@ -88,6 +88,7 @@ def collect_tree_cases(
             'expected_variants': exp_variants,
             'expected_blobs': exp_blobs,
             'in_smoke': stem in smoke_set,
+            'format_pinned': pins_format(expanded),
             'assertions': stmts,
         }
 

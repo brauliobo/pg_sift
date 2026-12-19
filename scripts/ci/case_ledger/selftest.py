@@ -160,6 +160,24 @@ def selftest() -> int:
             print(f'FAIL: recorded removals should be carried by their sibling or main output: {led7["errors"]} {carried}')
             bad = 1
 
+        # 8. Skipping a test on Format 1 loses its f1 tuples unless the test sets the format of every object it creates
+        fmt_base = _commit_fixture(d, {
+            'test/sql/agg/pinned.sql': 'SET sift.test_create_format1 = on;\nCREATE TABLE t(id int) USING sift_table;\n',
+            'test/expected/agg/pinned.out': 'pinned\n',
+            'test/sql/agg/ambient.sql': 'CREATE TABLE t(id int) USING sift_table;\n',
+            'test/expected/agg/ambient.out': 'ambient\n',
+            'scripts/ci/format1-skip.txt': '',
+        }, 'format tests')
+        fmt_skip = _commit_fixture(d, {
+            'scripts/ci/format1-skip.txt': 'installcheck-agg/pinned installcheck-agg/ambient\n',
+        }, 'skip on f1')
+        led8 = build_ledger(d, fmt_base, fmt_skip)
+        lost = {e.split('#')[0] for e in led8['errors']}
+        pinned = {r['old_variant']: r['variant'] for r in led8['rows'] if r['old_case'] == 'sql:agg/pinned'}
+        if lost != {'lost_variant_tuple: sql:agg/ambient'} or pinned != {'f2:default': 'f2:default', 'f1:default': 'f2:default'}:
+            print(f'FAIL: only a format-pinned test may drop its Format 1 run: {led8["errors"]} {pinned}')
+            bad = 1
+
     if not bad:
-        print('case-ledger: selftest ok (8 cases)')
+        print('case-ledger: selftest ok (9 cases)')
     return bad
