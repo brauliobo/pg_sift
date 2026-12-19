@@ -103,7 +103,7 @@ SELECT
 		AND NOT pg_temp.section_known(x'0303'::int4)
 		AND NOT pg_temp.section_known(x'0304'::int4)
 		AND NOT pg_temp.section_known(x'0000'::int4)
-		AND NOT pg_temp.section_known(x'0423'::int4) AS retired_and_unknown_rejected;
+		AND NOT pg_temp.section_known(x'0424'::int4) AS retired_and_unknown_rejected;
 
 -- 4. Transitional Format 2.0, 2.1, 2.2 read + check + REINDEX rebuild to Format 2.3
 SET sift.format_version = '2.0';

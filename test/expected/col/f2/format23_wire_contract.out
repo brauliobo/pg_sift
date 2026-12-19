@@ -132,7 +132,7 @@ SELECT
 		AND NOT pg_temp.section_known(x'0303'::int4)
 		AND NOT pg_temp.section_known(x'0304'::int4)
 		AND NOT pg_temp.section_known(x'0000'::int4)
-		AND NOT pg_temp.section_known(x'0423'::int4) AS retired_and_unknown_rejected;
+		AND NOT pg_temp.section_known(x'0424'::int4) AS retired_and_unknown_rejected;
  tid_offsets_known | f23_base_tags_known | f23_scope_tags_known | retired_and_unknown_rejected 
 -------------------+---------------------+----------------------+------------------------------
  t                 | t                   | t                    | t
