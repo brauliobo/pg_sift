@@ -731,7 +731,7 @@ flush_dist_work(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, void *work, 
 			if (!sift_preagg_distinct_retract(&out, ref, ref->len > 0 ? sift_preagg_gran_dist_read(gran->rel, gran, ref) : NULL,
 											  w->taken, w->n, &kept, &saturated))
 				return false;
-			if (kept.mode == SIFT_PDIST_I64_DELTA_C)
+			if (kept.len > 0)
 			{
 				prev = MemoryContextSwitchTo(gran->cx);
 				kept.off = (uint32) gran->dist.len;

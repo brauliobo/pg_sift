@@ -413,6 +413,7 @@ dist_set_broken(Rewrite *w, const SiftPreaggSecHdr *h, const SiftPreaggCubeDesc 
 				w->what = "an inline integer with zero multiplicity";
 				return true;
 			case SIFT_PDIST_I64_DELTA_C:
+			case SIFT_PDIST_I64_COUNTED:
 				ref->count++;
 				w->what = "a count past the values";
 				return true;
@@ -488,10 +489,10 @@ repack_legacy_dist_ref(SiftPreaggDistRef *ref, const char *sec, uint64 dist_off,
 		ref->count = 0;
 		return;
 	}
-	if (mode == SIFT_PDIST_I64_DELTA_C)
+	if (mode == SIFT_PDIST_I64_DELTA_C || mode == SIFT_PDIST_I64_COUNTED)
 	{
 		int64	   *vals = palloc_array(int64, SIFT_PAG_DIST_PACKED_MAX);
-		uint8	   *mult = palloc_array(uint8, SIFT_PAG_DIST_PACKED_MAX);
+		uint32	   *mult = palloc_array(uint32, SIFT_PAG_DIST_PACKED_MAX);
 		uint32		n = sift_preagg_distinct_unpack(ref, (const uint8 *) sec + dist_off + ref->off, vals, mult, SIFT_PAG_DIST_PACKED_MAX);
 		uint32		nmult = (n + 3) / 4;
 		uint8	   *mbuf = palloc0(nmult);
@@ -499,7 +500,7 @@ repack_legacy_dist_ref(SiftPreaggDistRef *ref, const char *sec, uint64 dist_off,
 		if (n == UINT32_MAX || n > SIFT_PAG_DIST_PACKED_MAX)
 			elog(ERROR, "failed to unpack compact distinct set");
 		for (uint32 i = 0; i < n; i++)
-			mbuf[i >> 2] |= mult[i] << ((i & 3) * 2);
+			mbuf[i >> 2] |= (uint8) (Min(mult[i], 3) << ((i & 3) * 2));
 		ref->off = (uint32) ldist->len;
 		if (n <= SIFT_PAG_DIST_LIST_MAX)
 		{

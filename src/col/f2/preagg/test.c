@@ -11,6 +11,7 @@
 #ifdef SIFT_TESTING
 
 #include "col/f2/compact/adopt.h"
+#include "col/f2/preagg/distinct.h"
 #include "col/f2/test_int.h"
 #include "core/float4.h"
 

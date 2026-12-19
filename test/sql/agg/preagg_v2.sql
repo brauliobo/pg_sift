@@ -189,7 +189,7 @@ SELECT 'delete 35 rows of one granule, 40% of the last' AS churn, * FROM churn_c
 VACUUM churn;
 SELECT 'vacuum: the 35 dead rows are subtracted' AS churn, * FROM churn_checks();
 SELECT delta_granules('SELECT status, count(*), sum(qty4), sum(price) FROM churn GROUP BY status') > 0 AS corrected_from_the_cube,
-	   delta_granules('SELECT status, count(*), count(DISTINCT ref) FROM churn GROUP BY status') = 0 AS distinct_is_not_corrected;
+	   delta_granules('SELECT status, count(*), count(DISTINCT ref) FROM churn GROUP BY status') > 0 AS distinct_corrected_from_the_cube;
 UPDATE churn SET qty4 = qty4 + 1, score = score + 0.5 WHERE id BETWEEN 40001 AND 48000 AND id % 5 = 0;
 SELECT 'update 20% of a granule' AS churn, * FROM churn_checks();
 UPDATE churn SET status = 'paid', region = 'r' || ((substr(region, 2)::int + 1) % 5) WHERE id % 5 = 1 AND id > 60000;

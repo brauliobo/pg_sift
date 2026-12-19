@@ -24,6 +24,7 @@
 #include "col/f2/agg/two_preagg_derived.h"
 #include "col/f2/agg/unnest/int.h"
 #include "col/f2/preagg/delta.h"
+#include "col/f2/preagg/distinct.h"
 #include "col/f2/preagg/v2_soa.h"
 #include "col/f2/pred/pred.h"
 #include "core/steps.h"

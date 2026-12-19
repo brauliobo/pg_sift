@@ -16,6 +16,7 @@
 #include "col/f2/agg/map_preagg_int.h"
 #include "col/f2/agg/preagg_lattice.h"
 #include "col/f2/preagg/delta.h"
+#include "col/f2/preagg/distinct.h"
 #include "core/cmp.h"
 #include "core/popcount.h"
 

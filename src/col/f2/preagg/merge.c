@@ -440,22 +440,17 @@ merge_distinct(SiftPreaggDistinct *set, const SiftPreaggMergePart *part, const S
 		(ref->len == 0 && !sift_pag_dist_inline(mode)) ||
 		(mode == SIFT_PDIST_U32_LIST && ref->len % sizeof(uint32) != 0))
 		return false;
-	if (mode == SIFT_PDIST_INLINE_I64)
-	{
-		sift_preagg_distinct_add(set, (int32) ref->off, NULL, ref->count);
-		return true;
-	}
 	if (mode == SIFT_PDIST_INLINE_U32)
 	{
 		sift_preagg_distinct_add(set, map_code(part, leaf, ref->off), dict, 1);
 		return true;
 	}
-	bytes = sift_preagg_gran_dist_read(part->rel, gran, ref);
+	bytes = ref->len > 0 ? sift_preagg_gran_dist_read(part->rel, gran, ref) : NULL;
 	if (sift_pag_dist_integer(mode))
 	{
 		SiftPreaggDistIter it;
 		int64		value;
-		uint8		mult;
+		uint32		mult;
 
 		if (!sift_preagg_dist_iter_init(&it, ref, bytes))
 			SIFT_SEG_CORRUPT(part->rel, part->part->part->hdr.part_gen, "Invalid packed set of distinct values.");
@@ -479,7 +474,7 @@ merge_distinct(SiftPreaggDistinct *set, const SiftPreaggMergePart *part, const S
 			memcpy(&code, bytes + i * sizeof(code), sizeof(code));
 			sift_preagg_distinct_add(set, map_code(part, leaf, code), dict, 1);
 		}
-	if ((ref->mode & SIFT_PDIST_PATCHED) == 0)
+	if (bytes != NULL && (ref->mode & SIFT_PDIST_PATCHED) == 0)
 		pfree(bytes);
 	return true;
 }

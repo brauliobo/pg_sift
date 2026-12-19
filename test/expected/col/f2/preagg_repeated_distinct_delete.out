@@ -1,0 +1,11 @@
+\set ECHO none
+stored|t
+1000|one granule|t|t
+1000|current|t|t|t
+1000|one granule|t|t
+1000|current|t|t|t
+older section|t
+older read|t|t|t
+older refreshed|t|t|t|t
+1000|one granule|t|t
+1000|current|t|t|t

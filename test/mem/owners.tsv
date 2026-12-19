@@ -4830,6 +4830,8 @@ col/f2/preagg/distinct.c	allocate*2 loop	sift_preagg_distinct_add
 col/f2/preagg/distinct.c	loop	dist_probe sift_preagg_distinct_retract
 col/f2/preagg/distinct.c	loop*2	put_retracted
 col/f2/preagg/distinct.c	loop*3	sift_preagg_distinct_remap sift_preagg_distinct_write
+col/f2/preagg/distinct_read.c	loop	sift_preagg_distinct_unpack
+col/f2/preagg/distinct_read.c	loop*4	sift_preagg_dist_decode
 col/f2/preagg/elem.c	allocate loop*4	joint_fits_group
 col/f2/preagg/elem.c	loop	add_list_cubes add_map_row_cube add_map_row_dim_cubes best_nullflag_leaf cube_group1 date_time_leaf declared_meas dist_without_leaf group_has_buckets group_has_rollup is_primary_bucket_cube joint_prefix list_declared list_dims listed map_group pick_enum_leaf
 col/f2/preagg/elem.c	loop*11	sift_pag_add_map_row_cubes
@@ -4907,10 +4909,10 @@ col/f2/preagg/v2_read.c	allocate	borrow_cell_span sift_preagg_dist_span_read sif
 col/f2/preagg/v2_read.c	allocate loop*9	sift_preagg_v2_join
 col/f2/preagg/v2_read.c	allocate*2 loop*3	sift_preagg_part_open_embedded
 col/f2/preagg/v2_read.c	allocate*4 loop	preagg_gran_read_impl
-col/f2/preagg/v2_read.c	loop	check_granule_dir check_sketches sift_preagg_copy_sketches sift_preagg_cube_skipped_grans sift_preagg_distinct_unpack sift_preagg_v2_cells_fit
+col/f2/preagg/v2_read.c	loop	check_granule_dir check_sketches sift_preagg_copy_sketches sift_preagg_cube_skipped_grans sift_preagg_v2_cells_fit
 col/f2/preagg/v2_read.c	loop*2	copy_cells
 col/f2/preagg/v2_read.c	loop*3	sift_preagg_v2_copy_granule
-col/f2/preagg/v2_read.c	loop*4	check_cubes sift_preagg_dist_decode
+col/f2/preagg/v2_read.c	loop*4	check_cubes
 col/f2/preagg/v2_read.c	loop*5	sift_preagg_gran_dist_batch_read
 col/f2/preagg/v2_soa.c	allocate*3 loop*2	sift_preagg_soa_gran_lead_keys
 col/f2/preagg/v2_soa.c	allocate*3 loop*5	sift_soa_unpack_meas_stream

@@ -93,9 +93,4 @@ extern uint8 *sift_preagg_gran_dist_read(Relation rel, const SiftPreaggGran *gra
 extern void sift_preagg_gran_dist_batch_read(Relation rel, const SiftPreaggGran *gran,
 											 const SiftPreaggDistRef *const *refs, int n, const uint8 **out);
 
-/* The values of the set: the codes (U32_LIST, DICT_BM) or the integers (I64_LIST), ascending; at most cap of them, else cap + 1 */
-/* The same decoder on a compute thread: UINT32_MAX for a malformed list. */
-extern uint32 sift_preagg_dist_decode(const SiftPreaggDistRef *ref, const uint8 *bytes, int64 *out, uint32 cap);
-extern uint32 sift_preagg_dist_values(const SiftPreaggDistRef *ref, const uint8 *bytes, int64 *out, uint32 cap);
-
 #endif							/* SIFT_PREAGG_V2_READ_H */

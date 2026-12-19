@@ -102,7 +102,7 @@ $(OUT)/shred: $(OUT)/c/shred.o $(OBJ) $(DRIVER)
 # with the granule fixture and its storage stand-ins of test/unit/col/granule
 F2SRC    = col/fsst col/codec/a $(basename $(GRANULE_WRITE) $(GRANULE_READ) $(F2_CUBE_READ) $(PREAGG_SOA)) col/f2/del/delvec col/f2/del/delvec_delta col/f2/del/delvec_v2 col/f2/del/delvec_write \
            col/f2/del/delvec_append core/f2/col_delta/col_delta core/f2/col_delta/batch_enc col/f2/cube/tstride \
-           col/f2/part/format col/f2/part/read col/f2/part/sec_comp col/f2/preagg/v2_read col/skip/probe col/skip/build core/sbbf col/f2/aux_budget \
+           col/f2/part/format col/f2/part/read col/f2/part/sec_comp col/f2/preagg/v2_read col/f2/preagg/distinct_read col/skip/probe col/skip/build core/sbbf col/f2/aux_budget \
            col/granule/filter col/granule/filter_a col/granule/cfilt/cc col/granule/cfilt/kern col/granule/cfilt/simd_x86 col/granule/cfilt/simd_neon \
            col/f2/pred/pred col/f2/pred/ext col/arr_img core/f2/bitscatter \
            col/f2/cube/build_run col/f2/cube/part_contrib core/collation

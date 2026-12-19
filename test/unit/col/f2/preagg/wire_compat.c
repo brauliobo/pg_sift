@@ -920,7 +920,7 @@ test_compact_encoding(void)
 		if (sizes[s] == 1)
 			SIFT_CHECK(dr->mode == SIFT_PDIST_INLINE_I64 && dr->len == 0);
 		else
-			SIFT_CHECK(dr->mode == SIFT_PDIST_I64_DELTA_C && dr->len > 0);
+			SIFT_CHECK(dr->mode == (s == 1 ? SIFT_PDIST_I64_COUNTED : SIFT_PDIST_I64_DELTA_C) && dr->len > 0);
 		sift_part_buf_append(&raw_cells, cell, csize);
 		pfree(cell);
 	}
@@ -939,7 +939,7 @@ test_compact_encoding(void)
 		const SiftPreaggGroupHdr *gh = sift_pag_group(&cd, unpacked.data, (uint32) (s + 1));
 		const SiftPreaggDistRef *dr = sift_pag_bin_dist(&cd, gh, 0, 2);
 		int64	   *vals = palloc_array(int64, sizes[s]);
-		uint8	   *mult = palloc_array(uint8, sizes[s]);
+		uint32	   *mult = palloc_array(uint32, sizes[s]);
 		const uint8 *bytes = dr->len > 0 ? (const uint8 *) dist.data + dr->off : NULL;
 		uint32		n = sift_preagg_distinct_unpack(dr, bytes, vals, mult, (uint32) sizes[s]);
 

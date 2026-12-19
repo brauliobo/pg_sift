@@ -99,6 +99,7 @@ lookup-walk	src/agg/star/lazy_probe.c	shared_lookup	5dc1c6a94b38895f	At most SIF
 lookup-walk	src/agg/star/lazy_probe.c	shared_lookup	06cadd3866cae330	At most SIFT_STAR_MAX_PAY payload columns populated from the fetched heap tuple on cache upgrade.
 unclassified-walk	src/col/f2/agg/preagg_cost.c	plan_scan_quals	3840842e0c13e7da	One pass over the query scan quals to detect parameter references.
 unclassified-walk	src/col/f2/agg/preagg_cost.c	plan_scan_quals	ecd3746966d09d53	One pass over the query scan quals to substitute dummy parameter constants.
+nested-rescan	src/col/f2/preagg/delta.c	flush_dist_work	5cb5fffbefbcd4b8	Visits each distinct slot of each cell once: dw[c * nd + dslot] is a disjoint range per cell.
 nested-rescan	src/col/f2/preagg/delta.c	sift_preagg_v2_subtract	baad1ccd2dbb798e	Each row initializes exactly SIFT_PREAGG_MAX_DIMS offsets.
 nested-rescan	src/agg/filter/eval.c	sift_clause_eval	cec9aef1489aa1c5	One pass over at most SIFT_VEC_LEN / 64 bitmask words per predicate in the filter clause.
 nested-rescan	src/agg/group/gid_fold.c	group_compact_gid_fold	eb5937abeda12422	One pass over at most ng <= SIFT_VEC_LEN distinct groups in the current vector.
@@ -113,7 +114,7 @@ lookup-walk	src/col/f2/agg/two_preagg_comp.c	lookup_common_distinct	bc3aa66750b2
 lookup-walk	src/col/f2/agg/two_preagg_shared_run.c	shared_probe_granule_cb	448e56bfea73be76	One pass over statement arms at initial granule probe.
 lookup-walk	src/col/f2/agg/unnest/two_stream.c	find_cell	1138847b1dee2c59	One-time hash table populate when cell count reaches STREAM_HASH_MIN (16).
 unclassified-walk	src/col/f2/agg/unnest/two_stream.c	sift_two_stream_can_add	3ad311f3fedb371d	Bounded by at most 32 UNION ALL arms in a Two-Level Aggregate.
-unbounded-loop	src/col/f2/agg/two_preagg_shared.c	two_preagg_pull	64b8266a23cbd5eb	Iterates once per raw star partition returned by sift_agg_star_next_raw.
+unbounded-loop	src/col/f2/agg/two_preagg_shared.c	two_preagg_pull	06bbf9ba277cefad	Iterates once per raw star partition returned by sift_agg_star_next_raw.
 unbounded-retry	src/col/f2/sink/ext.c	advance	fc2405f136a77429	Advances monotonically over partitions, parts, slabs, and granules of the plan snapshot.
 unbounded-loop	src/col/f2/sink/ext.c	sift_f2_pull_next	c4722be30492e0e0	Each pass consumes one slice of the granule (p->off grows by cnt) or advances the host, which ends at the last granule.
 nested-rescan	src/col/f2/agg/unnest/two_stream_outer.c	emit_table	e81198c07e57527c	One pass over nvalues <= STREAM_VALUES, flushing in SIFT_VEC_LEN batches.

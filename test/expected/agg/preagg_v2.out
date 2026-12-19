@@ -453,9 +453,9 @@ SELECT 'vacuum: the 35 dead rows are subtracted' AS churn, * FROM churn_checks()
 (5 rows)
 
 SELECT delta_granules('SELECT status, count(*), sum(qty4), sum(price) FROM churn GROUP BY status') > 0 AS corrected_from_the_cube,
-	   delta_granules('SELECT status, count(*), count(DISTINCT ref) FROM churn GROUP BY status') = 0 AS distinct_is_not_corrected;
- corrected_from_the_cube | distinct_is_not_corrected 
--------------------------+---------------------------
+	   delta_granules('SELECT status, count(*), count(DISTINCT ref) FROM churn GROUP BY status') > 0 AS distinct_corrected_from_the_cube;
+ corrected_from_the_cube | distinct_corrected_from_the_cube 
+-------------------------+----------------------------------
  t                       | t
 (1 row)
 

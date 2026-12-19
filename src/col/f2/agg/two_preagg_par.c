@@ -9,6 +9,7 @@
 #include "agg/vexpr/str.h"
 #include "agg/settings.h"
 #include "col/f2/agg/two_preagg_int.h"
+#include "col/f2/preagg/distinct.h"
 #include "core/hash.h"
 #include "core/memtrack.h"
 #include "col/f2/agg/two_keys.h"

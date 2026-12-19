@@ -15,6 +15,7 @@
 #include "col/f2/agg/two_preagg.h"
 #include "col/f2/agg/two_preagg_derived.h"
 #include "col/f2/agg/two_preagg_shared_int.h"
+#include "col/f2/preagg/distinct.h"
 #include "col/f2/preagg/v2_soa.h"
 #include "core/hash.h"
 #include "core/memtrack.h"
@@ -71,6 +72,7 @@ two_preagg_dist_capacity(const SiftPreaggDistRef *ref)
 			return 1;
 		case SIFT_PDIST_I64_DELTA:
 		case SIFT_PDIST_I64_DELTA_C:
+		case SIFT_PDIST_I64_COUNTED:
 			return ref->count != 0 ? ref->count : Min(ref->len, SIFT_PAG_DIST_PACKED_MAX);
 		case SIFT_PDIST_I64_FIXED:
 			return Min(ref->len / sizeof(int64), SIFT_PAG_DIST_PACKED_MAX);

@@ -279,6 +279,7 @@ check_dist_set(const SiftAuxPart *p, const SiftPreaggDistRef *ref, const uint8 *
 		case SIFT_PDIST_I64_DELTA:
 		case SIFT_PDIST_I64_FIXED:
 		case SIFT_PDIST_I64_DELTA_C:
+		case SIFT_PDIST_I64_COUNTED:
 			return n == 0 && sift_preagg_distinct_unpack(ref, set, NULL, NULL, 0) != UINT32_MAX ? NULL :
 				"a packed set of distinct values is not a sorted integer set";
 		case SIFT_PDIST_I64_LIST:

@@ -1,8 +1,9 @@
 /*
  * test/unit/col/f2/preagg/distinct.c - col/f2/preagg/distinct.c: an integer set of distinct values reads back as written at every size up to
  * SIFT_PAG_DIST_PACKED_MAX, and taking the values of deleted rows from it (sift_preagg_distinct_retract) leaves exactly the set a build of the
- * rows left writes, byte for byte, over random sequences of deletions checked against a multiset; values not in the set, or taken more
- * often than they are held, refuse; a value held three times or more keeps an unknown multiplicity after a take, which the result says.
+ * rows left writes, byte for byte, over random sequences of deletions checked against a multiset, with exact multiplicities of any size;
+ * values not in the set, or taken more often than they are held, refuse; in a set of the older 2-bit layout a value held three times or
+ * more keeps an unknown multiplicity after a take, which the result says.
  */
 #include "postgres.h"
 
@@ -15,7 +16,7 @@ typedef struct Member
 {
 	int64		value;
 	uint32		count;			/* rows holding the value */
-	bool		touched;		/* a take left its multiplicity unknown */
+	bool		touched;		/* a 2-bit set held it three times or more: its multiplicity is not known */
 } Member;
 
 static uint64 rng = 0x5eed;
@@ -35,7 +36,7 @@ member_cmp(const void *a, const void *b)
 	return (x->value > y->value) - (x->value < y->value);
 }
 
-/* n members, ascending: dense runs or values spread over all of int64, multiplicities 1 to 5 */
+/* n members, ascending: dense runs or values spread over all of int64, multiplicities mostly 1 to 5, some up to 300 */
 static Member *
 random_members(uint32 n)
 {
@@ -46,7 +47,7 @@ random_members(uint32 n)
 	for (uint32 i = 0; i < n; i++)
 	{
 		at += spread ? (int64) (sift_splitmix_next(&rng) >> 20) + 1 : 1 + rnd(3);
-		m[i] = (Member) {.value = spread && i == 0 ? -at : at,.count = 1 + (rnd(4) == 0 ? rnd(5) : 0)};
+		m[i] = (Member) {.value = spread && i == 0 ? -at : at,.count = 1 + (rnd(4) == 0 ? rnd(5) : 0) + (rnd(64) == 0 ? rnd(300) : 0)};
 	}
 	qsort(m, n, sizeof(*m), member_cmp);
 	return m;
@@ -87,21 +88,21 @@ bytes_of(const SiftPartBuf *buf, const SiftPreaggDistRef *ref)
 	return ref->len > 0 ? (const uint8 *) buf->data + ref->off : NULL;
 }
 
-/* The set holds exactly the members, each with its multiplicity saturated at 3 */
+/* The set holds exactly the members, each with its multiplicity */
 static bool
 holds(const SiftPreaggDistRef *ref, const uint8 *bytes, const Member *m, uint32 n)
 {
 	SiftPreaggDistIter it;
 	uint32		i = 0;
 	int64		v;
-	uint8		mult;
+	uint32		mult;
 
 	if (n == 0)
 		return ref->mode == SIFT_PDIST_EMPTY;
 	if (!sift_preagg_dist_iter_init(&it, ref, bytes))
 		return false;
 	while (sift_preagg_dist_iter_next(&it, &v, &mult))
-		if (i == n || v != m[i].value || mult != (m[i].touched ? 3 : Min(m[i].count, 3)))
+		if (i == n || v != m[i].value || mult != (m[i].touched ? SIFT_PDIST_MULT_SAT : m[i].count))
 			return false;
 		else
 			i++;
@@ -127,24 +128,18 @@ i64_cmp(const void *a, const void *b)
 	return (x > y) - (x < y);
 }
 
-static uint32
-code(const Member *m)
-{
-	return Min(m->count, 3);
-}
-
 /*
  * One deletion of random rows: the values taken by the rows, once each, against the multiset m. One time in sixteen it also takes a value
- * the set does not hold, or one more time than a multiplicity below 3 allows, and the take must refuse and leave m alone.
+ * the set does not hold, or one more time than its multiplicity allows, and the take must refuse and leave m alone.
  */
 static void
-delete_rows(SiftPartBuf *cur, SiftPreaggDistRef *ref, Member *m, uint32 *n, bool *saturated)
+delete_rows(SiftPartBuf *cur, SiftPreaggDistRef *ref, Member *m, uint32 *n)
 {
 	uint32	   *k = palloc0_array(uint32, *n);
-	int64	   *taken = palloc_array(int64, 2 * 8 + 4);
-	uint32		nt = 0;
 	const uint32 bad = rnd(16) == 0 ? 1 + rnd(2) : 0;
-	bool		expect_sat = false;
+	const uint32 over = bad == 2 ? rnd(*n) : 0;
+	int64	   *taken = palloc_array(int64, 2 * 8 + 1 + (bad == 2 ? m[over].count + 1 : 0));
+	uint32		nt = 0;
 	bool		sat = false;
 	bool		ok;
 	SiftPartBuf out = {0};
@@ -154,7 +149,7 @@ delete_rows(SiftPartBuf *cur, SiftPreaggDistRef *ref, Member *m, uint32 *n, bool
 	for (uint32 pick = 1 + rnd(Min(*n, 8)); pick > 0; pick--)
 	{
 		const uint32 i = rnd(*n);
-		const uint32 room = (code(&m[i]) == 3 ? 2 : m[i].count) - k[i];
+		const uint32 room = m[i].count - k[i];
 		const uint32 take = room == 0 ? 0 : 1 + rnd(Min(room, 2));
 
 		for (uint32 c = 0; c < take; c++)
@@ -164,44 +159,35 @@ delete_rows(SiftPartBuf *cur, SiftPreaggDistRef *ref, Member *m, uint32 *n, bool
 	if (bad == 1)
 		taken[nt++] = m[*n - 1].value + 1;
 	else if (bad == 2)
-	{
-		const uint32 i = rnd(*n);
-
-		for (uint32 c = k[i]; c <= (code(&m[i]) == 3 ? 2 : m[i].count); c++)
-			taken[nt++] = m[i].value;
-	}
+		for (uint32 c = k[over]; c <= m[over].count; c++)
+			taken[nt++] = m[over].value;
 	qsort(taken, nt, sizeof(int64), i64_cmp);
 	ok = sift_preagg_distinct_retract(&out, ref, bytes_of(cur, ref), taken, nt, &kept, &sat);
 	SIFT_CHECKF(ok == (bad == 0), "a take %s", bad == 1 ? "of a value not held must refuse" : bad == 2 ? "past a multiplicity must refuse" : "of held rows applies");
 	if (ok && bad == 0)
 	{
+		SiftPartBuf fresh = {0};
+		SiftPreaggDistRef rebuilt;
+
 		for (uint32 i = 0; i < *n; i++)
 		{
-			expect_sat |= k[i] > 0 && code(&m[i]) == 3;
-			m[i].touched |= k[i] > 0 && code(&m[i]) == 3;
 			m[i].count -= k[i];
 			if (m[i].count > 0)
 				m[live++] = m[i];
 		}
 		*n = live;
-		SIFT_CHECKF(sat == expect_sat, "a take from a value held three times or more says so (%d, %d)", sat, expect_sat);
+		rebuilt = build(&fresh, m, *n);
+		SIFT_CHECKF(!sat, "a take from a set of exact multiplicities leaves them exact");
 		SIFT_CHECKF(holds(&kept, bytes_of(&out, &kept), m, *n), "the set left holds the rows left (%u values)", *n);
-		if (!sat)
-		{
-			SiftPartBuf fresh = {0};
-			const SiftPreaggDistRef rebuilt = build(&fresh, m, *n);
-
-			SIFT_CHECKF(same_set(&out, &kept, &fresh, &rebuilt), "the set left is the set a build of the rows left writes (%u values)", *n);
-		}
+		SIFT_CHECKF(same_set(&out, &kept, &fresh, &rebuilt), "the set left is the set a build of the rows left writes (%u values)", *n);
 		*cur = out;
 		*ref = kept;
-		*saturated = sat;
 	}
 	pfree(taken);
 	pfree(k);
 }
 
-/* Deletes random rows until the set is empty or a take leaves a multiplicity unknown */
+/* Deletes random rows until the set is empty */
 static void
 delete_sequence(uint32 size)
 {
@@ -209,15 +195,14 @@ delete_sequence(uint32 size)
 	SiftPartBuf cur = {0};
 	SiftPreaggDistRef ref = build(&cur, m, size);
 	uint32		n = size;
-	bool		saturated = false;
 
 	SIFT_CHECKF(holds(&ref, bytes_of(&cur, &ref), m, n), "size %u: a built set reads back", size);
-	for (int round = 0; n > 0 && !saturated && round < 64; round++)
-		delete_rows(&cur, &ref, m, &n, &saturated);
+	for (int round = 0; n > 0 && round < 64; round++)
+		delete_rows(&cur, &ref, m, &n);
 	pfree(m);
 }
 
-/* A list of the older in-memory layout: values, then 2-bit multiplicities */
+/* A list of the older 2-bit layout: values, then multiplicities 1, 2 and 3 for three or more */
 static void
 test_list_layout(void)
 {
@@ -238,6 +223,29 @@ test_list_layout(void)
 			   holds(&kept, bytes_of(&out, &kept), left, lengthof(left)));
 	SIFT_CHECK(!sift_preagg_distinct_retract(&out, &ref, bytes, three, lengthof(three), &kept, &sat));
 	SIFT_CHECK(!sift_preagg_distinct_retract(&out, &ref, bytes, absent, lengthof(absent), &kept, &sat));
+}
+
+/* A single int32 value is inline while its multiplicity is below the 2-bit code 3, else a counted set; counts past one byte round trip */
+static void
+test_single(void)
+{
+	Member		twice[] = {{-7, 2}};
+	Member		thrice[] = {{-7, 3}};
+	Member		many[] = {{5, 300}, {9, 1}};
+	const int64 one[] = {-7};
+	SiftPartBuf buf = {0},
+				out = {0};
+	SiftPreaggDistRef ref = build(&buf, twice, 1),
+				kept;
+	bool		sat = false;
+
+	SIFT_CHECK(ref.mode == SIFT_PDIST_INLINE_I64 && ref.count == 2 && holds(&ref, NULL, twice, 1));
+	ref = build(&buf, thrice, 1);
+	SIFT_CHECK(ref.mode == SIFT_PDIST_I64_COUNTED && holds(&ref, bytes_of(&buf, &ref), thrice, 1));
+	SIFT_CHECK(sift_preagg_distinct_retract(&out, &ref, bytes_of(&buf, &ref), one, 1, &kept, &sat) && !sat &&
+			   kept.mode == SIFT_PDIST_INLINE_I64 && kept.count == 2);
+	ref = build(&buf, many, 2);
+	SIFT_CHECK(ref.mode == SIFT_PDIST_I64_COUNTED && holds(&ref, bytes_of(&buf, &ref), many, 2));
 }
 
 /* The last value leaves an empty set; one value outside int32 stays a packed set */
@@ -267,10 +275,11 @@ main(void)
 
 	pgshim_keep();
 	test_list_layout();
+	test_single();
 	test_edges();
 	for (int s = 0; s < lengthof(sizes); s++)
 		for (int trial = 0; trial < 8; trial++)
 			delete_sequence(sizes[s]);
-	printf("distinct sets: round trip to 8192 values, retraction equals a rebuild of the rows left\n");
+	printf("distinct sets: round trip to 8192 values with exact multiplicities, retraction equals a rebuild of the rows left\n");
 	return sift_check_summary();
 }

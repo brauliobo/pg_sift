@@ -1,7 +1,7 @@
 -- Delta-subtraction preagg unlocks on Format 2.0:
 --   1. Finite float_sum compensated subtraction (and NaN/Inf and agg_exact_float fallbacks)
 --   2. map_dim >= 0 JSONB map-key / dimension-grouped delta subtraction
---   3. 2-bit saturating multiplicity in SIFT_PDIST_I64_LIST (<= 64 distinct values)
+--   3. Exact multiplicity in small integer distinct sets (<= 64 distinct values)
 --   4. SIFT_GVIS_PER_ROW (unsettled inserter XIDs alongside dead rows) delta subtraction
 CREATE EXTENSION dblink;
 SET client_min_messages = warning;
@@ -86,7 +86,7 @@ DELETE FROM events_map WHERE id = 16;
 VACUUM (INDEX_CLEANUP ON) events_map;
 SELECT 'map_dim1_minmax_repeated_extreme' AS label, * FROM check_delta($q$SELECT dim1_id, min((metrics->>'k1')::float8), max((metrics->>'k1')::float8), count(*) FROM events_map WHERE dim1_id = 1 GROUP BY dim1_id$q$);
 
--- 3. 2-bit saturating multiplicity in small SIFT_PDIST_I64_LIST cells
+-- 3. Exact multiplicity in small integer distinct sets
 CREATE TABLE entities (id int, dim1_id int, entity_id int) WITH (autovacuum_enabled = false);
 INSERT INTO entities
 SELECT i, i % 4,
@@ -104,7 +104,7 @@ SELECT 'dist_mult1_removed' AS label, * FROM check_delta('SELECT dim1_id, count(
 
 DELETE FROM entities WHERE id IN (8, 16);
 VACUUM (INDEX_CLEANUP ON) entities;
-SELECT 'dist_mult2_and_sat_retained' AS label, * FROM check_delta('SELECT dim1_id, count(DISTINCT entity_id), count(*) FROM entities GROUP BY dim1_id');
+SELECT 'dist_mult2_and_mult4_retained' AS label, * FROM check_delta('SELECT dim1_id, count(DISTINCT entity_id), count(*) FROM entities GROUP BY dim1_id');
 
 DELETE FROM entities WHERE id = 12;
 VACUUM (INDEX_CLEANUP ON) entities;
@@ -112,7 +112,7 @@ SELECT 'dist_mult2_exhausted' AS label, * FROM check_delta('SELECT dim1_id, coun
 
 DELETE FROM entities WHERE id IN (20, 24);
 VACUUM (INDEX_CLEANUP ON) entities;
-SELECT 'dist_sat_multi_delete_fallback' AS label, * FROM check_delta('SELECT dim1_id, count(DISTINCT entity_id), count(*) FROM entities GROUP BY dim1_id');
+SELECT 'dist_mult4_multi_delete' AS label, * FROM check_delta('SELECT dim1_id, count(DISTINCT entity_id), count(*) FROM entities GROUP BY dim1_id');
 
 -- 4. SIFT_GVIS_PER_ROW (unsettled inserter XIDs alongside dead rows) on sift_table
 CREATE TABLE facts_tbl (id int PRIMARY KEY, dim1_id int, entity_id int, val_i int8, val_f float8)

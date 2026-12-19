@@ -123,7 +123,7 @@ check_gran(const SiftPreaggPart *pp, uint32 g, uint32 copies)
 	const SiftPreaggDistRef *ref;
 	uint8 *bytes;
 	int64 decoded[2];
-	uint8 mult[2];
+	uint32 mult[2];
 
 	sift_preagg_gran_read(NULL, pp, 0, g, &gran);
 	SIFT_CHECK(gran.ncells == 2);
@@ -363,7 +363,8 @@ check_distinct_overflow(void)
 		SIFT_CHECK(sift_pag_bins(cd, row)->n[i] == 66);
 		SIFT_CHECK(sift_pag_bin_dist(cd, row, 0, i)->mode == SIFT_PDIST_OVERFLOW);
 		SIFT_CHECK(sift_pag_bin_dist(cd, row, 1, i)->mode == SIFT_PDIST_INLINE_I64 ||
-				   sift_pag_bin_dist(cd, row, 1, i)->mode == SIFT_PDIST_I64_DELTA_C);
+				   sift_pag_bin_dist(cd, row, 1, i)->mode == SIFT_PDIST_I64_DELTA_C ||
+				   sift_pag_bin_dist(cd, row, 1, i)->mode == SIFT_PDIST_I64_COUNTED);
 	}
 }
 

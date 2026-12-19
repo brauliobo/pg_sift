@@ -446,7 +446,7 @@ sift_preagg_cell_pack(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *gr
 					sift_pag_put_u8(out, mode);
 					sift_pag_put_varint(out, dr->off);
 					sift_pag_put_varint(out, dr->len);
-					if (mode == SIFT_PDIST_I64_LIST || mode == SIFT_PDIST_I64_DELTA_C)
+					if (mode == SIFT_PDIST_I64_LIST || mode == SIFT_PDIST_I64_DELTA_C || mode == SIFT_PDIST_I64_COUNTED)
 						sift_pag_put_u8(out, dr->count);
 				}
 			}
@@ -552,7 +552,7 @@ sift_preagg_cell_unpack_compact(const SiftPreaggCubeDesc *cd, SiftSpan *sp, void
 						!sift_span_try_read_varint32(sp, &len32) || len32 > UINT16_MAX)
 						return false;
 					dr->len = (uint16) len32;
-					if (mode == SIFT_PDIST_I64_LIST || mode == SIFT_PDIST_I64_DELTA_C)
+					if (mode == SIFT_PDIST_I64_LIST || mode == SIFT_PDIST_I64_DELTA_C || mode == SIFT_PDIST_I64_COUNTED)
 					{
 						if (!sift_span_try_read_u8(sp, &dr->count))
 							return false;

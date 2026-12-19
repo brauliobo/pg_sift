@@ -8,6 +8,7 @@
 #include "agg/gen/gen.h"
 #include "agg/vexpr/str.h"
 #include "col/f2/agg/preagg_internal.h"
+#include "col/f2/preagg/distinct.h"
 #include "col/f2/preagg/sketch.h"
 
 /* ---- cells to states ---- */

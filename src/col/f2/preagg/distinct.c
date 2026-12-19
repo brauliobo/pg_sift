@@ -4,11 +4,18 @@
 #include "core/hash.h"
 #include "core/varint.h"
 
-/* Integer sets store values, saturated multiplicities, then the hash slots of packed sets. */
-static inline uint8 *
+/* Integer sets store values, multiplicities, then the hash slots of packed sets. */
+static inline uint32 *
 dist_mult(const SiftPreaggDistinct *a)
 {
-	return (uint8 *) (a->vals + a->cap);
+	return (uint32 *) (a->vals + a->cap);
+}
+
+/* A multiplicity plus another, three or more not known when either is */
+static inline uint32
+mult_add(uint32 a, uint32 b)
+{
+	return a >= SIFT_PDIST_MULT_SAT - b ? SIFT_PDIST_MULT_SAT : a + b;
 }
 
 static uint16 *
@@ -33,12 +40,12 @@ static void
 dist_grow(SiftPreaggDistinct *a)
 {
 	const uint16 cap = a->cap == 0 ? 4 : a->cap * 2;
-	int64	   *vals = palloc((Size) cap * (sizeof(int64) + 1 + (a->packed ? 2 * sizeof(uint16) : 0)));
+	int64	   *vals = palloc((Size) cap * (sizeof(int64) + sizeof(uint32) + (a->packed ? 2 * sizeof(uint16) : 0)));
 
 	if (a->n > 0)
 	{
 		memcpy(vals, a->vals, (Size) a->n * sizeof(int64));
-		memcpy(vals + cap, dist_mult(a), a->n);
+		memcpy(vals + cap, dist_mult(a), (Size) a->n * sizeof(uint32));
 		pfree(a->vals);
 	}
 	a->vals = vals;
@@ -54,7 +61,7 @@ dist_grow(SiftPreaggDistinct *a)
 }
 
 void
-sift_preagg_distinct_add(SiftPreaggDistinct *a, int64 v, const SiftDictEnc *dict, uint8 count)
+sift_preagg_distinct_add(SiftPreaggDistinct *a, int64 v, const SiftDictEnc *dict, uint32 count)
 {
 	uint32 pos = 0;
 	uint32 slot = 0;
@@ -92,7 +99,7 @@ sift_preagg_distinct_add(SiftPreaggDistinct *a, int64 v, const SiftDictEnc *dict
 			pos++;
 	if (pos < a->n)
 	{
-		dist_mult(a)[pos] = Min(3, dist_mult(a)[pos] + count);
+		dist_mult(a)[pos] = mult_add(dist_mult(a)[pos], count);
 		return;
 	}
 	if (a->n == (a->packed ? SIFT_PAG_DIST_PACKED_MAX : SIFT_PAG_DIST_LIST_MAX))
@@ -115,7 +122,7 @@ sift_preagg_distinct_add(SiftPreaggDistinct *a, int64 v, const SiftDictEnc *dict
 typedef struct DistItem
 {
 	int64 value;
-	uint8 count;
+	uint32 count;
 } DistItem;
 
 static int
@@ -141,25 +148,32 @@ set_flush_mult(SiftPreaggSetWriter *w)
 }
 
 void
-sift_preagg_set_put(SiftPreaggSetWriter *w, int64 value, uint8 mult)
+sift_preagg_set_put(SiftPreaggSetWriter *w, int64 value, uint32 mult)
 {
 	const uint32 i = w->i++;
 
-	Assert(i == 0 || value > w->last);
+	Assert((i == 0 || value > w->last) && mult != 0);
 	if (w->pass == 0)
 	{
 		w->delta_bytes += sift_varint_len(i == 0 ? sift_zigzag(value) : (uint64) value - (uint64) w->last);
+		w->mult_bytes += mult == SIFT_PDIST_MULT_SAT ? 0 : sift_varint_len(mult);
 		w->all_one &= mult == 1;
+		w->saturated |= mult == SIFT_PDIST_MULT_SAT;
 		w->first_mult = i == 0 ? mult : w->first_mult;
 		w->n++;
 	}
-	else if (w->pass == 1 && w->fixed)
-		sift_part_buf_append(w->dist, &value, sizeof(value));
 	else if (w->pass == 1)
-		sift_pag_put_varint(w->dist, i == 0 ? sift_zigzag(value) : (uint64) value - (uint64) w->last);
+	{
+		if (w->fixed)
+			sift_part_buf_append(w->dist, &value, sizeof(value));
+		else
+			sift_pag_put_varint(w->dist, i == 0 ? sift_zigzag(value) : (uint64) value - (uint64) w->last);
+		if (w->ref.mode == SIFT_PDIST_I64_COUNTED)
+			sift_pag_put_varint(w->dist, mult);
+	}
 	else
 	{
-		w->mbits |= (uint8) (mult << ((i & 3) * 2));
+		w->mbits |= (uint8) (Min(mult, 3) << ((i & 3) * 2));
 		if ((i & 3) == 3)
 			set_flush_mult(w);
 	}
@@ -180,7 +194,8 @@ bool
 sift_preagg_set_next_pass(SiftPreaggSetWriter *w)
 {
 	const uint32 fixed_bytes = w->n * (uint32) sizeof(int64);
-	const uint32 nmult = w->all_one ? 0 : (w->n + 3) / 4;
+	const bool	two_bit = w->saturated || w->all_one;
+	const uint32 nmult = w->all_one ? 0 : two_bit ? (w->n + 3) / 4 : w->mult_bytes;
 	uint8		hdr;
 
 	w->i = 0;
@@ -193,18 +208,19 @@ sift_preagg_set_next_pass(SiftPreaggSetWriter *w)
 	if (w->pass == 1)
 	{
 		w->pass = 2;
-		return nmult != 0 || set_finish(w, SIFT_PDIST_I64_DELTA_C);
+		return (w->ref.mode == SIFT_PDIST_I64_DELTA_C && nmult != 0) || set_finish(w, w->ref.mode);
 	}
 	if (w->n == 0)
 		return set_finish(w, SIFT_PDIST_EMPTY);
-	if (w->n == 1 && w->first >= INT32_MIN && w->first <= INT32_MAX)
+	if (w->n == 1 && w->first >= INT32_MIN && w->first <= INT32_MAX && (w->first_mult <= 2 || w->saturated))
 	{
-		w->ref = (SiftPreaggDistRef) {.off = (uint32) (int32) w->first,.mode = SIFT_PDIST_INLINE_I64,.count = w->first_mult};
+		w->ref = (SiftPreaggDistRef) {.off = (uint32) (int32) w->first,.mode = SIFT_PDIST_INLINE_I64,.count = (uint8) Min(w->first_mult, 3)};
 		return false;
 	}
 	w->fixed = fixed_bytes < w->delta_bytes;
 	if (1 + (w->n > 63 ? sift_varint_len(w->n) : 0) + (uint64) Min(fixed_bytes, w->delta_bytes) + nmult > UINT16_MAX)
 		return set_finish(w, SIFT_PDIST_OVERFLOW);
+	w->ref.mode = two_bit ? SIFT_PDIST_I64_DELTA_C : SIFT_PDIST_I64_COUNTED;
 	hdr = (w->all_one ? SIFT_PDIST_C_ALL_ONE : 0) | (w->fixed ? SIFT_PDIST_C_FIXED : 0) | (uint8) (w->n <= 63 ? (w->n << 2) : 0);
 	sift_part_buf_append(w->dist, &hdr, 1);
 	if (w->n > 63)
@@ -242,7 +258,7 @@ put_retracted(SiftPreaggSetWriter *out, const SiftPreaggDistRef *ref, const uint
 	SiftPreaggDistIter it;
 	uint32		t = 0;
 	int64		v;
-	uint8		m;
+	uint32		m;
 
 	if (!sift_preagg_dist_iter_init(&it, ref, bytes))
 		return false;
@@ -252,7 +268,7 @@ put_retracted(SiftPreaggSetWriter *out, const SiftPreaggDistRef *ref, const uint
 
 		for (; t < ntaken && taken[t] == v; t++)
 			k++;
-		if (m == 3 && k > 0)
+		if (m == SIFT_PDIST_MULT_SAT && k > 0)
 		{
 			*saturated = true;
 			if (k > 2)

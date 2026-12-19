@@ -1,10 +1,10 @@
 /*
- * test/unit/col/f2/preagg/dist_values.c - col/f2/preagg/v2_read.c: sift_preagg_dist_values writes at most cap values of a set of distinct values and answers more than cap when the set
+ * test/unit/col/f2/preagg/dist_values.c - col/f2/preagg/distinct_read.c: sift_preagg_dist_values writes at most cap values of a set of distinct values and answers more than cap when the set
  * holds more (its reader then scans the granule), in every mode; a list of 64-bit values whose count is past the budget of a list or past its bytes is corrupt data, never an empty set.
  */
 #include "postgres.h"
 
-#include "col/f2/preagg/v2.h"
+#include "col/f2/preagg/distinct.h"
 #include "test/common/pgshim.h"
 #include "test/common/check.h"
 
