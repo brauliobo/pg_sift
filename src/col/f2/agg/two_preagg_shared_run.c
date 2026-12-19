@@ -586,16 +586,14 @@ shared_rollup_worth_stored(const TwoSharedScan *sh, Relation heap, Relation inde
 	for (int i = 0; i < sh->narms; i++)
 	{
 		const double w = arm_decode_work(&sh->ctxs[i], stats, nstats, star_sel, month_share, &read[i]);
-		bool		seen = false;
 
-		for (int j = 0; j < i && !seen; j++)
-			seen = read[j] == read[i];
 		if (read[i] == NULL)
 			streamed = 1.0;
 		else
+		{
 			decode_work += w;
-		if (read[i] != NULL && !seen)
 			pages += read[i]->nblocks * stored_share(read[i], month_share);
+		}
 	}
 	if (sh->deferred_stream && window_days > 0.0)
 		streamed = Max(streamed, 1.0 - full_days / window_days);
