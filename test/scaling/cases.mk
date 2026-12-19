@@ -1,7 +1,7 @@
 # The cases of runner.c (CASES) and the sources of src/ they run (TARGETS): both are compiled with the coverage instrumentation.
 CASES   = cases/cache_eviction.c cases/card.c cases/cube.c cases/fact_slots.c cases/inset.c cases/months.c cases/pack.c cases/plan.c cases/qset.c cases/regex.c cases/stream.c cases/topn.c cases/negative.c
 TARGETS = $(SRC)/core/cache_lru.c $(SRC)/core/cache_slot.c $(SRC)/agg/topn/tourn.c $(SRC)/agg/inset/filter.c $(SRC)/col/f2/cube/cube.c $(SRC)/col/f2/cube/dim.c $(SRC)/col/f2/compact/plan.c $(SRC)/agg/cost/card_est.c $(SRC)/agg/stream_exec.c
-PREAGG_SRCS = v2.c v2_read.c engine.c distinct.c delta.c v2_soa.c v2_soa_pack.c v2_soa_codec.c v2_soa_float.c v2_soa_fact.c sketch.c
+PREAGG_SRCS = v2.c v2_read.c engine.c distinct.c delta.c v2_soa.c v2_soa_pack.c v2_soa_codec.c v2_soa_float.c v2_soa_prune.c v2_soa_fact.c sketch.c
 TARGETS += $(addprefix $(SRC)/col/f2/preagg/,$(PREAGG_SRCS)) $(SRC)/col/hll.c $(SRC)/col/kll.c
 $(addprefix $(OUT)/src/col/f2/preagg/,$(PREAGG_SRCS:.c=.o)): CFLAGS += -Dpalloc=fact_palloc -Dpalloc0=fact_palloc0 -Dpalloc_mul=fact_palloc_mul -Dpalloc0_mul=fact_palloc0_mul -Drepalloc=fact_repalloc -Dpfree=fact_pfree -DMemoryContextAlloc=fact_mcxt_alloc -DMemoryContextAllocZero=fact_mcxt_alloc0
 # the host layer of the SQLite and MariaDB ports: its own host.h, not the one of the extension
