@@ -47,7 +47,7 @@ areas_sql_consumers() {
 	fi
 	[[ -z $consumers ]] || printf '^installcheck-(%s)$\n' "$(paste -sd'|' - <<<"$consumers")"
 }
-areas_regex() {
+_areas_regex_into() {
 	local f row hit out=() AREA_JOBS AREA_OWNER_MODE=0 sql_rx
 	local -A seen=()   # a diff of hundreds of files would repeat each row hundreds of times: the workflow output limit is 1 MB
 	local -a AREA_CAPTURES
@@ -65,8 +65,9 @@ areas_regex() {
 	sql_rx=$(areas_sql_consumers "$@") || return 1
 	[[ -z $sql_rx || -n ${seen[$sql_rx]:-} ]] || { seen[$sql_rx]=1; out+=("$sql_rx"); }
 	local IFS='|'
-	echo "^\$${out[*]:+|${out[*]-}}"
+	_AREA_OUT="^\$${out[*]:+|${out[*]-}}"
 }
+areas_regex() { local _AREA_OUT; _areas_regex_into "$@" || return 1; printf '%s\n' "$_AREA_OUT"; }
 # areas_unmatched FILE...: the files that no row matches, found with the paths of all rows as one ERE in one grep (areas_regex runs every row on every file, which a map of
 # every tracked file makes 400,000 matches; a bash =~ per file took 19 s on the tree)
 areas_unmatched() {
@@ -85,7 +86,7 @@ areas_invalid() {
 }
 # areas_fast_regex FILE...: areas_regex, except that a file a `fast:` row matches runs only the jobs of that row (the tests of its own area, not of the
 # stack above it); the other files run what areas_regex gives them
-areas_fast_regex() {
+_areas_fast_regex_into() {
 	local f row hit out=() fast_sql=() AREA_JOBS AREA_OWNER_MODE=0 alt sql_rx
 	local -A seen=()   # the same: a branch of hundreds of files made 134 KB, past the 128 KB limit of one argument of the jq call that builds the matrix
 	local -a AREA_CAPTURES
@@ -101,7 +102,9 @@ areas_fast_regex() {
 			break
 		done
 		[[ -n $hit ]] && continue
-		alt=$(areas_regex "$f") || return 1
+		local _AREA_OUT
+		_areas_regex_into "$f" || return 1
+		alt=$_AREA_OUT
 		[[ -n ${seen[$alt]:-} ]] || { seen[$alt]=1; out+=("$alt"); }
 	done
 	if (( ${#fast_sql[@]} )); then
@@ -109,8 +112,9 @@ areas_fast_regex() {
 		[[ -z $sql_rx || -n ${seen[$sql_rx]:-} ]] || { seen[$sql_rx]=1; out+=("$sql_rx"); }
 	fi
 	local IFS='|'
-	echo "^\$${out[*]:+|${out[*]-}}"
+	_AREA_OUT="^\$${out[*]:+|${out[*]-}}"
 }
+areas_fast_regex() { local _AREA_OUT; _areas_fast_regex_into "$@" || return 1; printf '%s\n' "$_AREA_OUT"; }
 # One batch: jobs on NUL-delimited stdin, paths in argv, owner keys before --. The owners of each path are printed one a line, then a line `--`.
 areas_owners() {
 	local -a AREA_OWNERS=() AREA_CAPTURES JOBS=()
@@ -142,9 +146,26 @@ areas_owners() {
 	return 0
 }
 areas_replay() {
-	local path job phase selector failed=0
+	local path job phase selector failed=0 root=${AREAS_ROOT:-${REPO:-$(cd "$AREAS_DIR/../.." && pwd)}}
+	local -a r_paths=() r_jobs=() r_phases=()
 	local -A selections=()
+	local need_sql=0 i
 	while IFS=$'\t' read -r path job phase; do
+		r_paths+=("$path") r_jobs+=("$job") r_phases+=("$phase")
+		[[ $path == test/*.sql ]] && need_sql=1
+	done
+	local -A AREAS_SQL_MAP=()
+	local AREAS_SQL_USE_MAP='' AREAS_SQL_MAP_ROOT=$root sql_edges inc stem
+	if (( need_sql )) && [[ -d $root/test/sql && -f $AREAS_DIR/sql-inputs.py ]]; then
+		sql_edges=$(python3 -I "$AREAS_DIR/sql-inputs.py" --root "$root" --edges) || return 1
+		while IFS=$'\t' read -r inc stem; do
+			[[ -n $inc ]] || continue
+			AREAS_SQL_MAP[$inc]+="${AREAS_SQL_MAP[$inc]:+$'\n'}$stem"
+		done <<<"$sql_edges"
+		AREAS_SQL_USE_MAP=1
+	fi
+	for (( i = 0; i < ${#r_paths[@]}; i++ )); do
+		path=${r_paths[i]} job=${r_jobs[i]} phase=${r_phases[i]}
 		if [[ ! -f $path ]]; then
 			echo "$phase: restore $path or update the phase declaration" >&2
 			failed=1
@@ -152,7 +173,12 @@ areas_replay() {
 		fi
 		for selector in areas_regex areas_fast_regex; do
 			if [[ -z ${selections[$selector:$path]:-} ]]; then
-				selections[$selector:$path]=$("$selector" "$path") || return
+				if [[ $selector == areas_regex ]]; then
+					_areas_regex_into "$path" || return
+				else
+					_areas_fast_regex_into "$path" || return
+				fi
+				selections[$selector:$path]=$_AREA_OUT
 			fi
 			if ! areas_match "$job" "${selections[$selector:$path]}"; then
 				echo "$phase: $selector misses $job for $path: route the owner to its fixture in areas.tsv" >&2
