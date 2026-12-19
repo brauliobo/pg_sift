@@ -10,6 +10,7 @@
 #include "core/bounds.h"
 #include "common/hashfn.h"
 
+#include "col/f2/cube/absorbed.h"
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/pair_ckpt.h"
 #include "col/f2/cube/emit_stream.h"
@@ -777,6 +778,12 @@ sift_emit_tail_sections(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nse
 			sift_scope_stream_range(out, &em->part_contrib, 0, em->part_contrib.len);
 			sift_emit_end_section(out, dir, nsec, s);
 		}
+	}
+	if (em->absorbed != NULL && em->absorbed->nentries > 0)
+	{
+		s = sift_emit_begin_section(out, dir, nsec, SEC_SCOPE_ABSORBED);
+		sift_scope_absorbed_write(out, em->absorbed);
+		sift_emit_end_section(out, dir, nsec, s);
 	}
 
 	if (opt != NULL)

@@ -5,6 +5,7 @@
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/part_contrib.h"
 #include "col/f2/cube/l1_meas.h"
+#include "core/bounds.h"
 
 typedef struct Noted
 {
@@ -81,23 +82,27 @@ note_pair_changes(const SiftScopeMeta *old, const SiftScopePairMap *pm, int64 me
 		pfree(keys);
 }
 
-uint32
-sift_scope_dirty_fast(const SiftScopeMeta *old, SiftScopePairMap *pm, const int64 *members, uint32 nm, SiftScopeDirty **out)
+static void
+note_owners(SiftScopePairMap *pm, int64 member, Noted *c)
 {
-	int64	   *sorted = palloc(sizeof(int64) * Max(nm, 1));
-	Noted		c = {palloc(sizeof(SiftScopeMemberKey) * 64), 0, 64};
-	SiftScopeDirty *dd;
-	int64	   *mem;
-	uint32		nd = 0;
+	SiftScopeOwners it = sift_spm_owners(pm, member);
+	uint32		ord;
 
-	memcpy(sorted, members, sizeof(int64) * nm);
-	qsort(sorted, nm, sizeof(int64), sift_cmp_i64);
+	sift_phase_visit(sift_resource_id(scope_refresh_absorb, note_owners_visits, count));
+	while (sift_spm_next(&it, &ord))
+		note(c, sift_spm_key_of(pm, ord), member);
+}
+
+static void
+note_edited(const SiftScopeMeta *old, SiftScopePairMap *pm, int64 *sorted, uint32 nm, Noted *c)
+{
+	sift_phase_visit(sift_resource_id(scope_refresh_absorb, note_edited_visits, count));
 	if (old->pair_ckpt_v2.len > 0 || old->member_keys.len > 0)
 	{
 		const bool	exact_mult = sift_scope_member_keys_exact(old);
 
 		for (uint32 i = 0; i < nm; i++)
-			note_pair_changes(old, pm, sorted[i], exact_mult, &c);
+			note_pair_changes(old, pm, sorted[i], exact_mult, c);
 	}
 	else
 	{
@@ -114,35 +119,97 @@ sift_scope_dirty_fast(const SiftScopeMeta *old, SiftScopePairMap *pm, const int6
 
 				for (uint32 j = sift_i64_lower_bound(sorted, nm, nd1->member_lo); j < nm && sorted[j] <= nd1->member_hi; j++)
 					if (sift_scope_node_has_member(old, nd1, sorted[j]))
-						note(&c, root->scope_key, sorted[j]);
+						note(c, root->scope_key, sorted[j]);
 			}
 		}
 		for (uint32 i = 0; i < nm; i++)
-		{
-			SiftScopeOwners it = sift_spm_owners(pm, sorted[i]);
-			uint32		ord;
-
-			while (sift_spm_next(&it, &ord))
-				note(&c, sift_spm_key_of(pm, ord), sorted[i]);
-		}
+			note_owners(pm, sorted[i], c);
 	}
+}
+
+int
+sift_scope_row_hit_cmp(const void *a, const void *b)
+{
+	const SiftScopeRowHit *x = a,
+			   *y = b;
+
+	if (x->member != y->member)
+		return x->member < y->member ? -1 : 1;
+	return x->granule < y->granule ? -1 : x->granule > y->granule;
+}
+
+/* The distinct members of v from i on that note key, packed into out; returns how many and advances i */
+static uint32
+take_key(const Noted *v, uint32 *i, int64 key, int64 *out)
+{
+	uint32		n = 0;
+
+	sift_phase_visit(sift_resource_id(scope_refresh_absorb, take_key_visits, count));
+	for (; *i < v->n && v->v[*i].key == key; (*i)++)
+		if (n == 0 || out[n - 1] != v->v[*i].member)
+			out[n++] = v->v[*i].member;
+	return n;
+}
+
+static uint32
+noted_dirty(Noted c, Noted h, SiftScopeDirty **out)
+{
+	SiftScopeDirty *dd = palloc(Max(c.n + h.n, 1) * sizeof(SiftScopeDirty));
+	int64	   *mem = palloc(Max(c.n + h.n, 1) * sizeof(int64));
+	uint32		nd = 0,
+				i = 0,
+				j = 0,
+				u = 0;
+
+	sift_phase_visit(sift_resource_id(scope_refresh_absorb, noted_dirty_visits, count));
 	qsort(c.v, c.n, sizeof(SiftScopeMemberKey), noted_order);
-	dd = palloc(Max(c.n, 1) * sizeof(SiftScopeDirty));
-	mem = palloc(Max(c.n, 1) * sizeof(int64));
-	for (uint32 i = 0, u = 0; i < c.n; i++)
+	qsort(h.v, h.n, sizeof(SiftScopeMemberKey), noted_order);
+	while (i < c.n || j < h.n)
 	{
-		if (i > 0 && noted_order(&c.v[i - 1], &c.v[i]) == 0)
-			continue;
-		mem[u] = c.v[i].member;
-		if (nd == 0 || dd[nd - 1].key != c.v[i].key)
-			dd[nd++] = (SiftScopeDirty) {.key = c.v[i].key,.members = &mem[u],.nmembers = 0};
-		dd[nd - 1].nmembers++;
-		u++;
+		const int64 key = j == h.n || (i < c.n && c.v[i].key < h.v[j].key) ? c.v[i].key : h.v[j].key;
+		SiftScopeDirty *d = &dd[nd++];
+
+		d->key = key;
+		d->members = &mem[u];
+		d->nmembers = take_key(&c, &i, key, &mem[u]);
+		u += d->nmembers;
+		d->held = &mem[u];
+		d->nheld = take_key(&h, &j, key, &mem[u]);
+		u += d->nheld;
 	}
 	pfree(c.v);
-	pfree(sorted);
+	pfree(h.v);
 	*out = dd;
 	return nd;
+}
+
+/*
+ * The keys a change of the members repairs: those whose pairs changed, and every key that owns a member of held, whose rows changed in the
+ * granules held lists (by member): held as such, or among the members, whose granules are all repaired, when whole
+ */
+uint32
+sift_scope_dirty_rows(const SiftScopeMeta *old, SiftScopePairMap *pm, const int64 *members, uint32 nm,
+					  const SiftScopeRowHit *held, uint32 nh, bool whole, SiftScopeDirty **out)
+{
+	int64	   *sorted = palloc(sizeof(int64) * Max(nm, 1));
+	Noted		c = {palloc(sizeof(SiftScopeMemberKey) * 64), 0, 64};
+	Noted		h = {palloc(sizeof(SiftScopeMemberKey) * 16), 0, 16};
+
+	sift_phase_visit(sift_resource_id(scope_refresh_absorb, scope_dirty_rows_visits, count));
+	memcpy(sorted, members, sizeof(int64) * nm);
+	qsort(sorted, nm, sizeof(int64), sift_cmp_i64);
+	note_edited(old, pm, sorted, nm, &c);
+	pfree(sorted);
+	for (uint32 i = 0; i < nh; i++)
+		if (i == 0 || held[i - 1].member != held[i].member)
+			note_owners(pm, held[i].member, whole ? &c : &h);
+	return noted_dirty(c, h, out);
+}
+
+uint32
+sift_scope_dirty_fast(const SiftScopeMeta *old, SiftScopePairMap *pm, const int64 *members, uint32 nm, SiftScopeDirty **out)
+{
+	return sift_scope_dirty_rows(old, pm, members, nm, NULL, 0, false, out);
 }
 
 static SiftScopeDim *

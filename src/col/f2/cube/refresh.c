@@ -95,16 +95,18 @@ member_key_cmp(const void *a, const void *b)
 	return x->k < y->k ? -1 : x->k > y->k;
 }
 
+/* The first of n elements of size bytes, sorted by the int64 member they start with, whose member is not below member */
 static uint32
-member_key_lower(const MemberKey *all, uint32 n, int64 member)
+member_lower(const void *v, size_t size, uint32 n, int64 member)
 {
 	uint32		lo = 0;
 
+	sift_phase_visit(sift_resource_id(scope_refresh_absorb, member_lower_visits, count));
 	while (lo < n)
 	{
 		uint32		mid = lo + (n - lo) / 2;
 
-		if (all[mid].member < member)
+		if (*(const int64 *) ((const char *) v + (size_t) mid * size) < member)
 			lo = mid + 1;
 		else
 			n = mid;
@@ -126,13 +128,38 @@ hits_add(Hits *hits, uint32 *last, uint32 k, uint32 g)
 	h->g[h->n++] = g;
 }
 
+/* Adds to the hits of each dirty key the granules where the rows of its held members changed, keeping them ascending and distinct */
+static void
+held_granules_hit(const SiftScopeBuildSpec *spec, const SiftScopeDirty *dirty, uint32 ndirty, Hits *hits)
+{
+	sift_phase_visit(sift_resource_id(scope_refresh_absorb, held_granules_hit_visits, count));
+	for (uint32 k = 0; k < ndirty; k++)
+	{
+		Hits	   *h = &hits[k];
+		uint32		last = 0;
+		uint32		w = 0;
+
+		if (dirty[k].nheld == 0)
+			continue;
+		for (uint32 i = 0; i < dirty[k].nheld; i++)
+			for (uint32 j = member_lower(spec->held_hits, sizeof(SiftScopeRowHit), spec->nheld_hits, dirty[k].held[i]);
+				 j < spec->nheld_hits && spec->held_hits[j].member == dirty[k].held[i]; j++)
+				hits_add(h, &last, 0, spec->held_hits[j].granule);
+		qsort(h->g, h->n, sizeof(uint32), u32_cmp);
+		for (uint32 i = 0; i < h->n; i++)
+			if (w == 0 || h->g[w - 1] != h->g[i])
+				h->g[w++] = h->g[i];
+		h->n = w;
+	}
+}
+
 typedef struct MpostHitCtx { const MemberKey *all; uint32 nall; uint64 *pairs; uint32 n, cap; } MpostHitCtx;
 static void
 mpost_hit_cb(void *arg, int64 member, uint32 gidx)
 {
 	sift_phase_visit(sift_resource_id(scope_pair_ckpt_v2, mpost_hit_cb_visits, count));
 	MpostHitCtx *c = arg;
-	for (uint32 j = member_key_lower(c->all, c->nall, member); j < c->nall && c->all[j].member == member; j++)
+	for (uint32 j = member_lower(c->all, sizeof(MemberKey), c->nall, member); j < c->nall && c->all[j].member == member; j++)
 	{
 		if (c->n == c->cap)
 			c->pairs = sift_scope_grow_array(c->pairs, &c->cap, sizeof(*c->pairs), "member posting hits");
@@ -194,14 +221,14 @@ granules_hit(const SiftScopeMeta *old, const SiftScopePartMapEntry *parts, const
 			{
 				uint32 n = src->runs(src->arg, g, runs);
 				for (uint32 i = 0; i < n; i++)
-					for (uint32 j = member_key_lower(all, nall, runs[i].entity_id); j < nall && all[j].member == runs[i].entity_id; j++)
+					for (uint32 j = member_lower(all, sizeof(MemberKey), nall, runs[i].entity_id); j < nall && all[j].member == runs[i].entity_id; j++)
 						hits_add(hits, last, all[j].k, g);
 			}
 			else
 			{
 				src->head(src->arg, g, &h);
 				if (!h.member.has_min_max) continue;
-				for (uint32 j = member_key_lower(all, nall, h.member.min); j < nall && all[j].member <= h.member.max; j++)
+				for (uint32 j = member_lower(all, sizeof(MemberKey), nall, h.member.min); j < nall && all[j].member <= h.member.max; j++)
 					hits_add(hits, last, all[j].k, g);
 			}
 		}
@@ -365,6 +392,7 @@ sift_scope_refresh_dirty(const SiftScopeMeta *old, const SiftScopeBuildSpec *spe
 	sift_v3_copy_parts(old, job.parts, job.part_ids, job.part_phys_first);
 	sift_refresh_kept_init(&job, spec);
 	granules_hit(old, job.parts, job.part_ids, old->hdr.nparts, dirty, ndirty, src, (spec->flags & SIFT_SMETA_CODED_MEM) != 0, hits);
+	held_granules_hit(spec, dirty, ndirty, hits);
 	job.plans = palloc0(sizeof(SiftKeyPlan) * Max(ndirty, 1));
 	for (uint32 k = 0; k < ndirty; k++)
 	{
@@ -954,6 +982,7 @@ sift_scope_refresh_combined(const SiftScopeMeta *old, const SiftScopeBuildSpec *
 		return;
 	hits = palloc0(sizeof(*hits) * Max(ndirty, 1));
 	granules_hit(old, job.parts, job.part_ids, old->hdr.nparts, dirty, ndirty, src, (spec->flags & SIFT_SMETA_CODED_MEM) != 0, hits);
+	held_granules_hit(spec, dirty, ndirty, hits);
 	touched = keys_touched(pm, src, job.all_lo, job.all_hi, &ntouched);
 	job.plans = palloc0(sizeof(SiftKeyPlan) * Max(old->hdr.nkeys + ntouched + ndirty, 1));
 	keys = palloc(sizeof(int64) * Max(old->hdr.nkeys + ntouched + ndirty, 1));

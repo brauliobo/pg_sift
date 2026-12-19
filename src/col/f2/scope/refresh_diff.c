@@ -5,10 +5,12 @@
 
 #include "utils/rel.h"
 
+#include "col/f2/cube/absorbed.h"
 #include "col/f2/cube/native_v3.h"
 #include "col/f2/scope/scope.h"
 #include "core/bounds.h"
 #include "core/cmp.h"
+#include "core/horizon.h"
 #include "core/memtrack.h"
 
 #include "col/f2/scope/bridge.h"
@@ -19,8 +21,9 @@ sift_f2s_due(const SiftF2PartDiff *d, uint32 changed_pairs)
 {
 	uint64		covered = d->kept_rows + d->bridged_rows;
 	uint64		added = d->added_rows - d->bridged_rows + (d->nretired > 0 ? d->unmerged_rows : 0);
+	uint32		edits = (uint32) Min((uint64) changed_pairs + d->absorbable_rows, UINT32_MAX);
 
-	return sift_scope_refresh_tier(d->nretired, d->nbridged, changed_pairs, added, covered, sift_f2s_overlay_rows(covered));
+	return sift_scope_refresh_tier(d->nretired, d->nbridged, edits, added, covered, sift_f2s_overlay_rows(covered));
 }
 
 void
@@ -39,9 +42,16 @@ sift_f2s_part_shape(Relation rel, const SiftPartDesc *d, uint32 part_id, uint32 
 	MemoryContextDelete(scratch);
 }
 
+typedef struct AbsorbView
+{
+	bool		on;
+	SiftScopeAbsorbed rows;
+	FullTransactionId horizon;
+} AbsorbView;
+
 static void
 diff_partition_parts(Relation rel, const SiftScopeMeta *old, uint64 part_id, const SiftPartDesc *parts, int np,
-					 SiftGenMap *live, const SiftGenMap *named, bool *seen, uint64 *added_rows, SiftF2PartDiff *d)
+					 SiftGenMap *live, const SiftGenMap *named, bool *seen, uint64 *added_rows, const AbsorbView *av, SiftF2PartDiff *d)
 {
 	sift_phase_visit(sift_resource_id(scope_refresh_part_local, diff_partition_parts_visits, count));
 	for (int j = 0; j < np; j++)
@@ -70,6 +80,10 @@ diff_partition_parts(Relation rel, const SiftScopeMeta *old, uint64 part_id, con
 			seen[at] = true;
 			d->kept_rows += nrows;
 			d->nkept++;
+			nrows = av->on ? sift_f2s_absorbable_rows(&parts[j], &av->rows, av->horizon) : 0;
+			d->absorbable_rows += nrows;
+			if (nrows > 0 && (d->nabsorbing == 0 || d->absorbing[d->nabsorbing - 1] != part_id))
+				d->absorbing[d->nabsorbing++] = part_id;
 		}
 	}
 }
@@ -87,7 +101,14 @@ sift_f2s_diff_parts_with_mode(Relation rel, const SiftScopeMeta *old, const Sift
 	uint64	   *added_rows = palloc(Max(nman, 1U) * sizeof(uint64));
 	uint64		bridged_unnamed_rows = 0;
 	uint32		desc_visits = 0;
+	AbsorbView	av = {.on = sift_f2s_absorbs(old->hdr.flags)};
 
+	sift_phase_visit(sift_resource_id(scope_refresh_absorb, f2s_diff_parts_with_mode_visits, count));
+	if (av.on)
+	{
+		sift_scope_absorbed_read(&old->absorbed, &av.rows);
+		av.horizon = sift_horizon(rel);
+	}
 	if (!v3_fast)
 		sift_f2s_meta_map(old, &named);
 	sift_f2s_gen_map_init(&live, Max(nman, 1U));
@@ -95,6 +116,7 @@ sift_f2s_diff_parts_with_mode(Relation rel, const SiftScopeMeta *old, const Sift
 	d->retired = palloc(Max(nold, 1U) * sizeof(uint64));
 	d->added = palloc(Max(nman, 1U) * sizeof(SiftScopeNewPart));
 	d->added_bytes = palloc(Max(nman, 1U) * sizeof(uint64));
+	d->absorbing = palloc(Max(nman, 1U) * sizeof(uint64));
 	for (int k = 0; k < mr->n; k++)
 	{
 		int			np;
@@ -104,7 +126,7 @@ sift_f2s_diff_parts_with_mode(Relation rel, const SiftScopeMeta *old, const Sift
 			continue;
 		parts = sift_manifest_read_parts(rel, &mr->entries[k], &np);
 		desc_visits += (uint32) np;
-		diff_partition_parts(rel, old, mr->entries[k].part_id, parts, np, &live, named_ptr, seen, added_rows, d);
+		diff_partition_parts(rel, old, mr->entries[k].part_id, parts, np, &live, named_ptr, seen, added_rows, &av, d);
 		pfree(parts);
 	}
 	for (uint32 e = 0; e < nold; e++)
@@ -116,6 +138,7 @@ sift_f2s_diff_parts_with_mode(Relation rel, const SiftScopeMeta *old, const Sift
 			d->retired[d->nretired++] = gen;
 	}
 	d->nretired = sift_u64_sort_dedup(d->retired, d->nretired);
+	d->nabsorbing = sift_u64_sort_dedup(d->absorbing, d->nabsorbing);
 	if (d->nretired > 0 && sift_f2s_bridge_coverage(rel, d->retired, d->nretired, &live, named_ptr, &covered, &bridged_unnamed_rows))
 	{
 		d->nbridged = d->nretired;

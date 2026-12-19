@@ -7,6 +7,7 @@
 
 #include "utils/memutils.h"
 
+#include "col/f2/cube/absorbed.h"
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/mpost.h"
 #include "col/f2/cube/native_v3.h"
@@ -429,6 +430,24 @@ handoff_end_section(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nsec, u
 	(*nsec)++;
 }
 
+static bool
+gen_stays(void *arg, uint64 part_gen)
+{
+	return handoff_resolve_gen(arg, part_gen) == part_gen;
+}
+
+/* The rows the summary leaves out of the parts the handoff keeps: a part it swaps for one without the dead rows has none */
+static void
+rewrite_absorbed(SiftScopeWrite *out, const SiftScopeMeta *old, const SiftScopeHandoffPlan *plan)
+{
+	SiftScopeAbsorbed a;
+
+	sift_scope_absorbed_read(&old->absorbed, &a);
+	sift_scope_absorbed_keep(&a, gen_stays, (void *) plan);
+	if (a.nentries > 0)
+		sift_scope_absorbed_write(out, &a);
+}
+
 void
 sift_f2s_handoff_build_object(const SiftScopeMeta *old, const SiftScopeHandoffPlan *plan,
 							  const SiftPartDesc *summary, SiftScopeWrite *sw,
@@ -498,6 +517,8 @@ sift_f2s_handoff_build_object(const SiftScopeMeta *old, const SiftScopeHandoffPl
 			sift_f2s_handoff_rewrite_ent_route(sw, &old->ent_route, plan);
 		else if (se->tag == SEC_SCOPE_MEMBER_POSTINGS)
 			sift_f2s_handoff_rewrite_mpost(sw, old, plan);
+		else if (se->tag == SEC_SCOPE_ABSORBED)
+			rewrite_absorbed(sw, old, plan);
 		else if (need_rewrite && se->tag == SEC_SCOPE_L0_SLICE)
 			rewrite_l0_section(sw, old, plan->remap);
 		else if (need_rewrite && se->tag == SEC_SCOPE_L1)

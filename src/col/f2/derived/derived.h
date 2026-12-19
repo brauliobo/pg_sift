@@ -256,6 +256,7 @@ typedef struct SiftDerivedLedger
 	bool lookup_certified;
 	bool has_diag;
 	bool links_base_rows;
+	bool scope_absorbed;		/* the summary of the scope leaves out deleted rows (SIFT_F24_SCOPE_ABSORBED) */
 	uint16 diag_flags;
 	uint32 diag_dirty_granules;
 	uint64 total_slack_bytes;

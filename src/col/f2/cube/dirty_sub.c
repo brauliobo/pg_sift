@@ -280,6 +280,9 @@ collect_granule_contrib(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec
 	const bool	sliced = SIFT_SCOPE_REF_SLICED(ref.slice_id);
 	bool		have_live = false;
 
+	if (spec != NULL && spec->old_src != NULL)
+		src = spec->old_src;
+
 	sift_scope_sub_state_init(out, spec != NULL ? spec->shape : out->shape, old->hdr.time_leaf >= 0,
 							  (old->hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0,
 							  (old->hdr.flags & SIFT_SMETA_NULL_FILTERED) != 0);

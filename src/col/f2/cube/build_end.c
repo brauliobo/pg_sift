@@ -620,6 +620,7 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 	}
 	em.base_bins = base_bins.bin_meas != 0 ? &base_bins : NULL;
 	em.list_meas = b->spec.list_meas;
+	em.absorbed = b->spec.absorbed;
 	em.hdr.njournals = (b->spec.flags & SIFT_SMETA_TWO_HOP) ? 3 : 1;
 	em.hdr.flags = b->spec.flags;
 	em.hdr.member_leaf = b->spec.member_leaf;

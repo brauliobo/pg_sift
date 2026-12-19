@@ -763,6 +763,8 @@ col/f2/connect.c
 col/f2/connect.h
 col/f2/core_test.c
 col/f2/cost.c
+col/f2/cube/absorbed.c
+col/f2/cube/absorbed.h
 col/f2/cube/access.h
 col/f2/cube/assemble.c
 col/f2/cube/assemble_em.c
@@ -1173,6 +1175,7 @@ col/f2/scan/survey.c
 col/f2/scan/verdict.c
 col/f2/scan/zones.c
 col/f2/scope/absorb.bounds.def
+col/f2/scope/absorb.c
 col/f2/scope/added.c
 col/f2/scope/added_keys.c
 col/f2/scope/am.c

@@ -460,6 +460,7 @@ link_covered_rows(Relation index, Relation base, const SiftDerivedRecord *root, 
 	sift_f2_scope_open_ref(index, &ref, &meta, SIFT_SMETA_OPEN_LAZY_TOPK);
 	build->ledger.header.total_linked_rows = sift_f2s_named_rows(sift_plan_cache_get(base, CurrentMemoryContext), &meta);
 	build->ledger.links_base_rows = true;
+	build->ledger.scope_absorbed = meta.absorbed.len > 0;
 	sift_scope_meta_close(&meta);
 }
 

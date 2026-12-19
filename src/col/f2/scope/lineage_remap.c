@@ -3,9 +3,11 @@
  */
 #include "postgres.h"
 
+#include "col/f2/cube/absorbed.h"
 #include "col/f2/cube/native_v3.h"
 #include "col/f2/scope/lineage.h"
 #include "core/u64set.h"
+#include "core/bounds.h"
 
 typedef struct TrackRunV3
 {
@@ -118,6 +120,22 @@ find_first_gm(const EventGranMap *gms, uint32 nm, uint64 old_gen, uint32 cur)
 	(n)++; \
 } while (0)
 
+/*
+ * A map the summary can follow: the old granules were copied and the summary leaves none of their rows out, or the compaction dropped the
+ * dead rows of the old part and the summary already leaves out every one of them
+ */
+bool
+sift_f2s_lineage_map_holds(const SiftLineageEvent *ev, const SiftLineageGranMap *gm, const SiftScopeAbsorbed *absorbed)
+{
+	sift_phase_visit(sift_resource_id(scope_refresh_absorb, f2s_lineage_map_holds_visits, count));
+	if (!(gm->flags & SIFT_LINEAGE_GMAP_EXCISED))
+		return sift_scope_absorbed_span_rows(absorbed, gm->old_gen, gm->old_granule, gm->ngranules) == 0;
+	for (uint16 j = 0; j < ev->hdr.nold; j++)
+		if (ev->old_parts[j].part_gen == gm->old_gen)
+			return ev->old_parts[j].ndead == sift_scope_absorbed_span_rows(absorbed, gm->old_gen, 0, UINT32_MAX);
+	return false;
+}
+
 bool
 sift_f2s_lineage_plan_remap(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const SiftLineageLog *log,
 							SiftHandoffAffPart *aff, uint32 naff, uint32 naff_runs, ScopeGenerationRunV3 *runs,
@@ -155,9 +173,12 @@ sift_f2s_lineage_plan_remap(const SiftScopeMeta *old, const SiftF2PartDiff *diff
 	uint64	   *rem_retired = NULL;
 	uint32		nrem_retired = 0;
 	ScopeGenerationRunV3 *emit_runs = NULL;
+	SiftScopeAbsorbed absorbed;
 	uint32	   *emit_cnts = NULL;
 	bool		ok = true;
 
+	sift_phase_visit(sift_resource_id(scope_refresh_absorb, f2s_lineage_plan_remap_visits, count));
+	sift_scope_absorbed_read(&old->absorbed, &absorbed);
 	sift_u64set_init(&aff_orig_gens, Max(naff_runs, 4U));
 	sift_u64set_init(&still_retired, Max(diff->nretired, 4U));
 	for (uint32 a = 0; a < naff; a++)
@@ -210,10 +231,11 @@ sift_f2s_lineage_plan_remap(const SiftScopeMeta *old, const SiftF2PartDiff *diff
 		}
 		if (!ev_valid)
 			continue;
-		ev_aidx[e] = aidx;
+		for (uint32 i = 0; i < nm; i++)
+			ev_cnt[e] += sift_f2s_lineage_map_holds(ev, &ev->gran_map[i], &absorbed);
+		ev_aidx[e] = ev_cnt[e] > 0 ? aidx : naff;
 		ev_off[e] = total_gm;
-		ev_cnt[e] = nm;
-		total_gm += nm;
+		total_gm += ev_cnt[e];
 	}
 	if (total_gm > 0)
 	{
@@ -226,11 +248,13 @@ sift_f2s_lineage_plan_remap(const SiftScopeMeta *old, const SiftF2PartDiff *diff
 
 			if (ev_aidx[e] >= naff)
 				continue;
-			for (uint32 i = 0; i < ev_cnt[e]; i++, pos++)
-			{
-				by_old[pos] = (EventGranMap) {.ev_idx = e, .gm = ev->gran_map[i]};
-				by_new[pos] = by_old[pos];
-			}
+			for (uint32 i = 0; i < ev->hdr.nmap; i++)
+				if (sift_f2s_lineage_map_holds(ev, &ev->gran_map[i], &absorbed))
+				{
+					by_old[pos] = (EventGranMap) {.ev_idx = e, .gm = ev->gran_map[i]};
+					by_new[pos] = by_old[pos];
+					pos++;
+				}
 		}
 		if (total_gm > 1)
 		{

@@ -160,11 +160,13 @@ refresh_parts(Relation heap, Relation rel, SiftF2Store *store, const SiftF2Scope
 		uint64	   *force_pids = NULL;
 		uint32		nforce_pids = 0;
 
-		if (diff != NULL && diff->nadded > 0)
+		if (diff != NULL && diff->nadded + diff->nabsorbing > 0)
 		{
-			force_pids = palloc(sizeof(uint64) * diff->nadded);
+			force_pids = palloc(sizeof(uint64) * (diff->nadded + diff->nabsorbing));
 			for (uint32 i = 0; i < diff->nadded; i++)
 				force_pids[nforce_pids++] = diff->added[i].part_id;
+			for (uint32 i = 0; i < diff->nabsorbing; i++)
+				force_pids[nforce_pids++] = diff->absorbing[i];
 			nforce_pids = sift_u64_sort_dedup(force_pids, nforce_pids);
 		}
 		sift_f2s_v3_runs_build(old, mr, force_pids, nforce_pids, diff == NULL || (!diff->partial && !diff->no_v3_skip),
@@ -265,12 +267,14 @@ refresh_object(const SiftScopeMeta *old, SiftScopeBuildSpec *spec, SiftScopePair
 	uint32		npart_keys = 0;
 	bool	   *chunk_dirty = NULL;
 
-	if (changed->n > 0)
+	if (changed->n > 0 || spec->nheld_hits > 0)
 	{
-		int64	   *members = memcpy(palloc(changed->n * sizeof(int64)), changed->keys, changed->n * sizeof(int64));
+		int64	   *members = palloc_array(int64, Max(changed->n, 1));
 
+		if (changed->n > 0)
+			memcpy(members, changed->keys, changed->n * sizeof(int64));
 		nd_members = sift_f2s_sorted_members(members, changed->n);
-		nd = sift_scope_dirty_fast(old, pm, members, nd_members, &dirty);
+		nd = sift_scope_dirty_rows(old, pm, members, nd_members, spec->held_hits, spec->nheld_hits, spec->shape.ndsets > 0, &dirty);
 		pfree(members);
 	}
 	spec->dirty_keys_out = parts ? &part_keys : NULL;
@@ -341,7 +345,9 @@ refresh_write_budgeted(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 	SiftScopeDimPlan dim_plan = {0};
 	SiftScopePairMap *pm = pairs;
 	SiftF2ScopeParts *p;
-	SiftScopeGranSource src;
+	SiftScopeGranSource src,
+				old_src;
+	SiftScopeRowHits held = {0};
 	ScopeObjectOutput out;
 	SiftScopeWrite output = {.append = sift_scpool_write_cb,.arg = &out.pool,.borrow = sift_scpool_borrow,.borrow_source = old->chunk_reader};
 	ScopeObjectOutput rebuilt;
@@ -405,7 +411,7 @@ refresh_write_budgeted(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 		}
 	}
 	p = refresh_parts(heap, rel, store, &cfg, snap, pm, mr, old, diff);
-	p->meta = old;
+	sift_f2s_parts_meta(p, old);
 	spec.nrows = sift_f2s_parts_rows(p);
 	if (diff->nadded > 0)
 	{
@@ -433,6 +439,13 @@ refresh_write_budgeted(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 	}
 	if (spec.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL))
 		p->excl_leaf = spec.null_filter_leaf;
+	if (sift_f2s_absorbs(spec.flags))
+		p->absorbed = sift_f2s_absorb(p, rel, diff, &held);
+	spec.absorbed = p->absorbed;
+	spec.held_hits = held.v;
+	spec.nheld_hits = held.n;
+	old_src = sift_f2s_old_source(p);
+	spec.old_src = p->absorbed != p->absorbed_old ? &old_src : NULL;
 	src = sift_f2s_source(p);
 	{
 		SiftScopeRefreshBudget local_rb;
@@ -617,7 +630,7 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 	}
 	if (changed.n > 0 && storage->build != NULL)
 		storage->build->trigger = SIFT_DTRIG_SCOPE_PAIRS;
-	if (summary != NULL && diff.nretired == 0 && diff.nadded == 0 && changed.n == 0 && !can_restamp)
+	if (summary != NULL && diff.nretired == 0 && diff.nadded == 0 && changed.n == 0 && diff.absorbable_rows == 0 && !can_restamp)
 		return (free_pair_maps(pairs, edits), true);
 	if (diff.nretired > 0 && changed.n == 0)
 	{

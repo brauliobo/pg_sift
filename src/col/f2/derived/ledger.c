@@ -165,7 +165,7 @@ read_ledger(Relation index, const SiftColMetaPageData *meta, SiftDerivedLedger *
 	BlockNumber blk = meta->derived_link_blk;
 	uint64      gen = meta->derived_link_gen;
 	LedgerRead  read = {.ledger = ledger,.count = n};
-	*ledger = (SiftDerivedLedger) {.links_base_rows = (meta->common.ro_compat_flags & SIFT_ROCOMPAT_SCOPE_BASE_ROWS) != 0};
+	*ledger = (SiftDerivedLedger) {.links_base_rows = (meta->common.ro_compat_flags & SIFT_ROCOMPAT_SCOPE_BASE_ROWS) != 0, .scope_absorbed = (meta->common.compat_flags & SIFT_F24_SCOPE_ABSORBED) != 0};
 	if (blk == InvalidBlockNumber)
 		return;
 	if (header_only && !sift_derived_meta_has_dir(meta))
@@ -534,12 +534,11 @@ sift_derived_ledger_write_below(Relation index, const SiftDerivedLedger *ledger,
 		meta->common.compat_flags &= ~(SIFT_F21_PREAGG_GRANULE_DIR | SIFT_F23_DERIVED_DIR_V3 |
 									   SIFT_F21_PREAGG_GRANULE_RANGES | SIFT_F21_LOOKUP_REFS |
 									   SIFT_F24_DERIVED_PAYLOAD_SLICES | SIFT_F24_CONTRIB_TREE |
-									   SIFT_F24_DERIVED_DIAGNOSTICS);
+									   SIFT_F24_DERIVED_DIAGNOSTICS | SIFT_F24_SCOPE_ABSORBED);
 		if (v3)
 		{
 			meta->common.compat_flags |= SIFT_F23_DERIVED_DIR_V3;
-			if (meta->common.format_minor < SIFT_F2_FMT_2_3)
-				meta->common.format_minor = SIFT_F2_FMT_2_3;
+			meta->common.format_minor = Max(meta->common.format_minor, SIFT_F2_FMT_2_3);
 			if (ledger->corr_ack_seq != 0 || ledger->next_slice_id != 0)
 				meta->common.compat_flags |= SIFT_F24_LOGICAL_LINEAGE, meta->common.format_minor = Max(meta->common.format_minor, SIFT_F2_FMT_2_4);
 			if (has_diag)
@@ -553,12 +552,13 @@ sift_derived_ledger_write_below(Relation index, const SiftDerivedLedger *ledger,
 			meta->common.compat_flags |= SIFT_F21_LOOKUP_REFS;
 		if (has_slices)
 			meta->common.compat_flags |= SIFT_F24_DERIVED_PAYLOAD_SLICES, meta->common.format_minor = Max(meta->common.format_minor, SIFT_F2_FMT_2_4);
-		if (sift_format_write_ceiling >= SIFT_F2_FMT_2_4 && sift_format_version >= SIFT_F2_FMT_2_4 &&
-			meta->common.format_minor >= SIFT_F2_FMT_2_1 && meta->common.format_minor < SIFT_F2_FMT_2_4)
-			meta->common.format_minor = SIFT_F2_FMT_2_4;
+		if (sift_format_write_ceiling >= SIFT_F2_FMT_2_4 && sift_format_version >= SIFT_F2_FMT_2_4 && meta->common.format_minor >= SIFT_F2_FMT_2_1)
+			meta->common.format_minor = Max(meta->common.format_minor, SIFT_F2_FMT_2_4);
 		if (ledger_has_flag(ledger, SIFT_DERIVED_CONTRIB_NODE))
 			meta->common.compat_flags |= SIFT_F24_CONTRIB_TREE, meta->common.format_minor = Max(meta->common.format_minor, SIFT_F2_FMT_2_4);
 		meta->common.ro_compat_flags |= SIFT_ROCOMPAT_PREAGG_EXTREMA | (ledger->links_base_rows ? SIFT_ROCOMPAT_SCOPE_BASE_ROWS : 0);
+		if (ledger->scope_absorbed)
+			meta->common.compat_flags |= SIFT_F24_SCOPE_ABSORBED, meta->common.format_minor = Max(meta->common.format_minor, SIFT_F2_FMT_2_4);
 		meta->derived_link_blk = blk;
 		meta->nderived_links = ledger->n;
 		meta->derived_link_gen = w.gen;

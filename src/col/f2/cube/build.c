@@ -714,12 +714,12 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 	return true;
 }
 
-/* The rows of a granule the scope holds: all of them, or with a null filter those whose filter leaf is NULL */
+/* The rows of a granule the scope holds: those the source does not leave out, or with a null filter those whose filter leaf is NULL */
 static uint32
 live_rows(const SiftScopeBuild *b, const SiftScopeGranHead *h)
 {
 	if (!(b->spec.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)))
-		return h->nrows;
+		return h->nrows - h->nabsorbed;
 	SIFT_INVARIANT(h->has_filter_zone, "scope build: a granule of a null filtered scope has the zone of its filter leaf");
 	return h->filter.nnull;
 }
@@ -783,7 +783,7 @@ sift_scope_build_on_granule(SiftScopeBuild *b, const SiftScopeGranSource *src, u
 			granule_cut(b, src, gidx, &h, UINT32_MAX);
 		b->stats.skipped++;
 	}
-	else if (b->spec.row_filter || nlive < h.nrows)
+	else if (b->spec.row_filter || nlive < h.nrows || h.nabsorbed > 0)
 	{
 		if (granule_cut(b, src, gidx, &h, UINT32_MAX))
 			b->stats.impure++;

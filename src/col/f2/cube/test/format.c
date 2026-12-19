@@ -37,7 +37,7 @@ section_tags(TCheck *t, const StringInfoData *obj)
 
 		memcpy(&e, obj->data + tr.dir_off + (Size) i * sizeof(e), sizeof(e));
 		const bool	known = (e.tag >= SEC_SCOPE_HDR && e.tag <= SEC_SCOPE_LIST_MEAS) ||
-			e.tag == SEC_SCOPE_DSET_STREAMS || e.tag == SEC_SCOPE_LAZY_GROUPS;
+			e.tag == SEC_SCOPE_DSET_STREAMS || e.tag == SEC_SCOPE_LAZY_GROUPS || e.tag == SEC_SCOPE_ABSORBED;
 
 		TCHK(t, known, "section tag 0x%04x is outside known scope tags", e.tag);
 		if (e.tag >= SEC_SCOPE_HDR && e.tag <= SEC_SCOPE_LIST_MEAS)

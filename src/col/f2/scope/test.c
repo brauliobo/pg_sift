@@ -127,7 +127,7 @@ test_storage_live(const SiftScopeStorage *storage, Relation fact, const SiftScop
 	sift_f2s_dims_of(&cfg, store, meta);
 	p = sift_f2s_parts_new(base, store, fact, &cfg, GetActiveSnapshot(), pairs, meta->hdr.nparts);
 	p->pair_gen = meta->hdr.meta_epoch;
-	p->meta = meta;
+	sift_f2s_parts_meta(p, meta);
 	p->fkeys = &root->scope_key;
 	p->nfkeys = 1;
 	p->need = (SiftScopeNeedMask) {.meas_mask = (1U << cfg.shape.nmeas) - 1,.dim_mask = (1U << cfg.shape.ndims) - 1};

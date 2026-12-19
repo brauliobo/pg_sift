@@ -155,6 +155,7 @@ typedef struct SiftF2ScopeExcl
 	int			slot;			/* -1: none */
 	uint32		g;
 	bool		for_summary;
+	bool		view_old;
 	uint32		n;
 	uint16	   *rows;
 } SiftF2ScopeExcl;
@@ -201,6 +202,9 @@ typedef struct SiftF2ScopeParts
 	const int64 *pair_changed;
 	uint32		npair_changed;
 	const SiftScopeMeta *meta;		/* the summary of a live read: its stamps say which pairs the object was built from */
+	const struct SiftScopeAbsorbed *absorbed;	/* the deleted rows the summary read or written leaves out, NULL: none */
+	const struct SiftScopeAbsorbed *absorbed_old;	/* a refresh: those the summary it replaces leaves out */
+	bool		view_old;		/* the rows are read as the summary a refresh replaces has them (absorbed_old) */
 	const struct SiftScopeDimPlan *dim_plan;	/* build-time canonical dictionary for SIFT_SDIM_DICT / ARR_FLAGS */
 	const int64 *fkeys;			/* the keys the read asks for (ascending, distinct; none: every key): a row of the overlay whose member owns none of them is not kept, unless the rows are kept for other statements */
 	uint32		nfkeys;
@@ -217,6 +221,7 @@ typedef struct SiftF2ScopeParts
 	MemoryContext last_cx;
 	uint32		last_gidx;
 	bool		has_last_gidx;
+	bool		last_view_old;
 	SiftScopeRows last_rows;
 	MemoryContext mem_cx;
 	uint32		mem_gidx;
@@ -538,6 +543,9 @@ extern void sift_f2s_granule_cells(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint
 extern void sift_f2s_decode_rows(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, uint32 nat, bool member_only, SiftScopeRows *r);
 extern uint32 sift_f2s_granule_excl(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 **rows);
 extern uint32 sift_f2s_granule_gone(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 **rows);
+extern void sift_f2s_parts_meta(SiftF2ScopeParts *p, const SiftScopeMeta *meta);
+extern const uint16 *sift_f2s_absorbed_rows(const SiftF2ScopeParts *p, const SiftF2ScopeSlot *s, uint32 g, uint32 *n);
+extern SiftScopeGranSource sift_f2s_old_source(SiftF2ScopeParts *p);
 
 /* f2_scope_over.c: the rows a summary lacks or counts too many, for the snapshot */
 extern uint32 sift_f2s_unseen_rows(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, uint16 *rows, uint32 n);

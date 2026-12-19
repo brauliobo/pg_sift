@@ -287,6 +287,7 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 	em.map_meas = &old->map_meas;
 	em.base_bins = old->has_base_bins ? &old->base_bins : NULL;
 	em.list_meas = &old->list_meas;
+	em.absorbed = job->spec.absorbed;
 	em.hdr.meta_epoch = job->spec.meta_epoch;
 	em.hdr.schema_hash = job->spec.schema_hash;
 	em.hdr.nparts = job->nparts;

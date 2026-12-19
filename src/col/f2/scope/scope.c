@@ -582,7 +582,7 @@ retry_manifest:;
 	}
 	p->excl_leaf = excl_col > 0 ? store->att_first[excl_col] : -1;
 	p->km = km;
-	p->meta = &sc->meta;
+	sift_f2s_parts_meta(p, &sc->meta);
 	p->fkeys = keys;
 	p->nfkeys = nkeys;
 	missing = sift_f2s_named_parts(p, plan, &sc->meta);

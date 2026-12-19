@@ -150,7 +150,7 @@ sift_f2s_lineage_parse_bytes(char *raw, uint64 len, SiftLineageLog *log)
 			if (ev->new_parts[j].pad != 0)
 				goto fail;
 		for (uint16 j = 0; j < ev->hdr.nmap; j++)
-			if (ev->gran_map[j].pad != 0 || ev->gran_map[j].ngranules == 0)
+			if (ev->gran_map[j].flags != 0 || ev->gran_map[j].ngranules == 0)
 				goto fail;
 		for (uint32 j = 0; j < nfolded; j++)
 		{

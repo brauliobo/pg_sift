@@ -516,7 +516,25 @@ typedef struct SiftScopeDirty
 	int64		key;
 	const int64 *members;
 	uint32		nmembers;
+	const int64 *held;			/* members whose pairs stay and whose rows changed in the granules of SiftScopeBuildSpec.held_hits */
+	uint32		nheld;
 } SiftScopeDirty;
+
+/* A granule (global index) where rows of a member changed */
+typedef struct SiftScopeRowHit
+{
+	int64		member;
+	uint32		granule;
+} SiftScopeRowHit;
+
+typedef struct SiftScopeRowHits
+{
+	SiftScopeRowHit *v;
+	uint32		n;
+	uint32		cap;
+} SiftScopeRowHits;
+
+extern int	sift_scope_row_hit_cmp(const void *a, const void *b);
 
 /* The keys whose members differ between two snapshots of the pairs (ascending, palloc'd; the count is returned): the keys to refresh */
 extern uint32 sift_spm_diff_keys(const SiftScopePairMap *a, const SiftScopePairMap *b, int64 **keys);
@@ -556,6 +574,7 @@ typedef struct SiftScopeGranHead
 	SiftScopeZone extra_topk[SIFT_SCOPE_TOPK_RINGS_CAP - 1];	/* the zones of the order leaves of rings 1..3 */
 	bool		has_filter_zone;	/* the null_filter leaf of a scope with SIFT_SMETA_NULL_FILTERED: its zone (nnull rows are live, the rest are excluded) */
 	SiftScopeZone filter;
+	uint32		nabsorbed;		/* the deleted rows of nrows the source leaves out (cube/absorbed.h): the rows are read one by one */
 } SiftScopeGranHead;
 
 /* A run of rows of a clustered granule that one entity has under one key: what the entity route is made of */
@@ -672,6 +691,10 @@ typedef struct SiftScopeBuildSpec
 	bool	   *defer_rebuild;		/* optional out: signal caller to run parallel full rebuild instead of serial compact_full_rebuild */
 	const char **defer_rebuild_reason;	/* optional out: reason when *defer_rebuild is set (available in release builds) */
 	bool		remapped_compaction;	/* true when lineage handoff remapped unchanged granules of a compacted part */
+	const struct SiftScopeAbsorbed *absorbed;	/* the deleted rows the source leaves out and the object records (cube/absorbed.h), NULL: none */
+	const SiftScopeGranSource *old_src;	/* a repair: the rows the old object counts, NULL: those of the source */
+	const SiftScopeRowHit *held_hits;	/* the granules where the rows of the held members of the dirty keys changed, by member */
+	uint32		nheld_hits;
 	const struct SiftScopePartSource *source;
 } SiftScopeBuildSpec;
 
@@ -740,6 +763,7 @@ struct SiftScopeMeta
 	SiftScopeSection part_dir, part_cubes, key_part_route;	/* Format 2.3 native sections */
 	ScopeRootV3 root_v3;
 	SiftScopeSection dset_streams, lazy_groups;	/* len is zero on legacy objects (0x041E, 0x0421) */
+	SiftScopeSection absorbed;	/* the deleted rows the cubes no longer count (0x0423, col/f2/cube/absorbed.h); len is zero when none */
 	SiftScopeDimDesc dim_desc[SIFT_SCOPE_DIMS_CAP];
 	SiftScopeRollupDef rollup_def[SIFT_SCOPE_ROLLUPS_CAP];
 	uint16		ndims_meta;
@@ -992,6 +1016,8 @@ extern void sift_scope_refresh_combined(const SiftScopeMeta *old, const SiftScop
 
 /* The keys of old whose summary may hold one of the members, or whose pairs in pm now list one, each with the members that may touch it: the dirty set of a refresh */
 extern uint32 sift_scope_dirty_fast(const SiftScopeMeta *old, SiftScopePairMap *pm, const int64 *members, uint32 nm, SiftScopeDirty **out);
+extern uint32 sift_scope_dirty_rows(const SiftScopeMeta *old, SiftScopePairMap *pm, const int64 *members, uint32 nm,
+								   const SiftScopeRowHit *held, uint32 nh, bool whole, SiftScopeDirty **out);
 
 #include "col/f2/cube/merge.h"
 #endif							/* SIFT_COL_SCOPE_META_H */

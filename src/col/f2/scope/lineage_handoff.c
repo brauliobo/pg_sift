@@ -5,6 +5,7 @@
 
 #include "utils/memutils.h"
 
+#include "col/f2/cube/absorbed.h"
 #include "col/f2/cube/int.h"
 #include "core/bounds.h"
 #include "col/f2/cube/native_v3.h"
@@ -15,6 +16,16 @@
 #include "core/maint/sched.h"
 #include "core/steps.h"
 #include "core/u64set.h"
+
+static bool
+maps_hold(const SiftLineageEvent *ev, const SiftScopeAbsorbed *absorbed)
+{
+	sift_phase_visit(sift_resource_id(scope_refresh_absorb, maps_hold_visits, count));
+	for (uint16 i = 0; i < ev->hdr.nmap; i++)
+		if (!sift_f2s_lineage_map_holds(ev, &ev->gran_map[i], absorbed))
+			return false;
+	return true;
+}
 
 static void
 handoff_push_gen_swaps(SiftScopeGenSwap **swaps, uint32 *n, uint32 *cap, const SiftLineageEvent *ev)
@@ -197,9 +208,11 @@ plan_handoff_map(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const Sif
 				produced_set;
 	bool		remapped = false;
 	bool		ok = true;
+	SiftScopeAbsorbed absorbed;
 
 	sift_scope_bytes_read(&old->partmap, 0, nparts * sizeof(*parts), parts);
 	sift_phase_visit(sift_resource_id(scope_native_v3, plan_handoff_map_visits, count));
+	sift_scope_absorbed_read(&old->absorbed, &absorbed);
 	if (owners)
 		sift_scope_bytes_read(&old->part_owner, 0, nparts * sizeof(*owners), owners);
 	sift_f2s_gen_map_init(&by_gen, cap);
@@ -242,7 +255,7 @@ plan_handoff_map(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const Sif
 		}
 		if (!all_named || !(ev->hdr.flags & SIFT_LINEAGE_F_PURE) ||
 			!(ev->hdr.flags & SIFT_LINEAGE_F_GRANULE_MAP) ||
-			ev->hdr.nnew != 1 || ev->hdr.nmap != ev->hdr.nold)
+			ev->hdr.nnew != 1 || ev->hdr.nmap != ev->hdr.nold || !maps_hold(ev, &absorbed))
 		{
 			if (old_idx != old_idx_stack)
 				pfree(old_idx);
@@ -454,8 +467,10 @@ plan_handoff_v3(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const Sift
 				produced_set,
 				consumed_retired;
 	bool		ok = true;
+	SiftScopeAbsorbed absorbed;
 
 	sift_phase_visit(sift_resource_id(scope_native_v3, plan_handoff_v3_visits, count));
+	sift_scope_absorbed_read(&old->absorbed, &absorbed);
 	sift_f2s_gen_map_init(&part_to_aff, Max(log->nevents, 4U));
 	for (uint32 e = 0; e < log->nevents; e++)
 	{
@@ -608,7 +623,7 @@ plan_handoff_v3(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const Sift
 			continue;
 		if (!ok || !all_named || !(ev->hdr.flags & SIFT_LINEAGE_F_PURE) ||
 			!(ev->hdr.flags & SIFT_LINEAGE_F_GRANULE_MAP) ||
-			ev->hdr.nnew != 1 || ev->hdr.nmap != ev->hdr.nold || ev->gran_map == NULL)
+			ev->hdr.nnew != 1 || ev->hdr.nmap != ev->hdr.nold || ev->gran_map == NULL || !maps_hold(ev, &absorbed))
 		{
 			ok = false;
 			break;

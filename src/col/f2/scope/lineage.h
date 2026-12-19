@@ -53,8 +53,10 @@ typedef struct SiftLineageGranMap
 	uint32		ngranules;
 	uint64		new_gen;
 	uint32		new_granule;
-	uint32		pad;
+	uint32		flags;
 } SiftLineageGranMap;
+
+#define SIFT_LINEAGE_GMAP_EXCISED	(UINT32_C(1) << 0)	/* the new granules lack the dead rows of the old ones */
 
 typedef struct SiftLineageFoldedRow
 {
@@ -222,6 +224,7 @@ typedef struct SiftHandoffRemap
  * the compacted generation, stale intermediate hops revert to their retired one and the uncovered spans of the added parts become
  * mandatory added work. False when no granule could be remapped.
  */
+extern bool sift_f2s_lineage_map_holds(const SiftLineageEvent *ev, const SiftLineageGranMap *gm, const struct SiftScopeAbsorbed *absorbed);
 extern bool sift_f2s_lineage_plan_remap(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const SiftLineageLog *log,
 										SiftHandoffAffPart *aff, uint32 naff, uint32 naff_runs, ScopeGenerationRunV3 *runs,
 										const SiftGenMap *part_to_aff, const struct SiftU64Set *retired_set,
