@@ -118,7 +118,7 @@ ranked_ref(void *arg, SiftScopeGranRef ref)
 }
 
 void
-sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo out, SiftScopeBuildStats *stats)
+sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo out, SiftScopeBuildStats *stats)
 {
 	const SiftScopeMeta *old = job->old;
 	uint32		nl0 = old->hdr.nl0_slices,
@@ -156,6 +156,7 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 	SIFT_INVARIANT((job->spec.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) == (old->hdr.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) &&
 				   ((job->spec.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) == 0 || job->spec.null_filter_leaf == sift_scope_null_filter_leaf(old)),
 				   "scope refresh: the null filter of the spec is not the object's");
+	job->base_order = sift_scope_parts_base_order(job->parts, job->nparts);
 	for (uint32 i = 0; i < job->nparts; i++)
 		if (job->parts[i].part_gen != 0)
 			live_granules += job->parts[i].ngranules;
@@ -223,10 +224,14 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 		bs.output = job->spec.scratch;
 	b = sift_scope_build_begin(&bs, job->sub);
 	sift_scope_build_seed_dict(b, old);
-	for (uint32 i = 0; i < job->nparts; i++)
+	for (uint32 o = 0; o < job->nparts; o++)
 	{
-		sift_scope_build_add_part_owned(b, job->parts[i].part_gen, job->parts[i].ngranules,
-										job->part_ids != NULL ? job->part_ids[i] : 0);
+		const uint32 i = job->base_order[o];
+		const uint32 base = sift_scope_build_add_part_owned(b, job->parts[i].part_gen, job->parts[i].ngranules,
+															job->part_ids != NULL ? job->part_ids[i] : 0);
+
+		SIFT_INVARIANT(base == job->parts[i].base_granule_idx, "scope refresh: part %u at granule %u, its base is %u",
+					   i, base, job->parts[i].base_granule_idx);
 		if (job->part_phys_first != NULL)
 			sift_scope_build_set_last_phys_first(b, job->part_phys_first[i]);
 	}
@@ -455,4 +460,6 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 	sift_scope_meta_close(&fresh);
 	if (own_scratch)
 		sift_scpool_close(&scratch_pool);
+	pfree(job->base_order);
+	job->base_order = NULL;
 }

@@ -292,7 +292,7 @@ em_mark_affected_granules(const SiftRefreshJob *job, const SiftScopeGranSource *
 				{
 					if (job->part_ids != NULL && job->ndirty_part_ids > 0)
 					{
-						uint64		pid = sift_scope_part_id_in(job->parts, job->part_ids, job->nparts, g);
+						uint64		pid = sift_scope_part_id_in(job->parts, job->base_order, job->part_ids, job->nparts, g);
 
 						if (pid != 0 && !sift_u64_in_sorted(job->dirty_part_ids, job->ndirty_part_ids, pid))
 						{
@@ -383,7 +383,7 @@ rebuild_affected_em(const SiftRefreshJob *job, const SiftScopeGranSource *src,
 			bits &= bits - 1;
 			CHECK_FOR_INTERRUPTS();
 			if (job->part_ids != NULL)
-				sift_em_set_part(acc, sift_scope_part_id_in(job->parts, job->part_ids, job->nparts, g));
+				sift_em_set_part(acc, sift_scope_part_id_in(job->parts, job->base_order, job->part_ids, job->nparts, g));
 			src->head(src->arg, g, &h);
 			if (h.nrows > 0)
 			{

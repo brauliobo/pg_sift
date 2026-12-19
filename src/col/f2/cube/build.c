@@ -763,7 +763,7 @@ sift_scope_build_on_granule(SiftScopeBuild *b, const SiftScopeGranSource *src, u
 	memset(&h, 0, sizeof(h));
 	MemoryContextReset(b->gran_cx);
 	b->in_granule = true;
-	b->cur_part_id = b->has_part_ids ? (b->spec.source != NULL && b->spec.source->write_owners != NULL ? b->spec.source->active_part_id : sift_scope_part_id_in(b->parts, b->part_ids, b->nparts, gidx)) : 0;
+	b->cur_part_id = b->has_part_ids ? (b->spec.source != NULL && b->spec.source->write_owners != NULL ? b->spec.source->active_part_id : sift_scope_part_id_in(b->parts, NULL, b->part_ids, b->nparts, gidx)) : 0;
 	sift_em_set_part(b->em, b->cur_part_id);
 	SRC_CALL(b, src->head(src->arg, gidx, &h));
 	b->stats.granules++;

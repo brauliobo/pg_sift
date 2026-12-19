@@ -236,6 +236,7 @@ TESTING_REGRESS += col/f2/scope_merge_scale
 TESTING_REGRESS += col/f2/scope_named_part_span_prune
 TESTING_REGRESS += col/f2/scope_no_spill_skew
 TESTING_REGRESS += col/f2/scope_pair_ckpt_par
+TESTING_REGRESS += col/f2/scope_pairs_late_part_run
 TESTING_REGRESS += col/f2/scope_par_build_fewer_workers
 TESTING_REGRESS += col/f2/scope_par_fused
 TESTING_REGRESS += col/f2/scope_par_l1_coalesce

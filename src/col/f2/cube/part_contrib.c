@@ -28,8 +28,28 @@ sift_scope_part_owner_at(const SiftScopeMeta *m, uint32 i)
 	return pid;
 }
 
+static int
+base_order_cmp(const void *a, const void *b, void *arg)
+{
+	const SiftScopePartMapEntry *parts = arg;
+	const uint32 x = parts[*(const uint32 *) a].base_granule_idx, y = parts[*(const uint32 *) b].base_granule_idx;
+
+	return x < y ? -1 : x > y;
+}
+
+uint32 *
+sift_scope_parts_base_order(const SiftScopePartMapEntry *parts, uint32 nparts)
+{
+	uint32	   *order = palloc(sizeof(uint32) * Max(nparts, 1));
+
+	for (uint32 i = 0; i < nparts; i++)
+		order[i] = i;
+	qsort_arg(order, nparts, sizeof(uint32), base_order_cmp, (void *) parts);
+	return order;
+}
+
 uint64
-sift_scope_part_id_in(const SiftScopePartMapEntry *parts, const uint64 *owners, uint32 nparts, uint32 gidx)
+sift_scope_part_id_in(const SiftScopePartMapEntry *parts, const uint32 *order, const uint64 *owners, uint32 nparts, uint32 gidx)
 {
 	uint32		lo = 0,
 				span = nparts;
@@ -40,8 +60,9 @@ sift_scope_part_id_in(const SiftScopePartMapEntry *parts, const uint64 *owners, 
 	{
 		uint32		half = span >> 1;
 		uint32		mid = lo + half;
+		const SiftScopePartMapEntry *p = &parts[order != NULL ? order[mid] : mid];
 
-		if (parts[mid].base_granule_idx + parts[mid].ngranules <= gidx)
+		if (p->base_granule_idx + p->ngranules <= gidx)
 		{
 			lo = mid + 1;
 			span -= half + 1;
@@ -49,7 +70,7 @@ sift_scope_part_id_in(const SiftScopePartMapEntry *parts, const uint64 *owners, 
 		else
 			span = half;
 	}
-	return lo < nparts ? owners[lo] : 0;
+	return lo < nparts ? owners[order != NULL ? order[lo] : lo] : 0;
 }
 
 uint64

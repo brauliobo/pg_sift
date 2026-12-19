@@ -1,0 +1,11 @@
+\set ECHO none
+t
+t
+late_part|k=1|agg=t|top_day=t|top_metric=t|scope=t
+member_out|k=1|agg=t|top_day=t|top_metric=t|scope=t
+member_out|k=2|agg=t|top_day=t|top_metric=t|scope=t
+member_back|k=1|agg=t|top_day=t|top_metric=t|scope=t
+member_back|k=2|agg=t|top_day=t|top_metric=t|scope=t
+next_member_out|k=1|agg=t|top_day=t|top_metric=t|scope=t
+next_member_out|k=2|agg=t|top_day=t|top_metric=t|scope=t
+check_clean|t

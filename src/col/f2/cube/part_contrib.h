@@ -93,7 +93,10 @@ sift_parts_allow_part_align(const SiftScopePartMapEntry *parts, const uint64 *pa
 }
 
 extern uint64 sift_scope_part_owner_at(const SiftScopeMeta *m, uint32 i);
-extern uint64 sift_scope_part_id_in(const SiftScopePartMapEntry *parts, const uint64 *owners, uint32 nparts, uint32 gidx);
+/* The indexes of parts ascending by base granule: a native v3 part map lists the parts by partition, not by base */
+extern uint32 *sift_scope_parts_base_order(const SiftScopePartMapEntry *parts, uint32 nparts);
+/* The partition of granule gidx; order: the parts by base (sift_scope_parts_base_order), NULL when they already ascend */
+extern uint64 sift_scope_part_id_in(const SiftScopePartMapEntry *parts, const uint32 *order, const uint64 *owners, uint32 nparts, uint32 gidx);
 extern uint64 sift_scope_granule_part_id(const SiftScopeMeta *m, uint32 gidx);
 extern uint64 sift_scope_node_part_id(const SiftScopeMeta *m, const SiftScopeL1Node *nd);
 extern bool sift_u64_in_sorted(const uint64 *v, uint32 n, uint64 x);

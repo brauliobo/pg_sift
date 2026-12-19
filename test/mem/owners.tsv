@@ -4195,6 +4195,7 @@ col/f2/cube/pairmap.c	loop	sift_spm_first_multi sift_spm_key_ordinal sift_spm_me
 col/f2/cube/pairmap.c	loop*2	diff_pairs sift_spm_has_repeat sift_spm_owns_key
 col/f2/cube/pairmap.c	loop*3	diff_member
 col/f2/cube/part_contrib.c	loop	pcw_key_span
+col/f2/cube/part_contrib.c	allocate loop	sift_scope_parts_base_order
 col/f2/cube/part_contrib.h	loop	sift_gran_in_ranges sift_part_ids_has_multi sift_parts_allow_part_align
 col/f2/cube/part_contrib.h	loop*2	sift_pcontrib_fill_bounds
 col/f2/cube/part_contrib_codec.c	allocate	pcontrib_ensure_excl

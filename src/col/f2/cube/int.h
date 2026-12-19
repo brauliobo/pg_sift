@@ -604,6 +604,7 @@ typedef struct SiftRefreshJob
 	SiftScopePartMapEntry *parts;	/* the part map of the result: retired parts have part_gen 0, new parts follow */
 	uint64	   *part_ids;		/* base partition id per part when old is partition-aligned (NULL on legacy) */
 	uint32	   *part_phys_first;	/* physical_first per part when old is v3 (NULL when all 0) */
+	uint32	   *base_order;		/* the indexes of parts ascending by base granule (set by sift_refresh_run) */
 	uint32		nparts;
 	uint32		total_granules;
 	uint64		max_part_gen;
@@ -715,7 +716,7 @@ extern void sift_plan_drops_ex(const SiftScopeMeta *old, const SiftScopeBuildSpe
 							   const SiftScopePairMap *pm, const SiftScopeDirty *dirty,
 							   const SiftScopeGranSource *src, const SiftScopeGranRange *retired, uint32 nretired,
 							   SiftKeyPlan *p, uint64 *sub_granules, SiftRefreshJob *job);
-extern void sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo out, SiftScopeBuildStats *stats);
+extern void sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo out, SiftScopeBuildStats *stats);
 extern bool sift_refresh_part_local_em(const SiftRefreshJob *job, const SiftScopeMeta *fresh, const SiftScopeGranSource *src, uint64 added_grans, uint64 pool_inline, SiftScopePool *out_pool, bool repair_all);
 extern bool sift_refresh_partial_em(const SiftRefreshJob *job, const SiftScopeMeta *fresh, const SiftScopeGranSource *src, uint64 live_old_grans, uint64 added_grans, uint64 pool_inline, SiftScopePool *out_pool);
 
