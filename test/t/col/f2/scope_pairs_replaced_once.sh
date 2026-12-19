@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # A manual direct-pair scope over 8192 members after pair changes the journal names (one moved member) and after pairs it
 # cannot name (truncated and reseeded the same, with every member on another key, emptied, refilled): a moved member is
-# probed once, a reseed reads the live pairs once, and every state reads as plain PostgreSQL
+# probed once, a reseed reads the live pairs once without a full rebuild, and every state reads as plain PostgreSQL
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 if [[ ${SIFT_FORMAT:-2} == 1 || -z ${SIFT_TESTING:-} ]]; then echo '1..0 # SKIP Format 2 testing only'; exit 0; fi
 . "${SIFT_REPO:?}/test/t/lib/scope_delta.bash"
-plan 6
+plan 7
 node_init replaced 0 "autovacuum = off
 sift.async_maintenance = off
 max_parallel_workers_per_gather = 0
@@ -54,6 +54,8 @@ check "the poll after the move reads no pairs and writes nothing" awk -F'|' '
  $1=="poll" {ok=($2==0 && $3==0 && $4==0 && $5==0 && $9==0)} END {exit !ok}' <<<"$out"
 check "a reseed of the same pairs reads the live pairs once and folds no granule" awk -F'|' '
  $1=="same" {ok=($2==0 && $3==0 && $4<=1 && $7=="f")} END {exit !ok}' <<<"$out"
+check "a disjoint reseed reads the live pairs once and reconciles without a full build" awk -F'|' '
+ $1=="disjoint" {ok=($2==0 && $4<=1 && $7=="f")} END {exit !ok}' <<<"$out"
 check "the replaced pairs settle with no further pair reads" awk -F'|' '
  $1=="settled" {ok=($2==0 && $3==0 && $4==0 && $5==0 && $9==0)} END {exit !ok}' <<<"$out"
 check "emptying and refilling the pairs avoid full builds and read the live pairs once each" awk -F'|' '

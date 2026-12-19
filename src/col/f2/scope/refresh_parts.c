@@ -416,9 +416,7 @@ sift_f2s_checkpoint_diff_pairs(const SiftScopeStorage *storage, Relation heap, S
 	cfg->mem = sift_f2s_mem_open(heap, owner, store, cfg, true);
 	if (!sift_f2s_checkpoint_changes(owner, heap, cfg, old, snap, &d))
 		return false;
-	/* Overflow or full disjoint pair replacement falls back to a full rebuild; keep empty transitions incremental. */
-	if (d.more || d.n > member_cap || (pair_cap > 0 && d.diff_pairs > pair_cap) ||
-		(d.old_pairs > 0 && d.new_pairs > 0 && d.diff_pairs == d.old_pairs + d.new_pairs))
+	if (d.more || d.n > member_cap || (pair_cap > 0 && d.diff_pairs > pair_cap))
 	{
 		if (d.members != NULL) pfree(d.members);
 		sift_spm_free(d.live);

@@ -5,7 +5,7 @@
 SET client_min_messages = warning;
 CREATE EXTENSION pg_sift_test CASCADE;
 \ir test/common/sql/col/f2/derived.sql
-SET sift.test_limits = 'f2_granule_rows=64';
+SET sift.test_limits = 'f2_granule_rows=64,scope_refresh_members=1';
 
 CREATE TABLE members (member int, grp int, PRIMARY KEY (member, grp));
 INSERT INTO members SELECT i, (i - 1) / 4 + 1 FROM generate_series(1, 400) i;
@@ -38,7 +38,7 @@ CREATE INDEX events_scope ON events USING sift_scope (member, day)
 	WHERE active;
 
 -- 1. Full refresh via sift.maintain() with max_parallel_maintenance_workers = 2.
--- Move every member to a different group so the checkpoint diff touches all groups.
+-- Move every member to a different group: the checkpoint diff passes the refresh member limit.
 TRUNCATE members;
 INSERT INTO members SELECT i, ((i - 1) / 4 + 1) % 100 + 1 FROM generate_series(1, 400) i;
 VACUUM (FREEZE, ANALYZE) members;

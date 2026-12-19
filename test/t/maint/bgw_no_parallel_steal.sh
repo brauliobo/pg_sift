@@ -110,7 +110,7 @@ stale_scope() {
 }
 scope_current() { [[ $(sql cpu "SELECT sift._test_f2_scope_current('scoped_col', 0)") == t ]]; }
 stale_scope || bail "scope refresh fixture did not become stale"
-PGAPPNAME=scope_control sql cpu "LOAD 'pg_sift'" "VACUUM (PARALLEL 2) scoped" >/dev/null || bail "foreground scope refresh failed"
+PGAPPNAME=scope_control sql cpu "LOAD 'pg_sift'" "SET sift.test_limits = 'scope_refresh_members=1'" "VACUUM (PARALLEL 2) scoped" >/dev/null || bail "foreground scope refresh failed"
 check "the foreground full scope rebuild uses PG parallel workers" grep -Eq 'client backend scope_control .*building sift_col scope index "scoped_col" with [1-9][0-9]* parallel workers' "$log"
 check "the foreground scope rebuild spawns compute pthreads" grep -Eq 'client backend scope_control .*sift test: spawned [1-9][0-9]* pthread helpers' "$log"
 

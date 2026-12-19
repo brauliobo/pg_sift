@@ -13,6 +13,7 @@
 #include "col/f2/vacuum/run.h"
 #include "col/scope/scope.h"
 #include "core/horizon.h"
+#include "core/limits.h"
 #include "core/maint/sched.h"
 #include "core/page_io.h"
 #include "core/tempfile.h"
@@ -80,10 +81,10 @@ sift_f2s_refresh_member_cap(const SiftScopeRefreshBudget *rb)
 	uint64		avail;
 
 	if (rb == NULL || rb->root_cx == NULL || rb->total_budget == 0)
-		return (uint32) base_cap;
+		return (uint32) sift_limit_or(scope_refresh_members, base_cap);
 	avail = Max(rb->pool_budget.used, (uint64) MemoryContextMemAllocated(rb->root_cx, true));
 	avail = rb->total_budget > avail ? rb->total_budget - avail : 0;
-	return (uint32) Min(base_cap, Max(avail / 64, (uint64) 64));
+	return (uint32) sift_limit_or(scope_refresh_members, Min(base_cap, Max(avail / 64, (uint64) 64)));
 }
 
 uint64

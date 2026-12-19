@@ -245,11 +245,13 @@ INSERT INTO dim_pairs SELECT m, ((m - 1) / 40 + 1) % 8 + 1 FROM generate_series(
 SELECT full_builds FROM sift._test_f2_scope_refresh_stats(true) \gset
 SELECT busy FROM sift.maintain('facts_scope') \g /dev/null
 SELECT 'case_d_all_changed',
-	full_builds = 1 AS rebuilt_full,
-	rebuild_reason = 'journal_unavailable' AS reason_journal,
-	rebuilt_partitions = 4 AS four_rebuilt,
+	full_builds = 0 AND rebuild_reason = 'none' AS reconciled,
+	dirty_members = 320 AS every_member,
+	dirty_keys = 8 AS every_key,
 	NOT EXISTS (SELECT FROM sift.check('facts_scope', true)) AS check_clean
 FROM sift._test_f2_scope_refresh_stats(true);
+SELECT pg_temp.check_key('case_d_all_changed', 1);
+SELECT pg_temp.check_key('case_d_all_changed', 8);
 
 TRUNCATE dim_pairs;
 INSERT INTO dim_pairs SELECT m, ((m - 1) / 40) + 1 FROM generate_series(1, 320) m;

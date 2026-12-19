@@ -20,6 +20,8 @@ case_d_overflow|t|t|t|t
 case_d_overflow|k=1|agg=t|top_day=t|top_metric=t|scope=t
 case_d_overflow_control|k=8|agg=t|top_day=t|top_metric=t|scope=t
 case_d_all_changed|t|t|t|t
+case_d_all_changed|k=1|agg=t|top_day=t|top_metric=t|scope=t
+case_d_all_changed|k=8|agg=t|top_day=t|top_metric=t|scope=t
 case_e_compact|t|t
 case_e_drop_lineage|t
 case_e_stats|t|t|t|t

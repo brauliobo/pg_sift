@@ -131,6 +131,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | largest object sent in one PUT before multipart upload is used | `5,368,709,120 (5 GiB) bytes` | the object is uploaded in parts | — | `col/f2/tier/tier.h` `SIFT_TIER_SINGLE_PUT_MAX` |
 | smallest part of an S3 or R2 multipart upload | `16,777,216 (16 MiB) bytes` | larger parts are used when needed to stay within S3_MAX_PARTS | — | `col/f2/tier/s3.c` `S3_PART_MIN` |
 | floor of the memory budget for a scope summary build | `16,777,216 (16 MiB) bytes` | larger maintenance_work_mem raises it; the floor is at most twice maintenance_work_mem | `maintenance_work_mem` | `col/f2/cube/meta.h` `SIFT_SCOPE_BUILD_MEM_MIN` |
+| changed members a scope refresh reconciles when the journals cannot name them | `1,048,576 members` | the summary is rebuilt | `maintenance_work_mem` | `col/f2/scope/budget.c` |
 | test override of the entity-month accumulator budget | `2,097,152 (2 MiB) bytes` | the accumulator spills its sorted slots | `maintenance_work_mem` | `col/f2/cube/ent_month.c` |
 | raw block size of a scope summary file | `65,536 (64 KiB) bytes` | each block is compressed and read independently | — | `col/f2/scope/spill.h` `SIFT_SCOPE_SPILL_BLK` |
 | inline byte cap of a scope build or refresh pool before spilling to a temporary file | `16,777,216 (16 MiB) bytes` | the pool spills to a temporary file | — | `col/f2/cube/int.h` `SIFT_SCOPE_POOL_INLINE` |
