@@ -4657,7 +4657,6 @@ col/f2/mstats.c	allocate*9 loop*9	sift_mstats_merge
 col/f2/mstats.c	loop	sift_mstats_add_int sift_mstats_add_joint_hashes sift_mstats_col_mcvs sift_mstats_free sift_mstats_hash_bytes sift_mstats_ndv_estimate sift_mstats_ndv_merge ss_add
 col/f2/mstats.c	loop*2	sift_mstats_open sort_mcvs_desc
 col/f2/mstats.c	loop*4	sift_mstats_merge_hists
-col/f2/mstats.h	loop	sift_hist_below
 col/f2/ops.c	callback	f2_flush_held f2_sql
 col/f2/order.c	allocate	sift_col_sample_collect
 col/f2/order.c	allocate loop	candidates
@@ -5907,6 +5906,7 @@ col/keystore/run.c	loop*2	dir_runs write_run
 col/keystore/run.c	loop*3	map_codes
 col/keystore/run.c	read	seg_extents
 col/keystore/view.c	allocate	kview_open
+col/hist.h	loop	sift_hist_below
 col/kll.c	allocate	scratch sift_kll_init_seeded
 col/kll.c	allocate loop	regrow sift_kll_merge
 col/kll.c	allocate loop*2	sift_kll_decode sift_kll_encode sift_kll_sec_build

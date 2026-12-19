@@ -6,7 +6,7 @@
 #include <math.h>
 
 #include "agg/cost/card_est.h"
-#include "col/f2/mstats.h"
+#include "col/hist.h"
 
 #define ST_SORT sort_i64
 #define ST_ELEMENT_TYPE int64

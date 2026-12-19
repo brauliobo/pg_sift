@@ -7,6 +7,7 @@
 #include <math.h>
 
 #include "col/f2/mstats.h"
+#include "col/hist.h"
 #include "col/kll.h"
 
 #define SS_CAP			64		/* Space-Saving slots during build */
