@@ -206,29 +206,6 @@ sift_mstats_joint_ndv(const SiftMStats *ms, int j, SiftMStatsNdv *out)
 
 /* ---- weighted histogram merge ---- */
 
-static double
-hist_cdf_eval(const int64 *f, uint8 nb, int64 x)
-{
-	double		whole = 0.0;
-
-	if (nb == 0 || x < f[0])
-		return 0.0;
-	if (x >= f[nb])
-		return 1.0;
-	for (int b = 0; b < (int) nb; b++)
-	{
-		if (x >= f[b + 1])
-			whole += 1.0;
-		else if (x >= f[b])
-		{
-			double		span = (double) f[b + 1] - (double) f[b];
-
-			return (whole + (span > 0.0 ? ((double) x - (double) f[b]) / span : 1.0)) / (double) nb;
-		}
-	}
-	return whole / (double) nb;
-}
-
 bool
 sift_mstats_merge_hists(const int64 *const *fences, const uint8 *nbins, const double *weights, int n, int64 *out_fences)
 {
@@ -266,7 +243,7 @@ sift_mstats_merge_hists(const int64 *const *fences, const uint8 *nbins, const do
 
 			for (int k = 0; k < n; k++)
 				if (fences[k] != NULL && nbins[k] > 0 && weights[k] > 0.0)
-					cdf += weights[k] * hist_cdf_eval(fences[k], nbins[k], mid);
+					cdf += weights[k] * sift_hist_range(fences[k], nbins[k], INT64_MIN, mid);
 			if (cdf / wsum < target)
 				a = mid + 1;
 			else

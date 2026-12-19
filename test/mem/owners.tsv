@@ -28,7 +28,7 @@ agg/cost/card.c	allocate loop*3	sift_agg_card_undecided
 agg/cost/card.c	loop	calendar_groups in_pred leaf_values mcv_has mixed_groups mstats_pg_fresh pg_counted range_add
 agg/cost/card.c	loop*2	sift_agg_stat_int_span
 agg/cost/card_est.c	allocate loop	pred_vals
-agg/cost/card_est.c	loop	hist_cdf_le joint_ndv_find mcv_find mcv_sum scope_probe_key sift_card_estimate sift_card_mean single_in single_range skip_factor vals_has vals_lower_bound vals_ordered
+agg/cost/card_est.c	loop	joint_ndv_find mcv_find mcv_sum scope_probe_key sift_card_estimate sift_card_mean single_in single_range skip_factor vals_has vals_lower_bound vals_ordered
 agg/cost/card_est.c	loop*10	estimate
 agg/cost/card_est.c	loop*2	sift_card_ndv_multi sift_card_scope_rows
 agg/cost/card_est.c	loop*5	joint_backoff
@@ -4653,9 +4653,10 @@ col/f2/mstats.c	allocate loop*2	mstats_assemble
 col/f2/mstats.c	allocate*2 loop	sift_mstats_begin
 col/f2/mstats.c	allocate*4 loop*6	sift_mstats_finish
 col/f2/mstats.c	allocate*9 loop*9	sift_mstats_merge
-col/f2/mstats.c	loop	hist_cdf_eval sift_mstats_add_int sift_mstats_add_joint_hashes sift_mstats_col_mcvs sift_mstats_free sift_mstats_hash_bytes sift_mstats_ndv_estimate sift_mstats_ndv_merge ss_add
+col/f2/mstats.c	loop	sift_mstats_add_int sift_mstats_add_joint_hashes sift_mstats_col_mcvs sift_mstats_free sift_mstats_hash_bytes sift_mstats_ndv_estimate sift_mstats_ndv_merge ss_add
 col/f2/mstats.c	loop*2	sift_mstats_open sort_mcvs_desc
 col/f2/mstats.c	loop*4	sift_mstats_merge_hists
+col/f2/mstats.h	loop	sift_hist_below
 col/f2/ops.c	callback	f2_flush_held f2_sql
 col/f2/order.c	allocate	sift_col_sample_collect
 col/f2/order.c	allocate loop	candidates

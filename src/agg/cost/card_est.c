@@ -6,6 +6,7 @@
 #include <math.h>
 
 #include "agg/cost/card_est.h"
+#include "col/f2/mstats.h"
 
 #define ST_SORT sort_i64
 #define ST_ELEMENT_TYPE int64
@@ -255,30 +256,6 @@ single_in(const SiftCardPred *p, const SiftColCardStats *cs, const PredVals *pv)
 	return r;
 }
 
-/* the fraction of the rows that are not NULL and at most x: the fences are equal-depth quantiles, a bucket whose fences are both at most x counts whole */
-static double
-hist_cdf_le(const SiftColCardStats *cs, int64 x)
-{
-	const int	nb = cs->n_hist;
-	double		whole = 0;
-
-	if (x < cs->hist_bounds[0])
-		return 0;
-	if (x >= cs->hist_bounds[nb])
-		return 1;
-	for (int b = 0; b < nb; b++)
-	{
-		const int64 a = cs->hist_bounds[b],
-					c = cs->hist_bounds[b + 1];
-
-		if (x >= c)
-			whole += 1;
-		else if (x >= a)
-			return (whole + (c > a ? (double) (x - a) / (double) (c - a) : 1.0)) / nb;
-	}
-	return whole / nb;
-}
-
 /* every distinct value is a common one: a range is then the sum of the values in it */
 static bool
 mcv_complete(const SiftColCardStats *cs)
@@ -312,7 +289,7 @@ single_range(const SiftCardPred *p, const SiftColCardStats *cs)
 				r.sel += cs->mcvs[i].freq;
 	}
 	else if (cs->flags & SIFT_CSTAT_HAS_HIST)
-		r.sel = nonnull * Max(0.0, hist_cdf_le(cs, hi) - (lo > INT64_MIN ? hist_cdf_le(cs, lo - 1) : 0.0));
+		r.sel = nonnull * sift_hist_range(cs->hist_bounds, cs->n_hist, lo, hi);
 	else
 	{
 		r.sel = nonnull * (cs->max_i64 > cs->min_i64 ? ((double) hi - (double) lo + 1.0) / ((double) cs->max_i64 - (double) cs->min_i64 + 1.0) : 1.0);
@@ -417,12 +394,7 @@ range_ndv(const SiftColCardStats *cs, const SiftCardZone *z)
 	if ((cs->flags & (SIFT_CSTAT_HAS_NDV | SIFT_CSTAT_HAS_RANGE)) == (SIFT_CSTAT_HAS_NDV | SIFT_CSTAT_HAS_RANGE))
 	{
 		if ((cs->flags & SIFT_CSTAT_HAS_HIST) && cs->n_hist > 0)
-		{
-			const double hi = hist_cdf_le(cs, z->max);
-			const double lo = z->min > INT64_MIN ? hist_cdf_le(cs, z->min - 1) : 0.0;
-
-			d = Max(hi - lo, 0.0) * Max(cs->ndv_est, 1.0);
-		}
+			d = sift_hist_range(cs->hist_bounds, cs->n_hist, z->min, z->max) * Max(cs->ndv_est, 1.0);
 		else
 			d = width * Max(cs->ndv_est, 1.0) / Max((double) cs->max_i64 - (double) cs->min_i64 + 1.0, 1.0);
 	}

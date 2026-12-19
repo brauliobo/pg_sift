@@ -316,7 +316,7 @@ FROM (VALUES ('SELECT * FROM aggt WHERE a = 5'), ('SELECT * FROM aggt WHERE a < 
 ------------------------------------------------------+--------+-------+----------+--------
  SELECT * FROM aggt                                   |      0 |     0 | t        | 100000
  SELECT * FROM aggt WHERE a + 1 = 5                   |      0 |     1 | t        |    500
- SELECT * FROM aggt WHERE a < 10                      |      1 |     0 | t        |   9375
+ SELECT * FROM aggt WHERE a < 10                      |      1 |     0 | t        |   9896
  SELECT * FROM aggt WHERE a = 1000                    |      1 |     0 | t        |      1
  SELECT * FROM aggt WHERE a = 5                       |      1 |     0 | t        |   1000
  SELECT * FROM aggt WHERE a = 5 AND b > 2500          |      2 |     0 | t        |    707
