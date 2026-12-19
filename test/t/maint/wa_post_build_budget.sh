@@ -5,6 +5,7 @@ plan 27
 node_init wa 1 "shared_preload_libraries = 'pg_sift'
 autovacuum = on
 autovacuum_naptime = '1s'
+max_wal_size = 256MB
 sift.async_maintenance = on
 sift.test_create_format1 = off
 sift.maintenance_wal_rate = 128"
