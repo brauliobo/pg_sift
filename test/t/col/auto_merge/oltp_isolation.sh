@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 # Spec 97 track 4: the auto-merge of a sift_col index, a sift_table and a sift BM25 index beside four OLTP writers and four SELECT readers. Per engine and per size (16384 and 32768 rows)
-# the p99 of the writers and of the readers with the merge on and a churn backlog is divided by their p99 with the merge off (R, one window in quick, the median of three in full), and the stall of the double size (R - 1, at least 0.5, the noise
+# the p99 of the writers and of the readers with the merge on and a churn backlog is divided by their p99 with the merge off in back-to-back paired windows (R, one pair in quick with a median-of-5
+# fallback, the median of five pairs in full, each window warmed by an unmeasured reader pass), and the stall of the double size (R - 1, at least 0.5, the noise
 # of a p99) by the stall of the single one (the growth factor): a lock or a buffer flood that costs the work of the table (O(N)) doubles it, a bounded one does not. R of the writers stays within 2.5, R of the readers within 2.0, the
 # growth factor within 1.5. Maintenance must drain under churn, the pacer must return to full speed when they end, nothing fails, and sift.check finds no problem.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
@@ -28,7 +29,7 @@ sql iso "CREATE EXTENSION pg_sift CASCADE" "CREATE EXTENSION pg_sift_test" >/dev
 
 D=$(dir iso)
 SECONDS_PER_WINDOW=1 CLIENTS=4
-RUNS=$(knob SIFT_OLTP_ISOLATION_RUNS 3 1)
+RUNS=$(knob SIFT_OLTP_ISOLATION_RUNS 5 1)
 CONN=(-h "$(node_sock iso)" -p "$(port iso)" -U postgres)
 DB=$(node_db iso)
 
@@ -36,6 +37,11 @@ DB=$(node_db iso)
 p99_us() { cat $1 | awk '{ print $3 }' | sort -n | awk '{ a[NR] = $1 } END { i = int((NR * 99 + 99) / 100); if (i > NR) i = NR; print a[i] + 0 }'; }
 ratio() { awk -v a="$1" -v q="$2" 'BEGIN { printf "%.2f", a / (q < 100 ? 100 : q) }'; }
 within() { awk -v v="$1" -v m="$2" 'BEGIN { exit !(v <= m) }'; }
+
+# warm SCRIPT: unmeasured read-only pass to warm shared_buffers and index pages before timing
+warm() {
+	PGOPTIONS="-c sift.async_maintenance=off -c enable_seqscan=off" pgbench -n "${CONN[@]}" -c $CLIENTS -j $CLIENTS -t 32 -f "$1" "$DB" >/dev/null 2>&1 || bail "warmup failed for $1"
+}
 
 # pair TAG ASYNC SCRIPT_W SCRIPT_R SECONDS: the writers and the readers for SECONDS with sift.async_maintenance ASYNC; their p99 in W_P99 and R_P99, their failures in FAILS
 pair() {
@@ -59,39 +65,54 @@ pair() {
 	R_P99=$(p99_us "$D/$tag.r.log.*")
 }
 
-# Each window starts from the same churned fixture, with setup WAL flushed before timing begins.
+# Each pair prepares two identical churned fixtures (${tbl}_q and $tbl), flushes WAL once, and runs quiet and active back-to-back in alternating order so both sides see the same host state.
 measure() {
-	local eng=$1 tbl=$2 rows=$3 runs=$4 i async tag
-	local qw=() qr=() aw=() ar=()
+	local eng=$1 tbl=$2 rows=$3 runs=$4 i async tag t
+	local qw=() qr=() aw=() ar=() rw_p=() rs_p=()
+	local qwi qri awi ari
 	local fails=0 seen=0 throttled=0 slept=0 delay=0
+	local order
 	for i in $(seq "$runs"); do
-		for async in off on; do
-			setup_$eng "$tbl" "$rows" >/dev/null || bail "$tbl setup failed"
-			churn_$eng "$tbl" "$rows" | sql iso >/dev/null || bail "$tbl churn failed"
-			sql iso "CHECKPOINT" >/dev/null || bail "$tbl checkpoint failed"
-			tag=$tbl.quiet.$i
+		setup_$eng "${tbl}_q" "$rows" >/dev/null || bail "${tbl}_q setup failed"
+		churn_$eng "${tbl}_q" "$rows" | sql iso >/dev/null || bail "${tbl}_q churn failed"
+		setup_$eng "$tbl" "$rows" >/dev/null || bail "$tbl setup failed"
+		churn_$eng "$tbl" "$rows" | sql iso >/dev/null || bail "$tbl churn failed"
+		sql iso "CHECKPOINT" >/dev/null || bail "$tbl checkpoint failed"
+		if ((i % 2 == 1)); then order=(off on); else order=(on off); fi
+		for async in "${order[@]}"; do
 			if [[ $async == on ]]; then
-				enqueue_$eng "$tbl"
+				t=$tbl
+				warm "$D/$t.r.sql"
+				enqueue_$eng "$t"
 				tag=$tbl.active.$i
+			else
+				t=${tbl}_q
+				warm "$D/$t.r.sql"
+				tag=$tbl.quiet.$i
 			fi
-			pair "$tag" "$async" "$D/$tbl.w.sql" "$D/$tbl.r.sql" "$SECONDS_PER_WINDOW"
+			pair "$tag" "$async" "$D/$t.w.sql" "$D/$t.r.sql" "$SECONDS_PER_WINDOW"
 			fails=$((fails + FAILS))
 			if [[ $async == on ]]; then
-				aw+=("$W_P99") ar+=("$R_P99")
+				awi=$W_P99 ari=$R_P99
 				seen=$((seen + SEEN)) throttled=$((throttled + THROTTLED)) slept=$((slept + NAPS))
 				((MAX_DELAY > delay)) && delay=$MAX_DELAY
 				wait_for drained 60 || bail "$tbl maintenance did not drain"
 			else
-				qw+=("$W_P99") qr+=("$R_P99")
-			fi
-			if [[ $i != "$runs" || $async == off ]]; then
-				sql iso "DROP TABLE $tbl" >/dev/null || bail "$tbl drop failed"
+				qwi=$W_P99 qri=$R_P99
 			fi
 		done
+		qw+=("$qwi") qr+=("$qri") aw+=("$awi") ar+=("$ari")
+		rw_p+=("$(ratio "$awi" "$qwi")") rs_p+=("$(ratio "$ari" "$qri")")
+		sql iso "DROP TABLE ${tbl}_q" >/dev/null || bail "${tbl}_q drop failed"
+		if [[ $i != "$runs" ]]; then
+			sql iso "DROP TABLE $tbl" >/dev/null || bail "$tbl drop failed"
+		fi
 	done
 	diag "$tbl quiet windows: write p99 ${qw[*]} us, select p99 ${qr[*]} us"
 	diag "$tbl active windows: write p99 ${aw[*]} us, select p99 ${ar[*]} us"
+	diag "$tbl paired ratios: write ${rw_p[*]}, select ${rs_p[*]}"
 	QW_P99=$(median "${qw[@]}") QR_P99=$(median "${qr[@]}") W_P99=$(median "${aw[@]}") R_P99=$(median "${ar[@]}")
+	W_RATIO=$(median "${rw_p[@]}") R_RATIO=$(median "${rs_p[@]}")
 	FAILS=$fails SEEN=$seen THROTTLED=$throttled NAPS=$slept MAX_DELAY=$delay
 }
 median() { printf '%s\n' "$@" | sort -n | awk '{ a[NR] = $1 } END { print a[int((NR + 1) / 2)] }'; }
@@ -187,7 +208,7 @@ measure_engine() {
 		tbl=${eng}_${scale}x
 		measure "$eng" "$tbl" "$rows" "$runs"
 		fails=$((fails + FAILS))
-		rw[$scale]=$(ratio "$W_P99" "$QW_P99") rs[$scale]=$(ratio "$R_P99" "$QR_P99")
+		rw[$scale]=$W_RATIO rs[$scale]=$R_RATIO
 		diag "$eng ${scale}x: write p99 ${QW_P99}us -> ${W_P99}us (R ${rw[$scale]}), select p99 ${QR_P99}us -> ${R_P99}us (R ${rs[$scale]}), worker samples $SEEN, throttled samples $THROTTLED, worker naps $NAPS, longest pacer delay ${MAX_DELAY}ms"
 		rel=$(check_$eng "$tbl")
 		count=$(sql iso "SELECT count(*) FROM sift.check('$rel', true)") || bail "$tbl check failed"
@@ -201,8 +222,8 @@ run_engine() {
 	before=$(sql iso "SELECT completed FROM sift._test_maint_stats()")
 	measure_engine "$RUNS"
 	if ((RUNS == 1)) && ! { within_bounds "${rw[1]}" "${rw[2]}" 2.5 && within_bounds "${rs[1]}" "${rs[2]}" 2.0; }; then
-		diag "$eng: repeating the latency measurements (median of 3)"
-		measure_engine 3
+		diag "$eng: repeating the latency measurements (median of 5)"
+		measure_engine 5
 	fi
 	for scale in 1 2; do
 		tbl=${eng}_${scale}x
