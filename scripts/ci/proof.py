@@ -442,23 +442,24 @@ if argv[0] == "measure":
     )
     mode = MODE.read_text(encoding="utf-8").strip()
     name = out_dir.name
+    is_rep = any(name.endswith(f"-r{{i}}") for i in range(2, 10))
     for t in tests:
         if mode == "clean-pass":
             body = rec(1, 0)
         elif mode == "unstable-single-culprit":
             # Only agg/demo_old hits the unstable edge; col/f2/only_f2 never does.
-            if name.startswith("old-") and not name.endswith("-b") and t == "agg/demo_old":
+            if name.startswith("old-") and not is_rep and t == "agg/demo_old":
                 body = rec(1, 1)
             else:
                 body = rec(1, 0)
         elif mode == "flaky-on-recheck":
-            if name.startswith("old-") or (name.startswith("new-") and name.endswith("-b")):
+            if name.startswith("old-") or (name.startswith("new-") and is_rep):
                 body = rec(1, 0)
             else:
                 body = rec(0, 0)
-        elif name.startswith("old-") and not name.endswith("-b"):
+        elif name.startswith("old-") and not is_rep:
             body = rec(1, 1)
-        elif name.startswith("old-") and name.endswith("-b"):
+        elif name.startswith("old-") and is_rep:
             body = rec(1, 0)
         elif mode == "unstable-only":
             body = rec(1, 0)
@@ -509,7 +510,9 @@ sys.exit(res.returncode)
             c for c in f2_measures
             if Path(c[c.index("--out-dir") + 1]).name.startswith("old-f2")
         ]
-        assert len(f2_base_measures) == 2, f"expected 2 base measure calls for f2, got {len(f2_base_measures)}"
+        assert len(f2_base_measures) == CULPRIT_REPEATS, (
+            f"expected {CULPRIT_REPEATS} base measure calls for f2, got {len(f2_base_measures)}"
+        )
         assert all("--jobs" in c for c in calls if c[0] == "measure"), f"measure calls missing --jobs: {calls}"
         cmp_calls = [c for c in calls if c[0] == "compare-profiles"]
         assert any("--baseline-pair" in c for c in cmp_calls), (
@@ -544,11 +547,13 @@ sys.exit(res.returncode)
         single_calls = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
         f2_b_calls = [
             c for c in single_calls
-            if c[0] == "measure" and Path(c[c.index("--out-dir") + 1]).name == "old-f2-b"
+            if c[0] == "measure" and Path(c[c.index("--out-dir") + 1]).name.startswith("old-f2-r")
         ]
-        assert len(f2_b_calls) == 1, f"expected 1 old-f2-b call, got {f2_b_calls}"
+        assert len(f2_b_calls) == CULPRIT_REPEATS - 1, (
+            f"expected {CULPRIT_REPEATS - 1} old-f2-r* calls, got {f2_b_calls}"
+        )
         f2_b_tests = [a for a in f2_b_calls[0][f2_b_calls[0].index("--format") + 2:] if not a.startswith("--")]
-        assert f2_b_tests == ["agg/demo_old"], f"old-f2-b should only re-measure culprit test, got {f2_b_tests}"
+        assert f2_b_tests == ["agg/demo_old"], f"old-f2-r* should only re-measure culprit test, got {f2_b_tests}"
 
         # 5b. Stable loss even with baselines -> exits non-zero
         mode_path.write_text("stable-loss", encoding="utf-8")
@@ -604,9 +609,11 @@ sys.exit(res.returncode)
         flaky_calls = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
         new_b_measures = [
             c for c in flaky_calls
-            if c[0] == "measure" and Path(c[c.index("--out-dir") + 1]).name.startswith("new-") and Path(c[c.index("--out-dir") + 1]).name.endswith("-b")
+            if c[0] == "measure"
+            and Path(c[c.index("--out-dir") + 1]).name.startswith("new-")
+            and "-r" in Path(c[c.index("--out-dir") + 1]).name
         ]
-        assert new_b_measures, f"expected symmetric new-b repeat measure call: {flaky_calls}"
+        assert new_b_measures, f"expected symmetric new-*-r* repeat measure call: {flaky_calls}"
 
     print("proof selftest: ok")
     return 0
