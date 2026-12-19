@@ -37,112 +37,88 @@ def read(path):
         return f.read()
 
 
+_C_COMMENT_RE = re.compile(r'/\*.*?\*/|//[^\n]*', re.S)
+_C_STR_COMMENT_RE = re.compile(
+    r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|(/\*.*?\*/|//[^\n]*)', re.S)
+_PY_STR_COMMENT_RE = re.compile(
+    r'\'\'\'(?:\\.|(?!\'\'\').)*\'\'\'|"""(?:\\.|(?!""").)*"""'
+    r'|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|(#[^\n]*)', re.S)
+_SH_STR_COMMENT_RE = re.compile(
+    r'"(?:\\.|[^"\\])*"|\'[^\']*\'|(?<![^\s;&|({])(#[^\n]*)', re.S)
+_SQL_SKIP_RE = re.compile(r'([\'"]|\$(?:[A-Za-z_]\w*)?\$|--|/\*)')
+_BLANK_RE = re.compile(r'[^\n]')
+
+
+def _blank_comment(s):
+    return _BLANK_RE.sub(' ', s) if '\n' in s else ' ' * len(s)
+
+
 def strip_comments(text):
-    out, i, n = [], 0, len(text)
-    while i < n:
-        if text.startswith('/*', i):
-            j = text.find('*/', i + 2)
-            j = n if j < 0 else j + 2
-            out.append(re.sub(r'[^\n]', ' ', text[i:j]))
-            i = j
-        elif text.startswith('//', i):
-            j = text.find('\n', i)
-            if j < 0:
-                j = n
-            out.append(' ' * (j - i))
-            i = j
-        else:
-            out.append(text[i])
-            i += 1
-    return ''.join(out)
+    if '/*' not in text and '//' not in text:
+        return text
+    return _C_COMMENT_RE.sub(lambda m: _blank_comment(m.group(0)), text)
 
 
 def strip_test_comments(text, path):
-    out, i, n = [], 0, len(text)
     if path.endswith(('.c', '.h')):
-        while i < n:
-            c = text[i]
-            if c in ('"', "'"):
-                q = c
-                out.append(c)
-                i += 1
-                while i < n:
-                    out.append(text[i])
-                    if text[i] == '\\' and i + 1 < n:
-                        out.append(text[i + 1])
-                        i += 2
-                    elif text[i] == q:
-                        i += 1
-                        break
-                    else:
-                        i += 1
-            elif text.startswith('/*', i):
-                j = text.find('*/', i + 2)
-                j = n if j < 0 else j + 2
-                out.append(re.sub(r'[^\n]', ' ', text[i:j]))
-                i = j
-            elif text.startswith('//', i):
-                j = text.find('\n', i)
-                j = n if j < 0 else j
-                out.append(' ' * (j - i))
-                i = j
-            else:
-                out.append(c)
-                i += 1
-        return ''.join(out)
+        if '/*' not in text and '//' not in text:
+            return text
+        return _C_STR_COMMENT_RE.sub(
+            lambda m: _blank_comment(m.group(1)) if m.group(1) else m.group(0), text)
     if path.endswith('.sql'):
+        if '--' not in text and '/*' not in text:
+            return text
+        out, i, n = [], 0, len(text)
         while i < n:
-            c = text[i]
-            if c == "'":
-                esc = i > 0 and text[i - 1] in ('e', 'E') and (i < 2 or not (text[i - 2].isalnum() or text[i - 2] == '_'))
-                out.append(c)
-                i += 1
-                while i < n:
-                    out.append(text[i])
-                    if esc and text[i] == '\\' and i + 1 < n:
-                        out.append(text[i + 1])
-                        i += 2
-                    elif text[i] == "'":
-                        if i + 1 < n and text[i + 1] == "'":
-                            out.append("'")
-                            i += 2
+            m = _SQL_SKIP_RE.search(text, i)
+            if not m:
+                out.append(text[i:])
+                break
+            s = m.start()
+            if s > i:
+                out.append(text[i:s])
+            tok = m.group(1)
+            if tok == "'":
+                esc = s > 0 and text[s - 1] in ('e', 'E') and (s < 2 or not (text[s - 2].isalnum() or text[s - 2] == '_'))
+                j = s + 1
+                while j < n:
+                    if esc and text[j] == '\\' and j + 1 < n:
+                        j += 2
+                    elif text[j] == "'":
+                        if j + 1 < n and text[j + 1] == "'":
+                            j += 2
                         else:
-                            i += 1
+                            j += 1
                             break
                     else:
-                        i += 1
-            elif c == '"':
-                out.append(c)
-                i += 1
-                while i < n:
-                    out.append(text[i])
-                    if text[i] == '"':
-                        if i + 1 < n and text[i + 1] == '"':
-                            out.append('"')
-                            i += 2
-                        else:
-                            i += 1
-                            break
-                    else:
-                        i += 1
-            elif c == '$':
-                m = re.match(r'\$(?:[A-Za-z_]\w*)?\$', text[i:])
-                if m:
-                    tag = m.group(0)
-                    j = text.find(tag, i + len(tag))
-                    j = n if j < 0 else j + len(tag)
-                    out.append(text[i:j])
-                    i = j
-                else:
-                    out.append(c)
-                    i += 1
-            elif text.startswith('--', i):
-                j = text.find('\n', i)
-                j = n if j < 0 else j
-                out.append(' ' * (j - i))
+                        j += 1
+                out.append(text[s:j])
                 i = j
-            elif text.startswith('/*', i):
-                depth, j = 1, i + 2
+            elif tok == '"':
+                j = s + 1
+                while j < n:
+                    if text[j] == '"':
+                        if j + 1 < n and text[j + 1] == '"':
+                            j += 2
+                        else:
+                            j += 1
+                            break
+                    else:
+                        j += 1
+                out.append(text[s:j])
+                i = j
+            elif tok[0] == '$':
+                j = text.find(tok, s + len(tok))
+                j = n if j < 0 else j + len(tok)
+                out.append(text[s:j])
+                i = j
+            elif tok == '--':
+                j = text.find('\n', s)
+                j = n if j < 0 else j
+                out.append(' ' * (j - s))
+                i = j
+            else:  # '/*'
+                depth, j = 1, s + 2
                 while depth and j < n:
                     if text.startswith('/*', j):
                         depth += 1
@@ -152,55 +128,24 @@ def strip_test_comments(text, path):
                         j += 2
                     else:
                         j += 1
-                out.append(re.sub(r'[^\n]', ' ', text[i:j]))
+                out.append(_blank_comment(text[s:j]))
                 i = j
-            else:
-                out.append(c)
-                i += 1
         return ''.join(out)
-    if path.endswith(('.sh', '.pl', '.py')):
-        is_py = path.endswith('.py')
-        is_sh = path.endswith('.sh')
-        while i < n:
-            c = text[i]
-            if is_py and (text.startswith("'''", i) or text.startswith('"""', i)):
-                q = text[i:i + 3]
-                out.append(q)
-                i += 3
-                while i < n:
-                    if text[i] == '\\' and i + 1 < n:
-                        out.append(text[i:i + 2])
-                        i += 2
-                    elif text.startswith(q, i):
-                        out.append(q)
-                        i += 3
-                        break
-                    else:
-                        out.append(text[i])
-                        i += 1
-            elif c in ('"', "'"):
-                q = c
-                out.append(c)
-                i += 1
-                while i < n:
-                    out.append(text[i])
-                    if not (is_sh and q == "'") and text[i] == '\\' and i + 1 < n:
-                        out.append(text[i + 1])
-                        i += 2
-                    elif text[i] == q:
-                        i += 1
-                        break
-                    else:
-                        i += 1
-            elif c == '#' and (is_py or i == 0 or text[i - 1] in ' \t\n;&|({'):
-                j = text.find('\n', i)
-                j = n if j < 0 else j
-                out.append(' ' * (j - i))
-                i = j
-            else:
-                out.append(c)
-                i += 1
-        return ''.join(out)
+    if path.endswith('.py'):
+        if '#' not in text:
+            return text
+        return _PY_STR_COMMENT_RE.sub(
+            lambda m: ' ' * len(m.group(1)) if m.group(1) else m.group(0), text)
+    if path.endswith('.sh'):
+        if '#' not in text:
+            return text
+        return _SH_STR_COMMENT_RE.sub(
+            lambda m: ' ' * len(m.group(1)) if m.group(1) else m.group(0), text)
+    if path.endswith('.pl'):
+        if '#' not in text:
+            return text
+        return _SH_STR_COMMENT_RE.sub(
+            lambda m: ' ' * len(m.group(1)) if m.group(1) else m.group(0), text)
     return text
 
 

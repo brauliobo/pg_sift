@@ -18,6 +18,15 @@ repo, mode = sys.argv[1], sys.argv[2]
 cache = {}
 
 
+RE_DEFINE = re.compile(r"#\s*define\s+(\w+)")
+RE_PG_INFO = re.compile(r"PG_FUNCTION_INFO_V1\((\w+)\)")
+RE_MACRO_FN = re.compile(r"[A-Z][A-Z0-9_]+\((?:\s*(?:static|extern)?\s*,)?\s*(\w+)\b")
+RE_WORD_PAREN = re.compile(r"\w+\s*\(")
+RE_END_BRACE = re.compile(r"[;{]")
+RE_FN_NAME = re.compile(r"[^(]*?(\w+)\s*\(")
+RE_USING_SIFT = re.compile(r"\bUSING\s+sift", re.I)
+
+
 def parse(path):
     """(the functions a file defines,), None for a file that is not there"""
     if path not in cache:
@@ -30,25 +39,24 @@ def parse(path):
                     if head:
                         head += line
                     continue
-                m = re.match(r"#\s*define\s+(\w+)", line)
-                if m:
-                    names.add(m.group(1))
+                if line and line[0] == "#":
+                    m = RE_DEFINE.match(line)
+                    if m:
+                        names.add(m.group(1))
                     head = ""
                     continue
-                m = re.match(r"PG_FUNCTION_INFO_V1\((\w+)\)", line)
-                if m:
-                    names.add("pg_finfo_" + m.group(1))
-                m = re.match(r"[A-Z][A-Z0-9_]+\((?:\s*(?:static|extern)?\s*,)?\s*(\w+)\b", line)
+                if line and line[0] == "P":
+                    m = RE_PG_INFO.match(line)
+                    if m:
+                        names.add("pg_finfo_" + m.group(1))
+                m = RE_MACRO_FN.match(line)
                 if m:
                     names.add(m.group(1))
-                if line.startswith("#"):
-                    head = ""
-                    continue
-                head = line if re.match(r"\w+\s*\(", line) or not head else head + " " + line
-                end = re.search(r"[;{]", head)
+                head = line if RE_WORD_PAREN.match(line) or not head else head + " " + line
+                end = RE_END_BRACE.search(head)
                 if end:
                     # a definition reaches its brace before any semicolon: the name is the last word before the first parenthesis
-                    m = re.match(r"[^(]*?(\w+)\s*\(", head) if end.group() == "{" else None
+                    m = RE_FN_NAME.match(head) if end.group() == "{" else None
                     if m:
                         names.add(m.group(1))
                     head = ""
@@ -64,12 +72,13 @@ def canonical(base, text):
 def builds_sift(row):
     """does the test create an object of the extension's access methods: its row cannot be empty"""
     path = "test/sql/%s.sql" % row
-    return os.path.isfile(path) and re.search(r"\bUSING\s+sift", open(path, encoding="utf-8").read(), re.I) is not None
+    return os.path.isfile(path) and RE_USING_SIFT.search(open(path, encoding="utf-8").read()) is not None
 
 
 def check(root, tables, pins, moved):
     os.chdir(root)
     cache.clear()
+    glob_cache = {}
     moves = [l.rstrip("\n").split("\t") for l in open(moved) if l.strip() and not l.startswith("#")]
     renamed = {row[1]: row[0] for row in moves if len(row) == 2}
     splits = [row for row in moves if len(row) == 3]
@@ -92,8 +101,9 @@ def check(root, tables, pins, moved):
                     return True
                 continue
             names = {fn, pre + fn} | ({fn[len(pre):]} if pre and fn.startswith(pre) else set())
-            paths = glob.glob(new + "**/*.[ch]", recursive=True) if new.endswith("/") else glob.glob(new)
-            if any(names & parse(p)[0] for p in paths):
+            if new not in glob_cache:
+                glob_cache[new] = glob.glob(new + "**/*.[ch]", recursive=True) if new.endswith("/") else glob.glob(new)
+            if any(names & parse(p)[0] for p in glob_cache[new]):
                 return True
         return False
 

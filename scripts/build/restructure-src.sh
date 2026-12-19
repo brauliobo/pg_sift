@@ -32,7 +32,7 @@ check_layout() {
 
 # the tracked text files whose references are checked
 EXCLUDE='^(releases/|results/|docs/results/|docs/releases/|bench/xbench/|LICENSE$|scripts/compat/old-lib-patches/|scripts/(build/restructure-src|check/path-redundancy)\.|scripts/test/perf-select\.py$)'
-files() { git grep -I -l -e '' -- . | grep -Ev "$EXCLUDE" || true; }
+files() { git grep -I -l -E "src/(${AREAS// /|})/|sift_[A-Za-z0-9_]+\.(c|h)" -- . | grep -Ev "$EXCLUDE" || true; }
 
 read -r -d '' PERL <<'EOF' || true
 use strict; use warnings;
@@ -41,6 +41,21 @@ my %renamed = map { $_ => 1 } split ' ', $ENV{RENAMED};
 my $bad = 0;
 my %moved;
 if (open my $mv, '<', 'scripts/ci/moved-sources.tsv') { while (<$mv>) { next if /^#/; chomp; my @c = split /\t/; $moved{$c[1]} = 1 if @c > 1 } close $mv }
+my %src_exists;
+my %sift_unrenamed;
+my %base_areas;
+if (open my $ls, '-|', 'git', 'ls-files', '--', 'src') {
+	while (<$ls>) {
+		chomp;
+		$src_exists{$_} = 1;
+		if (m{^src/([^/]+)/([^/]+)$}) {
+			my ($a, $f) = ($1, $2);
+			$sift_unrenamed{$f} = 1 if $f =~ /^sift_/;
+			push @{ $base_areas{$f} }, $a if $renamed{$a};
+		}
+	}
+	close $ls;
+}
 sub report { my ($f, $text, $pos, $msg) = @_; my $n = 1 + (() = substr($text, 0, $pos) =~ /\n/g); print "$f:$n: $msg\n"; $bad++ }
 while (my $f = <STDIN>) {
 	chomp $f;
@@ -53,14 +68,14 @@ while (my $f = <STDIN>) {
 		my ($a, $n, $pos) = ($1, $2, $-[0]);
 		next unless $n =~ /\.(?:c|h|comp|py)$/ && $n !~ /\.$/;
 		next if $f =~ m{^(?:scripts/(?:focus/[\w/-]+\.tsv|ci/(?:focus-pins|moved-sources)\.tsv)|sql/(?:pg_sift(?:_test)?--[0-9.-]+|[0-9.]+/[\w-]+)\.sql)$} && $moved{"src/$a/$n"};	# the rows made for a file that was split into a folder (scripts/ci/moved-sources.tsv), and the comments of a released script (frozen: scripts/release/sql.sha256), and a patch of the research notes (it applies to the tree it was made on)
-		report($f, $head, $pos, "no such file src/$a/$n") unless -e "src/$a/$n";
+		report($f, $head, $pos, "no such file src/$a/$n") unless $src_exists{"src/$a/$n"} || -e "src/$a/$n";
 	}
 	# the old name of a file of a renamed area, written with its folder (bm25/sift_x.c), with src/ too, or alone (sift_x.c)
 	while ($head =~ m{(?<![\w/.-])(?:src/)?(?:($areas)/)?sift_(\w+\.(?:c|h))\b}g) {
 		my ($a, $n, $pos) = ($1, $2, $-[0]);
-		next if glob("src/*/sift_$n");	# the file of an area that is not renamed yet
+		next if $sift_unrenamed{"sift_$n"};	# the file of an area that is not renamed yet
 		if ($a) { report($f, $head, $pos, "old name $a/sift_$n (the files of $a/ have no sift_ prefix)") if $renamed{$a}; next }
-		for my $r (keys %renamed) { report($f, $head, $pos, "old name sift_$n (now $r/$n)") if -e "src/$r/$n" }
+		for my $r (@{ $base_areas{$n} || [] }) { report($f, $head, $pos, "old name sift_$n (now $r/$n)") }
 	}
 }
 exit($bad ? 1 : 0);

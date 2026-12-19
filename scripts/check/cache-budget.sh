@@ -61,29 +61,44 @@ def pin_unguarded(code, i, var):
     return released and not (guarded and handler)
 
 for path in sys.argv[2:]:
-    lines = open(path, encoding='utf-8', errors='replace').read().split('\n')
-    code = [re.sub(r'/\*.*?\*/|//.*', '', l) for l in lines]
-    cache_file = any('sift_cache_' in l for l in code)
+    raw = open(path, encoding='utf-8', errors='replace').read()
+    if ('sift_f2_pin_open' not in raw and 'sift_f2_scan_pin' not in raw
+            and 'sift_cache_' not in raw and 'MemoryContextDelete' not in raw
+            and 'MemoryContextSetParent' not in raw):
+        continue
+    lines = raw.split('\n')
+    code = [re.sub(r'/\*.*?\*/|//.*', '', l) if ('/*' in l or '//' in l) else l for l in lines]
+    cache_file = 'sift_cache_' in raw and any('sift_cache_' in l for l in code)
     statics = {n.split('=')[0].strip() for m in (STATIC.match(l) for l in code) if m for n in m.group(1).split(',')}
-    handed = set(TRACKED.findall('\n'.join(code))) | set(CREATED.findall('\n'.join(code)))
+    joined = '\n'.join(code) if cache_file else ''
+    handed = (set(TRACKED.findall(joined)) | set(CREATED.findall(joined))) if cache_file else set()
     file_tracked = statics & handed
-    tracked, func = set(), None
+    tracked, func, cur_func = set(), None, ''
     for i, l in enumerate(code):
-        where = '%s:%s' % (path, function_of(lines, i))
+        m_fn = FUNC.match(lines[i])
+        if m_fn:
+            cur_func = m_fn.group(1)
+        if 'sift_f2_pin_open' not in l and 'sift_f2_scan_pin' not in l and 'MemoryContext' not in l:
+            continue
+        where = '%s:%s' % (path, cur_func)
+        if where in allow:
+            continue
         if where != func:
             func, body = where, []
-            for j in range(i, len(code)):
+            start = i
+            while start > 0 and not FUNC.match(lines[start]):
+                start -= 1
+            for j in range(start, len(code)):
                 body.append(code[j])
                 if code[j].startswith('}'):
                     break
-            tracked = set(TRACKED.findall('\n'.join(body))) | set(CREATED.findall('\n'.join(body))) | file_tracked
+            body_s = '\n'.join(body)
+            tracked = set(TRACKED.findall(body_s)) | set(CREATED.findall(body_s)) | file_tracked
         m = OPEN.search(l)
-        if m and 'sift_f2_pin_hold(' not in l and where not in allow and pin_unguarded(code, i, m.group(1)):
+        if m and 'sift_f2_pin_hold(' not in l and pin_unguarded(code, i, m.group(1)):
             bad.append('%s:%d: a part pin opened and released here is not held: sift_f2_pin_hold() it (sift_f2_pin_unhold() gives it back), so that an error or a cancel '
                        'between the two releases it' % (path, i + 1))
         for kind, cx, parent in RAW.findall(l):
-            if where in allow:
-                continue
             budget = lambda c: c in tracked or (cache_file and FIELD.search(c) is not None)
             if budget(cx) or (kind == 'SetParent' and budget(parent)):
                 bad.append('%s:%d: MemoryContext%s() of a context of the cache budget: use sift_cache_%s() (core/cachebudget.h), or the budget counts bytes that are gone or misses '
