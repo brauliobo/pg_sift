@@ -69,7 +69,7 @@ for path in direct two; do
  check "$path corrects the stored result after one move" grep -Eq "^$path[|]t[|]Stored summary[|]Corrected with changes[|]" <<<"$out"
  check "$path cold read probes the edit without loading a whole pair map" grep -Eq "^$path[|]t[|]Stored summary[|]Corrected with changes[|]0$" <<<"$out"
 done
-check "repeated keyed reads load no whole pair map and reads of every key match the heap" test "$(grep -Ec '^(direct|two)[|]t[|].*[|]0$|^all[|]t[|]' <<<"$out")" = 6
+check "repeated reads and reads of every key match the heap and load no whole pair map" test "$(grep -Ec '^(direct|two|all)[|]t[|].*[|]0$' <<<"$out")" = 6
 check "both indexes verify" test "$(grep -cx 0 <<<"$out")" = 2
 sql cold <<'SQL' >/dev/null || bail "second edits failed"
 CREATE INDEX direct_by_key ON links(k,m) WHERE active;
@@ -85,7 +85,7 @@ SQL
 ) || bail "second read failed"
 while read -r line; do diag "$line"; done <<<"$out"
 check "a group move and a direct duplicate of an indirect pair keep every result" test "$(grep -Ec '^(direct|two|all)[|]t[|]' <<<"$out")" = 3
-check "with reverse indexes a cold read probes only the edited members" test "$(grep -Ec '^(direct|two)[|]t[|].*[|]0$' <<<"$out")" = 2
+check "with reverse indexes a cold read probes only the edited members" test "$(grep -Ec '^(direct|two|all)[|]t[|].*[|]0$' <<<"$out")" = 3
 after=$(grep -m1 '^members|' <<<"$out" | cut -d'|' -f2)
 check "the group move takes its 128 members out of the key, the duplicate adds none" test $((before - after)) = 128
 check "both indexes verify after the group move" test "$(grep -cx 0 <<<"$out")" = 2

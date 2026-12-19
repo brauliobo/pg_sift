@@ -402,12 +402,32 @@ sift_f2s_rowset_finish(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a)
 	a->sc = NULL;
 }
 
-/* The runs of the members each key holds, by key, so a key can read its rows directly: the keys the runs touch only, so the index grows with the overlay, not with the pairs */
+typedef struct KeyRun
+{
+	int64		key;
+	uint32		run;
+} KeyRun;
+
+static int
+key_run_cmp(const void *a, const void *b)
+{
+	const KeyRun *x = a,
+			   *y = b;
+
+	if (x->key != y->key)
+		return x->key < y->key ? -1 : 1;
+	return x->run < y->run ? -1 : x->run > y->run;
+}
+
+/*
+ * The runs of the members each key holds, by key, so a key can read its rows directly: the keys the runs touch only, so the index grows with the overlay, not with the pairs. Keys are
+ * taken by value as each member is looked up: a map read from the pair checkpoint numbers the keys of one member at a time.
+ */
 static void
 rowset_index(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a)
 {
 	SiftScopePairMap *pm;
-	uint64	   *kr;				/* key ordinal << 32 | run */
+	KeyRun	   *kr;
 	size_t		n = 0;
 
 	if (a->nruns == 0)
@@ -421,7 +441,7 @@ rowset_index(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a)
 
 		n += it.end - it.pos;
 	}
-	kr = sift_f2s_pairs_array(n, sizeof(uint64));
+	kr = sift_f2s_pairs_array(n, sizeof(KeyRun));
 	n = 0;
 	for (uint32 j = 0; j < a->nruns; j++)
 	{
@@ -429,23 +449,23 @@ rowset_index(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a)
 		uint32		ord;
 
 		while (sift_spm_next(&it, &ord))
-			kr[n++] = (uint64) ord << 32 | j;
+			kr[n++] = (KeyRun) {sift_spm_key_of(pm, ord), j};
 	}
-	qsort(kr, n, sizeof(uint64), sift_cmp_u64);
+	qsort(kr, n, sizeof(KeyRun), key_run_cmp);
 	a->nkeys = 0;
 	for (size_t i = 0; i < n; i++)
-		a->nkeys += i == 0 || kr[i] >> 32 != kr[i - 1] >> 32;
+		a->nkeys += i == 0 || kr[i].key != kr[i - 1].key;
 	a->key_val = palloc(Max(a->nkeys, 1) * sizeof(int64));
 	a->key_off = palloc((a->nkeys + 1) * sizeof(uint32));
 	a->key_run = sift_f2s_pairs_array(n, sizeof(uint32));
 	for (size_t i = 0, k = 0; i < n; i++)
 	{
-		if (i == 0 || kr[i] >> 32 != kr[i - 1] >> 32)
+		if (i == 0 || kr[i].key != kr[i - 1].key)
 		{
-			a->key_val[k] = sift_spm_key_of(pm, kr[i] >> 32);
+			a->key_val[k] = kr[i].key;
 			a->key_off[k++] = (uint32) i;
 		}
-		a->key_run[i] = (uint32) kr[i];
+		a->key_run[i] = kr[i].run;
 	}
 	a->key_off[a->nkeys] = (uint32) n;
 	pfree(kr);

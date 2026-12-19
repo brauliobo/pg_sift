@@ -477,10 +477,16 @@ edited_two_hop(SiftF2ScopeParts *p, const SiftScopePairMap *object)
 	return patch_with(object, p->pair_changed, p->npair_changed, now == NULL ? palloc(sizeof(*now)) : now, n);
 }
 
+/* The view of the pairs through the keys of the read: a keyed read numbers only its own keys, a read of every key takes the checkpoint's keys by value, member by member */
+static SiftScopePairMap *
+read_keys(const SiftF2ScopeParts *p, SiftScopePairMap *pm)
+{
+	return p->nfkeys > 0 ? sift_spm_probed_subset(pm, p->fkeys, p->nfkeys) : pm;
+}
+
 /*
- * The pairs of a keyed read whose summary keeps the exact pairs it was built from: the object is that checkpoint, read member by member, and the pairs now are the checkpoint with the
- * members the journal names probed in the pair relations; no map of the live pairs. Both are seen through the keys of the read, whose ordinals stay put from one member to the next.
- * NULL for a read of every key, a summary without an exact checkpoint, or edited members that cannot be probed.
+ * The pairs of a read whose summary keeps the exact pairs it was built from: the object is that checkpoint, read member by member, and the pairs now are the checkpoint with the
+ * members the journal names probed in the pair relations; no map of the live pairs. NULL for a summary without an exact checkpoint or edited members that cannot be probed.
  */
 static SiftScopePairMap *
 checkpoint_pairs(SiftF2ScopeParts *p)
@@ -488,7 +494,7 @@ checkpoint_pairs(SiftF2ScopeParts *p)
 	const SiftScopeSection *ckpt = &p->meta->pair_ckpt_v2;
 	SiftScopePairMap *edits = NULL;
 
-	if (p->nfkeys == 0 || p->sc->mem != NULL || ckpt->len == 0 || !sift_pck2_exact(ckpt))
+	if (ckpt->len == 0 || !sift_pck2_exact(ckpt))
 		return NULL;
 	p->pair_changed = p->changed;
 	p->npair_changed = p->nchanged;
@@ -496,10 +502,10 @@ checkpoint_pairs(SiftF2ScopeParts *p)
 		return NULL;
 	p->pair_unknown = NULL;
 	p->npair_unknown = 0;
-	p->pm_object = sift_spm_probed_subset(sift_pck2_overlay_pairmap(ckpt, NULL, NULL, 0, p->meta->hdr.nkeys), p->fkeys, p->nfkeys);
+	p->pm_object = read_keys(p, sift_pck2_overlay_pairmap(ckpt, NULL, NULL, 0, p->meta->hdr.nkeys));
 	if (edits == NULL)
 		return p->pm_object;
-	return sift_spm_probed_subset(sift_pck2_overlay_pairmap(ckpt, edits, p->changed, p->nchanged, p->meta->hdr.nkeys), p->fkeys, p->nfkeys);
+	return read_keys(p, sift_pck2_overlay_pairmap(ckpt, edits, p->changed, p->nchanged, p->meta->hdr.nkeys));
 }
 
 SiftScopePairMap *
