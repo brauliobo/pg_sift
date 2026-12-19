@@ -403,17 +403,6 @@ diff_add(SiftScopeMemberKey **pairs, uint32 *n, uint32 *cap, int64 member, int64
 	(*pairs)[(*n)++] = (SiftScopeMemberKey) {member, key};
 }
 
-/* The key at a raw position of pm: for lazy-key probe maps, ordinal_at is an index into the probe's current member keys, not pm->scope_keys */
-static int64
-raw_key_at(const SiftScopePairMap *pm, uint64 pos)
-{
-	uint32		ord = sift_spm_ordinal_at(pm, pos);
-
-	if (pm->probe != NULL && pm->probe->lazy_keys)
-		return pm->probe->key_at(pm->probe->arg, ord);
-	return sift_spm_key_of(pm, ord);
-}
-
 /* The keys of member ia of a that b holds a different number of times (ib < 0: b does not have the member), each once: one pass over the two ascending slices, a run of a key at a time */
 static void
 diff_member(const SiftScopePairMap *a, uint32 ia, const SiftScopePairMap *b, int64 ib, SiftScopeMemberKey **pairs, uint32 *n, uint32 *cap)
@@ -424,15 +413,15 @@ diff_member(const SiftScopePairMap *a, uint32 ia, const SiftScopePairMap *b, int
 
 	while (pa < ea || pb < eb)
 	{
-		int64		ka = pa < ea ? raw_key_at(a, pa) : 0,
-					kb = pb < eb ? raw_key_at(b, pb) : 0,
+		int64		ka = pa < ea ? sift_spm_key_of(a, sift_spm_ordinal_at(a, pa)) : 0,
+					kb = pb < eb ? sift_spm_key_of(b, sift_spm_ordinal_at(b, pb)) : 0,
 					key = pb >= eb || (pa < ea && ka <= kb) ? ka : kb;
 		uint32		ca = 0,
 					cb = 0;
 
-		for (; pa < ea && raw_key_at(a, pa) == key; pa++)
+		for (; pa < ea && sift_spm_key_of(a, sift_spm_ordinal_at(a, pa)) == key; pa++)
 			ca++;
-		for (; pb < eb && raw_key_at(b, pb) == key; pb++)
+		for (; pb < eb && sift_spm_key_of(b, sift_spm_ordinal_at(b, pb)) == key; pb++)
 			cb++;
 		if (ca != cb)
 			diff_add(pairs, n, cap, x.id, key);

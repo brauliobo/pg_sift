@@ -11,7 +11,7 @@
   "owners": [
     "col/f2/scope/ent.c@decode_sel",
     "col/f2/scope/ent.c@sift_f2s_project_want",
-    "col/f2/scope/over_open.c@load_partitions",
+    "col/f2/scope/over.c@load_partitions",
     "col/f2/scope/over.c@sift_f2s_added_rows",
     "col/f2/scope/slot.c@granule_excl_mode",
     "col/f2/scope/replace.c@map_peak",
@@ -29,7 +29,7 @@
   "sites": {
     "decode_sel.visits": "col/f2/scope/ent.c@decode_sel",
     "f2s_project_want.visits": "col/f2/scope/ent.c@sift_f2s_project_want",
-    "load_partitions.visits": "col/f2/scope/over_open.c@load_partitions",
+    "load_partitions.visits": "col/f2/scope/over.c@load_partitions",
     "f2s_added_rows.visits": "col/f2/scope/over.c@sift_f2s_added_rows",
     "granule_excl_mode.visits": "col/f2/scope/slot.c@granule_excl_mode",
     "map_peak.visits": "col/f2/scope/replace.c@map_peak",

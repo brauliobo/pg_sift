@@ -5217,7 +5217,7 @@ col/f2/scope/cur.c	callback	delta_forget sift_f2s_readiness
 col/f2/scope/cur.c	loop	delta_chain_overlaps journal_stamps object_flagged sift_f2s_meta_map sift_f2s_pair_edits sift_f2s_scope_tables_lock_nowait
 col/f2/scope/cur.c	loop*2	read_bloom
 col/f2/scope/cur.c	loop*3	parts_match
-col/f2/scope/delta.c	loop	month_less_rest range_cube_dims sift_f2_scope_mode sift_f2_scope_range_cube
+col/f2/scope/delta.c	loop	month_less_rest range_cube_dims sift_f2_scope_range_cube
 col/f2/scope/dims.c	allocate loop	dim_str_add
 col/f2/scope/dims.c	allocate*3 loop	decode_key_exists_dim
 col/f2/scope/dims.c	allocate*3 loop*2	decode_int_dim
@@ -5311,20 +5311,16 @@ col/f2/scope/mem.c	allocate*2 loop	sift_f2s_mem_translate_transient
 col/f2/scope/mem.c	allocate*3 loop	sift_f2s_mem_ints
 col/f2/scope/mem.c	loop	sort_unique_i64
 col/f2/scope/members.c	allocate*2 loop*2	member_finish
-col/f2/scope/over.c	allocate	sift_f2s_rowset_new
+col/f2/scope/over.c	allocate	add_unnamed_slot sift_f2s_rowset_new
 col/f2/scope/over.c	allocate loop*3	sift_f2s_added_months sift_f2s_key_runs
 col/f2/scope/over.c	allocate*2 loop	sift_f2s_unseen_rows
-col/f2/scope/over.c	allocate*2 loop*3	sift_f2s_rowset_room
+col/f2/scope/over.c	allocate*2 loop*3	added_part_granule sift_f2s_rowset_room
 col/f2/scope/over.c	allocate*2 loop*4	columns_permute
 col/f2/scope/over.c	allocate*2 loop*5	rowset_index
 col/f2/scope/over.c	allocate*3 loop*8	sift_f2s_rowset_finish
-col/f2/scope/over.c	loop	run_of sift_f2s_slot_px
-col/f2/scope/over.c	loop*3	sift_f2s_rowset_put
-col/f2/scope/over_open.c	allocate	add_unnamed_slot
-col/f2/scope/over_open.c	allocate*2 loop*3	added_part_granule
-col/f2/scope/over_open.c	loop	added_open entry_meets_span part_paths_exact sift_f2s_overlay_cap sift_f2s_prime_slots
-col/f2/scope/over_open.c	loop*2	added_parts_rows slot_paths_exact unsettled_part_rows
-col/f2/scope/over_open.c	loop*3	add_unnamed_parts
+col/f2/scope/over.c	loop	added_open entry_meets_span part_paths_exact run_of sift_f2s_overlay_cap sift_f2s_prime_slots sift_f2s_slot_px
+col/f2/scope/over.c	loop*2	added_parts_rows slot_paths_exact unsettled_part_rows
+col/f2/scope/over.c	loop*3	add_unnamed_parts rowset_put
 col/f2/scope/over_cache.c	allocate	sift_f2s_gone_cache_put
 col/f2/scope/over_cache.c	allocate*2	gone_cache_new
 col/f2/scope/over_cache.c	loop	gone_cache_find_entry gone_cache_find_put

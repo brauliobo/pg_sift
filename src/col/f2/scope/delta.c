@@ -11,18 +11,9 @@
 SiftScopeServeMode
 sift_f2_scope_mode(const SiftF2Scope *sc)
 {
-	const SiftF2ScopeParts *p = sc->entity.arg;
-	bool		any_dirty = p->any_dirty;
-
-	if (any_dirty && p->nfkeys > 0 && !p->need_summary_excl)
-	{
-		bool		any_key = false;
-
-		for (uint32 i = 0; !any_key && i < p->nfkeys; i++)
-			any_key = sift_scope_l2_find(&sc->meta, p->fkeys[i], &(SiftScopeL2Root) {0}) != NULL;
-		any_dirty = any_key;
-	}
-	return (sc->nchanged > 0 || p->added != NULL || any_dirty) ? SIFT_SERVE_DELTA_CUBE : SIFT_SERVE_CLEAN_CUBE;
+	SiftF2ScopeParts *p = sc->entity.arg;
+	bool		dirty = sc->nchanged > 0 || p->added != NULL || p->any_dirty;
+	return dirty ? SIFT_SERVE_DELTA_CUBE : SIFT_SERVE_CLEAN_CUBE;
 }
 
 /* The cube of the key under the pairs as they are now: the summary's with the rows the snapshot does not see out and those it lacks in */

@@ -702,7 +702,7 @@
 	X(scope_build_merge_write_object_visits, scope_build_merge, count, observed, sum, visit, "write_object.visits", NULL, "report", "col/f2/scope/build_par.c@write_object", "") \
 	X(scope_read_overlay_decode_sel_visits, scope_read_overlay, count, observed, sum, visit, "decode_sel.visits", NULL, "report", "col/f2/scope/ent.c@decode_sel", "") \
 	X(scope_read_overlay_f2s_project_want_visits, scope_read_overlay, count, observed, sum, visit, "f2s_project_want.visits", NULL, "report", "col/f2/scope/ent.c@sift_f2s_project_want", "") \
-	X(scope_read_overlay_load_partitions_visits, scope_read_overlay, count, observed, sum, visit, "load_partitions.visits", NULL, "report", "col/f2/scope/over_open.c@load_partitions", "") \
+	X(scope_read_overlay_load_partitions_visits, scope_read_overlay, count, observed, sum, visit, "load_partitions.visits", NULL, "report", "col/f2/scope/over.c@load_partitions", "") \
 	X(scope_read_overlay_f2s_added_rows_visits, scope_read_overlay, count, observed, sum, visit, "f2s_added_rows.visits", NULL, "report", "col/f2/scope/over.c@sift_f2s_added_rows", "") \
 	X(scope_read_overlay_granule_excl_mode_visits, scope_read_overlay, count, observed, sum, visit, "granule_excl_mode.visits", NULL, "report", "col/f2/scope/slot.c@granule_excl_mode", "") \
 	X(scope_read_overlay_map_peak_visits, scope_read_overlay, count, observed, sum, visit, "map_peak.visits", NULL, "report", "col/f2/scope/replace.c@map_peak", "") \

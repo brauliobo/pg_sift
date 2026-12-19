@@ -587,7 +587,6 @@ extern SiftScopePairMap *sift_f2s_object_pairs(SiftF2ScopeParts *p);
 extern struct SiftF2ScopeRowSet *sift_f2s_rowset_new(SiftF2ScopeParts *p, bool owned_only);
 extern void sift_f2s_rowset_room(struct SiftF2ScopeRowSet *a, uint32 extra);
 extern void sift_f2s_rowset_append(struct SiftF2ScopeRowSet *a, const SiftScopeRows *r, uint32 i, uint32 row);
-extern void sift_f2s_rowset_put(struct SiftF2ScopeRowSet *a, const SiftScopeRows *r, uint32 i, uint32 row);
 extern void sift_f2s_rowset_finish(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a);
 
 /* over_days.c: where the rows of the overlay go: all into *one, or (one NULL) each into day[day of its time - d_lo], made at its first row */

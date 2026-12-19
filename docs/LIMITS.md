@@ -232,7 +232,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `20260ed18b8ebf0ba79150ab5108e35fb71fc659110e295a0c569019b763c980`.
+Schema 1, `cfd412f7c5ea2da4d31d654940b0c934a763b07763c0f94528a70cebf756b370`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -941,7 +941,7 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `scope.build.merge` | `write_object.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/build_par.c@write_object` | `scope_build/merge` |
 | `scope.read.overlay` | `decode_sel.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/ent.c@decode_sel` | `scope_read/overlay` |
 | `scope.read.overlay` | `f2s_project_want.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/ent.c@sift_f2s_project_want` | `scope_read/overlay` |
-| `scope.read.overlay` | `load_partitions.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/over_open.c@load_partitions` | `scope_read/overlay` |
+| `scope.read.overlay` | `load_partitions.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/over.c@load_partitions` | `scope_read/overlay` |
 | `scope.read.overlay` | `f2s_added_rows.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/over.c@sift_f2s_added_rows` | `scope_read/overlay` |
 | `scope.read.overlay` | `granule_excl_mode.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/slot.c@granule_excl_mode` | `scope_read/overlay` |
 | `scope.read.overlay` | `map_peak.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/replace.c@map_peak` | `scope_read/overlay` |

@@ -21,7 +21,6 @@
 #include "col/ixscan.h"
 #include "col/scope/scope.h"
 
-#include "col/f2/cube/pair_ckpt.h"
 #include "col/f2/cube/probe.h"
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/mem.h"
@@ -477,37 +476,6 @@ edited_two_hop(SiftF2ScopeParts *p, const SiftScopePairMap *object)
 	return patch_with(object, p->pair_changed, p->npair_changed, now == NULL ? palloc(sizeof(*now)) : now, n);
 }
 
-/* The view of the pairs through the keys of the read: a keyed read numbers only its own keys, a read of every key takes the checkpoint's keys by value, member by member */
-static SiftScopePairMap *
-read_keys(const SiftF2ScopeParts *p, SiftScopePairMap *pm)
-{
-	return p->nfkeys > 0 ? sift_spm_probed_subset(pm, p->fkeys, p->nfkeys) : pm;
-}
-
-/*
- * The pairs of a read whose summary keeps the exact pairs it was built from: the object is that checkpoint, read member by member, and the pairs now are the checkpoint with the
- * members the journal names probed in the pair relations; no map of the live pairs. NULL for a summary without an exact checkpoint or edited members that cannot be probed.
- */
-static SiftScopePairMap *
-checkpoint_pairs(SiftF2ScopeParts *p)
-{
-	const SiftScopeSection *ckpt = &p->meta->pair_ckpt_v2;
-	SiftScopePairMap *edits = NULL;
-
-	if (ckpt->len == 0 || !sift_pck2_exact(ckpt))
-		return NULL;
-	p->pair_changed = p->changed;
-	p->npair_changed = p->nchanged;
-	if (p->nchanged > 0 && (edits = sift_f2s_probe_edited(p)) == NULL)
-		return NULL;
-	p->pair_unknown = NULL;
-	p->npair_unknown = 0;
-	p->pm_object = read_keys(p, sift_pck2_overlay_pairmap(ckpt, NULL, NULL, 0, p->meta->hdr.nkeys));
-	if (edits == NULL)
-		return p->pm_object;
-	return read_keys(p, sift_pck2_overlay_pairmap(ckpt, edits, p->changed, p->nchanged, p->meta->hdr.nkeys));
-}
-
 SiftScopePairMap *
 sift_f2s_object_pairs(SiftF2ScopeParts *p)
 {
@@ -537,7 +505,7 @@ sift_f2s_object_pairs(SiftF2ScopeParts *p)
 		else
 			pm = edited_two_hop(p, p->pm_object);
 	}
-	else if ((pm = checkpoint_pairs(p)) == NULL)
+	else
 	{
 		bool		exact_obj = false;
 		SiftScopePairMap *obj_pm;
