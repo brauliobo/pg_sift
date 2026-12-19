@@ -1334,3 +1334,4 @@ src/col/f2/vacuum/request.c	src/col/f2/vacuum/maint.c	sift_f2_vac_
 src/col/f2/vacuum/request.c	src/col/f2/vacuum/maint.c	maint_request_parts=sift_f2_vac_request_parts
 src/col/f2/vacuum/request.c	src/col/f2/vacuum/run.c	sift_f2_vac_
 src/agg/pipe_payload.c	src/agg/pipe.c	sift_agg_pipe_
+src/col/f2/derived/build_budget.c	src/col/f2/derived/ledger.c	sift_derived_
