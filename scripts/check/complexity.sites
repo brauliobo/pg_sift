@@ -8,6 +8,8 @@ lookup-walk	src/col/f2/tid/hash.c	sift_tid_hash_find	3964149294b2de9f	Validates 
 lookup-walk	src/col/f2/tid/hash.c	sift_tid_hash_probe	343716212f097cc6	Probes O(1)-expected hits returned by one TID hash bucket lookup.
 lookup-walk	src/col/f2/vac_sparse.c	sift_vac_sparse_probe_hash	41d887f406de79c0	Outer cursor advances g0=g1 over disjoint granule runs in sorted vfy[].
 lookup-walk	src/col/f2/vac_sparse.c	sift_vac_sparse_probe_hash	ebefacc9b8ffbd31	Inner loop verifies candidates within a single granule run [g0, g1).
+lookup-walk	src/col/like/simd.c	sift_like_find_twoway	866a121e991c0bfc	Crochemore-Perrin Two-Way linear O(hlen) substring scan (aperiodic needle).
+lookup-walk	src/col/like/simd.c	sift_like_find_twoway	9c078f7a430d57e6	Crochemore-Perrin Two-Way linear O(hlen) substring scan (periodic needle).
 lookup-walk	src/core/cacheindex.h	container_lookup	9f4242978405409b	One hash bucket, resized when the number of containers reaches capacity.
 lookup-walk	src/core/cacheindex.h	find_any_tracked_entry	0a7b894591cc2273	One hash bucket, resized when the number of tracked entries reaches capacity.
 nested-rescan	src/col/f2/compact/plan.c	plan_groups	15985265a9f83367	One pass per hot or cold tier, with levels bounded by the on-disk level field.

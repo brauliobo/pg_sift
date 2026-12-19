@@ -20,6 +20,8 @@ fold_or(uint8 c)
 	return (c >= 'a' && c <= 'z') ? 0x20 : 0x00;
 }
 
+static ptrdiff_t max_suffix(const uint8 *x, size_t m, bool rev, size_t *period);
+
 void
 sift_like_needle_borrow(SiftLikeNeedle *nd, const uint8 *folded, uint32 len, bool fold)
 {
@@ -28,10 +30,21 @@ sift_like_needle_borrow(SiftLikeNeedle *nd, const uint8 *folded, uint32 len, boo
 		nd->has_ik |= fold && (folded[i] == 'i' || folded[i] == 'k');
 	if (len > 0)
 	{
+		size_t		p1,
+					p2,
+					per;
+		ptrdiff_t	i1 = max_suffix(folded, len, false, &p1),
+					i2 = max_suffix(folded, len, true, &p2),
+					ell = i1 > i2 ? i1 : i2;
+
+		per = i1 > i2 ? p1 : p2;
 		nd->first = folded[0];
 		nd->last = folded[len - 1];
 		nd->first_or = fold ? fold_or(nd->first) : 0;
 		nd->last_or = fold ? fold_or(nd->last) : 0;
+		nd->tw_ell = (int32) ell;
+		nd->tw_periodic = memcmp(folded, folded + per, (size_t) (ell + 1)) == 0;
+		nd->tw_per = (uint32) (nd->tw_periodic ? per : (size_t) Max(ell + 1, (ptrdiff_t) len - ell - 1) + 1);
 	}
 }
 
@@ -53,12 +66,6 @@ ends_match(const SiftLikeNeedle *nd, const uint8 *hay, size_t pos)
 	if (nd->fold)
 		return ascii_lower(hay[pos]) == nd->first && ascii_lower(hay[pos + nd->len - 1]) == nd->last;
 	return hay[pos] == nd->first && hay[pos + nd->len - 1] == nd->last;
-}
-
-static inline uint8
-hay_byte(const SiftLikeNeedle *nd, const uint8 *hay, size_t at)
-{
-	return nd->fold ? ascii_lower(hay[at]) : hay[at];
 }
 
 /* The maximal suffix of the needle under the byte order (rev: the reverse order) and its period, as the critical factorization of Crochemore and Perrin wants them */
@@ -102,26 +109,65 @@ max_suffix(const uint8 *x, size_t m, bool rev, size_t *period)
 	return ms;
 }
 
+/* First index in [i, m) where x[k] != hay_byte(nd, h, k), or m if all match */
+static inline size_t
+twoway_mismatch(const SiftLikeNeedle *nd, const uint8 *x, const uint8 *h, size_t i, size_t m)
+{
+	if (!nd->fold)
+	{
+		while (i + 8 <= m)
+		{
+			uint64		a,
+						b;
+
+			memcpy(&a, x + i, 8);
+			memcpy(&b, h + i, 8);
+			if (a != b)
+			{
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+				return i + (size_t) (__builtin_clzll(a ^ b) >> 3);
+#else
+				return i + (size_t) (__builtin_ctzll(a ^ b) >> 3);
+#endif
+			}
+			i += 8;
+		}
+		while (i < m && x[i] == h[i])
+			i++;
+		return i;
+	}
+	while (i < m && x[i] == ascii_lower(h[i]))
+		i++;
+	return i;
+}
+
+/* Whether x[stop + 1 .. ell] matches hay_byte(nd, h, stop + 1 .. ell) */
+static inline bool
+twoway_prefix_match(const SiftLikeNeedle *nd, const uint8 *x, const uint8 *h, ptrdiff_t ell, ptrdiff_t stop)
+{
+	if (!nd->fold)
+		return ell <= stop || memcmp(x + stop + 1, h + stop + 1, (size_t) (ell - stop)) == 0;
+	for (ptrdiff_t i = ell; i > stop; i--)
+		if (x[i] != ascii_lower(h[i]))
+			return false;
+	return true;
+}
+
 /* Two-Way (Crochemore and Perrin): O(hlen + len) bytes compared whatever the bytes are, no allocation */
 int64
 sift_like_find_twoway(const SiftLikeNeedle *nd, const uint8 *hay, size_t hlen)
 {
 	const uint8 *x = nd->bytes;
 	const size_t m = nd->len;
-	size_t		p1,
-				p2,
-				per,
-				j = 0;
-	ptrdiff_t	i1 = max_suffix(x, m, false, &p1),
-				i2 = max_suffix(x, m, true, &p2),
-				ell = i1 > i2 ? i1 : i2;
+	const ptrdiff_t ell = nd->tw_ell;
+	const size_t per = nd->tw_per;
+	size_t		j = 0;
 
 	if (m == 0)
 		return 0;
-	per = i1 > i2 ? p1 : p2;
 	if (hlen < m)
 		return -1;
-	if (memcmp(x, x + per, (size_t) (ell + 1)) == 0)
+	if (nd->tw_periodic)
 	{
 		ptrdiff_t	memory = -1;
 
@@ -129,14 +175,10 @@ sift_like_find_twoway(const SiftLikeNeedle *nd, const uint8 *hay, size_t hlen)
 		{
 			ptrdiff_t	i = (ell > memory ? ell : memory) + 1;
 
-			while ((size_t) i < m && x[i] == hay_byte(nd, hay, i + j))
-				i++;
+			i = (ptrdiff_t) twoway_mismatch(nd, x, hay + j, (size_t) i, m);
 			if ((size_t) i >= m)
 			{
-				i = ell;
-				while (i > memory && x[i] == hay_byte(nd, hay, i + j))
-					i--;
-				if (i <= memory)
+				if (twoway_prefix_match(nd, x, hay + j, ell, memory))
 					return (int64) j;
 				j += per;
 				memory = (ptrdiff_t) (m - per) - 1;
@@ -149,19 +191,13 @@ sift_like_find_twoway(const SiftLikeNeedle *nd, const uint8 *hay, size_t hlen)
 		}
 		return -1;
 	}
-	per = (size_t) Max(ell + 1, (ptrdiff_t) m - ell - 1) + 1;
 	while (j + m <= hlen)
 	{
-		ptrdiff_t	i = ell + 1;
+		ptrdiff_t	i = (ptrdiff_t) twoway_mismatch(nd, x, hay + j, (size_t) (ell + 1), m);
 
-		while ((size_t) i < m && x[i] == hay_byte(nd, hay, i + j))
-			i++;
 		if ((size_t) i >= m)
 		{
-			i = ell;
-			while (i >= 0 && x[i] == hay_byte(nd, hay, i + j))
-				i--;
-			if (i < 0)
+			if (twoway_prefix_match(nd, x, hay + j, ell, -1))
 				return (int64) j;
 			j += per;
 		}

@@ -31,6 +31,9 @@ typedef struct SiftLikeNeedle
 	uint8		last;
 	uint8		first_or;		/* 0x20 where the byte is a letter and the compare must fold it, else 0 */
 	uint8		last_or;
+	bool		tw_periodic;	/* Two-Way critical factorization: x[0..tw_ell] == x[tw_per..tw_per+tw_ell] */
+	int32		tw_ell;
+	uint32		tw_per;
 } SiftLikeNeedle;
 
 /* A needle over bytes that are folded already (or not to be): nothing is allocated, and the bytes stay the caller's while the needle is used */

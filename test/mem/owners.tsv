@@ -5906,9 +5906,10 @@ col/kll.c	loop*2	crc_update levels_sorted_within sift_kll_quantiles sift_kll_sec
 col/kll.c	loop*3	compact_level
 col/kll.c	loop*7	sift_kll_spec_parse
 col/like/neon.c	loop*2	sift_like_find_neon sift_like_fold_ascii_neon sift_like_has_high_neon
-col/like/simd.c	loop	max_suffix sift_like_find_scalar sift_like_fold_ascii sift_like_has_high sift_like_needle_borrow sift_like_verify
+col/like/simd.c	loop	max_suffix sift_like_find_scalar sift_like_fold_ascii sift_like_has_high sift_like_needle_borrow sift_like_verify twoway_prefix_match
+col/like/simd.c	loop*2	sift_like_find_twoway
+col/like/simd.c	loop*3	twoway_mismatch
 col/like/simd.c	loop*4	sift_like_dict sift_like_parse
-col/like/simd.c	loop*6	sift_like_find_twoway
 col/like/x86.c	loop	find_sse2
 col/like/x86.c	loop*2	sift_like_find_avx2 sift_like_fold_ascii_avx2 sift_like_has_high_avx2
 col/names.c	allocate loop	follow_table_options
