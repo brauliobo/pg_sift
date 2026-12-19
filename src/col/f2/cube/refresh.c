@@ -318,6 +318,9 @@ free_plans(SiftRefreshJob *job)
 	for (uint32 i = 0; job->plans != NULL && i < job->nplans; i++)
 	{
 		SiftKeyPlan *p = &job->plans[i];
+		void *const ptrs[] = {
+			p->dirty_refs, p->dirty_node, p->drop, p->dead_slices, p->mask, p->rebuilt_parts
+		};
 
 		sift_plan_free_kept(p);
 		if (p->patched_nodes != NULL)
@@ -327,13 +330,10 @@ free_plans(SiftRefreshJob *job)
 					pfree((void *) p->patched_nodes[j].block);
 			pfree(p->patched_nodes);
 		}
-		if (p->dirty_refs != NULL) pfree(p->dirty_refs);
-		if (p->dirty_node != NULL) pfree(p->dirty_node);
-		if (p->drop != NULL) pfree(p->drop);
-		if (p->dead_slices != NULL) pfree(p->dead_slices);
-		if (p->mask != NULL) pfree(p->mask);
+		for (size_t j = 0; j < sizeof(ptrs) / sizeof(ptrs[0]); j++)
+			if (ptrs[j] != NULL)
+				pfree(ptrs[j]);
 		sift_scope_free_taken(p);
-		if (p->rebuilt_parts != NULL) pfree(p->rebuilt_parts);
 		if (p->patched_pcontrib != NULL)
 		{
 			for (uint32 j = 0; j < p->npatched_pcontrib; j++)
