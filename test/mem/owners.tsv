@@ -4225,7 +4225,7 @@ col/f2/cube/refresh.c	allocate*3 loop*3	plan_dirty_key plan_key
 col/f2/cube/refresh.c	allocate*4 loop*3	plan_combined_key
 col/f2/cube/refresh.c	loop	free_hits mark_member_keys needs_part_compaction remap_gidx union_sorted
 col/f2/cube/refresh.c	loop*2	refresh_touched_fallback_cb remap_member_mask
-col/f2/cube/refresh.c	loop*3	free_plans
+col/f2/cube/refresh.c	loop*4	free_plans
 col/f2/cube/repair_plan.c	allocate	sift_psub_begin
 col/f2/cube/repair_plan.c	allocate*2 loop	plan_meas_only_repair
 col/f2/cube/repair_plan.c	allocate*2 loop*2	sift_psub_finish
