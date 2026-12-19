@@ -702,6 +702,8 @@ paced_step(const SiftMaintClaim *claim, void *arg)
 		sift_maint_note_skip(table, claim, MyProcPid, SIFT_SKIP_PREPARED_XACT, 0);
 		return SIFT_MSTEP_BUSY;
 	}
+	if (claim->kind == SIFT_MK_DERIVED_REFRESH && TransactionIdIsValid(claim->prepared_xid) && TransactionIdDidAbort(claim->prepared_xid))
+		return SIFT_MSTEP_DONE;
 	sift_worker_queue_tier(claim->tier);
 	sift_pacer_queue_relation(claim->rel);
 	(void) sift_maint_step_begin();
