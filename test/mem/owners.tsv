@@ -5316,7 +5316,7 @@ col/f2/scope/over.c	allocate loop*3	sift_f2s_added_months sift_f2s_key_runs
 col/f2/scope/over.c	allocate*2 loop	sift_f2s_unseen_rows
 col/f2/scope/over.c	allocate*2 loop*3	added_part_granule sift_f2s_rowset_room
 col/f2/scope/over.c	allocate*2 loop*4	columns_permute
-col/f2/scope/over.c	allocate*2 loop*5	rowset_index
+col/f2/scope/over_index.c	allocate*2 loop*5	sift_f2s_rowset_index
 col/f2/scope/over.c	allocate*3 loop*8	sift_f2s_rowset_finish
 col/f2/scope/over.c	loop	added_open entry_meets_span part_paths_exact run_of sift_f2s_overlay_cap sift_f2s_prime_slots sift_f2s_slot_px
 col/f2/scope/over.c	loop*2	added_parts_rows slot_paths_exact unsettled_part_rows

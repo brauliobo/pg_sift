@@ -766,6 +766,13 @@ journal_probe(Relation rel, Oid journal, Oid btree, AttrNumber att_a, AttrNumber
 	return j.visits;
 }
 
+/* The keys the edited pairs are kept for: those of the read, or every key for a read of all of them */
+static const int64 *
+key_filter(const SiftF2ScopeParts *p)
+{
+	return p->nfkeys > 0 ? p->fkeys : NULL;
+}
+
 /* The direct pairs of the edited members: by member btree, by read keys, else via the member-led journal index */
 static bool
 edited_direct(SiftF2ScopeParts *p, Relation direct, Oid b0, AttrNumber member, AttrNumber key, SiftKeyMap *mm, SiftScopeSpool *pairs, uint64 *visits)
@@ -776,7 +783,7 @@ edited_direct(SiftF2ScopeParts *p, Relation direct, Oid b0, AttrNumber member, A
 	Oid			journal;
 
 	if (ix != NULL)
-		*visits += probe_keys(direct, ix, fk, fm, p->km, mm, p->snap, p->pair_changed, p->npair_changed, pairs, p->fkeys, p->nfkeys, true, NULL);
+		*visits += probe_keys(direct, ix, fk, fm, p->km, mm, p->snap, p->pair_changed, p->npair_changed, pairs, key_filter(p), p->nfkeys, true, NULL);
 	else if (p->nfkeys > 0 && (ix = key_index(direct, b0, fk, member)) != NULL)
 		*visits += probe_keys(direct, ix, fm, fk, mm, p->km, p->snap, p->fkeys, p->nfkeys, pairs, p->pair_changed, p->npair_changed, false, NULL);
 	if (ix != NULL)
@@ -787,7 +794,7 @@ edited_direct(SiftF2ScopeParts *p, Relation direct, Oid b0, AttrNumber member, A
 	journal = p->sc->spec->joined != NULL ? sift_scope_hop_journal(direct, 0, member, key, b0) : sift_scope_journal_index(direct, member, key, b0);
 	if (!OidIsValid(journal))
 		return false;
-	*visits += journal_probe(direct, journal, b0, member, key, member, mm, p->km, p->snap, p->pair_changed, p->npair_changed, p->fkeys, p->nfkeys, false, pairs);
+	*visits += journal_probe(direct, journal, b0, member, key, member, mm, p->km, p->snap, p->pair_changed, p->npair_changed, key_filter(p), p->nfkeys, false, pairs);
 	return true;
 }
 
@@ -829,7 +836,7 @@ joined_journal_pairs(SiftF2ScopeParts *p, Relation joined, Oid jjournal, Oid b1,
 	}
 	if (ng > 0)
 	{
-		visits = journal_probe(joined, jjournal, b1, g1, k1, g1, NULL, p->km, p->snap, gids, ng, p->fkeys, p->nfkeys, false, gkeys);
+		visits = journal_probe(joined, jjournal, b1, g1, k1, g1, NULL, p->km, p->snap, gids, ng, key_filter(p), p->nfkeys, false, gkeys);
 		join_via(gkeys, groups, pairs);
 		pfree(gids);
 	}
@@ -885,7 +892,7 @@ sift_f2s_probe_edited(SiftF2ScopeParts *p)
 	{
 		if (jix != NULL)
 			visits += probe_via(joined, jix, TupleDescAttr(joined->rd_att, g1 - 1), TupleDescAttr(joined->rd_att, k1 - 1),
-								p->km, p->snap, groups, pairs, p->fkeys, p->nfkeys, true);
+								p->km, p->snap, groups, pairs, key_filter(p), p->nfkeys, true);
 		else
 			visits += joined_journal_pairs(p, joined, jjournal, b1, g1, k1, &mem, groups, pairs);
 		sift_scope_spool_free(groups);

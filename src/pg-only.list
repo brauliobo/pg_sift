@@ -1227,6 +1227,7 @@ col/f2/scope/merge.bounds.def
 col/f2/scope/over.c
 col/f2/scope/over_cache.c
 col/f2/scope/over_days.c
+col/f2/scope/over_index.c
 col/f2/scope/over_delta.c
 col/f2/scope/over_dv.c
 col/f2/scope/over_dv_delta.c
