@@ -390,7 +390,7 @@ unchanged_sources(Relation index, const SiftDerivedOps *ops, const SiftPlanSnaps
 	if (!previous->v3 || previous->header.derived_state != SIFT_DERIVED_READY || previous->resume.src_gen != 0 ||
 		!previous->header.synced_base_manifest_version || !previous->validated.version ||
 		previous->validated.count > (uint32) previous->n || previous->epochs == NULL || fresh->epochs == NULL ||
-		!epochs_sufficient(index, ops, &previous->header) || (sift_derived_track_col_delta(ops) && plan->tails == NULL))
+		!sift_derived_epochs_sufficient(index, ops, &previous->header) || (sift_derived_track_col_delta(ops) && plan->tails == NULL))
 		return NULL;
 	sift_u64set_init(&cd_parts, 0);
 	if (sift_derived_track_col_delta(ops))
