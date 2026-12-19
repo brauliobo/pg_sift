@@ -89,6 +89,26 @@ def compute_scope(repo: Path, base: str, only: str, tmp_dir: Path) -> Dict[str, 
     return out
 
 
+def _proof_jobs() -> int:
+    raw = os.environ.get("PROOF_JOBS") or os.environ.get("SIFT_JOBS")
+    if raw:
+        try:
+            jobs = int(raw)
+        except ValueError:
+            jobs = 1
+    else:
+        jobs = os.cpu_count() or 1
+    jobs = max(1, min(jobs, 8))
+    try:
+        base_port = int(os.environ.get("SIFT_PORT") or 56100)
+        max_port = int(os.environ.get("SIFT_PORT_MAX") or 56999)
+        if max_port >= base_port:
+            jobs = min(jobs, max_port - base_port + 1)
+    except ValueError:
+        pass
+    return max(1, jobs)
+
+
 def run_proof(repo: Path, base: str, out_dir: Path) -> int:
     """Build/validate the case ledger and run the PG18 instrumented comparison."""
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -172,6 +192,39 @@ def run_proof(repo: Path, base: str, out_dir: Path) -> int:
     )
     base_wt = out_dir / "base-wt"
     _git(repo, "worktree", "add", "--detach", str(base_wt), "HEAD")
+    jobs = _proof_jobs()
+
+    def _measure(
+        meas_repo: Path,
+        meas_out: Path,
+        meas_tmp: Path,
+        fmt: str,
+        tests: List[str],
+        allow_diff: bool,
+    ) -> None:
+        cmd = [
+            sys.executable,
+            "-I",
+            str(repo / "scripts/ci/coverage-equivalence.py"),
+            "measure",
+            "--repo",
+            str(meas_repo),
+            "--out-dir",
+            str(meas_out),
+            "--cache-dir",
+            str(shared_cache),
+            "--tmp-dir",
+            str(meas_tmp),
+            "--jobs",
+            str(jobs),
+            "--format",
+            fmt,
+        ]
+        if allow_diff:
+            cmd.append("--allow-regress-diff")
+        cmd.extend(tests)
+        subprocess.run(cmd, check=True)
+
     try:
         _git(base_wt, "rm", "-rf", "-q", "test")
         _git(base_wt, "checkout", base, "--", "test")
@@ -181,50 +234,8 @@ def run_proof(repo: Path, base: str, out_dir: Path) -> int:
             old_dir = out_dir / f"old-{fmt}"
             old_dir_b = out_dir / f"old-{fmt}-b"
             new_dir = out_dir / f"new-{fmt}"
-            for base_out, base_tmp in (
-                (old_dir, out_dir / f"tmp-old-{fmt}"),
-                (old_dir_b, out_dir / f"tmp-old-{fmt}-b"),
-            ):
-                meas_cmd = [
-                    sys.executable,
-                    "-I",
-                    str(repo / "scripts/ci/coverage-equivalence.py"),
-                    "measure",
-                    "--repo",
-                    str(base_wt),
-                    "--out-dir",
-                    str(base_out),
-                    "--cache-dir",
-                    str(shared_cache),
-                    "--tmp-dir",
-                    str(base_tmp),
-                    "--format",
-                    fmt,
-                ]
-                if prod_changed:
-                    meas_cmd.append("--allow-regress-diff")
-                meas_cmd.extend(old_sql)
-                subprocess.run(meas_cmd, check=True)
-            subprocess.run(
-                [
-                    sys.executable,
-                    "-I",
-                    str(repo / "scripts/ci/coverage-equivalence.py"),
-                    "measure",
-                    "--repo",
-                    str(repo),
-                    "--out-dir",
-                    str(new_dir),
-                    "--cache-dir",
-                    str(shared_cache),
-                    "--tmp-dir",
-                    str(out_dir / f"tmp-new-{fmt}"),
-                    "--format",
-                    fmt,
-                    *new_sql,
-                ],
-                check=True,
-            )
+            _measure(base_wt, old_dir, out_dir / f"tmp-old-{fmt}", fmt, old_sql, prod_changed)
+            _measure(repo, new_dir, out_dir / f"tmp-new-{fmt}", fmt, new_sql, False)
             cmp_base = [
                 sys.executable,
                 "-I",
@@ -240,10 +251,6 @@ def run_proof(repo: Path, base: str, out_dir: Path) -> int:
                 *new_sql,
                 "--variant",
                 f"{fmt}:default",
-                "--baseline-a",
-                str(old_dir),
-                "--baseline-b",
-                str(old_dir_b),
                 "--witness-dir",
                 str(out_dir / "witnesses"),
                 "--witness-name",
@@ -252,10 +259,26 @@ def run_proof(repo: Path, base: str, out_dir: Path) -> int:
             ]
             extra_pairs: List[str] = []
             cmp_res = subprocess.run(cmp_base, capture_output=True, text=True, check=False)
-            # If compare-profiles failed only on a small set of tests with no
-            # comparability errors, re-measure those culprit tests on both old
-            # and new (up to 2 rounds) so scheduling-dependent edges classify as
-            # unstable while real deterministic losses remain FAIL.
+            # Only measure a repeat base pass (old-b) on the culprit tests that
+            # actually produced a coverage gap, skipping the second full-suite
+            # run when old - new is already empty.
+            if cmp_res.returncode != 0 and cmp_res.stdout.lstrip().startswith("{"):
+                report = json.loads(cmp_res.stdout)
+                res_obj = report.get("result", {})
+                culprits = res_obj.get("repeatable_missing_old_tests") or []
+                if not res_obj.get("comparability_errors") and culprits:
+                    _measure(base_wt, old_dir_b, out_dir / f"tmp-old-{fmt}-b", fmt, culprits, prod_changed)
+                    extra_pairs.extend(["--baseline-pair", str(old_dir), str(old_dir_b)])
+                    cmp_res = subprocess.run(
+                        [*cmp_base, *extra_pairs],
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+            # If compare-profiles still fails on a small set of tests with no
+            # comparability errors, re-measure those remaining culprit tests on
+            # both old and new (up to 2 rounds) so scheduling-dependent edges
+            # classify as unstable while real deterministic losses remain FAIL.
             if cmp_res.returncode != 0 and cmp_res.stdout.lstrip().startswith("{"):
                 report = json.loads(cmp_res.stdout)
                 res_obj = report.get("result", {})
@@ -270,48 +293,24 @@ def run_proof(repo: Path, base: str, out_dir: Path) -> int:
                         new_culprits = []
                     for rnd in (1, 2):
                         re_old = out_dir / f"old-{fmt}-recheck-{rnd}"
-                        re_old_cmd = [
-                            sys.executable,
-                            "-I",
-                            str(repo / "scripts/ci/coverage-equivalence.py"),
-                            "measure",
-                            "--repo",
-                            str(base_wt),
-                            "--out-dir",
-                            str(re_old),
-                            "--cache-dir",
-                            str(shared_cache),
-                            "--tmp-dir",
-                            str(out_dir / f"tmp-old-{fmt}-recheck-{rnd}"),
-                            "--format",
+                        _measure(
+                            base_wt,
+                            re_old,
+                            out_dir / f"tmp-old-{fmt}-recheck-{rnd}",
                             fmt,
-                        ]
-                        if prod_changed:
-                            re_old_cmd.append("--allow-regress-diff")
-                        re_old_cmd.extend(culprits)
-                        subprocess.run(re_old_cmd, check=True)
+                            culprits,
+                            prod_changed,
+                        )
                         extra_pairs.extend(["--baseline-pair", str(old_dir), str(re_old)])
                         if new_culprits:
                             re_new = out_dir / f"new-{fmt}-recheck-{rnd}"
-                            subprocess.run(
-                                [
-                                    sys.executable,
-                                    "-I",
-                                    str(repo / "scripts/ci/coverage-equivalence.py"),
-                                    "measure",
-                                    "--repo",
-                                    str(repo),
-                                    "--out-dir",
-                                    str(re_new),
-                                    "--cache-dir",
-                                    str(shared_cache),
-                                    "--tmp-dir",
-                                    str(out_dir / f"tmp-new-{fmt}-recheck-{rnd}"),
-                                    "--format",
-                                    fmt,
-                                    *new_culprits,
-                                ],
-                                check=True,
+                            _measure(
+                                repo,
+                                re_new,
+                                out_dir / f"tmp-new-{fmt}-recheck-{rnd}",
+                                fmt,
+                                new_culprits,
+                                False,
                             )
                             extra_pairs.extend(["--baseline-pair", str(new_dir), str(re_new)])
                         cmp_res = subprocess.run(
@@ -467,19 +466,27 @@ if argv[0] == "measure":
     )
     mode = MODE.read_text(encoding="utf-8").strip()
     name = out_dir.name
-    if name.startswith("old-") and "-recheck-" in name:
-        body = rec(0, 0) if mode == "flaky-on-recheck" else rec(1, 0)
-    elif name.startswith("old-") and not name.endswith("-b"):
-        body = rec(1, 1)
-    elif name.startswith("old-") and name.endswith("-b"):
-        body = rec(1, 0)
-    elif mode == "unstable-only":
-        body = rec(1, 0)
-    elif mode == "flaky-on-recheck":
-        body = rec(1, 0) if "-recheck-" in name else rec(0, 0)
-    else:
-        body = rec(0, 0)
     for t in tests:
+        if mode == "clean-pass":
+            body = rec(1, 0)
+        elif mode == "unstable-single-culprit":
+            # Only agg/demo_old hits the unstable edge; col/f2/only_f2 never does.
+            if name.startswith("old-") and not name.endswith("-b") and t == "agg/demo_old":
+                body = rec(1, 1)
+            else:
+                body = rec(1, 0)
+        elif name.startswith("old-") and "-recheck-" in name:
+            body = rec(0, 0) if mode == "flaky-on-recheck" else rec(1, 0)
+        elif name.startswith("old-") and not name.endswith("-b"):
+            body = rec(1, 1)
+        elif name.startswith("old-") and name.endswith("-b"):
+            body = rec(1, 0)
+        elif mode == "unstable-only":
+            body = rec(1, 0)
+        elif mode == "flaky-on-recheck":
+            body = rec(1, 0) if "-recheck-" in name else rec(0, 0)
+        else:
+            body = rec(0, 0)
         p = out_dir / "profiles" / f"{{t}}.jsonl"
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(body, encoding="utf-8")
@@ -526,10 +533,45 @@ sys.exit(res.returncode)
             if Path(c[c.index("--out-dir") + 1]).name.startswith("old-f2")
         ]
         assert len(f2_base_measures) == 2, f"expected 2 base measure calls for f2, got {len(f2_base_measures)}"
+        assert all("--jobs" in c for c in calls if c[0] == "measure"), f"measure calls missing --jobs: {calls}"
         cmp_calls = [c for c in calls if c[0] == "compare-profiles"]
-        assert cmp_calls and all("--baseline-a" in c and "--baseline-b" in c for c in cmp_calls), (
-            f"compare-profiles missing --baseline-a/--baseline-b: {cmp_calls}"
+        assert any("--baseline-pair" in c for c in cmp_calls), (
+            f"compare-profiles missing --baseline-pair on repeat baseline: {cmp_calls}"
         )
+
+        # 5a2. Clean PASS skips old-*-b completely; single-culprit unstable gap
+        #      measures old-f2-b only on the culprit test (excluding unrelated tests).
+        log_path.unlink()
+        mode_path.write_text("clean-pass", encoding="utf-8")
+        r_pass = subprocess.run(
+            [sys.executable, "-I", str(repo / "scripts/ci/proof.py"), "run",
+             "--base", base_sha, "--out-dir", str(root / "out-pass"), "--repo", str(fx)],
+            capture_output=True, text=True, check=False,
+        )
+        assert r_pass.returncode == 0, f"clean-pass proof run should exit 0: rc={r_pass.returncode} stderr={r_pass.stderr}"
+        pass_calls = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
+        pass_b_measures = [
+            c for c in pass_calls
+            if c[0] == "measure" and Path(c[c.index("--out-dir") + 1]).name.endswith("-b")
+        ]
+        assert not pass_b_measures, f"clean PASS must skip old-*-b measures: {pass_b_measures}"
+
+        log_path.unlink()
+        mode_path.write_text("unstable-single-culprit", encoding="utf-8")
+        r_single = subprocess.run(
+            [sys.executable, "-I", str(repo / "scripts/ci/proof.py"), "run",
+             "--base", base_sha, "--out-dir", str(root / "out-single"), "--repo", str(fx)],
+            capture_output=True, text=True, check=False,
+        )
+        assert r_single.returncode == 0, f"single-culprit unstable should exit 0: rc={r_single.returncode} stderr={r_single.stderr}"
+        single_calls = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
+        f2_b_calls = [
+            c for c in single_calls
+            if c[0] == "measure" and Path(c[c.index("--out-dir") + 1]).name == "old-f2-b"
+        ]
+        assert len(f2_b_calls) == 1, f"expected 1 old-f2-b call, got {f2_b_calls}"
+        f2_b_tests = [a for a in f2_b_calls[0][f2_b_calls[0].index("--format") + 2:] if not a.startswith("--")]
+        assert f2_b_tests == ["agg/demo_old"], f"old-f2-b should only re-measure culprit test, got {f2_b_tests}"
 
         # 5b. Stable loss even with baselines -> exits non-zero
         mode_path.write_text("stable-loss", encoding="utf-8")

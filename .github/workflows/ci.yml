@@ -947,19 +947,20 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
+        with: { fetch-depth: 0 }
       - uses: ./.github/actions/apt-limits
       - name: Install PostgreSQL 18 and gcov dependencies
-        run: |
-          scripts/build/pgdg-repo.sh
-          scripts/build/apt-install.sh postgresql-18 postgresql-server-dev-18 liblz4-dev libzstd-dev ccache
-          echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
+        run: scripts/build/pgdg-repo.sh && scripts/build/apt-install.sh postgresql-18 postgresql-server-dev-18 liblz4-dev libzstd-dev ccache && echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
+      - uses: actions/cache@v5
+        with:
+          path: ~/.cache/ccache
+          key: ccache-proof-pg18-${{ runner.arch }}-${{ hashFiles('src/**', 'Makefile', 'scripts/build/**') }}
+          restore-keys: ccache-proof-pg18-${{ runner.arch }}-
       - name: Run coverage-equivalence proof (ledger + PG18 instrumented comparison)
         env:
           PROOF_BASE: ${{ needs.changes.outputs.proof_base }}
           PG_CONFIG: /usr/lib/postgresql/18/bin/pg_config
-        run: python3 -I scripts/ci/proof.py run --base "$PROOF_BASE" --out-dir "$RUNNER_TEMP/proof"
+        run: CCACHE_DIR="$HOME/.cache/ccache" python3 -I scripts/ci/proof.py run --base "$PROOF_BASE" --out-dir "$RUNNER_TEMP/proof"
       - name: Upload proof ledger and witnesses
         uses: actions/upload-artifact@v6
         with:

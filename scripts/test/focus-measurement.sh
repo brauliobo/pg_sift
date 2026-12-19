@@ -55,10 +55,12 @@ case "$cmd" in
 		;;
 	regress)
 		t=${1:-}
-		mkdir -p "$SIFT_BUILD_DIR/src"
+		gcda_dir=${GCOV_PREFIX:+$GCOV_PREFIX/src}
+		gcda_dir=${gcda_dir:-$SIFT_BUILD_DIR/src}
+		mkdir -p "$gcda_dir" "$SIFT_BUILD_DIR/src"
 		printf 'regress\n' >"$SIFT_BUILD_DIR/src/.last_cmd"
 		if [[ ${STUB_MISSING_GCDA:-0} == 0 ]]; then
-			printf '%s\n' "$t" >"$SIFT_BUILD_DIR/src/a.gcda"
+			printf '%s\n' "$t" >"$gcda_dir/a.gcda"
 		fi
 		if [[ ${STUB_DIFF_REGRESS:-} == "$t" ]]; then
 			mkdir -p "$SIFT_TMP/regress/$t"
@@ -273,6 +275,19 @@ out=$(STUB_CRASH_REGRESS=t2 run_gen "$T/allow_crash.log" --raw-profile "$T/allow
 out=$(STUB_FAIL_REGRESS=t2 run_gen "$T/allow_nodiff.log" --raw-profile "$T/allow_nodiff_out" --allow-regress-diff t1 t2 2>&1); rc=$?
 (( rc != 0 )) || fail "--allow-regress-diff accepted a failure without regression.diffs"
 [[ ! -e $T/allow_nodiff_out/meta.json ]] || fail "--allow-regress-diff published output without regression.diffs"
+
+# 11. Parallel --raw-profile --jobs 2 uses GCOV_PREFIX isolation and publishes all profiles (or none on failure)
+out=$(run_gen "$T/raw_par.log" --raw-profile "$T/raw_par_out" --jobs 2 t1 t2 2>&1); rc=$?
+(( rc == 0 )) || fail "--raw-profile --jobs 2 failed (rc=$rc): $out"
+[[ -f $T/raw_par_out/meta.json && -f $T/raw_par_out/profiles/t1.jsonl && -f $T/raw_par_out/profiles/t2.jsonl ]] ||
+	fail "--raw-profile --jobs 2 did not write meta.json and all profile files"
+grep -q '"fn1.isra.0"' "$T/raw_par_out/profiles/t1.jsonl" || fail "--raw-profile --jobs 2 dropped fn1"
+grep -q '"fn2"' "$T/raw_par_out/profiles/t2.jsonl" || fail "--raw-profile --jobs 2 dropped fn2"
+
+out=$(STUB_FAIL_REGRESS=t2 run_gen "$T/raw_par_fail.log" --raw-profile "$T/raw_par_fail_out" --jobs 2 t1 t2 2>&1); rc=$?
+(( rc != 0 )) || fail "--raw-profile --jobs 2 with failing t2 succeeded"
+[[ ! -e $T/raw_par_fail_out/meta.json && ! -e $T/raw_par_fail_out/profiles/t1.jsonl ]] ||
+	fail "--raw-profile --jobs 2 published partial output after failure"
 
 if (( bad == 0 )); then
 	echo "focus-measurement: ok"

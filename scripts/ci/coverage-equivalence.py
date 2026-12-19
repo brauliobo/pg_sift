@@ -600,6 +600,7 @@ def measure_raw_profiles(
     tmp_dir: str,
     fmt: str = 'f2',
     allow_regress_diff: bool = False,
+    jobs: int = 1,
 ) -> str:
     """Invoke scripts/ci/focus-gen.sh --raw-profile in a private environment."""
     os.makedirs(out_dir, exist_ok=True)
@@ -613,6 +614,8 @@ def measure_raw_profiles(
     env['TZ'] = 'UTC'
     env['SIFT_FORMAT'] = '1' if fmt == 'f1' else '2'
     cmd = ['nice', os.path.join(repo, 'scripts/ci/focus-gen.sh'), '--raw-profile', out_dir]
+    if jobs > 1:
+        cmd.extend(['--jobs', str(jobs)])
     if allow_regress_diff:
         cmd.append('--allow-regress-diff')
     cmd.extend(tests)
@@ -796,6 +799,7 @@ def main(argv: List[str]) -> int:
     p_meas.add_argument('--cache-dir', required=True)
     p_meas.add_argument('--tmp-dir', required=True)
     p_meas.add_argument('--format', choices=('f1', 'f2'), default='f2')
+    p_meas.add_argument('--jobs', type=int, default=1)
     p_meas.add_argument('--allow-regress-diff', action='store_true', default=False)
     p_meas.add_argument('tests', nargs='+')
 
@@ -822,6 +826,7 @@ def main(argv: List[str]) -> int:
             args.tmp_dir,
             fmt=args.format,
             allow_regress_diff=args.allow_regress_diff,
+            jobs=args.jobs,
         )
         print(f'coverage-equivalence: raw profiles exported to {out}')
         return 0

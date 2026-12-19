@@ -98,8 +98,10 @@ def collect_tree_cases(
         for rel in tree.files_under('test/t', ext):
             if rel.startswith('test/t/lib/'):
                 continue
-            text = tree.read(rel)
             direct = rel in changed_paths
+            if not direct and not changed_tap_libs:
+                continue
+            text = tree.read(rel)
             via_lib = any(os.path.basename(lib) in text for lib in changed_tap_libs)
             if not direct and not via_lib:
                 continue
