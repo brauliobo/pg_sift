@@ -7,7 +7,8 @@ node_init ed 0 "autovacuum = off
 session_preload_libraries = 'pg_sift'
 min_parallel_table_scan_size = 0
 max_parallel_workers = 4
-max_parallel_workers_per_gather = 2"
+max_parallel_workers_per_gather = 2
+max_parallel_maintenance_workers = 0"
 node_start ed || bail "start failed"
 
 # Shared 65,536-row deterministic fixture:
