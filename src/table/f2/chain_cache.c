@@ -623,6 +623,16 @@ cd_entries_fit(uint32 npages, const SiftColDeltaDirEntry *ent)
 	return (uint64) npages * BLCKSZ + rows * LOG_BYTES_PER_ROW <= budget;
 }
 
+static void
+cd_count_page_rows(void *arg, const char *page, int depth pg_attribute_unused())
+{
+	uint64	   *rows = arg;
+	SiftColDeltaBatch seen;
+
+	sift_col_delta_page_summary(page, &seen);
+	*rows += seen.nentries;
+}
+
 bool
 sift_col_delta_log_fits(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *anchor)
 {
@@ -635,13 +645,11 @@ sift_col_delta_log_fits(Relation rel, const SiftPartitionEntry *entry, const Sif
 
 	if (budget == 0)
 		return false;
-	if (anchor->npages <= SIFT_CDDIR_FLAT_PAGES)
-		return true;
 	if ((uint64) anchor->npages * BLCKSZ > budget)
 		return false;
 	if (anchor->npages <= budget / LOG_BYTES_PER_PAGE)
 		return true;
-	if ((anchor->flags & SIFT_CDLA_INDEXED_DIR) == 0)
+	if ((anchor->flags & SIFT_CDLA_INDEXED_DIR) == 0 && anchor->npages > SIFT_CDDIR_FLAT_PAGES)
 		return false;
 	appends = !RecoveryInProgress() ? sift_part_appends(&rel->rd_locator, (uint32) entry->part_id) : 0;
 	if (!RecoveryInProgress())
@@ -656,11 +664,24 @@ sift_col_delta_log_fits(Relation rel, const SiftPartitionEntry *entry, const Sif
 				return m->fits;
 		}
 	}
-	if (sift_col_delta_safe_cddir_entries(rel, entry->part_id, 0, anchor, &ent, &dir_blks, &ndir) != NULL)
-		return false;
-	fits = cd_entries_fit(anchor->npages, ent);
-	pfree(ent);
-	pfree(dir_blks);
+	if ((anchor->flags & SIFT_CDLA_INDEXED_DIR) == 0)
+	{
+		SiftColDeltaDiskReader d = {.rel = rel,.part_id = (uint32) entry->part_id};
+		SiftColDeltaPageReader reader = sift_col_delta_disk_reader(&d);
+		uint64		rows = 0;
+
+		if (sift_col_delta_walk_reverse(anchor, &reader, cd_count_page_rows, &rows) != NULL)
+			return false;
+		fits = (uint64) anchor->npages * BLCKSZ + rows * LOG_BYTES_PER_ROW <= budget;
+	}
+	else
+	{
+		if (sift_col_delta_safe_cddir_entries(rel, entry->part_id, 0, anchor, &ent, &dir_blks, &ndir) != NULL)
+			return false;
+		fits = cd_entries_fit(anchor->npages, ent);
+		pfree(ent);
+		pfree(dir_blks);
+	}
 	if (!RecoveryInProgress())
 		fits_memo[fits_memo_next++ & 3] = (FitsMemo) {
 			.loc = rel->rd_locator,.part_id = entry->part_id,.head_blk = anchor->delta_head_blkno,
@@ -680,17 +701,24 @@ sift_col_delta_log(Relation rel, const SiftPartitionEntry *entry, const SiftPart
 	ChainKey	key = {.part_id = entry->part_id,.loc = rel->rd_locator,.head = InvalidBlockNumber};
 
 	s = slots != NULL ? slot_find(&key) : NULL;
+	if (s == NULL && uncached_cd.cx != NULL && uncached_cd.slot.ready &&
+		memcmp(&uncached_cd.slot.key, &key, sizeof(key)) == 0)
+		s = &uncached_cd.slot;
 	if (s != NULL && s->tail_seq == tv->tail_seq && s->appends == appends && !RecoveryInProgress() &&
 		sift_col_delta_watch_matches(&s->log.cd.watch, entry, &tv->col_delta))
 	{
 		SIFT_F2_GATE(SIFT_F2_GATE_CD_LOG);
-		slot_touch(s);
+		if (s != &uncached_cd.slot)
+			slot_touch(s);
 		return &s->log.cd;
 	}
 	if (s != NULL)
 	{
+		bool		uncached = (s == &uncached_cd.slot);
+
 		s->ready = false;
-		slot_touch(s);
+		if (!uncached)
+			slot_touch(s);
 		old = MemoryContextSwitchTo(s->cx);
 		extended = cd_follow(rel, entry, tv, s);
 		MemoryContextSwitchTo(old);
@@ -698,6 +726,8 @@ sift_col_delta_log(Relation rel, const SiftPartitionEntry *entry, const SiftPart
 		{
 			s->ready = true;
 			s->appends = appends;
+			if (uncached)
+				return &s->log.cd;
 			slot_touch(s);
 			sift_cache_resync_context(s->cx);
 			if (sift_cache_limit_bytes() > 0 && sift_cache_commit())
@@ -711,8 +741,12 @@ sift_col_delta_log(Relation rel, const SiftPartitionEntry *entry, const SiftPart
 				return &uncached_install(&uncached_cd, &tmp)->log.cd;
 			}
 		}
-		slot_drop(s);
+		if (uncached)
+			uncached_drop(&uncached_cd);
+		else
+			slot_drop(s);
 	}
+	uncached_drop(&uncached_cd);
 	SIFT_F2_GATE(SIFT_F2_GATE_CD_LOG);
 	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift cache f2 chain log");
 	local = (Slot) {.key = key,.cx = cx,.relhash = sift_f2_rel_hash(rel)};
