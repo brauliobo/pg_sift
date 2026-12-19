@@ -4,7 +4,7 @@
 # xmin so a concurrent VACUUM of the toast tables cannot drop those chunks, and a parallel VACUUM must not try to take the first snapshot itself.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 40
+plan 38
 gate=77100
 slab_gate=$((gate + $(phase SIFT_TEST_PHASE_MAINT_SLAB_SNAPSHOT)))
 vacuum_gate=$((gate + $(phase SIFT_F2_GATE_VACUUM_BULK_SETTLED)))
@@ -108,6 +108,7 @@ test_snapshot_horizon() {
 		"SELECT sift._test_maint_enqueue('items_entity_id_event_date_metrics_payload_label_idx', 1)")" = queued
 	wait_for worker_finished 30 || diag "$node: maintenance did not finish"
 	check "$node: background maintenance drains its queue" queue_drained
+	check "$node: the replacement slab settles and materializes without re-enqueue" test "$(partition_state | cut -d'|' -f1,2)" = '3|1'
 	out=$(sql "$node" "SET client_min_messages = info" "$vacuum" 2>&1) || bail "$node: TOAST vacuum after the flush failed: $out"
 	diag "$(awk '/tuples: |removable cutoff:/' <<<"$out")"
 	check "$node: TOAST vacuum reclaims exactly the replaced chunks after the snapshot ends" \
@@ -193,10 +194,6 @@ log_error_verbosity = verbose"
 	check "$node: all three partitions have an L0 slab and pending deletes" test "$(partition_state)" = '3|3|3'
 
 	test_snapshot_horizon
-	check "$node: the replacement slab waits for its inserter to settle" test "$(partition_state | cut -d'|' -f1,2)" = '3|2'
-	check "$node: enqueue the settled replacement slab" test "$(sql "$node" \
-		"SELECT sift._test_maint_enqueue('orders_entity_id_event_date_metrics_payload_label_idx', 1)")" = queued
-	wait_for worker_finished 30 || diag "$node: maintenance did not finish"
 	check "$node: both workers materialized their slabs" test "$(partition_state | cut -d'|' -f1,2)" = '3|1'
 	check "$node: workers report zero failures and no last error" test "$(worker_errors)" = 0
 
