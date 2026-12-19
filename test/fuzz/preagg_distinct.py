@@ -3,11 +3,13 @@
 
   test/fuzz/preagg_distinct.py [--seeds 1-4] [--rounds 6] [--quick] [--out DIR] [--keep]
 
-A seed builds pd(id, entity, pair, category, doc jsonb) with a summary by entity over the keys of doc: count(distinct id) (one row a value), count(distinct pair)
-(two rows a value), in some seeds count(distinct category) (many rows a value, which a delete cannot take exactly) and buckets on the values, by part or by granule. The members of an entity come from the seed, from one to past the packed sets of
-8,192 values. Rounds delete single rows, every row of some values and ranges, update values across the cuts and to NULL, insert rows, VACUUM and refresh the summary
-(sift.maintain), with a REPEATABLE READ reader holding the old rows. The checks are count(distinct) by entity and key, with FILTERs on the buckets, and over all
-entities, read with the node (sift.agg_force) and from the heap with sift off (test/fuzz/pgdiff.py).
+A seed builds pd(id, entity, pair, category, doc jsonb) with a summary by entity over the keys of doc: count(distinct id) (one row a value), count(distinct pair) (two
+rows a value), count(distinct category) (many rows a value) and buckets on the values, mostly by part (where deletes fold into the stored sets) and some by granule.
+Both rows of a pair carry the same keys and values, so a set holds members more than once and a delete that takes too much or too little of a member answers wrong. The
+members of an entity come from the seed, from one to past the packed sets of 8,192 values. Rounds delete single rows, every row of some values and ranges, update values
+across the cuts and to NULL, insert rows, VACUUM and refresh the summary (sift.maintain), with a REPEATABLE READ reader holding the old rows. The checks are
+count(distinct) by entity and key, with FILTERs on the buckets, and over all entities, read with the node (sift.agg_force) and from the heap with sift off
+(test/fuzz/pgdiff.py).
 """
 import os
 import sys
@@ -23,26 +25,24 @@ class PreaggDistinct(pgdiff.Case):
         self.next = self.n + 1
         self.size = self.r.choice([1, 3, 63, 64, 65, 200, 1000, 9000])
         self.cuts = self.r.choice([(0, 3), (2, 6), (5, 8)])
-        self.category = self.r.random() < 0.3
 
     def value(self, i):
         return f"CASE WHEN ({i} * 31) % 17 = 0 THEN NULL ELSE (({i} * 7) % 11) - 2 END"
 
     def rows(self, lo, hi):
         return (f"INSERT INTO pd SELECT i, i / {self.size}, i / 2, i % {self.r.choice([3, 5, 7])}, "
-                f"CASE WHEN i % 23 = 0 THEN jsonb_build_object('a', {self.value('i')}) "
-                f"ELSE jsonb_build_object('a', {self.value('i')}, 'b', {self.value('i + 3')}) END FROM generate_series({lo}, {hi}) i;")
+                f"CASE WHEN i % 23 = 0 THEN jsonb_build_object('a', {self.value('(i / 2)')}) "
+                f"ELSE jsonb_build_object('a', {self.value('(i / 2)')}, 'b', {self.value('(i / 2 + 3)')}) END FROM generate_series({lo}, {hi}) i;")
 
     def setup(self):
         c0, c1 = self.cuts
-        grain = self.r.choice(['part', 'granule'])
-        category = 'count(distinct category), ' if self.category else ''
+        grain = self.r.choice(['part', 'part', 'part', 'granule'])
         return ['CREATE TABLE pd (id int PRIMARY KEY, entity int, pair int, category int, doc jsonb) WITH (autovacuum_enabled = false);',
                 self.rows(1, self.n),
                 'VACUUM (FREEZE, ANALYZE) pd;',
                 "CREATE INDEX pd_col ON pd USING sift_col (id, entity, pair, category, doc) WITH (key_order = 'id', paths = 'doc.* float8', preagg = 'off');",
                 f"CREATE INDEX pd_pa ON pd USING sift_preagg (entity) WITH (unnest = 'doc.*', "
-                f"measures = 'avg(value), count(distinct id), count(distinct pair), {category}buckets(value, {c0}, {c1})', granularity = '{grain}', refresh = 'manual');"]
+                f"measures = 'avg(value), count(distinct id), count(distinct pair), count(distinct category), buckets(value, {c0}, {c1})', granularity = '{grain}', refresh = 'manual');"]
 
     def dml(self):
         r, out = self.r, []
