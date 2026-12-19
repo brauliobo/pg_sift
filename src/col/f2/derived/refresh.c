@@ -435,6 +435,13 @@ derived_reclaim_due(Relation index)
 		blocks * 100 >= (uint64) RelationGetNumberOfBlocks(index) * SIFT_TAIL_SHRINK_FREE_PCT;
 }
 
+/* Whether a later step can give blocks back: the tail this step did not cut, or for a preagg the idle tail it moves below the cut */
+static bool
+derived_reclaim_left(Relation index, bool cut, SiftTailShrinkResult shrink)
+{
+	return (!cut || shrink.lock_skipped || sift_derived_ops(index)->kind == SIFT_AM_PREAGG) && derived_reclaim_due(index);
+}
+
 bool
 sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base, bool populate, const IndexInfo *info, SiftMaintStep *step)
 {
@@ -884,8 +891,11 @@ derived_step(Oid indexoid, MaintainResult *res)
 		const bool spent = sift_maint_step_spent(sift_f2_step_budget());
 
 		if (changed && base.rel != NULL && index->rd_rel->relam == sift_catalog()->scope_am) sift_f2s_bridge_prune(base.rel);
-		if (changed && !spent && sift_fsm_tail_shrink(index, false).standby_skipped) sift_fsm_reclaim_maintenance(index);
-		if (changed && res == NULL && step == SIFT_MSTEP_DONE && derived_reclaim_due(index)) step = SIFT_MSTEP_MORE;
+		const bool	cut = changed && !spent;
+		const SiftTailShrinkResult shrink = cut ? sift_fsm_tail_shrink(index, false) : (SiftTailShrinkResult) {0};
+
+		if (shrink.standby_skipped) sift_fsm_reclaim_maintenance(index);
+		if (changed && res == NULL && step == SIFT_MSTEP_DONE && derived_reclaim_left(index, cut, shrink)) step = SIFT_MSTEP_MORE;
 		if (changed || (step != SIFT_MSTEP_BUSY && step != SIFT_MSTEP_DEFERRED && !(step == SIFT_MSTEP_MORE && spent) && sift_col_meta_read(index).failures_consec > 0))
 			sift_col_meta_note_ok(index, SIFT_JOB_ROLLUP, start, false);
 	}
