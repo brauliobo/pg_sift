@@ -113,6 +113,31 @@ sift_scpool_attach_budget(SiftScopePool *p, SiftScopePoolBudget *budget)
 	}
 }
 
+/* What a spill of a pool of limit bytes holds in memory beside its file's buffer of BLCKSZ: its write buffer and the blocks it reads back */
+static uint64
+spill_room(uint64 limit)
+{
+	return limit - Min(limit, (uint64) BLCKSZ);
+}
+
+uint32
+sift_scpool_read_slots(uint64 limit, uint32 blk)
+{
+	const uint64 blks = spill_room(limit) / blk;
+
+	return (uint32) Min((uint64) SIFT_SCOPE_SPILL_SLOTS, blks - Min(blks, 1));
+}
+
+/* The blocks of a spill within the limit of its pool, of BLCKSZ at least, one at least to read */
+static void
+pool_fit_spill(SiftScopePool *p)
+{
+	SiftScopeSpill *s = &p->spill;
+
+	s->blk = (uint32) Min((uint64) s->blk, Max(spill_room(p->limit) / ((uint64) s->nslots + 1), (uint64) BLCKSZ));
+	s->nslots = Max(1, Min(s->nslots, sift_scpool_read_slots(p->limit, s->blk)));
+}
+
 static void
 pool_write(SiftScopePool *p, const char *data, uint64 len)
 {
@@ -188,6 +213,8 @@ sift_scpool_append(SiftScopePool *p, const void *data, uint64 len)
 					 sizeof(*p) + GetMemoryChunkSpace(p->bytes.data) + GetMemoryChunkSpace(p->spill.file));
 #endif
 			if (p->spill.blk != 0)
+				pool_fit_spill(p);
+			if (p->spill.blk != 0 && p->bytes.maxlen + (uint64) (p->spill.nslots + 1) * p->spill.blk <= spill_room(p->limit))
 			{
 				p->spill.prefix = p->bytes.data;
 				p->spill.prefix_cap = Min(p->limit, (uint64) p->bytes.maxlen);
@@ -195,7 +222,7 @@ sift_scpool_append(SiftScopePool *p, const void *data, uint64 len)
 			}
 			if (p->bytes.len > 0)
 				pool_write(p, p->bytes.data, p->bytes.len);
-			if (p->spill.blk == 0)
+			if (!p->spill.owns_prefix)
 			{
 				pfree(p->bytes.data);
 				pool_budget_release(p);
@@ -237,6 +264,7 @@ sift_scpool_copy_blocks(SiftScopePool *p, SiftScopeSpill *src, uint64 off, uint6
 	{
 		dst->blk = blk;
 		dst->nslots = Max(1, Min(SIFT_SCOPE_SPILL_SLOTS, SIFT_SCOPE_SPILL_SLOTS * SIFT_SCOPE_POOL_BLK / blk));
+		pool_fit_spill(p);
 	}
 	if (dst->blk != blk)
 		return false;
@@ -547,8 +575,8 @@ void
 sift_scsort_init(SiftScopeSort *s, MemoryContext cx, SiftScopePoolBudget *budget, uint32 size,
 				 int (*cmp) (const void *, const void *), bool unique)
 {
-	*s = (SiftScopeSort) {.cx = cx, .budget = budget, .size = size, .cmp = cmp, .unique = unique,
-		.cap = Max(BLCKSZ, Min(budget->limit / 16, 16 * BLCKSZ)) / size};
+	*s = (SiftScopeSort) {.cx = cx, .budget = budget, .size = size, .cmp = cmp, .unique = unique, .cap = BLCKSZ / size,
+		.max_cap = Max(BLCKSZ, Min(budget->limit / 16, 16 * BLCKSZ)) / size};
 }
 
 static void
@@ -593,6 +621,19 @@ sort_flush(SiftScopeSort *s)
 	s->n = 0;
 }
 
+/* A batch doubles up to its most while the budget of the sort admits it, else it is written as a run */
+static bool
+sort_grow(SiftScopeSort *s)
+{
+	const uint64 delta = (uint64) s->cap * s->size;
+
+	if (s->cap * 2 > s->max_cap || pool_budget_live(s->budget) + delta > s->budget->limit)
+		return false;
+	s->items = repalloc(s->items, (Size) s->cap * 2 * s->size);
+	s->cap *= 2;
+	return true;
+}
+
 void
 sift_scsort_put(SiftScopeSort *s, const void *record)
 {
@@ -602,7 +643,7 @@ sift_scsort_put(SiftScopeSort *s, const void *record)
 	if (s->n == s->cap)
 	{
 		sort_batch(s);
-		if (s->n >= s->cap / 2)
+		if (s->n >= s->cap / 2 && !sort_grow(s))
 			sort_flush(s);
 	}
 	memcpy(s->items + s->n++ * s->size, record, s->size);

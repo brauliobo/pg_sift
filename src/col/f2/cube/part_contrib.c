@@ -382,6 +382,7 @@ sift_pcw_finish(SiftPartContribWriter *w, SiftScopeShape shape, bool has_time, b
 		dir_sec = sift_scpool_section(&old_p->dir_pool);
 		sift_scpool_append_section(&dst_p->blob_pool, &dir_sec, 0, dir_sec.len);
 		sift_scpool_append(&dst_p->blob_pool, &hdr, sizeof(hdr));
+		sift_scpool_seal(&dst_p->blob_pool);
 		*out_sec = sift_scpool_section(&dst_p->blob_pool);
 	}
 	sift_scpool_close(&old_p->dir_pool);

@@ -5,7 +5,8 @@
 #      on journal expiration + high-fanout pair edits.
 #   2. Slices bridged diffs (base compaction + newly added parts) across quanta
 #      instead of bypassing prefix slicing.
-#   3. Keeps peak memory allocations and temp bytes bounded, preserves READY
+#   3. Keeps peak memory allocations of the refresh and of the summary it
+#      rebuilds within budget and temp bytes bounded, preserves READY
 #      state throughout, and achieves exact query parity + sift.check clean.
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
@@ -15,7 +16,7 @@ if [[ ${SIFT_FORMAT:-2} == 1 || -z ${SIFT_TESTING:-} ]]; then
 	exit 0
 fi
 
-plan 14
+plan 15
 
 node_init sjo 1 "shared_preload_libraries = 'pg_sift'
 autovacuum = off
@@ -156,11 +157,15 @@ SELECT 'ovf',
 	coalesce((SELECT max(budget) FROM sift._test_mem_highwater(false)
 	          WHERE scope = 'scope_refresh' AND begins > 0), 0),
 	coalesce((SELECT bool_and(peak <= budget) FROM sift._test_mem_highwater(false)
-	          WHERE scope = 'scope_refresh' AND begins > 0), false);
+	          WHERE scope = 'scope_refresh' AND begins > 0), false),
+	coalesce((SELECT max(peak) || '/' || max(budget) FROM sift._test_mem_highwater(false)
+	          WHERE scope = 'scope_summary' AND begins > 0), 'none'),
+	coalesce((SELECT bool_and(peak <= budget) FROM sift._test_mem_highwater(false)
+	          WHERE scope = 'scope_summary' AND begins > 0), false);
 SQL
 ) || bail "overflow maintain failed: $ovf_out"
 
-IFS='|' read -r _ ovf_status ovf_steps ovf_state ovf_chk ovf_peak ovf_budget ovf_mem_ok <<<"$ovf_out"
+IFS='|' read -r _ ovf_status ovf_steps ovf_state ovf_chk ovf_peak ovf_budget ovf_mem_ok ovf_build ovf_build_ok <<<"$ovf_out"
 temp_after=$(node_psql sjo -c "SELECT temp_bytes FROM pg_stat_database WHERE datname = current_database()")
 temp_delta=$(( temp_after - temp_before ))
 diag "overflow recovery: status=$ovf_status steps=$ovf_steps chk=$ovf_chk peak=$ovf_peak budget=$ovf_budget temp_delta=$temp_delta"
@@ -173,6 +178,7 @@ check "overflow recovery used multi-quantum slicing (steps=$ovf_steps >= 2)" tes
 check "overflow recovery kept state ready" test "$ovf_state" = "ready"
 check "overflow recovery passes sift.check with 0 errors" test "$ovf_chk" = "0"
 check "overflow recovery kept peak allocations bounded (peak=$ovf_peak budget=$ovf_budget)" test "$ovf_mem_ok" = "t"
+check "overflow recovery rebuilt the summary within its budget (peak/budget=$ovf_build)" test "$ovf_build_ok" = "t"
 check "overflow recovery kept temp bytes bounded (delta=$temp_delta <= 64MB)" test "$temp_delta" -le 67108864
 
 # Verify exact parity and Stored summary reads after overflow recovery.

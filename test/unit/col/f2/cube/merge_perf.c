@@ -677,8 +677,8 @@ test_scpool_lru_cache(void)
 	uint32		hot_blks[4] = {1, 5, 9, 13};
 	uint64		blks_after_hot;
 
-	/* Spill to LZ4-compressed BufFile after 1 block */
-	sift_scpool_init(&pool, CurrentMemoryContext, SIFT_SCOPE_POOL_BLK);
+	/* Spill to LZ4-compressed BufFile past 6 blocks: a limit that holds the 4 hot blocks decompressed beside the write buffer */
+	sift_scpool_init(&pool, CurrentMemoryContext, 6 * SIFT_SCOPE_POOL_BLK);
 	for (uint32 b = 0; b < nblks; b++)
 	{
 		/* Compressible block with unique per-block & per-256B-stripe signature */

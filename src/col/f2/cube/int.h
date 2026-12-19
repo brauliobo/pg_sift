@@ -411,6 +411,7 @@ typedef struct SiftScopeSort
 	char	   *items;
 	uint32		size;
 	uint32		cap;
+	uint32		max_cap;
 	uint32		n;
 	uint32		runs;
 	uint32		active;
@@ -427,6 +428,8 @@ extern void sift_scsort_close(SiftScopeSort *s);
 #define SIFT_SCOPE_POOL_BLK	(8 * 1024)
 
 extern void sift_scpool_init_entries(SiftScopePool *p, MemoryContext parent);
+/* The blocks of blk bytes a spill of a pool of limit bytes reads back at once beside its write buffer and its file's buffer */
+extern uint32 sift_scpool_read_slots(uint64 limit, uint32 blk);
 extern void sift_scpool_init(SiftScopePool *p, MemoryContext mcxt, uint64 limit);
 /* A pool whose spill has blocks of blk bytes, nslots of them kept decompressed (sift_scope_spill_init_blk; sift_scpool_init takes the defaults) */
 extern void sift_scpool_init_blk(SiftScopePool *p, MemoryContext mcxt, uint64 limit, uint32 blk, uint32 nslots);

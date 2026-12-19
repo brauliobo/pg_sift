@@ -286,13 +286,6 @@ typedef struct RawRd
 	const char *end;
 } RawRd;
 
-/* The runs one merge reads: one block of the pool each, together at most a quarter of the room, as many as its cache holds and at least two */
-static uint32
-merge_fan_in(const SiftScopeBuild *b)
-{
-	return (uint32) Max(2, Min(SIFT_SCOPE_SPILL_SLOTS, b->room / (4 * (Size) RUN_POOL_BLK)));
-}
-
 static uint64
 sbld_pool_limit(const SiftScopeBuild *b)
 {
@@ -301,6 +294,13 @@ sbld_pool_limit(const SiftScopeBuild *b)
 	if (temp_file_limit != 0 && b->spec.pool_limit > 0)
 		return Max(Min(b->spec.pool_limit, def), (uint64) BLCKSZ);
 	return def;
+}
+
+/* The runs one merge reads: one block of the pool each, as many as its limit holds beside its write buffer, and at least two */
+static uint32
+merge_fan_in(const SiftScopeBuild *b)
+{
+	return Max(2, sift_scpool_read_slots(sbld_pool_limit(b), RUN_POOL_BLK));
 }
 
 static void
