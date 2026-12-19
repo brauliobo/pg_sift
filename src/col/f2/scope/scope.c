@@ -678,15 +678,6 @@ retry_manifest:;
 		slot->dirty = !slot->pruned && slot->part_gen != 0 && (slot->d.dv_blk != InvalidBlockNumber || slot->unseen);
 		p->any_dirty |= slot->dirty;
 	}
-	if (p->any_dirty && p->nfkeys > 0 && !p->need_summary_excl)
-	{
-		bool		any_key = false;
-
-		for (uint32 i = 0; !any_key && i < p->nfkeys; i++)
-			any_key = sift_scope_l2_find(&sc->meta, p->fkeys[i], &(SiftScopeL2Root) {0}) != NULL;
-		if (!any_key)
-			p->any_dirty = false;
-	}
 	sc->rel = rel;
 	sc->cx = cx;
 	sc->ord = ord;
