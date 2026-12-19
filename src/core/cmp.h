@@ -140,6 +140,23 @@ sift_u64_lower_bound(const uint64_t *v, uint32_t n, uint64_t x)
 	return lo;
 }
 
+/* Whether the ascending v[0..n) holds x */
+static inline bool
+sift_i64_has(const int64_t *v, uint32_t n, int64_t x)
+{
+	const uint32_t at = sift_i64_lower_bound(v, n, x);
+
+	return at < n && v[at] == x;
+}
+
+static inline bool
+sift_u64_has(const uint64_t *v, uint32_t n, uint64_t x)
+{
+	const uint32_t at = sift_u64_lower_bound(v, n, x);
+
+	return at < n && v[at] == x;
+}
+
 /* The first index of [lo, n) at which the ascending keys are not below at: a step or two when the lists run side by side, a bisection of the distance when not */
 static inline uint32_t
 sift_u64_from(const uint64_t *keys, uint32_t lo, uint32_t n, uint64_t at)

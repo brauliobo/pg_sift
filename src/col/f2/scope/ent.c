@@ -409,7 +409,7 @@ src_cube(void *arg, uint32 gidx, SiftScopeGranCube *c)
 	{
 		MemoryContext old;
 
-		if (!p->has_last_gidx || p->last_gidx != gidx || p->last_view_old != p->view_old)
+		if (!p->has_last_gidx || p->last_gidx != gidx || p->last_view != p->view)
 		{
 			if (p->last_cx == NULL)
 				p->last_cx = sift_mem_allocset_create(p_cx, "sift scope last granule");
@@ -420,7 +420,7 @@ src_cube(void *arg, uint32 gidx, SiftScopeGranCube *c)
 			decode_rows(p, s, g, &p->last_rows);
 			MemoryContextSwitchTo(old);
 			p->last_gidx = gidx;
-			p->last_view_old = p->view_old;
+			p->last_view = p->view;
 			p->has_last_gidx = true;
 		}
 		sift_scube_add_rows(&p->all, &p->last_rows, NULL, p->last_rows.n, NULL, p->sc->bin_cut);

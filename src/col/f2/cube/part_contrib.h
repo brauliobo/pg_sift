@@ -253,15 +253,53 @@ extern bool sift_scope_sub_gran_into(SiftKeySubState *dst, const SiftKeySubState
 									 SiftScopeSubLoss *loss_mo, bool *time_mo,
 									 SiftScopeSubLoss *loss_day, bool *time_day,
 									 SiftScopeSubLoss *loss_ex, bool *time_ex, bool sub_days);
-extern void sift_scope_sub_dsets_exact(SiftKeySubState *st, const SiftScopeDirty *dirty,
+/* Whether id leaves distinct set d of the cube of month (SIFT_SCOPE_NO_MONTH: of every month) of partition part_id (0: of every partition) */
+typedef struct SiftDsetGone
+{
+	bool		(*fn) (const void *arg, uint32 d, int64 id, int32 month, uint64 part_id);
+	const void *arg;
+} SiftDsetGone;
+
+/* The ids of the members of dirty leave every distinct set: the granules a refresh passes over add back those that stay */
+extern SiftDsetGone sift_dset_gone_dirty(const SiftScopeDirty *dirty);
+extern void sift_scope_sub_dsets_exact(SiftKeySubState *st, const SiftDsetGone *gone, uint64 part_id,
 									   SiftScopeSubLoss *loss_all, SiftScopeSubLoss *loss_mo,
 									   SiftScopeSubLoss *loss_ex);
+/* Row r of rows into the cubes of dst, its excluded ones (is_excl) when the scope keeps them */
+extern void sift_scope_fold_row(SiftKeySubState *dst, const SiftScopeRows *rows, uint32 r, const SiftScopeDictMap *map,
+								const double (*bin_cut)[2], bool is_excl);
+extern void sift_scope_keep_l2(SiftKeyPlan *p, SiftKeySubState *l2);
+extern bool sift_scope_load_l2_state(const SiftScopeMeta *old, const SiftScopeL2Root *r, uint32 ord, SiftKeySubState *l2);
+/* nd less the cubes of grans and the refs of dirty_mask, into out; false when a bound of what stays is lost (time_widened: a day bound) */
+extern bool sift_scope_patch_node(const SiftScopeMeta *old, const SiftScopeL1Node *nd, uint64 dirty_mask,
+								  const SiftKeySubState *grans, uint32 ngrans, SiftScopeShape l1_sh,
+								  bool has_time, bool dual_excl, SiftKeyNodeRec *out, bool *time_widened);
+
+/* A level-0 slice a kept node still names, written again with the rows it keeps (entry.cube_len bytes) */
+typedef struct SiftSliceSwap
+{
+	uint32		slice_id;
+	SiftScopeL0SliceEntry entry;
+	char	   *bytes;
+} SiftSliceSwap;
+
+/*
+ * The plan of a key that only lost rows (SiftScopeDirty.rows_only): the rows spec->taken_src reads of the granules taken (ascending) leave
+ * its nodes, cubes and partition contributions, and src gives the slices of those granules again; live (ascending) holds every granule of
+ * its members, whose rows in src keep a distinct id. False: a bound or a distinct set of what stays is not known from them, and the key is
+ * repaired as before
+ */
+extern bool sift_scope_take_rows(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, const SiftScopePairMap *pm,
+								 const SiftScopeDirty *d, const SiftScopeGranSource *src, const uint32 *taken, uint32 ntaken,
+								 const uint32 *live, uint32 nlive, SiftKeyPlan *p, SiftRefreshJob *job);
+extern void sift_scope_free_taken(SiftKeyPlan *p);
+/* For each of the nl0 slices of the old object, the swap a plan holds for it (NULL: none) */
+extern const SiftSliceSwap **sift_scope_slice_swaps(const SiftKeyPlan *plans, uint32 nplans, uint32 nl0);
 struct SiftPartSubCtx;
 extern struct SiftPartSubCtx *sift_psub_begin(const SiftScopeMeta *old, const SiftKeyPlan *p, uint32 ord, const SiftKeySubState *l2);
 extern bool sift_psub_sub(struct SiftPartSubCtx *ctx, uint64 pid, const SiftKeySubState *g);
 extern bool sift_psub_sub_many(struct SiftPartSubCtx *ctx, uint64 pid, const SiftKeySubState *grans, uint32 ng);
-extern bool sift_psub_finish(struct SiftPartSubCtx *ctx, const SiftScopeDirty *dirty, uint32 nretired,
-							 const SiftKeySubState *l2, SiftKeyPlan *p);
+extern bool sift_psub_finish(struct SiftPartSubCtx *ctx, const SiftDsetGone *gone, const SiftKeySubState *l2, SiftKeyPlan *p);
 extern void sift_psub_free(struct SiftPartSubCtx *ctx);
 #ifdef SIFT_TESTING
 extern bool sift_test_scope_fail_cold_contrib;

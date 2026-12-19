@@ -230,17 +230,26 @@ sift_plan_key_repair(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec,
 }
 
 static bool
-i64_sorted_has(const int64 *v, uint32 n, int64 x)
+dirty_has(const void *arg, uint32 d, int64 id, int32 month, uint64 part_id)
 {
-	uint32		pos = sift_i64_lower_bound(v, n, x);
+	const SiftScopeDirty *dirty = arg;
 
-	return pos < n && v[pos] == x;
+	(void) d;
+	(void) month;
+	(void) part_id;
+	return sift_i64_has(dirty->members, dirty->nmembers, id);
+}
+
+SiftDsetGone
+sift_dset_gone_dirty(const SiftScopeDirty *dirty)
+{
+	return (SiftDsetGone) {dirty_has, dirty};
 }
 
 static void
-sub_cube_dsets_exact(SiftScopeCubeAcc *dst, const SiftScopeDirty *dirty, SiftScopeSubLoss *loss)
+sub_cube_dsets_exact(SiftScopeCubeAcc *dst, const SiftDsetGone *gone, int32 month, uint64 part_id, SiftScopeSubLoss *loss)
 {
-	if (dirty == NULL || loss->dsets == 0)
+	if (loss->dsets == 0)
 		return;
 	for (uint32 d = 0; d < dst->shape.ndsets; d++)
 	{
@@ -258,7 +267,7 @@ sub_cube_dsets_exact(SiftScopeCubeAcc *dst, const SiftScopeDirty *dirty, SiftSco
 		if (ds->overflow)
 			continue;
 		for (uint32 i = 0; i < ds->n; i++)
-			if (!i64_sorted_has(dirty->members, dirty->nmembers, ds->ids[i]))
+			if (!gone->fn(gone->arg, d, ds->ids[i], month, part_id))
 				ds->ids[w++] = ds->ids[i];
 		ds->sorted = ds->sorted == ds->n ? w : Min(ds->sorted, w);
 		ds->n = w;
@@ -267,13 +276,11 @@ sub_cube_dsets_exact(SiftScopeCubeAcc *dst, const SiftScopeDirty *dirty, SiftSco
 }
 
 void
-sift_scope_sub_dsets_exact(SiftKeySubState *st, const SiftScopeDirty *dirty,
+sift_scope_sub_dsets_exact(SiftKeySubState *st, const SiftDsetGone *gone, uint64 part_id,
 						   SiftScopeSubLoss *loss_all, SiftScopeSubLoss *loss_mo,
 						   SiftScopeSubLoss *loss_ex)
 {
-	if (dirty == NULL)
-		return;
-	sub_cube_dsets_exact(&st->all, dirty, loss_all);
+	sub_cube_dsets_exact(&st->all, gone, SIFT_SCOPE_NO_MONTH, part_id, loss_all);
 	if (st->has_time && loss_mo->dsets != 0)
 	{
 		uint32		rem = 0;
@@ -282,7 +289,7 @@ sift_scope_sub_dsets_exact(SiftKeySubState *st, const SiftScopeDirty *dirty,
 		{
 			SiftScopeSubLoss ml = {.dsets = loss_mo->dsets};
 
-			sub_cube_dsets_exact(&st->months.e[i].cube, dirty, &ml);
+			sub_cube_dsets_exact(&st->months.e[i].cube, gone, st->months.e[i].month_id, part_id, &ml);
 			rem |= ml.dsets;
 		}
 		loss_mo->dsets = rem;
@@ -292,13 +299,13 @@ sift_scope_sub_dsets_exact(SiftKeySubState *st, const SiftScopeDirty *dirty,
 		uint32		rem = 0;
 		SiftScopeSubLoss el = {.dsets = loss_ex->dsets};
 
-		sub_cube_dsets_exact(&st->excl->all, dirty, &el);
+		sub_cube_dsets_exact(&st->excl->all, gone, SIFT_SCOPE_NO_MONTH, part_id, &el);
 		rem |= el.dsets;
 		for (uint32 i = 0; st->has_time && i < st->excl->months.n; i++)
 		{
 			SiftScopeSubLoss ml = {.dsets = loss_ex->dsets};
 
-			sub_cube_dsets_exact(&st->excl->months.e[i].cube, dirty, &ml);
+			sub_cube_dsets_exact(&st->excl->months.e[i].cube, gone, st->excl->months.e[i].month_id, part_id, &ml);
 			rem |= ml.dsets;
 		}
 		loss_ex->dsets = rem;
@@ -439,8 +446,7 @@ psub_has_loss(const PartSubEntry *e)
 }
 
 bool
-sift_psub_finish(struct SiftPartSubCtx *ctx, const SiftScopeDirty *dirty, uint32 nretired,
-				 const SiftKeySubState *l2, SiftKeyPlan *p)
+sift_psub_finish(struct SiftPartSubCtx *ctx, const SiftDsetGone *gone, const SiftKeySubState *l2, SiftKeyPlan *p)
 {
 	uint64	   *rparts;
 	SiftPatchedPartContrib *patched;
@@ -460,8 +466,8 @@ sift_psub_finish(struct SiftPartSubCtx *ctx, const SiftScopeDirty *dirty, uint32
 		rparts[i] = e->part_id;
 		if (e->loaded)
 		{
-			if (nretired == 0 && dirty != NULL)
-				sift_scope_sub_dsets_exact(&e->st, dirty, &e->loss_all, &e->loss_mo, &e->loss_ex);
+			if (gone != NULL)
+				sift_scope_sub_dsets_exact(&e->st, gone, e->part_id, &e->loss_all, &e->loss_mo, &e->loss_ex);
 			if (psub_has_loss(e))
 			{
 				for (uint32 j = 0; j < npatched; j++)

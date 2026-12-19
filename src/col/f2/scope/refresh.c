@@ -346,7 +346,8 @@ refresh_write_budgeted(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 	SiftScopePairMap *pm = pairs;
 	SiftF2ScopeParts *p;
 	SiftScopeGranSource src,
-				old_src;
+				old_src,
+				taken_src;
 	SiftScopeRowHits held = {0};
 	ScopeObjectOutput out;
 	SiftScopeWrite output = {.append = sift_scpool_write_cb,.arg = &out.pool,.borrow = sift_scpool_borrow,.borrow_source = old->chunk_reader};
@@ -443,8 +444,10 @@ refresh_write_budgeted(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 		p->absorbed = sift_f2s_absorb(p, rel, diff, &held);
 	spec.absorbed = p->absorbed;
 	spec.held = &held;
-	old_src = sift_f2s_old_source(p);
+	old_src = sift_f2s_view_source(p, SIFT_F2S_VIEW_OLD);
+	taken_src = sift_f2s_view_source(p, SIFT_F2S_VIEW_TAKEN);
 	spec.old_src = p->absorbed != p->absorbed_old ? &old_src : NULL;
+	spec.taken_src = p->absorbed != p->absorbed_old ? &taken_src : NULL;
 	src = sift_f2s_source(p);
 	{
 		SiftScopeRefreshBudget local_rb;

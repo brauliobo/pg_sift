@@ -90,7 +90,7 @@ join_key_stream(SiftEmitStream *st, const SiftRefreshJob *job, const SiftScopeMe
 			.meta = job->old, .root = plan->old, .root_ord = o_ord,
 			.dirty_node = plan->dirty_node, .dirty_refs = plan->dirty_refs, .patched_nodes = plan->patched_nodes,
 			.kept_cube = plan->kept_cube, .kept_months = plan->kept_months, .kept_days = plan->kept_days, .kept_excl = plan->kept_excl,
-			.drop = plan->drop, .ndrop = plan->ndrop
+			.drop = plan->drop, .ndrop = plan->ndrop, .taken = plan->taken, .ntaken = plan->ntaken
 		},
 		{.meta = fresh, .root = froot, .root_ord = UINT32_MAX}
 	};
@@ -131,6 +131,7 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 				live_old;
 	uint64		live_granules = 0;
 	bool	   *dead = palloc0(Max(nl0, 1));
+	const SiftSliceSwap **swap = sift_scope_slice_swaps(job->plans, job->nplans, nl0);
 	bool		renumber,
 				wide = job->total_granules > SIFT_TOPK_COMPACT_GRANS;
 	uint32	   *rank = palloc(sizeof(uint32) * Max(nl0, 1)),
@@ -258,6 +259,11 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 			continue;
 		if (dead[i])
 			e = (SiftScopeL0SliceEntry) {0};
+		else if (swap[i] != NULL)
+		{
+			e = swap[i]->entry;
+			sift_scpool_append(&pool, swap[i]->bytes, e.cube_len);
+		}
 		else
 		{
 			const uint64 off = sift_scope_l0_cube_off(old, i, &e);
@@ -270,6 +276,7 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 		nentries++;
 	}
 	pfree(dead);
+	pfree(swap);
 	for (uint32 i = 0; i < fresh.hdr.nl0_slices; i++)
 	{
 		SiftScopeL0SliceEntry e = *sift_scope_slice_at(&fresh, i, &(SiftScopeL0SliceEntry) {0});
@@ -366,7 +373,7 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 				ik++;
 			ip++;
 			sift_refresh_kept_load(job, &kp);
-			if (same && f == NULL && pl->ndrop == 0)
+			if (same && f == NULL && pl->ndrop == 0 && pl->kept_cube == NULL)
 			{
 				sift_join_rec_copy_stream(st, old, o_ord, o, ref_fn, &sr);
 				if (track_pcontrib)

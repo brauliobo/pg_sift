@@ -434,6 +434,12 @@ decode_node_block(const SiftScopeBuildSpec *spec, const SiftScopeMeta *meta, con
 	}
 }
 
+static bool
+taken_row(const SiftJoinSrc *src, SiftScopeNewest e)
+{
+	return sift_u64_has(src->taken, src->ntaken, (uint64) e.gidx << 16 | e.row_ord);
+}
+
 /* Ring ring of the key: the entries of every source as far down as each is complete, into a heap of depth (0: SIFT_SCOPE_TOPK_CAP); true when it stopped short of the largest rows */
 static bool
 join_ring(const SiftJoinSrc *src, uint32 nsrc, uint32 ring, uint32 depth, SiftTopKHeap *h)
@@ -474,7 +480,7 @@ join_ring(const SiftJoinSrc *src, uint32 nsrc, uint32 ring, uint32 depth, SiftTo
 			limited = true;
 		}
 		for (uint32 i = 0; i < k; i++)
-			if (!in_sorted(src[s].drop, src[s].ndrop, slot[i].gidx))
+			if (!in_sorted(src[s].drop, src[s].ndrop, slot[i].gidx) && !taken_row(&src[s], slot[i]))
 			{
 				cand_excl[n] = (excl >> i) & 1;
 				cand[n] = slot[i];

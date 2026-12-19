@@ -149,13 +149,28 @@ typedef struct SiftGenMap
 	uint32		mask;
 } SiftGenMap;
 
+/* The rows a refresh reads of a granule: those its summary counts, those the summary it replaces counts, or those it takes out of them now */
+typedef enum SiftF2sView
+{
+	SIFT_F2S_VIEW_NEW = 0,
+	SIFT_F2S_VIEW_OLD,
+	SIFT_F2S_VIEW_TAKEN
+} SiftF2sView;
+
+/* The source arg of a view: the parts read in it */
+typedef struct SiftF2sViewArg
+{
+	struct SiftF2ScopeParts *p;
+	SiftF2sView view;
+} SiftF2sViewArg;
+
 /* The rows of a granule (of the slot of an entity part) that leave the cubes, kept for the 16 granules asked for last */
 typedef struct SiftF2ScopeExcl
 {
 	int			slot;			/* -1: none */
 	uint32		g;
 	bool		for_summary;
-	bool		view_old;
+	SiftF2sView view;
 	uint32		n;
 	uint16	   *rows;
 } SiftF2ScopeExcl;
@@ -204,7 +219,8 @@ typedef struct SiftF2ScopeParts
 	const SiftScopeMeta *meta;		/* the summary of a live read: its stamps say which pairs the object was built from */
 	const struct SiftScopeAbsorbed *absorbed;	/* the deleted rows the summary read or written leaves out, NULL: none */
 	const struct SiftScopeAbsorbed *absorbed_old;	/* a refresh: those the summary it replaces leaves out */
-	bool		view_old;		/* the rows are read as the summary a refresh replaces has them (absorbed_old) */
+	SiftF2sView view;
+	SiftF2sViewArg views[SIFT_F2S_VIEW_TAKEN + 1];	/* the source args sift_f2s_view_source hands out */
 	const struct SiftScopeDimPlan *dim_plan;	/* build-time canonical dictionary for SIFT_SDIM_DICT / ARR_FLAGS */
 	const int64 *fkeys;			/* the keys the read asks for (ascending, distinct; none: every key): a row of the overlay whose member owns none of them is not kept, unless the rows are kept for other statements */
 	uint32		nfkeys;
@@ -221,7 +237,7 @@ typedef struct SiftF2ScopeParts
 	MemoryContext last_cx;
 	uint32		last_gidx;
 	bool		has_last_gidx;
-	bool		last_view_old;
+	SiftF2sView last_view;
 	SiftScopeRows last_rows;
 	MemoryContext mem_cx;
 	uint32		mem_gidx;
@@ -545,7 +561,7 @@ extern uint32 sift_f2s_granule_excl(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uin
 extern uint32 sift_f2s_granule_gone(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 **rows);
 extern void sift_f2s_parts_meta(SiftF2ScopeParts *p, const SiftScopeMeta *meta);
 extern const uint16 *sift_f2s_absorbed_rows(const SiftF2ScopeParts *p, const SiftF2ScopeSlot *s, uint32 g, uint32 *n);
-extern SiftScopeGranSource sift_f2s_old_source(SiftF2ScopeParts *p);
+extern SiftScopeGranSource sift_f2s_view_source(SiftF2ScopeParts *p, SiftF2sView view);
 extern uint32 sift_f2s_absorbed_count(const SiftF2ScopeParts *p, const SiftF2ScopeSlot *s, uint32 g);
 /* rows (ascending, n of them) less the deleted rows the summary no longer counts: those are not in its cubes to be taken out */
 extern uint32 sift_f2s_without_absorbed(const SiftF2ScopeParts *p, const SiftF2ScopeSlot *s, uint32 g, uint16 *rows, uint32 n);

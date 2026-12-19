@@ -208,23 +208,29 @@ take_key(const Noted *v, uint32 *i, int64 key, int64 *out)
 	return n;
 }
 
+/* c: the first nedited entries noted for pair edits */
 static uint32
-noted_dirty(Noted c, Noted h, SiftScopeDirty **out)
+noted_dirty(Noted c, uint32 nedited, Noted h, SiftScopeDirty **out)
 {
 	SiftScopeDirty *dd = palloc(Max(c.n + h.n, 1) * sizeof(SiftScopeDirty));
 	int64	   *mem = palloc(Max(c.n + h.n, 1) * sizeof(int64));
+	int64	   *edited = palloc(Max(nedited, 1) * sizeof(int64));
 	uint32		nd = 0,
 				i = 0,
 				j = 0,
 				u = 0;
 
 	sift_phase_visit(sift_resource_id(scope_refresh_absorb, noted_dirty_visits, count));
+	for (uint32 e = 0; e < nedited; e++)
+		edited[e] = c.v[e].key;
+	qsort(edited, nedited, sizeof(int64), sift_cmp_i64);
 	qsort(c.v, c.n, sizeof(SiftScopeMemberKey), noted_order);
 	qsort(h.v, h.n, sizeof(SiftScopeMemberKey), noted_order);
 	while (i < c.n || j < h.n)
 	{
 		const int64 key = j == h.n || (i < c.n && c.v[i].key < h.v[j].key) ? c.v[i].key : h.v[j].key;
 		SiftScopeDirty *d = &dd[nd++];
+		const uint32 at = sift_i64_lower_bound(edited, nedited, key);
 
 		d->key = key;
 		d->members = &mem[u];
@@ -233,7 +239,9 @@ noted_dirty(Noted c, Noted h, SiftScopeDirty **out)
 		d->held = &mem[u];
 		d->nheld = take_key(&h, &j, key, &mem[u]);
 		u += d->nheld;
+		d->rows_only = at == nedited || edited[at] != key;
 	}
+	pfree(edited);
 	pfree(c.v);
 	pfree(h.v);
 	*out = dd;
@@ -251,16 +259,20 @@ sift_scope_dirty_rows(const SiftScopeMeta *old, SiftScopePairMap *pm, const int6
 	int64	   *sorted = palloc(sizeof(int64) * Max(nm, 1));
 	Noted		c = {palloc(sizeof(SiftScopeMemberKey) * 64), 0, 64};
 	Noted		h = {palloc(sizeof(SiftScopeMemberKey) * 16), 0, 16};
+	uint32		nedited;
 
 	sift_phase_visit(sift_resource_id(scope_refresh_absorb, scope_dirty_rows_visits, count));
 	memcpy(sorted, members, sizeof(int64) * nm);
 	qsort(sorted, nm, sizeof(int64), sift_cmp_i64);
 	note_edited(old, pm, sorted, nm, &c);
 	pfree(sorted);
+	nedited = c.n;
 	for (uint32 i = 0; i < nh; i++)
 		if (i == 0 || held[i - 1].member != held[i].member)
-			note_owners(pm, held[i].member, whole ? &c : &h);
-	return noted_dirty(c, h, out);
+			note_owners(pm, held[i].member, &h);
+	for (uint32 i = 0; whole && i < h.n; i++)
+		note(&c, h.v[i].key, h.v[i].member);
+	return noted_dirty(c, nedited, h, out);
 }
 
 uint32

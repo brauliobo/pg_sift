@@ -4,7 +4,7 @@
 # before and after the refresh and the merge matches the heap.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 if [[ ${SIFT_FORMAT:-2} == 1 || -z ${SIFT_TESTING:-} ]]; then echo '1..0 # SKIP Format 2 testing only'; exit 0; fi
-plan 7
+plan 9
 node_init runs 0 "autovacuum = off
 sift.async_maintenance = off
 max_parallel_workers_per_gather = 0
@@ -31,6 +31,11 @@ SQL
 # $1: table, $2: label; the grouped reads of every key through the summary against the heap, and sift.check
 read_sql() {
  echo "SELECT 'read','$2',pg_temp.matches('$1'),pg_temp.source('$1'),NOT EXISTS(SELECT FROM sift.check('$1_rollup',true));"
+}
+
+# $1: table, $2: label; the distinct members of every key and the newest rows of key 1 through the summary against the heap
+member_sql() {
+ echo "SELECT 'members','$2',pg_temp.members_match('$1'),pg_temp.newest_source('$1');"
 }
 
 # $1: label; the work of the last sift.maintain
@@ -96,6 +101,41 @@ BEGIN
  PERFORM set_config('sift.enable_scan','on',true);
  RETURN summary = heap;
 END \$\$;
+CREATE FUNCTION pg_temp.newest_sql(t text) RETURNS text LANGUAGE sql AS \$\$
+ SELECT format('SELECT array_agg(id),jsonb_agg(day) FROM (SELECT f.id,f.day FROM %I f JOIN links l ON l.m=f.m
+  WHERE l.active AND l.k=1 ORDER BY f.day DESC LIMIT 5) g',t)
+\$\$;
+CREATE FUNCTION pg_temp.distinct_members(t text) RETURNS jsonb LANGUAGE plpgsql AS \$\$
+DECLARE d jsonb;
+BEGIN
+ EXECUTE format('SELECT jsonb_agg(g ORDER BY k) FROM (SELECT l.k,count(DISTINCT f.m) n FROM %I f JOIN links l ON l.m=f.m AND l.active
+  GROUP BY l.k) g',t) INTO d;
+ RETURN d;
+END \$\$;
+CREATE FUNCTION pg_temp.members_match(t text) RETURNS bool LANGUAGE plpgsql AS \$\$
+DECLARE summary jsonb; heap jsonb; ids int[]; heap_ids int[]; days jsonb; heap_days jsonb; live int;
+BEGIN
+ PERFORM set_config('sift.agg_force','on',true);
+ summary := pg_temp.distinct_members(t);
+ EXECUTE pg_temp.newest_sql(t) INTO ids,days;
+ PERFORM set_config('sift.agg_force','off',true);
+ PERFORM set_config('sift.enable_agg','off',true);
+ PERFORM set_config('sift.enable_scan','off',true);
+ heap := pg_temp.distinct_members(t);
+ EXECUTE pg_temp.newest_sql(t) INTO heap_ids,heap_days;
+ EXECUTE format('SELECT count(*) FROM %I WHERE id = ANY(\$1)',t) INTO live USING ids;
+ PERFORM set_config('sift.enable_agg','on',true);
+ PERFORM set_config('sift.enable_scan','on',true);
+ RETURN summary = heap AND days = heap_days AND live = 5;
+END \$\$;
+CREATE FUNCTION pg_temp.newest_source(t text) RETURNS text LANGUAGE plpgsql AS \$\$
+DECLARE p jsonb;
+BEGIN
+ PERFORM set_config('sift.agg_force','on',true);
+ EXECUTE 'EXPLAIN (ANALYZE,TIMING OFF,COSTS OFF,FORMAT JSON) '||pg_temp.newest_sql(t) INTO p;
+ PERFORM set_config('sift.agg_force','off',true);
+ RETURN jsonb_path_query_first(p,'\$.**."Scope Source"')#>>'{}';
+END \$\$;
 CREATE FUNCTION pg_temp.source(t text) RETURNS text LANGUAGE plpgsql AS \$\$
 DECLARE p jsonb;
 BEGIN
@@ -112,11 +152,21 @@ SELECT status FROM sift.maintain('facts_rollup') \g /dev/null
 $(read_sql facts deleted)
 $(maintain_sql facts absorb)
 $(read_sql facts absorbed)
+$(member_sql facts absorbed)
 SELECT 'merged',sift.merge('facts_base',true) \g /dev/null
 $(read_sql facts merged)
 $(maintain_sql facts handoff)
 $(read_sql facts handed)
 SELECT 'covered',count(*),sum(rows) FROM sift.parts('facts_base');
+DELETE FROM facts WHERE id IN (4091,4097);
+VACUUM facts;
+$(maintain_sql facts edges)
+$(read_sql facts edges)
+$(member_sql facts edges)
+DELETE FROM facts WHERE id BETWEEN 3900 AND 3907;
+VACUUM facts;
+$(read_sql facts pending)
+$(member_sql facts pending)
 $(fixture_sql late 32768)
 DELETE FROM late WHERE id IN (1,8192);
 VACUUM late;
@@ -140,6 +190,10 @@ check "every read through the summary matches the heap and the summary verifies"
 check "the reads of the deleted table use the stored summary" test "$(grep -c '^read|[a-z]*|t|Stored summary|' <<<"$out")" -ge 5
 check "the refresh takes four deletes out of their four keys reading two granules a key and rescanning none" awk -F'|' '
  /^work\|absorb\|/ && !done {done=1; ok=($3==0 && $4==0 && $5==4 && $6==0 && $7==2*4 && $8==0)} END {exit !ok}' <<<"$out"
+check "the distinct members of every key and the newest rows of a key read through the summary match the heap" awk -F'|' '
+ /^members\|/ {n++; if ($3 != "t" || $4 != "Stored Top-N") bad++} END {exit !(n == 3 && bad == 0)}' <<<"$out"
+check "a newest row leaves its key with two granule reads, and the only row of a least value sends its key back to the rebuild" awk -F'|' '
+ /^work\|edges\|/ {ok=($3==0 && $4==0 && $5==2 && $7>2*2)} END {exit !ok}' <<<"$out"
 check "the merge left a single covered generation" grep -Fxq 'covered|1|32764' <<<"$out"
 check "a merge of absorbed deletes hands the summary over with no granule decoded" awk -F'|' '
  /^work\|handoff\|/ {ok=($3==0 && $4>=1 && $6==0 && $7==0 && $8==0)} END {exit !ok}' <<<"$out"

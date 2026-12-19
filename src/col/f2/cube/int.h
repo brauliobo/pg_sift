@@ -585,6 +585,9 @@ typedef struct SiftKeyPlan
 	uint32	   *dead_slices;
 	uint32	   *mask;			/* ascending: the granules of the rebuild (the drop list, and the granules that hold a member that came in) */
 	uint32		ndrop, ndead, nmask, kept_len;
+	uint64	   *taken;			/* ascending: the rows (granule << 16 | row) the kept nodes no longer count, whose ring entries go */
+	struct SiftSliceSwap *slices;	/* the slices of the granules of those rows, written again */
+	uint32		ntaken, nslices;
 	SiftScopeCubeAcc *kept_cube;
 	SiftScopeMonthTable *kept_months;
 	SiftScopeDayTable *kept_days;
@@ -644,7 +647,8 @@ typedef struct SiftJoinSrc
 	const SiftScopeDayTable *kept_days;
 	const SiftKeyExcl *kept_excl;
 	const uint32 *drop;			/* ascending: the granules whose ring entries go */
-	uint32		ndrop;
+	const uint64 *taken;		/* ascending: the rows (granule << 16 | row) whose ring entries go */
+	uint32		ndrop, ntaken;
 	uint32		gidx_shift;		/* the granules of meta are this much further in the result */
 	const SiftPartGidxMap *part_gidx_map;	/* optional per-part non-contiguous remap (NULL: use gidx_shift) */
 	uint32		npart_gidx_map;

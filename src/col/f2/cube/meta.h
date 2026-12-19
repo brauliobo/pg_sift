@@ -516,8 +516,9 @@ typedef struct SiftScopeDirty
 	int64		key;
 	const int64 *members;
 	uint32		nmembers;
-	const int64 *held;			/* members whose pairs stay and whose rows changed in the granules of SiftScopeBuildSpec.held_hits */
+	const int64 *held;			/* members whose pairs stay and whose rows changed in the granules of SiftScopeBuildSpec.held */
 	uint32		nheld;
+	bool		rows_only;		/* no pair of the key changed: only rows of its held members did */
 } SiftScopeDirty;
 
 /* A clustered scope allows one key a member: the first member that has two, or false */
@@ -673,6 +674,7 @@ typedef struct SiftScopeBuildSpec
 	bool		remapped_compaction;	/* true when lineage handoff remapped unchanged granules of a compacted part */
 	const struct SiftScopeAbsorbed *absorbed;	/* the deleted rows the source leaves out and the object records (cube/absorbed.h), NULL: none */
 	const SiftScopeGranSource *old_src;	/* a repair: the rows the old object counts, NULL: those of the source */
+	const SiftScopeGranSource *taken_src;	/* a repair: only the rows of old_src the source no longer counts, NULL: none */
 	const struct SiftScopeRowHits *held;	/* the granules where the rows of the held members of the dirty keys changed (cube/dirty.h) */
 	const struct SiftScopePartSource *source;
 } SiftScopeBuildSpec;

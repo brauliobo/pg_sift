@@ -522,7 +522,7 @@ granule_excl_mode(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint1
 	uint32		nd = 0,
 				nn = 0;
 
-	if (x->slot == slot && x->g == g && x->for_summary == for_summary && x->view_old == p->view_old)
+	if (x->slot == slot && x->g == g && x->for_summary == for_summary && x->view == p->view)
 	{
 		*rows = x->rows;
 		return x->n;
@@ -565,7 +565,7 @@ granule_excl_mode(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint1
 	x->slot = slot;
 	x->g = g;
 	x->for_summary = for_summary;
-	x->view_old = p->view_old;
+	x->view = p->view;
 	*rows = x->rows;
 	return x->n;
 }
