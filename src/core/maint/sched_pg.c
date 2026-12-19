@@ -916,6 +916,8 @@ sift_maint_sched_worker_main(Datum main_arg)
 		if (ran == 0)
 			pg_atomic_fetch_add_u64(&m->test_watch.idle_rounds, 1);
 #endif
+		if (ran == 0 && !cfg.async)
+			break;
 		if (ran == 0 && nap(m->naptime_ms))
 		{
 			sift_f2_pace_reset();

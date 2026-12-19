@@ -6,6 +6,7 @@
 #include "port/atomics.h"
 
 #include "core/maint/pace.h"
+#include "core/sift.h"
 
 /* A reader that loads a slot a writer stored also sees the odd version the writer set before it, on a weakly ordered CPU too, and discards its copy */
 #define LOAD(p)			__atomic_load_n(&(p), __ATOMIC_ACQUIRE)
@@ -428,7 +429,8 @@ static bool
 pace_should_yield(void)
 {
 	/* A parallel leader cannot yield mid-batch on cap_yield; skipping WAL pacing would let it race unpaced ahead of its workers. */
-	return sift_maint_step_lock_waiter() || (!IsInParallelMode() && sift_maint_step_cap_yield());
+	return sift_maint_step_lock_waiter() || (!IsInParallelMode() && sift_maint_step_cap_yield()) ||
+		(!sift_async_maintenance && (sift_worker_paced() || par_paced));
 }
 
 void
