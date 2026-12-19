@@ -489,5 +489,6 @@ bool sift_tbl_is_table(Relation rel) { pgshim_unreached("sift_tbl_is_table"); }
 const SiftTableFormatOps * sift_tbl_ops(Relation rel) { pgshim_unreached("sift_tbl_ops"); }
 BlockNumber sift_vis_nblocks(Relation heap) { pgshim_unreached("sift_vis_nblocks"); }
 void sift_wal_snapshot_conflict(void) { pgshim_unreached("sift_wal_snapshot_conflict"); }
+bool sift_worker_in_queue(void) { pgshim_unreached("sift_worker_in_queue"); }
 bool sift_worker_paced(void) { pgshim_unreached("sift_worker_paced"); }
 void store_update(void) { pgshim_unreached("store_update"); }
