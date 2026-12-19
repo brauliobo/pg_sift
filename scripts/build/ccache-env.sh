@@ -79,18 +79,23 @@ sift_make_load() {
 }
 
 sift_make() {
-	local jobs=$1 repo=$2 load makeflags
+	local jobs=$1 repo=$2 makeflags load_args=()
 	shift 2
 	jobs=$(sift_make_jobs "$jobs" "$repo")
-	load=$(sift_make_load)
+	# Small bounded builds (jobs <= 4) must not collapse to -j1 under -l on a busy shared host and hit CI_JOB_TIMEOUT.
+	if [[ -n ${SIFT_MAKE_LOAD:-} ]]; then
+		load_args=(-l "$SIFT_MAKE_LOAD")
+	elif (( jobs > 4 )); then
+		load_args=(-l "$(sift_make_load)")
+	fi
 	if [[ -n ${SIFT_JOBSERVER_FIFO:-} && -p ${SIFT_JOBSERVER_FIFO} && ${MAKEFLAGS:-} != *--jobserver-auth=* ]] &&
 		make --version 2>/dev/null | awk 'NR == 1 { split($NF, v, "."); exit !(v[1] > 4 || (v[1] == 4 && v[2] >= 4)) }'; then
 		makeflags="${MAKEFLAGS:+$MAKEFLAGS }-j$jobs --jobserver-auth=fifo:$SIFT_JOBSERVER_FIFO"
-		env MAKEFLAGS="$makeflags" nice -n 10 make -l "$load" "$@"
+		env MAKEFLAGS="$makeflags" nice -n 10 make ${load_args[@]+"${load_args[@]}"} "$@"
 	elif [[ ${MAKEFLAGS:-} == *--jobserver-auth=* ]]; then
-		nice -n 10 make -l "$load" "$@"
+		nice -n 10 make ${load_args[@]+"${load_args[@]}"} "$@"
 	else
-		nice -n 10 make -j"$jobs" -l "$load" "$@"
+		nice -n 10 make -j"$jobs" ${load_args[@]+"${load_args[@]}"} "$@"
 	fi
 }
 

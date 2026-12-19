@@ -20,31 +20,33 @@ PG_MAJOR=$(pg_config --version | sed -n 's/^PostgreSQL \([0-9][0-9]*\).*/\1/p')
 paths=(Makefile BUILD_ID META.json 'pg_sift*.control' sql src tools scripts/build scripts/compat/upgrade-head.sql scripts/compat/upgrade-tail.sql)
 key=$({ git -C "$REPO" ls-files -s -- "${paths[@]}"; git -C "$REPO" diff HEAD -- "${paths[@]}"; echo "shift=$SHIFT sanitize=${SANITIZE:-} $(pg_config --version)"; } | "$REPO/scripts/build/sha256.sh" | cut -c1-16)
 DIR=${SIFT_SB_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/sift/sb-flavour/$key}
-export CCACHE_BASEDIR=$DIR/src CCACHE_NOHASHDIR=1
 
-# Two jobs of a CI run build it at the same time (scaling_slope, sb_mask_small): the one that starts second removes the directory of the first, and both fail. One builds under a
-# lock directory (mkdir: macOS has no flock) and the others wait for its .flavor; a lock whose owner is gone is taken over.
-build() {
-	local owner
+# Two jobs of a CI run build it at the same time (scaling_slope, sb_mask_small): serialize on an advisory flock (released by the kernel on exit or signal, so a killed build never leaves a stale lock) and build in fast scratch before publishing $DIR/root.
+build() (
+	local work=""
 	[[ -f $DIR/root/.flavor ]] && { echo "$DIR/root"; return; }
 	mkdir -p "$(dirname "$DIR")" || return 1
-	until mkdir "$DIR.lock" 2>/dev/null; do
-		[[ -f $DIR/root/.flavor ]] && { echo "$DIR/root"; return; }
-		owner=$(cat "$DIR.lock/pid" 2>/dev/null)
-		if [[ -n $owner ]] && ! kill -0 "$owner" 2>/dev/null; then rm -rf "$DIR.lock"; fi
-		sleep 1
-	done
-	echo $$ >"$DIR.lock/pid"
-	[[ -f $DIR/root/.flavor ]] && { rm -rf "$DIR.lock"; echo "$DIR/root"; return; }
-	rm -rf "$DIR"; mkdir -p "$DIR/src" || { rm -rf "$DIR.lock"; return 1; }
-	git -C "$REPO" ls-files -z -c -o --exclude-standard -- "${paths[@]}" | tar -C "$REPO" --null -T - -cf - | tar -C "$DIR/src" -xf -
+	exec 9>"$DIR.flock" || return 1
+	perl -e 'flock(STDIN, 2) or die "lock: $!"' <&9 || return 1
+	[[ -f $DIR/root/.flavor ]] && { echo "$DIR/root"; return; }
+	if [[ -n ${SIFT_BUILD_ROOT:-} ]]; then work=$SIFT_BUILD_ROOT/sb-flavour-$key-$$
+	elif [[ -n ${SIFT_TMP:-} ]]; then work=$SIFT_TMP/sb-flavour-$key-$$
+	elif [[ -w /dev/shm ]]; then work=/dev/shm/sift-sb-flavour-$key-$$
+	else work=$DIR.work.$$; fi
+	trap 'rm -rf "${work:-}" "$DIR/root.tmp"' EXIT
+	trap '[[ ! -s ${work:-}/build.log ]] || tail -20 "$work/build.log" >&2; exit 130' INT
+	trap '[[ ! -s ${work:-}/build.log ]] || tail -20 "$work/build.log" >&2; exit 143' TERM
+	rm -rf "$work" && mkdir -p "$work/src" "$work/root" || return 1
+	export CCACHE_BASEDIR=$work/src CCACHE_NOHASHDIR=1
+	ccache_ram_env "$work/src"
+	git -C "$REPO" ls-files -z -c -o --exclude-standard -- "${paths[@]}" | tar -C "$REPO" --null -T - -cf - | tar -C "$work/src" -xf -
 	local flavor=(USE_PGXS=1 SIFT_TESTING=1 SIFT_SB_SHIFT=$SHIFT SIFT_FAST_DEBUG=1)
-	{ sift_make 4 "$REPO" -C "$DIR/src" "${flavor[@]}" && make -C "$DIR/src" "${flavor[@]}" DESTDIR="$DIR/root" install; } >"$DIR/build.log" 2>&1 \
-		|| { tail -20 "$DIR/build.log" >&2; rm -rf "$DIR" "$DIR.lock"; return 1; }
-	echo "testing sb-shift-$SHIFT" >"$DIR/root/.flavor"
-	rm -rf "$DIR/src" "$DIR.lock"
+	{ sift_make 4 "$REPO" -C "$work/src" "${flavor[@]}" && make -C "$work/src" "${flavor[@]}" DESTDIR="$work/root" install; } >"$work/build.log" 2>&1 \
+		|| { tail -20 "$work/build.log" >&2; return 1; }
+	echo "testing sb-shift-$SHIFT" >"$work/root/.flavor"
+	mkdir -p "$DIR" && rm -rf "$DIR/root.tmp" && cp -a "$work/root" "$DIR/root.tmp" && rm -rf "$DIR/root" && mv "$DIR/root.tmp" "$DIR/root" || return 1
 	echo "$DIR/root"
-}
+)
 
 case ${1:-} in
 	build) build ;;
