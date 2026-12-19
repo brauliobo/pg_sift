@@ -2,7 +2,10 @@
 # The regression tests that execute the functions a change touched: scripts/focus/NAME.tsv (made by scripts/ci/focus-gen.sh with gcov: the tests of a function) and scripts/ci/focus-pins.tsv (the tests
 # pinned to a file). `ci.sh affected --focus` and scripts/fast-gate.sh read them here. Sourced; REPO is the checkout.
 # focus_tables: the tables of scripts/focus, NUL separated, in byte order (a test in a folder has its table in the folder)
-focus_tables() { find "$REPO/scripts/focus" -name '*.tsv' -print0 | LC_ALL=C sort -z; }
+focus_tables() {
+	if [[ -n ${FOCUS_TABLES_FILE:-} ]]; then printf '%s\0' "$FOCUS_TABLES_FILE"; return; fi
+	find "$REPO/scripts/focus" -name '*.tsv' -print0 | LC_ALL=C sort -z
+}
 # focus_expand_pairs TOKEN...: expands FILE or FILE:FUNCTION through scripts/ci/moved-sources.tsv (moves, dir splits with prefix, old=new renames, transitively); emits ORIG_FILE<TAB>EXPANDED_TOKEN
 focus_expand_pairs() {
 	(( $# )) || return 0

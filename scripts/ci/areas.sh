@@ -102,7 +102,6 @@ _areas_fast_regex_into() {
 			break
 		done
 		[[ -n $hit ]] && continue
-		local _AREA_OUT
 		_areas_regex_into "$f" || return 1
 		alt=$_AREA_OUT
 		[[ -n ${seen[$alt]:-} ]] || { seen[$alt]=1; out+=("$alt"); }

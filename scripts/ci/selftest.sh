@@ -105,7 +105,7 @@ if [[ $MODE == --selftest ]]; then
 				for a in ${args[@]+"${args[@]}"}; do
 					[[ $a == "$REPO"/scripts/* ]] || continue
 					rel=${a#"$REPO"/}
-					if [[ -z ${script_rx_cache[$rel]+x} ]]; then script_rx_cache[$rel]=$(areas_regex "$rel"); fi
+					if [[ -z ${script_rx_cache[$rel]+x} ]]; then _areas_regex_into "$rel"; script_rx_cache[$rel]=$_AREA_OUT; fi
 					rx=${script_rx_cache[$rel]}
 					[[ -n $rx && $id =~ $rx ]] || { echo "FAIL: areas: $rel runs the $m job $id and a change of it does not select the job"; bad=1; }
 				done
@@ -114,20 +114,22 @@ if [[ $MODE == --selftest ]]; then
 		[[ $(areas_regex docs/ANALYTICS.md CHANGELOG.md README.md bench/README.md) == '^$' ]] || { echo "FAIL: areas: a change of documentation or benchmarks selects jobs"; bad=1; }
 		# the focus table (one file scripts/focus/NAME.tsv for each test, made by scripts/ci/focus-gen.sh): a row for every regression test and none for a test that is gone; the lookup selects the
 		# tests that execute a function, the tests of the area for a hot function or a change outside functions
-		focus_rows=$(cat $(find "$REPO/scripts/focus" -name "*.tsv") | cut -f1 | grep -v '^=' | sort)
-		focus_missing=$(comm -23 <((cd "$REPO/test/sql" && find . -name "*.sql" | sed "s|^\./||; s/\.sql$//") | sort) <(echo "$focus_rows"))
+		find "$REPO/scripts/focus" -name '*.tsv' -print0 | LC_ALL=C sort -z | xargs -0 cat >"$ST/focus.all"
+		focus_rows=$(cut -f1 "$ST/focus.all" | grep -v '^=' | sort)
+		sql_test_names=$((cd "$REPO/test/sql" && find . -name "*.sql" | sed "s|^\./||; s/\.sql$//") | sort)
+		focus_missing=$(comm -23 <(echo "$sql_test_names") <(echo "$focus_rows"))
 		[[ -z $focus_missing ]] || { echo "FAIL: focus: no scripts/focus/NAME.tsv for $(echo $focus_missing) (scripts/ci/focus-gen.sh NAME...)"; bad=1; }
-		focus_stale=$(comm -13 <((cd "$REPO/test/sql" && find . -name "*.sql" | sed "s|^\./||; s/\.sql$//") | sort) <(echo "$focus_rows"))
+		focus_stale=$(comm -13 <(echo "$sql_test_names") <(echo "$focus_rows"))
 		[[ -z $focus_stale ]] || { echo "FAIL: focus: scripts/focus has files for $(echo $focus_stale), which are not tests"; bad=1; }
-		read -r focus_t focus_tok _ < <(awk -F'\t' '$1 != "=hot" && $2 != "" { split($2, a, " "); print $1, a[1]; exit }' $(find "$REPO/scripts/focus" -name "*.tsv"))
-		[[ -z $focus_t || installcheck-$focus_t =~ $(focus_regex "$focus_tok") ]] || { echo "FAIL: focus: $focus_tok does not select its test $focus_t"; bad=1; }
+		read -r focus_t focus_tok _ < <(awk -F'\t' '$1 != "=hot" && $2 != "" { split($2, a, " "); print $1, a[1]; exit }' "$ST/focus.all")
+		[[ -z $focus_t || installcheck-$focus_t =~ $(FOCUS_TABLES_FILE=$ST/focus.all focus_regex "$focus_tok") ]] || { echo "FAIL: focus: $focus_tok does not select its test $focus_t"; bad=1; }
 		focus_hot=$(awk -F'\t' '$1 == "=hot" { split($2, a, " "); print a[1]; exit }' "$REPO/scripts/focus/_hot.tsv")
-		[[ -z $focus_hot || $(focus_regex "$focus_hot") == "$(focus_regex "${focus_hot%%:*}:*")" ]] || { echo "FAIL: focus: the hot function $focus_hot does not select the tests of its area"; bad=1; }
+		[[ -z $focus_hot || $(FOCUS_TABLES_FILE=$ST/focus.all focus_regex "$focus_hot") == "$(FOCUS_TABLES_FILE=$ST/focus.all focus_regex "${focus_hot%%:*}:*")" ]] || { echo "FAIL: focus: the hot function $focus_hot does not select the tests of its area"; bad=1; }
 		# a function of a file split into a folder (scripts/ci/moved-sources.tsv) selects the tests of the row made for the old file, with and without the prefix a split gave it
 		read -r mv_new mv_old mv_pre < <(awk -F'\t' '!/^#/ && NF >= 2 { print $1, $2, $3; exit }' "$REPO/scripts/ci/moved-sources.tsv")
-		mv_fn=$(cat $(find "$REPO/scripts/focus" -name "*.tsv") | grep -o "$mv_old:[A-Za-z_0-9]*" | head -1 | cut -d: -f2)
-		[[ -z $mv_fn || ( $(focus_regex "${mv_new}x.c:${mv_pre}${mv_fn}") == "$(focus_regex "$mv_old:$mv_fn")" && $(focus_regex "$mv_old:$mv_fn") != '^(coverage|isolation-emulated)$' ) ]] || { echo "FAIL: focus: a function of a file split into a folder does not select the tests of the row of the old file ($mv_old:$mv_fn)"; bad=1; }
-		[[ $(focus_regex src/agg/acc.h:no_such_function) == '^(coverage|isolation-emulated)$' ]] || { echo "FAIL: focus: a function no row has selects tests"; bad=1; }
+		mv_fn=$(grep -o "$mv_old:[A-Za-z_0-9]*" "$ST/focus.all" | head -1 | cut -d: -f2)
+		[[ -z $mv_fn || ( $(FOCUS_TABLES_FILE=$ST/focus.all focus_regex "${mv_new}x.c:${mv_pre}${mv_fn}") == "$(FOCUS_TABLES_FILE=$ST/focus.all focus_regex "$mv_old:$mv_fn")" && $(FOCUS_TABLES_FILE=$ST/focus.all focus_regex "$mv_old:$mv_fn") != '^(coverage|isolation-emulated)$' ) ]] || { echo "FAIL: focus: a function of a file split into a folder does not select the tests of the row of the old file ($mv_old:$mv_fn)"; bad=1; }
+		[[ $(FOCUS_TABLES_FILE=$ST/focus.all focus_regex src/agg/acc.h:no_such_function) == '^(coverage|isolation-emulated)$' ]] || { echo "FAIL: focus: a function no row has selects tests"; bad=1; }
 		# shared focus move/split/rename/hot/pin contract in a fixture repo and on real moved/hot tokens
 		mkdir -p "$ST/focus-fix/scripts/focus" "$ST/focus-fix/scripts/ci"
 		printf 'src/x/new_move.c\tsrc/x/old_move.c\n' >"$ST/focus-fix/scripts/ci/moved-sources.tsv"
@@ -148,9 +150,9 @@ if [[ $MODE == --selftest ]]; then
 		[[ $got_fx == 'T t_pin|H src/x/new_move.c' ]] || { echo "FAIL: focus_select hot maps back to orig file: got '$got_fx'"; bad=1; }
 		got_fx=$(REPO=$ST/focus-fix focus_file_tests src/x/new_move.c src/x/split/part.c src/x/ren.c | paste -sd'|' -)
 		[[ $got_fx == 't_pin|t_old|t_rename|t_split' ]] || { echo "FAIL: focus_file_tests move/split/rename/pin order: got '$got_fx'"; bad=1; }
-		[[ $(focus_select src/agg/plan/cte_read_body.c:clear_cte_memo) == *'T agg/preagg_zero_copy_cells'* ]] || { echo "FAIL: focus_select misses renamed/moved CTE token"; bad=1; }
-		[[ installcheck-agg/preagg_zero_copy_cells =~ $(focus_regex src/agg/plan/cte_read_body.c:clear_cte_memo) ]] || { echo "FAIL: focus_regex misses moved CTE token"; bad=1; }
-		[[ $(focus_select src/agg/refuse.c:agg_arm_begin) == *'H src/agg/refuse.c'* ]] || { echo "FAIL: focus_select misses hot marker for src/agg/refuse.c:agg_arm_begin"; bad=1; }
+		[[ $(FOCUS_TABLES_FILE=$ST/focus.all focus_select src/agg/plan/cte_read_body.c:clear_cte_memo) == *'T agg/preagg_zero_copy_cells'* ]] || { echo "FAIL: focus_select misses renamed/moved CTE token"; bad=1; }
+		[[ installcheck-agg/preagg_zero_copy_cells =~ $(FOCUS_TABLES_FILE=$ST/focus.all focus_regex src/agg/plan/cte_read_body.c:clear_cte_memo) ]] || { echo "FAIL: focus_regex misses moved CTE token"; bad=1; }
+		[[ $(FOCUS_TABLES_FILE=$ST/focus.all focus_select src/agg/refuse.c:agg_arm_begin) == *'H src/agg/refuse.c'* ]] || { echo "FAIL: focus_select misses hot marker for src/agg/refuse.c:agg_arm_begin"; bad=1; }
 		# the assertions family of a pull request: the tests that run workers exist, and the file that starts them is a trigger
 		n=0; for f in $(cd "$REPO/test/sql" && find . -name "*.sql" | sed "s|^\./||" | LC_ALL=C sort); do [[ installcheck-${f%.sql} =~ $ASSERT_JOBS ]] && n=$((n + 1)); done
 		(( n >= 20 )) || { echo "FAIL: the assertions family ASSERT_JOBS selects $n regression tests, want 20 or more"; bad=1; }
@@ -170,7 +172,8 @@ if [[ $MODE == --selftest ]]; then
 		done <<<"$PLAN_OUT"
 		for f in src/core/ops.c "$REPO"/sql/*.sql "$REPO"/sql/[0-9]*/*.sql; do
 			f=${f#"$REPO"/}
-			[[ $(areas_regex "$f") == *'|.' ]] || { echo "FAIL: areas: $f does not select every job"; bad=1; }
+			_areas_regex_into "$f"
+			[[ $_AREA_OUT == *'|.' ]] || { echo "FAIL: areas: $f does not select every job"; bad=1; }
 		done
 		# transitive SQL include consumers: every \i and \ir edge in both selectors, plus deliberate edge-removal control and compat_push_sql
 		out=$(python3 -I "$REPO/scripts/ci/sql-inputs.py" --selftest 2>&1) || { echo "FAIL: sql-inputs --selftest: $out"; bad=1; }
@@ -805,9 +808,12 @@ if [[ $MODE == --selftest ]]; then
 		out=$(SIFT_FORMAT=3 "$0" --plan quick 2>&1) && { echo "FAIL: formats: ci.sh accepts SIFT_FORMAT=3"; bad=1; }
 		[[ $out == *'SIFT_FORMAT is 2'* ]] || { echo "FAIL: formats: ci.sh does not say which formats SIFT_FORMAT takes: $out"; bad=1; }
 		# ci.yml matrix/proof helpers, ambient-format audit, dropped-survivor / lost-format controls, and slope sharding
-		"$REPO/scripts/ci/matrix.sh" --selftest >/dev/null || { echo "FAIL: formats: scripts/ci/matrix.sh --selftest"; bad=1; }
-		python3 -I "$REPO/scripts/ci/proof.py" --selftest >/dev/null || { echo "FAIL: formats: scripts/ci/proof.py --selftest"; bad=1; }
-		"$REPO/scripts/test/ambient-formats.sh" >/dev/null || { echo "FAIL: formats: scripts/test/ambient-formats.sh"; bad=1; }
+		"$REPO/scripts/ci/matrix.sh" --selftest >/dev/null & pm_mat=$!
+		python3 -I "$REPO/scripts/ci/proof.py" --selftest >/dev/null & pm_prf=$!
+		"$REPO/scripts/test/ambient-formats.sh" >/dev/null & pm_amb=$!
+		wait "$pm_mat" || { echo "FAIL: formats: scripts/ci/matrix.sh --selftest"; bad=1; }
+		wait "$pm_prf" || { echo "FAIL: formats: scripts/ci/proof.py --selftest"; bad=1; }
+		wait "$pm_amb" || { echo "FAIL: formats: scripts/test/ambient-formats.sh"; bad=1; }
 		python3 -I - "$REPO" "$ST" <<'PY' || { echo "FAIL: formats: ci.yml proof / slope controls failed"; bad=1; }
 import json, os, subprocess, sys
 from pathlib import Path
