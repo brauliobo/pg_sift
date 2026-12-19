@@ -1,0 +1,141 @@
+"""Fixture repositories and the selftest of the ledger."""
+from __future__ import annotations
+
+import os
+import tempfile
+from typing import Dict, Optional
+
+from case_ledger.build import build_ledger
+from case_ledger.formats import _is_f1_skipped
+from case_ledger.tree import _git
+from case_ledger.validate import validate_ledger
+
+
+def _init_fixture_repo(path: str) -> None:
+    _git(path, 'init', '-q')
+
+
+def _commit_fixture(path: str, files: Dict[str, Optional[str]], msg: str) -> str:
+    for rel, content in files.items():
+        full = os.path.join(path, rel)
+        if content is None:
+            if os.path.exists(full):
+                os.remove(full)
+        else:
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            with open(full, 'w', encoding='utf-8') as fh:
+                fh.write(content)
+    _git(path, 'add', '-A')
+    _git(
+        path,
+        '-c', 'user.name=Test User',
+        '-c', 'user.email=test@example.com',
+        'commit', '-q', '--allow-empty', '-m', msg,
+    )
+    return _git(path, 'rev-parse', 'HEAD').stdout.strip()
+
+
+def selftest() -> int:
+    bad = 0
+    tmp_parent = '/dev/shm' if os.path.isdir('/dev/shm') else None
+    with tempfile.TemporaryDirectory(dir=tmp_parent) as d:
+        _init_fixture_repo(d)
+        base = _commit_fixture(d, {
+            'test/sql/agg/a.sql': 'SELECT 1;\nSELECT 2;\n',
+            'test/expected/agg/a.out': ' ?column?\n----------\n        1\n(1 row)\n',
+            'test/sql/agg/b.sql': '\\ir test/common/sql/agg/h.sql\n',
+            'test/common/sql/agg/h.sql': 'SELECT 10;\n',
+            'test/expected/agg/b.out': ' ?column?\n----------\n       10\n(1 row)\n',
+            'scripts/ci/format1-skip.txt': '',
+            'scripts/ci/smoke.txt': 'agg/a\n',
+        }, 'base')
+
+        # 1. Exact byte move passes
+        head_move = _commit_fixture(d, {
+            'test/sql/agg/a.sql': None,
+            'test/expected/agg/a.out': None,
+            'test/sql/agg/a_moved.sql': 'SELECT 1;\nSELECT 2;\n',
+            'test/expected/agg/a_moved.out': ' ?column?\n----------\n        1\n(1 row)\n',
+            'scripts/ci/smoke.txt': 'agg/a_moved\n',
+        }, 'exact move')
+        led = build_ledger(d, base, head_move)
+        if led['errors'] or not led['exact_moves']:
+            print(f'FAIL: exact move should pass: errors={led["errors"]} moves={led["exact_moves"]}')
+            bad = 1
+
+        # 2. Lost F1 tuple fails (via format1-skip.txt installcheck- entry on surviving test)
+        head_lost_f1 = _commit_fixture(d, {
+            'scripts/ci/format1-skip.txt': 'installcheck-col/f2/* installcheck-agg/a_moved\n',
+        }, 'drop f1')
+        led2 = build_ledger(d, head_move, head_lost_f1)
+        if not any('lost_variant_tuple' in e for e in led2['errors']):
+            print(f'FAIL: lost F1 tuple should fail: {led2["errors"]}')
+            bad = 1
+
+        # 2b. Prefix wildcard with installcheck- matches subtrees; bare stem without prefix does not
+        if not _is_f1_skipped('col/f2/foo', ['installcheck-col/f2/*']):
+            print('FAIL: installcheck-col/f2/* should match col/f2/foo')
+            bad = 1
+        if _is_f1_skipped('agg/a_moved', ['installcheck-col/f2/*']):
+            print('FAIL: installcheck-col/f2/* should not match agg/a_moved')
+            bad = 1
+
+        # 3. Deletion without successor fails
+        head_del = _commit_fixture(d, {
+            'test/sql/agg/b.sql': None,
+            'test/expected/agg/b.out': None,
+        }, 'delete b')
+        led3 = build_ledger(d, head_move, head_del)
+        if not any('unmapped_case' in e for e in led3['errors']):
+            print(f'FAIL: unmapped deletion should fail: {led3["errors"]}')
+            bad = 1
+
+        # 4. Typo in explicit mapping fails
+        led4 = build_ledger(d, head_move, head_del, explicit_mappings=[
+            {'old_case': 'sql:agg/b', 'new_case': 'sql:agg/nonexistent'}
+        ])
+        if not any('typo' in e for e in led4['errors']):
+            print(f'FAIL: mapping typo should fail: {led4["errors"]}')
+            bad = 1
+
+        # 5. Broken nested include fails
+        head_bad_inc = _commit_fixture(d, {
+            'test/sql/agg/b.sql': '\\ir test/common/sql/agg/h.sql\n',
+            'test/common/sql/agg/h.sql': '\\ir missing.sql\n',
+            'test/expected/agg/b.out': 'ok\n',
+        }, 'broken nested include')
+        led5 = build_ledger(d, head_move, head_bad_inc)
+        if not any('resolves to missing' in e for e in led5['errors']):
+            print(f'FAIL: broken nested include should fail: {led5["errors"]}')
+            bad = 1
+
+        # 6. Many-to-one with differing obligations fails; identical obligations passes
+        sample_led = {
+            'old_cases': {
+                'sql:a': {'assertions': [{'ordinal': 1}], 'ambient_formats': ['f2'], 'expected_variants': ['default']},
+                'sql:b': {'assertions': [{'ordinal': 1}], 'ambient_formats': ['f2'], 'expected_variants': ['default']},
+            },
+            'new_cases': {
+                'sql:c': {'assertions': [{'ordinal': 1}], 'ambient_formats': ['f2'], 'expected_variants': ['default']},
+            },
+            'rows': [
+                {'old_case': 'sql:a', 'old_ordinal': 1, 'new_case': 'sql:c', 'new_ordinal': 1,
+                 'setup': 's', 'data': 'd1', 'repetition': '1', 'state': 'clean', 'session': '1',
+                 'variant': 'f2:default', 'oracle': 'query', 'trigger': 'std', 'defect_sensitivity': 'q'},
+                {'old_case': 'sql:b', 'old_ordinal': 1, 'new_case': 'sql:c', 'new_ordinal': 1,
+                 'setup': 's', 'data': 'd2', 'repetition': '1', 'state': 'clean', 'session': '1',
+                 'variant': 'f2:default', 'oracle': 'query', 'trigger': 'std', 'defect_sensitivity': 'q'},
+            ],
+        }
+        m2o_errs = validate_ledger(sample_led)
+        if not any('invalid_many_to_one' in e for e in m2o_errs):
+            print(f'FAIL: differing many-to-one should fail: {m2o_errs}')
+            bad = 1
+        sample_led['rows'][1]['data'] = 'd1'
+        if validate_ledger(sample_led):
+            print(f'FAIL: identical many-to-one should pass: {validate_ledger(sample_led)}')
+            bad = 1
+
+    if not bad:
+        print('case-ledger: selftest ok (7 cases)')
+    return bad
