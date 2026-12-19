@@ -134,7 +134,7 @@ LIB_col/f2/card_zones_skip = col/f2/scan/zones.c col/f2/compact/hybrid_splice.c 
 
 TESTS += agg/cost/card_int_range
 AUTOSTUB += agg/cost/card_int_range
-LIB_agg/cost/card_int_range = agg/cost/card_est.c col/f2/mstats.c col/kll.c col/f2/agg/card_mstats.c
+LIB_agg/cost/card_int_range = agg/cost/card_est.c col/f2/mstats.c col/kll.c col/f2/agg/card_mstats.c col/f2/stats.c
 
 LIB_col/f2/compact/hybrid_dict = core/par/arena.c $(CODEC_SRC) col/granule/enc.c col/granule/enc_alp.c col/granule/enc_frame.c col/granule/put.c col/granule/enc_str.c col/granule/promo.c col/granule/promo_prefix.c col/granule/tid.c col/granule/granule.c col/granule/dec.c col/granule/dec_alprd.c col/granule/dec_alp.c col/granule/dec_fsst.c col/granule/dec_a.c col/granule/codes.c col/granule/point_decode.c col/granule/vec.c col/f2/view.c col/granule/cfilt/str_simd.c col/like/simd.c col/like/x86.c col/like/neon.c core/errctx.c
 FX_col/f2/compact/hybrid_dict = $(CPU)

@@ -442,6 +442,7 @@ int sift_mstats_col_mcvs(const SiftMStats *ms, int c, SiftMStatsMcv *out, int ma
 bool sift_mstats_col_ndv(const SiftMStats *ms, int c, SiftMStatsNdv *out) { pgshim_unreached("sift_mstats_col_ndv"); }
 SiftMStatsJoint sift_mstats_joint_get(const SiftMStats *ms, int j) { pgshim_unreached("sift_mstats_joint_get"); }
 bool sift_mstats_joint_ndv(const SiftMStats *ms, int j, SiftMStatsNdv *out) { pgshim_unreached("sift_mstats_joint_ndv"); }
-bool sift_mstats_merge_hists(const int64 *const *fences, const uint8 *nbins, const double *weights, int n, int64 *out_fences) { pgshim_unreached("sift_mstats_merge_hists"); }
+SiftMStatsHistSrc sift_mstats_hist_src(const SiftMStatsCol *mc, const int64 *fences, int nb, const SiftMStatsMcv *mcvs, int n_mcv, double weight) { pgshim_unreached("sift_mstats_hist_src"); }
+bool sift_mstats_merge_hists(const SiftMStatsHistSrc *src, int n, const uint64 *kept, int n_kept, int64 *out_fences, bool *rest) { pgshim_unreached("sift_mstats_merge_hists"); }
 uint64 sift_mstats_ndv_estimate(const SiftMStatsNdv *s) { pgshim_unreached("sift_mstats_ndv_estimate"); }
 void sift_mstats_ndv_merge(SiftMStatsNdv *dst, const SiftMStatsNdv *src) { pgshim_unreached("sift_mstats_ndv_merge"); }
