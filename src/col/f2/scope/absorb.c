@@ -21,6 +21,10 @@
 #include "core/xid_cache.h"
 #include "core/bounds.h"
 
+#ifdef SIFT_TESTING
+bool		sift_test_absorb_live_row = false;
+#endif
+
 /* A summary of these leaves no deleted row out: its excluded rows have a cube of their own, or its members are coded per read */
 bool
 sift_f2s_absorbs(uint32 smeta_flags)
@@ -67,6 +71,24 @@ add_hit(SiftScopeRowHits *hits, int64 member, uint32 granule)
 	hits->v[hits->n++] = (SiftScopeRowHit) {member, granule};
 }
 
+#ifdef SIFT_TESTING
+/* sift.test_absorb_live_row: rows (ascending, n of them) also takes the first live row of the granule */
+static uint32
+with_live_row(const SiftDvGran *dg, uint16 *rows, uint32 n)
+{
+	uint16		live = 0;
+	uint32		at = 0;
+
+	for (int i = 0; i < dg->ndead && dg->rows[i] == live; i++)
+		live++;
+	while (at < n && rows[at] < live)
+		at++;
+	memmove(rows + at + 1, rows + at, (n - at) * sizeof(*rows));
+	rows[at] = live;
+	return n + 1;
+}
+#endif
+
 /* The settled deletes of granule g of s the summary still counts, ascending */
 static uint32
 fresh_rows(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, SiftXidHorizonCache *hc, uint16 *out)
@@ -87,6 +109,10 @@ fresh_rows(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, SiftXidHorizonCach
 		if (((uint32) j == na || a[j] != dg->rows[i]) && settled(dg->xmax != NULL ? &dg->xmax[i] : NULL, hc))
 			out[n++] = dg->rows[i];
 	}
+#ifdef SIFT_TESTING
+	if (n > 0 && sift_test_absorb_live_row)
+		n = with_live_row(dg, out, n);
+#endif
 	return n;
 }
 
@@ -142,4 +168,87 @@ sift_f2s_absorb(SiftF2ScopeParts *p, Relation rel, const SiftF2PartDiff *diff, S
 		return a;
 	pfree(a);
 	return NULL;
+}
+
+typedef struct AbsorbedPart
+{
+	uint64		gen;
+	bool		found;
+	SiftPartDesc desc;
+	uint32		part_id;
+} AbsorbedPart;
+
+typedef struct AbsorbedParts
+{
+	AbsorbedPart *v;
+	uint32		n;
+} AbsorbedParts;
+
+static bool
+find_absorbed_parts(Relation base, const SiftPartitionEntry *entry, void *arg)
+{
+	AbsorbedParts *ps = arg;
+	int			np;
+	SiftPartDesc *parts = sift_manifest_read_parts(base, entry, &np);
+
+	sift_phase_visit(sift_resource_id(scope_refresh_absorb, find_absorbed_parts_visits, count));
+	for (int j = 0; j < np; j++)
+		for (uint32 i = 0; i < ps->n; i++)
+			if (ps->v[i].gen == parts[j].part_gen)
+				ps->v[i] = (AbsorbedPart) {parts[j].part_gen, true, parts[j], (uint32) entry->part_id};
+	pfree(parts);
+	return false;
+}
+
+static void
+verify_part_rows(Relation index, Relation base, const SiftScopeAbsorbed *a, const AbsorbedPart *bp)
+{
+	SiftPart   *part = sift_part_open_desc(base, &bp->desc, bp->part_id);
+	const SiftGranuleDesc *dir = sift_part_granule_dir(base, part);
+	uint16	   *grows = palloc_array(uint16, Max(part->hdr.ngranules, 1));
+	SiftDv	   *dv;
+
+	sift_phase_visit(sift_resource_id(scope_refresh_absorb, verify_part_rows_visits, count));
+	for (uint32 g = 0; g < part->hdr.ngranules; g++)
+		grows[g] = dir[g].nrows;
+	dv = bp->desc.dv_blk != InvalidBlockNumber ? sift_dv_read(base, &bp->desc, bp->part_id, grows) : NULL;
+	for (uint32 g = 0; g < part->hdr.ngranules; g++)
+	{
+		uint32		n;
+		const uint16 *rows = sift_scope_absorbed_rows(a, bp->gen, g, &n);
+		const SiftDvGran *dg = n > 0 && dv != NULL ? sift_dv_granule(dv, g) : NULL;
+
+		for (uint32 r = 0, d = 0; r < n; r++)
+		{
+			while (dg != NULL && d < (uint32) dg->ndead && dg->rows[d] < rows[r])
+				d++;
+			if (dg == NULL || d == (uint32) dg->ndead || dg->rows[d] != rows[r])
+				SIFT_SEG_CORRUPT(index, bp->gen, "The scope summary leaves out row %u of granule %u, which is not deleted.", rows[r], g);
+		}
+	}
+	if (sift_scope_absorbed_span_rows(a, bp->gen, part->hdr.ngranules, UINT32_MAX) > 0)
+		SIFT_SEG_CORRUPT(index, bp->gen, "The scope summary leaves out rows past the last granule of a part.");
+	pfree(grows);
+}
+
+/* sift.check: every row the summary leaves out is a deleted row of its part; a part the base no longer has is one the next refresh drops */
+void
+sift_f2s_absorbed_verify(Relation index, Relation base, const SiftScopeMeta *m)
+{
+	SiftScopeAbsorbed a;
+	AbsorbedParts ps = {0};
+
+	sift_phase_visit(sift_resource_id(scope_refresh_absorb, f2s_absorbed_verify_visits, count));
+	sift_scope_absorbed_read(&m->absorbed, &a);
+	if (a.nentries == 0)
+		return;
+	ps.v = palloc_array(AbsorbedPart, a.nentries);
+	for (uint32 i = 0; i < a.nentries; i++)
+		if (ps.n == 0 || ps.v[ps.n - 1].gen != a.ent[i].part_gen)
+			ps.v[ps.n++] = (AbsorbedPart) {.gen = a.ent[i].part_gen};
+	(void) sift_manifest_any_partition(base, find_absorbed_parts, &ps);
+	for (uint32 i = 0; i < ps.n; i++)
+		if (ps.v[i].found)
+			verify_part_rows(index, base, &a, &ps.v[i]);
+	pfree(ps.v);
 }

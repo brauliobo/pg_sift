@@ -100,6 +100,11 @@ extern void sift_f2_scope_pack(const StringInfoData *obj, StringInfo out);
 extern void sift_f2_scope_file_seek(struct BufFile *file, uint64 off);
 extern void sift_f2_scope_file_read(void *arg, uint64 off, uint64 len, char *out);
 extern bool sift_f2_scope_open_part(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint32 flags);
+/* sift.check: every row the summary m of index leaves out is a deleted row of a part of base */
+extern void sift_f2s_absorbed_verify(Relation index, Relation base, const SiftScopeMeta *m);
+#ifdef SIFT_TESTING
+extern bool sift_test_absorb_live_row;
+#endif
 extern void sift_f2_scope_open_ref(Relation rel, const SiftManifestScopeRef *ref, SiftScopeMeta *m, uint32 flags);
 extern const SiftManifestScopeRef *sift_f2_scope_ref(const SiftPlanSnapshot *plan, int ord);
 

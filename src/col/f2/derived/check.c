@@ -200,6 +200,15 @@ check_storage(void *arg)
 
 			if (!sift_f2_scope_open_part(index, part, &scope, 0))
 				SIFT_CORRUPT(index, "The scope summary of the derived index is damaged.");
+			if (scope.absorbed.len > 0)
+			{
+				SiftDerivedBase base = sift_derived_bind(ctx->heap, index);
+
+				if (base.rel == NULL)
+					SIFT_CORRUPT(index, "The scope summary leaves out deleted rows of a base relation it has no more.");
+				sift_f2s_absorbed_verify(index, base.rel, &scope);
+				sift_derived_base_close(&base, ctx->heap);
+			}
 			sift_scope_meta_close(&scope);
 		}
 		else if (r->link.src_gen == SIFT_LOOKUP_ROUTE_SRC_GEN)

@@ -49,5 +49,12 @@ WHERE phase_id = 'scope.refresh.absorb' AND unit = 'count'
 		'member_lower.visits', 'note_edited.visits', 'note_owners.visits', 'noted_dirty.visits',
 		'scope_absorbed_add.visits', 'scope_absorbed_keep.visits', 'scope_dirty_rows.visits', 'take_key.visits',
 		'verify_part_rows.visits');
+DELETE FROM facts WHERE id = 2600;
+VACUUM facts;
+SET sift.test_absorb_live_row = on;
+SELECT 'mutant', status FROM sift.maintain('facts_rollup');
+RESET sift.test_absorb_live_row;
+SELECT 'mutant', count(*) = 1, bool_and(detail LIKE 'The scope summary leaves out row % which is not deleted.')
+FROM sift.check('facts_rollup', true);
 DROP TABLE facts, links;
 DROP EXTENSION pg_sift_test, pg_sift;

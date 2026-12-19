@@ -29,6 +29,7 @@
 #include "col/f2/lookup/build.h"
 #include "col/f2/preagg/build_stream.h"
 #include "col/f2/preagg/contrib_tree.h"
+#include "col/f2/scope/scope.h"
 #include "table/f2/lock/esc.h"
 #include "table/f2/tbl.h"
 #include "table/f1/table.h"
@@ -76,6 +77,7 @@ static const SiftTestBoolGuc handler_bool_gucs[] = {
 	{"sift.test_ahead_cold", "Testing: a segment reader reads ahead from its first read, as one whose pages are not in shared buffers does.", &sift_test_ahead_cold},
 	{"sift.test_space_error", "Testing: error after publishing an open write buffer relocation.", &sift_test_space_error},
 	{"sift.test_scope_fail_cold_contrib", "Testing: fail loading cold partition contributions during scope refresh repair planning.", &sift_test_scope_fail_cold_contrib},
+	{"sift.test_absorb_live_row", "Testing: the refresh that takes settled deletes out of a scope summary also takes out the first live row of each granule it changes (a mutant of the absorb).", &sift_test_absorb_live_row},
 	{"sift.test_scope_force_dense", "Testing: force legacy dense dayblock and L1 day/month encoding instead of sparse packing.", &sift_test_scope_force_dense},
 };
 
