@@ -56,6 +56,7 @@ typedef struct SiftPreaggReadStats
 	uint64		spine_probe_misses;
 	uint64		rank_sort_skips;
 	uint64		soa_cells_decoded;
+	uint64		rollup_priced;
 } SiftPreaggReadStats;
 
 extern SiftPreaggReadStats sift_preagg_read_stats;
