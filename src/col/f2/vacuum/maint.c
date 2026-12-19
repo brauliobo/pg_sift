@@ -813,6 +813,12 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 			default:
 				break;
 		}
+		if (r == SIFT_MSTEP_DONE && !shrink.standby_skipped && sift_fsm_stats_fast(rel).struct_pending_blocks > 0)
+		{
+			sift_fsm_reclaim_maintenance(rel);
+			if (sift_fsm_stats_fast(rel).struct_pending_blocks > 0)
+				r = SIFT_MSTEP_DEFERRED;
+		}
 	}
 	PG_FINALLY();
 	{
