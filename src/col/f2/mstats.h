@@ -41,6 +41,7 @@ StaticAssertDecl(sizeof(SiftMStatsHdr) == 24, "SiftMStatsHdr must be 24 bytes");
 #define SIFT_MCOL_HAS_HIST		(UINT16_C(1) << 2)
 #define SIFT_MCOL_IS_HASH		(UINT16_C(1) << 3)
 #define SIFT_MCOL_NDV_EXACT		(UINT16_C(1) << 4)
+#define SIFT_MCOL_HIST_REST		(UINT16_C(1) << 5)	/* the histogram describes the rows the common values do not count (without it, every non-null row) */
 
 typedef struct SiftMStatsCol
 {
@@ -108,8 +109,23 @@ extern int	sift_mstats_col_hist(const SiftMStats *ms, int c, int64 *fences_out);
 extern SiftMStatsJoint sift_mstats_joint_get(const SiftMStats *ms, int j);
 extern bool sift_mstats_joint_ndv(const SiftMStats *ms, int j, SiftMStatsNdv *out);
 
-/* Weighted merge of equi-depth histogram fences across n sources */
-extern bool sift_mstats_merge_hists(const int64 *const *fences, const uint8 *nbins, const double *weights, int n, int64 *out_fences);
+typedef struct SiftMStatsHistSrc
+{
+	const int64 *fences;		/* nb + 1 */
+	uint8		nb;
+	bool		rest;			/* SIFT_MCOL_HIST_REST */
+	double		rows;			/* the rows the fences describe */
+	double		weight;			/* of each row and count of the source */
+	const SiftMStatsMcv *mcvs;
+	int			n_mcv;
+} SiftMStatsHistSrc;
+
+/*
+ * The fences of the rows of n sources: when every source is a rest one, of the rows the common values kept[] (the merged list) do not count (*rest true), the common values
+ * a source counts and the merged list drops coming back into the histogram; else of every row. false when no row is left
+ */
+extern SiftMStatsHistSrc sift_mstats_hist_src(const SiftMStatsCol *mc, const int64 *fences, int nb, const SiftMStatsMcv *mcvs, int n_mcv, double weight);
+extern bool sift_mstats_merge_hists(const SiftMStatsHistSrc *src, int n, const uint64 *kept, int n_kept, int64 *out_fences, bool *rest);
 
 /* Merge n serialized SEC_MERGEABLE_STATS blobs into one palloc'd blob (NULL on schema mismatch) */
 extern void *sift_mstats_merge(const void *const *blobs, const uint64 *lens, int n, uint64 *len);

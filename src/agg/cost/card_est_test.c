@@ -1,7 +1,7 @@
 /*
  * agg/cost/card_est_test.c - test-only SQL function of the cardinality estimator (agg/cost/card_est.h), compiled only with SIFT_TESTING and registered by the
  * pg_sift_test extension. sift._test_card_est folds the statistics of the arrays the way a writer folds those of a part (the range, the NULLs, the common values,
- * the fences of 16 equal-depth buckets, the distinct values, the documents that hold a key, the zones of up to 64 sampled granules, the roots of a scope that is
+ * the fences of 16 equal-depth buckets of the rows the common values leave, the distinct values, the documents that hold a key, the zones of up to 64 sampled granules, the roots of a scope that is
  * the first column), then estimates the predicates written as text; the SQL test holds the estimate to the rows that the same predicates select in the table.
  *
  * The predicates, separated by ';': `c1 = 5`, `c1 in 1,2,3`, `c1 >= 3`, `c1 <= 9`, `c1 between 3 9`, `c2 isnull`, `c2 notnull`, `doc exists`, `doc absent`,
@@ -49,13 +49,23 @@ cmp_count(const void *a, const void *b)
 	return x->n != y->n ? (x->n < y->n) - (x->n > y->n) : (x->v > y->v) - (x->v < y->v);
 }
 
+static bool
+is_common(const SiftColCardStats *cs, int64 v)
+{
+	for (int i = 0; i < cs->n_mcv; i++)
+		if ((int64) cs->mcvs[i].val_or_hash == v)
+			return true;
+	return false;
+}
+
 static void
 fold_col(const Table *t, int c, SiftColCardStats *cs, double *distinct)
 {
 	int64	   *vals = palloc(sizeof(int64) * Max(t->n, 1));
 	Count	   *counts = palloc(sizeof(Count) * Max(t->n, 1));
 	int			nn = 0,
-				nd = 0;
+				nd = 0,
+				nr;
 
 	memset(cs, 0, sizeof(*cs));
 	cs->col = (uint16) c;
@@ -90,13 +100,17 @@ fold_col(const Table *t, int c, SiftColCardStats *cs, double *distinct)
 		cs->mcvs[i].val_or_hash = (uint64) counts[i].v;
 		cs->mcvs[i].freq = (float4) ((double) counts[i].n / (double) t->n);
 	}
-	if (nn >= SIFT_CARD_HIST_BUCKETS)
+	nr = 0;
+	for (int i = 0; i < nn; i++)
+		if (!is_common(cs, vals[i]))
+			vals[nr++] = vals[i];
+	if (nr >= SIFT_CARD_HIST_BUCKETS)
 	{
-		cs->flags |= SIFT_CSTAT_HAS_HIST;
+		cs->flags |= SIFT_CSTAT_HAS_HIST | SIFT_CSTAT_HIST_REST;
 		cs->n_hist = SIFT_CARD_HIST_BUCKETS;
 		for (int b = 0; b < SIFT_CARD_HIST_BUCKETS; b++)
-			cs->hist_bounds[b] = vals[(int64) b * nn / SIFT_CARD_HIST_BUCKETS];
-		cs->hist_bounds[SIFT_CARD_HIST_BUCKETS] = vals[nn - 1];
+			cs->hist_bounds[b] = vals[(int64) b * nr / SIFT_CARD_HIST_BUCKETS];
+		cs->hist_bounds[SIFT_CARD_HIST_BUCKETS] = vals[nr - 1];
 	}
 }
 

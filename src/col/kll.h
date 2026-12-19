@@ -71,6 +71,8 @@ extern uint32 sift_kll_size(const SiftKll *s);
 
 /* The least value whose share of the values (itself included) is at least p, the exact minimum for p = 0 and the exact maximum for p = 1; false for an empty sketch or a p outside [0, 1] */
 extern bool sift_kll_quantiles(const SiftKll *s, const double *ps, uint32 np, double *out);
+/* The same of the values other than vals[] (the common values a histogram leaves to their counts); false when no other value is left */
+extern bool sift_kll_quantiles_without(const SiftKll *s, const double *vals, uint32 nv, const double *ps, uint32 np, double *out);
 
 typedef struct SiftKllSecIn
 {

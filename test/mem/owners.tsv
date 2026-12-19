@@ -28,7 +28,7 @@ agg/cost/card.c	allocate loop*3	sift_agg_card_undecided
 agg/cost/card.c	loop	calendar_groups in_pred leaf_values mcv_has mixed_groups mstats_pg_fresh pg_counted range_add
 agg/cost/card.c	loop*2	sift_agg_stat_int_span
 agg/cost/card_est.c	allocate loop	pred_vals
-agg/cost/card_est.c	loop	joint_ndv_find mcv_find mcv_sum scope_probe_key sift_card_estimate sift_card_mean single_in single_range skip_factor vals_has vals_lower_bound vals_ordered
+agg/cost/card_est.c	loop	joint_ndv_find mcv_find mcv_range mcv_sum rest_ndv scope_probe_key sift_card_estimate sift_card_mean single_in skip_factor vals_has vals_lower_bound vals_ordered with_mcvs_mean
 agg/cost/card_est.c	loop*10	estimate
 agg/cost/card_est.c	loop*2	sift_card_ndv_multi sift_card_scope_rows
 agg/cost/card_est.c	loop*5	joint_backoff
@@ -3126,7 +3126,8 @@ col/f2/agg/card.c	loop*4	choose_parts
 col/f2/agg/card_mstats.c	loop	col_to_leaf sift_f2_card_fill_col_stats
 col/f2/agg/card_mstats.c	loop*2	sort_mv_desc
 col/f2/agg/card_mstats.c	loop*3	sift_agg_preagg_granule_cells
-col/f2/agg/card_mstats.c	loop*4	fold_mstats_col sift_f2_card_fold_mstats_joints
+col/f2/agg/card_mstats.c	loop*4	sift_f2_card_fold_mstats_joints
+col/f2/agg/card_mstats.c	loop*5	fold_mstats_col
 col/f2/agg/colstat.c	allocate	stat_slot
 col/f2/agg/colstat.c	allocate*5 loop*2	sift_agg_colstat_begin
 col/f2/agg/colstat.c	loop	fold_totals keep_part sift_agg_colstat_forget sift_agg_spec_minmax_only slice_totals totals_spec vis_range_lazy
@@ -4652,11 +4653,12 @@ col/f2/meta.c	write	log_extension_end meta_note meta_set_heard sift_col_meta_set
 col/f2/meta.c	write*3	sift_col_meta_init
 col/f2/mstats.c	allocate loop*2	mstats_assemble
 col/f2/mstats.c	allocate*2 loop	sift_mstats_begin
-col/f2/mstats.c	allocate*4 loop*6	sift_mstats_finish
-col/f2/mstats.c	allocate*9 loop*9	sift_mstats_merge
-col/f2/mstats.c	loop	sift_mstats_add_int sift_mstats_add_joint_hashes sift_mstats_col_mcvs sift_mstats_free sift_mstats_hash_bytes sift_mstats_ndv_estimate sift_mstats_ndv_merge ss_add
-col/f2/mstats.c	loop*2	sift_mstats_open sort_mcvs_desc
-col/f2/mstats.c	loop*4	sift_mstats_merge_hists
+col/f2/mstats.c	loop	kept_has sift_mstats_add_int sift_mstats_add_joint_hashes sift_mstats_col_mcvs sift_mstats_free sift_mstats_hash_bytes sift_mstats_hist_src sift_mstats_ndv_estimate sift_mstats_ndv_merge ss_add
+col/f2/mstats.c	loop*2	merged_rows_le sift_mstats_open sort_mcvs_desc
+col/f2/mstats.c	loop*3	rest_fences
+col/f2/mstats.c	allocate*4 loop*4	sift_mstats_finish
+col/f2/mstats.c	allocate*8 loop*10	sift_mstats_merge
+col/f2/mstats.c	loop*5	sift_mstats_merge_hists
 col/f2/ops.c	callback	f2_flush_held f2_sql
 col/f2/order.c	allocate	sift_col_sample_collect
 col/f2/order.c	allocate loop	candidates
@@ -5913,11 +5915,11 @@ col/keystore/view.c	allocate	kview_open
 col/hist.h	loop	sift_hist_below
 col/kll.c	allocate	scratch sift_kll_init_seeded
 col/kll.c	allocate loop	regrow sift_kll_merge
-col/kll.c	allocate loop*2	sift_kll_decode sift_kll_encode sift_kll_sec_build
+col/kll.c	allocate loop*2	sift_kll_decode sift_kll_encode sift_kll_quantiles_without sift_kll_sec_build
 col/kll.c	allocate loop*3	weighted_view
-col/kll.c	loop	compress fill_caps get_le level_to_compact merge_runs param_k put_le quantile_of sift_kll_sec_find sift_kll_spec_col_is sift_kll_weight skip_blank
+col/kll.c	loop	among compress fill_caps get_le level_to_compact merge_runs param_k put_le quantile_of sift_kll_sec_find sift_kll_spec_col_is sift_kll_weight skip_blank
 col/kll.c	loop*2	crc_update levels_sorted_within sift_kll_quantiles sift_kll_sec_check wire_parse
-col/kll.c	loop*3	compact_level
+col/kll.c	loop*3	compact_level quantile_left
 col/kll.c	loop*7	sift_kll_spec_parse
 col/like/neon.c	loop*2	sift_like_find_neon sift_like_fold_ascii_neon sift_like_has_high_neon
 col/like/simd.c	loop	max_suffix sift_like_find_scalar sift_like_fold_ascii sift_like_has_high sift_like_needle_borrow sift_like_verify twoway_prefix_match

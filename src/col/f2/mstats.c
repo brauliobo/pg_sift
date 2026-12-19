@@ -207,50 +207,92 @@ sift_mstats_joint_ndv(const SiftMStats *ms, int j, SiftMStatsNdv *out)
 
 /* ---- weighted histogram merge ---- */
 
-bool
-sift_mstats_merge_hists(const int64 *const *fences, const uint8 *nbins, const double *weights, int n, int64 *out_fences)
+SiftMStatsHistSrc
+sift_mstats_hist_src(const SiftMStatsCol *mc, const int64 *fences, int nb, const SiftMStatsMcv *mcvs, int n_mcv, double weight)
 {
-	int64		lo = INT64_MAX,
-				hi = INT64_MIN;
-	double		wsum = 0.0;
-	int			valid = 0;
+	const bool	rest = (mc->flags & SIFT_MCOL_HIST_REST) != 0;
+	double		rows = (double) mc->nonnull_rows;
+
+	for (int i = 0; rest && i < n_mcv; i++)
+		rows -= (double) mcvs[i].count;
+	return (SiftMStatsHistSrc) {.fences = fences, .nb = (uint8) nb, .rest = rest, .rows = Max(rows, 0.0), .weight = weight, .mcvs = mcvs, .n_mcv = n_mcv};
+}
+
+static bool
+kept_has(const uint64 *kept, int n, uint64 v)
+{
+	for (int i = 0; i < n; i++)
+		if (kept[i] == v)
+			return true;
+	return false;
+}
+
+/* a common value of a rest source that the merged histogram counts: all of them when the merge is of every row, else those the merged list drops */
+static bool
+hist_point(const SiftMStatsHistSrc *s, int i, bool rest, const uint64 *kept, int n_kept)
+{
+	return s->rest && !(rest && kept_has(kept, n_kept, s->mcvs[i].val_or_hash));
+}
+
+/* the rows at most x the merged histogram describes */
+static double
+merged_rows_le(const SiftMStatsHistSrc *src, int n, bool rest, const uint64 *kept, int n_kept, int64 x)
+{
+	double		r = 0;
 
 	for (int k = 0; k < n; k++)
 	{
-		if (fences[k] == NULL || nbins[k] == 0 || weights[k] <= 0.0)
-			continue;
-		if (fences[k][0] < lo)
-			lo = fences[k][0];
-		if (fences[k][nbins[k]] > hi)
-			hi = fences[k][nbins[k]];
-		wsum += weights[k];
-		valid++;
+		r += src[k].weight * src[k].rows * sift_hist_range(src[k].fences, src[k].nb, INT64_MIN, x);
+		for (int i = 0; i < src[k].n_mcv; i++)
+			if ((int64) src[k].mcvs[i].val_or_hash <= x && hist_point(&src[k], i, rest, kept, n_kept))
+				r += src[k].weight * (double) src[k].mcvs[i].count;
 	}
-	if (valid == 0 || wsum <= 0.0 || lo > hi)
-		return false;
+	return r;
+}
 
+bool
+sift_mstats_merge_hists(const SiftMStatsHistSrc *src, int n, const uint64 *kept, int n_kept, int64 *out_fences, bool *rest)
+{
+	int64		lo = INT64_MAX,
+				hi = INT64_MIN;
+	double		total = 0;
+
+	*rest = n > 0;
+	for (int k = 0; k < n; k++)
+		*rest &= src[k].rest;
+	for (int k = 0; k < n; k++)
+	{
+		lo = Min(lo, src[k].fences[0]);
+		hi = Max(hi, src[k].fences[src[k].nb]);
+		total += src[k].weight * src[k].rows;
+		for (int i = 0; i < src[k].n_mcv; i++)
+			if (hist_point(&src[k], i, *rest, kept, n_kept))
+			{
+				lo = Min(lo, (int64) src[k].mcvs[i].val_or_hash);
+				hi = Max(hi, (int64) src[k].mcvs[i].val_or_hash);
+				total += src[k].weight * (double) src[k].mcvs[i].count;
+			}
+	}
+	if (total <= 0 || lo > hi)
+		return false;
 	out_fences[0] = lo;
 	out_fences[SIFT_MSTATS_HIST_BINS] = hi;
 	for (int b = 1; b < SIFT_MSTATS_HIST_BINS; b++)
 	{
-		const double target = (double) b / (double) SIFT_MSTATS_HIST_BINS;
+		const double target = total * b / SIFT_MSTATS_HIST_BINS;
 		int64		a = lo,
 					c = hi;
 
-		for (int iter = 0; iter < 64 && a < c; iter++)
+		while (a < c)
 		{
-			int64		mid = a + (c - a) / 2;
-			double		cdf = 0.0;
+			int64		mid = a + (int64) (((uint64) c - (uint64) a) / 2);
 
-			for (int k = 0; k < n; k++)
-				if (fences[k] != NULL && nbins[k] > 0 && weights[k] > 0.0)
-					cdf += weights[k] * sift_hist_range(fences[k], nbins[k], INT64_MIN, mid);
-			if (cdf / wsum < target)
+			if (merged_rows_le(src, n, *rest, kept, n_kept, mid) < target)
 				a = mid + 1;
 			else
 				c = mid;
 		}
-		out_fences[b] = Max(out_fences[b - 1], Min(a, hi));
+		out_fences[b] = Max(out_fences[b - 1], a);
 	}
 	return true;
 }
@@ -434,6 +476,27 @@ sift_mstats_set_ndv_exact(SiftMStatsBuilder *b, int c, uint32 ndv)
 	b->col[c].exact_ndv = ndv;
 }
 
+/* the fences of the rows of an integer column that hold none of its common values; false when those are every row */
+static bool
+rest_fences(const MColAcc *a, const SiftMStatsMcv *mcvs, int n_mcv, int64 *f)
+{
+	double		vals[SIFT_MSTATS_MCV_MAX],
+				ps[SIFT_MSTATS_HIST_BINS + 1],
+				q[SIFT_MSTATS_HIST_BINS + 1];
+
+	for (int i = 0; i < n_mcv; i++)
+		vals[i] = (double) (int64) mcvs[i].val_or_hash;
+	for (int i = 0; i <= SIFT_MSTATS_HIST_BINS; i++)
+		ps[i] = (double) i / SIFT_MSTATS_HIST_BINS;
+	if (!sift_kll_quantiles_without(&a->hist, vals, (uint32) n_mcv, ps, SIFT_MSTATS_HIST_BINS + 1, q))
+		return false;
+	f[0] = q[0] <= (double) a->min_i64 ? a->min_i64 : (int64) q[0];
+	f[SIFT_MSTATS_HIST_BINS] = q[SIFT_MSTATS_HIST_BINS] >= (double) a->max_i64 ? a->max_i64 : (int64) q[SIFT_MSTATS_HIST_BINS];
+	for (int i = 1; i < SIFT_MSTATS_HIST_BINS; i++)
+		f[i] = Max(f[i - 1], q[i] >= (double) f[SIFT_MSTATS_HIST_BINS] ? f[SIFT_MSTATS_HIST_BINS] : (int64) q[i]);
+	return true;
+}
+
 static void
 sort_mcvs_desc(SiftMStatsMcv *m, int n)
 {
@@ -559,20 +622,10 @@ sift_mstats_finish(SiftMStatsBuilder *b, uint32 ngranules, uint64 total_rows, ui
 				off += (uint64) keep * sizeof(SiftMStatsMcv);
 			}
 		}
-		if (a->is_int && a->hist.n > 0)
+		if (a->is_int && a->hist.n > 0 && rest_fences(a, &mcv_buf[(size_t) c * SIFT_MSTATS_MCV_MAX], mc->n_mcv,
+													 &hist_buf[(size_t) c * (SIFT_MSTATS_HIST_BINS + 1)]))
 		{
-			int64	   *f = &hist_buf[(size_t) c * (SIFT_MSTATS_HIST_BINS + 1)];
-			double		ps[SIFT_MSTATS_HIST_BINS + 1],
-						q[SIFT_MSTATS_HIST_BINS + 1];
-
-			for (int i = 0; i <= SIFT_MSTATS_HIST_BINS; i++)
-				ps[i] = (double) i / SIFT_MSTATS_HIST_BINS;
-			sift_kll_quantiles(&a->hist, ps, SIFT_MSTATS_HIST_BINS + 1, q);
-			f[0] = a->min_i64;
-			f[SIFT_MSTATS_HIST_BINS] = a->max_i64;
-			for (int i = 1; i < SIFT_MSTATS_HIST_BINS; i++)
-				f[i] = Max(f[i - 1], q[i] >= (double) a->max_i64 ? a->max_i64 : (int64) q[i]);
-			mc->flags |= SIFT_MCOL_HAS_HIST;
+			mc->flags |= SIFT_MCOL_HAS_HIST | SIFT_MCOL_HIST_REST;
 			mc->n_hist = SIFT_MSTATS_HIST_BINS;
 			mc->hist_off = (uint32) off;
 			off += (uint64) (SIFT_MSTATS_HIST_BINS + 1) * sizeof(int64);
@@ -685,18 +738,21 @@ sift_mstats_merge(const void *const *blobs, const uint64 *lens, int n, uint64 *l
 		bool		is_hash = false;
 		uint64		nonnull = 0;
 		SiftMStatsMcv acc_mcv[SS_CAP * 2];
-		int			n_acc = 0;
-		const int64 **hf_ptrs = palloc0((size_t) n * sizeof(int64 *));
+		uint64		kept[SIFT_MSTATS_MCV_MAX];
+		int			n_acc = 0,
+					keep = 0;
+		bool		rest;
+		SiftMStatsHistSrc *hs = palloc0((size_t) n * sizeof(SiftMStatsHistSrc));
 		int64	   *hf_storage = palloc0((size_t) n * (SIFT_MSTATS_HIST_BINS + 1) * sizeof(int64));
-		uint8	   *hf_nbins = palloc0((size_t) n * sizeof(uint8));
-		double	   *hf_weights = palloc0((size_t) n * sizeof(double));
+		SiftMStatsMcv *pm_storage = palloc0((size_t) n * SIFT_MSTATS_MCV_MAX * sizeof(SiftMStatsMcv));
 		int			nh = 0;
 
 		for (int i = 0; i < n; i++)
 		{
 			SiftMStatsCol mc = sift_mstats_col_get(&ms[i], c);
 			SiftMStatsNdv ndv;
-			SiftMStatsMcv pm[SIFT_MSTATS_MCV_MAX];
+			SiftMStatsMcv *pm = &pm_storage[(size_t) i * SIFT_MSTATS_MCV_MAX];
+			int64	   *hf = &hf_storage[(size_t) i * (SIFT_MSTATS_HIST_BINS + 1)];
 			int			nm,
 						nb;
 
@@ -723,14 +779,9 @@ sift_mstats_merge(const void *const *blobs, const uint64 *lens, int n, uint64 *l
 				if (!found && n_acc < SS_CAP * 2)
 					acc_mcv[n_acc++] = pm[k];
 			}
-			nb = sift_mstats_col_hist(&ms[i], c, &hf_storage[(size_t) i * (SIFT_MSTATS_HIST_BINS + 1)]);
+			nb = sift_mstats_col_hist(&ms[i], c, hf);
 			if (nb > 0 && mc.nonnull_rows > 0)
-			{
-				hf_ptrs[nh] = &hf_storage[(size_t) i * (SIFT_MSTATS_HIST_BINS + 1)];
-				hf_nbins[nh] = (uint8) nb;
-				hf_weights[nh] = (double) mc.nonnull_rows;
-				nh++;
-			}
+				hs[nh++] = sift_mstats_hist_src(&mc, hf, nb, pm, nm, 1.0);
 		}
 
 		cols[c].nonnull_rows = nonnull;
@@ -747,8 +798,7 @@ sift_mstats_merge(const void *const *blobs, const uint64 *lens, int n, uint64 *l
 		}
 		if (n_acc > 0)
 		{
-			int			keep = Min(n_acc, SIFT_MSTATS_MCV_MAX);
-
+			keep = Min(n_acc, SIFT_MSTATS_MCV_MAX);
 			sort_mcvs_desc(acc_mcv, n_acc);
 			cols[c].flags |= SIFT_MCOL_HAS_MCV;
 			cols[c].n_mcv = (uint8) keep;
@@ -756,18 +806,18 @@ sift_mstats_merge(const void *const *blobs, const uint64 *lens, int n, uint64 *l
 			memcpy(&col_mcvs[(size_t) c * SIFT_MSTATS_MCV_MAX], acc_mcv, (size_t) keep * sizeof(SiftMStatsMcv));
 			off += (uint64) keep * sizeof(SiftMStatsMcv);
 		}
-		if (nh > 0 && sift_mstats_merge_hists(hf_ptrs, hf_nbins, hf_weights, nh,
-											  &col_hists[(size_t) c * (SIFT_MSTATS_HIST_BINS + 1)]))
+		for (int k = 0; k < keep; k++)
+			kept[k] = acc_mcv[k].val_or_hash;
+		if (nh > 0 && sift_mstats_merge_hists(hs, nh, kept, keep, &col_hists[(size_t) c * (SIFT_MSTATS_HIST_BINS + 1)], &rest))
 		{
-			cols[c].flags |= SIFT_MCOL_HAS_HIST;
+			cols[c].flags |= SIFT_MCOL_HAS_HIST | (rest ? SIFT_MCOL_HIST_REST : 0);
 			cols[c].n_hist = SIFT_MSTATS_HIST_BINS;
 			cols[c].hist_off = (uint32) off;
 			off += (uint64) (SIFT_MSTATS_HIST_BINS + 1) * sizeof(int64);
 		}
-		pfree(hf_ptrs);
+		pfree(hs);
 		pfree(hf_storage);
-		pfree(hf_nbins);
-		pfree(hf_weights);
+		pfree(pm_storage);
 	}
 
 	for (uint16 j = 0; j < nj; j++)

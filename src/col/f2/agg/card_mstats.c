@@ -64,11 +64,12 @@ fold_mstats_col(SiftColCardStats *cs, const F2CardMStatsSrc *srcs, int nparts,
 	double		rep_total = 0.0;
 	MvAcc		mvs[SIFT_CARD_MCV_MAX * 4];
 	int			n_mv = 0;
-	const int64 *hf_ptrs[16];
+	SiftMStatsHistSrc hs[16];
 	int64		hf_buf[16][SIFT_MSTATS_HIST_BINS + 1];
-	uint8		hf_nb[16];
-	double		hf_w[16];
+	SiftMStatsMcv pm_buf[lengthof(hs) + 1][SIFT_MSTATS_MCV_MAX];	/* the last: of the parts past the histograms kept */
+	uint64		kept[SIFT_CARD_MCV_MAX];
 	int			nh = 0;
+	bool		rest;
 
 	memset(&merged_ndv, 0, sizeof(merged_ndv));
 	for (int k = 0; k < nparts; k++)
@@ -76,7 +77,7 @@ fold_mstats_col(SiftColCardStats *cs, const F2CardMStatsSrc *srcs, int nparts,
 		const int	col = src_col(&srcs[k], leaf);
 		SiftMStatsCol mc;
 		SiftMStatsNdv ndv;
-		SiftMStatsMcv pm[SIFT_MSTATS_MCV_MAX];
+		SiftMStatsMcv *pm = pm_buf[nh];
 		int			nm;
 
 		if (!srcs[k].has_ms || col < 0 || col >= (int) srcs[k].ms.hdr.ncols)
@@ -116,15 +117,13 @@ fold_mstats_col(SiftColCardStats *cs, const F2CardMStatsSrc *srcs, int nparts,
 				n_mv++;
 			}
 		}
-		if (nh < 16)
+		if (nh < (int) lengthof(hs))
 		{
 			int			nb = sift_mstats_col_hist(&srcs[k].ms, col, hf_buf[nh]);
 
 			if (nb > 0 && mc.nonnull_rows > 0)
 			{
-				hf_ptrs[nh] = hf_buf[nh];
-				hf_nb[nh] = (uint8) nb;
-				hf_w[nh] = (double) mc.nonnull_rows * srcs[k].weight;
+				hs[nh] = sift_mstats_hist_src(&mc, hf_buf[nh], nb, pm, nm, srcs[k].weight);
 				nh++;
 			}
 		}
@@ -167,16 +166,12 @@ fold_mstats_col(SiftColCardStats *cs, const F2CardMStatsSrc *srcs, int nparts,
 		if (cs->n_mcv > 0)
 			cs->flags |= SIFT_CSTAT_HAS_MCV;
 	}
-	if (nh > 0)
+	for (int i = 0; i < cs->n_mcv; i++)
+		kept[i] = cs->mcvs[i].val_or_hash;
+	if (nh > 0 && sift_mstats_merge_hists(hs, nh, kept, cs->n_mcv, cs->hist_bounds, &rest))
 	{
-		int64		merged_fences[SIFT_MSTATS_HIST_BINS + 1];
-
-		if (sift_mstats_merge_hists(hf_ptrs, hf_nb, hf_w, nh, merged_fences))
-		{
-			memcpy(cs->hist_bounds, merged_fences, sizeof(merged_fences));
-			cs->n_hist = SIFT_CARD_HIST_BUCKETS;
-			cs->flags |= SIFT_CSTAT_HAS_HIST;
-		}
+		cs->n_hist = SIFT_CARD_HIST_BUCKETS;
+		cs->flags |= SIFT_CSTAT_HAS_HIST | (rest ? SIFT_CSTAT_HIST_REST : 0);
 	}
 	return true;
 }

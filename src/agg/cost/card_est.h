@@ -35,6 +35,7 @@
 #define SIFT_CSTAT_HAS_SKIP			(UINT16_C(1) << 7)
 #define SIFT_CSTAT_KEY_LEAF			(UINT16_C(1) << 8)	/* null_rows and the zones' nnull count the documents without the key (a shredded leaf), not only the NULL ones */
 #define SIFT_CSTAT_HAS_MSTATS		(UINT16_C(1) << 9)	/* NDV/MCVs/hist came from Format 2.4 SEC_MERGEABLE_STATS (higher confidence than legacy fallback) */
+#define SIFT_CSTAT_HIST_REST		(UINT16_C(1) << 10)	/* the histogram describes the non-NULL rows the common values do not count (else every non-NULL row) */
 
 #define SIFT_MCV_IS_HASH			1
 

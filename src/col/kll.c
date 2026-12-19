@@ -410,6 +410,62 @@ sift_kll_quantiles(const SiftKll *s, const double *ps, uint32 np, double *out)
 	return true;
 }
 
+static bool
+among(const double *vals, uint32 nv, double x)
+{
+	for (uint32 j = 0; j < nv; j++)
+		if (vals[j] == x)
+			return true;
+	return false;
+}
+
+/* The least value whose share of the values left (itself included) is at least p, over the items of weights w (of total left); the exact ends unless left out */
+static double
+quantile_left(const SiftKll *s, const WItem *v, const double *w, uint32 m, double left, double p, const double *vals, uint32 nv)
+{
+	uint32		first = 0,
+				last = m - 1;
+	double		run = 0;
+
+	while (w[first] <= 0)
+		first++;
+	while (w[last] <= 0)
+		last--;
+	if (p == 0)
+		return first == 0 && !among(vals, nv, s->min) ? s->min : v[first].v;
+	if (p == 1)
+		return last == m - 1 && !among(vals, nv, s->max) ? s->max : v[last].v;
+	for (uint32 i = first; i <= last; i++)
+		if ((run += w[i]) >= p * left)
+			return v[i].v;
+	return v[last].v;
+}
+
+bool
+sift_kll_quantiles_without(const SiftKll *s, const double *vals, uint32 nv, const double *ps, uint32 np, double *out)
+{
+	uint32		m;
+	WItem	   *v;
+	double	   *w,
+				left = 0;
+
+	if (s->n == 0)
+		return false;
+	v = weighted_view(s, &m);
+	w = MemoryContextAlloc(s->cxt, (size_t) m * sizeof(double));
+	for (uint32 i = 0; i < m; i++)
+	{
+		w[i] = among(vals, nv, v[i].v) ? 0 : (double) (v[i].w - (i > 0 ? v[i - 1].w : 0));
+		left += w[i];
+	}
+	if (left > 0)
+		for (uint32 i = 0; i < np; i++)
+			out[i] = quantile_left(s, v, w, m, left, ps[i], vals, nv);
+	pfree(w);
+	pfree(v);
+	return left > 0;
+}
+
 bool
 sift_kll_dirty_ok(uint64 rows, uint64 dirty, uint32 ppm)
 {

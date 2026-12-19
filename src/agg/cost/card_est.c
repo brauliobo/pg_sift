@@ -256,6 +256,37 @@ single_in(const SiftCardPred *p, const SiftColCardStats *cs, const PredVals *pv)
 	return r;
 }
 
+static bool
+mcv_in(const SiftColCardStats *cs, int i, int64 lo, int64 hi)
+{
+	return (cs->flags & SIFT_CSTAT_HAS_MCV) && !(cs->mcvs[i].flags & SIFT_MCV_IS_HASH) &&
+		(int64) cs->mcvs[i].val_or_hash >= lo && (int64) cs->mcvs[i].val_or_hash <= hi;
+}
+
+/* the share of the rows the common values in [lo, hi] hold */
+static double
+mcv_range(const SiftColCardStats *cs, int64 lo, int64 hi)
+{
+	double		sum = 0;
+
+	for (int i = 0; i < cs->n_mcv; i++)
+		if (mcv_in(cs, i, lo, hi))
+			sum += cs->mcvs[i].freq;
+	return sum;
+}
+
+/* the share of the rows in [lo, hi] by the histogram: when it describes the rows the common values leave, those values count exactly and the histogram the rest */
+static double
+hist_share(const SiftColCardStats *cs, int64 lo, int64 hi)
+{
+	const double h = sift_hist_range(cs->hist_bounds, cs->n_hist, lo, hi),
+				nonnull = 1.0 - null_frac(cs);
+
+	if (!(cs->flags & SIFT_CSTAT_HIST_REST))
+		return nonnull * h;
+	return mcv_range(cs, lo, hi) + Max(0.0, nonnull - mcv_sum(cs)) * h;
+}
+
 /* every distinct value is a common one: a range is then the sum of the values in it */
 static bool
 mcv_complete(const SiftColCardStats *cs)
@@ -282,14 +313,9 @@ single_range(const SiftCardPred *p, const SiftColCardStats *cs)
 	lo = Max(lo, cs->min_i64);
 	hi = Min(hi, cs->max_i64);
 	if (mcv_complete(cs))
-	{
-		r.sel = 0;
-		for (int i = 0; i < cs->n_mcv; i++)
-			if ((int64) cs->mcvs[i].val_or_hash >= lo && (int64) cs->mcvs[i].val_or_hash <= hi)
-				r.sel += cs->mcvs[i].freq;
-	}
+		r.sel = mcv_range(cs, lo, hi);
 	else if (cs->flags & SIFT_CSTAT_HAS_HIST)
-		r.sel = nonnull * sift_hist_range(cs->hist_bounds, cs->n_hist, lo, hi);
+		r.sel = hist_share(cs, lo, hi);
 	else
 	{
 		r.sel = nonnull * (cs->max_i64 > cs->min_i64 ? ((double) hi - (double) lo + 1.0) / ((double) cs->max_i64 - (double) cs->min_i64 + 1.0) : 1.0);
@@ -383,6 +409,20 @@ outside(const SiftCardZone *z, int64 lo, int64 hi)
 	return hi < z->min || lo > z->max;
 }
 
+/* the distinct values in [lo, hi] by the histogram: the common ones in it and the histogram's share of the others */
+static double
+rest_ndv(const SiftColCardStats *cs, int64 lo, int64 hi)
+{
+	const double h = sift_hist_range(cs->hist_bounds, cs->n_hist, lo, hi);
+	int			n = 0;
+
+	if (!(cs->flags & SIFT_CSTAT_HIST_REST))
+		return h * Max(cs->ndv_est, 1.0);
+	for (int i = 0; i < cs->n_mcv; i++)
+		n += mcv_in(cs, i, lo, hi);
+	return n + h * Max(cs->ndv_est - cs->n_mcv, 0.0);
+}
+
 /* the distinct values of the leaf across the table in the zone's range [z->min, z->max] */
 static double
 range_ndv(const SiftColCardStats *cs, const SiftCardZone *z)
@@ -394,7 +434,7 @@ range_ndv(const SiftColCardStats *cs, const SiftCardZone *z)
 	if ((cs->flags & (SIFT_CSTAT_HAS_NDV | SIFT_CSTAT_HAS_RANGE)) == (SIFT_CSTAT_HAS_NDV | SIFT_CSTAT_HAS_RANGE))
 	{
 		if ((cs->flags & SIFT_CSTAT_HAS_HIST) && cs->n_hist > 0)
-			d = sift_hist_range(cs->hist_bounds, cs->n_hist, z->min, z->max) * Max(cs->ndv_est, 1.0);
+			d = rest_ndv(cs, z->min, z->max);
 		else
 			d = width * Max(cs->ndv_est, 1.0) / Max((double) cs->max_i64 - (double) cs->min_i64 + 1.0, 1.0);
 	}
@@ -842,6 +882,22 @@ sift_card_estimate(const SiftCardStatsView *s, const SiftCardQuery *q, SiftCardE
 		pfree(arena.heap[--arena.nheap]);
 }
 
+/* the mean of the non-NULL rows: the common values at their shares, the rest at the histogram's mean */
+static double
+with_mcvs_mean(const SiftColCardStats *cs, double rest_mean)
+{
+	double		w = Max(0.0, 1.0 - null_frac(cs) - mcv_sum(cs)),
+				s = w * rest_mean;
+
+	for (int i = 0; i < cs->n_mcv; i++)
+		if (!(cs->mcvs[i].flags & SIFT_MCV_IS_HASH))
+		{
+			s += cs->mcvs[i].freq * (double) (int64) cs->mcvs[i].val_or_hash;
+			w += cs->mcvs[i].freq;
+		}
+	return w > 0 ? s / w : rest_mean;
+}
+
 double
 sift_card_mean(const SiftColCardStats *cs)
 {
@@ -855,7 +911,7 @@ sift_card_mean(const SiftColCardStats *cs)
 		return ((double) cs->min_i64 + (double) cs->max_i64) / 2.0;
 	for (int b = 0; b < cs->n_hist; b++)
 		sum += ((double) cs->hist_bounds[b] + (double) cs->hist_bounds[b + 1]) / 2.0;
-	return sum / cs->n_hist;
+	return cs->flags & SIFT_CSTAT_HIST_REST ? with_mcvs_mean(cs, sum / cs->n_hist) : sum / cs->n_hist;
 }
 
 double
