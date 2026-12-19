@@ -237,7 +237,7 @@ check "arch1: CIC build and PostgreSQL validation heap reads <= 2.20x the heap p
 
 partition_layout events_wide_idx
 diag "arch1 layout: partns=$P_PARTNS parts=$P_PARTS disjoint=$P_DISJOINT overlap=$P_OVERLAP rows=$P_ROWS"
-check "arch1: disjoint partitions, one for fewer rows than a parallel range holds (partns=$P_PARTNS disjoint=$P_DISJOINT)" test "$P_PARTNS" -ge 1 -a "$P_DISJOINT" = t
+check "arch1: partitions >= 2 and disjoint (partns=$P_PARTNS disjoint=$P_DISJOINT)" test "$P_PARTNS" -ge 2 -a "$P_DISJOINT" = t
 check "arch1: total_parts <= 2 * partitions ($P_PARTS <= $((2 * P_PARTNS)))" test "$P_PARTS" -le $((2 * P_PARTNS))
 check "arch1: within-partition overlap <= 1.5 ($P_OVERLAP)" float_le "$P_OVERLAP" 1.5
 check "arch1: all $WIDE_ROWS rows indexed (got $P_ROWS)" test "$P_ROWS" -eq "$WIDE_ROWS"
@@ -354,7 +354,7 @@ check "arch3: hot-key query matches heap ($hot_on == $hot_off)" test "$hot_on" =
 sql beg "DROP TABLE items_skew" >/dev/null
 
 # ---------------------------------------------------------------------------
-# Archetype 4: Already-ordered / monotonic heap (idx_bytes > mwm), serial: participants of a parallel build stage their interleaved shares
+# Archetype 4: Already-ordered / monotonic heap (idx_bytes > mwm)
 # ---------------------------------------------------------------------------
 MONO_ROWS=60000
 sql beg "CREATE TABLE items_mono (id int NOT NULL, entity_id int NOT NULL, ts timestamptz NOT NULL, score float8 NOT NULL, tag text NOT NULL) WITH (autovacuum_enabled = off, parallel_workers = 4)" \
@@ -363,7 +363,7 @@ sql beg "CREATE TABLE items_mono (id int NOT NULL, entity_id int NOT NULL, ts ti
 
 arch4_out=$(node_psql beg <<SQL
 SET maintenance_work_mem = '1MB';
-SET max_parallel_maintenance_workers = 0;
+SET max_parallel_maintenance_workers = 4;
 CREATE INDEX items_mono_idx ON items_mono USING sift_col (id, entity_id, ts, score, tag) WITH (key_order = 'entity_id, ts');
 $BUILD_STATS_SQL
 SQL
@@ -474,7 +474,7 @@ check "arch6a: temp_file_limit = 0 succeeds when compressed index fits in 4MB mw
 if [[ $tfl0_rc -eq 0 ]]; then
 	read -r tb6a _ _ _ _ _ _ < <(parse_stats "$arch6a_out")
 	partition_layout events_tfl0_idx
-	check "arch6a: ambuild_temp_bytes == 0 and disjoint partitions ($P_PARTNS, $P_DISJOINT)" test "$tb6a" -eq 0 -a "$P_PARTNS" -ge 1 -a "$P_DISJOINT" = t
+	check "arch6a: ambuild_temp_bytes == 0 and disjoint partitions ($P_PARTNS, $P_DISJOINT)" test "$tb6a" -eq 0 -a "$P_PARTNS" -ge 2 -a "$P_DISJOINT" = t
 	sql beg "DROP INDEX events_tfl0_idx" >/dev/null
 else
 	not_ok "arch6a: ambuild_temp_bytes == 0 and disjoint partitions (build failed)"

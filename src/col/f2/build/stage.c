@@ -170,7 +170,7 @@ sift_f2_stage_begin(Relation index, const SiftF2Rel *f, const SiftF2BuildRange *
 		st->pool_cap = shared_pool_used != NULL ? total_pool : Max((Size) 64 * 1024, per_worker);
 	}
 	st->parallel = parallel;
-	st->keys_cover_order = f->spec.nsort > 0 && f->spec.nsort <= SIFT_BOUND_COMPS && sift_spec_int_keys(&f->spec) == f->spec.nsort;
+	st->keys_cover_order = f->spec.nsort <= SIFT_BOUND_COMPS && sift_spec_int_keys(&f->spec) == f->spec.nsort;
 	st->worker_id = worker_id;
 	st->nparticipants = nparticipants;
 	st->dsa = dsa;
@@ -840,17 +840,18 @@ sift_stage_next(const SiftF2Stage *st, StageSliceIter *it)
 }
 
 int
-sift_f2_stage_collect_slices(const SiftF2Stage *st, int part_idx, SiftF2StageSlice **out, uint64 *total_rows_out)
+sift_f2_stage_collect_slices(const SiftF2Stage *st, int part_idx, SiftF2StageSlice **out, uint64 *total_rows_out, uint64 *est_bytes_out)
 {
 	StageSliceIter it = {.part = part_idx};
 	const SiftF2StageSlice *s;
 	int			n = 0;
 
 	sift_phase_visit(sift_resource_id(col_build_stage, f2_stage_collect_slices_visits, count));
-	*total_rows_out = 0;
+	*total_rows_out = *est_bytes_out = 0;
 	while ((s = sift_stage_next(st, &it)) != NULL)
 	{
 		*total_rows_out += s->nrows;
+		*est_bytes_out += s->comp_len;
 		n++;
 	}
 	*out = palloc_array(SiftF2StageSlice, n);

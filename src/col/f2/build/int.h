@@ -17,7 +17,6 @@
 #define SIFT_BUILD_MAX_PARTS		65536
 #define SIFT_BUILD_SAMPLE_ROWS		8192
 #define SIFT_BUILD_SAMPLE_RANGES	32
-#define SIFT_BUILD_RANGE_MIN_GRANULES	16
 #define SIFT_BUILD_TARGET_PART_BYTES ((double) (128u << 20))
 #define SIFT_BUILD_PART_FLOOR_BYTES	((double) (1u << 20))
 
@@ -43,7 +42,9 @@ struct SiftF2Build
 	SiftF2RowTicker tick;
 	int			nparticipants;
 	SiftF2UniqueBuild *unique;	/* the rows of a unique index by key, to find two of one key (NULL: the index is not unique) */
+	SiftF2BuildHand *hand;		/* a participant of a parallel build: where the parts it ends with wait for the commit of the leader (NULL: it commits them) */
 	SiftF2BuildGens *gens;		/* the generations the leader reserved for the runs of the participants */
+	LWLock	   *commit_lock;	/* serializes intermediate commits across a parallel build's lock group */
 	bool	   *range_gen_taken;	/* a staged parallel build: the ranges whose first part took its reserved generation */
 	int			ranges;
 	int			range;
@@ -53,7 +54,7 @@ struct SiftF2Build
 	bool		ranged_committed;
 	SiftF2Stage *stage;
 	bool		presorted;
-	bool		spill_over_limit;	/* staging would spill past temp_file_limit: the leader builds alone and writes its parts as it goes */
+	bool		keys_cover_order;
 	bool		tiny;			/* a part of the build is small enough for sift_compact_pack_tails */
 	struct SiftF2ScopeFuse *fuse;	/* the summaries written with the parts (NULL: built after them) */
 	uint32		scopes_fused;	/* the scopes the leader published, a bit each by ordinal */

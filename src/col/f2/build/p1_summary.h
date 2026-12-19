@@ -34,7 +34,6 @@ typedef struct SiftP1ColSummary
 	int64		int_min;
 	int64		int_max;
 	int64		int_seen[SIFT_P1_INT_CARD_CAP];
-	uint8		int_seen_slot[SIFT_P1_INT_CARD_CAP * 2];
 	uint64		non_null_count;
 	uint64		total_str_bytes;
 	uint64		distinct_est_hll[64];

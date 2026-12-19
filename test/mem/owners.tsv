@@ -3682,6 +3682,7 @@ col/f2/batch.c	allocate	chunk_alloc
 col/f2/batch.c	loop	sift_str_arena_free
 col/f2/build/build.c	allocate	sift_f2_build_part_gen write_part_rb
 col/f2/build/build.c	allocate callback	sift_f2_ambuild
+col/f2/build/build.c	allocate loop	sift_f2_build_commit_hands
 col/f2/build/build.c	allocate*2	add_ended
 col/f2/build/build.c	allocate*3 loop*2	build_ranges
 col/f2/build/build.c	allocate*4	sift_f2_build_begin
@@ -3708,9 +3709,9 @@ col/f2/build/p1_codecs.c	loop*2	merge_int_stats sift_shared_codecs_serialize
 col/f2/build/p1_summary.c	allocate loop*2	dict_set_rehash
 col/f2/build/p1_summary.c	allocate*2	observe_str_sample
 col/f2/build/p1_summary.c	allocate*6 loop	dict_set_insert_id sift_p1_summary_begin
-col/f2/build/p1_summary.c	loop	p1_int_seen_add p1_observe_int_col sift_p1_hll_estimate
+col/f2/build/p1_summary.c	loop	p1_int_seen_add sift_p1_hll_estimate
 col/f2/build/p1_summary.c	loop*2	sift_p1_summary_serialize
-col/f2/build/p1_summary.c	loop*6	sift_p1_summary_observe_rowbuf
+col/f2/build/p1_summary.c	loop*7	sift_p1_summary_observe_rowbuf
 col/f2/build/par.c	allocate*3 loop*2	leader_publish_codecs
 col/f2/build/par.c	loop	init_ranged
 col/f2/build/stage.c	allocate loop*2	sift_f2_stage_collect_slices

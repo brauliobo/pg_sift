@@ -2,8 +2,6 @@
 -- are empty), the summaries begun for the workers are dropped for the serial build to begin its own, and a build an error cuts short leaves the session's settings as they were.
 CREATE EXTENSION pg_sift_test CASCADE;
 SET sift.test_create_format1 = off;
--- small tables that still split into several key ranges in a parallel build
-SET sift.test_limits = 'par_range_granules=1';
 SET client_min_messages = warning;
 SET sift.async_maintenance = off;
 \set VERBOSITY terse
@@ -37,7 +35,7 @@ SELECT count(*) >= 2 AS p1_partitioned FROM sift._test_f2_partitions('items_p1')
 SELECT items_match('items_p1') AS p1_matches;
 DROP INDEX items_p1;
 
--- one partition (no key order to split on): the participants stage their rows in address order and one merge writes the partition; the slots of the three that did not come are empty
+-- one partition (no key order to split on): the participants hand their parts to the leader, and the hands of the three that did not come are empty
 SET sift.test_par_workers = 0;
 CREATE INDEX items_h1 ON items USING sift_col (id, grp, v);
 SELECT current_setting('sift.test_par_workers')::int AS workers_started;

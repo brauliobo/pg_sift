@@ -754,6 +754,7 @@ test_t3_6_stream_write_bytes(void)
 	mock_stream_last_len = 0;
 	mock_stream_w = &w;
 	w.cx = CurrentMemoryContext;
+	w.est_pages = SIFT_PAYLOAD_PAGES(total_len) + 64;
 
 	/* First write below SIFT_STREAM_STAGE_BYTES stays buffered */
 	sift_stream_write_bytes(&w, src, 100000, false, 0);
@@ -856,13 +857,19 @@ test_t3_18b_collect_part_slices_indexed(void)
 	for (int p = 0; p < nparts; p++)
 	{
 		SiftF2StageSlice *out = NULL;
-		uint64		rows = 0;
+		uint64		rows = 0,
+					bytes = 0;
 		uint64		exp_rows = (uint64) nworkers * (10 + 11 + 12 + 13);
-		int			k = sift_f2_stage_collect_slices(&reader, p, &out, &rows);
+		uint64		exp_bytes = 0;
+		int			k = sift_f2_stage_collect_slices(&reader, p, &out, &rows, &bytes);
 
+		for (int w = 0; w < nworkers; w++)
+			exp_bytes += (uint64) flushes * (uint64) (100 + p + w);
 		SIFT_CHECKF(k == nworkers * flushes, "part %d: got %d slices, expected %d", p, k, nworkers * flushes);
 		SIFT_CHECKF(rows == exp_rows, "part %d: rows=%llu != %llu",
 					p, (unsigned long long) rows, (unsigned long long) exp_rows);
+		SIFT_CHECKF(bytes == exp_bytes, "part %d: bytes=%llu != %llu",
+					p, (unsigned long long) bytes, (unsigned long long) exp_bytes);
 		for (int i = 0; i < k; i++)
 			SIFT_CHECK(out[i].part_idx == (uint32) p);
 		pfree(out);

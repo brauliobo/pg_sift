@@ -73,7 +73,7 @@ INSERT INTO h5_par_facts
 SELECT i, (i * 773) % 200 + 1, repeat(md5(i::text), 6)
 FROM generate_series(1, 6000) i;
 VACUUM (FREEZE, ANALYZE) h5_par_facts;
-SET sift.test_limits = 'f2_granule_rows=1024,par_range_granules=1';
+SET sift.test_limits = 'f2_granule_rows=1024';
 SET maintenance_work_mem = '512kB';
 SET min_parallel_table_scan_size = 0;
 SET max_parallel_maintenance_workers = 2;

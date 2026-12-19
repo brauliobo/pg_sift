@@ -308,52 +308,13 @@ observe_str_sample(SiftP1WorkerSummary *sum, SiftP1ColSummary *cs, const char *s
 static inline void
 p1_int_seen_add(SiftP1ColSummary *cs, int64 v)
 {
-	const uint32 mask = SIFT_P1_INT_CARD_CAP * 2 - 1;
-	uint32		at = (uint32) sift_fmix64((uint64) v) & mask;
-
-	for (uint32 probe = 0; probe < SIFT_P1_INT_CARD_CAP * 2; probe++)
-	{
-		uint8		s = cs->int_seen_slot[at];
-
-		if (s == 0)
-			break;
-		if (cs->int_seen[s - 1] == v)
+	for (uint8 j = 0; j < cs->int_ndist; j++)
+		if (cs->int_seen[j] == v)
 			return;
-		at = (at + 1) & mask;
-	}
 	if (cs->int_ndist >= SIFT_P1_INT_CARD_CAP)
-	{
 		cs->int_overflow = true;
-		return;
-	}
-	cs->int_seen[cs->int_ndist] = v;
-	cs->int_seen_slot[at] = ++cs->int_ndist;
-}
-
-static void
-p1_observe_int_col(SiftP1ColSummary *cs, const int64 *iv, const bool *isnull, uint32 nv)
-{
-	for (uint32 i = 0; i < nv; i++)
-	{
-		if (isnull != NULL && isnull[i])
-			continue;
-		cs->non_null_count++;
-		if (!cs->has_int_range)
-		{
-			cs->int_min = cs->int_max = iv[i];
-			cs->has_int_range = true;
-		}
-		else
-		{
-			if (iv[i] < cs->int_min)
-				cs->int_min = iv[i];
-			if (iv[i] > cs->int_max)
-				cs->int_max = iv[i];
-		}
-		if (!cs->int_overflow && cs->group1 == 0)
-			p1_int_seen_add(cs, iv[i]);
-		hll_add(cs->distinct_est_hll, sift_fmix64((uint64) iv[i]));
-	}
+	else
+		cs->int_seen[cs->int_ndist++] = v;
 }
 
 void
@@ -394,7 +355,38 @@ sift_p1_summary_observe_rowbuf(SiftP1WorkerSummary *sum, const SiftRowBuf *rb)
 			}
 		}
 		if (cs->kind == SIFT_CELL_INT)
-			p1_observe_int_col(cs, rb->i[c], isnull, nv);
+		{
+			const int64 *iv = rb->i[c];
+			uint32		step = nv > 2048 ? nv / 256 : 1;
+			uint32		hll_cd = 0;
+
+			for (uint32 i = 0; i < nv; i++)
+			{
+				if (isnull != NULL && isnull[i])
+					continue;
+				cs->non_null_count++;
+				if (!cs->has_int_range)
+				{
+					cs->int_min = cs->int_max = iv[i];
+					cs->has_int_range = true;
+				}
+				else
+				{
+					if (iv[i] < cs->int_min)
+						cs->int_min = iv[i];
+					if (iv[i] > cs->int_max)
+						cs->int_max = iv[i];
+				}
+				if (!cs->int_overflow && cs->group1 == 0)
+					p1_int_seen_add(cs, iv[i]);
+				if (hll_cd == 0)
+				{
+					hll_add(cs->distinct_est_hll, sift_fmix64((uint64) iv[i]));
+					hll_cd = step;
+				}
+				hll_cd--;
+			}
+		}
 		else if (cs->kind == SIFT_CELL_F8)
 		{
 			const double *fv = rb->f[c];

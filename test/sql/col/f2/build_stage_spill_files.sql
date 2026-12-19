@@ -6,8 +6,6 @@
 SET client_min_messages = warning;
 CREATE EXTENSION pg_sift_test CASCADE;
 SET sift.test_create_format1 = off;
--- small tables that still split into several key ranges in a parallel build
-SET sift.test_limits = 'par_range_granules=1';
 SET max_parallel_maintenance_workers = 4;
 SET maintenance_work_mem = '1MB';
 CREATE TABLE events (entity_id int, ts int, score int, payload jsonb)

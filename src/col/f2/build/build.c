@@ -89,10 +89,38 @@ commit_parts(BuildState *bs, const SiftPartDesc *parts, int n)
 static void
 commit_written(BuildState *bs, bool ended)
 {
-	commit_parts(bs, bs->written, bs->nwritten);
+	const uint32 holdoff = InterruptHoldoffCount;
+
+	if (bs->commit_lock != NULL)
+		LWLockAcquire(bs->commit_lock, LW_EXCLUSIVE);
+	PG_TRY();
+	{
+		commit_parts(bs, bs->written, bs->nwritten);
+		bs->nwritten = 0;
+		if (ended)
+			write_ended(bs);
+	}
+	PG_CATCH();
+	{
+		if (bs->commit_lock != NULL)
+		{
+			InterruptHoldoffCount = Max(InterruptHoldoffCount, holdoff + 1);
+			LWLockRelease(bs->commit_lock);
+		}
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+	if (bs->commit_lock != NULL)
+		LWLockRelease(bs->commit_lock);
+}
+
+static void
+hand_over(BuildState *bs)
+{
+	memcpy(bs->hand->parts, bs->written, bs->nwritten * sizeof(SiftPartDesc));
+	bs->hand->n = bs->nwritten;
+	bs->hand->tiny = bs->tiny;
 	bs->nwritten = 0;
-	if (ended)
-		write_ended(bs);
 }
 
 static uint64
@@ -412,13 +440,6 @@ build_sample_capacity(double est_bytes, Size budget)
 	return (int) Min(Min(want, max_cap), mem_cap);
 }
 
-/* A range of a parallel build ends in a partial granule: ranges of this many rows keep those a small share of the granules */
-static double
-build_range_min_rows(void)
-{
-	return (double) sift_limit(par_range_granules, SIFT_BUILD_RANGE_MIN_GRANULES) * sift_f2_granule_rows();
-}
-
 static int
 build_target_parts(double est_comp_bytes, double est_mem_bytes, double tuples, Size budget, int nparticipants, double mem_bpr, int capacity)
 {
@@ -435,8 +456,6 @@ build_target_parts(double est_comp_bytes, double est_mem_bytes, double tuples, S
 		tuples >= 2.0 * sift_f2_granule_rows())
 		target = Max(target, Min((int) Min((double) max_parts, ceil(est_mem_bytes / ((double) budget * 0.9))),
 								 (int) Min((double) max_parts, tuples / (sift_f2_granule_rows() / 2))));
-	if (nparticipants > 1)
-		target = Min(target, (int) (tuples / build_range_min_rows()));
 	return Min(target, max_parts);
 }
 
@@ -524,9 +543,9 @@ build_ranges(BuildState *bs, IndexInfo *info, const SiftColSample *plan)
 	est_comp_bytes = tuples * comp_bpr;
 	bs->est_comp_bytes = est_comp_bytes;
 	total_work_budget = Min((double) sift_mem_maint_kb() * 1024.0 * 0.75, (double) bs->budget * bs->nparticipants);
-	if (bs->nparticipants == 1 && est_mem_bytes <= total_work_budget)
+	if (est_mem_bytes <= total_work_budget)
 		goto done;
-	if (bs->nparticipants == 1 && !sample.boundary_inversion && sample.inversions * 200 <= sample.n)
+	if (!sample.boundary_inversion && sample.inversions * 200 <= sample.n)
 	{
 #ifdef SIFT_TESTING
 		sift_f2_build_stats_monotonic();
@@ -536,8 +555,7 @@ build_ranges(BuildState *bs, IndexInfo *info, const SiftColSample *plan)
 	pool_cap = sift_f2_stage_pool_cap(bs->budget);
 	total_pool_cap = Min((double) sift_mem_maint_kb() * 1024.0 * 0.75, (double) pool_cap * bs->nparticipants);
 	est_spill = Max(0.0, est_comp_bytes * 1.25 + tuples * 3.0 - total_pool_cap); /* 3 B/row for TID and key deltas */
-	bs->spill_over_limit = temp_file_limit >= 0 && est_spill > (double) temp_file_limit * 1024.0;
-	if (bs->spill_over_limit)
+	if (temp_file_limit >= 0 && est_spill > (double) temp_file_limit * 1024.0)
 		goto done;
 	target = build_target_parts(est_comp_bytes * 0.70, est_mem_bytes, tuples, bs->budget, bs->nparticipants, mem_bpr, capacity);
 	if (target < 2)
@@ -602,6 +620,7 @@ sift_f2_build_begin(Relation heap, Relation index, int nparticipants)
 	bs->index = index;
 	bs->cx = CurrentMemoryContext;
 	bs->f = sift_f2_rel(index);
+	bs->keys_cover_order = bs->f->spec.nsort <= SIFT_BOUND_COMPS && sift_spec_int_keys(&bs->f->spec) == bs->f->spec.nsort;
 	bs->rowcxt = AllocSetContextCreate(bs->cx, "sift f2 build row", ALLOCSET_SMALL_SIZES);
 	bs->cells = palloc0(bs->f->ncols * sizeof(SiftCell));
 	bs->elem = palloc0(bs->f->ncols * sizeof(SiftCell *));
@@ -637,17 +656,42 @@ sift_f2_build_scan(SiftF2Build *bs, IndexInfo *info, TableScanDesc scan, bool pr
 		sift_f2_stage_scan_done(bs->stage);
 		return reltuples;
 	}
-	sift_progress_build_phase("write", 1);
+	if (bs->hand == NULL)
+		sift_progress_build_phase("write", 1);
 	write_run(bs);
-	commit_written(bs, false);
-	sift_progress_build_unit();
+	if (bs->hand != NULL)
+		hand_over(bs);
+	else
+	{
+		commit_written(bs, false);
+		sift_progress_build_unit();
+	}
 	return reltuples;
 }
 
 void
-sift_f2_build_share(SiftF2Build *bs, SiftF2BuildGens *gens)
+sift_f2_build_share(SiftF2Build *bs, SiftF2BuildHand *hand, SiftF2BuildGens *gens, LWLock *commit_lock)
 {
+	bs->hand = hand;
 	bs->gens = gens;
+	bs->commit_lock = commit_lock;
+}
+
+void
+sift_f2_build_commit_hands(SiftF2Build *leader, const SiftF2BuildHand *hands, int n)
+{
+	SiftPartDesc *all = palloc(n * sizeof(hands->parts));
+	int			nall = 0;
+
+	for (int i = 0; i < n; i++)
+	{
+		SIFT_INVARIANT(hands[i].n <= SIFT_PARTLIST_CAP, "parallel build participant %d left %u parts, more than a list holds", i, hands[i].n);
+		memcpy(all + nall, hands[i].parts, hands[i].n * sizeof(SiftPartDesc));
+		nall += hands[i].n;
+		leader->tiny |= hands[i].tiny;
+	}
+	commit_parts(leader, all, nall);
+	pfree(all);
 }
 
 bool

@@ -12,7 +12,6 @@ TESTING_REGRESS += col/f2/build_eff_col_preagg
 TESTING_REGRESS += col/f2/build_eff_preagg_matrix
 TESTING_REGRESS += col/f2/build_eff_proj
 TESTING_REGRESS += col/f2/build_eff_scope_matrix
-TESTING_REGRESS += col/f2/build_parallel_density
 TESTING_REGRESS += col/f2/build_progress
 TESTING_REGRESS += col/f2/build_range_partitions
 TESTING_REGRESS += col/f2/build_regress

@@ -104,7 +104,7 @@ stock	linksemi_200_parents	scan	0.21	0.83
 stock	linksemi_all_parents	scan	0.43	1.7
 stock	mean_of_counts	scan	0.13	0.53
 stock	mean_of_means	scan	0.16	0.64
-stock	min_max	scan	0.0045	0.018
+stock	min_max	scan	0.015	0.064
 stock	not_exists_element	scan	0.051	0.20
 stock	not_exists_in_table	scan	0.078	0.31
 stock	one_day	either	1.1	4.4
@@ -281,7 +281,7 @@ stock4t	linksemi_200_parents	scan	0.21	0.83
 stock4t	linksemi_all_parents	scan	0.43	1.7
 stock4t	mean_of_counts	scan	0.13	0.53
 stock4t	mean_of_means	scan	0.16	0.64
-stock4t	min_max	scan	0.0045	0.018
+stock4t	min_max	scan	0.015	0.064
 stock4t	not_exists_element	scan	0.051	0.20
 stock4t	not_exists_in_table	scan	0.078	0.31
 stock4t	one_day	either	1.1	4.4
@@ -1444,7 +1444,7 @@ tuned	linksemi_200_parents	scan	0.47	1.9
 tuned	linksemi_all_parents	scan	0.39	1.6
 tuned	mean_of_counts	scan	0.038	0.15
 tuned	mean_of_means	scan	0.046	0.18
-tuned	min_max	scan	0.0029	0.012
+tuned	min_max	scan	0.0081	0.032
 tuned	not_exists_element	scan	0.046	0.18
 tuned	not_exists_in_table	scan	0.048	0.19
 tuned	one_day	either	1.1	4.3

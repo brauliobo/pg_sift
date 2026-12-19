@@ -15,8 +15,7 @@ node_init bc 0 "autovacuum = off
 sift.async_maintenance = off
 sift.test_create_format1 = off
 max_parallel_maintenance_workers = 2
-min_parallel_table_scan_size = 0
-sift.test_limits = 'par_range_granules=1'"
+min_parallel_table_scan_size = 0"
 node_start bc || bail "start failed"
 
 sql bc "CREATE EXTENSION pg_sift_test CASCADE" \

@@ -213,7 +213,7 @@ struct SiftF2Stage
 	pg_atomic_uint64 *shared_pool_used;
 	bool		parallel;
 	bool		direct_spill;
-	bool		keys_cover_order;	/* the row keys hold the sort cells and the address: an unkeyed spec has all-zero keys and orders by address */
+	bool		keys_cover_order;
 	SiftPartSpec key_spec;
 	SiftCellKind key_kinds[INDEX_MAX_KEYS];
 	uint16		key_order[INDEX_MAX_KEYS];
@@ -270,7 +270,7 @@ typedef struct StageSliceIter
 
 extern bool sift_stage_spilled(const SiftF2Stage *st, int part);
 extern const SiftF2StageSlice *sift_stage_next(const SiftF2Stage *st, StageSliceIter *it);
-extern int sift_f2_stage_collect_slices(const SiftF2Stage *st, int part_idx, SiftF2StageSlice **out, uint64 *total_rows_out);
+extern int sift_f2_stage_collect_slices(const SiftF2Stage *st, int part_idx, SiftF2StageSlice **out, uint64 *total_rows_out, uint64 *est_bytes_out);
 struct SiftF2UniqueOrdered;
 extern void sift_f2_stage_merge_partition(SiftF2Stage *st, SiftF2Build *bs, int part_idx, struct SiftF2UniqueOrdered *unique);
 extern int	sift_f2_stage_merge_fanin(const SiftF2Stage *st, const SiftF2StageSlice *slices, int k, bool any_spilled);

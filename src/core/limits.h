@@ -88,9 +88,6 @@
 	X(par_build_rows, "PAR_BUILD_ROWS", "col/f1/build_par.c", 150000, "rows", \
 	  "rows a participant of a parallel CREATE INDEX of a sift_col index takes at the least (a worker is launched for each further 150,000 rows of the table)", \
 	  "fewer workers are launched, down to the build of the leader alone: one segment", "max_parallel_maintenance_workers, the parallel_workers option of the table", 1) \
-	X(par_range_granules, "SIFT_BUILD_RANGE_MIN_GRANULES", "col/f2/build/int.h", 16, "granules", \
-	  "granules each key range of a parallel CREATE INDEX or REINDEX of a Format 2 sift_col index holds at the least (each range ends in one partial granule)", \
-	  "the build splits the keys into fewer ranges, down to one", "-", 1) \
 	X(pre_census_units, "-", "col/f1/rel_cache.c", 16, "units", \
 	  "units of each segment of an index whose pre-aggregate sections its census counts (spread over the segment)", \
 	  "the share of the units that hold a section is that of the units counted; a segment of fewer units is counted whole", "-", 1) \

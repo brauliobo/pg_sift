@@ -7,7 +7,6 @@ if [[ ${SIFT_FORMAT:-2} == 1 || -z ${SIFT_TESTING:-} ]]; then
 fi
 
 done_testing
-# a projection builds in parallel over the parts of its base: a small base that still splits into several key ranges
 node_init proj 0 "shared_preload_libraries = 'pg_sift'
 autovacuum = off
 max_worker_processes = 8
@@ -16,7 +15,7 @@ max_parallel_maintenance_workers = 2
 max_wal_size = '256MB'
 sift.async_maintenance = on
 sift.max_maint_workers = 2
-sift.test_limits = 'f2_granule_rows=1024,par_range_granules=1'
+sift.test_limits = 'f2_granule_rows=1024'
 statement_timeout = '60s'"
 node_start proj || bail "start failed"
 D=$(dir proj)

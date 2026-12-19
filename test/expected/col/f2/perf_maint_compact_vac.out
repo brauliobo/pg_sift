@@ -12,8 +12,7 @@ SET sift.async_maintenance = off;
 SET max_parallel_maintenance_workers = 0;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
--- small tables that still split into several key ranges in a parallel build
-SET sift.test_limits = 'f2_granule_rows=512,l0_slab_flush_rows=512,par_range_granules=1';
+SET sift.test_limits = 'f2_granule_rows=512,l0_slab_flush_rows=512';
 SET maintenance_work_mem = '2MB';
 -- 4a. Monotonic L1->L2 pass-through compaction + direct L1 writes + bounded WA <= 3.0.
 CREATE TABLE orders (

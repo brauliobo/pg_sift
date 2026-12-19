@@ -9,7 +9,6 @@
 #include "col/f2/build/stage_int.h"
 
 #define SIFT_STREAM_EXTENT_BLKS		1024	/* 8 MiB = SIFT_FSM_MAX_EXTENT */
-#define SIFT_STREAM_EXTENT_MIN_BLKS	8	/* the first extent of a part: the next ones double up to SIFT_STREAM_EXTENT_BLKS */
 #define SIFT_STREAM_STAGE_BYTES		(512 * 1024)
 
 static inline Size
@@ -22,7 +21,7 @@ typedef struct SiftPartStreamWriter SiftPartStreamWriter;
 
 extern SiftPartStreamWriter *sift_part_stream_begin(SiftF2Build *bs, int part_idx,
 													const SiftBuildSharedCodecs *shared,
-													uint64 est_rows);
+													uint64 est_rows, uint64 est_bytes);
 extern void sift_part_stream_set_epoch(SiftPartStreamWriter *w, uint32 flags);
 extern void sift_part_stream_push_cursor_row(SiftPartStreamWriter *w, StageSliceCursor *cur);
 extern SiftPartDesc sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_out, int *nended_out);

@@ -6,8 +6,6 @@ NOTICE:  installing required extension "pg_sift"
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 SET sift.test_create_format1 = off;
--- small tables that still split into several key ranges in a parallel build
-SET sift.test_limits = 'par_range_granules=1';
 SET sift.async_maintenance = off;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -185,7 +183,7 @@ t
 (1 row)
 DROP INDEX events_evict_idx;
 -- 1b-2. Tight-budget parallel overflow spill forcing multi-pass k > fanin reduction with bounded BufFileSeek count.
-SET sift.test_limits = 'f2_granule_rows=1024,par_range_granules=1';
+SET sift.test_limits = 'f2_granule_rows=1024';
 SET max_parallel_maintenance_workers = 2;
 SET maintenance_work_mem = '512kB';
 CREATE INDEX events_spill_idx ON events_spill USING sift_col (tenant_id, val, label, code)
@@ -213,7 +211,7 @@ f2_same
 same
 (1 row)
 DROP TABLE events_spill;
-SET sift.test_limits = 'par_range_granules=1';
+RESET sift.test_limits;
 -- 1c. Monotonic pre-ordered table (idx_bytes > mwm fast path: zero spill, zero staged chunks).
 CREATE TABLE events_mono (
 	tenant_id int,

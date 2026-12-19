@@ -270,7 +270,7 @@ sift_part_stream_push_cursor_row(SiftPartStreamWriter *w, StageSliceCursor *cur)
 		uint64		add_e = cur->cols[g].estart[r + 1] - cur->cols[g].estart[r];
 
 		sift_row_elems_fit(add_e);
-		need_flush |= rb->n > 0 && rb->nelem[g] + add_e > SIFT_GRANULE_ROWS;
+		need_flush |= rb->n > 0 && rb->nelem[g] + add_e > (uint64) grows;
 	}
 	if (rb->n > 0 && (need_flush || rb->n >= grows || w->gbuf_str_bytes + row_str > (uint64) sift_limit(granule_bytes_max, SIFT_GRANULE_BYTES_MAX)))
 		sift_stream_flush_granule(w);
@@ -412,7 +412,7 @@ sift_part_stream_push_cursor_row(SiftPartStreamWriter *w, StageSliceCursor *cur)
 }
 
 SiftPartStreamWriter *
-sift_part_stream_begin(SiftF2Build *bs, int part_idx, const SiftBuildSharedCodecs *shared, uint64 est_rows)
+sift_part_stream_begin(SiftF2Build *bs, int part_idx, const SiftBuildSharedCodecs *shared, uint64 est_rows, uint64 est_bytes)
 {
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 stream writer");
 	MemoryContext old = MemoryContextSwitchTo(cx);
@@ -441,7 +441,7 @@ sift_part_stream_begin(SiftF2Build *bs, int part_idx, const SiftBuildSharedCodec
 	for (int c = 0; c <= nc; c++)
 		buf_recycle(&w->chunk_bodies[c]);
 	buf_recycle(&w->granule_enc);
-	w->est_rows = est_rows;
+	w->est_pages = Max(UINT64CONST(64), SIFT_PAYLOAD_PAGES(est_bytes) + 64);
 	w->extlist_blk = InvalidBlockNumber;
 	w->hdr_blk = InvalidBlockNumber;
 
