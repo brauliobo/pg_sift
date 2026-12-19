@@ -1,0 +1,149 @@
+#!/usr/bin/env bash
+# Deletes a refresh absorbs into the summary: a later merge that drops only those rows hands the summary over with no
+# granule decoded, a merge that drops a delete the summary has not absorbed rebuilds what it changed, and every read
+# before and after the refresh and the merge matches the heap.
+. "${SIFT_REPO:?}/test/t/lib/common.bash"
+if [[ ${SIFT_FORMAT:-2} == 1 || -z ${SIFT_TESTING:-} ]]; then echo '1..0 # SKIP Format 2 testing only'; exit 0; fi
+plan 7
+node_init runs 0 "autovacuum = off
+sift.async_maintenance = off
+max_parallel_workers_per_gather = 0
+max_parallel_maintenance_workers = 0
+maintenance_work_mem = '128MB'"
+node_start runs || bail "start failed"
+
+# $1: table, $2: rows
+fixture_sql() {
+ cat <<SQL
+CREATE TABLE $1 AS
+SELECT i id,i m,date '2025-01-01'+i%31 AS day,i%5 kind,'v'||i%250 a,'v'||i%10 b,'v'||i%8 c,
+ i%17 x,i%19 y,jsonb_build_object('p',i%7,'q',i%9) scores FROM generate_series(1,$2) i;
+VACUUM (FREEZE,ANALYZE) $1;
+SET sift.test_limits='f2_granule_rows=128,rowbuf_rows=1024';
+CREATE INDEX $1_base ON $1 USING sift_col(id,m,day,kind,a,b,c,x,y,scores)
+ WITH(key_order='m,day',paths='scores.* float8',preagg='off',track_changes='ctid');
+SET sift.test_limits='f2_granule_rows=128';
+CREATE INDEX $1_rollup ON $1 USING sift_scope(m,day)
+ WITH(pairs='links(m,k) using direct',dims='kind,a,b,c',measures='x,y,scores.*: [2, 4]',refresh='manual');
+SQL
+}
+
+# $1: table, $2: label; the grouped reads of every key through the summary against the heap, and sift.check
+read_sql() {
+ echo "SELECT 'read','$2',pg_temp.matches('$1'),pg_temp.source('$1'),NOT EXISTS(SELECT FROM sift.check('$1_rollup',true));"
+}
+
+# $1: label; the work of the last sift.maintain
+work_sql() {
+ echo "SELECT 'work','$1',full_builds,metadata_swaps,exact_posting_hit_granules,granules_after_part_expand,granules,row_decodes
+ FROM sift._test_f2_scope_refresh_stats(false),sift._test_f2_scope_build_stats(false);"
+}
+
+# $1: table, $2: label; sift.maintain with its work and WAL
+maintain_sql() {
+ cat <<SQL
+SELECT * FROM sift._test_f2_scope_refresh_stats(true) \g /dev/null
+SELECT * FROM sift._test_f2_scope_build_stats(true) \g /dev/null
+SELECT pg_current_wal_insert_lsn() lsn \gset
+SELECT status FROM sift.maintain('$1_rollup') \g /dev/null
+SELECT 'wal','$2',pg_current_wal_insert_lsn()-:'lsn';
+$(work_sql "$2")
+SQL
+}
+
+# $1: seed; deletes, refreshes, merges and reads in an order the seed picks
+random_sql() {
+ local step op ids
+ RANDOM=$1
+ fixture_sql "mix$1" 8192
+ for step in {1..14}; do
+  op=$((RANDOM % 4))
+  case $op in
+   0) ids="$((RANDOM % 8192 + 1)),$((RANDOM % 8192 + 1)),$((RANDOM % 8192 + 1))"
+      echo "DELETE FROM mix$1 WHERE id IN ($ids); VACUUM mix$1;" ;;
+   1) echo "SELECT status FROM sift.maintain('mix$1_rollup') \g /dev/null" ;;
+   2) echo "SELECT sift.merge('mix$1_base',true) \g /dev/null" ;;
+   3) read_sql "mix$1" "seed $1 step $step" ;;
+  esac
+ done
+ read_sql "mix$1" "seed $1 end"
+}
+
+out=$(sql runs <<SQL
+CREATE EXTENSION pg_sift_test CASCADE;
+CREATE TABLE links(m int NOT NULL,k int NOT NULL,active bool NOT NULL);
+CREATE UNIQUE INDEX direct ON links(m,k) WHERE active;
+INSERT INTO links SELECT m,(m-1)/2048,true FROM generate_series(1,32768) m;
+VACUUM (FREEZE,ANALYZE) links;
+CREATE FUNCTION pg_temp.totals(t text) RETURNS jsonb LANGUAGE plpgsql AS \$\$
+DECLARE r jsonb;
+BEGIN
+ EXECUTE format('SELECT coalesce(jsonb_agg(g ORDER BY k,a),''[]'') FROM (SELECT l.k,f.a,count(*) n,sum(f.x) sx,sum(f.y) sy,
+  min(f.x) lo,max(f.y) hi,sum((f.scores->>''p'')::float8) sp FROM %I f JOIN links l ON l.m=f.m AND l.active GROUP BY l.k,f.a) g',t)
+  INTO r;
+ RETURN r;
+END \$\$;
+CREATE FUNCTION pg_temp.matches(t text) RETURNS bool LANGUAGE plpgsql AS \$\$
+DECLARE summary jsonb; heap jsonb;
+BEGIN
+ PERFORM set_config('sift.agg_force','on',true);
+ summary := pg_temp.totals(t);
+ PERFORM set_config('sift.agg_force','off',true);
+ PERFORM set_config('sift.enable_agg','off',true);
+ PERFORM set_config('sift.enable_scan','off',true);
+ heap := pg_temp.totals(t);
+ PERFORM set_config('sift.enable_agg','on',true);
+ PERFORM set_config('sift.enable_scan','on',true);
+ RETURN summary = heap;
+END \$\$;
+CREATE FUNCTION pg_temp.source(t text) RETURNS text LANGUAGE plpgsql AS \$\$
+DECLARE p jsonb;
+BEGIN
+ PERFORM set_config('sift.agg_force','on',true);
+ EXECUTE format('EXPLAIN (ANALYZE,TIMING OFF,COSTS OFF,FORMAT JSON) SELECT a,count(*),sum(y) FROM %I
+  WHERE m IN (SELECT m FROM links WHERE active AND k=0) GROUP BY a',t) INTO p;
+ PERFORM set_config('sift.agg_force','off',true);
+ RETURN jsonb_path_query_first(p,'\$.**."Scope Source"')#>>'{}';
+END \$\$;
+$(fixture_sql facts 32768)
+DELETE FROM facts WHERE id IN (1,8192,16384,32767);
+VACUUM facts;
+SELECT status FROM sift.maintain('facts_rollup') \g /dev/null
+$(read_sql facts deleted)
+$(maintain_sql facts absorb)
+$(read_sql facts absorbed)
+SELECT 'merged',sift.merge('facts_base',true) \g /dev/null
+$(read_sql facts merged)
+$(maintain_sql facts handoff)
+$(read_sql facts handed)
+SELECT 'covered',count(*),sum(rows) FROM sift.parts('facts_base');
+$(fixture_sql late 32768)
+DELETE FROM late WHERE id IN (1,8192);
+VACUUM late;
+SELECT status FROM sift.maintain('late_rollup') \g /dev/null
+$(maintain_sql late absorb)
+DELETE FROM late WHERE id IN (16384,32767);
+VACUUM late;
+$(read_sql late unabsorbed)
+SELECT 'merged',sift.merge('late_base',true) \g /dev/null
+$(read_sql late merged)
+$(maintain_sql late fallback)
+$(read_sql late rebuilt)
+$(random_sql 11)
+$(random_sql 23)
+$(random_sql 47)
+SQL
+) || bail "absorbed delete run failed"
+while read -r line; do diag "$line"; done <<<"$out"
+check "every read through the summary matches the heap and the summary verifies" awk -F'|' '
+ /^read\|/ {n++; if ($3 != "t" || $5 != "t") bad++} END {exit !(n >= 10 && bad == 0)}' <<<"$out"
+check "the reads of the deleted table use the stored summary" test "$(grep -c '^read|[a-z]*|t|Stored summary|' <<<"$out")" -ge 5
+check "the refresh absorbs four deletes with one pass over each of the four keys they change" awk -F'|' '
+ /^work\|absorb\|/ && !done {done=1; ok=($3==0 && $4==0 && $5==4 && $6==4*16 && $7==4*16+4 && $8==4*16)} END {exit !ok}' <<<"$out"
+check "the merge left a single covered generation" grep -Fxq 'covered|1|32764' <<<"$out"
+check "a merge of absorbed deletes hands the summary over with no granule decoded" awk -F'|' '
+ /^work\|handoff\|/ {ok=($3==0 && $4>=1 && $6==0 && $7==0 && $8==0)} END {exit !ok}' <<<"$out"
+check "a merge of a delete the summary has not absorbed rebuilds the granules it changed" awk -F'|' '
+ /^work\|fallback\|/ {ok=($3==0 && $7>0)} END {exit !ok}' <<<"$out"
+check "the deleted rows are out of every read" grep -Eq '^read\|handed\|t\|Stored summary\|t$' <<<"$out"
+finish

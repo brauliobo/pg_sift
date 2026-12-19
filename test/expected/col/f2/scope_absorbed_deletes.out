@@ -1,0 +1,10 @@
+\set ECHO none
+handoff|done
+deleted|t
+absorb|done
+absorbed|t|t
+merged|t
+merged|t
+handed|done
+handed|t|t
+visited|t|t
