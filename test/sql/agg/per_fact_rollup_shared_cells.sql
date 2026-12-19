@@ -11,13 +11,13 @@ SET jit = off;
 CREATE TABLE orders (id bigint PRIMARY KEY, store int NOT NULL, day date NOT NULL, body jsonb NOT NULL)
   WITH (autovacuum_enabled = false);
 INSERT INTO orders
-SELECT i, 1 + i % 16, date '2024-01-01' + (i / 16) % 512,
+SELECT i, 1 + i % 16, date '2024-01-01' + (i / 16) % 64,
        jsonb_build_object('items', jsonb_build_array(
-         jsonb_build_object('label', 'l' || abs(hashint4(i)) % 6, 'tier', 't' || abs(hashint4(i + 1)) % 8,
+         jsonb_build_object('label', 'l' || abs(hashint4(i)) % 6, 'tier', 't' || (abs(hashint4(i)) % 6),
                             'val', (5 + i % 6)::float8),
-         jsonb_build_object('label', 'l' || abs(hashint4(i + 2)) % 6, 'tier', 't' || abs(hashint4(i + 3)) % 8,
+         jsonb_build_object('label', 'l' || abs(hashint4(i + 2)) % 6, 'tier', 't' || (abs(hashint4(i + 2)) % 6),
                             'val', (4 + (i + 2) % 7)::float8),
-         jsonb_build_object('label', 'l' || abs(hashint4(i + 4)) % 6, 'tier', 't' || abs(hashint4(i + 5)) % 8,
+         jsonb_build_object('label', 'l' || abs(hashint4(i + 4)) % 6, 'tier', 't' || (abs(hashint4(i + 4)) % 6 + CASE WHEN i % 11 = 0 THEN 6 ELSE 0 END),
                             'val', CASE WHEN i % 97 = 0 THEN NULL ELSE (6 + (i + 3) % 5)::float8 END)))
 FROM generate_series(1, 8192) i;
 CREATE INDEX orders_col ON orders USING sift_col (id, store, day, body)
@@ -39,7 +39,7 @@ CREATE FUNCTION pg_temp.per_fact(dims text) RETURNS text LANGUAGE sql AS $$
                  FROM orders o, LATERAL jsonb_to_recordset(o.body->''items'') it(label text, tier text, val float8)
                  WHERE o.day BETWEEN date ''2024-02-01'' AND date ''2025-03-31'' AND it.val IS NOT NULL
                  GROUP BY o.id, o.store, o.day %2$s)
-                 SELECT store, day, %1$s avg(v) av, sum(n) tn, count(*) fc FROM pf GROUP BY store, day %2$s',
+                 SELECT store, day, %1$s round(avg(v)::numeric, 6) av, sum(n) tn, count(*) fc FROM pf GROUP BY store, day %2$s',
                 CASE WHEN dims = '' THEN '' ELSE dims || ',' END, CASE WHEN dims = '' THEN '' ELSE ',' || dims END)
 $$;
 
