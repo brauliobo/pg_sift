@@ -850,10 +850,10 @@ uninterned_cell(const SiftDerivedListBuild *b, uint32 ng, int c, int d, uint32 c
 	}
 	if (lo < b->nwriters)
 		w = b->writers[lo];
-	return psprintf("the %s writer of slot %u (%s) left key " INT64_FORMAT " in cube %d dimension %d, past the %zu codes of dictionary %d",
+	return psprintf("the %s writer of slot %u (%s) left key " INT64_FORMAT " in cube %d dimension %d, past the " UINT64_FORMAT " codes of dictionary %d",
 					paths[w.path], lo, w.path == LOOKUP_WRITER_COPY || w.path == LOOKUP_WRITER_REMAP ?
 					psprintf("source record part " UINT64_FORMAT " granule %u", w.src_part_gen, w.src_granule) : "base rows",
-					key, c, d, b->dict_entries[i].len / sizeof(SiftLookupDictEntry *), i);
+					key, c, d, (uint64) (b->dict_entries[i].len / sizeof(SiftLookupDictEntry *)), i);
 }
 
 static void

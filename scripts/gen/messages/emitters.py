@@ -41,7 +41,10 @@ def c_emitters():
             i = t.index('(', m.start())
             body = t[i + 1:call_end(t, i)]
             if m.group(1) == 'elog':
-                msg = c_text(split_args(body)[1]) or '?'
+                arg = split_args(body)[1].strip()
+                if arg == '__VA_ARGS__':
+                    continue
+                msg = c_text(arg) or '?'
                 detail = hint = ''
             else:
                 msg = part(body, 'errmsg')

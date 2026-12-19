@@ -83,7 +83,14 @@ typedef struct config_enum_entry SiftEnumEntry;
  * 54000 for a limit, 0A000 for an unsupported case, XX001/XX002 for damaged data, and says what to do about it.
  */
 #ifdef USE_ASSERT_CHECKING
-#define SIFT_INVARIANT(cond, ...)	Assert(cond)
+#define SIFT_INVARIANT(cond, ...) \
+	do { \
+		if (unlikely(!(cond))) \
+		{ \
+			elog(WARNING, __VA_ARGS__); \
+			Assert(false); \
+		} \
+	} while (0)
 #else
 #define SIFT_INVARIANT(cond, ...) \
 	do { \
