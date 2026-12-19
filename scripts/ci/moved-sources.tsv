@@ -1338,3 +1338,4 @@ src/col/f2/derived/build_budget.c	src/col/f2/derived/ledger.c	sift_derived_
 src/col/f2/cube/object_fit.c	src/col/f2/cube/object.c	
 src/col/f2/scope/map_leaf.h	src/col/f2/scope/map_meas.c	
 src/col/f2/scope/map_rows.c	src/col/f2/scope/map_meas.c	
+src/col/f2/l0/hot/	src/col/f2/l0/shard_io.c	hot_

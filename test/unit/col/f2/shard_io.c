@@ -3,7 +3,11 @@
  */
 #include "postgres.h"
 
-#include "col/f2/l0/shard_io.c"
+#include "col/f2/l0/hot/table.c"
+#include "col/f2/l0/hot/write.c"
+#include "col/f2/l0/hot/promote.c"
+#include "col/f2/l0/hot/flush.c"
+#include "col/f2/l0/hot/read.c"
 
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
@@ -470,7 +474,7 @@ test_failed_sync_restores_shard_holdoff(void)
 	lock_shards_calls = unlock_shards_calls = 0;
 	fail_read = true;
 	HOLD_INTERRUPTS();
-	shm_load_quiet(&t, &io, &entry, &rel, 1, 7);
+	hot_shm_load_quiet(&t, &io, &entry, &rel, 1, 7);
 	SIFT_CHECK(InterruptHoldoffCount == 1);
 	RESUME_INTERRUPTS();
 	fail_read = false;

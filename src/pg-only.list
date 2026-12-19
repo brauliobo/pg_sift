@@ -937,13 +937,13 @@ col/f2/l0/batch_codec.h
 col/f2/l0/flush.bounds.def
 col/f2/l0/group_commit.c
 col/f2/l0/group_commit.h
+col/f2/l0/hot/
 col/f2/l0/href.c
 col/f2/l0/href.h
 col/f2/l0/href_fetch.c
 col/f2/l0/href_fetch.h
 col/f2/l0/shard_dir.c
 col/f2/l0/shard_dir.h
-col/f2/l0/shard_io.c
 col/f2/l0/shard_retire.c
 col/f2/l0/slab.c
 col/f2/l0/slab.h

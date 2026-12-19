@@ -4497,6 +4497,14 @@ col/f2/l0/group_commit.c	callback	same_shard
 col/f2/l0/group_commit.c	callback loop	apply_batch
 col/f2/l0/group_commit.c	loop	sift_l0_gc_unlock_shards
 col/f2/l0/group_commit.c	loop*3	sift_l0_gc_lock_shards
+col/f2/l0/hot/flush.c	allocate	flush_shared
+col/f2/l0/hot/flush.c	callback	admit_hot_part
+col/f2/l0/hot/flush.c	loop	requeue_draining_flush
+col/f2/l0/hot/read.c	loop	sift_l0_hot_test_promote
+col/f2/l0/hot/read.c	read	sift_l0_slab_is_dir
+col/f2/l0/hot/table.c	loop	hot_unhold release_held
+col/f2/l0/hot/write.c	loop	hot_refs
+col/f2/l0/hot/write.c	loop*2	hot_batches
 col/f2/l0/href.c	allocate callback	dir_page dir_refs
 col/f2/l0/href.c	allocate callback loop	href_release
 col/f2/l0/href.c	allocate*2	dir_chain_read
@@ -4519,11 +4527,6 @@ col/f2/l0/href_fetch.c	loop read	pin_block
 col/f2/l0/href_fetch.c	read	sift_l0_href_chain_rows sift_l0_slab_is_href
 col/f2/l0/shard_dir.c	loop	alloc_shards count_successors dir_fresh fits_round place_pages place_round scan_batches scan_dir scan_pd_chain scan_slab_chain seal_targets set_results shm_install sift_l0_dir_promote sift_l0_hot_claim sift_l0_hot_find sift_l0_pd_add sift_l0_scan sift_l0_shard_apply
 col/f2/l0/shard_dir.c	loop*2	format_slabs note_flush seal_all sift_l0_hot_init
-col/f2/l0/shard_io.c	allocate	flush_shared
-col/f2/l0/shard_io.c	callback	admit_hot_part
-col/f2/l0/shard_io.c	loop	hot_refs release_held requeue_draining_flush sift_l0_hot_test_promote unhold
-col/f2/l0/shard_io.c	loop*2	hot_batches
-col/f2/l0/shard_io.c	read	sift_l0_slab_is_dir
 col/f2/l0/shard_retire.c	callback	release_page walk_total
 col/f2/l0/shard_retire.c	loop	legacy_pd_pages
 col/f2/l0/shard_retire.c	loop*2	sift_l0_dir_totals
