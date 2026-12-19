@@ -15,6 +15,7 @@
 #include "core/limits.h"
 #include "core/memtrack.h"
 #include "col/f2/cube/build_int.h"
+#include "col/f2/cube/kept.h"
 
 /* Sort by key, excluded runs first, then run ordinal. */
 #define MEMBER_PAGE (BLCKSZ / sizeof(uint64))
@@ -529,8 +530,8 @@ put_cube(StringInfo out, const SiftScopeCubeAcc *c)
 	len_close(out, at);
 }
 
-static void
-put_tables(StringInfo out, const SiftScopeCubeAcc *all, const SiftScopeMonthTable *months, const SiftScopeDayTable *days)
+void
+sift_key_tables_put(StringInfo out, const SiftScopeCubeAcc *all, const SiftScopeMonthTable *months, const SiftScopeDayTable *days)
 {
 	uint32		at;
 
@@ -585,9 +586,9 @@ put_key(const SiftScopeBuild *b, const KeyAcc *k, const NodeRec *nodes, uint32 n
 		appendBinaryStringInfo(out, nodes, sizeof(NodeRec) * nnodes);
 	if (extra != NULL)
 		appendBinaryStringInfo(out, extra, sizeof(NodeRec));
-	put_tables(out, &k->l2_all, &k->l2_months, &k->l2_days);
+	sift_key_tables_put(out, &k->l2_all, &k->l2_months, &k->l2_days);
 	if (k->excl != NULL)
-		put_tables(out, &k->excl->all, &k->excl->months, &k->excl->days);
+		sift_key_tables_put(out, &k->excl->all, &k->excl->months, &k->excl->days);
 	put_rings(out, k->ring, b->nrings);
 	put_mmap(out, &k->mmap);
 }
@@ -634,7 +635,7 @@ fold_cube(RawRd *r, SiftScopeCubeAcc *dst)
 }
 
 static void
-fold_tables(const SiftScopeBuild *b, RawRd *r, SiftScopeCubeAcc *all, SiftScopeMonthTable *months, SiftScopeDayTable *days)
+fold_tables(SiftScopeShape shape, RawRd *r, SiftScopeCubeAcc *all, SiftScopeMonthTable *months, SiftScopeDayTable *days)
 {
 	uint32		nmonths,
 				len;
@@ -649,11 +650,20 @@ fold_tables(const SiftScopeBuild *b, RawRd *r, SiftScopeCubeAcc *all, SiftScopeM
 
 		p = rd_blob(r, &len);
 		SIFT_INVARIANT(sift_scube_undump(p, len, &c), "scope build: a damaged month cube in a run record");
-		sift_smonth_merge_cube(months, b->spec.shape, month_id, &c, NULL);
+		sift_smonth_merge_cube(months, shape, month_id, &c, NULL);
 		sift_scube_free(&c);
 	}
 	p = rd_blob(r, &len);
 	SIFT_INVARIANT(sift_l1_days_read(p, len, days), "scope build: damaged days in a run record");
+}
+
+const char *
+sift_key_tables_fold(const char *p, const char *end, SiftScopeShape shape, SiftScopeCubeAcc *all, SiftScopeMonthTable *months, SiftScopeDayTable *days)
+{
+	RawRd		r = {p, end};
+
+	fold_tables(shape, &r, all, months, days);
+	return r.p;
 }
 
 static void
@@ -708,11 +718,11 @@ fold_key(SiftScopeBuild *b, KeyAcc *k, RawRd *r, const SiftScopeSection *l1_sec,
 	run_nodes = (SiftScopeSection) {.p = r->p, .len = (uint64) rk.nnodes * sizeof(NodeRec)};
 	SIFT_INVARIANT(run_nodes.len <= (uint64) (r->end - r->p), "scope build: damaged nodes in run");
 	r->p += run_nodes.len;
-	fold_tables(b, r, &k->l2_all, &k->l2_months, &k->l2_days);
+	fold_tables(b->spec.shape, r, &k->l2_all, &k->l2_months, &k->l2_days);
 	if (rk.has_excl)
 	{
 		sift_sbld_ensure_excl(b, k);
-		fold_tables(b, r, &k->excl->all, &k->excl->months, &k->excl->days);
+		fold_tables(b->spec.shape, r, &k->excl->all, &k->excl->months, &k->excl->days);
 	}
 	fold_rings(b, r, k);
 	fold_mmap(r, k, k->narrivals);

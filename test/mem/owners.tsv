@@ -3987,7 +3987,7 @@ col/f2/cube/build_run.c	allocate*2 loop	sift_sbld_key_new
 col/f2/cube/build_run.c	allocate*2 loop*2	run_write
 col/f2/cube/build_run.c	allocate*3	keys_grow sift_sbld_run_begin
 col/f2/cube/build_run.c	allocate*3 loop	cursors_open
-col/f2/cube/build_run.c	loop	cursors_min fold_tables put_mmap put_rings put_tables sift_sbld_runs_end
+col/f2/cube/build_run.c	loop	cursors_min fold_tables put_mmap put_rings sift_key_tables_put sift_sbld_runs_end
 col/f2/cube/build_run.c	loop write	member_merge member_write
 col/f2/cube/build_run.c	loop*2	fold_mmap fold_rings runs_merge_level sift_sbld_raw_next
 col/f2/cube/build_run.c	read	member_head sift_sbld_member_next
@@ -4127,6 +4127,7 @@ col/f2/cube/join_coal.c	allocate loop*3	sift_l1_encode_full
 col/f2/cube/join_coal.c	allocate*4 loop*4	sift_join_coal_fold_members
 col/f2/cube/join_coal.c	loop	sift_join_key_has_coalescible
 col/f2/cube/join_coal.c	loop*2	dayblocks_unpack_sec
+col/f2/cube/kept.c	allocate*5	sift_refresh_kept_load
 col/f2/cube/list_meas.c	loop*4	sift_scope_list_meas_write
 col/f2/cube/list_meas.c	loop*5	sift_scope_list_meas_read
 col/f2/cube/list_meas.h	loop	sift_scope_list_meas_slots

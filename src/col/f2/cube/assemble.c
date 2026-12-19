@@ -19,6 +19,7 @@
 #include "core/limits.h"
 #include "core/memtrack.h"
 #include "col/f2/cube/int.h"
+#include "col/f2/cube/kept.h"
 #include "col/f2/cube/mpost.h"
 #include "col/f2/cube/opt_stream.h"
 #include "col/f2/cube/emit_stream.h"
@@ -75,8 +76,9 @@ sift_plan_drops_ex(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec,
 		job->granules_after_key_expand += p->ndrop;
 	}
 #else
-	(void) job; (void) after_part_grans;
+	(void) after_part_grans;
 #endif
+	sift_refresh_kept_spool(job, p);
 }
 
 static bool
@@ -149,8 +151,7 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 	SiftScopePool entries_pool;
 	uint32		nentries = 0;
 	SiftEmit	em;
-	uint64		pool_inline = job->spec.pool_limit != 0 ? job->spec.pool_limit :
-		sift_scope_inline_pool_cap((uint64) sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 8, 1));
+	uint64		pool_inline = sift_refresh_pool_inline(&job->spec);
 
 	SIFT_INVARIANT(Max(job->spec.ntopk_rings, 1) == old->ntopk_rings, "scope refresh: %u rings against the %u of the object", job->spec.ntopk_rings, old->ntopk_rings);
 	SIFT_INVARIANT((job->spec.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) == (old->hdr.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) &&
@@ -358,10 +359,12 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 			const SiftScopeL2Root *f = sift_scope_l2_find(&fresh, pl->key, &(SiftScopeL2Root) {0});
 			const bool	same = o != NULL && o->scope_key == pl->key;
 			const uint32 o_ord = ik;
+			SiftKeyPlan kp = *pl;
 
 			if (same)
 				ik++;
 			ip++;
+			sift_refresh_kept_load(job, &kp);
 			if (same && f == NULL && pl->ndrop == 0)
 			{
 				sift_join_rec_copy_stream(st, old, o_ord, o, ref_fn, &sr);
@@ -369,7 +372,7 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 					sift_pcw_copy_key_filtered(&pcw, out_ord, old, o, o_ord, NULL, 0);
 				out_ord++;
 			}
-			else if (join_key_stream(st, job, &fresh, pl, same ? o_ord : UINT32_MAX, f, wide, ref_fn, &sr))
+			else if (join_key_stream(st, job, &fresh, &kp, same ? o_ord : UINT32_MAX, f, wide, ref_fn, &sr))
 			{
 				if (track_pcontrib)
 				{

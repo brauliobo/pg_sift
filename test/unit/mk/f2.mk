@@ -73,11 +73,11 @@ LIB_col/f2/cube/merge_perf = $(SCOPE_CUBE_MERGE) col/f2/scope/lz4file.c
 LIB_col/f2/cube/merge_mem = $(SCOPE_CUBE_MERGE)
 LIB_col/f2/cube/merge_par_off64 = $(SCOPE_CUBE_MERGE) col/f2/cube/delta.c
 LIB_col/f2/cube/merge_par = col/f2/cube/pairmap.c col/f2/cube/ent_month_read.c col/f2/cube/build_run.c
-LIB_col/f2/cube/int_bloom_delta = $(SCOPE_CUBE_MERGE) col/f2/cube/delta.c col/f2/cube/refresh.c col/f2/cube/dirty_sub.c
+LIB_col/f2/cube/int_bloom_delta = $(SCOPE_CUBE_MERGE) col/f2/cube/delta.c col/f2/cube/refresh.c col/f2/cube/kept.c col/f2/cube/dirty_sub.c
 LIB_col/f2/cube/join_refs = $(SCOPE_CUBE_MERGE)
 LIB_col/f2/cube/single_granule = $(SCOPE_CUBE_MERGE)
 LIB_col/f2/cube/bounds = $(SCOPE_CUBE_MERGE)
-LIB_col/f2/cube/refresh = $(SCOPE_CUBE_MERGE) col/f2/cube/delta.c col/f2/cube/refresh.c col/f2/cube/dirty_sub.c col/f2/cube/repair_plan.c col/f2/cube/assemble.c col/f2/cube/assemble_em.c col/f2/cube/pair_ckpt_cow.c
+LIB_col/f2/cube/refresh = $(SCOPE_CUBE_MERGE) col/f2/cube/delta.c col/f2/cube/refresh.c col/f2/cube/kept.c col/f2/cube/dirty_sub.c col/f2/cube/repair_plan.c col/f2/cube/assemble.c col/f2/cube/assemble_em.c col/f2/cube/pair_ckpt_cow.c
 LIB_col/f2/cube/part_refresh = $(LIB_col/f2/cube/refresh)
 
 LIB_col/f2/delvec_preagg_keystore = core/par/arena.c col/f2/preagg/plan.c $(PREAGG_BUILD) col/f2/preagg/v2_read.c col/f2/preagg/elem.c col/f2/preagg/decl.c col/f2/preagg/delta.c col/f2/del/delvec_delta.c col/f2/del/delvec_write.c col/f2/del/delvec.c col/f2/del/delvec_append.c col/f2/del/delvec_v2.c col/keystore/run.c col/f1/dict/dict.c col/f1/dict/order.c col/f1/dict/parse.c col/f1/dict/serialize.c col/f1/enc/enc.c col/compress.c core/f2/fsm/release_guard.c
@@ -110,12 +110,12 @@ AUTOSTUB += col/f2/scope/pack
 LIB_col/f2/scope/pack = col/f2/scope/chunk_em.c col/f2/scope/chunk_plane_spans.c col/f2/scope/chunk_pack.c col/f2/scope/chunk_part.c col/f2/scope/chunk_tree.c col/f2/scope/pack_par.c $(SCOPE_CUBE_BASE) col/f2/cube/build_run.c col/f2/scope/chunk_cow.c col/f2/scope/cow.c core/errctx.c
 
 LIB_col/f2/scope/subchunk_cache = col/f2/scope/chunk_em.c col/f2/scope/chunk_plane_spans.c col/f2/scope/chunk_pack.c col/f2/scope/chunk_part.c col/f2/scope/pack_par.c $(SCOPE_CUBE_BASE) col/f2/cube/join.c col/f2/cube/join_coal.c col/f2/scope/chunk_cow.c col/f2/scope/cow.c core/errctx.c
-LIB_col/f2/scope/chunk_reuse = col/f2/scope/chunk_em.c col/f2/scope/chunk_plane_spans.c col/f2/scope/chunk_part.c col/f2/scope/chunk_tree.c $(SCOPE_CUBE_MERGE) col/f2/cube/refresh.c col/f2/cube/dirty_sub.c col/f2/cube/repair_plan.c col/f2/cube/assemble.c col/f2/cube/assemble_em.c col/f2/cube/pair_ckpt_cow.c col/f2/scope/chunk_cow.c col/f2/scope/cow.c core/errctx.c
+LIB_col/f2/scope/chunk_reuse = col/f2/scope/chunk_em.c col/f2/scope/chunk_plane_spans.c col/f2/scope/chunk_part.c col/f2/scope/chunk_tree.c $(SCOPE_CUBE_MERGE) col/f2/cube/refresh.c col/f2/cube/kept.c col/f2/cube/dirty_sub.c col/f2/cube/repair_plan.c col/f2/cube/assemble.c col/f2/cube/assemble_em.c col/f2/cube/pair_ckpt_cow.c col/f2/scope/chunk_cow.c col/f2/scope/cow.c core/errctx.c
 
 TESTS += col/f2/scope/chunk_part_4gb
 AUTOSTUB += col/f2/scope/chunk_part_4gb
 XFLAGS_col/f2/scope/chunk_part_4gb = -D_GNU_SOURCE -Wno-unused-function
-LIB_col/f2/scope/chunk_part_4gb = col/f2/scope/chunk_em.c col/f2/scope/chunk_plane_spans.c col/f2/scope/chunk_part.c col/f2/scope/chunk_tree.c $(SCOPE_CUBE_BUILD) col/f2/cube/refresh.c col/f2/cube/dirty.c col/f2/cube/dirty_sub.c col/f2/cube/repair_plan.c col/f2/cube/assemble.c col/f2/cube/assemble_em.c col/f2/cube/pair_ckpt_cow.c col/f2/scope/chunk_cow.c col/f2/scope/cow.c core/errctx.c
+LIB_col/f2/scope/chunk_part_4gb = col/f2/scope/chunk_em.c col/f2/scope/chunk_plane_spans.c col/f2/scope/chunk_part.c col/f2/scope/chunk_tree.c $(SCOPE_CUBE_BUILD) col/f2/cube/refresh.c col/f2/cube/kept.c col/f2/cube/dirty.c col/f2/cube/dirty_sub.c col/f2/cube/repair_plan.c col/f2/cube/assemble.c col/f2/cube/assemble_em.c col/f2/cube/pair_ckpt_cow.c col/f2/scope/chunk_cow.c col/f2/scope/cow.c core/errctx.c
 
 LIB_col/f2/build_summary = col/f2/build/p1_summary.c col/f2/build/p1_codecs.c
 LIB_col/f2/build_stage_perf = col/f2/build/p1_summary.c col/f2/build/p1_codecs.c col/f2/build/stage_slice.c col/f2/build/stage_cursor.c col/compress.c col/f2/key/enc.c core/range.c

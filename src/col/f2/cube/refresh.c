@@ -9,6 +9,7 @@
 #include "core/memtrack.h"
 #include "core/popcount.h"
 #include "col/f2/cube/int.h"
+#include "col/f2/cube/kept.h"
 #include "col/f2/cube/native_v3.h"
 #include "col/f2/cube/mpost.h"
 #include "col/f2/cube/pair_ckpt.h"
@@ -305,36 +306,36 @@ pass_list(const SiftKeyPlan *plans, uint32 nplans, uint32 total_granules, uint32
 }
 
 static void
-free_plans(SiftKeyPlan *plans, uint32 nplans)
+free_plans(SiftRefreshJob *job)
 {
-	for (uint32 i = 0; plans != NULL && i < nplans; i++)
+	for (uint32 i = 0; job->plans != NULL && i < job->nplans; i++)
 	{
-		if (plans[i].kept_cube != NULL) { sift_scube_free(plans[i].kept_cube); pfree(plans[i].kept_cube); }
-		if (plans[i].kept_months != NULL) { sift_smonth_free(plans[i].kept_months); pfree(plans[i].kept_months); }
-		if (plans[i].kept_days != NULL) { sift_sday_free(plans[i].kept_days); pfree(plans[i].kept_days); }
-		if (plans[i].kept_excl != NULL) { sift_scube_free(&plans[i].kept_excl->all); sift_smonth_free(&plans[i].kept_excl->months); sift_sday_free(&plans[i].kept_excl->days); pfree(plans[i].kept_excl); }
-		if (plans[i].patched_nodes != NULL)
+		SiftKeyPlan *p = &job->plans[i];
+
+		sift_plan_free_kept(p);
+		if (p->patched_nodes != NULL)
 		{
-			for (uint32 j = 0; plans[i].old != NULL && j < plans[i].old->l1_count; j++)
-				if (plans[i].patched_nodes[j].block != NULL)
-					pfree((void *) plans[i].patched_nodes[j].block);
-			pfree(plans[i].patched_nodes);
+			for (uint32 j = 0; p->old != NULL && j < p->old->l1_count; j++)
+				if (p->patched_nodes[j].block != NULL)
+					pfree((void *) p->patched_nodes[j].block);
+			pfree(p->patched_nodes);
 		}
-		if (plans[i].dirty_refs != NULL) pfree(plans[i].dirty_refs);
-		if (plans[i].dirty_node != NULL) pfree(plans[i].dirty_node);
-		if (plans[i].drop != NULL) pfree(plans[i].drop);
-		if (plans[i].dead_slices != NULL) pfree(plans[i].dead_slices);
-		if (plans[i].mask != NULL) pfree(plans[i].mask);
-		if (plans[i].rebuilt_parts != NULL) pfree(plans[i].rebuilt_parts);
-		if (plans[i].patched_pcontrib != NULL)
+		if (p->dirty_refs != NULL) pfree(p->dirty_refs);
+		if (p->dirty_node != NULL) pfree(p->dirty_node);
+		if (p->drop != NULL) pfree(p->drop);
+		if (p->dead_slices != NULL) pfree(p->dead_slices);
+		if (p->mask != NULL) pfree(p->mask);
+		if (p->rebuilt_parts != NULL) pfree(p->rebuilt_parts);
+		if (p->patched_pcontrib != NULL)
 		{
-			for (uint32 j = 0; j < plans[i].npatched_pcontrib; j++)
-				if (plans[i].patched_pcontrib[j].bytes != NULL)
-					pfree(plans[i].patched_pcontrib[j].bytes);
-			pfree(plans[i].patched_pcontrib);
+			for (uint32 j = 0; j < p->npatched_pcontrib; j++)
+				if (p->patched_pcontrib[j].bytes != NULL)
+					pfree(p->patched_pcontrib[j].bytes);
+			pfree(p->patched_pcontrib);
 		}
 	}
-	if (plans != NULL) pfree(plans);
+	if (job->plans != NULL) pfree(job->plans);
+	sift_scpool_close(&job->kept);
 }
 
 static void
@@ -362,6 +363,7 @@ sift_scope_refresh_dirty(const SiftScopeMeta *old, const SiftScopeBuildSpec *spe
 		job.part_phys_first = palloc0(sizeof(uint32) * Max(old->hdr.nparts, 1));
 	}
 	sift_v3_copy_parts(old, job.parts, job.part_ids, job.part_phys_first);
+	sift_refresh_kept_init(&job, spec);
 	granules_hit(old, job.parts, job.part_ids, old->hdr.nparts, dirty, ndirty, src, (spec->flags & SIFT_SMETA_CODED_MEM) != 0, hits);
 	job.plans = palloc0(sizeof(SiftKeyPlan) * Max(ndirty, 1));
 	for (uint32 k = 0; k < ndirty; k++)
@@ -393,7 +395,7 @@ sift_scope_refresh_dirty(const SiftScopeMeta *old, const SiftScopeBuildSpec *spe
 #endif
 	sift_spm_free(job.sub);
 	pfree(pass);
-	free_plans(job.plans, job.nplans);
+	free_plans(&job);
 	pfree(job.parts);
 	if (job.part_ids != NULL) pfree(job.part_ids);
 	if (job.part_phys_first != NULL) pfree(job.part_phys_first);
@@ -683,6 +685,7 @@ prepare_part_swap(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, Sift
 	job->total_granules = (uint32) total64;
 	job->all_lo = (uint32) old->hdr.total_granules;
 	job->all_hi = (uint32) total64;
+	sift_refresh_kept_init(job, spec);
 	*retired_out = retired;
 	*nretired_out = nretired;
 	return true;
@@ -737,7 +740,7 @@ finish_part_swap_job(SiftRefreshJob *job, const SiftScopeMeta *old, const SiftSc
 	}
 	sift_spm_free(job->sub);
 	pfree(pass);
-	free_plans(job->plans, job->nplans);
+	free_plans(job);
 	free_part_swap_arrays(job);
 	if (job->changed != NULL) pfree(job->changed);
 	if (!rebuild && spec->dirty_keys_out != NULL)

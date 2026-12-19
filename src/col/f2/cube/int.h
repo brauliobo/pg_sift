@@ -581,15 +581,14 @@ typedef struct SiftKeyPlan
 	uint64	   *dirty_refs;		/* for each node of old: bit q set if ref q goes */
 	SiftKeyNodeRec *patched_nodes;
 	uint32	   *drop;			/* ascending: the granules of the nodes that go */
-	uint32		ndrop;
 	uint32	   *dead_slices;
-	uint32		ndead;
 	uint32	   *mask;			/* ascending: the granules of the rebuild (the drop list, and the granules that hold a member that came in) */
-	uint32		nmask;
+	uint32		ndrop, ndead, nmask, kept_len;
 	SiftScopeCubeAcc *kept_cube;
 	SiftScopeMonthTable *kept_months;
 	SiftScopeDayTable *kept_days;
 	SiftKeyExcl *kept_excl;
+	uint64		kept_off;		/* the kept tables in the kept pool of the job, until the key loop reads them back */
 	uint64	   *rebuilt_parts;	/* sorted unique base partition ids dropped/rebuilt for this key */
 	uint32		nrebuilt_parts, npatched_pcontrib;
 	SiftPatchedPartContrib *patched_pcontrib;
@@ -621,6 +620,7 @@ typedef struct SiftRefreshJob
 	uint64	   *dirty_part_ids;	/* sorted unique base partition ids being rebuilt (NULL on legacy) */
 	uint32		ndirty_part_ids;
 	uint64		sub_granules;
+	SiftScopePool kept;			/* the kept tables of plans, charged to the pool budget of spec and spilled past it */
 #ifdef SIFT_TESTING
 	uint64		exact_posting_hit_granules, granules_after_part_expand, granules_after_key_expand, em_repair_rows;
 #endif
