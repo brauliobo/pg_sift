@@ -16,8 +16,8 @@ CREATE FUNCTION pg_temp.ledger_work(OUT pages bigint, OUT records bigint)
 CREATE TEMP TABLE runs (n serial, label text, wal bigint, more bool, busy bool);
 CREATE TEMP TABLE work (label text, claims bigint, decoded bigint, payload bigint, pages bigint, records bigint,
     wal bigint, blocks bigint, findings bigint);
-CREATE PROCEDURE pg_temp.claim(text, int) LANGUAGE sql AS $$
-    INSERT INTO runs (label, wal, more, busy) SELECT $1, s.wal, s.more, s.busy FROM pg_temp.step('totals', 10, $2) s
+CREATE PROCEDURE pg_temp.claim(text, int, text DEFAULT 'totals') LANGUAGE sql AS $$
+    INSERT INTO runs (label, wal, more, busy) SELECT $1, s.wal, s.more, s.busy FROM pg_temp.step($3::regclass, 10, $2) s
     WHERE coalesce((SELECT more FROM runs WHERE label = $1 ORDER BY n DESC LIMIT 1), true);
 $$;
 CREATE FUNCTION pg_temp.record(text) RETURNS void LANGUAGE sql AS $$
@@ -102,6 +102,22 @@ SELECT 'one source', count(*) FROM sift._test_f2_parts('events_col', 1, NULL);
 SELECT format('CALL pg_temp.claim(%L, %s)', 'one source', :loose) FROM generate_series(1, 80) \gexec
 SELECT pg_temp.record('one source') \g /dev/null
 SELECT 'one source parity', pg_temp.parity();
+DROP TABLE events;
+
+-- A second index checkpoints before every source merges into one, and resumes after the first index caught up.
+\ir test/common/sql/col/f2/derived_refresh_fixture.sql
+CREATE INDEX later ON events USING sift_preagg (item_id, date_trunc('month', day::timestamp), category)
+    WITH (granularity = 'granule', unnest = 'scores.*', measures = 'avg(value), count(distinct id)', refresh = 'manual');
+DELETE FROM events WHERE id % 10000 IN (128, 1152);
+VACUUM (FREEZE, ANALYZE) events;
+SELECT format('CALL pg_temp.claim(%L, %s, %L)', 'later', :tight, 'later') FROM generate_series(1, 6) \gexec
+SELECT 'later resumes', bool_and(more), count(*) FROM runs WHERE label = 'later';
+SELECT pg_temp.merge(true) \g /dev/null
+SELECT format('CALL pg_temp.claim(%L, %s)', 'first', :loose) FROM generate_series(1, 80) \gexec
+SELECT format('CALL pg_temp.claim(%L, %s, %L)', 'later', :loose, 'later') FROM generate_series(1, 80) \gexec
+SELECT 'later findings', (SELECT count(*) FROM sift.check('later', true)), (SELECT count(*) FROM sift.check('totals', true));
+DROP INDEX totals;
+SELECT 'later parity', pg_temp.parity();
 DROP TABLE events;
 
 SELECT label, NOT bool_or(busy), NOT (array_agg(more ORDER BY n DESC))[1] FROM runs GROUP BY label ORDER BY label;

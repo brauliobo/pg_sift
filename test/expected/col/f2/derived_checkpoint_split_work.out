@@ -5,6 +5,11 @@ split parity|0
 new source parity|0
 one source|1
 one source parity|0
+later resumes|t|6
+later findings|0|0
+later parity|0
+first|t|t
+later|t|t
 new source|t|t
 one source|t|t
 single|t|t
