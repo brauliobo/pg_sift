@@ -171,6 +171,103 @@ sift_f2s_absorb(SiftF2ScopeParts *p, Relation rel, const SiftF2PartDiff *diff, S
 	return NULL;
 }
 
+/* The summary the parts are read for, and the deleted rows it leaves out */
+void
+sift_f2s_parts_meta(SiftF2ScopeParts *p, const SiftScopeMeta *meta)
+{
+	MemoryContext old = MemoryContextSwitchTo(GetMemoryChunkContext(p));
+	SiftScopeAbsorbed *a = NULL;
+
+	sift_phase_visit(sift_resource_id(scope_read_overlay, f2s_parts_meta_visits, count));
+	if (meta->absorbed.len > 0)
+	{
+		a = palloc(sizeof(*a));
+		sift_scope_absorbed_read(&meta->absorbed, a);
+	}
+	MemoryContextSwitchTo(old);
+	p->meta = meta;
+	p->absorbed = p->absorbed_old = a;
+}
+
+const uint16 *
+sift_f2s_absorbed_rows(const SiftF2ScopeParts *p, const SiftF2ScopeSlot *s, uint32 g, uint32 *n)
+{
+	return sift_scope_absorbed_rows(p->view_old ? p->absorbed_old : p->absorbed, s->part_gen, g, n);
+}
+
+/* rows (ascending) less the deleted rows the summary no longer counts: those are not in its cubes to be taken out */
+uint32
+sift_f2s_without_absorbed(const SiftF2ScopeParts *p, const SiftF2ScopeSlot *s, uint32 g, uint16 *rows, uint32 n)
+{
+	uint32		na,
+				w = 0;
+	const uint16 *a = sift_f2s_absorbed_rows(p, s, g, &na);
+
+	sift_phase_visit(sift_resource_id(scope_read_overlay, f2s_without_absorbed_visits, count));
+	for (uint32 i = 0, j = 0; i < n; i++)
+	{
+		while (j < na && a[j] < rows[i])
+			j++;
+		if (j == na || a[j] != rows[i])
+			rows[w++] = rows[i];
+	}
+	return w;
+}
+
+/* The deleted rows of the selection that the summary leaves out belong to no cube */
+void
+sift_f2s_exclude_absorbed(const SiftF2ScopeParts *p, const SiftF2ScopeSlot *s, uint32 g, const uint16 *at, uint32 n, SiftScopeRows *r)
+{
+	uint32		na;
+	const uint16 *a = sift_f2s_absorbed_rows(p, s, g, &na);
+	uint8	   *ex = (uint8 *) r->excluded;
+
+	sift_phase_visit(sift_resource_id(scope_read_overlay, f2s_exclude_absorbed_visits, count));
+	if (na == 0)
+		return;
+	if (ex == NULL)
+		r->excluded = ex = palloc0(Max(n, 1));
+	for (uint32 i = 0; i < n; i++)
+		if (sift_f2s_has_row(a, na, at != NULL ? at[i] : i))
+			ex[i] = 1;
+}
+
+/* The rows as the summary a refresh replaces counts them: the source with the old view of the absorbed rows */
+#define OLD_VIEW(p, call) do { SiftF2ScopeParts *op = (p); op->view_old = true; call; op->view_old = false; } while (0)
+
+static void
+old_head(void *arg, uint32 gidx, SiftScopeGranHead *h)
+{
+	OLD_VIEW(arg, sift_f2s_source(arg).head(arg, gidx, h));
+}
+
+static void
+old_cube(void *arg, uint32 gidx, SiftScopeGranCube *c)
+{
+	OLD_VIEW(arg, sift_f2s_source(arg).cube(arg, gidx, c));
+}
+
+static void
+old_rows(void *arg, uint32 gidx, SiftScopeRows *r, const SiftScopeDictMap **map)
+{
+	OLD_VIEW(arg, sift_f2s_source(arg).rows(arg, gidx, r, map));
+}
+
+SiftScopeGranSource
+sift_f2s_old_source(SiftF2ScopeParts *p)
+{
+	return (SiftScopeGranSource) {p, old_head, old_cube, NULL, old_rows, NULL, sift_f2s_member_mask};
+}
+
+uint32
+sift_f2s_absorbed_count(const SiftF2ScopeParts *p, const SiftF2ScopeSlot *s, uint32 g)
+{
+	uint32		n;
+
+	(void) sift_f2s_absorbed_rows(p, s, g, &n);
+	return n;
+}
+
 typedef struct AbsorbedPart
 {
 	uint64		gen;

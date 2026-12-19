@@ -9,7 +9,6 @@
 
 #include "col/f2/del/delvec.h"
 #include "col/f2/col_delta/idx.h"
-#include "col/f2/cube/absorbed.h"
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/probe.h"
 #include "col/f2/preagg/v2.h"
@@ -511,49 +510,6 @@ nonnull_rows(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, uint16 *out)
 	return n;
 }
 
-/* The summary the parts are read for, and the deleted rows it leaves out */
-void
-sift_f2s_parts_meta(SiftF2ScopeParts *p, const SiftScopeMeta *meta)
-{
-	MemoryContext old = MemoryContextSwitchTo(GetMemoryChunkContext(p));
-	SiftScopeAbsorbed *a = NULL;
-
-	sift_phase_visit(sift_resource_id(scope_read_overlay, f2s_parts_meta_visits, count));
-	if (meta->absorbed.len > 0)
-	{
-		a = palloc(sizeof(*a));
-		sift_scope_absorbed_read(&meta->absorbed, a);
-	}
-	MemoryContextSwitchTo(old);
-	p->meta = meta;
-	p->absorbed = p->absorbed_old = a;
-}
-
-const uint16 *
-sift_f2s_absorbed_rows(const SiftF2ScopeParts *p, const SiftF2ScopeSlot *s, uint32 g, uint32 *n)
-{
-	return sift_scope_absorbed_rows(p->view_old ? p->absorbed_old : p->absorbed, s->part_gen, g, n);
-}
-
-/* rows (ascending) less the deleted rows the summary no longer counts: those are not in its cubes to be taken out */
-static uint32
-without_absorbed(const SiftF2ScopeParts *p, const SiftF2ScopeSlot *s, uint32 g, uint16 *rows, uint32 n)
-{
-	uint32		na,
-				w = 0;
-	const uint16 *a = sift_f2s_absorbed_rows(p, s, g, &na);
-
-	sift_phase_visit(sift_resource_id(scope_read_overlay, without_absorbed_visits, count));
-	for (uint32 i = 0, j = 0; i < n; i++)
-	{
-		while (j < na && a[j] < rows[i])
-			j++;
-		if (j == na || a[j] != rows[i])
-			rows[w++] = rows[i];
-	}
-	return w;
-}
-
 static uint32
 granule_excl_mode(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 **rows, bool for_summary)
 {
@@ -601,7 +557,7 @@ granule_excl_mode(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint1
 		memcpy(gone + SIFT_GRANULE_ROWS, gone, x->n * sizeof(uint16));
 	}
 	if (for_summary)
-		x->n = without_absorbed(p, s, g, gone + SIFT_GRANULE_ROWS, x->n);
+		x->n = sift_f2s_without_absorbed(p, s, g, gone + SIFT_GRANULE_ROWS, x->n);
 	if (x->rows != NULL)
 		pfree(x->rows);
 	x->rows = MemoryContextAlloc(GetMemoryChunkContext(p), Max(x->n, 1) * sizeof(uint16));

@@ -546,6 +546,11 @@ extern uint32 sift_f2s_granule_gone(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uin
 extern void sift_f2s_parts_meta(SiftF2ScopeParts *p, const SiftScopeMeta *meta);
 extern const uint16 *sift_f2s_absorbed_rows(const SiftF2ScopeParts *p, const SiftF2ScopeSlot *s, uint32 g, uint32 *n);
 extern SiftScopeGranSource sift_f2s_old_source(SiftF2ScopeParts *p);
+extern uint32 sift_f2s_absorbed_count(const SiftF2ScopeParts *p, const SiftF2ScopeSlot *s, uint32 g);
+/* rows (ascending, n of them) less the deleted rows the summary no longer counts: those are not in its cubes to be taken out */
+extern uint32 sift_f2s_without_absorbed(const SiftF2ScopeParts *p, const SiftF2ScopeSlot *s, uint32 g, uint16 *rows, uint32 n);
+/* The deleted rows of the selection (at[0..n), all rows when NULL) that the summary leaves out belong to no cube */
+extern void sift_f2s_exclude_absorbed(const SiftF2ScopeParts *p, const SiftF2ScopeSlot *s, uint32 g, const uint16 *at, uint32 n, SiftScopeRows *r);
 
 /* f2_scope_over.c: the rows a summary lacks or counts too many, for the snapshot */
 extern uint32 sift_f2s_unseen_rows(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, uint16 *rows, uint32 n);

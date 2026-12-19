@@ -211,24 +211,6 @@ decode_member_col(const SiftF2ScopeCfg *sc, const SiftF2ScopeSlot *s, uint32 g, 
 	return sc->mem != NULL ? sift_f2s_mem_ints(sc->mem, v, sc->member_leaf, sel.at, sel.n, nulls) : col_ints(v, sc->member_leaf, sel, nulls);
 }
 
-/* The deleted rows of the selection that the summary leaves out belong to no cube */
-static void
-exclude_absorbed(const SiftF2ScopeParts *p, const SiftF2ScopeSlot *s, uint32 g, RowSel sel, SiftScopeRows *r)
-{
-	uint32		na;
-	const uint16 *a = sift_f2s_absorbed_rows(p, s, g, &na);
-	uint8	   *ex = (uint8 *) r->excluded;
-
-	sift_phase_visit(sift_resource_id(scope_read_overlay, exclude_absorbed_visits, count));
-	if (na == 0)
-		return;
-	if (ex == NULL)
-		r->excluded = ex = palloc0(Max(sel.n, 1));
-	for (uint32 i = 0; i < sel.n; i++)
-		if (sift_f2s_has_row(a, na, sel.at != NULL ? sel.at[i] : i))
-			ex[i] = 1;
-}
-
 static void
 decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, uint32 nat, uint32 need, uint32 dflags, SiftScopeRows *r)
 {
@@ -269,7 +251,7 @@ decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, 
 	}
 	else if (want_filter && !s->map->missing_null[p->excl_leaf])
 		r->excluded = memset(palloc(Max(sel.n, 1)), 1, Max(sel.n, 1));
-	exclude_absorbed(p, s, g, sel, r);
+	sift_f2s_exclude_absorbed(p, s, g, sel.at, sel.n, r);
 	if (p->predicate != NULL && !sift_f2s_predicate_filter(p, s, &gv.v, at, r))
 	{
 		if (batch)
@@ -368,8 +350,7 @@ src_head(void *arg, uint32 gidx, SiftScopeGranHead *h)
 	SiftF2ScopeSlot *s = sift_f2s_slot_of(p, gidx, &g);
 	SiftZone	z = sift_f2s_slot_zone(p, s, p->sc->member_leaf, g);
 
-	*h = (SiftScopeGranHead) {.nrows = sift_f2s_slot_gdesc(p, s, g)->nrows,.member = zone_of(&z, 1)};
-	(void) sift_f2s_absorbed_rows(p, s, g, &h->nabsorbed);
+	*h = (SiftScopeGranHead) {.nrows = sift_f2s_slot_gdesc(p, s, g)->nrows,.member = zone_of(&z, 1),.nabsorbed = sift_f2s_absorbed_count(p, s, g)};
 	if (p->sc->time_leaf >= 0)
 	{
 		z = sift_f2s_slot_zone(p, s, p->sc->time_leaf, g);
@@ -396,7 +377,6 @@ src_cube(void *arg, uint32 gidx, SiftScopeGranCube *c)
 	SiftF2ScopeSlot	   *s = sift_f2s_slot_of(p, gidx, &g);
 	MemoryContext p_cx = GetMemoryChunkContext(p);
 	MemoryContext old_cx = MemoryContextSwitchTo(p_cx);
-	uint32		nabsorbed;
 
 #ifdef SIFT_TESTING
 	if (p->build != NULL && p->pm != NULL && !sift_scope_build_em_live(p->build))
@@ -420,7 +400,7 @@ src_cube(void *arg, uint32 gidx, SiftScopeGranCube *c)
 		sift_sday_init(&p->days);
 		p->cube_live = true;
 	}
-	if (sift_f2s_absorbed_rows(p, s, g, &nabsorbed) == NULL && sift_f2s_preagg_single_day(p, s, g, &p->all, &p->months, &p->days))
+	if (sift_f2s_absorbed_count(p, s, g) == 0 && sift_f2s_preagg_single_day(p, s, g, &p->all, &p->months, &p->days))
 	{
 		MemoryContextSwitchTo(old_cx);
 		*c = (SiftScopeGranCube) {.all = &p->all,.months = &p->months,.days = &p->days};
@@ -660,33 +640,6 @@ sift_f2s_source(SiftF2ScopeParts *p)
 	return (SiftScopeGranSource) {p, src_head, src_cube, src_tail_ring, src_rows, src_runs, sift_f2s_member_mask};
 }
 
-/* The rows as the summary a refresh replaces counts them */
-#define OLD_VIEW(p, call) do { SiftF2ScopeParts *op = (p); op->view_old = true; call; op->view_old = false; } while (0)
-
-static void
-old_head(void *arg, uint32 gidx, SiftScopeGranHead *h)
-{
-	OLD_VIEW(arg, src_head(arg, gidx, h));
-}
-
-static void
-old_cube(void *arg, uint32 gidx, SiftScopeGranCube *c)
-{
-	OLD_VIEW(arg, src_cube(arg, gidx, c));
-}
-
-static void
-old_rows(void *arg, uint32 gidx, SiftScopeRows *r, const SiftScopeDictMap **map)
-{
-	OLD_VIEW(arg, src_rows(arg, gidx, r, map));
-}
-
-SiftScopeGranSource
-sift_f2s_old_source(SiftF2ScopeParts *p)
-{
-	return (SiftScopeGranSource) {p, old_head, old_cube, NULL, old_rows, NULL, sift_f2s_member_mask};
-}
-
 /* The entity side of the queries over a summary: the deletions a snapshot sees, the strides, the cubes of whole granules, the members of a key */
 /*
  * The rows of granule g that leave the cubes of the summary for the query: the rows a deletion vector holds as the snapshot sees it, and, for a query that asks for the rows whose leaf is
@@ -863,10 +816,8 @@ ent_dead_count(void *arg, uint32 gidx, uint32 *nrows)
 	uint32		g;
 	SiftF2ScopeSlot *s = sift_f2s_slot_of(p, gidx, &g);
 	const uint16 *rows;
-	uint32		nabsorbed;
 
-	(void) sift_f2s_absorbed_rows(p, s, g, &nabsorbed);
-	*nrows = sift_f2s_slot_gdesc(p, s, g)->nrows - nabsorbed;
+	*nrows = sift_f2s_slot_gdesc(p, s, g)->nrows - sift_f2s_absorbed_count(p, s, g);
 	return sift_f2s_granule_gone(p, s, g, &rows);
 }
 
