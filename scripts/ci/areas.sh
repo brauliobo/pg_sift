@@ -41,7 +41,7 @@ areas_sql_consumers() {
 	for f in "$@"; do [[ $f == test/*.sql ]] && sql_in+=("$f"); done
 	(( ${#sql_in[@]} )) || return 0
 	if [[ -n ${AREAS_SQL_USE_MAP:-} && $root == "${AREAS_SQL_MAP_ROOT:-}" ]]; then
-		consumers=$(for f in "${sql_in[@]}"; do [[ -z ${AREAS_SQL_MAP[$f]:-} ]] || printf '%s\n' "${AREAS_SQL_MAP[$f]}"; done | LC_ALL=C sort -u)
+		consumers=$(for f in ${sql_in[@]+"${sql_in[@]}"}; do [[ -z ${AREAS_SQL_MAP[$f]:-} ]] || printf '%s\n' "${AREAS_SQL_MAP[$f]}"; done | LC_ALL=C sort -u)
 	else
 		consumers=$(python3 -I "$AREAS_DIR/sql-inputs.py" --root "$root" --consumers ${sql_in[@]+"${sql_in[@]}"}) || return 1
 	fi
