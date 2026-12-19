@@ -55,6 +55,8 @@ VACUUM facts;
 SET sift.test_absorb_live_row = on;
 SELECT 'mutant', status FROM sift.maintain('facts_rollup');
 RESET sift.test_absorb_live_row;
+SELECT 'mutant', backend_visits > 0 FROM sift._test_phases()
+WHERE phase_id = 'scope.refresh.absorb' AND unit = 'count' AND resource_id = 'with_live_row.visits';
 SELECT 'mutant', count(*) = 1, bool_and(detail LIKE 'The scope summary leaves out row % which is not deleted.')
 FROM sift.check('facts_rollup', true);
 DROP TABLE facts, links;

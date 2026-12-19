@@ -24,6 +24,7 @@
     "col/f2/scope/absorb.c@find_absorbed_parts",
     "col/f2/scope/absorb.c@sift_f2s_absorbed_verify",
     "col/f2/scope/absorb.c@verify_part_rows",
+    "col/f2/scope/absorb.c@with_live_row",
     "col/f2/scope/refresh_diff.c@sift_f2s_diff_parts_with_mode",
     "col/f2/scope/lineage_handoff.c@maps_hold",
     "col/f2/scope/lineage_remap.c@sift_f2s_lineage_map_holds",
@@ -51,6 +52,7 @@
     "find_absorbed_parts.visits": "col/f2/scope/absorb.c@find_absorbed_parts",
     "f2s_absorbed_verify.visits": "col/f2/scope/absorb.c@sift_f2s_absorbed_verify",
     "verify_part_rows.visits": "col/f2/scope/absorb.c@verify_part_rows",
+    "with_live_row.visits": "col/f2/scope/absorb.c@with_live_row",
     "f2s_diff_parts_with_mode.visits": "col/f2/scope/refresh_diff.c@sift_f2s_diff_parts_with_mode",
     "maps_hold.visits": "col/f2/scope/lineage_handoff.c@maps_hold",
     "f2s_lineage_map_holds.visits": "col/f2/scope/lineage_remap.c@sift_f2s_lineage_map_holds",
@@ -185,6 +187,15 @@
     ],
     [
       "verify_part_rows.visits",
+      "count",
+      "observed",
+      "sum",
+      "visit",
+      null,
+      "report"
+    ],
+    [
+      "with_live_row.visits",
       "count",
       "observed",
       "sum",

@@ -79,6 +79,7 @@ with_live_row(const SiftDvGran *dg, uint16 *rows, uint32 n)
 	uint16		live = 0;
 	uint32		at = 0;
 
+	sift_phase_visit(sift_resource_id(scope_refresh_absorb, with_live_row_visits, count));
 	for (int i = 0; i < dg->ndead && dg->rows[i] == live; i++)
 		live++;
 	while (at < n && rows[at] < live)
