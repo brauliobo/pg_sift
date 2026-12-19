@@ -33,6 +33,9 @@ pg_atomic_uint64 *sift_pacer_wal_bucket(SiftMaintShmem *m) { return &m->wal_next
 pg_atomic_uint64 *sift_pacer_rel_wal_bucket(SiftMaintShmem *m, Oid rel) { return &rel_bucket; }
 int			sift_pacer_wal_rate_kbps(void) { return RATE_KBPS; }
 int			sift_pacer_pause_ms(SiftPacerTier tier, Oid rel) { return 0; }
+void		sift_pacer_queue_relation(Oid rel) {}
+void		sift_pacer_reset_options(void) {}
+void		sift_pacer_set_worker_state(int delay, int rate, Oid bucket_rel, Oid qrel) {}
 bool		sift_worker_paced(void) { return paced; }
 int			sift_worker_tier(void) { return SIFT_TIER_P2; }
 bool		sift_part_lock_held(void) { return part_locked; }
