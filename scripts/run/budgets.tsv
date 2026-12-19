@@ -90,6 +90,7 @@ script:bench/multibuild.sh	900	2000	-
 script:run/tap.sh	1200	2000	the Perl TAP files: each is bounded by tap:default through prove --exec
 script:bench/build.sh	900	2000	-
 script:bench/wait-profile.sh	600	1000	-
+script:bench/preagg-cell-cost.sh	60	200	one stock cluster, 4,096 rows x 3 code counts x 2 summary shapes, 40 runs a query: 4 s, 65 MB
 script:bench/pdtm.py	600	1000	the profiler of wait-profile.sh: a profiled test or job runs under its own row too; --selftest: no cluster, 0.4 s
 script:ci/focus-gen.sh	1800	3000	gcov run of the regression tests to cut scripts/focus/NAME.tsv; -
 script:compat/make-fixture.sh	900	1500	-
