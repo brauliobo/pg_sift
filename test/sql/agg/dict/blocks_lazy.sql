@@ -19,7 +19,7 @@ SELECT i, i % 50,
 FROM generate_series(1, 120000) i;
 CREATE INDEX lz_col ON lz USING sift_col (grp, word, other, amount) WITH (order_array_columns = 'off');
 VACUUM (FREEZE, ANALYZE) lz;
-SELECT count(*) AS segments FROM sift.col_segments('lz_col') WHERE kind = 'immutable';
+SELECT count(*) = CASE WHEN coalesce(current_setting('sift.test_create_format1', true), 'off') = 'on' THEN 2 ELSE 1 END AS segments_match FROM sift.col_segments('lz_col') WHERE kind = 'immutable';
 
 CREATE FUNCTION same(q text) RETURNS TABLE (result_rows bigint, vs_normal_plan bigint) LANGUAGE sql AS $$ SELECT * FROM sift_helpers.agg_rows_and_differences(q) $$;
 
