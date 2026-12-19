@@ -462,6 +462,7 @@ typedef struct SiftMaintTestWatch
 {
 	Oid			db;
 	Oid			rel;
+	SiftMaintKind kind;
 	uint64		enqueued;
 	uint64		attempts;
 	pg_atomic_uint64 self_wakes;

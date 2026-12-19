@@ -27,16 +27,16 @@ nparts=$(sql grace "SELECT partitions FROM sift.status('events_idx')")
 diag "events_idx partitions=$nparts"
 check "the multi-partition fixture has several partitions" test "$nparts" -eq 8
 
-stats() { sql grace "SELECT concat_ws('|',attempts,l0_slabs) FROM sift._test_maint_rel_stats('$1'),sift.status('$1')"; }
+stats() { sql grace "SELECT concat_ws('|',attempts,l0_slabs) FROM sift._test_maint_rel_stats('$1',false,'slab_flush'),sift.status('$1')"; }
 idle() { [[ $(sql grace "SELECT attempts>0 AND NOT EXISTS(SELECT FROM sift_internal.maint_queue() WHERE NOT queued)
- FROM sift._test_maint_rel_stats('$1')") == t ]]; }
+ FROM sift._test_maint_rel_stats('$1',false,'slab_flush')") == t ]]; }
 slabs() { sql grace "SELECT l0_slabs FROM sift.status('$1')"; }
 drained() { [[ $(sql grace "SELECT pending=0 FROM sift._test_maint_stats()") == t && $(slabs "$1") == 0 ]]; }
 wal() { sql grace "SELECT pg_current_wal_insert_lsn()"; }
 wal_since() { sql grace "SELECT pg_wal_lsn_diff(pg_current_wal_insert_lsn(),'$1')"; }
 
 # One partition: the reader's xid precedes the inserter's, so the slab waits on it
-sql grace "SELECT * FROM sift._test_maint_rel_stats('source_idx',true)" >/dev/null
+sql grace "SELECT * FROM sift._test_maint_rel_stats('source_idx',true,'slab_flush')" >/dev/null
 tap_tx_hold grace reader "BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT pg_current_xact_id(),count(*) FROM samples"
 sql grace "INSERT INTO samples SELECT i,i%8,i%17 FROM generate_series(1,128) i" >/dev/null || bail "insert"
 wait_for "idle source_idx" 15 || bail "no dispatch"
@@ -52,7 +52,7 @@ check "the waiting slab drains with no new writer" test "$left" -eq 0
 check "at most two attempts for the waiting slab" test "$attempts" -le 2
 
 # Many partitions: one row lands in each, under one reader
-sql grace "SELECT * FROM sift._test_maint_rel_stats('events_idx',true)" >/dev/null
+sql grace "SELECT * FROM sift._test_maint_rel_stats('events_idx',true,'slab_flush')" >/dev/null
 tap_tx_hold grace reader "BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT pg_current_xact_id(),count(*) FROM events"
 sql grace "INSERT INTO events SELECT i*100+1,i,i FROM generate_series(0,7) i" >/dev/null || bail "insert many"
 wait_for "idle events_idx" 15 || bail "no dispatch for many"
@@ -68,7 +68,7 @@ check "every waiting slab drains with no new writer" test "$left" -eq 0
 check "at most two attempts per waiting partition" test "$attempts" -le $((2 * nparts))
 
 # Growth past the threshold makes the slab due while the reader still holds the horizon
-sql grace "SELECT * FROM sift._test_maint_rel_stats('source_idx',true)" >/dev/null
+sql grace "SELECT * FROM sift._test_maint_rel_stats('source_idx',true,'slab_flush')" >/dev/null
 tap_tx_hold grace reader "BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT pg_current_xact_id(),count(*) FROM samples"
 sql grace "INSERT INTO samples SELECT i,i%8,i%17 FROM generate_series(1001,1064) i" >/dev/null || bail "small insert"
 wait_for "idle source_idx" 15 || bail "no dispatch for growth"

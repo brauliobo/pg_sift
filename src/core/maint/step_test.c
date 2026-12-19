@@ -231,19 +231,23 @@ sift_test_maint_rel_stats(PG_FUNCTION_ARGS)
 {
 	SiftMaintShmem *m = sift_maint_table();
 	Oid			rel = PG_GETARG_OID(0);
+	const char *job = text_to_cstring(PG_GETARG_TEXT_PP(2));
+	const SiftMaintKind kind = sift_maint_kind_of_name(job);
 	SiftMaintTestWatch watch;
 	Datum		v[2];
 	bool		n[2] = {0};
 
 	if (m == NULL)
 		elog(ERROR, "the maintenance queue is unavailable");
+	if (kind == SIFT_MK_N && strcmp(job, "any") != 0)
+		elog(ERROR, "unknown maintenance job \"%s\"", job);
 	sift_shm_lock(&m->lock);
 	if (PG_GETARG_BOOL(1))
-		m->test_watch = (SiftMaintTestWatch) {.db = MyDatabaseId, .rel = rel};
+		m->test_watch = (SiftMaintTestWatch) {.db = MyDatabaseId, .rel = rel, .kind = kind};
 	watch = m->test_watch;
 	sift_shm_unlock(&m->lock);
-	if (watch.db != MyDatabaseId || watch.rel != rel)
-		elog(ERROR, "the maintenance queue is not watching this index");
+	if (watch.db != MyDatabaseId || watch.rel != rel || watch.kind != kind)
+		elog(ERROR, "the maintenance queue is not watching this index and job");
 	v[0] = Int64GetDatum(watch.enqueued);
 	v[1] = Int64GetDatum(watch.attempts);
 	return sift_result_row(fcinfo, v, n);

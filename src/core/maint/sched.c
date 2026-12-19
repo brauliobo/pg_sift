@@ -347,6 +347,16 @@ collapse_compact_l2_rel(SiftMaintShmem *m, Oid db, Oid rel, TransactionId xid)
 	}
 }
 
+#ifdef SIFT_TESTING
+static bool
+watched(const SiftMaintShmem *m, const SiftMaintSlot *s)
+{
+	const SiftMaintTestWatch *w = &m->test_watch;
+
+	return s->db == w->db && s->rel == w->rel && (w->kind == SIFT_MK_N || s->kind == w->kind);
+}
+#endif
+
 static SiftMaintEnq
 enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uint32 score, TimestampTz now, uint64 req_seq)
 {
@@ -488,7 +498,7 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 	sift_maint_requeue(m, s, eff.wake_backoff ? 0 : Max(eff.not_before, sift_maint_debounce(m, s, now)));
 	m->stats.enqueued++;
 #ifdef SIFT_TESTING
-	if (s->db == m->test_watch.db && s->rel == m->test_watch.rel)
+	if (watched(m, s))
 		m->test_watch.enqueued++;
 #endif
 	return res;
@@ -609,7 +619,7 @@ claim_next(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allow_cold
 	m->claim_seq++;
 	m->stats.claimed++;
 #ifdef SIFT_TESTING
-	if (s->db == m->test_watch.db && s->rel == m->test_watch.rel)
+	if (watched(m, s))
 		m->test_watch.attempts++;
 #endif
 	*out = (SiftMaintClaim) {i, s->gen, s->db, s->rel, (SiftMaintKind) s->kind, (SiftPacerTier) s->tier, s->part_id, s->score,
