@@ -1223,6 +1223,7 @@ col/f2/scope/members_lookup.bounds.def
 col/f2/scope/members_sort.bounds.def
 col/f2/scope/merge.bounds.def
 col/f2/scope/over.c
+col/f2/scope/over_open.c
 col/f2/scope/over_cache.c
 col/f2/scope/over_days.c
 col/f2/scope/over_delta.c
