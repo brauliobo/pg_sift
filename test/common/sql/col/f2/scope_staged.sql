@@ -14,5 +14,6 @@ CREATE INDEX base ON facts USING sift_col(id,m,day,kind,a,b,c,x,y,pad,attrs)
 SET sift.test_limits='f2_granule_rows=128';
 CREATE INDEX rollup ON facts USING sift_scope(m,day)
  WITH(pairs='links(m,k) using direct',dims='kind,a,b,c',measures='x,y,attrs.*: [2, 4]',refresh='manual');
-INSERT INTO facts SELECT 16384+i,i,'2025-01-02',1,'v1','v1','v1',1,2,md5(i::text),'{"r":3,"s":4}' FROM generate_series(1,128) i;
+INSERT INTO facts SELECT 16384+i,i,'2025-01-02',1,'v1','v1','v1',1,2,md5(i::text),
+ '{"r":3,"s":4}'::jsonb||(SELECT jsonb_object_agg('k'||j,j) FROM generate_series(1,27) j) FROM generate_series(1,128) i;
 SELECT bool_or(sift._test_f2_slab_flush('base',part_id,key_lo)) FROM sift._test_f2_partitions('base') WHERE has_slab \g /dev/null
