@@ -30,10 +30,13 @@ local_nodes() {
 
 # the image: PG_IMAGE plus the pg_sift sources of the working tree (tracked files), built and installed with make
 container_nodes() {
-	local ctx=$TMP/image cache=${CCACHE_DIR:-$TMP/ccache}
+	local ctx=$TMP/image cache=${CCACHE_DIR:-$TMP/ccache} line inputs=()
 	mkdir -p "$cache"
 	mkdir "$ctx"
-	(cd "$REPO" && git ls-files -z Makefile pg_sift.control 'sql/pg_sift--*.sql' 'sql/[0-9]*/*.sql' scripts/build/sql-parts.sh scripts/compat/upgrade-head.sql scripts/compat/upgrade-tail.sql src scripts/build/harden.mk scripts/build/dev-targets.mk scripts/build/id.sh scripts/build/code-id.sh scripts/build/sha256.sh | tar --null -T - -cf -) | tar -xf - -C "$ctx"
+	while IFS= read -r line; do
+		[[ -z $line ]] || inputs+=("$line")
+	done < <(make -s -C "$REPO" build-inputs)
+	(cd "$REPO" && git ls-files -z -- ${inputs[@]+"${inputs[@]}"} | tar --null -T - -cf -) | tar -xf - -C "$ctx"
 	cat >"$ctx/Dockerfile" <<-EOF
 		FROM ${PG_IMAGE:-postgres:18}
 		RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends build-essential liblz4-dev libzstd-dev libicu-dev postgresql-server-dev-\$PG_MAJOR ccache lld

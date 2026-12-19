@@ -3,6 +3,9 @@ MODULE_big = pg_sift
 SIFT_MK := $(lastword $(MAKEFILE_LIST))
 SRC = src
 include $(SRC)/areas.mk
+# Build inputs outside src/ and sql/ (single source for subset build contexts: scripts/run/replication.sh, .dockerignore, test/t/lib/upgrade.bash).
+SIFT_BUILD_SCRIPTS := scripts/build/ccache-env.sh scripts/build/code-id.sh scripts/build/dev-targets.mk scripts/build/harden.mk scripts/build/id.sh scripts/build/magic.sh scripts/build/sha256.sh scripts/build/sql-parts.sh
+SIFT_BUILD_INPUTS := Makefile pg_sift.control BUILD_ID META.json src sql/pg_sift--*.sql sql/[0-9]*/*.sql scripts/compat/upgrade-head.sql scripts/compat/upgrade-tail.sql $(SIFT_BUILD_SCRIPTS)
 # SIFT_BUILD_DIR=DIR keeps the objects, their .d files and the generated headers (DIR/gen) of one build flavor under DIR, so that another flavor (SIFT_TESTING, SANITIZE,
 # SIFT_HARDEN, the PostgreSQL major...) built in the same checkout never rebuilds or overwrites them; unset, everything stays beside the sources. make clean removes DIR/src and DIR/gen alone.
 SIFT_OUT := $(if $(SIFT_BUILD_DIR),$(abspath $(SIFT_BUILD_DIR)))
@@ -96,6 +99,7 @@ endif
 override with_llvm := no
 
 PG_CONFIG ?= pg_config
+ifeq ($(filter build-inputs,$(MAKECMDGOALS)),)
 PGXS := $(shell $(PG_CONFIG) --pgxs 2>/dev/null)
 PG_MAJOR := $(shell $(PG_CONFIG) --version 2>/dev/null | sed -n 's/^PostgreSQL \([0-9][0-9]*\).*/\1/p')
 ifeq ($(PG_MAJOR),)
@@ -105,6 +109,7 @@ PG_MIN_MAJOR = 17
 ifeq ($(shell test $(PG_MAJOR) -ge $(PG_MIN_MAJOR) && echo ok),)
 $(error pg_sift needs PostgreSQL $(PG_MIN_MAJOR) or newer, but '$(PG_CONFIG)' is PostgreSQL $(PG_MAJOR))
 endif
+endif
 
 # SIFT_HARDEN=pkg|init|1: opt-in compiler hardening (scripts/build/harden.mk, docs/SAFETY.md)
 include $(dir $(SIFT_MK))scripts/build/harden.mk
@@ -112,7 +117,7 @@ include $(dir $(SIFT_MK))scripts/build/harden.mk
 # make check only runs scripts/ci.sh, which builds and installs on its own; PGXS would
 # claim "check" is unsupported, so it is not included for these goals (SIFT_DEV_GOALS). pg-assert and pg-valgrind build the PostgreSQL of the `assert`
 # and `valgrind` CI lanes once into a cache outside the repo (scripts/build/pg-assert.sh; PG_ASSERT_MAJOR=17 for the 17 branch).
-SIFT_DEV_GOALS := check lint dev-check check-scaling-ops f2-perf-gate pg-assert pg-valgrind analyze memsafe-gate
+SIFT_DEV_GOALS := build-inputs check lint dev-check check-scaling-ops f2-perf-gate pg-assert pg-valgrind analyze memsafe-gate
 ifeq ($(filter $(SIFT_DEV_GOALS),$(MAKECMDGOALS)),)
 include $(PGXS)
 # Treat PostgreSQL's own headers as system headers so strict warnings on our code (-Wundef in SIFT_HARDEN, Clang's -Wignored-attributes on gnu_printf) do not fail on PG's c.h/port.h.
@@ -197,6 +202,10 @@ $(SIFT_OBJ)$(SRC)/core/handler.o $(SIFT_OBJ)$(SRC)/core/shm/dsmreg.o: override C
 endif
 .PHONY: FORCE
 FORCE:
+
+.PHONY: build-inputs
+build-inputs:
+	@printf '%s\n' $(foreach f,$(SIFT_BUILD_INPUTS),'$(f)')
 
 # the suites beyond installcheck and the other developer targets (scripts/build/dev-targets.mk)
 include $(dir $(SIFT_MK))scripts/build/dev-targets.mk

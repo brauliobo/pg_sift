@@ -36,7 +36,13 @@ build_old() (
 	# shellcheck source=scripts/compat/old-cache.sh
 	source "$REPO/scripts/compat/old-cache.sh"
 	sift_lto_sanitize_env "$1"
-	if [[ -n $OLD_REF ]] || [[ -z $(git -C "$REPO" status --porcelain -- src sql Makefile '*.control' 'scripts/build/*.mk' scripts/build/{sql-parts,id,code-id}.sh) ]]; then
+	local build_inputs=() line
+	if [[ -z $OLD_REF ]]; then
+		while IFS= read -r line; do
+			[[ -z $line ]] || build_inputs+=("$line")
+		done < <(make -s -C "$REPO" build-inputs)
+	fi
+	if [[ -n $OLD_REF ]] || [[ -z $(git -C "$REPO" status --porcelain -- '*.control' ${build_inputs[@]+"${build_inputs[@]}"}) ]]; then
 		rev=$(git -C "$REPO" rev-parse "${OLD_REF:-HEAD}^{commit}") || return 1
 		abi=$(SIFT_TESTING="$testing" SIFT_FAST_DEBUG=1 sift_old_abi_key "$REPO" "$1") || return 1
 		cache=${SIFT_OLD_BUILD_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/sift/upgrade}/$rev-pg$OLD_MAJOR-$abi-$([[ -n $testing ]] && echo testing || echo release)
