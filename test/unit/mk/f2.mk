@@ -188,3 +188,6 @@ CONTEXT_TESTS = col/f2/f24_blocked_wide_rowpack col/f2/f24_d_compact_encodings c
                 col/f2/cube/join_refs col/f2/cube/merge col/f2/cube/merge_mem col/f2/cube/merge_perf col/f2/cube/part_refresh \
                 col/f2/cube/refresh col/f2/cube/single_granule
 $(foreach t,$(CONTEXT_TESTS),$(eval FX_$(t) += $(FX_CONTEXT)))
+
+TESTS += col/f2/mstats_fences
+LIB_col/f2/mstats_fences = col/f2/mstats.c col/kll.c

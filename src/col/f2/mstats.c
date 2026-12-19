@@ -7,9 +7,9 @@
 #include <math.h>
 
 #include "col/f2/mstats.h"
+#include "col/kll.h"
 
 #define SS_CAP			64		/* Space-Saving slots during build */
-#define HIST_SAMPLE_CAP	256		/* reservoir sample cap per ordered int column */
 
 static inline uint64
 mix64(uint64 x)
@@ -206,23 +206,6 @@ sift_mstats_joint_ndv(const SiftMStats *ms, int j, SiftMStatsNdv *out)
 
 /* ---- weighted histogram merge ---- */
 
-static void
-sort_i64_small(int64 *a, int n)
-{
-	for (int i = 1; i < n; i++)
-	{
-		int64		v = a[i];
-		int			j = i - 1;
-
-		while (j >= 0 && a[j] > v)
-		{
-			a[j + 1] = a[j];
-			j--;
-		}
-		a[j + 1] = v;
-	}
-}
-
 static double
 hist_cdf_eval(const int64 *f, uint8 nb, int64 x)
 {
@@ -308,13 +291,10 @@ typedef struct MColAcc
 	SiftMStatsNdv ndv;
 	SsSlot		ss[SS_CAP];
 	int			n_ss;
-	int64		sample[HIST_SAMPLE_CAP];
-	uint32		n_sample;
-	uint64		seen_int;
+	SiftKll		hist;			/* the quantiles of an integer column, for the fences of its histogram */
 	int64		min_i64;
 	int64		max_i64;
 	uint64		nonnull;
-	uint64		rng;
 	uint32		exact_ndv;
 	bool		is_int;
 	bool		is_str;
@@ -337,18 +317,6 @@ struct SiftMStatsBuilder
 	MJointAcc	joints[SIFT_MSTATS_JOINT_MAX];
 };
 
-static uint64
-rng_next(uint64 *s)
-{
-	uint64		x = *s;
-
-	x ^= x << 13;
-	x ^= x >> 7;
-	x ^= x << 17;
-	*s = x;
-	return x;
-}
-
 SiftMStatsBuilder *
 sift_mstats_begin(uint16 ncols)
 {
@@ -360,9 +328,7 @@ sift_mstats_begin(uint16 ncols)
 	{
 		b->col[c].min_i64 = INT64_MAX;
 		b->col[c].max_i64 = INT64_MIN;
-		b->col[c].rng = mix64((uint64) c + UINT64CONST(0x517CC1B727220A95));
-		if (b->col[c].rng == 0)
-			b->col[c].rng = 1;
+		sift_kll_init_seeded(&b->col[c].hist, SIFT_KLL_K_DEFAULT, c, CurrentMemoryContext);
 	}
 	return b;
 }
@@ -372,8 +338,9 @@ sift_mstats_free(SiftMStatsBuilder *b)
 {
 	if (b == NULL)
 		return;
-	if (b->col != NULL)
-		pfree(b->col);
+	for (uint16 c = 0; c < b->ncols; c++)
+		sift_kll_free(&b->col[c].hist);
+	pfree(b->col);
 	pfree(b);
 }
 
@@ -423,20 +390,8 @@ sift_mstats_add_int(SiftMStatsBuilder *b, int c, int64 v, uint64 repeat)
 		a->max_i64 = v;
 	sift_mstats_ndv_add_hash(&a->ndv, sift_mstats_hash_i64(v));
 	ss_add(a, (uint64) v, repeat);
-	/* Reservoir sample for equi-depth histogram fences */
 	for (uint64 r = 0; r < repeat; r++)
-	{
-		a->seen_int++;
-		if (a->n_sample < HIST_SAMPLE_CAP)
-			a->sample[a->n_sample++] = v;
-		else
-		{
-			uint64		slot = rng_next(&a->rng) % a->seen_int;
-
-			if (slot < HIST_SAMPLE_CAP)
-				a->sample[slot] = v;
-		}
-	}
+		sift_kll_add(&a->hist, (double) v);
 }
 
 void
@@ -626,19 +581,19 @@ sift_mstats_finish(SiftMStatsBuilder *b, uint32 ngranules, uint64 total_rows, ui
 				off += (uint64) keep * sizeof(SiftMStatsMcv);
 			}
 		}
-		if (a->is_int && a->n_sample > 0)
+		if (a->is_int && a->hist.n > 0)
 		{
 			int64	   *f = &hist_buf[(size_t) c * (SIFT_MSTATS_HIST_BINS + 1)];
+			double		ps[SIFT_MSTATS_HIST_BINS + 1],
+						q[SIFT_MSTATS_HIST_BINS + 1];
 
-			sort_i64_small(a->sample, (int) a->n_sample);
+			for (int i = 0; i <= SIFT_MSTATS_HIST_BINS; i++)
+				ps[i] = (double) i / SIFT_MSTATS_HIST_BINS;
+			sift_kll_quantiles(&a->hist, ps, SIFT_MSTATS_HIST_BINS + 1, q);
 			f[0] = a->min_i64;
 			f[SIFT_MSTATS_HIST_BINS] = a->max_i64;
 			for (int i = 1; i < SIFT_MSTATS_HIST_BINS; i++)
-			{
-				uint32		idx = (uint32) (((uint64) i * (a->n_sample - 1)) / SIFT_MSTATS_HIST_BINS);
-
-				f[i] = Max(f[i - 1], Min(a->sample[idx], a->max_i64));
-			}
+				f[i] = Max(f[i - 1], q[i] >= (double) a->max_i64 ? a->max_i64 : (int64) q[i]);
 			mc->flags |= SIFT_MCOL_HAS_HIST;
 			mc->n_hist = SIFT_MSTATS_HIST_BINS;
 			mc->hist_off = (uint32) off;

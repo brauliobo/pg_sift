@@ -4651,10 +4651,10 @@ col/f2/meta.c	write	log_extension_end meta_note meta_set_heard sift_col_meta_set
 col/f2/meta.c	write*3	sift_col_meta_init
 col/f2/mstats.c	allocate loop*2	mstats_assemble
 col/f2/mstats.c	allocate*2 loop	sift_mstats_begin
-col/f2/mstats.c	allocate*4 loop*5	sift_mstats_finish
+col/f2/mstats.c	allocate*4 loop*6	sift_mstats_finish
 col/f2/mstats.c	allocate*9 loop*9	sift_mstats_merge
-col/f2/mstats.c	loop	hist_cdf_eval sift_mstats_add_int sift_mstats_add_joint_hashes sift_mstats_col_mcvs sift_mstats_hash_bytes sift_mstats_ndv_estimate sift_mstats_ndv_merge ss_add
-col/f2/mstats.c	loop*2	sift_mstats_open sort_i64_small sort_mcvs_desc
+col/f2/mstats.c	loop	hist_cdf_eval sift_mstats_add_int sift_mstats_add_joint_hashes sift_mstats_col_mcvs sift_mstats_free sift_mstats_hash_bytes sift_mstats_ndv_estimate sift_mstats_ndv_merge ss_add
+col/f2/mstats.c	loop*2	sift_mstats_open sort_mcvs_desc
 col/f2/mstats.c	loop*4	sift_mstats_merge_hists
 col/f2/ops.c	callback	f2_flush_held f2_sql
 col/f2/order.c	allocate	sift_col_sample_collect
