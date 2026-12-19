@@ -5,6 +5,8 @@
 
 typedef struct SiftPreaggStream SiftPreaggStream;
 
+extern int	sift_test_preagg_cancel_runs;
+
 /*
  * runs: where the groups go as sorted runs once they hold half of budget->cap, to be merged into one part at the finish;
  * NULL keeps them in memory (dictionary images must see every code before the cells are encoded)

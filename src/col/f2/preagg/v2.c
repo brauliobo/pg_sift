@@ -56,9 +56,12 @@ typedef struct GranCtx
 	const SiftPreaggSketchSpec *sketches;
 	const SiftColIn *cols;
 	const SiftDictEnc *const *dicts;
+	const SiftColIn *len;		/* of a cube of elements, the column of the lengths of its arrays */
 	Grp		   *grp;
 	uint32		grp_cap;
 	SiftPreaggEngine engine;
+	RowFactAcc *rfa;
+	int			rfa_cap;
 	bool		packed_distinct;
 	bool		extrema_counts;
 	bool		fact_rollup;
@@ -464,16 +467,16 @@ row_fact_for(RowFactAcc **rfa, int *nrfa, int *cap, Grp *g, uint64 id, int stamp
 	return &(*rfa)[(*nrfa)++];
 }
 
+/* Rows [r0, r1) of the granule cube_begin checked */
 static bool
-fold_rows(GranCtx *x, const SiftColIn *len, int nrows, const bool *selected)
+fold_rows(GranCtx *x, int r0, int r1, const bool *selected)
 {
 	const SiftPreaggCubeDesc *cd = x->cd;
+	const SiftColIn *len = x->len;
 	const bool	row_dim = len != NULL && (cd->flags & SIFT_PCUBE_KIND) == SIFT_PCUBE_ELEMENTS && x->cols[cd->dim_leaf[0]].group1 == 0;
 	const bool	per_fact = (cd->flags & SIFT_PCUBE_PER_FACT) != 0;
-	RowFactAcc *rfa = NULL;
-	int			rfa_cap = 0;
 
-	for (int r = 0; r < nrows; r++)
+	for (int r = r0; r < r1; r++)
 	{
 		const int	first = len != NULL ? (int) (len->eoff[r] - len->eoff[0]) : r;
 		const int	end = len != NULL ? (int) (len->eoff[r + 1] - len->eoff[0]) : r + 1;
@@ -499,25 +502,24 @@ fold_rows(GranCtx *x, const SiftColIn *len, int nrows, const bool *selected)
 				return false;
 			if (e < first)
 				g->rows++;
-			else if (!fold_row(x, r, e, g, per_fact ? row_fact_for(&rfa, &nrfa, &rfa_cap, g, g - x->grp, r + 1) : NULL))
+			else if (!fold_row(x, r, e, g, per_fact ? row_fact_for(&x->rfa, &nrfa, &x->rfa_cap, g, g - x->grp, r + 1) : NULL))
 				return false;
 		}
 		if (per_fact && nrfa > 0)
-			flush_row_facts(cd, x->grp, rfa, nrfa);
+			flush_row_facts(cd, x->grp, x->rfa, nrfa);
 	}
-	if (rfa != NULL)
-		pfree(rfa);
 	return true;
 }
 
+/* Check that the cube holds the granule exactly and set up its folding by rows */
 static bool
-cube_fold(GranCtx *x, int ncols, int nrows, const bool *selected)
+cube_begin(GranCtx *x, int ncols, int nrows, const bool *selected)
 {
 	const SiftPreaggCubeDesc *cd = x->cd;
 	const SiftColIn *cols = x->cols;
 	const SiftDictEnc *const *dicts = x->dicts;
 	const SiftPreaggSketchSpec *sketches = x->sketches;
-	const SiftColIn *len = (cd->flags & SIFT_PCUBE_ELEMENTS) ? elem_lengths(cd, cols) : NULL;
+	const SiftColIn *len = x->len = (cd->flags & SIFT_PCUBE_ELEMENTS) ? elem_lengths(cd, cols) : NULL;
 	const int nvals = len != NULL ? (int) (len->eoff[nrows] - len->eoff[0]) : nrows;
 	const bool row_dim = len != NULL && (cd->flags & SIFT_PCUBE_KIND) == SIFT_PCUBE_ELEMENTS && cols[cd->dim_leaf[0]].group1 == 0;
 
@@ -552,12 +554,19 @@ cube_fold(GranCtx *x, int ncols, int nrows, const bool *selected)
 		if (group_of(x, snull ? snull : (cd->ndims > 0 ? 1 : 0), (int64[SIFT_PREAGG_MAX_DIMS]) {0}) == NULL)
 			return false;
 	}
-	if (!fold_rows(x, len, nrows, selected))
-		return false;
-	if (x->packed_distinct && x->engine.ngroups == 0 &&
-		group_of(x, 0, (int64[SIFT_PREAGG_MAX_DIMS]) {0}) == NULL)
-		return false;
 	return true;
+}
+
+static bool
+cube_end(GranCtx *x)
+{
+	return !x->packed_distinct || x->engine.ngroups > 0 || group_of(x, 0, (int64[SIFT_PREAGG_MAX_DIMS]) {0}) != NULL;
+}
+
+static bool
+cube_fold(GranCtx *x, int ncols, int nrows, const bool *selected)
+{
+	return cube_begin(x, ncols, nrows, selected) && fold_rows(x, 0, nrows, selected) && cube_end(x);
 }
 
 static bool
@@ -757,6 +766,8 @@ struct SiftPreaggStream
 	int			nruns;
 };
 
+int			sift_test_preagg_cancel_runs = 0;
+
 typedef struct StreamRunHdr
 {
 	uint64		len;
@@ -771,9 +782,20 @@ stream_open_run(SiftPreaggStream *s)
 	s->build = sift_preagg_v2_begin(&s->plan, 1, s->budget);
 	MemoryContextSwitchTo(old);
 	for (int k = 0; k < s->plan.ncubes; k++)
-		s->cubes[k] = (GranCtx) {.cd = &s->build->plan.cube[k], .sketches = s->build->plan.sketches[k],
-			.cols = s->shape, .packed_distinct = s->plan.packed_distinct, .extrema_counts = s->plan.extrema_counts,
-			.fact_rollup = fact_rollup(&s->plan, &s->plan.cube[k]), .engine = {.cx = s->build->gcx}};
+	{
+		GranCtx    *x = &s->cubes[k];
+
+		x->cd = &s->build->plan.cube[k];
+		x->sketches = s->build->plan.sketches[k];
+		x->packed_distinct = s->plan.packed_distinct;
+		x->extrema_counts = s->plan.extrema_counts;
+		x->fact_rollup = fact_rollup(&s->plan, &s->plan.cube[k]);
+		x->grp = NULL;
+		x->grp_cap = 0;
+		x->rfa = NULL;
+		x->rfa_cap = 0;
+		x->engine = (SiftPreaggEngine) {.cx = s->build->gcx};
+	}
 	s->rows = 0;
 }
 
@@ -788,8 +810,10 @@ sift_preagg_stream_begin(const SiftPreaggPlan *plan, SiftPreaggBudget *budget, c
 	s->opener = budget->cap != 0 ? runs : NULL;
 	s->cx = CurrentMemoryContext;
 	s->run_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift preagg stream run");
-	s->cubes = palloc_array(GranCtx, plan->ncubes);
+	s->cubes = palloc0_array(GranCtx, plan->ncubes);
 	s->shape = palloc0_array(SiftColIn, plan->ncols);
+	for (int k = 0; k < plan->ncubes; k++)
+		s->cubes[k].cols = s->shape;
 	stream_open_run(s);
 	return s;
 }
@@ -854,21 +878,31 @@ stream_spill_run(SiftPreaggStream *s)
 	sift_spool_write(s->runs, sec, hdr.len);
 	s->nruns++;
 	MemoryContextReset(s->run_cx);
+#ifdef SIFT_TESTING
+	if (s->nruns == sift_test_preagg_cancel_runs)
+		QueryCancelPending = InterruptPending = true;
+#endif
 	return true;
 }
 
+static Size
+stream_held(const SiftPreaggStream *s)
+{
+	return MemoryContextMemAllocated(s->build->gcx, false);
+}
+
+/* Fold the granule row by row; the groups go out as a run whenever they hold half of the cap, even within the granule */
 bool
 sift_preagg_stream_add(SiftPreaggStream *s, const SiftColIn *cols, int nrows,
 					   const SiftDictEnc *const *dicts, const bool *selected, uint64 bytes)
 {
 	const int	ncols = s->plan.ncols;
+	const Size	cap = s->budget->cap;
 	MemoryContext old = MemoryContextSwitchTo(s->build->gcx);
 	bool		ok = true;
-	Size		held;
 
 	sift_preagg_budget_add_granule(s->budget, bytes, nrows, ncols);
 	s->dicts = dicts;
-	s->rows += nrows;
 	for (int c = 0; c < ncols; c++)
 	{
 		s->shape[c].kind = cols[c].kind;
@@ -878,19 +912,30 @@ sift_preagg_stream_add(SiftPreaggStream *s, const SiftColIn *cols, int nrows,
 	{
 		s->cubes[k].cols = cols;
 		s->cubes[k].dicts = dicts;
-		ok = cube_fold(&s->cubes[k], ncols, nrows, selected);
-		s->cubes[k].cols = s->shape;
+		ok = cube_begin(&s->cubes[k], ncols, nrows, selected);
 	}
-	held = MemoryContextMemAllocated(s->build->gcx, false);
+	for (int r = 0; ok && r < nrows; r++)
+	{
+		MemoryContextSwitchTo(s->build->gcx);
+		for (int k = 0; ok && k < s->plan.ncubes; k++)
+			ok = fold_rows(&s->cubes[k], r, r + 1, selected);
+		s->rows++;
+		ok = ok && (cap == 0 || stream_held(s) <= cap);
+		if (ok && s->opener != NULL && stream_held(s) > cap / 2)
+		{
+			MemoryContextSwitchTo(old);
+			ok = stream_spill_run(s);
+			if (ok)
+				stream_open_run(s);
+		}
+	}
+	MemoryContextSwitchTo(s->build->gcx);
+	for (int k = 0; ok && k < s->plan.ncubes; k++)
+		ok = cube_end(&s->cubes[k]);
+	for (int k = 0; k < s->plan.ncubes; k++)
+		s->cubes[k].cols = s->shape;
 	MemoryContextSwitchTo(old);
-	if (!ok || (s->budget->cap != 0 && held > s->budget->cap))
-		return false;
-	if (s->opener == NULL || held <= s->budget->cap / 2)
-		return true;
-	if (!stream_spill_run(s))
-		return false;
-	stream_open_run(s);
-	return true;
+	return ok;
 }
 
 static SiftPreaggMergePart

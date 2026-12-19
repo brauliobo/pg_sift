@@ -4,3 +4,11 @@ one base pass|t
 spilled runs|t
 bounded scan|t
 parity|t|t
+wide granules one base pass|t
+wide granules bounded scan|t
+wide granules parity|t|t
+helpers|t
+helpers bounded scan|t
+helpers parity|t|t
+cancelled spill|t|t
+cancelled parity|t|t

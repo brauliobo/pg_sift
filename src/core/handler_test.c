@@ -27,6 +27,7 @@
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/part_contrib.h"
 #include "col/f2/lookup/build.h"
+#include "col/f2/preagg/build_stream.h"
 #include "col/f2/preagg/contrib_tree.h"
 #include "table/f2/lock/esc.h"
 #include "table/f2/tbl.h"
@@ -118,6 +119,7 @@ static const SiftTestIntGuc handler_int_gucs[] = {
 	{"sift.test_build_peak", "Testing: kB of memory the CREATE INDEX of this session allocated at most (set 0 before).", &sift_test_build_peak, 0, 0, INT_MAX, GUC_UNIT_KB},
 	{"sift.test_esc_buckets", "Testing: coarse row-lock directory entries per stripe before heavyweight fallback (0 = dynamic size).", &sift_test_esc_buckets},
 	{"sift.test_fail_contrib_level", "Testing: fail contribution-tree node construction at or above this level (0 = never).", &sift_test_fail_contrib_level, 0, 0, SIFT_CONTRIB_MAX_LEVELS + 1},
+	{"sift.test_preagg_cancel_runs", "Testing: a part summary build is cancelled as by a user request once its stream has spilled this many runs (0 = never).", &sift_test_preagg_cancel_runs},
 	{"sift.test_fail_relink_rewrite", "Testing: fail granule-relink rewrite for runs with out_gran + 1 >= this value (0 = never).", &sift_test_fail_relink_rewrite},
 };
 

@@ -1084,6 +1084,7 @@ col/f2/preagg/merge_index.c
 col/f2/preagg/merge_lookup.c
 col/f2/preagg/merge_lookup.h
 col/f2/preagg/null_patterns.bounds.def
+col/f2/preagg/part_stream.bounds.def
 col/f2/preagg/path.c
 col/f2/preagg/path.h
 col/f2/preagg/plan.c
@@ -1240,10 +1241,10 @@ col/f2/scope/merge.bounds.def
 col/f2/scope/over.c
 col/f2/scope/over_cache.c
 col/f2/scope/over_days.c
-col/f2/scope/over_index.c
 col/f2/scope/over_delta.c
 col/f2/scope/over_dv.c
 col/f2/scope/over_dv_delta.c
+col/f2/scope/over_index.c
 col/f2/scope/over_px.c
 col/f2/scope/overlay.bounds.def
 col/f2/scope/pack.bounds.def
