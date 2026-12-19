@@ -57,6 +57,7 @@ VACUUM (FREEZE, ANALYZE) events;
 SET min_parallel_table_scan_size = 0;
 SET max_parallel_maintenance_workers = 2;
 SET maintenance_work_mem = '1MB';
+SET sift.test_limits = 'par_range_granules=1';
 CREATE UNIQUE INDEX events_idx ON events USING sift_col (tenant_id, id, label) WITH (key_order = 'tenant_id, id');
 SELECT count(DISTINCT part_id) > 1 AND sum(rows) = 32000 AS partitioned_build FROM sift.parts('events_idx');
 INSERT INTO events SELECT i, i % 8, md5(i::text) FROM generate_series(32001, 36096) i;
@@ -66,10 +67,10 @@ DO $$ BEGIN
 	RAISE EXCEPTION 'expected duplicate key';
 EXCEPTION WHEN unique_violation THEN NULL;
 END $$;
-SELECT count(*) AS parts_before FROM sift.parts('events_idx') \gset
+SELECT count(DISTINCT part_id) AS parts_before FROM sift.parts('events_idx') \gset
 SELECT sift.merge('events_idx', force => true) AS batches \gset
 VACUUM (TRUNCATE true) events;
-SELECT count(*) <= 2 * :parts_before AS bounded_parts FROM sift.parts('events_idx');
+SELECT count(DISTINCT part_id) <= 2 * :parts_before AS bounded_parts FROM sift.parts('events_idx');
 SELECT count(*) = 0 AS index_consistent FROM sift.check('events_idx');
 SELECT sum(rows) = 40192 AS indexed_rows FROM sift.parts('events_idx');
 SET seq_page_cost = 10000;

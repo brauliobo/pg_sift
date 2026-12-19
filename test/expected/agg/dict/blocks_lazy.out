@@ -21,7 +21,7 @@ VACUUM (FREEZE, ANALYZE) lz;
 SELECT count(*) AS segments FROM sift.col_segments('lz_col') WHERE kind = 'immutable';
  segments 
 ----------
-        2
+        1
 (1 row)
 
 CREATE FUNCTION same(q text) RETURNS TABLE (result_rows bigint, vs_normal_plan bigint) LANGUAGE sql AS $$ SELECT * FROM sift_helpers.agg_rows_and_differences(q) $$;

@@ -293,6 +293,7 @@ TESTING_REGRESS += agg/parity_distinct_wide_slots
 TESTING_REGRESS += agg/parity_gen_sort_coll_mem
 TESTING_REGRESS += agg/parity_harness
 TESTING_REGRESS += agg/parity_inset_params
+TESTING_REGRESS += agg/parity_maintenance_dual
 TESTING_REGRESS += agg/parity_par_limits_dual
 TESTING_REGRESS += agg/parity_part_prune_array_mem
 TESTING_REGRESS += agg/parity_periodic_dst_uaf

@@ -281,7 +281,7 @@ stock4t	linksemi_200_parents	scan	0.21	0.83
 stock4t	linksemi_all_parents	scan	0.43	1.7
 stock4t	mean_of_counts	scan	0.13	0.53
 stock4t	mean_of_means	scan	0.16	0.64
-stock4t	min_max	scan	0.015	0.064
+stock4t	min_max	scan	0.0045	0.018
 stock4t	not_exists_element	scan	0.051	0.20
 stock4t	not_exists_in_table	scan	0.078	0.31
 stock4t	one_day	either	1.1	4.4
