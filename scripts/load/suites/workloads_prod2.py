@@ -186,7 +186,8 @@ def tenant_rls_view_col_ddl(ctx):
     and drops columns of both tables, idle DUTY times as long as its last statement took (a share of the wall clock on any host). Observe over 100 sampler intervals:
     no tenant sees a row of another, the index paths answer what the heap does, every update kept"""
     db = ctx.db
-    db.run('DROP ROLE IF EXISTS load_ta, load_tb; CREATE ROLE load_ta LOGIN; CREATE ROLE load_tb LOGIN; GRANT pg_read_all_stats TO load_ta, load_tb; ALTER ROLE load_tb SET sift.rls_scores = on; '
+    db.run('DROP ROLE IF EXISTS load_ta, load_tb; CREATE ROLE load_ta LOGIN; CREATE ROLE load_tb LOGIN; GRANT pg_read_all_stats TO load_ta, load_tb; '
+           'ALTER ROLE load_ta SET sift.backend_cache_kb = 1024; ALTER ROLE load_tb SET sift.backend_cache_kb = 1024; ALTER ROLE load_tb SET sift.rls_scores = on; '
            'CREATE TABLE rt_doc (id int8 PRIMARY KEY, tenant int, grp int, v int8, body text); INSERT INTO rt_doc SELECT id, id % 3, grp, v, body FROM load_base_fact; '
            'CREATE INDEX rt_bm ON rt_doc USING sift (body); CREATE INDEX rt_col ON rt_doc USING sift_col (tenant, grp, v); '
            'CREATE TABLE rt_tbl (id int8 PRIMARY KEY, tenant int, grp int, v int8) USING sift_table; INSERT INTO rt_tbl SELECT id, id % 3, grp, v FROM load_base_fact; '
