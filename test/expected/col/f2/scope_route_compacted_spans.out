@@ -10,3 +10,5 @@ key_second_span routed=t diffs=0
 key_both_spans routed=t diffs=0
 scan_second_span routed=f diffs=0
 check=0
+multi_home_route routed=t diffs=0
+multi_home_check=0

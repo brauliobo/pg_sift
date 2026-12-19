@@ -192,6 +192,19 @@ $q$);
 
 SELECT 'check=' || count(*) FROM sift.check('scope_facts_idx', true);
 
+-- Multi-home entities: members belonging to more than one home key exercise
+-- the route overflow pool (SIFT_ENT_ROUTE_MULTI) and home-ordered route comparator.
+INSERT INTO scope_pairs VALUES (1, 2), (2, 3), (41, 1);
+SELECT * FROM sift.maintain('scope_facts_idx') \g /dev/null
+SELECT check_parity('multi_home_route', $q$
+	WITH p AS MATERIALIZED (SELECT member_id, tenant_id FROM scope_pairs WHERE tenant_id IN (1, 2, 3))
+	SELECT p.tenant_id, f.kind, count(*) AS c, sum(f.metric) AS s
+	FROM scope_facts f JOIN p USING (member_id)
+	WHERE f.active
+	GROUP BY p.tenant_id, f.kind
+$q$);
+SELECT 'multi_home_check=' || count(*) FROM sift.check('scope_facts_idx', true);
+
 DROP FUNCTION check_parity(text, text);
 DROP TABLE scope_facts, scope_pairs;
 DROP EXTENSION pg_sift_test, pg_sift CASCADE;
