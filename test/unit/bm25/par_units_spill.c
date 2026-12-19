@@ -459,3 +459,21 @@ main(void)
 	check_stream_wide_conjunctive();
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+sift_cur *phrase_cursor(SiftPlan *p, int s, int ph, sift_cur *kid, const IterCurs *ic, MemoryContext cx) { pgshim_unreached("phrase_cursor"); }
+void sift_codec_corrupt(const char *what) { pgshim_unreached("sift_codec_corrupt"); }
+bool sift_plan_tail_settled(const SiftPlan *plan, float4 theta) { pgshim_unreached("sift_plan_tail_settled"); }
+void sift_plan_widen(SiftPlan *plan, float4 theta) { pgshim_unreached("sift_plan_widen"); }
+bool sift_post_blob_cached(const SiftStreamReader *sr, const SiftTermInfo *info) { pgshim_unreached("sift_post_blob_cached"); }
+bool sift_post_blob_range(const SiftTermInfo *info, uint64 *off, uint64 *len) { pgshim_unreached("sift_post_blob_range"); }
+sift_cur * sift_post_cursor(SiftPostingCursor *c) { pgshim_unreached("sift_post_cursor"); }
+uint8 sift_post_max_bound(const SiftPostingCursor *c) { pgshim_unreached("sift_post_max_bound"); }
+SiftPostingCursor * sift_post_open(SiftStreamReader *sr, const SiftTermInfo *info, MemoryContext mcxt) { pgshim_unreached("sift_post_open"); }
+SiftPostingCursor * sift_post_open_blob(const SiftTermInfo *info, const uint8 *blob, MemoryContext mcxt) { pgshim_unreached("sift_post_open_blob"); }
+const SiftGroupBounds * sift_post_window_bound(SiftPostingCursor *c, uint32 i) { pgshim_unreached("sift_post_window_bound"); }
+uint32 sift_post_window_count(const SiftPostingCursor *c) { pgshim_unreached("sift_post_window_count"); }
+int sift_post_window_max_bound(const SiftPostingCursor *c, uint32 win) { pgshim_unreached("sift_post_window_max_bound"); }
+uint32 sift_post_window_seek(SiftPostingCursor *c, uint32 start, uint32 gid) { pgshim_unreached("sift_post_window_seek"); }
+sift_cur * sift_seg_live_cursor(SiftSegment *seg, MemoryContext cx) { pgshim_unreached("sift_seg_live_cursor"); }
+uint64 sift_sr_prefetch_multi(const SiftMultiRange *ranges, int n) { pgshim_unreached("sift_sr_prefetch_multi"); }

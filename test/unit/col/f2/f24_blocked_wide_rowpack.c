@@ -607,3 +607,11 @@ main(void)
 	test_rowpack_v2_and_legacy_compat();
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+Buffer sift_blk_read(Relation rel, BlockNumber blk, int lockmode) { pgshim_unreached("sift_blk_read"); }
+void sift_ios_begin_range(SiftExtentReadStream *ios, Relation rel, const SiftExtent *extents, const uint64 *pagestart, uint32 nextents, uint64 first_lpage, uint64 end_lpage, SiftPageType expect_type, uint64 expect_gen, uint32 expect_part_id, SiftIoMode mode) { pgshim_unreached("sift_ios_begin_range"); }
+void sift_ios_end(SiftExtentReadStream *ios) { pgshim_unreached("sift_ios_end"); }
+Buffer sift_ios_next(SiftExtentReadStream *ios, SiftIoBufMeta *meta) { pgshim_unreached("sift_ios_next"); }
+void sift_ios_wide_read_block(const SiftBlockCacheKey *key, uint32 slice_off, uint32 slice_len, char *dst, SiftBlockLoadFn loader, void *loader_arg) { pgshim_unreached("sift_ios_wide_read_block"); }
+void sift_page_expect(Relation rel, Page page, BlockNumber blk, SiftPageType type, uint64 gen, uint32 part_id) { pgshim_unreached("sift_page_expect"); }

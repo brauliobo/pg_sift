@@ -226,3 +226,19 @@ main(void)
 	test_partitioned_non_unnest_vetoes_nothing();
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+void sift_agg_arm_candidate_priced(const char *arm, const SiftRefusalCandidate *cand, double scan, double normal) { pgshim_unreached("sift_agg_arm_candidate_priced"); }
+void sift_agg_arm_candidate_refused(const char *arm, const SiftRefusalCandidate *cand, AggRefusal why, const char *detail, bool of_shape) { pgshim_unreached("sift_agg_arm_candidate_refused"); }
+SiftDerivedPreaggCost sift_agg_derived_map_preagg_cost(Relation heap, Relation index, Relation base, const SiftAggSpec *spec, double groups, double rows, double selectivity) { pgshim_unreached("sift_agg_derived_map_preagg_cost"); }
+SiftDerivedPreaggCost sift_agg_derived_preagg_cost(Relation heap, Relation index, Relation base, const SiftAggSpec *spec, double groups, double rows, double selectivity) { pgshim_unreached("sift_agg_derived_preagg_cost"); }
+bool sift_agg_derived_preagg_lookup_cost(Relation heap, Relation index, Relation base, double rows, double *cost_out) { pgshim_unreached("sift_agg_derived_preagg_lookup_cost"); }
+bool sift_agg_derived_preagg_lookup_ready(Relation heap, Relation index, Relation base, const struct SiftPreaggIndexSpec **def_out) { pgshim_unreached("sift_agg_derived_preagg_lookup_ready"); }
+uint32 sift_agg_limit_of(Query *q) { pgshim_unreached("sift_agg_limit_of"); }
+void sift_agg_pgexpr_item(const SiftAggSpec *s, const SiftAggDerive *d, SiftAggPgItem *out) { pgshim_unreached("sift_agg_pgexpr_item"); }
+bool sift_agg_pgexpr_vars(const Expr *e, Index relid, Index elem_relid, List **vars) { pgshim_unreached("sift_agg_pgexpr_vars"); }
+MemoryContext sift_col_plan_memo(uint64 *plan) { pgshim_unreached("sift_col_plan_memo"); }
+SiftColRel * sift_col_rel(Relation index) { pgshim_unreached("sift_col_rel"); }
+Oid sift_derived_plan_base_oid(Relation heap, Oid indexoid) { pgshim_unreached("sift_derived_plan_base_oid"); }
+SiftF2Store * sift_f2_store_open(Relation rel) { pgshim_unreached("sift_f2_store_open"); }
+MemoryContext sift_mem_allocset_create(MemoryContext parent, const char *name) { pgshim_unreached("sift_mem_allocset_create"); }

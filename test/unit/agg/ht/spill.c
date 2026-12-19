@@ -98,3 +98,10 @@ main(void)
 	puts("spill: ok");
 	return 0;
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+extern void pgshim_unreached(const char *what) __attribute__((noreturn));
+void sift_par_pool_start(void) { pgshim_unreached("sift_par_pool_start"); }
+void sift_par_pool_threads(void) { pgshim_unreached("sift_par_pool_threads"); }
+void sift_par_pool_usable(void) { pgshim_unreached("sift_par_pool_usable"); }
+void sift_par_pool_wait(void) { pgshim_unreached("sift_par_pool_wait"); }

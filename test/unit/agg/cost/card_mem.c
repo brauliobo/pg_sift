@@ -310,3 +310,7 @@ main(void)
 	test_card_no_leaks();
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+const SiftCardStatsView * sift_agg_rel_card_view(Oid reloid, bool is_table) { pgshim_unreached("sift_agg_rel_card_view"); }
+const SiftCatalog * sift_catalog(void) { pgshim_unreached("sift_catalog"); }

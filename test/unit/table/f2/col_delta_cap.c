@@ -263,3 +263,17 @@ main(void)
 	test_cddir_prefix_and_append_bounds();
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+Buffer sift_blk_new(Relation rel, BlockNumber blk) { pgshim_unreached("sift_blk_new"); }
+Buffer sift_blk_read(Relation rel, BlockNumber blk, int lockmode) { pgshim_unreached("sift_blk_read"); }
+SiftColDeltaPageReader sift_col_delta_disk_reader(SiftColDeltaDiskReader *d) { pgshim_unreached("sift_col_delta_disk_reader"); }
+void sift_col_delta_xlog_append(Relation rel, Buffer buf, Buffer dbuf, const SiftColDeltaBatch *b) { pgshim_unreached("sift_col_delta_xlog_append"); }
+uint32 sift_crc32c(const void *data, Size len) { pgshim_unreached("sift_crc32c"); }
+BlockNumber sift_fsm_alloc_meta_page(Relation rel) { pgshim_unreached("sift_fsm_alloc_meta_page"); }
+const char * sift_index_ident(Relation index) { pgshim_unreached("sift_index_ident"); }
+uint64 sift_manifest_new_gen(Relation rel, uint32 n) { pgshim_unreached("sift_manifest_new_gen"); }
+void sift_newlog_end(SiftNewPageLog *l) { pgshim_unreached("sift_newlog_end"); }
+void sift_page_expect(Relation rel, Page page, BlockNumber blk, SiftPageType type, uint64 gen, uint32 part_id) { pgshim_unreached("sift_page_expect"); }
+pg_atomic_uint64 * sift_part_append_counter(const RelFileLocator *locator, uint32 part_id) { pgshim_unreached("sift_part_append_counter"); }
+void sift_xlog_done(SiftXlog *x) { pgshim_unreached("sift_xlog_done"); }

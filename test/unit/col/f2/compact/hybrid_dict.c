@@ -186,3 +186,6 @@ main(void)
 	}
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+const SiftPartDict * sift_part_dict_load(Relation rel, const SiftPart *part, int col, SiftDictKind kind) { pgshim_unreached("sift_part_dict_load"); }

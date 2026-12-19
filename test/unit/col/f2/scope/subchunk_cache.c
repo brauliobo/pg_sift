@@ -874,3 +874,12 @@ main(void)
 	check_subchunk_and_cache();
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+void sift_par_pool_busy(void) { pgshim_unreached("sift_par_pool_busy"); }
+void sift_par_pool_drain(void) { pgshim_unreached("sift_par_pool_drain"); }
+void sift_par_pool_start(void) { pgshim_unreached("sift_par_pool_start"); }
+SiftPart * sift_part_open(Relation rel, BlockNumber header_blk, uint64 part_gen, uint32 part_id) { pgshim_unreached("sift_part_open"); }
+bool sift_worker_paced(void) { pgshim_unreached("sift_worker_paced"); }
+
+Size sift_cache_cx_bytes(MemoryContext cx) { pgshim_unreached("sift_cache_cx_bytes"); }

@@ -168,3 +168,58 @@ main(void)
 	test_presize_not_clamped_at_16384();
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+void agg_gen_sort_begin(void) { pgshim_unreached("agg_gen_sort_begin"); }
+void agg_gen_sort_end(void) { pgshim_unreached("agg_gen_sort_end"); }
+void agg_mode_free(void) { pgshim_unreached("agg_mode_free"); }
+void agg_mode_new(void) { pgshim_unreached("agg_mode_new"); }
+void agg_osa_hold(void) { pgshim_unreached("agg_osa_hold"); }
+void agg_osa_put(void) { pgshim_unreached("agg_osa_put"); }
+void agg_osa_release(void) { pgshim_unreached("agg_osa_release"); }
+void cmp_bytes(void) { pgshim_unreached("cmp_bytes"); }
+void cmp_free_all(void) { pgshim_unreached("cmp_free_all"); }
+void group_append_key_str(SiftAggGroup *g, const char *p, uint32 len) { pgshim_unreached("group_append_key_str"); }
+void group_can_freeze(void) { pgshim_unreached("group_can_freeze"); }
+void group_dist_dict_pairs_free(SiftAggGroup *g, AggSet *set) { pgshim_unreached("group_dist_dict_pairs_free"); }
+void group_freeze(void) { pgshim_unreached("group_freeze"); }
+uint64 group_group_hash(const AggSet *set, const void *key, uint32 klen, uint64 nulls) { pgshim_unreached("group_group_hash"); }
+void group_merge_acc(SiftAggGroup *g, const SiftAggCall *a, AggAcc *d, const AggAcc *s) { pgshim_unreached("group_merge_acc"); }
+void group_rows_sorting(void) { pgshim_unreached("group_rows_sorting"); }
+void sift_bsort_begin_raw(void) { pgshim_unreached("sift_bsort_begin_raw"); }
+void sift_bsort_end(void) { pgshim_unreached("sift_bsort_end"); }
+void sift_bsort_finish(void) { pgshim_unreached("sift_bsort_finish"); }
+void sift_bsort_next_raw(void) { pgshim_unreached("sift_bsort_next_raw"); }
+void sift_bsort_put_raw(void) { pgshim_unreached("sift_bsort_put_raw"); }
+void sift_dkey_bytes(SiftDistinctKey *k, const void *p, uint32 len) { pgshim_unreached("sift_dkey_bytes"); }
+void sift_dkey_free(SiftDistinctKey *k) { pgshim_unreached("sift_dkey_free"); }
+void sift_dkey_i64(SiftDistinctKey *k, int64 v) { pgshim_unreached("sift_dkey_i64"); }
+void sift_dkey_init(SiftDistinctKey *k, MemoryContext cx) { pgshim_unreached("sift_dkey_init"); }
+void sift_dkey_reset(SiftDistinctKey *k) { pgshim_unreached("sift_dkey_reset"); }
+uint64 sift_fused_bytes(const SiftFusedDistinct *f) { pgshim_unreached("sift_fused_bytes"); }
+void sift_fused_drain(SiftFusedDistinct *f, SiftFusedVisitFn fn, void *arg) { pgshim_unreached("sift_fused_drain"); }
+void sift_fused_free(SiftFusedDistinct *f) { pgshim_unreached("sift_fused_free"); }
+SiftFusedSpill * sift_fused_spill_create(MemoryContext cx, uint64 budget, SiftAggBudget *exec_budget, SiftDistinctGroupHash group_hash, SiftDistinctKeyEqual equal, void *equal_arg) { pgshim_unreached("sift_fused_spill_create"); }
+void sift_fused_spill_free(SiftFusedSpill *fs) { pgshim_unreached("sift_fused_spill_free"); }
+void sift_fused_spill_put(SiftFusedSpill *fs, const uint8 *gkey, uint32 gkey_len, uint64 val, uint64 mask) { pgshim_unreached("sift_fused_spill_put"); }
+uint64 sift_genkey_bytes(const SiftGenKey *k) { pgshim_unreached("sift_genkey_bytes"); }
+uint32 sift_genkey_code_hash(const SiftGenKey *k, uint32 code) { pgshim_unreached("sift_genkey_code_hash"); }
+Datum sift_genkey_datum(const SiftGenKey *k, uint32 code) { pgshim_unreached("sift_genkey_datum"); }
+bool sift_genkey_equal(SiftGenKey *k, Datum a, Datum b) { pgshim_unreached("sift_genkey_equal"); }
+uint32 sift_genkey_intern(SiftGenKey *k, Datum value) { pgshim_unreached("sift_genkey_intern"); }
+void sift_genkey_reset(SiftGenKey *k) { pgshim_unreached("sift_genkey_reset"); }
+void sift_rawkeys_bytes(void) { pgshim_unreached("sift_rawkeys_bytes"); }
+void sift_rawkeys_reset(void) { pgshim_unreached("sift_rawkeys_reset"); }
+void sift_rec_distinct_count(SiftRecMerge *m, SiftAggSlot64 *slot, uint64 count) { pgshim_unreached("sift_rec_distinct_count"); }
+void sift_rec_flush_ht(const SiftSaltedHT *ht, const SiftRadixShape *shape, SiftRecBuf *buf, SiftRecPut put, void *arg) { pgshim_unreached("sift_rec_flush_ht"); }
+void sift_rec_merge(SiftRecMerge *m, const uint8 *rec) { pgshim_unreached("sift_rec_merge"); }
+SiftAggSlot64 * sift_rec_merge_state(SiftRecMerge *m, const uint8 *rec) { pgshim_unreached("sift_rec_merge_state"); }
+SiftRecOrderKey sift_rec_order_key(const SiftRadixShape *sh, const uint8 *rec) { pgshim_unreached("sift_rec_order_key"); }
+void sift_spill_create(void) { pgshim_unreached("sift_spill_create"); }
+void sift_spill_free(void) { pgshim_unreached("sift_spill_free"); }
+void sift_spill_mem_bytes(void) { pgshim_unreached("sift_spill_mem_bytes"); }
+void sift_spill_nparts_of(void) { pgshim_unreached("sift_spill_nparts_of"); }
+void sift_spill_put(void) { pgshim_unreached("sift_spill_put"); }
+uint64 sift_tiered_bytes(const SiftTieredSet *ts) { pgshim_unreached("sift_tiered_bytes"); }
+void sift_tiered_drain_acc(SiftTieredSet *ts, AggAcc *acc, SiftTieredEmitFn fn, void *arg) { pgshim_unreached("sift_tiered_drain_acc"); }
+void sift_tiered_free(SiftTieredSet *ts) { pgshim_unreached("sift_tiered_free"); }

@@ -101,3 +101,10 @@ main(void)
 	SIFT_CHECKF(ctx == entry.state && ctx->generation == 0 && !ctx->live, "the next command reused an incomplete trigger state");
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+const SiftCatalog * sift_catalog(void) { pgshim_unreached("sift_catalog"); }
+bool sift_col_meta_copies_trigger(Relation rel, Oid trigger) { pgshim_unreached("sift_col_meta_copies_trigger"); }
+SiftColRel * sift_col_rel(Relation index) { pgshim_unreached("sift_col_rel"); }
+void sift_col_track_orphan_fired(void) { pgshim_unreached("sift_col_track_orphan_fired"); }
+uint64 sift_stage_epoch(void) { pgshim_unreached("sift_stage_epoch"); }

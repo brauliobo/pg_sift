@@ -494,3 +494,14 @@ main(void)
 	test_xid_wraparound_horizon();
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+extern void pgshim_unreached(const char *what) __attribute__((noreturn));
+List * sift_col_hear_find(Relation index, bool row) { pgshim_unreached("sift_col_hear_find"); }
+void sift_col_hear_read(Oid heapoid, Relation index, List *trigs, Hear h[2]) { pgshim_unreached("sift_col_hear_read"); }
+const char * sift_col_track_deaf(Relation heap) { pgshim_unreached("sift_col_track_deaf"); }
+bool sift_col_track_on(Relation index) { pgshim_unreached("sift_col_track_on"); }
+Datum sift_conn_fill_none(Relation index, FunctionCallInfo fcinfo) { pgshim_unreached("sift_conn_fill_none"); }
+void sift_f2_connect_alter(Relation heap, Relation index) { pgshim_unreached("sift_f2_connect_alter"); }
+SiftJournalIdentity sift_f2_journal_resolve(Relation heap, Relation index, AttrNumber referenced_key, bool inspect_header) { pgshim_unreached("sift_f2_journal_resolve"); }
+void sift_ring_test_note(const char *site, uint32_t at) { pgshim_unreached("sift_ring_test_note"); }

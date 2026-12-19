@@ -6,6 +6,7 @@ AUTOSTUB += $(SHM_TESTS)
 $(foreach t,$(SHM_TESTS),$(eval XFLAGS_$(t) = -D_GNU_SOURCE -DSIFT_TESTING -Wno-unused-function))
 LIB_core/tid_lease_shard = core/shm/tid_dyn.c
 LIB_core/shm_scale_64t = core/shm/manifest.c
+LIB_core/progress = core/progress_sql.c core/format_ux.c core/worker.c
 # col/dsmreg.c names its library by the code id the build writes
 XFLAGS_col/dsmreg += -I$(B)/gen
 $(B)/col/dsmreg.o: $(B)/gen/core/code_id.h

@@ -53,3 +53,6 @@ main(void)
 	test_osa_hold_over_44m_groups();
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+void agg_gen_sort_put_weighted(AggGenSort *s, uint32 sid, const Datum *args, const bool *nulls, int64 count) { pgshim_unreached("agg_gen_sort_put_weighted"); }

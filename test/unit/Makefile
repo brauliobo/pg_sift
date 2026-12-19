@@ -22,15 +22,16 @@ TESTS    =
 BENCHES  =
 AUTOSTUB =
 
-CFLAGS   = -std=gnu17 -g -fno-omit-frame-pointer $(OPT_$(MODE)) $(SIFT_BASE_ISA) $(SIFT_PREFIX_MAP) -ffp-contract=off -Wall -Werror -pthread \
+CFLAGS   = -std=gnu17 -g -fno-omit-frame-pointer $(OPT_$(MODE)) $(GC_CFLAGS) $(SIFT_BASE_ISA) $(SIFT_PREFIX_MAP) -ffp-contract=off -Wall -Werror -pthread \
            $(SIFT_INC) $(SIFT_TEST_INC) -I$(PGINC) $(SIFT_PGCPP) -I. -DSIFT_HAVE_LZ4 -DSIFT_HAVE_ZSTD
 WRAPPED  = ${shell sed -n 's/^TRAPV\?([^,]*, *\([A-Za-z0-9_]*\),.*/\1/p' $(COMMON)/trapped.def}
 DEPFLAGS = -MMD -MP -MQ $@
-LDFLAGS  = $(foreach f,$(WRAPPED) pthread_create,-Wl,--wrap=$(f))
+LDFLAGS  = $(GC_LDFLAGS) $(foreach f,$(WRAPPED) pthread_create,-Wl,--wrap=$(f))
 LDLIBS   = $(PGLIBS) -lzstd -llz4 -lm
 SHIM       = $(B)/pgshim.o $(B)/mcxtshim.o $(B)/trapshim.o $(B)/memshim.o
 FX_CRC     = $(B)/fx/crc.o
 FX_CONTEXT = $(B)/fx/context.o
+CACHEBUDGET_LIB = core/cachebudget.c core/cachelimit.c core/shm/budget.c core/shm/dsmreg.c core/worker.c core/memtrack.c
 TIMEOUT    = $(if $(shell command -v timeout),timeout -s ABRT $${SIFT_UNIT_TIMEOUT:-300})
 objs       = $(patsubst %.c,$(B)/lib/%.o,$(LIB_$(1)))
 

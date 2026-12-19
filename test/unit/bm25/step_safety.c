@@ -422,3 +422,72 @@ main(void)
 	check_reader_pair();
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+void lock_meta(void) { pgshim_unreached("lock_meta"); }
+void runs_merge_readers(void) { pgshim_unreached("runs_merge_readers"); }
+int sift_analyze_stem_en(char *w, int len) { pgshim_unreached("sift_analyze_stem_en"); }
+void sift_analyze_validate_fields(const char *names) { pgshim_unreached("sift_analyze_validate_fields"); }
+void sift_analyzer_config_with_fields(const SiftOptions *opts, const char *fields, SiftAnalyzerConfig *cfg) { pgshim_unreached("sift_analyzer_config_with_fields"); }
+SiftAttrSrc * sift_attr_src(SiftWriteTarget *wt, MemoryContext mcxt) { pgshim_unreached("sift_attr_src"); }
+const char * sift_blob_check(const uint8_t *blob, size_t len) { pgshim_unreached("sift_blob_check"); }
+void sift_bm25_doc_keys(Relation index, SiftDocKeys *keys, MemoryContext cx) { pgshim_unreached("sift_bm25_doc_keys"); }
+bool sift_bm25_row_terms(SiftAnalyzer *an, SiftDocKeys *keys, const Datum *values, const bool *isnull, SiftTermFreq **terms, int *nterms, uint32 *dl, int *len) { pgshim_unreached("sift_bm25_row_terms"); }
+int sift_bm25_unique_terms(SiftAnalyzer *an, const SiftTermFreq *terms, int nterms, uint64 key, uint32 *dl, SiftTermFreq **out) { pgshim_unreached("sift_bm25_unique_terms"); }
+void sift_damage_caught(void) { pgshim_unreached("sift_damage_caught"); }
+void sift_dir_part_inherit(const uint64 *old, int nold, const SiftSegEntry *neu, int nneu) { pgshim_unreached("sift_dir_part_inherit"); }
+void sift_dir_part_replace(const uint64 *old, int nold, const SiftSegEntry *neu, int nneu, const uint8 (*lo)[40]) { pgshim_unreached("sift_dir_part_replace"); }
+void sift_dir_publish(Relation index, const SiftDirChange *chg, SiftWriteTarget *wt) { pgshim_unreached("sift_dir_publish"); }
+bool sift_docdir_get(SiftSegment *seg, uint32 nsb, SiftDocSBRef **dir, uint64 **rank_base, void **handle) { pgshim_unreached("sift_docdir_get"); }
+void sift_docdir_ready(void *handle) { pgshim_unreached("sift_docdir_ready"); }
+void sift_extend_zeroed_to(void) { pgshim_unreached("sift_extend_zeroed_to"); }
+void sift_f2_pace_pages(uint64 npages) { pgshim_unreached("sift_f2_pace_pages"); }
+void sift_freelist_walk(Relation index, Buffer metabuf, SiftFreeListVisit visit, void *arg) { pgshim_unreached("sift_freelist_walk"); }
+void sift_horizon(void) { pgshim_unreached("sift_horizon"); }
+void sift_live2_dirty(void) { pgshim_unreached("sift_live2_dirty"); }
+void sift_live2_header(void) { pgshim_unreached("sift_live2_header"); }
+void sift_live2_region(void) { pgshim_unreached("sift_live2_region"); }
+void sift_live_copy(void) { pgshim_unreached("sift_live_copy"); }
+void sift_live_dirty(void) { pgshim_unreached("sift_live_dirty"); }
+void sift_live_ndead(void) { pgshim_unreached("sift_live_ndead"); }
+void sift_log_maint(Relation index, const char *what, TimestampTz start, int64 docs, int64 bytes) { pgshim_unreached("sift_log_maint"); }
+void sift_log_pages(Relation index, Buffer *bufs, Page *srcs, int n) { pgshim_unreached("sift_log_pages"); }
+bool sift_maint_async_enabled(void) { pgshim_unreached("sift_maint_async_enabled"); }
+void sift_maint_dispatch(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintMode mode, Oid skip) { pgshim_unreached("sift_maint_dispatch"); }
+SiftMaintEnq sift_maint_enqueue(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMaintReq *req) { pgshim_unreached("sift_maint_enqueue"); }
+bool sift_maint_launcher_preloaded(void) { pgshim_unreached("sift_maint_launcher_preloaded"); }
+SiftMaintShmem * sift_maint_table(void) { pgshim_unreached("sift_maint_table"); }
+int sift_merge_ranges(Relation index, SiftWriteTarget *wt, const SiftSegEntry *in, int n, const SiftScoreRef *ref, SiftSegEntry *neu) { pgshim_unreached("sift_merge_ranges"); }
+void sift_meta_update(Relation index, SiftMetaMutator fn, void *arg) { pgshim_unreached("sift_meta_update"); }
+void sift_page_init(Page page, SiftPageType type, uint64 gen) { pgshim_unreached("sift_page_init"); }
+void sift_posblk_open(void) { pgshim_unreached("sift_posblk_open"); }
+void sift_posblk_record(void) { pgshim_unreached("sift_posblk_record"); }
+void sift_progress_step(void) { pgshim_unreached("sift_progress_step"); }
+void sift_quarantine_stopped(void) { pgshim_unreached("sift_quarantine_stopped"); }
+void sift_run_in_subxact(void) { pgshim_unreached("sift_run_in_subxact"); }
+void sift_seg_read_header(void) { pgshim_unreached("sift_seg_read_header"); }
+bool sift_segcache_can_keep(Size size) { pgshim_unreached("sift_segcache_can_keep"); }
+bool sift_segcache_get(const SiftStreamReader *sr, int kind, uint64 id, Size size, MemoryContext mcxt, void **obj, void **handle) { pgshim_unreached("sift_segcache_get"); }
+void sift_segcache_ready(void *handle) { pgshim_unreached("sift_segcache_ready"); }
+void sift_segw_attrs(SiftSegmentWriter *w, const SiftAttrSrc *src) { pgshim_unreached("sift_segw_attrs"); }
+SiftSegmentWriter * sift_segw_begin(SiftWriteTarget *wt, uint64 gen, const SiftScoreRef *ref, MemoryContext mcxt, bool positions, Size budget) { pgshim_unreached("sift_segw_begin"); }
+void sift_segw_captured_attrs(SiftSegmentWriter *w, uint16 layout) { pgshim_unreached("sift_segw_captured_attrs"); }
+void sift_segw_fields(SiftSegmentWriter *w, int nfields) { pgshim_unreached("sift_segw_fields"); }
+void sift_segw_finish(SiftSegmentWriter *w, SiftSegEntry *entry) { pgshim_unreached("sift_segw_finish"); }
+void sift_segw_spool(SiftSegmentWriter *w, Size term_bytes) { pgshim_unreached("sift_segw_spool"); }
+void sift_segw_track(SiftSegmentWriter *w, SiftWriteProgress progress, void *arg) { pgshim_unreached("sift_segw_track"); }
+void sift_segw_use_arena(SiftSegmentWriter *w, SiftSpoolArena *arena) { pgshim_unreached("sift_segw_use_arena"); }
+const void * sift_sr_get(SiftStreamReader *sr, uint64 off, size_t len, void *scratch) { pgshim_unreached("sift_sr_get"); }
+void sift_sr_init(SiftStreamReader *sr, Relation index, const SiftExtent *extents, int nextents, uint64 gen) { pgshim_unreached("sift_sr_init"); }
+void sift_sr_release(SiftStreamReader *sr) { pgshim_unreached("sift_sr_release"); }
+void sift_sr_unlock(SiftStreamReader *sr) { pgshim_unreached("sift_sr_unlock"); }
+SiftExtent * sift_store_immutable_extents(Relation index, const SiftSegEntry *s, int *nextents) { pgshim_unreached("sift_store_immutable_extents"); }
+uint64 sift_store_new_gen(Relation index) { pgshim_unreached("sift_store_new_gen"); }
+void sift_subxact_must_rethrow(void) { pgshim_unreached("sift_subxact_must_rethrow"); }
+void sift_subxact_rethrow(void) { pgshim_unreached("sift_subxact_rethrow"); }
+bool sift_tbl_is_table(Relation rel) { pgshim_unreached("sift_tbl_is_table"); }
+const SiftTableFormatOps * sift_tbl_ops(Relation rel) { pgshim_unreached("sift_tbl_ops"); }
+BlockNumber sift_vis_nblocks(Relation heap) { pgshim_unreached("sift_vis_nblocks"); }
+void sift_wal_snapshot_conflict(void) { pgshim_unreached("sift_wal_snapshot_conflict"); }
+bool sift_worker_paced(void) { pgshim_unreached("sift_worker_paced"); }
+void store_update(void) { pgshim_unreached("store_update"); }

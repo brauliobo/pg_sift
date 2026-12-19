@@ -439,3 +439,23 @@ main(void)
 	pgshim_error_hook = NULL;
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+void sift_agg_two_input_states(void) { pgshim_unreached("sift_agg_two_input_states"); }
+bool sift_am_oid_is_derived(Oid am) { pgshim_unreached("sift_am_oid_is_derived"); }
+Oid sift_derived_base_oid(Relation heap, Oid indexoid) { pgshim_unreached("sift_derived_base_oid"); }
+void sift_derived_kind(void) { pgshim_unreached("sift_derived_kind"); }
+void sift_derived_ledger_first(void) { pgshim_unreached("sift_derived_ledger_first"); }
+void sift_f2_maint_wake(void) { pgshim_unreached("sift_f2_maint_wake"); }
+void sift_f2_queue_refresh(void) { pgshim_unreached("sift_f2_queue_refresh"); }
+void sift_horizon_read_guard(void) { pgshim_unreached("sift_horizon_read_guard"); }
+void sift_horizon_read_unguard(void) { pgshim_unreached("sift_horizon_read_unguard"); }
+bool sift_is_agg_scan(const CustomScan *cs) { pgshim_unreached("sift_is_agg_scan"); }
+void sift_maint_rel_obs_note_trigger(Oid db, Oid rel, SiftDerivedTrigger trigger) { pgshim_unreached("sift_maint_rel_obs_note_trigger"); }
+void sift_preagg_request_lookup(void) { pgshim_unreached("sift_preagg_request_lookup"); }
+void sift_run_in_subxact(void) { pgshim_unreached("sift_run_in_subxact"); }
+void sift_struct_read_active(void) { pgshim_unreached("sift_struct_read_active"); }
+void sift_struct_read_end(void) { pgshim_unreached("sift_struct_read_end"); }
+void sift_struct_read_lock(void) { pgshim_unreached("sift_struct_read_lock"); }
+void sift_subxact_warn_free(void) { pgshim_unreached("sift_subxact_warn_free"); }
+void sift_try_index_open_nowait(void) { pgshim_unreached("sift_try_index_open_nowait"); }

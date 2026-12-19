@@ -216,3 +216,11 @@ main(void)
 	check_huge_doc();
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+const SiftCatalog * sift_catalog(void) { pgshim_unreached("sift_catalog"); }
+void sift_col_meta_plan_cache_peek(void) { pgshim_unreached("sift_col_meta_plan_cache_peek"); }
+void sift_col_meta_plan_cache_put_peek(void) { pgshim_unreached("sift_col_meta_plan_cache_put_peek"); }
+const char * sift_index_ident(Relation index) { pgshim_unreached("sift_index_ident"); }
+void sift_struct_read_active(void) { pgshim_unreached("sift_struct_read_active"); }
+void sift_struct_read_meta(void) { pgshim_unreached("sift_struct_read_meta"); }

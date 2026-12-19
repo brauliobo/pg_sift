@@ -565,3 +565,10 @@ main(void)
 
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+void sift_dsm_try(void) { pgshim_unreached("sift_dsm_try"); }
+Buffer sift_fsm_share_root(Relation rel) { pgshim_unreached("sift_fsm_share_root"); }
+bool sift_shm_is_exiting(void) { pgshim_unreached("sift_shm_is_exiting"); }
+
+void sift_cache_delete_context(MemoryContext cx) { MemoryContextDelete(cx); }

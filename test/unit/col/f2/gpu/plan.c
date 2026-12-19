@@ -106,3 +106,6 @@ main(void)
 	puts("test_gpu_plan: ok");
 	return 0;
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+SiftColDeltaPartMap * sift_col_delta_load_part_map_view(Relation rel, const SiftPartitionEntry *entry, const struct SiftPartTailView *tv, uint64 part_gen, uint32 ngranules, SiftTblVis *vis, uint64 snap_manifest_ver) { pgshim_unreached("sift_col_delta_load_part_map_view"); }

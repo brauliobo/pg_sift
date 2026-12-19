@@ -43,6 +43,12 @@ PGLIB          := -L$(shell $(PG_CONFIG) --pkglibdir) -L$(shell $(PG_CONFIG) --l
 PGLIBS         := $(PGLIB) -lpgport -lpgcommon $(SIFT_PGLIBS)
 FLOCK           = $(if $(shell command -v flock),flock /tmp/sift-perf.lock)
 SIFT_TEST_INC  := -I$(ROOT)
+GC_CFLAGS      := -ffunction-sections -fdata-sections
+ifeq ($(shell uname -s),Darwin)
+GC_LDFLAGS     := -Wl,-dead_strip
+else
+GC_LDFLAGS     := -Wl,--gc-sections
+endif
 
 # $(call san_uar,CC): no fake stack frames (detect_stack_use_after_return) under gcc, which lays out an ASan frame for a base 32 bytes off the 64-byte
 # boundary these frames have: an aligned AVX-512 access to a local then faults (gcc PR110027, seen in 13 to 15)

@@ -202,3 +202,22 @@ main(void)
 	SIFT_CHECK(!locked);
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+extern void pgshim_unreached(const char *what) __attribute__((noreturn));
+void sift_f2_pin_granule_tids(Relation rel, SiftF2PartPin *pin, uint32 g, uint64 *out) { pgshim_unreached("sift_f2_pin_granule_tids"); }
+SiftF2PartPin * sift_f2_pin_hold(SiftF2PartPin *pin) { pgshim_unreached("sift_f2_pin_hold"); }
+SiftF2PartPin * sift_f2_pin_open(Relation rel, SiftF2Store *store, const SiftPartDesc *d, uint32 part_id) { pgshim_unreached("sift_f2_pin_open"); }
+void sift_f2_pin_unhold(SiftF2PartPin *pin) { pgshim_unreached("sift_f2_pin_unhold"); }
+bool sift_l0_slab_read(Relation rel, uint64 part_id, BlockNumber head, SiftRowBuf *rb, const SiftPartSpec *spec, Snapshot snap, BlockNumber **pages, int *npages) { pgshim_unreached("sift_l0_slab_read"); }
+bool sift_maint_step_spent(uint64 budget) { pgshim_unreached("sift_maint_step_spent"); }
+void sift_mem_release_os(Size freed_bytes) { pgshim_unreached("sift_mem_release_os"); }
+SiftPendDelRec * sift_pend_del_read(Relation rel, uint64 part_id, BlockNumber head, int *n, BlockNumber **pages, int *npages) { pgshim_unreached("sift_pend_del_read"); }
+void sift_rowbuf_free(SiftRowBuf *rb) { pgshim_unreached("sift_rowbuf_free"); }
+SiftRowBuf * sift_rowbuf_new(const SiftPartSpec *spec) { pgshim_unreached("sift_rowbuf_new"); }
+void sift_tbl_vacuum_orphan_batch_free(SiftVacOrphanBatch *batch) { pgshim_unreached("sift_tbl_vacuum_orphan_batch_free"); }
+void sift_tbl_vacuum_orphan_batch_init(SiftVacOrphanBatch *batch, uint64 limit) { pgshim_unreached("sift_tbl_vacuum_orphan_batch_init"); }
+bool sift_tbl_vacuum_orphan_batch_take(SiftVacOrphanBatch *batch, ItemPointer itemptr) { pgshim_unreached("sift_tbl_vacuum_orphan_batch_take"); }
+uint64 sift_tbl_vacuum_tid_limit(uint64 cap, int nindexes) { pgshim_unreached("sift_tbl_vacuum_tid_limit"); }
+bool sift_vm_apply_set(Relation rel, Buffer vmbuf, uint8 flags, TransactionId horizon, const uint16 *word_idx, const uint64 *bit_or, int nwords) { pgshim_unreached("sift_vm_apply_set"); }
+uint64 sift_vm_page_word(Page page, int word) { pgshim_unreached("sift_vm_page_word"); }

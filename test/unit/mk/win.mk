@@ -2,7 +2,7 @@
 TESTS    += agg/window agg/win/datebin agg/win/carry agg/win/partsort
 AUTOSTUB += agg/window agg/win/datebin agg/win/carry agg/win/partsort
 XFLAGS_agg/window       = -Wno-unused-function
-LIB_agg/window          = agg/win/frame.c agg/win/dict.c agg/kern/hash.c
+LIB_agg/window          = agg/win/frame.c agg/win/dict.c agg/kern/hash.c agg/win/datebin.c
 XFLAGS_agg/win/datebin  = -Wno-unused-function
 XFLAGS_agg/win/carry    = -Wno-unused-function
 XFLAGS_agg/win/partsort = -Wno-unused-function

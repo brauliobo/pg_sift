@@ -16,6 +16,11 @@
 #include "col/col.h"
 #include "col/shred/shred.h"
 #include "core/f1/store/store.h"
+#include "core/f2/meta.h"
+#include "core/f2/extent.h"
+#include "core/f2/io_stream.h"
+#include "col/f2/part/format.h"
+#include "col/f2/part/wide.h"
 #include "core/memtrack.h"
 #include "shim.h"
 
@@ -183,6 +188,73 @@ Size
 sift_mem_budget_bytes(SiftBudgetClass cls, int nparticipants, int noperators)
 {
 	UNREACHED("sift_mem_budget_bytes");
+}
+
+Size
+sift_mem_par_budget(SiftBudgetClass cls, int nparticipants, int noperators)
+{
+	UNREACHED("sift_mem_par_budget");
+}
+
+Buffer
+sift_blk_read(Relation rel, BlockNumber blk, int lockmode)
+{
+	UNREACHED("sift_blk_read");
+}
+
+void
+sift_ios_begin_range(SiftExtentReadStream *ios, Relation rel, const SiftExtent *extents, const uint64 *pagestart, uint32 nextents, uint64 first_lpage, uint64 end_lpage,
+					 SiftPageType expect_type, uint64 expect_gen, uint32 expect_part_id, SiftIoMode mode)
+{
+	UNREACHED("sift_ios_begin_range");
+}
+
+Buffer
+sift_ios_next(SiftExtentReadStream *ios, SiftIoBufMeta *meta)
+{
+	UNREACHED("sift_ios_next");
+}
+
+void
+sift_ios_end(SiftExtentReadStream *ios)
+{
+	UNREACHED("sift_ios_end");
+}
+
+void
+sift_wide_read_bytes(Relation rel, const SiftPart *part, uint64 off, uint64 len, void *dst)
+{
+	UNREACHED("sift_wide_read_bytes");
+}
+
+SiftWidePart *
+sift_wide_open(Relation rel, const SiftPart *part)
+{
+	UNREACHED("sift_wide_open");
+}
+
+char *
+sift_pack_read(Relation rel, const SiftPackedSlot *slot, const char *bytes, uint32 *len)
+{
+	UNREACHED("sift_pack_read");
+}
+
+SiftExtent *
+sift_extlist_read(Relation rel, BlockNumber head, uint64 part_gen, uint32 part_id, int n, BlockNumber **pages, int *npages)
+{
+	UNREACHED("sift_extlist_read");
+}
+
+void
+sift_page_expect(Relation rel, Page page, BlockNumber blk, SiftPageType type, uint64 gen, uint32 part_id)
+{
+	UNREACHED("sift_page_expect");
+}
+
+bool
+sift_page_sum_ok(const Page page)
+{
+	UNREACHED("sift_page_sum_ok");
 }
 
 MemoryContext

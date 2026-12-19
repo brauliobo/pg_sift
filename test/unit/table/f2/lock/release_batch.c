@@ -133,3 +133,9 @@ main(void)
 	free(rows);
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+extern void pgshim_unreached(const char *what) __attribute__((noreturn));
+void sift_mx_free(SiftMxMembers *s) { pgshim_unreached("sift_mx_free"); }
+bool sift_mx_live(const SiftMxMembers *s, bool ignore_own) { pgshim_unreached("sift_mx_live"); }
+void sift_mx_read(SiftMxMembers *s, MultiXactId mx) { pgshim_unreached("sift_mx_read"); }

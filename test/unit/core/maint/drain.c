@@ -383,3 +383,6 @@ main(void)
 	free(objects);
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+void sift_pacer_forget_db(Oid db) { pgshim_unreached("sift_pacer_forget_db"); }

@@ -320,3 +320,8 @@ main(void)
 	pgshim_reset();
 	return sift_check_summary();
 }
+
+extern void pgshim_unreached(const char *what) __attribute__((noreturn));
+Size sift_cache_cx_bytes(MemoryContext cx) { pgshim_unreached("sift_cache_cx_bytes"); }
+void sift_cache_destroy_hash(struct HTAB *hash) { pgshim_unreached("sift_cache_destroy_hash"); }
+bool sift_cache_used_in_xact(uint64 tick) { pgshim_unreached("sift_cache_used_in_xact"); }

@@ -34,3 +34,4 @@ XFLAGS_agg/gpu/emit = -Wno-unused-function
 TESTS    += agg/gpu/wire_slot
 AUTOSTUB += agg/gpu/wire_slot
 XFLAGS_agg/gpu/wire_slot = -D_GNU_SOURCE -Wno-unused-function
+LIB_agg/gpu/wire_slot    = agg/vk/cache.c agg/vk/mem.c agg/vk/run.c agg/vk/fin.c agg/vk/pipe.c

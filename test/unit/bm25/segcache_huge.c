@@ -91,3 +91,5 @@ main(void)
 	SIFT_CHECKF(pgshim_try(get_entry, &sr), "a cached entry of %zu bytes failed: %s", (size_t) ENTRY_BYTES, pgshim_errmsg);
 	return sift_check_summary();
 }
+
+void sift_cache_free(void *ptr) { pfree(ptr); }

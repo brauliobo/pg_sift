@@ -428,3 +428,20 @@ main(void)
 	test_hybrid_splice_preserves_explicit_skip();
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+void sift_agg_time_bound_zone_safe(void) { pgshim_unreached("sift_agg_time_bound_zone_safe"); }
+SiftF2Store * sift_f2_store_open(Relation rel) { pgshim_unreached("sift_f2_store_open"); }
+const int16 * sift_f2_store_part_phys(const SiftF2Store *store, const struct SiftF2ColMap *map, MemoryContext cx) { pgshim_unreached("sift_f2_store_part_phys"); }
+SiftGranuleView sift_granule_open_part(Relation rel, const SiftPart *part, const char *rec, uint32 len, const SiftGranuleDesc *desc) { pgshim_unreached("sift_granule_open_part"); }
+void sift_index_ident(void) { pgshim_unreached("sift_index_ident"); }
+void sift_lazy_granule_open_desc(Relation rel, const SiftPart *part, uint32 g, const SiftGranuleDesc *gd, SiftLazyGranule *lg) { pgshim_unreached("sift_lazy_granule_open_desc"); }
+SiftMStatsCol sift_mstats_col_get(const SiftMStats *ms, int c) { pgshim_unreached("sift_mstats_col_get"); }
+int sift_mstats_col_hist(const SiftMStats *ms, int c, int64 *fences_out) { pgshim_unreached("sift_mstats_col_hist"); }
+int sift_mstats_col_mcvs(const SiftMStats *ms, int c, SiftMStatsMcv *out, int max_out) { pgshim_unreached("sift_mstats_col_mcvs"); }
+bool sift_mstats_col_ndv(const SiftMStats *ms, int c, SiftMStatsNdv *out) { pgshim_unreached("sift_mstats_col_ndv"); }
+SiftMStatsJoint sift_mstats_joint_get(const SiftMStats *ms, int j) { pgshim_unreached("sift_mstats_joint_get"); }
+bool sift_mstats_joint_ndv(const SiftMStats *ms, int j, SiftMStatsNdv *out) { pgshim_unreached("sift_mstats_joint_ndv"); }
+bool sift_mstats_merge_hists(const int64 *const *fences, const uint8 *nbins, const double *weights, int n, int64 *out_fences) { pgshim_unreached("sift_mstats_merge_hists"); }
+uint64 sift_mstats_ndv_estimate(const SiftMStatsNdv *s) { pgshim_unreached("sift_mstats_ndv_estimate"); }
+void sift_mstats_ndv_merge(SiftMStatsNdv *dst, const SiftMStatsNdv *src) { pgshim_unreached("sift_mstats_ndv_merge"); }

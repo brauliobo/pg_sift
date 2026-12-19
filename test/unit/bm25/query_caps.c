@@ -306,3 +306,7 @@ main(void)
 	test_plan_expansion_budget();
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+bool sift_seg_lookup(SiftSegment *seg, const char *term, int len, SiftTermInfo *info) { pgshim_unreached("sift_seg_lookup"); }
+bool sift_seg_term_live(SiftSegment *seg, const SiftTermInfo *info) { pgshim_unreached("sift_seg_term_live"); }

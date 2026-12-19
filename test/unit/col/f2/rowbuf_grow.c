@@ -147,3 +147,15 @@ main(void)
 	empty_rows();
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+void sift_bound_clear(SiftBound *b) { pgshim_unreached("sift_bound_clear"); }
+void sift_bound_pack(const SiftBound *b, uint8_t *out) { pgshim_unreached("sift_bound_pack"); }
+bool sift_bound_push_key_i64(SiftBound *b, int64_t v, unsigned flags) { pgshim_unreached("sift_bound_push_key_i64"); }
+bool sift_bound_push_key_null(SiftBound *b, unsigned flags) { pgshim_unreached("sift_bound_push_key_null"); }
+bool sift_bound_push_tid(SiftBound *b, uint64_t tid) { pgshim_unreached("sift_bound_push_tid"); }
+Datum sift_f2_num64_datum(int64 key, uint8 scale) { pgshim_unreached("sift_f2_num64_datum"); }
+void sift_granule_dict_codes(const SiftGranuleView *v, int col, const uint32 *map, uint32 nmap, int64 *out, bool *isnull) { pgshim_unreached("sift_granule_dict_codes"); }
+const char * sift_granule_exc_payload(const SiftGranuleView *v, int col, int i, uint32 *len) { pgshim_unreached("sift_granule_exc_payload"); }
+void sift_granule_f8(const SiftGranuleView *v, int col, double *out, bool *isnull) { pgshim_unreached("sift_granule_f8"); }
+void sift_granule_strs_range(const SiftGranuleView *v, int col, int from, int to, SiftStrCell *out) { pgshim_unreached("sift_granule_strs_range"); }

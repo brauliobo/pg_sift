@@ -401,3 +401,5 @@ main(void)
 	SIFT_CHECKF(contexts == 0, "evicting all leaves %d contexts", contexts);
 	return sift_check_summary();
 }
+
+void sift_cache_delete_context(MemoryContext cx) { MemoryContextDelete(cx); }

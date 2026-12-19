@@ -211,3 +211,8 @@ main(void)
 	test_dir_publish_overflow();
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+void sift_esc_coarse_leave(SiftRowLockShmLayout *s, const RelFileLocator *loc, uint64 part_id) { pgshim_unreached("sift_esc_coarse_leave"); }
+void sift_fast_intent_release_all(SiftRowLockShmLayout *s) { pgshim_unreached("sift_fast_intent_release_all"); }
+void sift_fast_intent_restore(SiftRowLockShmLayout *s, int slot, int mode) { pgshim_unreached("sift_fast_intent_restore"); }

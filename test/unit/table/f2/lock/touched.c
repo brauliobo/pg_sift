@@ -183,3 +183,6 @@ main(void)
 	sift_touched_reset();
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+void sift_worker_paced(void) { pgshim_unreached("sift_worker_paced"); }

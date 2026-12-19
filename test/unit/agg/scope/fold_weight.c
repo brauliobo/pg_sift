@@ -432,3 +432,28 @@ main(void)
 	test_emit_repeats_weighted_rows();
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+void sift_agg_exec_begin(SiftAggSpec *spec, struct PlanState *ps) { pgshim_unreached("sift_agg_exec_begin"); }
+void sift_agg_exec_reset(const SiftAggSpec *spec) { pgshim_unreached("sift_agg_exec_reset"); }
+void sift_agg_group_finish(SiftAggGroup *g) { pgshim_unreached("sift_agg_group_finish"); }
+void sift_agg_group_free(SiftAggGroup *g) { pgshim_unreached("sift_agg_group_free"); }
+SiftAggGroup * sift_agg_group_new(const SiftAggSpec *spec, MemoryContext cx, TupleDesc desc) { pgshim_unreached("sift_agg_group_new"); }
+bool sift_agg_group_next(SiftAggGroup *g, Datum *values, bool *isnull) { pgshim_unreached("sift_agg_group_next"); }
+int sift_agg_par_run(const struct SiftAggScanSrc *src, SiftAggGroup *group, struct ArrayType *members, AttrNumber member_col, Snapshot snap, SiftAggScanStats *stats, const char **why) { pgshim_unreached("sift_agg_par_run"); }
+void sift_agg_qual_scankeys(PlanState *ps, List *jsonqual, Relation index, List *quals, int extra, ScanKey *keys, int *nkeys, IndexRuntimeKeyInfo **rtkeys, int *nrt) { pgshim_unreached("sift_agg_qual_scankeys"); }
+int sift_agg_rel_card_leaf(Oid indexoid, int col) { pgshim_unreached("sift_agg_rel_card_leaf"); }
+const SiftCardStatsView * sift_agg_rel_card_view(Oid reloid, bool is_table) { pgshim_unreached("sift_agg_rel_card_view"); }
+void sift_agg_rescan_propagate(CustomScanState *node) { pgshim_unreached("sift_agg_rescan_propagate"); }
+void sift_agg_scope_member_key(ScanKey key, AttrNumber col, struct ArrayType *members) { pgshim_unreached("sift_agg_scope_member_key"); }
+Bitmapset * sift_agg_scope_parts_kept(const CustomScan *cs, PlanState *ps, int eflags) { pgshim_unreached("sift_agg_scope_parts_kept"); }
+void sift_agg_scope_show(const ScopeShow *s, PlanState *ps, List *ancestors, struct ExplainState *es) { pgshim_unreached("sift_agg_scope_show"); }
+void sift_agg_scope_show_scan(const SiftAggScanStats *stats, int workers, const char *serial_because, bool unnest, struct ExplainState *es) { pgshim_unreached("sift_agg_scope_show_scan"); }
+ScopeSpec * sift_agg_scope_spec_unpack(const List *ints) { pgshim_unreached("sift_agg_scope_spec_unpack"); }
+void sift_agg_source_close(Relation rel, bool is_table, LOCKMODE lockmode) { pgshim_unreached("sift_agg_source_close"); }
+void sift_agg_source_enter(Relation source, bool is_table, Snapshot snap) { pgshim_unreached("sift_agg_source_enter"); }
+Relation sift_agg_source_open(Oid reloid, bool is_table, LOCKMODE lockmode, SiftAggInput *in_out) { pgshim_unreached("sift_agg_source_open"); }
+SiftAggSpec * sift_agg_spec_unpack(const List *l, ParamListInfo params) { pgshim_unreached("sift_agg_spec_unpack"); }
+bool sift_agg_type_native(Oid typid) { pgshim_unreached("sift_agg_type_native"); }
+MemoryContext sift_mem_allocset_create(MemoryContext parent, const char *name) { pgshim_unreached("sift_mem_allocset_create"); }
+const SiftStoreOps * sift_store_ops_require(Oid relid, bool is_table) { pgshim_unreached("sift_store_ops_require"); }

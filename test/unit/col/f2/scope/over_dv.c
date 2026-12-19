@@ -227,3 +227,38 @@ main(void)
 		SIFT_CHECKF(part[i].read_page == &outer_page, "part %d keeps the page of its outer reader, not one freed with the gone rows", i);
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+Buffer sift_blk_read(Relation rel, BlockNumber blk, int lockmode) { pgshim_unreached("sift_blk_read"); }
+void sift_col_option_error(const char *option, const char *value, const char *err) { pgshim_unreached("sift_col_option_error"); }
+const SiftColOptions * sift_col_options(Relation index) { pgshim_unreached("sift_col_options"); }
+SiftColRel * sift_col_rel(Relation index) { pgshim_unreached("sift_col_rel"); }
+void sift_col_shred_keep_payloads(SiftColShredAdapter *a) { pgshim_unreached("sift_col_shred_keep_payloads"); }
+const char * sift_epoch_parse(const char *spec, SiftEpochKind *kind, uint32 *mult) { pgshim_unreached("sift_epoch_parse"); }
+void sift_extlist_read(void) { pgshim_unreached("sift_extlist_read"); }
+void sift_f2_kll_columns(Relation index, const struct SiftColRel *r, const char *sketches, SiftF2KllCols *out) { pgshim_unreached("sift_f2_kll_columns"); }
+void sift_ident_take(void) { pgshim_unreached("sift_ident_take"); }
+void sift_index_ident(void) { pgshim_unreached("sift_index_ident"); }
+void sift_list_lookup_option(void) { pgshim_unreached("sift_list_lookup_option"); }
+char * sift_pack_read(Relation rel, const SiftPackedSlot *slot, const char *bytes, uint32 *len) { pgshim_unreached("sift_pack_read"); }
+void sift_page_expect(Relation rel, Page page, BlockNumber blk, SiftPageType type, uint64 gen, uint32 part_id) { pgshim_unreached("sift_page_expect"); }
+bool sift_page_sum_ok(const Page page) { pgshim_unreached("sift_page_sum_ok"); }
+void sift_part_spec_stamp(SiftPartSpec *spec) { pgshim_unreached("sift_part_spec_stamp"); }
+Size sift_pin_cache_bytes(void *ctx) { pgshim_unreached("sift_pin_cache_bytes"); }
+SiftCacheSlot * sift_pin_cache_claim(SiftPinCache *c) { pgshim_unreached("sift_pin_cache_claim"); }
+void sift_pin_cache_drop(SiftPinCache *c, SiftCacheSlot *s) { pgshim_unreached("sift_pin_cache_drop"); }
+void sift_pin_cache_drop_all(void *ctx) { pgshim_unreached("sift_pin_cache_drop_all"); }
+bool sift_pin_cache_evict_one(void *ctx) { pgshim_unreached("sift_pin_cache_evict_one"); }
+void sift_pin_cache_fill(SiftPinCache *c, SiftCacheSlot *s, MemoryContext cx) { pgshim_unreached("sift_pin_cache_fill"); }
+uint64 sift_pin_cache_oldest(void *ctx) { pgshim_unreached("sift_pin_cache_oldest"); }
+void sift_pin_cache_touch(SiftPinCache *c, SiftCacheSlot *s) { pgshim_unreached("sift_pin_cache_touch"); }
+const char * sift_preagg_buckets_parse(const char *opt, const struct SiftColSchema *schema, bool strict, SiftPreaggDecl *decl) { pgshim_unreached("sift_preagg_buckets_parse"); }
+bool sift_preagg_decl_any(const SiftPreaggDecl *decl) { pgshim_unreached("sift_preagg_decl_any"); }
+const char * sift_preagg_decl_parse(const char *opt, const struct SiftColSchema *schema, bool strict, SiftPreaggDecl *decl, bool *off) { pgshim_unreached("sift_preagg_decl_parse"); }
+int sift_scope_time_leaf(const SiftColDef *defs, int n) { pgshim_unreached("sift_scope_time_leaf"); }
+void sift_skip_decl_take(void) { pgshim_unreached("sift_skip_decl_take"); }
+void sift_snap_vis_bytes(void) { pgshim_unreached("sift_snap_vis_bytes"); }
+void sift_snap_vis_copy(void) { pgshim_unreached("sift_snap_vis_copy"); }
+void sift_snap_vis_equal(void) { pgshim_unreached("sift_snap_vis_equal"); }
+void sift_tier_host_open(Relation rel, const SiftPartDesc *d, char **image, uint32 *image_len, struct SiftTierRemote **remote) { pgshim_unreached("sift_tier_host_open"); }
+void sift_wide_open(void) { pgshim_unreached("sift_wide_open"); }

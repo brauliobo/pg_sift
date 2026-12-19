@@ -885,3 +885,38 @@ main(void)
 	test_t3_10_classify_chains();
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+void * sift_compact_granule_state_build_hybrid(const struct SiftHybridCtx *hx, uint64 *len_out) { pgshim_unreached("sift_compact_granule_state_build_hybrid"); }
+void sift_corr_row_attach_draft(SiftTransformDraft *d, const SiftCorrRowBuf *buf) { pgshim_unreached("sift_corr_row_attach_draft"); }
+uint16 sift_exc_classify_col(const SiftColIn *c, int nv, uint32 *n_entries) { pgshim_unreached("sift_exc_classify_col"); }
+void sift_f2_kll_add_granule(SiftF2KllBuild *b, const SiftGranuleView *v, const SiftCellKind *kinds, const uint8 *scales) { pgshim_unreached("sift_f2_kll_add_granule"); }
+void sift_f2_kll_add_section(SiftF2KllBuild *b, SiftSecInput *secs, int *nsec) { pgshim_unreached("sift_f2_kll_add_section"); }
+SiftF2KllBuild * sift_f2_kll_begin(MemoryContext cxt, const SiftF2KllCols *cols, uint64 part_gen) { pgshim_unreached("sift_f2_kll_begin"); }
+void sift_f2_kll_free(SiftF2KllBuild *b) { pgshim_unreached("sift_f2_kll_free"); }
+void sift_f2_num64_datum(void) { pgshim_unreached("sift_f2_num64_datum"); }
+void sift_hybrid_lookup_encode(const SiftHybridCtx *hx, const SiftColIn *cols, SiftHybridOutGran *og) { pgshim_unreached("sift_hybrid_lookup_encode"); }
+void * sift_hybrid_lookup_splice(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng, uint64 *len) { pgshim_unreached("sift_hybrid_lookup_splice"); }
+MemoryContext sift_mem_allocset_create(MemoryContext parent, const char *name) { pgshim_unreached("sift_mem_allocset_create"); }
+uint16 sift_meta_resolve_minor(Relation rel) { pgshim_unreached("sift_meta_resolve_minor"); }
+bool sift_mstats_col_ndv(const SiftMStats *ms, int c, SiftMStatsNdv *out) { pgshim_unreached("sift_mstats_col_ndv"); }
+void * sift_mstats_merge(const void *const *blobs, const uint64 *lens, int n, uint64 *len) { pgshim_unreached("sift_mstats_merge"); }
+uint64 sift_mstats_ndv_estimate(const SiftMStatsNdv *s) { pgshim_unreached("sift_mstats_ndv_estimate"); }
+void sift_mstats_ndv_merge(SiftMStatsNdv *dst, const SiftMStatsNdv *src) { pgshim_unreached("sift_mstats_ndv_merge"); }
+const char * sift_mstats_open(const void *blob, uint64 len, uint16 ncols, uint32 ngranules, SiftMStats *ms) { pgshim_unreached("sift_mstats_open"); }
+void sift_part_add_tstride_section(SiftSecInput *secs, int *nsec, uint32 ng, uint32 *tstride_off, const SiftPartBuf *tstride) { pgshim_unreached("sift_part_add_tstride_section"); }
+const SiftPartDicts * sift_part_dicts(Relation rel, const SiftPart *part) { pgshim_unreached("sift_part_dicts"); }
+void sift_part_read_bytes(Relation rel, const SiftPart *part, uint64 off, uint64 len, void *dst) { pgshim_unreached("sift_part_read_bytes"); }
+void sift_part_read_section_bytes(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, uint64 off, uint64 len, void *dst) { pgshim_unreached("sift_part_read_section_bytes"); }
+bool sift_preagg_same_cube(const SiftPreaggCubeDesc *a, const SiftPreaggCubeDesc *b) { pgshim_unreached("sift_preagg_same_cube"); }
+bool sift_preagg_v2_add_granule(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols, int nrows, const SiftDictEnc *const *dicts, uint64 granule_bytes) { pgshim_unreached("sift_preagg_v2_add_granule"); }
+SiftPreaggBuild * sift_preagg_v2_begin(const SiftPreaggPlan *plan, uint32 ngranules, SiftPreaggBudget *budget) { pgshim_unreached("sift_preagg_v2_begin"); }
+void * sift_preagg_v2_finish(SiftPreaggBuild *b, uint64 *len) { pgshim_unreached("sift_preagg_v2_finish"); }
+void * sift_preagg_v2_join(Relation rel, struct SiftPart *const *src, int n, SiftGranuleDesc *dir, const SiftPreaggDecl *decl, uint64 *len) { pgshim_unreached("sift_preagg_v2_join"); }
+void sift_range_zone_build(SiftPartBuf *out, uint32 g, int nrows, const struct SiftColIn *cols, int ncols, const Oid *types) { pgshim_unreached("sift_range_zone_build"); }
+int sift_rows_granule_len(const SiftRows *rows, int from) { pgshim_unreached("sift_rows_granule_len"); }
+char * sift_str_arena_copy(SiftStrArena *a, const char *s, uint32 len) { pgshim_unreached("sift_str_arena_copy"); }
+void sift_str_arena_init(SiftStrArena *a, MemoryContext cx) { pgshim_unreached("sift_str_arena_init"); }
+void sift_transform_draft_capture_hybrid(SiftTransformDraft *d, const struct SiftHybridCtx *hx, const struct SiftHybridOutGran *grans, uint32 ng, uint64 nrows, bool concat, const SiftCompactResult *res, const SiftPartDesc *out_desc) { pgshim_unreached("sift_transform_draft_capture_hybrid"); }
+void * sift_transform_encode_inline(SiftTransformDraft *d, uint32 ngranules, uint64 *len_out) { pgshim_unreached("sift_transform_encode_inline"); }
+SiftHorizonStatus sift_xid_horizon_status(SiftXidHorizonCache *c, TransactionId xid) { pgshim_unreached("sift_xid_horizon_status"); }

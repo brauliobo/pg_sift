@@ -220,3 +220,19 @@ main(void)
 	damaged("a time stride total past the section", tstride_huge_total);
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+Buffer sift_blk_pin(Relation rel, BlockNumber blk) { pgshim_unreached("sift_blk_pin"); }
+Buffer sift_blk_read(Relation rel, BlockNumber blk, int lockmode) { pgshim_unreached("sift_blk_read"); }
+void sift_derived_kind(void) { pgshim_unreached("sift_derived_kind"); }
+void sift_extlist_read(void) { pgshim_unreached("sift_extlist_read"); }
+MemoryContext sift_mem_allocset_create(MemoryContext parent, const char *name) { pgshim_unreached("sift_mem_allocset_create"); }
+char * sift_pack_read(Relation rel, const SiftPackedSlot *slot, const char *bytes, uint32 *len) { pgshim_unreached("sift_pack_read"); }
+void sift_page_expect(Relation rel, Page page, BlockNumber blk, SiftPageType type, uint64 gen, uint32 part_id) { pgshim_unreached("sift_page_expect"); }
+bool sift_page_sum_ok(const Page page) { pgshim_unreached("sift_page_sum_ok"); }
+void sift_standby_recycled_attach(void) { pgshim_unreached("sift_standby_recycled_attach"); }
+const SiftMetaCommon * sift_store_open_meta(Relation rel, Page page, SiftAmKind am, Size min_size, bool for_write) { pgshim_unreached("sift_store_open_meta"); }
+void sift_struct_epoch_enter(void) { pgshim_unreached("sift_struct_epoch_enter"); }
+void sift_struct_epoch_leave(void) { pgshim_unreached("sift_struct_epoch_leave"); }
+void sift_wide_open(void) { pgshim_unreached("sift_wide_open"); }
+void sift_xlog_catch_release(SiftXlog *x, uint32 holdoff, Buffer extra) { pgshim_unreached("sift_xlog_catch_release"); }

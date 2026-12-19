@@ -24,7 +24,6 @@
 #include "storage/spin.h"
 
 #include "bm25/analyze/analyze.h"
-#include "core/cachebudget.h"
 #include "core/damage.h"
 #include "core/dispatch.h"
 #include "core/f2/fsm/fsm.h"
@@ -77,12 +76,6 @@ sift_subxact_callback(SubXactCallback fn, void *arg)
 __attribute__((weak)) void
 sift_syscache_register(int cacheid, SyscacheCallbackFunction fn, Datum arg)
 {
-}
-
-void
-sift_cache_delete_context(MemoryContext cx)
-{
-	MemoryContextDelete(cx);
 }
 
 /* No backend exits under a test: what would run at the exit is not registered (a test of one defines it) */

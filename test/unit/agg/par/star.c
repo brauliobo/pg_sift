@@ -427,3 +427,22 @@ main(void)
 	printf("par_star: ok (%d checks)\n", nchecks);
 	return 0;
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+void sift_agg_elem_vatt_col(void) { pgshim_unreached("sift_agg_elem_vatt_col"); }
+void sift_agg_native_datum(void) { pgshim_unreached("sift_agg_native_datum"); }
+void sift_agg_numeric_nan(void) { pgshim_unreached("sift_agg_numeric_nan"); }
+void sift_agg_param_value(void) { pgshim_unreached("sift_agg_param_value"); }
+void sift_agg_pgexpr_eval_one(void) { pgshim_unreached("sift_agg_pgexpr_eval_one"); }
+void sift_agg_pgexpr_resolve(void) { pgshim_unreached("sift_agg_pgexpr_resolve"); }
+void sift_agg_resid_filter_head(SiftAggResid *r, int dim, int n, const SiftVec *const *cols, SiftBatchSel *bs) { pgshim_unreached("sift_agg_resid_filter_head"); }
+void sift_agg_result_put(void) { pgshim_unreached("sift_agg_result_put"); }
+void sift_agg_result_vec_type(void) { pgshim_unreached("sift_agg_result_vec_type"); }
+void sift_clause_eval(void) { pgshim_unreached("sift_clause_eval"); }
+int64 sift_col_numeric_key(int scale, Datum value, SiftColRound round) { pgshim_unreached("sift_col_numeric_key"); }
+bool sift_col_numeric_key_fits(int scale, Datum value) { pgshim_unreached("sift_col_numeric_key_fits"); }
+bool sift_conn_has(const SiftConnKeys *k, int64 key) { pgshim_unreached("sift_conn_has"); }
+void sift_in_set_build(void) { pgshim_unreached("sift_in_set_build"); }
+void sift_like_needle_borrow(void) { pgshim_unreached("sift_like_needle_borrow"); }
+void sift_like_parse(void) { pgshim_unreached("sift_like_parse"); }
+void sift_vx_strview(void) { pgshim_unreached("sift_vx_strview"); }

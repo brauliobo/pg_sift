@@ -316,3 +316,8 @@ main(void)
 	pgshim_error_hook = NULL;
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+uint16 sift_dv_mask64(const SiftDvGran *g, Snapshot snap, uint64 *words128) { pgshim_unreached("sift_dv_mask64"); }
+const SiftTidIndexEntry * sift_f2_pin_tidx(Relation rel, SiftF2PartPin *pin) { pgshim_unreached("sift_f2_pin_tidx"); }
+SiftXidStatus sift_xid_cache_status(SiftXidCache *c, TransactionId xid) { pgshim_unreached("sift_xid_cache_status"); }

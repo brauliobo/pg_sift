@@ -497,3 +497,17 @@ main(void)
 		   "sorted narrow vectors are delta-coded\n");
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+void sift_agg_totals_check(void) { pgshim_unreached("sift_agg_totals_check"); }
+void sift_col_stats_open(void) { pgshim_unreached("sift_col_stats_open"); }
+void sift_defaults_decode(void) { pgshim_unreached("sift_defaults_decode"); }
+void sift_defaults_free(void) { pgshim_unreached("sift_defaults_free"); }
+void sift_defaults_status_text(void) { pgshim_unreached("sift_defaults_status_text"); }
+void sift_deps_sec_validate(void) { pgshim_unreached("sift_deps_sec_validate"); }
+void sift_derived_list_decode(void) { pgshim_unreached("sift_derived_list_decode"); }
+void sift_key_marks_verify(void) { pgshim_unreached("sift_key_marks_verify"); }
+void sift_lookup_raw_decode(void) { pgshim_unreached("sift_lookup_raw_decode"); }
+void sift_lookup_route_validate(void) { pgshim_unreached("sift_lookup_route_validate"); }
+void sift_mstats_open(void) { pgshim_unreached("sift_mstats_open"); }
+void sift_preagg_cell_counts_validate(void) { pgshim_unreached("sift_preagg_cell_counts_validate"); }

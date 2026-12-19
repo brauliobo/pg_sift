@@ -4,7 +4,9 @@
  */
 #include "postgres.h"
 
-#include "core/cachebudget.h"
+#include "common/int.h"
+#include "utils/memutils.h"
+
 #include "pgshim.h"
 
 /* The workspaces of the codec contexts (col/compress.c) live as long as the backend's caches: a reset of the test keeps them */
@@ -14,12 +16,6 @@ MemoryContext
 sift_host_codec_context(void)
 {
 	return (MemoryContext) &codec_context;
-}
-
-void
-sift_cache_free(void *ptr)
-{
-	pfree(ptr);
 }
 
 /* A context: the chunks, child contexts and reset callbacks owned by it, and the bytes it and its children hold */

@@ -324,3 +324,9 @@ main(void)
 	pgshim_reset();
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+void sift_f2_gbuf_track_xact(SiftF2GranuleBuf *gb) { pgshim_unreached("sift_f2_gbuf_track_xact"); }
+int sift_granule_frame_str(const SiftGranuleView *v, int col, uint32 frame, uint32 **off, char **bytes) { pgshim_unreached("sift_granule_frame_str"); }
+
+void sift_cache_free(void *ptr) { pfree(ptr); }

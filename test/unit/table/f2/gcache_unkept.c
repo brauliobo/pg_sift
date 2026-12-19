@@ -53,3 +53,8 @@ main(void)
 	SIFT_CHECKF(bunkept == NULL, "a failed read of the next block left the freed one as the block kept for nobody");
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+void sift_f2_gbuf_unref(SiftF2GranuleBuf *gb) { pgshim_unreached("sift_f2_gbuf_unref"); }
+
+void sift_cache_free(void *ptr) { pfree(ptr); }

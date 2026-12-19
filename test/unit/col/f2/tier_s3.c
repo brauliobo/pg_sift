@@ -257,3 +257,6 @@ main(void)
 	test_a_failed_abort_gives_way_to_the_cancel();
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+void sift_tier_list_close(SiftTierBackend *be, SiftTierListing *page) { pgshim_unreached("sift_tier_list_close"); }

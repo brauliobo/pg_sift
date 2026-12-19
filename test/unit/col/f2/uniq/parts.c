@@ -220,3 +220,11 @@ main(void)
 	test_bloom_fp_rate_and_zero_fn();
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+void sift_cache_lru_clear(void *ctx) { pgshim_unreached("sift_cache_lru_clear"); }
+bool sift_cache_lru_evict(void *ctx) { pgshim_unreached("sift_cache_lru_evict"); }
+uint64 sift_cache_lru_oldest(void *ctx) { pgshim_unreached("sift_cache_lru_oldest"); }
+
+MemoryContext sift_cache_create_context_in(MemoryContext parent, const char *name) { pgshim_unreached("sift_cache_create_context_in"); }
+void sift_cache_delete_context(MemoryContext cx) { MemoryContextDelete(cx); }

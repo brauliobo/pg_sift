@@ -1,0 +1,36 @@
+/* Explicit unreached in-tree test doubles for core/f2/fsm_reclaim_horizon */
+#include "postgres.h"
+#include "test/common/pgshim.h"
+
+#define UNREACHED(name) void name(void) { pgshim_unreached(#name); }
+
+UNREACHED(sift_col_delta_chain_extents)
+UNREACHED(sift_col_delta_chain_free)
+UNREACHED(sift_col_delta_chain_read)
+UNREACHED(sift_derived_ledger_read)
+UNREACHED(sift_derived_part_id)
+UNREACHED(sift_dv_extents)
+UNREACHED(sift_extend_zeroed_to)
+UNREACHED(sift_f2_store_open)
+UNREACHED(sift_fsm_rehome_list_page)
+UNREACHED(sift_l0_dir_pages)
+UNREACHED(sift_l0_page_is_dir)
+UNREACHED(sift_l0_slab_read)
+UNREACHED(sift_maint_note_tail_deferred)
+UNREACHED(sift_maint_step_note_cut)
+UNREACHED(sift_maint_written)
+UNREACHED(sift_meta_memo_inval)
+UNREACHED(sift_mf_walk_owners)
+UNREACHED(sift_part_tail_decode_page)
+UNREACHED(sift_part_tail_page_check)
+UNREACHED(sift_rowbuf_free)
+UNREACHED(sift_rowbuf_new)
+UNREACHED(sift_scope_part_blocks)
+UNREACHED(sift_struct_epoch_enter)
+UNREACHED(sift_struct_epoch_leave)
+UNREACHED(sift_walk_grow)
+UNREACHED(sift_f2_pin_hold)
+UNREACHED(sift_f2_pin_open)
+UNREACHED(sift_f2_pin_unhold)
+UNREACHED(sift_part_open_desc)
+UNREACHED(sift_part_wide_extents)

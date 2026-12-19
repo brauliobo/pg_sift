@@ -53,3 +53,7 @@ main(void)
 	free(text);
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+extern void pgshim_unreached(const char *what) __attribute__((noreturn));
+int sift_analyze_stem_en(char *w, int len) { pgshim_unreached("sift_analyze_stem_en"); }

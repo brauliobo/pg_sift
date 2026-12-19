@@ -129,3 +129,8 @@ main(void)
 	refused("a column delta chain", col_delta);
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+void sift_mf_blk_add(BlkVec *b, BlockNumber blk) { pgshim_unreached("sift_mf_blk_add"); }
+void sift_mf_refresh_hot_active(SiftPartitionEntry *e) { pgshim_unreached("sift_mf_refresh_hot_active"); }
+void sift_part_tail_read(Relation rel, const struct SiftPartitionEntry *entry, SiftPartTailView *out) { pgshim_unreached("sift_part_tail_read"); }

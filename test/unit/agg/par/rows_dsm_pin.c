@@ -225,3 +225,16 @@ main(void)
 	par_host_proc_exit();
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+int par_add_leaf(ParShape *sh, int leaf, bool codes) { pgshim_unreached("par_add_leaf"); }
+bool par_plain_col(const SiftAggCol *c) { pgshim_unreached("par_plain_col"); }
+void sift_agg_rows_put_raw(SiftAggRows *r, const int64 *ival, const char *const *str, const uint32 *slen, const bool *isnull, uint64 tid) { pgshim_unreached("sift_agg_rows_put_raw"); }
+SiftParRows * sift_par_rows_create(SiftParArenas *ar, const SiftParRowsSpec *spec, const SiftParRowsHooks *hooks, SiftErr *err) { pgshim_unreached("sift_par_rows_create"); }
+bool sift_par_rows_excludes(const SiftParRows *r, int64 min, int64 max, bool has_null) { pgshim_unreached("sift_par_rows_excludes"); }
+bool sift_pin_win_feed(SiftPinWin *w, uint32 item, uint32 job) { pgshim_unreached("sift_pin_win_feed"); }
+bool sift_pin_win_job_zone(const SiftPinWin *w, uint32 job, int64 *min, int64 *max, bool *has_null) { pgshim_unreached("sift_pin_win_job_zone"); }
+void sift_pin_win_release(SiftPinWin *w, uint32 item) { pgshim_unreached("sift_pin_win_release"); }
+void sift_pin_win_serial_head(SiftPinWin *w, uint32 n) { pgshim_unreached("sift_pin_win_serial_head"); }
+uint64 sift_pin_win_tid(SiftPinWin *w, uint32 job, uint32 row) { pgshim_unreached("sift_pin_win_tid"); }
+void sift_pin_win_track_zone(SiftPinWin *w, int leaf) { pgshim_unreached("sift_pin_win_track_zone"); }

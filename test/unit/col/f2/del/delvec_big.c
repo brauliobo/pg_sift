@@ -566,3 +566,12 @@ main(void)
 	test_dv_write_streams_partial_failure();
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+void sift_am_oid_is_derived(void) { pgshim_unreached("sift_am_oid_is_derived"); }
+void sift_f2_store_open(void) { pgshim_unreached("sift_f2_store_open"); }
+void sift_fsm_release_unpublished(Relation rel, SiftExtent *ext, int *n) { pgshim_unreached("sift_fsm_release_unpublished"); }
+SiftExtent * sift_part_blocks(const SiftPart *part, int *n) { pgshim_unreached("sift_part_blocks"); }
+SiftPart * sift_part_open(Relation rel, BlockNumber header_blk, uint64 part_gen, uint32 part_id) { pgshim_unreached("sift_part_open"); }
+SiftPart * sift_part_open_desc(Relation rel, const SiftPartDesc *d, uint32 part_id) { pgshim_unreached("sift_part_open_desc"); }
+void * sift_part_read_section(Relation rel, const SiftPart *part, uint16 tag, uint64 *len) { pgshim_unreached("sift_part_read_section"); }

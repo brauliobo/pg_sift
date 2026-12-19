@@ -676,3 +676,14 @@ main(void)
 	puts("gpu_wire_slot: ok");
 	return 0;
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+void batch_build(void) { pgshim_unreached("batch_build"); }
+void batch_check(void) { pgshim_unreached("batch_check"); }
+void free_tabs(void) { pgshim_unreached("free_tabs"); }
+void plan_free(void) { pgshim_unreached("plan_free"); }
+void plan_job(void) { pgshim_unreached("plan_job"); }
+void reap_tabs(void) { pgshim_unreached("reap_tabs"); }
+void slot_abandon(void) { pgshim_unreached("slot_abandon"); }
+void tab_store(void) { pgshim_unreached("tab_store"); }
+void tab_verify(void) { pgshim_unreached("tab_verify"); }

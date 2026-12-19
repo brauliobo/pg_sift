@@ -89,3 +89,17 @@ main(void)
 	pgshim_error_hook = NULL;
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+Buffer sift_blk_read(Relation rel, BlockNumber blk, int lockmode) { pgshim_unreached("sift_blk_read"); }
+void sift_mf_blk_add(void) { pgshim_unreached("sift_mf_blk_add"); }
+void sift_mf_find_key_at(void) { pgshim_unreached("sift_mf_find_key_at"); }
+void sift_mf_partlist_anchor(void) { pgshim_unreached("sift_mf_partlist_anchor"); }
+void sift_mf_read_delta_chain(void) { pgshim_unreached("sift_mf_read_delta_chain"); }
+void sift_mf_read_page(void) { pgshim_unreached("sift_mf_read_page"); }
+void sift_page_expect(Relation rel, Page page, BlockNumber blk, SiftPageType type, uint64 gen, uint32 part_id) { pgshim_unreached("sift_page_expect"); }
+bool sift_struct_read_active(void) { pgshim_unreached("sift_struct_read_active"); }
+void sift_struct_read_begin(Relation rel, SiftStructRead *read) { pgshim_unreached("sift_struct_read_begin"); }
+void sift_struct_read_end(SiftStructRead *read) { pgshim_unreached("sift_struct_read_end"); }
+void sift_struct_read_lock(Relation rel, SiftStructRead *read) { pgshim_unreached("sift_struct_read_lock"); }
+void sift_walk_grow(void) { pgshim_unreached("sift_walk_grow"); }

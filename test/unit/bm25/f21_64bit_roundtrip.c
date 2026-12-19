@@ -715,3 +715,7 @@ main(void)
 	test_tidbridge_compact_pages();
 	return sift_check_summary();
 }
+
+extern void pgshim_unreached(const char *what) __attribute__((noreturn));
+void sift_mem_note_freed(Size bytes) { pgshim_unreached("sift_mem_note_freed"); }
+void sift_mem_release_os(Size bytes) { pgshim_unreached("sift_mem_release_os"); }

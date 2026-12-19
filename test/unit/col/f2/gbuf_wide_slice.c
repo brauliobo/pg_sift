@@ -460,3 +460,18 @@ main(void)
 	test_pin_uncache_retires_held_context();
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+uint32 sift_chunk_validity_len(const SiftChunkRef *ref, int nrows) { pgshim_unreached("sift_chunk_validity_len"); }
+const char * sift_index_ident(Relation index) { pgshim_unreached("sift_index_ident"); }
+uint64 sift_lazy_granule_load(Relation rel, SiftLazyGranule *lg, const int *chunks, int n) { pgshim_unreached("sift_lazy_granule_load"); }
+void sift_lazy_granule_open_desc(Relation rel, const SiftPart *part, uint32 g, const SiftGranuleDesc *gd, SiftLazyGranule *lg) { pgshim_unreached("sift_lazy_granule_open_desc"); }
+SiftRowVer * sift_part_read_vers(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, uint32 g) { pgshim_unreached("sift_part_read_vers"); }
+void sift_throw(SiftErrCode code, const char *hint, const char *fmt,...) { pgshim_unreached("sift_throw"); }
+
+bool sift_cache_commit(void) { pgshim_unreached("sift_cache_commit"); }
+void sift_cache_delete_context(MemoryContext cx) { MemoryContextDelete(cx); }
+Size sift_cache_limit_bytes(void) { pgshim_unreached("sift_cache_limit_bytes"); }
+void sift_cache_resync_context(MemoryContext cx) { pgshim_unreached("sift_cache_resync_context"); }
+Size sift_cache_scan_bytes(void) { pgshim_unreached("sift_cache_scan_bytes"); }
+uint64 sift_cache_tick(void) { pgshim_unreached("sift_cache_tick"); }

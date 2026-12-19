@@ -2,3 +2,4 @@
 TESTS    += agg/topn/tourn
 AUTOSTUB += agg/topn/tourn
 XFLAGS_agg/topn/tourn = -Wno-unused-function
+LIB_agg/topn/tourn    = core/par/morsel.c core/par/topk.c

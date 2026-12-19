@@ -20,5 +20,5 @@ LIB_col/granule/filter_validity = core/par/arena.c
 TESTS    += col/granule/wire_safety
 AUTOSTUB += col/granule/wire_safety
 XFLAGS_col/granule/wire_safety = -D_GNU_SOURCE -Wno-unused-function
-LIB_col/granule/wire_safety    = $(GRANULE_LIB) $(filter-out col/granule/filter.c,$(FILTER_LIB))
+LIB_col/granule/wire_safety    = $(GRANULE_LIB) $(filter-out col/granule/filter.c,$(FILTER_LIB)) col/f2/gbuf/gbuf.c $(CACHEBUDGET_LIB)
 FX_col/granule/wire_safety     = $(B)/col/granule/filter_stubs.o $(CPU)

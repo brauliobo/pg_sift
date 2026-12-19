@@ -143,3 +143,15 @@ main(void)
 	check_snapshot(SNAPSHOT_DIRTY, "dirty");
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+extern void pgshim_unreached(const char *what) __attribute__((noreturn));
+Buffer sift_blk_read(Relation rel, BlockNumber blk, int lockmode) { pgshim_unreached("sift_blk_read"); }
+void sift_dv_read_coverage(void) { pgshim_unreached("sift_dv_read_coverage"); }
+uint32 sift_dv_stream_len(Relation rel, BlockNumber dv_blk) { pgshim_unreached("sift_dv_stream_len"); }
+SiftDv * sift_dvd_deserialize(const char *bytes, uint32 len, uint64 part_gen, uint64 dv_gen, const uint16 *granule_rows, const SiftDvOps *ops, const char **why) { pgshim_unreached("sift_dvd_deserialize"); }
+void sift_dvd_horizon_open(SiftDvHorizon *h) { pgshim_unreached("sift_dvd_horizon_open"); }
+void sift_granule_tids(const SiftGranuleView *v, uint64 *out) { pgshim_unreached("sift_granule_tids"); }
+void sift_index_ident(void) { pgshim_unreached("sift_index_ident"); }
+void sift_page_expect(Relation rel, Page page, BlockNumber blk, SiftPageType type, uint64 gen, uint32 part_id) { pgshim_unreached("sift_page_expect"); }
+void * sift_part_read_section(Relation rel, const SiftPart *part, uint16 tag, uint64 *len) { pgshim_unreached("sift_part_read_section"); }

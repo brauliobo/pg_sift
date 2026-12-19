@@ -197,3 +197,11 @@ main(void)
 	test_adopt_limit_boundary();
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+char * sift_dv_image_merge(const SiftDvImage *img, const SiftDvMark *marks, int n, uint64 part_gen, uint64 dv_gen, uint32 ngranules, const uint16 *granule_rows, uint32 *len) { pgshim_unreached("sift_dv_image_merge"); }
+SiftDvImage * sift_dv_image_read(Relation rel, const SiftPartDesc *desc, const uint16 *granule_rows, bool *unaborted) { pgshim_unreached("sift_dv_image_read"); }
+void sift_dv_release(Relation rel, const SiftPartDesc *d) { pgshim_unreached("sift_dv_release"); }
+void sift_dv_write_streams(Relation rel, uint32 part_id, const SiftDvStream *streams, SiftPartDesc **descs, int n, SiftUncommittedGuard *guard) { pgshim_unreached("sift_dv_write_streams"); }
+uint64 sift_manifest_new_gen(Relation rel, uint32 n) { pgshim_unreached("sift_manifest_new_gen"); }
+SiftHorizonStatus sift_xid_horizon_status(SiftXidHorizonCache *c, TransactionId xid) { pgshim_unreached("sift_xid_horizon_status"); }

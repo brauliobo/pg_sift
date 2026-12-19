@@ -113,3 +113,13 @@ main(void)
 	check_flush();
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+const char * sift_chunk_check(const uint8_t *chunk, uint32_t len) { pgshim_unreached("sift_chunk_check"); }
+uint32_t sift_chunk_count(const uint8_t *chunk) { pgshim_unreached("sift_chunk_count"); }
+uint32_t sift_chunk_offsets(const uint8_t *chunk, const uint64_t pagesel[4], uint64_t *offmasks) { pgshim_unreached("sift_chunk_offsets"); }
+void sift_chunk_pagemask(const uint8_t *chunk, uint64_t pagemask[4]) { pgshim_unreached("sift_chunk_pagemask"); }
+uint32_t sift_chunk_width(const uint8_t *chunk) { pgshim_unreached("sift_chunk_width"); }
+bool sift_segcache_get(const SiftStreamReader *sr, int kind, uint64 id, Size size, MemoryContext mcxt, void **obj, void **handle) { pgshim_unreached("sift_segcache_get"); }
+void sift_segcache_ready(void *handle) { pgshim_unreached("sift_segcache_ready"); }
+void sift_store_check_page(Relation index, Buffer buf, SiftPageType type, uint64 gen) { pgshim_unreached("sift_store_check_page"); }

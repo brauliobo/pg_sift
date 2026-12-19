@@ -42,7 +42,12 @@ DEFS    ?= -DSIFT_HAVE_LZ4 -DSIFT_HAVE_ZSTD
 COLZ    ?= -lzstd -llz4
 # Clang compiling against GCC-configured PostgreSQL headers rejects gnu_printf in pg_attribute_printf (expanded in our own headers too).
 FZ_CLANG_WARN := $(if $(shell $(CC) -dM -E -x c /dev/null 2>/dev/null | grep -w __clang__),-Wno-ignored-attributes)
-CFLAGS  += -std=gnu11 -O1 -g $(SAN) $(SIFT_BASE_ISA) $(SIFT_PREFIX_MAP) -ffp-contract=off -Wall -Werror -Wno-unused-function -Wno-unused-parameter \
+FZ_USE_LLD := $(and $(filter Linux,$(shell uname -s)),$(FZ_LIBFUZZER),$(shell command -v ld.lld 2>/dev/null),$(shell echo 'int main(void) { return 0; }' | $(CC) -fuse-ld=lld -x c - -o /dev/null 2>/dev/null && echo ok))
+FZ_GC_LDFLAGS := $(GC_LDFLAGS)
+ifneq ($(FZ_USE_LLD),)
+FZ_GC_LDFLAGS += -fuse-ld=lld -Wl,--error-limit=0
+endif
+CFLAGS  += -std=gnu11 -O1 -g $(SAN) $(GC_CFLAGS) $(SIFT_BASE_ISA) $(SIFT_PREFIX_MAP) -ffp-contract=off -Wall -Werror -Wno-unused-function -Wno-unused-parameter \
            -Wno-sign-compare $(FZ_CLANG_WARN) $(SIFT_INC) $(SIFT_TEST_INC) -I$(KT) -I. -isystem $(PGINC) $(SIFT_PGCPP) $(DEFS) -D_GNU_SOURCE
 LDLIBS   = -lm $(COLZ) $(PGLIB) -lpgport -lpgcommon $(SIFT_PGLIBS)
 
@@ -99,7 +104,8 @@ F2SRC    = col/fsst col/codec/a $(basename $(GRANULE_WRITE) $(GRANULE_READ) $(F2
            col/f2/del/delvec_append core/f2/col_delta/col_delta core/f2/col_delta/batch_enc col/f2/cube/tstride \
            col/f2/part/format col/f2/part/read col/f2/part/sec_comp col/f2/preagg/v2_read col/skip/probe col/skip/build core/sbbf col/f2/aux_budget \
            col/granule/filter col/granule/filter_a col/granule/cfilt/cc col/granule/cfilt/kern col/granule/cfilt/simd_x86 col/granule/cfilt/simd_neon \
-           col/f2/pred/pred col/f2/pred/ext col/arr_img core/f2/bitscatter
+           col/f2/pred/pred col/f2/pred/ext col/arr_img core/f2/bitscatter \
+           col/f2/cube/build_run col/f2/cube/part_contrib core/collation
 F2OBJ    = $(addprefix $(OUT)/obj/,$(addsuffix .o,$(F2SRC))) $(OUT)/fx/fixture.o $(OUT)/fx/stubs.o $(OUT)/fx/crc.o $(OUT)/c/f2sec.o
 
 $(OUT)/fx/%.o: ../unit/col/granule/%.c $(HDR)
@@ -110,7 +116,7 @@ $(OUT)/fx/crc.o: ../unit/lib/crc.c $(HDR)
 	@mkdir -p $(@D)
 	$(CCACHE) $(CC) $(CFLAGS) -c -o $@ $<
 
-f2link   = $(CC) $(CFLAGS) $(LINKFZ) -o $@ $^
+f2link   = $(CC) $(CFLAGS) $(LINKFZ) $(FZ_GC_LDFLAGS) -o $@ $^
 $(OUT)/f2granule: $(OUT)/c/f2granule.o $(F2OBJ) $(OBJ) $(DRIVER)
 	LC_ALL=C $(f2link) $(LDLIBS) 2>$@.log || { $(COMMON)/autostub.sh $@.log $@.stubs.c && $(f2link) $@.stubs.c $@.stubs.vars.c $(LDLIBS); }
 

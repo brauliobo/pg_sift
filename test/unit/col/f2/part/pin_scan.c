@@ -178,3 +178,23 @@ main(void)
 	check_pin_growth();
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+Buffer sift_blk_read(Relation rel, BlockNumber blk, int lockmode) { pgshim_unreached("sift_blk_read"); }
+uint32 sift_crc32c(const void *data, Size len) { pgshim_unreached("sift_crc32c"); }
+void sift_exc_reader_close(SiftExcReader *er) { pgshim_unreached("sift_exc_reader_close"); }
+void sift_exc_reader_open(const SiftGranuleView *v, int col, SiftExcReader *er) { pgshim_unreached("sift_exc_reader_open"); }
+SiftGranuleView sift_granule_open_part(Relation rel, const SiftPart *part, const char *rec, uint32 len, const SiftGranuleDesc *desc) { pgshim_unreached("sift_granule_open_part"); }
+void sift_index_ident(void) { pgshim_unreached("sift_index_ident"); }
+void sift_ios_begin_range(SiftExtentReadStream *ios, Relation rel, const SiftExtent *extents, const uint64 *pagestart, uint32 nextents, uint64 first_lpage, uint64 end_lpage, SiftPageType expect_type, uint64 expect_gen, uint32 expect_part_id, SiftIoMode mode) { pgshim_unreached("sift_ios_begin_range"); }
+void sift_ios_end(SiftExtentReadStream *ios) { pgshim_unreached("sift_ios_end"); }
+void sift_ios_exec_slices(Relation rel, const SiftBlockReq *reqs, uint32 nreqs, const SiftCopySlice *slices, char *dst_base, SiftPageType expect_type, uint64 expect_gen, uint32 expect_part_id, SiftIoMode mode) { pgshim_unreached("sift_ios_exec_slices"); }
+Buffer sift_ios_next(SiftExtentReadStream *ios, SiftIoBufMeta *meta) { pgshim_unreached("sift_ios_next"); }
+void sift_page_expect(Relation rel, Page page, BlockNumber blk, SiftPageType type, uint64 gen, uint32 part_id) { pgshim_unreached("sift_page_expect"); }
+char * sift_part_blocked_decompress_all(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, SiftSecBlockDir *dir, MemoryContext cx, uint64 *len) { pgshim_unreached("sift_part_blocked_decompress_all"); }
+SiftSecBlockDir * sift_part_blocked_dir_open(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, MemoryContext cx) { pgshim_unreached("sift_part_blocked_dir_open"); }
+void sift_part_blocked_read_slice(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, SiftSecBlockDir *dir, uint64 off, uint64 len, void *dst) { pgshim_unreached("sift_part_blocked_read_slice"); }
+char * sift_part_decompress_section(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, const char *stored, MemoryContext cx, uint64 *len) { pgshim_unreached("sift_part_decompress_section"); }
+void sift_tier_host_read_ranges(Relation rel, struct SiftTierRemote *remote, const struct SiftByteRange *ranges, int n, char *dst_base) { pgshim_unreached("sift_tier_host_read_ranges"); }
+void sift_wide_read_bytes(void) { pgshim_unreached("sift_wide_read_bytes"); }
+void sift_wide_read_ranges(void) { pgshim_unreached("sift_wide_read_ranges"); }

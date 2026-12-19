@@ -78,3 +78,10 @@ main(void)
 	puts("test_scope_cur: ok");
 	return 0;
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+bool sift_f2_def_map_key(const SiftColDef *d) { pgshim_unreached("sift_f2_def_map_key"); }
+Bitmapset * sift_f2s_index_attrs(Relation base, const SiftF2Store *store, const SiftF2ScopeCfg *cfg) { pgshim_unreached("sift_f2s_index_attrs"); }
+bool sift_f2s_map_selected(const SiftF2Store *store, const SiftF2ScopeCfg *cfg, int leaf) { pgshim_unreached("sift_f2s_map_selected"); }
+const double * sift_f2s_measure_cuts(const SiftF2ScopeCfg *cfg, int leaf) { pgshim_unreached("sift_f2s_measure_cuts"); }
+const SiftScopeMeasureOption * sift_f2s_measure_option(const SiftF2ScopeCfg *cfg, int leaf) { pgshim_unreached("sift_f2s_measure_option"); }

@@ -566,3 +566,14 @@ main(void)
 #endif
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+void sift_l0_href_format(char *pg, BlockNumber prev, uint16 chain_pages, uint32 chain_rows) { pgshim_unreached("sift_l0_href_format"); }
+void sift_l0_href_seal(char *pg) { pgshim_unreached("sift_l0_href_seal"); }
+void sift_span_fail(const char *what, size_t need, size_t have) { pgshim_unreached("sift_span_fail"); }
+void * sift_dsm_try(const char *name, Size size, SiftDsmInit init) { pgshim_unreached("sift_dsm_try"); }
+uint64 sift_f2_step_budget(void) { pgshim_unreached("sift_f2_step_budget"); }
+void sift_l0_gc_init(SiftL0GroupCommit *gc) { pgshim_unreached("sift_l0_gc_init"); }
+uint64 sift_maint_page_write_cost(Relation rel, uint64 pages) { pgshim_unreached("sift_maint_page_write_cost"); }
+bool sift_maint_step_can_write_since(uint64 budget, uint64 bytes, bool indivisible, uint64 started) { pgshim_unreached("sift_maint_step_can_write_since"); }
+void sift_manifest_find_key(Relation rel, const uint8 *key, SiftPartitionEntry *out) { pgshim_unreached("sift_manifest_find_key"); }

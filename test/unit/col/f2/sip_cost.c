@@ -169,3 +169,7 @@ main(void)
 	test_scan_cost_fanout();
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+extern void pgshim_unreached(const char *what) __attribute__((noreturn));
+const SiftCatalog * sift_catalog(void) { pgshim_unreached("sift_catalog"); }

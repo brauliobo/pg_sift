@@ -252,3 +252,14 @@ main(void)
 	check_page_versions();
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+extern void pgshim_unreached(const char *what) __attribute__((noreturn));
+bool sift_f2_slab_desc_read(Relation rel, const SiftF2Store *store, const SiftPartitionEntry *e, BlockNumber l0_head, SiftPartDesc *d, MemoryContext mcxt) { pgshim_unreached("sift_f2_slab_desc_read"); }
+Page sift_mf_read_dir(Relation rel, BlockNumber blk, uint16 level, int *pages) { pgshim_unreached("sift_mf_read_dir"); }
+void sift_part_tail_read_captured(Relation rel, const struct SiftPartitionEntry *entry, uint64 version, SiftPartTailView *out) { pgshim_unreached("sift_part_tail_read_captured"); }
+void sift_source_begin(SiftSourceCursor *cursor, const SiftPartitionEntry *entry) { pgshim_unreached("sift_source_begin"); }
+bool sift_source_next(Relation rel, const SiftPartitionEntry *entry, SiftSourceCursor *cursor, SiftSourcePage *page) { pgshim_unreached("sift_source_next"); }
+bool sift_tbl_f2_prune_slab(const SiftTblF2Prune *p, const SiftPartTailView *tv) { pgshim_unreached("sift_tbl_f2_prune_slab"); }
+void sift_test_phase_wait(int phase) { pgshim_unreached("sift_test_phase_wait"); }
+SiftF2GranuleBuf * sift_f2_gcache_get(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g) { pgshim_unreached("sift_f2_gcache_get"); }

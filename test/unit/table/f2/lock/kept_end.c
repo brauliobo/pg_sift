@@ -332,3 +332,22 @@ main(void)
 	free(rows);
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+extern void pgshim_unreached(const char *what) __attribute__((noreturn));
+bool sift_ask_committed(const SiftXidAsk *a, TransactionId xid) { pgshim_unreached("sift_ask_committed"); }
+bool sift_ask_running(SiftXidAsk *a, TransactionId xid) { pgshim_unreached("sift_ask_running"); }
+void sift_esc_note_tier1_release(const RelFileLocator *loc, uint64 part_id, uint32 count) { pgshim_unreached("sift_esc_note_tier1_release"); }
+void sift_esc_pre_prepare(SiftTier1ReleaseCb release_cb) { pgshim_unreached("sift_esc_pre_prepare"); }
+void sift_esc_prepared(void) { pgshim_unreached("sift_esc_prepared"); }
+bool sift_hold_overflow_live(const SiftRowLockEntry *e, const SiftMxMembers *seen) { pgshim_unreached("sift_hold_overflow_live"); }
+void sift_lock_2pc_mark_prepared(void) { pgshim_unreached("sift_lock_2pc_mark_prepared"); }
+void sift_lock_2pc_prepare_row(const struct SiftTouched *t) { pgshim_unreached("sift_lock_2pc_prepare_row"); }
+SiftRowLockShmLayout * sift_lock_shm_attach(void) { pgshim_unreached("sift_lock_shm_attach"); }
+void sift_mx_free(SiftMxMembers *s) { pgshim_unreached("sift_mx_free"); }
+bool sift_mx_live(const SiftMxMembers *s, bool ignore_own) { pgshim_unreached("sift_mx_live"); }
+void sift_mx_read(SiftMxMembers *s, MultiXactId mx) { pgshim_unreached("sift_mx_read"); }
+__attribute__((noinline)) SiftTouched sift_touched_at(uint32 i) { pgshim_unreached("sift_touched_at"); }
+int32 sift_touched_remove(uint32 i) { pgshim_unreached("sift_touched_remove"); }
+uint32 * sift_touched_sub_of(const RelFileLocator *loc, uint64 part_id, SubTransactionId sub, uint32 *n) { pgshim_unreached("sift_touched_sub_of"); }
+void sift_touched_trim(void) { pgshim_unreached("sift_touched_trim"); }

@@ -110,3 +110,13 @@ main(void)
 	test_subtract_overflowing_fact();
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+const SiftColDeltaPatch * sift_col_delta_find_row(const SiftColDeltaGranMap *gm, int16 attnum, uint16 row) { pgshim_unreached("sift_col_delta_find_row"); }
+void sift_granule_f8(const SiftGranuleView *v, int col, double *out, bool *isnull) { pgshim_unreached("sift_granule_f8"); }
+void sift_granule_ints(const SiftGranuleView *v, int col, int64 *out, bool *isnull) { pgshim_unreached("sift_granule_ints"); }
+void sift_granule_point_strs(const SiftGranuleView *v, int col, const uint16 *rows, uint16 nrows, SiftStrCell *out) { pgshim_unreached("sift_granule_point_strs"); }
+void sift_granule_strs(const SiftGranuleView *v, int col, SiftStrCell *out) { pgshim_unreached("sift_granule_strs"); }
+void sift_preagg_dist_iter_init(void) { pgshim_unreached("sift_preagg_dist_iter_init"); }
+void sift_preagg_dist_iter_next(void) { pgshim_unreached("sift_preagg_dist_iter_next"); }
+uint8 * sift_preagg_gran_dist_read(Relation rel, const SiftPreaggGran *gran, const SiftPreaggDistRef *ref) { pgshim_unreached("sift_preagg_gran_dist_read"); }

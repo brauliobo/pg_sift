@@ -172,3 +172,5 @@ main(void)
 	test_lock_retry_yields();
 	return sift_check_summary();
 }
+
+void sift_cache_delete_context(MemoryContext cx) { MemoryContextDelete(cx); }

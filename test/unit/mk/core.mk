@@ -6,6 +6,7 @@ AUTOSTUB += col/heapfree/stamp_words
 LIB_col/heapfree/stamp_words = col/f1/xstamp.c
 TESTS += core/radix_sort core/range core/vis_range
 AUTOSTUB += core/vis_range
+LIB_core/vis_range = core/f1/store/store.c
 LIB_core/range = core/range.c
 TESTS += table/f1/page_rec
 LIB_table/f1/page_rec = table/f1/page_rec.c
@@ -27,6 +28,8 @@ FX_core/alloc_simd  = $(SIMD_FX)
 # PG_TRY in the code under test (test/common/pgtry.h): the catches that swallow an error, the error context frozen around an extension, the partitions of a directory mutator
 TRY_TESTS = core/pg_catch_holdoff core/subxact core/dispatch_catmemo core/errctx_freeze_error core/f1/dirpart_error_cleanup core/f1/tomb_dv_bounds core/f2/vis_offset_bounds
 LIB_core/subxact = core/subxact.c
+LIB_core/dispatch_catmemo = agg/fuse/fuse.c col/f2/derived/am_base.c col/f2/meta.c
+LIB_core/f2/vis_offset_bounds = col/f2/del/delvec_delta.c col/f2/meta.c core/f2/manifest/part_edit.c core/f2/manifest/partlist.c
 TESTS += $(TRY_TESTS)
 AUTOSTUB += $(TRY_TESTS)
 $(foreach t,$(TRY_TESTS),$(eval XFLAGS_$(t) = -D_GNU_SOURCE -DSIFT_TESTING -Wno-unused-function))

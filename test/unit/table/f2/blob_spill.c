@@ -239,3 +239,11 @@ main(void)
 	test_write_error(RELPERSISTENCE_TEMP);
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+void sift_bulk_run_abort(SiftBulkRun *run) { pgshim_unreached("sift_bulk_run_abort"); }
+void sift_bulk_run_end(SiftBulkRun *run) { pgshim_unreached("sift_bulk_run_end"); }
+bool sift_bulk_run_fresh(const SiftBulkRun *run, BlockNumber blk) { pgshim_unreached("sift_bulk_run_fresh"); }
+Page sift_bulk_run_page(SiftBulkRun *run) { pgshim_unreached("sift_bulk_run_page"); }
+void sift_bulk_run_write(SiftBulkRun *run, BlockNumber blk, Page page) { pgshim_unreached("sift_bulk_run_write"); }
+Buffer sift_extend_zeroed_to(Relation rel, BlockNumber nblocks) { pgshim_unreached("sift_extend_zeroed_to"); }

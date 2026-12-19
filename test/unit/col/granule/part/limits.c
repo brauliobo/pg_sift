@@ -782,3 +782,19 @@ main(void)
 	pgshim_reset();
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+void sift_f2_pin_uncache(SiftF2PartPin *pin) { pgshim_unreached("sift_f2_pin_uncache"); }
+void sift_ios_begin_range(SiftExtentReadStream *ios, Relation rel, const SiftExtent *extents, const uint64 *pagestart, uint32 nextents, uint64 first_lpage, uint64 end_lpage, SiftPageType expect_type, uint64 expect_gen, uint32 expect_part_id, SiftIoMode mode) { pgshim_unreached("sift_ios_begin_range"); }
+void sift_ios_end(SiftExtentReadStream *ios) { pgshim_unreached("sift_ios_end"); }
+Buffer sift_ios_next(SiftExtentReadStream *ios, SiftIoBufMeta *meta) { pgshim_unreached("sift_ios_next"); }
+void sift_key_present_check(const SiftKeyPresentHdr *h, int nrows) { pgshim_unreached("sift_key_present_check"); }
+char * sift_part_blocked_decompress_all(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, SiftSecBlockDir *dir, MemoryContext cx, uint64 *len) { pgshim_unreached("sift_part_blocked_decompress_all"); }
+SiftSecBlockDir * sift_part_blocked_dir_open(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, MemoryContext cx) { pgshim_unreached("sift_part_blocked_dir_open"); }
+void sift_part_blocked_read_slice(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, SiftSecBlockDir *dir, uint64 off, uint64 len, void *dst) { pgshim_unreached("sift_part_blocked_read_slice"); }
+char * sift_part_decompress_section(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, const char *stored, MemoryContext cx, uint64 *len) { pgshim_unreached("sift_part_decompress_section"); }
+void sift_tier_host_read_ranges(Relation rel, struct SiftTierRemote *remote, const struct SiftByteRange *ranges, int n, char *dst_base) { pgshim_unreached("sift_tier_host_read_ranges"); }
+bool sift_vers_v2_decode_slice(const SiftRowVer *palette, uint32 palette_n, uint8 bit_width, const uint8 *packed_bytes, uint32 bit_off, uint32 nrows, SiftRowVer *out) { pgshim_unreached("sift_vers_v2_decode_slice"); }
+const char * sift_vers_v2_validate_hdr(const void *hdr_bytes, uint64 sec_len, uint64 expect_rows, SiftVersV2Hdr *out_hdr) { pgshim_unreached("sift_vers_v2_validate_hdr"); }
+void sift_wide_read_bytes(Relation rel, const SiftPart *part, uint64 off, uint64 len, void *dst) { pgshim_unreached("sift_wide_read_bytes"); }
+void sift_wide_read_ranges(Relation rel, const SiftPart *part, const SiftByteRange *ranges, int n, char *dst_base, SiftIoMode mode) { pgshim_unreached("sift_wide_read_ranges"); }

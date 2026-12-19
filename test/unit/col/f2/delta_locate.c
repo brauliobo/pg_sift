@@ -578,3 +578,6 @@ main(void)
 	test_tid_index_evict_during_room();
 	return sift_check_summary();
 }
+
+extern void pgshim_unreached(const char *what) __attribute__((noreturn));
+bool sift_cache_used_in_xact(uint64 tick) { pgshim_unreached("sift_cache_used_in_xact"); }

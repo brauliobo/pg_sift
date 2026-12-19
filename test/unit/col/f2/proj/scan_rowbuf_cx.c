@@ -141,3 +141,12 @@ main(void)
 	read_from("windows", true, WIN_ROWS, 2);
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+const SiftDvXmaxEntry * sift_dv_find(const SiftDvGran *g, uint16 row, bool *dead) { pgshim_unreached("sift_dv_find"); }
+const SiftDvGran * sift_dv_granule(const SiftDv *dv, uint32 granule) { pgshim_unreached("sift_dv_granule"); }
+int sift_granule_chunk_len(const SiftGranuleView *v, int col) { pgshim_unreached("sift_granule_chunk_len"); }
+const char * sift_granule_exc_payload(const SiftGranuleView *v, int col, int i, uint32 *len) { pgshim_unreached("sift_granule_exc_payload"); }
+void sift_granule_ints(const SiftGranuleView *v, int col, int64 *out, bool *isnull) { pgshim_unreached("sift_granule_ints"); }
+void sift_granule_point_f8(const SiftGranuleView *v, int col, const uint16 *rows, uint16 nrows, double *out, bool *isnull) { pgshim_unreached("sift_granule_point_f8"); }
+void sift_granule_point_strs(const SiftGranuleView *v, int col, const uint16 *rows, uint16 nrows, SiftStrCell *out) { pgshim_unreached("sift_granule_point_strs"); }

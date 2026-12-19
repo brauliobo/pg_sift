@@ -33,12 +33,12 @@ FX_col/granule/fsst_range  = $(GRANULE_FX)
 
 TESTS    += col/granule/sparse_guard
 AUTOSTUB += col/granule/sparse_guard
-LIB_col/granule/sparse_guard = $(GRANULE_LIB)
-FX_col/granule/sparse_guard  = $(CPU)
+LIB_col/granule/sparse_guard = $(GRANULE_LIB) core/errctx.c
+FX_col/granule/sparse_guard  = $(CPU) $(FX_CRC)
 
 TESTS    += col/granule/str_corrupt
 AUTOSTUB += col/granule/str_corrupt
-LIB_col/granule/str_corrupt = $(GRANULE_LIB)
+LIB_col/granule/str_corrupt = $(GRANULE_LIB) col/f2/pred/pred.c
 FX_col/granule/str_corrupt  = $(GRANULE_FX)
 
 TESTS    += col/granule/key_present

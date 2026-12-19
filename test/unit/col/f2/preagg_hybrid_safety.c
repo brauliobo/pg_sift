@@ -361,3 +361,16 @@ main(void)
 	test_preagg_delta_null_dict_oob_key_and_neg_sum();
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+const SiftColDeltaPatch * sift_col_delta_find_row(const SiftColDeltaGranMap *gm, int16 attnum, uint16 row) { pgshim_unreached("sift_col_delta_find_row"); }
+void * sift_colz_zstd_create_cdict(const void *dict, Size dict_len) { pgshim_unreached("sift_colz_zstd_create_cdict"); }
+void sift_colz_zstd_free_cdict(void *cdict) { pgshim_unreached("sift_colz_zstd_free_cdict"); }
+bool sift_granule_array_layout(const SiftGranuleView *v, int col, SiftArrayLayout *out) { pgshim_unreached("sift_granule_array_layout"); }
+int sift_granule_chunk_len(const SiftGranuleView *v, int col) { pgshim_unreached("sift_granule_chunk_len"); }
+void sift_granule_f8(const SiftGranuleView *v, int col, double *out, bool *isnull) { pgshim_unreached("sift_granule_f8"); }
+void sift_granule_ints(const SiftGranuleView *v, int col, int64 *out, bool *isnull) { pgshim_unreached("sift_granule_ints"); }
+void sift_granule_point_f8(const SiftGranuleView *v, int col, const uint16 *rows, uint16 nrows, double *out, bool *isnull) { pgshim_unreached("sift_granule_point_f8"); }
+void sift_granule_strs(const SiftGranuleView *v, int col, SiftStrCell *out) { pgshim_unreached("sift_granule_strs"); }
+void sift_part_read_section_bytes(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, uint64 off, uint64 len, void *dst) { pgshim_unreached("sift_part_read_section_bytes"); }
+const SiftSecDirEntry * sift_part_section(const SiftPart *part, uint16 tag) { pgshim_unreached("sift_part_section"); }

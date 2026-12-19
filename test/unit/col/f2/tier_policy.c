@@ -89,3 +89,8 @@ main(void)
 	test_cutoff_before_the_epoch_does_not_wrap();
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+void sift_f2_rel_invalidate(Oid relid) { pgshim_unreached("sift_f2_rel_invalidate"); }
+void sift_tier_cache_close(SiftTierCache *c) { pgshim_unreached("sift_tier_cache_close"); }
+void sift_tier_close(SiftTierBackend *be) { pgshim_unreached("sift_tier_close"); }

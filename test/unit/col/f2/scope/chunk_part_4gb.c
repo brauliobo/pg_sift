@@ -821,3 +821,9 @@ main(void)
 	check_pack_par_window_cap();
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+void sift_par_pool_drain(void) { pgshim_unreached("sift_par_pool_drain"); }
+void sift_par_pool_start(int nthreads, SiftParJobFn fn, SiftParStopFn stop, void *ctx) { pgshim_unreached("sift_par_pool_start"); }
+SiftPart * sift_part_open(Relation rel, BlockNumber header_blk, uint64 part_gen, uint32 part_id) { pgshim_unreached("sift_part_open"); }
+void * sift_part_read_section(Relation rel, const SiftPart *part, uint16 tag, uint64 *len) { pgshim_unreached("sift_part_read_section"); }

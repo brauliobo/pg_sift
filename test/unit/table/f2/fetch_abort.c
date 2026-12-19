@@ -110,3 +110,6 @@ main(void)
 	}
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+void sift_f2_pin_release(SiftF2PartPin *pin) { pgshim_unreached("sift_f2_pin_release"); }

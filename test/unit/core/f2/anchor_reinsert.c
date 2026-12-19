@@ -154,3 +154,6 @@ main(void)
 	SIFT_CHECKF(destroyed == 2 && anchors.htab == NULL, "a cache made again is given back again (%d)", destroyed);
 	return sift_check_summary();
 }
+
+extern void pgshim_unreached(const char *what) __attribute__((noreturn));
+bool sift_cache_used_in_xact(uint64 tick) { pgshim_unreached("sift_cache_used_in_xact"); }
