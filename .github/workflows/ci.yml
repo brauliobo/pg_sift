@@ -925,6 +925,7 @@ jobs:
         run: |
           scripts/build/pgdg-repo.sh
           scripts/build/apt-install.sh postgresql-18 postgresql-server-dev-18 liblz4-dev libzstd-dev ccache
+          echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
       - name: Run coverage-equivalence proof (ledger + PG18 instrumented comparison)
         env:
           PROOF_BASE: ${{ needs.changes.outputs.proof_base }}
