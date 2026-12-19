@@ -56,6 +56,7 @@ source "$REPO/scripts/compat/old-cache.sh"
 # the column format a feature introduced, from the constant of the tree (src/col/api/format.h): no minor is written in this script, so that a feature that raises one cannot leave it behind
 colfmt() { sed -n "s/^#define SIFT_COL_FORMAT_$1[[:space:]]\{1,\}\([0-9]\{1,\}\).*/\1/p" "$REPO/src/col/api/format.h"; }
 PG="$REPO/scripts/pgtest.sh"
+PG_CONFIG=${PG_CONFIG:-pg_config}
 # the tree under test builds Format 1, the only format the older libraries read
 export SIFT_FORMAT=1
 OLD_REF=${SIFT_OLD_REF:-v3.0.1}
@@ -73,7 +74,7 @@ skip() { echo "SKIP $*" >&2; exit 77; }
 build() {
 	local rev dir major ref=${OLD_REF%+patch} patch=${SIFT_OLD_PATCH:-}
 	[[ $OLD_REF != *+patch ]] || patch=$TAIL_PATCH
-	major=$(pg_config --version | sed -n 's/^PostgreSQL \([0-9][0-9]*\).*/\1/p')
+	major=$("$PG_CONFIG" --version | sed -n 's/^PostgreSQL \([0-9][0-9]*\).*/\1/p')
 	((major == 18)) || skip "PostgreSQL $major: 17 cannot hold two builds (no extension_control_path) and the released libraries do not build on 19"
 	# their CPU probes are x86 only: 3.2.0 is the first release that builds elsewhere
 	[[ $(uname -m) == x86_64 || $(printf '%s\n' "${ref#v}" 3.2.0 | sort -V | head -1) == 3.2.0 ]] || skip "$OLD_REF builds on x86-64 only (AArch64 since 3.2.0)"
@@ -83,9 +84,9 @@ build() {
 		rev=$(git -C "$REPO" rev-parse --verify -q --short "$ref^{commit}") || skip "no $ref in this repository"
 	fi
 	[[ -z $patch ]] || rev=$rev-$("$REPO/scripts/build/sha256.sh" "$patch" | cut -c1-8)
-	[[ $(pg_config --configure) != *--enable-cassert* ]] || rev=$rev-assert
+	[[ $("$PG_CONFIG" --configure) != *--enable-cassert* ]] || rev=$rev-assert
 	local lld_flag='' cc_eff abi build_pg_ldflags=${PG_LDFLAGS:-} build_ldflags=${LDFLAGS:-} build_shlib_link=${SHLIB_LINK:-}
-	cc_eff=$(sift_effective_cc pg_config)
+	cc_eff=$(sift_effective_cc "$PG_CONFIG")
 	if [[ -n ${SIFT_LTO:-} ]]; then
 		if ! sift_compiler_is_clang "$cc_eff"; then
 			build_pg_ldflags=$(sift_strip_lld_flags "$build_pg_ldflags")
@@ -99,7 +100,7 @@ build() {
 	fi
 	abi=$(SIFT_TESTING= SANITIZE= SIFT_FAST_DEBUG=1 \
 		LDFLAGS="$build_ldflags" PG_LDFLAGS="${build_pg_ldflags:+$build_pg_ldflags }${lld_flag}" SHLIB_LINK="$build_shlib_link" \
-		sift_old_abi_key "$REPO" pg_config) || exit 1
+		sift_old_abi_key "$REPO" "$PG_CONFIG") || exit 1
 	dir=${SIFT_OLD_DIR:-${SIFT_OLD_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/sift/old-lib}/$rev-$abi}
 	if [[ ! -f $dir/root/.flavor ]]; then
 		mkdir -p "${dir%/*}"
@@ -116,11 +117,11 @@ build() {
 			# without them and cannot read the chunks this tree writes
 			local tmp_root pkglib pg_bin dlsuf=.so
 			[[ $(uname -s) != Darwin ]] || dlsuf=.dylib
-			pkglib=$(pg_config --pkglibdir) || exit 1
-			pg_bin=$(pg_config --bindir) || exit 1
+			pkglib=$("$PG_CONFIG" --pkglibdir) || exit 1
+			pg_bin=$("$PG_CONFIG" --bindir) || exit 1
 			tmp_root=$(mktemp -d "$dir/.root.XXXXXX") || exit 1
-			( cd "$dir/src" && CPATH=$(pg_config --cppflags | tr ' ' '\n' | sed -n 's/^-I//p' | paste -sd: -) LIBRARY_PATH=$(pg_config --ldflags | tr ' ' '\n' | sed -n 's/^-L//p' | paste -sd: -) \
-				CCACHE_BASEDIR="$dir/src" CCACHE_NOHASHDIR=1 SIFT_FAST_DEBUG=1 SIFT_MAKE_JOBS="${SIFT_MAKE_JOBS:-4}" \
+			( cd "$dir/src" && CPATH=$("$PG_CONFIG" --cppflags | tr ' ' '\n' | sed -n 's/^-I//p' | paste -sd: -) LIBRARY_PATH=$("$PG_CONFIG" --ldflags | tr ' ' '\n' | sed -n 's/^-L//p' | paste -sd: -) \
+				PG_CONFIG="$PG_CONFIG" CCACHE_BASEDIR="$dir/src" CCACHE_NOHASHDIR=1 SIFT_FAST_DEBUG=1 SIFT_MAKE_JOBS="${SIFT_MAKE_JOBS:-4}" \
 				LDFLAGS="$build_ldflags" PG_LDFLAGS="${build_pg_ldflags:+$build_pg_ldflags }${lld_flag}" SHLIB_LINK="$build_shlib_link" \
 				SIFT_TMP=$dir SIFT_ROOT=$tmp_root SIFT_PORT=56100 SIFT_TESTING= SIFT_FORMAT=2 SANITIZE= SIFT_BUILD_DIR=${SIFT_BUILD_DIR:+$SIFT_BUILD_DIR-old-$rev-$abi} \
 				env -u SIFT_PREBUILT_ROOT scripts/pgtest.sh install >"$dir/build.log" 2>&1 ) ||
@@ -161,8 +162,8 @@ expect_rows() { # DESCRIPTION SQL WANT
 # old_start ROOT DATA PORT SOCKDIR LOG: the server on the files of DATA with the library of the older release in ROOT; OLD_PSQL is its client. 1 and the end of its log when it does not start
 old_start() {
 	local root=$1 data=$2 port=$3 sock=$4 log=$5 share lib opts
-	share=$root$(pg_config --sharedir)
-	lib=$root$(pg_config --pkglibdir)
+	share=$root$("$PG_CONFIG" --sharedir)
+	lib=$root$("$PG_CONFIG" --pkglibdir)
 	opts="-c port=$port -c listen_addresses='' -c unix_socket_directories='$sock' -c 'extension_control_path=$share:\$system' -c 'dynamic_library_path=$lib:\$libdir'"
 	pg_ctl -D "$data" -l "$log" -o "$opts" -w -t 120 start >/dev/null 2>&1 || { tail -20 "$log" >&2; return 1; }
 	OLD_PSQL=(psql -X -At -q -h "$sock" -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1)

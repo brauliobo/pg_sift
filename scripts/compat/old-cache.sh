@@ -288,7 +288,7 @@ EOF
 	# 3d. old-lib.sh build: broken build must fail and NOT cache root/.flavor
 	cache_o=$d/cache-oldlib
 	rc=0
-	PATH="$pg_bin:$PATH" SIFT_OLD_CACHE=$cache_o SIFT_OLD_REF=HEAD FAKE_BUILD_MODE=undef CC=$cc_cmd \
+	PATH="$pg_bin:$PATH" PG_CONFIG="$pg_bin/pg_config" SIFT_OLD_CACHE=$cache_o SIFT_OLD_REF=HEAD FAKE_BUILD_MODE=undef CC=$cc_cmd \
 		"$frepo/scripts/compat/old-lib.sh" build >/dev/null 2>&1 || rc=$?
 	((rc != 0)) || { echo "selftest: old-lib.sh accepted a build with undefined symbols" >&2; return 1; }
 	[[ -z $(find "$cache_o" -name .flavor 2>/dev/null) ]] ||
@@ -296,9 +296,9 @@ EOF
 
 	# 3e. old-lib.sh build: SIFT_LTO=1 must not leak -fuse-ld=lld, and must map to a different cache dir than SIFT_LTO=
 	local r1 r2
-	r1=$(PATH="$pg_bin:$PATH" SIFT_OLD_CACHE=$cache_o SIFT_OLD_REF=HEAD FAKE_BUILD_MODE=ok CC=$cc_cmd SIFT_LTO= \
+	r1=$(PATH="$pg_bin:$PATH" PG_CONFIG="$pg_bin/pg_config" SIFT_OLD_CACHE=$cache_o SIFT_OLD_REF=HEAD FAKE_BUILD_MODE=ok CC=$cc_cmd SIFT_LTO= \
 		"$frepo/scripts/compat/old-lib.sh" build) || { echo "selftest: old-lib.sh non-LTO build failed" >&2; return 1; }
-	r2=$(PATH="$pg_bin:$PATH" SIFT_OLD_CACHE=$cache_o SIFT_OLD_REF=HEAD FAKE_BUILD_MODE=ok CC=$cc_cmd SIFT_LTO=1 PG_LDFLAGS='-fuse-ld=lld' \
+	r2=$(PATH="$pg_bin:$PATH" PG_CONFIG="$pg_bin/pg_config" SIFT_OLD_CACHE=$cache_o SIFT_OLD_REF=HEAD FAKE_BUILD_MODE=ok CC=$cc_cmd SIFT_LTO=1 PG_LDFLAGS='-fuse-ld=lld' \
 		"$frepo/scripts/compat/old-lib.sh" build) || { echo "selftest: old-lib.sh LTO build failed (likely -fuse-ld=lld leak)" >&2; return 1; }
 	[[ $r1 != "$r2" ]] || { echo "selftest: old-lib.sh reused the same cache dir for LTO and non-LTO: $r1" >&2; return 1; }
 
