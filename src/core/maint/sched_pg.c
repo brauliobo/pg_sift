@@ -136,22 +136,10 @@ static void host_wake(int procno) { sift_shm_wake(procno); }
 static bool
 host_spawn(Oid db, SiftMaintTicket t)
 {
-	BackgroundWorker bw = {0};
+	char		name[BGW_MAXLEN];
 
-	bw.bgw_flags = BGWORKER_SHMEM_ACCESS | BGWORKER_BACKEND_DATABASE_CONNECTION;
-#ifdef BGWORKER_INTERRUPTIBLE
-	bw.bgw_flags |= BGWORKER_INTERRUPTIBLE;
-#endif
-	bw.bgw_start_time = BgWorkerStart_RecoveryFinished;
-	bw.bgw_restart_time = BGW_NEVER_RESTART;
-	snprintf(bw.bgw_library_name, BGW_MAXLEN, "pg_sift");
-	snprintf(bw.bgw_function_name, BGW_MAXLEN, "sift_maint_sched_worker_main");
-	snprintf(bw.bgw_name, BGW_MAXLEN, "sift maintenance of database %u", db);
-	strlcpy(bw.bgw_type, maint_worker_type, BGW_MAXLEN);
-	bw.bgw_main_arg = ObjectIdGetDatum(db);
-	memcpy(bw.bgw_extra, &t, sizeof(t));
-	strlcpy(bw.bgw_extra + SIFT_BGW_BUILD_OFFSET, sift_dsm_code_id(), SIFT_DSM_CODE_ID_BYTES);
-	return RegisterDynamicBackgroundWorker(&bw, NULL);
+	snprintf(name, sizeof(name), "sift maintenance of database %u", db);
+	return sift_maint_spawn_dynamic("sift_maint_sched_worker_main", name, maint_worker_type, db, &t);
 }
 
 static bool
@@ -819,8 +807,8 @@ rescan_guarded(void)
 	PG_END_TRY();
 }
 
-static void
-check_worker_build(void)
+void
+sift_maint_check_worker_build(void)
 {
 	const char *build = MyBgworkerEntry->bgw_extra + SIFT_BGW_BUILD_OFFSET;
 	const char *local_build = sift_dsm_code_id();
@@ -862,7 +850,7 @@ sift_maint_sched_worker_main(Datum main_arg)
 	Oid			db = DatumGetObjectId(main_arg);
 	ErrorContextCallback connect_error = {.previous = error_context_stack, .callback = worker_connect_error};
 	SiftMaintShmem *m;
-	bool		yielded = false;
+	bool		yielded = false, worked = false, rescan_only = false;
 
 	memcpy(&worker_ticket, MyBgworkerEntry->bgw_extra, sizeof(worker_ticket));
 	worker_db = db;
@@ -870,7 +858,7 @@ sift_maint_sched_worker_main(Datum main_arg)
 	pqsignal(SIGTERM, worker_term);
 	pqsignal(SIGHUP, SignalHandlerForConfigReload);
 	BackgroundWorkerUnblockSignals();
-	check_worker_build();
+	sift_maint_check_worker_build();
 	if ((m = sift_maint_table()) == NULL)
 		proc_exit(0);
 	sift_shm_register_before_exit(worker_exit_cb, (Datum) 0);
@@ -901,16 +889,21 @@ sift_maint_sched_worker_main(Datum main_arg)
 		if (m->tail_deferred && !sift_maint_standby_blocks_tail())
 			sift_maint_db_promote_tail_deferred(m);
 		if (ran > 0 || sift_maint_due_soon(m, &sift_maint_server_host, db))
+		{
+			worked |= (ran > 0);
+			rescan_only = false;
 			idle = 0;
+		}
 		else if (sift_maint_take_rescan(m, db))
 		{
 			rescan_guarded();
+			rescan_only = !worked;
 			idle = 0;
 			continue;
 		}
 		if (launcher_registered)
 			sift_maint_reap_due(m, &sift_maint_server_host, GetCurrentTimestamp());
-		if ((idle >= SIFT_MAINT_IDLE_NAPS || yielded) &&
+		if ((idle >= SIFT_MAINT_IDLE_NAPS || yielded || rescan_only) &&
 			(launcher_registered || sift_maint_worker_handoff(m, &sift_maint_server_host, &worker_ticket, db, MyProcPid, MyProcNumber, yielded)))
 		{
 			if (!launcher_registered && !sift_maint_idle(m))
@@ -941,7 +934,7 @@ sift_maint_launcher_register(void)
 	BackgroundWorker bw = {0};
 
 	launcher_registered = true;
-	bw.bgw_flags = BGWORKER_SHMEM_ACCESS | BGWORKER_BACKEND_DATABASE_CONNECTION;
+	bw.bgw_flags = BGWORKER_SHMEM_ACCESS;
 	bw.bgw_start_time = BgWorkerStart_RecoveryFinished;
 	bw.bgw_restart_time = 10;
 	snprintf(bw.bgw_library_name, BGW_MAXLEN, "pg_sift");
@@ -967,11 +960,8 @@ sift_maint_sched_launcher_main(Datum main_arg pg_attribute_unused())
 	pg_atomic_write_u32(&m->launcher_async, cfg.async);
 	pg_atomic_write_u32(&m->launcher, MyProcNumber + 1);
 	sift_shm_register_before_exit(launcher_exit_cb, 0);
-	if (cfg.async)
-	{
-		BackgroundWorkerInitializeConnection(NULL, NULL, 0);
-		sift_maint_rescan_every_database(m);
-	}
+	if (cfg.async && !sift_maint_worker_starts_blocked(m))
+		(void) sift_maint_spawn_dynamic("sift_maint_startup_rescan_main", "sift maintenance startup rescan", maint_worker_type, InvalidOid, NULL);
 	for (;;)
 	{
 		ResetLatch(MyLatch);
