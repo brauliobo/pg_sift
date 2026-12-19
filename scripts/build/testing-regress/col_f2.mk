@@ -66,6 +66,7 @@ TESTING_REGRESS += col/f2/derived_edge_correctness
 TESTING_REGRESS += col/f2/derived_l0_publish_wakes
 TESTING_REGRESS += col/f2/derived_lookup_par_refresh_sound
 TESTING_REGRESS += col/f2/derived_granule_refresh_locality
+TESTING_REGRESS += col/f2/derived_checkpoint_split_work
 TESTING_REGRESS += col/f2/derived_maintenance
 TESTING_REGRESS += col/f2/derived_par_refresh_unused_columns
 TESTING_REGRESS += col/f2/derived_partitioned
