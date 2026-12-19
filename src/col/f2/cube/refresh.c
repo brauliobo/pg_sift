@@ -149,6 +149,7 @@ granules_hit(const SiftScopeMeta *old, const SiftScopePartMapEntry *parts, const
 	int64	   *members = NULL;
 	bool	   *covered = NULL;
 	MpostHitCtx ctx = {0};
+	uint32	   *order;
 
 	for (uint32 k = 0; k < ndirty; k++) nall += dirty[k].nmembers;
 	all = palloc(sizeof(*all) * Max(nall, 1));
@@ -170,8 +171,10 @@ granules_hit(const SiftScopeMeta *old, const SiftScopePartMapEntry *parts, const
 			SIFT_DAMAGE_INDEX(NULL, errmsg("corrupt scope object: malformed member postings section"));
 		if (ctx.n > 1) qsort(ctx.pairs, ctx.n, sizeof(uint64), sift_cmp_u64);
 	}
-	for (uint32 e = 0; nall > 0 && e < nparts; e++)
+	order = nall > 0 ? sift_scope_parts_base_order(parts, nparts) : NULL;
+	for (uint32 o = 0; nall > 0 && o < nparts; o++)
 	{
+		const uint32 e = order[o];
 		uint32		base = parts[e].base_granule_idx, ng = parts[e].ngranules;
 		bool	   *keep = NULL;
 		while (mi < ctx.n && (uint32) (ctx.pairs[mi] >> 32) < base)
@@ -205,7 +208,7 @@ granules_hit(const SiftScopeMeta *old, const SiftScopePartMapEntry *parts, const
 	}
 	while (mi < ctx.n) { hits_add(hits, last, (uint32) ctx.pairs[mi], (uint32) (ctx.pairs[mi] >> 32)); mi++; }
 	if (ctx.pairs != NULL) { pfree(ctx.pairs); } if (covered != NULL) { pfree(covered); }
-	if (members != NULL) { pfree(members); } if (runs != NULL) { pfree(runs); } pfree(all); pfree(last);
+	if (members != NULL) { pfree(members); } if (runs != NULL) { pfree(runs); } if (order != NULL) { pfree(order); } pfree(all); pfree(last);
 }
 
 /* The nodes of a dirty key that go: one that may hold a changed member, or a granule that holds one */
