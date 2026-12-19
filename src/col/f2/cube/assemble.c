@@ -33,18 +33,62 @@ u32_cmp(const void *a, const void *b)
 	return sift_cmp_u32(a, b);
 }
 
+static void *
+bytes_dup(const void *src, size_t len)
+{
+	void	   *dst = palloc(Max(len, 1));
+
+	if (len > 0)
+		memcpy(dst, src, len);
+	return dst;
+}
+
+/* Copies into the current context what the repair of p made that the build reads: the dirty masks, rebuilt parts, patched contributions and nodes */
+static void
+repair_outputs_keep(SiftKeyPlan *p)
+{
+	if (p->dirty_node != NULL)
+		p->dirty_node = bytes_dup(p->dirty_node, sizeof(bool) * p->old->l1_count);
+	if (p->dirty_refs != NULL)
+		p->dirty_refs = bytes_dup(p->dirty_refs, sizeof(uint64) * p->old->l1_count);
+	if (p->rebuilt_parts != NULL)
+		p->rebuilt_parts = bytes_dup(p->rebuilt_parts, sizeof(uint64) * p->nrebuilt_parts);
+	if (p->patched_pcontrib != NULL)
+	{
+		p->patched_pcontrib = bytes_dup(p->patched_pcontrib, sizeof(SiftPatchedPartContrib) * p->npatched_pcontrib);
+		for (uint32 j = 0; j < p->npatched_pcontrib; j++)
+			if (p->patched_pcontrib[j].bytes != NULL)
+				p->patched_pcontrib[j].bytes = bytes_dup(p->patched_pcontrib[j].bytes, p->patched_pcontrib[j].len);
+	}
+	if (p->patched_nodes != NULL)
+	{
+		p->patched_nodes = bytes_dup(p->patched_nodes, sizeof(SiftKeyNodeRec) * p->old->l1_count);
+		for (uint32 j = 0; j < p->old->l1_count; j++)
+			if (p->patched_nodes[j].block != NULL)
+				p->patched_nodes[j].block = bytes_dup(p->patched_nodes[j].block, p->patched_nodes[j].block_len);
+	}
+}
+
 void
 sift_plan_drops_ex(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec,
 				   const SiftScopePairMap *pm, const SiftScopeDirty *dirty,
 				   const SiftScopeGranSource *src, const SiftScopeGranRange *retired, uint32 nretired,
 				   SiftKeyPlan *p, uint64 *sub_granules, SiftRefreshJob *job)
 {
+	const MemoryContext cx = CurrentMemoryContext;
+	MemoryContext repair_cx;
 	uint32		cap = 0;
 	uint64		exact_grans = 0, after_part_grans = 0;
 
 	p->drop = NULL; p->dead_slices = NULL; p->ndrop = p->ndead = 0;
 	if (p->old == NULL) return;
+	repair_cx = sift_mem_allocset_create(cx, "scope refresh key repair");
+	MemoryContextSwitchTo(repair_cx);
 	sift_plan_key_repair(old, spec, pm, dirty, src, retired, nretired, p, sub_granules, &exact_grans, &after_part_grans);
+	MemoryContextSwitchTo(cx);
+	sift_refresh_kept_spool(job, p);
+	repair_outputs_keep(p);
+	MemoryContextDelete(repair_cx);
 	for (uint32 i = 0; i < p->old->l1_count; i++)
 	{
 		const SiftScopeL1Node *nd = sift_scope_node_at(old, p->old->l1_first + i, &(SiftScopeL1Node) {0});
@@ -78,7 +122,6 @@ sift_plan_drops_ex(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec,
 #else
 	(void) after_part_grans;
 #endif
-	sift_refresh_kept_spool(job, p);
 }
 
 static bool
