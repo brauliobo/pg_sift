@@ -184,10 +184,8 @@ put_sentinel(SiftF2sMapSink sink, void *arg, int v, int key)
 }
 
 static bool
-put_candidate(SiftF2sMapSink sink, void *arg, const SiftScopeMapMeasure *m, const SiftPartDict *dict, uint32 code, uint64 count)
+put_key(SiftF2sMapSink sink, void *arg, const SiftScopeMapMeasure *m, const char *key, uint32 len, uint64 count)
 {
-	const char *key = dict->bytes + dict->off[code];
-	const uint32 len = dict->off[code + 1] - dict->off[code];
 	SiftScopeMapMeasure entry = *m;
 
 	if (len == 0 || len >= sizeof(entry.key) || pg_encoding_verifymbstr(PG_UTF8, key, len) != len)
@@ -195,6 +193,78 @@ put_candidate(SiftF2sMapSink sink, void *arg, const SiftScopeMapMeasure *m, cons
 	memcpy(entry.key, key, len);
 	sink(arg, &entry, count);
 	return true;
+}
+
+static bool
+put_candidate(SiftF2sMapSink sink, void *arg, const SiftScopeMapMeasure *m, const SiftPartDict *dict, uint32 code, uint64 count)
+{
+	return put_key(sink, arg, m, dict->bytes + dict->off[code], dict->off[code + 1] - dict->off[code], count);
+}
+
+typedef bool (*MapKeyVisit) (void *arg, const char *str, uint32 len);
+
+/* Visits the key of every element of the part of s, as long as visit returns true; false on a NULL key or when visit refuses one */
+static bool
+map_granule_keys(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, int parent, int key, MapKeyVisit visit, void *arg)
+{
+	SiftPart   *part = sift_f2s_slot_part(p, s);
+	bool	   *want = palloc0(part->hdr.ncols);
+	bool		ok = true;
+	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift map complete granule");
+
+	want[parent] = want[key] = true;
+	for (uint32 off = 0; off < s->ng && ok; off++)
+	{
+		const uint32 g = s->phys_first + off;
+		MemoryContext old = MemoryContextSwitchTo(cx);
+		uint32		n;
+		SiftStrCell *keys = sift_f2s_granule_elems(p->rel, part, g, want, parent, key, &n);
+
+		for (uint32 e = 0; e < n && ok; e++)
+			ok = !keys[e].isnull && visit(arg, keys[e].p, keys[e].len);
+		MemoryContextSwitchTo(old);
+		MemoryContextReset(cx);
+	}
+	MemoryContextDelete(cx);
+	return ok;
+}
+
+typedef struct MapCountVisit
+{
+	int			n;
+	char		key[SIFT_SCOPE_MEAS_CAP][SIFT_SCOPE_MAP_KEY_BYTES];
+	uint64		count[SIFT_SCOPE_MEAS_CAP];
+} MapCountVisit;
+
+/* Counts the distinct keys of a part; a part with more of them than a summary has measure slots leaves the measure incomplete */
+static bool
+count_key(void *arg, const char *str, uint32 len)
+{
+	MapCountVisit *c = arg;
+	int			i = 0;
+
+	while (i < c->n && !(strlen(c->key[i]) == len && memcmp(c->key[i], str, len) == 0))
+		i++;
+	if (i == c->n)
+	{
+		if (c->n == SIFT_SCOPE_MEAS_CAP || len == 0 || len >= SIFT_SCOPE_MAP_KEY_BYTES || pg_encoding_verifymbstr(PG_UTF8, str, len) != len)
+			return false;
+		memcpy(c->key[c->n++], str, len);
+	}
+	c->count[i]++;
+	return true;
+}
+
+static bool
+count_part_keys(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, int parent, int key, SiftF2sMapSink sink, void *arg, const SiftScopeMapMeasure *m)
+{
+	MapCountVisit *c = palloc0_object(MapCountVisit);
+	bool		ok = map_granule_keys(p, s, parent, key, count_key, c);
+
+	for (int i = 0; ok && i < c->n; i++)
+		ok = put_key(sink, arg, m, c->key[i], strlen(c->key[i]), c->count[i]);
+	pfree(c);
+	return ok;
 }
 
 static int
@@ -239,14 +309,7 @@ sift_f2s_maps_count(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, SiftF2sMapSink sink
 		dict = sift_part_dict_load(p->rel, part, k, SIFT_DICT_KIND_STR);
 		if (dict == NULL)
 		{
-			for (uint32 off = 0; !inexact && off < s->ng; off++)
-			{
-				const uint32 g = s->phys_first + off;
-
-				if (sift_f2s_slot_zone(p, s, key, g).nnull < sift_f2s_slot_gdesc(p, s, g)->nrows)
-					inexact = true;
-			}
-			if (inexact)
+			if (inexact || !count_part_keys(p, s, pp_phys, k, sink, arg, &m))
 				put_sentinel(sink, arg, v, key);
 			continue;
 		}
@@ -586,30 +649,19 @@ map_key(const SiftScopeMapMeasures *maps, const SiftScopeMapMeasure *rep, const 
 		}
 	return grow_key(append, rep, str, len);
 }
-static bool
-map_granule_keys_in(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftScopeMapMeasures *maps,
-					const SiftScopeMapMeasure *rep, int parent, int key, SiftScopeMapMeasures *append)
+typedef struct MapAppendVisit
 {
-	SiftPart   *part = sift_f2s_slot_part(p, s);
-	bool	   *want = palloc0(part->hdr.ncols);
-	bool		ok = true;
-	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift map complete granule");
+	const SiftScopeMapMeasures *maps;
+	const SiftScopeMapMeasure *rep;
+	SiftScopeMapMeasures *append;
+} MapAppendVisit;
 
-	want[parent] = want[key] = true;
-	for (uint32 off = 0; off < s->ng && ok; off++)
-	{
-		const uint32 g = s->phys_first + off;
-		MemoryContext old = MemoryContextSwitchTo(cx);
-		uint32		n;
-		SiftStrCell *keys = sift_f2s_granule_elems(p->rel, part, g, want, parent, key, &n);
+static bool
+append_key(void *arg, const char *str, uint32 len)
+{
+	const MapAppendVisit *a = arg;
 
-		for (uint32 e = 0; e < n && ok; e++)
-			ok = !keys[e].isnull && map_key(maps, rep, keys[e].p, keys[e].len, append);
-		MemoryContextSwitchTo(old);
-		MemoryContextReset(cx);
-	}
-	MemoryContextDelete(cx);
-	return ok;
+	return map_key(a->maps, a->rep, str, len, a->append);
 }
 
 static bool
@@ -623,7 +675,11 @@ map_part_leaf_complete(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftScopeM
 		return false;
 	d = sift_part_dict_load(p->rel, sift_f2s_slot_part(p, s), key, SIFT_DICT_KIND_STR);
 	if (d == NULL)
-		return map_granule_keys_in(p, s, maps, rep, parent, key, append);
+	{
+		MapAppendVisit a = {.maps = maps,.rep = rep,.append = append};
+
+		return map_granule_keys(p, s, parent, key, append_key, &a);
+	}
 	for (uint32 c = 0; c < d->n; c++)
 		if (!map_key(maps, rep, d->bytes + d->off[c], d->off[c + 1] - d->off[c], append))
 			return false;
