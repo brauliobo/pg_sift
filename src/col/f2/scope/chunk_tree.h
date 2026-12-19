@@ -303,6 +303,7 @@ struct ScopeChunkReader
 	bool		no_put;			/* maintenance refresh: read from cache on hit, do not insert and evict query-warmed entries */
 	uint64		lru_clock;
 	uint64		idx_clock;
+	uint32		nlru;			/* the slots of lru in use */
 	ScopeSubLruSlot lru[SIFT_SCOPE_SUB_LRU_SLOTS];
 	ScopeSubIdxWin idx_win[SIFT_SCOPE_IDX_WIN_SLOTS];
 	ScopeOptCache opt_cache[3];

@@ -179,7 +179,7 @@ reader_sub_read(ScopeChunkReader *r, uint32 stream_id, uint64 blob_off, uint64 b
 			ScopeSubLruSlot *victim = &r->lru[0];
 			ScopeSubLruSlot *hit = NULL;
 
-			for (uint32 s = 0; s < SIFT_SCOPE_SUB_LRU_SLOTS; s++)
+			for (uint32 s = 0; s < r->nlru; s++)
 			{
 				ScopeSubLruSlot *sl = &r->lru[s];
 
@@ -293,7 +293,7 @@ reader_compact_read(ScopeChunkReader *r, uint64 local, uint64 len, char *dst)
 		{
 			ScopeSubLruSlot *hit = NULL;
 
-			for (uint32 s = 0; s < SIFT_SCOPE_SUB_LRU_SLOTS; s++)
+			for (uint32 s = 0; s < r->nlru; s++)
 			{
 				ScopeSubLruSlot *sl = &r->lru[s];
 
@@ -369,7 +369,7 @@ reader_compact_read(ScopeChunkReader *r, uint64 local, uint64 len, char *dst)
 					{
 						ScopeSubLruSlot *victim = &r->lru[0];
 
-						for (uint32 s = 0; s < SIFT_SCOPE_SUB_LRU_SLOTS; s++)
+						for (uint32 s = 0; s < r->nlru; s++)
 							if (r->lru[s].used < victim->used)
 								victim = &r->lru[s];
 						if (victim->bytes == NULL)
@@ -838,6 +838,8 @@ sift_scope_ctree_open(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint
 	r->nextents = nextents;
 	r->extents = extents;
 	r->cx = CurrentMemoryContext;
+	r->no_put = (flags & SIFT_SMETA_OPEN_NO_CACHE_PUT) != 0;
+	r->nlru = SIFT_SCOPE_SUB_LRU_SLOTS;
 	if (cow != NULL)
 	{
 		uint64		end = 0;
@@ -959,7 +961,6 @@ sift_scope_ctree_open(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint
 		return false;
 	if (cow != NULL && r->em_start < r->route_start && !read_em_directory(r, packed_len))
 		return false;
-	r->no_put = (flags & SIFT_SMETA_OPEN_NO_CACHE_PUT) != 0;
 	obj = (SiftScopeSection) {.len = r->rawlen, .read = ctree_read, .arg = r};
 	if (!sift_scope_meta_open_range(m, &obj, flags))
 		return false;
@@ -981,7 +982,7 @@ sift_scope_ctree_verify(Relation rel, const SiftPart *part)
 	r = m.chunk_reader;
 	r->verify = true;
 	r->hot_hdr_raw = NULL;
-	for (uint32 s = 0; s < SIFT_SCOPE_SUB_LRU_SLOTS; s++)
+	for (uint32 s = 0; s < r->nlru; s++)
 		r->lru[s].used = 0;
 	for (uint32 s = 0; s < lengthof(r->opt_cache); s++)
 		r->opt_cache[s].checked = false;

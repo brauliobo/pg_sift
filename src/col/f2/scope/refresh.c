@@ -660,6 +660,19 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 	return true;
 }
 
+/* A maintenance reader puts no chunk in the cache of the server: the chunks it keeps are its own, an eighth of maintenance_work_mem */
+static void
+cap_maint_reader_lru(SiftScopeMeta *m)
+{
+	if (m->chunk_reader != NULL)
+	{
+		const Size	room = sift_mem_raw_bytes(SIFT_BUDGET_MAINT_MEM) / 8;
+
+		((ScopeChunkReader *) m->chunk_reader)->nlru = (uint32) Min((Size) SIFT_SCOPE_SUB_LRU_SLOTS,
+																   Max(room / SIFT_SCOPE_CHUNK_BYTES, (Size) 2));
+	}
+}
+
 SiftScopeRefreshResult
 sift_scope_storage_refresh(const SiftScopeStorage *storage, Relation heap, SiftF2Store *store, const SiftF2ScopeCfg *cfg,
 						   const SiftManifestRead *mr, Snapshot snap, SiftPartDesc *summary, uint64 cap, bool building, uint64 frontier)
@@ -677,6 +690,7 @@ sift_scope_storage_refresh(const SiftScopeStorage *storage, Relation heap, SiftF
 
 	sift_mem_init(&mem, "scope_refresh", cx, false, SIFT_BUDGET_MAINT_MEM, 1, 1);
 	sift_f2_scope_open_ref(storage->summaries, &ref, &old, SIFT_SMETA_OPEN_NO_CACHE_PUT);
+	cap_maint_reader_lru(&old);
 	patched = !sift_maint_step_lock_waiter() &&
 		refresh_incremental(storage, heap, store, cfg, mr, snap, &old, mode,
 							cap > storage->publication_cost ? cap - storage->publication_cost : (cap > 0 ? 1 : 0),
@@ -715,6 +729,7 @@ refresh_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCf
 		SIFT_SCOPE_NOTE_FALLBACK_REASON("no_previous");
 		return rebuild_full(heap, rel, store, base, mr, snap);
 	}
+	cap_maint_reader_lru(&old);
 	patched = refresh_incremental(&storage, heap, store, base, mr, snap, &old, mode, 0, true, 0, NULL, NULL, &ref, NULL, NULL);
 	if (!patched && old.hdr.schema_hash == store->schema->hash && !cfg.explicit_rings)
 	{
