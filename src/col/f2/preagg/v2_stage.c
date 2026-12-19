@@ -225,13 +225,7 @@ pack_cube(SiftPreaggBuild *b, int k, uint32 ng, const SiftPreaggCubeDesc *cd, Si
 			if (b->reverse_dims)
 				reverse_granule(cd, cells, n);
 #endif
-			for (uint32 c = 0; c < n; c++)
-			{
-				const SiftPreaggGroupHdr *grp = sift_pag_group(cd, cells, c);
-
-				if (grp->row_count != 0)
-					sift_preagg_gran_nulls_add(&nulls[g], grp->dim_null_mask);
-			}
+			sift_preagg_cube_nulls(cd, cells, n, &nulls[g]);
 			pack(cd, cells, n, packed);
 		}
 		SIFT_INVARIANT(packed->len <= PG_UINT32_MAX, "packed preagg cube fits 32 bits");
@@ -244,27 +238,39 @@ void *
 sift_preagg_v2_finish_ng(SiftPreaggBuild *b, uint32 ng, uint64 *len)
 {
 	SiftPreaggCubeDesc cube[SIFT_PREAGG_MAX_CUBES];
-	SiftPartBuf packed[SIFT_PREAGG_MAX_CUBES] = {{0}};
-	uint32	   *wdir[SIFT_PREAGG_MAX_CUBES];
-	SiftPreaggGranNulls *nulls = palloc0_array(SiftPreaggGranNulls, (Size) b->plan.ncubes * ng);
-	bool		use_soa;
 	void	   *sec;
 
 	sift_preagg_v2_grow(b, ng);
-	use_soa = sift_preagg_soa_should_use(b->plan.ncubes, ng, b->first);
 	for (int k = 0; k < b->plan.ncubes; k++)
 	{
 		cube[k] = b->plan.cube[k];
 		cube[k].flags |= b->cube_flags[k];
-#ifdef SIFT_TESTING
-		if (b->reverse_dims)
-			reverse_cube_desc(&cube[k]);
-#endif
-		wdir[k] = palloc_array(uint32, (Size) ng + 1);
-		pack_cube(b, k, ng, &cube[k], use_soa ? sift_preagg_soa_gran_pack : sift_preagg_gran_pack,
-				  wdir[k], &packed[k], nulls + (uint64) k * ng);
 	}
-	sec = sift_preagg_v2_assemble_packed(b->plan.ncubes, cube, b->plan.sketches, ng, b->flags, use_soa, wdir, packed, nulls, &b->dist, len);
+	if (b->sealed == 0 && b->rank == NULL
+#ifdef SIFT_TESTING
+		&& !b->reverse_dims
+#endif
+		)
+		sec = sift_preagg_v2_assemble(b->plan.ncubes, cube, b->plan.sketches, ng, b->flags, b->first, b->cells, &b->dist, len);
+	else
+	{
+		SiftPartBuf packed[SIFT_PREAGG_MAX_CUBES] = {{0}};
+		uint32	   *wdir[SIFT_PREAGG_MAX_CUBES];
+		SiftPreaggGranNulls *nulls = palloc0_array(SiftPreaggGranNulls, (Size) b->plan.ncubes * ng);
+		const bool	use_soa = sift_preagg_soa_should_use(b->plan.ncubes, ng, b->first);
+
+		for (int k = 0; k < b->plan.ncubes; k++)
+		{
+#ifdef SIFT_TESTING
+			if (b->reverse_dims)
+				reverse_cube_desc(&cube[k]);
+#endif
+			wdir[k] = palloc_array(uint32, (Size) ng + 1);
+			pack_cube(b, k, ng, &cube[k], use_soa ? sift_preagg_soa_gran_pack : sift_preagg_gran_pack,
+					  wdir[k], &packed[k], nulls + (uint64) k * ng);
+		}
+		sec = sift_preagg_v2_assemble_packed(b->plan.ncubes, cube, b->plan.sketches, ng, b->flags, use_soa, wdir, packed, nulls, &b->dist, len);
+	}
 	/* Release multi-MB staging buffers before part write; small ones stay for bulk scratch teardown without mid-heap holes */
 	for (int k = 0; k < b->plan.ncubes; k++)
 	{

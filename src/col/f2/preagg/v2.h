@@ -918,6 +918,7 @@ extern void *sift_preagg_v2_assemble_packed(int ncubes, const SiftPreaggCubeDesc
 											bool use_soa, uint32 *const *wdir, SiftPartBuf *packed, SiftPreaggGranNulls *nulls,
 											const SiftPartBuf *dist, uint64 *len);
 extern void sift_preagg_gran_nulls_add(SiftPreaggGranNulls *out, uint16 mask);
+extern void sift_preagg_cube_nulls(const SiftPreaggCubeDesc *cd, const char *cells, uint32 n, SiftPreaggGranNulls *out);
 
 extern bool sift_preagg_copy_sketches(const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *group, const char *sec,
 									  uint64 len, SiftPartBuf *data);

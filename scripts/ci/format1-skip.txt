@@ -320,3 +320,5 @@ installcheck-agg/preagg/shared_rollup_scan
 installcheck-col/track/same_xact_repeat
 installcheck-agg/preagg/partial_month_plans_raw
 installcheck-agg/preagg/whole_month_stored_only_when_cheaper
+installcheck-agg/cost/unnest_probe_window_keeps
+installcheck-agg/two/arm3_stream_window

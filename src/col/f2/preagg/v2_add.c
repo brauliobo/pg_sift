@@ -2,6 +2,9 @@
 
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/v2_int.h"
+#include "col/f2/preagg/image.h"
+#include "col/f2/preagg/distinct.h"
+#include "col/f2/preagg/engine.h"
 #include "core/limits.h"
 
 void
@@ -135,3 +138,128 @@ void *
 sift_preagg_v2_finish(SiftPreaggBuild *b, uint64 *len)
 { return sift_preagg_v2_finish_ng(b, b->ng, len); }
 
+static int
+cell_cmp(const void *a, const void *b)
+{
+	const SiftPreaggGroupHdr *x = a;
+	const SiftPreaggGroupHdr *y = b;
+
+	return sift_preagg_key_cmp(x->dim_null_mask, x->keys, y->dim_null_mask, y->keys, SIFT_PREAGG_MAX_DIMS);
+}
+
+static void
+remap_cell(const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *cell, const SiftDictEnc *const *dicts,
+		   const SiftPartBuf *old, SiftPartBuf *dist)
+{
+	for (int d = 0; cell->row_count != 0 && d < cd->ndims; d++)
+	{
+		const SiftDictEnc *dict = cd->dim_kind[d] == SIFT_PDIM_IMAGE32 ? dicts[cd->dim_leaf[d]] : NULL;
+
+		if (dict != NULL && dict->row_codes != NULL && !(cell->dim_null_mask & (1U << d)))
+			cell->keys[d] = dict->row_codes[cell->keys[d]];
+	}
+	for (int s = 0; s < cd->nsketches; s++)
+	{
+		SiftPreaggSketchRef *ref = (SiftPreaggSketchRef *) sift_pag_sketch(cd, cell, s);
+
+		if (ref->len > 0)
+		{
+			sift_part_buf_append(dist, old->data + ref->off, ref->len);
+			ref->off = dist->len - ref->len;
+		}
+	}
+	for (uint32 slot = 0; slot < sift_pag_cell_ndist(cd); slot++)
+	{
+		const uint16 leaf = cd->dist_leaf[cd->bin_meas ? slot / (SIFT_PAG_NBINS + 1) : slot];
+		const SiftDictEnc *dict = dicts[leaf];
+		SiftPreaggDistRef *ref = (SiftPreaggDistRef *) sift_pag_dist(cd, cell, slot);
+		const uint8 *bytes = (const uint8 *) old->data + ref->off;
+
+		if ((ref->mode == SIFT_PDIST_INLINE_U32 || ref->len != 0) && dict != NULL && dict->row_codes != NULL)
+		{
+			*ref = sift_preagg_distinct_remap(dist, ref, bytes, dict);
+			if (ref->mode == SIFT_PDIST_OVERFLOW)
+				cell->flags |= SIFT_PGRP_DIST_OVERFLOW;
+		}
+		else if (ref->len != 0)
+		{
+			ref->off = dist->len;
+			sift_part_buf_append(dist, bytes, ref->len);
+		}
+	}
+}
+
+static bool
+remap_granule(const SiftPreaggCubeDesc *cd, char *cells, uint32 n, uint32 size, const SiftDictEnc *const *dicts,
+			  const SiftPartBuf *src_dist, SiftPartBuf *dist, uint64 dist_cap)
+{
+	for (uint32 i = 0; i < n; i++)
+	{
+		remap_cell(cd, (SiftPreaggGroupHdr *) (cells + (uint64) i * size), dicts, src_dist, dist);
+		if (dist->len > dist_cap)
+			return false;
+	}
+	if (n > 1)
+		qsort(cells, n, size, cell_cmp);
+	return true;
+}
+
+/* remaps the cells of cube k granule by granule, staging the sealed ones again */
+static bool
+remap_cube(SiftPreaggBuild *b, int k, uint32 ng, const SiftDictEnc *const *dicts, SiftPartBuf *dist,
+		   uint64 dist_cap)
+{
+	const SiftPreaggCubeDesc *cd = &b->plan.cube[k];
+	const uint32 size = sift_pag_cell_size(cd);
+	const uint32 *first = b->first[k];
+	SiftPartBuf staged = {0},
+				scratch = {0},
+				packed = {0};
+	uint64	   *at = b->sealed > 0 ? palloc0_array(uint64, (Size) b->ng + 1) : NULL;
+
+	for (uint32 g = 0; g < ng; g++)
+	{
+		const uint32 n = first[g + 1] - first[g];
+		char	   *cells = n > 0 ? sift_preagg_build_granule_cells(b, k, g, &scratch) : NULL;
+
+		if (!remap_granule(cd, cells, n, size, dicts, &b->dist, dist, dist_cap))
+			return false;
+		if (g < b->sealed)
+		{
+			if (n > 0)
+				sift_preagg_build_stage_run(b->stage_alg, &staged, &packed, cells, (uint64) n * size);
+			at[g + 1] = staged.len;
+		}
+	}
+	if (at != NULL)
+	{
+		sift_part_buf_free(&b->staged[k]);
+		pfree(b->staged_at[k]);
+		b->staged[k] = staged;
+		b->staged_at[k] = at;
+	}
+	sift_part_buf_free(&scratch);
+	sift_part_buf_free(&packed);
+	return true;
+}
+
+bool
+sift_preagg_v2_remap_images(SiftPreaggBuild *b, uint32 ng, const SiftDictEnc *const *dicts)
+{
+	SiftPartBuf dist = {0};
+	SiftPreaggBudget budget = *b->budget;
+	uint64 cells_bytes = 0;
+	bool fits = true;
+
+	Assert(ng <= b->ng);
+	for (int k = 0; k < b->plan.ncubes; k++)
+		cells_bytes += sift_preagg_build_cube_bytes(b, k);
+	for (int k = 0; fits && k < b->plan.ncubes; k++)
+		fits = remap_cube(b, k, ng, dicts, &dist, SIFT_PAG_AGG_CAP - cells_bytes);
+	budget.used_exempt = 0;
+	fits = fits && sift_preagg_build_fits(b, ng, &dist, -1, 0, 0) &&
+		sift_preagg_v2_exempt_fits(&budget, cells_bytes + dist.len);
+	sift_part_buf_free(&b->dist);
+	b->dist = dist;
+	return fits;
+}

@@ -712,6 +712,15 @@ cube_nulls(const SiftPreaggCubeDesc *cd, uint32 ng, const uint32 *first, const S
 		}
 }
 
+void
+sift_preagg_cube_nulls(const SiftPreaggCubeDesc *cd, const char *cells, uint32 n, SiftPreaggGranNulls *out)
+{
+	const uint32 first[2] = {0, n};
+	const SiftPartBuf buf = {.data = (char *) cells};
+
+	cube_nulls(cd, 1, first, &buf, out);
+}
+
 /* Cube k as a per_fact rollup of cube 0 without the cells it can take from it (rollup_elide.c) */
 static bool
 rollup_elided(const SiftPreaggCubeDesc *cube, const SiftPreaggSketchSpec (*sketches)[SIFT_PREAGG_MAX_SKETCHES], int k,
@@ -739,6 +748,10 @@ sift_preagg_v2_assemble(int ncubes, const SiftPreaggCubeDesc *cube,
 
 	for (int k = 0; k < ncubes; k++)
 	{
+		const bool	elided = k > 0 && rollup_elided(cube, sketches, k, ng, first, cells, dist, &elided_cells, elided_first);
+		const SiftPartBuf *kcells = elided ? &elided_cells : &cells[k];
+		const uint32 *kfirst = elided ? elided_first : first[k];
+
 		cd[k] = cube[k];
 		cube_nulls(&cube[k], ng, first[k], &cells[k], nulls + (uint64) k * ng);
 		cd[k].flags = (uint8) ((cd[k].flags & ~SIFT_PCUBE_ROLLUP_ELIDED) | (elided ? SIFT_PCUBE_ROLLUP_ELIDED : 0));
@@ -770,9 +783,6 @@ sift_preagg_v2_assemble_packed(int ncubes, const SiftPreaggCubeDesc *cube,
 	hdr.cubes_off = sizeof(hdr);
 	for (int k = 0; k < ncubes; k++)
 	{
-		const bool	elided = k > 0 && rollup_elided(cube, sketches, k, ng, first, cells, dist, &elided_cells, elided_first);
-		const SiftPartBuf *kcells = elided ? &elided_cells : &cells[k];
-		const uint32 *kfirst = elided ? elided_first : first[k];
 
 		cd[k] = cube[k];
 		SIFT_INVARIANT(at <= PG_UINT32_MAX, "preagg granule directory offset fits 32 bits");
@@ -806,7 +816,6 @@ sift_preagg_v2_assemble_packed(int ncubes, const SiftPreaggCubeDesc *cube,
 		sift_part_buf_free(&packed[k]);
 		pfree(wdir[k]);
 	}
-	pfree(elided_first);
 	SIFT_INVARIANT(out.len == at, "preagg section offset matches written bytes");
 	sift_part_buf_append(&out, dist->data, dist->len);
 	*len = out.len;

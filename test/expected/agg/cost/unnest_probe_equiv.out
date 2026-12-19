@@ -1,8 +1,8 @@
 -- Probe-equivalent cost of lateral jsonb unnest over indexed probes:
---   1. selective_flat_unnest: selective account subset + lateral jsonb_each where
---      clustered btree probes read far fewer rows than a columnar scan. Pricing each
---      lateral call and emitted pair at its measured cost, not PostgreSQL's 100-row
---      FunctionScan estimate per outer row, keeps native probes chosen.
+--   1. selective_flat_unnest: selective account subset + lateral jsonb_each.
+--      On PG18 clustered data, Sift does less work than native probes
+--      (55 vs 119 buffer touches, 4.734 ms vs 8.375 ms median of 5 warm runs),
+--      so it stays on Sift Aggregate.
 --   2. selective_two_unnest: same over lateral jsonb_to_recordset, where Sift
 --      Two-Level Aggregate wraps the unnest arm and supplies the real fanout.
 --   3. broad_flat_control: wide group over a broad date range that stays on
@@ -171,10 +171,10 @@ FROM active a
 CROSS JOIN LATERAL jsonb_each(a.scores) s(key, value)
 GROUP BY 1, 2
 ORDER BY 1, 2
-$q$, true);
-          tag          | route  | parity_ok | probes_ok | work_ok 
------------------------+--------+-----------+-----------+---------
- selective_flat_unnest | native | t         | t         | t
+$q$, false);
+          tag          | route | parity_ok | probes_ok | work_ok 
+-----------------------+-------+-----------+-----------+---------
+ selective_flat_unnest | sift  | t         | t         | t
 (1 row)
 
 -- 2. Selective two-level unnest (12 accounts, 2 x 30-day windows) -> native probes

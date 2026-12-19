@@ -607,8 +607,7 @@ plan_equiv_cost(const PlannedStmt *stmt, const Plan *node, double unnest_fanout,
 			if (op)
 			{
 				const double eff_pairs = orows * unnest_fanout;
-				const Cost	call_cost = orows * (inner->startup_cost + SIFT_JSONB_UNNEST_CALL_OPS * cpu_operator_cost) +
-					eff_pairs * (cpu_tuple_cost + SIFT_JSONB_UNNEST_ROW_OPS * cpu_operator_cost);
+				const Cost	call_cost = orows * inner->total_cost + eff_pairs * cpu_tuple_cost;
 
 				*eff_rows = eff_pairs;
 				*row_scale = Min(eff_pairs / Max(node->plan_rows, 1.0), 1.0);
