@@ -166,7 +166,37 @@ def cache_path(pg_major):
     return base / f'pg-includes-{pg_major}.json.gz'
 
 
-def compile_failures(root, jobs, server, cache):
+def load_cache(cache, stamp):
+    if not (cache and cache.exists()):
+        return {}
+    saved = json.loads(gzip.decompress(cache.read_bytes()))
+    if saved.get('toolchain') != stamp:
+        return {}
+    if saved.get('v') == 2:
+        flist = saved.get('files', ())
+        return {k: ([flist[i] for i in v[0]], v[1]) for k, v in saved.get('passed', {}).items()}
+    return saved.get('passed', {})
+
+
+def save_cache(cache, stamp, passed):
+    uniq, files_list, packed = {}, [], {}
+    for label, (paths, k) in passed.items():
+        idxs = []
+        for p in paths:
+            idx = uniq.get(p)
+            if idx is None:
+                idx = len(files_list)
+                uniq[p] = idx
+                files_list.append(p)
+            idxs.append(idx)
+        packed[label] = (idxs, k)
+    tmp = cache.with_suffix(f'.{os.getpid()}')
+    payload = {'v': 2, 'toolchain': stamp, 'files': files_list, 'passed': packed}
+    tmp.write_bytes(gzip.compress(json.dumps(payload, separators=(',', ':')).encode(), compresslevel=1))
+    tmp.replace(cache)
+
+
+def compile_failures(root, jobs, server, cache, file_info=None):
     _, pg_config, flags = server
     with tempfile.TemporaryDirectory() as temp:
         gen = Path(temp)
@@ -176,27 +206,51 @@ def compile_failures(root, jobs, server, cache):
         cmd = [os.environ.get('CC', 'cc'), '-fsyntax-only', '-Werror',
                '-D_GNU_SOURCE', '-Isrc', '-I' + temp, *flags]
         stamp, dirs = toolchain(root, cmd, gen, pg_config) if cache else (None, [])
+        shared = {} if file_info is None else file_info
+        isfile_cache = {}
+        key_cache = {}
+
+        def isfile(d, n):
+            k = (d, n)
+            v = isfile_cache.get(k)
+            if v is None:
+                v = '1' if os.path.isfile(d / n) else '0'
+                isfile_cache[k] = v
+            return v
 
         @lru_cache(None)
         def dependency(path):
             """Its content and which search candidates of its included names exist (a new one can shadow a dependency);
             None where its included names are unknown (see includes): such a compile is never remembered."""
             file = root / path
-            try:
-                data = file.read_bytes()
-            except (FileNotFoundError, IsADirectoryError, NotADirectoryError):
-                return ''
-            names = includes(data.decode(errors='surrogateescape'))
-            if names is None:
+            if path in shared:
+                info = shared[path]
+            else:
+                try:
+                    data = file.read_bytes()
+                except (FileNotFoundError, IsADirectoryError, NotADirectoryError):
+                    info = ('', ())
+                else:
+                    names = includes(data.decode(errors='surrogateescape'))
+                    info = None if names is None else (digest(data), tuple(names))
+                shared[path] = info
+            if info is None:
                 return None
-            return digest(data) + ''.join('01'[os.path.isfile(d / n)] for n in names for d in (file.parent, *dirs))
+            h, names = info
+            if not h:
+                return ''
+            return h + ''.join(isfile(d, n) for n in names for d in (file.parent, *dirs))
 
         def key(paths):
+            tp = tuple(paths)
+            if tp in key_cache:
+                return key_cache[tp]
             parts = list(map(dependency, paths))
-            return None if None in parts else digest('\0'.join(parts).encode())
+            v = None if None in parts else digest('\0'.join(parts).encode())
+            key_cache[tp] = v
+            return v
 
-        saved = json.loads(gzip.decompress(cache.read_bytes())) if cache and cache.exists() else {}
-        passed = saved.get('passed', {}) if saved.get('toolchain') == stamp else {}
+        passed = load_cache(cache, stamp)
         todo = []
         for job in jobs:
             label = ' '.join(job[:2])
@@ -213,7 +267,8 @@ def compile_failures(root, jobs, server, cache):
             return label, None, dependencies(depfile.read_text(errors='surrogateescape'), root, gen) if cache else []
 
         failed = []
-        with ThreadPoolExecutor(4) as pool:
+        workers = int(os.environ.get('SIFT_PG_INCLUDES_JOBS') or os.environ.get('LINT_JOBS') or 4)
+        with ThreadPoolExecutor(max(1, workers)) as pool:
             for label, error, paths in pool.map(run, enumerate(todo)):
                 if error:
                     failed.append(error)
@@ -226,9 +281,7 @@ def compile_failures(root, jobs, server, cache):
                         passed.pop(label, None)
 
         if cache and todo:
-            tmp = cache.with_suffix(f'.{os.getpid()}')
-            tmp.write_bytes(gzip.compress(json.dumps({'toolchain': stamp, 'passed': passed}).encode(), compresslevel=1))
-            tmp.replace(cache)
+            save_cache(cache, stamp, passed)
         return failed, len(todo)
 
 
@@ -368,8 +421,9 @@ missing = ', '.join(major for major in required if major not in checked)
 if missing and (args.pg_major or os.environ.get('CI')):
     sys.exit(f'check-pg-includes: missing server headers for PostgreSQL {missing}')
 todo = jobs(files)
+file_info = {}
 for server in found:
-    failed, compiled = compile_failures(root, todo, server, cache_path(server[0]))
+    failed, compiled = compile_failures(root, todo, server, cache_path(server[0]), file_info)
     for f, name, err in failed:
         print(f'{f}: does not compile in the {name} flavour on PostgreSQL {server[0]}: {err}')
     print(f'check-pg-includes: PostgreSQL {server[0]}: {len(todo)} compiles (release, SIFT_TESTING, SIFT_VULKAN) of which {compiled} not remembered, {len(failed)} failure(s)')
