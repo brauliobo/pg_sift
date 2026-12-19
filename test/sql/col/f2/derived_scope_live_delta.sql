@@ -85,5 +85,16 @@ SELECT * FROM pg_temp.check_scope('memory', :'q');
 RESET work_mem;
 UPDATE facts SET amount = -id WHERE id = 579;
 SELECT * FROM pg_temp.check_scope('cap', :'q');
+DROP INDEX facts_scope;
+CREATE INDEX facts_scope ON facts USING sift_scope (member, day)
+	WITH (pairs = 'dim_pairs(member, owner_id)', dims = 'category', measures = 'amount', ring_cols = '') WHERE excluded_at IS NULL;
+UPDATE facts SET amount = amount + 7 WHERE id IN (2, 300);
+SELECT 'absorbed', status FROM sift.maintain('facts_scope');
+SELECT * FROM pg_temp.check_scope('absorbed', :'hist');
+UPDATE facts SET amount = amount + 7 WHERE id = 3;
+SELECT * FROM pg_temp.check_scope('past absorbed', :'hist');
+SELECT 'counted', count(*) = 6 AND bool_and(backend_visits > 0) FROM sift._test_phases()
+WHERE phase_id = 'scope.read.overlay' AND unit = 'count' AND resource_id IN ('read_deltas.visits', 'delta_lower.visits',
+	'check_part.visits', 'scope_absorbed_cells.visits', 'f2s_patch_counted.visits', 'f2s_gran_counted.visits');
 DROP TABLE facts, dim_pairs;
 DROP EXTENSION pg_sift_test, pg_sift;

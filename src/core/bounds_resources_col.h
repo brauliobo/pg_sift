@@ -331,6 +331,8 @@
 	X(col_granule_refresh_folded_matches_visits, col_granule_refresh, count, observed, sum, visit, "folded_matches.visits", NULL, "report", "col/f2/preagg/cd_stamp.c@sift_preagg_cd_folded_matches", "") \
 	X(col_granule_refresh_read_visits, col_granule_refresh, count, observed, sum, visit, "read.visits", NULL, "report", "col/f2/part/granule_state.c@sift_granule_state_read", "") \
 	X(col_granule_refresh_serialize_visits, col_granule_refresh, count, observed, sum, visit, "serialize.visits", NULL, "report", "col/f2/part/granule_state.c@sift_granule_state_serialize", "") \
+	X(col_granule_refresh_fold_idx_part_digest_visits, col_granule_refresh, count, observed, sum, visit, "fold_idx_part_digest.visits", NULL, "report", "table/f2/col_delta/fold_idx.c@sift_col_delta_fold_idx_part_digest", "") \
+	X(col_granule_refresh_fold_part_digest_visits, col_granule_refresh, count, observed, sum, visit, "fold_part_digest.visits", NULL, "report", "table/f2/col_delta/fold.c@fold_part_digest", "") \
 	X(col_wire_build_exact_mask_visits, col_wire_build, count, observed, sum, visit, "exact_mask.visits", NULL, "report", "col/f2/part/format.h@sift_part_desc_set_exact_mask", "") \
 	X(col_wire_build_dv_set_meta_visits, col_wire_build, count, observed, sum, visit, "dv_set_meta.visits", NULL, "report", "col/f2/del/delvec_write.c@dv_set_meta", "") \
 	X(col_preagg_compact_merge_interleave_side_visits, col_preagg_compact_merge, count, observed, sum, visit, "interleave_side.visits", NULL, "report", "col/f2/compact/hybrid.c@interleave_side", "") \

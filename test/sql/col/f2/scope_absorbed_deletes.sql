@@ -41,7 +41,13 @@ SELECT 'merged', pg_temp.matches();
 SELECT * FROM sift._test_f2_scope_build_stats(true) \g /dev/null
 SELECT 'handed', status FROM sift.maintain('facts_rollup');
 SELECT 'handed', pg_temp.matches(), granules = 0 FROM sift._test_f2_scope_build_stats(false);
-SELECT 'visited', count(*) = 30, bool_and(backend_visits > 0) FROM sift._test_phases()
+UPDATE facts SET x = x + 100 WHERE id IN (10, 20);
+SELECT 'updated', status FROM sift.maintain('facts_rollup');
+SELECT 'updated', pg_temp.matches();
+UPDATE facts SET x = x + 100 WHERE id IN (10, 30);
+SELECT 'moved', status FROM sift.maintain('facts_rollup');
+SELECT 'moved', pg_temp.matches();
+SELECT 'visited', count(*) = 45, bool_and(backend_visits > 0) FROM sift._test_phases()
 WHERE phase_id = 'scope.refresh.absorb' AND unit = 'count'
 	AND resource_id IN ('add_hit.visits', 'delta_free.visits', 'delta_gone.visits', 'delta_part.visits',
 		'f2s_absorb.visits', 'f2s_absorbed_verify.visits', 'f2s_diff_parts_with_mode.visits',
@@ -50,7 +56,10 @@ WHERE phase_id = 'scope.refresh.absorb' AND unit = 'count'
 		'note_edited.visits', 'note_owners.visits', 'noted_dirty.visits', 'scope_absorbed_add.visits',
 		'scope_absorbed_keep.visits', 'scope_dirty_rows.visits', 'scope_free_taken.visits',
 		'scope_held_granules.visits', 'scope_keep_l2.visits', 'scope_member_lower.visits', 'scope_slice_swaps.visits', 'scope_take_rows.visits',
-		'swap_slice.visits', 'take_key.visits', 'take_node.visits', 'verify_part_rows.visits');
+		'swap_slice.visits', 'take_key.visits', 'take_node.visits', 'verify_part_rows.visits',
+		'add_leaves.visits', 'countable_col.visits', 'f2s_absorb_deltas.visits', 'f2s_moved.visits', 'keep_moved.visits',
+		'moved_rows.visits', 'plain_measure.visits', 'plan_deltas_unread.visits', 'psub_add_many.visits', 'read_part.visits',
+		'set_cells.visits', 'slot_entry.visits', 'f2s_deltas_unread.visits', 'counted_bloom.visits', 'f2s_diff_deltas.visits');
 DELETE FROM facts WHERE id = 2600;
 VACUUM facts;
 SET sift.test_absorb_live_row = on;

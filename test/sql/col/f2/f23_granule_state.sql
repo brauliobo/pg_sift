@@ -158,7 +158,7 @@ SELECT pg_temp.exact_parity('SELECT grp, count(*), sum(val) FROM facts GROUP BY 
 
 DROP TABLE facts;
 
-SELECT bool_and(backend_visits > 0) AND count(*) = 10 AS owners
+SELECT bool_and(backend_visits > 0) AND count(*) = 12 AS owners
 FROM sift._test_phases()
 WHERE phase_id = 'col.granule.refresh' AND unit = 'count' AND resource_id IN (
     'append_source.visits',
@@ -166,7 +166,9 @@ WHERE phase_id = 'col.granule.refresh' AND unit = 'count' AND resource_id IN (
     'compact_build.visits',
     'compact_build_hybrid.visits',
     'find.visits',
+    'fold_idx_part_digest.visits',
     'fold_idx_state.visits',
+    'fold_part_digest.visits',
     'fold_state.visits',
     'folded_matches.visits',
     'read.visits',

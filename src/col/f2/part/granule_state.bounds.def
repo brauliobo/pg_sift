@@ -18,7 +18,9 @@
     "col/f2/preagg/cd_stamp.c@sift_preagg_cd_folded_matches",
     "col/f2/preagg/cd_stamp.c@sift_preagg_cd_read",
     "table/f2/col_delta/fold.c@fold_granule_state",
-    "table/f2/col_delta/fold_idx.c@sift_col_delta_fold_idx_gran_state"
+    "table/f2/col_delta/fold_idx.c@sift_col_delta_fold_idx_gran_state",
+    "table/f2/col_delta/fold_idx.c@sift_col_delta_fold_idx_part_digest",
+    "table/f2/col_delta/fold.c@fold_part_digest"
   ],
   "windows": 1,
   "inputs": {
@@ -36,7 +38,9 @@
     "fold_state.visits": "table/f2/col_delta/fold.c@fold_granule_state",
     "folded_matches.visits": "col/f2/preagg/cd_stamp.c@sift_preagg_cd_folded_matches",
     "read.visits": "col/f2/part/granule_state.c@sift_granule_state_read",
-    "serialize.visits": "col/f2/part/granule_state.c@sift_granule_state_serialize"
+    "serialize.visits": "col/f2/part/granule_state.c@sift_granule_state_serialize",
+    "fold_idx_part_digest.visits": "table/f2/col_delta/fold_idx.c@sift_col_delta_fold_idx_part_digest",
+    "fold_part_digest.visits": "table/f2/col_delta/fold.c@fold_part_digest"
   },
   "resources": [
     ["append_source.visits", "count", "observed", "sum", "visit", null, "report"],
@@ -48,7 +52,9 @@
     ["fold_state.visits", "count", "observed", "sum", "visit", null, "report"],
     ["folded_matches.visits", "count", "observed", "sum", "visit", null, "report"],
     ["read.visits", "count", "observed", "sum", "visit", null, "report"],
-    ["serialize.visits", "count", "observed", "sum", "visit", null, "report"]
+    ["serialize.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["fold_idx_part_digest.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["fold_part_digest.visits", "count", "observed", "sum", "visit", null, "report"]
   ],
   "case": "col_granule/state",
   "fixture": "test/sql/col/f2/f23_granule_state.sql",

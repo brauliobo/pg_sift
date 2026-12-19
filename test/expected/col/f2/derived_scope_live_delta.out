@@ -23,3 +23,7 @@ visits|t
 at limit|t|Stored summary|Corrected with changes|1|t|64|t|
 memory|t|Join||1|t|0|t|column delta memory limit exceeded
 cap|t|Join||1|t|0|t|column delta row limit exceeded
+absorbed|done
+absorbed|t|Stored summary|Corrected with changes|2|t|65|t|
+past absorbed|t|Stored summary|Corrected with changes|2|t|67|t|
+counted|t
