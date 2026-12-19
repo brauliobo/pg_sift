@@ -238,6 +238,15 @@ SELECT scope_agg_ok() AS parity_full, scope_plan_uses_summary(false) AS plan_ful
 SELECT count(*) = 0 AS ref_check_clean FROM sift.check('events_ref_idx', true);
 RESET sift.test_scope_no_checkpoint_diff;
 
+-- 3d-8: Reconcile a replaced pair set via checkpoint diff.
+CREATE TEMP TABLE saved_pairs_diff AS TABLE dim_a;
+TRUNCATE dim_a;
+INSERT INTO dim_a SELECT entity_id, grp_id + 100 FROM saved_pairs_diff;
+DROP TABLE saved_pairs_diff;
+SELECT sift._test_f2_scope_refresh('events_ref_idx', true) >= 0 AS diff_refreshed;
+SELECT scope_agg_ok() AS parity_diff, scope_plan_uses_summary(false) AS plan_diff;
+SELECT count(*) = 0 AS diff_check_clean FROM sift.check('events_ref_idx', true);
+
 -- 3e. High-multiplicity pair map (5 groups per entity) + scope_batch_entries limit stays sound on F2.
 INSERT INTO dim_a
 SELECT e, 1 + ((e + k * 7) % 40)
