@@ -389,59 +389,68 @@ stored_stats(const SiftPreaggStored *st, StoredStats *out)
 	return true;
 }
 
+/* Can the arm read the summary: not refused when it was opened, nor pruned by the calendar of the window */
+static bool
+arm_reads_stored(const TwoPreaggCtx *ctx, const SiftPreaggStored *st, int idx)
+{
+	return !st->rejected && (idx >= 64 || !((ctx->stored_rejected_mask >> idx) & 1));
+}
+
+/*
+ * The cells an arm decodes from the summary it reads cheapest, pages and cells together: the cheapest cube holding the group
+ * keys of the arm, a month cube of a whole-part summary or the cube of each granule of a granule summary, whose granules the
+ * window selects as it selects the granules a stream reads. Sets *read to that summary, NULL when none serves.
+ */
 static double
-arm_decode_work(const TwoPreaggCtx *ctx, const StoredStats *stats, int nstats, double star_sel)
+arm_decode_work(const TwoPreaggCtx *ctx, const StoredStats *stats, int nstats, double star_sel,
+				const SiftPreaggStored **read)
 {
 	const int	elem_dims = pg_popcount64(ctx->plan->inner_elem_dims);
-	double		work = -1.0;
+	double		work = -1.0,
+				best = -1.0;
+	int			idx = 0;
 
-	for (int s = 0; s < nstats; s++)
+	*read = NULL;
+
+	foreach_ptr(SiftPreaggStored, st, ctx->stored)
 	{
-		const SiftPreaggStored *st = stats[s].st;
-
-		if (!list_member_ptr(ctx->stored, st))
-			continue;
-		for (int k = 0; k < stats[s].cubes.ncubes && k < st->plan_layout.ncubes; k++)
+		for (int s = 0; s < nstats; s++)
 		{
-			const SiftPreaggCubeDesc *cd = &st->plan_layout.cube[k];
-			const SiftPreaggCubeRead r = {
-				.cells = stats[s].cubes.cube_cells[k] * stats[s].parts,
-				.blocks = stats[s].cubes.soa_blocks[k],
-				.lead_keys = stats[s].cubes.lead_keys[k],
-				.lead_sel = cd->ndims > 0 && cd->dim_kind[0] == SIFT_PDIM_INT64 ? star_sel : 1.0
-			};
-			const double w = sift_preagg_cube_decode_work(cd, cd->ndistinct > 0, &r);
+			if (stats[s].st != st || !arm_reads_stored(ctx, st, idx))
+				continue;
+			for (int k = 0; k < stats[s].cubes.ncubes && k < st->plan_layout.ncubes; k++)
+			{
+				const SiftPreaggCubeDesc *cd = &st->plan_layout.cube[k];
+				const SiftPreaggCubeRead r = {
+					.cells = stats[s].cubes.cube_cells[k] * stats[s].parts,
+					.blocks = stats[s].cubes.soa_blocks[k],
+					.lead_keys = stats[s].cubes.lead_keys[k],
+					.lead_sel = cd->ndims > 0 && cd->dim_kind[0] == SIFT_PDIM_INT64 ? star_sel : 1.0
+				};
+				const double w = sift_preagg_cube_decode_work(cd, cd->ndistinct > 0, &r);
+				const double total = sift_preagg_stored_read_work((double) st->nblocks, w);
 
-			if (two_preagg_cube_has_month(cd) && cd->ndims - st->index->rd_index->indnatts == elem_dims &&
-				(work < 0.0 || w < work))
-				work = w;
+				if ((st->granularity == SIFT_PREAGG_GRANULE || two_preagg_cube_has_month(cd)) &&
+					cd->ndims - st->index->rd_index->indnatts == elem_dims && (best < 0.0 || total < best))
+				{
+					best = total;
+					work = w;
+					*read = st;
+				}
+			}
 		}
+		idx++;
 	}
 	return work;
 }
 
-static bool
-shared_rollup_worth_stored(const TwoSharedScan *sh, Relation heap, Relation index)
+static double
+rollup_star_sel(const TwoPreaggCtx *ctx, Relation heap, double base_rows)
 {
-	const TwoPreaggCtx *ctx = &sh->ctxs[0];
 	const UnRun *lead = ctx->u;
 	const SiftAggExt *x = lead->x;
-	double		base_rows,
-				base_pages,
-				star_sel = 1.0,
-				stream_cost,
-				stored_work,
-				pages = 0.0,
-				decode_work = 0.0;
-	StoredStats stats[8];
-	int			nstats = 0;
+	double		star_sel = 1.0;
 
-	if (sift_agg_force || sh->cov == NULL || !sh->allow_bail_all ||
-		ctx->stored == NIL || lead->star == NULL || lead->pipe == NULL || x == NULL)
-		return true;
-	if (ctx->range_dim >= 0 && !sift_agg_preagg_range_month_aligned(lead->pipe->dim[ctx->range_dim]))
-		return true;
-	base_rows = Max((double) heap->rd_rel->reltuples, 1.0);
 	for (int d = 0; d < x->ndims; d++)
 	{
 		const SiftAggXDim *xd = &x->dim[d];
@@ -465,34 +474,82 @@ shared_rollup_worth_stored(const TwoSharedScan *sh, Relation heap, Relation inde
 			ReleaseSysCache(tp);
 		}
 	}
-	if (star_sel >= 0.15)
+	return star_sel;
+}
+
+/*
+ * Price the stored read of a shared rollup against one selective raw stream before opening any stored payload, in units of
+ * the stream model. The stream reads the unpruned base pages and folds only the surviving rows. The stored read reads once
+ * every page of the summaries its arms answer from and each arm decodes the cells of the selected entities in the cheapest cube
+ * holding its group keys; the window selects the granules of a granule summary as it selects those of the stream. A hybrid read
+ * streams the days outside the whole calendar months beside the month cubes, and an arm no summary serves streams them all.
+ * One unit is about 0.4 ms of CPU.
+ */
+static bool
+shared_rollup_worth_stored(const TwoSharedScan *sh, Relation heap, Relation index)
+{
+	const TwoPreaggCtx *ctx = &sh->ctxs[0];
+	const UnRun *lead = ctx->u;
+	double		base_rows,
+				star_sel,
+				stream_cost,
+				stored_cost,
+				pages = 0.0,
+				decode_work = 0.0,
+				streamed = 0.0;
+	StoredStats *stats;
+	const SiftPreaggStored **read = palloc_array(const SiftPreaggStored *, sh->narms);
+	int			nstats = 0,
+				cap = 0;
+
+	if (sift_agg_force || sh->cov == NULL || !sh->allow_bail_all ||
+		ctx->stored == NIL || lead->star == NULL || lead->pipe == NULL || lead->x == NULL)
 		return true;
 	for (int i = 0; i < sh->narms; i++)
+		cap += list_length(sh->ctxs[i].stored);
+	stats = palloc_array(StoredStats, cap);
+	for (int i = 0; i < sh->narms; i++)
+	{
+		int			idx = 0;
+
 		foreach_ptr(SiftPreaggStored, st, sh->ctxs[i].stored)
 		{
 			bool		seen = false;
 
 			for (int s = 0; s < nstats && !seen; s++)
 				seen = stats[s].st == st;
-			if (seen)
-				continue;
-			if (st->granularity != SIFT_PREAGG_PART || nstats == lengthof(stats) || !stored_stats(st, &stats[nstats]))
-				return true;
-			pages += (double) st->nblocks;
-			nstats++;
+			if (!seen && arm_reads_stored(&sh->ctxs[i], st, idx))
+			{
+				if (!stored_stats(st, &stats[nstats]))
+					return true;
+				nstats++;
+			}
+			idx++;
 		}
+	}
+	base_rows = Max((double) heap->rd_rel->reltuples, 1.0);
+	star_sel = rollup_star_sel(ctx, heap, base_rows);
 	for (int i = 0; i < sh->narms; i++)
 	{
-		const double w = arm_decode_work(&sh->ctxs[i], stats, nstats, star_sel);
+		const double w = arm_decode_work(&sh->ctxs[i], stats, nstats, star_sel, &read[i]);
+		bool		seen = false;
 
-		if (w < 0.0)
-			return true;
-		decode_work += w;
+		for (int j = 0; j < i && !seen; j++)
+			seen = read[j] == read[i];
+		if (read[i] == NULL)
+			streamed = 1.0;
+		else
+			decode_work += w;
+		if (read[i] != NULL && !seen)
+			pages += (double) read[i]->nblocks;
 	}
-	stored_work = sift_preagg_stored_read_work(pages, decode_work);
-	base_pages = Max((double) RelationGetNumberOfBlocks(index), 1.0);
-	stream_cost = base_pages * (0.08 + 0.92 * star_sel) * TWO_STREAM_BASE_PAGE_COST + star_sel * base_rows * TWO_STREAM_ROW_COST;
-	return stored_work * TWO_STORED_WORK_COST <= stream_cost;
+	if (sh->deferred_stream)
+		streamed = Max(streamed, two_preagg_window_partial_share(ctx));
+	stream_cost = Max((double) RelationGetNumberOfBlocks(index), 1.0) * (0.08 + 0.92 * star_sel) * TWO_STREAM_BASE_PAGE_COST +
+		star_sel * base_rows * TWO_STREAM_ROW_COST;
+	stored_cost = sift_preagg_stored_read_work(pages, decode_work) * TWO_STORED_WORK_COST + streamed * stream_cost;
+	SIFT_PREAGG_RSTAT(rollup_priced);
+	return stored_cost <= stream_cost;
 }
 
 static void

@@ -745,19 +745,52 @@ two_preagg_pull(TwoPreaggCtx *ctx, Snapshot snap, bool *used_fallback)
 	return true;
 }
 
+/* The days of [lo, hi] in calendar months it holds whole */
+static int64
+date_range_full_month_days(int64 lo, int64 hi)
+{
+	int32		first,
+				last;
+
+	if (lo > hi)
+		return 0;
+	first = sift_pag_date_month((int32) lo);
+	if ((int64) sift_pag_month_first_day(first) < lo)
+		first++;
+	last = sift_pag_date_month((int32) hi);
+	if ((int64) sift_pag_month_first_day(last + 1) - 1 > hi)
+		last--;
+	return last < first ? 0 : (int64) sift_pag_month_first_day(last + 1) - (int64) sift_pag_month_first_day(first);
+}
+
 static bool
 date_range_has_full_month(int64 lo, int64 hi)
 {
-	int32		m;
-	int64		m_end;
+	return date_range_full_month_days(lo, hi) > 0;
+}
 
-	if (lo > hi)
-		return false;
-	m = sift_pag_date_month((int32) lo);
-	if ((int64) sift_pag_month_first_day(m) < lo)
-		m++;
-	m_end = (int64) sift_pag_month_first_day(m + 1) - 1;
-	return m_end <= hi;
+/* The share of the days of the window outside the calendar months it holds whole: what a hybrid read streams beside the month cubes */
+double
+two_preagg_window_partial_share(const TwoPreaggCtx *ctx)
+{
+	const SiftStarDim *dim = ctx->range_dim >= 0 && ctx->u->pipe != NULL ? ctx->u->pipe->dim[ctx->range_dim] : NULL;
+	double		days = 0.0,
+				full = 0.0;
+
+	if (dim == NULL)
+		return 0.0;
+	for (uint32 r = 0; r < dim->nrng; r++)
+	{
+		int64		lo,
+					hi;
+
+		if (sift_star_dim_range(dim, r, &lo, &hi) && lo <= hi)
+		{
+			days += (double) (hi - lo + 1);
+			full += (double) date_range_full_month_days(lo, hi);
+		}
+	}
+	return days > 0.0 ? 1.0 - full / days : 0.0;
 }
 
 static bool
