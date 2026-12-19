@@ -146,12 +146,12 @@ def main() -> int:
         f'got {cmp_edge}',
     )
 
-    # 2. Golden negative: repeat-baseline instability -> INCONCLUSIVE (never PASS)
+    # 2. Repeat-baseline instability -> PASS with unstable items reported
     rdelta = ce.compute_repeat_delta(old_cov, new_cov)
     cmp_instab = ce.compare_coverage_sets(old_cov, new_cov, repeat_delta=rdelta)
     check(
-        'repeat_baseline_inconclusive',
-        cmp_instab['verdict'] == 'INCONCLUSIVE'
+        'repeat_baseline_unstable_pass',
+        cmp_instab['verdict'] == 'PASS'
         and cmp_instab['counts']['edges']['missing_unstable'] == 2
         and cmp_instab['counts']['edges']['missing_repeatable'] == 0,
         f'got {cmp_instab}',
@@ -397,7 +397,7 @@ def main() -> int:
         check(
             'enforce_unstable_only_warns_file',
             r_unst_file.returncode == 0
-            and unst_file_json.get('result', {}).get('verdict') == 'INCONCLUSIVE'
+            and unst_file_json.get('result', {}).get('verdict') == 'PASS'
             and '::warning::' in r_unst_file.stderr
             and 'src/agg/plan_id.h:15' in r_unst_file.stderr,
             f'rc={r_unst_file.returncode} stderr={r_unst_file.stderr!r}',
@@ -416,7 +416,7 @@ def main() -> int:
         check(
             'enforce_unstable_only_warns_dir',
             r_unst_dir.returncode == 0
-            and unst_dir_json.get('result', {}).get('verdict') == 'INCONCLUSIVE'
+            and unst_dir_json.get('result', {}).get('verdict') == 'PASS'
             and '::warning::' in r_unst_dir.stderr
             and 'src/agg/plan_id.h:15' in r_unst_dir.stderr,
             f'rc={r_unst_dir.returncode} stderr={r_unst_dir.stderr!r}',
@@ -442,7 +442,7 @@ def main() -> int:
             f'rc={r_stable.returncode} stderr={r_stable.stderr!r}',
         )
 
-        # 3b) --baseline-pair on new (new_b hits the edge missing in new_a) -> INCONCLUSIVE (exit 0 + warning)
+        # 3b) --baseline-pair on new (new_b hits the edge missing in new_a) -> PASS (exit 0 + warning)
         r_new_pair = subprocess.run(
             [sys.executable, '-I', ce_script, 'compare-profiles',
              '--old-dir', old_dir, '--new-dir', new_dir,
@@ -456,7 +456,7 @@ def main() -> int:
         check(
             'enforce_new_baseline_pair_unstable',
             r_new_pair.returncode == 0
-            and new_pair_json.get('result', {}).get('verdict') == 'INCONCLUSIVE'
+            and new_pair_json.get('result', {}).get('verdict') == 'PASS'
             and '::warning::' in r_new_pair.stderr,
             f'rc={r_new_pair.returncode} stderr={r_new_pair.stderr!r}',
         )

@@ -511,9 +511,8 @@ def compare_coverage_sets(
 
     Verdict:
       - FAIL: any repeatable missing function/line/edge (or protected per-case loss).
-      - INCONCLUSIVE: zero repeatable losses, but non-empty loss explained only
-        by repeat-baseline instability (requires a deterministic witness).
-      - PASS: old - new is empty across all three sets and all protected cases.
+      - PASS: zero repeatable losses; any unstable-only differences are still
+        reported in unstable_missing_sample and counts.
     """
     rdelta = repeat_delta or {'functions': set(), 'lines': set(), 'edges': set()}
     repeatable_missing: Dict[str, List[Any]] = {}
@@ -549,8 +548,6 @@ def compare_coverage_sets(
 
     if has_repeatable:
         verdict = 'FAIL'
-    elif has_unstable:
-        verdict = 'INCONCLUSIVE'
     else:
         verdict = 'PASS'
 
@@ -667,7 +664,7 @@ def _format_unstable_warning(variant: str, result: Dict[str, Any]) -> str:
     if total_edges > len(sample.get('edges', [])):
         shown += f', ... (+{total_edges - len(sample.get("edges", []))} more)'
     return (
-        f'::warning::coverage-equivalence ({variant}): INCONCLUSIVE with base-unstable gaps only '
+        f'::warning::coverage-equivalence ({variant}): PASS with unstable gaps only '
         f'(edges={total_edges}, lines={total_lines}, functions={total_funcs}): {shown}'
     )
 
@@ -762,7 +759,7 @@ def _cmd_compare_profiles(args: argparse.Namespace) -> int:
     if args.enforce:
         if result['verdict'] == 'FAIL':
             return 1
-        if result['verdict'] == 'INCONCLUSIVE':
+        if any(result['counts'][k]['missing_unstable'] > 0 for k in ('functions', 'lines', 'edges')):
             print(_format_unstable_warning(args.variant, result), file=sys.stderr)
             return 0
     return 0

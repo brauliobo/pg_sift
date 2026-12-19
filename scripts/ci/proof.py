@@ -259,9 +259,11 @@ def run_proof(repo: Path, base: str, out_dir: Path) -> int:
             ]
             extra_pairs: List[str] = []
             cmp_res = subprocess.run(cmp_base, capture_output=True, text=True, check=False)
-            # Only measure a repeat base pass (old-b) on the culprit tests that
-            # actually produced a coverage gap, skipping the second full-suite
-            # run when old - new is already empty.
+            # Only measure repeat passes (old-b and new-b) on the culprit tests
+            # that actually produced a coverage gap, skipping second runs when
+            # old - new is already empty. A real loss is present in every old
+            # run and absent in every new run; elements present in only some
+            # runs are reported as unstable.
             if cmp_res.returncode != 0 and cmp_res.stdout.lstrip().startswith("{"):
                 report = json.loads(cmp_res.stdout)
                 res_obj = report.get("result", {})
@@ -269,58 +271,20 @@ def run_proof(repo: Path, base: str, out_dir: Path) -> int:
                 if not res_obj.get("comparability_errors") and culprits:
                     _measure(base_wt, old_dir_b, out_dir / f"tmp-old-{fmt}-b", fmt, culprits, prod_changed)
                     extra_pairs.extend(["--baseline-pair", str(old_dir), str(old_dir_b)])
+                    new_set = set(new_sql)
+                    new_culprits = [t for t in culprits if t in new_set]
+                    if not new_culprits and len(new_sql) <= 8:
+                        new_culprits = list(new_sql)
+                    if new_culprits:
+                        new_dir_b = out_dir / f"new-{fmt}-b"
+                        _measure(repo, new_dir_b, out_dir / f"tmp-new-{fmt}-b", fmt, new_culprits, False)
+                        extra_pairs.extend(["--baseline-pair", str(new_dir), str(new_dir_b)])
                     cmp_res = subprocess.run(
                         [*cmp_base, *extra_pairs],
                         capture_output=True,
                         text=True,
                         check=False,
                     )
-            # If compare-profiles still fails on a small set of tests with no
-            # comparability errors, re-measure those remaining culprit tests on
-            # both old and new (up to 2 rounds) so scheduling-dependent edges
-            # classify as unstable while real deterministic losses remain FAIL.
-            if cmp_res.returncode != 0 and cmp_res.stdout.lstrip().startswith("{"):
-                report = json.loads(cmp_res.stdout)
-                res_obj = report.get("result", {})
-                culprits = res_obj.get("repeatable_missing_old_tests") or []
-                if not res_obj.get("comparability_errors") and 0 < len(culprits) <= 8:
-                    new_set = set(new_sql)
-                    if all(t in new_set for t in culprits):
-                        new_culprits = list(culprits)
-                    elif len(new_sql) <= 8:
-                        new_culprits = list(new_sql)
-                    else:
-                        new_culprits = []
-                    for rnd in (1, 2):
-                        re_old = out_dir / f"old-{fmt}-recheck-{rnd}"
-                        _measure(
-                            base_wt,
-                            re_old,
-                            out_dir / f"tmp-old-{fmt}-recheck-{rnd}",
-                            fmt,
-                            culprits,
-                            prod_changed,
-                        )
-                        extra_pairs.extend(["--baseline-pair", str(old_dir), str(re_old)])
-                        if new_culprits:
-                            re_new = out_dir / f"new-{fmt}-recheck-{rnd}"
-                            _measure(
-                                repo,
-                                re_new,
-                                out_dir / f"tmp-new-{fmt}-recheck-{rnd}",
-                                fmt,
-                                new_culprits,
-                                False,
-                            )
-                            extra_pairs.extend(["--baseline-pair", str(new_dir), str(re_new)])
-                        cmp_res = subprocess.run(
-                            [*cmp_base, *extra_pairs],
-                            capture_output=True,
-                            text=True,
-                            check=False,
-                        )
-                        if cmp_res.returncode == 0:
-                            break
             if cmp_res.stdout:
                 sys.stdout.write(cmp_res.stdout)
             if cmp_res.stderr:
@@ -475,16 +439,17 @@ if argv[0] == "measure":
                 body = rec(1, 1)
             else:
                 body = rec(1, 0)
-        elif name.startswith("old-") and "-recheck-" in name:
-            body = rec(0, 0) if mode == "flaky-on-recheck" else rec(1, 0)
+        elif mode == "flaky-on-recheck":
+            if name.startswith("old-") or (name.startswith("new-") and name.endswith("-b")):
+                body = rec(1, 0)
+            else:
+                body = rec(0, 0)
         elif name.startswith("old-") and not name.endswith("-b"):
             body = rec(1, 1)
         elif name.startswith("old-") and name.endswith("-b"):
             body = rec(1, 0)
         elif mode == "unstable-only":
             body = rec(1, 0)
-        elif mode == "flaky-on-recheck":
-            body = rec(1, 0) if "-recheck-" in name else rec(0, 0)
         else:
             body = rec(0, 0)
         p = out_dir / "profiles" / f"{{t}}.jsonl"
@@ -612,7 +577,7 @@ sys.exit(res.returncode)
         )
 
         # 5d. Flaky edge that hits both old-a and old-b, misses new-a, then flips on
-        #     targeted culprit recheck -> classified as unstable (exit 0 + ::warning::).
+        #     symmetric new-b repeat -> classified as unstable (exit 0 + ::warning::).
         log_path.unlink()
         mode_path.write_text("flaky-on-recheck", encoding="utf-8")
         r_flaky = subprocess.run(
@@ -622,14 +587,14 @@ sys.exit(res.returncode)
         )
         assert r_flaky.returncode == 0, f"flaky-on-recheck should exit 0: rc={r_flaky.returncode} stderr={r_flaky.stderr}"
         assert "::warning::" in r_flaky.stderr and "src/core/cache_slot.c:10" in r_flaky.stderr, (
-            f"missing ::warning naming rechecked unstable edge: {r_flaky.stderr!r}"
+            f"missing ::warning naming unstable edge: {r_flaky.stderr!r}"
         )
         flaky_calls = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
-        recheck_measures = [
+        new_b_measures = [
             c for c in flaky_calls
-            if c[0] == "measure" and "-recheck-" in Path(c[c.index("--out-dir") + 1]).name
+            if c[0] == "measure" and Path(c[c.index("--out-dir") + 1]).name.startswith("new-") and Path(c[c.index("--out-dir") + 1]).name.endswith("-b")
         ]
-        assert recheck_measures, f"expected targeted recheck measure calls: {flaky_calls}"
+        assert new_b_measures, f"expected symmetric new-b repeat measure call: {flaky_calls}"
 
     print("proof selftest: ok")
     return 0
