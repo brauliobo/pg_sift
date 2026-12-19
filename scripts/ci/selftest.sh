@@ -96,6 +96,7 @@ if [[ $MODE == --selftest ]]; then
 				{ echo "FAIL: areas: $f must select lifecycle"; bad=1; }
 		done
 		# a script of scripts/ selects every job that runs it, and a change of documentation, benchmarks or release notes selects none
+		declare -A script_rx_cache=()
 		for m in quick; do
 			plan_of $m 18
 			grep -q '^lifecycle lifecycle pool ' <<<"$PLAN_OUT" || { echo "FAIL: missing lifecycle job"; bad=1; }
@@ -103,8 +104,10 @@ if [[ $MODE == --selftest ]]; then
 				eval "args=($cmd)"
 				for a in ${args[@]+"${args[@]}"}; do
 					[[ $a == "$REPO"/scripts/* ]] || continue
-					rx=$(areas_regex "${a#"$REPO"/}")
-					[[ -n $rx && $id =~ $rx ]] || { echo "FAIL: areas: ${a#"$REPO"/} runs the $m job $id and a change of it does not select the job"; bad=1; }
+					rel=${a#"$REPO"/}
+					if [[ -z ${script_rx_cache[$rel]+x} ]]; then script_rx_cache[$rel]=$(areas_regex "$rel"); fi
+					rx=${script_rx_cache[$rel]}
+					[[ -n $rx && $id =~ $rx ]] || { echo "FAIL: areas: $rel runs the $m job $id and a change of it does not select the job"; bad=1; }
 				done
 			done <<<"$PLAN_OUT"
 		done
@@ -172,7 +175,13 @@ if [[ $MODE == --selftest ]]; then
 		# transitive SQL include consumers: every \i and \ir edge in both selectors, plus deliberate edge-removal control and compat_push_sql
 		out=$(python3 -I "$REPO/scripts/ci/sql-inputs.py" --selftest 2>&1) || { echo "FAIL: sql-inputs --selftest: $out"; bad=1; }
 		out=$(python3 -I "$REPO/scripts/ci/sql-inputs.py" --root "$REPO" --check 2>&1) || { echo "FAIL: sql-inputs --check: $out"; bad=1; }
-		declare -A sql_rx_cache=() sql_fast_cache=()
+		sql_edges=$(python3 -I "$REPO/scripts/ci/sql-inputs.py" --root "$REPO" --edges)
+		declare -A AREAS_SQL_MAP=() sql_rx_cache=() sql_fast_cache=()
+		while IFS=$'\t' read -r inc stem; do
+			[[ -n $inc ]] || continue
+			AREAS_SQL_MAP[$inc]+="${AREAS_SQL_MAP[$inc]:+$'\n'}$stem"
+		done <<<"$sql_edges"
+		AREAS_SQL_USE_MAP=1 AREAS_SQL_MAP_ROOT=$REPO
 		while IFS=$'\t' read -r inc stem; do
 			if [[ -z ${sql_rx_cache[$inc]+x} ]]; then
 				sql_rx_cache[$inc]=$(areas_regex "$inc")
@@ -180,7 +189,8 @@ if [[ $MODE == --selftest ]]; then
 			fi
 			[[ installcheck-$stem =~ ${sql_rx_cache[$inc]} ]] || { echo "FAIL: areas_regex misses transitive SQL consumer $stem for $inc"; bad=1; }
 			[[ installcheck-$stem =~ ${sql_fast_cache[$inc]} ]] || { echo "FAIL: areas_fast_regex misses transitive SQL consumer $stem for $inc"; bad=1; }
-		done < <(python3 -I "$REPO/scripts/ci/sql-inputs.py" --root "$REPO" --edges)
+		done <<<"$sql_edges"
+		unset AREAS_SQL_USE_MAP AREAS_SQL_MAP_ROOT AREAS_SQL_MAP
 		mkdir -p "$ST/sql-edge/test/common/sql" "$ST/sql-edge/test/sql/a"
 		printf 'SELECT 1;\n' >"$ST/sql-edge/test/common/sql/h.sql"
 		printf '\\ir test/common/sql/h.sql\n' >"$ST/sql-edge/test/sql/a/c.sql"
@@ -197,11 +207,13 @@ if [[ $MODE == --selftest ]]; then
 		areas_load "$REPO/scripts/ci/areas.tsv"
 		[[ agg/scope/distinct_frames =~ ^$(compat_push_sql)$ ]] || { echo "FAIL: compat_push_sql misses transitive version-checked consumer agg/scope/distinct_frames"; bad=1; }
 		# converse check: every non-`-` row of areas.tsv (except owner tags, gh:* and capture rows) matches at least one materialized job
+		env SIFT_CI_PG_MAJOR=18 FLAVOUR=18 SIFT_PREBUILT_RELEASE=/stage "$0" --plan quick >"$ST/conv.rel" & cp1=$!
+		env SIFT_CI_PG_MAJOR=18 FLAVOUR=18 SIFT_CI_ASSERT=1 SIFT_CI_AFFECTED=. "$0" --plan quick >"$ST/conv.assert" & cp2=$!
+		env SIFT_CI_PG_MAJOR=18 FLAVOUR=18 SIFT_CI_AFFECTED=. SIFT_CI_JOBS='fault/matrix|scaling_slope' "$0" --plan quick >"$ST/conv.extra" & cp3=$!
+		wait "$cp1" "$cp2" "$cp3"
 		converse_jobs=$({
 			printf '%s\n' "$PLAN_OUT"
-			env SIFT_CI_PG_MAJOR=18 FLAVOUR=18 SIFT_PREBUILT_RELEASE=/stage "$0" --plan quick
-			env SIFT_CI_PG_MAJOR=18 FLAVOUR=18 SIFT_CI_ASSERT=1 SIFT_CI_AFFECTED=. "$0" --plan quick
-			env SIFT_CI_PG_MAJOR=18 FLAVOUR=18 SIFT_CI_AFFECTED=. SIFT_CI_JOBS='fault/matrix|scaling_slope' "$0" --plan quick
+			cat "$ST/conv.rel" "$ST/conv.assert" "$ST/conv.extra"
 		} | awk '{ print $1 }'; (cd "$REPO/test/sql" && find . -name '*.sql' | sed 's|^\./|installcheck-|; s|\.sql$||'))
 		converse_jobs=$(LC_ALL=C sort -u <<<"$converse_jobs")
 		AREA_CAPTURES=("" "" "" "")
@@ -209,8 +221,10 @@ if [[ $MODE == --selftest ]]; then
 			c_val=${row#*$'\t'}
 			[[ $c_val == - || $c_val == *'\1'* || $c_val == *'\2'* || $c_val == *'\3'* ]] && continue
 			# strip exempted owner tags and gh:* workflow targets; if nothing remains, row is owner/gh-only
-			c_rem=$(sed -E 's/(\{(fg_col|fg_sql|perf(_[a-z_]+)?|ci|layout)\}|gh:[a-z0-9_]+)//g; s/\|+//g' <<<"$c_val")
-			[[ -n $c_rem ]] || continue
+			if [[ $c_val == *'{'* || $c_val == *'gh:'* ]]; then
+				c_rem=$(sed -E 's/(\{(fg_col|fg_sql|perf(_[a-z_]+)?|ci|layout)\}|gh:[a-z0-9_]+)//g; s/\|+//g' <<<"$c_val")
+				[[ -n $c_rem ]] || continue
+			fi
 			areas_expand "$c_val"
 			grep -qE -- "$AREA_JOBS" <<<"$converse_jobs" || { echo "FAIL: areas.tsv row '${row%%$'\t'*}' -> '$c_val' matches zero materialized jobs"; bad=1; }
 		done
@@ -269,6 +283,22 @@ if [[ $MODE == --selftest ]]; then
 	if st_on shards-quick; then
 		# the quick tier of every flavour (PostgreSQL 17, 18, 19, arm64) is cut by weight: every job once, the shards within 15% of each other (the jobs after the pool counted on their shard, times the lanes they idle), and each
 		# shard queues its jobs heaviest first
+		pids=()
+		for fl in 17 18 19 arm; do
+			env SIFT_CI_PG_MAJOR="${fl/arm/18}" FLAVOUR="$fl" "$0" --plan quick >"$ST/sq.base.$fl" & pids+=($!)
+			for ns in 3 4 $([[ $fl == 18 ]] && echo 5 6 7 8); do
+				env SIFT_CI_SHARD="all/$ns" SIFT_CI_PG_MAJOR="${fl/arm/18}" FLAVOUR="$fl" "$0" --plan quick >"$ST/sq.all.$fl.$ns" & pids+=($!)
+				(( ${#pids[@]} < 4 )) || { wait ${pids[@]+"${pids[@]}"}; pids=(); }
+			done
+		done
+		wait ${pids[@]+"${pids[@]}"}
+		for fl in 17 18 19 arm; do
+			PLANS["quick $fl "]=$(<"$ST/sq.base.$fl")
+			for ns in 3 4 $([[ $fl == 18 ]] && echo 5 6 7 8); do
+				out=$(<"$ST/sq.all.$fl.$ns")
+				for (( i = 1; i <= ns; i++ )); do PLANS["quick $fl $i/$ns"]=$(awk -v k=$i '$1 == k { sub(/^[0-9]+ /, ""); print }' <<<"$out"); done
+			done
+		done
 		for fl in 17 18 19 arm; do
 		for ns in 3 4 $([[ $fl == 18 ]] && echo 5 6 7 8); do
 			plan_of quick $fl; all=$(awk '{print $1}' <<<"$PLAN_OUT" | sort)
@@ -320,8 +350,21 @@ if [[ $MODE == --selftest ]]; then
 		for how in file term; do [[ ! -s $ST/stats-$how.res ]] || cat "$ST/stats-$how.res"; done
 	fi
 	if st_on spread; then
+		pids=()
 		for ns in 3 4 5 6; do
-			out=$(env SIFT_CI_PG_MAJOR=18 SIFT_CI_SHARD=all/$ns "$0" --plan quick)
+			env SIFT_CI_PG_MAJOR=18 SIFT_CI_SHARD="all/$ns" "$0" --plan quick >"$ST/sp.all.$ns" & pids+=($!)
+			(( ${#pids[@]} < 4 )) || { wait ${pids[@]+"${pids[@]}"}; pids=(); }
+		done
+		for ns in 4 5 6; do
+			for (( k = 3; k <= ns; k++ )); do
+				env SIFT_CI_PG_MAJOR=18 SIFT_CI_SHARD="$k/$ns" "$0" --toolchain quick >"$ST/sp.tc.$k.$ns" & pids+=($!)
+				env SIFT_CI_PG_MAJOR=18 SIFT_CI_SHARD="$k/$ns" "$0" --history quick >"$ST/sp.hi.$k.$ns" & pids+=($!)
+				(( ${#pids[@]} < 4 )) || { wait ${pids[@]+"${pids[@]}"}; pids=(); }
+			done
+		done
+		wait ${pids[@]+"${pids[@]}"}
+		for ns in 3 4 5 6; do
+			out=$(<"$ST/sp.all.$ns")
 			[[ $(awk '$2 ~ /^tap-shell-(compat\/pg_upgrade\/basic|col\/f2\/pg_upgrade)$/ {print $1}' <<<"$out" | sort -u | wc -l) == 1 ]] ||
 				{ echo "FAIL: the previous-major upgrade jobs do not share a shard"; bad=1; }
 			counts=$(awk -v n="$ns" '$2 ~ /^tap-(shell-)?compat\// {count[$1]++} END {for (k=1;k<=n;k++) print count[k]+0}' <<<"$out" | sort -n)
@@ -331,8 +374,7 @@ if [[ $MODE == --selftest ]]; then
 			else
 				(( lo > 0 )) || { echo "FAIL: a shard of $ns has no compatibility job"; bad=1; }
 				for (( k = 3; k <= ns; k++ )); do
-					[[ $(env SIFT_CI_PG_MAJOR=18 SIFT_CI_SHARD=$k/$ns "$0" --toolchain quick) == no &&
-					   $(env SIFT_CI_PG_MAJOR=18 SIFT_CI_SHARD=$k/$ns "$0" --history quick) == no ]] ||
+					[[ $(<"$ST/sp.tc.$k.$ns") == no && $(<"$ST/sp.hi.$k.$ns") == no ]] ||
 						{ echo "FAIL: shard $k/$ns needs toolchain or history (must stay on shards 1-2)"; bad=1; }
 				done
 			fi
@@ -348,13 +390,21 @@ if [[ $MODE == --selftest ]]; then
 		heavy_re=$(sed -En "s/^HEAVY_JOBS='(.*)'$/\\1/p" "$REPO/scripts/ci/shards.sh")
 		[[ -n $heavy_re ]] || { echo "FAIL: could not read HEAVY_JOBS from scripts/ci/shards.sh"; bad=1; }
 		for lay in quick:3 quick:4 quick:5 quick:6; do
-			counts=$(for k in $(seq 1 "${lay#*:}"); do plan_of "${lay%:*}" 18 $k/${lay#*:}; awk -v re="$heavy_re" '$1 ~ re && $3 == "pool" {n++} END {print n + 0}' <<<"$PLAN_OUT"; done | sort -n)
+			out=$(<"$ST/sp.all.${lay#*:}")
+			counts=$(awk -v n="${lay#*:}" -v re="$heavy_re" '$2 ~ re && $4 == "pool" {c[$1]++} END {for (k=1;k<=n;k++) print c[k]+0}' <<<"$out" | sort -n)
 			lo=$(head -1 <<<"$counts"); hi=$(tail -1 <<<"$counts")
 			(( hi - lo <= 1 )) || { echo "FAIL: the ${lay%:*} tier cut in ${lay#*:} shards has $lo to $hi CPU-bound jobs in a shard (at most one apart)"; bad=1; }
 		done
-		for spec in 2:6:/stage 2:5:/stage 1:4: 1:3: 1:2:; do
-			IFS=: read -r fmt ns rel <<<"$spec"
-			out=$(env SIFT_FORMAT="$fmt" SIFT_CI_PG_MAJOR=18 FLAVOUR=18 ${rel:+SIFT_PREBUILT_RELEASE=$rel} SIFT_CI_SHARD="all/$ns" "$0" --plan quick)
+		sp_specs=(2:6:/stage 2:5:/stage 1:4: 1:3: 1:2:) pids=()
+		for i in "${!sp_specs[@]}"; do
+			IFS=: read -r fmt ns rel <<<"${sp_specs[i]}"
+			env SIFT_FORMAT="$fmt" SIFT_CI_PG_MAJOR=18 FLAVOUR=18 ${rel:+SIFT_PREBUILT_RELEASE=$rel} SIFT_CI_SHARD="all/$ns" "$0" --plan quick >"$ST/sp.fmt.$i" & pids+=($!)
+			(( ${#pids[@]} < 4 )) || { wait ${pids[@]+"${pids[@]}"}; pids=(); }
+		done
+		wait ${pids[@]+"${pids[@]}"}
+		for i in "${!sp_specs[@]}"; do
+			IFS=: read -r fmt ns rel <<<"${sp_specs[i]}"
+			out=$(<"$ST/sp.fmt.$i")
 			counts=$(awk -v n="$ns" -v re="$heavy_re" '$2 ~ re && $4 == "pool" {c[$1]++} END {for (k=1;k<=n;k++) print c[k]+0}' <<<"$out" | sort -n)
 			lo=$(head -1 <<<"$counts"); hi=$(tail -1 <<<"$counts")
 			(( hi - lo <= 1 )) || { echo "FAIL: Format $fmt (${rel:-local}) in $ns shards has $lo to $hi CPU-bound jobs in a shard (at most one apart)"; bad=1; }
@@ -375,10 +425,16 @@ if [[ $MODE == --selftest ]]; then
 			done
 		done
 		# The combined and individual plans agree for a pool-only shard and shards with jobs after the pool.
-		for k in 1/3 3/3 3/4 3/5 5/5 1/6 3/6 6/6; do
-			m=quick
-			plan_of $m 18 $k
-			[[ $PLAN_OUT == "$(env SIFT_CI_SHARD=$k SIFT_CI_PG_MAJOR=18 FLAVOUR=18 "$0" --plan $m)" ]] || { echo "FAIL: the $m plan of shard $k made with all the shards differs from the plan of that shard alone"; bad=1; }
+		sq_ks=(1/3 3/3 3/4 3/5 5/5 1/6 3/6 6/6) pids=()
+		for i in "${!sq_ks[@]}"; do
+			env SIFT_CI_SHARD="${sq_ks[i]}" SIFT_CI_PG_MAJOR=18 FLAVOUR=18 "$0" --plan quick >"$ST/sq.cmp.$i" & pids+=($!)
+			(( ${#pids[@]} < 4 )) || { wait ${pids[@]+"${pids[@]}"}; pids=(); }
+		done
+		wait ${pids[@]+"${pids[@]}"}
+		for i in "${!sq_ks[@]}"; do
+			k=${sq_ks[i]}
+			plan_of quick 18 "$k"
+			[[ $PLAN_OUT == "$(<"$ST/sq.cmp.$i")" ]] || { echo "FAIL: the quick plan of shard $k made with all the shards differs from the plan of that shard alone"; bad=1; }
 		done
 	fi
 	if st_on tooling; then
