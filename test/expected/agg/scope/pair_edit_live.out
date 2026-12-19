@@ -230,6 +230,25 @@ INSERT INTO events SELECT 30000 + i, 1 + (i * 31) % 400, DATE '2024-05-20' + i %
  same scope Stored summary Corrected with changes SELECT ep.parent_id, date_trunc('month', ... tity_id WHERE ep.parent_id IN (4, 5) GROUP BY 1, 2
 (11 rows)
 
+-- a key that was absent from the summary gains members after the summary was built
+INSERT INTO entity_parents VALUES (30, 999);
+UPDATE entity_parents SET parent_id = 999 WHERE entity_id = 31 AND parent_id = 12;
+:check;
+                                                                    scope_same                                                                    
+--------------------------------------------------------------------------------------------------------------------------------------------------
+ same scope Stored summary Corrected with changes SELECT count(*), sum(e.amount), avg(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
+ same scope Stored summary Corrected with changes SELECT count(*), sum(e.amount), avg(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 5
+ same scope Stored summary Corrected with changes SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
+ same scope Stored summary Corrected with changes SELECT count(*), sum(e.status) FROM even ... ep.entity_id = e.entity_id WHERE ep.parent_id = 12
+ same scope Stored summary Corrected with changes SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
+ same scope Stored summary Corrected with changes SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
+ same scope Stored summary Corrected with changes SELECT ep.parent_id, date_trunc('month', ... = e.entity_id WHERE ep.parent_id = 4 GROUP BY 1, 2
+ same scope Stored summary Corrected with changes SELECT count(*) FROM events e JOIN entit ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
+ same scope Stored summary Corrected with changes SELECT count(*), sum(e.amount), min(e.sc ... _id = e.entity_id WHERE ep.parent_id IN (4, 5, 12)
+ same scope Stored summary Corrected with changes SELECT ep.parent_id, count(*), sum(e.amo ... = ANY (ARRAY[4, 5, 12, 999]) GROUP BY ep.parent_id
+ same scope Stored summary Corrected with changes SELECT ep.parent_id, date_trunc('month', ... tity_id WHERE ep.parent_id IN (4, 5) GROUP BY 1, 2
+(11 rows)
+
 DROP TABLE events;
 DROP TABLE entity_parents;
 DROP FUNCTION scope_same(text);

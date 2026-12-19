@@ -91,6 +91,11 @@ DELETE FROM entity_parents WHERE entity_id BETWEEN 100 AND 130 AND parent_id = 5
 INSERT INTO events SELECT 30000 + i, 1 + (i * 31) % 400, DATE '2024-05-20' + i % 40, i % 97, (i % 31) * 0.25, i % 5 FROM generate_series(1, 300) i;
 :check;
 
+-- a key that was absent from the summary gains members after the summary was built
+INSERT INTO entity_parents VALUES (30, 999);
+UPDATE entity_parents SET parent_id = 999 WHERE entity_id = 31 AND parent_id = 12;
+:check;
+
 DROP TABLE events;
 DROP TABLE entity_parents;
 DROP FUNCTION scope_same(text);
