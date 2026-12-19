@@ -109,6 +109,13 @@ def _proof_jobs() -> int:
     return max(1, jobs)
 
 
+# Total runs per side (initial + repeat passes) when rechecking culprit tests.
+# At 5 runs per side, a 50/50 jittery edge hits all 5 old runs and misses all
+# 5 new runs with probability 2^-10 (~0.098%); any edge that differs across
+# any pair enters repeat_delta in coverage-equivalence.py and is marked unstable.
+CULPRIT_REPEATS = 5
+
+
 def run_proof(repo: Path, base: str, out_dir: Path) -> int:
     """Build/validate the case ledger and run the PG18 instrumented comparison."""
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -229,10 +236,10 @@ def run_proof(repo: Path, base: str, out_dir: Path) -> int:
         _git(base_wt, "rm", "-rf", "-q", "test")
         _git(base_wt, "checkout", base, "--", "test")
         shared_cache = out_dir / "cache"
+        failed_variants: List[subprocess.CalledProcessError] = []
         for fmt in formats:
             old_sql, new_sql = per_fmt[fmt]
             old_dir = out_dir / f"old-{fmt}"
-            old_dir_b = out_dir / f"old-{fmt}-b"
             new_dir = out_dir / f"new-{fmt}"
             _measure(base_wt, old_dir, out_dir / f"tmp-old-{fmt}", fmt, old_sql, prod_changed)
             _measure(repo, new_dir, out_dir / f"tmp-new-{fmt}", fmt, new_sql, False)
@@ -259,26 +266,29 @@ def run_proof(repo: Path, base: str, out_dir: Path) -> int:
             ]
             extra_pairs: List[str] = []
             cmp_res = subprocess.run(cmp_base, capture_output=True, text=True, check=False)
-            # Only measure repeat passes (old-b and new-b) on the culprit tests
-            # that actually produced a coverage gap, skipping second runs when
-            # old - new is already empty. A real loss is present in every old
-            # run and absent in every new run; elements present in only some
-            # runs are reported as unstable.
+            # Only measure repeat passes on the culprit tests that actually
+            # produced a coverage gap, skipping extra runs when old - new is
+            # already empty. We run CULPRIT_REPEATS total passes per side;
+            # coverage-equivalence.py unions every --baseline-pair delta into
+            # repeat_delta, so a real loss must be hit in every old run and
+            # missed in every new run.
             if cmp_res.returncode != 0 and cmp_res.stdout.lstrip().startswith("{"):
                 report = json.loads(cmp_res.stdout)
                 res_obj = report.get("result", {})
                 culprits = res_obj.get("repeatable_missing_old_tests") or []
                 if not res_obj.get("comparability_errors") and culprits:
-                    _measure(base_wt, old_dir_b, out_dir / f"tmp-old-{fmt}-b", fmt, culprits, prod_changed)
-                    extra_pairs.extend(["--baseline-pair", str(old_dir), str(old_dir_b)])
                     new_set = set(new_sql)
                     new_culprits = [t for t in culprits if t in new_set]
                     if not new_culprits and len(new_sql) <= 8:
                         new_culprits = list(new_sql)
-                    if new_culprits:
-                        new_dir_b = out_dir / f"new-{fmt}-b"
-                        _measure(repo, new_dir_b, out_dir / f"tmp-new-{fmt}-b", fmt, new_culprits, False)
-                        extra_pairs.extend(["--baseline-pair", str(new_dir), str(new_dir_b)])
+                    for rep in range(2, CULPRIT_REPEATS + 1):
+                        old_rep = out_dir / f"old-{fmt}-r{rep}"
+                        _measure(base_wt, old_rep, out_dir / f"tmp-old-{fmt}-r{rep}", fmt, culprits, prod_changed)
+                        extra_pairs.extend(["--baseline-pair", str(old_dir), str(old_rep)])
+                        if new_culprits:
+                            new_rep = out_dir / f"new-{fmt}-r{rep}"
+                            _measure(repo, new_rep, out_dir / f"tmp-new-{fmt}-r{rep}", fmt, new_culprits, False)
+                            extra_pairs.extend(["--baseline-pair", str(new_dir), str(new_rep)])
                     cmp_res = subprocess.run(
                         [*cmp_base, *extra_pairs],
                         capture_output=True,
@@ -290,7 +300,9 @@ def run_proof(repo: Path, base: str, out_dir: Path) -> int:
             if cmp_res.stderr:
                 sys.stderr.write(cmp_res.stderr)
             if cmp_res.returncode != 0:
-                raise subprocess.CalledProcessError(cmp_res.returncode, [*cmp_base, *extra_pairs])
+                failed_variants.append(subprocess.CalledProcessError(cmp_res.returncode, [*cmp_base, *extra_pairs]))
+        if failed_variants:
+            raise failed_variants[0]
     finally:
         _git(repo, "worktree", "remove", "--force", str(base_wt), check=False)
     return 0
