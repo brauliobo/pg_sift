@@ -188,6 +188,7 @@ TESTING_REGRESS += col/f2/preagg_grouping_sets_storage
 TESTING_REGRESS += col/f2/preagg_list_delete
 TESTING_REGRESS += col/f2/preagg_list_part_leaves
 TESTING_REGRESS += col/f2/preagg_lookup_one_mapping
+TESTING_REGRESS += col/f2/preagg_lookup_one_mapping_shapes
 TESTING_REGRESS += col/f2/preagg_lookup_reclaim_cost
 TESTING_REGRESS += col/f2/preagg_lookup_reclaim_shrink
 TESTING_REGRESS += col/f2/preagg_lookup_route_leaves

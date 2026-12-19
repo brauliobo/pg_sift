@@ -1,0 +1,13 @@
+\set ECHO none
+wide granules|coverage|t
+wide granules|settled|t
+wide granules|one mapping|t|t
+wide granules|bounded work|t|t
+wide granules|settled again|t
+wide granules|integrity|t|t
+256 parts|coverage|t
+256 parts|settled|t
+256 parts|one mapping|t|t
+256 parts|bounded work|t|t
+256 parts|settled again|t
+256 parts|integrity|t|t
