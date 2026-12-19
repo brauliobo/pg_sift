@@ -56,17 +56,20 @@ SELECT 'upgraded', pg_temp.ledger_format('detail'),
 DROP TABLE original;
 SELECT sift._test_maint_workers_hold(64) > 0;
 SET sift.async_maintenance = on;
+CREATE TEMP TABLE flushed AS SELECT backend_visits FROM sift._test_phases() WHERE phase_id = 'col.derived.demand' AND unit = 'count' AND resource_id = 'flushed_rows.visits';
 SELECT * FROM sift._test_derived_requests() \gset before_
 BEGIN;
 INSERT INTO facts SELECT i * 1000 + 300, 1 FROM generate_series(0, 3) i;
 SELECT sift._test_f2_stage_flush('base') \g /dev/null
 SELECT count(*) FROM sift._test_f2_partitions('base') p
 WHERE p.has_slab AND sift._test_f2_slab_flush('base', p.part_id, p.key_lo) \g /dev/null
+SELECT 'partitions', p.backend_visits - f.backend_visits FROM sift._test_phases() p, flushed f
+WHERE p.phase_id = 'col.derived.demand' AND p.unit = 'count' AND p.resource_id = 'flushed_rows.visits';
 COMMIT;
 SELECT 'requests', request_keys - :before_request_keys FROM sift._test_derived_requests();
 SET sift.async_maintenance = off;
 SELECT sift._test_maint_workers_hold(0) \g /dev/null
-DROP TABLE facts;
+DROP TABLE facts, flushed;
 SET sift.test_limits = 'f2_granule_rows=128';
 CREATE TABLE facts (id bigint, entity_id int);
 INSERT INTO facts SELECT i, i % 4 FROM generate_series(1, 4096) i;
