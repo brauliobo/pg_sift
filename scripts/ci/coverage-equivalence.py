@@ -625,12 +625,25 @@ def measure_raw_profiles(
     return out_dir
 
 
-def _load_baseline(path: str, tests: List[str]) -> Dict[str, Set[Tuple[Any, ...]]]:
+def _load_baseline(
+    path: str,
+    tests: List[str],
+    cache: Optional[Dict[str, Dict[str, Set[Tuple[Any, ...]]]]] = None,
+) -> Dict[str, Set[Tuple[Any, ...]]]:
+    def _load(p: str) -> Dict[str, Set[Tuple[Any, ...]]]:
+        rp = os.path.realpath(p)
+        if cache is not None and rp in cache:
+            return cache[rp]
+        cov = load_profile_file(p)
+        if cache is not None:
+            cache[rp] = cov
+        return cov
+
     if os.path.isdir(path):
         return union_coverage_sets(
-            load_profile_file(os.path.join(path, 'profiles', f'{t}.jsonl')) for t in tests
+            _load(os.path.join(path, 'profiles', f'{t}.jsonl')) for t in tests
         )
-    return load_profile_file(path)
+    return _load(path)
 
 
 def _format_unstable_warning(variant: str, result: Dict[str, Any]) -> str:
@@ -656,23 +669,73 @@ def _format_unstable_warning(variant: str, result: Dict[str, Any]) -> str:
     )
 
 
+def _load_baseline_pair(
+    path_a: str,
+    path_b: str,
+    tests: List[str],
+    cache: Optional[Dict[str, Dict[str, Set[Tuple[Any, ...]]]]] = None,
+) -> Dict[str, Set[Tuple[Any, ...]]]:
+    if os.path.isdir(path_a) and os.path.isdir(path_b):
+        common = [
+            t for t in dict.fromkeys(tests)
+            if os.path.isfile(os.path.join(path_a, 'profiles', f'{t}.jsonl'))
+            and os.path.isfile(os.path.join(path_b, 'profiles', f'{t}.jsonl'))
+        ]
+        if not common:
+            return {'functions': set(), 'lines': set(), 'edges': set()}
+        return compute_repeat_delta(
+            _load_baseline(path_a, common, cache),
+            _load_baseline(path_b, common, cache),
+        )
+    return compute_repeat_delta(
+        _load_baseline(path_a, tests, cache),
+        _load_baseline(path_b, tests, cache),
+    )
+
+
 def _cmd_compare_profiles(args: argparse.Namespace) -> int:
     old_meta = json.load(open(os.path.join(args.old_dir, 'meta.json'), encoding='utf-8'))
     new_meta = json.load(open(os.path.join(args.new_dir, 'meta.json'), encoding='utf-8'))
     meta_errs = check_profile_comparability(old_meta, new_meta)
 
-    old_covs = [load_profile_file(os.path.join(args.old_dir, 'profiles', f'{t}.jsonl')) for t in args.old_tests]
-    new_covs = [load_profile_file(os.path.join(args.new_dir, 'profiles', f'{t}.jsonl')) for t in args.new_tests]
+    file_cache: Dict[str, Dict[str, Set[Tuple[Any, ...]]]] = {}
+
+    def _load_cached(path: str) -> Dict[str, Set[Tuple[Any, ...]]]:
+        rp = os.path.realpath(path)
+        if rp not in file_cache:
+            file_cache[rp] = load_profile_file(path)
+        return file_cache[rp]
+
+    old_covs = [_load_cached(os.path.join(args.old_dir, 'profiles', f'{t}.jsonl')) for t in args.old_tests]
+    new_covs = [_load_cached(os.path.join(args.new_dir, 'profiles', f'{t}.jsonl')) for t in args.new_tests]
     old_union = union_coverage_sets(old_covs)
     new_union = union_coverage_sets(new_covs)
 
-    repeat_delta = None
+    repeat_delta: Optional[Dict[str, Set[Tuple[Any, ...]]]] = None
+    pairs: List[Tuple[str, str]] = []
     if args.baseline_a and args.baseline_b:
-        ba = _load_baseline(args.baseline_a, args.old_tests)
-        bb = _load_baseline(args.baseline_b, args.old_tests)
-        repeat_delta = compute_repeat_delta(ba, bb)
+        pairs.append((args.baseline_a, args.baseline_b))
+    for pair in (args.baseline_pair or []):
+        pairs.append((pair[0], pair[1]))
+    if pairs:
+        repeat_delta = {'functions': set(), 'lines': set(), 'edges': set()}
+        all_tests = list(args.old_tests) + list(args.new_tests)
+        for pa, pb in pairs:
+            delta = _load_baseline_pair(pa, pb, all_tests, file_cache)
+            for kind in ('functions', 'lines', 'edges'):
+                repeat_delta[kind].update(delta[kind])
 
     result = compare_coverage_sets(old_union, new_union, repeat_delta=repeat_delta)
+    if result['verdict'] == 'FAIL' and not meta_errs:
+        rdelta = repeat_delta or {'functions': set(), 'lines': set(), 'edges': set()}
+        rep_sets = {
+            kind: (old_union[kind] - new_union[kind]) - rdelta.get(kind, set())
+            for kind in ('functions', 'lines', 'edges')
+        }
+        result['repeatable_missing_old_tests'] = sorted({
+            t for t, cov in zip(args.old_tests, old_covs)
+            if any(cov[kind] & rep_sets[kind] for kind in ('functions', 'lines', 'edges'))
+        })
     if meta_errs:
         result['verdict'] = 'FAIL'
         result['comparability_errors'] = meta_errs
@@ -714,6 +777,14 @@ def main(argv: List[str]) -> int:
     p_cmp.add_argument('--variant', default='f2:default')
     p_cmp.add_argument('--baseline-a', default=None, help='repeat baseline run 1 .jsonl or profile dir')
     p_cmp.add_argument('--baseline-b', default=None, help='repeat baseline run 2 .jsonl or profile dir')
+    p_cmp.add_argument(
+        '--baseline-pair',
+        action='append',
+        nargs=2,
+        metavar=('A', 'B'),
+        default=None,
+        help='additional repeat baseline pair (files or profile dirs) to union into repeat_delta',
+    )
     p_cmp.add_argument('--witness-dir', default=None, help='directory for compressed .json.gz witness')
     p_cmp.add_argument('--witness-name', default=None)
     p_cmp.add_argument('--report-only', action='store_true', default=True)

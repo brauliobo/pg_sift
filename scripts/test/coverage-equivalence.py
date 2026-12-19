@@ -437,8 +437,28 @@ def main() -> int:
             r_stable.returncode == 1
             and stable_json.get('result', {}).get('verdict') == 'FAIL'
             and stable_json.get('result', {}).get('counts', {}).get('edges', {}).get('missing_repeatable') == 1
+            and stable_json.get('result', {}).get('repeatable_missing_old_tests') == ['agg/w']
             and '::warning::' not in r_stable.stderr,
             f'rc={r_stable.returncode} stderr={r_stable.stderr!r}',
+        )
+
+        # 3b) --baseline-pair on new (new_b hits the edge missing in new_a) -> INCONCLUSIVE (exit 0 + warning)
+        r_new_pair = subprocess.run(
+            [sys.executable, '-I', ce_script, 'compare-profiles',
+             '--old-dir', old_dir, '--new-dir', new_dir,
+             '--old-tests', 'agg/w', '--new-tests', 'agg/w',
+             '--baseline-a', old_dir, '--baseline-b', old_dir_b,
+             '--baseline-pair', new_dir, old_dir,
+             '--enforce'],
+            capture_output=True, text=True, check=False,
+        )
+        new_pair_json = json.loads(r_new_pair.stdout) if r_new_pair.stdout.strip().startswith('{') else {}
+        check(
+            'enforce_new_baseline_pair_unstable',
+            r_new_pair.returncode == 0
+            and new_pair_json.get('result', {}).get('verdict') == 'INCONCLUSIVE'
+            and '::warning::' in r_new_pair.stderr,
+            f'rc={r_new_pair.returncode} stderr={r_new_pair.stderr!r}',
         )
 
         # 4) PASS with baselines -> exit 0, no warning

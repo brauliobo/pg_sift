@@ -225,34 +225,109 @@ def run_proof(repo: Path, base: str, out_dir: Path) -> int:
                 ],
                 check=True,
             )
-            subprocess.run(
-                [
-                    sys.executable,
-                    "-I",
-                    str(repo / "scripts/ci/coverage-equivalence.py"),
-                    "compare-profiles",
-                    "--old-dir",
-                    str(old_dir),
-                    "--new-dir",
-                    str(new_dir),
-                    "--old-tests",
-                    *old_sql,
-                    "--new-tests",
-                    *new_sql,
-                    "--variant",
-                    f"{fmt}:default",
-                    "--baseline-a",
-                    str(old_dir),
-                    "--baseline-b",
-                    str(old_dir_b),
-                    "--witness-dir",
-                    str(out_dir / "witnesses"),
-                    "--witness-name",
-                    f"{fmt}_default",
-                    "--enforce",
-                ],
-                check=True,
-            )
+            cmp_base = [
+                sys.executable,
+                "-I",
+                str(repo / "scripts/ci/coverage-equivalence.py"),
+                "compare-profiles",
+                "--old-dir",
+                str(old_dir),
+                "--new-dir",
+                str(new_dir),
+                "--old-tests",
+                *old_sql,
+                "--new-tests",
+                *new_sql,
+                "--variant",
+                f"{fmt}:default",
+                "--baseline-a",
+                str(old_dir),
+                "--baseline-b",
+                str(old_dir_b),
+                "--witness-dir",
+                str(out_dir / "witnesses"),
+                "--witness-name",
+                f"{fmt}_default",
+                "--enforce",
+            ]
+            extra_pairs: List[str] = []
+            cmp_res = subprocess.run(cmp_base, capture_output=True, text=True, check=False)
+            # If compare-profiles failed only on a small set of tests with no
+            # comparability errors, re-measure those culprit tests on both old
+            # and new (up to 2 rounds) so scheduling-dependent edges classify as
+            # unstable while real deterministic losses remain FAIL.
+            if cmp_res.returncode != 0 and cmp_res.stdout.lstrip().startswith("{"):
+                report = json.loads(cmp_res.stdout)
+                res_obj = report.get("result", {})
+                culprits = res_obj.get("repeatable_missing_old_tests") or []
+                if not res_obj.get("comparability_errors") and 0 < len(culprits) <= 8:
+                    new_set = set(new_sql)
+                    if all(t in new_set for t in culprits):
+                        new_culprits = list(culprits)
+                    elif len(new_sql) <= 8:
+                        new_culprits = list(new_sql)
+                    else:
+                        new_culprits = []
+                    for rnd in (1, 2):
+                        re_old = out_dir / f"old-{fmt}-recheck-{rnd}"
+                        re_old_cmd = [
+                            sys.executable,
+                            "-I",
+                            str(repo / "scripts/ci/coverage-equivalence.py"),
+                            "measure",
+                            "--repo",
+                            str(base_wt),
+                            "--out-dir",
+                            str(re_old),
+                            "--cache-dir",
+                            str(shared_cache),
+                            "--tmp-dir",
+                            str(out_dir / f"tmp-old-{fmt}-recheck-{rnd}"),
+                            "--format",
+                            fmt,
+                        ]
+                        if prod_changed:
+                            re_old_cmd.append("--allow-regress-diff")
+                        re_old_cmd.extend(culprits)
+                        subprocess.run(re_old_cmd, check=True)
+                        extra_pairs.extend(["--baseline-pair", str(old_dir), str(re_old)])
+                        if new_culprits:
+                            re_new = out_dir / f"new-{fmt}-recheck-{rnd}"
+                            subprocess.run(
+                                [
+                                    sys.executable,
+                                    "-I",
+                                    str(repo / "scripts/ci/coverage-equivalence.py"),
+                                    "measure",
+                                    "--repo",
+                                    str(repo),
+                                    "--out-dir",
+                                    str(re_new),
+                                    "--cache-dir",
+                                    str(shared_cache),
+                                    "--tmp-dir",
+                                    str(out_dir / f"tmp-new-{fmt}-recheck-{rnd}"),
+                                    "--format",
+                                    fmt,
+                                    *new_culprits,
+                                ],
+                                check=True,
+                            )
+                            extra_pairs.extend(["--baseline-pair", str(new_dir), str(re_new)])
+                        cmp_res = subprocess.run(
+                            [*cmp_base, *extra_pairs],
+                            capture_output=True,
+                            text=True,
+                            check=False,
+                        )
+                        if cmp_res.returncode == 0:
+                            break
+            if cmp_res.stdout:
+                sys.stdout.write(cmp_res.stdout)
+            if cmp_res.stderr:
+                sys.stderr.write(cmp_res.stderr)
+            if cmp_res.returncode != 0:
+                raise subprocess.CalledProcessError(cmp_res.returncode, [*cmp_base, *extra_pairs])
     finally:
         _git(repo, "worktree", "remove", "--force", str(base_wt), check=False)
     return 0
@@ -392,12 +467,16 @@ if argv[0] == "measure":
     )
     mode = MODE.read_text(encoding="utf-8").strip()
     name = out_dir.name
-    if name.startswith("old-") and not name.endswith("-b"):
+    if name.startswith("old-") and "-recheck-" in name:
+        body = rec(0, 0) if mode == "flaky-on-recheck" else rec(1, 0)
+    elif name.startswith("old-") and not name.endswith("-b"):
         body = rec(1, 1)
     elif name.startswith("old-") and name.endswith("-b"):
         body = rec(1, 0)
     elif mode == "unstable-only":
         body = rec(1, 0)
+    elif mode == "flaky-on-recheck":
+        body = rec(1, 0) if "-recheck-" in name else rec(0, 0)
     else:
         body = rec(0, 0)
     for t in tests:
@@ -489,6 +568,26 @@ sys.exit(res.returncode)
         assert old_meta["src_marker"] == "v2" and new_meta["src_marker"] == "v2", (
             f"old and new must measure against HEAD src/: old={old_meta} new={new_meta}"
         )
+
+        # 5d. Flaky edge that hits both old-a and old-b, misses new-a, then flips on
+        #     targeted culprit recheck -> classified as unstable (exit 0 + ::warning::).
+        log_path.unlink()
+        mode_path.write_text("flaky-on-recheck", encoding="utf-8")
+        r_flaky = subprocess.run(
+            [sys.executable, "-I", str(repo / "scripts/ci/proof.py"), "run",
+             "--base", base_sha, "--out-dir", str(root / "out-flaky"), "--repo", str(fx)],
+            capture_output=True, text=True, check=False,
+        )
+        assert r_flaky.returncode == 0, f"flaky-on-recheck should exit 0: rc={r_flaky.returncode} stderr={r_flaky.stderr}"
+        assert "::warning::" in r_flaky.stderr and "src/core/cache_slot.c:10" in r_flaky.stderr, (
+            f"missing ::warning naming rechecked unstable edge: {r_flaky.stderr!r}"
+        )
+        flaky_calls = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
+        recheck_measures = [
+            c for c in flaky_calls
+            if c[0] == "measure" and "-recheck-" in Path(c[c.index("--out-dir") + 1]).name
+        ]
+        assert recheck_measures, f"expected targeted recheck measure calls: {flaky_calls}"
 
     print("proof selftest: ok")
     return 0
