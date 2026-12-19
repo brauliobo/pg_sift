@@ -10,6 +10,7 @@
 #include "access/table.h"
 #include "access/xact.h"
 #include "storage/lmgr.h"
+#include "utils/lsyscache.h"
 #include "utils/snapmgr.h"
 
 #include "col/api/journal.h"
@@ -529,7 +530,9 @@ lock_input_table(Oid oid, List **indexes, List **locks)
 	if (rel == NULL)
 		return false;
 	children = RelationGetIndexList(rel);
-	*indexes = list_concat(*indexes, children);
+	foreach_oid(ix, children)
+		if (!sift_am_oid_is_derived(get_rel_relam(ix)))
+			*indexes = lappend_oid(*indexes, ix);
 	list_free(children);
 	relation_close(rel, NoLock);
 	return true;
