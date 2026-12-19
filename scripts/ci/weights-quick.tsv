@@ -429,6 +429,7 @@ tap-shell-compat/2x_fixture	4	4	4	4
 tap-shell-compat/30_fixture	4	4	4	4
 tap-shell-compat/31_column	4	4	4	4
 tap-shell-compat/format_21_standby	4	4	4	4
+tap-shell-compat/preagg_correction_layout	12	12	12	12
 tap-shell-compat/preagg_lookup_raw_cube_layout	4	4	4	4
 tap-shell-core/lock_modes	4	4	4	4
 tap-shell-core/shm_vm_uniq_lease	4	4	4	4
