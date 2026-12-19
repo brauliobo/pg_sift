@@ -212,11 +212,11 @@ BEGIN
     RETURN NEXT;
 END $$;
 
--- The shared layout alone answers both axes it covers.
+-- The shared layout holds more cells than the window has rows, so both axes read raw.
 BEGIN;
 DROP INDEX rc_map_base, rc_map_zone, rc_map_tier;
-SELECT * FROM pg_temp.probe_map('zone', 'rc_map_wide');
-SELECT * FROM pg_temp.probe_map('tier', 'rc_map_wide');
+SELECT * FROM pg_temp.probe_map('zone', NULL);
+SELECT * FROM pg_temp.probe_map('tier', NULL);
 ROLLBACK;
 
 -- With split layout (base + zone + tier): each axis routes to its narrow cube; rack is negative control.

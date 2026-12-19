@@ -122,7 +122,7 @@ DECLARE
 BEGIN
   IF (SELECT count(*) FROM cal_checks) <> 12 OR EXISTS (
     SELECT FROM cal_checks WHERE
-      CASE WHEN variant = 'base' OR (variant = 'month' AND label IN ('edge', 'one_edge'))
+      CASE WHEN variant IN ('base', 'day') OR (variant = 'month' AND label IN ('edge', 'one_edge'))
            THEN raw <= 0 OR stored <> 0
            ELSE raw <> 0 OR stored <= 0 END
   ) THEN
@@ -141,7 +141,7 @@ END $$;
 SELECT count(*) AS matched,
        count(*) FILTER (WHERE variant = 'month' AND label IN ('edge', 'one_edge') AND stored = 0 AND raw > 0 AND reason = 'no_matching_cube') AS partial_rejected,
        count(*) FILTER (WHERE variant = 'month' AND label IN ('inside', 'months') AND stored > 0 AND raw = 0) AS month_covered,
-       count(*) FILTER (WHERE variant = 'day' AND stored > 0 AND raw = 0) AS day_covered
+       count(*) FILTER (WHERE variant = 'day' AND stored = 0 AND raw > 0) AS day_dense_raw
 FROM cal_checks;
 
 ROLLBACK;
@@ -238,7 +238,7 @@ BEGIN
   IF (SELECT count(*) FROM wide_checks) <> 6 OR EXISTS (
     SELECT FROM wide_checks WHERE
       (variant = 'base' AND (stored <> 0 OR raw <= 0)) OR
-      (variant = 'multiple' AND label = 'covered' AND (raw <> 0 OR stored <= 0)) OR
+      (variant = 'multiple' AND label = 'covered' AND (raw = 0 OR stored <> 2 OR reason IS DISTINCT FROM 'cube_cost_exceeds_raw')) OR
       (variant = 'multiple' AND label <> 'covered' AND (stored <> 0 OR raw <= 0 OR reason IS DISTINCT FROM 'cube_cost_exceeds_raw'))
   ) THEN
     RAISE EXCEPTION 'Unexpected routing/fallback in wide_checks';
@@ -254,7 +254,7 @@ BEGIN
 END $$;
 
 SELECT count(*) AS wide_matched,
-       count(*) FILTER (WHERE variant = 'multiple' AND label = 'covered' AND stored > 0 AND raw = 0) AS wide_covered,
+       count(*) FILTER (WHERE variant = 'multiple' AND label = 'covered' AND stored = 2 AND raw > 0) AS wide_dense_raw,
        count(*) FILTER (WHERE variant = 'multiple' AND label <> 'covered' AND stored = 0 AND raw > 0 AND reason = 'cube_cost_exceeds_raw') AS wide_rejected
 FROM wide_checks;
 ROLLBACK;

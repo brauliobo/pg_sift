@@ -150,6 +150,18 @@ sift_preagg_cube_time_grain(const SiftPreaggCubeDesc *cd, const SiftColSchema *s
 	return finest;
 }
 
+/*
+ * Medians of scripts/bench/preagg-cell-cost.sh, in raw element work (SIFT_PREAGG_RAW_ELEM_WORK per member or row a raw
+ * read aggregates): the decode work of a cell over the shape formula of sift_preagg_elem_cube_per_cell, that of a cell
+ * a filtered read decodes over a whole read's, and the raw work of a row a filter drops. A matched row carries
+ * SIFT_PREAGG_RAW_ROW_ELEMS elements until a scan measures its member density.
+ */
+#define SIFT_PREAGG_RAW_ELEM_WORK 1.6
+#define SIFT_PREAGG_CELL_DECODE_SCALE 3.75
+#define SIFT_PREAGG_FILTERED_CELL_SHARE 0.28
+#define SIFT_PREAGG_RAW_ROW_WORK 2.45
+#define SIFT_PREAGG_RAW_ROW_ELEMS 2.5
+
 static inline double
 sift_preagg_elem_cube_per_cell(const SiftPreaggCubeDesc *cd, bool has_dist)
 {
@@ -160,7 +172,7 @@ sift_preagg_elem_cube_per_cell(const SiftPreaggCubeDesc *cd, bool has_dist)
 	for (int d = 0; d < cd->ndims; d++)
 		if (cd->dim_kind[d] == SIFT_PDIM_DICT32 || cd->dim_kind[d] == SIFT_PDIM_IMAGE32)
 			per_cell += 0.05;
-	return per_cell;
+	return per_cell * SIFT_PREAGG_CELL_DECODE_SCALE;
 }
 
 /*
@@ -175,8 +187,8 @@ typedef struct SiftPreaggCubeRead
 	double		lead_sel;		/* fraction of the leading keys the bound keeps */
 } SiftPreaggCubeRead;
 
-/* Work of reading and checking one summary page, in the per-cell units of sift_preagg_elem_cube_per_cell. */
-#define SIFT_PREAGG_PAGE_READ_WORK 200.0
+/* Work of reading and checking one summary page, in raw element work like sift_preagg_elem_cube_per_cell. */
+#define SIFT_PREAGG_PAGE_READ_WORK 750.0
 
 static inline double
 sift_preagg_cube_read_cells(const SiftPreaggCubeRead *r)
@@ -201,14 +213,14 @@ sift_preagg_stored_read_work(double pages, double decode_work)
 	return pages * SIFT_PREAGG_PAGE_READ_WORK + decode_work;
 }
 
+/* Raw work of reading base_rows rows: the rows a filter drops, then the elements of the match_frac it keeps */
 static inline double
-sift_preagg_elem_raw_budget(uint64 base_rows, double match_frac, bool has_dist pg_attribute_unused(), bool two_level)
+sift_preagg_elem_raw_budget(uint64 base_rows, double match_frac, double row_elems)
 {
 	const double rows = (double) base_rows;
 	const double frac = match_frac < 0.01 ? 0.01 : (match_frac > 1.0 ? 1.0 : match_frac);
-	const double per_matched = two_level ? 4.5 : 4.0;
 
-	return rows * 0.25 + (rows * frac) * per_matched;
+	return rows * (1.0 - frac) * SIFT_PREAGG_RAW_ROW_WORK + rows * frac * row_elems * SIFT_PREAGG_RAW_ELEM_WORK;
 }
 
 static inline double
@@ -228,35 +240,31 @@ typedef struct SiftMapPreaggWorkEst
 
 static inline SiftMapPreaggWorkEst
 sift_preagg_elem_work_est(const SiftPreaggCubeDesc *cd, uint64 base_rows,
-						  double match_frac, double kept_cells,
-						  bool has_dist, bool two_level)
+						  double match_frac, double row_elems, double kept_cells, bool has_dist)
 {
 	SiftMapPreaggWorkEst est;
 
 	est.visited_rows = (double) base_rows;
 	est.kept_cells = kept_cells;
 	est.cell_work = kept_cells * sift_preagg_elem_cube_per_cell(cd, has_dist);
-	est.raw_budget = sift_preagg_elem_raw_budget(base_rows, match_frac, has_dist, two_level);
+	est.raw_budget = sift_preagg_elem_raw_budget(base_rows, match_frac, row_elems);
 	est.exceeds_raw = kept_cells >= 64.0 && est.raw_budget > 0.0 && est.cell_work >= est.raw_budget;
 	return est;
 }
 
 /*
- * Return true when folding ncells of element cube cd (aggregating total_elems
+ * Return true when decoding ncells of element cube cd (aggregating total_elems
  * raw elements, or base_rows if unavailable) is cheaper than scanning raw.
  */
 static inline bool
 sift_preagg_elem_cube_beats_raw(const SiftPreaggCubeDesc *cd, uint32 ncells,
-								uint64 total_elems, uint64 base_rows,
-								bool has_dist, bool two_level)
+								uint64 total_elems, uint64 base_rows, bool has_dist)
 {
 	const double elems = (double) (total_elems > 0 ? total_elems : base_rows);
-	const double per_cell = sift_preagg_elem_cube_per_cell(cd, has_dist);
-	const double raw_factor = two_level ? 2.0 : 1.6;
 
 	if (ncells < 64 || elems <= 0.0)
 		return true;
-	return (double) ncells * per_cell < elems * raw_factor;
+	return (double) ncells * sift_preagg_elem_cube_per_cell(cd, has_dist) < elems * SIFT_PREAGG_RAW_ELEM_WORK;
 }
 
 #endif

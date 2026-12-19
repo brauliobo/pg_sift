@@ -51,7 +51,7 @@ END $$;
 
 CREATE FUNCTION pg_temp.probe(attr text, aligned boolean, mapped boolean DEFAULT true,
                               active boolean DEFAULT true, weekly boolean DEFAULT false)
-RETURNS TABLE (chosen text, stored int, scanned int, exact boolean)
+RETURNS TABLE (chosen text, stored int, scanned int, exact boolean, reason text)
 LANGUAGE plpgsql AS $$
 DECLARE
     q text := format($q$
@@ -85,6 +85,7 @@ BEGIN
     chosen := n->>'Derived Index';
     stored := coalesce((n #>> '{Sift,Granules,Answered From Stored Aggregates}')::int, 0);
     scanned := coalesce((n #>> '{Sift,Granules,Scanned}')::int, 0);
+    reason := n #>> '{Sift,Derived Coverage,Fallback Reason}';
     SET LOCAL sift.enable_agg = off;
     SET LOCAL sift.enable_col_scan = off;
     SET LOCAL enable_seqscan = on;
@@ -104,7 +105,7 @@ SELECT 'avg(value), count(distinct seq), count(distinct rack), buckets(value, 3,
        'avg(value), count(distinct seq), buckets(value, 3, 11)' AS lean,
        'date_trunc(''month'',stamp::timestamp)' AS mon \gset
 CREATE FUNCTION pg_temp.variant(dims text, m text, attr text DEFAULT 'rack')
-RETURNS TABLE (bytes bigint, idx text, stored int, scanned int, exact boolean)
+RETURNS TABLE (bytes bigint, idx text, stored int, scanned int, exact boolean, reason text)
 LANGUAGE plpgsql AS $$
 BEGIN
     bytes := pg_temp.build_cube('trial', dims, m);
@@ -125,16 +126,18 @@ CREATE TEMP TABLE variants AS SELECT name, q.* FROM (VALUES
     ('codec', 'stamp,bus,codec', :'lean','codec')
 ) a(name,dims,m,attr) CROSS JOIN LATERAL pg_temp.variant(dims,m,attr) q ORDER BY 1;
 
-SELECT name, idx, stored > 0 AS used, scanned > 0 AS raw, exact FROM variants ORDER BY 1;
+SELECT name, idx, stored > 0 AS used, scanned > 0 AS raw, reason = 'cube_cost_exceeds_raw' AS cost_refused, exact
+FROM variants ORDER BY 1;
 DO $$ BEGIN
     IF EXISTS (SELECT FROM variants WHERE
-        CASE WHEN name IN ('no distinct','no bins','no bus') THEN stored <> 0 ELSE scanned <> 0 END)
+        CASE WHEN name IN ('no distinct','no bins','no bus') THEN stored <> 0
+             ELSE scanned <> 0 AND reason IS DISTINCT FROM 'cube_cost_exceeds_raw' END)
     THEN RAISE EXCEPTION 'unexpected measure coverage'; END IF;
 END $$;
 CREATE FUNCTION pg_temp.matrix()
 RETURNS TABLE (field text, aligned boolean, mapped boolean, idx text, stored int, scanned int, exact boolean)
 LANGUAGE sql AS $$
- SELECT attr, a, m, p.* FROM (VALUES('rack'),('bank'),('slot'),('pin_type'),('tag')) d(attr)
+ SELECT attr, a, m, p.chosen, p.stored, p.scanned, p.exact FROM (VALUES('rack'),('bank'),('slot'),('pin_type'),('tag')) d(attr)
  CROSS JOIN (VALUES (true), (false)) u(a) CROSS JOIN (VALUES (true), (false)) v(m)
  CROSS JOIN LATERAL pg_temp.probe(attr,a,m) p
 $$;
@@ -166,10 +169,10 @@ DO $$ BEGIN
     ) THEN RAISE EXCEPTION 'unexpected dimension coverage'; END IF;
 END $$;
 CREATE TEMP TABLE controls AS
-SELECT 'include retired' AS name, p.* FROM pg_temp.probe('rack',true,true,false) p
-UNION ALL SELECT 'week', * FROM pg_temp.probe('rack',true,true,true,true);
+SELECT 'include retired' AS name, p.chosen, p.stored, p.scanned, p.exact FROM pg_temp.probe('rack',true,true,false) p
+UNION ALL SELECT 'week', chosen, stored, scanned, exact FROM pg_temp.probe('rack',true,true,true,true);
 DROP INDEX daily, monthly;
-INSERT INTO controls SELECT field, p.* FROM (VALUES ('slot'), ('pin_type'), ('bank')) d(field)
+INSERT INTO controls SELECT field, p.chosen, p.stored, p.scanned, p.exact FROM (VALUES ('slot'), ('pin_type'), ('bank')) d(field)
 CROSS JOIN LATERAL pg_temp.probe(field,true) p ORDER BY 1;
 TABLE controls ORDER BY name;
 DO $$ BEGIN

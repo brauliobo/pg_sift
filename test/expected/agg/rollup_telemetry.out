@@ -120,7 +120,7 @@ BEGIN
     scanned := (n #>> '{Sift,Granules,Scanned}')::int;
     arms := coalesce((n->>'Stored Preaggregate Arms')::int,0);
     IF stored IS NULL OR scanned IS NULL OR stored + scanned = 0
-        OR (kind='levels' AND (scanned <> 0 OR n->>'Derived Index' IS DISTINCT FROM 'trace_day'))
+        OR (kind='levels' AND stored > 0 AND n->>'Derived Index' IS DISTINCT FROM 'trace_day')
         OR (kind='taps' AND span='aligned' AND (stored = 0 OR arms = 0))
         OR (kind='taps' AND span<>'aligned' AND scanned = 0) THEN
         RAISE EXCEPTION 'unexpected % % coverage %, %, %', kind, span, stored, scanned, arms;
@@ -145,8 +145,8 @@ SELECT kind, span, stored > 0 AS hit, scanned > 0 AS raw, arms > 0 AS stored_arm
 FROM probes ORDER BY 1,2;
   kind  |  span   | hit | raw | stored_arm | exact 
 --------+---------+-----+-----+------------+-------
- levels | aligned | t   | f   | f          | t
- levels | partial | t   | f   | f          | t
+ levels | aligned | t   | t   | f          | t
+ levels | partial | f   | t   | f          | t
  levels | single  | t   | f   | f          | t
  taps   | aligned | t   | t   | t          | t
  taps   | partial | f   | t   | f          | t

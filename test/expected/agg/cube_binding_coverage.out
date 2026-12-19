@@ -120,8 +120,8 @@ $$, make_date(y, 2, CASE WHEN aligned THEN 1 ELSE 10 END),
 ORDER BY 2, 1;
   yr  | aligned |    chosen     | stored | scanned | misses | parity 
 ------+---------+---------------+--------+---------+--------+--------
- 2022 | f       | rc9_map_day   |      4 |       0 |      0 | t
- 2023 | f       | rc9_map_day   |      4 |       0 |      0 | t
+ 2022 | f       | none          |      0 |       4 |      4 | t
+ 2023 | f       | none          |      0 |       4 |      4 | t
  2024 | f       | rc9_map_day   |      4 |       0 |      0 | t
  2022 | t       | rc9_map_month |      4 |       0 |      0 | t
  2023 | t       | rc9_map_month |      4 |       0 |      0 | t
@@ -155,7 +155,7 @@ ORDER BY 1;
   kind   |    chosen     | stored | scanned | misses | parity 
 ---------+---------------+--------+---------+--------+--------
  aligned | rc9_map_month |      4 |       0 |      0 | t
- partial | rc9_map_day   |      4 |       0 |      0 | t
+ partial | none          |      0 |       4 |      4 | t
 (2 rows)
 
 -- 3. Narrow vs wide daily cubes: integer & text grouping keys, proven zone-const, impossible key
@@ -171,13 +171,13 @@ CROSS JOIN LATERAL pg_temp.check_map(format($$
     GROUP BY 1, 2
 $$, a.attr)) p
 ORDER BY 1;
-    attr    |    chosen    | stored | scanned | misses | parity 
-------------+--------------+--------+---------+--------+--------
- band_id    | rc9_map_wide |      4 |       0 |      0 | t
- cluster_id | rc9_map_day  |      4 |       0 |      0 | t
- device_id  | rc9_map_day  |      4 |       0 |      0 | t
- slot_id    | none         |      0 |       4 |      4 | t
- zone_code  | rc9_map_wide |      4 |       0 |      0 | t
+    attr    | chosen | stored | scanned | misses | parity 
+------------+--------+--------+---------+--------+--------
+ band_id    | none   |      0 |       4 |      4 | t
+ cluster_id | none   |      0 |       4 |      4 | t
+ device_id  | none   |      0 |       4 |      4 | t
+ slot_id    | none   |      0 |       4 |      4 | t
+ zone_code  | none   |      0 |       4 |      4 | t
 (5 rows)
 
 -- 4. Split overlapping daily cubes (zone_code vs band_id) with narrow cube present
@@ -200,12 +200,12 @@ CROSS JOIN LATERAL pg_temp.check_map(format($$
     GROUP BY 1, 2
 $$, a.attr)) p
 ORDER BY 1;
-   attr    |    chosen    | stored | scanned | misses | parity 
------------+--------------+--------+---------+--------+--------
- band_id   | rc9_map_band |      4 |       0 |      0 | t
- device_id | rc9_map_day  |      4 |       0 |      0 | t
- slot_id   | none         |      0 |       4 |      4 | t
- zone_code | rc9_map_zone |      4 |       0 |      0 | t
+   attr    | chosen | stored | scanned | misses | parity 
+-----------+--------+--------+---------+--------+--------
+ band_id   | none   |      0 |       4 |      4 | t
+ device_id | none   |      0 |       4 |      4 | t
+ slot_id   | none   |      0 |       4 |      4 | t
+ zone_code | none   |      0 |       4 |      4 | t
 (4 rows)
 
 -- 5. Two-level aggregate: narrow vs wide daily cube with integer grouping key

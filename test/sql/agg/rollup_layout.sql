@@ -40,7 +40,7 @@ SELECT count(*) AS entries,
 FROM packets CROSS JOIN LATERAL jsonb_object_keys(samples) pin;
 
 CREATE FUNCTION pg_temp.probe(layout text, attr text, aligned boolean)
-RETURNS TABLE (idx text, stored integer, scanned integer, parity boolean)
+RETURNS TABLE (idx text, stored integer, scanned integer, parity boolean, reason text)
 LANGUAGE plpgsql AS $$
 DECLARE
     q text := format($q$
@@ -68,6 +68,7 @@ BEGIN
     idx := node->>'Derived Index';
     stored := coalesce((node #>> '{Sift,Granules,Answered From Stored Aggregates}')::int, 0);
     scanned := coalesce((node #>> '{Sift,Granules,Scanned}')::int, 0);
+    reason := node #>> '{Sift,Derived Coverage,Fallback Reason}';
     EXECUTE 'CREATE TEMP TABLE accelerated AS ' || q;
     SET LOCAL sift.enable_agg = off;
     SET LOCAL sift.enable_col_scan = off;
@@ -82,7 +83,8 @@ BEGIN
        OR (idx IS NOT NULL AND idx IS DISTINCT FROM target)
        OR (target IS NULL AND (stored <> 0 OR scanned = 0))
        OR (target IS NOT NULL AND (stored = 0 OR scanned <> 0 OR idx IS NULL)
-           AND NOT (attr = 'port' AND layout IN ('wide', 'split'))) THEN
+           AND NOT (attr = 'port' AND layout IN ('wide', 'split'))
+           AND reason IS DISTINCT FROM 'cube_cost_exceeds_raw') THEN
         RAISE EXCEPTION '% % aligned %, expected %, got %, stored %, scanned %, parity %',
             layout, attr, aligned, target, idx, stored, scanned, parity;
     END IF;
@@ -91,7 +93,8 @@ BEGIN
 END $$;
 
 CREATE FUNCTION pg_temp.matrix(layout text)
-RETURNS TABLE (design text, attr text, aligned boolean, idx text, stored integer, scanned integer, parity boolean)
+RETURNS TABLE (design text, attr text, aligned boolean, idx text, stored integer, scanned integer, parity boolean,
+               reason text)
 LANGUAGE sql AS $$
     SELECT layout, dim, whole, p.*
     FROM (VALUES ('rack'), ('bank'), ('port'), ('chip')) d(dim)
@@ -127,7 +130,7 @@ SELECT design, attr, aligned, stored + scanned AS units, parity FROM probes ORDE
 TABLE probes ORDER BY 1, 2, 3;
 \endif
 SELECT bool_or(scanned > 0 OR idx IS NULL) AS gap FROM probes
-WHERE attr='port' AND design IN ('wide', 'split') \gset
+WHERE attr='port' AND design IN ('wide', 'split') AND reason IS DISTINCT FROM 'cube_cost_exceeds_raw' \gset
 DROP INDEX packets_day, packets_bank;
 SELECT 'port alone', aligned, p.* FROM (VALUES (true), (false)) w(aligned)
 CROSS JOIN LATERAL pg_temp.probe('port alone', 'port', aligned) p ORDER BY 2;

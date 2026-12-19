@@ -623,17 +623,15 @@ static double
 stored_equiv_rows(const SiftAggSpec *spec, const SiftPreaggCubeDesc *cube,
 				  double cells, double bytes, double uncovered, double boundary)
 {
-	double		per_cell = 0.75 + 0.10 * Max((double) cube->ndims, 1.0);
 	const double fixed_startup = 16.0;
 	const double io_equiv = bytes / (double) BLCKSZ;
+	const double row_work = sift_preagg_elem_raw_budget(1, 1.0, SIFT_PREAGG_RAW_ROW_ELEMS);
+	bool		has_dist = false;
 
 	for (int j = 0; j < spec->naggs; j++)
-		if (spec->agg[j].kind == SAGG_COUNT_DISTINCT || spec->agg[j].kind == SAGG_SUM_DISTINCT)
-			per_cell += 0.10;
-	for (int d = 0; d < cube->ndims; d++)
-		if (cube->dim_kind[d] == SIFT_PDIM_DICT32 || cube->dim_kind[d] == SIFT_PDIM_IMAGE32)
-			per_cell += 0.05;
-	return uncovered + boundary + fixed_startup + Max(cells, 1.0) * per_cell + io_equiv;
+		has_dist |= spec->agg[j].kind == SAGG_COUNT_DISTINCT || spec->agg[j].kind == SAGG_SUM_DISTINCT;
+	return uncovered + boundary + fixed_startup + io_equiv +
+		Max(cells, 1.0) * sift_preagg_elem_cube_per_cell(cube, has_dist) / row_work;
 }
 
 static void
@@ -896,7 +894,8 @@ sift_agg_derived_map_preagg_cost(Relation heap, Relation index, Relation base, c
 
 			for (int j = 0; j < spec->naggs; j++)
 				has_dist |= spec->agg[j].kind == SAGG_COUNT_DISTINCT;
-			est = sift_preagg_elem_work_est(cube, (uint64) Max(rows, 1.0), match_frac, kept_cells, has_dist, false);
+			est = sift_preagg_elem_work_est(cube, (uint64) Max(rows, 1.0), match_frac, SIFT_PREAGG_RAW_ROW_ELEMS, kept_cells,
+											has_dist);
 			if (est.exceeds_raw)
 			{
 				w.cost.cube_ordinal = w.cand.cube_ordinal = matched_cube;

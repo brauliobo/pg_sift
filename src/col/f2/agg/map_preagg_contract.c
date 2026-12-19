@@ -18,6 +18,7 @@
 #include "col/f2/agg/map_preagg_int.h"
 #include "col/f2/preagg/v2_soa.h"
 #include "col/f2/agg/preagg_dist.h"
+#include "col/f2/agg/preagg_lattice.h"
 #include "col/f2/agg/preagg_internal.h"
 #include "col/f2/store/store.h"
 #include "core/steps.h"
@@ -588,6 +589,43 @@ sift_agg_map_read_soa_gran(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 		return false;
 	}
 	return true;
+}
+
+/*
+ * Before reading a granule's cells: its exact cell count (cell-count section) against the raw members it stands for,
+ * at the member density of the whole granules this scan decoded so far. *whole: the read decodes every cell (no bound
+ * prunes SoA blocks); the SoA reader prices a filtered read by the blocks it keeps (sift_agg_map_build_read_spec).
+ */
+double
+sift_agg_map_row_elems(const SiftAggMapPreagg *m)
+{
+	return m->member_rows_read > 0 ? (double) m->members_read / (double) m->member_rows_read : SIFT_PREAGG_RAW_ROW_ELEMS;
+}
+
+bool
+sift_agg_map_dense_rejects(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, bool *whole)
+{
+	const MapBind *pb = &m->pb;
+	MapStoredPartCache *ce = m->cur_cache;
+	const uint64 rows = o->gd != NULL ? o->gd->nrows : o->desc->nrows;
+	SiftPreaggReadSpec rspec;
+	SiftPreaggGranCount gc;
+
+	sift_agg_map_build_read_spec(m, o, cd, &rspec);
+	*whole = pb->pp->wire_layout != SIFT_PAG_WIRE_SOA || rspec.bound_mask == 0;
+	if (sift_agg_force || !*whole || m->member_rows_read == 0 || ce == NULL || pb->stored == NULL)
+		return false;
+	if (ce->counts == NULL)
+	{
+		MemoryContext old = MemoryContextSwitchTo(ce->cx);
+
+		ce->counts = sift_preagg_cell_counts_read(pb->stored->index, pb->pp->part);
+		MemoryContextSwitchTo(old);
+	}
+	if (!sift_preagg_cell_counts_get(ce->counts, pb->cube, sift_preagg_stored_slot(pb->record, o->g), &gc))
+		return false;
+	return !sift_preagg_elem_cube_beats_raw(cd, gc.ncells, (uint64) ((double) rows * sift_agg_map_row_elems(m)),
+											rows, pb->has_dist);
 }
 
 bool

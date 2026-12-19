@@ -559,12 +559,14 @@ sift_agg_map_build_read_spec(const SiftAggMapPreagg *m_in, const SiftF2GranOffer
 		spec->need_fact = true;
 	if (m->has_count_rows && m->dim_ctx.kdim >= 0)
 		spec->dim_mask = (uint16) ((1u << cd->ndims) - 1u);
-	if (!sift_agg_force && m->dim_ctx.has_mem_filter)
+	if (!sift_agg_force && (m->dim_ctx.has_mem_filter || spec->bound_mask != 0))
 	{
 		const uint64 base_rows = o->gd != NULL ? o->gd->nrows : o->desc->nrows;
 
-		spec->max_stored_work = sift_preagg_elem_raw_budget(base_rows, map_match_frac(m, pb, o), pb->has_dist, false);
-		spec->cell_work = sift_preagg_elem_cube_per_cell(cd, pb->has_dist);
+		spec->max_stored_work = sift_preagg_elem_raw_budget(base_rows, m->dim_ctx.has_mem_filter ? map_match_frac(m, pb, o) : 0.0,
+															 sift_agg_map_row_elems(m));
+		spec->cell_work = sift_preagg_elem_cube_per_cell(cd, pb->has_dist) *
+			(spec->bound_mask != 0 ? SIFT_PREAGG_FILTERED_CELL_SHARE : 1.0);
 	}
 }
 
@@ -716,7 +718,7 @@ sift_agg_map_preopen_budget_rejects(SiftAggMapPreagg *m, const SiftF2GranOffer *
 	base_rows = o->gd != NULL ? o->gd->nrows : o->desc->nrows;
 	time_frac = map_time_frac(m, NULL, o, true, &time_covers_gran);
 	const double match_frac = map_match_frac(m, NULL, o);
-	budget = sift_preagg_elem_raw_budget(base_rows, match_frac, has_dist, false);
+	budget = sift_preagg_elem_raw_budget(base_rows, match_frac, sift_agg_map_row_elems(m));
 	live_probe = need_live ? sift_preagg_elem_live_probe_work(base_rows, o->dead != NULL || o->pend_hit) : 0.0;
 	if (budget <= 0.0)
 		return false;
@@ -833,7 +835,7 @@ sift_agg_map_preopen_budget_rejects(SiftAggMapPreagg *m, const SiftF2GranOffer *
 			est_cells = (double) gc.min_block_cells;
 			all_blocks = false;
 		}
-		est = sift_preagg_elem_work_est(cd, base_rows, match_frac, est_cells, has_dist, false);
+		est = sift_preagg_elem_work_est(cd, base_rows, match_frac, sift_agg_map_row_elems(m), est_cells, has_dist);
 		work = est.cell_work;
 		over = est.exceeds_raw;
 		if (!over && need_live && gc.ncells >= 64)
@@ -886,7 +888,7 @@ sift_agg_map_budget_rec_rejects(const SiftAggMapPreagg *m, const MapStoredPartCa
 		(ce->rej_time_frac <= 0.0 || map_time_frac(m, NULL, o, true, NULL) < ce->rej_time_frac * 0.75))
 		return false;
 	base_rows = o->gd != NULL ? o->gd->nrows : o->desc->nrows;
-	budget = sift_preagg_elem_raw_budget(base_rows, map_match_frac(m, &ce->pb, o), ce->rej_has_dist, false);
+	budget = sift_preagg_elem_raw_budget(base_rows, map_match_frac(m, &ce->pb, o), sift_agg_map_row_elems(m));
 	return rec->part.nbytes >= ce->rej_part_nbytes / 2 &&
 		(double) rec->part.nbytes * (ce->rej_work / (double) ce->rej_part_nbytes) >= budget * 2.0;
 }

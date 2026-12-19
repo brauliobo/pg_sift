@@ -203,19 +203,19 @@ BEGIN
     END IF;
     RETURN NEXT;
 END $$;
--- The shared layout alone answers both axes it covers.
+-- The shared layout holds more cells than the window has rows, so both axes read raw.
 BEGIN;
 DROP INDEX rc_map_base, rc_map_zone, rc_map_tier;
-SELECT * FROM pg_temp.probe_map('zone', 'rc_map_wide');
- axis |     idx     | stored_ok | scanned_ok | parity 
-------+-------------+-----------+------------+--------
- zone | rc_map_wide | t         | t          | t
+SELECT * FROM pg_temp.probe_map('zone', NULL);
+ axis | idx | stored_ok | scanned_ok | parity 
+------+-----+-----------+------------+--------
+ zone |     | t         | t          | t
 (1 row)
 
-SELECT * FROM pg_temp.probe_map('tier', 'rc_map_wide');
- axis |     idx     | stored_ok | scanned_ok | parity 
-------+-------------+-----------+------------+--------
- tier | rc_map_wide | t         | t          | t
+SELECT * FROM pg_temp.probe_map('tier', NULL);
+ axis | idx | stored_ok | scanned_ok | parity 
+------+-----+-----------+------------+--------
+ tier |     | t         | t          | t
 (1 row)
 
 ROLLBACK;

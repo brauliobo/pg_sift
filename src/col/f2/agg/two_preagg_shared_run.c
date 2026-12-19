@@ -362,7 +362,7 @@ shared_probe_granule_cb(void *arg, const SiftF2GranOffer *o)
  */
 #define TWO_STREAM_BASE_PAGE_COST 0.4
 #define TWO_STREAM_ROW_COST 0.011
-#define TWO_STORED_WORK_COST 0.00072
+#define TWO_STORED_WORK_COST 0.000192
 
 typedef struct StoredStats
 {

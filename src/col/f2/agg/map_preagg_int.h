@@ -257,6 +257,8 @@ struct SiftAggMapPreagg
 	MapStoredPartCache *part_cache;
 	int			part_cache_n;
 	MapStoredPartCache *cur_cache;
+	uint64		members_read;	/* members and parent rows of the whole granules this scan decoded */
+	uint64		member_rows_read;	/* the rows of those granules */
 	List       *stored;
 	List       *lazy_stored;
 	uint64		stored_rejected_mask;
@@ -289,6 +291,9 @@ extern bool sift_agg_map_read_soa_gran(SiftAggMapPreagg *m, const SiftF2GranOffe
 									   const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran);
 extern bool sift_agg_map_live_budget_rejects(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 											 const SiftPreaggCubeDesc *cd);
+extern double sift_agg_map_row_elems(const SiftAggMapPreagg *m);
+extern bool sift_agg_map_dense_rejects(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
+									   bool *whole);
 extern void sift_agg_map_sort_stored(SiftAggMapPreagg *m, Relation heap, Relation base);
 extern void sift_agg_map_bind_part(SiftAggMapPreagg *m, const SiftF2GranOffer *o);
 extern bool sift_agg_map_budget_dominated(const SiftAggMapPreagg *m, const SiftPreaggStored *stored);

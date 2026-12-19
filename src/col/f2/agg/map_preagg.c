@@ -814,6 +814,16 @@ static inline bool
 map_set_miss(const char **reason_out, bool *fixable_out, const char *reason, bool fixable)
 { *reason_out = reason; *fixable_out = fixable; return false; }
 
+static uint64
+map_elements(const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran)
+{
+	uint64		n = 0;
+
+	for (uint32 c = 0; c < gran->ncells; c++)
+		n += sift_pag_group(cd, gran->cells, c)->row_count;
+	return n;
+}
+
 bool
 sift_agg_map_try_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char **miss_reason, bool *miss_fixable)
 {
@@ -824,7 +834,7 @@ sift_agg_map_try_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char
 	MemoryContext old;
 	SiftPreaggGran gran;
 	ZoneVerdict absence;
-	bool		pruned, need_live, done = false;
+	bool		pruned, need_live, whole, done = false;
 
 	if (o->patch != NULL && pb->stored == NULL)
 		return map_set_miss(miss_reason, miss_fixable, "col_delta_patch", false);
@@ -867,6 +877,8 @@ sift_agg_map_try_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char
 		(o->dead != NULL || o->pend_hit ||
 		 (o->patch != NULL && (o->patch->attnum_bloom & pb->stored->att_bloom) != 0) ||
 		 (pb->record != NULL && (pb->record->link.src_ndead > 0 || (pb->record->link.flags & SIFT_DERIVED_BATCH_CD))));
+	if (sift_agg_map_dense_rejects(m, o, cd, &whole))
+		return map_set_miss(miss_reason, miss_fixable, "cube_cost_exceeds_raw", false);
 	MemoryContextReset(m->gcx);
 	old = MemoryContextSwitchTo(m->gcx);
 	if (!need_live && pb->pp->wire_layout == SIFT_PAG_WIRE_SOA)
@@ -886,6 +898,11 @@ sift_agg_map_try_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char
 		}
 		sift_preagg_gran_read_view(pb->stored != NULL ? pb->stored->index : o->rel, pb->pp, pb->cube,
 								   sift_preagg_stored_slot(pb->record, o->g), &gran);
+	}
+	if ((need_live || whole) && !gran.pruned_all)
+	{
+		m->members_read += map_elements(cd, &gran);
+		m->member_rows_read += o->gd != NULL ? o->gd->nrows : o->desc->nrows;
 	}
 	if (gran.pruned_all)
 		done = true;
@@ -915,19 +932,6 @@ sift_agg_map_try_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char
 			reads.meas |= UINT32_C(1) << (cd->bin_meas - 1);
 		if (!sift_preagg_elem_live_subtract(pb->stored, pb->record, o, cd, pb->dict, &reads, &gran))
 			gran.ncells = 0;
-	}
-	if (!done && !sift_agg_force && gran.ncells >= 64)
-	{
-		uint64		total_elems = 0;
-
-		for (uint32 c = 0; c < gran.ncells; c++)
-			total_elems += sift_pag_group(cd, gran.cells, c)->row_count;
-		if (!sift_preagg_elem_cube_beats_raw(cd, gran.ncells, total_elems, o->gd != NULL ? o->gd->nrows : o->desc->nrows, pb->has_dist, false))
-		{
-			*miss_reason = "cube_cost_exceeds_raw";
-			*miss_fixable = false;
-			gran.ncells = 0;
-		}
 	}
 	if (!done && gran.ncells > 0)
 	{

@@ -125,7 +125,7 @@ BEGIN
     scanned := (n #>> '{Sift,Granules,Scanned}')::int;
     arms := coalesce((n->>'Stored Preaggregate Arms')::int,0);
     IF stored IS NULL OR scanned IS NULL OR stored + scanned = 0
-        OR (kind='levels' AND (scanned <> 0 OR n->>'Derived Index' IS DISTINCT FROM 'trace_day'))
+        OR (kind='levels' AND stored > 0 AND n->>'Derived Index' IS DISTINCT FROM 'trace_day')
         OR (kind='taps' AND span='aligned' AND (stored = 0 OR arms = 0))
         OR (kind='taps' AND span<>'aligned' AND scanned = 0) THEN
         RAISE EXCEPTION 'unexpected % % coverage %, %, %', kind, span, stored, scanned, arms;

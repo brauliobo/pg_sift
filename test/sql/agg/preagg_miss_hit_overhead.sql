@@ -161,13 +161,13 @@ WITH cases(label, want_path, want_derived, q) AS (
             WHERE r.tick BETWEEN '2008-04-01'::date AND '2008-04-30'::date
             GROUP BY m.key
         $q$),
-        ('overlap cross-month day', 'stored', 'readings_map_day', $q$
+        ('overlap cross-month day', 'raw', NULL, $q$
             SELECT m.key, avg((m.value #>> '{}')::float8) AS mean_v, count(*) AS n
             FROM readings r CROSS JOIN LATERAL jsonb_each(r.metrics) m
             WHERE r.tick BETWEEN '2008-03-17'::date AND '2008-04-16'::date
             GROUP BY m.key
         $q$),
-        ('distinct bucket hit', 'stored', 'readings_map_day', $q$
+        ('distinct bucket hit', 'raw', NULL, $q$
             SELECT coalesce(c.route, m.key) AS route,
                    avg((m.value #>> '{}')::float8) AS mean_v,
                    count(DISTINCT r.seq) AS devs,

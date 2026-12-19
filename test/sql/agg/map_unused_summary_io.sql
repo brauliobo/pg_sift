@@ -104,7 +104,7 @@ BEGIN
   IF (SELECT count(*) FROM checks) <> 9 OR EXISTS (
     SELECT FROM checks WHERE raw + stored = 0 OR
       (variant = 'base' AND (stored <> 0 OR raw = 0)) OR
-      (variant <> 'base' AND label = 'covered' AND (raw <> 0 OR stored = 0)) OR
+      (variant <> 'base' AND label = 'covered' AND (raw = 0 OR stored <> 2 OR reason IS DISTINCT FROM 'cube_cost_exceeds_raw')) OR
       (variant <> 'base' AND label <> 'covered' AND (stored <> 0 OR raw = 0 OR reason IS DISTINCT FROM 'cube_cost_exceeds_raw'))
   ) THEN
     RAISE EXCEPTION 'Unexpected routing/fallback in checks';
@@ -122,7 +122,7 @@ BEGIN
 END $$;
 
 SELECT count(*) AS matched,
-       count(*) FILTER (WHERE variant <> 'base' AND label = 'covered' AND stored > 0 AND raw = 0) AS covered_stored,
+       count(*) FILTER (WHERE variant <> 'base' AND label = 'covered' AND stored = 2 AND raw > 0) AS covered_dense_raw,
        count(*) FILTER (WHERE variant <> 'base' AND label <> 'covered' AND stored = 0 AND raw > 0 AND reason = 'cube_cost_exceeds_raw') AS rejected_raw
 FROM checks;
 

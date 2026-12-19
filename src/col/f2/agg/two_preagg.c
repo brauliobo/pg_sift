@@ -813,17 +813,6 @@ two_preagg_try_cube(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 			if (!sift_preagg_elem_live_subtract(pb->stored, pb->record, o, cd, pb->dict, &reads, &gran))
 				gran.ncells = 0;
 		}
-		if (!sift_agg_force && gran.ncells >= 64)
-		{
-			uint64		total_elems = 0;
-
-			for (uint32 c = 0; c < gran.ncells; c++)
-				total_elems += sift_pag_group(cd, gran.cells, c)->row_count;
-			if (!sift_preagg_elem_cube_beats_raw(cd, gran.ncells, total_elems,
-												 o->gd != NULL ? o->gd->nrows : o->desc->nrows,
-												 pb->has_dist, true))
-				gran.ncells = 0;
-		}
 		if (gran.ncells > 0)
 		{
 			const bool	has_month = ctx->ext != NULL ? ctx->ext->has_month : (ctx->plan->month_key_idx >= 0);
