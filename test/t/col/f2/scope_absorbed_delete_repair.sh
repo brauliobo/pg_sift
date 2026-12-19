@@ -138,8 +138,8 @@ while read -r line; do diag "$line"; done <<<"$out"
 check "every read through the summary matches the heap and the summary verifies" awk -F'|' '
  /^read\|/ {n++; if ($3 != "t" || $5 != "t") bad++} END {exit !(n >= 10 && bad == 0)}' <<<"$out"
 check "the reads of the deleted table use the stored summary" test "$(grep -c '^read|[a-z]*|t|Stored summary|' <<<"$out")" -ge 5
-check "the refresh absorbs four deletes with one pass over each of the four keys they change" awk -F'|' '
- /^work\|absorb\|/ && !done {done=1; ok=($3==0 && $4==0 && $5==4 && $6==4*16 && $7==4*16+4 && $8==4*16)} END {exit !ok}' <<<"$out"
+check "the refresh takes four deletes out of their four keys reading two granules a key and rescanning none" awk -F'|' '
+ /^work\|absorb\|/ && !done {done=1; ok=($3==0 && $4==0 && $5==4 && $6==0 && $7==2*4 && $8==0)} END {exit !ok}' <<<"$out"
 check "the merge left a single covered generation" grep -Fxq 'covered|1|32764' <<<"$out"
 check "a merge of absorbed deletes hands the summary over with no granule decoded" awk -F'|' '
  /^work\|handoff\|/ {ok=($3==0 && $4>=1 && $6==0 && $7==0 && $8==0)} END {exit !ok}' <<<"$out"
