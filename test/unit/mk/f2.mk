@@ -13,9 +13,9 @@ F2_TESTS += col/f2/f24_blocked_wide_rowpack col/f2/f24_exact_validation col/f2/f
 TESTS    += col/f2/preagg_join col/f2/preagg_buckets col/f2/prefetch_plan $(F2_TESTS)
 AUTOSTUB += $(F2_TESTS)
 PREAGG_SKETCH = col/f2/preagg/sketch.c col/hll.c col/kll.c
-PREAGG_BUILD = col/f2/preagg/v2.c col/f2/preagg/engine.c col/f2/preagg/distinct.c $(PREAGG_SOA) $(PREAGG_SKETCH)
+PREAGG_BUILD = col/f2/preagg/v2.c col/f2/preagg/engine.c col/f2/preagg/distinct.c $(PREAGG_SOA) $(PREAGG_SKETCH) col/f2/preagg/distinct_read.c
 
-LIB_col/f2/preagg_join = core/par/arena.c col/f2/preagg/v2_read.c $(PREAGG_SOA) col/f2/preagg/decl.c
+LIB_col/f2/preagg_join = core/par/arena.c col/f2/preagg/v2_read.c $(PREAGG_SOA) col/f2/preagg/decl.c col/f2/preagg/distinct_read.c
 LIB_col/f2/preagg_buckets = col/f2/preagg/decl.c
 LIB_col/f2/journal_flush = col/f2/journal_trim.c
 LIB_col/f2/journal_spill = col/f2/journal_trim.c
@@ -147,7 +147,7 @@ LIB_col/f2/compact/plan = col/f2/compact/ranges.c col/f2/compact/outputs.c col/f
 FX_col/f2/compact/plan = $(B)/col/f2/compact/plan_stubs.o
 LIB_col/f2/del/pend_big = core/errctx.c
 LIB_col/f2/gbuf_dv_pin = col/f2/gbuf/gbuf.c $(CACHEBUDGET_LIB)
-LIB_col/f2/journal_spill = core/errctx.c
+LIB_col/f2/journal_spill += core/errctx.c
 LIB_col/f2/scope/added_keys = col/f2/scope/over_px.c col/f2/part/vis.c
 LIB_col/f2/tier_cache = col/f2/tier/io.c
 LIB_col/f2/tier_coalesce = col/f2/tier/io.c
@@ -164,7 +164,7 @@ $(B)/lib/core/shm/dsmreg.o: $(B)/gen/core/code_id.h
 TESTS += col/f2/check_aux
 AUTOSTUB += col/f2/check_aux
 XFLAGS_col/f2/check_aux = -D_GNU_SOURCE -Wno-unused-function
-LIB_col/f2/check_aux = col/f2/key/enc.c col/f2/key/marks.c col/f2/stats.c $(PREAGG_SOA) $(PREAGG_SKETCH) col/f2/defaults.c col/f2/lookup/deps.c col/f2/lookup/deps_refs.c col/f2/lookup/raw_cube.c col/f2/lookup/read.c col/f2/lookup/route.c col/f2/mstats.c col/f2/part/agg_totals.c col/f2/preagg/cell_counts.c col/f2/preagg/v2_read.c col/f2/rdep.c col/granule/part/vers_codec.c
+LIB_col/f2/check_aux = col/f2/key/enc.c col/f2/key/marks.c col/f2/stats.c $(PREAGG_SOA) $(PREAGG_SKETCH) col/f2/defaults.c col/f2/lookup/deps.c col/f2/lookup/deps_refs.c col/f2/lookup/raw_cube.c col/f2/lookup/read.c col/f2/lookup/route.c col/f2/mstats.c col/f2/part/agg_totals.c col/f2/preagg/cell_counts.c col/f2/preagg/v2_read.c col/f2/rdep.c col/granule/part/vers_codec.c col/f2/preagg/distinct_read.c
 
 LIB_col/f2/preagg_hybrid_safety = core/par/arena.c $(PREAGG_BUILD) col/f2/preagg/v2_read.c col/f2/preagg/delta.c
 
@@ -187,7 +187,7 @@ LIB_col/scope/journal_pending = core/cache_slot.c
 
 TESTS += col/f2/preagg/dist_values
 AUTOSTUB += col/f2/preagg/dist_values
-LIB_col/f2/preagg/dist_values = core/par/arena.c col/f2/preagg/v2_read.c $(PREAGG_SOA) col/f2/preagg/decl.c
+LIB_col/f2/preagg/dist_values = core/par/arena.c col/f2/preagg/v2_read.c $(PREAGG_SOA) col/f2/preagg/decl.c col/f2/preagg/distinct_read.c
 
 TESTS += col/f2/preagg/distinct
 AUTOSTUB += col/f2/preagg/distinct

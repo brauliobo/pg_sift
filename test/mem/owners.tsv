@@ -3205,11 +3205,6 @@ col/f2/agg/preagg_cost.c	loop	catalog_definition map_has_lookup_dim read_cost_fa
 col/f2/agg/preagg_cost.c	loop*2	map_qual_constrains_leaf
 col/f2/agg/preagg_cost_hdr.c	loop	hdr_sample_family_meta hdr_unpack_synopsis_stats sift_agg_preagg_cached_family_meta sift_agg_preagg_cached_header
 col/f2/agg/preagg_cost_hdr.c	loop*2	hdr_sample_cube_stats
-col/f2/agg/preagg_dist.c	allocate	sift_agg_preagg_elem_bind_init sift_agg_preagg_read_zones
-col/f2/agg/preagg_cost.c	loop	catalog_definition map_has_lookup_dim read_cost_facts_cb scale_cube_stats sift_agg_derived_map_preagg_cost sift_agg_derived_preagg_lookup_cost strip_relabel
-col/f2/agg/preagg_cost.c	loop*2	map_qual_constrains_leaf stored_equiv_rows
-col/f2/agg/preagg_cost_hdr.c	loop	hdr_unpack_synopsis_stats sift_agg_preagg_cached_family_meta sift_agg_preagg_cached_header
-col/f2/agg/preagg_cost_hdr.c	loop*2	hdr_sample_cube_stats hdr_sample_family_meta
 col/f2/agg/preagg_dist.c	allocate	sift_agg_preagg_elem_bind_init
 col/f2/agg/preagg_dist.c	allocate*2	sift_agg_preagg_dist_dvals_grow
 col/f2/agg/preagg_dist.c	allocate*3 loop	sift_agg_preagg_dist3_cells_ok
@@ -4766,9 +4761,7 @@ col/f2/preagg/am.c	allocate loop*2	sift_preagg_dv_slice
 col/f2/preagg/am.c	callback	preagg_reloptions preagg_reuse
 col/f2/preagg/am.c	loop	preagg_hash sift_preagg_packed_dv
 col/f2/preagg/am.c	sql	sift_preagg_handler
-col/f2/preagg/build_index.c	allocate	add_granule
 col/f2/preagg/build_index.c	allocate*10 loop*5	try_fold_dv_delta
-col/f2/preagg/build_index.c	allocate*3 loop	sift_preagg_index_dictionary
 col/f2/preagg/build_index.c	allocate*4 loop*9	build_cube
 col/f2/preagg/build_index.c	callback loop	sift_preagg_index_part
 col/f2/preagg/build_index.c	loop	emit_carried_slice
@@ -6781,8 +6774,7 @@ table/f1/reader_read.c	allocate*2	absent_dict
 table/f1/reader_read.c	allocate*3 loop	wide_entry
 table/f1/reader_read.c	allocate*4 loop*2	sift_f1_tbl_wide_read
 table/f1/reader_read.c	callback	sift_f1_tbl_dict_match sift_f1_tbl_filter_text sift_f1_tbl_read
-table/f1/reader_read.c	loop	read_absent
-table/f1/reader_read.c	loop	read_presence
+table/f1/reader_read.c	loop	read_absent read_presence
 table/f1/scan.c	allocate	scan_open_state
 table/f1/scan.c	allocate*2	par_image_build
 table/f1/scan.c	allocate*2 callback	sift_tbl_scan_begin
@@ -7114,3 +7106,5 @@ table/wal.c	callback	tbl_decode tbl_desc tbl_identify tbl_redo
 table/wal.c	loop	any_slot_decodes sift_tbl_slot_values_free
 table/wal.c	sql	sift_tbl_rmgr_registered
 table/wal.c	write	sift_tbl_log_key
+col/f2/preagg/build_read.c	allocate	sift_preagg_add_granule
+col/f2/preagg/build_read.c	allocate*3 loop	sift_preagg_index_dictionary

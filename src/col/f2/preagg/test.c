@@ -984,16 +984,11 @@ sift_test_f2_qset(PG_FUNCTION_ARGS)
 	char	   *op = text_to_cstring(PG_GETARG_TEXT_PP(1));
 	int64		r = 0;
 
-	if (strcmp(op, "add") == 0)
-		sift_qset_add(&rel->rd_locator);
-	else if (strcmp(op, "remove") == 0)
-		sift_qset_remove(&rel->rd_locator);
-	else if (strcmp(op, "has") == 0)
-		r = sift_qset_has(&rel->rd_locator);
-	else if (strcmp(op, "count") == 0)
-		r = sift_qset_count();
-	else
-		r = sift_qset_generation();
+	if (strcmp(op, "add") == 0) sift_qset_add(&rel->rd_locator);
+	else if (strcmp(op, "remove") == 0) sift_qset_remove(&rel->rd_locator);
+	else if (strcmp(op, "has") == 0) r = sift_qset_has(&rel->rd_locator);
+	else if (strcmp(op, "count") == 0) r = sift_qset_count();
+	else r = sift_qset_generation();
 	index_close(rel, NoLock);
 	PG_RETURN_INT64(r);
 }

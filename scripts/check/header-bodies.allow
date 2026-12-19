@@ -20,7 +20,6 @@ src/col/f1/text_vec.h	SIMD template: one body compiled by each level file under 
 src/col/f2/compact/strays.h	split to make: bodies that belong in a .c compilation unit
 src/col/f2/cube/leaf_f8.h	split to make: bodies that belong in a .c compilation unit
 src/col/f2/journal_hold.h	split to make: bodies that belong in a .c compilation unit
-src/col/f2/journal_slot.h	split to make: bodies that belong in a .c compilation unit
 src/col/f2/proj/span.h	split to make: bodies that belong in a .c compilation unit
 src/col/f2/scope/hot_cache_layout.h	split to make: bodies that belong in a .c compilation unit
 src/col/f2/tid/interval.h	split to make: bodies that belong in a .c compilation unit

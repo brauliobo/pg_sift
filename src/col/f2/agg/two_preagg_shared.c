@@ -225,8 +225,8 @@ two_preagg_shared_open_part(TwoSharedScan *shared, Relation rel, const SiftF2Gra
 	{
 		sift_derived_apply_lookup_cert(stored != NULL ? &stored->ledger : NULL, record,
 									   &dlp->hdr.entity_stamp, &dlp->hdr.lookup_stamp);
-		dlp->lookup_stale = !sift_derived_list_mvcc_cached(&shared->mvcc_cache, shared->part_cx, dlp, snap);
-		if (dlp->lookup_stale && !sift_derived_list_mvcc_bypass(dlp, snap))
+		dlp->lookup_stale = !sift_derived_list_mvcc_cached(&shared->mvcc_cache, shared->part_cx, dlp, o->snap);
+		if (dlp->lookup_stale && !sift_derived_list_mvcc_bypass(dlp, o->snap))
 		{
 		dlp->lookup_stale = !sift_derived_list_mvcc_cached(&shared->mvcc_cache, shared->part_cx, dlp, o->snap);
 		if (dlp->lookup_stale && !sift_derived_list_mvcc_bypass(dlp, o->snap))

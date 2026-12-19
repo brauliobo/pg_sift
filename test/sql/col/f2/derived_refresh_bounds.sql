@@ -59,7 +59,7 @@ SELECT 'retire', streamed >= 48, peak = 1 FROM pg_temp.bounds();
 SELECT 'refresh', pg_temp.derived_clean('summary', 'detail'),
        pg_temp.derived_same('SELECT kind, sum(amount) FROM facts GROUP BY kind'),
        pg_temp.derived_same('SELECT kind, id FROM facts WHERE kind = 2');
-SELECT 'owners', bool_and(backend_visits > 0) AND count(*) = 27
+SELECT 'owners', bool_and(backend_visits > 0) AND count(*) = 28
 FROM sift._test_phases()
 WHERE phase_id = 'col.derived.stream' AND unit = 'count' AND resource_id IN (
     'build_parts.visits',

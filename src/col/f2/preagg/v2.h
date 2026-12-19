@@ -446,7 +446,8 @@ sift_preagg_group_hdr_unpack(uint16 version, const void *raw, SiftPreaggGroupHdr
 #define SIFT_PDIST_I64_FIXED		6
 #define SIFT_PDIST_INLINE_I64		7	/* single int32 value inline in ref->off, len = 0, count = mult (1..3) */
 #define SIFT_PDIST_INLINE_U32		8	/* single dict code inline in ref->off, len = 0, count = 1 */
-#define SIFT_PDIST_I64_DELTA_C		9	/* compact small/packed integer set: 1-byte hdr + optional varint(n) + delta/fixed + optional mult */
+#define SIFT_PDIST_I64_DELTA_C		9	/* compact small/packed integer set: 1-byte hdr + optional varint(n) + delta/fixed + optional 2-bit mult */
+#define SIFT_PDIST_I64_COUNTED		10	/* the header of SIFT_PDIST_I64_DELTA_C, then each value (delta/fixed) followed by its exact multiplicity (varint) */
 #define SIFT_PDIST_MODE_MASK	UINT8_C(0x0F)
 #define SIFT_PDIST_SAT_TOUCHED	UINT8_C(0x40)	/* in-memory flag on mode: a saturated (>= 3) entry was subtracted */
 #define SIFT_PDIST_PATCHED		UINT8_C(0x80)	/* in-memory flag on mode: bytes live in SiftPreaggGran.dist */
@@ -571,7 +572,7 @@ static inline bool
 sift_pag_dist_integer(uint8 mode)
 {
 	return mode == SIFT_PDIST_I64_LIST || mode == SIFT_PDIST_I64_DELTA || mode == SIFT_PDIST_I64_FIXED ||
-		mode == SIFT_PDIST_INLINE_I64 || mode == SIFT_PDIST_I64_DELTA_C;
+		mode == SIFT_PDIST_INLINE_I64 || mode == SIFT_PDIST_I64_DELTA_C || mode == SIFT_PDIST_I64_COUNTED;
 }
 
 static inline bool
