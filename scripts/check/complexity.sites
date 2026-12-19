@@ -3,6 +3,7 @@ lookup-walk	src/agg/dim_cache.c	ent_find	400ba000f0761f77	One pass over resident
 lookup-walk	src/agg/join/raise_order.c	probe_raises_unsafe	395a84698eea47ed	Planner-time pass over at most SIFT_STAR_MAX_KEYS join keys per dimension.
 lookup-walk	src/agg/join/raise_order.c	probe_raises_unsafe	d58afa3f6767b77b	Planner-time pass over at most SIFT_STAR_MAX_DIMS dimensions.
 lookup-walk	src/bm25/estimate.c	memo_find	d55617b9d5184aae	One pass per planner estimate over cached estimates admitted by the cache budget.
+lookup-walk	src/col/f2/preagg/am.c	sift_preagg_request_lookup	d6d731c923e4227a	Indexed pg_depend scan over preagg indexes depending on this lookup journal.
 lookup-walk	src/col/f2/scope/twohop.c	probe_via	4fb19b10d14422b4	next_group advances the sorted cursor once per distinct group.
 lookup-walk	src/col/f2/tid/hash.c	sift_tid_hash_find	3964149294b2de9f	Validates O(1)-expected hits returned by one TID hash bucket lookup.
 lookup-walk	src/col/f2/tid/hash.c	sift_tid_hash_probe	343716212f097cc6	Probes O(1)-expected hits returned by one TID hash bucket lookup.

@@ -38,6 +38,7 @@ extern void sift_derived_restore_bases(Relation heap, Relation base, List *chang
 extern void sift_derived_renamed_base(Relation heap, Oid base);
 extern bool sift_derived_wants_restart(Relation index);
 extern void sift_derived_request(Relation index);
+extern void sift_derived_request_delayed(Relation index);
 extern void sift_derived_request_for_base(Relation base);
 extern void sift_derived_request_for_base_part(Relation base, SiftBaseChange change, uint64 dirty);
 extern void sift_derived_queue_change(Relation base, SiftBaseChange change, SubTransactionId sub, uint64 rows, bool journal);

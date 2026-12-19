@@ -242,7 +242,7 @@ refresh_for_edits(Relation rel)
 	if (rel->rd_rel->relam == sift_catalog()->scope_am)
 	{
 		if (sift_derived_wants_restart(rel))
-			sift_derived_request(rel);
+			sift_derived_request_delayed(rel);
 	}
 	else
 		(void) sift_f2_maint_request(rel, SIFT_MK_SCOPE_REFRESH, 0, NULL);

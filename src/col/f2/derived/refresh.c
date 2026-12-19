@@ -723,6 +723,11 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 	sift_f2s_lineage_consumer_end(lineage_consumer);
 	sift_horizon_read_unguard(base->rel, guarded);
 	if (changed && base->rel != NULL && ops->kind == SIFT_AM_SCOPE) sift_f2s_bridge_prune(base->rel);
+	if (populate && base->rel != NULL && header->derived_state == SIFT_DERIVED_READY &&
+		header->synced_base_manifest_version > 0 && (step == NULL || *step == SIFT_MSTEP_DONE))
+		sift_maint_rel_obs_note_synced(MyDatabaseId, RelationGetRelid(index),
+									   index->rd_locator.relNumber, base->rel->rd_locator.relNumber,
+									   header->synced_base_manifest_version);
 	if (info == NULL && step != NULL && *step != SIFT_MSTEP_BUSY && *step != SIFT_MSTEP_DEFERRED)
 		sift_maint_rel_obs_note_run(MyDatabaseId, RelationGetRelid(index), build->written_bytes,
 			(uint64) Max(0, (GetCurrentTimestamp() - refresh_start) / 1000), build->reused_batches, build->rebuilt_batches,

@@ -379,6 +379,43 @@ sift_maint_rel_obs_note_preagg(Oid db, Oid rel, uint64 scans, uint64 delta_rows,
 		sift_maint_obs_note_preagg(m, db, rel, scans, delta_rows, fallbacks);
 }
 
+void
+sift_maint_rel_obs_note_synced(Oid db, Oid rel, Oid index_relnum, Oid base_relnum, uint64 synced_ver)
+{
+	SiftMaintShmem *m = sift_maint_table();
+	SiftMaintRelObs *e;
+
+	if (m == NULL || !OidIsValid(db) || !OidIsValid(rel) || synced_ver == 0)
+		return;
+	sift_shm_lock(&m->lock);
+	e = rel_obs_find_locked(m, db, rel, true);
+	if (e->synced_index_relnum != index_relnum || e->synced_base_relnum != base_relnum ||
+		synced_ver > e->synced_base_ver)
+	{
+		e->synced_index_relnum = index_relnum;
+		e->synced_base_relnum = base_relnum;
+		e->synced_base_ver = synced_ver;
+	}
+	sift_shm_unlock(&m->lock);
+}
+
+uint64
+sift_maint_rel_obs_synced_ver(Oid db, Oid rel, Oid index_relnum, Oid base_relnum)
+{
+	SiftMaintShmem *m = sift_maint_table();
+	const SiftMaintRelObs *e;
+	uint64		ver = 0;
+
+	if (m == NULL || !OidIsValid(db) || !OidIsValid(rel))
+		return 0;
+	sift_shm_lock(&m->lock);
+	e = rel_obs_find_locked(m, db, rel, false);
+	if (e != NULL && e->synced_index_relnum == index_relnum && e->synced_base_relnum == base_relnum)
+		ver = e->synced_base_ver;
+	sift_shm_unlock(&m->lock);
+	return ver;
+}
+
 static const Oid rel_obs_types[11] = {
 	INT8OID, INT8OID, INT8OID, INT8OID, INT8OID, INT8OID, TEXTOID, TIMESTAMPTZOID, INT8OID, INT8OID, INT8OID
 };

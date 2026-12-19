@@ -29,6 +29,7 @@
 #include "core/granule_rows.h"
 #include "core/horizon.h"
 #include "core/inspect.h"
+#include "core/maint/sched.h"
 #include "core/maint/vacuum.h"
 #include "core/memtrack.h"
 #include "core/ops.h"
@@ -268,7 +269,7 @@ derived_dirty_summary(Relation heap, Relation index, const SiftColMetaPageData *
 	{
 		const SiftColMetaPageData bmeta = sift_col_meta_read(binding->rel);
 		const uint64 bver = bmeta.manifest_version;
-		const uint64 synced = ledger->header.synced_base_manifest_version;
+		uint64		synced = ledger->header.synced_base_manifest_version;
 		const uint64 gr = (uint64) Max(sift_f2_granule_rows(), 1);
 		const uint64 est_granules = bmeta.total_rows > 0 ? (bmeta.total_rows + gr - 1) / gr : 0;
 		const bool exact_budget =
@@ -276,6 +277,16 @@ derived_dirty_summary(Relation heap, Relation index, const SiftColMetaPageData *
 			bmeta.npartitions <= exact_diag_parts &&
 			est_granules <= exact_diag_links &&
 			!(ledger->v3 && ledger->validated.count > 0 && BlockNumberIsValid(ledger->validated.head));
+
+		if (state == SIFT_DERIVED_READY && synced > 0 && ledger->resume.src_gen == 0)
+		{
+			const uint64 obs_ver = sift_maint_rel_obs_synced_ver(MyDatabaseId, RelationGetRelid(index),
+																 index->rd_locator.relNumber,
+																 binding->rel->rd_locator.relNumber);
+
+			if (obs_ver > synced && obs_ver <= bver)
+				synced = obs_ver;
+		}
 
 		dirty.base_behind = bver > synced;
 		dirty.version_lag = bver > synced ? bver - synced : 0;
@@ -327,9 +338,7 @@ derived_dirty_summary(Relation heap, Relation index, const SiftColMetaPageData *
 			if (!dirty.base_behind && !dirty.resume_pending && !dirty.lookup_dirty &&
 				!dirty.lookup_unknown && !dirty.pairs_dirty)
 			{
-				dirty.col_delta_present =
-					sift_derived_track_col_delta(ops) &&
-					base_has_col_delta(binding->rel);
+				dirty.col_delta_present = base_has_col_delta(binding->rel);
 				if (!dirty.col_delta_present)
 				{
 					if (lplanner.ready)
@@ -415,11 +424,11 @@ derived_lag(Relation index, Relation heap, const SiftDerivedRecord *scope_root,
 							dirty->dirty_parts, dirty->dirty_granules, dirty->est_rewrite_bytes);
 		return NULL;
 	}
+	if (dirty->resume_pending)
+		return "Derived index has a partial refresh in progress";
 	if (dirty->base_behind)
 		return psprintf("Derived index is " UINT64_FORMAT " manifest version(s) behind its base",
 						dirty->version_lag);
-	if (dirty->resume_pending)
-		return "Derived index has a partial refresh in progress";
 	if (!scope && dirty->lookup_dirty)
 		return "Derived index is behind lookup changes";
 	if (scope && dirty->pairs_dirty)

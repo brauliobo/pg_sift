@@ -588,8 +588,11 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftMaintShmem
 		uint64		preagg_scans;
 		uint64		delta_rows_overlaid;
 		uint64		base_fallbacks;
+		uint64		synced_base_ver;
+		Oid			synced_index_relnum;
+		Oid			synced_base_relnum;
 		uint8		last_trigger;
-		uint8		pad[47];
+		uint8		pad[31];
 	}			rel_obs[SIFT_MAINT_REL_OBS];
 	SiftRing	rel_obs_next;
 	uint8		rel_obs_pad[PG_CACHE_LINE_SIZE - sizeof(uint32)];
@@ -861,6 +864,8 @@ extern void sift_maint_rel_obs_note_run(Oid db, Oid rel, uint64 bytes_written, u
 										uint64 reused_batches, uint64 rebuilt_batches, SiftDerivedTrigger trigger);
 extern void sift_maint_rel_obs_note_trigger(Oid db, Oid rel, SiftDerivedTrigger trigger);
 extern void sift_maint_rel_obs_note_preagg(Oid db, Oid rel, uint64 scans, uint64 delta_rows, uint64 fallbacks);
+extern void sift_maint_rel_obs_note_synced(Oid db, Oid rel, Oid index_relnum, Oid base_relnum, uint64 synced_ver);
+extern uint64 sift_maint_rel_obs_synced_ver(Oid db, Oid rel, Oid index_relnum, Oid base_relnum);
 /* The reason (and the SQLSTATE of an ERROR, 0 keeps the one noted) the step of a claim ended as it did; nothing when the claim is no longer the caller's */
 extern void sift_maint_note_skip(SiftMaintShmem *m, const SiftMaintClaim *claim, int pid, SiftMaintSkip why, uint32 sqlstate);
 extern void sift_maint_note_unsettled(SiftMaintShmem *m, const SiftMaintClaim *claim, int pid, uint64 horizon);

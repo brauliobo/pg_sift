@@ -26,6 +26,8 @@ sift_maint_refresh_merge(SiftRefreshPolicy prev, SiftRefreshPolicy next)
 		next.base = prev.base;
 	if (prev.trigger > 0 && prev.trigger < next.trigger)
 		next.trigger = prev.trigger;
+	if (next.delay_ms == 0 && next.trigger == 0 && prev.delay_ms > 0)
+		next.delay_ms = prev.delay_ms;
 	return next;
 }
 

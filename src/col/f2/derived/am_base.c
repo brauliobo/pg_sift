@@ -395,12 +395,12 @@ amvacuumcleanup(IndexVacuumInfo *info, IndexBulkDeleteResult *stats)
 			sift_subxact_warn_free(e, "derived index \"%s\" could not be checked during vacuum cleanup",
 								   RelationGetRelationName(index));
 			if (!sift_index_quarantined(index) && sift_derived_refresh_mode(index) == SIFT_DERIVED_ASYNC && sift_maint_here_available())
-				sift_derived_request(index);
+				sift_derived_request_delayed(index);
 		}
 		else if (ctx.needed)
 		{
 			if (sift_derived_refresh_mode(index) == SIFT_DERIVED_ASYNC && sift_maint_here_available())
-				sift_derived_request(index);
+				sift_derived_request_delayed(index);
 			else if (!sift_vacuum_defer(info, owed_refresh, NULL))
 			{
 				DerivedVacuumStepCtx sctx = {.indexoid = RelationGetRelid(index)};
@@ -667,6 +667,20 @@ derived_is_building(Relation index)
 		return false;
 	}
 	return ctx.building;
+}
+
+void
+sift_derived_request_delayed(Relation index)
+{
+	if (sift_derived_async_build(index) && derived_is_building(index))
+		sift_derived_request(index);
+	else if (sift_derived_refresh_mode(index) == SIFT_DERIVED_ASYNC)
+	{
+		SiftRefreshPolicy policy = sift_derived_policy(index, 0, 0);
+
+		policy.trigger = DBL_MAX;
+		sift_f2_queue_refresh(index, InvalidOid, policy);
+	}
 }
 
 static void

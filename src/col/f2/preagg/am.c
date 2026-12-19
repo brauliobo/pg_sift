@@ -366,7 +366,7 @@ sift_preagg_request_lookup(Relation journal)
 			sift_derived_refresh_mode(index) == SIFT_DERIVED_ASYNC)
 		{
 			sift_maint_rel_obs_note_trigger(MyDatabaseId, edge.rel, SIFT_DTRIG_LOOKUP_JOURNAL);
-			sift_derived_request(index);
+			sift_derived_request_delayed(index);
 		}
 		relation_close(index, AccessShareLock);
 	}

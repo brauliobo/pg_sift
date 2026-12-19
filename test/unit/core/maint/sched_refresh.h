@@ -228,6 +228,16 @@ test_refresh_post_claim_and_guards(void)
 	clock_now += 1;
 	SIFT_CHECK(sift_maint_claim(m, &host, 7, true, &c));
 
+	/* Zero-policy wake preserves an existing delay_ms on merge */
+	{
+		SiftRefreshPolicy merged = sift_maint_refresh_merge((SiftRefreshPolicy) {4, DBL_MAX, 500},
+															(SiftRefreshPolicy) {0, 0, 0});
+
+		SIFT_CHECKF(merged.delay_ms == 500 && merged.dirty == 4 && merged.trigger == 0,
+					"zero-policy wake preserves delay_ms: delay=%d dirty=%llu trigger=%g",
+					merged.delay_ms, (unsigned long long) merged.dirty, merged.trigger);
+	}
+
 	/* Post-claim finite + DBL_MAX crossing threshold reruns immediately on DONE */
 	r = refresh_req(7, 20, 4, 10, 500);
 	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_COALESCED);

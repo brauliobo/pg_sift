@@ -595,7 +595,7 @@ retry_manifest:;
 			goto retry_manifest;
 		}
 		if (owner != rel)
-			sift_derived_request(owner);
+			sift_derived_request_delayed(owner);
 		else
 			(void) sift_f2_maint_request_tier(rel, SIFT_MK_SCOPE_REFRESH, SIFT_TIER_P1, 0, NULL);
 		if (missing != 0)
@@ -604,7 +604,7 @@ retry_manifest:;
 	if (live && p->bridged)
 	{
 		if (owner != rel)
-			sift_derived_request(owner);
+			sift_derived_request_delayed(owner);
 		else
 			(void) sift_f2_maint_request_tier(rel, SIFT_MK_SCOPE_REFRESH, SIFT_TIER_P1, 0, NULL);
 	}
