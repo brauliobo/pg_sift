@@ -815,8 +815,11 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 		}
 		if (r == SIFT_MSTEP_DONE && !shrink.standby_skipped && sift_fsm_stats_fast(rel).struct_pending_blocks > 0)
 		{
+			SiftFsmQuarantinePeek peek;
+
 			sift_fsm_reclaim_maintenance(rel);
-			if (sift_fsm_stats_fast(rel).struct_pending_blocks > 0)
+			peek = sift_fsm_quarantine_peek(rel);
+			if (peek.struct_pending_blocks > 0 && !peek.struct_reader_blocked && !peek.struct_replay_blocked)
 				r = SIFT_MSTEP_DEFERRED;
 		}
 	}
