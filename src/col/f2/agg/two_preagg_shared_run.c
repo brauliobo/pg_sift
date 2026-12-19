@@ -151,12 +151,12 @@ month_plans_equal(const TwoPreaggCtx *a, const TwoPreaggCtx *b)
 }
 
 static bool
-shared_disable_deferred(TwoSharedScan *sh)
+shared_disable_deferred(TwoSharedScan *sh, bool any_partial)
 {
 	sh->deferred_stream = false;
 	for (int k = 0; k < sh->narms; k++)
 		sh->ctxs[k].allow_partial_month = false;
-	if (sh->cov != NULL && sh->cov->any_uncovered)
+	if (any_partial || (sh->cov != NULL && sh->cov->any_uncovered))
 	{
 		sh->bailed_all = true;
 		return false;
@@ -171,6 +171,7 @@ shared_try_whole_part(void *arg, const SiftF2GranOffer *o)
 	bool		all_ok = true;
 	int			first_ok = -1;
 	bool		same_cov = true;
+	bool		any_partial = false;
 
 	if (sh->bailed_all)
 		return false;
@@ -185,6 +186,7 @@ shared_try_whole_part(void *arg, const SiftF2GranOffer *o)
 				first_ok = i;
 			else if (!month_plans_equal(&sh->ctxs[first_ok], &sh->ctxs[i]))
 				same_cov = false;
+			any_partial |= sh->ctxs[i].gran_partial;
 			arm_whole_add(sh, i, o->desc->part_gen);
 		}
 		else
@@ -211,7 +213,7 @@ shared_try_whole_part(void *arg, const SiftF2GranOffer *o)
 			if (!whole)
 				sh->cov->any_uncovered = true;
 		}
-		else if (!shared_disable_deferred(sh))
+		else if (!shared_disable_deferred(sh, any_partial))
 			return false;
 	}
 	return all_ok;
@@ -226,6 +228,7 @@ shared_try_granule(void *arg, const SiftF2GranOffer *o)
 				n_ok = 0,
 				first_ok = -1;
 	bool		same_cov = true;
+	bool		any_partial = false;
 
 	two_preagg_shared_reset_cache(sh);
 	for (int i = 0; i < sh->narms; i++)
@@ -249,6 +252,7 @@ shared_try_granule(void *arg, const SiftF2GranOffer *o)
 				first_ok = i;
 			else if (!month_plans_equal(&sh->ctxs[first_ok], &sh->ctxs[i]))
 				same_cov = false;
+			any_partial |= sh->ctxs[i].gran_partial;
 		}
 		else if (sh->cov != NULL && sh->allow_bail_all && sh->ctxs[i].gran_data_rejected &&
 				 !sh->cov->any_covered)
@@ -281,7 +285,7 @@ shared_try_granule(void *arg, const SiftF2GranOffer *o)
 				sh->cov->any_uncovered = true;
 			return true;
 		}
-		if (!shared_disable_deferred(sh))
+		if (!shared_disable_deferred(sh, any_partial))
 			return false;
 	}
 	return lead_ok;
@@ -319,7 +323,7 @@ shared_probe_granule_cb(void *arg, const SiftF2GranOffer *o)
 		}
 	}
 	if (any_bailed)
-		shared_disable_deferred(sh);
+		shared_disable_deferred(sh, false);
 	if (any_data_bail && sh->cov != NULL)
 	{
 		for (int i = 0; i < sh->narms; i++)

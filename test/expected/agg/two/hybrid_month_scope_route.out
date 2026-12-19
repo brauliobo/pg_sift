@@ -91,7 +91,7 @@ CREATE TEMP TABLE results(
     raw int NOT NULL,
     stored int NOT NULL
 );
-CREATE PROCEDURE pg_temp.probe(stage text, dim_expr text, runs int DEFAULT 1) LANGUAGE plpgsql AS $$
+CREATE PROCEDURE pg_temp.probe(stage text, dim_expr text, runs int DEFAULT 1, force bool DEFAULT false) LANGUAGE plpgsql AS $$
 DECLARE
     q text := format($q$
         WITH chosen AS MATERIALIZED (
@@ -159,6 +159,7 @@ BEGIN
     SET LOCAL sift.enable_agg = on;
     SET LOCAL sift.enable_scan = on;
     SET LOCAL sift.enable_col_scan = on;
+    PERFORM set_config('sift.agg_force', CASE WHEN force THEN 'on' ELSE 'off' END, true);
     EXECUTE 'PREPARE candidate AS ' || q;
     FOR k IN 1..runs LOOP
         EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) EXECUTE candidate' INTO j;
@@ -166,6 +167,7 @@ BEGIN
     EXECUTE 'CREATE TEMP TABLE got AS EXECUTE candidate';
     DEALLOCATE candidate;
 
+    SET LOCAL sift.agg_force = off;
     SET LOCAL sift.enable_agg = off;
     SET LOCAL sift.enable_scan = off;
     SET LOCAL sift.enable_col_scan = off;
@@ -214,25 +216,27 @@ SELECT sift.maintain('facts_col') IS NOT NULL AS col_maintained,
 (1 row)
 
 CALL pg_temp.probe('after_del_62d', 'jsonb_build_object(''region'', e.region)');
+CALL pg_temp.probe('after_del_62d_force', 'jsonb_build_object(''region'', e.region)', 1, true);
 SELECT r.stage,
        r.diff = 0 AS parity_ok,
        r.routed,
        r.streamed = 3 AS streamed_ok,
-       CASE WHEN r.stage = 'segment_62d' THEN r.stored_arms = 0 ELSE r.stored_arms = 3 END AS stored_arms_ok,
-       CASE WHEN r.stage = 'segment_62d' THEN r.stored = 0 ELSE r.stored > 0 END AS stored_grans_ok,
+       CASE WHEN r.stage IN ('segment_62d', 'after_del_62d_force') THEN r.stored_arms = 0 ELSE r.stored_arms = 3 END AS stored_arms_ok,
+       CASE WHEN r.stage = 'segment_62d' THEN r.stored = 0 WHEN r.stage = 'after_del_62d_force' THEN true ELSE r.stored > 0 END AS stored_grans_ok,
        r.raw > 0 AND r.raw <= (SELECT raw FROM results WHERE stage = 'total_62d') AS single_pass_raw_ok
 FROM results r
 ORDER BY r.stage;
-       stage       | parity_ok | routed | streamed_ok | stored_arms_ok | stored_grans_ok | single_pass_raw_ok 
--------------------+-----------+--------+-------------+----------------+-----------------+--------------------
- after_del_62d     | t         | t      | t           | t              | t               | t
- region_62d        | t         | t      | t           | t              | t               | t
- region_62d_rescan | t         | t      | t           | t              | t               | t
- segment_62d       | t         | t      | t           | t              | t               | t
- total_62d         | t         | t      | t           | t              | t               | t
-(5 rows)
+        stage        | parity_ok | routed | streamed_ok | stored_arms_ok | stored_grans_ok | single_pass_raw_ok 
+---------------------+-----------+--------+-------------+----------------+-----------------+--------------------
+ after_del_62d       | t         | t      | t           | t              | t               | t
+ after_del_62d_force | t         | t      | t           | t              | t               | t
+ region_62d          | t         | t      | t           | t              | t               | t
+ region_62d_rescan   | t         | t      | t           | t              | t               | t
+ segment_62d         | t         | t      | t           | t              | t               | t
+ total_62d           | t         | t      | t           | t              | t               | t
+(6 rows)
 
 DROP SCHEMA two_hybrid_scope CASCADE;
 RESET search_path;
 DROP TABLE results;
-DROP PROCEDURE pg_temp.probe(text, text, int);
+DROP PROCEDURE pg_temp.probe(text, text, int, bool);
