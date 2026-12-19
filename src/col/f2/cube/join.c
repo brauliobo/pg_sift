@@ -251,39 +251,49 @@ ensure_refs(NodeLoaded *nl, const NodeSrc *ns, const SiftJoinSrc *s, SiftJoinRef
 	nl->refs_decoded = true;
 }
 
-/* Read one L1 node's contiguous block [ref_off .. block_end) once into nl */
+/* Read one L1 node's contiguous block [ref_off .. block_end) once into nl: the block a refresh patched it into, else its stored one */
 static void
 load_node(NodeLoaded *nl, const NodeSrc *ns, const SiftJoinSrc *s, bool need_refs, SiftJoinRefFn ref_fn, void *ref_arg)
 {
-	const SiftScopeL1Node *nd = &ns->nd;
-	const uint32 old_base = (nd->flags & SIFT_L1_REL_OFF) != 0 ? 0 : nd->ref_off;
-	const uint64 blk_off = sift_scope_l1_base(ns->meta, nd);
-	uint64		bend = sift_block_end(nd);
-	uint32		blen;
+	const SiftKeyNodeRec *patched = s->patched_nodes != NULL && s->patched_nodes[ns->idx].block != NULL ? &s->patched_nodes[ns->idx] : NULL;
 
-	SIFT_INVARIANT(bend >= old_base && bend - old_base <= UINT32_MAX, "scope join: level-1 block length overflows");
-	blen = (uint32) (bend - old_base);
-	if (ns->meta->l1.p != NULL)
+	if (patched != NULL)
 	{
-		SIFT_INVARIANT(sift_scope_bytes_fit(&ns->meta->l1, blk_off, blen), "scope join: level-1 block outside section");
-		nl->blk = ns->meta->l1.p + blk_off;
+		nl->blk = patched->block;
+		nl->blk_len = patched->block_len;
 	}
 	else
 	{
-		if (blen > nl->buf_cap)
-		{
-			uint32		ncap = nl->buf_cap == 0 ? 4096 : nl->buf_cap;
+		const SiftScopeL1Node *nd = &ns->nd;
+		const uint32 old_base = (nd->flags & SIFT_L1_REL_OFF) != 0 ? 0 : nd->ref_off;
+		const uint64 blk_off = sift_scope_l1_base(ns->meta, nd);
+		const uint64 bend = sift_block_end(nd);
+		uint32		blen;
 
-			while (ncap < blen)
-				ncap = ncap > UINT32_MAX / 2 ? blen : ncap * 2;
-			nl->buf = nl->buf == NULL ? palloc(ncap) : repalloc(nl->buf, ncap);
-			nl->buf_cap = ncap;
+		SIFT_INVARIANT(bend >= old_base && bend - old_base <= UINT32_MAX, "scope join: level-1 block length overflows");
+		blen = (uint32) (bend - old_base);
+		if (ns->meta->l1.p != NULL)
+		{
+			SIFT_INVARIANT(sift_scope_bytes_fit(&ns->meta->l1, blk_off, blen), "scope join: level-1 block outside section");
+			nl->blk = ns->meta->l1.p + blk_off;
 		}
-		if (blen > 0)
-			sift_scope_bytes_read(&ns->meta->l1, blk_off, blen, nl->buf);
-		nl->blk = nl->buf;
+		else
+		{
+			if (blen > nl->buf_cap)
+			{
+				uint32		ncap = nl->buf_cap == 0 ? 4096 : nl->buf_cap;
+
+				while (ncap < blen)
+					ncap = ncap > UINT32_MAX / 2 ? blen : ncap * 2;
+				nl->buf = nl->buf == NULL ? palloc(ncap) : repalloc(nl->buf, ncap);
+				nl->buf_cap = ncap;
+			}
+			if (blen > 0)
+				sift_scope_bytes_read(&ns->meta->l1, blk_off, blen, nl->buf);
+			nl->blk = nl->buf;
+		}
+		nl->blk_len = blen;
 	}
-	nl->blk_len = blen;
 	nl->refs_decoded = false;
 	nl->valid = true;
 	if (need_refs)
@@ -747,11 +757,11 @@ sift_join_key_stream(SiftEmitStream *st, const SiftScopeBuildSpec *spec, int64 k
 		for (uint32 i = 0; src[s].root != NULL && i < src[s].root->l1_count; i++)
 			if (src[s].dirty_node == NULL || !src[s].dirty_node[i])
 			{
-				const SiftScopeL1Node nd = (src[s].patched_nodes != NULL && src[s].patched_nodes[i].block != NULL)
-					? src[s].patched_nodes[i].node
-					: *sift_scope_node_at(src[s].meta, src[s].root->l1_first + i, &(SiftScopeL1Node) {0});
+				const SiftScopeL1Node *stored = sift_scope_node_at(src[s].meta, src[s].root->l1_first + i, &(SiftScopeL1Node) {0});
+				const bool	patched = src[s].patched_nodes != NULL && src[s].patched_nodes[i].block != NULL;
 
-				ns[n++] = (NodeSrc) {src[s].meta, nd, s, i, sift_scope_node_part_id(src[s].meta, &nd)};
+				ns[n++] = (NodeSrc) {src[s].meta, patched ? src[s].patched_nodes[i].node : *stored, s, i,
+					sift_scope_node_part_id(src[s].meta, stored)};
 			}
 	if (n == 0)
 	{
@@ -784,13 +794,6 @@ sift_join_key_stream(SiftEmitStream *st, const SiftScopeBuildSpec *spec, int64 k
 		{
 			swap_loaded(&cur, &next);
 			next.valid = false;
-		}
-		else if (patched)
-		{
-			cur.blk = s->patched_nodes[ns[i].idx].block;
-			cur.blk_len = s->patched_nodes[ns[i].idx].block_len;
-			cur.refs_decoded = false;
-			cur.valid = true;
 		}
 		else
 			load_node(&cur, &ns[i], s, false, ref_fn, ref_arg);
@@ -868,7 +871,7 @@ sift_join_key_stream(SiftEmitStream *st, const SiftScopeBuildSpec *spec, int64 k
 
 			for (uint32 i = 0; i < n; i++)
 			{
-				const uint64 pid = sift_scope_node_part_id(ns[i].meta, &ns[i].nd);
+				const uint64 pid = ns[i].part_id;
 
 				if (pid == 0)
 					continue;
