@@ -93,7 +93,7 @@ def s_step(w, i: int) -> str:
     one = ('DELETE FROM {r} WHERE pid IN ({p}, {q}); INSERT INTO {r} VALUES ({p}, {p})',
            'UPDATE {r} SET pid = CASE WHEN pid > 1000 THEN pid - 1000 ELSE pid + 1000 END WHERE pid IN ({p}, {q})',
            'INSERT INTO {c} SELECT {k} + g, g % 2, pid, pid, g, {k} % 100 FROM {r}, generate_series(0, 3) g WHERE pid IN ({p}, {q})')[i % 3]
-    return 'BEGIN; ' + '; '.join(one.format(r=r, c=c, p=p, q=p + 1000, k=k * 4) for r, c in (('sr', 'sp'), ('sr_tw', 'sp_tw'))) + '; COMMIT'
+    return 'BEGIN; LOCK TABLE sp IN ROW EXCLUSIVE MODE; ' + '; '.join(one.format(r=r, c=c, p=p, q=p + 1000, k=k * 4) for r, c in (('sr', 'sp'), ('sr_tw', 'sp_tw'))) + '; COMMIT'
 
 
 def s_setup() -> str:
