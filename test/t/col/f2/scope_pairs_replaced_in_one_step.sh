@@ -6,7 +6,7 @@
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 if [[ ${SIFT_FORMAT:-2} == 1 || -z ${SIFT_TESTING:-} ]]; then echo '1..0 # SKIP Format 2 testing only'; exit 0; fi
 . "${SIFT_REPO:?}/test/t/lib/scope_delta.bash"
-plan 2
+plan 4
 node_init onestep 0 "autovacuum = off
 sift.async_maintenance = off
 max_parallel_workers_per_gather = 0
@@ -57,10 +57,26 @@ INSERT INTO links SELECT m,16+(m+g)%16,true FROM generate_series(1,16384) m,gene
 SELECT 'first',* FROM pg_temp.first_step();
 SELECT 'replaced',pg_temp.drain()<40,(SELECT full_builds FROM sift._test_f2_scope_refresh_stats(false));
 SELECT 'parity',pg_temp.parity(),(SELECT count(*) FROM sift.check('rollup',true));
+SET sift.test_limits='f2_granule_rows=8';
+INSERT INTO facts SELECT i%16384+1,date '2025-03-01'+i%7,i%5,'v'||i%250,'v'||i%10,'v'||i%8,i%17,i%19,jsonb_build_object('p',i%7,'q',i%9)
+ FROM generate_series(32769,81920) i;
+SELECT 'fine',pg_temp.drain()<40;
+TRUNCATE links;
+INSERT INTO links SELECT m,(m+g)%16,true FROM generate_series(1,16384) m,generate_series(0,3) g;
+SET maintenance_work_mem='1MB';
+SELECT sift._test_mem_highwater(true) IS NOT NULL;
+SELECT 'bounded',s.more,(SELECT coalesce(bool_and(peak<=budget),true) FROM sift._test_mem_highwater() WHERE scope='scope_refresh' AND begins>0),
+ (SELECT max(peak) FROM sift._test_mem_highwater() WHERE scope='scope_refresh' AND begins>0)
+ FROM pg_temp.step('rollup',10,0) s;
+RESET maintenance_work_mem;
+SELECT 'reparity',pg_temp.drain()<40,pg_temp.parity(),(SELECT count(*) FROM sift.check('rollup',true));
 SQL
 } | sql onestep 2>&1) || { diag "$out"; bail "pair replacement failed"; }
 while read -r line; do diag "$line"; done <<<"$out"
 check "one step reconciles the replaced pairs of every member without a full build" \
 	awk -F'|' '$1=="first" {a=($2==16384 && $3==0)} $1=="replaced" {b=($2=="t" && $3==0)} END {exit !(a && b)}' <<<"$out"
 check "every key reads as plain PostgreSQL with a clean check" grep -qx 'parity|0|0' <<<"$out"
+check "a step that reconciles part of a replacement over fine granules under a 1 MB maintenance_work_mem ends within it" \
+	awk -F'|' '$1=="bounded" {ok=($2=="t" && $3=="t")} END {exit !ok}' <<<"$out"
+check "the rest of that replacement reads as plain PostgreSQL with a clean check" grep -qx 'reparity|t|0|0' <<<"$out"
 finish

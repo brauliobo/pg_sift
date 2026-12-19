@@ -136,11 +136,13 @@ refresh_manifest_partition(Relation rel, SiftF2ScopeParts *p, const SiftScopeMet
 	pfree(parts);
 }
 
-/* The parts of the manifest where the summary numbers their granules: the ones it names at their bases, the new ones after its last */
+/* The parts of the manifest where the summary numbers their granules: the ones it names at their bases, the new ones after its last,
+ * in a context of their own that refresh_parts_free deletes */
 static SiftF2ScopeParts *
 refresh_parts(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *cfg, Snapshot snap,
 			  SiftScopePairMap *pm, const SiftManifestRead *mr, const SiftScopeMeta *old, const SiftF2PartDiff *diff)
 {
+	MemoryContext caller = MemoryContextSwitchTo(sift_mem_allocset_create(CurrentMemoryContext, "scope refresh parts"));
 	const int	slot_cap = sift_f2s_parts_in_manifest(mr) + (int) old->hdr.nparts + (diff != NULL ? (int) diff->nadded : 0);
 	SiftF2ScopeParts *p = sift_f2s_parts_new(rel, store, heap, cfg, snap, pm, slot_cap);
 	uint64		next = old->hdr.total_granules;
@@ -225,7 +227,15 @@ refresh_parts(Relation heap, Relation rel, SiftF2Store *store, const SiftF2Scope
 	}
 	if (mr_dirty != NULL) pfree(mr_dirty);
 	if (is_v3) sift_f2s_v3_runs_free(&v3_idx);
+	MemoryContextSwitchTo(caller);
 	return p;
+}
+
+/* The parts, their slots and every granule directory, map and zone the rewrite read through them */
+static void
+refresh_parts_free(SiftF2ScopeParts *p)
+{
+	sift_mem_delete_release(GetMemoryChunkContext(p));
 }
 
 static bool
@@ -405,7 +415,7 @@ refresh_write_budgeted(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 		{
 			note_fallback_reason(fallback_reason_out, "maps_append");
 			sift_spm_free(pm);
-			if (p->gcx != NULL) MemoryContextDelete(p->gcx);
+			refresh_parts_free(p);
 			return false;
 		}
 		if (old->map_meas.n > had_maps)
@@ -417,7 +427,7 @@ refresh_write_budgeted(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 		{
 			note_fallback_reason(fallback_reason_out, "dims_append");
 			sift_spm_free(pm);
-			if (p->gcx != NULL) MemoryContextDelete(p->gcx);
+			refresh_parts_free(p);
 			return false;
 		}
 	}
@@ -448,7 +458,7 @@ refresh_write_budgeted(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 		chunk_dirty = refresh_object(old, &spec, pm, diff, changed, &src, NULL);
 		sift_f2s_obj_close(&rebuilt);
 		sift_spm_free(pm);
-		if (p->gcx != NULL) MemoryContextDelete(p->gcx);
+		refresh_parts_free(p);
 		if (defer_rebuild)
 		{
 			const char *dreason = defer_reason != NULL ? defer_reason : "defer_rebuild";
