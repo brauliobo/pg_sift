@@ -378,15 +378,13 @@ PG_FUNCTION_INFO_V1(sift_test_f2_scope_compact_bridged);
 Datum
 sift_test_f2_scope_compact_bridged(PG_FUNCTION_ARGS)
 {
-	Relation	rel = f2t_open_index(fcinfo, ShareUpdateExclusiveLock);
-	ArrayType  *a = PG_GETARG_ARRAYTYPE_P(3);
-	int			ng = ArrayGetNItems(ARR_NDIM(a), ARR_DIMS(a));
-	uint64	   *gens = palloc(Max(ng, 1) * sizeof(*gens));
+	Relation	rel = f2t_open_col_index(fcinfo, ShareUpdateExclusiveLock);
+	int			ng;
+	uint64	   *gens = f2t_compact_gens(rel, fcinfo, &ng);
 	uint8		lo[SIFT_BOUND_BYTES];
 	SiftCompactResult res;
 	bool		done;
 
-	memcpy(gens, ARR_DATA_PTR(a), (Size) ng * sizeof(*gens));
 	done = sift_partition_compact_opts(rel, (uint64) PG_GETARG_INT64(1), f2t_arg_bound(fcinfo, 2, lo),
 									   gens, ng, &sift_f2_rel(rel)->spec, sift_f2_rel_cut(sift_f2_rel(rel)),
 									   sift_horizon(rel), SIFT_COMPACT_TRY_JOIN, false, false, true, &res);

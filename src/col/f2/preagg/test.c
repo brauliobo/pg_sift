@@ -682,19 +682,17 @@ sift_test_f2_compact(PG_FUNCTION_ARGS)
 {
 	Relation	rel = f2t_open_index(fcinfo, RowExclusiveLock);
 	uint8		lo[SIFT_BOUND_BYTES];
-	ArrayType  *a = PG_GETARG_ARRAYTYPE_P(3);
-	int			ng = ArrayGetNItems(ARR_NDIM(a), ARR_DIMS(a));
-	uint64	   *gens = palloc(Max(ng, 1) * sizeof(uint64));
-	bool		f2 = sift_col_is_index(rel) && sift_col_format_major(rel) == SIFT_FORMAT2_MAJOR;
-	SiftPartSpec spec = f2 ? sift_f2_rel(rel)->spec : f2t_spec(PG_GETARG_BOOL(4));
+	int			ng;
+	uint64	   *gens = f2t_compact_gens(rel, fcinfo, &ng);
+	bool		f2 = sift_col_is_index(rel);
+	SiftPartSpec spec = f2 ? sift_f2_rel(rel)->spec : f2t_spec(PG_NARGS() >= 5 && !PG_ARGISNULL(4) && PG_GETARG_BOOL(4));
 	const SiftCompactFold *fold = sift_compact_fold;
 	SiftCompactResult res;
 	bool		done;
 	Datum		v[13];
 	bool		nl[13] = {0};
 
-	memcpy(gens, ARR_DATA_PTR(a), ng * sizeof(*gens));
-	sift_compact_dict_remap = PG_NARGS() < 6 || PG_GETARG_BOOL(5);
+	sift_compact_dict_remap = PG_NARGS() < 6 || PG_ARGISNULL(5) || PG_GETARG_BOOL(5);
 	/* a relation of the test access method has no column-delta chain, and the leaves of the synthetic spec are not those of a store the fold could read */
 	if (!f2)
 		sift_compact_fold = NULL;
@@ -736,22 +734,25 @@ sift_test_f2_compact(PG_FUNCTION_ARGS)
 Datum
 sift_test_f2_compact_racing(PG_FUNCTION_ARGS)
 {
-	Relation	rel = f2t_open_index(fcinfo, RowExclusiveLock);
+	Relation	rel = f2t_open_col_index(fcinfo, RowExclusiveLock);
 	uint8		lo[SIFT_BOUND_BYTES];
-	ArrayType  *a = PG_GETARG_ARRAYTYPE_P(3);
-	int			ng = ArrayGetNItems(ARR_NDIM(a), ARR_DIMS(a));
-	uint64	   *gens = palloc(Max(ng, 1) * sizeof(uint64));
+	int			ng;
+	uint64	   *gens = f2t_compact_gens(rel, fcinfo, &ng);
 	SiftCompactResult res;
 	int			workers = sift_vacuum_parallel_workers;
 	bool volatile done = false;
 
-	memcpy(gens, ARR_DATA_PTR(a), ng * sizeof(*gens));
+	f2t_require_nonnull(fcinfo, 4, "deleted_meanwhile");
 	f2t_arg_bound(fcinfo, 2, lo);
-	if (PG_NARGS() > 5 && PG_GETARG_BOOL(5))
+	if (PG_NARGS() > 5 && !PG_ARGISNULL(5) && PG_GETARG_BOOL(5))
+	{
+		if (ng == 0)
+			ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("sift: generations array must not be empty")));
 		sift_compact_test_delete_aborted(rel, PG_GETARG_INT64(1), lo, gens[0], &sift_f2_rel(rel)->spec, PG_GETARG_INT32(4));
+	}
 	sift_test_compact_delete = PG_GETARG_INT32(4);
-	sift_test_compact_delete_xid = PG_NARGS() > 6 && PG_GETARG_BOOL(6);
-	sift_vacuum_parallel_workers = PG_NARGS() > 7 ? PG_GETARG_INT32(7) : workers;
+	sift_test_compact_delete_xid = PG_NARGS() > 6 && !PG_ARGISNULL(6) && PG_GETARG_BOOL(6);
+	sift_vacuum_parallel_workers = (PG_NARGS() > 7 && !PG_ARGISNULL(7)) ? PG_GETARG_INT32(7) : workers;
 	PG_TRY();
 	{
 		done = sift_partition_compact_opts(rel, PG_GETARG_INT64(1), lo, gens, ng, &sift_f2_rel(rel)->spec,

@@ -52,7 +52,26 @@ extern uint32 f2t_xmin_of(int64 arg);
 extern void f2t_key(int64 v, uint8 *out);
 extern void f2t_check_compact_locks(Relation rel, uint64 part_id);
 extern const uint8 *f2t_arg_bound(FunctionCallInfo fcinfo, int n, uint8 *buf);
+extern uint64 *f2t_arg_gens(FunctionCallInfo fcinfo, int argno, int *ng);
 extern uint16 *f2t_dir_rows(Relation rel, const SiftPart *p);
+
+static inline void
+f2t_require_nonnull(FunctionCallInfo fcinfo, int argno, const char *what)
+{
+	if (PG_ARGISNULL(argno))
+		ereport(ERROR, (errcode(ERRCODE_NULL_VALUE_NOT_ALLOWED), errmsg("sift: %s must not be null", what)));
+}
+
+static inline uint64 *
+f2t_compact_gens(Relation rel, FunctionCallInfo fcinfo, int *ng)
+{
+	if (sift_col_is_index(rel) && sift_col_format_major(rel) != SIFT_FORMAT2_MAJOR)
+		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+						errmsg("sift_col index \"%s\" is not in format major 2", RelationGetRelationName(rel)),
+						errhint("Run REINDEX INDEX to rebuild it in format major 2.")));
+	f2t_require_nonnull(fcinfo, 1, "part_id");
+	return f2t_arg_gens(fcinfo, 3, ng);
+}
 
 #endif							/* SIFT_TESTING */
 #endif							/* SIFT_COL_F2_TEST_INT_H */

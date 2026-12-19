@@ -88,12 +88,23 @@ const uint8 *
 f2t_arg_bound(FunctionCallInfo fcinfo, int n, uint8 *buf)
 {
 	if (PG_ARGISNULL(n))
-	{
-		memset(buf, 0, SIFT_BOUND_BYTES);
-		return buf;
-	}
+		return memset(buf, 0, SIFT_BOUND_BYTES);
 	f2t_key(PG_GETARG_INT64(n), buf);
 	return buf;
+}
+
+uint64 *
+f2t_arg_gens(FunctionCallInfo fcinfo, int argno, int *ng)
+{
+	ArrayType  *a = (f2t_require_nonnull(fcinfo, argno, "generations array"), PG_GETARG_ARRAYTYPE_P(argno));
+	int			n = ArrayGetNItems(ARR_NDIM(a), ARR_DIMS(a));
+	uint64	   *gens = palloc(Max(n, 1) * sizeof(*gens));
+
+	if (array_contains_nulls(a))
+		ereport(ERROR, (errcode(ERRCODE_NULL_VALUE_NOT_ALLOWED), errmsg("sift: generations array must not contain nulls")));
+	if (n > 0)
+		memcpy(gens, ARR_DATA_PTR(a), (Size) n * sizeof(*gens));
+	return (*ng = n, gens);
 }
 
 Relation
@@ -108,16 +119,14 @@ f2t_open_index(FunctionCallInfo fcinfo, int lockmode)
 Relation
 f2t_open_col_index(FunctionCallInfo fcinfo, int lockmode)
 {
-	Relation	rel;
+	Relation	rel = (sift_inspect_expect(sift_rel_must_exist(PG_GETARG_OID(0)), "sift_col", NULL), f2t_open_index(fcinfo, lockmode));
 
-	sift_inspect_expect(sift_rel_must_exist(PG_GETARG_OID(0)), "sift_col", NULL);
-	rel = f2t_open_index(fcinfo, lockmode);
 	if (sift_meta_resolve_major(rel) != SIFT_FORMAT2_MAJOR)
 	{
+		const char *name = pstrdup(RelationGetRelationName(rel));
+
 		relation_close(rel, lockmode);
-		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-						errmsg("sift_col index \"%s\" is not in format major 2",
-							   RelationGetRelationName(rel))));
+		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("sift_col index \"%s\" is not in format major 2", name)));
 	}
 	return rel;
 }
