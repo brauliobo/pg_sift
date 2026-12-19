@@ -16,6 +16,7 @@
 #include "col/api/journal.h"
 #include "col/f2/f2.h"
 #include "col/f2/lookup/decl.h"
+#include "col/f2/scope/budget.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/l0/stage.h"
 #include "col/f2/part/vis.h"
@@ -257,17 +258,24 @@ typedef struct ScopeWatermark
 
 static ScopeWatermark watermark;
 
+static void
+journal_stamps(Relation rel, int ord, const SiftScopeMeta *m, SiftConnStamp *stamp)
+{
+	const ScopeChunkReader *reader = m->chunk_reader;
+
+	if (reader != NULL && watermark.gen == reader->part->hdr.part_gen && RelFileLocatorEquals(watermark.locator, rel->rd_locator))
+		memcpy(stamp, watermark.stamp, sizeof(watermark.stamp));
+	else
+		for (int j = 0; j < sift_scope_njournals(sift_scope_specs(rel)->s[ord]); j++)
+			memcpy(&stamp[j], m->hdr.stamps[j].raw, sizeof(SiftConnStamp));
+}
+
 static SiftConnWhy
 pair_changes(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap, uint32 cap, const int64 *keys, uint32 nkeys, SiftKeyMap *km, SiftConnKeys *changed)
 {
 	SiftConnStamp stamp[SIFT_SCOPE_JOURNALS] = {0};
-	const ScopeChunkReader *reader = m->chunk_reader;
 
-	if (reader != NULL && watermark.gen == reader->part->hdr.part_gen && RelFileLocatorEquals(watermark.locator, rel->rd_locator))
-		memcpy(stamp, watermark.stamp, sizeof(stamp));
-	else
-		for (int j = 0; j < sift_scope_njournals(sift_scope_specs(rel)->s[ord]); j++)
-			memcpy(&stamp[j], m->hdr.stamps[j].raw, sizeof(SiftConnStamp));
+	journal_stamps(rel, ord, m, stamp);
 	/* sift_scope_changed vouches every journal inside sift_conn_changed_by before walking it */
 	return sift_scope_changed(rel, ord, stamp, snap, cap, nkeys > 0 && journal_tags_keys(rel, ord) ? keys : NULL, nkeys, km, changed);
 }
@@ -306,7 +314,7 @@ sift_f2s_pair_edits(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap
 			changed.keys[n++] = changed.keys[i];
 	if (n >= SIFT_SCOPE_DUE_PAIR_EDITS)
 	{
-		if (rel->rd_rel->relam == sift_catalog()->scope_am && sift_f2s_pair_journals_current(rel, ord, m, snap))
+		if (rel->rd_rel->relam == sift_catalog()->scope_am && sift_f2s_pair_journals_current(rel, ord, m, snap, false))
 			return true;
 		refresh_for_edits(rel);
 	}
@@ -415,15 +423,121 @@ sift_f2s_changed_pairs_open(Relation owner, Relation heap, int ord, const SiftSc
 	return edits;
 }
 
-bool
-sift_f2s_refresh_edits(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap, uint32 cap,
-					   SiftConnKeys *changed, SiftScopePairMap **edits, bool allow_write, const char **fallback_out)
+/*
+ * The pair changes of one summary under one snapshot, as the check that a refresh is due found them. The refresh of the same transaction takes
+ * them instead of reading the journals, probing the edits or diffing the checkpoint again: only the same summary generation, journal stamps and
+ * snapshot contents vouch for them. Each part lives in a context of its own that the taker adopts; what nobody takes ends with the transaction.
+ */
+typedef struct PairDelta
+{
+	MemoryContext cx;
+	RelFileLocator locator;
+	int			ord;
+	uint64		gen;
+	SiftConnStamp stamp[SIFT_SCOPE_JOURNALS];
+	TransactionId xmin, xmax;
+	CommandId	curcid;
+	uint32		xcnt;
+	int32		subxcnt;
+	bool		suboverflowed;
+	TransactionId *xip, *subxip;
+	bool		written;		/* the probe could code new keys */
+	MemoryContext journal_cx;	/* the journal part: NULL once taken or when not read */
+	SiftConnWhy why;
+	uint32		cap, nraw;
+	SiftConnKeys changed;
+	SiftScopePairMap *edits;
+	const char *fallback;
+	MemoryContext ckpt_cx;		/* the checkpoint part: NULL once taken or when not diffed */
+	SiftF2sCkptDiff ckpt;
+} PairDelta;
+
+static PairDelta *parked;
+
+static void
+delta_forget(void *arg)
+{
+	if (parked == arg)
+		parked = NULL;
+}
+
+static uint64
+meta_gen(const SiftScopeMeta *m)
 {
 	const ScopeChunkReader *reader = m->chunk_reader;
 
-	if (fallback_out != NULL)
-		*fallback_out = NULL;
-	if (pair_changes(rel, ord, m, snap, cap, NULL, 0, NULL, changed) != SIFT_CONN_OK)
+	return reader != NULL ? reader->part->hdr.part_gen : 0;
+}
+
+/* A snapshot with no transaction in progress may have no xid arrays */
+static TransactionId *
+xids_copy(MemoryContext cx, const TransactionId *xids, int32 n)
+{
+	TransactionId *copy = MemoryContextAlloc(cx, Max(n, 1) * sizeof(TransactionId));
+
+	if (n > 0)
+		memcpy(copy, xids, n * sizeof(TransactionId));
+	return copy;
+}
+
+static bool
+xids_equal(const TransactionId *a, const TransactionId *b, int32 n)
+{
+	return n <= 0 || memcmp(a, b, n * sizeof(TransactionId)) == 0;
+}
+
+static bool
+snapshot_same(const PairDelta *d, Snapshot snap)
+{
+	return d->xmin == snap->xmin && d->xmax == snap->xmax && d->curcid == snap->curcid && d->xcnt == snap->xcnt && d->subxcnt == snap->subxcnt &&
+		d->suboverflowed == snap->suboverflowed && xids_equal(d->xip, snap->xip, (int32) snap->xcnt) && xids_equal(d->subxip, snap->subxip, snap->subxcnt);
+}
+
+/* The parked delta of the summary under snap, NULL when none is */
+static PairDelta *
+delta_of(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap)
+{
+	return parked != NULL && meta_gen(m) != 0 && parked->gen == meta_gen(m) && parked->ord == ord &&
+		RelFileLocatorEquals(parked->locator, rel->rd_locator) && snapshot_same(parked, snap) ? parked : NULL;
+}
+
+/* The delta of the summary under snap to fill, parked in place of any other; NULL when the summary has no generation to vouch for it */
+static PairDelta *
+delta_park(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap, bool written)
+{
+	PairDelta  *d = delta_of(rel, ord, m, snap);
+	MemoryContext cx;
+	MemoryContextCallback *cb;
+
+	if (d != NULL && d->written == written)
+		return d;
+	if (parked != NULL)
+		MemoryContextDelete(parked->cx);
+	if (meta_gen(m) == 0)
+		return NULL;
+	cx = sift_mem_allocset_create(TopTransactionContext, "sift scope pair delta");
+	d = MemoryContextAllocZero(cx, sizeof(PairDelta));
+	*d = (PairDelta) {.cx = cx,.locator = rel->rd_locator,.ord = ord,.gen = meta_gen(m),.xmin = snap->xmin,.xmax = snap->xmax,
+		.curcid = snap->curcid,.xcnt = snap->xcnt,.subxcnt = snap->subxcnt,.suboverflowed = snap->suboverflowed,.written = written};
+	d->xip = xids_copy(cx, snap->xip, (int32) snap->xcnt);
+	d->subxip = xids_copy(cx, snap->subxip, snap->subxcnt);
+	journal_stamps(rel, ord, m, d->stamp);
+	cb = MemoryContextAlloc(cx, sizeof(MemoryContextCallback));
+	*cb = (MemoryContextCallback) {.func = delta_forget,.arg = d};
+	MemoryContextRegisterResetCallback(cx, cb);
+	parked = d;
+	return d;
+}
+
+static bool
+refresh_edits_read(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap, uint32 cap,
+				   SiftConnKeys *changed, SiftScopePairMap **edits, bool allow_write, const char **fallback_out, SiftConnWhy *why, uint32 *nraw)
+{
+	const ScopeChunkReader *reader = m->chunk_reader;
+
+	*why = pair_changes(rel, ord, m, snap, cap, NULL, 0, NULL, changed);
+	*nraw = changed->n;
+	if (*why != SIFT_CONN_OK)
 		return false;
 	*edits = rel->rd_rel->relam == sift_catalog()->scope_am ? sift_f2s_changed_pairs(rel, ord, m, snap, changed, allow_write, fallback_out) : NULL;
 	if (*edits != NULL && changed->n == 0 && reader != NULL && !TransactionIdIsValid(GetTopTransactionIdIfAny()))
@@ -436,17 +550,121 @@ sift_f2s_refresh_edits(Relation rel, int ord, const SiftScopeMeta *m, Snapshot s
 	return true;
 }
 
-bool
-sift_f2s_pair_journals_current(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap)
+/* The journal part of the parked delta when it answers a read with cap and allow_write: an overflow is one under every smaller cap */
+static PairDelta *
+delta_journal(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap, uint32 cap, bool allow_write)
 {
+	PairDelta  *d = delta_of(rel, ord, m, snap);
+	SiftConnStamp stamp[SIFT_SCOPE_JOURNALS] = {0};
+
+	if (d == NULL || d->journal_cx == NULL || (allow_write && !d->written))
+		return NULL;
+	journal_stamps(rel, ord, m, stamp);
+	if (memcmp(stamp, d->stamp, sizeof(stamp)) != 0)
+		return NULL;
+	return (d->why == SIFT_CONN_OK ? d->nraw <= cap : d->why != SIFT_CONN_OVERFLOW || cap <= d->cap) ? d : NULL;
+}
+
+bool
+sift_f2s_refresh_edits(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap, uint32 cap,
+					   SiftConnKeys *changed, SiftScopePairMap **edits, bool allow_write, const char **fallback_out)
+{
+	PairDelta  *d = delta_journal(rel, ord, m, snap, cap, allow_write);
+	SiftConnWhy why;
+	uint32		nraw;
+
+	if (fallback_out != NULL)
+		*fallback_out = NULL;
+	if (d == NULL)
+		return refresh_edits_read(rel, ord, m, snap, cap, changed, edits, allow_write, fallback_out, &why, &nraw);
+	MemoryContextSetParent(d->journal_cx, CurrentMemoryContext);
+	d->journal_cx = NULL;
+	*changed = d->changed;
+	*edits = d->edits;
+	if (fallback_out != NULL)
+		*fallback_out = d->fallback;
+	return d->why == SIFT_CONN_OK;
+}
+
+bool
+sift_f2s_pair_journals_current(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap, bool for_refresh)
+{
+	const uint32 cap = SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS;
+	PairDelta  *d = for_refresh ? delta_park(rel, ord, m, snap, true) : NULL;
+	MemoryContext old_cx = CurrentMemoryContext;
 	SiftConnKeys changed = {0};
 	SiftScopePairMap *edits = NULL;
-	bool		current = sift_f2s_refresh_edits(rel, ord, m, snap, SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS, &changed, &edits, false, NULL) && changed.n == 0;
+	const char *fallback = NULL;
+	SiftConnWhy why;
+	uint32		nraw;
+	bool		current;
 
+	if (d != NULL && d->journal_cx != NULL)
+		MemoryContextDelete(d->journal_cx);
+	if (d != NULL)
+		old_cx = MemoryContextSwitchTo(d->journal_cx = sift_mem_allocset_create(d->cx, "sift scope pair delta journal"));
+	current = refresh_edits_read(rel, ord, m, snap, cap, &changed, &edits, for_refresh, &fallback, &why, &nraw) && changed.n == 0;
+	MemoryContextSwitchTo(old_cx);
+	if (d != NULL)
+	{
+		d->why = why;
+		d->cap = cap;
+		d->nraw = nraw;
+		d->changed = changed;
+		d->edits = edits;
+		d->fallback = fallback;
+		return current;
+	}
 	if (edits != NULL)
 		sift_spm_free(edits);
 	sift_conn_keys_free(&changed);
 	return current;
+}
+
+/* A diff of coded members holds codes of the check's member store, which the refresh opens afresh */
+static bool
+ckpt_parkable(const SiftScopeMeta *old)
+{
+	return (old->hdr.flags & SIFT_SMETA_CODED_MEM) == 0;
+}
+
+bool
+sift_f2s_checkpoint_changed(Relation owner, Relation heap, const SiftF2ScopeCfg *cfg, const SiftScopeMeta *old, Snapshot snap, bool park)
+{
+	PairDelta  *d = park && ckpt_parkable(old) ? delta_park(owner, cfg->ord, old, snap, true) : NULL;
+	MemoryContext cx = sift_mem_allocset_create(d != NULL ? d->cx : CurrentMemoryContext, "sift scope pair delta checkpoint");
+	MemoryContext old_cx = MemoryContextSwitchTo(cx);
+	SiftF2sCkptDiff diff;
+	const bool	exact = sift_f2s_checkpoint_diff(heap, owner, cfg, snap, old, d != NULL, sift_f2s_refresh_member_cap(NULL), &diff);
+
+	MemoryContextSwitchTo(old_cx);
+	if (d != NULL && d->ckpt_cx != NULL)
+		MemoryContextDelete(d->ckpt_cx);
+	if (d != NULL && exact)
+	{
+		d->ckpt_cx = cx;
+		d->ckpt = diff;
+	}
+	else
+	{
+		MemoryContextDelete(cx);
+		if (d != NULL)
+			d->ckpt_cx = NULL;
+	}
+	return !exact || diff.n > 0;
+}
+
+bool
+sift_f2s_checkpoint_changes(Relation owner, Relation heap, const SiftF2ScopeCfg *cfg, const SiftScopeMeta *old, Snapshot snap, SiftF2sCkptDiff *out)
+{
+	PairDelta  *d = ckpt_parkable(old) ? delta_of(owner, cfg->ord, old, snap) : NULL;
+
+	if (d == NULL || d->ckpt_cx == NULL)
+		return sift_f2s_checkpoint_diff(heap, owner, cfg, snap, old, true, sift_f2s_refresh_member_cap(NULL), out);
+	MemoryContextSetParent(d->ckpt_cx, CurrentMemoryContext);
+	d->ckpt_cx = NULL;
+	*out = d->ckpt;
+	return true;
 }
 
 /* The schema of an index is never altered */

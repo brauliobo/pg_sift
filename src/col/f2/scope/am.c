@@ -313,32 +313,17 @@ sift_scope_am_current(Relation base, Relation summary, const SiftScopeMeta *meta
 	return current;
 }
 
-static void
-ckpt_any_diff_cb(void *arg, int64 member, int64 key, uint64 old_mult, uint64 new_mult)
-{
-	(void) member;
-	(void) key;
-	(void) old_mult;
-	(void) new_mult;
-	*(bool *) arg = true;
-}
-
 static bool
-checkpoint_pairs_changed(Relation index, const SiftScopeMeta *old, Snapshot snap)
+checkpoint_pairs_changed(Relation index, const SiftScopeMeta *old, Snapshot snap, bool for_refresh)
 {
 	const Oid	heap_oid = index->rd_index->indrelid;
 	const SiftScopeSpecs *specs = sift_scope_specs(index);
+	SiftF2ScopeCfg cfg = {0};
 	bool		locked_heap = false;
 	Relation	heap;
-	MemoryContext cx,
-				old_cx;
-	SiftF2ScopeCfg cfg = {0};
-	SiftPairIter *old_it;
-	SiftPairIter *new_it;
-	SiftScopePairMap *now_pm;
-	bool		differ = true;
+	bool		differ;
 
-	if (specs == NULL || specs->n == 0 || (old->hdr.nkeys > 0 && !sift_scope_member_keys_exact(old)))
+	if (specs == NULL || specs->n == 0)
 		return true;
 	if (!CheckRelationOidLockedByMe(heap_oid, AccessShareLock, true))
 	{
@@ -353,34 +338,19 @@ checkpoint_pairs_changed(Relation index, const SiftScopeMeta *old, Snapshot snap
 			UnlockRelationOid(heap_oid, AccessShareLock);
 		return true;
 	}
-	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope ckpt check");
-	old_cx = MemoryContextSwitchTo(cx);
-	old_it = sift_scope_member_iter_open(old);
-	if (old_it != NULL || old->hdr.nkeys == 0)
-	{
-		cfg.ord = 0;
-		cfg.spec = specs->s[0];
-		if ((old->hdr.flags & SIFT_SMETA_CODED_MEM) != 0)
-			cfg.mem = sift_f2s_mem_open(heap, index, NULL, &cfg, false);
-		now_pm = sift_f2s_load_pairs(heap, index, &cfg, snap, sift_f2s_key_map(heap, index, cfg.spec, false), false);
-		new_it = sift_spm_iter_open(now_pm);
-		differ = false;
-		sift_pair_iter_diff(old_it, new_it, ckpt_any_diff_cb, &differ, NULL, NULL);
-		if (old_it != NULL)
-			sift_pair_iter_close(old_it);
-		sift_pair_iter_close(new_it);
-		sift_spm_free(now_pm);
-	}
-	MemoryContextSwitchTo(old_cx);
-	MemoryContextDelete(cx);
+	cfg.spec = specs->s[0];
+	if ((old->hdr.flags & SIFT_SMETA_CODED_MEM) != 0)
+		cfg.mem = sift_f2s_mem_open(heap, index, NULL, &cfg, false);
+	differ = sift_f2s_checkpoint_changed(index, heap, &cfg, old, snap, for_refresh);
 	relation_close(heap, NoLock);
 	if (locked_heap)
 		UnlockRelationOid(heap_oid, AccessShareLock);
 	return differ;
 }
 
+/* for_refresh: the check of a maintenance step, whose refresh takes what it found */
 static bool
-scope_pairs_refresh_needed(Relation index, const SiftDerivedLedger *previous)
+scope_pairs_refresh_needed(Relation index, const SiftDerivedLedger *previous, bool for_refresh)
 {
 	SiftScopeMeta meta;
 	SiftManifestScopeRef ref;
@@ -394,13 +364,13 @@ scope_pairs_refresh_needed(Relation index, const SiftDerivedLedger *previous)
 	if (snap == NULL)
 		return true;
 	sift_f2_scope_open_ref(index, &ref, &meta, SIFT_SMETA_OPEN_LAZY_TOPK);
-	changed = !sift_f2s_pair_journals_current(index, 0, &meta, snap);
+	changed = !sift_f2s_pair_journals_current(index, 0, &meta, snap, for_refresh);
 	if (changed)
 	{
 		SiftConnStamp tmp[SIFT_SCOPE_JOURNALS] = {0};
 
 		if (sift_scope_take(index, 0, snap, tmp) != SIFT_CONN_OK)
-			changed = checkpoint_pairs_changed(index, &meta, snap);
+			changed = checkpoint_pairs_changed(index, &meta, snap, for_refresh);
 	}
 	sift_scope_meta_close(&meta);
 	UnregisterSnapshot(snap);
@@ -410,7 +380,7 @@ scope_pairs_refresh_needed(Relation index, const SiftDerivedLedger *previous)
 static bool
 scope_refresh_needed(Relation index, const SiftDerivedLedger *previous)
 {
-	if (scope_pairs_refresh_needed(index, previous))
+	if (scope_pairs_refresh_needed(index, previous, sift_maint_step_active()))
 		return true;
 	return previous->n > 0 && sift_scope_cow_needs_repack(index, &previous->records[0].part);
 }
@@ -419,7 +389,7 @@ bool
 sift_scope_am_pairs_changed_nowait(Relation index, const SiftDerivedLedger *ledger)
 {
 	List *locks = NIL;
-	bool changed = sift_f2s_scope_tables_lock_nowait(index, 0, &locks) && scope_pairs_refresh_needed(index, ledger);
+	bool changed = sift_f2s_scope_tables_lock_nowait(index, 0, &locks) && scope_pairs_refresh_needed(index, ledger, false);
 
 	sift_f2s_scope_tables_unlock(locks);
 	return changed;
@@ -478,6 +448,8 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	Snapshot snap;
 	SiftScopeRefreshResult result = SIFT_SCOPE_REFRESH_REBUILD;
 
+	if (build->trigger == SIFT_DTRIG_NONE && (old == NULL || prev_staging != NULL))
+		build->trigger = SIFT_DTRIG_SCOPE_PAIRS;
 	if (info == NULL && old && base->rel == heap && previous->header.derived_state == SIFT_DERIVED_READY &&
 		sift_plan_has_l0(heap, &plan, CurrentMemoryContext))
 		return SIFT_MSTEP_DEFERRED;

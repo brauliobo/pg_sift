@@ -597,7 +597,7 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 					build->rebuilt_batches++;
 					build->written_bytes += build->ledger.header.total_derived_bytes;
 					if (build->trigger == SIFT_DTRIG_NONE)
-						build->trigger = (ops->refresh_needed != NULL && ops->refresh_needed(index, &previous)) ? SIFT_DTRIG_SCOPE_PAIRS : SIFT_DTRIG_BASE_L0;
+						build->trigger = SIFT_DTRIG_BASE_L0;
 					if (info == NULL && scope == SIFT_MSTEP_DONE)
 						sift_maint_stage(SIFT_PHASE_SCOPE_REFRESH, 1, 1);
 				}

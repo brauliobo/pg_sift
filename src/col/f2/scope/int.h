@@ -559,7 +559,8 @@ extern void sift_f2s_meta_map(const SiftScopeMeta *m, SiftGenMap *gm);
 extern bool sift_f2s_pairs_unchanged(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap);
 extern bool sift_f2s_refresh_edits(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap, uint32 cap,
 								   SiftConnKeys *changed, SiftScopePairMap **edits, bool allow_write, const char **fallback_out);
-extern bool sift_f2s_pair_journals_current(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap);
+/* Are the pairs of the summary unchanged under snap; for_refresh: the check of a maintenance step, which keeps what it found for the refresh of its transaction */
+extern bool sift_f2s_pair_journals_current(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap, bool for_refresh);
 extern bool sift_derived_lock_inputs(Relation heap, Relation index, List **locks);
 extern bool sift_f2s_scope_tables_lock_nowait(Relation rel, int ord, List **locks);
 extern void sift_f2s_scope_tables_unlock(List *locks);
@@ -690,6 +691,21 @@ extern bool sift_f2s_checkpoint_diff_pairs(const SiftScopeStorage *storage, Rela
 										   SiftF2ScopeCfg *cfg, Snapshot snap, const SiftScopeMeta *old,
 										   const struct SiftScopeRefreshBudget *rb, SiftConnKeys *changed,
 										   SiftScopePairMap **pairs_out);
+/* The lowest members whose pairs differ between the checkpoint of a summary and the live pairs, ascending and at most limit of them (more: others differ above them), the pair rows that differ, the pair rows of each side and the live pairs */
+typedef struct SiftF2sCkptDiff
+{
+	int64	   *members;
+	uint32		n, cap, limit;
+	bool		more;
+	uint64		diff_pairs, old_pairs, new_pairs;
+	SiftScopePairMap *live;
+} SiftF2sCkptDiff;
+/* Stream-diff the pair checkpoint of old against the live pairs under snap, when the journals cannot name the changes; write: code new keys, as a refresh does. False when the checkpoint is inexact */
+extern bool sift_f2s_checkpoint_diff(Relation heap, Relation owner, const SiftF2ScopeCfg *cfg, Snapshot snap, const SiftScopeMeta *old, bool write, uint32 limit, SiftF2sCkptDiff *out);
+/* cur.c: the checkpoint diff of the summary under snap, taken from the check of the same transaction when it parked one; false when the checkpoint is inexact */
+extern bool sift_f2s_checkpoint_changes(Relation owner, Relation heap, const SiftF2ScopeCfg *cfg, const SiftScopeMeta *old, Snapshot snap, SiftF2sCkptDiff *out);
+/* Do the live pairs differ from the checkpoint (or is it inexact); park: keep the diff for the refresh of the same transaction */
+extern bool sift_f2s_checkpoint_changed(Relation owner, Relation heap, const SiftF2ScopeCfg *cfg, const SiftScopeMeta *old, Snapshot snap, bool park);
 
 typedef struct SiftScopeMultiKeyList
 {

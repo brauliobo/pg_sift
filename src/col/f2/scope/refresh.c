@@ -573,6 +573,8 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 		note_fallback_reason(fallback_reason_out, "journal_unavailable");
 		return false;
 	}
+	if (changed.n > 0 && storage->build != NULL)
+		storage->build->trigger = SIFT_DTRIG_SCOPE_PAIRS;
 	if (summary != NULL && diff.nretired == 0 && diff.nadded == 0 && changed.n == 0 && !can_restamp)
 		return (free_pair_maps(pairs, edits), true);
 	if (diff.nretired > 0 && changed.n == 0)

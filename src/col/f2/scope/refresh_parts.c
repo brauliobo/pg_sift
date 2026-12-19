@@ -356,78 +356,76 @@ sift_f2s_v3_attach_lazy(SiftF2ScopeParts *p, const SiftScopeMeta *old, const Sif
 		sift_f2s_gen_map_put(&p->part_id_map, mr->entries[k].part_id + 1, (uint32) k);
 }
 
-typedef struct CkptDiffAcc
-{
-	int64	   *members;
-	uint32		n, cap, member_cap;
-	uint64		pair_cap, diff_pairs;
-	bool		overflow;
-} CkptDiffAcc;
-
 static void
 ckpt_diff_cb(void *arg, int64 member, int64 key, uint64 old_mult, uint64 new_mult)
 {
 	sift_phase_visit(sift_resource_id(scope_pair_ckpt_v2, ckpt_diff_cb_visits, count));
-	CkptDiffAcc *acc = arg;
+	SiftF2sCkptDiff *d = arg;
 
 	(void) key; (void) old_mult; (void) new_mult;
-	acc->diff_pairs++;
-	if (acc->overflow)
+	d->diff_pairs++;
+	if (d->more || (d->n > 0 && d->members[d->n - 1] == member))
 		return;
-	if ((acc->pair_cap > 0 && acc->diff_pairs > acc->pair_cap) ||
-		(acc->n > 0 && acc->members[acc->n - 1] != member && acc->member_cap > 0 && acc->n >= acc->member_cap))
+	if (d->n == d->limit)
 	{
-		if (acc->members != NULL) { pfree(acc->members); acc->members = NULL; }
-		acc->n = acc->cap = 0;
-		acc->overflow = true;
+		d->more = true;
 		return;
 	}
-	if (acc->n > 0 && acc->members[acc->n - 1] == member)
-		return;
-	if (acc->n >= acc->cap)
+	if (d->n == d->cap)
 	{
-		uint32		ncap = acc->cap ? acc->cap * 2 : 32;
+		const uint32 cap = Min(d->cap > 0 ? d->cap * 2 : 32, d->limit);
 
-		if (acc->member_cap > 0 && ncap > acc->member_cap) ncap = acc->member_cap;
-		/* check-memory: allow dirty member list capped by member_cap */
-		acc->members = acc->members ? repalloc(acc->members, (Size) ncap * sizeof(int64)) : palloc((Size) ncap * sizeof(int64));
-		acc->cap = ncap;
+		/* check-memory: allow changed members, at most the member limit of a refresh */
+		d->members = d->members != NULL ? repalloc(d->members, (Size) cap * sizeof(int64)) : palloc((Size) cap * sizeof(int64));
+		d->cap = cap;
 	}
-	acc->members[acc->n++] = member;
+	d->members[d->n++] = member;
 }
 
-/* Stream-diff persisted pair checkpoint against the live pair relation in bounded RAM when the journal overflowed or trimmed. */
+bool
+sift_f2s_checkpoint_diff(Relation heap, Relation owner, const SiftF2ScopeCfg *cfg, Snapshot snap, const SiftScopeMeta *old, bool write, uint32 limit, SiftF2sCkptDiff *out)
+{
+	SiftPairIter *old_it, *new_it;
+
+	*out = (SiftF2sCkptDiff) {.limit = limit};
+	if (old->hdr.nkeys > 0 && !sift_scope_member_keys_exact(old))
+		return false;
+	old_it = sift_scope_member_iter_open(old);
+	if (old_it == NULL && old->hdr.nkeys > 0)
+		return false;
+	out->live = write ? sift_f2s_build_pairs(heap, owner, cfg, snap, sift_f2s_key_map(heap, owner, cfg->spec, true)) :
+		sift_f2s_load_pairs(heap, owner, cfg, snap, sift_f2s_key_map(heap, owner, cfg->spec, false), false);
+	new_it = sift_spm_iter_open(out->live);
+	sift_pair_iter_diff(old_it, new_it, ckpt_diff_cb, out, &out->old_pairs, &out->new_pairs);
+	if (old_it != NULL) sift_pair_iter_close(old_it);
+	sift_pair_iter_close(new_it);
+	return true;
+}
+
+/* The changed members and live pairs of a refresh whose journals cannot name the changes; false when the checkpoint is inexact or they exceed the refresh budget */
 bool
 sift_f2s_checkpoint_diff_pairs(const SiftScopeStorage *storage, Relation heap, SiftF2Store *store, SiftF2ScopeCfg *cfg,
 							   Snapshot snap, const SiftScopeMeta *old, const SiftScopeRefreshBudget *rb,
 							   SiftConnKeys *changed, SiftScopePairMap **pairs_out)
 {
 	Relation	owner = sift_scope_am_owner(storage);
-	SiftPairIter *old_it, *new_it;
-	SiftScopePairMap *now_pm;
-	CkptDiffAcc acc = {.member_cap = sift_f2s_refresh_member_cap(rb), .pair_cap = sift_f2s_refresh_pair_cap(rb)};
-	uint64		old_pairs = 0, new_pairs = 0;
+	const uint32 member_cap = sift_f2s_refresh_member_cap(rb);
+	const uint64 pair_cap = sift_f2s_refresh_pair_cap(rb);
+	SiftF2sCkptDiff d;
 
-	if (old->hdr.nkeys > 0 && !sift_scope_member_keys_exact(old))
-		return false;
-	old_it = sift_scope_member_iter_open(old);
-	if (old_it == NULL && old->hdr.nkeys > 0)
-		return false;
 	cfg->mem = sift_f2s_mem_open(heap, owner, store, cfg, true);
-	now_pm = sift_f2s_build_pairs(heap, owner, cfg, snap, sift_f2s_key_map(heap, owner, cfg->spec, true));
-	new_it = sift_spm_iter_open(now_pm);
-	sift_pair_iter_diff(old_it, new_it, ckpt_diff_cb, &acc, &old_pairs, &new_pairs);
-	if (old_it != NULL) sift_pair_iter_close(old_it);
-	sift_pair_iter_close(new_it);
+	if (!sift_f2s_checkpoint_changes(owner, heap, cfg, old, snap, &d))
+		return false;
 	/* Overflow or full disjoint pair replacement falls back to a full rebuild; keep empty transitions incremental. */
-	if (acc.overflow || (old_pairs > 0 && new_pairs > 0 && acc.diff_pairs == old_pairs + new_pairs))
+	if (d.more || d.n > member_cap || (pair_cap > 0 && d.diff_pairs > pair_cap) ||
+		(d.old_pairs > 0 && d.new_pairs > 0 && d.diff_pairs == d.old_pairs + d.new_pairs))
 	{
-		if (acc.members != NULL) pfree(acc.members);
-		sift_spm_free(now_pm);
+		if (d.members != NULL) pfree(d.members);
+		sift_spm_free(d.live);
 		return false;
 	}
-	changed->keys = acc.members;
-	changed->n = acc.n;
-	*pairs_out = now_pm;
+	changed->keys = d.members;
+	changed->n = d.n;
+	*pairs_out = d.live;
 	return true;
 }
