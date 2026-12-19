@@ -18,6 +18,10 @@ LIB_col/gpu_part = col/f2/gpu/chunk.c core/par/arena.c
 TESTS    += agg/gpu/worker
 AUTOSTUB += agg/gpu/worker
 XFLAGS_agg/gpu/worker = -D_GNU_SOURCE -Wno-unused-function
+# the worker is registered with the build of its library (core/build_guard.c), which core/shm/dsmreg.c names by the code id the build writes
+LIB_agg/gpu/worker = core/build_guard.c core/shm/dsmreg.c
+$(B)/lib/core/shm/dsmreg.o: CFLAGS += -I$(B)/gen
+$(B)/lib/core/shm/dsmreg.o: $(B)/gen/core/code_id.h
 
 TESTS    += agg/gpu/scan
 AUTOSTUB += agg/gpu/scan
