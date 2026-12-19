@@ -682,6 +682,14 @@ append_scope_part_refs(SiftPartBuf *buf, const SiftTransformPart *src, uint32 n)
 	return off;
 }
 
+/* A run whose granules map one to one: copied, or without the dead rows of a compaction that removed no aborted row */
+static bool
+run_maps_granules(const SiftTransformEventView *ev, uint32 run_flags)
+{
+	return run_flags == SIFT_XFORM_RUN_EXACT ||
+		(run_flags == (SIFT_XFORM_RUN_EXACT | SIFT_XFORM_RUN_DV_EXCISED) && !(ev->hdr.flags & SIFT_XFORM_F_ABORTED_REMOVED));
+}
+
 bool
 sift_transform_to_scope_log(Relation rel, SiftLineageLog *log)
 {
@@ -748,7 +756,7 @@ sift_transform_to_scope_log(Relation rel, SiftLineageLog *log)
 				const SiftTransformRun *r = &ev.runs[j];
 				const uint32 pure_mask = SIFT_XFORM_RUN_EXACT | SIFT_XFORM_RUN_DV_EXCISED | SIFT_XFORM_RUN_DELTA_FOLDED;
 
-				if (!full_pure && (r->flags & pure_mask) != SIFT_XFORM_RUN_EXACT)
+				if (!full_pure && !run_maps_granules(&ev, r->flags & pure_mask))
 					continue;
 				if (r->count == 0 || r->src_idx >= ev.hdr.nsrc || r->dst_idx >= ev.hdr.nout)
 					continue;
@@ -758,7 +766,8 @@ sift_transform_to_scope_log(Relation rel, SiftLineageLog *log)
 						.old_granule = r->src_first,
 						.ngranules = r->count,
 						.new_gen = ev.outs[r->dst_idx].gen,
-						.new_granule = r->dst_first
+						.new_granule = r->dst_first,
+						.flags = (r->flags & SIFT_XFORM_RUN_DV_EXCISED) != 0 ? SIFT_LINEAGE_GMAP_EXCISED : 0
 					};
 
 					sift_part_buf_append(&raw_buf, &gm, sizeof(gm));
