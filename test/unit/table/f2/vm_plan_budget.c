@@ -137,6 +137,7 @@ bool sift_maint_worker_has_earlier(SiftMaintShmem *m, int worker, Oid db) { pgsh
 void sift_mf_xlog_desc(StringInfo buf, struct XLogReaderState *r) { pgshim_unreached("sift_mf_xlog_desc"); }
 void sift_mf_xlog_redo(struct XLogReaderState *r) { pgshim_unreached("sift_mf_xlog_redo"); }
 void sift_pacer_clear_starved(SiftPacerTier tier, Oid db, TimestampTz now) { pgshim_unreached("sift_pacer_clear_starved"); }
+bool sift_pacer_cold_ready(Oid db, SiftPacerTier tier, Oid rel) { pgshim_unreached("sift_pacer_cold_ready"); }
 bool sift_pacer_defer_db(Oid db, SiftPacerTier tier, Oid rel) { pgshim_unreached("sift_pacer_defer_db"); }
 void sift_pacer_note_starved(SiftPacerTier tier, Oid db, TimestampTz now) { pgshim_unreached("sift_pacer_note_starved"); }
 bool sift_pacer_should_yield(SiftPacerTier tier, Oid db, TimestampTz now) { pgshim_unreached("sift_pacer_should_yield"); }
