@@ -178,6 +178,7 @@ TESTING_REGRESS += col/f2/point_v2
 TESTING_REGRESS += col/f2/preagg_build_efficiency
 TESTING_REGRESS += col/f2/preagg_compact_fact_deps
 TESTING_REGRESS += col/f2/preagg_delta_cliffs
+TESTING_REGRESS += col/f2/preagg_dense_map_cost
 TESTING_REGRESS += col/f2/preagg_grouping_sets_storage
 TESTING_REGRESS += col/f2/preagg_lookup_section_compression
 TESTING_REGRESS += col/f2/preagg_packed_distinct_delete
