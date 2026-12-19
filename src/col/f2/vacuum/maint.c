@@ -210,6 +210,7 @@ sift_f2_maint_note_flushes(Relation rel, const SiftPartitionEntry *entries, int 
 	const SiftF2Store *store = sift_f2_store_open(rel);
 	const SiftCompactCut cut = sift_f2_store_cut(store);
 	const bool	keep_dead = keeps_dead(rel);
+	const uint32 settle_min = sift_derived_base_has_derived(rel) ? 1 : 2;
 
 	sift_f2_maint_note_parts(rel, entries, n, false);
 	for (int i = 0; i < n; i++)
@@ -218,7 +219,7 @@ sift_f2_maint_note_flushes(Relation rel, const SiftPartitionEntry *entries, int 
 		SiftMaintKind kind;
 
 		waits |= !urgent && entries[i].l0_count > 0;
-		if (entries[i].l0_count > 1)
+		if (entries[i].l0_count >= settle_min)
 			sift_f2_maint_request_settle(rel, entries[i].part_id, entries[i].key_lo);
 		if (!sift_compact_light_maybe(&entries[i], &cut, keep_dead))
 			continue;
@@ -368,11 +369,13 @@ later_of(SiftMaintStep a, SiftMaintStep b)
 	return a == SIFT_MSTEP_DEFERRED ? a : b;
 }
 
-/* An idle partition merges its leftover level 0 parts once the settle has flushed its slab; a lone part has nothing to merge with */
+/* An idle partition merges its leftover level 0 parts once the settle has flushed its slab; a lone part settles only when a derived index reads this base */
 static bool
 settle_due(Relation rel, const SiftPartitionEntry *e, FullTransactionId horizon)
 {
-	return e->l0_count > 1 && sift_l0_slab_due(rel, e, horizon).state == SIFT_SLAB_ABSENT;
+	const uint32 min_l0 = sift_derived_base_has_derived(rel) ? 1 : 2;
+
+	return e->l0_count >= min_l0 && sift_l0_slab_due(rel, e, horizon).state == SIFT_SLAB_ABSENT;
 }
 
 #ifdef SIFT_TESTING

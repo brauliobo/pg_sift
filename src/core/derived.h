@@ -36,6 +36,7 @@ extern void sift_derived_sync_index_partitions(Oid oid);
 extern List *sift_derived_drop_bases(Relation heap, List *drop, bool concurrent);
 extern void sift_derived_restore_bases(Relation heap, Relation base, List *changed);
 extern void sift_derived_renamed_base(Relation heap, Oid base);
+extern bool sift_derived_base_has_derived(Relation base);
 extern bool sift_derived_wants_restart(Relation index);
 extern void sift_derived_request(Relation index);
 extern void sift_derived_request_delayed(Relation index);

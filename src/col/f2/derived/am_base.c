@@ -783,6 +783,92 @@ sift_derived_request_for_base(Relation base)
 	sift_derived_request_for_base_part(base, SIFT_BASE_COMPRESSED, 0);
 }
 
+typedef struct DerivedFlushCtx
+{
+	int			changes;
+	uint64		dirty;
+	uint64		live;
+	bool		have_live;
+} DerivedFlushCtx;
+
+static void
+request_derived_cb(Relation base, Oid oid, void *arg)
+{
+	DerivedFlushCtx *ctx = arg;
+
+	request_derived_index(base, oid, ctx->changes, ctx->dirty, &ctx->live, &ctx->have_live);
+}
+
+static bool
+visit_derived_deps(Relation base, void (*cb)(Relation base, Oid oid, void *arg), void *arg)
+{
+	sift_phase_visit(sift_resource_id(col_derived_stream, visit_derived_deps_visits, count));
+	const bool	is_index = base->rd_rel->relkind == RELKIND_INDEX;
+	const Oid	baseoid = RelationGetRelid(base);
+	const uint64 gen = sift_catmemo_begin(&derived_deps_ring);
+	Oid			deps[DERIVED_DEPS_MAX];
+	int			ndeps = 0;
+	int			hit = -1;
+
+	if (is_index && (!base->rd_index->indisvalid || !base->rd_index->indisready))
+		return false;
+	for (int i = 0; i < DERIVED_DEPS_MEMO_N; i++)
+		if (derived_deps_memo[i].base == baseoid && derived_deps_memo[i].gen == gen)
+		{
+			hit = i;
+			break;
+		}
+	if (hit >= 0)
+	{
+#ifdef SIFT_TESTING
+		derived_deps_hits++;
+#endif
+		ndeps = derived_deps_memo[hit].n;
+		if (ndeps > 0 && cb != NULL)
+			memcpy(deps, derived_deps_memo[hit].deps, (size_t) ndeps * sizeof(*deps));
+		if (cb != NULL)
+			for (int i = 0; i < ndeps; i++)
+				cb(base, deps[i], arg);
+		return ndeps > 0;
+	}
+#ifdef SIFT_TESTING
+	derived_deps_scans++;
+#endif
+	{
+		DerivedDepsMemo m = {.base = baseoid, .gen = gen, .n = 0};
+		Relation	heap = is_index ? table_open(sift_rel_must_exist(base->rd_index->indrelid), AccessShareLock) : base;
+		List	   *indexes = RelationGetIndexList(heap);
+		bool		overflow = false;
+		SIFT_LINEAR_WALK(walk, list_length(indexes));
+
+		foreach_oid(oid, indexes)
+		{
+			SIFT_WALK_STEP(walk);
+			if (sift_am_oid_is_derived(sift_relid_relam(oid)) && sift_derived_base_oid(heap, oid) == baseoid)
+			{
+				if (m.n < DERIVED_DEPS_MAX)
+					m.deps[m.n++] = oid;
+				else
+					overflow = true;
+				if (cb != NULL)
+					cb(base, oid, arg);
+			}
+		}
+		list_free(indexes);
+		if (is_index)
+			table_close(heap, AccessShareLock);
+		if (!overflow && sift_catmemo_valid(&derived_deps_ring, gen))
+			derived_deps_memo[SIFT_CATMEMO_SLOT(derived_deps_ring, DERIVED_DEPS_MEMO_N)] = m;
+		return m.n > 0;
+	}
+}
+
+bool
+sift_derived_base_has_derived(Relation base)
+{
+	return visit_derived_deps(base, NULL, NULL);
+}
+
 /* By pre-commit the stages have drained and the writers have released their part locks. */
 void
 sift_derived_flush_requests(void)
@@ -805,68 +891,9 @@ sift_derived_flush_requests(void)
 			sift_preagg_request_lookup(base);
 		if (req->changes)
 		{
-			const uint64 dirty = request_rows(req);
-			const bool	is_index = base->rd_rel->relkind == RELKIND_INDEX;
-			const Oid	baseoid = RelationGetRelid(base);
-			uint64		live = 0;
-			bool		have_live = false;
+			DerivedFlushCtx ctx = {.changes = req->changes, .dirty = request_rows(req)};
 
-			if (!is_index || (base->rd_index->indisvalid && base->rd_index->indisready))
-			{
-				const uint64 gen = sift_catmemo_begin(&derived_deps_ring);
-				Oid			deps[DERIVED_DEPS_MAX];
-				int			ndeps = 0;
-				bool		cached = false;
-
-				for (int i = 0; i < DERIVED_DEPS_MEMO_N; i++)
-				{
-					if (derived_deps_memo[i].base == baseoid && derived_deps_memo[i].gen == gen)
-					{
-#ifdef SIFT_TESTING
-						derived_deps_hits++;
-#endif
-						ndeps = derived_deps_memo[i].n;
-						if (ndeps > 0)
-							memcpy(deps, derived_deps_memo[i].deps, (size_t) ndeps * sizeof(*deps));
-						cached = true;
-						break;
-					}
-				}
-				if (!cached)
-				{
-#ifdef SIFT_TESTING
-					derived_deps_scans++;
-#endif
-					DerivedDepsMemo m = {.base = baseoid, .gen = gen, .n = 0};
-					Relation	heap = is_index ? table_open(base->rd_index->indrelid, AccessShareLock) : base;
-					List	   *indexes = RelationGetIndexList(heap);
-					bool		overflow = false;
-					SIFT_LINEAR_WALK(walk, list_length(indexes));
-
-					foreach_oid(oid, indexes)
-					{
-						SIFT_WALK_STEP(walk);
-						if (sift_am_oid_is_derived(sift_relid_relam(oid)) && sift_derived_base_oid(heap, oid) == baseoid)
-						{
-							if (m.n < DERIVED_DEPS_MAX)
-								m.deps[m.n++] = oid;
-							else
-								overflow = true;
-							request_derived_index(base, oid, req->changes, dirty, &live, &have_live);
-						}
-					}
-					list_free(indexes);
-					if (is_index)
-						table_close(heap, AccessShareLock);
-					if (!overflow && sift_catmemo_valid(&derived_deps_ring, gen))
-						derived_deps_memo[SIFT_CATMEMO_SLOT(derived_deps_ring, DERIVED_DEPS_MEMO_N)] = m;
-				}
-				else
-				{
-					for (int i = 0; i < ndeps; i++)
-						request_derived_index(base, deps[i], req->changes, dirty, &live, &have_live);
-				}
-			}
+			(void) visit_derived_deps(base, request_derived_cb, &ctx);
 		}
 		relation_close(base, AccessShareLock);
 	}

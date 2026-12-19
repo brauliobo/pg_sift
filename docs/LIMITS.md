@@ -231,7 +231,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `8b6613b18e2b2a1798509148f9158ce7077c18f4ad78bce681f5bcfdbebd3aa2`.
+Schema 1, `cfd412f7c5ea2da4d31d654940b0c934a763b07763c0f94528a70cebf756b370`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -712,6 +712,7 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.derived.stream` | `read_node.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger_dir.c@read_node` | `col_derived/stream` |
 | `col.derived.stream` | `read_epochs.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger_dir.c@read_epochs` | `col_derived/stream` |
 | `col.derived.stream` | `layout.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger_dir.c@layout` | `col_derived/stream` |
+| `col.derived.stream` | `visit_derived_deps.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/am_base.c@visit_derived_deps` | `col_derived/stream` |
 | `col.derived.stream` | `derived_flush_requests.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/am_base.c@sift_derived_flush_requests` | `col_derived/stream` |
 | `col.derived.stream` | `derived_request_for_base_part.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/am_base.c@sift_derived_request_for_base_part` | `col_derived/stream` |
 | `col.derived.stream` | `derived_source_current.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/dirty_plan.c@sift_derived_source_current` | `col_derived/stream` |
