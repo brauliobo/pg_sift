@@ -82,7 +82,7 @@ tail_is_open_refs(const SiftL0PageIO *io, BlockNumber tail)
 	return open;
 }
 
-/* The directory in place of the cold chain at anchor (a chain of references that takes appends becomes shard 0; any other is written out first), committed as the anchor */
+/* The directory in place of the cold chain at anchor (a chain of references that takes appends becomes shard 0; any other is written out first), committed as the anchor; it takes no flush until it grows, so it settles once the partition goes idle */
 static void
 promote(Relation rel, SiftL0ShardShm *shm, const SiftPartitionEntry *entry, const SiftPartTailView *tv, uint64 part_id, const uint8 *key_lo, BlockNumber anchor, bool href)
 {
@@ -111,6 +111,7 @@ promote(Relation rel, SiftL0ShardShm *shm, const SiftPartitionEntry *entry, cons
 	hot_commit_anchor(rel, &cur, &cur_tv, key_lo, dir, sift_l0_dir_totals(&h.io, dir, d, false), anchor == NO_BLOCK ? &empty_b : NULL, NULL);
 	pg_atomic_write_u32(&shm->flush_wanted, SIFT_L0_FLUSH_NONE);
 	sift_l0_shm_load(&h.io, shm, dir);
+	sift_f2_maint_request_settle(rel, part_id, key_lo);
 }
 
 SiftL0Route
