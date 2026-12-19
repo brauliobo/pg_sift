@@ -995,6 +995,6 @@ void
 sift_tomb_xact_end(SiftTombLog *t)
 {
 	t->written = 0;
-	if (t->spilled.nruns > 0 || t->hotspilled.nruns > 0)
+	if (sift_srun_active(&t->spilled) || sift_srun_active(&t->hotspilled))
 		tomb_unread(t, t->gen, t->hdr);
 }

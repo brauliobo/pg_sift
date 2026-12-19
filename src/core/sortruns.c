@@ -5,7 +5,9 @@
 
 #include "core/cmp.h"
 #include "core/sortruns.h"
+#include "core/tempfile.h"
 #include "core/test_phase.h"
+#include "storage/ipc.h"
 
 typedef struct RunWriter
 {
@@ -14,7 +16,7 @@ typedef struct RunWriter
 	char	   *blk;
 	uint32		used;
 	uint32		capfence;
-	SiftSortRun		run;
+	SiftSortRun run;
 } RunWriter;
 
 static inline uint64
@@ -26,12 +28,20 @@ rec_key(const void *rec)
 	return k;
 }
 
+static ResourceOwner
+srun_resowner(SiftSortRunSet *s)
+{
+	if (s->resowner == NULL)
+		s->resowner = ResourceOwnerCreate(NULL, "sift_sortruns");
+	return s->resowner;
+}
+
 static void
 writer_begin(RunWriter *w, SiftSortRunSet *s)
 {
 	MemoryContext old = MemoryContextSwitchTo(s->cxt);
 
-	*w = (RunWriter) {.set = s,.file = BufFileCreateTemp(true),.blk = palloc(BLCKSZ),.capfence = 16};
+	*w = (RunWriter) {.set = s,.file = BufFileCreateTemp(false),.blk = palloc(BLCKSZ),.capfence = 16};
 	w->run.fence = palloc(w->capfence * sizeof(uint64));
 	MemoryContextSwitchTo(old);
 }
@@ -66,21 +76,67 @@ writer_put(RunWriter *w, const void *rec)
 static SiftSortRun
 writer_end(RunWriter *w)
 {
-	SiftSortRun		r;
+	SiftSortRun r;
 
 	if (w->used > 0)
 		writer_flush(w);
+	/* Flush the dirty BufFile tail now so a later BufFileClose during abort cannot raise temp_file_limit */
+	BufFileSeekBlock(w->file, 0);
 	pfree(w->blk);
+	w->blk = NULL;
 	r = w->run;
 	r.file = w->file;
+	w->file = NULL;
+	w->run.fence = NULL;
 	return r;
+}
+
+static void
+close_buffile_quiet(BufFile *f)
+{
+	if (f == NULL || proc_exit_inprogress)
+		return;
+	SIFT_PG_TRY_QUIET();
+	{
+		BufFileClose(f);
+	}
+	SIFT_PG_CATCH_QUIET();
+	{
+		FlushErrorState();
+	}
+	SIFT_PG_END_TRY_QUIET();
+}
+
+static void
+writer_abort(RunWriter *w)
+{
+	BufFile    *f = w->file;
+
+	w->file = NULL;
+	close_buffile_quiet(f);
+	if (w->blk != NULL)
+	{
+		pfree(w->blk);
+		w->blk = NULL;
+	}
+	if (w->run.fence != NULL)
+	{
+		pfree(w->run.fence);
+		w->run.fence = NULL;
+	}
 }
 
 static void
 run_close(SiftSortRun *r)
 {
-	BufFileClose(r->file);
-	pfree(r->fence);
+	BufFile    *f = r->file;
+	uint64	   *fence = r->fence;
+
+	r->file = NULL;
+	r->fence = NULL;
+	close_buffile_quiet(f);
+	if (fence != NULL)
+		pfree(fence);
 }
 
 void
@@ -136,81 +192,101 @@ sift_srun_cur_chunk(SiftSortRunCur *c, uint32 *n)
 static void
 merge_last(SiftSortRunSet *s)
 {
-	SiftSortRun    *a = &s->runs[s->nruns - 2],
+	SiftSortRun *a = &s->runs[s->nruns - 2],
 			   *b = &s->runs[s->nruns - 1];
-	SiftSortRunCur	ca,
+	SiftSortRunCur ca,
 				cb;
-	RunWriter	w;
+	RunWriter	w = {0};
+	SiftSortRun	out = {0};
 	const void *ra,
 			   *rb;
+	MemoryContext caller_cx = CurrentMemoryContext;
+	ResourceOwner old_owner = CurrentResourceOwner;
 
-	writer_begin(&w, s);
 	sift_srun_cur_init(&ca, a, s->recsz, s->cxt);
 	sift_srun_cur_init(&cb, b, s->recsz, s->cxt);
 	PG_TRY();
 	{
+		CurrentResourceOwner = srun_resowner(s);
+		writer_begin(&w, s);
 #ifdef SIFT_TESTING
-	sift_test_phase_wait(SIFT_TEST_PHASE_SRUN_MERGE);
+		sift_test_phase_wait(SIFT_TEST_PHASE_SRUN_MERGE);
 #endif
-	for (ra = sift_srun_cur_peek(&ca), rb = sift_srun_cur_peek(&cb); ra != NULL || rb != NULL;)
-	{
-		if (rb == NULL || (ra != NULL && rec_key(ra) <= rec_key(rb)))
+		for (ra = sift_srun_cur_peek(&ca), rb = sift_srun_cur_peek(&cb); ra != NULL || rb != NULL;)
 		{
-			writer_put(&w, ra);
-			sift_srun_cur_next(&ca);
-			ra = sift_srun_cur_peek(&ca);
+			if (rb == NULL || (ra != NULL && rec_key(ra) <= rec_key(rb)))
+			{
+				writer_put(&w, ra);
+				sift_srun_cur_next(&ca);
+				ra = sift_srun_cur_peek(&ca);
+			}
+			else
+			{
+				writer_put(&w, rb);
+				sift_srun_cur_next(&cb);
+				rb = sift_srun_cur_peek(&cb);
+			}
+			CHECK_FOR_INTERRUPTS();
 		}
-		else
-		{
-			writer_put(&w, rb);
-			sift_srun_cur_next(&cb);
-			rb = sift_srun_cur_peek(&cb);
-		}
-		CHECK_FOR_INTERRUPTS();
-	}
+		out = writer_end(&w);
 	}
 	PG_CATCH();
 	{
-		BufFileClose(w.file);
-		PG_RE_THROW();
+		ErrorData  *e = sift_error_take(caller_cx);
+
+		CurrentResourceOwner = old_owner;
+		writer_abort(&w);
+		pfree(ca.blk);
+		pfree(cb.blk);
+		sift_error_rethrow(e);
 	}
 	PG_END_TRY();
+	CurrentResourceOwner = old_owner;
 	pfree(ca.blk);
 	pfree(cb.blk);
 	run_close(a);
 	run_close(b);
-	*a = writer_end(&w);
+	*a = out;
 	s->nruns--;
 }
 
 void
 sift_srun_add(SiftSortRunSet *s, const void *recs, uint64 n)
 {
-	RunWriter	w;
+	RunWriter	w = {0};
+	SiftSortRun	out = {0};
+	MemoryContext caller_cx = CurrentMemoryContext;
+	ResourceOwner old_owner = CurrentResourceOwner;
 
 	if (n == 0)
 		return;
-	writer_begin(&w, s);
-	PG_TRY();
-	{
-#ifdef SIFT_TESTING
-		sift_test_phase_wait(SIFT_TEST_PHASE_SRUN_WRITE);
-#endif
-		for (uint64 i = 0; i < n; i++)
-			writer_put(&w, (const char *) recs + i * s->recsz);
-	}
-	PG_CATCH();
-	{
-		BufFileClose(w.file);
-		PG_RE_THROW();
-	}
-	PG_END_TRY();
 	if (s->nruns == s->capruns)
 	{
 		s->capruns = Max(8, s->capruns * 2);
 		SIFT_REGROW_HUGE_IN(s->cxt, s->runs, s->capruns * sizeof(SiftSortRun));
 	}
-	s->runs[s->nruns++] = writer_end(&w);
+	PG_TRY();
+	{
+		CurrentResourceOwner = srun_resowner(s);
+		writer_begin(&w, s);
+#ifdef SIFT_TESTING
+		sift_test_phase_wait(SIFT_TEST_PHASE_SRUN_WRITE);
+#endif
+		for (uint64 i = 0; i < n; i++)
+			writer_put(&w, (const char *) recs + i * s->recsz);
+		out = writer_end(&w);
+	}
+	PG_CATCH();
+	{
+		ErrorData  *e = sift_error_take(caller_cx);
+
+		CurrentResourceOwner = old_owner;
+		writer_abort(&w);
+		sift_error_rethrow(e);
+	}
+	PG_END_TRY();
+	CurrentResourceOwner = old_owner;
+	s->runs[s->nruns++] = out;
 	while (s->nruns >= 2 && s->runs[s->nruns - 2].n <= 2 * s->runs[s->nruns - 1].n)
 		merge_last(s);
 }
@@ -218,9 +294,20 @@ sift_srun_add(SiftSortRunSet *s, const void *recs, uint64 n)
 void
 sift_srun_reset(SiftSortRunSet *s)
 {
-	for (uint32 i = 0; i < s->nruns; i++)
-		run_close(&s->runs[i]);
+	uint32		n = s->nruns;
+	ResourceOwner owner = s->resowner;
+
 	s->nruns = 0;
+	s->resowner = NULL;
+	for (uint32 i = 0; i < n; i++)
+		run_close(&s->runs[i]);
+	if (owner != NULL && !proc_exit_inprogress)
+	{
+		ResourceOwnerRelease(owner, RESOURCE_RELEASE_BEFORE_LOCKS, false, true);
+		ResourceOwnerRelease(owner, RESOURCE_RELEASE_LOCKS, false, true);
+		ResourceOwnerRelease(owner, RESOURCE_RELEASE_AFTER_LOCKS, false, true);
+		ResourceOwnerDelete(owner);
+	}
 }
 
 /* The first block that can hold a key >= lo: the last whose first key is below it */

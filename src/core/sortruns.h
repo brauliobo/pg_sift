@@ -12,6 +12,7 @@
 #include "core/host.h"
 
 #include "storage/buffile.h"
+#include "utils/resowner.h"
 
 typedef struct SiftSortRun
 {
@@ -24,6 +25,7 @@ typedef struct SiftSortRun
 typedef struct SiftSortRunSet
 {
 	MemoryContext cxt;			/* what the set keeps in memory, the buffers of its files included */
+	ResourceOwner resowner;		/* owns the temp files until sift_srun_reset, independent of subxact/topxact commit order */
 	uint32		recsz;
 	SiftSortRun    *runs;			/* oldest first */
 	uint32		nruns;
@@ -41,6 +43,7 @@ typedef struct SiftSortRunCur
 } SiftSortRunCur;
 
 extern void sift_srun_init(SiftSortRunSet *s, MemoryContext cxt, uint32 recsz);
+static inline bool sift_srun_active(const SiftSortRunSet *s) { return s->nruns > 0 || s->resowner != NULL; }
 /* A new newest run from n records in ascending key order (equal keys in the order they were added): merged into the runs before it by the rule above */
 extern void sift_srun_add(SiftSortRunSet *s, const void *recs, uint64 n);
 /* Closes the files; the set is empty and usable again */

@@ -12,6 +12,7 @@ TESTING_REGRESS += table/detoast_insert_memory
 TESTING_REGRESS += table/empty_format1
 TESTING_REGRESS += table/f1/jsonb_key_exists_late_paths
 TESTING_REGRESS += table/f1/read_error_reuse
+TESTING_REGRESS += table/f1/tomb_spill_temp_limit_abort
 TESTING_REGRESS += table/f1/vacuum_truncate
 TESTING_REGRESS += table/f2/abort_scan_refs
 TESTING_REGRESS += table/f2/alter_type_prune
