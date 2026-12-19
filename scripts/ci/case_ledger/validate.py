@@ -34,10 +34,11 @@ def validate_ledger(ledger: Dict[str, object]) -> List[str]:
         oord = int(row.get('old_ordinal', 0))
         nord = int(row.get('new_ordinal', 0))
         var = str(row.get('variant', ''))
+        old_var = str(row.get('old_variant', var))
 
-        old_key = (oc, oord, var)
+        old_key = (oc, oord, old_var)
         if old_key in seen_old:
-            errs.append(f'duplicate_row: {oc}#{oord} ({var}) appears twice (rows {seen_old[old_key]} and {idx})')
+            errs.append(f'duplicate_row: {oc}#{oord} ({old_var}) appears twice (rows {seen_old[old_key]} and {idx})')
         seen_old[old_key] = idx
 
         if oc not in old_cases:

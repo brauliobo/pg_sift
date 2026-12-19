@@ -136,6 +136,30 @@ def selftest() -> int:
             print(f'FAIL: identical many-to-one should pass: {validate_ledger(sample_led)}')
             bad = 1
 
+        # 7. A deleted alternate is a lost variant unless alternates.allow records its removal;
+        # then a byte-identical sibling carries it, else the main output does
+        alt_base = _commit_fixture(d, {
+            'test/sql/agg/v.sql': 'SELECT 1;\n',
+            'test/expected/agg/v.out': 'one\n',
+            'test/expected/agg/v_1.out': 'two\n',
+            'test/expected/agg/v_2.out': 'two\n',
+            'test/expected/agg/v_3.out': 'three\n',
+        }, 'alternates')
+        alt_gone = _commit_fixture(d, {'test/expected/agg/v_2.out': None, 'test/expected/agg/v_3.out': None}, 'drop')
+        if not any('lost_variant_tuple' in e for e in build_ledger(d, alt_base, alt_gone)['errors']):
+            print('FAIL: an unrecorded alternate deletion should fail')
+            bad = 1
+        alt_retired = _commit_fixture(d, {
+            'scripts/check/alternates.allow': ''.join(
+                f'removed\ttest/expected/agg/v_{n}.out\t17 18 18-arm64 19\t\n' for n in (2, 3)),
+        }, 'record removals')
+        led7 = build_ledger(d, alt_base, alt_retired)
+        carried = {r['old_variant']: r['variant'] for r in led7['rows'] if r['old_variant'][3:] in ('_2', '_3')}
+        want = {'f2:_2': 'f2:_1', 'f1:_2': 'f1:_1', 'f2:_3': 'f2:default', 'f1:_3': 'f1:default'}
+        if led7['errors'] or carried != want:
+            print(f'FAIL: recorded removals should be carried by their sibling or main output: {led7["errors"]} {carried}')
+            bad = 1
+
     if not bad:
-        print('case-ledger: selftest ok (7 cases)')
+        print('case-ledger: selftest ok (8 cases)')
     return bad

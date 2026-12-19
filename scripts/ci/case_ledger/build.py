@@ -4,10 +4,16 @@ from __future__ import annotations
 import collections
 from typing import Dict, List, Optional, Set, Tuple
 
+from case_ledger.alternates import _carried_alternate, _read_removed_alternates
 from case_ledger.core import _read_smoke_set, collect_tree_cases
 from case_ledger.formats import _is_f1_skipped, _read_format1_skips
 from case_ledger.tree import TreeSnapshot, _git
 from case_ledger.validate import OBLIGATION_FIELDS, validate_ledger
+
+
+def _carried_variant(old: Dict[str, object], new: Dict[str, object], variant: str, removed: Set[str]) -> str:
+    fmt, ev = variant.split(':', 1)
+    return f'{fmt}:{_carried_alternate(old, new, ev, removed)}'
 
 
 def _default_obligations(case_obj: Dict[str, object], stmt: Dict[str, object], variant: str) -> Dict[str, str]:
@@ -62,6 +68,8 @@ def build_ledger(
 
     old_cases, old_errs = collect_tree_cases(base_tree, changed_paths, dynamic_callers)
     new_cases, new_errs = collect_tree_cases(head_tree, changed_paths, dynamic_callers)
+
+    removed_alternates = _read_removed_alternates(head_tree)
 
     errors: List[str] = []
     errors.extend(f'base: {e}' for e in old_errs)
@@ -161,6 +169,7 @@ def build_ledger(
                         'new_case': nc,
                         'new_ordinal': nord,
                         'mapping_kind': 'explicit',
+                        'old_variant': variant,
                         **oblig,
                     })
                 elif target_cid is not None and target_cid in new_cases:
@@ -170,9 +179,10 @@ def build_ledger(
                         for fmt in nc_obj['ambient_formats']
                         for ev in (nc_obj['expected_variants'] or ['default'])
                     ]
-                    if variant not in new_variants:
+                    carried = _carried_variant(oc, nc_obj, variant, removed_alternates)
+                    if carried not in new_variants:
                         errors.append(
-                            f'lost_variant_tuple: {old_cid}#{ord_num} requires variant {variant}, '
+                            f'lost_variant_tuple: {old_cid}#{ord_num} requires variant {carried}, '
                             f'but successor {target_cid} only runs {new_variants}'
                         )
                         continue
@@ -183,7 +193,7 @@ def build_ledger(
                             f'in successor {target_cid} (max {max(new_ords) if new_ords else 0})'
                         )
                         continue
-                    oblig = _default_obligations(oc, stmt, variant)
+                    oblig = _default_obligations(oc, stmt, carried)
                     rows.append({
                         'ledger_id': f'{old_cid}#{ord_num}@{variant}',
                         'feature_id': oc['feature_id'],
@@ -192,6 +202,7 @@ def build_ledger(
                         'new_case': target_cid,
                         'new_ordinal': ord_num,
                         'mapping_kind': mapping_kind,
+                        'old_variant': variant,
                         **oblig,
                     })
                 else:
