@@ -369,34 +369,31 @@ static bool
 plan_cube_cal_aligned(const SiftAggSpec *spec, const SiftColSchema *schema,
 					  const int *first, const SiftPreaggCubeDesc *cd)
 {
-	int			range_leaf = -1;
 	const List *quals;
-	MonthAlignCtx ctx;
 
 	if (spec == NULL || spec->ext == NULL || schema == NULL || cd == NULL)
 		return true;
-	for (int d = 0; d < spec->ext->ndims; d++)
-	{
-		const SiftAggXDim *xd = &spec->ext->dim[d];
-
-		if (xd->mode == SAGG_J_RANGE_SMALL && xd->nkeys > 0 && xd->fsrc[0] == SAGG_SRC_ATTR)
-		{
-			range_leaf = attno_leaf(schema, first, xd->fatt[0]);
-			break;
-		}
-	}
-	if (range_leaf < 0 || range_leaf >= schema->ncols || schema->cols[range_leaf].type != SIFT_COLT_DATE)
-		return true;
-	if (sift_agg_preagg_find_dim_kind(cd, range_leaf, SIFT_PDIM_DATE_DAY) >= 0 ||
-		sift_agg_preagg_find_dim_kind(cd, range_leaf, SIFT_PDIM_INT64) >= 0)
-		return true;
-	if (sift_agg_preagg_find_dim_kind(cd, range_leaf, SIFT_PDIM_MONTH) < 0 &&
-		sift_agg_preagg_find_dim_kind(cd, range_leaf, SIFT_PDIM_DATE_MONTH) < 0)
-		return true;
 	quals = spec->fact_quals != NIL ? spec->fact_quals : spec->indexqual;
-	ctx = (MonthAlignCtx) {.first = first,.ncols = schema->ncols,.target_leaf = range_leaf,.unaligned = false};
-	(void) expression_tree_walker((Node *) quals, month_align_walker, &ctx);
-	return !ctx.unaligned;
+	if (quals == NIL)
+		return true;
+	for (int d = 0; d < cd->ndims; d++)
+	{
+		const int	leaf = cd->dim_leaf[d];
+		MonthAlignCtx ctx;
+
+		if (cd->dim_kind[d] != SIFT_PDIM_MONTH && cd->dim_kind[d] != SIFT_PDIM_DATE_MONTH)
+			continue;
+		if (leaf < 0 || leaf >= schema->ncols || schema->cols[leaf].type != SIFT_COLT_DATE)
+			continue;
+		if (sift_agg_preagg_find_dim_kind(cd, leaf, SIFT_PDIM_DATE_DAY) >= 0 ||
+			sift_agg_preagg_find_dim_kind(cd, leaf, SIFT_PDIM_INT64) >= 0)
+			continue;
+		ctx = (MonthAlignCtx) {.first = first,.ncols = schema->ncols,.target_leaf = leaf,.unaligned = false};
+		(void) expression_tree_walker((Node *) quals, month_align_walker, &ctx);
+		if (ctx.unaligned)
+			return false;
+	}
+	return true;
 }
 
 static bool

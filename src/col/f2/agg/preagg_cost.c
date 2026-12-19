@@ -867,7 +867,11 @@ sift_agg_derived_map_preagg_cost(Relation heap, Relation index, Relation base, c
 	init_cost_work(&w, index, rows);
 	facts = prepare_and_match_candidate(heap, index, base, spec, selectivity, true, &w,
 										NULL, &matched_cube, NULL, &map_cov);
-	if (facts != NULL)
+	if (facts == NULL)
+	{
+		w.cost.cost_veto = true;
+		return w.cost;
+	}
 	{
 		const SiftPreaggIndexSpec *definition = facts->definition;
 		const SiftPreaggCubeDesc *cube = &definition->plan.cube[matched_cube];
@@ -888,15 +892,22 @@ sift_agg_derived_map_preagg_cost(Relation heap, Relation index, Relation base, c
 			const double kept_cells = facts->has_family_meta && matched_cube < facts->family_meta.hdr.ncubes
 				? (double) facts->family_meta.cube[matched_cube].cell_count * (can_prune ? selectivity : 1.0) * gran_share
 				: (double) w.scaled[matched_cube].est_cells * gran_share;
-			const double match_frac = selectivity * gran_share;
+			const double summary_bytes = facts->has_family_meta && matched_cube < facts->family_meta.hdr.ncubes
+				? (double) facts->family_meta.cube[matched_cube].stream_bytes * gran_share
+				: (double) w.scaled[matched_cube].bytes * gran_share;
+			const double summary_pages = summary_bytes > 0.0 ? Max(ceil(summary_bytes / (double) BLCKSZ), 1.0) : 0.0;
+			const uint64 est_rows = (uint64) Max(rows * gran_share, 1.0);
+			const double match_frac = selectivity;
 			bool		has_dist = false;
 			SiftMapPreaggWorkEst est;
+			double		total_work;
 
 			for (int j = 0; j < spec->naggs; j++)
 				has_dist |= spec->agg[j].kind == SAGG_COUNT_DISTINCT;
-			est = sift_preagg_elem_work_est(cube, (uint64) Max(rows, 1.0), match_frac, SIFT_PREAGG_RAW_ROW_ELEMS, kept_cells,
+			est = sift_preagg_elem_work_est(cube, est_rows, match_frac, SIFT_PREAGG_RAW_ROW_ELEMS, kept_cells,
 											has_dist);
-			if (est.exceeds_raw)
+			total_work = sift_preagg_stored_read_work(summary_pages, est.cell_work);
+			if (est.exceeds_raw || (est.raw_budget > 0.0 && total_work >= est.raw_budget))
 			{
 				w.cost.cube_ordinal = w.cand.cube_ordinal = matched_cube;
 				w.cost.linked_ratio = w.cand.linked_ratio = linked_ratio;
