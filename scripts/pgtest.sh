@@ -6,6 +6,7 @@
 # option or a behavior of the other checkout): use PostgreSQL 18 when several work on a machine, or install, start and run in one go.
 #
 #   scripts/pgtest.sh install    build + install into $SIFT_TMP/root
+#   scripts/pgtest.sh tree-build the library under SIFT_ROOT is the build of this tree (HEAD): start, regress and tap refuse to run another
 #   scripts/pgtest.sh start      initdb (first time) + start, without autovacuum (see start)
 #   scripts/pgtest.sh psql [...] psql into the test database
 #   scripts/pgtest.sh env        print exports for libpq clients (eval "$(...)")
@@ -88,6 +89,20 @@ FLAVOR="${SANITIZE:+asan }${SIFT_TESTING:+testing }${SIFT_HARDEN:+harden$SIFT_HA
 (( PORT >= 56100 && PORT <= PORT_MAX && PORT_MAX <= 56999 )) || { echo "SIFT_PORT must be in 56100-56999, at most SIFT_PORT_MAX ($PORT_MAX, at most 56999)" >&2; exit 1; }
 
 DLSUFFIX=.so; [[ $(uname) != Darwin ]] || DLSUFFIX=.dylib   # the suffix of a PostgreSQL module
+
+# tree_build: the clusters load the library of this tree. With none under SIFT_ROOT a server loads another pg_sift through $libdir (an older system install), and the library of
+# another commit is not the code under test. The commit is the one of the build id (scripts/build/id.sh, the version of the module magic). SIFT_FOREIGN_ROOT=REF: SIFT_ROOT
+# holds the release REF on purpose (scripts/compat/old-lib.sh); only its presence is checked then
+tree_build() {
+	local lib=$PKGLIBDIR/pg_sift$DLSUFFIX id tree
+	[[ -f $lib ]] || { echo "pgtest: no $lib: a server would load another pg_sift; run scripts/pgtest.sh install (SIFT_ROOT=$ROOT)" >&2; return 1; }
+	[[ -z ${SIFT_FOREIGN_ROOT:-} ]] || return 0
+	id=$(LC_ALL=C grep -m1 -aoE '[0-9]+\.[0-9][0-9A-Za-z.~-]*\+[0-9a-f]{7,40}' "$lib" || :)
+	tree=${SIFT_BUILD_ID:-$("$REPO/scripts/build/id.sh" "$REPO")}
+	[[ -n $id && ( ${id##*+} == "${tree##*+}"* || ${tree##*+} == "${id##*+}"* ) ]] && return 0
+	echo "pgtest: $lib is build ${id:-unknown}, not this tree ($tree): run scripts/pgtest.sh install" >&2
+	return 1
+}
 
 # stage_prebuilt: SIFT_PREBUILT_ROOT is a root a build job staged (scripts/ci/build.sh): nothing is compiled here. Before 18 the files go into the server's own directories
 stage_prebuilt() {
@@ -211,6 +226,7 @@ reset_auto_conf() {
 
 start() {
 	local sock=$SOCK/.s.PGSQL.$PORT
+	tree_build || return 1
 	(( ${#sock} <= 107 )) || { echo "pgtest: the socket $sock is ${#sock} bytes, past the 107 PostgreSQL takes: give a shorter SIFT_TMP" >&2; return 1; }
 	mkdir -p "$SOCK"
 	if [[ ! -f $DATA/PG_VERSION ]]; then
@@ -393,6 +409,7 @@ regress() {
 		echo "pgtest: regress: no tests selected${shard:+ for shard $shard}" >&2
 		return 0
 	fi
+	tree_build || return 1
 	jobs=$(port_slots "$(par_jobs "${SIFT_REGRESS_JOBS:-${SIFT_JOBS:-}}" "$BATCH_MB")" 1)
 	if (( jobs > 1 )) && (( $(regress_part_secs 1 "$@") > REGRESS_BATCH_SECS )); then regress_par "$jobs" "$@"; return; fi
 	for t in "$@"; do
@@ -689,6 +706,7 @@ tap() (
 		jobs=$(port_slots "$(par_jobs "${SIFT_TAP_JOBS:-${SIFT_JOBS:-}}" "$BATCH_MB")" 10)
 		(( jobs > 1 )) && exec=("$0" tap-slot "$jobs") && rm -rf "$TMP/tap-slot" && mkdir -p "$TMP/tap-slot"
 	fi
+	tree_build || return 1
 	# the sanitizer runtime goes into the servers (SIFT_PRELOAD) and not into prove, bash or psql
 	sanitizer_env; SIFT_PRELOAD=${LD_PRELOAD:-}; unset LD_PRELOAD; export SIFT_PRELOAD
 	SIFT_REPO=$REPO SIFT_TMP=$TMP SIFT_ROOT=$ROOT SIFT_PORT=$PORT prove -j "$jobs" ${PROVE_FLAGS:---failures --comments} --exec "${exec[*]-}" ${tests[@]+"${tests[@]}"}
@@ -713,6 +731,7 @@ smoke_sql() {
 case ${1:-} in
 	smoke) run smoke_sql && "$0" tap col/f2/standby_par_slab ;;
 	install) install ;;
+	tree-build) tree_build ;;
 	start) start ;;
 	stop) stop ;;
 	run) shift; run "$@" ;;
@@ -747,5 +766,5 @@ case ${1:-} in
 	destroy) stop && rm -rf "$TMP" ;;
 	clean-build) clean_build ;;
 	sanitizer-report) leak_scan "$SANDIR" ;;
-	*) sed -n "2,36p" "$0"; exit 1 ;;
+	*) sed -n "2,37p" "$0"; exit 1 ;;
 esac

@@ -124,6 +124,7 @@ CHECKS+=(
 	'ci-claim	scripts/test/ci-claim.sh'
 	'ci-stop	scripts/test/ci-stop.sh'
 	'build-id	scripts/test/build-id.sh'
+	'tree-build	scripts/test/tree-build.sh'
 	'ci-build-fail	scripts/test/ci-build-fail.sh'
 	'ci-summary	scripts/test/ci-summary.sh'
 	'ci-ready	scripts/test/ci-ready.sh'

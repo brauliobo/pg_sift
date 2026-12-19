@@ -11,6 +11,7 @@ scripts/build/musl.sh	the server of postgres:<major>-alpine runs the smoke test 
 scripts/test/regress-batch.sh	a fixture cluster of tables t01-t20 that proves the batch runner names the guilty test: no sift code runs
 scripts/compat/old-lib.sh	starts the server of an older release on a data directory of this tree: the leaks of that release are not this tree's
 scripts/test/ci-build-fail.sh	a stub initdb in a copy of ci.sh: no server runs
+scripts/test/tree-build.sh	stub pg_config, initdb and prove in a temp dir: no server runs
 scripts/check/pg-bare.sh	starts no server: the commands are the text of its selftest
 test/t/lib/docker.bash	the nodes are containers of test/t/lib/common.bash: finish scans their logs (node_leakcheck here), the host process table the wait reads is not theirs
 test/t/lib/upgrade.bash	a layer of test/t/lib/common.bash: its nodes start through node_start and finish ends them with leak_end

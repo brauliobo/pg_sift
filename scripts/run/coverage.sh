@@ -462,7 +462,7 @@ pct() {
 		else
 			root=$(SIFT_OLD_REF=$base "$REPO/scripts/compat/old-lib.sh" build | tail -1)
 			log "variant matrices on $base"
-			SIFT_TMP=$out/base SIFT_ROOT=$root SIFT_PORT=$port "$REPO/scripts/pgtest.sh" start >/dev/null
+			SIFT_TMP=$out/base SIFT_ROOT=$root SIFT_FOREIGN_ROOT=$base SIFT_PORT=$port "$REPO/scripts/pgtest.sh" start >/dev/null
 			SIFT_TMP=$out/base SIFT_PORT=$port "$REPO/scripts/run/coldiff.sh" --format release --suite fixtures --scenarios none --variants on --capability --fixture-rows 1500 --keep >"$out/coldiff-base.log" 2>&1 || true
 			SIFT_MATRIX_BASELINE=1 SIFT_TMP=$out/base SIFT_PORT=$port "$m" run --format release --out "$out/base.tsv" --from "$out/matrix.json" --by-design "$out/tip.tsv" --fixtures sift_coldiff_fix || true
 			SIFT_TMP=$out/base SIFT_ROOT=$root SIFT_PORT=$port "$REPO/scripts/pgtest.sh" destroy >/dev/null || true

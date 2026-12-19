@@ -14,7 +14,9 @@ export SIFT_TMP=$tmp/cluster SIFT_PORT=${SIFT_PORT:-56100} STUB_CALLS=$calls STU
 fail=0 pm=
 trap '[[ -z $pm ]] || kill "$pm" 2>/dev/null; rm -rf "$tmp"' EXIT
 
-mkdir -p "$bin" "$SIFT_TMP/data" "$SIFT_TMP/sock" "$tmp/pgxs/src/makefiles" "$tmp/pgxs/src/test/regress"
+DLSUFFIX=.so; [[ $(uname) != Darwin ]] || DLSUFFIX=.dylib
+mkdir -p "$bin" "$SIFT_TMP/data" "$SIFT_TMP/sock" "$tmp/stub" "$tmp/pgxs/src/makefiles" "$tmp/pgxs/src/test/regress"
+printf '\177ELF\0%s\0' "$("$REPO/scripts/build/id.sh" "$REPO")" >"$tmp/stub/pg_sift$DLSUFFIX"
 : >"$STUB_LOG"
 sleep 300 & pm=$!
 echo "$pm" >"$SIFT_TMP/data/postmaster.pid"
@@ -22,7 +24,7 @@ echo 17 >"$SIFT_TMP/data/PG_VERSION"
 
 cat >"$bin/pg_config" <<EOF
 #!/usr/bin/env bash
-case \$1 in --version) echo "PostgreSQL 17.0" ;; --pgxs) echo "$tmp/pgxs/src/makefiles/pgxs.mk" ;; *) echo /stub ;; esac
+case \$1 in --version) echo "PostgreSQL 17.0" ;; --pgxs) echo "$tmp/pgxs/src/makefiles/pgxs.mk" ;; --pkglibdir) echo "$tmp/stub" ;; *) echo /stub ;; esac
 EOF
 printf '#!/usr/bin/env bash\nexit 0\n' | tee "$bin/pg_isready" "$bin/psql" "$bin/dropdb" >/dev/null
 

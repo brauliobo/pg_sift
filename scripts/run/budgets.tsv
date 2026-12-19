@@ -58,6 +58,7 @@ script:build/musl.sh	900	1500	build on postgres:18-alpine, the IFUNC check and p
 script:ci/image.sh	900	10	build of one CI image (about 90 s here, network bound) and its smoke test of one stock cluster in a container (2 s); its /dev/shm is the container's own
 script:test/regress-batch.sh	120	100	one cluster, a batch of 20 one-table fixtures and three failing batches; seconds
 script:test/pgtest-bisect.sh	60	10	stub pg_regress and server tools, no cluster: 12 runs of a batch of 4 tests in 1-2 s
+script:test/tree-build.sh	60	10	stub pg_config, initdb and prove, no server: 7 checks in ~6 s
 script:test/focus-measurement.sh	60	10	offline stubbed pgtest.sh and gcov checks for focus-gen.sh and focus-merge.py, no cluster: ~5 s
 script:test/stability-dispatch.sh	60	10	offline dry-expansion, shard inventory and seed rotation checks for stability dispatch, no cluster: ~6 s
 script:test/scaling-discovery.sh	60	20	offline stub checks for par-sorts-gate.py, group_scale.py, par_sorts.sh and viability_gate.sh, no server: ~5 s, tmpfs under 5 MB

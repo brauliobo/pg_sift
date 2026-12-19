@@ -137,7 +137,9 @@ fi
 
 # 4. Stubbed pg_regress: compare expanded argv vs unsharded, empty-shard control, and preinstall grouping order.
 bin=$tmp/bin calls=$tmp/calls
-mkdir -p "$bin" "$tmp/cluster/data" "$tmp/cluster/sock" "$tmp/pgxs/src/makefiles" "$tmp/pgxs/src/test/regress"
+DLSUFFIX=.so; [[ $(uname) != Darwin ]] || DLSUFFIX=.dylib
+mkdir -p "$bin" "$tmp/cluster/data" "$tmp/cluster/sock" "$tmp/cluster/root/stub" "$tmp/pgxs/src/makefiles" "$tmp/pgxs/src/test/regress"
+printf '\177ELF\0%s\0' "$("$REPO/scripts/build/id.sh" "$REPO")" >"$tmp/cluster/root/stub/pg_sift$DLSUFFIX"
 : >"$tmp/cluster/postgres.log"
 sleep 300 & pm=$!
 echo "$pm" >"$tmp/cluster/data/postmaster.pid"
