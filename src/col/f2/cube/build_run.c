@@ -286,17 +286,17 @@ typedef struct RawRd
 	const char *end;
 } RawRd;
 
-/* The runs one merge reads: one block of the pool each, together at most a quarter of the budget, as many as its cache holds and at least two */
+/* The runs one merge reads: one block of the pool each, together at most a quarter of the room, as many as its cache holds and at least two */
 static uint32
 merge_fan_in(const SiftScopeBuild *b)
 {
-	return (uint32) Max(2, Min(SIFT_SCOPE_SPILL_SLOTS, b->budget / (4 * (Size) RUN_POOL_BLK)));
+	return (uint32) Max(2, Min(SIFT_SCOPE_SPILL_SLOTS, b->room / (4 * (Size) RUN_POOL_BLK)));
 }
 
 static uint64
 sbld_pool_limit(const SiftScopeBuild *b)
 {
-	const uint64 def = Max(temp_file_limit == 0 ? b->budget : b->budget / 8, (uint64) BLCKSZ);
+	const uint64 def = Max(temp_file_limit == 0 ? b->budget : b->room / 8, (uint64) BLCKSZ);
 
 	if (temp_file_limit != 0 && b->spec.pool_limit > 0)
 		return Max(Min(b->spec.pool_limit, def), (uint64) BLCKSZ);
@@ -312,13 +312,15 @@ raw_pool_init(SiftScopeBuild *b, SiftScopePool *p)
 	sift_scpool_attach_budget(p, b->pool_budget);
 }
 
-/* What the build keeps across runs, in run_cx: the pools of level 0 and 1 and the slices, the homes, which take an eighth of the budget each, and the entity months, an eighth */
+/* What the build keeps across runs, in run_cx: the pools of level 0 and 1 and the slices, the homes, which take an eighth of the room each, and the entity months, an eighth */
 void
 sift_sbld_state_begin(SiftScopeBuild *b)
 {
-	const uint64 pool_limit = sbld_pool_limit(b);
+	uint64		pool_limit;
 
-	b->local_pool_budget = (SiftScopePoolBudget) {.limit = b->budget};
+	b->room = sift_sbld_room(b, sift_mem_used(&b->mem));
+	pool_limit = sbld_pool_limit(b);
+	b->local_pool_budget = (SiftScopePoolBudget) {.limit = b->room};
 	b->pool_budget = b->spec.pool_budget != NULL ? b->spec.pool_budget : &b->local_pool_budget;
 	if (b->pool_budget->live_cx == NULL)
 		b->pool_budget->live_cx = b->mcxt;
@@ -337,7 +339,7 @@ sift_sbld_state_begin(SiftScopeBuild *b)
 		sift_mpost_init(&b->mpost, b->run_cx, b->pool_budget);
 	if (b->spec.flags & SIFT_SMETA_ENTITY_MONTH)
 	{
-		b->em = sift_em_begin(b->run_cx, b->spec.shape, b->spec.bin_cut, b->budget / 8, b->spec.nrows);
+		b->em = sift_em_begin(b->run_cx, b->spec.shape, b->spec.bin_cut, b->room / 8, b->spec.nrows);
 		if (b->spec.em_dropped != NULL)
 			sift_em_share(b->em, b->spec.em_dropped, b->spec.em_hll);
 		if (b->spec.key_shard_n > 1)

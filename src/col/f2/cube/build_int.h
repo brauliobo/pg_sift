@@ -206,6 +206,7 @@ struct SiftScopeBuild
 	Size		open_live;		/* of live, what the open level-1 nodes hold */
 	Size		l2m_live;		/* of live, what the month cubes of level 2 hold */
 	Size		budget;
+	Size		room;			/* of budget, what the envelope left the build when it began: what its pools, runs and merges are sized to */
 	Size		acc_limit;		/* the bytes acc_cx may hold: the remaining budget adjusted for memory pressure */
 	Size		gran_peak;		/* the most a granule held in gran_cx */
 	Size		acc_room;		/* acc_limit in the bytes the accounting counts, scaled by what acc_cx had allocated at the last granule */
