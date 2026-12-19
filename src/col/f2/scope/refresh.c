@@ -241,9 +241,11 @@ rebuild_smaller(void *arg, const int64 *keys, uint32 nkeys, uint64 reread, uint6
 }
 
 
+/* The rewrite runs in a context of its own, gone before the step measures what it holds: the dirty chunks of the object are what it returns */
 static bool *
 refresh_object(const SiftScopeMeta *old, SiftScopeBuildSpec *spec, SiftScopePairMap *pm, const SiftF2PartDiff *diff, const SiftConnKeys *changed, const SiftScopeGranSource *src, StringInfo out)
 {
+	MemoryContext caller = MemoryContextSwitchTo(sift_mem_allocset_create(CurrentMemoryContext, "scope refresh rewrite"));
 	SiftScopePartSwap swap = {.old_gens = diff->retired,.nold = diff->nretired,.added = diff->added,.nadded = diff->nadded};
 	SiftScopeDirty *dirty = NULL;
 	const bool	parts = diff->nretired > 0 || diff->nadded > 0;
@@ -300,11 +302,10 @@ refresh_object(const SiftScopeMeta *old, SiftScopeBuildSpec *spec, SiftScopePair
 		const ScopeChunkReader *ocr = (const ScopeChunkReader *) old->chunk_reader;
 		const uint32 nkeys = parts ? npart_keys : nd;
 
-		chunk_dirty = palloc0(sizeof(bool) * Max(ocr->hdr.nchunks, 1));
+		chunk_dirty = MemoryContextAllocZero(caller, sizeof(bool) * Max(ocr->hdr.nchunks, 1));
 		(void) sift_f2s_mark_dirty_chunks(ocr, part_keys, dirty, nkeys, chunk_dirty, NULL);
 	}
-	if (part_keys != NULL)
-		pfree(part_keys);
+	sift_mem_delete_release(MemoryContextSwitchTo(caller));
 	return chunk_dirty;
 }
 

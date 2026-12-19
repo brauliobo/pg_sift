@@ -419,6 +419,8 @@ cow_write_pck2(void *arg, SiftScopeWrite *out)
 	StringInfoData buf;
 	CowStage	st = {0};
 	CowBlockBuf dec = {0};
+	char	   *raw = NULL;
+	uint32		raw_cap = 0;
 	SiftPairBlockV2 *blocks = NULL;
 	uint64		nblocks = 0,
 				bcap = 0;
@@ -491,7 +493,7 @@ cow_write_pck2(void *arg, SiftScopeWrite *out)
 		}
 
 		/* Touched block: decode only this block, merge with changed[ci..ci_end), re-encode. */
-		cow_decode_block(&p->sec, &p->h, b, &p->raw_buf, &p->raw_cap, &dec);
+		cow_decode_block(&p->sec, &p->h, b, &raw, &raw_cap, &dec);
 		{
 			uint16		oi = 0;
 			uint32		cj = ci;
@@ -541,6 +543,7 @@ cow_write_pck2(void *arg, SiftScopeWrite *out)
 	if (st.mults != NULL) pfree(st.mults);
 	if (dec.keys != NULL) pfree(dec.keys);
 	if (dec.mults != NULL) pfree(dec.mults);
+	if (raw != NULL) pfree(raw);
 	if (ek != NULL) pfree(ek);
 	if (em != NULL) pfree(em);
 	pfree(buf.data);
