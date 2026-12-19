@@ -110,6 +110,7 @@ const SiftColDeltaGranMap * sift_col_delta_fold_idx_gran(SiftColDeltaFoldIdx *x,
 bool sift_col_delta_fold_idx_gran_state(SiftColDeltaFoldIdx *x, int gen, uint32 granule_id, SiftColDeltaFoldPageFn page_fn, void *page_ctx, int npages, uint32 nrecords, uint64 *delta_cut, uint64 *hash_lo, uint64 *hash_hi) { pgshim_unreached("sift_col_delta_fold_idx_gran_state"); }
 bool sift_col_delta_fold_idx_has_part(const SiftColDeltaFoldIdx *x, int gen) { pgshim_unreached("sift_col_delta_fold_idx_has_part"); }
 SiftColDeltaFoldIdx * sift_col_delta_fold_idx_new(const uint64 *gens, int ngens, int npages) { pgshim_unreached("sift_col_delta_fold_idx_new"); }
+uint64 sift_col_delta_fold_idx_part_digest(SiftColDeltaFoldIdx *x, int gen, SiftColDeltaFoldPageFn page_fn, void *page_ctx, int npages, uint32 nrecords) { pgshim_unreached("sift_col_delta_fold_idx_part_digest"); }
 void sift_col_delta_fold_idx_reset(SiftColDeltaFoldIdx *x) { pgshim_unreached("sift_col_delta_fold_idx_reset"); }
 SiftPartitionEntry sift_col_delta_fresh_entry(Relation rel, uint64 part_id, const uint8 *key_lo) { pgshim_unreached("sift_col_delta_fresh_entry"); }
 SiftHorizonStatus sift_col_delta_horizon_status(void *ctx, TransactionId xid, FullTransactionId *fxid) { pgshim_unreached("sift_col_delta_horizon_status"); }
