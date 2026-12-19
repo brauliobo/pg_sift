@@ -613,7 +613,7 @@ sift_agg_map_dense_rejects(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const 
 
 	sift_agg_map_build_read_spec(m, o, cd, &rspec);
 	*whole = pb->pp->wire_layout != SIFT_PAG_WIRE_SOA || rspec.bound_mask == 0;
-	if (sift_agg_force || !*whole || m->member_rows_read == 0 || ce == NULL || pb->stored == NULL)
+	if (sift_agg_force || !*whole || ce == NULL || pb->stored == NULL)
 		return false;
 	if (ce->counts == NULL)
 	{
