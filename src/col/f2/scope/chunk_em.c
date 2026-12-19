@@ -114,17 +114,15 @@ emit_span(EmPack *p, uint64 raw_off, uint32 raw_len, const SiftScopeSection *enc
 }
 
 static void
-emit_raw(EmPack *p, uint64 lo, uint64 hi, bool is_cube, uint64 unpadded_hi)
+emit_raw(EmPack *p, uint64 lo, uint64 hi, bool is_cube)
 {
 	while (lo < hi)
 	{
 		const uint32 n = (uint32) Min(hi - lo, (uint64) (16 * SIFT_SCOPE_CHUNK_BYTES));
-		const uint32 check_n = (unpadded_hi > lo && unpadded_hi < lo + n && (lo + n) - unpadded_hi < 8)
-			? (uint32) (unpadded_hi - lo) : n;
 		uint64		src_off;
 
 		if (p->old_ctree != NULL && p->old_ctree->nem_spans > 0 &&
-			sift_scpool_find_source(p->raw, p->em_start + lo, check_n, p->old_ctree, &src_off) &&
+			sift_scpool_find_source(p->raw, p->em_start + lo, n, p->old_ctree, &src_off) &&
 			src_off >= p->old_ctree->em_start)
 		{
 			const ScopeEmSpan *old_s = old_span_at(p->old_ctree, src_off - p->old_ctree->em_start, n, false);
@@ -275,12 +273,12 @@ finish_em_pack(EmPack *p, uint64 entries_end, uint64 len, uint64 section_len, ui
 	if (pair_data != 0)
 	{
 		if (entries_end < section_len)
-			emit_raw(p, entries_end, section_len, false, 0);
+			emit_raw(p, entries_end, section_len, false);
 		p->tag = SEC_SCOPE_COW_CHUNK;
-		emit_raw(p, section_len, pair_data - p->em_start, false, 0);
+		emit_raw(p, section_len, pair_data - p->em_start, false);
 		entries_end = pair_data - p->em_start;
 	}
-	emit_raw(p, entries_end, len, false, 0);
+	emit_raw(p, entries_end, len, false);
 	sift_scope_write(p->out, p->spans, (uint64) p->n * sizeof(*p->spans));
 	sift_scope_write(p->out, &p->n, sizeof(p->n));
 	pfree(p->spans);
@@ -295,6 +293,7 @@ sift_scope_em_pack(const SiftScopeSection *raw, uint64 start, uint64 len, uint64
 		.packed_start = out->len, .tag = SEC_SCOPE_COW_EM};
 	SiftScopeEntityMonthHeader h;
 	uint64		cube_start = 0,
+				cubes_end = 0,
 				range = 0;
 
 	if (try_reuse_whole_em(&p, section_len))
@@ -312,25 +311,21 @@ sift_scope_em_pack(const SiftScopeSection *raw, uint64 start, uint64 len, uint64
 		p.old_ent_hi = lo;
 	}
 	sift_scope_bytes_read(raw, start + section_len - sizeof(h), sizeof(h), &h);
+	for (uint32 i = 0; i < h.nentries; i++)
 	{
-		uint64		last_cube_end = 0;
+		const SiftScopeEntityMonthEntry e = entry_at(&p, &h, i);
+		const uint64 bucket = member_range(e.entity_id);
 
-		for (uint32 i = 0; i < h.nentries; i++)
+		if (i > 0 && bucket != range)
 		{
-			const SiftScopeEntityMonthEntry e = entry_at(&p, &h, i);
-			const uint64 bucket = member_range(e.entity_id);
-
-			if (i > 0 && bucket != range)
-			{
-				emit_raw(&p, cube_start, h.cubes_off + e.cube_off, true, 0);
-				cube_start = h.cubes_off + e.cube_off;
-			}
-			last_cube_end = h.cubes_off + e.cube_off + e.cube_len;
-			range = bucket;
+			emit_raw(&p, cube_start, h.cubes_off + e.cube_off, true);
+			cube_start = h.cubes_off + e.cube_off;
 		}
-		emit_raw(&p, cube_start, h.fences_off, true, last_cube_end);
+		cubes_end = h.cubes_off + e.cube_off + e.cube_len;
+		range = bucket;
 	}
-	emit_raw(&p, h.fences_off, h.entries_off, false, 0);
+	emit_raw(&p, cube_start, cubes_end, true);
+	emit_raw(&p, Max(cubes_end, cube_start), h.entries_off, false);
 	emit_entries(&p, &h);
 	return finish_em_pack(&p, h.entries_off + (uint64) h.nentries * sizeof(SiftScopeEntityMonthEntry),
 						  len, section_len, pair_data);
