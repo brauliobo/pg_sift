@@ -2,6 +2,8 @@
 -- / sift_two_fold_partials() on a TwoFold already seeded by stored monthly cubes:
 -- resetting dist_count_pieces splits COUNT(DISTINCT entity_id) across gflat and
 -- tiered distinct stores, doubling the distinct count instead of deduplicating.
+-- Each month holds enough rows per entity that the stored month read costs less than
+-- streaming, so the planner reads the stored cubes without agg_force.
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 SET jit = off;
@@ -60,7 +62,7 @@ CREATE TABLE facts (
 );
 INSERT INTO facts
 SELECT i,
-       i / 37,
+       i / 592,
        (date '2024-07-01' + (i % 6) * interval '1 month')::date
          + ((i / 6) % CASE WHEN i % 6 IN (2, 4) THEN 30 ELSE 31 END),
        jsonb_build_object(
@@ -72,7 +74,7 @@ SELECT i,
            )
        ) || CASE WHEN i % 1024 = 0 THEN '{"fixed":true}' ELSE '{}' END::jsonb,
        NULL
-FROM generate_series(0, 4143) i
+FROM generate_series(0, 66303) i  -- 592 rows per entity: a stored month read costs less than streaming them
 CROSS JOIN LATERAL (SELECT (i / 6) % 4 AS k) codes;
 
 VACUUM (FREEZE, ANALYZE) dim_entity, dim_group_members, dim_rules, facts;
