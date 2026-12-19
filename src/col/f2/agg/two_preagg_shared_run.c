@@ -6,6 +6,8 @@
 #include "catalog/pg_statistic.h"
 #include "port/pg_bitutils.h"
 #include "storage/bufmgr.h"
+#include "utils/date.h"
+#include "utils/lsyscache.h"
 #include "utils/memutils.h"
 #include "utils/syscache.h"
 
@@ -353,13 +355,7 @@ shared_probe_granule_cb(void *arg, const SiftF2GranOffer *o)
 		}
 }
 
-/*
- * Cost one shared selective raw stream against whole-part stored cubes before opening any stored
- * payload, in units of the stream model. The stream reads the unpruned base pages and folds only
- * the surviving rows. A stored read reads every page of its summaries, and each arm decodes the
- * blocks of the selected entities in the cheapest month cube holding its group keys, priced from
- * the block statistics sampled when the summary was built. One unit is about 0.4 ms of CPU.
- */
+/* The units of the stream model of a shared rollup (shared_rollup_worth_stored): one is about 0.4 ms of CPU */
 #define TWO_STREAM_BASE_PAGE_COST 0.4
 #define TWO_STREAM_ROW_COST 0.011
 #define TWO_STORED_WORK_COST 0.000192
@@ -396,13 +392,21 @@ arm_reads_stored(const TwoPreaggCtx *ctx, const SiftPreaggStored *st, int idx)
 	return !st->rejected && (idx >= 64 || !((ctx->stored_rejected_mask >> idx) & 1));
 }
 
+/* The share of a summary the window reads: the months it holds whole of a whole-part summary, every granule it selects of a granule one */
+static double
+stored_share(const SiftPreaggStored *st, double month_share)
+{
+	return st->granularity == SIFT_PREAGG_PART ? month_share : 1.0;
+}
+
 /*
  * The cells an arm decodes from the summary it reads cheapest, pages and cells together: the cheapest cube holding the group
- * keys of the arm, a month cube of a whole-part summary or the cube of each granule of a granule summary, whose granules the
- * window selects as it selects the granules a stream reads. Sets *read to that summary, NULL when none serves.
+ * keys of the arm, a month cube of the months a whole-part summary holds whole or the cube of each granule of a granule
+ * summary, whose granules the window selects as it selects the granules a stream reads. Sets *read to that summary, NULL
+ * when none serves.
  */
 static double
-arm_decode_work(const TwoPreaggCtx *ctx, const StoredStats *stats, int nstats, double star_sel,
+arm_decode_work(const TwoPreaggCtx *ctx, const StoredStats *stats, int nstats, double star_sel, double month_share,
 				const SiftPreaggStored **read)
 {
 	const int	elem_dims = pg_popcount64(ctx->plan->inner_elem_dims);
@@ -422,13 +426,13 @@ arm_decode_work(const TwoPreaggCtx *ctx, const StoredStats *stats, int nstats, d
 			{
 				const SiftPreaggCubeDesc *cd = &st->plan_layout.cube[k];
 				const SiftPreaggCubeRead r = {
-					.cells = stats[s].cubes.cube_cells[k] * stats[s].parts,
+					.cells = stats[s].cubes.cube_cells[k] * stats[s].parts * stored_share(st, month_share),
 					.blocks = stats[s].cubes.soa_blocks[k],
 					.lead_keys = stats[s].cubes.lead_keys[k],
 					.lead_sel = cd->ndims > 0 && cd->dim_kind[0] == SIFT_PDIM_INT64 ? star_sel : 1.0
 				};
 				const double w = sift_preagg_cube_decode_work(cd, cd->ndistinct > 0, &r);
-				const double total = sift_preagg_stored_read_work((double) st->nblocks, w);
+				const double total = sift_preagg_stored_read_work(st->nblocks * stored_share(st, month_share), w);
 
 				if ((st->granularity == SIFT_PREAGG_GRANULE || two_preagg_cube_has_month(cd)) &&
 					cd->ndims - st->index->rd_index->indnatts == elem_dims && (best < 0.0 || total < best))
@@ -442,6 +446,47 @@ arm_decode_work(const TwoPreaggCtx *ctx, const StoredStats *stats, int nstats, d
 		idx++;
 	}
 	return work;
+}
+
+/* The day of a date or timestamp datum; false for any other type */
+static bool
+datum_day(Oid type, Datum value, double *day)
+{
+	if (type == DATEOID)
+		*day = (double) DatumGetDateADT(value);
+	else if (type == TIMESTAMPOID || type == TIMESTAMPTZOID)
+		*day = floor((double) DatumGetTimestamp(value) / (double) USECS_PER_DAY);
+	else
+		return false;
+	return true;
+}
+
+/* The days the rows span on the range column of the window, from the bounds of its histogram; 0 when unknown */
+static double
+range_span_days(const TwoPreaggCtx *ctx, Relation heap)
+{
+	const SiftAggXDim *xd = &ctx->u->x->dim[ctx->range_dim];
+	AttStatsSlot slot;
+	double		lo,
+				hi,
+				days = 0.0;
+	HeapTuple	tp;
+
+	if (xd->nkeys != 1 || xd->fsrc[0] != SAGG_SRC_ATTR)
+		return 0.0;
+	tp = SearchSysCache3(STATRELATTINH, ObjectIdGetDatum(RelationGetRelid(heap)), Int16GetDatum(xd->fatt[0]),
+						 BoolGetDatum(false));
+	if (!HeapTupleIsValid(tp))
+		return 0.0;
+	if (get_attstatsslot(&slot, tp, STATISTIC_KIND_HISTOGRAM, InvalidOid, ATTSTATSSLOT_VALUES))
+	{
+		if (slot.nvalues >= 2 && datum_day(slot.valuetype, slot.values[0], &lo) &&
+			datum_day(slot.valuetype, slot.values[slot.nvalues - 1], &hi))
+			days = hi - lo + 1.0;
+		free_attstatsslot(&slot);
+	}
+	ReleaseSysCache(tp);
+	return days;
 }
 
 static double
@@ -480,8 +525,9 @@ rollup_star_sel(const TwoPreaggCtx *ctx, Relation heap, double base_rows)
 /*
  * Price the stored read of a shared rollup against one selective raw stream before opening any stored payload, in units of
  * the stream model. The stream reads the unpruned base pages and folds only the surviving rows. The stored read reads once
- * every page of the summaries its arms answer from and each arm decodes the cells of the selected entities in the cheapest cube
- * holding its group keys; the window selects the granules of a granule summary as it selects those of the stream. A hybrid read
+ * the pages of the summaries its arms answer from and each arm decodes the cells of the selected entities in the cheapest cube
+ * holding its group keys: of a whole-part summary the share of the months the window holds whole among the days its rows span,
+ * of a granule summary the granules the window selects as it selects those of the stream. A hybrid read
  * streams the days outside the whole calendar months beside the month cubes, and an arm no summary serves streams them all.
  * One unit is about 0.4 ms of CPU.
  */
@@ -494,6 +540,10 @@ shared_rollup_worth_stored(const TwoSharedScan *sh, Relation heap, Relation inde
 				star_sel,
 				stream_cost,
 				stored_cost,
+				full_days,
+				window_days,
+				span_days,
+				month_share = 1.0,
 				pages = 0.0,
 				decode_work = 0.0,
 				streamed = 0.0;
@@ -529,9 +579,13 @@ shared_rollup_worth_stored(const TwoSharedScan *sh, Relation heap, Relation inde
 	}
 	base_rows = Max((double) heap->rd_rel->reltuples, 1.0);
 	star_sel = rollup_star_sel(ctx, heap, base_rows);
+	window_days = two_preagg_window_days(ctx, &full_days);
+	span_days = ctx->range_dim >= 0 ? range_span_days(ctx, heap) : 0.0;
+	if (span_days > 0.0)
+		month_share = Min(full_days / span_days, 1.0);
 	for (int i = 0; i < sh->narms; i++)
 	{
-		const double w = arm_decode_work(&sh->ctxs[i], stats, nstats, star_sel, &read[i]);
+		const double w = arm_decode_work(&sh->ctxs[i], stats, nstats, star_sel, month_share, &read[i]);
 		bool		seen = false;
 
 		for (int j = 0; j < i && !seen; j++)
@@ -541,14 +595,15 @@ shared_rollup_worth_stored(const TwoSharedScan *sh, Relation heap, Relation inde
 		else
 			decode_work += w;
 		if (read[i] != NULL && !seen)
-			pages += (double) read[i]->nblocks;
+			pages += read[i]->nblocks * stored_share(read[i], month_share);
 	}
-	if (sh->deferred_stream)
-		streamed = Max(streamed, two_preagg_window_partial_share(ctx));
+	if (sh->deferred_stream && window_days > 0.0)
+		streamed = Max(streamed, 1.0 - full_days / window_days);
 	stream_cost = Max((double) RelationGetNumberOfBlocks(index), 1.0) * (0.08 + 0.92 * star_sel) * TWO_STREAM_BASE_PAGE_COST +
 		star_sel * base_rows * TWO_STREAM_ROW_COST;
 	stored_cost = sift_preagg_stored_read_work(pages, decode_work) * TWO_STORED_WORK_COST + streamed * stream_cost;
 	SIFT_PREAGG_RSTAT(rollup_priced);
+	SIFT_PREAGG_RSTAT_ADD(rollup_priced_pages, (uint64) rint(pages));
 	return stored_cost <= stream_cost;
 }
 

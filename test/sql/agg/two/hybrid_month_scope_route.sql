@@ -4,6 +4,7 @@
 -- single-pass routed boundary streaming active across total, lookup-dim, and fact-dim views.
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
+CREATE EXTENSION pg_sift_test;
 SET jit = off;
 SET sift.async_maintenance = off;
 SET max_parallel_workers_per_gather = 0;
@@ -101,7 +102,9 @@ CREATE TEMP TABLE results(
     streamed int NOT NULL,
     stored_arms int NOT NULL,
     raw int NOT NULL,
-    stored int NOT NULL
+    stored int NOT NULL,
+    priced_pages bigint NOT NULL,
+    summary_blocks bigint NOT NULL
 );
 
 CREATE PROCEDURE pg_temp.probe(stage text, dim_expr text, runs int DEFAULT 1, force bool DEFAULT false) LANGUAGE plpgsql AS $$
@@ -168,6 +171,8 @@ DECLARE
     g jsonb;
     d int;
     k int;
+    summaries regclass[] := ARRAY['monthly', 'coarse']::regclass[];
+    blocks bigint;
 BEGIN
     SET LOCAL sift.enable_agg = on;
     SET LOCAL sift.enable_scan = on;
@@ -175,7 +180,10 @@ BEGIN
     PERFORM set_config('sift.agg_force', CASE WHEN force THEN 'on' ELSE 'off' END, true);
     EXECUTE 'PREPARE candidate AS ' || q;
     FOR k IN 1..runs LOOP
+        PERFORM sift._test_read_stats(true);
+        blocks := (SELECT sum(pg_stat_get_xact_blocks_fetched(r)) FROM unnest(summaries) r);
         EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) EXECUTE candidate' INTO j;
+        blocks := (SELECT sum(pg_stat_get_xact_blocks_fetched(r)) FROM unnest(summaries) r) - blocks;
     END LOOP;
     EXECUTE 'CREATE TEMP TABLE got AS EXECUTE candidate';
     DEALLOCATE candidate;
@@ -209,7 +217,9 @@ BEGIN
         coalesce((p->>'Streamed Arms')::int, 0),
         coalesce((p->>'Stored Preaggregate Arms')::int, 0),
         coalesce((g->>'Scanned')::int, 0),
-        coalesce((g->>'Answered From Stored Aggregates')::int, 0)
+        coalesce((g->>'Answered From Stored Aggregates')::int, 0),
+        (SELECT value FROM sift._test_read_stats() WHERE key = 'preagg_rollup_priced_pages'),
+        blocks
     );
     DROP TABLE wanted, got;
 END $$;
@@ -239,7 +249,12 @@ SELECT r.stage,
 FROM results r
 ORDER BY r.stage;
 
+-- The stored reads are priced within twice the summary pages they read: those of the months the windows hold whole
+SELECT stage, priced_pages BETWEEN summary_blocks / 2 AND 2 * summary_blocks AS priced_pages_read
+FROM results WHERE stage = 'total_62d';
+
 DROP SCHEMA two_hybrid_scope CASCADE;
 RESET search_path;
 DROP TABLE results;
 DROP PROCEDURE pg_temp.probe(text, text, int, bool);
+DROP EXTENSION pg_sift_test;
