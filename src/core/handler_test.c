@@ -26,6 +26,7 @@
 #include "col/f2/compact/par.h"
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/part_contrib.h"
+#include "col/f2/lookup/build.h"
 #include "col/f2/preagg/contrib_tree.h"
 #include "table/f2/lock/esc.h"
 #include "table/f2/tbl.h"
@@ -40,6 +41,7 @@ static const SiftTestBoolGuc handler_bool_gucs[] = {
 	{"sift.test_create_format1", "Testing: the relations made while it is on take Format 1, whatever format a new relation takes by default.", &sift_test_create_format1},
 	{"sift.test_headered_strings", "Testing: the Format 2.0 sift_tables made while it is on keep their strings as datum images, as a table of the first builds did (no SIFT_COMPAT_NATIVE_STRINGS).", &sift_test_headered_strings},
 	{"sift.test_quiet_build_notice", "Testing: the summaries of a build and of a maintenance ignore how long it took (they speak for 10,000 rows, a choice or a format change only).", &sift_test_quiet_build_notice},
+	{"sift.test_lookup_reverse_dims", "Testing: the lookup preaggregates written while it is on store the dimensions of their cubes in reverse order (a mutant of the plan of a stored record).", &sift_test_lookup_reverse_dims},
 	{"sift.test_no_supersede", "Testing: an index with track_changes writes no tombstone for the entries an UPDATE replaces (a mutant of the supersede).", &sift_test_no_supersede},
 	{"sift.test_tombs_at_once", "Testing: the tombstones of the entries an UPDATE replaces are written one at a time as they are found, not held back to the end of the statement's transaction.", &sift_test_tombs_at_once},
 	{"sift.test_no_log_reap", "Testing: a backend keeps the tombstone log cache of an index that is gone (a mutant of the reclaim).", &sift_test_no_log_reap},

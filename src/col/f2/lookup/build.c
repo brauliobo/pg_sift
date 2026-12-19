@@ -20,6 +20,22 @@
 #define DERIVED_ELEMENT_BYTES 128
 #define DERIVED_ROW_SLACK (UINT64CONST(2) << 20)
 
+typedef enum LookupWriter
+{
+	LOOKUP_WRITER_NONE,
+	LOOKUP_WRITER_ADD,
+	LOOKUP_WRITER_COPY,
+	LOOKUP_WRITER_REMAP,
+} LookupWriter;
+
+/* What wrote the cells of a slot: derived from base rows, or copied or remapped from granule src_granule of a stored record */
+typedef struct LookupSlotWriter
+{
+	uint64		src_part_gen;
+	uint32		src_granule;
+	LookupWriter path;
+} LookupSlotWriter;
+
 struct SiftDerivedListBuild
 {
 	MemoryContext cx;
@@ -53,7 +69,23 @@ struct SiftDerivedListBuild
 	SiftSecInput *deps_sec_out;
 	SiftSecInput *raw_sec_out;
 	bool	   *deps_has_refs_out;
+	LookupSlotWriter *writers;
+	uint32		nwriters;
 };
+
+static void
+note_writer(SiftDerivedListBuild *b, uint32 slot, LookupWriter path, const SiftDerivedListPart *src, uint32 g)
+{
+	if (slot >= b->nwriters)
+	{
+		const uint32 n = Max(slot + 1, b->nwriters * 2);
+
+		b->writers = b->writers == NULL ? MemoryContextAllocZero(b->cx, n * sizeof(*b->writers)) :
+			repalloc0_array(b->writers, LookupSlotWriter, b->nwriters, n);
+		b->nwriters = n;
+	}
+	b->writers[slot] = (LookupSlotWriter) {.src_part_gen = src ? src->part->hdr.part_gen : 0,.src_granule = g,.path = path};
+}
 
 static HTAB *
 dict_hash_create(MemoryContext cx)
@@ -579,6 +611,8 @@ sift_derived_list_copy_granule_remap(SiftDerivedListBuild *b, const SiftDerivedL
 {
 	LookupCopy copy = {.build = b, .src = src, .base_codes = base_codes};
 
+	SIFT_INVARIANT(sift_derived_list_matches_plan(src, &b->pa->plan, b->ncols), "a copied lookup record has the cubes of the build");
+	note_writer(b, slot, LOOKUP_WRITER_COPY, src, g);
 	if (sift_derived_list_granule_dependent(src, g))
 		mark_dependent(b, slot);
 	if (b->deps_writer != NULL)
@@ -656,6 +690,7 @@ sift_derived_list_remap_granule(SiftDerivedListBuild *b, const SiftDerivedListPa
 
 	if (!b || b->skip || !b->pa || !src || !src->has_raw_cube)
 		return false;
+	note_writer(b, slot, LOOKUP_WRITER_REMAP, src, g);
 	if (slot == 0 && b->raw_cube == NULL && b->raw_plan != NULL)
 		b->raw_cube = sift_lookup_raw_begin(b->cx, b->raw_plan, &b->h, b->raw_ng, b->raw_cap, true);
 	old = MemoryContextSwitchTo(b->granule);
@@ -701,6 +736,7 @@ sift_derived_list_add(SiftDerivedListBuild *b, uint32 g, const SiftColIn *cols, 
 
 	if (!b || b->skip)
 		return false;
+	note_writer(b, g, LOOKUP_WRITER_ADD, NULL, g);
 	if (!derive_granule_ok(b, cols, nrows, selected))
 	{
 		sift_lookup_raw_abort(b->raw_cube);
@@ -793,6 +829,33 @@ cell_cmp(const void *a, const void *b)
 	return 0;
 }
 
+static const char *
+uninterned_cell(const SiftDerivedListBuild *b, uint32 ng, int c, int d, uint32 cell, int i)
+{
+	static const char *const paths[] = {"no", "add", "copy", "remap"};
+	const uint32 *dir = b->pa->first[c];
+	const int64 key = ((const SiftPreaggGroupHdr *) (b->pa->cells[c].data + (uint64) cell * sift_pag_cell_size(&b->pa->plan.cube[c])))->keys[d];
+	uint32		lo = 0,
+				hi = ng;
+	LookupSlotWriter w = {0};
+
+	while (hi - lo > 1)
+	{
+		const uint32 mid = lo + (hi - lo) / 2;
+
+		if (dir[mid] <= cell)
+			lo = mid;
+		else
+			hi = mid;
+	}
+	if (lo < b->nwriters)
+		w = b->writers[lo];
+	return psprintf("the %s writer of slot %u (%s) left key " INT64_FORMAT " in cube %d dimension %d, past the %zu codes of dictionary %d",
+					paths[w.path], lo, w.path == LOOKUP_WRITER_COPY || w.path == LOOKUP_WRITER_REMAP ?
+					psprintf("source record part " UINT64_FORMAT " granule %u", w.src_part_gen, w.src_granule) : "base rows",
+					key, c, d, b->dict_entries[i].len / sizeof(SiftLookupDictEntry *), i);
+}
+
 static void
 virtualize(SiftDerivedListBuild *b, uint32 ng, uint32 **rank)
 {
@@ -821,7 +884,7 @@ virtualize(SiftDerivedListBuild *b, uint32 ng, uint32 **rank)
 				if (!(gh->dim_null_mask & (1 << d)))
 				{
 					SIFT_INVARIANT((uint64) gh->keys[d] < b->dict_entries[i].len / sizeof(SiftLookupDictEntry *),
-								   "lookup cell dictionary code was interned");
+								   "lookup cell dictionary code was interned: %s", uninterned_cell(b, ng, c, d, k, i));
 					gh->keys[d] = rank[i][gh->keys[d]];
 				}
 			}
@@ -886,6 +949,10 @@ sift_derived_list_finish(SiftDerivedListBuild *b, uint32 ng, const SiftDictEnc *
 			h->dict_len[i] = out.len - h->dict_off[i];
 		}
 		virtualize(b, ng, rank);
+#ifdef SIFT_TESTING
+		if (sift_test_lookup_reverse_dims && b->explicit_plan)
+			sift_test_lookup_reverse_cubes(b->pa, ng);
+#endif
 		pa = sift_preagg_v2_finish_ng(b->pa, ng, &pa_len);
 		if (pa)
 		{

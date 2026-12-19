@@ -28,6 +28,33 @@ sift_raw_cube_same_payload(const SiftPreaggCubeDesc *a, const SiftPreaggCubeDesc
 	return true;
 }
 
+/* The stored cubes are the plan's, in its order and with its dimension order: a derived leaf of the plan (base_ncols + i) is stored as SIFT_DERIVED_LEAF(i) */
+bool
+sift_derived_list_matches_plan(const SiftDerivedListPart *src, const SiftPreaggPlan *plan, int base_ncols)
+{
+	const SiftPreaggPart *pp = src->preagg;
+
+	if (pp == NULL || pp->hdr.ncubes != plan->ncubes)
+		return false;
+	for (int k = 0; k < plan->ncubes; k++)
+	{
+		const SiftPreaggCubeDesc *want = &plan->cube[k], *stored = &pp->cube[k];
+
+		if (stored->ndims != want->ndims || sift_pag_cell_size(stored) != sift_pag_cell_size(want) ||
+			!sift_raw_cube_same_payload(want, stored))
+			return false;
+		for (int d = 0; d < want->ndims; d++)
+		{
+			const int	i = want->dim_leaf[d] - base_ncols;
+
+			if (stored->dim_kind[d] != want->dim_kind[d] ||
+				stored->dim_leaf[d] != (i < 0 ? want->dim_leaf[d] : SIFT_DERIVED_LEAF(i)))
+				return false;
+		}
+	}
+	return true;
+}
+
 static int
 raw_cube_find_dim(const SiftPreaggCubeDesc *cd, uint16 leaf, uint8 kind)
 {

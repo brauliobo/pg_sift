@@ -90,6 +90,7 @@ TESTING_REGRESS += col/f2/derived_health_coldelta_lag
 TESTING_REGRESS += col/f2/derived_incremental
 TESTING_REGRESS += col/f2/derived_inspection
 TESTING_REGRESS += col/f2/derived_ledger_window
+TESTING_REGRESS += col/f2/derived_lookup_prior_dim_order
 TESTING_REGRESS += col/f2/derived_observability
 TESTING_REGRESS += col/f2/derived_planner_caps
 TESTING_REGRESS += col/f2/derived_preagg_calendar

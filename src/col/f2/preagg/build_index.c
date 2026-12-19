@@ -141,7 +141,7 @@ packed_source(Relation index, const SiftDerivedRecord *old, const SiftPreaggInde
 	{
 		SiftDerivedListPart *dlp = sift_derived_list_open(index, part);
 
-		if (dlp == NULL)
+		if (dlp == NULL || !sift_derived_list_matches_plan(dlp, &spec->plan, spec->plan.ncols))
 			return (PackedPreaggSource) {0};
 		sift_derived_apply_lookup_cert(build->previous, old, &dlp->hdr.entity_stamp, &dlp->hdr.lookup_stamp);
 		source.lookup = dlp;

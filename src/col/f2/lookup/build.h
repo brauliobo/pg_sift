@@ -54,6 +54,7 @@ extern bool sift_derived_list_copy_granule_remap(SiftDerivedListBuild *b, const 
 												 uint32 g, uint32 slot, const SiftGranuleDesc *gd,
 												 const uint32 *const *base_codes, bool recompute_routes);
 extern void sift_derived_list_use_cubes(SiftDerivedListBuild *b, const SiftPreaggPart *pp);
+extern bool sift_derived_list_matches_plan(const SiftDerivedListPart *src, const SiftPreaggPlan *plan, int base_ncols);
 extern bool sift_derived_list_matches_view(const SiftDerivedListPart *part, const SiftDerivedListBuildView *view);
 extern void sift_derived_list_skip_granule(SiftDerivedListBuild *b, uint32 g);
 extern bool sift_derived_list_add(SiftDerivedListBuild *b, uint32 g, const SiftColIn *cols, int nrows, const SiftDictEnc *const *dicts, uint64 bytes, const bool *selected);
@@ -65,6 +66,8 @@ extern SiftDerivedListBuildView sift_derived_list_prepare_on(const SiftListLooku
 
 #ifdef SIFT_TESTING
 extern int sift_test_derived_entity_batches;
+extern PGDLLIMPORT bool sift_test_lookup_reverse_dims;
+extern void sift_test_lookup_reverse_cubes(SiftPreaggBuild *pa, uint32 ng);
 #endif
 
 #endif

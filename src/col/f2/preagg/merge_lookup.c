@@ -207,6 +207,9 @@ sift_merge_lookup_part_build(Relation heap, Relation index, const SiftDerivedBas
 		}
 	}
 	for (int i = 0; i < ns; i++)
+		if (!sift_derived_list_matches_plan(dlps[i], &spec->plan, ncols))
+			return false;
+	for (int i = 0; i < ns; i++)
 		sections[i] = (const char *) sift_part_view_section(index, src_parts[i], sift_part_section(src_parts[i], SEC_DERIVED_LIST)) +
 			dlps[i]->preagg->sec_base;
 	for (uint32 g = 0; g < ng; g++)

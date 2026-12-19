@@ -4579,10 +4579,10 @@ col/f2/locate.c	loop*2	visit_candidates visit_desc
 col/f2/lookup/build.c	allocate	sift_derived_list_begin_on_view
 col/f2/lookup/build.c	allocate loop	begin derived_row_card
 col/f2/lookup/build.c	allocate loop*3	remember_ref
-col/f2/lookup/build.c	allocate*2	remap_note_ref_cb
+col/f2/lookup/build.c	allocate*2	note_writer remap_note_ref_cb
 col/f2/lookup/build.c	allocate*2 loop	sift_derived_list_add
 col/f2/lookup/build.c	allocate*2 loop*7	derive
-col/f2/lookup/build.c	loop	cell_cmp
+col/f2/lookup/build.c	loop	cell_cmp uninterned_cell
 col/f2/lookup/build.c	loop*2	sift_derived_list_finish sift_derived_list_use_cubes
 col/f2/lookup/build.c	loop*3	derive_granule_ok
 col/f2/lookup/build.c	loop*4	virtualize
@@ -4619,7 +4619,7 @@ col/f2/lookup/raw_cube.c	loop*2	sift_lookup_raw_finish
 col/f2/lookup/raw_cube.c	loop*4	raw_virtualize
 col/f2/lookup/raw_cube_remap.c	allocate*9 loop*7	sift_lookup_raw_remap_granule
 col/f2/lookup/raw_cube_remap.c	loop	raw_cube_find_dim sift_raw_cube_dims_subset sift_raw_cube_same_payload
-col/f2/lookup/raw_cube_remap.c	loop*2	sift_raw_cube_map_build
+col/f2/lookup/raw_cube_remap.c	loop*2	sift_derived_list_matches_plan sift_raw_cube_map_build
 col/f2/lookup/raw_cube_remap.c	loop*4	match_raw_cube
 col/f2/lookup/raw_cube_remap.c	loop*6	canonicalize_raw_dims
 col/f2/lookup/read.c	allocate	sift_lookup_rdep_dirty_granules
