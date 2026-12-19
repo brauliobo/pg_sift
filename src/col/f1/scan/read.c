@@ -4,9 +4,12 @@
 
 #include "postgres.h"
 
+#include "port/pg_bitutils.h"
+
 #include "col/f1/seg/seg.h"
 #include "col/api/rel.h"
 #include "col/f1/scan/int.h"
+#include "col/like/simd.h"
 
 #ifdef SIFT_TESTING
 int			sift_test_col_read_fail = 0;
@@ -278,6 +281,63 @@ sift_col_unit_dict_match(const SiftColUnit *unit, int col, SiftColOp op, const S
 		sift_cdict_match(d, op, c, 1, lut);
 	else if ((code = sift_cdict_find(d, c->v.s, c->len)) >= 0)
 		lut[code >> 6] |= UINT64CONST(1) << (code & 63);
+	return true;
+}
+
+bool
+sift_col_unit_filter_inline_text(const SiftColUnit *unit, int col, SiftColOp op, const SiftColValue *c, bool negate, uint64 *bits)
+{
+	ColUnit    *cu = unit->priv;
+	SiftCChunk	ch;
+	uint32	   *off;
+	char	   *bytes;
+	uint32		nw;
+	SiftLikeNeedle nd;
+	SiftLikeShape shape;
+
+	if (cu->seg == NULL || !unit_inline(cu, col))
+		return false;
+	if (!unit_chunk_raw(cu, col, &ch) || ch.enc != SIFT_COLENC_ISTR || ch.n != cu->v.nrows)
+		return false;
+	sift_cchunk_strs(&ch, CurrentMemoryContext, &off, &bytes);
+	nw = SIFT_COL_NWORDS(ch.n);
+	sift_like_needle_borrow(&nd, (const uint8 *) c->v.s, c->len, false);
+	if (op == SIFT_COLOP_CONTAINS)
+	{
+		uint64	   *match = palloc(nw * sizeof(uint64));
+
+		sift_like_dict(&nd, ch.n, off, (const uint8 *) bytes, match, NULL);
+		for (uint32 w = 0; w < nw; w++)
+		{
+			uint64		keep = negate ? ~match[w] : match[w];
+
+			if (ch.nulls != NULL)
+				keep &= ~ch.nulls[w];
+			if (ch.ovf != NULL)
+				keep |= ch.ovf[w];
+			bits[w] &= keep;
+		}
+		pfree(match);
+	}
+	else
+	{
+		shape = op == SIFT_COLOP_PREFIX ? SIFT_LIKE_PREFIX : op == SIFT_COLOP_SUFFIX ? SIFT_LIKE_SUFFIX : SIFT_LIKE_EQUAL;
+		for (uint32 w = 0; w < nw; w++)
+		{
+			for (uint64 m = bits[w]; m != 0; m &= m - 1)
+			{
+				uint32		r = w * 64 + pg_rightmost_one_pos64(m);
+
+				if (ch.ovf != NULL && sift_col_bit_test(ch.ovf, r))
+					continue;
+				if ((ch.nulls != NULL && sift_col_bit_test(ch.nulls, r)) ||
+					sift_like_shape_holds(shape, &nd, (const uint8 *) bytes + off[r], off[r + 1] - off[r]) == negate)
+					bits[w] &= ~(UINT64CONST(1) << (r & 63));
+			}
+		}
+	}
+	pfree(off);
+	pfree(bytes);
 	return true;
 }
 

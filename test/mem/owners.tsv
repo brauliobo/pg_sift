@@ -2534,7 +2534,7 @@ col/f1/reader.c	allocate	sift_f1_idx_open_keys
 col/f1/reader.c	allocate callback loop	sift_f1_idx_tids
 col/f1/reader.c	allocate*2 callback	idx_begin
 col/f1/reader.c	allocate*5	sift_f1_idx_init
-col/f1/reader.c	callback	idx_dict_match idx_elems idx_filter_types idx_open idx_pruned idx_seg_count idx_seg_elem_count idx_seg_hist idx_seg_range_count idx_split idx_super idx_unit_agg idx_unit_except idx_unit_head idx_unit_hist idx_unit_hll idx_unit_keeps_except idx_unit_presence idx_unit_rollup idx_unit_rows idx_unit_seg idx_view_export idx_view_size idx_zone sift_f1_idx_close sift_f1_idx_live sift_f1_idx_nsb sift_f1_idx_read sift_f1_idx_select sift_f1_idx_source_layout sift_f1_idx_vet sift_f1_idx_vet_needed
+col/f1/reader.c	callback	idx_dict_match idx_elems idx_filter_text idx_filter_types idx_open idx_pruned idx_seg_count idx_seg_elem_count idx_seg_hist idx_seg_range_count idx_split idx_super idx_unit_agg idx_unit_except idx_unit_head idx_unit_hist idx_unit_hll idx_unit_keeps_except idx_unit_presence idx_unit_rollup idx_unit_rows idx_unit_seg idx_view_export idx_view_size idx_zone sift_f1_idx_close sift_f1_idx_live sift_f1_idx_nsb sift_f1_idx_read sift_f1_idx_select sift_f1_idx_source_layout sift_f1_idx_vet sift_f1_idx_vet_needed
 col/f1/reader.c	callback loop	sift_f1_idx_next
 col/f1/reader.c	loop	wide_fill wide_unit
 col/f1/reader_meta.c	allocate*2 callback loop*2	sift_f1_idx_layout
@@ -2648,6 +2648,7 @@ col/f1/scan/prune_point.c	allocate*3 loop*4	scan_point_keys
 col/f1/scan/prune_point.c	loop	keep_some kept_units scan_window_empty units_within
 col/f1/scan/read.c	allocate	sift_col_tids
 col/f1/scan/read.c	allocate loop	gather_bits sift_col_read_rows sift_col_read_text sift_col_row_tids
+col/f1/scan/read.c	allocate loop*3	sift_col_unit_filter_inline_text
 col/f1/scan/read.c	allocate*2	sel_positions
 col/f1/scan/read.c	allocate*2 loop*2	read_strs
 col/f1/scan/read.c	allocate*2 loop*3	group_expand
@@ -3070,7 +3071,7 @@ col/f1_engine/store_ops_rollup.c	loop*3	sift_f1_rollup_read
 col/f1_engine/store_ops_scope.c	allocate*3 callback loop*3	scope_key_members
 col/f1_engine/store_ops_scope.c	callback	scope_count scope_key_codes scope_layout scope_readable
 col/f1_engine/store_ops_scope.c	loop	member_col
-col/f1_engine/store_ops_text.c	allocate*2 loop*2	dict_pass
+col/f1_engine/store_ops_text.c	allocate*2 loop*3	dict_pass
 col/f1_engine/store_ops_text.c	loop	bind_texts sift_f1_src_bind_tests sift_f1_src_text_pass text_leaf text_test
 col/f1_engine/store_ops_unnest.c	allocate	source_quals
 col/f1_engine/store_ops_unnest.c	allocate loop	setup_pipe
@@ -6753,7 +6754,7 @@ table/f1/reader_read.c	allocate loop	sift_f1_tbl_absent
 table/f1/reader_read.c	allocate*2	absent_dict
 table/f1/reader_read.c	allocate*3 loop	wide_entry
 table/f1/reader_read.c	allocate*4 loop*2	sift_f1_tbl_wide_read
-table/f1/reader_read.c	callback	sift_f1_tbl_dict_match sift_f1_tbl_read
+table/f1/reader_read.c	callback	sift_f1_tbl_dict_match sift_f1_tbl_filter_text sift_f1_tbl_read
 table/f1/reader_read.c	loop	read_absent
 table/f1/scan.c	allocate	scan_open_state
 table/f1/scan.c	allocate*2	par_image_build

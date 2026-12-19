@@ -57,6 +57,8 @@ typedef struct SiftF1ReaderOps
 	void		(*read) (void *impl, const SiftSrcUnit *unit, int leaf, SiftSrcVec *vec);
 	/* sift_col_unit_dict_match over the dictionary of text leaf leaf that read gives the unit */
 	bool		(*dict_match) (void *impl, const SiftSrcUnit *unit, int leaf, SiftColOp op, const SiftColValue *c, uint64 *lut);
+	/* optional: filters bits directly over an inline STR chunk without interning a dictionary; false when handled by read + dict_match */
+	bool		(*filter_text) (void *impl, const SiftSrcUnit *unit, int leaf, SiftColOp op, const SiftColValue *c, bool negate, uint64 *bits, bool *left);
 	void		(*tids) (void *impl, const SiftSrcUnit *unit, const uint32 *rows, int n, ItemPointerData *tids);
 	/* the want best rows of the unit by leaf (the last ones when desc) with their heap addresses, from the head of its sorted run: false when the unit does not stand for exactly the
 	 * rows the snapshot sees (sift_f1_unit_head) or its head has fewer at that end */

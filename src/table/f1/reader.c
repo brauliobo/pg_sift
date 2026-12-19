@@ -552,6 +552,7 @@ const SiftF1ReaderOps sift_f1_tbl_reader = {
 	.filter_types = tbl_filter_types,
 	.read = sift_f1_tbl_read,
 	.dict_match = sift_f1_tbl_dict_match,
+	.filter_text = sift_f1_tbl_filter_text,
 	.tids = sift_f1_tbl_tids,
 	.unit_head = tbl_unit_head,
 	.unit_rows = tbl_unit_rows,

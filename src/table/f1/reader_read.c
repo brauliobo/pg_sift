@@ -198,6 +198,18 @@ sift_f1_tbl_dict_match(void *impl, const SiftSrcUnit *unit, int leaf, SiftColOp 
 	return p->col[leaf] >= 0 && sift_col_unit_dict_match(&p->unit, p->col[leaf], op, c, lut);
 }
 
+bool
+sift_f1_tbl_filter_text(void *impl, const SiftSrcUnit *unit, int leaf, SiftColOp op, const SiftColValue *c, bool negate, uint64 *bits, bool *left)
+{
+	SiftF1Tbl  *t = impl;
+	TblPart    *p = unit->priv;
+
+	if (t->sel.compact || p->col[leaf] < 0 || !sift_col_unit_filter_inline_text(&p->unit, p->col[leaf], op, c, negate, bits))
+		return false;
+	*left = sift_srcsel_rows_left(bits, unit->nrow);
+	return true;
+}
+
 /* ---- a wide leaf: the dictionary of the exact datum images of the rows read, an entry the datum itself (agg/wide.h) ---- */
 
 typedef struct WideBuild

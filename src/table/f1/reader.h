@@ -78,5 +78,6 @@ extern bool sift_f1_tbl_leaf_is_path(const SiftColDef *def);
 
 extern void sift_f1_tbl_read(void *impl, const SiftSrcUnit *unit, int leaf, SiftSrcVec *vec);
 extern bool sift_f1_tbl_dict_match(void *impl, const SiftSrcUnit *unit, int leaf, SiftColOp op, const SiftColValue *c, uint64 *lut);
+extern bool sift_f1_tbl_filter_text(void *impl, const SiftSrcUnit *unit, int leaf, SiftColOp op, const SiftColValue *c, bool negate, uint64 *bits, bool *left);
 
 #endif							/* SIFT_TABLE_F1_F1_TBL_READER_H */

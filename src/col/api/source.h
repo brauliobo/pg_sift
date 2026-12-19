@@ -192,6 +192,8 @@ extern void sift_col_unit_lazy_dict(const SiftColUnit *unit, bool on);
 /* The codes of the dictionary of STR leaf col whose string passes op (EQ, PREFIX, SUFFIX, CONTAINS) against c, set in lut (cleared, a bit a code), searched where the segment keeps the dictionary (the trigram signatures
  * of its blocks spare the blocks without the literal) instead of reading every string; false when the unit holds the leaf inline or in a write buffer */
 extern bool sift_col_unit_dict_match(const SiftColUnit *unit, int col, SiftColOp op, const SiftColValue *c, uint64 *lut);
+/* Filters bits over an inline STR chunk (SIFT_COLENC_ISTR) directly without interning its strings into a dictionary; false when the unit is not inline */
+extern bool sift_col_unit_filter_inline_text(const SiftColUnit *unit, int col, SiftColOp op, const SiftColValue *c, bool negate, uint64 *bits);
 
 /*
  * Groups of units (docs/COL-PREAGG.md section 10). With sift_col_super(src, true), an index source whose next unit starts a group of units of a segment that holds a summary of the group

@@ -82,6 +82,12 @@ dict_pass(SiftF1Src *s, SiftF1TextTest *t, const SiftSrcDict *d)
 	if (s->rd->dict_match(s->src, &s->unit, t->leaf, text_op(t->q), &(SiftColValue) {.v.s = (const char *) t->q->bytes,.len = t->q->len}, lut))
 		for (uint32 c = 0; c < d->n; c++)
 			t->pass[c] = (lut[c >> 6] >> (c & 63) & 1) != t->q->negate;
+	else if (t->q->like && t->q->shape == SIFT_LIKE_CONTAINS && d->off != NULL && d->bytes != NULL)
+	{
+		sift_like_dict(&t->q->needle, d->n, d->off, (const uint8 *) d->bytes, lut, NULL);
+		for (uint32 c = 0; c < d->n; c++)
+			t->pass[c] = (lut[c >> 6] >> (c & 63) & 1) != t->q->negate;
+	}
 	else
 		for (uint32 c = 0; c < d->n; c++)
 		{
@@ -102,6 +108,9 @@ text_test(SiftF1Src *s, SiftF1TextTest *t)
 	const uint32 *code;
 	bool		left = false;
 
+	if (s->rd->filter_text != NULL &&
+		s->rd->filter_text(s->src, &s->unit, t->leaf, text_op(t->q), &(SiftColValue) {.v.s = (const char *) t->q->bytes,.len = t->q->len}, t->q->negate, s->bits, &left))
+		return left;
 	s->rd->read(s->src, &s->unit, t->leaf, &v);
 	if (v.dict == NULL)
 		return true;

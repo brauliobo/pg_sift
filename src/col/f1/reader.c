@@ -306,6 +306,17 @@ idx_dict_match(void *impl, const SiftSrcUnit *unit, int leaf, SiftColOp op, cons
 }
 
 static bool
+idx_filter_text(void *impl, const SiftSrcUnit *unit, int leaf, SiftColOp op, const SiftColValue *c, bool negate, uint64 *bits, bool *left)
+{
+	SiftF1Idx  *r = impl;
+
+	if (r->sel.compact || !sift_col_unit_filter_inline_text(&r->unit, leaf, op, c, negate, bits))
+		return false;
+	*left = sift_srcsel_rows_left(bits, unit->nrow);
+	return true;
+}
+
+static bool
 idx_filter_types(void *impl, const SiftSrcUnit *unit, int leaf, uint32 types, uint64 *bits, bool *known)
 {
 	SiftF1Idx  *r = impl;
@@ -485,6 +496,7 @@ const SiftF1ReaderOps sift_f1_idx_reader = {
 	.filter_types = idx_filter_types,
 	.read = sift_f1_idx_read,
 	.dict_match = idx_dict_match,
+	.filter_text = idx_filter_text,
 	.tids = sift_f1_idx_tids,
 	.unit_head = idx_unit_head,
 	.unit_rows = idx_unit_rows,
