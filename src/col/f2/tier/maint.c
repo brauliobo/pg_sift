@@ -147,6 +147,7 @@ ttl_commit(const Step *s, int slot, int64 cutoff, const SiftPartitionEntry *e)
 		SIFT_CRASH_POINT_IF(plan->ndrop > 0, f2_ttl_drop_pre_p2);
 		sift_manifest_commit(s->rel, &edit);
 		SIFT_CRASH_POINT_IF(plan->ndrop > 0, f2_ttl_drop_post_p2);
+		sift_derived_request_for_base(s->rel);
 		ereport(DEBUG1, (errmsg("sift: TTL of \"%s\" partition %llu: %d parts dropped, %d marked, %d unmarked", RelationGetRelationName(s->rel),
 								(unsigned long long) e->part_id, plan->ndrop, plan->nmark, plan->nunmark)));
 	}
@@ -214,7 +215,6 @@ ttl_step(const Step *s, int slot, int64 cutoff)
 
 	(void) each_partition(&all, ttl_partition, &r);
 	pfree(all.entries);
-	sift_derived_request_for_base(s->rel);
 }
 
 void
@@ -681,7 +681,6 @@ tier_step(const Step *s, TierRun *t)
 	pass.budget = sift_tier_batch_size(tier_backlog_estimate(s->rel, &all, slot, t->cutoff));
 	(void) each_partition(&all, tier_next, &pass);
 	pfree(all.entries);
-	sift_derived_request_for_base(s->rel);
 	return !pass.failed;
 }
 

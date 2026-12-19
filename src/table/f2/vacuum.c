@@ -995,6 +995,5 @@ sift_tbl_f2_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessStrategy bs
 		}
 	}
 	PG_END_TRY();
-	sift_derived_request_for_base(rel);
 	sift_mem_trim_os();
 }
