@@ -61,17 +61,20 @@ col/f2/ssi_proj_dv	0.3	quiet
 col/f2/ssi_scans	0.8
 col/f2/ssi_table_agg	0.1
 col/f2/stage_rollback_commit	0.0
+col/f2/track_alter_writers	0.2
 col/f2/update_cow_pinned_horizon	0.8	quiet
 col/f2/vacuum_vm_agg_snapshot	0.1
 col/fold_marks	0.3	quiet
 col/key_cut_merge_lock	2.2
 col/merge_keys	0.7	quiet
+col/parent_lock_queue	0.2
 col/proj_concurrent_dml	0.6
 col/refresh	0.5	quiet
 col/reindex_readers	0.1
 col/scope/alter_deadlock	0.2
 col/scope/keystore_lock_order	0.2
 col/scope/multi_scope_lock_order	0.1
+col/scope/pairs_writer_order	0.2
 col/scope/par_edits	0.7
 col/scope/read_directory	0.1
 col/scope/start_lock_order	0.2
@@ -126,6 +129,7 @@ table/f2/prepare_failed_shared	0.1	quiet
 table/f2/prepared_overflow_reap	2.0	quiet
 table/f2/key_change_col_delta	0.1
 table/f2/key_share_cic	0.1
+table/f2/returning_after_row_wait	0.3
 table/f2/speculative_abort_2pc_ssi	0.1
 table/f2/speculative_ssi	0.0
 table/f2/ssi_col_delta_attnum_bloom	0.6
@@ -133,6 +137,7 @@ table/f2/ssi_col_delta_maps	0.4
 table/f2/ssi_delvec	0.1
 table/f2/ssi_pk_skew	0.2
 table/f2/ssi_scan_caches	0.6	quiet
+table/f2/stale_part_commit	0.4	quiet
 table/f2/subxact_overflow_col_delta_2pc	0.1
 table/f2/sysattr_overflow	0.2	quiet
 table/fetch_past_dir	2.4

@@ -19,7 +19,6 @@ col/overlay_scans_durable.sh	1
 col/pg_repack.sh	1
 col/scope/first_stamp.sh	1
 col/scope/journal_validate.sh	1
-col/scope/pairs_concurrent.sh	2
 col/supersede_source.sh	1
 col/tomb_hold_exit.sh	1
 col/track/ctid.sh	1
@@ -41,10 +40,8 @@ quarantine/slots.sh	1
 quarantine/standby.sh	1
 table/async_promote.pl	3
 table/bulk_groups.pl	1
-table/col_delta_stale_part.sh	1
 table/defrag.pl	1
 table/defrag_scans_durable.sh	4
-table/f2/returning_old_concurrent.sh	1
 table/f2/tier_col_delta.sh	1
 table/f2/tier_commit_col_delta.sh	2
 table/writepath.pl	1
