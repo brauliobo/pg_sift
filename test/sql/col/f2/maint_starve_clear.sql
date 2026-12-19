@@ -56,6 +56,12 @@ SELECT (SELECT count(*) FROM ms_indexed) AS indexed_rows,
 	(SELECT count(*) FROM ((TABLE ms_indexed EXCEPT ALL TABLE ms_heap) UNION ALL (TABLE ms_heap EXCEPT ALL TABLE ms_indexed)) d) AS diff_rows;
 SELECT count(*) AS check_issues FROM sift.check('ms_clear_col', true);
 
+-- Deterministic P0 starvation check with async maintenance paused (no sleeps).
+SET sift.async_maintenance = off;
+SELECT sift._test_pacer_starve(0, ((extract(epoch FROM clock_timestamp()) - 946684800) * 1e6)::int8);
+SELECT sift._test_pacer_yield(1, ((extract(epoch FROM clock_timestamp()) - 946684800) * 1e6)::int8) AS p1_yields_with_starved_p0;
+SELECT sift._test_maint_step_spent(1, 8, 1048576) AS step_yields_with_starved_p0;
+
 SELECT sift._test_pacer_reset();
 DROP TABLE ms_indexed, ms_heap, ms_clear;
 DROP FUNCTION completed_by(int8, int);

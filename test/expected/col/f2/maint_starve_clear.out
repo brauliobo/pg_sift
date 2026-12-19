@@ -88,6 +88,26 @@ SELECT count(*) AS check_issues FROM sift.check('ms_clear_col', true);
             0
 (1 row)
 
+-- Deterministic P0 starvation check with async maintenance paused (no sleeps).
+SET sift.async_maintenance = off;
+SELECT sift._test_pacer_starve(0, ((extract(epoch FROM clock_timestamp()) - 946684800) * 1e6)::int8);
+ _test_pacer_starve 
+--------------------
+ 
+(1 row)
+
+SELECT sift._test_pacer_yield(1, ((extract(epoch FROM clock_timestamp()) - 946684800) * 1e6)::int8) AS p1_yields_with_starved_p0;
+ p1_yields_with_starved_p0 
+---------------------------
+ t
+(1 row)
+
+SELECT sift._test_maint_step_spent(1, 8, 1048576) AS step_yields_with_starved_p0;
+ step_yields_with_starved_p0 
+-----------------------------
+ t
+(1 row)
+
 SELECT sift._test_pacer_reset();
  _test_pacer_reset 
 -------------------
