@@ -4100,7 +4100,7 @@ col/f2/cube/evict.c	loop	fit_l2 fold_months_leaves sift_sbld_cut_excl_l1_meas
 col/f2/cube/evict.c	loop*2	ring_bytes sift_sbld_cut_excl_rows
 col/f2/cube/evict.c	loop*3	sift_sbld_evict_if_over
 col/f2/cube/evict.c	loop*4	sift_sbld_l1_materialize
-col/f2/cube/evict.c	loop*9	sift_sbld_l1_push_rows
+col/f2/cube/evict_l1.c	loop*9	sift_sbld_l1_push_rows
 col/f2/cube/evict.c	read*2	spill_head_read
 col/f2/cube/evict.c	write	spill_head_write
 col/f2/cube/extrema_wire.h	allocate loop	get_dim_ext_counts
@@ -5213,14 +5213,14 @@ col/f2/scope/chunk_part.c	loop*9	sift_scope_partition_stream_ex
 col/f2/scope/chunk_plane_spans.c	loop*2	sift_scope_plane_spans
 col/f2/scope/chunk_tree.c	allocate	lru_keep
 col/f2/scope/chunk_tree.c	allocate loop	read_em_directory
-col/f2/scope/chunk_tree.c	allocate loop*3	sift_scope_ctree_verify
+col/f2/scope/chunk_tree_verify.c	allocate loop*3	sift_scope_ctree_verify
 col/f2/scope/chunk_tree.c	allocate*2 loop*2	opt_blob_read read_em_ranges
 col/f2/scope/chunk_tree.c	allocate*3	reader_hot_hdr_read
 col/f2/scope/chunk_tree.c	allocate*3 loop*2	reader_sub_read
 col/f2/scope/chunk_tree.c	allocate*3 loop*4	reader_compact_read
 col/f2/scope/chunk_tree.c	allocate*9 loop*4	sift_scope_ctree_open
 col/f2/scope/chunk_tree.c	callback	sift_ctree_close sift_ctree_set_rel
-col/f2/scope/chunk_tree.c	callback loop	ctree_read sift_ctree_trim
+col/f2/scope/chunk_tree.c	callback loop	sift_ctree_read sift_ctree_trim
 col/f2/scope/chunk_tree.c	loop	chunk_index_for_off reader_sub_entry
 col/f2/scope/cow.c	allocate	read_root store_extent
 col/f2/scope/cow.c	allocate loop*5	sift_scope_part_blocks

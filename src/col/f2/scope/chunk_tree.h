@@ -481,6 +481,7 @@ typedef struct ScopeStreamSeg
 	uint16		reused;			/* old stream slot plus one */
 } ScopeStreamSeg;
 
+extern void sift_ctree_read(void *arg, uint64 off, uint64 len, void *out);
 extern uint32 sift_scope_chunk_key_bound(const ScopeKeyLayout *kl, int64 key, bool upper);
 extern uint16 sift_scope_preserve_stream(const SiftScopeSection *obj, const ScopeChunkReader *old, bool hot,
 										 ScopeStreamSeg *segs, uint16 nsegs);

@@ -796,6 +796,7 @@ col/f2/cube/ent_month_int.h
 col/f2/cube/ent_month_part.c
 col/f2/cube/ent_month_read.c
 col/f2/cube/evict.c
+col/f2/cube/evict_l1.c
 col/f2/cube/extrema.h
 col/f2/cube/extrema_wire.h
 col/f2/cube/flat.bounds.def
@@ -822,6 +823,7 @@ col/f2/cube/merge.h
 col/f2/cube/merge_par.c
 col/f2/cube/merge_par.h
 col/f2/cube/meta.h
+col/f2/cube/meta_refresh.h
 col/f2/cube/mpost.c
 col/f2/cube/mpost.h
 col/f2/cube/mpost_read.c
@@ -1207,6 +1209,7 @@ col/f2/scope/chunk_pack.c
 col/f2/scope/chunk_part.c
 col/f2/scope/chunk_plane_spans.c
 col/f2/scope/chunk_tree.c
+col/f2/scope/chunk_tree_verify.c
 col/f2/scope/chunk_tree.h
 col/f2/scope/cow.c
 col/f2/scope/cur.c

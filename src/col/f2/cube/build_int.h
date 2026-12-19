@@ -416,4 +416,8 @@ extern void sift_sbld_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *ou
 /* What each pool of an emit stream may keep in memory: an even share of what the build has left of its budget, the keys counted in as the emit frees each once written */
 extern uint64 sift_sbld_stream_room(SiftScopeBuild *b);
 
+#define SIFT_L1_ROWBUF_FOLD			(256 * 1024)
+#define SIFT_L1_ROWBUF_FOLD_SMALL	(512 * 1024)
+#define SIFT_L1_ROWBUF_KEEP			(64 * 1024)
+
 #endif							/* SIFT_COL_SCOPE_BUILD_INT_H */
