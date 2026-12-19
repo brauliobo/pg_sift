@@ -130,6 +130,8 @@ CHECKS+=(
 	'scaling-discovery	scripts/test/scaling-discovery.sh'
 	'stability-dispatch	scripts/test/stability-dispatch.sh'
 	'fixture-identity	scripts/test/fixture-identity.sh'
+	'node-psql	scripts/test/node-psql.sh'
+	'tap-rendezvous	scripts/test/tap-rendezvous.sh'
 	'topn-param-fixtures	scripts/test/topn-param-fixtures.sh'
 	'include-paths	scripts/test/include-paths.sh'
 	'unit-linkage	python3 -I scripts/test/unit-linkage.py --selftest'

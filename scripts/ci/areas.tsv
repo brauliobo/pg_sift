@@ -61,6 +61,9 @@
 ^test/t/lib/oltp_hook_cpu\.py$	^tap-shell-core/oltp_hook_zero_tax$|{ci}
 ^test/t/lib/load\.bash$	^tap-shell-core/load_(gate|workloads|repl|stress)$|{ci}
 ^test/t/lib/exec_late_fixture\.bash$	^tap-shell-col/f2/exec_(late_payload|nested_members)$|{ci}
+^test/t/lib/lookup_fixture\.bash$	^tap-shell-col/f2/(lookup_maint_work_bound|lookup_refresh_repeat|f24_lookup_inverse|f24_lookup_new_match)$|{ci}
+^test/t/lib/cluster_fixture\.bash$	^tap-shell-col/f2/(cluster_boundaries|cluster_multidim)$|{ci}
+^test/t/lib/residual_fixture\.bash$	^tap-shell-col/f2/(residual_lineage|residual_mvcc)$|{ci}
 ^test/(t/lib/scope_staged\.bash|common/sql/col/f2/scope_staged\.sql)$	^tap-shell-col/f2/scope_(new_keys_settle|staged_build_resumes)$|^installcheck-col/f2/scope_staged_new_keys$|{ci}
 ^test/t/col/f2/scope_cic_fixture\.bash$	^tap-shell-col/f2/scope_cic_(memory|fanout|base_compact)$|{ci}
 ^test/t/col/f2/scope_repair_fixture\.bash$	^tap-shell-col/f2/scope_(sparse_pair_partition|repair_plan_atomic|pair_noop|one_two_hop_delta)$|{ci}
@@ -151,7 +154,7 @@
 ^Formula/	gh:macos|{perf}
 ^(bench/|docs/|tools/|packaging/|\.github/|[^/]+\.md$|META\.json|LICENSE|NOTICE|\.(git|docker)ignore)	-
 ^(scripts/run/fresh-psql\.py$|test/fresh/|test/t/core/fresh_backend\.sh$)	tap-shell-(core/fresh_backend)
-^scripts/(lint\.sh|check-limits\.sh|release\.sh|land\.sh|check/|gen/|bench/|land/|git-hooks/|package/run\.sh$|release/(aur\.sh|components\.tmpl|formula-sha\.sh|guc-disposition\.psv|options\.tsv|sql\.sha256)$|build/(apt-install|docker-smoke|isa-scan|pg-assert|pgdg-repo|restructure-src|sql-parts|wt-tmpfs)\.sh$|build/tmpfs-reap\.py$|compat/make-fixture\.sh$|mem/(leaks-asan\.(sh|tests)|massif-slope\.py|report\.py|valgrind/)|run/(assert|memsafe-gate|par-sorts-gate|private-overlay|stability)\.|test/(affected-untracked|affected-wide|alternate-probes|ambient-formats|bench|build-id|ci-build-fail|ci-claim|ci-ready|ci-stop|ci-summary|fixture-identity|focus-measurement|gen-docs-public|gen-docs-skip|include-paths|land|scaling-discovery|scaling-gate|stability-dispatch|topn-param-fixtures)\.sh$|test/(coverage-equivalence|fast-gate-select|unit-linkage)\.py$|ci/(Dockerfile|image\.sh|times\.py|weights-quick\.tsv|regress-times\.(sh|tsv)|regress-times-cassert\.tsv|case-ledger\.py|case_ledger/[a-z_]+\.py|coverage-equivalence\.py|focus-gen\.sh|focus-merge\.py|focus-pins\.tsv|moved-sources\.tsv)$)	-
+^scripts/(lint\.sh|check-limits\.sh|release\.sh|land\.sh|check/|gen/|bench/|land/|git-hooks/|package/run\.sh$|release/(aur\.sh|components\.tmpl|formula-sha\.sh|guc-disposition\.psv|options\.tsv|sql\.sha256)$|build/(apt-install|docker-smoke|isa-scan|pg-assert|pgdg-repo|restructure-src|sql-parts|wt-tmpfs)\.sh$|build/tmpfs-reap\.py$|compat/make-fixture\.sh$|mem/(leaks-asan\.(sh|tests)|massif-slope\.py|report\.py|valgrind/)|run/(assert|memsafe-gate|par-sorts-gate|private-overlay|stability)\.|test/(affected-untracked|affected-wide|alternate-probes|ambient-formats|bench|build-id|ci-build-fail|ci-claim|ci-ready|ci-stop|ci-summary|fixture-identity|focus-measurement|gen-docs-public|gen-docs-skip|include-paths|land|node-psql|scaling-discovery|scaling-gate|stability-dispatch|tap-rendezvous|topn-param-fixtures)\.sh$|test/(coverage-equivalence|fast-gate-select|unit-linkage)\.py$|ci/(Dockerfile|image\.sh|times\.py|weights-quick\.tsv|regress-times\.(sh|tsv)|regress-times-cassert\.tsv|case-ledger\.py|case_ledger/[a-z_]+\.py|coverage-equivalence\.py|focus-gen\.sh|focus-merge\.py|focus-pins\.tsv|moved-sources\.tsv)$)	-
 ^(scripts/mem/slope(-legacy)?\.py|test/mem/slope(-legacy)?\.tsv)$	tap-shell-(mem/.*)
 # checked by scripts/lint.sh (memory), which runs on every PR and push
 ^test/mem/owners\.tsv$	-
