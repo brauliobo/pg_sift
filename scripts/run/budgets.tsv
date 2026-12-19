@@ -96,6 +96,7 @@ script:ci/focus-gen.sh	1800	3000	gcov run of the regression tests to cut scripts
 script:compat/make-fixture.sh	900	1500	-
 script:build/wt-tmpfs.sh	60	10	--selftest: a throwaway repository, two checkouts, a prune of throwaway roots, no cluster: 2 s
 script:build/tmpfs-reap.py	60	10	--selftest: throwaway build, segment and template directories and a few idle children, no cluster: 1.5 s
+script:test/lifecycle-results.sh	60	10	selftest with fake harness stubs and no cluster: 1 s
 script:run/budget.sh	-	-	a helper of the entry points above, no run of its own
 script:build/ccache-env.sh	-	-	a helper of pgtest.sh and wt-tmpfs.sh, no run of its own
 script:ci/stats.sh	-	-	a helper of the entry points above, no run of its own
