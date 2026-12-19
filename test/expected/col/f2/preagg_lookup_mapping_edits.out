@@ -1,0 +1,45 @@
+\set ECHO none
+granules|settled|t
+granules|unreferenced entity|t|t
+granules|unreferenced entity|t
+granules|unreferenced entity|t
+granules|unreferenced entity|t|t
+granules|output only|t|t
+granules|output only|t
+granules|output only|t
+granules|output only|t|t
+granules|where transition|t|t
+granules|where transition|t
+granules|where transition|t
+granules|where transition|t|t
+granules|first hop|t|t
+granules|first hop|t
+granules|first hop|t
+granules|first hop|t|t
+granules|bypassed granule|t
+granules|bypass only|t|t
+granules|bypass only|t
+granules|bypass only|t
+granules|bypass only|t|t
+part|settled|t
+part|unreferenced entity|t|t
+part|unreferenced entity|t
+part|unreferenced entity|t
+part|unreferenced entity|t|t
+part|output only|t|t
+part|output only|t
+part|output only|t
+part|output only|t|t
+part|where transition|t|t
+part|where transition|t
+part|where transition|t
+part|where transition|t|t
+part|first hop|t|t
+part|first hop|t
+part|first hop|t
+part|first hop|t|t
+part|bypassed granule|t
+part|bypass only|t|t
+part|bypass only|t
+part|bypass only|t
+part|bypass only|t|t

@@ -37,4 +37,15 @@ END $$;
 \set width 64
 \set shape 'wide part'
 \ir test/common/sql/col/f2/lookup_one_mapping.sql
+\set n 1
+\set width 16
+\set part false
+\set shape 'one granule'
+\ir test/common/sql/col/f2/lookup_one_mapping.sql
+\set n 64
+\set shape '64 granules'
+\ir test/common/sql/col/f2/lookup_one_mapping.sql
+\set part true
+\set shape 'part of 64 granules'
+\ir test/common/sql/col/f2/lookup_one_mapping.sql
 DROP EXTENSION pg_sift_test, pg_sift CASCADE;

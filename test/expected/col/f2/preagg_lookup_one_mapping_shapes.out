@@ -29,3 +29,21 @@ wide part|one mapping|t|t
 wide part|bounded work|t|t
 wide part|settled again|t
 wide part|integrity|t|t
+one granule|coverage|t
+one granule|settled|t
+one granule|one mapping|t|t
+one granule|bounded work|t|t
+one granule|settled again|t
+one granule|integrity|t|t
+64 granules|coverage|t
+64 granules|settled|t
+64 granules|one mapping|t|t
+64 granules|bounded work|t|t
+64 granules|settled again|t
+64 granules|integrity|t|t
+part of 64 granules|coverage|t
+part of 64 granules|settled|t
+part of 64 granules|one mapping|t|t
+part of 64 granules|bounded work|t|t
+part of 64 granules|settled again|t
+part of 64 granules|integrity|t|t
