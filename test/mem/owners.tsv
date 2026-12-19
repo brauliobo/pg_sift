@@ -3874,7 +3874,7 @@ col/f2/compact/hybrid.c	allocate*2	part_codec_entry_matches
 col/f2/compact/hybrid.c	allocate*2 loop*6	init_inputs
 col/f2/compact/hybrid.c	allocate*3 loop*5	classify_granules
 col/f2/compact/hybrid.c	allocate*4 loop*5	sift_compact_hybrid_write
-col/f2/compact/hybrid.c	loop	find_dict_entry sift_hybrid_same_cubes
+col/f2/compact/hybrid.c	loop	find_dict_entry rewrites_keep_epochs sift_hybrid_same_cubes
 col/f2/compact/hybrid_class.c	allocate*3 loop*4	mark_unknown_overlaps
 col/f2/compact/hybrid_class.c	allocate*7 loop*6	sift_hyb_class_close
 col/f2/compact/hybrid_class.c	loop	component_seeded
@@ -3957,6 +3957,8 @@ col/f2/connect.c	loop	each_parent needs_journal
 col/f2/cost.c	callback	ord_pathlist
 col/f2/cost.c	loop	filter_columns prefix_selectivity returned_columns rowcompare_clause sift_f2_native_order_matches strip_relabel time_selectivity
 col/f2/cost.c	loop*2	const_in_runs cost_part_count
+col/f2/cube/absorbed.c	allocate*2 loop*2	sift_scope_absorbed_read
+col/f2/cube/absorbed.c	loop	ent_lower sift_scope_absorbed_span_rows
 col/f2/cube/access.h	allocate	sift_scope_bytes_view
 col/f2/cube/assemble.c	allocate*4 loop*2	sift_plan_drops_ex
 col/f2/cube/assemble.c	allocate*5 loop*14	sift_refresh_run
@@ -4044,7 +4046,6 @@ col/f2/cube/dim.c	loop*4	sift_scube_dim_merge_dims
 col/f2/cube/dirty.c	allocate	cold_ensure_excl note sift_scope_sub_state_ensure_excl
 col/f2/cube/dirty.c	allocate loop	note_pair_changes
 col/f2/cube/dirty.c	allocate*3	cold_ensure_kept
-col/f2/cube/dirty.c	allocate*4 loop*7	sift_scope_dirty_fast
 col/f2/cube/dirty.c	loop	apply_cube_meas_repair apply_month_table_repair load_node_months sift_pcontrib_fold_cold_l1 sift_scope_repair_l2_from_l1
 col/f2/cube/dirty.c	loop*3	apply_day_table_repair
 col/f2/cube/dirty.c	loop*5	sift_scope_apply_repair sift_scope_fold_repair
@@ -4222,7 +4223,7 @@ col/f2/cube/refresh.c	allocate*2 loop*5	key_pairs pass_list
 col/f2/cube/refresh.c	allocate*3 loop	sift_scope_refresh_combined
 col/f2/cube/refresh.c	allocate*3 loop*3	plan_dirty_key plan_key
 col/f2/cube/refresh.c	allocate*4 loop*3	plan_combined_key
-col/f2/cube/refresh.c	loop	free_hits mark_member_keys member_key_lower needs_part_compaction remap_gidx union_sorted
+col/f2/cube/refresh.c	loop	free_hits mark_member_keys needs_part_compaction remap_gidx union_sorted
 col/f2/cube/refresh.c	loop*2	refresh_touched_fallback_cb remap_member_mask
 col/f2/cube/refresh.c	loop*3	free_plans
 col/f2/cube/repair_plan.c	allocate	sift_psub_begin
@@ -5248,7 +5249,7 @@ col/f2/scope/dims_p1.c	loop	key_order_leaf sift_f2s_dim_build_arr_flags sift_f2s
 col/f2/scope/dims_p1.c	loop*2	sift_f2s_dims_from_p1
 col/f2/scope/dims_p1.c	loop*3	shared_dict sift_f2s_dims_layout
 col/f2/scope/ent.c	allocate	ent_dead_rows
-col/f2/scope/ent.c	allocate loop	decode_flag_dead ent_strides
+col/f2/scope/ent.c	allocate loop	decode_flag_dead ent_strides exclude_absorbed
 col/f2/scope/ent.c	allocate loop*2	src_runs
 col/f2/scope/ent.c	allocate loop*3	src_tail_ring
 col/f2/scope/ent.c	allocate*2	col_f8 col_ints
@@ -5290,7 +5291,6 @@ col/f2/scope/lineage_handoff_rewrite.c	allocate*3 loop*3	sift_f2s_handoff_rewrit
 col/f2/scope/lineage_handoff_rewrite.c	allocate*5 loop*5	sift_f2s_handoff_rewrite_ent_route
 col/f2/scope/lineage_handoff_rewrite.c	loop	copy_section_stream rewrite_l0_section
 col/f2/scope/lineage_handoff_rewrite.c	loop*2	handoff_resolve_gen
-col/f2/scope/lineage_remap.c	allocate*17 loop*22	sift_f2s_lineage_plan_remap
 col/f2/scope/lineage_remap.c	loop	find_first_gm
 col/f2/scope/list_meas.c	allocate	read_chunk_tags
 col/f2/scope/list_meas.c	allocate loop*2	collect_enum_granules
@@ -5401,7 +5401,6 @@ col/f2/scope/refresh.c	allocate*2	refresh_object
 col/f2/scope/refresh.c	allocate*3 loop*3	refresh_scopes
 col/f2/scope/refresh.c	callback	rebuild_smaller
 col/f2/scope/refresh.c	loop	refresh_incremental refresh_write_budgeted
-col/f2/scope/refresh_diff.c	allocate*5 loop*3	sift_f2s_diff_parts_with_mode
 col/f2/scope/refresh_parts.c	allocate	sift_f2s_checkpoint_diff_pairs
 col/f2/scope/refresh_parts.c	allocate loop*2	sift_f2s_v3_attach_lazy
 col/f2/scope/refresh_parts.c	allocate loop*3	sift_f2s_lazy_slot_load
@@ -5427,7 +5426,7 @@ col/f2/scope/scope.c	loop	keys_unmoved layout_dim_reads_leaf sift_f2_scope_ring_
 col/f2/scope/scope.c	loop*2	sift_f2_scope_reads_any
 col/f2/scope/scope.c	loop*3	bridge_resolve
 col/f2/scope/scope.c	loop*5	sift_f2_scope_layout_storage
-col/f2/scope/slot.c	allocate	batch_alloc sift_f2s_slot_gdesc sift_f2s_view_project_member
+col/f2/scope/slot.c	allocate	batch_alloc sift_f2s_parts_meta sift_f2s_slot_gdesc sift_f2s_view_project_member
 col/f2/scope/slot.c	allocate loop	sift_f2s_slot_dv
 col/f2/scope/slot.c	allocate loop*2	sift_f2s_slot_excl
 col/f2/scope/slot.c	allocate scope.cic.fold.batch.bytes scope.cic.fold.batch.granules scope.cic.fold.payload.bytes scope.cic.fold.payload.loads	sift_f2s_slot_granule_cols
@@ -5435,7 +5434,7 @@ col/f2/scope/slot.c	allocate*2	sift_f2s_parts_visibility_begin sift_f2s_view_ope
 col/f2/scope/slot.c	allocate*2 loop	sift_f2s_gen_map_init
 col/f2/scope/slot.c	allocate*2 loop*3	sift_f2s_project
 col/f2/scope/slot.c	loop	nonnull_rows sift_f2s_build_view sift_f2s_gen_map_find sift_f2s_gen_map_put sift_f2s_members_any_owned sift_f2s_parts_in_manifest sift_f2s_plan_part_map sift_f2s_slot_of_gen sift_f2s_stored_visibility
-col/f2/scope/slot.c	loop*2	read_headers sift_f2s_parts_of_manifest sift_f2s_slot_leaf_exact sift_f2s_slot_of
+col/f2/scope/slot.c	loop*2	read_headers sift_f2s_parts_of_manifest sift_f2s_slot_leaf_exact sift_f2s_slot_of without_absorbed
 col/f2/scope/slot.c	loop*5	sift_f2s_preagg_single_day
 col/f2/scope/spill_impl.h	allocate	sift_scope_spill_flush
 col/f2/scope/spill_impl.h	allocate loop	sift_scope_spill_append sift_scope_spill_fetch

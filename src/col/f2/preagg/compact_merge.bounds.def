@@ -10,6 +10,7 @@
   "participants": "per backend",
   "owners": [
     "col/f2/compact/hybrid.c@interleave_side",
+    "col/f2/compact/hybrid.c@rewrites_keep_epochs",
     "col/f2/preagg/merge_lookup.c@sift_merge_lookup_part_build",
     "col/f2/compact/transform_log.c@write_event_part",
     "col/f2/compact/transform_draft.c@code_map_identity",
@@ -33,6 +34,7 @@
   "site": "col/f2/preagg/merge_index.c@sift_preagg_index_merge",
   "sites": {
     "interleave_side.visits": "col/f2/compact/hybrid.c@interleave_side",
+    "rewrites_keep_epochs.visits": "col/f2/compact/hybrid.c@rewrites_keep_epochs",
     "serialize_dict_enc.visits": "col/f2/preagg/merge_lookup.c@sift_merge_lookup_part_build",
     "derived_list_assemble.visits": "col/f2/preagg/merge_lookup.c@sift_merge_lookup_part_build",
     "assemble_lineage.visits": "col/f2/compact/transform_log.c@write_event_part",
@@ -51,6 +53,7 @@
   },
   "resources": [
     ["interleave_side.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["rewrites_keep_epochs.visits", "count", "observed", "sum", "visit", null, "report"],
     ["serialize_dict_enc.visits", "count", "observed", "sum", "visit", null, "report"],
     ["derived_list_assemble.visits", "count", "observed", "sum", "visit", null, "report"],
     ["assemble_lineage.visits", "count", "observed", "sum", "visit", null, "report"],

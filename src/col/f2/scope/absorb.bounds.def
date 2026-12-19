@@ -1,0 +1,236 @@
+{
+  "operation": "scope.refresh",
+  "feature": "scope summaries",
+  "variant": "absorb",
+  "entry": "col/f2/scope/absorb.c@sift_f2s_absorb",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "absorb",
+  "phase": "absorb",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/cube/absorbed.c@sift_scope_absorbed_add",
+    "col/f2/cube/absorbed.c@sift_scope_absorbed_keep",
+    "col/f2/cube/dirty.c@note_edited",
+    "col/f2/cube/dirty.c@note_owners",
+    "col/f2/cube/dirty.c@noted_dirty",
+    "col/f2/cube/dirty.c@sift_scope_dirty_rows",
+    "col/f2/cube/dirty.c@take_key",
+    "col/f2/cube/refresh.c@held_granules_hit",
+    "col/f2/cube/refresh.c@member_lower",
+    "col/f2/scope/absorb.c@add_hit",
+    "col/f2/scope/absorb.c@fresh_rows",
+    "col/f2/scope/absorb.c@find_absorbed_parts",
+    "col/f2/scope/absorb.c@sift_f2s_absorbed_verify",
+    "col/f2/scope/absorb.c@verify_part_rows",
+    "col/f2/scope/refresh_diff.c@sift_f2s_diff_parts_with_mode",
+    "col/f2/scope/lineage_handoff.c@maps_hold",
+    "col/f2/scope/lineage_remap.c@sift_f2s_lineage_map_holds",
+    "col/f2/scope/lineage_remap.c@sift_f2s_lineage_plan_remap"
+  ],
+  "windows": 1,
+  "inputs": {
+    "deleted_rows": "rows"
+  },
+  "measured": {},
+  "site": "col/f2/scope/absorb.c@sift_f2s_absorb",
+  "sites": {
+    "scope_absorbed_add.visits": "col/f2/cube/absorbed.c@sift_scope_absorbed_add",
+    "scope_absorbed_keep.visits": "col/f2/cube/absorbed.c@sift_scope_absorbed_keep",
+    "note_edited.visits": "col/f2/cube/dirty.c@note_edited",
+    "note_owners.visits": "col/f2/cube/dirty.c@note_owners",
+    "noted_dirty.visits": "col/f2/cube/dirty.c@noted_dirty",
+    "scope_dirty_rows.visits": "col/f2/cube/dirty.c@sift_scope_dirty_rows",
+    "take_key.visits": "col/f2/cube/dirty.c@take_key",
+    "held_granules_hit.visits": "col/f2/cube/refresh.c@held_granules_hit",
+    "member_lower.visits": "col/f2/cube/refresh.c@member_lower",
+    "add_hit.visits": "col/f2/scope/absorb.c@add_hit",
+    "fresh_rows.visits": "col/f2/scope/absorb.c@fresh_rows",
+    "find_absorbed_parts.visits": "col/f2/scope/absorb.c@find_absorbed_parts",
+    "f2s_absorbed_verify.visits": "col/f2/scope/absorb.c@sift_f2s_absorbed_verify",
+    "verify_part_rows.visits": "col/f2/scope/absorb.c@verify_part_rows",
+    "f2s_diff_parts_with_mode.visits": "col/f2/scope/refresh_diff.c@sift_f2s_diff_parts_with_mode",
+    "maps_hold.visits": "col/f2/scope/lineage_handoff.c@maps_hold",
+    "f2s_lineage_map_holds.visits": "col/f2/scope/lineage_remap.c@sift_f2s_lineage_map_holds",
+    "f2s_lineage_plan_remap.visits": "col/f2/scope/lineage_remap.c@sift_f2s_lineage_plan_remap"
+  },
+  "resources": [
+    [
+      "scope_absorbed_add.visits",
+      "count",
+      "observed",
+      "sum",
+      "visit",
+      null,
+      "report"
+    ],
+    [
+      "scope_absorbed_keep.visits",
+      "count",
+      "observed",
+      "sum",
+      "visit",
+      null,
+      "report"
+    ],
+    [
+      "note_edited.visits",
+      "count",
+      "observed",
+      "sum",
+      "visit",
+      null,
+      "report"
+    ],
+    [
+      "note_owners.visits",
+      "count",
+      "observed",
+      "sum",
+      "visit",
+      null,
+      "report"
+    ],
+    [
+      "noted_dirty.visits",
+      "count",
+      "observed",
+      "sum",
+      "visit",
+      null,
+      "report"
+    ],
+    [
+      "scope_dirty_rows.visits",
+      "count",
+      "observed",
+      "sum",
+      "visit",
+      null,
+      "report"
+    ],
+    [
+      "take_key.visits",
+      "count",
+      "observed",
+      "sum",
+      "visit",
+      null,
+      "report"
+    ],
+    [
+      "held_granules_hit.visits",
+      "count",
+      "observed",
+      "sum",
+      "visit",
+      null,
+      "report"
+    ],
+    [
+      "member_lower.visits",
+      "count",
+      "observed",
+      "sum",
+      "visit",
+      null,
+      "report"
+    ],
+    [
+      "add_hit.visits",
+      "count",
+      "observed",
+      "sum",
+      "visit",
+      null,
+      "report"
+    ],
+    [
+      "fresh_rows.visits",
+      "count",
+      "observed",
+      "sum",
+      "visit",
+      null,
+      "report"
+    ],
+    [
+      "find_absorbed_parts.visits",
+      "count",
+      "observed",
+      "sum",
+      "visit",
+      null,
+      "report"
+    ],
+    [
+      "f2s_absorbed_verify.visits",
+      "count",
+      "observed",
+      "sum",
+      "visit",
+      null,
+      "report"
+    ],
+    [
+      "verify_part_rows.visits",
+      "count",
+      "observed",
+      "sum",
+      "visit",
+      null,
+      "report"
+    ],
+    [
+      "f2s_diff_parts_with_mode.visits",
+      "count",
+      "observed",
+      "sum",
+      "visit",
+      null,
+      "report"
+    ],
+    [
+      "maps_hold.visits",
+      "count",
+      "observed",
+      "sum",
+      "visit",
+      null,
+      "report"
+    ],
+    [
+      "f2s_lineage_map_holds.visits",
+      "count",
+      "observed",
+      "sum",
+      "visit",
+      null,
+      "report"
+    ],
+    [
+      "f2s_lineage_plan_remap.visits",
+      "count",
+      "observed",
+      "sum",
+      "visit",
+      null,
+      "report"
+    ],
+    [
+      "f2s_absorb.visits",
+      "count",
+      "observed",
+      "sum",
+      "visit",
+      null,
+      "report"
+    ]
+  ],
+  "case": "scope_refresh/absorb",
+  "fixture": "test/sql/col/f2/scope_absorbed_deletes.sql",
+  "path": "sift_scope",
+  "oracle": "PostgreSQL aggregates and sift.check",
+  "axis": "settled deleted rows",
+  "pass": "one visit per invocation, one pass over the deleted rows of each changed part"
+}
