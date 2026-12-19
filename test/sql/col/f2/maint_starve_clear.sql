@@ -23,6 +23,10 @@ ANALYZE ms_clear;
 
 UPDATE ms_clear SET id = id + 2048, v = v + 1 WHERE id <= 512;
 
+-- Wait for any queued maintenance work (from earlier tests or the UPDATE above) to settle before stamping P0 starvation.
+SELECT completed + pending AS settle_target FROM sift._test_maint_stats() \gset
+SELECT completed_by(:settle_target, 30) AS queue_settled;
+
 -- Stamp P0 starvation at the current timestamp and confirm a tier-1 step yields while P0 is starved.
 SELECT sift._test_pacer_starve(0, ((extract(epoch FROM clock_timestamp()) - 946684800) * 1e6)::int8);
 SELECT sift._test_maint_step_spent(1, 8, 1048576) AS yields_while_starved;
