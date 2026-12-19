@@ -167,6 +167,7 @@ typedef struct SiftColDeltaEntryHdr
 } SiftColDeltaEntryHdr;
 
 StaticAssertDecl(sizeof(SiftColDeltaEntryHdr) == 32, "SiftColDeltaEntryHdr must be 32 bytes with no padding");
+
 StaticAssertDecl(offsetof(SiftColDeltaEntryHdr, xmin) == 24, "SiftColDeltaEntryHdr.xmin must sit at byte 24");
 
 #define SIFT_CDCOL_IS_NULL				(UINT8_C(1) << 0)
@@ -539,6 +540,17 @@ sift_col_delta_cell_cmp(const SiftColDeltaPatch *a, const SiftColDeltaPatch *b)
 	return a->row_ordinal < b->row_ordinal ? -1 : a->row_ordinal > b->row_ordinal;
 }
 
+/* The term of a cell of a granule in the digest of a set of cells, their sum: the same values have the same digest in any order */
+static inline uint64
+sift_col_delta_cell_digest(uint32 granule, uint16 row, int16 attnum, uint8 flags, int64 val)
+{
+	uint64		x = ((uint64) granule << 32 | (uint64) row << 16 | (uint16) attnum) ^ ((uint64) flags << 56 ^ (uint64) val) * UINT64CONST(0x9E3779B97F4A7C15);
+
+	x = (x ^ (x >> 30)) * UINT64CONST(0xBF58476D1CE4E5B9);
+	x = (x ^ (x >> 27)) * UINT64CONST(0x94D049BB133111EB);
+	return x ^ (x >> 31);
+}
+
 /* The next patch of the iteration, NULL past the last: the first layer at the lowest cell wins it, and every layer at that cell moves past it */
 static inline const SiftColDeltaPatch *
 sift_col_delta_patch_next(SiftColDeltaPatchIter *it)
@@ -811,6 +823,10 @@ typedef const char *(*SiftColDeltaFoldPageFn) (void *ctx, int i, uint32 *first_s
 extern SiftColDeltaFoldIdx *sift_col_delta_fold_idx_new(const uint64 *gens, int ngens, int npages);
 extern void sift_col_delta_fold_idx_add(SiftColDeltaFoldIdx *x, int gen, int page, uint32 seq, const SiftColDeltaEntryHdr *h);
 extern bool sift_col_delta_fold_idx_has_part(const SiftColDeltaFoldIdx *x, int gen);
+/* The value of a patch as a cell digest takes it: 0 for a NULL, the bits of an int64 or a float8, a hash of the bytes of a string */
+extern int64 sift_col_delta_patch_bits(const SiftColDeltaPatch *p);
+/* The digest of the cells the records of the part that fold leave, addresses aside (sift_col_delta_cell_digest) */
+extern uint64 sift_col_delta_fold_idx_part_digest(SiftColDeltaFoldIdx *x, int gen, SiftColDeltaFoldPageFn page_fn, void *page_ctx, int npages, uint32 nrecords);
 extern void sift_col_delta_fold_idx_reset(SiftColDeltaFoldIdx *x);
 extern const SiftColDeltaGranMap *sift_col_delta_fold_idx_gran(SiftColDeltaFoldIdx *x, int gen, uint32 granule_id, SiftColDeltaFoldPageFn page_fn, void *page_ctx, int npages, uint32 nrecords, bool tid_remap_only);
 extern bool sift_col_delta_fold_idx_gran_state(SiftColDeltaFoldIdx *x, int gen, uint32 granule_id, SiftColDeltaFoldPageFn page_fn, void *page_ctx, int npages, uint32 nrecords, uint64 *delta_cut, uint64 *hash_lo, uint64 *hash_hi);

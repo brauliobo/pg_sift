@@ -132,8 +132,9 @@ typedef struct SiftF2PartDiff
 	uint64		kept_rows;
 	uint64		unmerged_rows;
 	uint64		absorbable_rows;	/* the deleted rows of kept parts no snapshot sees that the summary counts (sift_f2s_absorbable_rows) */
-	uint64	   *absorbing;		/* the partitions of those rows, ascending */
+	uint64	   *absorbing;		/* the partitions of those rows and of the column deltas below, ascending */
 	uint32		nabsorbing;
+	uint32		delta_partitions;	/* the partitions with settled column deltas the summary has not read (sift_f2s_diff_deltas) */
 	bool		partial;
 	bool		no_v3_skip;
 } SiftF2PartDiff;
@@ -144,7 +145,12 @@ extern void sift_f2s_diff_parts_with_mode(Relation rel, const SiftScopeMeta *old
 extern SiftScopeDue sift_f2s_due(const SiftF2PartDiff *d, uint32 changed_pairs);
 extern bool sift_f2s_absorbs(uint32 smeta_flags);
 extern uint64 sift_f2s_absorbable_rows(const SiftPartDesc *d, const struct SiftScopeAbsorbed *a, FullTransactionId horizon);
+extern bool sift_f2s_plan_deltas_unread(Relation base, Relation index, const struct SiftScopeMeta *meta, const struct SiftPlanSnapshot *plan);
+extern void sift_f2s_diff_deltas(Relation rel, const SiftF2Store *store, const struct SiftF2ScopeCfg *sc, const struct SiftScopeMeta *old,
+								 const SiftManifestRead *mr, SiftF2PartDiff *d);
 extern struct SiftScopeAbsorbed *sift_f2s_absorb(struct SiftF2ScopeParts *p, Relation rel, const SiftF2PartDiff *diff, SiftScopeRowHits *hits);
+extern void sift_f2s_absorb_deltas(struct SiftF2ScopeParts *p, struct SiftScopeAbsorbed *a, FullTransactionId horizon, SiftScopeRowHits *hits);
+extern void sift_f2s_moved(struct SiftF2ScopeParts *p, struct SiftF2ScopeSlot *s, uint64 *rows, uint32 n, SiftScopeRowHits *hits);
 extern void sift_f2s_part_shape(Relation rel, const SiftPartDesc *d, uint32 part_id, uint32 *ngranules, uint64 *nrows);
 /*
  * old patched with diff and the members of changed, or of the pairs that differ from then when then is not NULL, in one pass, written to a new part (*ref); of_old: the config with the maps

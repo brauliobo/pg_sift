@@ -315,6 +315,8 @@ decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, 
 			r->meas_null[m] = un;
 		}
 	}
+	if (need & SIFT_F2S_NEED_MEAS)
+		sift_f2s_patch_counted(p, s, g, at, sel.n, mask.meas_mask, r);
 	if ((need & SIFT_F2S_NEED_MEAS) && mask.map_mask != 0)
 	{
 		sift_f2s_maps_decode(p, s, &gv.v, at, mask.map_mask, r);
@@ -400,7 +402,7 @@ src_cube(void *arg, uint32 gidx, SiftScopeGranCube *c)
 		sift_sday_init(&p->days);
 		p->cube_live = true;
 	}
-	if (sift_f2s_absorbed_count(p, s, g) == 0 && sift_f2s_preagg_single_day(p, s, g, &p->all, &p->months, &p->days))
+	if (sift_f2s_absorbed_count(p, s, g) == 0 && !sift_f2s_view_counts_cells(p, s) && sift_f2s_preagg_single_day(p, s, g, &p->all, &p->months, &p->days))
 	{
 		MemoryContextSwitchTo(old_cx);
 		*c = (SiftScopeGranCube) {.all = &p->all,.months = &p->months,.days = &p->days};

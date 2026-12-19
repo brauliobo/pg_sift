@@ -6,6 +6,7 @@
 /* check-memory: allow-allocs holds per-key dirty-mask snapshots bounded by one key's L1 node count */
 #include "core/host.h"
 
+#include "core/bounds.h"
 #include "core/cmp.h"
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/native_v3.h"
@@ -432,6 +433,32 @@ sift_psub_sub_many(struct SiftPartSubCtx *ctx, uint64 pid, const SiftKeySubState
 									  &e->loss_mo, &e->time_mo, &e->loss_day, &e->time_day,
 									  &e->loss_ex, &e->time_ex, e->has_days))
 			return false;
+	return true;
+}
+
+void
+sift_scope_add_gran_into(SiftKeySubState *dst, const SiftKeySubState *g)
+{
+	sift_scube_merge(&dst->all, &g->all, NULL);
+	if (!dst->has_time)
+		return;
+	sift_smonth_merge(&dst->months, dst->shape, &g->months, NULL);
+	sift_sday_merge(&dst->days, dst->shape, &g->days, NULL);
+}
+
+bool
+sift_psub_add_many(struct SiftPartSubCtx *ctx, uint64 pid, const SiftKeySubState *adds, uint32 n)
+{
+	PartSubEntry *e;
+
+	sift_phase_visit(sift_resource_id(scope_refresh_absorb, psub_add_many_visits, count));
+	if (ctx == NULL || pid == 0 || n == 0)
+		return true;
+	e = psub_find_or_load(ctx, pid);
+	if (e == NULL)
+		return false;
+	for (uint32 i = 0; e->loaded && i < n; i++)
+		sift_scope_add_gran_into(&e->st, &adds[i]);
 	return true;
 }
 

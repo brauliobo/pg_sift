@@ -444,7 +444,7 @@ rewrite_absorbed(SiftScopeWrite *out, const SiftScopeMeta *old, const SiftScopeH
 
 	sift_scope_absorbed_read(&old->absorbed, &a);
 	sift_scope_absorbed_keep(&a, gen_stays, (void *) plan);
-	if (a.nentries > 0)
+	if (a.nentries > 0 || FullTransactionIdIsValid(a.seen))
 		sift_scope_absorbed_write(out, &a);
 }
 

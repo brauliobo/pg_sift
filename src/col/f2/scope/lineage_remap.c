@@ -122,17 +122,19 @@ find_first_gm(const EventGranMap *gms, uint32 nm, uint64 old_gen, uint32 cur)
 
 /*
  * A map the summary can follow: the old granules were copied and the summary leaves none of their rows out, or the compaction dropped the
- * dead rows of the old part and the summary already leaves out every one of them
+ * dead rows of the old part and the summary already leaves out every one of them; and the column deltas the compaction folded into the new
+ * granules are those the summary counts
  */
 bool
 sift_f2s_lineage_map_holds(const SiftLineageEvent *ev, const SiftLineageGranMap *gm, const SiftScopeAbsorbed *absorbed)
 {
 	sift_phase_visit(sift_resource_id(scope_refresh_absorb, f2s_lineage_map_holds_visits, count));
-	if (!(gm->flags & SIFT_LINEAGE_GMAP_EXCISED))
-		return sift_scope_absorbed_span_rows(absorbed, gm->old_gen, gm->old_granule, gm->ngranules) == 0;
 	for (uint16 j = 0; j < ev->hdr.nold; j++)
 		if (ev->old_parts[j].part_gen == gm->old_gen)
-			return ev->old_parts[j].ndead == sift_scope_absorbed_span_rows(absorbed, gm->old_gen, 0, UINT32_MAX);
+			return (ev->old_fold != NULL ? ev->old_fold[j] : 0) == sift_scope_absorbed_digest_of(absorbed, gm->old_gen) &&
+				((gm->flags & SIFT_LINEAGE_GMAP_EXCISED) ?
+				 ev->old_parts[j].ndead == sift_scope_absorbed_span_rows(absorbed, gm->old_gen, 0, UINT32_MAX) :
+				 sift_scope_absorbed_span_rows(absorbed, gm->old_gen, gm->old_granule, gm->ngranules) == 0);
 	return false;
 }
 

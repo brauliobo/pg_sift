@@ -106,7 +106,7 @@ typedef struct SiftTransformPart
 	uint64		rows;
 	uint64		ndead;
 	uint64		dv_gen;
-	uint64		delta_cut;
+	uint64		delta_digest;	/* of a source the compaction folds: the digest of the cells its column deltas leave (SiftCompactFold.folded_part_digest) */
 	uint32		ngranules;
 	uint32		flags;
 } SiftTransformPart;

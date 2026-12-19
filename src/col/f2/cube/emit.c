@@ -779,7 +779,7 @@ sift_emit_tail_sections(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nse
 			sift_emit_end_section(out, dir, nsec, s);
 		}
 	}
-	if (em->absorbed != NULL && em->absorbed->nentries > 0)
+	if (em->absorbed != NULL && (em->absorbed->nentries > 0 || FullTransactionIdIsValid(em->absorbed->seen)))
 	{
 		s = sift_emit_begin_section(out, dir, nsec, SEC_SCOPE_ABSORBED);
 		sift_scope_absorbed_write(out, em->absorbed);

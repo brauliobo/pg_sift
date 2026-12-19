@@ -412,6 +412,7 @@ refresh_write_budgeted(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 		}
 	}
 	p = refresh_parts(heap, rel, store, &cfg, snap, pm, mr, old, diff);
+	p->mr = *mr;
 	sift_f2s_parts_meta(p, old);
 	spec.nrows = sift_f2s_parts_rows(p);
 	if (diff->nadded > 0)
@@ -448,6 +449,7 @@ refresh_write_budgeted(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 	taken_src = sift_f2s_view_source(p, SIFT_F2S_VIEW_TAKEN);
 	spec.old_src = p->absorbed != p->absorbed_old ? &old_src : NULL;
 	spec.taken_src = p->absorbed != p->absorbed_old ? &taken_src : NULL;
+	spec.moves = p->moved != NULL;
 	src = sift_f2s_source(p);
 	{
 		SiftScopeRefreshBudget local_rb;
@@ -599,6 +601,7 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 		diff = (SiftF2PartDiff) {.no_v3_skip = true};
 		sift_f2s_diff_parts_with_mode(rel, old, mr, false, &diff);
 	}
+	sift_f2s_diff_deltas(rel, store, &cfg, old, mr, &diff);
 	if (sift_f2s_refresh_hold_after(&diff, frontier))
 		*held_out = true;
 	if (!sift_f2s_refresh_edits(owner, base->ord, old, snap, member_cap, &changed, &edits, true, &pair_fallback))
@@ -632,7 +635,7 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 	}
 	if (changed.n > 0 && storage->build != NULL)
 		storage->build->trigger = SIFT_DTRIG_SCOPE_PAIRS;
-	if (summary != NULL && diff.nretired == 0 && diff.nadded == 0 && changed.n == 0 && diff.absorbable_rows == 0 && !can_restamp)
+	if (summary != NULL && diff.nretired == 0 && diff.nadded == 0 && changed.n == 0 && diff.absorbable_rows == 0 && diff.delta_partitions == 0 && !can_restamp)
 		return (free_pair_maps(pairs, edits), true);
 	if (diff.nretired > 0 && changed.n == 0)
 	{

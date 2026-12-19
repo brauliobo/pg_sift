@@ -675,6 +675,7 @@ typedef struct SiftScopeBuildSpec
 	const struct SiftScopeAbsorbed *absorbed;	/* the deleted rows the source leaves out and the object records (cube/absorbed.h), NULL: none */
 	const SiftScopeGranSource *old_src;	/* a repair: the rows the old object counts, NULL: those of the source */
 	const SiftScopeGranSource *taken_src;	/* a repair: only the rows of old_src the source no longer counts, NULL: none */
+	bool		moves;			/* a repair: some rows of taken_src the source still counts, with new values */
 	const struct SiftScopeRowHits *held;	/* the granules where the rows of the held members of the dirty keys changed (cube/dirty.h) */
 	const struct SiftScopePartSource *source;
 } SiftScopeBuildSpec;

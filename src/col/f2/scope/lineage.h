@@ -85,6 +85,7 @@ typedef struct SiftLineageEvent
 {
 	SiftLineageEventHdr hdr;
 	SiftLineagePartRef *old_parts;
+	uint64	   *old_fold;		/* of each old part: the digest of the cells column deltas folded into its new granules, 0: none; NULL: none */
 	SiftLineagePartRef *new_parts;
 	SiftLineageGranMap *gran_map;
 	SiftLineageFoldedRow *folded;

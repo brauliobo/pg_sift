@@ -270,9 +270,10 @@ extern void sift_scope_fold_row(SiftKeySubState *dst, const SiftScopeRows *rows,
 								const double (*bin_cut)[2], bool is_excl);
 extern void sift_scope_keep_l2(SiftKeyPlan *p, SiftKeySubState *l2);
 extern bool sift_scope_load_l2_state(const SiftScopeMeta *old, const SiftScopeL2Root *r, uint32 ord, SiftKeySubState *l2);
-/* nd less the cubes of grans and the refs of dirty_mask, into out; false when a bound of what stays is lost (time_widened: a day bound) */
+/* nd plus the measures of adds ([ngrans], NULL: none) less the cubes of grans and the refs of dirty_mask, into out; false when a bound of
+ * what stays is lost (time_widened: a day bound) */
 extern bool sift_scope_patch_node(const SiftScopeMeta *old, const SiftScopeL1Node *nd, uint64 dirty_mask,
-								  const SiftKeySubState *grans, uint32 ngrans, SiftScopeShape l1_sh,
+								  const SiftKeySubState *grans, uint32 ngrans, const SiftKeySubState *adds, SiftScopeShape l1_sh,
 								  bool has_time, bool dual_excl, SiftKeyNodeRec *out, bool *time_widened);
 
 /* A level-0 slice a kept node still names, written again with the rows it keeps (entry.cube_len bytes) */
@@ -285,7 +286,8 @@ typedef struct SiftSliceSwap
 
 /*
  * The plan of a key that only lost rows (SiftScopeDirty.rows_only): the rows spec->taken_src reads of the granules taken (ascending) leave
- * its nodes, cubes and partition contributions, and src gives the slices of those granules again; live (ascending) holds every granule of
+ * its nodes, cubes and partition contributions, those of them src still counts (spec->moves) come back with its values, and src gives the
+ * slices of those granules again; live (ascending) holds every granule of
  * its members, whose rows in src keep a distinct id. False: a bound or a distinct set of what stays is not known from them, and the key is
  * repaired as before
  */
@@ -299,6 +301,9 @@ struct SiftPartSubCtx;
 extern struct SiftPartSubCtx *sift_psub_begin(const SiftScopeMeta *old, const SiftKeyPlan *p, uint32 ord, const SiftKeySubState *l2);
 extern bool sift_psub_sub(struct SiftPartSubCtx *ctx, uint64 pid, const SiftKeySubState *g);
 extern bool sift_psub_sub_many(struct SiftPartSubCtx *ctx, uint64 pid, const SiftKeySubState *grans, uint32 ng);
+extern bool sift_psub_add_many(struct SiftPartSubCtx *ctx, uint64 pid, const SiftKeySubState *adds, uint32 n);
+/* The rows of state g into dst, of the same shape */
+extern void sift_scope_add_gran_into(SiftKeySubState *dst, const SiftKeySubState *g);
 extern bool sift_psub_finish(struct SiftPartSubCtx *ctx, const SiftDsetGone *gone, const SiftKeySubState *l2, SiftKeyPlan *p);
 extern void sift_psub_free(struct SiftPartSubCtx *ctx);
 #ifdef SIFT_TESTING

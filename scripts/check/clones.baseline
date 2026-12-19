@@ -337,9 +337,7 @@ src/table/f1/scan.c	18
 src/table/f1/seg.c	11
 src/table/f1/slot.c	9
 src/table/f2/am.c	11
-src/table/f2/col_delta/compact.c	10
 src/table/f2/col_delta/dir.c	13
-src/table/f2/col_delta/fold.c	10
 src/table/f2/gcache.c	9
 src/table/f2/lock/ovf_hash.h	24
 src/table/f2/lock/spill.c	18

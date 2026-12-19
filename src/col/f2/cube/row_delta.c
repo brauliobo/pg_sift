@@ -33,6 +33,9 @@ typedef struct Delta
 	uint64	   *rows;			/* granule << 16 | row of every taken row */
 	uint32		nrows,
 				nrows_cap;
+	uint64	   *moved;			/* granule << 16 | row of the taken rows of the granule read last that the source still counts */
+	uint32		nmoved,
+				nmoved_cap;
 	SiftSliceSwap *slices;
 	uint32		nslices,
 				nslices_cap;
@@ -45,7 +48,9 @@ typedef struct Fold
 	SiftKeySubState *into[3];
 	uint32		ninto;
 	SiftScopeCubeAcc *slice;
-	bool		note_rows;
+	bool		note_rows;		/* the rows it reads leave the key */
+	SiftKeySubState *give;		/* the rows it reads of those taken from dl->rows[taken_from] on: they move, with these values */
+	uint32		taken_from;
 } Fold;
 
 static bool
@@ -97,6 +102,14 @@ delta_gone(const void *arg, uint32 d, int64 id, int32 month, uint64 part_id)
 	return false;
 }
 
+static void
+note_row(uint64 **rows, uint32 *n, uint32 *cap, uint64 row)
+{
+	if (*n == *cap)
+		*rows = sift_scope_grow_array(*rows, cap, sizeof(**rows), "scope taken rows");
+	(*rows)[(*n)++] = row;
+}
+
 /* The rows of the key in the granule of ref that src counts, into what f names */
 static void
 fold_granule(Delta *dl, const SiftScopeGranSource *src, SiftScopeGranRef ref, const Fold *f)
@@ -121,11 +134,13 @@ fold_granule(Delta *dl, const SiftScopeGranSource *src, SiftScopeGranRef ref, co
 			sift_scope_fold_row(f->into[i], &rows, r, map, dl->spec->bin_cut, false);
 		if (f->slice != NULL)
 			sift_scube_add_row(f->slice, &rows, r, map, dl->spec->bin_cut);
-		if (!f->note_rows)
-			continue;
-		if (dl->nrows == dl->nrows_cap)
-			dl->rows = sift_scope_grow_array(dl->rows, &dl->nrows_cap, sizeof(*dl->rows), "scope taken rows");
-		dl->rows[dl->nrows++] = (uint64) ref.global_granule_idx << 16 | r;
+		if (f->give != NULL && sift_u64_has(dl->rows + f->taken_from, dl->nrows - f->taken_from, (uint64) ref.global_granule_idx << 16 | r))
+		{
+			sift_scope_fold_row(f->give, &rows, r, map, dl->spec->bin_cut, false);
+			note_row(&dl->moved, &dl->nmoved, &dl->nmoved_cap, (uint64) ref.global_granule_idx << 16 | r);
+		}
+		if (f->note_rows)
+			note_row(&dl->rows, &dl->nrows, &dl->nrows_cap, (uint64) ref.global_granule_idx << 16 | r);
 	}
 	MemoryContextDelete(gran_cx);
 }
@@ -172,6 +187,8 @@ delta_free(Delta *dl, bool keep)
 	}
 	if (dl->parts != NULL)
 		pfree(dl->parts);
+	if (dl->moved != NULL)
+		pfree(dl->moved);
 	if (keep)
 		return;
 	for (uint32 i = 0; i < dl->nslices; i++)
@@ -182,14 +199,30 @@ delta_free(Delta *dl, bool keep)
 		pfree(dl->rows);
 }
 
-/* Node nd less the taken rows of its refs into patched, the slices of those refs again, the rows that stay into the live states */
+/* The taken rows from dl->rows[from] on that moved stay in the key: they leave no row out of it */
+static void
+keep_moved(Delta *dl, uint32 from)
+{
+	uint32		w = from;
+
+	sift_phase_visit(sift_resource_id(scope_refresh_absorb, keep_moved_visits, count));
+	for (uint32 i = from; i < dl->nrows; i++)
+		if (!sift_u64_has(dl->moved, dl->nmoved, dl->rows[i]))
+			dl->rows[w++] = dl->rows[i];
+	dl->nrows = w;
+	dl->nmoved = 0;
+}
+
+/* Node nd plus the rows its refs move and less their taken rows (adding first keeps a bound a moved row widens) into patched, the slices of
+ * those refs again, the rows that stay into the live states */
 static bool
 take_node(Delta *dl, const SiftScopeMeta *old, const SiftScopeL1Node *nd, const SiftScopeGranSource *src,
 		  const uint32 *taken, uint32 ntaken, const uint32 *live, uint32 nlive, SiftKeySubState *l2,
 		  struct SiftPartSubCtx *psub, SiftKeyNodeRec *patched, uint32 *found, SiftScopeSubLoss loss[4], bool time_lost[4])
 {
 	SiftScopeGranRef refs[SIFT_SCOPE_L1_CAP];
-	SiftKeySubState grans[SIFT_SCOPE_L1_CAP];
+	SiftKeySubState grans[SIFT_SCOPE_L1_CAP],
+				gives[SIFT_SCOPE_L1_CAP];
 	const uint64 pid = psub != NULL ? sift_scope_node_part_id(old, nd) : 0;
 	uint32		ng = 0;
 	bool		ok = true,
@@ -202,6 +235,8 @@ take_node(Delta *dl, const SiftScopeMeta *old, const SiftScopeL1Node *nd, const 
 		const bool	is_taken = u32_has(taken, ntaken, refs[q].global_granule_idx);
 		const bool	sliced = is_taken && SIFT_SCOPE_REF_SLICED(refs[q].slice_id);
 		const bool	reads_live = dl->dsets && (is_taken || u32_has(live, nlive, refs[q].global_granule_idx));
+		const bool	moves = is_taken && dl->spec->moves;
+		const uint32 from = dl->nrows;
 		DeltaPart  *part;
 		SiftScopeCubeAcc slice;
 
@@ -210,33 +245,40 @@ take_node(Delta *dl, const SiftScopeMeta *old, const SiftScopeL1Node *nd, const 
 		part = psub != NULL ? delta_part(dl, pid) : NULL;
 		if (is_taken)
 		{
-			const Fold	f = {{&grans[ng], &dl->parts[0].taken, part != NULL ? &part->taken : NULL}, part != NULL ? 3 : 2, NULL, true};
+			const Fold	f = {{&grans[ng], &dl->parts[0].taken, part != NULL ? &part->taken : NULL}, part != NULL ? 3 : 2, NULL, true, NULL, 0};
 
-			sift_scope_sub_state_init(&grans[ng++], l2->shape, l2->has_time, false, false);
+			sift_scope_sub_state_init(&grans[ng], l2->shape, l2->has_time, false, false);
+			sift_scope_sub_state_init(&gives[ng], l2->shape, l2->has_time, false, false);
 			fold_granule(dl, dl->spec->taken_src, refs[q], &f);
+			ng++;
 			(*found)++;
 		}
 		if (sliced)
 			sift_scube_init(&slice, dl->spec->shape);
-		if (reads_live || sliced)
+		if (reads_live || sliced || moves)
 		{
 			const Fold	f = {{&dl->parts[0].live, part != NULL ? &part->live : NULL}, !reads_live ? 0 : part != NULL ? 2 : 1,
-				sliced ? &slice : NULL, false};
+				sliced ? &slice : NULL, false, moves ? &gives[ng - 1] : NULL, from};
 
 			fold_granule(dl, src, refs[q], &f);
+			if (moves)
+				keep_moved(dl, from);
 		}
 		if (sliced)
 			ok = swap_slice(dl, refs[q], &slice);
 	}
 	if (ok && ng > 0)
-		ok = sift_scope_patch_node(old, nd, 0, grans, ng, l2->l1_sh, l2->has_time, false, patched, &widened) && !widened;
+		ok = sift_scope_patch_node(old, nd, 0, grans, ng, gives, l2->l1_sh, l2->has_time, false, patched, &widened) && !widened;
 	if (ok && psub != NULL && ng > 0)
-		ok = sift_psub_sub_many(psub, pid, grans, ng);
+		ok = sift_psub_add_many(psub, pid, gives, ng) && sift_psub_sub_many(psub, pid, grans, ng);
 	for (uint32 g = 0; g < ng; g++)
 	{
+		if (ok)
+			sift_scope_add_gran_into(l2, &gives[g]);
 		ok = ok && sift_scope_sub_gran_into(l2, &grans[g], &loss[0], &time_lost[0], &loss[1], &time_lost[1],
 											&loss[2], &time_lost[2], &loss[3], &time_lost[3], true);
 		sift_scope_sub_state_free(&grans[g]);
+		sift_scope_sub_state_free(&gives[g]);
 	}
 	return ok;
 }

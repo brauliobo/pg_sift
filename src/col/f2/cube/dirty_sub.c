@@ -5,6 +5,7 @@
 /* check-memory: allow-allocs holds per-key subtraction accumulators bounded to one key's edited granules */
 #include "core/host.h"
 
+#include "core/bounds.h"
 #include <math.h>
 
 #include "col/f2/cube/emit_stream.h"
@@ -113,6 +114,27 @@ sub_day_table(SiftScopeDayTable *dst, const SiftScopeDayTable *src, SiftScopeSub
 			dst->e[w++] = dst->e[j];
 	dst->n = w;
 	return true;
+}
+
+/* The measures of the n states of adds into a node's cubes of shape l1_sh: a node keeps no dimension */
+static void
+add_leaves(SiftScopeCubeAcc *all, SiftScopeMonthTable *mo, SiftScopeDayTable *day, SiftScopeShape l1_sh, const SiftKeySubState *adds, uint32 n)
+{
+	sift_phase_visit(sift_resource_id(scope_refresh_absorb, add_leaves_visits, count));
+	for (uint32 g = 0; g < n; g++)
+	{
+		sift_scube_merge_leaves(all, &adds[g].all);
+		for (uint32 i = 0; mo != NULL && i < adds[g].months.n; i++)
+		{
+			SiftScopeCubeAcc *c = sift_smonth_get(mo, adds[g].months.e[i].month_id, l1_sh);
+			const Size	before = sift_scube_bytes(c);
+
+			sift_scube_merge_leaves(c, &adds[g].months.e[i].cube);
+			mo->bytes += sift_scube_bytes(c) - before;
+		}
+		if (day != NULL)
+			sift_sday_merge(day, l1_sh, &adds[g].days, NULL);
+	}
 }
 
 static uint32
@@ -601,7 +623,7 @@ repair_node_from_days(SiftScopeCubeAcc *all, SiftScopeMonthTable *months, const 
 
 bool
 sift_scope_patch_node(const SiftScopeMeta *old, const SiftScopeL1Node *nd, uint64 dirty_mask,
-				   const SiftKeySubState *grans, uint32 ngrans, SiftScopeShape l1_sh,
+				   const SiftKeySubState *grans, uint32 ngrans, const SiftKeySubState *adds, SiftScopeShape l1_sh,
 				   bool has_time, bool dual_excl, SiftKeyNodeRec *out, bool *time_widened)
 {
 	SiftScopeGranRef old_refs[SIFT_SCOPE_L1_CAP], clean_refs[SIFT_SCOPE_L1_CAP];
@@ -642,6 +664,8 @@ sift_scope_patch_node(const SiftScopeMeta *old, const SiftScopeL1Node *nd, uint6
 			if (old_refs[q].slice_id != SIFT_SCOPE_PURE_GRANULE)
 				all_pure = false;
 		}
+	if (adds != NULL)
+		add_leaves(&nd_all, has_time ? &nd_mo : NULL, has_time ? &nd_day : NULL, l1_sh, adds, ngrans);
 	for (uint32 g = 0; g < ngrans; g++)
 	{
 		if (nd_all.row_count < grans[g].all.row_count)
@@ -854,7 +878,7 @@ sift_scope_subtract_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec
 		}
 		if (exact && !all_dirty)
 		{
-			if (sift_scope_patch_node(old, node, mask, grans, ng, l2.l1_sh, l2.has_time, l2.dual_excl,
+			if (sift_scope_patch_node(old, node, mask, grans, ng, NULL, l2.l1_sh, l2.has_time, l2.dual_excl,
 								   &patched[i], &widened[i]))
 				any_patched = true;
 			else if (p->old->l1_count == 1)

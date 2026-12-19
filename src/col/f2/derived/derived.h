@@ -256,7 +256,7 @@ typedef struct SiftDerivedLedger
 	bool lookup_certified;
 	bool has_diag;
 	bool links_base_rows;
-	bool scope_absorbed;		/* the summary of the scope leaves out deleted rows (SIFT_F24_SCOPE_ABSORBED) */
+	bool scope_absorbed;		/* the summary of the scope leaves out deleted rows and may count column delta cells (SIFT_F24_SCOPE_ABSORBED) */
 	uint16 diag_flags;
 	uint32 diag_dirty_granules;
 	uint64 total_slack_bytes;
@@ -376,7 +376,7 @@ typedef struct SiftDerivedOps
 	bool		(*merge_part)(Relation heap, Relation index, const SiftDerivedBase *base, const void *spec, const SiftDerivedSourcePart *part,
 							  const SiftDerivedLedger *previous, SiftDerivedBuild *build);
 	void		(*finish)(Relation index, const void *spec, const SiftDerivedLedger *previous, SiftDerivedBuild *build);
-	bool        (*refresh_needed)(Relation index, const SiftDerivedLedger *previous);
+	bool        (*refresh_needed)(Relation base, Relation index, const SiftDerivedLedger *previous);
 	SiftMaintStep (*build)(Relation heap, Relation index, const SiftDerivedBase *base, const SiftDerivedLedger *previous,
 						 const SiftPlanSnapshot *plan, SiftDerivedBuild *build, const IndexInfo *info, uint64 cap);
 	void		(*hash_options)(Relation index, StringInfo spec);

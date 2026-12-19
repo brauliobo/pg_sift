@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # A scope summary an older library wrote over deleted rows (SIFT_SCOPE_ABSORBED_BASE_REF, default the 6.0 commit before summaries left
-# deleted rows out): this tree reads it as leaving none out and answers as the heap, before and after a merge that drops those rows and a
-# refresh that leaves later deletes out, and verifies it; the older library then refuses the summary rather than subtract them again.
+# deleted rows out and counted column deltas): this tree reads it as leaving none out and counting no delta, and answers as the heap before
+# and after a merge that drops those rows, a refresh that leaves later deletes out, a refresh that counts the cells of later column deltas
+# and a merge that folds them, and verifies it; the older library then refuses the summary rather than subtract or patch them in again.
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 REPO=${SIFT_REPO:?}
@@ -9,7 +10,7 @@ if ((PG_MAJOR != 18)); then echo '1..0 # SKIP the older libraries build on Postg
 newroot=$ROOT
 build_old "${SIFT_SCOPE_ABSORBED_BASE_REF:-625b3becb5}"; oldroot=$OLDROOT
 
-plan 6
+plan 8
 node_init base 24 "autovacuum = off
 sift.async_maintenance = off"
 on_root() { node_stop base; use_root base "$1"; node_start base || bail "the server does not start on $1"; }
@@ -43,7 +44,8 @@ sql base 'CREATE EXTENSION pg_sift' \
 	"CREATE INDEX facts_rollup ON facts USING sift_scope (m, day)
 		WITH (pairs = 'links(m,k) using direct', dims = 'kind', measures = 'x,y,scores.*', refresh = 'manual')" >/dev/null ||
 	bail "the older library did not write the index"
-settle 'DELETE FROM facts WHERE id IN (1, 8192, 16384, 32767)' || bail "the older library did not refresh its summary"
+settle 'DELETE FROM facts WHERE id IN (1, 8192, 16384, 32767)' 'UPDATE facts SET x = x + 100 WHERE id IN (3, 9000)' ||
+	bail "the older library did not refresh its summary"
 check "the older library answers from its summary of deleted rows as the heap" answers_as_heap
 
 on_root "$newroot"
@@ -53,7 +55,12 @@ sql base "SELECT sift.merge('facts_base', true)" "SELECT status FROM sift.mainta
 check "after a merge that drops the deleted rows this tree answers as the heap" answers_as_heap
 settle 'DELETE FROM facts WHERE id IN (2, 4096, 20000)' || bail "the refresh of this tree failed"
 check "after a refresh that leaves later deletes out this tree answers as the heap" answers_as_heap
+settle 'UPDATE facts SET x = x + 100, y = y - 100 WHERE id IN (5, 12000, 30000)' || bail "the refresh of this tree failed"
+check "after a refresh that counts the cells of later column deltas this tree answers as the heap" answers_as_heap
 check "and verifies the summary" verifies
+sql base "SELECT sift.merge('facts_base', true)" "SELECT status FROM sift.maintain('facts_rollup')" >/dev/null ||
+	bail "the merge of this tree failed"
+check "after a merge that folds the counted cells this tree answers as the heap" answers_as_heap
 
 on_root "$oldroot"
 check "the older library refuses the summary that leaves deleted rows out" refuses

@@ -8,6 +8,7 @@
 #include "postgres.h"
 
 #include "col/f2/cube/absorbed.h"
+#include "col/f2/cube/part_contrib.h"
 #include "col/f2/del/delvec.h"
 #include "col/f2/part/format.h"
 #include "col/f2/scope/build_int.h"
@@ -139,6 +140,13 @@ sift_f2s_absorb(SiftF2ScopeParts *p, Relation rel, const SiftF2PartDiff *diff, S
 		a->rows = palloc_array(uint16, a->nrows);
 		memcpy(a->ent, p->absorbed_old->ent, a->nentries * sizeof(*a->ent));
 		memcpy(a->rows, p->absorbed_old->rows, a->nrows * sizeof(*a->rows));
+		a->ndeltas = p->absorbed_old->ndeltas;
+		a->ncells = p->absorbed_old->ncells;
+		a->seen = p->absorbed_old->seen;
+		a->deltas = palloc_array(SiftScopeAbsorbedDelta, Max(a->ndeltas, 1));
+		a->cells = palloc_array(SiftScopeAbsorbedCell, Max(a->ncells, 1));
+		memcpy(a->deltas, p->absorbed_old->deltas, a->ndeltas * sizeof(*a->deltas));
+		memcpy(a->cells, p->absorbed_old->cells, a->ncells * sizeof(*a->cells));
 		sift_scope_absorbed_keep(a, kept_gen, (void *) diff);
 	}
 	sift_xid_horizon_init(&hc, horizon);
@@ -163,12 +171,43 @@ sift_f2s_absorb(SiftF2ScopeParts *p, Relation rel, const SiftF2PartDiff *diff, S
 		}
 	}
 	pfree(rows);
+	if (sift_f24_ext_write_allowed())
+		sift_f2s_absorb_deltas(p, a, horizon, hits);
 	if (hits->n > 1)
 		qsort(hits->v, hits->n, sizeof(*hits->v), sift_scope_row_hit_cmp);
-	if (a->nentries > 0)
+	if (a->nentries > 0 || FullTransactionIdIsValid(a->seen))
 		return a;
 	pfree(a);
 	return NULL;
+}
+
+/* rows (granule << 16 | row, n of them) of the part of s move: hits gets the member and global granule of those s holds, p->moved the rows */
+void
+sift_f2s_moved(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint64 *rows, uint32 n, SiftScopeRowHits *hits)
+{
+	uint16	   *at = palloc_array(uint16, SIFT_GRANULE_ROWS);
+
+	sift_phase_visit(sift_resource_id(scope_refresh_absorb, f2s_moved_visits, count));
+	n = sift_u64_sort_dedup(rows, n);
+	for (uint32 i = 0, j; i < n; i = j)
+	{
+		const uint32 g = (uint32) (rows[i] >> 16);
+		uint32		k = 0;
+		SiftScopeRows r = {0};
+
+		for (j = i; j < n && rows[j] >> 16 == g; j++)
+			at[k++] = (uint16) rows[j];
+		if (g < s->phys_first || g >= s->phys_first + s->ng)
+			continue;
+		sift_f2s_decode_rows(p, s, g, at, k, true, &r);
+		for (uint32 x = 0; x < r.n; x++)
+			if (r.member_null == NULL || !r.member_null[x])
+				add_hit(hits, r.member[x], s->base + (g - s->phys_first));
+		if (p->moved == NULL)
+			p->moved = MemoryContextAllocZero(GetMemoryChunkContext(p), sizeof(*p->moved));
+		sift_scope_absorbed_add(p->moved, s->part_gen, g, at, k);
+	}
+	pfree(at);
 }
 
 /* The summary the parts are read for, and the deleted rows it leaves out */
@@ -189,10 +228,24 @@ sift_f2s_parts_meta(SiftF2ScopeParts *p, const SiftScopeMeta *meta)
 	p->absorbed = p->absorbed_old = a;
 }
 
+/* What the summary of the view leaves out: the new one for the rows the refresh counts, the old one for those the old summary counts */
+const SiftScopeAbsorbed *
+sift_f2s_view_absorbed(const SiftF2ScopeParts *p)
+{
+	return p->view == SIFT_F2S_VIEW_NEW ? p->absorbed : p->absorbed_old;
+}
+
+/* The summary of the view counts measure cells of the part of the slot */
+bool
+sift_f2s_view_counts_cells(const SiftF2ScopeParts *p, const SiftF2ScopeSlot *s)
+{
+	return sift_scope_absorbed_delta(sift_f2s_view_absorbed(p), s->part_gen) != NULL;
+}
+
 const uint16 *
 sift_f2s_absorbed_rows(const SiftF2ScopeParts *p, const SiftF2ScopeSlot *s, uint32 g, uint32 *n)
 {
-	return sift_scope_absorbed_rows(p->view == SIFT_F2S_VIEW_NEW ? p->absorbed : p->absorbed_old, s->part_gen, g, n);
+	return sift_scope_absorbed_rows(sift_f2s_view_absorbed(p), s->part_gen, g, n);
 }
 
 /* rows (ascending) less the deleted rows the summary no longer counts: those are not in its cubes to be taken out */
@@ -214,14 +267,16 @@ sift_f2s_without_absorbed(const SiftF2ScopeParts *p, const SiftF2ScopeSlot *s, u
 	return w;
 }
 
-/* The deleted rows of the selection that the summary leaves out belong to no cube; in the taken view, every row but those the refresh takes out */
+/* The deleted rows of the selection that the summary leaves out belong to no cube; in the taken view, every row but those the refresh takes out or moves */
 void
 sift_f2s_exclude_absorbed(const SiftF2ScopeParts *p, const SiftF2ScopeSlot *s, uint32 g, const uint16 *at, uint32 n, SiftScopeRows *r)
 {
 	uint32		na,
 				nt = 0;
 	const uint16 *a = sift_f2s_absorbed_rows(p, s, g, &na);
+	uint32		nm = 0;
 	const uint16 *t = p->view == SIFT_F2S_VIEW_TAKEN ? sift_scope_absorbed_rows(p->absorbed, s->part_gen, g, &nt) : NULL;
+	const uint16 *m = p->view == SIFT_F2S_VIEW_TAKEN ? sift_scope_absorbed_rows(p->moved, s->part_gen, g, &nm) : NULL;
 	uint8	   *ex = (uint8 *) r->excluded;
 
 	sift_phase_visit(sift_resource_id(scope_read_overlay, f2s_exclude_absorbed_visits, count));
@@ -233,7 +288,7 @@ sift_f2s_exclude_absorbed(const SiftF2ScopeParts *p, const SiftF2ScopeSlot *s, u
 	{
 		const uint32 row = at != NULL ? at[i] : i;
 
-		if (sift_f2s_has_row(a, na, row) || (t != NULL && !sift_f2s_has_row(t, nt, row)))
+		if (sift_f2s_has_row(a, na, row) || (p->view == SIFT_F2S_VIEW_TAKEN && !sift_f2s_has_row(t, nt, row) && !sift_f2s_has_row(m, nm, row)))
 			ex[i] = 1;
 	}
 }

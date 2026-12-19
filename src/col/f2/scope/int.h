@@ -282,6 +282,7 @@ typedef struct SiftF2ScopeParts
 	bool	   *read_slab;
 	bool		has_replacements;
 	bool	   *patched_leaves;
+	struct SiftScopeAbsorbed *moved;	/* the rows whose column deltas a refresh counts anew: the taken view reads them too */
 	const SiftPartTailView *tails;
 	SiftManifestRead mr;				/* the partitions the slots belong to, as the statement read them */
 	SiftGenMap	part_id_map;			/* part_id + 1 -> index in mr.entries / tails */
@@ -560,9 +561,12 @@ extern void sift_f2s_decode_rows(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32
 extern uint32 sift_f2s_granule_excl(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 **rows);
 extern uint32 sift_f2s_granule_gone(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 **rows);
 extern void sift_f2s_parts_meta(SiftF2ScopeParts *p, const SiftScopeMeta *meta);
+extern const struct SiftScopeAbsorbed *sift_f2s_view_absorbed(const SiftF2ScopeParts *p);
+extern bool sift_f2s_view_counts_cells(const SiftF2ScopeParts *p, const SiftF2ScopeSlot *s);
 extern const uint16 *sift_f2s_absorbed_rows(const SiftF2ScopeParts *p, const SiftF2ScopeSlot *s, uint32 g, uint32 *n);
 extern SiftScopeGranSource sift_f2s_view_source(SiftF2ScopeParts *p, SiftF2sView view);
 extern uint32 sift_f2s_absorbed_count(const SiftF2ScopeParts *p, const SiftF2ScopeSlot *s, uint32 g);
+extern void sift_f2s_patch_counted(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, uint32 n, uint32 meas_mask, SiftScopeRows *r);
 /* rows (ascending, n of them) less the deleted rows the summary no longer counts: those are not in its cubes to be taken out */
 extern uint32 sift_f2s_without_absorbed(const SiftF2ScopeParts *p, const SiftF2ScopeSlot *s, uint32 g, uint16 *rows, uint32 n);
 /* The deleted rows of the selection (at[0..n), all rows when NULL) that the summary leaves out belong to no cube */
@@ -576,6 +580,7 @@ extern bool sift_f2s_overlay_open(SiftF2ScopeParts *p, const SiftPlanSnapshot *p
 /* The pending deletes of the partition of the slot that the snapshot sees (built on the first ask), NULL: none */
 /* What the column delta chain says of granule g of the slot for the snapshot, NULL: none (f2_scope_slot.c) */
 extern const struct SiftColDeltaGranMap *sift_f2s_slot_gran_map(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g);
+extern bool sift_f2s_gran_counted(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const struct SiftColDeltaGranMap *gm);
 /* The member belongs to the scope key under the pairs of the read */
 extern bool sift_f2s_owns(SiftF2ScopeParts *p, int64 member, int64 key);
 extern uint32 *sift_f2s_key_runs(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a, int64 key, uint32 *n);

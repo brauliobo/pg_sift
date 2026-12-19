@@ -177,6 +177,8 @@ replace_part(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, SiftMemTracker *mt, uint64
 		if (gd->nrows > lengthof(rows))
 			SIFT_SEG_CORRUPT(p->rel, s->part_gen, "Granule %u has %u rows.", gm->granule_id, gd->nrows);
 		n = selected_rows(p->rel, gm, want, p, s->px != NULL, gd->nrows, rows);
+		if (s->px == NULL && sift_f2s_gran_counted(p, s, gm))
+			n = 0;
 
 		if (n > *remaining)
 		{

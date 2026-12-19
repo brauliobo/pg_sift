@@ -664,8 +664,9 @@ sift_transform_source_gens(Relation base_rel, const SiftPart *part, SiftU64Set *
 	return true;
 }
 
+/* The refs of n parts, then when fold_off is set the digest of the column deltas each folded into its new granules (SiftLineageEvent.old_fold) */
 static uint64
-append_scope_part_refs(SiftPartBuf *buf, const SiftTransformPart *src, uint32 n)
+append_scope_part_refs(SiftPartBuf *buf, const SiftTransformPart *src, uint32 n, uint64 *fold_off)
 {
 	sift_phase_visit(sift_resource_id(col_compact_transform_log, append_scope_part_refs_visits, count));
 	uint64		off = buf->len;
@@ -679,13 +680,22 @@ append_scope_part_refs(SiftPartBuf *buf, const SiftTransformPart *src, uint32 n)
 
 		sift_part_buf_append(buf, &pr, sizeof(pr));
 	}
+	if (fold_off != NULL)
+		*fold_off = buf->len;
+	for (uint32 j = 0; j < n && fold_off != NULL; j++)
+	{
+		const uint64 d = (src[j].flags & SIFT_XFORM_PART_FOLDED) ? src[j].delta_digest : 0;
+
+		sift_part_buf_append(buf, &d, sizeof(d));
+	}
 	return off;
 }
 
-/* A run whose granules map one to one: copied, or without the dead rows of a compaction that removed no aborted row */
+/* A run whose granules map one to one: copied, or without the dead rows of a compaction that removed no aborted row, column deltas folded in */
 static bool
 run_maps_granules(const SiftTransformEventView *ev, uint32 run_flags)
 {
+	run_flags &= SIFT_XFORM_RUN_EXACT | SIFT_XFORM_RUN_DV_EXCISED;
 	return run_flags == SIFT_XFORM_RUN_EXACT ||
 		(run_flags == (SIFT_XFORM_RUN_EXACT | SIFT_XFORM_RUN_DV_EXCISED) && !(ev->hdr.flags & SIFT_XFORM_F_ABORTED_REMOVED));
 }
@@ -718,6 +728,7 @@ sift_transform_to_scope_log(Relation rel, SiftLineageLog *log)
 		SiftTransformEventView ev = {0};
 		SiftLineageEvent *dst = &log->events[i];
 		uint64		old_off,
+					dfold_off,
 					new_off,
 					map_off,
 					fold_off;
@@ -742,8 +753,8 @@ sift_transform_to_scope_log(Relation rel, SiftLineageLog *log)
 			!(dst->hdr.flags & (SIFT_LINEAGE_F_FOLDED_DEL | SIFT_LINEAGE_F_FOLDED_DELTA)))
 			dst->hdr.flags |= SIFT_LINEAGE_F_PURE;
 
-		old_off = append_scope_part_refs(&raw_buf, ev.srcs, dst->hdr.nold);
-		new_off = append_scope_part_refs(&raw_buf, ev.outs, dst->hdr.nnew);
+		old_off = append_scope_part_refs(&raw_buf, ev.srcs, dst->hdr.nold, &dfold_off);
+		new_off = append_scope_part_refs(&raw_buf, ev.outs, dst->hdr.nnew, NULL);
 		map_off = raw_buf.len;
 		{
 			const bool	full_pure = (dst->hdr.flags & (SIFT_LINEAGE_F_PURE | SIFT_LINEAGE_F_GRANULE_MAP)) ==
@@ -754,25 +765,16 @@ sift_transform_to_scope_log(Relation rel, SiftLineageLog *log)
 			for (uint32 j = 0; j < nruns; j++)
 			{
 				const SiftTransformRun *r = &ev.runs[j];
-				const uint32 pure_mask = SIFT_XFORM_RUN_EXACT | SIFT_XFORM_RUN_DV_EXCISED | SIFT_XFORM_RUN_DELTA_FOLDED;
+				SiftLineageGranMap gm;
 
-				if (!full_pure && !run_maps_granules(&ev, r->flags & pure_mask))
+				if ((!full_pure && !run_maps_granules(&ev, r->flags)) ||
+					r->count == 0 || r->src_idx >= ev.hdr.nsrc || r->dst_idx >= ev.hdr.nout)
 					continue;
-				if (r->count == 0 || r->src_idx >= ev.hdr.nsrc || r->dst_idx >= ev.hdr.nout)
-					continue;
-				{
-					SiftLineageGranMap gm = {
-						.old_gen = ev.srcs[r->src_idx].gen,
-						.old_granule = r->src_first,
-						.ngranules = r->count,
-						.new_gen = ev.outs[r->dst_idx].gen,
-						.new_granule = r->dst_first,
-						.flags = (r->flags & SIFT_XFORM_RUN_DV_EXCISED) != 0 ? SIFT_LINEAGE_GMAP_EXCISED : 0
-					};
-
-					sift_part_buf_append(&raw_buf, &gm, sizeof(gm));
-					ncopied++;
-				}
+				gm = (SiftLineageGranMap) {.old_gen = ev.srcs[r->src_idx].gen, .old_granule = r->src_first, .ngranules = r->count,
+					.new_gen = ev.outs[r->dst_idx].gen, .new_granule = r->dst_first,
+					.flags = (r->flags & SIFT_XFORM_RUN_DV_EXCISED) != 0 ? SIFT_LINEAGE_GMAP_EXCISED : 0};
+				sift_part_buf_append(&raw_buf, &gm, sizeof(gm));
+				ncopied++;
 			}
 			dst->hdr.nmap = ncopied;
 			if (!full_pure)
@@ -812,6 +814,7 @@ sift_transform_to_scope_log(Relation rel, SiftLineageLog *log)
 		dst->hdr.nfolded_upd = (uint16) Min(nupd, UINT16_MAX);
 		/* Store offsets temporarily in pointers; fix up after raw_buf stops growing */
 		dst->old_parts = dst->hdr.nold > 0 ? (SiftLineagePartRef *) (uintptr_t) (old_off + 1) : NULL;
+		dst->old_fold = dst->hdr.nold > 0 ? (uint64 *) (uintptr_t) (dfold_off + 1) : NULL;
 		dst->new_parts = dst->hdr.nnew > 0 ? (SiftLineagePartRef *) (uintptr_t) (new_off + 1) : NULL;
 		dst->gran_map = dst->hdr.nmap > 0 ? (SiftLineageGranMap *) (uintptr_t) (map_off + 1) : NULL;
 		dst->folded = nfold > 0 ? (SiftLineageFoldedRow *) (uintptr_t) (fold_off + 1) : NULL;
@@ -824,6 +827,7 @@ sift_transform_to_scope_log(Relation rel, SiftLineageLog *log)
 		SiftLineageEvent *dst = &log->events[i];
 
 		dst->old_parts = FIX_REL_PTR(log->raw, dst->old_parts);
+		dst->old_fold = FIX_REL_PTR(log->raw, dst->old_fold);
 		dst->new_parts = FIX_REL_PTR(log->raw, dst->new_parts);
 		dst->gran_map = FIX_REL_PTR(log->raw, dst->gran_map);
 		dst->folded = FIX_REL_PTR(log->raw, dst->folded);

@@ -1178,6 +1178,7 @@ col/f2/scan/verdict.c
 col/f2/scan/zones.c
 col/f2/scope/absorb.bounds.def
 col/f2/scope/absorb.c
+col/f2/scope/absorb_delta.c
 col/f2/scope/added.c
 col/f2/scope/added_keys.c
 col/f2/scope/am.c

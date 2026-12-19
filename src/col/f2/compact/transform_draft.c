@@ -69,6 +69,7 @@ init_draft_src(SiftTransformPart *sp, const SiftPartDesc *d, uint32 ngranules, v
 	if (fold != NULL && sift_compact_fold != NULL && sift_compact_fold->folds_part(fold, d->part_gen))
 	{
 		sp->flags |= SIFT_XFORM_PART_FOLDED;
+		sp->delta_digest = sift_compact_fold->folded_part_digest(fold, d->part_gen);
 		*any_fold = true;
 	}
 }

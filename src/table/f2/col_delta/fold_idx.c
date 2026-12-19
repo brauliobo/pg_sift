@@ -4,6 +4,8 @@
  * as the numeric the column keeps now.
  */
 #include "postgres.h"
+
+#include "common/hashfn.h"
 #include "core/bounds.h"
 
 #include "col/f2/gbuf/gbuf.h"
@@ -120,6 +122,33 @@ bool
 sift_col_delta_fold_idx_has_part(const SiftColDeltaFoldIdx *x, int gen)
 {
 	return x->has_part[gen];
+}
+
+int64
+sift_col_delta_patch_bits(const SiftColDeltaPatch *p)
+{
+	if (p->flags & SIFT_CDCOL_IS_NULL)
+		return 0;
+	return SIFT_CDCOL_KIND(p->flags) == SIFT_CELL_STR ? (int64) hash_bytes_extended((const unsigned char *) p->val.s, p->vlen, 0) : p->val.i;
+}
+
+uint64
+sift_col_delta_fold_idx_part_digest(SiftColDeltaFoldIdx *x, int gen, SiftColDeltaFoldPageFn page_fn, void *page_ctx, int npages, uint32 nrecords)
+{
+	uint64		digest = 0;
+
+	sift_phase_visit(sift_resource_id(col_granule_refresh, fold_idx_part_digest_visits, count));
+	for (uint32 g = 0; g < x->ngranules[gen]; g++)
+	{
+		const SiftColDeltaGranMap *gm = sift_col_delta_fold_idx_gran(x, gen, g, page_fn, page_ctx, npages, nrecords, false);
+		SiftColDeltaPatchIter it;
+
+		sift_col_delta_patches_all(&it, gm);
+		for (const SiftColDeltaPatch *p; (p = sift_col_delta_patch_next(&it)) != NULL;)
+			if (p->attnum != SIFT_CD_ATT_TID_REMAP)
+				digest += sift_col_delta_cell_digest(g, p->row_ordinal, p->attnum, p->flags, sift_col_delta_patch_bits(p));
+	}
+	return digest;
 }
 
 void
