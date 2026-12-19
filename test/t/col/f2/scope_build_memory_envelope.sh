@@ -3,6 +3,7 @@
 # within maintenance_work_mem at 4MB and 128MB with zero and two requested helpers: the builder admits its keys into what the rest of the build leaves.
 # Every build visits each physical granule once, spills and reloads to the same answers as PostgreSQL, packs to a bounded size and verifies.
 # At 4MB the summaries written with the parts of a sift_col build stay within what the parts leave them.
+((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 if [[ ${SIFT_FORMAT:-2} == 1 || -z ${SIFT_TESTING:-} ]]; then echo '1..0 # SKIP Format 2 testing only'; exit 0; fi
 plan 7
