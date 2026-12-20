@@ -868,7 +868,8 @@ sift_scope_refresh_parts(const SiftScopeMeta *old, const SiftScopeBuildSpec *spe
 static bool
 plan_combined_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, const SiftScopePairMap *pm,
 				  const SiftScopeL2Root *r, uint32 r_ord, int64 key, bool takes_new,
-				  const SiftScopeDirty *d, const Hits *h, const SiftScopeGranSource *src,
+				  const SiftScopeDirty *d, const Hits *h, const uint32 *held, uint32 nheld,
+				  const SiftScopeGranSource *src,
 				  const Range *retired, uint32 nretired, SiftKeyPlan *p, uint64 *sub_granules,
 				  SiftRefreshJob *job)
 {
@@ -883,6 +884,9 @@ plan_combined_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, cons
 	p->old_ord = r != NULL ? r_ord : UINT32_MAX;
 	p->dirty_node = palloc0(sizeof(bool) * Max(r == NULL ? 0 : r->l1_count, 1));
 	if (meas_only && r != NULL) p->dirty_refs = palloc0(sizeof(uint64) * Max(r->l1_count, 1));
+	if (meas_only && r != NULL && d != NULL && nretired == 0 && nheld > 0 &&
+		sift_scope_take_rows(old, spec, pm, d, src, held, nheld, h != NULL ? h->g : NULL, h != NULL ? h->n : 0, p, job))
+		return true;
 	for (uint32 i = 0; r != NULL && (nretired > 0 || d != NULL) && i < r->l1_count; i++)
 	{
 		const SiftScopeL1Node *nd = sift_scope_node_at(old, r->l1_first + i, &(SiftScopeL1Node) {0});
@@ -961,7 +965,10 @@ sift_scope_refresh_combined(const SiftScopeMeta *old, const SiftScopeBuildSpec *
 		takes_new = has_new && touched[it] == key;
 		it += takes_new;
 		d = has_dirty && dirty[id].key == key ? &dirty[id] : NULL;
-		if (plan_combined_key(old, spec, pm, r, r_ord, key, takes_new, d, d != NULL ? &hits[id] : NULL, src, retired, nretired, &job.plans[nkeys], &job.sub_granules, &job))
+		if (plan_combined_key(old, spec, pm, r, r_ord, key, takes_new, d, d != NULL ? &hits[id] : NULL,
+							  d != NULL && held != NULL ? held + held_off[id] : NULL,
+							  d != NULL && held != NULL ? held_off[id + 1] - held_off[id] : 0,
+							  src, retired, nretired, &job.plans[nkeys], &job.sub_granules, &job))
 			keys[nkeys++] = key;
 		id += d != NULL;
 	}
