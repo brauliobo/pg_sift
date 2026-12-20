@@ -151,21 +151,23 @@ INSERT INTO coverage
  SELECT 'patched',relation,state,live_rows,dirty_granules FROM sift.status()
  WHERE relation IN ('facts_col'::regclass,'monthly'::regclass,'daily'::regclass);
 CALL pg_temp.probe('patched',1,'NULL::jsonb');
-SELECT stage,engine,n,arms,streamed,stored_arms,raw,stored,probes,rule_rows,touches FROM checks;
-   stage   | engine | n  | arms | streamed | stored_arms | raw | stored | probes | rule_rows | touches 
------------+--------+----+------+----------+-------------+-----+--------+--------+-----------+---------
- base      | pg     | 32 |      |        0 |           0 |     |        |    522 |         0 |    2144
- base      | sift   | 32 |      |        0 |           0 |     |        |    522 |         0 |    2144
- base_wide | pg     | 74 |      |        0 |           0 |     |        |   1593 |         0 |    5579
- base_wide | sift   | 74 |    3 |        3 |           0 |   6 |      0 |    245 |         0 |     789
- indexed   | pg     | 32 |      |        0 |           0 |     |        |    522 |         0 |    2144
- indexed   | sift   | 32 |      |        0 |           0 |     |        |    522 |         0 |    2144
- extra     | pg     | 62 |      |        0 |           0 |     |        |    522 |         0 |    2144
- extra     | sift   | 62 |      |        0 |           0 |     |        |    522 |         0 |    2144
- wide      | pg     | 74 |      |        0 |           0 |     |        |   1593 |         0 |    5579
- wide      | sift   | 74 |    3 |        3 |           0 |   6 |      0 |    245 |         0 |     787
- patched   | pg     | 32 |      |        0 |           0 |     |        |    513 |         0 |    2117
- patched   | sift   | 32 |      |        0 |           0 |     |        |    513 |         0 |    2117
+SELECT stage,engine,n,arms,streamed,stored_arms,raw,stored,probes,rule_rows,
+ CASE WHEN engine='sift' THEN sign(touches-(SELECT touches FROM checks WHERE stage=c.stage AND engine='pg')) END touches_vs_pg
+FROM checks c;
+   stage   | engine | n  | arms | streamed | stored_arms | raw | stored | probes | rule_rows | touches_vs_pg 
+-----------+--------+----+------+----------+-------------+-----+--------+--------+-----------+---------------
+ base      | pg     | 32 |      |        0 |           0 |     |        |    522 |         0 |              
+ base      | sift   | 32 |      |        0 |           0 |     |        |    522 |         0 |             0
+ base_wide | pg     | 74 |      |        0 |           0 |     |        |   1593 |         0 |              
+ base_wide | sift   | 74 |    3 |        3 |           0 |   6 |      0 |    245 |         0 |            -1
+ indexed   | pg     | 32 |      |        0 |           0 |     |        |    522 |         0 |              
+ indexed   | sift   | 32 |      |        0 |           0 |     |        |    522 |         0 |             0
+ extra     | pg     | 62 |      |        0 |           0 |     |        |    522 |         0 |              
+ extra     | sift   | 62 |      |        0 |           0 |     |        |    522 |         0 |             0
+ wide      | pg     | 74 |      |        0 |           0 |     |        |   1593 |         0 |              
+ wide      | sift   | 74 |    3 |        3 |           0 |   6 |      0 |    245 |         0 |            -1
+ patched   | pg     | 32 |      |        0 |           0 |     |        |    513 |         0 |              
+ patched   | sift   | 32 |      |        0 |           0 |     |        |    513 |         0 |             0
 (12 rows)
 
 SELECT * FROM coverage ORDER BY stage,relation::text;

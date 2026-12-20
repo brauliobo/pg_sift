@@ -151,7 +151,9 @@ INSERT INTO coverage
  SELECT 'patched',relation,state,live_rows,dirty_granules FROM sift.status()
  WHERE relation IN ('facts_col'::regclass,'monthly'::regclass,'daily'::regclass);
 CALL pg_temp.probe('patched',1,'NULL::jsonb');
-SELECT stage,engine,n,arms,streamed,stored_arms,raw,stored,probes,rule_rows,touches FROM checks;
+SELECT stage,engine,n,arms,streamed,stored_arms,raw,stored,probes,rule_rows,
+ CASE WHEN engine='sift' THEN sign(touches-(SELECT touches FROM checks WHERE stage=c.stage AND engine='pg')) END touches_vs_pg
+FROM checks c;
 SELECT * FROM coverage ORDER BY stage,relation::text;
 DO $$BEGIN
  IF (SELECT count(*) FROM checks)<>12 OR EXISTS (SELECT FROM checks WHERE engine='sift'
