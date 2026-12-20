@@ -963,6 +963,17 @@ two_preagg_ctx_needs_hybrid_month(const TwoPreaggCtx *ctx)
 
 		SIFT_WALK_STEP(w);
 		idx++;
+		if (!rejected && st->granularity == SIFT_PREAGG_GRANULE)
+			return false;
+	}
+	idx = 0;
+	SIFT_LINEAR_WALK(w2, list_length(ctx->stored));
+	foreach_ptr(SiftPreaggStored, st, ctx->stored)
+	{
+		const bool	rejected = idx < 64 && ((ctx->stored_rejected_mask >> idx) & 1);
+
+		SIFT_WALK_STEP(w2);
+		idx++;
 		if (!rejected && two_preagg_stored_has_monthly_dim(st))
 			return true;
 	}
