@@ -6692,6 +6692,8 @@ table/f1/bulk.c	allocate*3	sift_tbl_bulk_begin
 table/f1/bulk.c	callback loop	bulk_publish
 table/f1/bulk.c	loop	bulk_same_layout
 table/f1/bulk.c	loop*2	bulk_segment bulk_wbuf
+table/f1/cost.c	callback	bitmap_cost f1_set_rel_pathlist
+table/f1/cost.c	loop	vector_price
 table/f1/feed.c	allocate loop*4	path_zones
 table/f1/feed.c	allocate*2	path_wbuf
 table/f1/feed.c	allocate*2 loop	page_rows
