@@ -66,8 +66,10 @@ FROM sift._test_f2_preagg_dir_stats(true) \gset
 
 -- One granule's share: the bytes of a fresh build over one granule of the same rows. A one-granule rewrite writes
 -- that share plus its delta part's delete vector, ledger record and header (under 1 KiB), however many granules the index has.
+-- A 64-row part stores 'c0'..'c3' as a prefix and a number (its payload then keeps a dictionary of its own), a 16,384-row
+-- part as dictionary codes: the categories here are two letters, which this part also codes by its dictionary.
 CREATE TABLE facts_1g (LIKE facts) WITH (autovacuum_enabled = false);
-INSERT INTO facts_1g SELECT * FROM facts WHERE id < 64;
+INSERT INTO facts_1g SELECT id, grp_id, 'c' || chr(97 + (id / 8) % 4), m1, m2 FROM facts WHERE id < 64;
 CREATE INDEX facts_1g_col ON facts_1g USING sift_col (id, grp_id, cat, m1, m2)
 WITH (key_order = 'id', preagg = 'off', track_changes = 'id');
 VACUUM (FREEZE, ANALYZE) facts_1g;
