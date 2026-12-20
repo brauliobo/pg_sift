@@ -118,13 +118,13 @@ def compile_phase(p, limits, sources, fixture):
 
 def bindings(phases, sources):
     test = read('test/sql/core/limits_registry.sql')
-    require(re.search(r'(?m)^SELECT phase_id, resource_id, unit, kind, test_id FROM sift\._test_phases\(\)', test),
+    require(re.search(r'(?m)^SELECT phase_id, resource_id, unit, kind, test_id, bound FROM sift\._test_phases\(', test),
             'limits_registry.sql: restore the declaration identity query')
     expected = set()
     for line in read('test/expected/core/limits_registry.out').splitlines():
         fields = tuple(f.strip() for f in line.split('|'))
-        if len(fields) == 5 and '.' in fields[0]:
-            expected.add(fields)
+        if len(fields) == 6 and '.' in fields[0]:
+            expected.add(fields[:5])
     keys = set()
     for key, p in phases.items():
         for r in p['resources'].values():

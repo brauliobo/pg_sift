@@ -87,14 +87,34 @@ DROP TABLE grouped, facts;
 
 SELECT backend_visits > 0 AS published FROM sift._test_phases()
 WHERE phase_id = 'core.manifest.publish' AND resource_id = 'mf_publish.visits';
-SELECT phase_id, resource_id, unit, kind, test_id FROM sift._test_phases() ORDER BY 1,2;
+SELECT count(*) AS phase_diff FROM (
+	(SELECT phase_id, resource_id, unit, kind, test_id FROM sift._test_phases()
+	 EXCEPT ALL
+	 SELECT phase_id, resource_id, unit, kind, test_id FROM sift._test_phases('{
+	"budget":131072,"shared":0,"leader":1,"active":3,"consumers":4,"participants":4,
+	"limit_rows":5,"offset_rows":9,"granules":32,"scanned":31,
+	"fanin":2,"feasible_readers":9,"generations":1,
+	"claim_end":64,"cursor":63,"required_granules":128,"projected_bytes":12345,
+	"batch_grant":8388609,"pool_grant":16384
+}'))
+	UNION ALL
+	(SELECT phase_id, resource_id, unit, kind, test_id FROM sift._test_phases('{
+	"budget":131072,"shared":0,"leader":1,"active":3,"consumers":4,"participants":4,
+	"limit_rows":5,"offset_rows":9,"granules":32,"scanned":31,
+	"fanin":2,"feasible_readers":9,"generations":1,
+	"claim_end":64,"cursor":63,"required_granules":128,"projected_bytes":12345,
+	"batch_grant":8388609,"pool_grant":16384
+}')
+	 EXCEPT ALL
+	 SELECT phase_id, resource_id, unit, kind, test_id FROM sift._test_phases())
+) d;
 SELECT count(*) AS mismatches FROM sift._test_phases()
 WHERE explanation->0 IS DISTINCT FROM jsonb_build_object(
 	'Schema Version', 1, 'Schema Digest', schema_digest, 'Operation ID', regexp_replace(phase_id, '[.][^.]+$', ''),
 	'Phase ID', phase_id, 'Resource ID', resource_id, 'Unit', unit, 'Kind', kind)
 	OR schema_version <> 1 OR length(schema_digest) <> 64;
 
-SELECT phase_id, resource_id, unit, bound FROM sift._test_phases('{
+SELECT phase_id, resource_id, unit, kind, test_id, bound FROM sift._test_phases('{
 	"budget":131072,"shared":0,"leader":1,"active":3,"consumers":4,"participants":4,
 	"limit_rows":5,"offset_rows":9,"granules":32,"scanned":31,
 	"fanin":2,"feasible_readers":9,"generations":1,
