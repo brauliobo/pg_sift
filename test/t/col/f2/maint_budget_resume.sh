@@ -149,9 +149,12 @@ sess_say locker "ROLLBACK;"
 sess_close locker
 
 # 3. Constrained budget + parallel/serial continuation + standby pacing + concurrent compaction:
-# Dirty 2 granules in each of the 4 L1 parts (8 granules * 64 rows = 512 dirty rows total).
-sql "$p" "DELETE FROM records WHERE id IN (10, 1000, 2060, 3000, 4110, 5000, 6160, 7000)" \
-	"VACUUM (FREEZE) records" >/dev/null || bail "dirty 8 granules failed"
+# Dirty 18 granules in each of the 4 L1 parts (72 granules * 64 rows = 4608 dirty rows total)
+# so changed-granule admission (candidate_bytes + est_rewrite_bytes) exceeds both
+# step_headroom (max part_bytes + 4096) and the 64kB maintenance_work_mem cap.
+dirty_rows=$((72 * 64))
+sql "$p" "DELETE FROM records WHERE ((id - 1) / 64) % 32 < 18 AND id % 64 = 10" \
+	"VACUUM (FREEZE) records" >/dev/null || bail "dirty 72 granules failed"
 
 # Hold a standby snapshot during maintenance to exercise standby pacing.
 sess_open "$s" stby_snap
@@ -172,7 +175,7 @@ SELECT sift.stats_reset() \g /dev/null
 SELECT more, busy FROM budgeted_step('records_pa', 10, $step_seed) \gset s1_
 SELECT workers_launched AS w1 FROM sift._test_build_stats() \gset
 SELECT value AS r1 FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned' \gset
-SELECT :'s1_more', NOT :'s1_busy'::bool, :w1 >= 1, :r1 > 0 AND :r1 < 512, :r1;
+SELECT :'s1_more', NOT :'s1_busy'::bool, :w1 >= 1, :r1 > 0 AND :r1 < $dirty_rows, :r1;
 SQL
 ) || bail "step 1 parallel bounded refresh failed"
 IFS='|' read -r s1_more s1_ok s1_par s1_partial r1 <<<"$out"
@@ -217,10 +220,10 @@ SQL
 done
 total_rescanned=$((r1 + r2 + r_rest))
 check "manual sift.maintain drained to explicit done status" test "$saw_done" = t
-check "zero duplicate decoding across parallel + parallel-resume + serial claims ($total_rescanned == 512)" test "$total_rescanned" -eq 512
+check "zero duplicate decoding across parallel + parallel-resume + serial claims ($total_rescanned == $dirty_rows)" test "$total_rescanned" -eq "$dirty_rows"
 
 # Verify manual sift.maintain() directly exposes explicit 'more' until drained under tight maintenance_work_mem.
-sql "$p" "DELETE FROM records WHERE id IN (15, 1100, 2065, 3100, 4115, 5100, 6165, 7100)" "VACUUM (FREEZE) records" >/dev/null || bail "dirty 8 granules failed"
+sql "$p" "DELETE FROM records WHERE ((id - 1) / 64) % 32 < 18 AND id % 64 = 15" "VACUUM (FREEZE) records" >/dev/null || bail "dirty 72 granules failed"
 out=$(sql "$p" <<'SQL'
 SET sift.test_limits = 'f2_granule_rows=64';
 SET max_parallel_maintenance_workers = 2;
@@ -255,7 +258,7 @@ SQL
 	[[ $m2_status == more ]] || bail "unexpected status=$m2_status on manual drain iter $iter"
 done
 check "manual sift.maintain drains to done on follow-up calls" test "$m_done" = t
-check "zero duplicate decoding across manual bounded claims ($m_tot == 512)" test "$m_tot" -eq 512
+check "zero duplicate decoding across manual bounded claims ($m_tot == $dirty_rows)" test "$m_tot" -eq "$dirty_rows"
 
 # 4. Concurrent compaction + manual maintain + standby parity.
 sql "$p" <<'SQL' >/dev/null || bail "concurrent compaction setup failed"
