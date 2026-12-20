@@ -1352,6 +1352,7 @@ scope.refresh.part_local|plan_drops_part_local.visits|count|observed|scope_refre
 scope.refresh.part_local|prepare_part_swap.visits|count|observed|scope_refresh/part_local
 scope.refresh.part_local|refresh_all_parts_dirty.visits|count|observed|scope_refresh/part_local
 scope.refresh.part_local|refresh_dirty.visits|count|observed|scope_refresh/part_local
+scope.refresh.part_local|refresh_kept_load.visits|count|observed|scope_refresh/part_local
 scope.refresh.part_local|repair_outputs_keep.visits|count|observed|scope_refresh/part_local
 scope.refresh.part_local|sbld_pcontrib_fold_key.visits|count|observed|scope_refresh/part_local
 scope.refresh.part_local|sbld_pcontrib_prepare.visits|count|observed|scope_refresh/part_local
@@ -1450,7 +1451,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|observed|table_vacuum/rewrite
 table.visibility.pending|pending_dead.visits|count|observed|table_visibility/pending
 table.visibility.probe|pd_next.visits|count|observed|table_visibility/probe
 table.visibility.probe|pd_pages.visits|count|observed|table_visibility/probe
-(1076 rows)
+(1077 rows)
 SELECT count(*) AS mismatches FROM sift._test_phases()
 WHERE explanation->0 IS DISTINCT FROM jsonb_build_object(
 	'Schema Version', 1, 'Schema Digest', schema_digest, 'Operation ID', regexp_replace(phase_id, '[.][^.]+$', ''),
@@ -2445,6 +2446,7 @@ scope.refresh.part_local|plan_drops_part_local.visits|count|
 scope.refresh.part_local|prepare_part_swap.visits|count|
 scope.refresh.part_local|refresh_all_parts_dirty.visits|count|
 scope.refresh.part_local|refresh_dirty.visits|count|
+scope.refresh.part_local|refresh_kept_load.visits|count|
 scope.refresh.part_local|repair_outputs_keep.visits|count|
 scope.refresh.part_local|sbld_pcontrib_fold_key.visits|count|
 scope.refresh.part_local|sbld_pcontrib_prepare.visits|count|
@@ -2543,7 +2545,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|
 table.visibility.pending|pending_dead.visits|count|
 table.visibility.probe|pd_next.visits|count|
 table.visibility.probe|pd_pages.visits|count|
-(1076 rows)
+(1077 rows)
 SET sift.test_limits = 'scope_batch_granules=2,scope_batch_bytes=4,scope_pool_inline=8,tourn_k=3,topn_frontier=2,bm25_merge_inputs=3';
 SELECT resource_id, bound FROM sift._test_phases('{
 	"claim_end":3,"cursor":0,"batch_grant":5,"pool_grant":9,

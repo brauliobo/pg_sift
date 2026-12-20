@@ -104,6 +104,7 @@
 	X(scope_refresh_part_local_plan_drops_part_local_visits, scope_refresh_part_local, count, observed, sum, visit, "plan_drops_part_local.visits", NULL, "report", "col/f2/cube/part_contrib.c@sift_plan_drops_part_local", "") \
 	X(scope_refresh_part_local_bytes_dup_visits, scope_refresh_part_local, count, observed, sum, visit, "bytes_dup.visits", NULL, "report", "col/f2/cube/assemble.c@bytes_dup", "") \
 	X(scope_refresh_part_local_repair_outputs_keep_visits, scope_refresh_part_local, count, observed, sum, visit, "repair_outputs_keep.visits", NULL, "report", "col/f2/cube/assemble.c@repair_outputs_keep", "") \
+	X(scope_refresh_part_local_refresh_kept_load_visits, scope_refresh_part_local, count, observed, sum, visit, "refresh_kept_load.visits", NULL, "report", "col/f2/cube/kept.c@sift_refresh_kept_load", "") \
 	X(scope_refresh_part_local_add_part_owned_visits, scope_refresh_part_local, count, observed, sum, visit, "add_part_owned.visits", NULL, "report", "col/f2/cube/build.c@sift_scope_build_add_part_owned", "") \
 	X(scope_refresh_part_local_fold_months_blob_visits, scope_refresh_part_local, count, observed, sum, visit, "fold_months_blob.visits", NULL, "report", "col/f2/cube/part_contrib_codec.c@fold_months_blob", "") \
 	X(scope_refresh_part_local_pcontrib_init_kept_visits, scope_refresh_part_local, count, observed, sum, visit, "pcontrib_init_kept.visits", NULL, "report", "col/f2/cube/part_contrib_codec.c@pcontrib_init_kept", "") \

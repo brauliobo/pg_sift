@@ -4,6 +4,7 @@
  */
 #include "postgres.h"
 
+#include "core/bounds.h"
 #include "core/memtrack.h"
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/kept.h"
@@ -78,6 +79,7 @@ sift_refresh_kept_load(const SiftRefreshJob *job, SiftKeyPlan *p)
 
 	if (p->kept_len == 0)
 		return;
+	sift_phase_visit(sift_resource_id(scope_refresh_part_local, refresh_kept_load_visits, count));
 	buf = palloc(p->kept_len);
 	sift_scpool_read((void *) &job->kept, p->kept_off, p->kept_len, buf);
 	flags = (uint8) buf[0];

@@ -232,7 +232,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `10927bbfaf59bc0570020d01672ff1d1589768661d505ae21a76fafef5dda3cd`.
+Schema 1, `b92f3a4457b58ed30fbf131ad4ff6a029c7a0c519631ddff42d2ea64a3c0394e`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -619,6 +619,7 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `scope.refresh.part_local` | `plan_drops_part_local.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/part_contrib.c@sift_plan_drops_part_local` | `scope_refresh/part_local` |
 | `scope.refresh.part_local` | `bytes_dup.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/assemble.c@bytes_dup` | `scope_refresh/part_local` |
 | `scope.refresh.part_local` | `repair_outputs_keep.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/assemble.c@repair_outputs_keep` | `scope_refresh/part_local` |
+| `scope.refresh.part_local` | `refresh_kept_load.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/kept.c@sift_refresh_kept_load` | `scope_refresh/part_local` |
 | `scope.refresh.part_local` | `add_part_owned.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/build.c@sift_scope_build_add_part_owned` | `scope_refresh/part_local` |
 | `scope.refresh.part_local` | `fold_months_blob.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/part_contrib_codec.c@fold_months_blob` | `scope_refresh/part_local` |
 | `scope.refresh.part_local` | `pcontrib_init_kept.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/part_contrib_codec.c@pcontrib_init_kept` | `scope_refresh/part_local` |
