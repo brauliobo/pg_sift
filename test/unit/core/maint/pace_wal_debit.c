@@ -39,6 +39,7 @@ void		sift_pacer_set_worker_state(int delay, int rate, Oid bucket_rel, Oid qrel)
 bool		sift_worker_paced(void) { return paced; }
 int			sift_worker_tier(void) { return SIFT_TIER_P2; }
 bool		sift_part_lock_held(void) { return part_locked; }
+bool		sift_maint_async_enabled(void) { return true; }
 bool		sift_maint_step_lock_waiter(void) { return false; }
 bool		sift_maint_step_cap_yield(void) { return yielding; }
 bool		sift_maint_step_active(void) { return true; }
