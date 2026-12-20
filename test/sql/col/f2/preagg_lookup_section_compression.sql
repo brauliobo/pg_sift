@@ -215,7 +215,8 @@ BEGIN
 END $$;
 
 SELECT plc_parity_diff('plc_small') AS small_parity_diff,
-       plc_parity_diff('plc_large') AS large_parity_diff;
+       plc_parity_diff('plc_large') AS large_parity_diff,
+       plc_parity_diff('plc_floor') AS floor_parity_diff;
 
 -- Bytes/cell above the 1-row floor must stay compact and not grow when sections cross 64 KiB
 BEGIN;

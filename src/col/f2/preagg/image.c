@@ -70,6 +70,8 @@ sift_preagg_image_codes(SiftPreaggImage *images, int leaf, SiftColIn *col, int n
 						const bool *selected, bool strip_header, const SiftDictEnc *dict)
 {
 	SiftPreaggImage *image = images != NULL ? &images[leaf] : NULL;
+	const uint32 prev_n = image != NULL ? image->provisional.n : 0;
+	const char *prev_bytes = image != NULL ? image->bytes.data : NULL;
 	uint32 *codes = palloc0_array(uint32, nrows);
 
 	for (int r = 0; r < nrows; r++)
@@ -102,6 +104,26 @@ sift_preagg_image_codes(SiftPreaggImage *images, int leaf, SiftColIn *col, int n
 			if (codes[r] == PG_UINT32_MAX)
 				return false;
 		}
+	}
+	if (image != NULL && image->provisional.n > 0 &&
+		(image->provisional.p == NULL || image->provisional.n != prev_n || image->bytes.data != prev_bytes))
+	{
+		const uint32 n = image->provisional.n;
+		const uint32 *off = (const uint32 *) image->offsets.data;
+		MemoryContext old = MemoryContextSwitchTo(image->engine.cx);
+		const char **p = image->provisional.p != NULL ? repalloc_array((char **) image->provisional.p, const char *, n) :
+			palloc_array(const char *, n);
+		uint32 *len = image->provisional.len != NULL ? repalloc_array((uint32 *) image->provisional.len, uint32, n) :
+			palloc_array(uint32, n);
+
+		for (uint32 k = 0; k < n; k++)
+		{
+			p[k] = image->bytes.data + off[k];
+			len[k] = off[k + 1] - off[k];
+		}
+		image->provisional.p = p;
+		image->provisional.len = len;
+		MemoryContextSwitchTo(old);
 	}
 	col->dcode = codes;
 	return true;
