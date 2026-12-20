@@ -906,7 +906,7 @@ agg/plan/plan.c	allocate	add_scan_var compile_sets
 agg/plan/plan.c	allocate*2	compile_keys spec_room
 agg/plan/plan.c	loop	compile_agg group_agg_paths sift_agg_plan_path sift_agg_scan_paths sift_agg_upper_paths uncollated
 agg/plan/plan.c	loop*2	distinct_counts_rows var_is_map_key
-agg/plan/distinct_key.c	loop*2	sift_agg_mapped_distinct_cells
+agg/plan/distinct_key.c	loop*3	sift_agg_mapped_distinct_cells
 agg/plan/prednorm.c	allocate loop	like_run
 agg/plan/prednorm.c	allocate*2 loop*3	normalize_or_clause
 agg/plan/prednorm.c	allocate*3 loop	build_or_saop

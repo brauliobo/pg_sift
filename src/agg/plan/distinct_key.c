@@ -205,22 +205,34 @@ sift_agg_distinct_key_presence(Query *q)
 	return found;
 }
 
-/* True when an expansion feeds a lookup on element values (inner or left) that can break SAGG_COUNT_ROWS adjacency. */
+/*
+ * Keep COUNT(DISTINCT row_key) exact when lowering it to SAGG_COUNT_ROWS would
+ * lose a stored distinct id set: either an expansion feeds a lookup on element
+ * values (inner or left), or the grouping omits the map key while a cube stores
+ * the element distinct set.
+ */
 bool
 sift_agg_mapped_distinct_cells(const AggPlan *p)
 {
 	const SiftAggExt *x = p->xseed;
+	bool		has_elem_key = false;
 
-	if (x == NULL || x->ndims == 0)
-		return false;
-	for (int d = 0; d < x->ndims; d++)
-		for (int k = 0; k < x->dim[d].nkeys; k++)
-			if (x->dim[d].fsrc[k] == SAGG_SRC_ELEM)
-			{
-				if ((x->elem.fn == SAGG_E_EACH || x->elem.fn == SAGG_E_EACH_TEXT) &&
-					x->dim[d].mode == SAGG_J_LEFT_EQUI)
-					return sift_agg_preagg_has_elem_distinct(p->rel);
-				return true;
-			}
-	return false;
+	if (x != NULL && x->ndims > 0)
+		for (int d = 0; d < x->ndims; d++)
+			for (int k = 0; k < x->dim[d].nkeys; k++)
+				if (x->dim[d].fsrc[k] == SAGG_SRC_ELEM)
+				{
+					if ((x->elem.fn == SAGG_E_EACH || x->elem.fn == SAGG_E_EACH_TEXT) &&
+						x->dim[d].mode == SAGG_J_LEFT_EQUI)
+						return sift_agg_preagg_has_elem_distinct(p->rel);
+					return true;
+				}
+	for (int i = 0; i < p->spec.nkeys; i++)
+		if ((p->spec.key[i].src == SAGG_SRC_ELEM && p->spec.key[i].slot == 0) ||
+			p->spec.key[i].derive > 0)
+		{
+			has_elem_key = true;
+			break;
+		}
+	return !has_elem_key && sift_agg_preagg_has_elem_distinct(p->rel);
 }
