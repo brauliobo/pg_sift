@@ -15,21 +15,21 @@ CREATE TEMP TABLE dim_dlr (
 );
 INSERT INTO dim_dlr VALUES (1, 't1'), (2, 't2');
 
-CREATE TEMP TABLE map_dlr (
+CREATE TEMP TABLE dim_map (
     dtype text NOT NULL,
-    cat text NOT NULL,
-    sub text NOT NULL,
-    mcat text NOT NULL,
-    msub text NOT NULL,
+    k1 text NOT NULL,
+    k2 text NOT NULL,
+    out_k1 text NOT NULL,
+    out_k2 text NOT NULL,
     tags text[] NOT NULL DEFAULT '{}'
 );
-CREATE UNIQUE INDEX map_dlr_uk ON map_dlr (dtype, cat, sub);
-INSERT INTO map_dlr VALUES
-    ('t1', 'raw_a', 'sub_1', 'MC', 'MS', '{}'),
-    ('t1', 'raw_b', 'sub_2', 'MC', 'MS', '{}'),
-    ('t1', 'raw_c', 'sub_3', 'MC2', 'MS2', '{}'),
-    ('t2', 'raw_a', 'sub_1', 'MC', 'MS', '{}'),
-    ('t2', 'raw_b', 'sub_2', 'MC', 'MS', '{}');
+CREATE UNIQUE INDEX dim_map_uk ON dim_map (dtype, k1, k2);
+INSERT INTO dim_map VALUES
+    ('t1', 'raw_a', 's1', 'MC', 'MS', '{}'),
+    ('t1', 'raw_b', 's2', 'MC', 'MS', '{}'),
+    ('t1', 'raw_c', 's3', 'MC2', 'MS2', '{}'),
+    ('t2', 'raw_a', 's1', 'MC', 'MS', '{}'),
+    ('t2', 'raw_b', 's2', 'MC', 'MS', '{}');
 
 CREATE TEMP TABLE fact_dlr (
     id int PRIMARY KEY,
@@ -48,21 +48,21 @@ SELECT
             jsonb_build_object(
                 'flag', '1',
                 'items', jsonb_build_array(
-                    jsonb_build_object('cat', 'raw_a', 'sub', 'sub_1', 'polarity', 'pos', 'score', 4.0),
-                    jsonb_build_object('cat', 'raw_b', 'sub', 'sub_2', 'polarity', 'neg', 'score', 2.0)
+                    jsonb_build_object('k1', 'raw_a', 'k2', 's1', 'tag', 'p', 'val', 4.0),
+                    jsonb_build_object('k1', 'raw_b', 'k2', 's2', 'tag', 'q', 'val', 2.0)
                 )
             )
         WHEN g % 2 = 0 THEN
             jsonb_build_object(
                 'items', jsonb_build_array(
-                    jsonb_build_object('cat', 'raw_a', 'sub', 'sub_1', 'polarity', 'pos', 'score', 5.0),
-                    jsonb_build_object('cat', 'raw_b', 'sub', 'sub_2', 'polarity', 'neg', 'score', 3.0)
+                    jsonb_build_object('k1', 'raw_a', 'k2', 's1', 'tag', 'p', 'val', 5.0),
+                    jsonb_build_object('k1', 'raw_b', 'k2', 's2', 'tag', 'q', 'val', 3.0)
                 )
             )
         ELSE
             jsonb_build_object(
                 'items', jsonb_build_array(
-                    jsonb_build_object('cat', 'raw_c', 'sub', 'sub_3', 'polarity', 'pos', 'score', 4.5)
+                    jsonb_build_object('k1', 'raw_c', 'k2', 's3', 'tag', 'p', 'val', 4.5)
                 )
             )
     END AS doc
@@ -70,11 +70,11 @@ FROM generate_series(1, 2000) AS g;
 
 CREATE INDEX fact_dlr_col ON fact_dlr USING sift_col (id, dim_id, ts, doc)
 WITH (
-    paths = 'doc.flag astext, doc.items[]{cat astext, sub astext, polarity astext, score float8}',
+    paths = 'doc.flag astext, doc.items[]{k1 astext, k2 astext, tag astext, val float8}',
     preagg = 'basic'
 );
 SELECT sift.maintain('fact_dlr_col') IS NOT NULL AS maintained;
-VACUUM ANALYZE fact_dlr, dim_dlr, map_dlr;
+VACUUM ANALYZE fact_dlr, dim_dlr, dim_map;
 
 SET sift.enable_agg = on;
 
@@ -87,24 +87,24 @@ BEGIN
     FOR line IN EXPLAIN (VERBOSE, COSTS OFF)
         SELECT
             date_trunc('month', f.ts) AS mon,
-            CASE WHEN jsonb_exists(f.doc, 'flag') THEN x.cat ELSE lm.mcat END AS out_cat,
-            CASE WHEN jsonb_exists(f.doc, 'flag') THEN x.sub ELSE lm.msub END AS out_sub,
-            round(avg(x.score)::numeric, 4) AS avg_score,
-            count(*) FILTER (WHERE x.polarity = 'pos') AS n_pos,
-            count(*) FILTER (WHERE x.polarity = 'neg') AS n_neg,
+            CASE WHEN jsonb_exists(f.doc, 'flag') THEN x.k1 ELSE lm.out_k1 END AS out_k1,
+            CASE WHEN jsonb_exists(f.doc, 'flag') THEN x.k2 ELSE lm.out_k2 END AS out_k2,
+            round(avg(x.val)::numeric, 4) AS avg_val,
+            count(*) FILTER (WHERE x.tag = 'p') AS n_p,
+            count(*) FILTER (WHERE x.tag = 'q') AS n_q,
             count(*) AS n_rows,
             count(DISTINCT f.id) AS n_distinct_id
         FROM fact_dlr f
         JOIN dim_dlr d ON d.id = f.dim_id
-        CROSS JOIN LATERAL jsonb_to_recordset(f.doc->'items') AS x(cat text, sub text, polarity text, score float8)
+        CROSS JOIN LATERAL jsonb_to_recordset(f.doc->'items') AS x(k1 text, k2 text, tag text, val float8)
         LEFT JOIN LATERAL (
-            SELECT m.mcat, m.msub
-            FROM map_dlr m
-            WHERE m.dtype = d.dtype AND m.cat = x.cat AND m.sub = x.sub AND m.tags = '{}'
+            SELECT m.out_k1, m.out_k2
+            FROM dim_map m
+            WHERE m.dtype = d.dtype AND m.k1 = x.k1 AND m.k2 = x.k2 AND m.tags = '{}'
             LIMIT 1
         ) lm ON true
-        WHERE x.score IS NOT NULL
-          AND CASE WHEN jsonb_exists(f.doc, 'flag') THEN x.cat ELSE lm.mcat END IS NOT NULL
+        WHERE x.val IS NOT NULL
+          AND CASE WHEN jsonb_exists(f.doc, 'flag') THEN x.k1 ELSE lm.out_k1 END IS NOT NULL
         GROUP BY 1, 2, 3
         ORDER BY 1, 2, 3
     LOOP
@@ -127,48 +127,48 @@ $$;
 CREATE TEMP TABLE dlr_on AS
 SELECT
     date_trunc('month', f.ts) AS mon,
-    CASE WHEN jsonb_exists(f.doc, 'flag') THEN x.cat ELSE lm.mcat END AS out_cat,
-    CASE WHEN jsonb_exists(f.doc, 'flag') THEN x.sub ELSE lm.msub END AS out_sub,
-    round(avg(x.score)::numeric, 4) AS avg_score,
-    count(*) FILTER (WHERE x.polarity = 'pos') AS n_pos,
-    count(*) FILTER (WHERE x.polarity = 'neg') AS n_neg,
+    CASE WHEN jsonb_exists(f.doc, 'flag') THEN x.k1 ELSE lm.out_k1 END AS out_k1,
+    CASE WHEN jsonb_exists(f.doc, 'flag') THEN x.k2 ELSE lm.out_k2 END AS out_k2,
+    round(avg(x.val)::numeric, 4) AS avg_val,
+    count(*) FILTER (WHERE x.tag = 'p') AS n_p,
+    count(*) FILTER (WHERE x.tag = 'q') AS n_q,
     count(*) AS n_rows,
     count(DISTINCT f.id) AS n_distinct_id
 FROM fact_dlr f
 JOIN dim_dlr d ON d.id = f.dim_id
-CROSS JOIN LATERAL jsonb_to_recordset(f.doc->'items') AS x(cat text, sub text, polarity text, score float8)
+CROSS JOIN LATERAL jsonb_to_recordset(f.doc->'items') AS x(k1 text, k2 text, tag text, val float8)
 LEFT JOIN LATERAL (
-    SELECT m.mcat, m.msub
-    FROM map_dlr m
-    WHERE m.dtype = d.dtype AND m.cat = x.cat AND m.sub = x.sub AND m.tags = '{}'
+    SELECT m.out_k1, m.out_k2
+    FROM dim_map m
+    WHERE m.dtype = d.dtype AND m.k1 = x.k1 AND m.k2 = x.k2 AND m.tags = '{}'
     LIMIT 1
 ) lm ON true
-WHERE x.score IS NOT NULL
-  AND CASE WHEN jsonb_exists(f.doc, 'flag') THEN x.cat ELSE lm.mcat END IS NOT NULL
+WHERE x.val IS NOT NULL
+  AND CASE WHEN jsonb_exists(f.doc, 'flag') THEN x.k1 ELSE lm.out_k1 END IS NOT NULL
 GROUP BY 1, 2, 3;
 
 SET sift.enable_agg = off;
 CREATE TEMP TABLE dlr_off AS
 SELECT
     date_trunc('month', f.ts) AS mon,
-    CASE WHEN jsonb_exists(f.doc, 'flag') THEN x.cat ELSE lm.mcat END AS out_cat,
-    CASE WHEN jsonb_exists(f.doc, 'flag') THEN x.sub ELSE lm.msub END AS out_sub,
-    round(avg(x.score)::numeric, 4) AS avg_score,
-    count(*) FILTER (WHERE x.polarity = 'pos') AS n_pos,
-    count(*) FILTER (WHERE x.polarity = 'neg') AS n_neg,
+    CASE WHEN jsonb_exists(f.doc, 'flag') THEN x.k1 ELSE lm.out_k1 END AS out_k1,
+    CASE WHEN jsonb_exists(f.doc, 'flag') THEN x.k2 ELSE lm.out_k2 END AS out_k2,
+    round(avg(x.val)::numeric, 4) AS avg_val,
+    count(*) FILTER (WHERE x.tag = 'p') AS n_p,
+    count(*) FILTER (WHERE x.tag = 'q') AS n_q,
     count(*) AS n_rows,
     count(DISTINCT f.id) AS n_distinct_id
 FROM fact_dlr f
 JOIN dim_dlr d ON d.id = f.dim_id
-CROSS JOIN LATERAL jsonb_to_recordset(f.doc->'items') AS x(cat text, sub text, polarity text, score float8)
+CROSS JOIN LATERAL jsonb_to_recordset(f.doc->'items') AS x(k1 text, k2 text, tag text, val float8)
 LEFT JOIN LATERAL (
-    SELECT m.mcat, m.msub
-    FROM map_dlr m
-    WHERE m.dtype = d.dtype AND m.cat = x.cat AND m.sub = x.sub AND m.tags = '{}'
+    SELECT m.out_k1, m.out_k2
+    FROM dim_map m
+    WHERE m.dtype = d.dtype AND m.k1 = x.k1 AND m.k2 = x.k2 AND m.tags = '{}'
     LIMIT 1
 ) lm ON true
-WHERE x.score IS NOT NULL
-  AND CASE WHEN jsonb_exists(f.doc, 'flag') THEN x.cat ELSE lm.mcat END IS NOT NULL
+WHERE x.val IS NOT NULL
+  AND CASE WHEN jsonb_exists(f.doc, 'flag') THEN x.k1 ELSE lm.out_k1 END IS NOT NULL
 GROUP BY 1, 2, 3;
 
 SELECT count(*) = 0 AS parity_ok
@@ -178,7 +178,7 @@ FROM (
     (SELECT * FROM dlr_off EXCEPT ALL SELECT * FROM dlr_on)
 ) d;
 
-DROP TABLE dlr_on, dlr_off, fact_dlr, dim_dlr, map_dlr;
+DROP TABLE dlr_on, dlr_off, fact_dlr, dim_dlr, dim_map;
 \if :needs_extension
 DROP EXTENSION pg_sift;
 \endif

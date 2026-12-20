@@ -25,16 +25,16 @@ INSERT INTO org_map SELECT e, 1 + (e % 2) FROM generate_series(1, 45) e;
 
 CREATE TABLE jpool (
 	k int PRIMARY KEY,
-	ratings jsonb NOT NULL,
-	comments jsonb NOT NULL,
-	sentiment jsonb NOT NULL
+	metrics jsonb NOT NULL,
+	items jsonb NOT NULL,
+	doc jsonb NOT NULL
 ) WITH (autovacuum_enabled = false);
 
 INSERT INTO jpool
 SELECT
 	k,
 	(SELECT jsonb_object_agg('r' || lpad(r::text, 2, '0'), ((k + r) % 10 + 1)::float8) FROM generate_series(1, 24) r),
-	jsonb_build_array(jsonb_build_object('type', 't' || (k % 3), 'score', ((k % 10) + 1)::float8)),
+	jsonb_build_array(jsonb_build_object('type', 't' || (k % 3), 'val', ((k % 10) + 1)::float8)),
 	jsonb_build_object('lang', 'l_' || (k % 16), 'mapped', NULL)
 FROM generate_series(0, 95) k;
 
@@ -42,15 +42,15 @@ CREATE TABLE facts (
 	id int PRIMARY KEY,
 	entity_id int NOT NULL,
 	event_date date NOT NULL,
-	cat_a text NOT NULL,
-	cat_b text NOT NULL,
-	ratings jsonb NOT NULL,
-	comments jsonb NOT NULL,
-	sentiment jsonb NOT NULL
+	k1 text NOT NULL,
+	k2 text NOT NULL,
+	metrics jsonb NOT NULL,
+	items jsonb NOT NULL,
+	doc jsonb NOT NULL
 ) WITH (autovacuum_enabled = false, parallel_workers = 2);
 
 -- 19,800 rows: 45 entities x 4 months = 180 slots (110 rows/slot > SIFT_ENT_MONTH_MIN_ROWS=64).
--- cat_a (9) x cat_b (11) produces 99 out-of-order rollup groups (> SDIM_SORTED_MAX=32) across
+-- k1 (9) x k2 (11) produces 99 out-of-order rollup groups (> SDIM_SORTED_MAX=32) across
 -- multi-entity granules, exercising unsorted slot_dims in em_spill() and sift_em_finish().
 INSERT INTO facts
 SELECT
@@ -59,9 +59,9 @@ SELECT
 	date '2024-01-01' + (((((i - 1) / 45) % 4)) || ' months')::interval + (((i - 1) % 27) || ' days')::interval,
 	'a_' || ((((i - 1) / 180) * 5) % 9),
 	'b_' || ((((i - 1) / 180) * 4) % 11),
-	j.ratings,
-	j.comments,
-	j.sentiment
+	j.metrics,
+	j.items,
+	j.doc
 FROM generate_series(1, 19800) i
 JOIN jpool j ON j.k = ((i - 1) / 180) % 96;
 
@@ -90,11 +90,11 @@ SET maintenance_work_mem = '8MB';
 
 -- 1. Parallel CREATE INDEX and REINDEX INDEX
 CREATE INDEX facts_idx ON facts USING sift_col (
-	id, entity_id, event_date, cat_a, cat_b, ratings, comments, sentiment
+	id, entity_id, event_date, k1, k2, metrics, items, doc
 ) WITH (
 	key_order = 'entity_id, event_date',
-	paths = 'ratings.* float8, comments[]{type text, score float8}, sentiment.lang astext, sentiment.mapped astext',
-	buckets = 'ratings.*: [6.0, 8.0]; comments[].score: [6.0, 8.0]',
+	paths = 'metrics.* float8, items[]{type text, val float8}, doc.lang astext, doc.mapped astext',
+	buckets = 'metrics.*: [6.0, 8.0]; items[].val: [6.0, 8.0]',
 	scope = 'group_id: entity_id -> grp_map(entity_id, group_id); org_id: entity_id -> org_map(entity_id, org_id)',
 	track_changes = 'ctid'
 );
@@ -122,24 +122,24 @@ SELECT
 SELECT count(*) AS check_problems FROM sift.check('facts_idx', heapallindexed => true);
 
 SELECT pg_temp.same_rows(
-	'SELECT g.group_id, count(*), round(avg((f.ratings->>''r01'')::float8)::numeric, 6), '
-	'count(*) FILTER (WHERE (f.ratings->>''r01'')::float8 >= 8.0) AS ge8, '
-	'count(*) FILTER (WHERE f.sentiment->>''mapped'' IS NULL) AS null_mapped '
+	'SELECT g.group_id, count(*), round(avg((f.metrics->>''r01'')::float8)::numeric, 6), '
+	'count(*) FILTER (WHERE (f.metrics->>''r01'')::float8 >= 8.0) AS ge8, '
+	'count(*) FILTER (WHERE f.doc->>''mapped'' IS NULL) AS null_mapped '
 	'FROM facts f JOIN grp_map g ON g.entity_id = f.entity_id GROUP BY g.group_id'
 ) AS group_map_parity;
 
 SELECT pg_temp.same_rows(
-	'SELECT o.org_id, f.cat_a, f.cat_b, count(*), count(*) FILTER (WHERE f.sentiment->>''mapped'' IS NOT NULL) AS nonnull_mapped '
+	'SELECT o.org_id, f.k1, f.k2, count(*), count(*) FILTER (WHERE f.doc->>''mapped'' IS NOT NULL) AS nonnull_mapped '
 	'FROM facts f JOIN org_map o ON o.entity_id = f.entity_id '
 	'WHERE f.event_date >= date ''2024-02-01'' AND f.event_date < date ''2024-03-01'' '
-	'GROUP BY o.org_id, f.cat_a, f.cat_b'
+	'GROUP BY o.org_id, f.k1, f.k2'
 ) AS org_rollup_parity;
 
 SELECT pg_temp.same_rows(
-	'SELECT o.org_id, count(*), round(avg((c->>''score'')::float8)::numeric, 6), '
-	'count(*) FILTER (WHERE (c->>''score'')::float8 >= 6.0) AS ge6 '
+	'SELECT o.org_id, count(*), round(avg((c->>''val'')::float8)::numeric, 6), '
+	'count(*) FILTER (WHERE (c->>''val'')::float8 >= 6.0) AS ge6 '
 	'FROM facts f JOIN org_map o ON o.entity_id = f.entity_id, '
-	'LATERAL jsonb_array_elements(f.comments) AS c GROUP BY o.org_id'
+	'LATERAL jsonb_array_elements(f.items) AS c GROUP BY o.org_id'
 ) AS list_buckets_parity;
 
 RESET max_parallel_maintenance_workers;

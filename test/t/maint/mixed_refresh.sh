@@ -29,43 +29,43 @@ node_psql mix -v rows="$rows" <<'SQL' >/dev/null || bail "concurrent builds"
 CREATE EXTENSION pg_sift_test CASCADE;
 CREATE TABLE parents(id int PRIMARY KEY, type text NOT NULL);
 INSERT INTO parents SELECT i, 't'||(i%4) FROM generate_series(1,64) i;
-CREATE TABLE mappings(id int PRIMARY KEY, parent_type text, category text, subrating text, out1 text, out2 text);
-INSERT INTO mappings
+CREATE TABLE dim_map(id int PRIMARY KEY, parent_type text, k1 text, k2 text, out1 text, out2 text);
+INSERT INTO dim_map
  SELECT i, 't'||(i%4), 'c'||(i/4%16), 's'||(i/64), 'group'||(i/4%8), 'label'||(i/4)
  FROM generate_series(0,2047) i;
 CREATE TABLE members(parent_id int, team int, zone int NOT NULL, PRIMARY KEY(parent_id, team));
 INSERT INTO members SELECT i, i%4, i/8 FROM generate_series(1,64) i;
 CREATE TABLE articles(id int PRIMARY KEY, body text);
-INSERT INTO articles SELECT i, 'sample topic '||i FROM generate_series(1,1024) i;
+INSERT INTO articles SELECT i, 'sample entry '||i FROM generate_series(1,1024) i;
 CREATE TABLE facts(id int PRIMARY KEY, parent_id int NOT NULL, day date NOT NULL, geo text, attr text,
  amount int, doc jsonb NOT NULL) WITH(parallel_workers=2);
 CREATE FUNCTION sample(i int) RETURNS facts LANGUAGE sql IMMUTABLE AS $$
  SELECT i, 1+i%64, date '2025-01-01'+(i/64%180), 'g'||(i%376), 'a'||(i%8), i%19,
   CASE WHEN i%23=0 THEN '{"mapped":true}'::jsonb ELSE '{}'::jsonb END ||
   jsonb_build_object('items', jsonb_agg(jsonb_build_object(
-   'category','c'||((i/7+k)%16), 'subrating','s'||((i/13+k)%32), 'score',(i+k)%10,
-   'polarity', CASE WHEN (i+k)%3=0 THEN 'up' ELSE 'down' END, 'mapped', i%23=0)))
+   'k1','c'||((i/7+k)%16), 'k2','s'||((i/13+k)%32), 'val',(i+k)%10,
+   'tag', CASE WHEN (i+k)%3=0 THEN 'p' ELSE 'q' END, 'mapped', i%23=0)))
  FROM generate_series(0,2) k
 $$;
 INSERT INTO facts SELECT s.* FROM generate_series(1,:rows) i CROSS JOIN LATERAL sample(i) s;
-VACUUM (FREEZE, ANALYZE) facts, parents, mappings, members, articles;
-CREATE UNIQUE INDEX CONCURRENTLY mapping_key ON mappings(parent_type, category, subrating);
+VACUUM (FREEZE, ANALYZE) facts, parents, dim_map, members, articles;
+CREATE UNIQUE INDEX CONCURRENTLY dim_map_key ON dim_map(parent_type, k1, k2);
 CREATE UNIQUE INDEX CONCURRENTLY zone_key ON members(parent_id, zone);
 CREATE INDEX CONCURRENTLY search_idx ON articles USING sift(body);
 CREATE INDEX CONCURRENTLY parent_log ON parents USING sift_col(id) WITH(track_changes='id');
-CREATE INDEX CONCURRENTLY mapping_log ON mappings USING sift_col(id) WITH(track_changes='id');
+CREATE INDEX CONCURRENTLY dim_map_log ON dim_map USING sift_col(id) WITH(track_changes='id');
 CREATE INDEX CONCURRENTLY facts_col ON facts USING sift_col(id,parent_id,day,geo,attr,amount,doc)
  WITH(key_order='parent_id,day', time_slice='1 month', track_changes='ctid', preagg='off',
- paths='doc.mapped astext, doc.items[]{category astext, subrating astext, score float8, polarity astext}');
+ paths='doc.mapped astext, doc.items[]{k1 astext, k2 astext, val float8, tag astext}');
 CREATE INDEX CONCURRENTLY day_attr ON facts USING sift_preagg(day,attr) INCLUDE(amount)
  WITH(granularity='granule', refresh='async');
 CREATE INDEX CONCURRENTLY month_geo ON facts USING sift_preagg(date_trunc('month',day::timestamp),geo) INCLUDE(amount)
  WITH(granularity='part', refresh='async');
 CREATE INDEX CONCURRENTLY day_parent ON facts USING sift_preagg(day,parent_id) INCLUDE(amount)
  WITH(granularity='part', refresh='async');
-SELECT $$parent_id -> parents(id, type) | mappings(parent_type, category=category, subrating=subrating) -> (out1, out2) where out1 IS NOT NULL bypass doc.mapped$$ AS lookup,
- $$unnest='doc.items', dims='out1,out2', element_enum='polarity', refresh='async',
- measures='avg(score), count(score), buckets(score, 6, 8), per_fact'$$ AS opts \gset
+SELECT $$parent_id -> parents(id, type) | dim_map(parent_type, k1=k1, k2=k2) -> (out1, out2) where out1 IS NOT NULL bypass doc.mapped$$ AS lookup,
+ $$unnest='doc.items', dims='out1,out2', element_enum='tag', refresh='async',
+ measures='avg(val), count(val), buckets(val, 6, 8), per_fact'$$ AS opts \gset
 CREATE INDEX CONCURRENTLY items_day ON facts USING sift_preagg(parent_id,day)
  WITH(granularity='granule', list_lookup=:'lookup', :opts);
 CREATE INDEX CONCURRENTLY items_month ON facts USING sift_preagg(parent_id,date_trunc('month',day::timestamp))
@@ -80,32 +80,32 @@ rollup() {
 	cat <<SQL
 WITH expanded AS NOT MATERIALIZED (
  SELECT f.id, f.parent_id,
-  CASE WHEN jsonb_exists(f.doc,'mapped') THEN it.category ELSE m.out1 END AS a,
-  CASE WHEN jsonb_exists(f.doc,'mapped') THEN it.subrating ELSE m.out2 END AS b,
-  it.polarity, it.score
+  CASE WHEN jsonb_exists(f.doc,'mapped') THEN it.k1 ELSE m.out1 END AS a,
+  CASE WHEN jsonb_exists(f.doc,'mapped') THEN it.k2 ELSE m.out2 END AS b,
+  it.tag, it.val
  FROM facts f JOIN parents p ON p.id=f.parent_id
- CROSS JOIN LATERAL jsonb_to_recordset(f.doc->'items') it(category text, subrating text, score float8, polarity text)
+ CROSS JOIN LATERAL jsonb_to_recordset(f.doc->'items') it(k1 text, k2 text, val float8, tag text)
  LEFT JOIN LATERAL (
-  SELECT out1,out2 FROM mappings
-  WHERE out1 IS NOT NULL AND parent_type=p.type AND category=it.category AND subrating=it.subrating
+  SELECT out1,out2 FROM dim_map
+  WHERE out1 IS NOT NULL AND parent_type=p.type AND k1=it.k1 AND k2=it.k2
     AND NOT jsonb_exists(f.doc,'mapped') LIMIT 1
  ) m ON true
- WHERE it.score IS NOT NULL AND f.day BETWEEN '$1' AND '$2'
+ WHERE it.val IS NOT NULL AND f.day BETWEEN '$1' AND '$2'
 )
 SQL
 	if [[ $3 == aggregate ]]; then
-		echo "SELECT a,b,round(avg(score)::numeric,6),count(score) FROM expanded WHERE a IS NOT NULL GROUP BY 1,2"
+		echo "SELECT a,b,round(avg(val)::numeric,6),count(val) FROM expanded WHERE a IS NOT NULL GROUP BY 1,2"
 		return
 	fi
 	cat <<'SQL'
 , cells AS (
- SELECT id,parent_id,a,b,avg(score) AS v,count(*) FILTER (WHERE polarity='up') AS positive
+ SELECT id,parent_id,a,b,avg(val) AS v,count(*) FILTER (WHERE tag='p') AS n_p
  FROM expanded WHERE a IS NOT NULL GROUP BY 1,2,3,4
  UNION ALL
- SELECT id,parent_id,a,NULL::text,avg(score),count(*) FILTER (WHERE polarity='up')
+ SELECT id,parent_id,a,NULL::text,avg(val),count(*) FILTER (WHERE tag='p')
  FROM expanded WHERE a IS NOT NULL GROUP BY 1,2,3
 )
-SELECT a,b,round(avg(v)::numeric,6),sum(positive),count(DISTINCT id) FROM cells GROUP BY 1,2
+SELECT a,b,round(avg(v)::numeric,6),sum(n_p),count(DISTINCT id) FROM cells GROUP BY 1,2
 SQL
 }
 
@@ -197,7 +197,7 @@ wave() {
 	  IF b=$first+1 THEN PERFORM pg_advisory_xact_lock_shared(701); END IF;
 	  UPDATE facts SET amount=amount+1, attr='changed'||(b%3) WHERE id=1+2*b;
 	  DELETE FROM facts WHERE id=2*b;
-	  INSERT INTO articles VALUES (1024+b,'new topic '||b);
+	  INSERT INTO articles VALUES (1024+b,'new entry '||b);
 	  COMMIT;
 	 END LOOP;
 	END \$\$" >/dev/null &
@@ -206,8 +206,8 @@ wave() {
 	 FOR b IN $first+1..$first+$batches LOOP
 	  IF b=$first+1 THEN PERFORM pg_advisory_xact_lock_shared(701); END IF;
 	  UPDATE parents SET type='t'||((b+2)%4) WHERE id=1+b%64;
-	  UPDATE mappings SET out1='changed'||b WHERE id=b%2048;
-	  INSERT INTO mappings VALUES (2048+b,'t0','extra'||b,'s0','group0','extra'||b);
+	  UPDATE dim_map SET out1='changed'||b WHERE id=b%2048;
+	  INSERT INTO dim_map VALUES (2048+b,'t0','extra'||b,'s0','group0','extra'||b);
 	  COMMIT;
 	 END LOOP;
 	END \$\$" >/dev/null &
@@ -222,7 +222,7 @@ wave() {
 	wait "$facts_pid" || bail "fact writer"
 	wait "$lookup_pid" || bail "lookup writer"
 	if ((wave == 1)); then wait "$reindex_pid" || bail "reindex"; fi
-	sql mix "VACUUM (FREEZE, ANALYZE) facts, parents, mappings" >/dev/null || bail "vacuum"
+	sql mix "VACUUM (FREEZE, ANALYZE) facts, parents, dim_map" >/dev/null || bail "vacuum"
 }
 
 checkpoint initial
@@ -233,7 +233,7 @@ parity "initial per-fact" items_month "$(rollup 2025-01-01 2025-06-30 per_fact)"
 sql mix "INSERT INTO facts
  SELECT $rows+900000+i, 64, date '2025-07-01', 'filtered', 'a0', 1,
   CASE WHEN i%2=0 THEN '{\"items\":[]}'::jsonb
-   ELSE '{\"items\":[{\"category\":\"unmatched\",\"subrating\":\"s0\",\"score\":5,\"polarity\":\"up\",\"mapped\":false}]}'::jsonb END
+   ELSE '{\"items\":[{\"k1\":\"unmatched\",\"k2\":\"s0\",\"val\":5,\"tag\":\"p\",\"mapped\":false}]}'::jsonb END
  FROM generate_series(1,256) i" >/dev/null || bail "filtered-list granule"
 check "filtered-list granule drains asynchronously" wait_for drained 30
 check "filtered-list granule has no worker failures" test "$(sql mix "SELECT count(*) FROM sift.workers WHERE failures_total>0")" = 0

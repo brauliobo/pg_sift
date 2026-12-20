@@ -36,11 +36,11 @@ SELECT i, 1 + i % 400, DATE '2025-01-01' + i % 40,
 		WHEN 7 THEN jsonb_build_object('m_a', (i % 9) * 1.25, 'm_c', -0.0)
 		ELSE jsonb_build_object('m_a', i % 5, 'm_b', (i % 17) * 0.5, 'm_c', NULL)
 	END,
-	jsonb_build_object('items', jsonb_build_array(jsonb_build_object('category', 'c' || i % 3, 'polarity', 'p' || i % 2, 'score', i % 4)))
+	jsonb_build_object('items', jsonb_build_array(jsonb_build_object('k1', 'c' || i % 3, 'tag', 'p' || i % 2, 'val', i % 4)))
 FROM generate_series(1, 12000) i;
 CREATE INDEX events_col ON events USING sift_col (id, entity_id, event_date, deleted_at, metrics, payload)
 WITH (key_order = 'entity_id, event_date',
-	paths = 'metrics.* float8, payload.items[]{category astext, polarity astext, score float8}',
+	paths = 'metrics.* float8, payload.items[]{k1 astext, tag astext, val float8}',
 	scope = 'tenant_id: entity_id -> tenant_entities(entity_id, tenant_id) using tenant_entities_active_pairs max_multiplicity(3)');
 VACUUM (FREEZE, ANALYZE) events, tenant_entities;
 -- live rows of every JSON type, not yet compacted

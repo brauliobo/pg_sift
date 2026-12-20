@@ -33,23 +33,23 @@ CREATE TABLE events (
 	payload    jsonb
 ) WITH (autovacuum_enabled = false);
 -- entities 41..60 have no items (absent key or NULL payload); of 1..40, tenant 1's have clean objects (a JSON
--- null score among them), the others a scalar, a non-numeric score or long arrays
+-- null val among them), the others a scalar, a non-numeric val or long arrays
 INSERT INTO events
 SELECT i, e, i % 5, date '2025-01-01' + (i % 30), NULL,
 	jsonb_build_object('m_a', (i % 7)::float8),
 	CASE WHEN e > 40 AND i % 3 = 0 THEN NULL
 	     WHEN e > 40 THEN jsonb_build_object('note', 'n' || (i % 3))
 	     WHEN e % 4 = 1 THEN jsonb_build_object('items', jsonb_build_array(
-	         jsonb_build_object('category', 'c' || (i % 3), 'polarity', 'pos', 'score', (i % 10)::float8),
-	         CASE WHEN i % 5 = 0 THEN jsonb_build_object('category', 'c9', 'score', NULL)
-	              ELSE jsonb_build_object('category', 'c' || (i % 2), 'polarity', 'neg', 'score', 0.5) END))
+	         jsonb_build_object('k1', 'c' || (i % 3), 'tag', 'p', 'val', (i % 10)::float8),
+	         CASE WHEN i % 5 = 0 THEN jsonb_build_object('k1', 'c9', 'val', NULL)
+	              ELSE jsonb_build_object('k1', 'c' || (i % 2), 'tag', 'q', 'val', 0.5) END))
 	     WHEN e % 4 = 2 THEN jsonb_build_object('items', 42)
-	     WHEN e % 4 = 3 THEN jsonb_build_object('items', jsonb_build_array(jsonb_build_object('category', 'cx', 'score', 'abc')))
-	     ELSE jsonb_build_object('items', (SELECT jsonb_agg(jsonb_build_object('category', 'big', 'score', k)) FROM generate_series(1, 40 + i % 200) k)) END
+	     WHEN e % 4 = 3 THEN jsonb_build_object('items', jsonb_build_array(jsonb_build_object('k1', 'cx', 'val', 'abc')))
+	     ELSE jsonb_build_object('items', (SELECT jsonb_agg(jsonb_build_object('k1', 'big', 'val', k)) FROM generate_series(1, 40 + i % 200) k)) END
 FROM generate_series(1, 12000) i, LATERAL (SELECT 1 + (i % 60) AS e) x;
 CREATE INDEX events_col ON events USING sift_col (id, entity_id, kind_id, event_date, deleted_at, metrics, payload)
 WITH (key_order = 'entity_id, event_date',
-      paths = 'metrics.* float8, payload.items[]{category astext, polarity astext, score float8}',
+      paths = 'metrics.* float8, payload.items[]{k1 astext, tag astext, val float8}',
       scope = 'tenant_id: entity_id -> tenant_entities(entity_id, tenant_id) using tenant_entities_active_pairs max_multiplicity(3)');
 VACUUM (FREEZE, ANALYZE) events, tenant_entities;
 -- granules of no array and enough granules to route
@@ -80,7 +80,7 @@ BEGIN
 	RESET sift.enable_agg;
 	same := a IS NOT DISTINCT FROM b;
 END $$;
-\set q 'SELECT it->>''category'' AS category, count(*) AS n, sum((it->>''score'')::float8) AS score FROM events e JOIN tenant_entities te ON te.entity_id = e.entity_id CROSS JOIN LATERAL jsonb_array_elements(e.payload->''items'') it WHERE te.tenant_id = 1 AND te.deleted_at IS NULL AND e.deleted_at IS NULL GROUP BY 1 ORDER BY 1'
+\set q 'SELECT it->>''k1'' AS k1, count(*) AS n, sum((it->>''val'')::float8) AS val FROM events e JOIN tenant_entities te ON te.entity_id = e.entity_id CROSS JOIN LATERAL jsonb_array_elements(e.payload->''items'') it WHERE te.tenant_id = 1 AND te.deleted_at IS NULL AND e.deleted_at IS NULL GROUP BY 1 ORDER BY 1'
 \set q_absent 'SELECT count(*) AS n FROM events e JOIN tenant_entities te ON te.entity_id = e.entity_id CROSS JOIN LATERAL jsonb_array_elements(e.payload->''items'') it WHERE te.tenant_id = 1 AND te.deleted_at IS NULL AND e.entity_id > 40'
 SELECT * FROM pg_temp.reread_check(:'q');
     provider    | routed | many_granules | rows_reread | grans_reread | same 
@@ -95,12 +95,12 @@ SELECT * FROM pg_temp.reread_check(:'q_absent');
 (1 row)
 
 :q;
- category |  n   | score 
-----------+------+-------
- c0       | 2400 |  3200
- c1       |  600 |  3600
- c2       |  600 |  2000
- c9       |  400 |      
+ k1 |  n   | val  
+----+------+------
+ c0 | 2400 | 3200
+ c1 |  600 | 3600
+ c2 |  600 | 2000
+ c9 |  400 |     
 (4 rows)
 
 -- a JSON null array of the scope raises as PostgreSQL does
@@ -120,7 +120,7 @@ SELECT * FROM pg_temp.reread_check(replace(:'q', 'e.deleted_at IS NULL', 'e.dele
 
 DELETE FROM events WHERE id = 20001;
 -- one row of the scope whose array the index cannot hold is the only one read from the heap
-INSERT INTO events VALUES (20002, 9, 0, date '2025-01-15', NULL, '{}', '{"items": [{"category": "c1", "score": 2}, "loose", [1]]}');
+INSERT INTO events VALUES (20002, 9, 0, date '2025-01-15', NULL, '{}', '{"items": [{"k1": "c1", "val": 2}, "loose", [1]]}');
 VACUUM (FREEZE, ANALYZE) events;
 SELECT * FROM pg_temp.reread_check(:'q');
     provider    | routed | many_granules | rows_reread | grans_reread | same 
@@ -129,13 +129,13 @@ SELECT * FROM pg_temp.reread_check(:'q');
 (1 row)
 
 :q;
- category |  n   | score 
-----------+------+-------
- c0       | 2400 |  3200
- c1       |  601 |  3602
- c2       |  600 |  2000
- c9       |  400 |      
-          |    2 |      
+ k1 |  n   | val  
+----+------+------
+ c0 | 2400 | 3200
+ c1 |  601 | 3602
+ c2 |  600 | 2000
+ c9 |  400 |     
+    |    2 |     
 (5 rows)
 
 DELETE FROM events WHERE id = 20002;
