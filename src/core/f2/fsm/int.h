@@ -354,6 +354,7 @@ extern bool sift_fsm_may_recycle_empty(FsmCtx *c);
 extern uint32 sift_fsm_recycle_slabs_batch(FsmCtx *c, uint32 limit, bool truncating);
 extern uint32 sift_fsm_recycle_empty_slabs(FsmCtx *c, uint32 limit);
 extern uint32 sift_fsm_trim_slab_suffixes(FsmCtx *c, uint32 limit);
+extern uint32 sift_fsm_recycle_and_trim_slabs(FsmCtx *c, uint32 limit);
 extern uint32 sift_fsm_rehome_sparse_lists(FsmCtx *c, uint32 max_pages);
 extern uint32 sift_fsm_reclaim_online_slabs(FsmCtx *c, uint32 limit);
 extern void sift_fsm_recycle_tail_slabs(FsmCtx *c);

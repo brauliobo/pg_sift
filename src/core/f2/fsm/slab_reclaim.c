@@ -727,9 +727,9 @@ sift_fsm_rehome_sparse_lists(FsmCtx *c, uint32 max_pages)
 	return moved;
 }
 
-/* Priority-ordered online slab reclamation: empty slabs -> safe unused suffixes -> sparse list repacking. */
+/* Recycle empty slabs and trim free slab suffixes in one pass. */
 uint32
-sift_fsm_reclaim_online_slabs(FsmCtx *c, uint32 limit)
+sift_fsm_recycle_and_trim_slabs(FsmCtx *c, uint32 limit)
 {
 	uint32		got;
 
@@ -737,13 +737,18 @@ sift_fsm_reclaim_online_slabs(FsmCtx *c, uint32 limit)
 		return 0;
 	sift_fsm_ctx_exclusive(c);
 	got = sift_fsm_recycle_empty_slabs(c, limit);
-	if (got == 0)
-		got = sift_fsm_trim_slab_suffixes(c, limit);
-	if (got == 0 && sift_fsm_rehome_sparse_lists(c, 8) > 0)
-	{
-		got = sift_fsm_recycle_empty_slabs(c, limit);
-		if (got == 0)
-			got = sift_fsm_trim_slab_suffixes(c, limit);
-	}
+	got += sift_fsm_trim_slab_suffixes(c, limit);
+	return got;
+}
+
+/* Priority-ordered online slab reclamation: empty slabs + safe unused suffixes -> sparse list repacking. */
+uint32
+sift_fsm_reclaim_online_slabs(FsmCtx *c, uint32 limit)
+{
+	uint32		got = sift_fsm_recycle_and_trim_slabs(c, limit);
+
+	if (got == 0 && !c->keep_empty && !sift_fsm_meta_move_active(c->rel) &&
+		sift_fsm_rehome_sparse_lists(c, 8) > 0)
+		got = sift_fsm_recycle_and_trim_slabs(c, limit);
 	return got;
 }
