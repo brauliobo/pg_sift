@@ -599,6 +599,12 @@ if [[ $MODE == --selftest ]]; then
 		printf 'replaced\tPASS\t5\t1000\t0\t\nshrunk\tPASS\t5\t120\t0\t\nnew\tPASS\t5\t200\t0\t\nsmall\tPASS\t5\t90\t0\t\nreplaced\tPASS\t5\t800\t0\t\nkept\tFAIL\t5\t10\t0\t\nraised\tFAIL\t5\t700\t0\t\nfailsmall\tFAIL\t5\t200\t0\t\nnewfail\tFAIL\t5\t400\t0\t\n' >"$ST/runs.tsv"
 		[[ $(scratch_table "$ST/table.tsv" "$ST/runs.tsv" | paste -sd'|' -) == '# header|replaced	1050|raised	740|kept	500|newfail	420|failsmall	300|new	210' ]] ||
 			{ echo "FAIL: scratch_table does not keep, replace and drop rows as measured: $(scratch_table "$ST/table.tsv" "$ST/runs.tsv" | paste -sd'|' -)"; bad=1; }
+		# BUDGET_MB scales with CI_MAX_MB when CI_BUDGET_MB is unset (preserving the 1272 MB headroom), so raising CI_MAX_MB does not pin large local runs to 1800 MB
+		got=$(bash -c 'REPO=$1; for c in " - -" "14000 -" "14000 3600" "5120 3600"; do
+			read -r cm cb <<<"$c"; unset CI_MAX_MB CI_BUDGET_MB; [[ $cm == - ]] || export CI_MAX_MB=$cm; [[ $cb == - ]] || export CI_BUDGET_MB=$cb
+			MODE=--plan; SIFT_CI_PG_MAJOR=18; . "$REPO/scripts/ci/config.sh"; printf "%s/%s " "$BUDGET_MB" "$MAX_MB"
+		done' _ "$REPO")
+		[[ $got == '1800/3072 12728/14000 3600/14000 3600/5120 ' ]] || { echo "FAIL: BUDGET_MB/MAX_MB in scripts/ci/config.sh gives '$got', want '1800/3072 12728/14000 3600/14000 3600/5120 '"; bad=1; }
 		# a regression batch that no run has measured counts BATCH_MB, not JOB_MB: the scheduler admits jobs by these estimates, and a batch peaks at several hundred MB
 		got=$(bash -c 'REPO=$1; S=$REPO/scripts; set -- --plan quick; MODE=$1; usage() { :; }; for f in affected weights procs skips config jobs; do . "$REPO/scripts/ci/$f.sh"; done
 			EST_MB=(); installcheck_batches agg_selftest_a agg_selftest_b >/dev/null; echo "${EST_MB[installcheck-batch1]:-} $BATCH_MB"' _ "$REPO")
