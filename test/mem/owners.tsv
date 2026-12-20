@@ -4627,12 +4627,16 @@ col/f2/lookup/raw_cube_remap.c	loop*4	match_raw_cube
 col/f2/lookup/raw_cube_remap.c	loop*6	canonicalize_raw_dims
 col/f2/lookup/read.c	allocate	sift_lookup_rdep_dirty_granules
 col/f2/lookup/read.c	allocate*2	derived_list_open_impl
-col/f2/lookup/read.c	loop	decode_prefix rdep_mark_dirty_keys read_dependencies where_attrs_mask
-col/f2/lookup/read.c	loop*2	sift_lookup_refs_current_rdep
-col/f2/lookup/route.c	allocate	sift_lookup_route_open
-col/f2/lookup/route.c	allocate*2 loop*2	sift_lookup_route_affected
-col/f2/lookup/route.c	allocate*5 loop*7	sift_lookup_route_finish
-col/f2/lookup/route.c	loop	route_find_payload sift_lookup_route_validate
+col/f2/lookup/read.c	allocate loop	sift_derived_list_stale_slots
+col/f2/lookup/read.c	loop	decode_prefix rdep_mark_dirty_keys read_dependencies sift_lookup_refs_current_rdep where_attrs_mask
+col/f2/lookup/route.c	allocate loop	fold_prior_leaf
+col/f2/lookup/route.c	allocate loop*2	open_prior_leaves
+col/f2/lookup/route.c	allocate*2 loop	sift_lookup_route_affected sift_lookup_route_open
+col/f2/lookup/route.c	allocate*2 loop*3	write_leaf
+col/f2/lookup/route.c	allocate*4 loop*3	collect_live
+col/f2/lookup/route.c	loop	carry_route route_count route_find_payload sift_lookup_route_finish sift_lookup_route_payload_clean sift_lookup_route_validate
+col/f2/lookup/route.c	loop*2	publish_leaves route_leaf_mark
+col/f2/lookup/route.c	loop*5	plan_folds
 col/f2/maint.c	allocate loop*5	f2_leaves
 col/f2/maint.c	allocate*2 loop*3	sift_f2_part_chunk_refs
 col/f2/maint.c	callback	put_extent_row sift_f2_check
@@ -4764,7 +4768,7 @@ col/f2/preagg/am.c	sql	sift_preagg_handler
 col/f2/preagg/build_index.c	allocate*10 loop*5	try_fold_dv_delta
 col/f2/preagg/build_index.c	allocate*4 loop*8	build_cube
 col/f2/preagg/build_index.c	callback loop	sift_preagg_index_part
-col/f2/preagg/build_index.c	loop	emit_carried_slice sift_preagg_part_dicts
+col/f2/preagg/build_index.c	loop	emit_carried_slice lookup_stale_end
 col/f2/preagg/build_index.c	loop*2	sift_preagg_write_ranges
 col/f2/preagg/build_read.c	allocate	sift_preagg_add_granule
 col/f2/preagg/build_read.c	allocate loop	apply_dv_selection compute_passthrough_leaves selected_rows sift_preagg_physical_columns
@@ -4772,7 +4776,7 @@ col/f2/preagg/build_read.c	allocate*3	try_passthrough_dcode
 col/f2/preagg/build_read.c	allocate*3 loop	sift_preagg_index_dictionary
 col/f2/preagg/build_read.c	allocate*4 loop*2	encode_dictionaries
 col/f2/preagg/build_read.c	allocate*4 loop*4	sift_preagg_read_granule
-col/f2/preagg/build_read.c	loop	count_non_pred_leaves count_selected
+col/f2/preagg/build_read.c	loop	count_non_pred_leaves count_selected sift_preagg_part_dicts
 col/f2/preagg/build_read.c	loop*2	sift_preagg_want_predicate
 col/f2/preagg/cd_stamp.c	loop*2	sift_preagg_dv_source_aligned
 col/f2/preagg/cell_counts.c	allocate loop*2	inspect_soa_gran
@@ -4840,7 +4844,8 @@ col/f2/preagg/engine.c	loop*2	sift_preagg_engine_group
 col/f2/preagg/engine.h	loop	sift_preagg_key_cmp
 col/f2/preagg/family_meta.c	allocate loop*3	sift_preagg_family_meta_serialize
 col/f2/preagg/family_meta.c	loop	cube_dict_domains sift_preagg_cube_cal_transforms sift_preagg_cube_dims_hash sift_preagg_family_meta_accum sift_preagg_family_meta_scale sift_preagg_family_meta_synth sift_preagg_family_predicate_hash
-col/f2/preagg/image.c	allocate loop	sift_preagg_image_codes sift_preagg_images_begin
+col/f2/preagg/image.c	allocate loop	sift_preagg_images_begin
+col/f2/preagg/image.c	allocate*5 loop*2	sift_preagg_image_codes
 col/f2/preagg/image.c	loop	sift_preagg_images_finish
 col/f2/preagg/index_range.c	allocate*2	read_range
 col/f2/preagg/index_range.c	loop	sift_preagg_merge_ranges

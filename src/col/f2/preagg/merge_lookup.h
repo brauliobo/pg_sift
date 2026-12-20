@@ -51,4 +51,7 @@ extern bool sift_merge_lookup_part_build(Relation heap, Relation index, const Si
 										 const SiftMergeLookupSources *srcs, const SiftMergeLookupState *gstate, bool all_base_ref,
 										 SiftDerivedBuild *build);
 
+struct SiftSpool;
+extern const SiftPart *sift_preagg_read_run(Relation index, struct SiftSpool *runs, int ncols, uint64 *rows);
+
 #endif

@@ -774,30 +774,6 @@ sift_preagg_index_merge(Relation heap, Relation index, const SiftDerivedBase *ba
 	return true;
 }
 
-static const SiftPart *
-read_run(Relation index, SiftSpool *runs, int ncols, uint64 *rows)
-{
-	uint64 header[3];
-	SiftSecInput sec[2] = {{.tag = SEC_PREAGG}, {.tag = SEC_DICTS}};
-	SiftPartDesc desc;
-	SiftPartIn in = {.part_id = SIFT_DERIVED_PART_ID,.level = 1,.ncols = ncols,
-		.ngranules = 1,.sections = sec,.inline_extent_cap = -1};
-
-	sift_phase_visit(sift_resource_id(col_derived_stream, read_run_visits, count));
-	sift_spool_read(runs, header, sizeof(header));
-	*rows = in.nrows = header[0];
-	in.nsections = header[2] ? 2 : 1;
-	for (int i = 0; i < in.nsections; i++)
-	{
-		void *data = palloc(header[i + 1]);
-
-		sec[i].len = header[i + 1];
-		sift_spool_read(runs, data, sec[i].len);
-		sec[i].data = data;
-	}
-	return sift_part_in_memory(index, &in, &desc);
-}
-
 static bool
 global_merge(Relation index, const SiftPreaggIndexSpec *spec, SiftDerivedBuild *build,
 			 const SiftDerivedRecord *prior, const SiftPart *adjusted, int count, uint64 largest, SiftDerivedRecord *record)
@@ -845,7 +821,7 @@ global_merge(Relation index, const SiftPreaggIndexSpec *spec, SiftDerivedBuild *
 				SiftDerivedRecord item;
 
 				if (runs != NULL)
-					parts[i] = read_run(index, runs, spec->plan.ncols, &rows[i]);
+					parts[i] = sift_preagg_read_run(index, runs, spec->plan.ncols, &rows[i]);
 				else if (prior != NULL && start + i == 0)
 				{
 					parts[i] = adjusted != NULL ? adjusted :

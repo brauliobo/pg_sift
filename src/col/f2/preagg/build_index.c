@@ -30,25 +30,6 @@
 #include "core/maint/sched.h"
 #include "core/memtrack.h"
 
-/* Loads the base part's dictionary of each dictionary leaf; returns the leaves the payload codes with a dictionary of its own built from the values it reads:
- * image leaves, and text leaves the part keeps no dictionary for (a part that encodes them as a prefix and a number) */
-Bitmapset *
-sift_preagg_part_dicts(Relation rel, const SiftPart *part, const SiftColRemap *remap, const SiftPreaggIndexSpec *spec,
-					   const SiftDictEnc **dicts)
-{
-	Bitmapset  *local = bms_copy(spec->image_leaves);
-
-	for (int leaf = -1; (leaf = bms_next_member(spec->dict_leaves, leaf)) >= 0;)
-	{
-		const int	phys = remap != NULL ? remap->phys[leaf] : leaf;
-
-		if (phys >= 0 && !bms_is_member(leaf, local) &&
-			(dicts[leaf] = sift_preagg_index_dictionary(rel, part, phys)) == NULL)
-			local = bms_add_member(local, leaf);
-	}
-	return local;
-}
-
 static void
 write_payload(Relation index, SiftPartIn *in, SiftDerivedRecord *record, SiftDerivedBuild *build)
 {
@@ -452,7 +433,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 					spec->lookup.decl == NULL && (reuse->link.flags & SIFT_DERIVED_BATCH_DV) &&
 					range_clean_in_plan(build->plan_dirty_bits, start, r_end))
 				{
-					emit_carried_slice(reuse, record, dir, start, r_end, build);
+					emit_carried_slice(reuse, record, dir, start, r_end, false, build);
 					g = r_end;
 					MemoryContextSwitchTo(outer);
 					MemoryContextReset(batch_cx);

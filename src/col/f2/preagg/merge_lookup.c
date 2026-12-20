@@ -7,6 +7,7 @@
 #include "col/f2/lookup/deps.h"
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/build_read.h"
+#include "core/spool.h"
 #include "col/f2/preagg/merge_lookup.h"
 #include "col/f2/preagg/stats_test.h"
 #include "core/memtrack.h"
@@ -321,4 +322,28 @@ sift_merge_lookup_part_build(Relation heap, Relation index, const SiftDerivedBas
 	sift_uncommitted_guard_track_part(&build->guard, &record.part, SIFT_DERIVED_PART_ID);
 	sift_derived_append(build, &record);
 	return true;
+}
+
+const SiftPart *
+sift_preagg_read_run(Relation index, SiftSpool *runs, int ncols, uint64 *rows)
+{
+	uint64 header[3];
+	SiftSecInput sec[2] = {{.tag = SEC_PREAGG}, {.tag = SEC_DICTS}};
+	SiftPartDesc desc;
+	SiftPartIn in = {.part_id = SIFT_DERIVED_PART_ID,.level = 1,.ncols = ncols,
+		.ngranules = 1,.sections = sec,.inline_extent_cap = -1};
+
+	sift_phase_visit(sift_resource_id(col_derived_stream, read_run_visits, count));
+	sift_spool_read(runs, header, sizeof(header));
+	*rows = in.nrows = header[0];
+	in.nsections = header[2] ? 2 : 1;
+	for (int i = 0; i < in.nsections; i++)
+	{
+		void *data = palloc(header[i + 1]);
+
+		sec[i].len = header[i + 1];
+		sift_spool_read(runs, data, sec[i].len);
+		sec[i].data = data;
+	}
+	return sift_part_in_memory(index, &in, &desc);
 }
