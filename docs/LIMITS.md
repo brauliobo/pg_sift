@@ -232,7 +232,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `cae02a3a316a815298700e1f8d3ba381a372e8cc28024af737b753086514348d`.
+Schema 1, `5e7584b2187b267b8c5e4c357d9a28f844b92a0caf945bc5bd65934cb0cd29fa`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -874,9 +874,9 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.preagg.refresh` | `serialize.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/cd_stamp.c@sift_preagg_cd_serialize` | `col_preagg/refresh` |
 | `col.preagg.refresh` | `slot.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/cd_stamp.c@sift_preagg_cd_slot` | `col_preagg/refresh` |
 | `col.preagg.refresh` | `source_current.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/cd_stamp.c@sift_preagg_cd_source_current` | `col_preagg/refresh` |
-| `col.preagg.null_patterns` | `assemble.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/v2_soa_pack.c@sift_preagg_v2_assemble` | `col_preagg/null_patterns` |
+| `col.preagg.null_patterns` | `assemble.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/v2_soa_pack.c@sift_preagg_v2_assemble_packed` | `col_preagg/null_patterns` |
 | `col.preagg.null_patterns` | `cube_nulls.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/v2_soa_pack.c@cube_nulls` | `col_preagg/null_patterns` |
-| `col.preagg.null_patterns` | `gran_nulls_add.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/v2_soa_pack.c@gran_nulls_add` | `col_preagg/null_patterns` |
+| `col.preagg.null_patterns` | `gran_nulls_add.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/v2_soa_pack.c@sift_preagg_gran_nulls_add` | `col_preagg/null_patterns` |
 | `col.preagg.part_stream` | `read_run.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/v2.c@stream_read_run` | `col_preagg/part_stream` |
 | `col.preagg.part_stream` | `spill_run.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/v2.c@stream_spill_run` | `col_preagg/part_stream` |
 | `col.preagg.rollup_elide` | `children.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/rollup_elide.c@children_by_group` | `col_preagg/rollup_elide` |

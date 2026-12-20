@@ -362,9 +362,9 @@
 	X(col_preagg_refresh_serialize_visits, col_preagg_refresh, count, observed, sum, visit, "serialize.visits", NULL, "report", "col/f2/preagg/cd_stamp.c@sift_preagg_cd_serialize", "") \
 	X(col_preagg_refresh_slot_visits, col_preagg_refresh, count, observed, sum, visit, "slot.visits", NULL, "report", "col/f2/preagg/cd_stamp.c@sift_preagg_cd_slot", "") \
 	X(col_preagg_refresh_source_current_visits, col_preagg_refresh, count, observed, sum, visit, "source_current.visits", NULL, "report", "col/f2/preagg/cd_stamp.c@sift_preagg_cd_source_current", "") \
-	X(col_preagg_null_patterns_assemble_visits, col_preagg_null_patterns, count, observed, sum, visit, "assemble.visits", NULL, "report", "col/f2/preagg/v2_soa_pack.c@sift_preagg_v2_assemble", "") \
+	X(col_preagg_null_patterns_assemble_visits, col_preagg_null_patterns, count, observed, sum, visit, "assemble.visits", NULL, "report", "col/f2/preagg/v2_soa_pack.c@sift_preagg_v2_assemble_packed", "") \
 	X(col_preagg_null_patterns_cube_nulls_visits, col_preagg_null_patterns, count, observed, sum, visit, "cube_nulls.visits", NULL, "report", "col/f2/preagg/v2_soa_pack.c@cube_nulls", "") \
-	X(col_preagg_null_patterns_gran_nulls_add_visits, col_preagg_null_patterns, count, observed, sum, visit, "gran_nulls_add.visits", NULL, "report", "col/f2/preagg/v2_soa_pack.c@gran_nulls_add", "") \
+	X(col_preagg_null_patterns_gran_nulls_add_visits, col_preagg_null_patterns, count, observed, sum, visit, "gran_nulls_add.visits", NULL, "report", "col/f2/preagg/v2_soa_pack.c@sift_preagg_gran_nulls_add", "") \
 	X(col_preagg_part_stream_read_run_visits, col_preagg_part_stream, count, observed, sum, visit, "read_run.visits", NULL, "report", "col/f2/preagg/v2.c@stream_read_run", "") \
 	X(col_preagg_part_stream_spill_run_visits, col_preagg_part_stream, count, observed, sum, visit, "spill_run.visits", NULL, "report", "col/f2/preagg/v2.c@stream_spill_run", "") \
 	X(col_preagg_rollup_elide_children_visits, col_preagg_rollup_elide, count, observed, sum, visit, "children.visits", NULL, "report", "col/f2/preagg/rollup_elide.c@children_by_group", "") \

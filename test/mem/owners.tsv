@@ -4949,10 +4949,11 @@ col/f2/preagg/v2_soa_float.c	allocate loop*2	pack_f8_vec unpack_f8_vec
 col/f2/preagg/v2_soa_float.c	allocate*3 loop*2	sift_soa_pack_float_meas
 col/f2/preagg/v2_soa_float.c	allocate*4 loop	sift_soa_unpack_float_payload
 col/f2/preagg/v2_soa_float.c	allocate*7 loop*4	pack_float_payload
-col/f2/preagg/v2_soa_pack.c	allocate loop	sift_preagg_v2_assemble
-col/f2/preagg/v2_soa_pack.c	loop*2	sift_preagg_v2_assemble_packed
-col/f2/preagg/v2_stage.c	allocate loop*2	sift_preagg_build_seal sift_preagg_v2_finish_ng
-col/f2/preagg/v2_stage.c	loop	pack_cube rank_cell_cmp reverse_cube_desc sift_preagg_build_fits
+col/f2/preagg/v2_soa_pack.c	allocate*2 loop	sift_preagg_v2_assemble
+col/f2/preagg/v2_stage.c	allocate loop*2	sift_preagg_build_seal
+col/f2/preagg/v2_stage.c	allocate*2 loop*2	sift_preagg_v2_finish_ng
+col/f2/preagg/v2_stage.c	loop	rank_cell_cmp reverse_cube_desc sift_preagg_build_fits
+col/f2/preagg/v2_stage.c	loop*2	pack_cube
 col/f2/preagg/v2_stage.c	loop*2	rank_granule
 col/f2/preagg/v2_stage.c	loop*3	reverse_granule sift_preagg_v2_rank_leaves
 col/f2/preagg/v2_soa_pack.c	allocate loop*5	pack_sketch_stream

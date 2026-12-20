@@ -114,8 +114,8 @@ sift_preagg_v2_copy_granule(SiftPreaggBuild *b, Relation rel, const SiftPreaggPa
 		SIFT_INVARIANT(csize == sift_pag_cell_size(&b->plan.cube[k]), "the rebuilt preaggregate keeps its cube cell size");
 		b->first[k][to] = b->ncells[k];
 		bytes = copy_cells(rel, src->part, sec, src->sec_len, src->wire_layout, src->cube, k, from, &b->cells[k], &b->dist);
-		ncells = b->cells[k].len / csize;
-		fits = sift_preagg_v2_cells_fit(b->plan.ncubes, b->plan.cube, b->ng, b->cells, &b->dist, ncells) &&
+		ncells = b->ncells[k] + (b->cells[k].len - at) / csize;
+		fits = sift_preagg_build_fits(b, b->ng, &b->dist, k, b->cells[k].len - at, ncells) &&
 			(exempt ? sift_preagg_v2_exempt_fits(b->budget, bytes) : sift_preagg_v2_fits(b->budget, elements, bytes));
 		if (fits && map_key != NULL)
 			for (uint64 i = at; fits && i < b->cells[k].len; i += csize)
@@ -150,21 +150,24 @@ sift_preagg_v2_put_granule_cells(SiftPreaggBuild *b, int cube, uint32 to,
 								 const void *cells, uint32 ncells, uint8 extra_flags,
 								 const SiftGranuleDesc *gd)
 {
-	MemoryContext old = MemoryContextSwitchTo(b->cx);
+	MemoryContext old;
 	const SiftPreaggCubeDesc *cd = &b->plan.cube[cube];
 	const uint32 csize = sift_pag_cell_size(cd);
 	const uint64 bytes = (uint64) ncells * csize;
 	const bool	elements = (cd->flags & SIFT_PCUBE_ELEMENTS) != 0;
 	const bool	exempt = (b->plan.exempt >> cube) & 1;
-	const uint64 at = b->cells[cube].len;
+	uint64		at;
 	bool		fits;
 
+	sift_preagg_build_seal(b, to);
+	old = MemoryContextSwitchTo(b->cx);
+	at = b->cells[cube].len;
 	if (cube == 0 && gd != NULL)
 		sift_preagg_budget_add_granule(b->budget, gd->data_len, gd->nrows, b->plan.ncols);
 	b->first[cube][to] = b->ncells[cube];
 	if (bytes > 0)
 		sift_part_buf_append(&b->cells[cube], cells, bytes);
-	fits = sift_preagg_v2_cells_fit(b->plan.ncubes, b->plan.cube, b->ng, b->cells, &b->dist, b->ncells[cube] + ncells) &&
+	fits = sift_preagg_build_fits(b, b->ng, &b->dist, cube, bytes, b->ncells[cube] + ncells) &&
 		(exempt ? sift_preagg_v2_exempt_fits(b->budget, bytes) : sift_preagg_v2_fits(b->budget, elements, bytes));
 	if (fits)
 	{

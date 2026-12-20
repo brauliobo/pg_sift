@@ -210,7 +210,6 @@ pack_cube(SiftPreaggBuild *b, int k, uint32 ng, const SiftPreaggCubeDesc *cd, Si
 {
 	SiftPartBuf scratch = {0};
 
-	sift_phase_visit(sift_resource_id(col_preagg_null_patterns, cube_nulls_visits, count));
 	wdir[0] = 0;
 	for (uint32 g = 0; g < ng; g++)
 	{
