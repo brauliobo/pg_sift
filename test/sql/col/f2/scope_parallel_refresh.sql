@@ -109,6 +109,16 @@ SELECT 'check',
 	NOT EXISTS (SELECT FROM sift.check('events_scope', true)),
 	NOT EXISTS (SELECT FROM sift.check('events_scope_async', true));
 
+-- 4. Checkpoint diff reconciliation (with test_scope_no_checkpoint_diff off).
+RESET sift.test_scope_no_checkpoint_diff;
+TRUNCATE members;
+INSERT INTO members SELECT i, ((i - 1) / 4 + 1) % 100 + 1 FROM generate_series(1, 400) i;
+VACUUM (FREEZE, ANALYZE) members;
+SELECT 'checkpoint diff',
+	NOT busy,
+	pg_temp.derived_same(:'q') AS agg_parity
+FROM sift.maintain('events_scope');
+
 DROP TABLE events, members;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

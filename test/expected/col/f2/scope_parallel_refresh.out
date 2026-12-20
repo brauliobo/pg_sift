@@ -5,3 +5,4 @@ parallel progress|t|t|t|t
 serial fallback|t|t|t|t|t|t|t
 async initial parallel|t|t|t|t|t|t
 check|t|t
+checkpoint diff|t|t
