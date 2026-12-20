@@ -1,0 +1,3 @@
+# the cost model: a constant or a scale of the planner's prices moves plans of every area (the unit scale of the scan turned agg_topn_plan_keys red), so a change of these files runs every regression test and the plan gates, in the fast tier too
+^src/(col/f1/amscan/cost|agg/cost/[a-z]+|agg/order/cost|bm25/planner/path)\.[ch]$	fast:^installcheck|{plan_gate}|{lifecycle}
+^src/(col/f1/amscan/cost|agg/cost/[a-z]+|agg/order/cost|bm25/planner/path)\.[ch]$	^installcheck|{plan_gate}

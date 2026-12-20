@@ -1,0 +1,4 @@
+=lifecycle	^lifecycle$
+^src/(agg/|col/|table/|core/(f2/|maint/|cache|progress|test_phase))	{lifecycle}
+^(scripts/run/lifecycle\.sh|test/(scaling/|t/lib/lifecycle\.bash|common/sql/col/f2/(derived|mixed|work_bounds|lifecycle)\.sql))	{lifecycle}
+^test/(sql|expected|isolation/(specs|expected)|t)/(.+/)(derived_delta_locality|compact_light_cycles|mixed_planning_budget|mixed_dependency_lifecycle|build_progress_live|locate_manifest_churn|drop_index_yield|async_disable_running|scope_parallel_memory|progress_live|maintenance_fanout)\.	{lifecycle}

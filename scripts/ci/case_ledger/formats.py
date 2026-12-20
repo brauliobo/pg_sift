@@ -9,13 +9,19 @@ from case_ledger.tree import TreeSnapshot
 
 
 def _read_format1_skips(tree: TreeSnapshot) -> List[str]:
-    if not tree.exists('scripts/ci/format1-skip.txt'):
-        return []
+    texts: List[str] = []
+    if hasattr(tree, 'files_under'):
+        frags = sorted(tree.files_under('scripts/ci/format1-skip.txt.d', ''))
+        if frags:
+            texts = [tree.read(f) for f in frags]
+    if not texts and tree.exists('scripts/ci/format1-skip.txt'):
+        texts = [tree.read('scripts/ci/format1-skip.txt')]
     pats: List[str] = []
-    for line in tree.read('scripts/ci/format1-skip.txt').splitlines():
-        s = line.split('#', 1)[0].strip()
-        if s:
-            pats.extend(s.split())
+    for text in texts:
+        for line in text.splitlines():
+            s = line.split('#', 1)[0].strip()
+            if s:
+                pats.extend(s.split())
     return pats
 
 

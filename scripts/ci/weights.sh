@@ -55,10 +55,11 @@ batch_weights() {
 AFTER_LANES=4   # the lanes of a hosted runner: a job that runs after the pool runs alone, so each second of it costs this many lane seconds of the shard
 # the shards are cut by the lane seconds each job took on its PostgreSQL major in a hosted run (scripts/ci/times.py --weights, the run is named in the header of the file; the other jobs
 # weigh JOB_WEIGHT_DEFAULT): scripts/ci/weights-quick.tsv. Each line is: job, seconds on 17, on 18, on 19 and on arm64.
+source "$REPO/scripts/lib/fragments.sh"
 declare -A W_17 W_18 W_19 W_ARM
 while IFS=$'\t' read -r job a17 a18 a19 aarm; do
 	[[ $job == '#'* ]] || { W_17[$job]=$a17; W_18[$job]=$a18; W_19[$job]=${a19:-$a18}; W_ARM[$job]=${aarm:-$a18}; }
-done <"$REPO/scripts/ci/weights-quick.tsv"
+done < <(frag_cat "$REPO/scripts/ci/weights-quick.tsv")
 # weight_of JOB [FLAVOUR]: sets WEIGHT to the weight in seconds of a lane (no subshell: the shard checks ask for it a million times); FLAVOUR (17, 18, 19, arm; else the one of this runner,
 # FLAVOUR of config.sh) picks the column
 weight_of() {

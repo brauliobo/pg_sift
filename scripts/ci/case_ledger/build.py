@@ -82,7 +82,7 @@ def build_ledger(
         diff_entries.append({'status': status, 'path': path})
 
     # Manifest changes (format1-skip.txt, smoke.txt) affect every test whose status flipped.
-    if 'scripts/ci/format1-skip.txt' in changed_paths:
+    if 'scripts/ci/format1-skip.txt' in changed_paths or any(p.startswith('scripts/ci/format1-skip.txt.d/') for p in changed_paths):
         old_skips = _read_format1_skips(base_tree)
         new_skips = _read_format1_skips(head_tree)
         all_sql = set(base_tree.files_under('test/sql', '.sql')) | set(head_tree.files_under('test/sql', '.sql'))

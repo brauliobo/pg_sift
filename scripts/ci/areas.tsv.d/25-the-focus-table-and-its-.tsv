@@ -1,0 +1,3 @@
+# the focus table and its generator: read by `scripts/ci.sh affected --focus` only (a local shortcut; CI runs the jobs of the map above)
+^scripts/focus/	-
+

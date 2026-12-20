@@ -1,0 +1,3 @@
+core/activity_open_xact	0.1	quiet
+core/f2_hot_shard_combiner_fault	1.5
+core/f2_lock_order_and_cancel	0.2	quiet

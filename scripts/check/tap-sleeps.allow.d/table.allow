@@ -1,0 +1,7 @@
+table/async_promote.pl	3
+table/bulk_groups.pl	1
+table/defrag.pl	1
+table/defrag_scans_durable.sh	4
+table/f2/tier_col_delta.sh	1
+table/f2/tier_commit_col_delta.sh	2
+table/writepath.pl	1

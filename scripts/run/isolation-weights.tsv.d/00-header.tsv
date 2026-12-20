@@ -1,0 +1,2 @@
+# Seconds of each isolation spec, the mean of 5 runs on F2 and 5 on F1 with 4 jobs (scripts/run/isolation.sh packs --slice and --jobs by them, longest first; a spec not listed counts 1 s).
+# quiet: the spec reads a state of the whole cluster (the xmin of a snapshot, the coarse row locks and prepared transactions of the sift_table row lock table) and fails while the specs of the other databases hold transactions open; it runs alone.

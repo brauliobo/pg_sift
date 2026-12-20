@@ -10,6 +10,7 @@ FORMAT=${SIFT_FORMAT:-2}
 [[ $FORMAT == [12] ]] || { echo "ci: SIFT_FORMAT is 2 (default) or 1, not '$FORMAT'" >&2; exit 2; }
 export SIFT_FORMAT=$FORMAT
 FORMAT_NAME=$([[ $FORMAT == 1 ]] && echo f1 || echo f2)
+source "$REPO/scripts/lib/fragments.sh"
 declare -A FORMAT1_SKIP=()
 FORMAT1_SKIP_PREFIXES=()
 if [[ $FORMAT == 1 ]]; then
@@ -19,7 +20,7 @@ if [[ $FORMAT == 1 ]]; then
 			if [[ $name == *'*' ]]; then FORMAT1_SKIP_PREFIXES+=("${name%\*}")
 			else FORMAT1_SKIP[$name]=1; fi
 		done
-	done <"$REPO/scripts/ci/format1-skip.txt"
+	done < <(frag_cat "$REPO/scripts/ci/format1-skip.txt")
 fi
 format1_skips() {
 	local prefix

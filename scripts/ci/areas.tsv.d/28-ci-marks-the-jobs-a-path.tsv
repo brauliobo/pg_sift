@@ -1,0 +1,1 @@
+# {ci} marks the jobs a path can break but not slow: the tests are not built into the extension, and the SiftAgg code is not on the path of the storage cases

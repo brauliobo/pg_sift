@@ -1,0 +1,1 @@
+# The areas of scripts/perf/gate.py: `scripts/perf/selector.py` reads this map as `ci.sh affected` does and gives each changed path the canaries and the slice of scripts/run/plangate.sh of the area it can move.

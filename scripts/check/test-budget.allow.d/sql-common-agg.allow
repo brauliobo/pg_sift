@@ -1,0 +1,3 @@
+sql	common/sql/agg/generic_plan_shapes.sql	1	predates the budget of test/README.md
+sql	common/sql/agg/group/cost_keys_lookup.sql	1	predates the budget of test/README.md
+sql	common/sql/agg/scope/sublink.sql	1	predates the budget of test/README.md

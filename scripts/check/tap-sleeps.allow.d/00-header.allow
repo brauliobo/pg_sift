@@ -1,0 +1,6 @@
+# The number of sleeps of 0.5 s or more (shell/perl sleep or executable SQL pg_sleep) each
+# test under test/t has today (scripts/check/tap-sleeps.sh): a window in which nothing may
+# happen, a session held open, a clock the product waits on. FILE<TAB>COUNT.
+# Counts may only go down; stale or slack rows fail. Wait on observable state with wait_for
+# / sess_wait (test/t/lib/common.bash), tap_tx_hold (test/t/lib/conc.bash), or
+# poll_query_until (perl), or mark a product observation window with `# sleep-ok: <reason>`.

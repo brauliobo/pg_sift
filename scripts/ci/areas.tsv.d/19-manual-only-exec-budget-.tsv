@@ -1,0 +1,2 @@
+# manual-only: exec-budget requires perf stat -e instructions:u (unavailable on hosted runners)
+^(scripts/run/exec-budget\.sh|bench/steps/cases\.sh|bench/steps/cases/.*|test/plan/execution\.tsv)$	-

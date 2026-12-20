@@ -220,14 +220,15 @@ load_format1_skip() {
 	FORMAT1_SKIP_LOADED=1
 	local name
 	local -a names=()
-	[[ -f $REPO/scripts/ci/format1-skip.txt ]] || return 0
+	source "$REPO/scripts/lib/fragments.sh"
+	[[ -f $REPO/scripts/ci/format1-skip.txt || -d $REPO/scripts/ci/format1-skip.txt.d ]] || return 0
 	while read -ra names; do
 		[[ ${names[0]:-#} != '#'* ]] || continue
 		for name in ${names[@]+"${names[@]}"}; do
 			if [[ $name == *'*' ]]; then FORMAT1_SKIP_PREFIXES+=("${name%\*}")
 			else FORMAT1_SKIP[$name]=1; fi
 		done
-	done <"$REPO/scripts/ci/format1-skip.txt"
+	done < <(frag_cat "$REPO/scripts/ci/format1-skip.txt")
 }
 format1_skips() {
 	local prefix

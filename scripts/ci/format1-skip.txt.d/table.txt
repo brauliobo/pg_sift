@@ -1,0 +1,14 @@
+installcheck-table/options_unapplied installcheck-table/paths installcheck-table/wide_dict_limit
+installcheck-table/bitmap_lazy installcheck-table/bulk/groups installcheck-table/bulk/parallel
+installcheck-table/bulk/runs installcheck-table/defrag_order installcheck-table/key_order installcheck-table/limits
+installcheck-table/lists_runs installcheck-table/limits_lowered installcheck-table/maintain
+installcheck-table/paths_f1 installcheck-table/paths_notice installcheck-table/preagg/basic
+installcheck-table/preagg/calendar installcheck-table/preagg/minmax installcheck-table/rewrite
+installcheck-table/scroll installcheck-table/space installcheck-table/tomb/legacy_header
+installcheck-table/vacuum/batches installcheck-table/vacuum/dead_span installcheck-table/vacuum/page_rows
+installcheck-table/vblocks installcheck-table/verify_frozen installcheck-table/wide installcheck-table/wide_rows
+tap-shell-table/rowlock_uniq_conc
+tap-shell-table/tomb_fault tap-shell-table/vm_shrink
+installcheck-table/rewrite_ddl_staged_rows
+installcheck-table/nonsuper_ddl installcheck-table/partitions
+tap-shell-table/vacuum_unsettled_deleter tap-shell-table/vm

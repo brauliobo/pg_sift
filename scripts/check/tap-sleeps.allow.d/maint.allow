@@ -1,0 +1,3 @@
+maint/dynamic_idle_cpu.sh	1
+maint/pacer_cores.sh	1
+maint/shm_mem_bgworker_scale.sh	1

@@ -1,0 +1,4 @@
+compat/format_20_21_crash.sh	1
+compat/format_21_standby.sh	1
+compat/upgrade/basic.sh	2
+compat/upgrade/path.sh	1

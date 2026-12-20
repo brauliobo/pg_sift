@@ -1,0 +1,61 @@
+col/auto_merge	0.8
+col/build_progress	0.3
+col/conn/ddl	0.4	quiet
+col/conn/found	0.1
+col/conn/inserted	0.0	quiet
+col/conn/journal_cache	0.1	quiet
+col/conn/lock	0.1
+col/f2/check_blocks_and_scope_cas	0.2	quiet
+col/f2/compact_snapshot	1.0	quiet
+col/f2/cursor_hold_compact_vacuum	1.8
+col/f2/delete_after_two_moves	0.3	quiet
+col/f2/derived_concurrent_mvcc	1.0	quiet
+col/f2/derived_list_lock_order	0.3
+col/f2/derived_preagg_snapshot	0.3
+col/f2/derived_scope_live_delta	0.2
+col/f2/preagg_table_snapshot	3.5
+col/f2/proj_compact_rest_snapshot	0.5
+col/f2/proj_ddl_locks	0.1
+col/f2/reindex_conc_dml	0.3
+col/f2/scope_cow_mvcc	3.9	quiet
+col/f2/scope_vacuum_reclaim_pinned	1.0	quiet
+col/f2/ssi_proj_dv	0.3	quiet
+col/f2/ssi_scans	0.8
+col/f2/ssi_table_agg	0.1
+col/f2/stage_rollback_commit	0.0
+col/f2/track_alter_writers	0.2
+col/f2/update_cow_pinned_horizon	0.8	quiet
+col/f2/vacuum_vm_agg_snapshot	0.1
+col/fold_marks	0.3	quiet
+col/key_cut_merge_lock	2.2
+col/merge_keys	0.7	quiet
+col/parent_lock_queue	0.2
+col/proj_concurrent_dml	0.6
+col/refresh	0.5	quiet
+col/reindex_readers	0.1
+col/scope/alter_deadlock	0.2
+col/scope/keystore_lock_order	0.2
+col/scope/multi_scope_lock_order	0.1
+col/scope/pairs_writer_order	0.2
+col/scope/par_edits	0.7
+col/scope/read_directory	0.1
+col/scope/start_lock_order	0.2
+col/scope/twohop_snapshot	0.1
+col/scope/verify_snapshot	0.2
+col/ssi_scan_shapes	0.2
+col/topn_parallel	0.2
+col/track/alter_deadlock	0.2
+col/track/convert_drop	0.1
+col/track/deferred_constraint_savepoint	0.2
+col/track/drop_lock	0.1
+col/track/own_baseline	0.4
+col/track/rowkey_alter_deadlock	0.2
+col/track/unchanged_savepoint_truncate	0.1
+col/unique_concurrent	0.2
+col/unique_shm	2.7
+col/unique_shm_sweep	1.0	quiet
+col/unique_subxact_race	0.1
+col/f1_cic_concurrent_dml	3.7
+col/wbuf/batch	0.1
+col/wbuf/order	0.2	quiet
+col/wbuf/version	0.5	quiet

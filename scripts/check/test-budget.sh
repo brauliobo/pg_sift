@@ -54,6 +54,7 @@ sites() {
 }
 
 # verify DIR ALLOW: the problems, one a line
+source "$(dirname "$0")/../lib/fragments.sh"
 verify() {
 	awk -F'\t' '
 		NR == FNR { if ($0 !~ /^#/ && NF) { have[$1 "\t" $2] = $3; if ($4 == "") print "scripts/check/test-budget.allow: " $1 " " $2 " has no reason" } ; next }
@@ -67,7 +68,7 @@ verify() {
 			     : kind == "sql" ? "generate_series above 50000 rows with no comment that says why the test needs them: use a smaller table with the sift.test_* knobs, or say in a comment what the size proves" \
 			     : "SLOW_REGRESS grew: a regress test that is a job of its own is a test to make small, not to list"
 			return (kind == "slow" ? "scripts/ci/weights.sh: " : "test/" (name ~ /^common\// ? "" : kind "/") name ": ") n " site(s), " allowed + 0 " allowed: " what }
-	' "$2" <(sites "$1" | LC_ALL=C sort)
+	' <(frag_cat "$2") <(sites "$1" | LC_ALL=C sort)
 }
 
 if [[ ${1:-} == --selftest ]]; then
@@ -121,4 +122,4 @@ if [[ ${1:-} == --list ]]; then
 fi
 out=$(verify . scripts/check/test-budget.allow)
 [[ -z $out ]] || { echo "$out"; exit 1; }
-echo "check-test-budget: ok, $(grep -vc '^#' scripts/check/test-budget.allow) listed sites, none new"
+echo "check-test-budget: ok, $(frag_cat scripts/check/test-budget.allow | grep -vc '^#') listed sites, none new"

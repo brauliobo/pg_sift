@@ -1,0 +1,12 @@
+sql	bm25/and_many_terms.sql	1	predates the budget of test/README.md
+sql	bm25/negation_dml_score.sql	1	predates the budget of test/README.md
+sql	bm25/build/memory.sql	1	predates the budget of test/README.md
+sql	bm25/dirty_query.sql	1	predates the budget of test/README.md
+sql	bm25/edge_documents.sql	2	predates the budget of test/README.md
+sql	bm25/edge_queries.sql	1	predates the budget of test/README.md
+sql	bm25/fuzzy_seek.sql	1	predates the budget of test/README.md
+sql	bm25/parallel/build.sql	1	predates the budget of test/README.md
+sql	bm25/query/dos.sql	1	predates the budget of test/README.md
+sql	bm25/rank/page_live.sql	1	predates the budget of test/README.md
+sql	bm25/rank/scan.sql	1	predates the budget of test/README.md
+sql	bm25/vacuum/truncate.sql	2	predates the budget of test/README.md

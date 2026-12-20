@@ -1,0 +1,2 @@
+# job	PostgreSQL 17 lane seconds	18	19	arm64 (18): medians of passing Format 2 jobs from runs 49917229723 49415199676 49219724989 with warm old-lib timings from 49917229723 (installcheck-batch* computed from regress-times.tsv)
+# hardened runs as its own GHA workflow job; kept for local/selftest shard planning.

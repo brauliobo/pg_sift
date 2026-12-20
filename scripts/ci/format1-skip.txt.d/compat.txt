@@ -1,0 +1,8 @@
+installcheck-compat/format_f1_f2
+installcheck-compat/f1/scan_cache installcheck-compat/f1/scan_dict_memory installcheck-compat/f1/table_rewrite
+installcheck-compat/f1/tomb_work_mem installcheck-compat/f1/track_reindex installcheck-compat/f1/vacuum_cap
+installcheck-compat/f1/mixed_part_rows installcheck-compat/f1/upgrade_empty
+tap-compat/*
+tap-shell-compat/pg_upgrade/* tap-shell-compat/upgrade/* tap-shell-agg/viability_gate tap-shell-core/storage_bpr
+tap-shell-compat/2x_fixture tap-shell-compat/30_fixture tap-shell-compat/31_column tap-shell-compat/matrix
+tap-shell-compat/old_lib_refusal-* tap-shell-compat/patch_chain

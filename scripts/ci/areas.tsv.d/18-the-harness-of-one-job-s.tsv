@@ -1,0 +1,15 @@
+# the harness of one job selects the jobs that run it (`scripts/ci.sh --selftest` fails when it misses one)
+^scripts/run/difftest\.sh$	^difftest(-mutants(-[123])?|-nopos|-[1-4])?$
+^scripts/run/coldiff\.sh$	^(difftest-col|coverage)
+^scripts/run/colsoak\.sh$	^soak-col$
+^scripts/run/soak\.sh$	^soak(-gin)?$
+^scripts/run/fuzz\.sh$	^fuzz$
+^(tools/|scripts/check/tools-build\.sh$)	^tools-build$
+^scripts/run/coverage\.sh$	^(coverage|difftest-col)
+^scripts/run/hardened\.sh$	^hardened$
+^scripts/build/isa\.sh$	^isa-baseline$
+^scripts/release/library\.sh$	^release-library-regress(-[12])?$
+^scripts/run/isolation(\.sh|-weights\.tsv)$	^isolation
+^scripts/run/plangate\.sh$	^plan-gate
+^(test/perf_f2/|scripts/run/f2-perf-gate\.sh$)	^f2-perf-gate$|{ci}
+^scripts/fast-gate\.sh$	^(fast-gate-|compat-f1-fast-gate$)

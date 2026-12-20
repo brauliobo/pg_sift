@@ -1,0 +1,1 @@
+# (no grouped query, no table source scan; the aggregate cases read the table through it), so the aggregate stack above it is correctness-only for the gate.

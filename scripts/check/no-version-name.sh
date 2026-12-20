@@ -5,7 +5,7 @@ hits() {
 	LC_ALL=C perl -ne '
 		my ($path, $line, $text) = split /\0/, $_, 3;
 		my $candidate = $text;
-		$path = "src/$1" if $path eq "test/mem/owners.tsv" && $text =~ /^([^\t]+)\t/;
+		$path = "src/$1" if $path =~ m{^test/mem/owners\.tsv(?:\.d/|$)} && $text =~ /^([^\t]+)\t/;
 		$candidate =~ s/\bipv6\b|v[16][0-9]|\@v[16]\b|\bv[16]\.[0-9]|\bv5_to_v6\b/ /ig;
 		$candidate =~ s/\b(?:PG_FUNCTION_INFO_V1|preagg_v1|baseline\s+v1)\b/ /ig;
 		$candidate =~ s/\bdir_v1\b/ /g if $path =~ m{^(?:src/col/f2/l0|test/unit/col/f2)/shard_dir\.[ch]$};

@@ -1,0 +1,52 @@
+table/backpressure	0.8
+table/bigtx	3.1
+table/bm25_invalidate	0.1	quiet
+table/bulk_groups	0.6
+table/concurrency	0.2
+table/f2/autottl_rr	0.1
+table/f2/col_delta_compact_snapshot	0.5
+table/f2/col_delta_dir	1.4
+table/f2/col_delta_epq	0.2
+table/f2/col_delta_foreign_si	0.5
+table/f2/col_delta_long_chain	0.2
+table/f2/col_delta_rollback	0.4
+table/f2/dirty_delete_escalated	0.1
+table/f2/drop_parts_rr	0.1
+table/f2/lock_esc	42.3
+table/f2/lock_esc_col_delta_epq	1.9
+table/f2/lock_esc_held_max	0.5
+table/f2/lock_esc_savepoint_2pc	3.9
+table/f2/lock_esc_shared	1.5
+table/f2/lock_many_rels	0.4	quiet
+table/f2/mvcc_snapshot_aba	0.0
+table/f2/onconflict_dirty	0.1
+table/f2/pk_concurrent	0.1
+table/f2/prepare_failed_shared	0.1	quiet
+table/f2/prepared_overflow_reap	2.0	quiet
+table/f2/key_change_col_delta	0.1
+table/f2/key_share_cic	0.1
+table/f2/returning_after_row_wait	0.3
+table/f2/speculative_abort_2pc_ssi	0.1
+table/f2/speculative_ssi	0.0
+table/f2/ssi_col_delta_attnum_bloom	0.6
+table/f2/ssi_col_delta_maps	0.4
+table/f2/ssi_delvec	0.1
+table/f2/ssi_pk_skew	0.2
+table/f2/ssi_scan_caches	0.6	quiet
+table/f2/stale_part_commit	0.4	quiet
+table/f2/subxact_overflow_col_delta_2pc	0.1
+table/f2/sysattr_overflow	0.2	quiet
+table/fetch_past_dir	2.4
+table/maintain	2.0	quiet
+table/par_scan	0.6
+table/preagg	3.3
+table/preagg_calendar	6.1
+table/scan_private	2.6
+table/ssi_pk_skew	0.2
+table/sysattr	0.0	quiet
+table/sysattr_groups	1.3	quiet
+table/tomb_follow	0.3
+table/topn	4.3
+table/vacuum_promoted	0.3
+table/wbuf_promote	0.3
+table/writepath	10.3

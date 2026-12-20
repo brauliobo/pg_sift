@@ -32,9 +32,10 @@ SPECS=("$@")
 (( ${#SPECS[@]} )) || mapfile -t SPECS < <(cd "$REPO/test/isolation/specs" && find . -name '*.spec' | sed 's|^\./||; s|\.spec$||' | LC_ALL=C sort)
 
 # pack N: the specs on stdin as "bin<TAB>spec", bin 1..N: the longest first, each into the bin that holds the fewest seconds so far (the lowest on a tie)
+source "$REPO/scripts/lib/fragments.sh"
 WEIGHTS=$REPO/scripts/run/isolation-weights.tsv
 pack() {
-	awk 'FNR == NR { if ($1 !~ /^#/) w[$1] = $2; next } { print ($0 in w ? w[$0] : 1), $0 }' "$WEIGHTS" - | LC_ALL=C sort -k1,1nr -k2,2 |
+	awk 'FNR == NR { if ($1 !~ /^#/) w[$1] = $2; next } { print ($0 in w ? w[$0] : 1), $0 }' <(frag_cat "$WEIGHTS") - | LC_ALL=C sort -k1,1nr -k2,2 |
 		awk -v n="$1" '{ b = 1; for (i = 2; i <= n; i++) if (load[i] < load[b]) b = i; load[b] += $1; print b "\t" $2 }'
 }
 mapfile -t SPECS < <(printf '%s\n' "${SPECS[@]}" | pack "${SLICE#*/}" | awk -F'\t' -v k="${SLICE%/*}" '$1 == k { print $2 }')

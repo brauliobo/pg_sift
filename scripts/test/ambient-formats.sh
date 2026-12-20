@@ -203,9 +203,11 @@ if extra:
 
 
 def parse_skip_file(path):
+    sys.path.insert(0, str(repo / "scripts/lib"))
+    from fragments import read_fragments
     exact = set()
     prefixes = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in read_fragments(path).splitlines():
         line = line.split("#", 1)[0].strip()
         if not line:
             continue

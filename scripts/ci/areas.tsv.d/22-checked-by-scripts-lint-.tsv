@@ -1,0 +1,6 @@
+# checked by scripts/lint.sh (memory), which runs on every PR and push
+^test/mem/owners\.tsv(\.d/.*)?$	-
+^scripts/mem/rss-peak\.py$	^tap-shell-(col/f2/stream_budget)$
+^test/t/(crash_scenarios\.bash|lib/crash_scenarios\.bash|fault_matrix\.tsv)$|^(test/t/fault/matrix\.tsv)$	^tap-shell-(fault/.*|col/crash_matrix)|{ci}
+^scripts/compat/(old-lib\.sh$|old-cache\.sh$|old-lib-patches/)	^tap-shell-compat/old_lib_refusal-[0-9]+$
+^(bench/scaling/|scripts/run/scaling-gate\.sh$)	^tap-shell-(core/scaling_slope)$

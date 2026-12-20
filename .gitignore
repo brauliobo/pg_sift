@@ -3,6 +3,13 @@
 *.bc
 *.a
 *.d
+!scripts/ci/areas.tsv.d/
+!scripts/check/tap-sleeps.allow.d/
+!scripts/check/test-budget.allow.d/
+!scripts/run/isolation-weights.tsv.d/
+!scripts/ci/weights-quick.tsv.d/
+!test/mem/owners.tsv.d/
+!scripts/ci/format1-skip.txt.d/
 *.log
 *.swp
 *~

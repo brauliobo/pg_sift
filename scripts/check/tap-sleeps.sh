@@ -61,16 +61,19 @@ def scan_tree(base):
 
 
 def load_allow(path):
+    sys.path.insert(0, os.path.join(root, 'scripts/lib'))
+    from fragments import fragment_paths
     allow = {}
-    with open(path, encoding='utf-8') as fh:
-        for lineno, raw in enumerate(fh, 1):
-            line = raw.strip()
-            if not line or line.startswith('#'):
-                continue
-            parts = line.split('\t')
-            if len(parts) != 2 or not parts[1].isdigit():
-                raise ValueError(f'{path}:{lineno}: expected FILE<TAB>COUNT, got {raw!r}')
-            allow[parts[0]] = int(parts[1])
+    for fp in fragment_paths(path):
+        with open(fp, encoding='utf-8') as fh:
+            for lineno, raw in enumerate(fh, 1):
+                line = raw.strip()
+                if not line or line.startswith('#'):
+                    continue
+                parts = line.split('\t')
+                if len(parts) != 2 or not parts[1].isdigit():
+                    raise ValueError(f'{fp}:{lineno}: expected FILE<TAB>COUNT, got {raw!r}')
+                allow[parts[0]] = int(parts[1])
     return allow
 
 

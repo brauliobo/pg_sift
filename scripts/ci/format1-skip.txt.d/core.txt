@@ -1,0 +1,9 @@
+release-library-regress hardened isa-baseline tools-build format-isolation regress-batch difftest-col-selftest
+fast-gate-release fast-gate-assert*
+perf-gate-*
+installcheck-core/maint_covered_fastpath
+compat-f1-fast-gate
+difftest difftest-bm25 difftest-mutants difftest-nopos
+installcheck-core/lease_retired_eviction
+tap-shell-core/shm_tid_dyn_overflow
+difftest-col difftest-col-tbl f2-perf-gate installcheck-agg/hybrid/partial_preds installcheck-agg/hybrid/wide_keep_row installcheck-agg/hybrid/rescan_table

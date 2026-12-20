@@ -1,0 +1,7 @@
+# the column format constants (the minor a build writes): the upgrade tests state the formats they expect
+^src/col/col\.h$	^tap-shell-(compat/upgrade/check|core/extension_lifecycle)$
+^src/agg/	{agg}|{any}|gh:replication|gh:f1
+^src/agg/	{col}|{tbl}|{ci}
+^src/table/	{tbl}|{any}|gh:replication|gh:f1
+^src/portable[^/]*\.list$	{bm25}|{col}|{dec}|{any}|gh:sqlite|gh:mariadb
+^src/pg-only\.list$	-

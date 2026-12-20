@@ -1,0 +1,1 @@
+=search	^installcheck-(col/search|table/bm25|table/bm25_point_fetch)

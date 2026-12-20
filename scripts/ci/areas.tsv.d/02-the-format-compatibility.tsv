@@ -1,0 +1,1 @@
+# the format compatibility tiers: Format 1 beside the default Format 2.0, and the upgrade from a v5 cluster (scripts/ci/jobs.sh, format_checks)

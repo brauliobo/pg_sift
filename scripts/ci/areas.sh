@@ -2,6 +2,7 @@
 # Shared dependency-map owner: Bash ERE, exact known groups and captures 1..3.
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 AREAS_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+source "$AREAS_DIR/../lib/fragments.sh"
 declare -A GROUP
 ROWS=() FAST_ROWS=()
 areas_load() {
@@ -12,7 +13,7 @@ areas_load() {
 		if [[ $k == =* ]]; then GROUP[${k#=}]=$v
 		elif [[ $v == fast:* ]]; then FAST_ROWS+=("$k"$'\t'"${v#fast:}")   # only the fast tier of a pull request reads these rows
 		else ROWS+=("$k"$'\t'"$v"); fi
-	done <"$1"
+	done < <(frag_cat "$1")
 }
 areas_match() {
 	local rc

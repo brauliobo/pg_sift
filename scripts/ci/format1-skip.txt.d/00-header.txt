@@ -1,0 +1,93 @@
+# Format 1 skips jobs already covered by the Format 2 plan. Use exact job names or a trailing * for a prefix.
+# Jobs that build an older release are also skipped (scripts/ci/needs.sh).
+
+# the library users get has no sift.test_create_format1, and the builds and static checks do not change with the format
+
+# the canaries of the release library, which only creates Format 2.0
+
+# Format 2.0 and BM25 suites (BM25 is independent of the column/table format setting; all F2 tests run in the Format 2 plan)
+
+# Native table paths, scopes, unique column indexes and virtual visibility maps are unavailable in Format 1.
+
+# Format 1 has no Sift Window path for these window cases.
+
+# Format 1 does not use the frozen row and compute-thread plans asserted by this test.
+
+# the regression tests of Format 2.0 itself, and the ones of Format 1 that set the format by themselves (they run the same on both runs)
+
+# the Format 1 storage tests (write buffer, key cuts, merges, tombstone log, dictionaries, connections, builds) that set the format by themselves
+
+# the upgrade and compatibility tests (a golden v5 cluster, pg_upgrade, the dump and restore)
+# Standalone sift_scope parallel disjoint-span scheduling test is Format 2 only.
+
+# the shell tests that set the format by themselves (they run the same on both runs)
+
+# The fast gate selects Format 1 explicitly in the Format 2 plan.
+
+# Differential tests whose indexes are independent of the format setting.
+
+# Tests previously matched by an existing SQL name prefix.
+
+# The two-hop scaling fixture exceeds the Format 1 scope multiplicity limit.
+
+# The storage parity test uses sketches and projections, which require Format 2.
+
+# Shredded paths, scope summaries, native table options and shared Format 2 dictionaries.
+
+# Dual parity tests assert Format 2 paths on both heap indexes and native tables.
+
+# Format 2 planner assertions for parallel row scans, WITH TIES, joins and ordered-set spills.
+
+# Format 2.0 core SHM/lease tests (Batch 12A).
+
+# Format 1 prices its scope arm above the single arm and the plain join: these plan-choice tests assert the Format 2 scope reads.
+# The guard of deletes the index did not hear is a test of the Format 2 scope summary.
+# A clean read of a scope of two paths that reads the summary alone, and the coverage it reports, is a test of the Format 2 scope summary.
+# These fixtures select their format explicitly and run in the Format 2 plan.
+# The held errors of a read of a row of tests (SiftJsonbOps.tests_raise_in_groups) and the shredded recordset mappings are Format 2 capabilities.
+# Format 1 prices the equality-and-bounds join above the stock plan; the parity is the same, the scan it asserts is Format 2
+# The end-to-end OLAP suite builds a scope, a BM25 index and native tables on one fixture, and asserts the Format 2 plans of each phase.
+# SEC_PREAGG cubes answering FILTER, date_trunc and grouping sets are a Format 2 capability.
+# Template costing and 0-open partition pruning test Format 2 plans.
+# Two-level lateral CTE suite asserts Format 2 Scope Route plans.
+# Derived sift_preagg / sift_proj and Format 2 cross-arm fusion tests.
+# Format 2 derived sift_preagg, Sift Window, streamed-arm and columnar scan-prune tests.
+# Format 2 shared parallel preagg, spine probe reuse and companion payload tests.
+# Format 2 cohort deferral, paired shared scan, arm eligibility, and multi-cohort tests.
+# Format 2 derived sift_preagg tests.
+# Format 2 streamed multi-arm tests.
+# Format 2 scope fan-out and run-based membership test.
+# Format 2 scope projection and entity-month efficiency gates.
+# Benchmark regression tests (Format 2 only).
+# Format 2 distinct rewrite & day->month calendar refinement.
+# Synthetic rollup qualification suite (Format 2 derived sift_preagg).
+# Format 2 derived sift_preagg refresh MVCC digest reuse test.
+# Format 2 derived sift_scope partial-window conditional COUNT(DISTINCT) tests.
+# Format 2 derived sift_preagg per_fact rollup cell storage test.
+# Format 1 has different scope-eval counts in rollup_lateral_gate expected output.
+# Uses Format 2 preagg='off' relopt.
+# Format 2 raw pull disjoint SSP_RANGE_LIST pruning and sibling reader fusion tests.
+# Format 2 proven-empty unnest intersection and derived sift_preagg parameter rebind tests.
+# Per-measure FILTER provenance and hybrid stored + residual preagg binding (Format 2 derived sift_preagg).
+# Normalized conditional CASE aggregate binding against Format 2 derived sift_preagg.
+# Normalized nullable measure binding against Format 2 derived sift_preagg.
+# Per-granule proven-TRUE FILTER decode elision (Format 2 derived sift_preagg).
+# Per-granule proven-TRUE FILTER decode elision with frozen-group row spill (Format 2 / sift_table).
+# Bounded outer key-relation membership pushdown into grouped window queries (Format 2 derived sift_preagg).
+# HAVING-implied shared aggregate FILTER pushdown (Format 2 derived sift_preagg).
+# Inverse half-open time-expression bounds with Format 2 derived sift_preagg.
+# Proven-idempotent builtin integer MIN/MAX(DISTINCT) normalization against Format 2 derived sift_preagg.
+# Wide UNION ALL scalar-aggregate bucket rewrite costed against Format 2 sift_col.
+# Format 2 map-expansion OR disjunction and PARAM_EXEC InitPlan key-restriction extraction.
+# Format 2 scalar OR disjunction overlapping IN-list zone selection.
+# Format 2 derived sift_preagg catalog-level candidate pruning and sweep-resistant header cache tests.
+# Format 2 derived sift_preagg binding for runtime PARAM_EXEC array predicates in map expansion.
+# Safe stored sift_preagg qualification for NOT IN / <> ALL exclusion predicates (Format 2 derived sift_preagg).
+# Format 2 nullable map-disjunction pre-vetting visibility filtering.
+# Per-group non-NULL presence optimization for COUNT(DISTINCT group_key) against Format 2 sift_col.
+# Format 2 map-expansion raw-cost rejection skips unused summary payloads at execution.
+# Format 2.4 preagg cell counts and pre-open partial-month calendar rejection.
+# Format 2.4 preagg partial-date and folded sparse membership pre-open cost rejection.
+# Dirty conditional derived sift_preagg parity before and after sift.maintain() (Format 2 derived sift_preagg).
+# Format 2 shredded JSONB path_exists/cast filter gating and UNION ALL collapse.
+# Format 2 derived sift_preagg hybrid monthly folding, rollup costing, ledger prebail, and calendar-grain streaming bail.

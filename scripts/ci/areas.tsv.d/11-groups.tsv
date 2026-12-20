@@ -1,0 +1,5 @@
+=fg_col	^fast-gate-col$
+=fg_sql	^fast-gate-sql$
+^src/col/	{fg_col}
+^(sql/|pg_sift[^/]*\.control$|src/core/(guc|sql/)|src/col/am/options)	{fg_sql}
+

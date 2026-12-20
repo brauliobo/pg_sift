@@ -1,0 +1,1 @@
+# Focused performance uses the groups above; shared build/SQL cover every group. {perf} marks what cannot change the extension it builds twice

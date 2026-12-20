@@ -1,0 +1,9 @@
+# the Alpine (musl) build has no GNU IFUNC: `.` (the build, src/core/) runs it; these are what only it reads
+^(scripts/(check/no-ifunc|build/musl)\.sh|packaging/docker/)	gh:musl
+^scripts/test/(regress-batch|pgtest-bisect)\.sh$	^regress-batch$
+^src/col/((f1|f2)/rel_(ops|cache)\.[ch]|f1/conn/journal_ops\.c)$	^format-isolation
+^scripts/check/format-isolation\.(py|baseline)$	^format-isolation$
+^src/(col/f2/(compact|lookup|part|vacuum)/|col/f2/tail(_plan)?\.[ch]$)	fast:^installcheck-col/compact_wa_and_lookup_carry$|{lifecycle}
+^test/t/col/f2/(tail_retry|track_frozen_trigger)\.pl$	{col}|{compat}
+^test/t/core/f1_relocated_segment\.pl$	{col}|{compat}
+

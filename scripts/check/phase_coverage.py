@@ -6,6 +6,10 @@ from pathlib import Path
 import re
 import runpy
 import subprocess
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts/lib'))
+from fragments import read_fragments  # noqa: E402
 
 LEDGER = Path('test/mem/owners.tsv')
 FUNCTIONS = runpy.run_path('scripts/check/pg-struct.py')['functions']
@@ -166,7 +170,7 @@ def check(schema, outputs, sources, list_only, read_fixture):
     for module, n in sorted(counts.items()):
         print(module, *(f'{k}={n[k]}' for k in ('discovered', 'covered', 'partial', 'missing')))
     actual = set(entries(rows))
-    prior = list(entries(LEDGER.read_text().splitlines()))
+    prior = list(entries(read_fragments(LEDGER).splitlines()))
     if len(set(prior)) != len(prior):
         errors.append(f'{LEDGER}: remove duplicate owners')
     for row in sorted(actual - set(prior)):
