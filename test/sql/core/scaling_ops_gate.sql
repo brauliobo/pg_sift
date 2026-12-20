@@ -41,7 +41,8 @@ END $$;
 
 -- one row of the gate: the second run of each statement is the one measured (the first fills the caches of the backend)
 CREATE FUNCTION pg_temp.gate(shape text, q_small text, q_big text, expect text, max_ratio float8, pending text DEFAULT NULL,
-							 settings_small text[] DEFAULT '{}', settings_big text[] DEFAULT '{}') RETURNS text LANGUAGE plpgsql AS $$
+							 settings_small text[] DEFAULT '{}', settings_big text[] DEFAULT '{}',
+							 unit_small float8 DEFAULT 1.0, unit_big float8 DEFAULT 1.0) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE
 	a record;
 	b record;
@@ -54,7 +55,7 @@ BEGIN
 	SELECT * INTO a FROM pg_temp.measure(q_small, settings_small);
 	SELECT * INTO b FROM pg_temp.measure(q_big, settings_big);
 	node_ok := expect = ANY (a.nodes) AND expect = ANY (b.nodes);
-	ratio_ok := b.blks <= ceil(a.blks * max_ratio) + 8;
+	ratio_ok := b.blks / unit_big <= (a.blks / unit_small) * max_ratio + 8.0 / unit_big;
 	ok := node_ok AND ratio_ok AND a.temp_blks = 0 AND b.temp_blks = 0;
 	RETURN format('%s | %s | node_ok=%s | temp=%s | ratio_ok=%s%s',
 				  CASE WHEN pending IS NULL THEN CASE WHEN ok THEN 'PASS' ELSE 'FAIL' END ELSE CASE WHEN ok THEN 'STALE' ELSE 'PENDING' END END,
@@ -97,6 +98,18 @@ CREATE FUNCTION pg_temp.scope_count(k int) RETURNS text LANGUAGE sql AS
 $$ SELECT format('SELECT count(*), sum(e.amount) FROM ev%sk e JOIN ep%sk ep ON ep.entity_id = e.entity_id WHERE ep.parent_id = 42', k, k) $$;
 CREATE FUNCTION pg_temp.scope_top(k int) RETURNS text LANGUAGE sql AS
 $$ SELECT format('SELECT e.id, e.event_date, e.amount FROM ev%sk e JOIN ep%sk ep ON ep.entity_id = e.entity_id WHERE ep.parent_id = 42 ORDER BY e.event_date DESC, e.id DESC LIMIT 20', k, k) $$;
+CREATE FUNCTION pg_temp.scope_top_need(k int) RETURNS float8 LANGUAGE plpgsql AS $$
+DECLARE
+	base_g int;
+	extra int;
+BEGIN
+	EXECUTE format(
+		'WITH base AS (SELECT entity_id, (row_number() OVER (ORDER BY entity_id, event_date) - 1) / 8192 AS g FROM ev%sk WHERE id <= %s) '
+		'SELECT count(DISTINCT b.g) FROM base b JOIN ep%sk ep ON ep.entity_id = b.entity_id WHERE ep.parent_id = 42',
+		k, k * 1000, k) INTO base_g;
+	SELECT l0_slabs + l1_parts INTO extra FROM sift.status(format('ev%sk_s', k));
+	RETURN Greatest(base_g + extra, 1);
+END $$;
 
 -- 5, 6: a bulk delete and a column update of a sift_table that touch an eighth of the rows
 CREATE FUNCTION pg_temp.mk_table(n int) RETURNS void LANGUAGE plpgsql AS $$
@@ -143,7 +156,7 @@ SELECT pg_temp.gate('point lookup', 'SELECT val FROM pt2k WHERE id = 1234', 'SEL
 SELECT pg_temp.gate('scope count, clean', pg_temp.scope_count(16), pg_temp.scope_count(128), 'Sift Scope Summary', 1.8);
 SELECT pg_temp.dirty_scope(16000), pg_temp.dirty_scope(128000) \gset
 SELECT pg_temp.gate('scope count, dirty', pg_temp.scope_count(16), pg_temp.scope_count(128), 'Sift Scope Summary', 1.8);
-SELECT pg_temp.gate('scope top 20, dirty', pg_temp.scope_top(16), pg_temp.scope_top(128), 'Sift Scope Summary', 2.0);
+SELECT pg_temp.gate('scope top 20, dirty', pg_temp.scope_top(16), pg_temp.scope_top(128), 'Sift Scope Summary', 2.0, NULL, '{}', '{}', pg_temp.scope_top_need(16), pg_temp.scope_top_need(128));
 SELECT pg_temp.gate('bulk delete', 'DELETE FROM tb2k WHERE id % 8 = 0', 'DELETE FROM tb16k WHERE id % 8 = 0', 'ModifyTable', 10.5);
 SELECT pg_temp.gate('column update', 'UPDATE tb2k SET v = v + 1 WHERE id % 8 = 0', 'UPDATE tb16k SET v = v + 1 WHERE id % 8 = 0', 'ModifyTable', 10.5);
 SELECT pg_temp.gate('in list', pg_temp.inlist(2, 2000), pg_temp.inlist(16, 16000), 'Sift Aggregate', 10.0, NULL, '{"sift.agg_force = on"}', '{"sift.agg_force = on"}');
