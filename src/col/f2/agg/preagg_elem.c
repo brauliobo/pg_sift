@@ -824,6 +824,36 @@ sift_agg_preagg_load_range_zone(const SiftF2GranOffer *o, MemoryContext pcx, int
 	return true;
 }
 
+static bool
+range_day_pairs_distinct_ok(const SiftStarDim *dim, int64 zmin, int64 zmax,
+							const int *rpay, int nkeys)
+{
+	for (uint32 a = 0; a < dim->nrng; a++)
+	{
+		int64		lo_a,
+					hi_a;
+
+		if (!sift_star_dim_range(dim, a, &lo_a, &hi_a) || zmax < lo_a || zmin > hi_a)
+			continue;
+		for (uint32 b = a + 1; b < dim->nrng; b++)
+		{
+			int64		lo_b,
+						hi_b;
+			uint32		pair[2];
+
+			if (!sift_star_dim_range(dim, b, &lo_b, &hi_b) || zmax < lo_b || zmin > hi_b)
+				continue;
+			if (Max(Max(lo_a, lo_b), zmin) > Min(Min(hi_a, hi_b), zmax))
+				continue;
+			pair[0] = dim->rng_ord[a];
+			pair[1] = dim->rng_ord[b];
+			if (!sift_agg_preagg_range_rows_distinct_ok(dim, rpay, nkeys, pair, 2))
+				return false;
+		}
+	}
+	return true;
+}
+
 bool
 sift_agg_preagg_range_match_month(const SiftF2GranOffer *o, MemoryContext pcx, const struct SiftStarDim *dim, int range_leaf,
 								  const SiftPreaggCubeDesc *cd, int month_dim, SiftPreaggPredBind *pb, bool distinct_pay,
@@ -881,20 +911,8 @@ sift_agg_preagg_range_match_month(const SiftF2GranOffer *o, MemoryContext pcx, c
 		return false;
 	if (sift_agg_preagg_date_day_dim(cd->dim_kind[month_dim]))
 	{
-		if (distinct_pay)
-		{
-			if (z->max - z->min > 4096)
-				return false;
-			const int64 ndays = z->max - z->min + 1;
-
-			for (int64 di = 0; di < ndays; di++)
-			{
-				const int64 d = z->min + di;
-
-				if (!span_cell_matches(dim, d, d, true, rpay, nkeys, *match_rows, nmatch))
-					return false;
-			}
-		}
+		if (distinct_pay && !range_day_pairs_distinct_ok(dim, z->min, z->max, rpay, nkeys))
+			return false;
 	}
 	else
 	{

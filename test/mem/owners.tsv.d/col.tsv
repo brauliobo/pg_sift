@@ -1221,7 +1221,8 @@ col/f2/agg/preagg_dist.c	loop	sift_agg_preagg_dist_score sift_agg_preagg_elem_ce
 col/f2/agg/preagg_dist.c	loop*3	sift_agg_preagg_elem_post_vis_ok
 col/f2/agg/preagg_dist.c	loop*5	sift_agg_preagg_elem_bind_cube
 col/f2/agg/preagg_elem.c	allocate loop	sift_agg_preagg_preds_pass_or_partial
-col/f2/agg/preagg_elem.c	allocate*2 loop*4	sift_agg_preagg_range_match_month
+col/f2/agg/preagg_elem.c	loop*2	range_day_pairs_distinct_ok
+col/f2/agg/preagg_elem.c	allocate*2 loop*3	sift_agg_preagg_range_match_month
 col/f2/agg/preagg_elem.c	loop	classify_pred sift_agg_preagg_bind_nullflag_preds sift_agg_preagg_cell_preds_pass sift_agg_preagg_dim_dicts sift_agg_preagg_find_dim sift_agg_preagg_find_dist sift_agg_preagg_find_meas sift_agg_preagg_load_range_zone sift_agg_preagg_range_month_aligned sift_agg_preagg_rebind_list_dicts span_cell_matches
 col/f2/agg/preagg_elem.c	loop*2	find_partial_month_dim sift_agg_preagg_pred_on_dim sift_agg_preagg_preds_unusable_in_part_ex
 col/f2/agg/preagg_elem.c	loop*3	sift_agg_preagg_range_rows_distinct_ok
