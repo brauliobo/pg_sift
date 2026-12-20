@@ -113,7 +113,7 @@ def bindings(schema, outputs, jobs):
     return ''.join('\t'.join(row) + '\n' for row in sorted(rows))
 
 
-def check(schema, outputs, sources, list_only, read_fixture):
+def check(schema, outputs, sources, list_only, read_fixture, report=False):
     env = dict(os.environ, SIFT_CI_PG_MAJOR='18')
     for var in ('SIFT_CI_JOBS', 'SIFT_CI_AFFECTED', 'SIFT_CI_SHARD', 'SIFT_CI_SKIP', 'SIFT_FORMAT'):
         env.pop(var, None)
@@ -151,7 +151,7 @@ def check(schema, outputs, sources, list_only, read_fixture):
                     errors.append(f'{owner}: verify {call} in {phase["fixture"]}')
                 else:
                     covered.add(owner)
-        if not list_only:
+        if report and not list_only:
             print(f"{key}: {phase['case']} {phase['fixture']} missing={','.join(missing) or '-'}")
     for owner, (sites, _) in owners.items():
         if owner not in covered:
@@ -160,15 +160,16 @@ def check(schema, outputs, sources, list_only, read_fixture):
     if list_only:
         print('\n'.join(rows))
         return errors
-    counts = collections.defaultdict(collections.Counter)
-    for owner in set(owners) | declared:
-        parts = owner.split('/')
-        family = parts[1].split('_')[0]
-        module = parts[0] + '/' + family if family in ('f1', 'f2') else parts[0]
-        counts[module]['discovered'] += 1
-        counts[module]['covered' if owner in covered else 'partial' if owner in declared else 'missing'] += 1
-    for module, n in sorted(counts.items()):
-        print(module, *(f'{k}={n[k]}' for k in ('discovered', 'covered', 'partial', 'missing')))
+    if report:
+        counts = collections.defaultdict(collections.Counter)
+        for owner in set(owners) | declared:
+            parts = owner.split('/')
+            family = parts[1].split('_')[0]
+            module = parts[0] + '/' + family if family in ('f1', 'f2') else parts[0]
+            counts[module]['discovered'] += 1
+            counts[module]['covered' if owner in covered else 'partial' if owner in declared else 'missing'] += 1
+        for module, n in sorted(counts.items()):
+            print(module, *(f'{k}={n[k]}' for k in ('discovered', 'covered', 'partial', 'missing')))
     actual = set(entries(rows))
     prior = list(entries(read_fragments(LEDGER).splitlines()))
     if len(set(prior)) != len(prior):

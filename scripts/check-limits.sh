@@ -7,6 +7,7 @@
 #
 #   scripts/check-limits.sh            run all checks against the repository
 #   scripts/check-limits.sh --owners     list unresolved resource owners by source, call kinds and functions
+#   scripts/check-limits.sh --report     print per-phase and per-area coverage report
 #   scripts/check-limits.sh --selftest   run self-tests on synthetic trees
 set -euo pipefail
 
@@ -27,8 +28,8 @@ sys.path.insert(0, 'scripts/check')
 import phase_coverage
 
 MODE = sys.argv[2] if len(sys.argv) > 2 else ''
-if MODE not in ('', '--selftest', '--owners'):
-    print('usage: check-limits.sh [--selftest|--owners]', file=sys.stderr)
+if MODE not in ('', '--selftest', '--owners', '--report'):
+    print('usage: check-limits.sh [--selftest|--owners|--report]', file=sys.stderr)
     sys.exit(2)
 
 
@@ -415,7 +416,7 @@ def check_repo(root, check_tests=True):
         try:
             schema, outputs = render(registry(by_id, src_texts), by_id)
             fixture = lambda path: strip_test_comments(read(path), path)
-            errors.extend(phase_coverage.check(schema, outputs, src_texts, MODE == '--owners', fixture))
+            errors.extend(phase_coverage.check(schema, outputs, src_texts, MODE == '--owners', fixture, report=MODE == '--report'))
             for path, content in outputs.items():
                 if not os.path.exists(path) or read(path) != content:
                     errors.append(path + ': regenerate phase declarations with scripts/gen/limits.sh')
@@ -542,7 +543,34 @@ def selftest():
         errs, _, _ = check_repo(d)
         assert any('no sift_limit() caller' in e for e in errs), 'missing sift_limit not caught: %r' % (errs,)
 
+    # Failing synthetic tree prints only error lines and summary, no informational lines
+    import contextlib, io
+    with tempfile.TemporaryDirectory() as d:
+        f = dict(base_files)
+        f[core_dir + 'internal.h'] += '#define SIFT_ROGUE_MAX_CAP 99\n'
+        write_tree(d, f)
+        errs, total, hooked = check_repo(d)
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = report_result(errs, total, hooked)
+        assert rc == 1 and not out.getvalue(), 'expected quiet stdout on failure, got %r' % (out.getvalue(),)
+        lines = err.getvalue().splitlines()
+        assert any('SIFT_ROGUE_MAX_CAP' in l and l.startswith('check-limits: ') for l in lines), 'missing error: %r' % (lines,)
+        assert lines[-1] == 'check-limits: failed (1 error)', 'bad summary: %r' % (lines,)
+        assert not any('missing=' in l or 'discovered=' in l for l in lines), 'info leaked: %r' % (lines,)
+
     print('check-limits: selftest ok')
+
+
+def report_result(errs, total, hooked):
+    if errs:
+        for e in errs:
+            print('check-limits: ' + e, file=sys.stderr)
+        print('check-limits: failed (%d error%s)' % (len(errs), '' if len(errs) == 1 else 's'), file=sys.stderr)
+        return 1
+    if MODE != '--owners':
+        print('check-limits: ok, %d limits registered (%d hooked), every limit has a live caller and test coverage' % (total, hooked))
+    return 0
 
 
 if MODE == '--selftest':
@@ -554,10 +582,5 @@ if MODE == '--selftest':
 
 root = sys.argv[1]
 errs, total, hooked = check_repo(root)
-if errs:
-    for e in errs:
-        print('check-limits: ' + e, file=sys.stderr)
-    sys.exit(1)
-if MODE != '--owners':
-    print('check-limits: ok, %d limits registered (%d hooked), every limit has a live caller and test coverage' % (total, hooked))
+sys.exit(report_result(errs, total, hooked))
 PY
