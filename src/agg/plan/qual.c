@@ -6,6 +6,7 @@
 #include "postgres.h"
 
 #include "catalog/pg_operator_d.h"
+#include "datatype/timestamp.h"
 #include "miscadmin.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
@@ -14,7 +15,9 @@
 #include "optimizer/prep.h"
 #include "parser/parse_coerce.h"
 #include "rewrite/rewriteManip.h"
+#include "utils/date.h"
 #include "utils/lsyscache.h"
+#include "utils/timestamp.h"
 #include "core/opclass.h"
 
 #include "agg/agg.h"
@@ -155,6 +158,47 @@ key_column(AggPlan *p, const Expr *e, bool numeric_ok, SiftAggCol *col)
 		(p->in_filter && exprType((const Node *) e) == BOOLOID && sift_agg_plan_expr_column(p, e, col));
 }
 
+/*
+ * Normalize constant cross-type date <-> timestamp comparisons into exact same-type bounds using xtime_bound().
+ * timestamptz is left untouched here because its conversion depends on the session TimeZone (STABLE, not IMMUTABLE),
+ * so folding it at plan time would produce wrong results for cached plans executed under another TimeZone.
+ */
+static void
+normalize_xtime_compare(Oid coltype, Oid opfamily, int strat, OpExpr *q)
+{
+	const Node *r = lsecond(q->args);
+	const Const *c;
+	Oid			rtype,
+				opno;
+	int64		v = 0;
+	int			rc;
+	Const	   *nc;
+
+	if (!IsA(r, Const) || ((const Const *) r)->constisnull)
+		return;
+	c = (const Const *) r;
+	rtype = sift_base_type(c->consttype);
+	if (!((coltype == DATEOID && rtype == TIMESTAMPOID) || (coltype == TIMESTAMPOID && rtype == DATEOID)))
+		return;
+	rc = xtime_bound(coltype, rtype, c->constvalue, &strat, &v);
+	if (rc == 3)
+	{
+		strat = BTLessStrategyNumber;
+		v = coltype == DATEOID ? (int64) DATEVAL_NOBEGIN : DT_NOBEGIN;
+	}
+	else if (rc != 1)
+		return;
+	opno = get_opfamily_member(opfamily, coltype, coltype, strat);
+	if (!OidIsValid(opno))
+		return;
+	nc = coltype == DATEOID
+		? makeConst(DATEOID, -1, InvalidOid, sizeof(DateADT), DateADTGetDatum((DateADT) v), false, true)
+		: makeConst(TIMESTAMPOID, -1, InvalidOid, sizeof(Timestamp), TimestampGetDatum((Timestamp) v), false, FLOAT8PASSBYVAL);
+	q->opno = opno;
+	q->opfuncid = get_opcode(opno);
+	lsecond(q->args) = nc;
+}
+
 static Expr *
 qual_compare(AggPlan *p, OpExpr *op)
 {
@@ -184,6 +228,7 @@ qual_compare(AggPlan *p, OpExpr *op)
 		return NULL;
 	linitial(q->args) = index_var((Expr *) l, col.attno - 1);
 	q->opfuncid = get_opcode(q->opno);
+	normalize_xtime_compare(col.typid, col_opfamily(p, &col), strat, q);
 	return (Expr *) q;
 }
 
