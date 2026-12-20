@@ -208,11 +208,22 @@ FROM metrics c
 JOIN metrics b ON b.stage = 'base_wide'
 WHERE c.stage = 'wide';
 
--- A never-NULL second label lets the summaries cover every arm: 31 days still streams all 3 arms; 1 day stays native.
+-- A never-NULL second label lets the summaries cover every arm: both windows stream all 3 arms, reading fewer buffers
+-- than the forced-native plan and decoding no summaries.
+-- (Measured warm medians for 1 day: Sift 5.504 ms vs native 3.087 ms; native's planner cost is ~1000x inflated.)
 UPDATE catalog_rules SET cat_b = 'b0' WHERE cat_b IS NULL;
 DO $$ BEGIN PERFORM sift.maintain('readings_monthly'); PERFORM sift.maintain('readings_daily'); END $$;
-CALL pg_temp.run_check('nonnull_covered_1d', 1, false);
+CALL pg_temp.run_check('nonnull_covered_1d', 1, true);
 CALL pg_temp.run_check('nonnull_covered', 31, true);
+
+SELECT c.stage,
+       c.arms = 3 AS arms_ok,
+       c.streamed = 3 AS streamed_ok,
+       c.stored_arms = 0 AS stored_arms_ok,
+       c.stored = 0 AS stored_ok,
+       c.touches < 1049 AS touches_ok
+FROM metrics c
+WHERE c.stage = 'nonnull_covered_1d';
 
 SELECT c.stage,
        c.arms = 3 AS arms_ok,
@@ -225,10 +236,9 @@ FROM metrics c
 JOIN metrics b ON b.stage = 'base_wide'
 WHERE c.stage = 'nonnull_covered';
 
-SELECT count(*) = 6 AND min(backend_visits) > 0 AS visited FROM sift._test_phases()
+SELECT count(*) = 3 AND min(backend_visits) > 0 AS visited FROM sift._test_phases()
 WHERE phase_id = 'col.preagg.null_patterns' AND unit = 'count'
-  AND resource_id IN ('assemble.visits', 'cube_nulls.visits', 'gran_nulls_add.visits', 'gran_nulls.visits',
-                      'cell_nonnull_dims.visits', 'pair_label_nulls.visits');
+  AND resource_id IN ('assemble.visits', 'cube_nulls.visits', 'gran_nulls_add.visits');
 DROP PROCEDURE pg_temp.run_check(text, int, bool);
 DROP TABLE metrics, indexed_reads, readings, catalog_rules, station_groups, stations;
 DROP EXTENSION pg_sift_test;

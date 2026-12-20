@@ -107,6 +107,12 @@ core/alloc_simd.h
 core/bounds.h
 core/bounds_gen.h
 core/bounds_resources.h
+core/bounds_resources_agg.h
+core/bounds_resources_bm25.h
+core/bounds_resources_col.h
+core/bounds_resources_core.h
+core/bounds_resources_scope.h
+core/bounds_resources_table.h
 core/cachebudget.h
 core/civil.h
 core/cmp.h
