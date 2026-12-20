@@ -286,7 +286,7 @@ SiftMaintDiag sift_maint_diag(void) { return worker_capacity(sift_maint_table())
 bool sift_maint_here_available(void) { return maint_mode(sift_maint_table()) >= SIFT_MAINT_MODE_DYNAMIC; }
 
 bool sift_maint_workers_disabled(void) { return cfg.max_workers == 0; }
-bool sift_maint_async_enabled(void) { return cfg.max_workers > 0 && (!sift_worker_in_queue() || worker_ticket.session_launched || cfg.async); }
+bool sift_maint_async_enabled(void) { return cfg.max_workers > 0 && (!OidIsValid(worker_db) || worker_ticket.session_launched || cfg.async); }
 
 const char *
 sift_maint_blocker_reason(void)
