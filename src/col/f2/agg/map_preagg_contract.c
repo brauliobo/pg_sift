@@ -385,18 +385,38 @@ plan_cube_cal_aligned(const SiftAggSpec *spec, const SiftColSchema *schema,
 			break;
 		}
 	}
-	if (range_leaf < 0 || range_leaf >= schema->ncols || schema->cols[range_leaf].type != SIFT_COLT_DATE)
-		return true;
-	if (sift_agg_preagg_find_dim_kind(cd, range_leaf, SIFT_PDIM_DATE_DAY) >= 0 ||
-		sift_agg_preagg_find_dim_kind(cd, range_leaf, SIFT_PDIM_INT64) >= 0)
-		return true;
-	if (sift_agg_preagg_find_dim_kind(cd, range_leaf, SIFT_PDIM_MONTH) < 0 &&
-		sift_agg_preagg_find_dim_kind(cd, range_leaf, SIFT_PDIM_DATE_MONTH) < 0)
-		return true;
 	quals = spec->fact_quals != NIL ? spec->fact_quals : spec->indexqual;
-	ctx = (MonthAlignCtx) {.first = first,.ncols = schema->ncols,.target_leaf = range_leaf,.unaligned = false};
-	(void) expression_tree_walker((Node *) quals, month_align_walker, &ctx);
-	return !ctx.unaligned;
+	if (range_leaf >= 0)
+	{
+		if (range_leaf >= schema->ncols || schema->cols[range_leaf].type != SIFT_COLT_DATE)
+			return true;
+		if (sift_agg_preagg_find_dim_kind(cd, range_leaf, SIFT_PDIM_DATE_DAY) >= 0 ||
+			sift_agg_preagg_find_dim_kind(cd, range_leaf, SIFT_PDIM_INT64) >= 0)
+			return true;
+		if (sift_agg_preagg_find_dim_kind(cd, range_leaf, SIFT_PDIM_MONTH) < 0 &&
+			sift_agg_preagg_find_dim_kind(cd, range_leaf, SIFT_PDIM_DATE_MONTH) < 0)
+			return true;
+		ctx = (MonthAlignCtx) {.first = first,.ncols = schema->ncols,.target_leaf = range_leaf,.unaligned = false};
+		(void) expression_tree_walker((Node *) quals, month_align_walker, &ctx);
+		return !ctx.unaligned;
+	}
+	for (int i = 0; i < cd->ndims; i++)
+	{
+		const int	leaf = cd->dim_leaf[i];
+
+		if (cd->dim_kind[i] != SIFT_PDIM_MONTH && cd->dim_kind[i] != SIFT_PDIM_DATE_MONTH)
+			continue;
+		if (leaf < 0 || leaf >= schema->ncols || schema->cols[leaf].type != SIFT_COLT_DATE)
+			continue;
+		if (sift_agg_preagg_find_dim_kind(cd, leaf, SIFT_PDIM_DATE_DAY) >= 0 ||
+			sift_agg_preagg_find_dim_kind(cd, leaf, SIFT_PDIM_INT64) >= 0)
+			continue;
+		ctx = (MonthAlignCtx) {.first = first,.ncols = schema->ncols,.target_leaf = leaf,.unaligned = false};
+		(void) expression_tree_walker((Node *) quals, month_align_walker, &ctx);
+		if (ctx.unaligned)
+			return false;
+	}
+	return true;
 }
 
 static bool
