@@ -281,9 +281,9 @@ wait_cow_settled() {
 	}
 	local k=0 settled=f
 	while (( k < 32 )); do
+		sql "$cw" "SELECT pg_current_xact_id();" "SELECT sift._test_f2_reclaim('cow_idx')" >/dev/null
 		settled=$(sql "$cw" "SELECT st.struct_pending_blocks = 0 AND sp.pending_blocks = 0 FROM sift.status('cow_idx') st, sift.space('cow_idx') sp")
 		[[ "$settled" == "t" ]] && break
-		sql "$cw" "SELECT pg_current_xact_id();" "SELECT sift._test_f2_reclaim('cow_idx')" >/dev/null
 		k=$((k + 1))
 	done
 	[[ "$settled" == "t" ]] || {
