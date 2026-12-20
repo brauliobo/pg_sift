@@ -9,6 +9,6 @@ extern SiftPreaggImage *sift_preagg_images_begin(const Bitmapset *leaves, int nc
 extern bool sift_preagg_image_codes(SiftPreaggImage *images, int leaf, SiftColIn *col, int nrows,
 								   const bool *selected, bool strip_header, const SiftDictEnc *dict);
 extern bool sift_preagg_images_finish(SiftPreaggImage *images, const Bitmapset *leaves, const SiftDictEnc **dicts);
-extern bool sift_preagg_v2_remap_images(SiftPreaggBuild *b, uint32 ng, const SiftDictEnc *const *dicts);
+extern bool sift_preagg_v2_remap_images(SiftPreaggBuild *b, uint32 ng, const SiftDictEnc *const *dicts, int ndicts);
 
 #endif

@@ -621,7 +621,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 		}
 		else if (stream != NULL && complete && images_ok)
 			sec.data = sift_preagg_stream_finish(stream, remap_images, &sec.len);
-		else if (pa != NULL && (complete || by_granule) && images_ok && (images == NULL || sift_preagg_v2_remap_images(pa, g - start, dicts)))
+		else if (pa != NULL && (complete || by_granule) && images_ok && (images == NULL || sift_preagg_v2_remap_images(pa, g - start, dicts, spec->plan.ncols)))
 		{
 			if (part_partials)
 			{

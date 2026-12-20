@@ -845,7 +845,7 @@ sift_derived_list_finish(SiftDerivedListBuild *b, uint32 ng, const SiftDictEnc *
 	if (raw_sec != NULL) *raw_sec = (SiftSecInput) {0};
 	if (deps_has_refs != NULL) *deps_has_refs = false;
 	if (!b) return NULL;
-	if (!b->skip && b->pa && ng > 0 && (images == NULL || sift_preagg_v2_remap_images(b->pa, ng, images)))
+	if (!b->skip && b->pa && ng > 0 && (images == NULL || sift_preagg_v2_remap_images(b->pa, ng, images, b->ncols)))
 	{
 		SiftDerivedListHdr *h = &b->h;
 		uint32	   *rank[2];

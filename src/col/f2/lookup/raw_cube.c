@@ -525,7 +525,7 @@ sift_lookup_raw_finish(SiftLookupRawCubeBuild *rc, uint32 ng,
 	*len_out = 0;
 	if (rc == NULL || rc->skip || rc->pa == NULL || ng == 0)
 		return NULL;
-	if (images != NULL && !sift_preagg_v2_remap_images(rc->pa, ng, images))
+	if (images != NULL && !sift_preagg_v2_remap_images(rc->pa, ng, images, rc->base_ncols))
 		return NULL;
 	hdr.magic = SIFT_LOOKUP_RAW_MAGIC;
 	hdr.version = SIFT_LOOKUP_RAW_VERSION;

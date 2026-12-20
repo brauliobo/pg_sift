@@ -769,7 +769,7 @@ stream_section(SiftPreaggStream *s, const SiftDictEnc *const *images, uint64 *le
 		MemoryContextSwitchTo(old);
 		max_groups = Max(max_groups, b->first[k][1]);
 	}
-	if (images != NULL && !sift_preagg_v2_remap_images(b, 1, images))
+	if (images != NULL && !sift_preagg_v2_remap_images(b, 1, images, s->plan.ncols))
 		return NULL;
 	bytes = b->dist.len;
 	for (int k = 0; k < s->plan.ncubes; k++)

@@ -148,12 +148,13 @@ cell_cmp(const void *a, const void *b)
 }
 
 static void
-remap_cell(const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *cell, const SiftDictEnc *const *dicts,
+remap_cell(const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *cell, const SiftDictEnc *const *dicts, int ndicts,
 		   const SiftPartBuf *old, SiftPartBuf *dist)
 {
 	for (int d = 0; cell->row_count != 0 && d < cd->ndims; d++)
 	{
-		const SiftDictEnc *dict = sift_preagg_dict_dim(cd->dim_kind[d]) ? dicts[cd->dim_leaf[d]] : NULL;
+		const uint16 leaf = cd->dim_leaf[d];
+		const SiftDictEnc *dict = sift_preagg_dict_dim(cd->dim_kind[d]) && leaf < ndicts ? dicts[leaf] : NULL;
 
 		if (dict != NULL && dict->row_codes != NULL && !(cell->dim_null_mask & (1U << d)))
 			cell->keys[d] = dict->row_codes[cell->keys[d]];
@@ -171,7 +172,7 @@ remap_cell(const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *cell, const SiftDic
 	for (uint32 slot = 0; slot < sift_pag_cell_ndist(cd); slot++)
 	{
 		const uint16 leaf = cd->dist_leaf[cd->bin_meas ? slot / (SIFT_PAG_NBINS + 1) : slot];
-		const SiftDictEnc *dict = dicts[leaf];
+		const SiftDictEnc *dict = leaf < ndicts ? dicts[leaf] : NULL;
 		SiftPreaggDistRef *ref = (SiftPreaggDistRef *) sift_pag_dist(cd, cell, slot);
 		const uint8 *bytes = (const uint8 *) old->data + ref->off;
 
@@ -191,11 +192,11 @@ remap_cell(const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *cell, const SiftDic
 
 static bool
 remap_granule(const SiftPreaggCubeDesc *cd, char *cells, uint32 n, uint32 size, const SiftDictEnc *const *dicts,
-			  const SiftPartBuf *src_dist, SiftPartBuf *dist, uint64 dist_cap)
+			  int ndicts, const SiftPartBuf *src_dist, SiftPartBuf *dist, uint64 dist_cap)
 {
 	for (uint32 i = 0; i < n; i++)
 	{
-		remap_cell(cd, (SiftPreaggGroupHdr *) (cells + (uint64) i * size), dicts, src_dist, dist);
+		remap_cell(cd, (SiftPreaggGroupHdr *) (cells + (uint64) i * size), dicts, ndicts, src_dist, dist);
 		if (dist->len > dist_cap)
 			return false;
 	}
@@ -206,7 +207,7 @@ remap_granule(const SiftPreaggCubeDesc *cd, char *cells, uint32 n, uint32 size, 
 
 /* remaps the cells of cube k granule by granule, staging the sealed ones again */
 static bool
-remap_cube(SiftPreaggBuild *b, int k, uint32 ng, const SiftDictEnc *const *dicts, SiftPartBuf *dist,
+remap_cube(SiftPreaggBuild *b, int k, uint32 ng, const SiftDictEnc *const *dicts, int ndicts, SiftPartBuf *dist,
 		   uint64 dist_cap)
 {
 	const SiftPreaggCubeDesc *cd = &b->plan.cube[k];
@@ -222,7 +223,7 @@ remap_cube(SiftPreaggBuild *b, int k, uint32 ng, const SiftDictEnc *const *dicts
 		const uint32 n = first[g + 1] - first[g];
 		char	   *cells = n > 0 ? sift_preagg_build_granule_cells(b, k, g, &scratch) : NULL;
 
-		if (!remap_granule(cd, cells, n, size, dicts, &b->dist, dist, dist_cap))
+		if (!remap_granule(cd, cells, n, size, dicts, ndicts, &b->dist, dist, dist_cap))
 			return false;
 		if (g < b->sealed)
 		{
@@ -244,7 +245,7 @@ remap_cube(SiftPreaggBuild *b, int k, uint32 ng, const SiftDictEnc *const *dicts
 }
 
 bool
-sift_preagg_v2_remap_images(SiftPreaggBuild *b, uint32 ng, const SiftDictEnc *const *dicts)
+sift_preagg_v2_remap_images(SiftPreaggBuild *b, uint32 ng, const SiftDictEnc *const *dicts, int ndicts)
 {
 	SiftPartBuf dist = {0};
 	SiftPreaggBudget budget = *b->budget;
@@ -255,7 +256,7 @@ sift_preagg_v2_remap_images(SiftPreaggBuild *b, uint32 ng, const SiftDictEnc *co
 	for (int k = 0; k < b->plan.ncubes; k++)
 		cells_bytes += sift_preagg_build_cube_bytes(b, k);
 	for (int k = 0; fits && k < b->plan.ncubes; k++)
-		fits = remap_cube(b, k, ng, dicts, &dist, SIFT_PAG_AGG_CAP - cells_bytes);
+		fits = remap_cube(b, k, ng, dicts, ndicts, &dist, SIFT_PAG_AGG_CAP - cells_bytes);
 	budget.used_exempt = 0;
 	fits = fits && sift_preagg_build_fits(b, ng, &dist, -1, 0, 0) &&
 		sift_preagg_v2_exempt_fits(&budget, cells_bytes + dist.len);
