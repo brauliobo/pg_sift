@@ -232,7 +232,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `5e7584b2187b267b8c5e4c357d9a28f844b92a0caf945bc5bd65934cb0cd29fa`.
+Schema 1, `4175106ab65e408b28ed6fcecf7fea3f0ab362c07457635dc39ad217c72e4159`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -841,11 +841,14 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.granule.refresh` | `folded_matches.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/cd_stamp.c@sift_preagg_cd_folded_matches` | `col_granule/state` |
 | `col.granule.refresh` | `read.visits` | `count` | `observed` | `—` | `report` | `col/f2/part/granule_state.c@sift_granule_state_read` | `col_granule/state` |
 | `col.granule.refresh` | `serialize.visits` | `count` | `observed` | `—` | `report` | `col/f2/part/granule_state.c@sift_granule_state_serialize` | `col_granule/state` |
+| `col.granule.refresh` | `fold_idx_part_digest.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/fold_idx.c@sift_col_delta_fold_idx_part_digest` | `col_granule/state` |
+| `col.granule.refresh` | `fold_part_digest.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/fold.c@fold_part_digest` | `col_granule/state` |
 | `col.wire.build` | `exact_mask.visits` | `count` | `observed` | `—` | `report` | `col/f2/part/format.h@sift_part_desc_set_exact_mask` | `col_wire/contract` |
 | `col.wire.build` | `dv_set_meta.visits` | `count` | `observed` | `—` | `report` | `col/f2/del/delvec_write.c@dv_set_meta` | `col_wire/contract` |
 | `core.cache.point` | `amcostestimate.visits` | `count` | `observed` | `—` | `report` | `col/f2/cost.c@sift_f2_amcostestimate` | `core_cache/point` |
 | `core.cache.point` | `granule_idle.visits` | `count` | `observed` | `—` | `report` | `table/f2/gcache.c@granule_idle` | `core_cache/point` |
 | `col.preagg.compact_merge` | `interleave_side.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/hybrid.c@interleave_side` | `col_preagg/compact_merge` |
+| `col.preagg.compact_merge` | `rewrites_keep_epochs.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/hybrid.c@rewrites_keep_epochs` | `col_preagg/compact_merge` |
 | `col.preagg.compact_merge` | `serialize_dict_enc.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/merge_lookup.c@sift_merge_lookup_part_build` | `col_preagg/compact_merge` |
 | `col.preagg.compact_merge` | `derived_list_assemble.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/merge_lookup.c@sift_merge_lookup_part_build` | `col_preagg/compact_merge` |
 | `col.preagg.compact_merge` | `assemble_lineage.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_log.c@write_event_part` | `col_preagg/compact_merge` |
@@ -912,6 +915,52 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.scan.ordered` | `sort_row.visits` | `count` | `observed` | `—` | `report` | `col/f2/scan/ord_cursor.c@sort_row` | `col_scan/ordered` |
 | `col.scan.ordered` | `ord_cur_sort.visits` | `count` | `observed` | `—` | `report` | `col/f2/scan/ord_cursor.c@ord_cur_sort` | `col_scan/ordered` |
 | `col.scan.ordered` | `sort_begin.visits` | `count` | `observed` | `—` | `report` | `col/f2/scan/ret.c@sift_f2_sort_begin` | `col_scan/ordered` |
+| `scope.refresh.absorb` | `counted_bloom.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/absorb_delta.c@counted_bloom` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `f2s_diff_deltas.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/absorb_delta.c@sift_f2s_diff_deltas` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `f2s_deltas_unread.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/absorb_delta.c@deltas_unread` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `slot_entry.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/absorb_delta.c@slot_entry` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `moved_rows.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/absorb_delta.c@moved_rows` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `set_cells.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/absorbed.c@sift_scope_absorbed_set_cells` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `keep_moved.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/row_delta.c@keep_moved` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `add_leaves.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/dirty_sub.c@add_leaves` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `psub_add_many.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/repair_plan.c@sift_psub_add_many` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `f2s_moved.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/absorb.c@sift_f2s_moved` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `plain_measure.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/absorb_delta.c@plain_measure` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `countable_col.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/absorb_delta.c@countable_col` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `read_part.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/absorb_delta.c@read_part` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `f2s_absorb_deltas.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/absorb_delta.c@sift_f2s_absorb_deltas` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `plan_deltas_unread.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/absorb_delta.c@sift_f2s_plan_deltas_unread` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `scope_absorbed_add.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/absorbed.c@sift_scope_absorbed_add` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `scope_absorbed_keep.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/absorbed.c@sift_scope_absorbed_keep` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `note_edited.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/dirty.c@note_edited` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `note_owners.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/dirty.c@note_owners` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `noted_dirty.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/dirty.c@noted_dirty` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `scope_dirty_rows.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/dirty.c@sift_scope_dirty_rows` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `take_key.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/dirty.c@take_key` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `held_granules_hit.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/refresh.c@held_granules_hit` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `scope_held_granules.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/dirty.c@sift_scope_held_granules` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `scope_member_lower.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/dirty.c@sift_scope_member_lower` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `add_hit.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/absorb.c@add_hit` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `fresh_rows.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/absorb.c@fresh_rows` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `find_absorbed_parts.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/absorb.c@find_absorbed_parts` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `f2s_absorbed_verify.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/absorb.c@sift_f2s_absorbed_verify` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `verify_part_rows.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/absorb.c@verify_part_rows` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `with_live_row.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/absorb.c@with_live_row` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `f2s_diff_parts_with_mode.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/refresh_diff.c@sift_f2s_diff_parts_with_mode` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `maps_hold.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/lineage_handoff.c@maps_hold` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `f2s_lineage_map_holds.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/lineage_remap.c@sift_f2s_lineage_map_holds` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `f2s_lineage_plan_remap.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/lineage_remap.c@sift_f2s_lineage_plan_remap` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `f2s_absorb.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/absorb.c@sift_f2s_absorb` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `delta_part.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/row_delta.c@delta_part` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `delta_gone.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/row_delta.c@delta_gone` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `fold_granule.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/row_delta.c@fold_granule` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `delta_free.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/row_delta.c@delta_free` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `scope_keep_l2.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/row_delta.c@sift_scope_keep_l2` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `take_node.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/row_delta.c@take_node` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `scope_take_rows.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/row_delta.c@sift_scope_take_rows` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `swap_slice.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/row_delta.c@swap_slice` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `scope_free_taken.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/row_delta.c@sift_scope_free_taken` | `scope_refresh/absorb` |
+| `scope.refresh.absorb` | `scope_slice_swaps.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/row_delta.c@sift_scope_slice_swaps` | `scope_refresh/absorb` |
 | `scope.bridge.capture` | `reap_dead_builds.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/bridge.c@bridge_reap_dead_builds` | `scope_bridge/capture` |
 | `scope.bridge.capture` | `min_build_serial.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/bridge.c@bridge_min_build_serial` | `scope_bridge/capture` |
 | `scope.bridge.capture` | `bridge_begin.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/bridge.c@sift_f2s_bridge_begin` | `scope_bridge/capture` |
@@ -970,12 +1019,24 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `scope.read.overlay` | `f2s_parts_rows.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/build.c@sift_f2s_parts_rows` | `scope_read/overlay` |
 | `scope.read.overlay` | `part_runs_rows.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/build.c@part_runs_rows` | `scope_read/overlay` |
 | `scope.read.overlay` | `granule_excl_mode.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/slot.c@granule_excl_mode` | `scope_read/overlay` |
+| `scope.read.overlay` | `scope_absorbed_read.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/absorbed.c@sift_scope_absorbed_read` | `scope_read/overlay` |
+| `scope.read.overlay` | `ent_lower.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/absorbed.c@ent_lower` | `scope_read/overlay` |
+| `scope.read.overlay` | `scope_absorbed_span_rows.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/absorbed.c@sift_scope_absorbed_span_rows` | `scope_read/overlay` |
+| `scope.read.overlay` | `f2s_without_absorbed.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/absorb.c@sift_f2s_without_absorbed` | `scope_read/overlay` |
+| `scope.read.overlay` | `f2s_exclude_absorbed.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/absorb.c@sift_f2s_exclude_absorbed` | `scope_read/overlay` |
+| `scope.read.overlay` | `f2s_parts_meta.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/absorb.c@sift_f2s_parts_meta` | `scope_read/overlay` |
 | `scope.read.overlay` | `map_peak.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/replace.c@map_peak` | `scope_read/overlay` |
 | `scope.read.overlay` | `selected_rows.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/replace.c@selected_rows` | `scope_read/overlay` |
 | `scope.read.overlay` | `replace_rows.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/replace.c@replace_rows` | `scope_read/overlay` |
 | `scope.read.overlay` | `replace_part.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/replace.c@replace_part` | `scope_read/overlay` |
 | `scope.read.overlay` | `f2s_replacements.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/replace.c@sift_f2s_replacements` | `scope_read/overlay` |
 | `scope.read.overlay` | `patch_next.visits` | `count` | `observed` | `—` | `report` | `col/f2/col_delta/reader.c@delta_next` | `scope_read/overlay` |
+| `scope.read.overlay` | `read_deltas.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/absorbed.c@read_deltas` | `scope_read/overlay` |
+| `scope.read.overlay` | `delta_lower.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/absorbed.c@delta_lower` | `scope_read/overlay` |
+| `scope.read.overlay` | `f2s_patch_counted.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/absorb_delta.c@sift_f2s_patch_counted` | `scope_read/overlay` |
+| `scope.read.overlay` | `f2s_gran_counted.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/absorb_delta.c@sift_f2s_gran_counted` | `scope_read/overlay` |
+| `scope.read.overlay` | `check_part.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/absorbed.c@check_part` | `scope_read/overlay` |
+| `scope.read.overlay` | `scope_absorbed_cells.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/absorbed.c@sift_scope_absorbed_cells` | `scope_read/overlay` |
 | `scope.build.pack` | `scope_pack_small_run.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/pack_par.c@sift_scope_pack_small_run` | `scope_build/pack` |
 | `scope.pair.probe` | `spm_key_ordinal.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pairmap.c@sift_spm_key_ordinal` | `scope_pair/probe` |
 | `scope.pair.probe` | `spm_member_lower_bound.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pairmap.c@sift_spm_member_lower_bound` | `scope_pair/probe` |

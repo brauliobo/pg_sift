@@ -148,6 +148,52 @@
 	X(scope_cube_pack_put_dim_visits, scope_cube_pack, count, observed, sum, visit, "put_dim.visits", NULL, "report", "col/f2/cube/cubewire.c@put_dim", "") \
 	X(scope_cube_pack_scope_write_months_visits, scope_cube_pack, count, observed, sum, visit, "scope_write_months.visits", NULL, "report", "col/f2/cube/emit.c@sift_scope_write_months", "") \
 	X(scope_cube_pack_l1_encode_full_visits, scope_cube_pack, count, observed, sum, visit, "l1_encode_full.visits", NULL, "report", "col/f2/cube/join_coal.c@sift_l1_encode_full", "") \
+	X(scope_refresh_absorb_counted_bloom_visits, scope_refresh_absorb, count, observed, sum, visit, "counted_bloom.visits", NULL, "report", "col/f2/scope/absorb_delta.c@counted_bloom", "") \
+	X(scope_refresh_absorb_f2s_diff_deltas_visits, scope_refresh_absorb, count, observed, sum, visit, "f2s_diff_deltas.visits", NULL, "report", "col/f2/scope/absorb_delta.c@sift_f2s_diff_deltas", "") \
+	X(scope_refresh_absorb_f2s_deltas_unread_visits, scope_refresh_absorb, count, observed, sum, visit, "f2s_deltas_unread.visits", NULL, "report", "col/f2/scope/absorb_delta.c@deltas_unread", "") \
+	X(scope_refresh_absorb_slot_entry_visits, scope_refresh_absorb, count, observed, sum, visit, "slot_entry.visits", NULL, "report", "col/f2/scope/absorb_delta.c@slot_entry", "") \
+	X(scope_refresh_absorb_moved_rows_visits, scope_refresh_absorb, count, observed, sum, visit, "moved_rows.visits", NULL, "report", "col/f2/scope/absorb_delta.c@moved_rows", "") \
+	X(scope_refresh_absorb_set_cells_visits, scope_refresh_absorb, count, observed, sum, visit, "set_cells.visits", NULL, "report", "col/f2/cube/absorbed.c@sift_scope_absorbed_set_cells", "") \
+	X(scope_refresh_absorb_keep_moved_visits, scope_refresh_absorb, count, observed, sum, visit, "keep_moved.visits", NULL, "report", "col/f2/cube/row_delta.c@keep_moved", "") \
+	X(scope_refresh_absorb_add_leaves_visits, scope_refresh_absorb, count, observed, sum, visit, "add_leaves.visits", NULL, "report", "col/f2/cube/dirty_sub.c@add_leaves", "") \
+	X(scope_refresh_absorb_psub_add_many_visits, scope_refresh_absorb, count, observed, sum, visit, "psub_add_many.visits", NULL, "report", "col/f2/cube/repair_plan.c@sift_psub_add_many", "") \
+	X(scope_refresh_absorb_f2s_moved_visits, scope_refresh_absorb, count, observed, sum, visit, "f2s_moved.visits", NULL, "report", "col/f2/scope/absorb.c@sift_f2s_moved", "") \
+	X(scope_refresh_absorb_plain_measure_visits, scope_refresh_absorb, count, observed, sum, visit, "plain_measure.visits", NULL, "report", "col/f2/scope/absorb_delta.c@plain_measure", "") \
+	X(scope_refresh_absorb_countable_col_visits, scope_refresh_absorb, count, observed, sum, visit, "countable_col.visits", NULL, "report", "col/f2/scope/absorb_delta.c@countable_col", "") \
+	X(scope_refresh_absorb_read_part_visits, scope_refresh_absorb, count, observed, sum, visit, "read_part.visits", NULL, "report", "col/f2/scope/absorb_delta.c@read_part", "") \
+	X(scope_refresh_absorb_f2s_absorb_deltas_visits, scope_refresh_absorb, count, observed, sum, visit, "f2s_absorb_deltas.visits", NULL, "report", "col/f2/scope/absorb_delta.c@sift_f2s_absorb_deltas", "") \
+	X(scope_refresh_absorb_plan_deltas_unread_visits, scope_refresh_absorb, count, observed, sum, visit, "plan_deltas_unread.visits", NULL, "report", "col/f2/scope/absorb_delta.c@sift_f2s_plan_deltas_unread", "") \
+	X(scope_refresh_absorb_scope_absorbed_add_visits, scope_refresh_absorb, count, observed, sum, visit, "scope_absorbed_add.visits", NULL, "report", "col/f2/cube/absorbed.c@sift_scope_absorbed_add", "") \
+	X(scope_refresh_absorb_scope_absorbed_keep_visits, scope_refresh_absorb, count, observed, sum, visit, "scope_absorbed_keep.visits", NULL, "report", "col/f2/cube/absorbed.c@sift_scope_absorbed_keep", "") \
+	X(scope_refresh_absorb_note_edited_visits, scope_refresh_absorb, count, observed, sum, visit, "note_edited.visits", NULL, "report", "col/f2/cube/dirty.c@note_edited", "") \
+	X(scope_refresh_absorb_note_owners_visits, scope_refresh_absorb, count, observed, sum, visit, "note_owners.visits", NULL, "report", "col/f2/cube/dirty.c@note_owners", "") \
+	X(scope_refresh_absorb_noted_dirty_visits, scope_refresh_absorb, count, observed, sum, visit, "noted_dirty.visits", NULL, "report", "col/f2/cube/dirty.c@noted_dirty", "") \
+	X(scope_refresh_absorb_scope_dirty_rows_visits, scope_refresh_absorb, count, observed, sum, visit, "scope_dirty_rows.visits", NULL, "report", "col/f2/cube/dirty.c@sift_scope_dirty_rows", "") \
+	X(scope_refresh_absorb_take_key_visits, scope_refresh_absorb, count, observed, sum, visit, "take_key.visits", NULL, "report", "col/f2/cube/dirty.c@take_key", "") \
+	X(scope_refresh_absorb_held_granules_hit_visits, scope_refresh_absorb, count, observed, sum, visit, "held_granules_hit.visits", NULL, "report", "col/f2/cube/refresh.c@held_granules_hit", "") \
+	X(scope_refresh_absorb_scope_held_granules_visits, scope_refresh_absorb, count, observed, sum, visit, "scope_held_granules.visits", NULL, "report", "col/f2/cube/dirty.c@sift_scope_held_granules", "") \
+	X(scope_refresh_absorb_scope_member_lower_visits, scope_refresh_absorb, count, observed, sum, visit, "scope_member_lower.visits", NULL, "report", "col/f2/cube/dirty.c@sift_scope_member_lower", "") \
+	X(scope_refresh_absorb_add_hit_visits, scope_refresh_absorb, count, observed, sum, visit, "add_hit.visits", NULL, "report", "col/f2/scope/absorb.c@add_hit", "") \
+	X(scope_refresh_absorb_fresh_rows_visits, scope_refresh_absorb, count, observed, sum, visit, "fresh_rows.visits", NULL, "report", "col/f2/scope/absorb.c@fresh_rows", "") \
+	X(scope_refresh_absorb_find_absorbed_parts_visits, scope_refresh_absorb, count, observed, sum, visit, "find_absorbed_parts.visits", NULL, "report", "col/f2/scope/absorb.c@find_absorbed_parts", "") \
+	X(scope_refresh_absorb_f2s_absorbed_verify_visits, scope_refresh_absorb, count, observed, sum, visit, "f2s_absorbed_verify.visits", NULL, "report", "col/f2/scope/absorb.c@sift_f2s_absorbed_verify", "") \
+	X(scope_refresh_absorb_verify_part_rows_visits, scope_refresh_absorb, count, observed, sum, visit, "verify_part_rows.visits", NULL, "report", "col/f2/scope/absorb.c@verify_part_rows", "") \
+	X(scope_refresh_absorb_with_live_row_visits, scope_refresh_absorb, count, observed, sum, visit, "with_live_row.visits", NULL, "report", "col/f2/scope/absorb.c@with_live_row", "") \
+	X(scope_refresh_absorb_f2s_diff_parts_with_mode_visits, scope_refresh_absorb, count, observed, sum, visit, "f2s_diff_parts_with_mode.visits", NULL, "report", "col/f2/scope/refresh_diff.c@sift_f2s_diff_parts_with_mode", "") \
+	X(scope_refresh_absorb_maps_hold_visits, scope_refresh_absorb, count, observed, sum, visit, "maps_hold.visits", NULL, "report", "col/f2/scope/lineage_handoff.c@maps_hold", "") \
+	X(scope_refresh_absorb_f2s_lineage_map_holds_visits, scope_refresh_absorb, count, observed, sum, visit, "f2s_lineage_map_holds.visits", NULL, "report", "col/f2/scope/lineage_remap.c@sift_f2s_lineage_map_holds", "") \
+	X(scope_refresh_absorb_f2s_lineage_plan_remap_visits, scope_refresh_absorb, count, observed, sum, visit, "f2s_lineage_plan_remap.visits", NULL, "report", "col/f2/scope/lineage_remap.c@sift_f2s_lineage_plan_remap", "") \
+	X(scope_refresh_absorb_f2s_absorb_visits, scope_refresh_absorb, count, observed, sum, visit, "f2s_absorb.visits", NULL, "report", "col/f2/scope/absorb.c@sift_f2s_absorb", "") \
+	X(scope_refresh_absorb_delta_part_visits, scope_refresh_absorb, count, observed, sum, visit, "delta_part.visits", NULL, "report", "col/f2/cube/row_delta.c@delta_part", "") \
+	X(scope_refresh_absorb_delta_gone_visits, scope_refresh_absorb, count, observed, sum, visit, "delta_gone.visits", NULL, "report", "col/f2/cube/row_delta.c@delta_gone", "") \
+	X(scope_refresh_absorb_fold_granule_visits, scope_refresh_absorb, count, observed, sum, visit, "fold_granule.visits", NULL, "report", "col/f2/cube/row_delta.c@fold_granule", "") \
+	X(scope_refresh_absorb_delta_free_visits, scope_refresh_absorb, count, observed, sum, visit, "delta_free.visits", NULL, "report", "col/f2/cube/row_delta.c@delta_free", "") \
+	X(scope_refresh_absorb_scope_keep_l2_visits, scope_refresh_absorb, count, observed, sum, visit, "scope_keep_l2.visits", NULL, "report", "col/f2/cube/row_delta.c@sift_scope_keep_l2", "") \
+	X(scope_refresh_absorb_take_node_visits, scope_refresh_absorb, count, observed, sum, visit, "take_node.visits", NULL, "report", "col/f2/cube/row_delta.c@take_node", "") \
+	X(scope_refresh_absorb_scope_take_rows_visits, scope_refresh_absorb, count, observed, sum, visit, "scope_take_rows.visits", NULL, "report", "col/f2/cube/row_delta.c@sift_scope_take_rows", "") \
+	X(scope_refresh_absorb_swap_slice_visits, scope_refresh_absorb, count, observed, sum, visit, "swap_slice.visits", NULL, "report", "col/f2/cube/row_delta.c@swap_slice", "") \
+	X(scope_refresh_absorb_scope_free_taken_visits, scope_refresh_absorb, count, observed, sum, visit, "scope_free_taken.visits", NULL, "report", "col/f2/cube/row_delta.c@sift_scope_free_taken", "") \
+	X(scope_refresh_absorb_scope_slice_swaps_visits, scope_refresh_absorb, count, observed, sum, visit, "scope_slice_swaps.visits", NULL, "report", "col/f2/cube/row_delta.c@sift_scope_slice_swaps", "") \
 	X(scope_bridge_capture_reap_dead_builds_visits, scope_bridge_capture, count, observed, sum, visit, "reap_dead_builds.visits", NULL, "report", "col/f2/scope/bridge.c@bridge_reap_dead_builds", "") \
 	X(scope_bridge_capture_min_build_serial_visits, scope_bridge_capture, count, observed, sum, visit, "min_build_serial.visits", NULL, "report", "col/f2/scope/bridge.c@bridge_min_build_serial", "") \
 	X(scope_bridge_capture_bridge_begin_visits, scope_bridge_capture, count, observed, sum, visit, "bridge_begin.visits", NULL, "report", "col/f2/scope/bridge.c@sift_f2s_bridge_begin", "") \
@@ -203,13 +249,27 @@
 	X(scope_read_overlay_f2s_project_want_visits, scope_read_overlay, count, observed, sum, visit, "f2s_project_want.visits", NULL, "report", "col/f2/scope/ent.c@sift_f2s_project_want", "") \
 	X(scope_read_overlay_load_partitions_visits, scope_read_overlay, count, observed, sum, visit, "load_partitions.visits", NULL, "report", "col/f2/scope/over.c@load_partitions", "") \
 	X(scope_read_overlay_f2s_added_rows_visits, scope_read_overlay, count, observed, sum, visit, "f2s_added_rows.visits", NULL, "report", "col/f2/scope/over.c@sift_f2s_added_rows", "") \
+	X(scope_read_overlay_f2s_parts_rows_visits, scope_read_overlay, count, observed, sum, visit, "f2s_parts_rows.visits", NULL, "report", "col/f2/scope/build.c@sift_f2s_parts_rows", "") \
+	X(scope_read_overlay_part_runs_rows_visits, scope_read_overlay, count, observed, sum, visit, "part_runs_rows.visits", NULL, "report", "col/f2/scope/build.c@part_runs_rows", "") \
 	X(scope_read_overlay_granule_excl_mode_visits, scope_read_overlay, count, observed, sum, visit, "granule_excl_mode.visits", NULL, "report", "col/f2/scope/slot.c@granule_excl_mode", "") \
+	X(scope_read_overlay_scope_absorbed_read_visits, scope_read_overlay, count, observed, sum, visit, "scope_absorbed_read.visits", NULL, "report", "col/f2/cube/absorbed.c@sift_scope_absorbed_read", "") \
+	X(scope_read_overlay_ent_lower_visits, scope_read_overlay, count, observed, sum, visit, "ent_lower.visits", NULL, "report", "col/f2/cube/absorbed.c@ent_lower", "") \
+	X(scope_read_overlay_scope_absorbed_span_rows_visits, scope_read_overlay, count, observed, sum, visit, "scope_absorbed_span_rows.visits", NULL, "report", "col/f2/cube/absorbed.c@sift_scope_absorbed_span_rows", "") \
+	X(scope_read_overlay_f2s_without_absorbed_visits, scope_read_overlay, count, observed, sum, visit, "f2s_without_absorbed.visits", NULL, "report", "col/f2/scope/absorb.c@sift_f2s_without_absorbed", "") \
+	X(scope_read_overlay_f2s_exclude_absorbed_visits, scope_read_overlay, count, observed, sum, visit, "f2s_exclude_absorbed.visits", NULL, "report", "col/f2/scope/absorb.c@sift_f2s_exclude_absorbed", "") \
+	X(scope_read_overlay_f2s_parts_meta_visits, scope_read_overlay, count, observed, sum, visit, "f2s_parts_meta.visits", NULL, "report", "col/f2/scope/absorb.c@sift_f2s_parts_meta", "") \
 	X(scope_read_overlay_map_peak_visits, scope_read_overlay, count, observed, sum, visit, "map_peak.visits", NULL, "report", "col/f2/scope/replace.c@map_peak", "") \
 	X(scope_read_overlay_selected_rows_visits, scope_read_overlay, count, observed, sum, visit, "selected_rows.visits", NULL, "report", "col/f2/scope/replace.c@selected_rows", "") \
 	X(scope_read_overlay_replace_rows_visits, scope_read_overlay, count, observed, sum, visit, "replace_rows.visits", NULL, "report", "col/f2/scope/replace.c@replace_rows", "") \
 	X(scope_read_overlay_replace_part_visits, scope_read_overlay, count, observed, sum, visit, "replace_part.visits", NULL, "report", "col/f2/scope/replace.c@replace_part", "") \
 	X(scope_read_overlay_f2s_replacements_visits, scope_read_overlay, count, observed, sum, visit, "f2s_replacements.visits", NULL, "report", "col/f2/scope/replace.c@sift_f2s_replacements", "") \
 	X(scope_read_overlay_patch_next_visits, scope_read_overlay, count, observed, sum, visit, "patch_next.visits", NULL, "report", "col/f2/col_delta/reader.c@delta_next", "") \
+	X(scope_read_overlay_read_deltas_visits, scope_read_overlay, count, observed, sum, visit, "read_deltas.visits", NULL, "report", "col/f2/cube/absorbed.c@read_deltas", "") \
+	X(scope_read_overlay_delta_lower_visits, scope_read_overlay, count, observed, sum, visit, "delta_lower.visits", NULL, "report", "col/f2/cube/absorbed.c@delta_lower", "") \
+	X(scope_read_overlay_f2s_patch_counted_visits, scope_read_overlay, count, observed, sum, visit, "f2s_patch_counted.visits", NULL, "report", "col/f2/scope/absorb_delta.c@sift_f2s_patch_counted", "") \
+	X(scope_read_overlay_f2s_gran_counted_visits, scope_read_overlay, count, observed, sum, visit, "f2s_gran_counted.visits", NULL, "report", "col/f2/scope/absorb_delta.c@sift_f2s_gran_counted", "") \
+	X(scope_read_overlay_check_part_visits, scope_read_overlay, count, observed, sum, visit, "check_part.visits", NULL, "report", "col/f2/cube/absorbed.c@check_part", "") \
+	X(scope_read_overlay_scope_absorbed_cells_visits, scope_read_overlay, count, observed, sum, visit, "scope_absorbed_cells.visits", NULL, "report", "col/f2/cube/absorbed.c@sift_scope_absorbed_cells", "") \
 	X(scope_build_pack_scope_pack_small_run_visits, scope_build_pack, count, observed, sum, visit, "scope_pack_small_run.visits", NULL, "report", "col/f2/scope/pack_par.c@sift_scope_pack_small_run", "") \
 	X(scope_pair_probe_spm_key_ordinal_visits, scope_pair_probe, count, observed, sum, visit, "spm_key_ordinal.visits", NULL, "report", "col/f2/cube/pairmap.c@sift_spm_key_ordinal", "") \
 	X(scope_pair_probe_spm_member_lower_bound_visits, scope_pair_probe, count, observed, sum, visit, "spm_member_lower_bound.visits", NULL, "report", "col/f2/cube/pairmap.c@sift_spm_member_lower_bound", "") \

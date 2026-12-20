@@ -336,6 +336,7 @@
 	X(col_wire_build_exact_mask_visits, col_wire_build, count, observed, sum, visit, "exact_mask.visits", NULL, "report", "col/f2/part/format.h@sift_part_desc_set_exact_mask", "") \
 	X(col_wire_build_dv_set_meta_visits, col_wire_build, count, observed, sum, visit, "dv_set_meta.visits", NULL, "report", "col/f2/del/delvec_write.c@dv_set_meta", "") \
 	X(col_preagg_compact_merge_interleave_side_visits, col_preagg_compact_merge, count, observed, sum, visit, "interleave_side.visits", NULL, "report", "col/f2/compact/hybrid.c@interleave_side", "") \
+	X(col_preagg_compact_merge_rewrites_keep_epochs_visits, col_preagg_compact_merge, count, observed, sum, visit, "rewrites_keep_epochs.visits", NULL, "report", "col/f2/compact/hybrid.c@rewrites_keep_epochs", "") \
 	X(col_preagg_compact_merge_serialize_dict_enc_visits, col_preagg_compact_merge, count, observed, sum, visit, "serialize_dict_enc.visits", NULL, "report", "col/f2/preagg/merge_lookup.c@sift_merge_lookup_part_build", "") \
 	X(col_preagg_compact_merge_derived_list_assemble_visits, col_preagg_compact_merge, count, observed, sum, visit, "derived_list_assemble.visits", NULL, "report", "col/f2/preagg/merge_lookup.c@sift_merge_lookup_part_build", "") \
 	X(col_preagg_compact_merge_assemble_lineage_visits, col_preagg_compact_merge, count, observed, sum, visit, "assemble_lineage.visits", NULL, "report", "col/f2/compact/transform_log.c@write_event_part", "") \
