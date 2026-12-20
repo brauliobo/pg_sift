@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 # Spec 97 track 4: the auto-merge of a sift_col index, a sift_table and a sift BM25 index beside four OLTP writers and four SELECT readers. Per engine and per size (16384 and 32768 rows)
-# the p99 of the writers and of the readers with the merge on and a churn backlog is divided by their p99 with the merge off in back-to-back paired windows (R, one pair in quick with a median-of-5
-# fallback, the median of five pairs in full, each window warmed by an unmeasured reader pass), and the stall of the double size (R - 1, at least 0.5, the noise
+# the p99 of the writers and of the readers with the merge on and a churn backlog is divided by their p99 with the merge off in back-to-back paired windows (R, the median of five pairs in quick,
+# the median of nine pairs in full, each window warmed by an unmeasured reader pass), and the stall of the double size (R - 1, at least 0.5, the noise
 # of a p99) by the stall of the single one (the growth factor): a lock or a buffer flood that costs the work of the table (O(N)) doubles it, a bounded one does not. R of the writers stays within 2.5, R of the readers within 2.0, the
 # growth factor within 1.5. Maintenance must drain under churn, the pacer must return to full speed when they end, nothing fails, and sift.check finds no problem.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
@@ -29,7 +29,7 @@ sql iso "CREATE EXTENSION pg_sift CASCADE" "CREATE EXTENSION pg_sift_test" >/dev
 
 D=$(dir iso)
 SECONDS_PER_WINDOW=1 CLIENTS=4
-RUNS=$(knob SIFT_OLTP_ISOLATION_RUNS 5 1)
+RUNS=$(knob SIFT_OLTP_ISOLATION_RUNS 9 5)
 CONN=(-h "$(node_sock iso)" -p "$(port iso)" -U postgres)
 DB=$(node_db iso)
 
@@ -57,12 +57,21 @@ pair() {
 	[[ $async == on ]] && sample_pacer "$tag" "$secs"
 	FAILS=0
 	for side in w r; do
-		eval "wait \$PID_$side" || FAILS=$((FAILS + 1))
-		FAILS=$((FAILS + $(sed -n 's/^number of failed transactions: \([0-9]*\).*/\1/p' "$D/$tag.$side.out") + 0))
+		local s_rc=0 s_fail
+		eval "wait \$PID_$side" || s_rc=$?
+		s_fail=$(sed -n 's/^number of failed transactions: \([0-9]*\).*/\1/p' "$D/$tag.$side.out")
+		if ((s_rc != 0 || ${s_fail:-0} > 0)); then
+			FAILS=$((FAILS + (s_rc != 0 ? 1 : 0) + ${s_fail:-0}))
+			diag "$tag.$side failed (rc=$s_rc, failed=${s_fail:-0}): $(tr '\n' ' ' <"$D/$tag.$side.out" | cut -c1-400)"
+		fi
 	done
 	NAPS=$(($(naps) - NAPS))
 	W_P99=$(p99_us "$D/$tag.w.log.*")
 	R_P99=$(p99_us "$D/$tag.r.log.*")
+	if ((W_P99 == 0 || R_P99 == 0)); then
+		FAILS=$((FAILS + 1))
+		diag "$tag had zero samples (W_P99=$W_P99, R_P99=$R_P99)"
+	fi
 }
 
 # Each pair prepares two identical churned fixtures (${tbl}_q and $tbl), flushes WAL once, and runs quiet and active back-to-back in alternating order so both sides see the same host state.
@@ -101,8 +110,14 @@ measure() {
 				qwi=$W_P99 qri=$R_P99
 			fi
 		done
-		qw+=("$qwi") qr+=("$qri") aw+=("$awi") ar+=("$ari")
-		rw_p+=("$(ratio "$awi" "$qwi")") rs_p+=("$(ratio "$ari" "$qri")")
+		if ((qwi > 0 && awi > 0)); then
+			qw+=("$qwi") aw+=("$awi")
+			rw_p+=("$(ratio "$awi" "$qwi")")
+		fi
+		if ((qri > 0 && ari > 0)); then
+			qr+=("$qri") ar+=("$ari")
+			rs_p+=("$(ratio "$ari" "$qri")")
+		fi
 		sql iso "DROP TABLE ${tbl}_q" >/dev/null || bail "${tbl}_q drop failed"
 		if [[ $i != "$runs" ]]; then
 			sql iso "DROP TABLE $tbl" >/dev/null || bail "$tbl drop failed"
@@ -221,10 +236,6 @@ run_engine() {
 	local -a rw rs issues=(0 0 0)
 	before=$(sql iso "SELECT completed FROM sift._test_maint_stats()")
 	measure_engine "$RUNS"
-	if ((RUNS == 1)) && ! { within_bounds "${rw[1]}" "${rw[2]}" 2.5 && within_bounds "${rs[1]}" "${rs[2]}" 2.0; }; then
-		diag "$eng: repeating the latency measurements (median of 5)"
-		measure_engine 5
-	fi
 	for scale in 1 2; do
 		tbl=${eng}_${scale}x
 		check "$eng ${scale}x: sift.check($(check_$eng "$tbl"), true) finds no problem" test "${issues[$scale]}" -eq 0
