@@ -297,7 +297,7 @@ sift_transform_encode_inline(SiftTransformDraft *d, uint32 ngranules, uint64 *le
 }
 
 static SiftManifestScopeRef
-write_event_part(Relation rel, const SiftTransformDraft *d, uint64 seq,
+write_event_part(Relation rel, const SiftTransformDraft *d, uint64 gen, uint64 seq,
 				 uint64 manifest_before, uint64 manifest_after)
 {
 	sift_phase_visit(sift_resource_id(col_preagg_compact_merge, assemble_lineage_visits, count));
@@ -306,7 +306,6 @@ write_event_part(Relation rel, const SiftTransformDraft *d, uint64 seq,
 	SiftPartBuf corr_buf = {0};
 	SiftSecInput secs[2];
 	int			nsec = 1;
-	uint64		gen = sift_manifest_new_gen(rel, 1);
 	SiftManifestScopeRef ref;
 
 	secs[0] = (SiftSecInput) {
@@ -612,7 +611,7 @@ sift_transform_prepare_batch(Relation rel, const SiftTransformDraft *drafts, int
 					SiftManifestScopeRef eref;
 
 					draft_from_legacy_event(&legacy.events[i], &ld);
-					eref = write_event_part(rel, &ld, legacy.events[i].hdr.seq,
+					eref = write_event_part(rel, &ld, sift_manifest_new_gen(rel, 1), legacy.events[i].hdr.seq,
 											legacy.events[i].hdr.base_manifest_version,
 											legacy.events[i].hdr.base_manifest_version + 1);
 					prep.new_events[prep.nnew_events++] = eref;
@@ -671,11 +670,13 @@ sift_transform_prepare_batch(Relation rel, const SiftTransformDraft *drafts, int
 		for (int i = 0; i < ndrafts; i++)
 		{
 			const SiftTransformDraft *d = &drafts[i];
-			uint64		seq = next_seq++;
+			const uint64 gen = sift_manifest_new_gen(rel, 1);
+			const uint64 seq = Max(next_seq, gen);
 			uint64		m_after = meta.manifest_version + 1;
 			uint32		dir_idx = prev_ndir + (uint32) i;
-			SiftManifestScopeRef eref = write_event_part(rel, d, seq, meta.manifest_version, m_after);
+			SiftManifestScopeRef eref = write_event_part(rel, d, gen, seq, meta.manifest_version, m_after);
 
+			next_seq = seq + 1;
 			prep.new_events[prep.nnew_events++] = eref;
 			new_dir[i] = (SiftTransformDirEntry) {
 				.seq = seq,

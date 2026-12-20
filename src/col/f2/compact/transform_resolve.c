@@ -903,7 +903,7 @@ sift_transform_read_preagg_corrs(Relation base_rel, const SiftPart *part,
 	uint32		qhead = 0, qtail = 0, qcap = 16;
 	SiftU64Set	visited;
 	uint32		corr_cap = 0, pay_cap = 0;
-	uint64		ack_seq = previous != NULL ? previous->corr_ack_seq : 0;
+	SiftTransformEventView ev = {0};
 
 	memset(out, 0, sizeof(*out));
 	if (base_rel == NULL || part == NULL || !sift_transform_read_root(base_rel, &rv))
@@ -916,59 +916,54 @@ sift_transform_read_preagg_corrs(Relation base_rel, const SiftPart *part,
 	}
 	out->complete = true;
 	queue = xform_bfs_init(&visited, qcap, part->hdr.part_gen, &qtail);
-	{
-		SiftTransformEventView ev = {0};
-
-		while (xform_bfs_pop_event(base_rel, &rv, queue, &qhead, qtail, true, &ev))
+	/* A fully pruned log can reuse acknowledged sequences. The previous ledger's source generations bound replay. */
+	while (xform_bfs_pop_event(base_rel, &rv, queue, &qhead, qtail, true, &ev))
 	{
 		bool		has_fold;
 		if (ev.hdr.seq > out->max_seq)
 			out->max_seq = ev.hdr.seq;
 		has_fold = (ev.hdr.flags & (SIFT_XFORM_F_DV_EXCISED | SIFT_XFORM_F_DELTA_FOLDED | SIFT_XFORM_F_ABORTED_REMOVED)) != 0;
-		if (ev.hdr.seq > ack_seq)
+		if (has_fold && !(ev.hdr.flags & SIFT_XFORM_F_COMPLETE_CORR))
+			out->complete = false;
+		if (ev.corrs != NULL)
 		{
-			if (has_fold && !(ev.hdr.flags & SIFT_XFORM_F_COMPLETE_CORR))
-				out->complete = false;
-			if (ev.corrs != NULL && ev.hdr.ncorrections > 0)
+			for (uint32 i = 0; i < ev.hdr.ncorrections; i++)
 			{
-				for (uint32 i = 0; i < ev.hdr.ncorrections; i++)
-				{
-					const SiftTransformCorrection *c = &ev.corrs[i];
-					const uint32 stride = sift_transform_corr_payload_stride(c->payload_len);
-					SiftTransformCorrection nc;
+				const SiftTransformCorrection *c = &ev.corrs[i];
+				const uint32 stride = sift_transform_corr_payload_stride(c->payload_len);
+				SiftTransformCorrection nc;
 
-					if (c->kind != SIFT_XFORM_CORR_PREAGG_SUB && c->kind != SIFT_XFORM_CORR_PREAGG_ADD)
-						continue;
-					if (c->payload_len == 0 || ev.corr_payload == NULL ||
-						(uint64) c->payload_off + c->payload_len > ev.corr_payload_bytes)
-					{
-						out->complete = false;
-						continue;
-					}
-					if (out->ncorrs == corr_cap)
-					{
-						corr_cap = corr_cap > 0 ? corr_cap * 2 : 32;
-						out->corrs = out->corrs != NULL
-							? repalloc_array(out->corrs, SiftTransformCorrection, corr_cap)
-							: palloc_array(SiftTransformCorrection, corr_cap);
-					}
-					if (out->payload_bytes + stride > pay_cap)
-					{
-						pay_cap = pay_cap > 0 ? pay_cap * 2 : 1024;
-						while (pay_cap < out->payload_bytes + stride)
-							pay_cap *= 2;
-						pay_cap = Min(pay_cap, (uint32) MaxAllocSize);
-						out->payload = out->payload != NULL
-							? repalloc(out->payload, pay_cap)
-							: palloc(pay_cap);
-					}
-					nc = *c;
-					nc.payload_off = out->payload_bytes;
-					memcpy(out->payload + out->payload_bytes, ev.corr_payload + c->payload_off, c->payload_len);
-					memset(out->payload + out->payload_bytes + c->payload_len, 0, stride - c->payload_len);
-					out->payload_bytes += stride;
-					out->corrs[out->ncorrs++] = nc;
+				if (c->kind != SIFT_XFORM_CORR_PREAGG_SUB && c->kind != SIFT_XFORM_CORR_PREAGG_ADD)
+					continue;
+				if (c->payload_len == 0 || ev.corr_payload == NULL ||
+					(uint64) c->payload_off + c->payload_len > ev.corr_payload_bytes)
+				{
+					out->complete = false;
+					continue;
 				}
+				if (out->ncorrs == corr_cap)
+				{
+					corr_cap = corr_cap > 0 ? corr_cap * 2 : 32;
+					out->corrs = out->corrs != NULL
+						? repalloc_array(out->corrs, SiftTransformCorrection, corr_cap)
+						: palloc_array(SiftTransformCorrection, corr_cap);
+				}
+				if (out->payload_bytes + stride > pay_cap)
+				{
+					pay_cap = pay_cap > 0 ? pay_cap * 2 : 1024;
+					while (pay_cap < out->payload_bytes + stride)
+						pay_cap *= 2;
+					pay_cap = Min(pay_cap, (uint32) MaxAllocSize);
+					out->payload = out->payload != NULL
+						? repalloc(out->payload, pay_cap)
+						: palloc(pay_cap);
+				}
+				nc = *c;
+				nc.payload_off = out->payload_bytes;
+				memcpy(out->payload + out->payload_bytes, ev.corr_payload + c->payload_off, c->payload_len);
+				memset(out->payload + out->payload_bytes + c->payload_len, 0, stride - c->payload_len);
+				out->payload_bytes += stride;
+				out->corrs[out->ncorrs++] = nc;
 			}
 		}
 		for (uint32 i = 0; i < ev.hdr.nsrc; i++)
@@ -988,7 +983,6 @@ sift_transform_read_preagg_corrs(Relation base_rel, const SiftPart *part,
 			}
 		}
 		sift_transform_event_free(&ev);
-	}
 	}
 	pfree(queue);
 	sift_u64set_free(&visited);
