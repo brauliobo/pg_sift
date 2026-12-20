@@ -329,14 +329,12 @@ pool_wait(bool check_interrupts)
 		(void) pthread_cond_timedwait_relative_np(&pool.cv_done, &pool.mu, &delay);
 #else
 		struct timespec until;
+		int64		ns;
 
 		clock_gettime(CLOCK_MONOTONIC, &until);
-		until.tv_nsec += POOL_WAIT_POLL_NS;
-		if (until.tv_nsec >= 1000000000L)
-		{
-			until.tv_sec += 1;
-			until.tv_nsec -= 1000000000L;
-		}
+		ns = (int64) until.tv_sec * 1000000000LL + until.tv_nsec + POOL_WAIT_POLL_NS;
+		until.tv_sec = ns / 1000000000LL;
+		until.tv_nsec = ns % 1000000000LL;
 		(void) pthread_cond_timedwait(&pool.cv_done, &pool.mu, &until);
 #endif
 		if (check_interrupts && InterruptHoldoffCount == 0 &&
