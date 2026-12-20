@@ -277,7 +277,11 @@ sift_transform_draft_capture_hybrid(SiftTransformDraft *d, const SiftHybridCtx *
 	else if (concat && (d->flags & SIFT_XFORM_F_WHOLE_UNION))
 		finalize_draft_concat_runs(d, (uint32) n);
 	else if (ng > 0)
+	{
 		coalesce_granule_runs(grans, ng, d->srcs, true, d);
+		if (d->nruns > 0)
+			d->flags |= SIFT_XFORM_F_PARTIAL_RUNS;
+	}
 }
 
 static bool

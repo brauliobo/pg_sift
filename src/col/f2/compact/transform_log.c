@@ -546,8 +546,9 @@ sift_transform_prepare_batch(Relation rel, const SiftTransformDraft *drafts, int
 	/* Skip persisting no-op compaction events when no preagg or external lineage consumer is pinned. */
 	if (!sift_transform_has_preagg(rel) && !sift_f2s_lineage_has_consumers(rel))
 	{
-		const uint16 useful_flags = SIFT_XFORM_F_EXACT_RUNS | SIFT_XFORM_F_DV_EXCISED |
-			SIFT_XFORM_F_DELTA_FOLDED | SIFT_XFORM_F_COMPLETE_CORR | SIFT_XFORM_F_ABORTED_REMOVED;
+		const uint16 useful_flags = SIFT_XFORM_F_EXACT_RUNS | SIFT_XFORM_F_PARTIAL_RUNS |
+			SIFT_XFORM_F_DV_EXCISED | SIFT_XFORM_F_DELTA_FOLDED | SIFT_XFORM_F_COMPLETE_CORR |
+			SIFT_XFORM_F_ABORTED_REMOVED;
 		bool		any_useful = false;
 
 		for (int i = 0; i < ndrafts; i++)

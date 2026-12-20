@@ -1958,6 +1958,7 @@ col/f2/compact/reorder.c	loop*4	sift_compact_reorder_add
 col/f2/compact/tiered.c	allocate loop*4	sift_compact_pick_tiered
 col/f2/compact/tiered.c	loop	sift_compact_l0_crowded sift_compact_l0_pressure
 col/f2/compact/transform_resolve.c	allocate	xform_bfs_init
+col/f2/compact/transform_resolve.c	allocate loop*2	resolve_event_gmap
 col/f2/compact/transform_resolve.c	allocate*5 loop*4	sift_transform_read_preagg_corrs
 col/f2/compact/transform_resolve.c	loop	collect_part_event_gens xform_bfs_pop_event
 col/f2/compact/wide.c	allocate loop	sift_compact_drop_cols_wide
@@ -2876,6 +2877,7 @@ col/f2/preagg/merge_index.c	allocate*4 loop*4	merge_opened_parts_ex
 col/f2/preagg/merge_index.c	callback	remap_code
 col/f2/preagg/merge_lookup.c	allocate loop*4	sift_merge_lineage_gmap
 col/f2/preagg/merge_lookup.c	loop*2	has_dict_distinct
+col/f2/preagg/merge_runs.c	allocate*2 loop*7	sift_merge_build_gran_runs
 col/f2/preagg/merge_subtract.c	allocate*9 loop*10	sift_preagg_dv_subtract_section
 col/f2/preagg/merge_subtract.c	loop	sift_preagg_plan_keeps_fact_lists
 col/f2/preagg/path.c	allocate loop*4	sift_preagg_paths_validate

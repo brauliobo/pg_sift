@@ -30,6 +30,7 @@
 #define SIFT_XFORM_F_DELTA_FOLDED		(UINT16_C(1) << 5)
 #define SIFT_XFORM_F_COMPLETE_CORR		(UINT16_C(1) << 6)
 #define SIFT_XFORM_F_ABORTED_REMOVED	(UINT16_C(1) << 7)
+#define SIFT_XFORM_F_PARTIAL_RUNS		(UINT16_C(1) << 8)
 
 /* Per-part flags */
 #define SIFT_XFORM_PART_FOLDED			(UINT32_C(1) << 0)

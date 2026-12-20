@@ -156,6 +156,49 @@ compose_dict_entry(ResolvedChain *dst_rc, uint32 new_src_idx, uint16 leaf,
 	}
 }
 
+static SiftCompactLineageGran *
+resolve_event_gmap(const SiftTransformEventView *ev, uint32 dst_idx,
+				   uint32 nsrc, uint32 out_ngranules, bool *ok_out)
+{
+	SiftCompactLineageGran *gmap;
+	uint32		covered = 0;
+
+	*ok_out = true;
+	if (!(ev->hdr.flags & (SIFT_XFORM_F_EXACT_RUNS | SIFT_XFORM_F_PARTIAL_RUNS)) || out_ngranules == 0)
+		return NULL;
+	gmap = palloc0_array(SiftCompactLineageGran, out_ngranules);
+	for (uint32 r = 0; r < ev->hdr.nruns; r++)
+	{
+		const SiftTransformRun *run = &ev->runs[r];
+
+		if (run->dst_idx != dst_idx || !(run->flags & SIFT_XFORM_RUN_EXACT))
+			continue;
+		if (run->src_idx >= nsrc || (uint64) run->dst_first + run->count > out_ngranules)
+		{
+			pfree(gmap);
+			*ok_out = false;
+			return NULL;
+		}
+		for (uint32 k = 0; k < run->count; k++)
+		{
+			uint32		gf = SIFT_CLNG_GRAN_EXACT |
+				((run->flags & SIFT_XFORM_RUN_DV_EXCISED) ? SIFT_CLNG_GRAN_DV_EXCISED : 0) |
+				((run->flags & SIFT_XFORM_RUN_DELTA_FOLDED) ? SIFT_CLNG_GRAN_FOLDED : 0);
+
+			gmap[run->dst_first + k] = (SiftCompactLineageGran) {
+				.src_idx = run->src_idx, .src_granule = run->src_first + k, .flags = gf
+			};
+			covered++;
+		}
+	}
+	if ((ev->hdr.flags & SIFT_XFORM_F_EXACT_RUNS) ? (covered != out_ngranules) : (covered == 0))
+	{
+		pfree(gmap);
+		return NULL;
+	}
+	return gmap;
+}
+
 static bool
 init_resolved_from_event(const SiftTransformEventView *ev, uint32 dst_idx, uint32 out_ngranules,
 						 uint64 out_nrows, ResolvedChain *rc)
@@ -202,34 +245,13 @@ init_resolved_from_event(const SiftTransformEventView *ev, uint32 dst_idx, uint3
 						  (de->flags & SIFT_XFORM_DICT_REMAPPED) ? ev->codes + de->code_off : NULL,
 						  de->ncodes);
 	}
-	if ((ev->hdr.flags & SIFT_XFORM_F_EXACT_RUNS) && out_ngranules > 0)
 	{
-		uint32		covered = 0;
+		bool		gmap_ok = true;
 
-		rc->gmap = palloc0_array(SiftCompactLineageGran, out_ngranules);
-		for (uint32 r = 0; r < ev->hdr.nruns; r++)
-		{
-			const SiftTransformRun *run = &ev->runs[r];
-
-			if (run->dst_idx != dst_idx || !(run->flags & SIFT_XFORM_RUN_EXACT))
-				continue;
-			if (run->src_idx >= rc->nsrcs || (uint64) run->dst_first + run->count > out_ngranules)
-				return false;
-			for (uint32 k = 0; k < run->count; k++)
-			{
-				uint32		gf = SIFT_CLNG_GRAN_EXACT;
-
-				if (run->flags & SIFT_XFORM_RUN_DV_EXCISED)
-					gf |= SIFT_CLNG_GRAN_DV_EXCISED;
-				if (run->flags & SIFT_XFORM_RUN_DELTA_FOLDED)
-					gf |= SIFT_CLNG_GRAN_FOLDED;
-				rc->gmap[run->dst_first + k] = (SiftCompactLineageGran) {
-					.src_idx = run->src_idx, .src_granule = run->src_first + k, .flags = gf
-				};
-				covered++;
-			}
-		}
-		rc->have_gmap = (covered == out_ngranules);
+		rc->gmap = resolve_event_gmap(ev, dst_idx, rc->nsrcs, out_ngranules, &gmap_ok);
+		if (!gmap_ok)
+			return false;
+		rc->have_gmap = (rc->gmap != NULL);
 	}
 	return true;
 }
@@ -301,58 +323,40 @@ expand_one_hop(ResolvedChain *rc, uint32 si, const SiftTransformEventView *pev, 
 	{
 		const uint32 pout_ng = pev->outs[pdst_idx].ngranules;
 
-		if ((pev->hdr.flags & SIFT_XFORM_F_EXACT_RUNS) && pout_ng > 0)
+		bool		pmap_ok = true;
+		SiftCompactLineageGran *pmap = resolve_event_gmap(pev, pdst_idx, pnsrc, pout_ng, &pmap_ok);
+
+		if (pmap != NULL)
 		{
-			SiftCompactLineageGran *pmap = palloc0_array(SiftCompactLineageGran, pout_ng);
-			uint32		pcov = 0;
+			uint32		remaining = 0;
 
-			for (uint32 r = 0; r < pev->hdr.nruns; r++)
+			for (uint32 g = 0; g < rc->ngranules; g++)
 			{
-				const SiftTransformRun *run = &pev->runs[r];
-
-				if (run->dst_idx != pdst_idx || !(run->flags & SIFT_XFORM_RUN_EXACT))
+				if (!(rc->gmap[g].flags & SIFT_CLNG_GRAN_EXACT))
 					continue;
-				if (run->src_idx >= pnsrc || (uint64) run->dst_first + run->count > pout_ng)
+				if (rc->gmap[g].src_idx == si)
 				{
-					pcov = 0;
-					break;
-				}
-				for (uint32 k = 0; k < run->count; k++)
-				{
-					uint32		gf = SIFT_CLNG_GRAN_EXACT;
+					uint32		sg = rc->gmap[g].src_granule;
 
-					if (run->flags & SIFT_XFORM_RUN_DV_EXCISED)
-						gf |= SIFT_CLNG_GRAN_DV_EXCISED;
-					if (run->flags & SIFT_XFORM_RUN_DELTA_FOLDED)
-						gf |= SIFT_CLNG_GRAN_FOLDED;
-					pmap[run->dst_first + k] = (SiftCompactLineageGran) {
-						.src_idx = run->src_idx, .src_granule = run->src_first + k, .flags = gf
-					};
-					pcov++;
-				}
-			}
-			if (pcov == pout_ng)
-			{
-				for (uint32 g = 0; g < rc->ngranules; g++)
-				{
-					if (rc->gmap[g].src_idx == si)
+					if (sg >= pout_ng)
 					{
-						uint32		sg = rc->gmap[g].src_granule;
-
-						if (sg >= pout_ng)
-						{
-							rc->have_gmap = false;
-							break;
-						}
-						rc->gmap[g].src_idx = si + pmap[sg].src_idx;
-						rc->gmap[g].src_granule = pmap[sg].src_granule;
-						rc->gmap[g].flags |= pmap[sg].flags;
+						rc->have_gmap = false;
+						break;
 					}
-					else if (rc->gmap[g].src_idx > si)
-						rc->gmap[g].src_idx += pnsrc - 1;
+					if (!(pmap[sg].flags & SIFT_CLNG_GRAN_EXACT))
+					{
+						rc->gmap[g] = (SiftCompactLineageGran) {0};
+						continue;
+					}
+					rc->gmap[g].src_idx = si + pmap[sg].src_idx;
+					rc->gmap[g].src_granule = pmap[sg].src_granule;
+					rc->gmap[g].flags |= pmap[sg].flags;
 				}
+				else if (rc->gmap[g].src_idx > si)
+					rc->gmap[g].src_idx += pnsrc - 1;
+				remaining++;
 			}
-			else
+			if (remaining == 0)
 				rc->have_gmap = false;
 			pfree(pmap);
 		}

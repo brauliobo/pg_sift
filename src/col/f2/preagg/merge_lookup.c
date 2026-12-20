@@ -111,7 +111,7 @@ sift_merge_lineage_gmap(const SiftCompactLineageView *lin, const SiftDerivedLedg
 		if (lin->hdr.ngranules != ng || lin->grans == NULL)
 			return NULL;
 		for (uint32 g = 0; g < ng; g++)
-			if (lin->grans[g].src_idx >= ns || !(lin->grans[g].flags & SIFT_CLNG_GRAN_EXACT))
+			if ((lin->grans[g].flags & SIFT_CLNG_GRAN_EXACT) && lin->grans[g].src_idx >= ns)
 				return NULL;
 		return (SiftCompactLineageGran *) lin->grans;
 	}

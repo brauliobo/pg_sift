@@ -1092,6 +1092,8 @@ col/f2/preagg/merge.h
 col/f2/preagg/merge_index.c
 col/f2/preagg/merge_lookup.c
 col/f2/preagg/merge_lookup.h
+col/f2/preagg/merge_runs.c
+col/f2/preagg/merge_runs.h
 col/f2/preagg/null_patterns.bounds.def
 col/f2/preagg/part_stream.bounds.def
 col/f2/preagg/path.c
