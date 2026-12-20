@@ -33,10 +33,24 @@ SELECT sift._test_maint_step_spent(1, 8, 1048576) AS yields_while_starved;
 
 -- Enqueue a lower-tier compaction, then a P0 slab flush that is served before it; claiming the last queued P0 request
 -- clears the starvation mark immediately.
-SELECT completed + 1 AS target FROM sift._test_maint_stats() \gset
 SELECT sift._test_maint_enqueue('ms_clear_col', 11) IN ('queued', 'coalesced', 'upgraded') AS lower_enqueued;
 SELECT sift._test_maint_enqueue('ms_clear_col', 1) IN ('queued', 'coalesced', 'upgraded') AS p0_enqueued;
-SELECT completed_by(:target, 30) AS p0_drained;
+CREATE FUNCTION p0_drained_by(rel regclass, seconds int) RETURNS bool LANGUAGE plpgsql AS $$
+DECLARE
+	stop timestamptz := clock_timestamp() + make_interval(secs => seconds);
+BEGIN
+	WHILE clock_timestamp() < stop LOOP
+		IF NOT EXISTS (
+			SELECT 1 FROM sift_internal.maint_queue()
+			WHERE relation = rel AND pool = 'fast'
+		) THEN
+			RETURN true;
+		END IF;
+		PERFORM pg_sleep(0.02);
+	END LOOP;
+	RETURN false;
+END $$;
+SELECT p0_drained_by('ms_clear_col', 30) AS p0_drained;
 SELECT sift._test_maint_step_spent(1, 8, 1048576) AS yields_after_drain;
 
 -- End-to-end parity between indexed scan and heap scan after tracked updates and background flush.
@@ -66,5 +80,5 @@ SELECT sift._test_maint_step_spent(1, 8, 1048576) AS step_yields_with_starved_p0
 
 SELECT sift._test_pacer_reset();
 DROP TABLE ms_indexed, ms_heap, ms_clear;
-DROP FUNCTION completed_by(int8, int);
+DROP FUNCTION completed_by(int8, int), p0_drained_by(regclass, int);
 DROP EXTENSION pg_sift_test, pg_sift CASCADE;
