@@ -13,7 +13,7 @@ F2_TESTS += col/f2/f24_blocked_wide_rowpack col/f2/f24_exact_validation col/f2/f
 TESTS    += col/f2/preagg_join col/f2/preagg_buckets col/f2/prefetch_plan $(F2_TESTS)
 AUTOSTUB += $(F2_TESTS)
 PREAGG_SKETCH = col/f2/preagg/sketch.c col/hll.c col/kll.c
-PREAGG_BUILD = col/f2/preagg/v2.c col/f2/preagg/v2_add.c col/f2/preagg/engine.c col/f2/preagg/distinct.c col/f2/preagg/v2_join.c $(PREAGG_SOA) $(PREAGG_SKETCH) col/f2/preagg/distinct_read.c
+PREAGG_BUILD = col/f2/preagg/v2.c col/f2/preagg/v2_add.c col/f2/preagg/v2_stage.c col/f2/preagg/engine.c col/f2/preagg/distinct.c col/f2/preagg/v2_join.c $(PREAGG_SOA) $(PREAGG_SKETCH) col/f2/preagg/distinct_read.c col/compress.c
 
 LIB_col/f2/preagg_join = core/par/arena.c col/f2/preagg/v2_read.c col/f2/preagg/v2_join.c $(PREAGG_SOA) col/f2/preagg/decl.c col/f2/preagg/distinct_read.c
 LIB_col/f2/preagg_buckets = col/f2/preagg/decl.c
@@ -82,7 +82,7 @@ LIB_col/f2/cube/bounds = $(SCOPE_CUBE_MERGE)
 LIB_col/f2/cube/refresh = $(SCOPE_CUBE_MERGE) col/f2/cube/delta.c col/f2/cube/refresh.c col/f2/cube/kept.c col/f2/cube/dirty_sub.c col/f2/cube/repair_plan.c col/f2/cube/assemble.c col/f2/cube/assemble_em.c col/f2/cube/pair_ckpt_cow.c
 LIB_col/f2/cube/part_refresh = $(LIB_col/f2/cube/refresh)
 
-LIB_col/f2/delvec_preagg_keystore = core/par/arena.c col/f2/preagg/plan.c $(PREAGG_BUILD) col/f2/preagg/v2_read.c col/f2/preagg/elem.c col/f2/preagg/decl.c col/f2/preagg/delta.c col/f2/del/delvec_delta.c col/f2/del/delvec_write.c col/f2/del/delvec.c col/f2/del/delvec_append.c col/f2/del/delvec_v2.c col/keystore/run.c col/f1/dict/dict.c col/f1/dict/order.c col/f1/dict/parse.c col/f1/dict/serialize.c col/f1/enc/enc.c col/compress.c core/f2/fsm/release_guard.c
+LIB_col/f2/delvec_preagg_keystore = core/par/arena.c col/f2/preagg/plan.c $(PREAGG_BUILD) col/f2/preagg/v2_read.c col/f2/preagg/elem.c col/f2/preagg/decl.c col/f2/preagg/delta.c col/f2/del/delvec_delta.c col/f2/del/delvec_write.c col/f2/del/delvec.c col/f2/del/delvec_append.c col/f2/del/delvec_v2.c col/keystore/run.c col/f1/dict/dict.c col/f1/dict/order.c col/f1/dict/parse.c col/f1/dict/serialize.c col/f1/enc/enc.c core/f2/fsm/release_guard.c
 
 LIB_col/f2/build/stream_row_elems = core/par/arena.c col/f2/build/stream_write.c col/f2/build/stream_aux.c col/f2/build/stream_finish.c col/f2/build/stage_cursor.c col/granule/part/write.c col/granule/part/vers_codec.c
 

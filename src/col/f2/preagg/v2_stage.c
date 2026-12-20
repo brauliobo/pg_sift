@@ -88,35 +88,6 @@ sift_preagg_build_granule_cells(const SiftPreaggBuild *b, int k, uint32 g, SiftP
 	return scratch->data;
 }
 
-/*
- * The cells of the first part are kept as they are; those of the parts after it are kept while the cubes of the joined part stay within the budget of a part (SiftPreaggBudget) over the bytes of
- * its granules so far, as if it had been written whole: a granule a cube leaves out is marked in dir (SIFT_GDESC_PREAGG_SKIP)
- */
-bool
-sift_preagg_v2_bytes_fit(int ncubes, const SiftPreaggCubeDesc *cube, uint32 ng, const uint64 *cell_bytes, uint64 dist_len, uint64 ncells)
-{
-	const uint64 off_max = (uint64) sift_limit(preagg_off_max, SIFT_PREAGG_MAX_OFF);
-	const uint64 dir_bytes = MAXALIGN(((uint64) ng + 1) * sizeof(uint32));
-	uint64		dir_off = sizeof(SiftPreaggSecHdr) + (uint64) ncubes * sizeof(SiftPreaggCubeDesc);
-	uint64		total;
-
-	for (int j = 0; j < ncubes - 1; j++)
-		dir_off += dir_bytes + cube[j].nsketches * sizeof(SiftPreaggSketchSpec) + cell_bytes[j];
-	total = dir_off + (ncubes > 0 ? dir_bytes + cube[ncubes - 1].nsketches * sizeof(SiftPreaggSketchSpec) + cell_bytes[ncubes - 1] : 0) + dist_len;
-	return ncells <= PG_UINT32_MAX && dist_len <= off_max && dir_off <= off_max &&
-		total <= PG_UINT32_MAX && total <= SIFT_PAG_AGG_CAP;
-}
-
-bool
-sift_preagg_v2_cells_fit(int ncubes, const SiftPreaggCubeDesc *cube, uint32 ng, const SiftPartBuf *cells, const SiftPartBuf *dist, uint64 ncells)
-{
-	uint64		bytes[SIFT_PREAGG_MAX_CUBES];
-
-	for (int j = 0; j < ncubes; j++)
-		bytes[j] = cells[j].len;
-	return sift_preagg_v2_bytes_fit(ncubes, cube, ng, bytes, dist->len, ncells);
-}
-
 bool
 sift_preagg_build_fits(const SiftPreaggBuild *b, uint32 ng, const SiftPartBuf *dist, int grown, uint64 extra, uint64 ncells)
 {
