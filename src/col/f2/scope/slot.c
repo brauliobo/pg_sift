@@ -61,6 +61,7 @@ sift_f2s_slot_of(SiftF2ScopeParts *p, uint32 gidx, uint32 *g)
 		else
 			hi = mid - 1;
 	}
+	Assert(p->s[lo].base <= gidx && gidx < p->s[lo].base + p->s[lo].ng);
 	*g = p->s[lo].phys_first + (gidx - p->s[lo].base);
 	return &p->s[lo];
 }

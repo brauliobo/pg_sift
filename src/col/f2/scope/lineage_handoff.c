@@ -481,6 +481,60 @@ plan_handoff_v3(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const Sift
 		sift_f2s_gen_map_put(&part_to_aff, pid + 1, naff - 1);
 		naff_runs += (uint32) pdir.generation_runs_count;
 	}
+	/*
+	 * Also include any partition that owns a run whose part_gen is in
+	 * diff->retired: a compaction can retire runs from a source partition
+	 * that is not named by log->events[e].hdr.part_id.
+	 */
+	if (diff->nretired > 0 && nparts_dir > 0)
+	{
+		SiftU64Set	ret_gens;
+		ScopePartitionV3 pdir;
+		ScopeGenerationRunV3 run;
+
+		sift_u64set_init(&ret_gens, Max(diff->nretired, 4U));
+		for (uint32 i = 0; i < diff->nretired; i++)
+			(void) sift_u64set_add(&ret_gens, diff->retired[i]);
+		for (uint64 pidx = 0; pidx < nparts_dir; pidx++)
+		{
+			uint32		dummy;
+			bool		has_ret = false;
+
+			sift_scope_bytes_read(&old->part_dir,
+								  old->root_v3.directory_off + pidx * sizeof(pdir),
+								  sizeof(pdir), &pdir);
+			if (sift_f2s_gen_map_find(&part_to_aff, pdir.partition_id + 1, &dummy))
+				continue;
+			for (uint64 r = 0; r < pdir.generation_runs_count; r++)
+			{
+				sift_scope_bytes_read(&old->part_dir,
+									  pdir.generation_runs_off + r * sizeof(run),
+									  sizeof(run), &run);
+				if (run.part_gen != 0 && sift_u64set_has(&ret_gens, run.part_gen))
+				{
+					has_ret = true;
+					break;
+				}
+			}
+			if (!has_ret)
+				continue;
+			if (naff == aff_cap)
+			{
+				aff_cap = Max(aff_cap * 2, 8U);
+				aff = aff == NULL ? palloc_array(SiftHandoffAffPart, aff_cap) : repalloc_array(aff, SiftHandoffAffPart, aff_cap);
+			}
+			aff[naff++] = (SiftHandoffAffPart) {
+				.part_id = pdir.partition_id,
+				.pidx = pidx,
+				.pdir = pdir,
+				.r0 = (uint32) ((pdir.generation_runs_off - runs_off0) / sizeof(ScopeGenerationRunV3)),
+				.rcnt = (uint32) pdir.generation_runs_count
+			};
+			sift_f2s_gen_map_put(&part_to_aff, pdir.partition_id + 1, naff - 1);
+			naff_runs += (uint32) pdir.generation_runs_count;
+		}
+		sift_u64set_free(&ret_gens);
+	}
 	if (naff == 0)
 	{
 #ifdef SIFT_TESTING
