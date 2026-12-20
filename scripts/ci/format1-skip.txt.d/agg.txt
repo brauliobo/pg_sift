@@ -93,6 +93,7 @@ installcheck-agg/map_preagg_cell_counts
 installcheck-agg/map_preagg_early_reject
 installcheck-agg/map_preagg_partial_window
 installcheck-agg/map_preagg_partial_cost
+installcheck-agg/topn_defer_dead_lookup
 installcheck-agg/map_window_probe_cost
 installcheck-agg/conditional_preagg_dirty_parity
 installcheck-agg/filter_json_order_and_union_collapse
