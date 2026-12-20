@@ -701,7 +701,7 @@ parts_covered(SiftF2ScopeFuse *fz, int s, SiftF2ScopeParts *p)
 	return ok && nseen == p->n;
 }
 
-/* The leaves of the written parts as the first phase reads them (codec_shape): an integer rises only when it leads the key order */
+/* Check the real zone-map shape of the written parts against what the first phase assumed. */
 typedef struct PartShapes
 {
 	SiftF2ScopeParts *p;
@@ -717,11 +717,7 @@ part_direct(void *arg, int leaf)
 static void
 part_shape(void *arg, int leaf, SiftF2LeafShape *sh)
 {
-	const PartShapes *ps = arg;
-
-	sift_f2s_leaf_shape(ps->p, leaf, sh);
-	sh->nzones = 1;
-	sh->nrise = ps->store->key_cols[0] == leaf;
+	sift_f2s_leaf_shape(((PartShapes *) arg)->p, leaf, sh);
 }
 
 /* The decisions the parts of the manifest give, under the rules of the first phase, are those the parts were summarized with, and every part was */
