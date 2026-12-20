@@ -59,6 +59,7 @@
 ^scripts/bpr/	^tap-shell-(core/storage_bpr)$|{ci}
 ^scripts/load/	^tap-shell-core/load_(gate|workloads|repl|stress)$|{ci}
 ^test/t/lib/oltp_hook_cpu\.py$	^tap-shell-core/oltp_hook_zero_tax$|{ci}
+^test/t/lib/paired\.py$	^tap-shell-(col/f2/stream_budget|core/oltp_hook_zero_tax)$|{ci}
 ^test/t/lib/load\.bash$	^tap-shell-core/load_(gate|workloads|repl|stress)$|{ci}
 ^test/t/lib/exec_late_fixture\.bash$	^tap-shell-col/f2/exec_(late_payload|nested_members)$|{ci}
 ^test/t/lib/lookup_fixture\.bash$	^tap-shell-col/f2/(lookup_maint_work_bound|lookup_refresh_repeat|f24_lookup_inverse|f24_lookup_new_match)$|{ci}

@@ -2,13 +2,14 @@
 # Measure memory, spill, disk and statement work at 8k, 16k and 32k rows. A 128MB build writes one
 # compressed part, and a 2MB vacuum must stream it. Hit + read counts measure buffer accesses
 # independently of the cache tier. Backend CPU covers the first UPDATE, DELETE and both manual VACUUM paths. Bulk delete and table DML
-# runs take ~0.02-0.5 s and host load can double one run: their CPU is the least of BULK_RUNS runs per size, the sizes interleaved.
+# runs take ~0.02-0.5 s and host load can swing one run by a fifth: each of PAIRS rounds runs the smallest and largest sizes back to back,
+# alternating their order, and their CPU growth is the median ratio of the pairs. The middle size runs once, for the work counters.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 REPO=${SIFT_REPO:?}
 
 [[ -r /proc/self/status && -r /proc/self/schedstat ]] || { echo '1..0 # SKIP needs /proc'; exit 0; }
 SCALES=(8192 16384 32768)
-BULK_RUNS=3
+PAIRS=5
 UNIQUE_ROWS=32768
 COMPACT_ROWS_GATE=$((45000 + $(phase SIFT_F2_GATE_COMPACT_ROWS)))
 rss_enabled=true
@@ -120,6 +121,13 @@ measured() {
 }
 
 verify_index() { sql fb "SELECT sift.verify('${1}_i', true)" "DROP TABLE $1" >/dev/null; }
+# paired_sizes ROUND: the smallest and largest sizes back to back, in the order of the round, then the middle size in the first round
+paired_sizes() {
+	local s=("${SCALES[0]}" "${SCALES[-1]}")
+	(($1 % 2)) || s=("${s[1]}" "${s[0]}")
+	(($1 > 1)) || s+=("${SCALES[1]}")
+	echo "${s[@]}"
+}
 
 for n in "${SCALES[@]}"; do
 	load_index a$n "$n" 128MB 8
@@ -156,8 +164,8 @@ for n in "${SCALES[@]}"; do
 	check "col_autovacuum at $n rows: the index is intact" verify_index c$n
 done
 
-for ((r = 1; r <= BULK_RUNS; r++)); do
-	for n in "${SCALES[@]}"; do
+for ((r = 1; r <= PAIRS; r++)); do
+	for n in $(paired_sizes $r); do
 		load_index e$n "$n" 2MB 2
 		measured col_bulkdelete "$n" e$n <<SQL
 SET maintenance_work_mem = '2MB';
@@ -168,8 +176,8 @@ SQL
 done
 
 # The DO statements include COMMIT so the work counters see the writes that flush at transaction end.
-for ((r = 1; r <= BULK_RUNS; r++)); do
-	for n in "${SCALES[@]}"; do
+for ((r = 1; r <= PAIRS; r++)); do
+	for n in $(paired_sizes $r); do
 		load d$n "$n" "USING sift_table" "$PAD"
 		measured tbl_update "$n" <<SQL
 SET work_mem = '1MB';
@@ -186,8 +194,8 @@ SQL
 done
 
 # At 64 kB of work_mem every scale uses the same 4096-row delete batches.
-for ((r = 1; r <= BULK_RUNS; r++)); do
-	for n in "${SCALES[@]}"; do
+for ((r = 1; r <= PAIRS; r++)); do
+	for n in $(paired_sizes $r); do
 		load g$n "$n" "USING sift_table" "$PAD"
 		measured tbl_delete $n <<SQL
 SET work_mem = '64kB';
@@ -210,11 +218,13 @@ CREATE UNIQUE INDEX u_u ON u USING sift_col (id);
 SQL
 UNIQUE_MWM_KB=16384
 
-report=$(python3 -I - "$ROWS" "$UNIQUE_ROWS" "$UNIQUE_MWM_KB" "$rss_enabled" <<'PY'
+report=$(python3 -I - "$ROWS" "$UNIQUE_ROWS" "$UNIQUE_MWM_KB" "$rss_enabled" "$TAP_LIB" <<'PY'
 import sys
 
 path, urows, mwm_kb = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
 rss_enabled = sys.argv[4] == "true"
+sys.path.insert(0, sys.argv[5])
+from paired import median_pair
 # the table access method keeps the staged keys of a statement until it ends (src/table/f2): the bound is the leak of one 8 kB page per row it once had
 TABLE_RSS_BYTES_PER_ROW = 1024.0
 runs = {}
@@ -224,8 +234,7 @@ for line in open(path):
     runs.setdefault(case, {}).setdefault(n, []).append(dict(base=int(f[2]), peak=int(f[3]), temp=int(f[4]),
                               size=None if f[5] == "-" else int(f[5]), live=None if f[6] == "-" else int(f[6]), exact=int(f[7]),
                               buffers=int(f[8]), wal=int(f[9]), compact_rss=int(f[10]), cpu=int(f[11])))
-# repeated runs keep the least CPU, which host load can only raise, and the largest of every other counter
-rows = {case: {n: {k: None if rs[0][k] is None else (min if k == "cpu" else max)(r[k] for r in rs) for k in rs[0]} for n, rs in by.items()} for case, by in runs.items()}
+rows = {case: {n: {k: None if rs[0][k] is None else max(r[k] for r in rs) for k in rs[0]} for n, rs in by.items()} for case, by in runs.items()}
 out = ["TABLE case | peak_1x | peak_2x | peak_4x | alpha_mem | beta_exact | beta_rss | temp_bytes | alpha_disk | alpha_buffers | alpha_wal | alpha_cpu | verdict"]
 for case, by in rows.items():
     if case == "unique_build":
@@ -262,19 +271,23 @@ for case, by in rows.items():
     for metric in ("buffers", "wal", "cpu"):
         alpha_work = None
         if case != "col_autovacuum":
-            assert all(by[n][metric] > 0 for n in ns), (case, metric)
-            larger = ns[-1:] if metric == "cpu" else ns[1:]
-            alpha_work = max(by[n][metric] / a[metric] * 4 * ns[0] / n for n in larger)
-            k = len(runs[case][ns[0]])
-            src = f"{'least' if metric == 'cpu' else 'largest'} of {k} runs" if k > 1 else "one run"
+            assert all(r[metric] > 0 for n in ns for r in runs[case][n]), (case, metric)
+            if metric == "cpu":
+                larger, pairs = ns[-1:], [(s["cpu"], l["cpu"]) for s, l in zip(runs[case][ns[0]], runs[case][ns[-1]])]
+                cpu = dict(zip((ns[0], ns[-1]), median_pair(pairs)))
+                alpha_work = cpu[ns[-1]] / cpu[ns[0]] * 4 * ns[0] / ns[-1]
+                src = f"the median ratio of {len(pairs)} back-to-back pairs" if len(pairs) > 1 else "one run per size"
+            else:
+                larger = ns[1:]
+                alpha_work = max(by[n][metric] / a[metric] * 4 * ns[0] / n for n in larger)
+                src = "the largest run per size" if len(runs[case][ns[0]]) > 1 else "one run per size"
             to = " or ".join(map(str, larger))
-            name = f"alpha_{metric} ({metric} growth from {ns[0]} to {to} rows scaled to 4x rows, {src} per size; linear = 4.0)"
+            name = f"alpha_{metric} ({metric} growth from {ns[0]} to {to} rows scaled to 4x rows, {src}; linear = 4.0)"
             checks.append((name, alpha_work, 5.5, alpha_work <= 5.5))
         work.append(alpha_work)
     if case != "col_autovacuum":
-        times = ", ".join(f"{n}: {by[n]['cpu'] / 1e6:.2f}" for n in ns)
-        k = len(runs[case][ns[0]])
-        out.append(f"TABLE {case} CPU{f', least of {k} runs' if k > 1 else ''} (rows: ms): {times}")
+        times = "; ".join(f"{n}: " + ", ".join("%.2f" % (r["cpu"] / 1e6) for r in runs[case][n]) for n in ns)
+        out.append(f"TABLE {case} CPU of each run (rows: ms): {times}; median pair {cpu[ns[0]] / 1e6:.2f}, {cpu[ns[-1]] / 1e6:.2f}")
     verdict = "PASS" if all(c_[3] for c_ in checks) else "FAIL"
     f = lambda v, p=2: "-" if v is None else f"{v:.{p}f}"
     out.append("TABLE %s | %s | %s | %s | %s | %s | %s | %d | %s | %s | %s | %s | %s" % (

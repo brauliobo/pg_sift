@@ -3,6 +3,9 @@ from pathlib import Path
 from subprocess import PIPE, Popen
 import sys
 
+sys.path.insert(0, str(Path(__file__).parent))
+from paired import median_pair
+
 
 def psql(database, socket, port):
     return Popen(
@@ -32,10 +35,6 @@ def cpu_time(pid):
 
 def loaded(pid):
     return any(line.endswith("/pg_sift.so") for line in Path(f"/proc/{pid}/maps").read_text().splitlines())
-
-
-def median(pairs):
-    return sorted(pairs, key=lambda pair: pair[1] / pair[0])[len(pairs) // 2]
 
 
 def measure(clients, database, file, runs, rounds, warmup):
@@ -71,12 +70,12 @@ def measure(clients, database, file, runs, rounds, warmup):
                     raise SystemExit(f"backend {pids[side]} did not record CPU time")
                 pair[side] = elapsed / count / 1000
             pairs.append(pair)
-        un, oz = median(pairs[-len(windows):])
+        un, oz = median_pair(pairs[-len(windows):])
         print(f"# CPU sample {round_no} {database}/{file.name}: {oz:.3f} us with the library, {un:.3f} us without")
 
     if [loaded(pid) for pid in pids] != [False, True]:
         raise SystemExit(f"{database}/{file.name} changed library state during timing")
-    un, oz = median(pairs)
+    un, oz = median_pair(pairs)
     print(f"{un:.3f} {oz:.3f}")
 
 
