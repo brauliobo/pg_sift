@@ -2902,9 +2902,9 @@ col/f2/preagg/v2.c	allocate*2 loop*2	sift_preagg_v2_begin
 col/f2/preagg/v2.c	allocate*2	row_fact_for
 col/f2/preagg/v2.c	allocate*3 loop	sift_preagg_stream_begin
 col/f2/preagg/v2.c	allocate*6	granule_group_init
-col/f2/preagg/v2.c	loop*2	cols_exact cube_exact flush_row_facts stream_section
+col/f2/preagg/v2.c	loop*2	cols_exact cube_begin cube_exact flush_row_facts stream_section
 col/f2/preagg/v2_add.c	loop*2	sift_preagg_v2_remap_images
-col/f2/preagg/v2.c	loop*3	cube_begin fold_rows tags_exact
+col/f2/preagg/v2.c	loop*3	fold_rows tags_exact
 col/f2/preagg/v2_add.c	loop*3	remap_cell
 col/f2/preagg/v2.c	loop*4	fold_row
 col/f2/preagg/v2.c	loop*5	put_group
