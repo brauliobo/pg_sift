@@ -454,7 +454,13 @@ sift_star_dim_finish(SiftStarDim *d)
 		return;
 	}
 	if (d->head != NULL)
-		pfree(d->head);
+	{
+		d->ndistinct = d->nrows;
+		d->unique_keys = true;
+		sift_star_keep_exact(d);
+		d->finished = true;
+		return;
+	}
 	d->ht_cap = 16;
 	while (d->ht_cap < 2 * d->nrows)
 		d->ht_cap *= 2;

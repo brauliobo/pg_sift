@@ -567,7 +567,7 @@ next_match(const SiftStarDim *d, uint32 chain, SiftStarCursor *cur)
 {
 	if (sift_star_is_range(&d->shape))
 		return ++cur->hit_at < cur->nhit ? cur->hit[cur->hit_at] + 1 : 0;
-	return d->dense ? 0 : d->next[chain - 1];
+	return d->dense || d->unique_keys ? 0 : d->next[chain - 1];
 }
 
 void
