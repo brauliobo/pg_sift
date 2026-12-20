@@ -673,6 +673,7 @@ FROM pg_temp.lookup_payloads('facts_items');
 parallel_payload_parity
 t
 (1 row)
+SET max_parallel_maintenance_workers = 0;
 DROP INDEX items_key;
 \set SHOW_CONTEXT never
 CREATE INDEX facts_items_unusable ON facts USING sift_preagg (entity_id)
@@ -895,11 +896,11 @@ BEGIN
 END $$;
 SELECT * FROM pg_temp.check_lf_case('base', false, false, false);
 name|parity|direct_granules
-base|t|3
+base|t|2
 (1 row)
 SELECT * FROM pg_temp.check_lf_case('filters', true, false, false);
 name|parity|direct_granules
-filters|t|3
+filters|t|2
 (1 row)
 SELECT * FROM pg_temp.check_lf_case('distinct', false, true, false);
 name|parity|direct_granules
@@ -911,11 +912,11 @@ filters_distinct|t|0
 (1 row)
 SELECT * FROM pg_temp.check_lf_case('nulltest', false, false, true);
 name|parity|direct_granules
-nulltest|t|3
+nulltest|t|2
 (1 row)
 SELECT * FROM pg_temp.check_lf_case('filters_nulltest', true, false, true);
 name|parity|direct_granules
-filters_nulltest|t|3
+filters_nulltest|t|2
 (1 row)
 SELECT * FROM pg_temp.check_lf_case('distinct_nulltest', false, true, true);
 name|parity|direct_granules

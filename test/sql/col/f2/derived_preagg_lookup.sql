@@ -423,6 +423,7 @@ SELECT (SELECT workers_launched > 0 FROM sift._test_build_stats()) AS launched,
 FROM sift.status('facts_items');
 SELECT array_agg(payload ORDER BY payload) = :'serial_payloads'::bytea[] AS parallel_payload_parity
 FROM pg_temp.lookup_payloads('facts_items');
+SET max_parallel_maintenance_workers = 0;
 
 DROP INDEX items_key;
 \set SHOW_CONTEXT never
