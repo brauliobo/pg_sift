@@ -311,7 +311,6 @@ shared_probe_granule_cb(void *arg, const SiftF2GranOffer *o)
 	const bool	no_emb = o->desc->level > 0 ||
 		(o->rel->rd_rel->relkind == RELKIND_INDEX && !sift_f2_rel(o->rel)->spec.preagg);
 	bool		any_bailed = false;
-	bool		any_data_bail = false;
 
 	for (int i = 0; i < sh->narms; i++)
 	{
@@ -323,21 +322,10 @@ shared_probe_granule_cb(void *arg, const SiftF2GranOffer *o)
 			arms[i].bailed = true;
 			sh->active[i] = false;
 			any_bailed = true;
-			if (ctx->gran_data_rejected)
-				any_data_bail = true;
 		}
 	}
 	if (any_bailed)
 		shared_disable_deferred(sh, false);
-	if (any_data_bail && sh->cov != NULL)
-	{
-		for (int i = 0; i < sh->narms; i++)
-			if (arms[i].allow_bail)
-			{
-				arms[i].bailed = true;
-				sh->active[i] = false;
-			}
-	}
 	for (int i = 0; i < sh->narms; i++)
 		if (arms[i].bailed && sh->ctxs[i].ext != NULL && sh->ctxs[i].ext->pair_ok_grans != NULL)
 			for (int j = 0; j < sh->narms; j++)
@@ -702,6 +690,7 @@ sift_agg_unnest_two_level_multi(SiftTwoSharedArm *arms, int narms,
 		if (ok)
 		{
 			bool		any_viable = false;
+			bool		needs_hybrid = false;
 
 			for (int i = 0; i < narms; i++)
 			{
@@ -718,12 +707,13 @@ sift_agg_unnest_two_level_multi(SiftTwoSharedArm *arms, int narms,
 				for (int i = 0; i < narms; i++)
 					if (!arms[i].bailed && two_preagg_ctx_needs_hybrid_month(&ctxs[i]))
 					{
-						sh.deferred_stream = true;
+						needs_hybrid = true;
 						break;
 					}
+				sh.deferred_stream = needs_hybrid || narms > 1;
 			}
 			for (int i = 0; i < narms; i++)
-				ctxs[i].allow_partial_month = sh.deferred_stream && arms[i].allow_partial;
+				ctxs[i].allow_partial_month = needs_hybrid && arms[i].allow_partial;
 		}
 		/* a lone arm only joins a cohort for the hybrid; its own runner serves the rest */
 		if (ok && narms == 1 && !sh.deferred_stream)
