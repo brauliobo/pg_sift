@@ -7066,13 +7066,14 @@ table/f2/vac_runs.c	read write	vac_tree_node
 table/f2/vac_stage.c	allocate loop	sift_vac_stage
 table/f2/vac_stage.c	loop	keep_parts stage_chunks stage_window
 table/f2/vac_stage.c	loop*2	vac_classify_parts
-table/f2/vacuum.c	allocate loop	fold_partition
+table/f2/vacuum_fold.c	allocate loop	fold_partition
+table/f2/vacuum_fold.c	loop	sift_tbl_f2_fold_col_deltas
 table/f2/vacuum.c	allocate*2	grow_tids
 table/f2/vacuum.c	allocate*2 loop	collect_part
 table/f2/vacuum.c	allocate*3 loop	settle_partition
-table/f2/vacuum.c	allocate*3 loop*4	compact_chunks
+table/f2/vacuum.c	allocate*3 loop*4	sift_vac_compact_chunks
 table/f2/vacuum.c	callback loop	sift_tbl_f2_vacuum_dead_tids
-table/f2/vacuum.c	loop	collect_all compact_planned flush_batch recompute_oldest sift_tbl_f2_fold_col_deltas
+table/f2/vacuum.c	loop	collect_all compact_planned flush_batch recompute_oldest
 table/f2/vacuum.c	loop read	chain_oldest
 table/f2/vacuum.c	loop*2	batch_store collect_partition partition_oldest
 table/f2/vacuum.c	loop*3	granule_dead

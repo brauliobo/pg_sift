@@ -31,6 +31,7 @@
 #include "core/compat.h"
 #include "core/maint/maint.h"
 #include "core/maint/pace.h"
+#include "core/maint/pacer.h"
 #include "core/maint/sched.h"
 #include "core/f2/progress.h"
 #include "col/f2/del/delvec_delta.h"
@@ -56,6 +57,7 @@
 #include "col/f2/vacuum/run.h"
 #include "col/f2/vacuum/parallel.h"
 #include "table/f2/tbl.h"
+#include "table/f2/vacuum_fold.h"
 #include "table/f2/vacuum_index.h"
 #include "table/f2/vm/vm.h"
 
@@ -382,8 +384,8 @@ compact_group(Relation rel, SiftF2Store *store, const SiftPartitionEntry *e,
  * a crash or a cancel between two keeps what the commits before it did, and the oldest transaction a partition holds only goes up. Once the pass has written sift.vacuum_rewrite_limit
  * the rest waits for the next VACUUM.
  */
-static void
-compact_chunks(Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, const SiftPartDesc *parts, int np, const uint64 *gens, int ngens, bool keep_dead, FullTransactionId oldest_fx, uint64 *rewrite_left)
+void
+sift_vac_compact_chunks(Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, const SiftPartDesc *parts, int np, const uint64 *gens, int ngens, bool keep_dead, FullTransactionId oldest_fx, uint64 *rewrite_left)
 {
 	const SiftPartDesc **chosen = palloc(sizeof(SiftPartDesc *) * ngens);
 	bool	   *attached = palloc(sizeof(bool) * ngens);
@@ -499,7 +501,7 @@ settle_partition(Relation rel, SiftF2Store *store, const SiftPartitionEntry *can
 		ngens = sift_col_delta_fold_gens(rel, &e, parts, np, oldest_fx, fold_short, gens, ngens);
 	}
 	if (ngens > 0)
-		compact_chunks(rel, store, &e, parts, np, gens, ngens, keep_dead, oldest_fx, rewrite_left);
+		sift_vac_compact_chunks(rel, store, &e, parts, np, gens, ngens, keep_dead, oldest_fx, rewrite_left);
 	compact_planned(rel, store, &e, parts, np, keep_dead, oldest_fx, rewrite_left);
 	if (*rewrite_left < before_left)
 		sift_f2_vac_settle_or_seal_parts(rel, &e, true, NULL, 0, false, oldest_fx, &seal_hc, NULL, 0);
@@ -681,8 +683,8 @@ update_relstats(Relation rel, FullTransactionId oldest, const struct VacuumCutof
 }
 
 /* A limit that wrapped below the first xid of a young cluster (epoch 0) is before every row: the epoch before 0 would turn it into the newest xid */
-static FullTransactionId
-cutoff_fx(FullTransactionId next, TransactionId xid)
+FullTransactionId
+sift_vac_cutoff_fx(FullTransactionId next, TransactionId xid)
 {
 	if (EpochFromFullTransactionId(next) == 0 && xid > XidFromFullTransactionId(next))
 		return FullTransactionIdFromEpochAndXid(0, FirstNormalTransactionId);
@@ -791,62 +793,17 @@ standby_safe(Relation rel, FullTransactionId oldest_fx, bool aggressive)
 	return FullTransactionIdPrecedes(safe, oldest_fx) ? safe : oldest_fx;
 }
 
-/* A partition of sift_tbl_f2_fold_col_deltas, in cx: its parts with column deltas rewritten in the chunks of VACUUM until no chain is left; a part in object storage is not rewritten */
-static void
-fold_partition(Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, FullTransactionId horizon, MemoryContext cx, const char *operation)
-{
-	MemoryContext old = MemoryContextSwitchTo(cx);
-	int			np;
-	SiftPartDesc *parts = sift_manifest_read_parts(rel, e, &np);
-	uint64	   *gens = palloc(sizeof(uint64) * Max(np, 1));
-	int			ngens = sift_col_delta_fold_gens(rel, e, parts, np, horizon, true, gens, 0);
-	bool		remote = false;
-
-	if (ngens > 0)
-		compact_chunks(rel, store, e, parts, np, gens, ngens, false, horizon, &(uint64) {UINT64_MAX});
-	(void) sift_col_delta_gc(rel, e->part_id, e->key_lo, horizon);
-	for (int i = 0; i < np; i++)
-		remote |= (parts[i].ext_flags & SIFT_PART_EXT_REMOTE) != 0;
-	{
-		SiftPartitionEntry fresh = sift_col_delta_fresh_entry(rel, e->part_id, e->key_lo);
-		SiftPartTailView tv;
-
-		sift_part_tail_read(rel, &fresh, &tv);
-		if (tv.has_col_delta)
-			ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-							remote ? errmsg("cannot %s \"%s\" while a part in object storage has column updates", operation, RelationGetRelationName(rel)) :
-							errmsg("cannot %s \"%s\" while a transaction may still read its column updates", operation, RelationGetRelationName(rel)),
-							errhint(remote ? "A part leaves object storage when it expires or when the table is rewritten; sift.tier_status lists them." :
-									"Retry once the transactions that updated or read the table have ended.")));
-	}
-	MemoryContextSwitchTo(old);
-	MemoryContextReset(cx);
-}
-
-void
-sift_tbl_f2_fold_col_deltas(Relation rel, const char *operation)
-{
-	FullTransactionId horizon = cutoff_fx(ReadNextFullTransactionId(), GetOldestNonRemovableTransactionId(rel));
-	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift table fold partition");
-	SiftManifestRead mr;
-
-	sift_tbl_f2_flush_all_slabs(rel);
-	mr = sift_manifest_read_range(rel, NULL, NULL);
-	for (int i = 0; i < mr.n; i++)
-	{
-		CHECK_FOR_INTERRUPTS();
-		if ((mr.entries[i].flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
-			fold_partition(rel, sift_f2_store_open(rel), &mr.entries[i], horizon, cx, operation);
-	}
-	MemoryContextDelete(cx);
-	pfree(mr.entries);
-}
-
 static bool
 vacuum_reclaim_exclusive(Relation rel, bool keep_empty)
 {
-	if (sift_maint_standby_streams() || sift_fsm_scanned_here(rel) || !ConditionalLockRelation(rel, AccessExclusiveLock))
+	if (sift_maint_standby_streams() || sift_fsm_scanned_here(rel))
 		return false;
+	if (!ConditionalLockRelation(rel, AccessExclusiveLock))
+	{
+		if (sift_worker_paced())
+			sift_pacer_note_lock_yield(RelationGetRelid(rel));
+		return false;
+	}
 	(void) sift_fsm_reclaim_exclusive(rel, keep_empty);
 	UnlockRelation(rel, AccessExclusiveLock);
 	return true;
@@ -867,9 +824,9 @@ sift_tbl_f2_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessStrategy bs
 	struct VacuumCutoffs cutoffs;
 	bool		aggressive = vacuum_get_cutoffs(rel, params, &cutoffs);
 	FullTransactionId next = ReadNextFullTransactionId();
-	FullTransactionId raw_oldest_fx = cutoff_fx(next, cutoffs.OldestXmin);
+	FullTransactionId raw_oldest_fx = sift_vac_cutoff_fx(next, cutoffs.OldestXmin);
 	FullTransactionId oldest_fx = standby_safe(rel, raw_oldest_fx, aggressive);
-	FullTransactionId freeze_fx = cutoff_fx(next, cutoffs.FreezeLimit);
+	FullTransactionId freeze_fx = sift_vac_cutoff_fx(next, cutoffs.FreezeLimit);
 	FullTransactionId target_fx = aggressive ? oldest_fx : freeze_fx;
 	VacCtx		vc = {.cx = CurrentMemoryContext,.rel = rel,.strategy = bstrategy};
 	SiftManifestRead mr;
