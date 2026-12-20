@@ -4925,7 +4925,7 @@ col/f2/preagg/v2_read.c	allocate*4 loop	gran_read_stored
 col/f2/preagg/v2_read.c	loop	sift_preagg_check_granule_dir sift_preagg_check_sketches sift_preagg_cube_skipped_grans
 col/f2/preagg/v2_read.c	loop*4	sift_preagg_check_cubes
 col/f2/preagg/v2_read.c	allocate*4 loop	preagg_gran_read_impl
-col/f2/preagg/v2_read.c	loop	check_granule_dir check_sketches sift_preagg_copy_sketches sift_preagg_cube_skipped_grans
+col/f2/preagg/v2_read.c	loop	check_granule_dir check_sketches sift_preagg_copy_sketches sift_preagg_cube_skipped_grans sift_preagg_v2_bytes_fit sift_preagg_v2_cells_fit
 col/f2/preagg/v2_read.c	loop*2	copy_cells
 col/f2/preagg/v2_read.c	loop*3	sift_preagg_v2_copy_granule
 col/f2/preagg/v2_read.c	loop*4	check_cubes
@@ -4952,7 +4952,7 @@ col/f2/preagg/v2_soa_float.c	allocate*7 loop*4	pack_float_payload
 col/f2/preagg/v2_soa_pack.c	allocate loop	sift_preagg_v2_assemble
 col/f2/preagg/v2_soa_pack.c	loop*2	sift_preagg_v2_assemble_packed
 col/f2/preagg/v2_stage.c	allocate loop*2	sift_preagg_build_seal sift_preagg_v2_finish_ng
-col/f2/preagg/v2_stage.c	loop	pack_cube rank_cell_cmp reverse_cube_desc sift_preagg_build_fits sift_preagg_v2_bytes_fit sift_preagg_v2_cells_fit
+col/f2/preagg/v2_stage.c	loop	pack_cube rank_cell_cmp reverse_cube_desc sift_preagg_build_fits
 col/f2/preagg/v2_stage.c	loop*2	rank_granule
 col/f2/preagg/v2_stage.c	loop*3	reverse_granule sift_preagg_v2_rank_leaves
 col/f2/preagg/v2_soa_pack.c	allocate loop*5	pack_sketch_stream
