@@ -614,6 +614,29 @@ SELECT NOT pushed('SELECT t.kind, count(*) FROM events t JOIN LATERAL jsonb_each
  t
 (1 row)
 
+-- unforced queries with high page costs still go through the cost gate
+SET seq_page_cost = 1000;
+SET random_page_cost = 1000;
+SELECT pushed(kq('t.id BETWEEN 90 AND 110', 'sum(CAST(r.value AS float8))')) AS unforced_range_pushed;
+ unforced_range_pushed 
+-----------------------
+ t
+(1 row)
+
+SELECT same(kq('t.id BETWEEN 90 AND 110', 'sum(CAST(r.value AS float8))')) AS unforced_range;
+ unforced_range 
+----------------
+ same
+(1 row)
+
+SELECT same(kq('t.id BETWEEN 90 AND 110 AND t.day BETWEEN 9 AND 11', 'sum(CAST(r.value AS float8))')) LIKE '%same' AS unforced_multi_pred;
+ unforced_multi_pred 
+---------------------
+ t
+(1 row)
+
+RESET seq_page_cost;
+RESET random_page_cost;
 SET sift.agg_force = on;
 DROP TABLE events;
 -- a JSON null member casts to NULL from PostgreSQL 18 and raises before: the answer is the normal plan's either way

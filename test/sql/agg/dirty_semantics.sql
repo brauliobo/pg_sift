@@ -219,6 +219,14 @@ SET max_parallel_workers_per_gather = 0;
 -- an unforced 1-row PK lookup picks the btree read over opening the scan
 RESET sift.agg_force;
 SELECT NOT pushed('SELECT t.kind, count(*) FROM events t JOIN LATERAL jsonb_each(t.doc) r ON true WHERE t.id = 1000 GROUP BY 1') AS pk_lookup_uses_btree;
+-- unforced queries with high page costs still go through the cost gate
+SET seq_page_cost = 1000;
+SET random_page_cost = 1000;
+SELECT pushed(kq('t.id BETWEEN 90 AND 110', 'sum(CAST(r.value AS float8))')) AS unforced_range_pushed;
+SELECT same(kq('t.id BETWEEN 90 AND 110', 'sum(CAST(r.value AS float8))')) AS unforced_range;
+SELECT same(kq('t.id BETWEEN 90 AND 110 AND t.day BETWEEN 9 AND 11', 'sum(CAST(r.value AS float8))')) LIKE '%same' AS unforced_multi_pred;
+RESET seq_page_cost;
+RESET random_page_cost;
 SET sift.agg_force = on;
 
 DROP TABLE events;
