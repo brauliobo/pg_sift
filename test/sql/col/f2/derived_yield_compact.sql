@@ -57,6 +57,14 @@ SET sift.async_maintenance = off;
 INSERT INTO dyc_items SELECT 13 * 1000 + i, i % 500, i % 97 FROM generate_series(1, 10) i;
 SELECT state, maint_failures FROM sift.status('dyc_preagg');
 
+-- explain_why against an unpopulated derived preagg exercises sift_derived_note_unusable.
+CREATE INDEX dyc_preagg_async ON dyc_items USING sift_preagg (grp) INCLUDE (val)
+	WITH (granularity = 'part', refresh = 'manual', populate = 'async');
+SELECT bool_or(NOT used) AS saw_unusable
+FROM sift.explain_why('SELECT grp, sum(val), count(*) FROM dyc_items GROUP BY grp')
+WHERE arm = 'sift_preagg';
+DROP INDEX dyc_preagg_async;
+
 ALTER INDEX dyc_base RESET (maintenance_cost_delay, maintenance_wal_rate);
 DROP TABLE dyc_exp, dyc_items;
 DROP FUNCTION wait_caught_up(regclass, int);
