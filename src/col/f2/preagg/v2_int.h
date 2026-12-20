@@ -39,7 +39,7 @@ extern void sift_preagg_check_granule_dir(Relation rel, const SiftPart *part, co
 extern bool sift_preagg_v2_cube_granule(const SiftPreaggCubeDesc *cd, const SiftPreaggSketchSpec *sketches,
 										 const SiftColIn *cols, int ncols, int nrows,
 										 const SiftDictEnc *const *dicts, const bool *selected,
-										 const SiftPreaggPlan *plan, SiftPartBuf *cells,
+										 const SiftPreaggPlan *plan, SiftPreaggBudget *budget, SiftPartBuf *cells,
 										 SiftPartBuf *dist, uint32 *ncells_out, uint8 *cflags_out);
 
 /* the bytes of the cells of cube k, sealed or not */

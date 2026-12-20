@@ -70,7 +70,7 @@ sift_preagg_v2_add_selected(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols,
 
 		ok = (exempt ? sift_preagg_v2_exempt_fits(b->budget, min_bytes)
 						: sift_preagg_v2_fits(b->budget, elements, min_bytes)) &&
-			sift_preagg_v2_cube_granule(&b->plan.cube[k], b->plan.sketches[k], cols, b->plan.ncols, nrows, dicts, selected, &b->plan, &cells, &dist, &ncells, &cflags) &&
+			sift_preagg_v2_cube_granule(&b->plan.cube[k], b->plan.sketches[k], cols, b->plan.ncols, nrows, dicts, selected, &b->plan, b->budget, &cells, &dist, &ncells, &cflags) &&
 			(uint64) b->ncells[k] + ncells <= PG_UINT32_MAX &&
 			b->dist.len + dist.len <= off_max &&
 			used_all + cells.len + dist.len <= SIFT_PAG_AGG_CAP &&

@@ -837,6 +837,7 @@ typedef struct SiftPreaggBudget
 	uint64		elem_data;		/* logical column-row floor for element/map cubes */
 	uint64		used[2];		/* the bytes of the cells and sets of the cubes of the rows, and of the cubes of the members of the maps */
 	uint64		used_exempt;
+	uint64		unfolded;		/* the bytes of the per-fact rollup cells kept though they fold under two facts a cell (v2.c) */
 	uint64		slack;
 	uint64		cap;			/* 0: default explicit/global cap; otherwise upper bound on exempt bytes */
 } SiftPreaggBudget;

@@ -68,6 +68,7 @@ typedef struct GranCtx
 	bool		packed_distinct;
 	bool		extrema_counts;
 	bool		fact_rollup;
+	SiftPreaggBudget *budget;
 	uint32		enum_dict_n;
 	uint64		enum_hash[SIFT_PAG_ENUM_SLOTS];
 } GranCtx;
@@ -584,8 +585,9 @@ groups_canonical(const Grp *grp, uint64 n, int ndims)
 /*
  * A per-fact rollup is a per-fact cube whose dimensions are a strict subset of another per-fact cube of the plan. A rollup cell keeps the per-fact
  * fields of every fact it folds, so a granule whose rollup cells average fewer than SIFT_PAG_ROLLUP_MIN_FOLD facts a cell stores each fact once
- * more, about as many bytes as the base rows it repeats. Such a granule gets no rollup cells, which bounds the index to its full cube; a query that
- * needs them reads that granule's rows and pays the per-row decode and lookup the cells had resolved.
+ * more, about as many bytes as the base rows it repeats. Such a granule gets no rollup cells once they would go over the slack of the budget, which
+ * bounds the index to its full cube; a query that needs them reads that granule's rows and pays the per-row decode and lookup the cells had resolved.
+ * The slack keeps the rollups of a part too small to show its grain: a few facts fill as many cells at any grain.
  */
 #define SIFT_PAG_ROLLUP_MIN_FOLD 2
 
@@ -615,11 +617,24 @@ rollup_folds_facts(const GranCtx *x)
 	return facts >= SIFT_PAG_ROLLUP_MIN_FOLD * x->engine.ngroups;
 }
 
+static bool
+rollup_kept(GranCtx *x)
+{
+	const uint64 bytes = x->engine.ngroups * sift_pag_cell_size(x->cd);
+
+	if (!x->fact_rollup || rollup_folds_facts(x))
+		return true;
+	if (x->budget->unfolded + bytes > x->budget->slack)
+		return false;
+	x->budget->unfolded += bytes;
+	return true;
+}
+
 /* Append the cells of the groups and return how many */
 static uint32
 cube_emit(GranCtx *x, SiftPartBuf *cells, SiftPartBuf *dist, uint8 *cflags)
 {
-	if (x->fact_rollup && !rollup_folds_facts(x))
+	if (!rollup_kept(x))
 		return 0;
 	if (x->engine.ngroups > 1 && !groups_canonical(x->grp, x->engine.ngroups, x->cd->ndims))
 		qsort(x->grp, x->engine.ngroups, sizeof(Grp), grp_cmp);
@@ -634,10 +649,11 @@ cube_emit(GranCtx *x, SiftPartBuf *cells, SiftPartBuf *dist, uint8 *cflags)
 /* Append the granule cells once their group and memory limits and the exactness of their inputs have been checked. */
 bool
 sift_preagg_v2_cube_granule(const SiftPreaggCubeDesc *cd, const SiftPreaggSketchSpec *sketches, const SiftColIn *cols, int ncols, int nrows,
-			 const SiftDictEnc *const *dicts, const bool *selected, const SiftPreaggPlan *plan, SiftPartBuf *cells, SiftPartBuf *dist, uint32 *ncells, uint8 *cflags)
+			 const SiftDictEnc *const *dicts, const bool *selected, const SiftPreaggPlan *plan, SiftPreaggBudget *budget, SiftPartBuf *cells, SiftPartBuf *dist,
+			 uint32 *ncells, uint8 *cflags)
 {
 	GranCtx x = {.cd = cd,.sketches = sketches,.cols = cols,.dicts = dicts,.packed_distinct = plan->packed_distinct,.extrema_counts = plan->extrema_counts,
-		.fact_rollup = fact_rollup(plan, cd),.engine = {.cx = CurrentMemoryContext}};
+		.fact_rollup = fact_rollup(plan, cd),.budget = budget,.engine = {.cx = CurrentMemoryContext}};
 
 	if (cd->ndims == 0 && cd->nmeasures == 0 && cd->ndistinct == 0 && cd->nsketches == 0 && cd->flags == 0)
 	{
@@ -696,6 +712,7 @@ stream_open_run(SiftPreaggStream *s)
 		x->packed_distinct = s->plan.packed_distinct;
 		x->extrema_counts = s->plan.extrema_counts;
 		x->fact_rollup = fact_rollup(&s->plan, &s->plan.cube[k]);
+		x->budget = s->budget;
 		x->grp = NULL;
 		x->grp_cap = 0;
 		x->rfa = NULL;
