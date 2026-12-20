@@ -90,14 +90,18 @@ def compute_scope(repo: Path, base: str, only: str, tmp_dir: Path) -> Dict[str, 
 
 
 def _proof_jobs() -> int:
-    raw = os.environ.get("PROOF_JOBS") or os.environ.get("SIFT_JOBS")
+    raw = (
+        os.environ.get("PROOF_JOBS")
+        or os.environ.get("SIFT_JOBS")
+        or os.environ.get("SIFT_MAKE_JOBS")
+    )
     if raw:
         try:
             jobs = int(raw)
         except ValueError:
             jobs = 1
     else:
-        jobs = os.cpu_count() or 1
+        jobs = 4
     jobs = max(1, min(jobs, 8))
     try:
         base_port = int(os.environ.get("SIFT_PORT") or 56100)
