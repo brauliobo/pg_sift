@@ -224,7 +224,9 @@ SELECT 'case06_unreferenced_stable',
        base_granules_decoded = 0 AND payload_bytes_written = 0 AS stable
 FROM sift._test_f2_preagg_refresh_stats(true);
 
--- Case 7: Pure compaction (insert a clean second L1 part into partition 4, summarize it, compact, then maintain).
+-- Case 7: Pure compaction (insert a clean second L1 part into partition 4, summarize it, compact, then maintain), without the
+-- change audit: the sources of the partitions left alone are taken for unchanged unchecked.
+SELECT set_config('sift.test_derived_change_audit', 'off', false) WHERE current_setting('sift.test_derived_change_audit', true) IS NOT NULL \g /dev/null
 INSERT INTO facts (id, entity_id, event_date, val, extra, doc)
 SELECT 3000 + g, 16, DATE '2025-04-15', 10, 0,
        jsonb_build_object('items', jsonb_build_array(
@@ -256,6 +258,7 @@ SELECT 'case07_pure_compaction',
 FROM sift._test_f2_preagg_refresh_stats(true);
 SELECT sift.maintain('facts_lookup_pa') \g /dev/null
 SELECT sift._test_f2_preagg_refresh_stats(true) \g /dev/null
+SELECT set_config('sift.test_derived_change_audit', 'on', false) WHERE current_setting('sift.test_derived_change_audit', true) IS NOT NULL \g /dev/null
 
 -- Case 8: Irrelevant col_delta (update column `extra` not referenced by facts_pa or facts_lookup_pa).
 UPDATE facts SET extra = extra + 7 WHERE id = 10;

@@ -18,7 +18,7 @@ END $$;
 SET sift.async_maintenance = off;
 CREATE TABLE dyc_items (id bigint, grp int, val int);
 CREATE INDEX dyc_base ON dyc_items USING sift_col (id, grp, val) WITH (key_order = 'id', preagg = 'off');
-CREATE INDEX dyc_preagg ON dyc_items USING sift_preagg (grp) INCLUDE (val) WITH (granularity = 'part', refresh = 'async', refresh_threshold = 1, refresh_delay = 0);
+CREATE INDEX dyc_preagg ON dyc_items USING sift_preagg (grp) INCLUDE (val) WITH (granularity = 'part', refresh = 'async');
 
 DO $$ BEGIN
 	FOR b IN 0 .. 11 LOOP
@@ -31,17 +31,12 @@ END $$;
 ALTER INDEX dyc_base SET (maintenance_cost_delay = 100, maintenance_wal_rate = 64);
 
 SET sift.async_maintenance = on;
--- Start compact_l2 (SIFT_MK_COMPACT_L2 = 11) on dyc_base, then immediately trigger derived_refresh on dyc_preagg.
+-- Start compact_l2 (SIFT_MK_COMPACT_L2 = 11) on dyc_base and add a part the refresh, below its trigger, leaves queued:
+-- the throttled compaction runs on under the statements up to the refresh below, which read the table and build an index on it.
 SELECT sift._test_maint_enqueue('dyc_base'::regclass, 11) IN ('queued', 'coalesced', 'upgraded') AS compact_enqueued;
-SELECT sift._test_maint_rel_stats('dyc_preagg', true) IS NOT NULL AS watching;
 INSERT INTO dyc_items SELECT 12 * 1000 + i, i % 500, i % 97 FROM generate_series(1, 1000) i;
 
-SELECT wait_caught_up('dyc_preagg'::regclass, 15) AS derived_caught_up;
-SELECT state, maint_failures FROM sift.status('dyc_preagg');
--- The one changed part refreshes in a few claims even though compaction of the base runs and preempts it.
-SELECT attempts BETWEEN 1 AND 4 AS bounded_claims FROM sift._test_maint_rel_stats('dyc_preagg');
-
--- End-to-end SQL answer parity against stock PostgreSQL.
+-- SQL answer parity against stock PostgreSQL while the compaction runs.
 SET sift.enable_agg = off;
 CREATE TEMP TABLE dyc_exp AS SELECT grp, sum(val) AS s, count(*) AS c FROM dyc_items GROUP BY grp;
 SET sift.enable_agg = on;
@@ -66,7 +61,28 @@ WHERE arm = 'sift_preagg';
 SELECT state FROM sift.status('dyc_preagg_async');
 DROP INDEX dyc_preagg_async;
 
+-- Make the refresh due and start the compaction again: one more part refreshes in a few claims even though compaction
+-- of the base runs and preempts it, and the end-to-end answer matches stock PostgreSQL.
+SET sift.async_maintenance = on;
+ALTER INDEX dyc_preagg SET (refresh_threshold = 1, refresh_delay = 0);
+SELECT sift._test_maint_enqueue('dyc_base'::regclass, 11) IN ('queued', 'coalesced', 'upgraded') AS compact_requeued;
+SELECT sift._test_maint_rel_stats('dyc_preagg', true) IS NOT NULL AS watching;
+INSERT INTO dyc_items SELECT 14 * 1000 + i, i % 500, i % 97 FROM generate_series(1, 1000) i;
+
+SELECT wait_caught_up('dyc_preagg'::regclass, 15) AS derived_caught_up;
+SELECT state, maint_failures FROM sift.status('dyc_preagg');
+SELECT attempts BETWEEN 1 AND 4 AS bounded_claims FROM sift._test_maint_rel_stats('dyc_preagg');
+
+SET sift.enable_agg = off;
+CREATE TEMP TABLE dyc_exp_caught_up AS SELECT grp, sum(val) AS s, count(*) AS c FROM dyc_items GROUP BY grp;
+SET sift.enable_agg = on;
+SELECT count(*) AS diff_rows FROM (
+	(SELECT grp, sum(val) AS s, count(*) AS c FROM dyc_items GROUP BY grp)
+	EXCEPT ALL TABLE dyc_exp_caught_up
+) d;
+SELECT count(*) AS check_issues FROM sift.check('dyc_preagg');
+
 ALTER INDEX dyc_base RESET (maintenance_cost_delay, maintenance_wal_rate);
-DROP TABLE dyc_exp, dyc_items;
+DROP TABLE dyc_exp, dyc_exp_caught_up, dyc_items;
 DROP FUNCTION wait_caught_up(regclass, int);
 DROP EXTENSION pg_sift_test, pg_sift CASCADE;

@@ -101,7 +101,7 @@ END $$;
 SELECT
 	pg_temp.section_known(x'0105'::int4) AS tid_offsets_known,
 	(SELECT bool_and(pg_temp.section_known(t)) FROM generate_series(x'0216'::int4, x'021B'::int4) t) AS f23_base_tags_known,
-	(SELECT bool_and(pg_temp.section_known(t)) FROM generate_series(x'041C'::int4, x'0422'::int4) t) AS f23_scope_tags_known,
+	(SELECT bool_and(pg_temp.section_known(t)) FROM generate_series(x'041C'::int4, x'0423'::int4) t) AS f23_scope_tags_known,
 	NOT pg_temp.section_known(x'020A'::int4)
 		AND NOT pg_temp.section_known(x'0301'::int4)
 		AND NOT pg_temp.section_known(x'0302'::int4)

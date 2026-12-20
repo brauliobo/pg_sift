@@ -31,8 +31,10 @@ SELECT completed_by(:settle_target, 30) AS queue_settled;
 SELECT sift._test_pacer_starve(0, ((extract(epoch FROM clock_timestamp()) - 946684800) * 1e6)::int8);
 SELECT sift._test_maint_step_spent(1, 8, 1048576) AS yields_while_starved;
 
--- Enqueue and drain a P0 slab flush; claiming the last queued P0 request clears the starvation mark immediately.
+-- Enqueue a lower-tier compaction, then a P0 slab flush that is served before it; claiming the last queued P0 request
+-- clears the starvation mark immediately.
 SELECT completed + 1 AS target FROM sift._test_maint_stats() \gset
+SELECT sift._test_maint_enqueue('ms_clear_col', 11) IN ('queued', 'coalesced', 'upgraded') AS lower_enqueued;
 SELECT sift._test_maint_enqueue('ms_clear_col', 1) IN ('queued', 'coalesced', 'upgraded') AS p0_enqueued;
 SELECT completed_by(:target, 30) AS p0_drained;
 SELECT sift._test_maint_step_spent(1, 8, 1048576) AS yields_after_drain;

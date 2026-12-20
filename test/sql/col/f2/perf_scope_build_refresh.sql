@@ -220,8 +220,17 @@ SELECT dirty = 1 AND combined = 0 AND "full" = 0 AND last_mode = 'dirty' AS refr
 FROM sift._test_f2_scope_build_stats(true);
 SELECT scope_agg_ok() AS parity_combined, scope_plan_uses_summary(false) AS plan_combined;
 
--- 3d-7: A new journal epoch whose replaced pairs cannot be diffed against the pair checkpoint forces the full build over all eligible parts.
+-- 3d-7: Reconcile a replaced pair set via checkpoint diff.
 SET sift.test_limits = 'f2_granule_rows=64,scope_build_mem_min=65536,scope_pool_inline=2048';
+CREATE TEMP TABLE saved_pairs_diff AS TABLE dim_a;
+TRUNCATE dim_a;
+INSERT INTO dim_a SELECT entity_id, grp_id + 100 FROM saved_pairs_diff;
+DROP TABLE saved_pairs_diff;
+SELECT sift._test_f2_scope_refresh('events_ref_idx', true) >= 0 AS diff_refreshed;
+SELECT scope_agg_ok() AS parity_diff, scope_plan_uses_summary(false) AS plan_diff;
+SELECT count(*) = 0 AS diff_check_clean FROM sift.check('events_ref_idx', true);
+
+-- 3d-8: A new journal epoch whose replaced pairs cannot be diffed against the pair checkpoint forces the full build over all eligible parts.
 SET sift.test_scope_no_checkpoint_diff = on;
 CREATE TEMP TABLE saved_pairs AS TABLE dim_a;
 TRUNCATE dim_a;
@@ -237,15 +246,6 @@ FROM sift._test_f2_scope_build_stats(true);
 SELECT scope_agg_ok() AS parity_full, scope_plan_uses_summary(false) AS plan_full;
 SELECT count(*) = 0 AS ref_check_clean FROM sift.check('events_ref_idx', true);
 RESET sift.test_scope_no_checkpoint_diff;
-
--- 3d-8: Reconcile a replaced pair set via checkpoint diff.
-CREATE TEMP TABLE saved_pairs_diff AS TABLE dim_a;
-TRUNCATE dim_a;
-INSERT INTO dim_a SELECT entity_id, grp_id + 100 FROM saved_pairs_diff;
-DROP TABLE saved_pairs_diff;
-SELECT sift._test_f2_scope_refresh('events_ref_idx', true) >= 0 AS diff_refreshed;
-SELECT scope_agg_ok() AS parity_diff, scope_plan_uses_summary(false) AS plan_diff;
-SELECT count(*) = 0 AS diff_check_clean FROM sift.check('events_ref_idx', true);
 
 -- 3e. High-multiplicity pair map (5 groups per entity) + scope_batch_entries limit stays sound on F2.
 INSERT INTO dim_a

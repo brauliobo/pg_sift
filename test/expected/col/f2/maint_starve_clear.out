@@ -41,8 +41,15 @@ SELECT sift._test_maint_step_spent(1, 8, 1048576) AS yields_while_starved;
  t
 (1 row)
 
--- Enqueue and drain a P0 slab flush; claiming the last queued P0 request clears the starvation mark immediately.
+-- Enqueue a lower-tier compaction, then a P0 slab flush that is served before it; claiming the last queued P0 request
+-- clears the starvation mark immediately.
 SELECT completed + 1 AS target FROM sift._test_maint_stats() \gset
+SELECT sift._test_maint_enqueue('ms_clear_col', 11) IN ('queued', 'coalesced', 'upgraded') AS lower_enqueued;
+ lower_enqueued 
+----------------
+ t
+(1 row)
+
 SELECT sift._test_maint_enqueue('ms_clear_col', 1) IN ('queued', 'coalesced', 'upgraded') AS p0_enqueued;
  p0_enqueued 
 -------------
