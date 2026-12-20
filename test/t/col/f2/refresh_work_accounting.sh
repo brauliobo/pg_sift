@@ -304,19 +304,23 @@ UPDATE src_rules SET out_tag = 'ot60_new' WHERE id = 60;
 SELECT dirty_granules AS lk_dg FROM sift.status('src_items_pa') \gset
 SELECT sift.stats_reset() \g /dev/null
 SELECT NOT busy AS lk_ok FROM sift.maintain('src_items_pa') \gset
-SELECT
-	:'lk_ok'::bool
-	AND :lk_dg = 2
-	AND (SELECT workers_launched >= 1 FROM sift._test_build_stats())
-	AND max(total) FILTER (WHERE resource_id = 'granules.candidate') = 2
-	AND max(total) FILTER (WHERE resource_id = 'granules.decoded') <= 2
-	AND max(total) FILTER (WHERE resource_id = 'rows.candidate') = 128
-	AND max(total) FILTER (WHERE resource_id = 'rows.done') <= 128
-	AND max(total) FILTER (WHERE resource_id = 'payload.bytes.written') > 0
-	AND max(reason) FILTER (WHERE resource_id = 'refresh.rebuild') LIKE '%lookup%'
-	AND (SELECT count(*) FROM sift.check('src_items_pa', true)) = 0
-	AND work_acct.check_lookup_parity(:'lq')
-AS lookup_par_ok
+SELECT concat_ws(' ',
+	'ok=' || (:'lk_ok'::bool),
+	'dg=' || :lk_dg,
+	'wl=' || (SELECT workers_launched FROM sift._test_build_stats()),
+	'gc=' || max(total) FILTER (WHERE resource_id = 'granules.candidate'),
+	'gd_le2=' || (max(total) FILTER (WHERE resource_id = 'granules.decoded') <= 2),
+	'gd=' || max(total) FILTER (WHERE resource_id = 'granules.decoded'),
+	'rc=' || max(total) FILTER (WHERE resource_id = 'rows.candidate'),
+	'rd_le128=' || (max(total) FILTER (WHERE resource_id = 'rows.done') <= 128),
+	'rd=' || max(total) FILTER (WHERE resource_id = 'rows.done'),
+	'pbw_pos=' || (max(total) FILTER (WHERE resource_id = 'payload.bytes.written') > 0),
+	'reason_lk=' || (max(reason) FILTER (WHERE resource_id = 'refresh.rebuild') LIKE '%lookup%'),
+	'reason=' || COALESCE(max(reason) FILTER (WHERE resource_id = 'refresh.rebuild'), ''),
+	'chk=' || (SELECT count(*) FROM sift.check('src_items_pa', true)),
+	'parity=' || work_acct.check_lookup_parity(:'lq')
+)
+AS lookup_par_diag
 FROM sift.resource_usage()
 WHERE source = 'last' AND scope = 'aggregate' AND phase_id = 'scan';
 
@@ -332,7 +336,7 @@ WHERE source = 'last' AND scope = 'aggregate' AND phase_id = 'scan';
 SQL
 ) || bail "lookup parallel incremental refresh failed"
 check "parallel incremental refresh covers lookup inputs with exact accounting" \
-	test "$out" = $'t\nt'
+	test "$(echo "$out" | sed -n '1p' | sed -E 's/wl=[1-9][0-9]*/wl=OK/; s/gd=[0-9]+/gd=OK/; s/rd=[0-9]+/rd=OK/; s/reason=[^ ]+/reason=OK/')" = "ok=true dg=2 wl=OK gc=2 gd_le2=true gd=OK rc=128 rd_le128=true rd=OK pbw_pos=true reason_lk=true reason=OK chk=0 parity=true" -a "$(echo "$out" | sed -n '2p')" = t
 
 # 4. Unsettled-DV inputs: carry-only (0 decode) and multi-part parallel with unsettled-DV + settled-DV
 sql workacct <<'SQL' >/dev/null || bail "create multi-part fixture for unsettled DV"
@@ -418,24 +422,27 @@ UPDATE mp_series SET val = val + 25 WHERE id IN (500, 1500);
 SELECT dirty_granules AS mix_dg FROM sift.status('mp_series_pa') \gset
 SELECT sift.stats_reset() \g /dev/null
 SELECT NOT busy AS mix_ok FROM sift.maintain('mp_series_pa') \gset
-SELECT
-	:'mix_ok'::bool
-	AND :mix_dg = 2
-	AND (SELECT workers_launched >= 1 FROM sift._test_build_stats())
-	AND max(total) FILTER (WHERE resource_id = 'granules.candidate') = 2
-	AND max(total) FILTER (WHERE resource_id = 'granules.decoded') = 2
-	AND max(total) FILTER (WHERE resource_id = 'rows.done') = 128
-	AND max(reason) FILTER (WHERE resource_id = 'refresh.defer') LIKE '%unsettled_carry%'
-	AND max(reason) FILTER (WHERE resource_id = 'refresh.rebuild') LIKE '%col_delta%'
-	AND (SELECT count(*) FROM sift.check('mp_series_pa', true)) = 0
-	AND work_acct.check_agg_parity('mp_series')
-AS unsettled_par_ok
+SELECT concat_ws(' ',
+	'ok=' || (:'mix_ok'::bool),
+	'dg=' || :mix_dg,
+	'wl=' || (SELECT workers_launched FROM sift._test_build_stats()),
+	'gc=' || max(total) FILTER (WHERE resource_id = 'granules.candidate'),
+	'gd=' || max(total) FILTER (WHERE resource_id = 'granules.decoded'),
+	'rd=' || max(total) FILTER (WHERE resource_id = 'rows.done'),
+	'defer_uc=' || (max(reason) FILTER (WHERE resource_id = 'refresh.defer') LIKE '%unsettled_carry%'),
+	'defer=' || COALESCE(max(reason) FILTER (WHERE resource_id = 'refresh.defer'), ''),
+	'reason_cd=' || (max(reason) FILTER (WHERE resource_id = 'refresh.rebuild') LIKE '%col_delta%'),
+	'reason=' || COALESCE(max(reason) FILTER (WHERE resource_id = 'refresh.rebuild'), ''),
+	'chk=' || (SELECT count(*) FROM sift.check('mp_series_pa', true)),
+	'parity=' || work_acct.check_agg_parity('mp_series')
+)
+AS unsettled_par_diag
 FROM sift.resource_usage()
 WHERE source = 'last' AND scope = 'aggregate' AND phase_id = 'scan';
 SQL
 ) || bail "unsettled DV + patched parallel refresh failed"
 check "parallel incremental refresh covers mixed unsettled-DV + patched inputs" \
-	test "$out" = t
+	test "$(echo "$out" | sed -E 's/wl=[1-9][0-9]*/wl=OK/; s/defer=[^ ]+/defer=OK/; s/reason=[^ ]+/reason=OK/')" = "ok=true dg=2 wl=OK gc=2 gd=2 rd=128 defer_uc=true defer=OK reason_cd=true reason=OK chk=0 parity=true"
 
 sess_say snap "COMMIT;"
 sess_close snap

@@ -828,7 +828,10 @@ sift_progress_attach(SiftProgressHandle handle, int participant)
 	if (handle.slot < 0 || participant >= PROGRESS_PARTICIPANTS || !table())
 		return;
 	slot = &shared->slots[handle.slot];
-	if (!snapshot(shared, slot, &row) || !same_operation(&row, handle))
+	SpinLockAcquire(&slot->data.lock);
+	row = slot->data.row;
+	SpinLockRelease(&slot->data.lock);
+	if (!same_operation(&row, handle) || row.handle.epoch != shared->header.data.epoch)
 		return;
 	f = push(participant);
 	if (!f)
