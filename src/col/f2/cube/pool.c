@@ -213,9 +213,8 @@ sift_scpool_append(SiftScopePool *p, const void *data, uint64 len)
 					 sizeof(*p) + GetMemoryChunkSpace(p->bytes.data) + GetMemoryChunkSpace(p->spill.file));
 #endif
 			if (p->spill.blk != 0)
-				pool_fit_spill(p);
-			if (p->spill.blk != 0 && p->bytes.maxlen + (uint64) (p->spill.nslots + 1) * p->spill.blk <= spill_room(p->limit))
 			{
+				pool_fit_spill(p);
 				p->spill.prefix = p->bytes.data;
 				p->spill.prefix_cap = Min(p->limit, (uint64) p->bytes.maxlen);
 				p->spill.owns_prefix = true;
