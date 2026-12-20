@@ -515,6 +515,14 @@ fold_rows(GranCtx *x, int r0, int r1, const bool *selected)
 	return true;
 }
 
+static bool
+empty_group(GranCtx *x)
+{
+	const uint16 nullmask = (uint16) ((1U << x->cd->ndims) - 1);
+
+	return group_of(x, nullmask, (int64[SIFT_PREAGG_MAX_DIMS]) {0}) != NULL;
+}
+
 /* Check that the cube holds the granule exactly and set up its folding by rows */
 static bool
 cube_begin(GranCtx *x, int ncols, int nrows, const bool *selected)
@@ -548,23 +556,13 @@ cube_begin(GranCtx *x, int ncols, int nrows, const bool *selected)
 		for (uint32 k = 0; k < x->enum_dict_n; k++)
 			x->enum_hash[k] = sift_pag_enum_hash(ed->p[k], ed->len[k]);
 	}
-	if (nvals == 0 && !row_dim)
-	{
-		uint8		snull = 0;
-
-		for (int d = 0; d < cd->ndims; d++)
-			if (cols[cd->dim_leaf[d]].group1 != 0)
-				snull |= (uint8) (1U << d);
-		if (group_of(x, snull ? snull : (cd->ndims > 0 ? 1 : 0), (int64[SIFT_PREAGG_MAX_DIMS]) {0}) == NULL)
-			return false;
-	}
-	return true;
+	return nvals != 0 || row_dim || empty_group(x);
 }
 
 static bool
 cube_end(GranCtx *x)
 {
-	return !x->packed_distinct || x->engine.ngroups > 0 || group_of(x, 0, (int64[SIFT_PREAGG_MAX_DIMS]) {0}) != NULL;
+	return !x->packed_distinct || x->engine.ngroups > 0 || empty_group(x);
 }
 
 static bool
