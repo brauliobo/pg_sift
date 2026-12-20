@@ -147,6 +147,7 @@ CHECKS+=(
 	'threads	scripts/check/threads.sh --selftest && scripts/check/threads.sh'
 	'empty-arrays	python3 -I scripts/check/empty-arrays.py --selftest && python3 -I scripts/check/empty-arrays.py'
 	'pipefail-grep	scripts/check/pipefail-grep.sh --selftest && scripts/check/pipefail-grep.sh'
+	'portable-awk	scripts/check/portable-awk.sh --selftest && scripts/check/portable-awk.sh'
 	'corrupt-gen	scripts/check/corrupt-gen.sh --selftest && scripts/check/corrupt-gen.sh'
 	'pg-bare	scripts/check/pg-bare.sh --selftest && scripts/check/pg-bare.sh'
 	'scaling-triggers	scripts/check/scaling-triggers.sh'
