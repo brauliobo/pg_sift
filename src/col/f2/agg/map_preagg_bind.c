@@ -1029,7 +1029,13 @@ sift_agg_map_bind_payload(SiftAggMapPreagg *m, const SiftF2GranOffer *o, SiftPre
 	pb->record = record;
 	m->bound = true;
 	if (ce != NULL)
-		*ce = (typeof(*ce)) {.derived_gen = gen, .rec = *record, .pb = *pb, .usable = pb->usable, .derived = derived};
+	{
+		ce->derived_gen = gen;
+		ce->rec = *record;
+		ce->pb = *pb;
+		ce->usable = pb->usable;
+		ce->derived = derived;
+	}
 	else
 		m->cur_derived = derived;
 	return pb->usable;
