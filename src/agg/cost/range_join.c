@@ -598,6 +598,261 @@ const_range_qual(const Node *q, Index relid, Var **col_out, List **ranges_out)
 	return false;
 }
 
+static bool
+const_int64_val(const Node *n, int64 *out)
+{
+	const Const *c;
+
+	if (n != NULL && IsA(n, RelabelType))
+		n = (const Node *) ((const RelabelType *) n)->arg;
+	if (n == NULL || !IsA(n, Const))
+		return false;
+	c = (const Const *) n;
+	if (c->constisnull)
+		return false;
+	switch (c->consttype)
+	{
+		case INT2OID:
+			*out = (int64) DatumGetInt16(c->constvalue);
+			return true;
+		case INT4OID:
+			*out = (int64) DatumGetInt32(c->constvalue);
+			return true;
+		case INT8OID:
+			*out = DatumGetInt64(c->constvalue);
+			return true;
+		default:
+			return false;
+	}
+}
+
+static void
+collect_int_bound_clause(const Node *clause, Index relid, AttrNumber attno, bool *has_lo, int64 *lo, bool *has_hi, int64 *hi)
+{
+	const OpExpr *op;
+	const Var  *v;
+	int64		cval;
+	StrategyNumber strat;
+	Oid			opno;
+
+	if (!IsA(clause, OpExpr) || list_length(((const OpExpr *) clause)->args) != 2)
+		return;
+	op = (const OpExpr *) clause;
+	opno = op->opno;
+	v = strip_var(linitial(op->args));
+	if (v != NULL && v->varno == relid && v->varattno == attno && const_int64_val(lsecond(op->args), &cval))
+	{
+		/* opno as-is */
+	}
+	else
+	{
+		v = strip_var(lsecond(op->args));
+		if (v == NULL || v->varno != relid || v->varattno != attno || !const_int64_val(linitial(op->args), &cval))
+			return;
+		opno = get_commutator(opno);
+	}
+	if (!OidIsValid(opno))
+		return;
+	if (opno == elem_operator(v->vartype, BTEqualStrategyNumber))
+		strat = BTEqualStrategyNumber;
+	else if (opno == elem_operator(v->vartype, BTGreaterEqualStrategyNumber))
+		strat = BTGreaterEqualStrategyNumber;
+	else if (opno == elem_operator(v->vartype, BTGreaterStrategyNumber))
+		strat = BTGreaterStrategyNumber;
+	else if (opno == elem_operator(v->vartype, BTLessEqualStrategyNumber))
+		strat = BTLessEqualStrategyNumber;
+	else if (opno == elem_operator(v->vartype, BTLessStrategyNumber))
+		strat = BTLessStrategyNumber;
+	else
+		return;
+	if (strat == BTEqualStrategyNumber)
+	{
+		*has_lo = *has_hi = true;
+		*lo = *hi = cval;
+	}
+	else if (strat == BTGreaterEqualStrategyNumber || strat == BTGreaterStrategyNumber)
+	{
+		int64 b = strat == BTGreaterStrategyNumber ? cval + 1 : cval;
+		if (!*has_lo || b > *lo)
+		{
+			*has_lo = true;
+			*lo = b;
+		}
+	}
+	else if (strat == BTLessEqualStrategyNumber || strat == BTLessStrategyNumber)
+	{
+		int64 b = strat == BTLessStrategyNumber ? cval - 1 : cval;
+		if (!*has_hi || b < *hi)
+		{
+			*has_hi = true;
+			*hi = b;
+		}
+	}
+}
+
+static void
+collect_int_bounds(const List *quals, Index relid, AttrNumber attno, bool *has_lo, int64 *lo, bool *has_hi, int64 *hi)
+{
+	foreach_ptr(Node, n, quals)
+	{
+		const Node *clause = IsA(n, RestrictInfo) ? (const Node *) ((const RestrictInfo *) n)->clause : n;
+
+		if (IsA(clause, BoolExpr) && ((const BoolExpr *) clause)->boolop == AND_EXPR)
+		{
+			foreach_ptr(Node, arm, ((const BoolExpr *) clause)->args)
+				collect_int_bound_clause(arm, relid, attno, has_lo, lo, has_hi, hi);
+			continue;
+		}
+		collect_int_bound_clause(clause, relid, attno, has_lo, lo, has_hi, hi);
+	}
+}
+
+static bool
+inner_int_bounds(PlannerInfo *root, const Var *other, int64 *lo_out, int64 *hi_out)
+{
+	RangeTblEntry *rte;
+	bool		has_lo = false,
+				has_hi = false;
+	int64		lo = 0,
+				hi = 0;
+
+	if (other->varno <= 0 || other->varno >= root->simple_rel_array_size)
+		return false;
+	rte = root->simple_rte_array[other->varno];
+	if (rte == NULL)
+		return false;
+	if (rte->rtekind == RTE_RELATION)
+	{
+		RelOptInfo *orel = other->varno < root->simple_rel_array_size ? root->simple_rel_array[other->varno] : NULL;
+
+		if (orel != NULL && orel->baserestrictinfo != NIL)
+			collect_int_bounds(orel->baserestrictinfo, other->varno, other->varattno, &has_lo, &lo, &has_hi, &hi);
+	}
+	else if (rte->rtekind == RTE_CTE)
+	{
+		PlannerInfo *body = sift_agg_cte_root(root, rte);
+
+		if (body != NULL && body->parse != NULL && body->parse->jointree != NULL &&
+			body->parse->jointree->quals != NULL && other->varattno >= 1 &&
+			other->varattno <= list_length(body->parse->targetList))
+		{
+			const TargetEntry *tle = (const TargetEntry *) list_nth(body->parse->targetList, other->varattno - 1);
+			const Var  *cv = strip_var((const Node *) tle->expr);
+
+			if (cv != NULL)
+			{
+				List	   *quals = IsA(body->parse->jointree->quals, List)
+					? (List *) body->parse->jointree->quals
+					: list_make1(body->parse->jointree->quals);
+
+				collect_int_bounds(quals, cv->varno, cv->varattno, &has_lo, &lo, &has_hi, &hi);
+			}
+		}
+	}
+	if (!has_lo && !has_hi)
+		return false;
+	*lo_out = has_lo ? lo : PG_INT64_MIN;
+	*hi_out = has_hi ? hi : PG_INT64_MAX;
+	return true;
+}
+
+static double
+equi_lead_prune_share(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view, double granules,
+					  const SiftAggXDim *xd)
+{
+	AttrNumber	lead_att;
+	double		share = 1.0;
+
+	if (ix == NULL || granules <= 1.0)
+		return 1.0;
+	lead_att = sift_agg_lead_heap_att(ix);
+	if (lead_att <= 0)
+		return 1.0;
+	for (int k = 0; k < xd->nkeys; k++)
+	{
+		AttrNumber	att;
+		int			eci = -1;
+
+		if (xd->fsrc[k] != SAGG_SRC_ATTR || xd->kx[k] != 0 || xd->fatt[k] <= 0 || xd->fatt[k] > ix->ncolumns)
+			continue;
+		att = ix->indexkeys[xd->fatt[k] - 1];
+		if (att != lead_att)
+			continue;
+		while ((eci = bms_next_member(rel->eclass_indexes, eci)) >= 0)
+		{
+			EquivalenceClass *ec = (EquivalenceClass *) list_nth(root->eq_classes, eci);
+			const Var  *col = NULL;
+			double		ndv = 0.0;
+			int			leaf = sift_agg_card_leaf(ix, xd->fatt[k] - 1);
+			const SiftColCardStats *cs;
+
+			foreach_node(EquivalenceMember, em, ec->ec_members)
+			{
+				const Var  *v = strip_var((const Node *) em->em_expr);
+
+				if (v != NULL && v->varno == rel->relid && v->varattno == att)
+				{
+					col = v;
+					break;
+				}
+			}
+			if (col == NULL)
+				continue;
+			cs = view != NULL && leaf >= 0 ? sift_card_col(view, (uint32) leaf) : NULL;
+			if (cs != NULL && cs->ndv_est > 0.0)
+				ndv = cs->ndv_est;
+			else
+			{
+				VariableStatData vardata;
+				bool		isdefault;
+
+				examine_variable(root, (Node *) col, rel->relid, &vardata);
+				ndv = get_variable_numdistinct(&vardata, &isdefault);
+				ReleaseVariableStats(vardata);
+			}
+			foreach_node(EquivalenceMember, em, ec->ec_members)
+			{
+				const Var  *other = strip_var((const Node *) em->em_expr);
+				RelOptInfo *orel;
+				int64		lo,
+							hi;
+				double		n_keys,
+							hit;
+
+				if (other == NULL || other->varno == rel->relid || other->varno <= 0 ||
+					other->varno >= root->simple_rel_array_size)
+					continue;
+				if (view != NULL && view->n_sample > 0 && leaf >= 0 && (uint32) leaf < view->ncols &&
+					inner_int_bounds(root, other, &lo, &hi))
+				{
+					uint32		keep = 0;
+
+					for (uint32 g = 0; g < view->n_sample; g++)
+					{
+						const SiftCardZone z = sift_card_zone(view, (uint32) leaf, g);
+						const uint32 nonnull = view->sample[g].nrows > z.nnull ? view->sample[g].nrows - z.nnull : 0;
+
+						if (nonnull > 0 && z.max >= lo && z.min <= hi)
+							keep++;
+					}
+					share = Min(share, Min(Max((double) Max(keep, 1) / view->n_sample, 1.0 / Max(granules, 1.0)), 1.0));
+					continue;
+				}
+				if (ndv <= 0.0)
+					continue;
+				orel = root->simple_rel_array[other->varno];
+				if (orel == NULL || orel->rows <= 0.0)
+					continue;
+				n_keys = orel->rows;
+				hit = Min(granules, n_keys * Max(1.0, granules / ndv));
+				if (hit < granules)
+					share = Min(share, hit / granules);
+			}
+		}
+	}
+	return share;
+}
+
 double
 sift_agg_range_join_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftAggSpec *spec, const SiftCardStatsView *view, double granules)
 {
@@ -612,6 +867,11 @@ sift_agg_range_join_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo
 
 		if (sift_star_preserves_dim(xd->mode))
 			break;
+		if (xd->mode == SAGG_J_INNER_EQUI || xd->mode == SAGG_J_SEMI_EQUI)
+		{
+			share = Min(share, equi_lead_prune_share(root, rel, ix, view, granules, xd));
+			continue;
+		}
 		if ((xd->mode != SAGG_J_RANGE_SMALL && xd->mode != SAGG_J_RANGE_SEMI) || xd->fsrc[0] != SAGG_SRC_ATTR || xd->kx[0] != 0 || xd->fatt[0] <= 0)
 			continue;
 		att = ix != NULL ? (xd->fatt[0] <= ix->ncolumns ? ix->indexkeys[xd->fatt[0] - 1] : 0) : (AttrNumber) xd->fatt[0];
