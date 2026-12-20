@@ -216,9 +216,10 @@ def load_f1_skip():
     res = subprocess.run(['git', 'show', f'{probe}~1:scripts/ci/format1-skip.txt'], capture_output=True, text=True)
     if res.returncode == 0:
         text = res.stdout
-    elif os.path.isfile('scripts/ci/format1-skip.txt'):
-        with open('scripts/ci/format1-skip.txt', encoding='utf-8') as fh:
-            text = fh.read()
+    elif os.path.isfile('scripts/ci/format1-skip.txt') or os.path.isdir('scripts/ci/format1-skip.txt.d'):
+        sys.path.insert(0, 'scripts/lib')
+        from fragments import read_fragments
+        text = read_fragments('scripts/ci/format1-skip.txt')
     else:
         return None
     pats = []

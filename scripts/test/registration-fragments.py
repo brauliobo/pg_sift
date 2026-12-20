@@ -10,6 +10,7 @@ Asserts:
 
 import argparse
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -77,6 +78,63 @@ def _strip_comments(text):
     return [ln for ln in text.splitlines() if ln and not ln.startswith('#')]
 
 
+def check_direct_readers(root):
+    """Fail if any file under scripts/, test/, or .github/ reads a fragmented registry directly."""
+    bases = [Path(r).name for r, _, _ in REGISTRIES]
+    base_alt = '|'.join(re.escape(b) for b in bases)
+    base_re = re.compile(rf'(?:{base_alt})(?!\.d)')
+    assign_re = re.compile(
+        rf'^\s*(?:local\s+|export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*["\']?[^#\n]*?(?:{base_alt})(?!\.d)'
+    )
+    read_re = re.compile(r'\b(?:awk|grep|cat|sed|open|read_text)\b|<\s*["\']?\$')
+    write_open_re = re.compile(r'\bopen\s*\([^)]*,\s*["\'][wa]')
+    helpers = ('frag_cat', 'frag_files', 'read_fragments', 'fragment_paths', 'areas_load')
+    frag_prefixes = tuple(r + '.d/' for r, _, _ in REGISTRIES)
+    errors = []
+    for top in ('scripts', 'test', '.github'):
+        top_dir = root / top
+        if not top_dir.is_dir():
+            continue
+        for p in sorted(top_dir.rglob('*')):
+            if not p.is_file():
+                continue
+            rel = p.relative_to(root).as_posix()
+            if rel == 'scripts/test/registration-fragments.py' or rel.startswith(frag_prefixes):
+                continue
+            try:
+                lines = p.read_text(encoding='utf-8').splitlines()
+            except (OSError, UnicodeDecodeError):
+                continue
+            vars_assigned = set()
+            for lineno, line in enumerate(lines, 1):
+                stripped = line.lstrip()
+                if stripped.startswith('#'):
+                    continue
+                m = assign_re.match(line)
+                if m and len(m.group(1)) > 1:
+                    vars_assigned.add(m.group(1))
+                if any(h in line for h in helpers) or write_open_re.search(line):
+                    continue
+                code = line.split('|| { echo', 1)[0]
+                if not read_re.search(code):
+                    continue
+                # Skip pure echo/print diagnostic strings mentioning a registry filename.
+                if stripped.startswith(('echo ', 'print(')) or 'print "' in code:
+                    continue
+                hit_path = bool(base_re.search(code))
+                hit_var = any(
+                    re.search(rf'(?:\$\{{?{re.escape(v)}\}}?\b|\b(?:open|read_text)\s*\(\s*{re.escape(v)}\b)', code)
+                    for v in vars_assigned
+                )
+                if hit_path or hit_var:
+                    errors.append(
+                        f'{rel}:{lineno}: reads fragmented registry directly; use the shared fragment helpers '
+                        f'(scripts/lib/fragments.sh: frag_cat/frag_files, scripts/lib/fragments.py: read_fragments/fragment_paths): '
+                        f'{stripped[:100]}'
+                    )
+    return errors
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--golden', type=Path, help='directory containing original monolithic files')
@@ -124,6 +182,9 @@ def main():
             else:
                 if got != exp:
                     errors.append(f'{rel}: concatenated fragments are not byte-identical to golden')
+
+    # 3. Ensure no file reads fragmented registries directly instead of via shared helpers.
+    errors.extend(check_direct_readers(ROOT))
 
     if errors:
         for e in errors:
