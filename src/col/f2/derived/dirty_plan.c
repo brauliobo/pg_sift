@@ -570,7 +570,7 @@ plan_budget_full(const SiftDerivedDirtyPlan *out, const SiftPlanBudget *budget,
 		return false;
 	if (budget != NULL && budget->exhausted)
 		return true;
-	if (out->has_work_after && scan_cap > 0 && scan_cap < UINT64_MAX && out->admit_bytes >= scan_cap)
+	if (out->has_work_after && scan_cap > 0 && scan_cap < UINT64_MAX && out->candidate_bytes >= scan_cap)
 		return true;
 	return sift_maint_step_active() && sift_maint_step_spent(sift_f2_step_budget());
 }
