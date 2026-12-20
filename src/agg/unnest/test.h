@@ -18,6 +18,7 @@
 
 struct SiftUnnestIn;
 struct SiftAggStarRun;
+struct SiftPred;
 
 typedef struct SiftAggElemEval SiftAggElemEval;
 
@@ -27,6 +28,13 @@ extern SiftAggElemEval *sift_agg_elem_eval_open(MemoryContext cx, const List *qu
 extern bool sift_agg_elem_eval_pg(const SiftAggElemEval *ee);
 /* Bit c: the quals read element column c */
 extern uint64 sift_agg_elem_eval_cols(const SiftAggElemEval *ee);
+/* Compute a 6-bit bin mask when every qual in ee only reads col and pred_mask matches every predicate */
+extern bool sift_agg_elem_eval_where_mask(const SiftAggElemEval *ee, int col,
+										  bool (*pred_mask) (const struct SiftPred *p, const void *ctx, uint8 *mask_out),
+										  const void *ctx, uint8 *mask_out);
+/* True when ee consists of a single native equality predicate col = 'str' */
+extern bool sift_agg_elem_eval_where_eq_str(const SiftAggElemEval *ee, int col,
+											const char **val_out, uint32 *len_out);
 /*
  * bit e of keep, for the elements [lo, hi), is whether element e passes the quals; ev: the element columns. Each qual PostgreSQL evaluates runs, as in the normal plan, only on the elements the quals
  * before it keep, of the rows of rows (its parent_mask, poison and doc_valid; the elements of rows read from the heap: NULL, all of them): an error it raises is one the normal plan raises

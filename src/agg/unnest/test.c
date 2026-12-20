@@ -124,6 +124,63 @@ sift_agg_elem_eval_cols(const SiftAggElemEval *ee)
 	return cols;
 }
 
+bool
+sift_agg_elem_eval_where_mask(const SiftAggElemEval *ee, int col,
+							  bool (*pred_mask) (const SiftPred *p, const void *ctx, uint8 *mask_out),
+							  const void *ctx, uint8 *mask_out)
+{
+	uint8		cmask = 0x3F;
+
+	if (ee == NULL || ee->nsteps == 0)
+		return false;
+	for (int k = 0; k < ee->nsteps; k++)
+	{
+		const ElemStep *st = &ee->step[k];
+
+		if (st->pg != NULL)
+			return false;
+		for (int p = 0; p < st->clause.npred;)
+		{
+			const int	group = st->clause.pred[p].group;
+			uint8		gmask = 0;
+
+			do
+			{
+				const SiftPred *pr = &st->clause.pred[p];
+				uint8		pmask = 0;
+
+				if (st->ecol[pr->vec] != col || !pred_mask(pr, ctx, &pmask))
+					return false;
+				gmask |= pmask;
+				p++;
+			} while (group != 0 && p < st->clause.npred && st->clause.pred[p].group == group);
+			cmask &= gmask;
+		}
+	}
+	*mask_out = cmask;
+	return true;
+}
+
+bool
+sift_agg_elem_eval_where_eq_str(const SiftAggElemEval *ee, int col,
+								const char **val_out, uint32 *len_out)
+{
+	const ElemStep *st;
+	const SiftPred *pr;
+
+	if (ee == NULL || ee->nsteps != 1)
+		return false;
+	st = &ee->step[0];
+	if (st->pg != NULL || st->clause.npred != 1)
+		return false;
+	pr = &st->clause.pred[0];
+	if (pr->op != SPO_EQ || pr->kind != SPK_STR || st->ecol[pr->vec] != col)
+		return false;
+	*val_out = (const char *) pr->s.bytes;
+	*len_out = pr->s.len;
+	return true;
+}
+
 /* chunk &= the elements of the cnt at at that the native clause of st keeps */
 static void
 eval_native(SiftAggElemEval *ee, const ElemStep *st, const SiftVec *ev, uint32 at, uint32 cnt, uint64 *chunk)

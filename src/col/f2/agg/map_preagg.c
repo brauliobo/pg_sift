@@ -223,7 +223,7 @@ prep_batch(SiftAggMapPreagg *m, uint32 n, bool eval_derives)
 	memset(m->keep, 0, sizeof(m->keep));
 	for (int c = 0; c < m->u->nel; c++)
 		m->ev[c].len = (uint16) n;
-	if (m->eev != NULL)
+	if (m->eev != NULL && !(m->pb.bin_direct && m->pb.where_bin_mask != 0x3F) && !m->pb.enum_where)
 		sift_agg_elem_eval(m->eev, m->ev, 0, n, NULL, m->keep);
 	else
 		for (uint32 i = 0; i < n; i++)
@@ -726,6 +726,52 @@ fold_dist_cells(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 }
 
 static uint32
+fold_cell_count_only(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd,
+					 const SiftPreaggGroupHdr *grp, uint32 n, uint64 cnt)
+{
+	const int	naggs = m->spec->naggs;
+
+	if (cnt == 0)
+		return n;
+	cell_dims(m, grp, n);
+	for (int j = 0; j < naggs; j++)
+		cell_acc(m, cd, grp, j, cnt, cnt, false, &m->acc[n * naggs + j]);
+	return batch_push(m, n);
+}
+
+static uint32
+fold_cell_enum_group(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd,
+					 const SiftPreaggGroupHdr *grp, uint32 n)
+{
+	const SiftPreaggElemEnum *ee = sift_pag_fact_enum(cd, grp);
+	const uint32 *nn = m->pb.enum_nn ? sift_pag_fact_enum_nn(cd, grp) : NULL;
+	const SiftPartDict *pd = m->pb.enum_dict;
+	const int	ec = m->pb.enum_group_col;
+
+	for (int s = 0; s < SIFT_PAG_ENUM_SLOTS; s++)
+	{
+		const uint64 cnt = nn != NULL ? nn[s] : ee->cnt[s];
+
+		if (ee->hash[s] == 0 || cnt == 0)
+			continue;
+		for (uint32 dc = 0; dc < pd->n; dc++)
+		{
+			const uint32 dlen = pd->off[dc + 1] - pd->off[dc];
+			const char *ds = pd->bytes + pd->off[dc];
+
+			if (sift_pag_enum_hash(ds, dlen) == ee->hash[s])
+			{
+				((SiftStrView *) m->ev[ec].data)[n] = sift_vstr_make(ds, dlen);
+				m->ev[ec].valid[n >> 6] |= UINT64CONST(1) << (n & 63);
+				n = fold_cell_count_only(m, cd, grp, n, cnt);
+				break;
+			}
+		}
+	}
+	return n;
+}
+
+static uint32
 fold_cell_one(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp, uint32 cmatch, uint32 n)
 {
 	const int	naggs = m->spec->naggs;
@@ -740,12 +786,25 @@ fold_cell_one(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreag
 			n = push_bins(m, cd, grp, n);
 			continue;
 		}
+		if (m->pb.enum_group_col >= 0)
+		{
+			n = fold_cell_enum_group(m, cd, grp, n);
+			continue;
+		}
+		if (m->pb.enum_where)
+		{
+			const uint64 cnt = sift_agg_map_enum_hash_count(cd, grp, m->pb.enum_where_hash, m->pb.enum_nn);
+
+			n = fold_cell_count_only(m, cd, grp, n, cnt);
+			continue;
+		}
 		cell_dims(m, grp, n);
 		if (m->pb.bcol >= 0 && m->pb.bin_direct)
 		{
 			const SiftPreaggBins *bins = sift_pag_bins(cd, grp);
 			uint64		bcnt[SIFT_PAG_NBINS + 1];
 			uint64		left = grp->row_count;
+			uint64		wcnt = grp->row_count;
 
 			for (int b = 0; b < SIFT_PAG_NBINS; b++)
 			{
@@ -753,6 +812,15 @@ fold_cell_one(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreag
 				left -= bcnt[b];
 			}
 			bcnt[SIFT_PAG_NBINS] = left;
+			if (m->pb.where_bin_mask != 0x3F)
+			{
+				wcnt = 0;
+				for (int b = 0; b <= SIFT_PAG_NBINS; b++)
+					if ((m->pb.where_bin_mask >> b) & 1)
+						wcnt += bcnt[b];
+				if (wcnt == 0)
+					continue;
+			}
 			for (int j = 0; j < naggs; j++)
 			{
 				const SiftAggCall *a = &m->spec->agg[j];
@@ -767,6 +835,8 @@ fold_cell_one(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreag
 							cnt += bcnt[b];
 					cell_acc(m, cd, grp, j, cnt, cnt, false, &m->acc[n * naggs + j]);
 				}
+				else if (m->pb.where_bin_mask != 0x3F)
+					cell_acc(m, cd, grp, j, wcnt, wcnt, false, &m->acc[n * naggs + j]);
 				else
 					cell_acc(m, cd, grp, j, grp->row_count, grp->row_count - bcnt[SIFT_PAG_NBINS], true, &m->acc[n * naggs + j]);
 			}

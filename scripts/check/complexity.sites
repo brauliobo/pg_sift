@@ -69,7 +69,6 @@ unclassified-walk	src/table/f2/gcache.c	bcache_invalidate	7f4cc2eecbf07c50	One p
 unclassified-walk	src/table/f2/gcache.c	fcache_invalidate	69e73e5707c2e772	One pass over eligible file entries per invalidation.
 unclassified-walk	src/table/f2/gcache.c	sift_f2_gcache_forget	271b62583543b7d7	Relation teardown visits each eligible entry once in its own cache.
 unclassified-walk	src/table/f2/gcache.c	sift_f2_gcache_forget	973854f8eb19a17f	Relation teardown visits each eligible entry once in its own cache.
-lookup-walk	src/agg/unnest/test.c	probe_main_dims	df793d57da174235	bounded by SIFT_STAR_MAX_DIMS
 lookup-walk	src/col/f2/agg/two_preagg_comp.c	two_preagg_lookup_rows	162acac01120980e	bounded by SIFT_STAR_MAX_DIMS
 nested-rescan	src/agg/exists_plan.c	disjoint_values_ranges	dc6254cfe8486057	The VALUES list is rejected above 64 ranges, limiting overlap checks to 2016 pairs.
 unclassified-walk	src/agg/exists_raise.c	left_dim_referenced_by_emptying	cc52e9d870ef121d	Planner-only traversal of jd->on for the current EXISTS proof.

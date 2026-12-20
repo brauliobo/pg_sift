@@ -108,7 +108,10 @@ bind_dims(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 	*nf_covered = 0;
 	*dim_score = 0;
 	pb->key_dim = -1;
-	pb->enum_direct = pb->enum_nn = false;
+	pb->enum_direct = pb->enum_where = pb->enum_nn = false;
+	pb->enum_group_col = -1;
+	pb->enum_dict = NULL;
+	pb->enum_where_hash = 0;
 	pb->is_per_fact = !is_map && (cd->flags & SIFT_PCUBE_PER_FACT);
 	for (int c = 0; c < SIFT_AGG_XELEM_COLS; c++)
 		pb->cdim[c] = -1;
@@ -122,6 +125,16 @@ bind_dims(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 			if ((pb->cdim[c] = col_dim(m, o, cd, pb, c)) < 0 && ((m->fonly >> c) & 1))
 				continue;
 			if (pb->cdim[c] < 0 && m->spec->nfilters > 0 && sift_agg_map_enum_filters_bind(m, o, cd, pb))
+				continue;
+			if (pb->cdim[c] < 0 && m->eev != NULL && m->spec->nfilters == 0 &&
+				sift_agg_map_enum_where_bind(m, o, cd, pb, c))
+				continue;
+			if (pb->cdim[c] < 0 && m->eev == NULL && m->spec->nfilters == 0 &&
+				sift_agg_map_enum_group_bind(m, o, cd, pb, c))
+				continue;
+			if (pb->cdim[c] < 0 && m->eev != NULL && cd->bin_meas != 0 &&
+				cd->meas_leaf[cd->bin_meas - 1] == sift_f2_offer_leaf(o, m->spec->ext->elem.col_leaf[c]) &&
+				((sift_agg_elem_eval_cols(m->eev) >> c) & 1))
 				continue;
 			if (pb->cdim[c] < 0 || cd->dim_kind[pb->cdim[c]] != want || (m->ev[c].type != SVEC_STRVIEW && m->ev[c].type != SVEC_I64))
 				return false;
@@ -276,16 +289,25 @@ cuts_apart(const SiftPreaggCubeDesc *cd)
 	return cd->meas_kind[cd->bin_meas - 1] < SIFT_PMEAS_F4 || (cd->bin_cut[0] < mid && mid < cd->bin_cut[1]);
 }
 
-/* The element column bind_dims left to the bins, when the cube counts its values in bins that the FILTER clauses and the aggregates that read it can be answered from */
+static bool
+bin_pred_mask_cb(const SiftPred *p, const void *ctx, uint8 *mask_out)
+{
+	return bin_pred_mask((const SiftPreaggCubeDesc *) ctx, p, mask_out);
+}
+
+/* The element column bind_dims left to the bins, when the cube counts its values in bins that the FILTER/WHERE clauses and the aggregates that read it can be answered from */
 static bool
 bind_bins(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, MapBind *pb)
 {
 	uint64		read;
 	uint8		clause_mask[64];
+	uint8		where_mask = 0x3F;
 	bool		pure_bin = false;
+	bool		has_where = false;
 
 	pb->bcol = -1;
 	pb->bin_direct = false;
+	pb->where_bin_mask = 0x3F;
 	pb->bin_mask = NULL;
 	if (pb->enum_direct)
 		return true;
@@ -300,16 +322,33 @@ bind_bins(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 		}
 	if (pb->bcol < 0)
 		return true;
+	if (m->eev != NULL && ((sift_agg_elem_eval_cols(m->eev) >> pb->bcol) & 1))
+	{
+		if (!sift_agg_elem_eval_where_mask(m->eev, pb->bcol, bin_pred_mask_cb, cd, &where_mask))
+			return false;
+		for (int j = 0; j < m->spec->naggs; j++)
+		{
+			const SiftAggKind k = m->spec->agg[j].kind;
+
+			if (k != SAGG_COUNT_STAR && k != SAGG_COUNT_ROWS && k != SAGG_GROUPING &&
+				!(k == SAGG_COUNT && pb->meas[j] < MAP_ROWS_ONLY) && pb->meas[j] != MAP_BIN_COUNT)
+				return false;
+		}
+		has_where = true;
+	}
 	if (!bin_filters(m, cd, pb->bcol, &read, clause_mask, &pure_bin) || !bin_aggs(m, cd, read, pb->meas))
 		return false;
-	if (pure_bin)
+	if (has_where && m->spec->nfilters > 0 && !pure_bin)
+		return false;
+	if (pure_bin || has_where)
 	{
 		pb->bin_direct = true;
+		pb->where_bin_mask = where_mask;
 		pb->bin_mask = palloc(Max(m->spec->naggs, 1));
 		for (int j = 0; j < m->spec->naggs; j++)
 		{
 			const SiftAggCall *a = &m->spec->agg[j];
-			uint8		mask = a->fclause > 0 ? clause_mask[a->fclause - 1] : 0x3F;
+			uint8		mask = (a->fclause > 0 ? clause_mask[a->fclause - 1] : 0x3F) & where_mask;
 
 			if (pb->meas[j] == MAP_BIN_COUNT || pb->nn_meas >= 0)
 				mask &= 0x1F;

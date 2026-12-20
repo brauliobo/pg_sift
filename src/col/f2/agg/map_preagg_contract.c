@@ -665,6 +665,58 @@ sift_agg_map_live_budget_rejects(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 	return true;
 }
 
+static bool
+enum_cube_ready(const SiftAggMapPreagg *m, const SiftF2GranOffer *o,
+				const SiftPreaggCubeDesc *cd, bool *need_nn)
+{
+	const SiftAggSpec *spec = m->spec;
+
+	*need_nn = false;
+	if (!(cd->flags & SIFT_PCUBE_ELEM_ENUM) || !(cd->flags & SIFT_PCUBE_PER_FACT))
+		return false;
+	if (m->nn_col >= 0)
+	{
+		const int	nn_leaf = sift_f2_offer_leaf(o, spec->ext->elem.col_leaf[m->nn_col]);
+		const int	nn_meas = sift_agg_preagg_find_meas(cd, nn_leaf);
+
+		if (nn_meas < 0 || !(cd->flags & SIFT_PCUBE_ELEM_ENUM_NN) || cd->bin_meas != nn_meas + 1)
+			return false;
+		*need_nn = true;
+	}
+	return true;
+}
+
+static bool
+enum_hash_collision_free(const SiftPartDict *pd, const char *val, uint32 len, uint64 *hash_out)
+{
+	const uint64 th = sift_pag_enum_hash(val, len);
+
+	for (uint32 c = 0; c < pd->n; c++)
+	{
+		const uint32 clen = pd->off[c + 1] - pd->off[c];
+		const char *cs = pd->bytes + pd->off[c];
+
+		if (sift_pag_enum_hash(cs, clen) == th && (clen != len || memcmp(cs, val, len) != 0))
+			return false;
+	}
+	if (hash_out != NULL)
+		*hash_out = th;
+	return true;
+}
+
+static bool
+enum_aggs_count_only(const SiftAggSpec *spec)
+{
+	for (int j = 0; j < spec->naggs; j++)
+	{
+		const SiftAggKind k = spec->agg[j].kind;
+
+		if (k != SAGG_COUNT_STAR && k != SAGG_COUNT_ROWS && k != SAGG_GROUPING)
+			return false;
+	}
+	return true;
+}
+
 bool
 sift_agg_map_enum_filters_bind(const SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 							   const SiftPreaggCubeDesc *cd, MapBind *pb)
@@ -674,18 +726,9 @@ sift_agg_map_enum_filters_bind(const SiftAggMapPreagg *m, const SiftF2GranOffer 
 	bool		need_nn = false;
 	uint64		clause_hash[64];
 
-	if (!(cd->flags & SIFT_PCUBE_ELEM_ENUM) || !(cd->flags & SIFT_PCUBE_PER_FACT) ||
+	if (!enum_cube_ready(m, o, cd, &need_nn) ||
 		spec->nfilters <= 0 || spec->nfilters > 64 || pb->enum_direct)
 		return false;
-	if (m->nn_col >= 0)
-	{
-		const int	nn_leaf = sift_f2_offer_leaf(o, spec->ext->elem.col_leaf[m->nn_col]);
-		const int	nn_meas = sift_agg_preagg_find_meas(cd, nn_leaf);
-
-		if (nn_meas < 0 || !(cd->flags & SIFT_PCUBE_ELEM_ENUM_NN) || cd->bin_meas != nn_meas + 1)
-			return false;
-		need_nn = true;
-	}
 	if ((pd = sift_part_dict_load(o->rel, o->part, cd->enum_leaf, SIFT_DICT_KIND_STR)) == NULL)
 		return false;
 	for (int f = 0; f < spec->nfilters; f++)
@@ -693,8 +736,6 @@ sift_agg_map_enum_filters_bind(const SiftAggMapPreagg *m, const SiftF2GranOffer 
 		SiftClause	cl;
 		const SiftPred *p;
 		const SiftAggCol *col;
-		const char *val;
-		uint32		len;
 		uint64		th;
 
 		if (!sift_agg_clause_bind(CurrentMemoryContext, list_nth(spec->filter, f), spec, &cl) ||
@@ -705,17 +746,8 @@ sift_agg_map_enum_filters_bind(const SiftAggMapPreagg *m, const SiftF2GranOffer 
 		if (p->op != SPO_EQ || p->kind != SPK_STR || col->src != SAGG_SRC_ELEM || col->derive > 0 ||
 			sift_f2_offer_leaf(o, spec->ext->elem.col_leaf[col->slot]) != cd->enum_leaf)
 			return false;
-		val = (const char *) p->s.bytes;
-		len = p->s.len;
-		th = sift_pag_enum_hash(val, len);
-		for (uint32 c = 0; c < pd->n; c++)
-		{
-			const uint32 clen = pd->off[c + 1] - pd->off[c];
-			const char *cs = pd->bytes + pd->off[c];
-
-			if (sift_pag_enum_hash(cs, clen) == th && (clen != len || memcmp(cs, val, len) != 0))
-				return false;
-		}
+		if (!enum_hash_collision_free(pd, (const char *) p->s.bytes, p->s.len, &th))
+			return false;
 		clause_hash[f] = th;
 	}
 	if (pb->enum_hash == NULL)
@@ -732,21 +764,82 @@ sift_agg_map_enum_filters_bind(const SiftAggMapPreagg *m, const SiftF2GranOffer 
 	return true;
 }
 
+bool
+sift_agg_map_enum_where_bind(const SiftAggMapPreagg *m, const SiftF2GranOffer *o,
+							 const SiftPreaggCubeDesc *cd, MapBind *pb, int col)
+{
+	const SiftAggSpec *spec = m->spec;
+	const SiftPartDict *pd;
+	const char *val;
+	uint32		len;
+	uint64		th;
+	bool		need_nn = false;
+
+	if (pb->enum_direct || !enum_cube_ready(m, o, cd, &need_nn) ||
+		sift_f2_offer_leaf(o, spec->ext->elem.col_leaf[col]) != cd->enum_leaf ||
+		!enum_aggs_count_only(spec) ||
+		!sift_agg_elem_eval_where_eq_str(m->eev, col, &val, &len))
+		return false;
+	if ((pd = sift_part_dict_load(o->rel, o->part, cd->enum_leaf, SIFT_DICT_KIND_STR)) == NULL)
+		return false;
+	if (!enum_hash_collision_free(pd, val, len, &th))
+		return false;
+	pb->enum_nn = need_nn;
+	pb->enum_where = true;
+	pb->enum_where_hash = th;
+	pb->enum_direct = true;
+	return true;
+}
+
+bool
+sift_agg_map_enum_group_bind(const SiftAggMapPreagg *m, const SiftF2GranOffer *o,
+							 const SiftPreaggCubeDesc *cd, MapBind *pb, int col)
+{
+	const SiftAggSpec *spec = m->spec;
+	const SiftPartDict *pd;
+	bool		need_nn = false;
+
+	if (pb->enum_direct || pb->enum_group_col >= 0 || m->eev != NULL || spec->nfilters > 0 ||
+		m->ev[col].type != SVEC_STRVIEW || !enum_cube_ready(m, o, cd, &need_nn) ||
+		sift_f2_offer_leaf(o, spec->ext->elem.col_leaf[col]) != cd->enum_leaf ||
+		!enum_aggs_count_only(spec))
+		return false;
+	if ((pd = sift_part_dict_load(o->rel, o->part, cd->enum_leaf, SIFT_DICT_KIND_STR)) == NULL)
+		return false;
+	for (uint32 c = 0; c < pd->n; c++)
+	{
+		const uint32 clen = pd->off[c + 1] - pd->off[c];
+		const char *cs = pd->bytes + pd->off[c];
+
+		if (!enum_hash_collision_free(pd, cs, clen, NULL))
+			return false;
+	}
+	pb->enum_nn = need_nn;
+	pb->enum_group_col = col;
+	pb->enum_dict = pd;
+	pb->enum_direct = true;
+	return true;
+}
+
+uint64
+sift_agg_map_enum_hash_count(const SiftPreaggCubeDesc *cd,
+							 const SiftPreaggGroupHdr *grp, uint64 th, bool enum_nn)
+{
+	const SiftPreaggElemEnum *ee = sift_pag_fact_enum(cd, grp);
+
+	for (int s = 0; s < SIFT_PAG_ENUM_SLOTS; s++)
+		if (ee->hash[s] == th)
+			return enum_nn ? sift_pag_fact_enum_nn(cd, grp)[s] : ee->cnt[s];
+	return 0;
+}
+
 uint64
 sift_agg_map_enum_count(const MapBind *pb, const SiftPreaggCubeDesc *cd,
 						const SiftPreaggGroupHdr *grp, int j)
 {
-	const SiftPreaggElemEnum *ee;
-	uint64		th;
-
 	if (j < 0)
 		return pb->enum_nn && pb->nn_meas >= 0
 			? sift_pag_measure(cd, grp, pb->nn_meas)->count_nonnull
 			: grp->row_count;
-	ee = sift_pag_fact_enum(cd, grp);
-	th = pb->enum_hash[j];
-	for (int s = 0; s < SIFT_PAG_ENUM_SLOTS; s++)
-		if (ee->hash[s] == th)
-			return pb->enum_nn ? sift_pag_fact_enum_nn(cd, grp)[s] : ee->cnt[s];
-	return 0;
+	return sift_agg_map_enum_hash_count(cd, grp, pb->enum_hash[j], pb->enum_nn);
 }
