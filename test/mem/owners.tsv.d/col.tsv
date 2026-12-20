@@ -1147,7 +1147,7 @@ col/f2/agg/late_stats.c	loop	exec_late_dsm_init
 col/f2/agg/map_preagg.c	allocate*12 loop*6	sift_agg_map_preagg_begin
 col/f2/agg/map_preagg.c	allocate*3 loop*10	fold_dist_cells
 col/f2/agg/map_preagg.c	allocate*6 loop	build_cell_plan
-col/f2/agg/map_preagg.c	loop	cell_dims cell_passes fold_cell_count_only map_elements sift_agg_map_preagg_end
+col/f2/agg/map_preagg.c	loop	cell_dims fold_cell_count_only map_elements sift_agg_map_preagg_end
 col/f2/agg/map_preagg.c	loop*2	batch_reset emit_cells fold_cell_enum_group fold_cells fold_dist_one push_bins sift_agg_map_try_bound
 col/f2/agg/map_preagg.c	loop*4	push_dist_bin
 col/f2/agg/map_preagg.c	loop*6	fold_cell_one
@@ -1226,6 +1226,9 @@ col/f2/agg/preagg_elem.c	loop*2	range_day_pairs_distinct_ok
 col/f2/agg/preagg_elem.c	allocate*2 loop*3	sift_agg_preagg_range_match_month
 col/f2/agg/preagg_elem.c	loop	classify_pred sift_agg_preagg_bind_nullflag_preds sift_agg_preagg_cell_preds_pass sift_agg_preagg_dim_dicts sift_agg_preagg_find_dim sift_agg_preagg_find_dist sift_agg_preagg_find_meas sift_agg_preagg_load_range_zone sift_agg_preagg_range_month_aligned sift_agg_preagg_rebind_list_dicts span_cell_matches
 col/f2/agg/preagg_elem.c	loop*2	find_partial_month_dim sift_agg_preagg_pred_on_dim sift_agg_preagg_preds_unusable_in_part_ex
+col/f2/agg/preagg_elem.c	allocate*2 loop*4	sift_agg_preagg_range_match_month
+col/f2/agg/preagg_elem.c	loop	classify_pred sift_agg_preagg_bind_nullflag_preds sift_agg_preagg_cell_preds_pass sift_agg_preagg_dim_dicts sift_agg_preagg_elem_where_passes sift_agg_preagg_find_dim sift_agg_preagg_find_dist sift_agg_preagg_find_meas sift_agg_preagg_load_range_zone sift_agg_preagg_range_month_aligned sift_agg_preagg_rebind_list_dicts span_cell_matches
+col/f2/agg/preagg_elem.c	loop*2	find_partial_month_dim sift_agg_preagg_mapped_masks_pass sift_agg_preagg_pred_on_dim sift_agg_preagg_preds_unusable_in_part_ex
 col/f2/agg/preagg_elem.c	loop*3	sift_agg_preagg_range_rows_distinct_ok
 col/f2/agg/preagg_elem.c	loop*6	sift_agg_preagg_dist_cells_ok
 col/f2/agg/preagg_elem_month.c	allocate*3 loop*3	sift_agg_preagg_partial_months
@@ -1469,7 +1472,7 @@ col/f2/agg/topn.c	loop*3	live_rows_collect offer vet_granule
 col/f2/agg/topn.c	loop*4	drop_worse_than_theta
 col/f2/agg/two_preagg.c	allocate*2 loop	two_preagg_try_cube
 col/f2/agg/two_preagg.c	callback	two_preagg_try_granule
-col/f2/agg/two_preagg.c	loop	elem_where_passes month_in_plan two_preagg_cell_passes two_preagg_fold_cells two_preagg_try_bound
+col/f2/agg/two_preagg.c	loop	month_in_plan two_preagg_fold_cells two_preagg_try_bound
 col/f2/agg/two_preagg.c	loop*2	emit_dist_batch two_preagg_emit_reduced
 col/f2/agg/two_preagg.c	loop*3	batch_reset prep_batch_sel
 col/f2/agg/two_preagg.c	loop*4	cell_dims

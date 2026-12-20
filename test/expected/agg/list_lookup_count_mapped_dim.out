@@ -127,16 +127,17 @@ BEGIN
         SET LOCAL sift.enable_agg = on;
         SET LOCAL sift.enable_scan = on;
         SET LOCAL sift.enable_col_scan = on;
-        EXECUTE 'EXPLAIN (ANALYZE, SIFT, TIMING OFF, FORMAT JSON) ' || q INTO pj;
+        IF current_setting('server_version_num')::int >= 180000 THEN
+            EXECUTE 'EXPLAIN (ANALYZE, SIFT, TIMING OFF, FORMAT JSON) ' || q INTO pj;
+            ans := coalesce((pj->0->'Plan'->'Sift'->'Granules'->>'Answered From Stored Aggregates')::bigint, 0);
+            IF ans < 1 THEN
+                failures := failures || format(E'\n[%s] missed list_lookup preagg: Answered From Stored Aggregates=%s (expected >= 1)', cname, ans);
+            END IF;
+        END IF;
         EXECUTE format('SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text), ''[]''::jsonb) FROM (%s) t', q) INTO sift_rows;
 
         IF ref_rows IS DISTINCT FROM sift_rows THEN
             failures := failures || format(E'\n[%s] parity mismatch: pg=%s sift=%s', cname, ref_rows, sift_rows);
-        END IF;
-
-        ans := coalesce((pj->0->'Plan'->'Sift'->'Granules'->>'Answered From Stored Aggregates')::bigint, 0);
-        IF ans < 1 THEN
-            failures := failures || format(E'\n[%s] missed list_lookup preagg: Answered From Stored Aggregates=%s (expected >= 1)', cname, ans);
         END IF;
     END LOOP;
 

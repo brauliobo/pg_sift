@@ -25,20 +25,6 @@
 
 /* ---- the cube of a part ---- */
 
-/* Element slot of a SAGG_SRC_ELEM or mapped SIFT_AGG_JOINED_DIM argument, -1: none */
-static int
-list_lookup_elem_slot(const SiftTwoExtPlan *ext, const SiftAggCol *arg)
-{
-	if (arg->derive != 0)
-		return -1;
-	if (arg->src == SAGG_SRC_ELEM)
-		return arg->slot;
-	if (ext != NULL && arg->src == SAGG_SRC_DIM && arg->dim == SIFT_AGG_JOINED_DIM &&
-		arg->slot >= 0 && arg->slot < ext->njexpr && ext->jexpr_elem_slot != NULL)
-		return ext->jexpr_elem_slot[arg->slot];
-	return -1;
-}
-
 /* The dimension of the cube that element column c is (in a part of a sift_table, the column the store maps its leaf to), -1: none */
 static int
 col_dim(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const MapBind *pb, int c)
@@ -56,7 +42,7 @@ bind_aggs(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 	for (int j = 0; j < m->spec->naggs; j++)
 	{
 		const SiftAggCall *a = &m->spec->agg[j];
-		const int	c = a->kind == SAGG_COUNT ? list_lookup_elem_slot(m->list_ext, &a->arg) : -1;
+		const int	c = a->kind == SAGG_COUNT ? sift_agg_list_lookup_elem_slot(m->list_ext, &a->arg) : -1;
 		const int	d = c >= 0 ? col_dim(m, o, cd, pb, c) : -1;
 		int			i;
 
@@ -820,14 +806,11 @@ sift_agg_map_list_lookup_init(UnRun *u, const SiftAggSpec *spec, const SiftAggEl
 	for (int j = 0; j < spec->naggs; j++)
 	{
 		const SiftAggCall *a = &spec->agg[j];
-		const int	eslot = a->kind == SAGG_COUNT ? list_lookup_elem_slot(&ext, &a->arg) : -1;
+		const int	eslot = a->kind == SAGG_COUNT ? sift_agg_list_lookup_elem_slot(&ext, &a->arg) : -1;
 
 		if (a->nxcols == 0 && eslot >= 0 && a->arg.src == SAGG_SRC_DIM)
-		{
 			dims |= UINT64CONST(1) << eslot;
-			continue;
-		}
-		if (!sift_agg_cells_agg_ok(spec, a, true))
+		else if (!sift_agg_cells_agg_ok(spec, a, true))
 			return false;
 	}
 	dims |= ext.mapped_notnull_elem_mask | ext.mapped_null_elem_mask | ext.mapped_elem_where_cols;
@@ -1046,13 +1029,7 @@ sift_agg_map_bind_payload(SiftAggMapPreagg *m, const SiftF2GranOffer *o, SiftPre
 	pb->record = record;
 	m->bound = true;
 	if (ce != NULL)
-	{
-		ce->derived_gen = gen;
-		ce->rec = *record;
-		ce->pb = *pb;
-		ce->usable = pb->usable;
-		ce->derived = derived;
-	}
+		*ce = (typeof(*ce)) {.derived_gen = gen, .rec = *record, .pb = *pb, .usable = pb->usable, .derived = derived};
 	else
 		m->cur_derived = derived;
 	return pb->usable;

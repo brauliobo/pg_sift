@@ -199,4 +199,11 @@ extern void sift_agg_preagg_month_vec_put(void *data, uint64 *valid, bool i32, c
 										  const SiftPreaggGroupHdr *grp, uint32 n);
 extern void sift_agg_preagg_pred_bind_alloc(SiftPreaggPredBind *pbind, int npred, bool zones);
 
+struct SiftAggElemEval;
+extern bool sift_agg_preagg_mapped_masks_pass(const int *cdim, uint64 notnull_mask, uint64 null_mask,
+											  const SiftPreaggGroupHdr *grp);
+extern bool sift_agg_preagg_elem_where_passes(const SiftPreaggGroupHdr *grp, const int *cdim,
+											  const SiftKeyDict *dict, const SiftVec *ev,
+											  struct SiftAggElemEval *eev, uint64 eev_cols);
+
 #endif							/* SIFT_COL_F2_AGG_PREAGG_ELEM_H */

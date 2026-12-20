@@ -40,25 +40,8 @@ dist_gran_ok(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDe
 static bool
 elem_where_passes(TwoPreaggCtx *ctx, const SiftPreaggGroupHdr *grp)
 {
-	SiftVec		ev1[SIFT_AGG_XELEM_COLS] = {0};
-	SiftStrView buf1[SIFT_AGG_XELEM_COLS] = {0};
-	uint64		valid1[SIFT_AGG_XELEM_COLS] = {0};
-	uint64		keep[SIFT_VEC_WORDS] = {0};
-
-	for (uint64 m = ctx->eev_cols; m != 0; m &= m - 1)
-	{
-		const int	c = pg_rightmost_one_pos64(m);
-		const int	d = ctx->pb.cdim[c];
-
-		ev1[c] = (SiftVec) {.data = &buf1[c],.valid = &valid1[c],.len = 1,.dense = true,.type = ctx->ev[c].type};
-		if (!((grp->dim_null_mask >> d) & 1))
-		{
-			sift_agg_preagg_dict_str_vec(&ev1[c], &ctx->pb.dict[d], grp->keys[d], 0);
-			valid1[c] = 1;
-		}
-	}
-	sift_agg_elem_eval(ctx->eev, ev1, 0, 1, NULL, keep);
-	return (keep[0] & 1) != 0;
+	return sift_agg_preagg_elem_where_passes(grp, ctx->pb.cdim, ctx->pb.dict, ctx->ev,
+											 ctx->eev, ctx->eev_cols);
 }
 
 static bool
@@ -97,25 +80,10 @@ two_preagg_cell_passes(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPr
 										  &ctx->pb.pbind, &ctx->pb.eb, ctx->psets, ctx->pb.key_dim,
 										  ctx->pb.is_list, ctx->use_vq_cells))
 		return false;
-	if (ctx->ext != NULL)
-	{
-		for (uint64 m = ctx->ext->mapped_notnull_elem_mask; m != 0; m &= m - 1)
-		{
-			const int	c = pg_rightmost_one_pos64(m);
-			const int	d = ctx->pb.cdim[c];
-
-			if (d < 0 || ((grp->dim_null_mask >> d) & 1))
-				return false;
-		}
-		for (uint64 m = ctx->ext->mapped_null_elem_mask; m != 0; m &= m - 1)
-		{
-			const int	c = pg_rightmost_one_pos64(m);
-			const int	d = ctx->pb.cdim[c];
-
-			if (d < 0 || !((grp->dim_null_mask >> d) & 1))
-				return false;
-		}
-	}
+	if (ctx->ext != NULL &&
+		!sift_agg_preagg_mapped_masks_pass(ctx->pb.cdim, ctx->ext->mapped_notnull_elem_mask,
+										   ctx->ext->mapped_null_elem_mask, grp))
+		return false;
 	if (ctx->pb.nn_meas >= 0 &&
 		(ctx->pb.is_list ? sift_pag_fact_meas(cd, grp, ctx->pb.nn_meas)
 						 : sift_pag_measure(cd, grp, ctx->pb.nn_meas))->count_nonnull == 0)

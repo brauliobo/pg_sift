@@ -379,4 +379,18 @@ extern uint32 sift_agg_map_kmap_fold_cell(SiftAggMapPreagg *m, const SiftPreaggC
 extern bool sift_agg_map_dim_kmap_gran_injective(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
 												 const SiftPreaggGran *gran, uint32 nmatch, const MapKmapOps *ops);
 
+/* Element slot of a SAGG_SRC_ELEM or mapped SIFT_AGG_JOINED_DIM argument, -1: none */
+static inline int
+sift_agg_list_lookup_elem_slot(const SiftTwoExtPlan *ext, const SiftAggCol *arg)
+{
+	if (arg->derive != 0)
+		return -1;
+	if (arg->src == SAGG_SRC_ELEM)
+		return arg->slot;
+	if (ext != NULL && arg->src == SAGG_SRC_DIM && arg->dim == SIFT_AGG_JOINED_DIM &&
+		arg->slot >= 0 && arg->slot < ext->njexpr && ext->jexpr_elem_slot != NULL)
+		return ext->jexpr_elem_slot[arg->slot];
+	return -1;
+}
+
 #endif							/* SIFT_COL_F2_AGG_MAP_PREAGG_INT_H */
