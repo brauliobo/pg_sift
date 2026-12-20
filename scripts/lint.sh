@@ -31,6 +31,7 @@ plan_check portability test/t "scripts test/t '*.py'"
 CHECKS+=(
 	'syntax		for f in $(git ls-files '\''scripts/*.sh'\'' '\''test/t/*.sh'\'' '\''test/t/lib/*.bash'\'') bench/bench bench/*.sh; do bash -n "$f" || exit 1; done'
 	'runner		scripts/lint.sh --selftest'
+	'gh-watch		scripts/ci/gh-watch.sh --selftest'
 	'layout		scripts/build/restructure-src.sh --check'
 	'path-redundancy	python3 -I scripts/check/path-redundancy.py --selftest && python3 -I scripts/check/path-redundancy.py --spec93 && python3 -I scripts/check/path-redundancy.py test/ scripts/ tools/vk/ bench/test/ sqlite/tests/ mariadb/tests/'
 	'no-version-name	scripts/check/no-version-name.sh --selftest && scripts/check/no-version-name.sh'
