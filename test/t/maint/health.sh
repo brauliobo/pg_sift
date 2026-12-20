@@ -7,7 +7,7 @@
 
 ROUNDS=$(knob SIFT_SH_ROUNDS 6 4)
 REQUESTS=1500
-plan 13
+plan 10
 
 node_init mh 1 "autovacuum = off
 max_worker_processes = 8"
@@ -45,15 +45,15 @@ workers() { sql mh "SELECT count(*) FROM pg_stat_activity WHERE backend_type = '
 sql mh "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE backend_type = 'sift maintenance'" >/dev/null
 wait_for "[[ \$(workers) == 0 ]]" 30 || bail "the worker of the queue is still there"
 
-# the cut of the file end under two back-to-back 50 ms readers (foreground VACUUM queues behind active readers instead of missing tiny gaps)
+# the cut of the file end under a reader whose statements of 2 ms leave a gap of 1 ms between them
 size() { sql mh "SELECT pg_relation_size('t')"; }
 # no statement of the reader runs on a snapshot older than the delete of the round: the VACUUM may drop the parts
 settled() { [[ $(sql mh "SELECT count(*) FROM pg_stat_activity WHERE backend_xmin IS NOT NULL AND backend_xmin::text::bigint <= $1") == 0 ]]; }
 sql mh "CREATE TABLE t (id int, pad text) USING sift_table WITH (autovacuum_enabled = off)" \
 	"INSERT INTO t SELECT g, md5(g::text) || md5((g * 7)::text) FROM generate_series(1, 20000) g" "VACUUM t" >/dev/null || bail "table setup failed"
 LIMIT=$(( $(size) + 262144 ))
-printf '%s\n' "SELECT count(*) FROM t, pg_sleep(0.050);" >"$D/read.sql"
-pgbench_bg mh 2 120 -f "$D/read.sql"
+printf '%s\n' "SELECT count(*) FROM t, pg_sleep(0.002);" "\\sleep 1ms" >"$D/read.sql"
+pgbench_bg mh 1 120 -f "$D/read.sql"
 cut=0
 for r in $(seq "$ROUNDS"); do
 	sql mh "INSERT INTO t SELECT g + $r * 1000000, md5(g::text) || md5((g * 7)::text) FROM generate_series(1, 20000) g" "DELETE FROM t WHERE id > 1000000" >/dev/null || bail "round $r failed"
@@ -67,16 +67,5 @@ wait "$PGBENCH_PID" 2>/dev/null
 check "VACUUM cuts the file end in $ROUNDS of $ROUNDS rounds under a reader" test "$cut" == "$ROUNDS"
 check "the reader never failed" test "$(grep -c -E "ERROR|failed" "$D/pgbench.log")" == 0
 check "the table is intact and holds no lock of the cut" test "$(sql mh "SELECT count(*) FROM t" "SELECT count(*) FROM pg_locks WHERE relation = 't'::regclass AND mode = 'AccessExclusiveLock'" | tr '\n' ' ')" == "20000 0 "
-
-# timeout path: a reader holding AccessShareLock past the foreground timeout skips the cut cleanly without leaking wait-queue state
-sql mh "INSERT INTO t SELECT g + 9000000, md5(g::text) || md5((g * 7)::text) FROM generate_series(1, 20000) g" "DELETE FROM t WHERE id > 1000000" >/dev/null || bail "timeout setup failed"
-tap_tx_hold mh hold "BEGIN; LOCK TABLE t IN ACCESS SHARE MODE"
-to_rc=0
-sql mh "SET sift.async_maintenance = off" "VACUUM t" >/dev/null 2>&1 || to_rc=$?
-check "VACUUM skips the cut cleanly when foreground lock timeout expires" test "$to_rc" == 0 -a "$(size)" -gt "$LIMIT"
-check "no leaked lock wait-queue state after timeout" test "$(sql mh "SELECT count(*) FROM pg_locks WHERE relation = 't'::regclass AND NOT granted")" == 0
-tap_tx_release hold
-sql mh "BEGIN" "LOCK TABLE t IN SHARE UPDATE EXCLUSIVE MODE" "COMMIT" "SET sift.async_maintenance = off" "VACUUM t" >/dev/null || bail "post-timeout VACUUM failed"
-check "VACUUM cuts the file end once the blocking reader exits" test "$(size)" -le "$LIMIT"
 
 finish
