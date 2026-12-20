@@ -36,6 +36,7 @@ CHECKS+=(
 	'no-version-name	scripts/check/no-version-name.sh --selftest && scripts/check/no-version-name.sh'
 	'no-prompt-name	scripts/check/no-prompt-name.sh --selftest && scripts/check/no-prompt-name.sh'
 	'tracked	! git ls-files | grep -E "(^|/)__pycache__/|[.]pyc$"'
+	'conflict-markers	if git grep -nE "^(<<<<<<< |>>>>>>> |[|]{7} |=======$)"; then echo "Merge conflict markers found in tracked files; resolve the conflict properly and regenerate each affected file from its source or test, rather than deleting the marker lines"; exit 1; fi'
 	'portable	scripts/check/lint-cache.sh portable src/portable.list src/portable-col.list $(grep -hvE '\''^[[:space:]]*(#|$)'\'' src/portable.list src/portable-col.list | sed '\''s#^#src/#'\'') src/core/host.h sqlite scripts/check/portable.sh -- scripts/check/portable.sh'
 	'classified	scripts/check/classified.sh --selftest && scripts/check/classified.sh'
 	'fuzz-core	python3 -I scripts/check/fuzz-core.py --selftest && python3 -I scripts/check/fuzz-core.py'
