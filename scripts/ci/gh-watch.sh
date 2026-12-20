@@ -122,12 +122,19 @@ cmd="${1:-}"
 sub="${2:-}"
 if [[ $cmd == "run" && $sub == "list" ]]; then
 	cat <<'JSON'
-[{"databaseId":1001,"headSha":"0123456789abcdef0123","status":"completed","conclusion":"failure"}]
+[
+  {"databaseId":1001,"headSha":"0123456789abcdef0123","status":"completed","conclusion":"failure","workflowName":"ci"},
+  {"databaseId":1002,"headSha":"0123456789abcdef0123","status":"completed","conclusion":"success","workflowName":"ci-proof"},
+  {"databaseId":1000,"headSha":"fedcba9876543210fedc","status":"in_progress","conclusion":"","workflowName":"ci-proof"},
+  {"databaseId":999,"headSha":"aaaaaaaaaaaaaaaaaaaa","status":"completed","conclusion":"success","workflowName":"ci"}
+]
 JSON
 	exit 0
 fi
 if [[ $cmd == "run" && $sub == "view" ]]; then
-	cat <<'JSON'
+	run_id="${3:-}"
+	if [[ $run_id == "1001" ]]; then
+		cat <<'JSON'
 {
   "status": "completed",
   "conclusion": "failure",
@@ -139,7 +146,32 @@ if [[ $cmd == "run" && $sub == "view" ]]; then
   ]
 }
 JSON
-	exit 0
+		exit 0
+	fi
+	if [[ $run_id == "1002" ]]; then
+		cat <<'JSON'
+{
+  "status": "completed",
+  "conclusion": "success",
+  "jobs": [
+    {"databaseId": 3001, "name": "Coverage-equivalence proof (PG18)", "status": "completed", "conclusion": "success"}
+  ]
+}
+JSON
+		exit 0
+	fi
+	if [[ $run_id == "1000" ]]; then
+		cat <<'JSON'
+{
+  "status": "in_progress",
+  "conclusion": "",
+  "jobs": [
+    {"databaseId": 3000, "name": "Coverage-equivalence proof (PG18)", "status": "in_progress", "conclusion": ""}
+  ]
+}
+JSON
+		exit 0
+	fi
 fi
 if [[ $cmd == "api" ]]; then
 	endpoint="${*: -1}"
@@ -184,6 +216,9 @@ FAKEGH
 	}
 
 	check_has "watch" "$out1" "WATCH 1001 0123456789"
+	check_has "watch-proof-head" "$out1" "WATCH 1002 0123456789"
+	check_has "watch-proof-inflight" "$out1" "WATCH 1000 fedcba9876"
+	check_not_has "skip-old-completed" "$out1" "WATCH 999"
 	check_has "cancel-line" "$out1" "FAIL cancelled 2003 cancel-job"
 	check_has "fail-line" "$out1" "FAIL failure 2004 test-job"
 	check_has "failed-list" "$out1" "  failed: alpha beta"
@@ -196,8 +231,11 @@ FAKEGH
 	check_not_has "noise" "$out1" "unrelated noise line"
 	check_not_has "cancelled-triaged" "$out1" "SHOULD_NOT_FETCH_CANCELLED"
 	check_has "done" "$out1" "DONE 1001 0123456789 completed failure"
+	check_has "done-proof-head" "$out1" "DONE 1002 0123456789 completed success"
+	check_not_has "inflight-not-done" "$out1" "DONE 1000"
 
 	check_has "dedup-watch" "$out2" "WATCH 1001 0123456789"
+	check_has "dedup-watch-proof" "$out2" "WATCH 1002 0123456789"
 	check_not_has "dedup-fail" "$out2" "FAIL failure 2004 test-job"
 	check_not_has "dedup-cancel" "$out2" "FAIL cancelled 2003 cancel-job"
 	check_has "dedup-done" "$out2" "DONE 1001 0123456789 completed failure"
@@ -265,31 +303,16 @@ mark_seen() {
 	printf '%s\n' "$id" >>"$state_file"
 }
 
-last_run_id=""
-last_done_id=""
+declare -A watched_runs=()
+declare -A done_runs=()
 
-poll_once() {
-	local runs_json run_info run_id sha10 run_status run_conclusion
-	local view_json jobs_tsv job_id job_status job_conclusion job_name
+poll_run() {
+	local run_id=$1 sha10=$2
+	local view_json jobs_tsv run_status="" run_conclusion=""
+	local job_id job_status job_conclusion job_name
 
-	if ! runs_json=$(gh run list -R "$repo" -b "$branch" -L 1 --json databaseId,headSha,status,conclusion 2>/dev/null); then
-		return 0
-	fi
-	run_info=$(printf '%s' "$runs_json" | python3 -I -c '
-import json, sys
-data = json.load(sys.stdin)
-if not data:
-    sys.exit(0)
-r = data[0]
-print(r.get("databaseId", ""), (r.get("headSha") or "")[:10], r.get("status", ""), r.get("conclusion") or "", sep="\t")
-' 2>/dev/null) || return 0
-	[[ -n $run_info ]] || return 0
-
-	IFS=$'\t' read -r run_id sha10 run_status run_conclusion <<<"$run_info"
-	[[ -n $run_id ]] || return 0
-
-	if [[ $run_id != "$last_run_id" ]]; then
-		last_run_id=$run_id
+	if [[ -z ${watched_runs[$run_id]:-} ]]; then
+		watched_runs[$run_id]=$sha10
 		emit_line "WATCH ${run_id} ${sha10}"
 	fi
 
@@ -330,10 +353,49 @@ for j in data.get("jobs") or []:
 		fi
 	done <<<"$jobs_tsv"
 
-	if [[ $run_status == "completed" && $run_id != "$last_done_id" ]]; then
-		last_done_id=$run_id
+	if [[ $run_status == "completed" && -z ${done_runs[$run_id]:-} ]]; then
+		done_runs[$run_id]=1
 		emit_line "DONE ${run_id} ${sha10} ${run_status} ${run_conclusion}"
 	fi
+}
+
+poll_once() {
+	local runs_json runs_tsv run_id sha10
+	local -A polled=()
+
+	if ! runs_json=$(gh run list -R "$repo" -b "$branch" -L 20 --json databaseId,headSha,status,conclusion,workflowName 2>/dev/null); then
+		return 0
+	fi
+	runs_tsv=$(printf '%s' "$runs_json" | python3 -I -c '
+import json, sys
+data = json.load(sys.stdin)
+if not data:
+    sys.exit(0)
+head_sha = data[0].get("headSha") or ""
+seen = set()
+for r in data:
+    rid = str(r.get("databaseId") or "")
+    if not rid or rid in seen:
+        continue
+    sha = r.get("headSha") or ""
+    status = r.get("status") or ""
+    if sha == head_sha or status != "completed":
+        seen.add(rid)
+        print(rid, sha[:10], sep="\t")
+' 2>/dev/null) || return 0
+
+	while IFS=$'\t' read -r run_id sha10; do
+		[[ -n $run_id ]] || continue
+		polled[$run_id]=1
+		poll_run "$run_id" "$sha10"
+	done <<<"$runs_tsv"
+
+	# Finish any previously watched run that completed on an older SHA between polls.
+	for run_id in "${!watched_runs[@]}"; do
+		if [[ -z ${polled[$run_id]:-} && -z ${done_runs[$run_id]:-} ]]; then
+			poll_run "$run_id" "${watched_runs[$run_id]}"
+		fi
+	done
 }
 
 while :; do
