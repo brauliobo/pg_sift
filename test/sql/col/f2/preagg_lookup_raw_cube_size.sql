@@ -178,14 +178,14 @@ SELECT 'add_gran_size_ok',
        (SELECT count(*) FROM sift.check('pa_add_gran')) = 0,
        pg_temp.check_parity(:'q_add');
 
--- Tight maintenance_work_mem granularity=part must flush multiple batches so every granule is populated
--- without outgrowing the granule-grain cube of the same spec
+-- Tight maintenance_work_mem granularity=part must flush multiple batches so every granule is populated,
+-- storing no more than the granule-grain cube of the same spec plus the dictionaries each record repeats
 SELECT 'part_tight_ok',
        (SELECT count(*) FROM sift.parts('pa_part_tight')) >= 2,
        (SELECT sum(granules) FROM sift.parts('pa_part_tight')) = (SELECT sum(granules) FROM sift.parts('facts_col')),
        (SELECT sum(rows) FROM sift.parts('pa_part_tight')) = 8192,
        (SELECT count(*) FROM sift.check('pa_part_tight')) = 0,
-       pg_relation_size('pa_part_tight') <= pg_relation_size('pa_pf_gran');
+       (SELECT sum(bytes) FROM sift.parts('pa_part_tight')) * 4 <= (SELECT sum(bytes) FROM sift.parts('pa_pf_gran')) * 5;
 
 CREATE FUNCTION pg_temp.check_stored_no_raw_fallback(q text) RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE

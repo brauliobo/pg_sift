@@ -21,44 +21,8 @@ bool		sift_test_lookup_reverse_dims = false;
 void
 sift_test_lookup_reverse_cubes(SiftPreaggBuild *pa, uint32 ng)
 {
-	for (int c = 0; c < pa->plan.ncubes; c++)
-	{
-		SiftPreaggCubeDesc *cd = &pa->plan.cube[c];
-		const uint32 cell = sift_pag_cell_size(cd);
-		const int	n = cd->ndims;
-
-		for (int d = 0; d < n / 2; d++)
-		{
-			const uint16 leaf = cd->dim_leaf[d];
-			const uint8 kind = cd->dim_kind[d];
-
-			cd->dim_leaf[d] = cd->dim_leaf[n - 1 - d];
-			cd->dim_kind[d] = cd->dim_kind[n - 1 - d];
-			cd->dim_leaf[n - 1 - d] = leaf;
-			cd->dim_kind[n - 1 - d] = kind;
-		}
-		for (uint32 k = 0; k < pa->first[c][ng]; k++)
-		{
-			SiftPreaggGroupHdr *gh = (SiftPreaggGroupHdr *) (pa->cells[c].data + (uint64) k * cell);
-			uint16		mask = 0;
-
-			for (int d = 0; d < n / 2; d++)
-			{
-				const int64 key = gh->keys[d];
-
-				gh->keys[d] = gh->keys[n - 1 - d];
-				gh->keys[n - 1 - d] = key;
-			}
-			for (int d = 0; d < n; d++)
-				mask |= ((gh->dim_null_mask >> d) & 1) << (n - 1 - d);
-			gh->dim_null_mask = mask;
-		}
-		for (uint32 g = 0; g < ng; g++)
-		{
-			/* check-complexity: allow qsort-in-loop: each granule is a separate run of at most 8192 cells */
-			qsort(pa->cells[c].data + (uint64) pa->first[c][g] * cell, pa->first[c][g + 1] - pa->first[c][g], cell, sift_lookup_raw_cell_cmp);
-		}
-	}
+	(void) ng;
+	pa->reverse_dims = true;
 }
 
 Datum

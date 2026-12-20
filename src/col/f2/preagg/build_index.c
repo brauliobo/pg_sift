@@ -509,6 +509,8 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 		stream = !by_granule && !has_lookup && !part_partials ?
 			sift_preagg_stream_begin(&spec->plan, &budget, images == NULL ? &runs : NULL) : NULL;
 		pa = has_lookup || stream != NULL ? NULL : sift_preagg_v2_begin(&spec->plan, batch ? Min(stop - start, 16) : stop - start, &budget);
+		if (batch && pa != NULL)
+			sift_preagg_v2_stage_granules(pa);
 		batch_cd = sift_preagg_cd_begin(input.cd_map, stop - start);
 		if (has_lookup && lookup == NULL)
 			g = end;

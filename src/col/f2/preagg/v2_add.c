@@ -14,6 +14,9 @@ sift_preagg_v2_grow(SiftPreaggBuild *b, uint32 new_ng)
 		return;
 	if (b->ng <= PG_UINT32_MAX / 2)
 		new_ng = Max(new_ng, b->ng * 2);
+	const Size	staged_old = ((Size) b->ng + 1) * sizeof(uint64);
+	const Size	staged_new = ((Size) new_ng + 1) * sizeof(uint64);
+
 	bytes = ((Size) new_ng + 1) * sizeof(uint32);
 	old = MemoryContextSwitchTo(b->cx);
 	for (int k = 0; k < b->plan.ncubes; k++)
@@ -21,6 +24,8 @@ sift_preagg_v2_grow(SiftPreaggBuild *b, uint32 new_ng)
 		b->first[k] = repalloc(b->first[k], bytes);
 		for (uint32 g = b->ng + 1; g <= new_ng; g++)
 			b->first[k][g] = b->ncells[k];
+		if (b->staged_at[k] != NULL)
+			b->staged_at[k] = repalloc0(b->staged_at[k], staged_old, staged_new);
 	}
 	b->ng = new_ng;
 	MemoryContextSwitchTo(old);
@@ -42,11 +47,13 @@ sift_preagg_v2_add_selected(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols,
 	const uint64 dir_bytes = MAXALIGN(((uint64) b->ng + 1) * sizeof(uint32));
 	uint64		used_all = sizeof(SiftPreaggSecHdr) + (uint64) b->plan.ncubes * (sizeof(SiftPreaggCubeDesc) + dir_bytes) + b->dist.len;
 	bool		all = true;
-	MemoryContext old = MemoryContextSwitchTo(b->gcx);
+	MemoryContext old;
 
+	sift_preagg_build_seal(b, g);
+	old = MemoryContextSwitchTo(b->gcx);
 	sift_preagg_budget_add_granule(b->budget, granule_bytes, nrows, b->plan.ncols);
 	for (int k = 0; k < b->plan.ncubes; k++)
-		used_all += b->cells[k].len + b->plan.cube[k].nsketches * sizeof(SiftPreaggSketchSpec);
+		used_all += sift_preagg_build_cube_bytes(b, k) + b->plan.cube[k].nsketches * sizeof(SiftPreaggSketchSpec);
 	for (int k = 0; k < b->plan.ncubes; k++)
 	{
 		SiftPartBuf cells = {0},
@@ -71,9 +78,9 @@ sift_preagg_v2_add_selected(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols,
 			uint64		dir_off = sizeof(SiftPreaggSecHdr) + (uint64) b->plan.ncubes * sizeof(SiftPreaggCubeDesc);
 
 			for (int j = 0; j < b->plan.ncubes - 1; j++)
-				dir_off += dir_bytes + b->plan.cube[j].nsketches * sizeof(SiftPreaggSketchSpec) + (j == k ? cells.len : b->cells[j].len);
+				dir_off += dir_bytes + b->plan.cube[j].nsketches * sizeof(SiftPreaggSketchSpec) + (j == k ? cells.len : sift_preagg_build_cube_bytes(b, j));
 			if (k < b->plan.ncubes - 1)
-				dir_off += b->cells[k].len;
+				dir_off += sift_preagg_build_cube_bytes(b, k);
 			ok = dir_off <= off_max && used_all + cells.len + dist.len <= PG_UINT32_MAX;
 		}
 		b->first[k][g] = b->ncells[k];
@@ -128,29 +135,3 @@ void *
 sift_preagg_v2_finish(SiftPreaggBuild *b, uint64 *len)
 { return sift_preagg_v2_finish_ng(b, b->ng, len); }
 
-void *
-sift_preagg_v2_finish_ng(SiftPreaggBuild *b, uint32 ng, uint64 *len)
-{
-	SiftPreaggCubeDesc cube[SIFT_PREAGG_MAX_CUBES];
-	void	   *sec;
-
-	sift_preagg_v2_grow(b, ng);
-	for (int k = 0; k < b->plan.ncubes; k++)
-	{
-		cube[k] = b->plan.cube[k];
-		cube[k].flags |= b->cube_flags[k];
-	}
-	sec = sift_preagg_v2_assemble(b->plan.ncubes, cube, b->plan.sketches, ng, b->flags, b->first, b->cells, &b->dist, len);
-	/* Release multi-MB staging buffers before part write; small ones stay for bulk scratch teardown without mid-heap holes */
-	for (int k = 0; k < b->plan.ncubes; k++)
-	{
-		if (b->cells[k].cap > (UINT64CONST(1) << 20))
-			sift_part_buf_free(&b->cells[k]);
-		if (b->first[k] != NULL && ((Size) b->ng + 1) * sizeof(uint32) > (1u << 20))
-			pfree(b->first[k]);
-	}
-	if (b->dist.cap > (UINT64CONST(1) << 20))
-		sift_part_buf_free(&b->dist);
-	MemoryContextDelete(b->gcx);
-	return sec;
-}

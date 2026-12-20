@@ -6,7 +6,8 @@
 
 #include "core/host.h"
 
-#include "col/api/leaf.h"
+#include "col/codec/codec.h"
+#include "col/compress.h"
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/v2_int.h"
 #include "core/bounds.h"
@@ -20,6 +21,8 @@
 #include "col/f2/preagg/image.h"
 #include "col/f2/preagg/measure.h"
 #include "col/f2/preagg/sketch.h"
+#include "col/f2/preagg/v2_compact.h"
+#include "col/f2/preagg/v2_soa.h"
 #include "core/memtrack.h"
 #include "core/spool.h"
 
@@ -705,27 +708,56 @@ remap_cell(const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *cell, const SiftDic
 }
 
 static bool
+remap_granule(const SiftPreaggCubeDesc *cd, char *cells, uint32 n, uint32 size, const SiftDictEnc *const *dicts,
+			  const SiftPartBuf *src_dist, SiftPartBuf *dist, uint64 dist_cap)
+{
+	for (uint32 i = 0; i < n; i++)
+	{
+		remap_cell(cd, (SiftPreaggGroupHdr *) (cells + (uint64) i * size), dicts, src_dist, dist);
+		if (dist->len > dist_cap)
+			return false;
+	}
+	if (n > 1)
+		qsort(cells, n, size, cell_cmp);
+	return true;
+}
+
+/* remaps the cells of cube k granule by granule, staging the sealed ones again */
+static bool
 remap_cube(SiftPreaggBuild *b, int k, uint32 ng, const SiftDictEnc *const *dicts, SiftPartBuf *dist,
 		   uint64 dist_cap)
 {
 	const SiftPreaggCubeDesc *cd = &b->plan.cube[k];
 	const uint32 size = sift_pag_cell_size(cd);
 	const uint32 *first = b->first[k];
+	SiftPartBuf staged = {0},
+				scratch = {0},
+				packed = {0};
+	uint64	   *at = b->sealed > 0 ? palloc0_array(uint64, (Size) b->ng + 1) : NULL;
 
 	for (uint32 g = 0; g < ng; g++)
 	{
-		for (uint32 i = first[g]; i < first[g + 1]; i++)
-		{
-			SiftPreaggGroupHdr *cell = (SiftPreaggGroupHdr *) (b->cells[k].data + (uint64) i * size);
+		const uint32 n = first[g + 1] - first[g];
+		char	   *cells = n > 0 ? sift_preagg_build_granule_cells(b, k, g, &scratch) : NULL;
 
-			remap_cell(cd, cell, dicts, &b->dist, dist);
-			if (dist->len > dist_cap)
-				return false;
+		if (!remap_granule(cd, cells, n, size, dicts, &b->dist, dist, dist_cap))
+			return false;
+		if (g < b->sealed)
+		{
+			if (n > 0)
+				sift_preagg_build_stage_run(b->stage_alg, &staged, &packed, cells, (uint64) n * size);
+			at[g + 1] = staged.len;
 		}
-		if (first[g + 1] - first[g] > 1)
-			/* check-complexity: allow qsort-in-loop: each granule is a separate bounded run */
-			qsort(b->cells[k].data + (uint64) first[g] * size, first[g + 1] - first[g], size, cell_cmp);
 	}
+	if (at != NULL)
+	{
+		sift_part_buf_free(&b->staged[k]);
+		pfree(b->staged_at[k]);
+		b->staged[k] = staged;
+		b->staged_at[k] = at;
+	}
+	sift_part_buf_free(&scratch);
+	sift_part_buf_free(&packed);
 	return true;
 }
 
@@ -739,11 +771,11 @@ sift_preagg_v2_remap_images(SiftPreaggBuild *b, uint32 ng, const SiftDictEnc *co
 
 	Assert(ng <= b->ng);
 	for (int k = 0; k < b->plan.ncubes; k++)
-		cells_bytes += b->cells[k].len;
+		cells_bytes += sift_preagg_build_cube_bytes(b, k);
 	for (int k = 0; fits && k < b->plan.ncubes; k++)
 		fits = remap_cube(b, k, ng, dicts, &dist, SIFT_PAG_AGG_CAP - cells_bytes);
 	budget.used_exempt = 0;
-	fits = fits && sift_preagg_v2_cells_fit(b->plan.ncubes, b->plan.cube, ng, b->cells, &dist, 0) &&
+	fits = fits && sift_preagg_build_fits(b, ng, &dist, -1, 0, 0) &&
 		sift_preagg_v2_exempt_fits(&budget, cells_bytes + dist.len);
 	sift_part_buf_free(&b->dist);
 	b->dist = dist;
@@ -850,8 +882,8 @@ stream_section(SiftPreaggStream *s, const SiftDictEnc *const *images, uint64 *le
 		return NULL;
 	bytes = b->dist.len;
 	for (int k = 0; k < s->plan.ncubes; k++)
-		bytes += b->cells[k].len;
-	if (!sift_preagg_v2_cells_fit(s->plan.ncubes, b->plan.cube, 1, b->cells, &b->dist, max_groups) || !stream_fits(s, bytes))
+		bytes += sift_preagg_build_cube_bytes(b, k);
+	if (!sift_preagg_build_fits(b, 1, &b->dist, -1, 0, max_groups) || !stream_fits(s, bytes))
 		return NULL;
 	return sift_preagg_v2_finish(b, len);
 }

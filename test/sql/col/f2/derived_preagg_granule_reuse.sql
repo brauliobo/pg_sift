@@ -49,7 +49,7 @@ SELECT (e * 100) + (c * 10) + s,
 FROM generate_series(0, 3) e, generate_series(0, 3) c, generate_series(0, 3) s;
 
 -- 2,048 rows -> 16 granules of 128 rows in one immutable base part; enough distinct keys
--- per granule to split both plain and list_lookup preaggs into >= 3 granule-batches under 256kB.
+-- per granule to split both plain and list_lookup preaggs into >= 3 granule-batches under 128kB.
 INSERT INTO gr_facts (id, entity_id, event_date, source_id, metrics, doc)
 SELECT g,
        1 + ((g - 1) / 128) % 32,
@@ -93,7 +93,7 @@ FROM sift._test_build_stats();
 DROP INDEX gr_range_pa;
 SET max_parallel_maintenance_workers = 0;
 ALTER TABLE gr_facts RESET (parallel_workers);
-SET maintenance_work_mem = '256kB';
+SET maintenance_work_mem = '128kB';
 
 -- 1. Plain map-measures granularity = 'granule' preagg
 CREATE INDEX gr_plain_pa ON gr_facts USING sift_preagg

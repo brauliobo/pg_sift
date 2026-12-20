@@ -511,45 +511,6 @@ sift_lookup_raw_cell_cmp(const void *a, const void *b)
 	return 0;
 }
 
-static void
-raw_virtualize(SiftLookupRawCubeBuild *rc, uint32 ng, uint32 **rank)
-{
-	SiftPreaggBuild *pa = rc->pa;
-
-	sift_preagg_v2_grow(pa, ng);
-	for (int c = 0; c < pa->plan.ncubes; c++)
-	{
-		SiftPreaggCubeDesc *cd = &pa->plan.cube[c];
-		const uint32 *dir = pa->first[c];
-		uint32		cell = sift_pag_cell_size(cd);
-		char	   *cells = pa->cells[c].data;
-
-		for (int d = 0; d < cd->ndims; d++)
-		{
-			int			i = (int) cd->dim_leaf[d] - rc->base_ncols;
-
-			if (i < 0 || i >= rc->n_raw)
-				continue;
-			cd->dim_leaf[d] = SIFT_DERIVED_LEAF(i);
-			for (uint32 k = 0; k < dir[ng]; k++)
-			{
-				SiftPreaggGroupHdr *gh = (SiftPreaggGroupHdr *) (cells + (uint64) k * cell);
-
-				if (!(gh->dim_null_mask & (1U << d)))
-					gh->keys[d] = rank[i][gh->keys[d]];
-			}
-		}
-		for (uint32 g = 0; g < ng; g++)
-		{
-			if (dir[g + 1] > dir[g] + 1)
-			{
-				/* check-complexity: allow qsort-in-loop: each granule is a separate run of at most 8192 cells */
-				qsort(cells + (uint64) dir[g] * cell, dir[g + 1] - dir[g], cell, sift_lookup_raw_cell_cmp);
-			}
-		}
-	}
-}
-
 void *
 sift_lookup_raw_finish(SiftLookupRawCubeBuild *rc, uint32 ng,
 					   const SiftDictEnc *const *images, uint64 *len_out)
@@ -558,6 +519,7 @@ sift_lookup_raw_finish(SiftLookupRawCubeBuild *rc, uint32 ng,
 	uint64		pa_len = 0;
 	void	   *pa;
 	uint32	   *rank[2] = {NULL, NULL};
+	uint32		nrank[2] = {0, 0};
 	SiftLookupRawHdr hdr = {0};
 
 	*len_out = 0;
@@ -579,15 +541,17 @@ sift_lookup_raw_finish(SiftLookupRawCubeBuild *rc, uint32 ng,
 			SIFT_WALK_STEP(raw_w);
 			sift_part_buf_pad8(&out);
 			hdr.dict_off[i] = (uint32) out.len;
+			nrank[i] = (uint32) (rc->dict_entries[i].len / sizeof(SiftLookupDictEntry *));
 			rank[i] = sift_lookup_dict_write(&rc->dict_entries[i], &out);
 			hdr.dict_len[i] = (uint32) (out.len - hdr.dict_off[i]);
 		}
 	}
-	raw_virtualize(rc, ng, rank);
-	for (int i = 0; i < rc->n_raw; i++)
-		if (rank[i] != NULL)
-			pfree(rank[i]);
+	sift_preagg_v2_rank_leaves(rc->pa, rc->base_ncols, rc->n_raw, rank, nrank);
 	pa = sift_preagg_v2_finish_ng(rc->pa, ng, &pa_len);
+	if (rank[0] != NULL)
+		pfree(rank[0]);
+	if (rank[1] != NULL)
+		pfree(rank[1]);
 	if (pa == NULL)
 	{
 		if (out.data != NULL)

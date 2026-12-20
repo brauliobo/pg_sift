@@ -893,6 +893,10 @@ extern SiftPreaggBuild *sift_preagg_v2_begin(const SiftPreaggPlan *plan, uint32 
 /* Grow the per-cube granule directory capacity when a streaming part exceeds its initial granule estimate. */
 extern void sift_preagg_v2_grow(SiftPreaggBuild *b, uint32 new_ng);
 extern void sift_preagg_v2_skip_granule(SiftPreaggBuild *b, uint32 g);
+/* Keep the cells of each complete granule compressed until finish, so that the build holds the cells of one granule as they are built */
+extern void sift_preagg_v2_stage_granules(SiftPreaggBuild *b);
+/* At finish, the codes of the dimension leaves [base, base + n) map through rank[i] (nrank[i] codes) and the leaves become SIFT_DERIVED_LEAF(i); rank stays allocated until then */
+extern void sift_preagg_v2_rank_leaves(SiftPreaggBuild *b, int base, int n, uint32 *const *rank, const uint32 *nrank);
 /* The granule g: its columns (nrows rows), the dictionaries of the part per column and its bytes. True when every cube holds it; false when one left it out (the caller marks SIFT_GDESC_PREAGG_SKIP) */
 extern bool sift_preagg_v2_add_selected(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols, int nrows,
 									   const SiftDictEnc *const *dicts, const bool *selected, uint64 granule_bytes);
@@ -908,6 +912,12 @@ extern void *sift_preagg_v2_assemble(int ncubes, const SiftPreaggCubeDesc *cube,
 									 const SiftPreaggSketchSpec (*sketches)[SIFT_PREAGG_MAX_SKETCHES], uint32 ng, uint32 flags,
 									 uint32 *const *first, const SiftPartBuf *cells, const SiftPartBuf *dist,
 									 uint64 *len);
+/* The same from cubes already packed granule by granule (wdir[k][g + 1] the end of granule g in packed[k], SoA when use_soa); frees packed, wdir and nulls */
+extern void *sift_preagg_v2_assemble_packed(int ncubes, const SiftPreaggCubeDesc *cube,
+											const SiftPreaggSketchSpec (*sketches)[SIFT_PREAGG_MAX_SKETCHES], uint32 ng, uint32 flags,
+											bool use_soa, uint32 *const *wdir, SiftPartBuf *packed, SiftPreaggGranNulls *nulls,
+											const SiftPartBuf *dist, uint64 *len);
+extern void sift_preagg_gran_nulls_add(SiftPreaggGranNulls *out, uint16 mask);
 
 extern bool sift_preagg_copy_sketches(const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *group, const char *sec,
 									  uint64 len, SiftPartBuf *data);
@@ -925,6 +935,8 @@ struct SiftPart;
 /* The section of the parts joined end to end (dir: the granules of the joined part; decl: what the option preagg declares, NULL: nothing), or NULL when their cubes are not the same */
 /* Whether the cells and sets of a section of ng granules assemble: ncells, the cells of the cube that grew, fit 32 bits and no offset passes preagg_off_max */
 extern bool sift_preagg_v2_cells_fit(int ncubes, const SiftPreaggCubeDesc *cube, uint32 ng, const SiftPartBuf *cells, const SiftPartBuf *dist, uint64 ncells);
+/* The same from the bytes of the cells of each cube */
+extern bool sift_preagg_v2_bytes_fit(int ncubes, const SiftPreaggCubeDesc *cube, uint32 ng, const uint64 *cell_bytes, uint64 dist_len, uint64 ncells);
 extern void *sift_preagg_v2_join(Relation rel, struct SiftPart *const *src, int n, SiftGranuleDesc *dir, const SiftPreaggDecl *decl, uint64 *len);
 /* The cube is one decl declares (decl NULL: none is): a cube of the rows when the rows are declared, or a cube of the elements of a list whose dimensions the rollup names */
 extern bool sift_preagg_cube_declared(const SiftPreaggDecl *decl, const SiftPreaggCubeDesc *cd);

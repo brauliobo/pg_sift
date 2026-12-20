@@ -318,8 +318,9 @@ sift_derived_list_begin_on_view(const SiftListLookupSource *source, const SiftPr
 			b->raw_cube = sift_lookup_raw_begin(b->cx, plan, &b->h, ng, b->raw_cap, false);
 		}
 	}
-	b->budget = (SiftPreaggBudget) {.slack = SIFT_PAG_BUDGET_SLACK,.cap = cap};
+	b->budget = (SiftPreaggBudget) {.slack = SIFT_PAG_BUDGET_SLACK};
 	b->pa = sift_preagg_v2_begin(&definition, ng, &b->budget);
+	sift_preagg_v2_stage_granules(b->pa);
 	MemoryContextSwitchTo(old);
 	return b;
 }
@@ -815,88 +816,6 @@ sift_derived_list_add(SiftDerivedListBuild *b, uint32 g, const SiftColIn *cols, 
 	return complete;
 }
 
-static int
-cell_cmp(const void *a, const void *b)
-{
-	const SiftPreaggGroupHdr *x = a,
-			   *y = b;
-
-	if (x->dim_null_mask != y->dim_null_mask)
-		return x->dim_null_mask < y->dim_null_mask ? -1 : 1;
-	for (int d = 0; d < SIFT_PREAGG_MAX_DIMS; d++)
-		if (x->keys[d] != y->keys[d])
-			return x->keys[d] < y->keys[d] ? -1 : 1;
-	return 0;
-}
-
-static const char *
-uninterned_cell(const SiftDerivedListBuild *b, uint32 ng, int c, int d, uint32 cell, int i)
-{
-	static const char *const paths[] = {"no", "add", "copy", "remap"};
-	const uint32 *dir = b->pa->first[c];
-	const int64 key = ((const SiftPreaggGroupHdr *) (b->pa->cells[c].data + (uint64) cell * sift_pag_cell_size(&b->pa->plan.cube[c])))->keys[d];
-	uint32		lo = 0,
-				hi = ng;
-	LookupSlotWriter w = {0};
-
-	while (hi - lo > 1)
-	{
-		const uint32 mid = lo + (hi - lo) / 2;
-
-		if (dir[mid] <= cell)
-			lo = mid;
-		else
-			hi = mid;
-	}
-	if (lo < b->nwriters)
-		w = b->writers[lo];
-	return psprintf("the %s writer of slot %u (%s) left key " INT64_FORMAT " in cube %d dimension %d, past the " UINT64_FORMAT " codes of dictionary %d",
-					paths[w.path], lo, w.path == LOOKUP_WRITER_COPY || w.path == LOOKUP_WRITER_REMAP ?
-					psprintf("source record part " UINT64_FORMAT " granule %u", w.src_part_gen, w.src_granule) : "base rows",
-					key, c, d, (uint64) (b->dict_entries[i].len / sizeof(SiftLookupDictEntry *)), i);
-}
-
-static void
-virtualize(SiftDerivedListBuild *b, uint32 ng, uint32 **rank)
-{
-	SiftPreaggBuild *pa = b->pa;
-
-	sift_preagg_v2_grow(pa, ng);
-	for (int c = 0; c < pa->plan.ncubes; c++)
-	{
-		SiftPreaggCubeDesc *cd = &pa->plan.cube[c];
-		const uint32 *dir = pa->first[c];
-		uint32		cell = sift_pag_cell_size(cd);
-		char	   *cells = pa->cells[c].data;
-
-		SIFT_INVARIANT(dir[0] == 0, "lookup granule directory begins at zero");
-		for (int d = 0; d < cd->ndims; d++)
-		{
-			int			i = cd->dim_leaf[d] - b->ncols;
-
-			if (i < 0)
-				continue;
-			cd->dim_leaf[d] = SIFT_DERIVED_LEAF(i);
-			for (uint32 k = 0; k < dir[ng]; k++)
-			{
-				SiftPreaggGroupHdr *gh = (SiftPreaggGroupHdr *) (cells + (uint64) k * cell);
-
-				if (!(gh->dim_null_mask & (1 << d)))
-				{
-					SIFT_INVARIANT((uint64) gh->keys[d] < b->dict_entries[i].len / sizeof(SiftLookupDictEntry *),
-								   "lookup cell dictionary code was interned: %s", uninterned_cell(b, ng, c, d, k, i));
-					gh->keys[d] = rank[i][gh->keys[d]];
-				}
-			}
-		}
-		for (uint32 g = 0; g < ng; g++)
-		{
-			/* check-complexity: allow qsort-in-loop: each granule is a separate run of at most 8192 cells */
-			qsort(cells + (uint64) dir[g] * cell, dir[g + 1] - dir[g], cell, cell_cmp);
-		}
-	}
-}
-
 static void
 close_build(SiftDerivedListBuild *b, LOCKMODE lock)
 {
@@ -930,6 +849,7 @@ sift_derived_list_finish(SiftDerivedListBuild *b, uint32 ng, const SiftDictEnc *
 	{
 		SiftDerivedListHdr *h = &b->h;
 		uint32	   *rank[2];
+		uint32		nrank[2];
 		uint64		pa_len = 0;
 		void	   *pa;
 		const bool	emit_deps_v2 = deps_sec != NULL && b->deps_writer != NULL;
@@ -945,10 +865,11 @@ sift_derived_list_finish(SiftDerivedListBuild *b, uint32 ng, const SiftDictEnc *
 		{
 			sift_part_buf_pad8(&out);
 			h->dict_off[i] = out.len;
+			nrank[i] = (uint32) (b->dict_entries[i].len / sizeof(SiftLookupDictEntry *));
 			rank[i] = sift_lookup_dict_write(&b->dict_entries[i], &out);
 			h->dict_len[i] = out.len - h->dict_off[i];
 		}
-		virtualize(b, ng, rank);
+		sift_preagg_v2_rank_leaves(b->pa, b->ncols, h->n_out, rank, nrank);
 #ifdef SIFT_TESTING
 		if (sift_test_lookup_reverse_dims && b->explicit_plan)
 			sift_test_lookup_reverse_cubes(b->pa, ng);

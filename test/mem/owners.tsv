@@ -4586,10 +4586,8 @@ col/f2/lookup/build.c	allocate loop*3	remember_ref
 col/f2/lookup/build.c	allocate*2	note_writer remap_note_ref_cb
 col/f2/lookup/build.c	allocate*2 loop	sift_derived_list_add
 col/f2/lookup/build.c	allocate*2 loop*7	derive
-col/f2/lookup/build.c	loop	cell_cmp uninterned_cell
 col/f2/lookup/build.c	loop*2	sift_derived_list_finish sift_derived_list_use_cubes
 col/f2/lookup/build.c	loop*3	derive_granule_ok
-col/f2/lookup/build.c	loop*4	virtualize
 col/f2/lookup/cache.c	allocate	sift_derived_cache_open str_make
 col/f2/lookup/cache.c	allocate loop	scan_entity_fallback
 col/f2/lookup/cache.c	allocate loop*2	entity_cache_grow
@@ -4623,6 +4621,9 @@ col/f2/lookup/raw_cube.c	loop*2	sift_lookup_raw_finish
 col/f2/lookup/raw_cube.c	loop*4	raw_virtualize
 col/f2/lookup/raw_cube_remap.c	allocate*8 loop*7	sift_lookup_raw_remap_granule
 col/f2/lookup/raw_cube_remap.c	loop	sift_raw_cube_same_payload
+col/f2/lookup/raw_cube.c	loop	sift_lookup_raw_finish
+col/f2/lookup/raw_cube_remap.c	allocate*9 loop*7	sift_lookup_raw_remap_granule
+col/f2/lookup/raw_cube_remap.c	loop	raw_cube_find_dim sift_raw_cube_dims_subset sift_raw_cube_same_payload
 col/f2/lookup/raw_cube_remap.c	loop*2	sift_derived_list_matches_plan sift_raw_cube_map_build
 col/f2/lookup/raw_cube_remap.c	loop*4	match_raw_cube
 col/f2/lookup/raw_cube_remap.c	loop*6	canonicalize_raw_dims
@@ -4885,6 +4886,9 @@ col/f2/preagg/spec.c	loop*2	add_cube_distinct parse_grouping_ident same_dim_set 
 col/f2/preagg/spec.c	loop*3	per_fact_rollups
 col/f2/preagg/spec.c	loop*5	parse_grouping_sets
 col/f2/preagg/spec.c	loop*8	preagg_spec
+col/f2/preagg/v2.c	allocate loop	remap_cube
+col/f2/preagg/v2.c	loop	remap_granule
+col/f2/preagg/v2.c	allocate*2 loop*2	sift_preagg_v2_grow
 col/f2/preagg/v2.c	allocate*2	row_fact_for
 col/f2/preagg/v2.c	allocate*2 loop*2	sift_preagg_v2_begin
 col/f2/preagg/v2.c	allocate*3 loop	sift_preagg_stream_begin
@@ -4892,6 +4896,11 @@ col/f2/preagg/v2.c	allocate*6	granule_group_init
 col/f2/preagg/v2.c	loop	cube_emit elem_group_leaf fact_rollup groups_canonical rollup_folds_facts sift_preagg_v2_cube_granule stream_fits stream_open_run
 col/f2/preagg/v2.c	loop*2	cols_exact cube_exact flush_row_facts remap_cube sift_preagg_v2_remap_images stream_section
 col/f2/preagg/v2.c	loop*3	cube_begin fold_rows remap_cell tags_exact
+col/f2/preagg/v2.c	loop	cube_emit cube_granule elem_group_leaf fact_rollup groups_canonical rollup_folds_facts sift_preagg_v2_skip_granule
+col/f2/preagg/v2.c	loop*2	cols_exact cube_exact flush_row_facts remap_cube sift_preagg_stream_add sift_preagg_stream_finish sift_preagg_v2_finish_ng sift_preagg_v2_remap_images
+col/f2/preagg/v2.c	loop	cube_emit cube_granule elem_group_leaf groups_canonical sift_preagg_v2_skip_granule
+col/f2/preagg/v2.c	loop*2	cols_exact cube_exact flush_row_facts sift_preagg_stream_add sift_preagg_stream_finish sift_preagg_v2_remap_images
+col/f2/preagg/v2.c	loop*3	cube_fold fold_rows remap_cell tags_exact
 col/f2/preagg/v2.c	loop*4	fold_row
 col/f2/preagg/v2.c	loop*5	put_group
 col/f2/preagg/v2.c	loop*6	sift_preagg_stream_add
@@ -4915,6 +4924,11 @@ col/f2/preagg/v2_read.c	allocate*2 loop*3	sift_preagg_part_open_embedded
 col/f2/preagg/v2_read.c	allocate*4 loop	gran_read_stored
 col/f2/preagg/v2_read.c	loop	sift_preagg_check_granule_dir sift_preagg_check_sketches sift_preagg_cube_skipped_grans
 col/f2/preagg/v2_read.c	loop*4	sift_preagg_check_cubes
+col/f2/preagg/v2_read.c	allocate*4 loop	preagg_gran_read_impl
+col/f2/preagg/v2_read.c	loop	check_granule_dir check_sketches sift_preagg_copy_sketches sift_preagg_cube_skipped_grans
+col/f2/preagg/v2_read.c	loop*2	copy_cells
+col/f2/preagg/v2_read.c	loop*3	sift_preagg_v2_copy_granule
+col/f2/preagg/v2_read.c	loop*4	check_cubes
 col/f2/preagg/v2_read.c	loop*5	sift_preagg_gran_dist_batch_read
 col/f2/preagg/v2_soa.c	allocate*3 loop*2	sift_preagg_soa_gran_lead_keys
 col/f2/preagg/v2_soa.c	allocate*3 loop*5	sift_soa_unpack_meas_stream
@@ -4935,6 +4949,12 @@ col/f2/preagg/v2_soa_float.c	allocate loop*2	pack_f8_vec unpack_f8_vec
 col/f2/preagg/v2_soa_float.c	allocate*3 loop*2	sift_soa_pack_float_meas
 col/f2/preagg/v2_soa_float.c	allocate*4 loop	sift_soa_unpack_float_payload
 col/f2/preagg/v2_soa_float.c	allocate*7 loop*4	pack_float_payload
+col/f2/preagg/v2_soa_pack.c	allocate loop	sift_preagg_v2_assemble
+col/f2/preagg/v2_soa_pack.c	loop*2	sift_preagg_v2_assemble_packed
+col/f2/preagg/v2_stage.c	allocate loop*2	sift_preagg_build_seal sift_preagg_v2_finish_ng
+col/f2/preagg/v2_stage.c	loop	pack_cube rank_cell_cmp reverse_cube_desc sift_preagg_build_fits sift_preagg_v2_bytes_fit sift_preagg_v2_cells_fit
+col/f2/preagg/v2_stage.c	loop*2	rank_granule
+col/f2/preagg/v2_stage.c	loop*3	reverse_granule sift_preagg_v2_rank_leaves
 col/f2/preagg/v2_soa_pack.c	allocate loop*5	pack_sketch_stream
 col/f2/preagg/v2_soa_pack.c	allocate*2 loop*3	sift_preagg_soa_gran_pack
 col/f2/preagg/v2_soa_pack.c	allocate*3 loop*10	soa_pack_block

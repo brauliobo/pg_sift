@@ -1102,6 +1102,7 @@ col/f2/preagg/stats_test.h
 col/f2/preagg/test.c
 col/f2/preagg/v2.c
 col/f2/preagg/v2_add.c
+col/f2/preagg/v2_stage.c
 col/f2/preagg/v2.h
 col/f2/preagg/v2_budget.c
 col/f2/preagg/v2_compact.h
