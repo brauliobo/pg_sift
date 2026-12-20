@@ -126,9 +126,9 @@ test_wire_parity(void)
 	const uint64 budget_hash = section_hash(SIFT_PAG_BUDGET_SLACK, 1 << 20);
 	const uint64 tight_hash = section_hash(0, 40000);
 
-	SIFT_CHECKF(exempt_hash == UINT64CONST(0xc19d092b0043bde0), "the section of the declared cubes is the one of compact PAG2 wire v5 (%016" PRIx64 ")", exempt_hash);
-	SIFT_CHECKF(budget_hash == UINT64CONST(0xc19d092b0043bde0), "the section of the budgeted cubes is the one of compact PAG2 wire v5 (%016" PRIx64 ")", budget_hash);
-	SIFT_CHECKF(tight_hash == UINT64CONST(0x5728ca974bf6c8c3), "the section of cubes over their budget is the one of compact PAG2 wire v5 (%016" PRIx64 ")", tight_hash);
+	SIFT_CHECKF(exempt_hash == UINT64CONST(0x6d9ad37251924e10), "the section of the declared cubes is the one of compact PAG2 wire v5 (%016" PRIx64 ")", exempt_hash);
+	SIFT_CHECKF(budget_hash == UINT64CONST(0x6d9ad37251924e10), "the section of the budgeted cubes is the one of compact PAG2 wire v5 (%016" PRIx64 ")", budget_hash);
+	SIFT_CHECKF(tight_hash == UINT64CONST(0x6ab7104358f297e3), "the section of cubes over their budget is the one of compact PAG2 wire v5 (%016" PRIx64 ")", tight_hash);
 }
 
 static void

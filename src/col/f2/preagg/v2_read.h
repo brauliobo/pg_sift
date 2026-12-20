@@ -59,7 +59,6 @@ extern bool sift_preagg_v2_put_granule_cells(SiftPreaggBuild *b, int cube, uint3
 
 extern SiftPreaggPart *sift_preagg_part_open(Relation rel, const struct SiftPart *part);
 /* The NULL dimensions of the groups of granule g of the cube; NULL when the section predates SIFT_PAG_HAS_DIM_NULLS */
-extern const SiftPreaggGranNulls *sift_preagg_gran_nulls(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g);
 extern SiftPreaggPart *sift_preagg_part_open_section(Relation rel, const struct SiftPart *part, uint16 tag);
 
 extern SiftPreaggPart *sift_preagg_part_open_embedded(Relation rel, const struct SiftPart *part, uint16 tag, uint64 off, uint64 len, int nvirtual);

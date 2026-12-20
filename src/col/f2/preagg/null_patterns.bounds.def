@@ -11,10 +11,7 @@
   "owners": [
     "col/f2/preagg/v2_soa_pack.c@sift_preagg_v2_assemble",
     "col/f2/preagg/v2_soa_pack.c@cube_nulls",
-    "col/f2/preagg/v2_soa_pack.c@gran_nulls_add",
-    "col/f2/preagg/v2_soa_pack.c@sift_preagg_gran_nulls",
-    "col/f2/agg/two_preagg_derived.c@cell_nonnull_dims",
-    "col/f2/agg/two_preagg_derived.c@two_preagg_pair_label_nulls"
+    "col/f2/preagg/v2_soa_pack.c@gran_nulls_add"
   ],
   "windows": 1,
   "inputs": {
@@ -24,18 +21,12 @@
   "site": "col/f2/preagg/v2_soa_pack.c@sift_preagg_v2_assemble",
   "sites": {
     "cube_nulls.visits": "col/f2/preagg/v2_soa_pack.c@cube_nulls",
-    "gran_nulls_add.visits": "col/f2/preagg/v2_soa_pack.c@gran_nulls_add",
-    "gran_nulls.visits": "col/f2/preagg/v2_soa_pack.c@sift_preagg_gran_nulls",
-    "cell_nonnull_dims.visits": "col/f2/agg/two_preagg_derived.c@cell_nonnull_dims",
-    "pair_label_nulls.visits": "col/f2/agg/two_preagg_derived.c@two_preagg_pair_label_nulls"
+    "gran_nulls_add.visits": "col/f2/preagg/v2_soa_pack.c@gran_nulls_add"
   },
   "resources": [
     ["assemble.visits", "count", "observed", "sum", "visit", null, "report"],
     ["cube_nulls.visits", "count", "observed", "sum", "visit", null, "report"],
-    ["gran_nulls_add.visits", "count", "observed", "sum", "visit", null, "report"],
-    ["gran_nulls.visits", "count", "observed", "sum", "visit", null, "report"],
-    ["cell_nonnull_dims.visits", "count", "observed", "sum", "visit", null, "report"],
-    ["pair_label_nulls.visits", "count", "observed", "sum", "visit", null, "report"]
+    ["gran_nulls_add.visits", "count", "observed", "sum", "visit", null, "report"]
   ],
   "case": "col_preagg/null_patterns",
   "fixture": "test/sql/agg/two/arm3_null_label_stream.sql",

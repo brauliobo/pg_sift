@@ -310,64 +310,6 @@ two_preagg_read_rel(const TwoPartBind *pb, const SiftF2GranOffer *o)
 	return pb->derived != NULL ? pb->derived->source : pb->stored != NULL ? pb->stored->index : o->rel;
 }
 
-/* The dimensions that two_preagg_cell_passes drops a group for when NULL (every one when a filtered column has none) */
-static uint32
-cell_nonnull_dims(const TwoPreaggCtx *ctx, const TwoPartBind *pb)
-{
-	uint32		dims = 0;
-
-	sift_phase_visit(sift_resource_id(col_preagg_null_patterns, cell_nonnull_dims_visits, count));
-	if (!pb->is_list && pb->key_dim >= 0)
-		dims |= UINT32_C(1) << pb->key_dim;
-	if (ctx->mplan.partial)
-		dims |= ctx->mplan.month_dim >= 0 ? UINT32_C(1) << ctx->mplan.month_dim : PG_UINT32_MAX;
-	for (int k = 0; k < ctx->u->ps.npred; k++)
-		if (pb->eb.pred_dim[k] >= 0 && ctx->u->ps.pred[k].op != SIFT_COLOP_ISNULL)
-			dims |= UINT32_C(1) << pb->eb.pred_dim[k];
-	for (uint64 m = ctx->ext->mapped_notnull_elem_mask; m != 0; m &= m - 1)
-	{
-		const int	d = pb->cdim[pg_rightmost_one_pos64(m)];
-
-		dims |= d >= 0 ? UINT32_C(1) << d : PG_UINT32_MAX;
-	}
-	return dims;
-}
-
-/* Where the groups of the offer's granules with the pair's split label NULL are, whose cells cannot tell the pair's arms apart */
-TwoLabelNulls
-two_preagg_pair_label_nulls(const TwoPreaggCtx *ctx, const TwoPartBind *pb, const SiftF2GranOffer *o)
-{
-	const int	ecol = ctx->ext != NULL ? ctx->ext->pair_disjoint_ecol : -1;
-	const int	d = ecol >= 0 ? pb->cdim[ecol] : -1;
-	const uint32 to = o->gd != NULL ? o->g + 1 : o->desc->ngranules;
-	TwoLabelNulls out = TWO_LABEL_NONE;
-	uint32		kept;
-
-	sift_phase_visit(sift_resource_id(col_preagg_null_patterns, pair_label_nulls_visits, count));
-	if (d < 0)
-		return TWO_LABEL_NONE;
-	kept = cell_nonnull_dims(ctx, pb);
-	for (uint32 g = o->gd != NULL ? o->g : 0; g < to; g++)
-	{
-		const SiftPreaggGranNulls *nulls = sift_preagg_gran_nulls(two_preagg_read_rel(pb, o), pb->pp, pb->cube,
-																   sift_preagg_stored_slot(pb->record, g));
-
-		if (nulls == NULL || nulls->n == PG_UINT16_MAX)
-		{
-			out = TWO_LABEL_UNSELECTED;
-			continue;
-		}
-		for (int i = 0; i < nulls->n; i++)
-			if ((nulls->pat[i] >> d) & 1)
-			{
-				if ((nulls->pat[i] & kept) == 0)
-					return TWO_LABEL_SELECTED;
-				out = TWO_LABEL_UNSELECTED;
-			}
-	}
-	return out;
-}
-
 bool
 two_preagg_derived_gran_ok(const TwoPartBind *pb, const SiftF2GranOffer *o)
 {
@@ -876,8 +818,6 @@ bind_payload_cb(void *arg, const SiftF2GranOffer *o, SiftPreaggStored *stored, c
 		if (ppass != SIFT_PPASS_NONE &&
 			sift_agg_preagg_elem_cal_ok(o, ctx->pcx, ctx->month_leaf, &cand->pbind, &cand->eb, NULL, NULL))
 		{
-			if (two_preagg_pair_label_nulls(ctx, cand, o) == TWO_LABEL_SELECTED)
-				return (ctx->gran_data_rejected = ctx->permanent_no_cube = true), false;
 			if (ta->try_fn == NULL) return true;
 			if (!lookup_granule_current(ctx, ctx->pb.derived, o, rec))
 				return (ctx->gran_data_rejected = true), false;

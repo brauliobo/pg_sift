@@ -365,9 +365,6 @@
 	X(col_preagg_null_patterns_assemble_visits, col_preagg_null_patterns, count, observed, sum, visit, "assemble.visits", NULL, "report", "col/f2/preagg/v2_soa_pack.c@sift_preagg_v2_assemble", "") \
 	X(col_preagg_null_patterns_cube_nulls_visits, col_preagg_null_patterns, count, observed, sum, visit, "cube_nulls.visits", NULL, "report", "col/f2/preagg/v2_soa_pack.c@cube_nulls", "") \
 	X(col_preagg_null_patterns_gran_nulls_add_visits, col_preagg_null_patterns, count, observed, sum, visit, "gran_nulls_add.visits", NULL, "report", "col/f2/preagg/v2_soa_pack.c@gran_nulls_add", "") \
-	X(col_preagg_null_patterns_gran_nulls_visits, col_preagg_null_patterns, count, observed, sum, visit, "gran_nulls.visits", NULL, "report", "col/f2/preagg/v2_soa_pack.c@sift_preagg_gran_nulls", "") \
-	X(col_preagg_null_patterns_cell_nonnull_dims_visits, col_preagg_null_patterns, count, observed, sum, visit, "cell_nonnull_dims.visits", NULL, "report", "col/f2/agg/two_preagg_derived.c@cell_nonnull_dims", "") \
-	X(col_preagg_null_patterns_pair_label_nulls_visits, col_preagg_null_patterns, count, observed, sum, visit, "pair_label_nulls.visits", NULL, "report", "col/f2/agg/two_preagg_derived.c@two_preagg_pair_label_nulls", "") \
 	X(col_preagg_soa_codec_unpack_bins_visits, col_preagg_soa_codec, count, observed, sum, visit, "unpack_bins.visits", NULL, "report", "col/f2/preagg/v2_soa.c@unpack_bins_stream", "") \
 	X(col_preagg_soa_codec_get_meas_head_visits, col_preagg_soa_codec, count, observed, sum, visit, "get_meas_head.visits", NULL, "report", "col/f2/preagg/v2_soa_codec.c@sift_soa_get_meas_head", "") \
 	X(col_preagg_soa_codec_put_meas_head_visits, col_preagg_soa_codec, count, observed, sum, visit, "put_meas_head.visits", NULL, "report", "col/f2/preagg/v2_soa_codec.c@sift_soa_put_meas_head", "") \
