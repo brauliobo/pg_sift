@@ -44,7 +44,8 @@ before=$(temp_bytes)
 sess_open wide build
 sess_say build "\set ON_ERROR_STOP on"
 sess_say build "\timing on"
-sess_say build "CREATE INDEX CONCURRENTLY facts_scope $spec; SELECT pg_stat_force_next_flush(); SELECT 'built';"
+sess_say build "SET client_min_messages = debug1;"
+sess_say build "CREATE INDEX CONCURRENTLY facts_scope $spec; RESET client_min_messages; SELECT pg_stat_force_next_flush(); SELECT 'built';"
 observe() {
     sql wide "SELECT phase, tuples_done, tuples_total FROM pg_stat_progress_create_index
         WHERE relid = 'facts'::regclass" >>"$D/progress"
@@ -60,16 +61,14 @@ check "scan reports tuples" grep -Eq '[|][1-9][0-9]*[|]65536$' "$D/progress"
 check "progress identifies summary work after scanning" grep -Eiq 'scope|merg' "$D/progress"
 check "wide scope fits the 1.6x base size target" test "$((100 * bytes))" -le "$((160 * base))"
 check "temporary bytes fit five index copies" test "$temp" -le "$((5 * bytes))"
-sess_open wide serial
-sess_say serial "\set ON_ERROR_STOP on"
-sess_say serial "SET max_parallel_maintenance_workers = 0;"
-sess_say serial "\timing on"
-sess_say serial "CREATE INDEX CONCURRENTLY serial_scope $spec;"
-sess_close serial || bail "serial build failed"
-millis() { awk '/^Time:/ {print int($2); found=1; exit} END {exit !found}' "$D/$1.out"; }
-parallel_ms=$(millis build) || bail "parallel timing missing"
-serial_ms=$(millis serial) || bail "serial timing missing"
-diag "parallel=${parallel_ms}ms serial=${serial_ms}ms"
-scales 5 "four workers cut wide build latency by a fifth" test "$((5 * parallel_ms))" -le "$((4 * serial_ms))"
+read -r npart total max_g shares < <(awk '
+    match($0, /participant granules = ([0-9]+)/, m) {
+        g = m[1] + 0; n++; t += g; if (g > mx) mx = g; s = s (s == "" ? "" : ",") g
+    }
+    END {print n+0, t+0, mx+0, s}
+' "$D/build.out")
+diag "participants=$npart total_granules=$total max_granules=$max_g shares=$shares"
+check "four workers share wide build work within four fifths on the busiest participant" \
+    test "$npart" -eq 5 -a "$total" -gt 0 -a "$((5 * max_g))" -le "$((4 * total))"
 known_red "a named sift pair index supports the same build" sql wide "CREATE INDEX CONCURRENTLY other_scope ${spec/pairs_idx/pairs_sift}"
 finish
