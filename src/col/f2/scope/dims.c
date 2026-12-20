@@ -474,7 +474,7 @@ sift_f2s_dims_infer(SiftScopeCursor *scan, SiftF2ScopeCfg *cfg, SiftScopeBuildSp
 }
 
 static bool
-seed_old_dict(const SiftScopeMeta *old, uint32 nold, SiftDimStrItem *items, uint32 *nitems, SiftCDict *seen)
+seed_old_dict(const SiftScopeMeta *old, uint32 nold, SiftDimStrItem *items, uint32 *nitems, uint32 cap, SiftCDict *seen)
 {
 	bool		ok = true;
 
@@ -485,7 +485,7 @@ seed_old_dict(const SiftScopeMeta *old, uint32 nold, SiftDimStrItem *items, uint
 		uint32		len;
 		const char *s = sift_scope_dict_get(old, c, &len, &owned);
 
-		ok = sift_f2s_dims_dict_add(seen, items, nitems, s, len) && *nitems == c + 1;
+		ok = dim_str_add(seen, items, nitems, cap, s, len, 1, false) && *nitems == c + 1;
 		if (owned != NULL)
 			pfree(owned);
 	}
@@ -496,9 +496,10 @@ bool
 sift_f2s_dims_append(SiftF2ScopeParts *p, SiftScopeBuildSpec *spec, SiftScopeDimPlan *plan)
 {
 	const SiftScopeMeta *old = p->meta;
-	SiftDimStrItem items[SIFT_F2S_DIM_DICT_BUDGET];
-	uint32		nitems = 0;
 	const uint32 nold = sift_scope_dict_count(old);
+	const uint32 cap = nold + SIFT_F2S_DIM_DICT_BUDGET;
+	SiftDimStrItem *items = NULL;
+	uint32		nitems = 0;
 	MemoryContext cx = NULL;
 	SiftCDict  *seen = NULL;
 
@@ -512,14 +513,16 @@ sift_f2s_dims_append(SiftF2ScopeParts *p, SiftScopeBuildSpec *spec, SiftScopeDim
 		{
 			cx = AllocSetContextCreate(CurrentMemoryContext, "sift scope dim append", ALLOCSET_SMALL_SIZES);
 			seen = sift_cdict_create(cx);
-			if (!seed_old_dict(old, nold, items, &nitems, seen)) { MemoryContextDelete(cx); return false; }
+			items = palloc_array(SiftDimStrItem, cap);
+			if (!seed_old_dict(old, nold, items, &nitems, cap, seen)) { pfree(items); MemoryContextDelete(cx); return false; }
 		}
-		if (!str_dim_scan(NULL, p, desc->leaf, false, items, &nitems, SIFT_F2S_DIM_DICT_BUDGET, seen)) { MemoryContextDelete(cx); return false; }
+		if (!str_dim_scan(NULL, p, desc->leaf, false, items, &nitems, cap, seen)) { pfree(items); MemoryContextDelete(cx); return false; }
 	}
 	if (cx == NULL) return true;
 	plan->dict_str = palloc_array(char *, nitems);
 	plan->dict_len = palloc_array(uint32, nitems);
 	for (uint32 c = 0; c < nitems; c++) { plan->dict_str[c] = items[c].s; plan->dict_len[c] = items[c].len; }
+	pfree(items);
 	plan->ndict = nitems;
 	plan->lookup = seen;
 	p->dim_plan = plan;
