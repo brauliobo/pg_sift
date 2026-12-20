@@ -62,6 +62,7 @@ typedef struct SiftAggJoinShape
 	int			nmain;			/* the dimensions of the statement's own join; those after them are the EXISTS' */
 	SiftAggJoinDim dim[SIFT_STAR_MAX_DIMS];
 	List	   *resid;			/* the RestrictInfo of each condition no key says */
+	List	   *elem_resid;		/* demoted element key conditions appended to resid by sift_agg_join_elem_keys_late */
 	const RestrictInfo *sub_qual;	/* the EXISTS of the fact table or of the nullable input of a RIGHT join */
 	List	   *splits;			/* the EXISTS split by the constants of their CASE (SiftAggExistsSplit, agg/exists_plan.h) */
 	List	   *test_dims;		/* EXISTS with lookup dims beside an outer unnest (SiftAggExistsTestDim, agg/exists_plan.h) */

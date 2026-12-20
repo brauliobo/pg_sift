@@ -537,7 +537,10 @@ sift_agg_join_key_pairs(PlannerInfo *root, const SiftAggJoinShape *sh, double pr
 		conds = in ? list_concat_copy(conds, sh->dim[d].on) : conds;
 		inner &= in || sh->dim[d].mode == SAGG_J_SEMI_EQUI;
 	}
-	conds = inner && sh->elem == NULL ? list_concat_copy(conds, sh->resid) : conds;
+	if (inner && sh->elem == NULL)
+		conds = list_concat_copy(conds, sh->resid);
+	else if (sh->elem_resid != NIL)
+		conds = list_concat_copy(conds, sh->elem_resid);
 	return Max(probes / Max(clauselist_selectivity(root, conds, 0, JOIN_INNER, NULL), probes / most), probes);
 }
 
@@ -803,24 +806,45 @@ key_condition(PlannerInfo *root, SiftAggJoinDim *d, int k)
 	return make_simple_restrictinfo(root, e);
 }
 
+/*
+ * Demote element keys of an INNER dimension only when it is non-lateral and
+ * the element relation can raise: otherwise keeping them in the hash table
+ * preserves error order without forcing expand() on the non-element keys.
+ */
+static bool
+elem_keys_must_follow(const SiftAggJoinDim *d, bool elem_raises)
+{
+	return d->mode == SAGG_J_INNER_EQUI && !d->lateral && elem_raises;
+}
+
 void
 sift_agg_join_elem_keys_late(PlannerInfo *root, SiftAggJoinShape *sh)
 {
-	for (int i = 0; sh->elem != NULL && !sh->semi && i < sh->nd; i++)
+	bool		elem_raises;
+
+	if (sh->elem == NULL || sh->semi)
+		return;
+	elem_raises = sift_agg_join_rel_raises(root, sh->elem, bms_make_singleton(sh->elem->relid));
+	for (int i = 0; i < sh->nd; i++)
 	{
 		SiftAggJoinDim *d = &sh->dim[i];
 		int			n = 0;
 
+		if (!elem_keys_must_follow(d, elem_raises))
+			continue;
 		for (int k = 0; k < d->nkeys; k++)
 			n += !elem_key(root, sh, d, k);
-		if (d->mode != SAGG_J_INNER_EQUI || n == 0 || n == d->nkeys)
+		if (n == 0 || n == d->nkeys)
 			continue;
 		n = 0;
 		for (int k = 0; k < d->nkeys; k++)
 		{
 			if (elem_key(root, sh, d, k))
 			{
-				sh->resid = lappend(sh->resid, key_condition(root, d, k));
+				RestrictInfo *ri = key_condition(root, d, k);
+
+				sh->resid = lappend(sh->resid, ri);
+				sh->elem_resid = lappend(sh->elem_resid, ri);
 				continue;
 			}
 			d->probe[n] = d->probe[k];
