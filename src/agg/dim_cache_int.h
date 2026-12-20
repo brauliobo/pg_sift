@@ -12,6 +12,20 @@
 #include "utils/hsearch.h"
 #include "utils/relcache.h"
 
+typedef struct DimStamp
+{
+	Relation	heap;
+	Oid			relid;
+	Oid			index;
+	uint32		rel_hash;
+	uint32		index_hash;
+	RelFileLocator loc;
+	RelFileLocator index_loc;
+	TupleDesc	desc;
+	SiftConnStamp stamp;
+	bool		stamped;
+} DimStamp;
+
 typedef struct DimEnt
 {
 	char	   *key;
@@ -22,6 +36,8 @@ typedef struct DimEnt
 	RelFileLocator index_loc;
 	TupleDesc	desc;
 	SiftConnStamp stamp;
+	DimStamp   *stamps;
+	int			nstamps;
 	SiftStarDim *dim;
 	HTAB	   *probes;
 	uint64		expr_epoch;
@@ -43,6 +59,8 @@ struct SiftDimTry
 	Oid			index;
 	RelFileLocator index_loc;
 	SiftConnStamp stamp;
+	DimStamp   *stamps;
+	int			nstamps;
 	char	   *key;
 	uint64		expr_epoch;
 	uint64		type_epoch;

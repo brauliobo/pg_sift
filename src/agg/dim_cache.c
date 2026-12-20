@@ -41,6 +41,16 @@
 
 #include "agg/dim_cache_int.h"
 
+typedef enum DimCacheRefuse
+{
+	DIMCACHE_OK = 0,
+	DIMCACHE_UNSUPPORTED_PLAN,
+	DIMCACHE_HAS_SUBPLAN,
+	DIMCACHE_UNSTABLE_EXPR,
+	DIMCACHE_NO_JOURNAL,
+	DIMCACHE_RLS,
+} DimCacheRefuse;
+
 /* what a scan reads of a table: the table, the index it reads by (none: the heap), and the filters it applies to the rows it finds */
 typedef struct DimScan
 {
@@ -101,7 +111,16 @@ dimcache_inval(Datum arg, int cacheid, uint32 hash)
 	{
 		DimEnt	   *e = dlist_container(DimEnt, all, it.cur);
 
-		e->stale |= hash == 0 || e->rel_hash == hash || e->index_hash == hash;
+		if (hash == 0)
+			e->stale = true;
+		else if (e->nstamps > 0)
+		{
+			for (int i = 0; i < e->nstamps; i++)
+				if (e->stamps[i].rel_hash == hash || e->stamps[i].index_hash == hash)
+					e->stale = true;
+		}
+		else
+			e->stale |= e->rel_hash == hash || e->index_hash == hash;
 	}
 }
 
@@ -125,10 +144,28 @@ sift_dimcache_expr_changed(const DimEnt *e, const SiftDimTry *t)
 	return e->expr_epoch != keyed_expr_epoch || (t->type_sensitive && e->type_epoch != dim_type_epoch);
 }
 
-/* the table and the index of the try are those of the entry, with the storage and the columns they had when it was kept */
+/* the table(s) and index(es) of the try are those of the entry, with the storage and the columns they had when it was kept */
 bool
 sift_dimcache_same_storage(const DimEnt *e, const SiftDimTry *t)
 {
+	if (t->nstamps > 0 || e->nstamps > 0)
+	{
+		if (e->nstamps != t->nstamps)
+			return false;
+		for (int i = 0; i < t->nstamps; i++)
+		{
+			const DimStamp *es = &e->stamps[i];
+			const DimStamp *ts = &t->stamps[i];
+
+			if (!RelFileLocatorEquals(es->loc, ts->loc) || es->index != ts->index)
+				return false;
+			if ((e->stale || e->probes != NULL) &&
+				(!RelFileLocatorEquals(es->index_loc, ts->index_loc) ||
+				 !equalTupleDescs(es->desc, RelationGetDescr(ts->heap))))
+				return false;
+		}
+		return true;
+	}
 	return RelFileLocatorEquals(e->loc, t->heap->rd_locator) && e->index == t->index &&
 		((!e->stale && e->probes == NULL) ||
 		 (RelFileLocatorEquals(e->index_loc, t->index_loc) && equalTupleDescs(e->desc, RelationGetDescr(t->heap))));
@@ -412,17 +449,296 @@ sift_dimcache_stamped(const SiftDimTry *t)
 	return t != NULL && t->stamped;
 }
 
+static bool
+add_stamp(SiftDimTry *t, Relation heap, DimCacheRefuse *reason)
+{
+	Oid			relid = RelationGetRelid(heap);
+	Oid			ioid;
+	Relation	idx;
+	DimStamp   *s;
+
+	for (int i = 0; i < t->nstamps; i++)
+		if (t->stamps[i].relid == relid)
+			return true;
+	if (agg_relid_has_rls(relid))
+	{
+		*reason = DIMCACHE_RLS;
+		return false;
+	}
+	ioid = journal_index(heap);
+	if (!OidIsValid(ioid))
+	{
+		*reason = DIMCACHE_NO_JOURNAL;
+		return false;
+	}
+	t->stamps = t->stamps == NULL ?
+		MemoryContextAlloc(t->mcx, sizeof(DimStamp)) :
+		repalloc(t->stamps, (t->nstamps + 1) * sizeof(DimStamp));
+	s = &t->stamps[t->nstamps++];
+	memset(s, 0, sizeof(*s));
+	s->heap = heap;
+	s->relid = relid;
+	s->index = ioid;
+	s->rel_hash = GetSysCacheHashValue1(RELOID, ObjectIdGetDatum(relid));
+	s->index_hash = GetSysCacheHashValue1(RELOID, ObjectIdGetDatum(ioid));
+	s->loc = heap->rd_locator;
+	idx = index_open(ioid, NoLock);
+	s->index_loc = idx->rd_locator;
+	index_close(idx, NoLock);
+	return true;
+}
+
+static bool
+collect_bitmap_plan(PlanState *ps, SiftDimTry *t, StringInfo id, DimCacheRefuse *reason)
+{
+	const Plan *p;
+
+	if (ps == NULL)
+		return true;
+	p = ps->plan;
+	if (ps->initPlan != NIL || ps->subPlan != NIL)
+	{
+		*reason = DIMCACHE_HAS_SUBPLAN;
+		return false;
+	}
+	switch (nodeTag(p))
+	{
+		case T_BitmapIndexScan:
+			{
+				const BitmapIndexScan *bis = (const BitmapIndexScan *) p;
+				Relation	idx = index_open(bis->indexid, AccessShareLock);
+				List	   *pred = RelationGetIndexPredicate(idx);
+				List	   *quals = list_concat_copy(bis->indexqualorig, pred);
+
+				index_close(idx, AccessShareLock);
+				if (sift_dimcache_unstable(quals))
+				{
+					*reason = DIMCACHE_UNSTABLE_EXPR;
+					return false;
+				}
+				t->type_sensitive |= sift_dimcache_type_sensitive((Node *) quals, NULL);
+				appendStringInfo(id, "|bi:%u:%s", bis->indexid, nodeToString(quals));
+				return true;
+			}
+		case T_BitmapAnd:
+			{
+				BitmapAndState *ba = (BitmapAndState *) ps;
+
+				appendStringInfoString(id, "|band");
+				for (int i = 0; i < ba->nplans; i++)
+					if (!collect_bitmap_plan(ba->bitmapplans[i], t, id, reason))
+						return false;
+				return true;
+			}
+		case T_BitmapOr:
+			{
+				BitmapOrState *bo = (BitmapOrState *) ps;
+
+				appendStringInfoString(id, "|bor");
+				for (int i = 0; i < bo->nplans; i++)
+					if (!collect_bitmap_plan(bo->bitmapplans[i], t, id, reason))
+						return false;
+				return true;
+			}
+		default:
+			*reason = DIMCACHE_UNSUPPORTED_PLAN;
+			return false;
+	}
+}
+
+static bool
+collect_plan(PlanState *ps, SiftDimTry *t, StringInfo id, DimCacheRefuse *reason)
+{
+	const Plan *p;
+	List	   *filters = NIL;
+	List	   *pred = NIL;
+
+	if (ps == NULL)
+		return true;
+	p = ps->plan;
+	if (ps->initPlan != NIL || ps->subPlan != NIL)
+	{
+		*reason = DIMCACHE_HAS_SUBPLAN;
+		return false;
+	}
+	if (sift_dimcache_unstable(p->qual) || sift_dimcache_unstable(p->targetlist))
+	{
+		*reason = DIMCACHE_UNSTABLE_EXPR;
+		return false;
+	}
+	t->type_sensitive |= sift_dimcache_type_sensitive((Node *) p->qual, NULL) ||
+		sift_dimcache_type_sensitive((Node *) p->targetlist, NULL);
+	appendStringInfo(id, "|n:%d:%s:%s", (int) nodeTag(p), nodeToString(p->qual), nodeToString(p->targetlist));
+
+	if (sift_agg_plan_scan_quals(ps, &filters, &pred))
+	{
+		Oid			idxid = IsA(p, IndexScan) ? ((const IndexScan *) p)->indexid :
+			IsA(p, IndexOnlyScan) ? ((const IndexOnlyScan *) p)->indexid : InvalidOid;
+		Relation	heap = ((ScanState *) ps)->ss_currentRelation;
+
+		filters = list_concat_copy(filters, pred);
+		if (sift_dimcache_unstable(filters))
+		{
+			*reason = DIMCACHE_UNSTABLE_EXPR;
+			return false;
+		}
+		t->type_sensitive |= sift_dimcache_type_sensitive((Node *) filters, NULL);
+		appendStringInfo(id, "|s:%u:%u:%s", RelationGetRelid(heap), idxid, nodeToString(filters));
+		return add_stamp(t, heap, reason);
+	}
+
+	switch (nodeTag(p))
+	{
+		case T_Gather:
+		case T_GatherMerge:
+		case T_Agg:
+		case T_Unique:
+		case T_Sort:
+		case T_IncrementalSort:
+		case T_Material:
+		case T_Memoize:
+		case T_Result:
+		case T_Limit:
+		case T_Hash:
+			return collect_plan(outerPlanState(ps), t, id, reason);
+		case T_SubqueryScan:
+			return collect_plan(((SubqueryScanState *) ps)->subplan, t, id, reason);
+		case T_BitmapHeapScan:
+			{
+				const BitmapHeapScan *bhs = (const BitmapHeapScan *) p;
+				Relation	heap = ((ScanState *) ps)->ss_currentRelation;
+
+				if (sift_dimcache_unstable(bhs->bitmapqualorig))
+				{
+					*reason = DIMCACHE_UNSTABLE_EXPR;
+					return false;
+				}
+				t->type_sensitive |= sift_dimcache_type_sensitive((Node *) bhs->bitmapqualorig, NULL);
+				appendStringInfo(id, "|bh:%u:%s", RelationGetRelid(heap), nodeToString(bhs->bitmapqualorig));
+				return collect_bitmap_plan(outerPlanState(ps), t, id, reason) &&
+					add_stamp(t, heap, reason);
+			}
+		case T_Append:
+			{
+				AppendState *as = (AppendState *) ps;
+
+				for (int i = 0; i < as->as_nplans; i++)
+					if (!collect_plan(as->appendplans[i], t, id, reason))
+						return false;
+				return true;
+			}
+		case T_MergeAppend:
+			{
+				MergeAppendState *ms = (MergeAppendState *) ps;
+
+				for (int i = 0; i < ms->ms_nplans; i++)
+					if (!collect_plan(ms->mergeplans[i], t, id, reason))
+						return false;
+				return true;
+			}
+		case T_NestLoop:
+		case T_HashJoin:
+		case T_MergeJoin:
+			{
+				const Join *j = (const Join *) p;
+
+				if (sift_dimcache_unstable(j->joinqual))
+				{
+					*reason = DIMCACHE_UNSTABLE_EXPR;
+					return false;
+				}
+				t->type_sensitive |= sift_dimcache_type_sensitive((Node *) j->joinqual, NULL);
+				appendStringInfo(id, "|j:%d:%s", (int) j->jointype, nodeToString(j->joinqual));
+				return collect_plan(outerPlanState(ps), t, id, reason) &&
+					collect_plan(innerPlanState(ps), t, id, reason);
+			}
+		default:
+			*reason = DIMCACHE_UNSUPPORTED_PLAN;
+			return false;
+	}
+}
+
+static bool
+multi_readable(const SiftDimTry *t, const DimStamp *stamps, int nstamps)
+{
+	for (int i = 0; i < nstamps; i++)
+	{
+		Relation	index = index_open(stamps[i].index, NoLock);
+		bool		ok = sift_jrnl_unchanged(t->stamps[i].heap, index, &stamps[i].stamp, t->snap);
+
+		index_close(index, NoLock);
+		if (!ok)
+			return false;
+	}
+	return true;
+}
+
+static bool
+multi_stamp(SiftDimTry *t)
+{
+	if (t->stamped)
+		return true;
+	for (int i = 0; i < t->nstamps; i++)
+	{
+		DimStamp   *s = &t->stamps[i];
+		Relation	index = index_open(s->index, NoLock);
+		bool		ok = sift_jrnl_take(s->heap, index, t->snap, &s->stamp) == SIFT_CONN_OK;
+
+		index_close(index, NoLock);
+		if (!ok)
+			return false;
+		s->stamped = true;
+	}
+	t->stamped = true;
+	return true;
+}
+
+static SiftDimTry *
+multi_try(PlanState *ps, const SiftAggXDim *xd, const SiftStarShape *sh, MemoryContext mcx, DimCacheRefuse *reason)
+{
+	SiftDimTry	t = {.mcx = mcx,.snap = ps->state->es_snapshot};
+	StringInfoData id;
+	SiftDimTry *out;
+
+	initStringInfo(&id);
+	appendStringInfo(&id, "m:%u:%d:%d:%d:%d%d%d%d:%u:%u:%u", GetUserId(), sh->mode, sh->nkeys, sh->npay,
+					 sh->on, sh->lo_inc, sh->hi_inc, sh->sparse, sh->null_safe, sh->date_to_ts_mask, sh->dim_date_to_ts_mask);
+	for (int k = 0; k < sh->nkeys; k++)
+		appendStringInfo(&id, "|k:%d:%d", sh->kcls[k], xd->kcol[k]);
+	for (int c = 0; c < sh->npay; c++)
+		appendStringInfo(&id, "|p:%d:%d:%d", sh->pcls[c], sh->pwidth[c], xd->pcol[c]);
+	if (!collect_plan(ps, &t, &id, reason) || t.nstamps == 0)
+	{
+		pfree(id.data);
+		if (t.stamps != NULL)
+			pfree(t.stamps);
+		return NULL;
+	}
+	dimcache_init();
+	t.expr_epoch = keyed_expr_epoch;
+	t.type_epoch = dim_type_epoch;
+	t.key = MemoryContextStrdup(mcx, id.data);
+	pfree(id.data);
+	out = MemoryContextAlloc(mcx, sizeof(t));
+	*out = t;
+	return out;
+}
+
 SiftDimTry *
 sift_dimcache_try(PlanState *ps, const SiftAggXDim *xd, const SiftStarShape *sh, MemoryContext mcx)
 {
 	DimScan		s = {0};
 	SiftDimTry	t = {.mcx = mcx};
 	SiftDimTry *out;
+	DimCacheRefuse reason = DIMCACHE_OK;
 
 	if (xd->prow_ref != 0)
 		return NULL;
-	if (!sift_enable_dim_cache || (xd->nkeys == 0 && ps->plan->plan_rows <= 16.0) ||
-		!plain_scan(ps, &s) || sift_dimcache_unstable(s.filters) ||
+	if (!sift_enable_dim_cache || (xd->nkeys == 0 && ps->plan->plan_rows <= 16.0))
+		return NULL;
+	if (!plain_scan(ps, &s))
+		return multi_try(ps, xd, sh, mcx, &reason);
+	if (sift_dimcache_unstable(s.filters) ||
 		sift_dimcache_unstable(ps->plan->targetlist) || sift_dimcache_unstable(s.scan->plan->targetlist) ||
 		!sift_dimcache_journal_try(&t, s.heap, ps->state->es_snapshot))
 		return NULL;
@@ -452,17 +768,25 @@ sift_dimcache_find(SiftDimTry *t, uint64 budget, SiftStarDim *out)
 {
 	DimEnt	   *found = sift_dimcache_ent_find(t);
 	DimPin	   *pin;
+	bool		ok;
 
 	if (found == NULL || sift_dimcache_expr_changed(found, t) || found->dim->bytes > budget || !sift_dimcache_same_storage(found, t))
 	{
-		(void) sift_dimcache_journal_stamp(t);
+		if (t->nstamps > 0)
+			(void) multi_stamp(t);
+		else
+			(void) sift_dimcache_journal_stamp(t);
 		return false;
 	}
 	pin = sift_dimcache_ent_pin(found, t->mcx);
-	if (!sift_dimcache_readable(t, &found->stamp) || found->dead || sift_dimcache_expr_changed(found, t))
+	ok = t->nstamps > 0 ? multi_readable(t, found->stamps, found->nstamps) : sift_dimcache_readable(t, &found->stamp);
+	if (!ok || found->dead || sift_dimcache_expr_changed(found, t))
 	{
 		sift_dimcache_pin_release(pin);
-		(void) sift_dimcache_journal_stamp(t);
+		if (t->nstamps > 0)
+			(void) multi_stamp(t);
+		else
+			(void) sift_dimcache_journal_stamp(t);
 		return false;
 	}
 	*out = *found->dim;
@@ -486,13 +810,27 @@ sift_dimcache_ent_new(const SiftDimTry *t)
 	DimEnt	   *e = palloc0(sizeof(DimEnt));
 
 	e->key = pstrdup(t->key);
-	e->desc = CreateTupleDescCopyConstr(RelationGetDescr(t->heap));
-	e->rel_hash = GetSysCacheHashValue1(RELOID, ObjectIdGetDatum(RelationGetRelid(t->heap)));
-	e->index_hash = GetSysCacheHashValue1(RELOID, ObjectIdGetDatum(t->index));
-	e->loc = t->heap->rd_locator;
-	e->index = t->index;
-	e->index_loc = t->index_loc;
-	e->stamp = t->stamp;
+	if (t->nstamps > 0)
+	{
+		e->nstamps = t->nstamps;
+		e->stamps = palloc0(t->nstamps * sizeof(DimStamp));
+		for (int i = 0; i < t->nstamps; i++)
+		{
+			e->stamps[i] = t->stamps[i];
+			e->stamps[i].heap = NULL;
+			e->stamps[i].desc = CreateTupleDescCopyConstr(RelationGetDescr(t->stamps[i].heap));
+		}
+	}
+	else
+	{
+		e->desc = CreateTupleDescCopyConstr(RelationGetDescr(t->heap));
+		e->rel_hash = GetSysCacheHashValue1(RELOID, ObjectIdGetDatum(RelationGetRelid(t->heap)));
+		e->index_hash = GetSysCacheHashValue1(RELOID, ObjectIdGetDatum(t->index));
+		e->loc = t->heap->rd_locator;
+		e->index = t->index;
+		e->index_loc = t->index_loc;
+		e->stamp = t->stamp;
+	}
 	e->cx = t->rcx;
 	e->expr_epoch = t->expr_epoch;
 	e->type_epoch = t->type_epoch;
@@ -522,8 +860,12 @@ bool
 sift_dimcache_keep(SiftDimTry *t, const SiftStarDim *dim)
 {
 	DimEnt	   *e;
+	bool		ok;
 
-	if (!t->stamped || !sift_dimcache_readable(t, &t->stamp))
+	if (!t->stamped)
+		return false;
+	ok = t->nstamps > 0 ? multi_readable(t, t->stamps, t->nstamps) : sift_dimcache_readable(t, &t->stamp);
+	if (!ok)
 		return false;
 	e = sift_dimcache_ent_new(t);
 	e->dim = MemoryContextAlloc(t->rcx, sizeof(SiftStarDim));

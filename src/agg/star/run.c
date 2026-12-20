@@ -180,6 +180,7 @@ find_kept(SiftAggStarRun *r, int d, uint64 budget)
 			r->dc[d] = NULL;
 		return false;
 	}
+	r->any_row[d] = (r->dim[d].nrows > 0 || r->dim[d].nnull > 0);
 	r->have[d] = r->kept[d] = true;
 	r->hits++;
 	return true;
@@ -447,7 +448,7 @@ build_dim(SiftAggStarRun *r, int d, uint32 pass)
 		MemoryContextSwitchTo(old);
 		return;
 	}
-	if (pass == 0 && (guard_mask(r, true) & (UINT32_C(1) << d)) == 0 && find_kept(r, d, budget))
+	if (pass == 0 && find_kept(r, d, budget))
 	{
 		close_keyed_read(r);
 		r->dirty[d] = false;
