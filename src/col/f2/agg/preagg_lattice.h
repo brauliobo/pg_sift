@@ -200,12 +200,6 @@ sift_preagg_cube_read_cells(const SiftPreaggCubeRead *r)
 	return r->cells * (1.0 - pow(1.0 - Max(r->lead_sel, 0.0), keys_per_block));
 }
 
-static inline double
-sift_preagg_cube_decode_work(const SiftPreaggCubeDesc *cd, bool has_dist, const SiftPreaggCubeRead *r)
-{
-	return sift_preagg_cube_read_cells(r) * sift_preagg_elem_cube_per_cell(cd, has_dist);
-}
-
 /* Work of a stored read: every page of the summaries it opens plus the cells its arms decode. */
 static inline double
 sift_preagg_stored_read_work(double pages, double decode_work)

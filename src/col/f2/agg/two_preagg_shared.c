@@ -763,28 +763,6 @@ date_range_has_full_month(int64 lo, int64 hi)
 	return date_range_full_month_days(lo, hi) > 0;
 }
 
-/* The days of the window, and in *full those of the calendar months it holds whole: the months a hybrid read answers from month cubes */
-double
-two_preagg_window_days(const TwoPreaggCtx *ctx, double *full)
-{
-	const SiftStarDim *dim = ctx->range_dim >= 0 && ctx->u->pipe != NULL ? ctx->u->pipe->dim[ctx->range_dim] : NULL;
-	double		days = 0.0;
-
-	*full = 0.0;
-	for (uint32 r = 0; dim != NULL && r < dim->nrng; r++)
-	{
-		int64		lo,
-					hi;
-
-		if (sift_star_dim_range(dim, r, &lo, &hi) && lo <= hi)
-		{
-			days += (double) (hi - lo + 1);
-			*full += (double) date_range_full_month_days(lo, hi);
-		}
-	}
-	return days;
-}
-
 static bool
 date_bounds_viable_for_month(const TwoPreaggCtx *ctx, int date_leaf, bool *decided)
 {

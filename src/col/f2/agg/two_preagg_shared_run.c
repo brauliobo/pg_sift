@@ -3,6 +3,7 @@
  */
 #include "postgres.h"
 
+#include "access/relation.h"
 #include "catalog/pg_statistic.h"
 #include "port/pg_bitutils.h"
 #include "storage/bufmgr.h"
@@ -347,257 +348,127 @@ shared_probe_granule_cb(void *arg, const SiftF2GranOffer *o)
 		}
 }
 
-/* The units of the stream model of a shared rollup (shared_rollup_worth_stored): one is about 0.4 ms of CPU */
+/* The units of the stream model of a shared rollup: one is about 0.4 ms of CPU */
 #define TWO_STREAM_BASE_PAGE_COST 0.4
 #define TWO_STREAM_ROW_COST 0.011
 #define TWO_STORED_WORK_COST 0.000192
 
-typedef struct StoredStats
-{
-	const SiftPreaggStored *st;
-	PreaggCubeStatsCache cubes;
-	double		parts;
-} StoredStats;
-
-static bool
-stored_stats(const SiftPreaggStored *st, StoredStats *out)
-{
-	const bool	guarded = sift_horizon_read_guard(st->index);
-	SiftPreaggCostSynopsis syn;
-	bool		has_syn = false;
-	const SiftColMetaPageData meta = sift_preagg_cost_synopsis_read_meta(st->index, &syn, &has_syn);
-	SiftDerivedLinkHeader header;
-
-	*out = (StoredStats) {.st = st};
-	(void) sift_agg_preagg_cached_header(st->index, &meta, has_syn ? &syn : NULL, &header, &out->cubes);
-	sift_horizon_read_unguard(st->index, guarded);
-	if (!out->cubes.valid || out->cubes.sample_part_bytes == 0)
-		return false;
-	out->parts = Max((double) header.total_derived_bytes / (double) out->cubes.sample_part_bytes, 1.0);
-	return true;
-}
-
-/* Can the arm read the summary: not refused when it was opened, nor pruned by the calendar of the window */
-static bool
-arm_reads_stored(const TwoPreaggCtx *ctx, const SiftPreaggStored *st, int idx)
-{
-	return !st->rejected && (idx >= 64 || !((ctx->stored_rejected_mask >> idx) & 1));
-}
-
-/* The share of a summary the window reads: the months it holds whole of a whole-part summary, every granule it selects of a granule one */
-static double
-stored_share(const SiftPreaggStored *st, double month_share)
-{
-	return st->granularity == SIFT_PREAGG_PART ? month_share : 1.0;
-}
+extern bool sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *const *specs, int nspecs, double star_sel);
 
 /*
- * The cells an arm decodes from the summary it reads cheapest, pages and cells together: the cheapest cube holding the group
- * keys of the arm, a month cube of the months a whole-part summary holds whole or the cube of each granule of a granule
- * summary, whose granules the window selects as it selects the granules a stream reads. Sets *read to that summary, NULL
- * when none serves.
+ * Plan-time stored-vs-stream decision for a cohort of TWO_ARM_STORED arms.
+ * Replaces the former execution-time shared_rollup_worth_stored() re-pricing so
+ * planning and execution share a single decision point via custom_private stored_arms.
  */
-static double
-arm_decode_work(const TwoPreaggCtx *ctx, const StoredStats *stats, int nstats, double star_sel, double month_share,
-				const SiftPreaggStored **read)
+bool
+sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *const *specs, int nspecs, double star_sel)
 {
-	const int	elem_dims = pg_popcount64(ctx->plan->inner_elem_dims);
-	double		work = -1.0,
-				best = -1.0;
-	int			idx = 0;
-
-	*read = NULL;
-
-	foreach_ptr(SiftPreaggStored, st, ctx->stored)
-	{
-		for (int s = 0; s < nstats; s++)
-		{
-			if (stats[s].st != st || !arm_reads_stored(ctx, st, idx))
-				continue;
-			for (int k = 0; k < stats[s].cubes.ncubes && k < st->plan_layout.ncubes; k++)
-			{
-				const SiftPreaggCubeDesc *cd = &st->plan_layout.cube[k];
-				const SiftPreaggCubeRead r = {
-					.cells = stats[s].cubes.cube_cells[k] * stats[s].parts * stored_share(st, month_share),
-					.blocks = stats[s].cubes.soa_blocks[k],
-					.lead_keys = stats[s].cubes.lead_keys[k],
-					.lead_sel = cd->ndims > 0 && cd->dim_kind[0] == SIFT_PDIM_INT64 ? star_sel : 1.0
-				};
-				const double w = sift_preagg_cube_decode_work(cd, cd->ndistinct > 0, &r);
-				const double total = sift_preagg_stored_read_work(st->nblocks * stored_share(st, month_share), w);
-
-				if ((st->granularity == SIFT_PREAGG_GRANULE || two_preagg_cube_has_month(cd)) &&
-					cd->ndims - st->index->rd_index->indnatts == elem_dims && (best < 0.0 || total < best))
-				{
-					best = total;
-					work = w;
-					*read = st;
-				}
-			}
-		}
-		idx++;
-	}
-	return work;
-}
-
-/* The day of a date or timestamp datum; false for any other type */
-static bool
-datum_day(Oid type, Datum value, double *day)
-{
-	if (type == DATEOID)
-		*day = (double) DatumGetDateADT(value);
-	else if (type == TIMESTAMPOID || type == TIMESTAMPTZOID)
-		*day = floor((double) DatumGetTimestamp(value) / (double) USECS_PER_DAY);
-	else
-		return false;
-	return true;
-}
-
-/* The days the rows span on the range column of the window, from the bounds of its histogram; 0 when unknown */
-static double
-range_span_days(const TwoPreaggCtx *ctx, Relation heap)
-{
-	const SiftAggXDim *xd = &ctx->u->x->dim[ctx->range_dim];
-	AttStatsSlot slot;
-	double		lo,
-				hi,
-				days = 0.0;
-	HeapTuple	tp;
-
-	if (xd->nkeys != 1 || xd->fsrc[0] != SAGG_SRC_ATTR)
-		return 0.0;
-	tp = SearchSysCache3(STATRELATTINH, ObjectIdGetDatum(RelationGetRelid(heap)), Int16GetDatum(xd->fatt[0]),
-						 BoolGetDatum(false));
-	if (!HeapTupleIsValid(tp))
-		return 0.0;
-	if (get_attstatsslot(&slot, tp, STATISTIC_KIND_HISTOGRAM, InvalidOid, ATTSTATSSLOT_VALUES))
-	{
-		if (slot.nvalues >= 2 && datum_day(slot.valuetype, slot.values[0], &lo) &&
-			datum_day(slot.valuetype, slot.values[slot.nvalues - 1], &hi))
-			days = hi - lo + 1.0;
-		free_attstatsslot(&slot);
-	}
-	ReleaseSysCache(tp);
-	return days;
-}
-
-static double
-rollup_star_sel(const TwoPreaggCtx *ctx, Relation heap, double base_rows)
-{
-	const UnRun *lead = ctx->u;
-	const SiftAggExt *x = lead->x;
-	double		star_sel = 1.0;
-
-	for (int d = 0; d < x->ndims; d++)
-	{
-		const SiftAggXDim *xd = &x->dim[d];
-		const SiftStarDim *dim = lead->pipe->dim[d];
-		HeapTuple	tp;
-
-		if (d == ctx->range_dim || sift_star_keeps_fact(xd->mode) ||
-			xd->nkeys != 1 || xd->fsrc[0] != SAGG_SRC_ATTR || dim == NULL || dim->nrng > 0)
-			continue;
-		tp = SearchSysCache3(STATRELATTINH,
-							 ObjectIdGetDatum(RelationGetRelid(heap)),
-							 Int16GetDatum(xd->fatt[0]),
-							 BoolGetDatum(false));
-		if (HeapTupleIsValid(tp))
-		{
-			const float4 sd = ((Form_pg_statistic) GETSTRUCT(tp))->stadistinct;
-			const double ndv = sd > 0.0f ? (double) sd : (sd < 0.0f ? -(double) sd * base_rows : 0.0);
-
-			if (ndv > 0.0)
-				star_sel = Min(star_sel, Min(1.0, (double) dim->nrows / ndv));
-			ReleaseSysCache(tp);
-		}
-	}
-	return star_sel;
-}
-
-/*
- * Price the stored read of a shared rollup against one selective raw stream before opening any stored payload, in units of
- * the stream model. The stream reads the unpruned base pages and folds only the surviving rows. The stored read reads once
- * the pages of the summaries its arms answer from and each arm decodes the cells of the selected entities in the cheapest cube
- * holding its group keys: of a whole-part summary the share of the months the window holds whole among the days its rows span,
- * of a granule summary the granules the window selects as it selects those of the stream. A hybrid read
- * streams the days outside the whole calendar months beside the month cubes, and an arm no summary serves streams them all.
- * One unit is about 0.4 ms of CPU.
- */
-static bool
-shared_rollup_worth_stored(const TwoSharedScan *sh, Relation heap, Relation index)
-{
-	const TwoPreaggCtx *ctx = &sh->ctxs[0];
-	const UnRun *lead = ctx->u;
+	Relation	base,
+				heap,
+				index;
+	Oid			seen[64];
+	int			nseen = 0;
 	double		base_rows,
-				star_sel,
 				stream_cost,
 				stored_cost,
-				full_days,
-				window_days,
-				span_days,
-				month_share = 1.0,
 				pages = 0.0,
 				decode_work = 0.0,
 				streamed = 0.0;
-	StoredStats *stats;
-	const SiftPreaggStored **read = palloc_array(const SiftPreaggStored *, sh->narms);
-	bool		any_part = false;
-	int			nstats = 0,
-				cap = 0;
 
-	if (sift_agg_force || sh->cov == NULL || !sh->allow_bail_all ||
-		ctx->stored == NIL || lead->star == NULL || lead->pipe == NULL || lead->x == NULL)
+	if (nspecs < 1 || sift_agg_force)
 		return true;
-	for (int i = 0; i < sh->narms; i++)
-		cap += list_length(sh->ctxs[i].stored);
-	stats = palloc_array(StoredStats, cap);
-	for (int i = 0; i < sh->narms; i++)
-	{
-		int			idx = 0;
-
-		foreach_ptr(SiftPreaggStored, st, sh->ctxs[i].stored)
-		{
-			bool		seen = false;
-
-			for (int s = 0; s < nstats && !seen; s++)
-				seen = stats[s].st == st;
-			if (!seen && arm_reads_stored(&sh->ctxs[i], st, idx))
-			{
-				if (!stored_stats(st, &stats[nstats]))
-					return true;
-				nstats++;
-			}
-			idx++;
-		}
-	}
+	base = relation_open(specs[0]->relid, AccessShareLock);
+	heap = specs[0]->is_table ? base : relation_open(base->rd_index->indrelid, AccessShareLock);
+	index = specs[0]->is_table ? NULL : base;
 	base_rows = Max((double) heap->rd_rel->reltuples, 1.0);
-	star_sel = rollup_star_sel(ctx, heap, base_rows);
-	window_days = two_preagg_window_days(ctx, &full_days);
-	span_days = ctx->range_dim >= 0 ? range_span_days(ctx, heap) : 0.0;
-	if (span_days > 0.0)
-		month_share = Min(full_days / span_days, 1.0);
-	for (int i = 0; i < sh->narms; i++)
-	{
-		const double w = arm_decode_work(&sh->ctxs[i], stats, nstats, star_sel, month_share, &read[i]);
 
-		if (read[i] == NULL)
-			streamed = 1.0;
-		else
+	for (int i = 0; i < nspecs; i++)
+	{
+		const SiftAggSpec *sp = specs[i];
+		List	   *oids = sift_preagg_stored_candidates(heap,
+														 OidIsValid(sp->derived_list_preagg) ? sp->derived_list_preagg : sp->derived_preagg,
+														 sp->derived_list_veto);
+		double		arm_best = -1.0;
+		double		arm_work = 0.0;
+		double		arm_pages = 0.0;
+		Oid			arm_oid = InvalidOid;
+
+		if (oids == NIL)
+			continue;
+		foreach_oid(derived, oids)
 		{
-			decode_work += w;
-			pages += read[i]->nblocks * stored_share(read[i], month_share);
-			if (read[i]->granularity == SIFT_PREAGG_PART)
-				any_part = true;
+			Relation	drel;
+			bool		guarded;
+			SiftPreaggCostSynopsis syn;
+			bool		has_syn = false;
+			SiftColMetaPageData meta;
+			SiftDerivedLinkHeader header;
+			PreaggCubeStatsCache cubes;
+			double		parts;
+			double		nblocks;
+
+			drel = relation_open(derived, AccessShareLock);
+			nblocks = (double) RelationGetNumberOfBlocks(drel);
+			guarded = sift_horizon_read_guard(drel);
+			meta = sift_preagg_cost_synopsis_read_meta(drel, &syn, &has_syn);
+			(void) sift_agg_preagg_cached_header(drel, &meta, has_syn ? &syn : NULL, &header, &cubes);
+			sift_horizon_read_unguard(drel, guarded);
+			if (cubes.valid && cubes.sample_part_bytes > 0)
+			{
+				parts = Max((double) header.total_derived_bytes / (double) cubes.sample_part_bytes, 1.0);
+				for (int k = 0; k < cubes.ncubes; k++)
+				{
+					const SiftPreaggCubeRead r = {
+						.cells = cubes.cube_cells[k] * parts,
+						.blocks = cubes.soa_blocks[k],
+						.lead_keys = cubes.lead_keys[k],
+						.lead_sel = star_sel
+					};
+					const double w = sift_preagg_cube_read_cells(&r) * (0.85 * SIFT_PREAGG_CELL_DECODE_SCALE);
+					const double total = sift_preagg_stored_read_work(nblocks, w);
+
+					if (arm_best < 0.0 || total < arm_best)
+					{
+						arm_best = total;
+						arm_work = w;
+						arm_pages = nblocks;
+						arm_oid = derived;
+					}
+				}
+			}
+			relation_close(drel, AccessShareLock);
+		}
+		list_free(oids);
+		if (arm_best >= 0.0)
+		{
+			bool		already = false;
+
+			for (int s = 0; s < nseen; s++)
+				if (seen[s] == arm_oid)
+				{
+					already = true;
+					break;
+				}
+			if (!already && nseen < lengthof(seen))
+			{
+				seen[nseen++] = arm_oid;
+				pages += arm_pages;
+			}
+			decode_work += arm_work;
 		}
 	}
-	/* A granule-only arm whose stream cost is fully covered never pays a deferred-stream fraction. */
-	if (sh->deferred_stream && any_part && window_days > 0.0)
-		streamed = Max(streamed, 1.0 - full_days / window_days);
-	stream_cost = Max((double) RelationGetNumberOfBlocks(index), 1.0) * (0.08 + 0.92 * star_sel) * TWO_STREAM_BASE_PAGE_COST +
+
+	stream_cost = Max((double) RelationGetNumberOfBlocks(index != NULL ? index : heap), 1.0) *
+		(0.08 + 0.92 * star_sel) * TWO_STREAM_BASE_PAGE_COST +
 		star_sel * base_rows * TWO_STREAM_ROW_COST;
-	stored_cost = sift_preagg_stored_read_work(pages, decode_work) * TWO_STORED_WORK_COST + streamed * stream_cost;
+	stored_cost = sift_preagg_stored_read_work(pages, decode_work) * TWO_STORED_WORK_COST +
+		streamed * stream_cost;
 	SIFT_PREAGG_RSTAT(rollup_priced);
 	SIFT_PREAGG_RSTAT_ADD(rollup_priced_pages, (uint64) rint(pages));
+
+	if (heap != base)
+		relation_close(heap, AccessShareLock);
+	relation_close(base, AccessShareLock);
 	return stored_cost <= stream_cost;
 }
 
@@ -722,12 +593,6 @@ sift_agg_unnest_two_level_multi(SiftTwoSharedArm *arms, int narms,
 		/* a lone arm only joins a cohort for the hybrid; its own runner serves the rest */
 		if (ok && narms == 1 && !sh.deferred_stream)
 			ok = false;
-		if (ok && !shared_rollup_worth_stored(&sh, heap, index))
-		{
-			for (int i = 0; i < narms; i++)
-				arms[i].bailed = true;
-			ok = false;
-		}
 		if (ok)
 			shared_probe_cohort(&sh, arms, snap);
 		if (ok && sh.lead_idx < 0)

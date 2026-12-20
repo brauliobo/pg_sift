@@ -227,19 +227,36 @@ sift_two_run_preagg_cohorts(TwoState *st, EState *estate, const int *order, int 
 					.allow_partial = cohort_stream_ok
 				};
 			}
-			if (ists[cohort[0]]->star != NULL && src0->index != NULL)
-				keys = sift_agg_star_scan_keys(ists[cohort[0]]->star, src0->index, src0->keys, 0, src0->ops->zone->in_keys_max, &nkeys);
-			PG_TRY();
 			{
-				ok_multi = src0->ops->jsonb->unnest_two_level_multi(sarms, ncohort, src0->heap, src0->index,
-																	keys, nkeys, estate->es_snapshot, src0->router);
+				bool		any_stored = false;
+
+				for (int i = 0; i < ncohort; i++)
+					any_stored |= bms_is_member(cohort[i], st->stored_arms);
+				if (!any_stored)
+				{
+					ok_multi = false;
+					for (int i = 0; i < ncohort; i++)
+						sarms[i].bailed = true;
+					for (int i = n_opened - 1; i >= 0; i--)
+						sift_two_arm_star_close(ists[cohort[i]]);
+				}
+				else
+				{
+					if (ists[cohort[0]]->star != NULL && src0->index != NULL)
+						keys = sift_agg_star_scan_keys(ists[cohort[0]]->star, src0->index, src0->keys, 0, src0->ops->zone->in_keys_max, &nkeys);
+					PG_TRY();
+					{
+						ok_multi = src0->ops->jsonb->unnest_two_level_multi(sarms, ncohort, src0->heap, src0->index,
+																			keys, nkeys, estate->es_snapshot, src0->router);
+					}
+					PG_FINALLY();
+					{
+						for (int i = n_opened - 1; i >= 0; i--)
+							sift_two_arm_star_close(ists[cohort[i]]);
+					}
+					PG_END_TRY();
+				}
 			}
-			PG_FINALLY();
-			{
-				for (int i = n_opened - 1; i >= 0; i--)
-					sift_two_arm_star_close(ists[cohort[i]]);
-			}
-			PG_END_TRY();
 			if (ok_multi && cohort_stream_ok && sarms[0].needs_stream)
 			{
 				uint64		added_grans = 0;

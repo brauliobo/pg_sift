@@ -783,6 +783,7 @@ build_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having, double groups)
 	const SiftAggSpec *stream_specs[32];
 	int			nstream = 0;
 	List	   *arms = NIL;
+	List	   *stored_arms = NIL;
 	bool		sorted;
 	bool		parallel_safe;
 
@@ -806,11 +807,48 @@ build_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having, double groups)
 			richest = arm_cost;
 			richest_rows = arm_fold;
 		}
+		if (read == TWO_ARM_STORED)
+			stored_arms = lappend_int(stored_arms, i);
 		if ((read == TWO_ARM_RAW || read == TWO_ARM_STORED) && ispec != NULL && !group->path.parallel_aware && nstream < lengthof(stream_specs))
 			stream_specs[nstream++] = ispec;
 		fold_cells += arm_fold;
 		parallel_safe &= t->arm[i].path->parallel_safe;
 		arms = lappend(arms, t->arm[i].path);
+	}
+	if (stored_arms != NIL)
+	{
+		const SiftAggSpec *stored_specs[64];
+		int			nstored = 0;
+
+		foreach_int(si, stored_arms)
+		{
+			const CustomPath *g;
+			SiftAggSpec *sp;
+
+			if (nstored < lengthof(stored_specs) &&
+				sift_two_arm_read(t->arm[si].path, t->arm[si].id != NIL, &g, &sp) == TWO_ARM_STORED &&
+				sp != NULL)
+				stored_specs[nstored++] = sp;
+		}
+		if (nstored > 0)
+		{
+			const SiftStoreOps *ops = sift_store_ops_for_oid(stored_specs[0]->relid, stored_specs[0]->is_table);
+			double		star_sel = 1.0;
+
+			for (int d = 0; d < t->ndims; d++)
+			{
+				const Path *dp = t->dim[d].path;
+
+				if (dp != NULL && dp->parent != NULL && dp->parent->tuples > 0.0)
+					star_sel = Min(star_sel, Min(1.0, Max(0.0, dp->rows / dp->parent->tuples)));
+			}
+			if (ops != NULL && ops->preagg != NULL && ops->preagg->cohort_worth_stored != NULL &&
+				!ops->preagg->cohort_worth_stored(stored_specs, nstored, star_sel))
+			{
+				list_free(stored_arms);
+				stored_arms = NIL;
+			}
+		}
 	}
 	startup = (sift_two_arms_stream(stream_specs, nstream, t->narms) ? richest + Max(fold_cells - richest_rows, 0.0) * cpu_tuple_cost :
 			   Max(startup - sift_agg_two_shared_savings(arms), 0.0)) +
@@ -847,7 +885,7 @@ build_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having, double groups)
 		for (int a = -1; (a = bms_next_member(disjoint, a)) >= 0;)
 			disjoint_arms = lappend_int(disjoint_arms, a);
 		bms_free(disjoint);
-		rest = lappend(list_make5(sift_two_labels(t), sorted ? t->sort : NIL, spine_private(t), makeInteger(single_id), disjoint_arms), arm_id_attnos);
+		rest = lappend(lappend(list_make5(sift_two_labels(t), sorted ? t->sort : NIL, spine_private(t), makeInteger(single_id), disjoint_arms), arm_id_attnos), stored_arms);
 
 		cp = (CustomPath *) sift_agg_make_path(output_rel, &sift_agg_two_path_methods, startup, startup + groups * cpu_tuple_cost,
 			groups, sorted ? make_pathkeys_for_sortclauses(t->root, t->sort_clauses, t->root->processed_tlist) : NIL,
@@ -948,10 +986,11 @@ two_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist,
 	cs->flags = best->flags;
 	cs->custom_scan_tlist = lsecond(best->custom_private);
 	cs->custom_plans = custom_plans;
-	cs->custom_private = lappend(lappend(lappend(list_make5(linitial(best->custom_private), inputs, linitial(rest), lsecond(rest), dims),
+	cs->custom_private = lappend(lappend(lappend(lappend(list_make5(linitial(best->custom_private), inputs, linitial(rest), lsecond(rest), dims),
 												 lfourth(rest)),
 										 list_nth(rest, 4)),
-								 list_nth(rest, 5));
+								 list_nth(rest, 5)),
+						 list_nth(rest, 6));
 	cs->scan.plan.qual = lthird(best->custom_private);
 	cs->methods = &sift_agg_two_plan_methods;
 	return &cs->scan.plan;

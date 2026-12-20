@@ -501,7 +501,6 @@ extern void two_preagg_emit_reduced(TwoPreaggCtx *ctx, const TwoKeyValue *keys, 
 									const AggAcc *acc, uint32 ngroups);
 extern bool two_preagg_try_granule(void *arg, const SiftF2GranOffer *o);
 extern bool two_preagg_has_viable_stored(const TwoPreaggCtx *ctx);
-extern double two_preagg_window_days(const TwoPreaggCtx *ctx, double *full);
 extern bool two_preagg_ctx_init(TwoPreaggCtx *ctx, UnRun *u, const SiftAggSpec *outer_spec, SiftAggGroup *outer_group,
 								const SiftTwoCellsPlan *plan, const SiftTwoExtPlan *ext, const SiftAggSpec *inner_spec,
 								SiftAggGroup *inner_group, Relation heap, Relation index, ScanKey keys, int nkeys,

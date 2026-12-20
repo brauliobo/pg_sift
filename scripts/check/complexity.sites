@@ -110,7 +110,6 @@ nested-rescan	src/col/f2/agg/two_preagg.c	two_preagg_fold_dist	d8c9310c4f0d0a22	
 nested-rescan	src/col/f2/agg/two_preagg.c	two_preagg_fold_dist	3a59d4f7092ca37e	Inner loop over at most SIFT_TWO_CELLS_MAX_AGGS statement aggregates.
 lookup-walk	src/col/f2/agg/two_preagg_comp.c	lookup_common_distinct	ad59cb6c799e07c7	One pass over dimension hash buckets at bind time.
 lookup-walk	src/col/f2/agg/two_preagg_comp.c	lookup_common_distinct	bc3aa66750b290d6	Checks duplicate keys within one hash collision chain at bind time.
-lookup-walk	src/col/f2/agg/two_preagg_shared_run.c	shared_probe_granule_cb	448e56bfea73be76	One pass over statement arms at initial granule probe.
 lookup-walk	src/col/f2/agg/unnest/two_stream.c	find_cell	1138847b1dee2c59	One-time hash table populate when cell count reaches STREAM_HASH_MIN (16).
 unclassified-walk	src/col/f2/agg/unnest/two_stream.c	sift_two_stream_can_add	3ad311f3fedb371d	Bounded by at most 32 UNION ALL arms in a Two-Level Aggregate.
 unbounded-loop	src/col/f2/agg/two_preagg_shared.c	two_preagg_pull	06bbf9ba277cefad	Iterates once per raw star partition returned by sift_agg_star_next_raw.

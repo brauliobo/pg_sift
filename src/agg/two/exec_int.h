@@ -36,6 +36,7 @@ typedef struct TwoState
 	TupleTableSlot *sorted_slot;
 	int			id_attno;
 	Bitmapset  *disjoint_arms;
+	Bitmapset  *stored_arms;
 	int			disjoint_folds;
 	List	   *arm_id_attnos;
 	uint64		cells;

@@ -58,6 +58,9 @@ two_begin(CustomScanState *node, EState *estate, int eflags)
 	foreach_int(a, (List *) list_nth(cs->custom_private, 6))
 		st->disjoint_arms = bms_add_member(st->disjoint_arms, a);
 	st->arm_id_attnos = list_length(cs->custom_private) >= 8 ? (List *) list_nth(cs->custom_private, 7) : NIL;
+	if (list_length(cs->custom_private) >= 9)
+		foreach_int(a, (List *) list_nth(cs->custom_private, 8))
+			st->stored_arms = bms_add_member(st->stored_arms, a);
 	fix_opfuncids((Node *) st->inputs);
 	if (dims_priv != NIL)
 	{
