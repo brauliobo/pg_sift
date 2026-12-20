@@ -4,8 +4,7 @@
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
-SET seq_page_cost = 10000;
-SET random_page_cost = 10000;
+SET sift.agg_force = on;
 SELECT current_setting('sift.test_create_format1', true) IS NOT NULL AS testing \gset
 \if :testing
 SET sift.test_create_format1 = off;

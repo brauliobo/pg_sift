@@ -29,6 +29,7 @@
 #include "agg/plan_id.h"
 #include "agg/settings.h"
 #include "core/compat.h"
+#include "core/steps.h"
 #include "core/memtrack.h"
 #include "table/dispatch.h"
 
@@ -136,6 +137,41 @@ btree_scan_of(const Path *p)
 {
 	p = index_qual_path(p);
 	return IsA(p, IndexPath) && ((const IndexPath *) p)->indexinfo->relam == BTREE_AM_OID ? (const IndexPath *) p : NULL;
+}
+
+/* what reading the relation's own rows costs natively: the cheapest path of PostgreSQL, or a btree lookup of them as the cache holds its pages */
+Cost
+sift_agg_native_read_cost(PlannerInfo *root, const RelOptInfo *rel)
+{
+	const Path *p = rel->cheapest_total_path;
+	const IndexPath *ip = p->param_info == NULL ? btree_scan_of(p) : NULL;
+	Cost		best = p->total_cost;
+
+	if (ip != NULL)
+	{
+		List	   *clauses = NIL;
+		Cost		spc_random;
+		double		sel;
+		double		rows;
+		double		pages;
+		Cost		cpu;
+
+		SIFT_LINEAR_WALK(ic_w, list_length(ip->indexclauses));
+		foreach_node(IndexClause, ic, ip->indexclauses)
+		{
+			SIFT_WALK_STEP(ic_w);
+			clauses = lappend(clauses, ic->rinfo);
+		}
+		sel = clauselist_selectivity(root, clauses, rel->relid, JOIN_INNER, NULL);
+		list_free(clauses);
+		rows = clamp_row_est(sel * rel->tuples);
+		pages = index_pages_fetched(rows, rel->pages, (double) ip->indexinfo->pages, root);
+		get_tablespace_page_costs(rel->reltablespace, &spc_random, NULL);
+		cpu = ((SIFT_INDEX_DESCENT_OPS + collate_ops(p)) + Min(rows, Max((double) rel->pages, 1.0)) * SIFT_HEAP_VISIT_OPS) * cpu_operator_cost +
+			rows * (cpu_index_tuple_cost + cpu_tuple_cost + rel->baserestrictcost.per_tuple);
+		best = Min(best, cpu + pages * spc_random);
+	}
+	return best;
 }
 
 /* an index scan keyed by a parameter: of a parameterized path, or of the plan of a sub-select run for each outer row with the outer columns as parameters */

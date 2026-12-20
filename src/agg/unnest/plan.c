@@ -17,6 +17,7 @@
 #include "parser/parsetree.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
+#include "utils/spccache.h"
 
 #include "agg/bytes.h"
 #include "agg/distinct/fused.h"
@@ -28,6 +29,8 @@
 #include "agg/cost/card.h"
 #include "agg/cost/card_est.h"
 #include "agg/cost/model.h"
+#include "agg/cost/cost.h"
+#include "agg/plan/preagg_am.h"
 #include "agg/vexpr.h"
 #include "agg/expr/pg.h"
 #include "agg/ext.h"
@@ -632,6 +635,43 @@ sift_agg_unnest_pairs_cost(AggPlan *p, const RelOptInfo *input_rel)
 	return (unnest_rows * (1 + HEAVY_AGG_PAIR_FACTOR * heavy) + pull_share * guess * p->rel->tuples * PULL_ROW_OPS) * cpu_operator_cost + pull_share * guess * p->rel->tuples * res_qual + reread_cost(p);
 }
 
+/* what the native plan of a map over the fact rows costs with them in the cache: their read, a full run of the function scan a row and a tuple a pair it emits (as agg/cost/read.c prices a lateral unnest probe) and the sort of the pairs its grouping runs */
+static Cost
+native_map_cost(PlannerInfo *root, const RelOptInfo *fact, const RelOptInfo *elem, double per_row)
+{
+	const double pairs = fact->rows * per_row;
+
+	return sift_agg_native_read_cost(root, fact) + fact->rows * elem->cheapest_total_path->total_cost +
+		pairs * (cpu_tuple_cost + 2.0 * log2(Max(pairs, 2.0)) * cpu_operator_cost);
+}
+
+/*
+ * The native plan of a map whose fact rows a btree finds in the cache costs less than the least the scan pays before its first row, with or without a derived preaggregate. PostgreSQL
+ * prices the read for a heap it fetches from disk, so its price of the fact cannot decide it. The statement reads the fact and its map alone.
+ */
+bool
+sift_agg_unnest_native_wins(const AggPlan *p, Cost startup_cost)
+{
+	const bool	map = p->xseed != NULL && (p->xseed->elem.fn == SAGG_E_EACH || p->xseed->elem.fn == SAGG_E_EACH_TEXT);
+	const double per_row = map ? elems_per_row(p) : -1;
+
+	if (per_row >= 0 && bms_num_members(p->root->all_baserels) == 2 &&
+		p->rel->cheapest_total_path != NULL && !sift_path_disabled(p->rel->cheapest_total_path))
+	{
+		const SiftCardStatsView *v = sift_agg_rel_card_view(p->relid, p->is_table);
+		const double open_pages = 1.0 + (v != NULL ? Max(1.0, (double) v->nfiles) : 1.0);
+		Cost		spc_random;
+
+		get_tablespace_page_costs(p->rel->reltablespace, &spc_random, NULL);
+		if (native_map_cost(p->root, p->rel, p->elem_rel, per_row) < startup_cost + open_pages * spc_random)
+		{
+			sift_agg_refuse("single", AGG_REFUSE_COST, "a btree read of the few cached fact rows and the pairs of their maps costs less than opening the scan", 0, -1);
+			return true;
+		}
+	}
+	return false;
+}
+
 static void
 try_fact(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, RelOptInfo *fact, RelOptInfo *elem_rel, GroupPathExtraData *extra, List *group_exprs)
 {
@@ -660,10 +700,8 @@ try_fact(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, RelOp
 }
 
 /*
- * Narrow the default 100-row FunctionScan estimate of a lateral jsonb_each / jsonb_each_text
- * when it is the sole companion of a selective fact scan whose native access path is already
- * cheaper than opening a Sift scan, so an accurate fact row count does not inflate the native
- * NestedLoop+Sort cost by 100x over the real element count.
+ * Narrow the default 100-row FunctionScan estimate of a lateral jsonb_each / jsonb_each_text to the elements the lengths leaf counts when it is the sole companion of a fact that
+ * PostgreSQL reads for less than opening a Sift scan (a btree lookup priced as the cache holds its pages), so the native plan sorts the pairs the rows have, not 100 a row.
  */
 void
 sift_agg_unnest_apply_rel(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *rte)
@@ -683,8 +721,8 @@ sift_agg_unnest_apply_rel(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *rte
 		return;
 	fact = root->simple_rel_array[fact_rti];
 	if (fact == NULL || fact->reloptkind != RELOPT_BASEREL || fact->baserestrictinfo == NIL ||
-		fact->cheapest_total_path == NULL ||
-		fact->cheapest_total_path->total_cost >= SIFT_OPEN_OPS * cpu_operator_cost ||
+		fact->cheapest_total_path == NULL || sift_path_disabled(fact->cheapest_total_path) ||
+		sift_agg_native_read_cost(root, fact) >= SIFT_OPEN_OPS * cpu_operator_cost ||
 		!sift_agg_plan_fact_ok(root, fact) ||
 		!sift_agg_unnest_rte_joined(root, fact, rel, &erte) ||
 		(erte.fn != SAGG_E_EACH && erte.fn != SAGG_E_EACH_TEXT))

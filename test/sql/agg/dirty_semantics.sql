@@ -3,8 +3,7 @@
 -- must be the same, and a dirty value that the query does not read must not keep the scan from answering.
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
-SET seq_page_cost = 1000;
-SET random_page_cost = 1000;
+SET sift.agg_force = on;
 
 \ir test/common/sql/agg/base.sql
 
@@ -217,6 +216,11 @@ RESET parallel_setup_cost;
 RESET parallel_tuple_cost;
 RESET min_parallel_table_scan_size;
 SET max_parallel_workers_per_gather = 0;
+-- an unforced 1-row PK lookup picks the btree read over opening the scan
+RESET sift.agg_force;
+SELECT NOT pushed('SELECT t.kind, count(*) FROM events t JOIN LATERAL jsonb_each(t.doc) r ON true WHERE t.id = 1000 GROUP BY 1') AS pk_lookup_uses_btree;
+SET sift.agg_force = on;
+
 DROP TABLE events;
 
 -- a JSON null member casts to NULL from PostgreSQL 18 and raises before: the answer is the normal plan's either way

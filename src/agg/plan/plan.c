@@ -772,10 +772,7 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	const bool	postgres = path_avgs > 0 || num_paths != NULL;
 	Path	   *pg_path;
 	if (lack != NULL)
-	{
-		sift_agg_arm_refused_rows(SIFT_AGG_ARM_SINGLE, AGG_REFUSE_FORMAT, lack, p->rel->tuples);
-		return;
-	}
+		return sift_agg_arm_refused_rows(SIFT_AGG_ARM_SINGLE, AGG_REFUSE_FORMAT, lack, p->rel->tuples);
 	if (postgres && (p->spec.nparts != 0 || p->text != NULL))
 		return;
 	held = Min(groups, estimate_num_groups(p->root, group_exprs, input_rows, NULL, NULL) * Max(p->spec.nsets, 1));
@@ -800,6 +797,8 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	agg_rows = input_rows;
 	scan_cost(p, groups, &cp->path.startup_cost, &cp->path.total_cost);
 	agg_rows = sift_agg_price_preagg(p->root, p->rel, p->relid, &p->spec, p->scan, groups, agg_rows, &cp->path);
+	if (p->elem_rel != NULL && !sift_agg_force && sift_agg_unnest_native_wins(p, cp->path.startup_cost))
+		return;
 	cp->path.total_cost += sift_agg_aggs_row_cost(p->root, &p->spec) * agg_rows;
 	passes_extra = sift_agg_star_pass_cost(p->spec.ext, child_paths, cp->path.total_cost, &passes);
 	if (passes_extra < 0)
