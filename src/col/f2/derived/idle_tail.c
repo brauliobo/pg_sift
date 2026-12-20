@@ -72,6 +72,121 @@ live_tail_part(Relation index, const SiftDerivedLedger *previous, BlockNumber hw
 	return NULL;
 }
 
+static bool
+part_touches_tail(const SiftPart *p, BlockNumber cut, uint64 *pwant)
+{
+	uint64 want = sift_tail_blocks_from(p->extents, p->hdr.total_extents, cut);
+	bool touch = p->header_blk >= cut || want > 0;
+
+	for (int k = 0; !touch && k < p->nextlist_pages; k++)
+		touch = p->extlist_pages[k] >= cut;
+	if (pwant != NULL)
+		*pwant = want;
+	return touch;
+}
+
+static void
+relocate_tail_batch(Relation index, const SiftDerivedLedger *previous, SiftDerivedLedger *next,
+					const SiftPart **parts, int nparts, BlockNumber cut,
+					const SiftExtent *to, int nto, SiftUncommittedGuard *guard)
+{
+	SiftPartMove *moves = nparts > 0 ? palloc0_array(SiftPartMove, nparts) : NULL;
+	int to_at = 0;
+	uint32 to_used = 0;
+
+	for (int i = 0; i < nparts; i++)
+	{
+		const SiftPart *p = parts[i];
+		const uint64 pwant = sift_tail_blocks_from(p->extents, p->hdr.total_extents, cut);
+		SiftExtent *pto = NULL;
+		int pnto = 0;
+
+		if (pwant > 0)
+		{
+			uint64 rem = pwant;
+
+			pto = palloc_array(SiftExtent, nto + 1);
+			while (rem > 0)
+			{
+				uint32 take = (uint32) Min(rem, (uint64) to[to_at].nblocks - to_used);
+
+				pto[pnto++] = (SiftExtent) {to[to_at].start + to_used, take};
+				rem -= take;
+				to_used += take;
+				if (to_used == to[to_at].nblocks)
+				{
+					to_at++;
+					to_used = 0;
+				}
+			}
+		}
+		moves[i] = sift_part_move_tail_guarded(index, p, cut, pto, pnto, guard);
+		for (int j = 0; j < next->n; j++)
+			if (next->records[j].link.derived_gen == p->hdr.part_gen)
+				next->records[j].part.header_blk = moves[i].header_blk;
+	}
+	sift_derived_ledger_write_below(index, next, previous, guard, cut);
+	SIFT_CRASH_POINT(f2_derived_tail_move_post_p2);
+	{
+		FullTransactionId horizon = ReadNextFullTransactionId();
+
+		for (int i = 0; i < nparts; i++)
+			sift_fsm_release(index, moves[i].freed, moves[i].nfreed, horizon);
+	}
+}
+
+static uint32
+batch_meta_need(const SiftPart **parts, int nparts, uint32 dir_meta, int nto)
+{
+	uint32 want_meta = dir_meta;
+
+	for (int i = 0; i < nparts; i++)
+	{
+		const SiftPart *p = parts[i];
+		const uint32 extents = 2 * p->hdr.total_extents + (uint32) nto;
+		const uint32 inline_extents = (SIFT_PAGE_PAYLOAD - p->hdr.extents_off - p->hdr.inline_meta_len) / sizeof(SiftExtent);
+		const uint32 extra = extents > inline_extents ? extents - inline_extents : 0;
+
+		want_meta += 1 + (extra + SIFT_EXTLIST_CAP - 1) / SIFT_EXTLIST_CAP;
+	}
+	return want_meta;
+}
+
+static int
+filter_tail_parts(const SiftPart **parts, int nparts, BlockNumber cut, uint32 dir_meta,
+				  uint64 *want_data_out, uint32 *want_meta_out)
+{
+	int kept = 0;
+	uint64 want_data = 0;
+	uint32 want_meta = dir_meta;
+
+	for (int i = 0; i < nparts; i++)
+	{
+		const SiftPart *p = parts[i];
+		uint64 pwant = 0;
+
+		if (!part_touches_tail(p, cut, &pwant))
+			continue;
+		parts[kept++] = p;
+		want_data += pwant;
+		want_meta += 1 + (uint32) p->nextlist_pages;
+	}
+	*want_data_out = want_data;
+	*want_meta_out = want_meta;
+	return kept;
+}
+
+static BlockNumber
+part_hi_block(const SiftPart *p)
+{
+	SiftTailPart tail = {.stream = p->extents,.nstream = p->hdr.total_extents};
+	uint64 hi = Max((uint64) p->header_blk + 1, (uint64) sift_tail_stream_hi(&tail));
+
+	for (int k = 0; k < p->nextlist_pages; k++)
+		hi = Max(hi, (uint64) p->extlist_pages[k] + 1);
+	return (BlockNumber) Min(hi, (uint64) MaxBlockNumber);
+}
+
 bool
 sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, SiftUncommittedGuard *guard)
 {
@@ -81,7 +196,7 @@ sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, S
 	uint64 reusable = space.reusable_blocks;
 	const BlockNumber hw = sift_col_meta_read(index).high_water;
 	const uint32 dir_meta = (uint32) Max(previous->nblocks, 1);
-	BlockNumber cut, immovable_hi = 0;
+	BlockNumber cut, immovable_hi = 0, max_dir = 0;
 	SiftDerivedLedger next = *previous;
 	const SiftPart *part;
 	const SiftPart **parts = NULL;
@@ -117,8 +232,6 @@ sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, S
 	{
 		uint64 span = Min(reusable, SIFT_TAIL_MOVE_BLOCKS);
 
-		if (tail_dir || part->hdr.total_extents == 0)
-			span = Min(span, (uint64) (SIFT_FSM_META_SLAB - dir_meta));
 		if (span < SIFT_TAIL_SHRINK_MIN_BLOCKS)
 			return false;
 		cut = hw - (BlockNumber) span;
@@ -127,39 +240,32 @@ sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, S
 	next.input = NULL;
 	for (int i = 0; i < next.n; i++)
 		(void) sift_derived_get(previous, i, &next.records[i]);
-	if (part != NULL && part->hdr.total_extents > 0 &&
-		sift_tail_blocks_from(part->extents, part->hdr.total_extents, cut) > 0)
-	{
-		parts = palloc_array(const SiftPart *, 1);
-		parts[nparts++] = part;
-		want_data = sift_tail_blocks_from(part->extents, part->hdr.total_extents, cut);
-	}
-	else
 	{
 		SiftU64Set seen;
+		BlockNumber other_hi = 0;
 
 		sift_u64set_init(&seen, 32);
 		for (int i = 0; i < next.n; i++)
 		{
 			const SiftDerivedRecord *r = &next.records[i];
 
-			if (r->link.derived_gen == 0 ||
-				(r->part.header_blk < cut && (part == NULL || r->link.derived_gen != part->hdr.part_gen)) ||
-				!sift_u64set_add(&seen, r->link.derived_gen))
+			if (r->link.derived_gen == 0 || !sift_u64set_add(&seen, r->link.derived_gen))
 				continue;
 			const SiftPart *p = part != NULL && r->link.derived_gen == part->hdr.part_gen ?
 				part : sift_part_open_desc(index, &r->part, sift_derived_part_id(index));
 
+			if (!part_touches_tail(p, cut, NULL))
+				continue;
 			if (p->is_packed || p->remote)
 			{
-				if (p->header_blk >= cut)
-					immovable_hi = Max(immovable_hi, p->header_blk + 1);
+				immovable_hi = Max(immovable_hi, part_hi_block(p));
 				continue;
 			}
+			if (part == NULL || p != part)
+				other_hi = Max(other_hi, part_hi_block(p));
 			if (parts == NULL)
 				parts = palloc_array(const SiftPart *, next.n);
 			parts[nparts++] = p;
-			want_data += sift_tail_blocks_from(p->extents, p->hdr.total_extents, cut);
 		}
 		sift_u64set_free(&seen);
 		if (immovable_hi > cut)
@@ -167,151 +273,74 @@ sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, S
 			if (immovable_hi >= hw)
 				return false;
 			cut = immovable_hi;
-			want_data = 0;
-			int kept = 0;
-
-			for (int i = 0; i < nparts; i++)
-			{
-				const SiftPart *p = parts[i];
-				uint64 pwant = sift_tail_blocks_from(p->extents, p->hdr.total_extents, cut);
-				bool need = p->header_blk >= cut || pwant > 0;
-
-				for (int k = 0; !need && k < p->nextlist_pages; k++)
-					need = p->extlist_pages[k] >= cut;
-				if (!need)
-					continue;
-				parts[kept++] = p;
-				want_data += pwant;
-			}
-			nparts = kept;
+		}
+		/* When moving the single live tail data part alone frees enough tail blocks, skip rewriting unrelated parts below it. */
+		if (part != NULL && part->hdr.total_extents > 0 &&
+			sift_tail_blocks_from(part->extents, part->hdr.total_extents, cut) > 0 &&
+			other_hi < hw && hw - other_hi >= SIFT_TAIL_SHRINK_MIN_BLOCKS)
+		{
+			parts[0] = part;
+			nparts = 1;
 		}
 	}
-	BlockNumber max_dir = 0;
-
 	for (int i = 0; i < previous->nblocks; i++)
 		max_dir = Max(max_dir, previous->blocks[i] + 1);
-	/* A move that writes more blocks than the cut gives back only trades file size for WAL: the next publication takes the space again */
-	if ((nparts == 0 && max_dir <= cut) || want_data + (uint64) nparts + dir_meta > hw - cut)
-		return false;
-	if (!sift_maint_step_can_write_est(sift_f2_step_budget(),
-			sift_maint_page_write_cost(index, want_data + (uint64) nparts + 5 + 6 * dir_meta), false))
-		return false;
-	if (want_data > 0)
-	{
-		const int max = (int) Min(want_data, (uint64) SIFT_TAIL_MAX_PIECES);
+	/* Shrink the window until the collected batch fits the meta-slab and data budget below cut. */
+	Relation prev_meta = sift_fsm_meta_move_set(index);
+	bool volatile moved = false;
 
-		to = palloc_array(SiftExtent, max);
-		nto = sift_fsm_alloc_below(index, want_data, cut, false, to, max);
-		if (!nto)
-			return false;
-		sift_uncommitted_guard_track_extents(guard, to, nto);
-	}
-	want_meta = dir_meta;
-	for (int i = 0; i < nparts; i++)
+	PG_TRY();
 	{
-		const SiftPart *p = parts[i];
-		const uint32 extents = 2 * p->hdr.total_extents + (uint32) nto;
-		const uint32 inline_extents = (SIFT_PAGE_PAYLOAD - p->hdr.extents_off - p->hdr.inline_meta_len) / sizeof(SiftExtent);
-		const uint32 extra = extents > inline_extents ? extents - inline_extents : 0;
-
-		want_meta += 1 + (extra + SIFT_EXTLIST_CAP - 1) / SIFT_EXTLIST_CAP;
-	}
-	if (want_meta > SIFT_FSM_META_SLAB)
-	{
-		if (nto > 0)
-			sift_uncommitted_guard_abort_quiet(guard);
-		return false;
-	}
-	{
-		Relation prev_meta = sift_fsm_meta_move_set(index);
-		bool volatile moved = false;
-
-		PG_TRY();
+		for (int attempt = 0; attempt < 16; attempt++)
 		{
-			bool room = sift_fsm_move_meta_below(index, cut, want_meta);
-
-			if (!room && want_data == 0 && cut + dir_meta < hw &&
-				hw - (cut + dir_meta) >= SIFT_TAIL_SHRINK_MIN_BLOCKS)
+			nparts = filter_tail_parts(parts, nparts, cut, dir_meta, &want_data, &want_meta);
+			if (nparts == 0 && max_dir <= cut)
+				break;
+			if (want_meta <= SIFT_FSM_META_SLAB && want_data + (uint64) nparts + dir_meta < hw - cut)
 			{
-				cut += dir_meta;
-				int kept = 0;
-
-				want_meta = dir_meta;
-				for (int i = 0; i < nparts; i++)
+				if (!sift_maint_step_can_write_est(sift_f2_step_budget(),
+						sift_maint_page_write_cost(index, want_data + (uint64) nparts + 5 + 6 * dir_meta), false))
+					break;
+				nto = 0;
+				to = NULL;
+				if (want_data > 0)
 				{
-					const SiftPart *p = parts[i];
-					bool need = p->header_blk >= cut;
+					const int max = (int) Min(want_data, (uint64) SIFT_TAIL_MAX_PIECES);
 
-					for (int k = 0; !need && k < p->nextlist_pages; k++)
-						need = p->extlist_pages[k] >= cut;
-					if (!need)
-						continue;
-					parts[kept++] = p;
-					want_meta += 1 + p->nextlist_pages;
+					to = palloc_array(SiftExtent, max);
+					nto = sift_fsm_alloc_below(index, want_data, cut, false, to, max);
+					if (nto > 0)
+						sift_uncommitted_guard_track_extents(guard, to, nto);
 				}
-				nparts = kept;
-				room = (nparts > 0 || max_dir > cut) &&
-					want_meta <= SIFT_FSM_META_SLAB && sift_fsm_move_meta_below(index, cut, want_meta);
-			}
-			if (room)
-			{
-				SiftPartMove *moves = nparts > 0 ? palloc0_array(SiftPartMove, nparts) : NULL;
-				int to_at = 0;
-				uint32 to_used = 0;
-
-				for (int i = 0; i < nparts; i++)
+				if (want_data == 0 || nto > 0)
 				{
-					const SiftPart *p = parts[i];
-					const uint64 pwant = sift_tail_blocks_from(p->extents, p->hdr.total_extents, cut);
-					SiftExtent *pto = NULL;
-					int pnto = 0;
-
-					if (pwant > 0)
+					want_meta = batch_meta_need(parts, nparts, dir_meta, nto);
+					if (want_meta <= SIFT_FSM_META_SLAB && sift_fsm_move_meta_below(index, cut, want_meta))
 					{
-						uint64 rem = pwant;
-
-						pto = palloc_array(SiftExtent, nto + 1);
-						while (rem > 0)
-						{
-							uint32 take = (uint32) Min(rem, (uint64) to[to_at].nblocks - to_used);
-
-							pto[pnto++] = (SiftExtent) {to[to_at].start + to_used, take};
-							rem -= take;
-							to_used += take;
-							if (to_used == to[to_at].nblocks)
-							{
-								to_at++;
-								to_used = 0;
-							}
-						}
+						relocate_tail_batch(index, previous, &next, parts, nparts, cut, to, nto, guard);
+						moved = true;
+						break;
 					}
-					moves[i] = sift_part_move_tail_guarded(index, p, cut, pto, pnto, guard);
-					for (int j = 0; j < next.n; j++)
-						if (next.records[j].link.derived_gen == p->hdr.part_gen)
-							next.records[j].part.header_blk = moves[i].header_blk;
+					if (nto > 0)
+					{
+						sift_uncommitted_guard_abort_quiet(guard);
+						sift_uncommitted_guard_init(guard, index);
+					}
 				}
-				sift_derived_ledger_write_below(index, &next, previous, guard, cut);
-				SIFT_CRASH_POINT(f2_derived_tail_move_post_p2);
-				{
-					FullTransactionId horizon = ReadNextFullTransactionId();
-
-					for (int i = 0; i < nparts; i++)
-						sift_fsm_release(index, moves[i].freed, moves[i].nfreed, horizon);
-				}
-				moved = true;
 			}
-			else if (nto > 0)
-				sift_uncommitted_guard_abort_quiet(guard);
+			if (hw - cut <= SIFT_TAIL_SHRINK_MIN_BLOCKS)
+				break;
+			cut = hw - Max((hw - cut) / 2, SIFT_TAIL_SHRINK_MIN_BLOCKS);
 		}
-		PG_CATCH();
-		{
-			sift_fsm_meta_move_set(prev_meta);
-			PG_RE_THROW();
-		}
-		PG_END_TRY();
-		sift_fsm_meta_move_set(prev_meta);
-		return moved;
 	}
+	PG_CATCH();
+	{
+		sift_fsm_meta_move_set(prev_meta);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+	sift_fsm_meta_move_set(prev_meta);
+	return moved;
 }
 
 bool
