@@ -490,7 +490,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 			bool		img_ok = false;
 
 			if (img_reuse != NULL && img_reuse->granule <= start && img_reuse->link.derived_gen != 0 &&
-				!(img_reuse->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD))
+				!(img_reuse->link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_BASE_DICT_REF | SIFT_DERIVED_HAS_WHERE_EXC)))
 			{
 				const SiftPart *p = sift_part_open_desc(index, &img_reuse->part, SIFT_DERIVED_PART_ID);
 				const bool	img_batch_dv = (img_reuse->link.flags & SIFT_DERIVED_BATCH_DV) != 0;
@@ -500,14 +500,21 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 					prior_dv;
 				const uint32 img_stop = Min(stop, img_reuse->granule + sift_derived_granule_span(img_reuse));
 
-				if (sift_preagg_image_deletes_preserved(img_dv, img_batch_dv ? sift_derived_payload_base_granule(img_reuse) : 0,
-														input.dv, start, img_stop))
+				if (sift_preagg_image_deletes_preserved(index, img_reuse, p, img_dv,
+														img_batch_dv ? sift_derived_payload_base_granule(img_reuse) : 0,
+														input.dv, base, spec, input.cd_map,
+														input.local_dicts, predicate.attrs, start, img_stop))
 				{
-					/* Copied cells keep their dictionary codes, so this batch cannot cross the old dictionary's range. */
-					stop = img_stop;
-					for (int c = -1; (c = bms_next_member(input.local_dicts, c)) >= 0;)
-						dicts[c] = sift_preagg_index_dictionary(index, p, c);
 					img_ok = true;
+					for (int c = -1; (c = bms_next_member(input.local_dicts, c)) >= 0;)
+						if ((dicts[c] = sift_preagg_index_dictionary(index, p, c)) == NULL)
+						{
+							img_ok = false;
+							break;
+						}
+					/* Copied cells keep their dictionary codes, so this batch cannot cross the old dictionary's range. */
+					if (img_ok)
+						stop = img_stop;
 				}
 			}
 			if (!img_ok)

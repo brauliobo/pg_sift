@@ -81,7 +81,10 @@ extern const struct SiftDv *sift_preagg_cd_part_dv(Relation index, const SiftDer
 extern bool sift_preagg_dicts_match(Relation index, const SiftDerivedRecord *old, const SiftPart *part,
 									const SiftPreaggIndexSpec *spec, const Bitmapset *local,
 									const SiftDictEnc *const *dicts);
-extern bool sift_preagg_image_deletes_preserved(const struct SiftDv *old, uint32 base_g, const struct SiftDv *dv,
-												uint32 start, uint32 stop);
+extern bool sift_preagg_image_deletes_preserved(Relation index, const SiftDerivedRecord *old_rec, const SiftPart *part,
+												const struct SiftDv *old, uint32 base_g, const struct SiftDv *dv,
+												const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec,
+												const SiftColDeltaPartMap *cd_map, const Bitmapset *local_dicts,
+												const Bitmapset *pred_attrs, uint32 start, uint32 stop);
 
 #endif
