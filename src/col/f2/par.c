@@ -534,6 +534,8 @@ morsel_open(Relation rel, F2Scan *s, MorselCx *m, const SiftColSchema *schema, c
 {
 	SiftPartTailView tv = sift_par_part_tail_view(ref);
 
+	morsel_release(m);
+	MemoryContextReset(m->part_cx);
 	if (ref->cd_view_off != 0)
 	{
 		if (m->view != NULL)
@@ -545,9 +547,6 @@ morsel_open(Relation rel, F2Scan *s, MorselCx *m, const SiftColSchema *schema, c
 			sift_par_cdview_attach(cbuf, 0, &tv);
 		}
 	}
-
-	morsel_release(m);
-	MemoryContextReset(m->part_cx);
 	m->desc = ref->desc;
 	m->part_gen = ref->desc.part_gen;
 	m->part_id = ref->part_id;
