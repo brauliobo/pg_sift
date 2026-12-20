@@ -9,7 +9,11 @@ copy_git_sources() {
 	# ("tar: Write error") under pipefail. Prefer gtar when installed, disable
 	# AppleDouble xattrs, and drain any trailing padding before closing stdin.
 	( cd "$1" && git ls-files -z --cached --others --exclude-standard | COPYFILE_DISABLE=1 "$tar_bin" --null -T - -cf - ) |
-		( rc=0; "$tar_bin" -C "$2" -xf - || rc=$?; cat >/dev/null; exit "$rc" )
+		( rc=0; "$tar_bin" -C "$2" -xf - || rc=$?; cat >/dev/null; exit "$rc" ) || return $?
+	if [[ -e "$1/.git" && -x "$1/scripts/build/id.sh" ]]; then
+		local id
+		id=$("$1/scripts/build/id.sh" "$1") && [[ -n $id && $id != unknown ]] && printf '%s\n' "$id" >"$2/BUILD_ID"
+	fi
 }
 # drop_build DIR: the objects and the module a private copy of the tree built, once its library is installed under the job's root: 110 MB of the scratch for each flavor
 # (hardened, the release library) that nothing reads again
