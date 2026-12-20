@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Measure memory, spill, disk and statement work at 8k, 16k and 32k rows. A 128MB build writes one
 # compressed part, and a 2MB vacuum must stream it. Hit + read counts measure buffer accesses
-# independently of the cache tier. Backend CPU covers the first UPDATE, DELETE and both manual VACUUM paths. Bulk delete and table DML
+# independently of the cache tier. Backend CPU covers the first UPDATE, DELETE and both manual VACUUM paths. These
 # runs take ~0.02-0.5 s and host load can swing one run by a fifth: each of PAIRS rounds runs the smallest and largest sizes back to back,
 # alternating their order, and their CPU growth is the median ratio of the pairs. The middle size runs once, for the work counters.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
@@ -129,13 +129,15 @@ paired_sizes() {
 	echo "${s[@]}"
 }
 
-for n in "${SCALES[@]}"; do
-	load_index a$n "$n" 128MB 8
-	measured col_vacuum "$n" a$n <<SQL
+for ((r = 1; r <= PAIRS; r++)); do
+	for n in $(paired_sizes $r); do
+		load_index a$n "$n" 128MB 8
+		measured col_vacuum "$n" a$n <<SQL
 SET maintenance_work_mem = '2MB';
 VACUUM a$n;
 SQL
-	check "col_vacuum at $n rows: the index is intact and holds the live rows" verify_index a$n
+		check "col_vacuum at $n rows, run $r: the index is intact and holds the live rows" verify_index a$n
+	done
 done
 
 for n in "${SCALES[@]}"; do
@@ -218,12 +220,13 @@ CREATE UNIQUE INDEX u_u ON u USING sift_col (id);
 SQL
 UNIQUE_MWM_KB=16384
 
-report=$(python3 -I - "$ROWS" "$UNIQUE_ROWS" "$UNIQUE_MWM_KB" "$rss_enabled" "$TAP_LIB" <<'PY'
+report=$(python3 -I - "$ROWS" "$UNIQUE_ROWS" "$UNIQUE_MWM_KB" "$rss_enabled" "$TAP_LIB" "$PAIRS" <<'PY'
 import sys
 
 path, urows, mwm_kb = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
 rss_enabled = sys.argv[4] == "true"
 sys.path.insert(0, sys.argv[5])
+expected_pairs = int(sys.argv[6])
 from paired import median_pair
 # the table access method keeps the staged keys of a statement until it ends (src/table/f2): the bound is the leak of one 8 kB page per row it once had
 TABLE_RSS_BYTES_PER_ROW = 1024.0
@@ -274,13 +277,14 @@ for case, by in rows.items():
             assert all(r[metric] > 0 for n in ns for r in runs[case][n]), (case, metric)
             if metric == "cpu":
                 larger, pairs = ns[-1:], [(s["cpu"], l["cpu"]) for s, l in zip(runs[case][ns[0]], runs[case][ns[-1]])]
+                assert len(pairs) >= expected_pairs, (case, len(pairs), expected_pairs)
                 cpu = dict(zip((ns[0], ns[-1]), median_pair(pairs)))
                 alpha_work = cpu[ns[-1]] / cpu[ns[0]] * 4 * ns[0] / ns[-1]
-                src = f"the median ratio of {len(pairs)} back-to-back pairs" if len(pairs) > 1 else "one run per size"
+                src = f"the median ratio of {len(pairs)} back-to-back pairs"
             else:
                 larger = ns[1:]
                 alpha_work = max(by[n][metric] / a[metric] * 4 * ns[0] / n for n in larger)
-                src = "the largest run per size" if len(runs[case][ns[0]]) > 1 else "one run per size"
+                src = "the largest run per size"
             to = " or ".join(map(str, larger))
             name = f"alpha_{metric} ({metric} growth from {ns[0]} to {to} rows scaled to 4x rows, {src}; linear = 4.0)"
             checks.append((name, alpha_work, 5.5, alpha_work <= 5.5))
