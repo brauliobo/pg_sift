@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # tap: pooled
 # The paced merges of 24 promoted segments charge the same amount of I/O under the default
-# 2 ms delay and with a configured 30 ms delay. The testing build logs each charged delay.
+# 2 ms delay and with a configured 30 ms delay. The testing build logs each charged delay. Asynchronous maintenance is on only in the sessions that load them:
+# the worker they start paces all the same.
 # A worker whose table another session holds with a conflicting lock (SHARE, as CREATE INDEX does, conflicting with RowExclusiveLock of a partition compaction) does not wait for it with a snapshot: it gives the step back and
 # takes it again once the table is free.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 plan 11
 node_init delay 13 "autovacuum = off
-sift.async_maintenance = on"
+sift.async_maintenance = off"
 node_start delay || bail "start failed"
 sql delay "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "setup failed"
 # Pooled clusters share cluster-wide pacer telemetry across tests; clear any prior foreground latency spike.
@@ -19,10 +20,10 @@ DELAY_MS=30
 
 naps() { node_log delay | grep -c 'sift test: throttle nap' || true; }
 
-# load TABLE: 24 promoted segments, no merge (the worker is off for the session)
+# load TABLE: 24 promoted segments, no merge
 load() {
 	sql delay "CREATE TABLE $1 (id serial, body text)" "CREATE INDEX ${1}_idx ON $1 USING sift (body) WITH (write_buffer_limit = 1024)" >/dev/null || bail "setup $1 failed"
-	sql delay "SET sift.async_maintenance = off" "DO \$\$ BEGIN FOR i IN 1..24 LOOP
+	sql delay "DO \$\$ BEGIN FOR i IN 1..24 LOOP
 		$(printf "$BATCH" "$1" "(1000 + i * 7)"); PERFORM sift.promote('${1}_idx'); COMMIT; END LOOP; END \$\$" >/dev/null || bail "load $1 failed"
 }
 
@@ -31,7 +32,7 @@ load() {
 merged() {
 	local before segs live
 	before=$(naps)
-	for k in $(seq 8); do sql delay "$(printf "$BATCH" "$1" "$((5000 + k))")" >/dev/null || bail "insert failed"; done
+	for k in $(seq 8); do sql delay "SET sift.async_maintenance = on" "$(printf "$BATCH" "$1" "$((5000 + k))")" >/dev/null || bail "insert failed"; done
 	for _ in $(seq 2400); do
 		segs=$(sql delay "SELECT count(*) FROM sift.segments('${1}_idx')")
 		live=$(sql delay "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND backend_type LIKE 'sift %'")
@@ -64,6 +65,7 @@ BEFORE=$(naps)
 sql delay "VACUUM vac" >/dev/null
 check "VACUUM is not throttled" test "$(($(naps) - BEFORE))" -eq 0
 check "VACUUM merged the backlog" test "$(sql delay "SELECT count(*) <= 12 FROM sift.segments('vac_idx')")" == t
+sql delay "ALTER DATABASE $(node_db delay) SET sift.async_maintenance = on" >/dev/null
 sql delay "SET sift.test_create_format1 = off" "CREATE TABLE lk (id int, v int)" "CREATE INDEX lk_col ON lk USING sift_col (id, v)" >/dev/null || bail "setup lk failed"
 ROWS=$(knob SIFT_COST_DELAY_ROWS 20000 8192)
 for k in 1 2 3 4; do sql delay "SET sift.async_maintenance = off" "INSERT INTO lk SELECT g, g FROM generate_series($((k * ROWS)), $(((k + 1) * ROWS - 1))) g" >/dev/null || bail "insert failed"; done
