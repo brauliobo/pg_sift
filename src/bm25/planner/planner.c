@@ -32,6 +32,7 @@
 #include "core/compat.h"
 #include "core/visibility/visibility.h"
 #include "bm25/am.h"
+#include "agg/scope/scope.h"
 #include "bm25/planner/planner.h"
 #include "bm25/planner/int.h"
 #include "bm25/score_fallback.h"
@@ -288,6 +289,7 @@ sift_set_join_pathlist(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outer
 	if (prev_join_hook)
 		prev_join_hook(root, joinrel, outerrel, innerrel, jointype, extra);
 	sift_agg_materialize_inner(root, joinrel, outerrel, innerrel, jointype, extra);
+	sift_agg_union_semi_probe_paths(root, joinrel, outerrel, innerrel, jointype, extra);
 	sources = join_sources_of(root);
 	if (sources->aggregate && sift_agg_rels_have_index(root, joinrel->relids))
 	{
@@ -753,6 +755,7 @@ sift_planner_init(void)
 	RegisterCustomScanMethods(&sift_agg_join_plan_methods);
 	RegisterCustomScanMethods(&sift_agg_asof_plan_methods);
 	RegisterCustomScanMethods(&sift_agg_push_plan_methods);
+	RegisterCustomScanMethods(&sift_agg_scope_union_semi_probe_methods);
 	sift_agg_live_register();
 	prev_pathlist_hook = set_rel_pathlist_hook;
 	set_rel_pathlist_hook = sift_set_rel_pathlist;

@@ -175,6 +175,7 @@ agg/scope/map_each.c
 agg/scope/marker.c
 agg/scope/marker.h
 agg/scope/match.c
+agg/scope/union_semi_probe.c
 agg/scope/path.c
 agg/scope/periods.c
 agg/scope/periods_case.c

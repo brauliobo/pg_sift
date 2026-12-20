@@ -547,6 +547,10 @@ extern const char *const sift_agg_scope_why_subselect;
 /* scan.c: the executor of the plans that scan the facts of the members of a key (ScopeSpec.scan), for every format */
 extern PGDLLIMPORT const CustomScanMethods sift_agg_scope_scan_methods;
 
+/* union_semi_probe.c: narrow-driven semi-probe for IN (2-leg UNION) matching a sift_scope */
+extern PGDLLIMPORT const CustomScanMethods sift_agg_scope_union_semi_probe_methods;
+extern void sift_agg_union_semi_probe_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, RelOptInfo *innerrel, JoinType jointype, JoinPathExtraData *extra);
+
 /* match.c / cover.c: two-path union matching, nested-IN indirect arm, equivalent member coverage, and Top-N window reach */
 extern bool sift_agg_scope_key_clause(const Node *c, int varno, AttrNumber attno, Expr **k);
 extern Query *sift_agg_scope_cte_query(PlannerInfo *root, const RangeTblEntry *rte);
