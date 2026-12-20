@@ -139,8 +139,14 @@ static const SiftTestRealGuc col_real_gucs[] = {
 	{"sift.test_col_merge_buf_pct", "Testing: percent of its rows the write buffer holds above which it is due.", &sift_col_auto_merge_buffer_pct, 1.0, 0.0, 100.0},
 };
 
+#ifdef SIFT_TESTING
+extern char *sift_test_maint_crash;
+#endif
 static const SiftTestStringGuc col_string_gucs[] = {
 	{"sift.test_dsm_fail", "Testing: the shared tables whose name has one of these parts (comma separated; bgworker: before a part: background workers only) cannot be made, as when /dev/shm is full.", &sift_test_dsm_fail, ""},
+#ifdef SIFT_TESTING
+	{"sift.test_maint_crash", "Testing: index relation name whose background maintenance step calls abort() to simulate a server crash.", &sift_test_maint_crash, ""},
+#endif
 	{"sift.test_col_open_stats", "Testing: what the last sift_col build by open units did.", &open_stats_unused, "", NULL, NULL, show_open_stats},
 };
 

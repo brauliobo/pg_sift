@@ -78,6 +78,7 @@ CONN_TAGS_MAX_KEYS	the keys of a read past which its journal records are not fil
 BLK_SLOTS	layout: the offsets of one scoring block, SIFT_BLK_PAGES pages of SIFT_KERN_SLOTS
 SIFT_KERN_SLOTS	layout: the offsets of one heap page in the offset mask (SIFT_OFFMASK_WORDS words of 64 bits)
 CUBE_SET_SLOTS	size of the probe table of one histogram dimension, a power of two over twice its groups (col/f1/keycols/cube.c); the table is local to the call
+SIFT_MAINT_CRASH_LIMIT	number of background maintenance worker crashes for a (db, rel, kind) before the index is quarantined; an internal stability threshold
 ROWS_SLOTS	size of the probe table that counts the distinct pairs of a stretch, a power of two over the cells a unit may keep; it stops counting at its limit
 KEYS_DENSE_SLOTS	slots a key needs in a bitmap before a sorted array is used instead: a speed threshold, the keys are the same
 PEND_SLOTS	indexes whose rows a backend buffers for one commit (col/f1/wbuf/pending.c): the rows of another index are written to its lane at once

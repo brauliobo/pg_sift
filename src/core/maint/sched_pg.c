@@ -4,8 +4,13 @@
  */
 #include "core/maint/sched.h"
 
+#include <dirent.h>
+#include <fcntl.h>
 #include <sched.h>
+#include <stdio.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "access/xact.h"
 #include "access/xlogrecord.h"
@@ -28,6 +33,7 @@
 #include "core/build_guard.h"
 #include "core/compat.h"
 #include "core/dispatch.h"
+#include "core/maint/crash.h"
 #include "core/maint/maint.h"
 #include "core/maint/pace.h"
 #include "core/maint/pacer.h"
@@ -88,6 +94,8 @@ sift_maint_table(void)
 			sift_tranche_register(table->tranche, "SiftMaintShmem");
 			sift_maint_set_limits(table, cfg.max_workers, cfg.naptime_ms);
 			sift_standby_horizon_attach(&table->horizon);
+			if (table_made_here)
+				sift_maint_crash_reap_leftovers(table, &sift_maint_server_host);
 			if (table_made_here && cfg.async && !launcher_registered && OidIsValid(MyDatabaseId))
 				sift_maint_rescan_database(table, MyDatabaseId);
 			if (prev == 0 && cfg.max_workers > 0 && cfg.async && !launcher_registered &&
@@ -686,8 +694,12 @@ paced_step(const SiftMaintClaim *claim, void *arg)
 	step_unsettled_horizon = 0;
 	step_last_yielded = false;
 	stepping = true;
+	sift_maint_crash_begin(worker_ticket.worker, claim);
 	sift_maint_stage(SIFT_PHASE_SCAN, 0, 0);
 	r = stepper(claim, arg);
+	sift_maint_crash_end(worker_ticket.worker);
+	if (r == SIFT_MSTEP_DONE || r == SIFT_MSTEP_MORE)
+		sift_maint_crash_count_delete(claim->db, claim->rel, claim->kind);
 	if (!sift_maint_step_lock_yielded() && !sift_maint_step_cap_yielded())
 		sift_f2_pace_pay();
 	else
@@ -760,6 +772,7 @@ run_guarded(SiftMaintShmem *m, Oid db, bool *yielded)
 		ErrorData  *err;
 		bool		was_stepping = stepping;
 
+		sift_maint_crash_end(worker_ticket.worker);
 		sift_maint_step_end();
 		stepping = false;
 		MemoryContextSwitchTo(cx);

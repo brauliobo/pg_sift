@@ -5,6 +5,7 @@
  */
 #include "postgres.h"
 #ifdef SIFT_TESTING
+#include <stdlib.h>
 #include "executor/instrument.h"
 #endif
 
@@ -31,11 +32,13 @@
 #include "core/maint/pool.h"
 #include "core/maint/sched.h"
 #include "core/meta_peek.h"
+#include "core/maint/crash.h"
 #include "core/quarantine/quarantine.h"
 #include "core/worker.h"
 
 #ifdef SIFT_TESTING
 extern void sift_test_maint_snapshot_gate(SiftMaintKind kind);
+extern char *sift_test_maint_crash;
 #endif
 
 static Oid	step_lock_rels[3];
@@ -249,7 +252,15 @@ sift_maint_relation_step(Relation rel, const SiftMaintClaim *claim)
 {
 	if (claim->kind == SIFT_MK_QUARANTINE_MARK)
 	{
-		sift_quarantine_mark(rel);
+		char		reason[128];
+
+		if (sift_maint_crash_quarantine_reason(claim->db, claim->rel, reason, sizeof(reason)))
+		{
+			sift_quarantine_for_crash(rel, reason);
+			sift_maint_crash_clear_count(claim->db, claim->rel);
+		}
+		else
+			sift_quarantine_mark(rel);
 		return SIFT_MSTEP_DONE;
 	}
 	if (sift_index_quarantined(rel))
@@ -257,6 +268,11 @@ sift_maint_relation_step(Relation rel, const SiftMaintClaim *claim)
 		sift_maint_skip(SIFT_SKIP_QUARANTINED);
 		return SIFT_MSTEP_DONE;
 	}
+#ifdef SIFT_TESTING
+	if (sift_test_maint_crash != NULL && sift_test_maint_crash[0] != '\0' &&
+		strcmp(sift_test_maint_crash, RelationGetRelationName(rel)) == 0)
+		abort();
+#endif
 	if (claim->kind == SIFT_MK_BM25_MERGE)
 		return bm25_step(rel);
 	if (claim->kind == SIFT_MK_TAIL_SHRINK && sift_am_oid_is_derived(rel->rd_rel->relam))

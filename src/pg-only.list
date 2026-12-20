@@ -1716,6 +1716,8 @@ core/maint/sched.c
 core/maint/sched.h
 core/maint/sched_dispatch.c
 core/maint/sched_index.c
+core/maint/crash.c
+core/maint/crash.h
 core/maint/sched_pg.c
 core/maint/sched_pick.c
 core/maint/sched_pick.h

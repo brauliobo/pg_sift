@@ -938,25 +938,30 @@ sift_quarantine_mark(Relation index)
 	PG_END_TRY();
 }
 
-bool
-sift_quarantine_run(Relation index, SiftQuarSkip kind, SiftGuarded fn, void *arg)
+void
+sift_quarantine_for_crash(Relation index, const char *reason)
 {
-	if (guarded(index) && (overlay_has(index) || meta_flagged_now(index)))
-	{
-		sift_quarantine_stopped(index, kind);
-		return false;
-	}
-	fn(arg);
-	return true;
+	QuarKey key; QuarEntry *e;
+	if (!sift_quar_is_sift_index(index)) return;
+	key_of(index, &key);
+	if ((e = slot(sift_quar_local, QUAR_LOCAL, &key)) == NULL) return;
+	if (!same_file(e, &key)) *e = (QuarEntry) {.used = true,.file = key};
+	e->confirmed = true; e->indexoid = RelationGetRelid(index); e->detected_at = GetCurrentTimestamp();
+	e->sqlerrcode = 0; e->detections++; strlcpy(e->reason, reason, sizeof(e->reason));
+	unpublished = true; sift_quar_publish(sift_quar_table()); sift_quarantine_mark(index);
 }
 
-bool
-sift_damage_caught(const ErrorData *e)
+bool sift_quarantine_run(Relation index, SiftQuarSkip kind, SiftGuarded fn, void *arg)
+{
+	if (guarded(index) && (overlay_has(index) || meta_flagged_now(index)))
+	{ sift_quarantine_stopped(index, kind); return false; }
+	fn(arg); return true;
+}
+
+bool sift_damage_caught(const ErrorData *e)
 {
 	bool damage = damaged(e);
-
-	if (damage)
-		damage_unseen = false;
+	if (damage) damage_unseen = false;
 	return damage;
 }
 
