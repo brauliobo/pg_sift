@@ -12,6 +12,7 @@
 
 PG_FUNCTION_INFO_V1(sift_test_f2_upgrade_format);
 PG_FUNCTION_INFO_V1(sift_test_f2_meta_caps);
+PG_FUNCTION_INFO_V1(sift_test_f2_unallocated_compat_bit);
 PG_FUNCTION_INFO_V1(sift_test_f2_part_versions);
 PG_FUNCTION_INFO_V1(sift_test_f23_section_known);
 PG_FUNCTION_INFO_V1(sift_test_f23_part_meta);
@@ -93,6 +94,15 @@ sift_test_f2_meta_caps(PG_FUNCTION_ARGS)
 
 	relation_close(rel, AccessShareLock);
 	return f2t_record_result(fcinfo, v, n);
+}
+
+/* (): the lowest capability bit this release has not allocated */
+Datum
+sift_test_f2_unallocated_compat_bit(PG_FUNCTION_ARGS)
+{
+	uint64		free_bits = ~SIFT_KNOWN_COMPAT_MASK;
+
+	PG_RETURN_INT64((int64) (free_bits & -free_bits));
 }
 
 typedef void (*FormatPartCb) (Relation rel, const SiftPartDesc *d, SiftPart *p, ReturnSetInfo *rsi);

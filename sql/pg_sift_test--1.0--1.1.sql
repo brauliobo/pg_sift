@@ -408,6 +408,8 @@ CREATE FUNCTION sift._test_f2_upgrade_format(rel regclass, target_minor int4, ad
 	AS 'MODULE_PATHNAME', 'sift_test_f2_upgrade_format' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_meta_caps(rel regclass, OUT format_major int4, OUT format_minor int4, OUT compat_flags int8, OUT ro_compat_flags int8) RETURNS record
 	AS 'MODULE_PATHNAME', 'sift_test_f2_meta_caps' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_f2_unallocated_compat_bit() RETURNS int8
+	AS 'MODULE_PATHNAME', 'sift_test_f2_unallocated_compat_bit' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_part_versions(rel regclass, OUT part_gen int8, OUT hdr_version int4, OUT fmt21_flags int4, OUT desc_f21 bool) RETURNS SETOF record
 	AS 'MODULE_PATHNAME', 'sift_test_f2_part_versions' LANGUAGE C STRICT;
 -- src/bm25/segment/test.c: opt-in in-place Format 2.1 (1.10) upgrade for BM25 indexes

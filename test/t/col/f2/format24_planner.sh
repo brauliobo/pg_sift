@@ -74,11 +74,11 @@ check "legacy 2.0..2.3 indexes pass sift.check" test "$(sql f24p "SELECT sum(c) 
 check "bit 50 accepted by upgrade" test "$(sql f24p "SELECT sift._test_f2_upgrade_format('items_f23', 4, (1::int8 << 50))")" != ""
 check "combined bits 37|47|50 accepted" test "$(sql f24p "SELECT sift._test_f2_upgrade_format('items_f24', 4, (1::int8 << 37) | (1::int8 << 47) | (1::int8 << 50))")" != ""
 
-# 5. Unallocated bits (e.g. 55, 56) rejected cleanly
-bad55=$(sql f24p "SELECT sift._test_f2_upgrade_format('items_f24', 4, (1::int8 << 55))" 2>&1 || true)
-bad56=$(sql f24p "SELECT sift._test_f2_upgrade_format('items_f24', 4, (1::int8 << 56))" 2>&1 || true)
-check "unallocated bit 55 rejected" bash -c "grep -qi 'unknown format capability' <<<\"\$1\"" _ "$bad55"
-check "unallocated bit 56 rejected" bash -c "grep -qi 'unknown format capability' <<<\"\$1\"" _ "$bad56"
+# 5. An unallocated bit is rejected cleanly, alone and next to an allocated one
+bad=$(sql f24p "SELECT sift._test_f2_upgrade_format('items_f24', 4, sift._test_f2_unallocated_compat_bit())" 2>&1 || true)
+mixed=$(sql f24p "SELECT sift._test_f2_upgrade_format('items_f24', 4, (1::int8 << 50) | sift._test_f2_unallocated_compat_bit())" 2>&1 || true)
+check "unallocated bit rejected" bash -c "grep -qi 'unknown format capability' <<<\"\$1\"" _ "$bad"
+check "unallocated bit next to bit 50 rejected" bash -c "grep -qi 'unknown format capability' <<<\"\$1\"" _ "$mixed"
 
 # 6. Optional stats absence on tiny Format 2.4 index gracefully falls back
 check "tiny Format 2.4 index passes sift.check" test "$(sql f24p "SELECT count(*) FROM sift.check('tiny_items_f24', true)")" = "0"
