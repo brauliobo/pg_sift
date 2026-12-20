@@ -263,8 +263,7 @@ sift_agg_scope_route_match_query(ScopePlan *p, int ord, AttrNumber fact_att, Att
 	if (!p->route || p->pairs == NULL || p->pairs_raw == NULL || nlegs <= 0)
 		return false;
 	rte = planner_rt_fetch(p->pairs->relid, p->root);
-	if (!((rte->rtekind == RTE_CTE && !rte->self_reference && rte->ctelevelsup == 0) ||
-		  rte->rtekind == RTE_SUBQUERY))
+	if (rte->rtekind != RTE_SUBQUERY && sift_agg_scope_cte_query(p->root, rte) == NULL)
 		return false;
 	if (sift_scope_pairs_multiset(owner, sift_scope_specs(owner)->s[ord]) ||
 		!(p->summary != NULL ? p->scope->derived_layout(p->irel, p->summary, &p->layout) : p->scope->layout(p->irel, ord, &p->layout)))

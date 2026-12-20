@@ -687,21 +687,41 @@ single_table_query(const Query *q)
 	return true;
 }
 
+/* Resolve a non-recursive RTE_CTE to its Query in the declaring PlannerInfo level.
+ * Rejects self-references and CTE queries referencing outer-level Vars. */
+Query *
+sift_agg_scope_cte_query(PlannerInfo *root, const RangeTblEntry *rte)
+{
+	PlannerInfo *cur = root;
+
+	if (rte->rtekind != RTE_CTE || rte->self_reference)
+		return NULL;
+	for (Index up = rte->ctelevelsup; up > 0 && cur != NULL; up--)
+		cur = cur->parent_root;
+	if (cur == NULL || cur->parse == NULL)
+		return NULL;
+	foreach_node(CommonTableExpr, cte, cur->parse->cteList)
+	{
+		if (strcmp(cte->ctename, rte->ctename) == 0)
+		{
+			Query *q = castNode(Query, cte->ctequery);
+
+			return contain_vars_of_level((Node *) q, 1) ? NULL : q;
+		}
+	}
+	return NULL;
+}
+
 /* The pairs side that is a sub-select or a materialized CTE over one table: the query it computes; a sub-select as it was planned, with the conditions PostgreSQL pushed into it (those of a security
  * barrier view stay there) */
 static Query *
 pairs_subquery(PlannerInfo *root, const RelOptInfo *rel)
 {
 	const RangeTblEntry *rte = planner_rt_fetch(rel->relid, root);
-	Query	   *q = NULL;
 
 	if (rte->rtekind == RTE_SUBQUERY)
-		q = rel->subroot != NULL ? rel->subroot->parse : rte->subquery;
-	else if (rte->rtekind == RTE_CTE && !rte->self_reference && rte->ctelevelsup == 0)
-		foreach_node(CommonTableExpr, cte, root->parse->cteList)
-			if (strcmp(cte->ctename, rte->ctename) == 0)
-				q = castNode(Query, cte->ctequery);
-	return q;
+		return rel->subroot != NULL ? rel->subroot->parse : rte->subquery;
+	return sift_agg_scope_cte_query(root, rte);
 }
 
 /*
