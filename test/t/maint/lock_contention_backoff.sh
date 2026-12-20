@@ -12,13 +12,13 @@ if [[ ${SIFT_FORMAT:-2} == 1 || -z ${SIFT_TESTING:-} ]]; then
 	exit 0
 fi
 
-plan 6
+plan 7
 
 node_init lcb 1 "shared_preload_libraries = 'pg_sift'
 autovacuum = off
 sift.test_create_format1 = off
 sift.async_maintenance = on
-sift.max_maint_workers = 1
+sift.max_maint_workers = 2
 sift.maintenance_naptime = 200
 max_parallel_maintenance_workers = 0
 sift.test_phase_gate = 1000
@@ -74,5 +74,18 @@ lcb_drained() {
 check "slab_flush completes promptly after releasing gate" wait_for lcb_drained 15
 check "tracked index passes check cleanly after contention" \
 	test "$(sql lcb "SELECT count(*) FROM sift.check('lcb_col', true)")" -eq 0
+
+# Hold a P3 tail_shrink claim at SIFT_F2_GATE_TAIL_SHRINK while queueing a P0
+# slab_flush so the second worker sees a lower-tier claim (sift_maint_has_lower_claim).
+tail_gate_id=$((1000 + $(phase SIFT_F2_GATE_TAIL_SHRINK)))
+tap_tx_hold lcb hold_tail "BEGIN; SELECT pg_advisory_lock($tail_gate_id)"
+sql lcb "SELECT sift._test_maint_enqueue('lcb_col', 8)" >/dev/null
+tail_gate_hit() {
+	[[ $(sql lcb "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND objid = $tail_gate_id") -ge 1 ]]
+}
+check "tail_shrink pauses at gate while holding lower-tier claim" wait_for tail_gate_hit 15
+sql lcb "SELECT sift._test_maint_enqueue('lcb_col', 1)" >/dev/null
+tap_tx_release hold_tail
+wait_for lcb_drained 15 || bail "slab_flush after lower-claim check did not drain"
 
 finish
