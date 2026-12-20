@@ -90,6 +90,7 @@ class Case(NamedTuple):
                                 # oldest transaction of any database, so a statement of the other lane would leave them for later
     fixtures: tuple = ()
     min_rows: int = 0
+    exact_alpha: bool = False   # judge α_mem from SIFTMEM_SCOPE peaks when backend RSS is dominated by PG's own VACUUM dead_items
 
 
 def tbl(name, extra=""):
@@ -141,7 +142,7 @@ CASES = [
          drop=drops("b3t", "b3h"), settings=Z1),
     Case("write_f2_col_delta_churn", "B", 2, "zero", 8, ("@updates",), setup=tbl("b4", "alter table b4_{s} add primary key (id);"), drop=drops("b4"), settings=Z1),
     Case("maint_f2_col_vacuum_dead", "C", 2, "zero", 12, ("vacuum c1_{s}",),
-         setup=heap("c1", "delete from c1_{s} where k_lo < 2;", f"({GEN}) generated"), drop=drops("c1"), settings=Z1, min_rows=65536),
+         setup=heap("c1", "delete from c1_{s} where k_lo < 2;", f"({GEN}) generated"), drop=drops("c1"), settings=Z1, min_rows=65536, exact_alpha=True),
     Case("maint_f2_tbl_vacuum_dead", "C", 2, "zero", 12, ("vacuum c2_{s}",), setup=tbl("c2", "delete from c2_{s} where k_lo < 2;"), drop=drops("c2"),
          settings=Z1),
     Case("maint_f2_tbl_vacuum_freeze", "C", 2, "zero", 12, ("vacuum (freeze) c3_{s}",), setup=tbl("c3"), drop=drops("c3"),
@@ -424,7 +425,8 @@ def judge(c, trials, ns, caps, skip_rss=False):
     f_rss, f_ex = max(b, 2 * MIB), max(b, MIB)
     a_rss = max(p[2], f_rss) / max(p[0], f_rss)
     a_ex = max(x[2], f_ex) / max(x[0], f_ex) if x[2] > 0 else 0.0
-    alpha = max(a_ex, a_rss if not skip_rss else 0.0)
+    use_rss = not skip_rss and not (c.exact_alpha and x[2] > 0)
+    alpha = max(a_ex, a_rss if use_rss else 0.0)
     beta_ex = (x[2] - x[0]) / dn if x[2] > 0 else None
     beta_rss = (p[2] - p[0]) / dn
     cap = CAP_X * b + c.base_mib * MIB
