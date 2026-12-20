@@ -22,6 +22,7 @@
 #include "storage/procarray.h"
 #include "tcop/tcopprot.h"
 #include "utils/guc.h"
+#include "utils/guc_tables.h"
 #include "utils/wait_event.h"
 
 #include "core/build_guard.h"
@@ -53,7 +54,6 @@ static SiftMaintShmem *table;
 static bool table_tried;
 static SiftMaintStepFn stepper;
 static bool launcher_registered;
-static bool worker_retiring;
 static const char maint_worker_type[] = "sift maintenance";
 static const char maint_launcher_type[] = "sift maintenance launcher";
 static Oid	worker_db;
@@ -119,11 +119,7 @@ sift_maint_configure(bool async_maintenance, int max_workers, int naptime_ms)
 	}
 }
 
-void sift_maint_assign_async(bool newval, void *extra pg_attribute_unused())
-{
-	if (sift_worker_in_queue() && cfg.async && !newval) worker_retiring = true;
-	sift_maint_configure(newval, cfg.max_workers, cfg.naptime_ms);
-}
+void sift_maint_assign_async(bool newval, void *extra pg_attribute_unused()) { sift_maint_configure(newval, cfg.max_workers, cfg.naptime_ms); }
 void sift_maint_assign_max_workers(int newval, void *extra pg_attribute_unused()) { sift_maint_configure(cfg.async, newval, cfg.naptime_ms); }
 void sift_maint_assign_naptime(int newval, void *extra pg_attribute_unused()) { sift_maint_configure(cfg.async, cfg.max_workers, newval); }
 void sift_maint_set_stepper(SiftMaintStepFn step) { stepper = step; }
@@ -133,11 +129,15 @@ static int host_self_pid(void) { return MyProcPid; }
 static bool host_pid_alive(int pid) { return BackendPidGetProc(pid) != NULL; }
 static void host_wake(int procno) { sift_shm_wake(procno); }
 
+static GucSource async_guc_source(void) { struct config_generic *g = find_option("sift.async_maintenance", false, true, LOG); return g != NULL ? g->source : PGC_S_DEFAULT; }
+
 static bool
 host_spawn(Oid db, SiftMaintTicket t)
 {
 	char		name[BGW_MAXLEN];
 
+	t.session_launched = sift_worker_in_queue() ? worker_ticket.session_launched :
+		MyBackendType == B_BACKEND ? (cfg.async && async_guc_source() >= PGC_S_USER) : !cfg.async;
 	snprintf(name, sizeof(name), "sift maintenance of database %u", db);
 	return sift_maint_spawn_dynamic("sift_maint_sched_worker_main", name, maint_worker_type, db, &t);
 }
@@ -279,45 +279,14 @@ server_effective_max(SiftMaintShmem *m)
 	return Max(0, Min(cap, configured - host_other_workers()));
 }
 
-int
-sift_maint_other_bgworkers(void)
-{
-	SiftMaintShmem *m = sift_maint_table();
+int sift_maint_other_bgworkers(void) { SiftMaintShmem *m = sift_maint_table(); return m != NULL ? cached_other_bgworkers(m) : count_other_bgworkers(); }
+int sift_maint_active_workers(void) { SiftMaintShmem *m = sift_maint_table(); return m != NULL ? (int) pg_atomic_read_u32(&m->active_workers) : 0; }
 
-	return m != NULL ? cached_other_bgworkers(m) : count_other_bgworkers();
-}
+SiftMaintDiag sift_maint_diag(void) { return worker_capacity(sift_maint_table()); }
+bool sift_maint_here_available(void) { return maint_mode(sift_maint_table()) >= SIFT_MAINT_MODE_DYNAMIC; }
 
-int
-sift_maint_active_workers(void)
-{
-	SiftMaintShmem *m = sift_maint_table();
-
-	return m != NULL ? (int) pg_atomic_read_u32(&m->active_workers) : 0;
-}
-
-SiftMaintDiag
-sift_maint_diag(void)
-{
-	return worker_capacity(sift_maint_table());
-}
-
-bool
-sift_maint_here_available(void)
-{
-	return maint_mode(sift_maint_table()) >= SIFT_MAINT_MODE_DYNAMIC;
-}
-
-bool
-sift_maint_workers_disabled(void)
-{
-	return cfg.max_workers == 0;
-}
-
-bool
-sift_maint_async_enabled(void)
-{
-	return !worker_retiring && cfg.max_workers > 0;
-}
+bool sift_maint_workers_disabled(void) { return cfg.max_workers == 0; }
+bool sift_maint_async_enabled(void) { return cfg.max_workers > 0 && (!sift_worker_in_queue() || worker_ticket.session_launched || cfg.async); }
 
 const char *
 sift_maint_blocker_reason(void)
@@ -364,16 +333,33 @@ sift_maint_record_build(Oid rel)
 	sift_maint_end(m);
 }
 
+static bool
+note_launcher_session(SiftMaintShmem *m)
+{
+	if (!launcher_registered || m == NULL || !cfg.async || async_guc_source() < PGC_S_DATABASE)
+		return false;
+	pg_atomic_fetch_add_u32(&m->session_gen, 1);
+	return true;
+}
+
 /* The entry of every trigger (a commit, a delete, a scan that finds maintenance due) */
 SiftMaintEnq
 sift_maint_enqueue_here(const SiftMaintReq *req)
 {
 	SiftMaintShmem *m = sift_maint_table();
 	SiftMaintMode mode = maint_mode(m);
+	SiftMaintEnq res;
 
 	if (mode < SIFT_MAINT_MODE_DYNAMIC)
 		return SIFT_ENQ_UNAVAILABLE;
-	return sift_maint_request(m, &sift_maint_server_host, mode, req);
+	if ((res = sift_maint_enqueue(m, &sift_maint_server_host, req)) != SIFT_ENQ_UNAVAILABLE)
+	{
+		bool		session = note_launcher_session(m);
+
+		if (mode == SIFT_MAINT_MODE_DYNAMIC || res != SIFT_ENQ_COALESCED || session)
+			sift_maint_dispatch(m, &sift_maint_server_host, mode, InvalidOid);
+	}
+	return res;
 }
 
 void
@@ -383,7 +369,10 @@ sift_maint_wake_here(void)
 	SiftMaintMode mode = maint_mode(m);
 
 	if (mode >= SIFT_MAINT_MODE_DYNAMIC && !sift_maint_idle(m))
+	{
+		(void) note_launcher_session(m);
 		sift_maint_dispatch(m, &sift_maint_server_host, mode, InvalidOid);
+	}
 }
 
 static bool worker_connected;
@@ -440,8 +429,9 @@ worker_exit_cb(int code, Datum arg pg_attribute_unused())
 		{
 			sift_maint_release_pid(table, &sift_maint_server_host, MyProcPid, code != 0 && !worker_terminated);
 			sift_maint_worker_exit(table, worker_ticket.worker, MyProcPid);
-			sift_maint_dispatch(table, &sift_maint_server_host, launcher_registered ? SIFT_MAINT_MODE_LAUNCHER : SIFT_MAINT_MODE_DYNAMIC,
-								(worker_terminated || worker_retiring) ? worker_db : InvalidOid);
+			if (sift_maint_async_enabled())
+				sift_maint_dispatch(table, &sift_maint_server_host, launcher_registered ? SIFT_MAINT_MODE_LAUNCHER : SIFT_MAINT_MODE_DYNAMIC,
+									worker_terminated ? worker_db : InvalidOid);
 		}
 	}
 	SIFT_PG_CATCH_QUIET();
@@ -452,11 +442,7 @@ worker_exit_cb(int code, Datum arg pg_attribute_unused())
 	RESUME_INTERRUPTS();
 }
 
-static void
-launcher_exit_cb(int code pg_attribute_unused(), Datum arg pg_attribute_unused())
-{
-	pg_atomic_write_u32(&table->launcher, 0);
-}
+static void launcher_exit_cb(int code pg_attribute_unused(), Datum arg pg_attribute_unused()) { pg_atomic_write_u32(&table->launcher, 0); }
 
 static bool
 nap(long ms)
@@ -872,7 +858,7 @@ sift_maint_sched_worker_main(Datum main_arg)
 	if (!sift_maint_worker_started(m, worker_ticket, db, MyProcPid, MyProcNumber))
 		proc_exit(0);
 	Assert(stepper != NULL);
-	for (int idle = 0; !worker_retiring;)
+	for (int idle = 0; sift_maint_async_enabled();)
 	{
 		int			ran;
 
@@ -916,7 +902,7 @@ sift_maint_sched_worker_main(Datum main_arg)
 		if (ran == 0)
 			pg_atomic_fetch_add_u64(&m->test_watch.idle_rounds, 1);
 #endif
-		if (ran == 0 && !cfg.async)
+		if (ran == 0 && !sift_maint_async_enabled())
 			break;
 		if (ran == 0 && nap(m->naptime_ms))
 		{
@@ -953,6 +939,7 @@ void
 sift_maint_sched_launcher_main(Datum main_arg pg_attribute_unused())
 {
 	SiftMaintShmem *m;
+	uint32		cleared_gen = 0;
 
 	pqsignal(SIGTERM, die);
 	pqsignal(SIGHUP, SignalHandlerForConfigReload);
@@ -966,13 +953,24 @@ sift_maint_sched_launcher_main(Datum main_arg pg_attribute_unused())
 		(void) sift_maint_spawn_dynamic("sift_maint_startup_rescan_main", "sift maintenance startup rescan", maint_worker_type, InvalidOid, NULL);
 	for (;;)
 	{
+		bool		prev_async = cfg.async;
+		uint32		gen;
+
 		ResetLatch(MyLatch);
 		if (reload_config())
+		{
 			pg_atomic_write_u32(&m->launcher_async, cfg.async);
+			if (prev_async && !cfg.async)
+				cleared_gen = pg_atomic_read_u32(&m->session_gen);
+		}
 		sift_standby_horizon_heartbeat();
 		if (m->tail_deferred && !sift_maint_standby_blocks_tail())
 			sift_maint_db_promote_tail_deferred(m);
-		if (sift_maint_worker_starts_blocked(m) || sift_maint_idle(m))
+		gen = pg_atomic_read_u32(&m->session_gen);
+		pg_read_barrier();
+		if (sift_maint_idle(m))
+			cleared_gen = gen;
+		if (sift_maint_worker_starts_blocked(m) || (!cfg.async && gen == cleared_gen) || sift_maint_idle(m))
 		{
 			if (m->tail_deferred || sift_standby_horizon_streaming() || sift_standby_horizon_watchable())
 				(void) nap(m->tail_deferred ? m->naptime_ms : SIFT_HORIZON_SAMPLE_SECS * 1000);

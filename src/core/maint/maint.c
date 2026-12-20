@@ -718,11 +718,13 @@ sift_maint_schedule_f1_retry(Relation index, TimestampTz not_before)
 		.not_before = not_before,
 	};
 	if (sift_maint_enqueue(m, &sift_maint_server_host, &req) != SIFT_ENQ_UNAVAILABLE &&
-		sift_maint_async_enabled() &&
-		(sift_async_maintenance || sift_worker_in_queue() || pg_atomic_read_u32(&m->launcher_async) != 0))
-		sift_maint_dispatch(m, &sift_maint_server_host,
-							sift_maint_launcher_preloaded() ? SIFT_MAINT_MODE_LAUNCHER : SIFT_MAINT_MODE_DYNAMIC,
-							InvalidOid);
+		sift_maint_async_enabled())
+	{
+		if (sift_async_maintenance || sift_worker_in_queue())
+			sift_maint_wake_here();
+		else if (pg_atomic_read_u32(&m->launcher_async) != 0)
+			sift_maint_dispatch(m, &sift_maint_server_host, SIFT_MAINT_MODE_LAUNCHER, InvalidOid);
+	}
 }
 
 bool

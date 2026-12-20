@@ -413,6 +413,7 @@ typedef struct SiftMaintTicket
 	int32		worker;
 	uint16		gen;
 	uint8		pool;			/* SIFT_MPOOL_FAST or SIFT_MPOOL_HEAVY */
+	uint8		session_launched;	/* launched when server async_maintenance was off */
 } SiftMaintTicket;
 
 /* A database that gets no new worker while `holds` statements of the server wait for its workers to leave, or until `until`: it refused the connection of the last `failures` (a backoff of 2 s doubling to 60 s) */
@@ -517,6 +518,7 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftMaintShmem
 			uint32		tranche;
 			uint64		req_seq;
 			pg_atomic_uint32 launcher_async;
+			pg_atomic_uint32 session_gen;	/* bumped by non-global async dispatches so the launcher serves them when server async is off */
 		};
 		char		pad0[PG_CACHE_LINE_SIZE];
 	};
