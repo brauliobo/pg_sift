@@ -98,6 +98,7 @@ two_preagg_cell_passes(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPr
 										  ctx->pb.is_list, ctx->use_vq_cells))
 		return false;
 	if (ctx->ext != NULL)
+	{
 		for (uint64 m = ctx->ext->mapped_notnull_elem_mask; m != 0; m &= m - 1)
 		{
 			const int	c = pg_rightmost_one_pos64(m);
@@ -106,6 +107,15 @@ two_preagg_cell_passes(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPr
 			if (d < 0 || ((grp->dim_null_mask >> d) & 1))
 				return false;
 		}
+		for (uint64 m = ctx->ext->mapped_null_elem_mask; m != 0; m &= m - 1)
+		{
+			const int	c = pg_rightmost_one_pos64(m);
+			const int	d = ctx->pb.cdim[c];
+
+			if (d < 0 || !((grp->dim_null_mask >> d) & 1))
+				return false;
+		}
+	}
 	if (ctx->pb.nn_meas >= 0 &&
 		(ctx->pb.is_list ? sift_pag_fact_meas(cd, grp, ctx->pb.nn_meas)
 						 : sift_pag_measure(cd, grp, ctx->pb.nn_meas))->count_nonnull == 0)

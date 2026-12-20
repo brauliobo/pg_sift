@@ -340,7 +340,8 @@ bind_dims(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCub
 	const bool	is_map = sift_agg_preagg_fn_map(ctx->inner_spec->ext->elem.fn);
 	const uint8 want_kind = is_map ? SIFT_PCUBE_ELEMENTS : SIFT_PCUBE_KIND;
 	const uint64 req_dims = ctx->plan->inner_elem_dims |
-		(ctx->ext != NULL ? (ctx->ext->elem_where_cols | ctx->ext->mapped_elem_where_cols | ctx->ext->mapped_notnull_elem_mask) : 0);
+		(ctx->ext != NULL ? (ctx->ext->elem_where_cols | ctx->ext->mapped_elem_where_cols |
+							 ctx->ext->mapped_notnull_elem_mask | ctx->ext->mapped_null_elem_mask) : 0);
 	const int	nreq = pg_popcount64(req_dims);
 	uint32		bound_mask = 0;
 	int			nf_dim = -1;
@@ -412,7 +413,7 @@ bind_aggs(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftF2GranOff
 			case STWO_AGG_FACT_COUNT:
 				if (pb->elem_only ||
 					(ctx->ext != NULL &&
-					 (ctx->ext->mapped_notnull_elem_mask & ~ctx->plan->inner_elem_dims) != 0))
+					 ((ctx->ext->mapped_notnull_elem_mask | ctx->ext->mapped_null_elem_mask) & ~ctx->plan->inner_elem_dims) != 0))
 					return false;
 				break;
 			case STWO_AGG_GROUPING:

@@ -786,8 +786,6 @@ sift_agg_map_list_lookup_init(UnRun *u, const SiftAggSpec *spec, const SiftAggEl
 	if (!sift_agg_two_filter_dims_ok(spec, -1, &ext, &lookup_dims, &dead_left, &mapped_rcol) ||
 		dead_left < 0 || mapped_rcol < 0)
 		return false;
-	if (ext.mapped_elem_quals != NIL)
-		return false;
 	ext.lookup_dims = lookup_dims;
 	ext.mapped_raw_leaf = x->rcol[mapped_rcol].jleaf - 1;
 	if (ext.mapped_raw_leaf < 0)
@@ -807,7 +805,7 @@ sift_agg_map_list_lookup_init(UnRun *u, const SiftAggSpec *spec, const SiftAggEl
 			}
 		}
 	}
-	dims |= ext.mapped_notnull_elem_mask | ext.mapped_elem_where_cols;
+	dims |= ext.mapped_notnull_elem_mask | ext.mapped_null_elem_mask | ext.mapped_elem_where_cols;
 	rdim = sift_agg_cells_range_dim(x);
 	for (int i = 0; i < spec->nkeys; i++)
 	{

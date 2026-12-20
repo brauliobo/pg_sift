@@ -334,7 +334,9 @@ static const Node *
 resid_arg(const Node *q)
 {
 	q = sift_agg_cells_strip_relabel(q);
-	if (IsA(q, NullTest) && !((const NullTest *) q)->argisrow && ((const NullTest *) q)->nulltesttype == IS_NOT_NULL)
+	if (IsA(q, NullTest) && !((const NullTest *) q)->argisrow &&
+		(((const NullTest *) q)->nulltesttype == IS_NOT_NULL ||
+		 ((const NullTest *) q)->nulltesttype == IS_NULL))
 		return (const Node *) ((const NullTest *) q)->arg;
 	if (IsA(q, OpExpr))
 	{
@@ -343,6 +345,14 @@ resid_arg(const Node *q)
 		if (list_length(op->args) == 2 && get_opcode(op->opno) == F_TEXTEQ &&
 			OidIsValid(op->inputcollid) && get_collation_isdeterministic(op->inputcollid) && IsA(lsecond(op->args), Const))
 			return linitial(op->args);
+	}
+	if (IsA(q, ScalarArrayOpExpr))
+	{
+		const ScalarArrayOpExpr *sa = (const ScalarArrayOpExpr *) q;
+
+		if (sa->useOr && list_length(sa->args) == 2 && get_opcode(sa->opno) == F_TEXTEQ &&
+			OidIsValid(sa->inputcollid) && get_collation_isdeterministic(sa->inputcollid) && IsA(lsecond(sa->args), Const))
+			return linitial(sa->args);
 	}
 	return NULL;
 }
@@ -449,14 +459,28 @@ sift_agg_two_dead_resid_ok(const SiftAggExt *x, int mapped_rcol, SiftTwoExtPlan 
 			slot = col->slot;
 		}
 		if (IsA(q, NullTest))
-			ext->mapped_notnull_elem_mask |= UINT64CONST(1) << slot;
-		else
+		{
+			if (((const NullTest *) q)->nulltesttype == IS_NOT_NULL)
+				ext->mapped_notnull_elem_mask |= UINT64CONST(1) << slot;
+			else
+				ext->mapped_null_elem_mask |= UINT64CONST(1) << slot;
+		}
+		else if (IsA(q, OpExpr))
 		{
 			OpExpr *op = copyObject((OpExpr *) q);
 			Var *v = makeVar(INDEX_VAR, SIFT_AGG_ELEM_VATT + slot, TEXTOID, -1, exprCollation(arg), 0);
 
 			linitial(op->args) = v;
 			ext->mapped_elem_quals = lappend(ext->mapped_elem_quals, op);
+			ext->mapped_elem_where_cols |= UINT64CONST(1) << slot;
+		}
+		else
+		{
+			ScalarArrayOpExpr *sa = copyObject((ScalarArrayOpExpr *) q);
+			Var *v = makeVar(INDEX_VAR, SIFT_AGG_ELEM_VATT + slot, TEXTOID, -1, exprCollation(arg), 0);
+
+			linitial(sa->args) = v;
+			ext->mapped_elem_quals = lappend(ext->mapped_elem_quals, sa);
 			ext->mapped_elem_where_cols |= UINT64CONST(1) << slot;
 		}
 	}

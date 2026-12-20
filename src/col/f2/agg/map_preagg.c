@@ -50,6 +50,11 @@ sift_agg_map_preagg_begin(UnRun *u)
 	{
 		m->list_ext = palloc(sizeof(SiftTwoExtPlan));
 		*m->list_ext = list_ext;
+		if (m->list_ext->mapped_elem_quals != NIL)
+		{
+			m->mapped_eev = sift_agg_elem_eval_open(CurrentMemoryContext, m->list_ext->mapped_elem_quals);
+			m->mapped_eev_cols = sift_agg_elem_eval_cols(m->mapped_eev);
+		}
 		sift_mem_init(&m->validation_mem, "sift map lookup validation", CurrentMemoryContext, true, SIFT_BUDGET_WORK_MEM, 1, 1);
 		m->list_bind = (SiftDerivedListBindCtx) {
 			.u = u, .ext = m->list_ext, .cache_cx = CurrentMemoryContext,
@@ -371,9 +376,36 @@ dist_gran_ok(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCube
 }
 
 static bool
+mapped_where_passes(const SiftAggMapPreagg *m, const SiftPreaggGroupHdr *grp)
+{
+	SiftVec		ev1[SIFT_AGG_XELEM_COLS] = {0};
+	SiftStrView buf1[SIFT_AGG_XELEM_COLS] = {0};
+	uint64		valid1[SIFT_AGG_XELEM_COLS] = {0};
+	uint64		keep[SIFT_VEC_WORDS] = {0};
+
+	for (uint64 mask = m->mapped_eev_cols; mask != 0; mask &= mask - 1)
+	{
+		const int	c = pg_rightmost_one_pos64(mask);
+		const int	d = m->pb.cdim[c];
+
+		if (d < 0)
+			return false;
+		ev1[c] = (SiftVec) {.data = &buf1[c], .valid = &valid1[c], .len = 1, .dense = true, .type = m->ev[c].type};
+		if (!((grp->dim_null_mask >> d) & 1))
+		{
+			sift_agg_preagg_dict_str_vec(&ev1[c], &m->pb.dict[d], grp->keys[d], 0);
+			valid1[c] = 1;
+		}
+	}
+	sift_agg_elem_eval(m->mapped_eev, ev1, 0, 1, NULL, keep);
+	return (keep[0] & 1) != 0;
+}
+
+static bool
 cell_passes(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp)
 {
 	if (m->list_ext != NULL)
+	{
 		for (uint64 mask = m->list_ext->mapped_notnull_elem_mask; mask != 0; mask &= mask - 1)
 		{
 			const int	c = pg_rightmost_one_pos64(mask);
@@ -382,6 +414,17 @@ cell_passes(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreag
 			if (d < 0 || ((grp->dim_null_mask >> d) & 1))
 				return false;
 		}
+		for (uint64 mask = m->list_ext->mapped_null_elem_mask; mask != 0; mask &= mask - 1)
+		{
+			const int	c = pg_rightmost_one_pos64(mask);
+			const int	d = m->pb.cdim[c];
+
+			if (d < 0 || !((grp->dim_null_mask >> d) & 1))
+				return false;
+		}
+		if (m->mapped_eev != NULL && !mapped_where_passes(m, grp))
+			return false;
+	}
 	return sift_agg_map_cell_notnull(&m->pb, cd, grp) &&
 		(m->pb.scope.mode == SIFT_PSCOPE_NONE ||
 		 sift_agg_preagg_scope_cell_mult(&m->pb.scope, cd, m->pb.dict, grp) > 0) &&

@@ -171,6 +171,7 @@ typedef struct SiftTwoExtPlan
 	SiftTwoDeadLookup dead_lookup;
 	int			mapped_raw_leaf;	/* raw schema leaf for jsonb_exists(doc, 'mapped') (-1: none) */
 	uint64		mapped_notnull_elem_mask;	/* elem cols tested IS NOT NULL in x->resid via mapped guard */
+	uint64		mapped_null_elem_mask;	/* elem cols tested IS NULL in x->resid via mapped guard */
 	int			njexpr;
 	int8	   *jexpr_elem_slot;	/* >=0: x->jexpr[s] simplifies to SAGG_SRC_ELEM slot */
 	int			pair_disjoint_ecol;	/* >=0: elem col required non-null in every cell of granule */
