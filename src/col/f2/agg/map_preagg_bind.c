@@ -810,6 +810,7 @@ sift_agg_map_list_lookup_init(UnRun *u, const SiftAggSpec *spec, const SiftAggEl
 		}
 		return false;
 	}
+	ext.dead_lookup.raw_elem_cols |= sift_agg_raw_elem_cols(spec, eev);
 	if (spec->nbins > 0 && !has_month)
 		return false;
 	dims |= sift_agg_elem_filter_only(spec, eev);

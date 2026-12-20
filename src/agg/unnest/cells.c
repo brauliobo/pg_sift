@@ -66,6 +66,32 @@ sift_agg_cells_agg_ok(const SiftAggSpec *spec, const SiftAggCall *a, bool allow_
 	return (a->kind == SAGG_SUM || a->kind == SAGG_AVG || a->kind == SAGG_MIN || a->kind == SAGG_MAX) && (cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_F64);
 }
 
+/* Element columns referenced directly by aggregates, element WHERE predicates, or GROUP BY keys. */
+uint64
+sift_agg_raw_elem_cols(const SiftAggSpec *spec, const SiftAggElemEval *eev)
+{
+	uint64		mask = eev != NULL ? sift_agg_elem_eval_cols(eev) : 0;
+
+	for (int i = 0; i < spec->naggs + spec->nkeys; i++)
+	{
+		if (i < spec->naggs)
+		{
+			const SiftAggCol *c = &spec->agg[i].arg;
+
+			if (c->src == SAGG_SRC_ELEM && c->slot >= 0 && c->slot < SIFT_AGG_XELEM_COLS)
+				mask |= UINT64CONST(1) << c->slot;
+		}
+		else
+		{
+			const SiftAggCol *k = &spec->key[i - spec->naggs];
+
+			if (k->derive == 0 && k->src == SAGG_SRC_ELEM)
+				mask |= UINT64CONST(1) << k->slot;
+		}
+	}
+	return mask;
+}
+
 static bool derive_dims(const SiftAggSpec *spec, int k, uint64 *dims);
 
 /* The column is an element column, or a derivation of element columns: those are dimensions */

@@ -21,6 +21,7 @@ sift_agg_cells_strip_relabel(const Node *n)
 
 extern int	sift_agg_cells_range_dim(const SiftAggExt *x);
 extern bool sift_agg_cells_agg_ok(const SiftAggSpec *spec, const SiftAggCall *a, bool allow_f2);
+extern uint64 sift_agg_raw_elem_cols(const SiftAggSpec *spec, const SiftAggElemEval *eev);
 extern bool sift_agg_cells_filter_dims(const SiftAggExt *x);
 extern bool sift_agg_cells_vqual_ok(const SiftAggSpec *spec, int rdim);
 extern bool sift_agg_cells_month_key_ok(const SiftAggSpec *spec, int key_idx);
