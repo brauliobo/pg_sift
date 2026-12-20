@@ -6,6 +6,9 @@
 #include "access/xact.h"
 #include "catalog/pg_class.h"
 #include "miscadmin.h"
+#if PG_VERSION_NUM >= 180000
+#include "storage/aio_internal.h"
+#endif
 #include "utils/builtins.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
@@ -13,11 +16,26 @@
 #include "core/errctx.h"
 #include "core/f1/store/store.h"
 
-/* A background worker reports its failure after the transaction is gone, with its context still on the stack: no catalog is read then */
+/*
+ * A background worker reports its failure after the transaction is gone, with its context still on the stack: no catalog is read then.
+ * On PG18+, errfinish() can also fire while StartReadBuffer() holds a handed-out AIO handle; a catalog lookup here would acquire a second one.
+ */
+static bool
+errctx_can_lookup(void)
+{
+	if (CritSectionCount != 0 || !IsTransactionState())
+		return false;
+#if PG_VERSION_NUM >= 180000
+	if (pgaio_my_backend != NULL && pgaio_my_backend->handed_out_io != NULL)
+		return false;
+#endif
+	return true;
+}
+
 char *
 sift_errctx_name(Oid relid)
 {
-	char	   *name = CritSectionCount == 0 && IsTransactionState() ? get_rel_name(relid) : NULL;
+	char	   *name = errctx_can_lookup() ? get_rel_name(relid) : NULL;
 	char	   *schema = name ? get_namespace_name(get_rel_namespace(relid)) : NULL;
 	char	   *full;
 
@@ -43,7 +61,7 @@ sift_index_ident(Relation index)
 static char *
 errctx_describe(Oid relid, const char **what)
 {
-	char		kind = CritSectionCount == 0 && IsTransactionState() ? get_rel_relkind(relid) : '\0';
+	char		kind = errctx_can_lookup() ? get_rel_relkind(relid) : '\0';
 
 	*what = kind == RELKIND_INDEX || kind == '\0' ? "index" : "table";
 	return sift_errctx_name(relid);
