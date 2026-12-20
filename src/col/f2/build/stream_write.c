@@ -441,7 +441,8 @@ sift_part_stream_begin(SiftF2Build *bs, int part_idx, const SiftBuildSharedCodec
 	for (int c = 0; c <= nc; c++)
 		buf_recycle(&w->chunk_bodies[c]);
 	buf_recycle(&w->granule_enc);
-	w->est_pages = Max(UINT64CONST(64), SIFT_PAYLOAD_PAGES(est_bytes) + 64);
+	w->est_rows = est_rows;
+	w->est_pages = Max(UINT64CONST(64), SIFT_PAYLOAD_PAGES(est_bytes));
 	w->extlist_blk = InvalidBlockNumber;
 	w->hdr_blk = InvalidBlockNumber;
 

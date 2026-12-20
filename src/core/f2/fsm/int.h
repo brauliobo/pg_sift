@@ -237,6 +237,7 @@ extern void sift_fsm_root_seal(Page page);
 extern bool sift_fsm_pop_class_in(FsmCtx *c, SiftXlog *x, Page root, int cls, SiftFsmExtent *e, BlockNumber *emptied);
 extern int sift_fsm_push_class_in(FsmCtx *c, SiftXlog *x, Page root, int cls, const SiftFsmExtent *ext, int n);
 extern void sift_fsm_push_free_run(FsmCtx *c, BlockNumber start, uint32 n);
+extern bool sift_fsm_alloc_reused_locked(FsmCtx *c, uint32 want_blocks, SiftExtent *out);
 extern BlockNumber sift_fsm_high_water(FsmCtx *c);
 extern void sift_fsm_set_high_water(FsmCtx *c, SiftXlog *x, BlockNumber high_water);
 extern void sift_fsm_set_chain_flag(FsmCtx *c, SiftXlog *x, bool on);

@@ -496,6 +496,39 @@ sift_fsm_alloc(Relation rel, uint32 nblocks)
 	return a.out;
 }
 
+/*
+ * Try to satisfy a bulk extent request from the free lists without extending the file.
+ * Callers hold block 0 exclusively. Returns true with *out set (at most want_blocks) when
+ * a free extent was popped/carved, or false when the caller should extend from EOF.
+ */
+bool
+sift_fsm_alloc_reused_locked(FsmCtx *c, uint32 want_blocks, SiftExtent *out)
+{
+	int			k = find_class(c, class_ceil(want_blocks));
+
+	if (k < SIFT_FSM_NCLASSES)
+	{
+		BlockNumber start = carve_free(c, k, want_blocks);
+
+		if (start != InvalidBlockNumber)
+		{
+			*out = (SiftExtent) {.start = start,.nblocks = want_blocks};
+			return true;
+		}
+	}
+	for (k = sift_fsm_class_floor(want_blocks); k >= 0; k--)
+	{
+		SiftFsmExtent extent;
+
+		if (sift_fsm_pop_class(c, k, &extent))
+		{
+			*out = (SiftExtent) {.start = extent.start,.nblocks = SIFT_FSM_CLASS_BLOCKS(k)};
+			return true;
+		}
+	}
+	return false;
+}
+
 /* The lowest address among the largest fitting pieces below max_blk. A single run can use a non-power-of-two prefix of any larger class. */
 static bool
 find_below(FsmCtx *c, uint64 npages, BlockNumber max_blk, bool one_run, bool last, uint32 *take, int *from)

@@ -85,6 +85,7 @@ struct SiftPartStreamWriter
 	uint64		gdata_bytes;
 	uint64		gdata_comp_bytes;
 	uint64		pages_written;
+	uint64		est_rows;
 	uint64		est_pages;
 	uint32		extra_part_flags;
 	BlockNumber extlist_blk;

@@ -155,7 +155,8 @@ alloc_bulk_extent(Relation rel, uint32 want_blocks, SiftExtent *out, SiftBulkRun
 	Buffer volatile buf0 = InvalidBuffer;
 	uint32 volatile holdoff = 0;
 	BlockNumber volatile eof = 0;
-	bool volatile note_orphans = false, allocated = false;
+	SiftExtent volatile reused = {0};
+	bool volatile note_orphans = false, allocated = false, reused_ok = false;
 	SiftXlog   *x;
 
 	if (want_blocks == 0 || RelationUsesLocalBuffers(rel))
@@ -176,7 +177,12 @@ alloc_bulk_extent(Relation rel, uint32 want_blocks, SiftExtent *out, SiftBulkRun
 		c = sift_fsm_ctx_open(rel);
 		buf0 = c.buf0;
 		holdoff = InterruptHoldoffCount;
-		if (!empty_only || sift_fsm_reusable_blocks(rel) == 0)
+		if (!empty_only && run_out != NULL && sift_fsm_alloc_reused_locked(&c, want_blocks, (SiftExtent *) &reused))
+		{
+			reused_ok = true;
+			allocated = true;
+		}
+		else if (!empty_only || sift_fsm_reusable_blocks(rel) == 0)
 		{
 			sift_extension_lock(rel);
 			hw = sift_fsm_high_water(&c);
@@ -210,6 +216,13 @@ alloc_bulk_extent(Relation rel, uint32 want_blocks, SiftExtent *out, SiftBulkRun
 	pfree(x);
 	if (!allocated)
 		return false;
+	if (reused_ok)
+	{
+		*out = reused;
+		if (run_out != NULL)
+			*run_out = NULL;
+		return true;
+	}
 	if (note_orphans)
 		sift_fsm_note_orphans(&rel->rd_locator);
 	*out = (SiftExtent) {.start = eof,.nblocks = want_blocks};
