@@ -242,6 +242,8 @@ CREATE FUNCTION sift._test_maint_stats(OUT enqueued int8, OUT coalesced int8, OU
 	RETURNS record AS 'MODULE_PATHNAME', 'sift_test_maint_stats' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_maint_rel_stats(index regclass, reset boolean DEFAULT false, job text DEFAULT 'any', OUT enqueued int8, OUT attempts int8)
 	RETURNS record AS 'MODULE_PATHNAME', 'sift_test_maint_rel_stats' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_maint_part_attempts(index regclass, job text DEFAULT 'any')
+	RETURNS text AS 'MODULE_PATHNAME', 'sift_test_maint_part_attempts' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_maint_queue_diag(OUT locked_coalesced int8, OUT fast_coalesced int8, OUT seq int8)
 	RETURNS record AS 'MODULE_PATHNAME', 'sift_test_maint_queue_diag' LANGUAGE C STRICT;
 

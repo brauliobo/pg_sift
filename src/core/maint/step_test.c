@@ -51,6 +51,7 @@ PG_FUNCTION_INFO_V1(sift_test_maint_enqueue_part);
 PG_FUNCTION_INFO_V1(sift_test_maint_idle_diag);
 PG_FUNCTION_INFO_V1(sift_test_maint_stats);
 PG_FUNCTION_INFO_V1(sift_test_maint_rel_stats);
+PG_FUNCTION_INFO_V1(sift_test_maint_part_attempts);
 PG_FUNCTION_INFO_V1(sift_test_maint_can_write);
 PG_FUNCTION_INFO_V1(sift_test_maint_budgeted_step);
 PG_FUNCTION_INFO_V1(sift_test_maint_step_spent);
@@ -251,6 +252,51 @@ sift_test_maint_rel_stats(PG_FUNCTION_ARGS)
 	v[0] = Int64GetDatum(watch.enqueued);
 	v[1] = Int64GetDatum(watch.attempts);
 	return sift_result_row(fcinfo, v, n);
+}
+
+void
+sift_maint_test_watch_attempt(SiftMaintTestWatch *w, uint64 part_id)
+{
+	uint32		k;
+
+	w->attempts++;
+	for (k = 0; k < w->nparts; k++)
+		if (w->part_id[k] == part_id)
+			break;
+	if (k < SIFT_MAINT_TEST_PARTS)
+	{
+		if (k == w->nparts)
+		{
+			w->part_id[k] = part_id;
+			w->nparts++;
+		}
+		w->part_attempts[k]++;
+	}
+}
+
+Datum
+sift_test_maint_part_attempts(PG_FUNCTION_ARGS)
+{
+	SiftMaintShmem *m = sift_maint_table();
+	Oid			rel = PG_GETARG_OID(0);
+	const char *job = text_to_cstring(PG_GETARG_TEXT_PP(1));
+	const SiftMaintKind kind = sift_maint_kind_of_name(job);
+	SiftMaintTestWatch watch;
+	StringInfoData buf;
+
+	if (m == NULL)
+		elog(ERROR, "the maintenance queue is unavailable");
+	if (kind == SIFT_MK_N && strcmp(job, "any") != 0)
+		elog(ERROR, "unknown maintenance job \"%s\"", job);
+	sift_shm_lock(&m->lock);
+	watch = m->test_watch;
+	sift_shm_unlock(&m->lock);
+	if (watch.db != MyDatabaseId || watch.rel != rel || watch.kind != kind)
+		elog(ERROR, "the maintenance queue is not watching this index and job");
+	initStringInfo(&buf);
+	for (uint32 k = 0; k < watch.nparts; k++)
+		appendStringInfo(&buf, "%s" UINT64_FORMAT "=" UINT64_FORMAT, k ? "," : "", watch.part_id[k], watch.part_attempts[k]);
+	PG_RETURN_TEXT_P(cstring_to_text_with_len(buf.data, buf.len));
 }
 
 Datum

@@ -629,7 +629,7 @@ claim_next(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allow_cold
 	m->tally[i].claims++;
 #ifdef SIFT_TESTING
 	if (watched(m, s))
-		m->test_watch.attempts++;
+		sift_maint_test_watch_attempt(&m->test_watch, s->part_id);
 #endif
 	*out = (SiftMaintClaim) {i, s->gen, s->db, s->rel, (SiftMaintKind) s->kind, (SiftPacerTier) s->tier, s->part_id, s->score,
 		s->failures, s->enqueued_at, m->prepared_xid[i], m->cursor[i], m->part_key[i],

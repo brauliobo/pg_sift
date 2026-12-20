@@ -475,6 +475,7 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftMaintCoalesced
 } SiftMaintCoalesced;
 
 #ifdef SIFT_TESTING
+#define SIFT_MAINT_TEST_PARTS 16
 typedef struct SiftMaintTestWatch
 {
 	Oid			db;
@@ -482,10 +483,15 @@ typedef struct SiftMaintTestWatch
 	SiftMaintKind kind;
 	uint64		enqueued;
 	uint64		attempts;
+	uint32		nparts;
+	uint64		part_id[SIFT_MAINT_TEST_PARTS];
+	uint64		part_attempts[SIFT_MAINT_TEST_PARTS];
 	pg_atomic_uint64 self_wakes;
 	pg_atomic_uint64 peer_wakes;
 	pg_atomic_uint64 idle_rounds;
 } SiftMaintTestWatch;
+
+extern void sift_maint_test_watch_attempt(SiftMaintTestWatch *w, uint64 part_id);
 #endif
 
 typedef struct SiftMaintDbDir

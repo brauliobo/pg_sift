@@ -57,13 +57,16 @@ tap_tx_hold grace reader "BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT pg_curre
 sql grace "INSERT INTO events SELECT i*100+1,i,i FROM generate_series(0,7) i" >/dev/null || bail "insert many"
 wait_for "idle events_idx" 15 || bail "no dispatch for many"
 held=$(stats events_idx)
-diag "many partitions held attempts|slabs=$held"
+held_q=$(sql grace "SELECT coalesce(string_agg(part_id||':'||last_outcome||':'||last_skip,',' ORDER BY part_id),'')
+ FROM sift_internal.maint_queue() WHERE relation='events_idx'::regclass AND job='slab_flush'")
+diag "many partitions held attempts|slabs=$held q=$held_q"
 check "a slab waits in every partition" test "${held##*|}" -ge "$nparts"
 lsn=$(wal)
 tap_tx_release reader
 wait_for "drained events_idx" 15
 read -r attempts left <<<"$(stats events_idx | tr '|' ' ')"
-diag "many partitions released attempts=$attempts slabs=$left wal=$(wal_since "$lsn")"
+part_attempts=$(sql grace "SELECT sift._test_maint_part_attempts('events_idx','slab_flush')")
+diag "many partitions released attempts=$attempts slabs=$left wal=$(wal_since "$lsn") parts=$part_attempts"
 check "every waiting slab drains with no new writer" test "$left" -eq 0
 check "at most two attempts per waiting partition" test "$attempts" -le $((2 * nparts))
 
