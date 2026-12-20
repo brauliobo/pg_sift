@@ -17,8 +17,10 @@
 bool
 sift_raw_cube_same_payload(const SiftPreaggCubeDesc *a, const SiftPreaggCubeDesc *b)
 {
+	const uint8 storage_flags = SIFT_PCUBE_NULL_GROUPS | SIFT_PCUBE_ROLLUP_ELIDED;
+
 	if (a->nmeasures != b->nmeasures || a->ndistinct != b->ndistinct || a->nsketches != b->nsketches ||
-		(a->flags & ~SIFT_PCUBE_NULL_GROUPS) != (b->flags & ~SIFT_PCUBE_NULL_GROUPS) ||
+		(a->flags & ~storage_flags) != (b->flags & ~storage_flags) ||
 		a->bin_meas != b->bin_meas || a->enum_leaf != b->enum_leaf)
 		return false;
 	if (a->bin_meas != 0 && (a->bin_cut[0] != b->bin_cut[0] || a->bin_cut[1] != b->bin_cut[1]))
