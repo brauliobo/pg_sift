@@ -490,7 +490,7 @@ static const RelFileLocator stress_loc_a = {.spcOid = 1663, .dbOid = 7, .relNumb
 static const RelFileLocator stress_loc_b = {.spcOid = 1663, .dbOid = 7, .relNumber = 41002};
 static pg_atomic_uint32 stress_stop;
 static pg_atomic_uint64 stress_unsafe_floors;
-static pg_atomic_uint64 stress_reads;
+static pthread_barrier_t stress_start;
 static uint64 stress_pinned_lo;
 
 static void *
@@ -499,6 +499,7 @@ stress_writer(void *arg)
 	int			id = (int) (intptr_t) arg;
 
 	tls_procno = 10 + id;
+	pthread_barrier_wait(&stress_start);
 	for (int i = 0; i < STRESS_OPS; i++)
 	{
 		const RelFileLocator *loc = ((i + id) & 1) == 0 ? &stress_loc_a : &stress_loc_b;
@@ -528,21 +529,26 @@ stress_writer(void *arg)
 	return NULL;
 }
 
+static void
+stress_read_floor(void)
+{
+	uint64		floor = 0;
+
+	SIFT_CHECK(sift_shm_tid_lease_floor(&stress_loc_a, 999999, &floor));
+	if (floor > stress_pinned_lo)
+		pg_atomic_fetch_add_u64(&stress_unsafe_floors, 1);
+}
+
 static void *
 stress_reader(void *arg)
 {
 	int			id = (int) (intptr_t) arg;
 
 	tls_procno = 30 + id;
+	stress_read_floor();
+	pthread_barrier_wait(&stress_start);
 	while (pg_atomic_read_u32(&stress_stop) == 0)
-	{
-		uint64		floor = 0;
-
-		SIFT_CHECK(sift_shm_tid_lease_floor(&stress_loc_a, 999999, &floor));
-		if (floor > stress_pinned_lo)
-			pg_atomic_fetch_add_u64(&stress_unsafe_floors, 1);
-		pg_atomic_fetch_add_u64(&stress_reads, 1);
-	}
+		stress_read_floor();
 	return NULL;
 }
 
@@ -562,7 +568,7 @@ test_concurrent_dynamic_writers_and_floor_readers(void)
 	stress_pinned_lo = 12345;
 	pg_atomic_init_u32(&stress_stop, 0);
 	pg_atomic_init_u64(&stress_unsafe_floors, 0);
-	pg_atomic_init_u64(&stress_reads, 0);
+	SIFT_CHECK(pthread_barrier_init(&stress_start, NULL, STRESS_READERS + STRESS_WRITERS) == 0);
 
 	/* Fill all 32 inline slots of stress_loc_a's shard so writers hit dynamic chunks */
 	for (int i = 0; i < SIFT_TID_PER_SHARD; i++)
@@ -591,7 +597,7 @@ test_concurrent_dynamic_writers_and_floor_readers(void)
 				"observed %llu unsafe floors > pinned lo %llu",
 				(unsigned long long) pg_atomic_read_u64(&stress_unsafe_floors),
 				(unsigned long long) stress_pinned_lo);
-	SIFT_CHECK(pg_atomic_read_u64(&stress_reads) > 0);
+	SIFT_CHECK(pthread_barrier_destroy(&stress_start) == 0);
 
 	/* Release pinned dynamic + inline leases; idle leftovers are retired by floor scan */
 	sift_shm_tid_lease_release(dyn_pin_slot, dyn_pin_seq);
