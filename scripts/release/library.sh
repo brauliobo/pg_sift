@@ -28,6 +28,7 @@ if [[ -n $prebuilt ]]; then
 	src=$REPO SIFT_PREBUILT_ROOT=$SIFT_PREBUILT_RELEASE
 	export SIFT_PREBUILT_ROOT
 else
+	export SIFT_BUILD_ID=${SIFT_BUILD_ID:-$("$REPO/scripts/build/id.sh" "$REPO")}
 	mkdir -p "$src"
 	tar -C "$REPO" --exclude=.git --exclude=bench --exclude=docs --exclude=sqlite --exclude=packaging --exclude='*.o' --exclude='*.d' \
 		--exclude='*.so' --exclude=test/results --exclude=.build-flavor -cf - . | tar -C "$src" -xf -
