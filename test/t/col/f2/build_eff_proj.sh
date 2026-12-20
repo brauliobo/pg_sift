@@ -109,6 +109,7 @@ measure_build() {
 	if [[ -n $concurrent ]]; then
 		wait_for '[[ $(sess_count proj proj_build "$gate_wait") == 1 ]]' 30 || bail "$index did not reach publication"
 		check "$index allows writes during the publication wait" sql proj "$writer_timeout" \
+			"SET sift.async_maintenance = off" \
 			"INSERT INTO $table VALUES (16001, 1000, 1, 9), (16002, 1001, 1, 9)" \
 			"UPDATE $table SET units = 10 WHERE id = 16001" \
 			"DELETE FROM $table WHERE id = 16002"
