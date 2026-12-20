@@ -389,7 +389,7 @@ row_of(const uint8 *rec, Row *row)
 
 		p = sift_col_delta_decode_col(p, end, &col);
 		SIFT_INVARIANT(p != NULL, "a column delta record was added to a run before it was checked");
-		if ((col.flags & (SIFT_CDCOL_HAS_TAG | SIFT_CDCOL_KEY_ABSENT)) != 0)
+		if ((col.flags & (SIFT_CDCOL_HAS_TAG | SIFT_CDCOL_KEY_ABSENT | SIFT_CDCOL_GROUP_REPLACE)) != 0)
 			return false;
 		row->attnum[k] = col.attnum;
 		row->cflags[k] = col.flags;

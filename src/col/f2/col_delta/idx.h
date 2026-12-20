@@ -31,7 +31,18 @@
  * Prepares the delta columns (including the new address remap) and record flags for leaf[0..nleaf): returns the number of columns in cols[0..n), or 0 when nleaf exceeds the record limit.
  */
 extern int sift_cdi_prepare(SiftColDeltaCol *cols, uint8 *flags_out, bool subxid, uint8 time_flags, uint64 new_tid, const SiftCellKind *kinds,
-							const int16 *leaf, const SiftCell *cell, const bool *key_absent, int nleaf);
+							const int16 *leaf, const SiftCell *cell, const bool *key_absent, const bool *group_replace, int nleaf);
+
+/* Encode all leaves belonging to index attribute attno into a whole-leaf replacement payload; returns bytes written or 0 if it exceeds cap. */
+extern uint32 sift_cdi_encode_group(uint8 *dst, uint32 cap, const SiftColSchema *schema, const SiftCellKind *kinds, const int16 *parent, int ncols, int attno, const SiftCell *newc, SiftCell *const *newe);
+
+/* Decode one cell from a whole-leaf replacement payload; returns false on truncated/corrupt input. */
+typedef void (*SiftCdGroupCellFn) (uint16 leaf_idx, SiftCellKind kind, bool is_elem, uint32 elem_idx, uint32 elem_count, const SiftCell *cell, void *ctx);
+
+extern void sift_cdi_walk_group(const SiftColDeltaPatch *p, SiftCdGroupCellFn fn, void *ctx);
+extern bool sift_cdi_decode_group_cell(const uint8 **p, const uint8 *end, SiftCellKind kind, SiftCell *out);
+extern int	sift_cdi_gran_group_leaves(const SiftColDeltaGranMap *gm, const int16 *parent, int ncols, int *out, int max_out);
+extern void *sift_cdi_resize_elem_arr(const void *src, Size esz, uint32 off, uint32 old_cnt, uint32 new_cnt, uint32 total, MemoryContext cx);
 
 /* The records ord[lo..hi) of cd, of one partition its chain had no room for, staged as the tombstone of each old entry and a new entry for the heap tuple at its new address */
 extern void sift_cdi_fallback(Relation index, const SiftColDeltaStage *cd, const int *ord, int lo, int hi);
@@ -218,7 +229,8 @@ extern SiftCdRemapMap *sift_cdi_remap_load(Relation rel, const SiftPartitionEntr
  * The cells and addresses of the n rows of a granule a scan decoded, patched with what the snapshot sees of the granule: tids[row] is the new address, the decoded leaves (views[leaf].isnull
  * not NULL) the new cells, copied into cx before they are written (the arrays the scan decoded are not changed). ncols: the leaves of the index.
  */
-extern void sift_cdi_patch_granule(const SiftColDeltaGranMap *gm, int ncols, ColView *views, uint64 *tids, int n, MemoryContext cx);
+extern int16 *sift_cdi_schema_parent(const SiftColSchema *schema, MemoryContext cx);
+extern void sift_cdi_patch_granule(const SiftColDeltaGranMap *gm, int ncols, const int16 *parent, ColView *views, uint64 *tids, int n, MemoryContext cx);
 
 /* Only the addresses: tids[row] is the address the chain gave the row (what a TID bridge and a pending delete name it by) */
 extern uint64 *sift_cdi_read_tids(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, uint32 g, const SiftColDeltaGranMap *gm);
