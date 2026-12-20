@@ -635,6 +635,7 @@ col/f2/agg/unnest/rows.c
 col/f2/agg/unnest/run.c
 col/f2/agg/unnest/run.h
 col/f2/agg/unnest/schedule.bounds.def
+col/f2/agg/unnest/stream_specs.bounds.def
 col/f2/agg/unnest/two_stream.c
 col/f2/agg/unnest/two_stream.h
 col/f2/agg/unnest/two_stream_dates.c
@@ -1080,6 +1081,7 @@ col/f2/preagg/merge.h
 col/f2/preagg/merge_index.c
 col/f2/preagg/merge_lookup.c
 col/f2/preagg/merge_lookup.h
+col/f2/preagg/null_patterns.bounds.def
 col/f2/preagg/path.c
 col/f2/preagg/path.h
 col/f2/preagg/plan.c
