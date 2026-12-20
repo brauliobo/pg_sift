@@ -24,7 +24,7 @@ F2_CUBE_READ   = col/f2/cube/cubewire.c col/f2/cube/cube.c col/f2/cube/dim.c col
 
 # Format 2 pre-aggregate SoA sources shared by test/unit (mk/f2.mk) and the f2granule target of test/fuzz
 PREAGG_SOA     = col/f2/preagg/v2_soa.c col/f2/preagg/v2_soa_pack.c col/f2/preagg/v2_soa_codec.c col/f2/preagg/v2_soa_float.c col/f2/preagg/v2_soa_prune.c \
-                 col/f2/preagg/v2_soa_fact.c
+                 col/f2/preagg/v2_soa_fact.c col/f2/preagg/rollup_elide.c col/f2/preagg/cube_dims.c
 
 CC             ?= gcc
 CCACHE         ?= $(shell command -v ccache)

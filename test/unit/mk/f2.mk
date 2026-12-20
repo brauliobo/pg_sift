@@ -13,9 +13,9 @@ F2_TESTS += col/f2/f24_blocked_wide_rowpack col/f2/f24_exact_validation col/f2/f
 TESTS    += col/f2/preagg_join col/f2/preagg_buckets col/f2/prefetch_plan $(F2_TESTS)
 AUTOSTUB += $(F2_TESTS)
 PREAGG_SKETCH = col/f2/preagg/sketch.c col/hll.c col/kll.c
-PREAGG_BUILD = col/f2/preagg/v2.c col/f2/preagg/engine.c col/f2/preagg/distinct.c $(PREAGG_SOA) $(PREAGG_SKETCH) col/f2/preagg/distinct_read.c
+PREAGG_BUILD = col/f2/preagg/v2.c col/f2/preagg/engine.c col/f2/preagg/distinct.c col/f2/preagg/v2_join.c $(PREAGG_SOA) $(PREAGG_SKETCH) col/f2/preagg/distinct_read.c
 
-LIB_col/f2/preagg_join = core/par/arena.c col/f2/preagg/v2_read.c $(PREAGG_SOA) col/f2/preagg/decl.c col/f2/preagg/distinct_read.c
+LIB_col/f2/preagg_join = core/par/arena.c col/f2/preagg/v2_read.c col/f2/preagg/v2_join.c $(PREAGG_SOA) col/f2/preagg/decl.c col/f2/preagg/distinct_read.c
 LIB_col/f2/preagg_buckets = col/f2/preagg/decl.c
 LIB_col/f2/journal_flush = col/f2/journal_trim.c
 LIB_col/f2/journal_spill = col/f2/journal_trim.c
@@ -91,7 +91,7 @@ LIB_col/f2/build/stage_claims = col/f2/build/stage.c col/f2/build/stage_merge.c 
 
 LIB_col/f2/preagg/delta_fact = $(PREAGG_BUILD) col/f2/preagg/delta.c
 LIB_col/f2/preagg/v2_dist_lazy = col/f2/preagg/engine.c $(PREAGG_SOA) $(PREAGG_SKETCH)
-LIB_col/f2/preagg/wire_compat = col/f2/preagg/v2.c col/f2/preagg/v2_read.c $(PREAGG_SOA) col/f2/preagg/decl.c col/f2/preagg/distinct.c col/f2/preagg/distinct_read.c col/f2/preagg/engine.c $(PREAGG_SKETCH) col/f2/check_aux.c col/granule/part/vers_codec.c col/compress.c col/f2/defaults.c col/f2/key/enc.c col/f2/key/marks.c col/f2/lookup/deps.c col/f2/lookup/deps_refs.c col/f2/lookup/raw_cube.c col/f2/lookup/read.c col/f2/lookup/route.c col/f2/mstats.c col/f2/part/agg_totals.c col/f2/preagg/cell_counts.c col/f2/rdep.c col/f2/stats.c core/par/arena.c
+LIB_col/f2/preagg/wire_compat = col/f2/preagg/v2.c col/f2/preagg/v2_join.c col/f2/preagg/v2_read.c $(PREAGG_SOA) col/f2/preagg/decl.c col/f2/preagg/distinct.c col/f2/preagg/distinct_read.c col/f2/preagg/engine.c $(PREAGG_SKETCH) col/f2/check_aux.c col/granule/part/vers_codec.c col/compress.c col/f2/defaults.c col/f2/key/enc.c col/f2/key/marks.c col/f2/lookup/deps.c col/f2/lookup/deps_refs.c col/f2/lookup/raw_cube.c col/f2/lookup/read.c col/f2/lookup/route.c col/f2/mstats.c col/f2/part/agg_totals.c col/f2/preagg/cell_counts.c col/f2/rdep.c col/f2/stats.c core/par/arena.c
 LIB_col/f2/preagg/v2_soa_fact = col/f2/preagg/v2.c col/f2/preagg/v2_read.c $(PREAGG_SOA) col/f2/preagg/decl.c col/f2/preagg/distinct.c col/f2/preagg/distinct_read.c col/f2/preagg/engine.c $(PREAGG_SKETCH) col/f2/check_aux.c col/granule/part/vers_codec.c col/compress.c
 LIB_col/f2/build_regress = $(PREAGG_BUILD) col/f2/build/stream_aux.c col/f2/build/stage_cursor.c col/f2/build/loser.c col/f2/rowbuf/sort.c core/f2/bulk_run.c core/f2/fsm/check.c core/f2/fsm/sweep.c
 
