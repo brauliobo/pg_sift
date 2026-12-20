@@ -1,6 +1,7 @@
 #include "postgres.h"
 #include "core/bounds.h"
 
+#include "access/sysattr.h"
 #include "common/hashfn.h"
 #include "utils/memutils.h"
 
@@ -10,6 +11,7 @@
 #include "col/f2/preagg/cd_stamp.h"
 #include "col/f2/preagg/merge.h"
 #include "col/f2/preagg/v2.h"
+#include "col/f2/store/schema.h"
 #include "core/maint/vacuum.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
@@ -643,6 +645,8 @@ sift_preagg_dicts_match(Relation index, const SiftDerivedRecord *old, const Sift
 						const SiftPreaggIndexSpec *spec, const Bitmapset *local, const SiftDictEnc *const *dicts)
 {
 	sift_phase_visit(sift_resource_id(col_preagg_refresh, dicts_match_visits, count));
+	if (local != NULL && (old->link.flags & SIFT_DERIVED_BASE_DICT_REF))
+		return false;
 	for (int leaf = -1; !(old->link.flags & SIFT_DERIVED_BASE_DICT_REF) &&
 		 (leaf = bms_next_member(spec->dict_leaves, leaf)) >= 0;)
 		if (!bms_is_member(leaf, local) &&
@@ -652,7 +656,11 @@ sift_preagg_dicts_match(Relation index, const SiftDerivedRecord *old, const Sift
 }
 
 bool
-sift_preagg_image_deletes_preserved(const SiftDv *old, uint32 base_g, const SiftDv *dv, uint32 start, uint32 stop)
+sift_preagg_image_deletes_preserved(Relation index, const SiftDerivedRecord *old_rec, const SiftPart *part,
+									const SiftDv *old, uint32 base_g, const SiftDv *dv,
+									const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec,
+									const SiftColDeltaPartMap *cd_map, const Bitmapset *local_dicts,
+									const Bitmapset *pred_attrs, uint32 start, uint32 stop)
 {
 	sift_phase_visit(sift_resource_id(col_preagg_refresh, image_deletes_visits, count));
 	for (int i = 0; old != NULL && i < old->ndirty; i++)
@@ -671,6 +679,47 @@ sift_preagg_image_deletes_preserved(const SiftDv *old, uint32 base_g, const Sift
 			row += b->rows[j] == a->rows[row];
 		if (row != a->ndead)
 			return false;
+	}
+	if (cd_map != NULL)
+	{
+		const SiftF2Store *store = base->store;
+		uint64		watch = 0;
+		const SiftGranuleStateSec *old_cd;
+
+		for (int leaf = -1; (leaf = bms_next_member(local_dicts, leaf)) >= 0;)
+		{
+			const int16 att = sift_f2_delta_attnum(store, leaf);
+
+			if (att > 0)
+				watch |= sift_cd_att_bit(att);
+		}
+		for (int bit = -1; (bit = bms_next_member(pred_attrs, bit)) >= 0;)
+		{
+			const int	first = base->leaf[bit + FirstLowInvalidHeapAttributeNumber];
+			const int	end = first + sift_f2_store_attr_leaves(store, store->leaf_attno[first]);
+
+			for (int leaf = first; leaf < end; leaf++)
+			{
+				const int16 att = sift_f2_delta_attnum(store, leaf);
+
+				if (att > 0)
+					watch |= sift_cd_att_bit(att);
+			}
+		}
+		if (watch != 0)
+		{
+			old_cd = sift_preagg_cd_read(index, old_rec, part);
+			for (uint32 g = start; g < stop; g++)
+			{
+				const SiftColDeltaGranMap *gm = sift_col_delta_gran_map(cd_map, g);
+
+				if (gm == NULL || (gm->attnum_bloom & watch) == 0)
+					continue;
+				if (!sift_preagg_cd_equal(sift_preagg_cd_granule_digest(gm, spec->att_bloom, spec->input_leaves, store),
+										  sift_preagg_cd_slot(old_cd, sift_derived_payload_slot(old_rec, g))))
+					return false;
+			}
+		}
 	}
 	return true;
 }
