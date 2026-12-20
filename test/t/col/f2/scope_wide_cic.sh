@@ -61,14 +61,14 @@ check "scan reports tuples" grep -Eq '[|][1-9][0-9]*[|]65536$' "$D/progress"
 check "progress identifies summary work after scanning" grep -Eiq 'scope|merg' "$D/progress"
 check "wide scope fits the 1.6x base size target" test "$((100 * bytes))" -le "$((160 * base))"
 check "temporary bytes fit five index copies" test "$temp" -le "$((5 * bytes))"
-read -r npart total max_g shares < <(awk '
-    match($0, /participant granules = ([0-9]+)/, m) {
-        g = m[1] + 0; n++; t += g; if (g > mx) mx = g; s = s (s == "" ? "" : ",") g
-    }
-    END {print n+0, t+0, mx+0, s}
-' "$D/build.out")
+read -r npart total max_g shares < <(sed -n 's/.*participant granules = \([0-9][0-9]*\).*/\1/p' "$D/build.out" | awk '
+    { g = $1 + 0; n++; t += g; if (g > mx) mx = g; s = s (s == "" ? "" : ",") g }
+    END { print n+0, t+0, mx+0, s == "" ? "none" : s }
+')
 diag "participants=$npart total_granules=$total max_granules=$max_g shares=$shares"
-check "four workers share wide build work within four fifths on the busiest participant" \
-    test "$npart" -eq 5 -a "$total" -gt 0 -a "$((5 * max_g))" -le "$((4 * total))"
+if ! check "four workers share wide build work within four fifths on the busiest participant" \
+    test "$npart" -eq 5 -a "$total" -gt 0 -a "$((5 * max_g))" -le "$((4 * total))"; then
+    diag "expected participants=5 total_granules>0 max_granules<=4/5*total_granules; got participants=$npart total_granules=$total max_granules=$max_g shares=$shares"
+fi
 known_red "a named sift pair index supports the same build" sql wide "CREATE INDEX CONCURRENTLY other_scope ${spec/pairs_idx/pairs_sift}"
 finish
