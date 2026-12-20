@@ -3,6 +3,7 @@
 SET client_min_messages = warning;
 \set VERBOSITY terse
 SET sift.test_create_format1 = off;
+SET sift.async_maintenance = off;
 CREATE FUNCTION check_flip(regclass, int, int, int) RETURNS text AS '$libdir/pg_sift', 'sift_test_check_flip' LANGUAGE C STRICT;
 CREATE FUNCTION check_rewrite(regclass, int, int) RETURNS text AS '$libdir/pg_sift', 'sift_test_check_rewrite' LANGUAGE C STRICT;
 CREATE FUNCTION dec_damage(regclass, int) RETURNS void AS '$libdir/pg_sift', 'sift_test_dec_damage' LANGUAGE C STRICT;
