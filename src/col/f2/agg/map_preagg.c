@@ -189,7 +189,7 @@ cell_acc(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreaggGrou
 	if (meas == MAP_DIST_ONLY)
 		return;
 	if (meas == MAP_ROWS_ONLY)
-		out->n = m->pb.nn_meas >= 0 && m->pb.nn_dim < 0
+		out->n = m->pb.nn_meas >= 0 && m->pb.nn_dim < 0 && !m->pb.enum_direct
 			? sift_pag_measure(cd, grp, m->pb.nn_meas)->count_nonnull : n;
 	else if (meas == MAP_ROWS_COUNT)
 	{
@@ -287,7 +287,7 @@ emit_cells(SiftAggMapPreagg *m, int ndist, uint32 n)
 		sift_agg_group_update_dist_batch(p->group, m->dist_aggs, ndist, bs, m->keyvec, m->argvec, !m->pb.bin_direct);
 	}
 	else
-		sift_agg_group_update_cells(p->group, bs, m->keyvec, m->pb.bin_direct ? NULL : m->argvec, m->acc);
+		sift_agg_group_update_cells(p->group, bs, m->keyvec, (m->pb.bin_direct || m->pb.enum_direct) ? NULL : m->argvec, m->acc);
 }
 
 static void emit_batch(SiftAggMapPreagg *m, uint32 n) { emit_cells(m, 0, n); }
@@ -773,7 +773,11 @@ fold_cell_one(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreag
 		}
 		else
 			for (int j = 0; j < naggs; j++)
-				cell_acc(m, cd, grp, j, grp->row_count, 0, true, &m->acc[n * naggs + j]);
+			{
+				const bool e = m->pb.enum_direct;
+				const uint64 cnt = e ? sift_agg_map_enum_count(&m->pb, cd, grp, m->spec->agg[j].fclause > 0 ? j : -1) : grp->row_count;
+				cell_acc(m, cd, grp, j, cnt, e ? cnt : 0, !e || m->spec->agg[j].fclause == 0, &m->acc[n * naggs + j]);
+			}
 		n = batch_push(m, n);
 	}
 	return n;

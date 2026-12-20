@@ -108,6 +108,7 @@ bind_dims(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 	*nf_covered = 0;
 	*dim_score = 0;
 	pb->key_dim = -1;
+	pb->enum_direct = pb->enum_nn = false;
 	pb->is_per_fact = !is_map && (cd->flags & SIFT_PCUBE_PER_FACT);
 	for (int c = 0; c < SIFT_AGG_XELEM_COLS; c++)
 		pb->cdim[c] = -1;
@@ -119,6 +120,8 @@ bind_dims(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 			const SiftPreaggDimKind want = m->ev[c].type == SVEC_STRVIEW ? SIFT_PDIM_DICT32 : SIFT_PDIM_INT64;
 
 			if ((pb->cdim[c] = col_dim(m, o, cd, pb, c)) < 0 && ((m->fonly >> c) & 1))
+				continue;
+			if (pb->cdim[c] < 0 && m->spec->nfilters > 0 && sift_agg_map_enum_filters_bind(m, o, cd, pb))
 				continue;
 			if (pb->cdim[c] < 0 || cd->dim_kind[pb->cdim[c]] != want || (m->ev[c].type != SVEC_STRVIEW && m->ev[c].type != SVEC_I64))
 				return false;
@@ -284,6 +287,8 @@ bind_bins(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 	pb->bcol = -1;
 	pb->bin_direct = false;
 	pb->bin_mask = NULL;
+	if (pb->enum_direct)
+		return true;
 	for (int c = 0; c < m->u->nel; c++)
 		if (((m->dims >> c) & 1) && pb->cdim[c] < 0)
 		{
@@ -807,6 +812,7 @@ sift_agg_map_list_lookup_init(UnRun *u, const SiftAggSpec *spec, const SiftAggEl
 	}
 	if (spec->nbins > 0 && !has_month)
 		return false;
+	dims |= sift_agg_elem_filter_only(spec, eev);
 	sift_agg_two_classify_mapping_dim(&ext, key_lookup_dims);
 	ext.dead_lookup.dim_states = sift_agg_star_dim_states(u->star);
 	{

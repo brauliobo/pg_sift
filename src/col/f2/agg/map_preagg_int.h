@@ -150,6 +150,9 @@ typedef struct MapBind
 	int			bcol;			/* the element column only FILTER clauses read that is the bin measure of the cube: each cell goes on as one cell a bin, -1: none */
 	bool		bin_direct;		/* true: all FILTER clauses compiled into bin_mask[] (no synthetic bin rows) */
 	uint8	   *bin_mask;		/* [naggs]: 6-bit mask of bins (0..4 value bins, 5 NULL) when bin_direct */
+	bool		enum_direct;	/* true: FILTER clauses answered from SIFT_PCUBE_ELEM_ENUM */
+	bool		enum_nn;		/* true: enum counts must use sift_pag_fact_enum_nn */
+	uint64	   *enum_hash;		/* [naggs]: sift_pag_enum_hash(const) when enum_direct */
 	SiftKeyDict dict[SIFT_PREAGG_MAX_DIMS];	/* of each dimension of strings */
 	SiftKeyDict ddict[SIFT_PREAGG_MAX_DIST];	/* of each distinct column of strings */
 } MapBind;
@@ -309,6 +312,10 @@ extern void sift_agg_map_note_miss(SiftAggMapPreagg *m, const SiftF2GranOffer *o
 
 /* map_preagg_dim.c */
 extern int sift_agg_map_notnull_col(const SiftAggSpec *spec);
+extern bool sift_agg_map_enum_filters_bind(const SiftAggMapPreagg *m, const SiftF2GranOffer *o,
+										   const SiftPreaggCubeDesc *cd, MapBind *pb);
+extern uint64 sift_agg_map_enum_count(const MapBind *pb, const SiftPreaggCubeDesc *cd,
+									  const SiftPreaggGroupHdr *grp, int j);
 extern bool sift_agg_map_bind_notnull(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, MapBind *pb);
 extern bool sift_agg_map_cell_notnull(const MapBind *pb, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp);
 extern bool sift_agg_map_in_zone_bounds(const SiftColPred *p, const SiftZone *z, int64 *lo_out, int64 *hi_out);

@@ -805,6 +805,127 @@ t
 (1 row)
 DROP TABLE new_facts, empty_facts;
 DROP TABLE facts, orders, items;
+CREATE TABLE kind_map (owner_id int PRIMARY KEY, kind text NOT NULL);
+CREATE TABLE dim_map (
+  id int PRIMARY KEY, kind text, k1 text, k2 text, out_k1 text, out_k2 text, scope_ids int[]
+);
+CREATE INDEX dim_map_key ON dim_map (kind, k1, k2);
+CREATE TABLE lf_facts (
+  id int PRIMARY KEY, owner_id int, event_date date, deleted_at timestamp, doc jsonb
+);
+CREATE INDEX kind_map_journal ON kind_map USING sift_col (owner_id) WITH (track_changes = 'owner_id');
+CREATE INDEX dim_map_journal ON dim_map USING sift_col (id) WITH (track_changes = 'id');
+INSERT INTO kind_map VALUES (1, 'a');
+INSERT INTO dim_map VALUES
+  (1, 'a', 'x', 'a', 'm1', 'm2', '{}'),
+  (2, 'a', 'y', 'b', 'm1', 'm2', '{}');
+INSERT INTO lf_facts
+SELECT g, 1, DATE '2025-02-01', NULL,
+       CASE WHEN g % 4 = 0 THEN '{"bypass":true}'::jsonb ELSE '{}'::jsonb END ||
+       jsonb_build_object('items', jsonb_build_array(
+         jsonb_build_object('k1', 'x', 'k2', 'a', 'tag', 'p',
+                            'val', CASE WHEN g % 4 = 0 THEN NULL ELSE 10 END),
+         jsonb_build_object('k1', 'y', 'k2', 'b', 'tag', 'q', 'val', 8),
+         jsonb_build_object('k1', 'z', 'k2', 'c', 'tag', 'r', 'val', 6)))
+FROM generate_series(1, 256) g;
+VACUUM (FREEZE, ANALYZE) kind_map, dim_map, lf_facts;
+CREATE INDEX lf_facts_col ON lf_facts USING sift_col (id, owner_id, event_date, deleted_at, doc)
+WITH (key_order = 'owner_id, event_date',
+      paths = 'doc.bypass astext, doc.items[]{k1 astext, k2 astext, tag astext, val float8}',
+      preagg = 'off');
+CREATE INDEX lf_facts_list ON lf_facts USING sift_preagg (owner_id, date_trunc('month', event_date::timestamp))
+WITH (unnest = 'doc.items', dims = 'out_k1, out_k2',
+      measures = 'avg(val), count(val), buckets(val, 6, 8), per_fact',
+      element_enum = 'tag', granularity = 'granule',
+      list_lookup = $$owner_id -> kind_map(owner_id, kind) | dim_map(kind, k1=k1, k2=k2) -> (out_k1, out_k2) where COALESCE(scope_ids, '{}'::int[]) = '{}'::int[] AND out_k1 IS NOT NULL bypass doc.bypass$$)
+WHERE deleted_at IS NULL;
+CREATE FUNCTION pg_temp.check_lf_case(
+  label text, use_filters bool, use_distinct bool, use_nulltest bool,
+  OUT name text, OUT parity bool, OUT direct_granules int
+) LANGUAGE plpgsql AS $$
+DECLARE
+  q text;
+  plan jsonb;
+  sift_node jsonb;
+  diff_rows bigint;
+BEGIN
+  q := format($sql$
+    SELECT date_trunc('month', f.event_date::timestamp) AS mo,
+           CASE WHEN jsonb_exists(f.doc, 'bypass') THEN it.k1 ELSE rm.out_k1 END AS ok1,
+           CASE WHEN jsonb_exists(f.doc, 'bypass') THEN it.k2 ELSE rm.out_k2 END AS ok2,
+           round(avg(it.val)::numeric, 4) AS avg_v,
+           count(*) AS cnt%s%s
+    FROM lf_facts f
+    JOIN kind_map e ON e.owner_id = f.owner_id
+    CROSS JOIN LATERAL jsonb_to_recordset(f.doc -> 'items') AS it(k1 text, k2 text, tag text, val float8)
+    LEFT JOIN LATERAL (
+      SELECT out_k1, out_k2 FROM dim_map
+      WHERE out_k1 IS NOT NULL AND COALESCE(scope_ids, '{}'::int[]) = '{}'::int[]
+        AND dim_map.kind = e.kind AND dim_map.k1 = it.k1 AND dim_map.k2 = it.k2
+        AND NOT jsonb_exists(f.doc, 'bypass')
+      LIMIT 1
+    ) rm ON true
+    WHERE f.deleted_at IS NULL
+      AND CASE WHEN jsonb_exists(f.doc, 'bypass') THEN it.k1 ELSE rm.out_k1 END IS NOT NULL%s
+    GROUP BY 1, 2, 3
+  $sql$,
+    CASE WHEN use_filters THEN $f$, count(*) FILTER (WHERE it.tag = 'p') AS cnt_p, count(*) FILTER (WHERE it.tag = 'q') AS cnt_q$f$ ELSE '' END,
+    CASE WHEN use_distinct THEN ', count(DISTINCT f.id) AS dist_id' ELSE '' END,
+    CASE WHEN use_nulltest THEN ' AND it.val IS NOT NULL' ELSE '' END);
+  name := label;
+  EXECUTE 'SET LOCAL sift.enable_agg = on';
+  EXECUTE 'EXPLAIN (ANALYZE, FORMAT JSON, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q INTO plan;
+  sift_node := jsonb_path_query_first(plan, '$.** ? (@."Custom Plan Provider" == "Sift Aggregate")');
+  direct_granules := coalesce((sift_node->'Sift'->'Derived Coverage'->>'Direct Granules')::int, 0);
+  EXECUTE format($cmp$
+    CREATE TEMP TABLE lf_on ON COMMIT DROP AS %s
+  $cmp$, q);
+  EXECUTE 'SET LOCAL sift.enable_agg = off';
+  EXECUTE format($cmp$
+    CREATE TEMP TABLE lf_off ON COMMIT DROP AS %s
+  $cmp$, q);
+  EXECUTE 'SET LOCAL sift.enable_agg = on';
+  SELECT count(*) INTO diff_rows FROM (
+    (TABLE lf_on EXCEPT ALL TABLE lf_off)
+    UNION ALL
+    (TABLE lf_off EXCEPT ALL TABLE lf_on)
+  ) d;
+  parity := diff_rows = 0;
+  DROP TABLE lf_on, lf_off;
+END $$;
+SELECT * FROM pg_temp.check_lf_case('base', false, false, false);
+name|parity|direct_granules
+base|t|3
+(1 row)
+SELECT * FROM pg_temp.check_lf_case('filters', true, false, false);
+name|parity|direct_granules
+filters|t|3
+(1 row)
+SELECT * FROM pg_temp.check_lf_case('distinct', false, true, false);
+name|parity|direct_granules
+distinct|t|0
+(1 row)
+SELECT * FROM pg_temp.check_lf_case('filters_distinct', true, true, false);
+name|parity|direct_granules
+filters_distinct|t|0
+(1 row)
+SELECT * FROM pg_temp.check_lf_case('nulltest', false, false, true);
+name|parity|direct_granules
+nulltest|t|3
+(1 row)
+SELECT * FROM pg_temp.check_lf_case('filters_nulltest', true, false, true);
+name|parity|direct_granules
+filters_nulltest|t|3
+(1 row)
+SELECT * FROM pg_temp.check_lf_case('distinct_nulltest', false, true, true);
+name|parity|direct_granules
+distinct_nulltest|t|0
+(1 row)
+SELECT * FROM pg_temp.check_lf_case('all', true, true, true);
+name|parity|direct_granules
+all|t|0
+(1 row)
+DROP TABLE lf_facts, dim_map, kind_map;
 DROP TABLE preagg_wal_mark;
 SELECT count(*) = 1 AND bool_and(backend_visits > 0) AS visited FROM sift._test_phases()
 WHERE phase_id = 'col.lookup.validation' AND unit = 'count' AND resource_id IN ('validation_cache.visits');

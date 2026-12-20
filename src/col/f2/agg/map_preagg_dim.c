@@ -41,8 +41,6 @@ sift_agg_map_notnull_col(const SiftAggSpec *spec)
 	col = v->varattno - SIFT_AGG_ELEM_VATT;
 	if (v->varno != INDEX_VAR || col < 0 || col >= spec->ext->elem.ncols || spec->ext->elem.col_leaf[col] < 0)
 		return -1;
-	if (spec->nfilters != 0)
-		return -1;
 	for (int j = 0; j < spec->naggs; j++)
 	{
 		const SiftAggCall *a = &spec->agg[j];

@@ -1162,7 +1162,8 @@ col/f2/agg/map_preagg_bind.c	loop	bin_aggs bind_aggs
 col/f2/agg/map_preagg_bind.c	loop*2	cached_map_preagg_spec plan_cube_covers_preds
 col/f2/agg/map_preagg_bind.c	loop*3	bin_filters bind_dims
 col/f2/agg/map_preagg_bind.c	loop*4	lazy_cand_viable_granule
-col/f2/agg/map_preagg_contract.c	loop	cube_has_dist_leaf plan_cube_cal_aligned sift_agg_map_layout_req_dims_ok sift_agg_map_preagg_plan_match strip_relabel_node
+col/f2/agg/map_preagg_contract.c	allocate loop*3	sift_agg_map_enum_filters_bind
+col/f2/agg/map_preagg_contract.c	loop	cube_has_dist_leaf plan_cube_cal_aligned sift_agg_map_enum_count sift_agg_map_layout_req_dims_ok sift_agg_map_preagg_plan_match strip_relabel_node
 col/f2/agg/map_preagg_contract.c	loop*3	plan_cube_matches_map
 col/f2/agg/map_preagg_contract.c	loop*7	sift_agg_map_cube_req_dims_ok
 col/f2/agg/map_preagg_dim.c	allocate loop*10	init_jexpr
