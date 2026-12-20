@@ -58,6 +58,7 @@ wait "$wp" "$vp" "$mp" "$rp"
 diag "rewrites $(rewrites), writer transactions $(lines "$D/writer.n"), reader snapshots $(lines "$D/reader.out"), promotions $(node_log cc | grep -ac "promoted (")"
 check "the writer's transactions all committed" test ! -s "$D/writer.err" -a "$(lines "$D/writer.n")" -ge 30
 check "the rewrite ran at least three times beside them" test "$(rewrites)" -ge 3
+out=$(grep -H . "$D/vacuum.err" "$D/maintain.err" || true)
 check "VACUUM and the rewrite ran without an error" test ! -s "$D/vacuum.err" -a ! -s "$D/maintain.err"
 check "the reader ran 30 snapshots without an error" test "$(lines "$D/reader.out")" -ge 30 -a ! -s "$D/reader.err"
 check "the column scan and the heap agreed in every snapshot" test "$(sort -u "$D/reader.out")" == 0
