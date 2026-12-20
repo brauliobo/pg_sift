@@ -438,7 +438,7 @@ plan_suffix_cb(Relation rel, Page root, void *arg)
 			at_end = s->start + s->nblocks == sim_hw;
 			if (!at_end && (s->nblocks < 64 || prefix * 4 > s->nblocks))
 				continue;
-			if (s->nblocks < keep + SIFT_TAIL_SHRINK_MIN_BLOCKS)
+			if (s->nblocks <= keep || (!at_end && s->nblocks < keep + SIFT_TAIL_SHRINK_MIN_BLOCKS))
 				continue;
 			trim = s->nblocks - keep;
 			list_need = at_end ? 0 : (uint32) pg_popcount32(trim);
