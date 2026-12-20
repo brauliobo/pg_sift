@@ -244,13 +244,16 @@ SELECT ct_plan('SELECT id, ts FROM ct WHERE memo @@> ''fast'' ORDER BY ts DESC L
 	   ct_plan('SELECT id, ts FROM ct WHERE memo @@> ''gift AND wire AND label'' ORDER BY ts DESC LIMIT 10') AS rare_ts,
 	   ct_plan('SELECT id, ts FROM ct WHERE memo @@> ''gift AND wire AND label'' ORDER BY id DESC LIMIT 10') AS rare_id;
 
--- a sift_table gives the TIDs of its rows itself: the same top-N (test tbl_topn)
+-- a sift_table gives the TIDs of its rows itself (test tbl_topn): while its rows sit in the write buffers the top-N decodes and vets every one
+-- of them, dearer than fetching the matches and sorting them; once VACUUM has stored them in units it is the same top-N as an index's
 CREATE TABLE ct_t (id serial, store int, ts timestamp, memo text) USING sift_table;
 INSERT INTO ct_t (store, ts, memo) SELECT store, ts, memo FROM ct ORDER BY id;
 SET client_min_messages = warning;
 CREATE INDEX ct_t_bm ON ct_t USING sift (memo);
 RESET client_min_messages;
-SELECT ct_check('SELECT id, ts FROM ct_t WHERE memo @@> ''gift'' ORDER BY ts DESC, id DESC LIMIT 10') AS tbl;
+SELECT ct_check('SELECT id, ts FROM ct_t WHERE memo @@> ''gift'' ORDER BY ts DESC, id DESC LIMIT 10') AS write_buffers;
+VACUUM ct_t;
+SELECT ct_check('SELECT id, ts FROM ct_t WHERE memo @@> ''gift'' ORDER BY ts DESC, id DESC LIMIT 10') AS stored;
 
 -- The top-N opens the match set whole (the posting lists of the words), whatever part of the table it reads: on a table of 41 superblocks
 -- (rows of one page in six) a search for any of the 20 words costs the top-N about 635 and the btree plan, which the declared cost of the
