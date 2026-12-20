@@ -80,6 +80,15 @@ SELECT count(*) AS check_issues FROM sift.check('dyc_preagg');
             0
 (1 row)
 
+-- Status while derived index is behind its base exercises derived_dirty_exact.
+SET sift.async_maintenance = off;
+INSERT INTO dyc_items SELECT 13 * 1000 + i, i % 500, i % 97 FROM generate_series(1, 10) i;
+SELECT state, maint_failures FROM sift.status('dyc_preagg');
+ state | maint_failures 
+-------+----------------
+ ready |              0
+(1 row)
+
 ALTER INDEX dyc_base RESET (maintenance_cost_delay, maintenance_wal_rate);
 DROP TABLE dyc_exp, dyc_items;
 DROP FUNCTION wait_caught_up(regclass, int);
