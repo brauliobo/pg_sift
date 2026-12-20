@@ -316,3 +316,5 @@ installcheck-agg/two/preagg_restart_progress
 installcheck-agg/scope/bound_layout_rescan_partitions
 installcheck-agg/preagg/shared_rollup_scan
 installcheck-col/track/same_xact_repeat
+installcheck-agg/preagg/partial_month_plans_raw
+installcheck-agg/preagg/whole_month_stored_only_when_cheaper
