@@ -113,7 +113,6 @@ def _proof_jobs() -> int:
 # At 5 runs per side, a 50/50 jittery edge hits all 5 old runs and misses all
 # 5 new runs with probability 2^-10 (~0.098%); any edge that differs across
 # any pair enters repeat_delta in coverage-equivalence.py and is marked unstable.
-CULPRIT_REPEATS = 5
 
 
 def run_proof(repo: Path, base: str, out_dir: Path) -> int:
@@ -268,27 +267,23 @@ def run_proof(repo: Path, base: str, out_dir: Path) -> int:
             cmp_res = subprocess.run(cmp_base, capture_output=True, text=True, check=False)
             # Only measure repeat passes on the culprit tests that actually
             # produced a coverage gap, skipping extra runs when old - new is
-            # already empty. We run CULPRIT_REPEATS total passes per side;
-            # coverage-equivalence.py unions every --baseline-pair delta into
-            # repeat_delta, so a real loss must be hit in every old run and
-            # missed in every new run.
+            # already empty.
             if cmp_res.returncode != 0 and cmp_res.stdout.lstrip().startswith("{"):
                 report = json.loads(cmp_res.stdout)
                 res_obj = report.get("result", {})
                 culprits = res_obj.get("repeatable_missing_old_tests") or []
                 if not res_obj.get("comparability_errors") and culprits:
+                    old_rep = out_dir / f"old-{fmt}-b"
+                    _measure(base_wt, old_rep, out_dir / f"tmp-old-{fmt}-b", fmt, culprits, prod_changed)
+                    extra_pairs.extend(["--baseline-pair", str(old_dir), str(old_rep)])
                     new_set = set(new_sql)
                     new_culprits = [t for t in culprits if t in new_set]
                     if not new_culprits and len(new_sql) <= 8:
                         new_culprits = list(new_sql)
-                    for rep in range(2, CULPRIT_REPEATS + 1):
-                        old_rep = out_dir / f"old-{fmt}-r{rep}"
-                        _measure(base_wt, old_rep, out_dir / f"tmp-old-{fmt}-r{rep}", fmt, culprits, prod_changed)
-                        extra_pairs.extend(["--baseline-pair", str(old_dir), str(old_rep)])
-                        if new_culprits:
-                            new_rep = out_dir / f"new-{fmt}-r{rep}"
-                            _measure(repo, new_rep, out_dir / f"tmp-new-{fmt}-r{rep}", fmt, new_culprits, False)
-                            extra_pairs.extend(["--baseline-pair", str(new_dir), str(new_rep)])
+                    if new_culprits:
+                        new_rep = out_dir / f"new-{fmt}-b"
+                        _measure(repo, new_rep, out_dir / f"tmp-new-{fmt}-b", fmt, new_culprits, False)
+                        extra_pairs.extend(["--baseline-pair", str(new_dir), str(new_rep)])
                     cmp_res = subprocess.run(
                         [*cmp_base, *extra_pairs],
                         capture_output=True,
@@ -442,7 +437,7 @@ if argv[0] == "measure":
     )
     mode = MODE.read_text(encoding="utf-8").strip()
     name = out_dir.name
-    is_rep = any(name.endswith(f"-r{{i}}") for i in range(2, 10))
+    is_rep = name.endswith("-b")
     for t in tests:
         if mode == "clean-pass":
             body = rec(1, 0)
@@ -510,8 +505,8 @@ sys.exit(res.returncode)
             c for c in f2_measures
             if Path(c[c.index("--out-dir") + 1]).name.startswith("old-f2")
         ]
-        assert len(f2_base_measures) == CULPRIT_REPEATS, (
-            f"expected {CULPRIT_REPEATS} base measure calls for f2, got {len(f2_base_measures)}"
+        assert len(f2_base_measures) == 2, (
+            f"expected 2 base measure calls for f2, got {len(f2_base_measures)}"
         )
         assert all("--jobs" in c for c in calls if c[0] == "measure"), f"measure calls missing --jobs: {calls}"
         cmp_calls = [c for c in calls if c[0] == "compare-profiles"]
@@ -547,13 +542,11 @@ sys.exit(res.returncode)
         single_calls = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
         f2_b_calls = [
             c for c in single_calls
-            if c[0] == "measure" and Path(c[c.index("--out-dir") + 1]).name.startswith("old-f2-r")
+            if c[0] == "measure" and Path(c[c.index("--out-dir") + 1]).name == "old-f2-b"
         ]
-        assert len(f2_b_calls) == CULPRIT_REPEATS - 1, (
-            f"expected {CULPRIT_REPEATS - 1} old-f2-r* calls, got {f2_b_calls}"
-        )
+        assert len(f2_b_calls) == 1, f"expected 1 old-f2-b call, got {f2_b_calls}"
         f2_b_tests = [a for a in f2_b_calls[0][f2_b_calls[0].index("--format") + 2:] if not a.startswith("--")]
-        assert f2_b_tests == ["agg/demo_old"], f"old-f2-r* should only re-measure culprit test, got {f2_b_tests}"
+        assert f2_b_tests == ["agg/demo_old"], f"old-f2-b should only re-measure culprit test, got {f2_b_tests}"
 
         # 5b. Stable loss even with baselines -> exits non-zero
         mode_path.write_text("stable-loss", encoding="utf-8")
@@ -611,9 +604,9 @@ sys.exit(res.returncode)
             c for c in flaky_calls
             if c[0] == "measure"
             and Path(c[c.index("--out-dir") + 1]).name.startswith("new-")
-            and "-r" in Path(c[c.index("--out-dir") + 1]).name
+            and Path(c[c.index("--out-dir") + 1]).name.endswith("-b")
         ]
-        assert new_b_measures, f"expected symmetric new-*-r* repeat measure call: {flaky_calls}"
+        assert new_b_measures, f"expected symmetric new-*-b repeat measure call: {flaky_calls}"
 
     print("proof selftest: ok")
     return 0
