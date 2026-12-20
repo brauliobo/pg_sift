@@ -23,7 +23,10 @@ bool
 sift_f2_call_part_sink(F2Scan *s, const SiftPartDesc *d, bool clean, bool *tids_unneeded)
 {
 	MemoryContext old = s->caller_cx != NULL ? MemoryContextSwitchTo(s->caller_cx) : CurrentMemoryContext;
-	bool		answered = s->part_sink(s->sink_arg, d, clean, tids_unneeded);
+	bool		answered;
+
+	*tids_unneeded = false;
+	answered = s->part_sink(s->sink_arg, d, clean, tids_unneeded);
 
 	if (s->caller_cx != NULL)
 		MemoryContextSwitchTo(old);

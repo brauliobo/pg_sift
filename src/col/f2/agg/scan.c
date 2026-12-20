@@ -511,6 +511,7 @@ part_offer(void *arg, const SiftPartDesc *d, bool countable, bool *tids_unneeded
 {
 	AggScan	   *s = arg;
 
+	*tids_unneeded = false;
 	sift_agg_test_wait();
 	s->visible_part = part_visible(s, d) ? d : NULL;
 	if (s->spec->tid_range || s->spec->cpu_rows != NULL)
