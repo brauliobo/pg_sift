@@ -63,6 +63,7 @@ CREATE INDEX dyc_preagg_async ON dyc_items USING sift_preagg (grp) INCLUDE (val)
 SELECT bool_or(NOT used) AS saw_unusable
 FROM sift.explain_why('SELECT grp, sum(val), count(*) FROM dyc_items GROUP BY grp')
 WHERE arm = 'sift_preagg';
+SELECT state FROM sift.status('dyc_preagg_async');
 DROP INDEX dyc_preagg_async;
 
 ALTER INDEX dyc_base RESET (maintenance_cost_delay, maintenance_wal_rate);
