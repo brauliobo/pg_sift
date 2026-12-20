@@ -3,17 +3,24 @@
 # otherwise read PATH directly (keeps single-file test fixtures working).
 
 frag_files() {
-	local p=$1 d=$1.d
+	local p=$1 d=$1.d f LC_ALL=C
 	if [[ -d $d ]]; then
-		LC_ALL=C find "$d" -maxdepth 1 -type f | LC_ALL=C sort
+		for f in "$d"/*; do
+			[[ -f $f ]] && printf '%s\n' "$f"
+		done
 	elif [[ -f $p ]]; then
 		printf '%s\n' "$p"
 	fi
 }
 
 frag_cat() {
-	local f
-	while IFS= read -r f; do
-		[[ -n $f ]] && cat -- "$f"
-	done < <(frag_files "$1")
+	local p=$1 d=$1.d f LC_ALL=C files=()
+	if [[ -d $d ]]; then
+		for f in "$d"/*; do
+			[[ -f $f ]] && files+=("$f")
+		done
+		(( ${#files[@]} )) && cat -- "${files[@]}"
+	elif [[ -f $p ]]; then
+		cat -- "$p"
+	fi
 }
