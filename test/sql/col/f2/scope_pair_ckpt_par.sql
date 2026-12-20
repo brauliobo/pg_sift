@@ -143,14 +143,16 @@ FROM sift._test_f2_scope_build_stats(false) s;
 -- 3b. Maintenance-compatible lock mode + internal cube rebuild routing:
 --     compact all live parts of ckpt_col_par so rebuild_cost routes the internal cube rebuild
 --     through parallel full rebuild while an AccessExclusiveLock DDL waiter is ALREADY queued.
+--     A serial build makes one part whatever workers launch; a second part overlapping every
+--     granule of it makes the compaction rewrite them all.
+SET max_parallel_maintenance_workers = 0;
 CREATE INDEX ckpt_col_par ON ckpt_facts USING sift_col (id, member, day, kind, score)
 	WITH (key_order = 'member, day', preagg = 'off', track_changes = 'ctid',
 		scope = 'grp: member -> ckpt_members(member, grp)');
-DELETE FROM ckpt_facts WHERE id = 1;
+INSERT INTO ckpt_facts SELECT * FROM ckpt_facts WHERE id % 8 = 0;
 VACUUM ckpt_facts;
 WITH gens AS (
 	SELECT array_agg(part_gen) AS ids FROM sift._test_f2_parts('ckpt_col_par', 1, NULL)
-	WHERE level > 0
 )
 SELECT done FROM gens, sift._test_f2_compact('ckpt_col_par', 1, NULL, gens.ids) \g /dev/null
 
