@@ -237,6 +237,7 @@ TESTING_REGRESS += agg/matrix_topn_const
 TESTING_REGRESS += agg/may_raise_removed_join_rte
 TESTING_REGRESS += agg/mem_prefetch_and_diag
 TESTING_REGRESS += agg/mem_spill
+TESTING_REGRESS += agg/member_cast_dirty
 TESTING_REGRESS += agg/memsafety_lifecycle
 TESTING_REGRESS += agg/migrated_lookups
 TESTING_REGRESS += agg/migrated_misc

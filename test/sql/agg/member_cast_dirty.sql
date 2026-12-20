@@ -4,8 +4,7 @@
 -- row that reaches the cast with such a value. Every query runs with and without the pushdown; the rows, or the error, must be the same.
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
-SET seq_page_cost = 1000;
-SET random_page_cost = 1000;
+SET sift.agg_force = on;
 
 \ir test/common/sql/agg/base.sql
 

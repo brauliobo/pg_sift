@@ -22,7 +22,7 @@ clean|t
 clean|t
 16 codes all|t|f|t
 16 codes member|t|f|t
-16 codes code|t|f|t
+16 codes code|f|t|t
 16 codes window|t|f|t
 16 codes bucket|t|f|t
 16 codes live|t|f|t
