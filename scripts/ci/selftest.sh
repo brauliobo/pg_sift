@@ -657,6 +657,7 @@ if [[ $MODE == --selftest ]]; then
 			grep -qE '^plan-gate .* --format f2 --lane stock\\,stock-4t\\,tuned --runs 0( |$)' <<<"$f2" || { echo "FAIL: formats: Format 2.0 plan-gate lacks --format f2"; bad=1; }
 			grep -qE '^plan-gate .* --format f1 --lane stock\\,stock-4t\\,tuned --runs 0( |$)' <<<"$f1" || { echo "FAIL: formats: Format 1.0 plan-gate lacks --format f1"; bad=1; }
 			grep -qE '^plan-gate-table .* --format f2 --table --lane stock\\,tuned --runs 0( |$)' <<<"$f2" || { echo "FAIL: formats: Format 2.0 plan-gate-table lacks --format f2"; bad=1; }
+			grep -qE '^plan-gate-table .* --format f1 --table --lane stock\\,tuned --runs 0( |$)' <<<"$f1" || { echo "FAIL: formats: Format 1.0 plan-gate-table lacks --format f1"; bad=1; }
 			grep -qE '^compat-f1-fast-gate .* --format f1 --skip-shapes( |$)' <<<"$f2" || { echo "FAIL: formats: compat-f1-fast-gate lacks --format f1 --skip-shapes"; bad=1; }
 			grep -qE '^installcheck-batch1 ' <<<"$f1" || { echo "FAIL: formats: the Format 1.0 $m plan has no regression batch"; bad=1; }
 			for t in table/basic agg/plan/lateral_parallel; do grep -qE " $t( |\$)" <<<"$f1" || { echo "FAIL: formats: the Format 1.0 $m plan runs no regression test $t"; bad=1; }; done
