@@ -267,21 +267,6 @@ distinct_counts_rows(const AggPlan *p, const Aggref *unfiltered)
 	return false;
 }
 
-/* True when an expansion feeds a lookup on element values (inner or left), which can break SAGG_COUNT_ROWS adjacency. */
-static bool
-mapped_distinct_cells(const AggPlan *p)
-{
-	const SiftAggExt *x = p->xseed;
-
-	if (x == NULL || x->ndims == 0)
-		return false;
-	for (int d = 0; d < x->ndims; d++)
-		for (int k = 0; k < x->dim[d].nkeys; k++)
-			if (x->dim[d].fsrc[k] == SAGG_SRC_ELEM)
-				return true;
-	return false;
-}
-
 static bool
 agg_kind_of(const AggPlan *p, const Aggref *unfiltered, SiftAggCall *g)
 {
@@ -294,7 +279,7 @@ agg_kind_of(const AggPlan *p, const Aggref *unfiltered, SiftAggCall *g)
 		 (g->kind == SAGG_COUNT_DISTINCT && distinct_counts_rows(p, unfiltered))))
 		g->kind = SAGG_COUNT_STAR;
 	else if (g->kind == SAGG_COUNT_DISTINCT && p->elem_rel != NULL && !p->ext_on_keeps_fact && sift_agg_distinct_key_of_row(unfiltered, p->rel) &&
-			 !mapped_distinct_cells(p) &&
+			 !sift_agg_mapped_distinct_cells(p) &&
 			 sift_agg_kind_takes(SAGG_COUNT_ROWS, sift_base_type(exprType((const Node *) linitial_node(TargetEntry, unfiltered->args)->expr))))
 		g->kind = SAGG_COUNT_ROWS;
 	return true;

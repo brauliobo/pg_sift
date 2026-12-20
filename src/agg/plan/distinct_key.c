@@ -27,6 +27,8 @@
 
 #include "agg/agg.h"
 #include "agg/plan/flat_rewrite.h"
+#include "agg/plan/int.h"
+#include "agg/plan/preagg_am.h"
 #include "agg/safety.h"
 #include "core/compat.h"
 
@@ -201,4 +203,24 @@ sift_agg_distinct_key_presence(Query *q)
 	}
 	query_tree_walker(q, walk_distinct_keys, &found, 0);
 	return found;
+}
+
+/* True when an expansion feeds a lookup on element values (inner or left) that can break SAGG_COUNT_ROWS adjacency. */
+bool
+sift_agg_mapped_distinct_cells(const AggPlan *p)
+{
+	const SiftAggExt *x = p->xseed;
+
+	if (x == NULL || x->ndims == 0)
+		return false;
+	for (int d = 0; d < x->ndims; d++)
+		for (int k = 0; k < x->dim[d].nkeys; k++)
+			if (x->dim[d].fsrc[k] == SAGG_SRC_ELEM)
+			{
+				if ((x->elem.fn == SAGG_E_EACH || x->elem.fn == SAGG_E_EACH_TEXT) &&
+					x->dim[d].mode == SAGG_J_LEFT_EQUI)
+					return sift_agg_preagg_has_elem_distinct(p->rel);
+				return true;
+			}
+	return false;
 }

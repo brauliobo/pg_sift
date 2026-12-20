@@ -186,5 +186,6 @@ agg_refused_at(AggPlan *p, AggRefusal why, Node *e)
 
 extern bool sift_agg_plan_query_ok(PlannerInfo *root, RelOptInfo *output_rel);
 extern bool sift_agg_plan_fact_ok(PlannerInfo *root, RelOptInfo *rel);
+extern bool sift_agg_mapped_distinct_cells(const AggPlan *p);
 
 #endif							/* SIFT_AGG_PLAN_INT_H */
