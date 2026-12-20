@@ -103,7 +103,8 @@ extern void sift_test_phase_wait(int phase);
 	X(SIFT_TEST_PHASE_DERIVED_ROOT, 142)	/* a derived ledger is published in the metapage and the records it replaced are not retired */ \
 	X(SIFT_TEST_PHASE_DERIVED_RETIRED, 143)	/* a derived ledger is published and the records it replaced are retired */ \
 	X(SIFT_F2_GATE_DEL_PREP, 116)	/* a lock-free bulk delete finished DV prep and has not taken the partition lock to validate and publish */ \
-	X(SIFT_F2_GATE_MANIFEST_BUILT, 144)	/* a manifest change took its generations and has not taken the publish lock */
+	X(SIFT_F2_GATE_MANIFEST_BUILT, 144)	/* a manifest change took its generations and has not taken the publish lock */ \
+	X(SIFT_F2_GATE_MANIFEST_CHECK_OWNERS, 145)	/* manifest check read its snapshot and is about to verify packed owners */
 
 /* a test holds one gate for a build of either format */
 #define SIFT_PHASE_ALIASES(X) \

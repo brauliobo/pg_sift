@@ -4,6 +4,7 @@
 #include "core/host.h"
 #include "core/bounds.h"
 
+#include "core/f2/gate.h"
 #include "core/f2/manifest/int.h"
 #include "col/f2/part/format.h"
 #include "core/memtrack.h"
@@ -89,15 +90,11 @@ check_header_blocks(Relation rel, HeaderRef *refs, uint64 n)
 		}
 }
 
-uint64
-sift_manifest_check(Relation rel)
+static uint64
+manifest_check_body(Relation rel, const SiftStructRead *read)
 {
-	sift_phase_visit(sift_resource_id(core_manifest_inspect, manifest_check_visits, count));
-	MemoryContext scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift manifest check");
-	MemoryContext old = MemoryContextSwitchTo(scratch);
 	SiftPartitionEntry *inl;
 	int			ninl;
-	SiftStructRead read;
 	SiftColMetaPageData meta;
 	SiftManifestRead all = {.entries = palloc_extended(16 * sizeof(SiftPartitionEntry), MCXT_ALLOC_HUGE)};
 	uint64		rows = 0, dead = 0, bytes = 0, l0 = 0, nparts = 0;
@@ -110,18 +107,9 @@ sift_manifest_check(Relation rel)
 	HeaderRef  *refs;
 	uint64		nrefs = 0;
 
-	sift_struct_read_begin(rel, &read);
-	PG_TRY();
-	{
-		meta = sift_mf_read_meta(&read, &inl, &ninl);
-		all.version = meta.manifest_version;
-		sift_mf_collect_range(rel, meta.partdir_root_blk, meta.partdir_level, NULL, NULL, &all, 16, false);
-	}
-	PG_FINALLY();
-	{
-		sift_struct_read_end(&read);
-	}
-	PG_END_TRY();
+	meta = sift_mf_read_meta(read, &inl, &ninl);
+	all.version = meta.manifest_version;
+	sift_mf_collect_range(rel, meta.partdir_root_blk, meta.partdir_level, NULL, NULL, &all, 16, false);
 	for (int i = 0; i < all.n; i++)
 		nparts += all.entries[i].nparts;
 	/* check-memory: allow one reference to a header page for each part, which the entries count; one array is the check */
@@ -217,6 +205,7 @@ sift_manifest_check(Relation rel)
 	{
 		CheckedOwners check = {rel, refs, nrefs, 0};
 
+		SIFT_F2_GATE(SIFT_F2_GATE_MANIFEST_CHECK_OWNERS);
 		sift_mf_verify_owners(rel, meta.manifest_version, check_owner_slots, &check);
 		for (uint64 i = check.pos; i < nrefs; i++)
 			if (refs[i].flags & SIFT_PART_FLAG_PACKED_SLOT)
@@ -231,6 +220,29 @@ sift_manifest_check(Relation rel)
 	if ((meta.state_flags & SIFT_META_FLAG_L0_COUNT) != 0 && l0 != meta.total_l0)
 		SIFT_CORRUPT(rel, "The L0 count of the metapage (%llu) is not the sum of the partitions (%llu).",
 					 (unsigned long long) meta.total_l0, (unsigned long long) l0);
+	return nparts;
+}
+
+uint64
+sift_manifest_check(Relation rel)
+{
+	sift_phase_visit(sift_resource_id(core_manifest_inspect, manifest_check_visits, count));
+	MemoryContext scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift manifest check");
+	MemoryContext old = MemoryContextSwitchTo(scratch);
+	SiftStructRead read;
+	uint64		nparts = 0;
+
+	/* Hold the metapage share lock across the whole check so a concurrent swap cannot advance manifest_version before owner verification. */
+	sift_struct_read_lock(rel, &read);
+	PG_TRY();
+	{
+		nparts = manifest_check_body(rel, &read);
+	}
+	PG_FINALLY();
+	{
+		sift_struct_read_end(&read);
+	}
+	PG_END_TRY();
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(scratch);
 	return nparts;

@@ -268,7 +268,8 @@ core/f2/io_stream.c	allocate	sift_ios_wide_read_block
 core/f2/io_stream.c	loop	next_block sift_ios_begin_range wide_shm_init
 core/f2/io_stream.c	loop*2 read	sift_ios_exec_slices
 core/f2/io_stream.c	read*2	sift_ios_next
-core/f2/manifest/check.c	allocate*2 loop*5	sift_manifest_check
+core/f2/manifest/check.c		sift_manifest_check
+core/f2/manifest/check.c	allocate*2 loop*5	manifest_check_body
 core/f2/manifest/check.c	loop	check_owner_slots
 core/f2/manifest/check.c	loop*2	check_header_blocks
 core/f2/manifest/combine.c	allocate*2 callback loop*3	publish_batch
