@@ -221,24 +221,50 @@ equal_att(PlannerInfo *root, Index fact, AttrNumber att, int r)
 	return InvalidAttrNumber;
 }
 
-/* the pairs of a scope key k of dimension dim of the join routes the facts by: the dimension, or a relation of the join it is that holds the key of the fact */
-static bool
-route_by(AggPlan *p, RelOptInfo *dim, const SiftAggXDim *xd, int k, int *ord, Expr **keys, Oid *summary)
+static void
+consider_route(AggPlan *p, const SiftAggXDim *xd, int d, int k, RelOptInfo *dim,
+			   RelOptInfo *rel, AttrNumber fatt, AttrNumber att,
+			   SiftAggScopeRoute *best, bool *have_best)
+{
+	int			ord;
+	Expr	   *keys;
+	Oid			summary = InvalidOid;
+
+	if (p->ops->scope->route_key(p->root, p->rel, rel, p->index, fatt, att, &ord, &keys, &summary) &&
+		!rescan_keys(p, keys))
+	{
+		const bool	once = xd->mode == SAGG_J_SEMI_EQUI;
+		const double share = sift_agg_scope_route_share_summary(p->ops, p->relid, summary, ord, keys, xd->fatt[k], -1.0);
+
+		if (!*have_best || share < best->share || (share == best->share && once && !best->once))
+		{
+			*best = (SiftAggScopeRoute) {.summary_oid = summary,.ord = ord,.keys = keys,.dim = d,.joined = dim->reloptkind != RELOPT_BASEREL,.once = once,.member_col = xd->fatt[k],.share = share};
+			*have_best = true;
+		}
+	}
+}
+
+/* try every pairs relation of a scope key k of dimension dim of the join: the dimension itself, or each member relation of the join that holds the key of the fact */
+static void
+route_by(AggPlan *p, RelOptInfo *dim, const SiftAggXDim *xd, int d, int k,
+		 SiftAggScopeRoute *best, bool *have_best)
 {
 	const AttrNumber fatt = p->index->indexkeys[xd->fatt[k] - 1];
-	bool		routed = false;
 	int			r = -1;
 
 	if (dim->reloptkind == RELOPT_BASEREL)
-		return p->ops->scope->route_key(p->root, p->rel, dim, p->index, fatt, xd->kcol[k], ord, keys, summary);
-	while (!routed && (r = bms_next_member(dim->relids, r)) >= 0)
+	{
+		consider_route(p, xd, d, k, dim, dim, fatt, xd->kcol[k], best, have_best);
+		return;
+	}
+	while ((r = bms_next_member(dim->relids, r)) >= 0)
 	{
 		RelOptInfo *rel = p->root->simple_rel_array[r];
 		const AttrNumber att = rel != NULL ? equal_att(p->root, p->rel->relid, fatt, r) : InvalidAttrNumber;
 
-		routed = att != InvalidAttrNumber && p->ops->scope->route_key(p->root, p->rel, rel, p->index, fatt, att, ord, keys, summary);
+		if (att != InvalidAttrNumber)
+			consider_route(p, xd, d, k, dim, rel, fatt, att, best, have_best);
 	}
-	return routed;
 }
 
 void
@@ -248,6 +274,8 @@ sift_agg_scope_route_attach(AggPlan *p)
 	RelOptInfo *candidate = NULL;
 	AttrNumber fact = InvalidAttrNumber;
 	AttrNumber member = InvalidAttrNumber;
+	SiftAggScopeRoute best = {.share = 2.0};
+	bool		have_best = false;
 
 	if (p->spec.route != NULL)
 		return;
@@ -257,27 +285,27 @@ sift_agg_scope_route_attach(AggPlan *p)
 		for (int k = 0; k < x->dim[d].nkeys; k++)
 		{
 			const SiftAggXDim *xd = &x->dim[d];
-			int			ord;
-			Expr	   *keys;
-			Oid         summary = InvalidOid;
 
 			if (!routing_key(xd, k) || (p->index != NULL && xd->fatt[k] > p->index->ncolumns))
 				continue;
 			RelOptInfo *dim = list_nth(p->dim_rels, d);
 
-			if (p->index != NULL && route_by(p, dim, xd, k, &ord, &keys, &summary) && !rescan_keys(p, keys))
-			{
-				p->spec.route = palloc0(sizeof(SiftAggScopeRoute));
-				*p->spec.route = (SiftAggScopeRoute) {.summary_oid = summary,.ord = ord,.keys = keys,.dim = d,.joined = dim->reloptkind != RELOPT_BASEREL,.once = xd->mode == SAGG_J_SEMI_EQUI,.member_col = xd->fatt[k],.share = -1.0};
-				return;
-			}
-			if (candidate == NULL && dim->reloptkind == RELOPT_BASEREL && xd->nkeys == 1)
+			if (p->index != NULL)
+				route_by(p, dim, xd, d, k, &best, &have_best);
+			if (!have_best && candidate == NULL && dim->reloptkind == RELOPT_BASEREL && xd->nkeys == 1)
 			{
 				candidate = dim;
 				fact = p->is_table ? xd->fatt[k] : p->index->indexkeys[xd->fatt[k] - 1];
 				member = xd->kcol[k];
 			}
 		}
+	if (have_best)
+	{
+		p->route_why = NULL;
+		p->spec.route = palloc0(sizeof(SiftAggScopeRoute));
+		*p->spec.route = best;
+		return;
+	}
 	if (p->index != NULL && p->ops->scope->route_member != NULL && p->ops->scope->build_member_router != NULL)
 		for (int d = 0; d < x->ndims; d++)
 		{
