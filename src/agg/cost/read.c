@@ -599,6 +599,47 @@ same_cte_self_join(const Plan *node)
 	return cte_id >= 0;
 }
 
+static double
+plan_cte_scan_est_rows(const PlannedStmt *stmt, const Plan *node)
+{
+	const CteScan *cs;
+	const Plan *sub;
+	const Plan *inner;
+	double		est;
+
+	if (stmt == NULL || node == NULL || !IsA(node, CteScan))
+		return 0.0;
+	cs = (const CteScan *) node;
+	if (cs->ctePlanId <= 0 || cs->ctePlanId > list_length(stmt->subplans))
+		return node->plan_rows;
+	sub = (const Plan *) list_nth(stmt->subplans, cs->ctePlanId - 1);
+	if (sub == NULL)
+		return node->plan_rows;
+	est = node->plan_rows;
+	/*
+	 * When a materialized scope CTE joins an entity table against an IN-subquery union
+	 * (SemiJoin/HashSemiJoin/NestLoop over an Append/Unique/HashAggregate of membership
+	 * scans), PostgreSQL can collapse the outer CteScan estimate to 1 row even though the
+	 * membership subplan itself estimates the eligible entity set. Derive the row floor
+	 * from the membership subplan's estimated rows bounded by the outer table rows.
+	 */
+	inner = sub->righttree;
+	if (inner != NULL && sub->lefttree != NULL && inner->plan_rows > est)
+	{
+		if (IsA(inner, Hash) && inner->lefttree != NULL)
+			inner = inner->lefttree;
+		if (IsA(inner, Unique) || IsA(inner, Agg))
+		{
+			const double mem_rows = inner->plan_rows;
+			const double tbl_rows = sub->lefttree->plan_rows;
+
+			if (tbl_rows > 0.0)
+				est = Max(est, Min(mem_rows, tbl_rows));
+		}
+	}
+	return est;
+}
+
 static Cost
 plan_equiv_cost(const PlannedStmt *stmt, const Plan *node, double unnest_fanout, double *row_scale, double *eff_rows, bool *has_probe)
 {
@@ -607,6 +648,13 @@ plan_equiv_cost(const PlannedStmt *stmt, const Plan *node, double unnest_fanout,
 	*has_probe = false;
 	if (node == NULL)
 		return 0.0;
+	if (IsA(node, CteScan))
+	{
+		*eff_rows = plan_cte_scan_est_rows(stmt, node);
+		if (node->plan_rows > 0.0)
+			*row_scale = *eff_rows / node->plan_rows;
+		return node->total_cost;
+	}
 	if (IsA(node, NestLoop))
 	{
 		const NestLoop *nl = (const NestLoop *) node;
@@ -742,7 +790,7 @@ sift_agg_plan_no_costlier(const Plan *a, const Plan *b, double fuzz)
 }
 
 bool
-sift_agg_plan_no_costlier_plain(const PlannedStmt *rewritten, const PlannedStmt *plain, double fuzz)
+sift_agg_plan_no_costlier_plain(const PlannedStmt *rewritten, const PlannedStmt *plain, double fuzz, double *plain_cost)
 {
 	double		ca,
 				cb;
@@ -751,7 +799,11 @@ sift_agg_plan_no_costlier_plain(const PlannedStmt *rewritten, const PlannedStmt 
 	MemoryContext scratch, old;
 
 	if (da != db)
+	{
+		if (plain_cost != NULL)
+			*plain_cost = cb;
 		return da < db;
+	}
 	if (db == 0)
 	{
 		/* the equivalent-cost walk builds per-node scratch the planner would otherwise keep until the statement ends */
@@ -761,5 +813,7 @@ sift_agg_plan_no_costlier_plain(const PlannedStmt *rewritten, const PlannedStmt 
 		MemoryContextSwitchTo(old);
 		MemoryContextDelete(scratch);
 	}
+	if (plain_cost != NULL)
+		*plain_cost = cb;
 	return ca <= cb * fuzz;
 }

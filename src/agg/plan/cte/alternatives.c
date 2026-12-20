@@ -309,10 +309,12 @@ cte_plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, Memor
 		agg_ok = cte_alt_agg_ok(w, &rewrites, &plain_trial, &trial);
 		order_ok = alternative_order_ok(w, plain, &trial);
 	}
+	double		plain_cost = plain->planTree->total_cost;
+
 	if (order_ok &&
 		(agg_ok ? (!rewrites.scoped || trial.has_scope) &&
 		 (forced || (!w->union_collapsed && !rewrites.priced) ||
-		  sift_agg_plan_no_costlier_plain(trial.stmt, plain, (w->union_collapsed || w->materialized_agg) ? 1.0 : CTE_COST_FUZZ)) :
+		  sift_agg_plan_no_costlier_plain(trial.stmt, plain, (w->union_collapsed || w->materialized_agg) ? 1.0 : CTE_COST_FUZZ, &plain_cost)) :
 		 !w->union_collapsed && rewrites.keyed && !sift_agg_force &&
 		 !sift_agg_plan_no_costlier(plain->planTree, trial.stmt->planTree, CTE_COST_FUZZ)))
 		return (*best_cx = trial.cx), trial.stmt;
@@ -328,7 +330,7 @@ cte_plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, Memor
 	const unsigned prop = order_ok ? ((!plain_trial.has_agg ? CTE_PROPAGATE_SINGLE : 0U) |
 		 (!plain_trial.has_scope ? CTE_PROPAGATE_SCOPE : 0U)) : 0U;
 
-	trial_discard(&trial, cost_arm, prop, plain->planTree->total_cost);
+	trial_discard(&trial, cost_arm, prop, plain_cost);
 	return (*best_cx = NULL), plain;
 }
 
@@ -369,9 +371,11 @@ cte_plan_dimension_alternative(SIFT_PLANNER_PARAMS, const Query *orig_parse, Cte
 		sift_agg_union_scans_safe(plain, w->union_raising_rels, true) &&
 		sift_agg_union_scans_safe(trial.stmt, w->union_raising_rels, false);
 
+	double		plain_cost = plain->planTree->total_cost;
+
 	if (safe &&
 		(new_scope || ((w->union_collapsed || cheaper_union || !plain_trial.has_agg) && trial.has_agg)) &&
-		sift_agg_plan_no_costlier_plain(trial.stmt, plain, w->union_collapsed ? 1.0 : CTE_COST_FUZZ))
+		sift_agg_plan_no_costlier_plain(trial.stmt, plain, w->union_collapsed ? 1.0 : CTE_COST_FUZZ, &plain_cost))
 		result = trial.stmt;
 	else if (safe && adaptive_route_ok(w, fences) &&
 			 (result = plan_adaptive_alternative(SIFT_PLANNER_ARGS(unconstify(Query *, orig_parse)), w, sift_agg_scope,
@@ -379,7 +383,7 @@ cte_plan_dimension_alternative(SIFT_PLANNER_PARAMS, const Query *orig_parse, Cte
 		;
 	else
 	{
-		trial_discard(&trial, NULL, 0, plain->planTree->total_cost);
+		trial_discard(&trial, NULL, 0, plain_cost);
 		result = pcx != NULL ? NULL : plain;
 	}
 	if (pcx != NULL)
@@ -457,13 +461,15 @@ cte_plan_union_buckets_alternative(SIFT_PLANNER_PARAMS, MemoryContext caller)
 	{
 		plain = plan_in_cx(SIFT_PLANNER_ARGS(parse), caller, "sift union buckets base", false, &pcx);
 		trial_plan_base(SIFT_PLANNER_ARGS(alt), &trial, caller);
+		double		plain_cost = plain->planTree->total_cost;
+
 		if (trial.has_agg &&
-			(sift_agg_force || sift_agg_plan_no_costlier_plain(trial.stmt, plain, 1.0)))
+			(sift_agg_force || sift_agg_plan_no_costlier_plain(trial.stmt, plain, 1.0, &plain_cost)))
 		{
 			MemoryContextDelete(pcx);
 			return trial.stmt;
 		}
-		trial_discard(&trial, NULL, 0, plain->planTree->total_cost);
+		trial_discard(&trial, NULL, 0, plain_cost);
 		return plain;
 	}
 	trial_plan_base(SIFT_PLANNER_ARGS(alt), &trial, caller);
@@ -475,12 +481,16 @@ cte_plan_union_buckets_alternative(SIFT_PLANNER_PARAMS, MemoryContext caller)
 	if (sift_agg_force)
 		return trial.stmt;
 	plain = plan_in_cx(SIFT_PLANNER_ARGS(parse), caller, "sift union buckets base", true, &pcx);
-	if (sift_agg_plan_no_costlier_plain(trial.stmt, plain, 1.0))
 	{
-		MemoryContextDelete(pcx);
-		return trial.stmt;
+		double		plain_cost = plain->planTree->total_cost;
+
+		if (sift_agg_plan_no_costlier_plain(trial.stmt, plain, 1.0, &plain_cost))
+		{
+			MemoryContextDelete(pcx);
+			return trial.stmt;
+		}
+		trial_discard(&trial, NULL, 0, plain_cost);
 	}
-	trial_discard(&trial, NULL, 0, plain->planTree->total_cost);
 	MemoryContextDelete(pcx);
 	return NULL;
 }

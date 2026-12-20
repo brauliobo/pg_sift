@@ -151,7 +151,7 @@ extern Cost sift_agg_probe_run_cost(const Path *inner);
 /* Equivalent native work of a PostgreSQL PlannedStmt when compared against a Sift rewritten plan: cached B-tree probe costing for parameterized NestLoop probes and measured unnest fanout */
 extern Cost sift_agg_plan_equiv_cost(const PlannedStmt *plain, const PlannedStmt *rewritten);
 extern bool sift_agg_plan_no_costlier(const Plan *a, const Plan *b, double fuzz);
-extern bool sift_agg_plan_no_costlier_plain(const PlannedStmt *rewritten, const PlannedStmt *plain, double fuzz);
+extern bool sift_agg_plan_no_costlier_plain(const PlannedStmt *rewritten, const PlannedStmt *plain, double fuzz, double *plain_cost);
 
 /*
  * How many times more rows the key of a row owns than the mean, for column att of rel: nd * sum(freq^2) over its values, the frequencies of its most common values by PostgreSQL's

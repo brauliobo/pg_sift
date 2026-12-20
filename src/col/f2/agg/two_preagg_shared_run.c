@@ -549,6 +549,7 @@ shared_rollup_worth_stored(const TwoSharedScan *sh, Relation heap, Relation inde
 				streamed = 0.0;
 	StoredStats *stats;
 	const SiftPreaggStored **read = palloc_array(const SiftPreaggStored *, sh->narms);
+	bool		any_part = false;
 	int			nstats = 0,
 				cap = 0;
 
@@ -593,9 +594,12 @@ shared_rollup_worth_stored(const TwoSharedScan *sh, Relation heap, Relation inde
 		{
 			decode_work += w;
 			pages += read[i]->nblocks * stored_share(read[i], month_share);
+			if (read[i]->granularity == SIFT_PREAGG_PART)
+				any_part = true;
 		}
 	}
-	if (sh->deferred_stream && window_days > 0.0)
+	/* A granule-only arm whose stream cost is fully covered never pays a deferred-stream fraction. */
+	if (sh->deferred_stream && any_part && window_days > 0.0)
 		streamed = Max(streamed, 1.0 - full_days / window_days);
 	stream_cost = Max((double) RelationGetNumberOfBlocks(index), 1.0) * (0.08 + 0.92 * star_sel) * TWO_STREAM_BASE_PAGE_COST +
 		star_sel * base_rows * TWO_STREAM_ROW_COST;
