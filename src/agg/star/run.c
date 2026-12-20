@@ -17,6 +17,7 @@
 #include "agg/datum.h"
 #include "agg/dim_cache.h"
 #include "agg/join/lookup.h"
+#include "agg/safety.h"
 #include "agg/star/first_row.h"
 #include "agg/star/intersect.h"
 #include "agg/star/keys.h"
@@ -639,11 +640,60 @@ record_dim_bytes(SiftAggStarRun *r)
 	sift_agg_budget_update(r->exec_budget, SIFT_AMEM_DIM, &r->tracked_dim, live);
 }
 
+static bool
+plan_may_raise(const Plan *p)
+{
+	if (p == NULL)
+		return false;
+	if (agg_node_may_raise((Node *) p->targetlist) || agg_node_may_raise((Node *) p->qual))
+		return true;
+	if (plan_may_raise(outerPlan(p)) || plan_may_raise(innerPlan(p)))
+		return true;
+	if (IsA(p, Append))
+	{
+		ListCell   *lc;
+
+		foreach(lc, ((const Append *) p)->appendplans)
+			if (plan_may_raise((const Plan *) lfirst(lc)))
+				return true;
+	}
+	else if (IsA(p, MergeAppend))
+	{
+		ListCell   *lc;
+
+		foreach(lc, ((const MergeAppend *) p)->mergeplans)
+			if (plan_may_raise((const Plan *) lfirst(lc)))
+				return true;
+	}
+	else if (IsA(p, SubqueryScan))
+	{
+		if (plan_may_raise(((const SubqueryScan *) p)->subplan))
+			return true;
+	}
+	return false;
+}
+
+static bool
+dim_is_strict(const SiftAggStarRun *r, int d)
+{
+	return d < r->x->nmain && sift_star_emptied_by_dim(r->x->dim[d].mode);
+}
+
+static double
+dim_plan_cost(const SiftAggStarRun *r, int d)
+{
+	return (r->ps[d] != NULL && r->ps[d]->plan != NULL) ? r->ps[d]->plan->total_cost : 0.0;
+}
+
 static SiftStarOpen
 star_open(SiftAggStarRun *r, uint32 pass, uint32 scans)
 {
 	bool		preserves = false;
+	bool		any_raises = false;
+	bool		emptied = false;
 	int			split = 0;
+	int		   *order;
+	int			norder = 0;
 
 	if (pass == 0)
 		for (int d = 0; d < r->x->ndims; d++)
@@ -653,27 +703,70 @@ star_open(SiftAggStarRun *r, uint32 pass, uint32 scans)
 	r->passes = pass + 1;
 	r->scans_left = scans;
 	for (int d = 0; d < r->x->ndims; d++)
+	{
+		preserves |= sift_star_preserves_dim(r->x->dim[d].mode);
 		if (r->dirty[d])
 			free_dim(r, d);
+		if (d != r->deferred && r->x->dim[d].guard_dims == 0 && r->dirty[d] &&
+			r->ps[d] != NULL && plan_may_raise(r->ps[d]->plan))
+			any_raises = true;
+	}
 	if (r->deferred >= 0)
 		r->dim[r->deferred] = (SiftStarDim) {0};
+	/* Build unguarded strict fact-filtering dims first, cheapest total_cost first, unless a subplan may raise. */
+	order = (int *) palloc(sizeof(int) * Max(r->x->ndims, 1));
 	for (int d = 0; d < r->x->ndims; d++)
+	{
 		if (d != r->deferred && r->x->dim[d].guard_dims == 0 && r->dirty[d])
+		{
+			const bool	sd = !any_raises && dim_is_strict(r, d);
+			const double cd = sd ? dim_plan_cost(r, d) : 0.0;
+			int			pos = norder;
+
+			while (pos > 0)
+			{
+				const int	p = order[pos - 1];
+				const bool	sp = !any_raises && dim_is_strict(r, p);
+				const double cp = sp ? dim_plan_cost(r, p) : 0.0;
+
+				if ((sd && !sp) || (sd && sp && cd < cp))
+				{
+					order[pos] = p;
+					pos--;
+				}
+				else
+					break;
+			}
+			order[pos] = d;
+			norder++;
+		}
+	}
+	for (int i = 0; i < norder; i++)
+	{
+		const int	d = order[i];
+
+		if (emptied)
+			skip_dim(r, d);
+		else
+		{
 			build_dim(r, d, pass);
+			if (!preserves && !any_raises && r->x->probe_empty != SAGG_EMPTY_ALL && dim_is_strict(r, d) &&
+				r->found[d] == NULL && r->dim[d].nrows == 0 && r->dim[d].nnull == 0)
+				emptied = true;
+		}
+	}
+	pfree(order);
 	for (int d = 0; d < r->x->ndims; d++)
 		if (d != r->deferred && r->x->dim[d].guard_dims != 0)
 		{
-			if (!guards_ok(r, d))
+			if (emptied || !guards_ok(r, d))
 				skip_dim(r, d);
 			else if (r->dirty[d])
 				build_dim(r, d, pass);
 		}
 	sift_mem_used(&r->mt);
 	for (int d = 0; d < r->x->ndims; d++)
-	{
 		split += dim_split(r, d);
-		preserves |= sift_star_preserves_dim(r->x->dim[d].mode);
-	}
 	record_dim_bytes(r);
 	update_pair_empty(r);
 	if (split > 1 && preserves)
