@@ -40,6 +40,7 @@
 #include "agg/scope/scope.h"
 #include "col/scope/scope.h"
 #include "core/catalog.h"
+#include "core/compat.h"
 
 typedef struct UnionSemiProbePath
 {
@@ -180,7 +181,7 @@ probe_pair_index(Relation heap, Relation idx, AttrNumber a1, int64 v1, Oid t1,
 				i64_to_datum(v1, t1));
 	ScanKeyInit(&skey[1], ia2, BTEqualStrategyNumber, i64_eq_func(t2),
 				i64_to_datum(v2, t2));
-	scandesc = index_beginscan(heap, idx, snap, NULL, 2, 0);
+	scandesc = sift_index_beginscan(heap, idx, snap, 2);
 	index_rescan(scandesc, skey, 2, NULL, 0);
 	slot = table_slot_create(heap, NULL);
 	if (index_getnext_slot(scandesc, ForwardScanDirection, slot))
@@ -208,7 +209,7 @@ probe_twohop(UnionSemiProbeState *st, int64 member, Snapshot snap)
 		return false;
 	ScanKeyInit(&skey[0], imem, BTEqualStrategyNumber, i64_eq_func(mtype),
 				i64_to_datum(member, mtype));
-	scandesc = index_beginscan(st->via_rel, st->via_idx, snap, NULL, 1, 0);
+	scandesc = sift_index_beginscan(st->via_rel, st->via_idx, snap, 1);
 	index_rescan(scandesc, skey, 1, NULL, 0);
 	slot = table_slot_create(st->via_rel, NULL);
 	while (index_getnext_slot(scandesc, ForwardScanDirection, slot))
