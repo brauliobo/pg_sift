@@ -4,7 +4,13 @@
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 if [[ ${SIFT_FORMAT:-2} == 1 || -z ${SIFT_TESTING:-} ]]; then echo '1..0 # SKIP Format 2 testing'; exit 0; fi
 
-plan 99
+plan 106
+REPO=${SIFT_REPO:?}
+newroot=$ROOT
+oldroot=
+if ((PG_MAJOR == 18)); then
+	build_old "${SIFT_MIXED_OLD_REF:-v6.0.0rc14}"; oldroot=$OLDROOT
+fi
 rows=${SIFT_MIXED_ROWS:-16384}
 batches=${SIFT_MIXED_BATCHES:-12}
 node_init mix 1 "$WAL_CONF
@@ -222,6 +228,16 @@ wave() {
 checkpoint initial
 parity "initial per-fact" items_day "$(rollup 2025-01-03 2025-03-19 per_fact)"
 parity "initial per-fact" items_month "$(rollup 2025-01-01 2025-06-30 per_fact)"
+
+# Granule whose list elements are all excluded by the lookup filter while empty-list rows remain.
+sql mix "INSERT INTO facts
+ SELECT $rows+900000+i, 64, date '2025-07-01', 'filtered', 'a0', 1,
+  CASE WHEN i%2=0 THEN '{\"items\":[]}'::jsonb
+   ELSE '{\"items\":[{\"category\":\"unmatched\",\"subrating\":\"s0\",\"score\":5,\"polarity\":\"up\",\"mapped\":false}]}'::jsonb END
+ FROM generate_series(1,256) i" >/dev/null || bail "filtered-list granule"
+check "filtered-list granule drains asynchronously" wait_for drained 30
+check "filtered-list granule has no worker failures" test "$(sql mix "SELECT count(*) FROM sift.workers WHERE failures_total>0")" = 0
+
 small_round 16
 small_round 128
 wave 1
@@ -253,4 +269,47 @@ check "no further refresh over a full idle delay" quiet
 check "parallel maintenance helpers ran" grep -Eq 'sift test: launched [1-9][0-9]* PG parallel helpers' "$(dir mix)/postgres.log"
 check "only the intentional backend crash" test "$(node_log mix | grep -c 'terminated by signal')" = 1
 check "no errors or invariant failures" test "$(node_log mix | grep -Ec 'ERROR:|SIFT_INVARIANT|invariant failed')" = 0
+check "no ranked cell code invariant failure" test "$(node_log mix | grep -c 'ranked cell code')" = 0
+node_stop mix
+
+if [[ -n $oldroot ]]; then
+	node_init swap 2 "$WAL_CONF
+shared_preload_libraries = 'pg_sift'
+autovacuum = off
+sift.async_maintenance = on
+sift.max_maint_workers = 1
+sift.maintenance_naptime = 200
+sift.derived_refresh_delay = '0ms'
+max_parallel_maintenance_workers = 0
+max_parallel_workers_per_gather = 0"
+	lib=$(dir swap)/lib
+	mkdir -p "$lib" && cp "$oldroot$(pg_config --pkglibdir)/pg_sift$DLSUFFIX" "$lib/" || bail "old library copy"
+	node_conf swap "dynamic_library_path = '$lib:\$libdir'"
+	node_start swap || bail "start swap"
+	sql swap <<'SQL' >/dev/null || bail "swap build on old library"
+CREATE EXTENSION pg_sift;
+CREATE TABLE sw_items(id int PRIMARY KEY, tag text, code text, active bool NOT NULL, val int NOT NULL) WITH (autovacuum_enabled = false);
+INSERT INTO sw_items SELECT i, NULL::text, 'k'||(i%64), true, i%19 FROM generate_series(1,2048) i;
+VACUUM (FREEZE, ANALYZE) sw_items;
+CREATE INDEX sw_col ON sw_items USING sift_col(id, tag, code, active, val) WITH (preagg='off');
+CREATE INDEX sw_agg ON sw_items USING sift_preagg(tag, code) INCLUDE(val) WITH (granularity='part', refresh='async');
+UPDATE sw_items SET val = val + 1 WHERE id <= 128;
+SQL
+	sw_drained() { [[ $(sql swap "SELECT NOT EXISTS (SELECT FROM sift_internal.maint_queue())") = t ]]; }
+	check "old library initial refresh drains" wait_for sw_drained 30
+	cp "$newroot$(pg_config --pkglibdir)/pg_sift$DLSUFFIX" "$lib/pg_sift$DLSUFFIX.new" &&
+		mv "$lib/pg_sift$DLSUFFIX.new" "$lib/pg_sift$DLSUFFIX" || bail "library swap"
+	sql swap "INSERT INTO sw_items SELECT 2048+i, 't'||(i%4), 'new'||i, true, i FROM generate_series(1,64) i" >/dev/null || bail "post-swap insert"
+	check "post-swap refresh drains without restart" wait_for sw_drained 30
+	crash swap
+	node_start swap || bail "swap crash recovery"
+	check "post-swap crash recovery keeps rows and no worker failures" test "$(sql swap "SELECT count(*) FROM sw_items")|$(sql swap "SELECT count(*) FROM sift.workers WHERE failures_total>0")" = "2112|0"
+	check "post-swap log has no unexpected signals or errors" test "$(node_log swap | grep -Ec 'terminated by signal|SIFT_INVARIANT|invariant failed')" = 0
+	node_stop swap
+else
+	skip "library swap requires PostgreSQL 18"
+	skip "library swap requires PostgreSQL 18"
+	skip "library swap requires PostgreSQL 18"
+	skip "library swap requires PostgreSQL 18"
+fi
 finish
