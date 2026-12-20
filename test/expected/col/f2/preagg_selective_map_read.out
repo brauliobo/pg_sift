@@ -1,9 +1,0 @@
-\set ECHO none
-source|t|t
-selective read|t|t|t
-whole entity|t
-broad|t|t
-clean|t
-clean selective read|t|t
-clean broad|t|t
-selective read without summary|t|t

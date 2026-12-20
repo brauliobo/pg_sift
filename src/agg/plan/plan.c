@@ -772,9 +772,10 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	const bool	postgres = path_avgs > 0 || num_paths != NULL;
 	Path	   *pg_path;
 	if (lack != NULL)
-		return sift_agg_arm_refused_rows(SIFT_AGG_ARM_SINGLE, AGG_REFUSE_FORMAT, lack, p->rel->tuples);
-	if (p->elem_rel != NULL && !sift_agg_force && sift_agg_unnest_native_wins(p))
+	{
+		sift_agg_arm_refused_rows(SIFT_AGG_ARM_SINGLE, AGG_REFUSE_FORMAT, lack, p->rel->tuples);
 		return;
+	}
 	if (postgres && (p->spec.nparts != 0 || p->text != NULL))
 		return;
 	held = Min(groups, estimate_num_groups(p->root, group_exprs, input_rows, NULL, NULL) * Max(p->spec.nsets, 1));

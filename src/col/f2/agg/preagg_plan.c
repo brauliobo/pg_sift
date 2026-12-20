@@ -769,12 +769,6 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 	return best.rows;
 }
 
-Cost
-sift_agg_preagg_open_cost(const RelOptInfo *rel, Cost open_cost)
-{
-	return SIFT_OPEN_F2_PART_OPS * cpu_operator_cost + (open_cost > SIFT_CACHED_OPEN_OPS * cpu_operator_cost && rel->rows < 256.0 ? open_cost : 0.0);
-}
-
 double
 sift_agg_price_preagg(PlannerInfo *root, RelOptInfo *rel, Oid base, SiftAggSpec *spec, const SiftAggAggPrice *scan,
 					  double groups, double input_rows, Path *path)
@@ -790,8 +784,11 @@ sift_agg_price_preagg(PlannerInfo *root, RelOptInfo *rel, Oid base, SiftAggSpec 
 	{
 		const Cost	open_cost = Min(sift_agg_open_cost(root, rel, spec, base, spec->is_table), path->startup_cost);
 		const Cost	scan_work = Max(path->startup_cost - open_cost, 0.0);
+		const Cost	derived_open = SIFT_OPEN_F2_PART_OPS * cpu_operator_cost;
+		const Cost	base_open = open_cost > SIFT_CACHED_OPEN_OPS * cpu_operator_cost && rel->rows < 256.0
+			? open_cost : 0.0;
 
-		path->startup_cost = sift_agg_preagg_open_cost(rel, open_cost) + scan_work * scale;
+		path->startup_cost = base_open + derived_open + scan_work * scale;
 		path->total_cost = path->startup_cost + emit;
 	}
 	return Min(input_rows, rows);

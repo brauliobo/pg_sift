@@ -138,19 +138,6 @@ btree_scan_of(const Path *p)
 	return IsA(p, IndexPath) && ((const IndexPath *) p)->indexinfo->relam == BTREE_AM_OID ? (const IndexPath *) p : NULL;
 }
 
-/* what reading the relation's own rows costs natively: the cheapest path of PostgreSQL, or a btree lookup of them as the cache holds its pages */
-Cost
-sift_agg_native_read_cost(const RelOptInfo *rel)
-{
-	const Path *p = rel->cheapest_total_path;
-	const IndexPath *ip = p->param_info == NULL ? btree_scan_of(p) : NULL;
-	Cost		best = p->total_cost;
-
-	if (ip != NULL)
-		best = Min(best, cached_index_cost(p, ip->indexselectivity * rel->tuples, 1));
-	return best;
-}
-
 /* an index scan keyed by a parameter: of a parameterized path, or of the plan of a sub-select run for each outer row with the outer columns as parameters */
 static bool
 param_keyed(const Path *scan)
