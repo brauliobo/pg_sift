@@ -273,12 +273,26 @@ BEGIN
 END $$;
 SQL
 
-# Allow one compaction's newly-retired blocks (<32 payload, <16 struct) to stay quarantined if a wait_for poll snapshot overlapped the final rewrite; cwhold pins ~350-450 blocks.
+# Wait for the worker to finish dirty rows, then advance past the last release's safexid (ReadNextFullTransactionId) and drain quarantine to 0 pending blocks.
 wait_cow_settled() {
-	wait_for '[[ $(sql "$cw" "SELECT st.dirty_rows = 0 AND st.struct_pending_blocks < 16 AND sp.pending_blocks < 32 AND NOT EXISTS (SELECT 1 FROM sift.activity(true) WHERE relation = '\''cow_idx'\''::regclass AND kind IN ('\''queued'\'', '\''worker'\'')) FROM sift.status('\''cow_idx'\'') st, sift.space('\''cow_idx'\'') sp") == t ]]' 45 || {
+	wait_for '[[ $(sql "$cw" "SELECT st.dirty_rows = 0 AND NOT EXISTS (SELECT 1 FROM sift.activity(true) WHERE relation = '\''cow_idx'\''::regclass AND kind IN ('\''queued'\'', '\''worker'\'')) FROM sift.status('\''cow_idx'\'') st") == t ]]' 45 || {
 		diag "$1 state: $(sql "$cw" "SELECT st.dirty_rows, st.struct_pending_blocks, sp.pending_blocks, sp.relation_blocks, sp.high_water FROM sift.status('cow_idx') st, sift.space('cow_idx') sp") fsm=$(sql "$cw" "SELECT sift._test_f2_fsm('cow_idx')")"
 		bail "$1 worker did not settle"
 	}
+	local k=0 settled=f
+	while (( k < 32 )); do
+		settled=$(sql "$cw" "SELECT st.struct_pending_blocks = 0 AND sp.pending_blocks = 0 FROM sift.status('cow_idx') st, sift.space('cow_idx') sp")
+		[[ "$settled" == "t" ]] && break
+		sql "$cw" "SELECT pg_current_xact_id();" "SELECT sift._test_f2_reclaim('cow_idx')" >/dev/null
+		k=$((k + 1))
+	done
+	[[ "$settled" == "t" ]] || {
+		diag "$1 reclaim did not drain pending blocks: $(sql "$cw" "SELECT st.dirty_rows, st.struct_pending_blocks, sp.pending_blocks, sp.relation_blocks, sp.high_water FROM sift.status('cow_idx') st, sift.space('cow_idx') sp") fsm=$(sql "$cw" "SELECT sift._test_f2_fsm('cow_idx')") shrink=$(sql "$cw" "SELECT * FROM sift_internal.shrink_detail('cow_idx')")"
+		bail "$1 pending blocks did not reach 0"
+	}
+}
+sample_cow_state() {
+	sql "$cw" "SELECT sp.relation_blocks || '|' || split_part(sift._test_f2_fsm('cow_idx'), '/', 3) || '|' || (SELECT max(part_gen) FROM sift.parts('cow_idx')) FROM sift.space('cow_idx') sp"
 }
 
 # Cycle 1 (warmup): pinned-then-released snapshot with genuinely changing indexed values
@@ -291,23 +305,17 @@ sess_say cwhold "COMMIT;"
 sess_close cwhold
 sql "$cw" "UPDATE cow_rows SET a = ARRAY[99, id + 1] WHERE id = 1;" >/dev/null
 wait_cow_settled "cycle 1"
-c1_blocks=$(sql "$cw" "SELECT relation_blocks FROM sift.space('cow_idx')")
-c1_meta=$(sql "$cw" "SELECT split_part(sift._test_f2_fsm('cow_idx'), '/', 3)")
-c1_gen=$(sql "$cw" "SELECT max(part_gen) FROM sift.parts('cow_idx')")
+IFS='|' read -r c1_blocks c1_meta c1_gen <<<"$(sample_cow_state)"
 
 # Cycle 2: genuinely changing indexed values (round=2), worker-only (no VACUUM)
 sql "$cw" "CALL public.cow_churn_cycle(300, 150, 1, 2);" >/dev/null
 wait_cow_settled "cycle 2"
-c2_blocks=$(sql "$cw" "SELECT relation_blocks FROM sift.space('cow_idx')")
-c2_meta=$(sql "$cw" "SELECT split_part(sift._test_f2_fsm('cow_idx'), '/', 3)")
-c2_gen=$(sql "$cw" "SELECT max(part_gen) FROM sift.parts('cow_idx')")
+IFS='|' read -r c2_blocks c2_meta c2_gen <<<"$(sample_cow_state)"
 
 # Cycle 3: genuinely changing indexed values (round=3), worker-only (no VACUUM)
 sql "$cw" "CALL public.cow_churn_cycle(300, 150, 1, 3);" >/dev/null
 wait_cow_settled "cycle 3"
-c3_blocks=$(sql "$cw" "SELECT relation_blocks FROM sift.space('cow_idx')")
-c3_meta=$(sql "$cw" "SELECT split_part(sift._test_f2_fsm('cow_idx'), '/', 3)")
-c3_gen=$(sql "$cw" "SELECT max(part_gen) FROM sift.parts('cow_idx')")
+IFS='|' read -r c3_blocks c3_meta c3_gen <<<"$(sample_cow_state)"
 diag "worker-only cow cycles: blocks $c1_blocks -> $c2_blocks -> $c3_blocks, meta $c1_meta -> $c2_meta -> $c3_meta, max_gen $c1_gen -> $c2_gen -> $c3_gen"
 check "worker-only cycle 2 does nonzero COW work (max_gen $c1_gen -> $c2_gen)" test "$c2_gen" -gt "$c1_gen"
 check "worker-only cycle 3 does nonzero COW work (max_gen $c2_gen -> $c3_gen)" test "$c3_gen" -gt "$c2_gen"
