@@ -33,6 +33,6 @@ SELECT pg_temp.derived_same('SELECT $key,sum(v) FROM facts GROUP BY $key'),
 	pg_temp.derived_plan('SELECT $key,sum(v) FROM facts GROUP BY $key')->>'Derived Index';
 SQL
 )
-	check "$key exact summary" test "$result" = "t|by_${key%_id}"
+	check "$key exact summary (got: $result)" test "$result" = "t|by_${key%_id}"
 done
 finish
