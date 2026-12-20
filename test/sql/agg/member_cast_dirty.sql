@@ -130,6 +130,16 @@ SELECT pushed(mq('e.key, count(*), avg(CAST(e.value AS float8))')) AS after_dele
 SELECT same(mq('e.key, count(*), avg(CAST(e.value AS float8))', 'CAST(e.value AS float8) > 3')) AS after_delete_tested;
 SELECT pushed(mq('e.key, count(*), avg(CAST(e.value AS float8))', 'CAST(e.value AS float8) > 3')) AS after_delete_tested_pushed;
 
+-- unforced query with high page costs still goes through the cost gate
+RESET sift.agg_force;
+SET seq_page_cost = 1000;
+SET random_page_cost = 1000;
+SELECT pushed(mq('e.key, count(*), avg(CAST(e.value AS float8))', 'day < 500')) AS unforced_pushed;
+SELECT same(mq('e.key, count(*), avg(CAST(e.value AS float8))', 'day < 500')) AS unforced_same;
+RESET seq_page_cost;
+RESET random_page_cost;
+SET sift.agg_force = on;
+
 DROP FUNCTION mq(text, text, text);
 DROP FUNCTION pushed(text);
 DROP FUNCTION same(text);

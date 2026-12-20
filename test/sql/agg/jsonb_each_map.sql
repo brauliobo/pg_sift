@@ -190,4 +190,13 @@ SELECT same(q) FROM unnest(ARRAY[
 ]) q;
 
 DROP FUNCTION same(text), answer(text), plan_of(text);
+-- unforced query with high page costs still goes through the cost gate
+RESET sift.agg_force;
+SET seq_page_cost = 10000;
+SET random_page_cost = 10000;
+SELECT count(*) > 0 AS unforced_map_ok FROM (SELECT j.key, count(*) FROM em t JOIN LATERAL jsonb_each(t.metrics) j ON true GROUP BY j.key) q;
+RESET seq_page_cost;
+RESET random_page_cost;
+SET sift.agg_force = on;
+
 DROP TABLE em, ei, en, ed, eo, dk;
