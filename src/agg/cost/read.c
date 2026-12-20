@@ -400,14 +400,72 @@ plan_under_wrappers(const Plan *p, int depth)
 	return p;
 }
 
+/*
+ * Estimate the per-row qual cost and pre-filter rows fetched by a btree probe
+ * plan node (BitmapHeapScan, IndexScan, or IndexOnlyScan). Post-filter
+ * scan->plan_rows can be 100x smaller than the tuples actually fetched from
+ * the index and checked against scan->qual.
+ */
+static double
+plan_probe_fetch_rows(const Plan *scan, Oid relid, Cost *per_row_qual_out)
+{
+	double		fetch_rows = scan->plan_rows;
+	Cost		per_row_qual = 0.0;
+
+	if (scan->qual != NIL)
+	{
+		QualCost	qcost = {0, 0};
+
+		cost_qual_eval_node(&qcost, (Node *) scan->qual, NULL);
+		per_row_qual = qcost.per_tuple;
+	}
+	if (IsA(scan, BitmapHeapScan) && scan->lefttree != NULL && IsA(scan->lefttree, BitmapIndexScan))
+		fetch_rows = Max(fetch_rows, scan->lefttree->plan_rows);
+	else if ((IsA(scan, IndexScan) || IsA(scan, IndexOnlyScan)) && scan->qual != NIL)
+	{
+		Cost		spc_random = random_page_cost;
+		double		pages = 1.0;
+
+		if (rel_class_info(relid, NULL, &pages))
+		{
+			HeapTuple	tup = SearchSysCache1(RELOID, ObjectIdGetDatum(relid));
+
+			if (HeapTupleIsValid(tup))
+			{
+				Form_pg_class rd = (Form_pg_class) GETSTRUCT(tup);
+				double		est_from_cost;
+
+				ReleaseSysCache(tup);
+				/*
+				 * Each heap tuple visited by an IndexScan with a residual qual
+				 * costs at least cpu_index_tuple_cost + cpu_tuple_cost + per_row_qual
+				 * plus up to spc_random for its page fetch. Lower-bound the pre-filter
+				 * rows from scan->total_cost bounded by reltuples.
+				 */
+				est_from_cost = (scan->total_cost - scan->startup_cost) /
+					Max(spc_random + cpu_index_tuple_cost + cpu_tuple_cost + per_row_qual, 0.01);
+				if (rd->reltuples > 0)
+					est_from_cost = Min(est_from_cost, (double) rd->reltuples);
+				fetch_rows = Max(fetch_rows, est_from_cost);
+			}
+		}
+	}
+	if (per_row_qual_out != NULL)
+		*per_row_qual_out = per_row_qual;
+	return fetch_rows;
+}
+
 static Cost
 plan_cached_probe_run_cost(const PlannedStmt *stmt, const Plan *inner)
 {
 	const Plan *scan = plan_under_wrappers(inner, 0);
 	Oid			indexid = InvalidOid;
+	Oid			relid = InvalidOid;
 	Index		scanrelid = 0;
 	Oid			idx_am = InvalidOid;
 	double		pages = 1.0;
+	double		fetch_rows;
+	Cost		per_row_qual = 0.0;
 
 	if (scan == NULL)
 		return -1;
@@ -425,9 +483,11 @@ plan_cached_probe_run_cost(const PlannedStmt *stmt, const Plan *inner)
 		return scan->total_cost + (scan != inner ? SIFT_SUBSELECT_RUN_OPS * cpu_operator_cost : 0.0);
 	if (scanrelid == 0 || scanrelid > (Index) list_length(stmt->rtable))
 		return -1;
-	if (!rel_class_info(rt_fetch(scanrelid, stmt->rtable)->relid, NULL, &pages))
+	relid = rt_fetch(scanrelid, stmt->rtable)->relid;
+	if (!rel_class_info(relid, NULL, &pages))
 		return -1;
-	return cached_probe_cost(pages, Min(inner->plan_rows, scan->plan_rows), 1.0, scan->total_cost, 0.0, 0.0) +
+	fetch_rows = plan_probe_fetch_rows(scan, relid, &per_row_qual);
+	return cached_probe_cost(pages, fetch_rows, 1.0, scan->total_cost, 0.0, per_row_qual) +
 		(scan != inner ? SIFT_SUBSELECT_RUN_OPS * cpu_operator_cost : 0.0);
 }
 
