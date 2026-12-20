@@ -445,8 +445,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 					if (prior.src.preagg != NULL && prior.src.can_carry)
 					{
 						const bool	can_slice = sift_format_write_ceiling >= SIFT_F2_FMT_2_4 &&
-							prior.src.batch_dv && prior.src.part_ngranules <= UINT16_MAX &&
-							!has_local_dicts;
+							prior.src.batch_dv && prior.src.part_ngranules <= UINT16_MAX;
 						const bool	certify = prior.src.lookup != NULL && !prior.src.lookup_current;
 						uint32		clean_end = start;
 
