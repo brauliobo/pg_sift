@@ -779,6 +779,7 @@ build_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having, double groups)
 				pg_cells = 0,
 				startup = 0;
 	Cost		richest = 0;
+	double		richest_rows = 0;
 	const SiftAggSpec *stream_specs[32];
 	int			nstream = 0;
 	List	   *arms = NIL;
@@ -800,14 +801,19 @@ build_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having, double groups)
 		cells += t->arm[i].path->rows;
 		pg_cells += t->arm[i].rel->rows;
 		startup += arm_cost;
-		richest = Max(richest, arm_cost);
+		if (arm_cost > richest)
+		{
+			richest = arm_cost;
+			richest_rows = arm_fold;
+		}
 		if ((read == TWO_ARM_RAW || read == TWO_ARM_STORED) && ispec != NULL && !group->path.parallel_aware && nstream < lengthof(stream_specs))
 			stream_specs[nstream++] = ispec;
 		fold_cells += arm_fold;
 		parallel_safe &= t->arm[i].path->parallel_safe;
 		arms = lappend(arms, t->arm[i].path);
 	}
-	startup = (sift_two_arms_stream(stream_specs, nstream, t->narms) ? richest : Max(startup - sift_agg_two_shared_savings(arms), 0.0)) +
+	startup = (sift_two_arms_stream(stream_specs, nstream, t->narms) ? richest + Max(fold_cells - richest_rows, 0.0) * cpu_tuple_cost :
+			   Max(startup - sift_agg_two_shared_savings(arms), 0.0)) +
 		sift_agg_two_dim_cost(arms);
 	for (int d = 0; d < t->ndims; d++)
 	{

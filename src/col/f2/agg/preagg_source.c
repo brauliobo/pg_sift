@@ -257,6 +257,12 @@ ensure_ledger_cb(void *arg)
 	stored->guarded = guarded;
 	stored->cd_cx = sift_mem_allocset_create(stored->open_cx, "sift preagg cd stamps");
 	stored->ledger_ready = true;
+	sift_preagg_stored_note_open();
+}
+
+void
+sift_preagg_stored_note_open(void)
+{
 	SIFT_PREAGG_RSTAT(stored_opens);
 }
 

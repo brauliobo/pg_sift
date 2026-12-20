@@ -125,6 +125,8 @@ two_preagg_ctx_init(TwoPreaggCtx *ctx, UnRun *u, const SiftAggSpec *outer_spec, 
 	sift_mem_init(&ctx->validation_mem, "sift lookup validation", CurrentMemoryContext, true, SIFT_BUDGET_WORK_MEM, 1, 1);
 	if (shared != NULL || shared_stored != NIL)
 	{
+		bool		noted = false;
+
 		SIFT_LINEAR_WALK(w, list_length(shared_stored));
 		foreach_ptr(SiftPreaggStored, s, shared_stored)
 		{
@@ -135,6 +137,11 @@ two_preagg_ctx_init(TwoPreaggCtx *ctx, UnRun *u, const SiftAggSpec *outer_spec, 
 			ctx->stored_granules |= s->granularity == SIFT_PREAGG_GRANULE;
 			if (s->attached)
 				SIFT_PREAGG_RSTAT(stored_reuses);
+			else if (!noted)
+			{
+				sift_preagg_stored_note_open();
+				noted = true;
+			}
 			s->attached = true;
 		}
 		two_preagg_sort_stored(ctx);
