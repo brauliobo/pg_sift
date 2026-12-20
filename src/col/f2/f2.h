@@ -167,6 +167,8 @@ extern bool sift_f2_entry_overlaps(const SiftPartitionEntry *e, const SiftF2KeyS
 extern bool sift_f2_row_key_range(const SiftPartSpec *spec, const SiftCell *cells, SiftF2KeyRange *range);
 extern int sift_f2_key_partitions(const SiftPartitionEntry *entries, int n, const SiftF2KeyRange *range, int *end);
 extern bool sift_f2_key_range_meets(const SiftPartDesc *d, const SiftF2KeyRange *k);
+struct SiftKeyPlan;
+extern bool sift_f2_key_range_plan(const SiftF2Rel *f, const SiftF2KeyRange *range, struct SiftKeyPlan *plan);
 extern bool sift_f2_part_overlaps(const SiftPartDesc *d, const SiftF2KeySet *ks);
 
 struct SiftKeyPlan;

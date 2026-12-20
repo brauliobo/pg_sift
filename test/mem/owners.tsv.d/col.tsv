@@ -2583,7 +2583,7 @@ col/f2/l0/xlog.c	write	sift_l0_xlog_redo
 col/f2/l0/xlog.c	write*2	sift_l0_xlog_append
 col/f2/lazy.c	loop	sift_lf_count sift_lf_granule
 col/f2/locate.c	allocate	sift_f2_tid_scan_open tid_index_private tid_visit
-col/f2/locate.c	allocate loop	part_granules
+col/f2/locate.c	allocate loop*2	part_granules
 col/f2/locate.c	allocate loop*2	hashed_granules locate_in_slabs
 col/f2/locate.c	allocate*3 loop	tid_index_of
 col/f2/locate.c	allocate*3 loop*2	gran_index

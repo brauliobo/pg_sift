@@ -24,6 +24,8 @@
 #include "col/f2/cache.h"
 #include "col/f2/f2.h"
 #include "col/f2/gbuf/int.h"
+#include "col/f2/key/plan.h"
+#include "col/f2/marks.h"
 #include "col/f2/slab_view.h"
 #include "col/f2/tid/dir.h"
 #include "col/f2/tid/hash.h"
@@ -74,7 +76,7 @@ gran_index(SiftF2PartPin *pin)
 /* The granules of the part that may hold an address of [lo, hi], ascending: *gids is a palloc'd array of them (NULL for none). The directory of the part (f2_tid_dir.h) tells those of one
  * address when it has one, and is made for a lookup that the envelopes leave to more than GRAN_DIR_CANDIDATES granules */
 static int
-part_granules(Relation rel, SiftF2PartPin *pin, uint64 lo, uint64 hi, uint32 **gids)
+part_granules(Relation rel, SiftF2PartPin *pin, uint64 lo, uint64 hi, const SiftF2KeyRange *range, uint32 **gids)
 {
 	const SiftGranIntervalIdx *ix = gran_index(pin);
 	int			first = 0,
@@ -93,6 +95,31 @@ part_granules(Relation rel, SiftF2PartPin *pin, uint64 lo, uint64 hi, uint32 **g
 	}
 	h.gids = palloc(Max(first, 1) * sizeof(uint32));
 	(void) tree_walk(&ix->tree, first, lo, gran_hit, &h);
+	if (range != NULL && h.n > GRAN_DIR_CANDIDATES && rel->rd_rel->relkind == RELKIND_INDEX)
+	{
+		const SiftF2Rel *f = sift_f2_rel(rel);
+		const SiftKeyMarks *km = f != NULL ? sift_part_key_marks(rel, pin->part, f) : NULL;
+		SiftKeyPlan plan;
+
+		if (km != NULL && sift_f2_key_range_plan(f, range, &plan))
+		{
+			uint8		max_key[SIFT_KEY_BYTES_MAX];
+			int			kept = 0;
+
+			memset(max_key, 0xff, sizeof(max_key));
+			for (int i = 0; i < h.n; i++)
+			{
+				uint32		g = h.gids[i];
+				const uint8 *klo = sift_key_marks_lo(km, g);
+				const uint8 *khi = km->has_hi ? sift_key_marks_hi(km, g) :
+					(g + 1 < km->ngranules ? sift_key_marks_lo(km, g + 1) : max_key);
+
+				if (sift_key_plan_overlaps(&plan, klo, khi, km->key_bytes))
+					h.gids[kept++] = g;
+			}
+			h.n = kept;
+		}
+	}
 	if (lo == hi && h.n > GRAN_DIR_CANDIDATES && sift_f2_tid_dir_granules(rel, pin, lo, true, gids, &n))
 	{
 		pfree(h.gids);
@@ -377,6 +404,7 @@ typedef struct VisitPart
 	SiftF2GranuleLoader load;
 	SiftF2GranuleVisit cb;
 	void	   *arg;
+	const SiftF2KeyRange *range;
 	SiftF2PackedHit packed;		/* offered the rows of a part with a row pack before its granules are visited; NULL: none is */
 	void	   *packed_arg;
 	bool		packed_taken;
@@ -481,7 +509,7 @@ visit_desc(VisitPart *vp, const SiftPartitionEntry *entry, const SiftPartDesc *d
 		else if (possible && (hashed || (vp->load != NULL && ng > GRAN_INDEX_MIN_GRANULES)))
 		{
 			uint32	   *gids;
-			int			n = hashed ? hashed_granules(vp, pin, entry, &gids) : part_granules(vp->rel, pin, vp->lo, vp->hi, &gids);
+			int			n = hashed ? hashed_granules(vp, pin, entry, &gids) : part_granules(vp->rel, pin, vp->lo, vp->hi, vp->range, &gids);
 
 			stop = vp->packed_taken;
 			for (int k = 0; k < n && !stop; k++)
@@ -628,7 +656,7 @@ order_part(const TidSlot *slot, void *arg)
 		uint32	   *gids = NULL;
 		const bool	in_part = pin->tid_max >= vp->lo && pin->tid_min <= vp->hi;
 		const bool	indexed = pin->part->hdr.ngranules > GRAN_INDEX_MIN_GRANULES;
-		int			n = in_part && indexed ? part_granules(vp->rel, pin, vp->lo, vp->hi, &gids) : in_part;
+		int			n = in_part && indexed ? part_granules(vp->rel, pin, vp->lo, vp->hi, vp->range, &gids) : in_part;
 
 		if (n > 0)
 		{
@@ -824,7 +852,7 @@ locate_guarded(MemoryContext pins, SiftF2Store *store, LocateArg *a, uint64 *ver
 	PG_TRY();
 	{
 		const SiftPlanSnapshot *v = sift_plan_cache_get(rel, pins);
-		VisitPart	vp = {rel, store, v, a->tid, a->tid, true, sift_f2_gcache_get, locate_cb, a};
+		VisitPart	vp = {rel, store, v, a->tid, a->tid, true, sift_f2_gcache_get, locate_cb, a, a->range};
 		TidIndex   *ix = a->range ? NULL : tid_index_of(rel, v, pins);
 		uint64		current_ver = v->manifest_version;
 

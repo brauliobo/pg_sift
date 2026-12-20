@@ -325,16 +325,16 @@ part_meets_list(const SiftPartDesc *d, const SiftF2KeySet *ks)
 }
 
 static void
-key_bound_image(const uint8 *image, const SiftF2KeySet *ks, bool upper, uint8 *out)
+key_bound_image(const uint8 *image, const uint8 *bound_flags, int nbound_keys, bool upper, uint8 *out)
 {
 	SiftBound	bound;
 	uint32		len = 0;
 
 	if (sift_bound_unpack(image, &bound))
-		for (int k = 0; k < Min(bound.ncomp, ks->nbound_keys); k++)
+		for (int k = 0; k < Min(bound.ncomp, nbound_keys); k++)
 		{
 			SiftKeyVal	v = {0};
-			SiftKeyCol	c = {.kind = SIFT_KK_INT8,.flags = ks->bound_flags[k]};
+			SiftKeyCol	c = {.kind = SIFT_KK_INT8,.flags = bound_flags[k]};
 
 			v.isnull = sift_bound_comp(&bound, k, &v.i) == SIFT_COMP_NULL;
 			if (c.flags & SIFT_KEYCOL_DESC)
@@ -352,9 +352,33 @@ key_bounds_overlap(const uint8 *lo, const uint8 *hi, const SiftF2KeySet *ks)
 
 	if (ks->bound_plan == NULL)
 		return true;
-	key_bound_image(lo, ks, false, first);
-	key_bound_image(hi, ks, true, last);
+	key_bound_image(lo, ks->bound_flags, ks->nbound_keys, false, first);
+	key_bound_image(hi, ks->bound_flags, ks->nbound_keys, true, last);
 	return sift_key_plan_overlaps(ks->bound_plan, first, last, SIFT_KEY_BYTES_MAX);
+}
+
+bool
+sift_f2_key_range_plan(const SiftF2Rel *f, const SiftF2KeyRange *range, SiftKeyPlan *plan)
+{
+	int			nbound = Min(sift_spec_int_keys(&f->spec), SIFT_BOUND_COMPS);
+	SiftMarkRange *r;
+
+	if (range == NULL || nbound == 0 || (!range->has_lo && !range->has_hi))
+		return false;
+	*plan = (SiftKeyPlan) {.state = SIFT_KEY_PLAN_RANGES,.n = 1};
+	r = &plan->range[0];
+	if (range->has_lo)
+	{
+		key_bound_image(range->lo, f->spec.sort_flags, nbound, false, r->lo);
+		r->has_lo = true;
+	}
+	if (range->has_hi)
+	{
+		key_bound_image(range->hi, f->spec.sort_flags, nbound, true, r->hi);
+		r->has_hi = true;
+		r->hi_exact = false;
+	}
+	return true;
 }
 
 bool
