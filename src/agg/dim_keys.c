@@ -6,6 +6,7 @@
 #include "access/genam.h"
 #include "access/stratnum.h"
 #include "access/table.h"
+#include "catalog/index.h"
 #include "catalog/pg_am_d.h"
 #include "catalog/pg_class.h"
 #include "nodes/makefuncs.h"
@@ -30,6 +31,7 @@
 #include "agg/cost/card.h"
 #include "agg/cost/model.h"
 #include "agg/dim_keys.h"
+#include "agg/ext.h"
 #include "agg/join/shape.h"
 #include "agg/plan/ast.h"
 #include "agg/safety.h"
@@ -528,5 +530,217 @@ sift_agg_dim_keys_plan(PlannerInfo *root, const List *dim_paths)
 			continue;
 		SS_make_initplan_from_plan(root, sub, create_plan(sub, fetch_upper_rel(sub, UPPERREL_FINAL, NULL)->cheapest_total_path), keys_param(rel));
 		llast_node(SubPlan, root->init_plans)->subLinkType = ARRAY_SUBLINK;
+	}
+}
+
+/* constant = or = ANY(array) restriction on fact.attno rewritten against dim_expr */
+static Expr *
+fact_key_filter_expr(const RelOptInfo *fact, AttrNumber attno, const Expr *dim_expr)
+{
+	const Oid	dim_type = exprType((const Node *) dim_expr);
+	const Oid	dim_coll = exprCollation((const Node *) dim_expr);
+	const ScalarArrayOpExpr *sa = fact_key_list(fact, attno);
+
+	if (sa != NULL)
+	{
+		const Var  *col = (const Var *) linitial(sa->args);
+
+		if (dim_type == col->vartype && dim_coll == col->varcollid)
+		{
+			ScalarArrayOpExpr *cond = makeNode(ScalarArrayOpExpr);
+
+			*cond = *sa;
+			cond->args = list_make2(copyObject((Expr *) dim_expr), copyObject(lsecond(sa->args)));
+			return (Expr *) cond;
+		}
+	}
+	foreach_node(RestrictInfo, ri, fact->baserestrictinfo)
+	{
+		const OpExpr *op;
+		const Node *lhs,
+				   *rhs;
+		const Var  *v;
+		const Const *c;
+
+		if (!IsA(ri->clause, OpExpr))
+			continue;
+		op = (const OpExpr *) ri->clause;
+		if (list_length(op->args) != 2)
+			continue;
+		lhs = linitial(op->args);
+		rhs = lsecond(op->args);
+		if (IsA(lhs, Var) && IsA(rhs, Const))
+		{
+			v = (const Var *) lhs;
+			c = (const Const *) rhs;
+		}
+		else if (IsA(rhs, Var) && IsA(lhs, Const))
+		{
+			v = (const Var *) rhs;
+			c = (const Const *) lhs;
+		}
+		else
+			continue;
+		if (c->constisnull || v->varno != fact->relid || v->varattno != attno || v->varlevelsup != 0)
+			continue;
+		if (op->opno != lookup_type_cache(v->vartype, TYPECACHE_EQ_OPR)->eq_opr || op->inputcollid != v->varcollid)
+			continue;
+		if (dim_type != v->vartype || dim_coll != v->varcollid)
+			continue;
+		{
+			OpExpr	   *cond = makeNode(OpExpr);
+
+			*cond = *op;
+			cond->args = list_make2(copyObject((Expr *) dim_expr), copyObject((Const *) c));
+			return (Expr *) cond;
+		}
+	}
+	return NULL;
+}
+
+static const RelOptInfo *
+find_fact_rel(PlannerInfo *root, Oid fact_oid)
+{
+	Oid			table_oid = OidIsValid(fact_oid) ? IndexGetRelation(fact_oid, true) : InvalidOid;
+
+	if (!OidIsValid(table_oid))
+		table_oid = fact_oid;
+	if (!OidIsValid(table_oid))
+		return NULL;
+	for (Index rti = 1; rti < root->simple_rel_array_size; rti++)
+	{
+		const RelOptInfo *rel = root->simple_rel_array[rti];
+
+		if (rel != NULL && rel->reloptkind == RELOPT_BASEREL && rel->rtekind == RTE_RELATION &&
+			planner_rt_fetch(rti, root)->relid == table_oid)
+			return rel;
+	}
+	return NULL;
+}
+
+static bool
+find_expr_in_tlist(const List *tlist, const Expr *expr, int *out_pos)
+{
+	int			pos = 1;
+
+	foreach_node(TargetEntry, tle, tlist)
+	{
+		if (equal(tle->expr, expr))
+		{
+			*out_pos = pos;
+			return true;
+		}
+		pos++;
+	}
+	return false;
+}
+
+/* push constant fact-key filter down to leaf scans of a dim subplan */
+static bool
+push_key_filter_to_leaves(Plan *plan, int col_idx, const RelOptInfo *fact, AttrNumber fattno)
+{
+	TargetEntry *tle;
+	int			sub_pos;
+
+	if (plan == NULL || col_idx <= 0 || col_idx > list_length(plan->targetlist))
+		return false;
+	tle = list_nth_node(TargetEntry, plan->targetlist, col_idx - 1);
+
+	if (IsA(plan, SubqueryScan))
+		return push_key_filter_to_leaves(((SubqueryScan *) plan)->subplan, col_idx, fact, fattno);
+	if (IsA(plan, Agg) || IsA(plan, Unique) || IsA(plan, Sort) || IsA(plan, Material) || IsA(plan, Limit) || IsA(plan, Hash))
+		return push_key_filter_to_leaves(plan->lefttree, col_idx, fact, fattno);
+	if (IsA(plan, Append))
+	{
+		bool		any = false;
+
+		foreach_ptr(Plan, subplan, ((Append *) plan)->appendplans)
+			if (push_key_filter_to_leaves(subplan, col_idx, fact, fattno))
+				any = true;
+		return any;
+	}
+	if (IsA(plan, HashJoin) || IsA(plan, MergeJoin) || IsA(plan, NestLoop))
+	{
+		const JoinType jt = ((const Join *) plan)->jointype;
+
+		if (jt != JOIN_INNER && jt != JOIN_SEMI)
+			return false;
+		if (IsA(tle->expr, Var))
+		{
+			const Var  *v = (const Var *) tle->expr;
+
+			if (v->varno == OUTER_VAR)
+				return push_key_filter_to_leaves(plan->lefttree, v->varattno, fact, fattno);
+			if (v->varno == INNER_VAR)
+				return push_key_filter_to_leaves(plan->righttree, v->varattno, fact, fattno);
+		}
+		if (plan->lefttree != NULL && find_expr_in_tlist(plan->lefttree->targetlist, tle->expr, &sub_pos))
+			return push_key_filter_to_leaves(plan->lefttree, sub_pos, fact, fattno);
+		if (plan->righttree != NULL && find_expr_in_tlist(plan->righttree->targetlist, tle->expr, &sub_pos))
+			return push_key_filter_to_leaves(plan->righttree, sub_pos, fact, fattno);
+		return false;
+	}
+	if (IsA(plan, SeqScan) || IsA(plan, IndexScan) || IsA(plan, IndexOnlyScan) || IsA(plan, BitmapHeapScan))
+	{
+		Expr	   *expr = fact_key_filter_expr(fact, fattno, tle->expr);
+
+		if (expr == NULL)
+			return false;
+		plan->qual = lappend(plan->qual, expr);
+		return true;
+	}
+	if (plan->lefttree != NULL && find_expr_in_tlist(plan->lefttree->targetlist, tle->expr, &sub_pos))
+		return push_key_filter_to_leaves(plan->lefttree, sub_pos, fact, fattno);
+	return false;
+}
+
+static AttrNumber
+fact_table_attno(Oid fact_oid, int fatt)
+{
+	if (fatt <= 0 || !OidIsValid(fact_oid))
+		return InvalidAttrNumber;
+	if (get_rel_relkind(fact_oid) == RELKIND_INDEX)
+	{
+		Relation	idx = index_open(fact_oid, NoLock);
+		AttrNumber	att = InvalidAttrNumber;
+
+		if (fatt <= idx->rd_index->indnatts)
+			att = idx->rd_index->indkey.values[fatt - 1];
+		index_close(idx, NoLock);
+		return att > 0 ? att : InvalidAttrNumber;
+	}
+	return (AttrNumber) fatt;
+}
+
+void
+sift_agg_dim_keys_filter(PlannerInfo *root, Oid fact_oid, const SiftAggExt *x, List *custom_plans)
+{
+	const RelOptInfo *fact = find_fact_rel(root, fact_oid);
+	ListCell   *lc;
+	int			d = 0;
+
+	if (fact == NULL)
+		return;
+	foreach(lc, custom_plans)
+	{
+		const SiftAggXDim *xd;
+		Plan	   *plan = lfirst(lc);
+
+		if (d >= x->ndims)
+			break;
+		xd = &x->dim[d++];
+		if ((xd->mode != SAGG_J_SEMI_EQUI && xd->mode != SAGG_J_INNER_EQUI) || xd->probed)
+			continue;
+		for (int k = 0; k < xd->nkeys; k++)
+		{
+			AttrNumber	fatt;
+
+			if (xd->fsrc[k] != SAGG_SRC_ATTR || xd->kx[k] != 0 || (xd->null_safe & (1u << k)) != 0)
+				continue;
+			fatt = fact_table_attno(fact_oid, xd->fatt[k]);
+			if (!AttributeNumberIsValid(fatt))
+				continue;
+			push_key_filter_to_leaves(plan, xd->kcol[k], fact, fatt);
+		}
 	}
 }

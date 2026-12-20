@@ -17,6 +17,7 @@
 
 #include "agg/star/star.h"
 
+struct SiftAggExt;
 struct SiftAggJoinShape;
 
 /*
@@ -37,5 +38,8 @@ extern void sift_agg_dim_keys_join(PlannerInfo *root, struct SiftAggJoinShape *s
 
 /* the initplans of the keys that the plans of the dimensions of a node read (sift_agg_dim_keys_join), made when the node is planned */
 extern void sift_agg_dim_keys_plan(PlannerInfo *root, const List *dim_paths);
+
+/* filter semi-join dim child plans by constant = / = ANY restrictions on the matching fact key */
+extern void sift_agg_dim_keys_filter(PlannerInfo *root, Oid fact_oid, const struct SiftAggExt *x, List *custom_plans);
 
 #endif							/* SIFT_AGG_DIM_KEYS_H */
