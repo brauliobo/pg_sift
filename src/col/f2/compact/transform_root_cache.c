@@ -8,6 +8,7 @@
 #include "core/cachebudget.h"
 #include "core/cache_lru.h"
 #include "core/f2/meta.h"
+#include "core/memtrack.h"
 #include "core/page_io.h"
 
 #ifdef SIFT_TESTING
@@ -426,6 +427,8 @@ sift_transform_read_root(Relation rel, SiftTransformRootView *out)
 	SiftColMetaPageData meta = sift_col_meta_read(rel);
 	SiftManifestScopeRef ref = {0};
 	bool		found_ref = false;
+	MemoryContext caller = CurrentMemoryContext;
+	MemoryContext part_cx;
 	SiftPart   *part;
 	SiftExtent *ext;
 	int			next = 0;
@@ -438,19 +441,17 @@ sift_transform_read_root(Relation rel, SiftTransformRootView *out)
 		return true;
 	if (!found_ref)
 		return false;
+	part_cx = sift_mem_allocset_create(caller, "sift transform root part");
+	MemoryContextSwitchTo(part_cx);
 	part = sift_part_open(rel, ref.header_blk, ref.meta_gen, 0);
 	raw = sift_part_read_section(rel, part, SEC_TRANSFORM_EVENT, &len);
+	ext = sift_part_blocks(part, &next);
+	MemoryContextSwitchTo(caller);
 #ifdef SIFT_TESTING
 	sift_xform_test_root_reads++;
 #endif
-	if (raw == NULL)
-		return false;
-	ext = sift_part_blocks(part, &next);
-	ok = sift_transform_root_cache_install(rel, meta.scope_dir_gen, meta.scope_dir_blk,
-										   &ref, raw, len, ext, next, out);
-	pfree(raw);
-	if (ext != NULL)
-		pfree(ext);
+	ok = sift_transform_root_cache_install(rel, meta.scope_dir_gen, meta.scope_dir_blk, &ref, raw, len, ext, next, out);
+	MemoryContextDelete(part_cx);
 	return ok;
 }
 

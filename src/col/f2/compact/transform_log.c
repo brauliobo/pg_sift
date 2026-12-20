@@ -136,10 +136,24 @@ parse_corr_bytes(Relation rel, uint64 gen, void *raw, uint64 len, SiftTransformE
 	out->corr_backing = raw;
 }
 
+static void *
+event_section(Relation rel, const SiftPart *part, uint16 tag, const char *name, MemoryContext cx, uint64 *len)
+{
+	const SiftSecDirEntry *sec = sift_part_section(part, tag);
+
+	if (sec == NULL)
+		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The transformation event part is missing %s.", name);
+	*len = sift_part_section_length(rel, part, sec);
+	return sift_part_read_section_kept(rel, part, sec, 0, *len, cx);
+}
+
+/* The view holds only the sections it parses: the part is opened in a context of its own, so a walk of the log keeps no part per event */
 bool
 sift_transform_read_event(Relation rel, const SiftTransformDirEntry *e, bool load_corrs,
 						  SiftTransformEventView *out)
 {
+	MemoryContext view_cx = CurrentMemoryContext;
+	MemoryContext part_cx;
 	SiftPart   *part;
 	uint64		len = 0;
 	void	   *raw;
@@ -147,20 +161,18 @@ sift_transform_read_event(Relation rel, const SiftTransformDirEntry *e, bool loa
 	memset(out, 0, sizeof(*out));
 	if (e == NULL || !BlockNumberIsValid(e->header_blk))
 		return false;
+	part_cx = sift_mem_allocset_create(view_cx, "sift transform event part");
+	MemoryContextSwitchTo(part_cx);
 	part = sift_part_open(rel, e->header_blk, e->event_gen, 0);
-	raw = sift_part_read_section(rel, part, SEC_TRANSFORM_EVENT, &len);
-	if (raw == NULL)
-		SIFT_SEG_CORRUPT(rel, e->event_gen, "The transformation event part is missing SEC_TRANSFORM_EVENT.");
+	raw = event_section(rel, part, SEC_TRANSFORM_EVENT, "SEC_TRANSFORM_EVENT", view_cx, &len);
 	parse_event_bytes(rel, e->event_gen, raw, len, out);
 	if (load_corrs && out->hdr.ncorrections > 0)
 	{
-		uint64		clen = 0;
-		void	   *craw = sift_part_read_section(rel, part, SEC_TRANSFORM_CORRECTIONS, &clen);
-
-		if (craw == NULL)
-			SIFT_SEG_CORRUPT(rel, e->event_gen, "The transformation event part is missing SEC_TRANSFORM_CORRECTIONS.");
-		parse_corr_bytes(rel, e->event_gen, craw, clen, out);
+		raw = event_section(rel, part, SEC_TRANSFORM_CORRECTIONS, "SEC_TRANSFORM_CORRECTIONS", view_cx, &len);
+		parse_corr_bytes(rel, e->event_gen, raw, len, out);
 	}
+	MemoryContextSwitchTo(view_cx);
+	MemoryContextDelete(part_cx);
 	return true;
 }
 
@@ -838,7 +850,6 @@ sift_transform_verify(Relation rel, const SiftPart *root_part)
 	uint64		len = 0;
 	void	   *raw;
 	SiftTransformRootView rv;
-	MemoryContext cx;
 
 	if (sift_part_section(root_part, SEC_TRANSFORM_EVENT) == NULL)
 		return;
@@ -849,19 +860,14 @@ sift_transform_verify(Relation rel, const SiftPart *root_part)
 			pfree(raw);
 		return;
 	}
-	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift transform verify");
 	for (uint32 i = 0; i < rv.dir_hdr.ndir; i++)
 	{
-		MemoryContext prev = MemoryContextSwitchTo(cx);
 		SiftTransformEventView ev;
 
 		CHECK_FOR_INTERRUPTS();
 		if (sift_transform_read_event(rel, &rv.dir[i], true, &ev))
 			sift_transform_event_free(&ev);
-		MemoryContextSwitchTo(prev);
-		MemoryContextReset(cx);
 	}
-	MemoryContextDelete(cx);
 	sift_transform_root_free(&rv);
 }
 
