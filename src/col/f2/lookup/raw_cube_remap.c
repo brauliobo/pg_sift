@@ -211,6 +211,23 @@ sift_raw_cube_map_build(const SiftPreaggCubeDesc *out_cd, const SiftDerivedListH
 }
 
 static bool
+cube_has_lookup_out_dim(const SiftPreaggCubeDesc *cd, int base_ncols, int n_out)
+{
+	SIFT_FIXED_WALK(dims, cd->ndims);
+
+	for (int d = 0; d < cd->ndims; d++)
+	{
+		uint16		leaf = cd->dim_leaf[d];
+
+		SIFT_WALK_STEP(dims);
+		if ((leaf >= base_ncols && leaf < base_ncols + n_out) ||
+			(leaf >= SIFT_DERIVED_LEAF_BASE && leaf < SIFT_DERIVED_LEAF(n_out)))
+			return true;
+	}
+	return false;
+}
+
+static bool
 merge_cell_raw(const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *out, const SiftPreaggGroupHdr *in)
 {
 	if (cd->flags & SIFT_PCUBE_PER_FACT)
@@ -361,6 +378,47 @@ sift_lookup_raw_remap_granule(SiftPreaggBuild *out_pa,
 		{
 			ok = false;
 			break;
+		}
+		if (!cube_has_lookup_out_dim(out_cd, out_pa->plan.ncols - src->hdr.n_out, src->hdr.n_out))
+		{
+			const SiftPreaggPart *spa = src->preagg;
+			const SiftPreaggCubeDesc *scd;
+			SiftPreaggGran gran = {0};
+
+			if (spa == NULL || src->source == NULL || k >= spa->hdr.ncubes || g >= spa->hdr.ngranules)
+			{
+				ok = false;
+				break;
+			}
+			scd = &spa->cube[k];
+			if (scd->ndims != out_cd->ndims ||
+				sift_pag_cell_size(scd) != sift_pag_cell_size(out_cd) ||
+				!sift_raw_cube_same_payload(out_cd, scd))
+			{
+				ok = false;
+				break;
+			}
+			{
+				SIFT_FIXED_WALK(dims, out_cd->ndims);
+
+				for (int d = 0; d < out_cd->ndims; d++)
+				{
+					SIFT_WALK_STEP(dims);
+					if (scd->dim_kind[d] != out_cd->dim_kind[d] ||
+						scd->dim_leaf[d] != out_cd->dim_leaf[d])
+					{
+						ok = false;
+						break;
+					}
+				}
+			}
+			if (!ok)
+				break;
+			sift_preagg_gran_read(src->source, spa, k, g, &gran);
+			out_cells[k] = gran.cells;
+			out_ncells[k] = gran.ncells;
+			out_flags[k] = scd->flags & SIFT_PCUBE_NULL_GROUPS;
+			continue;
 		}
 		rk = match_raw_cube(out_cd, &src->hdr, out_pa->plan.ncols - src->hdr.n_out, rpa, &m);
 		if (rk < 0)

@@ -2629,7 +2629,8 @@ col/f2/lookup/raw_cube.c	allocate loop*3	sift_lookup_raw_begin
 col/f2/lookup/raw_cube.c	allocate*6 loop*4	sift_lookup_raw_add
 col/f2/lookup/raw_cube.c	callback	lookup_dkey_hash
 col/f2/lookup/raw_cube.c	loop	sift_lookup_dict_decode sift_lookup_raw_cell_cmp sift_lookup_raw_decode sift_lookup_raw_eligible sift_lookup_raw_finish
-col/f2/lookup/raw_cube_remap.c	allocate*8 loop*7	sift_lookup_raw_remap_granule
+col/f2/lookup/raw_cube_remap.c	allocate*8 loop*8	sift_lookup_raw_remap_granule
+col/f2/lookup/raw_cube_remap.c	loop	cube_has_lookup_out_dim
 col/f2/lookup/raw_cube_remap.c	loop	sift_raw_cube_same_payload
 col/f2/lookup/raw_cube_remap.c	loop*2	sift_derived_list_matches_plan sift_raw_cube_map_build
 col/f2/lookup/raw_cube_remap.c	loop*4	match_raw_cube

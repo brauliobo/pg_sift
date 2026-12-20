@@ -512,7 +512,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 				images = sift_preagg_images_begin(input.local_dicts, spec->plan.ncols, dicts);
 		}
 		lookup = has_lookup ? sift_derived_list_begin_on_view(&spec->lookup, &spec->plan, stop - start,
-			build->lookup_view, by_granule || part_partials, by_granule, budget.cap) : NULL;
+			build->lookup_view, by_granule || part_partials, by_granule || part_partials, budget.cap) : NULL;
 		stream = !by_granule && !has_lookup && !part_partials ?
 			sift_preagg_stream_begin(&spec->plan, &budget, images == NULL ? &runs : NULL) : NULL;
 		pa = has_lookup || stream != NULL ? NULL : sift_preagg_v2_begin(&spec->plan, batch ? Min(stop - start, 16) : stop - start, &budget);
