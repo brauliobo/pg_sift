@@ -177,6 +177,7 @@ shared_try_whole_part(void *arg, const SiftF2GranOffer *o)
 	int			first_ok = -1;
 	bool		same_cov = true;
 	bool		any_partial = false;
+	bool		any_data_rej = false;
 
 	if (sh->bailed_all)
 		return false;
@@ -197,13 +198,14 @@ shared_try_whole_part(void *arg, const SiftF2GranOffer *o)
 		else
 		{
 			all_ok = false;
-			if (sh->cov != NULL && sh->allow_bail_all && sh->ctxs[i].gran_data_rejected &&
-				!sh->cov->any_covered)
-			{
-				sh->bailed_all = true;
-				return false;
-			}
+			if (sh->ctxs[i].gran_data_rejected)
+				any_data_rej = true;
 		}
+	}
+	if (first_ok < 0 && any_data_rej && sh->cov != NULL && sh->allow_bail_all && !sh->cov->any_covered)
+	{
+		sh->bailed_all = true;
+		return false;
 	}
 	two_preagg_shared_flush_all(sh);
 	if (sh->deferred_stream && first_ok >= 0)
@@ -234,6 +236,7 @@ shared_try_granule(void *arg, const SiftF2GranOffer *o)
 				first_ok = -1;
 	bool		same_cov = true;
 	bool		any_partial = false;
+	bool		any_data_rej = false;
 
 	two_preagg_shared_reset_cache(sh);
 	for (int i = 0; i < sh->narms; i++)
@@ -259,18 +262,19 @@ shared_try_granule(void *arg, const SiftF2GranOffer *o)
 				same_cov = false;
 			any_partial |= sh->ctxs[i].gran_partial;
 		}
-		else if (sh->cov != NULL && sh->allow_bail_all && sh->ctxs[i].gran_data_rejected &&
-				 !sh->cov->any_covered)
-		{
-			sh->bailed_all = true;
-			return false;
-		}
+		else if (sh->ctxs[i].gran_data_rejected)
+			any_data_rej = true;
 		if (i == sh->lead_idx)
 			lead_ok = ok;
 		else if (ok)
 			two_preagg_gran_set_add(sh->served[i], o);
 		else
 			sh->missed[i] = true;
+	}
+	if (n_ok == 0 && any_data_rej && sh->cov != NULL && sh->allow_bail_all && !sh->cov->any_covered)
+	{
+		sh->bailed_all = true;
+		return false;
 	}
 	if (sh->deferred_stream)
 	{

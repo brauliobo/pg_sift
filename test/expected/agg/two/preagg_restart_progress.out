@@ -498,12 +498,12 @@ ORDER BY stage;
 ------------------------+-----------+-----------+--------------+----------+-------------+---------+------------
  1_clean                | t         | t         | t            |        0 |           3 | f       | t
  1_clean_async          | t         | t         | t            |        0 |           3 | f       | t
- 2_stale_only           | t         | t         | t            |        3 |           0 | t       | f
- 2_stale_only_async     | t         | t         | t            |        3 |           0 | t       | f
- 3a_l0_jan_stale        | t         | t         | t            |        3 |           0 | t       | f
- 3a_l0_jan_stale_async  | t         | t         | t            |        3 |           0 | t       | f
- 3b_l0_both_stale       | t         | t         | t            |        3 |           0 | t       | f
- 3b_l0_both_stale_async | t         | t         | t            |        3 |           0 | t       | f
+ 2_stale_only           | t         | t         | t            |        0 |           1 | t       | t
+ 2_stale_only_async     | t         | t         | t            |        0 |           1 | t       | t
+ 3a_l0_jan_stale        | t         | t         | t            |        0 |           1 | t       | t
+ 3a_l0_jan_stale_async  | t         | t         | t            |        0 |           1 | t       | t
+ 3b_l0_both_stale       | t         | t         | t            |        0 |           1 | t       | t
+ 3b_l0_both_stale_async | t         | t         | t            |        0 |           1 | t       | t
  4a_mix_rej0            | t         | t         | t            |        2 |           0 | t       | f
  4a_mix_rej0_async      | t         | t         | t            |        2 |           0 | t       | f
  4b_mix_rej3            | t         | t         | t            |        2 |           2 | t       | t
