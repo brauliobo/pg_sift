@@ -22,6 +22,7 @@
 #include "col/f2/compact/hybrid_encode.c"
 #include "col/f2/compact/hybrid_splice.c"
 #include "col/f2/preagg/v2_read.c"
+#include "col/f2/preagg/v2_join.c"
 #include "col/hll.h"
 
 int64_t		sift_limit_eff[SIFT_LIM_COUNT];

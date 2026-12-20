@@ -17,7 +17,7 @@
 #define CORRUPT(rel, part, what) SIFT_SEG_CORRUPT(rel, (part)->hdr.part_gen, "The pre-aggregate section of a part is damaged: %s.", what)
 
 static inline bool
-sec_within(uint64 base, uint64 off, uint64 len, uint64 slen)
+join_sec_within(uint64 base, uint64 off, uint64 len, uint64 slen)
 {
 	return base <= slen && sift_range_within(off, len, slen - base);
 }
@@ -45,7 +45,7 @@ sift_preagg_copy_sketches(const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *grou
 
 		if (ref->len == 0)
 			continue;
-		if (hdr->dist_off == 0 || !sec_within(hdr->dist_off, off, ref->len, len))
+		if (hdr->dist_off == 0 || !join_sec_within(hdr->dist_off, off, ref->len, len))
 			return false;
 		ref->off = (uint32) data->len;
 		sift_part_buf_append(data, sec + hdr->dist_off + off, ref->len);
@@ -82,7 +82,7 @@ copy_cells(Relation rel, const SiftPart *part, const char *sec, uint64 slen, Sif
 
 			if (ref[d].len == 0)
 				continue;
-			if (hdr->dist_off == 0 || !sec_within(hdr->dist_off, off, ref[d].len, slen))
+			if (hdr->dist_off == 0 || !join_sec_within(hdr->dist_off, off, ref[d].len, slen))
 				CORRUPT(rel, part, "a set of distinct values");
 			ref[d].off = (uint32) dist->len;
 			sift_part_buf_append(dist, sec + hdr->dist_off + off, ref[d].len);

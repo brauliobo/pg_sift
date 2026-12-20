@@ -141,7 +141,7 @@ LIB_agg/cost/card_int_range = agg/cost/card_est.c col/f2/mstats.c col/kll.c col/
 LIB_col/f2/compact/hybrid_dict = core/par/arena.c $(CODEC_SRC) col/granule/enc.c col/granule/enc_alp.c col/granule/enc_frame.c col/granule/put.c col/granule/enc_str.c col/granule/promo.c col/granule/promo_prefix.c col/granule/tid.c col/granule/granule.c col/granule/dec.c col/granule/dec_alprd.c col/granule/dec_alp.c col/granule/dec_fsst.c col/granule/dec_a.c col/granule/codes.c col/granule/point_decode.c col/granule/vec.c col/f2/view.c col/granule/cfilt/str_simd.c col/like/simd.c col/like/x86.c col/like/neon.c core/errctx.c
 FX_col/f2/compact/hybrid_dict = $(CPU)
 
-LIB_col/f2/compact/hybrid_splice = $(PREAGG_BUILD) col/f2/key/enc.c col/f2/key/marks.c col/f2/aux_budget.c col/f2/stats.c col/granule/enc_str.c core/par/arena.c col/f2/mstats.c core/errctx.c
+LIB_col/f2/compact/hybrid_splice = $(filter-out col/f2/preagg/v2_join.c,$(PREAGG_BUILD)) col/f2/key/enc.c col/f2/key/marks.c col/f2/aux_budget.c col/f2/stats.c col/granule/enc_str.c core/par/arena.c col/f2/mstats.c core/errctx.c
 LIB_col/f2/compact/hybrid_inputs = col/f2/compact/outputs.c col/f2/key/enc.c col/f2/key/marks.c col/f2/meta.c col/f2/part/format.c col/f2/preagg/decl.c core/f2/manifest/tree_io.c
 LIB_col/f2/compact/plan = col/f2/compact/ranges.c col/f2/compact/outputs.c col/f2/key/marks.c col/f2/key_sig.c col/f2/part/read.c
 FX_col/f2/compact/plan = $(B)/col/f2/compact/plan_stubs.o
