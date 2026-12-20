@@ -26,7 +26,16 @@ sift_agg_lat_levels_walker(Node *n, SiftAggLatLevels *r)
 		r->deeper |= up > 2;
 		return false;
 	}
-	if (IsA(n, SubLink) || IsA(n, Aggref) || IsA(n, WindowFunc) || IsA(n, PlaceHolderVar))
+	if (IsA(n, PlaceHolderVar))
+	{
+		const PlaceHolderVar *phv = (const PlaceHolderVar *) n;
+
+		if (phv->phnullingrels == NULL && phv->phlevelsup == 1 && IsA(phv->phexpr, Var))
+			return sift_agg_lat_levels_walker((Node *) phv->phexpr, r);
+		r->deeper = true;
+		return false;
+	}
+	if (IsA(n, SubLink) || IsA(n, Aggref) || IsA(n, WindowFunc))
 	{
 		r->deeper = true;
 		return false;
@@ -50,6 +59,13 @@ sift_agg_lat_lift_columns(Node *n, SiftAggLatLift *l)
 
 	if (n == NULL)
 		return NULL;
+	if (IsA(n, PlaceHolderVar))
+	{
+		const PlaceHolderVar *phv = (const PlaceHolderVar *) n;
+
+		if (phv->phnullingrels == NULL && phv->phlevelsup == 1 && IsA(phv->phexpr, Var))
+			return sift_agg_lat_lift_columns((Node *) phv->phexpr, l);
+	}
 	if (!IsA(n, Var))
 		return expression_tree_mutator(n, sift_agg_lat_lift_columns, l);
 	v = copyObject((Var *) n);
