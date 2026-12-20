@@ -397,6 +397,7 @@ extern void sift_f2s_storage_cfg(const SiftScopeStorage *storage, const SiftF2St
 extern bool sift_f2s_delta_only(Relation base, Relation index, const SiftScopeMeta *meta, const SiftPlanSnapshot *plan);
 extern uint64 sift_f2s_named_rows(const SiftPlanSnapshot *plan, const SiftScopeMeta *m);
 extern Bitmapset *sift_f2s_index_attrs(Relation base, const SiftF2Store *store, const SiftF2ScopeCfg *cfg);
+extern Bitmapset *sift_f2s_route_attrs(Relation base, const SiftF2Store *store, const SiftF2ScopeCfg *cfg, bool with_time);
 extern bool sift_f2s_kept(const SiftF2Store *store, const SiftScopeSpec *sp, int leaf);
 extern void sift_f2s_cfg(Relation rel, const SiftF2Store *store, int ord, SiftF2ScopeCfg *sc);
 extern void sift_f2s_cfg_rings_of(SiftF2ScopeCfg *cfg, const SiftF2Store *store, const SiftScopeMeta *m);
@@ -611,6 +612,7 @@ extern SiftScopeReadiness sift_f2s_readiness(Relation rel, Snapshot snap);
 extern SiftScopeReadiness sift_f2_track_readiness(Relation index, Relation heap, Snapshot snap);
 /* Does no column delta of a partition of the manifest patch a column the summary of the scope reads */
 extern bool sift_f2s_cfg_deltas_clear(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg *cfg, const SiftF2ScopeLayout *layout, uint64 version);
+extern bool sift_f2s_route_deltas_clear(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg *cfg, bool with_time, uint64 version);
 extern bool sift_f2s_table_deltas_clear(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg *cfg);
 extern bool sift_f2s_deltas_clear(Relation rel, const SiftF2Store *store, int ord, uint64 version);
 extern SiftScopePairMap *sift_f2s_pairs(SiftF2ScopeParts *p);

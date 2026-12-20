@@ -504,11 +504,11 @@ route_mask(const SiftScopeStorage *storage, SiftF2Store *store, const SiftPlanSn
 	uint32		nchanged;
 
 	sift_f2s_storage_cfg(storage, store, ord, &cfg);
-	if (!(storage->summaries == rel ? sift_f2s_deltas_clear(rel, store, ord, plan->manifest_version) : sift_f2s_cfg_deltas_clear(rel, store, &cfg, NULL, plan->manifest_version)) ||
-		!sift_f2s_pair_edits(storage->summaries, ord, m, snap, a->keys, a->nkeys, a->km, &changed, &nchanged))
-		return false;
 	if (!span->all && !route_time_safe(rel, plan))
 		span = &all;
+	if (!sift_f2s_route_deltas_clear(rel, store, &cfg, !span->all, plan->manifest_version) ||
+		!sift_f2s_pair_edits(storage->summaries, ord, m, snap, a->keys, a->nkeys, a->km, &changed, &nchanged))
+		return false;
 	if (nchanged == 0)
 		sift_scope_rmask_build(m, a->keys, a->nkeys, NULL, 0, NULL, span, mask);
 	else
@@ -621,7 +621,7 @@ member_mask(const SiftScopeStorage *storage, SiftF2Store *store, const SiftPlanS
 
 	sift_f2s_storage_cfg(storage, store, ord, &cfg);
 	if ((m->pair_ckpt_v2.len == 0 && m->member_keys.len == 0) || (m->hdr.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_CODED_MEM)) || store->schema->cols[cfg.member_leaf].store != SIFT_COLS_INT ||
-		!(storage->summaries == rel ? sift_f2s_deltas_clear(rel, store, ord, plan->manifest_version) : sift_f2s_cfg_deltas_clear(rel, store, &cfg, NULL, plan->manifest_version)))
+		!sift_f2s_route_deltas_clear(rel, store, &cfg, false, plan->manifest_version))
 		return false;
 	sift_scope_route_members_keys(m, a->members, a->n, &keys, &nkeys, &multi, &keyless, &nkeyless);
 	if (nkeyless == 0)

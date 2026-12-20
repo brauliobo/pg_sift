@@ -137,6 +137,17 @@ sift_f2s_named_rows(const SiftPlanSnapshot *plan, const SiftScopeMeta *m)
 	return rows;
 }
 
+static uint64
+attrs_bloom(Bitmapset *attrs)
+{
+	uint64		bloom = 0;
+
+	for (int bit = -1; (bit = bms_next_member(attrs, bit)) >= 0;)
+		bloom |= sift_cd_att_bit(bit + FirstLowInvalidHeapAttributeNumber);
+	bms_free(attrs);
+	return bloom;
+}
+
 /* The columns the summary reads or may be asked to read, as the bloom of attributes a column delta page keeps */
 static uint64
 read_bloom(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg *sc, const SiftF2ScopeLayout *layout)
@@ -144,14 +155,7 @@ read_bloom(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg *sc, con
 	uint64		bloom = 0;
 
 	if (sc->owner != NULL)
-	{
-		Bitmapset *attrs = sift_f2s_index_attrs(rel, store, sc);
-
-		for (int bit = -1; (bit = bms_next_member(attrs, bit)) >= 0;)
-			bloom |= sift_cd_att_bit(bit + FirstLowInvalidHeapAttributeNumber);
-		bms_free(attrs);
-		return bloom;
-	}
+		return attrs_bloom(sift_f2s_index_attrs(rel, store, sc));
 	for (int l = 0; l < store->ncols; l++)
 		if (sift_f2s_is_table(store) ? l == sc->member_leaf || l == sc->time_leaf || sift_f2s_kept(store, sc->spec, l) || sift_f2s_map_reads(store, sc, l) || sift_f2s_list_reads(store, sc, l) : sift_f2s_reads_leaf(store, sc, layout, l))
 			bloom |= sift_cd_att_bit(sift_f2_delta_attnum(store, l));
@@ -220,6 +224,13 @@ sift_f2s_cfg_deltas_clear(Relation rel, const SiftF2Store *store, const SiftF2Sc
 {
 	SIFT_F2_GATE(SIFT_F2_GATE_SCOPE_DELTAS);
 	return deltas_clear(rel, version, read_bloom(rel, store, cfg, layout));
+}
+
+bool
+sift_f2s_route_deltas_clear(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg *cfg, bool with_time, uint64 version)
+{
+	SIFT_F2_GATE(SIFT_F2_GATE_SCOPE_DELTAS);
+	return deltas_clear(rel, version, attrs_bloom(sift_f2s_route_attrs(rel, store, cfg, with_time)));
 }
 
 bool

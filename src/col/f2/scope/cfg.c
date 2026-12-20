@@ -462,12 +462,9 @@ scope_index_reads_leaf(const SiftF2Store *store, const SiftF2ScopeCfg *cfg, int 
 	return !cfg->explicit_rings && cfg->time_leaf >= 0 && sift_f2s_ring_kind(d) != 0;
 }
 
-Bitmapset *
-sift_f2s_index_attrs(Relation base, const SiftF2Store *store, const SiftF2ScopeCfg *cfg)
+static Bitmapset *
+add_predicate_attrs(Relation base, const SiftF2Store *store, const SiftF2ScopeCfg *cfg, Bitmapset *attrs)
 {
-	sift_phase_visit(sift_resource_id(col_derived_inputs, scope_attrs_visits, count));
-	Bitmapset *attrs = NULL;
-
 	foreach_ptr(Var, var, pull_var_clause((Node *) cfg->predicate, 0))
 	{
 		const int leaf = sift_f2s_predicate_col(base, store, var->varattno);
@@ -476,6 +473,27 @@ sift_f2s_index_attrs(Relation base, const SiftF2Store *store, const SiftF2ScopeC
 		for (int k = 0; k < lanes; k++)
 			attrs = bms_add_member(attrs, sift_f2_delta_attnum(store, leaf + k) - FirstLowInvalidHeapAttributeNumber);
 	}
+	return attrs;
+}
+
+Bitmapset *
+sift_f2s_route_attrs(Relation base, const SiftF2Store *store, const SiftF2ScopeCfg *cfg, bool with_time)
+{
+	Bitmapset *attrs = add_predicate_attrs(base, store, cfg, NULL);
+
+	if (cfg->member_leaf >= 0)
+		attrs = bms_add_member(attrs, sift_f2_delta_attnum(store, cfg->member_leaf) - FirstLowInvalidHeapAttributeNumber);
+	if (with_time && cfg->time_leaf >= 0)
+		attrs = bms_add_member(attrs, sift_f2_delta_attnum(store, cfg->time_leaf) - FirstLowInvalidHeapAttributeNumber);
+	return attrs;
+}
+
+Bitmapset *
+sift_f2s_index_attrs(Relation base, const SiftF2Store *store, const SiftF2ScopeCfg *cfg)
+{
+	sift_phase_visit(sift_resource_id(col_derived_inputs, scope_attrs_visits, count));
+	Bitmapset *attrs = add_predicate_attrs(base, store, cfg, NULL);
+
 	for (int leaf = 0; leaf < store->ncols; leaf++)
 		if (scope_index_reads_leaf(store, cfg, leaf))
 			attrs = bms_add_member(attrs, sift_f2_delta_attnum(store, leaf) - FirstLowInvalidHeapAttributeNumber);
