@@ -12,7 +12,7 @@ if [[ ${SIFT_FORMAT:-2} == 1 || -z ${SIFT_TESTING:-} ]]; then
 	exit 0
 fi
 
-plan 5
+plan 6
 
 node_init lcb 1 "shared_preload_libraries = 'pg_sift'
 autovacuum = off
@@ -21,6 +21,7 @@ sift.async_maintenance = on
 sift.max_maint_workers = 1
 sift.maintenance_naptime = 200
 max_parallel_maintenance_workers = 0
+sift.test_phase_gate = 1000
 sift.test_limits = 'f2_granule_rows=64'"
 node_start lcb || bail "node start failed"
 
@@ -56,12 +57,21 @@ err=$(sql lcb "ALTER INDEX lcb_col SET (maintenance_cost_delay = 10)" 2>&1) || t
 check "ALTER INDEX reports lock_not_available while table is locked" \
 	grep -q "could not lock the table of index" <<<"$err"
 
-# Releasing the lock lets the queued slab_flush complete cleanly with zero failures.
+# Releasing the lock while holding SIFT_TEST_PHASE_MAINT_SLAB_SNAPSHOT pauses the
+# claimed slab_flush in flight so a re-enqueue sets s->rerun -> DONE && requeue.
+gate_id=$((1000 + $(phase SIFT_TEST_PHASE_MAINT_SLAB_SNAPSHOT)))
+tap_tx_hold lcb hold_gate "BEGIN; SELECT pg_advisory_lock($gate_id)"
 tap_tx_release hold_tbl
+gate_hit() {
+	[[ $(sql lcb "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND objid = $gate_id") -ge 1 ]]
+}
+check "slab_flush pauses at snapshot gate after releasing lock" wait_for gate_hit 15
+sql lcb "SELECT sift._test_maint_enqueue('lcb_col', 1)" >/dev/null
+tap_tx_release hold_gate
 lcb_drained() {
 	[[ $(sql lcb "SELECT count(*) FROM sift_internal.maint_queue() WHERE relation = 'lcb_col'::regclass AND job = 'slab_flush'") == 0 ]]
 }
-check "slab_flush completes promptly after releasing lock" wait_for lcb_drained 15
+check "slab_flush completes promptly after releasing gate" wait_for lcb_drained 15
 check "tracked index passes check cleanly after contention" \
 	test "$(sql lcb "SELECT count(*) FROM sift.check('lcb_col', true)")" -eq 0
 
