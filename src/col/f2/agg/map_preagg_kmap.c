@@ -778,6 +778,182 @@ inline_may_have_elem_cubes(const SiftF2GranOffer *o)
 	return true;
 }
 
+typedef struct MapDateSpan
+{
+	int32		lo;
+	int32		hi;
+	bool		want_month;
+} MapDateSpan;
+
+static bool
+map_find_date_span(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, int *lo_idx_out, int *hi_idx_out,
+				   int *date_leaf_out, SiftPreaggMonthDaySplit *split_out)
+{
+	int			lo_idx = -1;
+	int			hi_idx = -1;
+	int			date_leaf = -1;
+	int32		lo_day = 0;
+	int32		hi_day = 0;
+
+	if (m->range_dim >= 0 || m->u->ps.npred < 2 || list_length(m->stored) < 2 || o->schema == NULL)
+		return false;
+	for (int i = 0; i < m->u->ps.npred; i++)
+	{
+		const SiftColPred *p = &m->u->ps.pred[i];
+
+		if (p->col < 0 || p->nvals != 1 || p->vals == NULL || !sift_col_pred_is_bound(p))
+			continue;
+		if (o->schema->cols[p->col].type != SIFT_COLT_DATE)
+			continue;
+		if (date_leaf >= 0 && p->col != date_leaf)
+			return false;
+		date_leaf = p->col;
+		if (p->op == SIFT_COLOP_GE || p->op == SIFT_COLOP_GT)
+		{
+			if (lo_idx >= 0)
+				return false;
+			lo_idx = i;
+			lo_day = (int32) p->vals[0].v.i + (p->op == SIFT_COLOP_GT ? 1 : 0);
+		}
+		else
+		{
+			if (hi_idx >= 0)
+				return false;
+			hi_idx = i;
+			hi_day = (int32) p->vals[0].v.i - (p->op == SIFT_COLOP_LT ? 1 : 0);
+		}
+	}
+	if (lo_idx < 0 || hi_idx < 0)
+		return false;
+	if (!sift_agg_preagg_split_month_day(lo_day, hi_day, split_out))
+		return false;
+	if (!split_out->has_interior || split_out->nboundary <= 0)
+		return false;
+	*lo_idx_out = lo_idx;
+	*hi_idx_out = hi_idx;
+	*date_leaf_out = date_leaf;
+	return true;
+}
+
+static bool
+stored_is_month_for_leaf(const SiftAggMapPreagg *m, const SiftPreaggStored *stored, int date_leaf)
+{
+	const SiftPreaggCubeDesc *cd;
+	bool		has_month = false;
+	bool		has_day = false;
+
+	if (stored == NULL || stored->plan_layout.ncubes <= 0)
+		return false;
+	cd = &stored->plan_layout.cube[0];
+	for (int d = 0; d < cd->ndims; d++)
+	{
+		if (cd->dim_leaf[d] != date_leaf)
+			continue;
+		if (sift_agg_preagg_date_day_dim(cd->dim_kind[d]))
+			has_day = true;
+		else if (cd->dim_kind[d] == SIFT_PDIM_MONTH)
+			has_month = true;
+	}
+	return has_month && !has_day;
+}
+
+static bool
+stored_is_day_for_leaf(const SiftAggMapPreagg *m, const SiftPreaggStored *stored, int date_leaf)
+{
+	const SiftPreaggCubeDesc *cd;
+
+	if (stored == NULL || stored->plan_layout.ncubes <= 0)
+		return false;
+	cd = &stored->plan_layout.cube[0];
+	for (int d = 0; d < cd->ndims; d++)
+	{
+		if (cd->dim_leaf[d] == date_leaf && sift_agg_preagg_date_day_dim(cd->dim_kind[d]))
+			return true;
+	}
+	return false;
+}
+
+static bool
+map_try_combine_month_day(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
+						  MapPreaggTryFn try_fn, const char **miss_reason, bool *miss_fixable)
+{
+	int			lo_idx, hi_idx, date_leaf;
+	SiftPreaggMonthDaySplit split;
+	SiftPreaggStored *month_stored = NULL;
+	SiftPreaggStored *day_stored = NULL;
+	int			month_idx = -1;
+	int			day_idx = -1;
+	int			idx = 0;
+	const SiftDerivedRecord *month_rec;
+	const SiftDerivedRecord *day_rec;
+	SiftColPred *preds;
+	SiftColPred	orig_lo, orig_hi;
+	SiftColValue tmp_lo = {0};
+	SiftColValue tmp_hi = {0};
+	MapDateSpan	spans[3];
+	int			nspans = 0;
+	bool		ok = false;
+
+	if (!map_find_date_span(m, o, &lo_idx, &hi_idx, &date_leaf, &split))
+		return false;
+	foreach_ptr(SiftPreaggStored, stored, m->stored)
+	{
+		int			cur = idx++;
+
+		if (stored->rejected)
+			continue;
+		if (month_stored == NULL && stored_is_month_for_leaf(m, stored, date_leaf))
+		{
+			month_stored = stored;
+			month_idx = cur;
+		}
+		else if (day_stored == NULL && stored_is_day_for_leaf(m, stored, date_leaf))
+		{
+			day_stored = stored;
+			day_idx = cur;
+		}
+	}
+	if (month_stored == NULL || day_stored == NULL)
+		return false;
+	month_rec = sift_preagg_stored_elem_record(month_stored, o);
+	day_rec = sift_preagg_stored_elem_record(day_stored, o);
+	if (month_rec == NULL || day_rec == NULL)
+		return false;
+	spans[nspans++] = (MapDateSpan) {split.interior_lo, split.interior_hi, true};
+	for (int i = 0; i < split.nboundary; i++)
+		spans[nspans++] = (MapDateSpan) {split.boundary[i].lo, split.boundary[i].hi, false};
+
+	preds = (SiftColPred *) m->u->ps.pred;
+	orig_lo = preds[lo_idx];
+	orig_hi = preds[hi_idx];
+	preds[lo_idx].op = SIFT_COLOP_GE;
+	preds[lo_idx].vals = &tmp_lo;
+	preds[hi_idx].op = SIFT_COLOP_LE;
+	preds[hi_idx].vals = &tmp_hi;
+
+	ok = true;
+	for (int s = 0; s < nspans; s++)
+	{
+		SiftPreaggStored *st = spans[s].want_month ? month_stored : day_stored;
+		int			st_idx = spans[s].want_month ? month_idx : day_idx;
+		const SiftDerivedRecord *rec = spans[s].want_month ? month_rec : day_rec;
+
+		tmp_lo.v.i = spans[s].lo;
+		tmp_hi.v.i = spans[s].hi;
+		m->preds_checked = false;
+		if (!bind_payload_cb(m, o, st, st_idx, rec, NULL) ||
+			!try_fn(m, o, miss_reason, miss_fixable))
+		{
+			ok = false;
+			break;
+		}
+	}
+
+	preds[lo_idx] = orig_lo;
+	preds[hi_idx] = orig_hi;
+	return ok;
+}
+
 bool
 sift_agg_map_bind_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 						  MapPreaggTryFn try_fn, const char **miss_reason, bool *miss_fixable)
@@ -794,6 +970,8 @@ sift_agg_map_bind_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 		return (m->pb.usable = false);
 	if (o->phys == NULL && m->stored != NIL)
 	{
+		if (map_try_combine_month_day(m, o, try_fn, miss_reason, miss_fixable))
+			return true;
 		const uint64 prev_mask = m->stored_rejected_mask | m->part_rejected_mask;
 		const bool	fast_tried = m->bound && m->pb.usable && m->pb.stored != NULL &&
 			!m->pb.stored->rejected && sift_agg_map_stored_plan_preds_ok(m, o, m->pb.stored);

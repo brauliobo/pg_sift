@@ -14,6 +14,44 @@
 #include "core/zoneoff.h"
 
 bool
+sift_agg_preagg_split_month_day(int32 lo, int32 hi, SiftPreaggMonthDaySplit *out)
+{
+	int32		m_lo;
+	int32		m_hi;
+	int32		m_lo_start;
+	int32		m_hi_end;
+	int32		first_full;
+	int32		last_full;
+
+	*out = (SiftPreaggMonthDaySplit) {0};
+	if (lo > hi || lo < SIFT_PAG_MONTH_DAY_MIN || hi > SIFT_PAG_MONTH_DAY_MAX)
+		return false;
+	m_lo = sift_pag_date_month(lo);
+	m_hi = sift_pag_date_month(hi);
+	m_lo_start = sift_pag_month_first_day(m_lo);
+	m_hi_end = sift_pag_month_first_day(m_hi + 1) - 1;
+	first_full = (lo == m_lo_start) ? m_lo : m_lo + 1;
+	last_full = (hi == m_hi_end) ? m_hi : m_hi - 1;
+	if (first_full <= last_full)
+	{
+		out->has_interior = true;
+		out->first_month = first_full;
+		out->last_month = last_full;
+		out->interior_lo = sift_pag_month_first_day(first_full);
+		out->interior_hi = sift_pag_month_first_day(last_full + 1) - 1;
+		if (lo < out->interior_lo)
+			out->boundary[out->nboundary++] = (SiftPreaggDateSpan) {lo, out->interior_lo - 1};
+		if (hi > out->interior_hi)
+			out->boundary[out->nboundary++] = (SiftPreaggDateSpan) {out->interior_hi + 1, hi};
+	}
+	else
+	{
+		out->boundary[out->nboundary++] = (SiftPreaggDateSpan) {lo, hi};
+	}
+	return true;
+}
+
+bool
 sift_agg_preagg_partial_months(const SiftF2GranOffer *o, MemoryContext pcx,
 							   const SiftPreaggCubeDesc *cd, const SiftColPred *preds, int npred,
 							   const int *pred_dim, const SiftStarDim *rdim, int range_leaf,

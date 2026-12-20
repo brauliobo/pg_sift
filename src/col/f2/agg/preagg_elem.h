@@ -85,6 +85,23 @@ typedef enum SiftPreaggPredPass
 	SIFT_PPASS_PARTIAL_MONTH
 } SiftPreaggPredPass;
 
+typedef struct SiftPreaggDateSpan
+{
+	int32		lo;
+	int32		hi;
+} SiftPreaggDateSpan;
+
+typedef struct SiftPreaggMonthDaySplit
+{
+	bool		has_interior;
+	int32		first_month;
+	int32		last_month;
+	int32		interior_lo;
+	int32		interior_hi;
+	int			nboundary;
+	SiftPreaggDateSpan boundary[2];
+} SiftPreaggMonthDaySplit;
+
 typedef struct SiftPreaggMonthPlan
 {
 	bool		partial;
@@ -94,6 +111,8 @@ typedef struct SiftPreaggMonthPlan
 	int			nmonths;
 	int32	   *months;
 } SiftPreaggMonthPlan;
+
+extern bool sift_agg_preagg_split_month_day(int32 lo, int32 hi, SiftPreaggMonthDaySplit *out);
 
 /* preagg_elem.c: predicate binding & per-cell evaluation on cube dimensions (including SIFT_PDIM_MONTH) */
 extern bool sift_agg_preagg_pred_on_dim(const SiftColDef *d, const SiftColPred *p, SiftPreaggDimKind kind);
