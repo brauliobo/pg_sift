@@ -45,6 +45,12 @@ check "worker attempts slab_flush and backs off while table is locked" wait_for 
 check "slab_flush remains queued while table is locked" \
 	test "$(sql lcb "SELECT count(*) FROM sift_internal.maint_queue() WHERE relation = 'lcb_col'::regclass AND job = 'slab_flush'")" -ge 1
 
+# With relation_yielded recorded for lcb_col, a P2 step hits the throttled/deferred pacer path (ms < 0 fallback).
+sql lcb "SELECT sift._test_maint_step_spent(2, 8, 1048576, 'lcb_col'::regclass::oid)" >/dev/null
+# Re-enqueue while backed off (not_before > now, failures = 0) and queue a P2 compact_l1 job.
+sql lcb "SELECT sift._test_maint_enqueue('lcb_col', 1)" >/dev/null
+sql lcb "SELECT sift._test_maint_enqueue('lcb_col', 3)" >/dev/null
+
 # ALTER INDEX on a tracked index locks its heap briefly without waiting forever.
 err=$(sql lcb "ALTER INDEX lcb_col SET (maintenance_cost_delay = 10)" 2>&1) || true
 check "ALTER INDEX reports lock_not_available while table is locked" \
