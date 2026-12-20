@@ -10,16 +10,21 @@
 #include "nodes/value.h"
 #include "port/atomics.h"
 #include "utils/memutils.h"
+#include "utils/snapmgr.h"
 
 #include "core/shm/dsmreg.h"
 #include "col/f2/store/ops_int.h"
 #include "col/f2/cache.h"
 #include "col/f2/f2.h"
+#include "col/f2/l0/slab.h"
 #include "col/f2/l0/stage.h"
 #include "col/f2/part/pin_scan.h"
+#include "col/f2/rowbuf/rowbuf.h"
 #include "col/f2/store/jsonb_path.h"
 #include "col/f2/store/store.h"
+#include "core/memtrack.h"
 #include "core/ring.h"
+#include "table/f2/col_delta/col_delta.h"
 
 #define JPATH_MASK_WORDS	8
 #define JPATH_MAX_LEAF		(JPATH_MASK_WORDS * 64)
@@ -113,6 +118,11 @@ jpath_make_key(Relation rel, bool is_table, const SiftF2Store *store, const Sift
 	}
 	for (int p = 0; p < plan->npartitions; p++)
 	{
+		if (BlockNumberIsValid(plan->tails[p].l0_head) || plan->tails[p].has_col_delta)
+			return false;
+		for (int j = 0; j < plan->partlists[p].nparts; j++)
+			if (BlockNumberIsValid(plan->partlists[p].parts[j].col_delta_blk))
+				return false;
 		if (plan->partlists[p].nparts > 0 && first_blk == InvalidBlockNumber)
 		{
 			first_gen = plan->partlists[p].parts[0].part_gen;
@@ -436,11 +446,93 @@ part_float8_paths_bounded(Relation rel, SiftF2Store *store, const SiftPartDesc *
 	return bounded;
 }
 
+static uint64
+paths_att_bloom(const SiftColSchema *schema, bool is_table, const Bitmapset *paths)
+{
+	uint64		bloom = 0;
+
+	for (int leaf = bms_next_member(paths, -1); leaf >= 0; leaf = bms_next_member(paths, leaf))
+	{
+		bloom |= sift_cd_att_bit((AttrNumber) (leaf + 1));
+		if (!is_table && leaf < schema->ncols && schema->cols[leaf].parent >= 0)
+			bloom |= sift_cd_att_bit((AttrNumber) (schema->cols[leaf].parent + 1));
+	}
+	return bloom;
+}
+
+static bool
+part_col_delta_misses(Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tv,
+					  const SiftPartDesc *d, uint64 manifest_ver, uint64 att_bloom)
+{
+	SiftTblVis	vis = {.snap = SnapshotAny};
+	uint64		dirty;
+
+	if (!BlockNumberIsValid(d->col_delta_blk))
+		return true;
+	dirty = sift_col_delta_part_att_bloom(rel, e, tv, d, &vis, manifest_ver, att_bloom);
+	return (dirty & att_bloom) == 0;
+}
+
+static bool
+col_tags_exact(const SiftRowBuf *rb, int leaf, int strict_leaf)
+{
+	uint32 n;
+
+	if (rb->tag == NULL || rb->tag[leaf] == NULL)
+		return true;
+	n = sift_rowbuf_is_child(rb, leaf) ?
+		rb->estart[rb->parent[leaf]][rb->n] : (uint32) rb->n;
+	for (uint32 r = 0; r < n; r++)
+	{
+		uint8 tag = rb->tag[leaf][r];
+
+		if (!(leaf == strict_leaf ? tag == 0 : sift_f2_path_tag_exact(tag)))
+			return false;
+	}
+	return true;
+}
+
+static bool
+l0_paths_exact(Relation rel, const SiftF2Store *store, const SiftPartitionEntry *e,
+			   BlockNumber l0_head, const Bitmapset *paths, int strict_leaf)
+{
+	const SiftPartSpec *spec = &store->spec;
+	int			ncols = spec->ncols;
+	bool	   *want = palloc0(ncols * sizeof(bool));
+	SiftRowBuf *rb;
+	Size		budget = sift_mem_budget_bytes(SIFT_BUDGET_WORK_MEM, 1, 1);
+	Size		rb_bytes;
+	bool		exact = true;
+
+	for (int leaf = bms_next_member(paths, -1); leaf >= 0; leaf = bms_next_member(paths, leaf))
+	{
+		if (leaf < 0 || leaf >= ncols)
+		{
+			pfree(want);
+			return false;
+		}
+		want[leaf] = true;
+	}
+	rb = sift_rowbuf_new(spec);
+	sift_l0_slab_read_cols(rel, e->part_id, l0_head, rb, spec, GetActiveSnapshot(), want);
+	rb_bytes = rb->mem_bytes;
+	if (rb_bytes > budget)
+		exact = false;
+	for (int leaf = bms_next_member(paths, -1); exact && leaf >= 0; leaf = bms_next_member(paths, leaf))
+		exact = col_tags_exact(rb, leaf, strict_leaf);
+	sift_rowbuf_free(rb);
+	sift_mem_release_os(rb_bytes);
+	pfree(want);
+	return exact;
+}
+
 static bool
 sealed_paths(Relation rel, bool is_table, const Bitmapset *paths, const double *limit, int strict_leaf)
 {
 	SiftF2Store *store;
 	const SiftPlanSnapshot *plan;
+	const SiftColSchema *schema;
+	uint64		att_bloom = 0;
 	JpathKey	key;
 	bool		cacheable;
 	bool		covered;
@@ -461,6 +553,9 @@ sealed_paths(Relation rel, bool is_table, const Bitmapset *paths, const double *
 			return covered;
 		}
 	}
+	schema = store != NULL ? store->schema : sift_col_rel(rel)->schema;
+	if (limit == NULL)
+		att_bloom = paths_att_bloom(schema, is_table, paths);
 	cx = AllocSetContextCreate(CurrentMemoryContext, "sift sealed paths", ALLOCSET_SMALL_SIZES);
 	covered = true;
 	for (int p = 0; covered && p < plan->npartitions; p++)
@@ -468,14 +563,32 @@ sealed_paths(Relation rel, bool is_table, const Bitmapset *paths, const double *
 		const SiftPartitionEntry *e = &plan->partitions[p];
 
 		CHECK_FOR_INTERRUPTS();
-		covered = !BlockNumberIsValid(plan->tails[p].l0_head) && (limit == NULL || !plan->tails[p].has_col_delta);
+		if (BlockNumberIsValid(plan->tails[p].l0_head))
+		{
+			if (limit != NULL)
+				covered = false;
+			else
+			{
+				MemoryContext old = MemoryContextSwitchTo(cx);
+
+				if (store == NULL)
+					store = sift_f2_store_open(rel);
+				covered = l0_paths_exact(rel, store, e, plan->tails[p].l0_head, paths, strict_leaf);
+				MemoryContextSwitchTo(old);
+				MemoryContextReset(cx);
+			}
+		}
+		else if (limit != NULL && plan->tails[p].has_col_delta)
+			covered = false;
 		for (int j = 0; covered && j < plan->partlists[p].nparts; j++)
 		{
 			const SiftPartDesc *d = &plan->partlists[p].parts[j];
 			MemoryContext old = MemoryContextSwitchTo(cx);
 
-			covered = !BlockNumberIsValid(d->col_delta_blk) && (limit == NULL ?
+			covered = (limit == NULL ?
+				part_col_delta_misses(rel, e, &plan->tails[p], d, plan->manifest_version, att_bloom) &&
 				part_paths_exact(rel, is_table ? store : NULL, d, (uint32) e->part_id, paths, strict_leaf) :
+				!BlockNumberIsValid(d->col_delta_blk) &&
 				part_float8_paths_bounded(rel, store, d, (uint32) e->part_id, paths, *limit));
 			MemoryContextSwitchTo(old);
 			MemoryContextReset(cx);
