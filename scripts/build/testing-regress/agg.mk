@@ -70,6 +70,7 @@ TESTING_REGRESS += agg/distinct/radix
 TESTING_REGRESS += agg/distinct/spill
 TESTING_REGRESS += agg/distinct/tiered_and_fused
 TESTING_REGRESS += agg/distinct_keys_unnest_seed
+TESTING_REGRESS += agg/distinct_lookup_remap
 TESTING_REGRESS += agg/distinct_on_topn_pushdown
 TESTING_REGRESS += agg/distinct_rewrite_and_cal_cubes
 TESTING_REGRESS += agg/distinct_set_sharing_bins

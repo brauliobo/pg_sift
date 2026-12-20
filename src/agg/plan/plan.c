@@ -267,17 +267,18 @@ distinct_counts_rows(const AggPlan *p, const Aggref *unfiltered)
 	return false;
 }
 
+/* True when an expansion feeds a lookup on element values (inner or left), which can break SAGG_COUNT_ROWS adjacency. */
 static bool
 mapped_distinct_cells(const AggPlan *p)
 {
 	const SiftAggExt *x = p->xseed;
 
-	if (x == NULL || (x->elem.fn != SAGG_E_EACH && x->elem.fn != SAGG_E_EACH_TEXT))
+	if (x == NULL || x->ndims == 0)
 		return false;
 	for (int d = 0; d < x->ndims; d++)
-		for (int k = 0; x->dim[d].mode == SAGG_J_LEFT_EQUI && k < x->dim[d].nkeys; k++)
+		for (int k = 0; k < x->dim[d].nkeys; k++)
 			if (x->dim[d].fsrc[k] == SAGG_SRC_ELEM)
-				return sift_agg_preagg_has_elem_distinct(p->rel);
+				return true;
 	return false;
 }
 
