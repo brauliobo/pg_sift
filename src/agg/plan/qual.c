@@ -12,6 +12,7 @@
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/prep.h"
+#include "parser/parse_coerce.h"
 #include "rewrite/rewriteManip.h"
 #include "utils/lsyscache.h"
 #include "core/opclass.h"
@@ -65,13 +66,17 @@ is_operand(const Node *n)
 	return IsA(n, Const) || IsA(n, Param) || stable_operand(n);
 }
 
-/* a column of a domain, which the operator of its base type reads through a relabeling */
+/* a column of a domain or a binary-compatible relabel, which the operator reads through a relabeling */
 static Node *
 domain_column(Node *n)
 {
 	const RelabelType *r = (const RelabelType *) n;
+	Oid			base;
 
-	return IsA(n, RelabelType) && IsA(r->arg, Var) && sift_base_type(exprType((Node *) r->arg)) == r->resulttype ? (Node *) r->arg : n;
+	if (!IsA(n, RelabelType) || !IsA(r->arg, Var))
+		return n;
+	base = sift_base_type(exprType((Node *) r->arg));
+	return (base == r->resulttype || IsBinaryCoercible(base, r->resulttype)) ? (Node *) r->arg : n;
 }
 
 /* the column col of the index that e (a column of the relation or an expression the index stores) is read from */
