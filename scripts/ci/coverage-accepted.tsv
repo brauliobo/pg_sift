@@ -39,3 +39,12 @@ f2	col/f2/perf_scope_build_refresh	src/col/f2/scope/ent_batch.c:278-282	598374d3
 f2	col/f2/perf_scope_build_refresh	src/col/f2/store/ops_ext.c:532	598374d3c8	reconcile rework
 f2	col/f2/perf_scope_build_refresh	src/core/cmp.h:421	598374d3c8	reconcile rework
 f2	col/f2/perf_scope_build_refresh	src/core/f2/fsm/rehome.c:72	598374d3c8	reconcile rework
+f2	agg/stats	src/core/f2/fsm/rehome.c:72	787fde40c5	fsm quarantine guard changed path
+f2	col/advice_connect_keycut	src/col/track_hear.c:272-277	0805307ef2	track_hear single-open trigger evidence
+f2	col/f2/derived_yield_compact	src/col/f1/seg/maint.c:251	8e02f9e9ec	race-only lock-contention retry path
+f2	col/f2/scope_compaction_lineage	src/col/f2/cube/route.c:301-308	9c7aba56df	split-slot overlay restricted to granule range
+f2	col/f2/scope_compaction_lineage	src/col/f2/cube/route.c:394	9c7aba56df	split-slot overlay restricted to granule range
+f2	col/f2/scope_compaction_lineage	src/col/f2/scope/ent_batch.c:102	9c7aba56df	split-slot batch scan granule range
+f2	col/f2/scope_compaction_lineage	src/col/f2/scope/ent_batch.c:108	9c7aba56df	split-slot batch scan granule range
+f2	col/f2/scope_compaction_lineage	src/col/f2/scope/ent_batch.c:111	9c7aba56df	split-slot batch scan granule range
+f2	col/f2/scope_compaction_lineage	src/col/f2/scope/ent_batch.c:278-282	9c7aba56df	split-slot batch scan granule range
