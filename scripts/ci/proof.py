@@ -267,6 +267,16 @@ def run_proof(repo: Path, base: str, out_dir: Path) -> int:
                 f"{fmt}_default",
                 "--enforce",
             ]
+            accepted_ledger = repo / "scripts/ci/coverage-accepted.tsv"
+            if accepted_ledger.is_file():
+                cmp_base.extend([
+                    "--accepted-ledger",
+                    str(accepted_ledger),
+                    "--base",
+                    base,
+                    "--repo",
+                    str(repo),
+                ])
             extra_pairs: List[str] = []
             cmp_res = subprocess.run(cmp_base, capture_output=True, text=True, check=False)
             # Only measure repeat passes on the culprit tests that actually

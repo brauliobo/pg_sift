@@ -693,6 +693,90 @@ def _load_baseline_pair(
     )
 
 
+def _load_accepted_ledger(path: str) -> List[Dict[str, str]]:
+    """Load tab-separated accepted-drops ledger (format, old_test, item, commit, reason)."""
+    rows: List[Dict[str, str]] = []
+    with open(path, 'r', encoding='utf-8') as fh:
+        for lineno, raw in enumerate(fh, 1):
+            line = raw.rstrip('\n')
+            if not line.strip() or line.lstrip().startswith('#'):
+                continue
+            parts = line.split('\t')
+            if len(parts) != 5:
+                raise ValueError(f'{path}:{lineno}: expected 5 tab-separated columns, got {len(parts)}')
+            fmt, old_test, item, commit, reason = (p.strip() for p in parts)
+            if fmt not in ('f1', 'f2'):
+                raise ValueError(f'{path}:{lineno}: invalid format {fmt!r} (expected f1 or f2)')
+            if not old_test or not item or not commit or not reason:
+                raise ValueError(f'{path}:{lineno}: empty required column')
+            rows.append({
+                'line': lineno,
+                'format': fmt,
+                'old_test': old_test,
+                'item': item,
+                'commit': commit,
+                'reason': reason,
+            })
+    return rows
+
+
+def _parse_ledger_item(item: str) -> Tuple[str, Optional[Tuple[int, int]], Optional[str]]:
+    """Parse 'file:line', 'file:start-end', or 'file:func'."""
+    if ':' not in item:
+        raise ValueError(f'invalid ledger item {item!r}: expected file:line[-end] or file:func')
+    src, spec = item.rsplit(':', 1)
+    m_range = re.match(r'^(\d+)-(\d+)$', spec)
+    if m_range:
+        lo, hi = int(m_range.group(1)), int(m_range.group(2))
+        if lo > hi:
+            raise ValueError(f'invalid ledger line range {item!r}: {lo} > {hi}')
+        return src, (lo, hi), None
+    m_line = re.match(r'^(\d+)$', spec)
+    if m_line:
+        ln = int(m_line.group(1))
+        return src, (ln, ln), None
+    return src, None, spec
+
+
+def _match_ledger_item(
+    item: str,
+    rep_funcs: Set[Tuple[Any, ...]],
+    rep_lines: Set[Tuple[Any, ...]],
+    rep_edges: Set[Tuple[Any, ...]],
+) -> Tuple[Set[Tuple[Any, ...]], Set[Tuple[Any, ...]], Set[Tuple[Any, ...]]]:
+    """Return subsets of repeatable missing (funcs, lines, edges) matched by item."""
+    src, line_range, func_name = _parse_ledger_item(item)
+    if line_range is not None:
+        lo, hi = line_range
+        mf: Set[Tuple[Any, ...]] = set()
+        ml = {x for x in rep_lines if x[0] == src and lo <= int(x[1]) <= hi}
+        me = {x for x in rep_edges if x[1] == src and lo <= int(x[3]) <= hi}
+        return mf, ml, me
+    mf = {x for x in rep_funcs if x[0] == src and x[1] == func_name}
+    ml = set()
+    me = {x for x in rep_edges if x[1] == src and x[2] == func_name}
+    return mf, ml, me
+
+
+def _commit_in_range(repo: str, base: str, commit: str) -> Tuple[bool, str]:
+    """Return (ok, reason) checking commit is strictly in base..HEAD."""
+    def _is_ancestor(anc: str, desc: str) -> bool:
+        return subprocess.run(
+            ['git', '-C', repo, 'merge-base', '--is-ancestor', anc, desc],
+            capture_output=True,
+            text=True,
+            check=False,
+        ).returncode == 0
+
+    if not _is_ancestor(commit, 'HEAD'):
+        return False, f'commit {commit} is not an ancestor of HEAD'
+    if not _is_ancestor(base, commit):
+        return False, f'commit {commit} is not a descendant of base {base}'
+    if _is_ancestor(commit, base):
+        return False, f'commit {commit} is already at or before base {base}'
+    return True, ''
+
+
 def _cmd_compare_profiles(args: argparse.Namespace) -> int:
     old_meta = json.load(open(os.path.join(args.old_dir, 'meta.json'), encoding='utf-8'))
     new_meta = json.load(open(os.path.join(args.new_dir, 'meta.json'), encoding='utf-8'))
@@ -726,12 +810,71 @@ def _cmd_compare_profiles(args: argparse.Namespace) -> int:
                 repeat_delta[kind].update(delta[kind])
 
     result = compare_coverage_sets(old_union, new_union, repeat_delta=repeat_delta)
-    if result['verdict'] == 'FAIL' and not meta_errs:
-        rdelta = repeat_delta or {'functions': set(), 'lines': set(), 'edges': set()}
-        rep_sets = {
-            kind: (old_union[kind] - new_union[kind]) - rdelta.get(kind, set())
-            for kind in ('functions', 'lines', 'edges')
+    rdelta = repeat_delta or {'functions': set(), 'lines': set(), 'edges': set()}
+    rep_sets = {
+        kind: set((old_union[kind] - new_union[kind]) - rdelta.get(kind, set()))
+        for kind in ('functions', 'lines', 'edges')
+    }
+    if args.accepted_ledger:
+        fmt = args.variant.split(':', 1)[0]
+        old_test_set = set(args.old_tests)
+        ledger_rows = _load_accepted_ledger(args.accepted_ledger)
+        accepted_rows: List[Dict[str, Any]] = []
+        stale_rows: List[Dict[str, Any]] = []
+        out_of_range_rows: List[Dict[str, Any]] = []
+        matched_sets: Dict[str, Set[Tuple[Any, ...]]] = {
+            'functions': set(),
+            'lines': set(),
+            'edges': set(),
         }
+        for row in ledger_rows:
+            if row['format'] != fmt:
+                continue
+            if args.base:
+                ok_range, why = _commit_in_range(args.repo, args.base, row['commit'])
+                if not ok_range:
+                    out_of_range_rows.append({**row, 'error': why})
+            if row['old_test'] not in old_test_set:
+                continue
+            mf, ml, me = _match_ledger_item(
+                row['item'],
+                rep_sets['functions'],
+                rep_sets['lines'],
+                rep_sets['edges'],
+            )
+            if mf or ml or me:
+                matched_sets['functions'].update(mf)
+                matched_sets['lines'].update(ml)
+                matched_sets['edges'].update(me)
+                accepted_rows.append({
+                    **row,
+                    'matched': {
+                        'functions': len(mf),
+                        'lines': len(ml),
+                        'edges': len(me),
+                    },
+                })
+            else:
+                stale_rows.append(row)
+        for kind in ('functions', 'lines', 'edges'):
+            rep_sets[kind] -= matched_sets[kind]
+            rep_sorted = sorted(rep_sets[kind])
+            result['repeatable_missing_sample'][kind] = [list(x) for x in rep_sorted[:25]]
+            result['counts'][kind]['missing_repeatable'] = len(rep_sorted)
+            result['counts'][kind]['missing_accepted'] = len(matched_sets[kind])
+        result['accepted_ledger_rows'] = accepted_rows
+        result['stale_ledger_rows'] = stale_rows
+        result['out_of_range_ledger_rows'] = out_of_range_rows
+        has_repeatable = (
+            any(result['counts'][k]['missing_repeatable'] > 0 for k in ('functions', 'lines', 'edges'))
+            or any(pf['verdict'] == 'FAIL' for pf in result['protected_failures'])
+        )
+        if has_repeatable or stale_rows or out_of_range_rows:
+            result['verdict'] = 'FAIL'
+        else:
+            result['verdict'] = 'PASS'
+
+    if result['verdict'] == 'FAIL' and not meta_errs:
         result['repeatable_missing_old_tests'] = sorted({
             t for t, cov in zip(args.old_tests, old_covs)
             if any(cov[kind] & rep_sets[kind] for kind in ('functions', 'lines', 'edges'))
@@ -787,6 +930,9 @@ def main(argv: List[str]) -> int:
     )
     p_cmp.add_argument('--witness-dir', default=None, help='directory for compressed .json.gz witness')
     p_cmp.add_argument('--witness-name', default=None)
+    p_cmp.add_argument('--accepted-ledger', default=None, help='TSV ledger of accepted coverage drops')
+    p_cmp.add_argument('--base', default=None, help='base ref for checking ledger commit is in base..HEAD')
+    p_cmp.add_argument('--repo', default='.', help='git repo root for ledger commit ancestry checks')
     p_cmp.add_argument('--report-only', action='store_true', default=True)
     p_cmp.add_argument('--enforce', action='store_true', default=False)
 

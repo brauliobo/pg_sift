@@ -500,11 +500,87 @@ def main() -> int:
             f'path={long_wpath}',
         )
 
+        # Accepted-drops ledger: matched, stale, out-of-range, and unrelated old_test
+        with open(os.path.join(new_dir, 'meta.json'), 'w', encoding='utf-8') as fh:
+            json.dump(meta, fh)
+        ledger_base = base
+        ledger_drop = _commit(repo, {'src/agg/plan_id.c': 'int x(void) { return 2; }\n'}, 'intentional drop')
+        ledger_path = os.path.join(d, 'accepted.tsv')
+
+        # 1) Matched ledger row flips FAIL -> PASS
+        with open(ledger_path, 'w', encoding='utf-8') as fh:
+            fh.write('# format\told_test\titem\tcommit\treason\n')
+            fh.write(f'f2\tagg/w\tsrc/agg/plan_id.c:42\t{ledger_drop}\tintentional line drop\n')
+            fh.write(f'f2\tagg/w\tsrc/agg/plan_id.h:15\t{ledger_drop}\tintentional header drop\n')
+            fh.write(f'f2\tagg/other_test\tsrc/agg/other.c:10\t{ledger_drop}\tunrelated test\n')
+        r_led_ok = subprocess.run(
+            [sys.executable, '-I', ce_script, 'compare-profiles',
+             '--old-dir', old_dir, '--new-dir', new_dir,
+             '--old-tests', 'agg/w', '--new-tests', 'agg/w',
+             '--accepted-ledger', ledger_path,
+             '--base', ledger_base, '--repo', repo, '--enforce'],
+            capture_output=True, text=True, check=False,
+        )
+        led_ok_json = json.loads(r_led_ok.stdout) if r_led_ok.stdout.strip().startswith('{') else {}
+        check(
+            'ledger_matched_passes',
+            r_led_ok.returncode == 0
+            and led_ok_json.get('result', {}).get('verdict') == 'PASS'
+            and led_ok_json.get('result', {}).get('counts', {}).get('edges', {}).get('missing_repeatable') == 0
+            and led_ok_json.get('result', {}).get('counts', {}).get('edges', {}).get('missing_accepted') == 2
+            and not led_ok_json.get('result', {}).get('stale_ledger_rows')
+            and not led_ok_json.get('result', {}).get('out_of_range_ledger_rows'),
+            f'rc={r_led_ok.returncode} res={led_ok_json.get("result")}',
+        )
+
+        # 2) Stale ledger row (matches nothing) -> FAIL
+        with open(ledger_path, 'w', encoding='utf-8') as fh:
+            fh.write(f'f2\tagg/w\tsrc/agg/plan_id.c:42\t{ledger_drop}\tmatched\n')
+            fh.write(f'f2\tagg/w\tsrc/agg/plan_id.h:15\t{ledger_drop}\tmatched\n')
+            fh.write(f'f2\tagg/w\tsrc/agg/plan_id.c:999\t{ledger_drop}\tstale item\n')
+        r_led_stale = subprocess.run(
+            [sys.executable, '-I', ce_script, 'compare-profiles',
+             '--old-dir', old_dir, '--new-dir', new_dir,
+             '--old-tests', 'agg/w', '--new-tests', 'agg/w',
+             '--accepted-ledger', ledger_path,
+             '--base', ledger_base, '--repo', repo, '--enforce'],
+            capture_output=True, text=True, check=False,
+        )
+        led_stale_json = json.loads(r_led_stale.stdout) if r_led_stale.stdout.strip().startswith('{') else {}
+        check(
+            'ledger_stale_fails',
+            r_led_stale.returncode == 1
+            and led_stale_json.get('result', {}).get('verdict') == 'FAIL'
+            and len(led_stale_json.get('result', {}).get('stale_ledger_rows', [])) == 1,
+            f'rc={r_led_stale.returncode} res={led_stale_json.get("result")}',
+        )
+
+        # 3) Out-of-range ledger row (commit already at base) -> FAIL
+        with open(ledger_path, 'w', encoding='utf-8') as fh:
+            fh.write(f'f2\tagg/w\tsrc/agg/plan_id.c:42\t{ledger_base}\tat base\n')
+            fh.write(f'f2\tagg/w\tsrc/agg/plan_id.h:15\t{ledger_drop}\tin range\n')
+        r_led_oor = subprocess.run(
+            [sys.executable, '-I', ce_script, 'compare-profiles',
+             '--old-dir', old_dir, '--new-dir', new_dir,
+             '--old-tests', 'agg/w', '--new-tests', 'agg/w',
+             '--accepted-ledger', ledger_path,
+             '--base', ledger_base, '--repo', repo, '--enforce'],
+            capture_output=True, text=True, check=False,
+        )
+        led_oor_json = json.loads(r_led_oor.stdout) if r_led_oor.stdout.strip().startswith('{') else {}
+        check(
+            'ledger_out_of_range_fails',
+            r_led_oor.returncode == 1
+            and led_oor_json.get('result', {}).get('verdict') == 'FAIL'
+            and len(led_oor_json.get('result', {}).get('out_of_range_ledger_rows', [])) == 1,
+            f'rc={r_led_oor.returncode} res={led_oor_json.get("result")}',
+        )
+
     if failures:
         for f in failures:
             print(f, file=sys.stderr)
         return 1
-    print('coverage-equivalence: golden selftest ok (25 checks)')
+    print('coverage-equivalence: golden selftest ok (28 checks)')
     return 0
 
 

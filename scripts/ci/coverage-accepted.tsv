@@ -1,0 +1,41 @@
+# Accepted coverage-equivalence drops ledger.
+# Columns (tab-separated): format	old_test	item	commit	reason
+#   format:   f1 or f2
+#   old_test: old SQL test name in proof report
+#   item:     file:line, file:start-end, or file:func
+#   commit:   causing commit SHA (must be strictly in base..HEAD)
+#   reason:   short rationale
+#
+# Rows are subtracted from repeatable_missing in compare-profiles.
+# compare-profiles fails on stale rows (matching nothing when old_test is in scope)
+# and on out-of-range rows (commit no longer in base..HEAD).
+#
+# Excluded: agg/jsonb_each_map, agg/member_cast_dirty, agg/dirty_semantics
+# (coverage restored by tests: 03830fcb11, ddb46ed78a).
+#
+f1	agg/topn/cost_plan_suite	src/agg/join/common.c:341	3758824087	diagnostic only
+f1	agg/topn/cost_plan_suite	src/agg/join/empty_reads.c:66	3758824087	diagnostic only
+f1	agg/topn/cost_plan_suite	src/agg/join/empty_reads.c:264	3758824087	diagnostic only
+f1	agg/scope/distinct_frames	src/agg/star/exec.c:98	cd28335f61	dense-array growth bound changed path
+f1	table/writepath	src/table/f1/reader_meta.c:141	cb6fa91791	PG17 alternate retired
+f1	table/writepath	src/table/f1/reader_meta.c:146	cb6fa91791	PG17 alternate retired
+f2	col/f2/maint_starve_clear	src/core/maint/pace.c:112	7b1b0ffc70	pacing
+f2	col/f2/maint_starve_clear	src/core/maint/pace.c:467-480	7b1b0ffc70	pacing
+f2	col/f2/maint_starve_clear	src/core/maint/pacer.c:201	7b1b0ffc70	pacing
+f2	col/f2/maint_starve_clear	src/core/maint/pacer.c:213-215	7b1b0ffc70	pacing
+f2	col/f2/maint_starve_clear	src/core/maint/pacer.c:248-252	7b1b0ffc70	pacing
+f2	col/f2/maint_starve_clear	src/core/maint/pacer.c:484	7b1b0ffc70	pacing
+f2	col/f2/maint_starve_clear	src/core/maint/pacer.c:running_in	7b1b0ffc70	pacing
+f2	col/f2/maint_starve_clear	src/core/maint/sched_pg.c:sift_maint_waiting_pace	7b1b0ffc70	pacing
+f2	col/f2/maint_starve_clear	src/core/waits.c:sift_wait	7b1b0ffc70	pacing
+f2	col/f2/perf_scope_build_refresh	src/col/f2/build/stage_merge.c:199	598374d3c8	reconcile rework
+f2	col/f2/perf_scope_build_refresh	src/col/f2/cube/route.c:301-308	598374d3c8	reconcile rework
+f2	col/f2/perf_scope_build_refresh	src/col/f2/cube/route.c:394	598374d3c8	reconcile rework
+f2	col/f2/perf_scope_build_refresh	src/col/f2/f2.h:183	598374d3c8	reconcile rework
+f2	col/f2/perf_scope_build_refresh	src/col/f2/scope/ent_batch.c:102	598374d3c8	reconcile rework
+f2	col/f2/perf_scope_build_refresh	src/col/f2/scope/ent_batch.c:108	598374d3c8	reconcile rework
+f2	col/f2/perf_scope_build_refresh	src/col/f2/scope/ent_batch.c:111	598374d3c8	reconcile rework
+f2	col/f2/perf_scope_build_refresh	src/col/f2/scope/ent_batch.c:278-282	598374d3c8	reconcile rework
+f2	col/f2/perf_scope_build_refresh	src/col/f2/store/ops_ext.c:532	598374d3c8	reconcile rework
+f2	col/f2/perf_scope_build_refresh	src/core/cmp.h:421	598374d3c8	reconcile rework
+f2	col/f2/perf_scope_build_refresh	src/core/f2/fsm/rehome.c:72	598374d3c8	reconcile rework
