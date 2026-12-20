@@ -410,7 +410,9 @@ bind_aggs(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftF2GranOff
 		switch (am->src)
 		{
 			case STWO_AGG_FACT_COUNT:
-				if (pb->elem_only)
+				if (pb->elem_only ||
+					(ctx->ext != NULL &&
+					 (ctx->ext->mapped_notnull_elem_mask & ~ctx->plan->inner_elem_dims) != 0))
 					return false;
 				break;
 			case STWO_AGG_GROUPING:
