@@ -178,6 +178,46 @@ def selftest() -> int:
             print(f'FAIL: only a format-pinned test may drop its Format 1 run: {led8["errors"]} {pinned}')
             bad = 1
 
+        # 9. Replacing two session SET statements with one shifts later query ordinals cleanly;
+        # deleting a query statement still fails with unmapped_ordinal
+        ord_base = _commit_fixture(d, {
+            'test/sql/agg/shift.sql': (
+                'SET seq_page_cost = 10000;\n'
+                'SET random_page_cost = 10000;\n'
+                'SELECT 1;\n'
+                'SELECT 2;\n'
+            ),
+            'test/expected/agg/shift.out': 'ok\n',
+        }, 'ordinal shift base')
+        ord_set = _commit_fixture(d, {
+            'test/sql/agg/shift.sql': (
+                'SET sift.agg_force = on;\n'
+                'SELECT 1;\n'
+                'SELECT 2;\n'
+            ),
+            'test/expected/agg/shift.out': 'ok\n',
+        }, 'collapse session SETs')
+        led9 = build_ledger(d, ord_base, ord_set)
+        mapped = {
+            r['old_ordinal']: r['new_ordinal']
+            for r in led9['rows']
+            if r['old_case'] == 'sql:agg/shift' and r['old_variant'] == 'f2:default'
+        }
+        if led9['errors'] or mapped != {1: 1, 3: 2, 4: 3}:
+            print(f'FAIL: collapsing two SETs should shift later ordinals cleanly: {led9["errors"]} {mapped}')
+            bad = 1
+        ord_del_q = _commit_fixture(d, {
+            'test/sql/agg/shift.sql': (
+                'SET sift.agg_force = on;\n'
+                'SELECT 2;\n'
+            ),
+            'test/expected/agg/shift.out': 'ok\n',
+        }, 'delete query statement')
+        led9b = build_ledger(d, ord_set, ord_del_q)
+        if not any('unmapped_ordinal' in e for e in led9b['errors']):
+            print(f'FAIL: deleting a query statement should fail with unmapped_ordinal: {led9b["errors"]}')
+            bad = 1
+
     if not bad:
-        print('case-ledger: selftest ok (9 cases)')
+        print('case-ledger: selftest ok (10 cases)')
     return bad

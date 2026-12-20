@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import collections
+import difflib
 from typing import Dict, List, Optional, Set, Tuple
 
 from case_ledger.alternates import _carried_alternate, _read_removed_alternates
@@ -14,6 +15,34 @@ from case_ledger.validate import OBLIGATION_FIELDS, validate_ledger
 def _carried_variant(old: Dict[str, object], new: Dict[str, object], variant: str, removed: Set[str]) -> str:
     fmt, ev = variant.split(':', 1)
     return f'{_carried_format(new, fmt)}:{_carried_alternate(old, new, ev, removed)}'
+
+
+def _map_ordinals(
+    old_stmts: List[Dict[str, object]],
+    new_stmts: List[Dict[str, object]],
+) -> Tuple[Dict[int, int], Set[int]]:
+    """Align old and new statement lists by content hash so shifted ordinals stay mapped."""
+    old_hashes = [str(s.get('sha256', '')) for s in old_stmts]
+    new_hashes = [str(s.get('sha256', '')) for s in new_stmts]
+    ordinal_map: Dict[int, int] = {}
+    dropped_session: Set[int] = set()
+    sm = difflib.SequenceMatcher(None, old_hashes, new_hashes, autojunk=False)
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if tag == 'equal':
+            for k in range(i2 - i1):
+                ordinal_map[int(old_stmts[i1 + k]['ordinal'])] = int(new_stmts[j1 + k]['ordinal'])
+        elif tag == 'replace':
+            paired = min(i2 - i1, j2 - j1)
+            for k in range(paired):
+                ordinal_map[int(old_stmts[i1 + k]['ordinal'])] = int(new_stmts[j1 + k]['ordinal'])
+            for k in range(paired, i2 - i1):
+                if old_stmts[i1 + k].get('kind') == 'session':
+                    dropped_session.add(int(old_stmts[i1 + k]['ordinal']))
+        elif tag == 'delete':
+            for i in range(i1, i2):
+                if old_stmts[i].get('kind') == 'session':
+                    dropped_session.add(int(old_stmts[i]['ordinal']))
+    return ordinal_map, dropped_session
 
 
 def _default_obligations(case_obj: Dict[str, object], stmt: Dict[str, object], variant: str) -> Dict[str, str]:
@@ -187,7 +216,13 @@ def build_ledger(
                         )
                         continue
                     new_ords = {int(s['ordinal']) for s in nc_obj['assertions']}
-                    if ord_num not in new_ords:
+                    new_ord: Optional[int] = ord_num if ord_num in new_ords else None
+                    if len(oc['assertions']) > len(nc_obj['assertions']):
+                        ordinal_map, dropped_session = _map_ordinals(oc['assertions'], nc_obj['assertions'])
+                        if ord_num in dropped_session:
+                            continue
+                        new_ord = ordinal_map.get(ord_num)
+                    if new_ord is None or new_ord not in new_ords:
                         errors.append(
                             f'unmapped_ordinal: {old_cid}#{ord_num} ({variant}) has no ordinal {ord_num} '
                             f'in successor {target_cid} (max {max(new_ords) if new_ords else 0})'
@@ -200,7 +235,7 @@ def build_ledger(
                         'old_case': old_cid,
                         'old_ordinal': ord_num,
                         'new_case': target_cid,
-                        'new_ordinal': ord_num,
+                        'new_ordinal': new_ord,
                         'mapping_kind': mapping_kind,
                         'old_variant': variant,
                         **oblig,
