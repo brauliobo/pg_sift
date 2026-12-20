@@ -867,11 +867,7 @@ sift_agg_derived_map_preagg_cost(Relation heap, Relation index, Relation base, c
 	init_cost_work(&w, index, rows);
 	facts = prepare_and_match_candidate(heap, index, base, spec, selectivity, true, &w,
 										NULL, &matched_cube, NULL, &map_cov);
-	if (facts == NULL)
-	{
-		w.cost.cost_veto = true;
-		return w.cost;
-	}
+	if (facts != NULL)
 	{
 		const SiftPreaggIndexSpec *definition = facts->definition;
 		const SiftPreaggCubeDesc *cube = &definition->plan.cube[matched_cube];
