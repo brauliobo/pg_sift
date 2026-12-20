@@ -828,11 +828,16 @@ from pathlib import Path
 repo = Path(sys.argv[1])
 st = Path(sys.argv[2])
 ci_text = (repo / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+proof_text = (repo / ".github/workflows/ci-proof.yml").read_text(encoding="utf-8")
 assert "scripts/ci/matrix.sh" in ci_text, "ci.yml missing scripts/ci/matrix.sh call"
+assert "scripts/ci/base.sh" in ci_text, "ci.yml missing scripts/ci/base.sh call"
 assert "scripts/ci/proof.py scope" in ci_text, "ci.yml missing proof.py scope call"
-assert "scripts/ci/proof.py run" in ci_text, "ci.yml missing proof.py run call"
-assert "scripts/ci/proof.py gate" in ci_text, "ci.yml missing proof.py gate call"
-assert "pg_sift-proof-evidence" in ci_text and "if-no-files-found: error" in ci_text, "proof missing required artifact upload"
+assert "scripts/ci/base.sh" in proof_text, "ci-proof.yml missing scripts/ci/base.sh call"
+assert "scripts/ci/proof.py scope" in proof_text, "ci-proof.yml missing proof.py scope call"
+assert "scripts/ci/proof.py run" in proof_text, "ci-proof.yml missing proof.py run call"
+assert "Coverage-equivalence proof (PG18)" in proof_text, "ci-proof.yml missing proof job name"
+assert "cancel-in-progress: false" in proof_text, "ci-proof.yml must set cancel-in-progress: false"
+assert "pg_sift-proof-evidence" in proof_text and "if-no-files-found: error" in proof_text, "proof missing required artifact upload"
 
 def git(cwd, *args):
     env = dict(os.environ, GIT_AUTHOR_NAME="Test", GIT_AUTHOR_EMAIL="test@example.com",

@@ -135,15 +135,7 @@ jobs:
           BEFORE: ${{ github.event.before }}
           EXTRAS: ${{ github.event_name == 'workflow_dispatch' && inputs.extras == false && 'false' || 'true' }}
         run: |
-          base=all
-          case "$GITHUB_EVENT_NAME:${SCOPE:-full}" in
-            pull_request:*) base=$(git rev-parse HEAD^1) ;;
-            push:*|workflow_dispatch:diff)
-              # the newest green run of the branch whose commit is an ancestor of this one: what it checked is not checked again
-              for sha in $(gh run list --workflow ci.yml --branch "$GITHUB_REF_NAME" --status success --limit 20 --json headSha --jq '.[].headSha'); do
-                git merge-base --is-ancestor "$sha" HEAD 2>/dev/null && { base=$sha; break; }
-              done ;;
-          esac
+          base=$(scripts/ci/base.sh ci.yml)
           echo "base: $base"
           scripts/ci.sh affected --list "$base" | tee -a "$GITHUB_STEP_SUMMARY"
           formula_file_changed=false
@@ -938,43 +930,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
-  # Coverage-equivalence proof gate: triggered independently of fastpg whenever a test disappears (deletion, move, or consolidation).
-  proof:
-    name: Coverage-equivalence proof (PG18)
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.proof == 'true' && inputs.only == '' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v6
-        with: { fetch-depth: 0 }
-      - uses: ./.github/actions/apt-limits
-      - name: Install PostgreSQL 18 and gcov dependencies
-        run: scripts/build/pgdg-repo.sh && scripts/build/apt-install.sh postgresql-18 postgresql-server-dev-18 liblz4-dev libzstd-dev ccache && echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
-      - uses: actions/cache@v5
-        with:
-          path: ~/.cache/ccache
-          key: ccache-proof-pg18-${{ runner.arch }}-${{ hashFiles('src/**', 'Makefile', 'scripts/build/**') }}
-          restore-keys: ccache-proof-pg18-${{ runner.arch }}-
-      - name: Run coverage-equivalence proof (ledger + PG18 instrumented comparison)
-        env:
-          PROOF_BASE: ${{ needs.changes.outputs.proof_base }}
-          PG_CONFIG: /usr/lib/postgresql/18/bin/pg_config
-        run: CCACHE_DIR="$HOME/.cache/ccache" python3 -I scripts/ci/proof.py run --base "$PROOF_BASE" --out-dir "$RUNNER_TEMP/proof"
-      - name: Upload proof ledger and witnesses
-        uses: actions/upload-artifact@v6
-        with:
-          name: pg_sift-proof-evidence
-          path: |
-            ${{ runner.temp }}/proof/case-ledger.json
-            ${{ runner.temp }}/proof/witnesses
-          retention-days: 7
-          if-no-files-found: error
-
   # the one name for a branch ruleset to require: the shard names of the jobs above change with the diff and the event, this one does not.
   # A job that did not run (skipped) passes; a failed or cancelled one fails the gate, and so do the sanitizer jobs when the diff asks for them and they did not pass
   gate:
-    needs: [changes, lint, pg-includes, static-analysis, pg17-build, pg17, pg18-build, pg18, pg18-upgrade, pg19-build, pg19, pg-arm-build, pg-arm, cassert-build, cassert, hardened, sanitizers, replication, sqlite, mariadb, macos, musl, proof]
+    needs: [changes, lint, pg-includes, static-analysis, pg17-build, pg17, pg18-build, pg18, pg18-upgrade, pg19-build, pg19, pg-arm-build, pg-arm, cassert-build, cassert, hardened, sanitizers, replication, sqlite, mariadb, macos, musl]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 2
@@ -984,15 +943,3 @@ jobs:
       - name: The sanitizer jobs passed
         if: ${{ needs.changes.outputs.sanitizers == 'true' && inputs.only == '' }}
         run: '[ ${{ needs.sanitizers.result }} = success ]'
-
-      - name: The coverage-equivalence proof and affected native jobs passed
-        if: ${{ needs.changes.outputs.proof == 'true' && inputs.only == '' }}
-        run: |
-          python3 -I scripts/ci/proof.py gate \
-            --proof-result "${{ needs.proof.result }}" \
-            --pg18-tests '${{ needs.changes.outputs.pg18_tests }}' --pg18-result "${{ needs.pg18.result }}" \
-            --pg17-tests '${{ needs.changes.outputs.pg17_tests }}' --pg17-result "${{ needs.pg17.result }}" \
-            --pg19-tests '${{ needs.changes.outputs.pg19_tests }}' --pg19-result "${{ needs.pg19.result }}" \
-            --pg-arm-tests '${{ needs.changes.outputs.pg_arm_tests }}' --pg-arm-result "${{ needs.pg-arm.result }}" \
-            --cassert '${{ needs.changes.outputs.cassert }}' --cassert-result "${{ needs.cassert.result }}" \
-            --sanitizers "${{ needs.changes.outputs.sanitizers }}" --sanitizers-result "${{ needs.sanitizers.result }}"
