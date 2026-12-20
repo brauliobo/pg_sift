@@ -786,6 +786,14 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	if (p->elem_rel != NULL && !sift_agg_force && sift_agg_unnest_native_wins(p, cp->path.startup_cost))
 		return;
 	cp->path.total_cost += sift_agg_aggs_row_cost(p->root, &p->spec) * agg_rows;
+	if (OidIsValid(p->spec.derived_list_preagg) && p->spec.ext != NULL && p->spec.ext->unnest &&
+		!p->spec.rows && p->spec.topk == 0 && p->dead_dim_idx >= 0)
+	{
+		const double skip = 1.0 - p->spec.derived_list_uncovered_share;
+
+		extra_startup = Max(0.0, extra_startup - p->dead_dim_startup * skip);
+		extra_total = Max(0.0, extra_total - p->dead_dim_total * skip);
+	}
 	passes_extra = sift_agg_star_pass_cost(p->spec.ext, child_paths, cp->path.total_cost, &passes);
 	if (passes_extra < 0)
 		return;
@@ -811,7 +819,7 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	p->spec.serial_because = NULL; p->spec.lock_k = 0;
 	p->spec.derived_preagg = InvalidOid;
 	p->spec.derived_preagg_cube1 = 0;
-	p->spec.derived_list_preagg = InvalidOid; p->spec.derived_list_veto = NIL;
+	p->spec.derived_list_preagg = InvalidOid; p->spec.derived_list_uncovered_share = 0.0; p->spec.derived_list_veto = NIL;
 	p->spec.derived_quals_implied = false;
 	sift_agg_arm_priced_spill(SIFT_AGG_ARM_SINGLE, p->rel->tuples, cp->path.total_cost, sift_agg_normal_cost(p->out, -1), spill, spill > 0 && sift_agg_arms_noted() ? psprintf("%.0f groups need %.0f kB, a hash aggregate gets %zu kB", held, need / 1024, get_hash_memory_limit() / 1024) : NULL);
 	sift_agg_arm_plan_note(SIFT_AGG_ARM_SINGLE, p, cp->path.total_cost, input_rows);

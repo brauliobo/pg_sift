@@ -677,7 +677,7 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 			{
 				if (pc->is_list_lookup)
 				{
-					double		lcost;
+					double		lcost, lshare = 1.0;
 					bool		matched = false;
 
 					if ((ix->indpred == NIL || ix->predOK || predicate_implied_by(pc->indpred, clauses, false)) &&
@@ -686,7 +686,7 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 						lookup_dims_cover(spec, pc))
 					{
 						index = index_open(ix->indexoid, AccessShareLock);
-						matched = sift_agg_derived_preagg_lookup_cost(heap, index, base, rows, &lcost);
+						matched = sift_agg_derived_preagg_lookup_cost(heap, index, base, rows, &lcost, &lshare);
 						index_close(index, AccessShareLock);
 					}
 					if (matched)
@@ -695,6 +695,7 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 						{
 							best_lookup_cost = lcost;
 							spec->derived_list_preagg = ix->indexoid;
+							spec->derived_list_uncovered_share = lshare;
 						}
 						MemoryContextSwitchTo(old_cx);
 						root->glob->relationOids = list_append_unique_oid(root->glob->relationOids, ix->indexoid);

@@ -682,22 +682,33 @@ check_cost(PlannerInfo *root, const SiftAggJoinShape *sh, int d)
 }
 
 Cost
-sift_agg_join_lookup_cost(PlannerInfo *root, const SiftAggJoinShape *sh, const RelOptInfo *input_rel, Cost *startup)
+sift_agg_join_dim_lookup_cost(PlannerInfo *root, const SiftAggJoinShape *sh, const RelOptInfo *input_rel, int d, Cost *startup)
 {
 	const double kept = sh->elem != NULL && !sh->semi ? input_rel->rows / Max(sh->elem->tuples, 1.0) : input_rel->rows;
+	const bool	exist = existence_dim(&sh->dim[d]);
+	const double probes = sift_star_only_marks(sh->dim[d].mode) ? sh->fact->rows : kept;
+	const double pairs = sh->dim[d].nkeys == 0 ? (exist ? probes : sh->fact->rows * sh->dim[d].path->rows) : sift_agg_join_key_pairs(root, sh, probes);
+	Cost		total;
+
+	*startup = sift_agg_dim_cost(root, sh->dim[d].path, sh->fact);
+	total = sift_agg_join_dim_load(root, sh, &sh->dim[d], sh->dim[d].path) + (exist ? 0.0 : probes * cpu_operator_cost);
+	if (sh->dim[d].on != NIL || sh->resid != NIL || sh->splits != NIL)
+		total += pairs * check_cost(root, sh, d);
+	return total;
+}
+
+Cost
+sift_agg_join_lookup_cost(PlannerInfo *root, const SiftAggJoinShape *sh, const RelOptInfo *input_rel, Cost *startup)
+{
 	Cost		total = 0;
 
 	*startup = 0;
 	for (int d = 0; d < sh->nd; d++)
 	{
-		const bool	exist = existence_dim(&sh->dim[d]);
-		const double probes = sift_star_only_marks(sh->dim[d].mode) ? sh->fact->rows : kept;
-		const double pairs = sh->dim[d].nkeys == 0 ? (exist ? probes : sh->fact->rows * sh->dim[d].path->rows) : sift_agg_join_key_pairs(root, sh, probes);
+		Cost		ds;
 
-		*startup += sift_agg_dim_cost(root, sh->dim[d].path, sh->fact);
-		total += sift_agg_join_dim_load(root, sh, &sh->dim[d], sh->dim[d].path) + (exist ? 0.0 : probes * cpu_operator_cost);
-		if (sh->dim[d].on != NIL || sh->resid != NIL || sh->splits != NIL)
-			total += pairs * check_cost(root, sh, d);
+		total += sift_agg_join_dim_lookup_cost(root, sh, input_rel, d, &ds);
+		*startup += ds;
 	}
 	return total;
 }

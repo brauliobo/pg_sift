@@ -42,6 +42,7 @@
 #include "agg/dim_keys.h"
 #include "agg/ext.h"
 #include "agg/exists_plan.h"
+#include "agg/unnest/cells_two.h"
 #include "agg/join/pairs.h"
 #include "agg/join/period.h"
 #include "agg/join/plan.h"
@@ -924,6 +925,11 @@ join_add(AggPlan *p, const void *arg)
 	if (js->topk > 0)
 		foreach_ptr(Path, child, children)
 			xt += child->total_cost - sift_agg_dim_cost(p->root, child, js->sh->fact);
+	p->dead_dim_idx = (p->spec.ext != NULL && p->spec.ext->unnest) ? sift_agg_two_dead_left_dim(p->spec.ext) : -1;
+	p->dead_dim_startup = 0;
+	p->dead_dim_total = 0;
+	if (p->dead_dim_idx >= 0 && p->dead_dim_idx < js->sh->nd)
+		p->dead_dim_total = sift_agg_join_dim_lookup_cost(p->root, js->sh, js->input_rel, p->dead_dim_idx, &p->dead_dim_startup);
 	sift_agg_join_add_result(p, js->topk, js->extra, js->group_exprs, children, xs, xt, js->input_rel->rows);
 }
 

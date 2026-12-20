@@ -534,7 +534,7 @@ sift_agg_derived_preagg_lookup_ready(Relation heap, Relation index, Relation bas
 }
 
 bool
-sift_agg_derived_preagg_lookup_cost(Relation heap, Relation index, Relation base, double rows, double *cost_out)
+sift_agg_derived_preagg_lookup_cost(Relation heap, Relation index, Relation base, double rows, double *cost_out, double *uncovered_share_out)
 {
 	PreaggCostMemo local = {0};
 	const PreaggCostMemo *facts = cost_facts(heap, index, base, &local);
@@ -548,6 +548,10 @@ sift_agg_derived_preagg_lookup_cost(Relation heap, Relation index, Relation base
 	covered = Min(rows, (double) facts->linked_rows);
 	uncovered = Max(Max(0.0, rows - covered),
 					facts->base_rows > facts->linked_rows ? (double) (facts->base_rows - facts->linked_rows) : 0.0);
+	if (uncovered_share_out != NULL)
+		*uncovered_share_out = facts->base_rows > 0
+			? Min(1.0, Max(0.0, (double) (facts->base_rows - facts->linked_rows)) / (double) facts->base_rows)
+			: 0.0;
 	stale_boundary = facts->manifest_lag > 0
 		? Min(covered * 0.25, (double) sift_f2_granule_rows() * (double) Min(facts->manifest_lag, (uint64) 64)) : 0.0;
 	est_bytes = (double) facts->bytes;

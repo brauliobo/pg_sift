@@ -684,11 +684,17 @@ plan_cte_scan_est_rows(const PlannedStmt *stmt, const Plan *node)
 	 * from the membership subplan's estimated rows bounded by the outer table rows.
 	 */
 	inner = sub->righttree;
-	if (inner != NULL && sub->lefttree != NULL && inner->plan_rows > est)
+	if (inner != NULL && sub->lefttree != NULL)
 	{
-		if (IsA(inner, Hash) && inner->lefttree != NULL)
+		const bool	is_semi = (IsA(sub, MergeJoin) || IsA(sub, HashJoin) || IsA(sub, NestLoop)) &&
+							  ((const Join *) sub)->jointype == JOIN_SEMI;
+
+		while (inner != NULL && inner->lefttree != NULL &&
+			   (IsA(inner, Hash) || IsA(inner, Sort) || IsA(inner, Material)))
 			inner = inner->lefttree;
-		if (IsA(inner, Unique) || IsA(inner, Agg))
+		if (inner != NULL && inner->plan_rows > est &&
+			(IsA(inner, Unique) || IsA(inner, Agg) ||
+			 (is_semi && (IsA(inner, IndexOnlyScan) || IsA(inner, IndexScan) || IsA(inner, BitmapHeapScan)))))
 		{
 			const double mem_rows = inner->plan_rows;
 			const double tbl_rows = sub->lefttree->plan_rows;

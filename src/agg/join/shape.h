@@ -129,6 +129,7 @@ extern bool sift_agg_join_elem_nest_ok(const SiftAggJoinShape *sh);
 
 /* What the lookups cost: they probe each row of the fact table the join keeps once, before its elements join it (the rows of the join over PostgreSQL's constant count of rows a call of the element function); a lookup the fact rows only mark (the outer side of an anti join of them) is probed by every fact row */
 extern Cost sift_agg_join_lookup_cost(PlannerInfo *root, const SiftAggJoinShape *sh, const RelOptInfo *input_rel, Cost *startup);
+extern Cost sift_agg_join_dim_lookup_cost(PlannerInfo *root, const SiftAggJoinShape *sh, const RelOptInfo *input_rel, int d, Cost *startup);
 
 /* true when another relation in base is a scannable parent of a LATERAL unnest/series and much larger than fact */
 extern bool sift_agg_join_demotes_lateral_fact(PlannerInfo *root, Relids base, const RelOptInfo *fact);
