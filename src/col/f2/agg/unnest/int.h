@@ -129,6 +129,9 @@ typedef struct UnRun
 	SiftAggScanStats *stats;
 	SiftAggVet	vet;
 	AggVisMap	vis;			/* fenced for an index: the map is trusted for the rows of the part of the batch while it is current */
+	uint64		vis_part_gen;	/* part_gen of last part checked by sift_agg_vis_part_visible */
+	bool		vis_part_set;
+	bool		vis_part_ok;
 	SiftAggStarRun *star;
 	bool	   *stream_rejected;
 	SiftAggRows *rows;

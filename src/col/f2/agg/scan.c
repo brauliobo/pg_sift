@@ -503,7 +503,7 @@ enum
 static bool
 part_visible(AggScan *s, const SiftPartDesc *d)
 {
-	return sift_agg_vis_part_settled(&s->vet, d) || sift_agg_vis_part_all_visible(&s->vis, s->vet.heap, d);
+	return sift_agg_vis_part_visible(&s->vis, &s->vet, d);
 }
 
 static bool

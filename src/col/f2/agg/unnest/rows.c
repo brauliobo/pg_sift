@@ -18,11 +18,22 @@ uint16
 sift_f2_unnest_vet_rows(UnRun *u, const SiftF2ExtBatch *b)
 {
 	const SiftAggSpec *s = u->spec;
+	bool		visible = b->visible;
 
 	sift_agg_vis_part(&u->vis, b->part);
+	if (!visible && b->part != NULL)
+	{
+		if (!u->vis_part_set || b->part->part_gen != u->vis_part_gen)
+		{
+			u->vis_part_set = true;
+			u->vis_part_gen = b->part->part_gen;
+			u->vis_part_ok = sift_agg_vis_part_visible(&u->vis, &u->vet, b->part);
+		}
+		visible = u->vis_part_ok;
+	}
 	if (s->tid_range && sift_agg_tid_mask(&u->vet, s->tid_lo, s->tid_hi, b->tid, 0, b->n, &u->bs) == 0)
 		return 0;
-	return sift_agg_vet_mask(&u->vet, b->tid, 0, sift_agg_vet_why(b->visible, b->part != NULL), b->n, &u->bs);
+	return sift_agg_vet_mask(&u->vet, b->tid, 0, sift_agg_vet_why(visible, b->part != NULL), b->n, &u->bs);
 }
 
 static int

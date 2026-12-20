@@ -158,6 +158,12 @@ sift_agg_vis_part_all_visible(AggVisMap *m, Relation heap, const SiftPartDesc *d
 	return sift_agg_vis_range_all_visible(m, heap, d, d->tid_min, d->tid_max, 256);
 }
 
+bool
+sift_agg_vis_part_visible(AggVisMap *m, const SiftAggVet *v, const SiftPartDesc *d)
+{
+	return d != NULL && (sift_agg_vis_part_settled(v, d) || sift_agg_vis_part_all_visible(m, v->heap, d));
+}
+
 void
 sift_agg_vis_free(AggVisMap *m)
 {
