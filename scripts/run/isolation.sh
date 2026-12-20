@@ -115,7 +115,7 @@ job_db() {
 	cat "$OUT/$j.log"
 	return $rc
 }
-mapfile -t quiet < <(printf '%s\n' "${run[@]}" | grep -Fxf <(awk -F'\t' '$3 == "quiet" { print $1 }' "$WEIGHTS") || true)
+mapfile -t quiet < <(printf '%s\n' "${run[@]}" | grep -Fxf <(frag_cat "$WEIGHTS" | awk -F'\t' '$3 == "quiet" { print $1 }') || true)
 mapfile -t busy < <(printf '%s\n' "${run[@]}" | grep -vFxf <(printf '%s\n' "${quiet[@]}") || true)
 (( JOBS <= ${#busy[@]} )) || JOBS=${#busy[@]}
 pids=()
