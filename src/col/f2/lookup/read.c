@@ -933,3 +933,63 @@ sift_derived_list_stale_slots(const SiftListLookupSource *source, int ncols, Sif
 		pfree(dirty_bm);
 	return stale;
 }
+
+typedef struct SiftDerivedListViewPack
+{
+	SiftDerivedListStamps stamps;
+	SiftDerivedListHdr header;
+	Size		probe_bytes;
+	Size		where_bytes;
+} SiftDerivedListViewPack;
+
+Size
+sift_derived_list_view_pack_size(const SiftDerivedListBuildView *view)
+{
+	Size		where_bytes;
+
+	if (view == NULL)
+		return 0;
+	where_bytes = view->where != NULL ? strlen(view->where) + 1 : 0;
+	return add_size(sizeof(SiftDerivedListViewPack),
+					add_size(view->probe_bytes, where_bytes));
+}
+
+void
+sift_derived_list_view_pack(const SiftDerivedListBuildView *view, void *buf)
+{
+	SiftDerivedListViewPack meta;
+	char	   *tail = (char *) buf + sizeof(meta);
+
+	meta.stamps = view->stamps;
+	meta.header = view->header;
+	meta.probe_bytes = view->probe_bytes;
+	meta.where_bytes = view->where != NULL ? strlen(view->where) + 1 : 0;
+	memcpy(buf, &meta, sizeof(meta));
+	if (meta.probe_bytes > 0)
+		memcpy(tail, view->probe, meta.probe_bytes);
+	if (meta.where_bytes > 0)
+		memcpy(tail + meta.probe_bytes, view->where, meta.where_bytes);
+}
+
+SiftDerivedListBuildView *
+sift_derived_list_view_unpack(const void *buf, Size len, Snapshot snapshot, MemoryContext cx)
+{
+	SiftDerivedListViewPack meta;
+	const char *tail = (const char *) buf + sizeof(meta);
+	SiftDerivedListBuildView *view;
+
+	if (len == 0)
+		return NULL;
+	memcpy(&meta, buf, sizeof(meta));
+	view = MemoryContextAllocZero(cx, sizeof(*view));
+	view->snapshot = snapshot;
+	view->stamps = meta.stamps;
+	view->header = meta.header;
+	if (meta.probe_bytes > 0)
+		view->probe = (const SiftDerivedLookupProbe *) tail;
+	view->probe_bytes = meta.probe_bytes;
+	if (meta.where_bytes > 0)
+		view->where = MemoryContextStrdup(cx, tail + meta.probe_bytes);
+	view->cx = cx;
+	return view;
+}

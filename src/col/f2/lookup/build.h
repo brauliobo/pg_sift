@@ -36,6 +36,9 @@ typedef struct SiftDerivedListBuildView
 
 extern SiftDerivedListBuildView sift_derived_list_prepare(Relation index);
 extern void sift_derived_list_view_end(SiftDerivedListBuildView *view);
+extern Size sift_derived_list_view_pack_size(const SiftDerivedListBuildView *view);
+extern void sift_derived_list_view_pack(const SiftDerivedListBuildView *view, void *buf);
+extern SiftDerivedListBuildView *sift_derived_list_view_unpack(const void *buf, Size len, Snapshot snapshot, MemoryContext cx);
 extern SiftDerivedListBuild *sift_derived_list_begin(Relation index, int ncols, const struct SiftPreaggDecl *decl, SiftDerivedListBuildView *view, const uint8 *int_card, const SiftRows *rows);
 extern SiftDerivedListCache *sift_derived_list_view_cache(const SiftListLookupSource *source, int ncols,
 														   SiftDerivedListBuildView *view);

@@ -193,12 +193,12 @@ SELECT 'real_lookup_change',
        pg_temp.derived_clean('gr_lookup_pa') AS clean,
        pg_temp.derived_same(:'lookup_q') AS exact;
 
--- 4b. Two stale entities with a clean granule between them: the rebuilt range copies the clean granule's cells
+-- 4b. Two stale entities with a clean granule between them: the clean granule is carried zero-copy
 SELECT backend_visits AS cells0 FROM sift._test_phases()
 WHERE phase_id = 'col.preagg.section_cells' AND unit = 'count' AND resource_id = 'cells.visits' \gset
 UPDATE gr_entities SET etype = 't0' WHERE entity_id IN (13, 15);
 SELECT sift.maintain('gr_lookup_pa') \g /dev/null
-SELECT 'stale_pair_copies_between', backend_visits > :cells0 AS copied,
+SELECT 'stale_pair_carries_between', backend_visits = :cells0 AS carried,
        pg_temp.derived_clean('gr_lookup_pa') AS clean,
        pg_temp.derived_same(:'lookup_q') AS exact
 FROM sift._test_phases()
@@ -230,7 +230,7 @@ SELECT 'repeated_updates_bounded',
        pg_temp.derived_same(:'plain_q') AS plain_exact,
        pg_temp.derived_same(:'lookup_q') AS lookup_exact;
 
-SELECT 'section_cells_copied', backend_visits > 0 AS visited FROM sift._test_phases()
+SELECT 'section_cells_copied', backend_visits = 0 AS zero_visited FROM sift._test_phases()
 WHERE phase_id = 'col.preagg.section_cells' AND unit = 'count' AND resource_id = 'cells.visits';
 
 DROP TABLE gr_facts, gr_lmap, gr_entities;

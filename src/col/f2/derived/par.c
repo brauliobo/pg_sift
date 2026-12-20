@@ -49,9 +49,8 @@ typedef struct DerivedParallel
 	bool        lookup_certified;
 	bool        creating;
 	bool        report_progress;
-	SiftDerivedListStamps lookup_stamps;
 	SiftConnStamp certified_lookup[2];
-	Size		lookup_probe_bytes;
+	Size		lookup_view_bytes;
 	pg_atomic_uint32 next;
 	pg_atomic_uint64 range_used;
 	pg_atomic_uint64 rows_rescanned;
@@ -354,15 +353,9 @@ sift_derived_build_worker(dsm_segment *seg, shm_toc *toc)
 	if (records == NULL)
 		SharedFileSetAttach(&sh->files, seg);
 	sift_uncommitted_guard_init(&build->guard, w.index);
-	if (sh->has_lookup_view)
-	{
-		build->lookup_view = MemoryContextAllocZero(build->guard.cx, sizeof(*build->lookup_view));
-		build->lookup_view->snapshot = w.snapshot;
-		build->lookup_view->stamps = sh->lookup_stamps;
-		if (sh->lookup_probe_bytes > 0)
-			build->lookup_view->probe = (const SiftDerivedLookupProbe *) (sh + 1);
-		build->lookup_view->cx = build->guard.cx;
-	}
+	if (sh->lookup_view_bytes > 0)
+		build->lookup_view = sift_derived_list_view_unpack(sh + 1, sh->lookup_view_bytes,
+														   w.snapshot, build->guard.cx);
 	PG_TRY();
 	{
 		if (w.restored)
@@ -554,7 +547,8 @@ static void
 derived_par_init_shared(DerivedParallel *sh, Oid heapoid, Oid indexoid, bool concurrent, bool refresh,
 						Oid base_oid, int n, int nranges, int ndirty, int npriors, Size range_bytes,
 						uint64 budget, uint32 record_cap, bool has_patched, const SiftDerivedLedger *previous,
-						const SiftDerivedBuild *build, const SiftDerivedListBuildView *lookup_view, Size probe_bytes)
+						const SiftDerivedBuild *build, const SiftDerivedListBuildView *lookup_view,
+						Size view_bytes)
 {
 	sh->common = (SiftParCommon) {refresh ? InvalidOid : heapoid, indexoid, concurrent};
 	sh->refresh_heap = refresh ? heapoid : InvalidOid;
@@ -573,11 +567,9 @@ derived_par_init_shared(DerivedParallel *sh, Oid heapoid, Oid indexoid, bool con
 		memcpy(sh->certified_lookup, previous->certified_lookup, sizeof(sh->certified_lookup));
 	sh->creating = !refresh;
 	sh->report_progress = build->report_progress;
-	if (lookup_view != NULL)
-		sh->lookup_stamps = lookup_view->stamps;
-	sh->lookup_probe_bytes = probe_bytes;
-	if (probe_bytes > 0)
-		memcpy(sh + 1, lookup_view->probe, probe_bytes);
+	sh->lookup_view_bytes = view_bytes;
+	if (view_bytes > 0)
+		sift_derived_list_view_pack(lookup_view, sh + 1);
 	pg_atomic_init_u32(&sh->next, 0);
 	pg_atomic_init_u32(&sh->nrecords, 0);
 	pg_atomic_init_u64(&sh->range_used, 0);
@@ -592,10 +584,10 @@ derived_par_init_shared(DerivedParallel *sh, Oid heapoid, Oid indexoid, bool con
 }
 
 static inline bool
-derived_par_setup(SiftParLeader *ldr, int nworkers, Size probe_bytes, Size shared_bytes, Snapshot snapshot)
+derived_par_setup(SiftParLeader *ldr, int nworkers, Size view_bytes, Size shared_bytes, Snapshot snapshot)
 {
 	return sift_par_setup(ldr, "sift_derived_build_worker", nworkers,
-						  add_size(sizeof(DerivedParallel), probe_bytes), shared_bytes, snapshot);
+						  add_size(sizeof(DerivedParallel), view_bytes), shared_bytes, snapshot);
 }
 
 static void
@@ -663,13 +655,13 @@ sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase
 	const uint64 share = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, nworkers + 1, 1);
 	const Size range_bytes = nranges == 0 ? 0 : batched ? sift_preagg_batch_target(share) : Min(build->budget, SIFT_PAG_AGG_CAP);
 	const Size shared_bytes = n * sizeof(*parts) + record_bytes + nranges * sizeof(SiftPreaggRange) + range_bytes;
-	const Size probe_bytes = lookup_view != NULL ? lookup_view->probe_bytes : 0;
+	const Size view_bytes = sift_derived_list_view_pack_size(lookup_view);
 
 	sift_f2_journal_flush();
 	ldr = sift_par_enter(concurrent);
 	PG_TRY();
 	{
-		entered = derived_par_setup(ldr, nworkers, probe_bytes, shared_bytes, snapshot);
+		entered = derived_par_setup(ldr, nworkers, view_bytes, shared_bytes, snapshot);
 		if (entered)
 		{
 			DerivedParallel *sh = ldr->shared;
@@ -677,7 +669,7 @@ sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase
 
 			derived_par_init_shared(sh, heapoid, indexoid, concurrent, refresh, RelationGetRelid(base->rel),
 									n, nranges, 0, 0, range_bytes, share, (uint32) record_cap, false, NULL,
-									build, lookup_view, probe_bytes);
+									build, lookup_view, view_bytes);
 			if (record_cap == 0)
 				SharedFileSetInit(&sh->files, ldr->pcxt->seg);
 			memcpy(ldr->parts, parts, n * sizeof(*parts));
@@ -752,7 +744,7 @@ launch_dirty_ranges(Relation heap, Relation index, const SiftDerivedBase *base,
 	const Oid	heapoid = RelationGetRelid(heap);
 	const Oid	indexoid = RelationGetRelid(index);
 	SiftDerivedListBuildView *lookup_view = build->lookup_view;
-	const Size	probe_bytes = lookup_view != NULL ? lookup_view->probe_bytes : 0;
+	const Size	view_bytes = sift_derived_list_view_pack_size(lookup_view);
 	uint64		record_cap = 0;
 
 	for (int i = 0; i < split->ndirty; i++)
@@ -771,7 +763,7 @@ launch_dirty_ranges(Relation heap, Relation index, const SiftDerivedBase *base,
 	ldr = sift_par_enter(false);
 	PG_TRY();
 	{
-		entered = derived_par_setup(ldr, nworkers, probe_bytes, shared_bytes, snapshot);
+		entered = derived_par_setup(ldr, nworkers, view_bytes, shared_bytes, snapshot);
 		if (entered)
 		{
 			DerivedParallel *sh = ldr->shared;
@@ -781,7 +773,7 @@ launch_dirty_ranges(Relation heap, Relation index, const SiftDerivedBase *base,
 
 			derived_par_init_shared(sh, heapoid, indexoid, false, true, RelationGetRelid(base->rel),
 									n, 0, split->ndirty, split->npriors, 0, share, (uint32) record_cap,
-									has_patched, previous, build, lookup_view, probe_bytes);
+									has_patched, previous, build, lookup_view, view_bytes);
 			memcpy(ldr->parts, parts, (Size) n * sizeof(*parts));
 			memcpy(dirty, split->dirty, (Size) split->ndirty * sizeof(*dirty));
 			if (split->npriors > 0)

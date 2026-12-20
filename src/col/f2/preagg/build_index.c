@@ -157,14 +157,6 @@ lookup_stale_at(const PackedPreaggSource *prior, const SiftDerivedRecord *rec, u
 		(prior->lookup_stale == NULL || (prior->lookup_stale[pslot >> 3] & (1U << (pslot & 7))) != 0);
 }
 
-static uint32
-lookup_stale_end(const PackedPreaggSource *prior, const SiftDerivedRecord *rec, uint32 from, uint32 to)
-{
-	while (to > from && !lookup_stale_at(prior, rec, to - 1))
-		to--;
-	return to;
-}
-
 static bool
 granule_clean_in_prior(const PackedPreaggSource *prior, const SiftDerivedRecord *rec,
 					   const SiftPreaggPartInput *input, const SiftPreaggIndexSpec *spec, uint32 g)
@@ -474,7 +466,6 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 							while (stop < r_stop &&
 								   !granule_clean_in_prior(&prior.src, &prior.rec, &input, spec, stop))
 								stop++;
-							stop = Max(stop, lookup_stale_end(&prior.src, &prior.rec, stop, r_stop));
 						}
 						else
 							stop = r_stop;

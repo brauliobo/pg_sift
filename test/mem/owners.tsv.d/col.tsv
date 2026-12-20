@@ -2388,7 +2388,7 @@ col/f2/derived/ledger_dir.c		fill_node
 col/f2/derived/ledger_dir.c	allocate*2 loop	sift_derived_dir_read
 col/f2/derived/ledger_dir.c	loop	shape_of sift_derived_output_end
 col/f2/derived/par.c	allocate read	read_range
-col/f2/derived/par.c	allocate*2 write*3	sift_derived_build_worker
+col/f2/derived/par.c	allocate write*3	sift_derived_build_worker
 col/f2/derived/par.c	allocate*3 loop*4	sift_derived_parallel_refresh
 col/f2/derived/par.c	loop	build_dirty_ranges build_parts build_worker_ranges collect_ranges collect_shared_records is_prior_payload launch_dirty_ranges reserve_range
 col/f2/derived/par.c	loop*2	sift_derived_parallel_build
@@ -2634,6 +2634,7 @@ col/f2/lookup/raw_cube_remap.c	loop*4	match_raw_cube
 col/f2/lookup/raw_cube_remap.c	loop*6	canonicalize_raw_dims
 col/f2/lookup/read.c	allocate	sift_lookup_rdep_dirty_granules
 col/f2/lookup/read.c	allocate*2	derived_list_open_impl
+col/f2/lookup/read.c	allocate	sift_derived_list_view_unpack
 col/f2/lookup/read.c	allocate loop	sift_derived_list_stale_slots
 col/f2/lookup/read.c	loop	decode_prefix rdep_mark_dirty_keys read_dependencies sift_lookup_refs_current_rdep where_attrs_mask
 col/f2/lookup/route.c	allocate loop	fold_prior_leaf
@@ -2775,7 +2776,7 @@ col/f2/preagg/am.c	sql	sift_preagg_handler
 col/f2/preagg/build_index.c	allocate*10 loop*5	try_fold_dv_delta
 col/f2/preagg/build_index.c	allocate*4 loop*8	build_cube
 col/f2/preagg/build_index.c	callback loop	sift_preagg_index_part
-col/f2/preagg/build_index.c	loop	emit_carried_slice lookup_stale_end
+col/f2/preagg/build_index.c	loop	emit_carried_slice
 col/f2/preagg/build_index.c	loop*2	sift_preagg_write_ranges
 col/f2/preagg/build_read.c	allocate	sift_preagg_add_granule
 col/f2/preagg/build_read.c	allocate loop	apply_dv_selection compute_passthrough_leaves selected_rows sift_preagg_physical_columns
