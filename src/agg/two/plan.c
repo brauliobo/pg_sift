@@ -770,89 +770,6 @@ two_gen_fits(const TwoPlan *t, double cells, double groups)
 	return bytes <= avail;
 }
 
-/* how an arm reads its cells: a plan PostgreSQL runs, a scope summary, stored preaggregates, or raw granules of its index */
-typedef enum TwoArmRead
-{
-	TWO_ARM_PG,
-	TWO_ARM_SCOPE,
-	TWO_ARM_STORED,
-	TWO_ARM_RAW,
-} TwoArmRead;
-
-static TwoArmRead
-two_arm_read(const Path *arm_path, bool has_row_id, const CustomPath **group, SiftAggSpec **ispec)
-{
-	const Path *p = arm_path;
-	const SiftStoreOps *ops;
-
-	*group = NULL;
-	*ispec = NULL;
-	if (p != NULL && IsA(p, SubqueryScanPath))
-		p = ((const SubqueryScanPath *) p)->subpath;
-	if (p != NULL && IsA(p, ProjectionPath))
-		p = ((const ProjectionPath *) p)->subpath;
-	if (p == NULL || !IsA(p, CustomPath) || ((const CustomPath *) p)->methods != sift_agg_group_methods() ||
-		((const CustomPath *) p)->custom_private == NIL)
-		return TWO_ARM_PG;
-	*group = (const CustomPath *) p;
-	if (!has_row_id)
-		return TWO_ARM_RAW;
-	*ispec = sift_agg_spec_unpack(linitial(((const CustomPath *) p)->custom_private), NULL);
-	ops = sift_store_ops_for_oid((*ispec)->relid, (*ispec)->is_table);
-	if ((*ispec)->route != NULL && (*ispec)->route->keys != NULL && OidIsValid((*ispec)->route->summary_oid) &&
-		(*ispec)->ext != NULL && (*ispec)->ext->unnest &&
-		ops != NULL && ops->jsonb != NULL && ops->jsonb->two_scope_level != NULL &&
-		ops->jsonb->two_scope_eligible != NULL && ops->jsonb->two_scope_eligible(*ispec))
-		return TWO_ARM_SCOPE;
-	if (OidIsValid((*ispec)->derived_list_preagg) || OidIsValid((*ispec)->derived_preagg) ||
-		((*ispec)->ext != NULL && (*ispec)->ext->unnest && ops != NULL && ops->preagg != NULL &&
-		 ops->preagg->keeps_cubes != NULL && ops->preagg->keeps_cubes((*ispec)->relid, (*ispec)->is_table)))
-		return TWO_ARM_STORED;
-	return TWO_ARM_RAW;
-}
-
-static Cost
-two_arm_cost(const Path *arm_path, TwoArmRead read, const CustomPath *cp, const SiftAggSpec *ispec, double *fold_cells)
-{
-	*fold_cells = arm_path->rows;
-	switch (read)
-	{
-		case TWO_ARM_PG:
-			return arm_path->total_cost;
-		case TWO_ARM_SCOPE:
-			*fold_cells = 1.0;
-			return (SIFT_OPEN_F2_PART_OPS + 2.0 * SIFT_SCOPE_PAGE_OPS) * cpu_operator_cost;
-		case TWO_ARM_STORED:
-			{
-				const SiftStoreOps *ops = sift_store_ops_for_oid(ispec->relid, ispec->is_table);
-				double		stored = 0.0;
-
-				if ((OidIsValid(ispec->derived_list_preagg) || OidIsValid(ispec->derived_preagg) || (ispec->ext != NULL && ispec->ext->unnest)) &&
-					ops != NULL && ops->preagg != NULL && ops->preagg->stored_share != NULL)
-					stored = ops->preagg->stored_share(ispec);
-				if (stored > 0.0)
-					*fold_cells = arm_path->rows * (1.0 - stored) + Max(arm_path->rows * stored / sift_f2_granule_rows(), 1.0);
-				return Max(cp->path.total_cost - cp->path.rows * cpu_tuple_cost * (0.5 + 0.5 * stored), 0.0);
-			}
-		case TWO_ARM_RAW:
-			break;
-	}
-	return Max(cp->path.total_cost - cp->path.rows * cpu_tuple_cost * 0.5, 0.0);
-}
-
-/*
- * arms with row ids over raw granules or stored preaggregates that one stream folds share its scan, unnest calls and lookup
- * probes (the stored ones stream whatever their preaggregates leave): they cost their richest arm once
- */
-static bool
-two_arms_stream(const SiftAggSpec *const *specs, int nspecs, int narms)
-{
-	const SiftStoreOps *ops = nspecs > 0 ? sift_store_ops_for_oid(specs[0]->relid, specs[0]->is_table) : NULL;
-
-	return nspecs == narms && ops != NULL && ops->jsonb != NULL && ops->jsonb->two_stream_specs != NULL &&
-		ops->jsonb->two_stream_specs(specs, nspecs);
-}
-
 static CustomPath *
 build_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having, double groups)
 {
@@ -877,8 +794,8 @@ build_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having, double groups)
 		double		arm_fold;
 		const CustomPath *group;
 		SiftAggSpec *ispec;
-		const TwoArmRead read = two_arm_read(t->arm[i].path, t->arm[i].id != NIL, &group, &ispec);
-		const Cost	arm_cost = two_arm_cost(t->arm[i].path, read, group, spec[i], &arm_fold);
+		const TwoArmRead read = sift_two_arm_read(t->arm[i].path, t->arm[i].id != NIL, &group, &ispec);
+		const Cost	arm_cost = sift_two_arm_cost(t->arm[i].path, read, group, ispec, &arm_fold);
 
 		cells += t->arm[i].path->rows;
 		pg_cells += t->arm[i].rel->rows;
@@ -890,7 +807,7 @@ build_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having, double groups)
 		parallel_safe &= t->arm[i].path->parallel_safe;
 		arms = lappend(arms, t->arm[i].path);
 	}
-	startup = (two_arms_stream(stream_specs, nstream, t->narms) ? richest : Max(startup - sift_agg_two_shared_savings(arms), 0.0)) +
+	startup = (sift_two_arms_stream(stream_specs, nstream, t->narms) ? richest : Max(startup - sift_agg_two_shared_savings(arms), 0.0)) +
 		sift_agg_two_dim_cost(arms);
 	for (int d = 0; d < t->ndims; d++)
 	{

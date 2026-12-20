@@ -9,6 +9,7 @@
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
+#include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
 #include "parser/parsetree.h"
 #include "utils/builtins.h"
@@ -16,12 +17,18 @@
 #include "utils/memutils.h"
 #include "utils/typcache.h"
 
+#include "agg/cost/model.h"
+#include "agg/ext.h"
 #include "agg/ht/generic.h"
 #include "agg/ht/ht.h"
+#include "agg/plan_id.h"
+#include "agg/scope/route.h"
 #include "agg/two/plan_int.h"
 #include "agg/unnest/cells_two.h"
 #include "core/compat.h"
+#include "core/granule_rows.h"
 #include "core/hash.h"
+#include "core/store/ops.h"
 
 static const Var *
 row_column(Node *e)
@@ -608,4 +615,78 @@ sift_two_find_per_gran_pair(const SiftAggSpec *spec, List *inputs, List *dims, i
 		}
 	}
 	return false;
+}
+
+TwoArmRead
+sift_two_arm_read(const Path *arm_path, bool has_row_id, const CustomPath **group, SiftAggSpec **ispec)
+{
+	const Path *p = arm_path;
+	const SiftStoreOps *ops;
+
+	*group = NULL;
+	*ispec = NULL;
+	if (p != NULL && IsA(p, SubqueryScanPath))
+		p = ((const SubqueryScanPath *) p)->subpath;
+	if (p != NULL && IsA(p, ProjectionPath))
+		p = ((const ProjectionPath *) p)->subpath;
+	if (p == NULL || !IsA(p, CustomPath) || ((const CustomPath *) p)->methods != sift_agg_group_methods() ||
+		((const CustomPath *) p)->custom_private == NIL)
+		return TWO_ARM_PG;
+	*group = (const CustomPath *) p;
+	if (!has_row_id)
+		return TWO_ARM_RAW;
+	*ispec = sift_agg_spec_unpack(linitial(((const CustomPath *) p)->custom_private), NULL);
+	ops = sift_store_ops_for_oid((*ispec)->relid, (*ispec)->is_table);
+	if ((*ispec)->route != NULL && (*ispec)->route->keys != NULL && OidIsValid((*ispec)->route->summary_oid) &&
+		(*ispec)->ext != NULL && (*ispec)->ext->unnest &&
+		ops != NULL && ops->jsonb != NULL && ops->jsonb->two_scope_level != NULL &&
+		ops->jsonb->two_scope_eligible != NULL && ops->jsonb->two_scope_eligible(*ispec))
+		return TWO_ARM_SCOPE;
+	if (OidIsValid((*ispec)->derived_list_preagg) || OidIsValid((*ispec)->derived_preagg) ||
+		((*ispec)->ext != NULL && (*ispec)->ext->unnest && ops != NULL && ops->preagg != NULL &&
+		 ops->preagg->keeps_cubes != NULL && ops->preagg->keeps_cubes((*ispec)->relid, (*ispec)->is_table)))
+		return TWO_ARM_STORED;
+	return TWO_ARM_RAW;
+}
+
+Cost
+sift_two_arm_cost(const Path *arm_path, TwoArmRead read, const CustomPath *cp, const SiftAggSpec *ispec, double *fold_cells)
+{
+	*fold_cells = arm_path->rows;
+	switch (read)
+	{
+		case TWO_ARM_PG:
+			return arm_path->total_cost;
+		case TWO_ARM_SCOPE:
+			*fold_cells = 1.0;
+			return (SIFT_OPEN_F2_PART_OPS + 2.0 * SIFT_SCOPE_PAGE_OPS) * cpu_operator_cost;
+		case TWO_ARM_STORED:
+			{
+				const SiftStoreOps *ops = sift_store_ops_for_oid(ispec->relid, ispec->is_table);
+				double		stored = 0.0;
+
+				if ((OidIsValid(ispec->derived_list_preagg) || OidIsValid(ispec->derived_preagg) || (ispec->ext != NULL && ispec->ext->unnest)) &&
+					ops != NULL && ops->preagg != NULL && ops->preagg->stored_share != NULL)
+					stored = ops->preagg->stored_share(ispec);
+				if (stored > 0.0)
+					*fold_cells = arm_path->rows * (1.0 - stored) + Max(arm_path->rows * stored / sift_f2_granule_rows(), 1.0);
+				return Max(cp->path.total_cost - cp->path.rows * cpu_tuple_cost * (0.5 + 0.5 * stored), 0.0);
+			}
+		case TWO_ARM_RAW:
+			break;
+	}
+	return Max(cp->path.total_cost - cp->path.rows * cpu_tuple_cost * 0.5, 0.0);
+}
+
+/*
+ * arms with row ids over raw granules or stored preaggregates that one stream folds share its scan, unnest calls and lookup
+ * probes (the stored ones stream whatever their preaggregates leave): they cost their richest arm once
+ */
+bool
+sift_two_arms_stream(const SiftAggSpec *const *specs, int nspecs, int narms)
+{
+	const SiftStoreOps *ops = nspecs > 0 ? sift_store_ops_for_oid(specs[0]->relid, specs[0]->is_table) : NULL;
+
+	return nspecs == narms && ops != NULL && ops->jsonb != NULL && ops->jsonb->two_stream_specs != NULL &&
+		ops->jsonb->two_stream_specs(specs, nspecs);
 }

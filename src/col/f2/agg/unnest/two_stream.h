@@ -93,4 +93,5 @@ sift_two_stream_words_eq(const int64 *a, const int64 *b, uint32 compare)
 	return true;
 }
 
+extern void sift_two_stream_build_rollup_dag(StreamPlan *plan);
 #endif

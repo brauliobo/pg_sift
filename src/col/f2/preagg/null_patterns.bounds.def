@@ -12,7 +12,7 @@
     "col/f2/preagg/v2_soa_pack.c@sift_preagg_v2_assemble",
     "col/f2/preagg/v2_soa_pack.c@cube_nulls",
     "col/f2/preagg/v2_soa_pack.c@gran_nulls_add",
-    "col/f2/preagg/v2_read.c@sift_preagg_gran_nulls",
+    "col/f2/preagg/v2_soa_pack.c@sift_preagg_gran_nulls",
     "col/f2/agg/two_preagg_derived.c@cell_nonnull_dims",
     "col/f2/agg/two_preagg_derived.c@two_preagg_pair_label_nulls"
   ],
@@ -25,7 +25,7 @@
   "sites": {
     "cube_nulls.visits": "col/f2/preagg/v2_soa_pack.c@cube_nulls",
     "gran_nulls_add.visits": "col/f2/preagg/v2_soa_pack.c@gran_nulls_add",
-    "gran_nulls.visits": "col/f2/preagg/v2_read.c@sift_preagg_gran_nulls",
+    "gran_nulls.visits": "col/f2/preagg/v2_soa_pack.c@sift_preagg_gran_nulls",
     "cell_nonnull_dims.visits": "col/f2/agg/two_preagg_derived.c@cell_nonnull_dims",
     "pair_label_nulls.visits": "col/f2/agg/two_preagg_derived.c@two_preagg_pair_label_nulls"
   },

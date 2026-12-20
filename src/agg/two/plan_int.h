@@ -93,4 +93,17 @@ extern void sift_two_plan_sort(TwoPlan *t);
 /* > 0 key identifying conditional COUNT(DISTINCT) calls sharing the same non-volatile integer value expression */
 extern int16 sift_two_dist_fuse_key(TwoPlan *t, const Aggref *a, Oid typid);
 
+/* how an arm reads its cells: a plan PostgreSQL runs, a scope summary, stored preaggregates, or raw granules of its index */
+typedef enum TwoArmRead
+{
+	TWO_ARM_PG,
+	TWO_ARM_SCOPE,
+	TWO_ARM_STORED,
+	TWO_ARM_RAW,
+} TwoArmRead;
+
+extern TwoArmRead sift_two_arm_read(const Path *arm_path, bool has_row_id, const CustomPath **group, SiftAggSpec **ispec);
+extern Cost sift_two_arm_cost(const Path *arm_path, TwoArmRead read, const CustomPath *cp, const SiftAggSpec *ispec, double *fold_cells);
+extern bool sift_two_arms_stream(const SiftAggSpec *const *specs, int nspecs, int narms);
+
 #endif							/* SIFT_AGG_TWO_PLAN_INT_H */

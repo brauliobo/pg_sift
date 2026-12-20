@@ -60,16 +60,11 @@ check_cubes(Relation rel, const SiftPart *part, uint16 tag, const SiftPreaggSecH
 				(cd->dim_leaf[d] >= part->hdr.ncols && (cd->dim_leaf[d] < SIFT_DERIVED_LEAF_BASE ||
 				 cd->dim_leaf[d] >= SIFT_DERIVED_LEAF(nvirtual) || cd->dim_kind[d] != SIFT_PDIM_DICT32)))
 				CORRUPT(rel, part, "a dimension of a cube");
-		for (int m = 0; m < cd->nmeasures; m++)
-			if (cd->meas_leaf[m] >= part->hdr.ncols)
-				CORRUPT(rel, part, "a measure of a cube");
-		for (int d = 0; d < cd->ndistinct; d++)
-			if (cd->dist_leaf[d] >= part->hdr.ncols)
-				CORRUPT(rel, part, "a distinct column of a cube");
+		for (int m = 0; m < cd->nmeasures; m++) if (cd->meas_leaf[m] >= part->hdr.ncols) CORRUPT(rel, part, "a measure of a cube");
+		for (int d = 0; d < cd->ndistinct; d++) if (cd->dist_leaf[d] >= part->hdr.ncols) CORRUPT(rel, part, "a distinct column of a cube");
 		if ((cd->flags & SIFT_PCUBE_ELEM_ENUM_NN) && (!(cd->flags & SIFT_PCUBE_ELEM_ENUM) || !cd->bin_meas))
 			CORRUPT(rel, part, "non-null enum counts without a bucketed enum cube");
-		if ((cd->flags & SIFT_PCUBE_ELEM_ENUM) &&
-			(!(cd->flags & SIFT_PCUBE_PER_FACT) || cd->enum_leaf >= part->hdr.ncols))
+		if ((cd->flags & SIFT_PCUBE_ELEM_ENUM) && (!(cd->flags & SIFT_PCUBE_PER_FACT) || cd->enum_leaf >= part->hdr.ncols))
 			CORRUPT(rel, part, "an enum column of a cube");
 	}
 }
@@ -86,32 +81,6 @@ static void
 preagg_read(Relation rel, const SiftPreaggPart *pp, uint64 off, uint64 len, void *out)
 {
 	sift_part_read_section_bytes(rel, pp->part, sift_part_section(pp->part, pp->sec_tag), pp->sec_base + off, len, out);
-}
-
-static uint64
-nulls_off(const SiftPreaggPart *pp)
-{
-	return pp->hdr.cubes_off + (uint64) pp->hdr.ncubes * sizeof(SiftPreaggCubeDesc);
-}
-
-const SiftPreaggGranNulls *
-sift_preagg_gran_nulls(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g)
-{
-	SiftPreaggRead *r = &pp->read[cube];
-	const Size	bytes = (Size) pp->hdr.ngranules * sizeof(SiftPreaggGranNulls);
-
-	sift_phase_visit(sift_resource_id(col_preagg_null_patterns, gran_nulls_visits, count));
-	if (!(pp->hdr.flags & SIFT_PAG_HAS_DIM_NULLS))
-		return NULL;
-	if (r->nulls == NULL)
-	{
-		r->nulls = MemoryContextAlloc(GetMemoryChunkContext(pp->read), bytes);
-		preagg_read(rel, pp, nulls_off(pp) + (uint64) cube * bytes, bytes, r->nulls);
-		for (uint32 i = 0; i < pp->hdr.ngranules; i++)
-			if (r->nulls[i].n > SIFT_PAG_NULL_PATTERNS && r->nulls[i].n != PG_UINT16_MAX)
-				CORRUPT(rel, pp->part, "the NULL dimensions of a granule");
-	}
-	return &r->nulls[g];
 }
 
 SiftPreaggPart *
@@ -168,7 +137,8 @@ sift_preagg_part_open_embedded(Relation rel, const SiftPart *part, uint16 tag, u
 	check_cubes(rel, part, tag, &pp->hdr, pp->wire_layout, pp->cube, len, nvirtual);
 	if ((pp->hdr.flags & SIFT_PAG_HAS_DIM_NULLS) &&
 		(pp->wire_layout == SIFT_PAG_WIRE_LEGACY_V2 ||
-		 !sift_range_within(nulls_off(pp), (uint64) pp->hdr.ncubes * pp->hdr.ngranules * sizeof(SiftPreaggGranNulls), len)))
+		 !sift_range_within(pp->hdr.cubes_off + (uint64) pp->hdr.ncubes * sizeof(SiftPreaggCubeDesc),
+							(uint64) pp->hdr.ncubes * pp->hdr.ngranules * sizeof(SiftPreaggGranNulls), len)))
 		CORRUPT(rel, part, "the NULL dimensions of its cubes");
 	for (int k = 0; k < pp->hdr.ncubes; k++)
 	{

@@ -3647,7 +3647,8 @@ col/f2/agg/unnest/two_stream_plan.c	allocate loop	arm_output
 col/f2/agg/unnest/two_stream_plan.c	loop	bind_intersection canon_base_vars in_intersection map_resid_vars nonnull_key same_col same_stream same_streams sift_two_stream_match
 col/f2/agg/unnest/two_stream_plan.c	loop*2	same_dim_keys same_intersection same_payload_column same_tests sift_two_stream_bind
 col/f2/agg/unnest/two_stream_plan.c	loop*3	bind_dim
-col/f2/agg/unnest/two_stream_plan.c	loop*4	bind_columns build_rollup_dag
+col/f2/agg/unnest/two_stream_plan.c	loop*4	bind_columns
+col/f2/agg/unnest/two_stream_spine.c	loop*4	sift_two_stream_build_rollup_dag
 col/f2/agg/unnest/two_stream_plan.c	loop*7	bind_dims
 col/f2/agg/unnest/two_stream_spine.c	allocate*4 loop	sift_two_stream_outer_add_lit
 col/f2/agg/unnest/two_stream_spine.c	allocate*6 loop*9	sift_two_stream_spine_build

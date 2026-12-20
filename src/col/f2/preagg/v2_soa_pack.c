@@ -10,6 +10,7 @@
 
 #include "col/f2/preagg/v2_soa_int.h"
 #include "core/bounds.h"
+#include "core/page_io.h"
 #include "core/varint.h"
 
 static inline uint32
@@ -772,4 +773,27 @@ sift_preagg_v2_assemble(int ncubes, const SiftPreaggCubeDesc *cube,
 	sift_part_buf_append(&out, dist->data, dist->len);
 	*len = out.len;
 	return out.data;
+}
+
+const SiftPreaggGranNulls *
+sift_preagg_gran_nulls(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g)
+{
+	SiftPreaggRead *r = &pp->read[cube];
+	const Size	bytes = (Size) pp->hdr.ngranules * sizeof(SiftPreaggGranNulls);
+	const uint64 off = pp->hdr.cubes_off + (uint64) pp->hdr.ncubes * sizeof(SiftPreaggCubeDesc);
+
+	sift_phase_visit(sift_resource_id(col_preagg_null_patterns, gran_nulls_visits, count));
+	if (!(pp->hdr.flags & SIFT_PAG_HAS_DIM_NULLS))
+		return NULL;
+	if (r->nulls == NULL)
+	{
+		r->nulls = MemoryContextAlloc(GetMemoryChunkContext(pp->read), bytes);
+		sift_part_read_section_bytes(rel, pp->part, sift_part_section(pp->part, pp->sec_tag),
+									 pp->sec_base + off + (uint64) cube * bytes, bytes, r->nulls);
+		for (uint32 i = 0; i < pp->hdr.ngranules; i++)
+			if (r->nulls[i].n > SIFT_PAG_NULL_PATTERNS && r->nulls[i].n != PG_UINT16_MAX)
+				SIFT_SEG_CORRUPT(rel, pp->part->hdr.part_gen,
+								 "The pre-aggregate section of a part is damaged: %s.", "the NULL dimensions of a granule");
+	}
+	return &r->nulls[g];
 }

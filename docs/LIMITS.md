@@ -232,7 +232,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `72f9dec52c1dcabc9275f47b0b5e5ef246aab8813c1db2d1dbbeb771a6d279cc`.
+Schema 1, `b1d913a839f5f9182334fb7fb8dd220df42a3254bbe75927d28e875f942fe56c`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -877,7 +877,7 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.preagg.null_patterns` | `assemble.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/v2_soa_pack.c@sift_preagg_v2_assemble` | `col_preagg/null_patterns` |
 | `col.preagg.null_patterns` | `cube_nulls.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/v2_soa_pack.c@cube_nulls` | `col_preagg/null_patterns` |
 | `col.preagg.null_patterns` | `gran_nulls_add.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/v2_soa_pack.c@gran_nulls_add` | `col_preagg/null_patterns` |
-| `col.preagg.null_patterns` | `gran_nulls.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/v2_read.c@sift_preagg_gran_nulls` | `col_preagg/null_patterns` |
+| `col.preagg.null_patterns` | `gran_nulls.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/v2_soa_pack.c@sift_preagg_gran_nulls` | `col_preagg/null_patterns` |
 | `col.preagg.null_patterns` | `cell_nonnull_dims.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/two_preagg_derived.c@cell_nonnull_dims` | `col_preagg/null_patterns` |
 | `col.preagg.null_patterns` | `pair_label_nulls.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/two_preagg_derived.c@two_preagg_pair_label_nulls` | `col_preagg/null_patterns` |
 | `col.preagg.soa_codec` | `unpack_bins.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/v2_soa.c@unpack_bins_stream` | `col_preagg/soa_codec` |

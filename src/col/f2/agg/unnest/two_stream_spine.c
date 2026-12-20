@@ -7,6 +7,7 @@
 #include "agg/safety.h"
 #include "col/f2/agg/unnest/two_stream_outer.h"
 #include "core/hash.h"
+#include "core/popcount.h"
 
 bool
 sift_two_stream_outer_int_type(Oid t)
@@ -330,4 +331,56 @@ sift_two_stream_spine_probe(const StreamOuterPlan *p, uint8 arm, SiftVec *const 
 		}
 	}
 	return -1;
+}
+
+void
+sift_two_stream_build_rollup_dag(StreamPlan *plan)
+{
+	bool		placed[32] = {0};
+
+	plan->nroots = 0;
+	plan->nchildren = 0;
+	for (int a = 0; a < plan->narms; a++)
+	{
+		const uint32 ma = plan->arm[a].key_mask;
+		const uint32 na = plan->arm[a].notnull;
+		const int	ba = (int) sift_pc64((uint64) ma);
+		int			best = -1;
+		int			best_bits = 64;
+
+		for (int p = 0; p < plan->narms; p++)
+		{
+			const uint32 mp = plan->arm[p].key_mask;
+			const uint32 np = plan->arm[p].notnull;
+			const uint32 extra_nn = na & ~np;
+			const int	bp = (int) sift_pc64((uint64) mp);
+
+			if (p == a || (ma & mp) != ma || (np & na) != np || (extra_nn & mp) != extra_nn)
+				continue;
+			if (bp < ba || (bp == ba && p > a))
+				continue;
+			if (bp < best_bits)
+			{
+				best = p;
+				best_bits = bp;
+			}
+		}
+		plan->rollup_parent[a] = (int8) best;
+		if (best < 0)
+		{
+			plan->roots[plan->nroots++] = (uint8) a;
+			placed[a] = true;
+		}
+	}
+	while (plan->nroots + plan->nchildren < plan->narms)
+	{
+		for (int a = 0; a < plan->narms; a++)
+		{
+			if (!placed[a] && placed[plan->rollup_parent[a]])
+			{
+				plan->children[plan->nchildren++] = (uint8) a;
+				placed[a] = true;
+			}
+		}
+	}
 }
