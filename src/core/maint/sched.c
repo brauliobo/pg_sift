@@ -577,6 +577,14 @@ worker_for(const SiftMaintShmem *m, Oid db)
 }
 
 static bool
+db_tier_queued(const SiftMaintShmem *m, Oid db, SiftPacerTier tier)
+{
+	int			d = sift_maint_db_dir_find(m, db);
+
+	return d >= 0 && m->db_dir[d].tier_count[tier] > 0;
+}
+
+static bool
 claim_next(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allow_cold, bool pace, SiftMaintClaim *out)
 {
 	TimestampTz now = host->now();
@@ -626,7 +634,7 @@ claim_next(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allow_cold
 	*out = (SiftMaintClaim) {i, s->gen, s->db, s->rel, (SiftMaintKind) s->kind, (SiftPacerTier) s->tier, s->part_id, s->score,
 		s->failures, s->enqueued_at, m->prepared_xid[i], m->cursor[i], m->part_key[i],
 		s->done, s->total, s->bytes_written, s->quanta, m->first_due[i]};
-	const bool	tier_drained = m->queued_tier[s->tier] == 0;
+	const bool	tier_drained = m->queued_tier[s->tier] == 0 || !db_tier_queued(m, s->db, (SiftPacerTier) s->tier);
 	sift_maint_end(m);
 	if (tier_drained && host->clear_starved != NULL)
 		host->clear_starved(out->tier, out->db, now);

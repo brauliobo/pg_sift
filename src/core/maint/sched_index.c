@@ -139,6 +139,7 @@ sift_maint_idx_insert(SiftMaintShmem *m, int i)
 		dir->count++;
 		if (cold)
 			dir->cold_count++;
+		dir->tier_count[s->tier]++;
 	}
 	else
 	{
@@ -193,6 +194,7 @@ sift_maint_idx_remove(SiftMaintShmem *m, int i)
 		dir->count--;
 		if (cold)
 			dir->cold_count--;
+		dir->tier_count[s->tier]--;
 		if (dir->count == 0)
 			sift_maint_db_dir_release(m, d);
 		s->db_dir_idx = SIFT_MAINT_NO_POS;

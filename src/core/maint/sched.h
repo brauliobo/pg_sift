@@ -493,6 +493,7 @@ typedef struct SiftMaintDbDir
 	Oid			db;
 	uint32		count;			/* queued slots for this db */
 	uint32		cold_count;		/* queued P2..P3 slots for this db */
+	uint32		tier_count[SIFT_TIERS];	/* queued slots for this db by tier */
 	int32		head;			/* head of intrusive db_prev/db_next dlist (-1 = empty) */
 } SiftMaintDbDir;
 
