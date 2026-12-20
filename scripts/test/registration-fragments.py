@@ -9,6 +9,7 @@ Asserts:
 """
 
 import argparse
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -84,7 +85,7 @@ def main():
     errors = []
 
     # 1. Synthetic negative control: duplicate key across fragments must fail.
-    with tempfile.TemporaryDirectory() as td:
+    with tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR', '/dev/shm')) as td:
         base = Path(td) / 'reg.tsv'
         d = Path(td) / 'reg.tsv.d'
         d.mkdir()
