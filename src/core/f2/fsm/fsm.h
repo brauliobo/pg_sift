@@ -345,14 +345,14 @@ extern bool sift_fsm_quarantine_backpressure(Relation rel);
  * SIFT_TAIL_SHRINK_MIN_BLOCKS of them) the run that ends at the high-water mark is left out of the lists and the mark lowered to its start in one record, then the file is cut (P7). While a standby streams
  * nothing is cut under sift.standby_conflicts (standby_skipped): a standby replays the lock of the cut and cancels the queries that hold the relation there. With it off the file is cut as a
  * VACUUM of a heap cuts it, and the quarantined extents of the cut are only those released before the standby-safe horizon (core/maint/pace.h). The standby guard precedes the sweep and reclaim.
- * The cut tries AccessExclusiveLock on the index without ever queueing for it, every SIFT_TAIL_SHRINK_WAIT_MS ms: SIFT_TAIL_SHRINK_FOREGROUND_TRIES times in a VACUUM of a session,
- * SIFT_TAIL_SHRINK_BACKGROUND_TRIES times in autovacuum and in the workers of sift, where a worker stops at once while a job of a higher tier waits for a worker. Still busy, nothing is cut
- * and lock_skipped says so (a later pass tries again).
+ * A foreground VACUUM waits in the lock queue for up to SIFT_TAIL_SHRINK_FOREGROUND_TIMEOUT_MS ms (skipping cleanly on timeout or deadlock), while autovacuum and the workers of sift
+ * try AccessExclusiveLock without ever queueing for it, SIFT_TAIL_SHRINK_BACKGROUND_TRIES times every SIFT_TAIL_SHRINK_WAIT_MS ms, stopping at once while a job of a higher tier waits for a worker.
+ * Still busy, nothing is cut and lock_skipped says so (a later pass tries again).
  */
 #define SIFT_TAIL_SHRINK_FREE_PCT	3
 #define SIFT_TAIL_SHRINK_MIN_BLOCKS	4
 #define SIFT_TAIL_SHRINK_WAIT_MS	5
-#define SIFT_TAIL_SHRINK_FOREGROUND_TRIES	50
+#define SIFT_TAIL_SHRINK_FOREGROUND_TIMEOUT_MS	250
 #define SIFT_TAIL_SHRINK_BACKGROUND_TRIES	10
 
 #ifdef SIFT_TESTING

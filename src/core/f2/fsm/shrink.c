@@ -3,7 +3,9 @@
  * only ever tried.
  */
 #include "core/host.h"
+#include "access/parallel.h"
 #include "access/transam.h"
+#include "access/xact.h"
 #include "common/pg_prng.h"
 #include "catalog/storage.h"
 #include "catalog/storage_xlog.h"
@@ -16,6 +18,7 @@
 #include "storage/smgr.h"
 #include "utils/wait_event.h"
 #include "col/f2/meta.h"
+#include "core/errctx.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/maint/pace.h"
 #include "core/f2/fsm/int.h"
@@ -54,24 +57,83 @@ sift_fsm_tail_policy(void)
 	return sift_maint_standby_blocks_tail() ? "standby_deferred" : "standby_horizon";
 }
 
-/* Try the tail lock without queuing behind readers or keeping a higher-tier job waiting. */
+/*
+ * Wait in the lock manager queue for AccessExclusiveLock with a bounded timeout so current readers finish and new readers queue behind the cut. Use an internal subtransaction so timeout or
+ * deadlock unwinds PGPROC/PROCLOCK, resource owners, LWLocks and interrupt holdoffs cleanly before skipping the cut.
+ */
+static bool
+try_lock_truncate_queued(Relation rel)
+{
+	const int	prev_timeout = LockTimeout;
+	const int	timeout_ms = (prev_timeout > 0 && prev_timeout < SIFT_TAIL_SHRINK_FOREGROUND_TIMEOUT_MS) ?
+		prev_timeout : SIFT_TAIL_SHRINK_FOREGROUND_TIMEOUT_MS;
+	MemoryContext oldcx = CurrentMemoryContext;
+	ResourceOwner oldowner = CurrentResourceOwner;
+	volatile bool locked = false;
+
+	if (ConditionalLockRelation(rel, AccessExclusiveLock))
+		return true;
+	SIFT_TAIL_WAIT_GATE();
+	CHECK_FOR_INTERRUPTS();
+	BeginInternalSubTransaction(NULL);
+	SIFT_PG_TRY_QUIET();
+	{
+		LockTimeout = timeout_ms;
+		LockRelation(rel, AccessExclusiveLock);
+		LockTimeout = prev_timeout;
+		ReleaseCurrentSubTransaction();
+		MemoryContextSwitchTo(oldcx);
+		CurrentResourceOwner = oldowner;
+		locked = true;
+	}
+	SIFT_PG_CATCH_QUIET();
+	{
+		ErrorData  *err;
+
+		LockTimeout = prev_timeout;
+		MemoryContextSwitchTo(oldcx);
+		err = CopyErrorData();
+		FlushErrorState();
+		RollbackAndReleaseCurrentSubTransaction();
+		MemoryContextSwitchTo(oldcx);
+		CurrentResourceOwner = oldowner;
+		if (err->sqlerrcode != ERRCODE_LOCK_NOT_AVAILABLE &&
+			err->sqlerrcode != ERRCODE_T_R_DEADLOCK_DETECTED)
+			sift_error_rethrow(err);
+		FreeErrorData(err);
+	}
+	SIFT_PG_END_TRY_QUIET();
+	return locked;
+}
+
+/* Try the tail lock without keeping a higher-tier background job waiting. */
 static SiftTailShrinkResult
 try_lock_truncate(Relation rel, bool foreground, int attempts)
 {
 	if (sift_fsm_scanned_here(rel) || sift_horizon_vacuum_reading(rel))
 		return (SiftTailShrinkResult) {.lock_skipped = true};
-	for (;;)
+	if (foreground)
 	{
 		if (sift_maint_standby_blocks_tail())
 			return (SiftTailShrinkResult) {.standby_skipped = true};
-		if (ConditionalLockRelation(rel, AccessExclusiveLock))
-			break;
-		if (--attempts == 0 || sift_worker_should_yield(MyDatabaseId))
+		if (!try_lock_truncate_queued(rel))
 			return (SiftTailShrinkResult) {.lock_skipped = true};
-		SIFT_TAIL_WAIT_GATE();
-		CHECK_FOR_INTERRUPTS();
-		(void) WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, SIFT_TAIL_SHRINK_WAIT_MS + (foreground ? 0 : pg_prng_uint32(&pg_global_prng_state) % SIFT_TAIL_SHRINK_WAIT_MS), WAIT_EVENT_VACUUM_TRUNCATE);
-		ResetLatch(MyLatch);
+	}
+	else
+	{
+		for (int i = 0; i < attempts; i++)
+		{
+			if (sift_maint_standby_blocks_tail())
+				return (SiftTailShrinkResult) {.standby_skipped = true};
+			if (ConditionalLockRelation(rel, AccessExclusiveLock))
+				break;
+			if (i + 1 == attempts || sift_worker_should_yield(MyDatabaseId))
+				return (SiftTailShrinkResult) {.lock_skipped = true};
+			SIFT_TAIL_WAIT_GATE();
+			CHECK_FOR_INTERRUPTS();
+			(void) WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, SIFT_TAIL_SHRINK_WAIT_MS + pg_prng_uint32(&pg_global_prng_state) % SIFT_TAIL_SHRINK_WAIT_MS, WAIT_EVENT_VACUUM_TRUNCATE);
+			ResetLatch(MyLatch);
+		}
 	}
 	SiftTailShrinkResult skip = {.standby_skipped = sift_maint_standby_blocks_tail(),.lock_skipped = sift_horizon_vacuum_reading(rel)};
 
@@ -83,11 +145,9 @@ try_lock_truncate(Relation rel, bool foreground, int attempts)
 SiftTailShrinkResult
 sift_fsm_tail_lock(Relation rel, bool retry_worker)
 {
-	const bool	foreground = !AmAutoVacuumWorkerProcess() && MyBgworkerEntry == NULL;
+	const bool	foreground = !AmAutoVacuumWorkerProcess() && MyBgworkerEntry == NULL && !IsInParallelMode();
 	int			attempts = retry_worker ? SIFT_TAIL_SHRINK_BACKGROUND_TRIES : 1;
 
-	if (foreground)
-		attempts = SIFT_TAIL_SHRINK_FOREGROUND_TRIES;
 	return try_lock_truncate(rel, foreground, attempts);
 }
 
