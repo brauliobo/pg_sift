@@ -155,9 +155,9 @@ stock	sub_latest_time_rare_status	either	0.054	0.22
 stock	sum_by_kind_month	scan	0.14	0.56
 stock	sum_by_parent	scan	0.10	0.40
 stock	sum_of_maxima_by_month	scan	0.15	0.61
-stock	table_group_agg	scan	0.23	0.91
+stock	table_group_agg	scan	0.16	0.64
 stock	table_point_pk	normal	-	-
-stock	table_range_prune	scan	0.24	0.94
+stock	table_range_prune	scan	0.16	0.64
 stock	text_not_equal	scan	0.13	0.53
 stock	three_keys	scan	0.16	0.63
 stock	top_groups	scan	0.13	0.53
@@ -332,9 +332,9 @@ stock4t	sub_latest_time_rare_status	either	0.054	0.22
 stock4t	sum_by_kind_month	scan	0.14	0.56
 stock4t	sum_by_parent	scan	0.10	0.40
 stock4t	sum_of_maxima_by_month	scan	0.15	0.61
-stock4t	table_group_agg	scan	0.23	0.91
+stock4t	table_group_agg	scan	0.16	0.64
 stock4t	table_point_pk	normal	-	-
-stock4t	table_range_prune	scan	0.24	0.94
+stock4t	table_range_prune	scan	0.16	0.64
 stock4t	text_not_equal	scan	0.13	0.53
 stock4t	three_keys	scan	0.16	0.63
 stock4t	top_groups	scan	0.13	0.53
@@ -1417,9 +1417,9 @@ tuned	sub_latest_time_rare_status	either	0.016	0.064
 tuned	sum_by_kind_month	scan	0.0025	0.0099
 tuned	sum_by_parent	scan	0.051	0.20
 tuned	sum_of_maxima_by_month	scan	0.084	0.34
-tuned	table_group_agg	scan	0.0056	0.022
+tuned	table_group_agg	scan	0.065	0.26
 tuned	table_point_pk	normal	-	-
-tuned	table_range_prune	scan	0.0053	0.021
+tuned	table_range_prune	scan	0.064	0.26
 tuned	text_not_equal	scan	0.042	0.17
 tuned	three_keys	scan	0.057	0.23
 tuned	top_groups	scan	0.066	0.26
