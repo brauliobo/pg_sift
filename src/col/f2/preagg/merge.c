@@ -636,6 +636,7 @@ sift_preagg_merge_inputs(SiftPreaggMergeRead read, const void *arg, int n, uint6
 	for (int k = 0; k < ncubes; k++)
 	{
 		uint32		gout = 0;
+		bool		covered = true;
 		MergeGroups groups;
 
 		first[k] = palloc0_array(uint32, ng + 1);
@@ -685,6 +686,7 @@ sift_preagg_merge_inputs(SiftPreaggMergeRead read, const void *arg, int n, uint6
 				if (gran.ncells == 0)
 				{
 					pfree(gran.cells);
+					covered = false;
 					if (by_granule)
 					{
 						first[k][gout + 1] = first[k][gout];
@@ -717,11 +719,13 @@ sift_preagg_merge_inputs(SiftPreaggMergeRead read, const void *arg, int n, uint6
 		}
 		if (!by_granule)
 		{
-			if (!emit_groups(&groups, &cells[k], &dist) ||
-				!sift_preagg_v2_cells_fit(k + 1, cube, 1, cells, &dist, groups.engine.ngroups))
+			const uint32 nc = covered ? (uint32) groups.engine.ngroups : 0;
+
+			if ((covered && !emit_groups(&groups, &cells[k], &dist)) ||
+				!sift_preagg_v2_cells_fit(k + 1, cube, 1, cells, &dist, nc))
 				goto done;
-			first[k][1] = (uint32) groups.engine.ngroups;
-			cube[k].max_groups_per_gran = first[k][1];
+			first[k][1] = nc;
+			cube[k].max_groups_per_gran = nc;
 		}
 	}
 	MemoryContextSwitchTo(outer);

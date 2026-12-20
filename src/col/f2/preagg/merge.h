@@ -45,6 +45,7 @@ typedef struct SiftPreaggSectionOpener
 extern SiftPreaggPart *sift_preagg_section_open(const SiftPreaggSectionOpener *opener, const void *data, uint64 len,
 												uint64 rows, uint32 ngranules);
 
+/* A granule without cells in a cube is one the cube does not cover: an output granule that folds it has no cells either */
 extern void *sift_preagg_merge_inputs(SiftPreaggMergeRead read, const void *arg, int n, uint64 ng, uint32 flags,
 									 SiftPreaggGranularity granularity, const SiftPreaggMergeDicts *dicts, uint64 *len);
 

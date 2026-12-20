@@ -422,10 +422,25 @@ check_merge_shape(void)
 		SIFT_CHECK(dst.bytes != NULL);
 		pp = sift_preagg_part_open_embedded(NULL, &dst.part, SEC_PREAGG, 0, dst.section.len, 1);
 		sift_preagg_gran_read(NULL, pp, 0, 0, &gran);
-		SIFT_CHECK(gran.ncells == 3);
-		SIFT_CHECK(sift_pag_group(&pp->cube[0], gran.cells, 0)->keys[0] == 0);
-		SIFT_CHECK(sift_pag_group(&pp->cube[0], gran.cells, 1)->keys[0] == 1);
-		SIFT_CHECK(sift_pag_group(&pp->cube[0], gran.cells, 2)->row_count == 8);
+		SIFT_CHECK(gran.ncells == 0);
+	}
+	{
+		uint32		dir_full[] = {0, 2, 4}, *first_full[] = {dir_full};
+		FixturePart src_full = {.part.hdr = {.ncols = 1,.ngranules = 2}};
+
+		src_full.bytes = sift_preagg_v2_assemble(1, &cube, NULL, 2, 0, first_full, &cells, &data, &src_full.section.len);
+		part = (SiftPreaggMergePart) {.part = sift_preagg_part_open_embedded(NULL, &src_full.part, SEC_PREAGG, 0, src_full.section.len, 1)};
+		for (int i = 0; i < lengthof(rollups); i++)
+		{
+			dst.bytes = sift_preagg_merge_parts(&part, 1, rollups[i], &dicts, &dst.section.len);
+			SIFT_CHECK(dst.bytes != NULL);
+			pp = sift_preagg_part_open_embedded(NULL, &dst.part, SEC_PREAGG, 0, dst.section.len, 1);
+			sift_preagg_gran_read(NULL, pp, 0, 0, &gran);
+			SIFT_CHECK(gran.ncells == 3);
+			SIFT_CHECK(sift_pag_group(&pp->cube[0], gran.cells, 0)->keys[0] == 0);
+			SIFT_CHECK(sift_pag_group(&pp->cube[0], gran.cells, 1)->keys[0] == 1);
+			SIFT_CHECK(sift_pag_group(&pp->cube[0], gran.cells, 2)->row_count == 8);
+		}
 	}
 }
 

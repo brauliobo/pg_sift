@@ -164,7 +164,7 @@ apply_patch_parts(Relation index, const SiftPart *const *parts, int nparts, int 
 		const SiftPartDict *sdicts[SIFT_PREAGG_MAX_DIMS];
 		SiftPreaggGran gran = {0};
 
-		if (!open_patch_granule(index, parts[p], ncubes, cd, k, sdicts, &gran))
+		if (!open_patch_granule(index, parts[p], ncubes, cd, k, sdicts, &gran) || gran.ncells == 0)
 			return false;
 		SIFT_DISJOINT_WALK(cell_w, (uint64) gran.ncells);
 
@@ -274,7 +274,8 @@ sift_preagg_contrib_patch_parts(Relation index, const SiftPart *prior_part,
 		if (!load_cube_dicts(index, prior_part, &cd[k], pdicts))
 			goto done;
 		sift_preagg_gran_read(index, prior, k, 0, &base);
-		if (!apply_patch_parts(index, added_parts, nadded, ncubes, &cd[k], k, csize, pdicts, &base, &extra, false) ||
+		if (base.ncells == 0 ||
+			!apply_patch_parts(index, added_parts, nadded, ncubes, &cd[k], k, csize, pdicts, &base, &extra, false) ||
 			!apply_patch_parts(index, retired_parts, nretired, ncubes, &cd[k], k, csize, pdicts, &base, &extra, true))
 			goto done;
 		first_data[k][1] = finalize_patched_cube_cells(&cd[k], &base, &extra, csize, &cells[k]);
