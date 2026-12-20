@@ -232,7 +232,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `5ba7d2ee975c80f57bd007b823122082bc26dac1e0bd47ae65ba92e1e62f9b32`.
+Schema 1, `059d7d77b23ff042e05f290cb355f8d6403a2be9f0627e714032ed6f16c14aff`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -877,6 +877,14 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.preagg.null_patterns` | `assemble.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/v2_soa_pack.c@sift_preagg_v2_assemble` | `col_preagg/null_patterns` |
 | `col.preagg.null_patterns` | `cube_nulls.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/v2_soa_pack.c@cube_nulls` | `col_preagg/null_patterns` |
 | `col.preagg.null_patterns` | `gran_nulls_add.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/v2_soa_pack.c@gran_nulls_add` | `col_preagg/null_patterns` |
+| `col.preagg.rollup_elide` | `children.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/rollup_elide.c@children_by_group` | `col_preagg/rollup_elide` |
+| `col.preagg.rollup_elide` | `elide_granule.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/rollup_elide.c@elide_granule` | `col_preagg/rollup_elide` |
+| `col.preagg.rollup_elide` | `group_end.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/rollup_elide.c@group_end` | `col_preagg/rollup_elide` |
+| `col.preagg.rollup_elide` | `same_refs.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/rollup_elide.c@same_refs` | `col_preagg/rollup_elide` |
+| `col.preagg.rollup_elide` | `elide.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/rollup_elide.c@sift_preagg_rollup_elide` | `col_preagg/rollup_elide` |
+| `col.preagg.rollup_elide` | `fill.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/rollup_elide.c@sift_preagg_rollup_fill` | `col_preagg/rollup_elide` |
+| `col.preagg.rollup_elide` | `read_filled.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/v2_read.c@gran_read_filled` | `col_preagg/rollup_elide` |
+| `col.preagg.section_cells` | `cells.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/rollup_elide.c@sift_preagg_sec_gran_cells` | `col_preagg/section_cells` |
 | `col.preagg.soa_codec` | `unpack_bins.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/v2_soa.c@unpack_bins_stream` | `col_preagg/soa_codec` |
 | `col.preagg.soa_codec` | `get_meas_head.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/v2_soa_codec.c@sift_soa_get_meas_head` | `col_preagg/soa_codec` |
 | `col.preagg.soa_codec` | `put_meas_head.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/v2_soa_codec.c@sift_soa_put_meas_head` | `col_preagg/soa_codec` |

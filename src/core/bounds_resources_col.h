@@ -365,6 +365,14 @@
 	X(col_preagg_null_patterns_assemble_visits, col_preagg_null_patterns, count, observed, sum, visit, "assemble.visits", NULL, "report", "col/f2/preagg/v2_soa_pack.c@sift_preagg_v2_assemble", "") \
 	X(col_preagg_null_patterns_cube_nulls_visits, col_preagg_null_patterns, count, observed, sum, visit, "cube_nulls.visits", NULL, "report", "col/f2/preagg/v2_soa_pack.c@cube_nulls", "") \
 	X(col_preagg_null_patterns_gran_nulls_add_visits, col_preagg_null_patterns, count, observed, sum, visit, "gran_nulls_add.visits", NULL, "report", "col/f2/preagg/v2_soa_pack.c@gran_nulls_add", "") \
+	X(col_preagg_rollup_elide_children_visits, col_preagg_rollup_elide, count, observed, sum, visit, "children.visits", NULL, "report", "col/f2/preagg/rollup_elide.c@children_by_group", "") \
+	X(col_preagg_rollup_elide_elide_granule_visits, col_preagg_rollup_elide, count, observed, sum, visit, "elide_granule.visits", NULL, "report", "col/f2/preagg/rollup_elide.c@elide_granule", "") \
+	X(col_preagg_rollup_elide_group_end_visits, col_preagg_rollup_elide, count, observed, sum, visit, "group_end.visits", NULL, "report", "col/f2/preagg/rollup_elide.c@group_end", "") \
+	X(col_preagg_rollup_elide_same_refs_visits, col_preagg_rollup_elide, count, observed, sum, visit, "same_refs.visits", NULL, "report", "col/f2/preagg/rollup_elide.c@same_refs", "") \
+	X(col_preagg_rollup_elide_elide_visits, col_preagg_rollup_elide, count, observed, sum, visit, "elide.visits", NULL, "report", "col/f2/preagg/rollup_elide.c@sift_preagg_rollup_elide", "") \
+	X(col_preagg_rollup_elide_fill_visits, col_preagg_rollup_elide, count, observed, sum, visit, "fill.visits", NULL, "report", "col/f2/preagg/rollup_elide.c@sift_preagg_rollup_fill", "") \
+	X(col_preagg_rollup_elide_read_filled_visits, col_preagg_rollup_elide, count, observed, sum, visit, "read_filled.visits", NULL, "report", "col/f2/preagg/v2_read.c@gran_read_filled", "") \
+	X(col_preagg_section_cells_cells_visits, col_preagg_section_cells, count, observed, sum, visit, "cells.visits", NULL, "report", "col/f2/preagg/rollup_elide.c@sift_preagg_sec_gran_cells", "") \
 	X(col_preagg_soa_codec_unpack_bins_visits, col_preagg_soa_codec, count, observed, sum, visit, "unpack_bins.visits", NULL, "report", "col/f2/preagg/v2_soa.c@unpack_bins_stream", "") \
 	X(col_preagg_soa_codec_get_meas_head_visits, col_preagg_soa_codec, count, observed, sum, visit, "get_meas_head.visits", NULL, "report", "col/f2/preagg/v2_soa_codec.c@sift_soa_get_meas_head", "") \
 	X(col_preagg_soa_codec_put_meas_head_visits, col_preagg_soa_codec, count, observed, sum, visit, "put_meas_head.visits", NULL, "report", "col/f2/preagg/v2_soa_codec.c@sift_soa_put_meas_head", "") \
