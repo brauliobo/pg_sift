@@ -3,18 +3,18 @@
 # of 20 tests with one that leaves a table behind, one whose output differs and one that leaves a table another test creates must each name exactly those tests,
 # and a clean batch passes; a list longer than one batch runs in batches side by side and names the same test; the same holds for tests in folders (sub/a, a name past the 44 bytes of a database name); a batch of many reds is cut only until SIFT_BISECT_REDS of them are named. The tests are small fixtures in a directory of their own (SIFT_REGRESS_DIR) on a cluster of this script's own.
 #
-#   scripts/test/regress-batch.sh        (SIFT_PORT in 56100-56999, default 56100 + 7)
+#   scripts/test/regress-batch.sh        (SIFT_PORT in 56100-56999, default 56100 + 7; SIFT_ROOT: the install of this tree, the one of scripts/pgtest.sh by default)
 set -uo pipefail
 
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/sift-regress-batch.XXXXXX")
-export SIFT_TMP=$tmp/cluster SIFT_ROOT=$tmp/root SIFT_PORT=$(( ${SIFT_PORT:-56100} + 7 )) SIFT_REGRESS_DIR=$tmp/in SIFT_TESTING=
+export SIFT_ROOT=${SIFT_ROOT:-${SIFT_TMP:-/tmp/sift-arch}/root}
+export SIFT_TMP=$tmp/cluster SIFT_PORT=$(( ${SIFT_PORT:-56100} + 7 )) SIFT_REGRESS_DIR=$tmp/in SIFT_TESTING=
 pg=$REPO/scripts/pgtest.sh
 trap '"$pg" stop >/dev/null 2>&1; rm -rf "$tmp"' EXIT
 fail=0
 
-mkdir -p "$SIFT_REGRESS_DIR/sql" "$SIFT_REGRESS_DIR/expected" "$SIFT_ROOT"
-echo "testing" >"$SIFT_ROOT/.flavor"
+mkdir -p "$SIFT_REGRESS_DIR/sql" "$SIFT_REGRESS_DIR/expected"
 names=()
 for i in $(seq -w 1 20); do names+=("t$i"); done
 for t in "${names[@]}"; do
