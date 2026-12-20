@@ -25,5 +25,10 @@ extern void sift_preagg_check_cubes(Relation rel, const SiftPart *part, uint16 t
 extern void sift_preagg_check_sketches(Relation rel, const SiftPart *part, const SiftPreaggCubeDesc *cd, const SiftPreaggSketchSpec *sketches);
 extern void sift_preagg_check_granule_dir(Relation rel, const SiftPart *part, const SiftPreaggCubeDesc *cd, SiftPreaggWireLayout layout,
 										  const uint32 *dir, uint32 ng, uint64 len);
+extern bool sift_preagg_v2_cube_granule(const SiftPreaggCubeDesc *cd, const SiftPreaggSketchSpec *sketches,
+										 const SiftColIn *cols, int ncols, int nrows,
+										 const SiftDictEnc *const *dicts, const bool *selected,
+										 const SiftPreaggPlan *plan, SiftPartBuf *cells,
+										 SiftPartBuf *dist, uint32 *ncells_out, uint8 *cflags_out);
 
 #endif

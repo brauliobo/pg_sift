@@ -1079,6 +1079,7 @@ col/f2/preagg/index_range.c
 col/f2/preagg/index_range.h
 col/f2/preagg/measure.h
 col/f2/preagg/merge.c
+col/f2/preagg/merge_subtract.c
 col/f2/preagg/merge.h
 col/f2/preagg/merge_index.c
 col/f2/preagg/merge_lookup.c
@@ -1100,6 +1101,7 @@ col/f2/preagg/stats_test.c
 col/f2/preagg/stats_test.h
 col/f2/preagg/test.c
 col/f2/preagg/v2.c
+col/f2/preagg/v2_add.c
 col/f2/preagg/v2.h
 col/f2/preagg/v2_budget.c
 col/f2/preagg/v2_compact.h

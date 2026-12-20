@@ -31,15 +31,18 @@ SELECT 'bounded scan', (pg_temp.derived_plan(:'q') #>> '{Sift,Granules,Scanned}'
 SELECT 'parity', pg_temp.derived_same(:'q'), pg_temp.derived_clean('events_pa');
 DROP TABLE events;
 
--- 32 codes: the groups of one granule outgrow the memory share while the cube still beats raw
+-- 250 codes: the groups of one granule alone outgrow the memory share
 SET maintenance_work_mem = '64MB';
-\set regions 32
+\set regions 250
 \ir test/common/sql/col/f2/map_batches.sql
 SET maintenance_work_mem = '1MB';
 SELECT sift._test_f2_preagg_refresh_stats(true) \g /dev/null
 :summary;
 SELECT 'wide granules one base pass', base_granules_decoded = 32 FROM sift._test_f2_preagg_refresh_stats();
+-- 250 regions yields ~1 cell per raw element; raw is faster (4c432a73bd), so force the summary to check its bounded scan.
+SET sift.agg_force = on;
 SELECT 'wide granules bounded scan', (pg_temp.derived_plan(:'q') #>> '{Sift,Granules,Scanned}')::int = 0;
+RESET sift.agg_force;
 SELECT 'wide granules parity', pg_temp.derived_same(:'q'), pg_temp.derived_clean('events_pa');
 
 -- helpers build ranges of an integer-coded part, each spilling its own runs, and answer like plain PostgreSQL
