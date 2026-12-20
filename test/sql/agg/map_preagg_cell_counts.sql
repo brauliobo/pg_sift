@@ -239,7 +239,7 @@ BEGIN
     SELECT FROM wide_checks WHERE
       (variant = 'base' AND (stored <> 0 OR raw <= 0)) OR
       (variant = 'multiple' AND label = 'covered' AND (raw = 0 OR stored <> 1 OR reason IS DISTINCT FROM 'cube_cost_exceeds_raw')) OR
-      (variant = 'multiple' AND label <> 'covered' AND (stored <> 0 OR raw <= 0 OR reason IS NOT NULL))
+      (variant = 'multiple' AND label <> 'covered' AND (stored <> 0 OR raw <= 0 OR reason IS DISTINCT FROM 'cube_cost_exceeds_raw'))
   ) THEN
     RAISE EXCEPTION 'Unexpected routing/fallback in wide_checks';
   END IF;
@@ -255,7 +255,7 @@ END $$;
 
 SELECT count(*) AS wide_matched,
        count(*) FILTER (WHERE variant = 'multiple' AND label = 'covered' AND stored = 1 AND raw > 0) AS wide_dense_raw,
-       count(*) FILTER (WHERE variant = 'multiple' AND label <> 'covered' AND stored = 0 AND raw > 0 AND reason IS NULL) AS wide_rejected
+       count(*) FILTER (WHERE variant = 'multiple' AND label <> 'covered' AND stored = 0 AND raw > 0 AND reason = 'cube_cost_exceeds_raw') AS wide_rejected
 FROM wide_checks;
 ROLLBACK;
 

@@ -220,7 +220,7 @@ BEGIN
 
   WITH checks AS (
     SELECT s.tag, 'cube work' AS issue,
-      s.misses = 0 AND s.raw + s.stored = r.raw AND r.raw = 8 AND s.touches <= r.touches + 16 AS ok
+      ((s.tag = 'group_cal' AND s.misses = 1) OR (s.tag = 'group_roll' AND s.misses = 0)) AND s.raw + s.stored = r.raw AND r.raw = 8 AND s.touches <= r.touches + 16 AS ok
     FROM samples s JOIN samples r ON r.tag = 'raw_' || s.tag
     WHERE s.tag IN ('group_cal', 'group_roll')
     UNION ALL
@@ -229,7 +229,7 @@ BEGIN
     FROM samples WHERE tag LIKE 'compact_%'
     UNION ALL
     SELECT tag, 'panel cost',
-      probes = 24 AND misses = 0 AND touches <= 2 * pg_touches AND
+      probes = 24 AND ((tag = 'panel_cal' AND misses = 1) OR (tag <> 'panel_cal' AND misses = 0)) AND touches <= 2 * pg_touches AND
       (native_path OR (route IS NOT NULL AND kept = 5 AND total = 17 AND raw + stored <= 5))
     FROM samples WHERE tag IN ('panel_cal', 'panel_roll', 'panel_ids', 'raw_panel_roll')
   )

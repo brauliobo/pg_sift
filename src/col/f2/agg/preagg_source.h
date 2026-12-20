@@ -80,10 +80,28 @@ extern LivePart *sift_preagg_live_parts(SiftPreaggStored *stored, Relation heap,
 										const SiftPlanSnapshot **plan, const SiftF2GranOffer *filter, int *total,
 										int *count, SiftDeltaStats *coverage);
 
+static inline List *
+sift_preagg_veto_append(List *veto, Oid oid, const char *reason)
+{
+	return lappend(veto, list_make2(makeInteger((int) oid),
+									makeString(pstrdup(reason ? reason : ""))));
+}
+
+static inline const char *
+sift_preagg_veto_reason(const List *veto, Oid oid)
+{
+	foreach_node(List, entry, veto)
+	{
+		if ((Oid) intVal(linitial(entry)) == oid)
+			return strVal(lsecond(entry));
+	}
+	return NULL;
+}
+
 static inline bool
 sift_preagg_stored_oid_allowed(Oid oid, const List *veto)
 {
-	return !list_member_oid(veto, oid);
+	return sift_preagg_veto_reason(veto, oid) == NULL;
 }
 
 extern List *sift_preagg_stored_candidates(Relation heap, Oid preferred, const List *veto);

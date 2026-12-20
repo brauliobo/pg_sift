@@ -619,7 +619,7 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 				SIFT_WALK_STEP(veto_w);
 				index = index_open(ix->indexoid, AccessShareLock);
 				if (preagg_index_has_list_lookup(index))
-					spec->derived_list_veto = lappend_oid(spec->derived_list_veto, ix->indexoid);
+					spec->derived_list_veto = sift_preagg_veto_append(spec->derived_list_veto, ix->indexoid, "derived_shape");
 				index_close(index, AccessShareLock);
 			}
 		}
@@ -703,7 +703,7 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 						continue;
 					}
 					MemoryContextSwitchTo(old_cx);
-					spec->derived_list_veto = lappend_oid(spec->derived_list_veto, ix->indexoid);
+					spec->derived_list_veto = sift_preagg_veto_append(spec->derived_list_veto, ix->indexoid, "derived_shape");
 					sift_agg_arm_candidate_refused("sift_preagg", &cand, AGG_REFUSE_DERIVED_SHAPE, pc->relname, true);
 					continue;
 				}
@@ -723,7 +723,7 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 				: sift_agg_derived_preagg_cost(heap, index, base, &probe, groups, rows, Min(rel->rows / Max(rel->tuples, 1.0), 1.0));
 			MemoryContextSwitchTo(old_cx);
 			if (elem_unnest && cost.cost_veto && !sift_agg_force)
-				spec->derived_list_veto = lappend_oid(spec->derived_list_veto, ix->indexoid);
+				spec->derived_list_veto = sift_preagg_veto_append(spec->derived_list_veto, ix->indexoid, "cube_cost_exceeds_raw");
 			if (sift_agg_force && cost.cube >= 0 && cost.rows >= rows)
 				cost.rows = rows * 0.99;
 			if (cost.rows < rows)

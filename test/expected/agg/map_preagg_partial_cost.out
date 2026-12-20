@@ -127,7 +127,7 @@ BEGIN
     SELECT FROM partial_checks WHERE raw + stored = 0 OR
       (variant IN ('spread_raw', 'compact_raw') AND (stored <> 0 OR raw = 0)) OR
       (variant = 'compact_daily' AND (stored = 0 OR raw <> 0)) OR
-      (variant = 'spread_daily' AND (stored <> 0 OR raw = 0 OR reason IS NOT NULL OR
+      (variant = 'spread_daily' AND (stored <> 0 OR raw = 0 OR reason IS DISTINCT FROM 'cube_cost_exceeds_raw' OR
         (current_setting('server_version_num')::int >= 180000 AND NOT refused)))
   ) THEN
     RAISE EXCEPTION 'Unexpected routing/fallback in partial_checks';
@@ -142,7 +142,7 @@ BEGIN
   END IF;
 END $$;
 SELECT count(*) AS partial_matched,
-       count(*) FILTER (WHERE variant = 'spread_daily' AND stored = 0 AND raw > 0 AND reason IS NULL AND (current_setting('server_version_num')::int < 180000 OR refused)) AS partial_rejected,
+       count(*) FILTER (WHERE variant = 'spread_daily' AND stored = 0 AND raw > 0 AND reason = 'cube_cost_exceeds_raw' AND (current_setting('server_version_num')::int < 180000 OR refused)) AS partial_rejected,
        count(*) FILTER (WHERE variant = 'compact_daily' AND stored > 0 AND raw = 0) AS compact_stored
 FROM partial_checks;
  partial_matched | partial_rejected | compact_stored 

@@ -909,6 +909,20 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 	if (m->stored == NIL && !has_active_lazy(m, o->desc->part_gen) &&
 		(!(o->desc->ext_flags & SIFT_PART_EXT_PREAGG) || o->gd == NULL || !(o->gd->flags & SIFT_GDESC_HAS_PREAGG)))
 	{
+		if (m->spec->derived_list_veto != NIL)
+		{
+			foreach_node(List, entry, m->spec->derived_list_veto)
+			{
+				const char *vr = strVal(lsecond(entry));
+
+				if (vr != NULL && strcmp(vr, "cube_cost_exceeds_raw") == 0)
+				{
+					if (m->u->stats->coverage.reason[0] == '\0')
+						strlcpy(m->u->stats->coverage.reason, vr, sizeof(m->u->stats->coverage.reason));
+					break;
+				}
+			}
+		}
 		sift_preagg_note_miss(&m->misses, o->rel, o->desc->level == 0 ? "l0_part" : "no_preagg", true);
 		return false;
 	}
