@@ -328,6 +328,14 @@ preagg_gran_read_impl(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g
 	if (from < r->from || to > r->to || r->span == NULL)
 	{
 		uint64 end = to;
+		const SiftSecDirEntry *sec = sift_part_section(pp->part, pp->sec_tag);
+		uint64 span_cap = pp->sec_base + from + PREAGG_SPAN_BYTES;
+		if (sec != NULL && (sec->flags & SIFT_SEC_FLAG_BLOCKED) != 0 && end > from)
+		{
+			uint64 blk_end = ((pp->sec_base + end - 1) / SIFT_SEC_BLOCK_SIZE + 1) * SIFT_SEC_BLOCK_SIZE;
+			if (blk_end < span_cap)
+				span_cap = blk_end;
+		}
 		if (r->span == NULL || r->span->refs > 1 || r->span->cap < PREAGG_SPAN_BYTES)
 		{
 			sift_preagg_span_unref(r->span);
@@ -337,7 +345,7 @@ preagg_gran_read_impl(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g
 		for (uint32 j = g + 2; j <= pp->hdr.ngranules; j++)
 		{
 			uint64 next = cd->cells_off + (!byte_dir ? (uint64) r->dir[j] * wsize : (uint64) r->dir[j]);
-			if (next < end || next - from > PREAGG_SPAN_BYTES || next > pp->sec_len) break;
+			if (next < end || pp->sec_base + next > span_cap || next > pp->sec_len) break;
 			end = next;
 		}
 		preagg_read(rel, pp, from, end - from, r->span->data);
