@@ -139,7 +139,7 @@ two_preagg_ctx_init(TwoPreaggCtx *ctx, UnRun *u, const SiftAggSpec *outer_spec, 
 				SIFT_PREAGG_RSTAT(stored_reuses);
 			else if (!noted)
 			{
-				sift_preagg_stored_note_open();
+				sift_preagg_stored_note_open(s);
 				noted = true;
 			}
 			s->attached = true;

@@ -53,6 +53,7 @@ typedef struct SiftPreaggStored
 	bool		rejected;
 	bool		ledger_loaded;
 	bool		ledger_ready;
+	bool		open_noted;
 	bool		attached;
 	MemoryContext open_cx;
 	MemoryContext dv_cx;
@@ -109,7 +110,7 @@ typedef struct SiftPreaggCovReq
 } SiftPreaggCovReq;
 
 extern bool sift_preagg_stored_open(SiftPreaggStored *stored, Relation heap, Relation base, Oid indexoid, const List *fact_quals, int group_leaf);
-extern void sift_preagg_stored_note_open(void);
+extern void sift_preagg_stored_note_open(SiftPreaggStored *stored);
 extern bool sift_preagg_stored_ensure_ledger(SiftPreaggStored *stored);
 extern void sift_preagg_stored_sort(List *stored, Oid preferred, Relation heap, Relation base, const SiftPreaggCovReq *req);
 extern const SiftAggSpec *sift_preagg_stored_residual(const SiftPreaggStored *stored, const SiftAggSpec *spec);
