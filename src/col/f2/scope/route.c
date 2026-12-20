@@ -23,6 +23,7 @@
 #include "col/f2/scope/scope.h"
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/mem.h"
+#include "col/f2/cube/pair_ckpt.h"
 #include "col/f2/scope/route.h"
 #include "col/f2/store/ops_int.h"
 #include "col/f2/store/store.h"
@@ -582,6 +583,182 @@ build_router(const SiftScopeStorage *storage, int ord, Snapshot snap, RouteMaskF
 	}
 	PG_END_TRY();
 	return r;
+}
+
+static bool
+i64_in_sorted(const int64 *arr, uint32 n, int64 val)
+{
+	uint32		lo = 0,
+				hi = n;
+
+	while (lo < hi)
+	{
+		const uint32 mid = lo + (hi - lo) / 2;
+
+		if (arr[mid] == val)
+			return true;
+		if (arr[mid] < val)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	return false;
+}
+
+static bool
+probe_members_with_meta(const SiftScopeStorage *storage, SiftF2Store *store, const SiftPlanSnapshot *plan,
+						const SiftScopeMeta *m, int ord, Snapshot snap,
+						const int64 *keys, uint32 nkeys, const int64 *members, uint32 nmembers, bool *keep)
+{
+	Relation	rel = storage->base;
+	SiftF2ScopeCfg cfg;
+	int64	   *changed = NULL;
+	uint32		nchanged = 0;
+	SiftScopePairMap *edits = NULL;
+	SiftF2ScopeParts *p = NULL;
+	Relation	heap = NULL;
+	int64		kbuf[64];
+	int64	   *skeys = kbuf;
+	int64		ckbuf[64];
+	int64	   *ckeys = ckbuf;
+	uint32		ckcap = lengthof(ckbuf);
+
+	if (m->pair_ckpt_v2.len == 0)
+		return false;
+	sift_f2s_storage_cfg(storage, store, ord, &cfg);
+	if (!(storage->summaries == rel ? sift_f2s_deltas_clear(rel, store, ord, plan->manifest_version) :
+		  sift_f2s_cfg_deltas_clear(rel, store, &cfg, NULL, plan->manifest_version)))
+		return false;
+	if (!sift_f2s_pair_edits(storage->summaries, ord, m, snap, keys, nkeys, NULL, &changed, &nchanged))
+		return false;
+	if (nchanged > 0)
+	{
+		if (sift_f2s_mem_leaf(&store->schema->cols[cfg.member_leaf]) ||
+			(p = named_parts_open(rel, store, plan, m, &cfg, snap, &heap)) == NULL)
+			return false;
+		p->pair_changed = changed;
+		p->npair_changed = nchanged;
+		p->fkeys = keys;
+		p->nfkeys = nkeys;
+		edits = sift_f2s_probe_edited(p);
+		named_parts_close(rel, heap);
+		if (edits == NULL)
+			return false;
+		qsort(changed, nchanged, sizeof(int64), sift_cmp_i64);
+	}
+	if (nkeys > lengthof(kbuf))
+		skeys = palloc_array(int64, nkeys);
+	memcpy(skeys, keys, nkeys * sizeof(int64));
+	qsort(skeys, nkeys, sizeof(int64), sift_cmp_i64);
+	for (uint32 i = 0; i < nmembers; i++)
+	{
+		const int64 mem = members[i];
+		bool		hit = false;
+
+		if (nchanged > 0 && i64_in_sorted(changed, nchanged, mem))
+		{
+			SiftScopeOwners it = sift_spm_owners(edits, mem);
+			uint32		kord;
+
+			while (sift_spm_next(&it, &kord))
+			{
+				if (i64_in_sorted(skeys, nkeys, edits->scope_keys[kord]))
+				{
+					hit = true;
+					break;
+				}
+			}
+		}
+		else
+		{
+			uint32		got = sift_pck2_lookup(&m->pair_ckpt_v2, mem, ckeys, ckcap);
+
+			if (got > ckcap)
+			{
+				if (ckeys != ckbuf)
+					pfree(ckeys);
+				ckcap = got;
+				ckeys = palloc_array(int64, ckcap);
+				got = sift_pck2_lookup(&m->pair_ckpt_v2, mem, ckeys, ckcap);
+			}
+			for (uint32 j = 0; j < got; j++)
+			{
+				if (i64_in_sorted(skeys, nkeys, ckeys[j]))
+				{
+					hit = true;
+					break;
+				}
+			}
+		}
+		keep[i] = hit;
+	}
+	if (edits != NULL)
+		sift_spm_free(edits);
+	if (ckeys != ckbuf)
+		pfree(ckeys);
+	if (skeys != kbuf)
+		pfree(skeys);
+	return true;
+}
+
+bool
+sift_f2_scope_probe_members(const SiftScopeStorage *storage, int ord, Snapshot snap,
+							const int64 *keys, uint32 nkeys, const int64 *members, uint32 nmembers, bool *keep)
+{
+	Relation	rel = storage->base;
+	Relation	summary = storage->summaries;
+	SiftF2Store *store = sift_f2_store_open(rel);
+	MemoryContext scratch,
+				old;
+	const SiftPlanSnapshot *plan;
+	const SiftManifestScopeRef *ref;
+	RouteMetaSlot local_slot = {0};
+	RouteMetaSlot *volatile slot = NULL;
+	SiftCachePin *volatile pin = NULL;
+	bool		ok = false;
+
+	if (nkeys == 0 || nmembers == 0)
+	{
+		if (nmembers > 0)
+			memset(keep, 0, nmembers * sizeof(bool));
+		return true;
+	}
+	if (sift_f2s_readiness(rel, snap) != SIFT_SCOPE_READY || (summary == rel && !sift_f2s_supported(rel, store, ord)))
+		return false;
+	if (summary != rel)
+	{
+		sift_horizon_vacuum_read_begin(rel);
+		sift_horizon_vacuum_read_begin(summary);
+	}
+	scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift scope probe members");
+	old = MemoryContextSwitchTo(scratch);
+	PG_TRY();
+	{
+		plan = sift_plan_cache_get(rel, scratch);
+		ref = sift_scope_storage_ref(storage, plan, ord);
+		if (ref != NULL)
+		{
+			SiftCachePin *held;
+
+			slot = route_meta_acquire(summary, ref, &local_slot, &held);
+			pin = held;
+		}
+		if (slot != NULL && sift_f2s_schema_matches(store, &slot->meta))
+			ok = probe_members_with_meta(storage, store, plan, &slot->meta, ord, snap, keys, nkeys, members, nmembers, keep);
+	}
+	PG_FINALLY();
+	{
+		route_meta_release(slot, pin);
+		if (summary != rel)
+		{
+			sift_horizon_vacuum_read_end(summary);
+			sift_horizon_vacuum_read_end(rel);
+		}
+		MemoryContextSwitchTo(old);
+		MemoryContextDelete(scratch);
+	}
+	PG_END_TRY();
+	return ok;
 }
 
 SiftScopeRouter *

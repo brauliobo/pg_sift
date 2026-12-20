@@ -5,12 +5,15 @@
 #include "postgres.h"
 
 #include "miscadmin.h"
+#include "access/genam.h"
 #include "catalog/pg_type_d.h"
 #include "executor/nodeHash.h"
 #include "nodes/extensible.h"
+#include "pgstat.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
 #include "utils/rangetypes.h"
+#include "utils/snapmgr.h"
 #include "utils/typcache.h"
 
 #include "agg/budget.h"
@@ -18,6 +21,8 @@
 #include "agg/dim_cache.h"
 #include "agg/join/lookup.h"
 #include "agg/safety.h"
+#include "agg/scan_src.h"
+#include "agg/scope/route.h"
 #include "agg/star/first_row.h"
 #include "agg/star/intersect.h"
 #include "agg/star/keys.h"
@@ -285,6 +290,103 @@ close_keyed_read(SiftAggStarRun *r)
 	r->keyed_read = NULL;
 }
 
+static bool
+try_scope_probe(SiftAggStarRun *r, int d, uint64 budget)
+{
+	const SiftAggXDim *xd = &r->x->dim[d];
+	const Expr *kexpr = xd->scope_keys;
+	const Const *c;
+	int64		kbuf[64], *skeys = NULL;
+	int			nkeys;
+	int			src = -1;
+	uint32		nm;
+	int64	   *members;
+	bool	   *keep;
+	Relation	summary;
+	bool		ok;
+	StarRead	rd;
+	uint32		kept = 0;
+
+	if (!OidIsValid(xd->scope_summary_oid) || kexpr == NULL || xd->nkeys != 1 || xd->npay != 0 || r->x->on[d] != NIL)
+		return false;
+	if (r->fact_src == NULL || r->fact_src->index == NULL || r->fact_src->ops == NULL ||
+		r->fact_src->ops->scope == NULL || r->fact_src->ops->scope->probe_members == NULL)
+		return false;
+	if (!ActiveSnapshotSet())
+		return false;
+	for (int s = 0; s < r->x->ndims; s++)
+	{
+		const SiftAggXDim *xs = &r->x->dim[s];
+
+		if (s == d || !r->have[s] || r->found[s] != NULL)
+			continue;
+		if (!sift_star_emptied_by_dim(xs->mode) || xs->nkeys != 1 ||
+			xs->fsrc[0] != xd->fsrc[0] || xs->fatt[0] != xd->fatt[0])
+			continue;
+		if (r->dim[s].exact == NULL || r->dim[s].nexact == 0 || r->dim[s].shape.kcls[0] != SSC_INT)
+			continue;
+		if (src < 0 || r->dim[s].nexact < r->dim[src].nexact)
+			src = s;
+	}
+	if (src < 0)
+		return false;
+	while (kexpr != NULL && IsA(kexpr, RelabelType))
+		kexpr = ((const RelabelType *) kexpr)->arg;
+	if (kexpr == NULL || !IsA(kexpr, Const) || ((const Const *) kexpr)->constisnull)
+		return false;
+	c = (const Const *) kexpr;
+	nkeys = sift_agg_route_keys(c->consttype, c->constvalue, kbuf, lengthof(kbuf), &skeys);
+	if (nkeys <= 0)
+		return false;
+	nm = r->dim[src].nexact;
+	members = palloc_array(int64, nm);
+	keep = palloc0_array(bool, nm);
+	for (uint32 i = 0; i < nm; i++)
+		members[i] = r->dim[src].exact[i];
+	summary = try_index_open(xd->scope_summary_oid, AccessShareLock);
+	if (summary == NULL)
+	{
+		pfree(keep);
+		pfree(members);
+		if (skeys != kbuf)
+			pfree(skeys);
+		return false;
+	}
+	ok = r->fact_src->ops->scope->probe_members(r->fact_src->index, summary, xd->scope_ord,
+												GetActiveSnapshot(), skeys, nkeys, members, (int) nm, keep);
+	if (ok)
+		pgstat_count_index_scan(summary);
+	index_close(summary, NoLock);
+	if (skeys != kbuf)
+		pfree(skeys);
+	if (!ok)
+	{
+		pfree(keep);
+		pfree(members);
+		return false;
+	}
+	sift_star_read_of(r->x, d, budget, &rd);
+	sift_star_dim_init(&r->dim[d], &rd.shape);
+	for (uint32 i = 0; i < nm; i++)
+	{
+		SiftStarRow row = {0};
+
+		if (!keep[i])
+			continue;
+		row.key_i[0] = members[i];
+		sift_star_dim_add_key(&r->dim[d], &row);
+		kept++;
+	}
+	pfree(keep);
+	pfree(members);
+	sift_star_dim_finish(&r->dim[d]);
+	r->dim[d].nnull = 0;
+	r->any_row[d] = (kept > 0);
+	r->have[d] = true;
+	r->dirty[d] = false;
+	return true;
+}
+
 static void
 build_dim(SiftAggStarRun *r, int d, uint32 pass)
 {
@@ -308,6 +410,11 @@ build_dim(SiftAggStarRun *r, int d, uint32 pass)
 		r->radix[d] = NULL;
 	}
 
+	if (pass == 0 && (guard_mask(r, false) & (UINT32_C(1) << d)) == 0 && try_scope_probe(r, d, budget))
+	{
+		MemoryContextSwitchTo(old);
+		return;
+	}
 	if (pass == 0 && r->fact.ops != NULL && !(r->x->ntests > 0 && !r->x->quals_first) &&
 		(guard_mask(r, false) & (UINT32_C(1) << d)) == 0)
 		r->found[d] = sift_agg_found_open(&r->fact, r->x, d, r->ps[d], r->cx, &r->fstats);
@@ -719,6 +826,7 @@ star_open(SiftAggStarRun *r, uint32 pass, uint32 scans)
 	{
 		if (d != r->deferred && r->x->dim[d].guard_dims == 0 && r->dirty[d])
 		{
+			const bool	bnd_d = OidIsValid(r->x->dim[d].scope_summary_oid);
 			const bool	sd = !any_raises && dim_is_strict(r, d);
 			const double cd = sd ? dim_plan_cost(r, d) : 0.0;
 			int			pos = norder;
@@ -726,10 +834,11 @@ star_open(SiftAggStarRun *r, uint32 pass, uint32 scans)
 			while (pos > 0)
 			{
 				const int	p = order[pos - 1];
+				const bool	bnd_p = OidIsValid(r->x->dim[p].scope_summary_oid);
 				const bool	sp = !any_raises && dim_is_strict(r, p);
 				const double cp = sp ? dim_plan_cost(r, p) : 0.0;
 
-				if ((sd && !sp) || (sd && sp && cd < cp))
+				if ((!bnd_d && bnd_p) || (bnd_d == bnd_p && ((sd && !sp) || (sd && sp && cd < cp))))
 				{
 					order[pos] = p;
 					pos--;

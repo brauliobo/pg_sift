@@ -222,7 +222,7 @@ equal_att(PlannerInfo *root, Index fact, AttrNumber att, int r)
 }
 
 static void
-consider_route(AggPlan *p, const SiftAggXDim *xd, int d, int k, RelOptInfo *dim,
+consider_route(AggPlan *p, SiftAggXDim *xd, int d, int k, RelOptInfo *dim,
 			   RelOptInfo *rel, AttrNumber fatt, AttrNumber att,
 			   SiftAggScopeRoute *best, bool *have_best)
 {
@@ -236,6 +236,12 @@ consider_route(AggPlan *p, const SiftAggXDim *xd, int d, int k, RelOptInfo *dim,
 		const bool	once = xd->mode == SAGG_J_SEMI_EQUI;
 		const double share = sift_agg_scope_route_share_summary(p->ops, p->relid, summary, ord, keys, xd->fatt[k], -1.0);
 
+		if (xd->nkeys == 1 && xd->npay == 0 && p->spec.ext->on[d] == NIL && !OidIsValid(xd->scope_summary_oid))
+		{
+			xd->scope_summary_oid = summary;
+			xd->scope_ord = ord;
+			xd->scope_keys = keys;
+		}
 		if (!*have_best || share < best->share || (share == best->share && once && !best->once))
 		{
 			*best = (SiftAggScopeRoute) {.summary_oid = summary,.ord = ord,.keys = keys,.dim = d,.joined = dim->reloptkind != RELOPT_BASEREL,.once = once,.member_col = xd->fatt[k],.share = share};
@@ -246,7 +252,7 @@ consider_route(AggPlan *p, const SiftAggXDim *xd, int d, int k, RelOptInfo *dim,
 
 /* try every pairs relation of a scope key k of dimension dim of the join: the dimension itself, or each member relation of the join that holds the key of the fact */
 static void
-route_by(AggPlan *p, RelOptInfo *dim, const SiftAggXDim *xd, int d, int k,
+route_by(AggPlan *p, RelOptInfo *dim, SiftAggXDim *xd, int d, int k,
 		 SiftAggScopeRoute *best, bool *have_best)
 {
 	const AttrNumber fatt = p->index->indexkeys[xd->fatt[k] - 1];
@@ -270,21 +276,19 @@ route_by(AggPlan *p, RelOptInfo *dim, const SiftAggXDim *xd, int d, int k,
 void
 sift_agg_scope_route_attach(AggPlan *p)
 {
-	const SiftAggExt *x = p->spec.ext;
+	SiftAggExt *x = p->spec.ext;
 	RelOptInfo *candidate = NULL;
 	AttrNumber fact = InvalidAttrNumber;
 	AttrNumber member = InvalidAttrNumber;
 	SiftAggScopeRoute best = {.share = 2.0};
 	bool		have_best = false;
 
-	if (p->spec.route != NULL)
-		return;
 	if (!sift_agg_scope || x == NULL || x->quals_first || (!p->is_table && p->index == NULL) || p->spec.nparts != 0 || p->ops == NULL || p->ops->scope == NULL || p->ops->scope->route_key == NULL)
 		return;
 	for (int d = 0; d < x->ndims; d++)
 		for (int k = 0; k < x->dim[d].nkeys; k++)
 		{
-			const SiftAggXDim *xd = &x->dim[d];
+			SiftAggXDim *xd = &x->dim[d];
 
 			if (!routing_key(xd, k) || (p->index != NULL && xd->fatt[k] > p->index->ncolumns))
 				continue;

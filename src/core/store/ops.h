@@ -261,6 +261,8 @@ typedef struct SiftScopeOps
 	uint32		(*router_nparts) (const struct SiftScopeRouter *r);
 	void		(*router_counts) (const struct SiftScopeRouter *r, int64 *kept, int64 *total);
 	bool		(*router_equal) (const struct SiftScopeRouter *a, const struct SiftScopeRouter *b);
+	bool		(*probe_members) (Relation index, Relation summary, int ord, Snapshot snap,
+								  const int64 *keys, int nkeys, const int64 *members, int nmembers, bool *keep);
 } SiftScopeOps;
 
 /*

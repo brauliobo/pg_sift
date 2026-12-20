@@ -301,6 +301,7 @@ sift_agg_ext_pack(const SiftAggExt *x)
 {
 	List	   *ints;
 	List	   *on = NIL;
+	List	   *scope_keys = NIL;
 
 	if (x == NULL)
 		return NIL;
@@ -312,6 +313,7 @@ sift_agg_ext_pack(const SiftAggExt *x)
 		ints = lappend_int(lappend_int(lappend_int(lappend_int(lappend_int(lappend_int(ints, (int) xd->mode), xd->first_row), xd->sparse), xd->probed), xd->nkeys), (int) xd->null_safe);
 		ints = lappend_int(lappend_int(ints, (int) xd->guard_dims), (int) xd->guard_any_row);
 		ints = lappend_int(lappend_int(ints, xd->at_most_one), (int) xd->prow_ref);
+		ints = lappend_int(lappend_int(ints, (int) xd->scope_summary_oid), xd->scope_ord);
 		for (int k = 0; k < xd->nkeys; k++)
 		{
 			ints = lappend_int(lappend_int(lappend_int(lappend_int(ints, xd->fatt[k]), (int) xd->ftype[k]), (int) xd->ktype[k]), xd->kcol[k]);
@@ -339,9 +341,12 @@ sift_agg_ext_pack(const SiftAggExt *x)
 			ints = list_concat(ints, list_make5_int(xt->cmp[c].op, xt->cmp[c].elem, xt->cmp[c].outer, (int) xt->cmp[c].outer_type, xt->cmp[c].group));
 	}
 	for (int d = 0; d < x->ndims; d++)
+	{
 		on = lappend(on, x->on[d]);
+		scope_keys = lappend(scope_keys, x->dim[d].scope_keys);
+	}
 	return list_concat(lappend(lappend(lappend(list_make5(ints, x->where, x->elem_where, x->elem_names, x->heap_where), x->resid), x->elem_array), x->kexpr),
-					   lappend(lappend(lappend(lappend(list_make5(x->test_quals, on, x->late_probe, x->stream_names, x->stream_arrays), x->jexpr), x->late_where), x->first_quals), x->test_inits));
+					   lappend(lappend(lappend(lappend(lappend(list_make5(x->test_quals, on, x->late_probe, x->stream_names, x->stream_arrays), x->jexpr), x->late_where), x->first_quals), x->test_inits), scope_keys));
 }
 
 typedef struct SourceVars
@@ -496,6 +501,8 @@ sift_agg_ext_unpack(const List *l)
 		xd->guard_any_row = (uint32) list_nth_int(ints, at++);
 		xd->at_most_one = list_nth_int(ints, at++) != 0;
 		xd->prow_ref = (uint32) list_nth_int(ints, at++);
+		xd->scope_summary_oid = (Oid) list_nth_int(ints, at++);
+		xd->scope_ord = list_nth_int(ints, at++);
 		for (int k = 0; k < xd->nkeys; k++, at += 10)
 		{
 			xd->fatt[k] = list_nth_int(ints, at);
@@ -577,6 +584,13 @@ sift_agg_ext_unpack(const List *l)
 	x->stream_names = list_nth(l, 11);
 	x->stream_arrays = list_nth(l, 12);
 	x->test_inits = list_length(l) > 16 ? list_nth(l, 16) : NIL;
+	if (list_length(l) > 17)
+	{
+		List   *skeys = list_nth(l, 17);
+
+		for (int d = 0; d < x->ndims; d++)
+			x->dim[d].scope_keys = list_nth(skeys, d);
+	}
 	return x;
 }
 

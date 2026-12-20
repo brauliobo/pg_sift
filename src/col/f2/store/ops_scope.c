@@ -419,6 +419,14 @@ scope_build_member_router(Relation index, Relation summary, int ord, Snapshot sn
 	return r;
 }
 
+static bool
+scope_probe_members(Relation index, Relation summary, int ord, Snapshot snap,
+					const int64 *keys, int nkeys, const int64 *members, int nmembers, bool *keep)
+{
+	return sift_f2_scope_probe_members(&(SiftScopeStorage) {index, summary}, ord, snap,
+									   keys, (uint32) nkeys, members, (uint32) nmembers, keep);
+}
+
 static void
 scope_router_counts(const struct SiftScopeRouter *r, int64 *kept, int64 *total)
 {
@@ -449,5 +457,6 @@ const SiftScopeOps sift_f2_scope_ops = {
 	.build_member_router = scope_build_member_router,
 	.router_nparts = sift_scope_router_nparts,
 	.router_counts = scope_router_counts,
-	.router_equal = sift_scope_router_equal
+	.router_equal = sift_scope_router_equal,
+	.probe_members = scope_probe_members
 };

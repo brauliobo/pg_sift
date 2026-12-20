@@ -35,6 +35,8 @@ typedef struct SiftScopeRouter
  */
 extern SiftScopeRouter *sift_f2_scope_build_router_storage(const SiftScopeStorage *storage, int ord, Snapshot snap, const int64 *keys, uint32 nkeys, SiftKeyMap *km,
 														const SiftScopeSpan *span, MemoryContext mcxt);
+extern bool sift_f2_scope_probe_members(const SiftScopeStorage *storage, int ord, Snapshot snap,
+										const int64 *keys, uint32 nkeys, const int64 *members, uint32 nmembers, bool *keep);
 extern SiftScopeRouter *sift_f2_scope_build_router(Relation rel, int ord, Snapshot snap, const int64 *keys, uint32 nkeys, SiftKeyMap *km, const SiftScopeSpan *span, MemoryContext mcxt);
 extern SiftScopeRouter *sift_f2_scope_build_member_router_storage(const SiftScopeStorage *storage, int ord, Snapshot snap, const int64 *members, uint32 nmembers, MemoryContext mcxt);
 
