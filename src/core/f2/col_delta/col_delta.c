@@ -85,15 +85,14 @@ put_value(uint8 *p, const SiftColDeltaCol *c)
 uint32
 sift_col_delta_encode(uint8 *dst, uint32 cap, const SiftColDeltaTarget *t, TransactionId xmin, CommandId cid, uint8 flags, const SiftColDeltaCol *cols, int ncols)
 {
-	uint32		payload = sift_col_delta_payload_bytes(cols, ncols);
-	uint32		rec_bytes = (uint32) TYPEALIGN(8, sizeof(SiftColDeltaEntryHdr) + payload);
+	uint32		rec_bytes = sift_col_delta_rec_fits(cap, flags, cols, ncols);
 	SiftColDeltaEntryHdr h = {
 		.part_gen = t->part_gen,.granule_id = t->granule_id,.tid_blk = (BlockNumber) (t->tid >> 16),.tid_off = (OffsetNumber) (t->tid & 0xFFFF),
 		.row_ordinal = t->row_ordinal,.rec_bytes = (uint16) rec_bytes,.ncols = (uint8) ncols,.flags = flags,.xmin = xmin,.cid = cid,
 	};
 	uint8	   *p;
 
-	if (payload > SIFT_COL_DELTA_MAX_PAYLOAD || ncols > ((flags & SIFT_CDENT_FLAG_LEAF_ADDR) != 0 ? SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR : SIFT_COL_DELTA_MAX_COLS_PER_REC) || rec_bytes > cap || rec_bytes > SIFT_COL_DELTA_MAX_REC_BYTES)
+	if (rec_bytes == 0)
 		return 0;
 	memset(dst, 0, rec_bytes);
 	memcpy(dst, &h, sizeof(h));

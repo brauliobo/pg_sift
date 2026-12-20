@@ -896,8 +896,11 @@ sift_cdi_stage_update(bool queued, const SiftF2DiffEnv *env, SiftTxnStage *st, H
 	SiftPartTailView tv;
 	CdCacheEntry *ent;
 	SiftColDeltaTarget target;
+	SiftColDeltaCol cols[SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR];
 	bool		absent[SIFT_F2_DIFF_MAX_LEAVES];
 	uint8		rec[SIFT_COL_DELTA_MAX_REC_BYTES];
+	uint8		flags;
+	int			ncols;
 	uint32		len;
 	const uint64 new_tid = sift_f2_tid(&newt->t_self);
 	const StagedMove *move;
@@ -912,6 +915,15 @@ sift_cdi_stage_update(bool queued, const SiftF2DiffEnv *env, SiftTxnStage *st, H
 	if (res.pred != SIFT_PRED_BOTH || res.key_changed || res.leaves.rejected || unique_key_changed(env->index, &res.leaves) ||
 		sift_f2_scope_reads_any(env->index, res.leaves.leaf, res.leaves.nchanged))
 		return false;
+	key_absent_of(f, &res.leaves, absent);
+	ncols = sift_cdi_prepare(cols, &flags, GetCurrentTransactionNestLevel() > 1,
+							 sift_cdi_time_flags(f->spec.time_cols, res.leaves.leaf, res.leaves.nchanged),
+							 new_tid, f->kinds, res.leaves.leaf, res.leaves.cell, absent, res.leaves.nchanged);
+	if (ncols == 0)
+		return false;
+	len = sift_col_delta_rec_fits(sizeof(rec), flags, cols, ncols);
+	if (len == 0)
+		return false;
 	move = staged_move_of(st, old_tid);
 	anchor_tid = move == NULL ? old_tid : move->anchor_tid;
 	if (!sift_cdi_locate_published(env->index, store, st, anchor_tid, &loc, &tv, env->range))
@@ -919,9 +931,7 @@ sift_cdi_stage_update(bool queued, const SiftF2DiffEnv *env, SiftTxnStage *st, H
 	ent = cache_entry(cache_of(st), loc.entry.part_id);
 	target = (SiftColDeltaTarget) {.part_gen = loc.gb->pin->part_gen,.granule_id = loc.gb->granule_id,.row_ordinal = loc.row,.tid = old_tid};
 	sift_f2_gbuf_unref(loc.gb);
-	key_absent_of(f, &res.leaves, absent);
-	len = sift_cdi_encode(rec, sizeof(rec), &target, GetCurrentTransactionId(), HeapTupleHeaderGetCmax(oldt->t_data), GetCurrentTransactionNestLevel() > 1, sift_cdi_time_flags(f->spec.time_cols, res.leaves.leaf, res.leaves.nchanged), new_tid, f->kinds,
-						  res.leaves.leaf, res.leaves.cell, absent, res.leaves.nchanged);
+	len = sift_col_delta_encode(rec, sizeof(rec), &target, GetCurrentTransactionId(), HeapTupleHeaderGetCmax(oldt->t_data), flags, cols, ncols);
 	if (len == 0 || !sift_f2_col_delta_admit_index(res.leaves.nchanged, f->ncols, len - sizeof(SiftColDeltaEntryHdr),
 												   tv.has_col_delta ? tv.col_delta.npages : 0, stage_pages(st, ent)) ||
 		(!queued && !sift_stage_cancel_tid(st, new_tid)))

@@ -1827,7 +1827,7 @@ col/f2/col_delta/idx.c	allocate*2 loop*5	sift_cdi_exceptions
 col/f2/col_delta/idx.c	allocate*4 loop*5	remap_index
 col/f2/col_delta/idx.c	allocate*5 loop*3	sift_cd_remap_build
 col/f2/col_delta/idx.c	allocate*9	copy_view
-col/f2/col_delta/idx.c	loop	dict_code latest_by_new pruned_leaf_excs sift_cd_remap_by_new sift_cd_remap_cursor_new_tid sift_cd_remap_new_tid sift_cdi_encode sift_cdi_remap_tids sift_cdi_time_flags slot_lower summary_find summed_in_dirty
+col/f2/col_delta/idx.c	loop	dict_code latest_by_new pruned_leaf_excs sift_cd_remap_by_new sift_cd_remap_cursor_new_tid sift_cd_remap_new_tid sift_cdi_prepare sift_cdi_remap_tids sift_cdi_time_flags slot_lower summary_find summed_in_dirty
 col/f2/col_delta/srv.c	allocate loop	cache_entry staged_move_of
 col/f2/col_delta/srv.c	allocate loop*2	cache_grow
 col/f2/col_delta/srv.c	allocate*2 loop	point_row scan_state

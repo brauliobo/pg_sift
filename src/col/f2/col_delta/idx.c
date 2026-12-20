@@ -24,11 +24,10 @@ sift_cdi_time_flags(const int *time_cols, const int16 *leaf, int nleaf)
 	return flags;
 }
 
-uint32
-sift_cdi_encode(uint8 *dst, uint32 cap, const SiftColDeltaTarget *target, TransactionId xmin, CommandId cid, bool subxid, uint8 time_flags, uint64 new_tid, const SiftCellKind *kinds,
-				const int16 *leaf, const SiftCell *cell, const bool *key_absent, int nleaf)
+int
+sift_cdi_prepare(SiftColDeltaCol *cols, uint8 *flags_out, bool subxid, uint8 time_flags, uint64 new_tid, const SiftCellKind *kinds,
+				 const int16 *leaf, const SiftCell *cell, const bool *key_absent, int nleaf)
 {
-	SiftColDeltaCol cols[SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR];
 	uint8		flags = SIFT_CDENT_FLAG_LEAF_ADDR | time_flags | (subxid ? SIFT_CDENT_FLAG_SUBXID : 0);
 	int			n = 0;
 
@@ -41,7 +40,8 @@ sift_cdi_encode(uint8 *dst, uint32 cap, const SiftColDeltaTarget *target, Transa
 		if (cell[i].tag != 0)
 			flags |= SIFT_CDENT_FLAG_TAG_BYTE;
 	}
-	return sift_col_delta_encode(dst, cap, target, xmin, cid, flags, cols, n);
+	*flags_out = flags;
+	return n;
 }
 
 /* ---- the address changes of a chain ---- */

@@ -241,6 +241,19 @@ sift_col_delta_rec_is_of_row(const SiftColDeltaEntryHdr *h, const SiftColDeltaTa
 /* The bytes of a record's columns (headers and values, no padding) and the whole record (padded to 8) */
 extern uint32 sift_col_delta_payload_bytes(const SiftColDeltaCol *cols, int ncols);
 
+/* Whether cols[0..ncols) fit in a record of cap bytes: the padded record size, or 0 when rejected */
+static inline uint32
+sift_col_delta_rec_fits(uint32 cap, uint8 flags, const SiftColDeltaCol *cols, int ncols)
+{
+	uint32		payload = sift_col_delta_payload_bytes(cols, ncols);
+	uint32		rec_bytes = (uint32) TYPEALIGN(8, sizeof(SiftColDeltaEntryHdr) + payload);
+	int			max_cols = (flags & SIFT_CDENT_FLAG_LEAF_ADDR) != 0 ? SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR : SIFT_COL_DELTA_MAX_COLS_PER_REC;
+
+	if (payload > SIFT_COL_DELTA_MAX_PAYLOAD || ncols > max_cols || rec_bytes > cap || rec_bytes > SIFT_COL_DELTA_MAX_REC_BYTES)
+		return 0;
+	return rec_bytes;
+}
+
 /* Writes the record at dst: its bytes, 0 when it does not fit in cap or its columns are more than a record may hold */
 extern uint32 sift_col_delta_encode(uint8 *dst, uint32 cap, const SiftColDeltaTarget *t, TransactionId xmin, CommandId cid, uint8 flags, const SiftColDeltaCol *cols, int ncols);
 

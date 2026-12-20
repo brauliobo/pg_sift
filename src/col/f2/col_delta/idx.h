@@ -28,12 +28,10 @@
 /* ---- the records ---- */
 
 /*
- * The record for the row at target (its address then is target->tid) whose new address is new_tid and whose leaves in leaf[0..nleaf) now hold cell[]: the bytes, 0 when they do not fit. kinds:
- * the kind of each leaf of the index; key_absent: per changed leaf, when the leaf is of a top-level key of a document and the document has none (NULL: none is). subxid: the writer is a
- * subtransaction; time_flags: SIFT_CDENT_FLAG_HAS_TIME0/1 for each time column of the index among the leaves (sift_cdi_time_flags).
+ * Prepares the delta columns (including the new address remap) and record flags for leaf[0..nleaf): returns the number of columns in cols[0..n), or 0 when nleaf exceeds the record limit.
  */
-extern uint32 sift_cdi_encode(uint8 *dst, uint32 cap, const SiftColDeltaTarget *target, TransactionId xmin, CommandId cid, bool subxid, uint8 time_flags, uint64 new_tid, const SiftCellKind *kinds,
-							  const int16 *leaf, const SiftCell *cell, const bool *key_absent, int nleaf);
+extern int sift_cdi_prepare(SiftColDeltaCol *cols, uint8 *flags_out, bool subxid, uint8 time_flags, uint64 new_tid, const SiftCellKind *kinds,
+							const int16 *leaf, const SiftCell *cell, const bool *key_absent, int nleaf);
 
 /* The records ord[lo..hi) of cd, of one partition its chain had no room for, staged as the tombstone of each old entry and a new entry for the heap tuple at its new address */
 extern void sift_cdi_fallback(Relation index, const SiftColDeltaStage *cd, const int *ord, int lo, int hi);
