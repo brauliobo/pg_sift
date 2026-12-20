@@ -62,6 +62,11 @@ sift_store_meta_has_flag(Relation index, uint32 flag)
 	return false;
 }
 
+void
+sift_maint_wake_here(void)
+{
+}
+
 uint32
 sift_dir_version(Relation index)
 {
