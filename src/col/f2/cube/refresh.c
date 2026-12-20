@@ -276,10 +276,11 @@ plan_dirty_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, const S
 	p->nmask = union_sorted(p->drop, p->ndrop, hits->g, hits->n, p->mask);
 }
 
-/* The granules a refresh passes over: every granule of a mask, once (total_granules-bit bitset) */
+/* The granules a refresh passes over: every granule of a mask and of [all_lo, all_hi), once (total_granules-bit bitset) */
 static uint32
-pass_list(const SiftKeyPlan *plans, uint32 nplans, uint32 total_granules, uint32 **out)
+pass_list(const SiftRefreshJob *job, const SiftKeyPlan *plans, uint32 nplans, uint32 **out)
 {
+	const uint32 total_granules = job->total_granules;
 	const uint64 nwords = ((uint64) total_granules + 63) / 64;
 	uint64	   *bits = palloc0(sizeof(uint64) * Max(nwords, (uint64) 1));
 	uint32		count = 0,
@@ -294,6 +295,8 @@ pass_list(const SiftKeyPlan *plans, uint32 nplans, uint32 total_granules, uint32
 			SIFT_INVARIANT(g < total_granules, "scope refresh: granule %u out of %u", g, total_granules);
 			bits[g >> 6] |= UINT64CONST(1) << (g & 63);
 		}
+	for (uint32 g = job->all_lo; g < job->all_hi; g++)
+		bits[g >> 6] |= UINT64CONST(1) << (g & 63);
 	for (uint64 w = 0; w < nwords; w++)
 		count += sift_pc64(bits[w]);
 	all = palloc(sizeof(uint32) * Max(count, 1));
@@ -360,7 +363,7 @@ sift_scope_refresh_dirty(const SiftScopeMeta *old, const SiftScopeBuildSpec *spe
 	job.nparts = old->hdr.nparts;
 	job.total_granules = (uint32) old->hdr.total_granules;
 	job.max_part_gen = old->hdr.max_part_gen;
-	job.npass = pass_list(job.plans, ndirty, job.total_granules, &pass);
+	job.npass = pass_list(&job, job.plans, ndirty, &pass);
 	job.pass = pass;
 	sift_refresh_run(&job, src, out, stats);
 #ifdef SIFT_TESTING
@@ -684,10 +687,7 @@ finish_part_swap_job(SiftRefreshJob *job, const SiftScopeMeta *old, const SiftSc
 	job->spec = *spec;
 	job->pairs = pm;
 	job->sub = key_pairs(pm, keys, nkeys, (spec->flags & SIFT_SMETA_MULTISET) != 0);
-	npass = pass_list(job->plans, nkeys, job->total_granules, &pass);
-	pass = repalloc(pass, sizeof(uint32) * (npass + (job->all_hi - job->all_lo) + 1));
-	for (uint32 g = job->all_lo; g < job->all_hi; g++)
-		pass[npass++] = g;
+	npass = pass_list(job, job->plans, nkeys, &pass);
 	job->pass = pass;
 	job->npass = npass;
 	job->retired_gens = swap->old_gens;
