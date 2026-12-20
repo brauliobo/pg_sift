@@ -3,12 +3,13 @@
 #   format:   f1 or f2
 #   old_test: old SQL test name in proof report
 #   item:     file:line, file:start-end, or file:func
-#   commit:   causing commit SHA (must be strictly in base..HEAD)
+#   commit:   causing commit SHA
 #   reason:   short rationale
 #
-# Rows are subtracted from repeatable_missing in compare-profiles.
-# compare-profiles fails on stale rows (matching nothing when old_test is in scope)
-# and on out-of-range rows (commit no longer in base..HEAD).
+# Rows strictly in base..HEAD are subtracted from repeatable_missing in compare-profiles.
+# Rows at or before base are already covered by the green base run and are inert (ignored).
+# compare-profiles fails on stale in-range rows (matching nothing when old_test is in scope)
+# and on out-of-range rows (commit not an ancestor of HEAD or not a descendant of base).
 #
 # Excluded: agg/jsonb_each_map, agg/member_cast_dirty, agg/dirty_semantics
 # (coverage restored by tests: 03830fcb11, ddb46ed78a).

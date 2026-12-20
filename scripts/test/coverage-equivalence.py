@@ -555,9 +555,37 @@ def main() -> int:
             f'rc={r_led_stale.returncode} res={led_stale_json.get("result")}',
         )
 
-        # 3) Out-of-range ledger row (commit already at base) -> FAIL
+        # 3) Pre-base ledger rows (commit at or strictly before base) -> PASS (inert)
+        adv_base = _commit(repo, {'src/agg/adv.c': 'int a(void) { return 1; }\n'}, 'advance base')
+        adv_drop = _commit(repo, {'src/agg/adv2.c': 'int b(void) { return 2; }\n'}, 'after base')
         with open(ledger_path, 'w', encoding='utf-8') as fh:
-            fh.write(f'f2\tagg/w\tsrc/agg/plan_id.c:42\t{ledger_base}\tat base\n')
+            fh.write(f'f2\tagg/w\tsrc/agg/plan_id.c:42\t{adv_drop}\tin range\n')
+            fh.write(f'f2\tagg/w\tsrc/agg/plan_id.h:15\t{adv_drop}\tin range\n')
+            fh.write(f'f2\tagg/w\tsrc/agg/old.c:10\t{adv_base}\tat base\n')
+            fh.write(f'f2\tagg/w\tsrc/agg/older.c:20\t{ledger_base}\tbefore base\n')
+        r_led_pre = subprocess.run(
+            [sys.executable, '-I', ce_script, 'compare-profiles',
+             '--old-dir', old_dir, '--new-dir', new_dir,
+             '--old-tests', 'agg/w', '--new-tests', 'agg/w',
+             '--accepted-ledger', ledger_path,
+             '--base', adv_base, '--repo', repo, '--enforce'],
+            capture_output=True, text=True, check=False,
+        )
+        led_pre_json = json.loads(r_led_pre.stdout) if r_led_pre.stdout.strip().startswith('{') else {}
+        check(
+            'ledger_pre_base_inert_passes',
+            r_led_pre.returncode == 0
+            and led_pre_json.get('result', {}).get('verdict') == 'PASS'
+            and len(led_pre_json.get('result', {}).get('pre_base_ledger_rows', [])) == 2
+            and not led_pre_json.get('result', {}).get('stale_ledger_rows')
+            and not led_pre_json.get('result', {}).get('out_of_range_ledger_rows'),
+            f'rc={r_led_pre.returncode} res={led_pre_json.get("result")}',
+        )
+
+        # 4) Off-history ledger row (commit not an ancestor of HEAD) -> FAIL
+        off_history = 'deadbeef' * 5
+        with open(ledger_path, 'w', encoding='utf-8') as fh:
+            fh.write(f'f2\tagg/w\tsrc/agg/plan_id.c:42\t{off_history}\toff history\n')
             fh.write(f'f2\tagg/w\tsrc/agg/plan_id.h:15\t{ledger_drop}\tin range\n')
         r_led_oor = subprocess.run(
             [sys.executable, '-I', ce_script, 'compare-profiles',
@@ -569,7 +597,7 @@ def main() -> int:
         )
         led_oor_json = json.loads(r_led_oor.stdout) if r_led_oor.stdout.strip().startswith('{') else {}
         check(
-            'ledger_out_of_range_fails',
+            'ledger_off_history_fails',
             r_led_oor.returncode == 1
             and led_oor_json.get('result', {}).get('verdict') == 'FAIL'
             and len(led_oor_json.get('result', {}).get('out_of_range_ledger_rows', [])) == 1,
@@ -580,7 +608,7 @@ def main() -> int:
         for f in failures:
             print(f, file=sys.stderr)
         return 1
-    print('coverage-equivalence: golden selftest ok (28 checks)')
+    print('coverage-equivalence: golden selftest ok (29 checks)')
     return 0
 
 

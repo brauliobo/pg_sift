@@ -758,8 +758,8 @@ def _match_ledger_item(
     return mf, ml, me
 
 
-def _commit_in_range(repo: str, base: str, commit: str) -> Tuple[bool, str]:
-    """Return (ok, reason) checking commit is strictly in base..HEAD."""
+def _commit_status(repo: str, base: str, commit: str) -> Tuple[str, str]:
+    """Return (status, reason): 'in_range', 'pre_base', or 'out_of_range'."""
     def _is_ancestor(anc: str, desc: str) -> bool:
         return subprocess.run(
             ['git', '-C', repo, 'merge-base', '--is-ancestor', anc, desc],
@@ -769,12 +769,12 @@ def _commit_in_range(repo: str, base: str, commit: str) -> Tuple[bool, str]:
         ).returncode == 0
 
     if not _is_ancestor(commit, 'HEAD'):
-        return False, f'commit {commit} is not an ancestor of HEAD'
-    if not _is_ancestor(base, commit):
-        return False, f'commit {commit} is not a descendant of base {base}'
+        return 'out_of_range', f'commit {commit} is not an ancestor of HEAD'
     if _is_ancestor(commit, base):
-        return False, f'commit {commit} is already at or before base {base}'
-    return True, ''
+        return 'pre_base', ''
+    if not _is_ancestor(base, commit):
+        return 'out_of_range', f'commit {commit} is not a descendant of base {base}'
+    return 'in_range', ''
 
 
 def _cmd_compare_profiles(args: argparse.Namespace) -> int:
@@ -821,6 +821,7 @@ def _cmd_compare_profiles(args: argparse.Namespace) -> int:
         ledger_rows = _load_accepted_ledger(args.accepted_ledger)
         accepted_rows: List[Dict[str, Any]] = []
         stale_rows: List[Dict[str, Any]] = []
+        pre_base_rows: List[Dict[str, Any]] = []
         out_of_range_rows: List[Dict[str, Any]] = []
         matched_sets: Dict[str, Set[Tuple[Any, ...]]] = {
             'functions': set(),
@@ -831,8 +832,11 @@ def _cmd_compare_profiles(args: argparse.Namespace) -> int:
             if row['format'] != fmt:
                 continue
             if args.base:
-                ok_range, why = _commit_in_range(args.repo, args.base, row['commit'])
-                if not ok_range:
+                status, why = _commit_status(args.repo, args.base, row['commit'])
+                if status == 'pre_base':
+                    pre_base_rows.append(row)
+                    continue
+                if status != 'in_range':
                     out_of_range_rows.append({**row, 'error': why})
             if row['old_test'] not in old_test_set:
                 continue
@@ -864,6 +868,7 @@ def _cmd_compare_profiles(args: argparse.Namespace) -> int:
             result['counts'][kind]['missing_accepted'] = len(matched_sets[kind])
         result['accepted_ledger_rows'] = accepted_rows
         result['stale_ledger_rows'] = stale_rows
+        result['pre_base_ledger_rows'] = pre_base_rows
         result['out_of_range_ledger_rows'] = out_of_range_rows
         has_repeatable = (
             any(result['counts'][k]['missing_repeatable'] > 0 for k in ('functions', 'lines', 'edges'))
