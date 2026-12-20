@@ -435,18 +435,23 @@ acc_limit_floor(const SiftScopeBuild *b)
 	return Min(b->budget / 8, (Size) (256 * 1024));
 }
 
-/* What the envelope of the build leaves the builder of its soft limit beside what the owner holds there (the pairs, the scan, the output) */
+/*
+ * What the envelope of the build leaves the builder beside what the owner holds there (the pairs, the scan, the output): of its soft limit, where the
+ * build spills, or of its whole budget with temp_file_limit = 0, where nothing spills and the pools fail past their budget
+ */
 static Size
 envelope_room(const SiftScopeBuild *b, Size used)
 {
 	SiftMemTracker *env = b->spec.envelope;
-	Size		outside;
+	Size		limit,
+				outside;
 
 	if (env == NULL)
 		return SIZE_MAX;
+	limit = temp_file_limit == 0 ? env->budget : env->soft_limit;
 	outside = sift_mem_used(env);
 	outside = outside > used ? outside - used : 0;
-	return env->soft_limit > outside ? env->soft_limit - outside : 0;
+	return limit > outside ? limit - outside : 0;
 }
 
 Size
