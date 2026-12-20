@@ -194,5 +194,21 @@ SELECT 'par maint rebuild + queued ddl', :full_cnt > 0, :test_pw > 0,
 	pg_temp.derived_same(:'q1'), pg_temp.derived_same(:'q5'),
 	NOT EXISTS (SELECT FROM sift.check('ckpt_col_par', true));
 
+-- 3c. Parallel scope merge path (merge_members / stitch_members / entity-month partition replay)
+SET max_parallel_maintenance_workers = 2;
+SET sift.test_par_workers = 0;
+CREATE INDEX ckpt_col_par2 ON ckpt_facts USING sift_col (id, member, day, kind, score)
+	WITH (key_order = 'member, day', preagg = 'off', track_changes = 'ctid',
+		scope = 'grp: member -> ckpt_members(member, grp)');
+DELETE FROM ckpt_facts WHERE id = 1;
+VACUUM ckpt_facts;
+WITH gens AS (
+	SELECT array_agg(part_gen) AS ids FROM sift._test_f2_parts('ckpt_col_par2', 1, NULL)
+	WHERE level > 0
+)
+SELECT done FROM gens, sift._test_f2_compact('ckpt_col_par2', 1, NULL, gens.ids) \g /dev/null
+SELECT sift._test_f2_scope_refresh('ckpt_col_par2', true) >= 0 AS par_merge_refreshed;
+SELECT 'par merge', NOT EXISTS (SELECT FROM sift.check('ckpt_col_par2', true));
+
 DROP TABLE ckpt_tbl, ckpt_facts, ckpt_members, ckpt_multi;
 DROP EXTENSION dblink, pg_sift_test, pg_sift;
