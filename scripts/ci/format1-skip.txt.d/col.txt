@@ -79,6 +79,7 @@ installcheck-col/proj/am
 installcheck-col/topn/func installcheck-agg/topn/offset_skip installcheck-agg/topn/par_ordered_vis_and_bound
 installcheck-col/scope/groupkey installcheck-col/text/tsig
 installcheck-col/scope/build_map_infer_reduce
+installcheck-col/scope/map_key_frequency_rank
 installcheck-col/scope/build_ordered_fanout_runs
 installcheck-col/scope/build_member_proj_em
 installcheck-col/track/same_xact_repeat

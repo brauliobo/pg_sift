@@ -3328,10 +3328,11 @@ col/f2/scope/map_dispatch.c	loop	sift_f2s_map_local_codes
 col/f2/scope/map_dispatch.c	loop*2	sift_f2s_map_accum_cells
 col/f2/scope/map_leaf.h	loop	maps_have_key
 col/f2/scope/map_meas.c	allocate	sift_f2s_maps_sort
-col/f2/scope/map_meas.c	allocate loop	count_part_keys
-col/f2/scope/map_meas.c	allocate loop*2	map_granule_keys sift_f2s_maps_count
+col/f2/scope/map_meas.c	allocate loop	count_part_keys map_granule_loop
+col/f2/scope/map_meas.c	allocate loop*2	sift_f2s_maps_count
 col/f2/scope/map_meas.c	allocate*3 loop	sift_f2s_granule_elems
-col/f2/scope/map_meas.c	loop	count_key element_cube leaf_state_for map_part_leaf_complete rank_add rank_candidates sift_f2s_bind_maps sift_f2s_map_cuts_match sift_f2s_map_key_leaf sift_f2s_map_reads sift_f2s_maps_bind_from sift_f2s_maps_infer sift_f2s_maps_possible sift_f2s_maps_want
+col/f2/scope/map_meas.c	allocate*4 loop*2	count_granule_dict_codes
+col/f2/scope/map_meas.c	loop	count_key element_cube leaf_state_for map_part_leaf_complete rank_add rank_candidates sift_f2s_bind_maps sift_f2s_map_cuts_match sift_f2s_map_key_leaf sift_f2s_map_reads sift_f2s_maps_bind_from sift_f2s_maps_infer sift_f2s_maps_possible sift_f2s_maps_want visit_granule_keys
 col/f2/scope/map_meas.c	loop*2	sift_f2s_maps_from_p1 sift_f2s_maps_slot_complete
 col/f2/scope/map_rows.c	allocate*2 loop*2	decode_values sift_f2s_maps_decode
 col/f2/scope/map_rows.c	allocate*6 loop	decode_group
