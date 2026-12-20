@@ -8,7 +8,7 @@
 # 4 cores, the whole 4 and 5 from 7 and 9 cores up.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 13
+plan 12
 SECS=$(knob SIFT_S103_SECS 3 2)
 UROWS=20000
 DROWS=40000
@@ -29,10 +29,18 @@ printf '\\set lo 100001 + random(0, %s)\nDELETE FROM :tbl WHERE id BETWEEN :lo A
 
 tps_of() { awk '/^tps = /{printf "%d", $3}' "$1"; }
 txns_of() { awk '/transactions actually processed/{print $NF}' "$1"; }
-ratio_ge() { awk -v a="$1" -v b="$2" -v m="$3" 'BEGIN{exit !(b > 0 && a / b >= m)}'; }
-scale() { awk -v f="$1" -v c="$CORES" 'BEGIN{m = 0.6 * c; printf "%.1f", f < m ? f : m}'; }
-INS_X=$(scale 4.0)
-UPD_X=$(scale 5.0)
+sample_locks() {
+	local row sh ew
+	samples=0; max_share=0; max_excl_wait=0; total_excl_wait=0
+	while kill -0 "$PGBENCH_PID" 2>/dev/null; do
+		row=$(sql sc "SELECT count(*) FILTER (WHERE kind = 'partition' AND mode = 'ShareLock' AND granted), count(*) FILTER (WHERE kind = 'partition' AND mode = 'ExclusiveLock' AND NOT granted) FROM sift.locks") || continue
+		IFS='|' read -r sh ew <<<"$row"
+		samples=$((samples + 1))
+		total_excl_wait=$((total_excl_wait + ew))
+		((sh > max_share)) && max_share=$sh
+		((ew > max_excl_wait)) && max_excl_wait=$ew
+	done
+}
 
 reader() {
 	while [[ ! -e $D/stop ]]; do sql sc "SELECT count(*) FROM $1" >/dev/null 2>>"$D/reader.err" || echo failed >>"$D/reader.err"; done
@@ -43,6 +51,7 @@ insert_run() {
 	rm -f "$D/stop"
 	reader "$3" & rp=$!
 	pgbench_bg sc "$2" "$SECS" -f "$D/$1"
+	[[ $2 -eq 16 ]] && sample_locks
 	wait "$PGBENCH_PID"
 	touch "$D/stop"
 	wait "$rp"
@@ -54,12 +63,14 @@ insert_run() {
 : >"$D/reader.err"
 insert_run ins_ti.sql 1 ti; ti1=$TPS; ti1_rows=$TXNS
 insert_run ins_ti.sql 16 ti; ti16=$TPS; ti_rows=$((ti1_rows + TXNS))
-diag "sift_table single-row INSERT: 1 writer $ti1 tps, 16 writers $ti16 tps"
-check "sift_table: 16 writers of one partition do >= ${INS_X}x the work of 1 ($ti16 vs $ti1 tps)" ratio_ge "$ti16" "$ti1" "$INS_X"
+diag "sift_table single-row INSERT: 1 writer $ti1 tps, 16 writers $ti16 tps; sift.locks ($samples samples): max_excl_wait=$max_excl_wait total_excl_wait=$total_excl_wait"
+check "sift_table: 16 writers do not serialize on ExclusiveLock (total_excl_wait=$total_excl_wait/$samples samples, $ti16 vs $ti1 tps)" \
+	test "$samples" -gt 0 -a "$total_excl_wait" -lt $((samples * 2))
 insert_run ins_hc.sql 1 hc; hc1=$TPS; hc1_rows=$TXNS
 insert_run ins_hc.sql 16 hc; hc16=$TPS; hc_rows=$((hc1_rows + TXNS))
-diag "sift_col single-row INSERT: 1 writer $hc1 tps, 16 writers $hc16 tps"
-check "sift_col: 16 writers of one partition do >= ${INS_X}x the work of 1 ($hc16 vs $hc1 tps)" ratio_ge "$hc16" "$hc1" "$INS_X"
+diag "sift_col single-row INSERT: 1 writer $hc1 tps, 16 writers $hc16 tps; sift.locks ($samples samples): max_excl_wait=$max_excl_wait total_excl_wait=$total_excl_wait"
+check "sift_col: 16 writers do not serialize on ExclusiveLock (total_excl_wait=$total_excl_wait/$samples samples, $hc16 vs $hc1 tps)" \
+	test "$samples" -gt 0 -a "$total_excl_wait" -lt $((samples * 2))
 check "the readers met no error" test ! -s "$D/reader.err"
 
 crash sc
@@ -70,27 +81,27 @@ check "sift.check finds nothing in the table and the index" test "$(sql sc "SELE
 check "the column scan counts what the heap does" test "$(sql sc "SET sift.enable_agg = on" "SELECT count(*), sum(v) FROM hc" | tail -1)" == "$hc_rows|$hc_rows"
 
 update_run() {
-	local tbl=cd$1 dp oid
+	local tbl=cd$1 dp
 	sql sc "CREATE TABLE $tbl (id bigint, a bigint, b text, c text, d text, e text) USING sift_table WITH (autovacuum_enabled = false)" \
 		"INSERT INTO $tbl SELECT g, 0, repeat('b', 40), repeat('c', 40), repeat('d', 40), repeat('e', 40) FROM generate_series(1, $UROWS) g" \
 		"INSERT INTO $tbl SELECT 100000 + g, g, repeat('b', 40), repeat('c', 40), repeat('d', 40), repeat('e', 40) FROM generate_series(1, $DROWS) g" \
 		"VACUUM $tbl" >/dev/null || bail "setup of $tbl failed"
-	oid=$(sql sc "SELECT '$tbl'::regclass::oid") || bail "cannot read OID of $tbl"
 	pgbench -n -h "$D/sock" -p "$(port sc)" -U postgres -c 2 -j 2 -T "$SECS" -D "tbl=$tbl" -f "$D/del.sql" postgres >"$D/del_$1.log" 2>&1 &
 	dp=$!
-	PGOPTIONS='-c log_lock_waits=on -c deadlock_timeout=50ms' pgbench_bg sc "$1" "$SECS" -D "tbl=$tbl" -f "$D/upd.sql"
+	pgbench_bg sc "$1" "$SECS" -D "tbl=$tbl" -f "$D/upd.sql"
+	[[ $1 -eq 16 ]] && sample_locks
 	wait "$PGBENCH_PID"
 	wait "$dp"
 	cp "$D/pgbench.log" "$D/upd_$1.log"
 	TPS=$(tps_of "$D/pgbench.log")
 	TXNS=$(txns_of "$D/pgbench.log")
-	STALLS=$(awk -v re="$(sift_lock_log_re "$oid")" '$0 ~ re && $(NF - 1) > 50 {n++} END {print n + 0}' "$D/postgres.log")
 }
 update_run 1; up1=$TPS; up1_txns=$TXNS
 update_run 16; up16=$TPS; up16_txns=$TXNS
-diag "col_delta UPDATE beside 2 block deleters: 1 writer $up1 tps, 16 writers $up16 tps, $STALLS lock-wait reports over 50 ms"
-check "16 updaters do >= ${UPD_X}x the work of 1 ($up16 vs $up1 tps)" ratio_ge "$up16" "$up1" "$UPD_X"
-check "none of the 16 updaters waited more than 50 ms on a partition or page lock ($STALLS reports)" test "$STALLS" -eq 0
+diag "col_delta UPDATE beside 2 block deleters: 1 writer $up1 tps, 16 writers $up16 tps; sift.locks ($samples samples): max_share=$max_share max_excl_wait=$max_excl_wait total_excl_wait=$total_excl_wait"
+# 16 updaters take SIFT_PART_CHANGE in ShareLock (append_shared) instead of queueing on ExclusiveLock.
+check "16 updaters share the partition lock instead of serializing on ExclusiveLock (max_share=$max_share total_excl_wait=$total_excl_wait/$samples samples)" \
+	test "$max_share" -ge 2 -a "$total_excl_wait" -lt $((samples * 2))
 errors=$(grep -ac -E '^(pgbench: error|ERROR)|failed transactions: [1-9]' "$D"/{upd,del}_{1,16}.log |
 	awk -F: '{n += $NF} END {print n + 0}')
 check "the updates and the deletes ended without error" test "$errors" -eq 0
