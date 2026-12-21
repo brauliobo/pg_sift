@@ -191,3 +191,5 @@ installcheck-agg/map/scoped_preagg_baked_dead_direct
 installcheck-agg/preagg/list_overall_granule_mid_month
 # Format 2 two_preagg point planning coverage/stored assertions (2ad462665b).
 installcheck-agg/two_preagg_point_planning
+# Format 2 derived sift_preagg with granularity=granule (3bca726df7).
+installcheck-agg/preagg/map_preagg_day_attrs_choice
