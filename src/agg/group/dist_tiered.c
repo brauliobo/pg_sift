@@ -478,13 +478,12 @@ typedef struct FusedTile
 	uint32		m;
 } FusedTile;
 
-static bool
-fused_flush_tile(SiftAggGroup *g, AggSet *set, int f, const FusedTile *t)
+static uint32
+fused_try_add_batch(SiftAggGroup *g, AggSet *set, int f,
+					const uint32 *gids, const uint64 *vals, const uint64 *masks, uint32 n)
 {
-	const AggFusedGroup *fg = &g->fused_plan[f];
 	const uint64 self_bytes = set->dstate.fused[f] != NULL ? sift_fused_bytes(set->dstate.fused[f]) : 0;
 	const uint64 avail = avail_dist_budget(g, self_bytes);
-	uint32		done = 0;
 
 	if (set->dstate.fused[f] == NULL)
 	{
@@ -498,12 +497,25 @@ fused_flush_tile(SiftAggGroup *g, AggSet *set, int f, const FusedTile *t)
 
 	if (!fused_moved(set, f))
 	{
-		done = sift_fused_add_batch(set->dstate.fused[f], t->gids, t->vals, t->masks, t->m);
-		if (done == t->m)
-			return true;
+		uint32		done = sift_fused_add_batch(set->dstate.fused[f], gids, vals, masks, n);
+
+		if (done == n)
+			return n;
 		fused_flush_to_dist(g, set, f);
 		set->dstate.fused_moved[f] = true;
+		return done;
 	}
+	return 0;
+}
+
+static bool
+fused_flush_tile(SiftAggGroup *g, AggSet *set, int f, const FusedTile *t)
+{
+	const AggFusedGroup *fg = &g->fused_plan[f];
+	uint32		done = fused_try_add_batch(g, set, f, t->gids, t->vals, t->masks, t->m);
+
+	if (done == t->m)
+		return true;
 	for (uint32 i = done; i < t->m; i++)
 		fused_emit_mask_to_dist(g, set, f, fg, set->nk > 0 ? g->slots[t->sidx[i]] : NULL, t->vals[i], t->masks[i]);
 	return false;
@@ -723,27 +735,9 @@ group_dist_fused_merge_batch(SiftAggGroup *g, AggSet *set, int f, const uint32 *
 	ensure_fused_arrays(g, set);
 	if (!fused_moved(set, f))
 	{
-		const uint64 self_bytes = set->dstate.fused[f] != NULL ? sift_fused_bytes(set->dstate.fused[f]) : 0;
-		const uint64 avail = avail_dist_budget(g, self_bytes);
-
-		if (set->dstate.fused[f] == NULL)
-		{
-			if (avail < 4096)
-				set->dstate.fused_moved[f] = true;
-			else
-				set->dstate.fused[f] = sift_fused_create(g->cx, avail);
-		}
-		else
-			sift_fused_set_budget(set->dstate.fused[f], avail);
-
-		if (!fused_moved(set, f))
-		{
-			done = sift_fused_add_batch(set->dstate.fused[f], gids, vals, masks, n);
-			if (done == n)
-				return;
-			fused_flush_to_dist(g, set, f);
-			set->dstate.fused_moved[f] = true;
-		}
+		done = fused_try_add_batch(g, set, f, gids, vals, masks, n);
+		if (done == n)
+			return;
 	}
 	if (done < n)
 	{

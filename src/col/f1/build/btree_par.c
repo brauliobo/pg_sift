@@ -118,9 +118,7 @@ participate(BtShared *sh, char *parts, int slot, Relation heap, Relation index, 
 		sift_colb_scan_watch(NULL);
 	}
 	PG_END_TRY();
-	sift_wt_finish(wt);
-	sift_colp_gate_add_counts(&sh->gate, reltuples, sift_colb_rows(b));
-	sift_colb_free(b);
+	sift_colp_finish_part(part, b, wt, &sh->gate, reltuples);
 }
 
 /* The index, or NULL when no worker could be launched or the btree gave too few keys to split at: nothing is written then and the caller builds alone */

@@ -160,15 +160,7 @@ build_lineage_core(Relation rel, const SiftPartSpec *spec,
 						 concat, all_dict_id, any_dv, any_fold, &dict_buf, &code_buf);
 	if (grans != NULL && !(hdr.flags & SIFT_CLNG_GRANULE_CONCAT))
 	{
-		bool		all_grans_mapped = ng > 0;
-
-		for (uint32 g = 0; g < ng; g++)
-			if (!grans[g].is_pass && !grans[g].has_lineage_src)
-			{
-				all_grans_mapped = false;
-				break;
-			}
-		if (all_grans_mapped)
+		if (sift_compact_all_grans_mapped(grans, ng))
 		{
 			gmap = palloc0_array(SiftCompactLineageGran, ng);
 			for (uint32 g = 0; g < ng; g++)

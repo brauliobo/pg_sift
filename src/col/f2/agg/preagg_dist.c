@@ -603,6 +603,35 @@ sift_agg_preagg_elem_cal_ok(const SiftF2GranOffer *o, MemoryContext pcx, int mon
 	return true;
 }
 
+static bool
+vq_pred_col_ok(const SiftF2GranOffer *o, const SiftPreaggPredBind *pbind, int dim, int col)
+{
+	const int	phys = sift_f2_offer_leaf(o, col);
+
+	if (dim < 0 || phys < 0)
+		return false;
+	if (o->gd != NULL)
+		return !sift_f2_exc_has(pbind->exc, pbind->nexc, o->g, phys);
+	for (uint32 g = 0; g < o->desc->ngranules; g++)
+		if (sift_f2_exc_has(pbind->exc, pbind->nexc, g, phys))
+			return false;
+	return true;
+}
+
+static bool
+vq_preds_ok(const SiftF2GranOffer *o, const SiftPreaggPredBind *pbind, const SiftPreaggElemBind *eb)
+{
+	if (eb->vq == NULL)
+		return true;
+	for (int k = 0; k < eb->vq->nexcl; k++)
+		if (!vq_pred_col_ok(o, pbind, eb->excl_dim[k], eb->vq->excl[k].col))
+			return false;
+	for (int k = 0; k < eb->vq->ndpred; k++)
+		if (!vq_pred_col_ok(o, pbind, eb->dpred_dim[k], eb->vq->dpred[k].col))
+			return false;
+	return true;
+}
+
 bool
 sift_agg_preagg_elem_post_vis_ok(const SiftF2GranOffer *o, MemoryContext pcx, const SiftPreaggCubeDesc *cd,
 								 const struct SiftStarDim *rdim, int range_leaf, int month_leaf,
@@ -654,44 +683,8 @@ sift_agg_preagg_elem_post_vis_ok(const SiftF2GranOffer *o, MemoryContext pcx, co
 			}
 		}
 	}
-	if (eb->vq != NULL && eb->vq->nexcl > 0)
-	{
-		for (int k = 0; k < eb->vq->nexcl; k++)
-		{
-			const int	phys = sift_f2_offer_leaf(o, eb->vq->excl[k].col);
-
-			if (eb->excl_dim[k] < 0 || phys < 0)
-				return false;
-			if (o->gd != NULL)
-			{
-				if (sift_f2_exc_has(pbind->exc, pbind->nexc, o->g, phys))
-					return false;
-			}
-			else
-				for (uint32 g = 0; g < o->desc->ngranules; g++)
-					if (sift_f2_exc_has(pbind->exc, pbind->nexc, g, phys))
-						return false;
-		}
-	}
-	if (eb->vq != NULL && eb->vq->ndpred > 0)
-	{
-		for (int k = 0; k < eb->vq->ndpred; k++)
-		{
-			const int	phys = sift_f2_offer_leaf(o, eb->vq->dpred[k].col);
-
-			if (eb->dpred_dim[k] < 0 || phys < 0)
-				return false;
-			if (o->gd != NULL)
-			{
-				if (sift_f2_exc_has(pbind->exc, pbind->nexc, o->g, phys))
-					return false;
-			}
-			else
-				for (uint32 g = 0; g < o->desc->ngranules; g++)
-					if (sift_f2_exc_has(pbind->exc, pbind->nexc, g, phys))
-						return false;
-		}
-	}
+	if (!vq_preds_ok(o, pbind, eb))
+		return false;
 	if (!sift_agg_preagg_elem_cal_ok(o, pcx, month_leaf, pbind, eb, has_const_month, const_month))
 		return false;
 	if (rdim != NULL)

@@ -213,4 +213,15 @@ extern bool sift_hybrid_splice_skip_index(const SiftHybridCtx *hx, const SiftHyb
 extern bool sift_hybrid_rebuild_point_dir(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
 										  uint64 nrows, uint64 part_bytes, SiftPartBuf *out);
 
+static inline bool
+sift_compact_all_grans_mapped(const SiftHybridOutGran *grans, uint32 ng)
+{
+	if (ng == 0)
+		return false;
+	for (uint32 g = 0; g < ng; g++)
+		if (!grans[g].is_pass && !grans[g].has_lineage_src)
+			return false;
+	return true;
+}
+
 #endif							/* SIFT_COMPACT_HYBRID_H */

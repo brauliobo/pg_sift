@@ -591,14 +591,8 @@ plan_meta_table(MemoryContext cx, uint64 plan)
 	static HTAB *metas;
 	static uint64 epoch;
 
-	if (epoch != plan)
-	{
-		HASHCTL		ctl = {.keysize = sizeof(RelFileLocator),.entrysize = sizeof(PlanMetaMemo),.hcxt = cx};
-
-		metas = hash_create("sift planning manifest meta", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
-		epoch = plan;
-	}
-	return metas;
+	return sift_col_plan_memo_htab(&metas, &epoch, cx, plan, "sift planning manifest meta",
+								   sizeof(RelFileLocator), sizeof(PlanMetaMemo));
 }
 
 /*
@@ -749,14 +743,8 @@ plan_snap_table(MemoryContext cx, uint64 plan)
 	static HTAB *snaps;
 	static uint64 epoch;
 
-	if (epoch != plan)
-	{
-		HASHCTL		ctl = {.keysize = sizeof(RelFileLocator), .entrysize = sizeof(PlanSnapMemo), .hcxt = cx};
-
-		snaps = hash_create("sift planning snapshots", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
-		epoch = plan;
-	}
-	return snaps;
+	return sift_col_plan_memo_htab(&snaps, &epoch, cx, plan, "sift planning snapshots",
+								   sizeof(RelFileLocator), sizeof(PlanSnapMemo));
 }
 
 /*

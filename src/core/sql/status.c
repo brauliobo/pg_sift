@@ -129,56 +129,65 @@ row_begin(StatusRow *row, const Candidate *c)
 	put_text(row, ST_AM, sift_api_am_name(c->am));
 }
 
+static bool
+inspect_rel_flag(Oid relid, bool (*fn)(Relation rel))
+{
+	Relation	rel;
+	bool		result = false,
+				busy;
+
+	if (!sift_may_inspect(relid))
+		return false;
+	rel = sift_try_open_listed(relid, AccessShareLock, &busy);
+	if (rel != NULL)
+	{
+		result = fn(rel);
+		relation_close(rel, AccessShareLock);
+	}
+	return result;
+}
+
+static bool
+table_options_unapplied_cb(Relation rel)
+{
+	if (!sift_tbl_is_table(rel))
+		return false;
+	{
+		SiftMetaPeek peek = sift_meta_peek_format(rel);
+
+		if (peek.status == SIFT_FMT_KNOWN)
+		{
+			const SiftTableFormatOps *ops = sift_tbl_ops_of_major(peek.major);
+
+			return ops->options_unapplied != NULL && ops->options_unapplied(rel);
+		}
+	}
+	return false;
+}
+
+static bool
+l0_backlog_due_cb(Relation rel)
+{
+	SiftMetaPeek peek;
+
+	if (rel->rd_rel->relkind != RELKIND_INDEX)
+		return false;
+	peek = sift_meta_peek_format(rel);
+	return peek.status == SIFT_FMT_KNOWN && peek.major >= 2 && sift_f2_l0_backlog_due(rel);
+}
+
 /* A sift_table whose key_order or declared paths came after parts that are not in them: a restore loads the rows before the options; VACUUM FULL writes the parts again under them */
 Datum
 sift_table_options_unapplied(PG_FUNCTION_ARGS)
 {
-	Oid			relid = PG_GETARG_OID(0);
-	Relation	rel;
-	bool		unapplied = false,
-				busy;
-
-	if (!sift_may_inspect(relid))
-		PG_RETURN_BOOL(false);
-	rel = sift_try_open_listed(relid, AccessShareLock, &busy);
-	if (rel != NULL)
-	{
-		if (sift_tbl_is_table(rel))
-		{
-			SiftMetaPeek peek = sift_meta_peek_format(rel);
-
-			if (peek.status == SIFT_FMT_KNOWN)
-			{
-				const SiftTableFormatOps *ops = sift_tbl_ops_of_major(peek.major);
-
-				unapplied = ops->options_unapplied != NULL && ops->options_unapplied(rel);
-			}
-		}
-		relation_close(rel, AccessShareLock);
-	}
-	PG_RETURN_BOOL(unapplied);
+	PG_RETURN_BOOL(inspect_rel_flag(PG_GETARG_OID(0), table_options_unapplied_cb));
 }
 
 /* Whether a Format 2.0 sift_col index has a partition whose L0 compaction predicate (sift_compact_l0_due) is true */
 Datum
 sift_l0_backlog_due(PG_FUNCTION_ARGS)
 {
-	Oid			relid = PG_GETARG_OID(0);
-	Relation	rel;
-	bool		due = false,
-				busy;
-
-	if (!sift_may_inspect(relid))
-		PG_RETURN_BOOL(false);
-	rel = sift_try_open_listed(relid, AccessShareLock, &busy);
-	if (rel != NULL)
-	{
-		if (rel->rd_rel->relkind == RELKIND_INDEX && sift_meta_peek_format(rel).status == SIFT_FMT_KNOWN &&
-			sift_meta_peek_format(rel).major >= 2)
-			due = sift_f2_l0_backlog_due(rel);
-		relation_close(rel, AccessShareLock);
-	}
-	PG_RETURN_BOOL(due);
+	PG_RETURN_BOOL(inspect_rel_flag(PG_GETARG_OID(0), l0_backlog_due_cb));
 }
 
 /* heap_bytes of an index: the file of its table, where the table is not locked against a reader */

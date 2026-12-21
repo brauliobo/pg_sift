@@ -292,6 +292,81 @@ fill_scope_memo_key(ScopeMemoKey *mkey, Oid base_oid, Oid summary_oid, int ord, 
 		memcpy(mkey->keys, keys, (size_t) nkeys * sizeof(int64));
 }
 
+static void *
+scope_memo_enter(HTAB **entries, uint64 *epoch, MemoryContext cx, uint64 plan,
+				 const char *name, Size entrysize, Oid base_oid, Oid summary_oid,
+				 int ord, const int64 *keys, int nkeys, uint64 inval, CommandId cid,
+				 bool *hit)
+{
+	ScopeMemoKey mkey;
+	HTAB	   *ht = sift_col_plan_memo_htab(entries, epoch, cx, plan, name,
+											 sizeof(ScopeMemoKey), entrysize);
+	struct
+	{
+		ScopeMemoKey key;
+		uint64		inval;
+		CommandId	cid;
+	}		   *hdr;
+	bool		found = false;
+
+	fill_scope_memo_key(&mkey, base_oid, summary_oid, ord, keys, nkeys);
+	hdr = hash_search(ht, &mkey, HASH_ENTER, &found);
+	if (found && hdr->inval == inval && hdr->cid == cid)
+	{
+		*hit = true;
+		return hdr;
+	}
+	hdr->inval = inval;
+	hdr->cid = cid;
+	*hit = false;
+	return hdr;
+}
+
+static bool
+scope_memo_call(HTAB **entries, uint64 *epoch, MemoryContext cx, uint64 plan,
+				const char *name, Size entrysize, Oid base_oid, Oid summary_oid,
+				int ord, const int64 *keys, int nkeys,
+				ScopeMetaVisitFn visit, void *ctx,
+				bool (*load)(const void *memo, void *ctx),
+				void (*store)(void *memo, const void *ctx, bool ok))
+{
+	void	   *memo = NULL;
+	bool		ok;
+
+	if (cx != NULL)
+	{
+		bool		hit = false;
+
+		memo = scope_memo_enter(entries, epoch, cx, plan, name, entrysize,
+								base_oid, summary_oid, ord, keys, nkeys,
+								SharedInvalidMessageCounter, GetCurrentCommandId(false), &hit);
+		if (hit)
+			return load(memo, ctx);
+	}
+	ok = with_scope_meta(base_oid, summary_oid, ord, visit, ctx);
+	if (memo != NULL)
+		store(memo, ctx, ok);
+	return ok;
+}
+
+static bool
+load_key_rows(const void *m, void *ctx)
+{
+	const KeyRowsMemo *memo = m;
+
+	*((KeyRowsCtx *) ctx)->rows = memo->rows;
+	return memo->ok;
+}
+
+static void
+store_key_rows(void *m, const void *ctx, bool ok)
+{
+	KeyRowsMemo *memo = m;
+
+	memo->ok = ok;
+	memo->rows = *((const KeyRowsCtx *) ctx)->rows;
+}
+
 static bool
 scope_key_rows(Oid base_oid, Oid summary_oid, int ord, const int64 *keys, int nkeys, uint64 *rows)
 {
@@ -299,44 +374,14 @@ scope_key_rows(Oid base_oid, Oid summary_oid, int ord, const int64 *keys, int nk
 	static uint64 epoch;
 	uint64		plan;
 	MemoryContext cx = nkeys >= 0 && nkeys <= 64 ? sift_col_plan_memo(&plan) : NULL;
-	KeyRowsMemo *memo = NULL;
 	KeyRowsCtx	ctx = {keys, nkeys, rows};
-	bool		ok;
 
 	*rows = 0;
 	if (!OidIsValid(summary_oid))
 		return false;
-	if (cx != NULL)
-	{
-		ScopeMemoKey mkey;
-		const uint64 inval = SharedInvalidMessageCounter;
-		const CommandId cid = GetCurrentCommandId(false);
-		bool		found = false;
-
-		if (epoch != plan)
-		{
-			HASHCTL		ctl = {.keysize = sizeof(ScopeMemoKey),.entrysize = sizeof(KeyRowsMemo),.hcxt = cx};
-
-			entries = hash_create("sift planning scope key rows", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
-			epoch = plan;
-		}
-		fill_scope_memo_key(&mkey, base_oid, summary_oid, ord, keys, nkeys);
-		memo = hash_search(entries, &mkey, HASH_ENTER, &found);
-		if (found && memo->inval == inval && memo->cid == cid)
-		{
-			*rows = memo->rows;
-			return memo->ok;
-		}
-		memo->inval = inval;
-		memo->cid = cid;
-	}
-	ok = with_scope_meta(base_oid, summary_oid, ord, visit_key_rows, &ctx);
-	if (memo != NULL)
-	{
-		memo->ok = ok;
-		memo->rows = *rows;
-	}
-	return ok;
+	return scope_memo_call(&entries, &epoch, cx, plan, "sift planning scope key rows",
+						   sizeof(KeyRowsMemo), base_oid, summary_oid, ord, keys, nkeys,
+						   visit_key_rows, &ctx, load_key_rows, store_key_rows);
 }
 
 typedef struct TopkReachCtx
@@ -469,6 +514,30 @@ visit_key_state(Relation owner, int ord, const SiftScopeMeta *meta, void *arg)
 }
 
 static bool
+load_key_state(const void *m, void *ctx)
+{
+	const KeyStateMemo *memo = m;
+	KeyStateCtx *c = ctx;
+
+	*c->published = memo->published;
+	*c->dirty_members = memo->dirty_members;
+	*c->dirty_lookup_pages = memo->dirty_lookup_pages;
+	return memo->ok;
+}
+
+static void
+store_key_state(void *m, const void *ctx, bool ok)
+{
+	KeyStateMemo *memo = m;
+	const KeyStateCtx *c = ctx;
+
+	memo->ok = ok;
+	memo->published = *c->published;
+	memo->dirty_members = *c->dirty_members;
+	memo->dirty_lookup_pages = *c->dirty_lookup_pages;
+}
+
+static bool
 scope_key_summary_state(Oid base_oid, Oid summary_oid, int ord, const int64 *keys, int nkeys,
 						bool *published, int *dirty_members, double *dirty_lookup_pages)
 {
@@ -476,47 +545,12 @@ scope_key_summary_state(Oid base_oid, Oid summary_oid, int ord, const int64 *key
 	static uint64 epoch;
 	uint64		plan;
 	MemoryContext cx = nkeys >= 0 && nkeys <= 64 ? sift_col_plan_memo(&plan) : NULL;
-	KeyStateMemo *memo = NULL;
 	double		local_pages = 0.0;
 	KeyStateCtx ctx = {keys, nkeys, published, dirty_members, dirty_lookup_pages != NULL ? dirty_lookup_pages : &local_pages};
-	bool		ok;
 
-	if (cx != NULL)
-	{
-		ScopeMemoKey mkey;
-		const uint64 inval = SharedInvalidMessageCounter;
-		const CommandId cid = GetCurrentCommandId(false);
-		bool		found = false;
-
-		if (epoch != plan)
-		{
-			HASHCTL		ctl = {.keysize = sizeof(ScopeMemoKey),.entrysize = sizeof(KeyStateMemo),.hcxt = cx};
-
-			entries = hash_create("sift planning scope key state", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
-			epoch = plan;
-		}
-		fill_scope_memo_key(&mkey, base_oid, summary_oid, ord, keys, nkeys);
-		memo = hash_search(entries, &mkey, HASH_ENTER, &found);
-		if (found && memo->inval == inval && memo->cid == cid)
-		{
-			*published = memo->published;
-			*dirty_members = memo->dirty_members;
-			if (dirty_lookup_pages != NULL)
-				*dirty_lookup_pages = memo->dirty_lookup_pages;
-			return memo->ok;
-		}
-		memo->inval = inval;
-		memo->cid = cid;
-	}
-	ok = with_scope_meta(base_oid, summary_oid, ord, visit_key_state, &ctx);
-	if (memo != NULL)
-	{
-		memo->ok = ok;
-		memo->published = *published;
-		memo->dirty_members = *dirty_members;
-		memo->dirty_lookup_pages = *ctx.dirty_lookup_pages;
-	}
-	return ok;
+	return scope_memo_call(&entries, &epoch, cx, plan, "sift planning scope key state",
+						   sizeof(KeyStateMemo), base_oid, summary_oid, ord, keys, nkeys,
+						   visit_key_state, &ctx, load_key_state, store_key_state);
 }
 
 static const struct SiftScopeRouter *

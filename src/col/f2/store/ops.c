@@ -206,14 +206,8 @@ stats_memo_table(MemoryContext cx, uint64 plan)
 	static HTAB *stats;
 	static uint64 epoch;
 
-	if (epoch != plan)
-	{
-		HASHCTL		ctl = {.keysize = sizeof(StatsMemoKey), .entrysize = sizeof(StatsMemo), .hcxt = cx};
-
-		stats = hash_create("sift planning store stats", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
-		epoch = plan;
-	}
-	return stats;
+	return sift_col_plan_memo_htab(&stats, &epoch, cx, plan, "sift planning store stats",
+								   sizeof(StatsMemoKey), sizeof(StatsMemo));
 }
 
 static bool
@@ -233,12 +227,8 @@ f2_stats(Oid relid, bool is_table, SiftStoreStats *out)
 	{
 		StatsMemo  *entry;
 
-		mkey.relid = relid;
-		mkey.is_table = is_table;
-		inval = SharedInvalidMessageCounter;
-		cid = GetCurrentCommandId(false);
 		stats_ht = stats_memo_table(cx, memo_plan);
-		entry = hash_search(stats_ht, &mkey, HASH_FIND, NULL);
+		entry = sift_col_plan_memo_find_rel(stats_ht, relid, is_table, &inval, &cid);
 		if (entry != NULL && entry->inval == inval && entry->cid == cid)
 		{
 			*out = entry->stats;

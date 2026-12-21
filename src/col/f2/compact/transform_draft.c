@@ -292,22 +292,11 @@ capture_draft_core(SiftTransformDraft *d, Relation rel, uint64 part_id, const Si
 	if (aborted_removed)
 		d->flags |= SIFT_XFORM_F_ABORTED_REMOVED;
 	finalize_draft_fold_state(d, rel, fold, &dict_buf, &code_buf, any_fold);
-	if (grans != NULL)
+	if (grans != NULL && sift_compact_all_grans_mapped(grans, ng))
 	{
-		bool		all_grans_mapped = ng > 0;
-
-		for (uint32 g = 0; g < ng; g++)
-			if (!grans[g].is_pass && !grans[g].has_lineage_src)
-			{
-				all_grans_mapped = false;
-				break;
-			}
-		if (all_grans_mapped)
-		{
-			coalesce_granule_runs(grans, ng, d->srcs, false, d);
-			d->flags |= SIFT_XFORM_F_EXACT_RUNS;
-			return;
-		}
+		coalesce_granule_runs(grans, ng, d->srcs, false, d);
+		d->flags |= SIFT_XFORM_F_EXACT_RUNS;
+		return;
 	}
 	if (concat && (d->flags & SIFT_XFORM_F_WHOLE_UNION))
 		finalize_draft_concat_runs(d, (uint32) ngens);

@@ -394,7 +394,8 @@ lookup_elem_leaf_covered(const PreaggPlanCand *pc, int leaf)
 }
 
 static bool
-lookup_col_covered(const SiftAggSpec *spec, const PreaggPlanCand *pc, const SiftAggCol *c)
+lookup_col_elem_leaf_match(const SiftAggSpec *spec, const PreaggPlanCand *pc, const SiftAggCol *c,
+						   bool (*leaf_fn)(const PreaggPlanCand *pc, int leaf), bool want_all)
 {
 	if (c->derive > 0)
 	{
@@ -406,23 +407,29 @@ lookup_col_covered(const SiftAggSpec *spec, const PreaggPlanCand *pc, const Sift
 
 			sift_agg_pgexpr_item(spec, d, &it);
 			for (int j = 0; j < it.nin; j++)
-				if (!lookup_col_covered(spec, pc, &it.col[j]))
-					return false;
-			return true;
+				if (lookup_col_elem_leaf_match(spec, pc, &it.col[j], leaf_fn, want_all) != want_all)
+					return !want_all;
+			return want_all;
 		}
 		for (int j = 0; j < d->ncond; j++)
-			if (!lookup_col_covered(spec, pc, &d->cond[j]))
-				return false;
-		return lookup_col_covered(spec, pc, &d->src);
+			if (lookup_col_elem_leaf_match(spec, pc, &d->cond[j], leaf_fn, want_all) != want_all)
+				return !want_all;
+		return lookup_col_elem_leaf_match(spec, pc, &d->src, leaf_fn, want_all);
 	}
 	if (c->src == SAGG_SRC_ELEM)
 	{
 		const SiftAggXElem *e = &spec->ext->elem;
 		const int	leaf = (c->slot >= 0 && c->slot < e->ncols) ? e->col_leaf[c->slot] : -1;
 
-		return lookup_elem_leaf_covered(pc, leaf);
+		return leaf_fn(pc, leaf);
 	}
-	return true;
+	return want_all;
+}
+
+static bool
+lookup_col_covered(const SiftAggSpec *spec, const PreaggPlanCand *pc, const SiftAggCol *c)
+{
+	return lookup_col_elem_leaf_match(spec, pc, c, lookup_elem_leaf_covered, true);
 }
 
 static bool
@@ -458,33 +465,7 @@ lookup_elem_leaf_is_key(const PreaggPlanCand *pc, int leaf)
 static bool
 lookup_col_uses_elem_key(const SiftAggSpec *spec, const PreaggPlanCand *pc, const SiftAggCol *c)
 {
-	if (c->derive > 0)
-	{
-		const SiftAggDerive *d = &spec->derive[c->derive - 1];
-
-		if (d->kind == SVD_PG_EXPR)
-		{
-			SiftAggPgItem it;
-
-			sift_agg_pgexpr_item(spec, d, &it);
-			for (int j = 0; j < it.nin; j++)
-				if (lookup_col_uses_elem_key(spec, pc, &it.col[j]))
-					return true;
-			return false;
-		}
-		for (int j = 0; j < d->ncond; j++)
-			if (lookup_col_uses_elem_key(spec, pc, &d->cond[j]))
-				return true;
-		return lookup_col_uses_elem_key(spec, pc, &d->src);
-	}
-	if (c->src == SAGG_SRC_ELEM)
-	{
-		const SiftAggXElem *e = &spec->ext->elem;
-		const int	leaf = (c->slot >= 0 && c->slot < e->ncols) ? e->col_leaf[c->slot] : -1;
-
-		return lookup_elem_leaf_is_key(pc, leaf);
-	}
-	return false;
+	return lookup_col_elem_leaf_match(spec, pc, c, lookup_elem_leaf_is_key, false);
 }
 
 static bool

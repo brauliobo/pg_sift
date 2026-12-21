@@ -452,6 +452,38 @@ extern PGDLLIMPORT bool sift_test_col_gkept_fail;	/* sift.test_col_gkept_fail: e
 extern bool sift_col_plan_begin(void);
 extern void sift_col_plan_end(bool started);
 extern MemoryContext sift_col_plan_memo(uint64 *plan);
+
+static inline HTAB *
+sift_col_plan_memo_htab(HTAB **table, uint64 *epoch, MemoryContext cx, uint64 plan,
+						const char *name, Size keysize, Size entrysize)
+{
+	if (*epoch != plan)
+	{
+		HASHCTL		ctl = {.keysize = keysize, .entrysize = entrysize, .hcxt = cx};
+
+		*table = hash_create(name, 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+		*epoch = plan;
+	}
+	return *table;
+}
+
+typedef struct SiftPlanRelKey
+{
+	Oid			relid;
+	bool		is_table;
+} SiftPlanRelKey;
+
+static inline void *
+sift_col_plan_memo_find_rel(HTAB *ht, Oid relid, bool is_table, uint64 *inval, CommandId *cid)
+{
+	SiftPlanRelKey key = {0};
+
+	key.relid = relid;
+	key.is_table = is_table;
+	*inval = SharedInvalidMessageCounter;
+	*cid = GetCurrentCommandId(false);
+	return hash_search(ht, &key, HASH_FIND, NULL);
+}
 extern const SiftColRel *sift_col_plan_rel(Relation index);
 #ifdef SIFT_TESTING
 extern int64 sift_col_key_sorts;	/* the sorts of an IN list by the cost estimates */

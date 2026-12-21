@@ -327,29 +327,21 @@ sift_hybrid_qual_pushable(IndexOptInfo *ix, Relation indexrel, Expr *clause, Sif
 						   *r = lsecond(sa->args);
 				int			col;
 
-				if (!sa->useOr)
-				{
-					Oid			neg;
-
-					if ((col = store_column(ix, l)) < 0 || !OidIsValid(neg = get_negator(sa->opno)) ||
-						opfamily_strategy(neg, ix->opfamily[col]) != BTEqualStrategyNumber ||
-						!std_exact(indexrel, leaf_def(indexrel, col), exprType(strip(l)), sa->inputcollid, BTEqualStrategyNumber, r, true) ||
-						!sift_hybrid_type_usable(get_element_type(exprType(r))))
-						return false;
-					*qual = (SiftHybQual) {SHQ_NOTIN, col, false};
-					*norm = clause;
-					return true;
-				}
 				if ((col = store_column(ix, l)) >= 0)
 				{
-					if (opfamily_strategy(sa->opno, ix->opfamily[col]) != BTEqualStrategyNumber ||
+					Oid			eq_op = sa->useOr ? sa->opno : get_negator(sa->opno);
+
+					if (!OidIsValid(eq_op) ||
+						opfamily_strategy(eq_op, ix->opfamily[col]) != BTEqualStrategyNumber ||
 						!std_exact(indexrel, leaf_def(indexrel, col), exprType(strip(l)), sa->inputcollid, BTEqualStrategyNumber, r, true) ||
 						!sift_hybrid_type_usable(get_element_type(exprType(r))))
 						return false;
-					*qual = (SiftHybQual) {SHQ_STD, col, false};
+					*qual = (SiftHybQual) {sa->useOr ? SHQ_STD : SHQ_NOTIN, col, false};
 					*norm = clause;
 					return true;
 				}
+				if (!sa->useOr)
+					return false;
 				if ((col = folded_column(ix, l)) >= 0 && is_text(exprType(strip(linitial(((FuncExpr *) l)->args)))))
 				{
 					Oid			collid = ((FuncExpr *) l)->inputcollid;

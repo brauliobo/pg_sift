@@ -157,6 +157,15 @@ typedef struct ColShared
 	SiftColParGate gate;
 } ColShared;
 
+void
+sift_colp_finish_part(SiftColPart *part, ColBuild *b, SiftWriteTarget *wt, SiftColParGate *gate, double reltuples)
+{
+	sift_wt_finish(wt);
+	sift_colp_gate_add_counts(gate, reltuples, sift_colb_rows(b));
+	sift_colb_free(b);
+	(void) part;
+}
+
 static SiftColPart *
 part_of(const ColShared *sh, char *parts, int slot)
 {
@@ -193,9 +202,7 @@ participate(ColShared *sh, char *parts, int slot, Relation heap, Relation index,
 		sift_colb_scan_watch(NULL);
 	}
 	PG_END_TRY();
-	sift_wt_finish(wt);
-	sift_colp_gate_add_counts(&sh->gate, reltuples, sift_colb_rows(b));
-	sift_colb_free(b);
+	sift_colp_finish_part(part, b, wt, &sh->gate, reltuples);
 }
 
 /* The workers need the metapage and the superblocks to share before they allocate a block */
